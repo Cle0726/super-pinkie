@@ -1,0 +1,1 @@
+[engines] 认领 B144：app/windows_update_guard.py（verify_signed_latest / verify_guard_counter / lock_tampered_guard_counter）签名缺失、计数器 schema/字段漂移与原生校验异常边界单测——全走临时目录与 mock 密钥，不碰真实状态、不起真实子进程（除显式 mock 的那几条）。
