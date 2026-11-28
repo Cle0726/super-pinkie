@@ -16,6 +16,32 @@ import {
   startRealUiServer,
 } from './visual/lib/real-harness.mjs';
 
+// 入口标上 data-laolao-footer-secondary 之后，没有可观察的 transitionend 落点能等 classic-shell 的
+// rAF 收尾彻底跑完；复用仓库里已验证过的判据：反复量底栏快照，连续两帧不再变才算稳定。read 必须是
+// 一个无参纯函数（会被 toString() 搬进 page.evaluate），返回值要能被 JSON.stringify 序列化。
+async function waitForStableEval(page, read) {
+  const result = await page.evaluate(async (readSrc) => {
+    const fn = new Function(`return (${readSrc})();`);
+    const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+    let last = JSON.stringify(fn());
+    let same = 0;
+    for (let i = 0; i < 600 && same < 2; i++) {
+      await frame();
+      const now = JSON.stringify(fn());
+      same = now === last ? same + 1 : 0;
+      last = now;
+    }
+    return {settled: same >= 2, value: last};
+  }, read.toString());
+  if (!result.settled) throw new Error(`value never held still for two frames: ${result.value.slice(0, 200)}`);
+  return JSON.parse(result.value);
+}
+
+// 底栏快照：classic-shell 的 rAF 还在收尾时这段 outerHTML 会继续变，稳定下来就说明两边都跑完了。
+function footerSnapshot() {
+  return document.querySelector('.sidebar-shell__footer')?.outerHTML ?? '';
+}
+
 // 照 laolao-memory.js ensureEntry() 同步挂入口，然后立刻量（同一个任务里，classic-shell 的 rAF 还没跑）。
 function remountAndRead() {
   document.querySelectorAll('.laolao-memory-entry').forEach((n) => n.remove());
@@ -77,7 +103,7 @@ test('B57 real page: in Metre /cron 1440 the memory entry is hidden in the very 
       await page.waitForSelector('aside.sidebar .sidebar-shell__footer .pinkie-connection-status', {timeout: 30_000});
       // 等 laolao-memory.js 挂上入口、classic-shell 把它收起一次，说明两边都跑起来了。
       await page.waitForFunction(() => document.querySelector('.laolao-memory-entry')?.dataset.laolaoFooterSecondary === '1', null, {timeout: 30_000});
-      await page.waitForTimeout(300);
+      await waitForStableEval(page, footerSnapshot);
 
       const got = await page.evaluate(remountAndRead);
       const show = JSON.stringify(got);
