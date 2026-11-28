@@ -93,8 +93,8 @@ class StartElevatedTests(unittest.TestCase):
 
     def test_a_declined_uac_prompt_raises_oserror_with_the_real_win32_code(self):
         shell32 = FakeShell32(succeed=False)
-        with mock.patch.object(ctypes, "get_last_error", return_value=1223), \
-             mock.patch.object(ctypes, "FormatError", return_value="The operation was canceled by the user."):
+        with mock.patch.object(ctypes, "get_last_error", return_value=1223, create=True), \
+             mock.patch.object(ctypes, "FormatError", return_value="The operation was canceled by the user.", create=True):
             with self.assertRaises(OSError) as caught:
                 self.start(shell32, ("C:\\app.exe",))
         self.assertEqual(caught.exception.winerror, 1223)
@@ -104,8 +104,8 @@ class StartElevatedTests(unittest.TestCase):
         # ShellExecuteExW can return nonzero (success) yet still hand back a
         # null hProcess for some failure classes; both halves must be checked.
         shell32 = FakeShell32(succeed=True, hprocess=0, result=1)
-        with mock.patch.object(ctypes, "get_last_error", return_value=5), \
-             mock.patch.object(ctypes, "FormatError", return_value="Access is denied."):
+        with mock.patch.object(ctypes, "get_last_error", return_value=5, create=True), \
+             mock.patch.object(ctypes, "FormatError", return_value="Access is denied.", create=True):
             with self.assertRaises(OSError) as caught:
                 self.start(shell32, ("C:\\app.exe",))
         self.assertEqual(caught.exception.winerror, 5)
