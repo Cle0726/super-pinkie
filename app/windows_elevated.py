@@ -74,7 +74,13 @@ def start_elevated(command, cwd):
     shell32 = ctypes.WinDLL("shell32", use_last_error=True)
     if not shell32.ShellExecuteExW(ctypes.byref(info)) or not info.hProcess:
         code = ctypes.get_last_error()
-        raise OSError(0, ctypes.FormatError(code), None, code)
+        # OSError's 4th positional arg only reaches .winerror on a real Windows
+        # build of CPython; on other platforms (where this error class is only
+        # exercised by tests, via mocked ctypes) it is silently dropped. Set the
+        # attribute explicitly so callers and tests can rely on it everywhere.
+        error = OSError(0, ctypes.FormatError(code), None, code)
+        error.winerror = code
+        raise error
     return ElevatedProcess(info.hProcess)
 
 
