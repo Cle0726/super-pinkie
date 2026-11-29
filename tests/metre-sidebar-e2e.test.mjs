@@ -26,6 +26,7 @@ test(`Metre dispatch appears during refresh, without its parent in the sidebar (
   try {
     await tab.route('http://127.0.0.1:30113/**', route => route.fulfill({contentType: 'text/html', body: '<section id="sidebar"></section>'}));
     await tab.goto('http://127.0.0.1:30113/');
+    await tab.clock.install();
     await tab.addScriptTag({path: script});
     const parent = 'agent:metre:outside-the-list', child = 'agent:project:pinkie-child:one';
     const other = 'agent:thinking:pinkie-child:two';
@@ -58,7 +59,7 @@ test(`Metre dispatch appears during refresh, without its parent in the sidebar (
       window.qa.away = {...window.qa.away, [other]: {parentKey: parent, title: '起草标题方案', mode: 'ideas'}};
       window.qa.changed();
     }, {parent, child, other});
-    await tab.waitForTimeout(300);   // 保留：故意让两次 changed 通知先处理、再放行旧读，测的是先后顺序
+    await tab.clock.runFor(300);   // 假时钟快进去抖动延迟：让两次 changed 通知先处理、再放行旧读，测的是先后顺序
     await tab.evaluate(() => window.qa.release());
     const sideRow = tab.locator(`[data-laolao-group="__metre-dispatched"] [data-session-key="${child}"]`);
     await sideRow.getByRole('link', {name: '正在整理提纲'}).waitFor();

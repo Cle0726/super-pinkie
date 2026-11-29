@@ -66,14 +66,27 @@ const measure = () => {
 
 // 日夜由 context 的 colorScheme 决定，所以每个 (mode, theme) 只开一个页面：同页先切宽量 1440 / 820 正例；
 // 日间页最后挂上换回旧写法的路由再 reload 量反例（反例改的是脚本本身，必须排在正例之后）。
-// 切宽后 resize → sync / place（防抖 60 / 30 ms）→ ResizeObserver 下一帧 editor.layout，等两帧再留 400 ms。
+// 切宽后 resize → sync / place（防抖 60 / 30 ms）→ ResizeObserver 下一帧 editor.layout。
+// 改成条件等待：轮询 .monaco-editor 的 clientWidth，连续两帧（raf）不再变化才算布局稳定，不再死等 400ms。
+async function waitEditorLayoutSettled(page) {
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.pk-wb-editor .monaco-editor');
+    if (!el) return false;
+    const w = el.clientWidth;
+    const s = window.__pkWbLayoutSettle || (window.__pkWbLayoutSettle = {});
+    if (s.w === w) s.n = (s.n || 0) + 1; else { s.w = w; s.n = 0; }
+    if (s.n >= 2) { delete window.__pkWbLayoutSettle; return true; }
+    return false;
+  }, null, {polling: 'raf', timeout: 5000});
+}
+
 async function lineNumbersAt(page, width) {
   await page.setViewportSize({width, height: 900});
   await page.evaluate(() => window.__pinkieWorkbench?.show?.());
   await page.evaluate(() => window.__pinkieWorkbench.open('/proj/a.js', {pinned: true}));
   await page.waitForFunction(() => document.querySelectorAll('.pk-wb-editor .monaco-editor .line-numbers').length >= 10, null, {timeout: 20_000});
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-  await page.waitForTimeout(400);
+  await waitEditorLayoutSettled(page);
   return page.evaluate(measure);
 }
 

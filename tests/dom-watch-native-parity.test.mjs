@@ -708,7 +708,9 @@ test('M3 product regression: unmodified laolao-learning-reminder.js reacts to bo
       await page.setContent('<!doctype html><html data-laolao-mode="study"><head></head><body></body></html>');
       await page.addScriptTag({content: DOM_WATCH_SRC});
       await page.addScriptTag({content: LEARNING_REMINDER_SRC});
-      await page.waitForTimeout(300);   // 保留：让脚本初始那一轮跑完再换 rAF 计数，没有对外可见的完成信号
+      // 脚本初始化会同步调用 queue()，把首次 reconcile() 排到下一帧；等两帧 rAF
+      // 跑完再换计数包装，避免和这次初始调度抢同一帧。
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const scheduled = await page.evaluate(async (attrName) => {
         let count = 0;
         const realRaf = window.requestAnimationFrame.bind(window);
@@ -749,7 +751,9 @@ test('M3 product regression: unmodified laolao-learning-reminder.js reacts to bo
     });
     await page.addScriptTag({content: DOM_WATCH_SRC});
     await page.addScriptTag({content: LEARNING_REMINDER_SRC});
-    await page.waitForTimeout(250);   // 保留：接着断言提醒「没挂上」，没有能等的条件
+    // 脚本初始化同步调用 queue()，把首次 reconcile() 排到下一帧；等两帧 rAF
+    // 跑完，再断言这次 reconcile() 的结果（chat 模式下不挂载）。
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
     // Initially in chat mode: reminder should not be mounted
     assert.equal(await page.evaluate(() => Boolean(document.getElementById('pinkie-learning-reminder'))), false);

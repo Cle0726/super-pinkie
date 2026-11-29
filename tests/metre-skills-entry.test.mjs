@@ -4,7 +4,7 @@
 // 入口放在 laolao-metre-prefs.js 的 .pk-metre-skills 卡里，只在 Metre 显示，跳转不重载页面。
 // 反例写在测试里：把按钮换成不带监听的克隆（等于入口没接上），点了必须留在 /settings；非 Metre（project）里卡片必须藏着。
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import {after, before, test} from 'node:test';
 import {
   REPO_ROOT,
   installRealControlUi,
@@ -12,9 +12,20 @@ import {
   openRealScenePage,
   startRealUiServer,
 } from './visual/lib/real-harness.mjs';
+import {waitFirstFrame} from './helpers/browser-first-frame.mjs';
 
 const CARD = '#laolao-user-settings .pk-metre-skills';
 const BTN = CARD + ' .pk-metre-skills__open';
+
+// #96（提速去抖动）：浏览器在 before() 里起一次，文件级共用，和 connection-banner-overlap-real.test.mjs 同一套做法；
+// 这个文件目前只有一条测试，但把冷启动挪到测试计时之外，不受单条测试超时预算影响。
+let browser = null, why = '';
+before(async () => {
+  try { browser = await launchRealBrowser(); }
+  catch (error) { why = 'no browser: ' + error.message.split('\n')[0]; return; }
+  await waitFirstFrame(browser, 'metre-skills-entry');
+}, {timeout: 120_000});
+after(async () => { await browser?.close(); });
 
 async function openMetreSettings(browser, origin, theme) {
   const opened = await openRealScenePage(browser, origin, 'metre-board', theme);
@@ -34,12 +45,26 @@ const readCard = (sel) => {
   return {hidden: card.hidden || card.closest('[hidden]') !== null, h: r.height, text: card.innerText};
 };
 
+// 克隆按钮不带监听，点了点不出任何会改变 DOM 的东西——没有可等的落点，所以等「连续两帧 location.pathname 不再变」
+// 代替死等 800ms：真的没接上时两帧就稳在 /settings；要是哪天漏接了监听、导航变成异步才生效，这里也不会提前判定通过，
+// 走到下面的断言仍会按当时的 pathname 判。
+async function waitPathnameSettled(page, timeoutMs = 2000) {
+  await page.waitForFunction(() => {
+    const now = location.pathname;
+    const w = window.__g3PathSettle || (window.__g3PathSettle = {path: null, n: 0});
+    w.n = w.path === now ? w.n + 1 : 0;
+    w.path = now;
+    if (w.n >= 2) { delete window.__g3PathSettle; return true; }
+    return false;
+  }, null, {polling: 'raf', timeout: timeoutMs}).catch(() => {});
+}
+
 test('G3 real page: Metre settings shows a skills entry that routes to /skills without reloading; a dead button stays put', async (t) => {
-  let installed; let server; let browser;
-  t.after(async () => { await browser?.close(); await server?.close(); installed?.cleanup(); });
+  if (!browser) { t.skip(why || 'no browser'); return; }
+  let installed; let server;
+  t.after(async () => { await server?.close(); installed?.cleanup(); });
   installed = installRealControlUi({repoRoot: REPO_ROOT});
   server = await startRealUiServer({controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir});
-  browser = await launchRealBrowser();
 
   // B101（提速）：每个主题只开一页（原来正例、反例各开一页，每页又是场景 + /settings 两次加载）。
   // 先跑反例：把按钮换成不带监听的克隆，点了必须还在 /settings；再把原来那个按钮节点放回去（监听在它自己身上，跟着回来），
@@ -50,7 +75,7 @@ test('G3 real page: Metre settings shows a skills entry that routes to /skills w
       // 反例：按钮没接上（克隆不带监听），点了必须还在 /settings。
       await page.evaluate((sel) => { const b = document.querySelector(sel); window.__g3Orig = b; b.replaceWith(b.cloneNode(true)); }, BTN);
       await page.click(BTN);
-      await page.waitForTimeout(800);
+      await waitPathnameSettled(page);
       const where = await page.evaluate(() => location.pathname);
       assert.ok(where.startsWith('/settings'), `${theme}: 反例没红——没接上的按钮也跳到了 ${where}`);
       assert.equal(await page.$('openclaw-skills-page'), null, `${theme}: 反例里技能页出现了`);

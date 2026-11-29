@@ -21,6 +21,16 @@ test('the levels section draws a top-edge fade while the list has more below', (
   assert.match(js, /levels\.classList\.toggle\('is-below'/, 'laolao-metre-engine.js: the section is marked from the list scroll position');
 });
 
+// 等 .pk-eng-menu__levels 的 is-below 标记追上当前滚动状态（挂载时的 rAF 和 scroll 监听器需要一轮才落地），
+// 不猜固定帧数：直接轮询「标记」和「列表底部是否还有溢出」是否算出一致的结果。
+const belowSettled = (tab) => tab.waitForFunction(() => {
+  const body = document.querySelector('.pk-eng-menu .pk-eng-menu__body');
+  const levels = body?.querySelector('.pk-eng-menu__levels');
+  if (!body || !levels) return false;
+  const overflow = body.scrollHeight - body.scrollTop - body.clientHeight > 1;
+  return levels.classList.contains('is-below') === overflow;
+}, null, {timeout: 5_000});
+
 async function probe(browser, style, width, height, night) {
   const tab = await browser.newPage({viewport: {width, height}, colorScheme: night ? 'dark' : 'light'});
   try {
@@ -56,10 +66,10 @@ async function probe(browser, style, width, height, night) {
         stuck: Math.abs(lb.bottom - bb.bottom) < 1.5, fade: fade.content !== 'none' && /gradient/.test(fade.backgroundImage) && parseFloat(fade.height) > 0,
         fadeTop: lb.top + parseFloat(fade.top || '0'), bodyTop: bb.top};
     });
-    await tab.waitForTimeout(100);
+    await belowSettled(tab);
     const top = await read();
     await tab.locator('.pk-eng-menu__body').evaluate(body => { body.scrollTop = body.scrollHeight; });
-    await tab.waitForTimeout(150);
+    await belowSettled(tab);
     const end = await read();
     return {top, end};
   } finally { await tab.close(); }
