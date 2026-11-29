@@ -76,7 +76,7 @@ async function composeCommit(tab, order) {
   await tab.evaluate(() => window.qa.compose(['z', 'zhou', '周报']));
   await tab.waitForSelector('.pinkie-session-search-result');
   const down = await tab.evaluate((o) => window.qa.commit(o, '周报'), order);
-  await tab.waitForTimeout(80);
+  await tab.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   return {down, after: await look(tab)};
 }
 
