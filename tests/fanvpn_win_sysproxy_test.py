@@ -226,6 +226,55 @@ class SnapshotStoreTest(unittest.TestCase):
         store.clear()
         self.assertFalse(store.path.exists())
 
+    # B142: 被强杀、磁盘写到一半或进程崩溃都会把 snapshot/applied 文件写成
+    # 半截 JSON。load()/load_applied() 的 except 只接指定异常类型，这里确认
+    # 真损坏文本真走那条分支、返回 None 而不是向上抛。
+    def test_load_returns_none_and_logs_on_corrupted_json(self):
+        path = self.root / "backup.json"
+        path.write_text('{"values": {"ProxyEn', encoding="utf-8")
+        with self.assertLogs("win_sysproxy", "WARNING"):
+            self.assertIsNone(w.SnapshotStore(path).load())
+
+    def test_load_returns_none_on_empty_file(self):
+        path = self.root / "backup.json"
+        path.write_text("", encoding="utf-8")
+        with self.assertLogs("win_sysproxy", "WARNING"):
+            self.assertIsNone(w.SnapshotStore(path).load())
+
+    # 接管记录（.applied.json）同样走临时目录、同样会被半截——
+    # load_applied() 的 except 还额外接了 KeyError/TypeError（缺字段、port 不能转 int），
+    # 这几个分支在现有测试里都没被直接走过。
+    def test_load_applied_returns_none_and_logs_on_corrupted_json(self):
+        store = w.SnapshotStore(self.root / "backup.json")
+        store.applied_path.parent.mkdir(parents=True, exist_ok=True)
+        store.applied_path.write_text('{"values": {"Proxy', encoding="utf-8")
+        with self.assertLogs("win_sysproxy", "WARNING"):
+            self.assertIsNone(store.load_applied())
+
+    def test_load_applied_returns_none_on_missing_port_key(self):
+        store = w.SnapshotStore(self.root / "backup.json")
+        store.applied_path.parent.mkdir(parents=True, exist_ok=True)
+        store.applied_path.write_text(json.dumps({"values": {"a": 1}}), encoding="utf-8")
+        with self.assertLogs("win_sysproxy", "WARNING"):
+            self.assertIsNone(store.load_applied())
+
+    def test_load_applied_returns_none_on_non_numeric_port(self):
+        store = w.SnapshotStore(self.root / "backup.json")
+        store.applied_path.parent.mkdir(parents=True, exist_ok=True)
+        store.applied_path.write_text(
+            json.dumps({"values": {"a": 1}, "port": "not-a-port"}), encoding="utf-8"
+        )
+        with self.assertLogs("win_sysproxy", "WARNING"):
+            self.assertIsNone(store.load_applied())
+
+    # 这条不走 except：values 不是对象时解析本身不报错，是显式 isinstance 检查
+    # 拦下来的，所以不会记日志。两条分支需要分开确认，不能合并成一条。
+    def test_load_applied_returns_none_when_values_is_not_an_object(self):
+        store = w.SnapshotStore(self.root / "backup.json")
+        store.applied_path.parent.mkdir(parents=True, exist_ok=True)
+        store.applied_path.write_text(json.dumps({"values": [1, 2], "port": 10809}), encoding="utf-8")
+        self.assertIsNone(store.load_applied())
+
     @unittest.expectedFailure
     def test_values_not_object_returns_none_known_bug(self):
         """已知 bug：快照里 values 不是对象时，from_json 的 dict() 抛 TypeError，
