@@ -222,7 +222,7 @@ test('in Metre: one 文件 row per turn; 打开 opens a workbench tab with the b
     const place = await tab.locator('#g11').evaluate(g => { const row = g.querySelector('.pk-mfile-row'); return [row.parentElement.className, row.previousElementSibling?.className, row.nextElementSibling?.className]; });
     assert.deepEqual(place, ['chat-group-messages', 'chat-bubble', 'chat-group-footer']);
     await tab.evaluate(() => window.Pinkie.metreFiles.paint());
-    await tab.waitForTimeout(100);
+    await tab.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     assert.equal(await tab.locator('#g11 .pk-mfile-row').count(), 1, 'repainting does not duplicate the row');
     // 打开：项目外 → 后端说只读 → 标签只读
     await tab.locator('#g11 .pk-mfile-chip[data-action="open"]').click();
@@ -293,7 +293,7 @@ test('in other modes nothing changes (counterexample: same history, project mode
   const browser = await launch(t); if (!browser) return;
   const tab = await open(browser, 'project');
   try {
-    await tab.waitForTimeout(400);
+    await tab.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     assert.equal(await tab.locator('.pk-mfile-row').count(), 0);
   } finally { await tab.close(); }
 });
@@ -329,7 +329,7 @@ test('while Metre edits a file this turn the workbench tab is read-only with a n
     assert.equal(await lockOn(tab, 'README.md'), true, 'its tab shows the lock');
     assert.match(await tab.locator('.pk-wb-notice__text').textContent(), /Metre 正在改这个文件，这一轮结束后可以编辑/);
     await tab.keyboard.press(process.platform === 'darwin' ? 'Meta+S' : 'Control+S');
-    await tab.waitForTimeout(200);
+    await tab.locator('.pk-wb-toast').filter({hasText: 'Metre 正在改这个文件'}).first().waitFor({timeout: 5000});
     assert.equal((await tab.evaluate(() => window.calls)).some(([m]) => m === 'pinkie.fs.write'), false, 'and cannot be saved');
     // 反例：读过的、别的会话在改的文件不锁
     assert.equal(await typeInto(tab, 'src/app.js'), 'text of src/app.jsZ', 'a file only read this turn (or edited in another session) stays editable');
