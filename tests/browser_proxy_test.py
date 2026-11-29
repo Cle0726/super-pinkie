@@ -102,6 +102,29 @@ class BrowserProxyTest(unittest.TestCase):
         self.assertEqual(result["system"], "没有开代理")
         self.assertFalse(self.config.exists())
 
+    def test_custom_proxy_port_boundaries(self):
+        # Port 0 and anything >= 65536 are rejected; 1 and 65535 are the valid edges.
+        for bad in ["127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:099999"]:
+            with self.assertRaises(ValueError, msg=bad):
+                browser_proxy.normalize_custom(bad)
+        self.assertEqual(browser_proxy.normalize_custom("127.0.0.1:1"), "http://127.0.0.1:1")
+        self.assertEqual(browser_proxy.normalize_custom("127.0.0.1:65535"), "http://127.0.0.1:65535")
+
+    def test_custom_proxy_ipv6_loopback(self):
+        # Bracketed IPv6 loopback is accepted bare and with an explicit scheme;
+        # an unbracketed or malformed host is rejected rather than silently mis-parsed.
+        self.assertEqual(browser_proxy.normalize_custom("[::1]:1080"), "http://[::1]:1080")
+        self.assertEqual(browser_proxy.normalize_custom("socks5://[::1]:1081"), "socks5://[::1]:1081")
+        for bad in ["::1:1080", "[::1:1080", "[]:1080"]:
+            with self.assertRaises(ValueError, msg=bad):
+                browser_proxy.normalize_custom(bad)
+
+    def test_system_proxy_with_malformed_server_value_is_ignored(self):
+        # ProxyServer values containing whitespace (as seen from a half-written
+        # registry value) are rejected rather than producing a broken --proxy-server flag.
+        self.assertIsNone(browser_proxy.system_proxy(lambda: {"ProxyEnable": 1, "ProxyServer": "127.0.0.1: 7890"}))
+        self.assertIsNone(browser_proxy.system_proxy(lambda: {"ProxyEnable": 1, "ProxyServer": ""}))
+
 
 if __name__ == "__main__":
     unittest.main()
