@@ -84,7 +84,11 @@ export class PrFlow {
   }
   note(key, step, phase, detail = '') { const p = {step, phase, detail: redact(detail).slice(0, 400), at: Date.now()}; this.progress.set(key, p); return p; }
   async sh(cmd, args, cwd) { return this.run(cmd, args, {cwd}); }
-  async json(args, cwd) { const r = await this.sh(this.gh, args, cwd); if (r.code !== 0) throw fail(redact(r.stderr).trim().slice(0, 300) || 'gh 没成功'); return JSON.parse(r.stdout || 'null'); }
+  async json(args, cwd) {
+    const r = await this.sh(this.gh, args, cwd);
+    if (r.code !== 0) throw fail(redact(r.stderr).trim().slice(0, 300) || 'gh 没成功');
+    try { return JSON.parse(r.stdout || 'null'); } catch { throw fail('gh 返回的内容读不懂（可能被截断了），稍后再试一次。'); }
+  }
 
   async ready(params) {
     const {key, scope, why} = this.where(params);
@@ -102,8 +106,9 @@ export class PrFlow {
     const cwd = r.scope.root;
     const view = await this.sh(this.gh, ['pr', 'view', '--json', PR_FIELDS], cwd);
     const list = await this.sh(this.gh, ['pr', 'list', '--limit', '10', '--json', 'number,title,headRefName,isDraft'], cwd);
-    return {ready: true, why: '', current: view.code === 0 ? JSON.parse(view.stdout) : null,
-      recent: list.code === 0 ? JSON.parse(list.stdout) : [], progress: this.progress.get(r.key) || null};
+    let current = null; if (view.code === 0) { try { current = JSON.parse(view.stdout); } catch { current = null; } }
+    let recent = []; if (list.code === 0) { try { const v = JSON.parse(list.stdout); if (Array.isArray(v)) recent = v; } catch { recent = []; } }
+    return {ready: true, why: '', current, recent, progress: this.progress.get(r.key) || null};
   }
 
   async review(params) {
