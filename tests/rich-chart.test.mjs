@@ -111,7 +111,7 @@ test('图表：格式对的画成图，「数据表」来回切，原代码块�
 
     const first = tab.locator('.pk-rich--chart').first();
     await first.locator('.pk-chart__key', {hasText: '数据表'}).click();
-    await tab.waitForTimeout(400);   // 等 rich 的扫描跑过一遍：数据表不能被「点表头排序」接管
+    await tab.evaluate(() => window.__laolaoRichApi.scan());   // 直接跑一次扫描，确认数据表不会被「点表头排序」接管，不靠固定等待
     const t = await first.evaluate((b) => ({
       sort: b.querySelector('table').hasAttribute('data-pk-sort'), align: [...b.querySelectorAll('thead th')].map((c) => getComputedStyle(c).textAlign),
       on: b.querySelector('.pk-chart').classList.contains('is-table'), pressed: b.querySelector('.pk-chart__key').getAttribute('aria-pressed'),
