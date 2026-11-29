@@ -65,6 +65,20 @@ function readJobs() {
 const settle = (page) => page.waitForFunction(
   () => document.getAnimations().filter((a) => a instanceof CSSTransition).every((a) => a.playState !== 'running'), null, {timeout: 5000});
 
+// 去掉 data-state / 删规则后立即查 settle()，过渡这一刻可能还没挂上 getAnimations()（下一帧才挂），
+// 固定等 400ms 盖过这段空档。改成条件等待：j2 算出来的颜色连续两帧（raf 轮询）不再变，再确认没有正在跑的过渡。
+async function waitLastColorSettled(page, index) {
+  await page.waitForFunction((i) => {
+    const el = document.querySelectorAll('#pinkie-schedules .pk-job__last')[i];
+    if (!el) return false;
+    const now = getComputedStyle(el).color;
+    const w = window.__pkCronColorSettle || (window.__pkCronColorSettle = {});
+    if (w.color === now) w.n = (w.n || 0) + 1; else { w.color = now; w.n = 0; }
+    if (w.n >= 2) { delete window.__pkCronColorSettle; return true; }
+    return false;
+  }, index, {polling: 'raf', timeout: 5000});
+}
+
 test('16 real page: failed cron job in settings uses danger red (Pinkie / Metre × day / night); ok job does not', async (t) => {
   let installed; let server; let browser;
   t.after(async () => { await browser?.close(); await server?.close(); installed?.cleanup(); });
@@ -97,7 +111,7 @@ test('16 real page: failed cron job in settings uses danger red (Pinkie / Metre 
 
         // 反例 1：去掉 data-state，j2 必须不再是 danger 色
         await page.evaluate(() => { document.querySelectorAll('#pinkie-schedules .pk-job__last[data-state="error"]').forEach((el) => el.removeAttribute('data-state')); });
-        await page.waitForTimeout(400); await settle(page);
+        await waitLastColorSettled(page, 1); await settle(page);
         const noState = (await page.evaluate(readJobs)).jobs[1];
         assert.notEqual(noState.last.color, DANGER[skin][theme], `${tag}: 反例没生效：去掉 data-state 后 j2 仍是 danger 色`);
         await page.evaluate(() => { document.querySelectorAll('#pinkie-schedules .pk-job__last:not([data-state])').forEach((el) => { el.dataset.state = 'error'; }); });
@@ -112,7 +126,7 @@ test('16 real page: failed cron job in settings uses danger red (Pinkie / Metre 
           return n;
         });
         assert.ok(removed >= 1, `${tag}: 页面上的 laolao-rich.css 里没找到 .pk-job__last 规则`);
-        await page.waitForTimeout(400); await settle(page);
+        await waitLastColorSettled(page, 1); await settle(page);
         const noCss = (await page.evaluate(readJobs)).jobs[1];
         assert.equal(noCss.last.state, 'error');
         assert.notEqual(noCss.last.color, DANGER[skin][theme], `${tag}: 反例没生效：删掉规则后 j2 仍是 danger 色`);
