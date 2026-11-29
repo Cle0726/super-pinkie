@@ -12,6 +12,48 @@ const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const SRC = read('ui/injections/laolao-metre-pins.js');
 const CSS = read('ui/injections/laolao-metre-chat.css');
 
+// 没有可观察的 transitionend 落点时，等两帧（双 rAF）让当次点击/重画触发的同步、微任务刷完，
+// 代替固定的小额死等；写法和 tests/metre-pr-real.test.mjs 的 settle() 一致。
+const settle = (tab) => tab.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+
+// 等 selector 对应节点连续两帧（rAF）都没有新的 mutation 记录，才算重绘画完；
+// 写法参考 tests/session-board-idle-real.test.mjs 的 waitForPillQuiet，这里把目标节点换成参数。
+async function waitForDomQuiet(tab, selector, timeoutMs = 5000) {
+  const ok = await tab.evaluate((sel, timeout) => new Promise((resolve) => {
+    const el = document.querySelector(sel);
+    if (!el) return resolve(false);
+    const started = Date.now();
+    let dirty = true;
+    const obs = new MutationObserver(() => { dirty = true; });
+    obs.observe(el, {attributes: true, childList: true, characterData: true, subtree: true});
+    const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    (async () => {
+      while (Date.now() - started < timeout) {
+        dirty = false;
+        await frame();
+        if (!dirty) { obs.disconnect(); return resolve(true); }
+      }
+      obs.disconnect();
+      resolve(false);
+    })();
+  }), selector, timeoutMs);
+  if (!ok) throw new Error(`${selector} mutations never settled`);
+}
+
+// 滚动写 scrollTop 后不是瞬间定格，等目标元素的 scrollTop 连续两帧（rAF）不再变化，
+// 代替原来「每 100ms 查一次、最多 30 次」的轮询写法。
+async function waitForScrollSettled(tab, selector, timeoutMs = 3000) {
+  await tab.waitForFunction((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return false;
+    const s = window.__pkScrollSettle || (window.__pkScrollSettle = {});
+    const now = el.scrollTop;
+    if (s.v === now) s.n = (s.n || 0) + 1; else { s.v = now; s.n = 0; }
+    if (s.n >= 2) { delete window.__pkScrollSettle; return true; }
+    return false;
+  }, selector, {polling: 'raf', timeout: timeoutMs});
+}
+
 function loadApi() {
   const window = {addEventListener() {}, localStorage: null, Pinkie: {}};
   const document = {documentElement: {getAttribute: () => 'classic'}, querySelector: () => null, querySelectorAll: () => []};
@@ -127,11 +169,17 @@ test('M3 真浏览器：置顶 / 折叠条 / 展开列表 / 跳过去 / 取消�
     await tab.waitForFunction(() => [...document.querySelectorAll('.chat-group.assistant .pk-metre-pin')].map((b) => b.textContent).join('|') === '置顶|已置顶', null, {timeout: 5000});
     await tab.waitForFunction(() => document.querySelector('.chat-thread').firstElementChild?.classList.contains('pk-metre-pins'), null, {timeout: 5000});
     assert.equal(await tab.locator('.chat-group.user .pk-metre-pin').textContent(), '置顶');
-    // 安静时不反复重画自己（domWatch 也看属性变化，原样再写一遍也算变化）
-    await tab.waitForTimeout(300);
-    await tab.evaluate(() => { window.pkMutations = 0; new MutationObserver((r) => { window.pkMutations += r.length; }).observe(document.body, {subtree: true, childList: true, attributes: true, characterData: true}); });
-    await tab.waitForTimeout(600);
-    assert.equal(await tab.evaluate(() => window.pkMutations), 0, '安静时 0 次改动');
+    // 安静时不反复重画自己（domWatch 也看属性变化，原样再写一遍也算变化）：
+    // 先等分页重画稳定（.chat-thread 连续两帧无 mutation），再量一个真实的 600ms 静默窗口——
+    // 这 600ms 是断言「0 次改动」本身的测量窗口，不是抖动来源，写法参考 session-board-idle-real.test.mjs 的 countIdleMutations。
+    await waitForDomQuiet(tab, '.chat-thread');
+    const pkMutations = await tab.evaluate((wait) => new Promise((resolve) => {
+      let count = 0;
+      const obs = new MutationObserver((records) => { count += records.length; });
+      obs.observe(document.body, {subtree: true, childList: true, attributes: true, characterData: true});
+      setTimeout(() => { obs.disconnect(); resolve(count); }, wait);
+    }), 600);
+    assert.equal(pkMutations, 0, '安静时 0 次改动');
     // 列表里取消
     await tab.locator('.pk-metre-pins__x').click();
     await tab.waitForFunction(() => !document.querySelector('.pk-metre-pins'), null, {timeout: 5000});
@@ -143,7 +191,7 @@ test('M3 真浏览器：置顶 / 折叠条 / 展开列表 / 跳过去 / 取消�
     await tab.reload();
     await tab.addScriptTag({content: DOMWATCH});
     await tab.addScriptTag({content: SRC});
-    await tab.waitForTimeout(300);
+    await settle(tab);
     assert.equal(await tab.locator('.pk-metre-pin, .pk-metre-pins').count(), 0, '经典模式里什么都不加');
   } finally { await browser.close(); }
 });
@@ -279,12 +327,10 @@ test('M3 真浏览器（mac2 任务 32）：用户消息的「置顶」不被复
     await far.hover();
     await far.locator('.pk-metre-pin').click();
     await tab.evaluate(() => { document.querySelector('.chat-thread').scrollTop = 0; });
-    await tab.waitForTimeout(400);
+    await waitForScrollSettled(tab, '.chat-thread');
     await tab.locator('.pk-metre-pins__toggle').click();
     await tab.locator('.pk-metre-pins__go').click();
-    let last = -1;
-    for (let i = 0; i < 30; i++) { await tab.waitForTimeout(100); const now = await tab.evaluate(() => document.querySelector('.chat-thread').scrollTop); if (now === last) break; last = now; }
-    await tab.waitForTimeout(300);
+    await waitForScrollSettled(tab, '.chat-thread');
     const seen = await far.evaluate((g) => { const v = g.closest('.chat-thread').getBoundingClientRect(), r = g.getBoundingClientRect(); return {top: Math.round(r.top - v.top), bottom: Math.round(r.bottom - v.top), view: Math.round(v.height), scroll: Math.round(g.closest('.chat-thread').scrollTop)}; });
     t.diagnostic('跳转后 ' + JSON.stringify(seen));
     assert.ok(seen.scroll > 0, `滚动了（scrollTop ${seen.scroll}）`);
