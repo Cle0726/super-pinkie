@@ -104,7 +104,7 @@ async function swapToOld(page, css) {
     style.textContent = text;
     document.head.appendChild(style);
   }, css);
-  await page.waitForTimeout(150);
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 }
 
 // 换宽度后等布局和过渡停稳，再把焦点和指针挪开，避免 hover / focus 样式混进量值。
