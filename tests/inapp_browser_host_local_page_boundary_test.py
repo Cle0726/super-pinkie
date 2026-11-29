@@ -80,6 +80,18 @@ class LocalPageSuffixSpoofBoundaryTest(unittest.TestCase):
     def test_out_of_range_octet_is_rejected(self):
         self.assertFalse(host.local_page("http://127.0.0.999/x"))
 
+    def test_ipv6_loopback_is_rejected(self):
+        # The pre-B159 implementation never matched IPv6 literals (it only
+        # ever checked http(s)://127.0.0.1 / http(s)://localhost string
+        # prefixes), so http://[::1]/ was always False. B159 must not widen
+        # the accepted set beyond fixing the suffix/userinfo spoof -- an
+        # IPv6-literal webview URL is not something any existing caller
+        # exercises, so until that's an approved, separate change this
+        # stays rejected.
+        self.assertFalse(host.local_page("http://[::1]/"))
+        self.assertFalse(host.local_page("http://[::1]:1234/x"))
+        self.assertFalse(host.local_page("https://[::1]/"))
+
 
 if __name__ == "__main__":
     unittest.main()

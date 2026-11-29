@@ -139,9 +139,10 @@ def local_page(url: str) -> bool:
     if hostname == "localhost":
         return True
     try:
-        return ipaddress.ip_address(hostname).is_loopback
+        address = ipaddress.ip_address(hostname)
     except ValueError:
         return False
+    return isinstance(address, ipaddress.IPv4Address) and address.is_loopback
 
 
 class Channel:
