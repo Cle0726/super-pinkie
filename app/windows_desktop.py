@@ -209,8 +209,8 @@ _load_desktop_part("windows_update_guard")
 
 def app_version(resource_root):
     try:
-        return (Path(resource_root) / "VERSION").read_text(encoding="utf-8-sig").strip()
-    except OSError:
+        return (Path(resource_root) / "VERSION").read_text(encoding="utf-8-sig").strip() or "0.0.0"
+    except (OSError, UnicodeDecodeError):
         return "0.0.0"
 
 
