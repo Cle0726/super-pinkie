@@ -108,7 +108,7 @@ class CopyIfChangedBoundaryTest(unittest.TestCase):
         )
         script = "#!/bin/bash\nset -euo pipefail\n" + COPY_IF_CHANGED_SRC + invocation
         return subprocess.run(
-            ["bash", "-c", script], capture_output=True, text=True, timeout=10
+            [BASH_BIN, "-c", script], capture_output=True, text=True, timeout=10
         )
 
     def test_copies_when_target_missing(self):
@@ -217,7 +217,7 @@ class RebuildLauncherIfNeededBoundaryTest(unittest.TestCase):
         env["CALL_LOG"] = str(self.call_log)
         env["STUB_BINARY_CONTENT"] = "compiled-binary::" + " ".join(REQUIRED_LAUNCHER_STRINGS)
         return subprocess.run(
-            ["bash", "-c", script],
+            [BASH_BIN, "-c", script],
             cwd=self.root,
             env=env,
             capture_output=True,
@@ -306,7 +306,7 @@ class InstallModelRetryProxyBoundaryTest(unittest.TestCase):
         env["PATH"] = f"{self.stub_dir}:{env.get('PATH', '')}"
         env["CALL_LOG"] = str(self.call_log)
         return subprocess.run(
-            ["bash", "-c", script],
+            [BASH_BIN, "-c", script],
             cwd=self.root,
             env=env,
             capture_output=True,
@@ -539,7 +539,7 @@ class InstallRelayWatchdogSkipTest(unittest.TestCase):
         env["PATH"] = f"{self.stub_dir}:{env.get('PATH', '')}"
         env["CALL_LOG"] = str(self.call_log)
         result = subprocess.run(
-            ["bash", "-c", script],
+            [BASH_BIN, "-c", script],
             cwd=self.root,
             env=env,
             capture_output=True,
