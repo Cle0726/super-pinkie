@@ -488,6 +488,76 @@ class WindowsNativeTests(unittest.TestCase):
         self.assertEqual((out_dir / "天气-20261111-附件" / "a.png").read_bytes(), b"png")
         self.assertFalse((out_dir / "evil").exists())
 
+    def test_write_markdown_export_target_dir_not_writable_b151(self):
+        # B151: a read-only/denied export directory must come back as {"ok": False, ...}, never raise.
+        readonly_dir = Path(self.tmp.name) / "readonly"
+        readonly_dir.mkdir()
+        target = readonly_dir / "note.md"
+        with mock.patch.object(Path, "write_text", side_effect=PermissionError(13, "Access is denied")):
+            result = windows_native.write_markdown_export(target, "# note", [])
+        self.assertEqual(result, {"ok": False, "error": "保存失败：[Errno 13] Access is denied"})
+        self.assertFalse(target.exists())
+
+    def test_write_markdown_export_asset_folder_blocked_b151(self):
+        # B151: "<stem>-附件" already existing as a plain file (locked/reused name) must not raise uncaught.
+        out_dir = Path(self.tmp.name) / "blocked"
+        out_dir.mkdir()
+        target = out_dir / "note.md"
+        blocker = out_dir / "note-附件"
+        blocker.write_bytes(b"not a directory")
+        image = Path(self.tmp.name) / "img.png"
+        image.write_bytes(b"png")
+        result = windows_native.write_markdown_export(target, "# note\n", [{"name": "a.png", "path": str(image)}])
+        self.assertEqual(result["ok"], False)
+        self.assertIn("保存失败", result["error"])
+        self.assertFalse(target.exists())
+        self.assertEqual(blocker.read_bytes(), b"not a directory")
+
+    def test_write_markdown_export_illegal_asset_entries_skipped_b151(self):
+        # B151: non-dict items, missing name/path, empty name, dotfiles and path separators are all dropped silently.
+        out_dir = Path(self.tmp.name) / "names"
+        out_dir.mkdir()
+        target = out_dir / "note.md"
+        image = Path(self.tmp.name) / "img.png"
+        image.write_bytes(b"png")
+        assets = [
+            "not-a-dict",
+            {"name": "ok.png", "path": str(image)},
+            {"name": "..\\evil", "path": str(image)},
+            {"name": ".hidden", "path": str(image)},
+            {"name": "", "path": str(image)},
+            {"name": "missing-path.png"},
+            {"path": str(image)},
+        ]
+        result = windows_native.write_markdown_export(target, "# note\n![a](./__assets__/ok.png)\n", assets)
+        self.assertTrue(result["ok"], result)
+        folder = out_dir / "note-附件"
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["ok.png"])
+        self.assertTrue(target.exists())
+
+    def test_write_markdown_export_asset_copy_failure_swallowed_b151(self):
+        # B151: an over-long asset name a real filesystem would reject must not stop the rest of the export.
+        out_dir = Path(self.tmp.name) / "copyfail"
+        out_dir.mkdir()
+        target = out_dir / "note.md"
+        image = Path(self.tmp.name) / "img.png"
+        image.write_bytes(b"png")
+        long_name = ("x" * 300) + ".png"
+        assets = [{"name": "ok.png", "path": str(image)}, {"name": long_name, "path": str(image)}]
+        real_copyfile = windows_native.shutil.copyfile
+
+        def fake_copyfile(source, destination):
+            if str(destination).endswith(long_name):
+                raise OSError(36, "File name too long")
+            return real_copyfile(source, destination)
+
+        with mock.patch.object(windows_native.shutil, "copyfile", side_effect=fake_copyfile):
+            result = windows_native.write_markdown_export(target, "# note\n", assets)
+        self.assertTrue(result["ok"], result)
+        folder = out_dir / "note-附件"
+        self.assertEqual([p.name for p in folder.iterdir()], ["ok.png"])
+        self.assertTrue(target.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
