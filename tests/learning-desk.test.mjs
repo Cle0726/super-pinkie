@@ -275,6 +275,29 @@ async function withBoard(t, {engine = 'chromium', vendor = true, handler, reduce
 }
 const deskHandler = desk => (method, params) => method.startsWith('pinkie.learning.desk.') ? desk[method.split('.').at(-1)](params) : {};
 
+// .b-evidence-tip 靠 hover/focus 切 display:none/block 隐藏，没有渐隐过渡，条件等它从可见变不可见即可。
+async function waitEvidenceTipHidden(page) {
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.b-evidence-tip');
+    return !el || getComputedStyle(el).display === 'none';
+  }, null, {timeout: 5000});
+}
+
+// 切日夜主题是 #pinkie-study-desk 的 background 过渡（.4s），立刻查 getAnimations() 这一刻过渡可能还没挂上
+// （下一帧才挂），所以先用 raf 轮询确认 computed background-color 连续两帧不变，再确认没有正在跑的过渡。
+async function waitThemeColorSettled(page) {
+  await page.waitForFunction(() => {
+    const el = document.querySelector('#pinkie-study-desk');
+    if (!el) return false;
+    const now = getComputedStyle(el).backgroundColor;
+    const w = window.__pkDeskThemeSettle || (window.__pkDeskThemeSettle = {});
+    if (w.color === now) w.n = (w.n || 0) + 1; else { w.color = now; w.n = 0; }
+    if (w.n >= 2) { delete window.__pkDeskThemeSettle; return true; }
+    return false;
+  }, null, {polling: 'raf', timeout: 5000});
+  await page.waitForFunction(() => document.getAnimations().filter(a => a instanceof CSSTransition).every(a => a.playState !== 'running'), null, {timeout: 5000});
+}
+
 test('board renders real metrics, evidence, range switches, themes and plan adoption in Chrome', async t => {
   const ref = modelFixture(t); ref.pact.set({exams: [{id: 'zsb', date: '2027-04-24'}]});
   ref.seed(); ref.pact.recordQuestion({correct: true}); ref.pact.mutateDay('2026-10-19', day => { day.minutes = 12; });
@@ -290,12 +313,12 @@ test('board renders real metrics, evidence, range switches, themes and plan adop
     assert.equal(overflow.x, false);
     if (process.env.PINKIE_DESK_QA_OUTPUT) {
       fs.mkdirSync(process.env.PINKIE_DESK_QA_OUTPUT, {recursive: true});
-      await page.locator('.b-evidence').first().blur(); await page.mouse.move(10, 10); await page.waitForTimeout(1000);   // 保留：只在截图时用，等悬停提示淡出
+      await page.locator('.b-evidence').first().blur(); await page.mouse.move(10, 10); await waitEvidenceTipHidden(page);   // 保留：只在截图时用，等悬停提示隐藏
       const shot = await page.screenshot({path: path.join(process.env.PINKIE_DESK_QA_OUTPUT, 'board-day.png')}); assert.ok(shot.length > 1000);
     }
     await page.getByRole('button', {name: '切换日间和夜间'}).click();
     assert.equal(await page.locator('#pinkie-study-desk').getAttribute('data-theme'), 'night');
-    if (process.env.PINKIE_DESK_QA_OUTPUT) { await page.waitForTimeout(650); const shot = await page.screenshot({path: path.join(process.env.PINKIE_DESK_QA_OUTPUT, 'board-night.png')}); assert.ok(shot.length > 1000); }   // 保留：只在截图时用，等日夜切换的颜色过渡
+    if (process.env.PINKIE_DESK_QA_OUTPUT) { await waitThemeColorSettled(page); const shot = await page.screenshot({path: path.join(process.env.PINKIE_DESK_QA_OUTPUT, 'board-night.png')}); assert.ok(shot.length > 1000); }   // 保留：只在截图时用，等日夜切换的颜色过渡
     await page.getByRole('button', {name: '30 天', exact: true}).click();
     await page.locator('.pinkie-desk-board[aria-busy=false]').waitFor();
     assert.equal(await page.getByRole('button', {name: '30 天', exact: true}).getAttribute('aria-pressed'), 'true');
