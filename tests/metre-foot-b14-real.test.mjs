@@ -55,6 +55,24 @@ const transitionsSettled = (page) => page.waitForFunction(
   null, {timeout: 5000},
 ).catch(() => {});
 
+// 等 selector 的位置 / 大小连续两帧不变，用来确认改视口大小触发的媒体查询 / 回流已经稳定（没有单一的「已就绪」标志位）。
+// 等不到（selector 还没出现）不在这里报错，交给后面原有断言给出真正的失败信息。
+const layoutStable = (page, selector) => page.evaluate((sel) => new Promise((resolve) => {
+  const el = document.querySelector(sel);
+  if (!el) { resolve(); return; }
+  let last = null;
+  let frames = 0;
+  const tick = () => {
+    const r = el.getBoundingClientRect();
+    const now = `${r.top}|${r.left}|${r.width}|${r.height}`;
+    frames += 1;
+    if (now === last || frames > 90) { resolve(); return; }
+    last = now;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}), selector);
+
 test('B14 real page: Metre footer light is vertically centred on the mode card and the ◇ reads at ≥ 4.5:1 on the card, day and night; reverting the two declarations breaks both in day', async (t) => {
   let installed; let server; let browser;
   t.after(async () => { await browser?.close(); await server?.close(); installed?.cleanup(); });
@@ -67,8 +85,8 @@ test('B14 real page: Metre footer light is vertically centred on the mode card a
     try {
       await page.setViewportSize({width: 1440, height: 900});
       await page.mouse.move(900, 400);   // 指针不在卡上，量的是平时的样子
-      // 保留死等：刚改了视口宽度（1280 → 1440），要等布局 / 媒体查询切换和侧栏重排稳定下来，没有统一的可等状态（同 #259 对改视口后的处理）。
-      await page.waitForTimeout(800);
+      // 等布局 / 媒体查询切换和侧栏重排稳定下来：aside.sidebar 连续两帧位置/大小不变才算数。
+      await layoutStable(page, 'aside.sidebar');
       assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-laolao-mode')), 'metre');
       const m = await page.evaluate(readFoot);
       assert.equal(m.missing, undefined, `${theme}: 页面上没有 ${m.missing}`);

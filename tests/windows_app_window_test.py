@@ -4,6 +4,7 @@
 """
 import json
 import os
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -109,6 +110,109 @@ class AppWindowTest(unittest.TestCase):
         self.store.uninstall(APP)
         self.assertTrue(victim.exists(), "台账被改过也不能删 .lnk 以外的文件")
 
+    # B131：卸载 / 重装时 .lnk 已被用户删掉、所在文件夹没了、或被设成只读（用户和同步盘常给桌面图标打只读），都不能中断清理。
+    def test_uninstall_when_links_or_their_folders_are_already_gone(self):
+        self.install_files()
+        self.install_files(OTHER, "计时器")
+        self.store.install(APP)
+        self.store.install(OTHER)
+        ledger = json.loads(self.store.ledger_file.read_text(encoding="utf-8"))
+        Path(ledger[APP][0]).unlink()  # 用户自己删了开始菜单那个
+        ledger[APP].append(str(self.base / "shell" / "旧桌面" / "单词小游戏.lnk"))  # 记过的文件夹整个没了
+        self.store.ledger_file.write_text(json.dumps(ledger, ensure_ascii=False), encoding="utf-8")
+        self.assertEqual(self.store.uninstall(APP), {"ok": True})
+        self.assertNotIn(APP, self.store.ledger())
+        # 别的作品不受影响。
+        self.assertEqual(self.links(), [os.path.join("Desktop", "计时器.lnk"), os.path.join("Programs", "碧琪应用", "计时器.lnk")])
+
+    def test_uninstall_removes_a_read_only_link(self):
+        self.install_files()
+        self.store.install(APP)
+        desktop = self.base / "shell" / "Desktop" / "单词小游戏.lnk"
+        os.chmod(desktop, stat.S_IREAD)
+        self.addCleanup(lambda: desktop.exists() and os.chmod(desktop, stat.S_IREAD | stat.S_IWRITE))
+        self.assertEqual(self.store.uninstall(APP), {"ok": True})
+        self.assertEqual(self.links(), [])
+        self.assertNotIn(APP, self.store.ledger())
+
+    def test_reinstall_over_a_read_only_link_with_the_same_name(self):
+        self.install_files()
+        self.store.install(APP)
+        desktop = self.base / "shell" / "Desktop" / "单词小游戏.lnk"
+        os.chmod(desktop, stat.S_IREAD)
+        self.addCleanup(lambda: desktop.exists() and os.chmod(desktop, stat.S_IREAD | stat.S_IWRITE))
+        self.assertTrue(self.store.install(APP)["ok"])
+        self.assertEqual(self.links(), [os.path.join("Desktop", "单词小游戏.lnk"), os.path.join("Programs", "碧琪应用", "单词小游戏.lnk")])
+        self.assertTrue(os.access(desktop, os.W_OK), "重装后的图标是新写的，不再只读")
+
+    def test_a_link_that_stays_locked_is_kept_in_the_ledger_for_next_time(self):
+        # 反例：真被占用（清了只读也删不掉）就照旧报「删不掉」、留在台账里，下次卸载再删；放开后能删干净。
+        self.install_files()
+        self.store.install(APP)
+        desktop = self.base / "shell" / "Desktop" / "单词小游戏.lnk"
+        real_unlink = Path.unlink
+
+        def locked(path, *args, **kwargs):
+            if Path(path) == desktop:
+                raise PermissionError(13, "in use", str(path))
+            return real_unlink(path, *args, **kwargs)
+
+        for read_only in (False, True):
+            if read_only:
+                os.chmod(desktop, stat.S_IREAD)
+            with mock.patch.object(Path, "unlink", locked):
+                out = self.store.uninstall(APP)
+            self.assertFalse(out["ok"], out)
+            self.assertEqual(out["left"], [str(desktop)])
+            self.assertEqual(self.store.ledger()[APP], [str(desktop)])
+            self.assertTrue(desktop.exists())
+        os.chmod(desktop, stat.S_IREAD | stat.S_IWRITE)
+        self.assertEqual(self.store.uninstall(APP), {"ok": True})
+        self.assertEqual(self.links(), [])
+        self.assertNotIn(APP, self.store.ledger())
+
+    # B139：作品标题由网关写进 apps\index.json，这里拿到手时没核过——标题里的
+    # '/' 或 '\' 会被 Path 当成路径分隔符，带够 '../' 就能把 .lnk 写出开始菜单/
+    # 桌面文件夹之外；':' '*' '?' '"' '<' '>' '|' 这些字符在真 Windows 上会让
+    # IPersistFile.Save 报 ERROR_INVALID_NAME（RealShortcutTest 覆盖真的那一半）。
+    def test_install_sanitizes_a_title_that_tries_to_escape_the_shortcut_folder(self):
+        self.install_files(name="evil/../../../escape")
+        out = self.store.install(APP)
+        self.assertTrue(out["ok"], out)
+        # 两个 .lnk 都老老实实留在它们自己的文件夹里，没有任何一段跑到 base 外面。
+        for path in out["shortcuts"]:
+            self.assertTrue(Path(path).resolve().is_relative_to(self.base.resolve()), path)
+        self.assertEqual(self.links(), [os.path.join("Desktop", "evil_.._.._.._escape.lnk"),
+                                        os.path.join("Programs", "碧琪应用", "evil_.._.._.._escape.lnk")])
+
+    def test_install_sanitizes_windows_reserved_filename_characters(self):
+        self.install_files(name='bad:name*here?"<>|')
+        out = self.store.install(APP)
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(self.links(), [os.path.join("Desktop", "bad_name_here_____.lnk"),
+                                        os.path.join("Programs", "碧琪应用", "bad_name_here_____.lnk")])
+
+    def test_install_strips_trailing_dots_and_spaces_from_the_title(self):
+        # Windows 本身会把文件名末尾的 '.' 和 ' ' 悄悄去掉；不提前做，"A." 和 "A" 两个
+        # 不同标题会落到同一个 .lnk 上，后装的悄悄盖了前一个。
+        self.install_files(name="名字... ")
+        out = self.store.install(APP)
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(self.links(), [os.path.join("Desktop", "名字.lnk"), os.path.join("Programs", "碧琪应用", "名字.lnk")])
+
+    def test_install_falls_back_to_a_default_name_when_the_title_sanitizes_to_nothing(self):
+        self.install_files(name="...")
+        out = self.store.install(APP)
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(self.links(), [os.path.join("Desktop", "作品.lnk"), os.path.join("Programs", "碧琪应用", "作品.lnk")])
+
+    def test_install_truncates_an_overlong_title_instead_of_overflowing_the_path(self):
+        self.install_files(name="x" * 300)
+        out = self.store.install(APP)
+        self.assertTrue(out["ok"], out)
+        link_name = Path(out["shortcuts"][0]).name
+        self.assertEqual(link_name, "x" * 120 + ".lnk")
+
     def test_bad_ids_never_reach_the_filesystem(self):
         for bad in ("..", "..\\..\\Windows", "w0123", "W0123456789ABCDE", "", None):
             self.assertIsNone(appwin.read_app(bad, self.root), bad)
@@ -124,6 +228,93 @@ class AppWindowTest(unittest.TestCase):
         self.assertEqual(self.store.open(APP, popen=popen), {"ok": True})
         args = popen.call_args.args[0]
         self.assertEqual(args, [r"C:\SuperPinkie\超級碧琪.exe", "--app-window", APP])
+
+    # B133：双开防护 —— 已经在跑的实例被激活而不是再起一个进程；判活的 probe 卡住（返回
+    # None）要落回正常启动，不能等死；确认已死的锁要清掉，不留垫脚石。
+    def test_open_writes_a_lock_with_the_new_pid(self):
+        self.install_files()
+        process = mock.Mock(pid=4242)
+        popen = mock.Mock(return_value=process)
+        self.assertEqual(self.store.open(APP, popen=popen, probe=mock.Mock(return_value=False)), {"ok": True})
+        self.assertEqual(json.loads(self.store._lock_path(APP).read_text(encoding="utf-8")), {"pid": 4242})
+
+    def test_open_activates_a_live_instance_instead_of_launching_again(self):
+        self.install_files()
+        appwin._write_json(self.store._lock_path(APP), {"pid": 4242})
+        popen = mock.Mock()
+        probe = mock.Mock(return_value=True)
+        activate = mock.Mock()
+        self.assertEqual(self.store.open(APP, popen=popen, probe=probe, activate=activate), {"ok": True, "activated": True})
+        probe.assert_called_once_with(4242)
+        activate.assert_called_once_with(4242)
+        popen.assert_not_called()
+        # 锁没被动过，还是原来那个活实例的 pid。
+        self.assertEqual(json.loads(self.store._lock_path(APP).read_text(encoding="utf-8")), {"pid": 4242})
+
+    def test_open_cleans_a_stale_lock_from_a_dead_pid_and_launches(self):
+        self.install_files()
+        appwin._write_json(self.store._lock_path(APP), {"pid": 4242})
+        process = mock.Mock(pid=9999)
+        popen = mock.Mock(return_value=process)
+        probe = mock.Mock(return_value=False)  # confirmed dead, not just unknown
+        self.assertEqual(self.store.open(APP, popen=popen, probe=probe, activate=mock.Mock()), {"ok": True})
+        popen.assert_called_once()
+        self.assertEqual(json.loads(self.store._lock_path(APP).read_text(encoding="utf-8")), {"pid": 9999})
+
+    def test_open_falls_through_to_a_normal_launch_when_the_probe_times_out(self):
+        # 探活本身卡死（返回 None）不能让「打开」一起卡死；也不能瞎猜着清掉锁 —— 既不清锁，也正常起一份。
+        self.install_files()
+        appwin._write_json(self.store._lock_path(APP), {"pid": 4242})
+        process = mock.Mock(pid=5555)
+        popen = mock.Mock(return_value=process)
+        activate = mock.Mock()
+
+        def hung_probe(pid):
+            import time
+
+            time.sleep(5)  # longer than INSTANCE_PROBE_TIMEOUT_S
+            return True
+
+        self.assertEqual(self.store.open(APP, popen=popen, probe=hung_probe, activate=activate), {"ok": True})
+        popen.assert_called_once()
+        activate.assert_not_called()
+        # 锁没清掉（不确定它死没死），但新开的这份进程把锁改成了自己的 pid。
+        self.assertEqual(json.loads(self.store._lock_path(APP).read_text(encoding="utf-8")), {"pid": 5555})
+
+    def test_open_with_a_broken_probe_or_activate_still_succeeds(self):
+        # 探活/激活任何一步炸了都不能把「打开」炸掉 —— 用户点的是开应用，不是看异常。
+        self.install_files()
+        appwin._write_json(self.store._lock_path(APP), {"pid": 4242})
+        popen = mock.Mock()
+
+        def broken_probe(pid):
+            raise OSError("no such api")
+
+        result = self.store.open(APP, popen=popen, probe=broken_probe, activate=mock.Mock())
+        self.assertTrue(result["ok"], result)
+        popen.assert_called_once()  # probe raising counts as "not alive", not "unknown"
+
+        appwin._write_json(self.store._lock_path(APP), {"pid": 4242})
+        popen2 = mock.Mock()
+
+        def broken_activate(pid):
+            raise OSError("no such window")
+
+        result2 = self.store.open(APP, popen=popen2, probe=mock.Mock(return_value=True), activate=broken_activate)
+        self.assertTrue(result2["ok"], result2)
+        popen2.assert_not_called()  # it was alive -- a broken activate must not fall back to a second launch
+
+    def test_bounded_probe_helper_directly(self):
+        self.assertTrue(appwin._bounded_probe(lambda pid: True, 1, 1))
+        self.assertFalse(appwin._bounded_probe(lambda pid: False, 1, 1))
+        self.assertFalse(appwin._bounded_probe(mock.Mock(side_effect=OSError("x")), 1, 1))
+
+        def hangs(pid):
+            import time
+
+            time.sleep(5)
+
+        self.assertIsNone(appwin._bounded_probe(hangs, 1, 0.1))
 
     def test_argv_and_launch_command(self):
         self.assertEqual(appwin.app_id_from_argv(["--app-window", APP]), APP)
@@ -236,6 +427,17 @@ class RealShortcutTest(unittest.TestCase):
         self.assertTrue(self.store.install(APP)["ok"])
         icon = self.read_link(self.base / "桌面" / "单词小游戏.lnk")["icon"]
         self.assertEqual(icon, (str(self.root / APP / "icon.ico"), 0))
+
+    # B139：标题里带 Windows 保留字符时，之前会把它原样传给 IPersistFile.Save，
+    # 真机上报 ERROR_INVALID_NAME（E_INVALIDARG），「装到桌面」直接失败。
+    # 这里用真的 IShellLinkW/IPersistFile 走一遍，确认清洗后的标题真的存得下来。
+    def test_install_with_reserved_characters_in_the_title_saves_on_real_windows(self):
+        self.put(APP, 'bad:name*here?"<>|')
+        out = self.store.install(APP)
+        self.assertTrue(out["ok"], out)
+        saved = self.base / "桌面" / "bad_name_here_____.lnk"
+        self.assertTrue(saved.is_file())
+        self.assertEqual(self.read_link(saved)["target"], str(self.exe))
 
 
 if __name__ == "__main__":
