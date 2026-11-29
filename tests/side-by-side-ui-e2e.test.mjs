@@ -45,6 +45,12 @@ async function sendWhileComparing(page) {
 }
 
 const colBoxes = page => Promise.all(['left', 'right'].map(side => page.locator(`.pinkie-sbs__col[data-side="${side}"]`).boundingBox()));
+// 反例里等的是「不变」，没有可等的 DOM 信号；直接调用动作条自己的重绘入口替代真实的轮询/观察器触发，
+// 等两帧确保这次 paint() 跑完，比靠 setTimeout 蒙一个时长更确定。
+const forceRepaint = page => page.evaluate(() => new Promise(resolve => {
+  window.__pinkieMessageActions?.paint?.();
+  requestAnimationFrame(() => requestAnimationFrame(resolve));
+}));
 
 for (const [skinName, skin] of Object.entries(SKINS)) {
   test(`输入框开关：两栏各自流式，比较中不可发，选边后出上一版/下一版（${skinName}，${engine}）`, {timeout: 90_000}, async () => {
@@ -239,7 +245,7 @@ test(`反例：去掉发送拦截、比较中的 busy、签名里的并排答，
     try {
       await page.locator('#answer button[aria-label="重新回答"]').waitFor();
       await startFromComposer(page);
-      await page.waitForTimeout(800);
+      await forceRepaint(page);
       assert.equal(await page.locator('#answer button[aria-label="重新回答"]').isDisabled(), false, '没有 busy 判断时比较中动作条还能点');
     } finally { await close(); }
   }
@@ -248,7 +254,7 @@ test(`反例：去掉发送拦截、比较中的 busy、签名里的并排答，
     try {
       await page.locator('#answer .pinkie-msg-row--assistant').waitFor();
       await page.addScriptTag({url: '/laolao-side-by-side.js'});
-      await page.waitForTimeout(4000);
+      await forceRepaint(page);
       assert.equal(await page.locator('.pinkie-msg-btn--sbs').count(), 0, '签名不看并排答时晚到的脚本补不上按钮');
     } finally { await close(); }
   }

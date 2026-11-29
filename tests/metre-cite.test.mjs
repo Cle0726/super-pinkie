@@ -78,6 +78,14 @@ async function open(browser, mode) {
   return tab;
 }
 const hrefs = (tab, sel) => tab.$$eval(sel, nodes => nodes.map(node => node.getAttribute('href')));
+// 和生产代码 schedule() 一样靠 requestAnimationFrame 排期；等够两帧，确定性地让它有机会跑完，不靠猜测的固定毫秒数。
+async function settleFrames(tab, n = 2) {
+  await tab.evaluate(frames => new Promise(resolve => {
+    let left = frames;
+    const step = () => (--left <= 0 ? resolve() : requestAnimationFrame(step));
+    requestAnimationFrame(step);
+  }), n);
+}
 
 test('loaded after the Metre engine files and owned by the metre region', () => {
   assert.match(head, /laolao-metre-cite\.css\?v=@hash/);
@@ -116,8 +124,9 @@ test('in Metre: cites follow the order the tools returned them, the card shows t
 
     const before = tab.url();
     await tab.locator('.pk-mcite-chip').nth(1).click();
-    // 保留死等：这里断言的是「页面没有被导航走」（没发生的事），得留一段时间窗让错误的导航有机会发生，没有可等的条件。
-    await tab.waitForTimeout(300);
+    // 断言的是「页面没有被导航走」（没发生的事），没有可等的 DOM 状态；click() 已经等完事件派发和默认动作，
+    // 走漏的导航会在派发完当下这几帧内发生，等够 2 帧给它机会，比猜一个固定毫秒数更确定。
+    await settleFrames(tab);
     assert.equal(tab.url(), before, 'the page itself does not navigate away');
     assert.deepEqual(await tab.evaluate(() => window.opened), [V]);
 
@@ -134,13 +143,15 @@ test('in other modes nothing changes', {timeout: 60_000}, async t => {
   const browser = await launch(t); if (!browser) return;
   try {
     const tab = await open(browser, 'chat');
-    // 保留死等：断言的是「其他模式什么都不改」（没发生的事），要给脚本的首帧重画留出时间窗，没有可等的正向状态。
-    await tab.waitForTimeout(400);
+    // 断言的是「其他模式什么都不改」（没发生的事）：schedule() 靠 rAF 排期，domWatch 的 immediate 选项
+    // 在挂上监听那一刻就起排，等够几帧让它有机会跑完，不用猜测的固定毫秒数。
+    await settleFrames(tab, 3);
     assert.deepEqual(await hrefs(tab, '.pinkie-cite'), shared);
     assert.equal(await tab.locator('.pk-mcite-row, .pk-mcite-chip, [data-pk-cite-n]').count(), 0);
     await tab.locator('.pinkie-cite').first().hover();
-    // 保留死等：断言的是「悬停后不出卡片」（没发生的事），同上。
-    await tab.waitForTimeout(300);
+    // 断言的是「悬停后不出卡片」（没发生的事），同上：showCard 在 pointerover 事件里同步挂卡片，
+    // hover() 已经等完事件派发，再等几帧给可能的异步绘制机会，比猜一个固定毫秒数更确定。
+    await settleFrames(tab);
     assert.equal(await tab.locator('.pk-mcite-card').count(), 0);
   } finally { await browser.close(); }
 });
