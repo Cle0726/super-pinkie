@@ -159,14 +159,21 @@ test('B11 侧栏弱字：鼠标移到分组头上，分组按钮仍是不透明'
 test('B11 侧栏弱字：项目标题的 add-project 平时和悬停透明度和 main 一样、字不比 main 淡', async (t) => {
   const why = await withPage(async (p) => {
     const read = () => p.evaluate(() => { const n = document.querySelector('.laolao-group__add-project'); let o = 1; for (let m = n; m; m = m.parentElement) o *= Number(getComputedStyle(m).opacity); return {color: getComputedStyle(n).color, opacity: Math.round(o * 1000) / 1000}; });
-    const settle = () => p.evaluate(() => document.getAnimations().forEach((a) => { try { a.finish(); } catch {} }));
+    // settle 原来先死等 60ms 再 finish 动画，是为了留时间让悬停触发的过渡先被浏览器登记成 Animation 对象，
+    // 不然 getAnimations() 可能还是空的、finish() 等于没做。两帧 rAF 之后过渡必定已登记，比猜 60ms 稳。
+    const settle = () => p.evaluate(() => new Promise((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.getAnimations().forEach((a) => { try { a.finish(); } catch {} });
+        resolve();
+      }));
+    }));
     for (const mode of MODES) for (const hover of [false, true]) {
       const got = [];
       for (const css of [surface, reverted]) {
         await p.mouse.move(318, 238);
         await p.setContent(page(mode, false, css));
         if (hover) await p.hover('#projhead');
-        await p.waitForTimeout(60); await settle();
+        await settle();
         got.push(await read());
       }
       t.diagnostic(`${mode}${hover ? " hover" : " rest"} branch=${JSON.stringify(got[0])} main=${JSON.stringify(got[1])}`);
