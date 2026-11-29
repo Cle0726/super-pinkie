@@ -62,7 +62,7 @@ async function open(browser, source = SETTINGS) {
   return tab;
 }
 const look = (tab) => tab.evaluate(() => window.b121.look());
-const settle = (tab) => tab.waitForTimeout(80);
+const settle = (tab) => tab.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
 async function composeCommit(tab, order) {
   await tab.evaluate(() => window.b121.compose(['d', 'daili', '代理']));
