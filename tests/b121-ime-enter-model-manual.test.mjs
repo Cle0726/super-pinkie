@@ -69,7 +69,9 @@ async function open(browser, source = SETUP) {
   return tab;
 }
 const look = (tab) => tab.evaluate(() => window.b121.look());
-const settle = (tab) => tab.waitForTimeout(80);
+// 组字/上屏事件都走同步 dispatchEvent，监听器（含 renderPick）同步跑完；这里等两帧 rAF 让渲染落地，
+// 不猜固定毫秒数，Chromium / WebKit 下三种顺序都一样准（同 tests/metre-pins.test.mjs 等文件的写法）。
+const settle = (tab) => tab.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
 async function composeCommit(tab, order) {
   await tab.evaluate(() => window.b121.compose(['t', 'tongyi', '通义']));
