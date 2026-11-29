@@ -75,6 +75,20 @@ function measure() {
 const settle = (page) => page.waitForFunction(
   () => document.getAnimations().filter((a) => a instanceof CSSTransition).every((a) => a.playState !== 'running'),
   null, {timeout: 5000});
+// 等现场连续两次快照一致（代替固定睡眠）：先等两帧让样式/布局变更排上去，再轮询到稳定。
+// 过渡中途 WebKit 会把 color-mix 吐成 oklab(...)，measure() 读不懂会抛错：轮询阶段吞掉当成“还没稳定”，不打断测试。
+async function waitStable(page, snapshot, {timeout = 2000, interval = 30} = {}) {
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const safe = async () => { try { return {ok: true, value: JSON.stringify(await snapshot())}; } catch { return {ok: false, value: null}; } };
+  const start = Date.now();
+  let prev = await safe();
+  while (Date.now() - start < timeout) {
+    await new Promise((r) => setTimeout(r, interval));
+    const cur = await safe();
+    if (cur.ok && prev.ok && cur.value === prev.value) return;
+    prev = cur;
+  }
+}
 const fmt = (items) => items.map((i) => `${i.name} ${i.ink} on ${i.bg} ${i.ratio.toFixed(2)}`).join('; ');
 const low = (items) => items.filter((i) => i.ratio < (i.kind === 'text' ? TEXT_MIN : ICON_MIN));
 
@@ -93,7 +107,7 @@ test('#261 项目模式：「临时」、工作程度芯片与箭头、「工具
   const cells = {};
   const cell = (theme, width) => (cells[`${theme} ${width}`] ??= {good: [], bad: []});
   const read = async (page, id, theme, width) => {
-    await page.waitForTimeout(400);
+    await waitStable(page, () => page.evaluate(measure), {timeout: 400});
     await settle(page);
     const r = await page.evaluate(measure);
     assert.equal(r.mode, 'project', `${id} ${theme} ${width}: 不是项目模式`);

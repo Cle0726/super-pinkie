@@ -37,11 +37,29 @@ async function settle(page, label) {
 }
 const fmt = (m) => `${m.mode}${m.night ? '/夜' : '/日'} 撤销 ${m.ratio}:1 bar=${JSON.stringify(m.bar)} shell=${JSON.stringify(m.shell)} 压到=${JSON.stringify(m.hits)} bottom=${m.inlineBottom || '(css)'}`;
 
+// 等 aside.sidebar 连续多帧位置/大小不变，用来确认改视口大小触发的媒体查询/回流已经稳定（同 metre-foot-b14-real 的 layoutStable）；
+// 等不到（selector 还没出现）不在这里报错，交给后面原有断言给出真正的失败信息。
+const layoutStable = (page, selector) => page.evaluate((sel) => new Promise((resolve) => {
+  const el = document.querySelector(sel);
+  if (!el) { resolve(); return; }
+  let last = null;
+  let frames = 0;
+  const tick = () => {
+    const r = el.getBoundingClientRect();
+    const now = `${r.top}|${r.left}|${r.width}|${r.height}`;
+    frames += 1;
+    if (now === last || frames > 90) { resolve(); return; }
+    last = now;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}), selector);
+
 // 上一宽度的撤销条要先拿掉，否则 archiveOneRow 的 waitForSelector 会直接认旧条。
 async function measureAt(page, width, label) {
   await page.evaluate(() => document.querySelectorAll('.pinkie-archive-undo').forEach((n) => n.remove()));
   await page.setViewportSize({width, height: 900});
-  await page.waitForTimeout(400);
+  await layoutStable(page, 'aside.sidebar');
   await settle(page, `${label} 换宽`);
   await openDrawer(page);
   await archiveOneRow(page);
