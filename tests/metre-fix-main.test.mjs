@@ -108,8 +108,8 @@ test(`Metre 措辞（真浏览器）：设置页根节点晚于脚本出现时�
     await tab.evaluate(() => document.documentElement.setAttribute('data-laolao-mode', 'classic'));
     await tab.waitForFunction(() => document.querySelector('.qs-link-btn')?.textContent === 'Browse →', null, {timeout: 3000});
     await tab.evaluate(() => { document.querySelector('#app').innerHTML = '<openclaw-config-page><button class="qs-link-btn">Connect →</button></openclaw-config-page>'; });
-    // 保留死等：要证明「离开 Metre 后新根节点不再被改」这件没发生的事，必须留时间窗（domWatch 按 rAF 批处理，300ms 覆盖多帧）。
-    await tab.waitForTimeout(300);
+    // domWatch 的 flush 挂在 rAF 上（mutation 回调里 schedule() 请求一帧）：等两帧，保证哪怕要改也已跑完。
+    await tab.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     assert.equal(await tab.evaluate(() => document.querySelector('.qs-link-btn').textContent), 'Connect →');
   } finally { await browser.close(); }
 });

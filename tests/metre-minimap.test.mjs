@@ -99,6 +99,8 @@ async function open(browser, mode, {width = 1280, ...opts} = {}) {
 }
 const ticks = tab => tab.locator('.pk-mmap__tick').evaluateAll(list => list.map(b => [b.getAttribute('aria-label'), b.hasAttribute('aria-current')]));
 const topOf = (tab, id) => tab.evaluate(i => Math.round(document.getElementById(i).getBoundingClientRect().top - document.querySelector('.chat-thread').getBoundingClientRect().top), id);
+// 「什么都不出现」断言没有正向条件可等；用双 rAF 等 domWatch 的首次 immediate 调度链（flush → schedule → paint）走完。
+const settle = tab => tab.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 
 test('in Metre: one bar line per question; clicking jumps there and moves the cobalt mark; keys walk between bar lines', {timeout: 60_000}, async t => {
   const browser = await launch(t); if (!browser) return;
@@ -139,7 +141,7 @@ test('a narrow window makes room on the right so the bar never covers the text',
   const tab = await open(browser, 'metre', {width: 660});
   try {
     await tab.locator('.pk-mmap').waitFor({timeout: 5000});
-    await tab.waitForTimeout(200);
+    await tab.waitForFunction(() => document.documentElement.dataset.pkMmap === 'tight', null, {timeout: 3000});
     const r = await tab.evaluate(() => ({tight: document.documentElement.dataset.pkMmap, rail: document.querySelector('.pk-mmap').getBoundingClientRect().left, text: document.querySelector('.chat-thread-inner').getBoundingClientRect().right}));
     assert.equal(r.tight, 'tight');
     assert.ok(r.rail >= r.text, `rail ${r.rail} starts right of the text ${r.text}`);
@@ -151,7 +153,7 @@ test('nothing shows with fewer than 3 questions, on the home page, or in other m
   for (const [mode, opts] of [['metre', {count: 2}], ['metre', {home: true}], ['project', {}], ['chat', {}]]) {
     const tab = await open(browser, mode, opts);
     try {
-      await tab.waitForTimeout(400);
+      await settle(tab);
       assert.equal(await tab.locator('.pk-mmap').count(), 0, `${mode} ${JSON.stringify(opts)}`);
       assert.equal(await tab.evaluate(() => document.documentElement.dataset.pkMmap ?? null), null);
     } finally { await tab.close(); }
