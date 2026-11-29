@@ -19,7 +19,7 @@ const settle = (tab) => tab.evaluate(() => new Promise((r) => requestAnimationFr
 // 等 selector 对应节点连续两帧（rAF）都没有新的 mutation 记录，才算重绘画完；
 // 写法参考 tests/session-board-idle-real.test.mjs 的 waitForPillQuiet，这里把目标节点换成参数。
 async function waitForDomQuiet(tab, selector, timeoutMs = 5000) {
-  const ok = await tab.evaluate((sel, timeout) => new Promise((resolve) => {
+  const ok = await tab.evaluate(({sel, timeout}) => new Promise((resolve) => {
     const el = document.querySelector(sel);
     if (!el) return resolve(false);
     const started = Date.now();
@@ -36,7 +36,7 @@ async function waitForDomQuiet(tab, selector, timeoutMs = 5000) {
       obs.disconnect();
       resolve(false);
     })();
-  }), selector, timeoutMs);
+  }), {sel: selector, timeout: timeoutMs});
   if (!ok) throw new Error(`${selector} mutations never settled`);
 }
 
