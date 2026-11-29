@@ -7,7 +7,7 @@
 // 这里确定地复现那一帧（不靠时机）：等已有入口收起后拿掉它，照 ensureEntry() 同步挂一个新的，在同一个任务里、下一帧之前量。
 // 反例写在测试里：把藏规则里的 .laolao-memory-entry 去掉，入口必须重新露出来、设置压到方灯上。
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import {after, before, test} from 'node:test';
 import {
   REPO_ROOT,
   installRealControlUi,
@@ -15,6 +15,7 @@ import {
   openRealScenePage,
   startRealUiServer,
 } from './visual/lib/real-harness.mjs';
+import {waitFirstFrame} from './helpers/browser-first-frame.mjs';
 
 // 入口标上 data-laolao-footer-secondary 之后，没有可观察的 transitionend 落点能等 classic-shell 的
 // rAF 收尾彻底跑完；复用仓库里已验证过的判据：反复量底栏快照，连续两帧不再变才算稳定。read 必须是
@@ -87,12 +88,22 @@ function dropMemoryFromHideRule() {
   return 0;
 }
 
+// #96（提速去抖动）：浏览器在 before() 里起一次，文件级共用，和 session-board-idle-real.test.mjs 同一套做法；
+// 这个文件目前只有一条测试，但把冷启动挪到测试计时之外，不受单条测试超时预算影响。
+let browser = null, why = '';
+before(async () => {
+  try { browser = await launchRealBrowser(); }
+  catch (error) { why = 'no browser: ' + error.message.split('\n')[0]; return; }
+  await waitFirstFrame(browser, 'metre-memory-entry-fold-b57-real');
+}, {timeout: 120_000});
+after(async () => { await browser?.close(); });
+
 test('B57 real page: in Metre /cron 1440 the memory entry is hidden in the very frame it mounts, so nothing in the footer sits on the lamp; without .laolao-memory-entry in the hide rule it shows again', async (t) => {
-  let installed; let server; let browser;
-  t.after(async () => { await browser?.close(); await server?.close(); installed?.cleanup(); });
+  if (!browser) { t.skip(why || 'no browser'); return; }
+  let installed; let server;
+  t.after(async () => { await server?.close(); installed?.cleanup(); });
   installed = installRealControlUi({repoRoot: REPO_ROOT});
   server = await startRealUiServer({controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir});
-  browser = await launchRealBrowser();
 
   for (const theme of ['day', 'night']) {
     const {context, page, meta} = await openRealScenePage(browser, server.origin, 'metre-board', theme);
