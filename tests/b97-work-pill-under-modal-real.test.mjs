@@ -41,6 +41,21 @@ const fakeWork = () => {
   Object.defineProperty(window, 'WebSocket', {configurable: true, enumerable: false, get: () => cur, set: (v) => { patch(v); cur = v; }});
 };
 
+// 弹窗出现时放一次入场动画（laolao-mask-in / laolao-modal-in），测的是播完之后的最终态；
+// 浮标退到遮罩下面靠的是 :has() 选择器重新匹配 body 触发的样式重算，这步重算不保证和遮罩插入
+// DOM 同步（:has() 失效/重算在不同引擎里可能晚一两帧），固定等时间够长才稳是因为盖住了这个时间差。
+// 直接等「浮标 z-index 和遮罩 z-index 的大小关系到了期望状态」这个马上要断言的条件本身；
+// 等不到不在这里报错，走到下面原有断言，失败信息和原来一样。
+const pillSettled = (page, expectBelowMask) => page.waitForFunction((expectBelowMask) => {
+  const panel = document.getElementById('pinkie-work-panel');
+  const mask = document.querySelector('.laolao-modal-mask');
+  const modal = mask?.querySelector('.laolao-modal');
+  if (!panel) return false;
+  const animDone = [mask, modal].filter(Boolean).every((el) => el.getAnimations().every((a) => a.playState !== 'running'));
+  const belowMask = mask ? Number(getComputedStyle(panel).zIndex) < Number(getComputedStyle(mask).zIndex) : false;
+  return animDone && belowMask === expectBelowMask;
+}, expectBelowMask, {timeout: 5000}).catch(() => {});
+
 let ctx = null;
 async function setup() {
   if (ctx) return ctx;
@@ -85,7 +100,7 @@ async function probe(t, scene, theme, {alsoDropFix = false} = {}) {
     await page.waitForFunction(() => { const p = document.getElementById('pinkie-work-panel'); if (!p || p.hidden) return false; const r = p.getBoundingClientRect(); return r.width > 0 && r.height > 0; }, null, {timeout: 20_000});
     await page.evaluate(() => window.PinkieArtifacts?.openShortcuts?.());
     await page.waitForSelector('.laolao-modal-mask .pinkie-shortcuts', {timeout: 10_000});
-    await page.waitForTimeout(400);
+    await pillSettled(page, true);
     const state = await look();
     const errors = pageErrors.map((e) => String(e?.message || e));
     let dropped = null;
@@ -100,7 +115,7 @@ async function probe(t, scene, theme, {alsoDropFix = false} = {}) {
         }
         return n;
       });
-      await page.waitForTimeout(400);
+      await pillSettled(page, false);   // 删的是 z-index 规则，浮标该回到遮罩上面，belowMask 期望变 false
       dropped = {...(await look()), removed};
     }
     return {state, errors, dropped};
