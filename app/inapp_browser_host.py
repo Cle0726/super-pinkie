@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import ipaddress
 import json
 import os
 import socket
@@ -33,6 +34,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+from urllib.parse import urlsplit
 
 NAV_ACTIONS = {"open", "back", "forward", "reload", "show_file"}
 DOM_ACTIONS = {"snapshot", "locate", "read", "click", "type", "select", "press", "scroll"}
@@ -120,8 +122,27 @@ def safe_home_file(raw: str) -> Path:
 
 
 def local_page(url: str) -> bool:
-    lowered = (url or "").lower()
-    return lowered.startswith(("http://127.0.0.1", "http://localhost", "https://127.0.0.1", "https://localhost", "file:///"))
+    if not url:
+        return False
+    lowered = url.lower()
+    if lowered.startswith("file:///"):
+        return True
+    try:
+        parts = urlsplit(lowered)
+    except ValueError:
+        return False
+    if parts.scheme not in ("http", "https"):
+        return False
+    hostname = parts.hostname
+    if not hostname:
+        return False
+    if hostname == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(hostname)
+    except ValueError:
+        return False
+    return isinstance(address, ipaddress.IPv4Address) and address.is_loopback
 
 
 class Channel:
