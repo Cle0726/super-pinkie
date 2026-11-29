@@ -249,7 +249,7 @@ class GitFilesystemBoundaryTests(unittest.TestCase):
         self.assertIsNone(module.selected_repo())
         module.UPDATES.mkdir(parents=True, exist_ok=True)
         staged = module.UPDATES / 'pinkie-repository-fresh'
-        run('clone', self.remote, staged)
+        run('clone', '--branch', 'main', self.remote, staged)
         target = run('-C', staged, 'rev-parse', 'HEAD')
         self.write_manifest(kind='clone', repo=str(staged), branch='main', old='', target=target, ref=None)
         result = module.apply()
