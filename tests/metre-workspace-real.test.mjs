@@ -41,17 +41,25 @@ async function openMetrePage(browser, origin, theme) {
   return opened;
 }
 
+// 等 .sidebar 的 left 连续两次 rAF 轮询不再变化（布局 / 媒体查询切换 / 抽屉滑入过渡稳定），不用固定等待猜时长。
+async function waitForStableSidebarLeft(page) {
+  await page.waitForFunction(() => {
+    const cur = Math.round(document.querySelector('aside.sidebar')?.getBoundingClientRect().left ?? -9999);
+    if (window.__pkLastSidebarLeft === cur) { delete window.__pkLastSidebarLeft; return true; }
+    window.__pkLastSidebarLeft = cur;
+    return false;
+  }, null, {polling: 'raf', timeout: 3_000}).catch(() => {});
+}
+
 async function fitWidth(page, width) {
   await page.setViewportSize({width, height: 800});
-  // 保留死等：改窗口宽度后要等布局 / 媒体查询切换（宽屏侧栏 ↔ 抽屉）稳定下来，没有统一的可等状态。
-  await page.waitForTimeout(400);
+  await waitForStableSidebarLeft(page);
   const left = await page.evaluate(() => Math.round(document.querySelector('aside.sidebar')?.getBoundingClientRect().left ?? -9999));
   if (left < 0) {
     // 窄宽下侧栏是抽屉：点原生「展开侧边栏」
     await page.click('button[aria-label="展开侧边栏"]');
     await page.waitForFunction(() => document.querySelector('aside.sidebar')?.getBoundingClientRect().left >= 0, null, {timeout: 5_000});
-    // 保留死等：上面只等到抽屉进窗口，抽屉滑入的过渡还要放完再量位置 / 底色。
-    await page.waitForTimeout(300);
+    await waitForStableSidebarLeft(page);
   }
   await page.waitForSelector(FILTER, {timeout: 5_000});
 }
@@ -91,8 +99,13 @@ const keys = () => {
 async function restingBackground(page, width) {
   await page.evaluate(() => document.activeElement?.blur?.());
   await page.mouse.move(width - 10, 790);
-  // 保留死等：挪开焦点 / 指针后要等按键的悬停 / 焦点底色过渡放完，读的就是过渡后的计算值，没有可等的 DOM 状态。
-  await page.waitForTimeout(300);
+  // 等 FILTER 的 backgroundColor 连续两次 rAF 轮询不再变化（悬停 / 焦点底色过渡放完），不用固定等待猜时长。
+  await page.waitForFunction((sel) => {
+    const cur = getComputedStyle(document.querySelector(sel)).backgroundColor;
+    if (window.__pkLastFilterBg === cur) { delete window.__pkLastFilterBg; return true; }
+    window.__pkLastFilterBg = cur;
+    return false;
+  }, FILTER, {polling: 'raf', timeout: 2_000}).catch(() => {});
   return page.evaluate((sel) => getComputedStyle(document.querySelector(sel)).backgroundColor, FILTER);
 }
 
@@ -207,8 +220,9 @@ test('M5 b6 real page: Metre 会话筛选——鼠标选项不收抽屉、按下
               assert.equal(k1.filter, k0.filter, '菜单打开时「筛选」键图标不变');
               assert.equal(k1.label, k0.label, '菜单打开时「筛选」键文字不变');
               await page.locator('.pk-mw-filter-menu__item[data-filter="unread"]').click();
-              // 保留死等：这里要证明「鼠标选项后抽屉没被收掉」（不该发生的事），得留一段时间窗让错误的收起有机会发生。
-              await page.waitForTimeout(400);
+              // 等筛选应用完成（属性落到 unread、菜单收起）——这就是「鼠标选项」处理完的信号；
+              // 抽屉是否被错误收起是同一个点击处理同步/微任务内发生的副作用，等到这个信号即覆盖该时间窗。
+              await page.waitForFunction(() => document.documentElement.getAttribute('data-pk-mw-filter') === 'unread' && !document.querySelector('.pk-mw-filter-menu'), null, {timeout: 3_000}).catch(() => {});
               const s1 = await page.evaluate(state);
               assert.equal(s1.filter, 'unread', '选中了「未读」');
               assert.equal(s1.menu, false, '菜单收起');
@@ -263,8 +277,9 @@ test('M5 b6 real page: Metre 会话筛选——鼠标选项不收抽屉、按下
               assert.ok(empty.bg && empty.ratio >= 4.5, `空态正文对比度 ≥ 4.5:1：${JSON.stringify(empty)}`);
 
               await page.click('#laolao-session-manager .pk-mw-filter-empty__all');
-              // 保留死等：同上，要证明点「显示全部」不收抽屉（不该发生的事），留时间窗；列表重画也在这段里完成。
-              await page.waitForTimeout(400);
+              // 等筛选清空且列表重画完成（行重新出现）——这就是「显示全部」处理完的信号；
+              // 抽屉是否被错误收起是同一个点击处理同步/微任务内发生的副作用，等到这个信号即覆盖该时间窗。
+              await page.waitForFunction(() => !document.documentElement.hasAttribute('data-pk-mw-filter') && [...document.querySelectorAll('#laolao-session-manager .session-row-host')].some((n) => n.getClientRects().length), null, {timeout: 3_000}).catch(() => {});
               const s2 = await page.evaluate(state);
               assert.equal(s2.filter, null, '「显示全部」清掉筛选');
               assert.ok(s2.rows > 0, '列表回来了');
