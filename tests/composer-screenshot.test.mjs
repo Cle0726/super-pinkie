@@ -95,8 +95,8 @@ test('I5 真浏览器：工具箱「添加」里有拍照 / 照片 / 文件 / �
     await tab.addScriptTag({content: TRAY});
     await tab.addScriptTag({content: SHOT});
     await tab.click('.pinkie-tray-btn');
-    // 截图那格由新文件在下一轮页面变化（domWatch，一帧）里补上，等它落定。
-    await tab.waitForTimeout(250);
+    // 截图那格由新文件在下一轮页面变化（domWatch，一帧）里补上；双 rAF 等点击触发的同步/微任务全部刷完，不再死等 250ms。
+    await tab.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     return tab;
   };
   const names = (tab) => tab.$$eval('.pinkie-tray__tiles .pinkie-tray__name', (list) => list.map((n) => n.textContent));
@@ -124,7 +124,8 @@ test('I5 真浏览器：工具箱「添加」里有拍照 / 照片 / 文件 / �
   {
     const tab = await open({mode: 'cancel'});
     await shot(tab);
-    await tab.waitForTimeout(400);
+    // AbortError 在点击后的微任务里就被捕获、什么都不做；双 rAF 等它跑完，不用死等 400ms 去确认「什么都没发生」。
+    await tab.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.deepEqual(await tab.evaluate(() => [window.__files.length, window.__toasts]), [0, []], '取消（AbortError）：不附图、不提示');
     await tab.close();
   }
