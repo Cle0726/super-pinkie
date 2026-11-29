@@ -82,7 +82,9 @@ async function open(browser, {sendKey, tools = TOOLS, hook = HOOK, stepTimeout =
   return tab;
 }
 const look = (tab) => tab.evaluate(() => window.b81.look());
-const settle = (tab) => tab.waitForTimeout(120);
+// settle 的作用是等 compose/commit 派发的事件里那串微任务链（showMentions -> mentionCandidates -> mock 的 gwRequest）跑完，
+// 不是等渲染；两帧 rAF 之间浏览器必定先把已排队的微任务清空，比固定 120ms 快且不靠猜时间。
+const settle = (tab) => tab.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
 async function mentionThenCompose(tab, order) {
   const ta = tab.locator('textarea');
