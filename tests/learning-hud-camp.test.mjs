@@ -49,6 +49,23 @@ function measure() {
     small: contrast(tag.querySelector('small')), span: contrast(tag.querySelector('span')), low, borders};
 }
 
+// 等营地 HUD 里几块关键矩形（标题行、钱包、HUD、分割线）连续两帧不再变，用来确认改视口宽度触发的媒体查询 / 回流已经稳定（没有单一的「已就绪」标志位）。
+// 等不到（selector 还没出现）不在这里报错，交给后面原有断言给出真正的失败信息。
+const layoutStable = (page, selectors) => page.evaluate((sels) => new Promise((resolve) => {
+  const els = sels.map(s => document.querySelector(s));
+  if (els.some(el => !el)) { resolve(); return; }
+  let last = null;
+  let frames = 0;
+  const tick = () => {
+    const now = els.map(el => { const r = el.getBoundingClientRect(); return `${r.top}|${r.left}|${r.width}|${r.height}`; }).join(';');
+    frames += 1;
+    if (now === last || frames > 90) { resolve(); return; }
+    last = now;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}), selectors);
+
 test('camp HUD: name and intimacy level never overlap, stage tag and camp text are at least 4.5:1, target card borders at least 3:1, by day and night (WebKit)', async () => {
   const {harness, close} = await harnessWithGame();
   const browser = await launchWithHarness(harness, () => playwright().webkit.launch({headless: true}));
@@ -67,7 +84,8 @@ test('camp HUD: name and intimacy level never overlap, stage tag and camp text a
           await page.setViewportSize({width, height: 900});
           await page.waitForFunction(w => window.innerWidth === w, width);
           await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-          await page.waitForTimeout(300);
+          // 等营地顶部关键矩形连续两帧不再变，代替固定 300ms 死等。
+          await layoutStable(page, ['.pkg-camp__top .pkg-who', '.pkg-camp__top .pkg-purse', '.pkg-hud', '.pkg-seg']);
         }
         if (theme !== shown) { await page.getByRole('button', {name: '切换日间和夜间'}).click(); await page.locator(`#pinkie-study-desk[data-theme="${theme}"]`).waitFor(); shown = theme; }
         const r = await page.evaluate(measure);
