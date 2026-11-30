@@ -1,4 +1,0 @@
-[
-  {"file":"ui/injections/laolao-head.fragment.html","metric":"lines","add":2,"reason":"T3 #2 草稿暂存：登记新样式和脚本，使用内容哈希。"},
-  {"file":"ui/injections/regions.json","metric":"lines","add":2,"reason":"T3 #2 草稿暂存：两个新文件归属 metre 区域。"}
-]
