@@ -15,7 +15,7 @@ html[data-laolao-mode="metre"] .pk-stash__count[hidden] { display: none; }
 html[data-laolao-mode="metre"] :is(.pk-stash__btn, .pk-stash__count):hover:not(:disabled):not([aria-disabled="true"]) { background: var(--metre-hover); }
 html[data-laolao-mode="metre"] :is(.pk-stash__btn, .pk-stash__count):active:not(:disabled):not([aria-disabled="true"]) { background: color-mix(in srgb, var(--metre-text) 10%, transparent); }
 html[data-laolao-mode="metre"] :is(.pk-stash__btn, .pk-stash__count, .pk-stash-menu__btn):focus-visible { outline: 2px solid var(--metre-cobalt); outline-offset: 2px; }
-html[data-laolao-mode="metre"] .pk-stash__btn[aria-disabled="true"] { color: var(--metre-muted); opacity: 1; cursor: default; }
+html[data-laolao-mode="metre"] .pk-stash__action[aria-disabled="true"] .pk-stash__btn { color: var(--metre-muted); opacity: 1; cursor: default; } html[data-laolao-mode="metre"] .pk-stash__action[aria-disabled="true"] .pk-stash__btn:hover { background: transparent; }
 html[data-laolao-mode="metre"] .pk-stash__notice { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 html[data-laolao-mode="metre"] .pk-stash__count[aria-expanded="true"] { background: color-mix(in srgb, var(--metre-cobalt) 12%, transparent); }
 
