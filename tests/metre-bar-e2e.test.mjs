@@ -86,3 +86,18 @@ test('composer controls keep a fixed single row with a shrinkable model', async 
     }
   } finally { await page.close(); }
 });
+test('more menu opens the actual deep-think picker and can select a tier', async () => {
+  const page = await scene();
+  try {
+    await page.evaluate(() => document.querySelector('.laolao-deep-think-btn').remove());
+    await page.addStyleTag({content: read('laolao-metre-perm.css')});
+    await page.addScriptTag({content: read('laolao-deep-think.js')});
+    await page.addScriptTag({content: read('laolao-metre-perm.js')});
+    await page.evaluate(() => window.PinkieMetrePerm.refresh());
+    await page.locator('.pk-perm-chip--stat').click();
+    await page.locator('.pk-perm-pop--more .pk-perm-pop__item').nth(1).click();
+    assert.equal(await page.locator('.laolao-deep-think-menu [role=menuitemradio]').count(), 4);
+    await page.locator('.laolao-deep-think-menu__item[data-tier="boost"]').click();
+    await page.waitForFunction(() => document.querySelector('.laolao-deep-think-btn')?.dataset.tier === 'boost');
+  } finally { await page.close(); }
+});
