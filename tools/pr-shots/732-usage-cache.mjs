@@ -31,7 +31,9 @@ try {
       await page.setViewportSize({width, height:900});
       await page.evaluate(() => { const shell = document.querySelector('openclaw-app-shell'); const nav = [shell, shell?.context].find(x => typeof x?.navigate === 'function'); if (!nav) throw Error('原生路由不可用'); nav.navigate('usage'); });
       await page.waitForFunction(() => document.querySelector('openclaw-usage-page')?.usageResult?.aggregates?.byModel, null, {timeout:20000});
-      await page.waitForFunction(() => document.querySelector('.pk-cache'), null, {timeout:20000});
+      // 原生页面先渲染空状态，网关响应到达后才更新缓存卡片。
+      await page.waitForFunction((expected) => document.querySelector('.pk-cache')?.innerText.includes(expected),
+        kind === 'empty' ? '暂无缓存用量数据' : kind + '-cache', {timeout:20000});
       await page.locator('.pk-cache').scrollIntoViewIfNeeded();
       const text = await page.locator('.pk-cache').innerText();
       if (!(kind === 'empty' ? text.includes('暂无缓存用量数据') : text.includes(kind + '-cache'))) throw new Error('缓存视图数据不匹配：' + text);
