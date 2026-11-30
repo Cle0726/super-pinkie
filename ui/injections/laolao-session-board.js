@@ -5,7 +5,7 @@
  * 数据层没加载时什么都不出现（胶囊不画，总控台「全部会话」一栏留着示例）。
  *
  * 用到的数据层接口（和 linux2 对齐，写在 #203 评论里）：
- *   view()          → {rows, more, recent, offline, running}：已排好序（等你 → 在跑 / 排队 → 出错）、已截到 12 行；
+ *   view({allRows}) → {rows, more, recent, offline, running}：已排序；默认截到 12 行，Metre 展开时读取完整缓存；
  *                     more = 折掉的行数；recent = 刚做完（10 分钟内，最多 5 行）；offline = 断线；running = 在跑总数
  *   subscribe(fn)   → 取消函数；view 变了调 fn(view)
  *   start() / stop()→ 看板打开 / 关上（关着不读列表，设计第一节）
@@ -66,9 +66,9 @@
       + `<button type="button" class="pk-sb-more" data-sb-expand="${esc(row.key)}" aria-expanded="false" aria-label="展开">›</button>${kids}</li>`;
   }
   /** 一屏。纯函数，测试直接验。 */
-  function listHtml(view, skin, now, cross = '') {
+  function listHtml(view, skin, now, cross = '', unfolded = false) {
     const v = view || {};
-    const rows = (v.rows || []).slice(0, MAX_ROWS);
+    const rows = unfolded && skin === 'metre' ? (v.rows || []) : (v.rows || []).slice(0, MAX_ROWS);
     const more = (v.more || 0) + Math.max(0, (v.rows || []).length - MAX_ROWS);
     const recent = (v.recent || []).slice(0, 5);
     if (!rows.length && !recent.length) {
@@ -77,7 +77,7 @@
     }
     const opts = {offline: Boolean(v.offline), cross};
     let html = `<ul class="pk-sb-list" role="listbox" data-skin="${skin}">${rows.map((row) => rowHtml(row, skin, now, opts)).join('')}`;
-    if (more) html += `<li class="pk-sb-fold"><button type="button" data-sb-fold>还有 ${more} 个在跑</button></li>`;
+    if (more || (unfolded && rows.length > MAX_ROWS)) html += `<li class="pk-sb-fold"><button type="button" data-sb-fold${skin === 'metre' ? ` aria-expanded="${unfolded}"` : ''}>${unfolded && skin === 'metre' ? '收起' : `还有 ${more} 个在跑`}</button></li>`;
     html += '</ul>';
     if (recent.length) html += `<h4 class="pk-sb-sub">刚做完</h4><ul class="pk-sb-list is-recent" role="listbox" data-skin="${skin}">${recent.map((row) => rowHtml(row, skin, now, opts)).join('')}</ul>`;
     if (v.offline) html = `<p class="pk-sb-offline" role="status">网关断了，下面是断线前的样子</p>` + html;
@@ -114,7 +114,7 @@
       if (exp) { toggleDetail(exp.closest('.pk-sb-row'), find(view, exp.dataset.sbExpand)); return; }
       const kids = t.closest('[data-sb-kids]');
       if (kids) { toggleKids(kids, find(view, kids.dataset.sbKids), view); return; }
-      if (t.closest('[data-sb-fold]')) { host.classList.add('is-unfolded'); return; }
+      if (t.closest('[data-sb-fold]')) { if (skinOf() === 'metre') { unfolded = !unfolded; paintMetre(true); } else host.classList.add('is-unfolded'); return; }
       const row = t.closest('.pk-sb-row');
       if (row && !t.closest('.pk-sb-detail')) { data()?.open?.(row.dataset.sbKey); onLeave?.(); }
     });
@@ -238,15 +238,15 @@
   const toggle = () => (isOpen() ? (close(), false) : open());
 
   // ---------- Metre 皮：总控台里的「全部会话」一栏（laolao-metre-board.js 的 'all' 区块） ----------
-  const metreShown = () => Boolean(window.__pinkieMetreBoard?.isOpen) && skinOf() === 'metre';
-  function paintMetre() {
+  let unfolded = false; const metreShown = () => Boolean(window.__pinkieMetreBoard?.isOpen) && skinOf() === 'metre';
+  function paintMetre(focusFold = false) {
     const board = window.__pinkieMetreBoard;
     if (!board || !data() || !metreShown()) return;
     const node = document.createElement('div');
     node.className = 'pk-sb-metre';
-    node.innerHTML = `<p class="pk-sb-sum" data-skin="metre">${esc(summary(view, 'metre'))}</p>` + listHtml(view, 'metre', Date.now(), 'metre');
-    bind(node, () => view, null);
-    board.keepPlace ? board.keepPlace(() => board.fill('all', node)) : board.fill('all', node);
+    const current = unfolded ? data().view?.({allRows: true}) || view : view; node.innerHTML = `<p class="pk-sb-sum" data-skin="metre">${esc(summary(view, 'metre'))}</p>` + listHtml(current, 'metre', Date.now(), 'metre', unfolded);
+    bind(node, () => current, null);
+    board.keepPlace ? board.keepPlace(() => board.fill('all', node)) : board.fill('all', node); if (focusFold) node.querySelector('[data-sb-fold]')?.focus({preventScroll: true});
   }
 
   // ---------- 接线 ----------
@@ -271,7 +271,7 @@
     window.addEventListener('laolao:sessions-changed', readBadge);
     window.addEventListener('laolao:modechange', () => { if (skinOf() === 'metre') close(false); paintPill(); });
     window.addEventListener('pinkie:metre-board-open', () => { if (!data()) return; data().start?.(); view = data().view?.() || view; paintMetre(); });
-    window.addEventListener('pinkie:metre-board-closed', () => { if (!isOpen()) data()?.stop?.(); });
+    window.addEventListener('pinkie:metre-board-closed', () => { unfolded = false; if (!isOpen()) data()?.stop?.(); });
     window.addEventListener('resize', () => { if (isOpen()) placePanel(); });
     // 侧栏会话区每次重画都可能换掉快捷键那一组：等它出现就把胶囊放回去。
     window.Pinkie.domWatch?.watch?.('aside.sidebar .laolao-session-controls', () => { connect(); paintPill(); });
