@@ -352,7 +352,9 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
         ...(typeof row.vision === 'boolean' ? {vision: row.vision} : {}),
         ...(typeof row.reasoning === 'boolean' ? {reasoning: row.reasoning} : {}),
       };
-      return modelEntry(String(row.id), meta);
+      const entry = modelEntry(String(row.id), meta);
+      if (id === 'mm') entry.compat = {supportsPromptCacheKey: true, ...entry.compat, ...(prev?.compat?.supportsPromptCacheKey === false ? {supportsPromptCacheKey: false} : {})};
+      return entry;
     });
     const defaultModel = params.defaultModel && chosen.some(row => row.id === params.defaultModel) ? `${id}/${params.defaultModel}` : '';
     const committed = await mutate(draft => {

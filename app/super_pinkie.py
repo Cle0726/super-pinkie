@@ -937,7 +937,7 @@ def update_api_config(provider_name, api_key, base_url, model_name, log):
     if model_name:
         models = prov_data.setdefault("models", [])
         if not any(isinstance(item, dict) and item.get("id") == model_name for item in models):
-            models.append({"id": model_name, "name": model_name})
+            models.append({"id": model_name, "name": model_name, **({"compat": {"supportsPromptCacheKey": True}} if provider_name == "mm" else {})})
         defaults = cfg.setdefault("agents", {}).setdefault("defaults", {})
         current = defaults.get("model") if isinstance(defaults.get("model"), dict) else {}
         defaults["model"] = {**current, "primary": f"{provider_name}/{model_name}"}
