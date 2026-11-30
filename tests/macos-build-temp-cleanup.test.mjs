@@ -18,6 +18,7 @@ import {spawn, spawnSync} from 'node:child_process';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const build = fs.readFileSync(path.join(root, 'desktop/macos/build.sh'), 'utf8');
+const run = process.platform === 'darwin' ? test : test.skip;
 
 function extractBetween(src, startNeedle, endNeedle) {
   const start = src.indexOf(startNeedle);
@@ -52,7 +53,7 @@ function writeHarness(sandboxTmp, name, body) {
   return file;
 }
 
-test('build.sh 的 4 个隔离构建临时目录在失败路径（exit 1）下被 trap 清理，不留残留', () => {
+run('build.sh 的 4 个隔离构建临时目录在失败路径（exit 1）下被 trap 清理，不留残留', () => {
   const sandboxTmp = makeSandbox();
   try {
     const file = writeHarness(sandboxTmp, 'harness-fail.sh', `
@@ -80,7 +81,7 @@ exit 1
   }
 });
 
-test('build.sh 的 4 个隔离构建临时目录在被 SIGTERM 中断时也被 trap 清理', async () => {
+run('build.sh 的 4 个隔离构建临时目录在被 SIGTERM 中断时也被 trap 清理', async () => {
   const sandboxTmp = makeSandbox();
   let child;
   try {
@@ -125,7 +126,7 @@ sleep 30
   }
 });
 
-test('build.sh 的 4 个隔离构建临时目录在只创建了一部分时失败，cleanup_build_temps 不报错也不误删', () => {
+run('build.sh 的 4 个隔离构建临时目录在只创建了一部分时失败，cleanup_build_temps 不报错也不误删', () => {
   const sandboxTmp = makeSandbox();
   try {
     // 模拟真实时序里最早的失败点：trap 已经注册（第 73 行），但只有
@@ -151,7 +152,7 @@ exit 1
   }
 });
 
-test('已知缺口（不修复，只留痕）：cleanup_build_temps 碰不到 CUA_ARCHIVE_TEMP 的 .download.$$ 和 ARCHIVE_TEMP 的 .zip.$$ 残留文件', () => {
+run('已知缺口（不修复，只留痕）：cleanup_build_temps 碰不到 CUA_ARCHIVE_TEMP 的 .download.$$ 和 ARCHIVE_TEMP 的 .zip.$$ 残留文件', () => {
   // build.sh 第 171 行: CUA_ARCHIVE_TEMP="$CUA_DRIVER_ARCHIVE_SOURCE.download.$$"
   //   —— sha256 校验失败（第 174-177 行 exit 1）时，这个半下载文件原地留在 CUA 缓存目录。
   // build.sh 第 429 行: ARCHIVE_TEMP="$OUTPUT_ROOT/.$ARCHIVE_BASE-$VERSION.zip.$$"
