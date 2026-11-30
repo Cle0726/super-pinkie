@@ -15,11 +15,13 @@ export class CodexTransport {
 
   open() {
     if (this.ready) return this.ready;
-    this.ready = this.initialize().catch(error => {
-      this.close();
+    const ready = this.initialize().catch(error => {
+      // An older failed initialization must not close a replacement process.
+      if (this.ready === ready) this.close();
       throw error;
     });
-    return this.ready;
+    this.ready = ready;
+    return ready;
   }
 
   async initialize() {
@@ -28,11 +30,16 @@ export class CodexTransport {
       stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, shell: process.platform === 'win32',
     });
     this.process = child;
-    child.on('error', () => this.failAll(new Error('Codex process unavailable')));
-    child.on('exit', () => this.failAll(new Error('Codex process exited')));
+    const disconnected = () => {
+      if (this.process !== child) return;
+      this.close();
+    };
+    child.on('error', disconnected);
+    child.on('exit', disconnected);
     this.lines = createInterface({input: child.stdout});
     this.lines.on('line', line => this.receive(line));
-    child.stdin.on('error', () => this.failAll(new Error('Codex process input closed')));
+    child.stdin.on('error', disconnected);
+    child.stdout.on('error', disconnected);
     await this.request('initialize', {clientInfo: {name: 'super_pinkie', title: 'Super Pinkie', version: '1'}});
     this.send({method: 'initialized'});
   }
