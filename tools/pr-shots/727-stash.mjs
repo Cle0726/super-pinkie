@@ -24,27 +24,27 @@ async function shot(page, state, theme, width) {
     const count = document.querySelector('.pk-stash__count');
     const menu = document.querySelector('.pk-stash-menu');
     const box = document.querySelector('.pk-stash'), combo = document.querySelector('.agent-chat__composer-combobox');
-    const mic = document.querySelector('.agent-chat__input button.chat-send-btn');
+    const mic = [...document.querySelectorAll('.agent-chat__input button.chat-send-btn')].find(n => { const r = n.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(n).visibility === 'visible'; });
     const rect = n => { const r = n?.getBoundingClientRect(); return r && {x:r.x, y:r.y, width:r.width, height:r.height}; };
     const css = n => n && getComputedStyle(n);
     const rgb = value => (value.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
     const lum = color => rgb(color).map(v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }).reduce((a,v,i) => a + v * [.2126,.7152,.0722][i], 0);
     const fg = lum(css(b).color), bg = lum(css(combo).backgroundColor);
     const contrast = (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
-    return {fixed: box?.parentElement === combo && combo.firstElementChild === box, button: rect(b), mic: rect(mic), contrast, draft: document.querySelector('.agent-chat__composer-combobox textarea')?.value,
+    return {fixed: box?.parentElement === combo && combo.firstElementChild === box, button: rect(b), mic: rect(mic), contrast, opacity: css(b).opacity, color: css(b).color, background: css(combo).backgroundColor, draft: document.querySelector('.agent-chat__composer-combobox textarea')?.value,
       disabled: b?.disabled, tip: b?.dataset.pinkieTooltip, notice: document.querySelector('.pk-stash__notice')?.textContent,
       count: count && !count.hidden ? count.textContent : null,
       rows: menu?.querySelectorAll('.pk-stash-menu__row').length || 0,
       takeDisabled: menu?.querySelector('.pk-stash-menu__btn--take')?.disabled ?? null};
   });
-  check(observed.fixed && observed.button && observed.mic, '??????????');
-  check(observed.button.width === 32 && observed.button.height === 32 && Math.abs(observed.button.y - observed.mic.y) <= 2 && observed.button.x + observed.button.width <= observed.mic.x, '??????????');
-  check(observed.contrast >= (observed.disabled ? 3 : 4.5), `????????: ${observed.contrast}`);
   const name = `727-stash-${state}-${theme}-${width}`, file = `${name}.png`;
   const buf = await page.screenshot({path: path.join(out, file), animations: 'disabled', caret: 'hide'});
   lines.push({name, file, os: process.platform, browser: engine, width: buf.readUInt32BE(16), height: buf.readUInt32BE(20),
     bytes: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex')});
   report.push({state, theme, width, ...observed});
+  check(observed.fixed && observed.button && observed.mic, `fixed parent or controls missing: ${JSON.stringify(observed)}`);
+  check(observed.button.width === 32 && observed.button.height === 32 && Math.abs(observed.button.y - observed.mic.y) <= 2 && observed.button.x + observed.button.width <= observed.mic.x, `button alignment: ${JSON.stringify(observed)}`);
+  check(Number(observed.opacity) === 1 && observed.contrast >= (observed.disabled ? 3 : 4.5), `contrast: ${JSON.stringify(observed)}`);
   return observed;
 }
 function check(ok, detail) { if (!ok) throw new Error(detail); }
