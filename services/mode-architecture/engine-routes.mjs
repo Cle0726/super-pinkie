@@ -256,8 +256,14 @@ export class AdapterRoutes {
         const rows = this.history.read(threadId);
         if (!rows.length) throw new Error('\u5386\u53f2\u7f3a\u5931\uff0c\u65e0\u6cd5\u4ea4\u63a5');
         const first = rows.find(row => row.kind === 'user');
-        const recent = rows.slice(-12).filter(row => row !== first);
-        const excerpt = [first, ...recent].filter(Boolean).map(row => `${row.kind}: ${row.text.slice(0, 3000)}`).join('\n').slice(0, 16000);
+        const firstLine = first ? `${first.kind}: ${first.text.slice(0, 3000)}` : '';
+        let budget = 16000 - firstLine.length, recent = [];
+        for (const row of rows.slice(-12).filter(row => row !== first).reverse()) {
+          const line = `${row.kind}: ${row.text.slice(0, 3000)}`;
+          if (budget <= 1) break;
+          recent.unshift(line.slice(0, budget - 1)); budget -= Math.min(line.length + 1, budget);
+        }
+        const excerpt = [firstLine, ...recent].filter(Boolean).join('\n');
         input = `\u3010\u63a5\u624b\u524d\u6458\u5f55\u3011\n${excerpt}\n\u3010\u65b0\u6d88\u606f\u3011\n${input}`;
       }
       if (from === 'user') this.history.append(threadId, 'user', String(historyText));
