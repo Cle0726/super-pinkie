@@ -31,9 +31,9 @@ const NOW = Date.UTC(2026, 10, 30, 10, 0, 0);
 const row = (n, sinceMin) => ({
   key: `agent:project:s${n}`, mode: 'project', modeLabel: '项目',
   title: `会话 ${n}：一个不短的标题用来占位`, state: 'run', doing: '在写一段比较长的说明文字',
-  since: NOW - sinceMin * 60_000,
+  since: NOW - sinceMin * 60_000, sinceEstimated: true,
 });
-const ROWS = [row(1, 5), row(2, 45), row(3, 125)]; // 分别写成「5 分」「45 分」「2 时 5 分」
+const ROWS = [row(1, 5), row(2, 45), row(3, 7505)]; // 分别写成「5 分」「45 分」「2 时 5 分」
 
 let browser = null, why = '';
 before(async () => {
@@ -61,7 +61,7 @@ async function measure(tab) {
   return tab.evaluate(() => [...document.querySelectorAll('.pk-sb-row')].map((r) => {
     const doing = r.querySelector('.pk-sb-doing').getBoundingClientRect();
     const time = r.querySelector('.pk-sb-time').getBoundingClientRect();
-    return {doingLeft: Math.round(doing.left), doingRight: Math.round(doing.right), timeRight: Math.round(time.right), timeText: r.querySelector('.pk-sb-time').textContent};
+    return {doingLeft: doing.left, doingRight: doing.right, timeRight: time.right, timeText: r.querySelector('.pk-sb-time').textContent, textAlign: getComputedStyle(r.querySelector('.pk-sb-time')).textAlign, numeric: getComputedStyle(r.querySelector('.pk-sb-time')).fontVariantNumeric};
   }));
 }
 
@@ -77,6 +77,10 @@ test('ensemble-columns：总控台「全部会话」一栏，状态列 left 不�
     assert.equal(stats[1].timeText, '45 分');
     assert.equal(stats[2].timeText, '2 时 5 分');
 
+    for (const stat of stats) {
+      assert.equal(stat.textAlign, 'right');
+      assert.match(stat.numeric, /tabular-nums/);
+    }
     const lefts = stats.map((s) => s.doingLeft);
     assert.ok(lefts.every((l) => l === lefts[0]), `状态列 left 要三行一致（修过的列宽固定），实际 ${lefts.join(' / ')}`);
     const rights = stats.map((s) => s.doingRight);

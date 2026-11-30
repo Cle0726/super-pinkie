@@ -20,7 +20,7 @@ const lines = [], report = [];
 // 三行标题、在做什么、模式标签文案长度统一，只有已用时长位数不同：5 分 / 45 分 / 2 时 5 分。
 function initScript() {
   const now = Date.now();
-  const SINCE_MIN = [5, 45, 125];
+  const SINCE_MIN = [5, 45, 7505];
   let sidebar;
   Object.defineProperty(window, '__laolaoSidebar', {configurable: true, get: () => sidebar, set(value) {
     sidebar = value;
@@ -46,9 +46,9 @@ function measure() {
     const doing = r.querySelector('.pk-sb-doing')?.getBoundingClientRect();
     const time = r.querySelector('.pk-sb-time')?.getBoundingClientRect();
     return {
-      doingLeft: doing ? Math.round(doing.left) : null,
-      doingRight: doing ? Math.round(doing.right) : null,
-      timeRight: time ? Math.round(time.right) : null,
+      doingLeft: doing ? doing.left : null,
+      doingRight: doing ? doing.right : null,
+      timeRight: time ? time.right : null,
       timeText: r.querySelector('.pk-sb-time')?.textContent ?? null,
     };
   });
@@ -84,6 +84,9 @@ try {
       const timeRights = stats.map((s) => s.timeRight);
       const aligned = lefts.every((l) => l === lefts[0]) && rights.every((r) => r === rights[0]) && timeRights.every((r) => r === timeRights[0]);
       report.push({theme, width, stats, aligned, pageErrors});
+      if (!aligned || !stats.some((s) => /125 ?/.test(s.timeText)) || !stats.some((s) => /45 ?/.test(s.timeText)) || !stats.some((s) => /5 ?/.test(s.timeText))) {
+        throw new Error(`??????????????????${JSON.stringify(stats)}`);
+      }
     } catch (error) {
       report.push({theme, width, error: error.message, pageErrors});
       failure ||= error;
