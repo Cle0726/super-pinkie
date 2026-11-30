@@ -78,6 +78,7 @@ test('the bar and its undo button get Metre colors and beat the pink rules in la
     [BAR, `${METRE} ${BAR}`],
     [`html[data-pinkie-night] ${BAR}`, `${METRE} ${BAR}`],
     [`${BAR} button`, `${METRE} ${BAR} button`],
+    [`html[data-pinkie-night] ${BAR} button`, `${METRE} ${BAR} button`],
     [`${BAR} button:focus-visible`, `${METRE} ${BAR} button:focus-visible`],
   ];
   for (const [orig, ours] of pairs) {
@@ -98,6 +99,8 @@ test('registered once: loaded after laolao-sidebar.css with ?v=@hash and listed 
   const undo = head.indexOf(`<link rel="stylesheet" href="/${FILE}?v=@hash">`);
   assert.ok(sidebar >= 0 && undo >= 0, '两张样式表都在头片段里，版本号用 @hash');
   assert.ok(undo > sidebar, '在 laolao-sidebar.css 之后加载：同优先级时（夜间那条）靠后者胜');
+  const notify = head.indexOf('<script defer src="/laolao-metre-notify.js?v=@hash"></script>');
+  assert.ok(notify >= 0 && undo > notify, '撤销样式不能拆开 list、worktree、peek、notify 的加载链');
   assert.equal(head.split(FILE).length - 1, 1, '只登记一次');
   const regions = JSON.parse(read('regions.json')).regions;
   assert.deepEqual(regions.filter((r) => r.files.includes(FILE)).map((r) => r.id), ['metre']);
