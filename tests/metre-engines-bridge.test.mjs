@@ -472,3 +472,42 @@ test('a login folder from engine config is not pasted into a shell command', asy
   assert.equal(row.guide.accountDir, undefined);
   await assert.rejects(bridge.signin({engine: 'claudeAgent-2'}), /登录文件夹/);
 });
+
+
+test('new Antigravity threads reject strict permissions before contacting the engine', async () => {
+  const calls = [], {bridge} = bridgeWith(calls);
+  await assert.rejects(bridge.start({folder: '/work', engine: 'antigravity', model: 'm', text: 'hello', level: 'approval-required'}), /Antigravity/);
+  assert.deepEqual(calls, []);
+});
+
+
+test('eligible new engine threads use adapter routes for start and subsequent operations', async () => {
+  const calls = [], {bridge} = bridgeWith(calls);
+  const used = [];
+  bridge.adapters = {
+    start: async request => { used.push(['start', request]); return {threadId: 'adapter', summary: {}}; },
+    thread: id => { used.push(['thread', id]); return {thread: {id}, items: [], changes: [], turnCount: 0}; },
+    send: async params => { used.push(['send', params]); },
+    stop: async id => { used.push(['stop', id]); },
+    respond: async params => { used.push(['respond', params]); },
+    configure: async params => { used.push(['configure', params]); },
+  };
+  bridge.routes = {get: id => id === 'adapter' ? {legacy: false} : null};
+  await bridge.start({folder: tmp(), engine: 'codex-2', model: 'm', text: 'hi'});
+  await bridge.thread('adapter'); await bridge.send({threadId: 'adapter', text: 'next'});
+  await bridge.stop({threadId: 'adapter'}); await bridge.respond({threadId: 'adapter', requestId: 'a', decision: 'accept'});
+  await bridge.configure({threadId: 'adapter', model: 'm2'});
+  assert.deepEqual(used.map(row => row[0]), ['start', 'thread', 'send', 'stop', 'respond', 'configure']);
+  assert.equal(calls.some(row => row[0] === 'orchestration.launchThread'), false);
+});
+
+
+test('engine bridge shares the thread runtime event store', async () => {
+  const {createThreadEventStore} = await import('../services/mode-architecture/thread-events.mjs');
+  const events = createThreadEventStore(), root = tmp();
+  const bridge = new EngineBridge({service: {root}, threadEvents: events});
+  assert.equal(bridge.adapters.events, events);
+  bridge.adapters.history.append('thread-1', 'user', 'message');
+  assert.equal(events.replayAfter('thread-1').events[0].kind, 'message.user');
+  bridge.adapters.close();
+});
