@@ -63,6 +63,8 @@ import {renderFirstPerson} from './first-person.mjs';
 import {registerSettingsGuard} from './settings-guard.mjs';
 import {LOCKED_ERROR, getActiveMetreLock, paramsReferenceMetre, registerMetreLock} from './metre-lock.mjs';
 import {registerFeedback, resolveFeedbackRoot} from './feedback.mjs';
+import {createThreadEventStore} from './thread-events.mjs'; import {createThreadLifecycleTracker} from './thread-lifecycle.mjs'; import {createPendingRequestStore} from './pending-requests.mjs'; import {registerThreadRuntime} from './thread-runtime.mjs';
+const threadEvents = createThreadEventStore(), threadLifecycle = createThreadLifecycleTracker(threadEvents), threadPending = createPendingRequestStore({threadEventStore: threadEvents});
 
 import {
   MODE_BY_AGENT,
@@ -622,6 +624,7 @@ export default {
     architecture.setCompactionEvidenceProvider(sessionKey => integrity.snapshot(sessionKey, {includeTools: true}));
     const gatewayCliEntry = resolveGatewayCliEntry();
     const gatewayAccess = createSessionAccess(api, {cli: gatewayCliEntry, runProcess});
+    registerThreadRuntime(api, {events: threadEvents, lifecycle: threadLifecycle, pending: threadPending, access: gatewayAccess, config: pluginConfig, lock: metreLock, resolveParent: key => architecture.resolveParent?.(key)});
     const resumeProcess = scopeUpgradeFallbackRunner(api, {cli: gatewayCliEntry, runProcess, access: gatewayAccess});
     const watchdog = new UpstreamWatchdog(
       api,
