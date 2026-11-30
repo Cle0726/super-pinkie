@@ -11,6 +11,7 @@ const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' +
 const js = read('laolao-metre-engine.js');
 const upstreamJs = read('laolao-metre-engine-upstream.js');
 const css = read('laolao-metre-engine.css');
+const settle = tab => tab.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 
 test('the upstream row is its own file, loaded right after the engine file, and adds no globals', () => {
   const head = read('laolao-head.fragment.html');
@@ -109,7 +110,7 @@ test('in a browser: engines that can switch offer Pinkie\'s models, the Pinkie r
     const keep = await upstream().evaluate(node => { const s = [...node.querySelectorAll('.pk-eng-menu__note span')].find(x => x.textContent === 'API 密钥'); return s ? {ws: getComputedStyle(s).whiteSpace, lines: s.getClientRects().length} : null; });
     assert.deepEqual(keep, {ws: 'nowrap', lines: 1});
     await upstream().evaluate(node => node.click());
-    await tab.waitForTimeout(300);
+    await settle(tab);
     assert.equal(await sub(), 'Antigravity 用哪个模型');
     assert.equal(await tab.evaluate(() => window.calls.some(([m]) => m === 'pinkie.engines.choose')), false);
 

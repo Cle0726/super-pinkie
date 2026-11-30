@@ -65,6 +65,8 @@ async function open(browser, mode) {
   return tab;
 }
 const state = (tab, id) => tab.locator(`#${id} .pk-mread`).getAttribute('aria-pressed');
+// domWatch 的 immediate 首绘用单次 rAF 调度，等两帧（双 rAF）确保这次绘制落地；写法同 metre-pr-real.test.mjs 的 settle()。
+const settle = (tab) => tab.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
 test('loaded after the cite files, owned by the metre region, no new observer / interval / window.__ global', () => {
   assert.ok(head.indexOf('laolao-metre-read.js?v=@hash') > head.indexOf('laolao-metre-cite.js?v=@hash'));
@@ -175,7 +177,7 @@ test('in other modes there is no read-aloud button', {timeout: 30_000}, async t 
   const browser = await launch(t); if (!browser) return;
   try {
     const tab = await open(browser, 'chat');
-    await tab.waitForTimeout(300);   // 保留：断言别的模式「没有朗读键」，没有能等的条件
+    await settle(tab);   // domWatch 的 immediate 首绘走单次 rAF 调度，等两帧让它落地后再断言「没有朗读键」
     assert.equal(await tab.locator('.pk-mread').count(), 0);
   } finally { await browser.close(); }
 });

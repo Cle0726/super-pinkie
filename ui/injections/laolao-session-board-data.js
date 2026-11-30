@@ -4,7 +4,7 @@
  * 不画界面。不新增 window.__*，不加观察器。
  *
  * window.Pinkie.sessionBoard 是现成实例（不是工厂），接口对齐界面层：
- *   view()          → {rows, more, recent, offline, running}
+ *   view({allRows}) → {rows, more, recent, offline, running}；默认截到 12 行，Metre 展开时取完整缓存
  *   subscribe(fn)   → 取消函数；view 变了调 fn(view)
  *   start() / stop()→ 看板打开 / 关上（关着不读列表）
  *   open(key)       → 跳过去
@@ -230,7 +230,7 @@
       return (b.source.updatedAt || 0) - (a.source.updatedAt || 0);
     });
     done.sort((a, b) => (b.source.updatedAt || 0) - (a.source.updatedAt || 0));
-    const visible = active.slice(0, MAX_VISIBLE);
+    const visible = opts.allRows ? active : active.slice(0, MAX_VISIBLE);
     const hidden = active.length - visible.length;
     const running = active.filter((r) => r.state === 'ask' || r.state === 'run' || r.state === 'queued').length;
     return {
@@ -321,8 +321,8 @@
       if (bridge && typeof bridge.openSession === 'function') return bridge.openSession(key);
     };
 
-    function view() {
-      return buildView(sessions, liveBag, now());
+    function view(opts) {
+      return buildView(sessions, liveBag, now(), opts);
     }
 
     function hasRunning() {
@@ -354,7 +354,7 @@
       watchTimer = setTimer(() => {
         watchTimer = 0;
         if (!opened || liveBag.stale || !hasRunning()) return;
-        if (now() - lastEventAt >= WATCH_MS) void readList();
+        if (now() - lastEventAt >= WATCH_MS) void readList().catch(() => {});   // 网关一时读不到：留着旧列表，下一个事件再读
         else armWatch();
       }, WATCH_MS);
     }
@@ -395,14 +395,14 @@
       if (!opened) return;
       const wait = Math.max(0, LIST_THROTTLE_MS - (now() - lastListAt));
       if (wait === 0 && !listTimer) {
-        void readList();
+        void readList().catch(() => {});
         return;
       }
       listQueued = true;
       if (listTimer) return;
       listTimer = setTimer(() => {
         listTimer = 0;
-        if (listQueued && opened) void readList();
+        if (listQueued && opened) void readList().catch(() => {});
       }, wait || LIST_THROTTLE_MS);
     }
 
@@ -532,7 +532,7 @@
       liveBag.started.clear();
       liveBag.tools.clear();
       lastEventAt = now();
-      await readList();
+      try { await readList(); } catch { /* 重连后第一次没读到：看门狗照样挂上，过会儿再读 */ }
       armWatch();
       notify();
     }

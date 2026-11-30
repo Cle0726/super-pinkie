@@ -18,13 +18,27 @@ import {
 
 const DIFF_REPLY = '改动如下：\n\n```diff\n@@ -1,3 +1,3 @@\n const a = 1;\n-const color = "red";\n+const color = "blue";\n export default a;\n```\n\n这是一段中英混排 mixed text，跑 `npm test` 看结果。';
 
+// 滚动没有 transitionend 可等；矩形连续两帧（raf）没挪动再算画稳，替代固定 200ms 死等。
+async function waitScrollSettled(page) {
+  await page.waitForFunction(() => {
+    const code = document.querySelector('.chat-text pre code.language-diff');
+    if (!code) return false;
+    const r = code.getBoundingClientRect();
+    const key = `${Math.round(r.top)},${Math.round(r.left)}`;
+    const s = window.__pkMetreScrollSettle || (window.__pkMetreScrollSettle = {});
+    if (s.key === key) s.n = (s.n || 0) + 1; else { s.key = key; s.n = 0; }
+    if (s.n >= 2) { delete window.__pkMetreScrollSettle; return true; }
+    return false;
+  }, null, {polling: 'raf', timeout: 5000});
+}
+
 // 在页面里：截每一行的矩形，取出现最多的颜色当底色、离它最远的颜色当字，算 WCAG 对比度。
 async function measureRows(page) {
   await page.evaluate(() => {
     window.__pinkieMetreBoard?.close?.();
     document.querySelector('.chat-text pre code.language-diff')?.scrollIntoView({block: 'center'});
   });
-  await page.waitForTimeout(200);   // 保留：滚动后等绘制稳定再量行矩形，没有可等的状态
+  await waitScrollSettled(page);
   const boxes = await page.evaluate(() => {
     const code = document.querySelector('.chat-text pre code.language-diff');
     if (!code) return null;

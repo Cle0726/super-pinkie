@@ -18,10 +18,13 @@ from __future__ import annotations
 
 import json
 import os
+import queue
 import re
 import posixpath
+import stat
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -29,6 +32,26 @@ APP_KINDS = {"installApp", "uninstallApp", "openApp"}
 APP_ID = re.compile(r"^w[0-9a-f]{15}$")
 START_MENU_FOLDER = "碧琪应用"
 WINDOW_SIZE = (1100, 760)
+# B133: how long the single-instance liveness probe may take before we give up
+# waiting and launch anyway -- a stuck probe must never hang 打开 or crash it.
+INSTANCE_PROBE_TIMEOUT_S = 0.8
+
+# B139: a work's title comes from apps\index.json (written by the gateway, not
+# checked here) and is used to reach IShellLinkW/IPersistFile as one filename
+# component, not free text. '/' or '\\' in the title makes Path() treat it as
+# separators -- with enough '../' segments the .lnk write escapes the intended
+# Start Menu / Desktop folder; the other characters below make Save() fail
+# with ERROR_INVALID_NAME; a bare trailing '.' or ' ' is silently stripped by
+# Windows itself and can make two differently-named apps collide on one file.
+_UNSAFE_SHORTCUT_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
+_MAX_SHORTCUT_NAME = 120  # keeps folder + name comfortably under MAX_PATH
+
+
+def _safe_shortcut_name(name):
+    """`name` made safe as a single Windows file-name component for a .lnk."""
+    cleaned = _UNSAFE_SHORTCUT_CHARS.sub("_", str(name or "")).strip(" .")
+    cleaned = cleaned[:_MAX_SHORTCUT_NAME].strip(" .")
+    return cleaned or "作品"
 
 
 def state_root():
@@ -100,6 +123,27 @@ def _file_path(url):
     return path.lower() if os.name == "nt" else path
 
 
+def _app_folders(directory):
+    """The work's folder in both spellings a file: URL may use.
+
+    run() opens (app["dir"] / "index.html").as_uri() without resolving it, and
+    WebView2 reports that URL as given. Comparing it only with the resolved
+    folder blocked the work's own page whenever %LOCALAPPDATA% or
+    PINKIE_STATE_ROOT runs through a junction or symlink (a profile moved to
+    D:\\ and linked back), and on a mapped drive resolve() turns Z:\\ into
+    \\\\server\\share, a file: URL with a host, so every page was refused.
+    """
+    folders = []
+    for spell in (Path.absolute, Path.resolve):
+        try:
+            folder = _file_path(spell(Path(directory)).as_uri())
+        except (OSError, ValueError):
+            continue
+        if folder and folder not in folders:
+            folders.append(folder)
+    return folders
+
+
 def navigation_allowed(url, app):
     url = str(url or "")
     scheme = urlsplit(url).scheme.lower() if ":" in url else ""
@@ -111,8 +155,8 @@ def navigation_allowed(url, app):
         return target is not None and target in ticked
     if scheme == "file":
         target = _file_path(url)
-        folder = _file_path(Path(app["dir"]).resolve().as_uri())
-        return bool(target and folder) and (target == folder or target.startswith(folder.rstrip("/") + "/"))
+        return bool(target) and any(target == folder or target.startswith(folder.rstrip("/") + "/")
+                                    for folder in _app_folders(app["dir"]))
     return False
 
 
@@ -212,6 +256,70 @@ def _wscript_shell():
     return _UnicodeShell()
 
 
+# B133: process liveness + window activation, Win32-only and always optional --
+# a probe or activation exception must fall back to a plain launch, never raise.
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+SW_RESTORE = 9
+
+
+def _process_alive(pid):
+    if not pid:
+        return False
+    import ctypes
+
+    handle = ctypes.windll.kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(pid))
+    if not handle:
+        return False
+    ctypes.windll.kernel32.CloseHandle(handle)
+    return True
+
+
+def _activate_pid(pid):
+    """Bring any visible top-level window owned by pid to the foreground. Best
+    effort: no visible window (minimized to tray, still starting up) is not an
+    error, just nothing to activate."""
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    found = []
+
+    def callback(hwnd, _lparam):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(hwnd):
+            found.append(hwnd)
+            return False
+        return True
+
+    enum_proc = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)(callback)
+    user32.EnumWindows(enum_proc, 0)
+    if not found:
+        return False
+    user32.ShowWindow(found[0], SW_RESTORE)
+    user32.SetForegroundWindow(found[0])
+    return True
+
+
+def _bounded_probe(probe, pid, timeout):
+    """Run probe(pid) off-thread so a slow/hung prober (tasklist-style checks
+    can stall) can never block opening the app; None means "don't know"."""
+    result = queue.Queue(maxsize=1)
+
+    def run():
+        try:
+            result.put(probe(pid))
+        except Exception:
+            result.put(False)
+
+    thread = threading.Thread(target=run, name="pinkie-instance-probe", daemon=True)
+    thread.start()
+    try:
+        return result.get(timeout=timeout)
+    except queue.Empty:
+        return None
+
+
 class AppShortcuts:
     """Start Menu + desktop .lnk files for installed apps. `shell` is the
     WScript.Shell COM object (a fake in tests)."""
@@ -237,6 +345,17 @@ class AppShortcuts:
                 path.unlink()
             except FileNotFoundError:
                 pass
+            except PermissionError:
+                # Windows refuses to delete a read-only file (users and sync tools mark desktop
+                # icons read-only). Clear the flag on our own .lnk and try once more; a link that
+                # is really in use stays in the ledger and goes next time.
+                try:
+                    os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+                    path.unlink()
+                except FileNotFoundError:
+                    pass
+                except OSError:
+                    left.append(str(path))
             except OSError:
                 left.append(str(path))
         return left
@@ -251,10 +370,11 @@ class AppShortcuts:
         target, arguments = self._launch(app["id"])
         icon = app["dir"] / "icon.ico"
         folders = [Path(str(shell.SpecialFolders("Programs"))) / START_MENU_FOLDER, Path(str(shell.SpecialFolders("Desktop")))]
+        safe_name = _safe_shortcut_name(app["name"])
         made = []
         for folder in folders:
             folder.mkdir(parents=True, exist_ok=True)
-            link_path = folder / f"{app['name']}.lnk"
+            link_path = folder / f"{safe_name}.lnk"
             link = shell.CreateShortcut(str(link_path))
             link.TargetPath = target
             link.Arguments = arguments
@@ -284,13 +404,52 @@ class AppShortcuts:
             pass
         return {"ok": True}
 
-    def open(self, app_id, popen=subprocess.Popen):
+    def _lock_path(self, app_id):
+        return self.root / app_id / "instance.lock"
+
+    def _locked_pid(self, app_id):
+        pid = _read_json(self._lock_path(app_id)).get("pid")
+        return pid if isinstance(pid, int) and not isinstance(pid, bool) else None
+
+    def _write_lock(self, app_id, pid):
+        if not isinstance(pid, int) or isinstance(pid, bool):
+            return  # a mocked Popen in tests returns a Mock, not a real pid -- nothing to persist
+        try:
+            _write_json(self._lock_path(app_id), {"pid": pid})
+        except OSError:
+            pass
+
+    def _clear_lock(self, app_id):
+        try:
+            self._lock_path(app_id).unlink()
+        except OSError:
+            pass
+
+    def open(self, app_id, popen=subprocess.Popen, probe=_process_alive, activate=_activate_pid):
+        """B133: double-launching (desktop shortcut double-clicked, or clicked again
+        while the work is already open) must activate the running window instead of
+        starting a second process. A lock file under apps/<id>/ holds the last known
+        pid; liveness is checked off-thread with a bounded timeout so a stuck probe
+        can never block 打开 -- on timeout (probe returns None) we fall through to a
+        normal launch rather than guess."""
         app = read_app(app_id, self.root)
         if not app:
             return {"ok": False, "error": "这个应用不在了"}
+        pid = self._locked_pid(app["id"])
+        if pid is not None:
+            alive = _bounded_probe(probe, pid, INSTANCE_PROBE_TIMEOUT_S)
+            if alive:
+                try:
+                    activate(pid)
+                except Exception:
+                    pass
+                return {"ok": True, "activated": True}
+            if alive is False:  # confirmed dead, not just an unknown/timed-out probe
+                self._clear_lock(app["id"])
         target, arguments = self._launch(app["id"])
         args = [target] + _split_args(arguments)
-        popen(args, cwd=str(app["dir"]), close_fds=True)
+        process = popen(args, cwd=str(app["dir"]), close_fds=True)
+        self._write_lock(app["id"], getattr(process, "pid", None))
         return {"ok": True}
 
 

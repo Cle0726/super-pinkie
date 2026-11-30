@@ -65,8 +65,30 @@ test('sync adds upstream models once, preserves configured entries, and does not
   assert.deepEqual(config.models.providers.mm.models.map((model) => model.id), [
     'gemini-2.5-flash', 'gemini-2.5-flash-thinking', 'gemini-2.5-flash-lite', 'workbuddy/glm-5.3',
   ]);
+  for (const model of config.models.providers.mm.models.slice(1)) assert.equal(model.compat.supportsPromptCacheKey, true);
   assert.equal((await sync.sync({force: true})).added, 0);
   assert.equal(writes, 1);
+});
+
+test('mm discovery retains explicit false inherited from a sibling', async () => {
+  const config = {models: {providers: {mm: {baseUrl: 'http://127.0.0.1:1466/v1', apiKey: 'fixture', models: [
+    {id: 'gemini-3.1-pro-low', compat: {supportsPromptCacheKey: false, supportsStore: false}},
+  ]}}}};
+  const api = {runtime: {config: {current: () => config, async mutateConfigFile({mutate}) { mutate(config); }}}};
+  const fetchImpl = async () => new Response(JSON.stringify({data: [{id: 'gemini-3.1-pro-high'}]}));
+  await createModelSynchronizer(api, {fetchImpl}).sync();
+  assert.deepEqual(config.models.providers.mm.models[1].compat, {supportsPromptCacheKey: false, supportsStore: false});
+});
+
+test('prompt cache migration does not prevent WorkBuddy reasoning recovery', async () => {
+  const model = {id: 'workbuddy/hy4flash', name: 'HY4FLASH', reasoning: false,
+    input: ['text'], compat: {supportsPromptCacheKey: false}};
+  const config = {models: {providers: {mm: {baseUrl: 'http://127.0.0.1:1466/v1', apiKey: 'fixture', models: [model]}}}};
+  const api = {runtime: {config: {current: () => config, async mutateConfigFile({mutate}) { mutate(config); }}}};
+  const fetchImpl = async () => new Response(JSON.stringify({data: [{id: model.id}]}));
+  await createModelSynchronizer(api, {fetchImpl}).sync();
+  assert.equal(model.reasoning, true);
+  assert.deepEqual(model.compat, {supportsPromptCacheKey: false, supportsReasoningEffort: true, supportedReasoningEfforts: ['high']});
 });
 
 test('the gateway automatically refreshes /models after startup and adds image input immediately on loopback', async (t) => {

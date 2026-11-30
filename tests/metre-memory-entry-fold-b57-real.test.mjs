@@ -7,7 +7,7 @@
 // 这里确定地复现那一帧（不靠时机）：等已有入口收起后拿掉它，照 ensureEntry() 同步挂一个新的，在同一个任务里、下一帧之前量。
 // 反例写在测试里：把藏规则里的 .laolao-memory-entry 去掉，入口必须重新露出来、设置压到方灯上。
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import {after, before, test} from 'node:test';
 import {
   REPO_ROOT,
   installRealControlUi,
@@ -15,6 +15,33 @@ import {
   openRealScenePage,
   startRealUiServer,
 } from './visual/lib/real-harness.mjs';
+import {waitFirstFrame} from './helpers/browser-first-frame.mjs';
+
+// 入口标上 data-laolao-footer-secondary 之后，没有可观察的 transitionend 落点能等 classic-shell 的
+// rAF 收尾彻底跑完；复用仓库里已验证过的判据：反复量底栏快照，连续两帧不再变才算稳定。read 必须是
+// 一个无参纯函数（会被 toString() 搬进 page.evaluate），返回值要能被 JSON.stringify 序列化。
+async function waitForStableEval(page, read) {
+  const result = await page.evaluate(async (readSrc) => {
+    const fn = new Function(`return (${readSrc})();`);
+    const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+    let last = JSON.stringify(fn());
+    let same = 0;
+    for (let i = 0; i < 600 && same < 2; i++) {
+      await frame();
+      const now = JSON.stringify(fn());
+      same = now === last ? same + 1 : 0;
+      last = now;
+    }
+    return {settled: same >= 2, value: last};
+  }, read.toString());
+  if (!result.settled) throw new Error(`value never held still for two frames: ${result.value.slice(0, 200)}`);
+  return JSON.parse(result.value);
+}
+
+// 底栏快照：classic-shell 的 rAF 还在收尾时这段 outerHTML 会继续变，稳定下来就说明两边都跑完了。
+function footerSnapshot() {
+  return document.querySelector('.sidebar-shell__footer')?.outerHTML ?? '';
+}
 
 // 照 laolao-memory.js ensureEntry() 同步挂入口，然后立刻量（同一个任务里，classic-shell 的 rAF 还没跑）。
 function remountAndRead() {
@@ -61,12 +88,22 @@ function dropMemoryFromHideRule() {
   return 0;
 }
 
+// #96（提速去抖动）：浏览器在 before() 里起一次，文件级共用，和 session-board-idle-real.test.mjs 同一套做法；
+// 这个文件目前只有一条测试，但把冷启动挪到测试计时之外，不受单条测试超时预算影响。
+let browser = null, why = '';
+before(async () => {
+  try { browser = await launchRealBrowser(); }
+  catch (error) { why = 'no browser: ' + error.message.split('\n')[0]; return; }
+  await waitFirstFrame(browser, 'metre-memory-entry-fold-b57-real');
+}, {timeout: 120_000});
+after(async () => { await browser?.close(); });
+
 test('B57 real page: in Metre /cron 1440 the memory entry is hidden in the very frame it mounts, so nothing in the footer sits on the lamp; without .laolao-memory-entry in the hide rule it shows again', async (t) => {
-  let installed; let server; let browser;
-  t.after(async () => { await browser?.close(); await server?.close(); installed?.cleanup(); });
+  if (!browser) { t.skip(why || 'no browser'); return; }
+  let installed; let server;
+  t.after(async () => { await server?.close(); installed?.cleanup(); });
   installed = installRealControlUi({repoRoot: REPO_ROOT});
   server = await startRealUiServer({controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir});
-  browser = await launchRealBrowser();
 
   for (const theme of ['day', 'night']) {
     const {context, page, meta} = await openRealScenePage(browser, server.origin, 'metre-board', theme);
@@ -77,7 +114,7 @@ test('B57 real page: in Metre /cron 1440 the memory entry is hidden in the very 
       await page.waitForSelector('aside.sidebar .sidebar-shell__footer .pinkie-connection-status', {timeout: 30_000});
       // 等 laolao-memory.js 挂上入口、classic-shell 把它收起一次，说明两边都跑起来了。
       await page.waitForFunction(() => document.querySelector('.laolao-memory-entry')?.dataset.laolaoFooterSecondary === '1', null, {timeout: 30_000});
-      await page.waitForTimeout(300);
+      await waitForStableEval(page, footerSnapshot);
 
       const got = await page.evaluate(remountAndRead);
       const show = JSON.stringify(got);
