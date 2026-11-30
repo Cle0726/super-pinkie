@@ -356,7 +356,7 @@ export class MetreBoard {
       const usage = j.usage[key] || {};
       return {key, title: row?.label || record.title || launch?.title || '子会话', mode: record.mode || launch?.mode || '',
         modeName: external ? record.engineName || '外部引擎' : MODE_NAMES[record.mode || launch?.mode] || '', model: external ? record.modelName || record.model || '' : record.model || launch?.model || '',
-        ...(external ? {engine: record.engine || '', external: true} : {}),
+        ...(external ? {engine: record.engine || '', external: true, threadId: record.threadId || ''} : {}),
         ...metreRoleFields(record, launch, metreRoles),
         status, statusText: STATUS_WORDS[status], state: BOARD_STATE[status],
         startedAt: record.createdAt || launch?.at || 0, endedAt: busy ? 0 : (state.at || 0),
