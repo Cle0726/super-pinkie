@@ -122,7 +122,7 @@ html[data-laolao-mode="metre"][data-theme="dark"] {
 .pk-metre-board__stat + .pk-metre-board__stat { border-left: 1px solid var(--metre-line, #E8E6DC); }
 .pk-metre-board__stat-label { font-size: 12.5px; color: var(--metre-muted, #73726C); }
 .pk-metre-board__stat-value { font: 400 28px/1.2 var(--metre-serif, Georgia, serif); color: var(--metre-text, #1F1E1D); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pk-metre-board__stat-hint { font-size: 12px; color: var(--metre-muted, #73726C); opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pk-metre-board__stat-hint { font-size: 12px; color: var(--metre-muted, #73726C); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pk-metre-board__sig { display: inline-flex; flex-direction: row; align-items: baseline; gap: 6px; }
 .pk-metre-board__sig b { font-weight: 400; }
 .pk-metre-board__sig b + b { color: var(--metre-muted, #73726C); font-size: 18px; }
@@ -414,7 +414,7 @@ html[data-pinkie-reduce-motion] :is(.pk-metre-quick__card, .pk-metre-quick__card
 .pk-mb-memory__acts { display: none; }
 .pk-mb-memory__list li:hover .pk-mb-memory__acts, .pk-mb-memory__list li:focus-within .pk-mb-memory__acts { display: inline-flex; }
 .pk-mb-badge, .pk-mb-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: var(--metre-accent, #96681C); color: var(--metre-bg, #FAF9F5); font: 600 11px/1 var(--metre-sans, system-ui, sans-serif); font-variant-numeric: tabular-nums; }
-.pk-metre-board.is-stale .pk-metre-board__grid, .pk-metre-board.is-stale .pk-metre-board__stats { opacity: 0.55; filter: grayscale(0.6); }
+/* 断线 / 读不到：读到过数据才整体变灰；一份数据都没读到过的（「正在读取…」「—」占位）不再叠灰，夜间灰字对比度 ≥ 4.5:1（占位「—」≥ 3:1） */ .pk-metre-board.is-stale:has(.pk-metre-board__body:not(.is-placeholder) > :not(.pk-mb-empty)) :is(.pk-metre-board__grid, .pk-metre-board__stats) { opacity: 0.55; filter: grayscale(0.6); }
 .pk-metre-board.is-stale .pk-metre-board__notice b { background: var(--metre-v4); }
 @media (max-width: 760px) {
   .pk-mb-memory__acts { display: inline-flex; }
