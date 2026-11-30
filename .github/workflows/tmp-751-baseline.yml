@@ -1,4 +1,4 @@
-﻿# TEMPORARY (#751 K8-4 N5): laolao-metre-board.css 去掉总览小字的 opacity 0.8、读取中不叠灰，真页面总谱画面（metre-board-day / -night）有像素变化。
+# TEMPORARY (#751 K8-4 N5): laolao-metre-board.css 去掉总览小字的 opacity 0.8、读取中不叠灰，真页面总谱画面（metre-board-day / -night）有像素变化。
 # 在干净 runner 上用同一套件的更新模式重采 linux / win32 基线，整目录作 artifact 上传，只手工提交真有差异的画面；阈值和 harness 不动。
 # 采完在换基线的同一提交里删掉本文件。
 name: tmp 751 metre-board baseline capture
