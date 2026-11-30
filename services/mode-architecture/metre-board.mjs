@@ -15,6 +15,8 @@ import {createHash} from 'node:crypto';
 import {agentOf, clipGraphemes, isInternalMessage, messageText, readSessionJson, registerSessionMethod} from './session-titles.mjs';
 import {isMetreKey} from './session-lineage.mjs';
 import {getActiveMetreLock} from './metre-lock.mjs';
+import {registerEngines} from './engines.mjs';
+import {registerEngineShip} from './pr-flow.mjs';
 
 export const RAW_LIMIT = 200;
 export const TIMELINE_LIMIT = 120;
@@ -130,9 +132,15 @@ export class MetreBoard {
     }
     if (!value) {
       this.loaded.set(parent, this.mtime(parent));
-      const stored = readSessionJson(this.file(parent));
+      let stored = null, storageError = '';
+      try { stored = readSessionJson(this.file(parent)); }
+      catch (error) { storageError = clip(`账本读取失败：${error?.message || '没说原因'}`, 200); }
       value = {parent, events: [], raw: [], spans: {}, doing: {}, changes: {}, pending: [], errors: [], usage: {}, requestAt: 0,
         ...(stored && stored.parent === parent ? stored : {})};
+      if (storageError) {
+        value.errors.push({at: this.now(), sessionKey: parent, text: storageError});
+        if (value.errors.length > ERROR_LIMIT) value.errors.splice(0, value.errors.length - ERROR_LIMIT);
+      }
       this.cache.set(parent, value);
       if (this.cache.size > 32) { const old = this.cache.keys().next().value; this.cache.delete(old); this.loaded.delete(old); }
     }
@@ -222,8 +230,8 @@ export class MetreBoard {
     this.raw(j, 'tool', {session: who, tool: name, ok: !failed});
     if (key !== parent) j.doing[key] = describeTool(name, params);
     if (failed) {
-      j.errors.push({at: this.now(), sessionKey: key, text: clip(`${who} · ${name}：${messageText(event.error || event.result?.content || '') || '出错'}`, 200)});
-      if (j.errors.length > ERROR_LIMIT) j.errors.splice(0, j.errors.length - ERROR_LIMIT);
+      // 声部工具出错是业务态，不进 runtime.errors（那里只留基础设施错误）；
+      // 原因留在这一行的 raw 记录和它自己的 status/error 字段里。
       this.save(parent);
       return;
     }
@@ -277,10 +285,7 @@ export class MetreBoard {
     } else if (!ok && !stopped) {
       this.event(j, 'error', key, `Metre 这一轮出错：${clip(event.error || '没说原因', 80)}`);
     }
-    if (!ok && !stopped && event.error) {
-      j.errors.push({at: this.now(), sessionKey: key, text: clip(event.error, 200)});
-      if (j.errors.length > ERROR_LIMIT) j.errors.splice(0, j.errors.length - ERROR_LIMIT);
-    }
+    // 一轮出错是业务态（这一行的 status/error 和上面的小节事件已经说了），不进 runtime.errors。
     this.raw(j, 'run.end', {session: key === parent ? 'Metre' : this.title(key), ok, ...(stopped ? {stopped: true} : {})});
     this.save(parent);
   }
@@ -306,13 +311,16 @@ export class MetreBoard {
     const j = this.journal(parent);
     const lineage = this.lineage.lineage();
     const parentState = this.lineage.state(parent);
+    const now = this.now();
+    // 这一轮只在响应里带，不写进账本：都是基础设施读取失败，下一次请求可能就好了，不值得占账本的 20 条额度。
+    const infraErrors = [];
     let rows = new Map();
-    try { rows = await this.lineage.familyRows(parent); } catch { /* 网关列表暂时拿不到：用量和「在跑」退回账本里的记录 */ }
+    try { rows = await this.lineage.familyRows(parent); }
+    catch (error) { infraErrors.push({at: now, sessionKey: parent, text: clip(`网关会话列表读取失败：${error?.message || '没说原因'}`, 200)}); }
     let metreRoleCatalog = null;
     try { metreRoleCatalog = summarizeMetreRoleCatalog(await this.metreRoleCatalog()); }
-    catch { /* diagnostics must never hide the rest of a Metre board */ }
+    catch (error) { infraErrors.push({at: now, sessionKey: parent, text: clip(`角色卡读取失败：${error?.message || '没说原因'}`, 200)}); }
     const metreRoles = metreRoleCatalog?.roles || new Map();
-    const now = this.now();
     const launches = Object.values(parentState.launches || {});
     const reports = (parentState.cards || []).filter(card => card.kind === 'report');
     const stoppedKeys = new Set((parentState.lastStop?.children || []).filter(item => item.stopped).map(item => item.key));
@@ -336,16 +344,21 @@ export class MetreBoard {
         : state.phase === 'waiting' ? 'waiting'
         : state.phase === 'error' || lastReport?.failed ? 'failed'
         : stoppedKeys.has(key) && !(lastReport && lastReport.createdAt > (parentState.lastStop?.at || 0)) ? 'stopped' : 'done';
-      const spans = (j.spans[key] || []).map(span => ({from: span.from, to: span.to || (busy ? now : (state.at || span.from)),
-        kind: span.to ? span.kind : busy ? 'run' : status === 'failed' || status === 'interrupted' ? 'fail' : 'done'}));
+      // 外部引擎的子任务（engines-task.mjs）不在网关里跑，没有一轮一轮的记账：从交出去到交回画一整段。
+      const external = record.kind === 'external';
+      const spans = external ? [{from: record.engineSince || record.createdAt || now, to: busy ? now : (state.at || now), kind: busy ? 'run' : status === 'failed' ? 'fail' : status === 'waiting' ? 'wait' : 'done'}]
+        : (j.spans[key] || []).map(span => ({from: span.from, to: span.to || (busy ? now : (state.at || span.from)),
+          kind: span.to ? span.kind : busy ? 'run' : status === 'failed' || status === 'interrupted' ? 'fail' : 'done'}));
       const usage = j.usage[key] || {};
       return {key, title: row?.label || record.title || launch?.title || '子会话', mode: record.mode || launch?.mode || '',
-        modeName: MODE_NAMES[record.mode || launch?.mode] || '', model: record.model || launch?.model || '',
+        modeName: external ? record.engineName || '外部引擎' : MODE_NAMES[record.mode || launch?.mode] || '', model: external ? record.modelName || record.model || '' : record.model || launch?.model || '',
+        ...(external ? {engine: record.engine || '', external: true} : {}),
         ...metreRoleFields(record, launch, metreRoles),
         status, statusText: STATUS_WORDS[status], state: BOARD_STATE[status],
         startedAt: record.createdAt || launch?.at || 0, endedAt: busy ? 0 : (state.at || 0),
-        doing: busy ? (j.doing[key] || '想') : '',
-        usage: {input: usage.input || num(row?.inputTokens), output: usage.output || num(row?.outputTokens), total: num(row?.totalTokens)},
+        doing: busy ? (external && this.lineage.externalDoing?.(key)) || j.doing[key] || '想' : '',
+        // 用量只认账本自己的累加（K8-4 第五节：不再退回网关行，避免两个来源对不上）。
+        usage: {input: num(usage.input), output: num(usage.output), total: num(usage.input) + num(usage.output)},
         reports: childReports.length,
         lastActiveAt: Math.max(j.seen?.[key] || 0, ...(j.spans[key] || []).map(span => span.to || span.from)),
         error: status === 'failed' ? clip(failure?.reason || lastReport?.text || '没跑起来', 160)
@@ -416,7 +429,9 @@ export class MetreBoard {
           status: item.status === 'completed' ? 'done' : item.status === 'in_progress' ? 'active' : 'pending'}))} : null,
       sessions, pending, timeline: timeline.slice(0, 60), changes,
       runtime: {models: models.map(health), context: {used: num(own?.totalTokens), max: num(own?.contextTokens)},
-        usage: usageTotal, series: series.slice(-60), errors: j.errors.slice(-8).reverse(),
+        usage: usageTotal, series: series.slice(-60),
+        // 只留基础设施错误（网关 / 存储 / 角色卡读取）：账本里落盘过的存储错误（较早）+ 这一轮现读的网关 / 角色卡错误（最新），新的在前。
+        errors: [...j.errors, ...infraErrors].slice(-8).reverse(),
         metreRoles: metreRoleCatalog?.status || null},
       raw: j.raw.slice(-RAW_LIMIT)};
   }
@@ -440,6 +455,9 @@ export class MetreBoard {
 export function registerMetreBoard(api, {root, lineage, plans = null, modelHealth = null, lock = null, metreRoleCatalog} = {}) {
   const activeLock = () => lock || getActiveMetreLock();
   const board = new MetreBoard({root, lineage, plans, modelHealth, metreRoleCatalog});
+  // 外部引擎（T3 Code：Claude Code、Codex、Antigravity），briefs/metre-engines-1122。默认关，用户打开才装才跑。
+  if (root) registerEngines(api, {base: path.dirname(root), register: registerSessionMethod, lineage, modelHealth}); // 没有状态目录（测试里）就不建引擎服务
+  if (root) registerEngineShip(api, {register: registerSessionMethod}); // T3 #22：引擎台「改动」面板的提交 / 开 PR（点了按钮、再确认才做）
   const safe = work => (event, ctx) => {
     if (activeLock()?.isLocked?.()) return;
     try { work(event, ctx); } catch { /* 看板记账出错不影响这一轮 */ }

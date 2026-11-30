@@ -13,6 +13,25 @@ spec.loader.exec_module(setup)
 
 
 class ModeArchitectureSetupTests(unittest.TestCase):
+    def test_mm_prompt_cache_migration_only_adds_missing_field(self):
+        data = {'models': {'providers': {'mm': {'baseUrl': 'http://127.0.0.1:1466/v1', 'models': [
+            {'id': 'one'}, {'id': 'two', 'compat': {'supportsStore': False}},
+            {'id': 'three', 'compat': {'supportsPromptCacheKey': False, 'supportsStore': True}},
+        ]}, 'other': {'models': [{'id': 'other'}]}}}, 'custom': {'keep': 1}}
+        expected = json.loads(json.dumps(data))
+        expected['models']['providers']['mm']['models'][0]['compat'] = {'supportsPromptCacheKey': True}
+        expected['models']['providers']['mm']['models'][1]['compat']['supportsPromptCacheKey'] = True
+        setup._enable_mm_prompt_cache_key(data)
+        self.assertEqual(data, expected)
+        setup._enable_mm_prompt_cache_key(data)
+        self.assertEqual(data, expected)
+
+    def test_three_platform_install_paths_use_shared_migration(self):
+        for filename in ('install.sh', 'install.ps1', 'installer/macos/apply-theme.sh', 'installer/macos/apply-bundled.sh'):
+            source = (ROOT / filename).read_text(encoding='utf-8').replace('\\', '/')
+            self.assertIn('services/mode-architecture/setup.py', source, filename)
+        self.assertIn('_enable_mm_prompt_cache_key(data)', Path(setup.__file__).read_text(encoding='utf-8'))
+
     def test_scaffolds_four_isolated_modes_without_overwriting_context_or_agent_ids(self):
         with tempfile.TemporaryDirectory(prefix='pinkie-mode-setup-') as temp:
             home = Path(temp)
@@ -20,7 +39,11 @@ class ModeArchitectureSetupTests(unittest.TestCase):
             config.parent.mkdir()
             original_agents = {'defaults': {'compaction': {'keepRecentTokens': 800000}}, 'list': [
                 {'id': 'main'}, {'id': 'project'}, {'id': 'thinking'}, {'id': 'unrestricted'}]}
-            config.write_text(json.dumps({'agents': original_agents, 'plugins': {'allow': []}}))
+            config.write_text(json.dumps({'agents': original_agents, 'plugins': {'allow': []}, 'models': {'providers': {
+                'mm': {'baseUrl': 'http://127.0.0.1:1466/v1', 'models': [
+                    {'id': 'model-a', 'input': ['text', 'image'], 'compat': {'supportsStore': False}},
+                    {'id': 'model-b', 'input': ['text', 'image'], 'compat': {'supportsPromptCacheKey': False}},
+                ]}}}}))
             for relative in setup.MODE_WORKSPACES.values():
                 ws = home / relative
                 ws.mkdir(parents=True)
@@ -28,6 +51,10 @@ class ModeArchitectureSetupTests(unittest.TestCase):
                 (ws / 'IDENTITY.md').write_text('CUSTOM IDENTITY\n')
             self.assertTrue(setup.install(home))
             installed = json.loads(config.read_text())
+            self.assertEqual(installed['models']['providers']['mm']['models'], [
+                {'id': 'model-a', 'input': ['text', 'image'], 'compat': {'supportsStore': False, 'supportsPromptCacheKey': True}},
+                {'id': 'model-b', 'input': ['text', 'image'], 'compat': {'supportsPromptCacheKey': False}},
+            ])
             self.assertEqual([x['id'] for x in installed['agents']['list']], ['main','project','thinking','unrestricted','roles'])
             self.assertEqual(installed['agents']['defaults']['compaction']['keepRecentTokens'], 800000)
             self.assertEqual(installed['agents']['defaults']['subagents']['maxSpawnDepth'], 2)
@@ -189,6 +216,21 @@ class ModeArchitectureSetupTests(unittest.TestCase):
             setup._configure_plugin(data, Path('/tmp/pinkie-mode-test'))
             self.assertEqual(data['agents']['defaults']['thinkingDefault'], choice)
             self.assertEqual(data['agents']['defaults']['reasoningDefault'], 'on')
+
+    def test_sessions_are_never_reset_at_4am_unless_the_user_configured_resets(self):
+        # OpenClaw's default is a daily reset at 04:00: a session started before 4 AM gets a new,
+        # empty transcript on its first message after 4 AM (Metre lost its history mid-dispatch).
+        data = {'agents': {'list': []}}
+        setup._configure_plugin(data, Path('/tmp/pinkie-mode-test'))
+        self.assertEqual(data['session']['reset'], {'mode': 'idle'})
+        data = {'agents': {'list': []}, 'session': {'dmScope': 'main'}}
+        setup._configure_plugin(data, Path('/tmp/pinkie-mode-test'))
+        self.assertEqual(data['session'], {'dmScope': 'main', 'reset': {'mode': 'idle'}})
+        for own in ({'reset': {'mode': 'daily', 'atHour': 6}}, {'resetByType': {'group': {'mode': 'idle', 'idleMinutes': 30}}},
+                    {'idleMinutes': 120}):
+            data = {'agents': {'list': []}, 'session': dict(own)}
+            setup._configure_plugin(data, Path('/tmp/pinkie-mode-test'))
+            self.assertEqual(data['session'], own)
 
     def test_web_fetch_accepts_fake_ip_proxies_by_default_but_keeps_user_choice(self):
         data = {'agents': {'list': []}}

@@ -965,7 +965,7 @@
     if (realSendButton(event.target)) followOwnSend(paneForEvent(event));
   }, true);
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
     const input = event.target?.closest?.(".agent-chat__composer-combobox textarea");
     if (input?.value?.trim()) followOwnSend(paneForEvent(event));
   }, true);
@@ -1849,7 +1849,7 @@
       ledger.evidence.delete(ledger.evidence.values().next().value);
     }
   };
-  const queueReservedButUnsent = (item) => /^agent:(?:main|project|thinking|learning|unrestricted):/.test(String(item?.sessionKey || ""))
+  const queueReservedButUnsent = (item) => /^agent:(?:main|project|thinking|learning|unrestricted|metre):/.test(String(item?.sessionKey || ""))
     && item?.sendAttempts === 0 && (!item?.sendState || (item?.sendState === "waiting-reconnect" && item?.__pinkieReservedUnsent === true))
     && !item?.pendingRunId && item?.kind !== "steered"
     && !item?.sendRequestStartedAtMs && item?.queueMode !== "steer";

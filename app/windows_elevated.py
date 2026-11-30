@@ -7,11 +7,19 @@ import subprocess
 import sys
 import time
 
-def _desktop():
-    return sys.modules.get("app.windows_desktop") or sys.modules.get("windows_desktop")
+if "_PINKIE_DESKTOP_PART" not in globals():
+    def _desktop():
+        module = sys.modules.get("app.windows_desktop") or sys.modules.get("windows_desktop")
+        if module is not None:
+            return module
+        try:
+            import windows_desktop as module
+        except ImportError:  # imported as app.windows_elevated (tests)
+            from app import windows_desktop as module
+        return module
 
-def append_log(*args, **kwargs):
-    return _desktop().append_log(*args, **kwargs)
+    def append_log(*args, **kwargs):
+        return _desktop().append_log(*args, **kwargs)
 
 
 class ElevatedProcess:
@@ -66,7 +74,12 @@ def start_elevated(command, cwd):
     shell32 = ctypes.WinDLL("shell32", use_last_error=True)
     if not shell32.ShellExecuteExW(ctypes.byref(info)) or not info.hProcess:
         code = ctypes.get_last_error()
-        raise OSError(0, ctypes.FormatError(code), None, code)
+        # OSError's 4th positional arg only becomes the .winerror attribute on
+        # a Windows build of CPython; our CI runs this (mocked) path on Linux,
+        # so set it explicitly to keep the attribute portable everywhere.
+        error = OSError(0, ctypes.FormatError(code), None, code)
+        error.winerror = code
+        raise error
     return ElevatedProcess(info.hProcess)
 
 
