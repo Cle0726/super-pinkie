@@ -1,0 +1,4 @@
+[
+  {"file":"ui/injections/laolao-head.fragment.html","metric":"lines","add":1,"reason":"登记 Metre 子会话缩进样式。"},
+  {"file":"ui/injections/regions.json","metric":"lines","add":1,"reason":"将 Metre 子会话样式登记到 metre 区域。"}
+]

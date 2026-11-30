@@ -205,7 +205,9 @@ test(`Metre keeps the native 6px scrollbar (sidebar list is not squeezed by a 15
 
 test('wiring: only Metre calls the list decorator; both scripts are in the head and owned by a region; no timers or observers', () => {
   const read = (f) => fs.readFileSync(inj(f), 'utf8');
-  assert.match(read('laolao-session-list.js'), /if \(api\.mode === 'metre'\) window\.PinkieMetreList\?\.decorate\(groups, rows, api\);/);
+  const sessionList = read('laolao-session-list.js');
+  assert.match(sessionList, /if \(api\.mode === 'metre'\) window\.PinkieMetreList\?\.decorate\(groups, \[\.\.\.rows, \.\.\.\(cached\?\.dispatched \|\| \[\]\)\], api\);/);
+  assert.equal((sessionList.match(/window\.PinkieMetreList\?\.decorate\s*\(/g) || []).length, 1, 'the Metre branch is the only decorator call');
   const head = read('laolao-head.fragment.html');
   for (const f of ['laolao-metre-queue.js', 'laolao-metre-list.js']) {
     assert.match(head, new RegExp(`<script defer src="/${f.replace('.', '\\.')}\\?v=@hash"></script>`));
