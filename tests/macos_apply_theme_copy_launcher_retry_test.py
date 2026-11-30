@@ -261,6 +261,16 @@ class RebuildLauncherIfNeededBoundaryTest(unittest.TestCase):
             "compiled-binary::" + " ".join(REQUIRED_LAUNCHER_STRINGS), encoding="utf-8"
         )
         self.target_file.chmod(0o755)
+        # On Windows/Git-Bash, Python's os.chmod (a Win32 ACL call) does not
+        # reliably set the permission bit that bash's own "-x" test reads
+        # back through the MSYS layer. Production code never hits this gap:
+        # the real binary is always chmod'd by bash itself ("chmod 755
+        # "$temp_binary"" right before the mv). Re-chmod through bash here so
+        # the fixture matches that real precondition on every platform.
+        subprocess.run(
+            [BASH_BIN, "-c", 'chmod 755 "$1"', "--", str(self.target_file)],
+            check=True,
+        )
         later = time.time() + 1000
         os.utime(self.target_file, (later, later))
         before_mtime = self.target_file.stat().st_mtime
@@ -477,7 +487,14 @@ class OpenclawRootFallbackChainTest(unittest.TestCase):
             "PINKIE_APP_PATH": str(self.root / "nonexistent.app"),
         })
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self._values(result).get("RESULT"), str(nvm_dir))
+        # The chain is plain bash glob syntax (always '/'), while NODE_VERSIONS_ROOT
+        # above it carries the native separator from USER_HOME; on Windows that
+        # yields a backslash/forward-slash mix that still resolves to the same
+        # directory, so compare normalized paths rather than literal strings.
+        self.assertEqual(
+            os.path.normpath(self._values(result).get("RESULT")),
+            os.path.normpath(str(nvm_dir)),
+        )
 
     def test_defaults_to_empty_when_every_candidate_is_missing(self):
         result = self._run({
@@ -497,7 +514,11 @@ class OpenclawRootFallbackChainTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         values = self._values(result)
         self.assertEqual(values.get("BUNDLED_RUNTIME"), "<unset>")
-        self.assertEqual(values.get("RESULT"), str(nvm_dir))
+        # See the normalization note in test_falls_back_to_the_first_existing_candidate_directory.
+        self.assertEqual(
+            os.path.normpath(values.get("RESULT")),
+            os.path.normpath(str(nvm_dir)),
+        )
 
 
 class InstallRelayWatchdogSkipTest(unittest.TestCase):
