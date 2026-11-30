@@ -475,3 +475,12 @@ test('F8 ②：老模式解绑别人的子会话要先出卡片，解绑自己�
   assert.deepEqual(await manager.run(PROJ, {action: 'detach', session: CHILD}), {key: CHILD, detached: true});
   assert.deepEqual(await manager.run(META, {action: 'detach', session: OTHER_CHILD}), {key: OTHER_CHILD, detached: true});
 });
+test('session action card observer receives creation and dismissal after persistence', async () => {
+  const {access, manager} = setup();
+  access.add(CHAT, {label: 'Chat'}); access.add(PROJ, {label: 'Project'});
+  const seen = [];
+  manager.onCard = (key, card) => seen.push({key, state: card.state, saved: manager.cards(key).cards.find(x => x.id === card.id)?.state});
+  const proposal = await manager.run(PROJ, {action: 'archive', session: CHAT});
+  await manager.confirm(PROJ, proposal.id, 'dismiss');
+  assert.deepEqual(seen, [{key: PROJ, state: 'pending', saved: 'pending'}, {key: PROJ, state: 'dismissed', saved: 'dismissed'}]);
+});
