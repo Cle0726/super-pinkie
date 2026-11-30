@@ -28,6 +28,7 @@ BASH_BIN = shutil.which("bash") or "/bin/bash"
 
 PLISTBUDDY = "/usr/libexec/PlistBuddy"
 HAS_PLISTBUDDY = sys.platform == "darwin" and os.path.exists(PLISTBUDDY)
+IS_WINDOWS = sys.platform == "win32"
 
 REQUIRED_LAUNCHER_STRINGS = [
     "super-pinkie.material-preview",
@@ -256,6 +257,12 @@ class RebuildLauncherIfNeededBoundaryTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self._call_count(), 1)
 
+    @unittest.skipIf(
+        IS_WINDOWS,
+        "os.chmod cannot set the POSIX executable bit read back by bash's "
+        "own \"-x\" test under Git-Bash/MSYS; production always chmod's the "
+        "real binary through bash itself right before the mv",
+    )
     def test_skips_when_binary_is_fresh_and_has_required_symbols(self):
         self.target_file.write_text(
             "compiled-binary::" + " ".join(REQUIRED_LAUNCHER_STRINGS), encoding="utf-8"
