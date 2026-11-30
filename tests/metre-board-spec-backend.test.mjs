@@ -34,7 +34,7 @@ function setup(t, {metreRoleCatalog = () => null, familyRows} = {}) {
     metreLimits: () => ({maxRunning: 8, requestCap: 24}),
     turns: new Map(),
     setPaused: () => ({ok: true}),
-    access: {rpc: async () => ({ok: true})},
+    access: {rpc: async name => name === 'pinkie.thread.pending' ? {requests: []} : {ok: true}},
   };
   const hooks = {}, methods = new Map();
   const api = {on: (name, fn) => (hooks[name] ??= []).push(fn), registerGatewayMethod: (name, fn) => methods.set(name, fn)};
@@ -97,7 +97,7 @@ test('账本文件损坏读不出来：runtime.errors 报基础设施错误（�
     lineage: () => lineageRecords, state: key => states[key] || {},
     familyRows: async () => new Map(), busy: () => false,
     metreLimits: () => ({maxRunning: 8, requestCap: 24}), turns: new Map(),
-    setPaused: () => ({ok: true}), access: {rpc: async () => ({ok: true})},
+    setPaused: () => ({ok: true}), access: {rpc: async name => name === 'pinkie.thread.pending' ? {requests: []} : {ok: true}},
   };
   const hooks = {}, methods = new Map();
   const api = {on: (name, fn) => (hooks[name] ??= []).push(fn), registerGatewayMethod: (name, fn) => methods.set(name, fn)};
