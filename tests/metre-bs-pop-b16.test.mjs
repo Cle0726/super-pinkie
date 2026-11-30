@@ -57,7 +57,7 @@ async function run(browser, src, view) {
       document.documentElement.dataset.pkWbNarrow = '1'; document.documentElement.dataset.pkWbView = view;
     }, view);
     await redraw();
-    await tab.waitForTimeout(50);
+    await tab.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const after = await tab.evaluate(() => {
       const band = document.querySelector('.pk-metre-backstage:not(.pk-metre-backstage--probe)');
       return {pops: document.querySelectorAll('.pk-bs__pop').length, band: getComputedStyle(band).display !== 'none'};
