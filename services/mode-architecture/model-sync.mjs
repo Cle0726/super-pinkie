@@ -27,11 +27,12 @@ const CLEKK_NATIVE_EFFORTS=new Map([
 // catalog entries in by default instead of maintaining a model-ID allowlist.
 // Existing user-customized entries are never rewritten by this migration.
 const workBuddyThinkingCompat = () => ({supportsReasoningEffort: true, supportedReasoningEfforts: ['high']});
+const noReasoningCompat = entry => !entry.compat || (Object.keys(entry.compat).length === 1 && Object.hasOwn(entry.compat, 'supportsPromptCacheKey'));
 // The loopback vision default (setup.py and discovery) turns ['text'] into ['text','image'];
 // such an entry is still untouched, so it must still recover reasoning (11-21: 63 stuck off).
 function isAutoDiscoveredPlaceholder(entry) {
   return entry?.name === modelName(entry.id)
-    && entry.reasoning === false && !entry.compat && Array.isArray(entry.input)
+    && entry.reasoning === false && noReasoningCompat(entry) && Array.isArray(entry.input)
     && entry.input[0] === 'text' && (entry.input.length === 1 || entry.input.length === 2 && entry.input[1] === 'image');
 }
 function isAutoDiscoveredWorkBuddy(entry) {
@@ -199,7 +200,7 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
       const contextWindows = upstreamContextWindows(payload);
       const declaredEfforts = upstreamReasoningCapabilities(payload);
       const reasoningPending = (provider.models || []).flatMap(entry => {
-        if (entry.compat || !ids.includes(entry.id) || disabledReasoning(name, entry.id)) return [];
+        if (!noReasoningCompat(entry) || !ids.includes(entry.id) || disabledReasoning(name, entry.id)) return [];
         const generated=[modelName(entry.id),modelName(entry.id).replace(/^GPT-/, 'GPT ')].includes(entry.name);
         const efforts = declaredEfforts.get(entry.id)
           || (name === 'clekk' && (generated || entry.reasoning===true) ? CLEKK_NATIVE_EFFORTS.get(entry.id) : null);
@@ -231,6 +232,7 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
         .filter((entry) => ids.includes(entry.id) && isVerifiedTextOnlyGpt6(entry) && !disabledVision(name, entry.id)) : [];
       const known = new Set((provider.models || []).map((entry) => entry.id));
       const additions = newModelEntries(provider.models || [], ids, {verifiedGpt6, verifiedWorkBuddy, contextWindows}).map(entry => {
+        if (name === 'mm') entry.compat = {supportsPromptCacheKey: true, ...entry.compat};
         const vision = capOverrides[`${name}/${entry.id}`]?.vision;
         // Discovery runs after setup.py, so new loopback models need the same
         // default immediately. A saved toggle wins, even over a sibling clone.
@@ -272,7 +274,7 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
               const entry = models.find((model) => model.id === old.id);
               if (!isAutoDiscoveredWorkBuddy(entry)) continue;
               entry.reasoning = true;
-              entry.compat = workBuddyThinkingCompat();
+              entry.compat = {...entry.compat, ...workBuddyThinkingCompat()};
             }
             for (const old of result.autoThinkingPending) {
               const entry = models.find((model) => model.id === old.id);
@@ -282,7 +284,7 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
               const entry = models.find(model => model.id === change.id);
               if (!entry || JSON.stringify(entry) !== change.before) continue;
               entry.reasoning = true;
-              entry.compat = {supportsReasoningEffort: true, supportedReasoningEfforts: change.efforts};
+              entry.compat = {...entry.compat, supportsReasoningEffort: true, supportedReasoningEfforts: change.efforts};
             }
             result.contextUpdated = 0;
             result.contextCapped = [];
