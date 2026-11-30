@@ -1,0 +1,106 @@
+// fix/metre-board-ensemble-columns：总控台「全部会话」一栏，1440 / 820 × 日 / 夜都能看到——剩余时间从一位数分钟
+// 跳到两位数分钟、再跳到「时 + 分」时，状态列（pk-sb-doing）整体被挤得左右跳几像素，整列不齐（#729 截图、协调者 21:47 PST 那条单）。
+// 根因：ui/injections/laolao-metre-session-board.css 里 .pk-sb-row 是 display:grid，但每一行 <li> 各自是一个独立的 grid 容器；
+// mode / time 两列原来是 auto 宽（跟内容走），time 文字位数一变，auto 列宽跟着变，title/doing 的 1fr / 1.2fr 分到的剩余空间
+// 也跟着变，于是同一「列」在不同行里的左边界不一样——表格感就碎了。
+// 做法：把 mode 列和 time 列也改成固定宽（配 tabular-nums + 右对齐），剩余空间对所有行恒定，doing 的 left 就不再跳。
+// 这里只量布局（computed layout），不碰真实网关 / sessions.list；数据直接走 laolao-session-board.js 导出的纯函数 rowHtml，
+// 和 session-board-skin.test.mjs 一样用 node:vm 起一份幕后 Pinkie.sessionBoardUi，但渲染和测量在真浏览器里做。
+import {after, before, test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import {fileURLToPath} from 'node:url';
+import {playwright} from '../tools/study-desk/harness.mjs';
+import {waitFirstFrame} from './helpers/browser-first-frame.mjs';
+
+const file = (name) => fileURLToPath(new URL('../ui/injections/' + name, import.meta.url));
+const read = (name) => fs.readFileSync(file(name), 'utf8');
+
+function loadSessionBoardUi() {
+  const SOURCE = read('laolao-session-board.js');
+  const noop = () => {};
+  const window = {addEventListener: noop, Pinkie: {}};
+  const document = {readyState: 'complete', documentElement: {getAttribute: () => 'metre'}, addEventListener: noop, querySelector: () => null};
+  vm.runInNewContext(SOURCE, {window, document, Promise, Date, Math, Number, String, Object, JSON});
+  return window.Pinkie.sessionBoardUi;
+}
+const ui = loadSessionBoardUi();
+const NOW = Date.UTC(2026, 10, 30, 10, 0, 0);
+// 标题、在做什么、模式标签三处文案长度全部统一，唯一变化的只有「已用时长」的位数：1 位分钟 / 2 位分钟 / 时+分。
+const row = (n, sinceMin) => ({
+  key: `agent:project:s${n}`, mode: 'project', modeLabel: '项目',
+  title: `会话 ${n}：一个不短的标题用来占位`, state: 'run', doing: '在写一段比较长的说明文字',
+  since: NOW - sinceMin * 60_000,
+});
+const ROWS = [row(1, 5), row(2, 45), row(3, 125)]; // 分别写成「5 分」「45 分」「2 时 5 分」
+
+let browser = null, why = '';
+before(async () => {
+  let lib;
+  try { lib = playwright(); } catch { why = 'Playwright is not installed here'; return; }
+  const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
+  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  catch (error) { why = 'no browser: ' + error.message.split('\n')[0]; return; }
+  await waitFirstFrame(browser, 'metre-board-ensemble-columns');
+}, {timeout: 120_000});
+after(async () => { await browser?.close(); });
+function sharedBrowser(t) {
+  if (!browser) { t.skip(why || 'no browser'); return null; }
+  return browser;
+}
+
+async function render(tab) {
+  const rowsHtml = ROWS.map((r) => ui.rowHtml(r, 'metre', NOW)).join('');
+  const body = `<!doctype html><html data-laolao-mode="metre"><head><style>${read('laolao-metre-session-board.css')}</style></head>
+    <body style="margin:0"><div data-metre-board><div class="pk-sb-metre"><ul class="pk-sb-list" data-skin="metre">${rowsHtml}</ul></div></div></body></html>`;
+  await tab.setContent(body);
+}
+
+async function measure(tab) {
+  return tab.evaluate(() => [...document.querySelectorAll('.pk-sb-row')].map((r) => {
+    const doing = r.querySelector('.pk-sb-doing').getBoundingClientRect();
+    const time = r.querySelector('.pk-sb-time').getBoundingClientRect();
+    return {doingLeft: Math.round(doing.left), doingRight: Math.round(doing.right), timeRight: Math.round(time.right), timeText: r.querySelector('.pk-sb-time').textContent};
+  }));
+}
+
+test('ensemble-columns：总控台「全部会话」一栏，状态列 left 不随已用时长的位数变化（1 位分钟 / 2 位分钟 / 时+分 三种）', {timeout: 60_000}, async (t) => {
+  const browser = await sharedBrowser(t); if (!browser) return;
+  const context = await browser.newContext({viewport: {width: 1200, height: 600}});
+  try {
+    const tab = await context.newPage();
+    await render(tab);
+    const stats = await measure(tab);
+    assert.equal(stats.length, 3);
+    assert.equal(stats[0].timeText, '5 分');
+    assert.equal(stats[1].timeText, '45 分');
+    assert.equal(stats[2].timeText, '2 时 5 分');
+
+    const lefts = stats.map((s) => s.doingLeft);
+    assert.ok(lefts.every((l) => l === lefts[0]), `状态列 left 要三行一致（修过的列宽固定），实际 ${lefts.join(' / ')}`);
+    const rights = stats.map((s) => s.doingRight);
+    assert.ok(rights.every((r) => r === rights[0]), `状态列 right（紧贴时间列左边）也要一致，实际 ${rights.join(' / ')}`);
+    const timeRights = stats.map((s) => s.timeRight);
+    assert.ok(timeRights.every((r) => r === timeRights[0]), `时间列右边界要一致（右对齐在固定列宽里才站得住），实际 ${timeRights.join(' / ')}`);
+
+    // 反例：改回修之前的 auto / minmax 列宽，状态列 left 应该跟着每行的时长文字跳
+    await tab.evaluate(() => {
+      const style = document.createElement('style');
+      style.textContent = '[data-metre-board] .pk-sb-metre .pk-sb-row { grid-template-columns: 16px auto minmax(0, 1fr) minmax(0, 1.2fr) auto 64px 20px; }';
+      document.head.append(style);
+    });
+    const before = await measure(tab);
+    const beforeLefts = before.map((s) => s.doingLeft);
+    assert.ok(!beforeLefts.every((l) => l === beforeLefts[0]), `反例没生效：旧的 auto 列宽下状态列 left 本该跟着跳，实际三行都是 ${beforeLefts[0]}`);
+  } finally {
+    await context.close();
+  }
+});
+
+test('ensemble-columns：时间列数字用 tabular-nums 等宽数字、右对齐', () => {
+  const css = read('laolao-metre-session-board.css');
+  const rule = css.match(/\.pk-sb-time\s*\{([^}]*)\}/)[1];
+  assert.match(rule, /font-variant-numeric:\s*tabular-nums/, '要有 tabular-nums，不然同样是两位数不同数字宽度也可能不一样');
+  assert.match(rule, /text-align:\s*right/, '时间列要右对齐，紧贴状态列那一边');
+});
