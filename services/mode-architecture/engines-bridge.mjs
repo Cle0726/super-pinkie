@@ -450,7 +450,7 @@ export function installView(state) {
 export class EngineBridge {
   // pinkieConfig：碧琪自己的配置（模型目录和上游，钥匙在里面），「碧琪模型」那条路每次现读；health：碧琪的模型健康，能用的模型排前面。
   constructor({service, stateRoot = '', logger = null, RpcImpl = T3Rpc, now = () => Date.now(), spawnImpl = spawn, homeDir = os.homedir(), runSync = spawnSync,
-    pinkieConfig = () => ({}), health = null, RelayImpl = PinkieRelay} = {}) {
+    pinkieConfig = () => ({}), health = null, RelayImpl = PinkieRelay, threadEvents} = {}) {
     Object.assign(this, {service, stateRoot, logger, RpcImpl, now, spawnImpl, homeDir, runSync, pinkieConfig, health, RelayImpl});
     this.relay = null;
     this.pinkieTried = false;
@@ -463,7 +463,7 @@ export class EngineBridge {
     this.watches = new Map();
     this.routes = new EngineRoutes(path.join(stateRoot || service.root, 'engines', 'routes.json'));
     this.adapters = new AdapterRoutes({routes: this.routes, resolve: id => this.resolve(id),
-      legacyStart: request => this.startLegacy(request), logger});
+      legacyStart: request => this.startLegacy(request), logger, events: threadEvents});
   }
 
   async issueToken() {
@@ -859,6 +859,7 @@ export class EngineBridge {
     if (!request.engine || !request.model) throw new Error('\u5148\u9009\u5f15\u64ce\u548c\u6a21\u578b');
     if (!String(request.text || '').trim()) throw new Error('\u8981\u8bf4\u7684\u8bdd\u662f\u7a7a\u7684');
     if (driverOf(request.engine) === 'antigravity') selectEngineRoute({id: request.engine, driver: 'antigravity'}, request);
+    if (isPinkieRow(request.engine)) await this.preparePinkie(request.engine);
     return this.adapters.start(request);
   }
 
@@ -945,9 +946,9 @@ export class EngineBridge {
 
 // isEnabled：外部引擎总开关（存在 prefs.json，engines.mjs 管）。菜单靠它判断「外部引擎没打开」，所以每个返回引擎清单的方法都要带上
 // （11-23 真界面里发现：原来只带了 service.status()，开关是开的菜单也说没打开）。
-export function registerEngineBridge(api, {service, register, stateRoot = '', ensureRunning, isEnabled = () => service.status().running, pinkieConfig = () => ({}), health = null}) {
+export function registerEngineBridge(api, {service, register, stateRoot = '', ensureRunning, isEnabled = () => service.status().running, pinkieConfig = () => ({}), health = null, threadEvents}) {
   const status = () => ({...service.status(), enabled: isEnabled() === true});
-  const bridge = new EngineBridge({service, stateRoot, logger: api.logger, pinkieConfig, health});
+  const bridge = new EngineBridge({service, stateRoot, logger: api.logger, pinkieConfig, health, threadEvents});
   const needKey = sessionKey => { if (!/^agent:metre:/.test(String(sessionKey || ''))) throw new Error('引擎台只在 Metre 的会话里用'); return String(sessionKey); };
   const view = async sessionKey => {
     const pref = bridge.sessions.get(sessionKey) || {engine: 'metre'};
