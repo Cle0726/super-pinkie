@@ -33,7 +33,7 @@ const row = (n, sinceMin) => ({
   title: `会话 ${n}：一个不短的标题用来占位`, state: 'run', doing: '在写一段比较长的说明文字',
   since: NOW - sinceMin * 60_000, sinceEstimated: true,
 });
-const ROWS = [row(1, 5), row(2, 45), row(3, 7505)]; // 分别写成「5 分」「45 分」「2 时 5 分」
+const ROWS = [row(1, 5), row(2, 45), row(3, 7505)]; // 分别写成「≥ 5 分」「≥ 45 分」「≥ 125 时 5 分」
 
 let browser = null, why = '';
 before(async () => {
@@ -73,9 +73,9 @@ test('ensemble-columns：总控台「全部会话」一栏，状态列 left 不�
     await render(tab);
     const stats = await measure(tab);
     assert.equal(stats.length, 3);
-    assert.equal(stats[0].timeText, '5 分');
-    assert.equal(stats[1].timeText, '45 分');
-    assert.equal(stats[2].timeText, '2 时 5 分');
+    assert.equal(stats[0].timeText, '≥ 5 分');
+    assert.equal(stats[1].timeText, '≥ 45 分');
+    assert.equal(stats[2].timeText, '≥ 125 时 5 分');
 
     for (const stat of stats) {
       assert.equal(stat.textAlign, 'right');
