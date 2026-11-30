@@ -500,3 +500,14 @@ test('eligible new engine threads use adapter routes for start and subsequent op
   assert.deepEqual(used.map(row => row[0]), ['start', 'thread', 'send', 'stop', 'respond', 'configure']);
   assert.equal(calls.some(row => row[0] === 'orchestration.launchThread'), false);
 });
+
+
+test('engine bridge shares the thread runtime event store', async () => {
+  const {createThreadEventStore} = await import('../services/mode-architecture/thread-events.mjs');
+  const events = createThreadEventStore(), root = tmp();
+  const bridge = new EngineBridge({service: {root}, threadEvents: events});
+  assert.equal(bridge.adapters.events, events);
+  bridge.adapters.history.append('thread-1', 'user', 'message');
+  assert.equal(events.replayAfter('thread-1').events[0].kind, 'message.user');
+  bridge.adapters.close();
+});

@@ -72,7 +72,7 @@ export function selectEngineRoute(instance, {level = 'full-access', plan = false
   if (worktree) return legacy('worktree unsupported');
   if (driver === 'antigravity') return legacy('instance login managed by T3');
   if (!['claudeAgent', 'codex'].includes(driver)) return legacy('unsupported driver');
-  if (id === 'codex-pinkie') return legacy('relay authentication requires T3');
+  if (['claudeAgent-pinkie', 'codex-pinkie', 'opencode-pinkie'].includes(id)) return legacy('relay authentication requires T3');
   const inherited = driver === 'claudeAgent'
     ? ['ANTHROPIC_BASE_URL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL', 'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL']
     : ['OPENAI_API_KEY', 'OPENAI_BASE_URL', 'OPENAI_ORG_ID', 'OPENAI_PROJECT_ID'];

@@ -63,6 +63,8 @@ import {renderFirstPerson} from './first-person.mjs';
 import {registerSettingsGuard} from './settings-guard.mjs';
 import {LOCKED_ERROR, getActiveMetreLock, paramsReferenceMetre, registerMetreLock} from './metre-lock.mjs';
 import {registerFeedback, resolveFeedbackRoot} from './feedback.mjs';
+import {createThreadEventStore} from './thread-events.mjs'; import {createThreadLifecycleTracker} from './thread-lifecycle.mjs'; import {createPendingRequestStore} from './pending-requests.mjs'; import {registerThreadRuntime} from './thread-runtime.mjs';
+const threadEvents = createThreadEventStore(), threadLifecycle = createThreadLifecycleTracker(threadEvents), threadPending = createPendingRequestStore({threadEventStore: threadEvents});
 
 import {
   MODE_BY_AGENT,
@@ -622,6 +624,7 @@ export default {
     architecture.setCompactionEvidenceProvider(sessionKey => integrity.snapshot(sessionKey, {includeTools: true}));
     const gatewayCliEntry = resolveGatewayCliEntry();
     const gatewayAccess = createSessionAccess(api, {cli: gatewayCliEntry, runProcess});
+    const threadRuntime = registerThreadRuntime(api, {events: threadEvents, lifecycle: threadLifecycle, pending: threadPending, access: gatewayAccess, config: pluginConfig, lock: metreLock, resolveParent: key => architecture.resolveParent?.(key)});
     const resumeProcess = scopeUpgradeFallbackRunner(api, {cli: gatewayCliEntry, runProcess, access: gatewayAccess});
     const watchdog = new UpstreamWatchdog(
       api,
@@ -754,16 +757,16 @@ export default {
     const sessionTemp = registerSessionTemp(toolApi, {root: path.join(pinkieStateRoot(), 'sessions'), titles: sessionTitles, prefs: sessionPrefs});
     const sessionExport = registerSessionExport(toolApi, {root: path.join(pinkieStateRoot(), 'sessions'), titles: sessionTitles});
     // pinkie_sessions（Metre 计划 2.7）：列、搜、读、新建、改名、解绑、归档、停、删（只有 Metre）。
-    registerSessionManage(toolApi, {root: path.join(pinkieStateRoot(), 'sessions'), titles: sessionTitles, lineage: sessionLineage,
+    const sessionManager = registerSessionManage(toolApi, {root: path.join(pinkieStateRoot(), 'sessions'), titles: sessionTitles, lineage: sessionLineage,
       stateRoot: pinkieStateRoot(), bindingsFile: path.join(pinkieStateRoot(), 'project-scope', 'bindings.json')});
-    // Metre 项目记忆（PLAN 6.2，批 M）：按文件夹隔离，metre_memory 工具 + 每轮项目档案 + pinkie.metre.memory。
+    sessionManager.onCard = threadRuntime.sessionCard; threadRuntime.setSessionCards(key => sessionManager.cards(key).cards); // 会话确认卡片接入线程待办
     registerMetreMemory(toolApi, {root: path.join(pinkieStateRoot(), 'metre-memory'), stateRoot: pinkieStateRoot(),
       bindingsFile: path.join(pinkieStateRoot(), 'project-scope', 'bindings.json'),
       childrenRunning: async key => (await sessionLineage.list(key)).children.some(child => child.status === '运行中')});
     // Metre「先出方案」（第五批 I4）：按会话开关；开着时先写方案、批了再动手。
     registerMetrePlanMode(toolApi, {root: path.join(pinkieStateRoot(), 'metre-plan-mode'), isLocked: key => metreLock.isLockedSession(key)});
     // Metre 总控台的数据（PLAN 2.12，批 5）：pinkie.metre.board 一次返回九个区块要的东西，pinkie.metre.resume 是「接着做」。
-    registerMetreBoard(toolApi, {root: path.join(pinkieStateRoot(), 'metre-board'), lineage: sessionLineage, plans: planStore, modelHealth, lock: metreLock});
+    registerMetreBoard(toolApi, {root: path.join(pinkieStateRoot(), 'metre-board'), lineage: sessionLineage, plans: planStore, modelHealth, lock: metreLock, threadEvents});
     // Metre 批 6（PLAN 2.13 后端）：Metre 是当前模式、别的模式没在跑时，心跳、学习提醒、学习资料的排队轮询都停；渠道看设置。
     const quietMode = registerQuietMode(toolApi, {root: pinkieStateRoot(), nudge: prompt => Boolean(nudgeKindFromPrompt(prompt))});
     quietMode.register('learning-materials', {pause: () => globalThis.__pinkieMaterialsJobs?.pause?.(), resume: () => globalThis.__pinkieMaterialsJobs?.resume?.()});
