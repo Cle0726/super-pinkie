@@ -63,7 +63,7 @@ try {
       await page.setViewportSize({width, height: 900});
       await page.waitForSelector('#pk-metre-board-pending .pk-mb-cue', {timeout: 15_000});
       const cues = await page.$$eval('#pk-metre-board-pending .pk-mb-cue small', (ns) => ns.map((n) => n.textContent));
-      if (cues.length !== 3 || !cues[0].includes('来自子会话') || !cues[1].includes('后过期') || cues[2].includes('来自子会话')) throw new Error('「等你」文字不符：' + JSON.stringify(cues));
+      if (cues.length !== 3 || !cues[0].includes('来自子会话') || !cues[1].includes('还剩') || cues[2].includes('来自子会话')) throw new Error('「等你」文字不符：' + JSON.stringify(cues));
       await shot(page, theme, width);
       report.push({theme, width, cues, pageErrors});
     } catch (error) {
