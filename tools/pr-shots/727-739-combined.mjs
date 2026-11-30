@@ -68,7 +68,8 @@ async function cell(theme, width, height) {
     // 底栏仍是一排：所有可见子项的垂直中心落在同一条带内
     const mids = m.items.map(n => n.r.y + n.r.height / 2);
     check(Math.max(...mids) - Math.min(...mids) <= 8, `底栏不止一排：${JSON.stringify(m.items.map(n => [n.text, Math.round(n.r.y)]))}`);
-    if (width >= 1280) check(m.detail === '详情', `1440 宽「详情」被折叠：${m.detail}`);
+    // #739 起「详情」收进底栏最右的「…」，不再要求显示字样；只要底栏一排且「…」在。
+    check(m.items.some(n => n.text === '…' || n.text === '⋯' || n.text === '...' || n.className.includes('perm-chip--stat')), '底栏缺少详情入口');
     await page.locator('.pk-stash__count').click();
     await page.waitForSelector('.pk-stash-menu', {state: 'visible', timeout: 5000});
     await page.waitForTimeout(300);
