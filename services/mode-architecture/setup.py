@@ -440,6 +440,17 @@ def _mark_models_multimodal(data: dict, disabled_vision: set[str] | None = None)
     return changed
 
 
+def _enable_mm_prompt_cache_key(data: dict) -> None:
+    providers = data.get("models", {}).get("providers", {})
+    mm = providers.get("mm", {}) if isinstance(providers, dict) else {}
+    models = mm.get("models", []) if isinstance(mm, dict) else []
+    for model in models if isinstance(models, list) else []:
+        if isinstance(model, dict):
+            compat = model.setdefault("compat", {})
+            if isinstance(compat, dict):
+                compat.setdefault("supportsPromptCacheKey", True)
+
+
 def _configure_plugin(data: dict, target: Path, disabled_vision: set[str] | None = None) -> bool:
     before = json.dumps(data, ensure_ascii=False, sort_keys=True)
 
@@ -466,6 +477,7 @@ def _configure_plugin(data: dict, target: Path, disabled_vision: set[str] | None
             talk.pop("agentId", None)
 
     _mark_models_multimodal(data, disabled_vision=disabled_vision)
+    _enable_mm_prompt_cache_key(data)
 
     # This model was probed against the user's current mm upstream: xhigh is
     # accepted as a real thinking level. Do not advertise it for other models,
@@ -481,7 +493,7 @@ def _configure_plugin(data: dict, target: Path, disabled_vision: set[str] | None
     plugins = data.setdefault("plugins", {})
     plugin_id = "pinkie-mode-architecture"
     if plugins.get("enabled") is False or plugin_id in plugins.get("deny", []):
-        raise RuntimeError("CLE Kk 模式运行插件被配置禁用；没有绕过用户配置。")
+        raise RuntimeError("C.le. 模式运行插件被配置禁用；没有绕过用户配置。")
     entry = plugins.setdefault("entries", {}).setdefault(plugin_id, {})
     entry["enabled"] = True
     entry.setdefault("hooks", {})["allowPromptInjection"] = True
@@ -676,7 +688,7 @@ def install(home=None) -> bool:
             "learning-materials-extract.mjs", "learning-zsb.mjs",
             "learning-zsb-gen.mjs", "learning-zsb-data.json",
             "learning-zsb-items.json", "learning-library.mjs",
-            "openclaw-paths.mjs", "companion.mjs", "session-titles.mjs", "session-lineage.mjs", "session-search.mjs", "session-branch.mjs", "turn-checkpoints.mjs", "reply-styles.json", "session-prefs.mjs", "whiteboard-store.mjs", "whiteboard-tools.mjs", "session-temp.mjs", "session-export.mjs", "session-manage.mjs", "metre-models.mjs", "metre-roles.mjs", "metre-baton.mjs", "model-tiers.json", "tool-trace.mjs", "metre-memory.mjs", "metre-board.mjs", "engines.mjs", "engines-rpc.mjs", "engines-bridge.mjs", "engines-upstream.mjs", "engines-task.mjs", "engines-players.mjs", "engines-registry.mjs", "engines-dispatch.mjs", "metre-plan-mode.mjs", "engines-dispatch-cli.mjs", "quiet-mode.mjs", "artifacts.mjs", "desktop-apps.mjs", "project-settings.mjs", "first-person.mjs", "reasoning.mjs", "channel-reasoning.mjs", "work-kinds.mjs", "run-contract.mjs", "skill-routes.mjs", "work-cards.mjs", "project-brief.mjs", "code-tools.mjs", "code-work.mjs", "session-hints.mjs", "design-directions.mjs", "desk.mjs", "desk-win.mjs", "config-floor.mjs",
+            "openclaw-paths.mjs", "companion.mjs", "session-titles.mjs", "session-lineage.mjs", "session-search.mjs", "session-branch.mjs", "turn-checkpoints.mjs", "reply-styles.json", "session-prefs.mjs", "whiteboard-store.mjs", "whiteboard-tools.mjs", "session-temp.mjs", "session-export.mjs", "session-manage.mjs", "metre-models.mjs", "metre-roles.mjs", "metre-baton.mjs", "model-tiers.json", "tool-trace.mjs", "metre-memory.mjs", "metre-board.mjs", "child-requests.mjs", "engines.mjs", "engines-rpc.mjs", "engines-bridge.mjs", "provider-adapter.mjs", "engines-upstream.mjs", "engines-task.mjs", "engines-players.mjs", "engines-registry.mjs", "engines-dispatch.mjs", "metre-plan-mode.mjs", "engines-dispatch-cli.mjs", "quiet-mode.mjs", "artifacts.mjs", "desktop-apps.mjs", "project-settings.mjs", "first-person.mjs", "reasoning.mjs", "channel-reasoning.mjs", "work-kinds.mjs", "run-contract.mjs", "skill-routes.mjs", "work-cards.mjs", "project-brief.mjs", "code-tools.mjs", "code-work.mjs", "session-hints.mjs", "design-directions.mjs", "desk.mjs", "desk-win.mjs", "config-floor.mjs",
             "background-jobs.mjs", "work-status.mjs", "model-sync.mjs", "model-setup.mjs", "settings-guard.mjs", "metre-lock.mjs", "metre-lock-hash.json",
             "feedback.mjs", "feedback-crypto.mjs", "feedback-sanitize.mjs", "feedback-transport.mjs", "feedback-public.json",
             "web-gpt-activity.mjs", "web-gpt-connection.mjs", "web-gpt.mjs",
@@ -770,7 +782,7 @@ def install(home=None) -> bool:
                 os.unlink(temp_name)
         changed = True
     if changed:
-        print("CLE Kk 模式隔离记忆、压缩重载、极致思考与网页 GPT 协作已安装；原有账号、权限和上下文文件未覆盖。")
+        print("C.le. 模式隔离记忆、压缩重载、极致思考与网页 GPT 协作已安装；原有账号、权限和上下文文件未覆盖。")
     return changed
 
 

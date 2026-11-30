@@ -66,19 +66,21 @@ async function open({key = KEY, list = LIST, preview = PREVIEW, restore = RESTOR
     pane.requestUpdate = () => {};
   }, {HISTORY, list, preview, restore, state});
   await page.addScriptTag({content: JS});
-  await turns(page, key);
+  await turns(page, key, isReadonlyKey(key) ? 0 : (list.turns || []).length);
   return {page, close: () => context.close()};
 }
-const turns = async (page, key = KEY) => {
+const isReadonlyKey = key => /:subagent:/i.test(key) || /:persona[:-]/i.test(key);
+const turns = async (page, key = KEY, expectedCount = 2) => {
   await page.evaluate(key => document.querySelector('openclaw-chat-pane').dispatchEvent(new CustomEvent('pk-chat-turns', {bubbles: true, detail: {key}})), key);
   await page.waitForFunction(() => window.__calls.some(c => c.method === 'pinkie.checkpoint.list'));
-  await page.waitForTimeout(50);
+  await page.waitForFunction(count => document.querySelectorAll('.pinkie-ckpt').length === count, expectedCount);
 };
 const keys = page => page.$$eval('.pinkie-ckpt', nodes => nodes.map(n => ({
   bubble: n.dataset.messageId, footer: Boolean(n.closest('.chat-group-footer-actions')), entryId: n.dataset.entryId, turn: n.dataset.turn,
   label: n.querySelector('.pinkie-ckpt__btn').textContent, disabled: n.querySelector('.pinkie-ckpt__btn').getAttribute('aria-disabled'),
   tabIndex: n.querySelector('.pinkie-ckpt__btn').tabIndex, hint: getComputedStyle(n.querySelector('.pinkie-ckpt__hint')).display !== 'none'})));
 const calls = (page, method) => page.evaluate(m => window.__calls.filter(c => c.method === m).map(c => c.params), method);
+const flush = page => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 async function clickKey(page, bubble = 'msg:a2b') {
   const sel = `[data-message-id="${bubble}"]`;
   await page.hover(sel);
@@ -113,7 +115,7 @@ test('在跑时键是灰的、不进 Tab 序列、旁边写「先停下再回退
       assert.equal(await page.evaluate(() => Boolean(document.activeElement.closest('.pinkie-ckpt'))), false);
       await page.hover('[data-message-id="msg:a2b"]');
       await page.click('[data-message-id="msg:a2b"] .pinkie-ckpt__btn', {force: true});
-      await page.waitForTimeout(100);
+      await flush(page);
       assert.deepEqual(await calls(page, 'pinkie.checkpoint.preview'), []);
       assert.equal(await page.$('.pinkie-ckpt-modal'), null);
     } finally { await close(); }
@@ -151,7 +153,7 @@ test('确认框：三组分开列、冲突默认不勾、提示命令改动可�
     await clickKey(page);
     await page.click('.pinkie-ckpt-modal .laolao-modal__btn:not(.laolao-modal__btn--danger)');
     assert.equal(await page.$('.pinkie-ckpt-modal'), null);
-    await page.waitForTimeout(100);
+    await flush(page);
     assert.deepEqual(await calls(page, 'pinkie.checkpoint.restore'), []);
     assert.equal(await page.$eval('textarea', t => t.value), '');
   } finally { await close(); }

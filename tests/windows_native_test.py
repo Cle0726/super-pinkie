@@ -1,6 +1,11 @@
 import json
 import os
+import subprocess
+import sys
 import tempfile
+import threading
+import time
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -8,6 +13,58 @@ from unittest import mock
 from app import windows_native
 from app.windows_native import (DEFAULT_HOTKEY, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, WindowsNative,
                                 edge_export_command, parse_accelerator, safe_file_name)
+
+
+def finished_edge(fake_run):
+    """Popen stand-in for an Edge that writes its output and exits at once."""
+    def popen(command, **kwargs):
+        fake_run(command, **kwargs)
+        process = mock.MagicMock(pid=4321, returncode=0)
+        process.wait.return_value = 0
+        process.__enter__.return_value = process
+        return process
+    return popen
+
+
+class UnboundedWait(Exception):
+    """Stands for a wait that would never return on a real machine."""
+
+
+class HungEdge:
+    """Headless Edge that outlives the export timeout (an Edge helper holds on).
+
+    Every wait with a limit times out; a wait without one is the hang (B111).
+    """
+
+    pid = 4321
+    returncode = None
+
+    def __init__(self):
+        self.calls = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def _limited(self, name, timeout):
+        self.calls.append((name, timeout))
+        if timeout is None:
+            raise UnboundedWait(f"{name}() without a timeout")
+        raise subprocess.TimeoutExpired("msedge", timeout)
+
+    def communicate(self, input=None, timeout=None):
+        return self._limited("communicate", timeout)
+
+    def wait(self, timeout=None):
+        return self._limited("wait", timeout)
+
+    def kill(self):
+        self.calls.append(("kill", None))
+
+    def poll(self):
+        return None
 
 
 class FakeWindow:
@@ -225,6 +282,72 @@ class WindowsNativeTests(unittest.TestCase):
         self.assertIn('"type": "quickAsk"', script)
         self.assertIn('"text": "你好"', script)
 
+    # B133：热键按两下几乎同时落进两条线程，不能都通过 self._quick is None 的检查各开一个
+    # 窗口 —— 第二个会把 self._quick 覆盖掉，第一个窗口的引用就丢了（泄漏，关不掉）。
+    def test_concurrent_quick_open_creates_only_one_window(self):
+        created = []
+        release = threading.Event()
+        lock_order = []
+
+        class SlowWindow:
+            def __init__(self, index):
+                self.index = index
+                self.destroyed = False
+                self.shown = 0
+
+            def show(self):
+                self.shown += 1
+
+            def destroy(self):
+                self.destroyed = True
+
+        def fake_create_window(*_args, **_kwargs):
+            # 第一个拿到锁的线程在这里卡住，让第二个线程有机会也想进来 -- 但它被同一把
+            # 锁挡在外面，所以 create_window 永远只会被调用一次。
+            index = len(created)
+            release.wait(2)
+            window = SlowWindow(index)
+            created.append(window)
+            return window
+
+        fake_webview = types.ModuleType("webview")
+        fake_webview.create_window = fake_create_window
+        with mock.patch.dict(sys.modules, {"webview": fake_webview}):
+            threads = [threading.Thread(target=self.native.quick_open) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            time.sleep(0.05)   # 让第一条线程先进临界区并卡在 create_window 里
+            release.set()
+            for thread in threads:
+                thread.join(2)
+        self.assertEqual(len(created), 1)
+        self.assertIs(self.native._quick, created[0])
+
+    def test_quick_open_reshows_existing_window_without_creating_a_second_one(self):
+        existing = mock.Mock()
+        self.native._quick = existing
+        fake_webview = types.ModuleType("webview")
+        fake_webview.create_window = mock.Mock(side_effect=AssertionError("must not create a second window"))
+        with mock.patch.dict(sys.modules, {"webview": fake_webview}):
+            self.native.quick_open()
+        existing.show.assert_called_once()
+        self.assertIs(self.native._quick, existing)
+
+    def test_quick_open_after_a_raised_create_window_leaves_no_orphaned_handle(self):
+        # create_window 本身炸了，self._quick 不能被设成半成品的句柄 -- 下一次 quick_open 要能正常重建。
+        fake_webview = types.ModuleType("webview")
+        fake_webview.create_window = mock.Mock(side_effect=RuntimeError("no webview"))
+        with mock.patch.dict(sys.modules, {"webview": fake_webview}):
+            with self.assertRaises(RuntimeError):
+                self.native.quick_open()
+        self.assertIsNone(self.native._quick)
+
+    def test_show_main_tolerates_a_missing_window_b133(self):
+        # show_main 已经靠 getattr(None, name) 抛的 AttributeError 被 except Exception 吞掉了；
+        # 这里只是把这条行为钉成回归测试，防止以后谁把 except 收窄了。
+        self.native._bridge._window = None
+        self.native.show_main()  # 不该抛
+
     def test_context_fields_capped_b43(self):
         # B43: mode / modeLabel / running titles used to be stored at any length (1 MB each made it in)
         self.native._post = lambda *args: None
@@ -262,7 +385,7 @@ class WindowsNativeTests(unittest.TestCase):
             Path(target).write_bytes(b"%PDF-1.4")
 
         with mock.patch.object(windows_native, "find_edge", return_value=Path("edge.exe")), \
-                mock.patch.object(windows_native.subprocess, "run", side_effect=fake_run), \
+                mock.patch.object(windows_native.subprocess, "Popen", side_effect=finished_edge(fake_run)), \
                 mock.patch.dict(os.environ, {"PINKIE_EXPORT_DIR": str(out_dir)}):
             result = self.native.handle({"type": "exportPDF", "html": "<p>x</p>", "fileName": "会话-20261111"})
         self.assertTrue(result["ok"], result)
@@ -290,13 +413,64 @@ class WindowsNativeTests(unittest.TestCase):
 
         cases = [([1], {}, "900,1200"), ("wide", "tall", "900,1200"), (10 ** 9, 10 ** 9, "2400,16000"), (900, 3000, "900,3000")]
         with mock.patch.object(windows_native, "find_edge", return_value=Path("edge.exe")), \
-                mock.patch.object(windows_native.subprocess, "run", side_effect=fake_run), \
+                mock.patch.object(windows_native.subprocess, "Popen", side_effect=finished_edge(fake_run)), \
                 mock.patch.dict(os.environ, {"PINKIE_EXPORT_DIR": str(out_dir)}):
             for index, (width, height, _) in enumerate(cases):
                 result = self.native.handle({"type": "exportImage", "html": "<p>x</p>", "fileName": f"s{index}",
                                              "width": width, "height": height})
                 self.assertTrue(result["ok"], (width, height, result))
         self.assertEqual(sizes, ["--window-size=" + expected for _, _, expected in cases])
+
+    def _export_with_hung_edge(self, kill=None):
+        out_dir = Path(self.tmp.name) / "hung"
+        out_dir.mkdir(exist_ok=True)
+        process = HungEdge()
+        with mock.patch.object(windows_native, "find_edge", return_value=Path("edge.exe")), \
+                mock.patch.object(windows_native.subprocess, "Popen", return_value=process), \
+                mock.patch.object(windows_native, "_taskkill", side_effect=kill, create=True) as tree, \
+                mock.patch.dict(os.environ, {"PINKIE_EXPORT_DIR": str(out_dir)}):
+            result = self.native.handle({"type": "exportPDF", "html": "<p>x</p>", "fileName": "hung"})
+        return result, process, tree, out_dir
+
+    def assert_edge_ended_within_limits(self, process, tree):
+        self.assertEqual(process.calls[0], ("wait", windows_native.EXPORT_TIMEOUT_S))
+        # taskkill /T ends msedge.exe and the helpers it started.
+        tree.assert_called_once_with(process.pid, 5)
+        self.assertIn(("kill", None), process.calls)
+        waits = [timeout for name, timeout in process.calls if name in ("communicate", "wait")]
+        self.assertNotIn(None, waits, process.calls)
+
+    def test_export_timeout_ends_edge_and_returns_b111(self):
+        # B111: a timed-out export used to wait with no limit after killing msedge.exe
+        result, process, tree, out_dir = self._export_with_hung_edge()
+        self.assertEqual(result, {"ok": False, "error": f"PDF导出超过 {windows_native.EXPORT_TIMEOUT_S} 秒没完成，已停止"})
+        self.assert_edge_ended_within_limits(process, tree)
+        self.assertEqual(list(out_dir.iterdir()), [])
+
+    def test_export_timeout_returns_even_if_taskkill_fails_b111(self):
+        result, process, tree, _ = self._export_with_hung_edge(kill=OSError("no taskkill"))
+        self.assertFalse(result["ok"])
+        self.assertIn("秒没完成", result["error"])
+        self.assert_edge_ended_within_limits(process, tree)
+
+    def test_edge_output_is_not_piped_b111(self):
+        # Nothing reads Edge's output, so nothing may be left to wait on.
+        calls = []
+
+        def fake_run(command, **kwargs):
+            calls.append(kwargs)
+            target = next(part.split("=", 1)[1] for part in command if part.startswith("--print-to-pdf="))
+            Path(target).write_bytes(b"%PDF-1.4")
+
+        out_dir = Path(self.tmp.name) / "pipes"
+        out_dir.mkdir()
+        with mock.patch.object(windows_native, "find_edge", return_value=Path("edge.exe")), \
+                mock.patch.object(windows_native.subprocess, "Popen", side_effect=finished_edge(fake_run)), \
+                mock.patch.dict(os.environ, {"PINKIE_EXPORT_DIR": str(out_dir)}):
+            self.assertTrue(self.native.handle({"type": "exportPDF", "html": "<p>x</p>", "fileName": "p"})["ok"])
+        self.assertEqual(len(calls), 1)
+        for stream in ("stdin", "stdout", "stderr"):
+            self.assertEqual(calls[0].get(stream), subprocess.DEVNULL, stream)
 
     def test_export_markdown_copies_assets(self):
         out_dir = Path(self.tmp.name) / "md"
@@ -313,6 +487,76 @@ class WindowsNativeTests(unittest.TestCase):
         self.assertIn("](./%E5%A4%A9%E6%B0%94-20261111-%E9%99%84%E4%BB%B6/a.png)", text)
         self.assertEqual((out_dir / "天气-20261111-附件" / "a.png").read_bytes(), b"png")
         self.assertFalse((out_dir / "evil").exists())
+
+    def test_write_markdown_export_target_dir_not_writable_b151(self):
+        # B151: a read-only/denied export directory must come back as {"ok": False, ...}, never raise.
+        readonly_dir = Path(self.tmp.name) / "readonly"
+        readonly_dir.mkdir()
+        target = readonly_dir / "note.md"
+        with mock.patch.object(Path, "write_text", side_effect=PermissionError(13, "Access is denied")):
+            result = windows_native.write_markdown_export(target, "# note", [])
+        self.assertEqual(result, {"ok": False, "error": "保存失败：[Errno 13] Access is denied"})
+        self.assertFalse(target.exists())
+
+    def test_write_markdown_export_asset_folder_blocked_b151(self):
+        # B151: "<stem>-附件" already existing as a plain file (locked/reused name) must not raise uncaught.
+        out_dir = Path(self.tmp.name) / "blocked"
+        out_dir.mkdir()
+        target = out_dir / "note.md"
+        blocker = out_dir / "note-附件"
+        blocker.write_bytes(b"not a directory")
+        image = Path(self.tmp.name) / "img.png"
+        image.write_bytes(b"png")
+        result = windows_native.write_markdown_export(target, "# note\n", [{"name": "a.png", "path": str(image)}])
+        self.assertEqual(result["ok"], False)
+        self.assertIn("保存失败", result["error"])
+        self.assertFalse(target.exists())
+        self.assertEqual(blocker.read_bytes(), b"not a directory")
+
+    def test_write_markdown_export_illegal_asset_entries_skipped_b151(self):
+        # B151: non-dict items, missing name/path, empty name, dotfiles and path separators are all dropped silently.
+        out_dir = Path(self.tmp.name) / "names"
+        out_dir.mkdir()
+        target = out_dir / "note.md"
+        image = Path(self.tmp.name) / "img.png"
+        image.write_bytes(b"png")
+        assets = [
+            "not-a-dict",
+            {"name": "ok.png", "path": str(image)},
+            {"name": "..\\evil", "path": str(image)},
+            {"name": ".hidden", "path": str(image)},
+            {"name": "", "path": str(image)},
+            {"name": "missing-path.png"},
+            {"path": str(image)},
+        ]
+        result = windows_native.write_markdown_export(target, "# note\n![a](./__assets__/ok.png)\n", assets)
+        self.assertTrue(result["ok"], result)
+        folder = out_dir / "note-附件"
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["ok.png"])
+        self.assertTrue(target.exists())
+
+    def test_write_markdown_export_asset_copy_failure_swallowed_b151(self):
+        # B151: an over-long asset name a real filesystem would reject must not stop the rest of the export.
+        out_dir = Path(self.tmp.name) / "copyfail"
+        out_dir.mkdir()
+        target = out_dir / "note.md"
+        image = Path(self.tmp.name) / "img.png"
+        image.write_bytes(b"png")
+        long_name = ("x" * 300) + ".png"
+        assets = [{"name": "ok.png", "path": str(image)}, {"name": long_name, "path": str(image)}]
+        real_copyfile = windows_native.shutil.copyfile
+
+        def fake_copyfile(source, destination):
+            if str(destination).endswith(long_name):
+                raise OSError(36, "File name too long")
+            return real_copyfile(source, destination)
+
+        with mock.patch.object(windows_native.shutil, "copyfile", side_effect=fake_copyfile):
+            result = windows_native.write_markdown_export(target, "# note\n", assets)
+        self.assertTrue(result["ok"], result)
+        folder = out_dir / "note-附件"
+        self.assertEqual([p.name for p in folder.iterdir()], ["ok.png"])
+        self.assertTrue(target.exists())
 
 
 if __name__ == "__main__":
