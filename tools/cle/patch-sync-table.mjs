@@ -285,6 +285,51 @@ export function runCli(argv, { stdout = process.stdout, stderr = process.stderr,
   }
 }
 
+// K3-3 (PLAN.md 五、K3 第 2 步第三步): a single, dependency-free decision used
+// by install.sh / apply-theme.sh / apply-theme.ps1 before running each
+// patch/apply-*.mjs. Mirrors patch/apply-all.mjs's decidePatchAction and
+// tools/core/verify-cle-patches.mjs's twin, exposed as a CLI entry point so
+// shell/PowerShell callers don't duplicate the parsing or sha256 logic.
+export function decideSkipAction(patchFile, migrated) {
+  if (!migrated) return {action: 'apply'};
+  const patchName = path.basename(patchFile).replace(/\.mjs$/, '');
+  const entry = migrated.get(patchName);
+  if (!entry) return {action: 'apply'};
+  if (!fs.existsSync(patchFile)) throw new Error(`补丁文件不存在：${patchFile}`);
+  const sha256 = sha256OfFile(patchFile);
+  if (entry.sha256 === sha256) return {action: 'skip', reason: 'migrated'};
+  return {action: 'apply', reason: 'pending-sync'};
+}
+
+// `--check-skip <openclawRoot> <patchFile>` prints exactly one word to
+// stdout — skip | pending-sync | apply — for installer scripts to branch on.
+// <openclawRoot> empty (OPENCLAW_ROOT not yet resolved, e.g. install.sh lets
+// each patch auto-detect its own root) or without a pinkie-patches.json
+// (plain OpenClaw, or an older cle-core release) always prints apply:
+// behavior is 100% unchanged there. Exit 0 for any decision; exit 2 and a
+// stderr message for a missing patchFile argument, a malformed manifest, or
+// a patch file that does not exist — installers must stop, not guess.
+export function runCheckSkipCli(argv, {stdout = process.stdout, stderr = process.stderr} = {}) {
+  const [openclawRoot, patchFile] = argv;
+  if (!patchFile) {
+    stderr.write('[patch-sync-table] --check-skip 需要两个参数：<openclawRoot> <patchFile>\n');
+    return 2;
+  }
+  try {
+    const migrated = openclawRoot ? (() => {
+      const manifestPath = path.join(path.resolve(openclawRoot), MANIFEST_NAME);
+      return fs.existsSync(manifestPath) ? parsePinkiePatches(fs.readFileSync(manifestPath, 'utf8'), manifestPath) : null;
+    })() : null;
+    const decision = decideSkipAction(path.resolve(patchFile), migrated);
+    const word = decision.action === 'skip' ? 'skip' : decision.reason === 'pending-sync' ? 'pending-sync' : 'apply';
+    stdout.write(`${word}\n`);
+    return 0;
+  } catch (err) {
+    stderr.write(`[patch-sync-table] ${err.message}\n`);
+    return 2;
+  }
+}
+
 function isDirectRun() {
   if (!process.argv[1]) return false;
   try {
@@ -294,4 +339,7 @@ function isDirectRun() {
   }
 }
 
-if (isDirectRun()) process.exitCode = runCli(process.argv.slice(2));
+if (isDirectRun()) {
+  const argv = process.argv.slice(2);
+  process.exitCode = argv[0] === '--check-skip' ? runCheckSkipCli(argv.slice(1)) : runCli(argv);
+}
