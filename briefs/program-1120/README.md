@@ -38,7 +38,7 @@
 | **K2** | 碧琪支持两种内核（默认仍是 OpenClaw），CI 两种都测 | K1 已合并；M0、M5 已合并 | M3、M4（不碰同一批文件时） | `core-manifest.json`、`build-win.ps1`、`desktop/macos/build.sh`、`install.sh`、`install.ps1`、两个 `apply-theme` 脚本、`desktop/windows/runtime-manifest.json`、`.github/workflows/ci.yml` | Windows 和 Mac |
 | **K3** | 补丁一个一个搬进 C.le. 源码（碧琪暂不删补丁） | K2 已合并 | 多个 AI 可以各搬不同的补丁（见 `CONCURRENCY.md` 4.5） | `cle-core` 里每个补丁对应的源码文件；碧琪这边的 `core-manifest.json` **一次只合一个** | 任一，Mac 要补测 |
 | **K4** | 显示名字改成 C.le. | K3 已合并 | 无 | 用户可见的文案所在文件（执行时先列清单再认领） | Windows 和 Mac |
-| **K5** | 默认切到 C.le.，保留退路两个版本，再清理旧路 | K4 已合并，**第一次统一验收通过**，**用户点头** | 无（发版期间主线冻结） | `core-manifest.json` 的 `default`、发版流程；清理时是补丁文件、Mac 快照、OpenClaw 打包路径 | Windows 和 Mac |
+| **K5** | 默认切到 C.le.，切换版发出后直接清理旧路（2026-11-30 用户定：不留退路期） | K4 已合并，**第一次统一验收通过**，**用户点头** | 无（发版期间主线冻结） | `core-manifest.json` 的 `default`、发版流程；清理时是补丁文件、Mac 快照、OpenClaw 打包路径 | Windows 和 Mac |
 | **K6** | 界面一块一块搬进 C.le. 源码 | M3 已合并、K5 的「清理旧路」已完成 | K7；不同区域可以由不同 AI 同时做 | 这块区域的注入文件，以及 `cle-core` 里对应的界面源码 | 任一 |
 | **K7** | DeepSeek Harness 插件兼容 | K5 已发布 | K6；7-1 和 7-2 可以同时做，7-3 先评估 | 技能安装、连接器相关文件；`cle-core/packages/dsh-compat` | 任一 |
 
@@ -73,7 +73,7 @@ flowchart LR
 | 内核等价 | K0、K1、K2 | 碧琪能用 C.le. 打包，补丁搬家可以开始 |
 | 补丁清零 | K3、K4 | 用 C.le. 打包时不用再打任何补丁 |
 | **第一次统一验收（发版前）** | 以上全部 | 通过后，用户才可以决定 K5 切换 |
-| 正式切换 | K5 | 用户用上 C.le. 内核；两个版本后清理旧路 |
+| 正式切换 | K5 | 用户用上 C.le. 内核；随后直接清理旧路 |
 | 插件兼容 | K7 | 能用 DeepSeek Harness 社区的技能、MCP 和工具插件 |
 | **第二次统一验收（收尾）** | K5、K6 已完成的部分、K7 | 整个计划结束 |
 | 长期 | K6、复发记录 | 没有结束时间 |

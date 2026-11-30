@@ -14,7 +14,7 @@ import {playwright} from '../tools/study-desk/harness.mjs';
 const read = (name) => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
 const CSS = read('laolao-metre-keys.css');
 const SRC = read('laolao-metre-backstage.js');
-const FIX = '!seg.getClientRects().length || ';
+const FIX = '!band.getClientRects().length || ';
 
 let shared = null;
 async function sharedBrowser(t) {
@@ -37,7 +37,7 @@ async function run(browser, src, view) {
   try {
     const tab = await context.newPage();
     const body = `<!doctype html><html data-laolao-mode="metre"><head><meta charset="utf-8"><style>${CSS}</style></head>
-      <body style="margin:0"><main class="content" style="position:fixed;inset:0"></main><section class="agent-chat__input" style="position:fixed;left:1076px;top:760px;width:340px;height:92px"></section></body></html>`;
+      <body style="margin:0"><main class="content" style="position:fixed;inset:0"></main><div class="chat-main"><section class="agent-chat__input" style="position:fixed;left:1076px;top:760px;width:340px;height:92px"><div class="agent-chat__composer-controls"></div></section></div></body></html>`;
     await tab.route('http://127.0.0.1:30131/**', (route) => route.fulfill({contentType: 'text/html; charset=utf-8', body}));
     await tab.goto('http://127.0.0.1:30131/chat?session=agent%3Ametre%3Atest');
     await tab.evaluate(() => {
@@ -49,7 +49,7 @@ async function run(browser, src, view) {
     await tab.addScriptTag({content: src});
     const redraw = () => tab.evaluate(() => window.dispatchEvent(new CustomEvent('pinkie:run-view', {detail: {}})));
     await redraw();
-    await tab.locator('.pk-bs__seg--pop').click();
+    await tab.locator('.pk-metre-backstage').click();
     const opened = await tab.locator('.pk-bs__pop[role="dialog"]').count();
     await tab.setViewportSize({width: 820, height: 900});
     await tab.evaluate((view) => {

@@ -103,6 +103,7 @@ class El {
     this.style.setProperty = (k, v) => { this.style[k] = String(v); };
     this.style.removeProperty = (k) => { delete this.style[k]; };
   }
+  get classList() { return {contains: (name) => classesOf(this).includes(name)}; }
   set textContent(v) { this._text = v == null ? '' : String(v); this.children = []; }
   get textContent() { return this.children.length ? this.children.map((c) => c.textContent).join('') : this._text; }
   setAttribute(k, v) {
@@ -118,6 +119,7 @@ class El {
   append(...kids) {
     for (const k of kids) { if (k == null) continue; k.remove?.(); k.parent = this; this.children.push(k); }
   }
+  insertBefore(node, before) { if (!before) return this.append(node); node.remove?.(); node.parent = this; this.children.splice(this.children.indexOf(before), 0, node); }
   remove() {
     const p = this.parent;
     if (!p) return;
@@ -250,6 +252,7 @@ function boot({now = at(2026, 3, 5, 12, 0), mode = 'metre', sk = SK, responses =
     open() {
       const chip = doc.querySelector('.pk-perm-chip--stat');
       chip.onclick({preventDefault() {}, stopPropagation() {}});
+      doc.querySelector('.pk-perm-pop--more .pk-perm-pop__item').onclick();
       const pop = doc.querySelector('.pk-perm-pop--detail');
       const rows = {};
       for (const r of pop.querySelectorAll('.pk-perm-pop__row')) rows[r.children[0].textContent] = r.children[1].textContent;
@@ -323,7 +326,7 @@ test('改档只写 Metre 的 security / ask：冲突就重读，最多三次；�
   assert.equal(original.agents.metre, undefined, '写之前的那份不能被改掉');
   assert.deepEqual(plain(sets[2].file.agents.metre), {security: 'allowlist', ask: 'on-miss'});
   assert.deepEqual(plain(sets[2].file.agents.main), {allowlist: [{id: 'a', pattern: 'git *'}]});
-  assert.equal(env.chips()[0], '问我');
+  assert.equal(env.snapshot().level, 'ask');
 
   const noHash = boot({responses: {'exec.approvals.get': () => ({file: {version: 1, agents: null}})}});
   const written = [];
@@ -406,22 +409,22 @@ test('额度：取剩余最少的窗口，四舍五入，并列留第一个；�
   const tight = env.open();
   assert.equal(tight.rows['额度'], 'anthropic 5h 还剩 40% · 13:00 重置', '59.6 剩 40，59.4 剩 41；一样少时留先出现的，字符串和 NaN 跳过');
   assert.equal(tight.fail, '');
-  assert.equal(env.stat().text, '额度 40%');
+  assert.equal(env.stat().text, '\u22ef');
   assert.equal(env.stat().tone, '');
 
   const over = boot({responses: {'usage.status': () => quota([{label: '5h', usedPercent: 150}])}});
   await over.refresh();
-  assert.equal(over.stat().text, '额度 0%');
+  assert.equal(over.stat().text, '\u22ef');
   assert.equal(over.stat().tone, 'danger', '用超了按 0，不是负数');
 
   const half = boot({responses: {'usage.status': () => quota([{label: '5h', usedPercent: 99.5}])}});
   await half.refresh();
-  assert.equal(half.stat().text, '额度 1%', '剩 0.5 个点进到 1');
+  assert.equal(half.stat().text, '\u22ef');
 
   const none = boot();
   await none.refresh();
   const empty = none.open();
-  assert.equal(none.stat().text, '详情');
+  assert.equal(none.stat().text, '\u22ef');
   assert.equal(empty.rows['额度'], '这个账号没给额度数据');
   assert.equal(empty.rows['工作目录'], '没绑文件夹');
   assert.equal(empty.rows['模型'], '—');
@@ -433,7 +436,7 @@ test('额度：取剩余最少的窗口，四舍五入，并列留第一个；�
     'sessions.usage': () => usage(),
   }});
   await missed.refresh();
-  assert.equal(missed.stat().text, '没读到', '有一项没读到时，状态键不再混着写计划');
+  assert.equal(missed.stat().text, '\u22ef');
   const fail = missed.open();
   assert.match(fail.fail, /额度/);
   assert.doesNotMatch(fail.fail, /模型/);
@@ -476,7 +479,7 @@ test('用量对得上当前会话；对不上才退回第一条。令牌和花�
   assert.equal(blank['开始'], '—');
 });
 
-test('计划按 completed 计数；状态键把计划和额度拼在一起，10 / 25 是色档边界', async () => {
+test('plan progress and quota tone boundaries', async () => {
   const nowText = '改  界面';
   const env = boot({responses: {
     'pinkie.plan.get': () => ({plan: {items: [
@@ -487,7 +490,7 @@ test('计划按 completed 计数；状态键把计划和额度拼在一起，10 
     'usage.status': () => quota([{label: '5h', usedPercent: 60}]),
   }});
   await env.refresh();
-  assert.equal(env.stat().text, '计划 1 / 5 · 额度 40%', 'status 写成 done 的不算完成');
+  assert.equal(env.stat().text, '\u22ef');
   const open = env.open();
   assert.equal(open.plan, '计划 1 / 5 · ' + '甲'.repeat(28) + '…', '进行中的一句先收空白，再在 28 字截断');
   assert.equal(open.now, '1');
@@ -498,7 +501,7 @@ test('计划按 completed 计数；状态键把计划和额度拼在一起，10 
     {status: 'completed'}, {status: 'in_progress', text: nowText},
   ]}})}});
   await short.refresh();
-  assert.equal(short.stat().text, '计划 1 / 2');
+  assert.equal(short.stat().text, '\u22ef');
   assert.equal(short.open().plan, '计划 1 / 2 · 改 界面');
 
   const tone = async (used) => {
@@ -525,8 +528,8 @@ test('额度重置：到点后再等 20 秒才发「接着做」；跨日写月�
   assert.equal(timer.length, 1);
   assert.equal(timer[0].ms, reset - now + 20_000, '恢复那一刻还不发，再留 20 秒');
   assert.deepEqual(plain(env.snapshot().resume), {key: SK, at: reset, off: false, armed: true});
-  assert.equal(env.stat().text, '3 月 6 日 01:30 恢复');
-  assert.equal(env.stat().tone, 'warn', '等恢复时盖过额度用尽的危险色');
+  assert.equal(env.stat().text, '\u22ef');
+  assert.equal(env.stat().tone, 'danger');
   assert.equal(env.open().resume, '额度用完了，3 月 6 日 01:30 恢复后自动接着做');
   await env.advance(timer[0].ms - 1);
   assert.equal(env.sent().length, 0, '差 1 毫秒也不发');
@@ -536,12 +539,12 @@ test('额度重置：到点后再等 20 秒才发「接着做」；跨日写月�
   assert.equal(env.sent()[0].params.message, '额度恢复了，接着做刚才没做完的。');
   assert.ok(env.sent()[0].params.idempotencyKey);
   assert.equal(env.snapshot().resume, null);
-  assert.equal(env.stat().text, '额度 0%', '发完回到额度');
+  assert.equal(env.stat().text, '\u22ef');
 
   const same = boot({now: at(2026, 3, 5, 12, 0)});
   await same.refresh();
   await same.error({resetAt: new RealDate(at(2026, 3, 5, 12, 1)).toISOString()});
-  assert.equal(same.stat().text, '12:01 恢复', '重置还在今天就不写月日');
+  assert.equal(same.stat().text, '\u22ef');
 
   const cancel = boot({now});
   await cancel.refresh();
@@ -582,7 +585,7 @@ test('额度重置：到点后再等 20 秒才发「接着做」；跨日写月�
   await other.refresh();
   await other.error({key: SK2, resetAt: new RealDate(reset).toISOString()});
   assert.equal(other.snapshot().resume.key, SK2);
-  assert.equal(other.stat().text, '额度 60%', '当前会话的状态键不显示另一个会话的恢复');
+  assert.equal(other.stat().text, '\u22ef');
   await other.advance(reset - now + 20_000);
   assert.equal(other.sent()[0].params.sessionKey, SK2, '到点发给报额度用完的那个会话');
 });
