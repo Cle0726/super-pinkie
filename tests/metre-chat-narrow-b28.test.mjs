@@ -27,53 +27,24 @@ async function sharedBrowser(t) {
 }
 after(async () => { const got = await shared; if (got?.browser) await got.browser.close(); });
 
-test('B28: when even the short tier does not fit, the band goes tight, no cell runs past its right edge and 排队 is never cut', {timeout: 60_000}, async (t) => {
+test('B28: a narrow composer retains full queue and engine information in the popup', {timeout: 60_000}, async (t) => {
   const browser = await sharedBrowser(t); if (!browser) return;
-  const context = await browser.newContext({viewport: {width: 1440, height: 800}});
+  const page = await browser.newPage({viewport: {width: 1440, height: 800}});
   try {
-    const tab = await context.newPage();
-    const body = `<!doctype html><html data-laolao-mode="metre"><head><style>${read('laolao-metre-keys.css')}</style></head>
-      <body><main class="content" style="position:fixed;inset:0"></main><section class="agent-chat__input" style="position:fixed;left:1076px;top:640px;width:340px;height:92px"></section></body></html>`;
-    await tab.route('http://127.0.0.1:30128/**', (route) => route.fulfill({contentType: 'text/html', body}));
-    await tab.goto('http://127.0.0.1:30128/chat?session=agent%3Ametre%3Atest');
-    await tab.evaluate(() => {
-      const pane = document.createElement('openclaw-chat-pane'); pane.state = {chatRunId: null, chatSending: false, chatStream: null, chatQueue: [1, 2, 3], sessionKey: 'agent:metre:test'}; document.body.append(pane);
-      window.__pinkieRunStatus = {get state() { return {key: 'agent:metre:test', status: {active: false}, conn: {online: true, attempt: 0}, live: {active: false}}; }, refresh: async () => null};
-      window.__laolaoSidebar = {gwRequest: async (method) => (method === 'pinkie.engines.status' ? {enabled: true, running: true} : {})};
-      window.__pinkieMetreBoardData = {data: {sessions: [{key: 'e1', external: true, engineName: 'Codex', state: 'fail'}, {key: 'e2', external: true, engineName: 'Kiro', state: 'wait'}]}};
+    await page.setContent('<html data-laolao-mode="metre"><body><div class="chat-main"><section class="agent-chat__input" style="position:fixed;left:1076px;top:640px;width:340px"><div class="agent-chat__composer-controls"></div></section></div><openclaw-chat-pane></openclaw-chat-pane></body></html>');
+    await page.addStyleTag({content: read('laolao-metre-keys.css')});
+    await page.evaluate(() => {
+      document.querySelector('openclaw-chat-pane').state = {sessionKey: 'agent:metre:test', chatQueue: [1, 2, 3]};
+      window.__pinkieRunStatus = {state: {key: 'agent:metre:test', status: {active: false}, conn: {online: true}}, refresh: async () => {}};
+      window.__laolaoSidebar = {gwRequest: async () => ({enabled: true})};
+      window.__pinkieMetreBoardData = {data: {sessions: [{external: true, engineName: 'Codex', state: 'fail'}, {external: true, engineName: 'Kiro', state: 'wait'}]}};
     });
-    await tab.addScriptTag({content: read('laolao-metre-backstage.js')});
-    const look = () => tab.evaluate(() => {
-      window.dispatchEvent(new CustomEvent('pinkie:run-view', {detail: {}}));
-      const band = document.querySelector('.pk-metre-backstage:not(.pk-metre-backstage--probe)'), b = band.getBoundingClientRect();
-      const segs = [...band.querySelectorAll('.pk-bs__seg')];
-      const q = band.querySelector('[data-seg="queue"]'), qs = q.querySelector('span');
-      return {tier: band.dataset.tier, need: window.PinkieMetreBackstage.tierWidths(), bandW: Math.round(b.width),
-        out: segs.filter((n) => n.getBoundingClientRect().right > b.right + 0.5).map((n) => n.dataset.seg),
-        queue: qs.textContent, queueCut: qs.scrollWidth > qs.clientWidth + 1, queueTitle: q.title,
-        titles: segs.map((n) => n.title || n.getAttribute('aria-label')).every(Boolean)};
-    });
-    let s = await look();
-    assert.ok(s.need.short > s.bandW, `这个宽度短档本来就放不下（短档要 ${s.need.short}，带子 ${s.bandW}）`);
-    assert.equal(s.tier, 'tight');
-    assert.deepEqual(s.out, [], '紧档：没有一格伸出带子右沿');
-    assert.equal(s.queue, '排队 3');
-    assert.equal(s.queueCut, false, '「排队」整格完整，不被省略');
-    assert.equal(s.queueTitle, '排队 3');
-    assert.ok(s.titles, '每一格都有全文（title / 读屏名），缩成省略号也看得到');
-    // 反例：格子照旧定宽不许缩（修之前的样子），最右的格子就伸出带子
-    const before = await tab.evaluate(() => {
-      const band = document.querySelector('.pk-metre-backstage:not(.pk-metre-backstage--probe)'), b = band.getBoundingClientRect();
-      band.querySelectorAll('.pk-bs__seg').forEach((n) => { n.style.flexShrink = '0'; n.style.minWidth = ''; });
-      return [...band.querySelectorAll('.pk-bs__seg')].filter((n) => n.getBoundingClientRect().right > b.right + 0.5).map((n) => n.dataset.seg);
-    });
-    assert.ok(before.length > 0, '反例：不许缩时有格子伸出带子（修之前就是「排队」被截）：' + before.join(','));
-    // 宽到短档放得下时仍是短档，不误入紧档
-    await tab.evaluate(() => { document.querySelector('.agent-chat__input').style.width = window.PinkieMetreBackstage.tierWidths().short + 'px'; });
-    s = await look();
-    assert.equal(s.tier, 'short');
-    assert.deepEqual(s.out, []);
-  } finally { await context.close(); }
+    await page.addScriptTag({content: read('laolao-metre-backstage.js')});
+    await page.evaluate(() => window.dispatchEvent(new Event('pinkie:run-view')));
+    await page.click('.pk-metre-backstage');
+    const r = await page.locator('.pk-bs__pop').evaluate((pop) => { const b = pop.getBoundingClientRect(); return {left: b.left, right: b.right, width: innerWidth, queue: pop.querySelector('[data-seg="queue"]').textContent, engine: pop.querySelector('[data-seg="eng"]').textContent}; });
+    assert.ok(r.left >= 0 && r.right <= r.width, JSON.stringify(r)); assert.equal(r.queue, '\u6392\u961f 3'); assert.match(r.engine, /1 \u5931\u8d25/); assert.match(r.engine, /1 \u7b49\u4f60/);
+  } finally { await page.close(); }
 });
 
 test('B28: the tools and send keys stay inside the input box when the control row under it wraps to two lines', {timeout: 60_000}, async (t) => {

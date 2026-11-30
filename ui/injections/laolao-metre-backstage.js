@@ -123,7 +123,7 @@
   }
   function closePop() { pop?.remove(); pop = null; band?.setAttribute('aria-expanded', 'false'); }
   function fillPop() {
-    if (!band?.isConnected || !view) { closePop(); return; }
+    if (!band?.isConnected || !band.getClientRects().length || !view) { closePop(); return; }
     pop.innerHTML = view.cells.map(chip).join('') + view.voices.map((v) => `<div class="pk-bs__seg" data-tone="${v.tone === 'done' ? 'ok' : v.tone}"><i aria-hidden="true"></i><span>${esc(v.name)} ${VOICE[v.tone]}</span></div>`).join('');
     const r = band.getBoundingClientRect(), w = pop.getBoundingClientRect().width;
     Object.assign(pop.style, {left: Math.round(Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8))) + 'px', bottom: Math.round(window.innerHeight - r.top + 6) + 'px'});
