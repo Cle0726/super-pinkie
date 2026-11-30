@@ -32,7 +32,7 @@ async function shot(page, state, theme, width) {
     const fg = lum(css(b).color), bg = lum(css(combo).backgroundColor);
     const contrast = (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
     return {fixed: box?.parentElement === combo && combo.firstElementChild === box, button: rect(b), mic: rect(mic), contrast, opacity: css(b).opacity, color: css(b).color, background: css(combo).backgroundColor, draft: document.querySelector('.agent-chat__composer-combobox textarea')?.value,
-      disabled: b?.disabled, tip: b?.dataset.pinkieTooltip, notice: document.querySelector('.pk-stash__notice')?.textContent,
+      disabled: b?.getAttribute('aria-disabled') === 'true', tip: b?.dataset.pinkieTooltip, notice: document.querySelector('.pk-stash__notice')?.textContent,
       count: count && !count.hidden ? count.textContent : null,
       rows: menu?.querySelectorAll('.pk-stash-menu__row').length || 0,
       takeDisabled: menu?.querySelector('.pk-stash-menu__btn--take')?.disabled ?? null};
@@ -43,7 +43,7 @@ async function shot(page, state, theme, width) {
     bytes: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex')});
   report.push({state, theme, width, ...observed});
   check(observed.fixed && observed.button && observed.mic, `fixed parent or controls missing: ${JSON.stringify(observed)}`);
-  check(observed.button.width === 32 && observed.button.height === 32 && Math.abs(observed.button.y - observed.mic.y) <= 2 && observed.button.x + observed.button.width <= observed.mic.x, `button alignment: ${JSON.stringify(observed)}`);
+  check(observed.button.width === observed.mic.width && observed.button.height === observed.mic.height && Math.abs(observed.button.y - observed.mic.y) <= 2 && observed.button.x + observed.button.width <= observed.mic.x, `button alignment: ${JSON.stringify(observed)}`);
   check(Number(observed.opacity) === 1 && observed.contrast >= (observed.disabled ? 3 : 4.5), `contrast: ${JSON.stringify(observed)}`);
   return observed;
 }
