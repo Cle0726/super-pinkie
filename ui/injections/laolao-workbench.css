@@ -76,7 +76,7 @@ html[data-pinkie-wb="on"] .chat-workbench { grid-template-columns: minmax(0, 1fr
 .pk-wb-act__label { display: none; font-size: 12px; font-weight: 600; white-space: nowrap; }
 .pk-wb-act:hover { color: var(--wb-text); background: color-mix(in srgb, var(--wb-text) 6%, transparent); }
 .pk-wb-act.is-active { color: var(--text-strong, var(--wb-text)); background: color-mix(in srgb, var(--wb-accent) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--wb-accent) 28%, transparent); }
-.pk-wb-act.is-active .codicon { color: var(--wb-accent); }
+.pk-wb-act.is-active .codicon { color: color-mix(in srgb, var(--wb-accent) 65%, var(--wb-text)); }
 .pk-wb-views:not(.is-vertical) .pk-wb-act.is-active .pk-wb-act__label { display: inline; }
 .pk-wb-views.is-vertical .pk-wb-act { width: 34px; height: 34px; padding: 0; justify-content: center; }
 .pk-wb-badge {
@@ -99,13 +99,13 @@ html[data-pinkie-wb="on"] .chat-workbench { grid-template-columns: minmax(0, 1fr
 .pk-wb-project { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px 0 12px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--wb-text); }
 .pk-wb-project .codicon { font-size: 14px; color: var(--wb-accent); }
 .pk-wb-project__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pk-wb-project__tag { padding: 1px 6px; border-radius: 6px; font-size: 10px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--wb-cle); background: color-mix(in srgb, var(--wb-cle) 12%, transparent); }
+.pk-wb-project__tag { padding: 1px 6px; border-radius: 6px; font-size: 10px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--wb-cle); background: color-mix(in srgb, var(--wb-cle) 12%, transparent); } .pk-wb.is-light .pk-wb-project__tag { color: color-mix(in srgb, var(--wb-cle) 75%, #000); }
 
 .pk-wb-tree { padding: 2px 0 24px; outline: none; min-height: calc(100% - 24px); }
 .pk-wb-reference-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 16px; padding: 8px 8px 4px 12px; border-top: 1px solid var(--wb-line); color: var(--wb-mute); font-size: 11px; }
 .pk-wb-reference-head .pk-wb-icon { width: 24px; height: 24px; }
 .pk-wb-row.is-reference-root { margin-top: 3px; color: var(--wb-text); font-weight: 600; }
-.pk-wb-open-project { margin-top: 8px; }
+.pk-wb-open-project { margin-top: 8px; } .pk-wb-empty .pk-wb-open-project { color: var(--wb-text); border-color: var(--wb-mute); } /* (0,2,0) 盖过 .pk-wb button 的 color: inherit，否则继承 .pk-wb-empty 的 muted */
 .pk-wb-tree.is-drop-root { background: color-mix(in srgb, var(--wb-cle) 7%, transparent); }
 .pk-wb-row {
   position: relative; display: flex; align-items: center; gap: 5px; height: 22px; padding-left: calc(8px + var(--depth, 0) * 12px); padding-right: 10px;
@@ -225,6 +225,10 @@ html[data-pinkie-wb="on"] .chat-workbench { grid-template-columns: minmax(0, 1fr
 .pk-wb-tab__label { overflow: hidden; text-overflow: ellipsis; }
 .pk-wb-tab__dir { font-size: 11px; color: var(--wb-mute); overflow: hidden; text-overflow: ellipsis; max-width: 90px; }
 .pk-wb-tab__diff { color: var(--wb-cle); }
+/* B30：差异标签文件名不缩、比较说明先缩带省略号；标签栏被挤出的一头淡出（--pk-fs / --pk-fe），右侧「全部标签」键 */
+.pk-wb-tab.is-diff { box-sizing: border-box; max-width: min(260px, 100%); } .pk-wb-tab.is-diff .pk-wb-tab__label { flex: none; max-width: 150px; } .pk-wb-tab__vs { min-width: 0; font-size: 11px; color: var(--wb-mute); overflow: hidden; text-overflow: ellipsis; }
+.pk-wb-tabs__list.is-clip-start { --pk-fs: 28px; } .pk-wb-tabs__list.is-clip-end { --pk-fe: 28px; } .pk-wb-tabs__list.is-clip-start, .pk-wb-tabs__list.is-clip-end { -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--pk-fs, 0px), #000 calc(100% - var(--pk-fe, 0px)), transparent); mask-image: linear-gradient(to right, transparent, #000 var(--pk-fs, 0px), #000 calc(100% - var(--pk-fe, 0px)), transparent); }
+.pk-wb-tabs__more { flex: none; margin-left: 2px; } .pk-wb-tabs__more[hidden] { display: none; }
 .pk-wb-tab__close { width: 20px; height: 20px; border-radius: 4px; opacity: 0; }
 .pk-wb-tab__close .codicon { font-size: 14px; }
 .pk-wb-tab:hover .pk-wb-tab__close, .pk-wb-tab.is-active .pk-wb-tab__close { opacity: 1; }
@@ -321,7 +325,7 @@ html[data-pinkie-wb="on"] .chat-workbench { grid-template-columns: minmax(0, 1fr
 }
 .pk-wb-status__side { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .pk-wb-status__mode { display: inline-flex; align-items: center; gap: 5px; height: 18px; padding: 0 8px 0 6px; border-radius: 9px; font-weight: 600; color: var(--wb-text); background: color-mix(in srgb, var(--wb-accent) 14%, transparent); white-space: nowrap; }
-.pk-wb-status__mode .pk-wb-mark { width: 22px; height: 11px; }
+.pk-wb-status__mode .pk-wb-mark { width: 22px; height: 11px; } .pk-wb.is-light .pk-wb-status__mode .pk-wb-mark { background: linear-gradient(110deg, color-mix(in srgb, var(--wb-accent) 65%, #000), color-mix(in srgb, var(--wb-cle) 65%, #000)); }
 .pk-wb-status__item { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; border: 0; border-radius: 6px; background: none; color: inherit; cursor: pointer; white-space: nowrap; font-size: 11.5px !important; }
 button.pk-wb-status__item:hover { color: var(--wb-text); background: color-mix(in srgb, var(--wb-text) 8%, transparent); }
 .pk-wb-status__item .codicon { font-size: 13px; }
@@ -329,7 +333,7 @@ button.pk-wb-status__item:hover { color: var(--wb-text); background: color-mix(i
 .pk-wb-status__flash { padding: 0 8px; color: var(--wb-git-u); opacity: 0; transform: translateY(3px); transition: opacity .25s, transform .25s; white-space: nowrap; }
 .pk-wb-status__flash.is-on { opacity: 1; transform: none; }
 .pk-wb-status__dot { width: 7px; height: 7px; border-radius: 50%; background: color-mix(in srgb, var(--wb-text) 40%, transparent); }
-.pk-wb-status__pinkie.is-live { color: var(--wb-text); }
+.pk-wb-status__pinkie { flex: none; } .pk-wb-status__pinkie.is-live { color: var(--wb-text); }
 .pk-wb-status__pinkie.is-live .pk-wb-status__dot { background: var(--wb-accent); box-shadow: 0 0 0 0 color-mix(in srgb, var(--wb-accent) 60%, transparent); animation: pk-wb-pulse 1.6s ease-out infinite; }
 @keyframes pk-wb-pulse { 70% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 
@@ -508,8 +512,8 @@ html[data-pinkie-wb="on"] .pinkie-buddy__caption { max-width: 140px; font-size: 
 
 /* 状态行：编辑卡片窄的时候按重要程度隐藏，左右两边不再叠在一起 */
 .pk-wb-editor { container-type: inline-size; container-name: wbeditor; }
-.pk-wb-status__side:first-child { flex: none; }
-.pk-wb-status__side:last-child { min-width: 0; overflow: hidden; justify-content: flex-end; }
+.pk-wb-status__side:first-child { flex: 0 1 auto; overflow: hidden; } .pk-wb-status__side:first-child > *, .pk-wb-status__branch > * { flex: none; } .pk-wb-status__side:first-child > .pk-wb-status__branch, .pk-wb-status__branch > .pk-wb-status__branch-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.pk-wb-status__side:last-child { flex: 0 1000 auto; min-width: 0; overflow: hidden; justify-content: flex-end; } /* B50：右半边先让（按顺序藏项），藏到只剩碧琪键时（fitStatus 把碧琪键宽写成右半边 min-width）再让左半边：分支名缩成省略号，title 有全名 */
 @container wbeditor (max-width: 720px) { .pk-wb-status [data-opt="enc"], .pk-wb-status [data-opt="eol"] { display: none; } }
 @container wbeditor (max-width: 600px) { .pk-wb-status [data-opt="indent"], .pk-wb-status__flash { display: none; } }
 @container wbeditor (max-width: 500px) { .pk-wb-status [data-opt="lang"], .pk-wb-status__mode span { display: none; } }
@@ -587,7 +591,7 @@ html[data-laolao-classic-shell="1"][data-pinkie-wb="on"] body .chat-workbench { 
 .pk-workspace-header .laolao-mode-button__arrow { display: none !important; }
 .pk-workspace-header .laolao-mode-dock-trigger { width: 24px !important; height: 28px !important; min-height: 28px !important; border-radius: 5px !important; background: transparent !important; box-shadow: none !important; }
 .pk-workspace-header__views { display: none; flex: none; gap: 1px; padding: 1px; border-radius: 5px; background: color-mix(in srgb, var(--text) 6%, transparent); }
-.pk-workspace-header__views button { border: 0; border-radius: 4px; background: transparent; color: var(--muted); font: 12px/25px -apple-system, sans-serif; padding: 0 7px; cursor: pointer; }
+.pk-workspace-header__views button { border: 0; border-radius: 4px; background: transparent; color: color-mix(in srgb, var(--muted) 30%, var(--text)); font: 12px/25px -apple-system, sans-serif; padding: 0 7px; cursor: pointer; }
 .pk-workspace-header__views button[aria-selected="true"] { background: color-mix(in srgb, var(--accent) 17%, var(--bg-elevated)); color: var(--text); }
 html[data-pinkie-wb="on"] body .shell.shell--chat { grid-template-rows: 0 minmax(0, 1fr) !important; }
 html[data-pinkie-wb="on"] body .shell--chat .topbar { display: none !important; }

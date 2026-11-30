@@ -108,7 +108,8 @@ test('A5-1 区块内容和实际一致：派 2 块、1 块失败', async t => {
   // 运行环境：用过的两个模型，一个健康一个不健康；上下文是 Metre 自己的
   assert.deepEqual(view.runtime.models.map(m => m.health).sort(), ['fail', 'ok']);
   assert.deepEqual(view.runtime.context, {used: 12000, max: 200000});
-  assert.ok(view.runtime.errors.some(item => /429/.test(item.text)));
+  // K8-4：runtime.errors 只留基础设施错误（网关 / 存储 / 角色卡），B 的 429 是业务态，只在 b.error 里说，不进这里。
+  assert.deepEqual(view.runtime.errors, []);
   assert.ok(view.raw.length >= 6);
 });
 

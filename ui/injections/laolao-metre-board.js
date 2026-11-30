@@ -1,7 +1,7 @@
 /* laolao-metre-board —— Metre 总控台的页面骨架（PLAN 2.12、6.2 第 9 区；批 5 的前半）
  *
- * 这份文件只做「页面长什么样」；数据由 laolao-metre-board-data.js（批 5）接，接上后示例整块换掉。
- * 没接上之前每个区块里是一份版式示例，右上角标着「示例 · 待接入」，页面顶上有一条说明；不是真数据。
+ * 这份文件只做「页面长什么样」；数据由 laolao-metre-board-data.js（批 5）接，接上后整块换掉。
+ * 没接上之前，或者还没拿到数据时，每个区块显示「正在读取…」；不再用版式示例充数（K8-4，METRE-BOARD-SPEC.md 第四节）。
  * 摆放（11-15 用户：「不喜欢全屏，看不到 Metre 的流式输出」）：停在窗口右边，对话区让出这块宽度；
  * 左边沿可拖宽度（记在本机），内容区放不下「对话 520 + 面板 400」时退成浮层。
  *
@@ -22,80 +22,8 @@
   const root = document.documentElement;
   const isMetre = () => root.getAttribute('data-laolao-mode') === 'metre';
 
-  // ---------- 示例内容（版式示例，不是真数据；颜色全走样式表里的变量） ----------
-  // 每个区块在后端接上之前先放一份「示例」：真实的字、真实的图形，让人看得出接好以后长什么样。
-  // 页面顶上有一条说明，每张卡片右上角标着「示例 · 待接入」。接好后 fill() 会把它整块换掉。
-  const esc = (text) => String(text).replace(/[&<>"]/g, (ch) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[ch]));
-  const svg = (w, h, body, cls = '') => `<svg class="pk-mb-svg ${cls}" viewBox="0 0 ${w} ${h}" role="img" aria-label="示意图，数据待接入" preserveAspectRatio="xMidYMid meet">${body}</svg>`;
-  const STATE_TEXT = {done: '已交回', run: '在跑', fail: '打回', wait: '排队'};
-  const SAMPLE = {
-    // 计划：一列步骤，做完的打勾，正在做的一格黄铜色，后面的空心。
-    plan: () => `<ol class="pk-mb-steps">${[
-      ['done', '读懂需求，拆成三块', '2 分'], ['done', '搭页面骨架', '6 分'], ['run', '整理资料摘要', '进行中'],
-      ['wait', '定命名方案', ''], ['wait', '合并、验收、汇报', ''],
-    ].map(([state, text, meta]) => `<li data-state="${state}"><i aria-hidden="true"></i><span>${text}</span><em>${meta}</em></li>`).join('')}</ol>`,
-    // 子会话画成一页总谱：一行一个声部（子会话），横向是时间，竖线是小节线，黄铜色竖线是「现在」。
-    sessions: () => {
-      const rows = [
-        ['页面骨架', '项目模式', 'done', '6:10', [[2, 30, 'done'], [35, 12, 'done']]],
-        ['资料摘要', '学习模式', 'run', '5:02', [[8, 20, 'done'], [32, 36, 'run']]],
-        ['命名方案', '想法模式', 'fail', '4:40', [[14, 17, 'done'], [34, 9, 'fail'], [47, 21, 'run']]],
-        ['合并验收', 'Metre', 'wait', '—', [[74, 18, 'wait']]],
-      ];
-      const ticks = ['0:00', '2:00', '4:00', '6:00', '8:00'];
-      return `<div class="pk-mb-score">
-        <div class="pk-mb-score__ruler"><span></span><div>${ticks.map((t) => `<b>${t}</b>`).join('')}</div><span></span></div>
-        ${rows.map(([name, mode, state, time, blocks]) => `<div class="pk-mb-score__row" data-state="${state}">
-          <div class="pk-mb-score__part"><strong>${name}</strong><small>${mode}</small></div>
-          <div class="pk-mb-score__track">${blocks.map(([x, w, s]) => `<i data-state="${s}" style="left:${x}%;width:${w}%"></i>`).join('')}</div>
-          <div class="pk-mb-score__meta"><span class="pk-mb-chip" data-state="${state}">${STATE_TEXT[state]}</span><time>${time}</time></div>
-        </div>`).join('')}
-        <div class="pk-mb-score__now" aria-hidden="true"><i style="left:68%"></i></div>
-      </div>
-      <div class="pk-mb-legend">${Object.entries(STATE_TEXT).map(([s, t]) => `<span><i data-state="${s}"></i>${t === '打回' ? '出错 / 打回' : t}</span>`).join('')}<span class="pk-mb-legend__now"><i></i>现在</span></div>`;
-    },
-    pending: () => `<div class="pk-mb-cues">
-      <div class="pk-mb-cue"><small>命名方案 · 等你回答</small><p>界面上的 Baton 要不要配一个中文名？</p><div class="pk-mb-cue__opts"><span>保留英文</span><span>加中文</span><span>你定</span></div></div>
-      <div class="pk-mb-cue"><small>页面骨架 · 等你确认</small><p>骨架搭好了，要先看一眼再往下做吗？</p><div class="pk-mb-cue__opts"><span data-primary>打开看看</span><span>直接继续</span></div></div>
-    </div>`,
-    timeline: () => `<ol class="pk-mb-events">${[
-      ['14:32', 'run', '分谱', '「资料摘要」交给学习模式'], ['14:30', 'fail', '打回', '「命名方案」少了第三项'],
-      ['14:27', 'done', '交回', '「页面骨架」已交回，等验收'], ['14:21', 'run', '分谱', '三个声部同时起拍'], ['14:20', 'wait', '读懂', '目标一项、要求四项'],
-    ].map(([time, state, kind, text]) => `<li data-state="${state}"><time>${time}</time><i aria-hidden="true"></i><b>${kind}</b><span>${text}</span></li>`).join('')}</ol>`,
-    changes: () => {
-      const file = (name, add, del) => { const total = Math.max(add + del, 1), on = Math.round((add / total) * 5); return `<li><span>${esc(name)}</span><em class="add">+${add}</em><em class="del">−${del}</em><u aria-hidden="true">${[0, 1, 2, 3, 4].map((i) => `<i class="${i < on ? 'add' : 'del'}"></i>`).join('')}</u></li>`; };
-      return `<div class="pk-mb-files">
-        <h4>页面骨架<small>2 个文件</small></h4><ul>${file('src/pages/home.tsx', 84, 12)}${file('src/styles/home.css', 41, 3)}</ul>
-        <h4>资料摘要<small>1 个文件</small></h4><ul>${file('notes/summary.md', 126, 0)}</ul>
-      </div>`;
-    },
-    runtime: () => {
-      const C = 2 * Math.PI * 34;
-      const pts = [22, 30, 18, 26, 14, 20, 34, 16, 12, 22, 10, 18, 14];
-      const line = pts.map((y, i) => `${i ? 'L' : 'M'}${(i * (200 / (pts.length - 1))).toFixed(1)} ${y + 6}`).join(' ');
-      return `<div class="pk-mb-tempo">
-        <div class="pk-mb-gauge">${svg(92, 92, `<circle class="ring" cx="46" cy="46" r="34"/><circle class="ring-a" cx="46" cy="46" r="34" stroke-dasharray="${(C * 0.38).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 46 46)"/>`)}<div><strong>38%</strong><small>上下文</small></div></div>
-        <div class="pk-mb-spark"><div><small>网关延迟</small><strong>412 ms</strong></div>${svg(200, 52, `<path class="grid" d="M0 12h200M0 30h200M0 48h200"/><path class="area" d="${line} L200 52 L0 52 Z"/><path class="spark" d="${line}"/><circle class="dot" cx="200" cy="${pts[pts.length - 1] + 6}" r="3"/>`, 'pk-mb-svg--fill')}</div>
-      </div>
-      <ul class="pk-mb-health"><li data-state="done"><i></i><span>网关</span><em>已连接</em></li><li data-state="done"><i></i><span>主模型</span><em>正常</em></li><li data-state="fail"><i></i><span>执行模型</span><em>刚才超时 1 次</em></li></ul>`;
-    },
-    memory: () => {
-      const cats = [['约定', 12, 'v1'], ['结构', 9, 'v2'], ['决定', 7, 'v3'], ['待办', 4, 'v4'], ['偏好', 3, 'v5']];
-      const max = cats[0][1];
-      return `<div class="pk-mb-memory">
-        <div class="pk-mb-memory__cats"><div class="pk-mb-memory__folder"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 5.5h5l1.5 2H17v8.5H3z"/></svg>示例项目<small>35 条</small></div>
-          ${cats.map(([name, n, v]) => `<div class="pk-mb-bar"><span>${name}</span><u><i data-v="${v}" style="width:${Math.round((n / max) * 100)}%"></i></u><em>${n}</em></div>`).join('')}</div>
-        <ul class="pk-mb-memory__list">${[
-          ['约定', 'v1', '提交前先跑一遍测试，红了不提交', true], ['结构', 'v2', '页面在 src/pages，样式和页面同名', false],
-          ['决定', 'v3', '首页先不做登录，放到下一期', false], ['待办', 'v4', '命名方案还差第三项', false],
-        ].map(([cat, v, text, pin]) => `<li><b data-v="${v}">${cat}</b><span>${text}</span>${pin ? '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-label="已钉住"><path d="M10 12.5V17M6.5 12.5h7l-1-6h-5z"/><path d="M7 3.5h6"/></svg>' : ''}</li>`).join('')}</ul>
-      </div>`;
-    },
-    raw: () => `<pre class="pk-mb-log">${[
-      ['14:32:07', 'dispatch', 'part=资料摘要 mode=learning'], ['14:30:41', 'reject', 'part=命名方案 missing=3'],
-      ['14:27:19', 'report', 'part=页面骨架 files=2'], ['14:21:02', 'dispatch', 'parts=3'], ['14:20:15', 'read', 'goals=1 asks=4'],
-    ].map(([t, k, v]) => `<span><time>${t}</time> <b>${k}</b> ${esc(v)}</span>`).join('\n')}</pre>`,
-  };
+  // ---------- 首页三张卡小图用的抽象图形（装饰性图形，和具体数字无关，不属于总谱九块） ----------
+  const svg = (w, h, body, cls = '') => `<svg class="pk-mb-svg ${cls}" viewBox="0 0 ${w} ${h}" role="img" aria-label="示意图" preserveAspectRatio="xMidYMid meet">${body}</svg>`;
   // 首页三张卡片上的小图：抽象的图形，没有字和数字。
   const MINI = {
     sessions: () => {
@@ -124,6 +52,7 @@
     raw: 'M7 6.5L3.5 10 7 13.5M13 6.5l3.5 3.5-3.5 3.5M11 5l-2 10',
     memory: 'M10 3.5l6 6.5-6 6.5L4 10z',
     board: 'M3.5 4.5h13v11h-13zM3.5 8.5h13M8.5 8.5v7',
+    all: 'M3.5 5h13M3.5 10h13M3.5 15h13M6 3.5v3M11 8.5v3M8 13.5v3',
   };
   const icon = (name) => `<svg class="pk-mb-ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON[name]}"/></svg>`;
   const SLOTS = [
@@ -133,8 +62,9 @@
     {id: 'timeline', en: 'Bars', title: '小节', note: '分谱、交回、打回、验收、出错、收住，一小节一行，新的在上。', source: 'pinkie.metre.board → timeline'},
     {id: 'changes', en: 'Revisions', title: '改谱', note: '各声部动过的文件，按声部分组，点开在工作台里看。', source: 'pinkie.metre.board → changes'},
     {id: 'runtime', en: 'Tuning', title: '调音', note: '网关连接、在用模型的健康状态、角色卡检查、最近的上游错误、上下文和累计用量。', source: 'pinkie.metre.board → runtime'},
-    {id: 'memory', en: 'Repertoire', title: '项目记忆', wide: true, note: '当前文件夹记住了什么：按类别分组，可钉住、编辑、删除、搜索。', source: 'pinkie.metre.memory（接口已有，面板没接）'},
-    {id: 'raw', en: 'Log', title: '排练记录', note: '后端事件流水，排查问题用，默认收起。', source: 'pinkie.metre.board → raw'},
+    {id: 'memory', en: 'Repertoire', title: '项目记忆', wide: true, note: '当前文件夹记住了什么：按类别分组，可钉住、编辑、删除、搜索；下面列出项目自己的规矩文件，点开在工作台里改。', source: 'pinkie.metre.board → raw, pinkie.metre.memory + pinkie.fs.stat'},
+    {id: 'raw', en: 'Log', title: '排练记录', note: '后台事件流水，排查问题用，默认收起。', source: 'pinkie.metre.board → raw'},
+    {id: 'all', en: 'Ensemble', title: '全部会话', wide: true, note: '所有模式里在跑的会话（S6）：等你的在上，一行一个，点一行跳过去。由 laolao-session-board.js 填。', source: 'window.Pinkie.sessionBoard（sessions.list + 事件）'},
   ];
   const STATS = [
     {id: 'state', label: '此刻', hint: '在奏 · 等你 · 已收'},
@@ -144,14 +74,13 @@
   ];
 
   const h = (tag, cls, html) => { const node = document.createElement(tag); if (cls) node.className = cls; if (html != null) node.innerHTML = html; return node; };
-  let page = null;
-  let lastFocus = null;
+  let page = null, lastFocus = null, leaveTimer = 0;
+  const reduced = () => document.documentElement.hasAttribute('data-pinkie-reduce-motion') || Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
+  // 还没接上数据层、或者数据层还没读到数据时的占位：只说「正在读取…」，不再拿版式示例充数（K8-4）。
   function placeholder(slot) {
     const body = h('div', 'pk-metre-board__body is-placeholder');
-    const sample = h('div', 'pk-metre-board__sample', SAMPLE[slot.id]());
-    sample.setAttribute('aria-label', '版式示例，不是真实数据');
-    body.append(sample, h('p', 'pk-metre-board__note', slot.note));
+    body.append(h('div', 'pk-mb-empty', '正在读取…'), h('p', 'pk-metre-board__note', slot.note));
     return body;
   }
   function build() {
@@ -195,14 +124,12 @@
       card.dataset.metreSlot = slot.id;
       card.dataset.metreState = 'placeholder';
       card.id = 'pk-metre-board-' + slot.id;
-      card.append(h('header', 'pk-metre-board__card-head', `${icon(slot.id)}<h3>${slot.title}</h3><span class="pk-metre-board__en" aria-hidden="true">${slot.en}</span><span class="pk-metre-board__tag" title="数据来源：${slot.source}">示例 · 待接入</span>`));
+      card.append(h('header', 'pk-metre-board__card-head', `${icon(slot.id)}<h3>${slot.title}</h3><span class="pk-metre-board__en" aria-hidden="true">${slot.en}</span>`));
       card.append(placeholder(slot));
       grid.append(card);
     }
-    const notice = h('p', 'pk-metre-board__notice', '<b>示例</b>数据还没接：下面每一块是接好以后的样子，里面的字和数字是示例，不是这次运行的真实情况。');
-    notice.setAttribute('role', 'note');
     const scroll = h('div', 'pk-metre-board__scroll');
-    scroll.append(notice, stats, grid);
+    scroll.append(stats, grid);
     // 左边沿的拖条：拖动改宽度，双击回到默认宽度；宽度记在本机。
     const grip = h('div', 'pk-metre-board__grip');
     grip.setAttribute('role', 'separator');
@@ -251,10 +178,10 @@
       page.classList.add('is-overlay');
       page.style.left = left + 'px';
       page.style.width = '';
-      // 浮层停在输入框上面，不挡输入（A5-8）。
-      const input = document.querySelector('.agent-chat__input');
-      const box = input && input.getClientRects().length ? input.getBoundingClientRect() : null;
-      page.style.bottom = box && box.top > window.innerHeight * 0.4 ? Math.round(window.innerHeight - box.top + 8) + 'px' : '';
+      // 11-24 验收：浮层打开时输入框让位（laolao-metre-keys.css 把输入框、运行条、猫藏起来），
+      // 浮层一直铺到最底下的后台带上面（--metre-bs-room 由 laolao-metre-backstage.js 写），每张卡都滚得到、点得到。
+      // 以前停在输入框上沿以上，窄窗口里下面几张卡只露一半。
+      page.style.bottom = 'var(--metre-bs-room, 0px)';
       setMode('overlay');
       root.style.removeProperty('--metre-board-w');
       return;
@@ -273,13 +200,13 @@
 
   const api = {
     slots: SLOTS.map((slot) => slot.id),
-    get isOpen() { return Boolean(page && !page.hidden); },
+    get isOpen() { return Boolean(page && !page.hidden && !page.classList.contains('is-leaving')); },
     open(section) {
       if (!isMetre()) return false;
       if (!page) build();
       if (page.hidden) lastFocus = document.activeElement;
-      page.hidden = false;
-      place();
+      clearTimeout(leaveTimer); page.classList.remove('is-leaving'); page.hidden = false;
+      place(); window.dispatchEvent(new Event('pinkie:metre-board-open'));
       const target = section && card(section);
       const scroll = page.querySelector('.pk-metre-board__scroll');
       if (target) { scroll.scrollTop = Math.max(0, target.offsetTop - scroll.offsetTop - 12); target.classList.add('is-target'); setTimeout(() => target.classList.remove('is-target'), 1600); }
@@ -288,12 +215,12 @@
       if (page.classList.contains('is-overlay')) page.focus({preventScroll: true});
       return true;
     },
+    // 11-23：关的时候先滑出去（skin 里 .is-leaving 的动画，300ms），滑完才藏起来、对话区才收回让出的宽度；减少动效时直接关
     close() {
-      if (!page || page.hidden) return;
+      if (!page || page.hidden || page.classList.contains('is-leaving')) return;
       const hadFocus = page.contains(document.activeElement);
-      page.hidden = true;
-      root.removeAttribute('data-metre-board');
-      root.style.removeProperty('--metre-board-w');
+      const done = () => { clearTimeout(leaveTimer); page.classList.remove('is-leaving'); page.hidden = true; root.removeAttribute('data-metre-board'); root.style.removeProperty('--metre-board-w'); window.dispatchEvent(new Event('pinkie:metre-board-closed')); };
+      if (reduced()) done(); else { page.classList.add('is-leaving'); leaveTimer = setTimeout(done, 300); }
       if (hadFocus) lastFocus?.focus?.({preventScroll: true});
     },
     toggle(section) { return api.isOpen ? (api.close(), false) : api.open(section); },

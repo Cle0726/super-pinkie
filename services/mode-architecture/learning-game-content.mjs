@@ -109,10 +109,6 @@ export async function pool(items, n, fn) {
 }
 
 // 做完才讲：提示词在 learning-explain-voice.mjs，从学习模式工作区的用户铁律 / 碧琪人设 / 错题规范实时读。
-export function validExplain(v) {
-  const text = clean(v?.text, 800);
-  return text.length >= 8 ? {text} : null;
-}
 export function explainInput({question, options, standard, note, yours, correct, qkind, point, base} = {}) {
   const opts = (Array.isArray(options) ? options : []).map(item => clean(item, 180)).filter(Boolean).slice(0, 8);
   const kind = clean(qkind, 40);

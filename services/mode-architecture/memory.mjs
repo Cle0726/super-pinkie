@@ -36,18 +36,31 @@ const inside = (root, target) => target === root || target.startsWith(root + pat
 const digest = value => createHash('sha256').update(String(value || '')).digest('hex');
 const normalized = value => String(value || '').normalize('NFKC').replace(/\s+/g, ' ').trim();
 const canonicalKey = value => normalized(value).toLocaleLowerCase().slice(0, 160);
-const boundedText = value => normalized(value).slice(0, 2400);
+// 一条长期记忆最多存这么多字。超了不再悄悄截掉前 2400 字照样回「已存」（以后的模型只看得到前半截、
+// 还当是全文，同 #199）：remember 直接拒绝并说清楚，用户原话自动捕获则跳过，由主会话整理成短结论再存。
+export const MEMORY_TEXT_MAX = 2400;
+const boundedText = value => normalized(value).slice(0, MEMORY_TEXT_MAX);
 const validSession = value => /^agent:(main|project|thinking|learning|unrestricted|metre):[^\s]{1,260}$/.test(String(value || ''));
 const isChild = value => /:subagent:/.test(String(value || ''));
 // H1: temp sessions never write long-term memory.
 const isTemp = value => /:dashboard:temp-[0-9a-f-]{36}$/i.test(String(value || ''));
 
-function atomicJson(file, value) {
+// 先写同目录临时文件再 rename：写到一半出错（磁盘满、进程被杀）时原文件不动，临时文件删掉（B89）。
+function atomicText(file, text, mode = 0o600) {
   const directory = path.dirname(file);
   fs.mkdirSync(directory, {recursive: true, mode: 0o700});
   const temporary = path.join(directory, `.${path.basename(file)}.${randomUUID()}.tmp`);
-  fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, {encoding: 'utf8', mode: 0o600});
-  fs.renameSync(temporary, file);
+  try {
+    fs.writeFileSync(temporary, text, {encoding: 'utf8', mode});
+    fs.renameSync(temporary, file);
+  } catch (error) {
+    try { fs.rmSync(temporary, {force: true}); } catch {}
+    throw error;
+  }
+}
+
+function atomicJson(file, value) {
+  atomicText(file, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 function tags(value) {
@@ -111,7 +124,9 @@ export function modeForMemorySession(sessionKey = '') {
 }
 
 export function explicitMemoryCandidate(prompt = '') {
-  const text = boundedText(prompt);
+  const text = normalized(prompt);
+  // 太长的原话不自动存：截一半存进去会被当成用户的完整说法（见 MEMORY_TEXT_MAX），交给主会话整理。
+  if (text.length > MEMORY_TEXT_MAX) return '';
   if (!text || text.length < 4 || INTERNAL_TEXT.test(text) || !EXPLICIT_MEMORY.test(text)) return '';
   return text;
 }
@@ -139,7 +154,7 @@ export class LongTermMemoryStore {
   }
 
   contextForSession(sessionKey) {
-    if (!validSession(sessionKey) || isChild(sessionKey)) throw new Error('只支持 CLE Kk 主模式的有效会话');
+    if (!validSession(sessionKey) || isChild(sessionKey)) throw new Error('只支持 C.le. 主模式的有效会话');
     const mode = modeForMemorySession(sessionKey);
     return {mode, sessionKey, workspaceDir: this.workspaceForMode(mode)};
   }
@@ -232,8 +247,11 @@ export class LongTermMemoryStore {
     if (isChild(ctx.sessionKey)) throw new Error('子代理只能读取父模式记忆，不能直接写入');
     if (isTemp(ctx.sessionKey)) throw new Error('临时会话不写长期记忆');
     const scope = this.safeContext(ctx);
-    const text = boundedText(input.text);
+    const text = normalized(input.text);
     if (!text) throw new Error('记忆内容不能为空');
+    if (text.length > MEMORY_TEXT_MAX) {
+      throw new Error(`记忆内容有 ${text.length} 字，超过一条能存的 ${MEMORY_TEXT_MAX} 字，没有写入；整理成一两句以后直接能用的结论再存，长材料写进文件后记它的路径`);
+    }
     if (SECRET_PATTERN.test(text)) throw new Error('检测到疑似密码、令牌或密钥，没有写入长期记忆');
     // 正式版：记忆只收关于用户的事实和偏好；改规则、改设定的命令式内容不写入（见 settings-guard.mjs）。
     if ((this.guardEnabled ?? guardMode().enabled) && instructionLike(text)) throw new Error(MEMORY_REFUSAL);
@@ -321,7 +339,8 @@ export class LongTermMemoryStore {
           const next = lineRe.test(current)
             ? current.replace(lineRe, `$1${address}`)
             : `${current ? current.replace(/\s*$/, '\n\n') : '# USER.md - About Your Human\n\n'}- **What to call them:** ${address}\n`;
-          if (next !== current) fs.writeFileSync(userFile, next, 'utf8');
+          // 整文件重写用户自己的 USER.md：走临时文件 + rename，写一半出错不截断原文件；权限照原文件（B89）。
+          if (next !== current) atomicText(userFile, next, fs.existsSync(userFile) ? fs.statSync(userFile).mode & 0o777 : 0o644);
         }
       } catch {}
     }
