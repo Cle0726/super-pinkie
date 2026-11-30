@@ -17,7 +17,7 @@
   const KEY = 'pinkie.metreStash.v1:', MAX = 20;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const clip = (s, n) => { const t = String(s).replace(/\s+/g, ' ').trim(); return [...t].length > n ? [...t].slice(0, n).join('') + '…' : t; };
-  let menu = null;
+  let menu = null, failedSession = '';
 
   const load = (sk) => { try { const v = JSON.parse(localStorage.getItem(KEY + sk) || '[]'); return Array.isArray(v) && v.every((x) => x && typeof x.id === 'string' && typeof x.text === 'string' && x.text) ? v : null; } catch { return null; } };
   // 存满了（或本机存储不可用）就返回 false：调用方不清空输入框，原文原样留着
@@ -42,7 +42,8 @@
     const list = load(sk);
     if (!list || list.length >= MAX) return false;
     list.unshift({id: newId(), text, at: Date.now()});
-    if (!save(sk, list)) return false;
+    if (!save(sk, list)) { failedSession = sk; paint(); return false; }
+    failedSession = '';
     setDraft(p, '');
     paint();
     requestAnimationFrame(() => textarea(p)?.focus());
@@ -110,7 +111,8 @@
       const btn = el('button', 'pk-stash__btn', 'Rest'); btn.type = 'button'; btn.dataset.act = 'stash';
       btn.setAttribute('aria-label', '暂存：把输入框里写的先收起来');
       const count = el('button', 'pk-stash__count'); count.type = 'button'; count.dataset.act = 'menu'; count.setAttribute('aria-haspopup', 'dialog'); count.setAttribute('aria-expanded', 'false');
-      box.append(btn, count);
+      const notice = el('span', 'pk-stash__notice'); notice.setAttribute('role', 'status');
+      box.append(btn, count, notice);
     }
     const chipEl = controls.querySelector(':scope > .pk-eng-chip');
     if (chipEl) { if (chipEl.nextElementSibling !== box) chipEl.after(box); } else if (box.parentElement !== controls) controls.append(box);
@@ -119,6 +121,8 @@
     menu?.querySelectorAll('.pk-stash-menu__btn--take').forEach((take) => { take.disabled = textarea(p)?.value !== ''; });
     btn.disabled = empty || !list || list.length >= MAX;
     btn.dataset.pinkieTooltip = !list ? '暂存不可用，原文保留在输入框' : list.length >= MAX ? '暂存已满，请先取回或删除' : empty ? '暂存：输入框是空的，写点什么再收起来' : '暂存：把输入框里写的先收起来，等会儿再取回';
+    const notice = box.querySelector('.pk-stash__notice');
+    notice.textContent = !list || failedSession === sk ? '暂存不可用，原文保留在输入框' : list.length >= MAX ? '暂存已满，请先取回或删除' : '';
     count.hidden = n === 0; count.textContent = String(n);
     count.setAttribute('aria-label', `查看暂存的 ${n} 条草稿`); count.dataset.pinkieTooltip = `暂存的 ${n} 条草稿`;
     if (!n) closeMenu(false);

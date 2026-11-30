@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // #727：真页面拍 Metre 草稿暂存，CI 上运行，不连接正式网关。
 // 1440 / 820 × 日 / 夜：空输入、可暂存、菜单、输入非空禁止取回、取回、满额和存储损坏。
-// 错误文案若仅在属性中而非屏幕上，也如实记录到 report.json，不伪造可见提示。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -25,7 +24,8 @@ async function shot(page, state, theme, width) {
     const count = document.querySelector('.pk-stash__count');
     const menu = document.querySelector('.pk-stash-menu');
     return {draft: document.querySelector('.agent-chat__composer-combobox textarea')?.value,
-      disabled: b?.disabled, tip: b?.dataset.pinkieTooltip, count: count && !count.hidden ? count.textContent : null,
+      disabled: b?.disabled, tip: b?.dataset.pinkieTooltip, notice: document.querySelector('.pk-stash__notice')?.textContent,
+      count: count && !count.hidden ? count.textContent : null,
       rows: menu?.querySelectorAll('.pk-stash-menu__row').length || 0,
       takeDisabled: menu?.querySelector('.pk-stash-menu__btn--take')?.disabled ?? null};
   });
@@ -67,7 +67,7 @@ async function cell(theme, width, height) {
       window.Pinkie.metreStash.paint();
     });
     s = await shot(page, 'full', theme, width);
-    check(s.disabled && s.count === '20' && s.tip.includes('已满'), '满额状态不正确');
+    check(s.disabled && s.count === '20' && s.notice.includes('已满'), '满额状态不正确');
     await page.locator('.pk-stash__count').click();
     s = await shot(page, 'full-menu', theme, width);
     check(s.rows === 20, '满额菜单没有 20 条');
@@ -78,7 +78,7 @@ async function cell(theme, width, height) {
       window.Pinkie.metreStash.paint();
     });
     s = await shot(page, 'storage-error', theme, width);
-    check(s.disabled && s.tip.includes('不可用') && s.draft === '准备整理发布检查的草稿', '存储损坏时没有保留输入');
+    check(s.disabled && s.notice.includes('不可用') && s.draft === '准备整理发布检查的草稿', '存储损坏时没有保留输入');
     report.push({theme, width, pageErrors});
   } catch (error) {
     errors.push(`${theme} ${width}: ${error.message}`);

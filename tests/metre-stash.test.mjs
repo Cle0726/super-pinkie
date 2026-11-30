@@ -102,11 +102,13 @@ test(`Metre stash: Rest stashes and clears the composer, the count menu restores
     await p.evaluate(() => { localStorage.setItem('pinkie.metreStash.v1:agent:metre:s1', JSON.stringify(Array.from({length:20}, (_, i) => ({id:String(i),text:'旧草稿 '+i,at:1})))); window.Pinkie.metreStash.paint(); });
     await type(p, '第21条');
     assert.equal(await p.locator('.pk-stash__btn').isDisabled(), true);
+    assert.equal(await p.locator('.pk-stash__notice').textContent(), '暂存已满，请先取回或删除');
     assert.equal(await p.evaluate(() => window.Pinkie.metreStash.stashNow()), false);
     assert.equal((await state(p)).ta, '第21条'); assert.equal((await state(p)).stored.length, 20);
     await p.evaluate(() => { localStorage.setItem('pinkie.metreStash.v1:agent:metre:s1', '{bad json'); window.Pinkie.metreStash.paint(); });
     assert.equal(await p.evaluate(() => window.Pinkie.metreStash.stashNow()), false);
     assert.equal(await p.evaluate(() => localStorage.getItem('pinkie.metreStash.v1:agent:metre:s1')), '{bad json');
+    assert.equal(await p.locator('.pk-stash__notice').textContent(), '暂存不可用，原文保留在输入框');
     assert.equal((await state(p)).ta, '第21条');
     await p.close();
 
@@ -117,6 +119,14 @@ test(`Metre stash: Rest stashes and clears the composer, the count menu restores
     s = await state(r);
     assert.deepEqual([s.ta, s.count, s.drafts], ['存不了也不能丢', null, []], `no local storage: the composer keeps its text: ${JSON.stringify(s)}`);
     await r.close();
+
+    const w = await setup(browser, 'metre');
+    await type(w, '写入失败不能丢');
+    await w.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('quota'); }; });
+    await w.click('.pk-stash__btn');
+    assert.equal(await w.locator('.pk-stash__notice').textContent(), '暂存不可用，原文保留在输入框');
+    assert.equal((await state(w)).ta, '写入失败不能丢');
+    await w.close();
 
     const q = await setup(browser, 'chat');
     assert.equal((await state(q)).box, false, 'other modes get no stash button');
