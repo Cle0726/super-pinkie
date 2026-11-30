@@ -130,3 +130,18 @@ test('账本记过用量：就用账本自己的累加，不混网关行的数',
   const a = view.sessions.find(s => s.key === A);
   assert.deepEqual(a.usage, {input: 10, output: 5, total: 15});
 });
+
+// K8-4 第三节 3.2：外部引擎声部的「停止」要走 pinkie.engines.stop({threadId})，所以总谱行得带 threadId；网关声部不带。
+test('外部引擎声部行带 threadId，网关声部行不带', async t => {
+  const E = 'agent:metre:pinkie-child:ext1';
+  const ctx = setup(t);
+  ctx.board.lineage.lineage = () => ({
+    [A]: {parentKey: PARENT, title: '页面骨架', mode: 'project', model: 'mm/glm-5', createdAt: 1_000_000, started: true, initiation: 'in_scope'},
+    [E]: {parentKey: PARENT, title: '外部活', kind: 'external', engine: 'codex', engineName: 'Codex', threadId: 'thr-42', createdAt: 1_000_000, started: true, initiation: 'in_scope'},
+  });
+  const view = await ctx.rpc('pinkie.metre.board', {sessionKey: PARENT});
+  const ext = view.sessions.find(s => s.key === E), own = view.sessions.find(s => s.key === A);
+  assert.equal(ext.external, true);
+  assert.equal(ext.threadId, 'thr-42');
+  assert.ok(!('threadId' in own), '网关声部不该带 threadId');
+});

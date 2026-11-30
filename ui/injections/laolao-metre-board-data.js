@@ -120,7 +120,7 @@
       const acts = h('div', 'pk-mb-score__acts');
       const btn = (text, fn, title) => { const b = h('button', 'pk-mb-act', text); b.type = 'button'; if (title) b.title = title; b.addEventListener('click', fn); acts.append(b); return b; };
       btn('打开', () => window.__laolaoSidebar?.navigateSession?.(s.key));
-      if (s.status === 'running') btn('停止', async (ev) => { ev.currentTarget.disabled = true; try { await rpc('chat.abort', {sessionKey: s.key, preserveSideRuns: false}, 12_000); } catch {} refreshSoon(); });
+      if (s.status === 'running') btn('停止', async (ev) => { ev.currentTarget.disabled = true; try { if (!s.external) await rpc('chat.abort', {sessionKey: s.key, preserveSideRuns: false}, 12_000); else if (s.threadId) await rpc('pinkie.engines.stop', {threadId: s.threadId}, 30_000); } catch {} refreshSoon(); });   // 外部引擎声部不吃 chat.abort，走引擎的停止接口
       btn('发消息', () => messageBox(row, s));
       line.append(acts);
       row.append(part, track, meta, line);
