@@ -68,43 +68,12 @@ DEFAULT_OVERRIDE = (
     "172.2*;172.30.*;172.31.*;192.168.*;<local>"
 )
 
-# PAC 里需要直连的域名后缀。与 local_proxy.DEFAULT_BYPASS 同源，
-# 但这里必须用「点开头」形式，才能在 JS 里做后缀匹配。
-BYPASS_SUFFIXES: Tuple[str, ...] = (
-    ".cn", ".gov.cn", ".edu.cn", ".org.cn", ".com.cn", ".net.cn",
-    ".baidu.com", ".sogou.com", ".so.com", ".360.cn",
-    ".sina.com.cn", ".sohu.com", ".163.com", ".126.com", ".qq.com",
-    ".taobao.com", ".tmall.com", ".alipay.com", ".aliyun.com",
-    ".jd.com", ".jdcloud.com", ".alicdn.com",
-    ".pinduoduo.com", ".yangkeduo.com",
-    ".suning.com", ".meituan.com", ".dianping.com",
-    ".ele.me", ".koubei.com",
-    ".weixin.qq.com", ".wechat.com", ".weibo.com", ".weibo.cn",
-    ".zhihu.com", ".zhihu.cn", ".douban.com",
-    ".xiaohongshu.com", ".xhslink.com",
-    ".bilibili.com", ".bilivideo.com", ".hdslb.com",
-    ".iqiyi.com", ".qiyi.com", ".iqiyipic.com",
-    ".youku.com", ".ykimg.com",
-    ".douyin.com", ".bytedance.com", ".toutiao.com",
-    ".kuaishou.com", ".kwimgs.com",
-    ".huya.com", ".douyu.com",
-    ".qqmusic.com", ".kugou.com", ".kuwo.cn",
-    ".ctrip.com", ".elong.com", ".qunar.com", ".tuniu.com",
-    ".fliggy.com", ".feizhu.com",
-    ".amap.com", ".autonavi.com", ".bdimg.com",
-    ".12306.cn", ".sf-express.com", ".kuaidi100.com",
-    ".huawei.com", ".huaweicloud.com", ".hicloud.com",
-    ".xiaomi.com", ".mi.com", ".miui.com",
-    ".oppo.com", ".vivo.com", ".lenovo.com",
-    ".csdn.net", ".cnblogs.com", ".jianshu.com",
-    ".juejin.cn", ".gitee.com", ".oschina.net",
-    ".aliyuncs.com", ".tencent-cloud.net", ".myqcloud.com",
-    ".qcloudcdn.com", ".qpic.cn",
-    ".thepaper.cn", ".cctv.com", ".cnn.com.cn",
-    ".smzdm.com", ".hupu.com", ".acfun.cn",
-    ".tencent.com", ".alibaba.com", ".taobaocdn.com",
-    ".aliyuncdn.com", ".aliyun-inc.com",
-)
+# PAC 里需要直连的域名后缀：直接用 local_proxy.DEFAULT_BYPASS，只维护一份。
+# 那份本来就是「点开头」形式，PAC 在 JS 里做后缀匹配正好用得上。
+# 与 fanvpn_service 一样按 app/fanvpn 下的扁平模块导入。
+from local_proxy import DEFAULT_BYPASS  # noqa: E402
+
+BYPASS_SUFFIXES: Tuple[str, ...] = DEFAULT_BYPASS
 
 
 # ── 注册表抽象 ─────────────────────────────────────────────────
@@ -541,8 +510,37 @@ class SnapshotStore:
             LOG.warning("快照读取失败 %s: %s", self.path, exc)
             return None
 
-    def clear(self) -> None:
+    # B109: what we wrote, so a later start can tell "still ours" from "someone
+    # else's loopback proxy" (another app on another port / PAC path can keep our
+    # ProxyOverride, and FanVPN itself may have bound a non-default port).
+    @property
+    def applied_path(self) -> Path:
+        return self.path.with_name(self.path.stem + ".applied.json")
+
+    def save_applied(self, values: Dict[str, Any], port: int) -> None:
+        """记下刚写进注册表的受管值和要探的端口。启动时当前值和它逐项相同才算我们的。"""
+        self.applied_path.parent.mkdir(parents=True, exist_ok=True)
+        self.applied_path.write_text(
+            json.dumps({"values": dict(values), "port": int(port)}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    def load_applied(self) -> Optional[Dict[str, Any]]:
+        if not self.applied_path.is_file():
+            return None
         try:
-            self.path.unlink()
-        except OSError:
-            pass
+            raw = json.loads(self.applied_path.read_text(encoding="utf-8"))
+            values, port = raw["values"], int(raw["port"])
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            LOG.warning("接管记录读取失败 %s: %s", self.applied_path, exc)
+            return None
+        if not isinstance(values, dict):
+            return None
+        return {"values": values, "port": port}
+
+    def clear(self) -> None:
+        for path in (self.path, self.applied_path):
+            try:
+                path.unlink()
+            except OSError:
+                pass

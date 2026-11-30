@@ -242,7 +242,7 @@
         item.onclick = () => { closeMenu(); choose({engine: engineId, model: model.slug}); };
         body.append(item);
       }
-      if (!(row?.models || []).length) body.append(h('div', 'pk-eng-menu__wait', '这个引擎还没报上来能用的模型：先登录或者在引擎设置里启用它。'));
+      if (!(row?.models || []).length) body.append(h('div', 'pk-eng-menu__wait', '这个引擎还没报上来能用的模型：先登录或者在引擎设置里启用它。')); body.dispatchEvent(new CustomEvent('pk-eng-upstream', {bubbles: true, detail: {row, rows: state.catalog?.engines || [], go: id => openEngineMenu(anchor, 'models', id)}}));
       position(anchor, node);
       return;
     }
@@ -352,7 +352,7 @@
       seg.onclick = () => { closeMenu(); choose({level: level.id}); };
       levels.append(seg);
     }
-    body.append(levels);
+    if ((catalog.levels || []).length) body.append(levels); if (levels.isConnected) { const below = () => levels.classList.toggle('is-below', body.scrollHeight - body.scrollTop - body.clientHeight > 1); body.addEventListener('scroll', below, {passive: true}); requestAnimationFrame(below); } // 取清单失败时退成 levels: []，别只画一个空标题；B91：贴底时上面还有没滚到的就标 is-below，CSS 在它上沿补「下面还有」渐变
     position(anchor, node);
   }
 
