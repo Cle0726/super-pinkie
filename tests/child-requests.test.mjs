@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createChildRequestProjection} from '../services/mode-architecture/child-requests.mjs';
 import {createPendingRequestStore} from '../services/mode-architecture/pending-requests.mjs';
 import {createThreadEventStore} from '../services/mode-architecture/thread-events.mjs';
+import {createThreadLifecycleTracker} from '../services/mode-architecture/thread-lifecycle.mjs';
 
 function fixture() {
   const events = createThreadEventStore();
@@ -11,7 +12,7 @@ function fixture() {
     {threadId: 'grandchild', parentThreadId: 'child', title: '检查'},
     {threadId: 'other', parentThreadId: 'stranger', title: '无关'}];
   const add = (id, threadId, source = 'exec_approval', extra = {}) => pending.registerPending({id, threadId, source, ...extra});
-  return {events, pending, rows, add, projection: createChildRequestProjection({pendingStore: pending, threads: () => rows})};
+  return {events, pending, rows, add, projection: createChildRequestProjection({pendingStore: pending, threads: () => rows, subscribeLifecycle: events.subscribe})};
 }
 
 test('打开父会话前的多层子孙请求按来源和标题列出，不含父会话或无关线程', () => {
@@ -35,13 +36,13 @@ test('父会话操作落在子线程，重复相同 resolve 幂等，冲突和�
   assert.deepEqual(projection.list('parent'), []);
 });
 
-test('过期请求拒绝处理，线程结束时取消其待处理请求', () => {
+test('expired requests reject resolution; parent can cancel descendants', () => {
   const {add, projection, pending} = fixture();
   add('late', 'child', 'exec_approval', {expiresAt: 90});
   add('stop', 'child', 'user_question'); add('still', 'grandchild');
   assert.throws(() => projection.resolve('parent', 'late', {resolution: 'yes'}), RangeError);
   assert.equal(pending.get('late').state, 'expired');
-  assert.deepEqual(projection.cancelThread('child').map(x => x.id), ['stop']);
+  projection.cancel('parent', 'stop');
   assert.equal(pending.get('stop').state, 'cancelled');
   assert.deepEqual(projection.list('parent').map(x => x.id), ['still']);
   projection.cancel('parent', 'still');
@@ -54,3 +55,36 @@ test('循环关系不会循环遍历，也不会把父线程投影给自己', ()
   add('parent-request', 'parent'); add('child-request', 'child');
   assert.deepEqual(projection.list('parent').map(x => x.id), ['child-request']);
 });
+
+test('normal run end preserves ask_user; interruption cancels the subtree', () => {
+  const {add, projection, pending, events} = fixture();
+  const lifecycle = createThreadLifecycleTracker(events);
+  const unsubscribe = projection.watchThread('child');
+  lifecycle.markRunning('child');
+  add('question', 'child', 'user_question', {payload: {tool: 'ask_user'}});
+  add('nested', 'grandchild', 'user_question');
+  add('outside', 'other');
+  lifecycle.markEnded('child', 'completed');
+  assert.equal(pending.get('question').state, 'pending');
+  assert.deepEqual(projection.list('parent').map(x => x.id), ['question', 'nested']);
+  lifecycle.markQueued('child');
+  lifecycle.markInterrupted('child');
+  assert.equal(pending.get('question').state, 'cancelled');
+  assert.equal(pending.get('nested').state, 'cancelled');
+  assert.equal(pending.get('outside').state, 'pending');
+  assert.throws(() => projection.resolve('parent', 'question', {resolution: 'yes'}), RangeError);
+  unsubscribe();
+});
+
+for (const reason of ['deleted', 'archived']) {
+  test(`explicit ${reason} closes the thread and descendants`, () => {
+    const {add, projection, pending} = fixture();
+    add('question', 'child', 'user_question'); add('nested', 'grandchild'); add('outside', 'other');
+    assert.throws(() => projection.closeThread('child', 'ended'), TypeError);
+    assert.equal(pending.get('question').state, 'pending');
+    assert.deepEqual(projection.closeThread('child', reason).map(x => x.id), ['question', 'nested']);
+    assert.equal(pending.get('outside').state, 'pending');
+    assert.throws(() => projection.resolve('parent', 'nested', {resolution: 'yes'}), RangeError);
+    assert.deepEqual(projection.closeThread('child', reason), []);
+  });
+}
