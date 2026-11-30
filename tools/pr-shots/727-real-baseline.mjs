@@ -31,17 +31,17 @@ try {
         layouts.push(await page.evaluate(() => {
           const box = document.querySelector('.pk-stash'), combo = document.querySelector('.agent-chat__composer-combobox');
           const rect = n => { const r = n.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; };
-          return {fixed: box?.parentElement === combo && combo.firstElementChild === box, box: rect(box), combo: rect(combo),
+          return {fixed: box?.parentElement === combo && combo.firstElementChild === box, box: rect(box), combo: rect(combo), detail: document.querySelector('.pk-perm-chip--stat')?.textContent.trim(),
             footer: [...document.querySelectorAll('.agent-chat__composer-controls > *')].map(n => ({className:n.className, text:n.textContent.trim(), rect:rect(n)}))};
         }));
         assert.deepEqual(pageErrors, []); assert.deepEqual(failedRequests, []);
         captures.push(await page.screenshot({animations:'disabled', caret:'hide', type:'png'}));
+        fs.writeFileSync(path.join(out, `${name}.run${run + 1}.png`), captures[run]);
       } finally { await context.close(); }
     }
-    assert.ok(layouts.every(layout => layout.fixed));
+    assert.ok(layouts.every(layout => layout.fixed && layout.detail === '??'), '1280 ???????');
     assert.deepEqual(layouts[1], layouts[0]); assert.deepEqual(layouts[2], layouts[0]);
     const repeatDiffs = captures.slice(1).map(next => comparePng(captures[0], next, {channelTolerance: 0}).diffPixels);
-    captures.slice(1).forEach((png, n) => fs.writeFileSync(path.join(out, `${name}.run${n + 2}.png`), png));
     const old = fs.readFileSync(path.join(H.REPO_ROOT, 'tests/visual/real-baseline', platform, `${name}.png`));
     const diff = comparePng(captures[0], old, {channelTolerance: 0});
     const a = decodePng(captures[0]), b = decodePng(old);
