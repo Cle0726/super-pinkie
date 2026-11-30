@@ -24,6 +24,18 @@ function measure(selector) {
   return {selector, ink, bg, ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)};
 }
 
+async function settleRow(page, selector) {
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await page.waitForFunction(sel => {
+    const el = document.querySelector(sel);
+    if (!el) return false;
+    const chain = [];
+    for (let n = el; n; n = n.parentElement) chain.push(n);
+    return !chain.some(n => n.getAnimations().some(a => a instanceof CSSTransition && a.playState === 'running'));
+  }, selector, {timeout: 5_000});
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+}
+
 test('Metre normal night sidebar text contrast, including row states and a negative control', async t => {
   let installed, server, browser;
   t.after(async () => { await browser?.close(); await server?.close(); installed?.cleanup(); });
@@ -41,13 +53,13 @@ test('Metre normal night sidebar text contrast, including row states and a negat
     assert.ok(result.ratio >= 4.5, JSON.stringify(result));
   }
   await page.locator('#night-hover').hover();
-  await page.waitForTimeout(300);
+  await settleRow(page, '#night-hover .sidebar-recent-session__name');
   const hovered = await page.evaluate(measure, '#night-hover .sidebar-recent-session__name');
   console.log(JSON.stringify(hovered));
   assert.ok(hovered.ratio >= 4.5, JSON.stringify(hovered));
   for (const id of ['night-active', 'night-child']) {
     await page.locator(`#${id}`).hover();
-    await page.waitForTimeout(300);
+    await settleRow(page, `#${id} .sidebar-recent-session__name`);
     const result = await page.evaluate(measure, `#${id} .sidebar-recent-session__name`);
     console.log(JSON.stringify(result));
     assert.ok(result.ratio >= 4.5, JSON.stringify(result));
@@ -60,7 +72,7 @@ test('Metre normal night sidebar text contrast, including row states and a negat
     return count;
   });
   assert.equal(removed, 2);
-  await page.waitForTimeout(300);
+  await settleRow(page, '#night-normal .sidebar-recent-session__name');
   const bad = await page.evaluate(measure, '#night-normal .sidebar-recent-session__name');
   console.log('negative:', JSON.stringify(bad));
   assert.ok(bad.ratio < 4.5, JSON.stringify(bad));
