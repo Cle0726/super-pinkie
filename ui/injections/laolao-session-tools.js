@@ -886,8 +886,8 @@
   // 不收进工具箱；中文的意思和作用只在悬停时出现。没有悬停的屏幕（触屏、窄窗口）点旁边的小 i 看同样的说明。
   // 后端字段仍是 dispatch / solo，每轮注入【本轮：派发】/【本轮：独做】开头的一句做法；Baton 动手到上限还没派过会被拦（metre-baton.mjs）。
   const BATON = [
-    {value: 'dispatch', label: 'Baton', tip: '指挥棒 · 把活拆开派给其他模式里的轻量模型，Metre 把关、验收、汇报'},
-    {value: 'solo', label: 'Virtuoso', tip: '独奏 · Metre 亲手做完，不开子会话'},
+    {value: 'dispatch', label: 'Baton', tip: '指挥棒 · 指挥分派：把活拆开派给其他模式里的轻量模型，Metre 把关、验收、汇报'},
+    {value: 'solo', label: 'Virtuoso', tip: '独奏 · 一个人奏完：Metre 亲手做完，不开子会话'},
   ];
   function metreSwitch(key, prefs) {
     if (!/^agent:metre:/.test(key || '')) return null;
@@ -915,7 +915,7 @@
       });
       seg.setAttribute('role', 'radio');
       seg.setAttribute('aria-checked', String(item.value === value));
-      seg.dataset.pinkieTooltip = item.tip;
+      seg.dataset.pinkieTooltip = item.tip; seg.title = item.tip; seg.dataset.short = item.value === 'dispatch' ? '指' : '独';
       host.append(seg);
     }
     const info = button('Baton / Virtuoso', 'pinkie-baton__info', () => toast(BATON.map(item => item.label + '：' + item.tip).join('\n')), 'i');
