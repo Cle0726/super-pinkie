@@ -18,7 +18,7 @@ execFileSync('git', ['fetch', '--no-tags', '--depth=1', 'origin', 'main'], {cwd:
 const mainSha = execFileSync('git', ['rev-parse', 'FETCH_HEAD'], {cwd: root, encoding: 'utf8'}).trim();
 execFileSync('git', ['archive', '--format=tar', '-o', archive, mainSha], {cwd: root});
 const main = path.join(temp, 'main'); fs.mkdirSync(main);
-execFileSync('tar', ['-xf', archive, '-C', main]);
+execFileSync('tar', ['-xf', 'main.tar', '-C', 'main'], {cwd: temp});
 const installs = [], servers = []; let browser;
 const lines = [];
 const cases = [
