@@ -39,7 +39,8 @@ try {
         fs.writeFileSync(path.join(out, `${name}.run${run + 1}.png`), captures[run]);
       } finally { await context.close(); }
     }
-    assert.ok(layouts.every(layout => layout.fixed && layout.detail === '??'), '1280 ???????');
+    fs.writeFileSync(path.join(out, `${name}.layouts.json`), JSON.stringify(layouts, null, 2));
+    assert.ok(layouts.every(layout => layout.fixed && layout.detail === '\u8be6\u60c5'), '1280 detail must not collapse');
     assert.deepEqual(layouts[1], layouts[0]); assert.deepEqual(layouts[2], layouts[0]);
     const repeatDiffs = captures.slice(1).map(next => comparePng(captures[0], next, {channelTolerance: 0}).diffPixels);
     const old = fs.readFileSync(path.join(H.REPO_ROOT, 'tests/visual/real-baseline', platform, `${name}.png`));

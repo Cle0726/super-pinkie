@@ -1,6 +1,6 @@
 /* laolao-metre-stash —— T3#2 草稿暂存的样子（laolao-metre-stash.js）。只在 Metre 里；颜色全用 Metre 变量，日夜跟着变量走。
  * 「Rest」和引擎条一样是衬线斜体英文，中文说明在悬停提示里；数字是等宽小字。不加强制覆盖。 */
-html[data-laolao-mode="metre"] .agent-chat__composer-combobox > .pk-stash { position: absolute; right: 44px; bottom: 10px; z-index: 4; width: 32px; height: 32px; } html[data-laolao-mode="metre"] .agent-chat__composer-combobox:has(> .pk-stash) textarea { margin-right: 36px; }
+html[data-laolao-mode="metre"] .agent-chat__composer-combobox > .pk-stash { position: absolute; right: 60px; bottom: 10px; z-index: 4; width: 32px; height: 32px; } html[data-laolao-mode="metre"] .agent-chat__composer-combobox:has(> .pk-stash) textarea { margin-right: 52px; }
 html[data-laolao-mode="metre"] .pk-stash__btn,
 html[data-laolao-mode="metre"] .pk-stash__count {
   display: inline-flex; align-items: center; justify-content: center; height: 32px; border: 0; border-radius: 7px;
