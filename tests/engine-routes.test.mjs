@@ -318,3 +318,18 @@ test('updates preserve pre-existing route data without rewriting its projection'
   routes.set('old', {status: 'running'});
   assert.equal(routes.get('old').items[0].text, 'new message');
 });
+
+
+test('bounded handoff keeps the first task and the newest turns', async t => {
+  const routes = new EngineRoutes(temp(t)), adapters = [];
+  const runtime = new AdapterRoutes({select: selectEngineRoute, routes, resolve: async id => ({id, driver: 'codex', saved: {config: {shadowHomePath: '/accounts/' + id}}}), makeAdapter: () => {const a = new FakeRuntime(); adapters.push(a); return a;}});
+  const {threadId} = await runtime.start({engine: 'one', model: 'm', folder: '/work', text: 'original task'});
+  await runtime.stop(threadId);
+  for (let i = 0; i < 12; i++) runtime.history.append(threadId, 'assistant_final', 'recent-' + i + ' ' + 'word '.repeat(700));
+  await runtime.configure({threadId, engine: 'two', model: 'm'});
+  await runtime.send({threadId, text: 'continue'});
+  const input = adapters[1].calls.find(c => c.start).start.input;
+  assert.match(input, /original task/); assert.match(input, /recent-11/);
+  assert.ok(input.indexOf('recent-11') < 16100);
+  runtime.close();
+});
