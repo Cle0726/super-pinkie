@@ -28,7 +28,6 @@ BASH_BIN = shutil.which("bash") or "/bin/bash"
 
 PLISTBUDDY = "/usr/libexec/PlistBuddy"
 HAS_PLISTBUDDY = sys.platform == "darwin" and os.path.exists(PLISTBUDDY)
-IS_WINDOWS = sys.platform == "win32"
 
 REQUIRED_LAUNCHER_STRINGS = [
     "super-pinkie.material-preview",
@@ -257,27 +256,30 @@ class RebuildLauncherIfNeededBoundaryTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self._call_count(), 1)
 
-    @unittest.skipIf(
-        IS_WINDOWS,
-        "os.chmod cannot set the POSIX executable bit read back by bash's "
-        "own \"-x\" test under Git-Bash/MSYS; production always chmod's the "
-        "real binary through bash itself right before the mv",
-    )
     def test_skips_when_binary_is_fresh_and_has_required_symbols(self):
         self.target_file.write_text(
             "compiled-binary::" + " ".join(REQUIRED_LAUNCHER_STRINGS), encoding="utf-8"
         )
         self.target_file.chmod(0o755)
-        # On Windows/Git-Bash, Python's os.chmod (a Win32 ACL call) does not
-        # reliably set the permission bit that bash's own "-x" test reads
-        # back through the MSYS layer. Production code never hits this gap:
-        # the real binary is always chmod'd by bash itself ("chmod 755
-        # "$temp_binary"" right before the mv). Re-chmod through bash here so
-        # the fixture matches that real precondition on every platform.
-        subprocess.run(
-            [BASH_BIN, "-c", 'chmod 755 "$1"', "--", str(self.target_file)],
-            check=True,
-        )
+        # Production always chmod's the real binary through bash itself
+        # ("chmod 755 "$temp_binary"" right before the mv), so the fixture
+        # does the same here. On Git-Bash/MSYS the executable bit bash's own
+        # "-x" test reads back is not guaranteed visible to another bash
+        # process the instant chmod returns, so poll for it instead of
+        # trusting a single chmod call.
+        chmod_cmd = [BASH_BIN, "-c", 'chmod 755 "$1"', "--", str(self.target_file)]
+        test_cmd = [BASH_BIN, "-c", 'test -x "$1"', "--", str(self.target_file)]
+        deadline = time.monotonic() + 5
+        while True:
+            subprocess.run(chmod_cmd, check=True)
+            if subprocess.run(test_cmd).returncode == 0:
+                break
+            if time.monotonic() >= deadline:
+                self.fail(
+                    "bash's own -x test never observed the executable bit "
+                    f"on {self.target_file} within 5s of chmod"
+                )
+            time.sleep(0.05)
         later = time.time() + 1000
         os.utime(self.target_file, (later, later))
         before_mtime = self.target_file.stat().st_mtime
