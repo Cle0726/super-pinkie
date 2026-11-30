@@ -3,12 +3,22 @@
 // npm openclaw or cle-core) and prints a structured JSON summary of each
 // patch's result (applied / already / failed). Used by K2-4 equivalence checks,
 // super-pinkie CI (cle-core-checks), and cle-core reverse CI (C7).
+//
+// K3-2 (PLAN.md 五、K3): when openclawRoot ships a pinkie-patches.json (a
+// cle-core release that records which patches were migrated into its own
+// source), a patch whose basename and file sha256 both match an entry is
+// already baked into that source and is skipped here (status: 'migrated').
+// A name match with a different sha256 means Pinkie edited the patch after
+// migration, so it is still applied and flagged `pendingSync: true`. No
+// pinkie-patches.json at all (plain OpenClaw, or an older cle-core release)
+// leaves every patch running exactly as before.
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MANIFEST_NAME, parsePinkiePatches, sha256OfFile } from '../cle/patch-sync-table.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -45,6 +55,30 @@ function classifyStatus(exitCode, stdout, stderr) {
   return 'applied';
 }
 
+// Reads <openclawRoot>/pinkie-patches.json if present; returns null when it
+// does not exist (plain OpenClaw target, or a cle-core release predating this
+// manifest). A present-but-malformed manifest throws (parsePinkiePatches),
+// which is intentional: we never silently treat a bad manifest as empty.
+export function loadMigratedPatches(openclawRoot) {
+  const manifestPath = path.join(openclawRoot, MANIFEST_NAME);
+  if (!fs.existsSync(manifestPath)) return null;
+  return parsePinkiePatches(fs.readFileSync(manifestPath, 'utf8'), manifestPath);
+}
+
+// Pure decision for one patch (given as a repo-relative path like
+// 'patch/apply-foo.mjs') against an (optional) migrated-patch map.
+// `repoRoot` defaults to this script's own repo root; tests pass a fixture
+// directory instead so they never touch the real patch/ tree.
+export function decidePatchAction(relPatch, migrated, repoRoot = REPO_ROOT) {
+  if (!migrated) return { action: 'apply' };
+  const patchName = path.basename(relPatch).replace(/\.mjs$/, '');
+  const entry = migrated.get(patchName);
+  if (!entry) return { action: 'apply' };
+  const sha256 = sha256OfFile(path.join(repoRoot, relPatch));
+  if (entry.sha256 === sha256) return { action: 'skip', reason: 'migrated' };
+  return { action: 'apply', reason: 'pending-sync' };
+}
+
 function main() {
   const args = process.argv.slice(2);
   let openclawRoot = process.env.OPENCLAW_ROOT || '';
@@ -66,12 +100,28 @@ function main() {
   const pkg = JSON.parse(fs.readFileSync(path.join(openclawRoot, 'package.json'), 'utf8'));
   const backupRoot = process.env.PINKIE_PATCH_BACKUP_ROOT
     || fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-verify-patch-backups-'));
+  const migrated = loadMigratedPatches(openclawRoot);
   const results = [];
   let failed = 0;
+  let migratedCount = 0;
 
   for (const relPatch of RUNTIME_PATCHES) {
     const absPatch = path.join(REPO_ROOT, relPatch);
     if (!fs.existsSync(absPatch)) continue;
+
+    const decision = decidePatchAction(relPatch, migrated);
+    if (decision.action === 'skip') {
+      migratedCount += 1;
+      results.push({
+        patch: relPatch,
+        exitCode: 0,
+        status: 'migrated',
+        stdout: '',
+        stderr: '',
+      });
+      continue;
+    }
+
     const res = spawnSync(process.execPath, [absPatch], {
       cwd: REPO_ROOT,
       env: {
@@ -86,13 +136,15 @@ function main() {
     const exitCode = res.status ?? 1;
     const status = classifyStatus(exitCode, res.stdout || '', res.stderr || '');
     if (exitCode !== 0) failed += 1;
-    results.push({
+    const entry = {
       patch: relPatch,
       exitCode,
       status,
       stdout: (res.stdout || '').trim().slice(0, 300),
       stderr: (res.stderr || '').trim().slice(0, 300),
-    });
+    };
+    if (decision.reason === 'pending-sync') entry.pendingSync = true;
+    results.push(entry);
   }
 
   const report = {
@@ -101,6 +153,7 @@ function main() {
     packageVersion: pkg.version,
     total: results.length,
     failed,
+    migrated: migratedCount,
     results,
   };
 
@@ -113,4 +166,13 @@ function main() {
   if (failed > 0) process.exit(1);
 }
 
-main();
+function isDirectRun() {
+  if (!process.argv[1]) return false;
+  try {
+    return fs.realpathSync(path.resolve(process.argv[1])) === fs.realpathSync(__filename);
+  } catch {
+    return false;
+  }
+}
+
+if (isDirectRun()) main();
