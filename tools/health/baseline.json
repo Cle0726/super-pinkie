@@ -1316,7 +1316,7 @@
     "ui/injections/laolao-metre-board.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 435,
+      "lines": 362,
       "mutationObserverRefs": 0,
       "mutationObservers": 1,
       "observeUnclear": 0,
