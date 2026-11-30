@@ -448,7 +448,7 @@
         if (!items.length) return;
         event.preventDefault(); selected = (selected + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
         paint(); results.children[selected]?.scrollIntoView({block: 'nearest'});
-      } else if (event.key === 'Enter' && event.target === input && items.length) { event.preventDefault(); open(items[selected]); }
+      } else if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229 && event.target === input && items.length) { event.preventDefault(); open(items[selected]); }
     };
     input.focus();
   }
@@ -872,7 +872,7 @@
         limit += 30; signature = ''; render(section, api);
       }));
     }
-    if(old)old.replaceWith(groups);else host.append(groups);
+    if (api.mode === 'metre') window.PinkieMetreList?.decorate(groups, [...rows, ...(cached?.dispatched || [])], api); if(old)old.replaceWith(groups);else host.append(groups);   // Metre：一层分组、状态记号、相对时间、悬停小键（laolao-metre-list.js）
     updateSelection();
     ensureVisibleTitles(groups, rows, api);
     if (!archived) readCurrent(rows, api);
