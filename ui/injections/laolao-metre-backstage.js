@@ -1,22 +1,4 @@
-/* laolao-metre-backstage —— Metre 的「后台」状态带（11-24 第二版：协调者验收打回后重做位置、宽度、对比度）。
- * 用户反复遇到「页面和后台不同步」：这条窄带让人一眼看出后台真实在干什么。
- *
- *   [后台] [■ 网关 连着] [■ 本轮 后台空闲 · 页面停着] [■ 排队 0] [■ 引擎 4 · 1 在跑 · 1 等你 ▴]
- *
- * 位置：对话页输入框（连下面 Metre / 模型那一排）正下方的那一条，离窗口下沿 8px——输入框那一栏往上让出这一条，对话滚不到，所以它不压任何东西；
- *   宽度永远等于输入框的宽度，每一格的宽度按这一格所有可能的字里最长的那个定死，状态怎么变，带子和每一格都不动。
- *   首页（还没开始对话）不出现；窄窗口的总谱浮层打开时输入框和带子都让给浮层，浮层铺到窗口底。
- * 两档：输入框够宽时说全（「本轮 后台在跑 · 页面停着」「引擎 4 · 1 在跑 · 1 等你」）；不够宽收成短的（「本轮 在跑」「引擎 4」），
- *   完整的话在每一格的悬停提示里。永远一行、不截断、不换行。引擎声部多了只给总数和要紧的两项，点「引擎」那一格才弹出明细。
- * 数据一律来自后台已有的事件和接口，页面不自己猜：
- *   网关   laolao-run-status 读原生网关仓库得到的连接状态（state.conn）——总谱（laolao-metre-board-data）也读同一份，两边说法一致
- *   本轮   后台：pinkie.run.status（run-status 问的那份）；页面：原生聊天面板的 chatRunId / chatSending / chatStream。
- *          两个方向（后台在跑页面停着 / 页面在等后台空闲）不一致超过 3 秒都显示「不同步」和「同步」键：重新问后台；后台已经停了就清掉页面残留的「在跑」；
- *          再重拉 chat.history 对齐。对上以后（点了同步、或者页面自己被清掉）说 2 秒「已和后台对齐」再回常态
- *   排队   原生面板的 chatQueue 条数
- *   引擎   pinkie.engines.status（开 / 关）+ 总谱数据里外部引擎的声部（在跑 / 等你 / 交回 / 失败）
- * 刷新挂在已有的事件上：run-status 画状态条时发的 pinkie:run-view、总谱数据回来的 pinkie:metre-board-data、换会话、换模式、窗口大小；
- *   两边对不上、或者正在说「已对齐」时，半秒后再看一次（一次性的 setTimeout，对上了、说完了就停）。不加循环定时器、不加观察器。只在 Metre 出现。 */
+/* Metre 后台状态：连接、页面同步、排队和外部引擎均读取现有事件与接口。 */
 (() => {
   'use strict';
   if (document.querySelector('.pk-metre-backstage')) return;
@@ -65,6 +47,20 @@
     const cells = [{id: 'gw', ...gw}, {id: 'run', ...run}, {id: 'queue', ...q}, {id: 'eng', ...eng}];
     for (const c of cells) c.title = c.full;
     return {cells, unsynced, voices};
+  }
+  // 摘要只取最高优先级；连接未知时不能冒充正常。
+  function summary({conn, cells, unsynced, voices}) {
+    const gw = cells.find((c) => c.id === 'gw'), queue = cells.find((c) => c.id === 'queue');
+    if (conn?.online === false) return {tone: gw.tone, text: gw.short};
+    if (unsynced) return {tone: 'fail', text: '不同步 · 同步'};
+    for (const [tone, label] of [['fail', '失败'], ['wait', '等你']]) {
+      const count = voices.filter((v) => v.tone === tone).length;
+      if (count) return {tone, text: `引擎 ${count} ${label}`};
+    }
+    if (queue.tone === 'wait') return {tone: 'wait', text: queue.short};
+    const running = voices.filter((v) => v.tone === 'run').length;
+    if (running) return {tone: 'run', text: `引擎 ${running} 在跑`};
+    return {tone: conn?.online ? 'ok' : 'off', text: ''};
   }
   // 每一格可能出现的所有字（量宽度用：每一格按最长的那个定死，状态变了带子不动）
   const VARIANTS = {
@@ -219,5 +215,5 @@
   window.addEventListener('resize', () => { if (band) render(true); });
   for (const name of ['pinkie:metre-board-open', 'pinkie:metre-board-closed']) window.addEventListener(name, () => render(true));   // 总谱开 / 关（laolao-metre-board.js 发）
   document.fonts?.ready?.then(() => { widths = null; sig = ''; if (band) render(); });
-  window.PinkieMetreBackstage = Object.freeze({describe, voiceState, render: () => render(true), tierWidths: () => { widths ||= measure(); return {full: tierWidth('full'), short: tierWidth('short')}; }});   // tierWidths 给测试：两档各要多宽
+  window.PinkieMetreBackstage = Object.freeze({describe, summary, voiceState, render: () => render(true), tierWidths: () => { widths ||= measure(); return {full: tierWidth('full'), short: tierWidth('short')}; }});   // tierWidths 给测试：两档各要多宽
 })();
