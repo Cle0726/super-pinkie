@@ -1,11 +1,13 @@
 // K8-1 P7: project pending requests from a thread's descendants without copying state.
 // Relationships are supplied by the caller as {threadId, parentThreadId, title} records.
-// The caller must invoke cancelThread when a thread actually ends or is stopped.
-export function createChildRequestProjection({pendingStore, threads} = {}) {
+// Inject thread-events.subscribe and call watchThread for each thread when it is registered.
+// A normal run ending does not close the thread; deletion/archive uses closeThread explicitly.
+export function createChildRequestProjection({pendingStore, threads, subscribeLifecycle} = {}) {
   if (!pendingStore || ['listPending', 'get', 'resolve', 'cancel', 'sweepExpired'].some(key => typeof pendingStore[key] !== 'function')) {
     throw new TypeError('pendingStore must implement the P4 request store interface');
   }
   if (typeof threads !== 'function') throw new TypeError('threads must be a function');
+  if (typeof subscribeLifecycle !== 'function') throw new TypeError('subscribeLifecycle must be a function');
   const nonempty = (value, name) => {
     if (typeof value !== 'string' || !value) throw new TypeError(`${name} must be a non-empty string`);
   };
@@ -45,10 +47,24 @@ export function createChildRequestProjection({pendingStore, threads} = {}) {
         JSON.stringify(current.resolution) === JSON.stringify(options.resolution ?? null)) return current;
     return pendingStore[operation](requestId, options);
   }
-  function cancelThread(threadId, at) {
+  function cancelSubtree(threadId, at) {
     nonempty(threadId, 'threadId');
-    return pendingStore.listPending(threadId, at).map(item => pendingStore.cancel(item.id, {at}));
+    return [threadId, ...descendants(threadId).map(row => row.threadId)]
+      .flatMap(id => pendingStore.listPending(id, at).map(item => pendingStore.cancel(item.id, {at})));
+  }
+  function closeThread(threadId, reason, at) {
+    if (!['deleted', 'archived'].includes(reason)) throw new TypeError('reason must be deleted or archived');
+    return cancelSubtree(threadId, at);
+  }
+  function watchThread(threadId) {
+    nonempty(threadId, 'threadId');
+    // Subscriptions are per-thread; the returned unsubscribe is owned by the caller.
+    return subscribeLifecycle(threadId, event => {
+      if (event.threadId === threadId && event.kind === 'lifecycle' && event.payload?.state === 'interrupted') {
+        cancelSubtree(threadId);
+      }
+    });
   }
   return Object.freeze({list, resolve: (parent, id, options) => transition(parent, id, 'resolve', options),
-    cancel: (parent, id, options) => transition(parent, id, 'cancel', options), cancelThread});
+    cancel: (parent, id, options) => transition(parent, id, 'cancel', options), closeThread, watchThread});
 }
