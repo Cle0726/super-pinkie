@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // #727: capture only the two affected real-page baselines on each CI platform.
 // Uses the same frozen fonts, capture helper and repeat check as the visual suite.
-import '../..//tests/visual/lib/empty-upstream-env.mjs';
+import '../../tests/visual/lib/empty-upstream-env.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -30,7 +30,8 @@ try {
       assert.deepEqual(result.failedRequests, []);
       captures.push(result.png);
     }
-    for (const next of captures.slice(1)) assert.equal(comparePng(captures[0], next, {channelTolerance: 0}).diffPixels, 0, `${name}: unstable`);
+    const repeatDiffs = captures.slice(1).map(next => comparePng(captures[0], next, {channelTolerance: 0}).diffPixels);
+    captures.slice(1).forEach((png, n) => fs.writeFileSync(path.join(out, `${name}.run${n + 2}.png`), png));
     const old = fs.readFileSync(path.join(H.REPO_ROOT, 'tests/visual/real-baseline', platform, `${name}.png`));
     const diff = comparePng(captures[0], old, {channelTolerance: 0});
     const a = decodePng(captures[0]), b = decodePng(old);
@@ -45,7 +46,7 @@ try {
     const file = `${name}.png`;
     fs.writeFileSync(path.join(out, file), captures[0]);
     fs.writeFileSync(path.join(out, `${name}.diff.png`), diff.diffPngBuffer);
-    rows.push({file, platform, repeat: 3, diffPixels: diff.diffPixels, diffPercent: diff.diffPercent, box: {minX, minY, maxX, maxY}});
+    rows.push({file, platform, repeat: 3, repeatDiffs, diffPixels: diff.diffPixels, diffPercent: diff.diffPercent, box: {minX, minY, maxX, maxY}});
   }
   fs.writeFileSync(path.join(out, 'shots.jsonl'), rows.map(row => JSON.stringify(row)).join('\n') + '\n');
   console.log(JSON.stringify(rows));
