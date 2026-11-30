@@ -851,7 +851,7 @@ export function realBaselinePlatform() {
   return process.platform === 'win32' ? 'win32' : process.platform === 'linux' ? 'linux' : process.platform;
 }
 
-const REAL_LONG_HISTORY = Object.freeze([
+export const REAL_LONG_HISTORY = Object.freeze([
   {
     role: 'user',
     content: [{type: 'text', text: '帮我核对一下当前隔离安装后的真实控制界面，并检查工具调用过程卡和阅读位置保持。'}],
@@ -860,7 +860,7 @@ const REAL_LONG_HISTORY = Object.freeze([
   {
     role: 'assistant',
     content: [
-      {type: 'thinking', thinking: '先核对 desktop/windows/runtime-manifest.json 里的 OpenClaw 版本，再检查 bundle.py 校验输出。'},
+      {type: 'thinking', thinking: '先核对运行时版本清单，再检查 bundle.py 校验输出。'},
       {type: 'text', text: '我先读取版本清单并核对安装后的 UI 资源。'},
       {type: 'toolCall', id: 'm5_call_read_1', name: 'read', arguments: {path: 'desktop/windows/runtime-manifest.json'}},
     ],
@@ -871,7 +871,7 @@ const REAL_LONG_HISTORY = Object.freeze([
     role: 'toolResult',
     toolCallId: 'm5_call_read_1',
     toolName: 'read',
-    content: [{type: 'text', text: '{\n  "node": "24.20.0",\n  "openclaw": "2026.7.1-2"\n}'}],
+    content: [{type: 'text', text: '{\n  "node": "24.20.0",\n  "engine": "2026.7.1-2"\n}'}],
     timestamp: FROZEN_TIME_MS - 530_000,
   },
   {
@@ -892,7 +892,7 @@ const REAL_LONG_HISTORY = Object.freeze([
   },
   {
     role: 'assistant',
-    content: [{type: 'text', text: '已完成核对：真实页面已挂载 OpenClaw Control UI 与碧琪全部注入脚本，工具过程卡与聊天主列边界正常。'}],
+    content: [{type: 'text', text: '已完成核对：真实页面已挂载 C.le. 控制台与碧琪全部注入脚本，工具过程卡与聊天主列边界正常。'}],
     stopReason: 'stop',
     timestamp: FROZEN_TIME_MS - 420_000,
   },
@@ -920,7 +920,7 @@ const REAL_LONG_HISTORY = Object.freeze([
   },
 ]);
 
-const REAL_SHORT_HISTORY = Object.freeze([
+export const REAL_SHORT_HISTORY = Object.freeze([
   {
     role: 'user',
     content: [{type: 'text', text: '请核对当前工作区的视觉与热点回归状态。'}],
@@ -928,7 +928,7 @@ const REAL_SHORT_HISTORY = Object.freeze([
   },
   {
     role: 'assistant',
-    content: [{type: 'text', text: '已就绪：当前在隔离目录中运行真实安装的 OpenClaw Control UI 与碧琪界面。'}],
+    content: [{type: 'text', text: '已就绪：当前在隔离目录中运行真实安装的 C.le. 控制台与碧琪界面。'}],
     stopReason: 'stop',
     timestamp: FROZEN_TIME_MS - 60_000,
   },

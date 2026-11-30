@@ -100,10 +100,11 @@ class StaticExitCodeAuditTest(unittest.TestCase):
     def test_apply_theme_runtime_patch_failures_are_logged_not_fatal(self):
         # Optional UI runtime patches (apply-*.mjs) must not take down the
         # whole skin-apply if one of them fails - downgrading to a warning
-        # is intentional, not a missed check.
+        # is intentional, not a missed check. P201 moved the call+warning
+        # into Invoke-RuntimePatch, where the patch path is $PatchFile.
         source = _read(APPLY_THEME)
         self.assertIn("runtime patch failed", source)
-        self.assertIn('Write-Warning "runtime patch failed: $runtimePatch exit $LASTEXITCODE"', source)
+        self.assertIn('Write-Warning "runtime patch failed: $PatchFile exit $LASTEXITCODE"', source)
 
     def test_register_bundled_watchdog_action_is_an_isolated_subprocess(self):
         source = _read(WATCHDOG_COMMAND)

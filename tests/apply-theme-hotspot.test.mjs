@@ -172,12 +172,14 @@ test('apply-theme.ps1 跳过补丁时仍装皮肤，正常路径在补丁之后�
   assert.equal(psLoop.slice(0, skipAt).indexOf('$runtimePatch'), -1, '跳过分支之前不应运行补丁');
 });
 
-test('apply-theme.ps1 补丁失败按退出码告警，不再被吞掉（689c8980）', () => {
+test('apply-theme.ps1 补丁失败按退出码告警，不再被吞掉（689c8980 / P201 移进 Invoke-RuntimePatch）', () => {
   const body = between(psLoop, 'foreach ($runtimePatch in $runtimePatches) {', '} finally {');
-  assert.doesNotMatch(body, /Out-Null/, '补丁输出被丢进 Out-Null');
-  assert.doesNotMatch(body, /catch\s*\{\s*\}/, '补丁失败被空 catch 吞掉');
-  assert.match(body, /& \$node\.Source \$runtimePatch/);
-  assert.match(body, /if \(\$LASTEXITCODE -ne 0\)\s*\{\s*Write-Warning "[^"]*\$runtimePatch[^"]*\$LASTEXITCODE/, '补丁失败要带补丁名和退出码告警');
+  assert.match(body, /Invoke-RuntimePatch \$node\.Source \$runtimePatch/, '循环不再调用 Invoke-RuntimePatch');
+  const fn = between(ps1, 'function Invoke-RuntimePatch {', '\nfunction Apply-UISkin');
+  assert.doesNotMatch(fn, /Out-Null/, '补丁输出被丢进 Out-Null');
+  assert.doesNotMatch(fn, /catch\s*\{\s*\}/, '补丁失败被空 catch 吞掉');
+  assert.match(fn, /& \$NodePath \$PatchFile/);
+  assert.match(fn, /if \(\$LASTEXITCODE -ne 0\)\s*\{\s*Write-Warning "[^"]*\$PatchFile[^"]*\$LASTEXITCODE/, '补丁失败要带补丁名和退出码告警');
 });
 
 /* ── macOS：启动器新旧探测串（e413e182） ─────────────────────────────────── */
