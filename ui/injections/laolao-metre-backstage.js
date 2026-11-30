@@ -62,7 +62,7 @@
     if (running) return {tone: 'run', text: `引擎 ${running} 在跑`};
     return {tone: conn?.online ? 'ok' : 'off', text: ''};
   }
-  const chip = (c) => `<div class="pk-bs__seg" data-tone="${c.tone}" title="${esc(c.title)}"><i aria-hidden="true"></i><span>${esc(c.full)}</span>${c.sync ? `<button type="button" class="pk-bs__sync"${syncing ? ' disabled' : ''}>${syncing ? '\u540c\u6b65\u4e2d' : '\u540c\u6b65'}</button>` : ''}</div>`;
+  const chip = (c) => `<div class="pk-bs__seg" data-seg="${c.id}" data-tone="${c.tone}" title="${esc(c.title)}"><i aria-hidden="true"></i><span>${esc(c.full)}</span>${c.sync ? `<button type="button" class="pk-bs__sync"${syncing ? ' disabled' : ''}>${syncing ? '\u540c\u6b65\u4e2d' : '\u540c\u6b65'}</button>` : ''}</div>`;
   let band = null, sig = '', since = 0, lastPair = '', engines = null, enginesAt = 0, syncing = false, known = null, knownFor = '', askedAt = 0;
   let view = null, pop = null, recheck = 0, alignedUntil = 0, shownUnsync = false;
   function build() {
@@ -124,7 +124,7 @@
   function closePop() { pop?.remove(); pop = null; band?.setAttribute('aria-expanded', 'false'); }
   function fillPop() {
     if (!band?.isConnected || !view) { closePop(); return; }
-    pop.innerHTML = view.cells.map(chip).join('');
+    pop.innerHTML = view.cells.map(chip).join('') + view.voices.map((v) => `<div class="pk-bs__seg" data-tone="${v.tone === 'done' ? 'ok' : v.tone}"><i aria-hidden="true"></i><span>${esc(v.name)} ${VOICE[v.tone]}</span></div>`).join('');
     const r = band.getBoundingClientRect(), w = pop.getBoundingClientRect().width;
     Object.assign(pop.style, {left: Math.round(Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8))) + 'px', bottom: Math.round(window.innerHeight - r.top + 6) + 'px'});
   }

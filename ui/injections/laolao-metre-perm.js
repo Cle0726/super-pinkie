@@ -380,12 +380,6 @@
     if (q) parts.push(`额度 ${q.remaining}%`);
     return {text: parts.join(' · ') || '详情', tone: q && q.remaining <= 10 ? 'danger' : q && q.remaining <= 25 ? 'warn' : ''};
   }
-  // 按键行的宽度预算：输入框下这一行还有原生的模型键、碧琪的 Baton / Virtuoso 键（1280 宽真页面上 Metre 键和模型键之间只剩约 50px）。
-  // 本批的键不许把原生的键挤到下一行、让输入框往上跳。放不下时（协调者 11-25 06:03）先截原生模型名（省略号，模型键 title 给全名，
-  // 名字最少留 8 个英文字符宽），再一步步收拢本批的键：
-  //   0 全露 → 1 状态键只留「详情」→ 2 只留「详情」一个键（放手程度、先出方案、照这个方案做挪进会话详情）→ 3 只留「⋯」。
-  // 「⋯」任何宽度都不藏、不移出排版，鼠标点得到。每一档都先试模型名全长、再一点点截短，取放得下的最长那个；宽度够了下次重量自动展开。
-  // 「放不下」= 输入框变高（换行了），或者有键被浮在框角上的发送 / 麦克风键盖住（mac1 任务 28：320 宽「详情」被麦克风盖住）。
   let sig = '';
   function openMore(btn) {
     if (menu?.classList.contains('pk-perm-pop--more')) { closeMenu(); return; }
@@ -394,7 +388,7 @@
     const detail = el('button', 'pk-perm-pop__item', '\u4f1a\u8bdd\u8be6\u60c5 / \u6743\u9650\u4e0e\u989d\u5ea6'); detail.type = 'button'; detail.setAttribute('role', 'menuitem');
     detail.onclick = () => openDetail(btn);
     const star = el('button', 'pk-perm-pop__item', '\u2726 \u6781\u81f4\u601d\u8003'); star.type = 'button'; star.setAttribute('role', 'menuitem');
-    star.onclick = () => { const target = document.querySelector('.agent-chat__composer-actions .laolao-deep-think-btn'); closeMenu(); target?.click(); };
+    star.onclick = () => { const target = document.querySelector('.agent-chat__composer-actions .laolao-deep-think-btn'); closeMenu(); target?.click(); const pop = document.querySelector('.laolao-deep-think-menu'); if (pop) { const a = btn.getBoundingClientRect(), r = pop.getBoundingClientRect(); pop.style.left = Math.max(10, Math.min(a.right - r.width, innerWidth - r.width - 10)) + 'px'; pop.style.top = Math.max(10, a.top - r.height - 8) + 'px'; } };
     menu.append(detail, star); btn.setAttribute('aria-expanded', 'true'); place(menu, btn); detail.focus();
   }
   function fit() {}
@@ -405,7 +399,8 @@
     if (!controls || !isMetre()) { old?.remove(); sig = ''; return; }
     const quota = state.quota?.remaining;
     const tone = quota != null && quota <= 10 ? 'danger' : quota != null && quota <= 25 ? 'warn' : '';
-    if (!force && old && sig === tone) return;
+    if (old && sig === tone) return;
+    if (old && menu) closeMenu();
     sig = tone;
     const box = el('span', 'pk-perm-chips');
     const stat = chip('pk-perm-chip--stat', '\u22ef', '\u66f4\u591a\u64cd\u4f5c', openMore);
