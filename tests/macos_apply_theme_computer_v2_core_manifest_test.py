@@ -51,12 +51,14 @@ def _openclaw_root_block():
 
 
 def _apply_computer_v2_guard_block():
-    """The lone `if ! ...; then echo warning; fi` around apply-computer-v2.mjs."""
+    """`run_runtime_patch` helper + the lone `if ! ...; then echo warning; fi` around apply-computer-v2.mjs."""
     text = _script_text()
-    marker = 'if ! OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-computer-v2.mjs"; then'
+    fn_start = text.index("run_runtime_patch() {\n")
+    fn_end = text.index("\n}\n", fn_start) + len("\n}\n")
+    marker = 'if ! run_runtime_patch "$REPO_ROOT/patch/apply-computer-v2.mjs"; then'
     start = text.index(marker)
     end = text.index("\n    fi\n", start) + len("\n    fi\n")
-    return text[start:end]
+    return text[fn_start:fn_end] + "\n" + text[start:end]
 
 
 class _TempHomeMixin:
@@ -101,7 +103,15 @@ class ApplyComputerV2SwallowedErrorBoundaryTest(_TempHomeMixin, unittest.TestCas
 
     def _write_context_node_stub(self, exit_code):
         node_stub = self.root / "context_node_stub.sh"
-        node_stub.write_text(f"#!/bin/bash\nexit {exit_code}\n", encoding="utf-8")
+        node_stub.write_text(
+            "#!/bin/bash\n"
+            'if [[ "${2:-}" == "--check-skip" ]]; then\n'
+            '  echo "apply"\n'
+            "  exit 0\n"
+            "fi\n"
+            f"exit {exit_code}\n",
+            encoding="utf-8",
+        )
         node_stub.chmod(0o755)
         return node_stub
 
