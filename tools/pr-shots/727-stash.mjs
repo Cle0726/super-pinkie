@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // #727：真页面拍 Metre 草稿暂存，CI 上运行，不连接正式网关。
-// 1440 / 820 × 日 / 夜：空输入、可暂存、菜单、输入非空禁止取回、取回、满额和存储损坏。
+// 1440 / 820 × 日 / 夜：空输入、可暂存、菜单、输入非空禁止取回、取回、满额、存储损坏及写入失败。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -79,6 +79,15 @@ async function cell(theme, width, height) {
     });
     s = await shot(page, 'storage-error', theme, width);
     check(s.disabled && s.notice.includes('不可用') && s.draft === '准备整理发布检查的草稿', '存储损坏时没有保留输入');
+    await page.evaluate(() => {
+      const p = document.querySelector('.chat-main')?.closest('openclaw-chat-pane') || document.querySelector('openclaw-chat-pane');
+      localStorage.removeItem('pinkie.metreStash.v1:' + p.state.sessionKey);
+      window.Pinkie.metreStash.paint();
+      Storage.prototype.setItem = () => { throw new Error('模拟存储空间不足'); };
+    });
+    await page.locator('.pk-stash__btn').click();
+    s = await shot(page, 'write-error', theme, width);
+    check(s.notice.includes('不可用') && s.draft === '准备整理发布检查的草稿', '写入失败时没有提示并保留输入');
     report.push({theme, width, pageErrors});
   } catch (error) {
     errors.push(`${theme} ${width}: ${error.message}`);
