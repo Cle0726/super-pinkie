@@ -259,6 +259,7 @@ test('the score shows an external job as a voice: engine · model, what it is do
       model: 'claude-haiku-5-5', modelName: 'Claude Haiku 5.5', createdAt: 1000, engineSince: 1000, started: true, initiation: 'in_scope'}}),
     state: () => ({}), familyRows: async () => new Map(), busy: key => key === JOB, externalDoing: () => '改 hello.md',
     metreLimits: () => ({maxRunning: 8, requestCap: 24}), turns: new Map(),
+    access: {rpc: async () => ({requests: []})},
   };
   const board = new MetreBoard({root, lineage, now: () => 5000});
   const view = await board.board(PARENT);

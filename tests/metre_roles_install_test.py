@@ -40,6 +40,7 @@ const lineage = {
     metreRoleSource: 'user', metreRoleName: '调研内测', model: 'fake-model'}}),
   state: () => ({}), familyRows: async () => new Map(), busy: () => false,
   metreLimits: () => ({maxRunning: 8, requestCap: 24}),
+  access: {rpc: async () => ({requests: []})},
 };
 const board = new MetreBoard({root: process.env.PINKIE_STATE_ROOT, lineage});
 const result = await board.board(parent);
