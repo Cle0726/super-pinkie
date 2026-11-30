@@ -232,7 +232,8 @@ test('switching adapters sends a bounded labeled history and missing history int
   await runtime.send({threadId, text: 'continue'});
   const input = adapters[1].calls.find(c => c.start).start.input;
   assert.match(input, /\u63a5\u624b\u524d\u6458\u5f55/); assert.match(input, /first task/); assert.match(input, /first answer/); assert.match(input, /continue/);
-  await runtime.stop(threadId);
+  adapters[1].emit({kind: 'turn.terminal', turnId: routes.get(threadId).turnId, status: 'completed'});
+  await flush();
   runtime.history.remove(threadId);
   await assert.rejects(runtime.configure({threadId, engine: 'three', model: 'm'}), /\u5386\u53f2/);
   assert.equal(routes.get(threadId).status, 'interrupted');
@@ -288,5 +289,20 @@ test('terminal completion writes final reply and ignores command output', async 
   assert.deepEqual(runtime.history.read(threadId).map(r => r.text), ['task', 'final answer']);
   assert.deepEqual(runtime.events.replayAfter(threadId).events.map(e => e.kind), ['message.user', 'message.assistant_final']);
   assert.doesNotMatch(fs.readFileSync(routes.file, 'utf8'), /private-tool-output/);
+  runtime.close();
+});
+
+
+test('handoff terminal failure interrupts and restores the original provider session', async t => {
+  const routes = new EngineRoutes(temp(t)), adapters = [];
+  const runtime = new AdapterRoutes({select: selectEngineRoute, routes, resolve: async id => ({id, driver: 'codex', saved: {config: {shadowHomePath: '/accounts/' + id}}}), makeAdapter: () => {const a = new FakeRuntime(); adapters.push(a); return a;}});
+  const {threadId} = await runtime.start({engine: 'one', model: 'm', folder: '/work', text: 'task'});
+  adapters[0].emit({kind: 'turn.terminal', turnId: routes.get(threadId).turnId, status: 'completed'}); await flush();
+  await runtime.configure({threadId, engine: 'two', model: 'm'});
+  await runtime.send({threadId, text: 'continue'});
+  adapters[1].emit({kind: 'turn.terminal', turnId: routes.get(threadId).turnId, status: 'failed'}); await flush();
+  assert.equal(routes.get(threadId).engine, 'one');
+  assert.equal(routes.get(threadId).status, 'interrupted');
+  assert.equal(routes.get(threadId).providerThreadId, 'external-id');
   runtime.close();
 });
