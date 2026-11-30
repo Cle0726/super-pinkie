@@ -85,14 +85,64 @@ const footerState = (page) => page.evaluate(() => {
   return {left: visible.length ? Math.min(...visible.map((b) => b.x)) : null, count: visible.length, all: buttons.length, ts: ts ? shown(ts) : null};
 });
 
+// 等选中元素（及祖先 / 子孙）上还在跑的 CSS 过渡和有限次 CSS 动画放完，再等两帧确保重绘落地，替代固定死等。
+// 做法同 archive-undo-dodge-real.test.mjs 的 settle()：过滤掉无限循环动画（猫 / 加载圈等），
+// 5s 仍未停稳时打出卡住的元素与属性、仅 finish 目标区域上的有限动效后再确认，最终仍由原有断言判断。
+const runningMotion = (sels) => {
+  const keys = sels.flatMap((s) => [...document.querySelectorAll(s)]);
+  return document.getAnimations().filter((a) => {
+    if (a.playState !== 'running') return false;
+    if (a instanceof CSSTransition) return true;
+    return typeof CSSAnimation !== 'undefined' && a instanceof CSSAnimation && Number.isFinite(a.effect?.getTiming?.().iterations);
+  }).map((a) => {
+    const el = a.effect?.target;
+    const near = Boolean(el && typeof el.contains === 'function' && keys.some((k) => k === el || k.contains(el) || el.contains(k)));
+    const cls = el && typeof el.className === 'string' && el.className.trim() ? `.${el.className.trim().split(/\s+/).slice(0, 2).join('.')}` : '';
+    return {near, el: el ? `${el.tagName.toLowerCase()}${cls}${a.effect?.pseudoElement || ''}` : null, prop: a.transitionProperty || a.animationName || null};
+  });
+};
+const nextFrames = (page, count = 2) => page.evaluate((n) => new Promise((resolve) => {
+  const step = (left) => (left <= 0 ? resolve() : requestAnimationFrame(() => step(left - 1)));
+  step(n);
+}), count);
+async function settle(page, sels, label) {
+  const quiet = `(${runningMotion})(${JSON.stringify(sels)}).every((r) => !r.near)`;
+  // 先等 1 帧让刚触发的 :hover / CSSOM 样式变更落进 getAnimations()，再等过渡 / 动画全部停稳。
+  await nextFrames(page, 1);
+  if (await page.waitForFunction(quiet, null, {timeout: 5_000}).then(() => true, () => false)) {
+    await nextFrames(page, 2);
+    return;
+  }
+  console.log(`ℹ ${label}: 5s 后过渡仍在跑，finish 后再量 ${JSON.stringify(await page.evaluate(runningMotion, sels))}`);
+  await page.evaluate((targetSels) => {
+    const keys = targetSels.flatMap((s) => [...document.querySelectorAll(s)]);
+    for (const a of document.getAnimations()) {
+      if (a.playState !== 'running') continue;
+      const finite = a instanceof CSSTransition || (typeof CSSAnimation !== 'undefined' && a instanceof CSSAnimation && Number.isFinite(a.effect?.getTiming?.().iterations));
+      if (!finite) continue;
+      const el = a.effect?.target;
+      if (el && typeof el.contains === 'function' && keys.some((k) => k === el || k.contains(el) || el.contains(k))) a.finish();
+    }
+  }, sels);
+  if (await page.waitForFunction(quiet, null, {timeout: 2_000}).then(() => true, () => false)) {
+    await nextFrames(page, 2);
+    return;
+  }
+  console.log(`ℹ ${label}: finish 后过渡又起来了 ${JSON.stringify(await page.evaluate(runningMotion, sels))}`);
+}
+
 async function hoverCite(page) {
   await page.mouse.move(2, 2);
   // 指针移开后上一张引用卡要先收掉（pointerout 里同步删卡），再去悬停，免得 waitForSelector 直接命中旧卡。
   await page.waitForFunction(() => !document.querySelector('.pk-mcite-card'), null, {timeout: 5_000});
   await page.locator('.chat-group.assistant .pinkie-cite').first().hover();
   await page.waitForSelector('.pk-mcite-card', {timeout: 5_000});
-  // 保留死等：接下来截图读像素，要等卡片入场动画（140ms）和角标悬停底色过渡（120ms）放完，没有可等的 DOM 状态。
-  await page.waitForTimeout(300);
+  // 等卡片入场动画（pk-mcite-in，140ms）与角标悬停底色过渡（120ms）放完并重绘后再截图读像素。
+  await page.waitForFunction(() => {
+    const c = document.querySelector('.pk-mcite-card');
+    return Boolean(c && getComputedStyle(c).opacity === '1' && getComputedStyle(c).transform === 'none');
+  }, null, {timeout: 5_000}).catch(() => {});
+  await settle(page, ['.pk-mcite-card', '.pinkie-cite[aria-describedby]'], 'hoverCite');
 }
 
 describe('真浏览器（server / browser 全文件复用一次）', () => {
@@ -157,14 +207,14 @@ describe('真浏览器（server / browser 全文件复用一次）', () => {
 
           // 反例 1：卡片加回 role=tooltip（旧样子），标题必须看不见
           await page.evaluate(() => document.querySelector('.pk-mcite-card').setAttribute('role', 'tooltip'));
-          // 保留死等：改属性后要等皮肤的字色 / 底色过渡放完再截图读像素，没有可等的 DOM 状态。
-          await page.waitForTimeout(100);
+          // 改属性后触发皮肤的底色 / 字色 / 边框过渡，等卡片过渡放完并重绘后再截图读像素。
+          await settle(page, ['.pk-mcite-card'], 'counter-example 1');
           const oldTitle = await contrast(page, await rectOf(page, '.pk-mcite-card__title'));
           assert.ok(oldTitle.ratio < 1.5, `反例没生效：卡片带 role=tooltip 时标题仍有 ${fmt(oldTitle)}`);
           // 反例 2：角标悬停放回旧规则（实心强调色底），数字必须看不见
           await page.addStyleTag({content: 'html[data-laolao-mode="metre"] .chat-group .pinkie-cite[aria-describedby] { background: var(--metre-accent) !important; border-color: var(--metre-accent) !important; }'});
-          // 保留死等：加样式后要等角标底色过渡（120ms）放完再截图读像素，没有可等的 DOM 状态。
-          await page.waitForTimeout(100);
+          // .pinkie-cite 自带 background-color / border-color 过渡（120ms），等过渡放完并重绘后再截图读像素。
+          await settle(page, ['.pinkie-cite[aria-describedby]'], 'counter-example 2');
           const oldBadge = await contrast(page, await inset());
           assert.ok(oldBadge.ratio < 1.5, `反例没生效：实心强调色底上角标数字仍有 ${fmt(oldBadge)}`);
           await page.evaluate(() => { for (const s of [...document.querySelectorAll('style')].filter((x) => x.textContent.includes('.pinkie-cite[aria-describedby] { background: var(--metre-accent) !important'))) s.remove(); });
@@ -175,8 +225,9 @@ describe('真浏览器（server / browser 全文件复用一次）', () => {
           await page.waitForFunction(() => !document.querySelector('.pk-mcite-card'), null, {timeout: 5_000});
           const last = page.locator('.chat-group.assistant').last();
           await last.hover();
-          // 保留死等：底部按键是悬停时靠 opacity 过渡显出来的，footerState 读的是透明度，要等过渡放完。
-          await page.waitForTimeout(400);
+          // 等悬停态生效且 .chat-group-footer 及其子按键 / 时间戳的 opacity 过渡放完，再读 footerState。
+          await page.waitForFunction(() => [...document.querySelectorAll('.chat-group.assistant')].pop()?.matches(':hover'), null, {timeout: 5_000}).catch(() => {});
+          await settle(page, ['.chat-group-footer'], 'hover');
           const hovered = await footerState(page);
           assert.ok(hovered.count >= 2, `${theme}: 悬停回答后底部按键太少 ${JSON.stringify(hovered)}`);
           const read = last.locator('.pk-mread');
@@ -185,8 +236,9 @@ describe('真浏览器（server / browser 全文件复用一次）', () => {
           // 点了朗读键，laolao-metre-read.js 同步把它设成 aria-pressed="true"（正在念）。
           await page.waitForFunction(() => [...document.querySelectorAll('.chat-group.assistant')].pop()?.querySelector('.pk-mread')?.getAttribute('aria-pressed') === 'true', null, {timeout: 5_000});
           await page.mouse.move(2, 2);
-          // 保留死等：鼠标移开后按键 / 时间戳的透明度过渡要放完再读，读的就是「过渡完的样子」，没有别的可等状态。
-          await page.waitForTimeout(600);
+          // 等悬停态退掉且 .chat-group-footer 内按键 / 时间戳的透明度过渡放完，再读「过渡完的样子」。
+          await page.waitForFunction(() => ![...document.querySelectorAll('.chat-group.assistant')].pop()?.matches(':hover'), null, {timeout: 5_000}).catch(() => {});
+          await settle(page, ['.chat-group-footer'], 'reading away');
           const away = await footerState(page);
           t.diagnostic(`${theme} footer hover left=${hovered.left} n=${hovered.count}; reading+away left=${away.left} n=${away.count} ts=${away.ts}`);
           assert.equal(away.left, hovered.left, `${theme}: 念的时候鼠标移开，按键行从 x=${hovered.left} 跳到 x=${away.left}`);
@@ -206,8 +258,13 @@ describe('真浏览器（server / browser 全文件复用一次）', () => {
           await page.waitForFunction(() => getComputedStyle([...document.querySelectorAll('.chat-group.assistant')].pop().querySelector('.pk-mread'), '::after').opacity === '1', null, {timeout: 5_000}).catch(() => {});
           assert.equal(await page.evaluate(() => getComputedStyle([...document.querySelectorAll('.chat-group.assistant')].pop().querySelector('.pk-mread'), '::after').opacity), '1', `${theme}: 悬停停止朗读键提示没出来`);
           await page.mouse.move(2, 2);
-          // 保留死等：鼠标移开后提示淡出、按键行回到「不悬停」的样子（都是过渡），下面反例要在这个样子上量。
-          await page.waitForTimeout(600);
+          // 鼠标移开后等悬停态退掉、::after 提示淡出到 0 且 .chat-group-footer 上所有过渡放完，下面反例再在这个样子上量。
+          await page.waitForFunction(() => {
+            const g = [...document.querySelectorAll('.chat-group.assistant')].pop();
+            const b = g?.querySelector('.pk-mread');
+            return Boolean(g && b && !g.matches(':hover') && getComputedStyle(b, '::after').opacity === '0');
+          }, null, {timeout: 5_000}).catch(() => {});
+          await settle(page, ['.chat-group-footer'], 'before counter-example 3');
 
           // 反例 3：删掉念时保持按键行的规则，鼠标移开后必须跳位（左边三键 / 时间戳消失）
           const removed = await page.evaluate(() => {
@@ -222,8 +279,8 @@ describe('真浏览器（server / browser 全文件复用一次）', () => {
             return n;
           });
           assert.equal(removed, 3, '没找到念时保持按键行的三条规则');
-          // 保留死等：删规则后按键 / 时间戳的透明度要过渡回去才看得出跳位，没有可等的 DOM 状态。
-          await page.waitForTimeout(400);
+          // 删规则后等 .chat-group-footer 内按键 / 时间戳的透明度过渡回去，再量是否跳位。
+          await settle(page, ['.chat-group-footer'], 'counter-example 3');
           const bad = await footerState(page);
           assert.ok(bad.left !== hovered.left || bad.ts < 0.3, `反例没生效：删掉规则后按键行仍从 x=${bad.left} 开始、时间戳透明度 ${bad.ts}`);
         } finally {

@@ -1,0 +1,13 @@
+/* 缓存卡片日夜配色。 */
+.pk-cache { --cache-bg:#fff8fb; --cache-text:#351724; --cache-muted:#62384b; --cache-hit:#a12c60; --cache-miss:#565d69; background:var(--cache-bg); color:var(--cache-text); border:1px solid var(--cache-muted); border-radius:14px; padding:20px; margin:16px 0; font-family:inherit; }
+html[data-pinkie-night] .pk-cache { --cache-bg:#281720; --cache-text:#fff1f6; --cache-muted:#edcedb; --cache-hit:#ff8ebd; --cache-miss:#aeb9cd; }
+html[data-laolao-mode="metre"] .pk-cache { --cache-bg:#f7f6f3; --cache-text:#1b1a18; --cache-muted:#49463f; --cache-hit:#304caf; --cache-miss:#62605c; font-family:var(--metre-sans, sans-serif); border-radius:4px; }
+html[data-laolao-mode="metre"][data-pinkie-night] .pk-cache { --cache-bg:#232321; --cache-text:#f5f3ed; --cache-muted:#d1cec6; --cache-hit:#a7b5ff; --cache-miss:#a7a39a; }
+.pk-cache__title, .pk-cache__heading { display:flex; align-items:baseline; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+.pk-cache__heading-title { font-size:18px; margin:0; color:inherit; }
+.pk-cache__total, .pk-cache__rate { color:var(--cache-text); }
+.pk-cache__row { border-top:1px solid var(--cache-muted); padding:14px 0; }
+.pk-cache__model { overflow-wrap:anywhere; }
+.pk-cache__numbers, .pk-cache__note, .pk-cache__empty { color:var(--cache-muted); font-size:13px; line-height:1.5; margin:6px 0; }
+.pk-cache__bar { height:8px; background:var(--cache-miss); border-radius:8px; overflow:hidden; margin-top:8px; }
+.pk-cache__fill { display:block; height:100%; background:var(--cache-hit); }
