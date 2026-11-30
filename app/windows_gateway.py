@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import traceback
+import urllib.parse
 
 if "_PINKIE_DESKTOP_PART" not in globals():
     GATEWAY_URL = "http://127.0.0.1:18789/"
@@ -57,6 +58,7 @@ class GatewaySupervisor:
         self.marker_cleared = False
         self.lock = threading.RLock()
         self.last_restart = 0.0
+        self.restart_gap = 2.0
         self.failure_limit = 2
         self.version = app_version(runtime.root)
         self.log_offset = 0
@@ -109,8 +111,13 @@ class GatewaySupervisor:
             append_log("launcher", f"gateway owner record not written: {error}")
 
     @staticmethod
+    def port():
+        """Port taken from GATEWAY_URL: 18789 unless an isolated run moved it."""
+        return urllib.parse.urlparse(GATEWAY_URL).port or 18789
+
+    @staticmethod
     def _listener():
-        pid = gateway_listener_pid()
+        pid = gateway_listener_pid(GatewaySupervisor.port())
         if not pid:
             return None
         image, started = process_image_and_start(pid)
@@ -154,8 +161,12 @@ class GatewaySupervisor:
             append_log("launcher", f"stale gateway could not be stopped: {error}")
             return None
         deadline = time.monotonic() + wait
-        while time.monotonic() < deadline and http_ready(GATEWAY_URL):
+        still = http_ready(GATEWAY_URL)
+        while still and time.monotonic() < deadline:
             time.sleep(.2)
+            still = http_ready(GATEWAY_URL)
+        if still:  # B44: say so instead of silently attaching to the old page
+            append_log("launcher", f"stale gateway still answering {wait:g}s after stop (pid={pid})")
         return reason
 
     def start(self):
@@ -176,8 +187,12 @@ class GatewaySupervisor:
                 return
             if self.process and self.process.poll() is None:
                 return
-            if time.monotonic() - self.last_restart < 2:
+            # B44: back off between restarts that never got ready (port held by another
+            # program, gateway dying at once): 2 s, doubling to 60 s; note_ready() resets it.
+            if time.monotonic() - self.last_restart < self.restart_gap:
                 return
+            if self.last_restart:
+                self.restart_gap = min(self.restart_gap * 2, 60.0)
             self.last_restart = time.monotonic()
             log_dir = state_root() / "logs"
             log_dir.mkdir(parents=True, exist_ok=True)
@@ -193,7 +208,7 @@ class GatewaySupervisor:
             self.good_saved = False
             command = [
                 str(self.runtime.node), str(self.runtime.openclaw),
-                "gateway", "run", "--port", "18789", "--bind", "loopback", "--auth", "none", "--allow-unconfigured",
+                "gateway", "run", "--port", str(self.port()), "--bind", "loopback", "--auth", "none", "--allow-unconfigured",
             ]
             try:
                 gateway_environment = self.runtime.environment()
@@ -305,7 +320,12 @@ class GatewaySupervisor:
         append_log("launcher", "gateway exited on an invalid config")
         return self.repair_config(paths)
 
+    def reset_backoff(self):
+        # B44: the user asked for a restart (startup page repair): start now, not after the 30–60 s gap.
+        self.restart_gap, self.last_restart = 2.0, 0.0
+
     def note_ready(self):
+        self.restart_gap = 2.0  # B44: a gateway that got ready ends the backoff
         if self.good_saved:
             return
         self.good_saved = True
@@ -564,8 +584,14 @@ class LocalServices:
         for server in list(self.servers):
             try:
                 server.shutdown()
-            except Exception:
-                pass
+            except Exception as error:
+                # Still no raise (close() runs on the exit path), but a server
+                # that did not shut down keeps its port: say which one.
+                try:
+                    address = getattr(server, "server_address", None)
+                    append_log("launcher", f"local service {address or server!r} did not shut down: {error!r}")
+                except Exception:
+                    pass
         process = self.relay
         self.relay = None
         if process and process.poll() is None:

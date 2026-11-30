@@ -41,7 +41,7 @@
   };
   const tokens = (n) => (!Number.isFinite(n) ? '—' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(Math.round(n)));
   const money = (n) => (!Number.isFinite(n) ? '—' : '$' + n.toFixed(n < 0.1 ? 3 : 2));
-
+  const zh = (error, fallback) => { const raw = String(error?.message ?? error ?? ''); globalThis.console?.warn?.('[pinkie-metre-perm]', error); return /[㐀-鿿]/.test(raw) && !/[A-Za-z]{3,}\s+[A-Za-z]{3,}|\n\s+at\s|[{}]|undefined|\[object/.test(raw) ? raw : fallback; }; // P4：英文原文 / 堆栈 / JSON / undefined / [object Object] 不上界面，原文进日志；同一规则另有两份在 laolao-metre-allow.js、laolao-metre-lock.js，改规则三处一起改
   // ---------- P2 放手程度 ----------
   const LEVELS = [
     {id: 'auto', name: '自动', hint: '命令直接跑（默认，和 Metre 一直以来一样）', security: 'full', ask: 'off'},
@@ -192,7 +192,7 @@
       if (row) row.querySelector('.pk-perm-q__acts').replaceChildren(el('span', 'pk-perm-q__done', decision === 'deny' ? '已拒绝' : '已允许'));
     } catch (error) {
       row?.querySelectorAll('button').forEach((b) => { b.disabled = false; });
-      if (row) row.dataset.error = '没批成：' + clip(error?.message || error, 40);
+      if (row) row.dataset.error = '没批成：' + clip(zh(error, '网关暂时没有回应，请稍后再试'), 40);
     }
   }
   // 原生 openclaw-modal-dialog 用 top/left 50% + translate(-50%, -50%) 居中：卡高是奇数时上下边落在半像素上，
@@ -264,7 +264,10 @@
   function closeMenu() { menu?.remove(); menu = null; document.querySelectorAll('.pk-perm-chip[aria-expanded="true"]').forEach((b) => b.setAttribute('aria-expanded', 'false')); }
   function place(pop, anchor) {
     document.body.append(pop);
-    const a = anchor.getBoundingClientRect(), r = pop.getBoundingClientRect();
+    // 上下哪边空间大，就最高长到那边的空间（最多 520）：320 × 420 视口里固定 70vh 只有 294px，会话详情最后一行「额度」要滚（uireview #150 第 2 条）
+    const a = anchor.getBoundingClientRect(), room = Math.max(a.top, innerHeight - a.bottom) - 16;
+    pop.style.maxHeight = Math.round(Math.max(120, Math.min(520, room))) + 'px';
+    const r = pop.getBoundingClientRect();
     const left = Math.max(8, Math.min(a.left, innerWidth - r.width - 8));
     const top = a.top - r.height - 8 >= 8 ? a.top - r.height - 8 : Math.min(a.bottom + 8, innerHeight - r.height - 8);
     pop.style.left = Math.round(left) + 'px'; pop.style.top = Math.round(top) + 'px';
@@ -279,7 +282,7 @@
       item.onclick = async () => {
         item.disabled = true;
         try { await setLevel(lv.id); closeMenu(); window.__laolaoSidebar?.toast?.('放手程度：' + lv.name); }
-        catch (error) { item.disabled = false; window.__laolaoSidebar?.toast?.('没改成：' + clip(error?.message || error, 50)); }
+        catch (error) { item.disabled = false; window.__laolaoSidebar?.toast?.('没改成：' + clip(zh(error, '网关暂时没有回应，请稍后再试'), 50)); }
       };
       menu.append(item);
     }
@@ -350,7 +353,7 @@
   async function togglePlan() {
     const key = state.key; if (!METRE.test(key)) return;
     try { state.planOn = (await rpc('pinkie.metre.planMode.set', {sessionKey: key, on: !state.planOn}, 8000))?.on === true; }
-    catch (error) { window.__laolaoSidebar?.toast?.('没改成：' + clip(error?.message || error, 50)); }
+    catch (error) { window.__laolaoSidebar?.toast?.('没改成：' + clip(zh(error, '网关暂时没有回应，请稍后再试'), 50)); }
     paint(true);
   }
   async function approvePlan() {
@@ -358,7 +361,7 @@
     try {
       await rpc('pinkie.metre.planMode.set', {sessionKey: key, on: false}, 8000); state.planOn = false; paint(true);
       await rpc('chat.send', {sessionKey: key, message: '照这个方案做。', idempotencyKey: uid()}, 30000);
-    } catch (error) { window.__laolaoSidebar?.toast?.('没发出去：' + clip(error?.message || error, 50)); }
+    } catch (error) { window.__laolaoSidebar?.toast?.('没发出去：' + clip(zh(error, '网关暂时没有回应，请稍后再试'), 50)); }
   }
   function chip(cls, label, tip, onclick) {
     const b = el('button', 'pk-eng-chip pk-perm-chip ' + cls); b.type = 'button';
@@ -413,15 +416,50 @@
     if (min < full - 1) out.push(Math.ceil(min));
     return out;
   }
-  // 本批哪个键被浮在输入框角上的按钮（发送、停止、麦克风都是 button.chat-send-btn，绝对定位）盖住
+  // 浮在输入框上、会盖住本批键的控件：输入框里绝对 / 固定定位、看得见也接得住鼠标的按钮。发送、停止、麦克风都是 button.chat-send-btn
+  // （mac1 任务 28 / 58）；左下角还有托盘键 .pinkie-tray-btn（mac2 #150 issuecomment-7183750963：320 宽「⋯」让到行首后正好落在它底下）。
+  // 不只认这两个类名：任何这样浮着的控件都算。本批自己的键不算。
+  function floatsOver(input) {
+    return [...input.querySelectorAll('button, summary, [role="button"], .pinkie-tray-btn')].filter((b) => {
+      if (b.closest('.pk-perm-chips')) return false;
+      const s = getComputedStyle(b);
+      return /^(?:absolute|fixed)$/.test(s.position) && s.visibility !== 'hidden' && s.pointerEvents !== 'none';
+    }).map((b) => b.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+  }
+  const overlaps = (a, r) => Math.min(a.right, r.right) - Math.max(a.left, r.left) > 1 && Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top) > 1;
+  // 本批哪个键被这些浮着的控件盖住
   function covered(box, input) {
-    const floats = [...input.querySelectorAll('button.chat-send-btn')].filter((b) => /^(?:absolute|fixed)$/.test(getComputedStyle(b).position))
-      .map((b) => b.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+    const floats = floatsOver(input);
     if (!floats.length) return false;
-    return [...box.querySelectorAll('.pk-perm-chip')].some((k) => {
-      const a = k.getBoundingClientRect();
-      return floats.some((r) => Math.min(a.right, r.right) - Math.max(a.left, r.left) > 1 && Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top) > 1);
-    });
+    return [...box.querySelectorAll('.pk-perm-chip')].some((k) => { const a = k.getBoundingClientRect(); return floats.some((r) => overlaps(a, r)); });
+  }
+  // 「⋯」自己占一行、排到行首以后还被盖住（托盘键就浮在行首）：按键往右让，让过盖住它的那个控件再留 4px，直到不被盖住；
+  // 让到超出这一行还盖着就算让不开（返回 false，调用方挪回来）。让的距离加在第一个键的 margin-left 上、记在 data-shift，每次重量先清掉。
+  // 不用按键这一截的 padding-left：真页面上它推不动「⋯」（#273 pr-shots run 45950069956：内联 padding-left 40px 计算值仍是 0、「⋯」停在 x=27；
+  // 第一个键 margin-left 才把「⋯」推到 x=67、中心点下去是它自己）。
+  const shiftOf = (box) => parseFloat(box.dataset.shift) || 0;
+  function setShift(box, px) {
+    const k = box.querySelector('.pk-perm-chip');
+    if (k) k.style.removeProperty('margin-left');
+    if (!k || !px) { delete box.dataset.shift; return; }
+    const base = parseFloat(getComputedStyle(k).marginLeft) || 0;
+    k.style.marginLeft = (base + px) + 'px';
+    box.dataset.shift = String(px);
+  }
+  function clearCover(box, input, controls) {
+    // 真页面主题里按键行是 display: contents（laolao-theme.css 5024–5027），自己没有盒子、量出来 right 是 0，
+    // 拿它当行宽就永远「让不开」（#273 pr-shots run 45929551714：forced controlsRight=0）：没有盒子时退到输入框的右沿
+    const c = controls.getBoundingClientRect();
+    const room = c.width > 0 ? c.right : input.getBoundingClientRect().right;
+    for (let i = 0; i < 4; i++) {
+      const floats = floatsOver(input), keys = [...box.querySelectorAll('.pk-perm-chip')].map((k) => k.getBoundingClientRect());
+      let need = 0;
+      for (const a of keys) for (const r of floats) if (overlaps(a, r)) need = Math.max(need, Math.ceil(r.right - a.left) + 4);
+      if (!need) return true;
+      if (Math.max(...keys.map((a) => a.right)) + need > room) return false;
+      setShift(box, shiftOf(box) + need);
+    }
+    return !covered(box, input);
   }
   function build(f) {
     const lv = LEVELS.find((l) => l.id === state.level);
@@ -482,6 +520,7 @@
     box.style.display = 'none'; const h0 = h(); box.style.display = '';
     squeeze(model, null);
     let cur = box;
+    delete cur.dataset.dodge; setShift(cur, 0);   // 上次为躲麦克风挪到行首（再为躲托盘键往右让）的，先回原位再量
     const ok = () => h() <= h0 + 1 && !covered(cur, input);
     if (fold === 0 && Number(cur.dataset.fold) === 0 && ok()) return;
     for (let f = 0; f <= 3; f++) {
@@ -489,7 +528,15 @@
       fold = f;
       for (const w of tries) { squeeze(model, w); if (ok()) return; }
     }
-    // 收到「⋯」、模型名截到最短还放不下：停在这里，「⋯」照样占位、点得到（宁可换行也不藏）
+    // 收到「⋯」、模型名截到最短还放不下：停在这里，「⋯」照样占位、点得到（宁可换行也不藏）。
+    // 只是「⋯」还被框角的麦克风 / 发送键盖住时（mac1 任务 58：320 宽，没有更小的档可退）让它自己占一行、排在行首，
+    // 模型名取不被盖住的最长那个；挪了还被盖住就挪回来。宽度够了下次重量从第 0 档重来，自然回原位。
+    if (!covered(cur, input)) return;
+    cur.dataset.dodge = '1';
+    for (const w of tries) { squeeze(model, w); if (!covered(cur, input)) return; }
+    // 挪到行首还被盖住（mac2：320 宽真实页面，行首正好是浮着的托盘键）：在这一行里往右让过它；让不开才挪回来
+    for (const w of tries) { squeeze(model, w); if (clearCover(cur, input, controls)) return; setShift(cur, 0); }
+    delete cur.dataset.dodge;
   }
   // 原生模型名是后到的、思考档位键第一次点页面会变宽：画完以后隔一会儿再量几次（一次性的 setTimeout，不加循环定时器和观察器）
   function fitSoon() { for (const ms of [60, 400, 1500]) setTimeout(fit, ms); }
