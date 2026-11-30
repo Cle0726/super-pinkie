@@ -182,3 +182,19 @@ test('K4：OpenClaw 的 MIT 声明只在关于页「第三方许可」里，一�
   const creditLine = settings.slice(settings.indexOf('const kernelCredit'), settings.indexOf('\n', settings.indexOf('const kernelCredit')));
   assert.doesNotMatch(creditLine.split('//')[0], /OpenClaw|MIT/, '关于页署名的文字里不写上游名字');
 });
+
+test('P199-A：build.sh / build-win.ps1 当年被 #54 占着延后的构建报错，现在已经改成 C.le.', () => {
+  // build-win.ps1（原 #54 表格里的「内置传输补丁失败」一行）：OpenClaw 已换成 C.le.。
+  const buildWin = read('build-win.ps1');
+  assert.match(buildWin, /内置 C\.le\. 传输补丁失败/, 'build-win.ps1 的传输补丁失败提示要用 C.le.');
+  assert.doesNotMatch(buildWin, /内置 OpenClaw 传输补丁失败/, '旧的 OpenClaw 提示不能再出现');
+  // build.sh 的构建期报错（echo "error: ..." 这几行）现在只提「内核」/$OPENCLAW_ROOT（技术变量名，K4-3 不改），
+  // 不再把 OpenClaw 当品牌词写进用户会看到的报错文字里。
+  const buildSh = read('desktop/macos/build.sh');
+  const errorLines = buildSh.split('\n').filter((line) => /echo\s+"error:/.test(line));
+  assert.ok(errorLines.length > 0, 'build.sh 应该还有构建期 error 提示可检查');
+  for (const line of errorLines) {
+    assert.doesNotMatch(line, /(?<![A-Za-z0-9_$])OpenClaw(?![A-Za-z0-9_$])/, `build.sh 的报错不应再把 OpenClaw 当品牌词：${line.trim()}`);
+  }
+  assert.doesNotMatch(read('update.sh'), /CLE Kk/, 'update.sh 用户可见文字不再有 CLE Kk');
+});
