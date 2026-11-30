@@ -25,6 +25,30 @@ copy_if_changed() {
   fi
 }
 
+# K3 step 3 (PLAN.md 五、K3): skip a runtime patch when $OPENCLAW_ROOT already
+# ships a pinkie-patches.json recording it (name + sha256) as migrated into
+# the cle-core source. No manifest there (plain OpenClaw target, or an older
+# cle-core release) always applies, exactly as before this check existed.
+# Uses $CONTEXT_NODE/$OPENCLAW_ROOT from the caller's scope at call time.
+run_runtime_patch() {
+  local patch_file="$1"
+  local decision
+  if ! decision="$("$CONTEXT_NODE" "$REPO_ROOT/tools/cle/patch-sync-table.mjs" --check-skip "${OPENCLAW_ROOT:-}" "$patch_file" 2>&1)"; then
+    echo "error: patch-sync-table --check-skip failed for $patch_file: $decision" >&2
+    exit 1
+  fi
+  case "$decision" in
+    skip)
+      echo "  migrated $(basename "$patch_file")  already in cle-core source, skipped" >&2
+      return 0
+      ;;
+    pending-sync)
+      echo "  note     $(basename "$patch_file")  listed in core manifest but sha256 differs, applying (pending-sync)" >&2
+      ;;
+  esac
+  OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$patch_file"
+}
+
 apply_ui_skin() {
   local ui_root="$1"
   local index_file="$ui_root/index.html"
@@ -250,7 +274,7 @@ sync_launcher_resources() {
       "$REPO_ROOT/services/first-person-renderer/$service_file" \
       "$bundled_root/services/first-person-renderer/$service_file"
   done
-  for service_file in index.mjs memory.mjs mode-constants.mjs evidence-rules.mjs completion-integrity.mjs clekk-supervisor.mjs watchdog-runtime.mjs deliberation-audit.mjs mode-architecture-core.mjs first-person.mjs learning.mjs learning-visuals.mjs learning-explore.mjs learning-devices.mjs learning-labs.mjs learning-practice.mjs learning-compute.mjs learning-c-trace.mjs learning-engine.py learning-requirements.txt learning-pact.mjs learning-desk.mjs learning-drill.mjs learning-explain-voice.mjs learning-game-bank.mjs learning-game-real.mjs learning-game-content.mjs learning-game-economy.json learning-game-economy.mjs learning-game-exam.mjs learning-game-forms.json learning-game-monsters.mjs learning-game-world.mjs learning-game.mjs learning-exams.mjs learning-vocab.mjs learning-almanac.mjs learning-holidays-cn.json learning-refs.mjs learning-recall.mjs learning-companion.mjs learning-lesson.mjs learning-materials.mjs learning-materials-jobs.mjs learning-materials-extract.mjs learning-zsb.mjs learning-zsb-gen.mjs learning-zsb-data.json learning-zsb-items.json learning-library.mjs openclaw-paths.mjs companion.mjs session-titles.mjs session-lineage.mjs session-search.mjs session-branch.mjs turn-checkpoints.mjs reply-styles.json session-prefs.mjs whiteboard-store.mjs whiteboard-tools.mjs session-temp.mjs session-export.mjs session-manage.mjs metre-models.mjs metre-baton.mjs model-tiers.json tool-trace.mjs metre-memory.mjs metre-board.mjs engines.mjs engines-rpc.mjs engines-bridge.mjs engines-upstream.mjs engines-task.mjs engines-players.mjs engines-registry.mjs engines-dispatch.mjs metre-plan-mode.mjs engines-dispatch-cli.mjs metre-roles.mjs metre_role_assets.py quiet-mode.mjs artifacts.mjs desktop-apps.mjs project-settings.mjs reasoning.mjs channel-reasoning.mjs work-kinds.mjs run-contract.mjs skill-routes.mjs work-cards.mjs project-brief.mjs code-tools.mjs code-work.mjs session-hints.mjs design-directions.mjs desk.mjs desk-win.mjs config-floor.mjs background-jobs.mjs work-status.mjs model-sync.mjs model-setup.mjs settings-guard.mjs feedback.mjs feedback-crypto.mjs feedback-sanitize.mjs feedback-transport.mjs feedback-public.json metre-lock.mjs metre-lock-hash.json web-gpt-activity.mjs web-gpt-connection.mjs web-gpt.mjs web-gpt-project-context.mjs ask.mjs reply-hygiene.mjs app-browser.mjs web-search-fallback.mjs model-health.mjs file-delivery.mjs app-guide.mjs rich-runtime.mjs workbench.mjs workbench-lsp.mjs workbench-ext.mjs pr-flow.mjs nb_runner.py nb_bootstrap.py setup.py package.json openclaw.plugin.json shell-run.mjs monthly-recap.mjs; do
+  for service_file in index.mjs memory.mjs mode-constants.mjs evidence-rules.mjs completion-integrity.mjs clekk-supervisor.mjs watchdog-runtime.mjs deliberation-audit.mjs mode-architecture-core.mjs first-person.mjs learning.mjs learning-visuals.mjs learning-explore.mjs learning-devices.mjs learning-labs.mjs learning-practice.mjs learning-compute.mjs learning-c-trace.mjs learning-engine.py learning-requirements.txt learning-pact.mjs learning-desk.mjs learning-drill.mjs learning-explain-voice.mjs learning-game-bank.mjs learning-game-real.mjs learning-game-content.mjs learning-game-economy.json learning-game-economy.mjs learning-game-exam.mjs learning-game-forms.json learning-game-monsters.mjs learning-game-world.mjs learning-game.mjs learning-exams.mjs learning-vocab.mjs learning-almanac.mjs learning-holidays-cn.json learning-refs.mjs learning-recall.mjs learning-companion.mjs learning-lesson.mjs learning-materials.mjs learning-materials-jobs.mjs learning-materials-extract.mjs learning-zsb.mjs learning-zsb-gen.mjs learning-zsb-data.json learning-zsb-items.json learning-library.mjs openclaw-paths.mjs companion.mjs session-titles.mjs session-lineage.mjs session-search.mjs session-branch.mjs turn-checkpoints.mjs reply-styles.json session-prefs.mjs whiteboard-store.mjs whiteboard-tools.mjs session-temp.mjs session-export.mjs session-manage.mjs metre-models.mjs metre-baton.mjs model-tiers.json tool-trace.mjs metre-memory.mjs metre-board.mjs engines.mjs engines-rpc.mjs engines-bridge.mjs provider-adapter.mjs engines-upstream.mjs engines-task.mjs engines-players.mjs engines-registry.mjs engines-dispatch.mjs metre-plan-mode.mjs engines-dispatch-cli.mjs metre-roles.mjs metre_role_assets.py quiet-mode.mjs artifacts.mjs desktop-apps.mjs project-settings.mjs reasoning.mjs channel-reasoning.mjs work-kinds.mjs run-contract.mjs skill-routes.mjs work-cards.mjs project-brief.mjs code-tools.mjs code-work.mjs session-hints.mjs design-directions.mjs desk.mjs desk-win.mjs config-floor.mjs background-jobs.mjs work-status.mjs model-sync.mjs model-setup.mjs settings-guard.mjs feedback.mjs feedback-crypto.mjs feedback-sanitize.mjs feedback-transport.mjs feedback-public.json metre-lock.mjs metre-lock-hash.json web-gpt-activity.mjs web-gpt-connection.mjs web-gpt.mjs web-gpt-project-context.mjs ask.mjs reply-hygiene.mjs app-browser.mjs web-search-fallback.mjs model-health.mjs file-delivery.mjs app-guide.mjs rich-runtime.mjs workbench.mjs workbench-lsp.mjs workbench-ext.mjs pr-flow.mjs nb_runner.py nb_bootstrap.py setup.py package.json openclaw.plugin.json shell-run.mjs monthly-recap.mjs; do
     if [[ -f "$REPO_ROOT/services/mode-architecture/$service_file" ]]; then
       copy_if_changed \
         "$REPO_ROOT/services/mode-architecture/$service_file" \
@@ -510,14 +534,14 @@ if [[ -n "$OPENCLAW_ROOT" ]]; then
     fi
     # Browser transformations (timeline/math/drafts/media/delivery) are already
     # included in ui/runtime, shared with Windows and installed last below.
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-context-budget.mjs"
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-history-image-thumbnails.mjs"
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-compaction-boundary-recovery.mjs"
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-preflight-compaction-events.mjs"
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-overflow-compaction-events.mjs"
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-loopback-model-reliability.mjs"
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-work-thinking.mjs"
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-thinking-capabilities.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-context-budget.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-history-image-thumbnails.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-compaction-boundary-recovery.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-preflight-compaction-events.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-overflow-compaction-events.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-loopback-model-reliability.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-work-thinking.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-thinking-capabilities.mjs"
     if [[ "$BUNDLE_BUILD_ONLY" != "1" ]]; then
       "$PYTHON_BIN" "$REPO_ROOT/services/context/setup.py"
       # Update the live extensions too. A hotfix that changes only the App's
@@ -529,45 +553,45 @@ if [[ -n "$OPENCLAW_ROOT" ]]; then
     fi
     # 图片白名单扩展：允许个人目录和精确的 ~/.openclaw/workspace* 工作区
     # 显示本轮产出；整个 ~/.openclaw 配置目录仍不在白名单中。
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-image-access.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-image-access.mjs"
     # The native material viewer uses an opaque clekk-material: URL. Keep the
     # strict Control UI CSP, but allow that one in-app scheme for image/PDF
     # rendering; this does not grant the agent any new filesystem or tool access.
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-material-preview-csp.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-material-preview-csp.mjs"
     # Unchanged UI files answer 304 instead of being sent (and compiled) again
     # on every start. Same files, same look; only the repeat work goes.
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-control-ui-cache.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-control-ui-cache.mjs"
     # The managed desktop gateway is loopback-only and belongs to the user.
     # OpenClaw's owner-only sender filter would otherwise strip gateway,
     # nodes and cron from every CLE Kk mode even when tools.profile=full.
     if [[ -f "$REPO_ROOT/patch/apply-local-unrestricted-policy.mjs" ]]; then
-      OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-local-unrestricted-policy.mjs"
+      run_runtime_patch "$REPO_ROOT/patch/apply-local-unrestricted-policy.mjs"
     fi
     # 首轮即向模型公开已配对节点的完整 Computer Use v2 动作；否则
     # list_apps / accessibility / bring_to_front 会被旧版 v1 参数表隐藏。
-    if ! OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-computer-v2.mjs"; then
+    if ! run_runtime_patch "$REPO_ROOT/patch/apply-computer-v2.mjs"; then
       echo "warning: Computer Use v2 patch skipped because this runtime has no matching chunk" >&2
     fi
     # 追加消息时保留流式输出：ack 携带新 runId 时不再清空 chatStream。
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-stream-survive-steer.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-stream-survive-steer.mjs"
     # 立即追加不再和正在跑的一轮抢写会话文件（session file changed while embedded prompt lock was released）。
     # 上下文压缩失败时留在当前会话里恢复，不先劝用户开新会话（9-13 同步时被误删）。
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-same-session-recovery.mjs"
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-steer-fallback-wait.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-same-session-recovery.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-steer-fallback-wait.mjs"
     # 模型失败自动重试时，同一次发送的失败记录被重试替换，用户那句话不再写两遍。
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-retry-single-user.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-retry-single-user.mjs"
     # write/edit 内容没变（no-op）时不再提前结束回合，模型照常收到「No changes made」后继续回复。
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-noop-write-continue.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-noop-write-continue.mjs"
     # 交付前检查要求补一遍时，用户刚发的那句留在会话主线上（以前被当成孤立消息拆掉，切页面回来就不见了）。
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-retry-user-preservation.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-retry-user-preservation.mjs"
     # 立即追加带的图片一起送给正在跑的那一轮（以前图片被丢掉）。
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-steer-images.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-steer-images.mjs"
     # 带图片的回答也走交付前检查，没通过的草稿不会从网关镜像漏出去。
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-work-first-media-gate.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-work-first-media-gate.mjs"
     # Clash 等「假 IP」代理给每个网站一个 198.18.x.x 加 2001:2:: 的假地址；打开 allowRfc2544BenchmarkRange 时 IPv6 那一半也放行，网页抓取才不会全被当成内网拦掉。
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-fake-ip-benchmark-v6.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-fake-ip-benchmark-v6.mjs"
     # 正式版 Metre 密码门槛：在网关请求入口拦住未解锁时的 agent:metre: / agentId=metre 调用。
-    OPENCLAW_ROOT="$OPENCLAW_ROOT" "$CONTEXT_NODE" "$REPO_ROOT/patch/apply-metre-lock.mjs"
+    run_runtime_patch "$REPO_ROOT/patch/apply-metre-lock.mjs"
   fi
   # Runtime patches can regenerate the entrypoint. The FINAL skin must always
   # come from the shared source, after every patch, just like Windows overlays.
