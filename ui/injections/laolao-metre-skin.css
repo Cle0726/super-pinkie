@@ -428,7 +428,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input:focus-with
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input textarea { min-height: 56px !important; font: 400 16px/1.5 var(--metre-sans) !important; color: var(--metre-text) !important; padding: 6px 2px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input textarea::placeholder { color: var(--metre-muted) !important; opacity: 0.85 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.pinkie-tray-btn, .chat-controls__inline-select-trigger, .pinkie-effort-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary) {
-  color: var(--metre-muted) !important;
+  color: var(--bs-muted, var(--metre-text)) !important;
   background: transparent !important;
   border: 0 !important;
   box-shadow: none !important;
@@ -485,8 +485,8 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .topbar :is(.topnav-shell, .t
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .topbar :is(.laolao-usage, .topnav-shell__actions, button, a) { pointer-events: auto !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar .sidebar-recent-session :is(a, span, div) { font-weight: 400 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar .sidebar-recent-session :is(.sidebar-recent-session__link, a) { font-size: 14px !important; color: var(--metre-text) !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.chat-controls__model, .chat-controls__inline-select-trigger) { max-width: 300px !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .chat-controls__inline-select-label { max-width: var(--pk-perm-model-label, 260px) !important; transition-property: none; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.chat-controls__model, .chat-controls__inline-select-trigger) { min-width: 0; max-width: 100% !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .chat-controls__inline-select-label { max-width: 100% !important; transition-property: none; }
 
 /* ---------- 深色 ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar,
@@ -633,8 +633,8 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input textarea {
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.agent-chat__composer-actions, .agent-chat__composer-controls, .agent-chat__composer-meta) > * { order: var(--pk-composer-order, 6) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-tray-btn { order: 2 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton { order: 3 !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .chat-composer-model-control { order: 7 !important; margin-left: auto !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .laolao-deep-think-btn { order: 8 !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .chat-composer-model-control { order: 7 !important; margin-left: auto !important; min-width: 0; max-width: 300px; flex: 1 1 0; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.laolao-deep-think-btn, .pinkie-effort-trigger) { order: 8 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .laolao-context-viewer { order: 9 !important; }
 /* 发送 / 停止：框内右下角一个圆钮 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input button.chat-send-btn {
@@ -715,7 +715,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input textarea {
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .laolao-context-viewer { margin-right: 46px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.pinkie-tray-btn, .chat-controls__inline-select-trigger, .pinkie-effort-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary) { min-height: 28px !important; }
 @media (max-width: 840px) { html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton__seg { --pk-baton-font: 0px/1 var(--metre-sans); } html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton__seg::after { content: attr(data-short); font: 500 13px/1 var(--metre-sans); } }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton { padding: 2px !important; margin-left: 4px !important; border-radius: 9px !important; background: var(--metre-hover) !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton { padding: 2px !important; margin-left: 4px !important; border-radius: 9px !important; background: transparent !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton__seg { font: var(--pk-baton-font, 500 13px/1 var(--metre-sans)) !important; padding: 7.5px 8px !important; border-radius: 7px !important; letter-spacing: 0 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton__seg[aria-checked="true"] { background: var(--metre-text) !important; color: var(--metre-surface) !important; font-weight: 500 !important; box-shadow: none !important; }
 /* 首页：最近的工作和看板同一种小标题 */
