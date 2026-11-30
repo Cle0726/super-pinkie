@@ -27,8 +27,9 @@ const toMs = value => {
 };
 
 export class ClaudeAdapter {
-  constructor({spawnImpl = spawn, command = 'claude', interruptSettleMs = 3000} = {}) {
+  constructor({spawnImpl = spawn, command = 'claude', interruptSettleMs = 3000, env = {}} = {}) {
     Object.assign(this, {spawnImpl, command, interruptSettleMs});
+    this.env = {...env};
     this.threads = new Map();
     this.approvals = new Map();
     this.queue = [];
@@ -88,7 +89,7 @@ export class ClaudeAdapter {
     if (state.proc) return state.proc;
     // Fixed argv, ids/models validated; cwd goes through the spawn option, never the shell string.
     const child = this.spawnImpl(this.command, this.spawnArgs(state, runtime), {
-      cwd: runtime.cwd, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, shell: process.platform === 'win32'});
+      cwd: runtime.cwd, ...(Object.keys(this.env).length ? {env: {...process.env, ...this.env}} : {}), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, shell: process.platform === 'win32'});
     const proc = {child, mode: claudePermissionMode(runtime), lines: null, control: 0};
     state.proc = proc;
     state.started = true;
