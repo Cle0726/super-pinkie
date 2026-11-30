@@ -20,6 +20,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isMetreKey} from './session-lineage.mjs';
 import {getActiveMetreLock} from './metre-lock.mjs';
+import {drainThen, readCapped} from './engines-upstream.mjs';
 
 export const TOKEN_TTL_MS = 24 * 60 * 60_000;
 export const ACTIONS = Object.freeze(['start', 'ask', 'models', 'engine', 'engines', 'say', 'list', 'show', 'result', 'stop']);
@@ -93,13 +94,24 @@ export class EngineDispatch {
 
   async listen() {
     if (this.server) return this.port;
-    if (!this.isEnabled()) throw new Error('外部引擎没有打开');
-    const server = http.createServer((req, res) => this.handle(req, res));
-    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
-    server.unref?.();
-    this.server = server;
-    this.port = server.address().port;
-    return this.port;
+    // 并发调用（比如两段对话同时第一次发话）都等同一次绑定，不然各自起一个 HTTP 服务：
+    // 后起的那个覆盖 this.server，先起的那个没人再持有引用、永远关不掉。
+    if (this._listening) return this._listening;
+    const attempt = (async () => {
+      if (!this.isEnabled()) throw new Error('外部引擎没有打开');
+      const server = http.createServer((req, res) => this.handle(req, res));
+      await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+      server.unref?.();
+      this.server = server;
+      this.port = server.address().port;
+      return this.port;
+    })();
+    this._listening = attempt;
+    try {
+      return await attempt;
+    } finally {
+      if (this._listening === attempt) this._listening = null;
+    }
   }
   close() {
     try { this.server?.close(); } catch {}
@@ -108,19 +120,24 @@ export class EngineDispatch {
   }
 
   handle(req, res) {
-    const send = (code, body) => { res.writeHead(code, {'content-type': 'application/json; charset=utf-8'}); res.end(JSON.stringify(body)); };
+    // 回复前先把没读的请求体读掉（drainThen）：不读就回 404、或者超过上限就 req.destroy()，客户端只收到 RST，
+    // 派活小工具连一句报错都拿不到，只会说「连不上派活服务」（11-26 本机回环实测）。
+    const send = (code, body) => drainThen(req, res, () => {
+      if (res.headersSent || res.writableEnded) return;
+      res.writeHead(code, {'content-type': 'application/json; charset=utf-8'}); res.end(JSON.stringify(body));
+    });
     if (req.method !== 'POST' || req.url !== '/dispatch') return send(404, {ok: false, error: 'not found'});
-    let size = 0;
-    const chunks = [];
-    req.on('data', chunk => { size += chunk.length; if (size > MAX_BODY) req.destroy(); else chunks.push(chunk); });
-    req.on('end', async () => {
+    const tooLarge = () => send(413, {ok: false, error: `请求太大（超过 ${MAX_BODY} 字节）`});
+    if (Number(req.headers['content-length']) > MAX_BODY) return tooLarge();
+    readCapped(req, MAX_BODY).then(async raw => {
+      if (!raw) return tooLarge();
       let body;
-      try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { return send(400, {ok: false, error: '请求不是 JSON'}); }
+      try { body = JSON.parse(raw.toString('utf8') || '{}'); } catch { return send(400, {ok: false, error: '请求不是 JSON'}); }
       const auth = /^Bearer (\S+)$/.exec(String(req.headers.authorization || ''))?.[1] || '';
       try { send(200, {ok: true, ...await this.call(auth, body)}); }
       // Metre 的报错让它「先用 pinkie_models」：外部引擎调不到这个工具，换成这里对应的写法。
-      catch (error) { send(error.status || 200, {ok: false, error: clip(String(error.message).replace(/pinkie_models/g, '{"action":"models"}'), 500)}); }
-    });
+      catch (error) { send(error?.status || 200, {ok: false, error: clip(String(error?.message ?? error ?? '派活失败').replace(/pinkie_models/g, '{"action":"models"}'), 500)}); }
+    }).catch(() => { try { res.destroy(); } catch {} });
   }
 
   // 鉴权之后的全部动作都转调 Metre 自己用的那几处（同一条路，同一套规矩）。

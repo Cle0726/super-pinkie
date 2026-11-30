@@ -56,19 +56,33 @@ function rectsOverlap(a, b) {
 }
 
 test('M5 real-page hotspot UI regression suite (10 checks on real Control UI)', async (t) => {
-  const installed = installRealControlUi({repoRoot: REPO_ROOT});
-  const server = await startRealUiServer({controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir});
-  const browser = await launchRealBrowser();
-
+  let installed, server, browser;
+  // B55: cleanup is registered before anything starts; a browser that failed to launch used to leave the
+  // server listening, so the file never exited and windows-checks waited out its 30-minute limit.
   t.after(async () => {
-    await browser.close();
-    await server.close();
-    installed.cleanup();
+    await browser?.close();
+    await server?.close();
+    installed?.cleanup();
   });
+  installed = installRealControlUi({repoRoot: REPO_ROOT});
+  server = await startRealUiServer({controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir});
+  browser = await launchRealBrowser();
 
-  await t.test('H1 [HOTSPOTS #5/#30]: Windows native window controls are unobstructed and do not overlap topbar controls', async () => {
-    const {context, page, pageErrors, failedRequests} = await openRealScenePage(browser, server.origin, 'sidebar-expanded', 'day');
+  // 同一 (scene, theme) 的子项共用一个页面：只读的排前面，会导航 / 折叠侧栏 / 往线程里塞节点的排在组末尾。
+  // pageErrors / failedRequests 是整页累计的，后面的子项连前面子项交互引出的错误一起查。
+  const onScenePage = async (sceneId, theme, run) => {
+    const started = Date.now();
+    const ctx = await openRealScenePage(browser, server.origin, sceneId, theme);
     try {
+      await run(ctx);
+    } finally {
+      await ctx.context.close();
+      t.diagnostic(`${sceneId}/${theme}: ${Date.now() - started}ms`);
+    }
+  };
+
+  await onScenePage('sidebar-expanded', 'day', async ({page, pageErrors, failedRequests}) => {
+    await t.test('H1 [HOTSPOTS #5/#30]: Windows native window controls are unobstructed and do not overlap topbar controls', async () => {
       assert.deepEqual(pageErrors, []);
       assert.deepEqual(failedRequests, []);
       await assertRealPageLoaded(page);
@@ -126,119 +140,9 @@ test('M5 real-page hotspot UI regression suite (10 checks on real Control UI)', 
           `topbar element ${item.desc} overlaps #pinkie-native-window-controls: item=${JSON.stringify(item.rect)} caption=${JSON.stringify(info.captionRect)}`,
         );
       }
-    } finally {
-      await context.close();
-    }
-  });
+    });
 
-  await t.test('H2 [HOTSPOTS #18/#30]: real sidebar width, session selection, and collapse expand chat-main', async () => {
-    const {context, page, pageErrors, failedRequests} = await openRealScenePage(browser, server.origin, 'sidebar-expanded', 'day');
-    try {
-      assert.deepEqual(pageErrors, []);
-      assert.deepEqual(failedRequests, []);
-      await assertRealPageLoaded(page);
-
-      const before = await page.evaluate(() => {
-        const sidebar = document.querySelector('aside.nav, .shell-nav, .sidebar');
-        const main = document.querySelector('.chat-main');
-        const rows = [...document.querySelectorAll('#laolao-session-manager .session-row-host[data-session-key]')]
-          .filter((el) => el.getBoundingClientRect().height > 10);
-        return {
-          sidebarW: sidebar ? sidebar.getBoundingClientRect().width : 0,
-          mainW: main ? main.getBoundingClientRect().width : 0,
-          rowCount: rows.length,
-        };
-      });
-      assert.ok(
-        before.sidebarW >= 210 && before.sidebarW <= 280,
-        `real sidebar expanded width out of bounds [210, 280]: got ${before.sidebarW}px`,
-      );
-      assert.ok(before.rowCount >= 2, `expected >= 2 visible sessions in real #laolao-session-manager, got ${before.rowCount}`);
-
-      const secondRow = page.locator('#laolao-session-manager .session-row-host[data-session-key]').nth(1);
-      const targetKey = await secondRow.getAttribute('data-session-key');
-      await secondRow.locator('a.sidebar-recent-session__link').click();
-      await page.waitForFunction(
-        (key) => new URLSearchParams(location.search).get('session') === key
-          || document.querySelector('#laolao-session-manager .sidebar-recent-session--active')?.getAttribute('data-session-key') === key,
-        targetKey,
-        {timeout: 5_000},
-      );
-
-      const toggleSel = '.sidebar [data-pinkie-sidebar-toggle], .sidebar button[aria-label="折叠侧边栏"]';
-      await page.waitForSelector(toggleSel, {timeout: 5_000});
-      await page.click(toggleSel);
-      await page.waitForFunction(
-        () => document.documentElement.getAttribute('data-pinkie-sidebar-auto') === '1'
-          || Boolean(document.querySelector('.sidebar.sidebar--collapsed')),
-        {timeout: 5_000},
-      );
-      await page.waitForTimeout(260);
-      const after = await page.evaluate(() => {
-        const main = document.querySelector('.chat-main');
-        return {mainW: main ? main.getBoundingClientRect().width : 0};
-      });
-      assert.ok(
-        after.mainW > before.mainW + 160,
-        `collapsing sidebar must widen .chat-main by >160px: before=${before.mainW}px after=${after.mainW}px`,
-      );
-    } finally {
-      await context.close();
-    }
-  });
-
-  await t.test('H3 [HOTSPOTS #23]: real mode switcher opens menu in viewport and switches html[data-laolao-mode]', async () => {
-    const {context, page, pageErrors, failedRequests} = await openRealScenePage(browser, server.origin, 'home-chat', 'day');
-    try {
-      assert.deepEqual(pageErrors, []);
-      assert.deepEqual(failedRequests, []);
-      await assertRealPageLoaded(page);
-
-      const pre = await page.evaluate(() => {
-        const btn = document.querySelector('.laolao-mode-switcher');
-        if (!btn) return {missing: true};
-        const r = btn.getBoundingClientRect();
-        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        return {
-          missing: false,
-          mode: document.documentElement.getAttribute('data-laolao-mode'),
-          pe: getComputedStyle(btn).pointerEvents,
-          hitMatches: hit === btn || btn.contains(hit),
-        };
-      });
-      assert.equal(pre.missing, false, '.laolao-mode-switcher must be mounted on real page');
-      assert.equal(pre.mode, 'chat');
-      assert.notEqual(pre.pe, 'none', 'mode switcher pointer-events must not be none');
-      assert.equal(pre.hitMatches, true, 'real mode switcher button must be hit-testable');
-
-      await page.click('.laolao-mode-switcher');
-      const menuRect = await page.evaluate(() => {
-        const menu = document.querySelector('.laolao-mode-menu');
-        if (!menu) return null;
-        const r = menu.getBoundingClientRect();
-        return r.width > 0 && r.height > 0
-          ? {left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height}
-          : null;
-      });
-      assert.ok(menuRect, 'clicking .laolao-mode-switcher must open .laolao-mode-menu');
-      assert.ok(
-        menuRect.left >= 0 && menuRect.top >= 0 && menuRect.right <= VIEWPORT.width && menuRect.bottom <= VIEWPORT.height,
-        `real mode menu out of viewport: ${JSON.stringify(menuRect)}`,
-      );
-
-      await page.click('.laolao-mode-menu [data-mode="project"], .laolao-mode-menu button:has-text("项目模式")');
-      await page.waitForFunction(
-        () => document.documentElement.getAttribute('data-laolao-mode') === 'project',
-        {timeout: 10_000},
-      );
-    } finally {
-      await context.close();
-    }
-  });
-
-  await t.test('H4 [HOTSPOTS #30/#1]: real composer textarea and send button are unobstructed and accept input', async () => {
-    const {context, page, pageErrors, failedRequests} = await openRealScenePage(browser, server.origin, 'sidebar-expanded', 'day');
-    try {
+    await t.test('H4 [HOTSPOTS #30/#1]: real composer textarea and send button are unobstructed and accept input', async () => {
       assert.deepEqual(pageErrors, []);
       assert.deepEqual(failedRequests, []);
       await assertRealPageLoaded(page);
@@ -284,186 +188,117 @@ test('M5 real-page hotspot UI regression suite (10 checks on real Control UI)', 
       });
       assert.equal(sendGeom.missing, false, 'real send button must be present');
       assert.equal(sendGeom.hitMatches, true, `real send button obscured at center by ${sendGeom.hitDesc}`);
-    } finally {
-      await context.close();
-    }
-  });
+      // 复位：清空输入框，后面的 H2 切会话时不带草稿。
+      await inputLoc.fill('');
+    });
 
-  await t.test('H5 [HOTSPOTS #10]: real long conversation in .chat-thread preserves scrollTop across live updates', async () => {
-    const {context, page, pageErrors, failedRequests} = await openRealScenePage(browser, server.origin, 'long-conversation', 'day');
-    try {
+    // 切会话 + 折叠侧栏会改页面状态，放本组最后。
+    await t.test('H2 [HOTSPOTS #18/#30]: real sidebar width, session selection, and collapse expand chat-main', async () => {
       assert.deepEqual(pageErrors, []);
       assert.deepEqual(failedRequests, []);
       await assertRealPageLoaded(page);
 
-      const scrollCheck = await page.evaluate(async () => {
-        const thread = document.querySelector('.chat-thread');
-        if (!thread) return {missing: true};
-        // Ensure content exceeds viewport height for scrolling test
-        if (thread.scrollHeight <= thread.clientHeight + 200) {
-          for (let i = 0; i < 6; i += 1) {
-            const group = document.createElement('div');
-            group.className = 'chat-group user';
-            group.innerHTML = `<div class="chat-bubble"><div class="chat-text">长对话滚动保持探针消息 #${i + 1}：验证真实 .chat-thread 在尾部追加内容时不会跳回顶部。</div></div>`;
-            thread.appendChild(group);
-          }
-        }
-        const targetTop = Math.min(220, Math.floor((thread.scrollHeight - thread.clientHeight) / 2));
-        thread.scrollTop = targetTop;
-        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-        const before = thread.scrollTop;
-
-        const tail = document.createElement('div');
-        tail.className = 'chat-group assistant';
-        tail.innerHTML = '<div class="chat-bubble"><div class="chat-text">尾部追加一条更新消息。</div></div>';
-        thread.appendChild(tail);
-        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-        const after = thread.scrollTop;
+      const before = await page.evaluate(() => {
+        const sidebar = document.querySelector('aside.nav, .shell-nav, .sidebar');
+        const main = document.querySelector('.chat-main');
+        const rows = [...document.querySelectorAll('#laolao-session-manager .session-row-host[data-session-key]')]
+          .filter((el) => el.getBoundingClientRect().height > 10);
         return {
-          missing: false,
-          scrollHeight: thread.scrollHeight,
-          clientHeight: thread.clientHeight,
-          targetTop,
-          before,
-          after,
+          sidebarW: sidebar ? sidebar.getBoundingClientRect().width : 0,
+          mainW: main ? main.getBoundingClientRect().width : 0,
+          rowCount: rows.length,
         };
       });
-
-      assert.equal(scrollCheck.missing, false, 'real .chat-thread must exist');
-      assert.ok(scrollCheck.scrollHeight > scrollCheck.clientHeight + 100, `thread must be scrollable: ${JSON.stringify(scrollCheck)}`);
-      assert.ok(Math.abs(scrollCheck.before - scrollCheck.targetTop) <= 4, `initial scrollTop drifted: ${JSON.stringify(scrollCheck)}`);
-      assert.ok(Math.abs(scrollCheck.after - scrollCheck.before) <= 4, `scrollTop jumped across DOM update: ${scrollCheck.before} -> ${scrollCheck.after}`);
-    } finally {
-      await context.close();
-    }
-  });
-
-  await t.test('H6 [HOTSPOTS #17]: real context compact / viewer popover opens inside viewport with clickable action', async () => {
-    const {context, page, pageErrors, failedRequests} = await openRealScenePage(browser, server.origin, 'long-conversation', 'day');
-    try {
-      assert.deepEqual(pageErrors, []);
-      assert.deepEqual(failedRequests, []);
-      await assertRealPageLoaded(page);
-
-      const triggerSel = 'details.laolao-context-viewer > summary';
-      const trigger = page.locator(triggerSel).first();
-      await trigger.waitFor({state: 'visible', timeout: 10_000});
-      await trigger.click();
-      await page.waitForTimeout(150);
-
-      const pop = await page.evaluate(() => {
-        const el = document.querySelector('.laolao-context-viewer__popover.is-floating, details.laolao-context-viewer[open] .laolao-context-viewer__popover');
-        if (!el) return {missing: true};
-        const r = el.getBoundingClientRect();
-        const btn = el.querySelector('.laolao-context-viewer__compact, button');
-        const br = btn ? btn.getBoundingClientRect() : null;
-        const hit = br ? document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2) : null;
-        return {
-          missing: false,
-          rect: {left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height},
-          hasButton: Boolean(btn),
-          btnHit: Boolean(btn && (hit === btn || btn.contains(hit))),
-          hitDesc: hit ? `${hit.tagName}#${hit.id}.${hit.className}` : null,
-        };
-      });
-
-      assert.equal(pop.missing, false, 'clicking details.laolao-context-viewer > summary must open context popover on real page');
-      assert.ok(pop.rect.width > 120 && pop.rect.height > 40, `context popover invalid size: ${JSON.stringify(pop.rect)}`);
       assert.ok(
-        pop.rect.left >= 0 && pop.rect.top >= 0 && pop.rect.right <= VIEWPORT.width && pop.rect.bottom <= VIEWPORT.height,
-        `real context popover clipped outside viewport: ${JSON.stringify(pop.rect)}`,
+        before.sidebarW >= 210 && before.sidebarW <= 280,
+        `real sidebar expanded width out of bounds [210, 280]: got ${before.sidebarW}px`,
       );
-      assert.equal(pop.hasButton, true, 'context popover must contain .laolao-context-viewer__compact button');
-      assert.equal(pop.btnHit, true, `context popover action button obscured by ${pop.hitDesc}`);
-    } finally {
-      await context.close();
-    }
+      assert.ok(before.rowCount >= 2, `expected >= 2 visible sessions in real #laolao-session-manager, got ${before.rowCount}`);
+
+      const secondRow = page.locator('#laolao-session-manager .session-row-host[data-session-key]').nth(1);
+      const targetKey = await secondRow.getAttribute('data-session-key');
+      await secondRow.locator('a.sidebar-recent-session__link').click();
+      await page.waitForFunction(
+        (key) => new URLSearchParams(location.search).get('session') === key
+          || document.querySelector('#laolao-session-manager .sidebar-recent-session--active')?.getAttribute('data-session-key') === key,
+        targetKey,
+        {timeout: 5_000},
+      );
+
+      const toggleSel = '.sidebar [data-pinkie-sidebar-toggle], .sidebar button[aria-label="折叠侧边栏"]';
+      await page.waitForSelector(toggleSel, {timeout: 5_000});
+      await page.click(toggleSel);
+      await page.waitForFunction(
+        () => document.documentElement.getAttribute('data-pinkie-sidebar-auto') === '1'
+          || Boolean(document.querySelector('.sidebar.sidebar--collapsed')),
+        {timeout: 5_000},
+      );
+      // 等侧栏收起的宽度过渡放完：轮询到 .chat-main 变宽超过 160px 为止；等不到不在这里报错，交给下面原有断言给出原来的失败信息。
+      await page.waitForFunction(
+        (w) => (document.querySelector('.chat-main')?.getBoundingClientRect().width || 0) > w + 160,
+        before.mainW,
+        {timeout: 5_000},
+      ).catch(() => {});
+      const after = await page.evaluate(() => {
+        const main = document.querySelector('.chat-main');
+        return {mainW: main ? main.getBoundingClientRect().width : 0};
+      });
+      assert.ok(
+        after.mainW > before.mainW + 160,
+        `collapsing sidebar must widen .chat-main by >160px: before=${before.mainW}px after=${after.mainW}px`,
+      );
+    });
   });
 
-  await t.test('H7 [HOTSPOTS #29/#28]: real study desk renders non-overlapping quiz options and selects choice on click', async () => {
-    const {context, page, pageErrors, failedRequests} = await openRealScenePage(browser, server.origin, 'study-desk', 'day');
-    try {
+  await onScenePage('home-chat', 'day', async ({page, pageErrors, failedRequests}) => {
+    await t.test('H3 [HOTSPOTS #23]: real mode switcher opens menu in viewport and switches html[data-laolao-mode]', async () => {
       assert.deepEqual(pageErrors, []);
       assert.deepEqual(failedRequests, []);
       await assertRealPageLoaded(page);
 
-      const rects = await page.evaluate(() => (
-        [...document.querySelectorAll('.pk-drill .pk-drill-options .pk-choice')].map((el, idx) => {
-          const r = el.getBoundingClientRect();
-          return {idx, text: el.textContent?.trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height};
-        })
-      ));
-      assert.equal(rects.length, 4, `real study desk must render 4 options, got ${rects.length}`);
-      for (let i = 0; i < rects.length; i += 1) {
-        assert.ok(rects[i].width > 80 && rects[i].height >= 28, `option ${i} invalid rect: ${JSON.stringify(rects[i])}`);
-        for (let j = i + 1; j < rects.length; j += 1) {
-          assert.equal(rectsOverlap(rects[i], rects[j]), false, `study desk options ${i} and ${j} overlap`);
-        }
-      }
-
-      await page.locator('.pk-drill .pk-drill-options .pk-choice').nth(1).click();
-      const selected = await page.evaluate(() => ({
-        choices: [...document.querySelectorAll('.pk-drill .pk-drill-options .pk-choice')].map((el) => (
-          el.classList.contains('is-on') || el.getAttribute('aria-pressed') === 'true'
-        )),
-        checkDisabled: document.querySelector('.pk-drill-check')?.getAttribute('aria-disabled'),
-      }));
-      assert.equal(selected.choices[1], true, `clicking 2nd real study desk option must select it: ${JSON.stringify(selected)}`);
-      assert.notEqual(selected.checkDisabled, 'true', 'selecting an answer must enable .pk-drill-check');
-    } finally {
-      await context.close();
-    }
-  });
-
-  await t.test('H8 [HOTSPOTS #23/#30]: real Metre skin removes pink cast, mounts .pk-metre-board, and keeps footer buttons clickable', async () => {
-    const {context, page, pageErrors, failedRequests} = await openRealScenePage(browser, server.origin, 'metre-board', 'day');
-    try {
-      assert.deepEqual(pageErrors, []);
-      assert.deepEqual(failedRequests, []);
-      await assertRealPageLoaded(page);
-
-      const info = await page.evaluate(() => {
-        const bg = getComputedStyle(document.body).backgroundColor;
-        const board = document.querySelector('.pk-metre-board');
-        const slots = board ? board.querySelectorAll('.pk-metre-board__card[data-metre-slot]').length : 0;
-        const footer = document.querySelector('.sidebar-footer-bar');
-        const settingsBtn = document.querySelector('.sidebar-footer-bar a.sidebar-footer-icon[aria-label="设置"], .sidebar-footer-bar .laolao-footer-more');
-        const sr = settingsBtn?.getBoundingClientRect();
-        const hit = sr ? document.elementFromPoint(sr.left + sr.width / 2, sr.top + sr.height / 2) : null;
+      const pre = await page.evaluate(() => {
+        const btn = document.querySelector('.laolao-mode-switcher');
+        if (!btn) return {missing: true};
+        const r = btn.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         return {
+          missing: false,
           mode: document.documentElement.getAttribute('data-laolao-mode'),
-          bg,
-          hasBoard: Boolean(board && !board.hidden && board.getBoundingClientRect().height > 120),
-          slots,
-          footerPe: footer ? getComputedStyle(footer).pointerEvents : null,
-          settingsPe: settingsBtn ? getComputedStyle(settingsBtn).pointerEvents : null,
-          settingsHit: Boolean(settingsBtn && (hit === settingsBtn || settingsBtn.contains(hit))),
-          hitDesc: hit ? `${hit.tagName}#${hit.id}.${hit.className}` : null,
+          pe: getComputedStyle(btn).pointerEvents,
+          hitMatches: hit === btn || btn.contains(hit),
         };
       });
+      assert.equal(pre.missing, false, '.laolao-mode-switcher must be mounted on real page');
+      assert.equal(pre.mode, 'chat');
+      assert.notEqual(pre.pe, 'none', 'mode switcher pointer-events must not be none');
+      assert.equal(pre.hitMatches, true, 'real mode switcher button must be hit-testable');
 
-      assert.equal(info.mode, 'metre');
-      assert.equal(info.hasBoard, true, 'real .pk-metre-board must be rendered with non-zero height');
-      assert.ok(info.slots >= 3, `expected >= 3 Metre board slots, got ${info.slots}`);
-      const rgb = parseRgb(info.bg);
-      assert.ok(rgb, `unable to parse real Metre body background: ${info.bg}`);
+      await page.click('.laolao-mode-switcher');
+      const menuRect = await page.evaluate(() => {
+        const menu = document.querySelector('.laolao-mode-menu');
+        if (!menu) return null;
+        const r = menu.getBoundingClientRect();
+        return r.width > 0 && r.height > 0
+          ? {left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height}
+          : null;
+      });
+      assert.ok(menuRect, 'clicking .laolao-mode-switcher must open .laolao-mode-menu');
       assert.ok(
-        rgb.r - rgb.b < 25 && Math.abs(rgb.r - rgb.g) < 15,
-        `real Metre body background should be neutral (no pink cast), got ${info.bg}`,
+        menuRect.left >= 0 && menuRect.top >= 0 && menuRect.right <= VIEWPORT.width && menuRect.bottom <= VIEWPORT.height,
+        `real mode menu out of viewport: ${JSON.stringify(menuRect)}`,
       );
-      if (info.footerPe !== null) {
-        assert.equal(info.footerPe, 'none', '.sidebar-footer-bar must keep pointer-events: none');
-      }
-      assert.equal(info.settingsPe, 'auto', 'real settings footer button must keep pointer-events: auto');
-      assert.equal(info.settingsHit, true, `real settings button in Metre obscured by ${info.hitDesc}`);
-    } finally {
-      await context.close();
-    }
+
+      await page.click('.laolao-mode-menu [data-mode="project"], .laolao-mode-menu button:has-text("项目模式")');
+      await page.waitForFunction(
+        () => document.documentElement.getAttribute('data-laolao-mode') === 'project',
+        {timeout: 10_000},
+      );
+    });
   });
 
-  await t.test('H9 [HOTSPOTS #14/#30]: real tool/process cards stay within .chat-thread width and toggle expand/collapse', async () => {
-    const {context, page, pageErrors, failedRequests} = await openRealScenePage(browser, server.origin, 'long-conversation', 'day');
-    try {
+  // long-conversation/day：H9 自己展开后再收回原高度（有断言兜底），排第一；H5 往 .chat-thread 塞节点，H6 打开浮层，放后面。
+  await onScenePage('long-conversation', 'day', async ({page, pageErrors, failedRequests}) => {
+    await t.test('H9 [HOTSPOTS #14/#30]: real tool/process cards stay within .chat-thread width and toggle expand/collapse', async () => {
       assert.deepEqual(pageErrors, []);
       assert.deepEqual(failedRequests, []);
       await assertRealPageLoaded(page);
@@ -506,7 +341,10 @@ test('M5 real-page hotspot UI regression suite (10 checks on real Control UI)', 
       assert.equal(await runRow.getAttribute('aria-expanded'), 'false', 'finished tool group must start folded');
       await runRow.click();
       await page.waitForFunction((el) => el.getAttribute('aria-expanded') === 'true', await runRow.elementHandle(), {timeout: 5_000});
-      await page.waitForTimeout(150);
+      // 下面几处展开 / 收起：轮询到高度满足和原有断言同一个条件为止（展开、收起可能带过渡）；
+      // 等不到不在这里报错，交给原有断言给出原来的失败信息。
+      const settle = async (loc, fn, arg) => page.waitForFunction(fn, [await loc.elementHandle(), arg], {timeout: 5_000}).catch(() => {});
+      await settle(group, ([el, h]) => el.getBoundingClientRect().height > h + 10, foldedH);
       const openH = await groupH();
       assert.ok(openH > foldedH + 10, `clicking real button.cle-run must unfold the tool group: folded=${foldedH}, open=${openH}`);
 
@@ -515,7 +353,7 @@ test('M5 real-page hotspot UI regression suite (10 checks on real Control UI)', 
       await summaryBtn.waitFor({state: 'visible', timeout: 5_000});
       const beforeH = await toolRow.evaluate((el) => el.getBoundingClientRect().height);
       await summaryBtn.click();
-      await page.waitForTimeout(150);
+      await settle(toolRow, ([el, h]) => el.getBoundingClientRect().height > h + 10, beforeH);
       const expandedH = await toolRow.evaluate((el) => el.getBoundingClientRect().height);
       assert.ok(
         expandedH > beforeH + 10,
@@ -524,22 +362,184 @@ test('M5 real-page hotspot UI regression suite (10 checks on real Control UI)', 
       const detailRight = await toolRow.evaluate((el) => el.getBoundingClientRect().right);
       assert.ok(detailRight <= layout.threadRight + 2, `expanded tool detail overflows .chat-thread: ${detailRight} > ${layout.threadRight}`);
       await summaryBtn.click();
-      await page.waitForTimeout(150);
+      await settle(toolRow, ([el, h]) => Math.abs(el.getBoundingClientRect().height - h) <= 2, beforeH);
       const collapsedH = await toolRow.evaluate((el) => el.getBoundingClientRect().height);
       assert.ok(
         Math.abs(collapsedH - beforeH) <= 2,
         `clicking real button.chat-tool-msg-summary again must collapse back: before=${beforeH}, collapsed=${collapsedH}`,
       );
       await runRow.click();
-      await page.waitForTimeout(150);
+      await settle(group, ([el, h]) => el.querySelector('button.cle-run')?.getAttribute('aria-expanded') === 'false'
+        && Math.abs(el.getBoundingClientRect().height - h) <= 2, foldedH);
       assert.equal(await runRow.getAttribute('aria-expanded'), 'false', 'clicking button.cle-run again must fold the group');
       const refoldedH = await groupH();
       assert.ok(Math.abs(refoldedH - foldedH) <= 2, `tool group must fold back: folded=${foldedH}, refolded=${refoldedH}`);
-    } finally {
-      await context.close();
-    }
+    });
+
+    await t.test('H5 [HOTSPOTS #10]: real long conversation in .chat-thread preserves scrollTop across live updates', async () => {
+      assert.deepEqual(pageErrors, []);
+      assert.deepEqual(failedRequests, []);
+      await assertRealPageLoaded(page);
+
+      const scrollCheck = await page.evaluate(async () => {
+        const thread = document.querySelector('.chat-thread');
+        if (!thread) return {missing: true};
+        // Ensure content exceeds viewport height for scrolling test
+        if (thread.scrollHeight <= thread.clientHeight + 200) {
+          for (let i = 0; i < 6; i += 1) {
+            const group = document.createElement('div');
+            group.className = 'chat-group user';
+            group.innerHTML = `<div class="chat-bubble"><div class="chat-text">长对话滚动保持探针消息 #${i + 1}：验证真实 .chat-thread 在尾部追加内容时不会跳回顶部。</div></div>`;
+            thread.appendChild(group);
+          }
+        }
+        const targetTop = Math.min(220, Math.floor((thread.scrollHeight - thread.clientHeight) / 2));
+        thread.scrollTop = targetTop;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const before = thread.scrollTop;
+
+        const tail = document.createElement('div');
+        tail.className = 'chat-group assistant';
+        tail.innerHTML = '<div class="chat-bubble"><div class="chat-text">尾部追加一条更新消息。</div></div>';
+        thread.appendChild(tail);
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const after = thread.scrollTop;
+        return {
+          missing: false,
+          scrollHeight: thread.scrollHeight,
+          clientHeight: thread.clientHeight,
+          targetTop,
+          before,
+          after,
+        };
+      });
+
+      assert.equal(scrollCheck.missing, false, 'real .chat-thread must exist');
+      assert.ok(scrollCheck.scrollHeight > scrollCheck.clientHeight + 100, `thread must be scrollable: ${JSON.stringify(scrollCheck)}`);
+      assert.ok(Math.abs(scrollCheck.before - scrollCheck.targetTop) <= 4, `initial scrollTop drifted: ${JSON.stringify(scrollCheck)}`);
+      assert.ok(Math.abs(scrollCheck.after - scrollCheck.before) <= 4, `scrollTop jumped across DOM update: ${scrollCheck.before} -> ${scrollCheck.after}`);
+    });
+
+    await t.test('H6 [HOTSPOTS #17]: real context compact / viewer popover opens inside viewport with clickable action', async () => {
+      assert.deepEqual(pageErrors, []);
+      assert.deepEqual(failedRequests, []);
+      await assertRealPageLoaded(page);
+
+      const triggerSel = 'details.laolao-context-viewer > summary';
+      const trigger = page.locator(triggerSel).first();
+      await trigger.waitFor({state: 'visible', timeout: 10_000});
+      await trigger.click();
+      // 等弹层挂到 body 上（details 的 toggle 事件是异步的，laolao-context-compact.js 在那里才加 is-floating）
+      // 且它自己的 lcv-pop 入场动画（.18s，带 translate/scale，会影响量到的矩形）放完，再量位置。
+      // 等不到也不在这里报错：下面原有断言会给出原来的失败信息。
+      await page.waitForFunction(() => {
+        const el = document.querySelector('.laolao-context-viewer__popover.is-floating');
+        return Boolean(el) && el.getAnimations().every((a) => a.playState !== 'running');
+      }, null, {timeout: 5_000}).catch(() => {});
+
+      const pop = await page.evaluate(() => {
+        const el = document.querySelector('.laolao-context-viewer__popover.is-floating, details.laolao-context-viewer[open] .laolao-context-viewer__popover');
+        if (!el) return {missing: true};
+        const r = el.getBoundingClientRect();
+        const btn = el.querySelector('.laolao-context-viewer__compact, button');
+        const br = btn ? btn.getBoundingClientRect() : null;
+        const hit = br ? document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2) : null;
+        return {
+          missing: false,
+          rect: {left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height},
+          hasButton: Boolean(btn),
+          btnHit: Boolean(btn && (hit === btn || btn.contains(hit))),
+          hitDesc: hit ? `${hit.tagName}#${hit.id}.${hit.className}` : null,
+        };
+      });
+
+      assert.equal(pop.missing, false, 'clicking details.laolao-context-viewer > summary must open context popover on real page');
+      assert.ok(pop.rect.width > 120 && pop.rect.height > 40, `context popover invalid size: ${JSON.stringify(pop.rect)}`);
+      assert.ok(
+        pop.rect.left >= 0 && pop.rect.top >= 0 && pop.rect.right <= VIEWPORT.width && pop.rect.bottom <= VIEWPORT.height,
+        `real context popover clipped outside viewport: ${JSON.stringify(pop.rect)}`,
+      );
+      assert.equal(pop.hasButton, true, 'context popover must contain .laolao-context-viewer__compact button');
+      assert.equal(pop.btnHit, true, `context popover action button obscured by ${pop.hitDesc}`);
+    });
   });
 
+  await onScenePage('study-desk', 'day', async ({page, pageErrors, failedRequests}) => {
+    await t.test('H7 [HOTSPOTS #29/#28]: real study desk renders non-overlapping quiz options and selects choice on click', async () => {
+      assert.deepEqual(pageErrors, []);
+      assert.deepEqual(failedRequests, []);
+      await assertRealPageLoaded(page);
+
+      const rects = await page.evaluate(() => (
+        [...document.querySelectorAll('.pk-drill .pk-drill-options .pk-choice')].map((el, idx) => {
+          const r = el.getBoundingClientRect();
+          return {idx, text: el.textContent?.trim(), left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height};
+        })
+      ));
+      assert.equal(rects.length, 4, `real study desk must render 4 options, got ${rects.length}`);
+      for (let i = 0; i < rects.length; i += 1) {
+        assert.ok(rects[i].width > 80 && rects[i].height >= 28, `option ${i} invalid rect: ${JSON.stringify(rects[i])}`);
+        for (let j = i + 1; j < rects.length; j += 1) {
+          assert.equal(rectsOverlap(rects[i], rects[j]), false, `study desk options ${i} and ${j} overlap`);
+        }
+      }
+
+      await page.locator('.pk-drill .pk-drill-options .pk-choice').nth(1).click();
+      const selected = await page.evaluate(() => ({
+        choices: [...document.querySelectorAll('.pk-drill .pk-drill-options .pk-choice')].map((el) => (
+          el.classList.contains('is-on') || el.getAttribute('aria-pressed') === 'true'
+        )),
+        checkDisabled: document.querySelector('.pk-drill-check')?.getAttribute('aria-disabled'),
+      }));
+      assert.equal(selected.choices[1], true, `clicking 2nd real study desk option must select it: ${JSON.stringify(selected)}`);
+      assert.notEqual(selected.checkDisabled, 'true', 'selecting an answer must enable .pk-drill-check');
+    });
+  });
+
+  await onScenePage('metre-board', 'day', async ({page, pageErrors, failedRequests}) => {
+    await t.test('H8 [HOTSPOTS #23/#30]: real Metre skin removes pink cast, mounts .pk-metre-board, and keeps footer buttons clickable', async () => {
+      assert.deepEqual(pageErrors, []);
+      assert.deepEqual(failedRequests, []);
+      await assertRealPageLoaded(page);
+
+      const info = await page.evaluate(() => {
+        const bg = getComputedStyle(document.body).backgroundColor;
+        const board = document.querySelector('.pk-metre-board');
+        const slots = board ? board.querySelectorAll('.pk-metre-board__card[data-metre-slot]').length : 0;
+        const footer = document.querySelector('.sidebar-footer-bar');
+        const settingsBtn = document.querySelector('.sidebar-footer-bar a.sidebar-footer-icon[aria-label="设置"], .sidebar-footer-bar .laolao-footer-more');
+        const sr = settingsBtn?.getBoundingClientRect();
+        const hit = sr ? document.elementFromPoint(sr.left + sr.width / 2, sr.top + sr.height / 2) : null;
+        return {
+          mode: document.documentElement.getAttribute('data-laolao-mode'),
+          bg,
+          hasBoard: Boolean(board && !board.hidden && board.getBoundingClientRect().height > 120),
+          slots,
+          footerPe: footer ? getComputedStyle(footer).pointerEvents : null,
+          settingsPe: settingsBtn ? getComputedStyle(settingsBtn).pointerEvents : null,
+          settingsHit: Boolean(settingsBtn && (hit === settingsBtn || settingsBtn.contains(hit))),
+          hitDesc: hit ? `${hit.tagName}#${hit.id}.${hit.className}` : null,
+        };
+      });
+
+      assert.equal(info.mode, 'metre');
+      assert.equal(info.hasBoard, true, 'real .pk-metre-board must be rendered with non-zero height');
+      assert.ok(info.slots >= 3, `expected >= 3 Metre board slots, got ${info.slots}`);
+      const rgb = parseRgb(info.bg);
+      assert.ok(rgb, `unable to parse real Metre body background: ${info.bg}`);
+      assert.ok(
+        rgb.r - rgb.b < 25 && Math.abs(rgb.r - rgb.g) < 15,
+        `real Metre body background should be neutral (no pink cast), got ${info.bg}`,
+      );
+      if (info.footerPe !== null) {
+        assert.equal(info.footerPe, 'none', '.sidebar-footer-bar must keep pointer-events: none');
+      }
+      assert.equal(info.settingsPe, 'auto', 'real settings footer button must keep pointer-events: auto');
+      assert.equal(info.settingsHit, true, `real settings button in Metre obscured by ${info.hitDesc}`);
+    });
+  });
+
+  // H10 日 / 夜主题在建上下文时就定了（colorScheme + init script），没法同页切换，仍开两页。
   await t.test('H10 [HOTSPOTS #27/#30]: real night mode drops luminance, mounts pinkie-buddy, and keeps model picker readable in viewport', async () => {
     const dayCtx = await openRealScenePage(browser, server.origin, 'model-picker', 'day');
     let dayLum;

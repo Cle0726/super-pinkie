@@ -16,6 +16,7 @@ import socket
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from app.windows_desktop import UpdateHealthReporter, WindowsUpdater, update_helper_protocol, update_in_progress
 
@@ -58,10 +59,13 @@ class ReporterTest(unittest.TestCase):
         (self.root / "updates").mkdir()
         self.node = self.root / "new" / "_internal" / "runtime" / "bin" / "node.exe"
         self.listener = {"pid": 7, "image": None}
-        os.environ["PINKIE_STATE_ROOT"] = str(self.root)
+        # mock.patch.dict restores whatever PINKIE_STATE_ROOT held before this
+        # test (including "unset"), instead of unconditionally popping it.
+        patcher = mock.patch.dict(os.environ, {"PINKIE_STATE_ROOT": str(self.root)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def tearDown(self):
-        os.environ.pop("PINKIE_STATE_ROOT", None)
         self.temporary.cleanup()
 
     def _marker(self, suffix):
@@ -113,7 +117,9 @@ class ReporterTest(unittest.TestCase):
         self.assertTrue(self._marker(".ready").is_file(), "must not wait for the cold gateway")
         self.assertTrue(self._listening(port))
         self.assertFalse(reporter.port_free.is_set(), "the real gateway must wait for the helper")
-        time.sleep(.3)
+        # Observation window while the helper script still exists: wakes at
+        # once if the port is (wrongly) released early.
+        reporter.port_free.wait(.3)
         self.assertFalse(reporter.port_free.is_set())
         (self.root / "updates" / f"apply-{TOKEN}.ps1").unlink()  # helper finished
         self.assertTrue(reporter.wait_for_gateway_port(timeout=3))
@@ -129,10 +135,12 @@ class ReporterTest(unittest.TestCase):
             reporter = self._reporter(HELPER_2_5_29, port=busy.getsockname()[1])
             thread = reporter.start()
             self.assertTrue(reporter.port_free.is_set())
-            time.sleep(.1)
+            # Observation windows (~10 reporter polls each): they end early
+            # only if .ready is (wrongly) written.
+            self._wait(self._marker(".ready"), seconds=.1)
             self.assertFalse(self._marker(".ready").exists())
             self.listener["image"] = str(self.root / "old" / "_internal" / "runtime" / "bin" / "node.exe")
-            time.sleep(.1)
+            self._wait(self._marker(".ready"), seconds=.1)
             self.assertFalse(self._marker(".ready").exists(), "an old install's gateway must not count")
             self.listener["image"] = str(self.node)
             self.assertTrue(self._wait(self._marker(".ready")))

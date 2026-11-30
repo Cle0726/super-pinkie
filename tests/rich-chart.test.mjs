@@ -6,7 +6,7 @@
 //       「数据表」「复制图片」键的边：日夜、Metre 和非 Metre、普通和按下，对键底和图卡底都 ≥ 3:1（反例换回 --pk-faint 要红）。
 // 反例：格式不对（不是 JSON、个数对不上、数里有字、类型不认识、一个数都没有、饼图两组、没有 labels）一律不画，原代码块露出来，
 //       上面说清哪里不对，页面不报错；把模块里的校验换成「照单全收」，同一组检查要红。
-import {test} from 'node:test';
+import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,6 +18,20 @@ const inj = (name) => fs.readFileSync(path.join(root, 'ui', 'injections', name),
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
 const ORIGIN = 'http://127.0.0.1:30131';
+
+// L111（内核 job 提速）：原来 5 条测试各自 launch() 一次浏览器，现在整个文件只起一个（after 先注册，before 里起）。
+// 每条测试拿一个「浏览器」外壳：newPage 走共用浏览器，并记下本条开过的页；close() 只关这些页、不关浏览器。
+// browser.newPage 开的页各自带独立 context，页内改原型 / 剪贴板 / 路由都随页关掉，条与条之间不串。
+let shared = null;
+after(async () => { await shared?.close(); });
+before(async () => { shared = await launch(); });
+function sharedBrowser() {
+  const pages = [];
+  return {
+    async newPage(options) { const p = await shared.newPage(options); pages.push(p); return p; },
+    async close() { await Promise.all(pages.splice(0).map((p) => p.close().catch(() => {}))); },
+  };
+}
 
 const GOOD = {type: 'bar', title: '吃饭花销连降两个月', labels: ['8月', '9月', '10月'], series: [{name: '吃饭', data: [2400, 2050, 1760]}], unit: '元'};
 const TWO = {type: 'line', title: '两组', labels: ['一', '二', '三'], series: [{name: '甲', data: [1, 2, 3]}, {name: '乙', data: [3, null, 1]}]};
@@ -79,7 +93,7 @@ const badProblems = (tab) => tab.evaluate((expect) => [...document.querySelector
 }).filter(Boolean), BAD.map((b) => b[2]));
 
 test('图表：格式对的画成图，「数据表」来回切，原代码块藏起来、点「源码」能看', async () => {
-  const browser = await launch();
+  const browser = sharedBrowser();
   try {
     const {tab, errors} = await open(browser, [JSON.stringify(GOOD), JSON.stringify(TWO)]);
     assert.ok(await tab.evaluate(() => typeof window.Chart === 'function'), '前提：Chart.js 是 rich 自己按需加载的');
@@ -97,7 +111,7 @@ test('图表：格式对的画成图，「数据表」来回切，原代码块�
 
     const first = tab.locator('.pk-rich--chart').first();
     await first.locator('.pk-chart__key', {hasText: '数据表'}).click();
-    await tab.waitForTimeout(400);   // 等 rich 的扫描跑过一遍：数据表不能被「点表头排序」接管
+    await tab.evaluate(() => window.__laolaoRichApi.scan());   // 直接跑一次扫描，确认数据表不会被「点表头排序」接管，不靠固定等待
     const t = await first.evaluate((b) => ({
       sort: b.querySelector('table').hasAttribute('data-pk-sort'), align: [...b.querySelectorAll('thead th')].map((c) => getComputedStyle(c).textAlign),
       on: b.querySelector('.pk-chart').classList.contains('is-table'), pressed: b.querySelector('.pk-chart__key').getAttribute('aria-pressed'),
@@ -128,7 +142,7 @@ test('图表：格式对的画成图，「数据表」来回切，原代码块�
 });
 
 test('图表：「复制图片」放进剪贴板的是实底、带标题的 PNG；剪贴板用不了就存成文件', async () => {
-  const browser = await launch();
+  const browser = sharedBrowser();
   try {
     const {tab, errors} = await open(browser, [JSON.stringify(GOOD)]);
     await tab.evaluate(() => {
@@ -186,9 +200,31 @@ test('图表：「复制图片」放进剪贴板的是实底、带标题的 PNG�
     assert.equal(gotNoBlob.type, 'image/png', 'toBlob 回空时剪贴板里也是能解开的 PNG');
     assert.ok(gotNoBlob.w > gotNoBlob.src, 'toDataURL 出的也是带边、带标题的那张');
 
-    // 反例：两样都出不了图，才如实报「没复制成」，也不下载空文件
+    // 本机 WebKit（2370 / 2388）实测：toBlob 回空、toDataURL 三种格式都回 data:，但像素读得出：用像素自己拼 PNG
     await tab.evaluate(() => {
       HTMLCanvasElement.prototype.toDataURL = () => 'data:,';
+      window.__got = null;
+      Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {write: async (items) => {
+        const blob = await items[0].getType('image/png');
+        const bmp = await createImageBitmap(blob);
+        const c = document.createElement('canvas'); c.width = bmp.width; c.height = bmp.height;
+        const g = c.getContext('2d'); g.drawImage(bmp, 0, 0);
+        let titleInk = 0; const d = g.getImageData(0, 0, Math.min(bmp.width, 400), 40).data;
+        for (let i = 0; i < d.length; i += 4) if (d[i] < 150) titleInk++;
+        window.__got = {type: blob.type, w: bmp.width, corner: [...g.getImageData(2, 2, 1, 1).data], titleInk, src: document.querySelector('.pk-rich--chart canvas').width};
+      }}});
+    });
+    await tab.locator('.pk-chart__key', {hasText: '复制图片'}).click();
+    await tab.waitForFunction(() => window.__got && document.querySelector('.pk-chart__note').textContent.includes('已复制'), null, {timeout: 5000});
+    const gotPixels = await tab.evaluate(() => window.__got);
+    assert.equal(gotPixels.type, 'image/png', '编码全不可用时剪贴板里也是能解开的 PNG');
+    assert.deepEqual(gotPixels.corner, [255, 255, 255, 255], '自己拼的那张也是实底');
+    assert.ok(gotPixels.w > gotPixels.src, '自己拼的那张也带边');
+    assert.ok(gotPixels.titleInk > 20, '自己拼的那张也有标题字');
+
+    // 反例：连像素都读不出（比如画布被跨域图片污染），才如实报「没复制成」，也不下载空文件
+    await tab.evaluate(() => {
+      CanvasRenderingContext2D.prototype.getImageData = () => { throw new DOMException('tainted', 'SecurityError'); };
       Object.defineProperty(navigator, 'clipboard', {configurable: true, value: undefined});
       window.__saved = null;
     });
@@ -200,7 +236,7 @@ test('图表：「复制图片」放进剪贴板的是实底、带标题的 PNG�
 });
 
 test('图表：配色跟着日夜和模式走（Metre 用自己的强调色），切模式、切日夜会重画', async () => {
-  const browser = await launch();
+  const browser = sharedBrowser();
   try {
     const read = (tab) => tab.evaluate(() => {
       const b = document.querySelector('.pk-rich--chart');
@@ -230,7 +266,7 @@ test('图表：配色跟着日夜和模式走（Metre 用自己的强调色）�
 });
 
 test('图表：格式不对一律不画，原代码块露出来、说清哪里不对，页面不报错；反例（校验照单全收）要红', async () => {
-  const browser = await launch();
+  const browser = sharedBrowser();
   try {
     const {tab, errors} = await open(browser, BAD.map((b) => b[1]));
     assert.deepEqual(await badProblems(tab), [], '每个错块都要退回原文');
@@ -277,7 +313,7 @@ const keyEdgeProblems = (tab) => tab.evaluate(() => {
 });
 
 test('图表：「数据表」「复制图片」键的边日夜、Metre 和非 Metre、普通和按下都 ≥ 3:1；反例（边换回 --pk-faint）要红', async () => {
-  const browser = await launch();
+  const browser = sharedBrowser();
   try {
     const measure = async (opts) => {
       const {tab, errors} = await open(browser, [JSON.stringify(GOOD)], opts);
