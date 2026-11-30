@@ -73,6 +73,8 @@ test('composer controls keep a fixed single row with a shrinkable model', async 
     for (const [width, composer] of [[1440, 850], [1280, 550], [820, 500]]) {
       await page.setViewportSize({width, height: 800});
       await page.locator('.agent-chat__input').evaluate((el, n) => { el.style.width = n + 'px'; }, composer);
+      const selected = await page.locator('.pinkie-baton__seg').first().evaluate((el) => ({background: getComputedStyle(el).backgroundColor, color: getComputedStyle(el).color}));
+      assert.notEqual(selected.background, 'rgba(0, 0, 0, 0)'); assert.notEqual(selected.background, selected.color);
       const snapshots = [];
       for (let i = 0; i < 3; i++) snapshots.push(await measure());
       assert.deepEqual(snapshots[0], snapshots[1]); assert.deepEqual(snapshots[1], snapshots[2]);
