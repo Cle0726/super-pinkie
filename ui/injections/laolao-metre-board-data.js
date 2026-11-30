@@ -164,7 +164,7 @@
     if (!pending.length) return empty('现在没有等你回答或确认的事。');
     const wrap = h('div', 'pk-mb-cues');
     for (const item of pending) {
-      const cue = h('div', 'pk-mb-cue', `<small>${esc(item.title)} · ${item.kind === 'ask_user' ? '等你回答' : '等你确认'} · ${clock(item.askedAt)}</small><p>${esc(item.text)}</p>`);
+      const cue = h('div', 'pk-mb-cue', `<small>${item.fromChild ? '来自子会话：' : ''}${esc(item.title)} · ${item.kind === 'ask_user' ? '等你回答' : '等你确认'} · ${clock(item.askedAt)}${item.expiresAt > Date.now() ? ` · ${span(item.expiresAt - Date.now())}后过期` : ''}</small><p>${esc(item.text)}</p>`);
       const opts = h('div', 'pk-mb-cue__opts');
       const go = h('button', 'pk-mb-act', '去回答');
       go.type = 'button'; go.dataset.primary = '';

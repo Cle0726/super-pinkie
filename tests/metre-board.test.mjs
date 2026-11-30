@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {MetreBoard, RAW_LIMIT, changeOf, describeTool, registerMetreBoard} from '../services/mode-architecture/metre-board.mjs';
+import {createPendingRequestStore} from '../services/mode-architecture/pending-requests.mjs';
 
 const PARENT = 'agent:metre:main-1';
 const A = 'agent:project:pinkie-child:aaaa';
@@ -21,7 +22,7 @@ function setup(t, metreRoleCatalog = () => null) {
   };
   const states = {[PARENT]: {cards: [], metreStarts: 2}, [A]: {}, [B]: {}};
   const busy = new Set();
-  const sent = [];
+  const sent = [], threadPending = createPendingRequestStore({now: () => clock});
   const lineage = {
     lineage: () => lineageRecords,
     state: key => states[key] || {},
@@ -30,7 +31,7 @@ function setup(t, metreRoleCatalog = () => null) {
     metreLimits: () => ({maxRunning: 8, requestCap: 24}),
     turns: new Map(),
     setPaused: (key, paused) => { states[key].paused = paused; return {ok: true}; },
-    access: {rpc: async (name, params) => { sent.push({name, params}); return {ok: true}; }},
+    access: {rpc: async (name, params) => { if (name === 'pinkie.thread.pending') return {requests: threadPending.listPending(params.threadId)}; sent.push({name, params}); return {ok: true}; }},
   };
   const plans = {plan: key => key === PARENT ? {title: '做个页面', updatedAt: 1, items: [
     {id: '1', text: '拆活', status: 'completed'}, {id: '2', text: '派发', status: 'in_progress'}, {id: '3', text: '验收', status: 'pending'}]} : null};
@@ -46,7 +47,7 @@ function setup(t, metreRoleCatalog = () => null) {
     await methods.get(name)({params, respond: (ok, payload, error) => { out = ok ? payload : {ok: false, error}; }});
     return out;
   };
-  return {root, board, fire, rpc, busy, states, sent, tick: ms => { clock += ms; }, lineageRecords};
+  return {root, board, fire, rpc, busy, states, sent, threadPending, tick: ms => { clock += ms; }, lineageRecords};
 }
 
 test('只记 Metre 父会话和它的子会话；别的模式的会话不碰', t => {
@@ -113,14 +114,14 @@ test('A5-1 区块内容和实际一致：派 2 块、1 块失败', async t => {
   assert.ok(view.raw.length >= 6);
 });
 
-test('A5-6 待你处理：ask_user 出现，用户在那个会话说话后消失；Metre 的提案卡片也算', async t => {
-  const {fire, rpc, states} = setup(t);
-  fire('after_tool_call', {toolName: 'ask_user', toolCallId: 'q1', params: {question: 'Baton 要不要中文名？'}}, {sessionKey: B});
+test('A5-6 待你处理：线程待办里的提问出现，用户答了（待办清掉）后消失；Metre 的提案卡片也算', async t => {
+  const {rpc, states, threadPending} = setup(t);
+  threadPending.registerPending({id: 'q1', threadId: B, source: 'user_question', at: 1, payload: {question: 'Baton 要不要中文名？', options: []}});
   states[PARENT].cards.push({kind: 'proposal', id: 'p1', state: 'pending', title: '补说明', prompt: '写 README', createdAt: 5, expiresAt: Infinity});
   let view = await rpc('pinkie.metre.board', {sessionKey: PARENT});
   assert.equal(view.pending.length, 2);
   assert.match(view.overview.state, /等你/);
-  fire('message_received', {content: '加中文'}, {sessionKey: B});
+  threadPending.resolve('q1', {resolution: 'answered'});
   view = await rpc('pinkie.metre.board', {sessionKey: PARENT});
   assert.deepEqual(view.pending.map(item => item.kind), ['confirm']);
 });
