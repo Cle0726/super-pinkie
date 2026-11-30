@@ -183,12 +183,19 @@ test('X4 real page: with prefers-contrast: more, Metre muted small text in sideb
         // 反例：再从页面上撤掉皮肤里这两处夜间修复，选中 / 没选中的标题都必须掉回 4.5 以下（#160 之前约 2.9 / 2.5:1）。
         const undone = await page.evaluate(() => {
           const hit = {ink: 0, active: 0};
+          // #160 uireview 2026-11-28：旧写法只按变量名找 --sb-ink，但 `all: unset` 规则
+          // （sidebar-brand__actions button / laolao-mode-dock-trigger / pk-mq__btn，均不含
+          // data-pinkie-night）在这台机器的 Edge 上，CSSOM 对任意自定义属性名的
+          // getPropertyValue 都会报 "unset"，被当成命中，实测数到 4 处而不是 1 处——
+          // 反例在撤规则之前就断言失败，测的东西还没开始测。改成按选择器全文匹配，
+          // 只认夜间变量块自己声明 --sb-ink 的那一条规则。
+          const SB_INK_SELECTOR = 'html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-pinkie-night], html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-theme="dark"]';
           const walk = (rules) => {
             for (const r of rules) {
               if (r.cssRules && r.cssRules.length) walk(r.cssRules);
               if (!r.style) continue;
-              if (r.style.getPropertyValue('--sb-ink')) { r.style.removeProperty('--sb-ink'); hit.ink++; }
               const sel = r.selectorText || '';
+              if (sel === SB_INK_SELECTOR && r.style.getPropertyValue('--sb-ink')) { r.style.removeProperty('--sb-ink'); hit.ink++; }
               if (/data-pinkie-night/.test(sel) && /sidebar-recent-session--active \.sidebar-recent-session__name/.test(sel) && r.style.getPropertyValue('color')) { r.style.removeProperty('color'); hit.active++; }
             }
           };
