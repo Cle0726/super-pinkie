@@ -11,9 +11,9 @@ function fixture(lists = {}) {
   let callbacks;
   const client = {start() { callbacks.onHelloOk(); }, stop() {}, request: async method => lists[method] || []};
   const api = {on(name, fn) { hooks.set(name, fn); }, registerGatewayMethod(name, fn) { methods.set(name, fn); }, logger: {warn() {}}};
-  registerThreadRuntime(api, {events, lifecycle, pending, access: {sdk: async () => ({createOperatorApprovalsGatewayClient: async opts => { callbacks = opts; return client; }})}, config: () => ({}), lock: {assertSessionAllowed(key) { if (key === 'locked') throw new Error('locked'); }}});
+  registerThreadRuntime(api, {events, lifecycle, pending, access: {rpc: lists.history || (async () => ({messages: []})), sdk: async () => ({createOperatorApprovalsGatewayClient: async opts => { callbacks = opts; return client; }})}, config: () => ({}), lock: {assertSessionAllowed(key) { if (key === 'locked') throw new Error('locked'); }}});
   const call = async (method, params) => { let result; await methods.get(method)({params, respond: (ok, value, error) => { result = {ok, value, error}; }}); return result; };
-  return {hooks, methods, pending, lifecycle, events, call, frame: value => callbacks.onEvent(value), client};
+  return {hooks, methods, pending, lifecycle, events, call, frame: value => callbacks.onEvent(value), callbacks: () => callbacks, client};
 }
 
 test('existing approvals are recovered and resolution is replayed by cursor', async () => {
@@ -48,5 +48,78 @@ test('interruption is scoped to the running thread; user questions resolve on us
   assert.equal(f.lifecycle.getState(a).state, 'interrupted');
   assert.equal(f.lifecycle.getState(b).state, 'running');
   assert.equal((await f.call('pinkie.thread.events', {threadId: a})).value.events.at(-1).payload.state, 'interrupted');
+  f.hooks.get('gateway_stop')();
+});
+
+test('history recovery rejects answered, malformed and failed questions', async () => {
+  const {askToolResultText} = await import('../services/mode-architecture/ask.mjs');
+  const old = {role: 'toolResult', toolName: 'ask_user', toolCallId: 'q-old', content: [{type: 'text', text: askToolResultText({id: 'q-old', question: 'Choose', options: ['A', 'B']})}]};
+  const histories = {
+    answered: [old, {role: 'user', content: 'A'}],
+    malformed: [{...old, content: 'invalid'}],
+    failed: [{...old, isError: true}],
+    valid: [{role: 'user', content: 'Start'}, old, {role: 'user', content: '[System] internal'}],
+  };
+  const f = fixture({history: async (_method, {sessionKey}) => ({messages: histories[sessionKey]})});
+  await f.hooks.get('gateway_start')();
+  for (const threadId of ['answered', 'malformed', 'failed']) assert.deepEqual((await f.call('pinkie.thread.pending', {threadId})).value.requests, []);
+  assert.deepEqual((await f.call('pinkie.thread.pending', {threadId: 'valid'})).value.requests.map(x => x.id), ['q-old']);
+  f.hooks.get('gateway_stop')();
+});
+
+test('answer arriving during stale history read cannot resurrect a question', async () => {
+  const {askToolResultText} = await import('../services/mode-architecture/ask.mjs');
+  let release; const response = new Promise(resolve => { release = resolve; });
+  const f = fixture({history: async () => response});
+  await f.hooks.get('gateway_start')();
+  const read = f.call('pinkie.thread.pending', {threadId: 'race'});
+  await new Promise(resolve => setImmediate(resolve));
+  f.hooks.get('message_received')({content: 'answer'}, {sessionKey: 'race'});
+  release({messages: [{role: 'toolResult', toolName: 'ask_user', content: askToolResultText({id: 'q-race', question: 'Choose', options: ['A', 'B']})}]});
+  assert.deepEqual((await read).value.requests, []);
+  assert.equal(f.pending.get('q-race'), null);
+  f.hooks.get('gateway_stop')();
+});
+
+test('history errors fail closed and can be retried', async () => {
+  let calls = 0;
+  const f = fixture({history: async () => { if (!calls++) throw new Error('offline'); return {messages: []}; }});
+  await f.hooks.get('gateway_start')();
+  assert.equal((await f.call('pinkie.thread.pending', {threadId: 'retry'})).ok, false);
+  assert.equal((await f.call('pinkie.thread.pending', {threadId: 'retry'})).ok, true);
+  f.hooks.get('gateway_stop')();
+});
+
+test('snapshot races preserve resolution and disconnected uncertainty fails closed', async () => {
+  const key = 'agent:main:race';
+  let release; let count = 0;
+  const f = fixture({'exec.approval.list': [{id: 'r', request: {sessionKey: key}, createdAtMs: 1}]});
+  f.client.request = async method => {
+    if (method !== 'exec.approval.list') return [];
+    if (count++ === 0) return [{id: 'r', request: {sessionKey: key}, createdAtMs: 1}];
+    return new Promise(resolve => { release = resolve; });
+  };
+  await f.hooks.get('gateway_start')();
+  assert.equal((await f.call('pinkie.thread.pending', {threadId: key})).value.requests.length, 1);
+  f.callbacks().onClose();
+  assert.equal((await f.call('pinkie.thread.pending', {threadId: key})).ok, false);
+  f.callbacks().onHelloOk();
+  f.frame({event: 'exec.approval.resolved', payload: {id: 'r', decision: 'deny'}});
+  release([]);
+  const reply = await f.call('pinkie.thread.pending', {threadId: key});
+  assert.equal(reply.ok, true); assert.deepEqual(reply.value.requests, []);
+  assert.equal(f.pending.get('r').state, 'resolved');
+  f.hooks.get('gateway_stop')();
+});
+
+test('missing approval after reconnect is not falsely called resolved', async () => {
+  let active = true;
+  const f = fixture();
+  f.client.request = async method => method === 'exec.approval.list' && active ? [{id: 'r', request: {sessionKey: 'a'}}] : [];
+  await f.hooks.get('gateway_start')();
+  assert.equal((await f.call('pinkie.thread.pending', {threadId: 'a'})).ok, true);
+  active = false; f.callbacks().onClose(); f.callbacks().onHelloOk();
+  assert.equal((await f.call('pinkie.thread.pending', {threadId: 'a'})).ok, false);
+  assert.equal(f.pending.get('r').state, 'pending');
   f.hooks.get('gateway_stop')();
 });
