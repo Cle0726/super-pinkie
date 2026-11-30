@@ -30,12 +30,22 @@ try {
     const {context, page, pageErrors} = await H.openRealScenePage(browser, server.origin, scene, theme, {initScript:fixture(kind)});
     try {
       await page.setViewportSize({width, height:900});
+      if (scene === 'metre-board') {
+        await page.evaluate(() => window.__pinkieMetreBoard.close());
+        await page.waitForFunction(() => !document.querySelector('.pk-metre-board:not([hidden])'), null, {timeout:5000});
+      }
       await page.evaluate(() => { const shell = document.querySelector('openclaw-app-shell'); const nav = [shell, shell?.context].find(x => typeof x?.navigate === 'function'); if (!nav) throw Error('原生路由不可用'); nav.navigate('usage'); });
       await page.waitForFunction(() => document.querySelector('openclaw-usage-page')?.usageResult?.aggregates?.byModel, null, {timeout:20000});
       // 原生页面先渲染空状态，网关响应到达后才更新缓存卡片。
       await page.waitForFunction((expected) => document.querySelector('.pk-cache')?.innerText.includes(expected),
         kind === 'empty' ? '暂无缓存用量数据' : kind + '-cache', {timeout:20000});
       await page.locator('.pk-cache').scrollIntoViewIfNeeded();
+      await page.locator('.pk-cache').evaluate((card) => {
+        const r = card.getBoundingClientRect();
+        const x = Math.max(0, Math.min(innerWidth - 1, r.left + r.width / 2));
+        const y = Math.max(0, Math.min(innerHeight - 1, r.top + Math.min(r.height / 2, 50)));
+        if (!card.contains(document.elementFromPoint(x, y))) throw new Error('缓存卡片被其他界面遮挡');
+      });
       const text = await page.locator('.pk-cache').innerText();
       if (!(kind === 'empty' ? text.includes('暂无缓存用量数据') : text.includes(kind + '-cache'))) throw new Error('缓存视图数据不匹配：' + text);
       if (pageErrors.length) throw new Error('页面脚本错误：' + pageErrors.join('; '));
