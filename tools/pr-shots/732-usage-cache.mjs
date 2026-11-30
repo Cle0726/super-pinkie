@@ -16,8 +16,9 @@ const end = source.indexOf('`);\n\nconst installed', start);
 if (start < 32 || end < 0) throw new Error('无法读取 B85 假网关');
 const base = source.slice(start, end).replace('${JSON.stringify(NAMES)}', JSON.stringify(['README.md', 'package.json', 'src/app.js']));
 const fixture = (kind) => {
-  const models = kind === 'empty' ? [] : [{provider:'demo', model: kind === 'high' ? 'high-cache' : 'low-cache', totals: kind === 'high'
-    ? {input:20000, cacheRead:70000, cacheWrite:10000} : {input:99000, cacheRead:1000, cacheWrite:0}}];
+  const totals = {output:0, totalTokens:100000, totalCost:0, inputCost:0, outputCost:0, cacheReadCost:0, cacheWriteCost:0, missingCostEntries:0,
+    ...(kind === 'high' ? {input:20000, cacheRead:70000, cacheWrite:10000} : {input:99000, cacheRead:1000, cacheWrite:0})};
+  const models = kind === 'empty' ? [] : [{provider:'demo', model: kind === 'high' ? 'high-cache' : 'low-cache', count:1, totals}];
   return new Function(base.replace("'sessions.usage': (p) => USAGE(p).result,", "'sessions.usage': (p) => { const r = USAGE(p).result; r.aggregates.byModel = " + JSON.stringify(models) + "; return r; },"));
 };
 const installed = H.installRealControlUi({repoRoot:root});
@@ -26,18 +27,18 @@ const browser = await H.launchRealBrowser();
 const lines = [];
 try {
   for (const scene of ['home-chat','metre-board']) for (const theme of ['day','night']) for (const width of [1440,820]) for (const kind of ['high','low','empty']) {
-    const {context, page} = await H.openRealScenePage(browser, server.origin, scene, theme, {initScript:fixture(kind)});
+    const {context, page, pageErrors} = await H.openRealScenePage(browser, server.origin, scene, theme, {initScript:fixture(kind)});
     try {
       await page.setViewportSize({width, height:900});
       await page.evaluate(() => { const shell = document.querySelector('openclaw-app-shell'); const nav = [shell, shell?.context].find(x => typeof x?.navigate === 'function'); if (!nav) throw Error('原生路由不可用'); nav.navigate('usage'); });
       await page.waitForFunction(() => document.querySelector('openclaw-usage-page')?.usageResult?.aggregates?.byModel, null, {timeout:20000});
-      console.log('缓存截图数据', kind, await page.evaluate(() => ({models: document.querySelector('openclaw-usage-page')?.usageResult?.aggregates?.byModel, panel: document.querySelector('.pk-cache')?.innerText})));
       // 原生页面先渲染空状态，网关响应到达后才更新缓存卡片。
       await page.waitForFunction((expected) => document.querySelector('.pk-cache')?.innerText.includes(expected),
         kind === 'empty' ? '暂无缓存用量数据' : kind + '-cache', {timeout:20000});
       await page.locator('.pk-cache').scrollIntoViewIfNeeded();
       const text = await page.locator('.pk-cache').innerText();
       if (!(kind === 'empty' ? text.includes('暂无缓存用量数据') : text.includes(kind + '-cache'))) throw new Error('缓存视图数据不匹配：' + text);
+      if (pageErrors.length) throw new Error('页面脚本错误：' + pageErrors.join('; '));
       const name = `732-${scene}-${theme}-${width}-${kind}`, file = name + '.png';
       const buf = await page.screenshot({path:path.join(out,file)});
       lines.push({name,file,os:process.platform,browser:H.resolveRealEngine() || 'chromium',width,height:900,bytes:buf.length,sha256:crypto.createHash('sha256').update(buf).digest('hex')});
