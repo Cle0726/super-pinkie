@@ -440,6 +440,17 @@ def _mark_models_multimodal(data: dict, disabled_vision: set[str] | None = None)
     return changed
 
 
+def _enable_mm_prompt_cache_key(data: dict) -> None:
+    providers = data.get("models", {}).get("providers", {})
+    mm = providers.get("mm", {}) if isinstance(providers, dict) else {}
+    models = mm.get("models", []) if isinstance(mm, dict) else []
+    for model in models if isinstance(models, list) else []:
+        if isinstance(model, dict):
+            compat = model.setdefault("compat", {})
+            if isinstance(compat, dict):
+                compat.setdefault("supportsPromptCacheKey", True)
+
+
 def _configure_plugin(data: dict, target: Path, disabled_vision: set[str] | None = None) -> bool:
     before = json.dumps(data, ensure_ascii=False, sort_keys=True)
 
@@ -466,6 +477,7 @@ def _configure_plugin(data: dict, target: Path, disabled_vision: set[str] | None
             talk.pop("agentId", None)
 
     _mark_models_multimodal(data, disabled_vision=disabled_vision)
+    _enable_mm_prompt_cache_key(data)
 
     # This model was probed against the user's current mm upstream: xhigh is
     # accepted as a real thinking level. Do not advertise it for other models,
