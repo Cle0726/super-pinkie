@@ -12,18 +12,19 @@ const HEAD = read('laolao-head.fragment.html');
 
 function el(tag = 'div') {
   return {
-    tag, className: '', type: '', dataset: {}, hidden: false, textContent: '', innerHTML: '', title: '', nextElementSibling: null,
+    classList: {add() {}}, tag, className: '', type: '', dataset: {}, hidden: false, textContent: '', innerHTML: '', title: '', nextElementSibling: null,
     style: {props: {}, setProperty(k, v) { this.props[k] = String(v); }}, attrs: {}, listeners: {},
     setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k] ?? null; },
     addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }, removeEventListener() {},
     querySelector(sel) { return ((this.kids ||= {})[sel] ||= el()); }, querySelectorAll: () => [], closest: () => null,
-    append() {}, remove() { this.removed = true; }, focus() {},
+    append() {}, remove() { this.removed = true; }, focus() { this.focused = true; },
     before(other) { other.nextElementSibling = this; this.prev = other; },
   };
 }
 
 function page({orderDataFirst = true, mode = 'chat', running = 2, native = {}} = {}) {
   const created = [];
+  class FakeElement { constructor(selector = '[data-sb-fold]', key = '') { this.selector = selector; this.dataset = {sbKey: key}; } closest(sel) { return sel === this.selector ? this : null; } }
   const box = (id) => (native[id] ? {getBoundingClientRect: () => native[id]} : null);
   let clock = Date.UTC(2026, 10, 26, 12, 0, 0);
   const calls = [];
@@ -55,12 +56,12 @@ function page({orderDataFirst = true, mode = 'chat', running = 2, native = {}} =
   class FakeDate extends Date { static now() { return clock; } }
   const ctx = vm.createContext({
     window, document, CustomEvent, Event, EventTarget, Promise, Date: FakeDate, Math, Number, String, Object, JSON, Array, Map, Set, Boolean, Error,
-    setTimeout: () => 0, clearTimeout() {}, Element: class {},
+    setTimeout: () => 0, clearTimeout() {}, Element: FakeElement,
   });
   for (const src of orderDataFirst ? [DATA, UI] : [UI, DATA]) vm.runInContext(src, ctx);
   const tick = async () => { for (let i = 0; i < 6; i += 1) await new Promise((r) => setImmediate(r)); };
   return {
-    window, calls, opened, filled, controls, tick, created,
+    window, calls, opened, filled, controls, tick, created, FakeElement,
     pill: () => (controls.prev?.className === 'pk-sb-pill' ? controls.prev : null),
     advance: (ms) => { clock += ms; },
     fire: (type) => window.dispatchEvent(new Event(type)),
@@ -148,4 +149,50 @@ test('面板顶边让到桌面壳窗口键 / 顶栏下面，「收起」不被�
   const panel = panelOf({'pinkie-native-window-controls': rect(300, 7, 120, 27), 'pinkie-native-drag-strip': rect(900, 7, 74, 53)});
   assert.equal(panel.style.props['--pk-sb-top'], '42px', '窗口键和面板横向重叠就让；拖动条在面板右边外面不算');
   assert.equal(panelOf({topbar: rect(0, 0, 1440, 48)}).style.props['--pk-sb-top'], '56px');
+});
+
+
+test('Metre unfold shows hidden sessions and folds again; other modes stay unchanged', async () => {
+  const p = page({mode: 'metre', running: 15});
+  p.window.__pinkieMetreBoard.isOpen = true;
+  p.fire('pinkie:metre-board-open'); await p.tick();
+  const latest = () => p.filled.at(-1).node;
+  const count = () => (latest().innerHTML.match(/class="pk-sb-row"/g) || []).length;
+  const click = () => latest().listeners.click[0]({target: new p.FakeElement()});
+  assert.equal(count(), 12);
+  assert.match(latest().innerHTML, /data-sb-fold/);
+  const calls = p.lists();
+  click();
+  assert.equal(count(), 15, 'expansion must recover data-layer hidden rows');
+  assert.match(latest().innerHTML, /aria-expanded="true"/);
+  assert.match(latest().innerHTML, /agent:project:s14/);
+  assert.equal(p.lists(), calls, 'expanding uses cached data');
+  assert.equal(latest().querySelector('[data-sb-fold]').focused, true, 'keyboard focus survives repaint');
+  latest().listeners.click[0]({target: new p.FakeElement('.pk-sb-row', 'agent:project:s14')});
+  assert.deepEqual(p.opened, ['agent:project:s14'], 'a formerly hidden row can be opened');
+  p.fire('pinkie:sidebar-gateway-lost');
+  assert.equal(count(), 15, 'refresh and disconnection preserve expansion');
+  assert.match(latest().innerHTML, /data-offline="1"/);
+  click();
+  assert.equal(count(), 12);
+  assert.doesNotMatch(latest().innerHTML, /agent:project:s14/);
+  assert.equal(p.window.Pinkie.sessionBoard.view().rows.length, 12);
+  click();
+  p.window.__pinkieMetreBoard.isOpen = false;
+  p.fire('pinkie:metre-board-closed');
+  p.window.__pinkieMetreBoard.isOpen = true;
+  p.fire('pinkie:metre-board-open'); await p.tick();
+  assert.equal(count(), 12, 'reopening resets the fold state');
+  const other = page({mode: 'project', running: 15});
+  other.window.__pinkieMetreBoard.isOpen = true;
+  other.fire('pinkie:metre-board-open'); await other.tick();
+  assert.equal(other.filled.length, 0);
+  assert.equal(other.window.Pinkie.sessionBoard.view().rows.length, 12);
+});
+
+test('Metre list does not offer unfold when there are at most 12 active sessions', async () => {
+  const p = page({mode: 'metre', running: 12});
+  p.window.__pinkieMetreBoard.isOpen = true;
+  p.fire('pinkie:metre-board-open'); await p.tick();
+  assert.doesNotMatch(p.filled.at(-1).node.innerHTML, /data-sb-fold/);
 });
