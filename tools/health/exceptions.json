@@ -162,12 +162,6 @@
     "reason": "白板（第 4 项 PR ①，ui4）：灵感圆桌页面加一行，加载共用的 whiteboard.css / dom-watch.js / whiteboard.js（data-host=\"roundtable\"，由圆桌服务直接从 ui/injections 发，no-store，不加版本串）；roundtable.js 不动（B 类，只允许本次实测值）。"
   },
   {
-    "file": "ui/injections/laolao-metre-board.js",
-    "metric": "lines",
-    "value": 438,
-    "reason": "engines S6 第 3 步（11-26，feat/engines-s6-board）：总控台加「全部会话」一栏，SLOTS 一项、ICON 一项、SAMPLE 一项各 1 行，共 3 行；渲染全在新文件 laolao-session-board.js，没有新增全局名、观察器或定时器。"
-  },
-  {
     "file": "ui/injections/laolao-workbench.js",
     "metric": "lines",
     "value": 2345,
@@ -182,8 +176,8 @@
   {
     "file": "ui/injections/laolao-metre-board-data.js",
     "metric": "lines",
-    "value": 541,
-    "reason": "macdev5 G4 规则入口（11-26）：总控台「项目记忆」区多一行「项目规矩」，用已有的 pinkie.fs.stat 列出 project-brief.mjs 读给模型的规则文件，点开交给工作台；和项目记忆同一处请求、同一块，拆到新文件反而要多登记 head / regions 两处。没有新全局、观察器或轮询（B 类，只允许本次实测值）。"
+    "value": 543,
+    "reason": "P195 / K8-4（11-29，feat/k8-4-metre-board-frontend）：删掉九张卡的版式示例（SAMPLE）和『示例 · 待接入』标签，换成真的空状态（没有 Metre 会话）和加载状态（数据没读到时），数据层加 renderNoSession() / renderLoading() 两段判断、按会话状态切换摘要文案；『此刻』格里的状态词改用 METRE-BOARD-SPEC.md 第一节 ① 的口径，不再重复『等你』卡标题上的数字。净增 2 行都在这两段状态判断和文案映射里，没有新增全局名、观察器或定时器（B 类，只允许本次实测值）。"
   },
   {
     "file": "ui/injections/laolao-metre-board.css",
