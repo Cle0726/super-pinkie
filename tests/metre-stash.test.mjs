@@ -39,7 +39,7 @@ const state = (p) => p.evaluate(() => {
   const menu = document.querySelector('.pk-stash-menu');
   let stored = []; try { stored = JSON.parse(localStorage.getItem('pinkie.metreStash.v1:agent:metre:s1') || '[]').map((x) => x.text); } catch {}
   return {
-    box: !!box, afterChip: box?.previousElementSibling?.classList.contains('pk-eng-chip') || false,
+    box: !!box, inComposer: box?.parentElement?.classList.contains('agent-chat__composer-combobox') && box === box.parentElement.firstElementChild,
     disabled: btn ? btn.disabled : null, count: count && !count.hidden ? count.textContent : null,
     ta: document.querySelector('textarea').value, menu: !!menu, rows: menu ? [...menu.querySelectorAll('.pk-stash-menu__text')].map((n) => n.textContent) : [],
     stored, focus: String(document.activeElement?.className || ''), drafts: window.drafts.slice(),
@@ -51,7 +51,13 @@ test(`Metre stash: Rest stashes and clears the composer, the count menu restores
   try {
     const p = await setup(browser, 'metre');
     let s = await state(p);
-    assert.deepEqual([s.box, s.afterChip, s.disabled, s.count], [true, true, true, null], `empty composer: Rest after the engine chip, disabled, no count: ${JSON.stringify(s)}`);
+    assert.deepEqual([s.box, s.inComposer, s.disabled, s.count], [true, true, true, null], `empty composer: Rest at the fixed composer insertion point, disabled, no count: ${JSON.stringify(s)}`);
+
+    for (let i = 0; i < 3; i++) {
+      await p.evaluate(() => { const row = document.querySelector('.agent-chat__composer-controls'); row.prepend(row.lastElementChild); window.dispatchEvent(new Event('pinkie:composer-chips')); });
+      assert.equal((await state(p)).inComposer, true);
+      assert.equal(await p.locator('.agent-chat__composer-controls .pk-stash').count(), 0);
+    }
 
     await type(p, '第一段写到一半');
     assert.equal((await state(p)).disabled, false, 'typing enables Rest');
