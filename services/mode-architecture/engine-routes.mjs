@@ -43,8 +43,8 @@ export class EngineRoutes {
     const next = {...(Object.hasOwn(data, threadId) ? data[threadId] : {}), ...patch};
     const {items, queued, ...durable} = next;
     const transient = {...this.transient.get(threadId)};
-    if (items !== undefined) transient.items = items;
-    if (queued !== undefined) transient.queued = queued;
+    if (Object.hasOwn(patch, 'items')) transient.items = items;
+    if (Object.hasOwn(patch, 'queued')) transient.queued = queued;
     this.transient.set(threadId, transient);
     // Do not migrate or discard projections written by an older draft. New projections stay in memory.
     const previous = data[threadId];
