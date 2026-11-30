@@ -9,9 +9,9 @@ html[data-laolao-mode="metre"] .pk-eng-chip {
 }
 html[data-laolao-mode="metre"] .pk-eng-chip:hover,
 html[data-laolao-mode="metre"] .pk-eng-chip[aria-pressed="true"] { background: var(--metre-hover, #F0EEE6); }
-html[data-laolao-mode="metre"] .agent-chat__composer-controls > .pk-eng-chip { position: relative; padding-left: 12px; }
+html[data-laolao-mode="metre"] .agent-chat__composer-controls > .pk-eng-chip { position: relative; padding-left: 8px; margin-left: 0; font: 400 13px/1 var(--metre-sans, sans-serif); letter-spacing: 0; }
 html[data-laolao-mode="metre"] .agent-chat__composer-controls > .pk-eng-chip::before {
-  content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 1px; background: var(--metre-line-strong, #D9D6CC);
+  content: none;
 }
 .pk-eng-chip__model { font: 400 12.5px/1 var(--metre-sans, system-ui, sans-serif); color: var(--metre-muted, #73726C); font-style: normal; }
 .pk-eng-chip__caret { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; opacity: 0.6; }
