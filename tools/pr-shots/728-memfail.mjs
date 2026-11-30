@@ -54,6 +54,10 @@ async function cell(theme, width, height) {
   const {context, page, pageErrors} = await H.openRealScenePage(browser, server.origin, 'metre-board', theme, {initScript});
   const side = page.locator('.pk-mb-memory__side');
   const row = (text) => side.locator('li').filter({hasText: text});
+  const clickAction = async (text, name) => {
+    await row(text).hover();
+    await row(text).getByRole('button', {name, exact: true}).click();
+  };
   const take = async (state) => {
     await page.locator('[data-metre-slot="memory"]').scrollIntoViewIfNeeded();
     await page.waitForTimeout(200);
@@ -66,21 +70,21 @@ async function cell(theme, width, height) {
     await page.setViewportSize({width, height});
     await row('运行项目测试').waitFor({state: 'visible', timeout: 15_000});
     await take('normal');
-    await row('运行项目测试').getByRole('button', {name: '钉住', exact: true}).click();
+    await clickAction('运行项目测试', '钉住');
     await alert('没钉住，再试一次'); await take('pin-failed');
-    await row('修改界面前').getByRole('button', {name: '取消钉住'}).click();
+    await clickAction('修改界面前', '取消钉住');
     await alert('没取消钉住，再试一次'); await take('unpin-failed');
-    await row('运行项目测试').getByRole('button', {name: '编辑'}).click();
+    await clickAction('运行项目测试', '编辑');
     await row('命令').locator('input').fill('修改后的项目测试命令');
     await row('命令').locator('input').press('Enter');
     await alert('没保存，再试一次'); await row('运行项目测试').waitFor(); await take('edit-failed');
-    await row('运行项目测试').getByRole('button', {name: '删除', exact: true}).click();
+    await clickAction('运行项目测试', '删除');
     await row('运行项目测试').getByRole('button', {name: '确定删除'}).waitFor(); await take('delete-confirm');
-    await row('运行项目测试').getByRole('button', {name: '确定删除'}).click();
+    await clickAction('运行项目测试', '确定删除');
     await alert('没删除，再试一次'); await row('运行项目测试').getByRole('button', {name: '删除', exact: true}).waitFor(); await take('delete-failed');
     await page.evaluate(() => { window.memfailFixture.fail = false; });
-    await row('运行项目测试').getByRole('button', {name: '钉住', exact: true}).click();
-    await row('运行项目测试').getByRole('button', {name: '取消钉住'}).waitFor();
+    await clickAction('运行项目测试', '钉住');
+    await row('运行项目测试').locator('button').filter({hasText: '取消钉住'}).waitFor({state: 'attached'});
     if (await side.locator('[role="alert"]').count()) throw new Error('成功重试后仍有错误提示');
     await take('retry-success');
     await side.getByRole('searchbox', {name: '搜索项目记忆'}).fill('没有这条记忆');
