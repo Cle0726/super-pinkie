@@ -18,6 +18,12 @@ try {
     try {
       await page.setViewportSize({width, height: 800});
       await page.emulateMedia({contrast: 'no-preference'});
+      await page.waitForTimeout(350);
+      if (await page.locator('aside.sidebar').evaluate(el => el.getBoundingClientRect().left < 0)) {
+        await page.click('button[aria-label="展开侧边栏"]');
+        await page.waitForFunction(() => document.querySelector('aside.sidebar').getBoundingClientRect().left >= 0);
+        await page.waitForTimeout(300);
+      }
       await addNightSidebarFixture(page);
       await page.locator('#night-hover').hover();
       await page.waitForTimeout(300);
