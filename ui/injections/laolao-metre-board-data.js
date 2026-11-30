@@ -290,7 +290,8 @@
     });
     // 读不到（旧网关没有 fs.stat）就不画这一行，记忆照常显示
     if (Array.isArray(ruled?.stats)) cats.append(rulesNode(ruled.stats.filter((s) => s.exists && s.kind === 'file').map((s) => s.path)));
-    const side = h('div', 'pk-mb-memory__side');
+    const side = h('div', 'pk-mb-memory__side'); let notice;
+    const save = async (params, message) => { if (notice) notice.remove(); const result = await rpc('pinkie.metre.memory', {sessionKey: key, ...params}).catch(() => null); if (result && result.ok !== false) { void fillMemory(key); return true; } notice = h('div', 'pk-mb-errors', message); notice.setAttribute('role', 'alert'); side.append(notice); return false; };
     const search = h('input', 'pk-mb-search');
     search.type = 'search'; search.placeholder = '搜索记忆'; search.value = memoryQuery; search.setAttribute('aria-label', '搜索项目记忆');
     search.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { memoryQuery = search.value.trim(); void fillMemory(key); } });
@@ -302,21 +303,20 @@
       const li = h('li', '', `<b data-v="${shades[Object.keys(MEMORY_CATS).indexOf(item.category) % 5] || 'v1'}">${esc(item.categoryName || item.category)}</b><span title="${esc(item.confidenceName || '')}">${esc(item.text)}</span>`);
       const acts = h('span', 'pk-mb-memory__acts');
       const act = (text, fn) => { const b = h('button', 'pk-mb-act', text); b.type = 'button'; b.addEventListener('click', fn); acts.append(b); };
-      act(item.pinned ? '取消钉住' : '钉住', async () => { await rpc('pinkie.metre.memory', {sessionKey: key, action: 'pin', id: item.id, pinned: !item.pinned}).catch(() => {}); void fillMemory(key); });
+      act(item.pinned ? '取消钉住' : '钉住', () => save({action: 'pin', id: item.id, pinned: !item.pinned}, item.pinned ? '没取消钉住，再试一次' : '没钉住，再试一次'));
       act('编辑', () => {
         const text = li.querySelector('span');
         const input = h('input', 'pk-mb-edit'); input.value = item.text; input.maxLength = 400;
         text.replaceWith(input); input.focus();
         input.addEventListener('keydown', async (ev) => {
           if (ev.key === 'Escape') { ev.stopPropagation(); void fillMemory(key); }
-          if (ev.key === 'Enter' && input.value.trim()) { await rpc('pinkie.metre.memory', {sessionKey: key, action: 'edit', id: item.id, text: input.value.trim()}).catch(() => {}); void fillMemory(key); }
+          if (ev.key === 'Enter' && input.value.trim() && !(await save({action: 'edit', id: item.id, text: input.value.trim()}, '没保存，再试一次'))) input.replaceWith(text);
         });
       });
       act('删除', async (ev) => {
         const b = ev.currentTarget;
         if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '确定删除'; return; }
-        await rpc('pinkie.metre.memory', {sessionKey: key, action: 'delete', id: item.id}).catch(() => {});
-        void fillMemory(key);
+        if (!(await save({action: 'delete', id: item.id}, '没删除，再试一次'))) { b.dataset.sure = ''; b.textContent = '删除'; }
       });
       li.append(acts);
       list.append(li);

@@ -23,6 +23,16 @@ function harness(routes, initial = {}) {
 }
 const models = {data: [{id: 'deepseek-flash', name: 'DeepSeek Flash', context_window: 1048576}, {id: 'deepseek-v4-pro'}, {id: 'text-embedding-x'}]};
 
+test('editing mm defaults new models to prompt cache key without overriding explicit false', async () => {
+  const h = harness(() => ({status: 200}), {models: {providers: {mm: {baseUrl: 'http://127.0.0.1:1466/v1', apiKey: KEY, models: [
+    {id: 'old', name: 'old', compat: {supportsPromptCacheKey: false, supportsStore: false}},
+  ]}}}});
+  await h.setup.save({providerId: 'mm', preset: 'custom', models: ['old', 'new']});
+  const [old, added] = h.cfg.models.providers.mm.models;
+  assert.deepEqual(old.compat, {supportsPromptCacheKey: false, supportsStore: false});
+  assert.equal(added.compat.supportsPromptCacheKey, true);
+});
+
 test('presets cover the planned providers and every one but custom has a key link', () => {
   const ids = PRESETS.map(p => p.id);
   for (const id of ['deepseek', 'bailian', 'kimi', 'zhipu', 'ark', 'siliconflow', 'openrouter', 'openai', 'gemini', 'custom']) assert.ok(ids.includes(id), id);
