@@ -1,0 +1,58 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {sanitizeHistoryText} from './feedback-sanitize.mjs';
+
+const LIMIT = 256 * 1024;
+const MAX_AGE = 30 * 86400000;
+const encode = rows => rows.map(row => JSON.stringify(row) + '\n').join('');
+export class EngineHistory {
+  constructor(root, {events, now = Date.now} = {}) { Object.assign(this, {root, events, now}); }
+  file(id) {
+    if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new TypeError('invalid thread id');
+    return path.join(this.root, id, 'history.jsonl');
+  }
+  read(id) {
+    try { return fs.readFileSync(this.file(id), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)); }
+    catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  }
+  append(id, kind, text) {
+    if (!['user', 'assistant_final'].includes(kind)) throw new TypeError('invalid message kind');
+    const row = {kind, text: sanitizeHistoryText(text), at: this.now()};
+    const file = this.file(id);
+    fs.mkdirSync(path.dirname(file), {recursive: true});
+    fs.appendFileSync(file, JSON.stringify(row) + '\n', {encoding: 'utf8', mode: 0o600});
+    this.compact(id);
+    this.events?.append(id, `message.${kind}`, {text: row.text});
+    return row;
+  }
+  compact(id) {
+    let rows = this.read(id), first = rows.find(row => row.kind === 'user');
+    if (!first) return;
+    const users = rows.filter(row => row.kind === 'user');
+    if (users.length > 40) {
+      const start = rows.indexOf(users.at(-40));
+      rows = [first, ...rows.slice(start).filter(row => row !== first)];
+    }
+    while (Buffer.byteLength(encode(rows)) > LIMIT && rows.length > 2) rows.splice(1, 1);
+    // A single oversized message must not defeat the file cap.
+    while (Buffer.byteLength(encode(rows)) > LIMIT) {
+      const largest = rows.reduce((a, b) => a.text.length >= b.text.length ? a : b);
+      largest.text = largest.text.slice(0, Math.floor(largest.text.length * 0.8));
+    }
+    const file = this.file(id), temp = `${file}.${crypto.randomUUID()}.tmp`;
+    try { fs.writeFileSync(temp, encode(rows), {encoding: 'utf8', mode: 0o600, flag: 'wx'}); fs.renameSync(temp, file); }
+    finally { try { fs.unlinkSync(temp); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
+  }
+  cleanup() {
+    let entries;
+    try { entries = fs.readdirSync(this.root, {withFileTypes: true}); } catch (e) { if (e.code === 'ENOENT') return; throw e; }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !/^[a-zA-Z0-9_-]+$/.test(entry.name)) continue;
+      const file = this.file(entry.name);
+      try { if (this.now() - fs.statSync(file).mtimeMs > MAX_AGE) fs.unlinkSync(file); }
+      catch (e) { if (e.code !== 'ENOENT') throw e; }
+    }
+  }
+  remove(id) { try { fs.unlinkSync(this.file(id)); } catch (e) { if (e.code !== 'ENOENT') throw e; } }
+}
