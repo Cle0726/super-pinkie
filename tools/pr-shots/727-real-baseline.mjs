@@ -32,7 +32,7 @@ try {
           const box = document.querySelector('.pk-stash'), combo = document.querySelector('.agent-chat__composer-combobox');
           const rect = n => { const r = n.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; };
           return {fixed: box?.parentElement === combo && combo.firstElementChild === box, box: rect(box), combo: rect(combo), detail: document.querySelector('.pk-perm-chip--stat')?.textContent.trim(),
-            footer: [...document.querySelectorAll('.agent-chat__composer-controls > *')].map(n => ({className:n.className, text:n.textContent.trim(), rect:rect(n)}))};
+            footer: [...document.querySelectorAll('.agent-chat__composer-controls > *')].map(n => ({className:n.className, text:n.textContent.trim(), rect:rect(n)})).filter(n => n.rect[2] > 0 && n.rect[3] > 0).sort((a, b) => a.rect[1] - b.rect[1] || a.rect[0] - b.rect[0])};
         }));
         assert.deepEqual(pageErrors, []); assert.deepEqual(failedRequests, []);
         captures.push(await page.screenshot({animations:'disabled', caret:'hide', type:'png'}));
