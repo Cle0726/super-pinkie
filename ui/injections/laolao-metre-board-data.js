@@ -44,6 +44,8 @@
   })();
   const empty = (text) => { const node = h('div', 'pk-mb-empty pk-mb-empty--rest', `${restGlyph}<span>${esc(text)}</span>`); return node; };
   const KIND = {dispatch: ['分谱', 'run'], report: ['交回', 'done'], end: ['奏完', 'done'], error: ['出错', 'fail'], stop: ['收住', 'wait'], memory: ['记忆', 'done'], message: ['消息', 'wait']};
+  // K8-4：「此刻」只说一个状态词，不重复「等你」卡标题上已经有的数字（METRE-BOARD-SPEC.md 第一节 ①）。
+  const stripPendingCount = (text) => String(text || '').replace(/（\d+）$/, '');
   // 柱状图左边的短名（两个字，放得下）；完整的类别名在悬停提示里。
   const MEMORY_CATS = {overview: '概况', structure: '结构', commands: '命令', conventions: '规矩', decisions: '决定',
     preferences: '偏好', pitfalls: '踩坑', people: '协作', open: '待办'};
@@ -332,7 +334,7 @@
   function overview(o = {}, now) {   // 数据缺 overview 时也照常画（以前会抛错，被当成断线）
     const b = board();
     const parentQuiet = o.parentRunning && o.parentLastActiveAt ? now - o.parentLastActiveAt : 0;
-    b.setStat('state', stale ? ({timeout: '没回话', error: '没读到'}[staleWhy] || '连接断了') : parentQuiet > QUIET_MS && o.state === 'Metre 在做' ? `Metre ${span(parentQuiet)}没动静` : (o.state || '—'));
+    b.setStat('state', stale ? ({timeout: '没回话', error: '没读到'}[staleWhy] || '连接断了') : parentQuiet > QUIET_MS && o.state === 'Metre 在做' ? `Metre ${span(parentQuiet)}没动静` : (stripPendingCount(o.state) || '—'));
     b.setStat('elapsed', o.startedAt ? span(now - o.startedAt) : '—');
     // 断线时 overview 可能只剩一半字段：没有的数写「—」，不写 undefined
     const n = (v) => (v == null || Number.isNaN(v) ? '—' : v);
