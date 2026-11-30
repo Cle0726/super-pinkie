@@ -396,7 +396,7 @@
   function paint(force) {
     const controls = document.querySelector('.chat-main .agent-chat__composer-controls');
     const old = controls?.querySelector(':scope > .pk-perm-chips');
-    if (!controls || !isMetre()) { old?.remove(); sig = ''; return; }
+    if (!controls || !isMetre()) { old?.remove(); sig = ''; return; } const model = controls.querySelector(':scope > .chat-composer-model-control'); if (model) model.title = (model.querySelector('.pinkie-trigger-label, .chat-controls__inline-select-label')?.textContent || '').trim();
     const quota = state.quota?.remaining;
     const tone = quota != null && quota <= 10 ? 'danger' : quota != null && quota <= 25 ? 'warn' : '';
     if (old && sig === tone) return;
