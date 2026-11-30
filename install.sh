@@ -31,6 +31,29 @@ CORE_MANIFEST_TOOL="$REPO_DIR/tools/core/manifest.mjs"
 LAUNCHD_LABEL="com.openclaw.urproxy"
 MODE="${1:-install}"
 
+# K3 step 3 (PLAN.md 五、K3): skip a patch when $OPENCLAW_ROOT already ships a
+# pinkie-patches.json recording it (name + sha256) as migrated into the
+# cle-core source. No manifest there (plain OpenClaw target, or OPENCLAW_ROOT
+# unset here) always applies, exactly as before this check existed.
+run_patch() {
+  local patch_file="$1"
+  local decision
+  if ! decision="$(node "$REPO_DIR/tools/cle/patch-sync-table.mjs" --check-skip "${OPENCLAW_ROOT:-}" "$patch_file" 2>&1)"; then
+    echo "error: patch-sync-table --check-skip failed for $patch_file: $decision" >&2
+    exit 1
+  fi
+  case "$decision" in
+    skip)
+      echo "    migrated $(basename "$patch_file")  already in cle-core source, skipped"
+      return 0
+      ;;
+    pending-sync)
+      echo "    note     $(basename "$patch_file")  listed in core manifest but sha256 differs, applying (pending-sync)"
+      ;;
+  esac
+  node "$patch_file"
+}
+
 # Core selection always comes from core-manifest.json (PINKIE_CORE=openclaw|cle overrides default).
 if [[ "$MODE" != "--remove" && -f "$CORE_MANIFEST_TOOL" ]]; then
   CORE_NAME="$(node "$CORE_MANIFEST_TOOL" field core --root "$REPO_DIR")"
@@ -63,15 +86,15 @@ cp "$REPO_DIR"/prompts/unrestricted-prompt-*.txt "$PROMPTS_DIR/"
 echo "    $(ls "$REPO_DIR"/prompts/unrestricted-prompt-*.txt | wc -l | tr -d ' ') prompt files installed"
 
 echo "==> 2/4 patching C.le. compatibility transports"
-node "$PATCH_SCRIPT"
-node "$REPO_DIR/patch/apply-context-budget.mjs"
-node "$REPO_DIR/patch/apply-compaction-boundary-recovery.mjs"
-OPENCLAW_ROOT="${OPENCLAW_ROOT:-}" node "$REPO_DIR/patch/apply-same-session-recovery.mjs"
-OPENCLAW_ROOT="${OPENCLAW_ROOT:-}" node "$REPO_DIR/patch/apply-steer-fallback-wait.mjs"
-OPENCLAW_ROOT="${OPENCLAW_ROOT:-}" node "$REPO_DIR/patch/apply-retry-single-user.mjs"
-OPENCLAW_ROOT="${OPENCLAW_ROOT:-}" node "$REPO_DIR/patch/apply-noop-write-continue.mjs"
-node "$REPO_DIR/patch/apply-loopback-model-reliability.mjs"
-OPENCLAW_ROOT="${OPENCLAW_ROOT:-}" node "$REPO_DIR/patch/apply-local-unrestricted-policy.mjs"
+run_patch "$PATCH_SCRIPT"
+run_patch "$REPO_DIR/patch/apply-context-budget.mjs"
+run_patch "$REPO_DIR/patch/apply-compaction-boundary-recovery.mjs"
+run_patch "$REPO_DIR/patch/apply-same-session-recovery.mjs"
+run_patch "$REPO_DIR/patch/apply-steer-fallback-wait.mjs"
+run_patch "$REPO_DIR/patch/apply-retry-single-user.mjs"
+run_patch "$REPO_DIR/patch/apply-noop-write-continue.mjs"
+run_patch "$REPO_DIR/patch/apply-loopback-model-reliability.mjs"
+run_patch "$REPO_DIR/patch/apply-local-unrestricted-policy.mjs"
 python3 "$REPO_DIR/services/context/setup.py"
 python3 "$REPO_DIR/services/project-scope/setup.py"
 python3 "$REPO_DIR/services/mode-architecture/setup.py"
