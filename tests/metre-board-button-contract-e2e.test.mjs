@@ -3,7 +3,8 @@
 // 正反例：每条正例都配一个「去掉这个按钮的处理」的变异——把数据层里那句调用改名后重跑同一个点击，
 //         预期调用消失；也就是说，谁哪天删了处理函数，对应的正例会变红。
 // 范围：3.1 头部、3.2 卡片、3.4 侧栏入口。3.3「全部会话」栏有 session-board*.test.mjs 管，这里不重复。
-// 外部引擎声部「停止」另有 PR #742 在修：先写成跳过的测试（发版门禁只认 SKIP、不认 TODO；修好合进来后去掉 skip）。
+// 外部引擎声部「停止」：#742 已合，走 pinkie.engines.stop {threadId}，这里是真跑的契约测试。
+// 待修的小毛病（输入框里按 Esc）先写成跳过的测试（发版门禁只认 SKIP、不认 TODO；修好后去掉 skip）。
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -251,9 +252,9 @@ test(`3.2 声部「停止」只给在奏的声部：已奏完的行没有这个�
   } finally { await p.tab.close(); }
 });
 
-// PR #742 在修：外部引擎声部不吃 chat.abort，要走 pinkie.engines.stop {threadId}。合进来后去掉 skip。
+// 外部引擎声部不吃 chat.abort，要走 pinkie.engines.stop {threadId}（#742）。
 test(`3.2 声部「停止」（外部引擎声部）：走 pinkie.engines.stop {threadId}，不调 chat.abort（${engine}）`,
-  {timeout: 30_000, skip: '等 #742（fix/k8-4-engine-voice-stop）合进 main；现在外部声部「停止」还走 chat.abort，疑似假按键'}, async () => {
+  {timeout: 30_000}, async () => {
     const p = await openBoard();
     try {
       await hoverRow(p.tab, '外部声部');
@@ -317,6 +318,13 @@ test(`3.2 反例：去掉停止 / 发消息的处理，点了就不再发对应�
     await actBtn(p.tab, '网关声部', '停止').click();
     await p.tab.waitForTimeout(300);
     assert.equal((await p.called('chat.abort')).length, 0);
+  } finally { await p.tab.close(); }
+  p = await openBoard({mutate: ["rpc('pinkie.engines.stop'", "rpc('pinkie.engines.stop_removed'"]});
+  try {
+    await hoverRow(p.tab, '外部声部');
+    await actBtn(p.tab, '外部声部', '停止').click();
+    await p.tab.waitForTimeout(300);
+    assert.equal((await p.called('pinkie.engines.stop')).length, 0, '外部声部停止的处理被去掉后不再发 pinkie.engines.stop');
   } finally { await p.tab.close(); }
   p = await openBoard({mutate: ["rpc('pinkie.engines.say'", "rpc('pinkie.engines.say_removed'"]});
   try {
