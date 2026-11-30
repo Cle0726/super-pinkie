@@ -32,7 +32,7 @@ async function shot(page, state, theme, width) {
     const fg = lum(css(b).color), bg = lum(css(combo).backgroundColor);
     const contrast = (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
     return {fixed: box?.parentElement === combo && combo.firstElementChild === box, button: rect(b), mic: rect(mic), contrast, opacity: css(b).opacity, color: css(b).color, background: css(combo).backgroundColor, draft: document.querySelector('.agent-chat__composer-combobox textarea')?.value,
-      disabled: b?.getAttribute('aria-disabled') === 'true', tip: b?.dataset.pinkieTooltip, notice: document.querySelector('.pk-stash__notice')?.textContent,
+      disabled: b?.parentElement?.getAttribute('aria-disabled') === 'true', tip: b?.dataset.pinkieTooltip, notice: document.querySelector('.pk-stash__notice')?.textContent,
       count: count && !count.hidden ? count.textContent : null,
       rows: menu?.querySelectorAll('.pk-stash-menu__row').length || 0,
       takeDisabled: menu?.querySelector('.pk-stash-menu__btn--take')?.disabled ?? null};

@@ -40,7 +40,7 @@ const state = (p) => p.evaluate(() => {
   let stored = []; try { stored = JSON.parse(localStorage.getItem('pinkie.metreStash.v1:agent:metre:s1') || '[]').map((x) => x.text); } catch {}
   return {
     box: !!box, inComposer: box?.parentElement?.classList.contains('agent-chat__composer-combobox') && box === box.parentElement.firstElementChild,
-    disabled: btn ? btn.getAttribute('aria-disabled') === 'true' : null, count: count && !count.hidden ? count.textContent : null,
+    disabled: btn ? btn.parentElement.getAttribute('aria-disabled') === 'true' : null, count: count && !count.hidden ? count.textContent : null,
     ta: document.querySelector('textarea').value, menu: !!menu, rows: menu ? [...menu.querySelectorAll('.pk-stash-menu__text')].map((n) => n.textContent) : [],
     stored, focus: String(document.activeElement?.className || ''), drafts: window.drafts.slice(),
   };
