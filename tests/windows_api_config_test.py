@@ -43,6 +43,10 @@ class ApiConfigTests(unittest.TestCase):
         self.assertEqual(cfg["agents"]["defaults"]["model"], {"primary": "mm/x", "fallbacks": ["mm/y"]})
         self.assertEqual(cfg["agents"]["list"], [{"id": "main"}])
 
+    def test_new_mm_model_has_prompt_cache_key_compat(self):
+        cfg = self.save(None, 'mm', 'fixture', 'http://127.0.0.1:1466/v1', 'model-a')
+        self.assertEqual(cfg['models']['providers']['mm']['models'][0]['compat'], {'supportsPromptCacheKey': True})
+
     def test_key_only_leaves_the_model_choice_alone(self):
         cfg = self.save(None, "deepseek", "sk-test", "", "")
         self.assertEqual(cfg["models"]["providers"]["deepseek"], {"apiKey": "sk-test"})
