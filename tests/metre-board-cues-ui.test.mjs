@@ -35,8 +35,8 @@ test('子会话上浮的待办标「来自子会话」，父会话自己的不�
 
 test('带过期时间的待办显示还剩多久；没有的不显示', () => {
   const {cues} = render([own, child]);
-  assert.ok(!/过期/.test(cues[0].html));
-  assert.match(cues[1].html, /5 分钟后过期/);
+  assert.ok(!/还剩/.test(cues[0].html));
+  assert.match(cues[1].html, /还剩 5 分钟/);
 });
 
 test('去回答跳到待办所在的会话（子会话的跳子会话）', async () => {
