@@ -108,17 +108,17 @@
     if (!controls || !isMetre() || !sk) { document.querySelectorAll('.pk-stash').forEach((n) => n.remove()); closeMenu(false); return; }
     if (!box) {
       box = el('span', 'pk-stash');
-      const btn = el('button', 'pk-stash__btn', 'Rest'); btn.type = 'button'; btn.dataset.act = 'stash';
+      const btn = el('button', 'pk-stash__btn', 'Rest'); btn.type = 'button'; btn.dataset.act = 'stash'; const action = el('span', 'pk-stash__action'); action.append(btn);
       btn.setAttribute('aria-label', '暂存：把输入框里写的先收起来');
       const count = el('button', 'pk-stash__count'); count.type = 'button'; count.dataset.act = 'menu'; count.setAttribute('aria-haspopup', 'dialog'); count.setAttribute('aria-expanded', 'false');
       const notice = el('span', 'pk-stash__notice'); notice.setAttribute('role', 'status');
-      box.append(btn, count, notice);
+      box.append(action, count, notice);
     }
     if (box.parentElement !== controls || controls.firstElementChild !== box) controls.prepend(box);
     const list = load(sk), n = list?.length || 0, btn = box.querySelector('.pk-stash__btn'), count = box.querySelector('.pk-stash__count');
     const empty = !(textarea(p)?.value || '').trim();
     menu?.querySelectorAll('.pk-stash-menu__btn--take').forEach((take) => { take.disabled = textarea(p)?.value !== ''; });
-    btn.setAttribute('aria-disabled', String(empty || !list || list.length >= MAX));
+    btn.parentElement.setAttribute('aria-disabled', String(empty || !list || list.length >= MAX));
     btn.dataset.pinkieTooltip = !list ? '暂存不可用，原文保留在输入框' : list.length >= MAX ? '暂存已满，请先取回或删除' : empty ? '暂存：输入框是空的，写点什么再收起来' : '暂存：把输入框里写的先收起来，等会儿再取回';
     const notice = box.querySelector('.pk-stash__notice');
     notice.textContent = !list || failedSession === sk ? '暂存不可用，原文保留在输入框' : list.length >= MAX ? '暂存已满，请先取回或删除' : '';
