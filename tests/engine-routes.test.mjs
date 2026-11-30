@@ -18,7 +18,7 @@ test('routes and projections survive a fresh instance and update atomically', t 
   const first = new EngineRoutes(file);
   first.set('thread-1', {provider: 'codex', providerThreadId: 'external-1', status: 'running', items: [{kind: 'you', text: 'hi'}]});
   const second = new EngineRoutes(file);
-  assert.deepEqual(second.get('thread-1'), {provider: 'codex', providerThreadId: 'external-1', status: 'running', items: [{kind: 'you', text: 'hi'}]});
+  assert.deepEqual(second.get('thread-1'), {provider: 'codex', providerThreadId: 'external-1', status: 'running'});
   second.set('thread-1', {status: 'completed'});
   assert.equal(first.get('thread-1').status, 'completed');
   assert.equal(first.get('thread-1').providerThreadId, 'external-1');
@@ -217,4 +217,76 @@ test('inherited provider configuration falls back rather than changing the selec
   const selected = selectEngineRoute(instance, {environment: {ANTHROPIC_BASE_URL: 'example'}});
   assert.equal(selected.legacy, true);
   assert.equal(JSON.stringify(selected).includes('example'), false);
+});
+
+
+test('switching adapters sends a bounded labeled history and missing history interrupts', async t => {
+  const routes = new EngineRoutes(temp(t)), adapters = [];
+  const runtime = new AdapterRoutes({select: selectEngineRoute, routes, resolve: async id => ({id, driver: 'codex', saved: {config: {shadowHomePath: '/accounts/' + id}}}),
+    makeAdapter: options => { const a = new FakeRuntime(options); adapters.push(a); return a; }});
+  const {threadId} = await runtime.start({engine: 'one', model: 'm', folder: '/work', text: 'first task'});
+  adapters[0].emit({kind: 'message.updated', turnId: routes.get(threadId).turnId, text: 'first answer'});
+  adapters[0].emit({kind: 'turn.terminal', turnId: routes.get(threadId).turnId, status: 'completed'});
+  await flush();
+  await runtime.configure({threadId, engine: 'two', model: 'm'});
+  await runtime.send({threadId, text: 'continue'});
+  const input = adapters[1].calls.find(c => c.start).start.input;
+  assert.match(input, /\u63a5\u624b\u524d\u6458\u5f55/); assert.match(input, /first task/); assert.match(input, /first answer/); assert.match(input, /continue/);
+  await runtime.stop(threadId);
+  runtime.history.remove(threadId);
+  await assert.rejects(runtime.configure({threadId, engine: 'three', model: 'm'}), /\u5386\u53f2/);
+  assert.equal(routes.get(threadId).status, 'interrupted');
+  assert.equal(routes.get(threadId).engine, 'two');
+  runtime.close();
+});
+
+
+test('route file does not persist raw messages, queued inputs or tool output', t => {
+  const file = temp(t), routes = new EngineRoutes(file);
+  routes.set('one', {status: 'running', title: 'safe', items: [{kind: 'command', output: 'tool-output-marker'}, {kind: 'you', text: 'raw-message-marker'}], queued: ['queued-marker']});
+  const raw = fs.readFileSync(file, 'utf8');
+  assert.doesNotMatch(raw, /tool-output-marker|raw-message-marker|queued-marker/);
+  assert.equal(routes.get('one').items.length, 2);
+});
+
+
+test('restarted projection reads sanitized history and excludes agent messages', async t => {
+  const routes = new EngineRoutes(temp(t));
+  const opts = {select: selectEngineRoute, routes, resolve: async id => ({id, driver: 'codex', saved: {config: {shadowHomePath: '/accounts/a'}}}), makeAdapter: () => new FakeRuntime()};
+  const first = new AdapterRoutes(opts);
+  const {threadId} = await first.start({engine: 'one', model: 'm', folder: '/work', text: 'user task'});
+  await first.stop(threadId);
+  await first.send({threadId, text: 'agent private output', from: 'agent'});
+  first.close();
+  const second = new AdapterRoutes({...opts, routes: new EngineRoutes(routes.file)});
+  assert.equal(second.thread(threadId).items[0].text, 'user task');
+  assert.doesNotMatch(JSON.stringify(second.history.read(threadId)), /agent private output/);
+  second.close();
+});
+
+
+test('deleting an adapter thread removes its route and history only', async t => {
+  const routes = new EngineRoutes(temp(t));
+  const runtime = new AdapterRoutes({select: selectEngineRoute, routes, resolve: async id => ({id, driver: 'codex', saved: {config: {shadowHomePath: '/accounts/a'}}}), makeAdapter: () => new FakeRuntime()});
+  const a = await runtime.start({engine: 'one', model: 'm', folder: '/work', text: 'first'});
+  const b = await runtime.start({engine: 'two', model: 'm', folder: '/work', text: 'second'});
+  await runtime.remove(a.threadId);
+  assert.equal(routes.get(a.threadId), null); assert.equal(runtime.history.read(a.threadId).length, 0);
+  assert.equal(runtime.history.read(b.threadId).length, 1); runtime.close();
+});
+
+
+test('terminal completion writes final reply and ignores command output', async t => {
+  const routes = new EngineRoutes(temp(t)), adapters = [];
+  const runtime = new AdapterRoutes({select: selectEngineRoute, routes, resolve: async id => ({id, driver: 'codex', saved: {config: {shadowHomePath: '/accounts/a'}}}), makeAdapter: () => {const a = new FakeRuntime(); adapters.push(a); return a;}});
+  const {threadId} = await runtime.start({engine: 'one', model: 'm', folder: '/work', text: 'task'});
+  const turnId = routes.get(threadId).turnId;
+  adapters[0].emit({kind: 'turn_item.updated', turnId, item: {id: 'cmd', type: 'commandExecution', aggregatedOutput: 'private-tool-output'}});
+  adapters[0].emit({kind: 'message.updated', turnId, text: 'final answer'});
+  adapters[0].emit({kind: 'turn.terminal', turnId, status: 'completed'});
+  await flush();
+  assert.deepEqual(runtime.history.read(threadId).map(r => r.text), ['task', 'final answer']);
+  assert.deepEqual(runtime.events.replayAfter(threadId).events.map(e => e.kind), ['message.user', 'message.assistant_final']);
+  assert.doesNotMatch(fs.readFileSync(routes.file, 'utf8'), /private-tool-output/);
+  runtime.close();
 });
