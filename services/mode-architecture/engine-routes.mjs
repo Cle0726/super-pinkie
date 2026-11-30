@@ -258,10 +258,6 @@ export class AdapterRoutes {
       }
       if (from === 'user') this.history.append(threadId, 'user', String(historyText));
       await adapter.startTurn({threadId, turnId, input, policy: this.policy(route), model: route.model});
-      if (route.handoffPending) {
-        this.routes.set(threadId, {handoffPending: false, previousRoute: null});
-
-      }
       if (this.routes.get(threadId).status === 'starting') this.routes.set(threadId, {status: 'running'});
     } catch (error) {
       if (route.handoffPending && route.previousRoute) {
@@ -275,7 +271,7 @@ export class AdapterRoutes {
   async configure({threadId, engine, model, level, plan} = {}) {
     const route = this.routes.get(threadId);
     if (!route || route.legacy) throw new Error('not an adapter thread');
-    if (['starting', 'running'].includes(route.status)) throw new Error('\u8bf7\u5148\u505c\u6b62\u5f53\u524d\u4efb\u52a1');
+    if (route.handoffPending || ['starting', 'running'].includes(route.status)) throw new Error('\u8bf7\u5148\u5b8c\u6210\u6216\u505c\u6b62\u5f53\u524d\u4efb\u52a1');
     const target = engine || route.engine;
     const nextLevel = level || route.level, nextPlan = typeof plan === 'boolean' ? plan : route.plan;
     const selected = this.select(await this.resolve(target), {level: nextLevel, plan: nextPlan});
@@ -327,6 +323,10 @@ export class AdapterRoutes {
     const adapter = this.live.get(threadId);
     this.routes.set(threadId, {status: 'interrupted', pending: [], queued: []});
     if (adapter && route.turnId && ['starting', 'running'].includes(route.status)) await adapter.interruptTurn({threadId, turnId: route.turnId});
+    if (route.handoffPending && route.previousRoute) {
+      this.live.delete(threadId); adapter?.close?.();
+      this.routes.set(threadId, {...route.previousRoute, previousRoute: null, handoffPending: false, status: 'interrupted', pending: [], queued: [], reason: '\u4ea4\u63a5\u5df2\u505c\u6b62\uff0c\u539f\u4f1a\u8bdd\u5df2\u4fdd\u7559'});
+    }
     return this.thread(threadId);
   }
   async consume(threadId, adapter) {
@@ -336,7 +336,15 @@ export class AdapterRoutes {
         const route = this.routes.get(threadId);
         if (!route || route.legacy || event.turnId && route.turnId && event.turnId !== route.turnId) continue;
         if (route.status === 'interrupted' && event.kind === 'turn.terminal' && event.status !== 'interrupted') continue;
+        if (route.handoffPending && route.previousRoute && event.kind === 'turn.terminal' && event.status !== 'completed') {
+          const reason = '\u4ea4\u63a5\u5931\u8d25\uff0c\u539f\u4f1a\u8bdd\u5df2\u4fdd\u7559';
+          this.routes.set(threadId, {...route.previousRoute, previousRoute: null, handoffPending: false, status: 'interrupted', reason, pending: [], queued: []});
+          this.live.delete(threadId); adapter.close?.(); break;
+        }
         const next = projectAdapterEvent(route, event);
+        if (route.handoffPending && event.kind === 'turn.terminal' && event.status === 'completed') {
+          next.handoffPending = false; next.previousRoute = null;
+        }
         this.routes.set(threadId, next);
         if (event.kind === 'turn.terminal' && event.status === 'completed' && next.status === 'completed') {
           const final = next.items.filter(item => item.kind === 'reply' && item.turnId === route.turnId).at(-1);
@@ -349,7 +357,12 @@ export class AdapterRoutes {
         }
       }
     } catch {
-      if (this.live.get(threadId) === adapter) this.routes.set(threadId, {status: 'interrupted', reason: 'adapter event stream interrupted'});
+      if (this.live.get(threadId) === adapter) {
+        const route = this.routes.get(threadId);
+        this.routes.set(threadId, {...(route?.handoffPending && route.previousRoute ? route.previousRoute : {}),
+          previousRoute: null, handoffPending: false, status: 'interrupted', reason: '\u4e8b\u4ef6\u4e2d\u65ad\uff0c\u539f\u4f1a\u8bdd\u5df2\u4fdd\u7559'});
+        this.live.delete(threadId); adapter.close?.();
+      }
     }
   }
   close() {
