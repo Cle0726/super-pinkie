@@ -8,6 +8,8 @@
  *   底栏状态带：字本来就 ≥ 4.5；色块（--bs-off）和格线（--bs-rule）加深到对格子底 ≥ 3:1。
  *   长期记忆弹层遮罩（日间原来是碧琪的粉紫 rgba(92,46,72,.14)）换成更深的墨色；夜间 laolao-night.css 已是 .4 黑，不动。
  * 焦点框没加粗：laolao-metre-skin.css 里统一焦点框是 2px 且是强制覆盖，这里不加强制覆盖就压不过；颜色对底已 ≥ 5.6:1。 */
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):is([data-pinkie-night], [data-theme="dark"]) { --sb-ink: var(--metre-text); --sb-ink-active: var(--metre-text); }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):is([data-pinkie-night], [data-theme="dark"]) aside.sidebar :is(.pinkie-session-date, .pinkie-session-time, .laolao-group__label, .laolao-group__count) { opacity: 1; }
 @media (prefers-contrast: more) {
   html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) {
     --metre-muted: #5E5A53;
