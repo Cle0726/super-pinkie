@@ -5,6 +5,7 @@ import {playwright} from '../tools/study-desk/harness.mjs';
 import {waitFirstFrame} from './helpers/browser-first-frame.mjs';
 
 const script = fileURLToPath(new URL('../ui/injections/laolao-session-list.js', import.meta.url));
+const metreList = fileURLToPath(new URL('../ui/injections/laolao-metre-list.js', import.meta.url));
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 
 // One browser for the file, started outside every test's 30 s budget. On a
@@ -137,6 +138,7 @@ test(`Metre dispatched sessions sit under their parent session; only a lost pare
     await tab.route('http://127.0.0.1:30113/**', route => route.fulfill({contentType: 'text/html', body: '<section id="sidebar"></section>'}));
     await tab.goto('http://127.0.0.1:30113/');
     await tab.addScriptTag({path: script});
+    await tab.addScriptTag({path: metreList});
     const parent = 'agent:metre:parent', done = 'agent:project:pinkie-child:done', live = 'agent:learning:pinkie-child:live';
     const lost = 'agent:ideas:pinkie-child:lost';
     await tab.evaluate(({parent, done, live, lost}) => {
@@ -163,6 +165,9 @@ test(`Metre dispatched sessions sit under their parent session; only a lost pare
     const under = key => tab.locator(`[data-laolao-group="__recent"] [data-session-key="${parent}"] + .pinkie-session-branch [data-session-key="${key}"]`);
     await under(done).waitFor();
     assert.equal(await under(live).count(), 1);
+    assert.equal(await under(live).locator('.pk-ml-dot').getAttribute('data-state'), 'running');
+    assert.equal(await under(done).locator('.pk-ml-dot').getAttribute('data-state'), 'idle');
+    assert.equal(await under(done).locator('time.pinkie-session-time').getAttribute('data-at'), '2');
     // The parent row says how many sit under it, and the part rows are the same rows as anywhere else.
     assert.equal(await tab.locator(`[data-session-key="${parent}"] .pinkie-session-fold__count`).textContent(), '2');
     assert.equal(await under(live).getByRole('img', {name: '运行中'}).count(), 1);
@@ -174,6 +179,8 @@ test(`Metre dispatched sessions sit under their parent session; only a lost pare
     // Only the dispatch whose parent is gone is listed on its own, and not twice.
     const lonely = tab.locator(`[data-laolao-group="__metre-dispatched"] [data-session-key="${lost}"]`);
     assert.equal(await lonely.count(), 1);
+    assert.equal(await lonely.locator('.pk-ml-dot').getAttribute('data-state'), 'idle');
+    assert.equal(await lonely.locator('time.pinkie-session-time').getAttribute('data-at'), '3');
     assert.equal(await tab.locator(`[data-laolao-group="__metre-dispatched"] [data-session-key="${done}"]`).count(), 0);
     assert.equal(await tab.locator(`[data-session-key="${done}"]`).count(), 1);
     assert.equal(await tab.locator('[data-laolao-group="__metre-dispatched"] .laolao-group__count').textContent(), '1');
