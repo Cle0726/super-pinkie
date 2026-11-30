@@ -102,7 +102,7 @@
   }
 
   function paint() {
-    const p = pane(), controls = p?.querySelector('.agent-chat__composer-controls') || document.querySelector('.chat-main .agent-chat__composer-controls');
+    const p = pane(), controls = p?.querySelector('.agent-chat__composer-combobox');
     let box = controls?.querySelector(':scope > .pk-stash');
     const sk = sessionOf(p);
     if (!controls || !isMetre() || !sk) { document.querySelectorAll('.pk-stash').forEach((n) => n.remove()); closeMenu(false); return; }
@@ -114,8 +114,7 @@
       const notice = el('span', 'pk-stash__notice'); notice.setAttribute('role', 'status');
       box.append(btn, count, notice);
     }
-    const chipEl = controls.querySelector(':scope > .pk-eng-chip');
-    if (chipEl) { if (chipEl.nextElementSibling !== box) chipEl.after(box); } else if (box.parentElement !== controls) controls.append(box);
+    if (box.parentElement !== controls || controls.firstElementChild !== box) controls.prepend(box);
     const list = load(sk), n = list?.length || 0, btn = box.querySelector('.pk-stash__btn'), count = box.querySelector('.pk-stash__count');
     const empty = !(textarea(p)?.value || '').trim();
     menu?.querySelectorAll('.pk-stash-menu__btn--take').forEach((take) => { take.disabled = textarea(p)?.value !== ''; });

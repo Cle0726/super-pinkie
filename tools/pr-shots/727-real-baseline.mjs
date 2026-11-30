@@ -23,13 +23,23 @@ try {
   const rows = [];
   for (const theme of ['day', 'night']) {
     const name = `metre-board-${theme}`;
-    const captures = [];
+    const captures = [], layouts = [];
     for (let run = 0; run < 3; run++) {
-      const result = await H.captureRealScenePng(browser, server.origin, 'metre-board', theme);
-      assert.deepEqual(result.pageErrors, []);
-      assert.deepEqual(result.failedRequests, []);
-      captures.push(result.png);
+      const {context, page, pageErrors, failedRequests} = await H.openRealScenePage(browser, server.origin, 'metre-board', theme, {lockPerfClock: true});
+      try {
+        await H.assertRealPageLoaded(page);
+        layouts.push(await page.evaluate(() => {
+          const box = document.querySelector('.pk-stash'), combo = document.querySelector('.agent-chat__composer-combobox');
+          const rect = n => { const r = n.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]; };
+          return {fixed: box?.parentElement === combo && combo.firstElementChild === box, box: rect(box), combo: rect(combo),
+            footer: [...document.querySelectorAll('.agent-chat__composer-controls > *')].map(n => ({className:n.className, text:n.textContent.trim(), rect:rect(n)}))};
+        }));
+        assert.deepEqual(pageErrors, []); assert.deepEqual(failedRequests, []);
+        captures.push(await page.screenshot({animations:'disabled', caret:'hide', type:'png'}));
+      } finally { await context.close(); }
     }
+    assert.ok(layouts.every(layout => layout.fixed));
+    assert.deepEqual(layouts[1], layouts[0]); assert.deepEqual(layouts[2], layouts[0]);
     const repeatDiffs = captures.slice(1).map(next => comparePng(captures[0], next, {channelTolerance: 0}).diffPixels);
     captures.slice(1).forEach((png, n) => fs.writeFileSync(path.join(out, `${name}.run${n + 2}.png`), png));
     const old = fs.readFileSync(path.join(H.REPO_ROOT, 'tests/visual/real-baseline', platform, `${name}.png`));
@@ -46,7 +56,7 @@ try {
     const file = `${name}.png`;
     fs.writeFileSync(path.join(out, file), captures[0]);
     fs.writeFileSync(path.join(out, `${name}.diff.png`), diff.diffPngBuffer);
-    rows.push({file, platform, repeat: 3, repeatDiffs, diffPixels: diff.diffPixels, diffPercent: diff.diffPercent, box: {minX, minY, maxX, maxY}});
+    rows.push({file, platform, repeat: 3, repeatDiffs, layouts, diffPixels: diff.diffPixels, diffPercent: diff.diffPercent, box: {minX, minY, maxX, maxY}});
   }
   fs.writeFileSync(path.join(out, 'shots.jsonl'), rows.map(row => JSON.stringify(row)).join('\n') + '\n');
   console.log(JSON.stringify(rows));
