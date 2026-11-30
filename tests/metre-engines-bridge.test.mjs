@@ -472,3 +472,10 @@ test('a login folder from engine config is not pasted into a shell command', asy
   assert.equal(row.guide.accountDir, undefined);
   await assert.rejects(bridge.signin({engine: 'claudeAgent-2'}), /登录文件夹/);
 });
+
+
+test('new Antigravity threads reject strict permissions before contacting the engine', async () => {
+  const calls = [], {bridge} = bridgeWith(calls);
+  await assert.rejects(bridge.start({folder: '/work', engine: 'antigravity', model: 'm', text: 'hello', level: 'approval-required'}), /Antigravity/);
+  assert.deepEqual(calls, []);
+});
