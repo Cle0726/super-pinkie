@@ -306,3 +306,13 @@ test('handoff terminal failure interrupts and restores the original provider ses
   assert.equal(routes.get(threadId).providerThreadId, 'external-id');
   runtime.close();
 });
+
+
+test('updates preserve pre-existing route data without rewriting its projection', t => {
+  const file = temp(t);
+  fs.writeFileSync(file, JSON.stringify({old: {status: 'idle', items: [{kind: 'you', text: 'old message'}], queued: []}}));
+  const routes = new EngineRoutes(file);
+  routes.set('old', {status: 'interrupted', items: [{kind: 'you', text: 'new message'}]});
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).old.items, [{kind: 'you', text: 'old message'}]);
+  assert.equal(routes.get('old').items[0].text, 'new message');
+});

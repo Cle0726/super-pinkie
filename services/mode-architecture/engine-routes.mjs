@@ -46,6 +46,10 @@ export class EngineRoutes {
     if (items !== undefined) transient.items = items;
     if (queued !== undefined) transient.queued = queued;
     this.transient.set(threadId, transient);
+    // Do not migrate or discard projections written by an older draft. New projections stay in memory.
+    const previous = data[threadId];
+    if (previous && Object.hasOwn(previous, 'items')) durable.items = previous.items;
+    if (previous && Object.hasOwn(previous, 'queued')) durable.queued = previous.queued;
     data[threadId] = durable;
     fs.mkdirSync(path.dirname(this.file), {recursive: true});
     const temporary = `${this.file}.${crypto.randomUUID()}.tmp`;
