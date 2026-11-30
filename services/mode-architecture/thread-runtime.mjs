@@ -1,4 +1,5 @@
 import {isInternalMessage, messageText} from './session-titles.mjs';
+import {parseAskToolResult} from './ask.mjs';
 
 // The optional childRequests adapter is deliberately not supplied until P7 lands.
 export function registerThreadRuntime(api, {events, lifecycle, pending, access, config, lock, resolveParent = () => '', childRequests = null}) {
@@ -9,16 +10,47 @@ export function registerThreadRuntime(api, {events, lifecycle, pending, access, 
   let collecting = false;
   let buffered = [];
   let initial = Promise.resolve();
+  let sessionCards = () => [];
   const timers = new Map();
   const knownApprovals = new Map();
   const uncertain = new Set();
+  const questionActivity = new Map();
+  const hydrated = new Set();
   const keyOf = (event, ctx) => String(ctx?.sessionKey || event?.sessionKey || '');
   const fail = error => api.logger?.warn?.(`thread runtime: ${String(error?.message || error)}`);
   const guarded = fn => (event, ctx) => { try { return fn(event || {}, ctx || {}); } catch (error) { fail(error); } };
 
+  // Read the same persisted tool result as the existing question card, on first
+  // access to each thread. A live message/tool hook wins over an in-flight read.
+  async function hydrateQuestion(threadId) {
+    if (hydrated.has(threadId)) return;
+    const version = questionActivity.get(threadId) || 0;
+    if (version) { hydrated.add(threadId); return; }
+    const history = await access.rpc('chat.history', {sessionKey: threadId, limit: 1000});
+    if (!Array.isArray(history?.messages)) throw new Error('invalid question history');
+    if ((questionActivity.get(threadId) || 0) !== version) { hydrated.add(threadId); return; }
+    let boundary = false;
+    for (const message of [...history.messages].reverse()) {
+      if (message?.role === 'user') {
+        const text = messageText(message.content);
+        if (text.trim() && !isInternalMessage(text) && message.provenance?.kind !== 'inter_session') { boundary = true; break; }
+      }
+      if (/^toolresult$/i.test(String(message?.role || '')) && message.toolName === 'ask_user') {
+        boundary = true;
+        if (message.isError === true) break;
+        const record = parseAskToolResult(messageText(message.content));
+        const id = String(record?.id || message.toolCallId || '');
+        if (record && id && !pending.get(id)) pending.registerPending({id, threadId, source: 'user_question', payload: record});
+        break;
+      }
+    }
+    if (!boundary && history.messages.length >= 1000) throw new Error('question history exceeds recovery window');
+    hydrated.add(threadId);
+  }
+
   function ingest(item, source) {
     const request = item?.request || {};
-    const threadId = String(request.sessionKey || '');
+    const threadId = String(request.sessionKey || item?.sessionKey || '');
     const id = String(item?.id || '');
     if (!threadId || !id || pending.get(id)) return;
     const expiresAt = Number.isFinite(item.expiresAtMs) ? item.expiresAtMs : null;
@@ -31,6 +63,24 @@ export function registerThreadRuntime(api, {events, lifecycle, pending, access, 
       timer.unref?.();
       timers.set(id, timer);
     }
+  }
+
+  function sessionCard(threadId, card, live = false) {
+    if (!threadId || !card?.id) return;
+    const id = String(card.id);
+    if (!pending.get(id) && (card.state === 'pending' || live)) {
+      pending.registerPending({id, threadId, source: 'session_action_approval', at: card.createdAt, expiresAt: card.expiresAt, payload: card});
+      if (card.state === 'pending' && Number.isFinite(card.expiresAt)) {
+        const timer = setTimeout(() => { timers.delete(id); pending.sweepExpired(); }, Math.max(0, Math.min(2147483647, card.expiresAt - Date.now())));
+        timer.unref?.(); timers.set(id, timer);
+      }
+    }
+    const record = pending.get(id);
+    if (record?.state !== 'pending') return;
+    if (card.state !== 'pending') { clearTimeout(timers.get(id)); timers.delete(id); }
+    if (card.state === 'dismissed') pending.cancel(id);
+    else if (card.state === 'expired') pending.sweepExpired();
+    else if (card.state !== 'pending') pending.resolve(id, {resolution: card.state});
   }
 
   function resolved(item) {
@@ -113,6 +163,7 @@ export function registerThreadRuntime(api, {events, lifecycle, pending, access, 
   api.on?.('after_tool_call', guarded((event, ctx) => {
     const key = keyOf(event, ctx);
     if (!key || (event.toolName || event.name) !== 'ask_user' || event.error || event.isError || event.result?.isError) return;
+    questionActivity.set(key, (questionActivity.get(key) || 0) + 1);
     const id = String(event.toolCallId || ctx.toolCallId || event.result?.details?.id || '');
     if (!id || pending.get(id)) return;
     pending.registerPending({id, threadId: key, source: 'user_question', payload: event.result?.details || event.params || {}});
@@ -121,6 +172,7 @@ export function registerThreadRuntime(api, {events, lifecycle, pending, access, 
   api.on?.('message_received', guarded((event, ctx) => {
     const key = keyOf(event, ctx); const text = messageText(event.content ?? event.body ?? event.prompt);
     if (!key || !text.trim() || isInternalMessage(text) || event.provenance?.kind === 'inter_session') return;
+    questionActivity.set(key, (questionActivity.get(key) || 0) + 1);
     for (const record of pending.listPending(key)) if (record.source === 'user_question') resolved({id: record.id});
   }));
 
@@ -133,9 +185,13 @@ export function registerThreadRuntime(api, {events, lifecycle, pending, access, 
       await initial;
       if (!ready) throw new Error('approval state is unavailable');
       if ([...uncertain].some(id => knownApprovals.get(id) === threadId && pending.get(id)?.state === 'pending')) throw new Error('approval state could not be recovered after disconnect');
+      for (const card of sessionCards(threadId)) sessionCard(threadId, card);
+      await hydrateQuestion(threadId);
+      if (!ready) throw new Error('approval state is unavailable');
       respond(true, fn(threadId, params));
     } catch (error) { respond(false, undefined, {code: 'UNAVAILABLE', message: String(error?.message || error)}); }
-  }, {scope: 'operator.approvals'});
+  }, {scope: 'operator.admin'});
   method('pinkie.thread.pending', threadId => ({requests: pending.listPending(threadId)}));
   method('pinkie.thread.events', (threadId, params) => ({...events.replayAfter(threadId, params.afterSequence), lifecycle: lifecycle.getState(threadId)}));
+  return {sessionCard: (key, card) => sessionCard(key, card, true), setSessionCards: fn => { sessionCards = fn; }};
 }
