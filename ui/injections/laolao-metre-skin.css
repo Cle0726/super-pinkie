@@ -630,7 +630,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .agent-cha
 }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .agent-chat__composer-combobox:focus-within { border-color: color-mix(in srgb, var(--metre-muted) 45%, var(--metre-line-strong)) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input textarea { min-height: 52px !important; padding: 0 !important; font: 400 16px/1.55 var(--metre-sans) !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.agent-chat__composer-actions, .agent-chat__composer-controls, .agent-chat__composer-meta) > * { order: 6 !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.agent-chat__composer-actions, .agent-chat__composer-controls, .agent-chat__composer-meta) > * { order: var(--pk-composer-order, 6) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-tray-btn { order: 2 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton { order: 3 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .chat-composer-model-control { order: 7 !important; margin-left: auto !important; }
@@ -713,7 +713,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input textarea {
 /* B28：工具键、发送 / 麦克风键挂在输入框本体下沿（锚点定位），框下那排控件窄时折成两行也不骑到框线上；不支持锚点时沿用 :904 / :960 的 bottom 49px（= 一行时框下沿 38px + 11px）。这里原来那行 right / bottom / width / height 整行被 :904 同选择器覆盖，是死规则。 */
 @supports (anchor-name: --a) { html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not([data-laolao-startup-home="1"]) .agent-chat__input .agent-chat__composer-combobox { anchor-name: --pk-metre-box; } html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not([data-laolao-startup-home="1"]) .agent-chat__input :is(.pinkie-tray-btn, button.chat-send-btn) { position-anchor: --pk-metre-box; bottom: calc(anchor(bottom, 38px) + 11px) !important; } }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .laolao-context-viewer { margin-right: 46px !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.pinkie-tray-btn, .chat-controls__inline-select-trigger, .pinkie-effort-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary) { min-height: 30px !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.pinkie-tray-btn, .chat-controls__inline-select-trigger, .pinkie-effort-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary) { min-height: 28px !important; }
 @media (max-width: 840px) { html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton__seg { --pk-baton-font: 0px/1 var(--metre-sans); } html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton__seg::after { content: attr(data-short); font: 500 13px/1 var(--metre-sans); } }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton { padding: 2px !important; margin-left: 4px !important; border-radius: 9px !important; background: var(--metre-hover) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton__seg { font: var(--pk-baton-font, 500 13px/1 var(--metre-sans)) !important; padding: 7.5px 8px !important; border-radius: 7px !important; letter-spacing: 0 !important; }
@@ -2127,7 +2127,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-con
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .chat-controls__reasoning-range::-webkit-slider-thumb,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .chat-controls__reasoning-range:is(:focus-visible, :hover, :active)::-webkit-slider-thumb { -webkit-mask: none !important; mask: none !important; transform: none !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .pinkie-effort-trigger .pinkie-external-tier[data-metre-tempo] { display: inline-block !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .pinkie-effort-trigger .pinkie-external-tier[data-metre-tempo]::before { content: attr(data-metre-tempo) !important; display: inline !important; font: italic 400 14px/1 var(--metre-serif) !important; color: var(--metre-text) !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .pinkie-effort-trigger .pinkie-external-tier[data-metre-tempo]::before { content: attr(data-metre-tempo) !important; display: inline !important; font: 400 13px/1 var(--metre-sans) !important; color: var(--metre-text) !important; }
 
 /* 6. 模型不挂 AI 品牌的标（11-16 夜，用户：「Metre 模式下不需要 AI 品牌的涂层，统一用设计一个 Metre 图标」）。
  *    输入框下的模型键、模型列表每一行、当前模型：一律是 Metre 的像素 M（--metre-mode-mark，深浅主题各一张）；

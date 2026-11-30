@@ -62,82 +62,19 @@
     if (running) return {tone: 'run', text: `引擎 ${running} 在跑`};
     return {tone: conn?.online ? 'ok' : 'off', text: ''};
   }
-  // 每一格可能出现的所有字（量宽度用：每一格按最长的那个定死，状态变了带子不动）
-  const VARIANTS = {
-    gw: {full: ['网关 还不知道', '网关 连着', '网关 重连中 · 第 99 次', '网关 断了'], short: ['网关 —', '网关 连着', '网关 重连 99', '网关 断了']},
-    run: {full: [...['后台还没回话', '后台在跑', '后台空闲'].flatMap((b) => ['页面在出字', '页面在等回复', '页面停着'].map((p) => `本轮 ${b} · ${p}`)), ...['后台在跑 · 页面停着', '后台空闲 · 页面在出字', '后台空闲 · 页面在等回复'].map((x) => ['sync', `不同步 · ${x}`]), '本轮 已和后台对齐'],
-      short: ['本轮 —', '本轮 出字', '本轮 在跑', '本轮 等回复', '本轮 空闲', '本轮 已对齐', ['sync', '不同步 · 后台在跑'], ['sync', '不同步 · 后台空闲']]},
-    queue: {full: ['排队 99'], short: ['排队 99']},
-    eng: {full: ['引擎 还不知道', '引擎 关', '引擎 开 · 服务没在跑', ['pop', '引擎 99 · 9 等你 · 9 在跑'], ['pop', '引擎 99 · 9 失败 · 9 等你'], ['pop', '引擎 99 · 全部交回']],
-      short: ['引擎 —', '引擎 关', '引擎 开', ['pop', '引擎 99'], ...['失败', '等你', '在跑'].map((w) => ['pop', `引擎 99 · 9 ${w}`]), ['pop', '引擎 99 · 9 失败 · 9 等你']]},
-  };
-
-  // ---------- 画 ----------
-  const chip = (c, tier, syncing) => {
-    const text = tier === 'full' ? c.full : c.short;
-    const tag = c.pop ? 'button' : 'span';
-    return `<${tag}${c.pop ? ` type="button" aria-haspopup="true" aria-label="${esc(c.full)}"` : ''} class="pk-bs__seg${c.pop ? ' pk-bs__seg--pop' : ''}" data-seg="${c.id}" data-tone="${c.tone}" title="${esc(c.title)}"><i aria-hidden="true"></i><span>${esc(text)}</span>${c.sync
-      ? `<button type="button" class="pk-bs__sync"${syncing ? ' disabled aria-busy="true"' : ''}>${syncing ? '同步中' : '同步'}</button>` : ''}${c.pop ? '<b class="pk-bs__caret" aria-hidden="true"></b>' : ''}</${tag}>`;
-  };
+  const chip = (c) => `<div class="pk-bs__seg" data-tone="${c.tone}" title="${esc(c.title)}"><i aria-hidden="true"></i><span>${esc(c.full)}</span>${c.sync ? `<button type="button" class="pk-bs__sync"${syncing ? ' disabled' : ''}>${syncing ? '\u540c\u6b65\u4e2d' : '\u540c\u6b65'}</button>` : ''}</div>`;
   let band = null, sig = '', since = 0, lastPair = '', engines = null, enginesAt = 0, syncing = false, known = null, knownFor = '', askedAt = 0;
-  let widths = null, view = null, pop = null, recheck = 0, observed = null, alignedUntil = 0, shownUnsync = false;
-  const LABEL = '<span class="pk-bs__label" aria-hidden="true">后台</span>';
-  function measure() {
-    // 用同样的样式在看不见的地方摆一遍每一格的所有字，取最宽的：每一格的宽度就此定死
-    const probe = document.createElement('div');
-    probe.className = 'pk-metre-backstage pk-metre-backstage--probe';
-    probe.setAttribute('aria-hidden', 'true');
-    document.body.append(probe);
-    const out = {full: {}, short: {}, label: 0};
-    probe.innerHTML = LABEL; out.label = Math.ceil(probe.firstChild.getBoundingClientRect().width);
-    for (const tier of ['full', 'short']) for (const [id, all] of Object.entries(VARIANTS)) {
-      let max = 0;
-      for (const v of all[tier]) {
-        const [kind, text] = Array.isArray(v) ? v : ['', v];
-        probe.innerHTML = chip({id, tone: 'ok', full: text, short: text, title: '', sync: kind === 'sync', pop: kind === 'pop'}, tier, false);
-        max = Math.max(max, Math.ceil(probe.firstChild.getBoundingClientRect().width));
-      }
-      out[tier][id] = max;
-    }
-    probe.remove();
-    return out;
-  }
-  const GAP = 6;
-  const tierWidth = (tier) => Object.values(widths[tier]).reduce((a, b) => a + b, 0) + GAP * 4 + (tier === 'full' ? widths.label + GAP : 0) + 8;
+  let view = null, pop = null, recheck = 0, alignedUntil = 0, shownUnsync = false;
   function build() {
-    band = document.createElement('div');
-    band.className = 'pk-metre-backstage';
-    band.setAttribute('role', 'status');
-    band.setAttribute('aria-label', '后台状态');
-    band.addEventListener('click', (event) => {
-      const sync = event.target.closest('.pk-bs__sync');
-      if (sync) { event.stopPropagation(); void resync(); return; }
-      if (event.target.closest('.pk-bs__seg--pop')) togglePop();
-    });
-    document.body.append(band);
+    band = document.createElement('button'); band.type = 'button'; band.className = 'pk-metre-backstage';
+    band.setAttribute('aria-label', '\u540e\u53f0\u72b6\u6001'); band.setAttribute('aria-haspopup', 'dialog'); band.setAttribute('aria-expanded', 'false');
+    band.addEventListener('click', () => pop ? closePop() : togglePop());
   }
-  const composer = () => [...document.querySelectorAll('.agent-chat__input')].find((n) => n.getClientRects().length);
-  function onHome() {
-    if (root.getAttribute('data-laolao-startup-home') === '1') return true;
-    return [...document.querySelectorAll('.agent-chat__welcome')].some((n) => n.getClientRects().length);
-  }
-  // 输入框正下方那一条：左右和输入框对齐；那条不够 24px 高时（极矮的窗口）退到输入框上沿、对话留白的那一段里
-  const BOTTOM = 8;
   function place() {
-    if (!root.hasAttribute('data-metre-bs') && composer() && !onHome() && root.getAttribute('data-metre-board') !== 'overlay') root.setAttribute('data-metre-bs', '');   // 先让出位置再量
-    const comp = composer(), r = comp?.getBoundingClientRect();
-    // 窄窗口的总谱浮层开着时，带子让给浮层（浮层铺到最底下；总谱自己的「运行状况」里有网关那一行，读的是同一份状态）
-    if (!r || r.width < 280 || onHome() || root.getAttribute('data-metre-board') === 'overlay') { root.style.setProperty('--metre-bs-room', '0px'); root.removeAttribute('data-metre-bs'); return null; }
-    if (!widths) widths = measure();
-    const tier = tierWidth('full') <= r.width ? 'full' : tierWidth('short') <= r.width ? 'short' : 'tight';   // B28：短档也放不下（1440 开着工作台，聊天栏约 340px）走紧档：短档字，格子可缩、省略号，全文在 title
-    const top = window.innerHeight - BOTTOM - 24;   // 离窗口下沿固定 8px，各尺寸一样；输入框那一栏往上让出 24px（keys.css 的 [data-metre-bs]）
-    Object.assign(band.style, {left: Math.round(r.left) + 'px', top: top + 'px', width: Math.round(r.width) + 'px'});
-    root.style.setProperty('--metre-bs-room', Math.max(0, Math.round(window.innerHeight - top + 4)) + 'px');
-    if (observed !== comp && typeof ResizeObserver === 'function') {
-      (place.ro ||= new ResizeObserver(() => render(true))).disconnect();
-      place.ro.observe(comp); observed = comp;
-    }
-    return tier;
+    const controls = document.querySelector('.chat-main .agent-chat__composer-controls');
+    if (!controls) return false;
+    if (band.parentElement !== controls) controls.append(band);
+    return true;
   }
   function render(force) {
     if (!isMetre()) { if (band) band.hidden = true; root.removeAttribute('data-metre-bs'); closePop(); return; }
@@ -166,31 +103,34 @@
     view = describe({conn: rs?.conn || null, status, page, queue: Array.isArray(st.chatQueue) ? st.chatQueue.length : 0, engines, voices, since, now, aligned: alignedUntil > now});
     if (view.unsynced) shownUnsync = true;
     if (!band) build();
-    const tier = place();
-    band.hidden = !tier;
-    if (!tier) { closePop(); return; }
-    const next = tier + JSON.stringify(view.cells) + syncing;
+    const shown = place();
+    band.hidden = !shown;
+    if (!shown) { closePop(); return; }
+    const state = summary({conn: rs?.conn || null, ...view});
+    const next = JSON.stringify([state, view.cells, syncing]);
     if (next !== sig || force) {
-      sig = next;
-      band.dataset.tier = tier;
-      band.dataset.unsynced = view.unsynced ? '1' : '';
-      band.innerHTML = (tier === 'full' ? LABEL : '') + view.cells.map((c) => chip(c, tier, syncing)).join('');
-      band.querySelectorAll('.pk-bs__seg').forEach((n) => { n.style.width = widths[tier === 'tight' ? 'short' : tier][n.dataset.seg] + 'px'; if (tier === 'tight' && n.dataset.seg !== 'queue') Object.assign(n.style, {flexShrink: String({run: 3, eng: 2, gw: 1}[n.dataset.seg] || 1), minWidth: '44px'}); });   // 紧档：「排队」不缩，本轮先缩、再引擎、再网关
+      sig = next; band.dataset.tone = state.tone;
+      band.innerHTML = `<i aria-hidden="true"></i><span>${esc(state.text)}</span>`;
+      band.title = state.text || (state.tone === 'ok' ? '\u540e\u53f0\u6b63\u5e38' : '\u540e\u53f0\u72b6\u6001\u672a\u77e5');
     }
     if (pop) fillPop();
   }
-  // 引擎明细：点「引擎」那一格弹出，贴在带子上面；点别处、按 Esc、带子被样式藏起（B16 窄代码页）时收起
-  function togglePop() { if (pop) closePop(); else { pop = document.createElement('div'); pop.className = 'pk-bs__pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', '外部引擎的声部'); document.body.append(pop); fillPop(); } }
-  function closePop() { pop?.remove(); pop = null; }
-  function fillPop() {
-    const seg = band?.querySelector('.pk-bs__seg--pop');
-    if (!seg || !seg.getClientRects().length || !view?.voices.length) { closePop(); return; }
-    pop.innerHTML = '<p class="pk-bs__pop-head">外部引擎的声部</p>' + view.voices.map((v) => `<p class="pk-bs__seg" data-tone="${v.tone === 'done' ? 'ok' : v.tone}"><i aria-hidden="true"></i><span>${esc(v.name)} ${VOICE[v.tone]}</span></p>`).join('');
-    const r = seg.getBoundingClientRect();
-    Object.assign(pop.style, {left: Math.round(Math.min(r.left, window.innerWidth - 230)) + 'px', bottom: Math.round(window.innerHeight - r.top + 6) + 'px'});
+  function togglePop() {
+    pop = document.createElement('div'); pop.className = 'pk-bs__pop';
+    pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', '\u540e\u53f0\u72b6\u6001\u660e\u7ec6');
+    pop.addEventListener('click', (event) => { if (event.target.closest('.pk-bs__sync')) void resync(); });
+    document.body.append(pop); band.setAttribute('aria-expanded', 'true'); fillPop();
   }
-  document.addEventListener('pointerdown', (e) => { if (pop && !pop.contains(e.target) && !e.target.closest?.('.pk-bs__seg--pop')) closePop(); }, true);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pop) closePop(); });
+  function closePop() { pop?.remove(); pop = null; band?.setAttribute('aria-expanded', 'false'); }
+  function fillPop() {
+    if (!band?.isConnected || !view) { closePop(); return; }
+    pop.innerHTML = view.cells.map(chip).join('');
+    const r = band.getBoundingClientRect(), w = pop.getBoundingClientRect().width;
+    Object.assign(pop.style, {left: Math.round(Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8))) + 'px', bottom: Math.round(window.innerHeight - r.top + 6) + 'px'});
+  }
+  document.addEventListener('pointerdown', (e) => { if (pop && !pop.contains(e.target) && !band?.contains(e.target)) closePop(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && pop) { closePop(); band?.focus(); } });
+
   // 「同步」：重新问后台，后台停了就清掉页面上残留的「在跑」，再重拉 chat.history 对齐
   async function resync() {
     if (syncing) return;
@@ -214,6 +154,5 @@
   window.addEventListener('pinkie:session-selected', () => { lastPair = ''; sig = ''; enginesAt = 0; closePop(); render(); });
   window.addEventListener('resize', () => { if (band) render(true); });
   for (const name of ['pinkie:metre-board-open', 'pinkie:metre-board-closed']) window.addEventListener(name, () => render(true));   // 总谱开 / 关（laolao-metre-board.js 发）
-  document.fonts?.ready?.then(() => { widths = null; sig = ''; if (band) render(); });
-  window.PinkieMetreBackstage = Object.freeze({describe, summary, voiceState, render: () => render(true), tierWidths: () => { widths ||= measure(); return {full: tierWidth('full'), short: tierWidth('short')}; }});   // tierWidths 给测试：两档各要多宽
+  window.PinkieMetreBackstage = Object.freeze({describe, summary, voiceState, render: () => render(true)});
 })();
