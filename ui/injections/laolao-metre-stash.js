@@ -118,7 +118,7 @@
     const list = load(sk), n = list?.length || 0, btn = box.querySelector('.pk-stash__btn'), count = box.querySelector('.pk-stash__count');
     const empty = !(textarea(p)?.value || '').trim();
     menu?.querySelectorAll('.pk-stash-menu__btn--take').forEach((take) => { take.disabled = textarea(p)?.value !== ''; });
-    btn.disabled = empty || !list || list.length >= MAX;
+    btn.setAttribute('aria-disabled', String(empty || !list || list.length >= MAX));
     btn.dataset.pinkieTooltip = !list ? '暂存不可用，原文保留在输入框' : list.length >= MAX ? '暂存已满，请先取回或删除' : empty ? '暂存：输入框是空的，写点什么再收起来' : '暂存：把输入框里写的先收起来，等会儿再取回';
     const notice = box.querySelector('.pk-stash__notice');
     notice.textContent = !list || failedSession === sk ? '暂存不可用，原文保留在输入框' : list.length >= MAX ? '暂存已满，请先取回或删除' : '';
