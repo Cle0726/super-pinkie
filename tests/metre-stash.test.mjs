@@ -134,9 +134,11 @@ test(`Metre stash: Rest stashes and clears the composer, the count menu restores
     assert.equal((await state(w)).ta, '写入失败不能丢');
     await w.close();
 
-    const q = await setup(browser, 'chat');
-    assert.equal((await state(q)).box, false, 'other modes get no stash button');
-    await q.close();
+    for (const mode of ['chat', 'project', 'thinking', 'learning', 'unrestricted']) {
+      const q = await setup(browser, mode);
+      assert.equal((await state(q)).box, false, `${mode} gets no stash button`);
+      await q.close();
+    }
   } finally { await browser.close(); }
 });
 
