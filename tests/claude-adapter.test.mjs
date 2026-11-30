@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {EventEmitter} from 'node:events';
 import {PassThrough} from 'node:stream';
 import {createInterface} from 'node:readline';
@@ -386,4 +387,25 @@ test('closing the adapter ends the event stream and kills every process', async 
   assert.equal(h.last().child.killed, true);
   const it = h.adapter.events();
   assert.equal((await it.next()).done, true);
+});
+
+
+test('instance environment reaches only its own Claude child without reading the directory', async () => {
+  const read = fs.readFileSync;
+  let credentialReads = 0;
+  fs.readFileSync = function(file, ...args) {
+    if (String(file).includes('/nonexistent/account-')) { credentialReads++; throw new Error('credential read forbidden'); }
+    return read.call(this, file, ...args);
+  };
+  const first = makeHarness({env: {CLAUDE_CONFIG_DIR: '/nonexistent/account-a', ANTHROPIC_BASE_URL: 'http://127.0.0.1:1234', ANTHROPIC_MODEL: 'relay-model'}});
+  const second = makeHarness({env: {CLAUDE_CONFIG_DIR: '/nonexistent/account-b'}});
+  try {
+    await first.adapter.startTurn({threadId: 'a', turnId: '1', input: 'hello'});
+    await second.adapter.startTurn({threadId: 'b', turnId: '1', input: 'hello'});
+    assert.equal(first.last().opts.env.CLAUDE_CONFIG_DIR, '/nonexistent/account-a');
+    assert.equal(first.last().opts.env.ANTHROPIC_BASE_URL, 'http://127.0.0.1:1234');
+    assert.equal(first.last().opts.env.ANTHROPIC_MODEL, 'relay-model');
+    assert.equal(second.last().opts.env.CLAUDE_CONFIG_DIR, '/nonexistent/account-b');
+    assert.equal(credentialReads, 0);
+  } finally { fs.readFileSync = read; first.adapter.close(); second.adapter.close(); }
 });

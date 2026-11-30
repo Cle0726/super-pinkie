@@ -1,12 +1,12 @@
 // Transport for the local Codex app-server. It does not inspect login state or credentials.
-// The adapter lifecycle/projection is deliberately not wired to the engine bridge yet.
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {classifyAdapterFailure, createAdapterEvent, normalizeRuntimePolicy} from '../provider-adapter.mjs';
 
 export class CodexTransport {
-  constructor({spawnImpl = spawn, timeout = 60000, onNotification = () => {}, onRequest = () => {}, onDisconnect = () => {}} = {}) {
+  constructor({spawnImpl = spawn, timeout = 60000, env = {}, onNotification = () => {}, onRequest = () => {}, onDisconnect = () => {}} = {}) {
     Object.assign(this, {spawnImpl, timeout, onNotification, onRequest, onDisconnect});
+    this.env = {...env};
     this.pending = new Map();
     this.nextId = 1;
     this.process = null;
@@ -27,7 +27,7 @@ export class CodexTransport {
   async initialize() {
     // A fixed command/argument pair avoids interpolating user input into the Windows shell.
     const child = this.spawnImpl('codex', ['app-server'], {
-      stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, shell: process.platform === 'win32',
+      ...(Object.keys(this.env).length ? {env: {...process.env, ...this.env}} : {}), stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true, shell: process.platform === 'win32',
     });
     this.process = child;
     const disconnected = () => {

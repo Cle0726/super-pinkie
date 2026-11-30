@@ -460,11 +460,11 @@ export class MetreBoard {
   }
 }
 
-export function registerMetreBoard(api, {root, lineage, plans = null, modelHealth = null, lock = null, metreRoleCatalog} = {}) {
+export function registerMetreBoard(api, {root, lineage, plans = null, modelHealth = null, lock = null, metreRoleCatalog, threadEvents} = {}) {
   const activeLock = () => lock || getActiveMetreLock();
   const board = new MetreBoard({root, lineage, plans, modelHealth, metreRoleCatalog});
   // 外部引擎（T3 Code：Claude Code、Codex、Antigravity），briefs/metre-engines-1122。默认关，用户打开才装才跑。
-  if (root) registerEngines(api, {base: path.dirname(root), register: registerSessionMethod, lineage, modelHealth}); // 没有状态目录（测试里）就不建引擎服务
+  if (root) registerEngines(api, {base: path.dirname(root), register: registerSessionMethod, lineage, modelHealth, threadEvents}); // 没有状态目录（测试里）就不建引擎服务
   if (root) registerEngineShip(api, {register: registerSessionMethod}); // T3 #22：引擎台「改动」面板的提交 / 开 PR（点了按钮、再确认才做）
   const safe = work => (event, ctx) => {
     if (activeLock()?.isLocked?.()) return;

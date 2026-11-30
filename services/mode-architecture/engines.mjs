@@ -384,7 +384,7 @@ export class EngineService {
 const SHARED = Symbol.for('pinkie.engines.v1');
 // lineage：Metre 的血缘（metre-board.mjs 传进来），有了它才提供 pinkie_engine_task（Metre 派活给外部引擎，engines-task.mjs）。
 // modelHealth：碧琪的模型健康（metre-board.mjs 传进来），「碧琪模型」那条路把能用的模型排在前面。
-export function registerEngines(api, {base = '', register, lineage = null, modelHealth = null} = {}) {
+export function registerEngines(api, {base = '', register, lineage = null, modelHealth = null, threadEvents} = {}) {
   const shared = globalThis[SHARED] ||= (() => {
     const root = engineRoot({base});
     const adopted = adoptSharedEngineFiles(root);
@@ -430,7 +430,7 @@ export function registerEngines(api, {base = '', register, lineage = null, model
   };
   // pinkieConfig：「碧琪模型」那条路每次现读碧琪的配置（模型目录和上游钥匙），钥匙不留在引擎桥上。
   shared.bridge ||= registerEngineBridge(api, {service, register, stateRoot: base, isEnabled: () => prefs().enabled === true, ensureRunning,
-    pinkieConfig: () => api.runtime?.config?.current?.() || api.config || {}, health: modelHealth});
+    pinkieConfig: () => api.runtime?.config?.current?.() || api.config || {}, health: modelHealth, threadEvents});
   // 「更多引擎」：从公开的 ACP 注册表里加别家的引擎（engines-registry.mjs），和桥注册在同一处。
   shared.registry ||= registerEngineRegistry(api, {bridge: shared.bridge, register, ensureRunning, status: () => ({...service.status(), enabled: prefs().enabled === true})});
   shared.players ||= new Players(path.join(service.root, 'players.json'));
