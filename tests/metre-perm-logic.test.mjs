@@ -479,7 +479,7 @@ test('用量对得上当前会话；对不上才退回第一条。令牌和花�
   assert.equal(blank['开始'], '—');
 });
 
-test('计划按 completed 计数；状态键把计划和额度拼在一起，10 / 25 是色档边界', async () => {
+test('plan progress and quota tone boundaries', async () => {
   const nowText = '改  界面';
   const env = boot({responses: {
     'pinkie.plan.get': () => ({plan: {items: [
