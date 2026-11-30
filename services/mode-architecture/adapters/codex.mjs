@@ -1,5 +1,4 @@
 // Transport for the local Codex app-server. It does not inspect login state or credentials.
-// The adapter lifecycle/projection is deliberately not wired to the engine bridge yet.
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
 import {classifyAdapterFailure, createAdapterEvent, normalizeRuntimePolicy} from '../provider-adapter.mjs';

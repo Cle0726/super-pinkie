@@ -315,4 +315,6 @@ test('updates preserve pre-existing route data without rewriting its projection'
   routes.set('old', {status: 'interrupted', items: [{kind: 'you', text: 'new message'}]});
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).old.items, [{kind: 'you', text: 'old message'}]);
   assert.equal(routes.get('old').items[0].text, 'new message');
+  routes.set('old', {status: 'running'});
+  assert.equal(routes.get('old').items[0].text, 'new message');
 });
