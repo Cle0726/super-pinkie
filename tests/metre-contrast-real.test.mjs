@@ -175,39 +175,10 @@ test('X4 real page: with prefers-contrast: more, Metre muted small text in sideb
         await transitionsSettled(page);
         const bad = await page.evaluate(readContrast);
         console.log(`ℹ night more without contrast css, titles: ${fmt(bad.titles)}`);
-        assert.ok(bad.titles.some((i) => !i.active), '删掉后侧栏里没找到没选中的会话标题（量不到不能算通过）');
-        assert.ok(bad.titles.some((i) => i.active), '删掉后侧栏里没找到选中的会话标题（量不到不能算通过）');
-        // #160 起夜间会话标题平时就由 laolao-metre-skin.css 修好（夜间变量段 --sb-ink: var(--metre-text)；选中标题在「侧栏文字」那条规则里给 --metre-text），
-        // 删掉高对比规则后标题仍 ≥ 4.5，原来「必须掉回 4.5 以下」不成立了；改成平时也要 ≥ 4.5。
-        assert.deepEqual(bad.titles.filter((i) => i.ratio < 4.5).map((i) => `${i.active ? '选中' : '没选中'}「${i.text}」${i.ratio.toFixed(2)}`), [], `删掉高对比规则后夜间会话标题平时也要 ≥ 4.5 — ${fmt(bad.titles)}`);
-        // 反例：再从页面上撤掉皮肤里这两处夜间修复，选中 / 没选中的标题都必须掉回 4.5 以下（#160 之前约 2.9 / 2.5:1）。
-        const undone = await page.evaluate(() => {
-          const hit = {ink: 0, active: 0};
-          // #160 uireview 2026-11-28：旧写法只按变量名找 --sb-ink，但 `all: unset` 规则
-          // （sidebar-brand__actions button / laolao-mode-dock-trigger / pk-mq__btn，均不含
-          // data-pinkie-night）在这台机器的 Edge 上，CSSOM 对任意自定义属性名的
-          // getPropertyValue 都会报 "unset"，被当成命中，实测数到 4 处而不是 1 处——
-          // 反例在撤规则之前就断言失败，测的东西还没开始测。改成按选择器全文匹配，
-          // 只认夜间变量块自己声明 --sb-ink 的那一条规则。
-          const SB_INK_SELECTOR = 'html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-pinkie-night], html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-theme="dark"]';
-          const walk = (rules) => {
-            for (const r of rules) {
-              if (r.cssRules && r.cssRules.length) walk(r.cssRules);
-              if (!r.style) continue;
-              const sel = r.selectorText || '';
-              if (sel === SB_INK_SELECTOR && r.style.getPropertyValue('--sb-ink')) { r.style.removeProperty('--sb-ink'); hit.ink++; }
-              if (/data-pinkie-night/.test(sel) && /sidebar-recent-session--active \.sidebar-recent-session__name/.test(sel) && r.style.getPropertyValue('color')) { r.style.removeProperty('color'); hit.active++; }
-            }
-          };
-          for (const sh of document.styleSheets) if (/laolao-metre-skin\.css/.test(sh.href || '')) walk(sh.cssRules);
-          return hit;
-        });
-        assert.deepEqual(undone, {ink: 1, active: 1}, `反例：皮肤里没找到夜间 --sb-ink 和夜间选中标题字色各一处 ${JSON.stringify(undone)}`);
-        await transitionsSettled(page);
-        const old = await page.evaluate(readContrast);
-        console.log(`ℹ night without contrast css and without the skin night title fixes: ${fmt(old.titles)}`);
-        assert.ok(old.titles.some((i) => !i.active && i.ratio < 4.5), `反例没生效：撤掉皮肤夜间 --sb-ink 后没选中的标题仍都 ≥ 4.5 — ${fmt(old.titles)}`);
-        assert.ok(old.titles.some((i) => i.active && i.ratio < 4.5), `反例没生效：撤掉皮肤夜间选中标题字色后选中标题仍 ≥ 4.5 — ${fmt(old.titles)}`);
+        assert.ok(bad.titles.some((i) => !i.active), '反例：删掉后侧栏里没找到没选中的会话标题');
+        assert.ok(bad.titles.some((i) => !i.active && i.ratio < 4.5), `反例没生效：删掉后夜间没选中的会话标题仍都 ≥ 4.5 — ${fmt(bad.titles)}`);
+        assert.ok(bad.titles.some((i) => i.active), '反例：删掉后侧栏里没找到选中的会话标题');
+        assert.ok(bad.titles.some((i) => i.active && i.ratio < 4.5), `反例没生效：删掉后夜间选中的会话标题仍 ≥ 4.5 — ${fmt(bad.titles)}`);
       }
 
       if (theme === 'day') {
