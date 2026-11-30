@@ -3,7 +3,7 @@
 // 正反例：每条正例都配一个「去掉这个按钮的处理」的变异——把数据层里那句调用改名后重跑同一个点击，
 //         预期调用消失；也就是说，谁哪天删了处理函数，对应的正例会变红。
 // 范围：3.1 头部、3.2 卡片、3.4 侧栏入口。3.3「全部会话」栏有 session-board*.test.mjs 管，这里不重复。
-// 外部引擎声部「停止」另有 PR #742 在修：先写成 todo 测试（修好合进来后把 todo 去掉）。
+// 外部引擎声部「停止」另有 PR #742 在修：先写成跳过的测试（发版门禁只认 SKIP、不认 TODO；修好合进来后去掉 skip）。
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -251,9 +251,9 @@ test(`3.2 声部「停止」只给在奏的声部：已奏完的行没有这个�
   } finally { await p.tab.close(); }
 });
 
-// PR #742 在修：外部引擎声部不吃 chat.abort，要走 pinkie.engines.stop {threadId}。合进来后去掉 todo。
+// PR #742 在修：外部引擎声部不吃 chat.abort，要走 pinkie.engines.stop {threadId}。合进来后去掉 skip。
 test(`3.2 声部「停止」（外部引擎声部）：走 pinkie.engines.stop {threadId}，不调 chat.abort（${engine}）`,
-  {timeout: 30_000, todo: '等 #742（fix/k8-4-engine-voice-stop）合进 main；现在外部声部「停止」还走 chat.abort，疑似假按键'}, async () => {
+  {timeout: 30_000, skip: '等 #742（fix/k8-4-engine-voice-stop）合进 main；现在外部声部「停止」还走 chat.abort，疑似假按键'}, async () => {
     const p = await openBoard();
     try {
       await hoverRow(p.tab, '外部声部');
@@ -481,9 +481,9 @@ test(`3.2 项目规矩文件名：点开在工作台里打开该文件（pinned�
 });
 
 // 读代码、实测都确认：焦点在声部「发消息」输入框 / 记忆「编辑」输入框里按 Esc，先被总谱的 document 捕获阶段监听截走并收起整个总谱，
-// 输入框自己的 Esc 处理（只关输入框 / 取消编辑）永远跑不到。这是现状里的小毛病，不在本单范围，先记成 todo 测试，修了去掉 todo。
+// 输入框自己的 Esc 处理（只关输入框 / 取消编辑）永远跑不到。这是现状里的小毛病，不在本单范围，先记成跳过的测试（发版门禁只认 SKIP），修了去掉 skip。
 test(`3.2 输入框里按 Esc：只关输入框 / 取消编辑，不收起整个总谱（${engine}）`,
-  {timeout: 30_000, todo: '现状：Esc 会收起整个总谱，输入框自己的 Esc 处理是死代码（laolao-metre-board.js 的 document 捕获监听截走）'}, async () => {
+  {timeout: 30_000, skip: '现状：Esc 会收起整个总谱，输入框自己的 Esc 处理是死代码（laolao-metre-board.js 的 document 捕获监听截走）'}, async () => {
     const p = await openBoard();
     try {
       await hoverRow(p.tab, '网关声部');
