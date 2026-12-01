@@ -198,3 +198,19 @@ test('稀疏检出失败时不会伪装成「仓库下载失败」', async t => 
   assert.equal(preview.ok, false);
   assert.doesNotMatch(preview.error.message, /仓库下载失败/, `不该把稀疏检出失败说成下载失败：${preview.error.message}`);
 });
+
+test('稀疏检出失败后临时目录会被清掉，不留垃圾', async t => {
+  const root = tmpRoot(t);
+  const h = harness(root, {
+    clone: async args => {
+      const target = args[args.length - 1];
+      fs.mkdirSync(path.join(target, 'pkg', 's'), {recursive: true});
+      fs.writeFileSync(path.join(target, 'pkg', 's', 'SKILL.md'), '---\nname: s\ndescription: d\n---\n');
+    },
+    git: async () => { throw new Error('fatal: sparse-checkout failed'); },
+  });
+  const preview = await h.call('pinkie.skills.installPreview', {url: 'https://github.com/owner/repo'});
+  assert.equal(preview.ok, false);
+  const leftovers = fs.existsSync(h.tempRoot) ? fs.readdirSync(h.tempRoot) : [];
+  assert.deepEqual(leftovers, [], `失败后不该留下临时目录：${JSON.stringify(leftovers)}`);
+});
