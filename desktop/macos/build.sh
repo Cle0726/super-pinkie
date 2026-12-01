@@ -343,8 +343,29 @@ run_with_isolated_home env \
   PINKIE_SKIP_APP_BUNDLES=1 \
   /bin/bash "$REPO_ROOT/installer/macos/apply-theme.sh"
 
-run_with_isolated_home env OPENCLAW_ROOT="$RUNTIME_ROOT/openclaw" \
-  "$RUNTIME_ROOT/bin/node" "$REPO_ROOT/patch/apply-pinkie-managed-skills.mjs"
+# K3: a c.4+ core ships pinkie-patches.json recording this patch as already
+# baked into its source; re-running it would rewrite files the core compiled.
+# Ask the shared sync table first. A failed or unknown decision stops the build
+# (fail closed) instead of silently skipping or applying anyway.
+MANAGED_SKILLS_DECISION="$(run_with_isolated_home "$RUNTIME_ROOT/bin/node" \
+  "$REPO_ROOT/tools/cle/patch-sync-table.mjs" --check-skip \
+  "$RUNTIME_ROOT/openclaw" "$REPO_ROOT/patch/apply-pinkie-managed-skills.mjs")" || {
+  echo "error: patch-sync-table --check-skip failed for apply-pinkie-managed-skills.mjs" >&2
+  exit 1
+}
+case "$MANAGED_SKILLS_DECISION" in
+  skip)
+    echo "  migrated apply-pinkie-managed-skills.mjs  already in cle-core source, skipped"
+    ;;
+  pending-sync|apply)
+    run_with_isolated_home env OPENCLAW_ROOT="$RUNTIME_ROOT/openclaw" \
+      "$RUNTIME_ROOT/bin/node" "$REPO_ROOT/patch/apply-pinkie-managed-skills.mjs"
+    ;;
+  *)
+    echo "error: patch-sync-table --check-skip returned an unknown decision: $MANAGED_SKILLS_DECISION" >&2
+    exit 1
+    ;;
+esac
 
 sed \
   -e "s/@VERSION@/$VERSION/g" \
