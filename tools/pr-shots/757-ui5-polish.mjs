@@ -15,7 +15,9 @@ const source = fs.readFileSync(path.join(root, 'tools/pr-shots/b85-metre-hidpi.m
 const marker = 'const initScript = new Function(`';
 const start = source.indexOf(marker) + marker.length, end = source.indexOf('`);\n\nconst installed', start);
 if (start < marker.length || end < 0) throw Error('无法读取隔离用量夹具');
-const usageFixture = new Function(source.slice(start, end).replace('${JSON.stringify(NAMES)}', JSON.stringify(['README.md', 'package.json', 'src/app.js'])));
+const usageSource = source.slice(start, end).replace('${JSON.stringify(NAMES)}', JSON.stringify(['README.md', 'package.json', 'src/app.js']))
+  .replace("'sessions.usage': (p) => USAGE(p).result,", "'sessions.usage': (p) => { const r = USAGE(p).result; r.totals = zeroT(); return r; },");
+const usageFixture = new Function(usageSource);
 function boardFixture() {
   let sidebar;
   Object.defineProperty(window, '__laolaoSidebar', {configurable:true, get:() => sidebar, set(value) {
@@ -48,7 +50,7 @@ try {
       const {page, pageErrors} = ctx;
       await page.setViewportSize({width,height:900});
       await page.evaluate(() => window.__pinkieMetreBoard.close());
-      await page.waitForSelector('aside.sidebar .sidebar-recent-session', {timeout:15000});
+      await page.waitForSelector('aside.sidebar .sidebar-recent-session:visible', {timeout:15000});
       await shoot(page, `757-sidebar-night-${width}`);
       await page.evaluate(() => window.__pinkieMetreBoard.open('all'));
       await page.waitForFunction(() => document.querySelector('.pk-sb-metre')?.textContent.includes('模型回复失败'), null, {timeout:15000});
