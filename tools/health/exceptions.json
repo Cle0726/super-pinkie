@@ -190,5 +190,11 @@
     "metric": "lines",
     "value": 695,
     "reason": "同上（fix/engine-chat-stage-overlay）：composer() 再加 2 行 —— 引擎台开着时（data-pk-engine=\"on\"）优先取 .pk-eng-input 作锚点，原生输入框这时只是 visibility:hidden、量出来的还是旧位置，运行条和里面挂的记忆芯片（「• 3」）跟着它才会漂走。没有新全局名、定时器或观察器。"
+  },
+  {
+    "file": "ui/injections/laolao-capabilities.js",
+    "metric": "lines",
+    "value": 596,
+    "reason": "K7-2c（feat/k7-2c-mcp-ui）：连接器「其他服务」弹层加「远程服务 / 本地命令」切换，本地命令三个输入（启动命令、参数、环境变量）与提交时的拆分解析（args 按空格拆、env 按行解析 KEY=VALUE），命令为空报「填一下启动命令」；「高级（JSON）」仍优先。功能只能写在这个既有文件里，没有新文件可拆。没有新增 !important、观察器、定时器或 window.__ 全局名（仍为 2 个）。"
   }
 ]
