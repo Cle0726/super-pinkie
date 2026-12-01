@@ -11,7 +11,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {pathToFileURL} from 'node:url';
 import {registerRichRuntime} from '../services/mode-architecture/rich-runtime.mjs';
-import {scanRepo} from '../services/mode-architecture/skill-repo-scan.mjs';
+import {scanRepo, scanSkillsOnly} from '../services/mode-architecture/skill-repo-scan.mjs';
 
 const CHINESE = /[一-龥]/;
 
@@ -124,4 +124,18 @@ test('带 /tree/<分支>/<子目录> 的地址只取那个子目录', async t =>
   await h.call('pinkie.skills.installPreview', {url: 'https://github.com/owner/repo/tree/main/packages/my-skill'}).catch(() => {});
   assert.ok(calls.length >= 1, '应该调用了 clone');
   assert.match(calls[0].join(' '), /--branch main/, '带上了分支');
+});
+
+test('嵌套技能目录不重复计数：外层技能目录里的小技能只出现一次', t => {
+  const root = tmpRoot(t);
+  const repo = path.join(root, 'repo');
+  fs.mkdirSync(path.join(repo, 'outer', 'inner'), {recursive: true});
+  fs.writeFileSync(path.join(repo, 'outer', 'SKILL.md'), '---\nname: outer\ndescription: 外层\n---\n');
+  fs.writeFileSync(path.join(repo, 'outer', 'inner', 'SKILL.md'), '---\nname: inner\ndescription: 内层\n---\n');
+
+  const scanned = scanSkillsOnly(repo);
+  const dirs = scanned.skills.map(s => s.dir).sort();
+  assert.deepEqual(dirs, ['outer', 'outer/inner'], `技能目录不该重复：${JSON.stringify(dirs)}`);
+  const paths = scanned.files.map(f => f.path).sort();
+  assert.deepEqual(paths, ['outer/SKILL.md', 'outer/inner/SKILL.md'], `文件清单不该重复：${JSON.stringify(paths)}`);
 });
