@@ -11,7 +11,7 @@ import {playwright} from '../tools/study-desk/harness.mjs';
 const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
 const js = read('laolao-metre-engine.js');
 const css = read('laolao-metre-engine.css');
-const GUARD = 'if ((catalog.levels || []).length) body.append(levels);';
+const GUARD = 'if ((catalog.levels || []).length) node.append(levels);';
 // Same four levels as services/mode-architecture/engines-bridge.mjs LEVELS.
 const FOUR = [
   {id: 'full-access', name: '全放手', hint: 'a'}, {id: 'auto', name: '自己判断', hint: 'b'},
@@ -19,7 +19,7 @@ const FOUR = [
 ];
 
 test('the engine menu has the empty-levels check', () => {
-  assert.ok(js.includes(GUARD), 'laolao-metre-engine.js only appends .pk-eng-menu__levels when catalog.levels is not empty');
+  assert.ok(js.includes(GUARD), 'laolao-metre-engine.js only appends .pk-eng-menu__levels (to the menu) when catalog.levels is not empty');
 });
 
 async function openMenu(browser, code, catalog, level) {
@@ -72,10 +72,10 @@ test('in a browser: no "放手程度" section without levels; four levels draw f
     assert.equal(four.label, '放手程度');
     assert.deepEqual(four.buttons, FOUR.map(l => ({name: l.name, pressed: String(l.id === 'auto-accept-edits')})), 'four buttons, only the session level pressed');
     const dflt = await openMenu(browser, js, full, '');
-    assert.deepEqual(dflt.buttons.map(b => b.pressed), ['true', 'false', 'false', 'false'], 'no level chosen: 全放手 (full-access) is pressed');
+    assert.deepEqual(dflt.buttons.map(b => b.pressed), ['true', 'false', 'false', 'false'], '没选级别时：全放手 (full-access) is pressed');
 
     // Counter-example: without the empty check (main 498b4c40), the failed catalog leaves an empty "放手程度" label.
-    const unguarded = js.replace(GUARD, 'body.append(levels);');
+    const unguarded = js.replace(GUARD, 'node.append(levels);');
     assert.notEqual(unguarded, js, 'counter-example: the check was found and removed');
     const bug = await openMenu(browser, unguarded, 'fail', '');
     assert.equal(bug.section, true, 'counter-example: without the check the empty section comes back');
