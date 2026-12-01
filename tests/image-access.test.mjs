@@ -158,3 +158,32 @@ test('2026.7 picks the unpatched .js chunk (the runtime the release build instal
     assert.match(fs.readFileSync(file,'utf8'),/pinkie-image-access:v4/);
   }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
+import {spawnSync} from 'node:child_process';
+
+test('c.4 imports are reused and the patched module parses and stays idempotent',()=>{
+  for (const imports of [
+    'import os from "node:os";\n',
+    'import * as os from "node:os";\nimport * as fsSync from "node:fs";\n',
+  ]) {
+    const patched=transform(imports+current);
+    assert.equal((patched.match(/import (?:\* as )?os from ["\x27]node:os["\x27]/g)||[]).length,1);
+    assert.equal((patched.match(/import (?:\* as )?fsSync from ["\x27]node:fs["\x27]/g)||[]).length,1);
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pinkie-imports-'));
+    try {
+      const file=path.join(dir,'patched.mjs');fs.writeFileSync(file,patched);
+      const check=spawnSync(process.execPath,['--check',file],{encoding:'utf8'});
+      assert.equal(check.status,0,check.stderr);
+      assert.equal(transform(patched),patched);
+    } finally {fs.rmSync(dir,{recursive:true,force:true});}
+  }
+});
+
+test('old v3 and v4 envelopes with duplicate os are repaired once',()=>{
+  const source='import os from "node:os";\n'+current;
+  for (const original of [v3Of(source),transform(source)]) {
+    const broken=original.replace('\n','\nimport os from "node:os";\n');
+    const repaired=transform(broken);
+    assert.equal((repaired.match(/import os from "node:os"/g)||[]).length,1);
+    assert.equal(transform(repaired),repaired);
+  }
+});

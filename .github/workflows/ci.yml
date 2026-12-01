@@ -269,7 +269,11 @@ jobs:
           node tools/core/verify-equivalence.mjs --openclaw-prefix "$official" --cle-prefix "$cle" --allow-migrated
           node tools/core/verify-cle-patches.mjs --openclaw-root "$official/node_modules/openclaw"
           node tools/core/verify-cle-patches.mjs --openclaw-root "$cle/node_modules/openclaw"
-          node tools/cle/patch-sync-table.mjs --manifest "$cle/node_modules/openclaw/pinkie-patches.json" --fail-on-pending
+          # c.4 records image-access as migrated but still needs this runtime
+          # compatibility fix. Keep it pending and applied; permit only this
+          # exact pair of hashes until a corrected core release is available.
+          node tools/cle/patch-sync-table.mjs --manifest "$cle/node_modules/openclaw/pinkie-patches.json" --fail-on-pending \
+            --allow-pending-exact apply-image-access:93abbcf2c929466eed3ebcc173be377ba86f6632371e336ee9547dd84bde3437:ab65b0cc7957cd22a42c4bc910cd717f37baad223a3fc37792e6d22ff4ad1e43
           node tools/core/verify-equivalence.mjs --openclaw-prefix "$official" --cle-prefix "$cle" --allow-migrated
       - name: Install browser regression dependencies
         run: |
