@@ -279,7 +279,7 @@
     const highest = [...endpointLevels].filter(level => !["off", "adaptive"].includes(level)).at(-1);
     const enhancedRoute = flexibleRoute || byLevel[highest] || canonicalModel.id;
     byLevel.max ||= enhancedRoute; byLevel.ultra ||= enhancedRoute;
-    const label = known?.label || String(canonicalModel.name && canonicalModel.name !== canonicalModel.id ? canonicalModel.name : base.split("-").map(part => part[0]?.toUpperCase() + part.slice(1)).join(" ")).replace(/\s*[·•]\s*At$/i, "").replace(/(?:[\s·_-]+)(?:extra[ -]low|non[ -]reasoning|reasoning|thinking|tiered|adaptive|minimal|xhigh|high|medium|low|off|max|ultra)$/i, "").trim();
+    const label = known?.label || String(canonicalModel.name && canonicalModel.name !== canonicalModel.id ? canonicalModel.name : (window.Pinkie?.modelNameUtil?.joinVersionDigits(base.split("-")) || base.split("-")).map(part => part[0]?.toUpperCase() + part.slice(1)).join(" ")).replace(/\s*[·•]\s*At$/i, "").replace(/(?:[\s·_-]+)(?:extra[ -]low|non[ -]reasoning|reasoning|thinking|tiered|adaptive|minimal|xhigh|high|medium|low|off|max|ultra)$/i, "").trim();
     return {provider: model.provider, label: modelSourceLabel(model, label || base), canonical: canonicalModel.id, ids, byLevel, implied,
       endpointLevels, flexibleRoute, dynamic: true};
   }

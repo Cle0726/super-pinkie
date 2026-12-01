@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {classifyModelFailure, configuredModels, UNUSABLE_KINDS} from './model-health.mjs';
+import {repairModelName} from './model-setup.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const TIERS = Object.freeze(['top', 'mid', 'light']);
@@ -63,7 +64,7 @@ export function catalog(config = {}) {
   for (const [provider, entry] of Object.entries(config?.models?.providers || {})) {
     for (const model of Array.isArray(entry?.models) ? entry.models : []) {
       if (typeof model?.id !== 'string' || !model.id || MEDIA_ID.test(model.id)) continue;
-      out.push({id: `${provider}/${model.id}`, provider, name: model.name || model.id,
+      out.push({id: `${provider}/${model.id}`, provider, name: repairModelName(model.name) || model.id,
         vision: Array.isArray(model.input) && model.input.includes('image')});
     }
   }
