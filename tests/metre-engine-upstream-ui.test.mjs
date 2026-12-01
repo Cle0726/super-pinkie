@@ -82,7 +82,7 @@ test('in a browser: engines that can switch offer Pinkie\'s models, the Pinkie r
     assert.equal(await sub(), 'Claude Code 用哪个模型');
     assert.equal(await upstream().count(), 1);
     assert.equal(await upstream().locator('.pk-eng-menu__name').textContent(), '改用本机网关');
-    assert.equal(await upstream().locator('.pk-eng-menu__note').textContent(), '不用订阅，用本机网关里配好的模型和额度');
+    assert.equal(await upstream().locator('.pk-eng-menu__note').count(), 0);
     assert.equal(await upstream().getAttribute('aria-disabled'), null);
     // 和上面的模型行分开：多留 4–6px，上面一道 1px 的线（uireview 11-26 02:31Z）。
     const apart = await upstream().evaluate(node => { const after = getComputedStyle(node, '::after'); return {gap: parseFloat(getComputedStyle(node).marginTop), line: after.borderTopWidth, style: after.borderTopStyle}; });

@@ -80,7 +80,7 @@
   }
 
   function sessionsNode(sessions, now) {
-    if (!sessions.length) { prevGeo = prevGeo || new Map(); return empty('还没有声部。Metre 分谱以后，每个声部在这里占一行。'); }
+    if (!sessions.length) { prevGeo = prevGeo || new Map(); return empty('还没有声部'); }
     const from = Math.min(...sessions.map((s) => s.spans[0]?.from || s.startedAt || now));
     const total = Math.max(60_000, now - from);
     const pct = (t) => Math.max(0, Math.min(100, ((t - from) / total) * 100));
@@ -326,7 +326,7 @@
     return wrap;
   }
   async function fillMemory(key) {
-    if (!key) { board()?.fill('memory', empty('先在 Metre 里开一个会话，这里显示它所在文件夹的记忆。')); return; }
+    if (!key) { board()?.fill('memory', empty('先打开 Metre 会话')); return; }
     try { const node = await memoryNode(key); keep(() => board()?.fill('memory', node)); } catch { /* 断线时保留上一次 */ }
   }
 
@@ -450,7 +450,7 @@
     if (!b) return;
     b.setStat('state', '还没起拍');
     for (const id of ['plan', 'sessions', 'pending', 'timeline', 'changes', 'runtime', 'raw']) {
-      b.fill(id, empty('这里显示当前 Metre 会话的情况。先在首页发一句话开始。'));
+      b.fill(id, empty('先在首页发一句话'));
     }
     b.enableActions({});
     setStale(false);

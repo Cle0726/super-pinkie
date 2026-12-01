@@ -68,7 +68,7 @@ for (const night of [true, false]) {
           const ratio = await measure(tab, `[data-metre-stat="${id}"]`);
           assert.ok(ratio >= 3, `总览「${id}」对比度 ${ratio} < 3`);
         }
-        for (const sel of ['.pk-metre-board__stat-label', '.pk-metre-board__stat-hint']) {
+        for (const sel of ['.pk-metre-board__stat-label']) {
           const ratio = await measure(tab, sel);
           assert.ok(ratio >= 4.5, `总览小字 ${sel} 对比度 ${ratio} < 4.5`);
         }

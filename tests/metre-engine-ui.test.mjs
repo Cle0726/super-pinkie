@@ -232,7 +232,7 @@ test('in a browser: all ten engines are in the menu, and the ones not set up ope
     await tab.locator('.pk-eng-cmd code', {hasText: 'cursor.com/install'}).waitFor();
     assert.deepEqual(await tab.evaluate(() => window.calls.find(([m]) => m === 'pinkie.engines.turnOn')[1]), {engine: 'cursor', on: true});
     assert.equal(await tab.evaluate(() => window.calls.some(([m]) => m === 'pinkie.engines.install')), false);
-    assert.match(await tab.locator('.pk-eng-setup__note').textContent(), /付费/);
+    assert.equal(await tab.locator('.pk-eng-setup__note').count(), 0);
     await tab.getByRole('button', {name: '在终端里装'}).click();
     await tab.waitForFunction(() => window.calls.some(([m]) => m === 'pinkie.engines.install'));
     assert.deepEqual(await tab.evaluate(() => window.calls.find(([m]) => m === 'pinkie.engines.install')[1]), {engine: 'cursor', open: true});
@@ -444,17 +444,17 @@ test('in a browser: the settings switch turns the engines on, and turning them o
     const offButton = tab.getByRole('button', {name: '关掉外部引擎', exact: true});
     await tab.waitForFunction(() => document.querySelector('[aria-label="关掉外部引擎"]')?.getAttribute('aria-pressed') === 'true');
     assert.equal(await tab.locator('.pinkie-user-settings__engines .title').textContent(), '外部引擎');
-    assert.match(await tab.locator('.pinkie-user-settings__engines .hint').textContent(), /170MB/);
+    assert.equal(await tab.locator('.pinkie-user-settings__engines .hint').textContent(), '');
     assert.equal(await tab.evaluate(() => window.calls.some(([m]) => m === 'pinkie.engines.enable')), false, 'just showing the switch turns nothing on');
 
     await onButton.click();
     await tab.waitForFunction(() => document.querySelector('[aria-label="打开外部引擎"]')?.getAttribute('aria-pressed') === 'true');
     assert.deepEqual(await tab.evaluate(() => window.calls.find(([m]) => m === 'pinkie.engines.enable')[1]), {on: true});
-    assert.match(await tab.locator('.pk-eng-settings-note').textContent(), /已经打开/);
+    assert.equal(await tab.locator('.pk-eng-settings-note').textContent(), '已开启');
 
     await offButton.click();
     assert.equal(await offButton.textContent(), '再点一次关掉');
-    assert.match(await tab.locator('.pk-eng-settings-note').textContent(), /正在跑的外部引擎对话和派出去的活也会停/);
+    assert.equal(await tab.locator('.pk-eng-settings-note').textContent(), '再点一次确认关闭');
     assert.equal(await tab.evaluate(() => window.calls.filter(([m, p]) => m === 'pinkie.engines.enable' && p.on === false).length), 0, 'one click does not turn it off');
     await offButton.click();
     await tab.waitForFunction(() => document.querySelector('[aria-label="关掉外部引擎"]')?.getAttribute('aria-pressed') === 'true');
