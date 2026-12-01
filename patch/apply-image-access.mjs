@@ -72,7 +72,24 @@ function toV4(text) {
  * imports `path` and `fs/promises`; this separate reader is used only once to
  * enumerate specific workspace directories, never the whole state directory.
  */
-const header = marker + '\nimport os from "node:os";\nimport fsSync from "node:fs";\n';
+function hasBuiltinBinding(text, name, module) {
+  const pattern = new RegExp(`^\\s*import\\s+(?:${name}\\b|\\*\\s+as\\s+${name}\\b)[^;\\n]*\\sfrom\\s*["'](?:node:)?${module}["']`, "m");
+  return pattern.test(text);
+}
+
+function headerFor(text, version = marker) {
+  return version + "\n" + (hasBuiltinBinding(text, "os", "os") ? "" : 'import os from "node:os";\n')
+    + (hasBuiltinBinding(text, "fsSync", "fs") ? "" : 'import fsSync from "node:fs";\n');
+}
+
+// Old envelopes injected these imports unconditionally. Remove only our exact
+// prefix, then rebuild it against the original imports (including v3 upgrades).
+function normalizeHeader(text, version) {
+  let body = text.slice(version.length).replace(/^\n/, "");
+  body = body.replace(/^import os from "node:os";\n/, "");
+  body = body.replace(/^import fsSync from "node:fs";\n/, "");
+  return headerFor(body, version) + body;
+}
 
 /**
  * Helper functions injected near the top of the file. They expose:
@@ -138,8 +155,8 @@ function replaceOnce(text, from, to) {
  * Returns the new source (or the original if already patched).
  */
 export function transform(original) {
-  if (original.includes(marker)) return original;
-  if (original.includes(v3Marker)) return toV4(original);
+  if (original.startsWith(marker)) return normalizeHeader(original, marker);
+  if (original.startsWith(v3Marker)) return toV4(normalizeHeader(original, v3Marker));
 
   /* v2 had the right exact workspace list but only applied it to callers that
      omitted localRoots. Control UI supplies an agent-scoped root array, so its
@@ -149,9 +166,9 @@ export function transform(original) {
   if (original.includes(previousMarker)) {
     const oldCheck = '\tif (localRoots === void 0 && _pinkiePathIsUnderRoots(mediaPath, _pinkieResolveExtraMediaRoots())) return;\n';
     const newCheck = '\tif (_pinkiePathIsUnderRoots(mediaPath, _pinkieResolveExtraMediaRoots())) return;\n';
-    return toV4(original
+    return toV4(normalizeHeader(original
       .replace(previousMarker, v3Marker)
-      .replace(oldCheck, newCheck));
+      .replace(oldCheck, newCheck), v3Marker));
   }
   let text = original;
 
@@ -229,7 +246,7 @@ export function transform(original) {
   for (const [from, to] of shapes) text = text.replace(from, to);
   if (!shapes.length) throw new Error("OpenClaw 图片白名单代码结构已变化，未覆盖: inbound/boundary roots");
 
-  return toV4(v3Marker + header.slice(marker.length) + text);
+  return toV4(headerFor(text, v3Marker) + text);
 }
 
 /**
