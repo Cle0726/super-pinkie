@@ -89,6 +89,10 @@
 #pinkie-study-desk .pke-timer{display:grid;justify-items:end;gap:3px}
 #pinkie-study-desk .pke-timer b{font:600 26px/1 var(--pkg-num);font-variant-numeric:tabular-nums;letter-spacing:.04em}
 #pinkie-study-desk .pke-timer[data-low="1"] b{color:#B5304E}
+#pinkie-study-desk .pke-timer[data-paused="1"] b{color:#8A6114}
+#pinkie-study-desk .pke-timer[data-overtime="1"] b{font-size:18px;letter-spacing:.08em;color:var(--pkg-ink-2)}
+#pinkie-study-desk[data-theme="night"] .pke-timer[data-paused="1"] b{color:#F2CA7A}
+#pinkie-study-desk .pke-pause-btn{white-space:nowrap}
 #pinkie-study-desk .pke-save{width:132px;font-size:11px;line-height:1.4;color:var(--pkg-ink-3)}
 #pinkie-study-desk .pke-save[data-err]{color:#B5304E}
 #pinkie-study-desk .pke-submit{padding:10px 22px;letter-spacing:.3em}
@@ -151,8 +155,12 @@
 #pinkie-study-desk .pke-modal__card h3{margin:0 0 8px;font:900 20px/1.2 var(--pkg-display);letter-spacing:.06em}
 #pinkie-study-desk .pke-modal__card p{margin:0;font-size:13px;line-height:1.7;color:var(--pkg-ink-2)}
 #pinkie-study-desk .pke-modal__meta{margin-top:12px!important;font-size:12px!important;color:var(--pkg-ink)!important}
-#pinkie-study-desk .pke-modal__act{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
-#pinkie-study-desk .pke-modal__act .pkg-btn{padding:9px 22px;letter-spacing:.3em}
+#pinkie-study-desk .pke-modal__act{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin-top:20px}
+#pinkie-study-desk .pke-modal__act .pkg-btn{padding:9px 22px;letter-spacing:.22em}
+#pinkie-study-desk .pke-modal__act .pke-danger{margin-right:auto}
+#pinkie-study-desk .pke-danger{color:#B5304E}
+#pinkie-study-desk[data-theme="night"] .pke-danger{color:#F08CA0}
+#pinkie-study-desk .pke-pause-ov{background:rgba(30,18,32,.52);backdrop-filter:blur(10px)}
 /* 交卷时考场之外的一切都不动（零特效） */
 #pinkie-study-desk[data-exam="on"] .pk-gamefx-layer,#pinkie-study-desk[data-exam="on"] [data-game-hud]{display:none!important}
 
@@ -228,7 +236,8 @@
 #pinkie-study-desk .pke-lobby-modal{position:fixed;inset:0;z-index:2147483000}
 #pinkie-study-desk .pke-resume{grid-column:1/-1;display:grid;gap:10px;padding:14px 18px;border-radius:12px;background:color-mix(in srgb,var(--pkg-gold,#C99A3E) 9%,var(--pkg-card));box-shadow:0 0 0 1px color-mix(in srgb,var(--pkg-gold,#C99A3E) 42%,var(--pkg-line))}
 #pinkie-study-desk .pke-resume__list{display:flex;flex-wrap:wrap;gap:10px}
-#pinkie-study-desk .pke-resume__item{display:flex;align-items:center;gap:14px;padding:8px 10px 8px 14px;border-radius:10px;background:var(--pkg-card-solid);box-shadow:0 0 0 1px var(--pkg-line-2)}
+#pinkie-study-desk .pke-resume__item{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:8px 10px 8px 14px;border-radius:10px;background:var(--pkg-card-solid);box-shadow:0 0 0 1px var(--pkg-line-2)}
+#pinkie-study-desk .pke-resume__act{display:flex;align-items:center;gap:10px;flex:none}
 #pinkie-study-desk .pke-resume__txt{display:grid;gap:2px}
 #pinkie-study-desk .pke-resume__txt b{font:700 14px/1.25 var(--pkg-display);color:var(--pkg-ink)}
 #pinkie-study-desk .pke-resume__txt span{font:600 12px/1.2 var(--pk-sans,system-ui);color:#8A6114}

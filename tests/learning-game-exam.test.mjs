@@ -5,7 +5,7 @@ import path from 'node:path';
 import {gameFixture} from './helpers/learning-game-fixture.mjs';
 import {PRETCO_B_FORMAT, LINE_RULES} from '../services/mode-architecture/learning-game-content.mjs';
 import {isExplainRules} from '../services/mode-architecture/learning-explain-voice.mjs';
-import {GRADE_RULES, validSection, gradeObjective} from '../services/mode-architecture/learning-game-exam.mjs';
+import {GRADE_RULES, validSection, gradeObjective, computeRemainingMs} from '../services/mode-architecture/learning-game-exam.mjs';
 
 const ch = i => ({stem: `Q${i} ___ ?`, options: [`w${i}a`, `w${i}b`, `RIGHT${i}`, `w${i}d`], answer: 2});
 function item(kind, i) {
@@ -186,4 +186,126 @@ test('守关同题讲解只发一次请求，失败时返回可读提示', async
   game.mutate(s => { delete s.guards.g1.answers.g1.lecture; });
   game.requestModel = async () => { throw Error('笔记整理模型请求失败（429）'); };
   assert.match((await game.modules.world.guardExplain({attemptId: 'g1', itemId: 'g1'})).error, /限流或额度不足/);
+});
+
+test('暂离暂停 + 隔夜重进：倒计时冻结在离开瞬间，不会因超时直接结算', async t => {
+  const {game, setClock} = gameFixture(t);
+  game.requestModel = model();
+  const T0 = Date.parse('2026-11-30T02:00:00Z');
+  setClock(T0);
+  const paperId = await readyPaper(game);
+  const s1 = game.modules.exam.start({paperId, requestId: 'p1'});
+  assert.equal(s1.remainingMs, 120 * 60000);
+  // 做了 10 分钟后暂离并暂停
+  setClock(T0 + 10 * 60000);
+  const saved = game.modules.exam.save({
+    attemptId: s1.attemptId,
+    answers: {'vocab-A-1': 2},
+    meta: {cur: 1, flags: ['vocab-A-1'], audioTime: 123.4},
+    remainingMs: 110 * 60000,
+    paused: true,
+  });
+  assert.equal(saved.paused, true);
+  assert.equal(saved.remainingMs, 110 * 60000);
+  // 25 小时后回来点「接着考」
+  const T1 = T0 + 25 * 3600000;
+  setClock(T1);
+  const list = game.modules.exam.papers({});
+  const pInfo = list.papers.find(p => p.paperId === paperId);
+  assert.equal(pInfo.open, true);
+  assert.equal(pInfo.openDone, 1);
+  assert.equal(pInfo.openAttemptId, s1.attemptId);
+  assert.equal(pInfo.openRemainingMs, 110 * 60000);
+  assert.equal(pInfo.openPaused, true);
+  const s2 = game.modules.exam.start({paperId, requestId: 'p2'});
+  assert.equal(s2.attemptId, s1.attemptId);
+  assert.equal(s2.resumed, true);
+  assert.equal(s2.remainingMs, 110 * 60000, '隔夜回来仍保留暂停时的 110 分钟');
+  assert.equal(s2.endsAt, T1 + 110 * 60000, '新的 endsAt 基于重进时刻顺延，不再 <= now');
+  assert.equal(s2.answers['vocab-A-1'], 2);
+  assert.equal(s2.meta.cur, 1);
+  assert.equal(s2.meta.audioTime, 123.4);
+});
+
+test('异常强退隔夜 vs 短暂刷新：超过 60 秒冻结剩余时间，60 秒内正常扣减', async t => {
+  const {game, setClock} = gameFixture(t);
+  game.requestModel = model();
+  const T0 = Date.parse('2026-11-30T02:00:00Z');
+  setClock(T0);
+  const paperId = await readyPaper(game);
+  const s1 = game.modules.exam.start({paperId, requestId: 'c1'});
+  setClock(T0 + 5 * 60000);
+  game.modules.exam.save({attemptId: s1.attemptId, answers: {'vocab-A-1': 1}, remainingMs: 115 * 60000, paused: false});
+  // 20 秒内刷新页面：扣减 20 秒
+  setClock(T0 + 5 * 60000 + 20000);
+  const quick = game.modules.exam.start({paperId, requestId: 'c2'});
+  assert.equal(quick.remainingMs, 115 * 60000 - 20000);
+  // 未点暂停直接关机 10 小时：不再吞光剩余时间
+  setClock(T0 + 10 * 3600000);
+  const afterNight = game.modules.exam.start({paperId, requestId: 'c3'});
+  assert.equal(afterNight.remainingMs, 115 * 60000 - 20000);
+});
+
+test('兼容旧版未交卷历史记录（无 remainingMs 字段）：按最后活动时刻恢复剩余时间而非直接超时', async t => {
+  const {game, setClock} = gameFixture(t);
+  game.requestModel = model();
+  const T0 = Date.parse('2026-11-19T03:20:13Z');
+  setClock(T0);
+  const paperId = await readyPaper(game);
+  game.mutate(state => {
+    const ex = game.modules.exam.ensure(state);
+    ex.attempts['att-legacy'] = {
+      attemptId: 'att-legacy',
+      paperId,
+      exam: 'pretco-b',
+      startedAt: T0,
+      endsAt: T0 + 120 * 60000,
+      savedAt: T0 + 5000,
+      answers: {'vocab-A-1': 2},
+    };
+  });
+  const T1 = Date.parse('2026-12-01T03:30:00Z');
+  setClock(T1);
+  assert.equal(computeRemainingMs(game.read().exam.attempts['att-legacy'], T1, 120 * 60000), 120 * 60000 - 5000);
+  const resumed = game.modules.exam.start({paperId, requestId: 'leg1'});
+  assert.equal(resumed.attemptId, 'att-legacy');
+  assert.equal(resumed.resumed, true);
+  assert.equal(resumed.remainingMs, 120 * 60000 - 5000);
+  assert.ok(resumed.endsAt > T1, '恢复后 endsAt 必须晚于当前时间');
+});
+
+test('加时 / 不限时保存 + exam.abandon 放弃未交卷草稿（已交卷记录拒绝放弃）', async t => {
+  const {game, setClock} = gameFixture(t);
+  game.requestModel = model();
+  const T0 = Date.parse('2026-12-01T03:00:00Z');
+  setClock(T0);
+  const paperId = await readyPaper(game);
+  const s1 = game.modules.exam.start({paperId, requestId: 'a1'});
+  // 加时 15 分钟 & 切不限时
+  const ext = game.modules.exam.save({attemptId: s1.attemptId, remainingMs: 0, extendMs: 15 * 60000, paused: false});
+  assert.equal(ext.remainingMs, 15 * 60000);
+  const ov = game.modules.exam.save({attemptId: s1.attemptId, overtime: true});
+  assert.equal(ov.overtime, true);
+  // 放弃未交卷草稿：彻底移除且不污染成绩
+  const ab = game.modules.exam.abandon({attemptId: s1.attemptId});
+  assert.equal(ab.abandoned, true);
+  assert.equal(game.modules.exam.papers({}).papers.find(p => p.paperId === paperId).open, false);
+  assert.equal(game.read().exam.scores.length, 0);
+  // 重复放弃幂等
+  assert.deepEqual(game.modules.exam.abandon({attemptId: s1.attemptId}), {abandoned: false, missing: true});
+  // 已交卷的记录不允许放弃（反例保护）
+  const s2 = game.modules.exam.start({paperId, requestId: 'a2'});
+  game.modules.exam.submit({attemptId: s2.attemptId, requestId: 'a2-sub'});
+  await game.modules.exam.grading.get(s2.attemptId);
+  assert.throws(() => game.modules.exam.abandon({attemptId: s2.attemptId}), /已经交卷/);
+  assert.ok(game.read().exam.attempts[s2.attemptId]);
+});
+
+test('前端考场源码回归：时间到不静默自动交卷、暂离等待落盘、注册了暂停与放弃流程', () => {
+  const src = fs.readFileSync(new URL('../ui/injections/laolao-game-exam.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(src, /left <= 0 && !closed\)\s*\{\s*clearInterval\(tickTimer\);\s*doSubmit\(true\)/, '禁止倒计时一到直接静默交卷');
+  assert.match(src, /if \(remainingMs <= 0 && !timeUpPrompted\) askTimeUp\(\{onEntry: false\}\)/);
+  assert.match(src, /if \(!overtime && remainingMs <= 0\) askTimeUp\(\{onEntry: true\}\)/);
+  assert.match(src, /await flush\(\{force: true, pausedFlag: true\}\);\s*teardown\(\);\s*onLeave\?\.\(\)/);
+  assert.match(src, /G\(\)\.call\('exam\.abandon', \{attemptId\}\)/);
 });

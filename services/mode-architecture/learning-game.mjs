@@ -840,6 +840,7 @@ export function registerLearningGame(api, store, options = {}) {
   register('exam.generate', via('exam', 'generate', notReady('考卷')));
   register('exam.start', via('exam', 'start', notReady('考场')));
   register('exam.save', via('exam', 'save', notReady('考场')));
+  register('exam.abandon', via('exam', 'abandon', notReady('考场')));
   register('exam.submit', via('exam', 'submit', notReady('考场')));
   register('exam.result', via('exam', 'result', notReady('成绩')));
   register('exam.review', via('exam', 'review', notReady('整卷预览')));
