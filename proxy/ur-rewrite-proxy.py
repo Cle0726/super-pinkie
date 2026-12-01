@@ -32,9 +32,27 @@ import http.client
 import json
 import os
 import re
+import runpy
 import sys
 import time
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+def _load_drain():
+    here = Path(__file__).resolve()
+    candidates = [here.with_name('http_drain.py'), here.parents[1] / 'http_drain.py',
+                  here.parents[1] / 'services' / 'http_drain.py']
+    if len(here.parents) > 2:
+        candidates.append(here.parents[2] / 'services' / 'http_drain.py')
+    for path in candidates:
+        if path.is_file():
+            loaded = runpy.run_path(str(path))
+            return loaded['begin_drain'].__globals__
+    raise RuntimeError('http_drain.py missing next to ' + str(here))
+
+
+DRAIN = _load_drain()
 
 LISTEN_HOST = "127.0.0.1"
 LISTEN_PORT = int(sys.argv[1]) if len(sys.argv) > 1 else int(os.environ.get("UR_PROXY_LISTEN", "1467"))
@@ -224,6 +242,13 @@ def stream_payload_error(payload):
 class UrRewriteProxyHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
+    def handle_one_request(self):
+        DRAIN['reset'](self)
+        super().handle_one_request()
+
+    def send_error(self, code, message=None, explain=None):
+        DRAIN['send_error'](self, code, message, explain)
+
     def do_GET(self):
         self.proxy()
 
@@ -231,10 +256,7 @@ class UrRewriteProxyHandler(BaseHTTPRequestHandler):
         self.proxy()
 
     def do_OPTIONS(self):
-        self.send_response(204)
-        self.send_header("Connection", "close")
-        self.end_headers()
-        self.close_connection = True
+        DRAIN['reply_empty'](self, 204)
 
     def proxy(self):
         self.response_started = False
@@ -243,7 +265,8 @@ class UrRewriteProxyHandler(BaseHTTPRequestHandler):
             # (1467 by default) may already be owned by a different proxy that
             # also answers {"ok": true}; without a service name a caller cannot
             # tell "something is listening" from "our relay is listening".
-            self.respond_json(200, {
+            # 带请求体时同样先按两段式读掉，避免回环上 RST。
+            DRAIN['reply_json'](self, 200, {
                 "ok": True,
                 "service": SERVICE_NAME,
                 "attempts": MAX_ATTEMPTS,
@@ -252,13 +275,20 @@ class UrRewriteProxyHandler(BaseHTTPRequestHandler):
             })
             return
 
+        if self.headers.get("Transfer-Encoding"):
+            DRAIN['reply_json'](self, 400, {"error": {"message": "Transfer-Encoding is not supported"}})
+            return
         raw_length = self.headers.get("Content-Length", "0")
         try:
-            length = max(0, int(raw_length))
+            length = int(raw_length)
         except ValueError:
-            self.respond_json(400, {"error": {"message": "Invalid Content-Length"}})
+            DRAIN['reply_json'](self, 400, {"error": {"message": "Invalid Content-Length"}})
+            return
+        if length < 0:
+            DRAIN['reply_json'](self, 400, {"error": {"message": "Invalid Content-Length"}})
             return
         body = self.rfile.read(length) if length else None
+        self.body_read = True
         injected = False
         if self.command == "POST" and self.path.startswith("/v1/chat/completions") and body:
             info = rewrite_chat_body(body)

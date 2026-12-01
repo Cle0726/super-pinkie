@@ -259,6 +259,7 @@ for service in party roundtable tts; do
 done
 cp "$REPO_ROOT/services/process_io.py" "$CONTENTS/Resources/SuperPinkie/services/process_io.py"
 cp "$REPO_ROOT/services/state_root.py" "$CONTENTS/Resources/SuperPinkie/services/state_root.py"
+cp "$REPO_ROOT/services/http_drain.py" "$CONTENTS/Resources/SuperPinkie/services/http_drain.py"
 cp "$REPO_ROOT/services/party/identities.json" "$CONTENTS/Resources/SuperPinkie/services/party/identities.json"
 cp "$REPO_ROOT/services/party/openclaw-live.mjs" "$CONTENTS/Resources/SuperPinkie/services/party/openclaw-live.mjs"
 mkdir -p "$CONTENTS/Resources/SuperPinkie/services/context"
