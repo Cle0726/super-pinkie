@@ -14,6 +14,7 @@ import {T3Rpc} from './engines-rpc.mjs';
 import {selectEngineRoute, EngineRoutes, AdapterRoutes} from './engine-routes.mjs';
 import {readProviderFiles} from './engines.mjs';
 import {CODEX_PINKIE_FOLDER, CODEX_PINKIE_INSTANCE, OPENCODE_PINKIE_INSTANCE, PINKIE_FOLDER, PINKIE_INSTANCE, PINKIE_LABEL, PinkieRelay, codexPinkieInstance, linkPinkieHistory, openCodePinkieInstance, pinkieUpstreamOf, pinkieInstance, pinkieModels, writePinkieSettings} from './engines-upstream.mjs';
+import {repairModelName} from './model-setup.mjs';
 // 两家各一个「碧琪模型」固定实例：不是加出来的账号，不用登录订阅，不能改名、不能删。
 const PINKIE_ROWS = new Map([[PINKIE_INSTANCE, 'claudeAgent'], [CODEX_PINKIE_INSTANCE, 'codex'], [OPENCODE_PINKIE_INSTANCE, 'opencode']]);
 export const isPinkieRow = id => PINKIE_ROWS.has(String(id || ''));
@@ -170,7 +171,7 @@ export function summarizeProviders(providers = [], {platform = process.platform,
         // 11-25 真机：不筛的话 Claude Code 那一行前面是它自己的 claude-sonnet-5-5 之类，选了会不走碧琪的 top 档。
         const listed = (Array.isArray(provider.models) ? provider.models : []).filter(model => !pinkie || model?.isCustom === true);
         const models = listed.map(model => ({
-          slug: String(model.slug || ''), name: String(model.name || model.slug || ''), isDefault: model.isDefault === true,
+          slug: String(model.slug || ''), name: repairModelName(String(model.name || model.slug || '')), isDefault: model.isDefault === true,
         })).filter(model => model.slug);
         const limit = quota(provider.usageLimits, models);
         // 模型菜单里标出这几个模型这会儿额度用完了。
