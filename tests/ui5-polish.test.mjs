@@ -39,9 +39,9 @@ test('用量页标题不是当前会话名称', () => {
 });
 test('用量重建中会重新获取，完成后不再刷新', async () => {
   const source = fs.readFileSync('ui/injections/laolao-usage-cache.js', 'utf8');
-  let timer, callback;
+  let timer, callback, delay;
   const ns = {};
-  const window = {Pinkie: ns, setTimeout: (fn) => { callback = fn; return timer = 1; }, clearTimeout: () => { timer = null; }, customElements: {whenDefined: () => new Promise(() => {})}};
+  const window = {Pinkie: ns, setTimeout: (fn, ms) => { callback = fn; delay = ms; return timer = 1; }, clearTimeout: () => { timer = null; }, customElements: {whenDefined: () => new Promise(() => {})}};
   vm.runInNewContext(source, {window, document: {}, module: {exports: {}}, Number, Object, Array});
   let calls = 0;
   const page = {isConnected: true, usageResult: {cacheStatus: {status:'refreshing'}}, reloadUsage: () => calls++};
@@ -55,6 +55,8 @@ test('用量重建中会重新获取，完成后不再刷新', async () => {
   page.usageResult.cacheStatus.status = 'partial';
   ns.usageCache.scheduleRefresh(page);
   assert.ok(timer, '部分数据也要重新检查');
+  for (let i = 0; i < 12; i++) { timer = null; callback(); ns.usageCache.scheduleRefresh(page); }
+  assert.equal(delay, 30000, '重建较久时降低重试频率，但继续等待结果');
   page.isConnected = false;
   ns.usageCache.scheduleRefresh(page);
   assert.equal(timer, null, '离开页面后取消刷新');
