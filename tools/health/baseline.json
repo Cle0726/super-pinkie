@@ -1303,7 +1303,7 @@
     "ui/injections/laolao-metre-board.css": {
       "important": 3,
       "importantIndirect": 0,
-      "lines": 499,
+      "lines": 496,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
