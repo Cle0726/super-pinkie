@@ -38,6 +38,17 @@
   // 引擎服务支持的十家（顺序和 engines-bridge.mjs 的 ENGINES 一样）。
   const ENGINE_NAMES = {metre: 'Metre', claudeAgent: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', opencode: 'OpenCode',
     grok: 'Grok Build', kiro: 'Kiro', pi: 'Pi', fx: 'fx', muse: 'Muse Code'};
+  // 套餐名／登录方式这句话是引擎服务自己报上来的英文原文：只认这几种常见写法翻成中文，认不出的原样显示（不瞎翻厂商的话）。
+  // 用户 11-30：引擎菜单副标题里的英文（例：ChatGPT Plus Subscription、Custom API endpoint）改成中文。
+  const PLAN_ZH_EXACT = {'chatgpt plus subscription': 'ChatGPT Plus 订阅', 'chatgpt pro subscription': 'ChatGPT Pro 订阅',
+    'chatgpt team subscription': 'ChatGPT Team 订阅', 'chatgpt business subscription': 'ChatGPT Business 订阅',
+    'claude pro': 'Claude Pro', 'claude max': 'Claude Max', 'claude team': 'Claude Team',
+    'cursor pro': 'Cursor Pro', 'cursor business': 'Cursor Business', 'custom api endpoint': '自定义接口', 'api key': 'API 密钥'};
+  const planZh = text => {
+    const raw = String(text || '');
+    const exact = PLAN_ZH_EXACT[raw.trim().toLowerCase()];
+    return exact || raw.replace(/\bSubscription\b/i, '订阅').replace(/\bCustom API endpoint\b/i, '自定义接口').replace(/\bAPI [Kk]ey\b/, 'API 密钥');
+  };
   const ENGINE_ORDER = Object.keys(ENGINE_NAMES).filter(id => id !== 'metre');
   const STATUS_WORD = {idle: '', running: '在奏', waiting: '等你', done: '奏完', failed: '没奏成', stopped: '收住了'};
   // 像素记号（9×9，和 Metre 的像素 M 同一套画法）：一个休止符——引擎台还没开始的样子。
@@ -188,7 +199,7 @@
     if (!row) return '还没打开';
     if (row.state && row.state !== 'ready') return row.text || '还要设置一下';
     if (row.quota?.state === 'out') return '额度用完了' + (row.quota.resetAt ? ` · ${when(row.quota.resetAt)} 恢复` : '');
-    const parts = [row.plan, row.quota?.text, row.version ? 'v' + row.version : '', row.text].filter(Boolean);
+    const parts = [row.plan ? planZh(row.plan) : '', row.quota?.text, row.version ? 'v' + row.version : '', row.text].filter(Boolean);
     return parts.join(' · ') || '可以用';
   }
   const setUp = row => Boolean(row && (row.state ? row.state === 'ready' : row.enabled && row.installed && row.signedIn));
@@ -329,17 +340,17 @@
       }
     }
     if (catalog.enabled && pref().engine && pref().engine !== 'metre' && pref().model) {
-      const keep = h('button', 'pk-eng-menu__item pk-eng-menu__item--row pk-eng-menu__item--add', '<span class="pk-eng-menu__name">＋ 把现在这一套记成乐手</span><span class="pk-eng-menu__note">引擎、模型、放手程度</span>');
+      const keep = h('button', 'pk-eng-menu__item pk-eng-menu__item--add', '<span class="pk-eng-menu__name">＋ 把现在这一套记成乐手</span><span class="pk-eng-menu__note">引擎、模型、放手程度</span>');
       keep.onclick = () => openEngineMenu(anchor, 'player');
       body.append(keep);
     }
     if (catalog.enabled && (catalog.accountEngines || []).length) {
-      const more = h('button', 'pk-eng-menu__item pk-eng-menu__item--row pk-eng-menu__item--add', '<span class="pk-eng-menu__name">＋ 再加一个账号</span><span class="pk-eng-menu__note">Claude、Codex、Antigravity、Cursor</span>');
+      const more = h('button', 'pk-eng-menu__item pk-eng-menu__item--add', '<span class="pk-eng-menu__name">＋ 再加一个账号</span><span class="pk-eng-menu__note">Claude、Codex、Antigravity、Cursor</span>');
       more.onclick = () => openEngineMenu(anchor, 'account');
       body.append(more);
     }
     if (catalog.enabled) {
-      const registry = h('button', 'pk-eng-menu__item pk-eng-menu__item--row pk-eng-menu__item--add', '<span class="pk-eng-menu__name">＋ 更多引擎</span><span class="pk-eng-menu__note">从公开的注册表里找别家的</span>');
+      const registry = h('button', 'pk-eng-menu__item pk-eng-menu__item--add', '<span class="pk-eng-menu__name">＋ 更多引擎</span><span class="pk-eng-menu__note">从公开的注册表里找别家的</span>');
       registry.onclick = () => openEngineMenu(anchor, 'more');
       body.append(registry);
     }
@@ -352,7 +363,10 @@
       seg.onclick = () => { closeMenu(); choose({level: level.id}); };
       levels.append(seg);
     }
-    if ((catalog.levels || []).length) body.append(levels); if (levels.isConnected) { const below = () => levels.classList.toggle('is-below', body.scrollHeight - body.scrollTop - body.clientHeight > 1); body.addEventListener('scroll', below, {passive: true}); requestAnimationFrame(below); } // 取清单失败时退成 levels: []，别只画一个空标题；B91：贴底时上面还有没滚到的就标 is-below，CSS 在它上沿补「下面还有」渐变
+    // 放手程度挂在 body 外面（node 下、body 之后的第三个 flex 子项），不进列表的滚动区：列表和这一节永远不会互相压，
+    // 列表自己的滚动条和底边渐变够用，不用再贴底、不用再标 is-below（用户 11-30：引擎列表区域太窄，被下面「放手程度」切掉一半）。
+    // 取清单失败退成 levels: []，别只画一个空标题。
+    if ((catalog.levels || []).length) node.append(levels);
     position(anchor, node);
   }
 
