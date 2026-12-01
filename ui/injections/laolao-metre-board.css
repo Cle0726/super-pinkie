@@ -1,11 +1,9 @@
 /* laolao-metre-board —— Metre 总谱的页面骨架和首页三张看板卡片（PLAN 2.12；说明见 laolao-metre-board.js）。只在 Metre 模式出现；
  * 底色、字色用 laolao-metre-skin.css 的 --metre-* 变量。状态色和背景的谱台灯同一套：钴蓝（在奏）、暗下去的暖白（做完）、
  * 暖灰（其他）、砖红（出错），外加一档灰（排队）。11-23：标题统一成「衬线标题 + 等宽小注记」，间距按 8 的倍数。 */
-
 html:not([data-laolao-mode="metre"]) .pk-metre-board,
 html:not([data-laolao-mode="metre"]) .pk-metre-quick,
 html:not([data-laolao-mode="metre"]) .pk-metre-nav { display: none !important; }
-
 html[data-laolao-mode="metre"] {
   /* 「谱纸」配色：状态色全部降饱和。钴蓝 = 在奏（和强调色同一支笔），偏绿的灰 = 做完（11-24：和「其他」的暖灰按色相拉开，日夜非文字对比度都 ≥ 3:1），暖灰 = 其他，砖红 = 出错，浅灰 = 排队 */
   --metre-v1: #2F4BB0;
@@ -36,7 +34,7 @@ html[data-laolao-mode="metre"][data-theme="dark"] {
 .pk-metre-board {
   position: fixed;
   inset: 0;
-  z-index: 300;
+  z-index: 60;
   display: flex;
   flex-direction: column;
   background: var(--metre-bg, #FAF9F5);
@@ -88,7 +86,6 @@ html[data-laolao-mode="metre"][data-theme="dark"] {
 .pk-metre-board__close svg { width: 18px; height: 18px; }
 .pk-metre-board__close:hover { background: var(--metre-hover, #F0EEE6); color: var(--metre-text, #1F1E1D); }
 .pk-metre-board :is(button):focus-visible { outline: 2px solid var(--metre-muted, #73726C); outline-offset: 2px; }
-
 .pk-metre-board__scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 56px; }
 .pk-metre-board__notice,
 .pk-metre-board__stats,
@@ -109,7 +106,6 @@ html[data-laolao-mode="metre"][data-theme="dark"] {
   line-height: 1.55;
 }
 .pk-metre-board__notice b { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--metre-v1); color: var(--metre-bg, #FAF9F5); font: 600 11.5px/1.6 var(--metre-sans, system-ui, sans-serif); letter-spacing: 0.04em; }
-
 .pk-metre-board__stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -127,7 +123,6 @@ html[data-laolao-mode="metre"][data-theme="dark"] {
 .pk-metre-board__sig b { font-weight: 400; }
 .pk-metre-board__sig b + b { color: var(--metre-muted, #73726C); font-size: 18px; }
 .pk-metre-board__sig b + b::before { content: "/ "; }
-
 .pk-metre-board__grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
 .pk-metre-board__card {
   display: flex;
@@ -163,7 +158,6 @@ html[data-laolao-mode="metre"][data-theme="dark"] {
 .pk-metre-board__body.is-placeholder { display: flex; flex-direction: column; gap: 14px; }
 .pk-metre-board__sample { flex: 1; min-width: 0; user-select: none; cursor: default; }
 .pk-metre-board__note { margin: 0; padding-top: 12px; border-top: 1px dashed var(--metre-line-strong, #D9D6CC); font-size: 12.5px; line-height: 1.55; color: var(--metre-muted, #73726C); }
-
 /* ---------- 示例内容的零件 ---------- */
 .pk-metre-board [data-state="done"] { --mb-c: var(--metre-v2); --mb-s: var(--metre-v2-soft); }
 .pk-metre-board [data-state="run"] { --mb-c: var(--metre-v1); --mb-s: var(--metre-v1-soft); }
@@ -175,7 +169,6 @@ html[data-laolao-mode="metre"][data-theme="dark"] {
 .pk-metre-board [data-v="v4"] { --mb-c: var(--metre-v4); --mb-s: var(--metre-v4-soft); }
 .pk-metre-board [data-v="v5"] { --mb-c: var(--metre-v5); --mb-s: var(--metre-v5-soft); }
 .pk-mb-chip { display: inline-block; padding: 1px 8px; border-radius: 999px; background: var(--mb-s); color: var(--mb-c); font: 500 11.5px/1.6 var(--metre-sans, system-ui, sans-serif); white-space: nowrap; }
-
 /* 计划 */
 .pk-mb-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
 .pk-mb-steps li { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: 34px; font-size: 13.5px; }
@@ -488,8 +481,7 @@ html:has(.pk-metre-board.is-resizing) { cursor: col-resize; }
   .pk-metre-board__btn { padding: 0 10px; }
   .pk-mb-score { --mb-part: 96px; --mb-meta: 64px; }
 }
-/* 浮层（窄窗口）：盖住对话区，但停在输入框上方，底边圆角和一道线把它和输入框分开。 */
-.pk-metre-board.is-overlay { border-bottom: 1px solid var(--metre-line, #E8E6DC); border-radius: 0 0 14px 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
+.pk-metre-board.is-overlay { top: var(--shell-topbar-height, 44px); border-bottom: 1px solid var(--metre-line, #E8E6DC); border-radius: 0 0 14px 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
 /* 停靠时面板窄：子会话总谱不再横向滚动（状态标签会被挤到看不见的地方），声部名和状态列收窄，时长藏起来。 */
 @container metre-board (max-width: 720px) {
   .pk-mb-scroll-x > .pk-mb-score { min-width: 0; --mb-part: 104px; --mb-meta: 74px; }
