@@ -242,7 +242,7 @@
         item.onclick = () => { closeMenu(); choose({engine: engineId, model: model.slug}); };
         body.append(item);
       }
-      if (!(row?.models || []).length) body.append(h('div', 'pk-eng-menu__wait', '这个引擎还没报上来能用的模型：先登录或者在引擎设置里启用它。')); body.dispatchEvent(new CustomEvent('pk-eng-upstream', {bubbles: true, detail: {row, rows: state.catalog?.engines || [], go: id => openEngineMenu(anchor, 'models', id)}}));
+      if (!(row?.models || []).length) body.append(h('div', 'pk-eng-menu__wait', '暂无可用模型')); body.dispatchEvent(new CustomEvent('pk-eng-upstream', {bubbles: true, detail: {row, rows: state.catalog?.engines || [], go: id => openEngineMenu(anchor, 'models', id)}}));
       position(anchor, node);
       return;
     }
@@ -1093,7 +1093,7 @@
     const changes = data?.changes || state.view?.summary?.changes || [];
     drawer.querySelector('.pk-eng-drawer__sum').textContent = changes.length ? `${changes.length} 个文件` : '';
     drawer.querySelector('.pk-eng-drawer__files').innerHTML = changes.map(c => `<div class="pk-eng-drawer__file"><span title="${esc(c.file)}">${esc(shortPath(c.file))}</span>${c.counted === false ? '<span class="pk-eng-drawer__note">改了</span>' : `<span class="pk-eng-add">+${c.additions}</span><span class="pk-eng-del">−${c.deletions}</span>`}</div>`).join('')
-      || '<div class="pk-eng-quiet">这段对话还没有改过文件。</div>';
+      || '<div class="pk-eng-quiet">暂无改动</div>';
     drawer.querySelector('.pk-eng-diff').innerHTML = data?.error ? esc('读不到改动：' + data.error) : data?.diff ? diffHtml(data.diff) : data ? '' : '正在读改动…';
   }
 

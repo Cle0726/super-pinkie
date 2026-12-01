@@ -65,7 +65,7 @@
 
   // ---------- 各块 ----------
   function planNode(plan) {
-    if (!plan?.items?.length) return empty('Metre 还没排节目单（三步以上的活它会先排一张）。');
+    if (!plan?.items?.length) return empty('暂无节目单');
     const list = h('ol', 'pk-mb-steps');
     for (const item of plan.items) {
       const state = {done: 'done', active: 'run', pending: 'wait', blocked: 'fail'}[item.status] || 'wait';
@@ -80,7 +80,7 @@
   }
 
   function sessionsNode(sessions, now) {
-    if (!sessions.length) { prevGeo = prevGeo || new Map(); return empty('还没有声部'); }
+    if (!sessions.length) { prevGeo = prevGeo || new Map(); return empty('暂无声部'); }
     const from = Math.min(...sessions.map((s) => s.spans[0]?.from || s.startedAt || now));
     const total = Math.max(60_000, now - from);
     const pct = (t) => Math.max(0, Math.min(100, ((t - from) / total) * 100));
@@ -161,7 +161,7 @@
   }
 
   function pendingNode(pending) {
-    if (!pending.length) return empty('现在没有等你回答或确认的事。');
+    if (!pending.length) return empty('暂无');
     const wrap = h('div', 'pk-mb-cues');
     for (const item of pending) {
       const cue = h('div', 'pk-mb-cue', `<small>${item.fromChild ? '来自子会话：' : ''}${esc(item.title)} · ${item.kind === 'ask_user' ? '等你回答' : '等你确认'} · ${clock(item.askedAt)}${item.expiresAt > Date.now() ? ` · 还剩 ${span(item.expiresAt - Date.now())}` : ''}</small><p>${esc(item.text)}</p>`);
@@ -177,7 +177,7 @@
   }
 
   function timelineNode(timeline) {
-    if (!timeline.length) { prevEvents = prevEvents || new Set(); return empty('还没有事情发生。'); }
+    if (!timeline.length) { prevEvents = prevEvents || new Set(); return empty('暂无记录'); }
     const list = h('ol', 'pk-mb-events'), seen = new Set();
     for (const item of timeline) {
       const [word, state] = KIND[item.kind] || [item.kind, 'wait'], key = `${item.at}|${item.kind}|${item.text}`;
@@ -190,7 +190,7 @@
   }
 
   function changesNode(changes) {
-    if (!changes.length) return empty('还没有声部改过文件。');
+    if (!changes.length) return empty('暂无改动');
     const wrap = h('div', 'pk-mb-files');
     for (const group of changes) {
       wrap.append(h('h4', '', `${esc(group.title)}<small>${group.files.length} 个文件</small>`));
@@ -216,7 +216,7 @@
     const wrap = h('div', '');
     wrap.append(h('div', 'pk-mb-tempo', `
       <div class="pk-mb-gauge">${svg(92, 92, `<circle class="ring" cx="46" cy="46" r="34"/><circle class="ring-a" cx="46" cy="46" r="34" stroke-dasharray="${(C * ratio).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 46 46)"/>`)}<div><strong>${rt.context?.max ? Math.round(ratio * 100) + '%' : '—'}</strong><small>上下文</small></div></div>
-      <div class="pk-mb-spark"><div><small>这件事的用量</small><strong>${tokens((rt.usage?.input || 0) + (rt.usage?.output || 0))}</strong></div>${line ? svg(200, 52, `<path class="grid" d="M0 12h200M0 30h200M0 48h200"/><path class="area" d="${line} L200 52 L0 52 Z"/><path class="spark" d="${line}"/>`, 'pk-mb-svg--fill') : '<p class="pk-mb-empty">还没有用量记录</p>'}</div>`));
+      <div class="pk-mb-spark"><div><small>用量</small><strong>${tokens((rt.usage?.input || 0) + (rt.usage?.output || 0))}</strong></div>${line ? svg(200, 52, `<path class="grid" d="M0 12h200M0 30h200M0 48h200"/><path class="area" d="${line} L200 52 L0 52 Z"/><path class="spark" d="${line}"/>`, 'pk-mb-svg--fill') : '<p class="pk-mb-empty">暂无用量</p>'}</div>`));
     const health = h('ul', 'pk-mb-health');
     const add = (state, name, text) => { const li = h('li', '', `<i></i><span>${esc(name)}</span><em>${esc(text)}</em>`); li.dataset.state = state; health.append(li); };
     add(connOnline() ? 'done' : 'fail', '网关', connOnline() ? '已连接' : '连接断了，正在重连');
@@ -253,7 +253,7 @@
     const pre = h('pre', 'pk-mb-log');
     pre.innerHTML = raw.slice().reverse().map((item) => `<span><time>${clockSec(item.at)}</time> <b>${esc(item.event)}</b> ${esc(Object.entries(item.data || {}).map(([k, v]) => `${k}=${v}`).join(' '))}</span>`).join('\n');
     details.append(pre);
-    if (!raw.length) return empty('还没有事件。');
+    if (!raw.length) return empty('暂无日志');
     return details;
   }
 
@@ -261,7 +261,7 @@
   const RULE_FILES = ['AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', '.cursorrules', 'GEMINI.md'];
   function rulesNode(found) {
     const row = h('div', 'pk-mb-rules', '<h4>项目规矩<small>Metre 动手前先读</small></h4>');
-    if (!found.length) { row.append(h('p', 'pk-mb-rules__none', '还没有规则文件')); return row; }
+    if (!found.length) { row.append(h('p', 'pk-mb-rules__none', '暂无规则')); return row; }
     const list = h('ul', '');
     for (const name of found) {
       const li = h('li', '', `<button type="button" class="pk-mb-file" title="在工作台里打开：${esc(name)}"><bdi>${esc(name)}</bdi></button>`);
@@ -297,7 +297,7 @@
     search.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { memoryQuery = search.value.trim(); void fillMemory(key); } });
     side.append(search);
     const list = h('ul', 'pk-mb-memory__list');
-    if (!items.length) list.append(h('li', 'pk-mb-empty', memoryQuery ? '没搜到。' : stats.folder ? '这个文件夹还没有记忆。' : '绑一个项目文件夹以后，Metre 会在这里攒下对它的了解。'));
+    if (!items.length) list.append(h('li', 'pk-mb-empty', memoryQuery ? '没搜到' : '暂无记忆'));
     items.sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.updatedAt || 0) - (a.updatedAt || 0));
     for (const item of items.slice(0, 60)) {
       const li = h('li', '', `<b data-v="${shades[Object.keys(MEMORY_CATS).indexOf(item.category) % 5] || 'v1'}">${esc(item.categoryName || item.category)}</b><span title="${esc(item.confidenceName || '')}">${esc(item.text)}</span>`);
