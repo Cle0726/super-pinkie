@@ -415,15 +415,12 @@
             const cmd = command.value.trim();
             if (!cmd) throw new Error('填一下启动命令。');
             config = {command: cmd, args: args.value.trim() ? args.value.trim().split(/\s+/) : []};
-            const pairs = env.value.split('\n').map((row) => row.trim()).filter(Boolean);
-            if (pairs.length) {
-              config.env = {};
-              for (const pair of pairs) {
-                const i = pair.indexOf('=');
-                if (i < 1) throw new Error('环境变量一行一个，写成 KEY=VALUE。');
-                config.env[pair.slice(0, i).trim()] = pair.slice(i + 1).trim();
-              }
-            }
+            const pairs = env.value.split('\n').map((row) => row.trim()).filter(Boolean).map((row) => {
+              const i = row.indexOf('=');
+              if (i < 1) throw new Error('环境变量一行一个，写成 KEY=VALUE。');
+              return [row.slice(0, i).trim(), row.slice(i + 1).trim()];
+            });
+            if (pairs.length) config.env = Object.fromEntries(pairs);
           } else {
             if (!/^https?:\/\//.test(url.value.trim())) throw new Error('填一下服务地址。');
             config = {url: url.value.trim(), transport: 'streamable-http'};
