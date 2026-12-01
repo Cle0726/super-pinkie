@@ -22,7 +22,7 @@
 
   // 合并为什么不能点：没有 PR / 不是打开的 / 草稿 / CI 没全绿。空字符串 = 能点。
   function mergeBlock(pr) {
-    if (!pr) return '当前分支还没有 PR。';
+    if (!pr) return '当前分支无 PR';
     if (pr.state !== 'OPEN') return '这个 PR 不是打开的。';
     if (pr.isDraft) return '还是草稿，先改成可以审查。';
     const checks = Array.isArray(pr.statusCheckRollup) ? pr.statusCheckRollup : [];
@@ -102,7 +102,7 @@
       for (const p of recent) { const o = el('option', '', `#${p.number} ${p.title}${p.isDraft ? '（草稿）' : ''}`); o.value = String(p.number); o.selected = p.number === s.number; pick.append(o); }
       pick.addEventListener('change', () => { s.number = Number(pick.value); s.review = null; s.picked.clear(); s.confirm = false; refresh(); });
       head.append(pick);
-    } else head.append(el('span', 'pk-mpr__msg', '这个仓库还没有打开的 PR。'));
+    } else head.append(el('span', 'pk-mpr__msg', '暂无打开的 PR'));
     if (pr) head.append(el('span', 'pk-mpr__meta', `${pr.headRefName} → ${pr.baseRefName} · 头 ${short(pr.headRefOid)} · ${ciLine(pr)}`));
     page.append(head);
     if (!s.number) { box.append(page); return; }

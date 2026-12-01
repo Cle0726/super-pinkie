@@ -77,7 +77,7 @@ test('没准备好（不是仓库 / 没登录 gh）只给一句话，没有审�
 
 test('合并按钮灰着时说为什么：没有 PR / 不是打开的 / 草稿 / CI 没结果 / CI 没全绿；全绿才能点', () => {
   const {mergeBlock} = env().win.Pinkie.metrePr;
-  assert.match(mergeBlock(null), /还没有 PR/);
+  assert.match(mergeBlock(null), /无 PR/);
   assert.match(mergeBlock({...PR, state: 'MERGED'}), /不是打开的/);
   assert.match(mergeBlock({...PR, isDraft: true}), /草稿/);
   assert.match(mergeBlock({...PR, statusCheckRollup: []}), /还没有结果/);

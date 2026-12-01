@@ -270,7 +270,7 @@ test('M5 b6 real page: Metre 会话筛选——鼠标选项不收抽屉、按下
                 return {fg: getComputedStyle(text).color, bg: bgc ? `rgb(${bgc.slice(0, 3).join(', ')})` : null, ratio, text: text.textContent, all: all.textContent, inside: r.left >= side.left - 1 && r.right <= side.right + 1 && ar.right <= side.right + 1, trunc: trunc(text) || trunc(all), h: Math.round(r.height)};
               });
               assert.ok(empty, '0 条时有空态提示');
-              assert.equal(empty.text, '没有未读的会话');
+              assert.equal(empty.text, '暂无未读');
               assert.equal(empty.all, '显示全部');
               assert.ok(empty.inside && !empty.trunc, `空态不截断、不出侧栏：${JSON.stringify(empty)}`);
               t.diagnostic(`${width} ${theme} 空态正文 ${empty.fg} 底 ${empty.bg} 对比度 ${empty.ratio}:1`);
