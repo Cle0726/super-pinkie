@@ -108,6 +108,27 @@ test('已存在同名技能：报中文错、不覆盖、不复制', async t => 
   assert.equal(fs.readdirSync(target).length, 1, '失败时不复制别的文件');
 });
 
+test('技能目录里有符号链接：确认时报中文错，不复制链接指向的仓库外内容', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-skill-gateway-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const repo = fixture(root);
+  const secret = path.join(root, 'secret.txt');
+  fs.writeFileSync(secret, '不能装进技能的内容\n');
+  const link = path.join(repo, 'demo-skill', 'leak.txt');
+  try { fs.symlinkSync(secret, link); }
+  catch { t.skip('这个文件系统不允许建符号链接'); return; }
+
+  const h = harness(root);
+  const preview = await h.call('pinkie.skills.installPreview', {url: pathToFileURL(repo).href});
+  assert.equal(preview.ok, true, preview.error?.message);
+  const confirm = await h.call('pinkie.skills.installConfirm', {token: preview.value.token, skills: [preview.value.skills[0].name]});
+  assert.equal(confirm.ok, false);
+  assert.match(confirm.error.message, CHINESE);
+  assert.match(confirm.error.message, /符号链接/);
+  const installed = path.join(h.stateDir, 'skills', 'demo-skill');
+  assert.equal(fs.existsSync(installed), false, '整单被拒，不留半个技能目录');
+});
+
 test('URL 格式：只收 GitHub https 仓库地址，非法地址报中文错', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-skill-gateway-'));
   t.after(() => fs.rmSync(root, {recursive: true, force: true}));
