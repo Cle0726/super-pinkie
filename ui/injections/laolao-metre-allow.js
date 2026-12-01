@@ -200,8 +200,7 @@
     addBtn.addEventListener('click', add);
     addControl.append(input, addBtn);
     addRow.append(addCopy, addControl);
-    const help = node('p', S + 'soft-note pk-metre-allow__help', '写命令名（git）或完整路径。* 不跨文件夹，** 跨任意层。大小写按字面保存；Windows 上内核比对命令名时不区分大小写。这里加的不限参数。');
-    card.append(statusEl, listEl, addRow, help);
+    card.append(statusEl, listEl, addRow);
     const footer = target.querySelector('.' + S + 'footer');
     footer ? footer.before(card) : target.append(card);
     paint();

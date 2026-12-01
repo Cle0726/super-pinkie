@@ -123,7 +123,7 @@ test('GIT is kept beside git: the kernel matches command names case-sensitively 
   e.input().value = 'git'; e.addBtn().click(); await flush();
   assert.equal(e.sets().length, 1, 'the exact pattern already in the list is still refused');
   assert.match(e.status(), /已经有/);
-  assert.doesNotMatch(e.card().querySelector('.pk-metre-allow__help').textContent, /大小写不分/);
+  assert.equal(e.card().querySelector('.pk-metre-allow__help'), null);
 });
 
 test('removing goes by id; removing the last one drops the allowlist key', async () => {
