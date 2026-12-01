@@ -237,3 +237,30 @@ test('技能目录名以 - 开头时，传进 git 的参数不能被当成选项
     }
   }
 });
+
+test('仓库根目录直接放 SKILL.md 时，稀疏检出不能把技能清空', async t => {
+  const root = tmpRoot(t);
+  const calls = [];
+  const h = harness(root, {
+    clone: async args => {
+      const target = args[args.length - 1];
+      // 根目录直接就是技能：SKILL.md 和它的附属文件都在仓库根
+      fs.writeFileSync(path.join(target, 'SKILL.md'), '---\nname: rootskill\ndescription: 根目录技能\n---\n\n# 根目录技能\n');
+      fs.writeFileSync(path.join(target, 'helper.sh'), '#!/bin/sh\necho hi\n');
+      fs.writeFileSync(path.join(target, 'notes.md'), '# notes\n');
+    },
+    git: async args => { calls.push(args); },
+  });
+  const preview = await h.call('pinkie.skills.installPreview', {url: 'https://github.com/owner/repo'});
+  assert.equal(preview.ok, true, preview.error?.message);
+  assert.equal(preview.value.skills.length, 1, `根目录技能应该被识别出来，实际 skills=${JSON.stringify(preview.value.skills)}`);
+  assert.equal(preview.value.skills[0].name, 'rootskill');
+  const paths = preview.value.files.map(f => f.path).sort();
+  assert.deepEqual(paths, ['SKILL.md', 'helper.sh', 'notes.md'], `根目录的文件要齐全：${JSON.stringify(paths)}`);
+  // 第二阶段的 pattern 不能是 '/'（--no-cone 下匹配不到任何文件，会把技能清空）
+  for (const args of calls) {
+    if (!args.includes('sparse-checkout')) continue;
+    const afterSet = args.slice(args.indexOf('--no-cone') + 1);
+    assert.ok(!afterSet.includes('/'), `sparse-checkout 不能用 '/' 当 pattern（会清空根目录技能）：${JSON.stringify(afterSet)}`);
+  }
+});
