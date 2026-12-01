@@ -2,6 +2,7 @@
 // loadMigratedPatches/decidePatchAction 单测。纯函数，不跑真实补丁、不起子进程、
 // 不碰 ~/.openclaw。
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -99,4 +100,40 @@ test('导入这个模块本身不会跑 CLI 的 main()（没有 --openclaw-root 
   // 子进程/控制台输出来自 main()，就足以证明 direct-run guard 生效。
   assert.equal(typeof loadMigratedPatches, 'function');
   assert.equal(typeof decidePatchAction, 'function');
+});
+import {hashes} from '../patch/trial-run.mjs';
+import {checkChangedDistSyntax} from '../tools/core/verify-cle-patches.mjs';
+
+test('syntax guard catches duplicate imports in changed and added dist files',()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'pinkie-syntax-'));
+  try {
+    const dist=path.join(root,'dist');fs.mkdirSync(dist);
+    const file=path.join(dist,'local-media-access-test.mjs');
+    fs.writeFileSync(file,'import os from "node:os";\n');
+    const before=hashes(root);
+    fs.appendFileSync(file,'import os from "node:os";\n');
+    fs.writeFileSync(path.join(dist,'valid.mjs'),'export const ok = true;\n');
+    const errors=checkChangedDistSyntax(root,before);
+    assert.equal(errors.length,1);
+    assert.equal(errors[0].file,path.join('dist','local-media-access-test.mjs'));
+    assert.match(errors[0].error,/already been declared/);
+  } finally {fs.rmSync(root,{recursive:true,force:true});}
+});
+
+test('packaging syntax CLI exits nonzero and names duplicate import',()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'pinkie-syntax-cli-'));
+  try {
+    fs.mkdirSync(path.join(root,'dist'));
+    fs.writeFileSync(path.join(root,'openclaw.mjs'),'');
+    const file=path.join(root,'dist','broken.mjs'), snapshot=path.join(root,'before.json');
+    fs.writeFileSync(file,'import os from "node:os";\n');
+    const cli=path.resolve('tools/core/verify-cle-patches.mjs');
+    const args=['--openclaw-root',root];
+    assert.equal(spawnSync(process.execPath,[cli,...args,'--snapshot-out',snapshot]).status,0);
+    fs.appendFileSync(file,'import os from "node:os";\n');
+    const check=spawnSync(process.execPath,[cli,...args,'--check-snapshot',snapshot],{encoding:'utf8'});
+    assert.equal(check.status,1);
+    assert.match(check.stderr,/broken\.mjs/);
+    assert.match(check.stderr,/already been declared/);
+  } finally {fs.rmSync(root,{recursive:true,force:true});}
 });
