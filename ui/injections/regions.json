@@ -199,6 +199,8 @@
         "laolao-chat-usage.css",
         "laolao-chat-usage.js",
         "laolao-capabilities.js",
+        "laolao-skill-install.css",
+        "laolao-skill-install.js",
         "laolao-side-by-side.css",
         "laolao-side-by-side.js"
       ]
