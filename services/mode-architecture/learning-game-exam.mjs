@@ -131,6 +131,42 @@ export function gradeObjective(kind, item, answer) {
   return item.answer.some(x => fold(x) === a);
 }
 
+export const UNPAUSED_GRACE_MS = 60000;
+const MAX_EXAM_DURATION_MS = 4 * 3600000;
+const clampMs = (v, max) => Math.round(Math.max(0, Math.min(Number(v) || 0, max)));
+
+export function durationMsOf(full) {
+  if (!full) return PRETCO_B_FORMAT.minutes * 60000;
+  const real = ['real', 'mock'].includes(full.kind);
+  const minutes = real ? full.sections.reduce((n, s) => n + (s.timeMin || 0), 0) || PRETCO_B_FORMAT.minutes : PRETCO_B_FORMAT.minutes;
+  return minutes * 60000;
+}
+
+// 计算未交卷答卷的真实剩余时间：
+// - 明确暂停（paused=true）时冻结在 remainingMs，不随系统时钟流逝；
+// - 异常关闭 / 切走超过 UNPAUSED_GRACE_MS（60 秒）未再心跳时，视为已离开考场，同样冻结在上次记录的剩余时间，避免隔夜回来被直接判 0 分交卷；
+// - 兼容旧版没有 remainingMs 字段的历史未交卷记录：按「原定结束时间 - 最后活动时间」恢复离开那一刻的剩余时间。
+export function computeRemainingMs(attempt, now, fallbackDurationMs = PRETCO_B_FORMAT.minutes * 60000) {
+  if (!attempt || typeof attempt !== 'object') return fallbackDurationMs;
+  const dur = Number.isFinite(attempt.durationMs) && attempt.durationMs > 0 ? attempt.durationMs : fallbackDurationMs;
+  const ceiling = Math.max(dur, MAX_EXAM_DURATION_MS);
+  if (Number.isFinite(attempt.remainingMs)) {
+    const saved = clampMs(attempt.remainingMs, ceiling);
+    if (attempt.paused) return saved;
+    const ref = Math.max(attempt.lastActiveAt || 0, attempt.savedAt || 0, attempt.resumedAt || 0, attempt.startedAt || 0);
+    const gap = Math.max(0, now - ref);
+    if (gap <= UNPAUSED_GRACE_MS) return clampMs(saved - gap, ceiling);
+    return saved;
+  }
+  const lastRef = Math.max(attempt.savedAt || 0, attempt.startedAt || 0);
+  if (Number.isFinite(attempt.endsAt)) {
+    if (now <= attempt.endsAt && now - lastRef <= UNPAUSED_GRACE_MS) return clampMs(attempt.endsAt - now, ceiling);
+    if (lastRef > 0) return clampMs(attempt.endsAt - lastRef, dur);
+    return clampMs(attempt.endsAt - now, dur);
+  }
+  return dur;
+}
+
 export class GameExam {
   constructor(game) {
     this.game = game;
@@ -229,11 +265,22 @@ export class GameExam {
     const tries = id => Object.values(ex.attempts).filter(a => a.paperId === id);
     const best = id => { const s = tries(id).map(a => a.result?.score).filter(Number.isFinite); return s.length ? Math.max(...s) : null; };
     const lastSubmitted = id => tries(id).filter(a => a.submittedAt).sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0))[0]?.attemptId || null;
+    const now = this.now();
     const openInfo = id => {
-      const a = tries(id).find(x => !x.submittedAt);
+      const a = tries(id).filter(x => !x.submittedAt).sort((x, y) => (y.savedAt || y.startedAt || 0) - (x.savedAt || x.startedAt || 0))[0];
       if (!a) return {open: false, openDone: 0};
       const done = Object.values(a.answers || {}).filter(v => v != null && v !== '').length;
-      return {open: true, openDone: done};
+      const fallbackDur = Number.isFinite(a.durationMs) && a.durationMs > 0 ? a.durationMs : PRETCO_B_FORMAT.minutes * 60000;
+      const openRemainingMs = computeRemainingMs(a, now, fallbackDur);
+      return {
+        open: true,
+        openAttemptId: a.attemptId,
+        openDone: done,
+        openRemainingMs,
+        openSavedAt: a.savedAt || a.startedAt || 0,
+        openPaused: Boolean(a.paused),
+        openOvertime: Boolean(a.overtime),
+      };
     };
     const isReal = p => ['real', 'mock'].includes(p.kind);
     const list = Object.values(ex.papers).filter(p => p.exam === exam && !isReal(p)).sort((a, b) => b.createdAt - a.createdAt)
@@ -326,26 +373,67 @@ export class GameExam {
     const full = this.readFull(clean(paperId, 80));
     if (!full) throw new Error('这份卷子还没出好');
     const real = ['real', 'mock'].includes(full.kind);
-    const minutes = real ? full.sections.reduce((n, s) => n + (s.timeMin || 0), 0) || PRETCO_B_FORMAT.minutes : PRETCO_B_FORMAT.minutes;
+    const durationMs = durationMsOf(full);
     const res = this.game.once('exam.start', requestId, state => {
       const ex = this.ensure(state);
-      // 同一份卷子有没交的答卷：接着考（关掉再开能恢复答案和剩余时间）
-      const open = Object.values(ex.attempts).find(a => a.paperId === full.paperId && !a.submittedAt);
+      const now = this.now();
+      // 同一份卷子有没交的答卷：接着考（恢复答案与暂停冻结后的真实剩余时间，不因隔夜离开而被直接判超时）
+      const open = Object.values(ex.attempts)
+        .filter(a => a.paperId === full.paperId && !a.submittedAt)
+        .sort((a, b) => (b.savedAt || b.startedAt || 0) - (a.savedAt || a.startedAt || 0))[0];
       let attempt = open;
       if (!attempt) {
         const id = `att-${randomUUID()}`;
-        attempt = ex.attempts[id] = {attemptId: id, paperId: full.paperId, exam: full.exam, startedAt: this.now(), endsAt: this.now() + minutes * 60000, answers: {}};
+        attempt = ex.attempts[id] = {
+          attemptId: id,
+          paperId: full.paperId,
+          exam: full.exam,
+          startedAt: now,
+          resumedAt: now,
+          lastActiveAt: now,
+          durationMs,
+          remainingMs: durationMs,
+          paused: false,
+          overtime: false,
+          endsAt: now + durationMs,
+          answers: {},
+        };
+      } else {
+        const rem = computeRemainingMs(attempt, now, durationMs);
+        attempt.durationMs = Number.isFinite(attempt.durationMs) && attempt.durationMs > 0 ? attempt.durationMs : durationMs;
+        attempt.remainingMs = rem;
+        attempt.paused = false;
+        attempt.resumedAt = now;
+        attempt.lastActiveAt = now;
+        attempt.endsAt = now + rem;
       }
-      return {attemptId: attempt.attemptId, paper: publicPaper(full), endsAt: attempt.endsAt, answers: attempt.answers, meta: attempt.meta || null, savedAt: attempt.savedAt || 0, resumed: Boolean(open), title: full.title || null, kind: real ? full.kind : 'sim'};
+      return {
+        attemptId: attempt.attemptId,
+        paper: publicPaper(full),
+        endsAt: attempt.endsAt,
+        remainingMs: attempt.remainingMs,
+        durationMs: attempt.durationMs,
+        paused: false,
+        overtime: Boolean(attempt.overtime),
+        answers: attempt.answers,
+        meta: attempt.meta || null,
+        savedAt: attempt.savedAt || 0,
+        resumed: Boolean(open),
+        title: full.title || null,
+        kind: real ? full.kind : 'sim',
+      };
     });
     // 录音 key 每次现发（同一 requestId 重放也拿新 key），不进状态文件
     return real ? {...res, audio: this.audioFor(full)} : res;
   }
-  save({attemptId, answers = {}, replace = false, meta = null} = {}) {
+  save({attemptId, answers = {}, replace = false, meta = null, remainingMs = undefined, paused = undefined, extendMs = undefined, overtime = undefined} = {}) {
     return this.game.mutate(state => {
       const a = this.ensure(state).attempts[clean(attemptId, 80)];
       if (!a) throw new Error('这场考试不在了');
       if (a.submittedAt) throw new Error('已经交卷了');
+      const now = this.now();
+      const dur = Number.isFinite(a.durationMs) && a.durationMs > 0 ? a.durationMs : PRETCO_B_FORMAT.minutes * 60000;
+      const ceiling = Math.max(dur, MAX_EXAM_DURATION_MS);
       const next = replace ? {} : {...(a.answers || {})};
       for (const [k, v] of Object.entries(answers || {}).slice(0, 200)) {
         const key = clean(k, 40);
@@ -371,8 +459,37 @@ export class GameExam {
         if (Number.isFinite(atSec) && atSec >= 0) cleanMeta.audioTime = Math.round(atSec * 10) / 10;
         a.meta = cleanMeta;
       }
-      a.savedAt = this.now();
-      return {savedAt: a.savedAt};
+      if (remainingMs !== undefined && Number.isFinite(Number(remainingMs))) {
+        a.remainingMs = clampMs(remainingMs, ceiling);
+      } else if (!a.paused) {
+        a.remainingMs = computeRemainingMs(a, now, dur);
+      }
+      if (extendMs !== undefined && Number.isFinite(Number(extendMs)) && Number(extendMs) > 0) {
+        const add = Math.min(Number(extendMs), 60 * 60000);
+        a.remainingMs = clampMs((a.remainingMs || 0) + add, ceiling);
+      }
+      if (typeof overtime === 'boolean') a.overtime = overtime;
+      if (typeof paused === 'boolean') {
+        a.paused = paused;
+        if (paused) a.pausedAt = now;
+        else a.resumedAt = now;
+      }
+      if (Number.isFinite(a.remainingMs)) a.endsAt = now + a.remainingMs;
+      a.lastActiveAt = now;
+      a.savedAt = now;
+      return {savedAt: a.savedAt, remainingMs: a.remainingMs, paused: Boolean(a.paused), endsAt: a.endsAt, overtime: Boolean(a.overtime)};
+    });
+  }
+  abandon({attemptId} = {}) {
+    return this.game.mutate(state => {
+      const aid = clean(attemptId, 80);
+      const ex = this.ensure(state);
+      const a = ex.attempts[aid];
+      if (!a) return {abandoned: false, missing: true};
+      if (a.submittedAt) throw new Error('已经交卷的记录不能放弃');
+      const paperId = a.paperId;
+      delete ex.attempts[aid];
+      return {abandoned: true, attemptId: aid, paperId};
     });
   }
   submit({attemptId, requestId} = {}) {
