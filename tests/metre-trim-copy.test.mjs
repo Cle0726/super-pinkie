@@ -7,7 +7,8 @@ const file = name => fileURLToPath(new URL('../ui/injections/' + name, import.me
 
 test('引擎浮层、关闭状态设置卡和总谱不渲染说明段落', {timeout: 30000}, async () => {
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-  const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})});
+  const channel = process.env.PINKIE_UI_CHANNEL || (process.platform === 'win32' ? 'msedge' : '');
+  const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' && channel ? {channel} : {})});
   try {
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
     await page.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: `<!doctype html><html data-laolao-mode="metre"><body>
