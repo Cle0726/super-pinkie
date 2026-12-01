@@ -108,7 +108,7 @@
     const row = node('div', S + 'row');
     const copy = node('div', S + 'row-copy');
     const title = node('span', S + 'row-title', label); title.id = id;
-    copy.append(title, node('span', S + 'hint', hint));
+    copy.append(title);
     const control = node('div', S + 'row-control');
     const group = node('div', S + 'segments'); group.setAttribute('role', 'group'); group.setAttribute('aria-labelledby', id);
     const btns = list.map(([key, text]) => {
@@ -127,7 +127,7 @@
     const head = node('header', S + 'card-header');
     const icon = node('span', S + 'icon', '♩'); icon.setAttribute('aria-hidden', 'true');
     head.append(icon, node('h3', S + 'card-title', '对话'));
-    card.append(head, node('p', S + 'card-hint', '只对 Metre 的对话页生效的显示习惯。'));
+    card.append(head);
     const [scrollRow, sb] = segRow('pk-metre-prefs-scroll', '自动滚动', '有新回答时，对话要不要自己滚到最下面。「接近底部时」：你往上翻着看的时候不打断你。', SCROLL, 'scroll', chooseScroll);
     scrollBtns = sb;
     note = node('p', S + 'hint pk-metre-prefs__note', '回到对话页就生效。');
@@ -147,7 +147,7 @@
     const skIcon = node('span', S + 'icon', '✦'); skIcon.setAttribute('aria-hidden', 'true');
     skHead.append(skIcon, node('h3', S + 'card-title', '技能'));
     const skRow = node('div', S + 'row'), skCopy = node('div', S + 'row-copy'), skControl = node('div', S + 'row-control');
-    skCopy.append(node('span', S + 'row-title', '管理技能'), node('span', S + 'hint', '看看装了哪些技能，哪些可用、哪些还要设置，也可以停用。'));
+    skCopy.append(node('span', S + 'row-title', '管理技能'));
     const skBtn = node('button', S + 'button pk-metre-skills__open', '打开技能'); skBtn.type = 'button';
     skBtn.addEventListener('click', openSkills);
     skControl.append(skBtn); skRow.append(skCopy, skControl);

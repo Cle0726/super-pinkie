@@ -72,7 +72,6 @@
     const body = h('div', 'pk-metre-brand__body', `
       <h1 class="pk-metre-brand__sr">Metre</h1>
       <p class="pk-metre-brand__lede">把一件事，按拍子做完。</p>
-      <p class="pk-metre-brand__sub">读懂你要什么，拆成几个声部交给合适的模型，自己守着拍子逐块验收。</p>
       <dl class="pk-metre-brand__parts">
         <div><dt>Baton</dt><dd>指挥分派</dd></div>
         <div><dt>Virtuoso</dt><dd>一个人奏完</dd></div>
