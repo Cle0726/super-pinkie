@@ -40,18 +40,32 @@ function isAutoDiscoveredWorkBuddy(entry) {
 }
 
 
+// 版本号常写成「5-5」这样用 - 分隔的一两位数字段（代表 5.5）：拼名字前先把这种相邻的数字段
+// 合并成带点的版本号，不然会拆成两个独立单词（「Claude Opus 5 5」而不是「Claude Opus 5.5」）。
+// 只合并 1-2 位的数字对，像日期尾巴（claude-opus-4-20250514）那样的长数字不会被误合并。
+function joinVersionDigits(parts) {
+  const merged = [];
+  for (const part of parts) {
+    const prev = merged.at(-1);
+    if (prev !== undefined && /^\d{1,2}$/.test(prev) && /^\d{1,2}$/.test(part)) merged[merged.length - 1] = `${prev}.${part}`;
+    else merged.push(part);
+  }
+  return merged;
+}
+
 function modelName(id) {
   const parts = id.split('/');
   const model = parts.pop();
   const words = {gpt: 'GPT', glm: 'GLM', deepseek: 'DeepSeek', minimax: 'MiniMax',
     kimi: 'Kimi', qwen: 'Qwen', zai: 'Z.AI', workbuddy: 'WorkBuddy'};
-  const label = model.split(/[-_]/).map((part) => words[part.toLowerCase()]
+  const label = joinVersionDigits(model.split(/[-_]/)).map((part) => words[part.toLowerCase()]
     || (/^hy\d/i.test(part) ? part.toUpperCase()
       : part ? part[0].toUpperCase() + part.slice(1) : part)).join(' ').replace(/^GPT (?=\d)/, 'GPT-');
   const route = parts.map((part) => words[part.toLowerCase()] || part).join('/');
   if (route === 'WorkBuddy') return /^deepseek[-_]/i.test(model) ? `${label} · WB` : label;
   return route ? `${label} · ${route}` : label;
 }
+
 
 function isAutoDiscoveredGpt6(entry) {
   return entry && VERIFIED_GPT6.test(entry.id) && entry.name === modelName(entry.id)

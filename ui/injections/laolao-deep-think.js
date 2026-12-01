@@ -720,9 +720,20 @@
 
   const ownsWorkPanel = panel => panel?.dataset.sessionKey === workSessionKey() && workSession === workSessionKey();
 
+  // 版本号常写成「5-5」这样用 - 分隔的一两位数字段（代表 5.5）：拼名字前先合并这种相邻数字段，
+  // 不然会拆成两个独立单词（「Claude Opus 5 5」而不是「Claude Opus 5.5」，和 model-sync.mjs 的 joinVersionDigits 同一套规则）。
+  const joinVersionDigits = (parts) => {
+    const merged = [];
+    for (const part of parts) {
+      const prev = merged.at(-1);
+      if (prev !== undefined && /^\d{1,2}$/.test(prev) && /^\d{1,2}$/.test(part)) merged[merged.length - 1] = `${prev}.${part}`;
+      else merged.push(part);
+    }
+    return merged;
+  };
   const shortModel = (ref) => {
     const id = String(ref || "").split("/").pop().replace(/-(?:tiered|thinking|preview)$/i, "");
-    return id.split("-").map((part) => (/^(?:gpt|glm)$/i.test(part) ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1))).join(" ");
+    return joinVersionDigits(id.split("-")).map((part) => (/^(?:gpt|glm)$/i.test(part) ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1))).join(" ");
   };
   const clock = (ms) => {
     const seconds = Math.max(0, Math.round(ms / 1000));

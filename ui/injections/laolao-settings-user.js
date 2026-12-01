@@ -1212,6 +1212,17 @@
     if (isObject(model)) return model.primary || model.model || model.id || "";
     return "";
   }
+  // 版本号常写成「5-5」这样用 - 分隔的一两位数字段（代表 5.5）：拼名字前先合并这种相邻数字段，
+  // 不然会拆成两个独立单词（「Claude Opus 5 5」而不是「Claude Opus 5.5」，和 model-sync.mjs 的 joinVersionDigits 同一套规则）。
+  function joinVersionDigits(parts) {
+    const merged = [];
+    for (const part of parts) {
+      const prev = merged.at(-1);
+      if (prev !== undefined && /^\d{1,2}$/.test(prev) && /^\d{1,2}$/.test(part)) merged[merged.length - 1] = `${prev}.${part}`;
+      else merged.push(part);
+    }
+    return merged;
+  }
   function displayModelName(value) {
     const normalized = String(value || "").trim();
     if (!normalized || normalized.toLowerCase() === "default") {
@@ -1223,7 +1234,7 @@
       || model.id === normalized.split("/").at(-1));
     if (item?.name) return item.name;
     const id = normalized.split("/").at(-1);
-    return id.split(/[-_.]+/).filter(Boolean).map((part) => part[0].toUpperCase() + part.slice(1)).join(" ")
+    return joinVersionDigits(id.split(/[-_.]+/).filter(Boolean)).map((part) => part[0].toUpperCase() + part.slice(1)).join(" ")
       || "由碧琪自动选择";
   }
   function buildModelChoices(catalogApi) {
