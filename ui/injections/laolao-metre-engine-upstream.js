@@ -7,7 +7,7 @@
  */
 (() => {
   'use strict';
-  const LABEL = '碧琪模型';
+  const LABEL = '本机网关';
   const esc = text => String(text ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
 
   function item(name, note, off = false) {
@@ -36,7 +36,7 @@
     const {to, why} = row.switchable || {};
     if (to) {
       const target = rows.find(other => other.id === to);
-      const next = item(`改用${LABEL}`, target ? '不用订阅，用量记在碧琪的额度上' : `${LABEL}那一行还没准备好`);
+      const next = item(`改用${LABEL}`, target ? '不用订阅，用本机网关里配好的模型和额度' : `${LABEL}那一行还没准备好`);
       next.onclick = () => go(to);
       menu.append(next);
       return;

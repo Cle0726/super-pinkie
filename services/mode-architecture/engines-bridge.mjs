@@ -656,9 +656,9 @@ export class EngineBridge {
 
   // 开对话 / 中途切换前，按引擎 id 把对应那一家的「碧琪模型」准备好；不是这几行就什么都不做。
   async preparePinkie(engine) {
-    if (engine === PINKIE_INSTANCE && !await this.ensurePinkie()) throw new Error('碧琪这边没有能给 Claude Code 用的模型');
-    if (engine === CODEX_PINKIE_INSTANCE && !await this.ensureCodexPinkie()) throw new Error('碧琪这边没有能给 Codex 用的模型');
-    if (engine === OPENCODE_PINKIE_INSTANCE && !await this.ensureOpenCodePinkie()) throw new Error('碧琪这边没有能给 OpenCode 用的模型');
+    if (engine === PINKIE_INSTANCE && !await this.ensurePinkie()) throw new Error('本机网关里没有能给 Claude Code 用的模型');
+    if (engine === CODEX_PINKIE_INSTANCE && !await this.ensureCodexPinkie()) throw new Error('本机网关里没有能给 Codex 用的模型');
+    if (engine === OPENCODE_PINKIE_INSTANCE && !await this.ensureOpenCodePinkie()) throw new Error('本机网关里没有能给 OpenCode 用的模型');
   }
 
   // 加一个账号：一个新实例「<家>-<n>」。Claude / Codex 在用户目录下建一个这个账号自己的登录文件夹（旧的不碰）。
@@ -688,7 +688,7 @@ export class EngineBridge {
   async renameAccount({engine, name = ''} = {}) {
     const {id, driver, info, saved} = await this.resolve(engine);
     if (id === driver) throw new Error('默认账号不用改名');
-    if (isPinkieRow(id)) throw new Error('「碧琪模型」这一行不用改名');
+    if (isPinkieRow(id)) throw new Error('「本机网关」这一行不用改名');
     const label = String(name || '').replace(EMAIL, '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 40);
     if (!label) throw new Error('名字是空的');
     await this.call('server.updateSettings', {patch: {}, providerInstanceMutation: {operation: 'upsert', instanceId: id, instance: {...(saved || {driver}), driver, displayName: `${info.name} · ${label}`}}});
@@ -700,7 +700,7 @@ export class EngineBridge {
   async removeAccount({engine} = {}) {
     const {id, driver, info} = await this.resolve(engine);
     if (id === driver) throw new Error('默认账号不能删，可以关掉它');
-    if (isPinkieRow(id)) throw new Error('「碧琪模型」这一行不能删，可以关掉它');
+    if (isPinkieRow(id)) throw new Error('「本机网关」这一行不能删，可以关掉它');
     // 注册表里的引擎在这台电脑上共用一份登录（引擎服务文档：ACP 不分账号），删掉这一行不替用户退出它。
     if (info.managed?.signin && !info.registry) await this.call('provider.auth.logout', {instanceId: id}, {timeout: 60_000}).catch(error => this.logger?.warn?.(`engines logout ${id}: ${error.message}`));
     await this.call('server.updateSettings', {patch: {}, providerInstanceMutation: {operation: 'remove', instanceId: id}});
