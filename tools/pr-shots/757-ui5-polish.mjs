@@ -29,6 +29,10 @@ function boardFixture() {
         {key:'agent:project:shot-failed', label:'失败的项目会话', status:'error', lastRunError:'failed', lastMessagePreview:'Agent failed before reply: All models failed', updatedAt:Date.now()-8*86400000},
         {key:'agent:project:shot-internal', label:'另一个项目会话', lastMessagePreview:'[System] Your previous turn was interrupted', updatedAt:Date.now()-9*86400000},
       ]});
+      if (method === 'pinkie.session.lineage') return Promise.resolve({away: {
+        'agent:project:shot-child1': {parentKey:'agent:metre:outside', title:'出错的派发会话', mode:'project', status:'error', updatedAt:Date.now()-8*86400000},
+        'agent:project:shot-child2': {parentKey:'agent:metre:outside', title:'完成的派发会话', mode:'project', updatedAt:Date.now()-9*86400000},
+      }});
       if (method === 'exec.approval.list' || method === 'plugin.approval.list') return Promise.resolve({approvals:[]});
       return request(method, params, timeout);
     };
@@ -50,7 +54,8 @@ try {
       const {page, pageErrors} = ctx;
       await page.setViewportSize({width,height:900});
       await page.evaluate(() => window.__pinkieMetreBoard.close());
-      await page.waitForSelector('aside.sidebar .sidebar-recent-session:visible', {timeout:15000});
+      await page.evaluate(() => window.PinkieSessionList?.invalidate());
+      await page.waitForSelector('aside.sidebar .pinkie-session-part__mode:visible', {timeout:15000});
       await shoot(page, `757-sidebar-night-${width}`);
       await page.evaluate(() => window.__pinkieMetreBoard.open('all'));
       await page.waitForFunction(() => document.querySelector('.pk-sb-metre')?.textContent.includes('模型回复失败'), null, {timeout:15000});
