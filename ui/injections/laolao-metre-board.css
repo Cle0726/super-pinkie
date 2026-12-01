@@ -488,8 +488,15 @@ html:has(.pk-metre-board.is-resizing) { cursor: col-resize; }
   .pk-metre-board__btn { padding: 0 10px; }
   .pk-mb-score { --mb-part: 96px; --mb-meta: 64px; }
 }
-/* 浮层（窄窗口）：盖住对话区，但停在输入框上方，底边圆角和一道线把它和输入框分开。 */
-.pk-metre-board.is-overlay { border-bottom: 1px solid var(--metre-line, #E8E6DC); border-radius: 0 0 14px 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
+/* 浮层（窄窗口）：盖住对话区，但停在输入框上方，底边圆角和一道线把它和输入框分开。顶部也让出顶栏（和原生抽屉覆盖规则同一个 --shell-topbar-height）：否则浮层盖住汉堡按钮，点 ☰ 要等某次重排让浮层短暂让开才碰巧点中，像「等 2-3 秒」。
+ * #767 协调者回归，第一次修复（z-index:69）没生效：浮层挂在 body 下、和 openclaw-app 是平级兄弟，
+ * 原生抽屉 .shell--nav-drawer-open .shell-nav（z-index:70）却挂在 openclaw-app 内部——openclaw-app 自己只有 z-index:1，
+ * 是它在 body 这层的堆叠序号。抽屉的 70 只在 openclaw-app 内部排兄弟用，出了 openclaw-app 这层只看外层 1。
+ * 浮层只要比 1 大（之前的 69、300 都一样），不管抽屉内部标多少都会垫在浮层上面，用户看到的仍是「点了没出来侧栏」。
+ * 做法同 laolao-metre-skin.css 的 .pk-run（同样挂在 body 下，收起侧栏悬浮卡片盖住运行条用的办法）：
+ * 抽屉开着时把浮层压到 openclaw-app（1）之下，抽屉关掉后浮层恢复 300，不影响其余任何用到 300 的层级。 */
+.pk-metre-board.is-overlay { top: var(--shell-topbar-height, 44px); border-bottom: 1px solid var(--metre-line, #E8E6DC); border-radius: 0 0 14px 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
+html:has(.shell--nav-drawer-open) .pk-metre-board.is-overlay { z-index: 0; }
 /* 停靠时面板窄：子会话总谱不再横向滚动（状态标签会被挤到看不见的地方），声部名和状态列收窄，时长藏起来。 */
 @container metre-board (max-width: 720px) {
   .pk-mb-scroll-x > .pk-mb-score { min-width: 0; --mb-part: 104px; --mb-meta: 74px; }
