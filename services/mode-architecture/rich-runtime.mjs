@@ -257,7 +257,9 @@ export function connectorConfig(raw, previous = {}) {
   if (!object(raw)) throw new Error('连接器配置需要是 JSON 对象。');
   const next = {...previous};
   if (raw.url) {
-    const url = new URL(String(raw.url));
+    let url;
+    try { url = new URL(String(raw.url)); }
+    catch { throw new Error('请输入有效的 HTTP/HTTPS 服务地址。'); }
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.hash) throw new Error('请输入有效的 HTTP/HTTPS 服务地址。');
     if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) throw new Error('远程服务请使用 HTTPS。');
     if (url.search) throw new Error('请把密钥放在请求头，服务地址不要包含查询参数。');
