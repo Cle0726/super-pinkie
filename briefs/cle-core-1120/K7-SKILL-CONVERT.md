@@ -1,6 +1,6 @@
 # K7-1b：SKILL.md 字段转换规则
 
-纯函数 `services/skill-install/convert.mjs` 的 `convertSkill(text, dirname)`，把社区 SKILL.md 转成碧琪技能格式：输出 `{name, description, frontmatter, body, dropped, text}`。`text` 是改写后的完整 SKILL.md（头 + 正文）。
+纯函数 `services/mode-architecture/skill-convert.mjs` 的 `convertSkill(text, dirname)`，把社区 SKILL.md 转成碧琪技能格式：输出 `{name, description, frontmatter, body, dropped, text}`。`text` 是改写后的完整 SKILL.md（头 + 正文）。
 
 | 原字段 | 碧琪字段 | 规则 |
 |---|---|---|
