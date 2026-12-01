@@ -452,9 +452,10 @@ async function git(args, options) {
 
 // 稀疏检出：先拿 SKILL.md 定位技能目录，再只检出这些目录。
 // 目录名来自仓库，一律加前导 / 当 pathspec 传，避免形如 `--upload-pack=…` 的目录名被 git 当成选项。
-const asPattern = dir => (dir === '.' ? '/' : `/${String(dir).replace(/^\/+/, '')}/**`);
+// 根目录技能（dir === '.'）必须用 `/**`：--no-cone 下 `/` 匹配不到任何文件，会把已经检出的 SKILL.md 清空。
+const asPattern = dir => (dir === '.' ? '/**' : `/${String(dir).replace(/^\/+/, '')}/**`);
 async function sparseCheckout(tempDir, skillDirs, options) {
-  const set = skillDirs.length ? skillDirs.map(asPattern) : ['/'];
+  const set = skillDirs.length ? skillDirs.map(asPattern) : ['/**'];
   await git(['-C', tempDir, 'sparse-checkout', 'set', '--no-cone', ...set], options);
 }
 
