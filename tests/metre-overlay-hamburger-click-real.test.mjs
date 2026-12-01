@@ -1,13 +1,20 @@
 // 复发测试：Metre 模式窄窗口下，总谱以浮层（is-overlay）打开时盖住了顶栏，连汉堡按钮
 // （.topbar-nav-toggle）也被盖住、点不到。用户感觉到的「点了 2-3 秒才出来侧栏」其实是：浮层一直
 // 挡着按钮，真实点击落空，只有碰巧浮层临时让开（比如某次重排）才会落到按钮上——不是渐进延迟。
-// 根因：.pk-metre-board 基础规则是 position: fixed; inset: 0；is-overlay 下 place()（见
+// 根因第一层：.pk-metre-board 基础规则是 position: fixed; inset: 0；is-overlay 下 place()（见
 // ui/injections/laolao-metre-board.js）只覆盖了 left / width / bottom，从没设过 top，顶栏
 // 高度那一条就被浮层吃掉了。
 //
+// #767 协调者回归，根因第二层：只让出顶栏那一条还不够。浮层 z-index:300，原生抽屉
+// .shell--nav-drawer-open .shell-nav 只有 z-index:70（背景遮罩 65）。顶栏让开后汉堡按钮点得到、
+// 抽屉的 shell--nav-drawer-open 状态也真的切上去了，但抽屉本身仍垫在 300 的浮层下面——用户看到的
+// 仍是「点了没出来侧栏」，只在顶栏缝隙那 44px 高的一条里露出搜索/图标。要求：浮层开着时点 ☰，
+// 抽屉必须整条完整可见、能点（抽屉层级高于浮层，或打开时浮层让位/收起，选一种和原生抽屉一致的做法）。
+//
 // 测法：真装的 Control UI，metre-board 场景、820 宽（落入浮层分支），把总谱打开成浮层，用
 // elementFromPoint 在汉堡按钮中心点判断「谁会先接住这次点击」——必须是按钮本身或它内部的图标，
-// 不能是浮层。再直接点一下按钮，断言抽屉在一帧内（<100ms）就打开，不是等出一段渐进延迟。
+// 不能是浮层。再直接点一下按钮，断言抽屉在一帧内（<100ms）就打开，不是等出一段渐进延迟；然后用
+// elementFromPoint 命中抽屉里会话列表第一项，必须落在侧栏自身上，不能落在浮层上。
 // 反例：去掉 is-overlay 的 top 覆盖（把它设回 0），同样的点击必须被浮层吞掉，抽屉打不开。
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -32,6 +39,35 @@ function hamburgerHitTest() {
   const top = document.elementFromPoint(cx, cy);
   return {
     hitsButton: Boolean(top && btn.contains(top)),
+    topTag: top ? `${top.tagName.toLowerCase()}.${top.className}` : null,
+    rect: {top: r.top, left: r.left, width: r.width, height: r.height},
+  };
+}
+
+// #767：抽屉打开之后，整条抽屉（不只是顶栏那一条缝）必须完整可见、能点。拿会话列表第一项
+// 做命中测试——如果浮层还垫在抽屉上面，elementFromPoint 会命中浮层（.pk-metre-board 及其子元素），
+// 不会命中侧栏自身或会话行。
+function drawerFirstSessionHitTest() {
+  const shell = document.querySelector('.shell.shell--nav-drawer-open');
+  if (!shell) return {error: '.shell.shell--nav-drawer-open'};
+  const nav = shell.querySelector('.shell-nav');
+  if (!nav) return {error: '.shell-nav'};
+  // 必须从 #laolao-session-manager（真实渲染、可见的会话列表）里找行，不能直接从 .shell-nav
+  // 查——原生会话列表（.sidebar-recent-sessions）接管后仍留在 DOM 里、只是 display:none
+  // (ui/injections/laolao-sidebar.css `.laolao-managed-sessions .sidebar-recent-sessions`)，
+  // 它的行在文档顺序上排在真实列表前面，querySelector 不加范围会先命中那个隐藏行（永远 0x0），
+  // 制造假的「抽屉被浮层盖住」信号。
+  const manager = nav.querySelector('#laolao-session-manager');
+  if (!manager) return {error: '#laolao-session-manager'};
+  const row = manager.querySelector('.sidebar-recent-session, a.sidebar-recent-session__link');
+  if (!row) return {error: '.sidebar-recent-session'};
+  const r = row.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const top = document.elementFromPoint(cx, cy);
+  const overlay = document.querySelector('.pk-metre-board.is-overlay');
+  return {
+    hitsSidebar: Boolean(top && nav.contains(top)),
+    hitsOverlay: Boolean(top && overlay && overlay.contains(top)),
     topTag: top ? `${top.tagName.toLowerCase()}.${top.className}` : null,
     rect: {top: r.top, left: r.left, width: r.width, height: r.height},
   };
@@ -69,6 +105,13 @@ test('820 宽 Metre 浮层打开后，汉堡按钮点得到、抽屉立刻开（
   });
   assert.ok(drawerAt >= 0, '点了汉堡按钮，抽屉始终没打开');
   assert.ok(drawerAt < 100, `抽屉打开用了 ${drawerAt.toFixed(1)}ms，应当一帧内（<100ms）`);
+
+  // 3) #767 回归：抽屉的 shell--nav-drawer-open 状态开了，不代表看得到、点得到——浮层（z-index:300）
+  //    可能仍然垫在只有 z-index:70 的抽屉上面。会话列表第一项的命中测试必须落在侧栏自身上。
+  const sessionHit = await page.evaluate(drawerFirstSessionHitTest);
+  assert.equal(sessionHit.error, undefined, `找不到 ${sessionHit.error}`);
+  assert.ok(!sessionHit.hitsOverlay, `抽屉被浮层盖住：会话列表第一项的命中测试落到了浮层上（${JSON.stringify(sessionHit.rect)}）`);
+  assert.ok(sessionHit.hitsSidebar, `会话列表第一项点不到：命中测试落到了 ${sessionHit.topTag}（${JSON.stringify(sessionHit.rect)}）`);
 });
 
 test('反例：若浮层不让出顶栏高度（去掉 top 覆盖），同一次点击会被浮层吞掉', {timeout: 60_000}, async (t) => {
