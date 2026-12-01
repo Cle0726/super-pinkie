@@ -71,7 +71,10 @@
     if (live.toolName) return `在用${toolLabel(live.toolName)}`;
     if (live.chat) return '正在回复';
     if (live.running) return '在跑';
-    return clip(row.lastMessagePreview || live.preview || '');
+    const preview = String(row.lastMessagePreview || live.preview || '').trim();
+    if (/^\[system\]/i.test(preview)) return '';
+    if (/^(?:Agent failed before reply|The agent run failed before producing a reply)/i.test(preview)) return '模型回复失败，请稍后重试';
+    return clip(preview);
   }
 
   function isRunning(row, live = {}) {
@@ -100,7 +103,7 @@
   function formatElapsed(ms, estimated) {
     if (!Number.isFinite(ms) || ms < 0) return '';
     const m = Math.floor(ms / 60000);
-    if (estimated) return `≥ ${Math.max(m, 1)} 分`;
+    if (estimated) return `至少 ${Math.max(m, 1)} 分钟`;
     const s = Math.floor((ms % 60000) / 1000);
     return m > 0 ? `${m} 分${s ? ` ${s} 秒` : ''}` : `${s} 秒`;
   }

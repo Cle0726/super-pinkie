@@ -37,7 +37,7 @@
     if (!row.since || !(now >= row.since)) return '';
     const min = Math.floor((now - row.since) / 60_000);
     const text = min < 1 ? '不到 1 分' : min < 60 ? `${min} 分` : `${Math.floor(min / 60)} 时 ${min % 60} 分`;
-    return row.sinceEstimated ? '≥ ' + text : text;
+    return row.sinceEstimated ? '至少 ' + text : text;
   }
   function usageBar(row, skin) {
     if (!(row.contextTokens > 0) || !(row.tokens >= 0)) return '';

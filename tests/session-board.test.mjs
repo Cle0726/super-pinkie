@@ -281,7 +281,7 @@ test('有快照的 sessions.changed 先合并行；打开前就在跑的已用�
   const first = board.view().rows[0];
   assert.equal(first.since, startedAt);
   assert.equal(first.sinceEstimated, true);
-  assert.match(first.elapsed, /^≥ /);
+  assert.match(first.elapsed, /^至少 /);
   gateway('sessions.changed', {sessionKey: 'agent:main:b', reason: 'send', key: 'agent:main:b', hasActiveRun: true, status: 'running', startedAt: 1_000_000, label: '乙'});
   // 反例：若 sessions.changed 不先把快照合并成行（只等下一次读列表），b 此刻不在看板里，这条会红。
   const keys = board.view().rows.map((r) => r.key);
@@ -294,9 +294,9 @@ test('有快照的 sessions.changed 先合并行；打开前就在跑的已用�
   assert.equal(after.sinceEstimated, false);
   assert.equal(after.estimated, false);
   assert.ok(after.elapsed, '在跑的行应有已用时');
-  assert.ok(!after.elapsed.startsWith('≥ '), `已用时不应再是估计值，实际：${after.elapsed}`);
+  assert.ok(!after.elapsed.startsWith('至少 '), `已用时不应再是估计值，实际：${after.elapsed}`);
   assert.equal(api.formatElapsed(130_000, false), '2 分 10 秒');
-  assert.equal(api.formatElapsed(130_000, true), '≥ 2 分');
+  assert.equal(api.formatElapsed(130_000, true), '至少 2 分钟');
 });
 
 test('标题与模式标签；点行跳转；展开一行才读花费', async (t) => {
