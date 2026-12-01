@@ -1223,7 +1223,7 @@
       || model.id === normalized.split("/").at(-1));
     if (item?.name) return item.name;
     const id = normalized.split("/").at(-1);
-    return id.split(/[-_.]+/).filter(Boolean).map((part) => part[0].toUpperCase() + part.slice(1)).join(" ")
+    return (window.Pinkie?.modelNameUtil?.joinVersionDigits(id.split(/[-_.]+/).filter(Boolean)) || id.split(/[-_.]+/).filter(Boolean)).map((part) => part[0].toUpperCase() + part.slice(1)).join(" ")
       || "由碧琪自动选择";
   }
   function buildModelChoices(catalogApi) {

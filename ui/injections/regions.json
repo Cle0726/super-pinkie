@@ -21,6 +21,7 @@
       "rootSelectors": [],
       "files": [
         "laolao-dom-watch.js",
+        "laolao-model-name-util.js",
         "laolao-night.js",
         "laolao-night.css",
         "laolao-motion-preference.js",

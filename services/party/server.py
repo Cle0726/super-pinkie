@@ -126,10 +126,16 @@ def model_catalog(force=False):
             binary = executable('openclaw')
             if not binary:
                 raise ValueError('未安装')
+            # text=True without encoding= decodes with the console's locale codec; on a
+            # non-UTF-8 Windows locale (e.g. an English install) this process's own
+            # stdout is already force-reconfigured to UTF-8, but a *child* process's
+            # stdout is not, so the CLI's UTF-8 JSON (model names with "·") got read
+            # back through the locale codec (cp1252) and the two-byte UTF-8 "·"
+            # (0xC2 0xB7) turned into "Â·". Name an explicit encoding instead.
             response = subprocess.run(openclaw_command('models', 'list', '--json'), capture_output=True,
-                                      text=True, timeout=10, env=runtime_environment(), check=True)
+                                      text=True, encoding='utf-8', timeout=10, env=runtime_environment(), check=True)
             parsed = json.loads(response.stdout)
-            config = json.loads((Path.home() / '.openclaw/openclaw.json').read_text())
+            config = json.loads((Path.home() / '.openclaw/openclaw.json').read_text(encoding='utf-8'))
             cli_backends = {'claude-cli', 'codex-cli'} | set(config.get('agents', {}).get('defaults', {}).get('cliBackends', {}))
             models = [{'id': m['key'], 'name': m.get('name', m['key'])} for m in parsed['models']
                       if m.get('available', True) and not m.get('missing', False)
