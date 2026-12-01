@@ -120,7 +120,7 @@
       const acts = h('div', 'pk-mb-score__acts');
       const btn = (text, fn, title) => { const b = h('button', 'pk-mb-act', text); b.type = 'button'; if (title) b.title = title; b.addEventListener('click', fn); acts.append(b); return b; };
       btn('打开', () => window.__laolaoSidebar?.navigateSession?.(s.key));
-      if (s.status === 'running') btn('停止', async (ev) => { ev.currentTarget.disabled = true; try { await rpc('chat.abort', {sessionKey: s.key, preserveSideRuns: false}, 12_000); } catch {} refreshSoon(); });
+      if (s.status === 'running') btn('停止', async (ev) => { ev.currentTarget.disabled = true; try { if (!s.external) await rpc('chat.abort', {sessionKey: s.key, preserveSideRuns: false}, 12_000); else if (s.threadId) await rpc('pinkie.engines.stop', {threadId: s.threadId}, 30_000); } catch {} refreshSoon(); });   // 外部引擎声部不吃 chat.abort，走引擎的停止接口
       btn('发消息', () => messageBox(row, s));
       line.append(acts);
       row.append(part, track, meta, line);
@@ -164,7 +164,7 @@
     if (!pending.length) return empty('现在没有等你回答或确认的事。');
     const wrap = h('div', 'pk-mb-cues');
     for (const item of pending) {
-      const cue = h('div', 'pk-mb-cue', `<small>${esc(item.title)} · ${item.kind === 'ask_user' ? '等你回答' : '等你确认'} · ${clock(item.askedAt)}</small><p>${esc(item.text)}</p>`);
+      const cue = h('div', 'pk-mb-cue', `<small>${item.fromChild ? '来自子会话：' : ''}${esc(item.title)} · ${item.kind === 'ask_user' ? '等你回答' : '等你确认'} · ${clock(item.askedAt)}${item.expiresAt > Date.now() ? ` · 还剩 ${span(item.expiresAt - Date.now())}` : ''}</small><p>${esc(item.text)}</p>`);
       const opts = h('div', 'pk-mb-cue__opts');
       const go = h('button', 'pk-mb-act', '去回答');
       go.type = 'button'; go.dataset.primary = '';

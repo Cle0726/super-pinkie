@@ -97,35 +97,13 @@ html[data-laolao-mode="metre"] .exec-approval-card .pk-perm-q__row[data-error]::
 html[data-laolao-mode="metre"] .exec-approval-card .pk-perm-q .pk-perm-q__btn { min-height: 30px; padding: 0 10px; font-size: 12.5px; }
 
 /* ---------- 按键行：放手程度 / 先出方案 / 照这个方案做 / 状态键 ---------- */
-html[data-laolao-mode="metre"] .agent-chat__composer-controls > .pk-perm-chips { display: inline-flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; }
-/* 收到「⋯」还被框角的麦克风 / 发送键盖住（mac1 任务 58，320 宽）：自己占一行、排在行首（laolao-metre-perm.js measure()）。 */
-html[data-laolao-mode="metre"] .agent-chat__composer-controls > .pk-perm-chips[data-dodge] { flex-basis: 100%; }
-html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip { flex: none; white-space: nowrap; }
-html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip .pk-eng-chip__name { color: var(--pk-perm-ink2); font: 400 13px/1 var(--metre-sans); font-style: normal; }
-html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip--plan[aria-pressed="true"] .pk-eng-chip__name { color: var(--pk-perm-cobalt-ink); }
-html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip--plan[aria-pressed="true"] { background: var(--metre-cobalt-soft, var(--metre-hover)); }
-/* 状态不只靠底色（look.py：已选底色对按键行只有 1.12 / 1.15）：开关打开一圈钴蓝、弹层展开一圈轮廓色，都 ≥ 3:1。
- * 用内阴影画，不占宽度，按键行不跳位。 */
-html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip[aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--pk-perm-edge); }
-html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip--plan[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--pk-perm-cobalt-ink); }
-html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip--go .pk-eng-chip__name { color: var(--pk-perm-cobalt-ink); font-weight: 500; }
-html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip--stat .pk-eng-chip__name { font-variant-numeric: tabular-nums; }
-/* 收到第 2 档只剩「详情」时它就是收纳入口（放手程度、先出方案在里面）：键上带「▾」看得出能展开（协调者 11-25 10:23）。
- * 用伪元素画，键的文字不变；宽度算在排版里，fit() 照常量得到。 */
-html[data-laolao-mode="metre"] .pk-perm-chips[data-fold="2"] .pk-perm-chip--stat .pk-eng-chip__name::after { content: "▾"; margin-left: 3px; font-size: 10px; }
-/* 收到第 3 档只剩「⋯」：没打开时也带一圈轮廓色（和展开态同一个内阴影，不占宽度、≥ 3:1），看得出是个键；夜间点用正文色（uireview #150 第 1 条：之前约 #7A8A83 偏淡）。 */
-html[data-laolao-mode="metre"] .pk-perm-chips[data-fold="3"] .pk-perm-chip--stat { box-shadow: inset 0 0 0 1px var(--pk-perm-edge); }
-html[data-laolao-mode="metre"][data-theme="dark"] .pk-perm-chips[data-fold="3"] .pk-perm-chip--stat:not([data-tone]) .pk-eng-chip__name,
-html[data-laolao-mode="metre"][data-pinkie-night] .pk-perm-chips[data-fold="3"] .pk-perm-chip--stat:not([data-tone]) .pk-eng-chip__name { color: var(--metre-text); }
-html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip--stat[data-tone="warn"] .pk-eng-chip__name { color: var(--pk-perm-warn); }
-html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip--stat[data-tone="danger"] .pk-eng-chip__name { color: var(--metre-danger); }
-html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip:focus-visible { outline: 2px solid var(--metre-cobalt); outline-offset: 1px; }
-/* 窄屏：状态键只留数字，「先出方案」以外的字不换行；820 以下把放手程度藏进状态键旁的菜单不做，宁可让模型名省略 */
-@media (max-width: 900px) {
-  html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip { padding-left: 7px; padding-right: 7px; }
-}
-/* 引擎台打开时（外部引擎当主脑）这几个键属于 Metre 自己的对话，让位 */
-html[data-laolao-mode="metre"][data-pk-engine="on"] .agent-chat__composer-controls > .pk-perm-chips { display: none; }
+html[data-laolao-mode="metre"] .agent-chat__composer-controls > .pk-perm-chips { --pk-composer-order: 11; display: inline-flex; flex: none; }
+html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip { position: relative; height: 28px; border: 0; box-shadow: none; background: transparent; }
+html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip:hover { background: var(--metre-hover); }
+html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip .pk-eng-chip__name { color: var(--metre-text); font: 400 13px/1 var(--metre-sans); }
+html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip[data-tone]::after { content: ''; position: absolute; right: 2px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: var(--pk-perm-warn); }
+html[data-laolao-mode="metre"] .pk-perm-chips .pk-perm-chip[data-tone="danger"]::after { background: var(--metre-danger); }
+html[data-laolao-mode="metre"] .agent-chat__composer-actions > .laolao-deep-think-btn { position: absolute; visibility: hidden; }
 
 /* ---------- 弹层：放手程度菜单、会话详情 ---------- */
 html[data-laolao-mode="metre"] .pk-perm-pop {

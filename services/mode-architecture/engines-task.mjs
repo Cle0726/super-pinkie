@@ -151,7 +151,7 @@ export class EngineTasks {
       // 旧逻辑把超长的话截到 12000 字照样回「递过去了」，引擎只收到前半截。超了就不递，说清楚让它拆短。
       if (text.length > SAY_MAX) throw new Error(`text 有 ${text.length} 字，超过一次能递的 ${SAY_MAX} 字，没有递出去；拆成几次说，或者把长材料写进文件再告诉它路径`);
       await this.ensureRunning();
-      const summary = await this.bridge.send({threadId: record.threadId, text, mode: 'queue'});
+      const summary = await this.bridge.send({threadId: record.threadId, text, from: 'agent', mode: 'queue'});
       this.watch(key, {engineAsked: ''});
       return {target: key, status: summary.status, message: '话递过去了。做完会再交回汇报、叫醒你'};
     }
@@ -231,7 +231,7 @@ export class EngineTasks {
     let started;
     try {
       await lineage.access.rpc('pinkie.project.bind', {key, path: folder, name: path.basename(folder) || folder});
-      started = await this.bridge.start({folder, engine: engine.id, model: model.id, text: role + task + REPORT_NOTE, level, title: label});
+      started = await this.bridge.start({folder, engine: engine.id, model: model.id, text: role + task + REPORT_NOTE, from: 'agent', level, title: label});
       if (!started.threadId) throw new Error('引擎没有开出对话');
     } catch (error) {
       await lineage.access.rpc('sessions.delete', {key, agentId: 'metre', deleteTranscript: true}).catch(() => null);
