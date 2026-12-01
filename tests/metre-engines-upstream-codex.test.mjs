@@ -1,4 +1,4 @@
-// 引擎台「碧琪模型」Codex 那一家（engines-upstream.mjs 末尾 + engines-bridge.mjs ensureCodexPinkie）：
+// 引擎台「本机网关」Codex 那一家（engines-upstream.mjs 末尾 + engines-bridge.mjs ensureCodexPinkie）：
 // Codex 不用 ChatGPT 订阅，走碧琪上游的 /v1/responses。每条都带反例。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -38,6 +38,7 @@ test('codex: only models whose upstream speaks /v1/responses are offered, top ti
 
 test('codex: the launch arguments point at the relay with the session pass, the top effort, and no upstream key', () => {
   const args = codexLaunchArgs({baseUrl: 'http://127.0.0.1:5063', token: PASS});
+  assert.ok(args.includes('本机网关'), 'the provider name uses the local gateway label');
   assert.match(args, /-c "model_provider=\\"pinkie\\""/);
   assert.match(args, /base_url=\\"http:\/\/127\.0\.0\.1:5063\/v1\\"/);
   assert.match(args, /wire_api=\\"responses\\"/);
@@ -166,8 +167,8 @@ test('codex: starting on Pinkie models creates its own instance first; switching
     assert.equal(calls.find(call => call[0] === 'orchestration.dispatchCommand')[1].type, 'thread.model-selection.set');
     assert.equal(calls.some(call => call[0] === 'orchestration.launchThread'), false, 'the same thread, not a new one');
 
-    await assert.rejects(bridge.renameAccount({engine: CODEX_PINKIE_INSTANCE, name: 'x'}), /碧琪模型/);
-    await assert.rejects(bridge.removeAccount({engine: CODEX_PINKIE_INSTANCE}), /碧琪模型/);
+    await assert.rejects(bridge.renameAccount({engine: CODEX_PINKIE_INSTANCE, name: 'x'}), /本机网关/);
+    await assert.rejects(bridge.removeAccount({engine: CODEX_PINKIE_INSTANCE}), /本机网关/);
     const everything = JSON.stringify(calls) + JSON.stringify(instances) + logs.join('\n');
     assert.equal(everything.includes(KEY) || everything.includes(OAKEY), false, 'the keys never reach the engine service or a log');
     const after = fs.existsSync(codexHome) ? fs.readFileSync(codexHome) : null;
@@ -188,7 +189,7 @@ test('codex: the menu row needs no ChatGPT login and is listed with Codex', () =
     {instanceId: 'codex-2', driver: 'codex', enabled: true, installed: true, status: 'ready', auth: {status: 'unauthenticated'}},
   ]);
   const row = rows.find(r => r.id === CODEX_PINKIE_INSTANCE);
-  assert.deepEqual([row.name, row.upstream, row.account, row.state], ['Codex · 碧琪模型', 'pinkie', false, 'ready']);
+  assert.deepEqual([row.name, row.upstream, row.account, row.state], ['Codex · 本机网关', 'pinkie', false, 'ready']);
   assert.deepEqual(row.models.map(model => model.slug), ['gw/a'], 'Codex\'s own gpt models are not offered on the Pinkie row (11-25 real run)');
   assert.deepEqual([rows.find(r => r.id === 'codex-2').state], ['signin'], 'an added ChatGPT account still has to log in');
   assert.deepEqual([driverOf(CODEX_PINKIE_INSTANCE), isPinkieRow(CODEX_PINKIE_INSTANCE), isPinkieRow('codex-2')], ['codex', true, false]);
