@@ -132,7 +132,7 @@
     page.append(bar);
     if (s.error) page.append(el('p', 'pk-mout__msg pk-mout__msg--error', '作品库没取到，下面只列聊天里改过的文件：' + s.error));
     if (!rows.length) {
-      page.append(el('p', 'pk-mout__msg', '这个会话还没有写过或改过文件。Metre 写出、改过的文件会列在这里。'));
+      page.append(el('p', 'pk-mout__msg', '这个会话还没有写过或改过文件。'));
       box.append(page); return;
     }
     const list = el('ul', 'pk-mout__list');

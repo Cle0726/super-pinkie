@@ -90,7 +90,7 @@
     bar.append(btn('刷新', () => void load()));
     if (s.busy) bar.append(el('span', 'pk-mtask__meta', '正在问后台…'));
     else if (list) bar.append(el('span', 'pk-mtask__meta', `${countLine(list)} · ${stamp(s.at)} 取的`));
-    page.append(bar, el('p', 'pk-mtask__hint', '这个会话放到后台的命令、独立解答与批评、子任务。页面不自己刷新，点「刷新」看最新。'));
+    page.append(bar);
     if (s.error) page.append(el('p', 'pk-mtask__msg pk-mtask__msg--error', s.error));
     if (!list) {
       if (!s.busy && !s.error) page.append(el('p', 'pk-mtask__msg', '还没取到状态，点「刷新」。'));
