@@ -1,7 +1,7 @@
 // K7-1b：社区 SKILL.md 转碧琪技能格式的纯函数测试。
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {convertSkill} from '../services/skill-install/convert.mjs';
+import {convertSkill} from '../services/mode-architecture/skill-convert.mjs';
 
 test('正常头：保留 name/description/license/metadata，丢掉其余字段并记录', () => {
   const input = [
