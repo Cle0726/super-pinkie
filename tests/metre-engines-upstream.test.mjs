@@ -120,6 +120,34 @@ test('quota used up upstream: the 429 and its reset time go back as they are, wi
   } finally { await down.relay.stop(); }
 });
 
+test('a real network failure (not an upstream error reply) keeps its cause and the right error shape per route (#502 repro)', async () => {
+  // 反例：原来的兜底无论 fetchImpl 抛的是什么路由，统统包成 Anthropic 的错误形状，
+  // 还把 error.cause 里的真实原因（undici 的 ECONNREFUSED / ENOTFOUND 之类）丢了，
+  // 只剩一句含糊的「fetch failed」——Codex / OpenCode 那边收到就解析不出来，报出的还是糊涂的 502。
+  const cause = Object.assign(new Error('other side closed'), {code: 'UND_ERR_SOCKET'});
+  const claudeDown = await relayWith(() => { throw Object.assign(new Error('fetch failed'), {cause}); });
+  try {
+    const res = await claudeDown.post(claudeDown.relay.token, {model: 'gw/claude-opus-4-7', messages: []});
+    assert.equal(res.status, 502);
+    const body = await res.json();
+    assert.equal(body.type, 'error', 'Claude Code path keeps the Anthropic error shape');
+    assert.match(body.error.message, /fetch failed/);
+    assert.match(body.error.message, /UND_ERR_SOCKET/, 'the real cause is not silently dropped');
+    assert.match(body.error.message, /other side closed/);
+  } finally { await claudeDown.relay.stop(); }
+
+  const codexDown = await relayWith(() => { throw Object.assign(new Error('fetch failed'), {cause}); });
+  try {
+    const res = await fetch(codexDown.relay.baseUrl + '/v1/responses', {method: 'POST',
+      headers: {authorization: `Bearer ${codexDown.relay.token}`, 'content-type': 'application/json'}, body: JSON.stringify({model: 'x'})});
+    assert.equal(res.status, 502);
+    const body = await res.json();
+    assert.ok(body.error && !('type' in body && body.type === 'error'), 'Codex path gets the OpenAI error shape, not the Anthropic one');
+    assert.equal(body.error.code, 'api_error');
+    assert.match(body.error.message, /UND_ERR_SOCKET/, 'the real cause reaches the Codex error too');
+  } finally { await codexDown.relay.stop(); }
+});
+
 test('the instance settings point Claude Code at the relay with every model slot and the top effort, and hold no upstream key', () => {
   const dir = path.join(tmp(), PINKIE_FOLDER);
   fs.mkdirSync(dir, {recursive: true});
