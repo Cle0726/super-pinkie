@@ -13,7 +13,7 @@
   const root = document.documentElement;
   const isMetre = () => root.getAttribute('data-laolao-mode') === 'metre';
   const rpc = (method, params = {}, timeout = 15000) => typeof window.__laolaoSidebar?.gwRequest === 'function'
-    ? window.__laolaoSidebar.gwRequest(method, params, timeout) : Promise.reject(new Error('还没连上碧琪'));
+    ? window.__laolaoSidebar.gwRequest(method, params, timeout) : Promise.reject(new Error('还没连上本机服务'));
   const sessionKey = () => {
     try { const key = new URL(location.href).searchParams.get('session') || ''; return /^agent:metre:/.test(key) ? key : ''; }
     catch { return ''; }
@@ -264,7 +264,7 @@
       const back = h('button', 'pk-eng-menu__back', '‹ 换引擎');
       back.onclick = () => openEngineMenu(anchor);
       const box = h('div', 'pk-eng-setup');
-      box.append(h('p', 'pk-eng-setup__text', '同一家可以登好几个账号（比如几个 Pro），一个账号一行，额度用完了换另一个。登录都在无痕窗口里，碧琪不经手账号和密码。'));
+      box.append(h('p', 'pk-eng-setup__text', '同一家可以登好几个账号（比如几个 Pro），一个账号一行，额度用完了换另一个。登录都在无痕窗口里，Metre 不经手账号和密码。'));
       const input = h('input', 'pk-eng-input');
       input.placeholder = '给这个账号起个名字（可以不填），比如 工作号';
       input.maxLength = 40;
@@ -302,7 +302,7 @@
     const rows = (catalog.engines || []).length ? catalog.engines : ENGINE_ORDER.map(id => ({id}));
     const external = rows.map(row => ({id: row.id, name: nameOf(row.id), note: engineNote(engineRow(row.id)), row: engineRow(row.id)}));
     const groups = [
-      {label: '', options: [{id: 'metre', name: 'Metre', note: '默认 · 用碧琪里配好的模型，能派活、能记项目'}]},
+      {label: '', options: [{id: 'metre', name: 'Metre', note: '默认 · 用本机网关里配好的模型，能派活、能记项目'}]},
       {label: '能用', options: catalog.enabled ? external.filter(option => setUp(option.row)) : []},
       {label: catalog.enabled ? '还要设置一下' : '打开外部引擎以后能用', options: catalog.enabled ? external.filter(option => !setUp(option.row)) : external},
     ];
@@ -684,7 +684,7 @@
         return wrap;
       }
       if (step?.type === 'deviceCode') wrap.append(say(`在登录页里输入这串代码：`), h('div', 'pk-eng-code', esc(step.code)));
-      else if (step?.type === 'code') wrap.append(say('在无痕窗口里用你自己的账号登录（不碰你平时浏览器里的登录）。最后页面上会给一串代码，贴到下面（只交给引擎服务，碧琪不存）。'));
+      else if (step?.type === 'code') wrap.append(say('在无痕窗口里用你自己的账号登录（不碰你平时浏览器里的登录）。最后页面上会给一串代码，贴到下面（只交给引擎服务，Metre 不存）。'));
       else wrap.append(say(auth.phase === 'starting' ? '正在准备登录页…' : '在无痕窗口里用你自己的账号登录，登录完这里会自己接上。'));
       const acts = h('div', 'pk-eng-card__acts');
       if (step?.url || auth.url) acts.append(btn('打开登录页', true, async () => { live = await rpc('pinkie.engines.setup', {engine, action: 'open'}, 30000); toast('登录页在浏览器里打开了'); poll(); }));
@@ -746,14 +746,14 @@
         }
       } else if (row.state === 'signin') {
         if (guide.managedSignin && (row.setup?.canAuthenticate !== false || row.registry)) {
-          box.append(say(`用你自己的 ${esc(name)} 账号登录：登录页开在无痕窗口里，不碰你平时浏览器里的登录。碧琪不经手账号和密码。`));
+          box.append(say(`用你自己的 ${esc(name)} 账号登录：登录页开在无痕窗口里，不碰你平时浏览器里的登录。Metre 不经手账号和密码。`));
           acts.append(btn('登录', true, startSignin));
         } else {
           box.append(say(`还没登录。在终端里运行官方的登录命令，按提示用你自己的账号登录（登录页会开在无痕窗口里）${guide.loginHint ? '（' + esc(guide.loginHint) + '）' : ''}：`), commandLine(guide.login));
           acts.append(btn('在终端里登录', true, startSignin), btn('登好了，再查一次', false, () => recheck()));
         }
       } else if (row.state === 'keyonly') {
-        box.append(say(`${esc(name)} 只给填 API 密钥这一种登录方式。碧琪不经手密钥，所以这家在 Metre 里用不了；它以后加了浏览器登录，点「再查一次」。`, 'pk-eng-setup__text--warn'));
+        box.append(say(`${esc(name)} 只给填 API 密钥这一种登录方式。Metre 不经手密钥，所以这家在 Metre 里用不了；它以后加了浏览器登录，点「再查一次」。`, 'pk-eng-setup__text--warn'));
         acts.append(btn('再查一次', false, () => recheck()));
       } else if (row.state === 'ready') {
         box.append(say(`${esc(name)} 可以用了。`));
@@ -1001,7 +1001,7 @@
     banner.replaceChildren();
     if (state.enabling) { banner.append(h('div', 'pk-eng-card pk-eng-card--setup', '<div class="pk-eng-card__head">正在准备外部引擎</div><p>第一次要下载约 170MB 并校验，网慢的话要几分钟。好了会自动接上。</p>')); return; }
     if (catalog && !catalog.enabled && !catalog.running) {
-      const box = h('div', 'pk-eng-card pk-eng-card--setup', `<div class="pk-eng-card__head">外部引擎没打开</div><p>打开以后碧琪才会下载（约 170MB）并在这台电脑上启动引擎服务；关着的时候什么都不下载、不运行。</p>`);
+      const box = h('div', 'pk-eng-card pk-eng-card--setup', `<div class="pk-eng-card__head">外部引擎没打开</div><p>打开以后才会下载（约 170MB）并在这台电脑上启动引擎服务；关着的时候什么都不下载、不运行。</p>`);
       const on = h('button', 'pk-eng-btn pk-eng-btn--primary', '打开外部引擎');
       on.onclick = () => enableEngines();
       box.append(on);
