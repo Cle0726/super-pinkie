@@ -408,6 +408,21 @@ function clearSkillSession(token) {
   return true;
 }
 
+// 复制前整棵目录检查一遍：符号链接一律拒绝整单安装，不让仓库外的文件混进技能。
+function assertNoSymlinks(root) {
+  const stack = [root];
+  while (stack.length) {
+    const dir = stack.pop();
+    for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
+      const full = path.join(dir, entry.name);
+      const stat = fs.lstatSync(full);
+      if (stat.isSymbolicLink()) throw new Error(`技能里有符号链接，不能安装：${path.relative(root, full)}。`);
+      if (stat.isDirectory()) stack.push(full);
+      else if (!stat.isFile()) throw new Error(`技能里有不支持的文件类型，不能安装：${path.relative(root, full)}。`);
+    }
+  }
+}
+
 function skillSubdir(tempDir, subdir) {
   const parts = String(subdir || '').split('/').filter(Boolean);
   if (parts.some(part => part === '.' || part === '..' || /[\\:]/.test(part))) throw new Error('仓库子目录格式无效。');
@@ -608,7 +623,8 @@ export function registerRichRuntime(api, options = {}) {
       const target = path.join(skillsRoot, skill.name);
       if (fs.existsSync(target)) throw new Error(`本机已经装有技能「${skill.name}」，没有覆盖。`);
       const source = skillSubdir(session.tempDir, skill.dir === '.' ? '' : skill.dir);
-      fs.cpSync(source, target, {recursive: true});
+      assertNoSymlinks(source);
+      fs.cpSync(source, target, {recursive: true, dereference: false, filter: entry => !fs.lstatSync(entry).isSymbolicLink()});
       fs.writeFileSync(path.join(target, 'SKILL.md'), skill.text, 'utf8');
       installed.push(skill.name);
     }
