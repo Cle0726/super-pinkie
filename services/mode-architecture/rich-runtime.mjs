@@ -266,7 +266,9 @@ export function connectorConfig(raw, previous = {}) {
     catch { throw new Error('请输入有效的 HTTP/HTTPS 服务地址。'); }
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.hash) throw new Error('请输入有效的 HTTP/HTTPS 服务地址。');
     if (url.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) throw new Error('远程服务请使用 HTTPS。');
-    if (url.search) throw new Error('请把密钥放在请求头，服务地址不要包含查询参数。');
+    if ([...url.searchParams.keys()].some(name => /key|token|secret|auth|password|sig/i.test(name))) {
+      throw new Error('请把密钥放在请求头，服务地址不要包含查询参数。');
+    }
     if (previous.url && new URL(previous.url).href !== url.href) {
       delete next.headers; delete next.auth; delete next.oauth;
     }
