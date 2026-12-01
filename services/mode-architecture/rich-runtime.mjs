@@ -8,6 +8,7 @@ import {promisify} from 'node:util';
 import {getActiveMetreLock} from './metre-lock.mjs';
 import {scanRepo} from './skill-repo-scan.mjs';
 import {convertSkill} from './skill-convert.mjs';
+import {detectMcpServers} from './mcp-detect.mjs';
 
 const exec = promisify(execFile);
 const digest = value => createHash('sha256').update(String(value)).digest('hex');
@@ -524,14 +525,18 @@ export function registerRichRuntime(api, options = {}) {
   }});
 
   method('pinkie.connectors.list', 'operator.admin', () => ({catalog: CONNECTOR_CATALOG, servers: Object.entries(config()?.mcp?.servers || {}).map(([name, cfg]) => publicConnector(name, cfg))}));
-  method('pinkie.connectors.save', 'operator.admin', async params => {
-    if (!NAME.test(String(params.name || ''))) throw new Error('名称请用 1–64 个字母、数字、短横线或下划线。');
-    const result = await api.runtime.config.mutateConfigFile({base: 'source', afterWrite: {mode: 'auto'}, mutate(draft) {
+  // K7-2f：连接器保存只有这一份实现，网关方法与技能安装确认都走它。
+  const saveConnector = async (name, config, replace = false) => {
+    if (!NAME.test(String(name || ''))) throw new Error('名称请用 1–64 个字母、数字、短横线或下划线。');
+    return api.runtime.config.mutateConfigFile({base: 'source', afterWrite: {mode: 'auto'}, mutate(draft) {
       draft.mcp ||= {}; draft.mcp.servers ||= {};
-      const old = draft.mcp.servers[params.name];
-      if (old && !params.replace) throw new Error('同名连接器已经存在，请编辑它或换一个名称。');
-      draft.mcp.servers[params.name] = resolveConnectorLaunch(connectorConfig(params.config, old), options.connectorLaunchOptions);
+      const old = draft.mcp.servers[name];
+      if (old && !replace) throw new Error('同名连接器已经存在，请编辑它或换一个名称。');
+      draft.mcp.servers[name] = resolveConnectorLaunch(connectorConfig(config, old), options.connectorLaunchOptions);
     }});
+  };
+  method('pinkie.connectors.save', 'operator.admin', async params => {
+    const result = await saveConnector(params.name, params.config, params.replace);
     return {ok: true, followUp: result.followUp, message: '已保存。新对话会使用这项连接。'};
   });
   method('pinkie.connectors.toggle', 'operator.admin', async params => {
@@ -595,17 +600,18 @@ export function registerRichRuntime(api, options = {}) {
         const converted = convertSkill(text, skill.dir === '.' ? fallback : path.posix.basename(skill.dir));
         return {...converted, dir: skill.dir, skillMdPath: skill.skillMdPath};
       });
+      const detected = detectMcpServers(root);
       const token = randomUUID();
       const timer = setTimeout(() => clearSkillSession(token), SKILL_INSTALL_TTL);
       timer.unref?.();
-      skillInstallSessions.set(token, {tempDir, skills, createdAt: Date.now(), timer});
-      return {token, files: scanned.files, skills, warnings: scanned.warnings};
+      skillInstallSessions.set(token, {tempDir, skills, mcp: detected.servers, createdAt: Date.now(), timer});
+      return {token, files: scanned.files, skills, mcp: detected.servers, warnings: scanned.warnings, mcpWarnings: detected.warnings};
     } catch (error) {
       try { fs.rmSync(tempDir, {recursive: true, force: true}); } catch {}
       throw error;
     }
   });
-  method('pinkie.skills.installConfirm', 'operator.admin', params => {
+  method('pinkie.skills.installConfirm', 'operator.admin', async params => {
     const token = String(params.token || '');
     const session = skillInstallSessions.get(token);
     if (!session) throw new Error('预览已过期或没有找到，请重新预览。');
@@ -630,8 +636,18 @@ export function registerRichRuntime(api, options = {}) {
       fs.writeFileSync(path.join(target, 'SKILL.md'), skill.text, 'utf8');
       installed.push(skill.name);
     }
+    const mcpInstalled = [];
+    if (params.mcp !== undefined) {
+      if (!Array.isArray(params.mcp)) throw new Error('要安装的 MCP 服务格式无效。');
+      for (const name of params.mcp) {
+        const server = (session.mcp || []).find(item => item.name === name);
+        if (!server) throw new Error(`没有找到预览中的 MCP 服务「${name}」，请重新预览。`);
+        await saveConnector(server.name, server.config);
+        mcpInstalled.push(server.name);
+      }
+    }
     clearSkillSession(token);
-    return {ok: true, installed};
+    return {ok: true, installed, ...(params.mcp !== undefined ? {mcpInstalled} : {})};
   });
   method('pinkie.skills.installCancel', 'operator.admin', params => {
     if (!clearSkillSession(String(params.token || ''))) throw new Error('预览已过期或没有找到，无需取消。');
