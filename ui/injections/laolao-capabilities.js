@@ -375,7 +375,7 @@
       const s = status(sheet);
       const actions = node('div', 'pk-cap__actions');
       const item = catalog.find((c) => c.id === recipe.id);
-      let token, folder, url, auth, json;
+      let token, folder, url, auth, json, command, args, env;
       if (recipe.kind === 'token') {
         const body = line(sheet, '访问令牌', '在 GitHub 设置里生成');
         token = input(body, 'password', '', 'ghp_… 或 github_pat_…'); token.autocomplete = 'new-password'; token.classList.add('pk-cap__mono');
@@ -388,8 +388,21 @@
         folder = input(rowEl, 'text', '', '/Users/…/Documents/资料');
         rowEl.append(button('选择…', () => pickFolder(folder), 'small'));
       } else {
-        url = input(line(sheet, '服务地址', '以 https:// 开头'), 'url', '', 'https://example.com/mcp'); url.classList.add('pk-cap__mono');
-        auth = input(line(sheet, '访问令牌', '没有就不填'), 'password', ''); auth.autocomplete = 'new-password'; auth.classList.add('pk-cap__mono');
+        const modeBody = line(sheet, '接入方式');
+        const fields = node('div', 'pk-cap__fields'); sheet.append(fields);
+        const mode = choices(modeBody, [['remote', '远程服务'], ['local', '本地命令']], 'remote', () => paint());
+        function paint() {
+          fields.replaceChildren();
+          if (mode.get() === 'local') {
+            command = input(line(fields, '启动命令'), 'text', '', 'npx'); command.classList.add('pk-cap__mono');
+            args = input(line(fields, '参数', '按空格分开'), 'text', ''); args.classList.add('pk-cap__mono');
+            env = input(line(fields, '环境变量', '一行一个 KEY=VALUE'), 'textarea', ''); env.classList.add('pk-cap__mono'); env.rows = 3;
+          } else {
+            url = input(line(fields, '服务地址', '以 https:// 开头'), 'url', '', 'https://example.com/mcp'); url.classList.add('pk-cap__mono');
+            auth = input(line(fields, '访问令牌', '没有就不填'), 'password', ''); auth.autocomplete = 'new-password'; auth.classList.add('pk-cap__mono');
+          }
+        }
+        paint();
         const more = node('details', 'pk-cap__more'); more.append(node('summary', '', '用一段配置接入（高级）'));
         json = input(more, 'textarea', '', '{"command":"npx","args":["-y","…"]}'); json.classList.add('pk-cap__mono'); json.rows = 4;
         sheet.append(more);
@@ -398,7 +411,20 @@
         let config;
         if (recipe.kind === 'custom') {
           if (json.value.trim()) { try { config = JSON.parse(json.value); } catch { throw new Error('这段配置不是有效的 JSON。'); } }
-          else {
+          else if (command) {
+            const cmd = command.value.trim();
+            if (!cmd) throw new Error('填一下启动命令。');
+            config = {command: cmd, args: args.value.trim() ? args.value.trim().split(/\s+/) : []};
+            const pairs = env.value.split('\n').map((row) => row.trim()).filter(Boolean);
+            if (pairs.length) {
+              config.env = {};
+              for (const pair of pairs) {
+                const i = pair.indexOf('=');
+                if (i < 1) throw new Error('环境变量一行一个，写成 KEY=VALUE。');
+                config.env[pair.slice(0, i).trim()] = pair.slice(i + 1).trim();
+              }
+            }
+          } else {
             if (!/^https?:\/\//.test(url.value.trim())) throw new Error('填一下服务地址。');
             config = {url: url.value.trim(), transport: 'streamable-http'};
             if (auth.value.trim()) config.headers = {Authorization: 'Bearer ' + auth.value.trim()};
@@ -411,7 +437,9 @@
         }
         let host = '';
         try { host = config.url ? new URL(config.url).hostname.split('.').slice(-2, -1)[0] || '' : ''; } catch {}
-        const nameBase = recipe.kind === 'custom' ? (host || 'service').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40) || 'service' : recipe.id;
+        // 本地命令没有域名：用命令名当名字（npx → npx），重名交给 uniqueName 加序号。
+        const stem = host || (config.command ? config.command.replace(/\.(cmd|exe|bat)$/i, '').split(/[\\/]/).pop() : '');
+        const nameBase = recipe.kind === 'custom' ? (stem || 'service').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40) || 'service' : recipe.id;
         const name = uniqueName(nameBase);
         await request('pinkie.connectors.save', {name, config});
         if (token) token.value = ''; if (auth) auth.value = '';
@@ -425,7 +453,7 @@
       actions.append(connect, textButton('取消', () => { sheet.hidden = true; grid.querySelectorAll('.pk-cap__recipe').forEach((b) => b.classList.remove('is-selected')); }));
       sheet.append(actions);
       sheet.hidden = false;
-      (token || folder || url || connect).focus();
+      (token || folder || url || command || connect).focus();
     }
     function serverRow(server) {
       const recipe = recipeOf(server);
