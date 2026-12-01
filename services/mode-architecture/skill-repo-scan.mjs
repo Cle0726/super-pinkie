@@ -127,7 +127,10 @@ export function scanSkillsOnly(rootDir) {
   }
   if (!rootStat.isDirectory()) throw new Error(`不是目录：${rootDir}`);
 
-  const skillDirs = collectSkillDirs(root);
+  // 一个技能目录里再套一个小技能目录时，外层那次扫描已经把内层连同其 SKILL.md 一起算进去了；
+  // 只扫最外层，避免同名条目和文件路径重复出现两次。
+  const allDirs = collectSkillDirs(root);
+  const skillDirs = allDirs.filter(dir => !allDirs.some(other => other !== dir && (other === '.' || dir.startsWith(`${other}/`))));
   const files = [];
   const skills = [];
   const warnings = [];
@@ -140,7 +143,7 @@ export function scanSkillsOnly(rootDir) {
       totalBytes += file.size;
     }
     for (const skill of scanned.skills) {
-      skills.push(dir === '.' ? skill : {...skill, dir: dir === '.' ? skill.dir : skill.dir === '.' ? dir : `${dir}/${skill.dir}`});
+      skills.push(dir === '.' ? skill : {...skill, dir: skill.dir === '.' ? dir : `${dir}/${skill.dir}`});
     }
     warnings.push(...scanned.warnings);
   }
