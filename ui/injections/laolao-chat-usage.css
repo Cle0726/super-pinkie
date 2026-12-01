@@ -1,0 +1,44 @@
+/* laolao-chat-usage.css —— 所有模式对话页用量展示的外观：每条回复底部小字、composer 上方合计胶囊。
+ * 碧琪模式和 Metre 一样静息时淡色；Metre 自己已有 .msg-meta（laolao-metre-chat.css 换皮），这里不碰 Metre，
+ * 只管其他五个模式（html:not([data-laolao-mode="metre"])）。*/
+html:not([data-laolao-mode="metre"]) .pk-chat-usage-line {
+  margin-left: 6px;
+  color: var(--muted, #888);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: .72;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html:not([data-laolao-mode="metre"]) .chat-group:hover .pk-chat-usage-line { opacity: 1; }
+
+html:not([data-laolao-mode="metre"]) .pk-chat-usage-total {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  margin-right: 4px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted, #888);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+html:not([data-laolao-mode="metre"]) .pk-chat-usage-total:hover {
+  border-color: color-mix(in srgb, currentColor 18%, transparent);
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+html:not([data-laolao-mode="metre"]) .pk-chat-usage-total:focus-visible {
+  outline: 2px solid var(--accent, #4a90d9);
+  outline-offset: 1px;
+}
+html[data-pinkie-night]:not(#_n):not([data-laolao-mode="metre"]) .pk-chat-usage-line,
+html[data-pinkie-night]:not(#_n):not([data-laolao-mode="metre"]) .pk-chat-usage-total {
+  color: var(--n-muted, #a99bb0);
+}
