@@ -1,0 +1,4 @@
+[
+  {"file": "ui/injections/laolao-head.fragment.html", "metric": "lines", "add": 1, "reason": "模型名修复（PR #760）：新增共用小工具 laolao-model-name-util.js（common 区域）只能在头片段登记加载（?v=@hash），放在 laolao-dom-watch.js 后面，供 laolao-model-picker.js / laolao-settings-user.js / laolao-deep-think.js 三处复用 joinVersionDigits，功能本身全在新文件里。"},
+  {"file": "ui/injections/regions.json", "metric": "lines", "add": 1, "reason": "模型名修复（PR #760）：laolao-model-name-util.js 登记在已有的 common 区域 files 里一行，没有新区域、新根选择器或跨区域 CSS 放行。"}
+]
