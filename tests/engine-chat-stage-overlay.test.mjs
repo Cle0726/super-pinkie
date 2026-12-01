@@ -10,11 +10,14 @@ import {fileURLToPath} from 'node:url';
 
 const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
 
-test('问题 1：引擎台整块自己垫一层不透明底，像素舞台图不会从 .chat-main 透上来盖住输入框和消息字', () => {
+test('问题 1：文字区（.pk-eng-reply）和底栏（.pk-eng-dock）各自垫不透明底，像素舞台图不会从 .chat-main 透上来盖住输入框和消息字', () => {
   const css = read('laolao-metre-engine.css');
-  const stageRule = css.match(/\.pk-eng-stage\s*\{[^}]*\}/);
-  assert.ok(stageRule, '.pk-eng-stage 规则块应该存在');
-  assert.match(stageRule[0], /background:\s*var\(--metre-bg/, '.pk-eng-stage 必须自带不透明底色，不能让父级（.chat-main）的像素背景透过来');
+  const replyRule = css.match(/\.pk-eng-reply\s*\{[^}]*\}/);
+  const dockRule = css.match(/\.pk-eng-dock\s*\{[^}]*\}/);
+  assert.ok(replyRule, '.pk-eng-reply 规则块应该存在');
+  assert.ok(dockRule, '.pk-eng-dock 规则块应该存在');
+  assert.match(replyRule[0], /background:\s*var\(--metre-bg/, '.pk-eng-reply 必须自带不透明底色，不能让父级（.chat-main）的像素背景透过来盖住消息字');
+  assert.match(dockRule[0], /background:/, '.pk-eng-dock 必须自带不透明底，不能让像素舞台图透上来盖住输入框和底栏按钮');
 });
 
 test('问题 2：引擎台开着时，运行条（和里面挂的记忆芯片）跟引擎台自己的输入框走，不跟已经隐形的原生输入框走', () => {
