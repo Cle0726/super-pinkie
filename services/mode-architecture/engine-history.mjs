@@ -3,6 +3,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {sanitizeHistoryText} from './feedback-sanitize.mjs';
 
+// Old engine records can contain dispatch credentials; fail closed on incomplete prefixes.
+export function visibleEngineUserText(input) {
+  const text = String(input ?? '');
+  if (!text.startsWith('【Metre · 派活说明】')) return text;
+  const end = '这张令牌只在这段对话里有效，不要写进文件或发给别人。';
+  // sanitizeHistoryText applies NFKC to old history (including its comma).
+  const marker = text.includes(end) ? end : end.normalize('NFKC');
+  const at = text.indexOf(marker);
+  return at < 0 ? '' : text.slice(at + marker.length).replace(/^\r?\n\r?\n/, '');
+}
+
 const LIMIT = 256 * 1024;
 const MAX_AGE = 30 * 86400000;
 const encode = rows => rows.map(row => JSON.stringify(row) + '\n').join('');
@@ -13,12 +24,12 @@ export class EngineHistory {
     return path.join(this.root, id, 'history.jsonl');
   }
   read(id) {
-    try { return fs.readFileSync(this.file(id), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)); }
+    try { return fs.readFileSync(this.file(id), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)).map(row => row.kind === 'user' ? {...row, text: visibleEngineUserText(row.text)} : row); }
     catch (error) { if (error.code === 'ENOENT') return []; throw error; }
   }
   append(id, kind, text) {
     if (!['user', 'assistant_final'].includes(kind)) throw new TypeError('invalid message kind');
-    const row = {kind, text: sanitizeHistoryText(text), at: this.now()};
+    const row = {kind, text: sanitizeHistoryText(kind === 'user' ? visibleEngineUserText(text) : text), at: this.now()};
     const file = this.file(id);
     fs.mkdirSync(path.dirname(file), {recursive: true});
     fs.appendFileSync(file, JSON.stringify(row) + '\n', {encoding: 'utf8', mode: 0o600});

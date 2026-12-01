@@ -5,7 +5,7 @@ import path from 'node:path';
 import {ClaudeAdapter} from './adapters/claude.mjs';
 import {CodexAdapter} from './adapters/codex.mjs';
 import {AntigravityAdapter} from './adapters/antigravity.mjs';
-import {EngineHistory} from './engine-history.mjs';
+import {EngineHistory, visibleEngineUserText} from './engine-history.mjs';
 import {createThreadEventStore} from './thread-events.mjs';
 import {sanitizeHistoryText} from './feedback-sanitize.mjs';
 
@@ -186,7 +186,7 @@ export class AdapterRoutes {
     const accountPath = selected.env.CODEX_HOME || selected.env.CLAUDE_CONFIG_DIR;
     const route = {legacy: false, engine: instance.id, provider: selected.provider, accountPath, providerThreadId: null,
       folder: request.folder, model: request.model, level: request.level || 'full-access', plan: request.plan === true,
-      title: sanitizeHistoryText(request.title || request.text || '').split(/\r?\n/)[0].slice(0, 80), status: 'starting', items: [], pending: [], queued: [], turnCount: 0};
+      title: sanitizeHistoryText(visibleEngineUserText(request.title || request.historyText || request.text || '')).split(/\r?\n/)[0].slice(0, 80), status: 'starting', items: [], pending: [], queued: [], turnCount: 0};
     this.routes.set(threadId, route);
     const adapter = this.makeAdapter({env: selected.env}, selected.provider);
     this.live.set(threadId, adapter); this.consume(threadId, adapter);
@@ -249,7 +249,7 @@ export class AdapterRoutes {
     const turnId = crypto.randomUUID();
     const priorItems = route.items || this.history.read(threadId).map((row, index) => ({id: `history-${index}`, kind: row.kind === 'user' ? 'you' : 'reply', text: row.text}));
     this.routes.set(threadId, {turnId, status: 'starting', failure: null, reason: '', pending: [], turnCount: (route.turnCount || 0) + 1,
-      items: [...priorItems, {id: crypto.randomUUID(), kind: 'you', text: String(text)}]});
+      items: [...priorItems, {id: crypto.randomUUID(), kind: 'you', text: visibleEngineUserText(from === 'user' ? historyText : text)}]});
     try {
       let input = String(text);
       if (route.handoffPending) {
