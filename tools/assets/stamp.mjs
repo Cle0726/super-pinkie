@@ -342,19 +342,36 @@ export function stampControlUi(controlUiDir, {root = DEFAULT_ROOT, check = false
         injections.push(m[0]);
       }
     }
+    // bundle.py has just written the authoritative manifest for this package.
+    // Only stamp the hashes of the files it already lists, so the Mac (written
+    // by bundle.py check) and Windows (written here) manifests stay identical.
+    // A file it did not list belongs to the compiled core, not this skin.
+    const previous = fs.existsSync(uiManifestPath)
+      ? JSON.parse(fs.readFileSync(uiManifestPath, 'utf8')) : null;
     const resources = {};
-    const currentFiles = walkFiles(control);
-    const includeIndex = fs.existsSync(path.join(repoRoot, 'ui/control-ui.index.html'))
-      || (fs.existsSync(uiManifestPath) && Boolean(JSON.parse(fs.readFileSync(uiManifestPath, 'utf8'))?.resources?.['index.html']));
-    if (includeIndex && fs.existsSync(indexPath)) {
-      const data = fs.readFileSync(indexPath);
-      resources['index.html'] = {sha256: sha256(data), bytes: data.length};
-    }
-    for (const rel of currentFiles) {
-      if (rel === ASSET_MANIFEST_JS || rel === HEAD_FRAGMENT || isManifestResource(rel) || rel.startsWith('assets/')) {
-        if (rel === UI_MANIFEST_JSON || RUNTIME_DATA.has(rel)) continue;
-        const data = fs.readFileSync(path.join(control, rel));
+    if (previous?.resources && typeof previous.resources === 'object') {
+      for (const rel of Object.keys(previous.resources)) {
+        // bundle.py decides what belongs to the package (it may list a runtime
+        // data file it installed); only its own manifest file is never a resource.
+        if (rel === UI_MANIFEST_JSON) continue;
+        const full = path.join(control, rel);
+        if (!fs.existsSync(full) || fs.statSync(full).isDirectory()) continue;
+        const data = fs.readFileSync(full);
         resources[rel] = {sha256: sha256(data), bytes: data.length};
+      }
+    } else {
+      const includeIndex = fs.existsSync(path.join(repoRoot, 'ui/control-ui.index.html'))
+        || Boolean(previous?.resources?.['index.html']);
+      if (includeIndex && fs.existsSync(indexPath)) {
+        const data = fs.readFileSync(indexPath);
+        resources['index.html'] = {sha256: sha256(data), bytes: data.length};
+      }
+      for (const rel of walkFiles(control)) {
+        if (rel === ASSET_MANIFEST_JS || rel === HEAD_FRAGMENT || isManifestResource(rel) || rel.startsWith('assets/')) {
+          if (rel === UI_MANIFEST_JSON || RUNTIME_DATA.has(rel)) continue;
+          const data = fs.readFileSync(path.join(control, rel));
+          resources[rel] = {sha256: sha256(data), bytes: data.length};
+        }
       }
     }
     const manifestObj = {schema: 1, injections, resources};
