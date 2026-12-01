@@ -651,10 +651,12 @@ test('send failure remains visible in Chinese and keeps the draft for retry', {t
     const area = tab.locator('.pk-eng-stage textarea');
     await area.fill('hello');
     await tab.locator('.pk-eng-send').click();
-    const alert = tab.locator('.pk-eng-card--warn [role="alert"]');
+    const alert = tab.locator('.pk-eng-send-error[role="alert"]');
     await alert.waitFor();
-    assert.equal(await alert.textContent(), '\u53d1\u9001\u5931\u8d25\uff0c\u8bf7\u7a0d\u540e\u91cd\u8bd5\u3002');
+    assert.equal(await alert.textContent(), 'Codex · 本机网关没有启动成功，请重试。');
     assert.equal(await area.inputValue(), 'hello');
+    assert.equal(await tab.locator('.pk-eng-send-error').evaluate(el => el.previousElementSibling.classList.contains('pk-eng-input')), true);
+    assert.equal(await tab.getByText('• 3', {exact: true}).count(), 0);
     await tab.waitForTimeout(700);
     assert.equal(await alert.isVisible(), true, 'polling must not erase the failure');
     assert.equal(await tab.getByText('No orchestration', {exact: false}).count(), 0);
