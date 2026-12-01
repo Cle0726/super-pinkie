@@ -442,6 +442,7 @@ def apply_patch(remove, log):
     else:
         log("✗ 未找到 C.le. 兼容传输层文件"); ok = False
     
+    # apply-context-budget.mjs, apply-image-access.mjs, apply-metre-lock.mjs
     if not remove and not apply_extra_runtime_patches(root, resource_path, node_command, hidden_process_kwargs(), log):
         ok = False
     return ok
