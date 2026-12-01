@@ -5,7 +5,7 @@ import path from 'node:path';
 import {ClaudeAdapter} from './adapters/claude.mjs';
 import {CodexAdapter} from './adapters/codex.mjs';
 import {AntigravityAdapter} from './adapters/antigravity.mjs';
-import {EngineHistory} from './engine-history.mjs';
+import {EngineHistory, visibleEngineUserText} from './engine-history.mjs';
 import {createThreadEventStore} from './thread-events.mjs';
 import {sanitizeHistoryText} from './feedback-sanitize.mjs';
 
@@ -249,7 +249,7 @@ export class AdapterRoutes {
     const turnId = crypto.randomUUID();
     const priorItems = route.items || this.history.read(threadId).map((row, index) => ({id: `history-${index}`, kind: row.kind === 'user' ? 'you' : 'reply', text: row.text}));
     this.routes.set(threadId, {turnId, status: 'starting', failure: null, reason: '', pending: [], turnCount: (route.turnCount || 0) + 1,
-      items: [...priorItems, {id: crypto.randomUUID(), kind: 'you', text: String(text)}]});
+      items: [...priorItems, {id: crypto.randomUUID(), kind: 'you', text: visibleEngineUserText(from === 'user' ? historyText : text)}]});
     try {
       let input = String(text);
       if (route.handoffPending) {

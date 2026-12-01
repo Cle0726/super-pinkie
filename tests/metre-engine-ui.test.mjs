@@ -110,6 +110,34 @@ function scene() {
   };
 }
 
+test('失败卡片将原文收进详情，状态立即结束', {timeout: 40_000}, async t => {
+  const browser = await sharedPage(t);
+  if (!browser) return;
+  try {
+    const tab = await browser.newPage({viewport: {width: 820, height: 900}});
+    const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body><div class="chat-main" style="position:relative;width:100%;height:800px"><div class="chat-thread"></div><div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
+    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.goto('http://127.0.0.1:30117/chat?session=agent%3Ametre%3Aa');
+    const view = scene();
+    view.summary.status = 'failed';
+    view.summary.pending = [];
+    view.summary.items = [{id:'u', kind:'you', text:'你好'}, {id:'e', kind:'error', text:'模型那头没接通，换个模型或稍后再试。', detail:'unexpected status 502 Bad Gateway'}];
+    await tab.evaluate(value => {
+      window.__laolaoToast = () => {};
+      window.__laolaoSidebar = {gwRequest: async method => method === 'pinkie.engines.session' ? value : {enabled:true, running:true, levels:[], engines:[]}};
+    }, view);
+    await tab.addScriptTag({content: js});
+    await tab.locator('.pk-eng-row--error').waitFor();
+    assert.equal(await tab.locator('.pk-eng-row--you').innerText(), '你好');
+    assert.match(await tab.locator('.pk-eng-card--warn').innerText(), /模型那头没接通/);
+    assert.equal(await tab.locator('.pk-eng-detail summary').innerText(), '详情');
+    assert.equal(await tab.locator('.pk-eng-detail p').isVisible(), false);
+    await tab.locator('.pk-eng-detail summary').click();
+    assert.match(await tab.locator('.pk-eng-detail p').innerText(), /502 Bad Gateway/);
+    assert.equal(await tab.locator('.pk-eng-live .cle-status b').innerText(), '没奏成');
+  } finally { await browser.close(); }
+});
+
 test('in a browser: chip in the composer, stage rows, escaped text, and the approve button sends the decision', {timeout: 40_000}, async t => {
   const browser = await sharedPage(t);
   if (!browser) return;
