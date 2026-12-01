@@ -160,3 +160,41 @@ test('技能目录自己超 50 MB 时，报错说的是技能而不是整个仓�
     return true;
   });
 });
+
+test('真实 clone 路径：clone 之后按顺序跑 sparse-checkout（clone 注入时也不能跳过）', async t => {
+  const root = tmpRoot(t);
+  const calls = [];
+  // 注入 clone：它只负责「把仓库放到 tempDir」。稀疏检出仍应照常跑，否则注入克隆就等于没验证真实流程。
+  const h = harness(root, {
+    clone: async args => {
+      calls.push({kind: 'clone', args});
+      const target = args[args.length - 1];
+      fs.mkdirSync(path.join(target, 'pkg', 'my-skill'), {recursive: true});
+      fs.writeFileSync(path.join(target, 'pkg', 'my-skill', 'SKILL.md'), '---\nname: my-skill\ndescription: d\n---\n');
+      fs.writeFileSync(path.join(target, 'pkg', 'my-skill', 'run.sh'), '#!/bin/sh\n');
+    },
+    git: async args => { calls.push({kind: 'git', args}); },
+  });
+  const preview = await h.call('pinkie.skills.installPreview', {url: 'https://github.com/owner/repo'});
+  assert.equal(preview.ok, true, preview.error?.message);
+  assert.equal(preview.value.skills.length, 1);
+  assert.equal(preview.value.skills[0].name, 'my-skill');
+  // 必须真的跑过 sparse-checkout，而不是注入 clone 后直接跳过
+  const sparseCalls = calls.filter(c => c.kind === 'git' && c.args.includes('sparse-checkout'));
+  assert.ok(sparseCalls.length >= 1, `clone 之后应该跑 sparse-checkout，实际调用：${JSON.stringify(calls)}`);
+});
+
+test('稀疏检出失败时不会伪装成「仓库下载失败」', async t => {
+  const root = tmpRoot(t);
+  const h = harness(root, {
+    clone: async args => {
+      const target = args[args.length - 1];
+      fs.mkdirSync(path.join(target, 'pkg', 's'), {recursive: true});
+      fs.writeFileSync(path.join(target, 'pkg', 's', 'SKILL.md'), '---\nname: s\ndescription: d\n---\n');
+    },
+    git: async () => { throw new Error('fatal: sparse-checkout failed'); },
+  });
+  const preview = await h.call('pinkie.skills.installPreview', {url: 'https://github.com/owner/repo'});
+  assert.equal(preview.ok, false);
+  assert.doesNotMatch(preview.error.message, /仓库下载失败/, `不该把稀疏检出失败说成下载失败：${preview.error.message}`);
+});
