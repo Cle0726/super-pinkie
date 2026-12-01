@@ -283,7 +283,7 @@
     const header = isMetre() && root.getAttribute('data-laolao-startup-home') !== '1' ? document.querySelector('.dashboard-header') : null;
     // 选了外部引擎时（laolao-metre-engine.js）：侧栏这一行还是外层 Metre 会话，未必起过名；引擎线自己的标题更准，优先用它（11-30 用户走查）。
     const engineTitle = header && root.getAttribute('data-pk-engine') === 'on' ? (root.dataset.pkEngineTitle || '').trim() : '';
-    const sideName = header ? ([...document.querySelectorAll('aside.sidebar .sidebar-recent-session--active .sidebar-recent-session__name')].find((node) => node.getClientRects().length)?.textContent || '').trim() : '';
+    const onUsage = /^\/usage(?:\/|$)/.test(window.location.pathname), sideName = header ? (onUsage ? '用量' : ([...document.querySelectorAll('aside.sidebar .sidebar-recent-session--active .sidebar-recent-session__name')].find((node) => node.getClientRects().length)?.textContent || '').trim()) : '';
     const name = engineTitle || sideName;
     if (!name) { if (titleEl?.isConnected) titleEl.remove(); return; }
     if (!titleEl) { titleEl = document.createElement('span'); titleEl.className = 'pk-metre-title'; }

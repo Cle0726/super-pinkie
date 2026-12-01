@@ -933,7 +933,7 @@
         const name = summary?.thread?.engineName || '引擎';
         const said = item.failureClass === 'usage_limit' ? `${name} 的额度用完了` + (item.resetAt ? `，${when(item.resetAt)} 恢复。这期间可以换一个引擎，或者回到 Metre 自己做。` : '。')
           : /^还没登录/.test(item.text) ? `${name} 还没登录（或者登录过期了）。点「去登录」，用你自己的账号登录，登录好了再说一遍。` : item.text;
-        const card = h('div', 'pk-eng-card pk-eng-card--warn', `<div class="pk-eng-card__head">没奏成</div><p>${esc(said)}</p>${item.detail && item.detail !== said ? `<details class="pk-eng-detail"><summary>引擎的原话</summary><p>${esc(item.detail)}</p></details>` : ''}`);
+        const card = h('div', 'pk-eng-card pk-eng-card--warn', `<div class="pk-eng-card__head">没奏成</div><p>${esc(said)}</p>${item.detail && item.detail !== said ? `<details class="pk-eng-detail"><summary>详情</summary><p>${esc(item.detail)}</p></details>` : ''}`);
         if (/^还没登录/.test(item.text) && summary?.thread?.engine) {
           const login = h('button', 'pk-eng-btn pk-eng-btn--primary', '去登录');
           login.onclick = () => { paintSetup(summary.thread.engine); stage.querySelector('.pk-eng-scroll').scrollTop = 0; };

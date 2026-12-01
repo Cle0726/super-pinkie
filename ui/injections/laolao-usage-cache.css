@@ -11,3 +11,5 @@ html[data-laolao-mode="metre"][data-pinkie-night] .pk-cache { --cache-bg:#232321
 .pk-cache__numbers, .pk-cache__note, .pk-cache__empty { color:var(--cache-muted); font-size:13px; line-height:1.5; margin:6px 0; }
 .pk-cache__bar { height:8px; background:var(--cache-miss); border-radius:8px; overflow:hidden; margin-top:8px; }
 .pk-cache__fill { display:block; height:100%; background:var(--cache-hit); }
+openclaw-usage-page .pk-usage-no-cache .usage-summary-value { color: var(--muted, #888); }
+openclaw-usage-page .usage-summary-card--throughput { background: var(--card, transparent); }
