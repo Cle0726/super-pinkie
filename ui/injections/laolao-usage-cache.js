@@ -62,11 +62,13 @@ function aggregateCacheMetrics(models = []) {
       card.classList.toggle('pk-usage-no-cache', title.includes('缓存命中率') && value?.textContent.trim() === '—');
     }
     if (typeof document.createTreeWalker !== 'function') return;
-    const walker = document.createTreeWalker(page, 4);
-    while (walker.nextNode()) {
-      const node = walker.currentNode;
-      const translated = node.data.replace(/\b90d\b/g, '90 天').replace(/\b1y\b/g, '1 年').replace(/\btok\/min\b/g, '词元/分钟');
-      if (translated !== node.data) node.data = translated;
+    for (const root of [page, document.querySelector('.dashboard-header')].filter(Boolean)) {
+      const walker = document.createTreeWalker(root, 4);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const translated = node.data.replace(/API 使用情况和成本/g, '接口用量和费用').replace(/\b90d\b/g, '90 天').replace(/\b1y\b/g, '1 年').replace(/\btok\/min\b/g, '词元/分钟');
+        if (translated !== node.data) node.data = translated;
+      }
     }
   }
   function element(tag, className, text) {
