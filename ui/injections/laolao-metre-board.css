@@ -488,8 +488,8 @@ html:has(.pk-metre-board.is-resizing) { cursor: col-resize; }
   .pk-metre-board__btn { padding: 0 10px; }
   .pk-mb-score { --mb-part: 96px; --mb-meta: 64px; }
 }
-/* 浮层（窄窗口）：盖住对话区，但停在输入框上方，底边圆角和一道线把它和输入框分开。 */
-.pk-metre-board.is-overlay { border-bottom: 1px solid var(--metre-line, #E8E6DC); border-radius: 0 0 14px 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
+/* 浮层（窄窗口）：盖住对话区，但停在输入框上方，底边圆角和一道线把它和输入框分开。顶部也让出顶栏（和原生抽屉覆盖规则同一个 --shell-topbar-height）：否则浮层盖住汉堡按钮，点 ☰ 要等某次重排让浮层短暂让开才碰巧点中，像「等 2-3 秒」。 */
+.pk-metre-board.is-overlay { top: var(--shell-topbar-height, 44px); border-bottom: 1px solid var(--metre-line, #E8E6DC); border-radius: 0 0 14px 14px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
 /* 停靠时面板窄：子会话总谱不再横向滚动（状态标签会被挤到看不见的地方），声部名和状态列收窄，时长藏起来。 */
 @container metre-board (max-width: 720px) {
   .pk-mb-scroll-x > .pk-mb-score { min-width: 0; --mb-part: 104px; --mb-meta: 74px; }
