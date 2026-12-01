@@ -77,7 +77,7 @@ test(`「此刻」不重复「等你」卡标题上的数字（${engine}）`, {t
     });
     await loadScripts(tab);
     await tab.evaluate(() => window.__pinkieMetreBoard.open());
-    await tab.waitForFunction(() => document.getElementById('pk-metre-board-pending')?.dataset.metreState === 'live' && document.querySelector('[data-metre-stat=state]')?.textContent === '??');
+    await tab.waitForFunction(() => document.getElementById('pk-metre-board-pending')?.dataset.metreState === 'live' && document.querySelector('[data-metre-stat=state]')?.textContent === '\u7b49\u4f60');
     const stateText = await tab.evaluate(() => document.querySelector('[data-metre-stat="state"]').textContent);
     assert.equal(stateText, '等你', '此刻只说状态词，数字留给等你卡');
     const badgeText = await tab.evaluate(() => document.querySelector('#pk-metre-board-pending .pk-mb-count')?.textContent);
