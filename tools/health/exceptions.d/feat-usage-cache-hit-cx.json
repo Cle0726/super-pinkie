@@ -1,0 +1,4 @@
+[
+  {"file":"ui/injections/laolao-head.fragment.html","metric":"lines","add":2,"reason":"注册缓存用量脚本和样式"},
+  {"file":"ui/injections/regions.json","metric":"lines","add":2,"reason":"登记缓存用量组件"}
+]
