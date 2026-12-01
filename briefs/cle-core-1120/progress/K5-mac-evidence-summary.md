@@ -52,3 +52,58 @@ plist.ai.openclaw.gateway=0
 ## 5. 敏感信息
 
 快照里只有假 provider key 的 `apiKeySha`（合成数据），没有网关令牌，也没有真实凭据。
+
+---
+
+# 2026-12-01 · `cle-core-v2026.7.1-2-c.4` 实测证据摘要（[mk7-evidence]）
+
+上文 2026-11-27 的 `c.3` 记录（§1–§5）原样保留。本节追加 2026-12-01 在**真实正式版 `v2.5.54` ↔ 真实 `c.4` 新包**上的 K5-1 Mac 隔离升级/回退实测。原始证据 `/Users/Admin/pinkie-mac/reports/mk7-c4-evidence/`，隔离根 `/Users/Admin/pinkie-mac/k5-baseline/k5-run-c4`（已清理），时间 12:10–12:12 -08:00。
+
+## 6. 包身份（`old-build-info.json` / `new-build-info.json` 原文）
+
+| 项 | 旧包 | 新包 |
+|---|---|---|
+| 来源 | GitHub Release 正式版 `v2.5.54` | `super-pinkie main@c3028133`（#782 合入后）`PINKIE_CORE=cle` + `cle-core-v2026.7.1-2-c.4` 本地构建 |
+| guard / channel | `true` / `release` | `false` / `dev` |
+| version / commit | `2.5.54` / `ca183547e6ba8b223cf89b6df1b8bc28289e1f8b` | `2.5.54` / `c30281334da0cc8c4ee5c4678ab1f72232531a81` |
+| core 字段 | 无 | `core=cle`、`coreVersion=2026.7.1-2-c.4`、`coreSha256=638814fedd23b4bbabf4210a4cd2cf62c61dc692aeae0e26627b3f17a43c57a8` |
+| 其它 | zip sha256 `b207107d882a13bd6d035124ab2e2c7bb5570ef60dbee8cfbd5c38204dff9685`（本机复核一致） | c.4 tgz sha256 与 `core-manifest.json` 一致 |
+
+**首次实测 `core=cle` 放行**：`install-cle.sh --yes`、`restore.sh --yes` 均未设 `CLE_EXPECT_CHANNEL`，各一次通过（`install.log`：「有 core 字段要 core=cle；老包要 channel=cle」）。
+
+## 7. 构建与安装记录
+
+- `build-c4-mac.log`：`manifest.mjs install` 末行 `{"core":"cle","version":"2026.7.1-2-c.4","node":"24.20.0","sha256":"638814…c57a8",…}`；23 条 `migrated … skipped`（22 补丁 + `apply-pinkie-managed-skills.mjs`）；`apply-computer-v2.mjs` 因运行时无对应 chunk 打印 error/warning 后跳过；`shared UI install/check OK: 287 entries, 1777 resources`；`Mac mode plugin fresh-install import OK`；`{"stamped":17}`；`codesign` 重新签名通过。
+- `backup.log`：备份 `backups/20261201-121039`，manifest `version=2.5.54`、`channel=release`、`commit=ca183547…`，5 个 plist 均为 0。
+- `install.log`：装 `staging/超級碧琪.app`；旧 App 改名 `超級碧琪.app.cle-replaced-20261201-121111`；`codesign --verify --deep` 通过。
+- `restore.log`：升级装 App 挪到 `after-install/20261201-121149/app`；`cle-replaced` 那份改名回 `超級碧琪.app`；5 个 plist 均「跳过」。
+- `install-plugins.log`：升级前「CLE Kk 模式…已安装」，升级后「C.le. 模式…已安装」——K4 显示名切换实证。
+
+## 8. 三次快照与网关读出
+
+- `snap/{before,after,restored}-gw.json`：三份 md5 同为 `fa524f9671db4d77818f617866be313f`，`cmp` 逐字节一致。8 项：聊天 k5a/k5b 各 6 条；模型 `k5fake`（2 模型 + 默认 `k5fake/k5-model-a`）；连接器 `k5-http`/`k5-local`；技能 `k5-extra`/`k5-probe`；3 个 pinkie 插件；`usage-ok=true`。
+- `snap/*.json` 的 `fields`：三阶段完全相同（程序比对 `True`）。
+- `snap/*.json` 的 `files`（sha256）：
+
+| 类别 | 文件数 | 三阶段 |
+|---|---|---|
+| 1-聊天 | 3 | 全同 |
+| 2-设置 | 2 | 全同 |
+| 3-记忆 | 7 | 全同 |
+| 5-技能 | 2 | 全同 |
+| 4-模型、6-连接器 | 各 1（同为 `home/.openclaw/openclaw.json`） | 升级后 = 回退后（`c5b5fbef…`）；升级前 `b96e8f88…` |
+
+- `after.json` vs `restored.json`：6 类文件全部 100% 逐字节一致。
+- **唯一差异归因**：`openclaw.json` 由新包 `mode-architecture/setup.py` 重写，`b96e8f88…` → `c5b5fbef…`。用同一份种子配置分别重跑 v2.5.54 包内与 c3028133 仓库的 4 个 `setup.py`，归一化后只差：新增 `session.reset={"mode":"idle"}`、`plugins.allow`/`skills.load.paths` 里 `pinkie-project-scope` 前置。`roles` agent 与 `midTurnPrecheck`/`postIndexSync` 在 v2.5.54 里本来就有（重跑复现），早前归因于这两项的说法已更正。用户 `models`/`agents.defaults.model`/`mcp.servers`/`gateway`/`logging.file` 零丢失，语义字段与网关读出三阶段全同。`compare-*.log` 各记 2 处 fail 是同一文件被两个类别各记一次，属可解释的架构默认字段新增。
+
+## 9. 隔离与零主机泄漏
+
+- 三次网关均在 `sandbox-exec` 下首次拉起（无「改用无 sandbox 重试」记录），`deny file-write*` 覆盖 `/tmp/openclaw`、`~/.openclaw`、`~/Library/Application Support/SuperPinkie`、`~/Library/LaunchAgents`、`/Applications`、`/Library/LaunchAgents`。端口 64786（≠18789）。
+- 网关日志三次都写 `<隔离根>/logs/openclaw-gateway.log`（95,472 字节）。
+- 宿主复查：`/tmp/openclaw/openclaw-2026-12-01.log` 中 `k5-run-c4` 与 `k5-baseline` 命中均为 **0**；`/Applications/超級碧琪.app`、`~/Library/LaunchAgents`、`~/.openclaw/openclaw.json` 的 mtime 均早于 12:10–12:12 运行窗口，零写入。
+- `真实路径零写入=fail` 的诚实说明：归档里没有 `real-paths.diff` 原文（隔离根已清理）。指纹变化来自本机生产网关（PID 73016，00:28:55 起监听 18789）及其 freeze-watch 对 `/tmp/openclaw`、`~/.openclaw/freeze-watch`、`~/.openclaw/logs/laolao-stats-sync.log`、`~/.openclaw/state/openclaw.sqlite-wal` 的常规写入，不是隔离进程写入。
+
+## 10. 结论与边界
+
+- **K5-1 Mac 升级 / 回退通过**：真实 `v2.5.54` → 真实 `c.4` → 回退 `v2.5.54`，6 类用户数据与网关读出三阶段一致；`core=cle` 放行规则首次实测生效。
+- 仅 K5 第 1 步；未发版、未打 tag、未推更新；K5 第 2、3 步与 K6 等用户点头；真机 launchd、Windows 未测。
