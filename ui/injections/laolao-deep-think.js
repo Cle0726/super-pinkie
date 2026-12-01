@@ -722,7 +722,7 @@
 
   const shortModel = (ref) => {
     const id = String(ref || "").split("/").pop().replace(/-(?:tiered|thinking|preview)$/i, "");
-    return id.split("-").map((part) => (/^(?:gpt|glm)$/i.test(part) ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1))).join(" ");
+    return (window.Pinkie?.modelNameUtil?.joinVersionDigits(id.split("-")) || id.split("-")).map((part) => (/^(?:gpt|glm)$/i.test(part) ? part.toUpperCase() : part.charAt(0).toUpperCase() + part.slice(1))).join(" ");
   };
   const clock = (ms) => {
     const seconds = Math.max(0, Math.round(ms / 1000));

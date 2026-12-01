@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chatModelIds, createModelSynchronizer, newModelEntries, recognizedModelId, registerModelSync} from '../services/mode-architecture/model-sync.mjs';
+import {repairModelName} from '../services/mode-architecture/model-setup.mjs';
 
 test('only chat IDs enter the model catalog, with duplicates removed', () => {
   assert.deepEqual(chatModelIds({data: [
@@ -526,4 +527,25 @@ test('sync respects explicit contextWindow and reasoning=false overrides in pink
   assert.equal(writes, 0);
   assert.equal(config.models.providers.fixture.models[0].reasoning, false);
   assert.equal(config.models.providers.fixture.models[0].contextWindow, 256000);
+});
+
+// 11-30 协调者：外部引擎「用哪个模型」列表把 id 直接转成名字，版本号的点丢了
+// （「Claude Opus 5 5」应是 5.5）。版本号的两个数字段之间的 - 要变回点。
+test('generated names keep the version dot instead of splitting it into two words', () => {
+  assert.equal(newModelEntries([], ['claude-opus-5-5'])[0].name, 'Claude Opus 5.5');
+  assert.equal(newModelEntries([], ['claude-opus-5-5-high'])[0].name, 'Claude Opus 5.5 High');
+  assert.equal(newModelEntries([], ['claude-opus-4-7'])[0].name, 'Claude Opus 4.7');
+  assert.equal(newModelEntries([], ['claude-sonnet-4-6-thinking'])[0].name, 'Claude Sonnet 4.6 Thinking');
+  // A long numeric tail (a date, not a two-part version) must not be merged.
+  assert.equal(newModelEntries([], ['claude-opus-4-20250514'])[0].name, 'Claude Opus 4 20250514');
+});
+
+// 11-30 协调者：模型名乱码「DeepSeek V4.1 Flash Â· WB」——UTF-8 的「·」被按 Latin-1 解码存坏了。
+// 新存的名字不会再坏；已经存坏的名字在读出来显示时顺手修回。
+test('repairModelName fixes a mojibake middle dot without touching a normal name', () => {
+  assert.equal(repairModelName('DeepSeek V4.1 Flash Â· WB'), 'DeepSeek V4.1 Flash · WB');
+  assert.equal(repairModelName('DeepSeek V4.1 Flash · WB'), 'DeepSeek V4.1 Flash · WB');
+  assert.equal(repairModelName('Claude Opus 5.5'), 'Claude Opus 5.5');
+  assert.equal(repairModelName(undefined), undefined);
+  assert.equal(repairModelName(42), 42);
 });
