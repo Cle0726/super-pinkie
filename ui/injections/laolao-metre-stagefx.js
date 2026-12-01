@@ -173,8 +173,10 @@
     document.querySelectorAll('.pk-metre-fly').forEach((n) => n.remove());
     clearTimeout(line._pkSung);
     const layer = document.createElement('div');
-    layer.className = 'pk-metre-fly'; layer.setAttribute('aria-hidden', 'true');
-    document.body.append(layer);
+    layer.className = 'pk-metre-fly'; layer.setAttribute('aria-hidden', 'true'); layer.style.zIndex = '0';
+    // Keep the animation in the app's stacking context: the drawer is above it,
+    // and the board is a separate body-level overlay.
+    (document.querySelector('openclaw-app') || document.body).append(layer);
     line.classList.add('is-sung'); line.style.visibility = 'hidden';
     const STEP = 6, step = Math.min(S32, 900 / Math.max(1, words.length)), fallStart = words.length * 30 + 280;
     let total = 0;
