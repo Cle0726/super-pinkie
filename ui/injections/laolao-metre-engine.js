@@ -219,7 +219,7 @@
     if (!key) return;
     const node = h('div', 'pk-eng-menu');
     node.setAttribute('role', 'menu');
-    node.innerHTML = '<div class="pk-eng-menu__head"><span class="pk-eng-menu__title">Engine</span><span class="pk-eng-menu__sub">这段对话交给谁来做</span></div><div class="pk-eng-menu__body"><div class="pk-eng-menu__wait">正在读引擎状态…</div></div>';
+    node.innerHTML = `<div class="pk-eng-menu__head"><span class="pk-eng-menu__title">Engine</span>${step === 'engines' ? '' : '<span class="pk-eng-menu__sub"></span>'}</div><div class="pk-eng-menu__body"><div class="pk-eng-menu__wait">正在读引擎状态…</div></div>`;
     place(anchor, node);
     const [catalog, castView] = await Promise.all([loadCatalog(false), rpc('pinkie.engines.players', {}, 10000).catch(() => null)]);
     if (castView) state.cast = castView;
@@ -264,9 +264,8 @@
       const back = h('button', 'pk-eng-menu__back', '‹ 换引擎');
       back.onclick = () => openEngineMenu(anchor);
       const box = h('div', 'pk-eng-setup');
-      box.append(h('p', 'pk-eng-setup__text', '同一家可以登好几个账号（比如几个 Pro），一个账号一行，额度用完了换另一个。登录都在无痕窗口里，Metre 不经手账号和密码。'));
       const input = h('input', 'pk-eng-input');
-      input.placeholder = '给这个账号起个名字（可以不填），比如 工作号';
+      input.placeholder = '账号名（选填）';
       input.maxLength = 40;
       box.append(input);
       const acts = h('div', 'pk-eng-card__acts');
@@ -285,13 +284,13 @@
         };
         acts.append(add);
       }
-      box.append(acts, h('p', 'pk-eng-setup__note', '别的几家用这台电脑上同一份登录，开多个也是同一个账号，所以不在这里。'));
+      box.append(acts);
       body.append(back, box);
       position(anchor, node);
       return;
     }
     if (!catalog.enabled) {
-      const off = h('div', 'pk-eng-menu__off', '<span>外部引擎没打开。打开后才会下载（约 170MB）和启动，只在这台电脑上跑。</span>');
+      const off = h('div', 'pk-eng-menu__off', '<span>外部引擎未开启</span>');
       const on = h('button', 'pk-eng-btn pk-eng-btn--primary', '打开外部引擎');
       on.onclick = () => { closeMenu(); enableEngines(); };
       off.append(on);
@@ -302,7 +301,7 @@
     const rows = (catalog.engines || []).length ? catalog.engines : ENGINE_ORDER.map(id => ({id}));
     const external = rows.map(row => ({id: row.id, name: nameOf(row.id), note: engineNote(engineRow(row.id)), row: engineRow(row.id)}));
     const groups = [
-      {label: '', options: [{id: 'metre', name: 'Metre', note: '默认 · 用本机网关里配好的模型，能派活、能记项目'}]},
+      {label: '', options: [{id: 'metre', name: 'Metre', note: '默认'}]},
       {label: '能用', options: catalog.enabled ? external.filter(option => setUp(option.row)) : []},
       {label: catalog.enabled ? '还要设置一下' : '打开外部引擎以后能用', options: catalog.enabled ? external.filter(option => !setUp(option.row)) : external},
     ];
@@ -329,17 +328,17 @@
       }
     }
     if (catalog.enabled && pref().engine && pref().engine !== 'metre' && pref().model) {
-      const keep = h('button', 'pk-eng-menu__item pk-eng-menu__item--add', '<span class="pk-eng-menu__name">＋ 把现在这一套记成乐手</span><span class="pk-eng-menu__note">引擎、模型、放手程度</span>');
+      const keep = h('button', 'pk-eng-menu__item pk-eng-menu__item--add', '<span class="pk-eng-menu__name">＋ 把现在这一套记成乐手</span>');
       keep.onclick = () => openEngineMenu(anchor, 'player');
       body.append(keep);
     }
     if (catalog.enabled && (catalog.accountEngines || []).length) {
-      const more = h('button', 'pk-eng-menu__item pk-eng-menu__item--add', '<span class="pk-eng-menu__name">＋ 再加一个账号</span><span class="pk-eng-menu__note">Claude、Codex、Antigravity、Cursor</span>');
+      const more = h('button', 'pk-eng-menu__item pk-eng-menu__item--add', '<span class="pk-eng-menu__name">＋ 再加一个账号</span>');
       more.onclick = () => openEngineMenu(anchor, 'account');
       body.append(more);
     }
     if (catalog.enabled) {
-      const registry = h('button', 'pk-eng-menu__item pk-eng-menu__item--add', '<span class="pk-eng-menu__name">＋ 更多引擎</span><span class="pk-eng-menu__note">从公开的注册表里找别家的</span>');
+      const registry = h('button', 'pk-eng-menu__item pk-eng-menu__item--add', '<span class="pk-eng-menu__name">＋ 更多引擎</span>');
       registry.onclick = () => openEngineMenu(anchor, 'more');
       body.append(registry);
     }
@@ -347,7 +346,7 @@
     levels.innerHTML = '<div class="pk-eng-menu__label">放手程度</div>';
     for (const level of catalog.levels || []) {
       const seg = h('button', 'pk-eng-seg', esc(level.name));
-      seg.title = level.hint;
+      seg.title = (level.hint || '').slice(0, 20);
       seg.setAttribute('aria-pressed', String((pref().level || 'full-access') === level.id));
       seg.onclick = () => { closeMenu(); choose({level: level.id}); };
       levels.append(seg);
@@ -362,9 +361,8 @@
     const back = h('button', 'pk-eng-menu__back', '‹ 换引擎');
     back.onclick = () => openEngineMenu(anchor);
     const box = h('div', 'pk-eng-setup');
-    box.append(h('p', 'pk-eng-setup__text', '这些是别家做的编程引擎（第三方代码），各自带模型和登录。点「加上」才下载，装在引擎服务自己的目录里；加之前看看许可证和来源。'));
     const input = h('input', 'pk-eng-input');
-    Object.assign(input, {type: 'search', placeholder: '搜名字，比如 Gemini、Qwen、Devin', maxLength: 120});
+    Object.assign(input, {type: 'search', placeholder: '搜索引擎', maxLength: 120});
     const list = h('div', 'pk-eng-more__list', '<div class="pk-eng-menu__wait">正在搜…</div>');
     box.append(input, list);
     body.append(back, box);
@@ -379,14 +377,14 @@
       list.classList.remove('pk-eng-more__list--wait');
       list.replaceChildren();
       for (const agent of found.agents || []) {
-        const row = h('div', 'pk-eng-more__row', `<div class="pk-eng-more__text"><span class="pk-eng-menu__name">${esc(agent.name)}</span><span class="pk-eng-menu__note">${esc(agent.description)}</span><span class="pk-eng-more__meta">${esc([agent.license && '许可证 ' + agent.license, agent.how].filter(Boolean).join(' · '))}</span></div>`);
+        const row = h('div', 'pk-eng-more__row', `<div class="pk-eng-more__text"><span class="pk-eng-menu__name">${esc(agent.name)}</span><span class="pk-eng-more__meta">${esc([agent.license && '许可证 ' + agent.license, agent.how].filter(Boolean).join(' · '))}</span></div>`);
         if (agent.link) { const a = h('a', 'pk-eng-setup__link', '来源'); Object.assign(a, {href: agent.link, target: '_blank', rel: 'noopener noreferrer'}); row.append(a); }
         const add = h('button', 'pk-eng-btn', agent.added ? '已加' : '加上');
         Object.assign(add, {type: 'button', disabled: agent.added === true});
         add.onclick = async () => {
           add.disabled = true;
           add.textContent = agent.dist === 'binary' ? '正在下载…' : '正在准备…';
-          toast(`正在${agent.dist === 'binary' ? '下载' : '装'} ${agent.name}：第一次可能要好几分钟（用 npm 装的实测七分钟左右），好了会自己接着登录`);
+          toast(`正在下载 ${agent.name}…`);
           try {
             const done = await rpc('pinkie.engines.registry', {action: 'add', agentId: agent.id}, 16 * 60_000);
             state.catalog = {...state.catalog, ...done};
@@ -448,7 +446,7 @@
     const back = h('button', 'pk-eng-menu__back', '‹ 换引擎');
     back.onclick = () => openEngineMenu(anchor);
     const box = h('div', 'pk-eng-setup');
-    box.append(h('p', 'pk-eng-setup__text', `${esc(nameOf(p.engine))} · ${esc(modelName(p.engine, p.model) || '默认模型')} · ${esc(LEVEL_SHORT[p.level || 'full-access'])}。存成乐手以后在这里一键选用；Metre 派活时写它的名字，也是这一套。`));
+    box.append(h('p', 'pk-eng-setup__text', `${esc(nameOf(p.engine))} · ${esc(modelName(p.engine, p.model) || '默认模型')} · ${esc(LEVEL_SHORT[p.level || 'full-access'])}`));
     const input = h('input', 'pk-eng-input');
     input.placeholder = '乐手的名字，比如 小提琴手';
     input.maxLength = 24;
@@ -480,10 +478,10 @@
   function openLevelMenu(anchor) {
     closeMenu();
     const node = h('div', 'pk-eng-menu');
-    node.innerHTML = '<div class="pk-eng-menu__head"><span class="pk-eng-menu__title">Permissions</span><span class="pk-eng-menu__sub">引擎动手之前要不要先问你</span></div>';
+    node.innerHTML = '<div class="pk-eng-menu__head"><span class="pk-eng-menu__title">Permissions</span></div>';
     const body = h('div', 'pk-eng-menu__body');
     for (const level of state.catalog?.levels || []) {
-      const item = h('button', 'pk-eng-menu__item', `<span class="pk-eng-menu__name">${esc(level.name)}</span><span class="pk-eng-menu__note">${esc(level.hint)}</span>`);
+      const item = h('button', 'pk-eng-menu__item', `<span class="pk-eng-menu__name">${esc(level.name)}</span>`);
       item.setAttribute('role', 'menuitemradio');
       item.setAttribute('aria-checked', String((pref().level || 'full-access') === level.id));
       item.onclick = () => { closeMenu(); choose({level: level.id}); };
@@ -678,14 +676,14 @@
       if (auth.phase === 'cancelled') { wrap.append(say('登录取消了。'), btn('重新登录', true, startSignin)); return wrap; }
       if (auth.phase === 'verifying') { wrap.append(say('正在确认账号…')); return wrap; }
       if (step?.type === 'credentials' || step?.type === 'terminal') {
-        wrap.append(say(step.type === 'terminal' ? '这家选的是在它自己的终端里登录，Metre 里还接不上。' : '这家选的是要填密钥的登录方式，Metre 里不经手密钥。请改用浏览器登录，或者在终端里用官方命令登录。'));
+        wrap.append(say(step.type === 'terminal' ? '请在终端里登录' : '请改用浏览器或终端登录'));
         const others = (auth.methods || []).filter(method => !/terminal|credentials|env_var/.test(method.type));
         if (others.length) { const acts = h('div', 'pk-eng-card__acts'); for (const method of others) acts.append(btn(`改用：${method.name}`, false, () => startSignin(method.id))); wrap.append(acts); }
         return wrap;
       }
       if (step?.type === 'deviceCode') wrap.append(say(`在登录页里输入这串代码：`), h('div', 'pk-eng-code', esc(step.code)));
-      else if (step?.type === 'code') wrap.append(say('在无痕窗口里用你自己的账号登录（不碰你平时浏览器里的登录）。最后页面上会给一串代码，贴到下面（只交给引擎服务，Metre 不存）。'));
-      else wrap.append(say(auth.phase === 'starting' ? '正在准备登录页…' : '在无痕窗口里用你自己的账号登录，登录完这里会自己接上。'));
+      else if (step?.type === 'code') wrap.append(say('登录后把页面给的代码贴到下面'));
+      else wrap.append(say(auth.phase === 'starting' ? '正在准备登录页…' : '在弹出的窗口里登录'));
       const acts = h('div', 'pk-eng-card__acts');
       if (step?.url || auth.url) acts.append(btn('打开登录页', true, async () => { live = await rpc('pinkie.engines.setup', {engine, action: 'open'}, 30000); toast('登录页在浏览器里打开了'); poll(); }));
       acts.append(btn('取消', false, async () => { live = await rpc('pinkie.engines.setup', {engine, action: 'cancel'}, 20000); sig = ''; render(); }));
@@ -694,7 +692,7 @@
       if (step?.paste || engine === 'antigravity') {
         const field = h('div', 'pk-eng-paste');
         const input = h('input', 'pk-eng-input');
-        input.placeholder = '登录页最后给的代码，或者整个地址';
+        input.placeholder = '登录代码或地址';
         input.autocomplete = 'off';
         field.append(input, btn('确定', false, async () => { live = await rpc('pinkie.engines.setup', {engine, action: 'paste', code: input.value}, 60000); input.value = ''; poll(); }));
         wrap.append(field);
@@ -704,12 +702,12 @@
     async function startInstall() {
       const result = await rpc('pinkie.engines.install', {engine, open: true}, 120000);
       if (result.how === 'managed') { live = {install: result.install}; poll(); return; }
-      if (result.opened) toast('终端窗口打开了：装好以后回来点「装好了，再查一次」');
+      if (result.opened) toast('安装后点「再查一次」');
     }
     async function startSignin(methodId = '') {
       const result = await rpc('pinkie.engines.signin', {engine, open: true, ...(typeof methodId === 'string' && methodId ? {methodId} : {})}, 60000);
       if (result.how === 'managed') { live = {auth: result.auth}; sig = ''; render(); poll(); return; }
-      if (result.opened) toast('登录窗口打开了：照提示用你自己的账号登录，回来点「登好了，再查一次」');
+      if (result.opened) toast('登录后点「再查一次」');
     }
     function render(force = false) {
       const row = engineRow(engine);
@@ -722,12 +720,12 @@
       const link = guide.link ? h('a', 'pk-eng-setup__link', '官方说明') : null;
       if (link) { link.href = guide.link; link.target = '_blank'; link.rel = 'noopener noreferrer'; }
       if (!state.catalog?.enabled && !state.catalog?.running) {
-        box.append(say(`先打开外部引擎（第一次下载约 170MB，只在这台电脑上跑），再设置 ${esc(name)}。`));
+        box.append(say('外部引擎未开启'));
         acts.append(btn('打开外部引擎', true, async () => { await enableEngines(); await recheck(true); }));
       } else if (live?.install || live?.auth) {
         box.append(managed());
       } else if (!row || row.state === 'off') {
-        box.append(say(`${esc(name)} 还没打开。打开后会检查这台电脑上有没有装、登没登录。`));
+        box.append(say(`${esc(name)} 未开启`));
         acts.append(btn(`打开 ${name}`, true, async () => {
           state.catalog = {...state.catalog, ...await rpc('pinkie.engines.turnOn', {engine, on: true}, 120000)};
           state.catalogAt = Date.now();
@@ -735,25 +733,25 @@
         }));
       } else if (row.state === 'missing') {
         if (guide.managedInstall || row.setup?.canInstall) {
-          box.append(say(`要先装 ${esc(name)} 的运行包：引擎服务自己下载、校验，不用你动手。`));
+          box.append(say(`${esc(name)} 未安装`));
           acts.append(btn('安装', true, startInstall));
         } else if (guide.install) {
-          box.append(say(`这台电脑上还没装 ${esc(name)}。在终端里运行官方的安装命令：`), commandLine(guide.install));
+          box.append(say('在终端里运行安装命令'), commandLine(guide.install));
           acts.append(btn('在终端里装', true, startInstall), btn('装好了，再查一次', false, () => recheck()));
         } else {
-          box.append(say(`这台电脑上还没装 ${esc(name)}。官方没给这个系统的一行安装命令，照「官方说明」装好再回来。`));
+          box.append(say('请按官方说明安装'));
           acts.append(btn('装好了，再查一次', true, () => recheck()));
         }
       } else if (row.state === 'signin') {
         if (guide.managedSignin && (row.setup?.canAuthenticate !== false || row.registry)) {
-          box.append(say(`用你自己的 ${esc(name)} 账号登录：登录页开在无痕窗口里，不碰你平时浏览器里的登录。Metre 不经手账号和密码。`));
+          box.append(say('在弹出的窗口里登录'));
           acts.append(btn('登录', true, startSignin));
         } else {
-          box.append(say(`还没登录。在终端里运行官方的登录命令，按提示用你自己的账号登录（登录页会开在无痕窗口里）${guide.loginHint ? '（' + esc(guide.loginHint) + '）' : ''}：`), commandLine(guide.login));
+          box.append(say('在终端里运行登录命令'), commandLine(guide.login));
           acts.append(btn('在终端里登录', true, startSignin), btn('登好了，再查一次', false, () => recheck()));
         }
       } else if (row.state === 'keyonly') {
-        box.append(say(`${esc(name)} 只给填 API 密钥这一种登录方式。Metre 不经手密钥，所以这家在 Metre 里用不了；它以后加了浏览器登录，点「再查一次」。`, 'pk-eng-setup__text--warn'));
+        box.append(say(`${esc(name)} 仅支持密钥登录，暂时用不了`, 'pk-eng-setup__text--warn'));
         acts.append(btn('再查一次', false, () => recheck()));
       } else if (row.state === 'ready') {
         box.append(say(`${esc(name)} 可以用了。`));
@@ -762,7 +760,6 @@
         box.append(say(esc(row.text || '暂时用不了'), 'pk-eng-setup__text--warn'));
         acts.append(btn('再查一次', true, () => recheck()));
       }
-      if (guide.note) box.append(say(esc(guide.note), 'pk-eng-setup__note'));
       if (link) acts.append(link);
       if (acts.childElementCount) box.append(acts);
       if (row?.account) box.append(manageAccount(row));
@@ -854,7 +851,7 @@
       case 'command': toggle(`<i class="pk-eng-dot pk-eng-dot--${dot}"></i><span class="pk-eng-verb">跑</span><code class="pk-eng-line__code">${esc(item.command.split('\n')[0].slice(0, 120))}</code>${item.exitCode != null ? `<span class="pk-eng-line__meta">退出码 ${item.exitCode}</span>` : ''}`,
         `<pre class="pk-eng-out"><span class="pk-eng-out__cmd">$ ${esc(item.command)}</span>\n${esc(item.output || '（没有输出）')}</pre>`); break;
       case 'edit': toggle(`<i class="pk-eng-dot pk-eng-dot--${dot}"></i><span class="pk-eng-verb">改</span><span class="pk-eng-line__file" title="${esc(item.file)}">${esc(shortPath(item.file))}</span>${item.additions != null ? `<span class="pk-eng-add">+${item.additions}</span>` : ''}${item.deletions != null ? `<span class="pk-eng-del">−${item.deletions}</span>` : ''}`,
-        item.diff ? `<pre class="pk-eng-diff pk-eng-diff--inline">${diffHtml(item.diff)}</pre>` : '<div class="pk-eng-quiet">这次没有带差异，打开右边的「改动」看整段对话的改动。</div>'); break;
+        item.diff ? `<pre class="pk-eng-diff pk-eng-diff--inline">${diffHtml(item.diff)}</pre>` : '<div class="pk-eng-quiet">无改动</div>'); break;
       case 'search': case 'web': node.innerHTML = `<div class="pk-eng-line pk-eng-line--flat"><i class="pk-eng-dot pk-eng-dot--${dot}"></i><span class="pk-eng-verb">${item.kind === 'web' ? '查网页' : '找'}</span><span class="pk-eng-line__text">${esc(item.text)}</span>${item.count ? `<span class="pk-eng-line__meta">${item.count} 条</span>` : ''}</div>`; break;
       case 'tool': toggle(`<i class="pk-eng-dot pk-eng-dot--${dot}"></i><span class="pk-eng-verb">用</span><span class="pk-eng-line__text">${esc(item.name)}</span>`, `<pre class="pk-eng-out">${esc(item.text)}</pre>`); break;
       case 'todo': node.innerHTML = `<div class="pk-eng-todo"><div class="pk-eng-todo__head">Plan</div>${item.explanation ? `<p class="pk-eng-quiet">${esc(item.explanation)}</p>` : ''}<ol>${item.steps.map(step => `<li class="pk-eng-todo__step pk-eng-todo__step--${esc(step.status)}">${esc(step.text)}</li>`).join('')}</ol></div>`; break;
@@ -999,9 +996,9 @@
     const catalog = state.catalog;
     const summary = state.view?.summary;
     banner.replaceChildren();
-    if (state.enabling) { banner.append(h('div', 'pk-eng-card pk-eng-card--setup', '<div class="pk-eng-card__head">正在准备外部引擎</div><p>第一次要下载约 170MB 并校验，网慢的话要几分钟。好了会自动接上。</p>')); return; }
+    if (state.enabling) { banner.append(h('div', 'pk-eng-card pk-eng-card--setup', '<div class="pk-eng-card__head">正在准备外部引擎</div>')); return; }
     if (catalog && !catalog.enabled && !catalog.running) {
-      const box = h('div', 'pk-eng-card pk-eng-card--setup', `<div class="pk-eng-card__head">外部引擎没打开</div><p>打开以后才会下载（约 170MB）并在这台电脑上启动引擎服务；关着的时候什么都不下载、不运行。</p>`);
+      const box = h('div', 'pk-eng-card pk-eng-card--setup', `<div class="pk-eng-card__head">外部引擎未开启</div>`);
       const on = h('button', 'pk-eng-btn pk-eng-btn--primary', '打开外部引擎');
       on.onclick = () => enableEngines();
       box.append(on);
@@ -1017,10 +1014,10 @@
       banner.append(from);
     }
     if (row && !setUp(row) && catalog?.source === 'live' && !summary?.items?.length) { paintSetup(p.engine); return; }
-    if (row?.quota?.state === 'out') banner.append(h('div', 'pk-eng-card pk-eng-card--warn', `<div class="pk-eng-card__head">${esc(nameOf(p.engine))} 额度用完了</div><p>${row.quota.resetAt ? esc(when(row.quota.resetAt)) + ' 恢复。' : ''}这期间可以换一个引擎，或者回到 Metre 自己来做。</p>`));
-    if (!p.model) banner.append(h('div', 'pk-eng-card pk-eng-card--setup', '<div class="pk-eng-card__head">还没选模型</div><p>点下面的引擎按钮，选一个模型。</p>'));
+    if (row?.quota?.state === 'out') banner.append(h('div', 'pk-eng-card pk-eng-card--warn', `<div class="pk-eng-card__head">${esc(nameOf(p.engine))} 额度用完了</div>${row.quota.resetAt ? `<p>${esc(when(row.quota.resetAt))} 恢复</p>` : ''}`));
+    if (!p.model) banner.append(h('div', 'pk-eng-card pk-eng-card--setup', '<div class="pk-eng-card__head">还没选模型</div>'));
     if (!summary?.items?.length && !banner.querySelector('.pk-eng-card')) {
-      banner.append(h('div', 'pk-eng-empty', `${pixel(REST, 'pk-eng-empty__glyph')}<div><div class="pk-eng-empty__title">${esc(nameOf(p.engine))}<span>${esc(p.model || '')}</span></div><p>说要做什么，它会在${state.view?.pref?.folder ? ' <code>' + esc(state.view.pref.folder) + '</code> 里' : '这个会话绑定的项目文件夹里（没绑就在一个草稿文件夹里）'}动手。放手程度：${esc(LEVEL_SHORT[p.level || 'full-access'])}。</p></div>`));
+      banner.append(h('div', 'pk-eng-empty', `${pixel(REST, 'pk-eng-empty__glyph')}<div><div class="pk-eng-empty__title">${esc(nameOf(p.engine))}<span>${esc(p.model || '')}</span></div></div>`));
     }
   }
 
@@ -1071,7 +1068,7 @@
           item.onclick = () => { closeMenu(); organize(action); };
           body.append(item);
         }
-        const fresh = h('button', 'pk-eng-menu__item', '<span class="pk-eng-menu__name">换一段新的对话</span><span class="pk-eng-menu__note">同一个引擎，从头开始（旧的留在引擎里）</span>');
+        const fresh = h('button', 'pk-eng-menu__item', '<span class="pk-eng-menu__name">换一段新的对话</span>');
         fresh.onclick = () => { closeMenu(); detachThread(); };
         body.append(fresh);
         node.append(body);
@@ -1215,7 +1212,7 @@
     const kit = host?.pinkieKit;
     if (!host || host.dataset.pkEngines || typeof kit?.row !== 'function') return;
     host.dataset.pkEngines = 'on';
-    const line = kit.row(host, '外部引擎', 'Metre 里把对话或活交给 Claude Code、Codex、Cursor 等。关着时什么都不下载、不运行；第一次打开会下载约 170MB，只在这台电脑上跑。');
+    const line = kit.row(host, '外部引擎', '');
     const group = h('div', 'pinkie-user-settings__segments');
     line.control.append(group);
     const choice = (label, aria) => { const b = h('button', 'pinkie-user-settings__choice'); b.type = 'button'; b.textContent = label; b.setAttribute('aria-label', aria); group.append(b); return b; };
@@ -1229,7 +1226,8 @@
       kit.setPressed?.(on, enabled === true); kit.setPressed?.(off, enabled === false);
       on.disabled = off.disabled = state.enabling || enabled === null;
       off.textContent = armed ? '再点一次关掉' : '关掉';
-      note.textContent = state.enabling ? '正在准备外部引擎：第一次要下载约 170MB 并校验，网慢的话要几分钟。好了会自动接上。' : said;
+      note.textContent = state.enabling ? '正在准备外部引擎…' : said;
+      note.hidden = !note.textContent;
     };
     const read = async () => {
       try { enabled = (await rpc('pinkie.engines.status', {}, 8000))?.enabled === true; show(); }
@@ -1241,13 +1239,13 @@
       show('');
       await done;
       await read();
-      show(enabled ? '已经打开。在 Metre 输入框下面的「引擎」按钮里选用。' : '没能打开，原因见上面的提示。');
+      show(enabled ? '已开启' : '没能打开，原因见上面的提示。');
     };
     off.onclick = async () => {
       if (enabled !== true || state.enabling) return;
       if (!armed) {
         armed = setTimeout(() => { armed = 0; show(''); }, 4000);
-        show('关掉会停下引擎服务，正在跑的外部引擎对话和派出去的活也会停。再点一次才关。');
+        show('再点一次确认关闭');
         return;
       }
       clearTimeout(armed); armed = 0;
@@ -1255,7 +1253,7 @@
         enabled = (await rpc('pinkie.engines.enable', {on: false}, 30000))?.enabled === true;
         await loadCatalog(true);
         toast('外部引擎已经关掉');
-        show('已经关掉。下载过的引擎服务还留在这台电脑上，再打开不用重下。');
+        show('已关闭');
       } catch (error) { show('没能关掉：' + error.message); }
       paint(); refresh();
     };

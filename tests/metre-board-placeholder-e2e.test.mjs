@@ -34,7 +34,7 @@ test(`没有会话时：显示真的空状态，不是版式示例（${engine}�
     await tab.waitForFunction(() => document.querySelector('[data-metre-stat="state"]')?.textContent === '还没起拍');
     assert.deepEqual(await tab.evaluate(sampleTraces), [], '页面上不该再有版式示例的痕迹');
     const planText = await tab.evaluate(() => document.getElementById('pk-metre-board-plan')?.textContent || '');
-    assert.match(planText, /这里显示当前 Metre 会话的情况/, '空状态要说清楚，不是示例数据');
+    assert.match(planText, /先在首页发一句话/, '空状态要说清楚，不是示例数据');
   } finally { await browser.close(); }
 });
 
