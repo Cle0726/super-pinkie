@@ -196,6 +196,8 @@
         "laolao-usage-cache.css",
         "laolao-usage-cache.js",
         "laolao-capabilities.js",
+        "laolao-skill-install.css",
+        "laolao-skill-install.js",
         "laolao-side-by-side.css",
         "laolao-side-by-side.js"
       ]
