@@ -281,7 +281,7 @@
   function syncTitle() {
     const root = document.documentElement;
     const header = isMetre() && root.getAttribute('data-laolao-startup-home') !== '1' ? document.querySelector('.dashboard-header') : null;
-    const name = header ? ([...document.querySelectorAll('aside.sidebar .sidebar-recent-session--active .sidebar-recent-session__name')].find((node) => node.getClientRects().length)?.textContent || '').trim() : '';
+    const onUsage = /^\/usage(?:\/|$)/.test(window.location.pathname), name = header ? (onUsage ? '用量' : ([...document.querySelectorAll('aside.sidebar .sidebar-recent-session--active .sidebar-recent-session__name')].find((node) => node.getClientRects().length)?.textContent || '').trim()) : '';
     if (!name) { if (titleEl?.isConnected) titleEl.remove(); return; }
     if (!titleEl) { titleEl = document.createElement('span'); titleEl.className = 'pk-metre-title'; }
     if (titleEl.textContent !== name) { titleEl.textContent = name; titleEl.title = name; }
