@@ -38,7 +38,16 @@ test('Metre drawer responds immediately and the animated quote stays below navig
       });
       assert.ok(stack.nav.findIndex(s => s.includes('sidebar')) < stack.nav.indexOf('pk-metre-fly'), `quote covers sidebar: ${JSON.stringify(stack.nav)}`);
       assert.ok(stack.board.findIndex(s => s.includes('pk-metre-board')) < stack.board.indexOf('pk-metre-fly'), `quote covers board: ${JSON.stringify(stack.board)}`);
-      await page.evaluate(() => window.__pinkieMetreBoard.close());
+      await page.evaluate(() => { window.__pinkieMetreBoard.close(); document.querySelector('.topbar-nav-toggle').click(); });
+      await page.setViewportSize({width: 820, height: 800});
+      await page.waitForTimeout(500);
+      await page.click('.topbar-nav-toggle');
+      const narrow = await page.evaluate(async () => {
+        await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame);
+        const nav = document.querySelector('.shell-nav');
+        return {left: nav.getBoundingClientRect().left, opacity: Number(getComputedStyle(nav).opacity)};
+      });
+      assert.ok(narrow.left >= -1 && narrow.opacity > .99, `820px drawer must open immediately: ${JSON.stringify(narrow)}`);
       await page.setViewportSize({width: 1440, height: 800});
       await page.waitForTimeout(500);
       const desktop = await page.evaluate(() => {
