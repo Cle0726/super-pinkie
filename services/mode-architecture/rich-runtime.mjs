@@ -471,21 +471,18 @@ async function fetchSkillRepo(url, tempDir, allowLocalRepo, branch, subdir, opti
   if (branch) args.push('--branch', branch);
   const origin = `https://github.com/${parsed.pathname.split('/').filter(Boolean).slice(0, 2).join('/')}`;
   args.push(origin, tempDir);
+  // 只有「下载仓库」这一步失败才说下载失败；之后的稀疏检出失败原样抛出，
+  // 否则会把 git 的真实报错伪装成网络问题，排查时看不出真正原因。
   try {
     if (options.clone) await options.clone(args);
     else await exec('git', args, {timeout: CLONE_TIMEOUT, maxBuffer: 4 * 1024 * 1024});
-    if (!options.clone) {
-      // 只检出 SKILL.md（子目录限定时不限定范围，直接取该子目录）。
-      const scope = subdir || '';
-      await git(['-C', tempDir, 'sparse-checkout', 'set', '--no-cone', scope ? `/${scope}/**` : SKILL_GLOB], options);
-      const root = skillSubdir(tempDir, scope);
-      const dirs = subdir ? [] : skillDirectories(root);
-      if (dirs.length) await sparseCheckout(tempDir, dirs.map(dir => (dir === '.' ? '/' : `/${dir}/**`)), options);
-    }
-  } catch (error) {
-    if (options.clone) throw new Error('仓库下载失败，请检查地址和网络后重试。');
-    throw new Error('仓库下载失败，请检查地址和网络后重试。');
-  }
+  } catch { throw new Error('仓库下载失败，请检查地址和网络后重试。'); }
+  // 稀疏检出：注入 clone 时也要跑，否则测试等于没覆盖真实流程。
+  const scope = subdir || '';
+  await git(['-C', tempDir, 'sparse-checkout', 'set', '--no-cone', scope ? `/${scope}/**` : SKILL_GLOB], options);
+  const root = skillSubdir(tempDir, scope);
+  const dirs = subdir ? [] : skillDirectories(root);
+  if (dirs.length) await sparseCheckout(tempDir, dirs.map(dir => (dir === '.' ? '/' : `/${dir}/**`)), options);
 }
 
 // 找出所有含 SKILL.md 的目录（相对根，正斜杠；根目录记为 '.'）。
