@@ -8,8 +8,10 @@ export function visibleEngineUserText(input) {
   const text = String(input ?? '');
   if (!text.startsWith('【Metre · 派活说明】')) return text;
   const end = '这张令牌只在这段对话里有效，不要写进文件或发给别人。';
-  const at = text.indexOf(end);
-  return at < 0 ? '' : text.slice(at + end.length).replace(/^\r?\n\r?\n/, '');
+  // sanitizeHistoryText applies NFKC to old history (including its comma).
+  const marker = text.includes(end) ? end : end.normalize('NFKC');
+  const at = text.indexOf(marker);
+  return at < 0 ? '' : text.slice(at + marker.length).replace(/^\r?\n\r?\n/, '');
 }
 
 const LIMIT = 256 * 1024;
