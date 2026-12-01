@@ -34,7 +34,7 @@ function setup(t, {metreRoleCatalog = () => null, familyRows} = {}) {
     metreLimits: () => ({maxRunning: 8, requestCap: 24}),
     turns: new Map(),
     setPaused: () => ({ok: true}),
-    access: {rpc: async () => ({ok: true})},
+    access: {rpc: async name => name === 'pinkie.thread.pending' ? {requests: []} : {ok: true}},
   };
   const hooks = {}, methods = new Map();
   const api = {on: (name, fn) => (hooks[name] ??= []).push(fn), registerGatewayMethod: (name, fn) => methods.set(name, fn)};
@@ -97,7 +97,7 @@ test('账本文件损坏读不出来：runtime.errors 报基础设施错误（�
     lineage: () => lineageRecords, state: key => states[key] || {},
     familyRows: async () => new Map(), busy: () => false,
     metreLimits: () => ({maxRunning: 8, requestCap: 24}), turns: new Map(),
-    setPaused: () => ({ok: true}), access: {rpc: async () => ({ok: true})},
+    setPaused: () => ({ok: true}), access: {rpc: async name => name === 'pinkie.thread.pending' ? {requests: []} : {ok: true}},
   };
   const hooks = {}, methods = new Map();
   const api = {on: (name, fn) => (hooks[name] ??= []).push(fn), registerGatewayMethod: (name, fn) => methods.set(name, fn)};
@@ -129,4 +129,19 @@ test('账本记过用量：就用账本自己的累加，不混网关行的数',
   const view = await rpc('pinkie.metre.board', {sessionKey: PARENT});
   const a = view.sessions.find(s => s.key === A);
   assert.deepEqual(a.usage, {input: 10, output: 5, total: 15});
+});
+
+// K8-4 第三节 3.2：外部引擎声部的「停止」要走 pinkie.engines.stop({threadId})，所以总谱行得带 threadId；网关声部不带。
+test('外部引擎声部行带 threadId，网关声部行不带', async t => {
+  const E = 'agent:metre:pinkie-child:ext1';
+  const ctx = setup(t);
+  ctx.board.lineage.lineage = () => ({
+    [A]: {parentKey: PARENT, title: '页面骨架', mode: 'project', model: 'mm/glm-5', createdAt: 1_000_000, started: true, initiation: 'in_scope'},
+    [E]: {parentKey: PARENT, title: '外部活', kind: 'external', engine: 'codex', engineName: 'Codex', threadId: 'thr-42', createdAt: 1_000_000, started: true, initiation: 'in_scope'},
+  });
+  const view = await ctx.rpc('pinkie.metre.board', {sessionKey: PARENT});
+  const ext = view.sessions.find(s => s.key === E), own = view.sessions.find(s => s.key === A);
+  assert.equal(ext.external, true);
+  assert.equal(ext.threadId, 'thr-42');
+  assert.ok(!('threadId' in own), '网关声部不该带 threadId');
 });

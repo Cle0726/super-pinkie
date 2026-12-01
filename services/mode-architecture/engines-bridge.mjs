@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {T3Rpc} from './engines-rpc.mjs';
+import {selectEngineRoute, EngineRoutes, AdapterRoutes} from './engine-routes.mjs';
 import {readProviderFiles} from './engines.mjs';
 import {CODEX_PINKIE_FOLDER, CODEX_PINKIE_INSTANCE, OPENCODE_PINKIE_INSTANCE, PINKIE_FOLDER, PINKIE_INSTANCE, PINKIE_LABEL, PinkieRelay, codexPinkieInstance, linkPinkieHistory, openCodePinkieInstance, pinkieUpstreamOf, pinkieInstance, pinkieModels, writePinkieSettings} from './engines-upstream.mjs';
 // 两家各一个「碧琪模型」固定实例：不是加出来的账号，不用登录订阅，不能改名、不能删。
@@ -449,7 +450,7 @@ export function installView(state) {
 export class EngineBridge {
   // pinkieConfig：碧琪自己的配置（模型目录和上游，钥匙在里面），「碧琪模型」那条路每次现读；health：碧琪的模型健康，能用的模型排前面。
   constructor({service, stateRoot = '', logger = null, RpcImpl = T3Rpc, now = () => Date.now(), spawnImpl = spawn, homeDir = os.homedir(), runSync = spawnSync,
-    pinkieConfig = () => ({}), health = null, RelayImpl = PinkieRelay} = {}) {
+    pinkieConfig = () => ({}), health = null, RelayImpl = PinkieRelay, threadEvents} = {}) {
     Object.assign(this, {service, stateRoot, logger, RpcImpl, now, spawnImpl, homeDir, runSync, pinkieConfig, health, RelayImpl});
     this.relay = null;
     this.pinkieTried = false;
@@ -460,6 +461,9 @@ export class EngineBridge {
     this.projects = new Map();
     this.configCache = {at: 0, value: null};
     this.watches = new Map();
+    this.routes = new EngineRoutes(path.join(stateRoot || service.root, 'engines', 'routes.json'));
+    this.adapters = new AdapterRoutes({routes: this.routes, resolve: id => this.resolve(id),
+      legacyStart: request => this.startLegacy(request), logger, events: threadEvents});
   }
 
   async issueToken() {
@@ -845,15 +849,25 @@ export class EngineBridge {
 
   async thread(threadId) {
     if (!threadId) throw new Error('需要对话编号');
+    if (this.routes.get(threadId)?.legacy === false) return this.adapters.thread(threadId);
     return summarizeProjection(await this.call('orchestration.getThreadProjection', {threadId}));
   }
 
   dispatch(command) { return this.call('orchestration.dispatchCommand', {commandId: newId('command'), ...command}); }
 
-  async start({folder, engine, model, text, level = 'full-access', plan = false, worktree = false, title = ''} = {}) {
+  async start(request = {}) {
+    if (!request.engine || !request.model) throw new Error('\u5148\u9009\u5f15\u64ce\u548c\u6a21\u578b');
+    if (!String(request.text || '').trim()) throw new Error('\u8981\u8bf4\u7684\u8bdd\u662f\u7a7a\u7684');
+    if (driverOf(request.engine) === 'antigravity') selectEngineRoute({id: request.engine, driver: 'antigravity'}, request);
+    if (isPinkieRow(request.engine)) await this.preparePinkie(request.engine);
+    return this.adapters.start(request);
+  }
+
+  async startLegacy({folder, engine, model, text, level = 'full-access', plan = false, worktree = false, title = ''} = {}) {
     if (!engine || !model) throw new Error('先选引擎和模型');
     if (!String(text || '').trim()) throw new Error('要说的话是空的');
     // 「碧琪模型」：开线程前确认转发口在跑、实例指向它（碧琪重启后转发口的端口和令牌都是新的）。
+    if (driverOf(engine) === 'antigravity') selectEngineRoute({id: engine, driver: 'antigravity'}, {level, plan, worktree});
     await this.preparePinkie(engine);
     const projectId = await this.projectId(folder);
     const result = await this.call('orchestration.launchThread', {
@@ -870,7 +884,8 @@ export class EngineBridge {
   }
 
   // 引擎服务的 message.dispatch 必带 createdBy / creationSource（缺了整条命令被拒，11-24 第四次真跑汇报丢在这）：
-  async send({threadId, text, mode = 'queue', from = 'user'} = {}) {
+  async send({threadId, text, mode = 'queue', from = 'user', historyText = text} = {}) {
+    if (this.routes.get(threadId)?.legacy === false) return this.adapters.send({threadId, text, mode, from, historyText});
     if (!String(text || '').trim()) throw new Error('要说的话是空的');
     const current = await this.thread(threadId);
     const dispatchMode = !current.activeRunId ? {type: 'start_immediately'}
@@ -881,6 +896,7 @@ export class EngineBridge {
   }
 
   async respond({threadId, requestId, decision, feedback, answers} = {}) {
+    if (this.routes.get(threadId)?.legacy === false) return this.adapters.respond({threadId, requestId, decision, feedback, answers});
     if (!threadId || !requestId) throw new Error('需要对话和请求编号');
     const command = {type: 'runtime-request.respond', threadId, requestId};
     if (decision) command.decision = decision;
@@ -892,11 +908,13 @@ export class EngineBridge {
   }
 
   async stop({threadId} = {}) {
+    if (this.routes.get(threadId)?.legacy === false) return this.adapters.stop(threadId);
     await this.dispatch({type: 'thread.stop', threadId, reason: 'Metre 里点了停止'});
     return this.thread(threadId);
   }
 
   async configure({threadId, engine, model, level, plan} = {}) {
+    if (this.routes.get(threadId)?.legacy === false) return this.adapters.configure({threadId, engine, model, level, plan});
     // 中途切到「碧琪模型」：下一轮生效，先确认转发口在跑、实例指向它。
     await this.preparePinkie(engine);
     if (engine && model) await this.dispatch({type: 'thread.model-selection.set', threadId, modelSelection: {instanceId: engine, model}});
@@ -906,6 +924,7 @@ export class EngineBridge {
   }
 
   async organize({threadId, action} = {}) {
+    if (this.routes.get(threadId)?.legacy === false) return this.adapters.organize(threadId, action);
     const types = {pin: 'thread.pin', unpin: 'thread.unpin', archive: 'thread.archive', unarchive: 'thread.unarchive'};
     if (!types[action]) throw new Error('不认识的整理动作');
     await this.dispatch({type: types[action], threadId});
@@ -927,9 +946,9 @@ export class EngineBridge {
 
 // isEnabled：外部引擎总开关（存在 prefs.json，engines.mjs 管）。菜单靠它判断「外部引擎没打开」，所以每个返回引擎清单的方法都要带上
 // （11-23 真界面里发现：原来只带了 service.status()，开关是开的菜单也说没打开）。
-export function registerEngineBridge(api, {service, register, stateRoot = '', ensureRunning, isEnabled = () => service.status().running, pinkieConfig = () => ({}), health = null}) {
+export function registerEngineBridge(api, {service, register, stateRoot = '', ensureRunning, isEnabled = () => service.status().running, pinkieConfig = () => ({}), health = null, threadEvents}) {
   const status = () => ({...service.status(), enabled: isEnabled() === true});
-  const bridge = new EngineBridge({service, stateRoot, logger: api.logger, pinkieConfig, health});
+  const bridge = new EngineBridge({service, stateRoot, logger: api.logger, pinkieConfig, health, threadEvents});
   const needKey = sessionKey => { if (!/^agent:metre:/.test(String(sessionKey || ''))) throw new Error('引擎台只在 Metre 的会话里用'); return String(sessionKey); };
   const view = async sessionKey => {
     const pref = bridge.sessions.get(sessionKey) || {engine: 'metre'};
@@ -951,12 +970,13 @@ export function registerEngineBridge(api, {service, register, stateRoot = '', en
     if (model !== undefined) patch.model = String(model || '');
     if (level && LEVEL_IDS.has(level)) patch.level = level;
     if (typeof plan === 'boolean') patch.plan = plan;
-    const next = bridge.sessions.set(key, patch);
+    const next = {...before, ...patch};
     if (next.threadId && next.engine !== 'metre' && service.status().running) {
       const changedModel = (patch.engine && patch.engine !== before.engine) || (patch.model && patch.model !== before.model);
       await bridge.configure({threadId: next.threadId, ...(changedModel && next.model ? {engine: next.engine, model: next.model} : {}),
         ...(patch.level && patch.level !== before.level ? {level: patch.level} : {}), ...(typeof plan === 'boolean' && plan !== before.plan ? {plan} : {})});
     }
+    bridge.sessions.set(key, patch);
     return view(key);
   });
   register(api, 'pinkie.engines.say', async ({sessionKey, text, mode, worktree}) => {
@@ -964,11 +984,12 @@ export function registerEngineBridge(api, {service, register, stateRoot = '', en
     await ensureRunning();
     const pref = bridge.sessions.get(key) || {};
     if (!pref.engine || pref.engine === 'metre') throw new Error('这个会话用的是 Metre 自己，不走外部引擎');
+    const historyText = text;
     if (bridge.decorate) text = await bridge.decorate(key, text); if (pref.threadId) { // 主脑也能派活：前面加派活说明（engines-dispatch.mjs）
-      await bridge.send({threadId: pref.threadId, text, mode: mode === 'steer' ? 'steer' : 'queue'});
+      await bridge.send({threadId: pref.threadId, text, historyText, mode: mode === 'steer' ? 'steer' : 'queue'});
     } else {
       const folder = bridge.folderFor(key);
-      const started = await bridge.start({folder, engine: pref.engine, model: pref.model, text, level: pref.level, plan: pref.plan === true, worktree: worktree === true});
+      const started = await bridge.start({folder, engine: pref.engine, model: pref.model, text, historyText, level: pref.level, plan: pref.plan === true, worktree: worktree === true});
       bridge.sessions.set(key, {threadId: started.threadId, folder}); await bridge.afterStart?.(key, started.threadId);
     }
     bridge.afterSay?.(key); // Metre 派给引擎的活：用户在引擎台或总谱里递了话，守望重新盯着它（engines-task.mjs）
@@ -978,6 +999,7 @@ export function registerEngineBridge(api, {service, register, stateRoot = '', en
   register(api, 'pinkie.engines.respond', async params => bridge.respond(params));
   register(api, 'pinkie.engines.stop', async ({threadId}) => { const result = await bridge.stop({threadId: String(threadId || '')}); await bridge.afterStop?.(String(threadId || '')); return result; }); // 主脑停下，它派出去的活一起停
   register(api, 'pinkie.engines.organize', async params => bridge.organize(params));
+  register(api, 'pinkie.engines.delete', async ({threadId} = {}) => bridge.adapters.remove(String(threadId || '')));
   register(api, 'pinkie.engines.diff', async ({threadId}) => bridge.diff({threadId: String(threadId || '')}));
   // 引擎的打开、安装、登录（3.7）。托管的要引擎服务在跑；终端那条只有用户点了（open: true）才开窗口。
   register(api, 'pinkie.engines.turnOn', async ({engine, on} = {}) => { await ensureRunning(); return {...status(), ...await bridge.turnOn({engine, on: on !== false})}; });

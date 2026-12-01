@@ -51,6 +51,15 @@ const HONORIFIC_RE = /(?:先生|老板|老弟|女士|小姐)/g;
 const SELF_NAME_RE = /(?:(?:叫我|称呼我(?:为)?|我是|名字是)\s*[^\s，。,.!！？;；]{1,12})/g;
 const LONG_OPAQUE_RE = /\b[A-Fa-f0-9]{32,}\b|\b[A-Za-z0-9+/]{36,}={0,2}\b/g;
 
+// Reuse the feedback token rules without flattening conversational formatting.
+export function sanitizeHistoryText(input) {
+  return String(input ?? '').normalize('NFKC')
+    .replace(SECRET_TOKEN_RE, '[已隐去]')
+    .replace(BEARER_RE, '[已隐去]')
+    .replace(SECRET_KV_RE, '[已隐去]')
+    .replace(LONG_OPAQUE_RE, '[已隐去]');
+}
+
 export function sanitizeFeedbackText(input, maxLen = 240) {
   let text = String(input ?? '').normalize('NFKC');
   if (!text) return '';

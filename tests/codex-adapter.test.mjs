@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {spawn} from 'node:child_process';
 import {CodexTransport, CodexAdapter} from '../services/mode-architecture/adapters/codex.mjs';
 
@@ -206,4 +207,25 @@ test('interrupt during turn/start interrupts the eventual provider turn', async 
     assert.equal((await f.controls.snapshot()).turnStatus, 'interrupted');
     assert.equal((await f.controls.events()).some(e => e.kind === 'provider_turn.updated' && e.status === 'running'), false);
   } finally { await f.dispose(); }
+});
+
+
+test('each Codex transport passes its own environment to the child without reading the directory', async () => {
+  const read = fs.readFileSync;
+  let credentialReads = 0;
+  fs.readFileSync = function(file, ...args) {
+    if (String(file).includes('/nonexistent/account-')) { credentialReads++; throw new Error('credential read forbidden'); }
+    return read.call(this, file, ...args);
+  };
+  const seen = [];
+  const make = env => new CodexTransport({env, spawnImpl: (_command, _args, opts) => { seen.push(opts.env); return spawnFake(); }});
+  const first = make({CODEX_HOME: '/nonexistent/account-a', OPENAI_BASE_URL: 'http://127.0.0.1:1234/v1'});
+  const second = make({CODEX_HOME: '/nonexistent/account-b'});
+  try {
+    await first.open(); await second.open();
+    assert.equal(seen[0].CODEX_HOME, '/nonexistent/account-a');
+    assert.equal(seen[0].OPENAI_BASE_URL, 'http://127.0.0.1:1234/v1');
+    assert.equal(seen[1].CODEX_HOME, '/nonexistent/account-b');
+    assert.equal(credentialReads, 0);
+  } finally { fs.readFileSync = read; first.close(); second.close(); }
 });

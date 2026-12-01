@@ -787,12 +787,9 @@ test('Metre 11-24 keys and backstage: one key language with every state in day a
   assert.match(code, /rpc\('pinkie\.engines\.status'/); assert.match(code, /__pinkieMetreBoardData\?\.data/); assert.match(code, /__pinkieRunStatus\?\.refresh/);
   assert.match(code, /reloadHistory|chat\.history/, '同步 = 重拉 chat.history');
   assert.match(code, /if \(!isMetre\(\)\) \{ if \(band\) band\.hidden = true; root\.removeAttribute\('data-metre-bs'\); closePop\(\); return; \}/, '只在 Metre 出现');
-  // 11-24 验收第 1、2 条：带子在输入框正下方那一条（对话滚不到那里），宽度 = 输入框宽度，每一格按最长的字定宽，首页和窄窗口的总谱浮层时不出现
-  assert.match(code, /const top = window\.innerHeight - BOTTOM - 24;/, '输入框正下方、离窗口下沿固定 8px'); assert.match(code, /const BOTTOM = 8;/);
-  assert.match(keys, /\[data-metre-bs\] \.agent-chat__composer-shell \{ margin-bottom: 24px; \}/, '输入框那一栏让出这一条');
-  assert.match(code, /width: Math\.round\(r\.width\) \+ 'px'/, '宽度跟输入框走，不跟状态走');
-  assert.match(code, /n\.style\.width = widths\[tier === 'tight' \? 'short' : tier\]\[n\.dataset\.seg\] \+ 'px'/, '每一格定宽（紧档用短档宽度）');
-  assert.match(code, /if \(!r \|\| r\.width < 280 \|\| onHome\(\) \|\| root\.getAttribute\('data-metre-board'\) === 'overlay'\)/, '首页、总谱浮层时不出现');
+  assert.match(code, /controls\.append\(band\)/, 'status is inside the composer');
+  assert.doesNotMatch(keys, /\[data-metre-bs\] \.agent-chat__composer-shell \{ margin-bottom: 24px; \}/, 'the second-row reservation is removed');
+  assert.match(code, /view\.cells\.map\(chip\)/, 'all four details remain available');
   assert.ok(code.includes("short: `引擎 ${voices.length}` + (bits.length ? ' · ' + (n('fail') && n('wait') ? bits.join(' · ') : bits[0]) : ''), pop: true"), '声部多了收成总数加要紧的：失败、等你同时有就两个数都留（18:06 预审第 1 条，19:50 改成字、不用符号，11-24 21:30 写全「1 失败 · 1 等你」），否则留最要紧的一项（16:10 打回第 4 条），点开看明细');
   assert.match(keys, /\.pk-bs__seg > span \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 16px; \}/, '格子放不下时省略号，不挤出格子；行高装得下中文字头');
   assert.match(keys, /\.shell:not\(\.shell--nav-drawer-open\) > \.shell-nav-backdrop \{ display: none; \}/, '收着的导航遮罩不占位置');
@@ -806,5 +803,5 @@ test('Metre 11-24 keys and backstage: one key language with every state in day a
     for (const t of ['ink', 'muted', 'run-t', 'wait-t', 'fail-t']) assert.ok(ratio(v(t), v('chip')) >= 4.5, t + ' 字对底 ≥ 4.5:1');
     for (const q of ['run', 'wait', 'fail', 'ok', 'off']) assert.ok(ratio(v(q), v('chip')) >= 3, q + ' 色块对底 ≥ 3:1');
   }
-  assert.match(keys, /\.pk-metre-backstage:not\(\[hidden\]\) \{[^}]*gap: 6px;/, '格与格之间有间距');
+  assert.match(keys, /\.pk-metre-backstage:not\(\[hidden\]\) \{[^}]*display: inline-flex;/);
 });
