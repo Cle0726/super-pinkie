@@ -96,7 +96,7 @@
       if (!s.busy && !s.error) page.append(el('p', 'pk-mtask__msg', '还没取到状态，点「刷新」。'));
       box.append(page); return;
     }
-    if (!list.length) { page.append(el('p', 'pk-mtask__msg pk-mtask__empty', '这个会话现在没有后台任务。')); box.append(page); return; }
+    if (!list.length) { page.append(el('p', 'pk-mtask__msg pk-mtask__empty', '暂无任务')); box.append(page); return; }
     const ol = el('ol', 'pk-mtask__list'); ol.setAttribute('aria-label', '后台任务');
     const now = Date.now();
     for (const r of list) {
