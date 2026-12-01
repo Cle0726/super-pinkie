@@ -1,9 +1,13 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import {createHash, randomBytes, timingSafeEqual} from 'node:crypto';
+import {createHash, randomBytes, randomUUID, timingSafeEqual} from 'node:crypto';
 import {execFile} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {getActiveMetreLock} from './metre-lock.mjs';
+import {scanRepo} from '../skill-install/repo-scan.mjs';
+import {convertSkill} from '../skill-install/convert.mjs';
 
 const exec = promisify(execFile);
 const digest = value => createHash('sha256').update(String(value)).digest('hex');
@@ -389,6 +393,52 @@ export class ResearchSwitch {
   }
 }
 
+// K7-1c：社区技能安装。预览会话只放内存，10 分钟后连同临时目录一起清掉。
+const SKILL_INSTALL_TTL = 10 * 60_000;
+const skillInstallSessions = new Map();
+const GITHUB_REPO = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)(?:\/tree\/([A-Za-z0-9_.-]+)(?:\/(.+))?)?\/?$/;
+const SAFE_SKILL_NAME = /^[a-z0-9-]+$/;
+
+function clearSkillSession(token) {
+  const session = skillInstallSessions.get(token);
+  if (!session) return false;
+  skillInstallSessions.delete(token);
+  clearTimeout(session.timer);
+  try { fs.rmSync(session.tempDir, {recursive: true, force: true}); } catch {}
+  return true;
+}
+
+function skillSubdir(tempDir, subdir) {
+  const parts = String(subdir || '').split('/').filter(Boolean);
+  if (parts.some(part => part === '.' || part === '..' || /[\\:]/.test(part))) throw new Error('仓库子目录格式无效。');
+  const root = path.resolve(tempDir);
+  const target = path.resolve(root, ...parts);
+  if (target !== root && !target.startsWith(root + path.sep)) throw new Error('仓库子目录格式无效。');
+  return target;
+}
+
+async function fetchSkillRepo(url, tempDir, allowLocalRepo, branch, options = {}) {
+  let parsed;
+  try { parsed = new URL(url); } catch { throw new Error('技能仓库地址无效。'); }
+  if (parsed.protocol === 'file:') {
+    if (!allowLocalRepo) throw new Error('技能仓库地址请用 https://github.com/<所有者>/<仓库> 格式。');
+    let source = '';
+    try { source = fileURLToPath(parsed); } catch { source = decodeURIComponent(parsed.pathname); }
+    if (!source || !fs.existsSync(source) || !fs.statSync(source).isDirectory()) throw new Error('本地仓库目录不存在。');
+    fs.cpSync(source, tempDir, {recursive: true});
+    return;
+  }
+  if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') throw new Error('技能仓库地址请用 https://github.com/<所有者>/<仓库> 格式。');
+  const args = ['clone', '--depth', '1'];
+  if (branch) args.push('--branch', branch);
+  const origin = `https://github.com/${parsed.pathname.split('/').filter(Boolean).slice(0, 2).join('/')}`;
+  args.push(origin, tempDir);
+  try {
+    if (options.clone) await options.clone(args);
+    else await exec('git', args, {timeout: 60_000, maxBuffer: 2 * 1024 * 1024});
+  } catch { throw new Error('仓库下载失败，请检查地址和网络后重试。'); }
+}
+
 export function registerRichRuntime(api, options = {}) {
   const stateDir = options.stateDir || api.runtime.state.resolveStateDir();
   const store = options.store || new RichStore(path.join(stateDir, 'pinkie-rich'));
@@ -508,6 +558,66 @@ export function registerRichRuntime(api, options = {}) {
     const {stdout} = await runner(args);
     const url = String(stdout).match(/^https:\/\/\S+$/m)?.[0];
     return {authorized: !url && /credentials saved|authorized/i.test(stdout), url: url || null};
+  });
+  // K7-1c：从 GitHub 仓库安装技能。预览只返回清单，用户确认后才复制文件。
+  method('pinkie.skills.installPreview', 'operator.admin', async params => {
+    const url = String(params.url || '').trim();
+    const match = options.allowLocalRepo && /^file:\/\//.test(url) ? null : GITHUB_REPO.exec(url);
+    if (!match && !(options.allowLocalRepo && /^file:\/\//.test(url))) throw new Error('技能仓库地址请用 https://github.com/<所有者>/<仓库> 格式。');
+    const branch = match?.[3] || '';
+    const tempRoot = options.tempRoot || path.join(os.tmpdir(), 'pinkie-skill-install');
+    fs.mkdirSync(tempRoot, {recursive: true});
+    const tempDir = fs.mkdtempSync(path.join(tempRoot, 'repo-'));
+    try {
+      await fetchSkillRepo(url, tempDir, options.allowLocalRepo, branch, options);
+      const root = skillSubdir(tempDir, match?.[4] || '');
+      const scanned = scanRepo(root);
+      const skills = scanned.skills.map(skill => {
+        const text = fs.readFileSync(path.join(root, skill.skillMdPath), 'utf8');
+        const fallback = path.posix.basename(path.posix.dirname(skill.skillMdPath));
+        const converted = convertSkill(text, skill.dir === '.' ? fallback : path.posix.basename(skill.dir));
+        return {...converted, dir: skill.dir, skillMdPath: skill.skillMdPath};
+      });
+      const token = randomUUID();
+      const timer = setTimeout(() => clearSkillSession(token), SKILL_INSTALL_TTL);
+      timer.unref?.();
+      skillInstallSessions.set(token, {tempDir, skills, createdAt: Date.now(), timer});
+      return {token, files: scanned.files, skills, warnings: scanned.warnings};
+    } catch (error) {
+      try { fs.rmSync(tempDir, {recursive: true, force: true}); } catch {}
+      throw error;
+    }
+  });
+  method('pinkie.skills.installConfirm', 'operator.admin', params => {
+    const token = String(params.token || '');
+    const session = skillInstallSessions.get(token);
+    if (!session) throw new Error('预览已过期或没有找到，请重新预览。');
+    if (!Array.isArray(params.skills) || params.skills.length < 1) throw new Error('请选择要安装的技能。');
+    const selected = new Set(params.skills.map(item => typeof item === 'string' ? item : item?.name));
+    const destinations = [];
+    for (const skill of session.skills) {
+      if (!selected.has(skill.name)) continue;
+      if (!SAFE_SKILL_NAME.test(skill.name)) throw new Error('技能名称无效，不能安装。');
+      destinations.push(skill);
+    }
+    if (!destinations.length) throw new Error('没有找到选中的技能，请重新预览。');
+    const skillsRoot = path.join(stateDir, 'skills');
+    fs.mkdirSync(skillsRoot, {recursive: true});
+    const installed = [];
+    for (const skill of destinations) {
+      const target = path.join(skillsRoot, skill.name);
+      if (fs.existsSync(target)) throw new Error(`本机已经装有技能「${skill.name}」，没有覆盖。`);
+      const source = skillSubdir(session.tempDir, skill.dir === '.' ? '' : skill.dir);
+      fs.cpSync(source, target, {recursive: true});
+      fs.writeFileSync(path.join(target, 'SKILL.md'), skill.text, 'utf8');
+      installed.push(skill.name);
+    }
+    clearSkillSession(token);
+    return {ok: true, installed};
+  });
+  method('pinkie.skills.installCancel', 'operator.admin', params => {
+    if (!clearSkillSession(String(params.token || ''))) throw new Error('预览已过期或没有找到，无需取消。');
+    return {ok: true};
   });
   method('pinkie.cron.targets', 'operator.admin', () => ({targets: pushTargets(stateDir)}));
   return {store};
