@@ -21,6 +21,12 @@
   const LETTERS = 'ABCDEFGHIJ';
   const mmss = ms => { const s = Math.max(0, Math.round(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
   const clock = t => new Date(t).toLocaleTimeString('zh-CN', {hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false});
+  const shortDate = t => {
+    if (!t) return '';
+    const d = new Date(t);
+    if (Number.isNaN(d.getTime())) return '';
+    return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
   const fmtScore = n => (Math.round(n * 10) / 10).toString();
   const latin = (node, text) => { if (/^[\x00-\x7F\u2018-\u201D\u2013\u2014\u2026]*$/.test(String(text || ''))) node.lang = 'en'; return node; };
 
@@ -149,10 +155,18 @@
     }
     let audioTime = Math.max(Number(localDraft?.audioTime) || 0, Number(serverMeta.audioTime) || 0);
     const savedCur = Number.isInteger(localDraft?.cur) ? localDraft.cur : (Number.isInteger(serverMeta.cur) ? serverMeta.cur : null);
-    let dirty = Boolean(localDraft?.answers && Object.keys(localDraft.answers).length > 0), savedAt = start.savedAt || 0, saving = false, closed = false;
+    const durationMs = Number.isFinite(start.durationMs) && start.durationMs > 0 ? start.durationMs : 120 * 60000;
+    const serverRemainingMs = Number.isFinite(start.remainingMs) ? Math.max(0, start.remainingMs) : Math.max(0, (start.endsAt || 0) - Date.now());
+    const useLocalTimer = Boolean(localDraft && Number.isFinite(localDraft.remainingMs) && (localDraft.at || 0) > (start.savedAt || 0));
+    let remainingMs = useLocalTimer ? Math.max(0, Math.min(localDraft.remainingMs, Math.max(durationMs, 4 * 3600000))) : serverRemainingMs;
+    let overtime = Boolean(start.overtime || (useLocalTimer && localDraft?.overtime));
+    let paused = false, timeUpPrompted = false, leavingNow = false, submitting = false, pauseModal = null;
+    let lastTickAt = Date.now();
+    let dirty = Boolean(useLocalAnswers && localDraft?.answers && Object.keys(localDraft.answers).length > 0), savedAt = start.savedAt || 0, saving = false, closed = false;
+    let pendingSave = null;
     const items = []; paper.sections.forEach((sec, si) => sec.items.forEach(it => items.push({...it, sec: sec.id, si, no: it.no || items.length + 1}))); const noOf = new Map(items.map(it => [it.id, it.no]));
     const realPaper = paper.kind === 'real' || paper.kind === 'mock';
-    // 真题原录音：整场一个播放器，切部分不断；考完 / 暂离就停，记忆播放位置
+    // 真题原录音：整场一个播放器，切部分不断；考完 / 暂停 / 暂离就停，记忆播放位置
     const audio = realPaper && start.audio?.url ? new Audio(start.audio.url) : null;
     let cur = 0;
     const crossedObj = () => {
@@ -160,9 +174,19 @@
       for (const [k, set] of crossedByPart) if (set?.size) out[k] = [...set];
       return out;
     };
-    const saveLocalDraft = () => {
+    const saveLocalDraft = (extra = {}) => {
       if (audio && Number.isFinite(audio.currentTime) && audio.currentTime > 0) audioTime = Math.round(audio.currentTime * 10) / 10;
-      store.set(draftKey, {answers, flags: [...flags], cur, crossed: crossedObj(), audioTime, at: Date.now()});
+      store.set(draftKey, {
+        answers,
+        flags: [...flags],
+        cur,
+        crossed: crossedObj(),
+        audioTime,
+        remainingMs: Math.round(remainingMs),
+        overtime,
+        paused: typeof extra.paused === 'boolean' ? extra.paused : paused,
+        at: Date.now(),
+      });
     };
     if (audio) {
       audio.preload = 'metadata';
@@ -195,11 +219,12 @@
     const top = el('header', 'pke-top');
     const id = el('div', 'pke-top__id'); id.append(el('small', 'pkb-kicker', `PRETCO-B · ${realPaper ? (paper.kind === 'mock' ? 'MOCK · ' : 'PAST PAPER · ') : ''}${start.resumed ? 'RESUMED' : 'IN SESSION'}`), el('b', '', start.title || '英语 B 级 · 仿真卷'));
     const tabs = el('nav', 'pke-tabs'); tabs.setAttribute('aria-label', '部分');
-    const timer = el('div', 'pke-timer'); const tVal = el('b', 'pkg-num', '--:--'); timer.append(el('small', 'pkb-kicker', 'REMAINING'), tVal);
-    const save = el('div', 'pke-save', start.resumed ? '已恢复上次的答案' : '自动保存 · 每 15 秒');
-    const leave = btn('暂离', 'pkb-link', () => confirmBox('暂时离开考场？', '倒计时不会停。答案、标记和当前位置已自动保存，回来点「接着考」。', '离开', () => close(true)));
+    const timer = el('div', 'pke-timer'); const tKicker = el('small', 'pkb-kicker', 'REMAINING'); const tVal = el('b', 'pkg-num', '--:--'); timer.append(tKicker, tVal);
+    const save = el('div', 'pke-save', start.resumed ? '已恢复上次进度与剩余时间' : '自动保存 · 每 15 秒');
+    const pauseBtn = btn('暂停', 'pkb-link pke-pause-btn', () => (paused ? resumeExam() : pauseExam()));
+    const leave = btn('暂离', 'pkb-link', () => askLeave());
     const submit = btn('交卷', 'pkg-btn pke-submit', () => askSubmit());
-    top.append(id, tabs, timer, save, leave, submit);
+    top.append(id, tabs, timer, save, pauseBtn, leave, submit);
     const body = el('div', 'pke-body'); const sheet = el('main', 'pke-paper'); const side = el('aside', 'pke-card'); body.append(sheet, side);
     hall.append(top, body); r.append(hall);
     const tabBtns = paper.sections.map((sec, i) => { const b = btn('', 'pke-tab', () => show(i)); b.append(el('small', '', `PART ${ROMAN[i]}`), el('b', '', PART_ZH[sec.id] || sec.title), el('em', 'pkg-num', '')); tabs.append(b); return b; });
@@ -594,43 +619,303 @@
       }
       box.append(no, main, flag); return box;
     }
-    // 保存 + 计时
-    async function flush() {
-      if (!dirty || saving || closed) return; saving = true; const snap = {...answers}; dirty = false;
-      saveLocalDraft();
-      const meta = {cur, flags: [...flags], crossed: crossedObj(), audioTime};
-      try { const res = await G().call('exam.save', {attemptId, answers: snap, replace: true, meta}); savedAt = res?.savedAt || Date.now(); save.textContent = `已保存 ${clock(savedAt)}`; save.removeAttribute('data-err'); }
-      catch (e) { dirty = true; save.textContent = '没存上，答案先留在这台电脑里'; save.dataset.err = '1'; }
-      saving = false;
+    // 保存 + 计时（支持暂停、暂离前同步落盘、防休眠误交卷、时间到弹选择）
+    function renderTimer() {
+      if (overtime) {
+        tKicker.textContent = paused ? 'PAUSED · OVERTIME' : 'OVERTIME';
+        tVal.textContent = '不限时';
+        timer.dataset.low = '';
+        timer.dataset.overtime = '1';
+      } else {
+        tKicker.textContent = paused ? 'PAUSED' : 'REMAINING';
+        tVal.textContent = mmss(remainingMs);
+        timer.dataset.low = !paused && remainingMs < 5 * 60000 ? '1' : '';
+        timer.dataset.overtime = '';
+      }
+      timer.dataset.paused = paused ? '1' : '';
+      pauseBtn.textContent = paused ? '继续' : '暂停';
     }
-    const saveTimer = setInterval(flush, 15000);
-    const tick = () => { const left = start.endsAt - Date.now(); tVal.textContent = mmss(left); timer.dataset.low = left < 5 * 60000 ? '1' : ''; if (left <= 0 && !closed) { clearInterval(tickTimer); doSubmit(true); } };
-    const tickTimer = setInterval(tick, 1000); tick();
-    const onHide = () => { if (document.hidden) flush(); };
-    const onPageHide = () => { saveLocalDraft(); flush(); };
+    async function flush({force = false, pausedFlag = undefined, quiet = false} = {}) {
+      if (closed && !force) return true;
+      if (!dirty && !force) return true;
+      if (typeof pausedFlag === 'boolean') paused = pausedFlag;
+      const runSave = async () => {
+        if (closed && !force) return true;
+        if (!dirty && !force) return true;
+        saving = true;
+        const snap = {...answers};
+        dirty = false;
+        const wantPaused = paused;
+        saveLocalDraft({paused: wantPaused});
+        const meta = {cur, flags: [...flags], crossed: crossedObj(), audioTime};
+        const payload = {
+          attemptId,
+          answers: snap,
+          replace: true,
+          meta,
+          remainingMs: Math.round(remainingMs),
+          overtime,
+          paused: wantPaused,
+        };
+        try {
+          const res = await G().call('exam.save', payload);
+          savedAt = res?.savedAt || Date.now();
+          if (!quiet && save.isConnected) {
+            save.textContent = wantPaused ? `已暂停并保存 ${clock(savedAt)}` : `已保存 ${clock(savedAt)}`;
+            save.removeAttribute('data-err');
+          }
+          return true;
+        } catch (e) {
+          dirty = true;
+          if (!quiet && save.isConnected) {
+            save.textContent = '没存上，答案先留在这台电脑里';
+            save.dataset.err = '1';
+          }
+          return false;
+        } finally {
+          saving = false;
+        }
+      };
+      const prev = pendingSave || Promise.resolve();
+      const job = prev.catch(() => {}).then(runSave);
+      pendingSave = job;
+      return job;
+    }
+    const saveTimer = setInterval(() => {
+      if (closed || paused) return;
+      if (dirty || Date.now() - savedAt >= 30000) flush({force: true});
+    }, 15000);
+    const tick = () => {
+      if (closed) return;
+      const now = Date.now();
+      const rawDt = Math.max(0, now - lastTickAt);
+      lastTickAt = now;
+      if (paused || overtime) { renderTimer(); return; }
+      // 系统休眠 / 切后台导致定时器停顿超过 15 秒：自动暂停并保存，不吞时间也不自动交卷
+      if (rawDt > 15000) {
+        pauseExam('检测到页面离开或电脑休眠，已自动暂停倒计时并保存进度。');
+        return;
+      }
+      remainingMs = Math.max(0, remainingMs - rawDt);
+      renderTimer();
+      if (remainingMs <= 0 && !timeUpPrompted) askTimeUp({onEntry: false});
+    };
+    const tickTimer = setInterval(tick, 1000);
+    const onHide = () => {
+      if (!document.hidden || closed || submitting) return;
+      saveLocalDraft();
+      flush({force: true, quiet: true});
+    };
+    const onPageHide = () => {
+      if (closed || submitting) return;
+      paused = true;
+      saveLocalDraft({paused: true});
+      flush({force: true, pausedFlag: true, quiet: true});
+    };
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener?.('pagehide', onPageHide);
-    const escape = () => { const m = hall.querySelector('.pke-modal'); if (m) m.querySelector('.pke-nav')?.click(); };
+    const escape = () => {
+      const m = hall.querySelector('.pke-modal');
+      if (!m) return;
+      if (m.classList.contains('pke-pause-ov')) { resumeExam(); return; }
+      m.querySelector('.pke-modal__cancel, .pke-nav')?.click();
+    };
     const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); if (!e.defaultPrevented) { e.preventDefault(); escape(); } } };
     hall.addEventListener('keydown', onKey, true);
-    function close(leaving) {
-      if (closed) return; closed = true; tts.stop(); try { audio?.pause(); } catch { /* ignore */ } clearInterval(saveTimer); clearInterval(tickTimer); document.removeEventListener('visibilitychange', onHide); window.removeEventListener?.('pagehide', onPageHide);
-      hall.remove(); delete r.dataset.exam;
-      if (leaving) { dirty = true; closed = false; flush().finally(() => { closed = true; }); onLeave?.(); }
+    function teardown() {
+      if (closed) return;
+      closed = true;
+      tts.stop();
+      try { audio?.pause(); } catch { /* ignore */ }
+      clearInterval(saveTimer);
+      clearInterval(tickTimer);
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener?.('pagehide', onPageHide);
+      hall.remove();
+      delete r.dataset.exam;
+    }
+    function close(leaving, {silent = false} = {}) {
+      if (closed) return;
+      if (leaving) {
+        paused = true;
+        saveLocalDraft({paused: true});
+        const doneSave = flush({force: true, pausedFlag: true, quiet: true});
+        teardown();
+        if (!silent) doneSave.finally(() => onLeave?.());
+        return;
+      }
+      teardown();
+    }
+    async function leaveAndSave(triggerBtn) {
+      if (leavingNow || closed) return;
+      leavingNow = true;
+      paused = true;
+      lastTickAt = Date.now();
+      tts.stop();
+      try { audio?.pause(); } catch { /* ignore */ }
+      renderTimer();
+      if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = '保存中…'; }
+      saveLocalDraft({paused: true});
+      await flush({force: true, pausedFlag: true});
+      teardown();
+      onLeave?.();
+    }
+    async function abandonAndLeave(triggerBtn) {
+      if (leavingNow || closed) return;
+      leavingNow = true;
+      paused = true;
+      tts.stop();
+      try { audio?.pause(); } catch { /* ignore */ }
+      if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = '放弃中…'; }
+      try {
+        await G().call('exam.abandon', {attemptId});
+      } catch (e) {
+        leavingNow = false;
+        if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = '放弃本次'; }
+        save.textContent = e.message || '放弃失败，请重试';
+        save.dataset.err = '1';
+        return;
+      }
+      store.del(draftKey);
+      teardown();
+      onLeave?.();
+    }
+    function pauseExam(reason = '') {
+      if (closed || submitting || leavingNow) return;
+      if (paused && pauseModal?.isConnected) return;
+      paused = true;
+      lastTickAt = Date.now();
+      tts.stop();
+      try { audio?.pause(); } catch { /* ignore */ }
+      renderTimer();
+      saveLocalDraft({paused: true});
+      pauseModal?.remove();
+      const m = el('div', 'pke-modal pke-pause-ov');
+      const c = el('div', 'pke-modal__card');
+      const doneCount = items.filter(answered).length;
+      const status = el('p', 'pke-modal__meta pkg-num', `已答 ${doneCount} / ${items.length} 题 · 剩余 ${overtime ? '不限时' : mmss(remainingMs)} · 正在同步保存…`);
+      c.append(
+        el('h3', '', '考试已暂停'),
+        el('p', '', reason || '倒计时已冻结，暂停或离开期间不会扣时间。已答题目、标记、排除项、当前部分和听力播放进度均已保存。'),
+        status,
+      );
+      const row = el('div', 'pke-modal__act');
+      const leaveBtn = btn('离开考场', 'pks-pull pke-nav', () => leaveAndSave(leaveBtn));
+      const contBtn = btn('继续考试', 'pkg-btn', () => resumeExam());
+      row.append(leaveBtn, contBtn);
+      c.append(row);
+      m.append(c);
+      hall.append(m);
+      pauseModal = m;
+      contBtn.focus();
+      flush({force: true, pausedFlag: true}).then(ok => {
+        if (!status.isConnected) return;
+        status.textContent = `已答 ${doneCount} / ${items.length} 题 · 剩余 ${overtime ? '不限时' : mmss(remainingMs)} · ${ok ? `已保存 ${clock(savedAt || Date.now())}` : '已暂存到本机草稿'}`;
+      });
+    }
+    function resumeExam() {
+      if (closed || submitting || leavingNow) return;
+      pauseModal?.remove();
+      pauseModal = null;
+      paused = false;
+      lastTickAt = Date.now();
+      renderTimer();
+      saveLocalDraft({paused: false});
+      flush({force: true, pausedFlag: false});
+      sheet.focus({preventScroll: true});
+    }
+    function askLeave() {
+      if (closed || submitting || leavingNow) return;
+      hall.querySelector('.pke-modal')?.remove();
+      const doneCount = items.filter(answered).length;
+      const m = el('div', 'pke-modal');
+      const c = el('div', 'pke-modal__card');
+      const back = document.activeElement;
+      c.append(
+        el('h3', '', '暂停并离开考场？'),
+        el('p', '', '倒计时会立即暂停并保存。已答题目、标记、排除项、当前位置、听力进度与剩余时间都会保留，回来点「接着考」即可无缝继续。'),
+        el('p', 'pke-modal__meta pkg-num', `已答 ${doneCount} / ${items.length} 题 · 待检查 ${flags.size} 题 · 剩余 ${overtime ? '不限时' : mmss(remainingMs)}`),
+      );
+      const row = el('div', 'pke-modal__act');
+      const dropBtn = btn('放弃本次', 'pkb-link pke-danger', () => {
+        m.remove();
+        if (doneCount > 0) {
+          confirmBox('确认放弃本次作答？', `当前已答 ${doneCount} 题，放弃后会清空这份草稿，不会记入成绩，也不会生成错题怪。`, '确认放弃', () => abandonAndLeave());
+        } else {
+          abandonAndLeave();
+        }
+      });
+      const cancelBtn = btn('继续答题', 'pks-pull pke-nav pke-modal__cancel', () => { m.remove(); if (back?.isConnected) back.focus({preventScroll: true}); });
+      const okBtn = btn('保存并暂停离开', 'pkg-btn', () => leaveAndSave(okBtn));
+      row.append(dropBtn, cancelBtn, okBtn);
+      c.append(row); m.append(c); hall.append(m);
+      okBtn.focus();
+    }
+    function askTimeUp({onEntry = false} = {}) {
+      if (closed || submitting || leavingNow) return;
+      paused = true;
+      timeUpPrompted = true;
+      lastTickAt = Date.now();
+      tts.stop();
+      try { audio?.pause(); } catch { /* ignore */ }
+      renderTimer();
+      flush({force: true, pausedFlag: true});
+      hall.querySelector('.pke-modal')?.remove();
+      const doneCount = items.filter(answered).length;
+      const m = el('div', 'pke-modal pke-timeup');
+      const c = el('div', 'pke-modal__card');
+      c.append(
+        el('h3', '', onEntry ? '上次倒计时已到 00:00' : '考试时间到'),
+        el('p', '', onEntry
+          ? '没有直接帮你结算。你可以加时继续做、切换成不限时作答，或者现在交卷出分。'
+          : '倒计时已结束，答案已自动保存。你可以现在交卷出分，也可以加时把剩下的题做完。'),
+        el('p', 'pke-modal__meta pkg-num', `已答 ${doneCount} / ${items.length} 题 · 未答 ${items.length - doneCount} 题 · 待检查 ${flags.size} 题`),
+      );
+      const row = el('div', 'pke-modal__act');
+      if (onEntry && doneCount === 0) {
+        const dropBtn = btn('放弃草稿', 'pkb-link pke-danger', () => abandonAndLeave(dropBtn));
+        row.append(dropBtn);
+      }
+      const unlimBtn = btn('不限时继续', 'pkb-link', () => {
+        m.remove();
+        overtime = true; paused = false; timeUpPrompted = false; lastTickAt = Date.now();
+        renderTimer();
+        flush({force: true, pausedFlag: false});
+      });
+      const extBtn = btn('加时 15 分钟', 'pks-pull pke-nav', () => {
+        m.remove();
+        remainingMs += 15 * 60000; paused = false; timeUpPrompted = false; lastTickAt = Date.now();
+        renderTimer();
+        flush({force: true, pausedFlag: false});
+      });
+      const subBtn = btn('立即交卷', 'pkg-btn', () => { m.remove(); doSubmit(true); });
+      row.append(unlimBtn, extBtn, subBtn);
+      c.append(row); m.append(c); hall.append(m);
+      (onEntry ? extBtn : subBtn).focus();
     }
     function confirmBox(title, text, ok, onOk, extra) {
       const m = el('div', 'pke-modal'); const c = el('div', 'pke-modal__card'); c.append(el('h3', '', title), el('p', '', text)); if (extra) c.append(extra);
       const back = document.activeElement;
-      const row = el('div', 'pke-modal__act'); row.append(btn('再看看', 'pks-pull pke-nav', () => { m.remove(); if (back?.isConnected) back.focus({preventScroll: true}); }), btn(ok, 'pkg-btn', () => { m.remove(); onOk(); })); c.append(row); m.append(c); hall.append(m); row.lastChild.focus();
+      const row = el('div', 'pke-modal__act'); row.append(btn('再看看', 'pks-pull pke-nav pke-modal__cancel', () => { m.remove(); if (back?.isConnected) back.focus({preventScroll: true}); }), btn(ok, 'pkg-btn', () => { m.remove(); onOk(); })); c.append(row); m.append(c); hall.append(m); row.lastChild.focus();
     }
     function askSubmit() {
       const blank = items.filter(it => !answered(it)).length;
-      const ex = el('p', 'pke-modal__meta pkg-num', `已答 ${items.length - blank} / ${items.length} · 未答 ${blank} 题 · 待检查 ${flags.size} 题 · 剩余 ${mmss(start.endsAt - Date.now())}`);
+      const ex = el('p', 'pke-modal__meta pkg-num', `已答 ${items.length - blank} / ${items.length} · 未答 ${blank} 题 · 待检查 ${flags.size} 题 · 剩余 ${overtime ? '不限时' : mmss(remainingMs)}`);
       confirmBox('交卷？', '交卷后立即出标准答案与对错，可以预览整卷并自由挑选任意一题点击「讲给我听」或「带读+搭配」。', '交卷', () => doSubmit(false), ex);
     }
     async function doSubmit(timeUp) {
-      dirty = true; await flush().catch(() => {});
-      try { await G().call('exam.submit', {attemptId}); } catch (e) { if (!timeUp) { save.textContent = e.message || '交卷失败，再点一次'; save.dataset.err = '1'; return; } }
+      if (submitting || closed) return;
+      submitting = true;
+      paused = true;
+      tts.stop();
+      try { audio?.pause(); } catch { /* ignore */ }
+      await flush({force: true, pausedFlag: false, quiet: true}).catch(() => {});
+      try { await G().call('exam.submit', {attemptId}); } catch (e) {
+        submitting = false;
+        paused = false;
+        lastTickAt = Date.now();
+        if (!timeUp) { save.textContent = e.message || '交卷失败，再点一次'; save.dataset.err = '1'; return; }
+      }
       store.del(draftKey); store.set('pinkie.exam.last', {attemptId, at: Date.now(), seen: false});
       close(false); onDone?.(attemptId, timeUp);
     }
@@ -638,8 +923,10 @@
     const firstNonEmpty = paper.sections.findIndex(s => s.items.length > 0);
     const startSec = savedCur != null && paper.sections[savedCur]?.items?.length ? savedCur : (firstNonEmpty >= 0 ? firstNonEmpty : 0);
     show(startSec);
+    renderTimer();
+    if (!overtime && remainingMs <= 0) askTimeUp({onEntry: true});
     sheet.tabIndex = -1; sheet.focus({preventScroll: true});
-    return {close: () => close(true), escape};
+    return {close: (opts = {}) => close(true, opts), escape};
   }
 
   // ───────────── 整卷预览 & 按需挑题解析 ─────────────
@@ -1417,10 +1704,64 @@
     try { await Promise.all([g.manifest(), g.forms(), g.state()]); g.hud(hudBox, {compact: true}); } catch { /* HUD 可选 */ }
     const call = (m, p, timeout) => g.call(m, p, timeout);
 
-    // 考过的卷子点开时：直接选择「预览上次答卷与解析」还是「再考一次」
+    // 放弃大厅里的未交卷草稿（不记分、不生错题怪）
+    function abandonOpen(op, triggerBtn) {
+      if (!op?.openAttemptId) return;
+      const m = el('div', 'pke-modal pke-lobby-modal');
+      const c = el('div', 'pke-modal__card');
+      const timeDesc = op.openOvertime ? '不限时' : `剩余 ${mmss(op.openRemainingMs ?? 0)}`;
+      c.append(
+        el('h3', '', '放弃这次未交卷的记录？'),
+        el('p', '', `${op.title || op.paperId}（已答 ${op.openDone || 0} 题 · ${timeDesc}）。放弃后草稿会被清空，不会记入成绩，也不会生成错题怪。`),
+      );
+      const row = el('div', 'pke-modal__act');
+      const cancelBtn = btn('再看看', 'pks-pull pke-nav', () => m.remove());
+      const okBtn = btn('确认放弃', 'pkg-btn', async () => {
+        okBtn.disabled = true;
+        okBtn.textContent = '放弃中…';
+        if (triggerBtn) triggerBtn.disabled = true;
+        try {
+          await call('exam.abandon', {attemptId: op.openAttemptId});
+          store.del(`pinkie.exam.draft.${op.openAttemptId}`);
+          m.remove();
+          lobby();
+        } catch (e) {
+          g.toast?.(e.message || '放弃失败');
+          okBtn.disabled = false;
+          okBtn.textContent = '确认放弃';
+          if (triggerBtn) triggerBtn.disabled = false;
+        }
+      });
+      row.append(cancelBtn, okBtn);
+      c.append(row); m.append(c);
+      m.addEventListener('click', ev => { if (ev.target === m) m.remove(); });
+      (root() || host).append(m);
+      cancelBtn.focus();
+    }
+
+    // 考过的卷子点开时：直接选择「预览上次答卷与解析」还是「再考一次」；若同时有未交卷草稿，也支持接着考或放弃草稿
     function choosePaperAction(p, b) {
       const m = el('div', 'pke-modal pke-lobby-modal');
       const c = el('div', 'pke-modal__card');
+      if (p.open && p.lastAttemptId) {
+        const timeDesc = p.openOvertime ? '不限时' : `剩余 ${mmss(p.openRemainingMs ?? 0)}`;
+        c.append(
+          el('h3', '', p.title || '真题卷'),
+          el('p', '', `这套卷有未交卷的进度（已答 ${p.openDone || 0} 题 · ${timeDesc}），之前也交过卷${p.best != null ? `（最高 ${fmtScore(p.best)} 分）` : ''}。要接着考，还是回看上次整卷解析？`),
+        );
+        const row = el('div', 'pke-modal__act');
+        row.append(
+          btn('取消', 'pkb-link', () => m.remove()),
+          ...(p.openAttemptId ? [btn('放弃草稿', 'pkb-link pke-danger', () => { m.remove(); abandonOpen(p, b); })] : []),
+          btn('看上次解析', 'pks-pull pke-nav', () => { m.remove(); openPaperReview(p.lastAttemptId, {filter: 'all'}); }),
+          btn('接着考', 'pkg-btn', () => { m.remove(); begin(p, b); }),
+        );
+        c.append(row); m.append(c);
+        m.addEventListener('click', ev => { if (ev.target === m) m.remove(); });
+        (root() || host).append(m);
+        row.lastChild.focus();
+        return;
+      }
       c.append(
         el('h3', '', p.title || '真题卷'),
         el('p', '', `这套卷考过 ${p.attempts} 次${p.best != null ? `（最高 ${fmtScore(p.best)} 分）` : ''}。要回看上次的整卷答案与解析，还是重新开考？`),
@@ -1466,11 +1807,12 @@
       for (const p of list.real || []) { if (p.kind === 'mock') mocks.push(p); else { if (!years.has(p.year)) years.set(p.year, []); years.get(p.year).push(p); } }
       const chip = p => {
         const c = btn('', 'pke-chip'); c.dataset.done = p.attempts ? '1' : ''; if (p.open) c.dataset.open = '1';
-        c.title = `${p.title}${p.audio ? ' · 原录音' : ' · 无录音'}${p.open ? ` · 进行中（已答 ${p.openDone || 0} 题）` : p.lastAttemptId ? ' · 点击可回看整卷或重考' : ''}`;
+        const openTime = p.open ? (p.openOvertime ? '不限时' : `剩余 ${mmss(p.openRemainingMs ?? 0)}`) : '';
+        c.title = `${p.title}${p.audio ? ' · 原录音' : ' · 无录音'}${p.open ? ` · 未交卷（已答 ${p.openDone || 0} 题 · ${openTime}）` : p.lastAttemptId ? ' · 点击可回看整卷或重考' : ''}`;
         c.append(el('b', 'pkg-num', p.kind === 'mock' ? `0${p.title.replace(/\D/g, '')}`.slice(-2) : `${String(p.month).padStart(2, '0')}`), el('small', '', p.kind === 'mock' ? '模拟' : '月'));
         c.append(el('em', 'pkg-num', p.open ? (p.openDone ? `接着考 ${p.openDone}` : '接着考') : p.best != null ? `${fmtScore(p.best)}分` : p.attempts ? '已考' : p.audio ? '' : '无录音'));
         c.addEventListener('click', () => {
-          if (!p.open && p.lastAttemptId) choosePaperAction(p, c);
+          if (p.lastAttemptId) choosePaperAction(p, c);
           else begin(p, c);
         });
         return c;
@@ -1515,7 +1857,7 @@
       const fm = el('section', 'pke-format'); fm.append(el('small', 'pkb-kicker', 'FORMAT · 120 MIN · 100 PTS'));
       const tbl = el('div', 'pke-ftable');
       (list.format?.sections || []).forEach((s, i) => { const r = el('div', 'pke-frow'); r.append(el('small', 'pkg-num', ROMAN[i]), el('b', '', PART_ZH[s.id] || s.title), el('span', '', s.parts.map(p => p.note.split('，')[0].split('（')[0]).join(' · ')), el('em', 'pkg-num', `${s.points} 分 · ${s.timeMin}′`)); tbl.append(r); });
-      fm.append(tbl, el('p', 'pke-format__tip', '考试中安静无提示、每 15 秒自动保存。交卷后立即出标准答案，进「预览整卷」可自由挑题点「讲给我听」或「带读+搭配」。'));
+      fm.append(tbl, el('p', 'pke-format__tip', '考试中安静无提示、每 15 秒自动保存；随时可暂停或暂离，倒计时会冻结并保留全部答案与录音进度。交卷后立即出标准答案，进「预览整卷」可自由挑题点「讲给我听」或「带读+搭配」。'));
       // 真分数
       const real = el('section', 'pke-real'); real.append(el('small', 'pkb-kicker', 'THE REAL ONE'), el('h3', '', '真实成绩'));
       if ((boss.daysLeft ?? 1) > 0) real.append(el('p', '', `12 月 13 日考完，成绩出来以后填在这里。还有 ${boss.daysLeft} 天。`));
@@ -1527,13 +1869,21 @@
       const openPapers = [...(list.real || []), ...(list.papers || [])].filter(p => p.open && p.status !== 'generating');
       if (openPapers.length) {
         const banner = el('section', 'pke-resume');
-        banner.append(el('small', 'pkb-kicker', 'IN PROGRESS · 未交卷'));
+        banner.append(el('small', 'pkb-kicker', 'IN PROGRESS · 未交卷（离开时已暂停计时）'));
         const row = el('div', 'pke-resume__list');
         for (const op of openPapers) {
           const item = el('div', 'pke-resume__item');
           const txt = el('div', 'pke-resume__txt');
-          txt.append(el('b', '', op.title || op.paperId), el('span', 'pkg-num', op.openDone ? `已答 ${op.openDone}${op.items ? ` / ${op.items}` : ''} 题` : '已开考 · 进度已保存'));
-          item.append(txt, btn('接着考', 'pkg-btn', ev => begin(op, ev.currentTarget)));
+          const metaParts = [
+            op.openDone ? `已答 ${op.openDone}${op.items ? ` / ${op.items}` : ''} 题` : '已开考（尚未答题）',
+            op.openOvertime ? '不限时' : `剩余 ${mmss(op.openRemainingMs ?? 0)}`,
+          ];
+          if (op.openSavedAt) metaParts.push(`保存于 ${shortDate(op.openSavedAt)}`);
+          txt.append(el('b', '', op.title || op.paperId), el('span', 'pkg-num', metaParts.join(' · ')));
+          const acts = el('div', 'pke-resume__act');
+          if (op.openAttemptId) acts.append(btn('放弃', 'pkb-link pke-danger', ev => abandonOpen(op, ev.currentTarget)));
+          acts.append(btn('接着考', 'pkg-btn', ev => begin(op, ev.currentTarget)));
+          item.append(txt, acts);
           row.append(item);
         }
         banner.append(row);
@@ -1554,7 +1904,7 @@
       if (!alive) return;
       if (rv?.status !== 'done') { showResult(attemptId, {replay: false}); return; }
       clearTimeout(pollT);
-      hall?.close?.();
+      hall?.close?.({silent: true});
       hall = openReview({
         review: rv,
         filter,
@@ -1592,7 +1942,7 @@
     }
     await lobby();
     window.__pinkieGameExam._page = {lobby, begin, showResult, openPaperReview, hall: () => hall};
-    return {unmount() { alive = false; clearTimeout(pollT); hall?.close(); tts.stop(); }, keydown(e) { if (e.key === 'Escape' && hall) { e.preventDefault(); hall.escape?.(); } }};
+    return {unmount() { alive = false; clearTimeout(pollT); hall?.close({silent: true}); tts.stop(); }, keydown(e) { if (e.key === 'Escape' && hall) { e.preventDefault(); hall.escape?.(); } }};
   }
 
   function register() {
