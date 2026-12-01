@@ -18,7 +18,7 @@
     catch { return ''; }
   };
   const rpc = (method, params, timeout) => (typeof window.__laolaoSidebar?.gwRequest === 'function'
-    ? window.__laolaoSidebar.gwRequest(method, params, timeout) : Promise.reject(new Error('还没连上碧琪')));
+    ? window.__laolaoSidebar.gwRequest(method, params, timeout) : Promise.reject(new Error('还没连上本机服务')));
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const btn = (label, run, cls) => {
     const b = el('button', cls || 'pk-ship__btn', label);

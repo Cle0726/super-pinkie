@@ -140,8 +140,8 @@
   {
     "file": "ui/injections/laolao-metre-engine.js",
     "metric": "lines",
-    "value": 1378,
-    "reason": "用户 11-24：界面上不再出现 OpenClaw，MIT 声明只放在关于页「第三方许可」弹窗里。多出的 31 行全在 NOTICES 段里：OpenClaw 的 MIT 全文 21 行（法律要求一字不改，和 openclaw@2026.7.1-2 包里的 LICENSE 逐字对过），中英两段说明加分隔共 9 行，注释 1 行。许可文字不能拆到别的文件：metre-engine-ui 测试要求全项目只有这一段 NOTICES。 同上（fix/engine-chat-stage-overlay）：再加 4 行 —— paint() 把引擎线自己的真实标题（state.view.thread.title）写进 root.dataset.pkEngineTitle，unmountStage() 退出时清掉；给 laolao-metre-home.js 的顶栏标题读，修「这页顶栏老显示新会话」。没有新全局名（挂在已有的 root.dataset 上），没有新定时器或观察器。"
+    "value": 1376,
+    "reason": "用户 11-24：界面上不再出现 OpenClaw，MIT 声明只放在关于页「第三方许可」弹窗里。多出的 31 行全在 NOTICES 段里：OpenClaw 的 MIT 全文 21 行（法律要求一字不改，和 openclaw@2026.7.1-2 包里的 LICENSE 逐字对过），中英两段说明加分隔共 9 行，注释 1 行。许可文字不能拆到别的文件：metre-engine-ui 测试要求全项目只有这一段 NOTICES。 同上（fix/engine-chat-stage-overlay，11-30/12-01）：再加 4 行 —— paint() 把引擎线自己的真实标题（state.view.summary.thread.title）写进 root.dataset.pkEngineTitle，unmountStage() 退出时清掉；给 laolao-metre-home.js 的顶栏标题读，修「这页顶栏老显示新会话」。没有新全局名（挂在已有的 root.dataset 上），没有新定时器或观察器。合并 main 后行数以本次实测 1376 为准。"
   },
   {
     "file": "ui/injections/laolao-metre-code.css",
