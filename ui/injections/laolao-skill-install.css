@@ -29,7 +29,7 @@
 .pk-skill-install__status { margin: 4px 0 0; font-size: 12px; line-height: 1.5; }
 .pk-skill-install__status:empty { min-height: 0; margin: 0; }
 .pk-skill-install__status[data-state="ok"] { color: #54846e; }
-.pk-skill-install__status[data-state="error"] { color: #b13d63; }
+.pk-skill-install__status[data-state="error"] { color: #b13d63; font-weight: 600; }
 .pk-skill-install__status[data-state="busy"] { color: #886b7c; }
 
 .pk-skill-install__files { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; max-height: 260px; overflow: auto; }
@@ -54,4 +54,4 @@ html[data-pinkie-night] .pk-skill-install__status[data-state="busy"] { color: #d
 html[data-pinkie-night] .pk-skill-install__file--script { background: rgba(120, 62, 20, .5); color: #ffd2ab; }
 html[data-pinkie-night] .pk-skill-install__badge { background: rgba(255, 190, 130, .18); }
 html[data-pinkie-night] .pk-skill-install__status[data-state="ok"] { color: #8fd0ae; }
-html[data-pinkie-night] .pk-skill-install__status[data-state="error"] { color: #f0a27a; }
+html[data-pinkie-night] .pk-skill-install__status[data-state="error"] { color: #ffb184; font-weight: 600; }
