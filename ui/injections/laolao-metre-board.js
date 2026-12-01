@@ -153,7 +153,7 @@
     });
     grip.addEventListener('dblclick', () => { savedWidth = 0; try { localStorage.removeItem(WIDTH_KEY); } catch {} place(); });
     page.append(grip, head, scroll);
-    document.body.append(page);
+    (document.querySelector('openclaw-app') || document.body).append(page);
   }
   // 停在右边：对话区让出这块宽度，Metre 的流式输出照常看得见；左边沿可以拖宽拖窄。
   // 内容区太窄（放不下「对话至少 CHAT_MIN + 面板至少 PANEL_MIN」）时退成盖住内容区的浮层。
