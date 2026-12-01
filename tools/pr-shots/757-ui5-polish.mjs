@@ -51,6 +51,10 @@ try {
       await page.setViewportSize({width,height:900});
       await page.evaluate(() => window.__pinkieMetreBoard.close());
       await page.waitForSelector('aside.sidebar .sidebar-recent-session:visible', {timeout:15000});
+      if (width < 1100) {
+        await page.locator('button[aria-label="展开侧边栏"]:visible, button[aria-label="打开侧边栏"]:visible').first().click();
+        await page.waitForFunction(() => document.querySelector('aside.sidebar')?.getBoundingClientRect().left >= 0, null, {timeout:5000});
+      }
       // 两种原生 awayRow 结构：错误行原来没有时间节点，普通行已有时间节点；交给真实侧栏装饰器处理。
       await page.evaluate(() => {
         const groups = document.querySelector('#laolao-session-manager .laolao-managed-groups');
