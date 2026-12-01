@@ -1,0 +1,4 @@
+[
+  {"file":"ui/injections/laolao-head.fragment.html","metric":"lines","add":3,"reason":"注册 token-format 共享格式脚本和所有模式对话页用量脚本/样式"},
+  {"file":"ui/injections/regions.json","metric":"lines","add":3,"reason":"登记 token-format（common）和 chat-usage（chat-thread）组件"}
+]
