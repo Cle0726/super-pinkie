@@ -81,7 +81,7 @@ async function cell(theme, width, height) {
         text: card.innerText,
       };
     });
-    const name = `781-skill-install-${theme}-${width}`;
+    const name = `780-skill-install-${theme}-${width}`;
     const file = name + '.png';
     const buf = await page.screenshot({path: path.join(out, file), animations: 'disabled', caret: 'hide'});
     lines.push({name, file, os: process.platform, browser: engine, width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), bytes: buf.length,
