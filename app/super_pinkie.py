@@ -32,6 +32,10 @@ try:
     from legacy_panel_argv import npm_install_command, open_folder, open_web
 except ImportError:  # imported as app.super_pinkie (tests, no app/ on sys.path)
     from app.legacy_panel_argv import npm_install_command, open_folder, open_web
+try:
+    from extra_runtime_patches import apply_extra_runtime_patches
+except ImportError:
+    from app.extra_runtime_patches import apply_extra_runtime_patches
 
 # A non-UTF-8 Windows locale gives this process a cp1252 stdout; the Chinese
 # status prints below (e.g. the tkinter prompt) then raise UnicodeEncodeError.
@@ -438,16 +442,9 @@ def apply_patch(remove, log):
     else:
         log("✗ 未找到 C.le. 兼容传输层文件"); ok = False
     
-    # 额外运行 apply-context-budget、apply-image-access 和 apply-metre-lock 脚本（如果存在）
-    if not remove:
-        for extra in ["apply-context-budget.mjs", "apply-image-access.mjs", "apply-metre-lock.mjs"]:
-            p = resource_path("patch", extra)
-            if p.exists():
-                try:
-                    subprocess.run(node_command(str(p)), capture_output=True, text=True, timeout=10, **hidden_process_kwargs())
-                    log(f"  补丁扩展 {extra}: 已应用")
-                except Exception:
-                    pass
+    # apply-context-budget.mjs, apply-image-access.mjs, apply-metre-lock.mjs
+    if not remove and not apply_extra_runtime_patches(root, resource_path, node_command, hidden_process_kwargs(), log):
+        ok = False
     return ok
 
 

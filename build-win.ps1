@@ -125,6 +125,10 @@ if (-not (Test-Path (Join-Path $openclawRoot "openclaw.mjs"))) {
 # skills patch only runs when the sync table says it is still pending. Every
 # branch below keeps the plain OpenClaw package byte-for-byte unchanged.
 $hasMigratedCore = Test-Path -LiteralPath (Join-Path $openclawRoot 'pinkie-patches.json') -PathType Leaf
+# Compare the finished backend against the pristine runtime, including the Mac overlay.
+$syntaxSnapshot = Join-Path $runtimeStage 'pinkie-syntax-before.json'
+& $node (Join-Path $RepoRoot 'tools\core\verify-cle-patches.mjs') --openclaw-root $openclawRoot --snapshot-out $syntaxSnapshot
+if ($LASTEXITCODE -ne 0) { throw "记录内核运行时文件失败" }
 $env:OPENCLAW_ROOT = $openclawRoot
 $env:PINKIE_SKIP_APP_BUNDLES = "1"
 if ($hasMigratedCore) {
@@ -252,6 +256,9 @@ if ($managedSkillsDecision -eq 'skip') {
 } else {
     throw "内置技能的分模式加载补丁检查返回未知结果：$managedSkillsDecision"
 }
+& $node (Join-Path $RepoRoot 'tools\core\verify-cle-patches.mjs') --openclaw-root $openclawRoot --check-snapshot $syntaxSnapshot
+if ($LASTEXITCODE -ne 0) { throw "打补丁后的内核运行时存在语法错误" }
+Remove-Item -LiteralPath $syntaxSnapshot -Force
 # The shared model picker requests this neutral "other provider" icon. The
 # pinned runtime does not ship it, so include the Pinkie asset explicitly.
 $providerIcons = Join-Path $openclawRoot "dist\control-ui\provider-icons"
