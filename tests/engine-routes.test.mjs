@@ -123,6 +123,16 @@ test('adapter routes persist per-instance identity, events, stop and restart rec
   second.close();
 });
 
+test('adapter title and user bubble use the original message, not the decorated engine input', async t => {
+  const routes = new EngineRoutes(temp(t));
+  const runtime = new AdapterRoutes({routes, select: selectEngineRoute, resolve: async id => ({id, driver: 'codex', saved: {config: {shadowHomePath: '/accounts/a'}}}), makeAdapter: () => new FakeRuntime()});
+  try {
+    const {threadId} = await runtime.start({engine: 'codex-2', model: 'm', folder: '/work', text: '【Metre · 派活说明】内部说明\n\n你好', historyText: '你好'});
+    assert.equal(runtime.thread(threadId).thread.title, '你好');
+    assert.equal(runtime.thread(threadId).items[0].text, '你好');
+  } finally { runtime.close(); }
+});
+
 test('fallback is recorded and an unsupported resume marks the thread interrupted', async t => {
   const routes = new EngineRoutes(temp(t));
   const old = new AdapterRoutes({select: selectEngineRoute, routes, resolve: async id => ({id, driver: 'codex'}),
