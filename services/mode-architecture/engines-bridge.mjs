@@ -20,6 +20,28 @@ const PINKIE_ROWS = new Map([[PINKIE_INSTANCE, 'claudeAgent'], [CODEX_PINKIE_INS
 export const isPinkieRow = id => PINKIE_ROWS.has(String(id || ''));
 import {boundProjectRoot} from './project-brief.mjs';
 
+// Preserve SQLite sidecars created next to a linked database in the shadow home.
+export function backupCodexShadowConflicts(real, shadow) {
+  let entries;
+  try { entries = fs.readdirSync(shadow, {withFileTypes: true}); }
+  catch (error) { if (error.code === 'ENOENT') return 0; throw error; }
+  let backup = '', moved = 0;
+  for (const entry of entries) {
+    if (!entry.isFile() || !/(?:\.sqlite-(?:shm|wal)|-journal)$/.test(entry.name)) continue;
+    const base = entry.name.replace(/-(?:shm|wal|journal)$/, '');
+    const isRealFile = name => { try { return fs.statSync(path.join(real, name)).isFile(); } catch (error) { if (error.code === 'ENOENT') return false; throw error; } };
+    if (!isRealFile(entry.name) && !isRealFile(base)) continue;
+    if (!backup) {
+      const parent = path.join(shadow, '.pinkie-conflict-backup');
+      fs.mkdirSync(parent, {recursive: true});
+      backup = fs.mkdtempSync(path.join(parent, `${Date.now()}-`));
+    }
+    fs.renameSync(path.join(shadow, entry.name), path.join(backup, entry.name));
+    moved += 1;
+  }
+  return moved;
+}
+
 // OpenMausBot 的审批分级（docs/approval-levels.md）= T3 的运行模式。默认全放手，和 Metre 自己「不设确认关卡」一致。
 export const LEVELS = [
   {id: 'full-access', name: '全放手', hint: '命令和改文件都直接做；真有问题或缺账号才来问你'},
@@ -623,11 +645,12 @@ export class EngineBridge {
     this.relay.codexModel = models[0].slug;
     const dir = path.join(this.homeDir, CODEX_PINKIE_FOLDER);
     fs.mkdirSync(dir, {recursive: true});
+    const repaired = backupCodexShadowConflicts(path.join(this.homeDir, '.codex'), dir);
     const want = codexPinkieInstance(dir, models, {baseUrl: this.relay.baseUrl, token: this.relay.token});
     const saved = (await this.settings().catch(() => null))?.providerInstances?.[CODEX_PINKIE_INSTANCE] || null;
     const same = saved && saved.driver === want.driver && saved.config?.shadowHomePath === dir && saved.config?.launchArgs === want.config.launchArgs
       && JSON.stringify(saved.config?.customModels || []) === JSON.stringify(want.config.customModels);
-    if (!same) {
+    if (!same || repaired) {
       const instance = {...(saved || {}), ...want, config: {...(saved?.config || {}), ...want.config}, enabled: saved ? saved.enabled !== false : true};
       await this.call('server.updateSettings', {patch: {}, providerInstanceMutation: {operation: saved ? 'upsert' : 'create', instanceId: CODEX_PINKIE_INSTANCE, instance}});
       await this.refreshOne(CODEX_PINKIE_INSTANCE);
@@ -997,8 +1020,9 @@ export function registerEngineBridge(api, {service, register, stateRoot = '', en
   });
   register(api, 'pinkie.engines.say', async ({sessionKey, text, mode, worktree}) => {
     const key = needKey(sessionKey);
-    await ensureRunning();
     const pref = bridge.sessions.get(key) || {};
+    if (pref.engine === CODEX_PINKIE_INSTANCE && !service.status().running) backupCodexShadowConflicts(path.join(bridge.homeDir, '.codex'), path.join(bridge.homeDir, CODEX_PINKIE_FOLDER));
+    await ensureRunning();
     if (!pref.engine || pref.engine === 'metre') throw new Error('这个会话用的是 Metre 自己，不走外部引擎');
     const historyText = text;
     if (bridge.decorate) text = await bridge.decorate(key, text); if (pref.threadId) { // 主脑也能派活：前面加派活说明（engines-dispatch.mjs）

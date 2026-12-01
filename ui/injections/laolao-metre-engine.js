@@ -555,7 +555,7 @@
             <button type="button" class="pk-eng-stop" hidden aria-label="停下">${pixel(['#######', '#######', '#######', '#######', '#######', '#######', '#######'], 'pk-eng-stop__ic')}</button>
             <button type="button" class="pk-eng-send" aria-label="发送"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5v-11M5.5 9L10 4.5 14.5 9"/></svg></button>
           </div>
-        </div>
+        </div><div class="pk-eng-send-error" role="alert" hidden></div>
         <div class="pk-eng-controls">
           <span class="pk-eng-controls__left"></span>
           <span class="pk-eng-controls__right"></span>
@@ -603,7 +603,7 @@
       state.stick = true;
       state.worktree = false;
     } catch (error) {
-      if (state.key === key) { area.value = area.value ? text + '\n' + area.value : text; state.sendError = true; }
+      if (state.key === key) { area.value = area.value ? text + '\n' + area.value : text; state.sendError = /No orchestration provider adapter|实例不可用|instance.*(?:unavailable|not available)/i.test(String(error?.message || '')) && pref().engine === 'codex-pinkie' ? 'Codex · 本机网关没有启动成功，请重试。' : '发送失败，请稍后重试。'; }
     } finally { state.sending = false; paint(); schedule(400); }
   }
   async function stop() {
@@ -995,7 +995,6 @@
     const catalog = state.catalog;
     const summary = state.view?.summary;
     banner.replaceChildren();
-    if (state.sendError) banner.append(h('div', 'pk-eng-card pk-eng-card--warn', '<div class="pk-eng-card__head" role="alert">发送失败，请稍后重试。</div>'));
     if (state.enabling) { banner.append(h('div', 'pk-eng-card pk-eng-card--setup', '<div class="pk-eng-card__head">正在准备外部引擎</div>')); return; }
     if (catalog && !catalog.enabled && !catalog.running) {
       const box = h('div', 'pk-eng-card pk-eng-card--setup', `<div class="pk-eng-card__head">外部引擎未开启</div>`);
@@ -1020,9 +1019,10 @@
       banner.append(h('div', 'pk-eng-empty', `${pixel(REST, 'pk-eng-empty__glyph')}<div><div class="pk-eng-empty__title">${esc(nameOf(p.engine))}<span>${esc(p.model || '')}</span></div></div>`));
     }
   }
-
   function paintDock() {
     if (!stage) return;
+    const errorLine = stage.querySelector('.pk-eng-send-error');
+    errorLine.textContent = state.sendError || ''; errorLine.hidden = !state.sendError;
     const summary = state.view?.summary;
     const status = summary?.status || 'idle';
     const busy = status === 'running' || status === 'waiting';
