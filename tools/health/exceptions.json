@@ -116,8 +116,8 @@
   {
     "file": "ui/injections/laolao-metre-engine.css",
     "metric": "lines",
-    "reason": "feat/metre-engine-pinkie-upstream-3（11-26 engines，#127）加 3 行：模型列表最底下「改用碧琪模型 / 改回我自己的账号」那一行和上面的模型行分开（上方 1px 分隔线 + 5px 上间距，uireview 11-26 02:31Z 打回要求），一行注释、两条只在 Metre 的规则，没有 !important。放在引擎菜单自己的样式文件里，不另开文件（另开要再加头片段 / regions 各 1 行）。 11-30 修 fix/engine-chat-stage-overlay（用户走查：外部引擎对话页输入框和底栏按钮被像素舞台图穿透、字混在舞台图里看不清）：再加 4 行 —— .pk-eng-stage 自己垫一块 --metre-bg 不透明底，舞台图不再从 .chat-main 透上来盖住输入框和消息字；只加一条声明和一行注释，没有新选择器、没有 !important。",
-    "value": 315
+    "reason": "feat/metre-engine-pinkie-upstream-3（11-26 engines，#127）加 3 行：模型列表最底下「改用碧琪模型 / 改回我自己的账号」那一行和上面的模型行分开（上方 1px 分隔线 + 5px 上间距，uireview 11-26 02:31Z 打回要求），一行注释、两条只在 Metre 的规则，没有 !important。放在引擎菜单自己的样式文件里，不另开文件（另开要再加头片段 / regions 各 1 行）。 11-30 修 fix/engine-chat-stage-overlay（用户走查：外部引擎对话页输入框和底栏按钮被像素舞台图穿透、字混在舞台图里看不清），12-01 协调者打回后改窄：原先 .pk-eng-stage 整块垫 --metre-bg 不透明底的做法会把像素舞台图全盖住，改成照 Metre 原生 composer / 首页同款做法，只给 .pk-eng-reply（文字区）和 .pk-eng-dock（输入框底栏）各自补一条 background 声明，这两处是 .pk-eng-you / .pk-eng-code 已有背景之外真正漏的；改动后的注释和两条声明合计比 11-27 基线（311 行）多 10 行，本次实测值改为 321，没有新选择器、没有 !important、没有新增全局名或观察器。",
+    "value": 321
   },
   {
     "file": "ui/injections/laolao-dom-watch.js",
