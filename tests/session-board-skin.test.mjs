@@ -76,7 +76,7 @@ test('跨模式的行悬停提示会切过去；同模式不提示', () => {
 
 test('已用时：打开前就在跑的写「≥」，过一小时写时分；标题、在做什么都转义', () => {
   assert.equal(ui.elapsed({since: NOW - 30_000}, NOW), '不到 1 分');
-  assert.equal(ui.elapsed({since: NOW - 7 * 60_000, sinceEstimated: true}, NOW), '≥ 7 分');
+  assert.equal(ui.elapsed({since: NOW - 7 * 60_000, sinceEstimated: true}, NOW), '至少 7 分');
   assert.equal(ui.elapsed({since: NOW - 75 * 60_000}, NOW), '1 时 15 分');
   assert.equal(ui.elapsed({}, NOW), '');
   const html = ui.rowHtml(row(1, {title: '<img onerror=x>', doing: 'a"b'}), 'pinkie', NOW);
