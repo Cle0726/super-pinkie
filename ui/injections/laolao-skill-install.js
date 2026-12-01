@@ -213,6 +213,14 @@
       const value = translated(node.nodeValue);
       if (value !== node.nodeValue) node.nodeValue = value;
     }
+    // Lit can split the count and its suffix into separate text nodes.
+    for (const counter of page.querySelectorAll('.filters .muted')) {
+      if (!/^\d+\s*个$/.test(counter.textContent.trim())) continue;
+      const words = document.createTreeWalker(counter, NodeFilter.SHOW_TEXT);
+      for (let node; (node = words.nextNode());) {
+        if (/^\s*\d+\s*$/.test(node.nodeValue)) { node.nodeValue = node.nodeValue.replace(/\d+/, n => `显示 ${n}`); break; }
+      }
+    }
     for (const el of page.querySelectorAll('[title],[aria-label],[placeholder]')) {
       for (const name of ['title', 'aria-label', 'placeholder']) {
         const old = el.getAttribute(name);
