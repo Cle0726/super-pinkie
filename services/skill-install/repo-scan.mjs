@@ -81,6 +81,40 @@ function readSkill(absolutePath, skillMdPath, dir, warnings) {
   };
 }
 
+function visitEntry(entry, currentDir, currentRel, state) {
+  const relativePath = currentRel ? `${currentRel}/${entry.name}` : entry.name;
+  if (entry.name === '.git') return;
+  if (entry.isSymbolicLink()) {
+    state.warnings.push(`跳过符号链接：${relativePath}`);
+    return;
+  }
+  const absolutePath = path.join(currentDir, entry.name);
+  if (entry.isDirectory()) {
+    state.stack.push([absolutePath, relativePath]);
+    return;
+  }
+  if (!entry.isFile()) return;
+
+  let size = 0;
+  try {
+    size = fs.statSync(absolutePath).size;
+  } catch {
+    state.warnings.push(`无法读取文件大小：${relativePath}`);
+  }
+  state.files.push({path: toPosix(relativePath), size, isScript: isScriptFile(absolutePath, relativePath, size)});
+  state.totalBytes += size;
+  if (state.files.length > MAX_FILES) {
+    throw new Error(`仓库文件太多：超过 ${MAX_FILES} 个文件（上限 ${MAX_FILES}）`);
+  }
+  if (state.totalBytes > MAX_TOTAL_BYTES) {
+    throw new Error(`仓库太大：总大小超过 50 MB（上限 ${MAX_TOTAL_BYTES} 字节）`);
+  }
+  if (entry.name === 'SKILL.md') {
+    const dir = currentRel ? toPosix(currentRel) : '.';
+    state.skills.push(readSkill(absolutePath, toPosix(relativePath), dir, state.warnings));
+  }
+}
+
 export function scanRepo(rootDir) {
   const root = path.resolve(rootDir);
   let rootStat;
@@ -91,58 +125,22 @@ export function scanRepo(rootDir) {
   }
   if (!rootStat.isDirectory()) throw new Error(`不是目录：${rootDir}`);
 
-  const files = [];
-  const warnings = [];
-  const skills = [];
-  let totalBytes = 0;
-  const stack = [[root, '']];
-
-  while (stack.length) {
-    const [currentDir, currentRel] = stack.pop();
+  const state = {files: [], skills: [], warnings: [], stack: [[root, '']], totalBytes: 0};
+  while (state.stack.length) {
+    const [currentDir, currentRel] = state.stack.pop();
     let entries;
     try {
       entries = fs.readdirSync(currentDir, {withFileTypes: true});
     } catch {
-      warnings.push(`无法读取目录：${currentRel || '.'}`);
+      state.warnings.push(`无法读取目录：${currentRel || '.'}`);
       continue;
     }
-    for (const entry of entries) {
-      const relativePath = currentRel ? `${currentRel}/${entry.name}` : entry.name;
-      if (entry.name === '.git') continue;
-      if (entry.isSymbolicLink()) {
-        warnings.push(`跳过符号链接：${relativePath}`);
-        continue;
-      }
-      const absolutePath = path.join(currentDir, entry.name);
-      if (entry.isDirectory()) {
-        stack.push([absolutePath, relativePath]);
-        continue;
-      }
-      if (!entry.isFile()) continue;
-
-      let size = 0;
-      try {
-        size = fs.statSync(absolutePath).size;
-      } catch {
-        warnings.push(`无法读取文件大小：${relativePath}`);
-      }
-      files.push({path: toPosix(relativePath), size, isScript: isScriptFile(absolutePath, relativePath, size)});
-      totalBytes += size;
-      if (files.length > MAX_FILES) {
-        throw new Error(`仓库文件太多：超过 ${MAX_FILES} 个文件（上限 ${MAX_FILES}）`);
-      }
-      if (totalBytes > MAX_TOTAL_BYTES) {
-        throw new Error(`仓库太大：总大小超过 50 MB（上限 ${MAX_TOTAL_BYTES} 字节）`);
-      }
-      if (entry.name === 'SKILL.md') {
-        skills.push(readSkill(absolutePath, toPosix(relativePath), currentRel ? toPosix(currentRel) : '.', warnings));
-      }
-    }
+    for (const entry of entries) visitEntry(entry, currentDir, currentRel, state);
   }
 
   const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   const byDir = (a, b) => (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0);
-  files.sort(byPath);
-  skills.sort(byDir);
-  return {files, skills, warnings};
+  state.files.sort(byPath);
+  state.skills.sort(byDir);
+  return {files: state.files, skills: state.skills, warnings: state.warnings};
 }
