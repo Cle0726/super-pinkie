@@ -35,7 +35,8 @@ try {
       await tab.addScriptTag({content: js});
       await tab.locator('.pk-eng-stage textarea').fill('\u4f60\u597d');
       await tab.locator('.pk-eng-send').click();
-      await tab.locator('.pk-eng-card--warn [role="alert"]').waitFor();
+      await tab.locator('.pk-eng-send-error[role="alert"]:not([hidden])').waitFor();
+      if (await tab.locator('.pk-eng-send-error').textContent() !== 'Codex · 本机网关没有启动成功，请重试。') throw new Error('missing Chinese send error');
       await tab.mouse.move(0, 0);
       const name = `787-engine-say-${tag}`, file = name + '.png';
       const buf = await tab.screenshot({path: path.join(out, file)});
