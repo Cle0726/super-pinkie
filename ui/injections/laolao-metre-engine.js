@@ -162,7 +162,7 @@
   }
 
   // ---------- 状态 ----------
-  const state = {key: '', view: null, catalog: null, cast: null, catalogAt: 0, loading: false, sending: false, enabling: false,
+  const state = {key: '', view: null, catalog: null, cast: null, catalogAt: 0, loading: false, sending: false, enabling: false, sendError: false,
     open: new Set(), think: new Map(), diff: {open: false, data: null, at: 0}, lastSig: '', mode: 'queue', worktree: false, nodes: new Map(), timer: 0};
 
   async function loadCatalog(force = false) {
@@ -593,7 +593,7 @@
     if (!text || state.sending) return;
     const key = state.key;
     if (!pref().model) { toast('先在引擎按钮里选一个模型'); return; }
-    state.sending = true;
+    state.sending = true; state.sendError = false;
     area.value = '';
     area.style.height = 'auto';
     paintDock();
@@ -603,8 +603,7 @@
       state.stick = true;
       state.worktree = false;
     } catch (error) {
-      area.value = text;
-      toast(error.message);
+      if (state.key === key) { if (!area.value) area.value = text; state.sendError = true; }
     } finally { state.sending = false; paint(); schedule(400); }
   }
   async function stop() {
@@ -996,6 +995,7 @@
     const catalog = state.catalog;
     const summary = state.view?.summary;
     banner.replaceChildren();
+    if (state.sendError) banner.append(h('div', 'pk-eng-card pk-eng-card--warn', '<div class="pk-eng-card__head" role="alert">发送失败，请稍后重试。</div>'));
     if (state.enabling) { banner.append(h('div', 'pk-eng-card pk-eng-card--setup', '<div class="pk-eng-card__head">正在准备外部引擎</div>')); return; }
     if (catalog && !catalog.enabled && !catalog.running) {
       const box = h('div', 'pk-eng-card pk-eng-card--setup', `<div class="pk-eng-card__head">外部引擎未开启</div>`);
@@ -1192,7 +1192,7 @@
     const key = sessionKey();
     if (!isMetre() || !key) { state.key = ''; state.view = null; paint(); schedule(3000); return; }
     if (document.hidden) { schedule(4000); return; }
-    if (key !== state.key) { state.key = key; state.view = null; state.worktree = false; state.open.clear(); state.diff = {open: false, data: null, at: 0}; unmountStage(); }
+    if (key !== state.key) { state.key = key; state.view = null; state.sendError = false; state.worktree = false; state.open.clear(); state.diff = {open: false, data: null, at: 0}; unmountStage(); }
     if (state.loading) { schedule(500); return; }
     state.loading = true;
     try {

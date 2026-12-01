@@ -875,7 +875,7 @@ export class EngineBridge {
     if (driverOf(engine) === 'antigravity') selectEngineRoute({id: engine, driver: 'antigravity'}, {level, plan, worktree});
     await this.preparePinkie(engine);
     const projectId = await this.projectId(folder);
-    const result = await this.call('orchestration.launchThread', {
+    const command = {
       commandId: newId('command'), projectId,
       title: clip(String(title || historyText).split(/\r?\n/).find(line => line.trim()) || 'Metre', 80).trim() || 'Metre',
       generateTitle: !title,
@@ -884,7 +884,18 @@ export class EngineBridge {
       interactionMode: plan ? 'plan' : 'default',
       workspaceStrategy: worktree ? {type: 'worktree', baseRef: 'HEAD'} : {type: 'root'},
       initialMessage: {text: String(text), attachments: []},
-    }, {timeout: 120_000});
+    };
+    // Settings are persisted before T3's asynchronous instance-registry reconciliation.
+    // Retry only its exact missing-instance error, using the same idempotency key: the
+    // launch may already have created a thread before initial-message dispatch fails.
+    let result;
+    for (let attempt = 0; ; attempt += 1) {
+      try { result = await this.call('orchestration.launchThread', command, {timeout: 120_000}); break; }
+      catch (error) {
+        if (attempt >= 20 || !String(error?.message || '').includes(`No orchestration provider adapter is registered for ${engine}.`)) throw error;
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+    }
     return {threadId: String(result?.threadId || ''), summary: result?.projection ? summarizeProjection(result.projection) : null};
   }
 
