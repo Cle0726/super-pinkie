@@ -1,5 +1,5 @@
 // 引擎菜单的模型子菜单最底下「用谁的模型」那一行（ui/injections/laolao-metre-engine-upstream.js，用户 11-25：「对其他的也可以，比如 Codex」）。
-// 能切的几家：一行「改用碧琪模型」，点了进那一家「碧琪模型」那一行的模型列表；「碧琪模型」那一行反过来「改回我自己的账号」；
+// 能切的几家：一行「改用本机网关」，点了进那一家「本机网关」那一行的模型列表；「本机网关」那一行反过来「改回我自己的账号」；
 // 不能切的几家：灰掉（aria-disabled）、写原因，点了不动。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -42,7 +42,7 @@ async function openPage(t, {withUpstream = true} = {}) {
       guide: {install: '', login: '', loginHint: '', link: '', note: '', managedInstall: false, managedSignin: false}, ...extra});
     const engines = [
       row('claudeAgent', 'claudeAgent', 'Claude Code', {switchable: {to: 'claudeAgent-pinkie'}}),
-      row('claudeAgent-pinkie', 'claudeAgent', 'Claude Code · 碧琪模型', {upstream: 'pinkie', switchable: {to: 'claudeAgent-pinkie'}, models: [{slug: 'pinkie/gw/top', name: 'Top', isDefault: true}]}),
+      row('claudeAgent-pinkie', 'claudeAgent', 'Claude Code · 本机网关', {upstream: 'pinkie', switchable: {to: 'claudeAgent-pinkie'}, models: [{slug: 'pinkie/gw/top', name: 'Top', isDefault: true}]}),
       row('antigravity', 'antigravity', 'Antigravity', {switchable: {why: '只能用 Google 账号或 Gemini 的 API 密钥，没有换上游的口子'}}),
       row('kiro', 'kiro', 'Kiro'),
     ];
@@ -77,11 +77,12 @@ test('in a browser: engines that can switch offer Pinkie\'s models, the Pinkie r
   if (!ctx) return;
   const {browser, tab, sub, models, upstream} = ctx;
   try {
-    // 能切：一行「改用碧琪模型」，点了进「Claude Code · 碧琪模型」那一行的模型列表，不直接改这段对话的选择。
+    // 能切：一行「改用本机网关」，点了进「Claude Code · 本机网关」那一行的模型列表，不直接改这段对话的选择。
     await models('Claude Code');
     assert.equal(await sub(), 'Claude Code 用哪个模型');
     assert.equal(await upstream().count(), 1);
-    assert.equal(await upstream().locator('.pk-eng-menu__name').textContent(), '改用碧琪模型');
+    assert.equal(await upstream().locator('.pk-eng-menu__name').textContent(), '改用本机网关');
+    assert.equal(await upstream().locator('.pk-eng-menu__note').textContent(), '不用订阅，用本机网关里配好的模型和额度');
     assert.equal(await upstream().getAttribute('aria-disabled'), null);
     // 和上面的模型行分开：多留 4–6px，上面一道 1px 的线（uireview 11-26 02:31Z）。
     const apart = await upstream().evaluate(node => { const after = getComputedStyle(node, '::after'); return {gap: parseFloat(getComputedStyle(node).marginTop), line: after.borderTopWidth, style: after.borderTopStyle}; });
@@ -91,11 +92,11 @@ test('in a browser: engines that can switch offer Pinkie\'s models, the Pinkie r
     const rules = await upstream().evaluate(node => [getComputedStyle(node, '::after').borderTopColor, getComputedStyle(document.querySelector('.pk-eng-menu__head')).borderBottomColor]);
     assert.notEqual(rules[0], rules[1], `separator ${rules[0]} vs head rule ${rules[1]}`);
     await upstream().click();
-    await tab.waitForFunction(() => document.querySelector('.pk-eng-menu__sub')?.textContent === 'Claude Code · 碧琪模型 用哪个模型');
+    await tab.waitForFunction(() => document.querySelector('.pk-eng-menu__sub')?.textContent === 'Claude Code · 本机网关 用哪个模型');
     assert.deepEqual(await tab.locator('.pk-eng-menu__item .pk-eng-menu__note').first().textContent(), 'pinkie/gw/top · 默认');
     assert.equal(await tab.evaluate(() => window.calls.some(([m]) => m === 'pinkie.engines.choose')), false, 'opening the list does not switch yet');
 
-    // 「碧琪模型」那一行：反过来「改回我自己的账号」。
+    // 「本机网关」那一行：反过来「改回我自己的账号」。
     assert.equal(await upstream().locator('.pk-eng-menu__name').textContent(), '改回我自己的账号');
     await upstream().click();
     await tab.waitForFunction(() => document.querySelector('.pk-eng-menu__sub')?.textContent === 'Claude Code 用哪个模型');
@@ -147,7 +148,7 @@ test('in a browser: keyboard focus walks past the greyed-out row but still reach
     await models('Claude Code');
     assert.equal(await upstream().getAttribute('aria-disabled'), null);
     const reach = await walk(keys[0]);
-    assert.ok(reach.some(s => s.includes('pk-eng-menu__item--upstream') && s.endsWith('|改用碧琪模型')), `${keys[0]} never reached the switch row: ${reach.join(' > ')}`);
+    assert.ok(reach.some(s => s.includes('pk-eng-menu__item--upstream') && s.endsWith('|改用本机网关')), `${keys[0]} never reached the switch row: ${reach.join(' > ')}`);
   } finally { await browser.close(); }
 });
 
