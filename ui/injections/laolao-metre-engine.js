@@ -603,7 +603,7 @@
       state.stick = true;
       state.worktree = false;
     } catch (error) {
-      if (state.key === key) { if (!area.value) area.value = text; state.sendError = true; }
+      if (state.key === key) { area.value = area.value ? text + '\n' + area.value : text; state.sendError = true; }
     } finally { state.sending = false; paint(); schedule(400); }
   }
   async function stop() {
@@ -1013,7 +1013,7 @@
       from.append(back);
       banner.append(from);
     }
-    if (row && !setUp(row) && catalog?.source === 'live' && !summary?.items?.length) { paintSetup(p.engine); return; }
+    if (!state.sendError && row && !setUp(row) && catalog?.source === 'live' && !summary?.items?.length) { paintSetup(p.engine); return; }
     if (row?.quota?.state === 'out') banner.append(h('div', 'pk-eng-card pk-eng-card--warn', `<div class="pk-eng-card__head">${esc(nameOf(p.engine))} 额度用完了</div>${row.quota.resetAt ? `<p>${esc(when(row.quota.resetAt))} 恢复</p>` : ''}`));
     if (!p.model) banner.append(h('div', 'pk-eng-card pk-eng-card--setup', '<div class="pk-eng-card__head">还没选模型</div>'));
     if (!summary?.items?.length && !banner.querySelector('.pk-eng-card')) {
