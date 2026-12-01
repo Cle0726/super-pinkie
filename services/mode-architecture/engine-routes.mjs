@@ -186,7 +186,7 @@ export class AdapterRoutes {
     const accountPath = selected.env.CODEX_HOME || selected.env.CLAUDE_CONFIG_DIR;
     const route = {legacy: false, engine: instance.id, provider: selected.provider, accountPath, providerThreadId: null,
       folder: request.folder, model: request.model, level: request.level || 'full-access', plan: request.plan === true,
-      title: sanitizeHistoryText(request.title || request.text || '').split(/\r?\n/)[0].slice(0, 80), status: 'starting', items: [], pending: [], queued: [], turnCount: 0};
+      title: sanitizeHistoryText(visibleEngineUserText(request.title || request.historyText || request.text || '')).split(/\r?\n/)[0].slice(0, 80), status: 'starting', items: [], pending: [], queued: [], turnCount: 0};
     this.routes.set(threadId, route);
     const adapter = this.makeAdapter({env: selected.env}, selected.provider);
     this.live.set(threadId, adapter); this.consume(threadId, adapter);
