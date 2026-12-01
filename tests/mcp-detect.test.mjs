@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {detectMcpServers} from '../services/skill-install/mcp-detect.mjs';
+import {detectMcpServers} from '../services/mode-architecture/mcp-detect.mjs';
 import {connectorConfig} from '../services/mode-architecture/rich-runtime.mjs';
 
 // 在临时目录里造一个假仓库，返回根目录；结束时由调用方删除。
