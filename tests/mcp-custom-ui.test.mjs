@@ -281,3 +281,25 @@ test('「高级（JSON）」填了就用它，忽略其他框', async () => {
   assert.deepEqual(plain(save.params.config.args), ['x.js']);
   assert.equal(save.params.config.url, undefined);
 });
+
+test('名称框填非法名字时报中文错，不调 save', async () => {
+  const ctx = boot();
+  const sheet = await openCustom(ctx);
+  await sheet.querySelectorAll('button').find(b => b.text === '本地命令').dispatch('click');
+  byLabel(sheet, '名称').value = 'bad name!';
+  byLabel(sheet, '启动命令').value = 'node';
+  await submit(sheet);
+
+  assert.equal(ctx.requests.some(r => r.name === 'pinkie.connectors.save'), false, '非法名字不该调 save');
+  assert.match(statusOf(sheet).textContent, /名称请用/);
+});
+
+test('名称框留空时按命令名起名', async () => {
+  const ctx = boot();
+  const sheet = await openCustom(ctx);
+  await sheet.querySelectorAll('button').find(b => b.text === '本地命令').dispatch('click');
+  byLabel(sheet, '启动命令').value = 'node';
+  await submit(sheet);
+  const save = ctx.requests.find(r => r.name === 'pinkie.connectors.save');
+  assert.equal(save.params.name, 'node');
+});
