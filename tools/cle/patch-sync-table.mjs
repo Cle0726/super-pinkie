@@ -215,7 +215,7 @@ export function renderMarkdown(table, sourceLabel) {
 }
 
 function parseArgs(argv) {
-  const opts = { repoRoot: DEFAULT_REPO_ROOT, json: false, failOnPending: false, allowMissing: false, sources: [] };
+  const opts = { repoRoot: DEFAULT_REPO_ROOT, json: false, failOnPending: false, allowMissing: false, allowedPending: [], sources: [] };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     const value = () => {
@@ -233,6 +233,13 @@ function parseArgs(argv) {
     } else if (arg === '--repo-root') opts.repoRoot = path.resolve(value());
     else if (arg === '--json') opts.json = true;
     else if (arg === '--fail-on-pending') opts.failOnPending = true;
+    else if (arg === '--allow-pending-exact') {
+      const parts = value().split(':');
+      if (parts.length !== 3 || !/^[\w-]+$/.test(parts[0]) || !SHA256_RE.test(parts[1]) || !SHA256_RE.test(parts[2])) {
+        throw new Error('--allow-pending-exact 需要 name:localSha256:coreSha256');
+      }
+      opts.allowedPending.push(parts);
+    }
     else if (arg === '--allow-missing') opts.allowMissing = true;
     else throw new Error(`不认识的参数：${arg}`);
   }
@@ -278,7 +285,13 @@ export function runCli(argv, { stdout = process.stdout, stderr = process.stderr,
     }
     const table = buildSyncTable(listLocalPatches(opts.repoRoot), recorded);
     stdout.write(opts.json ? `${JSON.stringify({ source: label, ...table }, null, 2)}\n` : renderMarkdown(table, label));
-    return opts.failOnPending && table.counts[STATUS.PENDING] > 0 ? 1 : 0;
+    const pending = table.rows.filter((row) => row.status === STATUS.PENDING);
+    const unallowed = pending.filter((row) => !opts.allowedPending.some(([name, local, core]) =>
+      row.name === name && row.localSha256 === local && row.coreSha256 === core));
+    for (const row of pending.filter((item) => !unallowed.includes(item))) {
+      stderr.write(`[patch-sync-table] 精确例外：${row.name} 仍待同步，安装时必须继续应用补丁。\n`);
+    }
+    return opts.failOnPending && unallowed.length > 0 ? 1 : 0;
   } catch (err) {
     stderr.write(`[patch-sync-table] ${err.message}\n`);
     return 2;
