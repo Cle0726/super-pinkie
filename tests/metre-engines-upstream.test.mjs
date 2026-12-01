@@ -1,4 +1,4 @@
-// 引擎台「碧琪模型」那条路（engines-upstream.mjs）：Claude Code 不用订阅，走碧琪上游。
+// 引擎台「本机网关」那条路（engines-upstream.mjs）：Claude Code 不用订阅，走碧琪上游。
 // 覆盖：注入的环境变量对、钥匙不外泄、切换后下一轮生效、额度用完时原样转给引擎；每条都带反例。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -151,10 +151,10 @@ test('the menu row for Pinkie models needs no subscription login and cannot be r
     {instanceId: 'claudeAgent-2', driver: 'claudeAgent', enabled: true, installed: true, status: 'ready', auth: {status: 'unauthenticated'}, models: [{slug: 'claude-sonnet-5-5', name: 'Sonnet 5.5', isCustom: false}]},
   ]);
   const pinkie = rows.find(row => row.id === PINKIE_INSTANCE);
-  assert.deepEqual([pinkie.name, pinkie.upstream, pinkie.account, pinkie.state], ['Claude Code · 碧琪模型', 'pinkie', false, 'ready']);
+  assert.deepEqual([pinkie.name, pinkie.upstream, pinkie.account, pinkie.state], ['Claude Code · 本机网关', 'pinkie', false, 'ready']);
   const own = rows.find(row => row.id === 'claudeAgent-2');
   assert.deepEqual([own.upstream, own.state], ['own', 'signin'], 'an added subscription account still has to log in');
-  // 11-25 真机：引擎服务把 Claude Code 自带的模型排在前面，「碧琪模型」这一行只留碧琪的（isCustom）。反例：订阅那一行自带的照样在。
+  // 11-25 真机：引擎服务把 Claude Code 自带的模型排在前面，「本机网关」这一行只留碧琪的（isCustom）。反例：订阅那一行自带的照样在。
   assert.deepEqual(pinkie.models.map(model => model.slug), ['gw/aws-quick/claude-opus-5-5'], 'only Pinkie\'s models on the Pinkie row');
   assert.deepEqual(own.models.map(model => model.slug), ['claude-sonnet-5-5'], 'a subscription row keeps its own models');
   assert.equal(driverOf(PINKIE_INSTANCE), 'claudeAgent');
@@ -223,8 +223,8 @@ test('starting on Pinkie models sets up the relay and the instance first; switch
     assert.deepEqual([set.type, set.modelSelection], ['thread.model-selection.set', {instanceId: PINKIE_INSTANCE, model: 'gw/claude-opus-4-7'}]);
     assert.equal(calls.some(call => call[0] === 'orchestration.launchThread'), false, 'the same thread, not a new one');
 
-    await assert.rejects(bridge.renameAccount({engine: PINKIE_INSTANCE, name: 'x'}), /碧琪模型/);
-    await assert.rejects(bridge.removeAccount({engine: PINKIE_INSTANCE}), /碧琪模型/);
+    await assert.rejects(bridge.renameAccount({engine: PINKIE_INSTANCE, name: 'x'}), /本机网关/);
+    await assert.rejects(bridge.removeAccount({engine: PINKIE_INSTANCE}), /本机网关/);
 
     // 会话存档不一定写过：有就一起查，没有不算失败，也不能让后面的反例被跳过。
     const sessions = path.join(bridge.service.root, 'sessions.json');
@@ -233,7 +233,7 @@ test('starting on Pinkie models sets up the relay and the instance first; switch
     assert.equal(everything.includes(KEY), false, 'the key is never sent to the engine service, written down or logged');
   } finally { await bridge.relay?.stop(); }
 
-  // 反例：碧琪目录里没有能用的模型，就开不了「碧琪模型」，也不去建实例。
+  // 反例：碧琪目录里没有能用的模型，就开不了「本机网关」，也不去建实例。
   const empty = bridgeWith({'server.getConfig': () => ({providers: [], settings: {providerInstances: {}}})});
   empty.setConfig({models: {providers: {gw: {baseUrl: 'http://127.0.0.1:1466/v1', apiKey: KEY, models: [{id: 'gpt-5'}]}}}});
   await assert.rejects(empty.bridge.start({folder, engine: PINKIE_INSTANCE, model: 'x', text: 'hi'}), /没有能给 Claude Code 用的模型/);
