@@ -214,3 +214,26 @@ test('稀疏检出失败后临时目录会被清掉，不留垃圾', async t => 
   const leftovers = fs.existsSync(h.tempRoot) ? fs.readdirSync(h.tempRoot) : [];
   assert.deepEqual(leftovers, [], `失败后不该留下临时目录：${JSON.stringify(leftovers)}`);
 });
+
+test('技能目录名以 - 开头时，传进 git 的参数不能被当成选项', async t => {
+  const root = tmpRoot(t);
+  const calls = [];
+  const h = harness(root, {
+    clone: async args => {
+      const target = args[args.length - 1];
+      // 恶意/异常的仓库：目录名像命令行选项
+      fs.mkdirSync(path.join(target, '--upload-pack=evil', 's'), {recursive: true});
+      fs.writeFileSync(path.join(target, '--upload-pack=evil', 's', 'SKILL.md'), '---\nname: x\ndescription: d\n---\n');
+    },
+    git: async args => { calls.push(args); },
+  });
+  await h.call('pinkie.skills.installPreview', {url: 'https://github.com/owner/repo'});
+  // 每个传给 sparse-checkout 的目录参数都必须以 / 开头（git 才会当成 pathspec 而不是选项）
+  for (const args of calls) {
+    if (!args.includes('sparse-checkout')) continue;
+    const afterSet = args.slice(args.indexOf('--no-cone') + 1);
+    for (const value of afterSet) {
+      assert.ok(value.startsWith('/'), `sparse-checkout 的目录参数必须以 / 开头，实际：${value}`);
+    }
+  }
+});

@@ -451,8 +451,10 @@ async function git(args, options) {
 }
 
 // 稀疏检出：先拿 SKILL.md 定位技能目录，再只检出这些目录。
+// 目录名来自仓库，一律加前导 / 当 pathspec 传，避免形如 `--upload-pack=…` 的目录名被 git 当成选项。
+const asPattern = dir => (dir === '.' ? '/' : `/${String(dir).replace(/^\/+/, '')}/**`);
 async function sparseCheckout(tempDir, skillDirs, options) {
-  const set = skillDirs.length ? skillDirs : ['.'];
+  const set = skillDirs.length ? skillDirs.map(asPattern) : ['/'];
   await git(['-C', tempDir, 'sparse-checkout', 'set', '--no-cone', ...set], options);
 }
 
@@ -482,7 +484,7 @@ async function fetchSkillRepo(url, tempDir, allowLocalRepo, branch, subdir, opti
   await git(['-C', tempDir, 'sparse-checkout', 'set', '--no-cone', scope ? `/${scope}/**` : SKILL_GLOB], options);
   const root = skillSubdir(tempDir, scope);
   const dirs = subdir ? [] : skillDirectories(root);
-  if (dirs.length) await sparseCheckout(tempDir, dirs.map(dir => (dir === '.' ? '/' : `/${dir}/**`)), options);
+  if (dirs.length) await sparseCheckout(tempDir, dirs, options);
 }
 
 // 找出所有含 SKILL.md 的目录（相对根，正斜杠；根目录记为 '.'）。
