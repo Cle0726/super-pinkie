@@ -112,10 +112,10 @@ test('in a browser: the "+ 再加一个账号" row title and note sit on separat
     try {
       const addRow = tab.locator('.pk-eng-menu__item--add', {hasText: '再加一个账号'});
       await addRow.waitFor({timeout: 10_000});
-      const name = addRow.locator('.pk-eng-menu__name'), note = addRow.locator('.pk-eng-menu__note');
-      const [nameBox, noteBox] = await Promise.all([name.boundingBox(), note.boundingBox()]);
-      assert.ok(nameBox && noteBox, 'both the name and the note render');
-      assert.ok(noteBox.y - nameBox.y > 8, `title and note are on separate lines (name y=${nameBox.y}, note y=${noteBox.y})`);
+      const name = addRow.locator('.pk-eng-menu__name');
+      const nameBox = await name.boundingBox();
+      assert.ok(nameBox && nameBox.height < 24, `the add-account title stays on one line (h=${nameBox && nameBox.height})`);
+      assert.equal(await addRow.locator('.pk-eng-menu__note').count(), 0, 'no explanatory note under the add-account row (12-01: no intro text)');
       assert.equal(await addRow.evaluate(el => el.classList.contains('pk-eng-menu__item--row')), false, 'the add row no longer uses the crushed single-line layout');
     } finally { await tab.close(); }
   } finally { await browser.close(); }
