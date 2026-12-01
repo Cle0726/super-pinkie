@@ -13,7 +13,25 @@ html:not([data-laolao-mode="metre"]) .pk-chat-usage-line {
 }
 html:not([data-laolao-mode="metre"]) .chat-group:hover .pk-chat-usage-line { opacity: 1; }
 
-html:not([data-laolao-mode="metre"]) .pk-chat-usage-total {
+html:not([data-laolao-mode="metre"]):not(#_pinkie-chat-usage-row) .pk-chat-usage-total {
+  /* 这个胶囊是运行时后插进 composer 的，没有被纳进第 2 行那套显式列分配
+   * （项目文件夹=9、模型选择=10、深度思考=11、容量圈=12，全在 laolao-theme.css 里），
+   * 先试的改法让它和第 1-8 条 auto 轨道一起参与宽度算法，结果它的字面宽度把轨道撑宽、
+   * 反而挤得模型选择器自己溢出。改成和已有的 .agent-chat__composer-status-stack（整理进度行，
+   * laolao-theme.css 里 grid-row:3）同样的做法：独占自己一行（grid-row:4，避开已占的第 3 行）、
+   * 整行占满，不跳进第 2 行跟任何列的宽度计算角力，绝对不会反过来撑宽别人的列。
+   * 选择器加了 :not(#_pinkie-chat-usage-row)（和本文件已有的 :not(#_n)、laolao-metre-skin.css 的
+   * :not(#_m1):not(#_m2) 同一套靠选择器优先级、不强制覆盖的写法）：laolao-theme.css 里统一给
+   * composer-meta 直接子元素定 grid-row:2 的那条规则串了 5 个 :not(.class) 但没有 ID，选择器优先级
+   * 是（0 ID / 8 类 / 1 元素），不加这个就会被它盖掉、grid-row/grid-column 完全不生效（真量过，两次
+   * 改法测出来的像素分毫不差，就是因为规则没生效）；带一个不存在的 ID 的 :not() 让本规则变成
+   * （1 ID / 2 类 / 1 元素），ID 级比较在先，稳赢，不用强制覆盖写法。 */
+  grid-row: 4;
+  grid-column: 1 / -1;
+  justify-self: start;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0 6px;
   display: inline-flex;
   align-items: center;
   height: 22px;
