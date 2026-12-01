@@ -136,7 +136,16 @@ export function scanSkillsOnly(rootDir) {
   const warnings = [];
   let totalBytes = 0;
   for (const dir of skillDirs) {
-    const scanned = scanRepo(path.join(root, ...dir.split('/').filter(Boolean)));
+    // 每个技能目录单独扫；它自己超限时把「仓库」换成「技能」，免得用户以为整个仓库太大。
+    let scanned;
+    try {
+      scanned = scanRepo(path.join(root, ...dir.split('/').filter(Boolean)));
+    } catch (error) {
+      const message = String(error?.message || '');
+      if (/仓库太大/.test(message)) throw new Error(message.replace('仓库太大', '技能太大'));
+      if (/仓库文件太多/.test(message)) throw new Error(message.replace('仓库文件太多', '技能文件太多'));
+      throw error;
+    }
     for (const file of scanned.files) {
       const rel = dir === '.' ? file.path : `${dir}/${file.path}`;
       files.push({...file, path: rel});

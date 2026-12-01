@@ -139,3 +139,24 @@ test('嵌套技能目录不重复计数：外层技能目录里的小技能只�
   const paths = scanned.files.map(f => f.path).sort();
   assert.deepEqual(paths, ['outer/SKILL.md', 'outer/inner/SKILL.md'], `文件清单不该重复：${JSON.stringify(paths)}`);
 });
+
+test('技能目录自己超 50 MB 时，报错说的是技能而不是整个仓库', t => {
+  const root = tmpRoot(t);
+  const repo = path.join(root, 'repo');
+  fs.mkdirSync(path.join(repo, 'skill'), {recursive: true});
+  fs.writeFileSync(path.join(repo, 'skill', 'SKILL.md'), '---\nname: s\ndescription: 大文件\n---\n');
+  const fd = fs.openSync(path.join(repo, 'skill', 'big.bin'), 'w');
+  fs.ftruncateSync(fd, 51 * 1024 * 1024);
+  fs.closeSync(fd);
+  // 仓库根放一堆无关文件，确认不参与上限计算
+  fs.mkdirSync(path.join(repo, 'noise'), {recursive: true});
+  for (let i = 0; i < 200; i += 1) fs.writeFileSync(path.join(repo, 'noise', `${i}.txt`), 'x');
+
+  assert.throws(() => scanSkillsOnly(repo), error => {
+    assert.match(error.message, /50 MB/);
+    assert.match(error.message, /[一-龥]/);
+    // 超限的是技能目录，不该说成整个仓库太大
+    assert.match(error.message, /技能/, `应说明是技能超限，实际：${error.message}`);
+    return true;
+  });
+});
