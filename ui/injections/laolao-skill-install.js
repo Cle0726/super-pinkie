@@ -23,14 +23,16 @@
     ? window.__laolaoSidebar.gwRequest(method, params, timeout)
     : Promise.reject(new Error('还没连上碧琪，稍等一下再试。'));
 
-  function card(parent) {
+  function card(parent, before = null) {
     const section = node('section', 'pk-skill-install');
     const header = node('header', 'pk-skill-install__head');
     const icon = node('span', 'pk-skill-install__icon', '⤓');
     icon.setAttribute('aria-hidden', 'true');
     header.append(icon, node('h3', 'pk-skill-install__title', '从 GitHub 安装'));
     section.append(header);
-    parent.prepend(section);
+    // 放在原生「技能」大卡片上面：同一层容器、同样的左右边距，跟着它对齐。
+    if (before && before.parentElement === parent) parent.insertBefore(section, before);
+    else parent.append(section);
     return section;
   }
 
@@ -107,9 +109,21 @@
     }));
   }
 
+  // 挂载点：优先用页面标题下面那块原生容器（.settings-workspace__body），把卡片插到原生「技能」
+  // 大卡片前面；老版本页面没有这个结构时退回页面根节点、追加在后面。
+  function slotFor(page) {
+    const body = page.querySelector('.settings-workspace__body');
+    if (body) {
+      const nativeCard = [...body.children].find(child => String(child.tagName).toLowerCase() === 'section' && child.classList.contains('card'));
+      return {parent: body, before: nativeCard || null};
+    }
+    return {parent: page, before: null};
+  }
+
   function mount(target) {
     if (!target || target.querySelector('.pk-skill-install')) return;
-    const section = card(target);
+    const slot = slotFor(target);
+    const section = card(slot.parent, slot.before);
     const ui = build(section);
     let token = '';
 

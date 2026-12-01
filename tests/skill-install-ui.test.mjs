@@ -215,3 +215,30 @@ test('技能页是客户端路由后画出来的：页面晚到也挂上，已�
   for (const poll of env.polls) poll();
   assert.equal(page.querySelectorAll('.pk-skill-install').length, 1);
 });
+
+test('卡片插在标题下面、原生「技能」大卡片上面，和它同一层容器', () => {
+  const env = harness();
+  const page = skillsPage(env);
+  // 真页面结构：页面标题 → .settings-workspace > .settings-workspace__body > section.card
+  const header = env.document.createElement('section');
+  header.className = 'content-header';
+  const workspace = env.document.createElement('section');
+  workspace.className = 'settings-workspace';
+  const body = env.document.createElement('div');
+  body.className = 'settings-workspace__body';
+  const nativeCard = env.document.createElement('section');
+  nativeCard.className = 'card';
+  nativeCard.textContent = 'Installed skills';
+  body.append(nativeCard);
+  workspace.append(body);
+  page.append(header, workspace);
+  env.window.Pinkie.skillInstall.mount(page);
+  const mine = page.querySelector('.pk-skill-install');
+  assert.ok(mine, '要挂上卡片');
+  assert.equal(mine.parentElement, body, '要和原生大卡片同一层容器（左右边距才对得齐）');
+  assert.equal(body.children[0], mine, '要排在原生「技能」大卡片前面');
+  assert.equal(body.children[1], nativeCard, '原生大卡片仍在后面');
+  // 不能跑到页面标题上面去
+  const order = [...page.children];
+  assert.ok(order.indexOf(header) < order.indexOf(workspace), '标题要仍在这块容器前面');
+});
