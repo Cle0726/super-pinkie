@@ -5,7 +5,7 @@ import path from 'node:path';
 
 // 与 pinkie.connectors.save 的 NAME 一致，提前拦掉会被网关拒掉的名字。
 const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
-const CONFIG_FILES = ['.mcp.json', 'mcp.json', 'mcp_servers.json', 'package.json'];
+const CONFIG_FILES = ['.mcp.json', 'mcp.json', 'mcp_servers.json', 'mcp-config.json', 'package.json'];
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.svn', '.hg']);
 const MAX_DEPTH = 8;
 const MAX_FILES = 2000;

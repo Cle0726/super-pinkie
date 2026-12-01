@@ -175,3 +175,13 @@ test('each server records the file it came from', () => {
     assert.equal(result.servers[0].source, 'plugins/one/.mcp.json');
   });
 });
+
+test('mcp-config.json is recognized just like .mcp.json', () => {
+  withRepo({'mcp-config.json': {mcpServers: {fromConfig: {url: 'https://mcp.example.com/mcp'}}}}, root => {
+    const result = detectMcpServers(root);
+    assert.equal(result.servers.length, 1);
+    assert.equal(result.servers[0].name, 'fromConfig');
+    assert.equal(result.servers[0].source, 'mcp-config.json');
+    assert.deepEqual(result.warnings, []);
+  });
+});

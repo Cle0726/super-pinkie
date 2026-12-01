@@ -148,3 +148,15 @@ test('saving an existing name without replace fails with a Chinese message', asy
   assert.match(again.error.message, CHINESE);
   assert.match(again.error.message, /同名/);
 });
+
+test('non-sensitive query parameters are allowed, sensitive ones are rejected', () => {
+  const ok = connectorConfig({url: 'https://mcp.example.com/mcp?experimental=1&mode=fast'});
+  assert.equal(ok.url, 'https://mcp.example.com/mcp?experimental=1&mode=fast');
+  const stored = connectorConfig({url: 'https://mcp.example.com/mcp?experimental=1'});
+  assert.match(stored.url, /experimental=1/);
+  for (const url of ['https://mcp.example.com/mcp?api_key=x', 'https://mcp.example.com/mcp?Token=xxx',
+    'https://mcp.example.com/mcp?secret=abc', 'https://mcp.example.com/mcp?password=p',
+    'https://mcp.example.com/mcp?sig=s', 'https://mcp.example.com/mcp?auth=a']) {
+    assert.throws(() => connectorConfig({url}), error => CHINESE.test(error.message) && /密钥|查询参数/.test(error.message), url);
+  }
+});
