@@ -1,3 +1,5 @@
+import {visibleEngineUserText} from './engine-history.mjs';
+import {sanitizeHistoryText} from './feedback-sanitize.mjs';
 // Metre 引擎台的后端：把 T3 Code 的对话投影翻成 Metre 自己画的一份清单，并把引擎台上的按钮翻成 T3 的命令。
 // 计划：briefs/metre-engines-1122/PLAN.md 3.3、3.5。界面在 ui/injections/laolao-metre-engine.js。
 //
@@ -203,7 +205,8 @@ function failureText(failure) {
   if (!failure) return '';
   if (failure.class === 'usage_limit') return '额度用完了' + (failure.resetAt ? `，${failure.resetAt} 恢复` : '');
   if (/auth|login|credential/i.test(String(failure.code || '') + String(failure.message || ''))) return '还没登录，或者登录过期了';
-  return brandless(failure.message || failure.code || '出错了');
+  if (/\b50[234]\b|bad gateway|fetch failed|network|econn|timed? ?out/i.test(String(failure.message || '') + ' ' + String(failure.code || ''))) return '模型那头没接通，换个模型或稍后再试。';
+  return '引擎这次没能完成，请稍后再试。';
 }
 
 const answersOf = item => item?.questionAnswer?.answers || item?.answers || null;
@@ -214,7 +217,7 @@ export function toItem(item) {
   const base = {id: String(item.id || ''), status: String(item.status || ''), at: item.updatedAt || item.completedAt || item.startedAt || null,
     startedAt: item.startedAt || null, completedAt: item.completedAt || null};
   switch (item.type) {
-    case 'user_message': return {...base, kind: 'you', text: String(item.text || '')};
+    case 'user_message': return {...base, kind: 'you', text: visibleEngineUserText(item.text)};
     case 'assistant_message': return {...base, kind: 'reply', text: String(item.text || ''), streaming: item.streaming === true};
     case 'reasoning': return {...base, kind: 'thinking', text: String(item.text || ''), streaming: item.streaming === true};
     // T3 自己的步骤（准备工作区之类）没有对应的引擎原生事项，只当一句旁注。
@@ -237,7 +240,7 @@ export function toItem(item) {
       questions: (item.questions || []).map(question => ({id: String(question.id), header: String(question.header || ''), question: String(question.question || ''),
         multiSelect: question.multiSelect === true, allowCustom: question.allowCustomAnswer !== false,
         options: (question.options || []).map(option => ({label: String(option.label || ''), description: String(option.description || ''), value: option.value ?? option.label}))}))};
-    case 'error': return {...base, kind: 'error', text: failureText(item.failure), detail: brandless(item.failure?.message || ''), failureClass: String(item.failure?.class || ''), resetAt: item.failure?.resetAt || null};
+    case 'error': return {...base, kind: 'error', text: failureText(item.failure), detail: sanitizeHistoryText(brandless(item.failure?.message || '')), failureClass: String(item.failure?.class || ''), resetAt: item.failure?.resetAt || null};
     case 'compaction': return {...base, kind: 'note', text: '对话太长，引擎把前面的内容压缩成了摘要'};
     case 'run_interrupt_request': case 'run_interrupt_result': return {...base, kind: 'note', text: brandless(item.message || '已停下')};
     case 'system_notice': return {...base, kind: 'note', text: brandless(item.title || item.text || item.message || '')};
@@ -291,7 +294,8 @@ export function summarizeProjection(projection) {
       level: String(thread.runtimeMode || ''), plan: thread.interactionMode === 'plan', branch: thread.branch || null, worktree: thread.worktreePath || null,
       archived: Boolean(thread.archivedAt), createdAt: thread.createdAt || null, updatedAt: thread.updatedAt || projection?.updatedAt || null,
     },
-    status: runStatus(active || latest, pending),
+    // Errors can precede the terminal run update: change display, not the active run ID.
+    status: active && items.at(-1)?.kind === 'error' && !pending.length ? 'failed' : runStatus(active || latest, pending),
     activeRunId: active ? String(active.id) : null,
     runId: (active || latest)?.id ? String((active || latest).id) : null,
     runStartedAt: (active || latest)?.startedAt || (active || latest)?.requestedAt || null,
@@ -863,7 +867,7 @@ export class EngineBridge {
     return this.adapters.start(request);
   }
 
-  async startLegacy({folder, engine, model, text, level = 'full-access', plan = false, worktree = false, title = ''} = {}) {
+  async startLegacy({folder, engine, model, text, historyText = text, level = 'full-access', plan = false, worktree = false, title = ''} = {}) {
     if (!engine || !model) throw new Error('先选引擎和模型');
     if (!String(text || '').trim()) throw new Error('要说的话是空的');
     // 「碧琪模型」：开线程前确认转发口在跑、实例指向它（碧琪重启后转发口的端口和令牌都是新的）。
@@ -872,7 +876,7 @@ export class EngineBridge {
     const projectId = await this.projectId(folder);
     const result = await this.call('orchestration.launchThread', {
       commandId: newId('command'), projectId,
-      title: clip(String(title || text).split(/\r?\n/).find(line => line.trim()) || 'Metre', 80).trim() || 'Metre',
+      title: clip(String(title || historyText).split(/\r?\n/).find(line => line.trim()) || 'Metre', 80).trim() || 'Metre',
       generateTitle: !title,
       modelSelection: {instanceId: engine, model},
       runtimeMode: LEVEL_IDS.has(level) ? level : 'full-access',
