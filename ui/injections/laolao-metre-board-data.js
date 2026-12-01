@@ -261,7 +261,7 @@
   const RULE_FILES = ['AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', '.cursorrules', 'GEMINI.md'];
   function rulesNode(found) {
     const row = h('div', 'pk-mb-rules', '<h4>项目规矩<small>Metre 动手前先读</small></h4>');
-    if (!found.length) { row.append(h('p', 'pk-mb-rules__none', '这个文件夹里还没有规则文件（AGENTS.md、CLAUDE.md 这类）。')); return row; }
+    if (!found.length) { row.append(h('p', 'pk-mb-rules__none', '还没有规则文件')); return row; }
     const list = h('ul', '');
     for (const name of found) {
       const li = h('li', '', `<button type="button" class="pk-mb-file" title="在工作台里打开：${esc(name)}"><bdi>${esc(name)}</bdi></button>`);
