@@ -244,7 +244,10 @@ class UrRewriteProxyHandler(BaseHTTPRequestHandler):
 
     def handle_one_request(self):
         DRAIN['reset'](self)
-        super().handle_one_request()
+        try:
+            super().handle_one_request()
+        except ConnectionError:
+            self.close_connection = True
 
     def send_error(self, code, message=None, explain=None):
         DRAIN['send_error'](self, code, message, explain)

@@ -247,7 +247,7 @@ def reply_json(handler, status, payload, header_pairs=()):
     handler.end_headers()
     try:
         handler.wfile.write(data)
-    except (BrokenPipeError, ConnectionResetError):
+    except ConnectionError:
         pass
     complete_drain(handler, drained)
 

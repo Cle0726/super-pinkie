@@ -824,7 +824,10 @@ class RetryProxyHandler(BaseHTTPRequestHandler):
 
     def handle_one_request(self):
         DRAIN['reset'](self)
-        super().handle_one_request()
+        try:
+            super().handle_one_request()
+        except ConnectionError:
+            self.close_connection = True
 
     def send_error(self, code, message=None, explain=None):
         DRAIN['send_error'](self, code, message, explain)
@@ -1386,7 +1389,9 @@ class RetryProxyHandler(BaseHTTPRequestHandler):
 
 if MODEL_RESCUE_ENABLED:
     MODEL_RESCUE = ModelRescue(LISTEN_PORT, UPSTREAM_HOST, UPSTREAM_PORT)
-if __name__ == "__main__":
+# The app starts this file by importing it (app/super_pinkie.py run_relay). The
+# listen has to happen at import time. Tests set PINKIE_RELAY_NO_LISTEN=1.
+if os.environ.get("PINKIE_RELAY_NO_LISTEN") != "1":
     print(f"model retry proxy listening on {LISTEN_HOST}:{LISTEN_PORT} (model rescue %s)" % (
         "on" if MODEL_RESCUE is not None else "off"), flush=True)
     ThreadingHTTPServer((LISTEN_HOST, LISTEN_PORT), RetryProxyHandler).serve_forever()

@@ -28,17 +28,20 @@ def load_proxy(name, rel):
     spec = importlib.util.spec_from_file_location(name, ROOT / rel)
     module = importlib.util.module_from_spec(spec)
     saved_argv = sys.argv
-    saved_rescue = os.environ.get('UR_MODEL_RESCUE')
+    saved = {name: os.environ.get(name) for name in ('UR_MODEL_RESCUE', 'PINKIE_RELAY_NO_LISTEN')}
     sys.argv = [rel]
     os.environ['UR_MODEL_RESCUE'] = '0'
+    # Importing mm-retry-proxy.py listens on its port. Tests only need the class.
+    os.environ['PINKIE_RELAY_NO_LISTEN'] = '1'
     try:
         spec.loader.exec_module(module)
     finally:
         sys.argv = saved_argv
-        if saved_rescue is None:
-            os.environ.pop('UR_MODEL_RESCUE', None)
-        else:
-            os.environ['UR_MODEL_RESCUE'] = saved_rescue
+        for name, value in saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
     return module
 
 

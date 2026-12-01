@@ -310,6 +310,7 @@ class PartyRejectDrainsBodyTests(DrainHarness):
         finally:
             sock.close()
 
+    @unittest.skipUnless(LINUX, 'RST 和 FIN 的差别靠 Linux TCP_INFO 才能稳定看出来')
     def test_large_body_without_the_trailing_drain_is_reset(self):
         original = PARTY.DRAIN['finish_drain']
         PARTY.DRAIN['finish_drain'] = lambda *_args, **_kwargs: None
