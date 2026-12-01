@@ -6,8 +6,8 @@ import {execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {getActiveMetreLock} from './metre-lock.mjs';
-import {scanRepo} from '../skill-install/repo-scan.mjs';
-import {convertSkill} from '../skill-install/convert.mjs';
+import {scanRepo} from './skill-repo-scan.mjs';
+import {convertSkill} from './skill-convert.mjs';
 
 const exec = promisify(execFile);
 const digest = value => createHash('sha256').update(String(value)).digest('hex');
