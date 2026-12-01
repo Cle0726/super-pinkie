@@ -1,0 +1,148 @@
+/**
+ * K7-1a：扫描已经克隆到本地的技能仓库。
+ * 纯函数：只读目录、不联网、不写任何文件。
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const MAX_FILES = 2000;
+export const MAX_TOTAL_BYTES = 50 * 1024 * 1024;
+
+const SCRIPT_EXTENSIONS = new Set([
+  '.sh', '.bash', '.ps1', '.psm1', '.bat', '.cmd',
+  '.py', '.js', '.mjs', '.cjs', '.ts',
+  '.rb', '.pl', '.exe', '.dll', '.so', '.dylib',
+]);
+
+const toPosix = (value) => value.split(path.sep).join('/');
+
+function parseFrontmatter(text) {
+  const lines = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n');
+  if (lines.length === 0 || lines[0].trim() !== '---') return null;
+  const end = lines.findIndex((line, index) => index > 0 && line.trim() === '---');
+  if (end === -1) return null;
+  const fields = {};
+  for (const line of lines.slice(1, end)) {
+    const match = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
+    if (!match) continue;
+    let value = match[2].trim();
+    if (value.length >= 2 && (value[0] === '"' || value[0] === "'") && value.at(-1) === value[0]) {
+      value = value.slice(1, -1);
+    }
+    fields[match[1]] = value;
+  }
+  return fields;
+}
+
+function startsWithShebang(absolutePath, size) {
+  if (size < 2) return false;
+  const buffer = Buffer.alloc(2);
+  let fd;
+  try {
+    fd = fs.openSync(absolutePath, 'r');
+    return fs.readSync(fd, buffer, 0, 2, 0) === 2 && buffer[0] === 0x23 && buffer[1] === 0x21;
+  } catch {
+    return false;
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {}
+    }
+  }
+}
+
+function isScriptFile(absolutePath, relativePath, size) {
+  if (SCRIPT_EXTENSIONS.has(path.extname(relativePath).toLowerCase())) return true;
+  return startsWithShebang(absolutePath, size);
+}
+
+function readSkill(absolutePath, skillMdPath, dir, warnings) {
+  let text = '';
+  try {
+    text = fs.readFileSync(absolutePath, 'utf8');
+  } catch {
+    warnings.push(`无法读取：${skillMdPath}`);
+  }
+  const frontmatter = parseFrontmatter(text);
+  if (frontmatter === null) {
+    warnings.push(`缺少 frontmatter：${skillMdPath}`);
+  }
+  const fallbackName = dir === '.' ? path.basename(path.dirname(absolutePath)) : path.basename(dir);
+  const name = (frontmatter?.name || '').trim();
+  if (frontmatter !== null && !name) {
+    warnings.push(`技能缺少 name：${skillMdPath}`);
+  }
+  return {
+    dir,
+    skillMdPath,
+    name: name || fallbackName,
+    description: (frontmatter?.description || '').trim(),
+  };
+}
+
+export function scanRepo(rootDir) {
+  const root = path.resolve(rootDir);
+  let rootStat;
+  try {
+    rootStat = fs.statSync(root);
+  } catch {
+    throw new Error(`目录不存在或无法读取：${rootDir}`);
+  }
+  if (!rootStat.isDirectory()) throw new Error(`不是目录：${rootDir}`);
+
+  const files = [];
+  const warnings = [];
+  const skills = [];
+  let totalBytes = 0;
+  const stack = [[root, '']];
+
+  while (stack.length) {
+    const [currentDir, currentRel] = stack.pop();
+    let entries;
+    try {
+      entries = fs.readdirSync(currentDir, {withFileTypes: true});
+    } catch {
+      warnings.push(`无法读取目录：${currentRel || '.'}`);
+      continue;
+    }
+    for (const entry of entries) {
+      const relativePath = currentRel ? `${currentRel}/${entry.name}` : entry.name;
+      if (entry.name === '.git') continue;
+      if (entry.isSymbolicLink()) {
+        warnings.push(`跳过符号链接：${relativePath}`);
+        continue;
+      }
+      const absolutePath = path.join(currentDir, entry.name);
+      if (entry.isDirectory()) {
+        stack.push([absolutePath, relativePath]);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+
+      let size = 0;
+      try {
+        size = fs.statSync(absolutePath).size;
+      } catch {
+        warnings.push(`无法读取文件大小：${relativePath}`);
+      }
+      files.push({path: toPosix(relativePath), size, isScript: isScriptFile(absolutePath, relativePath, size)});
+      totalBytes += size;
+      if (files.length > MAX_FILES) {
+        throw new Error(`仓库文件太多：超过 ${MAX_FILES} 个文件（上限 ${MAX_FILES}）`);
+      }
+      if (totalBytes > MAX_TOTAL_BYTES) {
+        throw new Error(`仓库太大：总大小超过 50 MB（上限 ${MAX_TOTAL_BYTES} 字节）`);
+      }
+      if (entry.name === 'SKILL.md') {
+        skills.push(readSkill(absolutePath, toPosix(relativePath), currentRel ? toPosix(currentRel) : '.', warnings));
+      }
+    }
+  }
+
+  const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  const byDir = (a, b) => (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0);
+  files.sort(byPath);
+  skills.sort(byDir);
+  return {files, skills, warnings};
+}
