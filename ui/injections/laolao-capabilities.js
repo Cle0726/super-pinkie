@@ -375,7 +375,7 @@
       const s = status(sheet);
       const actions = node('div', 'pk-cap__actions');
       const item = catalog.find((c) => c.id === recipe.id);
-      let token, folder, url, auth, json, command, args, env;
+      let token, folder, url, auth, json, command, args, env, serverName;
       if (recipe.kind === 'token') {
         const body = line(sheet, '访问令牌', '在 GitHub 设置里生成');
         token = input(body, 'password', '', 'ghp_… 或 github_pat_…'); token.autocomplete = 'new-password'; token.classList.add('pk-cap__mono');
@@ -388,11 +388,11 @@
         folder = input(rowEl, 'text', '', '/Users/…/Documents/资料');
         rowEl.append(button('选择…', () => pickFolder(folder), 'small'));
       } else {
-        const modeBody = line(sheet, '接入方式');
         const fields = node('div', 'pk-cap__fields'); sheet.append(fields);
-        const mode = choices(modeBody, [['remote', '远程服务'], ['local', '本地命令']], 'remote', () => paint());
+        const mode = choices(line(sheet, '接入方式'), [['remote', '远程服务'], ['local', '本地命令']], 'remote', () => paint());
         function paint() {
           fields.replaceChildren();
+          serverName = input(line(fields, '名称', '不填就按命令或域名起名'), 'text', '', 'my-tools'); serverName.classList.add('pk-cap__mono');
           if (mode.get() === 'local') {
             command = input(line(fields, '启动命令'), 'text', '', 'npx'); command.classList.add('pk-cap__mono');
             args = input(line(fields, '参数', '按空格分开'), 'text', ''); args.classList.add('pk-cap__mono');
@@ -432,12 +432,12 @@
           if (recipe.kind === 'token') { if (!token.value.trim()) throw new Error('贴一下你的 GitHub 令牌。'); config.headers = {Authorization: 'Bearer ' + token.value.trim()}; }
           if (recipe.kind === 'folder') { if (!folder.value.trim().startsWith('/')) throw new Error('选一个文件夹，或者贴完整路径。'); config.args = [...config.args, folder.value.trim()]; }
         }
-        let host = '';
-        try { host = config.url ? new URL(config.url).hostname.split('.').slice(-2, -1)[0] || '' : ''; } catch {}
-        // 本地命令没有域名：用命令名当名字（npx → npx），重名交给 uniqueName 加序号。
+        let host = ''; try { host = config.url ? new URL(config.url).hostname.split('.').slice(-2, -1)[0] || '' : ''; } catch {}
         const stem = host || (config.command ? config.command.replace(/\.(cmd|exe|bat)$/i, '').split(/[\\/]/).pop() : '');
         const nameBase = recipe.kind === 'custom' ? (stem || 'service').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 40) || 'service' : recipe.id;
-        const name = uniqueName(nameBase);
+        const typed = serverName?.value.trim();
+        if (typed && !/^[a-z0-9][a-z0-9_-]{0,63}$/i.test(typed)) throw new Error('名称请用 1–64 个字母、数字、短横线或下划线。');
+        const name = uniqueName(typed || nameBase);
         await request('pinkie.connectors.save', {name, config});
         if (token) token.value = ''; if (auth) auth.value = '';
         await load();
