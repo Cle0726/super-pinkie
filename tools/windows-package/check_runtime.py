@@ -72,12 +72,45 @@ def snapshot_hashes():
             yield digest.lower(), relative.strip()
 
 
+def is_migrated_core(openclaw):
+    """A K3 c.4+ core ships pinkie-patches.json and its own compiled chunks.
+
+    The Mac runtime snapshot was derived from the plain OpenClaw build, so its
+    file names and hashes do not exist in such a package: build-win.ps1 never
+    overlays it there. Verify the patches actually reached the migrated core
+    instead of comparing it against a snapshot it was never supposed to take.
+    """
+    return (Path(openclaw) / "pinkie-patches.json").is_file()
+
+
+def migrated_core_problems(openclaw):
+    problems = []
+    dist = Path(openclaw) / "dist"
+    # apply-pinkie-managed-skills bakes its scoped-skills block into workspace-*.
+    workspaces = [p for p in dist.glob("workspace-*.js")
+                  if "pinkie-managed-skills" in p.read_text(encoding="utf-8", errors="replace")]
+    if not workspaces:
+        problems.append("migrated core is missing the managed-skills patch in workspace-*.js")
+    # app.super_pinkie.apply_patch hooks the unrestricted-mode transport.
+    transports = [p for p in dist.glob("openai-transport-stream-*.js")
+                  if "applyUnrestrictedInjection" in p.read_text(encoding="utf-8", errors="replace")]
+    if not transports:
+        problems.append("migrated core is missing the C.le. transport patch in dist")
+    ai = [p for p in Path(openclaw).rglob("openai-completions-*.mjs")
+          if "applyUnrestrictedInjection" in p.read_text(encoding="utf-8", errors="replace")]
+    if not ai:
+        problems.append("migrated core is missing the C.le. transport patch in @openclaw/ai")
+    return problems
+
+
 def package_problems(package):
     package = Path(package)
     roots = [p.parent for p in package.rglob("node_modules/openclaw/openclaw.mjs")]
     if not roots:
         return [f"no bundled OpenClaw under {package}"]
     openclaw = roots[0]
+    if is_migrated_core(openclaw):
+        return migrated_core_problems(openclaw)
     ai_dirs = [p for p in package.rglob("@openclaw/ai/dist") if p.is_dir()]
     services = [p.parent for p in package.rglob("mode-architecture/setup.py") if "bundled" in str(p) or "services" in str(p)]
     problems = []
