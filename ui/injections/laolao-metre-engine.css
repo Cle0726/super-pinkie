@@ -55,6 +55,7 @@ html[data-laolao-mode="metre"][data-pk-engine="on"] .chat-main > :not(.pk-eng-st
 .pk-eng-stage {
   position: absolute; inset: 0; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) 0; grid-template-rows: minmax(0, 1fr) auto;
   color: var(--metre-text, #1F1E1D); font: 400 15.5px/1.7 var(--metre-sans, system-ui, sans-serif); visibility: visible;
+  background: var(--metre-bg, #FAF9F5); /* 11-30 用户走查：像素舞台底图从 .chat-main 透上来，盖住输入框、底栏按钮和消息字；整块引擎台自己垫一层不透明底，舞台图不再穿过文字 */
 }
 .pk-eng-stage--drawer { grid-template-columns: minmax(0, 1fr) min(440px, 42%); }
 .pk-eng-scroll { grid-column: 1; grid-row: 1; overflow: auto; scrollbar-gutter: stable; }

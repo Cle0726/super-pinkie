@@ -116,8 +116,8 @@
   {
     "file": "ui/injections/laolao-metre-engine.css",
     "metric": "lines",
-    "reason": "feat/metre-engine-pinkie-upstream-3（11-26 engines，#127）加 3 行：模型列表最底下「改用碧琪模型 / 改回我自己的账号」那一行和上面的模型行分开（上方 1px 分隔线 + 5px 上间距，uireview 11-26 02:31Z 打回要求），一行注释、两条只在 Metre 的规则，没有 !important。放在引擎菜单自己的样式文件里，不另开文件（另开要再加头片段 / regions 各 1 行）。",
-    "value": 314
+    "reason": "feat/metre-engine-pinkie-upstream-3（11-26 engines，#127）加 3 行：模型列表最底下「改用碧琪模型 / 改回我自己的账号」那一行和上面的模型行分开（上方 1px 分隔线 + 5px 上间距，uireview 11-26 02:31Z 打回要求），一行注释、两条只在 Metre 的规则，没有 !important。放在引擎菜单自己的样式文件里，不另开文件（另开要再加头片段 / regions 各 1 行）。 11-30 修 fix/engine-chat-stage-overlay（用户走查：外部引擎对话页输入框和底栏按钮被像素舞台图穿透、字混在舞台图里看不清）：再加 4 行 —— .pk-eng-stage 自己垫一块 --metre-bg 不透明底，舞台图不再从 .chat-main 透上来盖住输入框和消息字；只加一条声明和一行注释，没有新选择器、没有 !important。",
+    "value": 315
   },
   {
     "file": "ui/injections/laolao-dom-watch.js",
@@ -140,8 +140,8 @@
   {
     "file": "ui/injections/laolao-metre-engine.js",
     "metric": "lines",
-    "value": 1374,
-    "reason": "用户 11-24：界面上不再出现 OpenClaw，MIT 声明只放在关于页「第三方许可」弹窗里。多出的 31 行全在 NOTICES 段里：OpenClaw 的 MIT 全文 21 行（法律要求一字不改，和 openclaw@2026.7.1-2 包里的 LICENSE 逐字对过），中英两段说明加分隔共 9 行，注释 1 行。许可文字不能拆到别的文件：metre-engine-ui 测试要求全项目只有这一段 NOTICES。"
+    "value": 1378,
+    "reason": "用户 11-24：界面上不再出现 OpenClaw，MIT 声明只放在关于页「第三方许可」弹窗里。多出的 31 行全在 NOTICES 段里：OpenClaw 的 MIT 全文 21 行（法律要求一字不改，和 openclaw@2026.7.1-2 包里的 LICENSE 逐字对过），中英两段说明加分隔共 9 行，注释 1 行。许可文字不能拆到别的文件：metre-engine-ui 测试要求全项目只有这一段 NOTICES。 同上（fix/engine-chat-stage-overlay）：再加 4 行 —— paint() 把引擎线自己的真实标题（state.view.thread.title）写进 root.dataset.pkEngineTitle，unmountStage() 退出时清掉；给 laolao-metre-home.js 的顶栏标题读，修「这页顶栏老显示新会话」。没有新全局名（挂在已有的 root.dataset 上），没有新定时器或观察器。"
   },
   {
     "file": "ui/injections/laolao-metre-code.css",
@@ -184,5 +184,17 @@
     "metric": "lines",
     "value": 504,
     "reason": "macdev5 G4 规则入口（11-26）：「项目规矩」一行的样式，只用 .pk-mb-rules 前缀，跟在项目记忆样式后面，沿用 --metre-* 变量，没有 !important（B 类，只允许本次实测值）。"
+  },
+  {
+    "file": "ui/injections/laolao-metre-home.js",
+    "metric": "lines",
+    "value": 359,
+    "reason": "同上（fix/engine-chat-stage-overlay）：syncTitle() 里加 3 行 —— 引擎台开着时优先读 root.dataset.pkEngineTitle（会话真实标题），侧栏那一行常常还没起名就还是「新会话」；MutationObserver 的 attributeFilter 多看 data-pk-engine / data-pk-engine-title 两个属性才会在切换时重算。没有新全局名或新观察器，只扩已有这一个。"
+  },
+  {
+    "file": "ui/injections/laolao-run-status.js",
+    "metric": "lines",
+    "value": 695,
+    "reason": "同上（fix/engine-chat-stage-overlay）：composer() 再加 2 行 —— 引擎台开着时（data-pk-engine=\"on\"）优先取 .pk-eng-input 作锚点，原生输入框这时只是 visibility:hidden、量出来的还是旧位置，运行条和里面挂的记忆芯片（「• 3」）跟着它才会漂走。没有新全局名、定时器或观察器。"
   }
 ]
