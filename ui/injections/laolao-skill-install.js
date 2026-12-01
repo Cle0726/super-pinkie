@@ -208,6 +208,7 @@
     return text.replace(trimmed, next).replace(/ClawHub/gi, '技能库').replace(/OpenClaw/gi, '网关');
   }
   function localize(page) {
+    if (typeof document.createTreeWalker !== 'function') return;
     const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
     for (let node; (node = walker.nextNode());) {
       const value = translated(node.nodeValue);

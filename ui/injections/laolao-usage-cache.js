@@ -104,7 +104,7 @@ function aggregateCacheMetrics(models = []) {
     const title = element("div", "pk-cache__title");
     title.append(element("h2", "pk-cache__heading-title", "缓存命中"), element("strong", "pk-cache__total", `合计命中率 ${pct(aggregateCacheMetrics(models).rate)}`));
     const children = [title];
-    if (document.documentElement.getAttribute("data-laolao-mode") !== "metre") children.push(element("p", "pk-cache__note", "按有缓存记录的调用计算；极少数旧记录缺字段时，网关按 0 计入。"));
+    if (document.documentElement?.getAttribute("data-laolao-mode") !== "metre") children.push(element("p", "pk-cache__note", "按有缓存记录的调用计算；极少数旧记录缺字段时，网关按 0 计入。"));
     if (!models.length) children.push(element("p", "pk-cache__empty", "暂无缓存用量数据"));
     for (const model of models) children.push(row([model.provider, model.model].filter(Boolean).join(" / ") || "未知模型", cacheMetrics(model.totals)));
     panel.replaceChildren(...children);
@@ -120,7 +120,7 @@ function aggregateCacheMetrics(models = []) {
       return result;
     };
   }
-  window.addEventListener('laolao:modechange', () => {
+  window.addEventListener?.('laolao:modechange', () => {
     const page = document.querySelector('openclaw-usage-page');
     if (page) render(page);
   });
