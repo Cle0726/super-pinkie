@@ -50,14 +50,14 @@ function aggregateCacheMetrics(models = []) {
       refreshAttempts.delete(page);
       return;
     }
-    if (refreshTimers.has(page) || (refreshAttempts.get(page) || 0) >= 12) return;
+    if (refreshTimers.has(page)) return;
     refreshTimers.set(page, window.setTimeout(() => {
       refreshTimers.delete(page);
       if (page.isConnected && !page.usageLoading) {
         refreshAttempts.set(page, (refreshAttempts.get(page) || 0) + 1);
         page.reloadUsage();
       }
-    }, 5000));
+    }, (refreshAttempts.get(page) || 0) >= 12 ? 30000 : 5000));
   }
   function polish(page) {
     for (const card of page.querySelectorAll?.('.usage-summary-card') || []) {
