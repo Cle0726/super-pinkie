@@ -867,9 +867,14 @@
       const heading = el('p', 'pkp-question__meta');
       heading.append(el('b', 'pkp-question__number', `第 ${i + 1} 题`), el('span', '', meta));
       const prompt = it.qkind === 'listen-response' ? '听问句，选最佳应答' : it.qkind === 'listen-dialogue' ? '听对话，回答问题' : it.qkind === 'listen-conversation' ? '听长对话 / 短文，回答问题' : (it.prompt || '');
-      const stem = el('h3', 'pk-drill-stem', prompt);
-      if (it.base) stem.append(el('span', 'pkp-base', ` （${it.base}）`));
-      question.append(heading, stem);
+      const renderWr = it.qkind === 'writing' ? window.__pinkieGameExam?.renderWritingPrompt : null;
+      if (renderWr && prompt) {
+        question.append(heading, renderWr(prompt));
+      } else {
+        const stem = el('h3', 'pk-drill-stem', prompt);
+        if (it.base) stem.append(el('span', 'pkp-base', ` （${it.base}）`));
+        question.append(heading, stem);
+      }
       const source = [it.paper, it.no ? `原卷第 ${it.no} 题` : ''].filter(Boolean).join(' · ');
       if (source) question.append(el('small', 'pkp-source', source));
       q.append(question);
