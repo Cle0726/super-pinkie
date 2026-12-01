@@ -40,19 +40,23 @@ function aggregateCacheMetrics(models = []) {
   const fmt = (n) => n == null ? "—" : n.toLocaleString();
   const pct = (n) => n == null ? "—" : (n * 100).toFixed(1) + "%";
   // 原生页只在进入或手动刷新时取一次数据；缓存仍在后台重建时，稍后再取，离开页面即停止。
-  const refreshTimers = new WeakMap();
+  const refreshTimers = new WeakMap(), refreshAttempts = new WeakMap();
   function scheduleRefresh(page) {
     const pending = [page.usageResult?.cacheStatus, page.usageCostSummary?.cacheStatus]
-      .some(status => status?.status === 'refreshing');
+      .some(status => ['refreshing', 'stale', 'partial'].includes(status?.status));
     if (!pending || !page.isConnected || typeof page.reloadUsage !== 'function') {
       if (refreshTimers.has(page)) window.clearTimeout(refreshTimers.get(page));
       refreshTimers.delete(page);
+      refreshAttempts.delete(page);
       return;
     }
-    if (refreshTimers.has(page)) return;
+    if (refreshTimers.has(page) || (refreshAttempts.get(page) || 0) >= 12) return;
     refreshTimers.set(page, window.setTimeout(() => {
       refreshTimers.delete(page);
-      if (page.isConnected && !page.usageLoading) page.reloadUsage();
+      if (page.isConnected && !page.usageLoading) {
+        refreshAttempts.set(page, (refreshAttempts.get(page) || 0) + 1);
+        page.reloadUsage();
+      }
     }, 5000));
   }
   function polish(page) {
