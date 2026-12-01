@@ -241,6 +241,17 @@
   }
 
   const FAMILY_SUFFIX = /-(extra-low|non-reasoning|reasoning|thinking|tiered|adaptive|minimal|xhigh|high|medium|low|off|max|ultra)$/;
+  // 版本号常写成「5-5」这样用 - 分隔的一两位数字段（代表 5.5）：拼名字前先合并这种相邻数字段，
+  // 不然会拆成两个独立单词（「Claude Opus 5 5」而不是「Claude Opus 5.5」，和 model-sync.mjs 的 joinVersionDigits 同一套规则）。
+  function joinVersionDigits(parts) {
+    const merged = [];
+    for (const part of parts) {
+      const prev = merged.at(-1);
+      if (prev !== undefined && /^\d{1,2}$/.test(prev) && /^\d{1,2}$/.test(part)) merged[merged.length - 1] = `${prev}.${part}`;
+      else merged.push(part);
+    }
+    return merged;
+  }
   function dynamicFamily(model, catalog) {
     const base = model.id.replace(FAMILY_SUFFIX, "");
     const variants = catalog.filter(entry => entry.provider === model.provider && entry.available !== false && modelOrigin(entry) === modelOrigin(model) &&
@@ -279,7 +290,7 @@
     const highest = [...endpointLevels].filter(level => !["off", "adaptive"].includes(level)).at(-1);
     const enhancedRoute = flexibleRoute || byLevel[highest] || canonicalModel.id;
     byLevel.max ||= enhancedRoute; byLevel.ultra ||= enhancedRoute;
-    const label = known?.label || String(canonicalModel.name && canonicalModel.name !== canonicalModel.id ? canonicalModel.name : base.split("-").map(part => part[0]?.toUpperCase() + part.slice(1)).join(" ")).replace(/\s*[·•]\s*At$/i, "").replace(/(?:[\s·_-]+)(?:extra[ -]low|non[ -]reasoning|reasoning|thinking|tiered|adaptive|minimal|xhigh|high|medium|low|off|max|ultra)$/i, "").trim();
+    const label = known?.label || String(canonicalModel.name && canonicalModel.name !== canonicalModel.id ? canonicalModel.name : joinVersionDigits(base.split("-")).map(part => part[0]?.toUpperCase() + part.slice(1)).join(" ")).replace(/\s*[·•]\s*At$/i, "").replace(/(?:[\s·_-]+)(?:extra[ -]low|non[ -]reasoning|reasoning|thinking|tiered|adaptive|minimal|xhigh|high|medium|low|off|max|ultra)$/i, "").trim();
     return {provider: model.provider, label: modelSourceLabel(model, label || base), canonical: canonicalModel.id, ids, byLevel, implied,
       endpointLevels, flexibleRoute, dynamic: true};
   }
