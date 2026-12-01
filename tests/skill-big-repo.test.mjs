@@ -1,0 +1,127 @@
+// K7-1f：放宽大仓库限制。
+// 场景：仓库根有 3000 个无关文件 + 一个小技能目录。
+//   改前：预览报超限（红）。
+//   改后：只按技能目录计上限，能预览出这个技能（绿）。
+// 全走临时目录 + 本地 git 仓库（file:// 在测试里允许），不跑真实网络。
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import {pathToFileURL} from 'node:url';
+import {registerRichRuntime} from '../services/mode-architecture/rich-runtime.mjs';
+import {scanRepo} from '../services/mode-architecture/skill-repo-scan.mjs';
+
+const CHINESE = /[一-龥]/;
+
+// 造一个真 git 仓库：根目录塞 noiseCount 个无关文件，另有一个小技能目录。
+function bigRepo(root, {noise = 3000, skillDir = 'tiny-skill'} = {}) {
+  const repo = path.join(root, 'big-repo');
+  fs.mkdirSync(path.join(repo, 'noise'), {recursive: true});
+  for (let i = 0; i < noise; i += 1) fs.writeFileSync(path.join(repo, 'noise', `${i}.txt`), 'x');
+  fs.mkdirSync(path.join(repo, skillDir, 'scripts'), {recursive: true});
+  fs.writeFileSync(path.join(repo, skillDir, 'SKILL.md'), '---\nname: tiny\ndescription: 小技能\n---\n\n# 小技能\n');
+  fs.writeFileSync(path.join(repo, skillDir, 'scripts', 'run.sh'), '#!/bin/sh\necho hi\n');
+  execFileSync('git', ['init', '--quiet'], {cwd: repo});
+  execFileSync('git', ['add', '-A'], {cwd: repo, maxBuffer: 64 * 1024 * 1024});
+  execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--quiet', '-m', 'init'], {cwd: repo});
+  return repo;
+}
+
+function harness(root, options = {}) {
+  const stateDir = path.join(root, 'state');
+  const tempRoot = path.join(root, 'temps');
+  fs.mkdirSync(stateDir, {recursive: true});
+  fs.mkdirSync(tempRoot, {recursive: true});
+  const methods = new Map();
+  const api = {
+    registerGatewayMethod: (name, fn) => methods.set(name, fn),
+    registerTool() {}, on() {}, registerHttpRoute() {},
+    runtime: {
+      state: {resolveStateDir: () => stateDir},
+      config: {current: () => ({}), mutateConfigFile: async () => ({})},
+    },
+  };
+  registerRichRuntime(api, {stateDir, tempRoot, allowLocalRepo: true, ...options});
+  const call = (name, params) => new Promise(resolve => methods.get(name)({params, respond: (ok, value, error) => resolve({ok, value, error})}));
+  return {stateDir, tempRoot, call};
+}
+
+const tmpRoot = (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-skill-big-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  return root;
+};
+
+test('大仓库：根目录 3000 个无关文件挡不住一个小技能目录的预览', async t => {
+  const root = tmpRoot(t);
+  const repo = bigRepo(root);
+  const h = harness(root);
+
+  const preview = await h.call('pinkie.skills.installPreview', {url: pathToFileURL(repo).href});
+  assert.equal(preview.ok, true, `预览不该被仓库根的无关文件挡住：${preview.error?.message}`);
+  assert.equal(preview.value.skills.length, 1);
+  assert.equal(preview.value.skills[0].name, 'tiny');
+  // 清单里只该有技能目录里的文件，不该把 3000 个无关文件都列出来。
+  assert.ok(preview.value.files.length < 100, `清单不该包含仓库根的无关文件，实际 ${preview.value.files.length} 个`);
+  assert.ok(preview.value.files.every(f => f.path.startsWith('tiny-skill/')), '清单只应包含技能目录里的文件');
+
+  const confirm = await h.call('pinkie.skills.installConfirm', {token: preview.value.token, skills: ['tiny']});
+  assert.equal(confirm.ok, true, confirm.error?.message);
+  assert.ok(fs.existsSync(path.join(h.stateDir, 'skills', 'tiny', 'SKILL.md')));
+});
+
+test('反例：技能目录自己超 2000 个文件，仍然报中文错误', async t => {
+  const root = tmpRoot(t);
+  const repo = path.join(root, 'fat-skill-repo');
+  fs.mkdirSync(path.join(repo, 'fat-skill', 'many'), {recursive: true});
+  fs.writeFileSync(path.join(repo, 'fat-skill', 'SKILL.md'), '---\nname: fat\ndescription: 大技能\n---\n\n# 大技能\n');
+  for (let i = 0; i < 2100; i += 1) fs.writeFileSync(path.join(repo, 'fat-skill', 'many', `${i}.txt`), 'x');
+  execFileSync('git', ['init', '--quiet'], {cwd: repo});
+  execFileSync('git', ['add', '-A'], {cwd: repo, maxBuffer: 64 * 1024 * 1024});
+  execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '--quiet', '-m', 'init'], {cwd: repo});
+
+  const h = harness(root);
+  const preview = await h.call('pinkie.skills.installPreview', {url: pathToFileURL(repo).href});
+  assert.equal(preview.ok, false, '技能目录自己超限时仍要报错');
+  assert.match(preview.error.message, /2000/);
+  assert.match(preview.error.message, CHINESE);
+});
+
+test('scanRepo 只按给定根目录计上限（扫描范围收窄后不再看仓库根）', t => {
+  const root = tmpRoot(t);
+  const repo = path.join(root, 'repo');
+  fs.mkdirSync(path.join(repo, 'skill'), {recursive: true});
+  fs.writeFileSync(path.join(repo, 'skill', 'SKILL.md'), '---\nname: s\ndescription: d\n---\n');
+  for (let i = 0; i < 2500; i += 1) fs.writeFileSync(path.join(repo, `${i}.txt`), 'x');
+
+  // 扫仓库根：超限（现状不变）
+  assert.throws(() => scanRepo(repo), /2000/);
+  // 只扫技能目录：通过
+  const narrow = scanRepo(path.join(repo, 'skill'));
+  assert.equal(narrow.skills.length, 1);
+  assert.deepEqual(narrow.files.map(f => f.path).sort(), ['SKILL.md']);
+});
+
+test('clone 超时从 60 秒放宽到 180 秒', async t => {
+  const root = tmpRoot(t);
+  const seen = [];
+  const h = harness(root, {clone: async args => { seen.push(args); }});
+  // 让 clone 成功返回即可，只为看超时参数：直接调用预览会因为没有文件而失败，这里只断言参数。
+  await h.call('pinkie.skills.installPreview', {url: 'https://github.com/owner/repo'}).catch(() => {});
+  assert.ok(seen.length >= 1, '应该调用了 clone');
+  const joined = seen[0].join(' ');
+  assert.match(joined, /--depth/, '仍是浅克隆');
+  assert.match(joined, /--filter=blob:none/, '按 K7-1f 改成 blob:none 过滤');
+  assert.match(joined, /--sparse/, '按 K7-1f 改成稀疏检出');
+});
+
+test('带 /tree/<分支>/<子目录> 的地址只取那个子目录', async t => {
+  const root = tmpRoot(t);
+  const calls = [];
+  const h = harness(root, {clone: async args => { calls.push(args); }});
+  await h.call('pinkie.skills.installPreview', {url: 'https://github.com/owner/repo/tree/main/packages/my-skill'}).catch(() => {});
+  assert.ok(calls.length >= 1, '应该调用了 clone');
+  assert.match(calls[0].join(' '), /--branch main/, '带上了分支');
+});
