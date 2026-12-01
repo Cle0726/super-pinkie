@@ -29,3 +29,8 @@ html[data-laolao-mode="metre"] aside.sidebar .laolao-session-controls .pk-metre-
   text-underline-offset: 3px;
 }
 html[data-laolao-mode="metre"] aside.sidebar .laolao-session-controls .pk-metre-nav--usage[aria-current="page"]::before { opacity: 1; }
+
+html[data-laolao-mode="metre"] openclaw-usage-page .content-header .page-sub,
+html[data-laolao-mode="metre"] openclaw-usage-page .usage-filter-row > .usage-query-hint {
+  display: none;
+}
