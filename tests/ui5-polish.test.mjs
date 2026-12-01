@@ -8,7 +8,24 @@ const board = require('../ui/injections/laolao-session-board-data.js');
 
 test('侧栏时间统一排在模式标签之后', () => {
   const src = fs.readFileSync('ui/injections/laolao-metre-list.js', 'utf8');
-  assert.match(src, /aside\.insertBefore\(time, actions/);
+  const create = (tag) => ({tag, className:'', dataset:{}, setAttribute() {}});
+  const document = {createElement:create, addEventListener() {}, documentElement:{getAttribute:() => ''}};
+  const window = {addEventListener() {}, PinkieSessionList:{sessionStatus:() => ''}};
+  vm.runInNewContext(src, {window, document, Date, Map, Boolean, String, Number});
+  for (const alreadyHasTime of [true, false]) {
+    const mode = create('span'); mode.className = 'pinkie-session-part__mode';
+    const time = create('time'); time.className = 'pinkie-session-time';
+    const actions = create('span'); actions.className = 'laolao-row-actions';
+    const aside = {children:alreadyHasTime ? [mode, time, actions] : [mode, actions],
+      querySelector(selector) { return this.children.find(x => selector.endsWith('.' + x.className)) || null; },
+      insertBefore(item, before) { this.children = this.children.filter(x => x !== item); this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, item); },
+      prepend(item) { this.children.unshift(item); }};
+    const row = {dataset:{sessionKey:'x'}, classList:{toggle() {}, contains:() => true}, prepend() {},
+      querySelector(selector) { return selector.includes('sidebar-recent-session__link') ? {} : selector.includes('session-row-aside') ? aside : null; }};
+    const groups = {querySelectorAll(selector) { return selector.includes('session-row-host') ? [row] : []; }};
+    window.PinkieMetreList.decorate(groups, [{key:'x', updatedAt:Date.now()}], {});
+    assert.deepEqual(aside.children.map(x => x.className), ['pinkie-session-part__mode', 'pinkie-session-time', 'laolao-row-actions']);
+  }
 });
 test('总谱隐藏内部提示并翻译失败消息', () => {
   assert.equal(board.describeRow({lastMessagePreview:'[System] Your previous turn was interrupted'}), '');
@@ -35,4 +52,10 @@ test('用量重建中会重新获取，完成后不再刷新', async () => {
   page.usageResult.cacheStatus.status = 'fresh';
   ns.usageCache.scheduleRefresh(page);
   assert.equal(timer, null);
+  page.usageResult.cacheStatus.status = 'partial';
+  ns.usageCache.scheduleRefresh(page);
+  assert.ok(timer, '部分数据也要重新检查');
+  page.isConnected = false;
+  ns.usageCache.scheduleRefresh(page);
+  assert.equal(timer, null, '离开页面后取消刷新');
 });
