@@ -58,6 +58,7 @@ class El {
   append(...xs) { for (const x of xs) { x.parentElement = this; this.children.push(x); } }
   prepend(...xs) { for (const x of xs) x.parentElement = this; this.children.unshift(...xs); }
   remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((c) => c !== this); this.parentElement = null; }
+  replaceChildren() { for (const c of this.children) c.parentElement = null; this.children = []; }
   setAttribute(k, v) { this.attrs[k] = v; }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   addEventListener(name, fn) { (this.listeners[name] = this.listeners[name] || []).push(fn); }
@@ -88,8 +89,12 @@ class El {
 function harness() {
   const fakeDoc = new El('document');
   const documentEl = new El('html');
+  const watches = [];
   const window = {
-    Pinkie: {domWatch: {poll: () => {}}},
+    Pinkie: {domWatch: {
+      poll: () => {},
+      watch: (selector, handler) => { watches.push({selector, handler}); return {disconnect() {}}; },
+    }},
     addEventListener: () => {},
     history: {pushState: () => {}},
     dispatchEvent: () => {},
@@ -103,7 +108,7 @@ function harness() {
     addEventListener: () => {},
   };
   vm.runInNewContext(js, {window, document, module: {exports: {}}, PopStateEvent: function () {}});
-  return {window, fakeDoc, documentEl};
+  return {window, fakeDoc, documentEl, watches};
 }
 
 function makePaneWithReplies(fakeDoc, messages, groupsSpec) {
@@ -198,4 +203,27 @@ test('Metre 模式下侧栏不加「用量」入口（Metre 已有自己的那�
   window.Pinkie.chatUsage.paint();
 
   assert.equal(inner.querySelectorAll('.pk-chat-usage-nav').length, 0);
+});
+
+test('侧栏会话列表重画清空控件组后，靠 domWatch.watch 当帧补回「用量」入口，不用等 1200ms 轮询', () => {
+  const {window, fakeDoc, watches} = harness();
+  const controls = new El('aside'); controls.tag = 'aside'; controls.classList.add('sidebar');
+  const inner = new El('div'); inner.classList.add('laolao-session-controls'); controls.append(inner);
+  fakeDoc.append(controls);
+
+  window.Pinkie.chatUsage.paint();
+  assert.equal(inner.querySelectorAll('.pk-chat-usage-nav').length, 1, '首绘就有入口');
+
+  // 只注册了一个 watch，目标就是这个控件组选择器（和 laolao-session-board.js:277 共用同一个 domWatch.watch API）
+  assert.equal(watches.length, 1);
+  assert.equal(watches[0].selector, 'aside.sidebar .laolao-session-controls');
+
+  // 模拟 laolao-session-list.js 的 render()：每次重画把控件组整个清空重建
+  inner.replaceChildren();
+  assert.equal(inner.querySelectorAll('.pk-chat-usage-nav').length, 0, '清空后入口确实消失了（复现 bug 现场）');
+
+  // domWatch 的 MutationObserver 回调触发：不等 1200ms 轮询，当帧调用注册的 handler
+  watches[0].handler();
+
+  assert.equal(inner.querySelectorAll('.pk-chat-usage-nav').length, 1, 'watch 触发后入口立刻补回，不留空档');
 });
