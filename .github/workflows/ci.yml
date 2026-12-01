@@ -266,10 +266,11 @@ jobs:
           cle="$RUNNER_TEMP/cle-core-prefix"
           node tools/core/manifest.mjs install --core openclaw --prefix "$official"
           node tools/core/manifest.mjs install --core cle --prefix "$cle"
-          node tools/core/verify-equivalence.mjs --openclaw-prefix "$official" --cle-prefix "$cle"
+          node tools/core/verify-equivalence.mjs --openclaw-prefix "$official" --cle-prefix "$cle" --allow-migrated
           node tools/core/verify-cle-patches.mjs --openclaw-root "$official/node_modules/openclaw"
           node tools/core/verify-cle-patches.mjs --openclaw-root "$cle/node_modules/openclaw"
-          node tools/core/verify-equivalence.mjs --openclaw-prefix "$official" --cle-prefix "$cle"
+          node tools/cle/patch-sync-table.mjs --manifest "$cle/node_modules/openclaw/pinkie-patches.json" --fail-on-pending
+          node tools/core/verify-equivalence.mjs --openclaw-prefix "$official" --cle-prefix "$cle" --allow-migrated
       - name: Install browser regression dependencies
         run: |
           deps="$RUNNER_TEMP/pinkie-ci-deps"
