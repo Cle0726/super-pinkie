@@ -38,6 +38,7 @@ test('codex: only models whose upstream speaks /v1/responses are offered, top ti
 
 test('codex: the launch arguments point at the relay with the session pass, the top effort, and no upstream key', () => {
   const args = codexLaunchArgs({baseUrl: 'http://127.0.0.1:5063', token: PASS});
+  assert.ok(args.includes('本机网关'), 'the provider name uses the local gateway label');
   assert.match(args, /-c "model_provider=\\"pinkie\\""/);
   assert.match(args, /base_url=\\"http:\/\/127\.0\.0\.1:5063\/v1\\"/);
   assert.match(args, /wire_api=\\"responses\\"/);
