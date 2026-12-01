@@ -175,6 +175,14 @@
   }
 
   if (window.Pinkie && window.Pinkie.domWatch && window.Pinkie.domWatch.poll) window.Pinkie.domWatch.poll(paint, 1200);
+  // 侧栏会话区每次重画都会把控件组一起清空重建（laolao-session-list.js 的 render()：
+  // controls.replaceChildren()），「用量」入口被摘掉后要等 1200ms 的轮询才会补回来，
+  // 这段空档里控件组矮一行、下面的会话行跟着往上挪，B11·S5 量到的高亮行时间就会偏位。
+  // 和 laolao-session-board.js:277 同一个做法：用现成的 domWatch.watch 盯控件组重新出现，
+  // 一帧内补回去，不新增观察器。
+  if (window.Pinkie && window.Pinkie.domWatch && window.Pinkie.domWatch.watch) {
+    window.Pinkie.domWatch.watch('aside.sidebar .laolao-session-controls', ensureSidebarEntry);
+  }
   window.addEventListener('pinkie:session-selected', paint);
   window.addEventListener('pinkie:gateway-event', (event) => {
     const detail = event.detail || {};
