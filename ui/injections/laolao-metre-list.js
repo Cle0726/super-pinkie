@@ -40,9 +40,9 @@
     n.prepend(dot);
     n.classList.toggle('pk-ml-unread', Boolean(s.unread));
     let time = aside.querySelector(':scope > .pinkie-session-time');
-    if (!time) { time = el('time', 'pinkie-session-time'); aside.prepend(time); }
+    if (!time) time = el('time', 'pinkie-session-time');
     time.dataset.at = String(stamp(s.updatedAt)); time.textContent = relTime(stamp(s.updatedAt));
-    const actions = aside.querySelector(':scope > .laolao-row-actions');
+    const actions = aside.querySelector(':scope > .laolao-row-actions'); aside.insertBefore(time, actions);
     if (actions && !s.archived && !n.classList.contains('pinkie-session-part')) {
       const pinned = Boolean(api.state?.pins?.includes(s.key));
       actions.prepend(mini(pinned ? '取消置顶' : '置顶', pinned ? '⤓' : '⤒', () => api.togglePin?.(s.key)),

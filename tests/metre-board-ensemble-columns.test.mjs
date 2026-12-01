@@ -73,9 +73,9 @@ test('ensemble-columns：总控台「全部会话」一栏，状态列 left 不�
     await render(tab);
     const stats = await measure(tab);
     assert.equal(stats.length, 3);
-    assert.equal(stats[0].timeText, '≥ 5 分');
-    assert.equal(stats[1].timeText, '≥ 45 分');
-    assert.equal(stats[2].timeText, '≥ 125 时 5 分');
+    assert.equal(stats[0].timeText, '至少 5 分');
+    assert.equal(stats[1].timeText, '至少 45 分');
+    assert.equal(stats[2].timeText, '至少 125 时 5 分');
 
     for (const stat of stats) {
       assert.equal(stat.textAlign, 'right');
