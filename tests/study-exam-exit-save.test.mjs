@@ -149,6 +149,7 @@ function makeExamDomHarness({initialPapers, startResp, saveHook} = {}) {
     rpcLog,
     intervals,
     storage,
+    api: sandbox.window.__pinkieGameExam,
     now: () => fakeNow,
     advance: ms => { fakeNow += ms; },
     async mount() {
@@ -249,4 +250,54 @@ test('考场前端：进入 00:00 未交卷记录绝不自动结算，支持加�
   await new Promise(r => setTimeout(r, 20));
   assert.ok(h.rpcLog.some(x => x.method === 'exam.abandon' && x.params.attemptId === 'att-1'));
   assert.equal(h.rpcLog.some(x => x.method === 'exam.submit'), false);
+});
+
+test('写作题原卷排版：识别 Directions / 中文要点 / 参考词汇 / 英文表格（含双栏与分组标题）且不丢文字，CSS 保留换行', () => {
+  const h = makeExamDomHarness({initialPapers: () => ({papers: [], real: [], format: {sections: []}}), startResp: () => ({})});
+  const sampleForm = [
+    'Directions: This part is to test your ability to do practical writing. You are required to fill in a Lost and Found Form according to the following information given in Chinese.',
+    '',
+    '说明：假设你是李明，于2025年12月10日在某酒店大堂丢失一个钱包。根据以下内容填写表格。',
+    '内容如下：',
+    '入住的房间：502',
+    '联系电话号码：12345**3488',
+    '1. 黑色钱包，内有两张信用卡',
+    '',
+    'Words for reference：',
+    '钱包 wallet    大堂 lobby',
+    '',
+    'Lost and Found Form',
+    'The type of item(s) you lost: wallet',
+    'Room number: (1) ____    Date of loss: 12/10/2025',
+    'Contact and shipping information',
+    'First name: (2) ____',
+    'Enter details about where your item was last seen: ____',
+  ].join('\n');
+
+  const blocks = h.api.parseWritingPrompt(sampleForm);
+  assert.deepEqual(Array.from(blocks, b => b.type), ['directions', 'brief', 'words', 'form']);
+  assert.equal(blocks[3].title, 'Lost and Found Form');
+
+  const dom = h.api.renderWritingPrompt(sampleForm);
+  assert.ok(dom.querySelector('.pke-wr-dir'), '应有 Directions 区块');
+  assert.ok(dom.querySelector('.pke-wr-brief'), '应有中文说明区块');
+  assert.equal(dom.querySelectorAll('.pke-wr-word').length, 2, '参考词汇应拆分成独立词条');
+  assert.equal(dom.querySelector('.pke-wr-form__title').textContent, 'Lost and Found Form');
+  assert.equal(dom.querySelectorAll('.pke-wr-subhead').length, 1, '表单内分组标题应单独渲染');
+  assert.equal(dom.querySelectorAll('.pke-wr-row.is-two').length, 1, '双栏行应渲染成两列');
+  assert.equal(dom.querySelectorAll('.pke-wr-blank').length, 3, '编号空位与开放填写空位应全部渲染');
+  assert.ok(dom.querySelector('.pke-wr-field.is-area'), '长句描述题应渲染成上下堆叠的书写区');
+  assert.ok(dom.querySelector('.pke-wr-bullet'), '编号要点应渲染成悬挂缩进列表项');
+  for (const needle of ['李明', '502', '12345**3488', '钱包 wallet', '大堂 lobby', 'Lost and Found Form', '(1)', '(2)', 'Contact and shipping information']) {
+    assert.ok(dom.textContent.includes(needle), `不得丢失文字：${needle}`);
+  }
+
+  // 非表格类短文写作（如便条/邀请信）：不误判为英文表格，正常分段与要点展示
+  const sampleNote = '说明：给同学写一张便条。\n1. 说明目的；\n2. 约定周五下午三点。';
+  assert.deepEqual(Array.from(h.api.parseWritingPrompt(sampleNote), b => b.type), ['brief']);
+
+  // CSS 回归：全局考题题干与成绩报告参考答案必须保留换行，不能黏成一团
+  const css = fs.readFileSync(new URL('../ui/injections/laolao-game-exam.css', import.meta.url), 'utf8');
+  assert.match(css, /\.pke-item__q\{[^}]*white-space:pre-wrap/);
+  assert.match(css, /\.pke-note p[^{]*\{[^}]*white-space:pre-wrap/);
 });

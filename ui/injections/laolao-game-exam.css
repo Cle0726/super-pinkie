@@ -110,7 +110,7 @@
 #pinkie-study-desk .pke-item{display:grid;grid-template-columns:48px 1fr 32px;gap:8px;padding:18px 0;border-bottom:1px solid var(--pkg-line)}
 #pinkie-study-desk .pke-item__no{font:600 20px/1.6 var(--pkg-num);color:var(--pkg-ink-3)}
 #pinkie-study-desk .pke-item__main{display:grid;gap:12px;min-width:0}
-#pinkie-study-desk .pke-item__q{margin:0;font:26px/1.55 "Iowan Old Style","Palatino","Georgia",var(--pkg-display);color:var(--pkg-ink)}
+#pinkie-study-desk .pke-item__q{margin:0;font:26px/1.55 "Iowan Old Style","Palatino","Georgia",var(--pkg-display);color:var(--pkg-ink);white-space:pre-wrap}
 #pinkie-study-desk .pke-base{font-family:var(--pk-sans,system-ui);color:var(--pkg-ink-2)}
 #pinkie-study-desk .pke-pts{justify-self:start;font-size:13px;color:var(--pkg-ink-3);letter-spacing:.08em}
 #pinkie-study-desk .pke-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px}
@@ -217,14 +217,14 @@
 #pinkie-study-desk .pke-misses{display:grid;gap:10px}
 #pinkie-study-desk .pke-miss{padding:12px 16px;border-radius:10px;background:var(--pkg-card);box-shadow:0 0 0 1px var(--pkg-line)}
 #pinkie-study-desk .pke-miss b{font:900 13px/1.2 var(--pkg-display);letter-spacing:.04em}
-#pinkie-study-desk .pke-miss p{margin:4px 0 0;font-size:13px;line-height:1.6;color:var(--pkg-ink-2)}
+#pinkie-study-desk .pke-miss p{margin:4px 0 0;font-size:13px;line-height:1.6;color:var(--pkg-ink-2);white-space:pre-wrap}
 #pinkie-study-desk .pke-miss__key{color:var(--pkg-ink)}
 #pinkie-study-desk .pke-miss__why{white-space:pre-line}
 #pinkie-study-desk .pke-notes{display:grid;gap:10px}
 #pinkie-study-desk .pke-note{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;padding:12px 16px;border-radius:10px;background:var(--pkg-card);box-shadow:0 0 0 1px var(--pkg-line)}
 #pinkie-study-desk .pke-note b{font:900 13.5px/1.2 var(--pkg-display)}
 #pinkie-study-desk .pke-note em{font-style:normal;font:600 13px/1.2 var(--pkg-num);justify-self:end}
-#pinkie-study-desk .pke-note p,#pinkie-study-desk .pke-note small{grid-column:1/3;margin:0;font-size:12.5px;line-height:1.7;color:var(--pkg-ink-2)}
+#pinkie-study-desk .pke-note p,#pinkie-study-desk .pke-note small{grid-column:1/3;margin:0;font-size:12.5px;line-height:1.7;color:var(--pkg-ink-2);white-space:pre-wrap}
 #pinkie-study-desk .pke-note small{font-size:11px;color:var(--pkg-ink-3)}
 #pinkie-study-desk .pke-review{margin:0;padding:6px 0 6px 18px;border-left:2px solid var(--pkg-ink-2)}
 #pinkie-study-desk .pke-review p{margin:0;font:600 16px/1.7 var(--pkg-display);letter-spacing:.03em}
@@ -431,4 +431,50 @@
 @media (max-width:640px){
   #pinkie-study-desk .pke-tm-slots,
   #pinkie-study-desk .pke-tm-bank__list{grid-template-columns:minmax(0,1fr)}
+}
+
+/* ───── 写作题原卷排版（Directions / 中文要点 / 参考词汇 / 英文印刷表格）───── */
+#pinkie-study-desk .pke-wr{display:grid;gap:16px;min-width:0;color:var(--pkg-ink)}
+#pinkie-study-desk .pke-wr-dir{margin:0;padding:0 0 12px;border-bottom:1px dashed var(--pkg-line-2);font:italic 16px/1.65 "Iowan Old Style","Palatino","Georgia",serif;color:var(--pkg-ink-2);white-space:pre-wrap}
+#pinkie-study-desk .pke-wr-brief{display:grid;gap:7px;padding:16px 20px;border-radius:10px;border-left:3px solid var(--pkg-line-2);background:var(--pkg-card);font:400 18px/1.75 var(--pk-sans,system-ui);color:var(--pkg-ink)}
+#pinkie-study-desk .pke-wr-bline{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+#pinkie-study-desk .pke-wr-btag b{font-weight:700;color:var(--pkg-ink)}
+#pinkie-study-desk .pke-wr-kv b{font-weight:700;color:var(--pkg-ink)}
+#pinkie-study-desk .pke-wr-bullet{display:grid;grid-template-columns:2.1em 1fr;gap:4px;align-items:baseline}
+#pinkie-study-desk .pke-wr-bnum{font-weight:700;color:var(--pkg-ink-2)}
+#pinkie-study-desk .pke-wr-words{display:grid;gap:8px;padding:12px 16px;border-radius:10px;border:1px dashed color-mix(in srgb,var(--pkg-gold,#C99A3E) 45%,var(--pkg-line-2));background:color-mix(in srgb,var(--pkg-gold,#C99A3E) 7%,var(--pkg-card))}
+#pinkie-study-desk .pke-wr-words__hd{font-size:10.5px;letter-spacing:.18em;color:#8A6114}
+#pinkie-study-desk[data-theme="night"] .pke-wr-words__hd{color:#F2CA7A}
+#pinkie-study-desk .pke-wr-words__list{display:flex;flex-wrap:wrap;gap:6px 14px}
+#pinkie-study-desk .pke-wr-word{display:inline-flex;align-items:baseline;padding:3px 10px;border-radius:6px;background:var(--pkg-card-solid);box-shadow:inset 0 0 0 1px var(--pkg-line);font:500 15.5px/1.5 var(--pk-sans,system-ui);color:var(--pkg-ink)}
+#pinkie-study-desk .pke-wr-form{border:1.5px solid var(--pkg-ink-2);border-radius:10px;background:var(--pkg-card-solid);overflow:hidden;box-shadow:0 8px 24px -20px rgba(20,8,24,.35);font-family:"Iowan Old Style","Palatino","Georgia","Times New Roman",serif}
+#pinkie-study-desk .pke-wr-form__title{padding:14px 20px 12px;border-bottom:2px solid var(--pkg-ink-2);background:color-mix(in srgb,var(--pkg-ink) 4%,transparent);text-align:center;font:700 22px/1.3 "Iowan Old Style","Palatino","Georgia",serif;letter-spacing:.04em;color:var(--pkg-ink)}
+#pinkie-study-desk .pke-wr-form__body{display:grid}
+#pinkie-study-desk .pke-wr-form__intro{margin:0;padding:10px 20px;border-bottom:1px solid var(--pkg-line);font:italic 16px/1.55 "Iowan Old Style","Palatino","Georgia",serif;color:var(--pkg-ink-2)}
+#pinkie-study-desk .pke-wr-subhead{padding:8px 20px;border-bottom:1px solid var(--pkg-line-2);background:color-mix(in srgb,var(--pkg-ink) 5%,transparent);font:700 15px/1.35 var(--pk-sans,system-ui);letter-spacing:.06em;color:var(--pkg-ink)}
+#pinkie-study-desk .pke-wr-row{display:grid;border-bottom:1px solid var(--pkg-line)}
+#pinkie-study-desk .pke-wr-row:last-child{border-bottom:0}
+#pinkie-study-desk .pke-wr-row.is-two{grid-template-columns:repeat(2,minmax(0,1fr))}
+#pinkie-study-desk .pke-wr-row.is-two > :first-child{border-right:1px solid var(--pkg-line)}
+#pinkie-study-desk .pke-wr-field{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 10px;padding:11px 20px;font-size:18.5px;line-height:1.55;color:var(--pkg-ink)}
+#pinkie-study-desk .pke-wr-field.is-area{display:grid;gap:10px}
+#pinkie-study-desk .pke-wr-lbl{font-weight:700;color:var(--pkg-ink)}
+#pinkie-study-desk .pke-wr-val{flex:1 1 auto;min-width:0;color:var(--pkg-ink)}
+#pinkie-study-desk .pke-wr-plain{padding:10px 20px;font-size:18px;line-height:1.55;color:var(--pkg-ink)}
+#pinkie-study-desk .pke-wr-blank{display:inline-flex;align-items:baseline;gap:5px;vertical-align:baseline;margin:0 2px}
+#pinkie-study-desk .pke-wr-blank em{font-style:normal;font:700 14.5px/1 var(--pkg-num);padding:2px 6px;border-radius:5px;background:color-mix(in srgb,var(--pkg-gold,#C99A3E) 18%,transparent);color:#8A6114}
+#pinkie-study-desk[data-theme="night"] .pke-wr-blank em{color:#F2CA7A}
+#pinkie-study-desk .pke-wr-blank__line{display:inline-block;min-width:86px;height:1px;border-bottom:1.5px solid var(--pkg-ink-2);transform:translateY(-2px)}
+#pinkie-study-desk .pke-wr-blank.is-open .pke-wr-blank__line{min-width:110px}
+#pinkie-study-desk .pke-wr-field.is-area .pke-wr-blank.is-open .pke-wr-blank__line,
+#pinkie-study-desk .pke-wr-blank.is-wide{display:block;width:100%;min-width:0;height:22px;border-bottom:1.5px dashed var(--pkg-line-2)}
+#pinkie-study-desk .pke-wr-rule{margin:0 20px;height:28px;border-bottom:1.5px dashed var(--pkg-line-2)}
+#pinkie-study-desk .pke-wr-rule:last-child{margin-bottom:14px}
+#pinkie-study-desk .pke-wr-chk{display:inline-block;margin:0 3px;font-family:var(--pk-sans,system-ui);font-size:16px;color:var(--pkg-ink-2)}
+#pinkie-study-desk .pke-wr-chk.is-on{color:#2A7B56;font-weight:700}
+#pinkie-study-desk[data-theme="night"] .pke-wr-chk.is-on{color:#7CE0AE}
+#pinkie-study-desk .pke-item[data-kind="writing"] .pke-write{font:20px/1.75 "Iowan Old Style","Palatino","Georgia",var(--pkg-display);min-height:240px}
+@media (max-width:720px){
+  #pinkie-study-desk .pke-wr-row.is-two{grid-template-columns:minmax(0,1fr)}
+  #pinkie-study-desk .pke-wr-row.is-two > :first-child{border-right:0;border-bottom:1px solid var(--pkg-line)}
 }

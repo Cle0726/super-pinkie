@@ -73,6 +73,196 @@
     return rows;
   }
 
+  // 写作题真题原卷排版解析与渲染：区分 Directions / 中文说明与要点 / 参考词汇 / 英文印刷表格（含双栏、分组标题、编号空位、勾选框）
+  function parseWritingPrompt(raw) {
+    const blocks = String(raw || '').replace(/\r\n?/g, '\n').trim().split(/\n{2,}/).map(b => b.trim()).filter(Boolean);
+    const out = [];
+    const hasCJK = s => /[\u4e00-\u9fff]/.test(s);
+    const isFormLine = line => /[:：]|\(\d+\)|（\d+）|_{3,}|\[[ √✓xX]\]|\s{2,}/.test(line);
+    const isGlossLine = line => /^[\u4e00-\u9fff（()）、，\s]{1,18}\s+[A-Za-z][A-Za-z0-9\s/'.()-]{1,48}$/.test(line.trim());
+
+    for (const b of blocks) {
+      const lines = b.split('\n').map(l => l.trimEnd()).filter(l => l.trim());
+      if (!lines.length) continue;
+      const first = lines[0].trim();
+
+      if (/^Directions\s*[:：]/i.test(first)) {
+        out.push({type: 'directions', lines});
+        continue;
+      }
+      if (/^Words?\s+for\s+reference\s*[:：]?/i.test(first)) {
+        const inline = first.replace(/^Words?\s+for\s+reference\s*[:：]?\s*/i, '').trim();
+        const entries = [...(inline ? [inline] : []), ...lines.slice(1).map(x => x.trim()).filter(Boolean)];
+        out.push({type: 'words', title: 'Words for Reference', entries});
+        continue;
+      }
+      if (out.some(x => x.type === 'form') && lines.length <= 6 && lines.every(isGlossLine)) {
+        out.push({type: 'words', title: 'Words for Reference', entries: lines.map(x => x.trim())});
+        continue;
+      }
+      const prev = out[out.length - 1];
+      if (prev?.type === 'form' && lines.length === 1 && !hasCJK(first) && first.length <= 64 && !/^Directions\s*[:：]/i.test(first)) {
+        prev.lines.push(first);
+        continue;
+      }
+      const nonCjkCount = lines.filter(l => !hasCJK(l)).length;
+      const formIndicators = lines.slice(1).filter(isFormLine).length;
+      const looksTitle = !hasCJK(first) && first.length <= 64 && !/[.!?]$/.test(first);
+      if (lines.length >= 3 && looksTitle && nonCjkCount >= Math.ceil(lines.length * 0.65) && formIndicators >= 2) {
+        out.push({type: 'form', title: first, lines: lines.slice(1)});
+        continue;
+      }
+      out.push({type: 'brief', lines});
+    }
+    return out;
+  }
+
+  function renderInlineFormText(parent, text) {
+    const src = String(text || '');
+    const re = /(?:_{2,}\s*)?[（(]\s*(\d+)\s*[）)](?:\s*_{2,})?|([_＿]{3,})|(\[\s*[√✓xX]\s*\])|(\[\s*\])/g;
+    let last = 0, m;
+    while ((m = re.exec(src))) {
+      if (m.index > last) parent.append(document.createTextNode(src.slice(last, m.index)));
+      if (m[1]) {
+        const sp = el('span', 'pke-wr-blank');
+        sp.append(el('em', 'pkg-num', `(${m[1]})`), el('i', 'pke-wr-blank__line'));
+        parent.append(sp);
+      } else if (m[2]) {
+        const sp = el('span', 'pke-wr-blank is-open');
+        sp.append(el('i', 'pke-wr-blank__line'));
+        parent.append(sp);
+      } else if (m[3]) {
+        parent.append(el('span', 'pke-wr-chk is-on', '☑'));
+      } else if (m[4]) {
+        parent.append(el('span', 'pke-wr-chk', '☐'));
+      }
+      last = m.index + m[0].length;
+    }
+    if (last < src.length) parent.append(document.createTextNode(src.slice(last)));
+  }
+
+  function splitFormColumns(line) {
+    const t = line.trim();
+    const byColon = t.split(/\s{2,}(?=[A-Z][A-Za-z0-9\s/().'-]{0,36}[:：])/);
+    if (byColon.length === 2 && /[:：]/.test(byColon[0]) && /[:：]/.test(byColon[1])) return byColon;
+    const bySpaces = t.split(/\s{2,}/);
+    if (bySpaces.length === 2) {
+      const a = bySpaces[0], b = bySpaces[1];
+      if ((/\[[ √✓xX]?\]/.test(a) && /\[[ √✓xX]?\]/.test(b))
+        || (/^[A-Z][A-Z\s]+(?:\[[ √✓xX]?\])?$/.test(a) && /^[A-Z][A-Z\s]+(?:\[[ √✓xX]?\])?$/.test(b))) {
+        return [a, b];
+      }
+    }
+    return [t];
+  }
+
+  function renderFormCell(cellText, nextLine = '') {
+    const t = cellText.trim();
+    const colonM = /^([^:：]{1,140}[:：])\s*(.*)$/.exec(t);
+    const spaceM = !colonM ? /^([A-Za-z][A-Za-z\s/().'-]{0,22})\s{2,}(.+)$/.exec(t) : null;
+    const m = colonM || spaceM;
+    if (m) {
+      const lbl = m[1].trim();
+      const val = m[2].trim();
+      const isArea = lbl.length > 44
+        || (/^(message|summary|purpose|special|describe|enter details|education|strong points|reason|remarks|comments)/i.test(lbl)
+          && (!val || /^[_＿]{3,}$/.test(val) || /^[（(]\d+[）)]\s*[_＿]{2,}$/.test(val)));
+      const box = el('div', 'pke-wr-field' + (isArea ? ' is-area' : ''));
+      box.append(el('span', 'pke-wr-lbl', lbl));
+      const vNode = el('span', 'pke-wr-val');
+      if (val) renderInlineFormText(vNode, val);
+      else if (isArea && !/^[_＿]{5,}$/.test(nextLine.trim())) vNode.append(el('span', 'pke-wr-blank is-wide'));
+      box.append(vNode);
+      return box;
+    }
+    const plain = el('div', 'pke-wr-plain');
+    renderInlineFormText(plain, t);
+    return plain;
+  }
+
+  function renderWritingPrompt(raw) {
+    const blocks = parseWritingPrompt(raw);
+    const wrap = el('div', 'pke-wr');
+    for (const b of blocks) {
+      if (b.type === 'directions') {
+        const dir = el('p', 'pke-wr-dir');
+        dir.lang = 'en';
+        dir.textContent = b.lines.join('\n');
+        wrap.append(dir);
+      } else if (b.type === 'brief') {
+        const sec = el('div', 'pke-wr-brief');
+        for (const rawLine of b.lines) {
+          const t = rawLine.trim();
+          const bm = /^(\d+[.、)）]|[①-⑩])\s*(.+)$/.exec(t);
+          if (bm) {
+            const p = el('p', 'pke-wr-bline pke-wr-bullet');
+            p.append(el('span', 'pke-wr-bnum pkg-num', bm[1]), el('span', '', bm[2]));
+            sec.append(p);
+            continue;
+          }
+          const kv = /^([\u4e00-\u9fffA-Za-z（）()]{1,14}[:：])\s*(.*)$/.exec(t);
+          if (kv) {
+            const p = el('p', 'pke-wr-bline' + (kv[2] ? ' pke-wr-kv' : ' pke-wr-btag'));
+            p.append(el('b', '', kv[1]));
+            if (kv[2]) p.append(el('span', '', kv[2]));
+            sec.append(p);
+            continue;
+          }
+          sec.append(el('p', 'pke-wr-bline', t));
+        }
+        wrap.append(sec);
+      } else if (b.type === 'words') {
+        const box = el('div', 'pke-wr-words');
+        box.append(el('small', 'pkb-kicker pke-wr-words__hd', 'WORDS FOR REFERENCE · 参考词汇'));
+        const list = el('div', 'pke-wr-words__list');
+        for (const entry of b.entries) {
+          const parts = entry.split(/\s{2,}|[，,；;]\s*(?=[\u4e00-\u9fff])/).map(x => x.trim()).filter(Boolean);
+          for (const part of parts) list.append(el('span', 'pke-wr-word', part));
+        }
+        box.append(list);
+        wrap.append(box);
+      } else if (b.type === 'form') {
+        const card = el('div', 'pke-wr-form');
+        card.lang = 'en';
+        card.append(el('div', 'pke-wr-form__title', b.title));
+        const body = el('div', 'pke-wr-form__body');
+        for (let idx = 0; idx < b.lines.length; idx++) {
+          const t = b.lines[idx].trim();
+          const next = (b.lines[idx + 1] || '').trim();
+          if (/^[_＿]{5,}$/.test(t)) {
+            body.append(el('div', 'pke-wr-rule'));
+            continue;
+          }
+          if (idx === 0 && t.endsWith('.') && !/[:：]|[_＿]{3,}|[（(]\d+[）)]/.test(t)) {
+            body.append(el('p', 'pke-wr-form__intro', t));
+            continue;
+          }
+          const isSubhead = t.length <= 54
+            && !/[_＿]{3,}|[（(]\d+[）)]|\[[ √✓xX]?\]|\s{2,}/.test(t)
+            && !/^(message|summary|purpose|special|describe|enter details|education|strong points|signed|taken by|prepared by|complaint taken by)/i.test(t)
+            && (!/[:：]/.test(t) || (/[:：]$/.test(t) && next && !/^[_＿]{5,}$/.test(next)));
+          if (isSubhead) {
+            body.append(el('div', 'pke-wr-subhead', t.replace(/[:：]$/, '')));
+            continue;
+          }
+          const cols = splitFormColumns(t);
+          if (cols.length === 2) {
+            const row = el('div', 'pke-wr-row is-two');
+            row.append(renderFormCell(cols[0], next), renderFormCell(cols[1], next));
+            body.append(row);
+          } else {
+            const row = el('div', 'pke-wr-row');
+            row.append(renderFormCell(cols[0], next));
+            body.append(row);
+          }
+        }
+        card.append(body);
+        wrap.append(card);
+      }
+    }
+    return wrap;
+  }
+
   // 原录音播放条：考场和整卷回看共用
   function makeRecordBar(audio, subtitle = '听力原录音 · 和考场里放的一样') {
     const bar = el('div', 'pke-record'); bar.dataset.on = audio.paused ? '' : '1';
@@ -599,7 +789,13 @@
       const main = el('div', 'pke-item__main');
       if (it.tts && it.kind !== 'listen-dictation') main.append(listenBar(it.tts, it.kind === 'listen-dialogue' ? '对话' : '问话'));
       const prompt = String(it.prompt || '').replace(/^\(听录音选答案\)$/, '');
-      if (prompt) { const p = latin(el('p', 'pke-item__q'), prompt); p.textContent = prompt; if (it.base) p.append(el('span', 'pke-base', `（${it.base}）`)); main.append(p); }
+      if (prompt) {
+        if (it.kind === 'writing') {
+          main.append(renderWritingPrompt(prompt));
+        } else {
+          const p = latin(el('p', 'pke-item__q'), prompt); p.textContent = prompt; if (it.base) p.append(el('span', 'pke-base', `（${it.base}）`)); main.append(p);
+        }
+      }
       main.append(el('small', 'pke-pts pkg-num', `${fmtScore(it.points)} 分`));
       if (it.options) {
         const ol = el('div', 'pke-opts'); ol.setAttribute('role', 'radiogroup');
@@ -610,7 +806,8 @@
         for (const L of (partLetters || [...LETTERS])) { const b = btn(L, 'pke-letter', () => { const on = answers[it.id] === L; setAnswer(it, on ? null : L); row.querySelectorAll('.pke-letter').forEach(x => x.setAttribute('aria-pressed', String(!on && x.textContent === L))); }); b.setAttribute('aria-pressed', String(answers[it.id] === L)); row.append(b); }
         main.append(row);
       } else if (['translate-passage', 'writing'].includes(it.kind)) {
-        const ta = el('textarea', 'pke-write'); ta.rows = it.kind === 'writing' ? 12 : 8; ta.value = answers[it.id] || ''; ta.placeholder = it.kind === 'writing' ? '在这里写（80–100 词）' : '在这里写译文';
+        const hasForm = it.kind === 'writing' && parseWritingPrompt(prompt).some(b => b.type === 'form');
+        const ta = el('textarea', 'pke-write'); ta.rows = it.kind === 'writing' ? 12 : 8; ta.value = answers[it.id] || ''; ta.placeholder = it.kind === 'writing' ? (hasForm ? '按上面表格的编号 (1)–(5) 及最后一段依次作答（支持换行）' : '在这里写（80–100 词，支持换行）') : '在这里写译文';
         const cnt = el('small', 'pke-count pkg-num'); const upd = () => { const v = ta.value.trim(); cnt.textContent = it.kind === 'writing' ? `${v ? v.split(/\s+/).length : 0} 词` : `${v.replace(/\s/g, '').length} 字`; };
         ta.addEventListener('input', () => { setAnswer(it, ta.value); upd(); }); upd(); main.append(ta, cnt);
       } else {
@@ -1392,10 +1589,14 @@
       const main = el('div', 'pke-item__main');
       const prompt = String(it.prompt || '').replace(/^\(听录音选答案\)$/, '');
       if (prompt) {
-        const p = latin(el('p', 'pke-item__q'), prompt);
-        p.textContent = prompt;
-        if (it.base) p.append(el('span', 'pke-base', `（${it.base}）`));
-        main.append(p);
+        if (it.kind === 'writing') {
+          main.append(renderWritingPrompt(prompt));
+        } else {
+          const p = latin(el('p', 'pke-item__q'), prompt);
+          p.textContent = prompt;
+          if (it.base) p.append(el('span', 'pke-base', `（${it.base}）`));
+          main.append(p);
+        }
       }
 
       if (it.options) {
@@ -1951,5 +2152,5 @@
     return true;
   }
   if (!register()) { const t = setInterval(() => { if (register()) clearInterval(t); }, 150); setTimeout(() => clearInterval(t), 20000); }
-  window.__pinkieGameExam = {tts, bossSettle, report, openReview, termLetters, parseTermExamples};
+  window.__pinkieGameExam = {tts, bossSettle, report, openReview, termLetters, parseTermExamples, parseWritingPrompt, renderWritingPrompt};
 })();
