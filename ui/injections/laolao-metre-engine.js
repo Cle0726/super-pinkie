@@ -587,7 +587,7 @@
     state.lastSig = '';
     return stage;
   }
-  function unmountStage() { dropCle(); stage?.remove(); stage = null; state.nodes.clear(); root.removeAttribute('data-pk-engine'); }
+  function unmountStage() { dropCle(); stage?.remove(); stage = null; state.nodes.clear(); root.removeAttribute('data-pk-engine'); delete root.dataset.pkEngineTitle; }
 
   async function send() {
     const area = stage?.querySelector('textarea');
@@ -1142,6 +1142,10 @@
     if (!show) { if (stage) unmountStage(); return; }
     if (!mountStage()) return;
     root.setAttribute('data-pk-engine', 'on');
+    // 顶栏标题（11-30 用户走查：这页顶栏老显示「新会话」）：引擎这条线自己有真实标题（engines-bridge 开线程时按首句话生成），
+    // 侧栏那一行是外层 Metre 会话，未必起过名；laolao-metre-home.js 的 syncTitle() 会优先读这个。
+    const engineTitle = state.view?.summary?.thread?.title;
+    if (engineTitle && engineTitle !== 'Metre') root.dataset.pkEngineTitle = engineTitle; else delete root.dataset.pkEngineTitle;
     paintBanner();
     paintFeed();
     paintLive();
