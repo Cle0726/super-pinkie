@@ -1,9 +1,13 @@
-// B91 (linuxwatch on #488): after #488 the "放手程度" section (.pk-eng-menu__levels) sticks to the bottom of the
-// engine list with an opaque background, so it covers the "more below" fade that .pk-eng-menu__body draws at its
-// bottom edge. With a short window or many engines the list had no hint that it could still scroll.
-// Now, while the list is not scrolled to the end, the section gets .is-below and draws the same fade on its top edge;
-// scrolled to the end the class and the fade go away. The counter-example strips the new CSS rule: the section is
-// still marked, but no fade is drawn (the old state).
+// Engine menu "放手程度" section covering the list's own "more below" fade (B91 on #99, main 27aae83f): sticking the
+// section to the bottom of the SAME scrolling list made it sit on top of .pk-eng-menu__body's own bottom-edge fade
+// (the "more below" hint from the mac2 task 18 fix), so while the list still had more to scroll there was no hint.
+// 用户 11-30 (ui4 dev-build bug 2): that same stuck section also overlapped the list's last row at short window
+// heights — the fade problem and the clipping problem were two symptoms of one design (one section forced to share
+// the scrolling list's box with everything else in it).
+// Now "放手程度" is its own fixed-height section OUTSIDE the scrolling list (a flex:none sibling of .pk-eng-menu__body),
+// so there is nothing on top of the list's own fade to cover it, and nothing for it to overlap: the existing fade
+// (tested by metre-engine-menu-scroll.test.mjs) just works, unobstructed, and the levels section never touches the list.
+// The counter-example puts the section back inside the scrolling body (main's structure) and shows the cover-up again.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,32 +17,21 @@ import {playwright} from '../tools/study-desk/harness.mjs';
 const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
 const js = read('laolao-metre-engine.js');
 const css = read('laolao-metre-engine.css');
-const RULE = /\.pk-eng-menu__levels\.is-below::before \{[^}]*\}/;
 
-test('the levels section draws a top-edge fade while the list has more below', () => {
-  const line = css.split('\n').find(l => l.startsWith('.pk-eng-menu__levels {')) || '';
-  assert.match(line, RULE, 'laolao-metre-engine.css: .pk-eng-menu__levels.is-below::before fade rule');
-  assert.match(js, /levels\.classList\.toggle\('is-below'/, 'laolao-metre-engine.js: the section is marked from the list scroll position');
+test('the levels section no longer needs its own fade hint: it is not part of the scrolling list', () => {
+  assert.doesNotMatch(css, /\.pk-eng-menu__levels\.is-below/, 'laolao-metre-engine.css: no is-below rule — the section is not inside the list it would need to hint about');
+  assert.doesNotMatch(js, /classList\.toggle\('is-below'/, "laolao-metre-engine.js: no is-below bookkeeping — the section isn't in the list's scroll flow");
+  assert.match(js, /if \(\(catalog\.levels \|\| \[\]\)\.length\) node\.append\(levels\)/, 'laolao-metre-engine.js: levels is appended outside the scrolling body');
 });
 
-// 等 .pk-eng-menu__levels 的 is-below 标记追上当前滚动状态（挂载时的 rAF 和 scroll 监听器需要一轮才落地），
-// 不猜固定帧数：直接轮询「标记」和「列表底部是否还有溢出」是否算出一致的结果。
-const belowSettled = (tab) => tab.waitForFunction(() => {
-  const body = document.querySelector('.pk-eng-menu .pk-eng-menu__body');
-  const levels = body?.querySelector('.pk-eng-menu__levels');
-  if (!body || !levels) return false;
-  const overflow = body.scrollHeight - body.scrollTop - body.clientHeight > 1;
-  return levels.classList.contains('is-below') === overflow;
-}, null, {timeout: 5_000});
-
-async function probe(browser, style, width, height, night) {
+async function probe(browser, style, script, width, height, night) {
   const tab = await browser.newPage({viewport: {width, height}, colorScheme: night ? 'dark' : 'light'});
   try {
     const page = `<!doctype html><html data-laolao-mode="metre"${night ? ' data-pinkie-night' : ''}><head><style>${style}</style></head><body style="margin:0">
       <div class="chat-main" style="position:relative;height:100vh"><div class="chat-thread">native</div>
       <div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-    await tab.route('http://127.0.0.1:30191/**', route => route.fulfill({contentType: 'text/html', body: page}));
-    await tab.goto('http://127.0.0.1:30191/chat?session=agent%3Ametre%3Ab91');
+    await tab.route('http://127.0.0.1:30192/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.goto('http://127.0.0.1:30192/chat?session=agent%3Ametre%3Ab91');
     await tab.evaluate(() => {
       const row = (id, name) => ({id, name, state: 'ready', text: '', enabled: true, installed: true, signedIn: true, quota: {state: 'unknown'},
         setup: {canInstall: false, canAuthenticate: false}, guide: {install: '', login: '', loginHint: '', link: '', note: '', managedInstall: false, managedSignin: false},
@@ -53,29 +46,26 @@ async function probe(browser, style, width, height, night) {
         return {};
       }};
     });
-    await tab.addScriptTag({content: js});
+    await tab.addScriptTag({content: script});
     const chip = tab.locator('.agent-chat__composer-controls > .pk-eng-chip');
     await chip.waitFor({timeout: 10_000});
     await chip.click();
     await tab.locator('.pk-eng-menu__levels .pk-eng-seg').first().waitFor({timeout: 10_000});
-    const read = () => tab.evaluate(() => {
-      const body = document.querySelector('.pk-eng-menu .pk-eng-menu__body'), levels = body.querySelector('.pk-eng-menu__levels');
-      const fade = getComputedStyle(levels, '::before');
+    const read2 = () => tab.evaluate(() => {
+      const body = document.querySelector('.pk-eng-menu .pk-eng-menu__body'), levels = document.querySelector('.pk-eng-menu .pk-eng-menu__levels');
+      const bodyFade = getComputedStyle(body).backgroundImage;
       const lb = levels.getBoundingClientRect(), bb = body.getBoundingClientRect();
-      return {left: Math.round(body.scrollHeight - body.scrollTop - body.clientHeight), marked: levels.classList.contains('is-below'),
-        stuck: Math.abs(lb.bottom - bb.bottom) < 1.5, fade: fade.content !== 'none' && /gradient/.test(fade.backgroundImage) && parseFloat(fade.height) > 0,
-        fadeTop: lb.top + parseFloat(fade.top || '0'), bodyTop: bb.top};
+      return {left: Math.round(body.scrollHeight - body.scrollTop - body.clientHeight),
+        hint: /gradient/.test(bodyFade), overlapsList: lb.top < bb.bottom - 0.5};
     });
-    await belowSettled(tab);
-    const top = await read();
+    const top = await read2();
     await tab.locator('.pk-eng-menu__body').evaluate(body => { body.scrollTop = body.scrollHeight; });
-    await belowSettled(tab);
-    const end = await read();
+    const end = await read2();
     return {top, end};
   } finally { await tab.close(); }
 }
 
-test('in a browser: fade above the stuck levels section until the list reaches its end (1024×520 / 820×380 × day / night)', {timeout: 120_000}, async t => {
+test('in a browser: the list keeps its own "more below" fade, unobstructed, and the levels section never overlaps it (1024×520 / 820×380 × day / night)', {timeout: 120_000}, async t => {
   let lib;
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
@@ -86,18 +76,19 @@ test('in a browser: fade above the stuck levels section until the list reaches i
     const sizes = [[1024, 520, false], [1024, 520, true], [820, 380, false], [820, 380, true]];
     for (const [w, h, night] of sizes) {
       const at = `${w}x${h}-${night ? 'night' : 'day'}`;
-      const r = await probe(browser, css, w, h, night);
+      const r = await probe(browser, css, js, w, h, night);
       assert.ok(r.top.left > 1, `${at}: the list really has more below at open (${r.top.left}px)`);
-      assert.ok(r.top.stuck, `${at}: the levels section is stuck to the list bottom: ${JSON.stringify(r.top)}`);
-      assert.ok(r.top.marked && r.top.fade, `${at}: with more below, the section draws the fade: ${JSON.stringify(r.top)}`);
-      assert.ok(r.top.fadeTop >= r.top.bodyTop, `${at}: the fade sits inside the visible list: ${JSON.stringify(r.top)}`);
-      assert.ok(r.end.left <= 1 && !r.end.marked && !r.end.fade, `${at}: scrolled to the end, no fade: ${JSON.stringify(r.end)}`);
+      assert.equal(r.top.overlapsList, false, `${at}: the levels section does not overlap the list`);
+      assert.ok(r.top.hint, `${at}: with more below, the list's own fade shows, unobstructed`);
+      assert.equal(r.end.overlapsList, false, `${at}: scrolled to the end, still no overlap`);
     }
-    // Counter-example: without the new rule the section is marked but nothing is drawn — the old "no hint" state.
-    const unfixed = css.replace(RULE, '');
-    assert.notEqual(unfixed, css, 'counter-example: the fade rule was found and removed');
-    const bug = await probe(browser, unfixed, 1024, 520, false);
-    assert.ok(bug.top.left > 1 && bug.top.stuck, `counter-example: the list overflows and the section is stuck: ${JSON.stringify(bug.top)}`);
-    assert.equal(bug.top.fade, false, `counter-example: no fade without the rule: ${JSON.stringify(bug.top)}`);
+    // Counter-example: put the section back into the scrolling list (main's structure) — it sits on top of the fade again.
+    const unfixedCss = css.replace('.pk-eng-menu__levels { flex: none;', '.pk-eng-menu__levels { position: sticky; bottom: 0; background: var(--metre-surface, #fff);');
+    const unfixedJs = js.replace("if ((catalog.levels || []).length) node.append(levels);", "if ((catalog.levels || []).length) body.append(levels);");
+    assert.notEqual(unfixedCss, css, 'counter-example: the flex:none rule was found and replaced');
+    assert.notEqual(unfixedJs, js, 'counter-example: the node.append(levels) call was found and replaced');
+    const bug = await probe(browser, unfixedCss, unfixedJs, 1024, 520, false);
+    assert.ok(bug.top.left > 1, `counter-example: the list really overflows (${bug.top.left}px)`);
+    assert.equal(bug.top.overlapsList, true, 'counter-example: back inside the list, the section sits on top of it again');
   } finally { await browser.close(); }
 });
