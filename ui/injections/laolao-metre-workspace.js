@@ -78,7 +78,7 @@
   // 筛到 0 条时的空态（界面审查 11-24 23:55 第 3 条）：一行提示 +「显示全部」。节点常驻在
   // #laolao-session-manager 顶上（会话列表重画只换 .laolao-managed-groups，不清 host），
   // 显不显示交给 laolao-metre-workspace.css 的 :has()——列表怎么重画都跟着对。
-  const EMPTY_TEXT = Object.freeze({running: '没有在跑的会话', waiting: '没有等你回复的会话', unread: '没有未读的会话', error: '没有上一轮出错的会话'});
+  const EMPTY_TEXT = Object.freeze({running: '暂无在跑', waiting: '暂无等你回复', unread: '暂无未读', error: '暂无出错'});
   function ensureEmpty() {
     const host = document.querySelector('aside.sidebar #laolao-session-manager');
     if (!host) return null;

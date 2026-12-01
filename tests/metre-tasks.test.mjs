@@ -95,10 +95,10 @@ test('三种都列：在跑的排前面，再是失败、做完；每行写状�
   assert.equal(b.byClass('pk-mtask__count')[0]?.text, '2');
 });
 
-test('没有后台任务：写「这个会话现在没有后台任务」，不画空列表；入口键不带数', async () => {
+test('没有后台任务：写「暂无任务」，不画空列表；入口键不带数', async () => {
   const e = env({status: EMPTY});
   await e.api().open(); await flush();
-  assert.match(e.box().text, /这个会话现在没有后台任务。/);
+  assert.match(e.box().text, /暂无任务/);
   assert.equal(e.box().byClass('pk-mtask__list').length, 0);
   assert.equal(e.wb.tabActions.get('tasks')().byClass('pk-mtask__count').length, 0);
 });
