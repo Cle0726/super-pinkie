@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+// 隔离的真实控制台：侧栏、含失败行的总谱、原生用量页，夜间两种宽度。
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import * as H from '../../tests/visual/lib/real-harness.mjs';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const at = process.argv.indexOf('--out');
+const out = path.resolve(at >= 0 ? process.argv[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
+fs.mkdirSync(out, {recursive:true});
+const lines = [], report = [], engine = H.resolveRealEngine() || 'chromium';
+const source = fs.readFileSync(path.join(root, 'tools/pr-shots/b85-metre-hidpi.mjs'), 'utf8');
+const marker = 'const initScript = new Function(`';
+const start = source.indexOf(marker) + marker.length, end = source.indexOf('`);\n\nconst installed', start);
+if (start < marker.length || end < 0) throw Error('无法读取隔离用量夹具');
+const usageFixture = new Function(source.slice(start, end).replace('${JSON.stringify(NAMES)}', JSON.stringify(['README.md', 'package.json', 'src/app.js'])));
+function boardFixture() {
+  let sidebar;
+  Object.defineProperty(window, '__laolaoSidebar', {configurable:true, get:() => sidebar, set(value) {
+    sidebar = value;
+    if (!value || typeof value.gwRequest !== 'function') return;
+    const request = value.gwRequest.bind(value);
+    value.gwRequest = (method, params, timeout) => {
+      if (method === 'sessions.list') return Promise.resolve({sessions: [
+        {key:'agent:project:shot-failed', label:'失败的项目会话', status:'error', lastRunError:'failed', lastMessagePreview:'Agent failed before reply: All models failed', updatedAt:Date.now()-8*86400000},
+        {key:'agent:project:shot-internal', label:'另一个项目会话', lastMessagePreview:'[System] Your previous turn was interrupted', updatedAt:Date.now()-9*86400000},
+      ]});
+      if (method === 'exec.approval.list' || method === 'plugin.approval.list') return Promise.resolve({approvals:[]});
+      return request(method, params, timeout);
+    };
+  }});
+}
+async function shoot(page, name) {
+  const file = name + '.png', buf = await page.screenshot({path:path.join(out,file), animations:'disabled', caret:'hide'});
+  lines.push({name,file,os:process.platform,browser:engine,width:buf.readUInt32BE(16),height:buf.readUInt32BE(20),bytes:buf.length,sha256:crypto.createHash('sha256').update(buf).digest('hex')});
+}
+const installed = H.installRealControlUi({repoRoot:root});
+const server = await H.startRealUiServer({controlUiDir:installed.controlUiDir,repoRoot:root,runDir:installed.runDir});
+const browser = await H.launchRealBrowser(engine);
+let failure;
+try {
+  for (const width of [1440,820]) {
+    let ctx;
+    try {
+      ctx = await H.openRealScenePage(browser, server.origin, 'metre-board', 'night', {initScript:boardFixture});
+      const {page, pageErrors} = ctx;
+      await page.setViewportSize({width,height:900});
+      await page.evaluate(() => window.__pinkieMetreBoard.close());
+      await page.waitForSelector('aside.sidebar .sidebar-recent-session', {timeout:15000});
+      await shoot(page, `757-sidebar-night-${width}`);
+      await page.evaluate(() => window.__pinkieMetreBoard.open('all'));
+      await page.waitForFunction(() => document.querySelector('.pk-sb-metre')?.textContent.includes('模型回复失败'), null, {timeout:15000});
+      await page.locator('.pk-sb-metre').scrollIntoViewIfNeeded();
+      await shoot(page, `757-ensemble-night-${width}`);
+      report.push({width,scene:'board',pageErrors});
+    } catch (error) { failure ||= error; report.push({width,scene:'board',error:String(error)}); }
+    finally { await ctx?.context.close(); }
+    try {
+      ctx = await H.openRealScenePage(browser, server.origin, 'metre-board', 'night', {initScript:usageFixture});
+      const {page,pageErrors} = ctx;
+      await page.setViewportSize({width,height:900});
+      await page.evaluate(() => { window.__pinkieMetreBoard.close(); const shell = document.querySelector('openclaw-app-shell'); const nav = [shell,shell?.context].find(x => typeof x?.navigate === 'function'); if (!nav) throw Error('原生路由不可用'); nav.navigate('usage'); });
+      await page.waitForSelector('openclaw-usage-page .usage-summary-card', {timeout:20000});
+      await shoot(page, `757-usage-night-${width}`);
+      report.push({width,scene:'usage',pageErrors});
+    } catch (error) { failure ||= error; report.push({width,scene:'usage',error:String(error)}); }
+    finally { await ctx?.context.close(); }
+  }
+} finally {
+  await browser.close(); await server.close(); installed.cleanup();
+  fs.writeFileSync(path.join(out,'shots.jsonl'),lines.map(x => JSON.stringify(x)+'\n').join(''));
+  fs.writeFileSync(path.join(out,'report.json'),JSON.stringify(report,null,2));
+}
+if (failure) throw failure;
