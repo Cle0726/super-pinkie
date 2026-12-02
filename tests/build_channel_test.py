@@ -8,6 +8,7 @@ so a "cle" build behaves exactly like a dev build.
 """
 
 import os
+import json
 import re
 import shutil
 import subprocess
@@ -37,6 +38,27 @@ class BuildChannelTest(unittest.TestCase):
         self.assertIn("$coreInfo.core -eq 'cle'", line)
         self.assertLess(line.index("'release'"), line.index("'cle' }"))
         self.assertLess(line.index("'cle' }"), line.index("'dev'"))
+
+    def test_build_info_contains_selected_core_identity(self):
+        lines = [line for line in BUILD.splitlines() if line.startswith('$buildInfo = [ordered]@{')]
+        self.assertEqual(len(lines), 1)
+        for field, source in (('core', 'core'), ('coreVersion', 'version'), ('coreSha256', 'sha256')):
+            self.assertRegex(lines[0], rf'\b{field}\s*=\s*\$coreInfo\.{source}\b')
+        shell = shutil.which('powershell') or shutil.which('pwsh')
+        if not shell:
+            self.skipTest('no PowerShell on this machine')
+        for core, channel in (('cle', 'cle'), ('openclaw', 'release')):
+            with self.subTest(core=core, channel=channel):
+                script = (f"$coreInfo = [pscustomobject]@{{core='{core}'; version='fixture'; sha256='fixture-hash'}}\n"
+                          f"$guardChannel='{channel}'; $guardVersion='1'; $guardCommit='fixture'\n"
+                          f"{lines[0]}\n$buildInfo | ConvertTo-Json -Compress")
+                result = subprocess.run([shell, '-NoProfile', '-NonInteractive', '-Command', script],
+                                        capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                info = json.loads(result.stdout)
+                self.assertEqual((info['core'], info['coreVersion'], info['coreSha256']),
+                                 (core, 'fixture', 'fixture-hash'))
+                self.assertEqual(info['guard'], channel == 'release')
 
     def test_the_real_line_picks_the_channel_in_powershell(self):
         shell = shutil.which("powershell") or shutil.which("pwsh")

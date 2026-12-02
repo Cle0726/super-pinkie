@@ -390,7 +390,7 @@ if ($guardChannel -eq 'release') {
     Copy-Item -LiteralPath (Join-Path $RepoRoot 'ui\assets\laolao-splash-release.mp4') -Destination (Join-Path $bundleRoot 'ui\assets\laolao-splash.mp4') -Force
     Copy-Item -LiteralPath (Join-Path $RepoRoot 'ui\assets\laolao-splash-video-poster-release.png') -Destination (Join-Path $bundleRoot 'ui\assets\laolao-splash-video-poster.png') -Force
 }
-$buildInfo = [ordered]@{ guard = ($guardChannel -eq 'release'); channel = $guardChannel; version = $guardVersion; commit = $guardCommit }
+$buildInfo = [ordered]@{ guard = ($guardChannel -eq 'release'); channel = $guardChannel; version = $guardVersion; commit = $guardCommit; core = $coreInfo.core; coreVersion = $coreInfo.version; coreSha256 = $coreInfo.sha256 }
 if ($guardChannel -eq 'release') {
     $fb = [ordered]@{}
     if ($env:PINKIE_FEEDBACK_REPO) { $fb.repo = $env:PINKIE_FEEDBACK_REPO.Trim() }

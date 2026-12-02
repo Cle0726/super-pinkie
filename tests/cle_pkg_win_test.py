@@ -196,6 +196,20 @@ class ClePkgWinTest(unittest.TestCase):
         self.assertEqual(self.channel(), "release")
         self.assertFalse(self.app.with_name("SuperPinkie.cle-staging").exists())
 
+    def test_core_field_takes_precedence_over_legacy_channel(self):
+        self.seed_old_install()
+        self.assert_ok("backup-current")
+        info_path = self.pkg / "_internal" / "build-info.json"
+        for info, accepted in (({"channel": "dev", "core": "cle"}, True),
+                               ({"channel": "cle", "core": "openclaw"}, False),
+                               ({"channel": "cle", "core": None}, False)):
+            with self.subTest(info=info):
+                info_path.write_text(json.dumps(info), encoding="utf-8")
+                rc, out = self.run_tool("install-cle", "--yes")
+                self.assertEqual(rc, 0 if accepted else 1, out)
+                if accepted:
+                    self.assert_ok("restore")
+
     @unittest.skipUnless(os.name == "nt", "只有 Windows 会因为目录里有打开的文件拒绝改名")
     def test_locked_app_fails_before_stopping_tasks_or_unpacking(self):
         self.seed_old_install()
