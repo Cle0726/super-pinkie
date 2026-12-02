@@ -4,7 +4,7 @@ html[data-laolao-classic-shell="1"] {
   --laolao-classic-rail-width: 42px;
 }
 
-html[data-laolao-classic-shell="1"] .shell.shell--chat {
+html[data-laolao-classic-shell="1"] .shell.shell--chat:not(:has(> .shell-nav .sidebar.sidebar--collapsed)) {
   grid-template-columns: 258px minmax(0, 1fr) !important;
   /* The desktop shell keeps two columns at narrow widths; upstream's mobile
      one-column areas must not put the conversation inside the sidebar cell. */
@@ -231,6 +231,7 @@ html[data-laolao-classic-shell="1"] .sidebar-shell__footer :is([data-laolao-foot
   z-index: 10080;
   display: grid;
   width: 190px;
+  max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain;
   box-sizing: border-box;
   gap: 3px;
   padding: 7px;
@@ -239,8 +240,7 @@ html[data-laolao-classic-shell="1"] .sidebar-shell__footer :is([data-laolao-foot
   color: #773c59;
   background: rgba(255, 250, 253, 0.94);
   box-shadow: 0 15px 38px rgba(104, 42, 72, 0.15), inset 0 1px rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(24px) saturate(118%);
-  -webkit-backdrop-filter: blur(24px) saturate(118%);
+  backdrop-filter: blur(24px) saturate(118%); -webkit-backdrop-filter: blur(24px) saturate(118%);
 }
 
 .laolao-footer-overflow[hidden] {
