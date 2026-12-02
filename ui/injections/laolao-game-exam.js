@@ -117,24 +117,185 @@
     return out;
   }
 
-  function renderInlineFormText(parent, text) {
+  const AREA_PROMPT_RE = /^(message|summary|purpose|special\s+(?:request|requirement|course|note|instruction|need)|describe|enter details|education\s+and\s+work|strong points|reason|reasons|remarks|comments|additional comments|brief justification|feedback|incident description|skills\s*&\s*hobbies)/i;
+  const FOOTER_LINE_RE = /^(thank you|if you would like|please contact|signed\b|taken by\b|prepared by\b|complaint taken by\b|signature of applicant\b|to be completed by\b)/i;
+
+  function serializeWritingSlots(slots, checks = []) {
+    const lines = [];
+    for (const s of slots) {
+      const v = String(s.get() || '').trim();
+      if (!v) continue;
+      const tag = s.num ? `(${s.num}) ` : '';
+      const lbl = s.label ? `${s.label}:` : '';
+      if (s.multiline || v.includes('\n')) {
+        const head = `${tag}${lbl}`.trim();
+        lines.push(head ? `${head}\n${v}` : v);
+      } else {
+        lines.push(`${tag}${lbl ? `${lbl} ` : ''}${v}`.trim());
+      }
+    }
+    const ticked = checks.filter(c => c.get() && !c.preset).map(c => c.label).filter(Boolean);
+    if (ticked.length) lines.push(`[✓] ${ticked.join(', ')}`);
+    return lines.join('\n');
+  }
+
+  function parseWritingFormAnswer(raw, slots, checks = []) {
+    const text = String(raw || '').replace(/\r\n?/g, '\n').trim();
+    if (!text) return false;
+    const normLbl = s => String(s || '').replace(/[:：]+$/, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const byNum = new Map();
+    const byLabel = new Map();
+    for (const s of slots) {
+      if (s.num) byNum.set(String(s.num), s);
+      if (s.label) byLabel.set(normLbl(s.label), s);
+    }
+    const lines = text.split('\n');
+    let curSlot = null;
+    let matchedAny = false;
+    const buckets = new Map();
+    const pushVal = (slot, v) => {
+      const prev = buckets.get(slot);
+      buckets.set(slot, prev == null ? v : (prev ? `${prev}\n${v}` : v));
+    };
+    for (const line of lines) {
+      const trimmed = line.trim();
+      const chkM = /^\[[√✓xX]\]\s*(.+)$/.exec(trimmed);
+      if (chkM && checks.length) {
+        const picked = new Set(chkM[1].split(/[,，]/).map(x => x.trim().toLowerCase()).filter(Boolean));
+        for (const c of checks) if (picked.has(c.label.toLowerCase())) c.set(true);
+        matchedAny = true;
+        curSlot = null;
+        continue;
+      }
+      const numM = /^[（(]\s*(\d+)\s*[）)]\s*(.*)$/.exec(trimmed);
+      if (numM && byNum.has(numM[1])) {
+        curSlot = byNum.get(numM[1]);
+        matchedAny = true;
+        let rest = numM[2].trim();
+        if (curSlot.label) {
+          const prefix = normLbl(curSlot.label);
+          const colonIdx = rest.search(/[:：]/);
+          if (colonIdx >= 0 && normLbl(rest.slice(0, colonIdx)) === prefix) rest = rest.slice(colonIdx + 1).trim();
+        }
+        if (rest) pushVal(curSlot, rest);
+        continue;
+      }
+      const lblM = /^([^:：\n]{1,160})[:：]\s*(.*)$/.exec(line);
+      if (lblM && byLabel.has(normLbl(lblM[1]))) {
+        curSlot = byLabel.get(normLbl(lblM[1]));
+        matchedAny = true;
+        const rest = lblM[2].trim();
+        if (rest) pushVal(curSlot, rest);
+        continue;
+      }
+      if (curSlot) pushVal(curSlot, line);
+    }
+    if (matchedAny) {
+      for (const [slot, val] of buckets) slot.set(val.trim());
+      return true;
+    }
+    const fallback = slots.find(s => s.multiline) || slots[slots.length - 1];
+    if (fallback) fallback.set(text);
+    return false;
+  }
+
+  function makeFormInputSlot(ctx, {num = '', label = '', multiline = false} = {}) {
+    const cleanLbl = String(label || '').replace(/[:：]+$/, '').trim();
+    if (!ctx?.interactive) {
+      const sp = el('span', 'pke-wr-blank' + (num ? '' : ' is-open') + (multiline ? ' is-wide' : ''));
+      if (num) sp.append(el('em', 'pkg-num', `(${num})`));
+      sp.append(el('i', 'pke-wr-blank__line'));
+      return sp;
+    }
+    const wrap = el('span', 'pke-wr-blank is-input' + (num ? '' : ' is-open') + (multiline ? ' is-wide' : ''));
+    if (num) wrap.append(el('em', 'pkg-num', `(${num})`));
+    let ctrl;
+    if (ctx.readOnly) {
+      ctrl = el(multiline ? 'div' : 'span', multiline ? 'pke-wr-ro pke-wr-ro--area is-empty' : 'pke-wr-ro is-empty', '（未填）');
+    } else if (multiline) {
+      ctrl = el('textarea', 'pke-wr-ta');
+      ctrl.rows = 5;
+      ctrl.placeholder = num ? `按中文要点填写 (${num})（英文完整句子，支持换行）` : '按中文要点用英文写完整句子（支持换行）';
+      ctrl.setAttribute('aria-label', num ? `写作空 (${num}) ${cleanLbl}` : (cleanLbl || '写作正文'));
+      ctrl.addEventListener('input', () => ctx.notify());
+    } else {
+      ctrl = el('input', 'pke-wr-inp');
+      ctrl.type = 'text';
+      ctrl.autocomplete = 'off';
+      ctrl.spellcheck = false;
+      ctrl.placeholder = num ? `填 (${num})` : (cleanLbl ? `填 ${cleanLbl}` : '请填写');
+      ctrl.setAttribute('aria-label', num ? `写作空 (${num}) ${cleanLbl}` : (cleanLbl || '表格填空'));
+      ctrl.addEventListener('input', () => ctx.notify());
+      ctrl.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const idx = ctx.slots.findIndex(s => s.ctrl === ctrl);
+          if (idx >= 0 && ctx.slots[idx + 1]?.ctrl?.focus) ctx.slots[idx + 1].ctrl.focus();
+        }
+      });
+    }
+    wrap.append(ctrl);
+    const slot = {
+      num: num ? String(num) : '',
+      label: cleanLbl,
+      multiline,
+      ctrl,
+      get: () => (ctx.readOnly ? (ctrl.dataset.val || '') : ctrl.value),
+      set: v => {
+        const s = String(v ?? '');
+        if (ctx.readOnly) {
+          ctrl.dataset.val = s;
+          ctrl.textContent = s || '（未填）';
+          ctrl.classList.toggle('is-empty', !s);
+        } else {
+          ctrl.value = s;
+        }
+      },
+    };
+    ctx.slots.push(slot);
+    return wrap;
+  }
+
+  function renderInlineFormText(parent, text, ctx = null, fieldLabel = '') {
     const src = String(text || '');
     const re = /(?:_{2,}\s*)?[（(]\s*(\d+)\s*[）)](?:\s*_{2,})?|([_＿]{3,})|(\[\s*[√✓xX]\s*\])|(\[\s*\])/g;
     let last = 0, m;
     while ((m = re.exec(src))) {
       if (m.index > last) parent.append(document.createTextNode(src.slice(last, m.index)));
       if (m[1]) {
-        const sp = el('span', 'pke-wr-blank');
-        sp.append(el('em', 'pkg-num', `(${m[1]})`), el('i', 'pke-wr-blank__line'));
-        parent.append(sp);
+        const seg = src.slice(last, m.index).replace(/[:：]+$/, '').trim();
+        const segTail = seg.split(/\s{2,}/).pop()?.trim() || '';
+        const inferred = (segTail && /^[A-Za-z]/.test(segTail) && segTail.length <= 28 && !/^(from|to|not to exceed|mr\.?|mrs\.?|ms\.?|miss)$/i.test(segTail))
+          ? segTail
+          : (fieldLabel || src.slice(0, m.index).replace(/[:：]+$/, '').split(/\s{2,}/).pop()?.trim() || '');
+        parent.append(makeFormInputSlot(ctx, {num: m[1], label: inferred, multiline: false}));
       } else if (m[2]) {
-        const sp = el('span', 'pke-wr-blank is-open');
-        sp.append(el('i', 'pke-wr-blank__line'));
-        parent.append(sp);
-      } else if (m[3]) {
-        parent.append(el('span', 'pke-wr-chk is-on', '☑'));
-      } else if (m[4]) {
-        parent.append(el('span', 'pke-wr-chk', '☐'));
+        const before = src.slice(last, m.index).replace(/[:：]+$/, '').trim();
+        const cleanLbl = String(fieldLabel || before || '').replace(/[:：]+$/, '').trim();
+        const isArea = AREA_PROMPT_RE.test(cleanLbl) || cleanLbl.length > 44;
+        parent.append(makeFormInputSlot(ctx, {num: '', label: cleanLbl, multiline: isArea}));
+      } else if (m[3] || m[4]) {
+        const preset = Boolean(m[3]);
+        const afterTxt = src.slice(m.index + m[0].length).trim().split(/\s{2,}|\/|\|/)[0]?.replace(/[:：]+$/, '').trim() || '';
+        const beforeTxt = src.slice(0, m.index).trim().split(/\s{2,}|[:：]/).pop()?.trim() || '';
+        const chkLabel = afterTxt && !/^\[/.test(afterTxt) ? afterTxt : beforeTxt;
+        if (ctx?.interactive && !ctx.readOnly && !preset) {
+          let on = false;
+          const b = btn('☐', 'pke-wr-chk is-btn');
+          b.setAttribute('role', 'checkbox');
+          b.setAttribute('aria-checked', 'false');
+          b.setAttribute('aria-label', chkLabel || '勾选');
+          const sync = () => { b.textContent = on ? '☑' : '☐'; b.classList.toggle('is-on', on); b.setAttribute('aria-checked', String(on)); };
+          b.addEventListener('click', () => { on = !on; sync(); ctx.notify(); });
+          ctx.checks.push({label: chkLabel || 'Option', preset: false, get: () => on, set: v => { on = Boolean(v); sync(); }});
+          parent.append(b);
+        } else {
+          const sp = el('span', 'pke-wr-chk' + (preset ? ' is-on' : ''), preset ? '☑' : '☐');
+          if (ctx?.interactive && ctx.readOnly && !preset) {
+            ctx.checks.push({label: chkLabel || 'Option', preset: false, get: () => sp.classList.contains('is-on'), set: v => { sp.classList.toggle('is-on', Boolean(v)); sp.textContent = v ? '☑' : '☐'; }});
+          }
+          parent.append(sp);
+        }
       }
       last = m.index + m[0].length;
     }
@@ -156,33 +317,99 @@
     return [t];
   }
 
-  function renderFormCell(cellText, nextLine = '') {
+  function renderFormCell(cellText, {nextLine = '', ctx = null, absorbedNum = ''} = {}) {
     const t = cellText.trim();
-    const colonM = /^([^:：]{1,140}[:：])\s*(.*)$/.exec(t);
-    const spaceM = !colonM ? /^([A-Za-z][A-Za-z\s/().'-]{0,22})\s{2,}(.+)$/.exec(t) : null;
+    const colonM = /^([^:：]{1,160}[:：])\s*(.*)$/.exec(t);
+    const spaceM = !colonM ? /^([A-Za-z][A-Za-z\s/().'-]{0,24})\s{2,}(.+)$/.exec(t) : null;
+    const bareArea = !colonM && !spaceM && AREA_PROMPT_RE.test(t) && !/[（(]\d+[）)]|[_＿]{3,}/.test(t);
+    if (bareArea) {
+      const box = el('div', 'pke-wr-field is-area');
+      box.append(el('span', 'pke-wr-lbl', t));
+      const vNode = el('span', 'pke-wr-val');
+      vNode.append(makeFormInputSlot(ctx, {num: absorbedNum, label: t, multiline: true}));
+      box.append(vNode);
+      return box;
+    }
     const m = colonM || spaceM;
     if (m) {
       const lbl = m[1].trim();
+      const rawCleanLbl = lbl.replace(/[:：]+$/, '').trim();
+      const cleanLbl = /^\[[ √✓xX]?\]/.test(rawCleanLbl) ? (rawCleanLbl.split(/\s{2,}/).pop()?.trim() || rawCleanLbl) : rawCleanLbl;
       const val = m[2].trim();
-      const isArea = lbl.length > 44
-        || (/^(message|summary|purpose|special|describe|enter details|education|strong points|reason|remarks|comments)/i.test(lbl)
-          && (!val || /^[_＿]{3,}$/.test(val) || /^[（(]\d+[）)]\s*[_＿]{2,}$/.test(val)));
+      const hasInlineNum = /[（(]\s*\d+\s*[）)]/.test(val);
+      const hasOnlyCheckboxes = Boolean(val) && !hasInlineNum && !/[_＿]{3,}/.test(val) && /\[[ √✓xX]?\]/.test(val);
+      const isArea = !hasInlineNum && (
+        (AREA_PROMPT_RE.test(cleanLbl) && (!val || /^[_＿]{3,}$/.test(val) || hasOnlyCheckboxes))
+        || (cleanLbl.length > 44 && (!val || /^[_＿]{3,}$/.test(val)))
+      );
       const box = el('div', 'pke-wr-field' + (isArea ? ' is-area' : ''));
+      if (/^\[[ √✓xX]?\]/.test(rawCleanLbl)) {
+        const prefix = lbl.slice(0, lbl.length - cleanLbl.length - 1).trim();
+        if (prefix) {
+          const pre = el('span', 'pke-wr-areaopts');
+          renderInlineFormText(pre, prefix, ctx, '');
+          box.append(pre);
+        }
+        box.append(el('span', 'pke-wr-lbl', `${cleanLbl}:`));
+        const vNode = el('span', 'pke-wr-val');
+        if (val) renderInlineFormText(vNode, val, ctx, cleanLbl);
+        box.append(vNode);
+        return box;
+      }
+      if (hasOnlyCheckboxes && isArea) {
+        const head = el('div', 'pke-wr-areahead');
+        head.append(el('span', 'pke-wr-lbl', lbl));
+        const optWrap = el('span', 'pke-wr-areaopts');
+        renderInlineFormText(optWrap, val, ctx, cleanLbl);
+        head.append(optWrap);
+        box.append(head);
+        const vNode = el('span', 'pke-wr-val');
+        vNode.append(makeFormInputSlot(ctx, {num: absorbedNum, label: cleanLbl, multiline: true}));
+        box.append(vNode);
+        return box;
+      }
       box.append(el('span', 'pke-wr-lbl', lbl));
       const vNode = el('span', 'pke-wr-val');
-      if (val) renderInlineFormText(vNode, val);
-      else if (isArea && !/^[_＿]{5,}$/.test(nextLine.trim())) vNode.append(el('span', 'pke-wr-blank is-wide'));
+      if (isArea) {
+        vNode.append(makeFormInputSlot(ctx, {num: absorbedNum, label: cleanLbl, multiline: true}));
+      } else if (val) {
+        renderInlineFormText(vNode, val, ctx, cleanLbl);
+      } else if (nextLine && /^[_＿]{3,}$/.test(nextLine.trim())) {
+        vNode.append(makeFormInputSlot(ctx, {num: absorbedNum, label: cleanLbl, multiline: true}));
+      }
       box.append(vNode);
       return box;
     }
     const plain = el('div', 'pke-wr-plain');
-    renderInlineFormText(plain, t);
+    renderInlineFormText(plain, t, ctx, '');
     return plain;
   }
 
-  function renderWritingPrompt(raw) {
+  function createWritingForm(raw, {interactive = true, readOnly = false, value = '', onChange = null} = {}) {
     const blocks = parseWritingPrompt(raw);
     const wrap = el('div', 'pke-wr');
+    const slots = [];
+    const checks = [];
+    let statNode = null;
+    const updateStat = () => {
+      if (!statNode) return;
+      const filled = slots.filter(s => String(s.get() || '').trim().length > 0).length;
+      const allText = slots.map(s => String(s.get() || '').trim()).filter(Boolean).join(' ');
+      const words = allText ? allText.split(/\s+/).length : 0;
+      statNode.textContent = `已填 ${filled} / ${slots.length} 项 · 约 ${words} 词`;
+    };
+    const ctx = {
+      interactive,
+      readOnly,
+      slots,
+      checks,
+      notify() {
+        updateStat();
+        onChange?.(serializeWritingSlots(slots, checks), {filled: slots.filter(s => String(s.get() || '').trim()).length, total: slots.length});
+      },
+    };
+    let hasForm = false;
+
     for (const b of blocks) {
       if (b.type === 'directions') {
         const dir = el('p', 'pke-wr-dir');
@@ -222,25 +449,59 @@
         box.append(list);
         wrap.append(box);
       } else if (b.type === 'form') {
-        const card = el('div', 'pke-wr-form');
+        hasForm = true;
+        const formStartSlots = slots.length;
+        const card = el('div', 'pke-wr-form' + (interactive ? ' is-interactive' : '') + (readOnly ? ' is-readonly' : ''));
         card.lang = 'en';
         card.append(el('div', 'pke-wr-form__title', b.title));
         const body = el('div', 'pke-wr-form__body');
         for (let idx = 0; idx < b.lines.length; idx++) {
           const t = b.lines[idx].trim();
           const next = (b.lines[idx + 1] || '').trim();
-          if (/^[_＿]{5,}$/.test(t)) {
-            body.append(el('div', 'pke-wr-rule'));
+          // 连续的纯下划线行：若前面未吸收，则合并成一个多行书写框（展示模式画一条横线）
+          if (/^[_＿]{3,}$/.test(t)) {
+            while (idx + 1 < b.lines.length && /^[_＿]{3,}$/.test(b.lines[idx + 1].trim())) idx++;
+            if (interactive) {
+              const row = el('div', 'pke-wr-row');
+              const box = el('div', 'pke-wr-field is-area');
+              const vNode = el('span', 'pke-wr-val');
+              vNode.append(makeFormInputSlot(ctx, {num: '', label: 'Message', multiline: true}));
+              box.append(vNode);
+              row.append(box);
+              body.append(row);
+            } else {
+              body.append(el('div', 'pke-wr-rule'));
+            }
             continue;
           }
-          if (idx === 0 && t.endsWith('.') && !/[:：]|[_＿]{3,}|[（(]\d+[）)]/.test(t)) {
+          if (idx === 0 && (t.endsWith('.') || /^to be completed by\b/i.test(t)) && !/[:：]|[_＿]{3,}|[（(]\d+[）)]/.test(t)) {
             body.append(el('p', 'pke-wr-form__intro', t));
+            continue;
+          }
+          if (FOOTER_LINE_RE.test(t) && !/[（(]\d+[）)]|[_＿]{3,}/.test(t)) {
+            body.append(el('p', 'pke-wr-form__foot', t));
+            continue;
+          }
+          const isAreaPromptLine = AREA_PROMPT_RE.test(t) && !/[（(]\d+[）)]/.test(t);
+          if (isAreaPromptLine) {
+            let absorbedNum = '';
+            const nextNumBlank = /^[（(]\s*(\d+)\s*[）)]\s*[_＿]*$/.exec(next);
+            if (nextNumBlank) {
+              absorbedNum = nextNumBlank[1];
+              idx++;
+            } else {
+              while (idx + 1 < b.lines.length && /^[_＿]{3,}$/.test(b.lines[idx + 1].trim())) idx++;
+            }
+            const row = el('div', 'pke-wr-row');
+            row.append(renderFormCell(t, {nextLine: '', ctx, absorbedNum}));
+            body.append(row);
             continue;
           }
           const isSubhead = t.length <= 54
             && !/[_＿]{3,}|[（(]\d+[）)]|\[[ √✓xX]?\]|\s{2,}/.test(t)
-            && !/^(message|summary|purpose|special|describe|enter details|education|strong points|signed|taken by|prepared by|complaint taken by)/i.test(t)
-            && (!/[:：]/.test(t) || (/[:：]$/.test(t) && next && !/^[_＿]{5,}$/.test(next)));
+            && !AREA_PROMPT_RE.test(t)
+            && !FOOTER_LINE_RE.test(t)
+            && (!/[:：]/.test(t) || (/[:：]$/.test(t) && next && !/^[_＿]{3,}$/.test(next)));
           if (isSubhead) {
             body.append(el('div', 'pke-wr-subhead', t.replace(/[:：]$/, '')));
             continue;
@@ -248,19 +509,56 @@
           const cols = splitFormColumns(t);
           if (cols.length === 2) {
             const row = el('div', 'pke-wr-row is-two');
-            row.append(renderFormCell(cols[0], next), renderFormCell(cols[1], next));
+            row.append(renderFormCell(cols[0], {nextLine: next, ctx}), renderFormCell(cols[1], {nextLine: next, ctx}));
             body.append(row);
           } else {
             const row = el('div', 'pke-wr-row');
-            row.append(renderFormCell(cols[0], next));
+            row.append(renderFormCell(cols[0], {nextLine: next, ctx}));
             body.append(row);
           }
         }
+        // 像 2018.06 的 Memo 表格里只印了 To/From/Date/CC/Subject (1)–(5)，补上正文书写框方便直接作答
+        const formSlots = slots.slice(formStartSlots);
+        if (interactive && !formSlots.some(s => s.multiline) && /(memo|message|report|letter|complaint|request)/i.test(b.title)) {
+          const row = el('div', 'pke-wr-row');
+          const box = el('div', 'pke-wr-field is-area');
+          box.append(el('span', 'pke-wr-lbl', 'Message:'));
+          const vNode = el('span', 'pke-wr-val');
+          vNode.append(makeFormInputSlot(ctx, {num: '', label: 'Message', multiline: true}));
+          box.append(vNode);
+          row.append(box);
+          body.append(row);
+        }
         card.append(body);
+        if (interactive && slots.length > formStartSlots) {
+          const foot = el('div', 'pke-wr-form__bar');
+          statNode = el('span', 'pke-wr-form__stat pkg-num', '');
+          foot.append(el('small', '', readOnly ? '你的表格作答' : '直接按编号在格内作答，按 Enter 可跳到下一空'), statNode);
+          card.append(foot);
+        }
         wrap.append(card);
       }
     }
-    return wrap;
+
+    if (interactive && value) parseWritingFormAnswer(value, slots, checks);
+    updateStat();
+    return {
+      node: wrap,
+      hasForm: hasForm && slots.length > 0,
+      slots,
+      checks,
+      getValue: () => serializeWritingSlots(slots, checks),
+      setValue: v => {
+        for (const s of slots) s.set('');
+        for (const c of checks) c.set(false);
+        if (v) parseWritingFormAnswer(v, slots, checks);
+        updateStat();
+      },
+    };
+  }
+
+  function renderWritingPrompt(raw) {
+    return createWritingForm(raw, {interactive: false}).node;
   }
 
   // 原录音播放条：考场和整卷回看共用
@@ -789,9 +1087,16 @@
       const main = el('div', 'pke-item__main');
       if (it.tts && it.kind !== 'listen-dictation') main.append(listenBar(it.tts, it.kind === 'listen-dialogue' ? '对话' : '问话'));
       const prompt = String(it.prompt || '').replace(/^\(听录音选答案\)$/, '');
+      let writingForm = null;
       if (prompt) {
         if (it.kind === 'writing') {
-          main.append(renderWritingPrompt(prompt));
+          writingForm = createWritingForm(prompt, {
+            interactive: true,
+            readOnly: false,
+            value: answers[it.id] || '',
+            onChange: val => setAnswer(it, val),
+          });
+          main.append(writingForm.node);
         } else {
           const p = latin(el('p', 'pke-item__q'), prompt); p.textContent = prompt; if (it.base) p.append(el('span', 'pke-base', `（${it.base}）`)); main.append(p);
         }
@@ -805,9 +1110,10 @@
         const row = el('div', 'pke-letters');
         for (const L of (partLetters || [...LETTERS])) { const b = btn(L, 'pke-letter', () => { const on = answers[it.id] === L; setAnswer(it, on ? null : L); row.querySelectorAll('.pke-letter').forEach(x => x.setAttribute('aria-pressed', String(!on && x.textContent === L))); }); b.setAttribute('aria-pressed', String(answers[it.id] === L)); row.append(b); }
         main.append(row);
+      } else if (it.kind === 'writing' && writingForm?.hasForm) {
+        // 表格写作题已在印刷表格内生成对应 (1)–(5) 输入框和正文书写框，不再重复摆一个空大框
       } else if (['translate-passage', 'writing'].includes(it.kind)) {
-        const hasForm = it.kind === 'writing' && parseWritingPrompt(prompt).some(b => b.type === 'form');
-        const ta = el('textarea', 'pke-write'); ta.rows = it.kind === 'writing' ? 12 : 8; ta.value = answers[it.id] || ''; ta.placeholder = it.kind === 'writing' ? (hasForm ? '按上面表格的编号 (1)–(5) 及最后一段依次作答（支持换行）' : '在这里写（80–100 词，支持换行）') : '在这里写译文';
+        const ta = el('textarea', 'pke-write'); ta.rows = it.kind === 'writing' ? 12 : 8; ta.value = answers[it.id] || ''; ta.placeholder = it.kind === 'writing' ? '在这里写（80–100 词，支持换行）' : '在这里写译文';
         const cnt = el('small', 'pke-count pkg-num'); const upd = () => { const v = ta.value.trim(); cnt.textContent = it.kind === 'writing' ? `${v ? v.split(/\s+/).length : 0} 词` : `${v.replace(/\s/g, '').length} 字`; };
         ta.addEventListener('input', () => { setAnswer(it, ta.value); upd(); }); upd(); main.append(ta, cnt);
       } else {
@@ -1588,9 +1894,15 @@
 
       const main = el('div', 'pke-item__main');
       const prompt = String(it.prompt || '').replace(/^\(听录音选答案\)$/, '');
+      let reviewWritingForm = null;
       if (prompt) {
         if (it.kind === 'writing') {
-          main.append(renderWritingPrompt(prompt));
+          reviewWritingForm = createWritingForm(prompt, {
+            interactive: true,
+            readOnly: true,
+            value: it.blank ? '' : String(it.given || ''),
+          });
+          main.append(reviewWritingForm.node);
         } else {
           const p = latin(el('p', 'pke-item__q'), prompt);
           p.textContent = prompt;
@@ -1627,6 +1939,8 @@
           row.append(b);
         }
         main.append(row);
+      } else if (it.kind === 'writing' && reviewWritingForm?.hasForm) {
+        // 表格写作题已在表格只读格内逐空回显作答
       } else {
         const mine = el('div', 'pke-rev-mine');
         mine.append(el('small', '', '你的作答'), el('p', it.blank ? 'is-empty' : '', it.blank ? '（未作答）' : String(it.given)));
@@ -2152,5 +2466,5 @@
     return true;
   }
   if (!register()) { const t = setInterval(() => { if (register()) clearInterval(t); }, 150); setTimeout(() => clearInterval(t), 20000); }
-  window.__pinkieGameExam = {tts, bossSettle, report, openReview, termLetters, parseTermExamples, parseWritingPrompt, renderWritingPrompt};
+  window.__pinkieGameExam = {tts, bossSettle, report, openReview, termLetters, parseTermExamples, parseWritingPrompt, renderWritingPrompt, createWritingForm};
 })();
