@@ -867,9 +867,25 @@
       const heading = el('p', 'pkp-question__meta');
       heading.append(el('b', 'pkp-question__number', `第 ${i + 1} 题`), el('span', '', meta));
       const prompt = it.qkind === 'listen-response' ? '听问句，选最佳应答' : it.qkind === 'listen-dialogue' ? '听对话，回答问题' : it.qkind === 'listen-conversation' ? '听长对话 / 短文，回答问题' : (it.prompt || '');
-      const renderWr = it.qkind === 'writing' ? window.__pinkieGameExam?.renderWritingPrompt : null;
-      if (renderWr && prompt) {
-        question.append(heading, renderWr(prompt));
+      const legacyKey = `pkp-draft:${data.setId}:${it.itemId}`;
+      let writingForm = null;
+      const createWr = it.qkind === 'writing' ? window.__pinkieGameExam?.createWritingForm : null;
+      if (createWr && prompt) {
+        let initial = prev ? (prev.given != null ? String(prev.given) : '') : (typeof drafts[it.itemId] === 'string' ? drafts[it.itemId] : '');
+        if (!prev && !initial) { try { initial = sessionStorage.getItem(legacyKey) || ''; } catch { /* 无 */ } }
+        writingForm = createWr(prompt, {
+          interactive: true,
+          readOnly: Boolean(prev),
+          value: initial,
+          onChange: val => {
+            if (prev) return;
+            if (val.trim()) drafts[it.itemId] = val;
+            else delete drafts[it.itemId];
+            scheduleDraftSave();
+            try { sessionStorage.removeItem(legacyKey); } catch { /* 无 */ }
+          },
+        });
+        question.append(heading, writingForm.node);
       } else {
         const stem = el('h3', 'pk-drill-stem', prompt);
         if (it.base) stem.append(el('span', 'pkp-base', ` （${it.base}）`));
@@ -919,10 +935,18 @@
         }
         q.append(list);
         if (!prev) q.append(choiceBar('先点一项，选错了可以改 · Enter 检查'));
+      } else if (it.qkind === 'writing' && writingForm?.hasForm) {
+        if (!prev) {
+          const sub = btn('pkg-btn', '交给碧琪阅卷');
+          sub.addEventListener('click', () => submit(writingForm.getValue(), sub, {essay: true}));
+          const row = el('div', 'pkp-row');
+          if (i > 0) row.append(makePrevLink());
+          row.append(sub, el('small', '', '填完表格空位与正文后交卷，按考场五档细则判分'));
+          q.append(row);
+        }
       } else if (BIG_KINDS.has(it.qkind)) {
         const ta = el('textarea', 'pkp-essay'); ta.rows = it.qkind === 'writing' ? 12 : 8; ta.placeholder = it.qkind === 'writing' ? '在这里写作文（80–100 词）。写完点「交给碧琪阅卷」。' : '在这里写中文译文。';
         ta.setAttribute('aria-label', '你的作答');
-        const legacyKey = `pkp-draft:${data.setId}:${it.itemId}`;
         if (prev) {
           ta.value = prev.given != null ? String(prev.given) : '';
           ta.readOnly = true; ta.disabled = true;
