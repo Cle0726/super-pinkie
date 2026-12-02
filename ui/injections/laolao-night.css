@@ -200,7 +200,7 @@ html[data-pinkie-night]:not(#_n) .agent-chat__input :is(textarea, input, [conten
 html[data-pinkie-night]:not(#_n) .agent-chat__composer-combobox textarea::placeholder { color: #8f7d88 !important; }
 html[data-pinkie-night]:not(#_n) .agent-chat__input > div:not([class]) { color: var(--n-muted) !important; }
 html[data-pinkie-night]:not(#_n) .agent-chat__input :is(.agent-chat__input-btn, .chat-settings-chip, .chat-composer-model-control, .laolao-deep-think-btn) { color: #cdbdc6 !important; }
-html[data-pinkie-night]:not(#_n) .agent-chat__input :is(.agent-chat__input-btn, .chat-settings-chip, .laolao-deep-think-btn):hover { background: rgba(255, 255, 255, .07) !important; color: var(--accent) !important; }
+html[data-pinkie-night]:not(#_n) .agent-chat__input :is(.agent-chat__input-btn, .agent-chat__input-btn--attach, .chat-settings-chip, .chat-open-split-view, .laolao-web-gpt-collab, .laolao-deep-think-btn, .laolao-desensitize-btn, .laolao-learning-notebook-button, .laolao-learning-toggle, .chat-controls__inline-select-trigger, .laolao-context-viewer > summary):hover { background: rgba(255, 255, 255, .07) !important; color: var(--accent) !important; }
 html[data-pinkie-night]:not(#_n) :is(.chat-controls__inline-select-label, .pinkie-trigger-label, .pinkie-external-model-name, .pinkie-external-tier) { color: #d6c7cf !important; }
 html[data-pinkie-night]:not(#_n) .agent-chat__input button.chat-send-btn:not(.chat-send-btn--stop) { box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 30%, transparent) !important; }
 html[data-pinkie-night]:not(#_n) .agent-chat__input button.chat-send-btn:not(.chat-send-btn--stop) svg { stroke: #2a0f1d !important; color: #2a0f1d !important; }
@@ -210,9 +210,9 @@ html[data-pinkie-night]:not(#_n) .agent-chat__input .chat-send-btn--stop { backg
 html[data-pinkie-night]:not(#_n) .sidebar {
   background:
     linear-gradient(90deg, rgba(24, 18, 28, .86), rgba(24, 18, 28, .72) 78%, rgba(24, 18, 28, .58)),
-    linear-gradient(180deg, transparent 55%, color-mix(in srgb, var(--accent) 7%, transparent)) !important;
+    linear-gradient(180deg, transparent 55%, color-mix(in srgb, var(--accent) 7%, transparent)) var(--sb-base, transparent) !important;
 }
-html[data-pinkie-night]:not(#_n) .sidebar::after { background: linear-gradient(180deg, transparent, rgba(255, 255, 255, .07) 18%, rgba(255, 255, 255, .05) 82%, transparent) !important; }
+html[data-pinkie-night]:not(#_n) .sidebar::after { background: linear-gradient(180deg, transparent, rgba(255, 255, 255, .07) 18%, rgba(255, 255, 255, .05) 82%, transparent) !important; } html[data-pinkie-night]:not(#_n) .pinkie-sidebar-tooltip { background: rgba(36, 27, 41, .96); color: #f6ebf0; border-color: rgba(255, 255, 255, .14); } html[data-pinkie-night]:not(#_n) .config-mode-toggle .config-mode-toggle__btn.active { color: var(--accent-foreground); }
 html[data-pinkie-night]:not(#_n) .sidebar .sidebar-new-session:not(#_sb) {
   background: linear-gradient(180deg, rgba(255, 255, 255, .09), rgba(255, 255, 255, .05)) !important;
   border-color: rgba(255, 255, 255, .09) !important;
