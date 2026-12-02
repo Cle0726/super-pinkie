@@ -6,7 +6,7 @@ import {execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {getActiveMetreLock} from './metre-lock.mjs';
-import {scanRepo} from './skill-repo-scan.mjs';
+import {scanRepo, scanSkillsOnly} from './skill-repo-scan.mjs';
 import {convertSkill} from './skill-convert.mjs';
 
 const exec = promisify(execFile);
@@ -434,26 +434,79 @@ function skillSubdir(tempDir, subdir) {
   return target;
 }
 
-async function fetchSkillRepo(url, tempDir, allowLocalRepo, branch, options = {}) {
+// K7-1f：大仓库只取要装的技能目录。克隆用 --filter=blob:none --sparse，
+// 先只检出 SKILL.md 找到技能目录，再只检出这些目录，仓库根的无关文件既不下载也不计入上限。
+// 地址带 /tree/<分支>/<子目录> 时只取那个子目录。
+const SKILL_GLOB = '/**/SKILL.md';
+const CLONE_TIMEOUT = 180_000;
+
+// 本地仓库没有 sparse checkout 可依，按「子目录」或「整个仓库」复制即可。
+function copyLocalRepo(source, tempDir, subdir) {
+  const from = subdir ? path.join(source, ...subdir.split('/').filter(Boolean)) : source;
+  if (!fs.existsSync(from) || !fs.statSync(from).isDirectory()) throw new Error('本地仓库目录不存在。');
+  fs.cpSync(from, tempDir, {recursive: true});
+}
+
+async function git(args, options) {
+  if (options.git) return options.git(args);
+  return exec('git', args, {timeout: CLONE_TIMEOUT, maxBuffer: 4 * 1024 * 1024});
+}
+
+// 稀疏检出：先拿 SKILL.md 定位技能目录，再只检出这些目录。
+// 目录名来自仓库，一律加前导 / 当 pathspec 传，避免形如 `--upload-pack=…` 的目录名被 git 当成选项。
+// 根目录技能（dir === '.'）必须用 `/**`：--no-cone 下 `/` 匹配不到任何文件，会把已经检出的 SKILL.md 清空。
+const asPattern = dir => (dir === '.' ? '/**' : `/${String(dir).replace(/^\/+/, '')}/**`);
+async function sparseCheckout(tempDir, skillDirs, options) {
+  const set = skillDirs.length ? skillDirs.map(asPattern) : ['/**'];
+  await git(['-C', tempDir, 'sparse-checkout', 'set', '--no-cone', ...set], options);
+}
+
+async function fetchSkillRepo(url, tempDir, allowLocalRepo, branch, subdir, options = {}) {
   let parsed;
   try { parsed = new URL(url); } catch { throw new Error('技能仓库地址无效。'); }
   if (parsed.protocol === 'file:') {
     if (!allowLocalRepo) throw new Error('技能仓库地址请用 https://github.com/<所有者>/<仓库> 格式。');
     let source = '';
     try { source = fileURLToPath(parsed); } catch { source = decodeURIComponent(parsed.pathname); }
-    if (!source || !fs.existsSync(source) || !fs.statSync(source).isDirectory()) throw new Error('本地仓库目录不存在。');
-    fs.cpSync(source, tempDir, {recursive: true});
+    copyLocalRepo(source, tempDir, subdir);
     return;
   }
   if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') throw new Error('技能仓库地址请用 https://github.com/<所有者>/<仓库> 格式。');
-  const args = ['clone', '--depth', '1'];
+  const args = ['clone', '--depth', '1', '--filter=blob:none', '--sparse'];
   if (branch) args.push('--branch', branch);
   const origin = `https://github.com/${parsed.pathname.split('/').filter(Boolean).slice(0, 2).join('/')}`;
   args.push(origin, tempDir);
+  // 只有「下载仓库」这一步失败才说下载失败；之后的稀疏检出失败原样抛出，
+  // 否则会把 git 的真实报错伪装成网络问题，排查时看不出真正原因。
   try {
     if (options.clone) await options.clone(args);
-    else await exec('git', args, {timeout: 60_000, maxBuffer: 2 * 1024 * 1024});
+    else await exec('git', args, {timeout: CLONE_TIMEOUT, maxBuffer: 4 * 1024 * 1024});
   } catch { throw new Error('仓库下载失败，请检查地址和网络后重试。'); }
+  // 稀疏检出：注入 clone 时也要跑，否则测试等于没覆盖真实流程。
+  const scope = subdir || '';
+  await git(['-C', tempDir, 'sparse-checkout', 'set', '--no-cone', scope ? `/${scope}/**` : SKILL_GLOB], options);
+  const root = skillSubdir(tempDir, scope);
+  const dirs = subdir ? [] : skillDirectories(root);
+  if (dirs.length) await sparseCheckout(tempDir, dirs, options);
+}
+
+// 找出所有含 SKILL.md 的目录（相对根，正斜杠；根目录记为 '.'）。
+function skillDirectories(root) {
+  const found = [];
+  const stack = [[root, '']];
+  while (stack.length) {
+    const [dir, rel] = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(dir, {withFileTypes: true}); } catch { continue; }
+    for (const entry of entries) {
+      if (entry.name === '.git') continue;
+      if (entry.isSymbolicLink()) continue;
+      const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) stack.push([path.join(dir, entry.name), childRel]);
+      else if (entry.name === 'SKILL.md') found.push(rel || '.');
+    }
+  }
+  return [...new Set(found)];
 }
 
 export function registerRichRuntime(api, options = {}) {
@@ -586,11 +639,14 @@ export function registerRichRuntime(api, options = {}) {
     fs.mkdirSync(tempRoot, {recursive: true});
     const tempDir = fs.mkdtempSync(path.join(tempRoot, 'repo-'));
     try {
-      await fetchSkillRepo(url, tempDir, options.allowLocalRepo, branch, options);
-      const root = skillSubdir(tempDir, match?.[4] || '');
-      const scanned = scanRepo(root);
+      const subdir = match?.[4] || '';
+      await fetchSkillRepo(url, tempDir, options.allowLocalRepo, branch, subdir, options);
+      const root = skillSubdir(tempDir, subdir);
+      const scanned = scanSkillsOnly(root);
       const skills = scanned.skills.map(skill => {
-        const text = fs.readFileSync(path.join(root, skill.skillMdPath), 'utf8');
+        // scanSkillsOnly 的 skillMdPath 相对技能目录，读文件时要拼上 dir。
+        const file = skill.dir === '.' ? skill.skillMdPath : `${skill.dir}/${skill.skillMdPath}`;
+        const text = fs.readFileSync(path.join(root, file), 'utf8');
         const fallback = path.posix.basename(path.posix.dirname(skill.skillMdPath));
         const converted = convertSkill(text, skill.dir === '.' ? fallback : path.posix.basename(skill.dir));
         return {...converted, dir: skill.dir, skillMdPath: skill.skillMdPath};
