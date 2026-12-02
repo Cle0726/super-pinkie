@@ -282,15 +282,15 @@
     if (toolCount) return `${leading}${toolCount[1]} 位工具小帮手${trailing}`;
     // Brand chrome only. Chat messages/code are filtered by
     // isProtectedContent before translate() is called.
-    if (/\bOpenClaw\b|(?:编辑|Edit)\s*openclaw\.json|\bopenclaw-slack-router\b/i.test(core)) {
-      return `${leading}${core.replace(/(?:编辑|Edit)\s*openclaw\.json[.。]?/gi,"编辑本地高级配置文件。").replace(/\bopenclaw-slack-router\b/gi,"cle-slack-router").replace(/\bOpenClaw\b/g,"C.le.")}${trailing}`;
+    if (/\bOpenClaw\b|\bOPENCLAW_(?:DISCORD_|STATE_DIR)|\bopenclaw mcp |(?:编辑|Edit)\s*openclaw\.json|\bopenclaw-slack-router\b/i.test(core)) {
+      return `${leading}${core.replace(/(?:编辑|Edit)\s*openclaw\.json[.。]?/gi,"编辑本地高级配置文件。").replace(/\bOPENCLAW_DISCORD_/g,"CLE_DISCORD_").replace(/\bOPENCLAW_STATE_DIR\b/g,"CLE_STATE_DIR").replace(/\bopenclaw mcp /g,"cle mcp ").replace(/\bopenclaw-slack-router\b/gi,"cle-slack-router").replace(/\bOpenClaw\b/g,"C.le.")}${trailing}`;
     }
     return text;
   };
 
   const isProtectedContent = (node) => Boolean(
     node.parentElement?.closest("pre, code, textarea, input, select, [contenteditable='true'], .cm-preview, .chat-text, .chat-tool-card__detail, .chat-tool-msg-summary__names")
-  );
+  ) && !(node.parentElement?.tagName === "CODE" && node.parentElement?.closest("openclaw-mcp-page, .mcp-page") && !node.parentElement?.closest(".chat-text"));
 
   // Lit writes these chat labels through comment markers and live text nodes
   // (tool counts, tool names, sender names). Assigning textContent deletes the
