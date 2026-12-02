@@ -1,0 +1,300 @@
+# K5 候选版发版前准备总表（A8 · `mk23-a8-candidate`，`#805` A8 · 任一）
+
+> 性质：**只读汇总 + 发版前准备清单**。本文件**不发版、不打 tag、不分发任何包、不推用户更新、不改 `cle-core`**。
+> 唯一新增仓库文件即本文件；未碰任何源码 / 补丁 / `core-manifest.json` / 测试基线。
+> 事实来源：`git`（本工作区，`origin/main` 已 fetch）、`gh api`（PR / CI run / release）、仓内已有证据文档（`briefs/cle-core-1120/**`、`briefs/program-1120/UNIFIED-REVIEW-1.md`）与本机 `reports/` 摘要。**未起浏览器、未跑重测试、未打包。**
+> 整理时间：2026-12-02（PST）。用户最新决定：2026-12-01 23:57–23:59 PST（见 §1、§7）。
+
+---
+
+## 1. 当前候选提交与版本锚点
+
+### 1.1 `super-pinkie` 最新 `origin/main`
+
+- **完整 SHA：`08c068c71b716b1da11c95083b2211155a3d88ca`**（`git rev-parse origin/main`，2026-12-02 核对）。
+- 本工作区分支 `mac/a8-candidate-readiness`，HEAD 与 `origin/main` 同 SHA；整理前 `git status --short` 为空。
+
+**最近合入的 PR 链（`git log --first-parent origin/main` 实测顺序，自旧到新）：**
+
+| 顺序 | PR | 合入提交（完整前缀） | 标题要点 | 状态 |
+|---|---|---|---|---|
+| 1 | [`#795`](https://github.com/Cle0726/super-pinkie/pull/795) | `94c100b4f16217701f87ceb8bd146c20104612a8` | 切 `cle-core` 到 `c.5`，移除 `ci.yml` 临时 `--allow-pending-exact`（MK11） | MERGED |
+| 2 | [`#797`](https://github.com/Cle0726/super-pinkie/pull/797) | `f9f00867c9a36b738b004a32ffe2224c041f695a` | 运行时补丁 `node --check`、`install.ps1 --check-skip`、Mac 打包语法快照防线（MK13） | MERGED |
+| 3 | [`#798`](https://github.com/Cle0726/super-pinkie/pull/798) | `6baa8886021a598c974d041250cacf8a4b4b58b6` | K5-5 清理旧路精确清册 + K6 界面迁入源码首期蓝图（MK15） | MERGED |
+| 4 | [`#801`](https://github.com/Cle0726/super-pinkie/pull/801) | `dd7996934fa4f8ccaef9f176c35b2c1eefc0945a` | 统一验收 structure 组（M3/M4） | MERGED |
+| 5 | [`#802`](https://github.com/Cle0726/super-pinkie/pull/802) | `67c71bef1541cd7cf9866b963eb5432bba6063a8` | 统一验收 cleanup 组（M1/M2） | MERGED |
+| 6 | [`#796`](https://github.com/Cle0726/super-pinkie/pull/796) | `c5393c244401f5507aedcae0deb6c0b7e32beb62` | 统一验收 guards 组（M0/M5） | MERGED |
+| 7 | [`#803`](https://github.com/Cle0726/super-pinkie/pull/803) | `d2bca4a22177e0c1d4e041e3bc01afc1300f9139` | PATCH-MAP 补登 2 条为 37 条（K0-4★ 闭环） | MERGED |
+| 8 | [`#799`](https://github.com/Cle0726/super-pinkie/pull/799) | `b2ac1dbc0b2ead269d1abd9bf579ab98fceae9e2` | 统一验收 patches 组（K3/K4） | MERGED |
+| 9 | [`#806`](https://github.com/Cle0726/super-pinkie/pull/806) | `58c7dd31105ac6bb3ec29c57e45b952dde60665e` | MK16：K5-1 **Mac** c.5 隔离升级/回退证据（分支提交 `6578a113`） | MERGED |
+| 10 | [`#800`](https://github.com/Cle0726/super-pinkie/pull/800) | `b3f2f1308b5c894b5331ed576b7e5bafb9bebcee` | 统一验收 core 组（K0/K1/K2，含 MK17 `276ad0d8`） | MERGED |
+| 11 | [`#804`](https://github.com/Cle0726/super-pinkie/pull/804) | `08c068c71b716b1da11c95083b2211155a3d88ca` | 第一次统一验收总检查（summary 组，11 批） | MERGED |
+
+**在途 / 未合入（截至整理时，`gh pr view` 实测）：**
+
+| PR / 分支 | 状态 | head 提交 | 内容 |
+|---|---|---|---|
+| [`#791`](https://github.com/Cle0726/super-pinkie/pull/791) | **OPEN / DRAFT** | `2e7b7d51bc725fa95daf06436e5b8ccf8739554a` | K5-1 Windows 隔离升级/回退实测（v2.5.54 ↔ C.le. c.4 预演）+ `build-win.ps1` 写 core 字段 + `cle_pkg.py` 认 `core=cle` |
+| [`#789`](https://github.com/Cle0726/super-pinkie/pull/789) | OPEN | `2f37b798a…` | K7-2f 技能安装预览带出 MCP 并复用连接器保存（`rich-runtime.mjs`） |
+| [`#792`](https://github.com/Cle0726/super-pinkie/pull/792) | OPEN | `af6efbae0…` | K7-1g 同名技能 `duplicateOf` / 同批重名报错（`rich-runtime.mjs`） |
+| [`#793`](https://github.com/Cle0726/super-pinkie/pull/793) | OPEN | `404745c27…` | 走查修复：Metre 切唠嗑模式、陈旧插件目录 EPERM（UI 注入 + `setup.py`） |
+| [`#794`](https://github.com/Cle0726/super-pinkie/pull/794) | **OPEN / DRAFT** | `1e472502a…` | 走查修复第三轮：模型名版本号、用量页内部名、技能页代理下拉（6 个 UI 注入文件） |
+| [`#807`](https://github.com/Cle0726/super-pinkie/pull/807) | OPEN | `32054ebc2…` | MK20：K6 `resume` 迁移前 Mac 行为对照基线（纯文档，AWS Quick 4400 PASS） |
+| [`#808`](https://github.com/Cle0726/super-pinkie/pull/808) | OPEN | `b92157cb3…` | MK21：K7 Mac 5 技能 + 3 MCP + WebKit 实测（纯文档，AWS Quick 4400 PASS） |
+| [`#809`](https://github.com/Cle0726/super-pinkie/pull/809)（MK22 / A7） | OPEN（CI 中） | `7ea82286`（`mac/mk22-k8-mac-audit`） | K8 对账 + 4/4 Mac 隔离端到端；AWS Quick 4400 `macwatch-mk22` PASS，CI 运行中 |
+
+> 旧稿中 `#800/#804/#806` 曾记为 OPEN，均已合入；`#796/#797/#799/#801/#802/#803` 亦全部合入。以上以本次 `gh` 实查为准。
+
+### 1.2 `Cle0726/cle-core` 最新 release
+
+- tag：**`cle-core-v2026.7.1-2-c.5`**（`gh api repos/Cle0726/cle-core/releases/tags/...`）。
+- tag commit：**`5d2115a0950a1b2ec1487a726de548bca86c8a33`**；发布时间 `2026-12-02T01:07:48Z`。
+- 发布 run：**[`46780360971`](https://github.com/Cle0726/cle-core/actions/runs/46780360971)**（`C.le. Core CI & Release`）`completed / success`，`head_sha=5d2115a0…`。
+- tgz：`cle-core-v2026.7.1-2-c.5.tgz`，sha256 **`5b628a1604e870202e01b3e3383ad976c0c5b39afe40656bfaf584b42f1f9b79`**（与 `core-manifest.json` 逐字一致）。
+- 仓库可见性：**已转回私有**（用户 2026-12-01 23:57–23:59 PST 拍板并执行；`isPrivate: true` / `visibility: PRIVATE`，见 §6 K1-1）。`ci.yml` 两处均走 `CLE_CORE_TOKEN`，c.5 资产实测可读（用户回执 `#96#issuecomment-7338840698`、`#805#issuecomment-7338841469`）。
+
+### 1.3 `core-manifest.json`（`origin/main@08c068c7` 实读）
+
+| 字段 | 值 | 核对 |
+|---|---|---|
+| `default` | `cle` | ✅ |
+| `cle.version` | `2026.7.1-2-c.5` | ✅ |
+| `cle.sha256` | `5b628a1604e870202e01b3e3383ad976c0c5b39afe40656bfaf584b42f1f9b79` | ✅ 与 release tgz 一致 |
+| `openclaw.version` | `2026.7.1-2` | ✅（技术名/基准版本未改，C5★） |
+| `node` | `24.20.0` | ✅ |
+
+> **口径红线：`main` 的 `default=cle` ≠ 已向用户推送。** 这只表示「从 `main` 打包时默认取 C.le. 内核」；当前没有任何正式版 / tag / 用户更新指向 c.5。`openclaw` 条目仍保留作切换前退路（K5-4 决策：正式切换后由 K5-5 一次性删除）。
+
+---
+
+## 2. 双端构建身份与校验值对照（Mac vs Windows）
+
+### 2.1 Mac 侧（证据充分）
+
+来源：`#806`（`K5-mac.md`、`K5-mac-evidence-summary.md`）与本机隔离构建（`b2ac1dbc`，2026-12-02）。
+
+| 项 | 正式旧包 | 隔离新包（候选） |
+|---|---|---|
+| 来源 | GitHub Release **`v2.5.54`** zip | `super-pinkie origin/main@b2ac1dbc0b2ead269d1abd9bf579ab98fceae9e2`（含 `#795` c.5、`#797` MK13）用 `PINKIE_CORE=cle` + `cle-core-v2026.7.1-2-c.5` 构建 |
+| 归档 sha256 | **`b207107d882a13bd6d035124ab2e2c7bb5570ef60dbee8cfbd5c38204dff9685`** | 隔离产物（本机 `new-dist`，未归档发布） |
+| `build-info.json` | `guard=true`、`channel=release`、`version=2.5.54`、`commit=ca183547e6ba8b223cf89b6df1b8bc28289e1f8b`，**无 core 字段** | `guard=false`、`channel=dev`、`version=2.5.54`、`commit=b2ac1dbc0b2ead269d1abd9bf579ab98fceae9e2`；**`core=cle`、`coreVersion=2026.7.1-2-c.5`、`coreSha256=5b628a1604e870202e01b3e3383ad976c0c5b39afe40656bfaf584b42f1f9b79`** |
+| `codesign --verify --deep --strict` | ✅ 通过 | ✅ 通过 |
+| 运行时清单 | — | `arm64` / node `24.20.0` / npm `11.19.0` / openclaw `2026.7.1-2` / cuaDriver `0.22.0` / python `3.13.12` / `external-user-state` |
+| 补丁快照 | — | `pinkie-patches.json` `pinkieMain=258ca088`，已搬 **34** 个（升级后 App 内实测同为 34） |
+| 放行规则 | 老包看 `channel=cle` | `install-cle.sh --yes`、`restore.sh --yes` 均未设 `CLE_EXPECT_CHANNEL`，各一次通过 |
+
+> 注意：包内 `runtime/openclaw/cle-vendor/openclaw-ai.tgz` 是重打包运行时（实测 `a63cbdfb…f0a2`），**不等于**源 tgz；`coreSha256` 指「构建输入的源 cle-core 包」。
+
+### 2.2 Windows 侧（**如实对照：身份缺口仍在**）
+
+| 项 | 现状（`origin/main@08c068c7`） | 说明 |
+|---|---|---|
+| `build-win.ps1:393` | `$buildInfo = [ordered]@{ guard; channel; version; commit }` —— **缺 `core/coreVersion/coreSha256`** | 修复在 `#791`（`+ core = $coreInfo.core; coreVersion = ...; coreSha256 = ...`），**未合入** |
+| `build-win.ps1:366` | `$guardChannel = if (PINKIE_RELEASE_BUILD=1) 'release' elseif ($coreInfo.core -eq 'cle') 'cle' else 'dev'` | 所以 c.5 包 `channel` 恰为 `cle`；**这是现行 `cle_pkg.py` 仍能放行的唯一原因，不是 core 校验** |
+| `tools/cle-pkg-win/cle_pkg.py` | `grep -c core` = **0**；`verify_channel` 只认 `channel == 'cle'` | `#791` 改为「有 `core` 字段就核 `core=cle`，否则核 `channel=cle`」，未合入 |
+| 最近绿色 `main` CI | run **[`46822307007`](https://github.com/Cle0726/super-pinkie/actions/runs/46822307007)**（`b2ac1dbc`）**5/5 success**：`macos-check` / `C.le. 内核` / `windows-checks` / `portable-checks` / `windows-build`；artifact **`super-pinkie-windows`**（596,576,119 B，06:33Z 生成） | 该包由 c.5 清单构建，但按 `build-win.ps1:393` 现状 **build-info 仍无 core 字段**；本表**未下载该 artifact 复核**，不代签 |
+| `#791` 的 c.4 预演 | 新包来自 main CI `46768598713` 的 `windows-build`（该 job 成功、**整条 CI 随后被新 main 运行取消**）；`build-info` `channel=cle`、`commit=258ca088`、**无 core**；包内 `runtime/runtime-manifest.json` 可读 `core=cle`、`coreVersion=2026.7.1-2-c.4` | `backup/install/restore` 均 exit 0；17 文件快照、网关读出三阶段一致；但**作者本人明确写「不能据此宣称 K5-1 通过」** |
+| 旧包 | `v2.5.54` Windows portable zip sha256 `89f68cd9eadbf1cd8674e3759df74a42435f74e7645e63906fcd43004ec779c9`（与 release 的 `.sha256` 一致） | — |
+
+> **绝不代签 Windows 验收。** Windows 侧 K5-1 必须等 `#791` 合入后，用「一条完整成功 CI 打出的、build-info 带 core 三字段的 c.5 包」重跑；c.4 预演只能作方法学参考。
+
+---
+
+## 3. 已有实测与缺失测试矩阵
+
+### 3.1 已通过并合入 / 已留证的条目
+
+| 条目 | 证据（PR / run / 文档） | 结论 |
+|---|---|---|
+| 第一次统一验收 11 批总检查 | [`#804`](https://github.com/Cle0726/super-pinkie/pull/804) @ `08c068c7`；`briefs/program-1120/UNIFIED-REVIEW-1.md` | 6 批完整通过（M0/M5/M1/M2/K3/K4）、2 批条件通过（M3/M4）、1 批文档闭环（K0）、2 批返工/待补测（K1/K2）；**不写「11 批全过」** |
+| M0/M5 guards 组 | [`#796`](https://github.com/Cle0726/super-pinkie/pull/796) @ `c5393c24` | 棘轮 4 反例 + L1–L7 11/11；24 张 Linux 基线 ×3 次 0 抖动 |
+| M1/M2 cleanup 组 | [`#802`](https://github.com/Cle0726/super-pinkie/pull/802) @ `67c71bef` | `manualVersions.total=0`；`?v=@hash` 291 处 0 手写 |
+| M3/M4 structure 组 | [`#801`](https://github.com/Cle0726/super-pinkie/pull/801) @ `dd799693` | `regions.json` 13 区域；单观察器；`index.mjs`=1500、`windows_desktop.py`=1255 |
+| K0–K4 core/patches 组 | [`#800`](https://github.com/Cle0726/super-pinkie/pull/800) @ `b3f2f130`（含 MK17 `276ad0d8`）；[`#799`](https://github.com/Cle0726/super-pinkie/pull/799) @ `b2ac1dbc` | K3 清单「已搬 34 · 待同步 0 · 不进内核 2」；K4 显示名 8/8 |
+| K0-4★ PATCH-MAP 缺口 | [`#803`](https://github.com/Cle0726/super-pinkie/pull/803) @ `d2bca4a2` | 35 → **37 条**，闭环 |
+| MK11 内核切 c.5 | [`#795`](https://github.com/Cle0726/super-pinkie/pull/795) @ `94c100b4` | 默认 `cle`；`--allow-pending-exact` 已删；C.le. job 绿 |
+| MK12 Mac 走查（c.5 包） | `reports/mk12-mac-code-audit.md`；本机 `mk12-walk/shots-c5-final/walkthrough-result.json` | UI 0 处 `Â·`；`openclaw.json` 已修盘；Metre 用量页 / 技能页 / GitHub 预览 / Codex 派发 4 项 pass；**`agents/*/models.json` 修盘断言 fail（见 §6）**；`pageErrors=[]` |
+| MK13 语法/跳过防线 | [`#797`](https://github.com/Cle0726/super-pinkie/pull/797) @ `f9f00867` | 34 skip / 2 apply；`node --check` + 语法快照 |
+| MK15 K5-5/K6 蓝图 | [`#798`](https://github.com/Cle0726/super-pinkie/pull/798) @ `6baa8886` | 纯文档，未执行 |
+| MK16 K5-1 **Mac** c.5 | [`#806`](https://github.com/Cle0726/super-pinkie/pull/806) @ `58c7dd31`（分支 `6578a113`）；`K5-mac.md` / `K5-mac-evidence-summary.md` | 三阶段 6 类数据：网关 8 项读出 md5 全同 `fa524f96…`；`openclaw.json` 仅新增 `/session/reset/mode="idle"`；`core=cle` 放行；C4 正式环境零变化 |
+| MK17 K2/C1/C2 补测 | `#800` @ `276ad0d8`；`review/K2.md` | K2-2 c.5 篡改反例 exit 1、K2-6 c.5 隔离检查、C1 Mac 3× 零抖动（Linux 基线仅旁证）、`macos-check` 5/5、棘轮 7/7 |
+| MK18 Metre flake 分析 | `#804`；`UNIFIED-REVIEW-1.md` §4 | 本地 10/10；CI 三 job 各红 1 次、重跑即绿；最新绿 run `46822307007` |
+| MK20 K6 resume Mac 基线 | [`#807`](https://github.com/Cle0726/super-pinkie/pull/807) @ `32054ebc`（OPEN，AWS 4400 PASS） | resume 5 套测试 107/107、3/3、8/8、3/3、1+1 skip；隔离网关 63053 + WebKit A/B/C 全过 |
+| MK21 K7 Mac 补证 | [`#808`](https://github.com/Cle0726/super-pinkie/pull/808) @ `b92157cb`（OPEN，AWS 4400 PASS） | 5 技能仓库 3 真过 / 1 真失败 / 1 部分；3 MCP 4 服务全链路；WebKit/Chromium 17/17；零裸 `OpenClaw`/`ClawHub` |
+| MK22 K8 对账 | PR `#809` @ `7ea82286`（AWS Quick 4400 PASS，CI 中） | 隔离端到端 4/4 exit 0；K8-4 28 pass/1 skip；K8-3 2/2；棘轮 7/7；C4 零变化 |
+
+### 3.2 仍缺失 / 待 Windows 或 Linux 补测（不得写成通过）
+
+| 条目 | 组 | 缺什么 | 补测方式 |
+|---|---|---|---|
+| **M3-4★** 真实页像素 A–E 对 P | structure | 本机 macOS 无 `darwin` 基线（按设计 skip） | Linux/Windows 按 `progress/M3.md` 的 `run-m3-4.mjs` / `capture-real.mjs` / `diff-shots.mjs` 复跑 |
+| **M4-4★** Windows 打包 + 隔离启动 + 冒烟 | structure | 本机 macOS | Windows 按 `progress/M4.md` / `M4-rework.md`，或核 `windows-smoke.yml` |
+| **M5-5** Windows Edge 独立复跑 | guards | 本机无 Edge | Windows 用 `channel:'msedge'` 跑同一套视觉/热点测试 |
+| **K2-5★** Windows 冒烟（聊天/切模式/学习台/Metre + 截图） | core | 本机 macOS；历史 Windows 记录属他人执行者，本轮未亲测 | Windows 按 `progress/K2.md` K2-5 复跑 |
+| **K5-1 Windows** | core | `#791` 仍 DRAFT；现行包 build-info 无 core 字段 | `#791` 合入 → 完整成功 CI 打 c.5 包 → 用该包跑隔离升级/回退 |
+| **C1★ Linux 严格像素** | core/visual | Mac 只作旁证（24/24 >0.1%，字体光栅化差异；未改基线） | Linux/Windows CI 的 `tests/visual-baseline.test.mjs` |
+| **C2★ 完整本地 Node 门禁** | core | 两次被外部中断，无退出码；674 个测试文件 | 一次不中断运行 `node tools/release-gate/run-tests.mjs`，或正式采纳 CI（`46822307007` 5/5） |
+| **K0-1★** 发布 ZIP 逐文件 SHA-256 | core | 需下载 703 MB + 577 MB 两个 ZIP | 按 `progress/K0.md` §1 复跑 |
+| Z1 本地全量门禁整跑 | 各组 | 同上，均以 main CI 全绿旁证 | 同 C2 |
+
+---
+
+## 4. 候选版本变更时的证据适用性矩阵
+
+### 4.1 若候选 SHA 只新增纯文档 PR（`#806` / `#807` / `#808` / `#809`）
+
+`b2ac1dbc` 上的 Mac c.5 打包 / K5-1 / K2-6 / 走查证据**仍适用**：源码、补丁、`core-manifest.json` 零变化。
+
+**实证（本次实跑）：**
+
+```
+$ git diff --stat b2ac1dbc..HEAD
+ briefs/cle-core-1120/progress/K5-mac-evidence-summary.md |  64 +++++
+ briefs/cle-core-1120/progress/K5-mac.md                  | 125 +++++++++-
+ briefs/cle-core-1120/review/K0.md                        |  38 +++
+ briefs/cle-core-1120/review/K1.md                        |  35 +++
+ briefs/cle-core-1120/review/K2.md                        | 243 ++++++++++++++++++
+ briefs/program-1120/UNIFIED-REVIEW-1.md                  | 274 +++++++++++++++++++++
+ 6 files changed, 778 insertions(+), 1 deletion(-)
+```
+
+6 个文件全部在 `briefs/`；`git diff --name-only` 无任何源码/补丁/清单/测试基线。→ **无需重打 Mac 包、无需重跑 K5-1 Mac**。
+
+### 4.2 若后续合入源码 PR
+
+| 后续 PR | 触及 | 需重跑 | 不需重跑 |
+|---|---|---|---|
+| `#791`（`build-win.ps1`、`cle_pkg.py`、两个 Windows 测试） | Windows 打包身份 + 安装器放行 | **Windows K5-1 必重跑**（新包 build-info 带 core 三字段）；Windows `cle_pkg_win_test` / `build_channel_test` | Mac 任何证据（文件与 Mac 工具零变化） |
+| `#789` / `#792`（`services/mode-architecture/rich-runtime.mjs`） | 技能安装预览/确认 | MK21 的 nuwa / OpenViking 两项必须**对新头复核**；MCP 预览（`#789` 衔接）复跑；相关 Node 单测 | K5-1 Mac/Windows 数据迁移（数据路径不变）；K2 内核等价性 |
+| `#793` / `#794`（`ui/injections/*`、`services/first-person-renderer/setup.py`） | 界面注入 | UI/技能走查（MK12 5 项、MK21 17/17）对新头复核；视觉基线 + 热点回归重跑（`tests/visual-baseline.test.mjs`、`tests/hotspot-ui-regression.test.mjs`）；如要试用包含这些修复，**需重新打包**（`git diff` 已不再是文档-only） | K5-1 数据保留结论（同一内核、同一数据路径）；K6 resume 基线（未触及 `laolao-resume.js`） |
+| 内核 `cle-core` 升到 `c.6+` | `core-manifest.json` | **K2-2 / K2-4 / K2-6 / K5-1 双端全量重测**，全部以新 tgz sha256 为准；K3 补丁同步表需重核；Windows 包身份重取 | 纯 UI 证据（若 UI 未变） |
+
+> 判定原则：**证据跟「源码 + 补丁 + 清单」三者的 SHA 走**。三者任一变化 → 打包身份作废，K5-1 双端按新包重跑；仅文档变化 → 原证据有效并附 `git diff` 证明。
+
+---
+
+## 5. 备份与回退操作步骤（Mac & Windows）
+
+> 通用前提：**先退出碧琪 App / 停网关**；备份/安装/还原**不带 `--yes` 只列计划**（退出码 2），确认无误再加 `--yes`（成功 0 / 失败 1 / 安全检查不过 3 / 用法错 64）。所有路径可用环境变量改到隔离目录；**正式操作前先在隔离根演练一遍**。
+
+### 5.1 Mac（`tools/cle-pkg-mac/`）
+
+```bash
+export PATH="/Users/Admin/pinkie-mac/py-shim:/Users/Admin/.nvm/versions/node/v24.20.0/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+# 0) 退出 App；确认无网关进程（不要 pkill 正式网关，先正常退出 App）
+# 1) 备份（写 <stamp>.partial，完成 manifest.txt 后改名；未完成的不会被当成备份）
+bash tools/cle-pkg-mac/backup-current.sh          # 只列计划
+bash tools/cle-pkg-mac/backup-current.sh --yes    # 备份 App + 5 个 LaunchAgents plist
+cat "$HOME/Library/Application Support/SuperPinkie-cle-pkg/backups/<stamp>/manifest.txt"
+
+# 2) 安装 C.le. 包（旧 App 原地改名 超級碧琪.app.cle-replaced-<stamp>，不删除）
+CLE_PKG="/path/to/超級碧琪.app" bash tools/cle-pkg-mac/install-cle.sh
+CLE_PKG="/path/to/超級碧琪.app" bash tools/cle-pkg-mac/install-cle.sh --yes
+
+# 3) 升级后核验（三件套）
+codesign --verify --deep --strict "/Applications/超級碧琪.app"
+python3 -c 'import json;d=json.load(open("/Applications/超級碧琪.app/Contents/Resources/SuperPinkie/build-info.json"));print(d.get("core"),d.get("coreVersion"),d.get("coreSha256"))'
+#   期望：cle 2026.7.1-2-c.5 5b628a16…f9b79（若打包输入仍是 c.5）
+cat "$HOME/Library/Application Support/SuperPinkie-cle-pkg/backups/<stamp>/../installs.tsv" 2>/dev/null || true
+
+# 4) 回退（不指定 --backup 就用最新完整备份；现装 App 挪进 <备份>/after-install/<stamp>/，不删）
+bash tools/cle-pkg-mac/restore.sh
+bash tools/cle-pkg-mac/restore.sh --yes
+bash tools/cle-pkg-mac/restore.sh --yes --backup <备份目录名>   # 指定某份备份
+
+# 5) 回退后核验
+codesign --verify --deep --strict "/Applications/超級碧琪.app"
+#   旧包 build-info 应无 core 字段、channel=release、commit=ca183547…；plist 状态对照 manifest.txt
+```
+
+放行规则（`lib.sh: cle_pkg_refusal`）：**build-info 有 `core` 字段 → 必须 `core=cle`**（设了 `CLE_EXPECT_CHANNEL` 才再核 channel）；**无 core 的老包 → 必须 `channel=${CLE_EXPECT_CHANNEL:-cle}`**。`CLE_ISO_ROOT` 可强制所有路径落在隔离根、系统命令换假命令。
+
+### 5.2 Windows（`tools/cle-pkg-win/`，当前 `main` 版）
+
+```powershell
+# 0) 退出碧琪 App；确认计划任务/网关未在跑
+# 1) 备份（App + %USERPROFILE%\.openclaw 顶层文件 + 计划任务 + 注册表 Run 值）
+python tools\cle-pkg-win\backup-current.py            # 只列计划，exit 2
+python tools\cle-pkg-win\backup-current.py --yes      # 备份到 %LOCALAPPDATA%\SuperPinkie-cle-pkg\backups\<stamp>\
+
+# 2) 安装 C.le. 包（onedir 目录或 zip；旧 App 原地改名保留）
+python tools\cle-pkg-win\install-cle.py --pkg "D:\path\超級碧琪"
+python tools\cle-pkg-win\install-cle.py --pkg "D:\path\超級碧琪" --yes
+
+# 3) 升级后核验
+#   build-info.json 位置：<app>\_internal\build-info.json 或 <app>\build-info.json
+#   期望（#791 合入后的 c.5 包）：core=cle、coreVersion=2026.7.1-2-c.5、coreSha256=5b628a16…f9b79
+#   注意：现行 main 的 build-win.ps1 不写 core 字段，c.5 包只有 channel=cle。
+
+# 4) 回退（备份目录由 --backup-dir 指定，默认 %LOCALAPPDATA%\SuperPinkie-cle-pkg\backups；现装 App 挪进 备份\after-install\<时间>\）
+python tools\cle-pkg-win\restore.py
+python tools\cle-pkg-win\restore.py --yes
+```
+
+**Windows 关键限制（必须写清）：**
+
+- 现行 `main` 的 `cle_pkg.py` **完全不认 `core` 字段**（`grep -c core` = 0），只要求 `channel == 'cle'`。c.5 包能装**仅因** `build-win.ps1:366` 在 `core=cle` 时把 `channel` 设成 `'cle'`；**这不是 core 校验**。`#791` 才把「有 core 就核 `core=cle`」补上——**合入前不得宣称 Windows 安装器已认内核身份**。
+- `#791` 的 c.4 预演不是操作系统级沙箱：路径重定向 + 假 schtasks + JSON 假注册表；真注册表/真计划任务/桌面安装器未测。
+- 回退只还原 App 与配置顶层文件；**用户 HOME 下的插件安装文件不随 App 回退**（回退后插件仍来自用户扩展）。
+
+---
+
+## 6. 已知问题与风险清单（如实记录，不美化）
+
+| # | 问题 | 现状 / 证据 | 影响与建议 |
+|---|---|---|---|
+| 1 | **K1-1★ `cle-core` 公开/私有** | **已闭环**：用户 2026-12-01 23:57–23:59 PST 拍板并已执行转私有（`isPrivate: true` / `visibility: PRIVATE`）；回执 `Cle0726/cle-core` `#96` comment `7338840698`、[`#805` comment](https://github.com/Cle0726/super-pinkie/pull/805#issuecomment-7338841469)。`ci.yml` 两处走 `CLE_CORE_TOKEN`，c.5 资产实测可读 | 不再阻塞；待「私有状态下的 PR CI 绿」作进一步佐证。**不涉及代码** |
+| 2 | **Metre 汉堡点击反例 CI 偶发 flake** | `tests/metre-overlay-hamburger-click-real.test.mjs:117`；CI 在 run `46814592135` 的 `portable-checks` 与 `#796` attempt 1 的 `C.le. 内核` 各红 1 次，重跑即绿；本地串行 10/10；最新绿 run `46822307007` | 非产品回归。建议把反例固定 `waitForTimeout(50)` 改为对浮层最终盒子的 `waitForFunction`（只改测试等待），或由 win-coord 记为已知 flake 并观察后续 2–3 次 main run |
+| 3 | **MK21 技能边界：`nuwa-skill`** | 在 `main@b2ac1dbc` 实测预览 `ENOENT`：`installPreview`（`services/mode-architecture/rich-runtime.mjs:648`）假定 `skillMdPath` 相对技能目录，根目录同时有 `SKILL.md` + 子目录技能时路径翻倍（`sub/sub/SKILL.md`）；`skill-repo-scan.mjs` 根因未修 | 任何「仓库根有 SKILL.md + 子目录技能」的真实仓库预览必失败。需单独修复 + 复发测试；MK21 只留证未改代码 |
+| 4 | **MK21 技能边界：`OpenViking`** | 安装首个技能报「本机已装有同名技能」后仍残留 `state/skills/openviking-memory/` 2 个文件（半装）；`installConfirm` 抛错路径不清临时 clone（残留 `repo-YQPFqQ`）；与 `#792` 衔接：`#792` 可消除「同批同名」路径，但「本机已装同名」仍在中途抛错 | 建议 `#792` 作者顺带加「存在性预检 + 失败回滚/清临时目录」；合入后 MK21 两样本需对新头复核 |
+| 5 | **MK16 `prefs.json` / `MEMORY.md` 无网关 RPC** | 隔离 `probe` 未调用 `prefs/settings`、`memory`（命中 0）；只有文件逐字节快照；桌面 UI 读出未在隔离脚本内直测 | 只能表述为「文件逐字节保留」；UI 读出另见 MK12 走查（设置/记忆页未在 MK12 5 项内），**不得写成功能读出验收** |
+| 6 | **MK12 走查：`openclaw.json` 首次修复窗口 `models.json` 瞬态** | `config-floor.mjs` 的 `repairStoredModelNames` 在 `gateway_start` 原子写（临时文件 + rename）修 `openclaw.json` 与 `agents/*/agent/models.json`；c.5 走查结果 `mk12-walk/shots-c5-final/walkthrough-result.json`：`01-chat-models` **pass=false**，唯一失败断言为「服务端已修盘（agents/*/models.json 无 Â·）」，而 UI 0 处 `Â·`、`openclaw.json` 已修盘、`pageErrors=[]`；另 4 项 pass | 属首启修复窗口内的瞬态；需「重启网关后再读 `agents/*/models.json`」复核，确认重启即清；**不写成已闭环**。`walk-c5.exit=1` 即由此断言导致 |
+| 7 | **Windows 包身份缺口** | 见 §2.2：`build-win.ps1:393` 无 core 三字段；`cle_pkg.py` 不认 core；`#791` DRAFT 未合；c.4 预演包来自被取消的整条 CI | K5-1 Windows 与 K5-2 Windows 试用包**必须等 `#791` 合入 + 完整成功 CI**；不得用 c.4 预演代签 |
+| 8 | **当前 main CI 未收口** | `08c068c7` 的 CI run [`46835247260`](https://github.com/Cle0726/super-pinkie/actions/runs/46835247260) 整理时仍 `in_progress`（`macos-check` success，其余 3 项运行中）；`Code health` run `46835246676` success | **不把 in_progress 写成通过**；最新完整绿仍是 `b2ac1dbc` 的 `46822307007`（5/5）。文档-only 变更完成后应复核该 run |
+| 9 | **K0-1★ / C2★ / Z1 未闭环** | ZIP 逐文件 SHA 未核；本地全量 Node 门禁两次被中断；`known-failures.json` 零改动 | 正式切换前需一次不中断门禁或正式采纳 CI 结果（见 §7 B2） |
+| 10 | **MK22（`#809`）待合** | `mac/mk22-k8-mac-audit` @ `7ea82286` 已开 PR `#809`（AWS Quick 4400 PASS），CI 运行中 | 不影响候选包；等 CI 全绿合并后 K8 证据即入库可审计 |
+
+---
+
+## 7. 阻断试用（B1 / K5-2）与阻断正式切换（B2 / K5-3）清单
+
+### 7.1 B1 —— 阻断进入 **K5-2 小范围试用**
+
+> 用户已拍板（2026-12-01 23:57–23:59 PST）：**K5-2 试用对象 = 用户本机 Windows 装包体验**；「K5-2 试用版 Windows 装体验没有问题就开始正式切换，然后就继续推进」。
+
+| # | 条件 | 状态 |
+|---|---|---|
+| B1-① | **K5-1 Windows `#791` 完成并合入**（`build-win.ps1` 写 `core/coreVersion/coreSha256`；`cle_pkg.py` 认 `core=cle`） | ❌ **未满足**（OPEN / DRAFT，head `2e7b7d51b`） |
+| B1-② | 用「完整成功 CI 打出的、build-info 带 core 三字段的 c.5 Windows 包」完成隔离升级/回退实测 | ❌ **未满足**（现有 c.4 预演包身份不合规） |
+| B1-③ | 用户对 `cle-core` public/private 口径拍板 | ✅ **已满足**（已转私有，K1-1 闭环） |
+| B1-④ | 用户指定试用对象并批准开启试用 | ✅ **已满足**（对象 = 用户本机 Windows 装包体验；批准继续推进） |
+
+**结论：K5-2 仍被 B1-①/② 阻断。** Mac 侧 K5-1 已通过，但试用版按用户决定落在 Windows，必须先有合规 Windows 包。
+
+### 7.2 B2 —— 阻断进入 **K5-3 正式切换发布**
+
+| # | 条件 | 状态 |
+|---|---|---|
+| B2-① | K5-2 Windows 试用装包体验无问题（用户实装确认） | ❌ 未开始（待 B1） |
+| B2-② | Windows 补齐 **M3-4 / M4-4 / M5-5 / K2-5** 闭环 | ❌ 未满足 |
+| B2-③ | 发版前最终门禁全绿：main CI 5/5（含 `C.le. 内核`、`portable-checks`、`windows-build`）、棘轮 7/7、视觉/热点回归、`known-failures.json` 零新增（C2/Z1 用不中断整跑或正式采纳 CI） | ⚠️ 部分（`b2ac1dbc` 5/5 绿；`08c068c7` 的 run 未收口；C2/Z1 未整跑） |
+| B2-④ | **用户明确书面批准正式切换与发布**（含是否打 tag、发版范围） | ❌ 待用户 |
+| B2-⑤ | K5-5 清理旧路 / K6 源码迁移**只在 K5-3 发版且用户点头后**执行 | ⏸ 按约定不提前（用户已明确） |
+
+**结论：K5-3 全部阻断项未满足；双端不发正式切换版、不打 tag、不推普通用户更新。**
+
+### 7.3 收尾表：已完成｜还在做｜转 Windows｜待用户
+
+| 已完成 | 还在做 | 转 Windows | 待用户 |
+|---|---|---|---|
+| K1-1 私有化闭环；Mac K5-1 c.5（MK16 `#806`）；K2-2/K2-6/C1 Mac 旁证/C6（MK17 `#800`）；11 批总检查（MK18 `#804`）；K0-4 闭环（`#803`）；MK13 防线（`#797`）；MK20 `#807`（AWS PASS，CI 中）；MK21 `#808`（AWS PASS，CI 中）；MK22 `#809`（AWS PASS，CI 中） | `#791` 收尾与合入；`#789/#792` 技能边界修复；`#793/#794` 走查修复；`08c068c7` 的 main CI 收口；C2/Z1 一次不中断门禁；MK12 `models.json` 重启复核 | M3-4 真实页像素；M4-4 打包冒烟；M5-5 Edge；K2-5 冒烟；**K5-1 Windows（用合规 c.5 包）**；K5-2 Windows 实装试用 | 正式切换/发版/tag 的书面批准；K7-3 兼容层做不做；K5-5 执行时点（已定：K5-3 后） |
+
+---
+
+## 附：本次整理边界（自证）
+
+- 零浏览器、零重测试、零打包、零发版、零 tag、零分发、零 `cle-core` 改动。
+- 未碰 `~/.openclaw`、`/Applications/超級碧琪.app`、`18789`；未运行 `env` / `printenv` / `set`，未打印任何密钥或环境变量值。
+- 命令均在 `PATH="/Users/Admin/pinkie-mac/py-shim:/Users/Admin/.nvm/versions/node/v24.20.0/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"` 下执行。
+- 唯一新增文件：`briefs/cle-core-1120/progress/K5-candidate-readiness.md`（本地 commit，**不 push**）。
