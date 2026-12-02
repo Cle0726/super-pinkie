@@ -41,7 +41,7 @@
 | [`#794`](https://github.com/Cle0726/super-pinkie/pull/794) | **OPEN / DRAFT** | `1e472502a…` | 走查修复第三轮：模型名版本号、用量页内部名、技能页代理下拉（6 个 UI 注入文件） |
 | [`#807`](https://github.com/Cle0726/super-pinkie/pull/807) | OPEN | `32054ebc2…` | MK20：K6 `resume` 迁移前 Mac 行为对照基线（纯文档，AWS Quick 4400 PASS） |
 | [`#808`](https://github.com/Cle0726/super-pinkie/pull/808) | OPEN | `b92157cb3…` | MK21：K7 Mac 5 技能 + 3 MCP + WebKit 实测（纯文档，AWS Quick 4400 PASS） |
-| MK22 / A7 | 仅本地 | `7ea82286`（`mac/mk22-k8-mac-audit`） | K8 对账 + 4/4 Mac 隔离端到端；**未 push、未开 PR**，`macwatch-mk22` 4400 终审中 |
+| [`#809`](https://github.com/Cle0726/super-pinkie/pull/809)（MK22 / A7） | OPEN（CI 中） | `7ea82286`（`mac/mk22-k8-mac-audit`） | K8 对账 + 4/4 Mac 隔离端到端；AWS Quick 4400 `macwatch-mk22` PASS，CI 运行中 |
 
 > 旧稿中 `#800/#804/#806` 曾记为 OPEN，均已合入；`#796/#797/#799/#801/#802/#803` 亦全部合入。以上以本次 `gh` 实查为准。
 
@@ -121,7 +121,7 @@
 | MK18 Metre flake 分析 | `#804`；`UNIFIED-REVIEW-1.md` §4 | 本地 10/10；CI 三 job 各红 1 次、重跑即绿；最新绿 run `46822307007` |
 | MK20 K6 resume Mac 基线 | [`#807`](https://github.com/Cle0726/super-pinkie/pull/807) @ `32054ebc`（OPEN，AWS 4400 PASS） | resume 5 套测试 107/107、3/3、8/8、3/3、1+1 skip；隔离网关 63053 + WebKit A/B/C 全过 |
 | MK21 K7 Mac 补证 | [`#808`](https://github.com/Cle0726/super-pinkie/pull/808) @ `b92157cb`（OPEN，AWS 4400 PASS） | 5 技能仓库 3 真过 / 1 真失败 / 1 部分；3 MCP 4 服务全链路；WebKit/Chromium 17/17；零裸 `OpenClaw`/`ClawHub` |
-| MK22 K8 对账 | 本地 `7ea82286`（未 push），`reports/mk22-k8-mac.md` | 隔离端到端 4/4 exit 0；K8-4 28 pass/1 skip；K8-3 2/2；棘轮 7/7；C4 零变化 |
+| MK22 K8 对账 | PR `#809` @ `7ea82286`（AWS Quick 4400 PASS，CI 中） | 隔离端到端 4/4 exit 0；K8-4 28 pass/1 skip；K8-3 2/2；棘轮 7/7；C4 零变化 |
 
 ### 3.2 仍缺失 / 待 Windows 或 Linux 补测（不得写成通过）
 
@@ -141,7 +141,7 @@
 
 ## 4. 候选版本变更时的证据适用性矩阵
 
-### 4.1 若候选 SHA 只新增纯文档 PR（`#806` / `#807` / `#808` / MK22）
+### 4.1 若候选 SHA 只新增纯文档 PR（`#806` / `#807` / `#808` / `#809`）
 
 `b2ac1dbc` 上的 Mac c.5 打包 / K5-1 / K2-6 / 走查证据**仍适用**：源码、补丁、`core-manifest.json` 零变化。
 
@@ -253,7 +253,7 @@ python tools\cle-pkg-win\restore.py --yes
 | 7 | **Windows 包身份缺口** | 见 §2.2：`build-win.ps1:393` 无 core 三字段；`cle_pkg.py` 不认 core；`#791` DRAFT 未合；c.4 预演包来自被取消的整条 CI | K5-1 Windows 与 K5-2 Windows 试用包**必须等 `#791` 合入 + 完整成功 CI**；不得用 c.4 预演代签 |
 | 8 | **当前 main CI 未收口** | `08c068c7` 的 CI run [`46835247260`](https://github.com/Cle0726/super-pinkie/actions/runs/46835247260) 整理时仍 `in_progress`（`macos-check` success，其余 3 项运行中）；`Code health` run `46835246676` success | **不把 in_progress 写成通过**；最新完整绿仍是 `b2ac1dbc` 的 `46822307007`（5/5）。文档-only 变更完成后应复核该 run |
 | 9 | **K0-1★ / C2★ / Z1 未闭环** | ZIP 逐文件 SHA 未核；本地全量 Node 门禁两次被中断；`known-failures.json` 零改动 | 正式切换前需一次不中断门禁或正式采纳 CI 结果（见 §7 B2） |
-| 10 | **MK22 未入库** | `mac/mk22-k8-mac-audit` @ `7ea82286` 仅本地 commit，未 push、未开 PR | 不影响候选包；但 K8 证据在仓库中不可审计，建议后续开纯文档 PR |
+| 10 | **MK22（`#809`）待合** | `mac/mk22-k8-mac-audit` @ `7ea82286` 已开 PR `#809`（AWS Quick 4400 PASS），CI 运行中 | 不影响候选包；等 CI 全绿合并后 K8 证据即入库可审计 |
 
 ---
 
@@ -288,7 +288,7 @@ python tools\cle-pkg-win\restore.py --yes
 
 | 已完成 | 还在做 | 转 Windows | 待用户 |
 |---|---|---|---|
-| K1-1 私有化闭环；Mac K5-1 c.5（MK16）；K2-2/K2-6/C1 Mac 旁证/C6（MK17）；11 批总检查（MK18）；K0-4 闭环（`#803`）；MK13 防线（`#797`）；MK20 `#807`（AWS PASS，CI 中）；MK21 `#808`（AWS PASS，CI 中）；MK22 本地 4/4 端到端 | `#791` 收尾与合入；`#789/#792` 技能边界修复；`#793/#794` 走查修复；`08c068c7` 的 main CI 收口；C2/Z1 一次不中断门禁；MK12 `models.json` 重启复核 | M3-4 真实页像素；M4-4 打包冒烟；M5-5 Edge；K2-5 冒烟；**K5-1 Windows（用合规 c.5 包）**；K5-2 Windows 实装试用 | 正式切换/发版/tag 的书面批准；K7-3 兼容层做不做；K5-5 执行时点（已定：K5-3 后） |
+| K1-1 私有化闭环；Mac K5-1 c.5（MK16 `#806`）；K2-2/K2-6/C1 Mac 旁证/C6（MK17 `#800`）；11 批总检查（MK18 `#804`）；K0-4 闭环（`#803`）；MK13 防线（`#797`）；MK20 `#807`（AWS PASS，CI 中）；MK21 `#808`（AWS PASS，CI 中）；MK22 `#809`（AWS PASS，CI 中） | `#791` 收尾与合入；`#789/#792` 技能边界修复；`#793/#794` 走查修复；`08c068c7` 的 main CI 收口；C2/Z1 一次不中断门禁；MK12 `models.json` 重启复核 | M3-4 真实页像素；M4-4 打包冒烟；M5-5 Edge；K2-5 冒烟；**K5-1 Windows（用合规 c.5 包）**；K5-2 Windows 实装试用 | 正式切换/发版/tag 的书面批准；K7-3 兼容层做不做；K5-5 执行时点（已定：K5-3 后） |
 
 ---
 
