@@ -282,8 +282,8 @@
     if (toolCount) return `${leading}${toolCount[1]} 位工具小帮手${trailing}`;
     // Brand chrome only. Chat messages/code are filtered by
     // isProtectedContent before translate() is called.
-    if (/\bOpenClaw\b/.test(core)) {
-      return `${leading}${core.replace(/\bOpenClaw\b/g,"C.le.")}${trailing}`;
+    if (/\bOpenClaw\b|编辑\s*openclaw\.json|\bopenclaw-slack-router\b/i.test(core)) {
+      return `${leading}${core.replace(/编辑\s*openclaw\.json/gi,"编辑本地高级配置文件").replace(/\bopenclaw-slack-router\b/gi,"cle-slack-router").replace(/\bOpenClaw\b/g,"C.le.")}${trailing}`;
     }
     return text;
   };
