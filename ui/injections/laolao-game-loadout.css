@@ -61,7 +61,7 @@
 #pinkie-study-desk .pkl-seal:nth-child(3n){border-color:var(--b);color:var(--b)}
 #pinkie-study-desk .pkl-seal:nth-child(4n){border-radius:50%}
 @keyframes pkl-seal{0%{transform:translateY(-140px) rotate(var(--rot)) scale(2.200);opacity:0}6%{transform:rotate(var(--rot)) scale(.86);opacity:1}10%{transform:rotate(var(--rot)) scale(1.060)}14%,78%{transform:rotate(var(--rot)) scale(1);opacity:.9}100%{transform:rotate(var(--rot)) scale(1);opacity:0}}
-:root[data-theme-mode="dark"] #pinkie-study-desk .pkl-seal{mix-blend-mode:screen}
+:root:is([data-pinkie-night],[data-theme-mode="dark"]) #pinkie-study-desk .pkl-seal{mix-blend-mode:screen}
 /* 立体书：整张结算卡从平躺翻起来，几片纸折页跟着立起 */
 #pinkie-study-desk .pkl-popup{animation:pkl-popup 1.100s cubic-bezier(.2,1.250,.3,1) both;transform-origin:50% 100%}
 @keyframes pkl-popup{0%{transform:perspective(900px) rotateX(78deg) scale(.9);opacity:0}45%{transform:perspective(900px) rotateX(-8deg);opacity:1}70%{transform:perspective(900px) rotateX(3deg)}100%{transform:none}}
