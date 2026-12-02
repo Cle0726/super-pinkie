@@ -17,12 +17,12 @@
 .pinkie-msg-variants__step { min-width:22px;font-size:15px;line-height:1 }
 .pinkie-msg-variants__count { min-width:34px;text-align:center }
 /* The native assistant copy button is replaced by 复制 ▾ when ours is present. */
-.chat-group.assistant .chat-group-footer-actions:has(.pinkie-msg-row) > .chat-copy-btn { display:none }
+.chat-group.assistant .chat-group-footer-actions:has(.pinkie-msg-row) > :is(.chat-copy-btn,openclaw-tooltip:has(.chat-copy-btn)) { display:none }
 .chat-group-footer-actions:has(.pinkie-msg-row) { display:flex;align-items:center;gap:4px }
 html .chat-group-footer .chat-group-footer-actions:has([aria-pressed="true"],:focus-within) { opacity:1 !important }
 .pinkie-msg-edit { margin-top:8px;display:flex;flex-direction:column;gap:8px;min-width:min(520px,70vw) }
 .chat-bubble[data-pinkie-editing] > :not(.pinkie-msg-edit) { display:none }
-.pinkie-msg-edit__input,.pinkie-msg-feedback__input { box-sizing:border-box;width:100%;resize:vertical;padding:9px 11px;border:1px solid color-mix(in srgb,var(--accent,#d9508d) 45%,transparent);border-radius:10px;background:var(--bg,#fff);color:inherit;font:inherit;font-size:14px;line-height:1.55;outline:none }
+.pinkie-msg-edit__input,.pinkie-msg-feedback__input { box-sizing:border-box;width:100%;resize:vertical;padding:9px 11px;border:1px solid color-mix(in srgb,var(--accent,#d9508d) 45%,transparent);border-radius:10px;background:var(--pk-solid,#fff);color:inherit;font:inherit;font-size:14px;line-height:1.55;outline:none } html[data-pinkie-night] :is(.pinkie-msg-edit__input,.pinkie-msg-feedback__input){background:#1f1723;color:#f3e9ef}
 .pinkie-msg-edit__input:focus,.pinkie-msg-feedback__input:focus { border-color:var(--accent,#d9508d);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#d9508d) 14%,transparent) }
 .pinkie-msg-edit__row { display:flex;align-items:center;justify-content:flex-end;gap:8px }
 .pinkie-msg-edit__hint { flex:1;font-size:12px;opacity:.6 }
@@ -31,7 +31,7 @@ html .chat-group-footer .chat-group-footer-actions:has([aria-pressed="true"],:fo
 .pinkie-msg-edit__cancel:hover { background:color-mix(in srgb,currentColor 8%,transparent) }
 .pinkie-msg-edit__send { background:var(--accent,#d9508d);color:#fff;font-weight:600 }
 .pinkie-msg-edit__send:disabled { opacity:.6;cursor:wait }
-.pinkie-msg-menu { position:fixed;z-index:2147483000;min-width:180px;max-width:min(320px,calc(100vw - 16px));max-height:min(420px,calc(100vh - 16px));overflow:auto;padding:4px;border:1px solid color-mix(in srgb,currentColor 12%,transparent);border-radius:10px;background:var(--card,#fff);color:var(--text,#2b2328);box-shadow:0 10px 30px rgba(40,20,32,.16);font-size:13px }
+.pinkie-msg-menu { position:fixed;z-index:2147483000;min-width:180px;max-width:min(320px,calc(100vw - 16px));max-height:min(420px,calc(100vh - 16px));overflow:auto;padding:4px;border:1px solid color-mix(in srgb,currentColor 12%,transparent);border-radius:10px;background:var(--pk-solid,#fffafc);color:var(--text,#2b2328);box-shadow:0 10px 30px rgba(40,20,32,.16);font-size:13px }
 html[data-pinkie-night] .pinkie-msg-menu { background:#2a2027;color:#f3e9ef;box-shadow:0 10px 30px rgba(0,0,0,.45) }
 .pinkie-msg-menu__heading { padding:6px 10px 4px;font-size:11px;opacity:.6 }
 .pinkie-msg-menu__item { display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:30px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer }
