@@ -1157,28 +1157,27 @@
       lateFrame = false;
     };
 
+    let coveredTimer = 0;
+    const onVisibility = () => { if (root.document.hidden) resolveCovered(); };
+
     const cleanup = () => {
       if (destroyed) return;
-      destroyed = true;
-      root.cancelAnimationFrame(raf);
-      progressAnimations.forEach((animation) => animation.cancel());
-      progressAnimations = [];
-      root.removeEventListener('resize', resize);
-      playing = Math.max(0, playing - 1);
+      destroyed = true; root.cancelAnimationFrame(raf);
+      if (coveredTimer) { root.clearTimeout(coveredTimer); coveredTimer = 0; }
+      root.document.removeEventListener('visibilitychange', onVisibility);
+      progressAnimations.forEach((animation) => animation.cancel()); progressAnimations = [];
+      root.removeEventListener('resize', resize); playing = Math.max(0, playing - 1);
       if (s) {
-        s.busy = false;
-        s.canvas.remove();
-        s.canvas.width = s.canvas.height = 2;   // 放掉全屏大小的绘图缓冲，贴图留着下次用
+        s.busy = false; s.canvas.remove(); s.canvas.width = s.canvas.height = 2;   // 放掉全屏大小的绘图缓冲，贴图留着下次用
         if (s === stage && isMetre()) releaseWarmStage();
         else if (s !== stage) try { s.gl.getExtension('WEBGL_lose_context')?.loseContext(); } catch {}
       }
-      ui.overlay.remove();
-      resolveCovered();
-      resolveFinished();
+      ui.overlay.remove(); resolveCovered(); resolveFinished();
     };
 
     const tick = (now) => {
       if (destroyed) return;
+      if (s?.lost) { cleanup(); return; }
       // 主线程被别的事占住时（比如目的页正在渲染），画面停一下再接着播，不跳过一截。
       const elapsed = Math.max(0, now - lastNow);
       lateFrame = elapsed > MAX_STEP;
@@ -1212,8 +1211,9 @@
       bindMode(s, tex, m);
       fx = ui.fxCanvas.getContext('2d');
       root.addEventListener('resize', resize);
-      setMessage(phrases[0]);
-      syncDom(clock); render(clock);
+      setMessage(phrases[0]); syncDom(clock); render(clock);
+      root.document.addEventListener('visibilitychange', onVisibility);
+      if (root.document.hidden) resolveCovered(); else coveredTimer = root.setTimeout(resolveCovered, POP + REVEAL + 600);
       raf = root.requestAnimationFrame(tick);
     })();
     ready.catch(() => cleanup());
