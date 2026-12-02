@@ -17,7 +17,7 @@
 - **完整通过（6 批）**：M0、M5、M1、M2、K3、K4。
 - **条件通过 / 跨平台待补测（2 批）**：M3（缺 M3-4 Linux/Windows 真实页像素）、M4（缺 M4-4 Windows 打包冒烟）。
 - **文档返工已合入闭环（1 批）**：K0（K0-4★ 缺口已由 `#803` 合入 `d2bca4a2` 补齐 37 条）。
-- **返工 / 待补测（2 批）**：K1（K1-1★ `cle-core` 仓库当前 public，待用户/win-coord 拍板口径）、K2（依赖 K1-1 口径，且 K2-5★ 需 Windows 补测，Mac K2-6/C1/C2 正在 MK17 接续 `#800` 补跑）。
+- **返工 / 待补测（2 批）**：K1（K1-1★ `cle-core` 仓库当前 public，待用户/win-coord 拍板口径）、K2（依赖 K1-1 口径，且 K2-5★ 需 Windows 补测；Mac K2-6 与 C1 确定性 / `macos-check` 已由 MK17 在 `#800@276ad0d8` 补完，C1 严格像素归 Linux/Windows CI、本机 674 文件 Node 门禁因 8 GB 内存中断记未测完）。
 
 **因此不能写成「11 批全部通过」**：K1、K2 仍属「返工 / 待补测」，M3、M4 为「条件通过」。进入 K5-2 测试版前，只剩两类事：
 
@@ -49,9 +49,9 @@
 
 | PR / 分支 | 状态 | 内容 | 说明 |
 |---|---|---|---|
-| `#800`（`program/review-1-core`） | **OPEN** | K0/K1/K2 core 组报告 | K2-6/C1/C2 由 MK17 接续补跑 |
-| `#804`（`program/review-1-summary`） | **OPEN（本 PR）** | 本总检查（`summary` 组） | MK18 正在收口 |
-| MK16（`mac/mk16-k5-mac-c5`） | 在途（非 PR） | 补 K5-1 Mac c.5 隔离证据 | 回执待补链（见第七节） |
+| `#800`（`program/review-1-core`） | **OPEN** | K0/K1/K2 core 组报告（含 MK17 `@276ad0d8` Mac 补测） | AWS Quick 4400 PASS，CI 运行中 |
+| `#804`（`program/review-1-summary`） | **OPEN（本 PR）** | 本总检查（`summary` 组） | MK18 收口中（已补 MK16/MK17 链接） |
+| `#806`（`mac/mk16-k5-mac-c5`） | **OPEN** | MK16：K5-1 Mac c.5 隔离升级/回退证据（`@6578a113`） | AWS Quick 4400 PASS，CI 运行中 |
 | `#791`（`win/k5-win-upgrade-rollback`） | **OPEN / DRAFT** | K5-1 Windows 隔离升级 / 回退实测（v2.5.54 ↔ C.le. c.4） | 待完成 |
 | `#789`（`feat/k7-2f-install-mcp`） | **OPEN** | K7-2 技能安装预览带出 MCP 并复用连接器保存逻辑 | K7 在途 |
 | `#792`（`feat/k7-1g-dup-skill-names`） | **OPEN** | K7-1g 同名技能 `duplicateOf` / 同批重名报错 | K7 在途 |
@@ -74,7 +74,7 @@
 | **M4** 拆巨无霸 | structure | **条件通过（跨平台待补测）** | `index.mjs`=1500、`windows_desktop.py`=1255；拆分提交多重集 0/0；注入 `3241f303…` 前后逐字；`comm -23` 空 | 同上 `#801` | **M4-4★ Windows 打包冒烟需 Windows**；`--color-moved` 对跨文件无判别力（已补多重集） |
 | **K0** 摸底 | core | **文档返工已合入闭环** | K0-1/2/3/5 通过；K0-4★ PATCH-MAP 原只 35/37，缺 `apply-brand-text`、`apply-noop-write-continue`；**`#803` 已补登为 37 条** | `program/review-1-core` → PR `#800`；闭环 PR `#803`（`d2bca4a2`，已合） | 已闭环；K0-1★ ZIP 逐文件 SHA-256 仍待补测（见 4.2） |
 | **K1** 建内核仓库 | core | **返工（口径待决）** | K1-2/3/4/5 通过（首提交树 `f855f357…` 与上游一致、LICENSE 同 blob、三平台 CI 绿）；**K1-1★ 没过：`cle-core` 为 public** | 同上 `#800`（OPEN） | **重要：public/private 口径冲突，需用户/win-coord 拍板** |
-| **K2** 双内核 | core | **返工 / 待补测（依赖 K1-1 口径）** | K2-1/2/3/4/7★ 通过；清单 sha256 反例 `exit=1` 亲验；C3/C4/C5/C7★ 通过 | 同上 `#800`（OPEN） | **K2-5★ Windows 冒烟、K2-6 Mac 隔离需补测**；C1/C2 本机环境缺依赖；MK17 正在接续补跑 |
+| **K2** 双内核 | core | **返工 / 待补测（依赖 K1-1 口径）** | K2-1/2/3/4/7★ 通过；MK17（`#800@276ad0d8`）已亲验 K2-2 c.5 篡改反例、K2-6 隔离包与网关冒烟、C1 Mac 3× 零抖动、`macos-check` 5/5；C3/C4/C5/C7★ 通过 | 同上 `#800`（OPEN，4400 PASS） | **K2-5★ Windows 冒烟仍需 Windows**；C1 Linux 基线严格像素归 Linux/Windows CI；本地 674 文件 Node 门禁因 8 GB 内存中断记没测完 |
 | **K3** 补丁搬进源码 | patches | **通过** | c.5 清单 `已搬 34 · 待同步 0 · 不进内核 2`；改 sha256 反例 `exit=1` 点名；`--check-skip` 34 skip / 2 apply | `program/review-1-patches` → PR `#799`（`b2ac1dbc`，已合） | 次要（非阻塞）：3 处「同源重打」隐患已被 `#797`（MK13）补防线 |
 | **K4** 显示名 C.le. | patches | **通过** | `CLE Kk` 产品可见命中全为注释/日志；关于页 `C.le. 内核 <版本>`；MIT 在第三方许可；`k4-display-name` 8/8 | 同上 `#799` | 无阻塞；c.5 清单切换属 K5（`#795` 已完成 c.5） |
 
@@ -220,8 +220,8 @@ PR `#796` 的 run [`46814936900`](https://github.com/Cle0726/super-pinkie/action
 | **M4-4★** Windows 打包 + 隔离启动 + 冒烟 | structure | 本机 macOS | Windows 按 `progress/M4.md`/`M4-rework.md` 复跑，或核 CI `windows-smoke.yml` |
 | **M5-5** Windows Edge 独立复跑 | guards | 本机无 Edge | Windows 跑同一套视觉/热点测试（`channel:'msedge'`） |
 | **K2-5★** Windows 冒烟（聊天/切模式/学习台/Metre + 截图） | core | 本机 macOS | Windows 按 `progress/K2.md` K2-5 复跑 |
-| **K2-6** Mac 隔离环境检查 | core | 本次收尾未重跑 | **MK17 正在接续 `#800` 补跑**（回执待补链，见第七节） |
-| **K2 C1/C2** | core | 本机环境缺依赖 | **MK17 接续 `#800` 补跑**（回执待补链，见第七节） |
+| **K2-6** Mac 隔离环境检查 | core | MK17 已在 `#800@276ad0d8` 亲验通过（c.5 篡改反例 / codesign / 毒丸零触发 / 端口 53879 网关冒烟） | **已闭环（Mac 侧通过，见 `#800`）** |
+| **K2 C1/C2** | core | MK17（`#800@276ad0d8`）已补跑：C1 Mac 3× 零抖动（对 Linux 基线 exit 1 属字体光栅化，仅作 Mac 旁证、未改基线）；C2 `macos-check` 5/5、Python 2036 用例（3.14 工具链差异 1 fail）、674 文件 Node 门禁因 8 GB 内存中断记「没测完」 | C1 严格像素移交 Linux/Windows CI；Node 全量门禁需完整环境或不中断运行，或采纳 `main@b2ac1dbc` 5/5 绿 CI（`46822307007`） |
 | **K0-1★** 发布 ZIP 内逐文件 SHA-256 与包内 `package.json` | core | 需下载 703MB+577MB 两个 ZIP | `summary` 组或 Windows 按 `progress/K0.md` §1 复跑 |
 | **Z1/C2★** 本地全量门禁 `node tools/release-gate/run-tests.mjs` 整跑 | 各组 | 各组后台进程被回收/环境缺依赖，均以 main CI 全绿旁证 | 在完整环境补跑一次并记录 `exit 0`，或正式采纳 CI 结果（`main@b2ac1dbc` 的 `46822307007` 已 5/5 绿） |
 
@@ -252,26 +252,23 @@ PR `#796` 的 run [`46814936900`](https://github.com/Cle0726/super-pinkie/action
 
 1. **用户 / win-coord 对 `cle-core` 公开/私有口径拍板**（改回私有 or 改验收标准）——K1/K2 的「返工」口径由此解开。
 2. **条件通过 2 批的跨平台补测**：M3-4（Linux/Windows 真实页像素）、M4-4（Windows 打包冒烟）。
-3. **K2 补测**：K2-5★ Windows 冒烟 + K2-6/C1/C2（MK17 接续 `#800`，回执待补链）。
+3. **K2 补测**：K2-5★ Windows 冒烟（待 Windows）；Mac K2-6 与 C1 确定性 / `macos-check` 已由 MK17 在 `#800@276ad0d8` 闭环，C1 严格像素与完整 Node 门禁归 Linux/Windows CI。
 4. **Metre 点击反例**：最新 main 已转绿；建议把反例固定 50ms 等待改为对浮层最终盒子的 `waitForFunction`（只改测试等待），或由 win-coord 记录为已知 flake 并观察后续 main run（详见 4.4）。
-5. **合并在途 PR**：`#800`（core）、`#804`（本总检查）；K5-1 Windows 侧 `#791`（DRAFT）需完成并合并。
+5. **合并在途 PR**：`#800`（core，含 MK17）、`#804`（本总检查）、`#806`（MK16 K5-1 Mac c.5）；K5-1 Windows 侧 `#791`（DRAFT）需完成并合并。
 
 ### 6.3 K5-2 测试版本身的前置
 
-- K5-1 升级/回退实测：Windows 侧 PR `#791`（DRAFT，OPEN）需完成并合并；Mac 侧 `mac/mk16-k5-mac-c5`（MK16）正在补 c.5 隔离证据（回执待补链）。
+- K5-1 升级/回退实测：Mac 侧 c.5 隔离实测已由 MK16 完成（PR [`#806`](https://github.com/Cle0726/super-pinkie/pull/806) `@6578a113`，AWS Quick 4400 PASS，CI 运行中）；Windows 侧 PR `#791`（DRAFT，OPEN，Mac 已于 `#791#issuecomment-7337728431` 给出最短零死锁复测步骤）需由 Windows 完成并合并。
 - K5-2 测试版「给谁装」由用户指定；使用 ≥3 天无新问题后再进 K5-3 正式切换（用户点头）。
 
-> **给用户的一页话**：M0–M5 和 K0–K4 一共 11 批，其中 6 批完整通过（M0、M5、M1、M2、K3、K4），M3、M4 要等 Linux/Windows 上补真实页截图和 Windows 打包冒烟，K0 的文档缺口已经用 `#803` 补上并合进主线，K1、K2 还差两件事：内核仓库现在是公开的、按验收标准应该是私有（改回私有就行，或你点头保持公开）；以及 K2 在 Windows 上的冒烟和 Mac 隔离检查还要补测。页面上的「强制覆盖」没再增加，观察器从 78 个降到 29 个（整页只剩 1 个共用观察器），定时器从 94 降到 45，手写版本号从 311 个清零，大文件 `index.mjs` 从 7949 行降到 1500 行。界面截图和最开始采集的基线逐像素一致，只有改了「C.le.」文字的地方不同。主线最新的 CI 已经 5 个检查全绿。还剩两件事要你拍板：内核仓库公开还是改回私有；以及测试版什么时候发、给谁装。
+> **给用户的一页话**：M0–M5 和 K0–K4 一共 11 批，其中 6 批完整通过（M0、M5、M1、M2、K3、K4），M3、M4 要等 Linux/Windows 上补真实页截图和 Windows 打包冒烟，K0 的文档缺口已经用 `#803` 补上并合进主线，K2 的 Mac 隔离检查与 K5-1 Mac c.5 升级/回退实测也已完成（`#800`、`#806`），K1、K2 还差两件事：内核仓库现在是公开的、按验收标准应该是私有（改回私有就行，或你点头保持公开）；以及 K2/K5-1 在 Windows 上的冒烟与升级回退还要在 Windows 补测。页面上的「强制覆盖」没再增加，观察器从 78 个降到 29 个（整页只剩 1 个共用观察器），定时器从 94 降到 45，手写版本号从 311 个清零，大文件 `index.mjs` 从 7949 行降到 1500 行。界面截图和最开始采集的基线逐像素一致，只有改了「C.le.」文字的地方不同。主线最新的 CI 已经 5 个检查全绿。还剩两件事要你拍板：内核仓库公开还是改回私有；以及测试版什么时候发、给谁装。
 
 ---
 
-## 七、MK16 / MK17 证据回执（待补链）
+## 七、MK16 / MK17 证据回执（已补链）
 
-> 协调者将在 MK16 / MK17 完成后直接补入最终 PR / commit 链接。
-
-| 执行者 | 任务 | 当前状态 | 最终 PR / commit（待补） |
+| 执行者 | 任务 | 当前状态 | 最终 PR / commit 与结论 |
 |---|---|---|---|
-| **MK16** | K5-1 Mac c.5 隔离升级 / 回退证据（分支 `mac/mk16-k5-mac-c5`） | 在途 | ⬜ 待补 |
-| **MK17** | `#800` 的 K2-6 Mac 隔离、C1、C2 补跑（分支 `program/review-1-core`） | 在途 | ⬜ 待补 |
-
-> 补链后请把上表 ⬜ 替换为对应 `https://github.com/Cle0726/super-pinkie/pull/<n>` 或 commit SHA，并在第五节 5.2 的 K2-6/C1/C2 行注明「已闭环」。
+| **MK16** | K5-1 Mac c.5 隔离升级 / 回退证据（分支 `mac/mk16-k5-mac-c5`） | **已提交 PR（4400 PASS，CI 运行中）** | PR [`#806`](https://github.com/Cle0726/super-pinkie/pull/806) @ `6578a1130eef4d1f7a78e2a10a03ee0fcfb4a082`（`v2.5.54 ↔ c.5@b2ac1dbc`，三阶段 RPC MD5 一致，诚实区分文件保留与程序读出，保留 c.3/c.4 历史） |
+| **MK17** | `#800` 的 K2-6 Mac 隔离、C1、C2 补跑（分支 `program/review-1-core`） | **已推送至 `#800`（4400 PASS，CI 运行中）** | PR [`#800`](https://github.com/Cle0726/super-pinkie/pull/800) @ `276ad0d8d28acf74579548f4ca0de5f5e6e46992`（K2-6 通过、C1 Mac 3× 零抖动 / Linux 基线仅作旁证、`macos-check` 5/5、Node 674 文件全量门禁因 8 GB 内存中断如实记未测完、K0-4 登记 `#803` 闭环） |
+| **MK19** | `#791` 只读排查 + `#789`/`#792` Mac 兼容复核 | **已完成（4400 PASS，已留评原 PR）** | `#791` [`#issuecomment-7337728431`](https://github.com/Cle0726/super-pinkie/pull/791#issuecomment-7337728431)、`#789` [`#issuecomment-7337729130`](https://github.com/Cle0726/super-pinkie/pull/789#issuecomment-7337729130)、`#792` [`#issuecomment-7337729846`](https://github.com/Cle0726/super-pinkie/pull/792#issuecomment-7337729846) |
