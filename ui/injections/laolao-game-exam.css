@@ -146,7 +146,7 @@
 #pinkie-study-desk .pke-card__legend i.is-done{background:var(--pkg-ink);box-shadow:none}
 #pinkie-study-desk .pke-card__legend i.is-flag{background:#C8553D;box-shadow:none;border-radius:50%}
 /* 弹窗 */
-#pinkie-study-desk .pke-modal{position:absolute;inset:0;display:grid;place-items:center;background:rgba(30,18,32,.32);backdrop-filter:blur(3px);animation:pke-in .25s var(--pkg-out) both}
+#pinkie-study-desk .pke-modal{position:absolute;inset:0;display:grid;place-items:center;background:rgba(30,18,32,.32);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);animation:pke-in .25s var(--pkg-out) both}
 #pinkie-study-desk .pke-modal__card{width:min(420px,90vw);padding:24px 24px 20px;border-radius:14px;background:var(--pkg-card-solid);box-shadow:0 0 0 1px var(--pkg-line-2),0 30px 60px -30px rgba(20,8,24,.6);animation:pkg-rise .4s var(--pkg-out) both}
 #pinkie-study-desk .pke-modal__card h3{margin:0 0 8px;font:900 20px/1.2 var(--pkg-display);letter-spacing:.06em}
 #pinkie-study-desk .pke-modal__card p{margin:0;font-size:13px;line-height:1.7;color:var(--pkg-ink-2)}
