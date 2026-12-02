@@ -1,6 +1,6 @@
 .pinkie-practice-dialog {
   --il-surface:#fff9fd;--il-ink:#40354c;--il-muted:#756b80;--il-line:rgba(137,111,163,.24);--il-soft:rgba(143,117,176,.08);--il-accent:#9562ae;
-  box-sizing:border-box;width:min(760px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 48px);
+  box-sizing:border-box;width:min(760px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px);
   margin:auto;padding:12px;border:1px solid var(--il-line);border-radius:18px;color:var(--il-ink);background:var(--il-surface);
   box-shadow:0 20px 60px #4b305733;overflow:auto;overscroll-behavior:contain;font:14px/1.6 var(--cle-sans,system-ui,sans-serif);
 }
