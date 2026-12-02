@@ -55,3 +55,7 @@ html[data-pinkie-night] .pk-skill-install__file--script { background: rgba(120, 
 html[data-pinkie-night] .pk-skill-install__badge { background: rgba(255, 190, 130, .18); }
 html[data-pinkie-night] .pk-skill-install__status[data-state="ok"] { color: #8fd0ae; }
 html[data-pinkie-night] .pk-skill-install__status[data-state="error"] { color: #ffb184; font-weight: 600; }
+
+/* Hide the native subtitle and registry, not the GitHub installer. */
+openclaw-skills-page .card > .row .card-sub,
+openclaw-skills-page .card > div:has(input[name="clawhub-search"]) { display: none; }
