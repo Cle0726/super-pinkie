@@ -643,13 +643,19 @@ export function registerRichRuntime(api, options = {}) {
       await fetchSkillRepo(url, tempDir, options.allowLocalRepo, branch, subdir, options);
       const root = skillSubdir(tempDir, subdir);
       const scanned = scanSkillsOnly(root);
+      // 同一个仓库里可能有多个目录转换出同一个 name（真实仓库见过：OpenViking 有 96 个技能、
+      // 其中大量重名）。预览里标出 duplicateOf = 第一个出现的 dir，界面据此提示；
+      // installConfirm 用它对「同一批里两个同名」报错，避免装了第一个、第二个静默撞车。
+      const firstDirByName = new Map();
       const skills = scanned.skills.map(skill => {
         // scanSkillsOnly 的 skillMdPath 相对技能目录，读文件时要拼上 dir。
         const file = skill.dir === '.' ? skill.skillMdPath : `${skill.dir}/${skill.skillMdPath}`;
         const text = fs.readFileSync(path.join(root, file), 'utf8');
         const fallback = path.posix.basename(path.posix.dirname(skill.skillMdPath));
         const converted = convertSkill(text, skill.dir === '.' ? fallback : path.posix.basename(skill.dir));
-        return {...converted, dir: skill.dir, skillMdPath: skill.skillMdPath};
+        const duplicateOf = firstDirByName.get(converted.name);
+        if (duplicateOf === undefined) firstDirByName.set(converted.name, skill.dir);
+        return {...converted, dir: skill.dir, skillMdPath: skill.skillMdPath, ...(duplicateOf === undefined ? {} : {duplicateOf})};
       });
       const token = randomUUID();
       const timer = setTimeout(() => clearSkillSession(token), SKILL_INSTALL_TTL);
@@ -666,14 +672,26 @@ export function registerRichRuntime(api, options = {}) {
     const session = skillInstallSessions.get(token);
     if (!session) throw new Error('预览已过期或没有找到，请重新预览。');
     if (!Array.isArray(params.skills) || params.skills.length < 1) throw new Error('请选择要安装的技能。');
-    const selected = new Set(params.skills.map(item => typeof item === 'string' ? item : item?.name));
+    // 选择项可以是名字（选中所有同名的）或 {name, dir}（精确选中某一个同名技能）。
+    const byName = new Set(), byNameDir = new Set();
+    for (const item of params.skills) {
+      if (typeof item === 'string') byName.add(item);
+      else if (item && typeof item === 'object') byNameDir.add(`${item.name}\0${item.dir}`);
+    }
     const destinations = [];
     for (const skill of session.skills) {
-      if (!selected.has(skill.name)) continue;
+      const picked = byName.has(skill.name) || byNameDir.has(`${skill.name}\0${skill.dir}`);
+      if (!picked) continue;
       if (!SAFE_SKILL_NAME.test(skill.name)) throw new Error('技能名称无效，不能安装。');
       destinations.push(skill);
     }
     if (!destinations.length) throw new Error('没有找到选中的技能，请重新预览。');
+    // 同一批里两个同名技能会装到同一个目录：先报错，一个文件都不写。
+    const seen = new Set();
+    for (const skill of destinations) {
+      if (seen.has(skill.name)) throw new Error(`同一次安装里有两个同名技能：${skill.name}`);
+      seen.add(skill.name);
+    }
     const skillsRoot = path.join(stateDir, 'skills');
     fs.mkdirSync(skillsRoot, {recursive: true});
     const installed = [];
