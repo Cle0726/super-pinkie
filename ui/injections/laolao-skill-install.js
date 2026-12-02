@@ -205,7 +205,7 @@
     const trimmed = text.trim();
     const count = trimmed.match(/^(\d+)\s+shown$/);
     const next = count ? `显示 ${count[1]} 个` : (SKILLS[trimmed] || trimmed);
-    return text.replace(trimmed, next).replace(/ClawHub/gi, '技能库').replace(/OpenClaw/gi, '网关');
+    return text.replace(trimmed, next).replace(/\(default\)/gi, '（默认）').replace(/ClawHub/gi, '技能库').replace(/OpenClaw/gi, '网关');
   }
   function localize(page) {
     if (typeof document.createTreeWalker !== 'function') return;
@@ -213,6 +213,16 @@
     for (let node; (node = walker.nextNode());) {
       const value = translated(node.nodeValue);
       if (value !== node.nodeValue) node.nodeValue = value;
+    }
+    for (const select of page.querySelectorAll('select')) {
+      const options = [...select.options];
+      const names = options.map(option => option.textContent.replace(/ · [^·]+$/, '').trim());
+      options.forEach((option, index) => {
+        if (names.filter(name => name === names[index]).length > 1 && option.value && option.value !== names[index]) {
+          const label = `${names[index]} · ${option.value}`;
+          if (option.textContent !== label) option.textContent = label;
+        }
+      });
     }
     // Lit can split the count and its suffix into separate text nodes.
     for (const counter of page.querySelectorAll('.filters .muted')) {

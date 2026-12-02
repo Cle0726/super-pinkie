@@ -1467,11 +1467,11 @@
     set("--model-brand-image", mono ? "none" : `url("${asset}")`);
     set("--model-brand-ink", mono ? "currentColor" : "transparent");
   }
-  function repairOptionName(row) {
+  const optionNames = new WeakMap(); function repairOptionName(row, keepDate) {
     const nameNode = row.querySelector(".chat-controls__model-option-title");
     // Change text nodes in place; Lit keeps its binding markers and can update again.
     for (const node of nameNode?.childNodes || []) {
-      if (node.nodeType === 3 && node.data.includes("\u00c2\u00b7")) node.data = repairModelName(node.data);
+      if (node.nodeType === 3) { const old = optionNames.get(node); const raw = old && node.data === old.shown ? old.raw : node.data; const fixed = window.Pinkie?.modelNameUtil?.normalizeLabel(repairModelName(raw), keepDate) || repairModelName(raw); optionNames.set(node, {raw, shown: fixed}); if (node.data !== fixed) node.data = fixed; }
     }
   }
   function syncCatalogSurface(details, menu, browser) {
@@ -1499,8 +1499,8 @@
       wrap.append(search);
       menu.prepend(wrap);
     }
-    for (const row of rows) {
-      repairOptionName(row);
+    const labels = rows.map(row => [...(row.querySelector('.chat-controls__model-option-title')?.childNodes || [])].map(node => optionNames.get(node)?.raw ?? node.textContent).join('')).map(label => window.Pinkie?.modelNameUtil?.normalizeLabel(label) || label); for (const [index, row] of rows.entries()) {
+      repairOptionName(row, labels[index] && labels.filter(label => label === labels[index]).length > 1);
       const brand = rowBrand(row);
       surfaceBrand(row, brand);
       const route = row.dataset.pinkieBackingRoute || row.getAttribute("data-chat-model-option") || "";
