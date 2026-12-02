@@ -238,7 +238,7 @@
       const icon = page.querySelector("svg")?.cloneNode(true);
       if (icon) { icon.setAttribute("aria-hidden", "true"); row.append(icon); }
       const span = document.createElement("span");
-      span.textContent = page === home ? "概览" : label;
+      span.textContent = page === home ? "概览" : /^Workboard$/i.test(label) ? "工作板" : /^Logbook$/i.test(label) ? "日志本" : label;
       row.append(span);
       row.addEventListener("click", () => { closeFooterMenu(); page.click(); });
       rows.push(row);
@@ -277,7 +277,7 @@
         if (!renderFooterMenu()) return;
         footerMenu.hidden = false;
         footerMenuButton.setAttribute("aria-expanded", "true");
-        positionFooterMenu();
+        document.querySelectorAll(".pinkie-sidebar-tooltip").forEach((n) => n.remove()); positionFooterMenu(); footerMenu.scrollTop = 0;
       });
       host.append(footerMenuButton);
     }
