@@ -1196,7 +1196,7 @@
     const root = state.root = el('div', 'pk-ink'); root.id = 'pinkie-study-desk'; root.setAttribute('aria-label', '碧琪学习台');
     const plate = el('div', 'plate'); plate.setAttribute('aria-hidden', 'true');
     const rail = el('nav', 'rail glass'); rail.setAttribute('aria-label', '学习导航');
-    const logo = button('', () => { go('chat'); document.querySelector('.laolao-mode-switcher button, .laolao-mode-button')?.click(); }, 'logo'); logo.setAttribute('aria-label', '切换模式'); logo.append(icon('pinkie:brand', {size: 'sm'}), el('span', 'nav-tip', '切换模式'));
+    const logo = button('', () => { go('chat'); document.querySelector('.laolao-mode-switcher, .laolao-mode-button')?.click(); }, 'logo'); logo.setAttribute('aria-label', '切换模式'); logo.append(icon('pinkie:brand', {size: 'sm'}), el('span', 'nav-tip', '切换模式'));
     const nav = el('div', 'rail-nav');
     for (const [id, label] of [['today', '今日'], ['stage', '舞台'], ['board', '看板'], ['library', '书架'], ['notes', '笔记本'], ['vocab', '生词本'], ['chat', '对话']]) {
       const target=id==='chat'?'deskchat':id;
