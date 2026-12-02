@@ -117,3 +117,15 @@ test('只选一个不重名技能时照常工作（不受本次改动影响）',
   assert.equal(confirm.ok, true, confirm.error?.message);
   assert.deepEqual(confirm.value.installed, ['unique-skill']);
 });
+
+test('{name} 不带 dir 时按名字选，与传字符串等价（不回归旧调用方式）', async t => {
+  const root = tmpRoot(t);
+  const h = harness(root);
+  const preview = await h.call('pinkie.skills.installPreview', {url: pathToFileURL(fixture(root)).href});
+  assert.equal(preview.ok, true, preview.error?.message);
+
+  // 只给 name、不给 dir：应该按名字选中（不重名的那个），不能变成「找不到」
+  const confirm = await h.call('pinkie.skills.installConfirm', {token: preview.value.token, skills: [{name: 'unique-skill'}]});
+  assert.equal(confirm.ok, true, `{name} 不带 dir 应该能选中：${confirm.error?.message}`);
+  assert.deepEqual(confirm.value.installed, ['unique-skill']);
+});
