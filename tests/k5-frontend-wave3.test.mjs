@@ -9,15 +9,16 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 test('phrases chrome sanitizer replaces openclaw.json subtitle and openclaw-slack-router leak', () => {
   const js = read('ui/injections/laolao-phrases.js');
-  assert.match(js, /编辑\\s\*openclaw\\\.json/);
+  assert.match(js, /\(\?:编辑\|Edit\)\\s\*openclaw\\\.json/);
   assert.match(js, /编辑本地高级配置文件/);
   assert.match(js, /openclaw-slack-router/);
   assert.match(js, /cle-slack-router/);
 });
 
-test('3-column markdown tables reserve 84px minimum cell width to avoid narrow word splitting', () => {
+test('3-column markdown tables reserve 108px minimum cell width with break-word to avoid narrow word splitting', () => {
   const css = read('ui/injections/laolao-redesign.css');
-  assert.match(css, /table:has\(tr > :nth-child\(3\)\) :is\(th, td\) \{ min-width: 84px; \}/);
+  assert.match(css, /\.chat-group\.assistant \.chat-text :is\(th, td\) \{\s*overflow-wrap: break-word;/);
+  assert.match(css, /table:has\(tr > :nth-child\(3\)\) :is\(th, td\) \{ min-width: 108px; \}/);
 });
 
 test('five dark-mode injection stylesheets support html[data-pinkie-night]', () => {
