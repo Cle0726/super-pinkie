@@ -520,8 +520,8 @@ html[data-pinkie-wb="on"] .pinkie-buddy__caption { max-width: 140px; font-size: 
 
 /* 对话栏里的模型名太长会顶到别的按钮：开着工作台时缩成省略号 */
 html[data-pinkie-wb="on"] .chat-composer-model-control .chat-controls__inline-select-label { max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
-html[data-pinkie-wb="on"] .chat-composer-model-control { max-width: 150px; min-width: 0; }
-.pk-wb-project { position: relative; padding-right: 6px; }
+html[data-pinkie-wb="on"] .chat-composer-model-control { max-width: 150px; min-width: 76px; }
+html[data-pinkie-wb="on"][data-laolao-mode="project"] #laolao-project-scope { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }.pk-wb-project { position: relative; padding-right: 6px; }
 .pk-wb-project__acts { display: flex; gap: 0; margin-left: 4px; opacity: 0; transition: opacity .15s; }
 .pk-wb-project__acts .pk-wb-icon { width: 22px; height: 22px; }
 .pk-wb-project__acts .codicon { font-size: 14px; }

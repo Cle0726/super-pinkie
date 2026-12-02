@@ -66,7 +66,7 @@
 #pinkie-study-desk .pkg-seg{display:inline-flex;padding:3px;border-radius:999px;border:1px solid var(--pkg-line);background:var(--pkg-card);flex:none}
 #pinkie-study-desk .pkg-seg button{appearance:none;border:0;background:none;border-radius:999px;padding:6px 16px;font:600 12.5px/1 var(--pk-sans,system-ui);letter-spacing:.14em;color:var(--pkg-ink-3);cursor:pointer}
 #pinkie-study-desk .pkg-seg button[aria-selected="true"]{background:var(--pkg-ink);color:var(--pkg-card-solid)}
-#pinkie-study-desk[data-theme="night"] .pkg-seg button[aria-selected="true"]{background:var(--pkg-ink);color:#1C1620}
+#pinkie-study-desk[data-theme="night"] .pkg-seg button[aria-selected="true"]{background:rgba(240,103,159,.24);color:#F59AC2;box-shadow:inset 0 0 0 1px rgba(240,103,159,.45)}
 #pinkie-study-desk .pkg-camp__body{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(340px,1fr);gap:22px;min-height:0}
 #pinkie-study-desk .pkg-left{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:12px;min-height:0}
 #pinkie-study-desk .pkg-camp__body.pkg-journal{display:block;position:relative;overflow:hidden;margin:0 -26px -22px -30px}
@@ -478,4 +478,4 @@ html:has(#pinkie-study-desk .pkg-camp) .pk-awards{top:104px}
 #pinkie-study-desk .pkg-target-dlg h3{margin:0;font:800 18px/1.2 var(--pkg-display,serif)}
 #pinkie-study-desk .pkg-target-dlg label{font-size:12px;color:var(--pkg-ink-3)}
 #pinkie-study-desk .pkg-target-dlg input[type="date"]{padding:8px 10px;border-radius:9px;border:1px solid var(--pkg-line-2);background:var(--pkg-card-solid,#fff);color:var(--pkg-ink);font:600 15px/1.2 var(--pkg-mono,ui-monospace)}
-#pinkie-study-desk .pkg-target-dlg__note{margin:0;font-size:12px;line-height:1.5;color:var(--pkg-ink-3)}
+#pinkie-study-desk .pkg-target-dlg__note{margin:0;font-size:12px;line-height:1.5;color:var(--pkg-ink-3)}@media (max-height:760px){#pinkie-study-desk .pkg-entry__book{top:6px;right:8px;width:22px;height:28px}#pinkie-study-desk .view.pkg-camp{gap:12px;padding-block:14px 16px}#pinkie-study-desk .pkg-camp__body{gap:16px}#pinkie-study-desk .pkg-side{gap:10px}}
