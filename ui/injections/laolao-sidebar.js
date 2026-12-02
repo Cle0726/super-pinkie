@@ -914,7 +914,7 @@
   /* The mobile drawer can be active in a narrow single window as well as in
      either split pane. Close the upstream component's state, not only its DOM
      class, whenever a session or window transition could leave its scrim up. */
-  const drawerFocusFixAllowed=()=>/^agent:(?:main|project|thinking|learning|unrestricted):/.test(pageSessionKey());
+  const drawerFocusFixAllowed=()=>/^agent:(?:main|project|thinking|learning):/.test(pageSessionKey());
   let drawerFocusShell=null, drawerFocusObserver=null;
   function syncDrawerFocusability(){
     const shell=drawerFocusShell;

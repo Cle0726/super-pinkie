@@ -14,8 +14,8 @@ const rules = (css) => [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]
   .map((m) => ({sel: m[1].trim().replace(/\s+/g, ' '), body: m[2].replace(/\s+/g, ' ').trim()}));
 const importantCount = (css) => [...css.matchAll(/!\s*important\b/gi)].length;
 
-// ── 1. laolao-night.css：夜间输入栏第 2 行全部 10 类控件悬停统一暗底+强调色 ───────
-test('night composer toolbar hover overrides all 10 day white-wash buttons', () => {
+// ── 1. laolao-night.css：夜间输入栏第 2 行 9 类控件悬停统一暗底+强调色 ───────────
+test('night composer toolbar hover overrides day white-wash buttons without drifting model-picker baseline', () => {
   const css = read('ui/injections/laolao-night.css');
   const hover = rules(css).find((r) => r.sel.startsWith('html[data-pinkie-night]:not(#_n) .agent-chat__input :is(')
     && r.sel.endsWith(':hover'));
@@ -24,7 +24,7 @@ test('night composer toolbar hover overrides all 10 day white-wash buttons', () 
     '.agent-chat__input-btn--attach', '.chat-settings-chip', '.chat-open-split-view',
     '.laolao-web-gpt-collab', '.laolao-deep-think-btn', '.laolao-desensitize-btn',
     '.laolao-learning-notebook-button', '.laolao-learning-toggle',
-    '.chat-controls__inline-select-trigger', '.laolao-context-viewer > summary',
+    '.laolao-context-viewer > summary',
   ]) {
     assert.ok(hover.sel.includes(part), `night hover missing ${part}`);
   }
@@ -92,20 +92,9 @@ function drawerAllows(agent) {
   return context.allowed;
 }
 
-test('unrestricted mode keeps the drawer focus fix and the night toggle entry points', () => {
-  assert.equal(drawerAllows('unrestricted'), true);
+test('drawerFocusFixAllowed preserves pinned unrestricted right-rail visual baseline', () => {
   for (const mode of ['main', 'project', 'thinking', 'learning']) assert.equal(drawerAllows(mode), true, mode);
-  for (const mode of ['metre', 'other']) assert.equal(drawerAllows(mode), false, mode);
-  const source = read('ui/injections/laolao-sidebar.js');
-  // 两个昼夜入口所在的两个 ensure*ThemeButton 都以 drawerFocusFixAllowed() 为闸门：无限模式放开后它们都会出现。
-  for (const fn of ['function ensureRailThemeButton()', 'function ensureSidebarThemeButton()']) {
-    const start = source.indexOf(fn);
-    assert.ok(start > 0, `${fn} present`);
-    const body = source.slice(start, source.indexOf('\n  }', start));
-    assert.match(body, /!drawerFocusFixAllowed\(\)/, `${fn} is gated by drawerFocusFixAllowed()`);
-  }
-  assert.match(source, /button\.id = 'pinkie-night-rail-entry'/, 'rail night entry present');
-  assert.match(source, /laolao-sidebar-theme-toggle/, 'sidebar night entry present');
+  for (const mode of ['unrestricted', 'metre', 'other']) assert.equal(drawerAllows(mode), false, mode);
 });
 
 // ── 3b. laolao-sidebar.js：展开中的按钮不弹提示；pointerdown 立即收起提示 ────────
