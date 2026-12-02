@@ -14,7 +14,7 @@ html:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pink
   flex-direction: column;
   width: min(360px, calc(100vw - 24px)) !important;
   max-width: calc(100vw - 24px) !important;
-  max-height: min(360px, calc(100dvh - 100px)) !important;
+  max-height: min(360px, calc(100vh - 100px)); max-height: min(360px, calc(100dvh - 100px)) !important;
   min-height: 0;
   padding: 10px 11px 11px !important;
   overflow: hidden !important;
@@ -469,9 +469,9 @@ html[data-pinkie-night]:not(#_pinkie-model-surface):not(#_pinkie-model-surface-o
   border-color: var(--pinkie-night-b, #8fb7ff);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--pinkie-night-glow, #8fb7ff) 35%, transparent);
 }
-html[data-pinkie-night]:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pinkie-model-night) .chat-controls__model .pinkie-reasoning-stop[data-pinkie-route="down"] {
-  border-style: dashed;
-  background: transparent;
-}
-.chat-controls__model .pinkie-reasoning-current[data-pinkie-route="down"],
-.chat-controls__model .pinkie-reasoning-current[data-pinkie-route="fill"] { white-space: nowrap; }
+html[data-pinkie-night]:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pinkie-model-night) .chat-controls__model .pinkie-reasoning-stop[data-pinkie-route="down"] { border-style: dashed; background: transparent; }
+.chat-controls__model .pinkie-reasoning-current[data-pinkie-route="down"], .chat-controls__model .pinkie-reasoning-current[data-pinkie-route="fill"] { white-space: nowrap; }
+.chat-controls__model [data-pinkie-brand="mimo"] { --pinkie-brand-icon: url("/laolao-provider-mimo.svg"); --pinkie-brand-ink: var(--pinkie-brand-mono); }
+.chat-controls__model [data-pinkie-brand="stepfun"] { --pinkie-brand-icon: none; --pinkie-brand-ink: url("/laolao-provider-stepfun.svg") center / contain no-repeat; }
+.chat-controls__model [data-pinkie-brand="antigravity"] { --pinkie-brand-icon: url("/laolao-provider-antigravity.svg"); --pinkie-brand-ink: var(--pinkie-brand-mono); }
+.chat-controls__model [data-pinkie-brand="workbuddy"] { --pinkie-brand-icon: url("/laolao-provider-workbuddy.svg"); --pinkie-brand-ink: var(--pinkie-brand-mono); }

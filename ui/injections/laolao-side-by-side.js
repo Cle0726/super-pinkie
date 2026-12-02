@@ -19,6 +19,7 @@
   const SIDE_KEY = /^agent:[a-z\d][a-z\d_-]*:internal-session-effects:pinkie-side-[0-9a-f-]{36}-(?:left|right)$/i;
   const SIDES = ['left', 'right'];
   const LIVE = new Set(['starting', 'running', 'choosing']);
+  let statusUnsupported = false;
   const OTHER_SEND = ['chat-send-btn--stop', 'chat-send-btn--voice', 'chat-send-btn--laolao-dictation', 'chat-send-btn--queue'];
   const metre = () => root.getAttribute('data-laolao-mode') === 'metre';
   const words = () => metre()
@@ -271,10 +272,14 @@
     } finally { changed(); }
   }
   async function refresh(key) {
+    if (statusUnsupported) return;
     const s = state(key), epoch = s.epoch;
     s.polledAt = Date.now(); s.checked = true;
     let view;
-    try { view = await request('pinkie.chat.sideBySide.status', {key}, 15000); } catch { return; }
+    try { view = await request('pinkie.chat.sideBySide.status', {key}, 15000); } catch (error) {
+      if (/unknown method/i.test(String(error?.message || error || ''))) statusUnsupported = true;
+      return;
+    }
     if (epoch !== s.epoch || s.view?.phase === 'starting') return;
     const was = active(key);
     s.view = LIVE.has(view?.phase) || view?.phase === 'lost' ? view : null;
