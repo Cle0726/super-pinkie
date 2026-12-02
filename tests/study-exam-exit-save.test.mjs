@@ -300,4 +300,36 @@ test('写作题原卷排版：识别 Directions / 中文要点 / 参考词汇 / 
   const css = fs.readFileSync(new URL('../ui/injections/laolao-game-exam.css', import.meta.url), 'utf8');
   assert.match(css, /\.pke-item__q\{[^}]*white-space:pre-wrap/);
   assert.match(css, /\.pke-note p[^{]*\{[^}]*white-space:pre-wrap/);
+
+  // 交互式表格填空：为 (1)、(2) 与底部长段生成对应输入框/多行框，支持序列化与无损回显
+  const changes = [];
+  const form = h.api.createWritingForm(sampleForm, {interactive: true, onChange: v => changes.push(v)});
+  assert.equal(form.hasForm, true);
+  assert.equal(form.slots.length, 3, '(1)、(2) 两个短输入框 + 底部 1 个多行书写框');
+  assert.equal(form.slots[0].num, '1');
+  assert.equal(form.slots[1].num, '2');
+  assert.equal(form.slots[2].multiline, true);
+  assert.equal(form.node.querySelectorAll('.pke-wr-inp').length, 2, '表格内应渲染 2 个行内输入框');
+  assert.equal(form.node.querySelectorAll('.pke-wr-ta').length, 1, '表格内应渲染 1 个段落书写框');
+  form.slots[0].ctrl.value = '502';
+  form.slots[0].ctrl.dispatchEvent({type: 'input'});
+  form.slots[1].ctrl.value = 'Ming';
+  form.slots[1].ctrl.dispatchEvent({type: 'input'});
+  form.slots[2].ctrl.value = 'I lost my black wallet in the hotel lobby.';
+  form.slots[2].ctrl.dispatchEvent({type: 'input'});
+  const saved = form.getValue();
+  assert.ok(changes.at(-1) === saved);
+  assert.match(saved, /\(1\) Room number: 502/);
+  assert.match(saved, /\(2\) First name: Ming/);
+  assert.match(saved, /I lost my black wallet in the hotel lobby\./);
+
+  // 无损恢复（重进考场 / 只读整卷回看）
+  const restored = h.api.createWritingForm(sampleForm, {interactive: true, value: saved});
+  assert.equal(restored.getValue(), saved, '重新进入考场应逐空完整恢复');
+  const ro = h.api.createWritingForm(sampleForm, {interactive: true, readOnly: true, value: saved});
+  assert.equal(ro.getValue(), saved, '整卷预览只读模式应逐空回显作答');
+
+  // 兼容旧版单大框手写答案：不丢文字，兜底放入正文书写框
+  const legacy = h.api.createWritingForm(sampleForm, {interactive: true, value: 'Legacy free-form essay text'});
+  assert.equal(legacy.slots[2].get(), 'Legacy free-form essay text');
 });
