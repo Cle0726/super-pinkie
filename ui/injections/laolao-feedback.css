@@ -162,7 +162,7 @@
   color: var(--pinkie-settings-muted, #886b7c);
 }
 
-html[data-theme-mode="dark"] .pinkie-feedback-modal,
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-feedback-modal,
 html[data-theme="dark"] .pinkie-feedback-modal,
 html[data-color-scheme="dark"] .pinkie-feedback-modal {
   border-color: rgba(243, 153, 195, 0.24);
@@ -170,26 +170,26 @@ html[data-color-scheme="dark"] .pinkie-feedback-modal {
   color: #f6e5ee;
 }
 
-html[data-theme-mode="dark"] .pinkie-feedback-modal__title,
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-feedback-modal__title,
 html[data-theme="dark"] .pinkie-feedback-modal__title,
 html[data-color-scheme="dark"] .pinkie-feedback-modal__title {
   color: #ff9ac4;
 }
 
-html[data-theme-mode="dark"] .pinkie-feedback-modal__copy,
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-feedback-modal__copy,
 html[data-theme="dark"] .pinkie-feedback-modal__copy,
 html[data-color-scheme="dark"] .pinkie-feedback-modal__copy {
   color: #e2ccd8;
 }
 
-html[data-theme-mode="dark"] .pinkie-feedback-modal__note,
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-feedback-modal__note,
 html[data-theme="dark"] .pinkie-feedback-modal__note,
 html[data-color-scheme="dark"] .pinkie-feedback-modal__note {
   background: rgba(58, 38, 53, 0.96);
   color: #d6bac8;
 }
 
-html[data-theme-mode="dark"] .pinkie-feedback-modal__equal-btn, html[data-theme-mode="dark"] .pinkie-feedback-modal__btn, html[data-theme-mode="dark"] .pinkie-feedback-modal__close,
+html:is([data-pinkie-night], [data-theme-mode="dark"]) :is(.pinkie-feedback-modal__equal-btn, .pinkie-feedback-modal__btn, .pinkie-feedback-modal__close),
 html[data-theme="dark"] .pinkie-feedback-modal__equal-btn, html[data-theme="dark"] .pinkie-feedback-modal__btn, html[data-theme="dark"] .pinkie-feedback-modal__close,
 html[data-color-scheme="dark"] .pinkie-feedback-modal__equal-btn, html[data-color-scheme="dark"] .pinkie-feedback-modal__btn, html[data-color-scheme="dark"] .pinkie-feedback-modal__close {
   border-color: rgba(243, 153, 195, 0.28);
@@ -197,13 +197,13 @@ html[data-color-scheme="dark"] .pinkie-feedback-modal__equal-btn, html[data-colo
   color: #f7dfeb;
 }
 
-html[data-theme-mode="dark"] .pinkie-feedback-modal__equal-btn:hover, html[data-theme-mode="dark"] .pinkie-feedback-modal__btn:hover, html[data-theme-mode="dark"] .pinkie-feedback-modal__close:hover,
+html:is([data-pinkie-night], [data-theme-mode="dark"]) :is(.pinkie-feedback-modal__equal-btn:hover, .pinkie-feedback-modal__btn:hover, .pinkie-feedback-modal__close:hover),
 html[data-theme="dark"] .pinkie-feedback-modal__equal-btn:hover, html[data-theme="dark"] .pinkie-feedback-modal__btn:hover, html[data-theme="dark"] .pinkie-feedback-modal__close:hover,
 html[data-color-scheme="dark"] .pinkie-feedback-modal__equal-btn:hover, html[data-color-scheme="dark"] .pinkie-feedback-modal__btn:hover, html[data-color-scheme="dark"] .pinkie-feedback-modal__close:hover {
   border-color: #ff9ac4;
 }
 
-html[data-theme-mode="dark"] .pinkie-feedback-modal__pre,
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .pinkie-feedback-modal__pre,
 html[data-theme="dark"] .pinkie-feedback-modal__pre,
 html[data-color-scheme="dark"] .pinkie-feedback-modal__pre {
   border-color: rgba(243, 153, 195, 0.22);
