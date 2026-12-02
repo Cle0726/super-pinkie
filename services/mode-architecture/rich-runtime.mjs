@@ -676,7 +676,11 @@ export function registerRichRuntime(api, options = {}) {
     const byName = new Set(), byNameDir = new Set();
     for (const item of params.skills) {
       if (typeof item === 'string') byName.add(item);
-      else if (item && typeof item === 'object') byNameDir.add(`${item.name}\0${item.dir}`);
+      // 只给 name 不给 dir：等同传字符串（按名字选），别让它变成「找不到技能」。
+      else if (item && typeof item === 'object' && typeof item.name === 'string') {
+        if (typeof item.dir === 'string' && item.dir) byNameDir.add(`${item.name}\0${item.dir}`);
+        else byName.add(item.name);
+      }
     }
     const destinations = [];
     for (const skill of session.skills) {
