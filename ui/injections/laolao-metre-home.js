@@ -206,17 +206,17 @@
     const step = charDelay(list.length);
     const animate = !reduced();
     const write = () => {
-      // 逐字一个 span（浮现用）；同一个关键词的字包在一个 .pk-metre-kw 里（下划线连成一条）。
-      const nodes = [];
+      // 逐字一个 span（浮现用）；同一个关键词的字包在一个 .pk-metre-kw 里（下划线连成一条）；行尾标点与前字绑定防行首孤立逗号。
+      const nodes = [], NO_START = /^[，。！？、；：）》」』】…—.,!?;:)]$/;
       let group = null;
       list.forEach(({ch, kw}, index) => {
-        const span = document.createElement('span');
-        span.className = 'pk-metre-ch';
-        span.textContent = ch;
+        const span = document.createElement('span'); span.className = 'pk-metre-ch'; span.textContent = ch;
         if (animate) span.style.animationDelay = `${Math.round(index * step)}ms`;
         if (kw) {
           if (!group) { group = document.createElement('span'); group.className = 'pk-metre-kw'; nodes.push(group); }
           group.append(span);
+        } else if (NO_START.test(ch) && nodes.length) {
+          group = null; const prev = nodes[nodes.length - 1]; if (prev.dataset?.pkNoBreak === '1') prev.append(span); else { const w = document.createElement('span'); w.style.whiteSpace = 'nowrap'; w.dataset.pkNoBreak = '1'; w.append(prev, span); nodes[nodes.length - 1] = w; }
         } else { group = null; nodes.push(span); }
       });
       line.replaceChildren(...nodes);
