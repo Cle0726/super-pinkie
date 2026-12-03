@@ -135,7 +135,21 @@ test('反例：若浮层不让出顶栏高度（去掉 top 覆盖），同一次
     style.textContent = '#pk-metre-board.is-overlay { top: 0 !important; }';
     document.head.append(style);
   });
-  await page.waitForTimeout(50);
+  // 不用固定 sleep：慢机器上 50ms 可能还没把 top:0 应用/重排/画完，反例就偶尔命中到按钮上（CI flake）。
+  // 等的是「布局已经落定」这个与断言结论无关的条件——浮层矩形 top 已到 0、按钮矩形两帧一致——
+  // 不预设命中结果，断言本身仍然严格（覆盖了就必然命中浮层）。
+  const settled = await page.waitForFunction(() => {
+    const board = document.querySelector('#pk-metre-board.is-overlay');
+    const btn = document.querySelector('.topbar-nav-toggle');
+    if (!board || !btn) return false;
+    if (board.getBoundingClientRect().top > 0.5) return false;   // top:0 还没生效
+    const r = btn.getBoundingClientRect();
+    const key = `${r.top}|${r.left}|${r.width}|${r.height}`;
+    if (window.__pkRegressRectKey === key) return true;          // 两帧一致，重排已停
+    window.__pkRegressRectKey = key;
+    return false;
+  }, null, {timeout: 5_000}).catch(() => null);
+  assert.ok(settled, '反例没生效：5 秒内浮层 top 没有回到 0（样式没应用或一直没落定）');
 
   const hit = await page.evaluate(hamburgerHitTest);
   assert.equal(hit.error, undefined, `找不到 ${hit.error}`);
