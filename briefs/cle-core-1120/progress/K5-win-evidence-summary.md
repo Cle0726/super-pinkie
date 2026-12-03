@@ -1,5 +1,15 @@
 # K5 · Windows 预演证据摘要
 
+## 最新状态（2026-12-03 · c.5 正式隔离实测）
+
+旧包 Release v2.5.54：`89f68cd9eadbf1cd8674e3759df74a42435f74e7645e63906fcd43004ec779c9`；新包来自成功主线 CI [47130592668](https://github.com/Cle0726/super-pinkie/actions/runs/47130592668)，commit `e3dcbbf31e031b2b059beffae5c4cb48c3644ba6`，归档 `5d036c83457f03ade8f633b688430f6a28a5d0e4cf4e8e3fbc3c5d9688a137a3`，build-info 的 `core=cle`、`coreVersion=2026.7.1-2-c.5`、`coreSha256=5b628a1604e870202e01b3e3383ad976c0c5b39afe40656bfaf584b42f1f9b79` 已实查。
+
+未设 `CLE_EXPECT_CHANNEL`，backup / install / restore 均 exit 0。六类合成资产三阶段不仅有文件哈希，还分别经过网关、包内真实函数或技能 CLI 读出；11 个文件中升级后仅配置增加 session 默认值，回退后全与升级前一致。首次回退读取超时，关闭网关并延长超时后重试成功。完整逐类读法与所有哈希见 [K5-win.md](K5-win.md)。
+
+限制：记忆未通过真实 LLM 引用；真实注册表、计划任务和桌面安装器未测；正式目录只比较根元数据，不能证明所有后代文件零变化，未使用 OS 级写入沙箱。此次不发版、不推送用户更新。
+
+## 历史 c.4 预演
+
 ## 包身份
 
 | 项 | 正式旧包 | 预演新包 |
