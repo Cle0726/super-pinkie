@@ -79,14 +79,12 @@
     return wrap;
   }
 
-  // 打开中的「发消息」表单按声部 key 记着：刷新会整行重建，直接重建会把正在打的字一起抹掉
-  // （CI 里 fill 后 press 报 element detached）。重画时把同一个节点搬回新行，草稿/焦点都保住。
+  // 打开中的「发消息」表单按声部 key 记着，重画时搬回新行（否则整行重建会抹掉正在打的字，CI 里报 element detached）。
   const openMessageBoxes = new Map();
 
   function sessionsNode(sessions, now) {
-    // 这一轮不再出现的声部：把它的表单关掉，别让 detached 节点一直挂着。
     const live = new Set(sessions.map((s) => s.key));
-    for (const [key, form] of openMessageBoxes) if (!live.has(key)) closeMessageBox(key, form);
+    for (const [key, form] of openMessageBoxes) if (!live.has(key)) closeMessageBox(key, form);   // 声部这轮没了就清掉，不留 detached 节点
     if (!sessions.length) { prevGeo = prevGeo || new Map(); return empty('暂无声部'); }
     const from = Math.min(...sessions.map((s) => s.spans[0]?.from || s.startedAt || now));
     const total = Math.max(60_000, now - from);
@@ -131,8 +129,7 @@
       btn('发消息', () => messageBox(row, s));
       line.append(acts);
       row.append(part, track, meta, line);
-      // 这一行开着输入框：把原来那个节点搬过来，别让刷新抹掉用户正在打的字。
-      const openBox = openMessageBoxes.get(s.key);
+      const openBox = openMessageBoxes.get(s.key);   // 这一行开着输入框：搬回原节点，草稿不丢
       if (openBox) row.append(openBox);
       score.append(row);
     }
@@ -150,7 +147,7 @@
     return out;
   }
 
-  // 发完 / 按 Esc / 声部消失都走这里：摘掉记录再移除节点，免得下次刷新把旧表单搬到新行。
+  // 发完 / Esc / 声部消失都走这里，免得下次刷新把旧表单搬到新行。
   function closeMessageBox(key, form) {
     if (openMessageBoxes.get(key) === form) openMessageBoxes.delete(key);
     form.remove();
