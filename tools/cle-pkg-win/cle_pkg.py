@@ -338,6 +338,7 @@ def unpack(pkg, staging):
 
 
 def cle_identity(info):
+    """有 core 时优先核对 core；老包没有 core 时才核对 channel。"""
     field = "core" if "core" in info else "channel"
     return info.get(field) == "cle", field, info.get(field)
 
@@ -346,7 +347,7 @@ def verify_channel(app):
     info = build_info(app) or {}
     ok, field, value = cle_identity(info)
     if not ok:
-        raise Failed(f"{app} 的 build-info {field} 是 {value!r}，不是 'cle'")
+        raise Failed(f"{app} 的 build-info {field} 是 {value!r}，不是 'cle'（有 core 时核对 core，否则核对 channel）")
 
 
 def probe_rename(path):
@@ -546,7 +547,7 @@ def cmd_install(s, run, tasks, reg, args):
         return problem(run, f"C.le. 包 {s.pkg} 不在，或读不出 build-info.json")
     ok, field, value = cle_identity(info)
     if not ok:
-        return problem(run, f"C.le. 包 {s.pkg} 的 {field} 是 {value!r}，不是 'cle'，不装")
+        return problem(run, f"C.le. 包 {s.pkg} 的 {field} 是 {value!r}，不是 'cle'，不装（有 core 时核对 core，否则核对 channel）")
 
     stamp = stamp_now()
     staging = s.app_dir.with_name(s.app_dir.name + ".cle-staging")

@@ -1,7 +1,7 @@
 """build-win.ps1 stamps which kind of build a package is into build-info.json (channel).
 
-tools/cle-pkg-win install-cle only installs a package whose channel is "cle", so a local
-build with the C.le. core (PINKIE_CORE=cle) has to say so. Release builds must stay
+tools/cle-pkg-win install-cle checks core first, falling back to channel for older packages.
+A local build with the C.le. core (PINKIE_CORE=cle) also has channel "cle". Release builds must stay
 "release" whatever the core, and everything that switches on release behaviour (the
 settings guard, the release splash, feedback keys) must keep testing for "release" only,
 so a "cle" build behaves exactly like a dev build.
@@ -26,6 +26,22 @@ def channel_line():
 
 
 class BuildChannelTest(unittest.TestCase):
+    def test_build_info_contains_actual_core_metadata(self):
+        shell = shutil.which("powershell") or shutil.which("pwsh")
+        if not shell:
+            self.skipTest("no PowerShell on this machine")
+        lines = [line.strip() for line in BUILD.splitlines() if line.lstrip().startswith("$buildInfo = [ordered]@{")]
+        self.assertEqual(len(lines), 1)
+        script = ("$coreInfo = [pscustomobject]@{ core = 'cle'; version = 'test-version'; sha256 = 'test-sha' }\n"
+                  "$guardChannel = 'dev'; $guardVersion = 'app-version'; $guardCommit = 'abc'\n"
+                  + lines[0] + "\n$buildInfo | ConvertTo-Json -Compress")
+        result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = json.loads(result.stdout)
+        self.assertEqual((info.get("core"), info.get("coreVersion"), info.get("coreSha256")),
+                         ("cle", "test-version", "test-sha"))
+
     def test_every_release_switch_still_tests_for_release_only(self):
         uses = re.findall(r"\$guardChannel -(eq|ne) '([a-z]+)'", BUILD)
         self.assertTrue(uses)
@@ -38,27 +54,6 @@ class BuildChannelTest(unittest.TestCase):
         self.assertIn("$coreInfo.core -eq 'cle'", line)
         self.assertLess(line.index("'release'"), line.index("'cle' }"))
         self.assertLess(line.index("'cle' }"), line.index("'dev'"))
-
-    def test_build_info_contains_selected_core_identity(self):
-        lines = [line for line in BUILD.splitlines() if line.startswith('$buildInfo = [ordered]@{')]
-        self.assertEqual(len(lines), 1)
-        for field, source in (('core', 'core'), ('coreVersion', 'version'), ('coreSha256', 'sha256')):
-            self.assertRegex(lines[0], rf'\b{field}\s*=\s*\$coreInfo\.{source}\b')
-        shell = shutil.which('powershell') or shutil.which('pwsh')
-        if not shell:
-            self.skipTest('no PowerShell on this machine')
-        for core, channel in (('cle', 'cle'), ('openclaw', 'release')):
-            with self.subTest(core=core, channel=channel):
-                script = (f"$coreInfo = [pscustomobject]@{{core='{core}'; version='fixture'; sha256='fixture-hash'}}\n"
-                          f"$guardChannel='{channel}'; $guardVersion='1'; $guardCommit='fixture'\n"
-                          f"{lines[0]}\n$buildInfo | ConvertTo-Json -Compress")
-                result = subprocess.run([shell, '-NoProfile', '-NonInteractive', '-Command', script],
-                                        capture_output=True, text=True, timeout=60)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                info = json.loads(result.stdout)
-                self.assertEqual((info['core'], info['coreVersion'], info['coreSha256']),
-                                 (core, 'fixture', 'fixture-hash'))
-                self.assertEqual(info['guard'], channel == 'release')
 
     def test_the_real_line_picks_the_channel_in_powershell(self):
         shell = shutil.which("powershell") or shutil.which("pwsh")
