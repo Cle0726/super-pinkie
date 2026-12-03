@@ -97,3 +97,75 @@ test('同名 MCP 已存在：报中文错、不覆盖', async t => {
   assert.match(confirm.error.message, /同名/);
   assert.equal(h.config.mcp.servers['demo-tools'].command, 'old');
 });
+
+// K7-2g：校验都在写盘之前；保存 MCP 失败时本次写的技能全部撤掉，不留半截。
+const skillEntries = stateDir => {
+  const dir = path.join(stateDir, 'skills');
+  return fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
+};
+
+function fixtureTwoSkills(root, remoteUrl = 'https://mcp.example.com/mcp?experimental=1') {
+  const repo = path.join(root, 'fake-repo-2');
+  for (const [dir, name] of [['alpha-skill', 'alpha'], ['beta-skill', 'beta']]) {
+    fs.mkdirSync(path.join(repo, dir), {recursive: true});
+    fs.writeFileSync(path.join(repo, dir, 'SKILL.md'), `---\nname: ${name}\ndescription: 演示\n---\n\n正文。\n`);
+  }
+  fs.writeFileSync(path.join(repo, '.mcp.json'), JSON.stringify({mcpServers: {
+    'demo-tools': {command: 'node', args: ['tools.mjs']},
+    'demo-remote': {url: remoteUrl},
+  }}));
+  return repo;
+}
+
+test('K7-2g：同名 MCP 已存在时一个技能都不写', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-skill-mcp-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const h = harness(root);
+  h.config.mcp = {servers: {'demo-tools': {command: 'old'}}};
+  const preview = await h.call('pinkie.skills.installPreview', {url: pathToFileURL(fixtureTwoSkills(root)).href});
+  assert.equal(preview.ok, true, preview.error?.message);
+  const confirm = await h.call('pinkie.skills.installConfirm', {token: preview.value.token, skills: ['alpha', 'beta'], mcp: ['demo-tools']});
+  assert.equal(confirm.ok, false);
+  assert.match(confirm.error.message, /同名/);
+  assert.deepEqual(skillEntries(h.stateDir), []);
+  assert.equal(h.config.mcp.servers['demo-tools'].command, 'old');
+});
+
+test('K7-2g：MCP 配置不合格（地址带 token）时一个技能都不写、连接器也不存', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-skill-mcp-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const h = harness(root);
+  const preview = await h.call('pinkie.skills.installPreview', {url: pathToFileURL(fixtureTwoSkills(root, 'https://mcp.example.com/mcp?token=x')).href});
+  assert.equal(preview.ok, true, preview.error?.message);
+  const confirm = await h.call('pinkie.skills.installConfirm', {token: preview.value.token, skills: ['alpha'], mcp: ['demo-tools', 'demo-remote']});
+  assert.equal(confirm.ok, false);
+  assert.match(confirm.error.message, /[一-龥]/);
+  assert.deepEqual(skillEntries(h.stateDir), []);
+  assert.equal(h.config.mcp?.servers?.['demo-tools'], undefined, '一批里有一个不合格就都不存');
+});
+
+test('K7-2g：选了两个技能、第二个本机已有时，第一个也不写', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-skill-mcp-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const h = harness(root);
+  fs.mkdirSync(path.join(h.stateDir, 'skills', 'beta'), {recursive: true});
+  const preview = await h.call('pinkie.skills.installPreview', {url: pathToFileURL(fixtureTwoSkills(root)).href});
+  assert.equal(preview.ok, true, preview.error?.message);
+  const confirm = await h.call('pinkie.skills.installConfirm', {token: preview.value.token, skills: ['alpha', 'beta']});
+  assert.equal(confirm.ok, false);
+  assert.match(confirm.error.message, /已经装有技能「beta」/);
+  assert.deepEqual(skillEntries(h.stateDir), ['beta']);
+});
+
+test('K7-2g：同一次重复选同一个 MCP 报错、不写', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-skill-mcp-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const h = harness(root);
+  const preview = await h.call('pinkie.skills.installPreview', {url: pathToFileURL(fixtureTwoSkills(root)).href});
+  assert.equal(preview.ok, true, preview.error?.message);
+  const confirm = await h.call('pinkie.skills.installConfirm', {token: preview.value.token, skills: ['alpha'], mcp: ['demo-tools', 'demo-tools']});
+  assert.equal(confirm.ok, false);
+  assert.match(confirm.error.message, /重复/);
+  assert.deepEqual(skillEntries(h.stateDir), []);
+  assert.equal(h.config.mcp?.servers?.['demo-tools'], undefined);
+});
