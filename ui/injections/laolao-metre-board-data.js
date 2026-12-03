@@ -79,13 +79,8 @@
     return wrap;
   }
 
-  // 打开中的「发消息」表单按声部 key 记着，重画时搬回新行（否则整行重建会抹掉正在打的字，CI 里报 element detached）。
-  const openMessageBoxes = new Map();
-
   function sessionsNode(sessions, now) {
-    const live = new Set(sessions.map((s) => s.key));
-    for (const [key, form] of openMessageBoxes) if (!live.has(key)) closeMessageBox(key, form);   // 声部这轮没了就清掉，不留 detached 节点
-    if (!sessions.length) { prevGeo = prevGeo || new Map(); return empty('暂无声部'); }
+    const boxes = sessionsNode.boxes || (sessionsNode.boxes = new Map()), live = new Set(sessions.map((s) => s.key)); for (const [key, form] of boxes) if (!live.has(key)) { boxes.delete(key); form.remove(); } if (!sessions.length) { prevGeo = prevGeo || new Map(); return empty('暂无声部'); }   // 打开中的发消息表单按声部 key 记在函数上（整行重建会抹掉正在打的字，CI 报 element detached；挂函数上单独切源码进 VM 的测试也拿得到），声部这轮没了就清掉
     const from = Math.min(...sessions.map((s) => s.spans[0]?.from || s.startedAt || now));
     const total = Math.max(60_000, now - from);
     const pct = (t) => Math.max(0, Math.min(100, ((t - from) / total) * 100));
@@ -128,9 +123,7 @@
       if (s.status === 'running') btn('停止', async (ev) => { ev.currentTarget.disabled = true; try { if (!s.external) await rpc('chat.abort', {sessionKey: s.key, preserveSideRuns: false}, 12_000); else if (s.threadId) await rpc('pinkie.engines.stop', {threadId: s.threadId}, 30_000); } catch {} refreshSoon(); });   // 外部引擎声部不吃 chat.abort，走引擎的停止接口
       btn('发消息', () => messageBox(row, s));
       line.append(acts);
-      row.append(part, track, meta, line);
-      const openBox = openMessageBoxes.get(s.key);   // 这一行开着输入框：搬回原节点，草稿不丢
-      if (openBox) row.append(openBox);
+      row.append(part, track, meta, line); const openBox = boxes.get(s.key); if (openBox) row.append(openBox);   // 开着输入框：搬回原节点，草稿不丢
       score.append(row);
     }
     const now$ = h('div', 'pk-mb-score__now'), nowPct = pct(now);
@@ -147,16 +140,10 @@
     return out;
   }
 
-  // 发完 / Esc / 声部消失都走这里，免得下次刷新把旧表单搬到新行。
-  function closeMessageBox(key, form) {
-    if (openMessageBoxes.get(key) === form) openMessageBoxes.delete(key);
-    form.remove();
-  }
-
+  function closeMessageBox(key, form) { const boxes = sessionsNode.boxes; if (boxes?.get(key) === form) boxes.delete(key); form.remove(); }   // 发完 / Esc / 声部消失都走这里，免得下次刷新把旧表单搬到新行
   function messageBox(row, s) {
     if (row.querySelector('.pk-mb-msg')) return;
-    const form = h('form', 'pk-mb-msg', `<input type="text" maxlength="2000" placeholder="发给「${esc(s.title)}」…" aria-label="发给子会话的消息"><button type="submit">发送</button>`);
-    openMessageBoxes.set(s.key, form);
+    const form = h('form', 'pk-mb-msg', `<input type="text" maxlength="2000" placeholder="发给「${esc(s.title)}」…" aria-label="发给子会话的消息"><button type="submit">发送</button>`); (sessionsNode.boxes ||= new Map()).set(s.key, form);
     const input = form.querySelector('input');
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
@@ -165,8 +152,7 @@
       form.querySelector('button').disabled = true;
       try {
         await (s.external ? rpc('pinkie.engines.say', {sessionKey: s.key, text}, 60_000) : rpc('chat.send', {sessionKey: s.key, message: text, idempotencyKey: 'pinkie-board-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8)}, 12_000)); // 外部引擎的声部：递给引擎
-        closeMessageBox(s.key, form);
-        refreshSoon();
+        closeMessageBox(s.key, form); refreshSoon();
       } catch { form.querySelector('button').disabled = false; input.setCustomValidity('没发出去，再试一次'); input.reportValidity(); }
     });
     input.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); closeMessageBox(s.key, form); } });

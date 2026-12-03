@@ -1,3 +1,0 @@
-[
-  {"file": "ui/injections/laolao-metre-board-data.js", "metric": "lines", "add": 14, "reason": "W12：总谱刷新整行重建会把正在打字的「发消息」表单连同节点一起换掉（CI 里 fill 后 press 报 element detached）。加 openMessageBoxes（按声部 key 记打开中的表单）与 closeMessageBox()，重画时把同一节点搬回新行；声部消失、发完、按 Esc 都走 closeMessageBox 清理。没有新增全局名、观察器或定时器。"}
-]
