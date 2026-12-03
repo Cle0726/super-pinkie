@@ -37,3 +37,4 @@ html[data-laolao-mode="metre"] openclaw-usage-page .usage-empty-state__subtitle,
 html[data-laolao-mode="metre"] openclaw-usage-page .usage-empty-state__features {
   display: none;
 }
+html[data-laolao-mode="metre"] openclaw-usage-page [data-pinkie-usage-explanation] { display: none; }
