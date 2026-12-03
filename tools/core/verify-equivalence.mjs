@@ -167,19 +167,50 @@ function readMigratedPatches(cleRoot, problems) {
 export function compareCores(openclawPrefix, clePrefix, options = {}) {
   const allowMigrated = options.allowMigrated === true;
   const problems = [];
-  const wantTree = dependencyTree(path.join(openclawPrefix, 'node_modules'));
-  const haveTree = dependencyTree(path.join(clePrefix, 'node_modules'));
-  for (const key of new Set([...wantTree.keys(), ...haveTree.keys()])) {
-    if (wantTree.get(key) !== haveTree.get(key)) {
-      problems.push(`dependency ${key}: ${wantTree.get(key) ?? 'absent'} -> ${haveTree.get(key) ?? 'absent'}`);
-    }
-  }
-
   const wantRoot = path.join(openclawPrefix, 'node_modules/openclaw');
   const haveRoot = path.join(clePrefix, 'node_modules/openclaw');
   const wantPkg = readJson(path.join(wantRoot, 'package.json'));
   const havePkg = readJson(path.join(haveRoot, 'package.json'));
+  const wantTree = dependencyTree(path.join(openclawPrefix, 'node_modules'));
+  const haveTree = dependencyTree(path.join(clePrefix, 'node_modules'));
+  for (const key of new Set([...wantTree.keys(), ...haveTree.keys()])) {
+    if (wantTree.get(key) !== haveTree.get(key)) {
+      // Once C.le. Core graduates to its own version series (e.g. 2027.1.1),
+      // the core package itself and its vendored @openclaw/ai carry havePkg.version
+      // while all third-party dependencies remain strictly pinned to upstream.
+      const isGraduatedCoreVersion =
+        allowMigrated
+        && (key === 'node_modules/openclaw' || key === 'node_modules/openclaw/node_modules/@openclaw/ai')
+        && wantTree.has(key)
+        && typeof havePkg.version === 'string'
+        && havePkg.version.trim().length > 0
+        && haveTree.get(key) === havePkg.version;
+      if (!isGraduatedCoreVersion) {
+        problems.push(`dependency ${key}: ${wantTree.get(key) ?? 'absent'} -> ${haveTree.get(key) ?? 'absent'}`);
+      }
+    }
+  }
+
   for (const field of PACKAGE_FIELDS) {
+    if (allowMigrated && field === 'version') {
+      if (typeof havePkg.version !== 'string' || !havePkg.version.trim()) {
+        problems.push('package.json: changed version');
+      }
+      continue;
+    }
+    if (allowMigrated && field === 'dependencies' && wantPkg.dependencies && havePkg.dependencies) {
+      const normWant = { ...wantPkg.dependencies };
+      const normHave = { ...havePkg.dependencies };
+      if (
+        typeof normWant['@openclaw/ai'] === 'string'
+        && typeof havePkg.version === 'string'
+        && normHave['@openclaw/ai'] === havePkg.version
+      ) {
+        normHave['@openclaw/ai'] = normWant['@openclaw/ai'];
+      }
+      if (canonical(normWant) !== canonical(normHave)) problems.push(`package.json: changed ${field}`);
+      continue;
+    }
     if (canonical(wantPkg[field]) !== canonical(havePkg[field])) problems.push(`package.json: changed ${field}`);
   }
 
