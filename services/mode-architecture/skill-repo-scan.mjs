@@ -152,7 +152,13 @@ export function scanSkillsOnly(rootDir) {
       totalBytes += file.size;
     }
     for (const skill of scanned.skills) {
-      skills.push(dir === '.' ? skill : {...skill, dir: skill.dir === '.' ? dir : `${dir}/${skill.dir}`});
+      // scanRepo 的 skillMdPath 相对「这次扫的根」（dir），而 skill.dir 也相对 dir。
+      // 安装方按 `${dir}/${skillMdPath}` 读文件，所以这里统一成「相对技能目录」：
+      // 去掉 skill.dir 前缀，dir 才是技能的落脚点（K7-mac-evidence §2.3）。
+      const skillDir = dir === '.' ? skill.dir : (skill.dir === '.' ? dir : `${dir}/${skill.dir}`);
+      const mdPrefix = skill.dir === '.' ? '' : `${skill.dir}/`;
+      const skillMdPath = mdPrefix && skill.skillMdPath.startsWith(mdPrefix) ? skill.skillMdPath.slice(mdPrefix.length) : skill.skillMdPath;
+      skills.push({...skill, dir: skillDir, skillMdPath});
     }
     warnings.push(...scanned.warnings);
   }
