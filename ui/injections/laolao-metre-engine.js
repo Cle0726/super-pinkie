@@ -162,7 +162,7 @@
   }
 
   // ---------- 状态 ----------
-  const state = {key: '', view: null, catalog: null, cast: null, catalogAt: 0, loading: false, sending: false, enabling: false,
+  const state = {key: '', view: null, catalog: null, cast: null, catalogAt: 0, loading: false, sending: false, enabling: false, sendError: false,
     open: new Set(), think: new Map(), diff: {open: false, data: null, at: 0}, lastSig: '', mode: 'queue', worktree: false, nodes: new Map(), timer: 0};
 
   async function loadCatalog(force = false) {
@@ -555,7 +555,7 @@
             <button type="button" class="pk-eng-stop" hidden aria-label="停下">${pixel(['#######', '#######', '#######', '#######', '#######', '#######', '#######'], 'pk-eng-stop__ic')}</button>
             <button type="button" class="pk-eng-send" aria-label="发送"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 15.5v-11M5.5 9L10 4.5 14.5 9"/></svg></button>
           </div>
-        </div>
+        </div><div class="pk-eng-send-error" role="alert" hidden></div>
         <div class="pk-eng-controls">
           <span class="pk-eng-controls__left"></span>
           <span class="pk-eng-controls__right"></span>
@@ -593,7 +593,7 @@
     if (!text || state.sending) return;
     const key = state.key;
     if (!pref().model) { toast('先在引擎按钮里选一个模型'); return; }
-    state.sending = true;
+    state.sending = true; state.sendError = false;
     area.value = '';
     area.style.height = 'auto';
     paintDock();
@@ -603,8 +603,7 @@
       state.stick = true;
       state.worktree = false;
     } catch (error) {
-      area.value = text;
-      toast(error.message);
+      if (state.key === key) { area.value = area.value ? text + '\n' + area.value : text; state.sendError = /No orchestration provider adapter|实例不可用|instance.*(?:unavailable|not available)/i.test(String(error?.message || '')) && pref().engine === 'codex-pinkie' ? 'Codex · 本机网关没有启动成功，请重试。' : '发送失败，请稍后重试。'; }
     } finally { state.sending = false; paint(); schedule(400); }
   }
   async function stop() {
@@ -1013,16 +1012,17 @@
       from.append(back);
       banner.append(from);
     }
-    if (row && !setUp(row) && catalog?.source === 'live' && !summary?.items?.length) { paintSetup(p.engine); return; }
+    if (!state.sendError && row && !setUp(row) && catalog?.source === 'live' && !summary?.items?.length) { paintSetup(p.engine); return; }
     if (row?.quota?.state === 'out') banner.append(h('div', 'pk-eng-card pk-eng-card--warn', `<div class="pk-eng-card__head">${esc(nameOf(p.engine))} 额度用完了</div>${row.quota.resetAt ? `<p>${esc(when(row.quota.resetAt))} 恢复</p>` : ''}`));
     if (!p.model) banner.append(h('div', 'pk-eng-card pk-eng-card--setup', '<div class="pk-eng-card__head">还没选模型</div>'));
     if (!summary?.items?.length && !banner.querySelector('.pk-eng-card')) {
       banner.append(h('div', 'pk-eng-empty', `${pixel(REST, 'pk-eng-empty__glyph')}<div><div class="pk-eng-empty__title">${esc(nameOf(p.engine))}<span>${esc(p.model || '')}</span></div></div>`));
     }
   }
-
   function paintDock() {
     if (!stage) return;
+    const errorLine = stage.querySelector('.pk-eng-send-error');
+    errorLine.textContent = state.sendError || ''; errorLine.hidden = !state.sendError;
     const summary = state.view?.summary;
     const status = summary?.status || 'idle';
     const busy = status === 'running' || status === 'waiting';
@@ -1192,7 +1192,7 @@
     const key = sessionKey();
     if (!isMetre() || !key) { state.key = ''; state.view = null; paint(); schedule(3000); return; }
     if (document.hidden) { schedule(4000); return; }
-    if (key !== state.key) { state.key = key; state.view = null; state.worktree = false; state.open.clear(); state.diff = {open: false, data: null, at: 0}; unmountStage(); }
+    if (key !== state.key) { state.key = key; state.view = null; state.sendError = false; state.worktree = false; state.open.clear(); state.diff = {open: false, data: null, at: 0}; unmountStage(); }
     if (state.loading) { schedule(500); return; }
     state.loading = true;
     try {
