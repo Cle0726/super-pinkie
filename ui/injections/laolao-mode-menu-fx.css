@@ -566,4 +566,4 @@ html[data-theme-mode="dark"] .laolao-mode-button__portrait[data-mode="project"] 
    夜间字色由 laolao-night.css 直接给、Metre 由 metre-skin 给，这里不碰。 */
 html:not([data-pinkie-night]):not([data-theme-mode="dark"]):not([data-laolao-mode="metre"]) :is(.laolao-mode-switcher, .laolao-mode-menu__option)[data-mode="chat"] { --mode-button-ink: #a0456e; }
 html:not([data-pinkie-night]):not([data-theme-mode="dark"]):not([data-laolao-mode="metre"]) :is(.laolao-mode-switcher, .laolao-mode-menu__option)[data-mode="project"] { --mode-button-ink: #336e6e; }
-html:not([data-pinkie-night]):not([data-theme-mode="dark"]):not([data-laolao-mode="metre"]) :is(.laolao-mode-switcher, .laolao-mode-menu__option)[data-mode="thinking"] { --mode-button-ink: #875289; }
+html:not([data-pinkie-night]):not([data-theme-mode="dark"]):not([data-laolao-mode="metre"]) :is(.laolao-mode-switcher, .laolao-mode-menu__option)[data-mode="thinking"] { --mode-button-ink: #875289; } .laolao-mode-menu__option[aria-checked="false"] .laolao-mode-button__arrow { display: none; }
