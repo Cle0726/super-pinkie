@@ -258,7 +258,7 @@ html:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-thread { padding
   html[data-laolao-mode="metre"]:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-queue { padding-right: 0 !important; margin-bottom: 94px !important; }
 }
 
-
+openclaw-nodes-page .list-meta .field input[type="checkbox"] { width: 16px; height: 16px; padding: 0; border: 0; box-shadow: none; background: transparent; justify-self: end; accent-color: var(--accent); cursor: pointer; }
 /* 完成时的彩纸改由按模式的点缀负责 */
 html:not([data-laolao-plain-composer]):not([data-r2-off]) .pinkie-confetti { display: none !important; }
 

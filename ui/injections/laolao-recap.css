@@ -14,17 +14,154 @@
   color: var(--text-strong);
   visibility: hidden;
 }
-/* Metre 用自己的面板色和线色，和输入框同一层。 */
-html[data-laolao-mode="metre"] .laolao-startup-home__recap { background: var(--metre-surface); border-color: var(--metre-line-strong); color: var(--metre-text); font-family: var(--metre-sans); border-radius: 6px; }
+/* Metre 用自己的面板色和线色；首页上移到引导语上方（order: -1）收成细边单行横条，不盖住底部的像素音乐厅舞台。 */
+html[data-laolao-mode="metre"] .chat-main:has(> .laolao-startup-home__recap) {
+  --metre-recap-h: 52px;
+  --metre-home-pt: 12px;
+}
+@media (max-height: 760px) {
+  html[data-laolao-mode="metre"] .chat-main:has(> .laolao-startup-home__recap) {
+    --metre-home-pt: 10px;
+    --metre-home-pb: 52px;
+  }
+}
+html[data-laolao-mode="metre"] .laolao-startup-home__recap {
+  background: var(--metre-surface);
+  border-color: var(--metre-line, var(--metre-line-strong));
+  color: var(--metre-text);
+  font-family: var(--metre-sans);
+  border-radius: 6px;
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap {
+  order: -1;
+  position: relative;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: var(--laolao-home-col);
+  margin: 14px auto 0;
+  padding: 6px 10px 6px 12px;
+  transition: border-color 180ms ease;
+  animation: laolao-recap-metre-in 180ms ease both;
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap:hover {
+  border-color: var(--metre-line-strong);
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap .laolao-startup-home__recap-head {
+  display: contents;
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap .laolao-startup-home__recap-title {
+  order: 1;
+  flex: none;
+  white-space: nowrap;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap:not([data-expanded="1"]) .laolao-startup-home__recap-title::after {
+  content: "·";
+  margin-left: 10px;
+  color: var(--metre-muted);
+  opacity: 0.65;
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap .laolao-startup-home__recap-body {
+  order: 2;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap:not([data-expanded="1"]) .laolao-startup-home__recap-line {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap:not([data-expanded="1"]) .laolao-startup-home__recap-line:not(:first-child) {
+  display: none;
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap[data-expanded="1"] .laolao-startup-home__recap-body {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -1px;
+  right: -1px;
+  z-index: 12;
+  padding: 11px 14px 12px;
+  border: 1px solid var(--metre-line-strong);
+  border-radius: 6px;
+  background: var(--metre-surface);
+  box-shadow: var(--metre-pop-shadow, 0 10px 30px rgba(0, 0, 0, 0.14));
+  animation: laolao-recap-metre-in 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap[data-expanded="1"] .laolao-startup-home__recap-line {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap[data-expanded="1"] .laolao-startup-home__recap-line:first-child {
+  margin-top: 0;
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap .laolao-startup-home__recap-actions {
+  order: 3;
+  margin-left: auto;
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap .laolao-startup-home__recap-more {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--metre-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease, transform 90ms ease;
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap .laolao-startup-home__recap-more:hover {
+  color: var(--metre-cobalt);
+  border-color: var(--metre-line-strong);
+  background: var(--metre-hover, transparent);
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap .laolao-startup-home__recap-more[aria-expanded="true"] {
+  color: var(--metre-cobalt);
+  border-color: var(--metre-cobalt);
+}
+html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap .laolao-startup-home__recap-more:active,
+html[data-laolao-mode="metre"] .laolao-startup-home__recap-close:active {
+  transform: translateY(0.5px);
+}
 html[data-laolao-mode="metre"] .laolao-startup-home__recap-title,
 html[data-laolao-mode="metre"] .laolao-startup-home__recap[data-short="1"] .laolao-startup-home__recap-line { color: var(--metre-muted); }
-html[data-laolao-mode="metre"] .laolao-startup-home__recap-close { border-color: var(--metre-muted); color: var(--metre-text); }
-html[data-laolao-mode="metre"] .laolao-startup-home__recap-close:hover { border-color: var(--metre-cobalt); color: var(--metre-cobalt); }
+html[data-laolao-mode="metre"] .laolao-startup-home__recap-close {
+  border-color: var(--metre-muted);
+  color: var(--metre-text);
+  border-radius: 5px;
+  transition: color 150ms ease, border-color 150ms ease, background-color 150ms ease, transform 90ms ease;
+}
+html[data-laolao-mode="metre"] .laolao-startup-home__recap-close:hover {
+  border-color: var(--metre-cobalt);
+  color: var(--metre-cobalt);
+  background: var(--metre-hover, transparent);
+}
+@keyframes laolao-recap-metre-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: none; }
+}
 html[data-laolao-startup-ready="1"] .laolao-startup-home__recap,
 html[data-laolao-startup-reveal="1"] .laolao-startup-home__recap { visibility: visible; }
 /* 有回顾卡时，「继续之前的工作」和卡片之间不再空一大段。 */
 .laolao-startup-home__recap + .laolao-startup-home__recent { margin-top: 14px; }
 .laolao-startup-home__recap-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.laolao-startup-home__recap-actions { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.laolao-startup-home__recap-more { display: none; }
 .laolao-startup-home__recap-title { margin: 0; font-size: 12.5px; font-weight: 500; color: var(--muted-strong); }
 .laolao-startup-home__recap-line { margin: 4px 0 0; font-size: 13.5px; line-height: 1.65; overflow-wrap: anywhere; }
 .laolao-startup-home__recap[data-short="1"] .laolao-startup-home__recap-line { color: var(--muted-strong); }
@@ -45,3 +182,19 @@ html[data-laolao-startup-reveal="1"] .laolao-startup-home__recap { visibility: v
 /* 设置弹层「现在看看」里的预览：同一张卡，不受首页的显隐和宽度。 */
 .laolao-recap-preview .laolao-startup-home__recap { width: auto; margin: 10px 0 0; visibility: visible; }
 .laolao-recap-preview:empty { display: none; }
+html[data-laolao-mode="metre"][data-pinkie-reduce-motion] .chat-main > .laolao-startup-home__recap,
+html[data-laolao-mode="metre"][data-pinkie-reduce-motion] .chat-main > .laolao-startup-home__recap[data-expanded="1"] .laolao-startup-home__recap-body,
+html[data-laolao-mode="metre"][data-pinkie-reduce-motion] .chat-main > .laolao-startup-home__recap :is(.laolao-startup-home__recap-more, .laolao-startup-home__recap-close) {
+  animation: none;
+  transition: none;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap,
+  html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap[data-expanded="1"] .laolao-startup-home__recap-body,
+  html[data-laolao-mode="metre"] .chat-main > .laolao-startup-home__recap :is(.laolao-startup-home__recap-more, .laolao-startup-home__recap-close) {
+    animation: none;
+    transition: none;
+    transform: none;
+  }
+}
