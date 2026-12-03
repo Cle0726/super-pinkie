@@ -36,6 +36,7 @@ function makeCore(prefix, options = {}) {
   const {
     body = 'same', chunk = 'index-AAAA.js', hoist = false, leftVersion = '1.0.0',
     main = 'dist/run.js', skipAi = false, emptyAi = false, skipEntry = false, skipDist = false,
+    pkgVersion = '1.0.0', aiVersion = pkgVersion, dependencies,
     manifest,
   } = options;
   const root = path.join(prefix, 'node_modules/openclaw');
@@ -43,14 +44,16 @@ function makeCore(prefix, options = {}) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text);
   };
-  write(path.join(root, 'package.json'), JSON.stringify({ name: 'openclaw', version: '1.0.0', main }));
+  const pkg = { name: 'openclaw', version: pkgVersion, main };
+  if (dependencies !== undefined) pkg.dependencies = dependencies;
+  write(path.join(root, 'package.json'), JSON.stringify(pkg));
   if (!skipEntry) write(path.join(root, 'openclaw.mjs'), 'export {};\n');
   if (!skipDist) {
     write(path.join(root, 'dist/run.js'), body);
     write(path.join(root, 'dist/control-ui/assets', chunk), 'ui');
   }
   if (!skipAi) {
-    write(path.join(root, 'node_modules/@openclaw/ai/package.json'), '{"version":"1.0.0"}');
+    write(path.join(root, 'node_modules/@openclaw/ai/package.json'), JSON.stringify({ version: aiVersion }));
     write(path.join(root, 'node_modules/@openclaw/ai/dist/index.mjs'), emptyAi ? '' : 'ai');
   }
   write(path.join(hoist ? prefix : root, 'node_modules/left/package.json'), JSON.stringify({ version: leftVersion }));
@@ -67,7 +70,7 @@ test('core-manifest.json defaults to cle, keeps openclaw as fallback, and stays 
   assert.equal(manifest.openclaw.version, '2026.7.1-2');
   assert.equal(legacy.node, manifest.node);
   assert.equal(legacy.openclaw, manifest.openclaw.version);
-  assert.match(manifest.cle.version, /^2026\.7\.1-2-c\./);
+  assert.match(manifest.cle.version, /^(?:2026\.7\.1-2-c\.\d+|\d{4}\.\d+\.\d+(?:-c\.\d+)?)$/);
   assert.match(manifest.cle.url, /^https:\/\/github\.com\/Cle0726\/cle-core\/releases\/download\//);
   assert.match(manifest.cle.sha256, /^[0-9a-f]{64}$/);
 });
@@ -516,4 +519,113 @@ test('K4 deferred install/build scripts use C.le. in user-visible messages witho
     /NFSHomeDirectory/,
     'apply-theme.sh skips host launchctl bootstrap when running inside an isolated HOME',
   );
+});
+
+test('installLockedTarball accepts graduated exact coreVersion (e.g. 2027.1.1) and rejects mismatched versions', () => {
+  const realBase = fs.realpathSync(os.tmpdir());
+  const tmp = fs.mkdtempSync(path.join(realBase, 'pinkie-v2027-locked-'));
+  try {
+    const pkgRoot = path.join(tmp, 'src', 'package');
+    fs.mkdirSync(path.join(pkgRoot, 'cle-vendor'), { recursive: true });
+    fs.writeFileSync(path.join(pkgRoot, 'package.json'), JSON.stringify({ name: 'openclaw', version: '2027.1.1' }));
+    fs.writeFileSync(path.join(pkgRoot, 'cle-vendor/openclaw-ai.tgz'), 'ai-bytes');
+    fs.writeFileSync(
+      path.join(pkgRoot, 'npm-shrinkwrap.json'),
+      JSON.stringify({
+        version: '2027.1.1',
+        packages: { '': {}, 'node_modules/@openclaw/ai': { version: '2027.1.1' } },
+      }),
+    );
+    const tgz = path.join(tmp, 'cle-2027.tgz');
+    const tarRes = spawnSync('tar', ['-czf', '../cle-2027.tgz', 'package'], { cwd: path.join(tmp, 'src'), encoding: 'utf8' });
+    assert.equal(tarRes.status, 0, tarRes.stderr);
+
+    const exactTarget = path.join(tmp, 'exact-prefix');
+    let exactCalled = false;
+    installLockedTarball({
+      tarball: tgz,
+      prefixDir: exactTarget,
+      coreVersion: '2027.1.1',
+      registry: 'https://registry.example.test',
+      runNpm: () => { exactCalled = true; },
+    });
+    assert.equal(exactCalled, true, 'exact graduated coreVersion 2027.1.1 must be accepted');
+
+    const suffixedTarget = path.join(tmp, 'suffix-prefix');
+    let suffixCalled = false;
+    installLockedTarball({
+      tarball: tgz,
+      prefixDir: suffixedTarget,
+      coreVersion: '2027.1.1-c.1',
+      registry: 'https://registry.example.test',
+      runNpm: () => { suffixCalled = true; },
+    });
+    assert.equal(suffixCalled, true, 'suffixed coreVersion 2027.1.1-c.1 must also be accepted');
+
+    assert.throws(
+      () => installLockedTarball({
+        tarball: tgz,
+        prefixDir: path.join(tmp, 'bad-prefix'),
+        coreVersion: '2027.1.2',
+        registry: 'https://registry.example.test',
+        runNpm: () => assert.fail('npm must not run on version mismatch'),
+      }),
+      /base version must match/,
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('verify-equivalence --allow-migrated accepts graduated C.le. Core version series (2027.1.1) while keeping strict checks', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-v2027-eq-'));
+  try {
+    const official = makeCore(path.join(tmp, 'official'), {
+      pkgVersion: '2026.7.1-2',
+      dependencies: { '@openclaw/ai': '2026.7.1-2', left: '1.0.0' },
+    });
+    const graduated = makeCore(path.join(tmp, 'graduated'), {
+      body: 'cle-2027-patched',
+      chunk: 'index-2027.js',
+      pkgVersion: '2027.1.1',
+      aiVersion: '2027.1.1',
+      dependencies: { '@openclaw/ai': '2027.1.1', left: '1.0.0' },
+      manifest: validManifest(),
+    });
+    const ok = compareCores(official, graduated, { allowMigrated: true });
+    assert.deepEqual(ok.problems, []);
+    assert.equal(ok.mode, 'k3-migrated');
+
+    // Without allowMigrated, version divergence must still fail strictly.
+    const strict = compareCores(official, graduated, { allowMigrated: false });
+    assert.match(strict.problems.join('\n'), /package\.json: changed version/);
+    assert.match(strict.problems.join('\n'), /dependency node_modules\/openclaw/);
+
+    // Mismatched @openclaw/ai version (not matching havePkg.version) must fail.
+    const badAi = makeCore(path.join(tmp, 'bad-ai'), {
+      body: 'cle-2027-patched',
+      pkgVersion: '2027.1.1',
+      aiVersion: '9.9.9',
+      dependencies: { '@openclaw/ai': '9.9.9', left: '1.0.0' },
+      manifest: validManifest(),
+    });
+    const badAiRes = compareCores(official, badAi, { allowMigrated: true });
+    assert.match(badAiRes.problems.join('\n'), /@openclaw\/ai/);
+    assert.match(badAiRes.problems.join('\n'), /package\.json: changed dependencies/);
+
+    // Third-party dependency drift must still fail.
+    const badDep = makeCore(path.join(tmp, 'bad-dep'), {
+      body: 'cle-2027-patched',
+      pkgVersion: '2027.1.1',
+      aiVersion: '2027.1.1',
+      leftVersion: '2.0.0',
+      dependencies: { '@openclaw/ai': '2027.1.1', left: '2.0.0' },
+      manifest: validManifest(),
+    });
+    const badDepRes = compareCores(official, badDep, { allowMigrated: true });
+    assert.match(badDepRes.problems.join('\n'), /dependency .*node_modules\/left/);
+    assert.match(badDepRes.problems.join('\n'), /package\.json: changed dependencies/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });
