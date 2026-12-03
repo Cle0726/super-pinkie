@@ -115,6 +115,78 @@ function visitEntry(entry, currentDir, currentRel, state) {
   }
 }
 
+// K7-1f：只扫技能目录，上限按「要装的技能目录」算，不算仓库根的无关文件。
+// 技能目录 = 含 SKILL.md 的目录；它们之外的兄弟文件不计入清单，也不计入文件数/大小上限。
+export function scanSkillsOnly(rootDir) {
+  const root = path.resolve(rootDir);
+  let rootStat;
+  try {
+    rootStat = fs.statSync(root);
+  } catch {
+    throw new Error(`目录不存在或无法读取：${rootDir}`);
+  }
+  if (!rootStat.isDirectory()) throw new Error(`不是目录：${rootDir}`);
+
+  // 一个技能目录里再套一个小技能目录时，外层那次扫描已经把内层连同其 SKILL.md 一起算进去了；
+  // 只扫最外层，避免同名条目和文件路径重复出现两次。
+  const allDirs = collectSkillDirs(root);
+  const skillDirs = allDirs.filter(dir => !allDirs.some(other => other !== dir && (other === '.' || dir.startsWith(`${other}/`))));
+  const files = [];
+  const skills = [];
+  const warnings = [];
+  let totalBytes = 0;
+  for (const dir of skillDirs) {
+    // 每个技能目录单独扫；它自己超限时把「仓库」换成「技能」，免得用户以为整个仓库太大。
+    let scanned;
+    try {
+      scanned = scanRepo(path.join(root, ...dir.split('/').filter(Boolean)));
+    } catch (error) {
+      const message = String(error?.message || '');
+      if (/仓库太大/.test(message)) throw new Error(message.replace('仓库太大', '技能太大'));
+      if (/仓库文件太多/.test(message)) throw new Error(message.replace('仓库文件太多', '技能文件太多'));
+      throw error;
+    }
+    for (const file of scanned.files) {
+      const rel = dir === '.' ? file.path : `${dir}/${file.path}`;
+      files.push({...file, path: rel});
+      totalBytes += file.size;
+    }
+    for (const skill of scanned.skills) {
+      skills.push(dir === '.' ? skill : {...skill, dir: skill.dir === '.' ? dir : `${dir}/${skill.dir}`});
+    }
+    warnings.push(...scanned.warnings);
+  }
+  if (files.length > MAX_FILES) throw new Error(`技能文件太多：超过 ${MAX_FILES} 个文件（上限 ${MAX_FILES}）`);
+  if (totalBytes > MAX_TOTAL_BYTES) throw new Error(`技能太大：总大小超过 50 MB（上限 ${MAX_TOTAL_BYTES} 字节）`);
+  const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+  const byDir = (a, b) => (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0);
+  files.sort(byPath);
+  skills.sort(byDir);
+  return {files, skills, warnings};
+}
+
+// 含 SKILL.md 的目录（相对根，正斜杠；根目录记为 '.'）。跳过 .git 与符号链接。
+function collectSkillDirs(root) {
+  const found = [];
+  const stack = [[root, '']];
+  while (stack.length) {
+    const [dir, rel] = stack.pop();
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, {withFileTypes: true});
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (entry.name === '.git' || entry.isSymbolicLink()) continue;
+      const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) stack.push([path.join(dir, entry.name), childRel]);
+      else if (entry.name === 'SKILL.md') found.push(rel || '.');
+    }
+  }
+  return [...new Set(found)].sort();
+}
+
 export function scanRepo(rootDir) {
   const root = path.resolve(rootDir);
   let rootStat;

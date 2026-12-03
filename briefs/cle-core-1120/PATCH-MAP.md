@@ -23,13 +23,16 @@
 
 ## 补丁对照（K0-4）
 
-以 `git ls-files 'patch/apply-*.mjs' 'patch/reapply-*.mjs'` 为准：34 个 `apply`（含调度器 `apply-all.mjs`）和 1 个 `reapply`，共 35 个文件。其中 34 个是具体补丁入口；`apply-all.mjs` 是碧琪自己的调度/核查工具，没有单独的上游落点。聊天渠道适配器另在 `services/messaging-connect` / `services/wechat-connect`；本表的覆盖数不把它们混进 `patch/`。
+以 `git ls-files 'patch/apply-*.mjs' 'patch/reapply-*.mjs'` 为准：**36 个 `apply`（含调度器 `apply-all.mjs`）和 1 个 `reapply`，共 37 个文件**。其中 35 个是具体补丁入口；`apply-all.mjs` 是碧琪自己的调度/核查工具，没有单独的上游落点。聊天渠道适配器另在 `services/messaging-connect` / `services/wechat-connect`；本表的覆盖数不把它们混进 `patch/`。
+
+> **11-20 基线说明与后续补登（K0-4 补登，12-01）**：11-20 首版按当时仓内 34 个 `apply`（含调度器）+ 1 个 `reapply`，共 35 个文件编目。此后新增 `apply-brand-text.mjs`（2026-11-24，`dd20fab7`）与 `apply-noop-write-continue.mjs`（2026-11-27，`aa9c0016`）两个补丁，二者均已搬进 `cle-core`（源码提交 `faa5d1d1`/`cdc2cbd1`、`53c72a9f`/`4106ee36`，`pinkie-patches.json` 各带 `sha256` 与测试位置）。本次把两者补进下表，覆盖数由 35 更新为 **37（36 `apply` + 1 `reapply`）**，与仓内实际文件逐一核对对齐；下表行数与 `git ls-files` 结果一致。
 
 源码定位来自 OpenClaw `v2026.7.1-2`（`0790d9f593ad30c940ed93b5872a8cf6d6f3cf8c`）。行号相对此版本的**上游仓库根目录**；标「行为落点」的是从该版本的压缩产物追到未压缩组件/函数，不把 Pinkie 新增符号说成上游已有代码。**易**为单点规则；**中**为同一管线多个点；**难**为跨层、状态或权限边界，需要专项测试。此处未执行补丁、未改变权限。
 
 | 碧琪补丁 | 改什么 | 上游源码落点 / 核对情况 | 难度 |
 |---|---|---|---|
 | `apply-all.mjs` | 测试时按安装顺序执行并检查补丁产物 | 碧琪自有调度器 `patch/apply-all.mjs`，来源 `installer/macos/apply-theme.sh`；没有内核改动。 | 不适用 |
+| `apply-brand-text.mjs` | 控制台里用户看得到的文字不再出现上游名，统一改为 `C.le.`（品牌位、登录页、面包屑、提示与错误、斜杠命令说明、通知标题）；技术名、配置键、命令、文件名与给模型看的内部提示不动 | 行为落点：`ui/src/lib/brand.ts`（`BRAND_NAME`、`brandText` 只替换独立词，保留 `OpenClawKit` 等标识符）、`ui/src/i18n/lib/translate.ts`（`t()` 取值时换名，生成的语言包不动）；另改 `ui/src/components/{app-sidebar,app-topbar,login-gate,dashboard-header}.ts`、`ui/src/lib/workboard/index.ts`、`ui/src/app/overlays.ts`、`ui/src/pages/config/quick.ts`、`ui/src/pages/chat/{components/chat-composer,realtime-talk-shared}.ts`、`ui/src/lib/chat/commands.ts`、`ui/public/sw.js`。新增于 2026-11-24（`dd20fab7`），已搬进 `cle-core`（`faa5d1d1`/`cdc2cbd1`，`pinkie-patches.json` sha256 `bd550d11…`），测试 `ui/src/lib/brand.test.ts > C.le. brand text`。 | 中 |
 | `apply-chat-linebreaks.mjs` | 单换行和中文标点旁的加粗呈现 | `ui/src/components/markdown.ts:938,1342` 的 `md`、`toSanitizedMarkdownHtml`；MarkdownIt 的 `breaks` 与渲染规则。 | 中 |
 | `apply-chat-math.mjs` | 保留 TeX 给碧琪渲染层 | `ui/src/components/markdown.ts:938,1081,1342` 的 MarkdownIt 初始化、规则注册和渲染入口。移植报告的「需人工」针对 **2026.10**，不等同于这个基准的解析器。 | 中 |
 | `apply-chat-timeline.mjs` | 把用户轮次、过程与工具结果组成有顺序的时间线 | 行为落点：`ui/src/pages/chat/chat-thread.ts:235,861`（`groupMessages` / `buildChatItems`）；`chat-gateway.ts:155` 流式事件；`chat-history.ts:777` 历史读取；`components/chat-message.ts:674` 渲染。 | 难 |
@@ -47,6 +50,7 @@
 | `apply-loopback-model-reliability.mjs` | 避免本地中继与 SDK 重复重试 | `packages/ai/src/providers/openai-completions.ts:141,174-182`（`streamOpenAICompletions` 和请求选项）。 | 易 |
 | `apply-material-preview-csp.mjs` | 支持桌面壳中的本地讲义预览 | `src/gateway/control-ui-csp.ts:38`（`buildControlUiCspHeader`）；迁移要验证其他 CSP 策略不变。 | 中 |
 | `apply-metre-lock.mjs` | Metre 的服务端锁定兜底 | `src/gateway/server-methods.ts:722`（`handleGatewayRequest` 授权边界）；锁的业务逻辑仍是碧琪自己的。 | 难 |
+| `apply-noop-write-continue.mjs` | write / edit 的三处 no-op 结果去掉 `terminate: true`，整批工具结果全为 no-op 时 agent 循环照常发下一次模型请求，不再留下无最终文字的 `toolUse` 空回复；「No changes made …」提示原样保留 | `src/agents/sessions/tools/edit.ts`（all-no-op 与 `EditNoChangeError` 分支返回不带 `terminate` 的 `textResult`）、`src/agents/sessions/tools/write.ts`（相同内容预检返回不带 `terminate` 的 `textResult`）；循环判定在 `packages/agent-core` 的 `shouldTerminateToolBatch`。新增于 2026-11-27（`aa9c0016`），已搬进 `cle-core`（`53c72a9f`/`4106ee36`，`pinkie-patches.json` sha256 `cf7ba164…`），测试 `src/agents/sessions/tools/{edit,write}.test.ts > C.le. noop write continue`；内核去掉这三处 `terminate` 后本补丁即可退役。 | 易 |
 | `apply-optimistic-user-reconcile.mjs` | 按发送标识对账，避免乐观回显重复或吞字 | 行为落点：`ui/src/pages/chat/chat-history.ts:777`（`loadChatHistory`）、`chat-send.ts:339`（`appendUserChatMessage`）、`chat-thread.ts:861`（`buildChatItems`）。碧琪的实现依赖时间线补丁。 | 难 |
 | `apply-overflow-compaction-events.mjs` | 回传运行中溢出压缩的开始/结果 | `src/agents/embedded-agent-runner/run.ts:624,2787`（`runEmbeddedAgent` 溢出重试分支）；事件发布由 `src/infra/agent-events.ts` 提供。 | 中 |
 | `apply-pinkie-managed-skills.mjs` | App 的打包技能参与上游搜寻 | `src/skills/loading/workspace.ts:885,1170`（`loadSkillEntries` 合并附加目录）。 | 中 |
