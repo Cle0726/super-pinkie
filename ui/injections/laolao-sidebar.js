@@ -1976,7 +1976,7 @@
   function hideSidebarTooltip(){sidebarTooltip?.remove();sidebarTooltip=null;sidebarTooltipAnchor=null;}
   function showSidebarTooltip(target){
     const anchor=target?.closest?.('.sidebar [data-pinkie-tooltip], .sidebar [title]');
-    if(!anchor || anchor===sidebarTooltipAnchor)return;
+    if(!anchor || anchor===sidebarTooltipAnchor)return; if(anchor.getAttribute('aria-expanded')==='true'){hideSidebarTooltip();return;}
     const text=anchor.dataset.pinkieTooltip||anchor.getAttribute('title');
     if(!text)return;
     if(anchor.hasAttribute('title')){anchor.dataset.pinkieTooltip=text;anchor.removeAttribute('title');}
@@ -1998,7 +1998,7 @@
   document.addEventListener('pointerout',event=>{if(sidebarTooltipAnchor&&!sidebarTooltipAnchor.contains(event.relatedTarget))hideSidebarTooltip();});
   document.addEventListener('focusout',event=>{if(sidebarTooltipAnchor&&!sidebarTooltipAnchor.contains(event.relatedTarget))hideSidebarTooltip();});
   window.addEventListener('resize',hideSidebarTooltip,{passive:true});
-  document.addEventListener('scroll',hideSidebarTooltip,true);
+  document.addEventListener('scroll',hideSidebarTooltip,true); document.addEventListener('pointerdown',hideSidebarTooltip,true);
   function ensureConnectionStatus() {
     const footer=document.querySelector('.sidebar-footer-bar');
     const dot=footer?.querySelector('.sidebar-status__dot');

@@ -597,7 +597,7 @@ html[data-pinkie-night] .laolao-learning-packs__tag.is-new { background: rgba(23
   border-radius: 24px;
   background: rgba(255, 249, 253, .94);
   box-shadow: 0 26px 80px rgba(56, 27, 66, .28);
-  backdrop-filter: blur(22px) saturate(1.1);
+  -webkit-backdrop-filter: blur(22px) saturate(1.1); backdrop-filter: blur(22px) saturate(1.1);
   transform: translateX(calc(100% + 28px));
   opacity: 0;
   pointer-events: none;
@@ -796,7 +796,7 @@ html[data-pinkie-night] .laolao-learning-packs__tag.is-new { background: rgba(23
 .laolao-learning-notes__status { min-height: 18px; padding: 3px 15px 5px; }
 .laolao-learning-notes__list { overflow: visible; min-height: 100px; padding: 7px 14px 20px; }
 .laolao-learning-note-group { margin: 0 0 9px; }
-.laolao-learning-note-group > summary { position: sticky; top: 0; z-index: 1; padding: 8px 9px; border: 1px solid rgba(203, 127, 169, .14); border-radius: 10px; color: #79546d; background: rgba(255, 240, 248, .9); font-size: 11px; font-weight: 720; cursor: pointer; list-style: none; backdrop-filter: blur(8px); }
+.laolao-learning-note-group > summary { position: sticky; top: 0; z-index: 1; padding: 8px 9px; border: 1px solid rgba(203, 127, 169, .14); border-radius: 10px; color: #79546d; background: rgba(255, 240, 248, .9); font-size: 11px; font-weight: 720; cursor: pointer; list-style: none; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .laolao-learning-note-group > summary::-webkit-details-marker { display: none; }
 .laolao-learning-note-group > summary::before { content: "›"; display: inline-block; margin-right: 7px; color: #b04b80; transform: rotate(0); transition: transform .15s ease; }
 .laolao-learning-note-group[open] > summary::before { transform: rotate(90deg); }
