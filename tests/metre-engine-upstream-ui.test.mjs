@@ -93,7 +93,7 @@ test('in a browser: engines that can switch offer Pinkie\'s models, the Pinkie r
     assert.notEqual(rules[0], rules[1], `separator ${rules[0]} vs head rule ${rules[1]}`);
     await upstream().click();
     await tab.waitForFunction(() => document.querySelector('.pk-eng-menu__sub')?.textContent === 'Claude Code · 本机网关 用哪个模型');
-    assert.deepEqual(await tab.locator('.pk-eng-menu__item .pk-eng-menu__note').first().textContent(), 'pinkie/gw/top · 默认');
+    assert.deepEqual(await tab.locator('.pk-eng-menu__item .pk-eng-menu__note').first().textContent(), 'Top · 默认', 'W13: the note shows the readable model name, not the raw provider/slug');
     assert.equal(await tab.evaluate(() => window.calls.some(([m]) => m === 'pinkie.engines.choose')), false, 'opening the list does not switch yet');
 
     // 「本机网关」那一行：反过来「改回我自己的账号」。
