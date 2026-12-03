@@ -87,7 +87,8 @@ test(`Metre attachment cards: one per row in a narrow window, unchanged when wid
 });
 
 // T3#5：原生「复制为 Markdown」包在 openclaw-tooltip 里，碧琪按键行在的时候 Metre 下要藏掉（改前两个复制键并排）。
-const copyPage = (mode) => `<!doctype html><html${mode ? ` data-laolao-mode="${mode}"` : ''}><head><style>${NATIVE}\n${read('laolao-message-actions.css')}\n${read('laolao-metre-display.css')}</style></head><body>
+// 只加载 laolao-metre-display.css 本身以验证它只作用于 Metre、不波及其他模式（通用规则在 laolao-message-actions.css 另测）。
+const copyPage = (mode) => `<!doctype html><html${mode ? ` data-laolao-mode="${mode}"` : ''}><head><style>${NATIVE}\n${read('laolao-metre-display.css')}</style></head><body>
 <div class="chat-thread"><div class="chat-group assistant"><div class="chat-group-messages"><div class="chat-group-footer"><div class="chat-group-footer-actions">
 <openclaw-tooltip style="display:contents"><button class="btn btn--xs chat-copy-btn" id="native">复制为 Markdown</button></openclaw-tooltip>
 <div class="pinkie-msg-row pinkie-msg-row--assistant"><button class="pinkie-msg-btn" id="ours">复制</button></div>

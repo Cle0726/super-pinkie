@@ -6,8 +6,9 @@ import {execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {getActiveMetreLock} from './metre-lock.mjs';
-import {scanRepo} from './skill-repo-scan.mjs';
+import {scanRepo, scanSkillsOnly} from './skill-repo-scan.mjs';
 import {convertSkill} from './skill-convert.mjs';
+import {detectMcpServers} from './mcp-detect.mjs';
 
 const exec = promisify(execFile);
 const digest = value => createHash('sha256').update(String(value)).digest('hex');
@@ -434,26 +435,79 @@ function skillSubdir(tempDir, subdir) {
   return target;
 }
 
-async function fetchSkillRepo(url, tempDir, allowLocalRepo, branch, options = {}) {
+// K7-1f：大仓库只取要装的技能目录。克隆用 --filter=blob:none --sparse，
+// 先只检出 SKILL.md 找到技能目录，再只检出这些目录，仓库根的无关文件既不下载也不计入上限。
+// 地址带 /tree/<分支>/<子目录> 时只取那个子目录。
+const SKILL_GLOB = '/**/SKILL.md';
+const CLONE_TIMEOUT = 180_000;
+
+// 本地仓库没有 sparse checkout 可依，按「子目录」或「整个仓库」复制即可。
+function copyLocalRepo(source, tempDir, subdir) {
+  const from = subdir ? path.join(source, ...subdir.split('/').filter(Boolean)) : source;
+  if (!fs.existsSync(from) || !fs.statSync(from).isDirectory()) throw new Error('本地仓库目录不存在。');
+  fs.cpSync(from, tempDir, {recursive: true});
+}
+
+async function git(args, options) {
+  if (options.git) return options.git(args);
+  return exec('git', args, {timeout: CLONE_TIMEOUT, maxBuffer: 4 * 1024 * 1024});
+}
+
+// 稀疏检出：先拿 SKILL.md 定位技能目录，再只检出这些目录。
+// 目录名来自仓库，一律加前导 / 当 pathspec 传，避免形如 `--upload-pack=…` 的目录名被 git 当成选项。
+// 根目录技能（dir === '.'）必须用 `/**`：--no-cone 下 `/` 匹配不到任何文件，会把已经检出的 SKILL.md 清空。
+const asPattern = dir => (dir === '.' ? '/**' : `/${String(dir).replace(/^\/+/, '')}/**`);
+async function sparseCheckout(tempDir, skillDirs, options) {
+  const set = skillDirs.length ? skillDirs.map(asPattern) : ['/**'];
+  await git(['-C', tempDir, 'sparse-checkout', 'set', '--no-cone', ...set], options);
+}
+
+async function fetchSkillRepo(url, tempDir, allowLocalRepo, branch, subdir, options = {}) {
   let parsed;
   try { parsed = new URL(url); } catch { throw new Error('技能仓库地址无效。'); }
   if (parsed.protocol === 'file:') {
     if (!allowLocalRepo) throw new Error('技能仓库地址请用 https://github.com/<所有者>/<仓库> 格式。');
     let source = '';
     try { source = fileURLToPath(parsed); } catch { source = decodeURIComponent(parsed.pathname); }
-    if (!source || !fs.existsSync(source) || !fs.statSync(source).isDirectory()) throw new Error('本地仓库目录不存在。');
-    fs.cpSync(source, tempDir, {recursive: true});
+    copyLocalRepo(source, tempDir, subdir);
     return;
   }
   if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com') throw new Error('技能仓库地址请用 https://github.com/<所有者>/<仓库> 格式。');
-  const args = ['clone', '--depth', '1'];
+  const args = ['clone', '--depth', '1', '--filter=blob:none', '--sparse'];
   if (branch) args.push('--branch', branch);
   const origin = `https://github.com/${parsed.pathname.split('/').filter(Boolean).slice(0, 2).join('/')}`;
   args.push(origin, tempDir);
+  // 只有「下载仓库」这一步失败才说下载失败；之后的稀疏检出失败原样抛出，
+  // 否则会把 git 的真实报错伪装成网络问题，排查时看不出真正原因。
   try {
     if (options.clone) await options.clone(args);
-    else await exec('git', args, {timeout: 60_000, maxBuffer: 2 * 1024 * 1024});
+    else await exec('git', args, {timeout: CLONE_TIMEOUT, maxBuffer: 4 * 1024 * 1024});
   } catch { throw new Error('仓库下载失败，请检查地址和网络后重试。'); }
+  // 稀疏检出：注入 clone 时也要跑，否则测试等于没覆盖真实流程。
+  const scope = subdir || '';
+  await git(['-C', tempDir, 'sparse-checkout', 'set', '--no-cone', scope ? `/${scope}/**` : SKILL_GLOB], options);
+  const root = skillSubdir(tempDir, scope);
+  const dirs = subdir ? [] : skillDirectories(root);
+  if (dirs.length) await sparseCheckout(tempDir, dirs, options);
+}
+
+// 找出所有含 SKILL.md 的目录（相对根，正斜杠；根目录记为 '.'）。
+function skillDirectories(root) {
+  const found = [];
+  const stack = [[root, '']];
+  while (stack.length) {
+    const [dir, rel] = stack.pop();
+    let entries;
+    try { entries = fs.readdirSync(dir, {withFileTypes: true}); } catch { continue; }
+    for (const entry of entries) {
+      if (entry.name === '.git') continue;
+      if (entry.isSymbolicLink()) continue;
+      const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) stack.push([path.join(dir, entry.name), childRel]);
+      else if (entry.name === 'SKILL.md') found.push(rel || '.');
+    }
+  }
+  return [...new Set(found)];
 }
 
 export function registerRichRuntime(api, options = {}) {
@@ -524,14 +578,28 @@ export function registerRichRuntime(api, options = {}) {
   }});
 
   method('pinkie.connectors.list', 'operator.admin', () => ({catalog: CONNECTOR_CATALOG, servers: Object.entries(config()?.mcp?.servers || {}).map(([name, cfg]) => publicConnector(name, cfg))}));
-  method('pinkie.connectors.save', 'operator.admin', async params => {
-    if (!NAME.test(String(params.name || ''))) throw new Error('名称请用 1–64 个字母、数字、短横线或下划线。');
-    const result = await api.runtime.config.mutateConfigFile({base: 'source', afterWrite: {mode: 'auto'}, mutate(draft) {
+  // K7-2f：连接器保存只有这一份实现，网关方法与技能安装确认都走它。
+  // K7-2g：一批里任何一项不合格就整批报错，先全部算好再一起写，不存半截。
+  const prepareConnectors = (list, servers = {}, replace = false) => {
+    const prepared = [];
+    for (const {name, config} of list) {
+      if (!NAME.test(String(name || ''))) throw new Error('名称请用 1–64 个字母、数字、短横线或下划线。');
+      if (prepared.some(item => item.name === name)) throw new Error(`同一次重复选了连接器「${name}」。`);
+      const old = servers[name];
+      if (old && !replace) throw new Error('同名连接器已经存在，请编辑它或换一个名称。');
+      prepared.push({name, server: resolveConnectorLaunch(connectorConfig(config, old), options.connectorLaunchOptions)});
+    }
+    return prepared;
+  };
+  const saveConnectors = async (list, replace = false) => {
+    return api.runtime.config.mutateConfigFile({base: 'source', afterWrite: {mode: 'auto'}, mutate(draft) {
+      const prepared = prepareConnectors(list, draft.mcp?.servers, replace);
       draft.mcp ||= {}; draft.mcp.servers ||= {};
-      const old = draft.mcp.servers[params.name];
-      if (old && !params.replace) throw new Error('同名连接器已经存在，请编辑它或换一个名称。');
-      draft.mcp.servers[params.name] = resolveConnectorLaunch(connectorConfig(params.config, old), options.connectorLaunchOptions);
+      for (const {name, server} of prepared) draft.mcp.servers[name] = server;
     }});
+  };
+  method('pinkie.connectors.save', 'operator.admin', async params => {
+    const result = await saveConnectors([{name: params.name, config: params.config}], params.replace);
     return {ok: true, followUp: result.followUp, message: '已保存。新对话会使用这项连接。'};
   });
   method('pinkie.connectors.toggle', 'operator.admin', async params => {
@@ -586,26 +654,30 @@ export function registerRichRuntime(api, options = {}) {
     fs.mkdirSync(tempRoot, {recursive: true});
     const tempDir = fs.mkdtempSync(path.join(tempRoot, 'repo-'));
     try {
-      await fetchSkillRepo(url, tempDir, options.allowLocalRepo, branch, options);
-      const root = skillSubdir(tempDir, match?.[4] || '');
-      const scanned = scanRepo(root);
+      const subdir = match?.[4] || '';
+      await fetchSkillRepo(url, tempDir, options.allowLocalRepo, branch, subdir, options);
+      const root = skillSubdir(tempDir, subdir);
+      const scanned = scanSkillsOnly(root);
       const skills = scanned.skills.map(skill => {
-        const text = fs.readFileSync(path.join(root, skill.skillMdPath), 'utf8');
+        // scanSkillsOnly 的 skillMdPath 相对技能目录，读文件时要拼上 dir。
+        const file = skill.dir === '.' ? skill.skillMdPath : `${skill.dir}/${skill.skillMdPath}`;
+        const text = fs.readFileSync(path.join(root, file), 'utf8');
         const fallback = path.posix.basename(path.posix.dirname(skill.skillMdPath));
         const converted = convertSkill(text, skill.dir === '.' ? fallback : path.posix.basename(skill.dir));
         return {...converted, dir: skill.dir, skillMdPath: skill.skillMdPath};
       });
+      const detected = detectMcpServers(root);
       const token = randomUUID();
       const timer = setTimeout(() => clearSkillSession(token), SKILL_INSTALL_TTL);
       timer.unref?.();
-      skillInstallSessions.set(token, {tempDir, skills, createdAt: Date.now(), timer});
-      return {token, files: scanned.files, skills, warnings: scanned.warnings};
+      skillInstallSessions.set(token, {tempDir, skills, mcp: detected.servers, createdAt: Date.now(), timer});
+      return {token, files: scanned.files, skills, mcp: detected.servers, warnings: scanned.warnings, mcpWarnings: detected.warnings};
     } catch (error) {
       try { fs.rmSync(tempDir, {recursive: true, force: true}); } catch {}
       throw error;
     }
   });
-  method('pinkie.skills.installConfirm', 'operator.admin', params => {
+  method('pinkie.skills.installConfirm', 'operator.admin', async params => {
     const token = String(params.token || '');
     const session = skillInstallSessions.get(token);
     if (!session) throw new Error('预览已过期或没有找到，请重新预览。');
@@ -620,18 +692,43 @@ export function registerRichRuntime(api, options = {}) {
     if (!destinations.length) throw new Error('没有找到选中的技能，请重新预览。');
     const skillsRoot = path.join(stateDir, 'skills');
     fs.mkdirSync(skillsRoot, {recursive: true});
-    const installed = [];
+    // K7-2g：技能和 MCP 都先校验完再写盘；写到一半出错就撤掉本次写的技能，不留半截。
     for (const skill of destinations) {
-      const target = path.join(skillsRoot, skill.name);
-      if (fs.existsSync(target)) throw new Error(`本机已经装有技能「${skill.name}」，没有覆盖。`);
-      const source = skillSubdir(session.tempDir, skill.dir === '.' ? '' : skill.dir);
-      assertNoSymlinks(source);
-      fs.cpSync(source, target, {recursive: true, dereference: false, filter: entry => !fs.lstatSync(entry).isSymbolicLink()});
-      fs.writeFileSync(path.join(target, 'SKILL.md'), skill.text, 'utf8');
-      installed.push(skill.name);
+      if (fs.existsSync(path.join(skillsRoot, skill.name))) throw new Error(`本机已经装有技能「${skill.name}」，没有覆盖。`);
     }
+    const mcpSelected = [];
+    if (params.mcp !== undefined) {
+      if (!Array.isArray(params.mcp)) throw new Error('要安装的 MCP 服务格式无效。');
+      for (const name of params.mcp) {
+        const server = (session.mcp || []).find(item => item.name === name);
+        if (!server) throw new Error(`没有找到预览中的 MCP 服务「${name}」，请重新预览。`);
+        mcpSelected.push({name: server.name, config: server.config});
+      }
+      prepareConnectors(mcpSelected, config()?.mcp?.servers);
+    }
+    const installed = [];
+    const written = [];
+    try {
+      for (const skill of destinations) {
+        const target = path.join(skillsRoot, skill.name);
+        if (fs.existsSync(target)) throw new Error(`本机已经装有技能「${skill.name}」，没有覆盖。`);
+        const source = skillSubdir(session.tempDir, skill.dir === '.' ? '' : skill.dir);
+        assertNoSymlinks(source);
+        written.push(target);
+        fs.cpSync(source, target, {recursive: true, dereference: false, filter: entry => !fs.lstatSync(entry).isSymbolicLink()});
+        fs.writeFileSync(path.join(target, 'SKILL.md'), skill.text, 'utf8');
+        installed.push(skill.name);
+      }
+      if (mcpSelected.length) await saveConnectors(mcpSelected);
+    } catch (error) {
+      for (const target of written) {
+        try { fs.rmSync(target, {recursive: true, force: true}); } catch {}
+      }
+      throw error;
+    }
+    const mcpInstalled = mcpSelected.map(item => item.name);
     clearSkillSession(token);
-    return {ok: true, installed};
+    return {ok: true, installed, ...(params.mcp !== undefined ? {mcpInstalled} : {})};
   });
   method('pinkie.skills.installCancel', 'operator.admin', params => {
     if (!clearSkillSession(String(params.token || ''))) throw new Error('预览已过期或没有找到，无需取消。');
