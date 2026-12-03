@@ -275,12 +275,12 @@
     if (!run.startedAt && state === "done") return;
     resolveKey();
     stopThinking();
+    // A typewriter that finished while the model kept streaming is only holding; settle it now or the label stays 正在思考.
+    if (run.key) for (const [id, t] of typing) if (id.startsWith(run.key + "#") && typedLength(t, performance.now()) >= t.to) typing.delete(id);
     if (run.key) run.migrate = {from: run.key, session: sessionKey(), until: Date.now() + 20000};
     if (state === "oops" && run.key) run.oops.set(run.key, Date.now());
     publishRunState(run.session, false);
-    run.state = state;
-    run.doneKey = run.key;
-    run.doneAt = Date.now();
+    run.state = state; run.doneKey = run.key; run.doneAt = Date.now();
     run.startedAt = 0;
     schedule();
     if (run.key && store[run.key]) rerender();

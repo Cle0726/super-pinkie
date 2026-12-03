@@ -118,19 +118,19 @@
 }
 
 /* 暗色模式微调 */
-html[data-theme-mode="dark"] .chat-activity-group__body {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .chat-activity-group__body {
   border-left-color: rgba(230, 120, 170, 0.3);
 }
-html[data-theme-mode="dark"] .chat-activity-group__body .chat-tool-msg-summary:hover {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .chat-activity-group__body .chat-tool-msg-summary:hover {
   background: rgba(230, 120, 170, 0.12);
 }
-html[data-theme-mode="dark"] .chat-tool-msg-summary.laolao-tool-active {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .chat-tool-msg-summary.laolao-tool-active {
   background: rgba(230, 120, 170, 0.16) !important;
 }
-html[data-theme-mode="dark"] .laolao-tool-stream-footer {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .laolao-tool-stream-footer {
   background: rgba(255, 255, 255, 0.1);
 }
-html[data-theme-mode="dark"] .laolao-tool-stream-footer--live {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .laolao-tool-stream-footer--live {
   background: rgba(230, 120, 170, 0.18);
   color: #eb9ec2;
 }
@@ -229,13 +229,13 @@ html[data-theme-mode="dark"] .laolao-tool-stream-footer--live {
   padding-left: 10px;
   border-left: 1px solid rgba(217, 80, 141, 0.2);
 }
-html[data-theme-mode="dark"] .chat-group--timeline-tools .chat-tool-msg-summary:hover,
-html[data-theme-mode="dark"] .chat-group--timeline-tools .chat-tool-msg-summary:focus-visible,
-html[data-theme-mode="dark"] .chat-timeline-overflow > summary:hover {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .chat-group--timeline-tools .chat-tool-msg-summary:hover,
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .chat-group--timeline-tools .chat-tool-msg-summary:focus-visible,
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .chat-timeline-overflow > summary:hover {
   background: rgba(230, 120, 170, 0.14) !important;
 }
-html[data-theme-mode="dark"] .chat-group--timeline-tools .chat-tool-msg-body,
-html[data-theme-mode="dark"] .chat-timeline-overflow__body {
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .chat-group--timeline-tools .chat-tool-msg-body,
+html:is([data-pinkie-night], [data-theme-mode="dark"]) .chat-timeline-overflow__body {
   border-left-color: rgba(230, 120, 170, 0.3) !important;
 }
 

@@ -1,5 +1,7 @@
 # K5 · Mac 实测证据摘要
 
+> **最新：`c.5`（`b2ac1dbc`，2026-12-02，[mk16-evidence]）见第 11 节**；下文第 1–5 节为 `c.3`（2026-11-27）原样记录，第 6–10 节为 `c.4`（`#785`，2026-12-01）原样记录，均未删改。
+
 原始证据（构建/安装/回退日志、快照原文、隔离脚本，共约 788KB）留在本机 `K5-mac-evidence/`，不进仓库。本文件只摘关键数据，结论见 `K5-mac.md`。
 
 时间线（2026-11-27，-08:00）：openclaw 包构建 08:16 → cle 包构建 08:20 → 备份 08:44 → 安装 08:56 → 回退 09:01 → 拷证据 09:06。隔离根 `/private/tmp/pk-k5-20261127T160257Z`（已清理）。
@@ -107,3 +109,65 @@ plist.ai.openclaw.gateway=0
 
 - **K5-1 Mac 升级 / 回退通过**：真实 `v2.5.54` → 真实 `c.4` → 回退 `v2.5.54`，6 类用户数据与网关读出三阶段一致；`core=cle` 放行规则首次实测生效。
 - 仅 K5 第 1 步；未发版、未打 tag、未推更新；K5 第 2、3 步与 K6 等用户点头；真机 launchd、Windows 未测。
+
+---
+
+# 2026-12-02 · `cle-core-v2026.7.1-2-c.5`（`b2ac1dbc`）实测证据摘要（[mk16-evidence]）
+
+上文 2026-11-27 的 `c.3`（§1–§5）与 2026-12-01 的 `c.4`（§6–§10）记录原样保留。本节追加 MK16 在**真实正式版 `v2.5.54` ↔ 真实 `c.5` 新包（`b2ac1dbc`）**上的 K5-1 Mac 隔离升级/回退实测。脱敏证据 `/Users/Admin/pinkie-mac/reports/mk16-c5-evidence/`，隔离根 `/private/tmp/pk-k5-mk16-c5`（已清理，释放约 5.5 GB），时间 2026-12-01 22:40–22:45 -08:00。
+
+## 11. 包身份与过程（`build-info-compare.txt` / `report.md` / `summary.json` / `results.tsv` 原文）
+
+| 项 | 旧包 | 新包 |
+|---|---|---|
+| 来源 | GitHub Release 正式版 `v2.5.54`（zip sha256 `b207107d882a13bd6d035124ab2e2c7bb5570ef60dbee8cfbd5c38204dff9685`，`codesign --verify --deep --strict` 通过） | `super-pinkie origin/main@b2ac1dbc0b2ead269d1abd9bf579ab98fceae9e2`（含 `#795` c.5、`#797` MK13）`PINKIE_CORE=cle` + `cle-core-v2026.7.1-2-c.5` 隔离构建（`codesign --verify --deep --strict` 通过） |
+| guard / channel | `true` / `release` | `false` / `dev` |
+| version / commit | `2.5.54` / `ca183547e6ba8b223cf89b6df1b8bc28289e1f8b` | `2.5.54` / `b2ac1dbc0b2ead269d1abd9bf579ab98fceae9e2` |
+| core 字段 | 无 | `core=cle`、`coreVersion=2026.7.1-2-c.5`、`coreSha256=5b628a1604e870202e01b3e3383ad976c0c5b39afe40656bfaf584b42f1f9b79` |
+
+- **c.5 源 tgz sha256 与 `coreSha256` 一致**：`cle-core-v2026.7.1-2-c.5.tgz` 实测 `5b628a16…f9b79`。**注意**：包内 `runtime/openclaw/cle-vendor/openclaw-ai.tgz` 是重打包运行时，实测 `a63cbdfb…f0a2`（≠ 源 tgz）；`coreSha256` 指「构建输入的源 cle-core 包」，非包内重打包产物。
+- `runtime/runtime-manifest.json`：`arm64` / node `24.20.0` / npm `11.19.0` / openclaw `2026.7.1-2` / cuaDriver `0.22.0` / python `3.13.12` / `external-user-state`。
+- `runtime/openclaw/pinkie-patches.json`：`pinkieMain=258ca088`，**34 个**已搬补丁（升级后 App 内实测同为 34）。
+- `core=cle` 放行再次实测：`install-cle.sh --yes`、`restore.sh --yes` 均未设 `CLE_EXPECT_CHANNEL`，各一次通过。
+- `results.tsv` 步骤结果：种子 / 插件（前后各 4 个 `setup.py`）/ 快照+网关读出 / backup / install-cle / 升级后 core=cle / restore / 回退后原正式版 / LaunchAgents 隔离 / launchctl 全假 / 日志隔离 / 进程清理 **全 ok**；`K5-1 升级后数据一致`、`K5-2 回退后数据一致`、`真实路径零写入` 三项 fail（归因见 §12、§13）。
+- `summary.json`：`installedBuildInfo.core=cle`、`coreVersion=2026.7.1-2-c.5`、`coreSha256=5b628a16…f9b79`；`passed=false`（因上述三项 fail）。
+
+## 12. 6 类数据三阶段：严格区分「文件在」vs「程序实际读得到」
+
+阶段 1 = 升级前 v2.5.54；阶段 2 = 升级后 c.5；阶段 3 = 回退后 v2.5.54。网关读出 `gw-{before,after,restored}.json` 三份 md5 全为 `fa524f9671db4d77818f617866be313f`（`cmp` 逐字节一致）。
+
+| 类别 | ① 文件在（sha256，三阶段） | ② 程序实际读得到（RPC/CLI 真实返回） |
+|---|---|---|
+| 1 聊天 | 3 文件，1=2=3 逐字节一致 | `sessions.list` 2 会话；`chat.history` k5a/k5b 各 6 条，含 `K5-CHAT-*` 标记；三阶段逐字节同 |
+| 2 设置 | 2 文件（`prefs.json`、`session-titles.json`），1=2=3 逐字节一致 | **无对应 RPC**：`probe` 未调 `prefs/settings`（命中 0）。**诚实标注：文件逐字节保留；桌面 UI 读出未在本隔离脚本内直测。** 语义字段（`customStyle=K5-STYLE-a1`、`defaultStyle=concise`、notify、标题「K5 标题甲/乙」）三阶段同。 |
+| 3 记忆 | 7 文件，1=2=3 逐字节一致 | **无对应 RPC**：未调 `memory`（命中 0）。**诚实标注：记忆文件逐字节保留；agent 运行时记忆加载/桌面读出未在本隔离脚本内直测。** |
+| 4 模型 | 1 文件（`openclaw.json`，与 6 同文件） | `pinkie.modelSetup.list` → `k5fake`（2 模型 + 默认 `k5fake/k5-model-a`，hasKey=true）；三阶段逐字节同 |
+| 5 技能 | 2 文件，1=2=3 逐字节一致 | `skills list --json` → `[k5-extra, k5-probe]`；三阶段逐字节同 |
+| 6 连接器 | 1 文件（`openclaw.json`） | `pinkie.connectors.list` → `k5-http`（streamable-http，enabled）、`k5-local`（stdio `/usr/bin/true`，disabled）；三阶段逐字节同 |
+
+补充：`plugins list --enabled` → `[pinkie-first-person-renderer, pinkie-mode-architecture, pinkie-project-scope]`，`usage-ok=true`，三阶段一致。
+
+**唯一文件差异归因**：`openclaw.json` 升级后 `d470673e…` → `77d3c68e…`（阶段 2 = 阶段 3）。递归 key 路径归一化 diff（`openclaw-json-normalized-diff.txt`）**只差一处**：新增 `/session/reset/mode = "idle"`（K7 防凌晨重置会话的架构默认字段），**无删除、无值变化**；`models`/`agents.defaults.model`/`mcp.servers`/`gateway`/`logging.file` 零丢失。`compare-*` 各记 2 处 fail 是同一文件被 4-models/6-connectors 两类各记一次，非用户数据丢失。
+
+## 13. `真实路径零写入=fail` 的诚实说明（宿主活跃服务 vs 沙箱零写入）
+
+脚本判定 fail，因前后指纹有变化。逐行核对 `real-paths.diff`（50 行）后确认**全部是宿主正在运行的正式服务在 22:40–22:45 窗口内的常规日志增量**，与隔离进程无关：
+
+- `/tmp/openclaw/openclaw-2026-12-01.log`：宿主生产网关（PID 11290，22:09:47 起监听 18789）持续写日志，size/mtime 自然增长。
+- `~/.openclaw/freeze-watch/`：`freeze-20261201-224244.{sample.txt,txt}`、`hit.58168`、`last.58168`、`watch.log`、目录——freeze-watch 守护进程每 5 分钟采样。
+- `~/.openclaw/logs/laolao-stats-sync.log`：stats-sync 定时任务追加。
+- diff 里唯一出现 `pk-k5-mk16-c5` 的两行是 `---`/`+++` 文件头（被比较的指纹文件自身路径），**不是内容命中**。
+- 反向证据：上述三宿主日志中隔离根字符串命中均为 **0**。
+
+结论：**沙箱内对真实路径写入为零；diff 变化全部来自宿主活跃服务正常日志增长。** 与 c.4 同型，是「保留生产网关不动」测法的预期副作用，不是泄漏。
+
+## 14. C4 正式环境前后一致（只读证明）
+
+- `/Applications/超級碧琪.app/.../build-info.json`：开工/收工 `mtime=1795345559`、`size=120`、`sha256=f369fbfff525f55d3597c7c616cd2e7731aae99bafaeca25f20d78e0bf8fca46` **完全一致**。
+- 18789 全程由原生产网关 PID 11290 监听；隔离端口 54847 跑完无监听。
+- `~/.openclaw/openclaw.json` mtime `1796085058` 早于运行窗口，未写入；`~/Library/LaunchAgents` 31 项开工/收工一致；隔离 `LaunchAgents/` 空，`fake-launchctl` 0 次。
+
+## 15. 结论与边界
+
+- **K5-1 Mac 升级 / 回退通过**：真实 `v2.5.54` → 真实 `c.5`（`b2ac1dbc`）→ 回退 `v2.5.54`；聊天/模型/技能/连接器/插件/usage 六类网关读出三阶段逐字节一致；设置与记忆文件逐字节保留（无 RPC 读出，已如实标注）；`openclaw.json` 仅新增单处架构默认字段；`core=cle` 放行再次生效。
+- 仅 K5 第 1 步；未发版、未打 tag、未推更新、未分发；K5 第 2、3 步与 K6 等用户点头；真机 launchd、Windows 未测。

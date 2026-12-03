@@ -76,7 +76,7 @@
   font-family:var(--serif);
 }
 #pinkie-study-desk .pk-week-cell[data-state="future"]{opacity:.4}
-
+#pinkie-study-desk[data-theme="night"] .pk-week-cell[data-state="future"]{opacity:.68}
 #pinkie-study-desk .pk-jar{display:inline-grid;justify-items:center;gap:2px;color:var(--ink-2)}
 #pinkie-study-desk .pk-jar-svg{width:72px;height:94px;overflow:visible;color:var(--ink-2)}
 #pinkie-study-desk .pk-jar-water{fill:var(--pink,#f472aa)}
