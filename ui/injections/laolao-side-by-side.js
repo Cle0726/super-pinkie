@@ -267,7 +267,7 @@
       return view;
     } catch (error) {
       s.view = null;
-      toast(error.message);
+      if (/unknown method/i.test(String(error?.message || error || ''))) { statusUnsupported = true; toast('当前内核暂不支持并排对比回答'); } else toast(error.message);
       return null;
     } finally { changed(); }
   }
@@ -277,7 +277,7 @@
     s.polledAt = Date.now(); s.checked = true;
     let view;
     try { view = await request('pinkie.chat.sideBySide.status', {key}, 15000); } catch (error) {
-      if (/unknown method/i.test(String(error?.message || error || ''))) statusUnsupported = true;
+      if (/unknown method/i.test(String(error?.message || error || '')) && !statusUnsupported) { statusUnsupported = true; changed(); }
       return;
     }
     if (epoch !== s.epoch || s.view?.phase === 'starting') return;
@@ -461,7 +461,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tick, {once: true}); else tick();
 
   ns.sideBySide = Object.freeze({
-    start, arm, active, refresh,
+    start, arm, active, refresh, supported: () => !statusUnsupported,
     armed: key => Boolean(sessions.get(key)?.armed),
     view: key => sessions.get(key)?.view || null,
     paint: schedule,
