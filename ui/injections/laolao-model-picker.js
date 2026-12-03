@@ -66,7 +66,7 @@
     const trigger = (effortView ? effortTriggers.get(details) : details.querySelector(":scope > summary"))?.getBoundingClientRect() || anchor;
     // Keep a fixed label column so changing tiers never shifts the slider under the pointer.
     const width = Math.max(1, Math.min(effortView ? 296 : 360, right - left));
-    const above = Math.max(0, trigger.top - top - 8), below = Math.max(0, bottom - trigger.bottom - 8);
+    const upwardTop = Math.min(trigger.top, anchor.top), above = Math.max(0, upwardTop - top - 8), below = Math.max(0, bottom - trigger.bottom - 8);   // 向上锚在输入框外壳上沿之外，菜单不压住 <textarea>
     const upward = above >= 148 || above >= below;
     const available = upward ? above : below;
     const set = (name, value) => {
@@ -76,7 +76,7 @@
     set("--pinkie-popup-max-height", `${Math.max(1, Math.min(effortView ? 200 : 360, available))}px`);
     const height = menu.getBoundingClientRect().height;
     const x = Math.max(left, Math.min(trigger.right - width, right - width));
-    const y = Math.max(top, Math.min(upward ? trigger.top - 8 - height : trigger.bottom + 8, bottom - height));
+    const y = Math.max(top, Math.min(upward ? upwardTop - 8 - height : trigger.bottom + 8, bottom - height));
     const parent = menu.offsetParent || details, origin = parent.getBoundingClientRect();
     set("--pinkie-popup-left", `${x - origin.left + parent.scrollLeft - parent.clientLeft}px`);
     set("--pinkie-popup-top", `${y - origin.top + parent.scrollTop - parent.clientTop}px`);
@@ -1467,12 +1467,10 @@
     set("--model-brand-image", mono ? "none" : `url("${asset}")`);
     set("--model-brand-ink", mono ? "currentColor" : "transparent");
   }
-  const optionNames = new WeakMap(); function repairOptionName(row, keepDate) {
+  function repairOptionName(row, keepDate) {   // 版本号「5 5」接回 5.5、日期尾巴按需保留（见 syncCatalogSurface 的同名判定）
     const nameNode = row.querySelector(".chat-controls__model-option-title");
     // Change text nodes in place; Lit keeps its binding markers and can update again.
-    for (const node of nameNode?.childNodes || []) {
-      if (node.nodeType === 3) { const old = optionNames.get(node); const raw = old && node.data === old.shown ? old.raw : node.data; const fixed = window.Pinkie?.modelNameUtil?.normalizeLabel(repairModelName(raw), keepDate) || repairModelName(raw); optionNames.set(node, {raw, shown: fixed}); if (node.data !== fixed) node.data = fixed; }
-    }
+    for (const node of nameNode?.childNodes || []) if (node.nodeType === 3) node.data = window.Pinkie?.modelNameUtil?.normalizeLabel(repairModelName(node.data), keepDate) || repairModelName(node.data);
   }
   function syncCatalogSurface(details, menu, browser) {
     if (!menu?.querySelectorAll || !browser?.querySelectorAll || !document.createElement) return;
@@ -1499,8 +1497,10 @@
       wrap.append(search);
       menu.prepend(wrap);
     }
-    const labels = rows.map(row => [...(row.querySelector('.chat-controls__model-option-title')?.childNodes || [])].map(node => optionNames.get(node)?.raw ?? node.textContent).join('')).map(label => window.Pinkie?.modelNameUtil?.normalizeLabel(label) || label); for (const [index, row] of rows.entries()) {
-      repairOptionName(row, labels[index] && labels.filter(label => label === labels[index]).length > 1);
+    // 去掉日期会撞名的同名选项（同一模型的不同日期版本）才保留日期尾巴。
+    const labels = rows.map((row) => window.Pinkie?.modelNameUtil?.normalizeLabel([...(row.querySelector(".chat-controls__model-option-title")?.childNodes || [])].map((node) => node.textContent).join("")) || "");
+    for (const [index, row] of rows.entries()) {
+      repairOptionName(row, Boolean(labels[index]) && labels.filter((label) => label === labels[index]).length > 1);
       const brand = rowBrand(row);
       surfaceBrand(row, brand);
       const route = row.dataset.pinkieBackingRoute || row.getAttribute("data-chat-model-option") || "";
