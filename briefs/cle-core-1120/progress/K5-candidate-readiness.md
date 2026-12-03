@@ -292,6 +292,58 @@ python tools\cle-pkg-win\restore.py --yes
 
 ---
 
+## 8. 2026-12-02 增补刷新（`origin/main@09fec902`）
+
+> 本节只追加、不删改 §1–§7 的 `08c068c7` 快照记录。以下事实均由本工作区 `git log --first-parent origin/main`、`git show <sha>:core-manifest.json` 与 `gh pr view` / `gh api` 实查（2026-12-02 PST）。
+
+### 8.1 候选基线推进
+
+- **候选基线：`09fec902593721600fc01f1d311ced41b8a9d63d`**（`Merge pull request #815`）。`core-manifest.json` 实读仍为 `default=cle`、`cle.version=2026.7.1-2-c.5`、`sha256=5b628a1604e870202e01b3e3383ad976c0c5b39afe40656bfaf584b42f1f9b79`。
+- 相比 `08c068c7` 新增合入 **`#807`–`#817`**（`git log --first-parent` 实测，自旧到新）：`#809`（K8 Mac 对账）→ `#807`（K6 resume Mac 基线）→ `#808`（K7 Mac 证据）→ `#810`（A8 候选准备总表，即本文件）→ `#811` Wave 1 → `#812` Wave 2 → `#813` Wave 3 → `#814` Wave 3b → `#815` Wave 4 → `#816` Wave 6 → `#817` Wave 5。
+- **Mac K5-2 隔离试用两轮真机深验**：第一轮 Part 1–3（真实对话 / 全模式动画与响应式 / 源码审计）产出 Wave 1–3b；第二轮 Round 2 真浏览器深度体验（`#815`/`#816`/`#817` 均写明 126 张截图人工复核）产出 Wave 4–6。
+- **Wave 1–6 共 7 个 PR（含 Wave 3b）全部合入**：每个 PR 的检查 `portable-checks` / `ratchet` / `webkit-suite` / `macos-check` / `windows-checks` / `C.le. 内核` / `windows-build` **7/7 均为 SUCCESS**（`gh pr view <n> --json statusCheckRollup` 实查）。`09fec902` 的 main CI run [`46933581068`](https://github.com/Cle0726/super-pinkie/actions/runs/46933581068) 五 job 全绿（`macos-check` / `portable-checks` / `C.le. 内核` / `windows-checks` / `windows-build`）。
+- 适用性提醒：Wave 1–6 触及 `ui/injections/*` 与 `tests/k5-*.test.mjs`，按 §4.2 需对新头复核 UI 走查与视觉/热点回归；**K5-1 Mac 数据保留结论（同一内核、同一数据路径）不受影响**。
+
+### 8.2 `K1-1★` 闭环实证
+
+- `Cle0726/cle-core` 仓库实查：**`isPrivate: true` / `visibility: PRIVATE`**。
+- 私有态下，`#811`–`#817` 的 `C.le. 内核` 与 `windows-build` 均成功：各合入点 `core-manifest.json` 逐字为 c.5（`git show <merge>:core-manifest.json` 实查 `7cc162dc`、`baa2f482`、`3312a5cb`、`30115e4d`、`64f20d27`、`0bf7510f`、`f35523a8`、`c0a933bd`、`2fd532e4`、`3dc21e07`、`09fec902`、`1b047687` 共 12 个合入提交全部为 `2026.7.1-2-c.5` / `5b628a16…`）；`09fec902` 的 `C.le. 内核` job `143650010690`、`windows-build` job `143653072099` 均 `success`，后者日志步骤 `Download C.le. core tarball (SHA-256)` 成功——即私有仓库下按清单 sha256 拉取 c.5 跑绿。
+- 回执：`Cle0726/cle-core#96#issuecomment-7338840698`、`#805#issuecomment-7338841469`（转私有与资产可读）。
+
+### 8.3 仍开放的 PR（截至本节核对）
+
+| PR / 分支 | 状态 | head | 内容 |
+|---|---|---|---|
+| [`#789`](https://github.com/Cle0726/super-pinkie/pull/789) | OPEN | `2f37b798` | K7-2f 技能安装预览带出 MCP（`rich-runtime.mjs`） |
+| [`#791`](https://github.com/Cle0726/super-pinkie/pull/791) | **OPEN / DRAFT** | `2e7b7d51` | K5-1 Windows 隔离升级/回退（`build-win.ps1` 写 core 三字段 + `cle_pkg.py` 认 `core=cle`） |
+| [`#792`](https://github.com/Cle0726/super-pinkie/pull/792) | OPEN | `af6efbae` | K7-1g 同名技能 `duplicateOf` / 同批重名报错 |
+| [`#793`](https://github.com/Cle0726/super-pinkie/pull/793) | OPEN | `404745c2` | 走查修复：Metre 切唠嗑模式、陈旧插件目录 EPERM |
+| [`#794`](https://github.com/Cle0726/super-pinkie/pull/794) | **OPEN / DRAFT** | `1e472502` | 走查修复第三轮：模型名版本号、用量页内部名、技能页代理下拉 |
+
+**Mac 侧在途 / 后续：**
+
+| PR / 分支 | 状态 | head | 内容 |
+|---|---|---|---|
+| [`#819`](https://github.com/Cle0726/super-pinkie/pull/819) | OPEN | `d228b289` | Wave 7：高级设置与用量浮层词条、c.5 不支持时隐藏并排再答、夜间转场对比度 |
+| [`#818`](https://github.com/Cle0726/super-pinkie/pull/818) | MERGED（`09fec902` 之后） | merge `1b047687` | Wave 8：tooltip 内双复制键、Metre 引擎行高、项目工作台图标 |
+
+> 说明：任务锚点为 `09fec902`；核对期间 `origin/main` 已前进至 `1b047687`（`#818` 于 2026-12-03T02:11Z 合入，即 12-02 PST 晚间）。`1b047687` 的 `C.le. 内核` / `windows-checks` / `portable-checks` 整理时仍 `in_progress`，**不写成通过**；`macos-check` 与 `webkit-suite` 已 success。
+
+**`cle-core` 侧 K6 首批：**
+
+| 分支 / PR | 状态 | head | 内容 |
+|---|---|---|---|
+| `ui/k6-1-chat-resume`（无 PR） | 分支在，CI 运行中（run `47017792226`） | `3606ee2d` | K6-1 `chat-resume`：前台/重连恢复 |
+| [`#20`](https://github.com/Cle0726/cle-core/pull/20)（`ui/k6-2-session-titles`） | OPEN，CI 运行中（run `47017111032`） | `e574dd73` | K6-2 `session-titles` 纯函数模块 + Vitest |
+
+### 8.4 结论口径
+
+- 最新 release 仍是 **`cle-core-v2026.7.1-2-c.5`**（2026-12-02T01:07:48Z），无新 tag、无新内核版本。
+- K5-2 的 Windows 试用仍被 §7.1 B1-①/② 阻断（`#791` 未合入）；K5-3 正式切换仍待用户书面批准（B2-④）。
+- `cle-core` K6 源码迁入已启动（K6-1 分支、K6-2 `#20`），**未合入、未发版**；K6-4 尚未开分支。
+
+---
+
 ## 附：本次整理边界（自证）
 
 - 零浏览器、零重测试、零打包、零发版、零 tag、零分发、零 `cle-core` 改动。
