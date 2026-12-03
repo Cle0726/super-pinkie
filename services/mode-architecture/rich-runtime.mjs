@@ -714,23 +714,23 @@ export function registerRichRuntime(api, options = {}) {
     }
     const skillsRoot = path.join(stateDir, 'skills');
     fs.mkdirSync(skillsRoot, {recursive: true});
-    // K7-2g：技能和 MCP 都先校验完再写盘；写到一半出错就撤掉本次写的技能，不留半截。
-    for (const skill of destinations) {
-      if (fs.existsSync(path.join(skillsRoot, skill.name))) throw new Error(`本机已经装有技能「${skill.name}」，没有覆盖。`);
-    }
-    const mcpSelected = [];
-    if (params.mcp !== undefined) {
-      if (!Array.isArray(params.mcp)) throw new Error('要安装的 MCP 服务格式无效。');
-      for (const name of params.mcp) {
-        const server = (session.mcp || []).find(item => item.name === name);
-        if (!server) throw new Error(`没有找到预览中的 MCP 服务「${name}」，请重新预览。`);
-        mcpSelected.push({name: server.name, config: server.config});
-      }
-      prepareConnectors(mcpSelected, config()?.mcp?.servers);
-    }
     const installed = [];
     const written = [];
+    let mcpSelected = [];
     try {
+      // K7-2g：技能和 MCP 都先校验完再写盘；写到一半出错就撤掉本次写的技能，不留半截。
+      for (const skill of destinations) {
+        if (fs.existsSync(path.join(skillsRoot, skill.name))) throw new Error(`本机已经装有技能「${skill.name}」，没有覆盖。`);
+      }
+      if (params.mcp !== undefined) {
+        if (!Array.isArray(params.mcp)) throw new Error('要安装的 MCP 服务格式无效。');
+        for (const name of params.mcp) {
+          const server = (session.mcp || []).find(item => item.name === name);
+          if (!server) throw new Error(`没有找到预览中的 MCP 服务「${name}」，请重新预览。`);
+          mcpSelected.push({name: server.name, config: server.config});
+        }
+        prepareConnectors(mcpSelected, config()?.mcp?.servers);
+      }
       for (const skill of destinations) {
         const target = path.join(skillsRoot, skill.name);
         if (fs.existsSync(target)) throw new Error(`本机已经装有技能「${skill.name}」，没有覆盖。`);
@@ -743,9 +743,11 @@ export function registerRichRuntime(api, options = {}) {
       }
       if (mcpSelected.length) await saveConnectors(mcpSelected);
     } catch (error) {
+      // 失败要回到开工前的样子：撤掉本次写的技能，并把预览的临时克隆一起清掉（K7-mac-evidence §2.4）。
       for (const target of written) {
         try { fs.rmSync(target, {recursive: true, force: true}); } catch {}
       }
+      clearSkillSession(token);
       throw error;
     }
     const mcpInstalled = mcpSelected.map(item => item.name);
