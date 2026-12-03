@@ -17,7 +17,7 @@
 .pinkie-msg-variants__step { min-width:22px;font-size:15px;line-height:1 }
 .pinkie-msg-variants__count { min-width:34px;text-align:center }
 /* The native assistant copy button is replaced by 复制 ▾ when ours is present. */
-.chat-group.assistant .chat-group-footer-actions:has(.pinkie-msg-row) > :is(.chat-copy-btn,openclaw-tooltip:has(.chat-copy-btn)) { display:none }
+.chat-group.assistant .chat-group-footer-actions:has(.pinkie-msg-row) > :is(.chat-copy-btn,openclaw-tooltip:has(.chat-copy-btn)) { display:none } .chat-group.assistant .chat-group-footer-actions:has(.pinkie-msg-row) :is(.chat-copy-btn,openclaw-tooltip:has(.chat-copy-btn)) { display:none }
 .chat-group-footer-actions:has(.pinkie-msg-row) { display:flex;align-items:center;gap:4px }
 html .chat-group-footer .chat-group-footer-actions:has([aria-pressed="true"],:focus-within) { opacity:1 !important }
 .pinkie-msg-edit { margin-top:8px;display:flex;flex-direction:column;gap:8px;min-width:min(520px,70vw) }
