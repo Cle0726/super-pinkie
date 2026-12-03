@@ -205,7 +205,7 @@
     return {label, tone, detail};
   };
 
-  const kernelCredit = (version) => `C.le. 内核 ${version}`; // K4 关于页署名（用户 11-24：不写上游名字，MIT 声明在「第三方许可」里）
+  const kernelCredit = (version) => `C.le. 内核 ${version}`; // K4 关于页署名：纯 C.le. 品牌，不显示第三方名称
   // Small read-only test surface for the preset and exposure rules.
   window.__laolaoUserSettings = Object.freeze({
     presetMap: PRESET_MAP,
@@ -667,7 +667,7 @@
       state.usageValues.set(key, value);
     }
     usageLabel.setAttribute("aria-hidden", "true");
-    makeStatus(aboutCard, "usage"); const noticesHost = element("div", "pinkie-user-settings__notices", aboutCard); noticesHost.pinkieKit = {row, button}; window.dispatchEvent(new CustomEvent("pinkie:settings-notices", {detail: {host: noticesHost}})); state.kernelNote = element("p", "pinkie-user-settings__soft-note", aboutCard, kernelCredit("读取中…")); aboutCard.insertBefore(state.kernelNote, noticesHost); //第三方许可（这张卡片最后一行），内容和弹窗在 laolao-metre-engine.js；K4 内核署名排在它前面
+    makeStatus(aboutCard, "usage"); state.kernelNote = element("p", "pinkie-user-settings__soft-note", aboutCard, kernelCredit("读取中…")); // K4 关于页纯 C.le. 内核署名
 
     const footer = element("footer", "pinkie-user-settings__footer", scroll);
     button("高级设置（开发者）　›", "pinkie-user-settings__advanced-link", footer, () => openAdvanced());
@@ -1228,7 +1228,7 @@
   }
   function buildModelChoices(catalogApi) {
     const groups = [...new Set(state.models.map((model) => catalogApi.group(model)))];
-    state.brandButtons.length = 0;
+    state.brandButtons.length = 0; state.modelChoices.length = 0; for (const box of [state.modelMenu?.firstElementChild, state.modelList]) while (box?.lastChild) box.removeChild(box.lastChild);
     for (const group of groups) {
       const sample = state.models.find((model) => catalogApi.group(model) === group);
       const brand = catalogApi.brand(sample?.provider, sample?.id) || "crossmodel";
