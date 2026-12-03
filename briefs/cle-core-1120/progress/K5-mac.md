@@ -1,6 +1,17 @@
 # K5 · Mac 升级 / 回退实测（tools/cle-pkg-mac）
 
-## 最新状态（2026-12-01，[mk7-evidence]）
+## 最新状态（2026-12-02，[mk16-evidence] · c.5）
+
+**K5-1 Mac 隔离升级 / 回退在「真实正式版 `v2.5.54` ↔ 真实 `cle-core-v2026.7.1-2-c.5` 新包（`b2ac1dbc`）」上实测通过**；`c.3`（2026-11-27）与 `c.4`（`#785`，2026-12-01）的全部历史记录原样保留在下方。
+
+- 新包：`super-pinkie origin/main@b2ac1dbc0b2ead269d1abd9bf579ab98fceae9e2`（含 `#795` c.5 与 `#797` MK13 语法快照防线）用 `PINKIE_CORE=cle` + `cle-core-v2026.7.1-2-c.5` 隔离构建，`build-info.json` 带 `core=cle` / `coreVersion=2026.7.1-2-c.5` / `coreSha256=5b628a1604e870202e01b3e3383ad976c0c5b39afe40656bfaf584b42f1f9b79` / `commit=b2ac1dbc0b2ead269d1abd9bf579ab98fceae9e2`。
+- 旧包：GitHub Release 正式版 `v2.5.54`，`channel=release`、`commit=ca183547e6ba8b223cf89b6df1b8bc28289e1f8b`、**无 `core` 字段**；归档 zip sha256 `b207107d882a13bd6d035124ab2e2c7bb5570ef60dbee8cfbd5c38204dff9685`（本机复核一致）。
+- **`core=cle` 放行规则再次实测**：`install-cle.sh --yes`、`restore.sh --yes` 都没有设 `CLE_EXPECT_CHANNEL`，各自一次通过（`install.log`：「有 core 字段要 core=cle；老包要 channel=cle」）。
+- 6 类用户数据：升级前 = 升级 `c.5` 后 = 回退 `v2.5.54` 后；隔离网关 8 项读出三阶段逐字节一致（`gw-{before,after,restored}.json` md5 全同 `fa524f9671db4d77818f617866be313f`）；唯一文件哈希差异是 `home/.openclaw/openclaw.json` 的**单处**架构默认字段新增 `/session/reset/mode = "idle"`（见下文 §3，用户数据零丢失）。
+- 详细三阶段「文件在 vs 程序读得到」对照见下文「2026-12-02 · c.5」节与 `K5-mac-evidence-summary.md` 第 11 节；脱敏证据归档 `/Users/Admin/pinkie-mac/reports/mk16-c5-evidence/`（隔离根 `/private/tmp/pk-k5-mk16-c5` 跑完已清理，释放约 5.5 GB）。
+- 范围：只做 K5 第 1 步；**未发版、未打 tag、未推用户更新**；K5 第 2、3 步与 K6 等用户点头；真机 launchd 仍未测。
+
+## 历史状态（2026-12-01，[mk7-evidence] · c.4）
 
 **K5-1 Mac 隔离升级 / 回退在「真实正式版 `v2.5.54` ↔ 真实 `cle-core-v2026.7.1-2-c.4` 新包」上实测通过**，2026-11-27 的 `c.3` 记录（下文「接力卡」起）原样保留作历史。
 
@@ -171,5 +182,117 @@
 - 本次只做 **K5 第 1 步**（Mac 隔离升级 / 回退实测）：**未发版、未打 tag、未推用户更新**。
 - K5 第 2、3 步（测试版、切换默认正式版）与 K6 不在本次范围，等用户点头。
 - 真机 launchd 未测：隔离环境用 `fake-launchctl`（调用 0 次），备份/回退时 5 个 plist 都不存在，走「跳过」分支。
+- 没有截图，只有数据对比（K5-1 允许「逐项截图或贴出数据对比」）。
+- Windows 侧未测。
+
+---
+
+# 2026-12-02 · K5-1 Mac 实测：正式版 v2.5.54 ↔ 真实 cle-core-v2026.7.1-2-c.5（`b2ac1dbc`，[mk16-evidence]）
+
+本节为追加记录；上文 2026-11-27 的 `c.3` 与 2026-12-01 的 `c.4` 数据与 sha256 原样保留，未删改。脱敏证据归档：`/Users/Admin/pinkie-mac/reports/mk16-c5-evidence/`（`report.md`、`summary.json`、`results.tsv`、`snap-*.json`、`gw-*.json`、`compare-*`、`real-paths.diff`、`build-info-compare.txt`、`openclaw-json-normalized-diff.txt` 等）。隔离根 `/private/tmp/pk-k5-mk16-c5`（跑完已清理，释放约 5.5 GB）。运行窗口 2026-12-01 22:40–22:45 -08:00。执行者：MK16（`#805` A1 · Mac，分支 `mac/mk16-k5-mac-c5`）。
+
+## 1. 旧包 / 新包身份
+
+| 项 | 旧包（升级前 / 回退后） | 新包（升级目标） |
+|---|---|---|
+| 来源 | GitHub Release 正式版 `v2.5.54`（macOS zip `super-pinkie-macos-2.5.54.zip`，sha256 `b207107d882a13bd6d035124ab2e2c7bb5570ef60dbee8cfbd5c38204dff9685`，本机复核一致；`codesign --verify --deep --strict` 通过） | `super-pinkie origin/main@b2ac1dbc0b2ead269d1abd9bf579ab98fceae9e2`（含 `#795` c.5 与 `#797` MK13 语法快照防线）用 `PINKIE_CORE=cle` + `cle-core-v2026.7.1-2-c.5` 隔离构建（`codesign --verify --deep --strict` 通过） |
+| build-info.json | `guard=true`、`channel=release`、`version=2.5.54`、`commit=ca183547e6ba8b223cf89b6df1b8bc28289e1f8b`、**无 `core` 字段** | `guard=false`、`channel=dev`、`version=2.5.54`、`commit=b2ac1dbc0b2ead269d1abd9bf579ab98fceae9e2`、`core=cle`、`coreVersion=2026.7.1-2-c.5`、`coreSha256=5b628a1604e870202e01b3e3383ad976c0c5b39afe40656bfaf584b42f1f9b79` |
+
+- **c.5 源 tgz 与 `build-info.coreSha256` 一致**：`cle-core-v2026.7.1-2-c.5.tgz` 实测 sha256 `5b628a1604e870202e01b3e3383ad976c0c5b39afe40656bfaf584b42f1f9b79`（`k5-c5/cache/` 与 `c5-release/` 两份副本相同），与 `build-info.json` 的 `coreSha256` 逐位吻合。构建标记 `c5build.ok`：`OK b2ac1dbc… 5b628a16… /…/new-dist/超級碧琪.app`；`prep.status`：`STATUS=DONE_C5`、`FORMAL_DIFF=ZERO_DIFF`。
+- **包内 `runtime/openclaw/cle-vendor/openclaw-ai.tgz` 是重打包后的运行时**（实测 sha256 `a63cbdfb…f0a2`，≠源 tgz `5b628a16…`），与 `build-info.coreSha256` 指代的是构建时输入的源包，不是同一文件——`coreSha256` 应理解为「构建用的源 cle-core 包哈希」，非包内重打包产物哈希。这是 c.4 以来就存在的语义，特此记录以免误读。
+- `runtime/runtime-manifest.json`：`architecture=arm64`、`node=24.20.0`、`npm=11.19.0`、`openclaw=2026.7.1-2`、`cuaDriver=0.22.0`、`python=3.13.12`、`configuration=external-user-state`。
+- `runtime/openclaw/pinkie-patches.json`：`schema=1`、`pinkieMain=258ca088`，`patches` **34 个**（与 `#795` c.5 一致；升级后 App 内实测同为 34）。清单：`apply-same-session-recovery`、`apply-loopback-model-reliability`、`apply-work-thinking`、`apply-control-ui-cache`、`apply-material-preview-csp`、`apply-pinkie-managed-skills`、`apply-preflight-compaction-events`、`apply-overflow-compaction-events`、`apply-chat-linebreaks`、`apply-retry-user-preservation`、`apply-retry-single-user`、`apply-compaction-boundary-recovery`、`apply-context-budget`、`apply-history-image-thumbnails`、`apply-thinking-capabilities`、`apply-steer-images`、`apply-steer-fallback-wait`、`apply-work-first-media-gate`、`apply-queue-unconfirmed`、`apply-control-ui-workspace-media`、`apply-image-access`、`apply-local-unrestricted-policy`、`apply-fake-ip-benchmark-v6`、`apply-metre-lock`、`apply-chat-timeline`、`apply-optimistic-user-reconcile`、`apply-work-first-chat`、`apply-chat-math`、`apply-composer-drafts`、`apply-control-ui-file-delivery`、`apply-steer-identity`、`apply-stream-survive-steer`、`apply-noop-write-continue`、`apply-brand-text`。
+- **`core=cle` 放行规则再次实测**：`install-cle.sh --yes` 与 `restore.sh --yes` 均未设 `CLE_EXPECT_CHANNEL`，各一次通过（`install.log`：「有 core 字段要 core=cle；老包要 channel=cle」）。
+
+## 2. 过程与结果（`results.tsv` / `report.md` 原文）
+
+| 步骤 | 结果 | 记录 |
+|---|---|---|
+| 种子数据（6 类） | ok | 聊天 2 会话×6 条、设置 2 份、记忆 7 文件、模型 `k5fake`、技能 2、连接器 2 |
+| 插件安装（升级前） | ok | 4 个 `setup.py`（旧包 Python 回退 `/usr/bin/python3`） |
+| 升级前快照 + 网关读出 | ok | `snap/before.json` / `before-gw.json` |
+| `backup-current.sh --yes` | ok | `backups/20261201-224209`；manifest `app.version=2.5.54`、`channel=release`、`commit=ca183547…`，5 个 plist 都不存在 |
+| `install-cle.sh --yes` | ok | 装 `staging/超級碧琪.app`；旧 App 改名 `超級碧琪.app.cle-replaced-20261201-224300`；`codesign --verify --deep` 走 fake-codesign 转真 codesign |
+| 升级后 build-info `core=cle` | ok | `coreVersion=2026.7.1-2-c.5`、`coreSha256=5b628a16…f9b79` |
+| 插件安装（升级后） | ok | 4 个 `setup.py` |
+| K5-1 升级后数据一致 | **fail（见 §3 归因）** | `compare-before-after.log`：2 处，均为同一文件 `openclaw.json` |
+| `restore.sh --yes` | ok | 现装 App 挪到 `after-install/20261201-224418/app`，`cle-replaced` 那份改名回来；5 个 plist 均「跳过」 |
+| 回退后 App 是原正式版 | ok | `version=2.5.54 core=<无>` |
+| K5-2 回退后数据一致 | **fail（同一处归因）** | `compare-before-restored.log`：2 处，均为 `openclaw.json` |
+| 隔离 LaunchAgents | ok | 隔离目录为空 |
+| launchctl 全走假命令 | ok | fake-launchctl 调用 0 次 |
+| 网关日志路径隔离 | ok | `log file: /private/tmp/pk-k5-mk16-c5/logs/openclaw-gateway.log` |
+| 隔离日志文件已生成 | ok | 同上文件，94,588 字节 |
+| 真实路径零写入 | **fail（见 §5 诚实说明）** | `real-paths.diff` 有变化，均为宿主活跃服务常规日志增量 |
+| 隔离进程已清理 | ok | 隔离根下无残留进程 |
+
+## 3. 6 类用户数据：三阶段「文件在」vs「程序实际读得到」
+
+> 本节严格区分两栏：**① 磁盘文件保留（「文件在」）** 与 **② 程序/网关运行时实际读出（「程序实际读得到」）**。绝不以「文件存在」冒充「程序读出」。
+
+阶段定义：**阶段 1 = 升级前 v2.5.54**；**阶段 2 = 升级后 c.5 开发包（`b2ac1dbc`）**；**阶段 3 = 回退后 v2.5.54**。
+
+**网关运行时读出总证据**：`gw-{before,after,restored}.json` 三份 md5 全为 `fa524f9671db4d77818f617866be313f`，`cmp` 逐字节一致——即下面「程序读得到」的 5 类在三阶段完全相同。
+
+| 类别 | ① 文件在（`snap-*.json` 的 `files`，sha256） | ② 程序实际读得到（隔离网关 RPC/CLI 真实返回） |
+|---|---|---|
+| **1 聊天** | 3 个文件（`sessions.json` + 两个会话 jsonl），阶段 1 = 2 = 3 逐字节一致 | `sessions.list` → 2 会话「K5 会话甲 / K5 会话乙」；`chat.history`（`agent:main:dashboard:k5a` / `k5b`）各 **6 条**消息，内容完整（含 `K5-CHAT-00/01` 标记）；三阶段逐字节同 |
+| **2 设置** | 2 个文件（`prefs.json` + `session-titles.json`），阶段 1 = 2 = 3 逐字节一致 | **无对应网关 RPC**：`probe` 未调用任何 `prefs/settings` 接口（`grep prefs\|settings` 命中 0）。诚实标注：**`prefs.json`/`session-titles.json` 文件逐字节保留；桌面 UI 读出未在本隔离脚本内直测**。语义字段（`snap` 的 `2-settings`：`customStyle=K5-STYLE-a1`、`defaultStyle=concise`、`notify`、会话标题「K5 标题甲/乙」）三阶段相同。 |
+| **3 记忆** | 7 个文件（`USER.md`、`MEMORY.md`、`memory/2026-12-01.md` 等），阶段 1 = 2 = 3 逐字节一致 | **无对应网关 RPC**：`probe` 未调用 `memory` 接口（命中 0）。诚实标注：**记忆文件逐字节保留；agent 运行时记忆加载/桌面读出未在本隔离脚本内直测**。 |
+| **4 模型** | 1 个文件（`home/.openclaw/openclaw.json`，与 6 连接器同文件） | `pinkie.modelSetup.list` → provider `k5fake`（baseUrl `http://127.0.0.1:9/v1`，hasKey=true，模型 `k5-model-a`/K5 Model A、`k5-model-b`/K5 Model B），默认 `k5fake/k5-model-a`；三阶段逐字节同 |
+| **5 技能** | 2 个文件（`skills/k5-probe/SKILL.md`、`pinkie-skills/k5-extra/SKILL.md`），阶段 1 = 2 = 3 逐字节一致 | `skills list --json` → 命中 `k5-probe`、`k5-extra`（`[k5-extra, k5-probe]`）；三阶段逐字节同 |
+| **6 连接器** | 1 个文件（`home/.openclaw/openclaw.json`） | `pinkie.connectors.list` → `k5-http`（url `http://127.0.0.1:9/mcp`，streamable-http，enabled=true）、`k5-local`（command `/usr/bin/true`，stdio，enabled=false）；三阶段逐字节同 |
+
+补充：`plugins list --enabled` → `[pinkie-first-person-renderer, pinkie-mode-architecture, pinkie-project-scope]`，`pinkie.usage.get` → `usage-ok=true`，三阶段一致。
+
+**唯一文件哈希差异的诚实归因**：`home/.openclaw/openclaw.json` 在升级后由新包 `mode-architecture/setup.py` 重写，`d470673e3461d871…`（阶段 1）→ `77d3c68e12445d99…`（阶段 2 = 阶段 3）。对两份 JSON 做**递归 key 路径归一化 diff**（`openclaw-json-normalized-diff.txt`）后**只差一处**：新增 `/session/reset/mode = "idle"`（K7 防凌晨 4 点重置会话的架构默认字段），**无删除、无值变化**。用户字段 `models.providers.k5fake`（provider、两模型、baseUrl、apiKey）、`agents.defaults.model`（primary `k5fake/k5-model-a`、fallback `k5-model-b`）、`mcp.servers` 两连接器、`gateway`（端口 54847、auth、bind）、`logging.file` 全部零丢失。`compare-*.log` 各记 2 处 fail 是同一文件被 `4-models`/`6-connectors` 两类各记一次，属可解释的架构默认字段新增，**不是用户数据丢失**。
+
+## 4. 隔离与零主机泄漏
+
+- 三次网关（before/after/restored）均在 `sandbox-exec` 下首次拉起，策略 `deny file-write*` 覆盖 `/tmp/openclaw`、`/private/tmp/openclaw`、`~/.openclaw`、`~/Library/Application Support/SuperPinkie`、`~/Library/LaunchAgents`、`/Applications`、`/Library/LaunchAgents`。
+- 隔离端口 **54847**（随机，≠18789）；`HOME`/`OPENCLAW_STATE_DIR`/`OPENCLAW_CONFIG_PATH`/`PINKIE_STATE_ROOT`/`TMPDIR`/`XDG_*` 全在隔离根；`launchctl`/`pgrep`/`codesign` 为假命令（`codesign` 只放行 `--verify`）。
+- 网关日志严格写 `<隔离根>/logs/openclaw-gateway.log`（94,588 字节），三次 `log file:` 行都指向它。
+- **宿主零泄漏实证**：`grep -c 'pk-k5-mk16-c5'` 在 `/tmp/openclaw/openclaw-2026-12-01.log`、`~/.openclaw/freeze-watch/watch.log`、`~/.openclaw/logs/laolao-stats-sync.log` 中命中均为 **0**——隔离进程没有任何写入落到宿主真实路径。
+
+## 5. 关于 `真实路径零写入=fail` 的诚实说明（宿主活跃服务 vs 沙箱零写入）
+
+脚本判定 `真实路径零写入=fail`，因为 `real-paths-before.txt` 与 `real-paths-after.txt` 之间指纹有变化。**逐一核对 `real-paths.diff`（50 行）后确认：所有变化都是宿主上正在运行的正式服务在运行窗口内的常规日志增量，与隔离进程无关**：
+
+- `/tmp/openclaw/openclaw-2026-12-01.log`：宿主生产网关（PID 11290，2026-12-01 22:09:47 起监听 18789）持续写日志，size 与 mtime 自然增长。
+- `~/.openclaw/freeze-watch/`：`freeze-20261201-224244.{sample.txt,txt}`、`hit.58168`、`last.58168`、`watch.log`、目录本身——freeze-watch 守护进程每 5 分钟采样写入。
+- `~/.openclaw/logs/laolao-stats-sync.log`：laolao-stats-sync 定时任务追加。
+- `real-paths.diff` 里唯一出现 `pk-k5-mk16-c5` 的两行是 diff 的 `---`/`+++` 文件头（被比较的两个指纹文件本身路径），**不是内容命中**。
+- 反向证据：上述三个宿主日志中隔离根字符串命中均为 **0**（§4）。
+
+因此：**沙箱内对真实路径的写入为零（sandbox 拒绝 + 内容零命中）；diff 中的变化全部来自宿主活跃服务的正常日志增长。** 这与 c.4 同型，是「保留生产网关不动」这一更贴近用户现场的测法带来的预期副作用，不是隔离泄漏。
+
+## 6. C4 正式环境前后一致证明（只读）
+
+- `/Applications/超級碧琪.app/Contents/Resources/SuperPinkie/build-info.json`：开工与收工 `mtime=1795345559`、`size=120`、`sha256=f369fbfff525f55d3597c7c616cd2e7731aae99bafaeca25f20d78e0bf8fca46`，**完全一致**。
+- 端口 18789 全程由原生产网关 PID 11290 监听，未被打扰；隔离端口 54847 跑完无监听。
+- `~/.openclaw/openclaw.json` mtime `1796085058`，早于本次 22:40–22:45 运行窗口，未写入。
+- `~/Library/LaunchAgents` 31 项，开工/收工一致；隔离 `LaunchAgents/` 为空，`fake-launchctl` 调用 0 次。
+
+## 7. 一键复跑步骤
+
+```bash
+export PATH="/Users/Admin/pinkie-mac/py-shim:/Users/Admin/.nvm/versions/node/v24.20.0/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+K5_REPO=/Users/Admin/pinkie-mac/wt-mk16-k5-mac-c5 \
+bash /Users/Admin/pinkie-mac/tools-mk7/run-k5-mac-isolated.sh \
+  --old-app /Users/Admin/pinkie-mac/k5-c5/old-app/超級碧琪.app \
+  --new-app /Users/Admin/pinkie-mac/k5-c5/new-dist/超級碧琪.app \
+  --out /private/tmp/pk-k5-mk16-c5
+# 跑完读 report.md / summary.json / results.tsv 与 snap/{before,after,restored}{,-gw}.json
+# 证据脱敏后归档到 /Users/Admin/pinkie-mac/reports/mk16-c5-evidence/，再 rm -rf /private/tmp/pk-k5-mk16-c5
+```
+
+预期：`backup-current.sh`/`install-cle.sh`/`restore.sh` 均 exit 0；`compare-*` 各记 2 处（均为 `openclaw.json` 的 `/session/reset/mode=idle`）；`真实路径零写入` 会因宿主活跃服务日志增长而记 fail，需按 §5 手工核内容零命中。
+
+## 8. 范围与未做项
+
+- 本次只做 **K5 第 1 步**（Mac 隔离升级 / 回退实测）：**未发版、未打 tag、未推用户更新、未分发**。
+- K5 第 2、3 步（测试版、切换默认正式版）与 K6 不在本次范围，等用户点头。
+- 真机 launchd 未测：隔离环境用 `fake-launchctl`（调用 0 次），备份/回退时 5 个 plist 都不存在，走「跳过」分支。
+- 设置（`prefs.json`）与记忆（`MEMORY.md` 等）**只有文件快照验证，无网关 RPC 读出**（桌面 UI 读出未在本隔离脚本内直测），已在 §3 如实标注。
 - 没有截图，只有数据对比（K5-1 允许「逐项截图或贴出数据对比」）。
 - Windows 侧未测。

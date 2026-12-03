@@ -222,7 +222,7 @@ html:is([data-theme-mode="dark"], [data-pinkie-night]) .pinkie-clarify__chip.is-
   box-shadow: 0 24px 70px rgba(39, 20, 35, .25); overflow: auto;
   font: 14px/1.5 -apple-system, "PingFang SC", sans-serif;
 }
-.pinkie-buddy-settings::backdrop { background: rgba(27, 18, 28, .35); backdrop-filter: blur(3px); }
+.pinkie-buddy-settings::backdrop { background: rgba(27, 18, 28, .35); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
 .pinkie-buddy-settings__heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .pinkie-buddy-settings__heading h2 { margin: 0; font-size: 17px; font-weight: 650; color: inherit; }
 .pinkie-buddy-settings__close { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; color: var(--buddy-settings-muted); background: transparent; cursor: pointer; font-size: 24px; }
