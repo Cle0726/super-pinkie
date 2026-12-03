@@ -20,6 +20,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {REPO_ROOT, installRealControlUi, launchRealBrowser, openRealScenePage, startRealUiServer} from './visual/lib/real-harness.mjs';
 
+async function waitForNarrowShellReady(page) {
+  // 820px 下需要等原生 .shell-nav 折叠收起且顶栏汉堡按钮稳定可见后再打开浮层，
+  // 否则 place() 会读到折叠过渡前的 nav.right（~240px）把浮层 left 偏到按钮右侧，导致反例抖动。
+  await page.waitForFunction(() => {
+    const btn = document.querySelector('.topbar-nav-toggle');
+    if (!btn) return false;
+    const br = btn.getBoundingClientRect();
+    if (br.width < 10 || br.height < 10) return false;
+    const nav = document.querySelector('.shell-nav');
+    if (!nav) return true;
+    const nr = nav.getBoundingClientRect();
+    return nr.width <= 40 || nr.right <= 0;
+  }, null, {timeout: 5_000});
+}
+
 async function openOverlay(page) {
   const opened = await page.evaluate(() => {
     const api = window.__pinkieMetreBoard;
@@ -37,10 +52,13 @@ function hamburgerHitTest() {
   const r = btn.getBoundingClientRect();
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
   const top = document.elementFromPoint(cx, cy);
+  const board = document.querySelector('#pk-metre-board');
+  const br = board ? board.getBoundingClientRect() : null;
   return {
     hitsButton: Boolean(top && btn.contains(top)),
     topTag: top ? `${top.tagName.toLowerCase()}.${top.className}` : null,
     rect: {top: r.top, left: r.left, width: r.width, height: r.height},
+    boardRect: br ? {top: br.top, left: br.left, width: br.width, height: br.height} : null,
   };
 }
 
@@ -83,7 +101,7 @@ test('820 宽 Metre 浮层打开后，汉堡按钮点得到、抽屉立刻开（
   const {context, page} = await openRealScenePage(browser, server.origin, 'metre-board', 'day');
   t.after(() => context.close());
   await page.setViewportSize({width: 820, height: 900});
-  await page.waitForTimeout(300);
+  await waitForNarrowShellReady(page);
 
   await openOverlay(page);
 
@@ -124,7 +142,7 @@ test('反例：若浮层不让出顶栏高度（去掉 top 覆盖），同一次
   const {context, page} = await openRealScenePage(browser, server.origin, 'metre-board', 'day');
   t.after(() => context.close());
   await page.setViewportSize({width: 820, height: 900});
-  await page.waitForTimeout(300);
+  await waitForNarrowShellReady(page);
 
   await openOverlay(page);
 
@@ -135,11 +153,16 @@ test('反例：若浮层不让出顶栏高度（去掉 top 覆盖），同一次
     style.textContent = '#pk-metre-board.is-overlay { top: 0 !important; }';
     document.head.append(style);
   });
-  await page.waitForTimeout(50);
+  await page.waitForFunction(() => {
+    const board = document.querySelector('#pk-metre-board.is-overlay');
+    if (!board) return false;
+    const br = board.getBoundingClientRect();
+    return br.top <= 1 && br.left <= 1 && br.width > 100 && br.height > 100;
+  }, null, {timeout: 5_000});
 
   const hit = await page.evaluate(hamburgerHitTest);
   assert.equal(hit.error, undefined, `找不到 ${hit.error}`);
-  assert.ok(!hit.hitsButton, `反例没生效：按钮本该被浮层盖住，命中测试却落到了按钮上（${JSON.stringify(hit.rect)}）`);
+  assert.ok(!hit.hitsButton, `反例没生效：按钮本该被浮层盖住，命中测试却落到了按钮上（btn=${JSON.stringify(hit.rect)}, board=${JSON.stringify(hit.boardRect)}）`);
 
   await page.mouse.click(hit.rect.left + hit.rect.width / 2, hit.rect.top + hit.rect.height / 2);
   const stillClosed = await page.evaluate(async () => {

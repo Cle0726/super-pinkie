@@ -104,6 +104,20 @@
     window.dispatchEvent(new PopStateEvent('popstate'));
   }
 
+  function usageIcon() {
+    const NS = 'http://www.w3.org/2000/svg';
+    const make = (tag, attrs) => {
+      const node = typeof document.createElementNS === 'function'
+        ? document.createElementNS(NS, tag)
+        : document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+      return node;
+    };
+    const svg = make('svg', {class: 'pinkie-ic', 'data-pinkie-ic': 'usage', viewBox: '0 0 24 24', 'aria-hidden': 'true'});
+    svg.append(make('path', {d: 'M4 19.5h16M6.5 16.5v-4M10.2 16.5v-8M13.8 16.5v-5.5M17.5 16.5v-11'}));
+    return svg;
+  }
+
   // 侧栏「用量」入口：碧琪模式和其他四个模式一样加一颗，和「搜索」「作品」同一类侧栏条目（pinkie-sidebar-entry，
   // 底色字色归 sidebar 区域统一管）。Metre 已有自己那颗（laolao-metre-usage.js 的 pk-metre-nav--usage），这里不碰、不重复。
   function ensureSidebarEntry() {
@@ -114,7 +128,7 @@
     const btn = el('button', 'pinkie-sidebar-entry pinkie-sidebar-entry--usage pk-chat-usage-nav');
     btn.type = 'button';
     btn.setAttribute('aria-label', '打开用量页：按天、按模型看令牌和估算花费');
-    btn.append(el('span', '', '用量'));
+    btn.append(usageIcon(), el('span', '', '用量'));
     btn.addEventListener('click', openUsagePage);
     controls.append(btn);
   }
