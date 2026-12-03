@@ -330,6 +330,13 @@ sed \
   -e "s/@PYTHON_VERSION@/$PYTHON_VERSION/g" \
   "$SCRIPT_DIR/runtime-manifest.json.in" > "$RUNTIME_ROOT/runtime-manifest.json"
 
+# #786 类防线：记录补丁前的内核快照（含 UI 资产），与 build-win.ps1 对齐。
+# 打补丁后由 --check-snapshot 对每个新增/变化的 dist JS 跑 node --check。
+run_with_isolated_home "$RUNTIME_ROOT/bin/node" \
+  "$REPO_ROOT/tools/core/verify-cle-patches.mjs" \
+  --openclaw-root "$RUNTIME_ROOT/openclaw" \
+  --snapshot-out "$RUNTIME_ROOT/pinkie-syntax-before.json"
+
 # Patch the copied OpenClaw package before signing. Build-only mode never
 # touches the user's config, personas or history. (超級碧琪 only.)
 run_with_isolated_home env \
@@ -366,6 +373,13 @@ case "$MANAGED_SKILLS_DECISION" in
     exit 1
     ;;
 esac
+
+# 补丁/UI 注入后：对所有变化过的 dist JS 跑 node --check，失败即中止。
+run_with_isolated_home "$RUNTIME_ROOT/bin/node" \
+  "$REPO_ROOT/tools/core/verify-cle-patches.mjs" \
+  --openclaw-root "$RUNTIME_ROOT/openclaw" \
+  --check-snapshot "$RUNTIME_ROOT/pinkie-syntax-before.json"
+rm -f "$RUNTIME_ROOT/pinkie-syntax-before.json"
 
 sed \
   -e "s/@VERSION@/$VERSION/g" \

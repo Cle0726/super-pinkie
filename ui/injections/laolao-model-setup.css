@@ -129,10 +129,10 @@
 #laolao-user-settings .pinkie-model-setup__model-pick { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; cursor: pointer; }
 #laolao-user-settings .pinkie-model-setup__model[hidden] { display: none; }
 #laolao-user-settings .pinkie-model-setup__model input { accent-color: var(--pinkie-settings-accent); flex: none; }
-:is(html[data-theme-mode="dark"], html[data-theme="dark"], html[data-color-scheme="dark"]) #laolao-user-settings :is(.pinkie-model-setup__result, .pinkie-model-setup__status)[data-tone="error"],
-:is(html[data-theme-mode="dark"], html[data-theme="dark"], html[data-color-scheme="dark"]) #laolao-user-settings .pinkie-model-setup__danger,
-:is(html[data-theme-mode="dark"], html[data-theme="dark"], html[data-color-scheme="dark"]) #laolao-user-settings .pinkie-user-settings__guard[data-tone="warn"] { color: #fdba74; }
-:is(html[data-theme-mode="dark"], html[data-theme="dark"], html[data-color-scheme="dark"]) #laolao-user-settings :is(.pinkie-model-setup__result, .pinkie-model-setup__status)[data-tone="success"] { color: #86efac; }
+:is(html[data-pinkie-night], html[data-theme-mode="dark"], html[data-theme="dark"], html[data-color-scheme="dark"]) #laolao-user-settings :is(.pinkie-model-setup__result, .pinkie-model-setup__status)[data-tone="error"],
+:is(html[data-pinkie-night], html[data-theme-mode="dark"], html[data-theme="dark"], html[data-color-scheme="dark"]) #laolao-user-settings .pinkie-model-setup__danger,
+:is(html[data-pinkie-night], html[data-theme-mode="dark"], html[data-theme="dark"], html[data-color-scheme="dark"]) #laolao-user-settings .pinkie-user-settings__guard[data-tone="warn"] { color: #fdba74; }
+:is(html[data-pinkie-night], html[data-theme-mode="dark"], html[data-theme="dark"], html[data-color-scheme="dark"]) #laolao-user-settings :is(.pinkie-model-setup__result, .pinkie-model-setup__status)[data-tone="success"] { color: #86efac; }
 @media (max-width: 640px) {
   #laolao-user-settings .pinkie-model-setup__provider-head { flex-direction: column; align-items: stretch; }
   #laolao-user-settings .pinkie-model-setup__provider-actions { justify-content: flex-start; }
@@ -152,5 +152,5 @@
 .pinkie-model-guide__actions { display: flex; gap: 8px; justify-content: flex-end; }
 .pinkie-model-guide__actions button { font: inherit; cursor: pointer; border-radius: 999px; padding: 7px 16px; border: 1px solid rgba(196, 119, 157, .4); background: transparent; color: inherit; }
 .pinkie-model-guide__actions .pinkie-model-guide__primary { background: #d9518d; border-color: #d9518d; color: #fff; font-weight: 650; }
-:is(html[data-theme-mode="dark"], html[data-theme="dark"], html[data-color-scheme="dark"]) .pinkie-model-guide { background: #2a1b24; color: #f6dbe8; border-color: rgba(255, 154, 196, .35); box-shadow: 0 12px 36px rgba(0, 0, 0, .45); }
-:is(html[data-theme-mode="dark"], html[data-theme="dark"], html[data-color-scheme="dark"]) .pinkie-model-guide__text { color: #d5b3c4; }
+:is(html[data-pinkie-night], html[data-theme-mode="dark"], html[data-theme="dark"], html[data-color-scheme="dark"]) .pinkie-model-guide { background: #2a1b24; color: #f6dbe8; border-color: rgba(255, 154, 196, .35); box-shadow: 0 12px 36px rgba(0, 0, 0, .45); }
+:is(html[data-pinkie-night], html[data-theme-mode="dark"], html[data-theme="dark"], html[data-color-scheme="dark"]) .pinkie-model-guide__text { color: #d5b3c4; }
