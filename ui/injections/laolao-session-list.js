@@ -85,7 +85,7 @@
     } catch (error) {
       if (version !== revision) return;
       cache.set(key, {rows: [], ...cache.get(key), stale: false, version: ++dataVersion});
-      if (current?.api.mode === api.mode) api.toast('会话列表暂未刷新：' + error.message);
+      if (current?.api.mode === api.mode) api.toast('会话列表暂未刷新：' + (/^gateway timeout$/i.test(error.message) ? '网关超时' : error.message));
     } finally {
       if (loading.get(key) === job) loading.delete(key);
       signature = '';
