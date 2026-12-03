@@ -81,16 +81,35 @@
     card.setAttribute('aria-label', '月度回顾');
     card.dataset.month = data.month;
     if (data.short) card.dataset.short = '1';
+    const multi = data.lines.length > 1;
+    if (multi) card.dataset.multiline = '1';
     const head = node('div', 'laolao-startup-home__recap-head');
     head.append(node('h3', 'laolao-startup-home__recap-title', `${monthName(data.month)}回顾`));
     if (onClose) {
+      const actions = node('div', 'laolao-startup-home__recap-actions');
+      if (multi) {
+        const more = node('button', 'laolao-startup-home__recap-more', '展开'); more.type = 'button';
+        more.setAttribute('aria-expanded', 'false');
+        more.setAttribute('aria-label', `展开${monthName(data.month)}回顾全文`);
+        const setOpen = (open) => {
+          if (open) card.dataset.expanded = '1'; else delete card.dataset.expanded;
+          more.textContent = open ? '收拢' : '展开';
+          more.setAttribute('aria-expanded', String(open));
+          more.setAttribute('aria-label', `${open ? '收拢' : '展开'}${monthName(data.month)}回顾全文`);
+        };
+        more.addEventListener('click', () => setOpen(card.dataset.expanded !== '1'));
+        card.addEventListener('keydown', (e) => { if (e.key === 'Escape' && card.dataset.expanded === '1') { setOpen(false); more.focus(); } });
+        actions.append(more);
+      }
       const x = node('button', 'laolao-startup-home__recap-close', '收起'); x.type = 'button';
       x.setAttribute('aria-label', `收起${monthName(data.month)}回顾，这个月不再出现`);
       x.addEventListener('click', onClose);
-      head.append(x);
+      actions.append(x);
+      head.append(actions);
     }
-    card.append(head);
-    for (const line of data.lines) card.append(node('p', 'laolao-startup-home__recap-line', line));
+    const body = node('div', 'laolao-startup-home__recap-body');
+    for (const line of data.lines) body.append(node('p', 'laolao-startup-home__recap-line', line));
+    card.append(head, body);
     return card;
   }
 

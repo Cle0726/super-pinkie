@@ -9,9 +9,6 @@
  * 字：正文和助手的回答都用系统无衬线（11-14 用户给的 Claude 桌面版截图；PLAN 2.10 原写衬线，按截图改）；空状态引导语用衬线；代码等宽。
  * 不出现：碧琪头像和表情、模式横幅图、墙纸、转场、小碧琪、随机一句、碧琪的派对空间和圆桌入口。
  * 保留：流式输出、过程卡片、工具流、运行状态条、子会话细线、计划清单、ask_user 卡片、模型选择器、工作台。 */
-
-
-
 /* 底色、字体 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) body { background: var(--metre-bg) !important; color: var(--metre-text) !important; font-family: var(--metre-sans) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) body::before,
@@ -26,12 +23,10 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home { backgr
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .sidebar-shell,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .shell-nav { background: var(--metre-bg) !important; background-image: none !important; border-color: var(--metre-line) !important; }
-
 /* 不用玻璃、渐变 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) *,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) *::before,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; text-shadow: none !important; }
-
 /* 碧琪的东西一律不出现 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) canvas.pinkie-ambient,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-buddy,
@@ -44,7 +39,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__greetin
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) #pinkie-party-entry,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) #pinkie-roundtable-entry,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) #pinkie-power-entry img { display: none !important; }
-
 /* 消息：用户那条不用粉色竖线；助手的回答用无衬线（照 Claude 截图） */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group.user .chat-text,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group.user .chat-bubble { color: var(--metre-text) !important; border-color: var(--metre-line) !important; background: transparent !important; background-image: none !important; }
@@ -54,11 +48,9 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group.assistant .chat-t
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) :is(code, pre, kbd, samp) { font-family: var(--metre-mono) !important; }
 /* 和 Claude 一样不要头像（用户 11-14：「跟Claude一样不需要头像」）：助手、用户都不放；也不显示「碧琪」这类发言人名字。 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) :is(.chat-avatar, .chat-group > img, .chat-group-avatar, .chat-sender-name) { display: none !important; }
-
 /* 输入框、卡片：一条细线，不要粉色光晕 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) :is(.agent-chat__composer-shell, .agent-chat__input, .agent-chat__composer-combobox) { background: var(--metre-surface) !important; background-image: none !important; border-color: var(--metre-line) !important; box-shadow: var(--shadow-sm) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-workspace-rail { background: var(--metre-bg) !important; border-color: var(--metre-line) !important; box-shadow: none !important; }
-
 /* 运行状态条：底色、细线，不要渐变 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-run .pk-run__body,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-run .pk-run__dot { background: var(--metre-bg) !important; background-image: none !important; box-shadow: inset 0 0 0 1px var(--metre-line) !important; color: var(--metre-text) !important; }
@@ -82,7 +74,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-run .pk-run__btn {
   border: 1px solid var(--metre-line) !important;
   box-shadow: none !important;
 }
-
 /* 剩下带粉色、渐变的地方（11-14 截图逐个查出来的） */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-thread,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-split-view__drop-container,
@@ -120,7 +111,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) :is(.laolao-context-viewer__p
   color: var(--metre-text) !important;
 }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group.assistant .chat-text :is(p, li, blockquote, td, th, h1, h2, h3, h4) { font-family: var(--metre-sans) !important; }
-
 /* laolao-divider.css 的 --pv-* 用三个 id 的选择器：这里用四个盖过去。分隔细线留着（不带粉、不带星）。 */
 html[data-laolao-mode="metre"]:not(#p1):not(#p2):not(#p3):not(#_m1) {
   --pv-veil: transparent;
@@ -132,7 +122,6 @@ html[data-laolao-mode="metre"]:not(#p1):not(#p2):not(#p3):not(#_m1) {
 html[data-laolao-mode="metre"]:not(#p1):not(#p2):not(#p3):not(#_m1) .chat-thread-inner > .chat-group.user::after { content: none !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .topbar-brand__title::after,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .dashboard-header__breadcrumb-link::after { color: var(--metre-text) !important; }
-
 /* ---------- 框架：照 Claude 的样子（PLAN R6）。碧琪的装饰样式表由 laolao-metre-skin.js 整张停用，这里只给留下的结构定形状 ---------- */
 /* 消息：用户一条浅灰圆角块，没有边框和阴影；助手不放气泡，直接是正文 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group.user .chat-bubble {
@@ -192,7 +181,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) :is(.laolao-context-viewer__p
   box-shadow: 0 4px 16px rgba(31, 30, 29, 0.08) !important;
 }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-context-viewer__compact { border-radius: 8px !important; }
-
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-mode-button__portrait svg { display: none !important; }
 /* 对话在中间一栏（和 Claude 一样，约 768px），不贴着侧栏 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-thread-inner { max-width: 768px !important; margin-left: auto !important; margin-right: auto !important; width: 100% !important; }
@@ -213,7 +201,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar :is(a, button):
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__item-title { color: var(--metre-text) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__item-meta { color: var(--metre-muted) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__icon { background: var(--metre-hover) !important; color: var(--metre-muted) !important; }
-
 /* 11-14 用户给的 Claude 桌面版截图对照（字体、选中行、侧栏底色、气泡） */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group.user .chat-bubble { position: relative !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group.user .pinkie-msg-row { position: absolute !important; right: 0 !important; top: 100% !important; margin-top: 4px !important; }
@@ -221,7 +208,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .sidebar-recent-session--acti
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .sidebar-shell,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .shell-nav { background: var(--metre-side) !important; }
-
 /* ---------- 空状态引导语（PLAN 6.3） ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__welcome { background: none !important; }
 .pk-metre-prompt {
@@ -292,7 +278,6 @@ html:not([data-laolao-mode="metre"]) .pk-metre-prompt { display: none !important
   transition: transform 160ms ease, color 160ms ease;
 }
 .pk-metre-prompt__next:hover { color: var(--metre-text, #1F1E1D); transform: translateX(2px); }
-
 /* 减少动效：直接换字 */
 html[data-pinkie-reduce-motion] .pk-metre-prompt__text,
 html[data-pinkie-reduce-motion] .pk-metre-prompt__next { transition: none !important; }
@@ -302,13 +287,11 @@ html[data-pinkie-reduce-motion] .pk-metre-prompt__text:hover .pk-metre-kw::after
   .pk-metre-prompt__text .pk-metre-ch, .pk-metre-prompt__text:hover .pk-metre-kw::after { animation: none !important; }
   .pk-metre-prompt__text, .pk-metre-prompt__next { transition: none !important; }
 }
-
 /* ====================================================================================================
  * 第二版（Fable 11-14）：照 Claude 桌面版的版式重排。上面那一段只管「去掉碧琪的东西」，这一段管「长成什么样」。
  * 尺寸标准写在 briefs/metre-mode-1113/ACCEPTANCE.md 批 4 的「版式」一节，改这里要同时对着那一节。
  * ==================================================================================================== */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) body { font-family: var(--metre-sans) !important; -webkit-font-smoothing: antialiased; }
-
 /* ---------- 侧栏：14px 字、36px 行高、一套 1.5px 线条图标 ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .sidebar-brand { padding-top: 14px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-mode-switcher { gap: 10px !important; padding: 4px 8px !important; border-radius: 8px !important; background: transparent !important; box-shadow: none !important; border: 0 !important; }
@@ -317,7 +300,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-mode-button__portrait
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-mode-button__portrait img { width: 22px !important; height: 22px !important; min-width: 22px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-mode-button__label { font: 600 15px/1.2 var(--metre-sans) !important; letter-spacing: 0 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-mode-button__arrow { opacity: 0.5 !important; }
-
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar :is(.sidebar-new-session, .pinkie-sidebar-entry) {
   display: flex !important;
   align-items: center !important;
@@ -362,7 +344,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-pinkie-temp] aside.sideb
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar .laolao-session-controls { height: auto !important; display: flex !important; flex-direction: column !important; gap: 0 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar #laolao-session-manager { margin-top: 14px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar .laolao-group__label { font: 400 12px/1 var(--metre-sans) !important; color: var(--metre-muted) !important; letter-spacing: 0 !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar .laolao-group__head :is(button) { color: var(--metre-muted) !important; background: transparent !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar .laolao-group__head :is(button) { color: var(--pk-gh-fg, var(--metre-muted)) !important; background: var(--pk-gh-bg, transparent) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar .laolao-group__empty { font-size: 13px !important; color: var(--metre-muted) !important; padding-left: 10px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar .sidebar-recent-session__title { font: 400 14px/1.3 var(--metre-sans) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar .sidebar-recent-session--active .sidebar-recent-session__title { font-weight: 400 !important; }
@@ -376,7 +358,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar :is(.sidebar-fo
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) #pinkie-laser-entry,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) #pinkie-laser-rail-entry,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) #pinkie-power-entry { display: none !important; }
-
 /* ---------- 顶栏：不重复写 Metre；链路和费用是调试信息，鼠标移到顶栏才显示 ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .dashboard-header__breadcrumb { display: none !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-usage { opacity: 0 !important; transition: opacity 160ms ease; margin-right: 76px !important; }
@@ -407,10 +388,9 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-workspace-rail.chat-wor
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-workspace-rail.chat-workspace-rail--collapsed :is(button, a) { width: 28px !important; height: 28px !important; margin: 0 !important; border-radius: 6px !important; color: var(--metre-muted) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-workspace-rail.chat-workspace-rail--collapsed :is(button, a) :is(i, svg) { color: inherit !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-workspace-rail.chat-workspace-rail--collapsed :is(button, a):hover { color: var(--metre-text) !important; }
-
 /* ---------- 首页：一句大号衬线问题 + 高输入框 + 最近的工作，三样成一组 ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-laolao-startup-home="1"] { --laolao-home-col: min(720px, calc(100% - 48px)); }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home { padding: 24px 24px 60px !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home { padding: var(--metre-home-pt, 24px) 24px 60px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home .agent-chat__welcome { gap: 0 !important; padding: 0 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt { max-width: min(760px, calc(100vw - 96px)); gap: 14px; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__kind { font: 500 11.5px/1.2 var(--metre-sans); letter-spacing: 0.1em; opacity: 0.8; }
@@ -421,28 +401,26 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__next { posi
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt:hover .pk-metre-prompt__next,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__next:focus-visible { opacity: 1; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__next:hover { transform: translateY(-50%) translateX(2px); }
-
 /* 输入框：两行高，16px 字，20px 圆角；底下一排控件全用次要色，不要药丸 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input { border-radius: 20px !important; border: 1px solid var(--metre-line-strong) !important; box-shadow: 0 2px 10px rgba(31, 30, 29, 0.045) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input:focus-within { border-color: #C9C6BA !important; box-shadow: 0 2px 12px rgba(31, 30, 29, 0.07) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input textarea { min-height: 56px !important; font: 400 16px/1.5 var(--metre-sans) !important; color: var(--metre-text) !important; padding: 6px 2px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input textarea::placeholder { color: var(--metre-muted) !important; opacity: 0.85 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.pinkie-tray-btn, .chat-controls__inline-select-trigger, .pinkie-effort-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary) {
-  color: var(--bs-muted, var(--metre-text)) !important;
-  background: transparent !important;
-  border: 0 !important;
+  color: var(--pk-ctl-fg, var(--bs-muted, var(--metre-text))) !important;
+  background: var(--pk-ctl-bg, transparent) !important;
+  border: 1px solid var(--pk-ctl-edge, transparent) !important;
   box-shadow: none !important;
   border-radius: 8px !important;
   font: 400 13px/1.35 var(--metre-sans) !important;   /* 行高不能是 1：模型名 span 用 font: inherit 继承它，原生 label / model-name 都 overflow:hidden，行框 = 字号时 g、p、y 的下伸部被裁（像「qemini」）。1.35 同原生 label；按钮 min-height 30px，不变高 */
 }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.pinkie-tray-btn, .chat-controls__inline-select-trigger, .pinkie-effort-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary):hover { color: var(--metre-text) !important; background: var(--metre-hover) !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.pinkie-tray-btn, .chat-controls__inline-select-trigger, .pinkie-effort-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary):hover { color: var(--pk-ctl-fg-h, var(--metre-text)) !important; background: var(--pk-ctl-bg-h, var(--metre-hover)) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.pinkie-tray-btn, .chat-controls__inline-select-trigger, .pinkie-effort-trigger) :is(span, .pinkie-external-tier) { font: inherit !important; color: inherit !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .laolao-context-compact-btn { display: none !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton { padding: 2px !important; gap: 0 !important; border: 0 !important; border-radius: 8px !important; background: transparent !important; box-shadow: none !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton__seg { font: 400 13px/1 var(--metre-sans) !important; padding: 5px 9px !important; border-radius: 6px !important; color: var(--bs-muted, var(--metre-text)) !important; background: transparent !important; opacity: 1 !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton { padding: 2px !important; gap: 0 !important; border: 1px solid var(--pk-baton-rail, var(--metre-line)) !important; border-radius: 8px !important; background: transparent !important; box-shadow: none !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton__seg { font: 400 13px/1 var(--metre-sans) !important; padding: 5px 9px !important; border-radius: 6px !important; color: var(--bs-muted, var(--metre-text)) !important; background: var(--pk-baton-bg, transparent) !important; opacity: 1 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton__seg:hover { color: var(--metre-text) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton__seg[aria-checked="true"], html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) openclaw-skills-page .agent-tab.active { color: var(--metre-text) !important; background: var(--metre-hover) !important; font-weight: 500 !important; border-color: var(--metre-line-strong); }   /* 11-25 ui3 G3a：技能页选中的筛选键不用紫 */
-
 /* 最近的工作 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__recent { margin-top: 28px !important; padding: 0 6px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__recent > h3 { font: 400 13px/1.4 var(--metre-sans) !important; color: var(--metre-muted) !important; margin: 0 8px 6px !important; }
@@ -455,20 +433,18 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__icon::b
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__item-body { display: flex !important; align-items: baseline !important; gap: 10px !important; flex: 1 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__item-title { font: 400 14px/1.4 var(--metre-sans) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__item-meta { font: 400 12.5px/1.4 var(--metre-sans) !important; margin-left: auto !important; flex: none !important; }
-
 /* ---------- 对话页：15px 字、1.7 行高 ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group .chat-text,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group .chat-text :is(p, li) { font-size: 15px !important; line-height: 1.7 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group.user .chat-bubble { border-radius: 14px !important; padding: 9px 16px !important; max-width: min(85%, 600px) !important; }
-
 /* ---------- 第二轮（看图修的） ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-workspace-rail.chat-workspace-rail--collapsed { z-index: 200 !important; overflow: visible !important; }
 /* 工具箱：换成单色的滑杆图标；思考强度不要光晕 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-tray-btn > svg { display: none !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-tray-btn::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--metre-ic-tools) center / contain no-repeat; mask: var(--metre-ic-tools) center / contain no-repeat; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-external-tier { filter: none !important; font-weight: 400 !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-external-tier::before,
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-external-tier::after { content: none !important; display: none !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-external-tier:not([data-metre-tempo])::before,
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-external-tier:not([data-metre-tempo])::after { content: none !important; display: none !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .laolao-deep-think-btn svg { color: inherit !important; filter: none !important; }
 /* 「i」只给触屏；有鼠标时说明在悬停提示里 */
 @media (hover: hover) {
@@ -478,7 +454,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton__info { display
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar .laolao-group__list > .sidebar-recent-session { margin-inline: 0 !important; color: var(--metre-text) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar .laolao-group__empty { opacity: 1 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__text { word-break: auto-phrase; }
-
 /* 顶栏不挡右上角那两个图标：自己透明、不接鼠标，里面的东西照常能点 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .topbar,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .topbar :is(.topnav-shell, .topnav-shell__content, dashboard-header, .dashboard-header) { background: transparent !important; pointer-events: none !important; }
@@ -487,7 +462,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar .sidebar-recent
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar .sidebar-recent-session :is(.sidebar-recent-session__link, a) { font-size: 14px !important; color: var(--metre-text) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.chat-controls__model, .chat-controls__inline-select-trigger) { min-width: 0; max-width: 100% !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .chat-controls__inline-select-label { max-width: 100% !important; transition-property: none; }
-
 /* ---------- 深色 ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .sidebar-shell,
@@ -500,7 +474,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-pinkie-night] .pinkie-ba
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-theme="dark"] .pinkie-baton__seg[aria-checked="true"] { background: var(--metre-line-strong) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-pinkie-night] .agent-chat__input:focus-within,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-theme="dark"] .agent-chat__input:focus-within { border-color: var(--metre-muted) !important; }
-
 /* ---------- 对齐和窄窗口 ---------- */
 /* 右侧那一列挪走以后不再占 44px，中间一栏才真的居中 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-workbench.chat-workbench--workspace-collapsed { grid-template-columns: minmax(0, 1fr) 0px !important; }
@@ -513,7 +486,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__text { font
 @media (max-width: 920px) {
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-workspace-rail.chat-workspace-rail--collapsed { top: 15px !important; }
 }
-
 /* ====================================================================================================
  * 第三版（Fable 11-14 晚）：用户看了第二版，原话：「对比Claude还是差太多」「现在跟碧琪还是太像」「我不要求跟Claude完全一样
  * 但起码像一个成熟的大厂设计」「这个名字跟音乐有关（所有UI也不完全没有自己的风格不全Claude）」。
@@ -524,7 +496,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-workspace-rail.chat-wor
  * 上面两版里被这里覆盖的规则没有删，方便对照；同样的选择器，后写的生效。
  * ==================================================================================================== */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) body { font-family: var(--metre-sans) !important; }
-
 /* ---------- 侧栏 ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar::before,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar::after { content: none !important; display: none !important; }
@@ -594,7 +565,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-mode-menu__option[ari
   border-radius: 50% !important;
   background: var(--metre-accent) !important;
 }
-
 /* ---------- 输入框：框里只有字（和发送键），控件在框外下面一排 ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input:focus-within {
@@ -661,13 +631,11 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input button.cha
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input button.chat-send-btn.chat-send-btn--stop { background: var(--metre-text) !important; color: var(--metre-bg) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-baton__seg[aria-checked="true"] { background: var(--metre-side-active) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-laolao-startup-home="1"] { --laolao-home-col: min(680px, calc(100% - 48px)); }
-
 /* ---------- 首页引导语：类别小标签两边各一小段谱线 ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__kind { display: inline-flex; align-items: center; gap: 12px; color: var(--metre-muted); }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__kind::before,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__kind::after { content: ""; width: 28px; height: 1px; background: var(--metre-line-strong); }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__kind[hidden] { display: none; }
-
 /* ---------- 对话页 ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group.user .chat-bubble { background: var(--metre-ph) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group .chat-text,
@@ -675,9 +643,8 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group .chat-text :is(p,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group.assistant .chat-text :is(h1, h2, h3) { font-family: var(--metre-serif) !important; font-weight: 500 !important; letter-spacing: 0.01em; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-group.assistant .chat-text a { color: var(--metre-accent) !important; }
 @media (max-width: 920px) {
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home { padding-top: 48px !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home { padding-top: var(--metre-home-pt, 48px) !important; }
 }
-
 /* ====================================================================================================
  * 第四版（Fable 11-14 夜）：用户看了第三版，原话：「前端页面我还是不满意」。这一版改三处：
  *   1. 输入框重新合成一张卡片：上面写字，下面一条工具栏（工具、Baton / Virtuoso 在左，模型、思考强度、上下文、发送在右）。
@@ -723,7 +690,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__recent 
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__recent > h3 { display: flex !important; align-items: center !important; gap: 12px !important; margin: 0 2px 6px !important; font: 500 12.5px/1.4 var(--metre-sans) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__recent > h3::after { content: ""; flex: 1; height: 1px; background: var(--metre-line); }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__kind { font: italic 400 15px/1.2 var(--metre-serif) !important; letter-spacing: 0.01em !important; text-transform: none !important; opacity: 1 !important; }
-
 /* ---------- 第四版 · 侧栏：换一种排法（用户 11-14 夜：「侧边一点变化没有，禁止跟碧琪用相似的排版方式，能不能对比一下Claude页面」） ----------
  * 碧琪的排法：顶上是模式入口，下面三行一样的入口，底下一条状态。
  * Metre 照 Claude 的排法：顶上一行是主按钮「新会话」和几个图标（临时、搜索、收起）；中间两行导航和最近的会话；
@@ -834,7 +800,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar:not(.sidebar--c
 /* 从底下的身份栏点开的菜单往上弹 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):has(aside.sidebar:not(.sidebar--collapsed)) .laolao-mode-menu:not(.laolao-mode-menu--workspace-dock) { top: auto !important; bottom: 66px !important; left: 12px !important; min-width: 200px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-mode-menu__option { width: 100% !important; box-sizing: border-box !important; }
-
 /* ====================================================================================================
  * 第五版（Fable 11-14 夜）：用户发来两张 Claude 桌面版深色截图（ref/claude-home-dark.png、claude-chat-dark.webp），
  * 这一段逐项照截图对。截图是 125% 缩放，下面的数都除过 1.25：
@@ -883,7 +848,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar:not(.sidebar--c
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) aside.sidebar:not(.sidebar--collapsed) .laolao-mode-switcher.laolao-mode-button--plain .laolao-mode-button__arrow { margin: 0 0 0 -2px !important; width: 14px !important; height: 14px !important; }
 /* 连接状态：账号栏右边，只留圆点，字在悬停提示里；不正常时字才出现 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not([data-pk-wb-compact="1"]) aside.sidebar:not(.sidebar--collapsed) .pinkie-connection-status { position: static !important; pointer-events: auto !important; height: 28px !important; padding: 0 6px !important; margin-right: auto !important; margin-left: 112px !important; }
-
 /* ---------- 输入框：照截图——框里只有左下角的「工具」和右下角的发送键；模型那一排在框外下面 ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-laolao-startup-home="1"] { --laolao-home-col: min(656px, calc(100% - 48px)); }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input,
@@ -896,9 +860,9 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .agent-cha
   border: 1px solid var(--metre-line-strong) !important;
   border-radius: 16px !important;
   background: var(--metre-surface) !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 22px rgba(0, 0, 0, 0.05) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 22px rgba(0, 0, 0, 0.05), var(--pk-box-ring, 0 0 0 0 transparent) !important; transition: border-color 180ms ease, box-shadow 180ms ease;
 }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .agent-chat__composer-combobox:focus-within { border-color: color-mix(in srgb, var(--metre-accent) 45%, var(--metre-line-strong)) !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .agent-chat__composer-combobox:focus-within { border-color: color-mix(in srgb, var(--metre-cobalt, var(--metre-accent)) 62%, var(--metre-line-strong)) !important; --pk-box-ring: 0 0 0 2px color-mix(in srgb, var(--metre-cobalt, var(--metre-accent)) 14%, transparent); }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input textarea { min-height: 28px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-tray-btn { position: absolute !important; left: 8px !important; bottom: 48px !important; z-index: 3 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input button.chat-send-btn { right: 10px !important; bottom: 49px !important; width: 32px !important; height: 32px !important; }
@@ -908,7 +872,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-ba
 /* 首页小标题：照截图，左边标题、右边一个入口，不画线 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__recent > h3::after { content: none !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__recent > h3 { font: 400 14.5px/1.4 var(--metre-sans) !important; margin: 0 8px 8px !important; }
-
 /* ---------- 第五版 · 收尾（Fable 11-15）：上一段留下的五处毛病 ----------
  * 1. 侧栏宽度没变：列宽是 laolao-sidebar-surface.css / laolao-ui-subtraction.css 写在网格上的 238px，只改变量和 aside 的宽不管用。
  *    这里在同样的条件下（没收起、没分屏、没停靠、不是「自动隐藏」）把网格那一列改成 280（截图量到 293，按我们 1280 的窗口取 280）。
@@ -965,7 +928,6 @@ html:not([data-laolao-mode="metre"]) .pk-metre-title,
 html[data-laolao-mode="metre"][data-metre-board="open"] .pk-metre-title { display: none !important; }
 /* 8. 首页「继续之前的工作」右边不写碧琪的模式名，只留时间 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__item-mode { display: none !important; }
-
 /* ---------- 第五版 · 首页比例（Fable 11-15）：用户看了对比图，原话：「两个页面比例排版怎么明显看不出来？」「Metre的简直非常乱」 ----------
  * 和 claude-home-dark 逐项量过后，乱在三处：
  *   a. 整块内容顶在上面、下面空一大片。截图里输入框上沿在窗口高度的 49.7%，下面的卡片一直排到窗口底。
@@ -981,9 +943,9 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__text { font
 @media (max-height: 640px) {
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-quick { display: none !important; }
 }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton { gap: 14px !important; padding: 0 !important; margin-left: 8px !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton { gap: 2px !important; padding: 2px !important; margin-left: 4px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton__seg,
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton__seg[aria-checked="true"] { padding: 7.5px 8px !important; box-shadow: none !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton__seg[aria-checked="true"] { padding: 5px 9px !important; box-shadow: none !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton__seg:not([aria-checked="true"]) { color: var(--bs-muted, var(--metre-text)) !important; opacity: 1 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.chat-controls__inline-select-label, .pinkie-external-tier) { font-size: 14px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-laolao-startup-home="1"] .agent-chat__input .laolao-context-viewer { display: none !important; }
@@ -997,7 +959,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__recent 
 @media (min-width: 761px) and (max-height: 640px) {
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home { height: min(calc(48vh - 44px), calc(100vh - 234px)) !important; }
 }
-
 /* ====================================================================================================
  * 配色「石墨」（11-15 第二稿）。第一稿「夜曲」（墨蓝底 + 琥珀 / 青绿 / 珊瑚红，带发光）用户说「像电子垃圾，没有大厂的感觉」。
  * 这一稿照成熟产品的做法：
@@ -1014,7 +975,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-pinkie-night] .agent-cha
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__avatar--logo { display: none !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__welcome { width: min(720px, calc(100% - 48px)) !important; max-width: none !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__welcome .pk-metre-prompt { max-width: 100% !important; }
-
 /* ====================================================================================================
  * 第六版「总谱」（11-15）。用户看了第五版首页：「太普通了，没有任何关于 Metre 自己独有风格的设计」「呼吸感留白感太少，就像堆起来的垃圾」
  * 「对话框下面那三个框融入设计背景」「再调一下配色」「焦点应该突出引导语」。
@@ -1148,7 +1108,6 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-theme="dark"] {
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input { border-color: var(--metre-line-strong) !important; box-shadow: 0 1px 0 rgba(27, 26, 24, 0.03) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-theme="dark"] .agent-chat__input,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-pinkie-night] .agent-chat__input { border-color: var(--metre-line-strong) !important; box-shadow: none !important; }
-
 /* ---------- 引导语：速度记号一行 + 一句大号衬线，左对齐在输入框那一栏 ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-home-mark { display: none !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__welcome { width: var(--laolao-home-col, min(656px, calc(100% - 48px))) !important; max-width: min(656px, calc(100% - 48px)) !important; flex: 0 0 auto !important; margin-left: auto !important; margin-right: auto !important; padding: 0 !important; }
@@ -1200,12 +1159,11 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-kw::after {
 }
 /* 新会话的空白页（不是启动首页）：字小一号 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not([data-laolao-startup-home="1"]) .pk-metre-prompt__text { font-size: 26px !important; }
-
 /* ---------- 首页的竖向节奏：引导语占上半，输入框上沿在 50%，看板贴底，中间都是空白 ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__recent { display: none !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-quick__label { display: none !important; }
 @media (min-width: 761px) {
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home { height: min(calc(50vh - 44px), calc(100vh - 404px)) !important; padding-bottom: 76px !important; box-sizing: border-box !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home { height: min(calc(50vh - 44px - var(--metre-recap-h, 0px)), calc(100vh - 404px - var(--metre-recap-h, 0px))) !important; padding-bottom: var(--metre-home-pb, 76px) !important; box-sizing: border-box !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-quick { margin: auto auto 44px !important; padding-top: 40px !important; }
 }
 @media (min-width: 761px) and (max-height: 640px) {
@@ -1963,7 +1921,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) :is(.chat
   -webkit-background-clip: border-box !important;
   background-clip: border-box !important;
   -webkit-text-fill-color: currentColor !important;
-  color: var(--metre-text) !important;
+  color: inherit !important;
   filter: none !important;
   text-shadow: none !important;
   animation: none !important;
@@ -2090,8 +2048,8 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) aside.sid
 /* 5. 思考强度 = 节拍器上的速度（laolao-metre-skin.js 写 data-metre-tempo / data-metre-meta）。
  *    上一行：速度记号（衬线斜体）+ 一行小字「♩ = 88 · High」；下一行：一根标尺——每档一道刻度（原生支持的档长一点，
  *    补出来的档短一点，走过的是墨色），钴蓝的杆，滑块是节拍器摆杆上的那块梯形摆锤。想得越多，拍子越慢。 */
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .chat-controls__reasoning-panel { grid-template-columns: minmax(0, 1fr) !important; row-gap: 4px !important; padding: 2px 0 0 !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .pinkie-reasoning-current[data-metre-tempo] { display: flex !important; align-items: baseline !important; gap: 10px !important; padding: 0 13px !important; font-size: 0 !important; line-height: 1 !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .chat-controls__reasoning-panel { position: relative; grid-template-columns: minmax(0, 1fr) !important; row-gap: 4px !important; padding: 2px 0 0 !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .pinkie-reasoning-current[data-metre-tempo] { display: flex !important; align-items: baseline !important; gap: 10px !important; padding: 0 26px 0 13px !important; font-size: 0 !important; line-height: 1 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .pinkie-reasoning-current[data-metre-tempo]::before { content: attr(data-metre-tempo); font: italic 400 19px/1.15 var(--metre-serif); color: var(--metre-text); }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .pinkie-reasoning-current[data-metre-tempo]::after { content: attr(data-metre-meta); font: 500 10.5px/1 var(--metre-mono); letter-spacing: 0.06em; color: var(--metre-muted); }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .chat-controls__reasoning-slider { height: 30px !important; }
@@ -2100,9 +2058,9 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-con
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .chat-controls__reasoning-range { position: relative !important; z-index: 3 !important; height: 30px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .chat-controls__reasoning-range::-webkit-slider-runnable-track { height: 14px !important; border: 0 !important; background: transparent !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .chat-controls__reasoning-range::-webkit-slider-thumb {
-  width: 14px !important; height: 14px !important; margin-top: 5px !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; filter: none !important;
+  width: 14px !important; height: 14px !important; margin-top: 5px !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important; filter: var(--pk-thumb-f, none) !important;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' shape-rendering='crispEdges'%3E%3Cpath d='M4 0h6v2h1v3h1v4h1v5H1V9h1V5h1V2h1z' fill='%232F4BB0'/%3E%3Cpath d='M4 0h6v1H4z' fill='%238496E6'/%3E%3Cpath d='M6 3h2v8H6z' fill='%23FFFFFF'/%3E%3C/svg%3E") center / 14px 14px no-repeat !important;
-  cursor: grab !important;
+  cursor: var(--pk-thumb-cur, grab) !important; transition: filter 120ms ease;
 }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):is([data-theme="dark"], [data-pinkie-night]) .chat-controls__model .chat-controls__reasoning-range::-webkit-slider-thumb {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' shape-rendering='crispEdges'%3E%3Cpath d='M4 0h6v2h1v3h1v4h1v5H1V9h1V5h1V2h1z' fill='%238496E6'/%3E%3Cpath d='M4 0h6v1H4z' fill='%23C9D2FF'/%3E%3Cpath d='M6 3h2v8H6z' fill='%232C2B28'/%3E%3C/svg%3E") !important;
@@ -2110,16 +2068,16 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):is([data-
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .pinkie-reasoning-stops { z-index: 1 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .pinkie-reasoning-stop,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .pinkie-reasoning-stop[data-pinkie-covered="1"] {
-  top: 12px !important; width: 1px !important; height: 6px !important; border: 0 !important; border-radius: 0 !important; opacity: 1 !important;
-  background: var(--metre-line-strong) !important; box-shadow: none !important; transform: translateX(-50%) !important;
+  top: 12px !important; width: 1px !important; height: 6px !important; border: 0 !important; border-radius: 0 !important; opacity: var(--pk-stop-op, 0.65) !important;
+  background: var(--metre-line-strong) !important; box-shadow: none !important; transform: translateX(-50%) !important; transition: background-color 160ms ease, height 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
 }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .pinkie-reasoning-stop[data-pinkie-route="native"] { top: 9px !important; height: 9px !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .pinkie-reasoning-stop[data-pinkie-covered="1"] { background: var(--metre-text) !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .pinkie-reasoning-stop[data-pinkie-covered="1"] { background: var(--metre-text) !important; --pk-stop-op: 1; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .pinkie-reasoning-stop::before,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .pinkie-reasoning-stop::after { display: none !important; }
-/* 输入框下面那一格也写速度（和 Baton / Virtuoso 同一种衬线斜体） */
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .pinkie-effort-trigger .pinkie-external-tier[data-metre-tempo] { font-size: 0 !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .pinkie-effort-trigger .pinkie-external-tier[data-metre-tempo]::before { content: attr(data-metre-tempo); font: italic 400 14px/1 var(--metre-serif); color: var(--metre-text); }
+/* 输入框下面那一格也写速度（衬线斜体 + 节拍点 + 微型三角） */
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .pinkie-effort-trigger .pinkie-external-tier[data-metre-tempo] { font-size: 0 !important; position: static; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .pinkie-effort-trigger .pinkie-external-tier[data-metre-tempo]::before { content: attr(data-metre-tempo); font: italic 500 13.5px/1.2 var(--metre-serif); color: inherit; }
 /* 真机注入核对时补的三条：滑条那一列原来被 model-picker 排在第 2 列（档位名挤成「Anda」）；碧琪的主题给滑块套了菱形遮罩；
  * 输入框下那一格的 ::before 被别的规则强制 content: none。 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .chat-controls__reasoning-panel > .pinkie-reasoning-current { grid-column: 1 / -1 !important; grid-row: 1 !important; width: auto !important; max-width: none !important; overflow: visible !important; }
@@ -2127,7 +2085,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-con
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .chat-controls__reasoning-range::-webkit-slider-thumb,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .chat-controls__model .chat-controls__reasoning-range:is(:focus-visible, :hover, :active)::-webkit-slider-thumb { -webkit-mask: none !important; mask: none !important; transform: none !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .pinkie-effort-trigger .pinkie-external-tier[data-metre-tempo] { display: inline-block !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .pinkie-effort-trigger .pinkie-external-tier[data-metre-tempo]::before { content: attr(data-metre-tempo) !important; display: inline !important; font: 400 13px/1 var(--metre-sans) !important; color: var(--metre-text) !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .pinkie-effort-trigger .pinkie-external-tier[data-metre-tempo]::before { content: attr(data-metre-tempo) !important; display: inline !important; font: italic 500 13.5px/1.2 var(--metre-serif) !important; color: inherit !important; }
 
 /* 6. 模型不挂 AI 品牌的标（11-16 夜，用户：「Metre 模式下不需要 AI 品牌的涂层，统一用设计一个 Metre 图标」）。
  *    输入框下的模型键、模型列表每一行、当前模型：一律是 Metre 的像素 M（--metre-mode-mark，深浅主题各一张）；
@@ -2549,3 +2507,45 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5)
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) aside.sidebar .laolao-row-actions > button:hover { background: var(--metre-surface) !important; color: var(--metre-text) !important; }
 html[data-laolao-mode="metre"][data-pinkie-reduce-motion] aside.sidebar .pk-ml-dot { animation: none; }
 @media (prefers-reduced-motion: reduce) { html[data-laolao-mode="metre"] aside.sidebar .pk-ml-dot { animation: none; } }
+/* ---------- Metre 控制栏触感微动效、思考速度记号与侧栏「最近」对齐（不加强制覆盖） ---------- */
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-effort-trigger { position: relative; display: inline-flex; align-items: center; gap: 6px; max-width: 132px; padding: 0 8px 0 9px; --pk-ctl-fg: var(--metre-text); --pk-ctl-edge: var(--metre-line); transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 90ms ease; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-effort-trigger:hover:not(:disabled) { --pk-ctl-edge: var(--metre-line-strong); }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-effort-trigger[aria-expanded="true"] { --pk-ctl-edge: var(--metre-cobalt); --pk-ctl-bg: var(--metre-cobalt-soft); --pk-ctl-fg: var(--metre-cobalt); --pk-ctl-bg-h: var(--metre-cobalt-soft); --pk-ctl-fg-h: var(--metre-cobalt); }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-effort-trigger::before { content: ""; flex: none; width: 4px; height: 4px; border-radius: 50%; background: var(--metre-cobalt); opacity: 0.72; animation: pk-metre-tempo-pulse var(--metre-tempo-period, 1.36s) ease-in-out infinite; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-effort-trigger[data-metre-tempo-level="off"]::before { background: var(--metre-muted); opacity: 0.45; animation: none; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-effort-trigger::after { content: ""; flex: none; width: 9px; height: 9px; margin-left: -1px; background: currentColor; opacity: 0.58; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.2 3.8L5 6.5l2.8-2.7'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.2 3.8L5 6.5l2.8-2.7'/%3E%3C/svg%3E") center / contain no-repeat; transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-effort-trigger:hover::after { opacity: 0.9; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-effort-trigger[aria-expanded="true"]::after { transform: rotate(180deg); opacity: 1; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-effort-trigger[data-metre-tempo-shift="1"] .pinkie-external-tier[data-metre-tempo]::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 0; height: 1px; background: var(--metre-cobalt); pointer-events: none; animation: pk-metre-tempo-sweep 360ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) details.chat-controls__model[open] .chat-controls__reasoning-panel { animation: pk-metre-panel-in 160ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .chat-controls__model .chat-controls__reasoning-panel[data-metre-tempo-level]::before { content: ""; position: absolute; top: 10px; right: 13px; width: 5px; height: 5px; border-radius: 50%; background: var(--metre-cobalt); pointer-events: none; animation: pk-metre-tempo-pulse var(--metre-tempo-period, 1.36s) ease-in-out infinite; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .chat-controls__model .chat-controls__reasoning-panel[data-metre-tempo-level="off"]::before { background: var(--metre-muted); opacity: 0.45; animation: none; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .chat-controls__model .chat-controls__reasoning-range:hover::-webkit-slider-thumb { --pk-thumb-f: brightness(1.12); }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .chat-controls__model .chat-controls__reasoning-range:active::-webkit-slider-thumb { --pk-thumb-f: brightness(1.18); --pk-thumb-cur: grabbing; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-baton { transition: border-color 160ms ease; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-baton:hover { --pk-baton-rail: var(--metre-line-strong); }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-baton__seg { position: relative; transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms ease, border-color 160ms ease, transform 100ms ease; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-baton__seg:not([aria-checked="true"]):hover:not(:disabled) { --pk-baton-bg: var(--metre-hover); }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-baton__seg:active:not(:disabled) { transform: scale(0.975); }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-baton__seg[data-metre-cadence="1"]::before { content: ""; position: absolute; left: 6px; right: 6px; bottom: 2px; height: 1.5px; border-radius: 1px; background: var(--metre-cobalt); pointer-events: none; animation: pk-metre-cadence 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input :is(.pinkie-tray-btn, .chat-controls__inline-select-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary) { transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 90ms ease; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input :is(.pinkie-tray-btn, .chat-controls__inline-select-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary):hover:not(:disabled) { --pk-ctl-edge: var(--metre-line-strong); }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input :is(.pinkie-tray-btn, .chat-controls__inline-select-trigger, .pinkie-effort-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary, .pk-eng-chip, .pk-metre-backstage, .pk-stash__btn):active:not(:disabled):not([aria-disabled="true"]) { transform: translateY(0.5px); }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input :is(.pk-eng-chip, .pk-metre-backstage, .pk-stash__btn) { border: 1px solid transparent; box-sizing: border-box; transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, transform 90ms ease; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input :is(.pk-eng-chip, .pk-metre-backstage, .pk-stash__btn):hover:not(:disabled):not([aria-disabled="true"]) { border-color: var(--metre-line-strong); }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input :is(details.chat-controls__model[open]:not([data-pinkie-picker-view="effort"]) > summary.chat-controls__inline-select-trigger, details.laolao-context-viewer[open] > summary) { --pk-ctl-edge: var(--metre-cobalt); --pk-ctl-bg: var(--metre-hover); --pk-ctl-fg: var(--metre-text); }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pk-eng-chip:is([aria-expanded="true"], [aria-pressed="true"]) { border-color: var(--metre-cobalt); background: var(--metre-hover); }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input :is(.pk-eng-chip__caret, summary.chat-controls__inline-select-trigger svg:last-of-type, summary.chat-controls__inline-select-trigger [class*="chevron"], summary.chat-controls__inline-select-trigger [class*="caret"]) { transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input :is(.pk-eng-chip:is([aria-expanded="true"], [aria-pressed="true"]) .pk-eng-chip__caret, details.chat-controls__model[open]:not([data-pinkie-picker-view="effort"]) > summary.chat-controls__inline-select-trigger :is(svg:last-of-type, [class*="chevron"], [class*="caret"])) { transform: rotate(180deg); opacity: 1; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input button.chat-send-btn { transition: background-color 150ms ease, translate 60ms ease-out; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) :is(.pk-eng-menu, .pk-perm-pop, .pk-bs__pop) { animation: pk-metre-pop-in 160ms cubic-bezier(0.22, 1, 0.36, 1); }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) aside.sidebar #laolao-session-manager .laolao-group__head { min-height: 24px; padding-top: 2px; padding-bottom: 2px; gap: 4px; align-items: center; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) aside.sidebar #laolao-session-manager .laolao-group__toggle { width: 22px; min-width: 22px; height: 22px; min-height: 22px; padding: 0; border: 0; border-radius: 5px; line-height: 1; font-size: 11px; opacity: 0.72; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) aside.sidebar #laolao-session-manager .laolao-group__toggle:is(:hover, :focus-visible) { opacity: 1; --pk-gh-bg: var(--metre-side-hover); --pk-gh-fg: var(--metre-text); }
+@keyframes pk-metre-tempo-pulse { 0%, 100% { opacity: 0.38; } 42% { opacity: 0.95; } }
+@keyframes pk-metre-tempo-sweep { 0% { transform: scaleX(0); transform-origin: left; opacity: 0.9; } 48% { transform: scaleX(1); transform-origin: left; opacity: 0.95; } 52% { transform: scaleX(1); transform-origin: right; opacity: 0.95; } 100% { transform: scaleX(0); transform-origin: right; opacity: 0; } }
+@keyframes pk-metre-cadence { 0% { transform: scaleX(0); opacity: 0.95; } 55% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(1); opacity: 0; } }
+@keyframes pk-metre-panel-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5)[data-pinkie-reduce-motion] :is(.pinkie-effort-trigger::before, .pinkie-effort-trigger::after, .pinkie-effort-trigger .pinkie-external-tier::after, .chat-controls__reasoning-panel, .chat-controls__reasoning-panel::before, .pinkie-baton__seg::before, .pk-eng-menu, .pk-perm-pop, .pk-bs__pop) { animation: none; transition: none; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5)[data-pinkie-reduce-motion] .agent-chat__input :is(.pinkie-effort-trigger, .pinkie-baton, .pinkie-baton__seg, .pinkie-tray-btn, .chat-controls__inline-select-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary, .pk-eng-chip, .pk-eng-chip__caret, .pk-metre-backstage, .pk-stash__btn, button.chat-send-btn, .agent-chat__composer-combobox) { transition: none; transform: none; }
+@media (prefers-reduced-motion: reduce) { html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) :is(.pinkie-effort-trigger::before, .pinkie-effort-trigger::after, .pinkie-effort-trigger .pinkie-external-tier::after, .chat-controls__reasoning-panel, .chat-controls__reasoning-panel::before, .pinkie-baton__seg::before, .pk-eng-menu, .pk-perm-pop, .pk-bs__pop) { animation: none; transition: none; } html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input :is(.pinkie-effort-trigger, .pinkie-baton, .pinkie-baton__seg, .pinkie-tray-btn, .chat-controls__inline-select-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary, .pk-eng-chip, .pk-eng-chip__caret, .pk-metre-backstage, .pk-stash__btn, button.chat-send-btn, .agent-chat__composer-combobox) { transition: none; transform: none; } }
