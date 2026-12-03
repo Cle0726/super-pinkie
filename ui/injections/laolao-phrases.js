@@ -156,7 +156,7 @@
     ["Agents", "代理"],
     ["Skills", "技能"],
     ["Skill Workshop", "技能工坊"],
-    ["Nodes", "节点"], ["General", "常规"], ["Channels", "频道"], ["Debug", "调试"], ["Logs", "日志"],
+    ["Nodes", "节点"], ["General", "常规"], ["Channels", "频道"], ["Debug", "调试"], ["Logs", "日志"], ["Communications", "通信"], ["Appearance", "外观"], ["Automation", "自动化"], ["Infrastructure", "基础"], ["AI & Agents", "AI 代理"],
     ["Dreaming", "梦境"],
     ["Sort sessions", "排序会话"],
     ["All sessions", "全部会话"],
