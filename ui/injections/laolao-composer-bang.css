@@ -46,15 +46,15 @@
   word-break: break-all;
 }
 
-html:is([data-theme-mode="dark"], [data-theme="dark"]) .agent-chat__composer-combobox .laolao-composer-bang__tag {
+html:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"]) .agent-chat__composer-combobox .laolao-composer-bang__tag {
   background: #3f9b68;
   color: #0d1a12;
 }
-html:is([data-theme-mode="dark"], [data-theme="dark"]) .agent-chat__composer-combobox .laolao-composer-bang__hint {
+html:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"]) .agent-chat__composer-combobox .laolao-composer-bang__hint {
   background: #3a1f1c;
   color: #ffb4a9;
 }
-html:is([data-theme-mode="dark"], [data-theme="dark"]) .laolao-composer-bang__dialog .laolao-composer-bang__command {
+html:is([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"]) .laolao-composer-bang__dialog .laolao-composer-bang__command {
   background: #24221f;
   color: #ece8e3;
 }

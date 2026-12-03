@@ -310,9 +310,8 @@ html:not([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"], [da
 }
 #laolao-user-settings .pinkie-user-settings__model-menu[hidden] { display: none !important; }
 #laolao-user-settings .pinkie-user-settings__brand-row {
-  display: flex;
-  gap: 6px;
-  overflow: auto;
+  display: flex; flex-wrap: wrap; gap: 6px;
+  overflow: visible;
   padding: 1px 1px 8px;
 }
 #laolao-user-settings .pinkie-user-settings__brand { flex: 0 0 auto; min-height: 31px; padding: 5px 11px; }
@@ -340,6 +339,7 @@ html:not([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"], [da
 }
 #laolao-user-settings .pinkie-user-settings__model-choice[hidden] { display: none !important; }
 #laolao-user-settings .pinkie-user-settings__model-choice:hover { border-color: var(--pinkie-settings-accent); }
+#laolao-user-settings .pinkie-user-settings__model-choice.is-selected { border-color: var(--pinkie-settings-accent); background: var(--pinkie-settings-accent-soft, rgba(214, 92, 150, .14)); color: var(--pinkie-settings-accent); font-weight: 600; }
 
 #laolao-user-settings .pinkie-user-settings__preset-grid {
   display: grid;

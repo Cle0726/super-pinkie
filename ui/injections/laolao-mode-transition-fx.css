@@ -20,9 +20,7 @@
   position: absolute;
   inset: 0;
   display: block;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
+  width: 100%; height: 100%; pointer-events: none;
 }
 .laolao-mode-transition--fx .laolao-mode-transition__gl { z-index: 0; }
 .laolao-mode-transition--fx .laolao-mode-transition__particles { z-index: 5; }
@@ -296,6 +294,8 @@
 
 /* 原生玻璃窗口本来就裁掉了内容，继续沿用其圆角，避免揭幕四角露出直角。 */
 html[data-pinkie-native-glass="1"] .laolao-mode-transition--fx { border-radius: inherit; }
+html[data-pinkie-night] .laolao-mode-transition--fx .laolao-mode-transition__progress { background: rgba(28, 22, 34, .78); border-color: rgba(255, 168, 208, .28); box-shadow: inset 0 2px 6px rgba(0, 0, 0, .42), 0 11px 30px rgba(0, 0, 0, .38); }
+html[data-pinkie-night] .laolao-mode-transition--fx .laolao-mode-transition__title { color: #fff0f6; text-shadow: 0 2px 18px rgba(10, 4, 14, .78), 0 1px 2px rgba(0, 0, 0, .65); }
 
 @media (max-width: 720px) {
   .laolao-mode-transition--fx .laolao-mode-transition__veil { background: linear-gradient(0deg, rgba(255,251,246,.95), rgba(255,251,246,.08) 72%); }
