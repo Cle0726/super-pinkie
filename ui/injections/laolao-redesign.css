@@ -144,7 +144,7 @@ html:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-group.assistant 
   overflow-x: auto !important;
 }
 html:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-group.assistant .chat-text :is(th, td) {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   white-space: normal;
   padding: 10px 12px !important;
   vertical-align: top;
@@ -312,6 +312,6 @@ html:not([data-laolao-plain-composer]):not([data-r2-off]) .pinkie-confetti { dis
 
 /* Keep a wide comparison readable inside its own horizontal scroller. */
 html body .chat-group.assistant .chat-text table { box-sizing: border-box; max-width: 100% !important; overscroll-behavior-x: contain; }
-html body .chat-group.assistant .chat-text table:has(tr > :nth-child(4)) :is(th, td) { min-width: 84px; }
+html body .chat-group.assistant .chat-text table:has(tr > :nth-child(3)) :is(th, td) { min-width: 108px; }
 html body .chat-group.assistant .chat-text table:has(tr > :nth-child(4)) :is(th, td):nth-child(n+3) { min-width: 196px; }
 html body .chat-group.assistant .chat-text { min-width: 0; max-width: 100%; }

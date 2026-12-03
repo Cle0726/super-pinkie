@@ -75,8 +75,8 @@
   // Decode both scene and destination wallpaper. Missing decorative files
   // settle too, so a failed image can never hold the user behind this screen.
   let assetsReady = false;
-  Promise.all([motion.modeAssets(mode), metre ? Promise.resolve(true) : motion.preload(switching
-    ? (window.__pinkieAsset || (p => p))(`/laolao-mode-transition-${mode}.png`) : '/laolao-splash.png')])
+  Promise.all([motion.modeAssets(mode), metre ? Promise.resolve(true) : motion.preload(
+    (window.__pinkieAsset || (p => p))(switching ? `/laolao-mode-transition-${mode}.png` : '/laolao-splash.png'))])
     .then(() => { assetsReady = true; splash.classList.add('is-art-ready'); });
   const started = performance.now();
   const minimum = motion.reduced() ? 400 : switching ? 700 : 2600;
