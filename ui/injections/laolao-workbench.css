@@ -519,9 +519,9 @@ html[data-pinkie-wb="on"] .pinkie-buddy__caption { max-width: 140px; font-size: 
 @container wbeditor (max-width: 500px) { .pk-wb-status [data-opt="lang"], .pk-wb-status__mode span { display: none; } }
 
 /* 对话栏里的模型名太长会顶到别的按钮：开着工作台时缩成省略号 */
-html[data-pinkie-wb="on"] .chat-composer-model-control .chat-controls__inline-select-label { max-width: 104px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
-html[data-pinkie-wb="on"] .chat-composer-model-control { max-width: 150px; min-width: 0; }
-.pk-wb-project { position: relative; padding-right: 6px; }
+html[data-pinkie-wb="on"] .chat-composer-model-control .chat-controls__inline-select-label { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: middle; }
+html[data-pinkie-wb="on"] .chat-composer-model-control { max-width: 150px; min-width: 76px; }
+html[data-pinkie-wb="on"][data-laolao-mode="project"] #laolao-project-scope { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } html[data-pinkie-wb="on"][data-laolao-mode="project"] .chat-composer-model-control { max-width: 175px; min-width: 112px; }.pk-wb-project { position: relative; padding-right: 6px; }
 .pk-wb-project__acts { display: flex; gap: 0; margin-left: 4px; opacity: 0; transition: opacity .15s; }
 .pk-wb-project__acts .pk-wb-icon { width: 22px; height: 22px; }
 .pk-wb-project__acts .codicon { font-size: 14px; }
@@ -530,7 +530,7 @@ html[data-pinkie-wb="on"] .chat-composer-model-control { max-width: 150px; min-w
 .pk-wb-tabs__bench .pk-wb-icon.is-on { color: var(--wb-accent); background: color-mix(in srgb, var(--wb-accent) 14%, transparent); }
 .pk-wb-side__actions:empty { display: none; }
 /* 无限模式输入框里多了「脱敏」按钮：开着工作台时只留图标，模型名再收一点 */
-html[data-pinkie-wb="on"] .agent-chat__composer-shell .ds-btn-text { display: none; }
+html[data-pinkie-wb="on"] .agent-chat__composer-shell .ds-btn-text { display: none; } html[data-pinkie-wb="on"] .agent-chat__input :is(.pinkie-tray-btn > span, .pinkie-chip--mode:not(.pinkie-baton) > span) { display: none; } html[data-pinkie-wb="on"] .agent-chat__input :is(.pinkie-tray-btn, .pinkie-chip--mode:not(.pinkie-baton)) { padding-inline: 6px; }
 html[data-pinkie-wb="on"][data-laolao-mode="unrestricted"] .chat-composer-model-control .chat-controls__inline-select-label { max-width: 84px; }
 html[data-pinkie-wb="on"][data-laolao-mode="unrestricted"] .chat-composer-model-control { max-width: 128px; }
 /* 视图标签上的角标收小，贴在图标右上，不压到旁边 */

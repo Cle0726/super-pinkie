@@ -198,8 +198,39 @@
 
   ns.skillInstall = {mount};
   // 原生技能页是客户端路由画的，进出 /skills 都会重建节点；用同一个 domWatch 轮询看它出来没有，已有卡片就不重复挂。
+  // Share the native skills replacement table across modes.
+  const SKILLS = {'All': '全部', 'Ready': '可用', 'Needs Setup': '待配置', 'Disabled': '已停用', 'Enabled': '已启用', 'Blocked': '已拦下', 'Unavailable': '不可用', 'Pending': '等待中', 'Review': '查看', 'Clean': '无风险', 'Install': '安装', 'Installing…': '正在安装…', 'Acknowledge risk and install': '知道风险，仍然安装', 'shown': '个', 'Installed skills and their status.': '已装的技能和状态。', 'Filter installed skills': '筛选已装技能', 'Search ClawHub skills…': '搜索 ClawHub 技能…', 'Search and install skills from the registry': '从技能库搜索并安装', 'Not connected to gateway.': '未连接网关', 'No skills found.': '没有找到技能。', 'No skills found on ClawHub.': 'ClawHub 上没有找到。', 'Skill not found.': '没有这个技能。', 'ClawHub link invalid': 'ClawHub 链接无效', 'Missing requirements': '缺少依赖', 'Refreshing…': '正在刷新…', 'Searching…': '正在搜索…', 'Full security report': '完整安全报告', 'Source:': '来源：', 'Loading Skill Card...': '正在载入技能卡…', 'Skill Card not loaded.': '技能卡没载入。', 'Built-in Skills': '内置技能', 'Workspace Skills': '工作区技能', 'Extra Skills': '额外技能', 'Other Skills': '其他技能', 'Installed Skills': '已装技能', 'unrestricted (default)': '不限（默认）'};
+  function translated(text) {
+    if (!text) return text;
+    const trimmed = text.trim();
+    const count = trimmed.match(/^(\d+)\s+shown$/);
+    const next = count ? `显示 ${count[1]} 个` : (SKILLS[trimmed] || trimmed);
+    return text.replace(trimmed, next).replace(/ClawHub/gi, '技能库').replace(/OpenClaw/gi, '网关');
+  }
+  function localize(page) {
+    if (typeof document.createTreeWalker !== 'function') return;
+    const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+    for (let node; (node = walker.nextNode());) {
+      const value = translated(node.nodeValue);
+      if (value !== node.nodeValue) node.nodeValue = value;
+    }
+    // Lit can split the count and its suffix into separate text nodes.
+    for (const counter of page.querySelectorAll('.filters .muted')) {
+      if (!/^\d+\s*个$/.test(counter.textContent.trim())) continue;
+      const words = document.createTreeWalker(counter, NodeFilter.SHOW_TEXT);
+      for (let node; (node = words.nextNode());) {
+        if (/^\s*\d+\s*$/.test(node.nodeValue)) { node.nodeValue = node.nodeValue.replace(/\d+/, n => `显示 ${n}`); break; }
+      }
+    }
+    for (const el of page.querySelectorAll('[title],[aria-label],[placeholder]')) {
+      for (const name of ['title', 'aria-label', 'placeholder']) {
+        const old = el.getAttribute(name);
+        if (old != null) { const value = translated(old); if (value !== old) el.setAttribute(name, value); }
+      }
+    }
+  }
   const PAGE = 'openclaw-skills-page';
-  const ensure = () => { const page = document.querySelector(PAGE); if (page && !page.querySelector('.pk-skill-install')) mount(page); };
+  const ensure = () => { const page = document.querySelector(PAGE); if (!page) return; if (!page.querySelector('.pk-skill-install')) mount(page); localize(page); };
   window.Pinkie?.domWatch?.poll(ensure, 1000);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ensure, {once: true}); else ensure();
 })();

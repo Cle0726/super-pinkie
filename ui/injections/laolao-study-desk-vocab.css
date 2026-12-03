@@ -121,7 +121,7 @@
 #pinkie-study-desk .v-strength i{width:12px;height:12px;border-radius:3px;background:var(--hair-2)}
 #pinkie-study-desk .v-strength i.f{background:var(--pink)}
 #pinkie-study-desk .v-dialog{color:var(--ink);background:var(--card);border:1px solid var(--hair);border-radius:20px;padding:24px;width:min(560px,90%);box-shadow:var(--lift)}
-#pinkie-study-desk .v-dialog::backdrop{background:var(--ink-tint);backdrop-filter:blur(8px)}
+#pinkie-study-desk .v-dialog::backdrop{background:var(--ink-tint);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 #pinkie-study-desk .v-dialog header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
 #pinkie-study-desk .v-dialog h2{font:600 22px var(--serif);margin:0}
 #pinkie-study-desk .v-import{display:flex;flex-direction:column;gap:10px}
