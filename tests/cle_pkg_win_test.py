@@ -4,6 +4,7 @@
 CLE_ISO_ROOT 打开隔离检查，假 schtasks 没拿到数据库路径就直接拒绝。
 """
 import json
+import importlib.util
 import os
 from pathlib import Path
 import shutil
@@ -15,6 +16,9 @@ import zipfile
 
 REPO = Path(__file__).resolve().parents[1]
 TOOL = REPO / "tools" / "cle-pkg-win"
+SPEC = importlib.util.spec_from_file_location("cle_pkg", TOOL / "cle_pkg.py")
+cle_pkg = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(cle_pkg)
 
 FAKE_SCHTASKS = r'''
 import json, os, sys
@@ -196,19 +200,39 @@ class ClePkgWinTest(unittest.TestCase):
         self.assertEqual(self.channel(), "release")
         self.assertFalse(self.app.with_name("SuperPinkie.cle-staging").exists())
 
-    def test_core_field_takes_precedence_over_legacy_channel(self):
+    def test_core_identity_precedes_legacy_channel_in_verification(self):
+        info_path = self.pkg / "_internal" / "build-info.json"
+        for info, accepted in [
+            ({"channel": "dev", "core": "cle"}, True),
+            ({"channel": "cle", "core": "openclaw"}, False),
+            ({"channel": "cle", "core": None}, False),
+            ({"channel": "cle"}, True),
+            ({"channel": "dev"}, False),
+        ]:
+            with self.subTest(info=info):
+                info_path.write_text(json.dumps(info), encoding="utf-8")
+                if accepted:
+                    cle_pkg.verify_channel(self.pkg)
+                else:
+                    with self.assertRaises(cle_pkg.Failed):
+                        cle_pkg.verify_channel(self.pkg)
+
+    def test_install_uses_core_before_channel(self):
         self.seed_old_install()
         self.assert_ok("backup-current")
         info_path = self.pkg / "_internal" / "build-info.json"
-        for info, accepted in (({"channel": "dev", "core": "cle"}, True),
-                               ({"channel": "cle", "core": "openclaw"}, False),
-                               ({"channel": "cle", "core": None}, False)):
-            with self.subTest(info=info):
-                info_path.write_text(json.dumps(info), encoding="utf-8")
-                rc, out = self.run_tool("install-cle", "--yes")
-                self.assertEqual(rc, 0 if accepted else 1, out)
-                if accepted:
-                    self.assert_ok("restore")
+        info = json.loads(info_path.read_text(encoding="utf-8"))
+        info.update(channel="cle", core="openclaw")
+        info_path.write_text(json.dumps(info), encoding="utf-8")
+        rc, out = self.run_tool("install-cle", "--yes")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("core", out)
+        self.assertEqual(self.channel(), "release")
+        self.assertFalse(self.app.with_name("SuperPinkie.cle-staging").exists())
+        info.update(channel="dev", core="cle")
+        info_path.write_text(json.dumps(info), encoding="utf-8")
+        self.assert_ok("install-cle")
+        self.assertEqual(self.channel(), "dev")
 
     @unittest.skipUnless(os.name == "nt", "只有 Windows 会因为目录里有打开的文件拒绝改名")
     def test_locked_app_fails_before_stopping_tasks_or_unpacking(self):
