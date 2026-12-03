@@ -15,5 +15,10 @@
     }
     return merged;
   }
-  ns.modelNameUtil = Object.freeze({joinVersionDigits});
+  function normalizeLabel(label, keepDate = false) {
+    let value = String(label).replace(/(^|\s)(\d{1,2})\s+(\d{1,2})(?=\s|$|\s*·)/g, '$1$2.$3');
+    if (!keepDate) value = value.replace(/\s+\d{8}(?=\s*(?:·|$))/, '');
+    return value;
+  }
+  ns.modelNameUtil = Object.freeze({joinVersionDigits, normalizeLabel});
 })();
