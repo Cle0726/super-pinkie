@@ -914,7 +914,7 @@
   /* The mobile drawer can be active in a narrow single window as well as in
      either split pane. Close the upstream component's state, not only its DOM
      class, whenever a session or window transition could leave its scrim up. */
-  const drawerFocusFixAllowed=()=>/^agent:(?:main|project|thinking|learning):/.test(pageSessionKey());
+  const drawerFocusFixAllowed=()=>/^agent:(?:main|project|thinking|learning|unrestricted):/.test(pageSessionKey());
   let drawerFocusShell=null, drawerFocusObserver=null;
   function syncDrawerFocusability(){
     const shell=drawerFocusShell;
@@ -1885,30 +1885,37 @@
     const label = night ? '切换到浅色模式' : '切换到深色模式';
     const icon = night ? '☀' : '☾';
     for (const button of document.querySelectorAll('.laolao-sidebar-theme-toggle, #pinkie-night-rail-entry')) {
-      // 有碧琪的线条图标就用它（月亮旁一颗小星 / 太阳），没有就还是原来的文字符号。
       const name = night ? 'sun' : 'moon', art = window.PinkieIcons?.markup(name);
       if (art) { if (button.dataset.pinkieIcon !== name) { button.innerHTML = art; button.dataset.pinkieIcon = name; } }
       else if (button.textContent !== icon) button.textContent = icon;
-      button.setAttribute('aria-label', label);
-      button.setAttribute('title', label);
-      button.setAttribute('aria-pressed', String(night));
+      button.setAttribute('aria-label', label); button.setAttribute('aria-pressed', String(night));
+      if ('pinkieTooltip' in button.dataset) { button.dataset.pinkieTooltip = label; button.removeAttribute('title'); }
+      else button.setAttribute('title', label);
+      if (sidebarTooltip && sidebarTooltipAnchor === button) sidebarTooltip.textContent = label;
+    }
+  }
+  function syncRailLaserDedup(rail) {
+    const footerLaser = document.querySelector('#pinkie-laser-entry');
+    if (!footerLaser) return;
+    if (rail && document.querySelector('#pinkie-laser-rail-entry') && drawerFocusFixAllowed()) {
+      footerLaser.hidden = true; footerLaser.dataset.laolaoFooterSecondary = '1'; footerLaser.dataset.pinkieRailDedup = '1';
+    } else if (footerLaser.dataset.pinkieRailDedup === '1') {
+      delete footerLaser.dataset.pinkieRailDedup; footerLaser.hidden = false;
+      if (footerLaser.dataset.laolaoPolishSecondary !== '1') delete footerLaser.dataset.laolaoFooterSecondary;
     }
   }
 
   // 右侧快捷栏也放一个昼夜开关：紧跟在左栏开关后面，常用的放手边。
   function ensureRailThemeButton() {
-    const rail = document.querySelector('.chat-workbench > .chat-workspace-rail, .chat-workspace-rail');
-    let button = document.getElementById('pinkie-night-rail-entry');
+    const rail = document.querySelector('.chat-workbench .chat-workspace-rail, .chat-workspace-rail');
+    syncRailLaserDedup(rail);
+    let button = document.querySelector('#pinkie-night-rail-entry');
     if (!rail || !drawerFocusFixAllowed()) { button?.remove(); return; }
     if (button?.parentElement === rail) return;
     button?.remove();
-    button = document.createElement('button');
-    button.type = 'button';
-    button.id = 'pinkie-night-rail-entry';
-    button.className = 'pinkie-rail-quick';
+    button = document.createElement('button'); button.type = 'button'; button.id = 'pinkie-night-rail-entry'; button.className = 'pinkie-rail-quick';
     button.addEventListener('click', () => window.__pinkieNight?.toggle(button));
-    const anchor = rail.querySelector('#pinkie-laser-rail-entry, #laolao-browser-workspace-entry, #pinkie-party-entry');
-    rail.insertBefore(button, anchor || null);
+    rail.insertBefore(button, rail.querySelector('#pinkie-laser-rail-entry, #laolao-browser-workspace-entry, #pinkie-party-entry') || null);
     syncSidebarThemeButton();
   }
 
@@ -1916,15 +1923,11 @@
     const footer = document.querySelector('.sidebar-shell__footer');
     const host = footer?.querySelector('.sidebar-footer-actions') || footer?.querySelector('.sidebar-footer-bar');
     if (!host) return;
+    syncRailLaserDedup(document.querySelector('.chat-workspace-rail'));
     let button = host.querySelector('.laolao-sidebar-theme-toggle');
-    if (!drawerFocusFixAllowed()) {
-      button?.remove();
-      return;
-    }
+    if (!drawerFocusFixAllowed()) { button?.remove(); return; }
     if (!button) {
-      button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'sidebar-brand__icon sidebar-footer-icon laolao-sidebar-theme-toggle';
+      button = document.createElement('button'); button.type = 'button'; button.className = 'sidebar-brand__icon sidebar-footer-icon laolao-sidebar-theme-toggle';
       button.addEventListener('click', () => window.__pinkieNight?.toggle(button));
       host.insertBefore(button, host.querySelector('.laolao-footer-more'));
     }
@@ -1966,7 +1969,7 @@
     const top=Math.max(8,Math.min(below+size.height<=viewport.height-8?below:rect.top-size.height-6,viewport.height-size.height-8));
     return {left,top};
   }
-  let sidebarTooltip=null,sidebarTooltipAnchor=null;
+  let sidebarTooltip=null,sidebarTooltipAnchor=null,tooltipSuppressUntil=0,tooltipDismissedAnchor=null;
   function sidebarTextFullyShown(anchor,text){
     const want=String(text).trim();
     if(!want||String(anchor.textContent||'').replace(/\s+/g,' ').trim().indexOf(want)<0)return false;
@@ -1974,18 +1977,18 @@
     return !nodes.some(node=>node.scrollWidth>node.clientWidth+1||node.scrollHeight>node.clientHeight+1&&getComputedStyle(node).overflowY!=='visible');
   }
   function hideSidebarTooltip(){sidebarTooltip?.remove();sidebarTooltip=null;sidebarTooltipAnchor=null;}
-  function showSidebarTooltip(target){
+  function dismissSidebarTooltip(event){tooltipDismissedAnchor=event?.target?.closest?.('.sidebar [data-pinkie-tooltip], .sidebar [title]')||sidebarTooltipAnchor;tooltipSuppressUntil=Date.now()+400;hideSidebarTooltip();}
+  function showSidebarTooltip(target,fromFocus){
     const anchor=target?.closest?.('.sidebar [data-pinkie-tooltip], .sidebar [title]');
-    if(!anchor || anchor===sidebarTooltipAnchor)return; if(anchor.getAttribute('aria-expanded')==='true'){hideSidebarTooltip();return;}
-    const text=anchor.dataset.pinkieTooltip||anchor.getAttribute('title');
+    if(!anchor)return; if(anchor.getAttribute('aria-expanded')==='true'){hideSidebarTooltip();return;}
+    if(Date.now()<tooltipSuppressUntil&&(fromFocus||anchor===tooltipDismissedAnchor))return;
+    const rawTitle=anchor.getAttribute('title'),text=rawTitle||anchor.dataset.pinkieTooltip;
     if(!text)return;
-    if(anchor.hasAttribute('title')){anchor.dataset.pinkieTooltip=text;anchor.removeAttribute('title');}
-    /* 原生按钮外面已经包了 openclaw-tooltip，它自己会弹提示；这里再弹就是两个。 */
+    if(rawTitle){anchor.dataset.pinkieTooltip=rawTitle;anchor.removeAttribute('title');}
+    if(anchor===sidebarTooltipAnchor){if(sidebarTooltip&&sidebarTooltip.textContent!==text)sidebarTooltip.textContent=text;return;}
     const nativeTip=anchor.closest('openclaw-tooltip');
     if(nativeTip&&String(nativeTip.content||'').trim()){hideSidebarTooltip();return;}
-    /* 提示文字就是按钮上已经完整显示出来的字（会话标题没被截断），不用再弹一遍。 */
     if(sidebarTextFullyShown(anchor,text)){hideSidebarTooltip();return;}
-    /* Metre：按钮上已经写着字的，悬停不再弹一段介绍（11-16 夜，用户：重复的按键介绍没有必要）。 */
     if(document.documentElement.getAttribute('data-laolao-mode')==='metre'&&(window.__pinkieMetreShowsText?.(anchor)??sidebarTextFullyShown(anchor,text))){hideSidebarTooltip();return;}
     hideSidebarTooltip();sidebarTooltipAnchor=anchor;
     const tip=document.createElement('div');tip.className='pinkie-sidebar-tooltip';tip.setAttribute('role','tooltip');tip.textContent=text;
@@ -1993,12 +1996,12 @@
     const pos=tooltipPosition(anchor.getBoundingClientRect(),tip.getBoundingClientRect(),{width:window.innerWidth,height:window.innerHeight});
     tip.style.left=pos.left+'px';tip.style.top=pos.top+'px';
   }
-  document.addEventListener('pointerover',event=>showSidebarTooltip(event.target));
-  document.addEventListener('focusin',event=>showSidebarTooltip(event.target));
-  document.addEventListener('pointerout',event=>{if(sidebarTooltipAnchor&&!sidebarTooltipAnchor.contains(event.relatedTarget))hideSidebarTooltip();});
+  document.addEventListener('pointerover',event=>showSidebarTooltip(event.target,false));
+  document.addEventListener('focusin',event=>showSidebarTooltip(event.target,true));
+  document.addEventListener('pointerout',event=>{if(tooltipDismissedAnchor&&!tooltipDismissedAnchor.contains(event.relatedTarget))tooltipDismissedAnchor=null;if(sidebarTooltipAnchor&&!sidebarTooltipAnchor.contains(event.relatedTarget))hideSidebarTooltip();});
   document.addEventListener('focusout',event=>{if(sidebarTooltipAnchor&&!sidebarTooltipAnchor.contains(event.relatedTarget))hideSidebarTooltip();});
-  window.addEventListener('resize',hideSidebarTooltip,{passive:true});
-  document.addEventListener('scroll',hideSidebarTooltip,true); document.addEventListener('pointerdown',hideSidebarTooltip,true);
+  window.addEventListener('resize',hideSidebarTooltip,{passive:true}); window.addEventListener('blur',hideSidebarTooltip); window.addEventListener('popstate',hideSidebarTooltip); window.addEventListener('laolao:modechange',hideSidebarTooltip);
+  document.addEventListener('scroll',hideSidebarTooltip,true); document.addEventListener('pointerdown',dismissSidebarTooltip,true); document.addEventListener('click',dismissSidebarTooltip,true);
   function ensureConnectionStatus() {
     const footer=document.querySelector('.sidebar-footer-bar');
     const dot=footer?.querySelector('.sidebar-status__dot');
@@ -2073,10 +2076,7 @@
   // 模式切换是 SPA 路由变化（URL 变了但未必触发列表重渲染）：单独盯 URL
   let lastHref = location.href;
   window.Pinkie?.domWatch?.poll(() => {
-    if (location.href !== lastHref) {
-      lastHref = location.href;
-      schedule();
-    }
+    if (location.href !== lastHref) { lastHref = location.href; hideSidebarTooltip(); schedule(); }
   }, 500);
   window.addEventListener("popstate", schedule);
   window.addEventListener("laolao:modechange", schedule);
