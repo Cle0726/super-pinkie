@@ -272,3 +272,43 @@ PR `#796` 的 run [`46814936900`](https://github.com/Cle0726/super-pinkie/action
 | **MK16** | K5-1 Mac c.5 隔离升级 / 回退证据（分支 `mac/mk16-k5-mac-c5`） | **已提交 PR（4400 PASS，CI 运行中）** | PR [`#806`](https://github.com/Cle0726/super-pinkie/pull/806) @ `6578a1130eef4d1f7a78e2a10a03ee0fcfb4a082`（`v2.5.54 ↔ c.5@b2ac1dbc`，三阶段 RPC MD5 一致，诚实区分文件保留与程序读出，保留 c.3/c.4 历史） |
 | **MK17** | `#800` 的 K2-6 Mac 隔离、C1、C2 补跑（分支 `program/review-1-core`） | **已推送至 `#800`（4400 PASS，CI 运行中）** | PR [`#800`](https://github.com/Cle0726/super-pinkie/pull/800) @ `276ad0d8d28acf74579548f4ca0de5f5e6e46992`（K2-6 通过、C1 Mac 3× 零抖动 / Linux 基线仅作旁证、`macos-check` 5/5、Node 674 文件全量门禁因 8 GB 内存中断如实记未测完、K0-4 登记 `#803` 闭环） |
 | **MK19** | `#791` 只读排查 + `#789`/`#792` Mac 兼容复核 | **已完成（4400 PASS，已留评原 PR）** | `#791` [`#issuecomment-7337728431`](https://github.com/Cle0726/super-pinkie/pull/791#issuecomment-7337728431)、`#789` [`#issuecomment-7337729130`](https://github.com/Cle0726/super-pinkie/pull/789#issuecomment-7337729130)、`#792` [`#issuecomment-7337729846`](https://github.com/Cle0726/super-pinkie/pull/792#issuecomment-7337729846) |
+
+---
+
+# 2026-12-03 Windows 跨平台补测闭环台账（`origin/main@daa27f721`）
+
+> 本节只追加，不改上方 §1–§7 在 `b2ac1dbc` 上的历史结论。事实由 `gh pr view --json mergedAt,mergeCommit`、`git log --first-parent origin/main`、`gh api` 实查（2026-12-03 PST）。
+> 性质：**只读汇总**。本节不发版、不打 tag、不推用户更新、不改 `cle-core` 可见性。
+
+## 一、§5.2「需 Windows / Linux 补测」逐条闭环
+
+| 原缺口（§5.2） | 关闭它的 PR | 合入提交 | 结论 |
+|---|---|---|---|
+| **M3-4★** 真实页像素 A–E 对 P | [`#826`](https://github.com/Cle0726/super-pinkie/pull/826)（A3e） | `d9f8b9f71` | Windows 真页像素已实测并写入 `review/M3.md`；**未改 `tests/visual/baseline/`** |
+| **M4-4★** Windows 打包 + 隔离启动 + 冒烟 | [`#827`](https://github.com/Cle0726/super-pinkie/pull/827)（A3c） | `fad80ea90` | CI 成功产物解包 → 隔离启动 → 15 步冒烟全过（含打包 WebView2 截图）；写入 `review/M4.md` |
+| **M5-5** Windows Edge 独立复跑 | [`#826`](https://github.com/Cle0726/super-pinkie/pull/826)（A3d） | `d9f8b9f71` | `channel:'msedge'` 同一套视觉/热点测试在 Windows 实跑通过；写入 `review/M5.md` |
+| **K2-5★** Windows 冒烟（聊天/切模式/学习台/Metre + 截图） | [`#827`](https://github.com/Cle0726/super-pinkie/pull/827)（A3b） | `fad80ea90` | 六模式 6/6、聊天真实一轮、学习台、Metre 派活 + 看板；写入 `review/K2.md` |
+| **K5-1 Windows**（升级/回退） | [`#825`](https://github.com/Cle0726/super-pinkie/pull/825)（A2a）+ [`#791`](https://github.com/Cle0726/super-pinkie/pull/791)（A2b） | `095df335a` / `5131bcab9` | `#825` 补 `build-win.ps1` 写 core 三字段与 `cle_pkg.py` 认 core；`#791` 用合规 c.5 包完成隔离升级/回退实测 |
+| **C1★ Linux 严格像素** | 由 Linux CI（`portable-checks` / `C.le. 内核` 的真页场景）承担 | — | 本组未代签；以 main CI 的 `tests/visual-real-baseline.test.mjs` 为准 |
+| **C2★ 完整本地 Node 门禁** | 未闭环 | — | 仍需一次不中断的 `node tools/release-gate/run-tests.mjs`，或正式采纳 main CI 结果 |
+| **K0-1★ 发布 ZIP 逐文件 SHA-256** | 未闭环 | — | 需下载 703 MB + 577 MB 两个 ZIP 复核 |
+
+## 二、同批合入的其余 Windows / 跨平台补测
+
+| 条目 | PR | 合入提交 | 内容 |
+|---|---|---|---|
+| **A5 / K6** resume 迁移前 Windows 行为基线 | [`#830`](https://github.com/Cle0726/super-pinkie/pull/830) | `1d1c8d01d` | `progress/K6-resume-baseline-win.md`，纯文档 |
+| **A6a / A6b** K7 复跑 5 个真实技能仓库 + `#789` MCP 预览确认 | [`#831`](https://github.com/Cle0726/super-pinkie/pull/831) | `d00060703` | `progress/K7.md`；发现稀疏检出取不到 `.mcp.json` 的真缺陷并留证 |
+| **A6c** K7 Windows Edge 技能安装与连接器界面 | [`#836`](https://github.com/Cle0726/super-pinkie/pull/836) | **仍在途**（OPEN） | `progress/K7-win-ui-evidence.md`；kreview 已评「可合」 |
+| **A7 / K8** Windows 实机核验 | [`#828`](https://github.com/Cle0726/super-pinkie/pull/828) | `1b30608a6` | `progress/K8-win-audit.md` |
+| **M2** Windows `apply-theme.ps1` 真机隔离实跑 | [`#833`](https://github.com/Cle0726/super-pinkie/pull/833) | **仍在途**（OPEN） | `review/M2.md`；退出码 0、哈希与 `stamp.mjs` 逐字节一致、重复执行幂等 |
+| **K7 缺陷 A + B 修复**（源码） | [`#829`](https://github.com/Cle0726/super-pinkie/pull/829) | `852d719b8` | 修根+子目录技能路径翻倍、`installConfirm` 同名冲突半装/临时目录残留 |
+| **Metre 汉堡反例 CI flake** | [`#834`](https://github.com/Cle0726/super-pinkie/pull/834) | `daa27f721` | 改为等窄屏收拢与顶部回流，**未放宽任何断言** |
+
+## 三、口径更新
+
+- **M3、M4 的「条件通过（跨平台待补测）」已具备 Windows 侧证据**（`#826`/`#827`）。是否把两批改为「通过」由验收人按 `ACCEPTANCE.md` 重新判定；本节只提供证据链，不代替判定。
+- **K1-1★ 保持闭环**：`Cle0726/cle-core` 实查 `private: true`。
+- **K2 的「返工 / 待补测」中，Windows 部分（K2-5）已有证据**；C1/C2 的 Linux/完整门禁部分仍未闭环。
+- **`main` 最新 CI 未收口**：`daa27f721` 的 run `47155521675` 核对时 `C.le. 内核` / `portable-checks` / `windows-checks` 仍 `in_progress`，**不写成通过**。
+- **仍未发版、未打 tag、未推用户更新、未改仓库可见性。** K5-2 的 Windows 本机自走查由协调者进行中；K5-3 正式切换仍待用户明确点头。
