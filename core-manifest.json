@@ -1,9 +1,6 @@
 {
   "default": "cle",
   "node": "24.20.0",
-  "openclaw": {
-    "version": "2026.7.1-2"
-  },
   "cle": {
     "version": "2027.1.1",
     "tag": "cle-core-v2027.1.1",
