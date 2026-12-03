@@ -45,6 +45,37 @@
   const modeLabel = (key) => MODE_LABEL[modeOf(key)] || '';
   const titleOf = (row = {}) => String(row.label || row.displayName || row.derivedTitle || '新会话');
   const isSubagent = (row) => String(row?.key || '').includes(':subagent:') || String(row?.kind || '') === 'subagent';
+  function stripMarkdown(text) {
+    let s = String(text || '');
+    if (!s) return '';
+    // Code fences: strip fence lines / markers, keep inner code text.
+    s = s.replace(/(?:^|\n)[ \t]*(?:`{3,}|~{3,})[^\n]*\n?/g, '\n');
+    s = s.replace(/(?:`{3,}|~{3,})[a-zA-Z0-9_-]*/g, ' ');
+    // Markdown tables: remove divider rows (both multiline and pre-collapsed single-line).
+    s = s.replace(/(?:^|\n)[ \t]*\|?(?:[ \t]*:?-{2,}:?[ \t]*\|)+[ \t]*:?-{2,}:?[ \t]*\|?[ \t]*(?=\n|$)/g, '\n');
+    s = s.replace(/\|\s*:?-{2,}:?(?:\s*\|\s*:?-{2,}:?)*(?:\s*\|\s*-*)?\s*\|?/g, ' ');
+    s = s.replace(/\|\s*-+\s*$/g, '');
+    // Images & links: ![alt](url) -> alt, [text](url) -> text.
+    s = s.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1');
+    s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+    // Headings, blockquotes, horizontal rules at line starts.
+    s = s.replace(/(?:^|\n)[ \t]{0,3}#{1,6}[ \t]+/g, '\n');
+    s = s.replace(/(?:^|\n)[ \t]{0,3}(?:>[ \t]?)+/g, '\n');
+    s = s.replace(/(?:^|\n)[ \t]*(?:[-*_][ \t]*){3,}(?=\n|$)/g, '\n');
+    // Table pipes -> readable separator; strip leading/trailing/empty pipes.
+    s = s.replace(/(?:^|\n)[ \t]*\|+[ \t]*/g, '\n');
+    s = s.replace(/[ \t]*\|+[ \t]*(?=\n|$)/g, '\n');
+    s = s.replace(/[ \t]*\|[ \t]*(?:\|[ \t]*)*/g, ' · ');
+    // Inline code, bold, italic, strikethrough (and truncated trailing markers).
+    s = s.replace(/`+([^`\n]+)`+/g, '$1').replace(/`+/g, '');
+    s = s.replace(/(\*\*|__)(?=\S)([\s\S]+?)(?<=\S)\1/g, '$2');
+    s = s.replace(/(\*\*|__)(?=\S)([\s\S]+?)(?<=\S)\1/g, '$2');
+    s = s.replace(/~~(?=\S)([\s\S]+?)(?<=\S)~~/g, '$1');
+    s = s.replace(/\*(?=\S)([^*\n]+?)(?<=\S)\*/g, '$1');
+    s = s.replace(/(^|[\s(（【「『“'"：:，,。.;；!！?？])_(?=\S)([^_\n]+?)(?<=\S)_(?=$|[\s)）】」』”'"：:，,。.;；!！?？])/g, '$1$2');
+    s = s.replace(/\*\*|~~/g, '');
+    return s.replace(/\s+/g, ' ').replace(/^(?:·\s*)+|(?:\s*·)+$/g, '').trim();
+  }
   const clip = (text, n = PREVIEW_CHARS) => {
     const s = String(text || '').replace(/\s+/g, ' ').trim();
     return s.length > n ? s.slice(0, n) : s;
@@ -74,7 +105,7 @@
     const preview = String(row.lastMessagePreview || live.preview || '').trim();
     if (/^\[system\]/i.test(preview)) return '';
     if (/^(?:Agent failed before reply|The agent run failed before producing a reply)/i.test(preview)) return '模型回复失败，请稍后重试';
-    return clip(preview);
+    return clip(stripMarkdown(preview));
   }
 
   function isRunning(row, live = {}) {
@@ -602,7 +633,7 @@
   }
 
   const helpers = {
-    describeRow, buildView, createSessionBoard, formatElapsed, toolLabel,
+    describeRow, stripMarkdown, buildView, createSessionBoard, formatElapsed, toolLabel,
     modeOf, modeLabel, titleOf, isSubagent, statusOf, stateOf,
     MAX_VISIBLE, MAX_DONE, DONE_MS, MAX_CHILDREN, LIST_LIMIT, LIST_THROTTLE_MS, WATCH_MS,
   };

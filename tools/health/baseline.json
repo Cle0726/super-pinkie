@@ -2616,7 +2616,7 @@
     "ui/injections/laolao-sidebar.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 2143,
+      "lines": 2129,
       "mutationObserverRefs": 1,
       "mutationObservers": 1,
       "observeUnclear": 0,
