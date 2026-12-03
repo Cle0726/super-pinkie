@@ -163,7 +163,18 @@ for (const source of sources) {
     assert.equal(h.props.get('--pinkie-popup-width'), source.startsWith('ui/') ? '296px' : '280px');
     assert.equal(h.props.get('--pinkie-popup-max-height'), '200px');
     assert.equal(h.props.get('--pinkie-popup-left'), source.startsWith('ui/') ? '-26px' : '-10px', 'effort view uses its own sibling trigger');
-    assert.equal(h.props.get('--pinkie-popup-top'), '-158px');
+    assert.equal(h.props.get('--pinkie-popup-top'), '-228px');
+  });
+  test(`${source}: an upward menu stops above the composer shell so the textarea stays clickable`, () => {
+    const h = harness(source); h.api.syncTrigger(h.details);
+    h.details.open = true;
+    for (const view of ['model', 'effort']) {
+      h.details.dataset.pinkiePickerView = view; h.api.layoutPopup(h.details);
+      const top = parseFloat(h.props.get('--pinkie-popup-top'));
+      const height = Math.min(view === 'effort' ? 150 : 340, parseFloat(h.props.get('--pinkie-popup-max-height')));
+      const menuBottom = 700 + top + height; // details' viewport top is 700 in the harness
+      assert.ok(menuBottom <= 630 - 8 + 0.01, `${view} menu bottom ${menuBottom} must stay above the composer top 630`);
+    }
   });
   test(`${source}: reopening commits a new local animation timeline without overriding background pause or native controls`, () => {
     const h = harness(source), nativeChildren = [...h.menu.children];

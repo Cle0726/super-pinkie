@@ -59,3 +59,4 @@ html[data-pinkie-night] .pk-skill-install__status[data-state="error"] { color: #
 /* Hide the native subtitle and registry, not the GitHub installer. */
 openclaw-skills-page .card > .row .card-sub,
 openclaw-skills-page .card > div:has(input[name="clawhub-search"]) { display: none; }
+html[data-laolao-mode="metre"] openclaw-skills-page .content-header .page-sub { display: none; }

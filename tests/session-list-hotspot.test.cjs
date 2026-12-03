@@ -71,7 +71,7 @@ function mountSidebar() {
       ? {sessions: [{key, label: '侧栏搜索入口检查', lastMessagePreview: '好', updatedAt: Date.now()}]}
       : method === 'pinkie.session.lineage' ? {children: {}, states: {}} : {rows: {}},
     toast: message => toasts.push(message)};
-  return {section, key, toasts, render: () => window.PinkieSessionList.render(section, api)};
+  return {section, key, toasts, api, render: () => window.PinkieSessionList.render(section, api)};
 }
 
 function assertShortcutsAboveList(section, why) {
@@ -184,3 +184,11 @@ test('a rendered message id that differs from the history entry id is matched th
   assert.ok(answer.classes.has('pinkie-search-hit'));
   assert.deepEqual(h.timers.map(item => item.ms), [3000]);
 });
+
+ test('session refresh timeout is translated while unknown errors remain intact', async () => {
+  for (const [reason, expected] of [['gateway timeout','\u7f51\u5173\u8d85\u65f6'],['unexpected failure','unexpected failure']]) {
+   const h=mountSidebar(); h.api.gwRequest=async method=>{if(method==='sessions.list') throw new Error(reason); return {};};
+   h.render(); await settle(); await settle();
+   assert.equal(h.toasts[0], '\u4f1a\u8bdd\u5217\u8868\u6682\u672a\u5237\u65b0\uff1a'+expected);
+  }
+ });
