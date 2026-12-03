@@ -125,7 +125,12 @@ export function installLockedTarball({ tarball, prefixDir, coreVersion, runNpm, 
       );
     }
     const pkg = JSON.parse(fs.readFileSync(path.join(stage, 'package/package.json'), 'utf8'));
-    if (pkg.name !== 'openclaw' || !coreVersion.startsWith(`${pkg.version}-c.`)) {
+    // C.le. Core can either track upstream openclaw's version with a "-c."
+    // suffix (legacy), or -- once it graduates to its own version series --
+    // ship a tarball whose coreVersion matches pkg.version exactly.
+    const isGraduatedSeries = coreVersion === pkg.version;
+    const isLegacySuffix = coreVersion.startsWith(`${pkg.version}-c.`);
+    if (pkg.name !== 'openclaw' || !(isGraduatedSeries || isLegacySuffix)) {
       throw new Error(`cle-core ${coreVersion} contains ${pkg.name}@${pkg.version}; the base version must match`);
     }
     fs.copyFileSync(path.join(stage, VENDORED_AI), path.join(stage, 'openclaw-ai.tgz'));
