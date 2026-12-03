@@ -10,6 +10,21 @@
   const LABEL = '本机网关';
   const esc = text => String(text ?? '').replace(/[&<>"']/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[ch]));
 
+  // K5-2 真机走查（W13）：外部引擎的模型在底栏和菜单里显示原始配置 ID
+  // （mm/aws-quick/claude-opus-4-6-20260514，被截成 mm/aws-quick/claude-opus-…）。
+  // 只美化**显示**：去掉 mm/aws-quick 这类 provider 前缀、去掉 20xxxxxx 日期尾巴、
+  // 版本号连字符转点号（复用 laolao-model-name-util.js 的 joinVersionDigits，和模型选择器同一套规则）。
+  // 发给后端的 modelId 仍是原始 slug，一个字不改。
+  const ACRONYM = {gpt: 'GPT', glm: 'GLM', oss: 'OSS', ai: 'AI'};
+  function modelLabel(slug) {
+    const base = String(slug || '').trim().split('/').at(-1);
+    if (!base) return '';
+    const parts = base.replace(/-\d{8}$/, '').split('-').filter(Boolean);
+    const merged = window.Pinkie?.modelNameUtil?.joinVersionDigits?.(parts) || parts;
+    return merged.map(part => (/^\d/.test(part) ? part : (ACRONYM[part.toLowerCase()] || part.charAt(0).toUpperCase() + part.slice(1)))).join(' ').trim();
+  }
+  (window.Pinkie = window.Pinkie || {}).metreEngineUpstream = Object.freeze({modelLabel});
+
   function item(name, note, off = false) {
     const node = document.createElement('button');
     node.type = 'button';
