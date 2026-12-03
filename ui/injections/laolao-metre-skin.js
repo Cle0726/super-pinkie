@@ -1,15 +1,7 @@
-/* laolao-metre-skin —— Metre 不用碧琪的任何视觉（PLAN R6：「不要碧琪 IP 感和视觉，页面参考 Claude，
- * 只保留输出动画和前后端运行时的可视化」；用户 11-14 重申：和 Claude 界面一样，禁止碧琪的任何素材、UI、边框）。
- *
- * 做法：进 Metre 时把碧琪纯装饰的样式表整张停用（link.disabled，不删、不改文件），离开时原样恢复，
- * 所以其他模式的样式一点不变。负责布局和运行时可视化的样式表（侧栏、输入框、过程卡、工具流、状态条、
- * 计划清单、ask_user、模型选择器、工作台……）留着，由 laolao-metre-skin.css 把它们的形状和颜色改成素净的样子。
- * 同步加载（不 defer）：在第一帧之前就停掉，不闪粉色。 */
+/* laolao-metre-skin —— Metre 停用碧琪纯装饰样式表（link.disabled），保留布局与运行时可视化并由 laolao-metre-skin.css 改素净；同步加载，首帧不闪粉。 */
 (() => {
   'use strict';
   if (window.__pinkieMetreSkin) return;
-  // 纯装饰：墙纸和玻璃（redesign）、对话分隔星（divider）、碧琪的黑夜配色（night）、小碧琪和气球（companion）、
-  // 开场动画（splash）、模式转场和菜单特效、学习台和游戏（Metre 里不出现）。
   const DECOR = /\/laolao-(?:redesign|divider|night|companion|splash|mode-transition-fx|mode-menu-fx|learning-[a-z-]+|study-desk[a-z-]*|desk-[a-z-]+|game-[a-z-]+)\.css(?:\?|$)/;
   const root = document.documentElement;
   const isMetre = () => root.getAttribute('data-laolao-mode') === 'metre';
@@ -26,17 +18,14 @@
   }
   new MutationObserver(() => { if (isMetre() !== applied) apply(); })
     .observe(root, {attributes: true, attributeFilter: ['data-laolao-mode']});
-  // 后加载的样式表（defer 的那批在本文件之后才插进来）也要拦住。
-  // 只看 <head>（样式表都在那里），不看聊天区，避免每条消息都触发。
+  // 只看 <head> 拦截后加载的 defer 样式表。
   new MutationObserver((records) => {
     if (!isMetre()) return;
     if (records.some((r) => [...r.addedNodes].some((n) => n.tagName === 'LINK'))) apply();
   }).observe(document.head || root, {childList: true});
   apply();
   window.addEventListener('laolao:modechange', apply);
-  // 从 Metre 切回碧琪的模式时，碧琪的过场覆盖层要靠 laolao-mode-transition-fx.css 才盖得住；
-  // 这张表在 Metre 里是停用的，覆盖层就在没样式的情况下“盖好了”，路由先切、浅色的学习页先露出来（11-16 真机逐帧看到）。
-  // 所以切换一开始就把它放出来（它的规则全都只作用于过场覆盖层自己的类，不碰 Metre 页面），模式真的变了再按常规处理。
+  // 离开 Metre 时先放开过场样式表，防止切换首帧露底。
   const TRANSITION_FX = /\/laolao-mode-transition-fx\.css(?:\?|$)/;
   window.addEventListener('laolao:mode-transition-start', (event) => {
     if (!isMetre() || event.detail?.mode === 'metre') return;
@@ -49,8 +38,7 @@
   const releaseKeep = () => { for (const link of document.querySelectorAll('link[data-metre-keep]')) delete link.dataset.metreKeep; apply(); };
   window.addEventListener('laolao:mode-transition-finished', releaseKeep);
   window.addEventListener('laolao:modechange', () => { if (!isMetre()) releaseKeep(); });
-  // 启动闪屏：第一帧之前按上次的模式先打上 data-laolao-splash-metre，Metre 就不露碧琪的闪屏
-  // （样式在 laolao-metre-brand.css；laolao-splash.js 算准模式后会再改，闪屏走了就拿掉）。
+  // 启动闪屏：首帧前按上次模式打上 data-laolao-splash-metre，不露碧琪闪屏。
   try {
     const url = new URL(location.href);
     const switching = url.searchParams.get('laolao-switch') === '1' || sessionStorage.getItem('laolao:skip-entry-splash') === '1';
@@ -123,9 +111,7 @@
   };
   if (document.body) bootPops(); else document.addEventListener('DOMContentLoaded', bootPops, {once: true});
   window.addEventListener('laolao:modechange', queuePops);
-  /* ---------- 思考强度 = 速度记号（11-16 夜，用户：「思考滑块太过简陋」）----------
-   * Metre 里思考强度读成节拍器上的速度：想得越多，拍子越慢、越沉。档位名照旧（High、XHigh……）跟在后面一行小字。
-   * Adaptive 对 Rubato（自由速度，随内容伸缩）。只写 data 属性，文字本身仍归 laolao-model-picker.js 管，样式在 laolao-metre-skin.css。 */
+  /* 思考强度 = 速度记号（11-16）：按档位写 data-metre-tempo/meta 与节拍周期 --metre-tempo-period；切换时播短促钴蓝扫线。 */
   const TEMPO = {off: ['Prestissimo', 208], minimal: ['Presto', 184], low: ['Allegro', 132], medium: ['Moderato', 108], high: ['Andante', 88],
     xhigh: ['Adagio', 66], adaptive: ['Rubato', 0], max: ['Lento', 52], ultra: ['Grave', 40]};
   const LEVEL_OF = {'关闭': 'off', off: 'off', minimal: 'minimal', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', adaptive: 'adaptive', max: 'max', ultra: 'ultra'};
@@ -133,13 +119,26 @@
     const level = LEVEL_OF[String(text || '').trim().toLowerCase()] || LEVEL_OF[String(text || '').trim()];
     return level ? {level, name: TEMPO[level][0], bpm: TEMPO[level][1]} : null;
   }
-  const tempoWatched = new WeakSet();
+  const tempoPeriod = (t) => (!t || t.level === 'off' ? '0s' : t.bpm ? Math.max(0.75, Math.min(2.6, (60 / t.bpm) * 2)).toFixed(2) + 's' : '1.90s');
+  const tempoWatched = new WeakSet(), cueTimers = new WeakMap();
+  function pulseCue(node, attr, ms) {
+    if (!node || !isMetre()) return;
+    node.removeAttribute(attr); void node.offsetWidth; node.setAttribute(attr, '1');
+    clearTimeout(cueTimers.get(node));
+    cueTimers.set(node, setTimeout(() => { node.removeAttribute(attr); cueTimers.delete(node); }, ms));
+  }
   function syncTempo(el) {
-    const t = tempoOf(el.textContent);
-    if (!t) { el.removeAttribute('data-metre-tempo'); return; }
-    const meta = `${t.bpm ? '♩ = ' + t.bpm : '♩ ≈'} · ${el.textContent.trim()}`;
-    if (el.getAttribute('data-metre-tempo') !== t.name) el.setAttribute('data-metre-tempo', t.name);
+    const t = tempoOf(el.textContent), host = el.closest?.('.pinkie-effort-trigger') || el.closest?.('.chat-controls__reasoning-panel');
+    if (!t) { el.removeAttribute('data-metre-tempo'); host?.style?.removeProperty('--metre-tempo-period'); host?.removeAttribute?.('data-metre-tempo-level'); return; }
+    const prev = el.getAttribute('data-metre-tempo'), meta = `${t.bpm ? '♩ = ' + t.bpm : '♩ ≈'} · ${el.textContent.trim()}`;
+    if (prev !== t.name) el.setAttribute('data-metre-tempo', t.name);
     if (el.getAttribute('data-metre-meta') !== meta) el.setAttribute('data-metre-meta', meta);
+    if (host) {
+      const period = tempoPeriod(t);
+      if (host.style.getPropertyValue('--metre-tempo-period') !== period) host.style.setProperty('--metre-tempo-period', period);
+      if (host.getAttribute('data-metre-tempo-level') !== t.level) host.setAttribute('data-metre-tempo-level', t.level);
+      if (prev && prev !== t.name) pulseCue(host, 'data-metre-tempo-shift', 360);
+    }
   }
   function watchTempo() {
     for (const el of document.querySelectorAll('.pinkie-reasoning-current, .pinkie-effort-trigger .pinkie-external-tier')) {
@@ -150,13 +149,15 @@
     }
   }
   document.addEventListener('toggle', watchTempo, true);
-  document.addEventListener('click', () => setTimeout(watchTempo, 0), true);
+  document.addEventListener('input', (e) => { if (e.target?.matches?.('.chat-controls__reasoning-range')) setTimeout(watchTempo, 0); }, true);
+  document.addEventListener('click', (event) => {
+    const seg = event.target?.closest?.('.pinkie-baton__seg');
+    if (seg && !seg.disabled && seg.getAttribute('aria-checked') !== 'true') pulseCue(seg, 'data-metre-cadence', 260);
+    setTimeout(watchTempo, 0);
+  }, true);
   window.addEventListener('laolao:modechange', watchTempo);
   if (document.readyState !== 'loading') setTimeout(watchTempo, 0); else document.addEventListener('DOMContentLoaded', watchTempo, {once: true});
-
-  /* ---------- 悬停不再重复按钮上已经写着的字（11-16 夜，用户：「鼠标靠近显示重复按键介绍，这个没有必要」）----------
-   * Metre 里：按钮 / 链接上已经完整显示了文字的，悬停时不弹原生 title 提示（指针进来时先收起 title，出去再放回，
-   * 不改别的脚本写的属性，所以它们照常工作）；文字被截断的、只有图标的，照旧有提示。侧栏自己的提示在 laolao-sidebar.js 里同样判断。 */
+  /* 悬停不再重复按钮上已完整显示的文字（11-16）：指针进来暂收 title、出去还原；文字被裁或纯图标照旧。 */
   function showsItsText(el) {
     const text = String(el.textContent || '').replace(/\s+/g, '');
     if (!text) return false;
@@ -176,8 +177,7 @@
     delete parked.dataset.metreTitle; parked = null;
   }, true);
   window.__pinkieMetreShowsText = showsItsText;
-
-  window.__pinkieMetreSkin = {DECOR, apply, placePops, tempoOf, get on() { return applied; }};
+  window.__pinkieMetreSkin = {DECOR, apply, placePops, tempoOf, tempoPeriod, syncTempo, get on() { return applied; }};
 })();
 
 // ---- Metre 里不出现「碧琪」：设置、工作台、链接预览等共用界面的措辞 ----
