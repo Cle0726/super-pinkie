@@ -337,10 +337,17 @@ def unpack(pkg, staging):
         shutil.rmtree(lp(tmp))
 
 
+def cle_identity(info):
+    """有 core 时优先核对 core；老包没有 core 时才核对 channel。"""
+    field = "core" if "core" in info else "channel"
+    return info.get(field) == "cle", field, info.get(field)
+
+
 def verify_channel(app):
     info = build_info(app) or {}
-    if info.get("channel") != "cle":
-        raise Failed(f"{app} 的 build-info channel 是 {info.get('channel')!r}，不是 'cle'")
+    ok, field, value = cle_identity(info)
+    if not ok:
+        raise Failed(f"{app} 的 build-info {field} 是 {value!r}，不是 'cle'（有 core 时核对 core，否则核对 channel）")
 
 
 def probe_rename(path):
@@ -538,8 +545,9 @@ def cmd_install(s, run, tasks, reg, args):
     info = package_info(s.pkg)
     if info is None:
         return problem(run, f"C.le. 包 {s.pkg} 不在，或读不出 build-info.json")
-    if info.get("channel") != "cle":
-        return problem(run, f"C.le. 包 {s.pkg} 的 channel 是 {info.get('channel')!r}，不是 'cle'，不装")
+    ok, field, value = cle_identity(info)
+    if not ok:
+        return problem(run, f"C.le. 包 {s.pkg} 的 {field} 是 {value!r}，不是 'cle'，不装（有 core 时核对 core，否则核对 channel）")
 
     stamp = stamp_now()
     staging = s.app_dir.with_name(s.app_dir.name + ".cle-staging")
@@ -552,7 +560,7 @@ def cmd_install(s, run, tasks, reg, args):
     if staging.exists():
         run(f"清掉上次留下的 {staging}", lambda: shutil.rmtree(lp(staging)))
     run(f"把 C.le. 包 {s.pkg}（version {info.get('version', '?')}）放到 {staging}", lambda: unpack(s.pkg, staging))
-    run(f"核对 {staging} 的 build-info：channel=cle", lambda: verify_channel(staging))
+    run(f"核对 {staging} 的 build-info：有 core 时核对 core=cle，否则核对 channel=cle", lambda: verify_channel(staging))
 
     had_app = s.app_dir.exists()
 
