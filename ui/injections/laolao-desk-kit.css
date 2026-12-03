@@ -57,7 +57,7 @@
 .pk-star[data-s="cur"]{--ss:var(--pk-pink);transform:scale(1.15)}
 .pk-star.pk-anim{animation:pk-light .24s var(--pk-out) both}
 @keyframes pk-light{0%{transform:scale(.6)}70%{transform:scale(1.1)}}
-.pk-stars{display:inline-flex;flex-wrap:wrap;gap:3px;align-items:center}
+.pk-stars{display:inline-flex;flex-wrap:wrap;gap:3px;align-items:center}:is(#pinkie-study-desk[data-theme="night"],html[data-pinkie-night]) .pk-ink .pk-star:not([data-s]),.pk-ink[data-theme="night"] .pk-star:not([data-s]){--ss:#6F617D}
 
 /* ---------- 碧琪批注：只给碧琪用手写体 ---------- */
 .pk-note{font-family:var(--pk-hand);color:var(--pk-pink-ink);font-size:19px;line-height:1.55;position:relative}
