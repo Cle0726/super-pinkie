@@ -142,14 +142,6 @@ Write-Host "==> 2/6  patching C.le. compatibility transports"
 # reapply-unrestricted-patch is NOT_IN_CORE by design: always applied.
 node $PatchScript
 if ($LASTEXITCODE -ne 0) { throw "Transport patch failed" }
-Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-context-budget.mjs") "Context protection patch"
-Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-compaction-boundary-recovery.mjs") "Compaction boundary recovery patch"
-Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-same-session-recovery.mjs") "Same-session recovery patch"
-Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-steer-fallback-wait.mjs") "Steer fallback patch"
-Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-retry-single-user.mjs") "Retry single user patch"
-Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-noop-write-continue.mjs") "No-op write continue patch"
-Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-loopback-model-reliability.mjs") "Loopback model reliability patch"
-Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-local-unrestricted-policy.mjs") "Local unrestricted policy patch"
 python (Join-Path $RepoDir "services\context\setup.py")
 if ($LASTEXITCODE -ne 0) { throw "Context policy setup failed" }
 python (Join-Path $RepoDir "services\project-scope\setup.py")

@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-// Core manifest loader, SHA-256 verifier, and dual-core installer (OpenClaw / C.le.).
+// Core manifest loader, SHA-256 verifier, and installer for the C.le. core.
 // Reads only core-manifest.json at the repository root.
 //
 // CLI usage:
-//   node tools/core/manifest.mjs info [--root <dir>] [--core openclaw|cle]
-//   node tools/core/manifest.mjs field <dotted.path> [--root <dir>] [--core openclaw|cle]
-//   node tools/core/manifest.mjs preflight [--root <dir>] [--core openclaw|cle] [--cache-dir <dir>]  (fails fast if the C.le. core cannot be fetched)
+//   node tools/core/manifest.mjs info [--root <dir>] [--core cle]
+//   node tools/core/manifest.mjs field <dotted.path> [--root <dir>] [--core cle]
+//   node tools/core/manifest.mjs preflight [--root <dir>] [--core cle] [--cache-dir <dir>]  (fails fast if the C.le. core cannot be fetched)
 //   node tools/core/manifest.mjs fetch-cle [--root <dir>] [--cache-dir <dir>]
-//   node tools/core/manifest.mjs install --prefix <dir> [--root <dir>] [--core openclaw|cle] [--registry <url>] [--cache-dir <dir>]
+//   node tools/core/manifest.mjs install --prefix <dir> [--root <dir>] [--core cle] [--registry <url>] [--cache-dir <dir>]
 //
 // Environment:
-//   PINKIE_CORE              Override default core ("openclaw" | "cle")
+//   PINKIE_CORE              Override default core (must be "cle"; any other value errors)
 //   PINKIE_NPM_REGISTRY      npm registry URL (default https://registry.npmmirror.com)
 //   PINKIE_CLE_CORE_TARBALL  Optional local .tgz path for offline/isolated runs (SHA-256 STILL verified!)
 //   CLE_CORE_TOKEN           Optional GitHub PAT for private Cle0726/cle-core release downloads
@@ -27,7 +27,7 @@ import { envWithoutTokens, installLockedTarball } from './locked-install.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 export const DEFAULT_REPO_ROOT = path.resolve(__dirname, '../..');
-export const VALID_CORES = new Set(['openclaw', 'cle']);
+export const VALID_CORES = new Set(['cle']);
 const SHA256_RE = /^[0-9a-f]{64}$/;
 
 export function loadCoreManifest(repoRoot = DEFAULT_REPO_ROOT) {
@@ -46,13 +46,10 @@ export function loadCoreManifest(repoRoot = DEFAULT_REPO_ROOT) {
     throw new Error('core-manifest.json must be a JSON object');
   }
   if (!VALID_CORES.has(manifest.default)) {
-    throw new Error(`core-manifest.json "default" must be "openclaw" or "cle", got: ${JSON.stringify(manifest.default)}`);
+    throw new Error(`core-manifest.json "default" must be "cle", got: ${JSON.stringify(manifest.default)}`);
   }
   if (typeof manifest.node !== 'string' || !manifest.node.trim()) {
     throw new Error('core-manifest.json "node" version is required');
-  }
-  if (!manifest.openclaw || typeof manifest.openclaw.version !== 'string' || !manifest.openclaw.version.trim()) {
-    throw new Error('core-manifest.json "openclaw.version" is required');
   }
   if (!manifest.cle || typeof manifest.cle !== 'object') {
     throw new Error('core-manifest.json "cle" section is required');
@@ -75,7 +72,7 @@ export function resolveCoreSelection(manifest, coreOverride = process.env.PINKIE
     ? coreOverride.trim().toLowerCase()
     : manifest.default;
   if (!VALID_CORES.has(rawCore)) {
-    throw new Error(`Unsupported PINKIE_CORE="${coreOverride}". Expected "openclaw" or "cle".`);
+    throw new Error(`Unsupported PINKIE_CORE="${coreOverride}". Expected "cle".`);
   }
   return {
     core: rawCore,
@@ -226,8 +223,7 @@ export function cleCorePreflight({
     `C.le. core ${spec.version} comes from the private repo ${spec.repo || parsed?.repo || 'Cle0726/cle-core'}, `
     + 'and no way to fetch it is set. Before building, do one of:\n'
     + '  1. set CLE_CORE_TOKEN (or GH_TOKEN) to a GitHub token that can read that repo;\n'
-    + `  2. download ${assetName} yourself and set PINKIE_CLE_CORE_TARBALL to its path (SHA-256 is still checked);\n`
-    + '  3. build the fallback package instead with PINKIE_CORE=openclaw.\n'
+    + `  2. download ${assetName} yourself and set PINKIE_CLE_CORE_TARBALL to its path (SHA-256 is still checked).\n`
     + '(gh auth login on this machine is not enough: the build hides your user folders during the core install.)',
   );
 }
@@ -354,28 +350,15 @@ export async function installCoreIntoPrefix({
   fs.mkdirSync(prefixDir, { recursive: true });
   const realPrefixDir = fs.realpathSync(prefixDir);
 
-  let verifiedSha256 = null;
-  if (selected.core === 'openclaw') {
-    runNpm([
-      'install',
-      '--prefix', realPrefixDir,
-      '--registry', npmRegistry,
-      '--omit=dev',
-      '--no-audit',
-      '--no-fund',
-      `openclaw@${selected.spec.version}`,
-    ]);
-  } else {
-    const fetched = await fetchCleCoreTarball({ repoRoot, cacheDir, localOverride });
-    verifiedSha256 = fetched.sha256;
-    installLockedTarball({
-      tarball: fetched.tarballPath,
-      prefixDir: realPrefixDir,
-      coreVersion: selected.spec.version,
-      registry: npmRegistry,
-      runNpm,
-    });
-  }
+  const fetched = await fetchCleCoreTarball({ repoRoot, cacheDir, localOverride });
+  const verifiedSha256 = fetched.sha256;
+  installLockedTarball({
+    tarball: fetched.tarballPath,
+    prefixDir: realPrefixDir,
+    coreVersion: selected.spec.version,
+    registry: npmRegistry,
+    runNpm,
+  });
 
   const packageRoot = path.join(realPrefixDir, 'node_modules', 'openclaw');
   if (!fs.existsSync(path.join(packageRoot, 'openclaw.mjs'))) {
