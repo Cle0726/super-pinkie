@@ -367,4 +367,11 @@ test('Metre CSS 触感与动效契约：Andante 斜体衬线/脉动点/旋转三
   // 严格尊重 prefers-reduced-motion 与 data-pinkie-reduce-motion
   assert.match(SKIN_CSS, /\[data-pinkie-reduce-motion\] :is\(\.pinkie-effort-trigger::before,[^}]*animation: none; transition: none;/);
   assert.match(SKIN_CSS, /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.pinkie-effort-trigger::before,[^}]*animation: none; transition: none;/);
+  // 悬停/聚焦/展开三态右侧让出呼吸间距，箭头随之内缩，避免遮住 Andante 尾字 e；静息态（基础规则）维持 right: 1px 不变
+  assert.match(SKIN_CSS, /\.pinkie-effort-trigger \{ position: relative;[^}]*transition: background-color 160ms ease, box-shadow 160ms ease, color 160ms ease, transform 90ms ease, padding-right 160ms ease; \}/);
+  assert.match(SKIN_CSS, /\.pinkie-effort-trigger:is\(:hover, :focus-visible\):not\(:disabled\) \{ --pk-ctl-edge: var\(--metre-line-strong\); padding-right: 16px; \}/);
+  assert.match(SKIN_CSS, /\.pinkie-effort-trigger\[aria-expanded="true"\] \{[^}]*padding-right: 16px; \}/);
+  assert.match(SKIN_CSS, /\.pinkie-effort-trigger::after \{ content: ""; position: absolute; right: 1px;/);
+  assert.match(SKIN_CSS, /\.pinkie-effort-trigger:is\(:hover, :focus-visible\)::after \{ opacity: 0\.85; right: 4px; \}/);
+  assert.match(SKIN_CSS, /\.pinkie-effort-trigger\[aria-expanded="true"\]::after \{ transform: rotate\(180deg\); opacity: 1; right: 4px; \}/);
 });
