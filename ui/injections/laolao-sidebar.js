@@ -914,7 +914,7 @@
   /* The mobile drawer can be active in a narrow single window as well as in
      either split pane. Close the upstream component's state, not only its DOM
      class, whenever a session or window transition could leave its scrim up. */
-  const drawerFocusFixAllowed=()=>/^agent:(?:main|project|thinking|learning|unrestricted):/.test(pageSessionKey());
+  const drawerFocusFixAllowed=()=>/^agent:(?:main|project|thinking|learning):/.test(pageSessionKey());
   let drawerFocusShell=null, drawerFocusObserver=null;
   function syncDrawerFocusability(){
     const shell=drawerFocusShell;
@@ -1894,21 +1894,9 @@
       if (sidebarTooltip && sidebarTooltipAnchor === button) sidebarTooltip.textContent = label;
     }
   }
-  function syncRailLaserDedup(rail) {
-    const footerLaser = document.querySelector('#pinkie-laser-entry');
-    if (!footerLaser) return;
-    if (rail && document.querySelector('#pinkie-laser-rail-entry') && drawerFocusFixAllowed()) {
-      footerLaser.hidden = true; footerLaser.dataset.laolaoFooterSecondary = '1'; footerLaser.dataset.pinkieRailDedup = '1';
-    } else if (footerLaser.dataset.pinkieRailDedup === '1') {
-      delete footerLaser.dataset.pinkieRailDedup; footerLaser.hidden = false;
-      if (footerLaser.dataset.laolaoPolishSecondary !== '1') delete footerLaser.dataset.laolaoFooterSecondary;
-    }
-  }
-
   // 右侧快捷栏也放一个昼夜开关：紧跟在左栏开关后面，常用的放手边。
   function ensureRailThemeButton() {
     const rail = document.querySelector('.chat-workbench .chat-workspace-rail, .chat-workspace-rail');
-    syncRailLaserDedup(rail);
     let button = document.querySelector('#pinkie-night-rail-entry');
     if (!rail || !drawerFocusFixAllowed()) { button?.remove(); return; }
     if (button?.parentElement === rail) return;
@@ -1923,7 +1911,6 @@
     const footer = document.querySelector('.sidebar-shell__footer');
     const host = footer?.querySelector('.sidebar-footer-actions') || footer?.querySelector('.sidebar-footer-bar');
     if (!host) return;
-    syncRailLaserDedup(document.querySelector('.chat-workspace-rail'));
     let button = host.querySelector('.laolao-sidebar-theme-toggle');
     if (!drawerFocusFixAllowed()) { button?.remove(); return; }
     if (!button) {
@@ -1976,8 +1963,7 @@
     const nodes=[anchor,...anchor.querySelectorAll('*')].filter(node=>String(node.textContent||'').includes(want));
     return !nodes.some(node=>node.scrollWidth>node.clientWidth+1||node.scrollHeight>node.clientHeight+1&&getComputedStyle(node).overflowY!=='visible');
   }
-  function hideSidebarTooltip(){sidebarTooltip?.remove();sidebarTooltip=null;sidebarTooltipAnchor=null;}
-  function dismissSidebarTooltip(event){tooltipDismissedAnchor=event?.target?.closest?.('.sidebar [data-pinkie-tooltip], .sidebar [title]')||sidebarTooltipAnchor;tooltipSuppressUntil=Date.now()+400;hideSidebarTooltip();}
+  function hideSidebarTooltip(event){if(event&&(event.type==='pointerdown'||event.type==='click')){tooltipDismissedAnchor=event.target?.closest?.('.sidebar [data-pinkie-tooltip], .sidebar [title]')||sidebarTooltipAnchor;tooltipSuppressUntil=Date.now()+400;}sidebarTooltip?.remove();sidebarTooltip=null;sidebarTooltipAnchor=null;}
   function showSidebarTooltip(target,fromFocus){
     const anchor=target?.closest?.('.sidebar [data-pinkie-tooltip], .sidebar [title]');
     if(!anchor)return; if(anchor.getAttribute('aria-expanded')==='true'){hideSidebarTooltip();return;}
@@ -2001,7 +1987,7 @@
   document.addEventListener('pointerout',event=>{if(tooltipDismissedAnchor&&!tooltipDismissedAnchor.contains(event.relatedTarget))tooltipDismissedAnchor=null;if(sidebarTooltipAnchor&&!sidebarTooltipAnchor.contains(event.relatedTarget))hideSidebarTooltip();});
   document.addEventListener('focusout',event=>{if(sidebarTooltipAnchor&&!sidebarTooltipAnchor.contains(event.relatedTarget))hideSidebarTooltip();});
   window.addEventListener('resize',hideSidebarTooltip,{passive:true}); window.addEventListener('blur',hideSidebarTooltip); window.addEventListener('popstate',hideSidebarTooltip); window.addEventListener('laolao:modechange',hideSidebarTooltip);
-  document.addEventListener('scroll',hideSidebarTooltip,true); document.addEventListener('pointerdown',dismissSidebarTooltip,true); document.addEventListener('click',dismissSidebarTooltip,true);
+  document.addEventListener('scroll',hideSidebarTooltip,true); document.addEventListener('pointerdown',hideSidebarTooltip,true); document.addEventListener('click',hideSidebarTooltip,true);
   function ensureConnectionStatus() {
     const footer=document.querySelector('.sidebar-footer-bar');
     const dot=footer?.querySelector('.sidebar-status__dot');

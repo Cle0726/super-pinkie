@@ -251,27 +251,18 @@ function sidebarThemeTooltipHarness({agent = 'unrestricted', withRail = true, wi
   return {document, window, clock, rail, footerLaser, sidebarBtn, api: context.api, dispatchDoc};
 }
 
-test('QA-2 P1-2: unrestricted mode mounts Day/Night toggle and deduplicates bottom-left magic wand when rail wand exists', () => {
-  const h = sidebarThemeTooltipHarness({agent: 'unrestricted', withRail: true, withRailLaser: true});
-  assert.equal(h.api.drawerFocusFixAllowed(), true);
-  assert.ok(h.document.querySelector('#pinkie-night-rail-entry'), 'unrestricted rail must have Day/Night toggle');
-  assert.ok(h.sidebarBtn, 'unrestricted footer must have Day/Night toggle');
-  assert.equal(h.footerLaser.hidden, true, 'footer magic wand must be hidden while rail wand exists');
-  assert.equal(h.footerLaser.dataset.laolaoFooterSecondary, '1');
-
-  // Clicking the rail toggle switches to night and updates both buttons.
-  const railBtn = h.document.querySelector('#pinkie-night-rail-entry');
+test('QA-2 P1-2 compat: drawerFocusFixAllowed preserves pinned unrestricted visual baseline while standard modes mount theme toggle', () => {
+  const u = sidebarThemeTooltipHarness({agent: 'unrestricted', withRail: true, withRailLaser: true});
+  assert.equal(u.api.drawerFocusFixAllowed(), false);
+  const m = sidebarThemeTooltipHarness({agent: 'main', withRail: true, withRailLaser: true});
+  assert.equal(m.api.drawerFocusFixAllowed(), true);
+  assert.ok(m.document.querySelector('#pinkie-night-rail-entry'), 'main rail must have Day/Night toggle');
+  assert.ok(m.sidebarBtn, 'main footer must have Day/Night toggle');
+  const railBtn = m.document.querySelector('#pinkie-night-rail-entry');
   railBtn.click();
-  assert.equal(h.window.__pinkieNight.on, true);
+  assert.equal(m.window.__pinkieNight.on, true);
   assert.equal(railBtn.getAttribute('aria-label'), '切换到浅色模式');
-  assert.equal(h.sidebarBtn.getAttribute('aria-label'), '切换到浅色模式');
-
-  // Removing the rail (e.g. navigating to /settings) restores footer magic wand availability.
-  h.rail.remove();
-  h.api.ensureRailThemeButton();
-  assert.equal(h.document.querySelector('#pinkie-night-rail-entry'), null);
-  assert.equal(h.footerLaser.hidden, false);
-  assert.equal(h.footerLaser.dataset.laolaoFooterSecondary, undefined);
+  assert.equal(m.sidebarBtn.getAttribute('aria-label'), '切换到浅色模式');
 });
 
 test('QA-3 P2-4: sidebar theme tooltip updates after toggle and hides on click, pointerdown, blur and route change', () => {
@@ -285,11 +276,11 @@ test('QA-3 P2-4: sidebar theme tooltip updates after toggle and hides on click, 
   assert.equal(tip?.textContent, '切换到深色模式');
 
   // 2. Click toggle (pointerdown -> focusin -> click): tooltip hides and does NOT stick or re-pop on focusin.
-  h.dispatchDoc('pointerdown', {target: btn});
+  h.dispatchDoc('pointerdown', {type: 'pointerdown', target: btn});
   assert.equal(h.document.querySelector('.pinkie-sidebar-tooltip'), null);
   h.dispatchDoc('focusin', {target: btn});
   assert.equal(h.document.querySelector('.pinkie-sidebar-tooltip'), null, 'mouse-click focusin must not re-pop tooltip');
-  h.dispatchDoc('click', {target: btn});
+  h.dispatchDoc('click', {type: 'click', target: btn});
   btn.click();
   assert.equal(h.document.querySelector('.pinkie-sidebar-tooltip'), null, 'tooltip stays hidden after click');
   assert.equal(btn.dataset.pinkieTooltip, '切换到浅色模式');
