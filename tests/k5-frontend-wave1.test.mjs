@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+
+test('sidebar drawer solid base and auto-hide breakpoints align with 1100px drawer threshold', () => {
+  const css = read('ui/injections/laolao-sidebar-surface.css');
+  assert.match(css, /@media \(min-width:\s*1101px\)/);
+  assert.doesNotMatch(css, /@media \(min-width:\s*851px\)/);
+  assert.match(css, /@media \(max-width:\s*1100px\)\s*\{[^}]*--sb-base:\s*var\(--pk-solid\)/);
+  assert.match(css, /-webkit-backdrop-filter:\s*none;\s*backdrop-filter:\s*none !important;/);
+});
+
+test('user settings model picker wraps brand row and highlights selected model', () => {
+  const css = read('ui/injections/laolao-settings-user.css');
+  const js = read('ui/injections/laolao-settings-user.js');
+  assert.match(css, /\.pinkie-user-settings__brand-row\s*\{[^}]*flex-wrap:\s*wrap;[^}]*overflow:\s*visible;/s);
+  assert.match(css, /\.pinkie-user-settings__model-choice\.is-selected\s*\{/);
+  assert.match(js, /classList\.toggle\("is-selected",\s*on\)/);
+  assert.match(js, /setAttribute\("aria-selected",\s*String\(on\)\)/);
+});
+
+test('mode transition fx guards webgl context loss and hidden-window covered deadlock', () => {
+  const js = read('ui/injections/laolao-mode-transition-fx.js');
+  assert.match(js, /if \(s\?\.lost\)\s*\{\s*cleanup\(\);\s*return;\s*\}/);
+  assert.match(js, /addEventListener\('visibilitychange',\s*onVisibility\)/);
+  assert.match(js, /removeEventListener\('visibilitychange',\s*onVisibility\)/);
+  assert.match(js, /coveredTimer\s*=\s*root\.setTimeout\(resolveCovered,/);
+});
+
+test('side-by-side status polling latches unsupported on unknown method', () => {
+  const js = read('ui/injections/laolao-side-by-side.js');
+  assert.match(js, /let statusUnsupported = false;/);
+  assert.match(js, /if \(statusUnsupported\) return;/);
+  assert.match(js, /unknown method\/i\.test\(/);
+});
+
+test('all four additional provider SVGs exist and are wired in model-picker.css', () => {
+  const css = read('ui/injections/laolao-model-picker.css');
+  for (const brand of ['mimo', 'stepfun', 'antigravity', 'workbuddy']) {
+    const svgPath = path.join(ROOT, 'ui/assets', `laolao-provider-${brand}.svg`);
+    assert.ok(fs.existsSync(svgPath), `missing ${svgPath}`);
+    const svg = fs.readFileSync(svgPath, 'utf8');
+    assert.match(svg, /^<svg\b[^>]*viewBox="0 0 24 24"/);
+    assert.ok(css.includes(`/laolao-provider-${brand}.svg`), `missing CSS rule for ${brand}`);
+  }
+});
+
+test('motion and splash wrap wallpaper and splash assets via __pinkieAsset', () => {
+  const motion = read('ui/injections/laolao-motion.js');
+  const splash = read('ui/injections/laolao-splash.js');
+  assert.match(motion, /__pinkieAsset[^;\n]*laolao-wallpaper\.png/);
+  assert.match(splash, /__pinkieAsset[^;\n]*laolao-splash\.png/);
+});
+
+test('WebKit backdrop-filter prefixes and vh fallbacks before dvh are present', () => {
+  for (const rel of [
+    'ui/injections/laolao-learning-stage.css',
+    'ui/injections/laolao-companion.css',
+    'ui/injections/laolao-game-exam.css',
+    'ui/injections/laolao-study-desk-notes.css',
+    'ui/injections/laolao-study-desk-vocab.css',
+    'ui/injections/laolao-update-dialog.css',
+  ]) {
+    const css = read(rel);
+    assert.match(css, /-webkit-backdrop-filter:/, `missing -webkit-backdrop-filter in ${rel}`);
+  }
+  for (const rel of [
+    'ui/injections/laolao-ask-user.css',
+    'ui/injections/laolao-learning-practice.css',
+    'ui/injections/laolao-memory.css',
+    'ui/injections/laolao-model-picker.css',
+  ]) {
+    const css = read(rel);
+    assert.match(css, /100vh|42vh/, `missing vh fallback in ${rel}`);
+  }
+});

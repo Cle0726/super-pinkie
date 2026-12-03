@@ -630,3 +630,35 @@ test('dropping the live C.le. glyph puts the static signature back in its slot, 
   assert.match(drop, /if \(cle\.glyph\?\.isConnected\) cle\.glyph\.replaceWith\(staticGlyph\(\)\)/);
   assert.doesNotMatch(drop, /cle\.space = null; cle\.glyph\?\.remove\(\);/);
 });
+
+test('send failure remains visible in Chinese and keeps the draft for retry', {timeout: 40_000}, async t => {
+  const browser = await sharedPage(t);
+  if (!browser) return;
+  try {
+    const tab = await browser.newPage({viewport: {width: 820, height: 900}});
+    const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body><div class="chat-main" style="position:relative;height:800px"><div class="chat-thread"></div><div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
+    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.goto('http://127.0.0.1:30117/chat?session=agent%3Ametre%3Aa');
+    await tab.evaluate(view => {
+      window.__laolaoToast = () => {};
+      window.__laolaoSidebar = {gwRequest: async method => {
+        if (method === 'pinkie.engines.session') return view;
+        if (method === 'pinkie.engines.say') throw new Error('No orchestration provider adapter is registered for codex-pinkie.');
+        return {enabled: true, running: true, levels: [], engines: []};
+      }};
+    }, {...scene(), pref: {engine: 'codex-pinkie', model: 'gw/model'}, summary: null});
+    await tab.addScriptTag({content: js});
+    const area = tab.locator('.pk-eng-stage textarea');
+    await area.fill('hello');
+    await tab.locator('.pk-eng-send').click();
+    const alert = tab.locator('.pk-eng-send-error[role="alert"]');
+    await alert.waitFor();
+    assert.equal(await alert.textContent(), 'Codex · 本机网关没有启动成功，请重试。');
+    assert.equal(await area.inputValue(), 'hello');
+    assert.equal(await tab.locator('.pk-eng-send-error').evaluate(el => el.previousElementSibling.classList.contains('pk-eng-input')), true);
+    assert.equal(await tab.getByText('• 3', {exact: true}).count(), 0);
+    await tab.waitForTimeout(700);
+    assert.equal(await alert.isVisible(), true, 'polling must not erase the failure');
+    assert.equal(await tab.getByText('No orchestration', {exact: false}).count(), 0);
+  } finally { await browser.close(); }
+});

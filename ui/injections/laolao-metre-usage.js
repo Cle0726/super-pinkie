@@ -35,7 +35,19 @@
     else btn.removeAttribute('aria-current');
   }
 
+  const placeholders = new WeakMap();
+  function polishPlaceholder() {
+    const input = document.querySelector('openclaw-usage-page .usage-query-input');
+    if (!input) return;
+    const value = input.getAttribute('placeholder');
+    if (isMetre()) {
+      if (value && value !== '筛选会话') { placeholders.set(input, value); input.setAttribute('placeholder', '筛选会话'); }
+    } else if (value === '筛选会话' && placeholders.has(input)) {
+      input.setAttribute('placeholder', placeholders.get(input)); placeholders.delete(input);
+    }
+  }
   function ensure() {
+    polishPlaceholder();
     if (!isMetre()) return;
     const controls = document.querySelector(CONTROLS);
     if (!controls) return;
@@ -72,6 +84,7 @@
   window.customElements?.whenDefined?.('openclaw-usage-page').then(guardUsagePage, () => {});
 
   window.addEventListener('laolao:sessions-changed', () => setTimeout(ensure, 0));
+  window.addEventListener('laolao:modechange', ensure);
   window.addEventListener('popstate', () => setTimeout(ensure, 0));
   window.Pinkie?.domWatch?.poll?.(ensure, 1500);
   ensure();

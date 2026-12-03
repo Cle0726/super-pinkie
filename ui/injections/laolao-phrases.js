@@ -118,7 +118,7 @@
     ["Open checkpoints", "打开检查点"],
     ["Open in canvas", "在画布中打开"],
     ["Copy as markdown", "复制为 Markdown"],
-    ["Copied", "已复制"],
+    ["Copied", "已复制"], ["Copied!", "已复制"],
     ["Copy failed", "复制失败"],
     ["Overview", "概览"],
     ["More", "更多"],
@@ -142,7 +142,7 @@
     ["system", "系统"],
     ["unrestricted", "无限制模式"],
     ["Cron", "定时任务"],
-    ["Usage", "使用情况"],
+    ["Usage", "使用情况"], ["Context window", "上下文窗口"], ["Latest run tokens", "本轮用量"], ["Cost by Type", "分类费用"], ["Cache read", "缓存读取"], ["Cache write", "缓存写入"], ["Provider:", "服务商："], ["Model:", "模型："],
     ["Try again", "再试一次"],
     ["Keep waiting", "继续等待"],
     ["Open command palette", "打开命令面板"],
@@ -156,7 +156,7 @@
     ["Agents", "代理"],
     ["Skills", "技能"],
     ["Skill Workshop", "技能工坊"],
-    ["Nodes", "节点"],
+    ["Nodes", "节点"], ["General", "常规"], ["Channels", "频道"], ["Debug", "调试"], ["Logs", "日志"], ["Communications", "通信"], ["Appearance", "外观"], ["Automation", "自动化"], ["Infrastructure", "基础"], ["AI & Agents", "AI 代理"],
     ["Dreaming", "梦境"],
     ["Sort sessions", "排序会话"],
     ["All sessions", "全部会话"],
@@ -280,17 +280,17 @@
     if (activity) return `${leading}碧琪请了 ${activity[1]} 位工具小帮手${trailing}`;
     const toolCount = isToolContext(element) && core.match(/^(\d+)\s*(Enabled |Live )?Tools?$/i);
     if (toolCount) return `${leading}${toolCount[1]} 位工具小帮手${trailing}`;
-    // Brand chrome only. Chat messages/code are filtered by
-    // isProtectedContent before translate() is called.
-    if (/\bOpenClaw\b/.test(core)) {
-      return `${leading}${core.replace(/\bOpenClaw\b/g,"C.le.")}${trailing}`;
+    if (element?.closest?.('.context-usage__popover')) { if (core === 'Input') return `${leading}输入${trailing}`; if (core === 'Output') return `${leading}输出${trailing}`; }
+    // Brand chrome only. Chat messages/code are filtered by isProtectedContent before translate() is called.
+    if (/\bOpenClaw\b|\bOPENCLAW_(?:DISCORD_|STATE_DIR)|\bopenclaw mcp |(?:编辑|Edit)\s*openclaw\.json|\bopenclaw-slack-router\b/i.test(core)) {
+      return `${leading}${core.replace(/(?:编辑|Edit)\s*openclaw\.json[.。]?/gi,"编辑本地高级配置文件。").replace(/\bOPENCLAW_DISCORD_/g,"CLE_DISCORD_").replace(/\bOPENCLAW_STATE_DIR\b/g,"CLE_STATE_DIR").replace(/\bopenclaw mcp /g,"cle mcp ").replace(/\bopenclaw-slack-router\b/gi,"cle-slack-router").replace(/\bOpenClaw\b/g,"C.le.")}${trailing}`;
     }
     return text;
   };
 
   const isProtectedContent = (node) => Boolean(
     node.parentElement?.closest("pre, code, textarea, input, select, [contenteditable='true'], .cm-preview, .chat-text, .chat-tool-card__detail, .chat-tool-msg-summary__names")
-  );
+  ) && !(node.parentElement?.tagName === "CODE" && node.parentElement?.closest("openclaw-mcp-page, .mcp-page") && !node.parentElement?.closest(".chat-text"));
 
   // Lit writes these chat labels through comment markers and live text nodes
   // (tool counts, tool names, sender names). Assigning textContent deletes the
