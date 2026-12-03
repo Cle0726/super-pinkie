@@ -734,11 +734,11 @@
       launchSelectionBurst(sourceOption, mode);
       closeMenu();
       rememberSession(currentSessionKey());
-      const [transition, targetSessionKey] = await Promise.all([
-        playModeTransition(mode),
-        exactTarget || resolveTargetSession(mode),
-      ]);
-      metreExit?.release(); metreExit = null;   // 目标模式的转场已经盖住，拿掉垫在下面的 Metre 谱纸
+      // 仍并发发起，但谱纸 release() 只跟转场走——会话解析是可能挂到 8s 的网关请求，拖着它才放手会让 Metre 谱纸盖住后继续吃光点击。
+      const targetSessionPromise = exactTarget || resolveTargetSession(mode);
+      const transition = await playModeTransition(mode);
+      metreExit?.release(); metreExit = null;   // 转场已盖住，立刻拿掉 Metre 谱纸
+      const targetSessionKey = await targetSessionPromise;
       const targetMode = {...mode, sessionKey: targetSessionKey};
       localStorage.setItem(storageKey, mode.id);
       sessionStorage.removeItem(skipEntrySplashKey);
