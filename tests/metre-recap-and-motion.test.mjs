@@ -354,8 +354,8 @@ test('Metre CSS 触感与动效契约：Andante 斜体衬线/脉动点/旋转三
   assert.match(SKIN_CSS, /details\.chat-controls__model\[open\] \.chat-controls__reasoning-panel \{ animation: pk-metre-panel-in 160ms cubic-bezier\(0\.22, 1, 0\.36, 1\) both; \}/);
   assert.match(SKIN_CSS, /\.chat-controls__reasoning-panel\[data-metre-tempo-level\]::before \{[^}]*pk-metre-tempo-pulse/);
   assert.match(SKIN_CSS, /\.chat-controls__reasoning-range:hover::-webkit-slider-thumb \{ --pk-thumb-f: brightness\(1\.12\); \}/);
-  // Baton / Virtuoso 细线外框、按压微缩 0.975、::before 260ms 钴蓝提示（不碰窄屏 ::after）
-  assert.match(SKIN_CSS, /\.pinkie-baton \{[^}]*border: 1px solid var\(--pk-baton-rail, var\(--metre-line\)\) !important;/);
+  // Baton / Virtuoso 细线外框（box-shadow 零位移）、按压微缩 0.975、::before 260ms 钴蓝提示（不碰窄屏 ::after）
+  assert.match(SKIN_CSS, /\.pinkie-baton \{[^}]*box-shadow: inset 0 0 0 1px var\(--pk-baton-rail, transparent\) !important;/);
   assert.match(SKIN_CSS, /\.pinkie-baton__seg:active:not\(:disabled\) \{ transform: scale\(0\.975\); \}/);
   assert.match(SKIN_CSS, /\.pinkie-baton__seg\[data-metre-cadence="1"\]::before \{[^}]*pk-metre-cadence 260ms/);
   assert.match(SKIN_CSS, /@media \(max-width: 840px\) \{[^\n]*\.pinkie-baton__seg::after \{ content: attr\(data-short\);/);
