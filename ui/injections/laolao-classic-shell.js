@@ -168,9 +168,9 @@
   const positionFooterMenu = () => {
     if (!footerMenu || !footerMenuButton || footerMenu.hidden) return;
     const rect = footerMenuButton.getBoundingClientRect();
-    const width = 190;
+    const width = 190, bottom = Math.max(8, window.innerHeight - rect.top + 8);
     footerMenu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
-    footerMenu.style.bottom = `${Math.max(8, window.innerHeight - rect.top + 8)}px`;
+    footerMenu.style.bottom = `${bottom}px`; footerMenu.style.maxHeight = `${Math.max(140, window.innerHeight - bottom - 12)}px`;
   };
 
   const actionNode = (spec) => [...document.querySelectorAll(spec.selectors)]
@@ -238,7 +238,7 @@
       const icon = page.querySelector("svg")?.cloneNode(true);
       if (icon) { icon.setAttribute("aria-hidden", "true"); row.append(icon); }
       const span = document.createElement("span");
-      span.textContent = page === home ? "概览" : label;
+      span.textContent = page === home ? "概览" : /^Workboard$/i.test(label) ? "工作板" : /^Logbook$/i.test(label) ? "日志本" : label;
       row.append(span);
       row.addEventListener("click", () => { closeFooterMenu(); page.click(); });
       rows.push(row);
@@ -277,7 +277,7 @@
         if (!renderFooterMenu()) return;
         footerMenu.hidden = false;
         footerMenuButton.setAttribute("aria-expanded", "true");
-        positionFooterMenu();
+        document.querySelectorAll(".pinkie-sidebar-tooltip").forEach((n) => n.remove()); positionFooterMenu(); footerMenu.scrollTop = 0;
       });
       host.append(footerMenuButton);
     }
@@ -407,7 +407,7 @@
   };
 
   window.addEventListener("popstate", schedule);
-  window.addEventListener("laolao:modechange", schedule);
+  window.addEventListener("laolao:modechange", () => { schedule(); setTimeout(ensureComposerBrand, 250); setTimeout(ensureComposerBrand, 900); });
   window.addEventListener("resize", positionFooterMenu);
   document.addEventListener?.("pointerdown", (event) => {
     if (footerMenu?.hidden) return;
@@ -430,7 +430,7 @@
   } else {
     window.Pinkie?.domWatch?.poll(schedule, 1200);
   }
-  window.addEventListener("pinkie:session-selected", schedule);
+  window.addEventListener("pinkie:session-selected", () => { schedule(); setTimeout(ensureComposerBrand, 250); });
   window.addEventListener("pinkie:sidebar-gateway-ready", schedule);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", schedule, { once: true });
   else schedule();
