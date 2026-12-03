@@ -282,15 +282,15 @@
     if (toolCount) return `${leading}${toolCount[1]} 位工具小帮手${trailing}`;
     if (element?.closest?.('.context-usage__popover')) { if (core === 'Input') return `${leading}输入${trailing}`; if (core === 'Output') return `${leading}输出${trailing}`; }
     // Brand chrome only. Chat messages/code are filtered by isProtectedContent before translate() is called.
-    if (/\bOpenClaw\b|\bOPENCLAW_(?:DISCORD_|STATE_DIR)|\bopenclaw mcp |(?:编辑|Edit)\s*openclaw\.json|\bopenclaw-slack-router\b/i.test(core)) {
-      return `${leading}${core.replace(/(?:编辑|Edit)\s*openclaw\.json[.。]?/gi,"编辑本地高级配置文件。").replace(/\bOPENCLAW_DISCORD_/g,"CLE_DISCORD_").replace(/\bOPENCLAW_STATE_DIR\b/g,"CLE_STATE_DIR").replace(/\bopenclaw mcp /g,"cle mcp ").replace(/\bopenclaw-slack-router\b/gi,"cle-slack-router").replace(/\bOpenClaw\b/g,"C.le.")}${trailing}`;
+    if (/\bOpenClaw\b|\bOPENCLAW_(?:DISCORD_|STATE_DIR|HANDSHAKE_TIMEOUT_MS)|\bopenclaw (?:mcp |security audit\b)|(?:编辑|Edit)\s*openclaw\.json|\b(?:openclaw-slack-router|party-openclaw|svc:openclaw)\b|\/__openclaw__\/(?:canvas|a2ui)\b|(?:^|[\s("'`])\/openclaw(?=$|[\s)"'`,.;:])/i.test(core)) {
+      return `${leading}${scrubBrand(core)}${trailing}`;
     }
     return text;
   };
-
+  const scrubBrand = (s) => s.replace(/(?:编辑|Edit)\s*openclaw\.json[.。]?/gi,"编辑本地高级配置文件。").replace(/\bOPENCLAW_DISCORD_/g,"CLE_DISCORD_").replace(/\bOPENCLAW_STATE_DIR\b/g,"CLE_STATE_DIR").replace(/\bOPENCLAW_HANDSHAKE_TIMEOUT_MS\b/g,"CLE_HANDSHAKE_TIMEOUT_MS").replace(/\bopenclaw mcp /g,"cle mcp ").replace(/\bopenclaw security audit\b/g,"cle security audit").replace(/\bopenclaw-slack-router\b/gi,"cle-slack-router").replace(/\bparty-openclaw\b/gi,"party-cle").replace(/\bsvc:openclaw\b/g,"svc:cle").replace(/\/__openclaw__\/(canvas|a2ui)\b/g,"/__cle__/$1").replace(/(^|[\s("'`])\/openclaw(?=$|[\s)"'`,.;:])/g,"$1/cle").replace(/\bOpenClaw\.(?=\s|$|[)"'`,;:])/g,"C.le.").replace(/\bOpenClaw\b/g,"C.le.");
   const isProtectedContent = (node) => Boolean(
     node.parentElement?.closest("pre, code, textarea, input, select, [contenteditable='true'], .cm-preview, .chat-text, .chat-tool-card__detail, .chat-tool-msg-summary__names")
-  ) && !(node.parentElement?.tagName === "CODE" && node.parentElement?.closest("openclaw-mcp-page, .mcp-page") && !node.parentElement?.closest(".chat-text"));
+  ) && !(node.parentElement?.tagName === "CODE" && node.parentElement?.closest("openclaw-mcp-page, .mcp-page") && !node.parentElement?.closest(".chat-text")) && !(node.parentElement?.tagName === "PRE" && node.parentElement?.closest("openclaw-debug-page") && !node.parentElement?.closest(".chat-text"));
 
   // Lit writes these chat labels through comment markers and live text nodes
   // (tool counts, tool names, sender names). Assigning textContent deletes the
@@ -440,8 +440,8 @@
     // litLabelText, so a real message containing those words is never touched.
     ownOrDescendants(scope,'input[placeholder], textarea[placeholder]').forEach(control=>{
       const value=control.getAttribute('placeholder')||'';
-      const next=localizedChromeValue(value,control)
-        .replace(/OPENCLAW_GATEWAY_TOKEN(?:\s*[（(]可选[）)])?/g,'C.le. 访问令牌（可选）')
+      const next=scrubBrand(localizedChromeValue(value,control)
+        .replace(/OPENCLAW_GATEWAY_TOKEN(?:\s*[（(]可选[）)])?/g,'C.le. 访问令牌（可选）'))
         .replace(/OpenClaw/g,'C.le.');
       if(next!==value)setLocalizedAttribute(control,'placeholder',next);
     });
@@ -449,7 +449,7 @@
       for(const name of ['title','aria-label','alt']){
         if(!element.hasAttribute(name))continue;
         const value=element.getAttribute(name)||'';
-        const next=localizedChromeValue(value,element).replace(/OpenClaw/g,'C.le.');
+        const next=scrubBrand(localizedChromeValue(value,element)).replace(/OpenClaw/g,'C.le.');
         if(next!==value)setLocalizedAttribute(element,name,next);
         // The colour-mode tooltip portal is built from tip.content outside openclaw-app, so the observer never sees it.
         const tip=name==='aria-label'&&element.matches?.('.theme-mode-toggle')&&element.closest?.('openclaw-tooltip'); if(tip&&tip.content!==element.getAttribute(name))tip.content=element.getAttribute(name);
