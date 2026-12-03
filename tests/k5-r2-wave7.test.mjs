@@ -164,13 +164,13 @@ test('R2-W7：动作条把 hasSbs 写进签名；不支持时不渲染并排按�
   });
   const flush = () => queue.splice(0).forEach((fn) => fn(0));
   flush();
-  assert.match(group.dataset.pinkieActions, /\|false$/);
+  assert.match(group.dataset.pinkieActions, /\|false\|true$/);
   assert.equal(footer.querySelector('.pinkie-msg-btn--sbs'), null, '不支持内核时不渲染并排按钮');
 
   window.Pinkie.sideBySide = {supported: () => true, active: () => false};
   window.__pinkieMessageActions.paint();
   flush();
-  assert.match(group.dataset.pinkieActions, /\|true$/);
+  assert.match(group.dataset.pinkieActions, /\|true\|true$/);
   assert.ok(footer.querySelector('.pinkie-msg-btn--sbs'), '支持内核时重新渲染并排按钮');
 });
 

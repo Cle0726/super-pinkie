@@ -332,7 +332,7 @@
     const ownId = lastEntryIn(group, history);
     const streaming = Boolean(group.querySelector('.chat-bubble.streaming'));
     const hasSbs = Boolean(window.Pinkie?.sideBySide && window.Pinkie.sideBySide.supported?.() !== false);
-    const signature = [userId, ownId, editable, busy, streaming, ratings[ownId] || '', hasSbs].join('|');
+    const signature = [userId, ownId, editable, busy, streaming, ratings[ownId] || '', window.Pinkie?.sideBySide?.supported?.() !== false, Boolean(window.Pinkie?.sideBySide)].join('|');
     const footer = group.querySelector('.chat-group-footer');
     if (!footer || group.dataset.pinkieActions === signature) return;
     group.dataset.pinkieActions = signature;
