@@ -158,7 +158,7 @@ html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar .sidebar-shel
 html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar .sidebar-footer-bar { align-items: center; gap: 4px; }
 html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar .sidebar-footer-bar > * { background: transparent !important; box-shadow: none !important; }
 html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar :is(.sidebar-brand__icon, .sidebar-footer-icon):not(#_sb) {
-  border: 0 !important; background: transparent !important; box-shadow: none !important; backdrop-filter: none !important;
+  border: 0 !important; background: transparent !important; box-shadow: none !important; -webkit-backdrop-filter: none; backdrop-filter: none !important;
   color: var(--sb-muted) !important; border-radius: 10px !important;
   transition: color .2s ease, background .2s ease, transform .25s cubic-bezier(.3, 1.5, .5, 1) !important;
 }
@@ -168,7 +168,7 @@ html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar :is(.sidebar-
 
 /* ── 收起：完全隐藏，左边缘留一条细把手 ─────────────────────────────── */
 .pinkie-sidebar-edge { display: none; }
-@media (min-width: 851px) {
+@media (min-width: 1101px) {
   html[data-laolao-classic-shell="1"]:not([data-laolao-plain-composer]):not([data-r2-off]):not([data-laolao-workspace-split="1"]):not([data-laolao-workspace-dock="1"]):not([data-laolao-browser-workspace="1"]) .shell.shell--chat { grid-template-columns: 238px minmax(0, 1fr) !important; }
   html[data-pinkie-sidebar-auto="1"][data-laolao-classic-shell="1"]:not([data-laolao-plain-composer]):not([data-r2-off]):not([data-laolao-workspace-split="1"]):not([data-laolao-workspace-dock="1"]):not([data-laolao-browser-workspace="1"]) .shell.shell--chat {
     grid-template-columns: 0 minmax(0, 1fr) !important;
@@ -226,8 +226,8 @@ html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar :is(.sidebar-
 }
 /* S4/S5/K7: the selected row and the four session states share theme tokens. */
 html .sidebar { --sb-x:12px; --sb-active:rgba(217,80,141,.10); --sb-status-waiting:#e0a030; --sb-status-error:#d9534f; --sb-status-running:#d9508d; --sb-status-contrast:#fff; }
-/* B11·S5：≤850 抽屉压在 rgba(0,0,0,.52) 遮罩上，半透明白底只剩约 rgb(174,158,165)，高亮行时间 2.97:1；抽屉打开时末层垫 --pk-solid 实底（夜间 laolao-night.css 自己的底不读这个变量）。 */
-@media (max-width: 850px) { html:not([data-laolao-plain-composer]):not([data-r2-off]) .shell--nav-drawer-open > .shell-nav .sidebar { --sb-base:var(--pk-solid); } }
+/* B11·S5：≤1100 抽屉压在 rgba(0,0,0,.52) 遮罩上，半透明白底只剩约 rgb(174,158,165)，高亮行时间 2.97:1；抽屉打开时末层垫 --pk-solid 实底（夜间 laolao-night.css 自己的底不读这个变量）。 */
+@media (max-width: 1100px) { html:not([data-laolao-plain-composer]):not([data-r2-off]) .shell--nav-drawer-open > .shell-nav .sidebar { --sb-base:var(--pk-solid); } }
 html[data-pinkie-night] .sidebar { --sb-active:rgba(255,140,190,.14); --sb-status-waiting:#f2b84b; --sb-status-error:#ff6b6b; --sb-status-running:#ff8cbe; --sb-status-contrast:#241b23; }
 html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar #laolao-session-manager .laolao-group__head { padding-inline:var(--sb-x) !important; }
 html .sidebar #laolao-session-manager .pinkie-project-heading .laolao-group__add-project:not(#_sb) { opacity:0 }
@@ -307,4 +307,4 @@ html .sidebar .sidebar-footer-bar>openclaw-tooltip:has(.sidebar-status__dot) { d
 html .sidebar.sidebar--collapsed .sidebar-new-session:not(.sidebar-new-session--worktree)::after { content:none !important }
 html:not([data-laolao-plain-composer]):not([data-r2-off]) .sidebar.sidebar--collapsed .sidebar-new-session:not(.sidebar-new-session--worktree):not(#_sb) { width:36px !important;height:36px !important;min-height:36px !important;padding:0 !important;margin:0 auto !important;justify-content:center;gap:0;border-radius:9px !important }
 html .sidebar.sidebar--collapsed .sidebar-new-session:not(.sidebar-new-session--worktree) > :not(.sidebar-new-session__icon) { display:none !important }
-/* Open immediately; keep the native closing transition. */ @media (max-width: 1024px) { html .shell.shell--nav-drawer-open > .shell-nav { transition: none; } }
+/* Open immediately; keep the native closing transition. */ @media (max-width: 1100px) { html .shell.shell--nav-drawer-open > .shell-nav { transition: none; } }
