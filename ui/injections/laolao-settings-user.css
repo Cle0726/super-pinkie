@@ -530,7 +530,7 @@ html[data-color-scheme="dark"] #laolao-user-settings .pinkie-user-settings__warn
 #laolao-user-settings .pinkie-user-settings__switch[aria-checked="true"] { background: #d9518d; border-color: #d9518d; }
 #laolao-user-settings .pinkie-user-settings__switch[aria-checked="true"] .pinkie-user-settings__switch-knob { transform: translateX(16px); }
 #laolao-user-settings .pinkie-user-settings__custom-style { display: grid; gap: 4px; margin-top: 8px; }
-#laolao-user-settings .pinkie-user-settings__custom-style[hidden] { display: none; }
+#laolao-user-settings .pinkie-user-settings__custom-style[hidden], #laolao-user-settings .pinkie-user-settings__row[hidden] { display: none; }
 #laolao-user-settings .pinkie-user-settings__textarea {
   width: 100%; box-sizing: border-box; resize: vertical; min-height: 84px; padding: 9px 11px;
   border: 1px solid var(--pinkie-settings-border); border-radius: 12px;

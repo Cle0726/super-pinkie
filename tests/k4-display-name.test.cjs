@@ -1,5 +1,5 @@
 // K4：用户看得到的内核名字是「C.le.」，不再是「CLE Kk」；关于页署名「C.le. 内核 <版本>」。
-// 用户 11-24：界面上不再出现 OpenClaw；唯一保留的是关于页「第三方许可」里的 MIT 声明（法律要求）。
+// 界面上不再出现 OpenClaw 或「第三方许可」弹窗，统一纯 C.le. 品牌。
 // 技术名字（openclaw 包名、~/.openclaw、CLE_KK_* 环境变量、cle-kk 状态目录）不在这里检查，也不许改。
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -154,33 +154,15 @@ test('K4：控制台界面文字不再出现 OpenClaw（语言包、品牌位、
   assert.match(read('ui/runtime/chat-page-DrPkxqJK.js'), /e\.assistantName\|\|`C\.le\.`/);
 });
 
-test('K4：OpenClaw 的 MIT 声明只在关于页「第三方许可」里，一字不改', () => {
+test('K4：设置关于页与引擎台移除「第三方许可」UI，界面不出现任何第三方项目名', () => {
   const js = read('ui/injections/laolao-metre-engine.js');
-  const block = /\/\/ NOTICES-BEGIN[\s\S]*?\/\/ NOTICES-END/.exec(js)[0];
-  const notices = block.slice(block.indexOf('`') + 1, block.lastIndexOf('`'));
-  // openclaw@2026.7.1-2 包里 LICENSE 的第 1–21 行。
-  const mit = ['MIT License', '', 'Copyright (c) 2026 OpenClaw Foundation', '',
-    'Permission is hereby granted, free of charge, to any person obtaining a copy',
-    'of this software and associated documentation files (the "Software"), to deal',
-    'in the Software without restriction, including without limitation the rights',
-    'to use, copy, modify, merge, publish, distribute, sublicense, and/or sell',
-    'copies of the Software, and to permit persons to whom the Software is',
-    'furnished to do so, subject to the following conditions:', '',
-    'The above copyright notice and this permission notice shall be included in all',
-    'copies or substantial portions of the Software.', '',
-    'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR',
-    'IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,',
-    'FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE',
-    'AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER',
-    'LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,',
-    'OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE', 'SOFTWARE.'].join('\n');
-  assert.ok(notices.endsWith(mit), 'OpenClaw 的 MIT 全文要原样放在第三方许可最后');
-  assert.ok(notices.includes('https://github.com/openclaw/openclaw'));
-  // 引擎文件里，第三方许可以外的地方不出现 OpenClaw；关于页署名也不出现。
-  assert.doesNotMatch(js.replace(block, ''), /OpenClaw/);
+  const css = read('ui/injections/laolao-metre-engine.css');
+  assert.doesNotMatch(js, /NOTICES-BEGIN|NOTICES-END|mountNotices|pinkie:settings-notices|第三方许可|OpenClaw|T3 Tools/);
+  assert.doesNotMatch(css, /\.pk-notices|第三方许可/);
   const settings = read('ui/injections/laolao-settings-user.js');
+  assert.doesNotMatch(settings, /pinkie-user-settings__notices|pinkie:settings-notices|第三方许可/);
   const creditLine = settings.slice(settings.indexOf('const kernelCredit'), settings.indexOf('\n', settings.indexOf('const kernelCredit')));
-  assert.doesNotMatch(creditLine.split('//')[0], /OpenClaw|MIT/, '关于页署名的文字里不写上游名字');
+  assert.doesNotMatch(creditLine.split('//')[0], /OpenClaw|MIT|T3|OpenMaus/i, '关于页署名的文字里不写任何第三方名字');
 });
 
 test('P199-A：build.sh / build-win.ps1 当年被 #54 占着延后的构建报错，现在已经改成 C.le.', () => {
