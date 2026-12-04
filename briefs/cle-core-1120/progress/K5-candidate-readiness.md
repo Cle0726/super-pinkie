@@ -350,3 +350,113 @@ python tools\cle-pkg-win\restore.py --yes
 - 未碰 `~/.openclaw`、`/Applications/超級碧琪.app`、`18789`；未运行 `env` / `printenv` / `set`，未打印任何密钥或环境变量值。
 - 命令均在 `PATH="/Users/Admin/pinkie-mac/py-shim:/Users/Admin/.nvm/versions/node/v24.20.0/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"` 下执行。
 - 唯一新增文件：`briefs/cle-core-1120/progress/K5-candidate-readiness.md`（本地 commit，**不 push**）。
+
+---
+
+## 9. 2026-12-03 增补刷新（`origin/main@daa27f721`，A8 / W14）
+
+> 本节只追加，不删改 §1–§8 的历史快照。所有事实由本工作区 `git log --first-parent origin/main`、`git show origin/main:<file>`、`gh pr view`、`gh api` 实查（2026-12-03 PST）。**本节未发版、未打 tag、未推用户更新、未改可见性、未跑打包。**
+
+### 9.1 候选基线
+
+- **完整 SHA：`daa27f72177d0522237005a6fce48c874f7538d4`**（`Merge`/`#834` 合入提交，`git rev-parse origin/main`）。
+- `core-manifest.json`（`git show origin/main:core-manifest.json` 实读）**仍是 c.5**：`default=cle`、`cle.version=2026.7.1-2-c.5`、`sha256=5b628a1604e870202e01b3e3383ad976c0c5b39afe40656bfaf584b42f1f9b79`、`openclaw.version=2026.7.1-2`、`node=24.20.0`。
+  → **`main` 上的默认内核还没升到 c.6 / 2027.1.1**；那一步在 `#837`（OPEN，未合）。
+- `main` 最新 CI（run [`47155521675`](https://github.com/Cle0726/super-pinkie/actions/runs/47155521675)，`daa27f721`）：`macos-check` 已 success，`C.le. 内核` / `portable-checks` / `windows-checks` 核对时仍 `in_progress`。**不把 in_progress 写成通过**；最近一次完整五绿仍是前序 run。
+
+### 9.2 自 §8（`09fec902`）以来新合入的 PR 链
+
+`git log --first-parent origin/main` 实测（自旧到新，均已 `gh pr view --json mergedAt` 核对 `MERGED`）：
+
+| PR | 合入提交 | 内容 |
+|---|---|---|
+| [`#819`](https://github.com/Cle0726/super-pinkie/pull/819) | `0acf61f2f` | Mac Wave 7：高级设置与用量浮层词条、c.5 不支持时隐藏并排再答、夜间转场对比度 |
+| [`#818`](https://github.com/Cle0726/super-pinkie/pull/818) | `1b047687f` | Mac Wave 8：tooltip 内双复制键、Metre 引擎行高、项目工作台图标 |
+| [`#820`](https://github.com/Cle0726/super-pinkie/pull/820) | `e212833ea` | K5 进度文档同步 |
+| [`#821`](https://github.com/Cle0726/super-pinkie/pull/821) | `fbfe8d00c` | Mac Wave 9：高级设置余下 5 个英文 Tab 汉化、1440 屏 Logs 孤立折行 |
+| [`#789`](https://github.com/Cle0726/super-pinkie/pull/789) | `7ec1cc420` | K7-2f 技能安装预览带出仓库 MCP + K7-2g 先校验后写盘 |
+| [`#825`](https://github.com/Cle0726/super-pinkie/pull/825) | `095df335a` | **A2a**：`build-win.ps1` 写 core 元数据 + `cle_pkg.py` 优先校验 `core=cle` |
+| [`#822`](https://github.com/Cle0726/super-pinkie/pull/822) | `c0d8d59de` | 移除 09-about 提示、纯 C.le. 品牌、设置与 Metre P1 |
+| [`#793`](https://github.com/Cle0726/super-pinkie/pull/793) | `f9abda324` | 走查修复：Metre 切唠嗑退场释放时序、陈旧插件目录 EPERM 容错 |
+| [`#823`](https://github.com/Cle0726/super-pinkie/pull/823) | `e3dcbbf31` | C6 QA P1/P2 修复 |
+| [`#826`](https://github.com/Cle0726/super-pinkie/pull/826) | `d9f8b9f71` | **A3d + A3e**：M5-5 Windows Edge 独立复跑 + M3-4 真实页像素 |
+| [`#792`](https://github.com/Cle0726/super-pinkie/pull/792) | `a2c03d311` | K7-1g 同名技能 `duplicateOf` / 同批重名报错 |
+| [`#824`](https://github.com/Cle0726/super-pinkie/pull/824) | `9483bf6da` | Metre 顶部月回顾细条 + 控制栏速度记号动效 |
+| [`#827`](https://github.com/Cle0726/super-pinkie/pull/827) | `fad80ea90` | **A3b + A3c**：K2-5 Windows 冒烟 + M4-4 Windows 打包冒烟 |
+| [`#791`](https://github.com/Cle0726/super-pinkie/pull/791) | `5131bcab9` | **A2b**：K5-1 Windows 隔离升级/回退实测（c.5） |
+| [`#829`](https://github.com/Cle0726/super-pinkie/pull/829) | `852d719b8` | W7：修 K7 缺陷 A（根+子目录技能路径翻倍）+ 缺陷 B（`installConfirm` 半装/临时目录残留） |
+| [`#828`](https://github.com/Cle0726/super-pinkie/pull/828) | `1b30608a6` | **A7**：K8 Windows 实机核验 |
+| [`#830`](https://github.com/Cle0726/super-pinkie/pull/830) | `1d1c8d01d` | **A5**：K6 resume 迁移前 Windows 行为基线 |
+| [`#831`](https://github.com/Cle0726/super-pinkie/pull/831) | `d00060703` | **A6a + A6b**：K7 复跑 5 个真实技能仓库 + `#789` MCP 预览确认 |
+| [`#834`](https://github.com/Cle0726/super-pinkie/pull/834) | `daa27f721` | 修 Metre 汉堡点击反例的 CI flake（改为等窄屏收拢与顶部回流，不加弱断言） |
+
+### 9.3 Windows 包身份缺口：**已闭环**
+
+§2.2 与 §6 第 7 条记录的缺口（`build-win.ps1` 不写 core 三字段、`cle_pkg.py` 不认 core）随 `#791` 合入 `main@5131bcab` 解决。`git show origin/main` 实查：
+
+- `build-win.ps1:393`：`$buildInfo = [ordered]@{ guard; channel; version; commit; core = $coreInfo.core; coreVersion = $coreInfo.version; coreSha256 = $coreInfo.sha256 }` —— 三字段已在。
+- `tools/cle-pkg-win/cle_pkg.py:341-350`：`"""有 core 时优先核对 core；老包没有 core 时才核对 channel。"""`、`field = "core" if "core" in info else "channel"` —— 已认 core。
+
+→ **B1-① 满足。** 但 B1-② 仍需「用带 core 三字段的 c.5 包重跑一次隔离升级/回退」作最终确认（`#791` 自己的证据用的是 `229664f8` 头、由完整成功 CI 打出的包）。
+
+### 9.4 `Cle0726/cle-core` 最新发布（`gh api repos/Cle0726/cle-core/releases?per_page=5` 实查）
+
+| tag | 发布时间 | 目标提交 | tgz sha256 | 说明 |
+|---|---|---|---|---|
+| **`cle-core-v2027.1.1`** | `2026-12-03T16:52:32Z` | `2ad29481f37dd2f8364334a9f85ece0c9a564e35` | `d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b` | 新版号系列；发布说明写明三平台编译与上游基线测试通过 |
+| `cle-core-v2026.7.1-2-c.6` | `2026-12-03T12:19:47Z` | `3c920401fed2ae3629e4aef05cf16ad74967524a` | `b45f6e596ee9a3a4b62df6a51790a70c416179de4659be4650d80a4540fd73ea` | 基于 OpenClaw `v2026.7.1-2`，提交 `0790d9f5` |
+| `cle-core-v2026.7.1-2-c.5` | `2026-12-02T01:07:48Z` | `5d2115a0…` | `5b628a1604e870202e01b3e3383ad976c0c5b39afe40656bfaf584b42f1f9b79` | **`main` 当前清单仍指向这一个** |
+
+- 仓库可见性：**`private: true` / `visibility: PRIVATE`**（`gh api repos/Cle0726/cle-core` 实查）——K1-1★ 保持闭环。
+- **三个版本都已发布，但 `super-pinkie` 的 `core-manifest.json` 只有 c.5**；升到 c.6 或 2027.1.1 需要单独改清单 + 按 §4.2 重跑 K2-2/K2-4/K2-6/K5-1 双端与 K3 同步表核对。当前这件事挂在 `#837`（OPEN，未合）。
+
+### 9.5 仍在途的 PR（`gh pr list --state open` 实查）
+
+| PR | 状态 | head | 内容 |
+|---|---|---|---|
+| [`#837`](https://github.com/Cle0726/super-pinkie/pull/837) | **OPEN**，MERGEABLE | `9115cf91f` | 把默认内核从 c.5 升到 `cle-core-v2027.1.1`（改 `core-manifest.json`） |
+| [`#836`](https://github.com/Cle0726/super-pinkie/pull/836) | **OPEN**，MERGEABLE | `5b1b3120a` | **A6c**：Windows Edge 技能安装与连接器界面实测（纯文档，kreview 已可合） |
+| [`#835`](https://github.com/Cle0726/super-pinkie/pull/835) | **OPEN**，MERGEABLE | `f11099909` | Metre 总谱重绘销毁已打开声部输入框的竞态（消除 CI flake） |
+| [`#833`](https://github.com/Cle0726/super-pinkie/pull/833) | **OPEN**，MERGEABLE | `0d9f5861b` | **M2** Windows `apply-theme.ps1` 真机隔离实跑（纯文档） |
+| [`#794`](https://github.com/Cle0726/super-pinkie/pull/794) | **OPEN**，MERGEABLE | `64300d9f6` | 走查修复第三轮：模型名版本号、用量页内部名、技能页代理下拉 |
+| `#763` / `#419` / `#361` / `#80` / `#60` / `#58` / `#57` | 长期 OPEN / DRAFT | — | 与本次候选版无关的旧分支（`#763` 服务端 4xx 排空、其余 CI/安装/审计类草稿） |
+
+### 9.6 K5-2 Windows 本机自走查：进行中
+
+协调者 2026-12-03 08:33 PST 在 `watch.todo` 记录：「PR #791 … 已合入 main（5131bcab）… 协调者开始执行 K5-2 真机安装（main@9483bf6d）与全页自走查（期间 18789 正式 App 会被协调者安装并启动，后续隔离任务照常隔开 18789 即可）」。
+
+→ **K5-2 正在协调者本机 Windows 上进行，尚未有结论。** 本节不预设它通过；B2-① 仍为未满足。
+
+### 9.7 阻断项状态更新（对照 §7）
+
+| 条件 | §7 原状态 | 2026-12-03 实查 |
+|---|---|---|
+| B1-① K5-1 Windows `#791` 合入 | ❌ | ✅ **已满足**（`main@5131bcab`，代码已验） |
+| B1-② 用带 core 三字段的 c.5 包重跑隔离升/回退 | ❌ | ⚠️ **待最终确认**（`#791` 自带证据已用合规包，但需以当前 main 重打复核） |
+| B1-③ cle-core 可见性拍板 | ✅ | ✅ 仍私有 |
+| B1-④ 用户指定试用对象 | ✅ | ✅ 对象 = 用户本机 Windows 装包体验 |
+| B2-② Windows 补齐 M3-4 / M4-4 / M5-5 / K2-5 | ❌ | ✅ **四项均已合入**：`#826`（A3d/A3e）、`#827`（A3b/A3c） |
+| B2-③ 发版前门禁全绿 | ⚠️ | ⚠️ `daa27f721` 的 CI 核对时 `in_progress`；不写成通过 |
+| B2-④ 用户书面批准正式切换与发布 | ❌ | ❌ **仍待用户** |
+
+**结论（不变）**：**仍未发版、未打 tag、未推用户更新、未改仓库可见性。** K5-2 的 Windows 自走查进行中；K5-3 正式切换仍只差用户点头与门禁收口。
+
+### 9.8 一页话（给用户）
+
+内核这边今天补掉了一大块：Windows 打包现在会把 `core/coreVersion/coreSha256` 写进 `build-info.json`，安装器也优先认 `core=cle` 了（`#791`/`#825`），所以「Windows 包身份」不再是缺口。统一验收留给 Windows 的四项（K2-5 冒烟、M4-4 打包冒烟、M5-5 Edge、M3-4 真实页像素）都已经实测合入（`#826`/`#827`）；K6 resume、K7 五个真实技能仓库、K8 Windows 核验也都补完了（`#828`/`#830`/`#831`），K7 的两个真缺陷（路径翻倍、半装残留）也修了（`#829`）。`cle-core` 侧今天发了 `c.6` 和 `2027.1.1` 两个新版本，但碧琪的清单还停在 `c.5`——要不要升级是 `#837` 在等的决定。**目前没有任何正式版、tag 或用户更新被推出去。** 还差两件事需要你：一是 K5-2 的 Windows 装包体验（协调者正在本机走查），二是正式切换和发版需要你明确点头。
+
+---
+
+## 9.9 追加更正（2026-12-03 19:0xZ：#837 已合入，默认内核升到 2027.1.1）
+
+> 本节更正 §9.1 / §9.4 / §9.5 / §9.7 中「清单仍指 c.5、升级挂在 #837（OPEN）」的历史快照。**§9 原文保留不动**，以本节为最新事实。
+
+- [`#837`](https://github.com/Cle0726/super-pinkie/pull/837) 已于 **2026-12-03T17:29:35Z 合入 main**，merge commit **`eed11160dd88765c4e1e7d227e83a885d590a8f2`**。
+- `git show origin/main:core-manifest.json` **实读**（`origin/main@4ab63b951`）：
+  - `cle.version = 2027.1.1`，`tag = cle-core-v2027.1.1`，`asset = cle-core-v2027.1.1.tgz`
+  - `cle.sha256 = d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b`
+  - `default = cle`、`openclaw.version = 2026.7.1-2`、`node = 24.20.0`（后三项未变）
+- 即：**默认内核已从 c.5 升到 `cle-core-v2027.1.1`**；c.5 与 c.6 仍作为历史 release 存在。
+- 按 §4.2 的「内核升级 → K2-2 / K2-4 / K2-6 / K5-1 双端全量重测、K3 补丁同步表重核、Windows 包身份重取」口径，**升版后这些证据需要按新 tgz 重跑**；本节只记录事实，不宣称重测已完成。
+- `main` 最新提交 `4ab63b951`（另含 #839 控制栏留白）的 CI 尚未核对，**不写成通过**。
+- **口径不变**：仍未发版、未打 tag、未推用户更新、未改仓库可见性；K5-2 Windows 自走查仍待协调者结论。
