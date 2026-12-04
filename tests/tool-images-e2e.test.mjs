@@ -7,7 +7,6 @@ import http from 'node:http';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {ToolTraceStore, serveToolImage} from '../services/mode-architecture/tool-trace.mjs';
-import {pinkieSplitTimelineMessage} from '../patch/apply-chat-timeline.mjs';
 import {waitFirstFrame} from './helpers/browser-first-frame.mjs';
 
 const require = createRequire(import.meta.url);
@@ -49,10 +48,10 @@ test(`read-image trace displays the correct image, survives restart, and stays s
     {type: 'toolCall', id: 'read-b', name: 'read', arguments: {path: imageB}},
   ]};
   const key = `msg:assistant:${timestamp}:1`;
-  const rows = pinkieSplitTimelineMessage({key, message}, () => [
-    {callId: 'read-a', name: 'read', args: {path: imageA}},
-    {callId: 'read-b', name: 'read', args: {path: imageB}},
-  ]).filter(row => row.role === 'tool');
+  // K5-5: timeline row key format emitted by cle-core's chat timeline builder (`${key}:timeline:tool:${partIndex}`).
+  const rows = message.content
+    .map((part, index) => (part?.type === 'toolCall' ? {role: 'tool', key: `${key}:timeline:tool:${index}`} : null))
+    .filter(Boolean);
   const fixture = {message, sessionKey, rows: rows.map(row => row.key)};
   const html = `<!doctype html><meta charset="utf-8">
     <link rel="stylesheet" href="/laolao-theme.css"><link rel="stylesheet" href="/laolao-tool-rows.css"><link rel="stylesheet" href="/laolao-tool-images.css">

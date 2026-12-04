@@ -64,15 +64,7 @@ test('chat clearance follows the real composer and run status height', () => {
   assert.match(css, /@media \(max-height: 640px\)/);
 });
 
-test('Metre process card title carries no Pinkie name; other modes keep theirs', () => {
-  const fs = require('node:fs');
-  for (const file of ['patch/apply-chat-timeline.mjs', 'ui/runtime/chat-page-DrPkxqJK.js']) {
-    const src = fs.readFileSync(require('node:path').join(__dirname, '..', file), 'utf8');
-    assert.match(src, /const metreSession = \/\^agent:metre:\/\.test\(routedSession\);/, file);
-    assert.match(src, /live \? \(metreSession \? '正在处理' : '碧琪正在干活'\)/, file);
-    assert.match(src, /metreSession \? '工作过程' : '碧琪的工作过程'/, file);
-  }
-});
+// K5-5: patch/apply-chat-timeline.mjs and ui/runtime/ migrated into cle-core source.
 
 // 11-16 夜（用户截图）：碧琪素材没改干净、思考滑块太简陋、按键涂层不对、悬停重复介绍、总控台要有自己的话
 test('Metre third real-app pass: no pink dialog / toast / tooltip, flat mode card, tempo slider, no repeat tooltips, the console speaks in score terms', () => {

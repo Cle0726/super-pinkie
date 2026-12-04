@@ -182,17 +182,11 @@ test('看图器还没加载时不拦，原生行为照旧', () => {
   assert.ok(!e.fire('keydown', e.img, {key: 'Enter'}).prevented);
 });
 
-test('改前缺口：laolao-image-viewer.js 的选择器不含输入框缩略图，原生模板里缩略图 img 没有点击处理', () => {
+test('改前缺口：laolao-image-viewer.js 的选择器不含输入框缩略图（K5-5 后原生模板随 cle-core 分发）', () => {
   const viewer = read('ui/injections/laolao-image-viewer.js');
   const sel = /closest\?\.\("([^"]+)"\)/.exec(viewer)?.[1] || '';
   assert.ok(sel.includes('.chat-message-image'), sel);
   assert.ok(!/chat-attachment/.test(sel), '看图器本身不管输入框缩略图：' + sel);
-  const page = fs.readdirSync(path.join(root, 'ui/runtime')).find((f) => /^chat-page-.*\.js$/.test(f));
-  const src = read('ui/runtime/' + page);
-  const at = src.indexOf('<div class="chat-attachments-preview">');
-  assert.ok(at > 0, '原生输入框附件条还在');
-  const tpl = src.slice(at, at + 800);
-  assert.match(tpl, /<img src=\$\{wu\(t\)\} alt="Attachment preview" \/>/, '原生缩略图结构没变（变了就要重看本文件的选择器），img 上没有 @click');
 });
 
 test('接线：头片段在 suggest 后面加载、登记在 metre 区域、例外增量各 1 行；不加样式、定时器、观察器和 window.__ 赋值', () => {
