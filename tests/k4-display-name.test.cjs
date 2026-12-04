@@ -16,7 +16,6 @@ const USER_VISIBLE = [
   'app/windows_bridge.py',
   'desktop/macos/pinkie/Sources/MaterialPreview.swift',
   'desktop/macos/THIRD_PARTY_NOTICES.md',
-  'desktop/windows/mac-runtime/openclaw/dist/control-ui/sw.js',
   'ui/injections/laolao-phrases.js',
   'ui/injections/laolao-settings-user.js',
   'ui/party/party.js',
@@ -91,8 +90,6 @@ test('K4：界面把上游名字和旧名字都换成 C.le.，并仍认得旧名
   assert.match(phrases, /document\.title=document\.title\.replace\(\/OpenClaw\/g,'C\.le\.'\)/);
   // 「问问 …」按钮：上游写 OpenClaw，旧版写 CLE Kk，新版写 C.le.，都要识别成碧琪的入口。
   assert.equal(phrases.split('(?:OpenClaw|CLE\\s*Kk|C\\.le\\.)').length - 1, 2);
-  const sw = read('desktop/windows/mac-runtime/openclaw/dist/control-ui/sw.js');
-  assert.match(sw, /title: "C\.le\."/);
   assert.match(read('ui/party/party.js'), /openclaw:'C\.le\.'/);
 });
 
@@ -123,35 +120,9 @@ test('K4：技术名字不带点', () => {
   assert.match(read('services/party/server.py'), /'openclaw': 'C\.le\.'/);
 });
 
-// 控制台原生分块：碧琪共用的 ui/runtime 里，用户看得到的文字不再有 OpenClaw（patch/apply-brand-text.mjs 烤进去的）。
-// 留下的只有给模型看的内部提示（后端按原文识别）和技术名字。
-const RUNTIME_ALLOWED = [
-  /^OpenClaw runtime context \(internal\):$/, /^OpenClaw runtime context for the immediately preceding user message\.$/, /^OpenClaw runtime event\.$/,
-  /^Internal OpenClaw voice control result\.$/, /^Speak this exact OpenClaw status to the voice call/, /^Tell the person briefly that you are checking, then wait for the final OpenClaw result/,
-];
-test('K4：控制台界面文字不再出现 OpenClaw（语言包、品牌位、提示、斜杠命令、错误提示）', () => {
-  const dir = path.join(root, 'ui/runtime');
-  const literal = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
-  const left = [];
-  const files = fs.readdirSync(dir).filter((n) => n.endsWith('.js'));
-  for (const name of files) {
-    const text = read('ui/runtime/' + name);
-    for (const m of text.matchAll(literal)) {
-      const s = m[0].slice(1, -1);
-      if (!/(?<![A-Za-z0-9_$])OpenClaw(?![A-Za-z0-9_$])/.test(s)) continue;
-      if (RUNTIME_ALLOWED.some((re) => re.test(s))) continue;
-      left.push(name + ': ' + s.replace(/\s+/g, ' ').trim().slice(0, 100));
-    }
-  }
-  assert.deepEqual(left, [], '用户看得到的 OpenClaw：\n' + left.join('\n'));
-  // 21 个语言包都在（含简体、繁体中文和英文），否则安装时会落回上游原样的那一份。
-  for (const locale of ['i18n', 'zh-CN', 'zh-TW', 'ja-JP', 'de', 'nl']) assert.ok(files.some((n) => n.startsWith(locale + '-')), locale);
-  assert.equal(files.filter((n) => /^(?:i18n|ar|de|es|fa|fr|hi|id|it|ja-JP|ko|nl|pl|pt-BR|ru|th|tr|uk|vi|zh-CN|zh-TW)-/.test(n)).length, 21);
-  const index = read('ui/runtime/index-Bvtt7vVx.js');
-  assert.match(index, /<span class="topbar-brand__title">C\.le\.<\/span>/);
-  assert.match(index, /<div class="login-gate__title">C\.le\.<\/div>/);
-  assert.match(read('ui/runtime/zh-CN-CDJc7cUL.js'), /`C\.le\. 移动版`/);
-  assert.match(read('ui/runtime/chat-page-DrPkxqJK.js'), /e\.assistantName\|\|`C\.le\.`/);
+// K5-5: ui/runtime/ 与 patch/apply-brand-text.mjs 已迁入 cle-core 源码，仓库不再保留上游构建分块。
+test('K4：仓库已清理 ui/runtime 历史分块，品牌文案由 cle-core 源码与 laolao-phrases 维护', () => {
+  assert.equal(fs.existsSync(path.join(root, 'ui/runtime')), false);
 });
 
 test('K4：设置关于页与引擎台移除「第三方许可」UI，界面不出现任何第三方项目名', () => {

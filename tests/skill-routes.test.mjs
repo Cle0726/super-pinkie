@@ -200,15 +200,10 @@ test('the plugin prompt carries routed skills, the while-waiting list and still-
   assert.doesNotMatch(free, /【这件活先用这些现成的技能】|【这件活放后台等的时候】/);
 });
 
-test('the Windows build layout (repo services + Mac snapshot overlay) routes too', async t => {
+test('the Windows build layout (repo services) routes too', async t => {
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-winstage-'));
   t.after(() => fs.rmSync(stage, {recursive: true, force: true}));
   fs.cpSync(path.join(ROOT, 'services/mode-architecture'), path.join(stage, 'mode-architecture'), {recursive: true});
-  const snapshot = path.join(ROOT, 'desktop/windows/mac-runtime');
-  for (const line of fs.readFileSync(path.join(snapshot, 'SHA256SUMS'), 'utf8').split('\n')) {
-    const rel = line.split('  ')[1]?.trim();
-    if (rel?.startsWith('services/mode-architecture/')) fs.copyFileSync(path.join(snapshot, rel), path.join(stage, rel.slice('services/'.length)));
-  }
   const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-winstage-ws-'));
   t.after(() => fs.rmSync(ws, {recursive: true, force: true}));
   fs.mkdirSync(path.join(ws, 'persona'), {recursive: true});
