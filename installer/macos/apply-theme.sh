@@ -518,27 +518,29 @@ if [[ -n "$OPENCLAW_ROOT" ]]; then
     fi
     OPENCLAW_ROOT="$OPENCLAW_ROOT" "$PYTHON_BIN" "$REPO_ROOT/services/party/usage.py"
   fi
-  CONTEXT_NODE="$(command -v node 2>/dev/null || true)"
-  if [[ -z "$CONTEXT_NODE" && -x "$OPENCLAW_ROOT/../../../bin/node" ]]; then
-    CONTEXT_NODE="$OPENCLAW_ROOT/../../../bin/node"
-  fi
-  if [[ -z "$CONTEXT_NODE" ]]; then
-    echo "error: Node is required for model-aware context protection" >&2
-    exit 1
-  fi
-  if [[ "$BUNDLE_BUILD_ONLY" != "1" ]]; then
-    "$PYTHON_BIN" "$REPO_ROOT/services/context/setup.py"
-    # Update the live extensions too. A hotfix that changes only the App's
-    # bundled source would otherwise leave the current gateway on stale
-    # watchdog and project-tool logic until a later cold launch.
-    "$PYTHON_BIN" "$REPO_ROOT/services/project-scope/setup.py"
-    "$PYTHON_BIN" "$REPO_ROOT/services/mode-architecture/setup.py"
-    "$PYTHON_BIN" "$REPO_ROOT/services/first-person-renderer/setup.py"
-  fi
-  # 首轮即向模型公开已配对节点的完整 Computer Use v2 动作；否则
-  # list_apps / accessibility / bring_to_front 会被旧版 v1 参数表隐藏。
-  if ! run_runtime_patch "$REPO_ROOT/patch/apply-computer-v2.mjs"; then
-    echo "warning: Computer Use v2 patch skipped because this runtime has no matching chunk" >&2
+  if [[ -f "$REPO_ROOT/patch/apply-computer-v2.mjs" ]]; then
+    CONTEXT_NODE="$(command -v node 2>/dev/null || true)"
+    if [[ -z "$CONTEXT_NODE" && -x "$OPENCLAW_ROOT/../../../bin/node" ]]; then
+      CONTEXT_NODE="$OPENCLAW_ROOT/../../../bin/node"
+    fi
+    if [[ -z "$CONTEXT_NODE" ]]; then
+      echo "error: Node is required for model-aware context protection" >&2
+      exit 1
+    fi
+    if [[ "$BUNDLE_BUILD_ONLY" != "1" ]]; then
+      "$PYTHON_BIN" "$REPO_ROOT/services/context/setup.py"
+      # Update the live extensions too. A hotfix that changes only the App's
+      # bundled source would otherwise leave the current gateway on stale
+      # watchdog and project-tool logic until a later cold launch.
+      "$PYTHON_BIN" "$REPO_ROOT/services/project-scope/setup.py"
+      "$PYTHON_BIN" "$REPO_ROOT/services/mode-architecture/setup.py"
+      "$PYTHON_BIN" "$REPO_ROOT/services/first-person-renderer/setup.py"
+    fi
+    # 首轮即向模型公开已配对节点的完整 Computer Use v2 动作；否则
+    # list_apps / accessibility / bring_to_front 会被旧版 v1 参数表隐藏。
+    if ! run_runtime_patch "$REPO_ROOT/patch/apply-computer-v2.mjs"; then
+      echo "warning: Computer Use v2 patch skipped because this runtime has no matching chunk" >&2
+    fi
   fi
   # Runtime patches can regenerate the entrypoint. The FINAL skin must always
   # come from the shared source, after every patch, just like Windows overlays.
