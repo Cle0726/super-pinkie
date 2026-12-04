@@ -267,7 +267,7 @@ export function ensureUpstreamOpenClaw(version = readRuntimeOpenClawVersion()) {
 // rebuild; a missing input could serve a stale bundle, so whole tool folders are
 // hashed. Python bytecode is derived from the sources and is skipped, otherwise
 // the first run's __pycache__ would change the key for the next one.
-const INSTALL_INPUT_DIRS = ['ui/assets', 'ui/injections', 'ui/runtime', 'tools/ui-parity', 'tools/assets'];
+const INSTALL_INPUT_DIRS = ['ui/assets', 'ui/injections', 'tools/ui-parity', 'tools/assets'];
 const INSTALL_INPUT_FILES = ['ui/parity-policy.json', 'ui/control-ui.index.html', 'tests/visual/lib/real-harness.mjs'];
 const INSTALL_CACHE_MAX_IDLE_MS = 24 * 60 * 60 * 1000;
 const INSTALL_STAGE_MAX_AGE_MS = 2 * 60 * 60 * 1000;
