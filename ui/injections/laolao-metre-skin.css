@@ -1652,8 +1652,8 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) #pk-run .pk-run__bo
   backdrop-filter: none !important;
 }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not([data-laolao-startup-home="1"]) .chat-thread {
-  padding-bottom: var(--metre-run-space, 190px) !important;
-  scroll-padding-bottom: var(--metre-run-space, 190px) !important;
+  padding-bottom: calc(var(--metre-run-space, 190px) + 40px) !important; /* W13（K5-2 真机）：--metre-run-space 没算输入框上方的「N 个声部在奏 / + N」悬浮带（laolao-crew.js，30px+2px），滚到底时最后一条「C.le. 完成 XX秒」被压住；多留 40px。 */
+  scroll-padding-bottom: calc(var(--metre-run-space, 190px) + 40px) !important;
 }
 
 /* ---------- 思考记录：墨色正文 + 中性标签 + 钴蓝当前状态，不沿用粉色 shimmer ---------- */
