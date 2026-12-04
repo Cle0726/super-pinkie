@@ -3291,7 +3291,6 @@
     }
   },
   "longFiles": {
-    "patch/apply-chat-timeline.mjs": 1978,
     "services/mode-architecture/learning.mjs": 2495,
     "services/mode-architecture/session-lineage.mjs": 1894,
     "tests/mode-architecture.test.mjs": 3294,
@@ -3570,7 +3569,7 @@
     ],
     "total": 4
   },
-  "patchApplyFiles": 34,
+  "patchApplyFiles": 1,
   "tests": {
     "browserFilePaths": [
       "tests/learning-desk.test.mjs",
