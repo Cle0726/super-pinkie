@@ -59,7 +59,7 @@ test('ask card and tray use visual viewport bounds instead of forced offscreen s
 test('chat clearance follows the real composer and run status height', () => {
   assert.match(run, /--metre-run-space/);
   assert.match(run, /window\.innerHeight - rect\.top \+ \(bar\.hidden \? 28 : 78\)/);
-  assert.match(css, /padding-bottom: var\(--metre-run-space, 190px\)/);
+  assert.match(css, /padding-bottom: calc\(var\(--metre-run-space, 190px\) \+ 40px\)/, 'W13: leave room for the floating crew pill above the composer');
   assert.match(css, /@media \(max-width: 720px\)/);
   assert.match(css, /@media \(max-height: 640px\)/);
 });
