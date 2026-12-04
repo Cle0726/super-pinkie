@@ -17,6 +17,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import zlib from 'node:zlib';
 import {playwright} from '../../../tools/study-desk/harness.mjs';
 import {FROZEN_TIME_MS, THEMES, VIEWPORT, VISUAL_SCENES} from './harness.mjs';
+import {ensureCleCoreControlUi, resolveCleCoreTarball} from './cle-core-source.mjs';
 import {noteRequestFailure} from './socket-diag.mjs';
 
 export {FROZEN_TIME_MS, THEMES, VIEWPORT, VISUAL_SCENES};
@@ -207,19 +208,24 @@ function runNpm(args, {cwd, env}) {
   });
 }
 
-function isValidUpstreamOpenClaw(dir, expectedVersion) {
+function isValidUpstreamOpenClaw(dir, expectedVersion = null) {
   try {
     const pkgPath = path.join(dir, 'package.json');
     const indexPath = path.join(dir, 'dist', 'control-ui', 'index.html');
     if (!fs.existsSync(pkgPath) || !fs.existsSync(indexPath)) return false;
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
-    return pkg?.name === 'openclaw' && pkg?.version === expectedVersion;
+    return pkg?.name === 'openclaw' && (expectedVersion ? pkg?.version === expectedVersion : Boolean(pkg?.version));
   } catch {
     return false;
   }
 }
 
 export function ensureUpstreamOpenClaw(version = readRuntimeOpenClawVersion()) {
+  const cleTarball = resolveCleCoreTarball();
+  if (cleTarball) {
+    return ensureCleCoreControlUi(cleTarball, {extractNpmTarball, isValidControlUi: isValidUpstreamOpenClaw});
+  }
+
   const cacheRoot = process.env.PINKIE_REAL_OPENCLAW_CACHE
     || path.join(os.tmpdir(), 'pinkie-real-ui-cache', `openclaw-${version}`);
   if (isValidUpstreamOpenClaw(cacheRoot, version)) {
@@ -267,7 +273,7 @@ export function ensureUpstreamOpenClaw(version = readRuntimeOpenClawVersion()) {
 // rebuild; a missing input could serve a stale bundle, so whole tool folders are
 // hashed. Python bytecode is derived from the sources and is skipped, otherwise
 // the first run's __pycache__ would change the key for the next one.
-const INSTALL_INPUT_DIRS = ['ui/assets', 'ui/injections', 'ui/runtime', 'tools/ui-parity', 'tools/assets'];
+const INSTALL_INPUT_DIRS = ['ui/assets', 'ui/injections', 'tools/ui-parity', 'tools/assets'];
 const INSTALL_INPUT_FILES = ['ui/parity-policy.json', 'ui/control-ui.index.html', 'tests/visual/lib/real-harness.mjs'];
 const INSTALL_CACHE_MAX_IDLE_MS = 24 * 60 * 60 * 1000;
 const INSTALL_STAGE_MAX_AGE_MS = 2 * 60 * 60 * 1000;
@@ -275,7 +281,8 @@ const INSTALL_COMPLETE_MARK = '.pinkie-install-complete';
 
 export function realUiInstallKey(repoRoot = REPO_ROOT, version = readRuntimeOpenClawVersion(repoRoot)) {
   const hash = crypto.createHash('sha256');
-  hash.update(`openclaw@${version}\0`);
+  const cleTarball = resolveCleCoreTarball();
+  hash.update(cleTarball ? `cle-core@${cleTarball.sha}\0` : `openclaw@${version}\0`);
   const add = (abs, rel) => {
     const data = fs.readFileSync(abs);
     hash.update(`${rel}\0${data.length}\0`);

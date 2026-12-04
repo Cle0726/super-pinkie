@@ -1,17 +1,26 @@
-// K3-2 (PLAN.md 五、K3): patch/apply-all.mjs's loadMigratedPatches/decidePatchAction.
-// Pure functions only -- no real pristine copy, no rsync, no patch execution.
+// K3-2 (PLAN.md 五、K3): tools/cle/patch-sync-table.mjs 的 parsePinkiePatches/decideSkipAction
+// （apply-all.mjs 的 loadMigratedPatches/decidePatchAction 已随 34 个迁移补丁一起删除，K5-5 起
+// 由 patch-sync-table.mjs 的同款逻辑统一承担，装机脚本的 --check-skip 就是走这两个函数）。
+// 纯函数测试：没有真实 pristine copy、没有 rsync、没有补丁执行。
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {decidePatchAction, loadMigratedPatches} from '../patch/apply-all.mjs';
+import {decideSkipAction, parsePinkiePatches} from '../tools/cle/patch-sync-table.mjs';
 
 const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
 const tmp = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 
 const ALPHA_BODY = 'console.log("alpha");\n';
+
+// 和 installer 里 run_runtime_patch / Invoke-RuntimePatch 读取 manifest 的方式一致：
+// 根目录没有 pinkie-patches.json 时返回 null，而不是空清单。
+function loadMigratedPatches(root) {
+  const manifestPath = path.join(root, 'pinkie-patches.json');
+  return fs.existsSync(manifestPath) ? parsePinkiePatches(fs.readFileSync(manifestPath, 'utf8'), manifestPath) : null;
+}
 
 function makeRoot(manifestPatches) {
   const root = tmp('b192-root-');
@@ -30,12 +39,12 @@ function makePatchDir() {
   return dir;
 }
 
-test('没有 pinkie-patches.json 的目标根（纯 OpenClaw 或早期内核包）：loadMigratedPatches 返回 null，decidePatchAction 对任何补丁都照旧 apply', () => {
+test('没有 pinkie-patches.json 的目标根（纯 OpenClaw 或早期内核包）：loadMigratedPatches 返回 null，decideSkipAction 对任何补丁都照旧 apply', () => {
   const root = makeRoot(undefined);
   assert.equal(loadMigratedPatches(root), null);
 
   const patchDir = makePatchDir();
-  const decision = decidePatchAction('apply-alpha.mjs', null, patchDir);
+  const decision = decideSkipAction(path.join(patchDir, 'apply-alpha.mjs'), null);
   assert.deepEqual(decision, {action: 'apply'});
 });
 
@@ -47,7 +56,7 @@ test('正例：名字和 sha256 都对上 -> skip（已搬进 cle-core 源码，
   assert.ok(migrated);
 
   const patchDir = makePatchDir();
-  const decision = decidePatchAction('apply-alpha.mjs', migrated, patchDir);
+  const decision = decideSkipAction(path.join(patchDir, 'apply-alpha.mjs'), migrated);
   assert.deepEqual(decision, {action: 'skip', reason: 'migrated'});
 });
 
@@ -58,7 +67,7 @@ test('反例：名字对上但 sha256 漂移（搬完后又改过）-> 照旧 ap
   const migrated = loadMigratedPatches(root);
 
   const patchDir = makePatchDir();
-  const decision = decidePatchAction('apply-alpha.mjs', migrated, patchDir);
+  const decision = decideSkipAction(path.join(patchDir, 'apply-alpha.mjs'), migrated);
   assert.deepEqual(decision, {action: 'apply', reason: 'pending-sync'});
 });
 
@@ -69,7 +78,7 @@ test('反例：内核清单里没有这一条（新补丁或还没搬）-> 照�
   const migrated = loadMigratedPatches(root);
 
   const patchDir = makePatchDir();
-  const decision = decidePatchAction('apply-alpha.mjs', migrated, patchDir);
+  const decision = decideSkipAction(path.join(patchDir, 'apply-alpha.mjs'), migrated);
   assert.deepEqual(decision, {action: 'apply'});
 });
 
@@ -87,6 +96,6 @@ test('reapply-*.mjs（非 apply- 前缀）一样走同一套名字匹配逻辑�
 
   const patchDir = tmp('b192-reapply-dir-');
   fs.writeFileSync(path.join(patchDir, 'reapply-unrestricted-patch.mjs'), 'console.log("unrestricted");\n');
-  const decision = decidePatchAction('reapply-unrestricted-patch.mjs', migrated, patchDir);
+  const decision = decideSkipAction(path.join(patchDir, 'reapply-unrestricted-patch.mjs'), migrated);
   assert.deepEqual(decision, {action: 'skip', reason: 'migrated'});
 });

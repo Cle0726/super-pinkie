@@ -6,15 +6,14 @@ Two ways this broke before, each time silently:
   extensions folder.  A module that index.mjs imports but the list forgets
   (workbench.mjs, vendor/) makes the whole plugin fail to load on a new
   install, and with it the upstream watchdog that continues broken turns.
-* The patched OpenClaw files come from the Mac runtime snapshot.  Any later
-  build step that rewrites one of them drops a patch without an error.
+* The bundled OpenClaw core must be a migrated C.le. core; a plain OpenClaw
+  build silently misses the moved patches.
 
   python tools/windows-package/check_runtime.py            # source check
   python tools/windows-package/check_runtime.py --package dist/超級碧琪
 """
 
 import argparse
-import hashlib
 import os
 import re
 import sys
@@ -22,14 +21,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SERVICE = ROOT / "services/mode-architecture"
-SNAPSHOT = ROOT / "desktop/windows/mac-runtime"
 IMPORT = re.compile(r"""(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|new URL\(\s*)['"](\.{1,2}/[^'"]+)['"]""")
 
 
 def plugin_source(name):
-    """build-win.ps1 lays the snapshot over the repository's service."""
-    overlay = SNAPSHOT / "services/mode-architecture" / name
-    return overlay if overlay.exists() else SERVICE / name
+    return SERVICE / name
 
 
 def setup_copy_list():
@@ -63,13 +59,6 @@ def source_problems():
         elif not name.startswith("vendor/") and name not in listed:
             problems.append(f"mode plugin imports {name}, but setup.py does not install it")
     return problems
-
-
-def snapshot_hashes():
-    for line in (SNAPSHOT / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
-        if line.strip():
-            digest, relative = line.split("  ", 1)
-            yield digest.lower(), relative.strip()
 
 
 def is_migrated_core(openclaw):
@@ -111,29 +100,7 @@ def package_problems(package):
     openclaw = roots[0]
     if is_migrated_core(openclaw):
         return migrated_core_problems(openclaw)
-    ai_dirs = [p for p in package.rglob("@openclaw/ai/dist") if p.is_dir()]
-    services = [p.parent for p in package.rglob("mode-architecture/setup.py") if "bundled" in str(p) or "services" in str(p)]
-    problems = []
-    for digest, relative in snapshot_hashes():
-        if relative.startswith("openclaw/"):
-            targets = [openclaw / relative[len("openclaw/"):]]
-        elif relative.startswith("ai/"):
-            targets = [d / Path(relative).name for d in ai_dirs]
-        elif relative.startswith("services/"):
-            targets = [s.parent / relative[len("services/"):] for s in services[:1]]
-        else:
-            continue
-        # The skin and the CSP clean-up rewrite the page entry on purpose.
-        if relative.endswith(("control-ui/index.html", "control-ui/sw.js")):
-            continue
-        if not targets:
-            problems.append(f"nowhere to find {relative} in the package")
-        for target in targets:
-            if not target.is_file():
-                problems.append(f"package is missing {relative}")
-            elif hashlib.sha256(target.read_bytes()).hexdigest() != digest:
-                problems.append(f"package changed {relative} after the snapshot was applied")
-    return problems
+    return [f"bundled OpenClaw under {package} is not a migrated C.le. core"]
 
 
 def main(argv=None):

@@ -165,11 +165,6 @@ sync_launcher_resources() {
   copy_if_changed "$REPO_ROOT/tools/assets/stamp.mjs" "$bundled_root/tools/assets/stamp.mjs"
   copy_if_changed "$REPO_ROOT/ui/parity-policy.json" "$bundled_root/ui/parity-policy.json"
   copy_if_changed "$REPO_ROOT/ui/control-ui.index.html" "$bundled_root/ui/control-ui.index.html"
-  mkdir -p "$bundled_root/ui/runtime"
-  for source_file in "$REPO_ROOT/ui/runtime"/*.js; do
-    [[ -f "$source_file" ]] || continue
-    copy_if_changed "$source_file" "$bundled_root/ui/runtime/$(basename "$source_file")"
-  done
   # Both paths contain the same Pinkie sources: the explicit path is used by
   # this installer, and the canonical path is used by existing repair tools.
   local native_file native_target
@@ -523,7 +518,7 @@ if [[ -n "$OPENCLAW_ROOT" ]]; then
     fi
     OPENCLAW_ROOT="$OPENCLAW_ROOT" "$PYTHON_BIN" "$REPO_ROOT/services/party/usage.py"
   fi
-  if [[ -f "$REPO_ROOT/patch/apply-context-budget.mjs" ]]; then
+  if [[ -f "$REPO_ROOT/patch/apply-computer-v2.mjs" ]]; then
     CONTEXT_NODE="$(command -v node 2>/dev/null || true)"
     if [[ -z "$CONTEXT_NODE" && -x "$OPENCLAW_ROOT/../../../bin/node" ]]; then
       CONTEXT_NODE="$OPENCLAW_ROOT/../../../bin/node"
@@ -532,16 +527,6 @@ if [[ -n "$OPENCLAW_ROOT" ]]; then
       echo "error: Node is required for model-aware context protection" >&2
       exit 1
     fi
-    # Browser transformations (timeline/math/drafts/media/delivery) are already
-    # included in ui/runtime, shared with Windows and installed last below.
-    run_runtime_patch "$REPO_ROOT/patch/apply-context-budget.mjs"
-    run_runtime_patch "$REPO_ROOT/patch/apply-history-image-thumbnails.mjs"
-    run_runtime_patch "$REPO_ROOT/patch/apply-compaction-boundary-recovery.mjs"
-    run_runtime_patch "$REPO_ROOT/patch/apply-preflight-compaction-events.mjs"
-    run_runtime_patch "$REPO_ROOT/patch/apply-overflow-compaction-events.mjs"
-    run_runtime_patch "$REPO_ROOT/patch/apply-loopback-model-reliability.mjs"
-    run_runtime_patch "$REPO_ROOT/patch/apply-work-thinking.mjs"
-    run_runtime_patch "$REPO_ROOT/patch/apply-thinking-capabilities.mjs"
     if [[ "$BUNDLE_BUILD_ONLY" != "1" ]]; then
       "$PYTHON_BIN" "$REPO_ROOT/services/context/setup.py"
       # Update the live extensions too. A hotfix that changes only the App's
@@ -551,47 +536,11 @@ if [[ -n "$OPENCLAW_ROOT" ]]; then
       "$PYTHON_BIN" "$REPO_ROOT/services/mode-architecture/setup.py"
       "$PYTHON_BIN" "$REPO_ROOT/services/first-person-renderer/setup.py"
     fi
-    # 图片白名单扩展：允许个人目录和精确的 ~/.openclaw/workspace* 工作区
-    # 显示本轮产出；整个 ~/.openclaw 配置目录仍不在白名单中。
-    run_runtime_patch "$REPO_ROOT/patch/apply-image-access.mjs"
-    # The native material viewer uses an opaque clekk-material: URL. Keep the
-    # strict Control UI CSP, but allow that one in-app scheme for image/PDF
-    # rendering; this does not grant the agent any new filesystem or tool access.
-    run_runtime_patch "$REPO_ROOT/patch/apply-material-preview-csp.mjs"
-    # Unchanged UI files answer 304 instead of being sent (and compiled) again
-    # on every start. Same files, same look; only the repeat work goes.
-    run_runtime_patch "$REPO_ROOT/patch/apply-control-ui-cache.mjs"
-    # The managed desktop gateway is loopback-only and belongs to the user.
-    # OpenClaw's owner-only sender filter would otherwise strip gateway,
-    # nodes and cron from every CLE Kk mode even when tools.profile=full.
-    if [[ -f "$REPO_ROOT/patch/apply-local-unrestricted-policy.mjs" ]]; then
-      run_runtime_patch "$REPO_ROOT/patch/apply-local-unrestricted-policy.mjs"
-    fi
     # 首轮即向模型公开已配对节点的完整 Computer Use v2 动作；否则
     # list_apps / accessibility / bring_to_front 会被旧版 v1 参数表隐藏。
     if ! run_runtime_patch "$REPO_ROOT/patch/apply-computer-v2.mjs"; then
       echo "warning: Computer Use v2 patch skipped because this runtime has no matching chunk" >&2
     fi
-    # 追加消息时保留流式输出：ack 携带新 runId 时不再清空 chatStream。
-    run_runtime_patch "$REPO_ROOT/patch/apply-stream-survive-steer.mjs"
-    # 立即追加不再和正在跑的一轮抢写会话文件（session file changed while embedded prompt lock was released）。
-    # 上下文压缩失败时留在当前会话里恢复，不先劝用户开新会话（9-13 同步时被误删）。
-    run_runtime_patch "$REPO_ROOT/patch/apply-same-session-recovery.mjs"
-    run_runtime_patch "$REPO_ROOT/patch/apply-steer-fallback-wait.mjs"
-    # 模型失败自动重试时，同一次发送的失败记录被重试替换，用户那句话不再写两遍。
-    run_runtime_patch "$REPO_ROOT/patch/apply-retry-single-user.mjs"
-    # write/edit 内容没变（no-op）时不再提前结束回合，模型照常收到「No changes made」后继续回复。
-    run_runtime_patch "$REPO_ROOT/patch/apply-noop-write-continue.mjs"
-    # 交付前检查要求补一遍时，用户刚发的那句留在会话主线上（以前被当成孤立消息拆掉，切页面回来就不见了）。
-    run_runtime_patch "$REPO_ROOT/patch/apply-retry-user-preservation.mjs"
-    # 立即追加带的图片一起送给正在跑的那一轮（以前图片被丢掉）。
-    run_runtime_patch "$REPO_ROOT/patch/apply-steer-images.mjs"
-    # 带图片的回答也走交付前检查，没通过的草稿不会从网关镜像漏出去。
-    run_runtime_patch "$REPO_ROOT/patch/apply-work-first-media-gate.mjs"
-    # Clash 等「假 IP」代理给每个网站一个 198.18.x.x 加 2001:2:: 的假地址；打开 allowRfc2544BenchmarkRange 时 IPv6 那一半也放行，网页抓取才不会全被当成内网拦掉。
-    run_runtime_patch "$REPO_ROOT/patch/apply-fake-ip-benchmark-v6.mjs"
-    # 正式版 Metre 密码门槛：在网关请求入口拦住未解锁时的 agent:metre: / agentId=metre 调用。
-    run_runtime_patch "$REPO_ROOT/patch/apply-metre-lock.mjs"
   fi
   # Runtime patches can regenerate the entrypoint. The FINAL skin must always
   # come from the shared source, after every patch, just like Windows overlays.
