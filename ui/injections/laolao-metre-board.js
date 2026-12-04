@@ -341,9 +341,9 @@
     })?.watch(shell, {childList: true});
     new MutationObserver(queue).observe(root, {attributes: true, attributeFilter: ['data-laolao-mode', 'data-laolao-startup-home']});
     window.addEventListener('resize', queue);
-    // Esc 只在焦点在面板里、或面板是浮层时关：停靠时 Esc 留给对话（比如停止生成）。
+    // Esc 只在焦点在面板里或浮层时关；输入控件里的 Esc 让控件自己处理（K8-4）。
     document.addEventListener('keydown', (event) => {
-      if (event.key !== 'Escape' || !api.isOpen) return;
+      if (event.key !== 'Escape' || !api.isOpen || document.activeElement?.matches?.('input, textarea, select, [contenteditable="true"]') || document.activeElement?.closest?.('[contenteditable="true"]')) return;
       if (!page.classList.contains('is-overlay') && !page.contains(document.activeElement)) return;
       event.stopPropagation(); api.close();
     }, true);
