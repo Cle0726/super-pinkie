@@ -104,19 +104,22 @@ class SharedUiBundleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             mac, windows = self.fixture(root)
-            renderer = root / 'ui/runtime/chat-page-abc.js'
-            renderer.parent.mkdir(parents=True)
-            renderer.write_text('completeMacRenderer()')
+            # The core ships this chunk natively now (K5-5 removed ui/runtime);
+            # bundle.py never overlays it from the repo, but still reads it
+            # back so Mac and Windows packages can be compared byte for byte.
+            chunk = b'completeMacRenderer()'
             for control in (mac, windows):
                 (control / 'assets/upstream.css').write_text('same upstream skin')
+                (control / 'assets/chat-page-abc.js').write_bytes(chunk)
                 bundle.install(root, control)
-                self.assertEqual((control / 'assets/chat-page-abc.js').read_bytes(), renderer.read_bytes())
+                self.assertEqual((control / 'assets/chat-page-abc.js').read_bytes(), chunk)
             self.assertEqual(bundle.inspect(root, mac), bundle.inspect(root, windows))
             (windows / 'assets/upstream.css').write_text('old upstream skin')
             self.assertNotEqual(bundle.inspect(root, mac), bundle.inspect(root, windows))
+            (windows / 'assets/upstream.css').write_text('same upstream skin')
+            self.assertEqual(bundle.inspect(root, mac), bundle.inspect(root, windows))
             (windows / 'assets/chat-page-abc.js').write_text('oldRenderer()')
-            with self.assertRaisesRegex(ValueError, 'stale/modified'):
-                bundle.inspect(root, windows)
+            self.assertNotEqual(bundle.inspect(root, mac), bundle.inspect(root, windows))
 
     def test_the_complete_entrypoint_cannot_drift_between_runtime_overlays(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -136,13 +139,15 @@ class SharedUiBundleTests(unittest.TestCase):
     def stamped_fixture(self, root):
         # Shared template, a CSS url() stamp and a patched chat chunk, so every
         # stamped_sources rewrite and every inspect check has something to do.
+        # The core ships assets/chat-page-abc.js and assets/index-abc.js
+        # itself now (K5-5 removed ui/runtime); seed them directly into each
+        # control package rather than a repo overlay directory.
         mac, windows = self.fixture(root)
         (root / 'ui/control-ui.index.html').write_bytes((mac / 'index.html').read_bytes())
         (root / 'ui/injections/laolao-stamped.css').write_text('a { background: url(/laolao-avatar.png?v=@hash) }')
-        runtime = root / 'ui/runtime'
-        runtime.mkdir(parents=True)
-        (runtime / 'chat-page-abc.js').write_text('patchedRenderer()')
-        (runtime / 'index-abc.js').write_text('import("./chat-page-abc.js")')
+        for control in (mac, windows):
+            (control / 'assets/chat-page-abc.js').write_text('patchedRenderer()')
+            (control / 'assets/index-abc.js').write_text('import("./chat-page-abc.js")')
         return mac, windows
 
     def test_install_reuses_its_stamped_sources_and_gets_the_same_manifest_as_a_fresh_inspect(self):
@@ -231,7 +236,6 @@ class SharedUiBundleTests(unittest.TestCase):
             for name, data, error in (
                     ('laolao-stamped.css', b'a { background: url(/laolao-avatar.png?v=0000000000) }', 'stale/modified'),
                     ('laolao-asset-manifest.js', b'window.__pinkieAssetManifest = {};', 'stale/modified'),
-                    ('assets/chat-page-abc.js', b'oldRenderer()', 'stale/modified'),
                     ('index.html', None, 'entry HTML differs')):
                 file = mac / name
                 before = file.read_bytes()
@@ -392,13 +396,11 @@ class SharedUiBundleTests(unittest.TestCase):
             root = Path(directory)
             mac, _ = self.fixture(root)
             self.assertFalse(bundle.is_migrated_core(mac))
-            runtime = root / 'ui/runtime'
-            runtime.mkdir(parents=True)
-            (runtime / 'chat-page-abc.js').write_text('sharedRuntimeRenderer()')
+            (mac / 'assets/chat-page-abc.js').write_text('sharedRuntimeRenderer()')
             (root / 'ui/control-ui.index.html').write_text(
                 (mac / 'index.html').read_text().replace('boot();', 'sharedBoot();'))
             bundle.install(root, mac)
-            # ui/runtime is still copied into assets/ and the shared template
+            # The core's own chunk is left alone and the shared template
             # still owns the entrypoint for a plain OpenClaw package.
             self.assertEqual((mac / 'assets/chat-page-abc.js').read_text(), 'sharedRuntimeRenderer()')
             self.assertIn('sharedBoot();', (mac / 'index.html').read_text())

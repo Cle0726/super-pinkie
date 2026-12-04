@@ -49,8 +49,6 @@ function createFixtureRepo(tmpDir) {
     'ui/injections/laolao-reasoning-off.svg',
     'ui/assets/laolao-avatar.png',
     'ui/assets/ProviderIcon-crossmodel.svg',
-    'ui/runtime/chat-page-DrPkxqJK.js',
-    'ui/runtime/index-Bvtt7vVx.js',
     'tools/ui-parity/bundle.py',
     'tools/ui-parity/sw_cache.py',
     'tools/assets/stamp.mjs',
