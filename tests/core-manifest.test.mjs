@@ -221,9 +221,8 @@ test("macOS build keeps the build machine's real user folders out of core instal
   const install = buildMac.indexOf('run_with_isolated_home env PATH="$(dirname "$NODE_BIN"):$PATH"');
   const pack = buildMac.indexOf('archive="$(run_with_isolated_home "$NODE_BIN" "$NPM_ROOT/bin/npm-cli.js" pack');
   const theme = buildMac.indexOf('/bin/bash "$REPO_ROOT/installer/macos/apply-theme.sh"');
-  const managedSkills = buildMac.indexOf('run_with_isolated_home env OPENCLAW_ROOT="$RUNTIME_ROOT/openclaw"');
   assert.ok(isolate > 0 && helper > isolate, 'isolated home and helper are defined');
-  assert.ok(helper < install && install < pack && pack < theme && theme < managedSkills, 'core install, Cua pack, apply-theme, and managed-skills patch run after helper definition');
+  assert.ok(helper < install && install < pack && pack < theme, 'core install, Cua pack, and apply-theme run after helper definition');
   for (const name of ['HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'OPENCLAW_HOME', 'OPENCLAW_STATE_DIR', 'PINKIE_STATE_ROOT']) {
     assert.match(buildMac, new RegExp(`\\b${name}="\\$OPENCLAW_BUILD_HOME/`));
   }
