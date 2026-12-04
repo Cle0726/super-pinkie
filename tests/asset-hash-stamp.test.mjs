@@ -116,6 +116,8 @@ test('M2-2: modifying 1 byte of an injection file changes only its URL hash acro
     fs.mkdirSync(path.join(controlUi, 'assets'), {recursive: true});
     const initialIndex = '<!doctype html><html><head><script type="module" src="/assets/index-Bvtt7vVx.js?v=@hash&pinkie-surface=6&pinkie-browser=3&pinkie-learning=8"></script></head><body><openclaw-app></openclaw-app></body></html>\n';
     fs.writeFileSync(path.join(controlUi, 'index.html'), initialIndex, 'utf8');
+    // K5-5: ui/runtime was retired; the core package itself provides the upstream entry chunk.
+    fs.writeFileSync(path.join(controlUi, 'assets', 'index-Bvtt7vVx.js'), 'export {};\n', 'utf8');
 
     // Path 1: Windows packaging UI step (bundle.py install + tools/assets/stamp.mjs)
     const bundlePy = path.join(repo, 'tools/ui-parity/bundle.py');
