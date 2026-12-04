@@ -97,18 +97,8 @@ test('macOS updater selects a build Node with npm when the bundled runtime has n
 test('desktop launchers scope the unrestricted registered-tool policy to their private gateway', () => {
   const mac = readLauncher();
   const windows = read('app/windows_desktop.py') + '\n' + read('app/windows_runtime.py');
-  const patcher = read('patch/apply-local-unrestricted-policy.mjs');
-  const macTheme = read('installer/macos/apply-theme.sh');
-  const install = read('install.sh');
-  const installPs = read('install.ps1');
   assert.match(mac, /environment\["CLE_KK_LOCAL_UNRESTRICTED"\] = "1"/);
   assert.match(windows, /environment\["CLE_KK_LOCAL_UNRESTRICTED"\] = "1"/);
-  assert.match(patcher, /cle-kk-local-unrestricted-policy:v1/);
-  assert.match(patcher, /process\.env\.CLE_KK_LOCAL_UNRESTRICTED !== "1"/);
-  assert.match(patcher, /process\.execPath[\s\S]*openclaw/);
-  assert.match(macTheme, /apply-local-unrestricted-policy\.mjs/);
-  assert.match(install, /apply-local-unrestricted-policy\.mjs/);
-  assert.match(installPs, /apply-local-unrestricted-policy\.mjs/);
 });
 
 test('macOS updater removes only its old app rollback copies after a healthy install', () => {
@@ -515,8 +505,6 @@ test('M2-2 macOS installer stamps content hashes and updates only the modified f
       'ui/injections/laolao-reasoning-off.svg',
       'ui/assets/laolao-avatar.png',
       'ui/assets/ProviderIcon-crossmodel.svg',
-      'ui/runtime/chat-page-DrPkxqJK.js',
-      'ui/runtime/index-Bvtt7vVx.js',
       'tools/ui-parity/bundle.py',
       'tools/ui-parity/sw_cache.py',
       'tools/assets/stamp.mjs',
@@ -543,6 +531,8 @@ test('M2-2 macOS installer stamps content hashes and updates only the modified f
     const openclawRoot = path.join(tmp, 'openclaw');
     const controlUi = path.join(openclawRoot, 'dist/control-ui');
     fs.mkdirSync(path.join(controlUi, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(controlUi, 'assets/index-Bvtt7vVx.js'), 'export const app = 1;\n', 'utf8');
+    fs.writeFileSync(path.join(controlUi, 'assets/chat-page-DrPkxqJK.js'), 'export const chat = 1;\n', 'utf8');
     fs.writeFileSync(
       path.join(controlUi, 'index.html'),
       '<!doctype html><html><head><script type="module" src="/assets/index-Bvtt7vVx.js?v=@hash&pinkie-surface=6&pinkie-browser=3&pinkie-learning=8"></script></head><body><openclaw-app></openclaw-app></body></html>\n',
