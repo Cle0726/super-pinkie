@@ -8,7 +8,7 @@ import {promisify} from 'node:util';
 import {getActiveMetreLock} from './metre-lock.mjs';
 import {scanRepo, scanSkillsOnly} from './skill-repo-scan.mjs';
 import {convertSkill} from './skill-convert.mjs';
-import {detectMcpServers} from './mcp-detect.mjs';
+import {detectMcpServers, CONFIG_FILES} from './mcp-detect.mjs';
 
 const exec = promisify(execFile);
 const digest = value => createHash('sha256').update(String(value)).digest('hex');
@@ -439,6 +439,10 @@ function skillSubdir(tempDir, subdir) {
 // 先只检出 SKILL.md 找到技能目录，再只检出这些目录，仓库根的无关文件既不下载也不计入上限。
 // 地址带 /tree/<分支>/<子目录> 时只取那个子目录。
 const SKILL_GLOB = '/**/SKILL.md';
+// K7-2：稀疏检出只留 SKILL.md 会把仓库根和嵌套目录的 MCP 配置全删掉，预览识别不到任何服务。
+// 文件名与 mcp-detect.mjs 的 CONFIG_FILES 共用一份；根用 /name，嵌套用 /**/name（--no-cone 下
+// 只写 /name 匹配不到子目录，只写 /**/name 又匹配不到根，两者都要给）。
+const MCP_PATTERNS = CONFIG_FILES.flatMap(name => [`/${name}`, `/**/${name}`]);
 const CLONE_TIMEOUT = 180_000;
 
 // 本地仓库没有 sparse checkout 可依，按「子目录」或「整个仓库」复制即可。
@@ -458,8 +462,10 @@ async function git(args, options) {
 // 根目录技能（dir === '.'）必须用 `/**`：--no-cone 下 `/` 匹配不到任何文件，会把已经检出的 SKILL.md 清空。
 const asPattern = dir => (dir === '.' ? '/**' : `/${String(dir).replace(/^\/+/, '')}/**`);
 async function sparseCheckout(tempDir, skillDirs, options) {
-  const set = skillDirs.length ? skillDirs.map(asPattern) : ['/**'];
-  await git(['-C', tempDir, 'sparse-checkout', 'set', '--no-cone', ...set], options);
+  // 没有技能目录时（纯 MCP 仓库）不能用 '/**'：那会把整个仓库都检出，白费 K7-1f 的限制。
+  // 只留 MCP 配置文件即可；有技能目录时叠加 MCP 模式，避免第二阶段把它们清掉。
+  const set = skillDirs.length ? skillDirs.map(asPattern) : [];
+  await git(['-C', tempDir, 'sparse-checkout', 'set', '--no-cone', ...set, ...MCP_PATTERNS], options);
 }
 
 async function fetchSkillRepo(url, tempDir, allowLocalRepo, branch, subdir, options = {}) {
@@ -485,7 +491,8 @@ async function fetchSkillRepo(url, tempDir, allowLocalRepo, branch, subdir, opti
   } catch { throw new Error('仓库下载失败，请检查地址和网络后重试。'); }
   // 稀疏检出：注入 clone 时也要跑，否则测试等于没覆盖真实流程。
   const scope = subdir || '';
-  await git(['-C', tempDir, 'sparse-checkout', 'set', '--no-cone', scope ? `/${scope}/**` : SKILL_GLOB], options);
+  const firstSet = scope ? [`/${scope}/**`] : [SKILL_GLOB, ...MCP_PATTERNS];
+  await git(['-C', tempDir, 'sparse-checkout', 'set', '--no-cone', ...firstSet], options);
   const root = skillSubdir(tempDir, scope);
   const dirs = subdir ? [] : skillDirectories(root);
   if (dirs.length) await sparseCheckout(tempDir, dirs, options);

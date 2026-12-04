@@ -4,8 +4,10 @@
 import json
 import os
 import asyncio
+import runpy
 import sys
 import tempfile
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HOST = os.environ.get("PINKIE_TTS_HOST", "127.0.0.1")
@@ -17,9 +19,23 @@ ALLOWED_ORIGIN = os.environ.get("PINKIE_GATEWAY_ORIGIN", "http://127.0.0.1:18789
 DEFAULT_RATE = os.environ.get("PINKIE_TTS_RATE", "+10%")
 DEFAULT_PITCH = os.environ.get("PINKIE_TTS_PITCH", "+8Hz")
 DEFAULT_VOLUME = os.environ.get("PINKIE_TTS_VOLUME", "+0%")
-# 拒掉的请求最多读掉多少请求体、等多久再回复；超出就回 Connection: close（同 services/roundtable #204）。
-DRAIN_LIMIT = 1 << 20
-DRAIN_SECONDS = 2
+# 拒掉的请求先读掉请求体再关连接（两段式见 services/http_drain.py）。
+def _load_drain():
+    here = Path(__file__).resolve()
+    for path in (here.with_name('http_drain.py'), here.parents[1] / 'http_drain.py',
+                 here.parents[1] / 'services' / 'http_drain.py', here.parents[2] / 'services' / 'http_drain.py'):
+        if path.is_file():
+            # runpy returns a copy; the functions keep looking names up in the original dict.
+            loaded = runpy.run_path(str(path))
+            return loaded['begin_drain'].__globals__
+    raise RuntimeError('http_drain.py missing next to ' + str(here))
+
+
+DRAIN = _load_drain()
+DRAIN_LIMIT = DRAIN['DRAIN_LIMIT']
+DRAIN_CAP = DRAIN['DRAIN_CAP']
+DRAIN_SECONDS = DRAIN['DRAIN_SECONDS']
+DRAIN_TOTAL_SECONDS = DRAIN['DRAIN_TOTAL_SECONDS']
 
 
 def synthesize(voice, text, rate=DEFAULT_RATE, pitch=DEFAULT_PITCH, volume=DEFAULT_VOLUME):
@@ -40,48 +56,29 @@ def synthesize(voice, text, rate=DEFAULT_RATE, pitch=DEFAULT_PITCH, volume=DEFAU
 
 class Handler(BaseHTTPRequestHandler):
     def handle_one_request(self):
-        self.body_read = False
-        super().handle_one_request()
+        DRAIN['reset'](self)
+        try:
+            super().handle_one_request()
+        except ConnectionError:
+            self.close_connection = True
+
+    def send_error(self, code, message=None, explain=None):
+        DRAIN['send_error'](self, code, message, explain)
 
     def discard_body(self):
-        # 没读请求体就回 404/500 再关连接：内核对还没读的字节回 RST，Windows 客户端连已经发出的回复都收不到
-        # （WinError 10053/10054，同 services/roundtable #204）。回复前先把请求体读掉；
-        # 长度不明、太大或读不完就返回 False，由调用方明说 Connection: close。
-        if self.body_read:
-            return True
-        self.body_read = True
-        if self.headers.get("Transfer-Encoding"):
-            return False
-        try:
-            left = int(self.headers.get("Content-Length", "0"))
-        except ValueError:
-            return False
-        if left <= 0:
-            return left == 0
-        if left > DRAIN_LIMIT:
-            return False
-        try:
-            self.connection.settimeout(DRAIN_SECONDS)
-            while left:
-                chunk = self.rfile.read(min(left, 65536))
-                if not chunk:
-                    return False
-                left -= len(chunk)
-            return True
-        except OSError:
-            return False
-        finally:
-            try:
-                self.connection.settimeout(self.timeout)
-            except OSError:
-                pass
+        # ≤ 1 MiB：读完再回，连接可复用。更大、分块或长度非法：返回 False，
+        # 响应写完后 finish_reply 再丢掉剩下的字节。
+        return DRAIN['begin_drain'](self)
 
     def start_reply(self, code):
-        drained = self.discard_body()
+        self._drained = self.discard_body()
         self.send_response(code)
-        if not drained:
+        if not self._drained:
             self.send_header("Connection", "close")
             self.close_connection = True
+
+    def finish_reply(self):
+        DRAIN['complete_drain'](self, getattr(self, '_drained', True))
 
     def cors_headers(self):
         self.send_header("Access-Control-Allow-Origin", ALLOWED_ORIGIN)
@@ -92,6 +89,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/health":
             self.start_reply(404)
             self.end_headers()
+            self.finish_reply()
             return
         payload = b'{"ok":true}'
         self.start_reply(200)
@@ -100,16 +98,19 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
+        self.finish_reply()
 
     def do_OPTIONS(self):
         self.start_reply(204)
         self.cors_headers()
         self.end_headers()
+        self.finish_reply()
 
     def do_POST(self):
         if self.path != "/v1/audio/speech":
             self.start_reply(404)
             self.end_headers()
+            self.finish_reply()
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
@@ -133,6 +134,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(audio)))
             self.end_headers()
             self.wfile.write(audio)
+            self.finish_reply()
         except Exception as error:
             payload = json.dumps({"error": str(error)}, ensure_ascii=False).encode("utf-8")
             self.start_reply(500)
@@ -141,6 +143,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
+            self.finish_reply()
 
     def log_message(self, *_args):
         return
