@@ -32,8 +32,6 @@ jobs:
           python-version: "3.12"
       - name: Install runtime and capture inputs
         run: |
-          version="$(python3 -c 'import json; print(json.load(open("desktop/windows/runtime-manifest.json"))["openclaw"])')"
-          npm install -g "openclaw@$version"
           python3 -m pip install --disable-pip-version-check edge-tts aiohttp
           deps="$RUNNER_TEMP/pinkie-ui-deps"
           npm install --prefix "$deps" --no-save playwright ws

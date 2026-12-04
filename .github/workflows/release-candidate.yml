@@ -49,8 +49,6 @@ jobs:
           python-version: "3.12"
       - name: Install bundled runtime inputs
         run: |
-          version="$(python3 -c 'import json; print(json.load(open("desktop/windows/runtime-manifest.json"))["openclaw"])')"
-          npm install -g "openclaw@$version"
           python3 -m pip install --disable-pip-version-check edge-tts aiohttp
       # The token exists only in this step; build scripts and patches never see it.
       - name: Download C.le. core tarball (SHA-256)

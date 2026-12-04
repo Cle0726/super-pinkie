@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install and verify the one shared Control UI bundle, on either platform.
 
-ui/runtime owns the shared patched browser renderer; the Windows snapshot
+The core's control-ui owns the shared browser renderer; the Windows snapshot
 owns backend runtime files, never a second browser renderer or Pinkie skin.
 Run install AFTER every runtime overlay. Manifests are recomputed from actual
 package bytes, rather than trusting a manifest copied into the package.
@@ -76,9 +76,9 @@ def is_migrated_core(control):
     """True when <package>/pinkie-patches.json marks a K3 migrated C.le. core.
 
     That package already baked the moved patch/*.mjs files (and its own Vite
-    Control UI chunks) into the source, so ui/runtime and
-    ui/control-ui.index.html belong to a different OpenClaw build. A malformed
-    manifest fails closed: guessing here would ship a mixed renderer.
+    Control UI chunks) into the source, so ui/control-ui.index.html belongs to
+    a different OpenClaw build. A malformed manifest fails closed: guessing
+    here would ship a mixed renderer.
     """
     manifest = Path(control).parent.parent / PATCHES
     if not manifest.exists():
@@ -95,7 +95,7 @@ def is_migrated_core(control):
     return True
 
 
-def source_files(root, include_runtime=True):
+def source_files(root):
     """Keep nested fonts, vendors and art automatically; no platform file lists."""
     root = Path(root)
     policy = json.loads((root / 'ui/parity-policy.json').read_text(encoding='utf-8'))
@@ -103,10 +103,6 @@ def source_files(root, include_runtime=True):
     result = {}
     folded = {}
     directories = [(root / 'ui/assets', ''), (root / 'ui/injections', '')]
-    if include_runtime:
-        # Only a plain OpenClaw (or pre-K3) core is missing the renderer the
-        # moved patches used to build; a migrated core compiles its own.
-        directories.append((root / 'ui/runtime', 'assets/'))
     for directory, prefix in directories:
         for file in sorted(directory.rglob('*')):
             if not file.is_file():
@@ -136,12 +132,12 @@ def core_source_files(root, control):
     """Sources for a migrated core: only Pinkie's own files, never its chunks.
 
     The core's assets/ directory already holds the compiled renderer that
-    matches its index.html; copying ui/runtime over it would rename the entry
-    to the OpenClaw snapshot and break every lazy import.
+    matches its index.html; overlaying another renderer over it would rename
+    the entry and break every lazy import.
     """
     # Keep the shared crossmodel icon alias: tools/assets/stamp.mjs hashes it
     # into laolao-asset-manifest.js from the same source, so both must agree.
-    return source_files(root, include_runtime=False)
+    return source_files(root)
 
 
 def read_entry_bytes(item):

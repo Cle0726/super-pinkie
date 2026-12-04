@@ -112,28 +112,8 @@ def sync_mode_tool_deny():
 
 
 def overlay_snapshot():
-    snapshot = REPO / 'desktop/windows/mac-runtime'
-    ai_dirs = [d for d in (OPENCLAW / 'node_modules/@openclaw/ai/dist', RUNTIME / 'node_modules/@openclaw/ai/dist') if d.is_dir()]
-    count = 0
-    for line in (snapshot / 'SHA256SUMS').read_text(encoding='utf-8').splitlines():
-        if not line.strip():
-            continue
-        expect, rel = line.split('  ', 1)
-        rel = rel.strip()
-        src = snapshot / rel
-        if rel.startswith('openclaw/'):
-            targets = [OPENCLAW / rel[len('openclaw/'):]]
-        elif rel.startswith('ai/'):
-            targets = [d / Path(rel).name for d in ai_dirs]
-        else:
-            continue
-        for target in targets:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, target)
-            if hashlib.sha256(target.read_bytes()).hexdigest() != expect.lower():
-                raise SystemExit(f'快照校验失败 {rel}')
-            count += 1
-    return count
+    # K5-5: C.le. Core ships all migrated runtime patches natively; desktop/windows/mac-runtime has been removed.
+    return 0
 
 
 def apply_patches(names):
