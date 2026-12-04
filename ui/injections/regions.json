@@ -21,6 +21,8 @@
       "rootSelectors": [],
       "files": [
         "laolao-dom-watch.js",
+        "laolao-model-name-util.js",
+        "laolao-token-format.js",
         "laolao-night.js",
         "laolao-night.css",
         "laolao-motion-preference.js",
@@ -194,7 +196,11 @@
         "laolao-usage-stats.js",
         "laolao-usage-cache.css",
         "laolao-usage-cache.js",
+        "laolao-chat-usage.css",
+        "laolao-chat-usage.js",
         "laolao-capabilities.js",
+        "laolao-skill-install.css",
+        "laolao-skill-install.js",
         "laolao-side-by-side.css",
         "laolao-side-by-side.js"
       ]

@@ -30,6 +30,7 @@ HEAD_FRAGMENT = 'laolao-head.fragment.html'
 FRAGMENTS = {'laolao-head.fragment.html', 'laolao-body.fragment.html'}
 RUNTIME_DATA = {'laolao-stats.json', 'laolao-quota.json', 'laolao-exam-packs.json'}
 GENERATED_UI = {ASSET_MANIFEST_JS, HEAD_FRAGMENT}
+PATCHES = 'pinkie-patches.json'
 
 
 def digest(data):
@@ -64,15 +65,48 @@ def ui_resource(name):
             or name in FRAGMENTS or name in {'PinkieAppIcon.icns', 'CLeAppIcon.icns'})
 
 
-def source_files(root):
+def pinkie_named(name):
+    # Files this repository owns. A migrated core also ships upstream chunks
+    # (provider icons, page chunks) that must never be treated as stale skin.
+    return (name.startswith(('laolao-', 'vendor/', 'fonts/', 'study-desk/'))
+            or name in FRAGMENTS or name in {'PinkieAppIcon.icns', 'CLeAppIcon.icns'})
+
+
+def is_migrated_core(control):
+    """True when <package>/pinkie-patches.json marks a K3 migrated C.le. core.
+
+    That package already baked the moved patch/*.mjs files (and its own Vite
+    Control UI chunks) into the source, so ui/runtime and
+    ui/control-ui.index.html belong to a different OpenClaw build. A malformed
+    manifest fails closed: guessing here would ship a mixed renderer.
+    """
+    manifest = Path(control).parent.parent / PATCHES
+    if not manifest.exists():
+        return False
+    try:
+        data = json.loads(manifest.read_text(encoding='utf-8'))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(f'{manifest} is not valid JSON: {error}')
+    if not isinstance(data, dict) or data.get('schema') != 1:
+        raise ValueError(f'{manifest} must be a schema-1 object')
+    patches = data.get('patches')
+    if not isinstance(patches, list) or not patches:
+        raise ValueError(f'{manifest} must list at least one migrated patch')
+    return True
+
+
+def source_files(root, include_runtime=True):
     """Keep nested fonts, vendors and art automatically; no platform file lists."""
     root = Path(root)
     policy = json.loads((root / 'ui/parity-policy.json').read_text(encoding='utf-8'))
     excluded = set(policy['native_only_assets'])
     result = {}
     folded = {}
-    directories = [(root / 'ui/assets', ''), (root / 'ui/injections', ''),
-                   (root / 'ui/runtime', 'assets/')]
+    directories = [(root / 'ui/assets', ''), (root / 'ui/injections', '')]
+    if include_runtime:
+        # Only a plain OpenClaw (or pre-K3) core is missing the renderer the
+        # moved patches used to build; a migrated core compiles its own.
+        directories.append((root / 'ui/runtime', 'assets/'))
     for directory, prefix in directories:
         for file in sorted(directory.rglob('*')):
             if not file.is_file():
@@ -96,6 +130,18 @@ def source_files(root):
     result['apple-touch-icon.png'] = root / 'ui/assets/laolao-avatar.png'
     result['provider-icons/ProviderIcon-crossmodel.svg'] = root / 'ui/assets/ProviderIcon-crossmodel.svg'
     return result
+
+
+def core_source_files(root, control):
+    """Sources for a migrated core: only Pinkie's own files, never its chunks.
+
+    The core's assets/ directory already holds the compiled renderer that
+    matches its index.html; copying ui/runtime over it would rename the entry
+    to the OpenClaw snapshot and break every lazy import.
+    """
+    # Keep the shared crossmodel icon alias: tools/assets/stamp.mjs hashes it
+    # into laolao-asset-manifest.js from the same source, so both must agree.
+    return source_files(root, include_runtime=False)
 
 
 def read_entry_bytes(item):
@@ -325,14 +371,17 @@ def install(root, control, verify=True):
     # inspect after stamping sees the final bytes). Each inspect reads every
     # package file back, which is most of an install's time on Windows.
     root, control = Path(root), Path(control)
-    files = source_files(root)
+    migrated = is_migrated_core(control)
+    files = core_source_files(root, control) if migrated else source_files(root)
     stamped = stamped_sources(root, files)
     data_map = stamped[0]
     index = control / 'index.html'
     # The entrypoint is browser code too. A platform runtime overlay must not
-    # supply different feature flags, bootstrap or fallback UI.
+    # supply different feature flags, bootstrap or fallback UI. A migrated
+    # core already compiled its own index.html with its real chunk names, so
+    # only it may be the base there.
     template = root / 'ui/control-ui.index.html'
-    base = template if template.is_file() else index
+    base = index if migrated or not template.is_file() else template
     base_html = base.read_bytes().decode('utf-8-sig')
     for name, data in data_map.items():
         write_if_changed(control / name, data)
@@ -341,9 +390,12 @@ def install(root, control, verify=True):
             write_if_changed(control / name, b'null\n')
     # Remove stale UI and raw build fragments even in a dirty installation.
     # User statistics and runtime-generated learning metadata are not artwork.
+    # On a migrated core only Pinkie's own files are ours to delete; its
+    # provider icons and page chunks belong to the compiled renderer.
+    stale = pinkie_named if migrated else ui_resource
     for file in list(control.rglob('*')):
         name = file.relative_to(control).as_posix()
-        if file.is_file() and (retired(name) or (ui_resource(name) and name not in data_map and name not in RUNTIME_DATA)):
+        if file.is_file() and (retired(name) or (stale(name) and name not in data_map and name not in RUNTIME_DATA)):
             file.unlink()
     refresh_native_imports(control)
     brand_service_worker(control)
@@ -362,13 +414,21 @@ def inspect(root, control, files=None, stamped=None):
     # the caller (install) has just computed them. They cover only the source
     # side; every package file under control is still read back and compared.
     root, control = Path(root), Path(control)
-    expected = files if files is not None else source_files(root)
+    migrated = is_migrated_core(control)
+    stale = pinkie_named if migrated else ui_resource
+    expected = files if files is not None else (
+        core_source_files(root, control) if migrated else source_files(root))
     if stamped is None:
         stamped = stamped_sources(root, expected)
     data_map, hashes = stamped
     html = (control / 'index.html').read_bytes().decode('utf-8-sig')
     template = root / 'ui/control-ui.index.html'
-    if template.is_file() and html != normalize_index(template.read_bytes().decode('utf-8-sig'), root, expected, control, stamped):
+    # A migrated core owns its entry HTML: check that installation is a fixed
+    # point instead of comparing it with a template built for another core.
+    if migrated:
+        if html != normalize_index(html, root, expected, control, stamped):
+            raise ValueError('package entry HTML differs from the shared entrypoint')
+    elif template.is_file() and html != normalize_index(template.read_bytes().decode('utf-8-sig'), root, expected, control, stamped):
         raise ValueError('package entry HTML differs from the shared entrypoint')
     wanted = [t for group in entry_tags(root, expected, stamped) for t in group]
     actual = [m[0] for m in TAG.finditer(html) if (r := REF.search(m[0])) and owned(r[1])
@@ -382,7 +442,7 @@ def inspect(root, control, files=None, stamped=None):
     if handoffs != [version_tag('<script src="/laolao-handoff-bootstrap.js?v=@hash"></script>', data_map, hashes)]:
         raise ValueError('missing, duplicate or stale splash handoff bootstrap')
     manifest = {'schema': 1, 'injections': actual, 'resources': {}}
-    if template.is_file():
+    if migrated or template.is_file():
         data = (control / 'index.html').read_bytes()
         manifest['resources']['index.html'] = {'sha256': digest(data), 'bytes': len(data)}
     for match in TAG.finditer(html):
@@ -409,7 +469,8 @@ def inspect(root, control, files=None, stamped=None):
         name = file.relative_to(control).as_posix()
         if file.is_file() and retired(name):
             raise ValueError(f'retired Cle UI remains in package: {file}')
-        if file.is_file() and ui_resource(name) and name not in data_map and name not in RUNTIME_DATA:
+        if (file.is_file() and stale(name) and name not in data_map
+                and name not in RUNTIME_DATA and name not in manifest['resources']):
             raise ValueError(f'unlisted UI resource remains in package: {name}')
     return manifest
 

@@ -206,17 +206,17 @@
     const step = charDelay(list.length);
     const animate = !reduced();
     const write = () => {
-      // 逐字一个 span（浮现用）；同一个关键词的字包在一个 .pk-metre-kw 里（下划线连成一条）。
-      const nodes = [];
+      // 逐字一个 span（浮现用）；同一个关键词的字包在一个 .pk-metre-kw 里（下划线连成一条）；行尾标点与前字绑定防行首孤立逗号。
+      const nodes = [], NO_START = /^[，。！？、；：）》」』】…—.,!?;:)]$/;
       let group = null;
       list.forEach(({ch, kw}, index) => {
-        const span = document.createElement('span');
-        span.className = 'pk-metre-ch';
-        span.textContent = ch;
+        const span = document.createElement('span'); span.className = 'pk-metre-ch'; span.textContent = ch;
         if (animate) span.style.animationDelay = `${Math.round(index * step)}ms`;
         if (kw) {
           if (!group) { group = document.createElement('span'); group.className = 'pk-metre-kw'; nodes.push(group); }
           group.append(span);
+        } else if (NO_START.test(ch) && nodes.length) {
+          group = null; const prev = nodes[nodes.length - 1]; if (prev.dataset?.pkNoBreak === '1') prev.append(span); else { const w = document.createElement('span'); w.style.whiteSpace = 'nowrap'; w.dataset.pkNoBreak = '1'; w.append(prev, span); nodes[nodes.length - 1] = w; }
         } else { group = null; nodes.push(span); }
       });
       line.replaceChildren(...nodes);
@@ -281,7 +281,10 @@
   function syncTitle() {
     const root = document.documentElement;
     const header = isMetre() && root.getAttribute('data-laolao-startup-home') !== '1' ? document.querySelector('.dashboard-header') : null;
-    const onUsage = /^\/usage(?:\/|$)/.test(window.location.pathname), name = header ? (onUsage ? '用量' : ([...document.querySelectorAll('aside.sidebar .sidebar-recent-session--active .sidebar-recent-session__name')].find((node) => node.getClientRects().length)?.textContent || '').trim()) : '';
+    // 选了外部引擎时（laolao-metre-engine.js）：侧栏这一行还是外层 Metre 会话，未必起过名；引擎线自己的标题更准，优先用它（11-30 用户走查）。
+    const engineTitle = header && root.getAttribute('data-pk-engine') === 'on' ? (root.dataset.pkEngineTitle || '').trim() : '';
+    const onUsage = /^\/usage(?:\/|$)/.test(window.location.pathname), sideName = header ? (onUsage ? '用量' : ([...document.querySelectorAll('aside.sidebar .sidebar-recent-session--active .sidebar-recent-session__name')].find((node) => node.getClientRects().length)?.textContent || '').trim()) : '';
+    const name = engineTitle || sideName;
     if (!name) { if (titleEl?.isConnected) titleEl.remove(); return; }
     if (!titleEl) { titleEl = document.createElement('span'); titleEl.className = 'pk-metre-title'; }
     if (titleEl.textContent !== name) { titleEl.textContent = name; titleEl.title = name; }
@@ -348,7 +351,7 @@
           node => node.matches?.(mountSelector) || node.querySelector?.(mountSelector)
         ))) queueSync();
     })?.watch(root, {childList: true, attributes: true,
-      attributeFilter: ['class', 'data-laolao-startup-home', 'data-laolao-mode']});
+      attributeFilter: ['class', 'data-laolao-startup-home', 'data-laolao-mode', 'data-pk-engine', 'data-pk-engine-title']});
   }
   queueSync();
 

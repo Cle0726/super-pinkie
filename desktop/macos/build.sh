@@ -331,6 +331,13 @@ sed \
   -e "s/@PYTHON_VERSION@/$PYTHON_VERSION/g" \
   "$SCRIPT_DIR/runtime-manifest.json.in" > "$RUNTIME_ROOT/runtime-manifest.json"
 
+# #786 类防线：记录补丁前的内核快照（含 UI 资产），与 build-win.ps1 对齐。
+# 打补丁后由 --check-snapshot 对每个新增/变化的 dist JS 跑 node --check。
+run_with_isolated_home "$RUNTIME_ROOT/bin/node" \
+  "$REPO_ROOT/tools/core/verify-cle-patches.mjs" \
+  --openclaw-root "$RUNTIME_ROOT/openclaw" \
+  --snapshot-out "$RUNTIME_ROOT/pinkie-syntax-before.json"
+
 # Patch the copied OpenClaw package before signing. Build-only mode never
 # touches the user's config, personas or history. (超級碧琪 only.)
 run_with_isolated_home env \
@@ -344,8 +351,36 @@ run_with_isolated_home env \
   PINKIE_SKIP_APP_BUNDLES=1 \
   /bin/bash "$REPO_ROOT/installer/macos/apply-theme.sh"
 
-run_with_isolated_home env OPENCLAW_ROOT="$RUNTIME_ROOT/openclaw" \
-  "$RUNTIME_ROOT/bin/node" "$REPO_ROOT/patch/apply-pinkie-managed-skills.mjs"
+# K3: a c.4+ core ships pinkie-patches.json recording this patch as already
+# baked into its source; re-running it would rewrite files the core compiled.
+# Ask the shared sync table first. A failed or unknown decision stops the build
+# (fail closed) instead of silently skipping or applying anyway.
+MANAGED_SKILLS_DECISION="$(run_with_isolated_home "$RUNTIME_ROOT/bin/node" \
+  "$REPO_ROOT/tools/cle/patch-sync-table.mjs" --check-skip \
+  "$RUNTIME_ROOT/openclaw" "$REPO_ROOT/patch/apply-pinkie-managed-skills.mjs")" || {
+  echo "error: patch-sync-table --check-skip failed for apply-pinkie-managed-skills.mjs" >&2
+  exit 1
+}
+case "$MANAGED_SKILLS_DECISION" in
+  skip)
+    echo "  migrated apply-pinkie-managed-skills.mjs  already in cle-core source, skipped"
+    ;;
+  pending-sync|apply)
+    run_with_isolated_home env OPENCLAW_ROOT="$RUNTIME_ROOT/openclaw" \
+      "$RUNTIME_ROOT/bin/node" "$REPO_ROOT/patch/apply-pinkie-managed-skills.mjs"
+    ;;
+  *)
+    echo "error: patch-sync-table --check-skip returned an unknown decision: $MANAGED_SKILLS_DECISION" >&2
+    exit 1
+    ;;
+esac
+
+# 补丁/UI 注入后：对所有变化过的 dist JS 跑 node --check，失败即中止。
+run_with_isolated_home "$RUNTIME_ROOT/bin/node" \
+  "$REPO_ROOT/tools/core/verify-cle-patches.mjs" \
+  --openclaw-root "$RUNTIME_ROOT/openclaw" \
+  --check-snapshot "$RUNTIME_ROOT/pinkie-syntax-before.json"
+rm -f "$RUNTIME_ROOT/pinkie-syntax-before.json"
 
 sed \
   -e "s/@VERSION@/$VERSION/g" \

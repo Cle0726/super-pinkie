@@ -33,6 +33,7 @@ $ProxyPort    = if ($env:UR_PROXY_LISTEN) { $env:UR_PROXY_LISTEN } elseif ($env:
 $UpstreamPort = if ($env:UR_PROXY_UPSTREAM_PORT) { $env:UR_PROXY_UPSTREAM_PORT } elseif ($env:UR_UPSTREAM_PORT) { $env:UR_UPSTREAM_PORT } else { "1466" }
 $ProxyScript  = Join-Path $RepoDir "proxy\mm-retry-proxy.py"
 $PatchScript  = Join-Path $RepoDir "patch\reapply-unrestricted-patch.mjs"
+$PatchSyncTable = Join-Path $RepoDir "tools\cle\patch-sync-table.mjs"
 $CoreManifestTool = Join-Path $RepoDir "tools\core\manifest.mjs"
 $TaskName     = "OpenClawURProxy"
 $GatewayWatchdogTask = "OpenClawGatewayWatchdog"
@@ -96,26 +97,59 @@ Copy-Item (Join-Path $RepoDir "prompts\unrestricted-prompt-*.txt") $PromptsDir -
 $count = (Get-ChildItem (Join-Path $RepoDir "prompts\unrestricted-prompt-*.txt")).Count
 Write-Host "    $count prompt files installed"
 
+# K3: a c.4+ core ships pinkie-patches.json recording the patches baked into its
+# source; re-running one rewrites files the core already compiled (#786). Ask the
+# shared sync table before each backend patch, exactly like install.sh's run_patch.
+# A plain OpenClaw target has no manifest, so the patch runs unchanged.
+function Resolve-PatchTargetRoot {
+  $candidates = @()
+  if ($env:OPENCLAW_ROOT) { $candidates += $env:OPENCLAW_ROOT }
+  $entry = if ($env:PINKIE_OPENCLAW_ENTRY) { $env:PINKIE_OPENCLAW_ENTRY } else { Join-Path $env:APPDATA "npm\node_modules\openclaw\openclaw.mjs" }
+  if ($entry) { $candidates += (Split-Path -Parent $entry) }
+  foreach ($candidate in $candidates) {
+    if (-not $candidate) { continue }
+    # OPENCLAW_ROOT may name the package dir or its parent (npm node_modules).
+    foreach ($root in @($candidate, (Join-Path $candidate "node_modules\openclaw"), (Join-Path $candidate "openclaw"))) {
+      if (Test-Path -LiteralPath (Join-Path $root "pinkie-patches.json") -PathType Leaf) { return $root }
+    }
+  }
+  return ""
+}
+
+function Invoke-CleAwarePatch([string]$PatchFile, [string]$Label) {
+  $targetRoot = Resolve-PatchTargetRoot
+  if ($targetRoot) {
+    $decision = (& node $PatchSyncTable --check-skip $targetRoot $PatchFile 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw "$Label check failed (patch-sync-table exit $LASTEXITCODE): $decision" }
+    switch ($decision) {
+      "skip" {
+        Write-Host "    migrated $(Split-Path -Leaf $PatchFile)  already in cle-core source, skipped"
+        return
+      }
+      "pending-sync" {
+        Write-Host "    note     $(Split-Path -Leaf $PatchFile)  listed in core manifest but sha256 differs, applying (pending-sync)"
+      }
+      "apply" { }
+      default { throw "$Label check returned an unknown decision: $decision" }
+    }
+  }
+  node $PatchFile
+  if ($LASTEXITCODE -ne 0) { throw "$Label failed" }
+}
+
 # ── 2/6  传输层补丁 ───────────────────────────────────────────────────────
 Write-Host "==> 2/6  patching C.le. compatibility transports"
+# reapply-unrestricted-patch is NOT_IN_CORE by design: always applied.
 node $PatchScript
 if ($LASTEXITCODE -ne 0) { throw "Transport patch failed" }
-node (Join-Path $RepoDir "patch\apply-context-budget.mjs")
-if ($LASTEXITCODE -ne 0) { throw "Context protection patch failed" }
-node (Join-Path $RepoDir "patch\apply-compaction-boundary-recovery.mjs")
-if ($LASTEXITCODE -ne 0) { throw "Compaction boundary recovery patch failed" }
-node (Join-Path $RepoDir "patch\apply-same-session-recovery.mjs")
-if ($LASTEXITCODE -ne 0) { throw "Same-session recovery patch failed" }
-node (Join-Path $RepoDir "patch\apply-steer-fallback-wait.mjs")
-if ($LASTEXITCODE -ne 0) { throw "Steer fallback patch failed" }
-node (Join-Path $RepoDir "patch\apply-retry-single-user.mjs")
-if ($LASTEXITCODE -ne 0) { throw "Retry single user patch failed" }
-node (Join-Path $RepoDir "patch\apply-noop-write-continue.mjs")
-if ($LASTEXITCODE -ne 0) { throw "No-op write continue patch failed" }
-node (Join-Path $RepoDir "patch\apply-loopback-model-reliability.mjs")
-if ($LASTEXITCODE -ne 0) { throw "Loopback model reliability patch failed" }
-node (Join-Path $RepoDir "patch\apply-local-unrestricted-policy.mjs")
-if ($LASTEXITCODE -ne 0) { throw "Local unrestricted policy patch failed" }
+Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-context-budget.mjs") "Context protection patch"
+Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-compaction-boundary-recovery.mjs") "Compaction boundary recovery patch"
+Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-same-session-recovery.mjs") "Same-session recovery patch"
+Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-steer-fallback-wait.mjs") "Steer fallback patch"
+Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-retry-single-user.mjs") "Retry single user patch"
+Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-noop-write-continue.mjs") "No-op write continue patch"
+Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-loopback-model-reliability.mjs") "Loopback model reliability patch"
+Invoke-CleAwarePatch (Join-Path $RepoDir "patch\apply-local-unrestricted-policy.mjs") "Local unrestricted policy patch"
 python (Join-Path $RepoDir "services\context\setup.py")
 if ($LASTEXITCODE -ne 0) { throw "Context policy setup failed" }
 python (Join-Path $RepoDir "services\project-scope\setup.py")

@@ -19,6 +19,47 @@ import { buildInstallLock, envWithoutTokens, installLockedTarball } from '../too
 import { compareCores } from '../tools/core/verify-equivalence.mjs';
 
 const read = (rel) => fs.readFileSync(path.join(DEFAULT_REPO_ROOT, rel), 'utf8');
+const sha = (text) => crypto.createHash('sha256').update(text).digest('hex');
+
+// K3: a valid pinkie-patches.json as shipped by c.4+ (two migrated patches).
+const validManifest = () => ({
+  schema: 1,
+  patches: [
+    { name: 'apply-a', file: 'patch/apply-a.mjs', sha256: sha('a') },
+    { name: 'apply-b', file: 'patch/apply-b.mjs', sha256: sha('b') },
+  ],
+});
+
+// K3: build a fake core prefix. `manifest === undefined` omits pinkie-patches.json,
+// `manifest === null` also omits it (callers use undefined for "missing").
+function makeCore(prefix, options = {}) {
+  const {
+    body = 'same', chunk = 'index-AAAA.js', hoist = false, leftVersion = '1.0.0',
+    main = 'dist/run.js', skipAi = false, emptyAi = false, skipEntry = false, skipDist = false,
+    pkgVersion = '1.0.0', aiVersion = pkgVersion, dependencies,
+    manifest,
+  } = options;
+  const root = path.join(prefix, 'node_modules/openclaw');
+  const write = (file, text) => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  };
+  const pkg = { name: 'openclaw', version: pkgVersion, main };
+  if (dependencies !== undefined) pkg.dependencies = dependencies;
+  write(path.join(root, 'package.json'), JSON.stringify(pkg));
+  if (!skipEntry) write(path.join(root, 'openclaw.mjs'), 'export {};\n');
+  if (!skipDist) {
+    write(path.join(root, 'dist/run.js'), body);
+    write(path.join(root, 'dist/control-ui/assets', chunk), 'ui');
+  }
+  if (!skipAi) {
+    write(path.join(root, 'node_modules/@openclaw/ai/package.json'), JSON.stringify({ version: aiVersion }));
+    write(path.join(root, 'node_modules/@openclaw/ai/dist/index.mjs'), emptyAi ? '' : 'ai');
+  }
+  write(path.join(hoist ? prefix : root, 'node_modules/left/package.json'), JSON.stringify({ version: leftVersion }));
+  if (manifest !== undefined) write(path.join(root, 'pinkie-patches.json'), JSON.stringify(manifest));
+  return prefix;
+}
 
 test('core-manifest.json defaults to cle, keeps openclaw as fallback, and stays synced with legacy runtime-manifest.json', () => {
   const manifest = loadCoreManifest(DEFAULT_REPO_ROOT);
@@ -29,7 +70,7 @@ test('core-manifest.json defaults to cle, keeps openclaw as fallback, and stays 
   assert.equal(manifest.openclaw.version, '2026.7.1-2');
   assert.equal(legacy.node, manifest.node);
   assert.equal(legacy.openclaw, manifest.openclaw.version);
-  assert.match(manifest.cle.version, /^2026\.7\.1-2-c\./);
+  assert.match(manifest.cle.version, /^(?:2026\.7\.1-2-c\.\d+|\d{4}\.\d+\.\d+(?:-c\.\d+)?)$/);
   assert.match(manifest.cle.url, /^https:\/\/github\.com\/Cle0726\/cle-core\/releases\/download\//);
   assert.match(manifest.cle.sha256, /^[0-9a-f]{64}$/);
 });
@@ -217,12 +258,141 @@ test('equivalence check catches changed bytes, renamed chunks and hoisted depend
   }
 });
 
+test('K3: --allow-migrated accepts a valid patch manifest with different dist bytes and chunk names', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-k3-migrated-'));
+  try {
+    const official = makeCore(path.join(tmp, 'official'));
+    const cle = makeCore(path.join(tmp, 'cle'), {
+      body: 'k3-patched',
+      chunk: 'index-BBBB.js',
+      manifest: validManifest(),
+    });
+    const result = compareCores(official, cle, { allowMigrated: true });
+    assert.deepEqual(result.problems, []);
+    assert.equal(result.mode, 'k3-migrated');
+    assert.equal(result.migratedPatches, 2);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('K3: --allow-migrated still fails without a valid pinkie-patches.json (fail closed)', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-k3-manifest-'));
+  try {
+    const official = makeCore(path.join(tmp, 'official'));
+    const cases = {
+      missing: undefined,
+      badSchema: { schema: 2, patches: [{ name: 'apply-a', file: 'patch/apply-a.mjs', sha256: sha('x') }] },
+      emptyPatches: { schema: 1, patches: [] },
+      notArray: { schema: 1, patches: 'nope' },
+      badSha: { schema: 1, patches: [{ name: 'apply-a', file: 'patch/apply-a.mjs', sha256: 'abc123' }] },
+      upperSha: { schema: 1, patches: [{ name: 'apply-a', file: 'patch/apply-a.mjs', sha256: sha('x').toUpperCase() }] },
+      missingName: { schema: 1, patches: [{ file: 'patch/apply-a.mjs', sha256: sha('x') }] },
+      missingFile: { schema: 1, patches: [{ name: 'apply-a', sha256: sha('x') }] },
+    };
+    for (const [label, manifest] of Object.entries(cases)) {
+      const cle = makeCore(path.join(tmp, label), { body: 'k3-patched', manifest });
+      const result = compareCores(official, cle, { allowMigrated: true });
+      assert.ok(result.problems.some((p) => /pinkie-patches\.json/.test(p)), `${label}: expected a manifest problem, got ${result.problems.join('; ')}`);
+      assert.equal(result.migratedPatches, 0, `${label}: invalid manifest must not unlock migrated mode`);
+    }
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('K3: --allow-migrated still enforces dependencies, package fields and the vendored @openclaw/ai payload', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-k3-contract-'));
+  try {
+    const official = makeCore(path.join(tmp, 'official'));
+    const base = { body: 'k3-patched', manifest: validManifest() };
+    const hoisted = makeCore(path.join(tmp, 'hoisted'), { ...base, hoist: true });
+    assert.match(compareCores(official, hoisted, { allowMigrated: true }).problems.join('\n'), /dependency .*node_modules\/left/);
+
+    const versioned = makeCore(path.join(tmp, 'versioned'), { ...base, leftVersion: '9.9.9' });
+    assert.match(compareCores(official, versioned, { allowMigrated: true }).problems.join('\n'), /dependency .*node_modules\/left/);
+
+    const contract = makeCore(path.join(tmp, 'contract'), { ...base, main: 'other.js' });
+    assert.match(compareCores(official, contract, { allowMigrated: true }).problems.join('\n'), /package\.json: changed main/);
+
+    const noAi = makeCore(path.join(tmp, 'no-ai'), { ...base, skipAi: true });
+    assert.match(compareCores(official, noAi, { allowMigrated: true }).problems.join('\n'), /@openclaw\/ai: .*must exist/);
+
+    const emptyAi = makeCore(path.join(tmp, 'empty-ai'), { ...base, emptyAi: true });
+    assert.match(compareCores(official, emptyAi, { allowMigrated: true }).problems.join('\n'), /@openclaw\/ai: .*must exist and be non-empty/);
+
+    const noEntry = makeCore(path.join(tmp, 'no-entry'), { ...base, skipEntry: true });
+    assert.match(compareCores(official, noEntry, { allowMigrated: true }).problems.join('\n'), /openclaw\.mjs must exist and be non-empty/);
+
+    const noDist = makeCore(path.join(tmp, 'no-dist'), { ...base, skipDist: true });
+    assert.match(compareCores(official, noDist, { allowMigrated: true }).problems.join('\n'), /dist\/ must exist and be non-empty/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('K3: byte and chunk differences still fail without allowMigrated', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-k3-strict-'));
+  try {
+    const official = makeCore(path.join(tmp, 'official'));
+    const cle = makeCore(path.join(tmp, 'cle'), { body: 'k3-patched', chunk: 'index-BBBB.js', manifest: validManifest() });
+    const problems = compareCores(official, cle).problems.join('\n');
+    assert.match(problems, /changed dist\/run\.js/);
+    assert.match(problems, /missing dist\/control-ui\/assets\/index-AAAA\.js/);
+    assert.equal(compareCores(official, cle).mode, 'k2-byte');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('K3: the verify-equivalence CLI runs in migrated mode with --allow-migrated and fails closed without a manifest', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-k3-cli-'));
+  try {
+    const official = makeCore(path.join(tmp, 'official'));
+    const cle = makeCore(path.join(tmp, 'cle'), { body: 'k3-patched', chunk: 'index-BBBB.js', manifest: validManifest() });
+    const cli = path.join(DEFAULT_REPO_ROOT, 'tools', 'core', 'verify-equivalence.mjs');
+    const args = [cli, '--openclaw-prefix', official, '--cle-prefix', cle];
+
+    const migrated = spawnSync(process.execPath, [...args, '--allow-migrated'], { encoding: 'utf8' });
+    assert.equal(migrated.status, 0, migrated.stdout + migrated.stderr);
+    assert.match(migrated.stdout, /mode=k3-migrated/);
+    assert.match(migrated.stdout, /migratedPatches=2/);
+    assert.match(migrated.stdout, /problems=0/);
+
+    const strict = spawnSync(process.execPath, args, { encoding: 'utf8' });
+    assert.equal(strict.status, 1, 'without --allow-migrated the byte drift must fail');
+    assert.match(strict.stdout, /mode=k2-byte/);
+    assert.match(strict.stdout, /problems=[1-9]/);
+
+    const noManifest = makeCore(path.join(tmp, 'no-manifest'), { body: 'k3-patched', chunk: 'index-BBBB.js' });
+    const closed = spawnSync(process.execPath, [cli, '--openclaw-prefix', official, '--cle-prefix', noManifest, '--allow-migrated'], { encoding: 'utf8' });
+    assert.equal(closed.status, 1, 'a missing manifest must fail closed');
+    assert.match(closed.stdout, /pinkie-patches\.json: missing/);
+    assert.match(closed.stdout, /migratedPatches=0/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('K2-7: the C.le. CI job fails closed and really compares the two cores', () => {
   const ci = read('.github/workflows/ci.yml');
   const job = ci.slice(ci.indexOf('cle-core-checks:'));
   assert.doesNotMatch(job, /skipping private|exit 0/);
   assert.match(job, /CLE_CORE_TOKEN is not configured[\s\S]{0,120}exit 1/);
   assert.equal(job.match(/verify-equivalence\.mjs/g).length, 2, 'compare before and after patches');
+  assert.equal(
+    job.match(/verify-equivalence\.mjs --openclaw-prefix "\$official" --cle-prefix "\$cle" --allow-migrated/g)?.length,
+    2,
+    'K3: both comparisons must run in migrated mode',
+  );
+  assert.match(
+    job,
+    /node tools\/cle\/patch-sync-table\.mjs --manifest "\$cle\/node_modules\/openclaw\/pinkie-patches\.json" --fail-on-pending/,
+    'K3: the C.le. lane must fail on any pending patch',
+  );
+  assert.match(job, /install --core openclaw --prefix "\$official"/, 'OpenClaw fallback install stays');
+  assert.match(job, /install --core cle --prefix "\$cle"/, 'C.le. install stays');
+  assert.match(job, /verify-cle-patches\.mjs --openclaw-root "\$cle\/node_modules\/openclaw"/, 'C.le. patch run stays');
 });
 
 test("Windows build keeps the build machine's real user folders out of core install, skin and patches", () => {
@@ -349,4 +519,113 @@ test('K4 deferred install/build scripts use C.le. in user-visible messages witho
     /NFSHomeDirectory/,
     'apply-theme.sh skips host launchctl bootstrap when running inside an isolated HOME',
   );
+});
+
+test('installLockedTarball accepts graduated exact coreVersion (e.g. 2027.1.1) and rejects mismatched versions', () => {
+  const realBase = fs.realpathSync(os.tmpdir());
+  const tmp = fs.mkdtempSync(path.join(realBase, 'pinkie-v2027-locked-'));
+  try {
+    const pkgRoot = path.join(tmp, 'src', 'package');
+    fs.mkdirSync(path.join(pkgRoot, 'cle-vendor'), { recursive: true });
+    fs.writeFileSync(path.join(pkgRoot, 'package.json'), JSON.stringify({ name: 'openclaw', version: '2027.1.1' }));
+    fs.writeFileSync(path.join(pkgRoot, 'cle-vendor/openclaw-ai.tgz'), 'ai-bytes');
+    fs.writeFileSync(
+      path.join(pkgRoot, 'npm-shrinkwrap.json'),
+      JSON.stringify({
+        version: '2027.1.1',
+        packages: { '': {}, 'node_modules/@openclaw/ai': { version: '2027.1.1' } },
+      }),
+    );
+    const tgz = path.join(tmp, 'cle-2027.tgz');
+    const tarRes = spawnSync('tar', ['-czf', '../cle-2027.tgz', 'package'], { cwd: path.join(tmp, 'src'), encoding: 'utf8' });
+    assert.equal(tarRes.status, 0, tarRes.stderr);
+
+    const exactTarget = path.join(tmp, 'exact-prefix');
+    let exactCalled = false;
+    installLockedTarball({
+      tarball: tgz,
+      prefixDir: exactTarget,
+      coreVersion: '2027.1.1',
+      registry: 'https://registry.example.test',
+      runNpm: () => { exactCalled = true; },
+    });
+    assert.equal(exactCalled, true, 'exact graduated coreVersion 2027.1.1 must be accepted');
+
+    const suffixedTarget = path.join(tmp, 'suffix-prefix');
+    let suffixCalled = false;
+    installLockedTarball({
+      tarball: tgz,
+      prefixDir: suffixedTarget,
+      coreVersion: '2027.1.1-c.1',
+      registry: 'https://registry.example.test',
+      runNpm: () => { suffixCalled = true; },
+    });
+    assert.equal(suffixCalled, true, 'suffixed coreVersion 2027.1.1-c.1 must also be accepted');
+
+    assert.throws(
+      () => installLockedTarball({
+        tarball: tgz,
+        prefixDir: path.join(tmp, 'bad-prefix'),
+        coreVersion: '2027.1.2',
+        registry: 'https://registry.example.test',
+        runNpm: () => assert.fail('npm must not run on version mismatch'),
+      }),
+      /base version must match/,
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('verify-equivalence --allow-migrated accepts graduated C.le. Core version series (2027.1.1) while keeping strict checks', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-v2027-eq-'));
+  try {
+    const official = makeCore(path.join(tmp, 'official'), {
+      pkgVersion: '2026.7.1-2',
+      dependencies: { '@openclaw/ai': '2026.7.1-2', left: '1.0.0' },
+    });
+    const graduated = makeCore(path.join(tmp, 'graduated'), {
+      body: 'cle-2027-patched',
+      chunk: 'index-2027.js',
+      pkgVersion: '2027.1.1',
+      aiVersion: '2027.1.1',
+      dependencies: { '@openclaw/ai': '2027.1.1', left: '1.0.0' },
+      manifest: validManifest(),
+    });
+    const ok = compareCores(official, graduated, { allowMigrated: true });
+    assert.deepEqual(ok.problems, []);
+    assert.equal(ok.mode, 'k3-migrated');
+
+    // Without allowMigrated, version divergence must still fail strictly.
+    const strict = compareCores(official, graduated, { allowMigrated: false });
+    assert.match(strict.problems.join('\n'), /package\.json: changed version/);
+    assert.match(strict.problems.join('\n'), /dependency node_modules\/openclaw/);
+
+    // Mismatched @openclaw/ai version (not matching havePkg.version) must fail.
+    const badAi = makeCore(path.join(tmp, 'bad-ai'), {
+      body: 'cle-2027-patched',
+      pkgVersion: '2027.1.1',
+      aiVersion: '9.9.9',
+      dependencies: { '@openclaw/ai': '9.9.9', left: '1.0.0' },
+      manifest: validManifest(),
+    });
+    const badAiRes = compareCores(official, badAi, { allowMigrated: true });
+    assert.match(badAiRes.problems.join('\n'), /@openclaw\/ai/);
+    assert.match(badAiRes.problems.join('\n'), /package\.json: changed dependencies/);
+
+    // Third-party dependency drift must still fail.
+    const badDep = makeCore(path.join(tmp, 'bad-dep'), {
+      body: 'cle-2027-patched',
+      pkgVersion: '2027.1.1',
+      aiVersion: '2027.1.1',
+      leftVersion: '2.0.0',
+      dependencies: { '@openclaw/ai': '2027.1.1', left: '2.0.0' },
+      manifest: validManifest(),
+    });
+    const badDepRes = compareCores(official, badDep, { allowMigrated: true });
+    assert.match(badDepRes.problems.join('\n'), /dependency .*node_modules\/left/);
+    assert.match(badDepRes.problems.join('\n'), /package\.json: changed dependencies/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

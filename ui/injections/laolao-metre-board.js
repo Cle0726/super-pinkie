@@ -56,21 +56,21 @@
   };
   const icon = (name) => `<svg class="pk-mb-ic" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON[name]}"/></svg>`;
   const SLOTS = [
-    {id: 'plan', en: 'Programme', title: '节目单', note: '这件事拆成的几支曲子（步骤），奏到哪一支、哪一支卡住。', source: 'pinkie.metre.board → plan'},
-    {id: 'sessions', en: 'Parts', title: '声部', wide: true, note: '一个声部一行：谁在奏（角色与模型）、奏到哪、奏了多久、用量；可以打开、停止、递一句话。', source: 'pinkie.metre.board → sessions'},
-    {id: 'pending', en: 'Cues', title: '等你', note: '等你回答的问题和等你点的确认。有内容时标题上出数字。', source: 'pinkie.metre.board → pending'},
-    {id: 'timeline', en: 'Bars', title: '小节', note: '分谱、交回、打回、验收、出错、收住，一小节一行，新的在上。', source: 'pinkie.metre.board → timeline'},
-    {id: 'changes', en: 'Revisions', title: '改谱', note: '各声部动过的文件，按声部分组，点开在工作台里看。', source: 'pinkie.metre.board → changes'},
-    {id: 'runtime', en: 'Tuning', title: '调音', note: '网关连接、在用模型的健康状态、角色卡检查、最近的上游错误、上下文和累计用量。', source: 'pinkie.metre.board → runtime'},
-    {id: 'memory', en: 'Repertoire', title: '项目记忆', wide: true, note: '当前文件夹记住了什么：按类别分组，可钉住、编辑、删除、搜索；下面列出项目自己的规矩文件，点开在工作台里改。', source: 'pinkie.metre.board → raw, pinkie.metre.memory + pinkie.fs.stat'},
-    {id: 'raw', en: 'Log', title: '排练记录', note: '后台事件流水，排查问题用，默认收起。', source: 'pinkie.metre.board → raw'},
-    {id: 'all', en: 'Ensemble', title: '全部会话', wide: true, note: '所有模式里在跑的会话（S6）：等你的在上，一行一个，点一行跳过去。由 laolao-session-board.js 填。', source: 'window.Pinkie.sessionBoard（sessions.list + 事件）'},
+    {id: 'plan', en: 'Programme', title: '节目单', source: 'pinkie.metre.board → plan'},
+    {id: 'sessions', en: 'Parts', title: '声部', wide: true, source: 'pinkie.metre.board → sessions'},
+    {id: 'pending', en: 'Cues', title: '等你', source: 'pinkie.metre.board → pending'},
+    {id: 'timeline', en: 'Bars', title: '小节', source: 'pinkie.metre.board → timeline'},
+    {id: 'changes', en: 'Revisions', title: '改谱', source: 'pinkie.metre.board → changes'},
+    {id: 'runtime', en: 'Tuning', title: '调音', source: 'pinkie.metre.board → runtime'},
+    {id: 'memory', en: 'Repertoire', title: '项目记忆', wide: true, source: 'pinkie.metre.board → raw, pinkie.metre.memory + pinkie.fs.stat'},
+    {id: 'raw', en: 'Log', title: '排练记录', source: 'pinkie.metre.board → raw'},
+    {id: 'all', en: 'Ensemble', title: '全部会话', wide: true, source: 'window.Pinkie.sessionBoard（sessions.list + 事件）'},
   ];
   const STATS = [
-    {id: 'state', label: '此刻', hint: '在奏 · 等你 · 已收'},
-    {id: 'elapsed', label: '奏了多久', hint: '从第一拍算起'},
-    {id: 'running', label: '在奏 / 上限', hint: '同时在奏的声部'},
-    {id: 'returned', label: '交回 · 出错', hint: '验收过的和出错的'},
+    {id: 'state', label: '此刻'},
+    {id: 'elapsed', label: '奏了多久'},
+    {id: 'running', label: '在奏 / 上限'},
+    {id: 'returned', label: '交回 · 出错'},
   ];
 
   const h = (tag, cls, html) => { const node = document.createElement(tag); if (cls) node.className = cls; if (html != null) node.innerHTML = html; return node; };
@@ -80,7 +80,7 @@
   // 还没接上数据层、或者数据层还没读到数据时的占位：只说「正在读取…」，不再拿版式示例充数（K8-4）。
   function placeholder(slot) {
     const body = h('div', 'pk-metre-board__body is-placeholder');
-    body.append(h('div', 'pk-mb-empty', '正在读取…'), h('p', 'pk-metre-board__note', slot.note));
+    body.append(h('div', 'pk-mb-empty', '正在读取…'));
     return body;
   }
   function build() {
@@ -94,7 +94,7 @@
     const head = h('header', 'pk-metre-board__head');
     // 标题前是 Metre 的标志（laolao-metre-brand.js，先于本文件加载）；没有就退回拍号记号。
     const logo = window.__pinkieMetreBrand?.mark({title: ''}) || `<svg class="pk-metre-board__beat" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 3.5v13M8.5 8v8.5M12.5 8v8.5M16.5 8v8.5"/></svg>`;
-    const title = h('div', 'pk-metre-board__title', `<h2><span class="pk-metre-board__beat">${logo}</span>总谱</h2><p>一件事的全部声部：节目单奏到哪、谁在奏、等你的、改了哪些谱。</p>`);
+    const title = h('div', 'pk-metre-board__title', `<h2><span class="pk-metre-board__beat">${logo}</span>总谱</h2>`);
     const actions = h('div', 'pk-metre-board__actions');
     for (const [id, text] of [['pause', '暂停分谱'], ['stop', '全体收住']]) {
       const btn = h('button', `pk-metre-board__btn pk-metre-board__btn--${id}`, text);
@@ -114,7 +114,7 @@
       const value = stat.id === 'running'
         ? `<strong class="pk-metre-board__stat-value pk-metre-board__sig" data-metre-stat="running"><b>—</b><b>—</b></strong>`
         : `<strong class="pk-metre-board__stat-value" data-metre-stat="${stat.id}">—</strong>`;
-      const tile = h('div', 'pk-metre-board__stat', `<span class="pk-metre-board__stat-label">${stat.label}</span>${value}<span class="pk-metre-board__stat-hint">${stat.hint}</span>`);
+      const tile = h('div', 'pk-metre-board__stat', `<span class="pk-metre-board__stat-label">${stat.label}</span>${value}`);
       stats.append(tile);
     }
 
@@ -153,7 +153,7 @@
     });
     grip.addEventListener('dblclick', () => { savedWidth = 0; try { localStorage.removeItem(WIDTH_KEY); } catch {} place(); });
     page.append(grip, head, scroll);
-    document.body.append(page);
+    (document.querySelector('openclaw-app') || document.body).append(page);
   }
   // 停在右边：对话区让出这块宽度，Metre 的流式输出照常看得见；左边沿可以拖宽拖窄。
   // 内容区太窄（放不下「对话至少 CHAT_MIN + 面板至少 PANEL_MIN」）时退成盖住内容区的浮层。
@@ -310,7 +310,7 @@
       row.append(label);
       const list = h('div', 'pk-metre-quick__list');
       for (const item of HOME_CARDS) {
-        const btn = h('button', 'pk-metre-quick__card', `<span class="pk-metre-quick__art">${MINI[item.art]()}</span><span class="pk-metre-quick__title">${item.title}</span><span class="pk-metre-quick__text">${item.text}</span>`);
+        const btn = h('button', 'pk-metre-quick__card', `<span class="pk-metre-quick__art">${MINI[item.art]()}</span><span class="pk-metre-quick__title">${item.title}</span>`);
         btn.type = 'button';
         btn.addEventListener('click', () => api.open(item.slot));
         list.append(btn);

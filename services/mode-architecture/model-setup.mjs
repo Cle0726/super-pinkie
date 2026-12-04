@@ -16,6 +16,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+// 以前在非 UTF-8 locale 的 Windows 上，配置读写的某一步把 UTF-8 的「·」（字节 C2 B7）按
+// Latin-1/cp1252 读了一遍，存成了两个字符「Â·」。新存的名字不会再坏；旧配置里存坏的名字
+// 在读出来显示时顺手修回，不是「Â·」原样的字符串不受影响。
+export function repairModelName(name) {
+  return typeof name === 'string' && name.includes('Â·') ? name.replaceAll('Â·', '·') : name;
+}
+
 // 预设逐个对照官方文档核实（2026-11-13），来源写在 briefs/settings-guard/PROGRESS.md。
 export const PRESETS = Object.freeze([
   {id: 'deepseek', label: 'DeepSeek 深度求索', region: 'cn', baseUrl: 'https://api.deepseek.com', api: 'openai-completions',
@@ -292,7 +299,7 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       baseUrl: provider?.baseUrl || '', keyTail: keyTail(provider?.apiKey), hasKey: Boolean(provider?.apiKey),
       models: (provider?.models || []).map(m => ({
         id: m.id,
-        name: m.name || m.id,
+        name: repairModelName(m.name) || m.id,
         vision: hasVisionInput(m),
         reasoning: m.reasoning === true,
         contextWindow: Number(m.contextWindow || m.contextTokens) || 0,

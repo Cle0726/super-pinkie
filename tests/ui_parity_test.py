@@ -2,6 +2,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import shutil
 import sys
 import tempfile
 import unittest
@@ -288,6 +289,119 @@ class SharedUiBundleTests(unittest.TestCase):
             (root / 'ui/assets/deep-think/tier.webm').write_text('version https://git-lfs.github.com/spec/v1\n')
             with self.assertRaisesRegex(ValueError, 'LFS pointer'):
                 bundle.source_files(root)
+
+    # ---- K3: a c.4+ migrated core ships pinkie-patches.json and its own
+    # compiled Control UI chunks. bundle.py must keep those chunks and its
+    # index.html, install only Pinkie's resources, and never copy ui/runtime.
+    def migrated_fixture(self, root):
+        self.fixture(root)  # ui/assets, ui/injections and the parity policy
+        runtime = root / 'ui/runtime'
+        runtime.mkdir(parents=True)
+        (runtime / 'chat-page-decoy.js').write_text('openclawSnapshotRenderer()')
+        (runtime / 'index-decoy.js').write_text('import("./chat-page-decoy.js")')
+        openclaw = root / 'pkg/node_modules/openclaw'
+        control = openclaw / 'dist/control-ui'
+        (control / 'assets').mkdir(parents=True)
+        # The core's own Vite chunks, including one unrelated page chunk and
+        # its provider icons: all of these must survive untouched.
+        (control / 'assets/index-core.js').write_text('import("./chat-page-core.js")')
+        (control / 'assets/chat-page-core.js').write_text('pinkie-process data-pinkie-thinking')
+        (control / 'assets/nodes-core.js').write_text('upstreamNodeChunk()')
+        (control / 'provider-icons').mkdir()
+        (control / 'provider-icons/ProviderIcon-gemini.svg').write_text('<svg>gemini</svg>')
+        (control / 'index.html').write_text(
+            '<!doctype html><html><head><script type="module" src="/assets/index-core.js"></script>'
+            '</head><body><openclaw-app></openclaw-app></body></html>')
+        manifest = {'schema': 1, 'patches': [{'name': 'apply-pinkie-managed-skills', 'sha256': 'a' * 64}]}
+        (openclaw / 'pinkie-patches.json').write_text(json.dumps(manifest))
+        return control
+
+    def stamp(self, root, control, output):
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('node is required to run the real stamping tool')
+        import subprocess
+        subprocess.run(
+            [node, str(ROOT / 'tools/assets/stamp.mjs'), '--root', str(root),
+             '--control-ui', str(control), '--manifest', str(output)],
+            check=True, capture_output=True)
+
+    def test_migrated_core_keeps_its_own_chunks_and_never_copies_ui_runtime(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            control = self.migrated_fixture(root)
+            self.assertTrue(bundle.is_migrated_core(control))
+            manifest = bundle.install(root, control)
+            # Pinkie's skin lands, the core's compiled renderer does not.
+            self.assertTrue((control / 'laolao-night.js').is_file())
+            self.assertIn('laolao-night.js', manifest['resources'])
+            self.assertFalse((control / 'assets/chat-page-decoy.js').exists())
+            self.assertFalse((control / 'assets/index-decoy.js').exists())
+            self.assertEqual((control / 'assets/index-core.js').read_text(),
+                             'import("./chat-page-core.js?v=' + bundle.sha10(b'pinkie-process data-pinkie-thinking') + '")')
+            self.assertEqual((control / 'assets/nodes-core.js').read_text(), 'upstreamNodeChunk()')
+            self.assertEqual((control / 'provider-icons/ProviderIcon-gemini.svg').read_text(), '<svg>gemini</svg>')
+            html = (control / 'index.html').read_text()
+            self.assertIn('/assets/index-core.js?v=', html)
+            self.assertNotIn('index-decoy.js', html)
+            # Every core chunk is recorded so the Mac and Windows manifests
+            # can be compared byte for byte. The core's own provider icons are
+            # verified in place but stay out of the skin manifest.
+            for name in ('assets/index-core.js', 'assets/chat-page-core.js',
+                         'assets/nodes-core.js', 'index.html'):
+                self.assertIn(name, manifest['resources'])
+            self.assertNotIn('provider-icons/ProviderIcon-gemini.svg', manifest['resources'])
+
+    def test_migrated_core_install_stamp_check_is_a_fixed_point(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            control = self.migrated_fixture(root)
+            output = root / 'windows-ui-manifest.json'
+            bundle.install(root, control)
+            self.stamp(root, control, output)
+            first = bundle.inspect(root, control)
+            self.assertEqual(json.loads(output.read_text(encoding='utf-8')), first)
+            self.assertEqual(json.loads((control / bundle.MANIFEST).read_text(encoding='utf-8')), first)
+            first_index = (control / 'index.html').read_bytes()
+            # A second full pass (as build-win.ps1 runs it) must not drift.
+            bundle.install(root, control)
+            self.stamp(root, control, output)
+            self.assertEqual(first, bundle.inspect(root, control))
+            self.assertEqual(first_index, (control / 'index.html').read_bytes())
+            self.assertEqual(json.loads(output.read_text(encoding='utf-8')), first)
+
+    def test_malformed_migrated_manifest_fails_closed(self):
+        cases = (
+            ('{not json', 'not valid JSON'),
+            (json.dumps({'schema': 2, 'patches': [{'name': 'x', 'sha256': 'a' * 64}]}), 'schema-1'),
+            (json.dumps({'schema': 1, 'patches': []}), 'at least one migrated patch'),
+        )
+        for text, message in cases:
+            with self.subTest(text=text):
+                with tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    control = self.migrated_fixture(root)
+                    (control.parent.parent / 'pinkie-patches.json').write_text(text)
+                    with self.assertRaisesRegex(ValueError, message):
+                        bundle.is_migrated_core(control)
+                    with self.assertRaisesRegex(ValueError, message):
+                        bundle.install(root, control)
+
+    def test_package_without_the_manifest_keeps_the_original_overlay_behaviour(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            mac, _ = self.fixture(root)
+            self.assertFalse(bundle.is_migrated_core(mac))
+            runtime = root / 'ui/runtime'
+            runtime.mkdir(parents=True)
+            (runtime / 'chat-page-abc.js').write_text('sharedRuntimeRenderer()')
+            (root / 'ui/control-ui.index.html').write_text(
+                (mac / 'index.html').read_text().replace('boot();', 'sharedBoot();'))
+            bundle.install(root, mac)
+            # ui/runtime is still copied into assets/ and the shared template
+            # still owns the entrypoint for a plain OpenClaw package.
+            self.assertEqual((mac / 'assets/chat-page-abc.js').read_text(), 'sharedRuntimeRenderer()')
+            self.assertIn('sharedBoot();', (mac / 'index.html').read_text())
 
     def test_complete_visuals_are_not_disabled_by_memory_or_software_renderer(self):
         source = (ROOT / 'ui/injections/laolao-companion.js').read_text()

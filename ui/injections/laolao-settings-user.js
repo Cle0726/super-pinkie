@@ -205,7 +205,7 @@
     return {label, tone, detail};
   };
 
-  const kernelCredit = (version) => `C.le. 内核 ${version}`; // K4 关于页署名（用户 11-24：不写上游名字，MIT 声明在「第三方许可」里）
+  const kernelCredit = (version) => `C.le. 内核 ${version}`; // K4 关于页署名：纯 C.le. 品牌，不显示第三方名称
   // Small read-only test surface for the preset and exposure rules.
   window.__laolaoUserSettings = Object.freeze({
     presetMap: PRESET_MAP,
@@ -667,7 +667,7 @@
       state.usageValues.set(key, value);
     }
     usageLabel.setAttribute("aria-hidden", "true");
-    makeStatus(aboutCard, "usage"); const noticesHost = element("div", "pinkie-user-settings__notices", aboutCard); noticesHost.pinkieKit = {row, button}; window.dispatchEvent(new CustomEvent("pinkie:settings-notices", {detail: {host: noticesHost}})); state.kernelNote = element("p", "pinkie-user-settings__soft-note", aboutCard, kernelCredit("读取中…")); aboutCard.insertBefore(state.kernelNote, noticesHost); //第三方许可（这张卡片最后一行），内容和弹窗在 laolao-metre-engine.js；K4 内核署名排在它前面
+    makeStatus(aboutCard, "usage"); state.kernelNote = element("p", "pinkie-user-settings__soft-note", aboutCard, kernelCredit("读取中…")); // K4 关于页纯 C.le. 内核署名
 
     const footer = element("footer", "pinkie-user-settings__footer", scroll);
     button("高级设置（开发者）　›", "pinkie-user-settings__advanced-link", footer, () => openAdvanced());
@@ -1223,32 +1223,31 @@
       || model.id === normalized.split("/").at(-1));
     if (item?.name) return item.name;
     const id = normalized.split("/").at(-1);
-    return id.split(/[-_.]+/).filter(Boolean).map((part) => part[0].toUpperCase() + part.slice(1)).join(" ")
+    return (window.Pinkie?.modelNameUtil?.joinVersionDigits(id.split(/[-_.]+/).filter(Boolean)) || id.split(/[-_.]+/).filter(Boolean)).map((part) => part[0].toUpperCase() + part.slice(1)).join(" ")
       || "由碧琪自动选择";
   }
   function buildModelChoices(catalogApi) {
     const groups = [...new Set(state.models.map((model) => catalogApi.group(model)))];
-    state.brandButtons.length = 0;
+    state.brandButtons.length = 0; state.modelChoices.length = 0; for (const box of [state.modelMenu?.firstElementChild, state.modelList]) while (box?.lastChild) box.removeChild(box.lastChild);
     for (const group of groups) {
       const sample = state.models.find((model) => catalogApi.group(model) === group);
       const brand = catalogApi.brand(sample?.provider, sample?.id) || "crossmodel";
-      const tab = button(group, "pinkie-user-settings__brand", state.modelMenu.firstElementChild,
-        () => activateModelGroup(group));
+      const tab = button(group, "pinkie-user-settings__brand", state.modelMenu.firstElementChild, () => activateModelGroup(group));
       tab.dataset.brand = brand;
       tab.setAttribute("aria-pressed", "false");
       state.brandButtons.push([group, tab]);
     }
     for (const model of state.models) {
       const group = catalogApi.group(model);
-      const choice = button(model.name || displayModelName(model.id), "pinkie-user-settings__model-choice", state.modelList,
-        () => saveModel(model));
+      const choice = button(model.name || displayModelName(model.id), "pinkie-user-settings__model-choice", state.modelList, () => saveModel(model));
       choice.dataset.modelGroup = group;
       choice.setAttribute("role", "option");
       state.modelChoices.push([model, group, choice]);
     }
     const current = configuredModelValue(state.config);
-    const currentItem = state.models.find((model) => model.sources?.includes(current)
-      || `${model.provider}/${model.id}` === current || model.id === current);
+    const matchesCurrent = (model, value) => Boolean(value) && (model.sources?.includes(value) || `${model.provider}/${model.id}` === value || model.id === value);
+    const currentItem = state.models.find((model) => matchesCurrent(model, current));
+    for (const [model, , node] of state.modelChoices) { const on = matchesCurrent(model, current); node.classList.toggle("is-selected", on); node.setAttribute("aria-selected", String(on)); }
     activateModelGroup(currentItem ? catalogApi.group(currentItem) : groups[0] || "");
   }
   function activateModelGroup(group) {
@@ -1269,6 +1268,7 @@
     if (!config) return;
     const model = configuredModelValue(config);
     ownText(state.modelButton, displayModelName(model));
+    for (const [item, , node] of state.modelChoices) { const on = Boolean(model) && (item.sources?.includes(model) || `${item.provider}/${item.id}` === model || item.id === model); node.classList.toggle("is-selected", on); node.setAttribute("aria-selected", String(on)); }
     const thinking = thinkingValue(config);
     for (const [value, node] of state.reasoningButtons) setPressed(node, value === thinking);
     const fast = fastModeValue(config);

@@ -27,13 +27,11 @@
   const catalogRequests = new Map();
   const popupLayouts = new Map();
   let popupLayoutFrame = 0;
-
   function releasePopupLayout(details) {
     const state = popupLayouts.get(details);
     state?.observer?.disconnect();
     popupLayouts.delete(details);
   }
-
   function layoutPopup(details) {
     if (!details?.isConnected || !details.open) {
       releasePopupLayout(details);
@@ -68,7 +66,7 @@
     const trigger = (effortView ? effortTriggers.get(details) : details.querySelector(":scope > summary"))?.getBoundingClientRect() || anchor;
     // Keep a fixed label column so changing tiers never shifts the slider under the pointer.
     const width = Math.max(1, Math.min(effortView ? 296 : 360, right - left));
-    const above = Math.max(0, trigger.top - top - 8), below = Math.max(0, bottom - trigger.bottom - 8);
+    const upwardTop = Math.min(trigger.top, anchor.top), above = Math.max(0, upwardTop - top - 8), below = Math.max(0, bottom - trigger.bottom - 8);   // 向上锚在输入框外壳上沿之外，菜单不压住 <textarea>
     const upward = above >= 148 || above >= below;
     const available = upward ? above : below;
     const set = (name, value) => {
@@ -78,12 +76,11 @@
     set("--pinkie-popup-max-height", `${Math.max(1, Math.min(effortView ? 200 : 360, available))}px`);
     const height = menu.getBoundingClientRect().height;
     const x = Math.max(left, Math.min(trigger.right - width, right - width));
-    const y = Math.max(top, Math.min(upward ? trigger.top - 8 - height : trigger.bottom + 8, bottom - height));
+    const y = Math.max(top, Math.min(upward ? upwardTop - 8 - height : trigger.bottom + 8, bottom - height));
     const parent = menu.offsetParent || details, origin = parent.getBoundingClientRect();
     set("--pinkie-popup-left", `${x - origin.left + parent.scrollLeft - parent.clientLeft}px`);
     set("--pinkie-popup-top", `${y - origin.top + parent.scrollTop - parent.clientTop}px`);
   }
-
   function schedulePopupLayouts() {
     if (popupLayoutFrame) return;
     popupLayoutFrame = requestAnimationFrame(() => {
@@ -96,7 +93,6 @@
   window.visualViewport?.addEventListener("resize", schedulePopupLayouts);
   window.visualViewport?.addEventListener("scroll", schedulePopupLayouts);
   window.addEventListener("pinkie:models-changed", () => catalogRequests.clear());
-
   function loadCatalog(rpc, agentId) {
     const cached = catalogRequests.get(agentId);
     if (cached && Date.now() - cached.at < 300_000) return cached.promise;
@@ -110,7 +106,6 @@
     catalogRequests.set(agentId, {at: Date.now(), promise});
     return promise;
   }
-
   function currentSessionKey(details) {
     const localKey = details?.closest?.("[data-session-key]")?.dataset?.sessionKey;
     if (localKey) return localKey;
@@ -122,7 +117,6 @@
     }
     return document.querySelector?.(".sidebar-recent-session--active[data-session-key]")?.dataset?.sessionKey || "";
   }
-
   function selectedEnhancement(key = currentSessionKey()) {
     if (!key) return "";
     try {
@@ -130,7 +124,6 @@
       return value === "max" || value === "ultra" ? value : "";
     } catch { return ""; }
   }
-
   function setEnhancement(tier, key = currentSessionKey()) {
     if (!key) return false;
     try {
@@ -279,15 +272,13 @@
     const highest = [...endpointLevels].filter(level => !["off", "adaptive"].includes(level)).at(-1);
     const enhancedRoute = flexibleRoute || byLevel[highest] || canonicalModel.id;
     byLevel.max ||= enhancedRoute; byLevel.ultra ||= enhancedRoute;
-    const label = known?.label || String(canonicalModel.name && canonicalModel.name !== canonicalModel.id ? canonicalModel.name : base.split("-").map(part => part[0]?.toUpperCase() + part.slice(1)).join(" ")).replace(/\s*[·•]\s*At$/i, "").replace(/(?:[\s·_-]+)(?:extra[ -]low|non[ -]reasoning|reasoning|thinking|tiered|adaptive|minimal|xhigh|high|medium|low|off|max|ultra)$/i, "").trim();
+    const label = known?.label || String(canonicalModel.name && canonicalModel.name !== canonicalModel.id ? canonicalModel.name : (window.Pinkie?.modelNameUtil?.joinVersionDigits(base.split("-")) || base.split("-")).map(part => part[0]?.toUpperCase() + part.slice(1)).join(" ")).replace(/\s*[·•]\s*At$/i, "").replace(/(?:[\s·_-]+)(?:extra[ -]low|non[ -]reasoning|reasoning|thinking|tiered|adaptive|minimal|xhigh|high|medium|low|off|max|ultra)$/i, "").trim();
     return {provider: model.provider, label: modelSourceLabel(model, label || base), canonical: canonicalModel.id, ids, byLevel, implied,
       endpointLevels, flexibleRoute, dynamic: true};
   }
-
   function modelFamily(model, catalog) {
     return model && Array.isArray(catalog) ? dynamicFamily(model, catalog) : null;
   }
-
   function routedFamilyId(family, level) {
     if (family.byLevel[level]) return family.byLevel[level];
     if (family.flexibleRoute) return family.flexibleRoute;
@@ -315,11 +306,13 @@
       .replace(/[.\s_-]+/g, "");
   }
 
+
+  function repairModelName(name) { return String(name || "").replace(/\u00c2\u00b7/g, "\u00b7"); }
   function presentationModels(models, selectedModel = "") {
     models = models.map((model) => {
       // 上游常把渠道名直接写进模型名（"Auto · kiro"），先摘掉；
       // 之后统一用下面的一字母后缀表示渠道，避免"· kiro · K"这种重复。
-      let name = String(model.name || model.id)
+      let name = repairModelName(model.name || model.id)
         .replace(/\s*[·•]\s*Work\s*Buddy\s*$/i, "")
         .replace(/\s*[·•]\s*(?:WB|kiro|github-copilot|claude-cli|workbuddy)(?:\s*[·•]\s*[A-Z])?\s*$/i, "");
       // 渠道标记先存着不显示：只有同名模型真的出现多次时才挂后缀，
@@ -404,7 +397,6 @@
     if (fullId.startsWith("workbuddy/")) return "WorkBuddy";
     return "其他模型";
   }
-
   function groupedPresentationModels(models, selectedModel = "") {
     return presentationModels(models, selectedModel).filter((model) => !hiddenPickerModel(model, selectedModel)).sort((left, right) => {
       const groupDifference = MODEL_GROUP_ORDER.indexOf(modelGroup(left))
@@ -933,7 +925,7 @@
     // writeTriggerLabel never rewrites the native label, so it is always native.
     state.nativeText = text;
     if (aria !== state.appliedAria) state.nativeAria = aria;
-    const native = splitModelTier(state.nativeText);
+    const native = splitModelTier(repairModelName(state.nativeText));
     const fallback = fallbackStates.get(details);
     const matchingFallback = fallback?.key === currentSessionKey(details) && fallback.session;
     const effectiveTier = matchingFallback && !fallback.switchingModel ? fallbackThinkingLevel(fallback) : "";
@@ -942,7 +934,7 @@
       || (matchingFallback && fallback.switchingModel ? "" : native.tier);
     if (tier) details?.setAttribute?.("data-pinkie-outside-material", tier);
     else details?.removeAttribute?.("data-pinkie-outside-material");
-    const base = matchingFallback ? fallback.modelName || native.name : native.name;
+    const base = repairModelName(matchingFallback ? fallback.modelName || native.name : native.name);
     const selectedRef = matchingFallback ? fallback.selectedModel
       : details.querySelector?.('[data-chat-model-option][aria-selected="true"]')?.getAttribute?.("data-chat-model-option") || "";
     const separator = String(selectedRef || "").indexOf("/");
@@ -1475,6 +1467,11 @@
     set("--model-brand-image", mono ? "none" : `url("${asset}")`);
     set("--model-brand-ink", mono ? "currentColor" : "transparent");
   }
+  function repairOptionName(row, keepDate) {   // 版本号「5 5」接回 5.5、日期尾巴按需保留（见 syncCatalogSurface 的同名判定）
+    const nameNode = row.querySelector(".chat-controls__model-option-title");
+    // Change text nodes in place; Lit keeps its binding markers and can update again.
+    for (const node of nameNode?.childNodes || []) if (node.nodeType === 3) node.data = window.Pinkie?.modelNameUtil?.normalizeLabel(repairModelName(node.data), keepDate) || repairModelName(node.data);
+  }
   function syncCatalogSurface(details, menu, browser) {
     if (!menu?.querySelectorAll || !browser?.querySelectorAll || !document.createElement) return;
     menu.dataset.pinkiePickerSurface = "1";
@@ -1500,7 +1497,10 @@
       wrap.append(search);
       menu.prepend(wrap);
     }
-    for (const row of rows) {
+    // 去掉日期会撞名的同名选项（同一模型的不同日期版本）才保留日期尾巴。
+    const labels = rows.map((row) => window.Pinkie?.modelNameUtil?.normalizeLabel([...(row.querySelector(".chat-controls__model-option-title")?.childNodes || [])].map((node) => node.textContent).join("")) || "");
+    for (const [index, row] of rows.entries()) {
+      repairOptionName(row, Boolean(labels[index]) && labels.filter((label) => label === labels[index]).length > 1);
       const brand = rowBrand(row);
       surfaceBrand(row, brand);
       const route = row.dataset.pinkieBackingRoute || row.getAttribute("data-chat-model-option") || "";

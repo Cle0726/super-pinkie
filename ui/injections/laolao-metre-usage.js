@@ -35,7 +35,35 @@
     else btn.removeAttribute('aria-current');
   }
 
+  const placeholders = new WeakMap();
+  function localizeUsage() {
+    const page = document.querySelector('openclaw-usage-page');
+    if (!page) return;
+    const translate = value => value.replace(/openclaw/gi, '本机网关').replace(/gateway-injected/gi, '本机网关')
+      .replace(/平均\s*TOKEN\s*\/\s*消息/gi, '平均词元 / 消息').replace(/\b(\d+(?:\.\d+)?)\s+tok\b/gi, '$1 词元');
+    const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+    for (let node; (node = walker.nextNode());) {
+      const value = translate(node.nodeValue);
+      if (value !== node.nodeValue) node.nodeValue = value;
+      if (isMetre() && /估算需要会话时间戳/.test(value)) node.parentElement?.setAttribute('data-pinkie-usage-explanation', '');
+    }
+    for (const el of page.querySelectorAll('[title],[aria-label],[placeholder]')) for (const attr of ['title', 'aria-label', 'placeholder']) {
+      const old = el.getAttribute(attr); if (old != null) { const value = translate(old); if (value !== old) el.setAttribute(attr, value); }
+    }
+  }
+  function polishPlaceholder() {
+    const input = document.querySelector('openclaw-usage-page .usage-query-input');
+    if (!input) return;
+    const value = input.getAttribute('placeholder');
+    if (isMetre()) {
+      if (value && value !== '筛选会话') { placeholders.set(input, value); input.setAttribute('placeholder', '筛选会话'); }
+    } else if (value === '筛选会话' && placeholders.has(input)) {
+      input.setAttribute('placeholder', placeholders.get(input)); placeholders.delete(input);
+    }
+  }
   function ensure() {
+    localizeUsage();
+    polishPlaceholder();
     if (!isMetre()) return;
     const controls = document.querySelector(CONTROLS);
     if (!controls) return;
@@ -72,6 +100,7 @@
   window.customElements?.whenDefined?.('openclaw-usage-page').then(guardUsagePage, () => {});
 
   window.addEventListener('laolao:sessions-changed', () => setTimeout(ensure, 0));
+  window.addEventListener('laolao:modechange', ensure);
   window.addEventListener('popstate', () => setTimeout(ensure, 0));
   window.Pinkie?.domWatch?.poll?.(ensure, 1500);
   ensure();

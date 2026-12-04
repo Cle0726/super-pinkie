@@ -139,7 +139,7 @@ test('一轮结束才更新；别的会话的事件不算；换会话不带上�
   await flush();
   assert.deepEqual(e.calls.at(-1), ['pinkie.artifacts.list', {sessionKey: 'agent:metre:s2', mode: 'all', limit: 200}]);
   assert.deepEqual(rows(e.box()), []);
-  assert.match(e.box().text, /这个会话还没有写过或改过文件/);
+  assert.match(e.box().text, /暂无文件/);
   assert.equal(e.wb.extraStatus.get('outputs')().text, '文件');
 });
 

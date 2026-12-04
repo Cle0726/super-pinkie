@@ -19,6 +19,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MANIFEST_NAME, parsePinkiePatches, sha256OfFile } from '../cle/patch-sync-table.mjs';
+import { hashes, diffHashes } from '../../patch/trial-run.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -29,6 +30,7 @@ const REPO_ROOT = path.resolve(__dirname, '../..');
 const RUNTIME_PATCHES = [
   'patch/reapply-unrestricted-patch.mjs',
   'patch/apply-context-budget.mjs',
+  'patch/apply-image-access.mjs',
   'patch/apply-history-image-thumbnails.mjs',
   'patch/apply-compaction-boundary-recovery.mjs',
   'patch/apply-same-session-recovery.mjs',
@@ -79,14 +81,32 @@ export function decidePatchAction(relPatch, migrated, repoRoot = REPO_ROOT) {
   return { action: 'apply', reason: 'pending-sync' };
 }
 
+// Check all changed or added dist JavaScript, not just files reported by patch
+// scripts. A patch can touch several files or return an incomplete file list.
+export function checkChangedDistSyntax(root, before) {
+  const diff = diffHashes(before, hashes(root));
+  const files = [...diff.changed, ...diff.added].filter((rel) =>
+    rel.split(path.sep)[0] === 'dist' && /\.(?:m?js)$/u.test(rel));
+  return files.flatMap((rel) => {
+    const result = spawnSync(process.execPath, ['--check', path.join(root, rel)], {encoding: 'utf8'});
+    return result.status === 0 ? [] : [{file: rel, error: (result.stderr || result.error?.message || 'node --check failed').trim()}];
+  });
+}
+
 function main() {
   const args = process.argv.slice(2);
   let openclawRoot = process.env.OPENCLAW_ROOT || '';
   let jsonOut = '';
+  let snapshotOut = '';
+  let checkSnapshot = '';
   for (let i = 0; i < args.length; i += 1) {
     if (args[i] === '--openclaw-root' && args[i + 1]) {
       openclawRoot = path.resolve(args[i + 1]);
       i += 1;
+    } else if (args[i] === '--snapshot-out' && args[i + 1]) {
+      snapshotOut = path.resolve(args[++i]);
+    } else if (args[i] === '--check-snapshot' && args[i + 1]) {
+      checkSnapshot = path.resolve(args[++i]);
     } else if (args[i] === '--json-out' && args[i + 1]) {
       jsonOut = path.resolve(args[i + 1]);
       i += 1;
@@ -97,11 +117,25 @@ function main() {
     process.exit(1);
   }
 
+  if (snapshotOut) {
+    fs.writeFileSync(snapshotOut, JSON.stringify([...hashes(openclawRoot)]), 'utf8');
+    return;
+  }
+  if (checkSnapshot) {
+    const before = new Map(JSON.parse(fs.readFileSync(checkSnapshot, 'utf8')));
+    const errors = checkChangedDistSyntax(openclawRoot, before);
+    for (const error of errors) console.error(`[verify-cle-patches] syntax error in ${error.file}:\n${error.error}`);
+    if (errors.length) process.exitCode = 1;
+    else console.log('[verify-cle-patches] changed dist JavaScript passes node --check');
+    return;
+  }
+
   const pkg = JSON.parse(fs.readFileSync(path.join(openclawRoot, 'package.json'), 'utf8'));
   const backupRoot = process.env.PINKIE_PATCH_BACKUP_ROOT
     || fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-verify-patch-backups-'));
   const migrated = loadMigratedPatches(openclawRoot);
   const results = [];
+  const before = hashes(openclawRoot);
   let failed = 0;
   let migratedCount = 0;
 
@@ -147,6 +181,10 @@ function main() {
     results.push(entry);
   }
 
+  const syntaxErrors = checkChangedDistSyntax(openclawRoot, before);
+  for (const error of syntaxErrors) console.error(`[verify-cle-patches] syntax error in ${error.file}:\n${error.error}`);
+  failed += syntaxErrors.length;
+
   const report = {
     openclawRoot,
     packageName: pkg.name,
@@ -154,6 +192,7 @@ function main() {
     total: results.length,
     failed,
     migrated: migratedCount,
+    syntaxErrors,
     results,
   };
 
