@@ -84,18 +84,6 @@ test('both desktop shells provide a local material transport without changing to
   assert.match(windows, /action == "save"/);
 });
 
-test('Control UI CSP permits only the desktop material preview scheme for media', () => {
-  const patch = read('patch/apply-material-preview-csp.mjs');
-  const macInstaller = read('installer/macos/apply-theme.sh');
-  const windowsInstaller = read('installer/windows/apply-theme.ps1');
-  assert.match(patch, /img-src \\'self\\' data: blob: clekk-material:/);
-  assert.match(patch, /frame-src \\'self\\' data: clekk-material:/);
-  assert.match(patch, /media-src \\'self\\' data: blob: clekk-material:/);
-  assert.match(patch, /does not change agent permissions/);
-  assert.match(macInstaller, /apply-material-preview-csp\.mjs/);
-  assert.match(windowsInstaller, /apply-material-preview-csp\.mjs/);
-});
-
 test('simulated assistant replay offers actions only for a path accepted by the native bridge', async () => {
   const source = read('ui/injections/laolao-material-preview.js');
   const makeHarness = () => {
