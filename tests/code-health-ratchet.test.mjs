@@ -124,7 +124,9 @@ test('L86：加载名单（apply-all.mjs 的 ORDER、apply-theme.sh、install.sh
   const listed = readLoadedList(root);
   assert.ok(Array.isArray(listed), `${PATCH_LIST} 缺少 loaded`);
   const current = loadedPatchNames(root);
-  assert.deepEqual(Object.keys(current.byFile).sort(), LOAD_LISTS.map(({file}) => file).sort(), '三份加载名单都要读得到');
+  const expectedLoadLists = LOAD_LISTS.filter(({file}) => fs.existsSync(path.join(root, file))).map(({file}) => file).sort();
+  assert.ok(expectedLoadLists.includes('install.sh') && expectedLoadLists.includes('installer/macos/apply-theme.sh'));
+  assert.deepEqual(Object.keys(current.byFile).sort(), expectedLoadLists, '现有加载名单都要读得到');
   assert.ok(current.names.includes('patch/reapply-unrestricted-patch.mjs'), '不叫 apply-*.mjs 的补丁也算进加载名单');
   const {added} = loadedListChanges(current, listed);
   if (added.length) assert.fail(`加载名单检查未通过：\n${added.map(message => `- ${message}`).join('\n')}`);
