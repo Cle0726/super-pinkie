@@ -173,7 +173,7 @@
   }
   const engineRow = id => (state.catalog?.engines || []).find(row => row.id === id) || null;
   // 加出来的账号（「Claude Code · 工作号」）用引擎服务报上来的名字。
-  const nameOf = id => engineRow(id)?.name || ENGINE_NAMES[id] || String(id || '');
+  const nameOf = id => engineRow(id)?.name || ENGINE_NAMES[id] || String(id || ''); const modelLabel = slug => window.Pinkie?.metreEngineUpstream?.modelLabel?.(slug) || String(slug || '');
   const pref = () => state.view?.pref || {engine: 'metre'};
   // 改动的文件写成相对这个会话文件夹的路径（hello.md），不在里面的才写全路径。
   const shortPath = file => {
@@ -236,7 +236,7 @@
       body.append(back);
       for (const model of row?.models || []) {
         // 只有某几个模型额度用完（Antigravity 按模型分额度）：照样能选，标出来、放暗。
-        const item = h('button', 'pk-eng-menu__item' + (model.out ? ' pk-eng-menu__item--dim' : ''), `<span class="pk-eng-menu__name">${esc(model.name)}</span><span class="pk-eng-menu__note">${esc(model.slug)}${model.isDefault ? ' · 默认' : ''}${model.out ? ' · 额度用完了' + (row?.quota?.resetAt ? `，${esc(when(row.quota.resetAt))} 恢复` : '') : ''}</span>`);
+        const item = h('button', 'pk-eng-menu__item' + (model.out ? ' pk-eng-menu__item--dim' : ''), `<span class="pk-eng-menu__name">${esc(model.name && model.name !== model.slug ? model.name : modelLabel(model.slug))}</span><span class="pk-eng-menu__note">${esc(modelLabel(model.slug))}${model.isDefault ? ' · 默认' : ''}${model.out ? ' · 额度用完了' + (row?.quota?.resetAt ? `，${esc(when(row.quota.resetAt))} 恢复` : '') : ''}</span>`);
         item.setAttribute('role', 'menuitemradio');
         item.setAttribute('aria-checked', String(pref().engine === engineId && pref().model === model.slug));
         item.onclick = () => { closeMenu(); choose({engine: engineId, model: model.slug}); };
@@ -406,7 +406,7 @@
   }
 
   // ---------- 乐手（E5，照 OpenMausBot「机器人当联系人」）：引擎 + 模型 + 放手程度 + 可选的 Metre 角色卡，起个名字存下来 ----------
-  const modelName = (engine, slug) => (engineRow(engine)?.models || []).find(model => model.slug === slug)?.name || slug || '';
+  const modelName = (engine, slug) => { const n = (engineRow(engine)?.models || []).find(m => m.slug === slug)?.name; return n && n !== slug ? n : modelLabel(slug); };
   // 菜单里的「乐手」一组：一个乐手一行，点了就用它那一套；右边 × 点两下删掉。
   function paintCast(body, cast, anchor) {
     body.append(h('div', 'pk-eng-menu__group', '乐手'));
@@ -1016,7 +1016,7 @@
     if (row?.quota?.state === 'out') banner.append(h('div', 'pk-eng-card pk-eng-card--warn', `<div class="pk-eng-card__head">${esc(nameOf(p.engine))} 额度用完了</div>${row.quota.resetAt ? `<p>${esc(when(row.quota.resetAt))} 恢复</p>` : ''}`));
     if (!p.model) banner.append(h('div', 'pk-eng-card pk-eng-card--setup', '<div class="pk-eng-card__head">还没选模型</div>'));
     if (!summary?.items?.length && !banner.querySelector('.pk-eng-card')) {
-      banner.append(h('div', 'pk-eng-empty', `${pixel(REST, 'pk-eng-empty__glyph')}<div><div class="pk-eng-empty__title">${esc(nameOf(p.engine))}<span>${esc(p.model || '')}</span></div></div>`));
+      banner.append(h('div', 'pk-eng-empty', `${pixel(REST, 'pk-eng-empty__glyph')}<div><div class="pk-eng-empty__title">${esc(nameOf(p.engine))}<span>${esc(modelLabel(p.model))}</span></div></div>`));
     }
   }
   function paintDock() {
@@ -1033,7 +1033,7 @@
     const left = stage.querySelector('.pk-eng-controls__left');
     const right = stage.querySelector('.pk-eng-controls__right');
     const p = pref();
-    const engineBtn = h('button', 'pk-eng-chip', `<span class="pk-eng-chip__name">${esc(nameOf(p.engine))}</span><span class="pk-eng-chip__model">${esc(p.model || '选模型')}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`);
+    const engineBtn = h('button', 'pk-eng-chip', `<span class="pk-eng-chip__name">${esc(nameOf(p.engine))}</span><span class="pk-eng-chip__model">${esc(p.model ? modelLabel(p.model) : '选模型')}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`);
     engineBtn.onclick = () => (menu ? closeMenu() : openEngineMenu(engineBtn));
     const levelBtn = h('button', 'pk-eng-chip pk-eng-chip--level', `<span class="pk-eng-chip__name">${esc(LEVEL_SHORT[p.level || 'full-access'])}</span>`);
     levelBtn.dataset.pinkieTooltip = '放手程度：引擎动手之前要不要先问你';
