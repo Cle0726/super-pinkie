@@ -1,9 +1,7 @@
 /* laolao-metre-engine —— Metre 的「引擎台」（briefs/metre-engines-1122 PLAN 3.3、3.5）。
- *
  * 用户 11-22：「做融合……Metre 没有的就做一个 Metre UI 覆盖」「本质上也是完善 Metre 所有功能」。
  * 所以这里不嵌 T3 的页面，而是 Metre 自己画：功能照 T3 Code（引擎和模型、中途递话、审批、提问、改动、置顶归档、额度）
  * 和 OpenMausBot（放手程度四档）来，样子是 Metre 的（谱纸配色、衬线斜体的音乐用词、像素记号）。
- *
  *   - Metre 输入框下面多一颗「引擎」按钮：Metre（默认）/ Claude Code / Codex / Antigravity，带登录和额度状态，再选模型。
  *   - 选了外部引擎，这个 Metre 会话的正文区换成引擎台：对话流、自己的输入框、待批准和提问卡片、右侧改动面板。
  *   - 数据全走网关：pinkie.engines.session / choose / say / respond / stop / organize / diff / catalog / enable / turnOn / install / signin / setup / registry。
@@ -22,17 +20,12 @@
   const h = (tag, cls, html) => { const node = document.createElement(tag); if (cls) node.className = cls; if (html != null) node.innerHTML = html; return node; };
   const pad = n => String(n).padStart(2, '0');
   const when = at => {
-    if (!at) return '';
-    const d = new Date(at);
-    if (Number.isNaN(d.getTime())) return '';
-    const today = new Date();
-    const clock = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const d = at ? new Date(at) : null;
+    if (!d || Number.isNaN(d.getTime())) return '';
+    const today = new Date(), clock = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
     return d.toDateString() === today.toDateString() ? `今天 ${clock}` : `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${clock}`;
   };
-  const toast = text => {
-    if (typeof window.__laolaoToast === 'function') { window.__laolaoToast(text); return; }
-    window.__laolaoSidebar?.toast?.(text);
-  };
+  const toast = text => typeof window.__laolaoToast === 'function' ? window.__laolaoToast(text) : window.__laolaoSidebar?.toast?.(text);
 
   const LEVEL_SHORT = {'full-access': '全放手', auto: '自己判断', 'auto-accept-edits': '改文件不问', 'approval-required': '每步都问'};
   // 引擎服务支持的十家（顺序和 engines-bridge.mjs 的 ENGINES 一样）。
@@ -176,11 +169,8 @@
   const nameOf = id => engineRow(id)?.name || ENGINE_NAMES[id] || String(id || ''); const modelLabel = slug => window.Pinkie?.metreEngineUpstream?.modelLabel?.(slug) || String(slug || '');
   const pref = () => state.view?.pref || {engine: 'metre'};
   // 改动的文件写成相对这个会话文件夹的路径（hello.md），不在里面的才写全路径。
-  const shortPath = file => {
-    const text = String(file || '').replace(/\\/g, '/');
-    const base = String(pref().folder || '').replace(/\\/g, '/').replace(/\/+$/, '');
-    return base && text.toLowerCase().startsWith(base.toLowerCase() + '/') ? text.slice(base.length + 1) : text;
-  };
+  const shortPath = file => { const text = String(file || '').replace(/\\/g, '/'), base = String(pref().folder || '').replace(/\\/g, '/').replace(/\/+$/, '');
+    return base && text.toLowerCase().startsWith(base.toLowerCase() + '/') ? text.slice(base.length + 1) : text; };
   const external = () => pref().engine && pref().engine !== 'metre';
 
   function engineNote(row) {
@@ -195,8 +185,8 @@
   const ready = row => setUp(row) && row.quota?.state !== 'out';
 
   // ---------- 引擎菜单（输入框下面的按钮和引擎台里的按钮共用） ----------
-  let menu = null;
-  function closeMenu() { menu?.remove(); menu = null; document.removeEventListener('pointerdown', outside, true); }
+  let menu = null, menuAnchor = null;
+  function closeMenu() { menu?.remove(); menu = null; menuAnchor = null; document.removeEventListener('pointerdown', outside, true); }
   function outside(event) { if (menu && !menu.contains(event.target) && !event.target.closest?.('.pk-eng-chip')) closeMenu(); }
   // 菜单开在按钮上方（放不下才放下方）；内容读回来变高以后再摆一次。按钮在输入框里：下沿对齐输入框上沿，不压住输入框；上面不够高就限高、菜单里滚动（11-24 ui2 缺陷 1）。
   function position(anchor, node) {
@@ -209,9 +199,17 @@
   function place(anchor, node) {
     document.body.append(node);
     position(anchor, node);
-    menu = node;
+    menu = node; menuAnchor = anchor;
     setTimeout(() => document.addEventListener('pointerdown', outside, true), 0);
   }
+  // W17（K5-2 走查）：菜单开着时 Esc 关菜单、焦点回芯片。
+  // 挂 window 捕获阶段：先于抽屉（document 捕获）和总谱收到；
+  // 菜单没开时直接放过、行为不变。
+  window.addEventListener('keydown', event => {
+    if (!menu || event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
+    event.preventDefault(); event.stopImmediatePropagation();
+    const anchor = menuAnchor; closeMenu(); anchor?.focus?.();
+  }, true);
 
   async function openEngineMenu(anchor, step = 'engines', engineId = '') {
     closeMenu();
@@ -1046,7 +1044,9 @@
     const treeBtn = p.threadId ? null : h('button', 'pk-eng-chip pk-eng-chip--plan pk-eng-chip--tree', '<span class="pk-eng-chip__name">新工作树</span>');
     if (treeBtn) Object.assign(treeBtn, {onclick: () => { state.worktree = !state.worktree; paintDock(); }}).setAttribute('aria-pressed', String(state.worktree));
     if (treeBtn) treeBtn.dataset.pinkieTooltip = '打开后这段新对话在一个新的 git 工作树里做，不动当前文件夹里的文件';
-    left.replaceChildren(engineBtn, levelBtn, planBtn, ...(treeBtn ? [treeBtn] : []));
+    // 刷新会整片重画底栏；焦点已在某个芯片上（如 Esc 还给引擎芯片）就重画后接回去，别让下次 refresh 冲掉焦点（-1＝不在底栏）。
+    const keepFocus = [...left.children].indexOf(document.activeElement);
+    left.replaceChildren(engineBtn, levelBtn, planBtn, ...(treeBtn ? [treeBtn] : [])); if (keepFocus >= 0) left.children[Math.min(keepFocus, left.childElementCount - 1)]?.focus?.({preventScroll: true});
     const parts = [];
     if (summary) {
       const word = STATUS_WORD[status] ?? status;
