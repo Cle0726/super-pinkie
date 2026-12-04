@@ -5,7 +5,9 @@ import path from 'node:path';
 
 // 与 pinkie.connectors.save 的 NAME 一致，提前拦掉会被网关拒掉的名字。
 const NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
-const CONFIG_FILES = ['.mcp.json', 'mcp.json', 'mcp_servers.json', 'mcp-config.json', 'package.json'];
+// K7-2：导出给 fetchSkillRepo 复用，稀疏检出的 pathspec 与这里的清单必须一致，
+// 否则仓库根 / 嵌套目录的 MCP 配置会被 sparse-checkout 丢掉，预览看不到任何服务。
+export const CONFIG_FILES = ['.mcp.json', 'mcp.json', 'mcp_servers.json', 'mcp-config.json', 'package.json'];
 const SKIP_DIRS = new Set(['.git', 'node_modules', '.svn', '.hg']);
 const MAX_DEPTH = 8;
 const MAX_FILES = 2000;
