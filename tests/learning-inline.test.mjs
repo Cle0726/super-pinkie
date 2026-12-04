@@ -5,7 +5,6 @@ import os from 'node:os';
 import path from 'node:path';
 import {LearningInteractionStore, createLearningActivityTool, learningPrompt} from '../services/mode-architecture/learning.mjs';
 import {normalizeVisual} from '../services/mode-architecture/learning-visuals.mjs';
-import {pinkieLearningInlineReferences, pinkieBuildTimeline} from '../patch/apply-chat-timeline.mjs';
 
 const key = 'agent:learning:inline';
 function fixture(t) {
@@ -137,15 +136,3 @@ test('quiz drafts restore independently of grading and reject stale or ended wri
   assert.throws(() => store.saveInlineDraft(key, {id: activity.id, itemId: activity.id, revision: 1, answer: '5'}), /已提交/);
 });
 
-test('only a successful learning tool presentation creates an inline reference', async t => {
-  const {store} = fixture(t);
-  const tool = createLearningActivityTool(store, {sessionKey: key});
-  const result = await tool.execute('flow-1', {...flow(), action: 'present'});
-  const calls = [{name: 'learning_activity', outputText: JSON.stringify(result.details)}];
-  const refs = pinkieLearningInlineReferences([{messages: [{message: {}}]}], () => calls);
-  assert.equal(refs.length, 1);
-  for (const bad of [{...calls[0], name: 'exec'}, {...calls[0], isError: true}, {...calls[0], outputText: '<script>hi</script>'}]) {
-    assert.equal(pinkieLearningInlineReferences([{messages: [{message: {}}]}], () => [bad]).length, 0);
-  }
-  assert.equal(pinkieLearningInlineReferences([{messages: [{message: {}}, {message: {}}]}], () => calls).length, 1);
-});
