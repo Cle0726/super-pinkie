@@ -191,3 +191,40 @@
 - K8-2 三家真机发消息：需用户点头 + 已登录引擎环境（Antigravity 需先安装）。
 - K8-3 `apps/metre-web`：未起步的大块，需单独立项。
 - 真正的 K8-5「新版 Metre」开关与旧/新界面隔离、旧 Metre 删除、K8-6 跨模式推广。
+
+---
+
+## 9. K8-1 30 秒断线重连端到端测试与缺陷修复（`win/k8-1-reconnect-e2e`，2026-12-03）
+
+> 对应计划：`briefs/cle-core-1120/METRE-NEXT.md` K8-1（补齐 #828 未跑满 30 秒的断线重连端到端验证，并覆盖压缩 / 午夜跨天 / 新会话三类 `session_replaced` 前后端一致性）。
+> 隔离边界：测试在本地回环随机端口（`127.0.0.1:0`，显式断言 ≠ 18789）运行 mock 网关，但前后端全部走真实产品模块；未触碰 `~/.openclaw`、18789 或正式 App；临时目录仅建在 `F:\tmp\k8-1-*` 下并在运行结束删除。
+
+### 9.1 发现的缺陷与修复（先红后绿）
+
+1. **后端未接 `session-replacement.mjs` 与安装清单漏列（已修）**
+   - `services/mode-architecture/thread-runtime.mjs` 原本未接入 `session-replacement.mjs`，导致 `after_compaction`、`session_end`（`compaction` / `daily` / `new` / `reset`）及网关帧（`session.replaced` / `session.operation` / `sessions.changed`）均未产出 `session_replaced` 事件；`pinkie.thread.events` 响应缺少与 `cle-core#44` 对齐的 `lastSequence`。
+   - `services/mode-architecture/setup.py` 与 `installer/macos/apply-theme.sh` 漏列 `session-replacement.mjs`。
+   - 修复：在 `thread-runtime.mjs` 接入 `attachSessionReplacementTracker(events)`（自动复用去重与自跳转忽略），补齐 `after_compaction` / `session_end` / 网关帧映射与 `lastSequence`，同步补入 `setup.py` 与 `apply-theme.sh`。
+2. **前端未消费 `thread-events` 与未展示三类换记录说明（已修）**
+   - `ui/injections/` 原先未监听 `thread.event`、未维护每线程 `afterSequence` 游标并在断线重连后补发、也未渲染 `compaction` / `midnight_rollover` / `new_session` 三种 `session_replaced` 说明。
+   - 修复：新增 `ui/injections/laolao-thread-events.js`（挂 `window.Pinkie.threadEvents`，零 `!important` / 零 `MutationObserver` / 零 `setInterval` / 零 `window.__*`，界面不加品牌字样），优先走 `cle-core#44` 的 `thread.events.replay` 并在不支持时回退 `pinkie.thread.events`，按游标 `delta` 补发或驱逐时 `snapshot` 对账，并将三类换记录逐条渲染到聊天区通知及总谱「小节」（`ui/injections/laolao-metre-board-data.js` 保持原 543 行零增行）。
+   - 按 M2/M3 规范登记进 `ui/injections/laolao-head.fragment.html`（`?v=@hash`）、`ui/injections/regions.json`（`chat-thread` 区域）及 `tools/health/exceptions.d/win-k8-1-reconnect-e2e.json`（头片段与区域表各 +1 行，待协调者验收）。
+3. **先红后绿实录**
+   - 未修产品代码直接跑 `tests/thread-reconnect-30s-e2e.test.mjs`：**0 pass / 3 fail / 1 skip**（缺少 `ui/injections/laolao-thread-events.js`、`setup.py` 漏列 `session-replacement.mjs`）。
+   - 仅修前端、未修后端时复跑 `prefers` 子用例：**0 pass / 1 fail**（`Timed out after 8000ms waiting for: cursor=1`，确认后端 `after_compaction` 未写入 `session_replaced`）。
+   - 前后端修复完成后重跑：**3 pass / 0 fail / 1 skip**，退出码 0，零句柄泄漏。
+
+### 9.2 核验矩阵（本机实测 vs CI / 未验）
+
+| 核验项 | 状态 | 实测摘要 |
+|---|---|---|
+| 真时 ≥ 30s 断线重连 E2E（Node + 隔离回环 mock 网关 + 真前后端路径） | **已验（通过）** | `tests/thread-reconnect-30s-e2e.test.mjs` 用例 1（耗时 30.3s）：真实断线 ≥ 30,000ms，跨过 3s 探测与 20s 看门狗后保持 `stale`（「断线」/「断线前在奏」）；重连以断线前 `afterSequence` 走 `delta` 补发；事件序号严格连续、无缺口无重复；压缩（含重复通知去重）/ 午夜跨天 / 新会话三条后端事件与前端聊天区通知、总谱「小节」逐条一致且无品牌字样；重连后实时事件继续连续递增。 |
+| C.le.#44 `thread.events.replay` 优先 + 驱逐窗口 `snapshot` 对账 | **已验（通过）** | `tests/thread-reconnect-30s-e2e.test.mjs` 用例 2：命中原生 `thread.events.replay` 不回退；离线事件超过 `maxItems=4` 时重连走 `snapshot` 并与后端保留窗口逐条一致。 |
+| 安装清单与 UI 登记契约 | **已验（通过）** | `tests/thread-reconnect-30s-e2e.test.mjs` 用例 3：`setup.py` / `apply-theme.sh` 含 `session-replacement.mjs`，`laolao-head.fragment.html`（`?v=@hash`）与 `regions.json` 已登记 `laolao-thread-events.js`。 |
+| 真浏览器 30s 断线重连 E2E（Playwright） | **未验（交 CI）** | `tests/thread-reconnect-30s-e2e.test.mjs` 用例 4 已按仓库浏览器测试规范编写（`playwright()` + `waitFirstFrame` + 无头回退）；因当前工作树环境未安装 `playwright` / `playwright-core`，本机显式 `skip`，交由 GitHub Actions CI（`portable-checks` / `windows-checks` / `cle-core-checks`）执行。 |
+| 本单相关单测与门禁 | **已验（通过）** | `thread-events` / `thread-lifecycle` / `pending-requests` / `continuation-wake` / `child-requests` / `session-replacement` / `thread-runtime` / `thread-runtime-entry` / `metre-board*`（纯 Node 组）/ `metre-skin-cat` / `code-health-ratchet` / `code-health-loopholes` / `compare-baseline-mergebase` / `ui-region-ownership` 共 **229 pass / 0 fail**（另 `asset-hash-stamp` M2-1/M2-2/M2-4 通过，M2-3 因本机无 Playwright 未验）；Python `ui_parity_test.py` + `release_runtime_inventory_test.py` **17/17 OK**；`node --check` / `py_compile` / `bash -n` 全部通过。 |
+
+### 9.3 交协调者的 `cle-core` 侧缺口（本单未改 `cle-core`）
+
+1. `cle-core`（#27/#28/#32/#44/#47）已合入事件序号、补发子系统、`thread.events.replay` RPC 与 `chat` 实时桥接，但**尚未将 `session_replaced`（压缩 / 午夜跨天 / 新会话）三源接入 `getDefaultThreadEventsSubsystem().events`**：`sessions.compact` 与 `src/gateway/session-reset-service.ts`（`daily` / `new` / `reset`）触发时还未自动写入 `session_replaced` 并经 `thread.event` 广播。
+2. `cle-core` 的 `src/gateway/thread-runtime.ts` 尚未同步接入 `session-replacement` 挂钩及 `pinkie.thread.events` 的 `lastSequence` 字段，建议协调者在 `cle-core` 侧跟进补齐。
