@@ -20,11 +20,9 @@
   const h = (tag, cls, html) => { const node = document.createElement(tag); if (cls) node.className = cls; if (html != null) node.innerHTML = html; return node; };
   const pad = n => String(n).padStart(2, '0');
   const when = at => {
-    if (!at) return '';
-    const d = new Date(at);
-    if (Number.isNaN(d.getTime())) return '';
-    const today = new Date();
-    const clock = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    const d = at ? new Date(at) : null;
+    if (!d || Number.isNaN(d.getTime())) return '';
+    const today = new Date(), clock = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
     return d.toDateString() === today.toDateString() ? `今天 ${clock}` : `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${clock}`;
   };
   const toast = text => typeof window.__laolaoToast === 'function' ? window.__laolaoToast(text) : window.__laolaoSidebar?.toast?.(text);
@@ -1046,7 +1044,9 @@
     const treeBtn = p.threadId ? null : h('button', 'pk-eng-chip pk-eng-chip--plan pk-eng-chip--tree', '<span class="pk-eng-chip__name">新工作树</span>');
     if (treeBtn) Object.assign(treeBtn, {onclick: () => { state.worktree = !state.worktree; paintDock(); }}).setAttribute('aria-pressed', String(state.worktree));
     if (treeBtn) treeBtn.dataset.pinkieTooltip = '打开后这段新对话在一个新的 git 工作树里做，不动当前文件夹里的文件';
-    left.replaceChildren(engineBtn, levelBtn, planBtn, ...(treeBtn ? [treeBtn] : []));
+    // 刷新会整片重画底栏；焦点已在某个芯片上（如 Esc 还给引擎芯片）就重画后接回去，别让下次 refresh 冲掉焦点（-1＝不在底栏）。
+    const keepFocus = [...left.children].indexOf(document.activeElement);
+    left.replaceChildren(engineBtn, levelBtn, planBtn, ...(treeBtn ? [treeBtn] : [])); if (keepFocus >= 0) left.children[Math.min(keepFocus, left.childElementCount - 1)]?.focus?.({preventScroll: true});
     const parts = [];
     if (summary) {
       const word = STATUS_WORD[status] ?? status;
