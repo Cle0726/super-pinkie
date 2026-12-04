@@ -4,7 +4,7 @@
 //         预期调用消失；也就是说，谁哪天删了处理函数，对应的正例会变红。
 // 范围：3.1 头部、3.2 卡片、3.4 侧栏入口。3.3「全部会话」栏有 session-board*.test.mjs 管，这里不重复。
 // 外部引擎声部「停止」：#742 已合，走 pinkie.engines.stop {threadId}，这里是真跑的契约测试。
-// 待修的小毛病（输入框里按 Esc）先写成跳过的测试（发版门禁只认 SKIP、不认 TODO；修好后去掉 skip）。
+// 输入框里的 Esc：只关输入框 / 取消编辑，不收起整个总谱；面板自己的 Esc 照旧收起（含去掉拦下处理的反例）。
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,6 +16,7 @@ const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'webkit';
 const PORT = 30126;
 const SESSION = 'agent:metre:contract';
 const DATA_JS = fs.readFileSync(file('laolao-metre-board-data.js'), 'utf8');
+const BOARD_JS = fs.readFileSync(file('laolao-metre-board.js'), 'utf8');
 
 let browser;
 before(async () => { browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})}); });
@@ -41,7 +42,7 @@ function view(overrides = {}) {
 }
 
 // 开一页：假网关记下每次调用（window.__calls），按 cfg 给回答；返回 {tab, calls(), method(m)}。
-async function openBoard({cfg = {}, mutate, noSession = false} = {}) {
+async function openBoard({cfg = {}, mutate, mutateBoard, noSession = false} = {}) {
   const tab = await browser.newPage({viewport: {width: 1440, height: 900}});
   await tab.route(`http://127.0.0.1:${PORT}/**`, (route) => route.fulfill({contentType: 'text/html', body: `<!doctype html><html data-laolao-mode="metre"><body style="margin:0">
 <div class="shell" style="display:flex;height:100vh"><aside class="sidebar shell-nav" style="width:260px;flex:none"></aside>
@@ -68,10 +69,11 @@ async function openBoard({cfg = {}, mutate, noSession = false} = {}) {
       },
     };
   }, {...cfg, view: cfg.view || view()});
-  if (mutate) {
-    assert.ok(DATA_JS.includes(mutate[0]), `变异前提：数据层里要有 ${mutate[0]}`);
-    await tab.addScriptTag({path: file('laolao-metre-board.js')});
-    await tab.addScriptTag({content: DATA_JS.replace(mutate[0], mutate[1])});
+  if (mutate || mutateBoard) {
+    if (mutate) assert.ok(DATA_JS.includes(mutate[0]), `变异前提：数据层里要有 ${mutate[0]}`);
+    if (mutateBoard) assert.ok(BOARD_JS.includes(mutateBoard[0]), `变异前提：骨架里要有 ${mutateBoard[0]}`);
+    await tab.addScriptTag({content: mutateBoard ? BOARD_JS.replace(mutateBoard[0], mutateBoard[1]) : BOARD_JS});
+    await tab.addScriptTag({content: mutate ? DATA_JS.replace(mutate[0], mutate[1]) : DATA_JS});
   } else {
     await Promise.all(['laolao-metre-board.js', 'laolao-metre-board-data.js'].map((js) => tab.addScriptTag({path: file(js)})));
   }
@@ -545,10 +547,10 @@ test(`3.2 项目规矩文件名：点开在工作台里打开该文件（pinned�
   } finally { await p.tab.close(); }
 });
 
-// 读代码、实测都确认：焦点在声部「发消息」输入框 / 记忆「编辑」输入框里按 Esc，先被总谱的 document 捕获阶段监听截走并收起整个总谱，
-// 输入框自己的 Esc 处理（只关输入框 / 取消编辑）永远跑不到。这是现状里的小毛病，不在本单范围，先记成跳过的测试（发版门禁只认 SKIP），修了去掉 skip。
+// 输入框里按 Esc 先关输入框 / 取消编辑，不收起整个总谱；面板自己的 Esc（焦点不在输入框时）照旧收起。
+// 修复前是跳过的：document 捕获阶段的总谱 Esc 处理抢在输入框自己的处理之前，输入框里的 Esc 永远是死代码。
 test(`3.2 输入框里按 Esc：只关输入框 / 取消编辑，不收起整个总谱（${engine}）`,
-  {timeout: 30_000, skip: '现状：Esc 会收起整个总谱，输入框自己的 Esc 处理是死代码（laolao-metre-board.js 的 document 捕获监听截走）'}, async () => {
+  {timeout: 30_000}, async () => {
     const p = await openBoard();
     try {
       await hoverRow(p.tab, '网关声部');
@@ -558,6 +560,30 @@ test(`3.2 输入框里按 Esc：只关输入框 / 取消编辑，不收起整个
       assert.equal(await p.tab.evaluate(() => window.__pinkieMetreBoard.isOpen), true, '总谱还开着');
     } finally { await p.tab.close(); }
   });
+
+test(`3.2 记忆编辑框里按 Esc：只取消编辑，不收起整个总谱（${engine}）`, {timeout: 30_000}, async () => {
+  const p = await openBoard();
+  try {
+    await (await memAct(p.tab, /^编辑$/)).click();
+    const edit = p.tab.locator('.pk-mb-edit');
+    await edit.waitFor();
+    await edit.fill('改到一半');
+    await edit.press('Escape');
+    assert.equal(await p.tab.locator('.pk-mb-edit').count(), 0, 'Esc 取消编辑');
+    assert.equal(await p.tab.evaluate(() => window.__pinkieMetreBoard.isOpen), true, '总谱还开着');
+    assert.equal((await p.called('pinkie.metre.memory', (c) => c.params.action === 'edit')).length, 0, '取消不写盘');
+  } finally { await p.tab.close(); }
+});
+
+test(`3.2 反例：去掉 Esc 的拦下处理，输入框里的 Esc 仍收起整个总谱（${engine}）`, {timeout: 30_000}, async () => {
+  const p = await openBoard({mutateBoard: ["document.activeElement?.matches?.('input, textarea, select, [contenteditable=\"true\"]')", "false"]});
+  try {
+    await hoverRow(p.tab, '网关声部');
+    await actBtn(p.tab, '网关声部', '发消息').click();
+    await rowOf(p.tab, '网关声部').locator('.pk-mb-msg input').press('Escape');
+    await p.tab.waitForFunction(() => window.__pinkieMetreBoard.isOpen === false, null, {timeout: 5000});
+  } finally { await p.tab.close(); }
+});
 
 // ---------------------------------------------------------------------------------------------
 // 3.4 总谱入口：侧栏「总谱」、首页三张卡
