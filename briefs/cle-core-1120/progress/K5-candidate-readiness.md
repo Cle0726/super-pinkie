@@ -460,3 +460,39 @@ python tools\cle-pkg-win\restore.py --yes
 - 按 §4.2 的「内核升级 → K2-2 / K2-4 / K2-6 / K5-1 双端全量重测、K3 补丁同步表重核、Windows 包身份重取」口径，**升版后这些证据需要按新 tgz 重跑**；本节只记录事实，不宣称重测已完成。
 - `main` 最新提交 `4ab63b951`（另含 #839 控制栏留白）的 CI 尚未核对，**不写成通过**。
 - **口径不变**：仍未发版、未打 tag、未推用户更新、未改仓库可见性；K5-2 Windows 自走查仍待协调者结论。
+
+### 9.9.5 Mac 侧新候选隔离升级 / 回退与六类数据复核实证（2026-12-04，`origin/main@6fff58fe` · 含 `#837` + `#841`）
+
+> 本节为 Mac 侧对 `#837`（`cle-core-v2027.1.1`）与 `#841`（K5-5 清理旧 OpenClaw 路径、`bundle.py` `<html lang="zh-CN">` 规范化）合入后的最新候选 `origin/main@6fff58fe0f74f8e0ec701303569c2b2b9518af11` 所做的独立隔离升级 / 回退实测（执行时间：`2026-12-04T07:56:39Z`，与 Windows `#845` 的 §9.9.1–§9.9.4 互补）。**不改源码/UI/基线图、不打 tag、不发版、零触碰本机正式 App 与 `~/.openclaw`。**
+
+#### 1) 参与复核的两个隔离构建包身份
+
+| 角色 | 源码提交 | `build-info.json` 核验字段 | 内核包 `package.json` | 实测提供首页 `<html …>` | 归档信息 |
+|---|---|---|---|---|---|
+| 升级前基线 / 回退目标（c.5） | `daa27f72177d0522237005a6fce48c874f7538d4` | `core: "cle"`, `coreVersion: "2026.7.1-2-c.5"`, `coreSha256: "5b628a16…1f9b79"` | `openclaw@2026.7.1-2` | `<html … lang="en" data-pinkie-native-glass="1">` | 隔离构建 `base-app-backup.app` |
+| 当前新候选（`#837`+`#841` 后） | `6fff58fe0f74f8e0ec701303569c2b2b9518af11` | `core: "cle"`, `coreVersion: "2027.1.1"`, `coreSha256: "d131a83d…2ed660b5b"` | `openclaw@2027.1.1` | `<html … lang="zh-CN" data-pinkie-native-glass="1">` | 候选 `.zip` sha256 `81bc3f9cb547ce3b23968d3f9d9a64a58374675733ec54c879e62232cd52d3a7`（`722,626,533` B） |
+
+#### 2) 三阶段隔离流转实测（独立 `HOME` + 独立 `OPENCLAW_STATE_DIR` + 独立端口 `28789` + `poison-bin/openclaw`）
+
+1. **阶段 1 — 基线 `c.5` 冷启建态**：`5.96s` 到达 HTTP `200`，9 插件加载就绪，6 类合成金丝雀数据经真实网关 WebSocket RPC 全部可读。
+2. **阶段 2 — `.app` 原地覆盖升级至新候选 `main@6fff58fe`（`v2027.1.1`）**：沿用同一隔离状态目录，`5.71s` 到达 HTTP `200`；实测首页已带 `<html … lang="zh-CN" data-pinkie-native-glass="1">`；6 类数据经真实 RPC 全部可读且文件 SHA-256 逐字节未变；随后向每日记忆追加升级后写入标记 `K5_POST_UPGRADE_WRITE_CANARY`。
+3. **阶段 3 — 覆盖回退至基线 `c.5`**：沿用升级后同一隔离状态目录，`6.00s` 到达 HTTP `200`，优雅停机 `129ms`；6 类数据与升级后写入标记 `K5_POST_UPGRADE_WRITE_CANARY` 全部完整可读、零损坏。
+
+#### 3) 六类数据可读性与逐字节完整性表（实测 RPC + SHA-256）
+
+| 类别 | 校验手段（真实隔离网关 RPC / 文件） | 阶段 1 基线 c.5 | 阶段 2 升级 `6fff58fe` (`2027.1.1`) | 阶段 3 回退 c.5 | 文件 SHA-256（三阶段一致） |
+|---|---|---|---|---|---|
+| 1. 聊天记录 | `sessions.list` + `chat.history` 查双轮金丝雀 `K5_RECHECK_CHAT_CANARY_6FFF58FE` / `K5_RECHECK_REPLY_CANARY_OK` | ✅（174ms / 105ms） | ✅（172ms / 命中） | ✅（179ms / 135ms） | `2f42d4bd…fa34d3` |
+| 2. 设置 | `config.get` 查 `ui.assistant.name = K5_SETTING_CANARY_PINKIE` 与 `gateway.port = 28789` | ✅（500ms） | ✅（446ms） | ✅（380ms） | — |
+| 3. 记忆 | `workspace/MEMORY.md` 金丝雀 + `workspace/memory/2026-12-04.md` 每日记忆与升级后写入标记 | ✅（基线金丝雀命中） | ✅（金丝雀命中 + 写入标记） | ✅（含升级后写入标记 `K5_POST_UPGRADE_WRITE_CANARY`） | `2e6c9081…291e9bc` |
+| 4. 模型配置 | `config.get` + `models.list` 查 `k5-canary-provider/k5-canary-model` | ✅（84ms） | ✅（80ms） | ✅（131ms） | — |
+| 5. 技能 | `skills.status` 查 `workspace/skills/k5-recheck-skill/SKILL.md` | ✅（147ms） | ✅（108ms） | ✅（159ms） | `cbfe81e7…ef2f23` |
+| 6. 连接器 / MCP | `config.get` 查 `mcp.servers["k5-canary-mcp"]`（`K5_RECHECK_MCP_CANARY_6FFF58FE`） | ✅ | ✅ | ✅ | — |
+
+#### 4) 正式环境零干扰核验（`formal_unchanged = true`）
+
+- 隔离端口 `28789`：三阶段结束后已完全关闭并核验无监听进程。
+- 正式网关 `127.0.0.1:18789`：复核前后 PID 均为 `786`，HTTP `200` 正常响应。
+- 正式配置 `/Users/Admin/.openclaw/openclaw.json`：复核前后 `mtime=1796320436`、`size=173741` 完全一致。
+- 正式应用 `/Applications/超級碧琪.app/Contents/Resources/SuperPinkie/build-info.json`：复核前后 `sha256=f369fbfff525f55d3597c7c616cd2e7731aae99bafaeca25f20d78e0bf8fca46`、`mtime=1795345559`、`size=120` 完全一致；`~/Library/LaunchAgents` 文件数维持 `31` 个零增减。
+- **Mac 侧结论**：`origin/main@6fff58fe`（`cle-core-v2027.1.1`）在 Mac 隔离环境下的覆盖升级、回退与六类数据可读性复核**全部通过**；正式发版与 tag 仍待用户点头。
