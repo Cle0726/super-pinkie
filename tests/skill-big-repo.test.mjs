@@ -182,6 +182,14 @@ test('真实 clone 路径：clone 之后按顺序跑 sparse-checkout（clone 注
   // 必须真的跑过 sparse-checkout，而不是注入 clone 后直接跳过
   const sparseCalls = calls.filter(c => c.kind === 'git' && c.args.includes('sparse-checkout'));
   assert.ok(sparseCalls.length >= 1, `clone 之后应该跑 sparse-checkout，实际调用：${JSON.stringify(calls)}`);
+  // K7-2：两轮 sparse-checkout 都必须带上 MCP 配置 glob，否则第一轮删掉、第二轮不补回，
+  // 仓库根 / 嵌套目录的 .mcp.json 等文件会消失，预览看不到任何 MCP 服务。
+  const configNames = ['.mcp.json', 'mcp.json', 'mcp_servers.json', 'mcp-config.json', 'package.json'];
+  for (const call of sparseCalls) {
+    for (const name of configNames) {
+      assert.ok(call.args.includes(`/${name}`) && call.args.includes(`/**/${name}`), `sparse-checkout 必须包含 ${name} 的根与嵌套 glob：${JSON.stringify(call.args)}`);
+    }
+  }
 });
 
 test('稀疏检出失败时不会伪装成「仓库下载失败」', async t => {

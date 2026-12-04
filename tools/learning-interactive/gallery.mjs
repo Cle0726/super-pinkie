@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {LearningInteractionStore} from '../../services/mode-architecture/learning.mjs';
+import {drainThen, readCapped} from '../../services/mode-architecture/engines-upstream.mjs';
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const out = process.env.PINKIE_QA_OUTPUT || path.join(os.tmpdir(), 'pinkie-learning-acceptance'); fs.mkdirSync(out, {recursive: true});
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-inline-gallery-'));
@@ -41,13 +42,15 @@ const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://local');
   if (u.pathname.startsWith('/ui/')) {
     const name = path.basename(u.pathname), file = path.join(process.env.PINKIE_GALLERY_UI_ROOT || path.join(repo, 'ui/injections'), name);
-    if (!name.startsWith('laolao-learning-') || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
+    if (!name.startsWith('laolao-learning-') || !fs.existsSync(file)) return drainThen(req, res, () => { res.writeHead(404); res.end(); });
     res.setHeader('Content-Type', name.endsWith('.css') ? 'text/css' : 'text/javascript'); return res.end(fs.readFileSync(file));
   }
   if (u.pathname === '/reference.svg') { res.setHeader('Content-Type', 'image/svg+xml'); return res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 150"><rect width="200" height="150" fill="#fff8fc"/><path d="M25 110V35H70V25H120V35H175V110Z" fill="none" stroke="#a14778" stroke-width="3"/><path d="M120 35V70H110V90H130V70H120V110" fill="none" stroke="#a14778" stroke-width="3"/><text x="72" y="65" fill="#654668" font-size="14">R1 · R2</text></svg>'); }
-  if (u.pathname === '/qa/drop-next') { dropNext = true; return res.end('ready'); }
+  if (u.pathname === '/qa/drop-next') { dropNext = true; return drainThen(req, res, () => res.end('ready')); }
   if (u.pathname === '/rpc' && req.method === 'POST') {
-    let input = ''; for await (const chunk of req) { input += chunk; if (input.length > 200000) { res.writeHead(413); return res.end(); } }
+    const raw = await readCapped(req, 200000);
+    if (!raw) return drainThen(req, res, () => { res.writeHead(413); res.end(); });
+    const input = raw.toString();
     try {
       const {method, params: p} = JSON.parse(input); let result = {};
       if (method === 'pinkie.learning.inline.get') result = store.inline(p.sessionKey, p.id, p.kind);
@@ -59,7 +62,7 @@ const server = http.createServer(async (req, res) => {
       res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(result));
     } catch (e) { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({error: e.message})); }
   }
-  if (u.pathname !== '/') { res.writeHead(404); return res.end(); }
+  if (u.pathname !== '/') return drainThen(req, res, () => { res.writeHead(404); res.end(); });
   res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(html);
 });
 await new Promise(r => server.listen(Number(process.env.PINKIE_GALLERY_PORT || 0), '127.0.0.1', r));
