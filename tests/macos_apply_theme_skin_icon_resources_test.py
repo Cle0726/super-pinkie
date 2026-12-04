@@ -61,6 +61,7 @@ REQUIRED_REPO_FILES = [
     "services/party/usage.py",
     "services/roundtable/server.py",
     "services/state_root.py",
+    "services/http_drain.py",
     "services/context/context_budget.py",
     "services/context/setup.py",
     "services/context/budget.mjs",
