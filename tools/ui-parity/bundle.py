@@ -279,8 +279,14 @@ def normalize_index(html, root, files, control=None, stamped=None):
     data_map, hashes = stamped
     html = re.sub(r",?\s*interactive-widget=[A-Za-z-]+", "", html)
     # WKWebView already sets this at document start; WebView2's loaded bridge
-    # used to arrive after the first paint. Share the same initial surface.
-    html = re.sub(r'<html\b([^>]*)>', lambda m: '<html' + re.sub(r'\s+data-pinkie-native-glass=["\'][^"\']*["\']', '', m[1]) + ' data-pinkie-native-glass="1">', html, count=1, flags=re.I)
+    # used to arrive after the first paint. Share the same initial surface, and
+    # keep lang="zh-CN" on migrated C.le. cores (whose template ships lang="en")
+    # so Windows Chromium selects Simplified Chinese glyphs instead of Japanese.
+    def normalize_html_tag(match):
+        attrs = re.sub(r'\s+data-pinkie-native-glass=["\'][^"\']*["\']', '', match[1])
+        attrs = re.sub(r'\s+lang=["\'][^"\']*["\']', '', attrs, flags=re.I)
+        return '<html lang="zh-CN"' + attrs + ' data-pinkie-native-glass="1">'
+    html = re.sub(r'<html\b([^>]*)>', normalize_html_tag, html, count=1, flags=re.I)
     native = []
     def remove(match):
         ref = REF.search(match[0])
