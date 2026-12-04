@@ -1,5 +1,4 @@
 /* laolao-metre-board-data —— 把 Metre 总控台的九块接上真数据（批 5，BOARD-HANDOFF.md）。
- *
  * 骨架（laolao-metre-board.js）只管页面；这里只管请求和渲染：
  *   - 数据：`pinkie.metre.board {sessionKey}` 一次拿齐八块；项目记忆读 `pinkie.metre.memory`。
  *   - 刷新：总控台开着时，`pinkie:gateway-event` 来了就刷，每秒最多一次。关着时不拉整份数据，
@@ -43,7 +42,7 @@
     return `<svg class="pk-mb-rest" viewBox="0 0 18 24" shape-rendering="crispEdges" aria-hidden="true">${dots}</svg>`;
   })();
   const empty = (text) => { const node = h('div', 'pk-mb-empty pk-mb-empty--rest', `${restGlyph}<span>${esc(text)}</span>`); return node; };
-  const KIND = {dispatch: ['分谱', 'run'], report: ['交回', 'done'], end: ['奏完', 'done'], error: ['出错', 'fail'], stop: ['收住', 'wait'], memory: ['记忆', 'done'], message: ['消息', 'wait']};
+  const KIND = {dispatch: ['分谱', 'run'], report: ['交回', 'done'], end: ['奏完', 'done'], error: ['出错', 'fail'], stop: ['收住', 'wait'], memory: ['记忆', 'done'], message: ['消息', 'wait'], session_replaced: ['换记录', 'wait']};
   // K8-4：「此刻」只说一个状态词，不重复「等你」卡标题上已经有的数字（METRE-BOARD-SPEC.md 第一节 ①）。
   const stripPendingCount = (text) => String(text || '').replace(/（\d+）$/, '');
   // 柱状图左边的短名（两个字，放得下）；完整的类别名在悬停提示里。
@@ -177,12 +176,13 @@
   }
 
   function timelineNode(timeline) {
-    if (!timeline.length) { prevEvents = prevEvents || new Set(); return empty('暂无记录'); }
+    const items = [...(timeline || []), ...(window.Pinkie?.threadEvents?.timelineEntries?.(sessionKey()) || [])];
+    if (!items.length) { prevEvents = prevEvents || new Set(); return empty('暂无记录'); }
     const list = h('ol', 'pk-mb-events'), seen = new Set();
-    for (const item of timeline) {
-      const [word, state] = KIND[item.kind] || [item.kind, 'wait'], key = `${item.at}|${item.kind}|${item.text}`;
+    for (const item of items) {
+      const [word, state] = KIND[item.kind] || [item.kind, 'wait'], key = `${item.at}|${item.kind}|${item.sequence || ''}|${item.text}`;
       const li = h('li', prevEvents && !prevEvents.has(key) ? 'is-new' : '', `<time>${clock(item.at)}</time><i aria-hidden="true"></i><b>${word}</b><span>${esc(item.text)}</span>`);
-      li.dataset.state = state;
+      li.dataset.state = state; if (item.sequence != null) { li.dataset.threadSeq = String(item.sequence); li.dataset.eventKind = item.kind; if (item.reason) li.dataset.replaceReason = item.reason; if (item.previousSessionKey) li.dataset.prevSession = item.previousSessionKey; if (item.newSessionKey) li.dataset.newSession = item.newSessionKey; }
       list.append(li); seen.add(key);
     }
     prevEvents = seen;
@@ -475,7 +475,7 @@
       setStale(false);
       render(view);
       watch(view);
-      void fillMemory(key);
+      void fillMemory(key); if (!window.Pinkie?.threadEvents?.getState?.(key)?.synchronized) void window.Pinkie?.threadEvents?.sync?.(key);
     } catch (error) {
       setStale(true, /timeout/i.test(String(error?.message || error)) ? 'timeout' : connOnline() ? 'error' : 'lost');
       if (data) render(data);
@@ -511,7 +511,7 @@
     const ended = payload.stream === 'lifecycle' && /^(?:end|error)$/.test(String(d.phase || ''));
     if (asked || ended || name === 'sessions.changed') void refreshBadge();
   });
-  window.addEventListener('pinkie:sidebar-gateway-ready', () => { if (stale) refreshSoon(0); }); window.addEventListener('pinkie:run-view', () => { if (!isMetre()) return; const on = connOnline(); if (stale && staleWhy === 'lost' && on) refreshSoon(0); else if (!stale && !on && board()?.isOpen) { setStale(true, 'lost'); if (data) render(data); } });   // 连接一恢复（同一份状态），断线条和「此刻」跟着重读
+  window.addEventListener('pinkie:sidebar-gateway-ready', () => { if (stale) refreshSoon(0); }); window.addEventListener('pinkie:thread-events-updated', () => { if (isMetre() && board()?.isOpen && data && !stale) render(data); }); window.addEventListener('pinkie:run-view', () => { if (!isMetre()) return; const on = connOnline(); if (stale && staleWhy === 'lost' && on) refreshSoon(0); else if (!stale && !on && board()?.isOpen) { setStale(true, 'lost'); if (data) render(data); } });   // 连接一恢复（同一份状态），断线条和「此刻」跟着重读
   window.addEventListener('pinkie:sidebar-gateway-lost', () => {
     if (!isMetre()) return;
     if (connOnline()) { clearTimeout(watchTimer); watchTimer = setTimeout(() => { watchTimer = 0; refreshSoon(0); }, 3000); return; } setStale(true, 'lost');   // 网关仓库还说连着：先不说断线，3 秒后读一次

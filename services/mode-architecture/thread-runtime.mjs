@@ -1,5 +1,6 @@
 import {isInternalMessage, messageText} from './session-titles.mjs';
 import {parseAskToolResult} from './ask.mjs';
+import {attachSessionReplacementTracker} from './session-replacement.mjs';
 
 // The optional childRequests adapter is deliberately not supplied until P7 lands.
 export function registerThreadRuntime(api, {events, lifecycle, pending, access, config, lock, resolveParent = () => '', childRequests = null}) {
@@ -16,9 +17,51 @@ export function registerThreadRuntime(api, {events, lifecycle, pending, access, 
   const uncertain = new Set();
   const questionActivity = new Map();
   const hydrated = new Set();
+  const replacements = typeof events?.appendSessionReplaced === 'function' ? attachSessionReplacementTracker(events) : null;
   const keyOf = (event, ctx) => String(ctx?.sessionKey || event?.sessionKey || '');
   const fail = error => api.logger?.warn?.(`thread runtime: ${String(error?.message || error)}`);
   const guarded = fn => (event, ctx) => { try { return fn(event || {}, ctx || {}); } catch (error) { fail(error); } };
+
+  function replacementKeys(event = {}, ctx = {}) {
+    const explicitPrev = String(event.previousSessionKey || '');
+    const explicitNext = String(event.newSessionKey || '');
+    if (explicitPrev && explicitNext && explicitPrev !== explicitNext) {
+      return {previousSessionKey: explicitPrev, newSessionKey: explicitNext};
+    }
+    const prevId = String(event.previousSessionId || event.sessionId || ctx.sessionId || '');
+    const nextId = String(
+      event.nextSessionId
+      || (event.previousSessionId ? (event.sessionId || ctx.sessionId || event.sessionFile || '') : ''),
+    );
+    if (prevId && nextId && prevId !== nextId) {
+      return {previousSessionKey: prevId, newSessionKey: nextId};
+    }
+    const prevKey = String(event.sessionKey || ctx.sessionKey || '');
+    const nextKey = String(event.nextSessionKey || '');
+    if (prevKey && nextKey && prevKey !== nextKey) {
+      return {previousSessionKey: prevKey, newSessionKey: nextKey};
+    }
+    return null;
+  }
+
+  function recordReplacement(rawReason, event = {}, ctx = {}) {
+    if (!replacements) return null;
+    const threadId = String(event.threadId || keyOf(event, ctx) || '');
+    if (!threadId) return null;
+    const keys = replacementKeys(event, ctx);
+    if (!keys) return null;
+    const reason = String(rawReason || '').toLowerCase();
+    if (reason === 'compaction' || reason === 'compact') {
+      return replacements.notifyCompaction({threadId, ...keys});
+    }
+    if (reason === 'midnight_rollover' || reason === 'daily' || reason === 'rollover') {
+      return replacements.notifyMidnightRollover({threadId, ...keys});
+    }
+    if (reason === 'new_session' || reason === 'new' || reason === 'reset') {
+      return replacements.notifyNewSession({threadId, ...keys});
+    }
+    return null;
+  }
 
   // Read the same persisted tool result as the existing question card, on first
   // access to each thread. A live message/tool hook wins over an in-flight read.
@@ -94,11 +137,26 @@ export function registerThreadRuntime(api, {events, lifecycle, pending, access, 
   }
 
   function applyEvent(frame) {
-    const source = frame?.event?.startsWith('exec.approval.') ? 'exec_approval'
-      : frame?.event?.startsWith('plugin.approval.') ? 'session_action_approval' : '';
-    if (!source) return;
-    if (frame.event.endsWith('.requested')) ingest(frame.payload, source);
-    if (frame.event.endsWith('.resolved')) resolved(frame.payload);
+    const eventName = String(frame?.event || '');
+    const source = eventName.startsWith('exec.approval.') ? 'exec_approval'
+      : eventName.startsWith('plugin.approval.') ? 'session_action_approval' : '';
+    if (source) {
+      if (eventName.endsWith('.requested')) ingest(frame.payload, source);
+      if (eventName.endsWith('.resolved')) resolved(frame.payload);
+      return;
+    }
+    if (eventName === 'session.replaced' || eventName === 'session_replaced') {
+      recordReplacement(frame?.payload?.reason, frame?.payload);
+      return;
+    }
+    if (eventName === 'session.operation' && frame?.payload?.operation === 'compact'
+      && frame?.payload?.phase === 'end' && frame?.payload?.completed === true) {
+      recordReplacement('compaction', frame.payload);
+      return;
+    }
+    if (eventName === 'sessions.changed' && frame?.payload?.reason) {
+      recordReplacement(frame.payload.reason, frame.payload);
+    }
   }
 
   function onEvent(frame) {
@@ -142,6 +200,7 @@ export function registerThreadRuntime(api, {events, lifecycle, pending, access, 
   });
   api.on?.('gateway_stop', () => {
     stopping = true; ready = false; ++generation; client?.stop();
+    replacements?.detach?.();
     for (const timer of timers.values()) clearTimeout(timer);
     timers.clear();
   });
@@ -175,6 +234,8 @@ export function registerThreadRuntime(api, {events, lifecycle, pending, access, 
     questionActivity.set(key, (questionActivity.get(key) || 0) + 1);
     for (const record of pending.listPending(key)) if (record.source === 'user_question') resolved({id: record.id});
   }));
+  api.on?.('after_compaction', guarded((event, ctx) => { recordReplacement('compaction', event, ctx); }));
+  api.on?.('session_end', guarded((event, ctx) => { recordReplacement(event.reason, event, ctx); }));
 
   const method = (name, fn) => api.registerGatewayMethod(name, async ({params, respond}) => {
     try {
@@ -192,6 +253,14 @@ export function registerThreadRuntime(api, {events, lifecycle, pending, access, 
     } catch (error) { respond(false, undefined, {code: 'UNAVAILABLE', message: String(error?.message || error)}); }
   }, {scope: 'operator.admin'});
   method('pinkie.thread.pending', threadId => ({requests: pending.listPending(threadId)}));
-  method('pinkie.thread.events', (threadId, params) => ({...events.replayAfter(threadId, params.afterSequence), lifecycle: lifecycle.getState(threadId)}));
-  return {sessionCard: (key, card) => sessionCard(key, card, true), setSessionCards: fn => { sessionCards = fn; }};
+  method('pinkie.thread.events', (threadId, params) => ({
+    ...events.replayAfter(threadId, params.afterSequence),
+    lastSequence: events.stats(threadId).lastSequence,
+    lifecycle: lifecycle.getState(threadId),
+  }));
+  return {
+    sessionCard: (key, card) => sessionCard(key, card, true),
+    setSessionCards: fn => { sessionCards = fn; },
+    recordReplacement: (reason, event, ctx) => recordReplacement(reason, event, ctx),
+  };
 }
