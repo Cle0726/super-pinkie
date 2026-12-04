@@ -10,17 +10,12 @@ import {fileURLToPath} from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const installer = ['installer/macos/apply-theme.sh', 'desktop/macos/build.sh', 'install.sh', 'install.ps1']
   .map(f => fs.readFileSync(path.join(root, f), 'utf8')).join('\n');
-// Browser patches ship baked into the shared ui/runtime bundle instead;
-// they count as wired when every marker they write is present there.
-const baked = fs.readdirSync(path.join(root, 'ui/runtime')).filter(n => n.endsWith('.js'))
-  .map(n => fs.readFileSync(path.join(root, 'ui/runtime', n), 'utf8')).join('\n');
-const bakedIn = (name) => {
-  const markers = [...new Set(fs.readFileSync(path.join(root, 'patch', name), 'utf8').match(/pinkie-[a-z0-9-]+:v\d+/g) || [])];
-  return markers.length > 0 && markers.some(m => baked.includes(m));
-};
+// K5-5: the ui/runtime browser-patch bundle and all but 2 patches are gone;
+// the only patches left (apply-computer-v2.mjs, reapply-unrestricted-patch.mjs)
+// are both wired directly into the installer scripts.
 test('every patch/apply-*.mjs is run by the installer', () => {
   const unwired = fs.readdirSync(path.join(root, 'patch'))
     .filter(n => /^(?:re)?apply-.*\.mjs$/.test(n) && n !== 'apply-all.mjs')
-    .filter(n => !installer.includes(n) && !bakedIn(n));
+    .filter(n => !installer.includes(n));
   assert.deepEqual(unwired, [], `patches nobody runs: ${unwired.join(', ')}`);
 });

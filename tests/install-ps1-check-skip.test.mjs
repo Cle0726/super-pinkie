@@ -1,7 +1,9 @@
-// K3 §4.4：根目录 install.ps1 曾直接 node 跑 8 个后端补丁，没有 install.sh
-// run_patch 的 pinkie-patches.json 跳过守卫；在 c.4+ 内核上会把已搬进内核的
-// 补丁再打一遍（#786 类）。这里锁住修复，并顺带锁住 desktop/macos/build.sh
-// 与 build-win.ps1 对齐的 verify-cle-patches 语法防线。
+// K3 §4.4（K5-5 更新）：根目录 install.ps1 曾直接 node 跑 8 个已搬进内核的后端
+// 补丁，没有 install.sh run_patch 的 pinkie-patches.json 跳过守卫，会在 c.4+
+// 内核上把已搬进内核的补丁再打一遍（#786 类）。K5-5 清理把这 8 个补丁文件连同
+// 搬运目标 apply-pinkie-managed-skills.mjs、校验脚本 verify-cle-patches.mjs
+// 一并删除（迁移逻辑已落进 cle-core，碧琪不再需要運行时二次校验），这里改为
+// 锁住“已删除的迁移补丁不会被调用、reapply-unrestricted-patch.mjs 仍照常执行”。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,8 +13,8 @@ import {fileURLToPath} from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
 
-// 8 条已搬进内核、install.sh 用 run_patch 包起来守卫的后端补丁。
-const GUARDED = [
+// K5-5 删除的 8 条已搬进内核的后端补丁；install.ps1 不应再调用它们。
+const DELETED_MIGRATED = [
   'apply-context-budget.mjs',
   'apply-compaction-boundary-recovery.mjs',
   'apply-same-session-recovery.mjs',
@@ -23,16 +25,19 @@ const GUARDED = [
   'apply-local-unrestricted-policy.mjs',
 ];
 
-test('install.ps1 用 --check-skip 守卫覆盖 8 条已搬进内核的后端补丁', () => {
+test('install.ps1 不调用任何已删除的迁移补丁，reapply-unrestricted-patch.mjs 仍照常执行', () => {
   const ps1 = read('install.ps1');
-  // helper 存在且真的调用共享对照表。
-  assert.match(ps1, /function Invoke-CleAwarePatch\b/, 'install.ps1 缺少 Invoke-CleAwarePatch helper');
-  assert.match(ps1, /patch-sync-table\.mjs/, 'install.ps1 没有调用 tools/cle/patch-sync-table.mjs');
-  assert.match(ps1, /--check-skip\s+\$targetRoot\s+\$PatchFile/, 'install.ps1 的 --check-skip 没有传目标根目录和补丁文件');
-  for (const name of GUARDED) {
-    assert.match(ps1, new RegExp(`Invoke-CleAwarePatch \\(Join-Path \\$RepoDir "patch\\\\${name.replace(/\./g, '\\.')}"\\)`),
-      `${name} 没有经过 Invoke-CleAwarePatch 守卫`);
+  for (const name of DELETED_MIGRATED) {
+    assert.doesNotMatch(ps1, new RegExp(name.replace(/\./g, '\\.')),
+      `install.ps1 仍引用了已删除的迁移补丁 ${name}`);
+    assert.ok(!fs.existsSync(path.join(root, 'patch', name)), `patch/${name} 应已删除`);
   }
+  // reapply-unrestricted-patch 不是迁移补丁，必须保留并照常执行。
+  assert.match(ps1, /\$PatchScript\s*=\s*Join-Path\s+\$RepoDir\s+"patch\\reapply-unrestricted-patch\.mjs"/,
+    'install.ps1 不再定义 $PatchScript -> reapply-unrestricted-patch.mjs');
+  assert.match(ps1, /node\s+\$PatchScript\s*\r?\nif\s+\(\$LASTEXITCODE\s+-ne\s+0\)\s+\{\s+throw\s+"Transport patch failed"\s+\}/,
+    'install.ps1 不再直接 node 运行 reapply-unrestricted-patch.mjs');
+  assert.ok(fs.existsSync(path.join(root, 'patch', 'reapply-unrestricted-patch.mjs')), 'patch/reapply-unrestricted-patch.mjs 应保留');
 });
 
 test('install.ps1 保留纯 OpenClaw 回退：没有 pinkie-patches.json 时照常执行', () => {
@@ -55,24 +60,14 @@ test('install.ps1 的 reapply-unrestricted-patch 按设计不进内核，保持�
     'reapply-unrestricted-patch 不该进 --check-skip 守卫');
 });
 
-test('desktop/macos/build.sh 与 build-win.ps1 对齐：补丁前快照、补丁后 node --check', () => {
+test('desktop/macos/build.sh 已移除已退休的 verify-cle-patches 与 managed-skills 补丁，并保留核心拷贝顺序', () => {
   const build = read('desktop/macos/build.sh');
-  const snapshotOut = build.indexOf('--snapshot-out "$RUNTIME_ROOT/pinkie-syntax-before.json"');
-  const checkSnapshot = build.indexOf('--check-snapshot "$RUNTIME_ROOT/pinkie-syntax-before.json"');
-  assert.ok(snapshotOut > 0, 'build.sh 缺少 --snapshot-out');
-  assert.ok(checkSnapshot > snapshotOut, 'build.sh 缺少 --check-snapshot 或顺序颠倒');
-  assert.match(build, /verify-cle-patches\.mjs/, 'build.sh 没有调用 tools/core/verify-cle-patches.mjs');
-  // 快照必须在拷入内核之后、apply-theme.sh 之前。
+  assert.doesNotMatch(build, /verify-cle-patches\.mjs/, 'K5-5 后 build.sh 不再调用已删除的 verify-cle-patches.mjs');
+  assert.doesNotMatch(build, /apply-pinkie-managed-skills\.mjs/, 'K5-5 后 build.sh 不再调用已删除的 apply-pinkie-managed-skills.mjs');
   const ditto = build.indexOf('ditto --norsrc --noextattr "$OPENCLAW_ROOT" "$RUNTIME_ROOT/openclaw"');
   const theme = build.indexOf('/bin/bash "$REPO_ROOT/installer/macos/apply-theme.sh"');
-  assert.ok(ditto > 0 && theme > ditto, 'build.sh 结构已变：找不到内核拷贝/apply-theme.sh');
-  assert.ok(ditto < snapshotOut && snapshotOut < theme, '--snapshot-out 必须在内核拷入之后、apply-theme.sh 之前');
-  // 检查必须在内置技能补丁之后、check_runtime.py 之前，并清理快照。
-  const managed = build.indexOf('apply-pinkie-managed-skills.mjs');
   const checkRuntime = build.indexOf('check_runtime.py');
-  assert.ok(managed > 0 && checkRuntime > managed, 'build.sh 结构已变：找不到内置技能补丁/check_runtime.py');
-  assert.ok(managed < checkSnapshot && checkSnapshot < checkRuntime, '--check-snapshot 必须在内置技能补丁之后、check_runtime.py 之前');
-  assert.ok(build.indexOf('rm -f "$RUNTIME_ROOT/pinkie-syntax-before.json"') > checkSnapshot, '--check-snapshot 之后没有删除快照');
+  assert.ok(ditto > 0 && theme > ditto && checkRuntime > theme, 'build.sh 保持 内核拷贝 -> apply-theme.sh -> check_runtime.py 顺序');
   // #763 在 build.sh 里改的是 services 拷贝循环，本改动不能动它。
   assert.match(build, /for service in party roundtable tts; do/, 'build.sh 的 services 拷贝循环被改掉了（与 #763 冲突）');
 });
