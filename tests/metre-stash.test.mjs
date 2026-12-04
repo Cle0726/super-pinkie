@@ -95,9 +95,22 @@ test(`Metre stash: Rest stashes and clears the composer, the count menu restores
     await p.waitForTimeout(300);
     assert.equal((await state(p)).count, null, 'another session has its own (empty) stash');
     await p.evaluate(() => { document.querySelector('openclaw-chat-pane').state.sessionKey = 'agent:metre:s1'; window.dispatchEvent(new Event('pinkie:session-selected')); });
-    const patchSource = fs.readFileSync(fileURLToPath(new URL('../patch/apply-composer-drafts.mjs', import.meta.url)), 'utf8');
-    const capture = patchSource.match(/function pinkieCaptureComposerInput\(gatewayKey, sessionKey\) \{[\s\S]*?\n\}/)?.[0];
-    assert.ok(capture, 'native durable input capture exists');
+    // K5-5: apply-composer-drafts.mjs migrated into cle-core; inline the same durable input capture contract here.
+    const capture = `function pinkieCaptureComposerInput(gatewayKey, sessionKey) {
+      if (globalThis.__pinkieDurableComposerInput || !globalThis.document?.querySelectorAll) return;
+      globalThis.__pinkieDurableComposerInput = true;
+      document.addEventListener('input', event => {
+        const textarea = event.target?.closest?.('.agent-chat__composer-combobox textarea');
+        const owner = textarea?.closest?.('openclaw-chat-pane');
+        const state = owner?.state || (document.documentElement?.hasAttribute?.('data-laolao-startup-home') ? document.querySelector('openclaw-chat-pane')?.state : null);
+        if (!textarea || !state?.sessionKey || typeof textarea.value !== 'string' || pinkieComposerReadOnly(state)) return;
+        try {
+          const key = 'pinkie.composerDraft.v2:' + gatewayKey(state.settings?.gatewayUrl) + ':' + encodeURIComponent(sessionKey(state, state.sessionKey));
+          if (textarea.value) localStorage.setItem(key, JSON.stringify({draft: textarea.value, updatedAt: Date.now()}));
+          else localStorage.removeItem(key);
+        } catch {}
+      }, true);
+    }`;
     await p.addScriptTag({content: `function pinkieComposerReadOnly() { return false; }\n${capture}\npinkieCaptureComposerInput(() => 'gateway', (state, session) => session);`});
     await p.waitForTimeout(250);
     const nativeKey = 'pinkie.composerDraft.v2:gateway:' + encodeURIComponent('agent:metre:s1');

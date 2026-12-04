@@ -442,7 +442,7 @@ def apply_patch(remove, log):
     else:
         log("✗ 未找到 C.le. 兼容传输层文件"); ok = False
     
-    # apply-context-budget.mjs, apply-image-access.mjs, apply-metre-lock.mjs
+    # 扩展补丁均已迁移进 cle-core 内核，这里只是保留调用点
     if not remove and not apply_extra_runtime_patches(root, resource_path, node_command, hidden_process_kwargs(), log):
         ok = False
     return ok

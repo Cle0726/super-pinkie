@@ -6,9 +6,9 @@ $ErrorActionPreference = 'Stop'
 
 # K3: a c.4+ core ships pinkie-patches.json in its package root (three levels
 # up from dist\control-ui\assets) and compiles its own Control UI chunks, so
-# ui\runtime is a different build. There the packaged entry + chat renderer
-# are the source of truth; a plain OpenClaw package keeps the original
-# comparison against ui\runtime byte for byte.
+# the packaged entry + chat renderer are the source of truth. Synthetic unit
+# tests that pass an explicit -SourceRuntime fixture without pinkie-patches.json
+# continue to exercise the byte-comparison path below.
 $openclawRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PackagedAssets))
 $migratedManifest = Join-Path $openclawRoot 'pinkie-patches.json'
 if (Test-Path -LiteralPath $migratedManifest -PathType Leaf) {
@@ -28,9 +28,6 @@ if (Test-Path -LiteralPath $migratedManifest -PathType Leaf) {
     return
 }
 
-# An upstream runtime may contain other chat-page chunks. Check the shared
-# source's actual filename and the entry that imports it, never the first glob
-# result. The byte comparison prevents a stale overlay from passing by marker.
 $chats = @(Get-ChildItem -LiteralPath $SourceRuntime -Filter 'chat-page-*.js' -File)
 if ($chats.Count -ne 1) { throw 'Expected exactly one shared chat renderer' }
 $entries = @(Get-ChildItem -LiteralPath $SourceRuntime -Filter 'index-*.js' -File)

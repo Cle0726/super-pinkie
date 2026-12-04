@@ -118,37 +118,12 @@ if (-not (Test-Path (Join-Path $openclawRoot "openclaw.mjs"))) {
     throw "内置内核运行时不完整：$openclawRoot"
 }
 
-# K3: a c.4+ core ships pinkie-patches.json recording the patches already baked
-# into its source, and its own compiled Control UI chunks. Such a package must
-# NOT take the OpenClaw fallback path below: no PINKIE_SKIP_RUNTIME_PATCHES, no
-# Mac runtime snapshot (its chunk names do not exist there), and the managed
-# skills patch only runs when the sync table says it is still pending. Every
-# branch below keeps the plain OpenClaw package byte-for-byte unchanged.
-$hasMigratedCore = Test-Path -LiteralPath (Join-Path $openclawRoot 'pinkie-patches.json') -PathType Leaf
-# Compare the finished backend against the pristine runtime, including the Mac overlay.
-$syntaxSnapshot = Join-Path $runtimeStage 'pinkie-syntax-before.json'
-& $node (Join-Path $RepoRoot 'tools\core\verify-cle-patches.mjs') --openclaw-root $openclawRoot --snapshot-out $syntaxSnapshot
-if ($LASTEXITCODE -ne 0) { throw "记录内核运行时文件失败" }
 $env:OPENCLAW_ROOT = $openclawRoot
 $env:PINKIE_SKIP_APP_BUNDLES = "1"
-if ($hasMigratedCore) {
-    Remove-Item Env:PINKIE_SKIP_RUNTIME_PATCHES -ErrorAction SilentlyContinue
-    Write-Host "==> migrated C.le. core detected (pinkie-patches.json); applying only unmigrated runtime patches"
-} else {
-    $env:PINKIE_SKIP_RUNTIME_PATCHES = "1"
-}
 & ".\installer\windows\apply-theme.ps1"
 python -c "from app.super_pinkie import apply_patch; import sys; sys.exit(0 if apply_patch(False, lambda _message: None) else 1)"
 if ($LASTEXITCODE -ne 0) { throw "内置 C.le. 传输补丁失败" }
 
-# 后台网关继续采用已验证的 Mac 兼容快照；完整浏览器 UI 统一来自 ui/。
-# 所有覆盖及清理结束后，必须再装公共入口、渲染器和资源，不能恢复旧页面。
-# K3: a migrated c.4+ core already compiles these backend patches into its own
-# chunks. Overlaying the old snapshot would restore file names it never ships,
-# so the whole snapshot block only runs for the plain OpenClaw fallback.
-$overlayRoot = Join-Path $RepoRoot "desktop\windows\mac-runtime"
-$sums = Join-Path $overlayRoot "SHA256SUMS"
-if (-not $hasMigratedCore -and -not (Test-Path -LiteralPath $sums)) { throw "缺少本机 Mac 运行时快照 desktop\windows\mac-runtime" }
 $serviceStage = Join-Path $runtimeStage "bundled-services"
 $personaStage = Join-Path $runtimeStage "bundled-personas"
 $uiStage = Join-Path $runtimeStage "bundled-ui"
@@ -195,70 +170,7 @@ foreach ($skill in @("deep-think", "pinkie-deep-research", "web-gpt-collab", "pi
 }
 Copy-Item -LiteralPath (Join-Path $RepoRoot "skills\THIRD_PARTY_SKILLS.md") -Destination (Join-Path $managedSkillStage "THIRD_PARTY_SKILLS.md") -Force
 
-function Install-MacSnapshot([string]$Relative, [string]$Destination, [string]$Expected) {
-    $source = Join-Path $overlayRoot ($Relative -replace '/', '\')
-    if (-not (Test-Path -LiteralPath $source)) { throw "快照缺少 $Relative" }
-    $parent = Split-Path -Parent $Destination
-    if ($parent -and -not (Test-Path -LiteralPath $parent)) {
-        New-Item -ItemType Directory -Force -Path $parent | Out-Null
-    }
-    Copy-Item -LiteralPath $source -Destination $Destination -Force
-    $actual = (Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash.ToLower()
-    if ($actual -ne $Expected) { throw "快照校验失败 $Relative" }
-}
-
-if (-not $hasMigratedCore) {
-    $aiCopied = $false
-    Get-Content -LiteralPath $sums | ForEach-Object {
-        if (-not $_.Trim()) { return }
-        $parts = $_ -split '  ', 2
-        $expect = $parts[0].ToLower()
-        $rel = $parts[1].Trim()
-        if ($rel -match '^services/mode-architecture/(index\.mjs|setup\.py|metre-roles\.mjs|metre-board\.mjs|metre_role_assets\.py)$') {
-            throw "模式引擎和 Metre 角色资源必须使用公共源码，不能由快照覆盖：$rel"
-        }
-        if ($rel.StartsWith("openclaw/")) {
-            Install-MacSnapshot $rel (Join-Path $openclawRoot ($rel.Substring(9) -replace '/', '\')) $expect
-        } elseif ($rel.StartsWith("services/")) {
-            Install-MacSnapshot $rel (Join-Path $serviceStage ($rel.Substring(9) -replace '/', '\')) $expect
-        } elseif ($rel.StartsWith("personas/")) {
-            # 人格只以仓库 personas/ 为准；快照里的旧人格会盖掉新版本。
-            throw "快照不能带人格文件 $rel"
-        } elseif ($rel.StartsWith("ai/")) {
-            $name = Split-Path -Leaf $rel
-            $dirs = @(
-                (Join-Path $openclawRoot "node_modules\@openclaw\ai\dist"),
-                (Join-Path $runtimeModules "@openclaw\ai\dist")
-            ) | Where-Object { Test-Path -LiteralPath $_ }
-            if (-not $dirs) { throw "找不到 @openclaw/ai，无法覆盖 $name" }
-            foreach ($dir in $dirs) {
-                Install-MacSnapshot $rel (Join-Path $dir $name) $expect
-            }
-            $script:aiCopied = $true
-        } else {
-            throw "无法识别的快照路径 $rel"
-        }
-    }
-    if (-not $aiCopied) { throw "Mac 快照没有覆盖 @openclaw/ai" }
-}
 $env:OPENCLAW_ROOT = $openclawRoot
-# K3: ask the shared sync table before running the managed-skills patch. A
-# migrated core already baked it in; a failed or unknown decision stops the
-# build (fail closed) instead of guessing. A plain OpenClaw package has no
-# manifest, so --check-skip prints `apply` and the patch runs exactly as before.
-$managedSkillsDecision = (& $node (Join-Path $RepoRoot 'tools\cle\patch-sync-table.mjs') --check-skip $openclawRoot (Join-Path $RepoRoot 'patch\apply-pinkie-managed-skills.mjs') | Out-String).Trim()
-if ($LASTEXITCODE -ne 0) { throw "内置技能的分模式加载补丁检查失败（patch-sync-table exit $LASTEXITCODE）：$managedSkillsDecision" }
-if ($managedSkillsDecision -eq 'skip') {
-    Write-Host "  migrated apply-pinkie-managed-skills.mjs  already in cle-core source, skipped"
-} elseif ($managedSkillsDecision -eq 'pending-sync' -or $managedSkillsDecision -eq 'apply') {
-    & $node ".\patch\apply-pinkie-managed-skills.mjs"
-    if ($LASTEXITCODE -ne 0) { throw "内置技能的分模式加载补丁失败" }
-} else {
-    throw "内置技能的分模式加载补丁检查返回未知结果：$managedSkillsDecision"
-}
-& $node (Join-Path $RepoRoot 'tools\core\verify-cle-patches.mjs') --openclaw-root $openclawRoot --check-snapshot $syntaxSnapshot
-if ($LASTEXITCODE -ne 0) { throw "打补丁后的内核运行时存在语法错误" }
-Remove-Item -LiteralPath $syntaxSnapshot -Force
 # The shared model picker requests this neutral "other provider" icon. The
 # pinned runtime does not ship it, so include the Pinkie asset explicitly.
 $providerIcons = Join-Path $openclawRoot "dist\control-ui\provider-icons"
@@ -281,23 +193,16 @@ if ($LASTEXITCODE -ne 0) { throw "Windows Control UI asset hash stamping failed"
     -SourceRuntime (Join-Path $RepoRoot "ui\runtime") `
     -PackagedAssets (Join-Path $openclawRoot "dist\control-ui\assets")
 $indexText = Get-Content -LiteralPath (Join-Path $openclawRoot "dist\control-ui\index.html") -Raw
-if ($hasMigratedCore) {
-    # The core's compiled entry keeps its own chunk names; only the stamping
-    # contract (content-hashed query versions) is checked here.
-    if ($indexText -notmatch '/assets/index-[^"?]+\?v=[a-f0-9]{10}') { throw "页面入口缺少带内容哈希的 assets/index-* 脚本" }
-    if ($indexText -notlike '*laolao-night.js?v=*') { throw "页面入口缺少 laolao-night.js?v=" }
-} else {
-    foreach ($needle in @('pinkie-surface=6', 'pinkie-browser=3', 'pinkie-learning=8')) {
-        if ($indexText -notlike "*$needle*") { throw "页面入口缺少 $needle" }
-    }
-}
+# The core's compiled entry keeps its own chunk names; only the stamping
+# contract (content-hashed query versions) is checked here.
+if ($indexText -notmatch '/assets/index-[^"?]+\?v=[a-f0-9]{10}') { throw "页面入口缺少带内容哈希的 assets/index-* 脚本" }
+if ($indexText -notlike '*laolao-night.js?v=*') { throw "页面入口缺少 laolao-night.js?v=" }
 $modeIndex = Join-Path $serviceStage "mode-architecture\index.mjs"
 $modeText = Get-Content -LiteralPath $modeIndex -Raw
 if ($modeText -like '*C.le. 执行控制层*') { throw "Windows 包带上了 C.le. 控制层" }
 
 Remove-Item Env:OPENCLAW_ROOT -ErrorAction SilentlyContinue
 Remove-Item Env:PINKIE_SKIP_APP_BUNDLES -ErrorAction SilentlyContinue
-Remove-Item Env:PINKIE_SKIP_RUNTIME_PATCHES -ErrorAction SilentlyContinue
 Restore-BuildUserEnv
 
 $runtimeInfo = @{

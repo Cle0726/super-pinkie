@@ -1230,16 +1230,6 @@ test('history recovery is session-scoped and never trims already loaded pages',(
   assert.doesNotMatch(resume,/pagination did not advance/);
 });
 
-test('desktop installers apply the bounded native chat timeline patch',()=>{
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-resume.js'], 'assets': []});
-  for(const file of ['installer/macos/apply-theme.sh','installer/windows/apply-theme.ps1']) assert.match(read(file),/bundle\.py["']?\)?\s+install/);
-  assert.match(read('ui/runtime/chat-page-DrPkxqJK.js'), /pinkie-chat-timeline:v31/);
-  const patch=read('patch/apply-chat-timeline.mjs');
-  assert.match(patch,/HISTORY_RENDER_LIMIT = Infinity/);
-  assert.match(patch,/MAX_TIMELINE_ROWS = 80/);
-  assert.match(patch,/pinkie-chat-timeline:v5/);
-});
-
 test('desktop installers update an existing root-relative resume URL',()=>{
   const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-resume.js'], 'assets': []});
 

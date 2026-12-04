@@ -21,33 +21,40 @@ class WindowsRuntimeFilesTests(unittest.TestCase):
             self.assertIn("mode plugin imports workbench.mjs, but setup.py does not install it",
                           check.source_problems())
 
-    def test_a_patched_runtime_file_overwritten_after_the_snapshot_is_reported(self):
+    def _migrated_core_package(self, directory):
+        # Builds a minimal package tree that satisfies every check in
+        # migrated_core_problems(): a pinkie-patches.json marker plus the
+        # three patch markers it looks for in dist/ and @openclaw/ai.
+        package = Path(directory)
+        openclaw = package / "_internal/runtime/node_modules/openclaw"
+        openclaw.mkdir(parents=True)
+        (openclaw / "openclaw.mjs").write_text("", encoding="utf-8")
+        (openclaw / "pinkie-patches.json").write_text("{}", encoding="utf-8")
+        dist = openclaw / "dist"
+        dist.mkdir()
+        (dist / "workspace-abc123.js").write_text("pinkie-managed-skills", encoding="utf-8")
+        (dist / "openai-transport-stream-abc123.js").write_text("applyUnrestrictedInjection", encoding="utf-8")
+        ai = openclaw / "node_modules/@openclaw/ai/dist"
+        ai.mkdir(parents=True)
+        (ai / "openai-completions-abc123.mjs").write_text("applyUnrestrictedInjection", encoding="utf-8")
+        return package, openclaw
+
+    def test_a_migrated_core_with_every_patch_present_has_no_problems(self):
         with tempfile.TemporaryDirectory() as directory:
-            package = Path(directory)
-            openclaw = package / "_internal/runtime/node_modules/openclaw"
-            ai = package / "_internal/runtime/node_modules/@openclaw/ai/dist"
-            services = package / "_internal/services"
-            (services / "mode-architecture").mkdir(parents=True)
-            (services / "mode-architecture/setup.py").write_text("", encoding="utf-8")
-            ai.mkdir(parents=True)
-            openclaw.mkdir(parents=True)
-            (openclaw / "openclaw.mjs").write_text("", encoding="utf-8")
-            sums = []
-            for digest, relative in check.snapshot_hashes():
-                if relative.startswith("openclaw/"):
-                    target = openclaw / relative[len("openclaw/"):]
-                elif relative.startswith("ai/"):
-                    target = ai / Path(relative).name
-                else:
-                    target = services / relative[len("services/"):]
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes((check.SNAPSHOT / relative).read_bytes())
-                sums.append(relative)
+            package, _ = self._migrated_core_package(directory)
             self.assertEqual(check.package_problems(package), [])
-            transport = next(r for r in sums if "openai-transport-stream" in r)
-            (openclaw / transport[len("openclaw/"):]).write_text("// unpatched", encoding="utf-8")
+
+    def test_a_patched_runtime_file_overwritten_after_the_snapshot_is_reported(self):
+        # There is no more Mac snapshot to diff against; a migrated core now
+        # proves a patch survived by carrying its marker string, so losing
+        # the marker (e.g. an unpatched rebuild overwriting the file) is what
+        # migrated_core_problems must catch instead.
+        with tempfile.TemporaryDirectory() as directory:
+            package, openclaw = self._migrated_core_package(directory)
+            transport = openclaw / "dist/openai-transport-stream-abc123.js"
+            transport.write_text("// unpatched", encoding="utf-8")
             self.assertEqual(check.package_problems(package),
-                             [f"package changed {transport} after the snapshot was applied"])
+                             ["migrated core is missing the C.le. transport patch in dist"])
 
 
 if __name__ == "__main__":
