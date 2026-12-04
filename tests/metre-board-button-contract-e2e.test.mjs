@@ -267,6 +267,63 @@ test(`3.2 声部「停止」（外部引擎声部）：走 pinkie.engines.stop {
     } finally { await p.tab.close(); }
   });
 
+// CI flake 复发测试：总谱刷新会整行重建，以前会把正在打字的「发消息」表单连同节点一起换掉，
+// Playwright 的 fill 之后 press 报 "element was detached from the DOM"。刷新后必须是同一个节点、
+// 草稿还在，接着按 Enter 仍能发出去。
+test(`3.2 声部「发消息」：刷新重画时输入框不被换掉，草稿保留、按 Enter 照常发（${engine}）`, {timeout: 40_000}, async () => {
+  const p = await openBoard();
+  try {
+    await hoverRow(p.tab, '外部声部');
+    await actBtn(p.tab, '外部声部', '发消息').click();
+    const input = rowOf(p.tab, '外部声部').locator('.pk-mb-msg input');
+    await input.waitFor();
+    await input.evaluate((el) => { el.__probe = 'kept'; });
+    await input.fill('刷新也要保住');
+
+    // 触发一次整份重读（和定时/事件刷新同一条路径），等它真的画完。
+    await p.tab.evaluate(() => window.dispatchEvent(new CustomEvent('pinkie:gateway-event', {detail: {event: 'agent', payload: {}}})));
+    await p.tab.waitForFunction(() => window.__calls.filter((c) => c.method === 'pinkie.metre.board').length >= 2, null, {timeout: 5000});
+    await p.tab.waitForTimeout(300);
+
+    const kept = await rowOf(p.tab, '外部声部').evaluate((row) => {
+      const box = row.querySelector('.pk-mb-msg input');
+      return box ? {probe: box.__probe, value: box.value} : null;
+    });
+    assert.deepEqual(kept, {probe: 'kept', value: '刷新也要保住'}, '刷新后输入框必须还是同一个节点，草稿不能丢');
+
+    await rowOf(p.tab, '外部声部').locator('.pk-mb-msg input').press('Enter');
+    const says = await p.called('pinkie.engines.say');
+    assert.equal(says.length, 1);
+    assert.deepEqual(says[0].params, {sessionKey: 'agent:metre:subagent:ext1', text: '刷新也要保住'});
+    await p.tab.waitForFunction(() => !document.querySelector('.pk-mb-score__row .pk-mb-msg'));
+  } finally { await p.tab.close(); }
+});
+
+// 护栏：声部这一轮从列表里消失了，它开着的那张表单不能继续挂在 detached 状态里，
+// 更不能在声部回来时被当成「还开着」又搬回去。
+test(`3.2 声部「发消息」：声部从列表消失时，打开中的输入框被清理掉（${engine}）`, {timeout: 40_000}, async () => {
+  const v = view();
+  const p = await openBoard({cfg: {view: v}});
+  try {
+    await hoverRow(p.tab, '外部声部');
+    await actBtn(p.tab, '外部声部', '发消息').click();
+    await rowOf(p.tab, '外部声部').locator('.pk-mb-msg input').fill('还没发出去');
+
+    // 让外部声部这一轮不再出现在 sessions 里（模拟它结束/被移出总谱），再刷新。
+    await p.tab.evaluate((next) => { window.__laolaoSidebar.gwRequest = (m, params, t) => m === 'pinkie.metre.board' ? next : {ok: true}; },
+      {...v, sessions: v.sessions.filter((s) => s.title !== '外部声部')});
+    await p.tab.evaluate(() => window.dispatchEvent(new CustomEvent('pinkie:gateway-event', {detail: {event: 'agent', payload: {}}})));
+    await p.tab.waitForFunction(() => !document.querySelector('.pk-mb-score__row .pk-mb-msg'), null, {timeout: 5000});
+    assert.equal(await p.tab.evaluate(() => document.querySelectorAll('.pk-mb-msg').length), 0, '声部消失后不该留着 detached 的表单');
+
+    // 声部回来时，不该把那张旧表单（连同旧草稿）又搬出来。
+    await p.tab.evaluate((back) => { window.__laolaoSidebar.gwRequest = (m) => m === 'pinkie.metre.board' ? back : {ok: true}; }, v);
+    await p.tab.evaluate(() => window.dispatchEvent(new CustomEvent('pinkie:gateway-event', {detail: {event: 'agent', payload: {}}})));
+    await p.tab.waitForFunction(() => (document.getElementById('pk-metre-board-sessions')?.innerText || '').includes('外部声部'), null, {timeout: 5000});
+    assert.equal(await rowOf(p.tab, '外部声部').locator('.pk-mb-msg').count(), 0, '声部回来后不该自动恢复已清理的输入框');
+  } finally { await p.tab.close(); }
+});
+
 test(`3.2 声部「发消息」：网关声部发 chat.send，外部声部发 pinkie.engines.say；发完输入框消失（${engine}）`, {timeout: 40_000}, async () => {
   const p = await openBoard();
   try {
