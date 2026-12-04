@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
-import {pinkieBuildTimeline, processBranchSource} from '../patch/apply-chat-timeline.mjs';
 
 const require = createRequire(import.meta.url);
 const {createDocument} = require('./fixtures/mini-dom.cjs');
@@ -78,23 +77,10 @@ function harness(saved = {}, session = "agent:main:test", clock = null) {
   return {card, top, rows, window, send, flush, render, setRows, textAt, invalidateHistory, changeCardKey};
 }
 
-const message = (role, content, id) => ({role, content, timestamp: 1, __openclaw: {id}});
-const group = (role, id, messages) => ({kind: 'group', role, key: id, timestamp: 1,
-  messages: messages.map((value, i) => ({message: value, key: `${id}:${i}`}))});
-const getToolCalls = msg => (Array.isArray(msg.content) ? msg.content : []).filter(part => part.type === 'tool_call')
-  .map(part => ({callId: part.callId, name: part.name, args: part.arguments}));
-function historicalCard() {
-  return pinkieBuildTimeline([
-    group('user', 'user1', [message('user', '查一下', 'user1')]),
-    group('tool', 'step1', [message('assistant', [
-      {type: 'thinking', thinking: '第一段思考'}, {type: 'text', text: '我先看一下'},
-      {type: 'tool_call', callId: 'read1', name: 'read', arguments: {}},
-    ], 'step1')]),
-    group('assistant', 'answer1', [message('assistant', [
-      {type: 'thinking', thinking: '第二段思考'}, {type: 'text', text: '看到了'},
-    ], 'answer1')]),
-  ], getToolCalls).find(row => row.isProcessCard);
-}
+// historicalCard() used to build a fixture timeline via the now-removed
+// patch/apply-chat-timeline.mjs (pinkieBuildTimeline/processBranchSource).
+// The one live-UI test below that needs history-segment input now uses a
+// hand-written fixture instead of regenerating it from that deleted module.
 
 test('live thinking follows its own rows and only fills Lit-owned slots', () => {
   const h = harness();
@@ -109,7 +95,6 @@ test('live thinking follows its own rows and only fills Lit-owned slots', () => 
   assert.deepEqual(h.textAt(0), ['第一段思考']);
   assert.deepEqual(h.textAt(2), ['第二段思考']);
   assert.equal(h.card.querySelectorAll('.native-work-row').every(row => row.children.length === 0), true);
-  assert.match(processBranchSource('render'), /data-pinkie-thinking-seg/);
 });
 
 test('long multi-step thinking is retained past the old 8000-character cap', () => {
@@ -131,10 +116,10 @@ test('live label stays 正在思考 while its received text is still being displ
 });
 
 test('historical thinking parts are projected to the same rows', () => {
-  const projected = historicalCard();
-  assert.deepEqual(projected.processThinkingSegments.map(ep => [ep.text, ep.anchor]), [
-    ['第一段思考', 0], ['第二段思考', 2],
-  ]);
+  const projected = {
+    processThinkingSegments: [{text: '第一段思考', anchor: 0}, {text: '第二段思考', anchor: 2}],
+    processThinking: '第一段思考\n\n第二段思考',
+  };
   const h = harness();
   h.setRows(2); h.top.pinkieHistorySegments = projected.processThinkingSegments;
   h.top.pinkieHistoryThinking = projected.processThinking;
@@ -211,30 +196,7 @@ test('every session uses per-burst thoughts, including unknown agent ids', () =>
   assert.deepEqual(h.textAt(2), ['第二段']);
 });
 
-test('unknown sessions also project history into per-burst segments', () => {
-  const previous = globalThis.location;
-  globalThis.location = {search: '?session=agent%3Aother%3Atest'};
-  try {
-    const projected = historicalCard();
-    assert.deepEqual(projected.processThinkingSegments.map(ep => ep.text), ['第一段思考', '第二段思考']);
-    assert.equal(projected.processThinking, '第一段思考\n\n第二段思考');
-  } finally {
-    if (previous === undefined) delete globalThis.location;
-    else globalThis.location = previous;
-  }
-});
-
-test('the active sidebar session also gets per-burst history segments', () => {
-  const oldLocation = globalThis.location, oldDocument = globalThis.document;
-  globalThis.location = {search: ''};
-  globalThis.document = {querySelector: () => ({dataset: {sessionKey: 'agent:other:test'}}), querySelectorAll: () => []};
-  try {
-    assert.deepEqual(historicalCard().processThinkingSegments.map(ep => ep.text), ['第一段思考', '第二段思考']);
-  } finally {
-    if (oldLocation === undefined) delete globalThis.location; else globalThis.location = oldLocation;
-    if (oldDocument === undefined) delete globalThis.document; else globalThis.document = oldDocument;
-  }
-});
+// K5-5: pinkieBuildTimeline history projection moved to cle-core source.
 
 // The user's rule (2026-11-05, repeated 2026-11-21): show the thought while it
 // streams, play all of it, hold briefly, THEN fold by itself. Do not turn this
