@@ -63,6 +63,42 @@ async function openPage(t) {
   return {browser, tab, chip};
 }
 
+test('in a browser: focus returned by Esc survives the next engine-dock repaint', {timeout: 60_000}, async t => {
+  let lib;
+  try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
+  const browser = await lib.chromium.launch({headless: true});
+  const tab = await browser.newPage();
+  const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body>
+    <div class="chat-main" style="position:relative;width:900px;height:700px"><div class="chat-thread">native</div>
+    <section class="pk-eng-stage"><div class="pk-eng-controls"><span class="pk-eng-controls__left"></span><span class="pk-eng-controls__right"></span></div></section></div></body></html>`;
+  await tab.route('http://127.0.0.1:30218/**', route => route.fulfill({contentType: 'text/html', body: page}));
+  await tab.goto('http://127.0.0.1:30218/chat?session=agent%3Ametre%3Aesc-repaint');
+  await tab.evaluate(() => {
+    window.__laolaoToast = () => {};
+    let tick = 0;
+    window.__laolaoSidebar = {gwRequest: async (method, params) => {
+      if (method === 'pinkie.engines.session') return {sessionKey: params.sessionKey, pref: {engine: 'codex', model: 'm1', threadId: 't1'},
+        summary: {status: 'done', changes: [], items: []}, error: '', service: {running: true}};
+      if (method === 'pinkie.engines.catalog') return {enabled: true, running: true, source: 'live', levels: [], engines: [
+        {id: 'codex', name: 'Codex · 本机网关', state: 'ready', text: '', enabled: true, installed: true, signedIn: true, quota: {state: 'ok'},
+          setup: {canInstall: false, canAuthenticate: false}, guide: {install: '', login: '', loginHint: '', link: '', note: '', managedInstall: false, managedSignin: false},
+          models: [{slug: 'm1', name: 'Model One', isDefault: true}]}]};
+      return {};
+    }};
+    void tick;
+  });
+  try {
+    await tab.addScriptTag({content: js});
+    const chip = tab.locator('.pk-eng-stage .pk-eng-controls__left > .pk-eng-chip').first();
+    await chip.waitFor({timeout: 10_000});
+    await chip.focus();
+    // 等一次真实的定时 refresh 重画底栏（引擎台闲时 4 秒）。
+    await tab.waitForTimeout(4600);
+    assert.equal(await tab.evaluate(() => document.activeElement?.classList.contains('pk-eng-chip')), true,
+      'focus on the engine chip survives a dock repaint');
+  } finally { await browser.close(); }
+});
+
 test('in a browser: Esc closes the engine menu and focuses the chip; it does not touch other Esc handlers', {timeout: 60_000}, async t => {
   const ctx = await openPage(t);
   if (!ctx) return;
