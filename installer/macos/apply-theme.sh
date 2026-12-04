@@ -239,6 +239,11 @@ sync_launcher_resources() {
   copy_if_changed \
     "$REPO_ROOT/services/state_root.py" \
     "$bundled_root/services/state_root.py"
+  # Party / roundtable / TTS load this beside state_root. A bundle that has the
+  # servers but not the drain helper crashes on the first rejected request.
+  copy_if_changed \
+    "$REPO_ROOT/services/http_drain.py" \
+    "$bundled_root/services/http_drain.py"
   # The managed launcher installs these two OpenClaw extensions from its own
   # bundled service tree on every cold launch. Keep that tree aligned with the
   # hotfix source as well; otherwise a restart silently restores stale hook
@@ -325,6 +330,10 @@ install_model_retry_proxy() {
     changed=1
   fi
   chmod 755 "$target_script"
+  # ~/bin/mm-retry-proxy.py loads http_drain.py from the same directory.
+  if [[ -f "$REPO_ROOT/services/http_drain.py" ]]; then
+    copy_if_changed "$REPO_ROOT/services/http_drain.py" "$(dirname "$target_script")/http_drain.py"
+  fi
   [[ "$changed" == "1" ]] || return 0
   # Restart only the four known proxy jobs whose saved ProgramArguments point
   # at this exact script. Cookies, model accounts and gateway sessions live in
