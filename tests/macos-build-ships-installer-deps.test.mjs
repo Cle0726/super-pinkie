@@ -100,7 +100,7 @@ test('build.sh ships every repo path the bundled apply-theme.sh reads', () => {
   const shipped = shippedByBuild();
   assert.ok(shipped.length > 20, `parsed only ${shipped.length} shipped entries from build.sh`);
   const needed = neededInBundle();
-  assert.ok(needed.length > 20, `read only ${needed.length} paths from apply-theme.sh`);
+  assert.ok(needed.length >= 10, `read only ${needed.length} paths from apply-theme.sh`);
   const missing = needed.filter((p) => !shipped.some((s) => covers(s, p)));
   assert.deepEqual(missing, [], 'apply-theme.sh reads these inside the App, but build.sh does not copy them');
 });

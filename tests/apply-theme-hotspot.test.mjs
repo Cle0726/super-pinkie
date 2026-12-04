@@ -103,10 +103,10 @@ test('apply-theme.sh 在假环境里能完整跑完（后面几条的前提）',
   assert.ok(mac().calls.some((c) => patchOf(c)), '一个运行时补丁都没跑，假桩没生效');
 });
 
-test('apply-theme.sh 真正执行 same-session-recovery 与 stream-survive-steer 补丁（fe1fb2b2 / c8f05679）', () => {
+test('apply-theme.sh 真正执行留存的运行时补丁 apply-computer-v2.mjs（K5-5 后已迁入 cle-core 的 34 项补丁已移除）', () => {
   const {calls, openclaw} = mac();
   const ran = calls.map(patchOf).filter(Boolean);
-  for (const name of ['apply-same-session-recovery.mjs', 'apply-stream-survive-steer.mjs']) {
+  for (const name of ['apply-computer-v2.mjs']) {
     // 只出现在注释或别的安装脚本里不算：必须是 apply-theme.sh 自己执行了它。
     assert.equal(ran.filter((n) => n === name).length, 1, `apply-theme.sh 没有（或重复）执行 patch/${name}；实际执行：${ran.join(', ')}`);
   }
@@ -149,9 +149,9 @@ const psPatchList = () => {
   return [...block[1].matchAll(/'((?:re)?apply-[a-z0-9-]+\.mjs)'/g)].map((m) => m[1]);
 };
 
-test('apply-theme.ps1 的补丁清单含 stream-survive-steer，且每一项都真实存在（c8f05679）', () => {
+test('apply-theme.ps1 的补丁清单含留存补丁 apply-computer-v2.mjs，且每一项都真实存在（K5-5）', () => {
   const list = psPatchList();
-  assert.ok(list.includes('apply-stream-survive-steer.mjs'), 'apply-theme.ps1 的 $runtimePatches 丢了 apply-stream-survive-steer.mjs');
+  assert.ok(list.includes('apply-computer-v2.mjs'), 'apply-theme.ps1 的 $runtimePatches 丢了 apply-computer-v2.mjs');
   // 清单后面有 Where-Object { Test-Path $_ }，写错名字会被悄悄跳过。
   for (const name of list) assert.ok(fs.existsSync(path.join(root, 'patch', name)), `apply-theme.ps1 列了不存在的 patch/${name}`);
 });

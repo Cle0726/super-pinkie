@@ -126,17 +126,6 @@ test('short progress phrases are limited to status surfaces, not setting labels'
   assert.equal(run('Retry', retry), '再试一次');
 });
 
-test('native chat timeline patches render through Lit templates without rewriting Lit-owned DOM', () => {
-  const patch = read('patch/apply-chat-timeline.mjs');
-  const resume = read('ui/injections/laolao-resume.js');
-  assert.doesNotMatch(patch, /(?:textContent|innerHTML|innerText)\s*=(?!=)/);
-  assert.doesNotMatch(patch, /replaceChildren\(|\.remove\(\)/);
-  assert.doesNotMatch(resume, /(?:textContent|innerHTML|innerText)\s*=(?!=)/);
-  assert.match(patch, /pinkieBuildTimeline/);
-  assert.match(patch, /return s\\`<details class="chat-timeline-overflow" \.open=/);
-  assert.match(patch, /pinkieTimelineView\(e\.key\)\.open\?s/);
-});
-
 function loadResumeGuard() {
   const source = read('ui/injections/laolao-resume.js');
   const events = [];
