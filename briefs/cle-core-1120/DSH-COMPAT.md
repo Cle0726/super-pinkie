@@ -259,3 +259,11 @@
 - 第 3.1 节有一部分仓库只按描述排除，没读源码（已在表里标注）。
 - 只在 dsh-v0.2.2-rc.5 上对了服务名；插件自己声明支持的 dsh 版本范围各不相同（例如 anywhere-labs/dsh-acp-bridge 已经跟到 0.2.3-alpha.2，DS-Bot 钉在 0.2.2-rc.5）。
 - 这里的星数是 2026-11-27 的快照，排名会变。
+
+## 8. 12-03 用户决定做，实际兼容范围（本节更新，上面结论不变）
+
+- 上面第 6 节列的 0/10 评估结论没有重新算：按这份 PLAN 门槛（≥ 6/10 才建），前 10 个真实依赖 dsh 的插件仍然不够。
+- 但 **12-03 用户拍板决定仍建 `packages/dsh-compat`**，接受缩小范围：只收工具类（纯 `ctx.tools` / `ctx.credentials` / `ctx.fs` / `ctx.web`）插件，界面类、改主循环/会话/模型接入的插件一律拒绝加载。
+- 该兼容层已经随 **cle-core #129**（`feat(K7-3): dsh-compat layer for tool-only DeepSeek Harness plugins`）合入 main：内嵌 Cordis，固定对接 dsh-v0.2.2-rc.5（提交 `9c2670d3bce5275e0d1610272958121af87787bb`，不跟新版本），许可证按 cle-core 现有第三方许可做法登记。
+- 真实样本：至少 3 个工具类 dsh 插件能装上跑起来、工具能被调用；界面类/主循环类插件会被拦截，DSH-COMPAT.md 第 4 节列出的反例（4.1 模型接入、4.2/4.3 桌面壳、4.4 插件市场、4.5 改主循环、4.9 界面皮肤等）用于验证明确拒绝。
+- 前端插件市场界面仍是零落点：draft PR cle-core#68（`win/k7-3-market-ui`），由 Codex 工人 cxk73ui 负责，尚未合入。K7-1（技能安装）与 K7-2（MCP 识别）不在 cle-core 仓库，是 super-pinkie 自己 `services/mode-architecture/rich-runtime.mjs` 的实现，与 dsh-compat 这条线无关。
