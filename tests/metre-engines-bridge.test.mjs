@@ -511,3 +511,55 @@ test('engine bridge shares the thread runtime event store', async () => {
   assert.equal(events.replayAfter('thread-1').events[0].kind, 'message.user');
   bridge.adapters.close();
 });
+
+
+test('a session\'s engine choice survives a restart: a brand-new EngineBridge reading the same sessions file sees it', async () => {
+  const root = tmp();
+  const file = path.join(root, 'sessions.json');
+  const before = new SessionEngines(file);
+  before.set('agent:metre:restart-a', {engine: 'codex', model: 'gpt-5.6-luna', level: 'auto'});
+  before.set('agent:metre:restart-a', {threadId: 't-restart'});
+  before.set('agent:metre:restart-b', {engine: 'claudeAgent-2', model: 'claude-opus-5-5', threadId: 't-restart-b'});
+  // Simulate the process restarting: a fresh EngineBridge (and so a fresh SessionEngines) pointed at the same service.root.
+  const service = {root, home: path.join(root, 'home'), status: () => ({running: true, url: 'http://127.0.0.1:3790', port: 3790}), cli: async () => ({ok: true}), addProject: async () => ({ok: true})};
+  const restarted = new EngineBridge({service});
+  assert.deepEqual([restarted.sessions.get('agent:metre:restart-a').engine, restarted.sessions.get('agent:metre:restart-a').model, restarted.sessions.get('agent:metre:restart-a').level],
+    ['codex', 'gpt-5.6-luna', 'auto']);
+  assert.equal(restarted.sessions.byThread('t-restart').sessionKey, 'agent:metre:restart-a');
+  assert.equal(restarted.sessions.byThread('t-restart-b').sessionKey, 'agent:metre:restart-b');
+  // A session key nobody ever wrote stays absent after the restart too \u2014 recovery does not invent state.
+  assert.equal(restarted.sessions.get('agent:metre:never-used'), null);
+});
+
+test('per-instance isolation: two Metre sessions pinned to different account instances of the same engine never see each other\'s choice', () => {
+  const file = path.join(tmp(), 'sessions.json');
+  const store = new SessionEngines(file);
+  store.set('agent:metre:work', {engine: 'claudeAgent-2', model: 'claude-opus-5-5', threadId: 'thread-work'});
+  store.set('agent:metre:personal', {engine: 'claudeAgent-3', model: 'claude-sonnet-5-5', threadId: 'thread-personal'});
+  const reread = new SessionEngines(file);
+  assert.equal(reread.get('agent:metre:work').engine, 'claudeAgent-2');
+  assert.equal(reread.get('agent:metre:personal').engine, 'claudeAgent-3');
+  // Updating one session's engine/model never touches the other session's saved instance.
+  reread.set('agent:metre:work', {model: 'claude-haiku-5-5'});
+  assert.equal(reread.get('agent:metre:work').engine, 'claudeAgent-2', 'engine choice for the other session key is untouched');
+  assert.equal(reread.get('agent:metre:personal').engine, 'claudeAgent-3', 'a patch to one session key never leaks into another');
+  assert.equal(reread.get('agent:metre:personal').model, 'claude-sonnet-5-5');
+  // Thread lookup resolves to the exact session key that owns that thread, not just any session on the same engine instance.
+  assert.equal(reread.byThread('thread-work').sessionKey, 'agent:metre:work');
+  assert.equal(reread.byThread('thread-personal').sessionKey, 'agent:metre:personal');
+});
+
+test('quota: no usage data at all is reported as unknown, not guessed, and unparseable entries are ignored rather than crashing', () => {
+  assert.deepEqual(quota(undefined, []), {state: 'unknown', resetAt: null, text: '', outModels: []});
+  assert.deepEqual(quota(null, [{slug: 'm'}]), {state: 'unknown', resetAt: null, text: '', outModels: []});
+  assert.deepEqual(quota({}, []), {state: 'unknown', resetAt: null, text: '', outModels: []});
+  // A non-numeric usedPercent (engine sent something we cannot parse) is dropped rather than treated as 0 or crashing the call.
+  const unparseable = quota({windows: [{label: 'Session', usedPercent: 'unknown'}, {label: 'Weekly', usedPercent: null}]}, []);
+  assert.deepEqual(unparseable, {state: 'unknown', resetAt: null, text: '', outModels: []});
+  // windows that isn't an array at all (tmalformed payload) falls back to no data instead of throwing.
+  assert.deepEqual(quota({windows: 'not-an-array'}, []), {state: 'unknown', resetAt: null, text: '', outModels: []});
+  // A mix of one parseable and one unparseable window still reports the parseable one.
+  const mixed = quota({windows: [{label: 'Session', usedPercent: 42}, {label: 'Weekly', usedPercent: 'nope'}]}, []);
+  assert.equal(mixed.state, 'ok');
+  assert.equal(mixed.text, '已用 42%');
+});
