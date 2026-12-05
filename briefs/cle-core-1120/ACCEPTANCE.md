@@ -88,3 +88,15 @@
 - **K7-4 ★**（做兼容层时）至少 3 个真实的工具类 dsh 插件能通过兼容层被碧琪调用；替换主循环或会话、或者带界面的插件，会被明确拒绝并给出提示。
 - **K7-5 ★** 安全：社区插件不会自动安装或更新；无限制模式和 Metre 默认不加载；需要执行命令、读写用户文件或联网的插件，安装前有明确提示（有截图）。
 - **K7-6** 兼容层对接的 dsh 版本已经写死，并记进 `UPSTREAM.md`。
+
+## K8 · 外部智能体引擎台与事件流（Metre 换代）
+
+依据：`T3-EVENTS.md`（事件对照）、`T3-MAP.md`（模块）、`T3-LICENSES.md`（许可证）、`T3-PORT-PLAN.md`（迁移顺序）、`METRE-BOARD-SPEC.md`（总谱）。
+
+- **K8-1 ★** `cle-core` 有带序号的会话事件流（`services/mode-architecture/thread-events.mjs`）：`subscribe` + `replayAfter(afterSequence)`，保留窗口内有增量、超限退快照+`synchronized`，不认识的 `type` 只推进序号不报错；「记录更换」三源合一（压缩 / 凌晨切 / 新会话）有独立事件。
+- **K8-2 ★** 外部引擎（Claude Code / Codex / Antigravity）派的活，工具、命令输出、补丁、审批都能作为事件进到同一条流里；三家各自走 `provider-adapter` 契约、过 `runAdapterTraps`，不读不存登录信息。
+- **K8-3 ★** 新前台能按 `T3-EVENTS.md` 第七·补的统一事件词典消费事件流，断线后用 `afterSequence` 补齐，不重复、不丢。
+- **K8-4 ★** Metre 总谱按 `METRE-BOARD-SPEC.md` 的按钮契约工作，没有空按钮或静默失败；「等你」卡片能显示打开前就在等的审批。
+- **K8-5 ★** 权限边界未被削弱：`EVENT_SCOPE_GUARDS` 的 `READ_SCOPE` / `APPROVALS_SCOPE` / `ADMIN_SCOPE` / `PAIRING_SCOPE` 划分在事件流改造后仍然成立，配对与 node-role 客户端收不到聊天广播。
+- **K8-6** 录包脱敏校验器可用：合成 JSONL 回放能跑通，真实录包过校验器后不含密钥、令牌、个人路径。
+- **K8-7** 五个旧模式在有引擎标记时无回归；默认关闭时不下载、不启动外部引擎。
