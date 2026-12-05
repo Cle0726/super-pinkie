@@ -198,6 +198,39 @@ T3 的写操作都走 `orchestration.dispatchCommand`（oV2:3316 起）。碧琪
 
 ## 七、本篇没做到的
 
-- C.le. 的 `sessions.changed`、`session.message`、`session.tool`、`exec.approval.*`、`plugin.approval.*` 发送处都不在裁剪 dist 里，载荷形状取自界面监听代码和 `scripts/chat-ui-harness/fake-gateway.js`；完整字段要在 `Cle0726/cle-core` 源码里再核一遍。
+- ~~C.le. 的发送处都不在裁剪 dist 里，完整字段要在 `Cle0726/cle-core` 源码里再核一遍。~~ **已回填（S1，2026-12-05）**：见下面「七·补」按 `Cle0726/cle-core` 当前 `gh/main` 源码逐项核过的发送处、载荷字段和作用域守卫；表里「dist 里没有」只保留作历史出处说明，不再表示「未核实」。
 - 没跑 T3（那是 L108）。上面全是读契约文件得到的，没有真事件流样本。
 - T3 服务端怎么把外部智能体的原始事件翻成这些领域事件（`apps/server`、`packages/provider-*`），属于 L105 的模块地图，本篇没展开；`packages/contracts/src/providerRuntime.ts` 只是那一层的公共类型（`RuntimeItemStatus` 等）。
+
+## 七·补：C.le. 事件发送处源码回填与统一事件词典（K8 §3.6 S1）
+
+基准：`Cle0726/cle-core` `gh/main`（2026-12-05），只读源码，不改产品代码。上文「dist 里没有」的条目现在都有源码依据；括号内是仓库相对路径与行号。
+
+### 7.1 逐项回填
+
+| 事件 | 源码发送处 | 载荷（源码字段） | 作用域守卫（`src/gateway/server-broadcast.ts`） |
+|---|---|---|---|
+| `session.tool` | `src/gateway/server-chat.ts:1365` `broadcastToConnIds("session.tool", …, {dropIfSlow:true})` | `{...agentPayload, ...buildSessionEventSnapshot(sessionKey, undefined, sessionAgentId)}`；只发给订阅了会话、但不是 run-scoped 工具接收方的连接（`excludeConnIds(sessionEventSubscribers, runToolRecipients)`），`isControlUiVisible && sessionKey && !suppressHeartbeatToolEvents` 时才发 | `READ_SCOPE` |
+| `session.message` | `src/gateway/server-session-events.ts:222` `params.broadcastToConnIds("session.message", …, {dropIfSlow:true})` | `{sessionKey, senderIsOwner?, agentId?, message, messageId?, messageSeq?, ...sessionSnapshot}`；`message` 经 `projectChatDisplayMessage(attachOpenClawTranscriptMeta(...))`，`sessionSnapshot` 由 `buildGatewaySessionSnapshot({sessionRow, agentId, includeSession:true, hasActiveRun, activeRunIds})` 生成；不可展示的消息改发 `sessions.changed` | `READ_SCOPE` |
+| `session.operation` | `src/gateway/server-methods/sessions.ts:285-297` `emitSessionOperation(...)` → `broadcastToConnIds("session.operation", {...payload, ts: Date.now()})` | `SessionOperationEvent`（`{...payload, ts}`）；只发给会话事件订阅者（`getSessionEventSubscriberConnIds()` 为空即不发）、`dropIfSlow` | `READ_SCOPE` |
+| `sessions.changed` | `src/gateway/server-session-events.ts:236` 之后的不可展示消息兜底广播；其余 `send`/`steer`/`cleanup` 调用处 | `{sessionKey, reason}`（与上文一致） | `READ_SCOPE` |
+| `exec.approval.requested` / `.resolved` | `src/gateway/server-methods/exec-approval.ts:368` 传 `requestEventName: "exec.approval.requested"`；`src/agents/bash-tools.exec-host-gateway.ts:304,332,722` 定义 `action` 与请求载荷 | `{id, request:{command, sessionKey}}`；网关另有 `src/acp/translator.ts:366` 消费该事件 | `APPROVALS_SCOPE` |
+| `plugin.approval.requested` / `.resolved` | `src/gateway/node-invoke-plugin-policy.ts:96,104` `params.context.broadcast("plugin.approval.requested", requestEvent, …)`；`src/gateway/server-methods/plugin-approval.ts:130` 传 `requestEventName` | 与 exec 审批同形：`{id, request}` | `APPROVALS_SCOPE` |
+| `terminal.data` / `terminal.exit` | `src/gateway/server-broadcast.ts:56-57` 守卫登记（发送处在 `terminal.*` 方法实现） | 终端字节流 / 退出码 | `ADMIN_SCOPE` |
+
+注意：`EVENT_SCOPE_GUARDS` 还明确把 chat 类事件（`agent`/`chat`/`session.*`）限在 `READ_SCOPE`，配对 handshake 的 `PAIRING_SCOPE` 和 node-role 客户端**不得**被动收到聊天广播；审批事件用独立的 `APPROVALS_SCOPE`，终端字节流用 `ADMIN_SCOPE`。这是 K8 接事件流时必须保留的权限边界，不能按 T3 的「一个 thread 订阅全给」照搬。
+
+### 7.2 统一事件词典（K8 实现时以此为准）
+
+把三套叫法合并成一层，避免 `agent.stream`、`T3 type`、`pinkie.gateway-event` 互相猜：
+
+| 统一 `type` | C.le. 现有来源 | T3 领域事件（对应/近似） | K8 动作 |
+|---|---|---|---|
+| `thread.event` | `agent` 事件的 `lifecycle` / `assistant` / `thinking` / `tool` / `item` / `command_output` / `approval` / `patch` / `compaction` 九种 stream | `run.*`、`command_execution.*`、`tool.*`、`checkpoint.*`、`context_compaction.*` 等 | 直接映射成带 `sequence` 的 `thread.event`；未知 stream 保留原名只推进序号 |
+| `thread.session` | `session.message`、`session.tool`、`session.operation`、`sessions.changed` | `thread.updated`、`message.*`、`run.*` 状态变化 | 会话级事件，和 `thread.event` 共用 `threadId`，`afterSequence` 补发 |
+| `thread.replaced` | 压缩 / 凌晨切 / 新会话（分散在 `compaction`、`session.operation:compact`、`sessions.changed`） | T3 `thread.replaced` 类（K8-1 第 2 条已合成） | 已由 `services/mode-architecture/thread-events.mjs` 的 `session_replaced` 构造器覆盖，直接接 |
+| `lifecycle` | `agent:lifecycle` 的 `start` / `end` / `error` / `finishing` | `run.started` / `run.completed` / `run.failed` | 补 `queued` / `waiting` / `interrupted`（K8-1 P3） |
+| `pending.request` | `exec.approval.*`、`plugin.approval.*`、`agent:approval` | T3 `runtime-request.*` | 合成 `pending`/`resolved`/`expired`/`cancelled` 一类（K8-1 P4） |
+| `shell.event` | `sessions.changed`、`plugin.pinkie.*` | `project.updated`、`thread.updated`、`shell.*` | 侧栏级订阅，不进单 thread 流 |
+
+词典只统一**事件名和字段边界**，不把 T3 的 JSON-RPC 帧格式或 `commandId` 语义硬套到 C.le.；`sequence` 用 `thread-events` 自己的保留窗口（128 条 / 1 MiB），不复用 `chat.seq`（那是按 run 计数、final 后即删）。
