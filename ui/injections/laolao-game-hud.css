@@ -5,12 +5,12 @@
   --pkg-latin:"Avenir Next Condensed","DIN Condensed","Bahnschrift","Arial Narrow",sans-serif;
   --pkg-num:"DIN Alternate","Avenir Next Condensed","Bahnschrift",ui-monospace,sans-serif;
   --pkg-out:cubic-bezier(.16,1,.3,1); --pkg-in:cubic-bezier(.7,0,.84,0);
-  --pkg-gold:#B8893A; --pkg-gold-hi:#E2C07A;
+  --pkg-gold:#B8893A; --pkg-gold-hi:#E2C07A; --pkg-gold-ink:#7E5812;
   --pkg-line:rgba(58,42,53,.12); --pkg-line-2:rgba(58,42,53,.2); --pkg-card:rgba(255,253,250,.78); --pkg-card-solid:#FFFDFA;
   --pkg-ink:#2E2236; --pkg-ink-2:#6C5D70; --pkg-ink-3:#9A8C9C; --pkg-ink-3c:#6E6072;
 }
 #pinkie-study-desk[data-theme="night"]{
-  --pkg-gold:#D9B26A; --pkg-gold-hi:#F3D99C;
+  --pkg-gold:#D9B26A; --pkg-gold-hi:#F3D99C; --pkg-gold-ink:#D9B26A;
   --pkg-line:rgba(242,233,239,.09); --pkg-line-2:rgba(242,233,239,.16); --pkg-card:rgba(35,28,40,.72); --pkg-card-solid:#231C28;
   --pkg-ink:#F2E9EF; --pkg-ink-2:#B6A9BB; --pkg-ink-3:#8E8294; --pkg-ink-3c:#A094A6; --pkg-lift:55%;
 }
@@ -467,7 +467,7 @@ html:has(#pinkie-study-desk .pkg-camp) .pk-awards{top:104px}
 #pinkie-study-desk .pkg-target[data-focus="1"]{border-color:var(--pkg-b-ink,var(--pkg-b,#DB1F74));background:color-mix(in srgb,var(--pkg-b,#DB1F74) 6%,var(--pkg-card-solid,#fff))}
 #pinkie-study-desk .pkg-target[data-focus="1"] .pkg-target__n b{color:var(--pkg-b-ink,var(--pkg-b,#DB1F74))}
 #pinkie-study-desk .pkg-target[data-phase="sprint"] .pkg-target__t em{color:var(--pkg-b-ink,var(--pkg-b,#DB1F74));font-weight:700}
-#pinkie-study-desk .pkg-target[data-phase="final"] .pkg-target__t em{color:var(--pkg-gold,#B8893A);font-weight:700}
+#pinkie-study-desk .pkg-target[data-phase="final"] .pkg-target__t em{color:var(--pkg-gold-ink,var(--pkg-gold,#7E5812));font-weight:700}
 #pinkie-study-desk .pkg-target[data-phase="after"]{opacity:.55}
 #pinkie-study-desk .pkg-target.is-add{flex:0 1 auto;border-style:dashed;background:transparent}
 #pinkie-study-desk .pkg-target.is-add .pkg-target__n{min-width:0;font:400 20px/1 var(--pk-sans,system-ui);color:var(--pkg-ink-3)}
