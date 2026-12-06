@@ -357,6 +357,75 @@ export function evaluateRepeatDeterminism(shaList) {
   return {ok: drift.length === 0, jitterCount: drift.length, expected, drift};
 }
 
+// 深层查询：优先用 root.querySelector，未命中则递归穿透所有 open shadowRoot（支持多层嵌套）。
+// 纯函数、无外部依赖，既能被单测直接导入，也能通过 toString() 注入 page.evaluate。
+export function querySelectorDeep(root, selector) {
+  if (!root || typeof selector !== 'string' || !selector) return null;
+  const direct = typeof root.querySelector === 'function' ? root.querySelector(selector) : null;
+  if (direct) return direct;
+  const seen = new Set();
+  const scan = (scope) => {
+    if (!scope || seen.has(scope)) return null;
+    seen.add(scope);
+    if (typeof scope.querySelector === 'function') {
+      const hit = scope.querySelector(selector);
+      if (hit) return hit;
+    }
+    // scope 自身是 shadow host 时，先查它自己的 open shadowRoot（如 tempo chip 内部）。
+    if (scope.shadowRoot) {
+      const own = scan(scope.shadowRoot);
+      if (own) return own;
+    }
+    const elements = typeof scope.querySelectorAll === 'function'
+      ? scope.querySelectorAll('*')
+      : Array.from(scope.children || []);
+    for (const element of elements) {
+      if (!element || seen.has(element)) continue;
+      if (element.shadowRoot) {
+        const hit = scan(element.shadowRoot);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  };
+  return scan(root);
+}
+
+// 命中穿透：从 root.elementFromPoint 出发，逐层钻入 shadowRoot.elementFromPoint 直到最深层。
+export function elementFromPointDeep(root, x, y) {
+  const scope = root ?? (typeof document !== 'undefined' ? document : null);
+  if (!scope || typeof scope.elementFromPoint !== 'function') return null;
+  const seen = new Set();
+  let hit = scope.elementFromPoint(x, y);
+  while (hit && !seen.has(hit) && hit.shadowRoot && typeof hit.shadowRoot.elementFromPoint === 'function') {
+    seen.add(hit);
+    const deeper = hit.shadowRoot.elementFromPoint(x, y);
+    if (!deeper || deeper === hit) break;
+    hit = deeper;
+  }
+  return hit ?? null;
+}
+
+// 焦点穿透：从 root.activeElement 出发，逐层钻入 shadowRoot.activeElement 找到真实焦点元素。
+export function activeElementDeep(root) {
+  const scope = root ?? (typeof document !== 'undefined' ? document : null);
+  if (!scope) return null;
+  const seen = new Set();
+  let active = scope.activeElement ?? null;
+  while (active && !seen.has(active)) {
+    seen.add(active);
+    const nested = active.shadowRoot?.activeElement;
+    if (!nested || nested === active) break;
+    active = nested;
+  }
+  return active;
+}
+
+// 单测直接导入上面三个函数；page.evaluate 注入它们的源码，保证浏览器内与单测是同一份逻辑。
+const DEEP_HELPERS_SOURCE = [querySelectorDeep, elementFromPointDeep, activeElementDeep]
+  .map((helper) => helper.toString())
+  .join('\n');
+
 const MIME_TYPES = Object.freeze({
   '.html': 'text/html; charset=utf-8',
   '.htm': 'text/html; charset=utf-8',
@@ -523,42 +592,77 @@ const PAGE_METRICS_FN = () => {
     const la = luminance(a), lb = luminance(b);
     return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
   };
+  // 背景回溯跨过 ShadowRoot 边界：普通 DOM 用 parentElement，到根时跳到 host 继续向上。
   const backgroundOf = (element) => {
-    for (let node = element; node; node = node.parentElement) {
+    for (let node = element; node;) {
       const color = parseColor(getComputedStyle(node).backgroundColor);
       if (color && color[3] > 0.05) return color.slice(0, 3);
+      node = node.parentElement || (typeof node.getRootNode === 'function' ? node.getRootNode()?.host : null) || null;
     }
     return [255, 255, 255];
   };
+  // 收集 document 及所有 open shadowRoot，供文本遍历完整覆盖 Lit Shadow DOM。
+  const collectRoots = (root) => {
+    const roots = [];
+    const seen = new Set();
+    const visit = (scope) => {
+      if (!scope || seen.has(scope)) return;
+      seen.add(scope);
+      roots.push(scope);
+      const elements = typeof scope.querySelectorAll === 'function'
+        ? scope.querySelectorAll('*')
+        : Array.from(scope.children || []);
+      for (const element of elements) {
+        if (element?.shadowRoot) visit(element.shadowRoot);
+      }
+    };
+    visit(root);
+    return roots;
+  };
+  const rootNode = document.body ?? document.documentElement ?? document;
   let minContrastRatio = null;
   let samples = 0;
-  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-  while (walker.nextNode() && samples < 600) {
-    const node = walker.currentNode;
-    if (!node.nodeValue || !node.nodeValue.trim()) continue;
-    const element = node.parentElement;
-    if (!visible(element)) continue;
-    const fg = parseColor(getComputedStyle(element).color);
-    if (!fg) continue;
-    const value = ratio(fg.slice(0, 3), backgroundOf(element));
-    if (minContrastRatio === null || value < minContrastRatio) minContrastRatio = value;
-    samples += 1;
+  const textParts = [];
+  for (const scope of collectRoots(rootNode)) {
+    if (typeof scope.querySelectorAll !== 'function') continue;
+    const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (!node.nodeValue || !node.nodeValue.trim()) continue;
+      const element = node.parentElement || (node.parentNode?.host ?? null);
+      if (!visible(element)) continue;
+      if (samples < 600) {
+        const fg = parseColor(getComputedStyle(element).color);
+        if (fg) {
+          const value = ratio(fg.slice(0, 3), backgroundOf(element));
+          if (minContrastRatio === null || value < minContrastRatio) minContrastRatio = value;
+          samples += 1;
+        }
+      }
+      textParts.push(node.nodeValue.trim());
+    }
   }
-  const text = document.body ? document.body.innerText || '' : '';
-  return {minContrastRatio, visibleText: text, textSamples: samples};
+  return {minContrastRatio, visibleText: textParts.join(' '), textSamples: samples};
 };
 
 async function collectGenericMetrics(page) {
   return page.evaluate(PAGE_METRICS_FN);
 }
 
+// 把深层辅助函数源码注入页面，再执行评估函数：浏览器内与单测共用同一份逻辑。
+async function evaluateDeep(page, fn, arg) {
+  const payload = JSON.stringify(arg ?? null);
+  const script = `(() => {\n${DEEP_HELPERS_SOURCE}\nreturn (${fn.toString()})(${payload});\n})()`;
+  return page.evaluate(script);
+}
+
 async function collectScenarioMetrics(page, shot) {
   const selectors = scenarioSelectors();
   if (shot.scenario === 'mw-home-recap') {
-    return page.evaluate(({stageSels, recapSels}) => {
+    return evaluateDeep(page, ({stageSels, recapSels}) => {
       const pick = (list) => {
         for (const selector of list) {
-          const element = document.querySelector(selector);
+          const element = querySelectorDeep(document, selector);
           if (element) return element;
         }
         return null;
@@ -574,17 +678,26 @@ async function collectScenarioMetrics(page, shot) {
     }, {stageSels: selectors.stage, recapSels: selectors.recap});
   }
   if (shot.scenario === 'mw-tempo-chip') {
-    return page.evaluate(({chipSels, arrowSels, labelSels}) => {
+    return evaluateDeep(page, ({chipSels, arrowSels, labelSels}) => {
       const pick = (list) => {
         for (const selector of list) {
-          const element = document.querySelector(selector);
+          const element = querySelectorDeep(document, selector);
           if (element) return element;
         }
         return null;
       };
       const chip = pick(chipSels);
-      const arrow = (chip && chip.querySelector(arrowSels.join(','))) || pick(arrowSels);
-      const label = (chip && chip.querySelector(labelSels.join(','))) || pick(labelSels);
+      // chip 自身可能带 shadowRoot，或箭头/文本位于其子节点的 shadowRoot 内，一律深层查找。
+      const withinChip = (list) => {
+        if (!chip) return null;
+        for (const selector of list) {
+          const element = querySelectorDeep(chip, selector);
+          if (element) return element;
+        }
+        return null;
+      };
+      const arrow = withinChip(arrowSels) || pick(arrowSels);
+      const label = withinChip(labelSels) || pick(labelSels);
       const arrowRect = arrow ? arrow.getBoundingClientRect() : null;
       const labelRect = label ? label.getBoundingClientRect() : null;
       const overflow = (element) => !!element && (element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1);
@@ -597,27 +710,24 @@ async function collectScenarioMetrics(page, shot) {
   }
   if (shot.scenario === 'mw-engine-menu-esc') {
     const metrics = {menuOpenAfterEsc: null, focusReturnedToChip: null, drawerOrBoardTriggered: null};
-    const opened = await page.evaluate(({chipSels, menuSels}) => {
-      const pick = (list) => {
-        for (const selector of list) {
-          const element = document.querySelector(selector);
-          if (element) return element;
-        }
-        return null;
-      };
-      const chip = pick(chipSels);
+    const opened = await evaluateDeep(page, ({chipSels}) => {
+      let chip = null;
+      for (const selector of chipSels) {
+        chip = querySelectorDeep(document, selector);
+        if (chip) break;
+      }
       if (!chip) return false;
       chip.click();
       return true;
-    }, {chipSels: selectors.engineChip, menuSels: selectors.engineMenu});
+    }, {chipSels: selectors.engineChip});
     if (!opened) return metrics;
     await page.waitForTimeout(80);
     await page.keyboard.press('Escape');
     await page.waitForTimeout(80);
-    Object.assign(metrics, await page.evaluate(({chipSels, menuSels, drawerSels, boardSels}) => {
+    Object.assign(metrics, await evaluateDeep(page, ({chipSels, menuSels, drawerSels, boardSels}) => {
       const pick = (list) => {
         for (const selector of list) {
-          const element = document.querySelector(selector);
+          const element = querySelectorDeep(document, selector);
           if (element) return element;
         }
         return null;
@@ -629,10 +739,13 @@ async function collectScenarioMetrics(page, shot) {
         return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
       };
       const chip = pick(chipSels);
-      const active = document.activeElement;
+      const active = activeElementDeep(document);
+      const chipHostsActive = !!active && (active === chip
+        || !!chip?.contains?.(active)
+        || !!chip?.shadowRoot?.contains?.(active));
       return {
         menuOpenAfterEsc: visible(pick(menuSels)),
-        focusReturnedToChip: !!(chip && active && (active === chip || chip.contains(active))),
+        focusReturnedToChip: chipHostsActive,
         drawerOrBoardTriggered: visible(pick(drawerSels)) || visible(pick(boardSels)),
       };
     }, {
@@ -642,15 +755,15 @@ async function collectScenarioMetrics(page, shot) {
     return metrics;
   }
   if (shot.scenario === 'mw-split-board' && shot.width === VIEWPORTS.narrow.width) {
-    return page.evaluate(({toggleSels}) => {
+    return evaluateDeep(page, ({toggleSels}) => {
       let toggle = null;
       for (const selector of toggleSels) {
-        toggle = document.querySelector(selector);
+        toggle = querySelectorDeep(document, selector);
         if (toggle) break;
       }
       if (!toggle) return {navToggleHit: null};
       const rect = toggle.getBoundingClientRect();
-      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      const hit = elementFromPointDeep(document, rect.left + rect.width / 2, rect.top + rect.height / 2);
       return {navToggleHit: !!(hit && (hit === toggle || toggle.contains(hit)))};
     }, {toggleSels: selectors.navToggle});
   }
@@ -679,6 +792,12 @@ async function captureShot(browser, shot, baseUrl, outDir, repeat) {
       await page.goto(url, {waitUntil: 'load', timeout: 45000});
       await page.waitForLoadState('networkidle', {timeout: 15000}).catch(() => {});
       await page.evaluate(() => (document.fonts?.ready ?? Promise.resolve())).catch(() => {});
+      // Lit 组件异步渲染：页面若暴露 Pinkie.metreWeb.ready 则等它就绪；没有 hook 的静态页立即放行。
+      await page.waitForFunction(
+        () => !globalThis.Pinkie?.metreWeb || globalThis.Pinkie.metreWeb.ready === true,
+        null,
+        {timeout: 5000},
+      ).catch(() => {});
       await page.waitForTimeout(150);
       const generic = await collectGenericMetrics(page);
       const brandLeaks = scanBrandLeaks(generic.visibleText);
