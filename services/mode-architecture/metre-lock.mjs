@@ -405,7 +405,7 @@ export class MetreLock {
       if (!params || (!params.sessionKey && !params.folder && !params.scope && !paramsReferenceMetre(params))) return '';
       return LOCKED_ERROR;
     }
-    if (name.startsWith('pinkie.metre.')) return LOCKED_ERROR;
+    if (name.startsWith('pinkie.metre.') || name.startsWith('metre.')) return LOCKED_ERROR;
     if (name.startsWith('agents.') && isMetreAgent(params?.id)) return LOCKED_ERROR;
     if (name === 'pinkie.quiet.set' && params?.quiet === true) return LOCKED_ERROR;
     if (paramsReferenceMetre(params)) return LOCKED_ERROR;
