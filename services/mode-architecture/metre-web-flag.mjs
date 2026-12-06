@@ -10,6 +10,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { LOCKED_ERROR } from "./metre-lock.mjs";
 
 export const DEFAULT_METRE_WEB_ENABLED = false;
 export const METRE_WEB_ENTRY_PATH = "/metre/";
@@ -131,37 +132,85 @@ export class MetreWebFlagStore {
 }
 
 /**
- * 注册网关 RPC：
- * - pinkie.metreWeb.status -> store.status()
- * - pinkie.metreWeb.set    -> 校验 params.enabled 为布尔值后调用 store.setEnabled
+ * 注册网关 RPC（同一实现兼容两种调用方式）：
+ * - 真实网关：api.registerGatewayMethod(name, async ({params, respond}) => ... , {scope})；
+ *   status 用 operator.read，set 用 operator.admin（与 metre-plan-mode.mjs 一致）。
+ * - 旧的直调单测：handlers[RPC_SET]({enabled: true}) 仍同步返回同样结果对象。
+ * isLocked 是 metre-lock.mjs 之外的纵深防御：锁定时仅 set 失败，status 始终可读。
  *
  * @param {{ registerGatewayMethod?: Function, registerMethod?: Function, registerSessionMethod?: Function }} api
  * @param {MetreWebFlagStore} store
- * @param {{ registerMethod?: (name: string, handler: Function) => unknown }} [options]
+ * @param {{ registerMethod?: (name: string, handler: Function, options?: object) => unknown,
+ *           isLocked?: () => boolean }} [options]
  */
 export function registerMetreWebFlagMethods(api, store, options = {}) {
+  const isLocked = typeof options.isLocked === "function" ? options.isLocked : () => false;
+  const methodOptions = {
+    [RPC_STATUS]: { scope: "operator.read" },
+    [RPC_SET]: { scope: "operator.admin" },
+  };
   const register =
     (typeof options.registerMethod === "function" && options.registerMethod) ||
-    (typeof api?.registerGatewayMethod === "function" && ((name, handler) => api.registerGatewayMethod(name, handler))) ||
-    (typeof api?.registerMethod === "function" && ((name, handler) => api.registerMethod(name, handler))) ||
+    (typeof api?.registerGatewayMethod === "function" &&
+      ((name, handler, methodOpts) => api.registerGatewayMethod(name, handler, methodOpts))) ||
+    (typeof api?.registerMethod === "function" &&
+      ((name, handler, methodOpts) => api.registerMethod(name, handler, methodOpts))) ||
     (typeof api?.registerSessionMethod === "function" &&
-      ((name, handler) => api.registerSessionMethod(name, handler)));
+      ((name, handler, methodOpts) => api.registerSessionMethod(name, handler, methodOpts)));
 
   if (!register) {
     throw new TypeError("缺少可用的 RPC 注册方法");
   }
 
-  const handlers = {
-    [RPC_STATUS]: () => store.status(),
-    [RPC_SET]: (params) => {
-      if (typeof params?.enabled !== "boolean") {
-        return { ok: false, error: "参数 enabled 必须为布尔值" };
-      }
-      return store.setEnabled(params.enabled);
-    },
+  // 直调契约：返回与 respond(true, payload) 相同的 payload；错误仍返回 {ok: false, error}。
+  const callStatus = () => store.status();
+  const callSet = (params) => {
+    if (isLocked() === true) {
+      return { ok: false, error: LOCKED_ERROR };
+    }
+    if (typeof params?.enabled !== "boolean") {
+      return { ok: false, error: "参数 enabled 必须为布尔值" };
+    }
+    return store.setEnabled(params.enabled);
   };
 
-  register(RPC_STATUS, handlers[RPC_STATUS]);
-  register(RPC_SET, handlers[RPC_SET]);
+  // 真实网关契约：读 params、写 respond；不把错误对象当作成功 payload 回传。
+  // 外层保持同步，旧单测直调 handlers[RPC_SET]({enabled: true}) 仍拿到结果对象；
+  // 只在真正的 ({params, respond}) 调用时才走异步 API 兼容路径。
+  const gateway = (handler) => (arg) => {
+    // 真实网关上下文一定带 respond；普通 params（包括 {enabled: true}）一律直调。
+    if (!arg || typeof arg !== "object" || typeof arg.respond !== "function") return handler(arg);
+    return Promise.resolve()
+      .then(() => handler(arg?.params))
+      .then((result) => {
+        if (result?.ok === false) {
+          arg.respond(false, undefined, { code: "INVALID_REQUEST", message: result.error });
+        } else {
+          arg.respond(true, result);
+        }
+      })
+      .catch((error) => {
+        arg.respond(false, undefined, {
+          code: "INVALID_REQUEST",
+          message: String(error?.message || error),
+        });
+      });
+  };
+
+  const handlers = {
+    [RPC_STATUS]: gateway(callStatus),
+    [RPC_SET]: gateway(callSet),
+  };
+
+  register(RPC_STATUS, handlers[RPC_STATUS], methodOptions[RPC_STATUS]);
+  register(RPC_SET, handlers[RPC_SET], methodOptions[RPC_SET]);
   return handlers;
+}
+
+/** 顶层注册器：创建 store 后按真实网关协议注册两个 RPC，返回 {store, handlers} 便于测试。 */
+export function registerMetreWebFlag(api, { root = "", isLocked = () => false, now } = {}) {
+  const file = root ? path.join(root, METRE_WEB_FLAG_FILENAME) : "";
+  const store = new MetreWebFlagStore({ file, ...(now ? { now } : {}) });
+  const handlers = registerMetreWebFlagMethods(api, store, { isLocked });
+  return { store, handlers };
 }
