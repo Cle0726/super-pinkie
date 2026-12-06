@@ -429,7 +429,7 @@ const DEEP_HELPERS_SOURCE = [querySelectorDeep, elementFromPointDeep, activeElem
 const MIME_TYPES = Object.freeze({
   '.html': 'text/html; charset=utf-8',
   '.htm': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
@@ -468,7 +468,12 @@ export async function startIsolatedStaticServer(distDir) {
       sendText(res, 400, 'bad request');
       return;
     }
-    const relative = pathname.replace(/^\/+/, '');
+    const normalizedPath = pathname === '/metre'
+      ? '/'
+      : pathname.startsWith('/metre/')
+        ? pathname.slice('/metre'.length)
+        : pathname;
+    const relative = normalizedPath.replace(/^\/+/, '');
     let target = path.resolve(realRoot, relative || 'index.html');
     if (target !== realRoot && !target.startsWith(realRoot + path.sep)) {
       sendText(res, 403, 'forbidden');
