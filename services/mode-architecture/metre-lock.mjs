@@ -39,6 +39,7 @@ const METRE_SESSION_FIELDS = [
   'sessionKey', 'key', 'target', 'session', 'parentSessionKey',
   'targetSessionKey', 'childSessionKey', 'requesterSessionKey',
   'parentKey', 'sourceKey', 'fromKey', 'from', 'to', 'sessionId', 'id',
+  'threadId', 'parentThreadId', 'childThreadId',
 ];
 const METRE_TEXT_SKIP_FIELDS = new Set([
   'message', 'content', 'prompt', 'text', 'body', 'plan', 'query', 'title',
@@ -57,6 +58,7 @@ export function paramsReferenceMetre(params, depth = 0) {
   if (isMetreMode(params.mode)) return true;
   if (Array.isArray(params.keys) && params.keys.some(item => isMetreSession(item))) return true;
   if (Array.isArray(params.sessionKeys) && params.sessionKeys.some(item => isMetreSession(item))) return true;
+  if (Array.isArray(params.threadIds) && params.threadIds.some(item => isMetreSession(item))) return true;
   if (Array.isArray(params.agentIds) && params.agentIds.some(item => isMetreAgent(item))) return true;
   for (const [k, v] of Object.entries(params)) {
     if (METRE_TEXT_SKIP_FIELDS.has(k)) continue;
@@ -405,7 +407,7 @@ export class MetreLock {
       if (!params || (!params.sessionKey && !params.folder && !params.scope && !paramsReferenceMetre(params))) return '';
       return LOCKED_ERROR;
     }
-    if (name.startsWith('pinkie.metre.') || name.startsWith('metre.')) return LOCKED_ERROR;
+    if (name.startsWith('pinkie.metre.') || name.startsWith('metre.') || name === 'pinkie.metreWeb.set') return LOCKED_ERROR;
     if (name.startsWith('agents.') && isMetreAgent(params?.id)) return LOCKED_ERROR;
     if (name === 'pinkie.quiet.set' && params?.quiet === true) return LOCKED_ERROR;
     if (paramsReferenceMetre(params)) return LOCKED_ERROR;
