@@ -346,5 +346,7 @@ test('脚手架源码：ESM + shebang，引用字体冻结与确定性截图选�
   assert.match(SCRIPT_SOURCE, /process\.argv\[1\]/);
   assert.doesNotMatch(SCRIPT_SOURCE, /ws:\/\/|localhost:18789|127\.0\.0\.1:18789/);
   assert.match(SCRIPT_SOURCE, /FORBIDDEN_PORT = 18789/);
-  assert.ok(fs.statSync(SCRIPT).mode & 0o111, '脚手架应可执行');
+  if (process.platform !== 'win32') {
+    assert.ok(fs.statSync(SCRIPT).mode & 0o111, '脚手架应可执行');
+  }
 });
