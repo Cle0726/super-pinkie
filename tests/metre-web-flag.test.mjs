@@ -15,9 +15,12 @@ import {
   RPC_SET,
   RPC_STATUS,
   MetreWebFlagStore,
+  registerMetreWebFlag,
   registerMetreWebFlagMethods,
   resolveModeEntryPath,
 } from "../services/mode-architecture/metre-web-flag.mjs";
+
+import { LOCKED_ERROR, MetreLock } from "../services/mode-architecture/metre-lock.mjs";
 
 import {
   ENABLE_TEXT,
@@ -753,4 +756,207 @@ test("设置页模块加载零副作用（仅导入不产生全局变量）", ()
   assert.equal(globalThis.__pkMetreWebFlagHandle, undefined);
   assert.equal(globalThis.pkMetreWebFlag, undefined);
   assert.ok(typeof mountMetreWebFlagSetting === "function");
+});
+
+// ---------------------------------------------------------------------------
+// 真实网关 RPC 协议 + MetreLock 集成
+// ---------------------------------------------------------------------------
+
+function makeGatewayApi() {
+  const methods = new Map();
+  const registrations = [];
+  return {
+    methods,
+    registrations,
+    registerGatewayMethod(name, handler, options) {
+      methods.set(name, handler);
+      registrations.push({ name, handler, options });
+    },
+  };
+}
+
+function invokeGateway(method, params = {}) {
+  return new Promise((resolve) => {
+    method({
+      params,
+      respond(ok, payload, error) {
+        resolve({ ok, payload, error });
+      },
+    });
+  });
+}
+
+function makeMetreLock(options = {}) {
+  const dir = tmpDir();
+  const lock = new MetreLock({
+    mode: { channel: "release", source: "integration-test" },
+    pinkieStateRoot: dir,
+    stateFile: path.join(dir, "guard", "metre-lock.json"),
+    hashFile: path.join(dir, "metre-lock-hash.json"),
+    machineId: "metre-web-flag-integration",
+    ...options,
+  });
+  return lock;
+}
+
+test("registerMetreWebFlag 以真实网关协议注册两个 RPC 及各自 scope", () => {
+  const api = makeGatewayApi();
+  const dir = tmpDir();
+  try {
+    const { store } = registerMetreWebFlag(api, { root: dir });
+    assert.equal(store.isEnabled(), false);
+    assert.deepEqual(
+      api.registrations.map(({ name, options }) => ({ name, scope: options?.scope })),
+      [
+        { name: RPC_STATUS, scope: "operator.read" },
+        { name: RPC_SET, scope: "operator.admin" },
+      ],
+    );
+    for (const { handler } of api.registrations) {
+      assert.equal(typeof handler, "function");
+      assert.equal(handler({ respond() {} }) instanceof Promise, true);
+    }
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test("网关 status 默认 OFF、set 原子持久化 ON/OFF，非法 enabled 走 INVALID_REQUEST", async () => {
+  const api = makeGatewayApi();
+  const dir = tmpDir();
+  try {
+    registerMetreWebFlag(api, { root: dir, now: () => 4242 });
+    const flagFile = path.join(dir, METRE_WEB_FLAG_FILENAME);
+
+    const initial = await invokeGateway(api.methods.get(RPC_STATUS));
+    assert.deepEqual(initial, {
+      ok: true,
+      payload: {
+        ok: true,
+        enabled: false,
+        defaultEnabled: false,
+        entryPath: "/",
+        legacyPath: "/",
+        rollbackAvailable: true,
+        updatedAt: 0,
+      },
+      error: undefined,
+    });
+    assert.equal(fs.existsSync(flagFile), false);
+
+    const on = await invokeGateway(api.methods.get(RPC_SET), { enabled: true });
+    assert.equal(on.ok, true);
+    assert.equal(on.payload.enabled, true);
+    assert.equal(on.payload.entryPath, "/metre/");
+    assert.equal(on.payload.updatedAt, 4242);
+    assert.deepEqual(JSON.parse(fs.readFileSync(flagFile, "utf8")), { enabled: true, updatedAt: 4242 });
+
+    const reloaded = new MetreWebFlagStore({ file: flagFile });
+    assert.equal(reloaded.isEnabled(), true);
+    assert.equal(reloaded.status().entryPath, "/metre/");
+
+    const off = await invokeGateway(api.methods.get(RPC_SET), { enabled: false });
+    assert.equal(off.ok, true);
+    assert.equal(off.payload.enabled, false);
+    assert.equal(off.payload.entryPath, "/");
+    assert.deepEqual(JSON.parse(fs.readFileSync(flagFile, "utf8")), { enabled: false, updatedAt: 4242 });
+    assert.deepEqual(listTmpFiles(dir), []);
+
+    for (const bad of [undefined, {}, { enabled: "true" }, { enabled: 1 }, { enabled: null }]) {
+      const result = await invokeGateway(api.methods.get(RPC_SET), bad);
+      assert.equal(result.ok, false);
+      assert.equal(result.payload, undefined);
+      assert.deepEqual(result.error, {
+        code: "INVALID_REQUEST",
+        message: "参数 enabled 必须为布尔值",
+      });
+    }
+    assert.equal(new MetreWebFlagStore({ file: flagFile }).isEnabled(), false);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test("锁定态：MetreLock 拦截 set，registerMetreWebFlag 也以 LOCKED_ERROR 拒绝 set 且 status 可读", async () => {
+  const dir = tmpDir();
+  try {
+    const lock = makeMetreLock();
+    assert.equal(lock.isLocked(), true);
+    assert.equal(lock.checkGatewayRequest(RPC_SET, { enabled: true }), LOCKED_ERROR);
+    assert.equal(lock.checkGatewayRequest(RPC_STATUS, {}), "");
+
+    const api = makeGatewayApi();
+    registerMetreWebFlag(api, { root: dir, isLocked: () => lock.isLocked() });
+
+    const status = await invokeGateway(api.methods.get(RPC_STATUS));
+    assert.equal(status.ok, true);
+    assert.equal(status.payload.enabled, false);
+
+    const denied = await invokeGateway(api.methods.get(RPC_SET), { enabled: true });
+    assert.equal(denied.ok, false);
+    assert.equal(denied.payload, undefined);
+    assert.deepEqual(denied.error, { code: "INVALID_REQUEST", message: LOCKED_ERROR });
+    assert.equal(new MetreWebFlagStore({ file: path.join(dir, METRE_WEB_FLAG_FILENAME) }).isEnabled(), false);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test("解锁态与 dev 通道放行 set，rollback / set(false) 立即回退到 OFF", async () => {
+  const dir = tmpDir();
+  try {
+    const lock = makeMetreLock({
+      hashRecord: {
+        configured: true,
+        algorithm: "scrypt",
+        N: 16384,
+        r: 8,
+        p: 1,
+        keylen: 32,
+        salt: "a".repeat(32),
+        hash: "b".repeat(64),
+      },
+      verifyPassword: async (password) => password === "integration-password",
+    });
+    assert.equal((await lock.unlock("integration-password")).ok, true);
+    assert.equal(lock.isLocked(), false);
+    assert.equal(lock.checkGatewayRequest(RPC_SET, { enabled: true }), "");
+
+    const api = makeGatewayApi();
+    const { store } = registerMetreWebFlag(api, { root: dir, isLocked: () => lock.isLocked() });
+    const enabled = await invokeGateway(api.methods.get(RPC_SET), { enabled: true });
+    assert.equal(enabled.ok, true);
+    assert.equal(enabled.payload.enabled, true);
+
+    const rolledBack = store.rollback();
+    assert.equal(rolledBack.enabled, false);
+    assert.equal(store.isEnabled(), false);
+    const off = await invokeGateway(api.methods.get(RPC_SET), { enabled: false });
+    assert.equal(off.ok, true);
+    assert.equal(off.payload.enabled, false);
+    assert.equal(new MetreWebFlagStore({ file: path.join(dir, METRE_WEB_FLAG_FILENAME) }).isEnabled(), false);
+
+    const devLock = makeMetreLock({ mode: { channel: "dev", source: "integration-test" } });
+    assert.equal(devLock.isLocked(), false);
+    assert.equal(devLock.checkGatewayRequest(RPC_SET, { enabled: true }), "");
+    const devApi = makeGatewayApi();
+    registerMetreWebFlag(devApi, { root: dir, isLocked: () => devLock.isLocked() });
+    const devSet = await invokeGateway(devApi.methods.get(RPC_SET), { enabled: true });
+    assert.equal(devSet.ok, true);
+    assert.equal(devSet.payload.enabled, true);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+test("index.mjs 源码导入并接线 registerMetreWebFlag，且不超过 1500 行", () => {
+  const source = fs.readFileSync(path.join(REPO_ROOT, "services/mode-architecture/index.mjs"), "utf8");
+  const lines = source.split("\n");
+  const lineCount = lines.length > 0 && lines.at(-1) === "" ? lines.length - 1 : lines.length;
+  assert.ok(lineCount <= 1500, `index.mjs 有 ${lineCount} 行，超过 1500 行上限`);
+  assert.match(source, /import\s*\{\s*registerMetreWebFlag\s*\}\s*from\s*['"]\.\/metre-web-flag\.mjs['"]/);
+  assert.match(
+    source,
+    /registerMetreWebFlag\(toolApi,\s*\{\s*root:\s*pinkieStateRoot\(\),\s*isLocked:\s*\(\)\s*=>\s*metreLock\.isLocked\(\)\s*\}\)/,
+  );
 });
