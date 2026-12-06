@@ -252,7 +252,7 @@ test('evaluateRepeatDeterminism：repeat=3 全一致 0 抖动，发现漂移即�
   assert.throws(() => evaluateRepeatDeterminism(['not-a-sha']), /非法 sha256/);
 });
 
-test('startIsolatedStaticServer：绑定 127.0.0.1、随机端口、只读并挡住目录穿越', async (t) => {
+test('startIsolatedStaticServer：绑定 127.0.0.1、随机端口、只读并挡住目录穿越（含 /metre base）', async (t) => {
   const dir = tmpDir('pinkie-metre-web-dist-');
   fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><title>Metre</title>');
   fs.mkdirSync(path.join(dir, 'assets'));
@@ -266,7 +266,7 @@ test('startIsolatedStaticServer：绑定 127.0.0.1、随机端口、只读并挡
     http.get(server.origin + urlPath, (res) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
-      res.on('end', () => resolve({status: res.statusCode, body: Buffer.concat(chunks).toString('utf8')}));
+      res.on('end', () => resolve({status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).toString('utf8')}));
     }).on('error', reject);
   });
   const index = await get('/');
@@ -276,10 +276,22 @@ test('startIsolatedStaticServer：绑定 127.0.0.1、随机端口、只读并挡
   assert.equal(asset.status, 200);
   assert.match(asset.body, /ok = 1/);
   assert.equal((await get('/missing.txt')).status, 404);
+  for (const indexUrl of ['/metre', '/metre/']) {
+    const metreIndex = await get(indexUrl);
+    assert.equal(metreIndex.status, 200, indexUrl);
+    assert.match(metreIndex.body, /Metre/);
+  }
+  const metreAsset = await get('/metre/assets/app.js');
+  assert.equal(metreAsset.status, 200);
+  assert.equal(metreAsset.headers['content-type'], 'application/javascript; charset=utf-8');
+  assert.match(metreAsset.body, /ok = 1/);
+  assert.equal((await get('/metre/missing.txt')).status, 404);
   // URL 规范化会吃掉 .. 段；无论落到 403 还是 404，都不能把 dist 之外的文件读出来。
-  const escaped = await get('/%2e%2e/%2e%2e/etc/passwd');
-  assert.ok([403, 404].includes(escaped.status), `目录穿越必须被拒，实际 ${escaped.status}`);
-  assert.doesNotMatch(escaped.body, /root:/);
+  for (const escapeUrl of ['/%2e%2e/%2e%2e/etc/passwd', '/metre/%2e%2e/%2e%2e/etc/passwd']) {
+    const escaped = await get(escapeUrl);
+    assert.ok([403, 404].includes(escaped.status), `目录穿越必须被拒，${escapeUrl} 实际 ${escaped.status}`);
+    assert.doesNotMatch(escaped.body, /root:/);
+  }
   await server.close();
 });
 
