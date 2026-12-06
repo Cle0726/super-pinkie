@@ -14,6 +14,7 @@ import {
   assertSafePort, assertSafeBaseUrl, parseCliArgs, buildScenarioUrl, buildShotPlan,
   formatShotRecord, evaluateDomMetrics, evaluateRepeatDeterminism, scanBrandLeaks,
   startIsolatedStaticServer, freezeClockScript,
+  querySelectorDeep, elementFromPointDeep, activeElementDeep,
 } from '../tools/pr-shots/metre-web-suite.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -334,6 +335,155 @@ test('CLI 传入 :18789 时以非零退出码拒绝，且不写报告', () => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /18789/);
   assert.equal(fs.existsSync(path.join(outDir, 'report.json')), false);
+});
+
+// —— Lit 嵌套 Shadow DOM 兼容：用纯 JS 假 DOM 覆盖深层查询 / 命中 / 焦点穿透 ——
+// 不依赖 jsdom，跨平台可跑；只实现被测函数实际用到的最小 DOM 面。
+function fakeMatches(element, selector) {
+  if (selector.startsWith('.')) return (element._classes || []).includes(selector.slice(1));
+  if (selector.startsWith('#')) return element._attrs?.id === selector.slice(1);
+  const attr = selector.match(/^\[([\w-]+)="?([^"\]]*)"?\]$/);
+  if (attr) return element._attrs?.[attr[1]] === attr[2];
+  return String(element.tagName || '').toLowerCase() === selector.toLowerCase();
+}
+
+function fakeElement({tag = 'div', attrs = {}, classes = [], children = [], shadow = null} = {}) {
+  const element = {
+    tagName: tag.toUpperCase(),
+    _attrs: {...attrs},
+    _classes: [...classes],
+    children: [...children],
+    shadowRoot: shadow,
+    parentElement: null,
+    getAttribute(name) { return this._attrs[name] ?? null; },
+    querySelectorAll(selector) {
+      const out = [];
+      const visit = (node) => {
+        for (const child of node.children) {
+          if (selector === '*' || fakeMatches(child, selector)) out.push(child);
+          visit(child);
+        }
+      };
+      visit(element);
+      return out;
+    },
+    querySelector(selector) {
+      return element.querySelectorAll(selector)[0] ?? null;
+    },
+    contains(node) {
+      for (let current = node; current; current = current.parentElement) {
+        if (current === element) return true;
+      }
+      return false;
+    },
+    getRootNode() {
+      let node = element;
+      while (node.parentElement) node = node.parentElement;
+      return node._root || node;
+    },
+  };
+  for (const child of element.children) child.parentElement = element;
+  return element;
+}
+
+function fakeShadowRoot(children = []) {
+  const root = fakeElement({tag: '#shadow-root', children});
+  for (const child of root.children) child._root = root;
+  return root;
+}
+
+test('querySelectorDeep 穿透多层 open Shadow DOM 命中 nav toggle 与 stage', () => {
+  const toggle = fakeElement({classes: ['topbar-nav-toggle']});
+  const stage = fakeElement({attrs: {'data-testid': 'metre-stage'}});
+  const topbar = fakeElement({tag: 'metre-topbar', shadow: fakeShadowRoot([toggle])});
+  const app = fakeElement({tag: 'metre-app', shadow: fakeShadowRoot([topbar, stage])});
+  const root = fakeElement({tag: 'body', children: [app]});
+  assert.equal(querySelectorDeep(root, '.topbar-nav-toggle'), toggle);
+  assert.equal(querySelectorDeep(root, '[data-testid="metre-stage"]'), stage);
+  assert.equal(querySelectorDeep(root, '.topbar-nav-toggle')?.parentElement?.parentElement, null);
+  // 浅层普通 DOM 命中优先，不依赖 shadow 遍历。
+  const plain = fakeElement({classes: ['metre-stage']});
+  assert.equal(querySelectorDeep(fakeElement({tag: 'body', children: [plain]}), '.metre-stage'), plain);
+  // 无命中返回 null，非法入参也不抛错。
+  assert.equal(querySelectorDeep(root, '.not-there'), null);
+  assert.equal(querySelectorDeep(null, '.anything'), null);
+  assert.equal(querySelectorDeep(root, ''), null);
+});
+
+test('elementFromPointDeep 逐层穿透嵌套 shadowRoot.elementFromPoint 命中内层按钮', () => {
+  const button = fakeElement({tag: 'button', attrs: {'data-testid': 'inner'}});
+  const topbar = fakeElement({tag: 'metre-topbar'});
+  const app = fakeElement({tag: 'metre-app'});
+  topbar.shadowRoot = fakeShadowRoot([button]);
+  app.shadowRoot = fakeShadowRoot([topbar]);
+  app.shadowRoot.elementFromPoint = () => topbar;
+  topbar.shadowRoot.elementFromPoint = () => button;
+  const root = fakeElement({tag: 'html'});
+  root.elementFromPoint = () => app;
+  assert.equal(elementFromPointDeep(root, 10, 20), button);
+  // 自指循环安全终止：shadowRoot.elementFromPoint 返回自身时停在该层。
+  const self = fakeElement({tag: 'metre-self'});
+  self.shadowRoot = fakeShadowRoot([]);
+  self.shadowRoot.elementFromPoint = () => self;
+  const loopRoot = fakeElement({tag: 'html'});
+  loopRoot.elementFromPoint = () => self;
+  assert.equal(elementFromPointDeep(loopRoot, 1, 1), self);
+  // 没有 shadowRoot 时返回最外层命中；无命中返回 null。
+  const plain = fakeElement({tag: 'div'});
+  const plainRoot = fakeElement({tag: 'html'});
+  plainRoot.elementFromPoint = () => plain;
+  assert.equal(elementFromPointDeep(plainRoot, 1, 1), plain);
+  plainRoot.elementFromPoint = () => null;
+  assert.equal(elementFromPointDeep(plainRoot, 1, 1), null);
+});
+
+test('activeElementDeep 逐层穿透嵌套 shadowRoot.activeElement 找回深层焦点并防循环', () => {
+  const input = fakeElement({tag: 'input'});
+  const chip = fakeElement({tag: 'metre-chip'});
+  const app = fakeElement({tag: 'metre-app'});
+  chip.shadowRoot = fakeShadowRoot([input]);
+  chip.shadowRoot.activeElement = input;
+  app.shadowRoot = fakeShadowRoot([chip]);
+  app.shadowRoot.activeElement = chip;
+  const doc = fakeElement({tag: 'html'});
+  doc.activeElement = app;
+  assert.equal(activeElementDeep(doc), input);
+  // 自指循环安全终止。
+  const self = fakeElement({tag: 'metre-self'});
+  self.shadowRoot = fakeShadowRoot([]);
+  self.shadowRoot.activeElement = self;
+  const loopDoc = fakeElement({tag: 'html'});
+  loopDoc.activeElement = self;
+  assert.equal(activeElementDeep(loopDoc), self);
+  // 普通焦点元素原样返回；无焦点返回 null。
+  const plain = fakeElement({tag: 'button'});
+  const plainDoc = fakeElement({tag: 'html'});
+  plainDoc.activeElement = plain;
+  assert.equal(activeElementDeep(plainDoc), plain);
+  plainDoc.activeElement = null;
+  assert.equal(activeElementDeep(plainDoc), null);
+});
+
+test('脚手架源码契约：场景评估已切深层查询/穿透命中/深层焦点/跨 ShadowRoot 背景回溯', () => {
+  assert.match(SCRIPT_SOURCE, /export function querySelectorDeep\(root, selector\)/);
+  assert.match(SCRIPT_SOURCE, /export function elementFromPointDeep\(root, x, y\)/);
+  assert.match(SCRIPT_SOURCE, /export function activeElementDeep\(root\)/);
+  // 场景选择器一律走深层查询，而不是裸 document.querySelector。
+  assert.match(SCRIPT_SOURCE, /querySelectorDeep\(document, selector\)/);
+  assert.doesNotMatch(SCRIPT_SOURCE, /document\.querySelector\(/);
+  // 焦点回归用 activeElementDeep，且兼容 chip 自身 / 浅层子节点 / shadowRoot 内三种落点。
+  assert.match(SCRIPT_SOURCE, /activeElementDeep\(document\)/);
+  assert.match(SCRIPT_SOURCE, /chip\?\.shadowRoot\?\.contains\?\.\(active\)/);
+  assert.doesNotMatch(SCRIPT_SOURCE, /document\.activeElement/);
+  // 820×1180 命中校验走 elementFromPointDeep。
+  assert.match(SCRIPT_SOURCE, /elementFromPointDeep\(document, rect\.left \+ rect\.width \/ 2/);
+  // 背景色回溯跨 ShadowRoot 边界。
+  assert.match(SCRIPT_SOURCE, /getRootNode\(\)\?\.host/);
+  // 文本遍历穿透所有 open shadowRoot。
+  assert.match(SCRIPT_SOURCE, /element\?\.shadowRoot/);
+  // 页面就绪等待 hook。
+  assert.match(SCRIPT_SOURCE, /globalThis\.Pinkie\?\.metreWeb/);
+  assert.match(SCRIPT_SOURCE, /globalThis\.Pinkie\.metreWeb\.ready === true/);
 });
 
 test('脚手架源码：ESM + shebang，引用字体冻结与确定性截图选项，不连 18789', () => {
