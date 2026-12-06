@@ -1,0 +1,350 @@
+// 轨 B：apps/metre-web 专项截图脚手架（tools/pr-shots/metre-web-suite.mjs）的合约单测。
+// 纯函数与本地 http 服务器即可覆盖，不启动真实浏览器、不依赖 cle-core 或正式网关。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {
+  FROZEN_TIME_MS, THEMES, VIEWPORTS, SCENARIOS, FORBIDDEN_BRAND_PATTERNS, SHOT_KEYS,
+  assertSafePort, assertSafeBaseUrl, parseCliArgs, buildScenarioUrl, buildShotPlan,
+  formatShotRecord, evaluateDomMetrics, evaluateRepeatDeterminism, scanBrandLeaks,
+  startIsolatedStaticServer, freezeClockScript,
+} from '../tools/pr-shots/metre-web-suite.mjs';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const SCRIPT = path.join(ROOT, 'tools/pr-shots/metre-web-suite.mjs');
+const SCRIPT_SOURCE = fs.readFileSync(SCRIPT, 'utf8');
+const TEMP_DIRS = [];
+
+function tmpDir(prefix) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  TEMP_DIRS.push(dir);
+  return dir;
+}
+
+test.after(() => {
+  for (const dir of TEMP_DIRS) fs.rmSync(dir, {recursive: true, force: true});
+});
+
+const SHA = (value) => crypto.createHash('sha256').update(value).digest('hex');
+const baseMetrics = (extra = {}) => ({
+  pageErrors: 0, failedRequests: 0, brandLeaks: 0, minContrastRatio: 7.2, ...extra,
+});
+
+test('§5.3 的 12 个场景 ID 完整且顺序一致', () => {
+  const expected = [
+    'mw-home-recap', 'mw-timeline-stream', 'mw-tempo-chip', 'mw-engine-menu-esc',
+    'mw-approval-queue', 'mw-ask-user', 'mw-split-board', 'mw-ensemble-all',
+    'mw-side-by-side', 'mw-diff-panel', 'mw-offline-recover', 'mw-lock-curtain',
+  ];
+  assert.deepEqual(SCENARIOS.map((item) => item.id), expected);
+  assert.equal(SCENARIOS.length, 12);
+  assert.equal(new Set(SCENARIOS.map((item) => item.id)).size, 12);
+  for (const item of SCENARIOS) assert.ok(item.checks.includes('brandLeaks=0'));
+});
+
+test('恰好 3 个场景标 narrow，且 820×1180 只出现在这三个场景的计划里', () => {
+  const narrowIds = SCENARIOS.filter((item) => item.narrow).map((item) => item.id);
+  assert.deepEqual(narrowIds, ['mw-engine-menu-esc', 'mw-split-board', 'mw-ensemble-all']);
+  const plan = buildShotPlan({});
+  const narrowShots = plan.filter((shot) => shot.viewportKey === 'narrow');
+  assert.equal(narrowShots.length, 3 * 2, '3 场景 × 日/夜');
+  for (const shot of narrowShots) {
+    assert.ok(narrowIds.includes(shot.scenario));
+    assert.equal(shot.width, 820);
+    assert.equal(shot.height, 1180);
+  }
+});
+
+test('全量拍摄矩阵精确产出 54 张，每项含 8 个字段', () => {
+  const plan = buildShotPlan({scenarios: SCENARIOS, themes: THEMES});
+  assert.equal(plan.length, (12 * 2 + 3) * 2);
+  assert.equal(plan.length, 54);
+  assert.equal(new Set(plan.map((shot) => shot.name)).size, 54);
+  assert.equal(new Set(plan.map((shot) => shot.file)).size, 54);
+  for (const shot of plan) {
+    assert.deepEqual(Object.keys(shot).sort(), ['checks', 'file', 'height', 'name', 'scenario', 'theme', 'viewportKey', 'width']);
+    assert.equal(shot.file, `${shot.name}.png`);
+    assert.ok(Array.isArray(shot.checks));
+  }
+  const perTheme = THEMES.map((theme) => plan.filter((shot) => shot.theme === theme).length);
+  assert.deepEqual(perTheme, [27, 27]);
+});
+
+test('buildShotPlan 支持场景与主题子集，宽度高度取自 VIEWPORTS', () => {
+  const plan = buildShotPlan({scenarios: ['mw-home-recap'], themes: ['day']});
+  assert.deepEqual(plan.map((shot) => shot.name), ['mw-home-recap-day-wide', 'mw-home-recap-day-compact']);
+  assert.deepEqual(plan.map((shot) => [shot.width, shot.height]), [[1440, 900], [1024, 700]]);
+  assert.deepEqual(VIEWPORTS, {
+    wide: {width: 1440, height: 900}, compact: {width: 1024, height: 700}, narrow: {width: 820, height: 1180},
+  });
+  assert.throws(() => buildShotPlan({scenarios: ['mw-nope']}), /未知场景/);
+});
+
+test('buildScenarioUrl 严格产出 scenario/theme/reducedMotion/highContrast 四参数', () => {
+  const url = new URL(buildScenarioUrl('http://127.0.0.1:4321/metre/', {scenario: 'mw-home-recap', theme: 'night'}));
+  assert.equal(url.searchParams.get('scenario'), 'mw-home-recap');
+  assert.equal(url.searchParams.get('theme'), 'night');
+  assert.equal(url.searchParams.get('reducedMotion'), '0');
+  assert.equal(url.searchParams.get('highContrast'), '0');
+  assert.deepEqual([...url.searchParams.keys()], ['scenario', 'theme', 'reducedMotion', 'highContrast']);
+  assert.equal(url.pathname, '/metre/');
+  assert.equal(url.port, '4321');
+  const on = buildScenarioUrl('http://127.0.0.1:4321/', {scenario: 'mw-split-board', theme: 'day', reducedMotion: true, highContrast: true});
+  assert.match(on, /\?scenario=mw-split-board&theme=day&reducedMotion=1&highContrast=1$/);
+  assert.throws(() => buildScenarioUrl('http://127.0.0.1:4321/', {scenario: 'mw-nope', theme: 'day'}), /未知场景/);
+  assert.throws(() => buildScenarioUrl('http://127.0.0.1:4321/', {scenario: 'mw-home-recap', theme: 'dusk'}), /未知主题/);
+});
+
+test('parseCliArgs 按平台给默认浏览器：darwin→webkit，linux/win32→chromium', () => {
+  assert.equal(parseCliArgs(['--out', 'shots'], 'darwin').browser, 'webkit');
+  assert.equal(parseCliArgs(['--out', 'shots'], 'linux').browser, 'chromium');
+  assert.equal(parseCliArgs(['--out', 'shots'], 'win32').browser, 'chromium');
+  assert.equal(parseCliArgs(['--out', 'shots', '--browser', 'chromium'], 'darwin').browser, 'chromium');
+});
+
+test('parseCliArgs 解析全部标准参数', () => {
+  const options = parseCliArgs([
+    '--out', 'tmp-shots', '--browser', 'webkit', '--base-url', 'http://127.0.0.1:4321/',
+    '--dist', 'apps/metre-web/dist', '--dry-run', '--scenarios', 'mw-home-recap,mw-split-board', '--repeat', '3',
+  ], 'darwin', {});
+  assert.equal(options.out, path.resolve('tmp-shots'));
+  assert.equal(options.browser, 'webkit');
+  assert.equal(options.baseUrl, 'http://127.0.0.1:4321/');
+  assert.equal(options.dist, path.resolve('apps/metre-web/dist'));
+  assert.equal(options.dryRun, true);
+  assert.deepEqual(options.scenarios, ['mw-home-recap', 'mw-split-board']);
+  assert.equal(options.repeat, 3);
+});
+
+test('parseCliArgs 拒绝非法浏览器名、未知参数、缺 --out、非法 repeat 与未知场景', () => {
+  assert.throws(() => parseCliArgs(['--out', 'x', '--browser', 'firefox'], 'darwin'), /--browser 只支持/);
+  assert.throws(() => parseCliArgs(['--out', 'x', '--bogus'], 'darwin'), /未知参数/);
+  assert.throws(() => parseCliArgs(['--browser', 'webkit'], 'darwin'), /缺少 --out/);
+  assert.throws(() => parseCliArgs(['--out', 'x', '--repeat', '0'], 'darwin'), /--repeat/);
+  assert.throws(() => parseCliArgs(['--out', 'x', '--repeat', 'abc'], 'darwin'), /--repeat/);
+  assert.throws(() => parseCliArgs(['--out', 'x', '--scenarios', 'mw-nope'], 'darwin'), /未知场景/);
+  assert.throws(() => parseCliArgs(['--out', 'x', '--scenarios', ''], 'darwin'), /至少要给一个/);
+  assert.throws(() => parseCliArgs(['--out'], 'darwin'), /--out 需要一个值/);
+});
+
+test('assertSafePort 显式拒绝 18789，放行随机空闲端口并拒绝越界', () => {
+  assert.throws(() => assertSafePort(18789), /18789/);
+  assert.throws(() => assertSafePort('18789'), /18789/);
+  assert.throws(() => assertSafePort(0), /不合法/);
+  assert.throws(() => assertSafePort(70000), /不合法/);
+  assert.throws(() => assertSafePort('abc'), /不合法/);
+  assert.equal(assertSafePort(4321), 4321);
+  assert.equal(assertSafePort('65535'), 65535);
+});
+
+test('assertSafeBaseUrl 显式拒绝 18789 与非 http/https 协议，放行随机端口', () => {
+  assert.throws(() => assertSafeBaseUrl('http://127.0.0.1:18789'), /18789/);
+  assert.throws(() => assertSafeBaseUrl('http://localhost:18789/metre/'), /18789/);
+  assert.throws(() => assertSafeBaseUrl('https://example.com:18789/'), /18789/);
+  assert.throws(() => assertSafeBaseUrl('ftp://127.0.0.1:4321/'), /非 http\/https/);
+  assert.throws(() => assertSafeBaseUrl('file:///tmp/index.html'), /非 http\/https/);
+  assert.throws(() => assertSafeBaseUrl('not a url'), /不是合法 URL/);
+  assert.equal(assertSafeBaseUrl('http://127.0.0.1:4321/metre/').port, '4321');
+  assert.equal(assertSafeBaseUrl('http://127.0.0.1:18790/').port, '18790');
+});
+
+test('parseCliArgs 也守卫环境变量传入的 18789 地址', () => {
+  assert.throws(() => parseCliArgs(['--out', 'x'], 'darwin', {PINKIE_METRE_WEB_BASE_URL: 'http://127.0.0.1:18789/'}), /18789/);
+  const options = parseCliArgs(['--out', 'x'], 'darwin', {PINKIE_METRE_WEB_BASE_URL: 'http://127.0.0.1:4321/'});
+  assert.equal(options.baseUrl, 'http://127.0.0.1:4321/');
+});
+
+test('formatShotRecord 精确包含 8 个必填字段且 sha256/bytes 正确', () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+  const record = formatShotRecord({
+    name: 'mw-home-recap-day-wide', file: 'mw-home-recap-day-wide.png', os: 'darwin',
+    browser: 'webkit', width: 1440, height: 900, pngBuffer: png,
+  });
+  assert.deepEqual(Object.keys(record).sort(), [...SHOT_KEYS].sort());
+  assert.equal(record.bytes, png.length);
+  assert.equal(record.sha256, SHA(png));
+  assert.equal(record.sha256.length, 64);
+  assert.equal(record.name, 'mw-home-recap-day-wide');
+  assert.equal(record.os, 'darwin');
+  assert.equal(record.browser, 'webkit');
+});
+
+test('evaluateDomMetrics 拦截页面错误、失败请求、品牌泄漏与低对比度', () => {
+  const ctx = {width: 1440, theme: 'day'};
+  assert.equal(evaluateDomMetrics('mw-timeline-stream', baseMetrics(), ctx).ok, true);
+  assert.equal(evaluateDomMetrics('mw-timeline-stream', baseMetrics({pageErrors: 1}), ctx).ok, false);
+  assert.equal(evaluateDomMetrics('mw-timeline-stream', baseMetrics({failedRequests: 2}), ctx).ok, false);
+  assert.equal(evaluateDomMetrics('mw-timeline-stream', baseMetrics({brandLeaks: 1}), ctx).ok, false);
+  assert.match(evaluateDomMetrics('mw-timeline-stream', baseMetrics({minContrastRatio: 4.49}), ctx).failures.join('\n'), /minContrastRatio/);
+  assert.equal(evaluateDomMetrics('mw-timeline-stream', baseMetrics({minContrastRatio: 4.5}), ctx).ok, true);
+  assert.equal(evaluateDomMetrics('mw-timeline-stream', baseMetrics({pageErrors: [], brandLeaks: []}), ctx).ok, true);
+});
+
+test('evaluateDomMetrics 从可见文本扫描品牌词，词边界防误伤', () => {
+  const ctx = {width: 1440, theme: 'night'};
+  const {brandLeaks: _ignored, ...withoutCount} = baseMetrics();
+  const clean = {...withoutCount, visibleText: 'T30 与 OpenClawed 和 ArtifactsPanel 都不算泄漏'};
+  assert.equal(evaluateDomMetrics('mw-timeline-stream', clean, ctx).ok, true);
+  const leaked = {...withoutCount, visibleText: 'Powered by OpenClaw'};
+  const result = evaluateDomMetrics('mw-timeline-stream', leaked, ctx);
+  assert.equal(result.ok, false);
+  assert.match(result.failures.join('\n'), /brandLeaks/);
+  assert.deepEqual(scanBrandLeaks('T3 / OpenMaus / Artifacts').map((leak) => leak.name), ['T3', 'OpenMaus', 'Artifacts']);
+  assert.equal(FORBIDDEN_BRAND_PATTERNS.length, 4);
+});
+
+test('mw-home-recap：舞台净高 ≥180 且月回顾卡零遮挡', () => {
+  const ctx = {width: 1024, theme: 'day'};
+  assert.equal(evaluateDomMetrics('mw-home-recap', baseMetrics({stageHeight: 180, recapStageOverlapPx: 0}), ctx).ok, true);
+  const low = evaluateDomMetrics('mw-home-recap', baseMetrics({stageHeight: 179, recapStageOverlapPx: 0}), ctx);
+  assert.equal(low.ok, false);
+  assert.match(low.failures.join('\n'), /stageHeight/);
+  const overlap = evaluateDomMetrics('mw-home-recap', baseMetrics({stageHeight: 220, recapStageOverlapPx: 1}), ctx);
+  assert.equal(overlap.ok, false);
+  assert.match(overlap.failures.join('\n'), /recapStageOverlapPx/);
+  const missing = evaluateDomMetrics('mw-home-recap', baseMetrics(), ctx);
+  assert.equal(missing.ok, false);
+});
+
+test('mw-tempo-chip：箭头左缘严格大于文本右缘且零裁切', () => {
+  const ctx = {width: 1440, theme: 'day'};
+  assert.equal(evaluateDomMetrics('mw-tempo-chip', baseMetrics({arrowLeft: 100.5, textRight: 100, clipped: false}), ctx).ok, true);
+  assert.equal(evaluateDomMetrics('mw-tempo-chip', baseMetrics({arrowLeft: 100, textRight: 100, clipped: false}), ctx).ok, false);
+  assert.equal(evaluateDomMetrics('mw-tempo-chip', baseMetrics({arrowLeft: 99, textRight: 100, clipped: false}), ctx).ok, false);
+  assert.equal(evaluateDomMetrics('mw-tempo-chip', baseMetrics({arrowLeft: 100.5, textRight: 100, clipped: true}), ctx).ok, false);
+});
+
+test('mw-engine-menu-esc：Esc 关菜单、焦点回芯片、不触发抽屉/总谱', () => {
+  const ctx = {width: 820, theme: 'night'};
+  const pass = baseMetrics({menuOpenAfterEsc: false, focusReturnedToChip: true, drawerOrBoardTriggered: false});
+  assert.equal(evaluateDomMetrics('mw-engine-menu-esc', pass, ctx).ok, true);
+  assert.equal(evaluateDomMetrics('mw-engine-menu-esc', {...pass, menuOpenAfterEsc: true}, ctx).ok, false);
+  assert.equal(evaluateDomMetrics('mw-engine-menu-esc', {...pass, focusReturnedToChip: false}, ctx).ok, false);
+  assert.equal(evaluateDomMetrics('mw-engine-menu-esc', {...pass, drawerOrBoardTriggered: true}, ctx).ok, false);
+});
+
+test('mw-split-board：仅 820×1180 要求 .topbar-nav-toggle 被 elementFromPoint 命中', () => {
+  const pass = baseMetrics({navToggleHit: true});
+  assert.equal(evaluateDomMetrics('mw-split-board', pass, {width: 820, theme: 'day'}).ok, true);
+  assert.equal(evaluateDomMetrics('mw-split-board', baseMetrics({navToggleHit: false}), {width: 820, theme: 'day'}).ok, false);
+  assert.equal(evaluateDomMetrics('mw-split-board', baseMetrics(), {width: 820, theme: 'day'}).ok, false);
+  assert.equal(evaluateDomMetrics('mw-split-board', baseMetrics(), {width: 1440, theme: 'day'}).ok, true);
+  assert.equal(evaluateDomMetrics('mw-split-board', baseMetrics({navToggleHit: false}), {width: 1024, theme: 'day'}).ok, true);
+});
+
+test('evaluateRepeatDeterminism：repeat=3 全一致 0 抖动，发现漂移即报错', () => {
+  const a = SHA('same');
+  const same = evaluateRepeatDeterminism([a, a, a]);
+  assert.deepEqual({ok: same.ok, jitterCount: same.jitterCount, expected: same.expected}, {ok: true, jitterCount: 0, expected: a});
+  const b = SHA('drift');
+  const drift = evaluateRepeatDeterminism([a, b, a]);
+  assert.equal(drift.ok, false);
+  assert.equal(drift.jitterCount, 1);
+  assert.deepEqual(drift.drift.map((item) => item.index), [1]);
+  assert.throws(() => evaluateRepeatDeterminism([]), /非空/);
+  assert.throws(() => evaluateRepeatDeterminism(['not-a-sha']), /非法 sha256/);
+});
+
+test('startIsolatedStaticServer：绑定 127.0.0.1、随机端口、只读并挡住目录穿越', async (t) => {
+  const dir = tmpDir('pinkie-metre-web-dist-');
+  fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><title>Metre</title>');
+  fs.mkdirSync(path.join(dir, 'assets'));
+  fs.writeFileSync(path.join(dir, 'assets', 'app.js'), 'export const ok = 1;\n');
+  const server = await startIsolatedStaticServer(dir);
+  t.after(() => server.close());
+  assert.match(server.origin, /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.notEqual(server.port, 18789);
+  assert.ok(server.port > 0 && server.port <= 65535);
+  const get = (urlPath) => new Promise((resolve, reject) => {
+    http.get(server.origin + urlPath, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => resolve({status: res.statusCode, body: Buffer.concat(chunks).toString('utf8')}));
+    }).on('error', reject);
+  });
+  const index = await get('/');
+  assert.equal(index.status, 200);
+  assert.match(index.body, /Metre/);
+  const asset = await get('/assets/app.js');
+  assert.equal(asset.status, 200);
+  assert.match(asset.body, /ok = 1/);
+  assert.equal((await get('/missing.txt')).status, 404);
+  // URL 规范化会吃掉 .. 段；无论落到 403 还是 404，都不能把 dist 之外的文件读出来。
+  const escaped = await get('/%2e%2e/%2e%2e/etc/passwd');
+  assert.ok([403, 404].includes(escaped.status), `目录穿越必须被拒，实际 ${escaped.status}`);
+  assert.doesNotMatch(escaped.body, /root:/);
+  await server.close();
+});
+
+test('startIsolatedStaticServer 拒绝不存在的 dist 目录', async () => {
+  await assert.rejects(() => startIsolatedStaticServer(path.join(os.tmpdir(), 'pinkie-missing-dist-' + process.pid)), /不存在/);
+  await assert.rejects(() => startIsolatedStaticServer(''), /缺少 --dist/);
+});
+
+test('freezeClockScript 冻结 Date 与 performance.now（lockPerfClock）', () => {
+  const script = freezeClockScript(FROZEN_TIME_MS, {lockPerfClock: true});
+  assert.match(script, new RegExp(String(FROZEN_TIME_MS)));
+  assert.match(script, /performance\.now = \(\) => 0/);
+  assert.match(script, /static now\(\)/);
+  assert.equal(FROZEN_TIME_MS, Date.parse('2026-12-01T09:00:00.000Z'));
+});
+
+test('CLI --dry-run 子进程写出 report.json 与空 shots.jsonl，且无临时目录残留', async (t) => {
+  const stub = http.createServer((req, res) => {
+    res.writeHead(200, {'content-type': 'text/html; charset=utf-8'});
+    res.end('<!doctype html><title>stub</title>');
+  });
+  await new Promise((resolve) => stub.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => stub.close(resolve)));
+  const stubOrigin = `http://127.0.0.1:${stub.address().port}`;
+  const outDir = path.join(tmpDir('pinkie-metre-web-out-'), 'shots');
+  const before = fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('pinkie-metre-web-suite-'));
+  const result = spawnSync(process.execPath, [
+    SCRIPT, '--out', outDir, '--base-url', stubOrigin, '--browser', 'webkit', '--dry-run',
+  ], {encoding: 'utf8', timeout: 60000});
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(fs.readFileSync(path.join(outDir, 'report.json'), 'utf8'));
+  assert.equal(report.dryRun, true);
+  assert.equal(report.plannedShots, 54);
+  assert.equal(report.browser, 'webkit');
+  assert.equal(report.baseUrl, stubOrigin + '/');
+  assert.equal(report.shots.length, 54);
+  for (const shot of report.shots) {
+    assert.match(shot.url, /\?scenario=mw-[a-z-]+&theme=(day|night)&reducedMotion=0&highContrast=0$/);
+    assert.ok(Array.isArray(shot.checks));
+    assert.ok(shot.checks.includes('pageErrors=0'));
+  }
+  assert.ok(fs.existsSync(path.join(outDir, 'shots.jsonl')));
+  assert.equal(fs.readFileSync(path.join(outDir, 'shots.jsonl'), 'utf8'), '');
+  const after = fs.readdirSync(os.tmpdir()).filter((name) => name.startsWith('pinkie-metre-web-suite-'));
+  assert.deepEqual(after, before, '临时状态目录必须清理干净');
+});
+
+test('CLI 传入 :18789 时以非零退出码拒绝，且不写报告', () => {
+  const outDir = path.join(tmpDir('pinkie-metre-web-reject-'), 'shots');
+  const result = spawnSync(process.execPath, [
+    SCRIPT, '--out', outDir, '--base-url', 'http://127.0.0.1:18789/', '--dry-run',
+  ], {encoding: 'utf8', timeout: 60000});
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /18789/);
+  assert.equal(fs.existsSync(path.join(outDir, 'report.json')), false);
+});
+
+test('脚手架源码：ESM + shebang，引用字体冻结与确定性截图选项，不连 18789', () => {
+  assert.match(SCRIPT_SOURCE, /^#!\/usr\/bin\/env node/);
+  assert.match(SCRIPT_SOURCE, /installRealCaptureFontFreeze/);
+  assert.match(SCRIPT_SOURCE, /animations: 'disabled'/);
+  assert.match(SCRIPT_SOURCE, /caret: 'hide'/);
+  assert.match(SCRIPT_SOURCE, /lockPerfClock: true/);
+  assert.match(SCRIPT_SOURCE, /fileURLToPath\(import\.meta\.url\)/);
+  assert.match(SCRIPT_SOURCE, /process\.argv\[1\]/);
+  assert.doesNotMatch(SCRIPT_SOURCE, /ws:\/\/|localhost:18789|127\.0\.0\.1:18789/);
+  assert.match(SCRIPT_SOURCE, /FORBIDDEN_PORT = 18789/);
+  assert.ok(fs.statSync(SCRIPT).mode & 0o111, '脚手架应可执行');
+});
