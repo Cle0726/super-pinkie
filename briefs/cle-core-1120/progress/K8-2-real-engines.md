@@ -2,6 +2,8 @@
 
 状态：**K8-2 ★ 没过；K8-0 三家真实样本仍未通过。** 2026-12-07，Windows，Codex-Win-k82r。只做验收，不改产品代码。Codex 有真实任务、命令输出和拒绝审批事件；Claude 返回认证类失败；Antigravity 回合结束但未观察到工具执行。三家都没有完整证明补丁、审批拒绝返回引擎和运行中中断。没有用假进程冒充真实结果。
 
+交付：[PR #870](https://github.com/Cle0726/super-pinkie/pull/870)（草稿）；等待上述缺口复测。
+
 ## 范围和版本
 
 - 核查对象：`Cle0726/cle-core` GitHub `main`，`da1303b9cd413451326ba4da0a5a1f9ad0dab341`。只读克隆中的 `origin/main` 是旧的 `37189022`；实际 GitHub 远端名为 `gh`，先 `git fetch origin` 再 `git fetch gh main`，后者才是上述最新版。导出该提交到 `F:/tmp/k82-real-check` 执行，未修改克隆。
