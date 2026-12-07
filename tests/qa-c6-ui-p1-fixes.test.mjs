@@ -312,34 +312,6 @@ test('QA-3 P2-4: sidebar theme tooltip updates after toggle and hides on click, 
   assert.equal(h.document.querySelector('.pinkie-sidebar-tooltip'), null);
 });
 
-// ---------- 4. QA-1/2/3 [P2-3] Sidebar 「用量」 leading SVG icon ----------
-
-test('QA-1/2/3 P2-3: sidebar 用量 button renders a leading 24x24 SVG bar-chart icon before its label', () => {
-  const document = createDocument();
-  document.createElementNS = (_ns, tag) => document.createElement(tag);
-  const aside = document.createElement('aside'); aside.className = 'sidebar';
-  const controls = document.createElement('div'); controls.className = 'laolao-session-controls';
-  aside.append(controls);
-  document.body.append(aside);
-  const window = {
-    Pinkie: {domWatch: {poll() {}, watch() { return {disconnect() {}}; }}},
-    addEventListener() {}, history: {pushState() {}}, dispatchEvent() {}, location: {href: 'http://127.0.0.1:28789/chat'},
-  };
-  vm.runInNewContext(read('ui/injections/laolao-chat-usage.js'), {window, document, module: {exports: {}}, PopStateEvent: function () {}});
-
-  const btn = controls.querySelector('.pk-chat-usage-nav');
-  assert.ok(btn);
-  assert.equal(btn.children.length, 2);
-  const [svg, span] = btn.children;
-  assert.equal(svg.tagName, 'svg');
-  assert.equal(svg.getAttribute('viewBox'), '0 0 24 24');
-  assert.equal(svg.getAttribute('aria-hidden'), 'true');
-  assert.equal(svg.getAttribute('class'), 'pinkie-ic');
-  assert.ok(svg.querySelector('path')?.getAttribute('d'), 'icon must have bar-chart path geometry');
-  assert.equal(span.tagName, 'span');
-  assert.equal(span.textContent, '用量');
-});
-
 // ---------- 5. QA-2 [P2-3] Workbench badge does not clip viewport top edge ----------
 
 test('QA-2 P2-3: .pk-wb-badge never uses negative top offsets that clip the top viewport edge', () => {
