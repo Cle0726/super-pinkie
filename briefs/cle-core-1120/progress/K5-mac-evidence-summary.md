@@ -1,6 +1,6 @@
 # K5 · Mac 实测证据摘要
 
-> **最新：`c.5`（`b2ac1dbc`，2026-12-02，[mk16-evidence]）见第 11 节**；下文第 1–5 节为 `c.3`（2026-11-27）原样记录，第 6–10 节为 `c.4`（`#785`，2026-12-01）原样记录，均未删改。
+> **最新：`c.6`（`aa2924e5`，2026-12-07，[v2027-1-1-evidence]）见第 16 节**；下文第 1–5 节为 `c.3`（2026-11-27）原样记录，第 6–10 节为 `c.4`（`#785`，2026-12-01）原样记录，第 11–15 节为 `c.5`（`b2ac1dbc`，2026-12-02，[mk16-evidence]）原样记录，均未删改。
 
 原始证据（构建/安装/回退日志、快照原文、隔离脚本，共约 788KB）留在本机 `K5-mac-evidence/`，不进仓库。本文件只摘关键数据，结论见 `K5-mac.md`。
 
@@ -171,3 +171,90 @@ plist.ai.openclaw.gateway=0
 
 - **K5-1 Mac 升级 / 回退通过**：真实 `v2.5.54` → 真实 `c.5`（`b2ac1dbc`）→ 回退 `v2.5.54`；聊天/模型/技能/连接器/插件/usage 六类网关读出三阶段逐字节一致；设置与记忆文件逐字节保留（无 RPC 读出，已如实标注）；`openclaw.json` 仅新增单处架构默认字段；`core=cle` 放行再次生效。
 - 仅 K5 第 1 步；未发版、未打 tag、未推更新、未分发；K5 第 2、3 步与 K6 等用户点头；真机 launchd、Windows 未测。
+## 16. 包装身份对照（c.6，`aa2924e5`，2026-12-07，[v2027-1-1-evidence]）
+
+| | 旧包（回退目标） | 新包（升级目标） |
+|---|---|---|
+| guard | true | false |
+| channel | release | dev |
+| version | 2.5.54 | 2.5.54 |
+| commit | `ca183547e6ba8b223cf89b6df1b8bc28289e1f8b` | `aa2924e5b8e0a6c1da0eb9c5059760afcdc3d0ff` |
+| core | 无 | cle |
+| coreVersion | — | 2027.1.1 |
+| coreSha256 | — | `d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b` |
+
+源 tgz（`cle-core-v2027.1.1.tgz`）sha256 与 `coreSha256` 一致，复核通过；新包 `pinkie-patches` 补丁数为 0。`install.log` 记「已装 version=2.5.54 core=cle coreVersion=2027.1.1」；回退后 App 为「version=2.5.54 core=<无>」，即真实恢复到旧包身份。
+
+## 17. results.tsv 原文记录（3 处 fail）
+
+逐行记录（隔离根 `/private/tmp/pk-k5-v2027-1-1`）：
+
+```
+种子数据	ok	聊天/设置/记忆/模型/技能/连接器
+插件安装（升级前）	ok	4 个 setup.py
+升级前快照 + 网关读出	ok	snap/before.json / before-gw.json
+backup	ok	见 logs/backup.log
+install-cle	ok	已装 version=2.5.54 core=cle coreVersion=2027.1.1
+升级后 App build-info core=cle	ok	coreVersion=2027.1.1 coreSha256=d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b
+插件安装（升级后）	ok	4 个 setup.py
+K5-1 升级后数据一致	fail	见 logs/compare-before-after.log
+restore	ok	见 logs/restore.log
+回退后 App 是原正式版	ok	version=2.5.54 core=<无>
+K5-2 回退后数据一致	fail	见 logs/compare-before-restored.log
+隔离 LaunchAgents	ok	隔离目录为空（备份时 5 个 plist 都不存在，走跳过分支）
+launchctl 全部走假命令	ok	fake-launchctl 调用 0 次，真 launchctl 0 次
+网关日志路径隔离	ok	2026-12-07T01:40:11.131-08:00 [gateway] log file: /private/tmp/pk-k5-v2027-1-1/logs/openclaw-gateway.log
+隔离日志文件已生成	ok	/private/tmp/pk-k5-v2027-1-1/logs/openclaw-gateway.log（88927 字节）
+真实路径零写入	fail	指纹有变化，见 logs/real-paths.diff
+隔离进程已清理	ok	隔离根下无残留进程
+```
+
+3 处 `fail` 逐一诚实说明见下两节；其余全部 `ok`。
+
+## 18. 「K5-1/K5-2 升级后·回退后数据一致 = fail」的诚实说明
+
+`compare-before-after.log` 与 `compare-before-restored.log` 均记「不一致 2 处」，且是**同一个文件**被两个类别各记一次：
+
+```
+files/4-models -> home/.openclaw/openclaw.json: e22b80b1817b954d018e3600084a7d8755b2f174604246c44f30688eb5b5f062 != 30ad2f14d5a43978887530886a6f62c8db1fb1926067fd6c492e6cb5994d3b8b
+files/6-connectors -> home/.openclaw/openclaw.json: e22b80b1817b954d018e3600084a7d8755b2f174604246c44f30688eb5b5f062 != 30ad2f14d5a43978887530886a6f62c8db1fb1926067fd6c492e6cb5994d3b8b
+```
+
+**诚实说明：本轮 `openclaw.json` 的原始 key 级 diff 在临时清理前未归档**，无法像 c.4/c.5 那样逐 key 列出改了哪个字段。能独立验证、确实归档下来的证据是：
+
+- (a) `snap-{before,after,restored}.json` 的 `fields`（结构化语义字段，覆盖 models、默认模型、connectors、gateway、sessions）三阶段逐字节相同 —— `parity-check.txt`：`fields before==after: True`、`fields before==restored: True`。
+- (b) `snap-{before,after,restored}-gw.json`（8 项真实网关 RPC 读出：chats、models、defaultModel、connectors、skills、3 个 pinkie 插件、usage-ok）三阶段 MD5 完全一致，均为 `fa524f9671db4d77818f617866be313f`。
+- (c) 其余 4 类（`1-chat` 3 文件、`2-settings` 2 文件、`3-memory` 7 文件、`5-skills` 2 文件）三阶段逐字节一致（`parity-check.txt` 对应行 `before==after:True before==restored:True after==restored:True`）。
+- (d) `after` 与 `restored` 在全部 6 类上逐字节一致（`files after==restored: True`，含 `4-models`/`6-connectors` 的 `after==restored:True`）。
+
+**未被证明的部分如实说明**：`openclaw.json` 文件哈希在升级后确有变化（`e22b80b1…` → `30ad2f14…`），回退后该哈希仍是 `30ad2f14…`（未恢复到 `e22b80b1…`——因为 (d) 显示的是 after==restored，而不是 before==restored）。换言之，**本轮没有归档逐 key diff 来证明这处文件级哈希变化只是无害的架构默认字段**；只能依据 (a)(b)(c) 证明「程序实际读得到的语义字段」三阶段一致，并证明回退后的文件与升级后的文件逐字节相同（回退没有引入新变化，但也没有把该文件还原到升级前的哈希）。这与 c.4/c.5「仅新增单处字段」的结论不完全等同，不可照抄。
+
+## 19. 「真实路径零写入 = fail」的诚实说明
+
+`real-paths.diff`（29 行）里出现变化的真实路径只有 3 处，全部是宿主正在运行的正式服务在 01:38–01:40 窗口内的常规日志/目录体量增长，并非隔离进程写入：
+
+- `/tmp/openclaw/openclaw-2026-12-07.log`：mtime `1796636329`→`1796636420`，size `12736046`→`12922783`（宿主生产网关持续写日志）。
+- `<USER_HOME>/.openclaw/freeze-watch`（目录本身）：mtime `1796635833`→`1796636343`，size 不变 `49216`（freeze-watch 守护进程周期性采样刷新目录 mtime）。
+- `<USER_HOME>/.openclaw/logs/laolao-stats-sync.log`：mtime `1796636321`→`1796636382`，size `11257136`→`11257519`（stats-sync 定时任务追加）。
+
+反向证据：`leak-check.txt` 对隔离根字符串 `pk-k5-v2027-1-1` 在全部宿主日志中的命中计数（`grep -c`）均为 0：
+
+```
+/tmp/openclaw/openclaw-2026-12-06.1.log:0
+/tmp/openclaw/openclaw-2026-12-06.log:0
+/tmp/openclaw/openclaw-2026-12-07.log:0
+<USER_HOME>/.openclaw/logs/laolao-stats-sync.log:0
+```
+
+C4 正式环境只读复核（开工 `2026-12-07T09:32:40Z` vs 收工 `2026-12-07T09:40:22Z`）：`build-info.json` sha256 `f369fbfff525f55d3597c7c616cd2e7731aae99bafaeca25f20d78e0bf8fca46`、`openclaw.json` mtime `1796458543` / size `174535`、`~/Library/LaunchAgents` 项数 `31`→`31`、18789 端口全程 `node 786`，开工收工完全一致；`fake-launchctl` 调用 0 次，真 `launchctl` 0 次。
+
+结论：**沙箱内对真实路径写入为零；diff 里出现的变化全部来自宿主活跃服务的正常日志/采样增长**，与 c.4/c.5 同型，不是泄漏。
+
+APFS 过渡区说明：`backup-current.sh`/`install-cle.sh`/`restore.sh` 本轮均未修改，取自 `origin/main@aa2924e5` 原样运行，`sandbox-exec` 全程开启；只有测试工具链自身的两处临时过渡拷贝使用了 APFS `cp -cR`（copy-on-write 克隆）以把磁盘峰值占用控制在宿主剩余空间以内，峰值时剩余约 2.3 GiB。
+
+## 20. 结论与边界（c.6）
+
+- **K5-1 Mac 升级 / 回退本轮实测**：真实 `v2.5.54`（旧包，`guard=true`/`channel=release`）→ 真实 `cle-core-v2027.1.1` 新包（`guard=false`/`channel=dev`，`aa2924e5`）→ 回退 `v2.5.54`；`install-cle`/`restore` 均一次通过，回退后 App 身份正确恢复为「version=2.5.54 core=<无>」。
+- 聊天/设置/记忆/技能 4 类（共 14 个文件）三阶段逐字节一致；8 项网关 RPC 读出三阶段 MD5 一致；但 `openclaw.json`（对应 4-models、6-connectors 两类）本轮脚本判定升级后/回退后均为 `fail`，且**未归档逐 key diff**——只能证明「语义字段」与「网关实际读出」三阶段一致，以及回退后文件与升级后文件逐字节相同，**不能像 c.4/c.5 那样证明该文件哈希变化只新增了一处无害字段**，如实记为未完全闭环的一项。
+- 真实路径零写入 fail 已排查为宿主活跃服务的正常日志增长，非隔离进程泄漏；C4 只读复核三项（`build-info.json`、`openclaw.json` 元数据、`LaunchAgents` 计数、18789 监听进程）开工收工一致。
+- 仅 K5 第 1 步；未发版、未打 tag、未推用户更新、未分发；K5 第 2、3 步与 K6 等用户点头；真机 launchd、Windows 未测；本轮 `openclaw.json` 逐 key diff 缺口建议下一轮补齐后再归档。
