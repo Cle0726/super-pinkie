@@ -818,9 +818,9 @@ test("head 片段、regions.json、打包清单与内核文件清单都已登记
     "import sys; sys.path.insert(0, 'tools/ui-parity'); import bundle;",
     "files = bundle.source_files('.');",
     "assert 'laolao-metre-web-flag.js' in files;",
-    "print(files['laolao-metre-web-flag.js'])",
+    "print(files['laolao-metre-web-flag.js'].as_posix())",
   ].join("\n")], {cwd: REPO_ROOT, encoding: "utf8"});
-  assert.match(bundleOut, /ui\/injections\/laolao-metre-web-flag\.js/);
+  assert.match(bundleOut, /ui[\/\\]injections[\/\\]laolao-metre-web-flag\.js/);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "tools/health/exceptions.d/mac-k8-3-pr5-flag-prep.json"), "utf8")).map((entry) => entry.add), [1, 1]);
 });
 
