@@ -22,7 +22,8 @@ import {ModelHealth} from '../services/mode-architecture/model-health.mjs';
 import {sessionHintBlock} from '../services/mode-architecture/session-hints.mjs';
 import {registerMetreMemory} from '../services/mode-architecture/metre-memory.mjs';
 import modeArchitecturePlugin, {CompletionIntegrityGuard, modeForContext} from '../services/mode-architecture/index.mjs';
-import {collect, portableBaselineSample, verifyBaseline} from '../tools/metre/inject-inventory.mjs';
+import crypto from 'node:crypto';
+import {collect, collectBaseline, portableBaselineSample, verifyBaseline} from '../tools/metre/inject-inventory.mjs';
 
 const METRE = 'agent:metre:dashboard:boss';
 const PROJECT = 'agent:project:dashboard:parent';
@@ -1085,6 +1086,41 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
   const baseline = process.env.PINKIE_METRE_MAIN_BASELINE || 'briefs/metre-roles-1118/main-inject-baseline.json';
   const res = await verifyBaseline(path.resolve(baseline));
   assert.equal(res.ok, true, `老模式基线被意外改动：${res.diffs.join('; ')}`);
+});
+
+// C3 ★: Metre's three samples are compared verbatim like the legacy modes.
+// One cheap legacy mode keeps this fast; the Metre entry is what is under test.
+test('C3 Metre three samples are recorded and verified verbatim', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'metre-c3-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const recorded = await collectBaseline({modes: ['unrestricted']});
+  assert.equal(recorded.metre.samples.length, 3);
+  for (const sample of recorded.metre.samples) assert.match(sample.text, /【本轮：派发】/, 'Metre sample text is recorded in full');
+  const write = (name, data) => { const file = path.join(dir, name); fs.writeFileSync(file, JSON.stringify(data)); return file; };
+
+  const same = await verifyBaseline(write('same.json', recorded), {requireMetre: true});
+  assert.equal(same.ok, true, same.diffs.join('; '));
+  assert.equal(same.metreChecked, true);
+
+  // One changed character in sample #2 must be reported, not hidden by the other samples.
+  const edited = JSON.parse(JSON.stringify(recorded));
+  edited.metre.samples[1].text = edited.metre.samples[1].text.replace('派发', '派法');
+  edited.metre.samples[1].sha256 = crypto.createHash('sha256').update(edited.metre.samples[1].text, 'utf8').digest('hex');
+  edited.metreSha256 = crypto.createHash('sha256').update(JSON.stringify(edited.metre), 'utf8').digest('hex');
+  const changed = await verifyBaseline(write('edited.json', edited), {requireMetre: true});
+  assert.equal(changed.ok, false);
+  assert.ok(changed.diffs.some(d => d.startsWith('metre sample #2: sha256 mismatch')), changed.diffs.join('; '));
+  assert.ok(!changed.diffs.some(d => d.startsWith('metre sample #1') || d.startsWith('metre sample #3')));
+
+  // A baseline archived before Metre samples existed: reported, and failed only on request.
+  const old = JSON.parse(JSON.stringify(recorded));
+  delete old.metre; delete old.metreSha256;
+  const lenient = await verifyBaseline(write('old.json', old));
+  assert.equal(lenient.ok, true);
+  assert.equal(lenient.metreChecked, false);
+  const strict = await verifyBaseline(write('old.json', old), {requireMetre: true});
+  assert.equal(strict.ok, false);
+  assert.ok(strict.diffs.some(d => d.startsWith('metre: baseline has no Metre samples')));
 });
 
 test('legacy snapshot tolerates only platform separators in recorded fixture paths', () => {
