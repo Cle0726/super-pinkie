@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
 
 import {
   DEFAULT_METRE_WEB_ENABLED,
@@ -21,15 +22,6 @@ import {
 } from "../services/mode-architecture/metre-web-flag.mjs";
 
 import { LOCKED_ERROR, MetreLock } from "../services/mode-architecture/metre-lock.mjs";
-
-import {
-  ENABLE_TEXT,
-  FLAG_DESC,
-  FLAG_LABEL,
-  ROLLBACK_TEXT,
-  mountMetreWebFlagSetting,
-} from "../services/mode-architecture/metre-web-flag-ui.mjs";
-
 const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 
 function tmpDir() {
@@ -53,147 +45,6 @@ function writeFlagFile(dir, payload) {
 function listTmpFiles(dir) {
   return fs.readdirSync(dir).filter((name) => name.endsWith(".tmp"));
 }
-
-// ---------------------------------------------------------------------------
-// 轻量假 DOM
-// ---------------------------------------------------------------------------
-
-function makeElement(doc, tag) {
-  const listeners = new Map();
-  const el = {
-    tagName: String(tag).toUpperCase(),
-    children: [],
-    parentNode: null,
-    attrs: Object.create(null),
-    dataset: Object.create(null),
-    className: "",
-    textContent: "",
-    type: "",
-    disabled: false,
-    appendChild(child) {
-      if (child.parentNode) child.parentNode.removeChild(child);
-      child.parentNode = el;
-      el.children.push(child);
-      return child;
-    },
-    removeChild(child) {
-      const idx = el.children.indexOf(child);
-      if (idx >= 0) el.children.splice(idx, 1);
-      child.parentNode = null;
-      return child;
-    },
-    remove() {
-      if (el.parentNode) el.parentNode.removeChild(el);
-    },
-    setAttribute(name, value) {
-      el.attrs[name] = String(value);
-    },
-    getAttribute(name) {
-      return name in el.attrs ? el.attrs[name] : null;
-    },
-    addEventListener(type, fn) {
-      if (!listeners.has(type)) listeners.set(type, new Set());
-      listeners.get(type).add(fn);
-    },
-    removeEventListener(type, fn) {
-      listeners.get(type)?.delete(fn);
-    },
-    dispatch(type) {
-      for (const fn of listeners.get(type) || []) fn({ type, target: el });
-    },
-    click() {
-      if (!el.disabled) el.dispatch("click");
-    },
-    find(predicate) {
-      for (const child of el.children) {
-        if (predicate(child)) return child;
-        const nested = child.find?.(predicate);
-        if (nested) return nested;
-      }
-      return null;
-    },
-    findAll(predicate, out = []) {
-      for (const child of el.children) {
-        if (predicate(child)) out.push(child);
-        child.findAll?.(predicate, out);
-      }
-      return out;
-    },
-  };
-  void doc;
-  return el;
-}
-
-function makeDoc() {
-  const doc = {
-    createElement(tag) {
-      return makeElement(doc, tag);
-    },
-  };
-  return doc;
-}
-
-function makeKit(doc) {
-  return {
-    row(host, label, desc) {
-      const row = doc.createElement("div");
-      row.className = "pk-row";
-      const labelEl = doc.createElement("div");
-      labelEl.textContent = label;
-      const descEl = doc.createElement("div");
-      descEl.textContent = desc;
-      const control = doc.createElement("div");
-      row.appendChild(labelEl);
-      row.appendChild(descEl);
-      row.appendChild(control);
-      host.appendChild(row);
-      return { row, control };
-    },
-    setPressed(el, pressed) {
-      el.setAttribute("aria-pressed", pressed === true ? "true" : "false");
-    },
-  };
-}
-
-function makeHost(doc) {
-  const host = makeElement(doc, "section");
-  host.pinkieKit = makeKit(doc);
-  return host;
-}
-
-function findButton(root, text) {
-  return root.find((el) => el.tagName === "BUTTON" && el.textContent === text) || null;
-}
-
-function flush() {
-  return new Promise((resolve) => setTimeout(resolve, 0));
-}
-
-function mount(host, overrides = {}) {
-  const doc = overrides.doc || makeDoc();
-  const calls = { rpc: [], navigate: [] };
-  const userRpc =
-    overrides.rpc || (async (method, params) => ({ ok: true, enabled: params?.enabled === true }));
-  const userNavigate = overrides.navigate || (() => {});
-  const deps = {
-    doc,
-    win: {},
-    getCurrentMode: () => "chat",
-    getCurrentPath: () => "/",
-    ...overrides,
-    rpc: async (method, params) => {
-      calls.rpc.push({ method, params });
-      return userRpc(method, params);
-    },
-    navigate: (target) => {
-      calls.navigate.push(target);
-      userNavigate(target);
-    },
-  };
-  const handle = mountMetreWebFlagSetting(host, deps);
-  return { handle, calls, doc, host };
-}
-
 // ---------------------------------------------------------------------------
 // 常量与默认 OFF 契约
 // ---------------------------------------------------------------------------
@@ -494,268 +345,482 @@ test("支持通过 options.registerMethod 注入注册器", () => {
 test("缺少注册方法时抛 TypeError", () => {
   assert.throws(() => registerMetreWebFlagMethods({}, new MetreWebFlagStore()), TypeError);
 });
+// ---------------------------------------------------------------------------
+// 真实浏览器注入脚本（ui/injections/laolao-metre-web-flag.js）的 VM 测试台
+// ---------------------------------------------------------------------------
+
+const FLAG_JS = fs.readFileSync(path.join(REPO_ROOT, "ui/injections/laolao-metre-web-flag.js"), "utf8");
+const SETTINGS_JS = fs.readFileSync(path.join(REPO_ROOT, "ui/injections/laolao-settings-user.js"), "utf8");
+const FLAG_LABEL = "新版 Metre（实验性）";
+const FLAG_DESC = "默认关闭。开启后进入新版独立前台（/metre/）；随时可一键关闭并立即回退到原版界面，五个老模式不受影响。";
+const ENABLE_TEXT = "开启新版";
+const ROLLBACK_TEXT = "关闭（回退旧版）";
+
+function flush() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+/** 够真实脚本用的最小 DOM：createElement / append / dataset / 事件 / 查询。 */
+function fakeDom({mode = "chat", pathname = "/"} = {}) {
+  const listeners = new Map();
+  const all = [];
+  const docEl = {attrs: {"data-laolao-mode": mode}, getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; }};
+  const makeNode = (tag) => {
+    const ownListeners = new Map();
+    const node = {
+      tagName: String(tag).toUpperCase(),
+      children: [],
+      parentNode: null,
+      attrs: Object.create(null),
+      dataset: Object.create(null),
+      className: "",
+      textContent: "",
+      type: "",
+      disabled: false,
+      classList: {toggle() {}},
+      append(child) {
+        if (child.parentNode) child.parentNode.removeChild(child);
+        child.parentNode = node;
+        node.children.push(child);
+        return child;
+      },appendChild(child) { return node.append(child); },
+      removeChild(child) {
+        const idx = node.children.indexOf(child);
+        if (idx >= 0) node.children.splice(idx, 1);
+        child.parentNode = null;
+        return child;
+      },
+      remove() { if (node.parentNode) node.parentNode.removeChild(node); },
+      setAttribute(name, value) { node.attrs[name] = String(value); },
+      getAttribute(name) { return name in node.attrs ? node.attrs[name] : null; },
+      addEventListener(type, fn) {
+        if (!ownListeners.has(type)) ownListeners.set(type, new Set());
+        ownListeners.get(type).add(fn);
+      },
+      dispatchEvent(event) { for (const fn of ownListeners.get(event.type) || []) fn(event); },
+      click() { if (!node.disabled) node.dispatchEvent({type: "click", target: node}); },
+      find(predicate) {
+        for (const child of node.children) {
+          if (predicate(child)) return child;
+          const nested = child.find?.(predicate);
+          if (nested) return nested;
+        }
+        return null;
+      },
+      findAll(predicate, out = []) {
+        for (const child of node.children) {
+          if (predicate(child)) out.push(child);
+          child.findAll?.(predicate, out);
+        }
+        return out;
+      },
+    };
+    all.push(node);
+    return node;
+  };
+  const doc = {
+    documentElement: docEl,
+    createElement: makeNode,
+    createTextNode: (text) => ({nodeType: 3, nodeValue: String(text)}),
+    querySelectorAll(selector) {
+      if (selector !== ".pinkie-user-settings__engines") return [];
+      return all.filter((node) => node.className === "pinkie-user-settings__engines");
+    },
+  };
+  const navigations = [];
+  const location = {
+    pathname,
+    assign(target) { navigations.push(target); },
+  };
+  const win = {
+    location,
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, new Set());
+      listeners.get(type).add(fn);
+    },
+    dispatch(type, event) { for (const fn of listeners.get(type) || []) fn(event); },
+    listenerTypes() { return [...listeners.keys()]; },
+  };
+  return {doc, win, navigations, all, makeNode, docEl};
+}
+
+/** 复刻 laolao-settings-user.js 的 pinkieKit = {row, setPressed} 插槽契约。 */
+function makeSettingsHost(env) {
+  const host = env.makeNode("div");
+  host.className = "pinkie-user-settings__engines";
+  host.pinkieKit = {
+    row(parent, title, hint) {
+      const item = env.makeNode("div");
+      item.className = "pinkie-user-settings__row";
+      const titleNode = env.makeNode("span");
+      titleNode.textContent = title;
+      item.append(titleNode);
+      if (hint) {
+        const hintNode = env.makeNode("span");
+        hintNode.textContent = hint;
+        item.append(hintNode);
+      }
+      const control = env.makeNode("div");
+      control.className = "pinkie-user-settings__row-control";
+      item.append(control);
+      parent.append(item);
+      return {item, control};
+    },
+    setPressed(node, pressed) {
+      node.setAttribute("aria-pressed", pressed === true ? "true" : "false");
+    },
+  };
+  return host;
+}
+
+/**
+ * 在 node:vm 里跑真实注入脚本。order="before" 时脚本先执行、再建 DOM / 派发事件；
+ * order="after" 时 DOM 先存在、脚本执行时靠 querySelectorAll 补挂。
+ */
+async function bootFlag(options = {}) {
+  const env = fakeDom(options);
+  const calls = [];
+  const responses = options.responses || (() => ({ok: true, enabled: false}));
+  env.win.__laolaoSidebar = {
+    gwRequest: async (method, params, timeout) => {
+      calls.push(JSON.parse(JSON.stringify({method, params, timeout})));
+      return responses(method, params);
+    },
+  };
+  const host = makeSettingsHost(env);
+  if (options.order !== "after") {
+    vm.runInNewContext(FLAG_JS, {window: env.win, document: env.doc, console});
+    env.win.dispatch("pinkie:settings-engines", {detail: {host}});
+  } else {
+    env.doc.querySelector = () => host;
+    vm.runInNewContext(FLAG_JS, {window: env.win, document: env.doc, console});
+  }
+  await flush();
+  const button = (text) => host.find((node) => node.tagName === "BUTTON" && node.textContent === text);
+  const status = host.find((node) => node.dataset.pkMetreWebStatus === "1");
+  const controls = host.find((node) => node.dataset.pkMetreWebControls === "1");
+  return {env, host, calls, button, status, controls};
+}
 
 // ---------------------------------------------------------------------------
-// 设置页 UI 控制器
+// 真实设置页注入：两种加载顺序、幂等、fail-closed 状态同步
 // ---------------------------------------------------------------------------
 
-test("默认 OFF 渲染中文标题与说明，且不触发 navigate", async () => {
-  const doc = makeDoc();
-  const host = makeHost(doc);
-  const { handle } = mount(host, {
-    doc,
-    rpc: async () => ({ ok: true, enabled: false }),
+for (const order of ["before", "after"]) {
+  test(`真实注入脚本在 ${order} 加载顺序下都能挂进「连接」卡片`, async () => {
+    const {host, calls, button, status, controls} = await bootFlag({order});
+    assert.equal(host.dataset.pkMetreWebFlag, "1");
+    assert.ok(host.find((node) => node.textContent === FLAG_LABEL));
+    assert.ok(host.find((node) => node.textContent === FLAG_DESC));
+    assert.equal(controls.className, "pinkie-user-settings__segments");
+    assert.equal(controls.parentNode.className, "pinkie-user-settings__row-control");
+    for (const [text, action, aria] of [
+      [ENABLE_TEXT, "enable", "开启新版 Metre（实验性）"],
+      [ROLLBACK_TEXT, "rollback", "关闭新版 Metre 并回退旧版"],
+    ]) {
+      const btn = button(text);
+      assert.ok(btn, `缺少按钮 ${text}`);
+      assert.equal(btn.type, "button");
+      assert.equal(btn.className, "pinkie-user-settings__choice");
+      assert.equal(btn.dataset.pkMetreWebAction, action);
+      assert.equal(btn.getAttribute("aria-label"), aria);
+    }
+    assert.equal(status.tagName, "P");
+    assert.equal(status.className, "pinkie-user-settings__soft-note");
+    assert.equal(status.getAttribute("role"), "status");
+    assert.equal(status.getAttribute("aria-live"), "polite");
+    assert.equal(status.textContent, "当前为旧版界面（默认关闭）");
+    assert.deepEqual(calls, [JSON.parse(JSON.stringify({method: RPC_STATUS, params: {}, timeout: 8000}))]);
+    assert.equal(button(ENABLE_TEXT).getAttribute("aria-pressed"), "false");
+    assert.equal(button(ROLLBACK_TEXT).getAttribute("aria-pressed"), "true");
   });
-  await flush();
+}
 
-  assert.ok(host.find((el) => el.textContent === FLAG_LABEL));
-  assert.ok(host.find((el) => el.textContent === FLAG_DESC));
-  assert.equal(handle.getState().enabled, false);
-  assert.ok(findButton(host, ENABLE_TEXT));
-  assert.ok(findButton(host, ROLLBACK_TEXT));
+test("派发两次 pinkie:settings-engines 不会重复渲染行、按钮或重复读状态", async () => {
+  const env = fakeDom();
+  const calls = [];
+  env.win.__laolaoSidebar = {gwRequest: async (method, params) => { calls.push(method); return {ok: true, enabled: false}; }};
+  const host = makeSettingsHost(env);
+  vm.runInNewContext(FLAG_JS, {window: env.win, document: env.doc, console});
+  env.win.dispatch("pinkie:settings-engines", {detail: {host}});
+  env.win.dispatch("pinkie:settings-engines", {detail: {host}});
+  env.win.dispatch("pinkie:settings-engines", {detail: {host}});
+  await flush();
+  assert.equal(host.children.length, 2);
+  assert.equal(host.findAll((node) => node.tagName === "BUTTON").length, 2);
+  assert.equal(host.findAll((node) => node.dataset.pkMetreWebStatus === "1").length, 1);
+  assert.deepEqual(calls, [RPC_STATUS]);
 });
 
-test("挂载时先 fail-closed 为 OFF，即使 RPC 稍后才返回开启", () => {
-  const doc = makeDoc();
-  const host = makeHost(doc);
-  let resolveStatus;
-  const pending = new Promise((resolve) => {
-    resolveStatus = resolve;
-  });
-  const { handle } = mount(host, {
-    doc,
-    rpc: () => pending,
-  });
-  assert.equal(handle.getState().enabled, false);
-  const statusEl = host.find((el) => el.getAttribute("role") === "status");
-  assert.ok(statusEl);
-  resolveStatus({ ok: true, enabled: true });
-  return flush().then(() => {
-    assert.equal(handle.getState().enabled, true);
-  });
+test("非设置宿主或缺 pinkieKit 时静默跳过，不留半截 UI", async () => {
+  const env = fakeDom();
+  vm.runInNewContext(FLAG_JS, {window: env.win, document: env.doc, console});
+  env.win.dispatch("pinkie:settings-engines", {detail: {}});
+  env.win.dispatch("pinkie:settings-engines", {detail: {host: {dataset: {}, pinkieKit: {}}}});
+  await flush();
+  assert.equal(env.all.length, 0);
+  assert.deepEqual(env.win.listenerTypes(), ["pinkie:settings-engines"]);
 });
 
-test("状态提示具备 role=status 与 aria-live=polite", async () => {
-  const doc = makeDoc();
-  const host = makeHost(doc);
-  mount(host, { doc, rpc: async () => ({ ok: true, enabled: false }) });
-  await flush();
-  const statusEl = host.find((el) => el.getAttribute("role") === "status");
-  assert.ok(statusEl);
-  assert.equal(statusEl.getAttribute("aria-live"), "polite");
-});
-
-test("Metre 模式下点击开启会切换到 /metre/", async () => {
-  const doc = makeDoc();
-  const host = makeHost(doc);
-  const { calls } = mount(host, {
-    doc,
-    getCurrentMode: () => "metre",
-    rpc: async (method, params) => ({ ok: true, enabled: params?.enabled === true }),
-  });
-  await flush();
-  findButton(host, ENABLE_TEXT).click();
-  await flush();
-  assert.deepEqual(
-    calls.rpc.find((c) => c.method === RPC_SET),
-    { method: RPC_SET, params: { enabled: true } },
-  );
-  assert.deepEqual(calls.navigate, ["/metre/"]);
-});
-
-test("非 Metre 老模式点击开启不会擅自跳离 /", async () => {
-  for (const mode of LEGACY_MODES) {
-    const doc = makeDoc();
-    const host = makeHost(doc);
-    const { calls } = mount(host, {
-      doc,
-      getCurrentMode: () => mode,
-      getCurrentPath: () => "/",
-      rpc: async (method, params) => ({ ok: true, enabled: params?.enabled === true }),
-    });
-    await flush();
-    findButton(host, ENABLE_TEXT).click();
-    await flush();
-    assert.deepEqual(calls.navigate, [], `mode=${mode}`);
+test("同步状态 enabled=true 时切到已开启文案与按下态；false 时保持默认关闭", async () => {
+  for (const [enabled, message, pressed] of [
+    [true, "新版 Metre 已开启（实验性）", "true"],
+    [false, "当前为旧版界面（默认关闭）", "false"],
+  ]) {
+    const {button, status, env} = await bootFlag({responses: () => ({ok: true, enabled})});
+    assert.equal(status.textContent, message);
+    assert.equal(button(ENABLE_TEXT).getAttribute("aria-pressed"), pressed);
+    assert.equal(button(ROLLBACK_TEXT).getAttribute("aria-pressed"), pressed === "true" ? "false" : "true");
+    assert.deepEqual(env.navigations, []);
   }
 });
 
-test("一键关闭立即调用 set(false) 并从 /metre/ 回退 /", async () => {
-  const doc = makeDoc();
-  const host = makeHost(doc);
-  const { calls, handle } = mount(host, {
-    doc,
-    getCurrentMode: () => "metre",
-    getCurrentPath: () => "/metre/",
-    rpc: async (method, params) => ({ ok: true, enabled: params?.enabled === true }),
-  });
-  await flush();
-  assert.equal(handle.getState().enabled, false);
-  findButton(host, ROLLBACK_TEXT).click();
-  await flush();
-
-  const setCalls = calls.rpc.filter((c) => c.method === RPC_SET);
-  assert.deepEqual(setCalls.at(-1), { method: RPC_SET, params: { enabled: false } });
-  assert.deepEqual(calls.navigate, ["/"]);
-  assert.match(handle.getState().message, /已回退到原版 Metre 界面/);
-});
-
-test("已开启时点击关闭从 /metre/ 立即回退且无需二次确认", async () => {
-  const doc = makeDoc();
-  const host = makeHost(doc);
-  const { calls, handle } = mount(host, {
-    doc,
-    getCurrentMode: () => "metre",
-    getCurrentPath: () => "/metre/",
-    rpc: async (method, params) => {
-      if (method === RPC_STATUS) return { ok: true, enabled: true };
-      return { ok: true, enabled: params?.enabled === true };
-    },
-  });
-  await flush();
-  assert.equal(handle.getState().enabled, true);
-  findButton(host, ROLLBACK_TEXT).click();
-  await flush();
-  assert.equal(handle.getState().enabled, false);
-  assert.deepEqual(calls.navigate, ["/"]);
-});
-
-test("在旧版界面点击关闭不会重复导航", async () => {
-  const doc = makeDoc();
-  const host = makeHost(doc);
-  const { calls } = mount(host, {
-    doc,
-    getCurrentMode: () => "chat",
-    getCurrentPath: () => "/",
-    rpc: async (method, params) => ({ ok: true, enabled: params?.enabled === true }),
-  });
-  await flush();
-  findButton(host, ROLLBACK_TEXT).click();
-  await flush();
-  assert.deepEqual(calls.navigate, []);
-});
-
-test("重复挂载幂等，返回同一句柄且不重复渲染", async () => {
-  const doc = makeDoc();
-  const host = makeHost(doc);
-  const first = mount(host, { doc, rpc: async () => ({ ok: true, enabled: false }) });
-  await flush();
-  const childCount = host.children.length;
-  const second = mount(host, { doc, rpc: async () => ({ ok: true, enabled: false }) });
-  await flush();
-  assert.equal(second.handle, first.handle);
-  assert.equal(host.children.length, childCount);
-  assert.equal(host.dataset.pkMetreWebFlag, "1");
-});
-
-test("RPC 抛异常时显示简洁中文错误且页面保持可用", async () => {
-  const doc = makeDoc();
-  const host = makeHost(doc);
-  const { handle } = mount(host, {
-    doc,
-    rpc: async () => {
-      throw new Error("boom");
-    },
-  });
-  await flush();
-  assert.match(handle.getState().message, /无法读取开关状态/);
-  findButton(host, ENABLE_TEXT).click();
-  await flush();
-  assert.match(handle.getState().message, /操作失败/);
-  assert.equal(handle.getState().destroyed, false);
-  assert.ok(findButton(host, ENABLE_TEXT));
-});
-
-test("RPC 返回 ok:false 时使用中文错误提示", async () => {
-  const doc = makeDoc();
-  const host = makeHost(doc);
-  const { handle } = mount(host, {
-    doc,
-    rpc: async () => ({ ok: false, error: "后端暂不可用" }),
-  });
-  await flush();
-  findButton(host, ENABLE_TEXT).click();
-  await flush();
-  assert.equal(handle.getState().message, "后端暂不可用");
-});
-
-test("开启失败时保持 OFF 且不导航", async () => {
-  const doc = makeDoc();
-  const host = makeHost(doc);
-  const { calls, handle } = mount(host, {
-    doc,
-    getCurrentMode: () => "metre",
-    getCurrentPath: () => "/metre/",
-    rpc: async (method, params) => {
-      if (method === RPC_STATUS) return { ok: true, enabled: false };
-      void params;
-      return { ok: false, error: "参数 enabled 必须为布尔值" };
-    },
-  });
-  await flush();
-  findButton(host, ENABLE_TEXT).click();
-  await flush();
-  assert.equal(handle.getState().enabled, false);
-  assert.deepEqual(calls.navigate, []);
-});
-
-test("destroy 后移除节点与标记，且不再响应点击", async () => {
-  const doc = makeDoc();
-  const host = makeHost(doc);
-  const { calls, handle } = mount(host, {
-    doc,
-    rpc: async (method, params) => ({ ok: true, enabled: params?.enabled === true }),
-  });
-  await flush();
-  handle.destroy();
-  assert.equal(host.dataset.pkMetreWebFlag, undefined);
-  assert.equal(host.__pkMetreWebFlagHandle, undefined);
-  assert.equal(host.children.length, 0);
-  handle.enable();
-  handle.rollback();
-  await flush();
-  assert.deepEqual(calls.navigate, []);
-});
-
-test("纯中文文案，零第三方品牌词", () => {
-  const forbidden = /T3|OpenClaw|OpenMaus|Artifacts/i;
-  for (const text of [FLAG_LABEL, FLAG_DESC, ENABLE_TEXT, ROLLBACK_TEXT]) {
-    assert.ok(text.length > 0);
-    assert.doesNotMatch(text, forbidden);
-  }
-  assert.equal(FLAG_LABEL, "新版 Metre（实验性）");
-  assert.equal(ENABLE_TEXT, "开启新版");
-  assert.equal(ROLLBACK_TEXT, "关闭（回退旧版）");
-});
-
-// ---------------------------------------------------------------------------
-// 默认 OFF 存量零变更回归断言
-// ---------------------------------------------------------------------------
-
-test("本 PR 未修改 ui/injections 与视觉基线（默认 OFF 存量零变更）", (t) => {
-  const guarded = [
-    "ui/injections/laolao-head.fragment.html",
-    "ui/injections/laolao-settings-user.js",
-    "tests/visual/real-baseline",
+test("状态读取抛错、ok:false、null、非布尔 enabled 一律 fail-closed OFF", async () => {
+  const bad = [
+    () => Promise.reject(new Error("boom")),
+    () => ({ok: false, error: "后端暂不可用"}),
+    () => null,
+    () => ({ok: true, enabled: "true"}),
+    () => ({ok: true, enabled: 1}),
+    () => ({ok: true}),
   ];
-  let output;
-  try {
-    output = execFileSync("git", ["status", "--porcelain", "--", ...guarded], {
-      cwd: REPO_ROOT,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    });
-  } catch {
-    t.skip("当前环境无法运行 git，跳过存量零变更检查");
-    return;
+  for (const responses of bad) {
+    const {button, status, env} = await bootFlag({responses});
+    assert.equal(status.textContent, "无法读取开关状态，已保持默认关闭（旧版界面）");
+    assert.equal(button(ENABLE_TEXT).getAttribute("aria-pressed"), "false");
+    assert.equal(button(ROLLBACK_TEXT).getAttribute("aria-pressed"), "true");
+    assert.deepEqual(env.navigations, []);
   }
-  assert.equal(output.trim(), "", `受保护文件出现改动:\n${output}`);
 });
 
-test("设置页模块加载零副作用（仅导入不产生全局变量）", () => {
-  assert.equal(globalThis.__pkMetreWebFlagHandle, undefined);
-  assert.equal(globalThis.pkMetreWebFlag, undefined);
-  assert.ok(typeof mountMetreWebFlagSetting === "function");
+test("RPC 未连上时状态读取 fail-closed，不抛到页面", async () => {
+  const env = fakeDom();
+  const host = makeSettingsHost(env);
+  vm.runInNewContext(FLAG_JS, {window: env.win, document: env.doc, console});
+  env.win.dispatch("pinkie:settings-engines", {detail: {host}});
+  await flush();
+  const status = host.find((node) => node.dataset.pkMetreWebStatus === "1");
+  assert.equal(status.textContent, "无法读取开关状态，已保持默认关闭（旧版界面）");
+});
+
+// ---------------------------------------------------------------------------
+// 开启 / 一键回退 / 错误 / 忙重入
+// ---------------------------------------------------------------------------
+
+test("开启新版调用 set(true)，仅 data-laolao-mode=metre 时跳 /metre/", async () => {
+  const {button, calls, env, status} = await bootFlag({
+    mode: "metre",
+    responses: (method, params) => method === RPC_STATUS ? {ok: true, enabled: false} : {ok: true, enabled: params.enabled},
+  });
+  button(ENABLE_TEXT).click();
+  await flush();
+  assert.equal(calls.find((c) => c.method === RPC_SET)?.params?.enabled, true);
+  assert.deepEqual(env.navigations, ["/metre/"]);
+  assert.equal(status.textContent, "新版 Metre 已开启（实验性）");
+  assert.equal(button(ENABLE_TEXT).getAttribute("aria-pressed"), "true");
+});
+
+test("五个老模式开启成功也绝不跳到 /metre/", async () => {
+  for (const mode of LEGACY_MODES) {
+    const {button, env, calls} = await bootFlag({
+      mode,
+      responses: (method, params) => method === RPC_STATUS ? {ok: true, enabled: false} : {ok: true, enabled: params.enabled},
+    });
+    button(ENABLE_TEXT).click();
+    await flush();
+    assert.ok(calls.some((c) => c.method === RPC_SET && c.params.enabled === true), `mode=${mode}`);
+    assert.deepEqual(env.navigations, [], `mode=${mode}`);
+  }
+});
+
+for (const pathname of ["/metre/", "/metre/index.html"]) {
+  test(`一键回退从 ${pathname} 立即导航到 /，无需二次确认`, async () => {
+    const {button, calls, env, status} = await bootFlag({
+      mode: "metre", pathname,
+      responses: (method, params) => method === RPC_STATUS
+        ? {ok: true, enabled: true}
+        : {ok: true, enabled: params.enabled},
+    });
+    assert.equal(button(ENABLE_TEXT).getAttribute("aria-pressed"), "true");
+    assert.equal(button(ROLLBACK_TEXT).getAttribute("aria-pressed"), "false");
+    button(ROLLBACK_TEXT).click();
+    await flush();
+    assert.equal(calls.find((c) => c.method === RPC_SET)?.params?.enabled, false);
+    assert.deepEqual(env.navigations, ["/"]);
+    assert.equal(status.textContent, "已回退到原版 Metre 界面");
+    assert.equal(button(ROLLBACK_TEXT).getAttribute("aria-pressed"), "true");
+  });
+}
+
+test("旧版路径点击回退重申关闭状态但不重复导航", async () => {
+  const {button, env, calls} = await bootFlag({pathname: "/", responses: () => ({ok: true, enabled: false})});
+  button(ROLLBACK_TEXT).click();
+  await flush();
+  assert.equal(calls.filter((c) => c.method === RPC_SET).length, 1);
+  assert.deepEqual(env.navigations, []);
+});
+
+test("锁拒绝时保持原状态、显示错误文案、不导航", async () => {
+  const error = "Metre 已锁定，请在设置里解锁后再试";
+  const {button, calls, env, status} = await bootFlag({
+    mode: "metre", pathname: "/metre/",
+    responses: (method) => method === RPC_STATUS
+      ? {ok: true, enabled: false}
+      : {ok: false, error},
+  });
+  button(ENABLE_TEXT).click();
+  await flush();
+  assert.equal(status.textContent, error);
+  assert.equal(button(ENABLE_TEXT).getAttribute("aria-pressed"), "false");
+  assert.deepEqual(env.navigations, []);
+  button(ROLLBACK_TEXT).click();
+  await flush();
+  assert.equal(calls.filter((c) => c.method === RPC_SET).length, 2);
+  assert.equal(status.textContent, error);
+  assert.deepEqual(env.navigations, []);
+});
+
+test("set 抛错或 enabled 非预期时保持原状态，显示错误且不导航", async () => {
+  for (const responses of [
+    (method) => method === RPC_STATUS ? {ok: true, enabled: false} : Promise.reject(new Error("断线了")),
+    (method, params) => method === RPC_STATUS ? {ok: true, enabled: false} : {ok: true, enabled: !params.enabled},
+    () => ({ok: false}),
+  ]) {
+    const {button, env, status} = await bootFlag({mode: "metre", responses});
+    button(ENABLE_TEXT).click();
+    await flush();
+    assert.equal(button(ENABLE_TEXT).getAttribute("aria-pressed"), "false");
+    assert.ok(status.textContent === "操作失败，请稍后重试" || status.textContent === "断线了", status.textContent);
+    assert.deepEqual(env.navigations, []);
+  }
+});
+
+test("RPC 在飞行中时两个按钮禁用，重复点击只发一次 set", async () => {
+  let resolveSet;
+  const pending = new Promise((resolve) => { resolveSet = resolve; });
+  const {button, calls, env} = await bootFlag({
+    responses: (method) => method === RPC_STATUS ? {ok: true, enabled: false} : pending,
+  });
+  const enable = button(ENABLE_TEXT);
+  const rollback = button(ROLLBACK_TEXT);
+  enable.click();
+  enable.click();
+  rollback.click();
+  assert.equal(enable.disabled, true);
+  assert.equal(rollback.disabled, true);
+  assert.equal(calls.filter((c) => c.method === RPC_SET).length, 1);
+  resolveSet({ok: true, enabled: true});
+  await flush();
+  assert.equal(enable.disabled, false);
+  assert.equal(rollback.disabled, false);
+  assert.equal(calls.filter((c) => c.method === RPC_SET).length, 1);
+  assert.deepEqual(env.navigations, []);
+});
+
+// ---------------------------------------------------------------------------
+// 真设置页插槽 + 真后端 + 真 MetreLock 端到端
+// ---------------------------------------------------------------------------
+
+test("真实设置页插槽源码含 engines / pinkieKit / 事件派发，脚本代码卫生达标", () => {
+  assert.match(SETTINGS_JS, /pinkie-user-settings__engines/);
+  assert.match(SETTINGS_JS, /pinkieKit\s*=\s*\{\s*row\s*,\s*setPressed\s*\}/);
+  assert.match(SETTINGS_JS, /new CustomEvent\("pinkie:settings-engines",\s*\{detail:\s*\{host: enginesHost\}\}\)/);
+  assert.equal(new TextEncoder().encode(FLAG_JS).length, Buffer.byteLength(FLAG_JS, "utf8"));
+  assert.doesNotMatch(FLAG_JS, /\0/);
+  assert.ok(FLAG_JS.split("\n").length < 250);
+  for (const pattern of [/!important/i, /MutationObserver/, /\.observe\(/, /setInterval/,
+    /window\.__[A-Za-z0-9_$]*\s*=/, /globalThis\.__/, /Object\.defineProperty\(window/,
+    /window\[["'][_][_]/, /\?v=(?!@hash)/, /T3|OpenClaw|OpenMaus|Artifacts/]) {
+    assert.doesNotMatch(FLAG_JS, pattern, `注入脚本命中禁用模式 ${pattern}`);
+  }
+});
+
+test("真设置页 + 真网关 RPC + 真 MetreLock：锁定拒绝 → 解锁 → 开启落盘 → 一键回退落盘并跳转", async () => {
+  const dir = tmpDir();
+  try {
+    const lock = makeMetreLock({
+      hashRecord: {
+        configured: true, algorithm: "scrypt", N: 16384, r: 8, p: 1, keylen: 32,
+        salt: "a".repeat(32), hash: "b".repeat(64),
+      },
+      verifyPassword: async (password) => password === "integration-password",
+    });
+    assert.equal(lock.isLocked(), true);
+    const api = makeGatewayApi();
+    const {store} = registerMetreWebFlag(api, {root: dir, isLocked: () => lock.isLocked()});
+    const flagFile = path.join(dir, METRE_WEB_FLAG_FILENAME);
+
+    const env = fakeDom({mode: "metre", pathname: "/metre/"});
+    const host = makeSettingsHost(env);
+    env.win.__laolaoSidebar = {
+      gwRequest: (method, params) => invokeGateway(api.methods.get(method), params).then((result) => {
+        if (result.ok) return result.payload;
+        throw new Error(result.error?.message || "操作失败");
+      }),
+    };
+    vm.runInNewContext(FLAG_JS, {window: env.win, document: env.doc, console});
+    env.win.dispatch("pinkie:settings-engines", {detail: {host}});
+    await flush();
+    const button = (text) => host.find((node) => node.tagName === "BUTTON" && node.textContent === text);
+    const status = host.find((node) => node.dataset.pkMetreWebStatus === "1");
+    assert.equal(status.textContent, "当前为旧版界面（默认关闭）");
+
+    button(ENABLE_TEXT).click();       // 真锁拒绝，状态不变、不跳
+    await flush();
+    assert.match(status.textContent, new RegExp(LOCKED_ERROR.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.equal(store.isEnabled(), false);
+    assert.deepEqual(env.navigations, []);
+
+    assert.equal((await lock.unlock("integration-password")).ok, true);
+    assert.equal(lock.isLocked(), false);
+    button(ENABLE_TEXT).click();       // 解锁后开启，落盘、跳转
+    await flush();
+    assert.equal(store.isEnabled(), true);
+    assert.deepEqual(JSON.parse(fs.readFileSync(flagFile, "utf8")).enabled, true);
+    assert.deepEqual(env.navigations, ["/metre/"]);
+    assert.equal(status.textContent, "新版 Metre 已开启（实验性）");
+
+    env.win.location.pathname = "/metre/index.html";
+    button(ROLLBACK_TEXT).click();     // 一键回退，落盘、立即回 /
+    await flush();
+    assert.equal(store.isEnabled(), false);
+    assert.deepEqual(JSON.parse(fs.readFileSync(flagFile, "utf8")).enabled, false);
+    assert.deepEqual(env.navigations, ["/metre/", "/"]);
+    assert.equal(status.textContent, "已回退到原版 Metre 界面");
+    assert.deepEqual(listTmpFiles(dir), []);
+  } finally {
+    cleanup(dir);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 打包与清单一致性
+// ---------------------------------------------------------------------------
+
+test("head 片段、regions.json、打包清单与内核文件清单都已登记，孤岛文件已删除", () => {
+  const head = fs.readFileSync(path.join(REPO_ROOT, "ui/injections/laolao-head.fragment.html"), "utf8");
+  const engineAt = head.indexOf('<script defer src="/laolao-metre-engine.js?v=@hash"></script>');
+  const flagTag = '<script defer src="/laolao-metre-web-flag.js?v=@hash"></script>';
+  assert.ok(engineAt >= 0);
+  assert.ok(head.includes(flagTag));
+  assert.equal(head.indexOf(flagTag), engineAt + '<script defer src="/laolao-metre-engine.js?v=@hash"></script>'.length + 1);
+
+  const regions = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "ui/injections/regions.json"), "utf8"));
+  const metre = regions.regions.find((region) => region.id === "metre");
+  assert.ok(metre?.files.includes("laolao-metre-web-flag.js"));
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, "services/mode-architecture/metre-web-flag-ui.mjs")), false);
+
+  for (const file of ["services/mode-architecture/setup.py", "installer/macos/apply-theme.sh"]) {
+    assert.match(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"), /metre-web-flag\.mjs/);
+  }
+  const bundleOut = execFileSync("python3", ["-c", [
+    "import sys; sys.path.insert(0, 'tools/ui-parity'); import bundle;",
+    "files = bundle.source_files('.');",
+    "assert 'laolao-metre-web-flag.js' in files;",
+    "print(files['laolao-metre-web-flag.js'])",
+  ].join("\n")], {cwd: REPO_ROOT, encoding: "utf8"});
+  assert.match(bundleOut, /ui\/injections\/laolao-metre-web-flag\.js/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "tools/health/exceptions.d/mac-k8-3-pr5-flag-prep.json"), "utf8")).map((entry) => entry.add), [1, 1]);
 });
 
 // ---------------------------------------------------------------------------
