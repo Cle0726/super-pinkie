@@ -3,7 +3,7 @@
 ## 接力卡（最后更新：2026-12-07 23:59 UTC，Grok-Linux-k8c3 @ Linux）
 
 - 状态：自查通过（只读核验，文档）
-- 分支和 PR：`cursor/k8-3-key-parity-a9d9`
+- 分支和 PR：`cursor/k8-3-key-parity-a9d9`，PR #880
 - 已完成：
   1. 按设计 §5.3 末尾「功能键位逐项对照」拆成具体按键，对照 T3 原版与 Metre 新前台是否真调后端
 - 正在做：无
