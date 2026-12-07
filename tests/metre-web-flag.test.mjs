@@ -799,11 +799,12 @@ test("真设置页 + 真网关 RPC + 真 MetreLock：锁定拒绝 → 解锁 →
 
 test("head 片段、regions.json、打包清单与内核文件清单都已登记，孤岛文件已删除", () => {
   const head = fs.readFileSync(path.join(REPO_ROOT, "ui/injections/laolao-head.fragment.html"), "utf8");
-  const engineAt = head.indexOf('<script defer src="/laolao-metre-engine.js?v=@hash"></script>');
+  const settingsUserTag = '<script defer src="/laolao-settings-user.js?v=@hash"></script>';
+  const settingsUserAt = head.indexOf(settingsUserTag);
   const flagTag = '<script defer src="/laolao-metre-web-flag.js?v=@hash"></script>';
-  assert.ok(engineAt >= 0);
+  assert.ok(settingsUserAt >= 0);
   assert.ok(head.includes(flagTag));
-  assert.equal(head.indexOf(flagTag), engineAt + '<script defer src="/laolao-metre-engine.js?v=@hash"></script>'.length + 1);
+  assert.equal(head.indexOf(flagTag), settingsUserAt + settingsUserTag.length + 1);
 
   const regions = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "ui/injections/regions.json"), "utf8"));
   const metre = regions.regions.find((region) => region.id === "metre");
