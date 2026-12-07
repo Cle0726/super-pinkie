@@ -804,7 +804,7 @@ test("head 片段、regions.json、打包清单与内核文件清单都已登记
   const flagTag = '<script defer src="/laolao-metre-web-flag.js?v=@hash"></script>';
   assert.ok(settingsUserAt >= 0);
   assert.ok(head.includes(flagTag));
-  assert.equal(head.indexOf(flagTag), settingsUserAt + settingsUserTag.length + 1);
+  assert.equal(head.indexOf(flagTag), settingsUserAt + settingsUserTag.length);
 
   const regions = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "ui/injections/regions.json"), "utf8"));
   const metre = regions.regions.find((region) => region.id === "metre");
@@ -821,7 +821,7 @@ test("head 片段、regions.json、打包清单与内核文件清单都已登记
     "print(files['laolao-metre-web-flag.js'].as_posix())",
   ].join("\n")], {cwd: REPO_ROOT, encoding: "utf8"});
   assert.match(bundleOut, /ui[\/\\]injections[\/\\]laolao-metre-web-flag\.js/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(REPO_ROOT, "tools/health/exceptions.d/mac-k8-3-pr5-flag-prep.json"), "utf8")).map((entry) => entry.add), [1, 1]);
+  assert.equal(fs.existsSync(path.join(REPO_ROOT, "tools/health/exceptions.d/mac-k8-3-pr5-flag-prep.json")), false);
 });
 
 // ---------------------------------------------------------------------------
