@@ -86,7 +86,7 @@
 | `laolao-desk-kit` | 2 | 迁移 #71 已合 `52cabdd6f` | 无同名 lib | 否:`lib/study-desk/desk-kit.ts` 不在 live 图里；desk-chat 与 study-desk-* 共 5 个注入还读 `__pinkieDeskKit`；依赖 study-desk 宿主 |
 | `laolao-desk-reward` | 2 | 迁移 #76 已合 `9451e9fb1` | 无同名 lib | 否:`lib/study-desk-views/reward.ts` 不在 live 图里；game-battle / learning-stage / study-desk-* 还读 `__pinkieDeskReward`；依赖 study-desk 宿主 |
 | `laolao-desktop-apps` | 2 | 提及 #74 已合 `9d57601e5` | 无同名 lib | 否:只有 `desktop-apps-name.ts` + 样式在 live 图里，`desktop-apps-controller.ts` 没被 import；`laolao-metre-library.js/.css` 还引用；缺控制器接线 PR |
-| `laolao-divider` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
+| `laolao-divider` | 1 | 迁移 cle-core#702 OPEN（`37dcafaa`，`ui/src/styles/divider.css`，0 个 important） | 纯样式，`styles.css` 引入 | 否:#702 合后也不能删——夜间 `laolao-night.css` 的 `html[data-pinkie-night]:not(#_n) … !important`（1,5,1）接管聊天气泡，原生 divider 压不过，现在靠旧 divider 的 `:not(#p1):not(#p2):not(#p3)`+important 压住；**等 night 样式随 cle-core#653 迁完再撤**（协调者 12-08 08:44 定，不准用 !important 压 night） |
 | `laolao-dom-watch` | 1 | 接线 #406 已合 `73ef71f8a` | 静态引用 1 处 | 否:已接线 #406，但原生 boot 在 body 末尾的 main.ts 里跑，晚于所有 head 注入；artifacts:704、ask-user:269、biqi-notices:276、capabilities:588、chat-usage:191、cle-stage:349 等在加载时就调 `Pinkie.domWatch`，删了会静默不挂观察器。只能等这些读取方全迁完最后删 |
 | `laolao-feedback` | 2 | 迁移 #100 已合 `0918123ae` | 无同名 lib | 否:`pages/config/feedback-panel.ts` 不在 live 图里；缺接线 PR |
 | `laolao-first-person` | 1 | 接线 #414 已合 `a642f0aad`<br>提及 #83 已合 `ff38f051c` | 无同名 lib | 是(批 2):接线 #414 `a642f0aad`（`first-person-boot.ts` 进 main.ts，挂 `__pinkieFirstPerson` 兼容桥）；无其它读取方 |
