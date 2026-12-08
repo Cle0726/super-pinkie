@@ -29,9 +29,20 @@
 |---|---|
 | 是（#875 批 1） | 2 |
 | 否（#875 已核实不能删 / 无迁移 PR / 第三方资产） | 65 |
-| 否（待核实：有迁移 PR，缺接线与读取方证据） | 150 |
+| 是（批 2，已核实迁移 + 渲染接线 + 读取方） | 7 |
+| 否（批 2 已核实：缺接线 / 有未迁移读取方，原因写在行里） | 41 |
+| 否（待核实：有迁移 PR，缺接线与读取方证据） | 102 |
 
 待核实的 150 项是下一批（#875 之后）的候选池，要先逐项核实 cle-core 渲染接线与剩余读取方，再决定进批。
+
+## 批 2 核实（总账第 1–50 个「否(待核实)」行，`laolao-artifacts` … `laolao-metre-brand`）
+
+> 基线：cle-core `gh/main` c316c72e；super-pinkie `origin/main` 5d1a269d7。`laolao-composer-shot`、`laolao-markdown-preview` 两行由 #885 核实，本批不改。
+
+- **接线**：从 `ui/src/main.ts` 与 `apps/metre-web/src/main.ts` 出发沿非测试 import（含 CSS `@import`）求可达文件；迁移代码只在测试里或不可达，算「没接线」。
+- **读取方**：在 super-pinkie（不含 tests / briefs / docs / pr-shots / health 基线）里搜旧注入发布的全局名与文件名；head 片段、`regions.json` 是删除本身要改的，不算读取方。
+- **加载顺序**：原生 `main.ts` 在 `ui/index.html` body 末尾，晚于全部 head 注入。旧读取方在加载时（模块顶层）就取的全局，原生补不上，只能等读取方先迁；只在事件 / 渲染里懒读的，原生挂上同名全局即可。
+- **是(批 2)** 的行：删除 PR 要同时删 head 片段 / `regions.json` 里的引用和只测旧注入的 tests；行内写了额外条件的（compaction-glyph、composer-tray）照做。
 
 ## 其它 PR 状态备注
 
@@ -42,15 +53,15 @@
 
 | 注入模块 | 文件数 | cle-core PR（状态 / 合并 SHA） | 静态引用 | 能否进 #875 |
 |---|---|---|---|---|
-| `laolao-artifacts` | 2 | 迁移 #81 已合 `bda4781e1` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-ask-user` | 2 | 提及 #93 已合 `72eb7769f` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-biqi-notices` | 1 | 提及 #78 已合 `bf6e2c45d` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-artifacts` | 2 | 迁移 #81 已合 `bda4781e1` | 无同名 lib | 否:cle-core 只迁了展示用纯函数 `pages/chat/artifact-display.ts`，作品面板 DOM / `pinkie:art-viewer` 查看器 / `window.PinkieArtifacts` 原生都没接；缺作品面板接线 PR |
+| `laolao-ask-user` | 2 | 提及 #93 已合 `72eb7769f` | 无同名 lib | 否:问答卡已由 #93 `72eb7769f` 接进 chat-pane，但 `laolao-native.js:150/212` 还读 `window.__laolaoAskUser.parseRecord`，原生不挂这个全局；缺 parseRecord 兼容桥（或 laolao-native 改读原生） |
+| `laolao-biqi-notices` | 1 | 提及 #78 已合 `bf6e2c45d` | 无同名 lib | 否:只有纯翻译 `biqi-notices.ts` + 样式在 live 图里，`biqi-notices-controller.ts` 没被任何入口 import；缺控制器接线 PR |
 | `laolao-body.fragment` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
-| `laolao-buddy-rig` | 1 | 迁移 #69 已合 `4ae8f5bbb` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-capabilities` | 1 | 提及 #99 已合 `6305872f2` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-buddy-rig` | 1 | 迁移 #69 已合 `4ae8f5bbb` | 无同名 lib | 否:`lib/companion/buddy-rig.ts` 不在 live 图里；`laolao-companion.js`、`laolao-game-form-stage.js` 还读 `__pinkieBuddyRig`；随 companion 接线 |
+| `laolao-capabilities` | 1 | 提及 #99 已合 `6305872f2` | 无同名 lib | 否:只有研究开关（`research-toggle*`）接进 chat-composer；`__pinkieCapabilities` 还被 `laolao-settings-user.js` 读，`__laolaoProjectFolderResult` 是 Win 桥 / Mac `LauncherWebBridge.swift` / sidebar / workbench / party / roundtable 的回调，原生都不挂；缺能力面板 + 选文件夹回调接线 |
 | `laolao-chat-usage` | 2 | 迁移 #148 已合 `fb8925f3d` | 静态引用 1 处 | 是(#875 批 1) |
-| `laolao-checkpoint` | 2 | 迁移 #81 已合 `bda4781e1` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-classic-shell` | 2 | 迁移 #144 已合 `3489fc955` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-checkpoint` | 2 | 迁移 #81 已合 `bda4781e1` | 无同名 lib | 否:只有 `checkpoint-helpers.ts` 在 live 图里，`checkpoint-controller.ts` 没被 import；缺控制器接线 PR |
+| `laolao-classic-shell` | 2 | 迁移 #144 已合 `3489fc955` | 有目录无引用 | 否:`lib/classic-shell/` 与 classic-shell / side-layout / workbench 样式都不在 live 图里；`app/windows_bridge_scripts.py` 还引用；缺接线 PR |
 | `laolao-cle-classic` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-cle-forms` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-cle-ink` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
@@ -60,63 +71,63 @@
 | `laolao-cle-space` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-cle-stage` | 2 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-cle-steps` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
-| `laolao-compaction-glyph` | 1 | 迁移 #143 已合 `383a2249f`<br>接线 #418 已合 `4db48516b` | 静态引用 1 处 | 否(待核实):未核实 cle-core 渲染接线已合;见接线 PR 状态 |
-| `laolao-companion` | 2 | 迁移 #69 已合 `4ae8f5bbb` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-composer-bang` | 2 | 迁移 #456 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-compaction-glyph` | 1 | 迁移 #143 已合 `383a2249f`<br>接线 #418 已合 `4db48516b` | 静态引用 1 处 | 是(批 2):接线 #418 `4db48516b`（boot 进 main.ts，挂 `window.__pinkieCompactionGlyph`）；唯一读取方 `laolao-context-compact.js` 在挂载时懒读，原生已挂就不会再加载旧文件。删除 PR 要同时去掉 `laolao-context-compact.js:22` 动态加载 `./laolao-compaction-glyph.js` 的回退 |
+| `laolao-companion` | 2 | 迁移 #69 已合 `4ae8f5bbb` | 有目录无引用 | 否:`lib/companion/`（controller / startup-home / buddy-rig）不在 live 图里，`rest-boot.ts` 只为它保留 `__pinkieBuddy` 契约；`laolao-power-settings.js`、`laolao-rest.js` 还读；缺接线 PR |
+| `laolao-composer-bang` | 2 | 迁移 #456 OPEN | 无同名 lib | 是(批 2):迁移 + 接线 #456 已合 `611a20b88`（`composer-bang-boot.ts` 进 main.ts，挂 `Pinkie.composerBang`）；读取方 `laolao-sidebar.js:198` 在请求里懒读，原生可接 |
 | `laolao-composer-dock` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
-| `laolao-composer-history` | 1 | 迁移 #454 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-composer-history` | 1 | 迁移 #454 OPEN | 无同名 lib | 否:cle-core main 没有对应原生代码（#454 仍 OPEN）；缺迁移 + 接线 |
 | `laolao-composer-shot` | 1 | 迁移 #455 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-composer-tray` | 2 | 迁移 #455 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-composer-tray` | 2 | 迁移 #455 OPEN | 无同名 lib | 是(批 2):迁移 + 接线已合（`composer-tray-boot.ts` 进 main.ts，随合并车 #582 `82c9d7f54`）；无运行时读取方（composer-shot / session-tools 只是注释提及）。要和 composer-shot 同批删：旧 shot 往旧工具箱补格，原生 tray 自带截图格（`lib/composer-extensions/shot.ts`） |
 | `laolao-context-compact` | 1 | 接线 #418 已合 `4db48516b`<br>提及 #23 已合 `2bc6b7931`、#56 已合 `8bb3f6700`、#437 OPEN | 无同名 lib | 否:#56 零 DOM,等 K6-3d 切换;#437 仍 OPEN |
-| `laolao-crew` | 2 | 迁移 #195 已合 `2cec9551d`<br>接线 #417 已合 `7e4bc1123`<br>提及 #101 已合 `c0550d3aa` | 静态引用 1 处 | 否(待核实):未核实 cle-core 渲染接线已合;见接线 PR 状态 |
+| `laolao-crew` | 2 | 迁移 #195 已合 `2cec9551d`<br>接线 #417 已合 `7e4bc1123`<br>提及 #101 已合 `c0550d3aa` | 静态引用 1 处 | 是(批 2):接线已合（`crew-boot.ts` 进 main.ts，挂 `window.PinkieCrew`，随合并车 #432 `ebc9e00f0`）；读取方 `laolao-session-cards.js:383/443` 懒读 |
 | `laolao-deep-think` | 1 | 提及 #34 已合 `a4bb8953b`、#436 已合 `1aff1cd0c` | 无同名 lib | 否:只接了档位标签,~1119 行行为未迁(#63) |
-| `laolao-desensitize` | 1 | 迁移 #121 已合 `27a552279`、#146 已合 `2b030aee4` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-desk-chat` | 2 | 迁移 #71 已合 `52cabdd6f` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-desk-kit` | 2 | 迁移 #71 已合 `52cabdd6f` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-desk-reward` | 2 | 迁移 #76 已合 `9451e9fb1` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-desktop-apps` | 2 | 提及 #74 已合 `9d57601e5` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-desensitize` | 1 | 迁移 #121 已合 `27a552279`、#146 已合 `2b030aee4` | 有目录无引用 | 否:只有错误文案 `friendly-error.ts` 在 live 图里，脱敏按钮 / 小浮层 `lib/desensitize/` 没被 import；缺接线 PR |
+| `laolao-desk-chat` | 2 | 迁移 #71 已合 `52cabdd6f` | 无同名 lib | 否:`lib/study-desk/desk-chat.ts` 不在 live 图里；8 个学习桌注入还读 `__pinkieDeskChat`；依赖 study-desk 宿主（Linux N10） |
+| `laolao-desk-kit` | 2 | 迁移 #71 已合 `52cabdd6f` | 无同名 lib | 否:`lib/study-desk/desk-kit.ts` 不在 live 图里；desk-chat 与 study-desk-* 共 5 个注入还读 `__pinkieDeskKit`；依赖 study-desk 宿主 |
+| `laolao-desk-reward` | 2 | 迁移 #76 已合 `9451e9fb1` | 无同名 lib | 否:`lib/study-desk-views/reward.ts` 不在 live 图里；game-battle / learning-stage / study-desk-* 还读 `__pinkieDeskReward`；依赖 study-desk 宿主 |
+| `laolao-desktop-apps` | 2 | 提及 #74 已合 `9d57601e5` | 无同名 lib | 否:只有 `desktop-apps-name.ts` + 样式在 live 图里，`desktop-apps-controller.ts` 没被 import；`laolao-metre-library.js/.css` 还引用；缺控制器接线 PR |
 | `laolao-divider` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
-| `laolao-dom-watch` | 1 | 接线 #406 已合 `73ef71f8a` | 静态引用 1 处 | 否(待核实):未核实 cle-core 渲染接线已合;见接线 PR 状态 |
-| `laolao-feedback` | 2 | 迁移 #100 已合 `0918123ae` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-first-person` | 1 | 接线 #414 已合 `a642f0aad`<br>提及 #83 已合 `ff38f051c` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;见接线 PR 状态 |
-| `laolao-game-battle` | 2 | 迁移 #77 已合 `a53412bcf`<br>提及 #139 CLOSED(未合) | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-dom-watch` | 1 | 接线 #406 已合 `73ef71f8a` | 静态引用 1 处 | 否:已接线 #406，但原生 boot 在 body 末尾的 main.ts 里跑，晚于所有 head 注入；artifacts:704、ask-user:269、biqi-notices:276、capabilities:588、chat-usage:191、cle-stage:349 等在加载时就调 `Pinkie.domWatch`，删了会静默不挂观察器。只能等这些读取方全迁完最后删 |
+| `laolao-feedback` | 2 | 迁移 #100 已合 `0918123ae` | 无同名 lib | 否:`pages/config/feedback-panel.ts` 不在 live 图里；缺接线 PR |
+| `laolao-first-person` | 1 | 接线 #414 已合 `a642f0aad`<br>提及 #83 已合 `ff38f051c` | 无同名 lib | 是(批 2):接线 #414 `a642f0aad`（`first-person-boot.ts` 进 main.ts，挂 `__pinkieFirstPerson` 兼容桥）；无其它读取方 |
+| `laolao-game-battle` | 2 | 迁移 #77 已合 `a53412bcf`<br>提及 #139 CLOSED(未合) | 无同名 lib | 否:`lib/study-game-modes/battle.ts` 不在 live 图里；`laolao-study-desk-drill.js` 还读 `__pinkieGameBattle`；依赖学习游戏宿主 |
 | `laolao-game-demo` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
-| `laolao-game-exam` | 2 | 迁移 #77 已合 `a53412bcf` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-game-form-stage` | 1 | 迁移 #87 已合 `53a8e5123` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-game-fx` | 2 | 迁移 #87 已合 `53a8e5123` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-game-hud` | 2 | 迁移 #87 已合 `53a8e5123` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-game-loadout` | 2 | 迁移 #77 已合 `a53412bcf`<br>提及 #141 CLOSED(未合) | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-game-practice` | 2 | 迁移 #77 已合 `a53412bcf` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-game-shop` | 2 | 迁移 #77 已合 `a53412bcf` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-game-sig` | 1 | 迁移 #87 已合 `53a8e5123`<br>提及 #140 CLOSED(未合) | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-game-stage` | 2 | 迁移 #87 已合 `53a8e5123` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-game-world` | 2 | 迁移 #77 已合 `a53412bcf` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-handoff-bootstrap` | 1 | 迁移 #150 已合 `593585cf3` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-game-exam` | 2 | 迁移 #77 已合 `a53412bcf` | 无同名 lib | 否:`lib/study-game-modes/exam.ts` 不在 live 图里；缺接线 PR（随学习游戏宿主） |
+| `laolao-game-form-stage` | 1 | 迁移 #87 已合 `53a8e5123` | 无同名 lib | 否:`lib/study-game/form-stage.ts` 不在 live 图里；game-battle / hud / shop 还读 `__pinkieFormStage`；依赖学习游戏宿主 |
+| `laolao-game-fx` | 2 | 迁移 #87 已合 `53a8e5123` | 无同名 lib | 否:原生 game-fx 不在 live 图里（`motion-preference-boot.ts` 只是注释提及）；game-battle / demo / exam / hud / loadout / practice 等还读 `__pinkieGameFx`；依赖学习游戏宿主 |
+| `laolao-game-hud` | 2 | 迁移 #87 已合 `53a8e5123` | 无同名 lib | 否:原生 hud 不在 live 图里；game-battle / exam / form-stage / loadout / practice 还读 `__pinkieGame`；依赖学习游戏宿主 |
+| `laolao-game-loadout` | 2 | 迁移 #77 已合 `a53412bcf`<br>提及 #141 CLOSED(未合) | 无同名 lib | 否:原生 loadout 不在 live 图里；game-battle / hud / practice / shop / stage / world 还读 `__pinkieLoadout`；依赖学习游戏宿主 |
+| `laolao-game-practice` | 2 | 迁移 #77 已合 `a53412bcf` | 无同名 lib | 否:原生 practice 不在 live 图里；`laolao-game-hud.js` 还读 `__pinkieGamePractice`；依赖学习游戏宿主 |
+| `laolao-game-shop` | 2 | 迁移 #77 已合 `a53412bcf` | 无同名 lib | 否:原生 shop 不在 live 图里；`laolao-game-loadout.js` 还引用；依赖学习游戏宿主 |
+| `laolao-game-sig` | 1 | 迁移 #87 已合 `53a8e5123`<br>提及 #140 CLOSED(未合) | 无同名 lib | 否:原生 sig 不在 live 图里；game-fx / hud 还读 `__pinkieGameSig`；依赖学习游戏宿主 |
+| `laolao-game-stage` | 2 | 迁移 #87 已合 `53a8e5123` | 无同名 lib | 否:原生 stage 不在 live 图里；game-battle / practice / shop 还读 `__pinkieGameStage`；依赖学习游戏宿主 |
+| `laolao-game-world` | 2 | 迁移 #77 已合 `a53412bcf` | 无同名 lib | 否:原生 world 不在 live 图里；缺接线 PR（随学习游戏宿主） |
+| `laolao-handoff-bootstrap` | 1 | 迁移 #150 已合 `593585cf3` | 无同名 lib | 否:#150 迁的代码不在 live 图里；`tools/assets/stamp.mjs`、`tools/ui-parity/bundle.py`、`laolao-splash.css` 还引用；缺接线 PR |
 | `laolao-head.fragment` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
-| `laolao-icons` | 2 | 迁移 #90 已合 `9bd0b81cd` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-image-viewer` | 1 | 迁移 #162 CLOSED(未合)<br>接线 #404 已合 `00c64b0eb`<br>提及 #89 已合 `745d756e8` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;见接线 PR 状态 |
+| `laolao-icons` | 2 | 迁移 #90 已合 `9bd0b81cd` | 无同名 lib | 否:原生已挂 `window.PinkieIcons`（#90，读取方都懒读），但 `laolao-icons.css` 的 `.pinkie-ic` 线条样式原生只在工具箱范围（`styles/composer-extensions.css:132`）；sidebar / session-list / session-tools / laser / link-viewer / classic-shell 的图标会丢样式；缺全局 `.pinkie-ic` 样式迁移 |
+| `laolao-image-viewer` | 1 | 迁移 #162 CLOSED(未合)<br>接线 #404 已合 `00c64b0eb`<br>提及 #89 已合 `745d756e8` | 无同名 lib | 是(批 2):接线 #404 `00c64b0eb`（`image-viewer-boot.ts` 进 main.ts，挂 `__laolaoImageViewer`，DOM id 仍是 `laolao-image-viewer`，皮肤样式照用）；读取方 material-preview:620 / metre-thumbs:30 / tool-images:164 都在点开时懒读 |
 | `laolao-immersion` | 1 | — 未找到 | 有目录无引用 | 否:cle-core 无迁移 PR |
-| `laolao-laser-pointer` | 1 | 提及 #126 已合 `6927f4fe3` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-learning-devices` | 2 | 迁移 #128 已合 `ba6720d7b` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-laser-pointer` | 1 | 提及 #126 已合 `6927f4fe3` | 无同名 lib | 否:只有 `lib/laser-settings.ts` 在 live 图里，激光笔工具本身没原生；`laolao-classic-shell.js` 还读 `__laolaoLaser`；缺迁移 + 接线 |
+| `laolao-learning-devices` | 2 | 迁移 #128 已合 `ba6720d7b` | 无同名 lib | 否:原生不在 live 图里；learning-inline / learning-practice 还读 `__pinkieLearningDevices`；依赖学习宿主 |
 | `laolao-learning-devices-engine` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-learning-explore` | 2 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-learning-inline` | 2 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-learning-library` | 2 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-learning-practice` | 2 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
-| `laolao-learning-reminder` | 2 | 提及 #171 CLOSED(未合) | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-learning-reminder` | 2 | 提及 #171 CLOSED(未合) | 无同名 lib | 否:原生不在 live 图里（#171 CLOSED）；缺迁移 + 接线 |
 | `laolao-learning-stage` | 2 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
-| `laolao-link-viewer` | 1 | 迁移 #75 已合 `292edb760` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-link-viewer` | 1 | 迁移 #75 已合 `292edb760` | 无同名 lib | 否:原生只接了点击分流 + App 浏览器桥（#75 `4713074f` 的 `link-viewer-controller.ts` 进 chat-pane）；纯网页的 iframe 预览面板（`.laolao-link-viewer__iframe`）和地球按钮（:297）没原生；缺预览面板接线 |
 | `laolao-live-voice` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-markdown-preview` | 1 | 迁移 #462 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-material-preview` | 2 | 迁移 #114 已合 `a46475567` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-memory` | 2 | 迁移 #95 已合 `d94f1ac18` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-message-actions` | 2 | 接线 #393 已合 `8f0510a94`<br>提及 #33 已合 `ddce8a85d`、#53 已合 `1038e84b7` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;见接线 PR 状态 |
-| `laolao-metre-allow` | 2 | 迁移 #199 已合 `c5913b263`<br>提及 #252 已合 `d3928d3e4` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-backdrop` | 2 | 迁移 #289 已合 `e304b7d04`<br>提及 #387 OPEN | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-backstage` | 1 | 迁移 #191 已合 `434e0b29c` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-board` | 2 | 提及 #379 OPEN、#405 已合 `ba2f9911e` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-board-data` | 1 | 迁移 #196 已合 `1e2b72e0b` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-brand` | 2 | 提及 #379 OPEN、#387 OPEN | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-material-preview` | 2 | 迁移 #114 已合 `a46475567` | 无同名 lib | 否:原生不在 live 图里（`image-viewer-boot.ts` 只是注释提及）；Mac `LauncherWebBridge.swift` 回调 `__laolaoMaterialPreviewResult` / `__laolaoMaterialPreviewToast`；缺接线 PR |
+| `laolao-memory` | 2 | 迁移 #95 已合 `d94f1ac18` | 无同名 lib | 否:原生不在 live 图里；`laolao-classic-shell.js/.css` 还引用；缺接线 PR |
+| `laolao-message-actions` | 2 | 接线 #393 已合 `8f0510a94`<br>提及 #33 已合 `ddce8a85d`、#53 已合 `1038e84b7` | 无同名 lib | 否:消息操作按钮已原生（#393 `8f0510a94`），但原生不挂 `__pinkieMessageActions`；artifacts / chat-usage / metre-backstage / metre-cite / metre-files / metre-preview / session-tools 7 个注入还读；缺兼容桥 |
+| `laolao-metre-allow` | 2 | 迁移 #199 已合 `c5913b263`<br>提及 #252 已合 `d3928d3e4` | 无同名 lib | 是(批 2):迁移 + 接线已合（`metre-allow-boot.ts` 进 main.ts，挂 `Pinkie.metreAllow`，随合并车 #582 `82c9d7f54`）；无运行时读取方（metre-lock / metre-perm 只是注释提及） |
+| `laolao-metre-backdrop` | 2 | 迁移 #289 已合 `e304b7d04`<br>提及 #387 OPEN | 有目录无引用 | 否:`lib/metre-backdrop` 不在 live 图里，apps/metre-web 只照抄了调色板；`laolao-metre-stagefx.js` 还引用；缺接线 PR |
+| `laolao-metre-backstage` | 1 | 迁移 #191 已合 `434e0b29c` | 有目录无引用 | 否:原生不在 live 图里；`laolao-metre-board.js` 还引用；缺接线 PR |
+| `laolao-metre-board` | 2 | 提及 #379 OPEN、#405 已合 `ba2f9911e` | 无同名 lib | 否:原生 `session-board-controller.ts:26` 还把「全部会话」画进这个注入提供的 `__pinkieMetreBoard` 宿主，apps/metre-web 只照抄图标；缺宿主迁移 |
+| `laolao-metre-board-data` | 1 | 迁移 #196 已合 `1e2b72e0b` | 有目录无引用 | 否:原生不在 live 图里；metre-backdrop / metre-backstage 还读 `__pinkieMetreBoardData`；缺接线 PR |
+| `laolao-metre-brand` | 2 | 提及 #379 OPEN、#387 OPEN | 有目录无引用 | 否:apps/metre-web 只照抄了 LOGO 网格；metre-backdrop / metre-board / splash 还读 `__pinkieMetreBrand`；缺兼容桥或随读取方一起迁 |
 | `laolao-metre-cat` | 2 | 迁移 #198 已合 `f08db0133` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
 | `laolao-metre-cat-frames` | 1 | 迁移 #229 已合 `47c1fd371`<br>提及 #387 OPEN | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
 | `laolao-metre-chat` | 1 | 迁移 #288 已合 `b69149639`、#457 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
