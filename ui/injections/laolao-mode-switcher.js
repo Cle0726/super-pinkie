@@ -1,5 +1,5 @@
 (() => {
-  "use strict";
+  "use strict"; if (window.Pinkie?.modeSwitcher) return;
   const motion = window.PinkieMotion;
   const asset = (p) => (window.__pinkieAsset ? window.__pinkieAsset(p) : p);
   const storageKey = "laolao:active-mode";
