@@ -94,6 +94,41 @@ const transitionsSettled = (page) => page.waitForFunction(
   null, {timeout: 5000},
 );
 
+// 反例用：在页面里删掉高对比规则，返回删了几条。规则可能在注入的 laolao-metre-contrast.css 里，也可能已经搬进 cle-core 自带的 metre-contrast.css（cle-core#554），两边同时在时都要删。
+// 两边的规则都带 :not(#_m1):not(#_m2):not(#_m3)，但 laolao-metre-skin.css 也用 :not(#_m1)…:not(#_m5)（含 #_m3），别的表里不能按 #_m3 认，只认高对比这 6 条自己的指纹：
+// 顶层 2 条普通夜间规则（Metre + 夜间选择器，且同时设 --sb-ink 和 --sb-ink-active，或同时选中侧栏日期 / 时间 / 分组标题 / 计数这四类），
+// 加上 @media (prefers-contrast: more) 里的 Metre 规则。辅助函数都写在函数体里：它直接交给 page.evaluate 序列化，不能引用外层变量。
+function dropContrastRules() {
+  const isMetreSel = (sel) => /data-laolao-mode=["']?metre["']?/.test(sel);
+  const isDarkSel = (sel) => /data-theme=["']?dark["']?/.test(sel);
+  const isOrdinaryNightContrastRule = (r) => {
+    if (!(r instanceof CSSStyleRule)) return false;
+    const sel = r.selectorText || '';
+    if (!isMetreSel(sel) || !isDarkSel(sel)) return false;
+    if (r.style.getPropertyValue('--sb-ink').trim() && r.style.getPropertyValue('--sb-ink-active').trim()) return true;
+    return sel.includes('.pinkie-session-date') && sel.includes('.pinkie-session-time')
+      && sel.includes('.laolao-group__label') && sel.includes('.laolao-group__count');
+  };
+  let n = 0;
+  const prune = (parent) => {
+    const list = parent.cssRules;
+    for (let j = list.length - 1; j >= 0; j--) {
+      const child = list[j];
+      if (child instanceof CSSStyleRule && isMetreSel(child.selectorText || '')) { parent.deleteRule(j); n++; } else if (child.cssRules) prune(child);
+    }
+  };
+  for (const sh of document.styleSheets) {
+    let rules;
+    try { rules = sh.cssRules; } catch { continue; }   // 跨域表读不了，跳过
+    if (/laolao-metre-contrast\.css/.test(sh.href || '')) { for (let i = rules.length - 1; i >= 0; i--) { sh.deleteRule(i); n++; } continue; }
+    for (let i = rules.length - 1; i >= 0; i--) {
+      const r = rules[i];
+      if (isOrdinaryNightContrastRule(r)) { sh.deleteRule(i); n++; } else if (r instanceof CSSMediaRule && /prefers-contrast\s*:\s*more/i.test(r.media?.mediaText || '')) prune(r);
+    }
+  }
+  return n;
+}
+
 test('X4 real page: with prefers-contrast: more, Metre muted small text in sidebar and status band reaches 4.5:1 day and night; normal look unchanged', async (t) => {
   let installed; let server; let browser;
   t.after(async () => { await browser?.close(); await server?.close(); installed?.cleanup(); });
@@ -162,16 +197,9 @@ test('X4 real page: with prefers-contrast: more, Metre muted small text in sideb
       assert.deepEqual(unselectedLow((await page.evaluate(readContrast)).titles), [], `${theme}: 撤掉反例后没选中的标题没回到 4.5:1`);
 
       if (theme === 'night') {
-        // 反例：删掉 laolao-metre-contrast.css 的规则，夜间没选中的会话标题必须掉回 4.5 以下（就是协调者看到的那几行）
-        const removed = await page.evaluate(() => {
-          let n = 0;
-          for (const sh of document.styleSheets) {
-            if (!/laolao-metre-contrast\.css/.test(sh.href || '')) continue;
-            for (let i = sh.cssRules.length - 1; i >= 0; i--) { sh.deleteRule(i); n++; }
-          }
-          return n;
-        });
-        assert.ok(removed >= 1, '页面上没有 laolao-metre-contrast.css');
+        // 反例：删掉高对比规则（注入的 laolao-metre-contrast.css 和 / 或 cle-core 自带的那份），夜间没选中的会话标题必须掉回 4.5 以下（就是协调者看到的那几行）
+        const removed = await page.evaluate(dropContrastRules);
+        assert.ok(removed >= 1, '页面上既没有 laolao-metre-contrast.css，也没有 cle-core 自带的高对比规则（夜间两条按 --sb-ink + --sb-ink-active / 侧栏四类透明度认，外加 prefers-contrast: more 里的 Metre 规则）');
         await transitionsSettled(page);
         const bad = await page.evaluate(readContrast);
         console.log(`ℹ night more without contrast css, titles: ${fmt(bad.titles)}`);
@@ -182,16 +210,9 @@ test('X4 real page: with prefers-contrast: more, Metre muted small text in sideb
       }
 
       if (theme === 'day') {
-        // 反例：删掉 laolao-metre-contrast.css 的规则，日间弱化色小字必须掉回 4.5 以下
-        const removed = await page.evaluate(() => {
-          let n = 0;
-          for (const sh of document.styleSheets) {
-            if (!/laolao-metre-contrast\.css/.test(sh.href || '')) continue;
-            for (let i = sh.cssRules.length - 1; i >= 0; i--) { sh.deleteRule(i); n++; }
-          }
-          return n;
-        });
-        assert.ok(removed >= 1, '页面上没有 laolao-metre-contrast.css');
+        // 反例：删掉高对比规则（注入的 laolao-metre-contrast.css 和 / 或 cle-core 自带的那份），日间弱化色小字必须掉回 4.5 以下
+        const removed = await page.evaluate(dropContrastRules);
+        assert.ok(removed >= 1, '页面上既没有 laolao-metre-contrast.css，也没有 cle-core 自带的高对比规则（夜间两条按 --sb-ink + --sb-ink-active / 侧栏四类透明度认，外加 prefers-contrast: more 里的 Metre 规则）');
         await transitionsSettled(page);   // Metre 皮肤给字色有 160ms 过渡，删规则后马上读会读到过渡中的颜色、一个都对不上弱化色
         const bad = await page.evaluate(readContrast);
         const seen = await page.evaluate(() => [...document.querySelectorAll('aside.sidebar .pinkie-session-time')].slice(0, 3).map((el) => `${getComputedStyle(el).color} / transition ${getComputedStyle(el).transitionDuration}`));
