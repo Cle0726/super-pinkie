@@ -1192,7 +1192,7 @@
     return model?.name || session.model;
   }
 
-  function renderFallbackCatalog(details, browser, state) {
+  function renderFallbackCatalog(details, browser, state) { if (window.Pinkie?.modelPickerSurface) { browser?.querySelector?.(":scope > .pinkie-fallback-catalog")?.remove?.(); if (details?.dataset) delete details.dataset.pinkieFoldedCatalog; return; }
     if (!browser?.querySelector || !document.createElement) return;
     let list = browser.querySelector(":scope > .pinkie-fallback-catalog");
     if (!list) {
@@ -1692,7 +1692,7 @@
       || menu?.querySelector('.chat-controls__reasoning-range');
     const browser = menu?.querySelector(".chat-controls__model-browser") || menu?.querySelector(".chat-controls__model-browser, .chat-controls__model-options");
     if (!menu || !browser) return;
-    const fallback = ensureFallbackData(details, browser);
+    const fallback = window.Pinkie?.modelPickerSurface ? (delete details.dataset.pinkieFallback, renderFallbackCatalog(details, browser, null), null) : ensureFallbackData(details, browser);
     if (fallback) {
       fallback.surface = true;
       if (fallback.models.length) renderFallbackCatalog(details, browser, fallback);
