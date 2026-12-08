@@ -38,6 +38,7 @@ import {
   startRealUiServer,
 } from './visual/lib/real-harness.mjs';
 import {comparePng, decodePng} from './visual/lib/png-diff.mjs';
+import {ignoreBoxesFor, maskIgnoredBoxes} from './visual/lib/real-ignore-boxes.mjs';
 
 const REAL_BASELINE_ROOT = path.join(REPO_ROOT, 'tests/visual/real-baseline');
 const BASELINE_PLATFORMS = Object.freeze(['linux', 'win32']);
@@ -174,8 +175,11 @@ test('real-page visual scenes render deterministically on real Control UI and st
           assert.fail(`missing real baseline file: tests/visual/real-baseline/${PLATFORM}/${name}.png (capture written to tests/visual/diff-real/)`);
         }
         const baselineBuf = fs.readFileSync(baselinePath);
-        const diff = comparePng(captures[0].png, baselineBuf, {channelTolerance: 0});
-        summary.push({name, diffPixels: diff.diffPixels, diffPercent: Number(diff.diffPercent.toFixed(4))});
+        // 临时忽略框（只有 cle-core#578 的 long-conversation 工具行，见 real-ignore-boxes.mjs）
+        const boxes = ignoreBoxesFor(scene.id);
+        const compared = boxes.length ? maskIgnoredBoxes(captures[0].decoded, decodePng(baselineBuf), boxes) ?? captures[0].png : captures[0].png;
+        const diff = comparePng(compared, baselineBuf, {channelTolerance: 0});
+        summary.push({name, diffPixels: diff.diffPixels, diffPercent: Number(diff.diffPercent.toFixed(4)), ignoredBoxes: boxes.length});
 
         if (diff.diffPercent > MAX_DIFF_PERCENT) {
           writeActual(name, captures[0].png, diff.diffPngBuffer);
