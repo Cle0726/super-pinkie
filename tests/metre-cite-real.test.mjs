@@ -282,7 +282,9 @@ describe('真浏览器（server / browser 全文件复用一次）', () => {
           // 删规则后等 .chat-group-footer 内按键 / 时间戳的透明度过渡回去，再量是否跳位。
           await settle(page, ['.chat-group-footer'], 'counter-example 3');
           const bad = await footerState(page);
-          assert.ok(bad.left !== hovered.left || bad.ts < 0.3, `反例没生效：删掉规则后按键行仍从 x=${bad.left} 开始、时间戳透明度 ${bad.ts}`);
+          // 跳位看三样之一：最左可见键挪了、可见键变少（左边三键没了）、时间戳不见了。只看最左键不够：
+          // 页脚元信息排在按键区前面时（cle-core#593），最左可见的是元信息里的「置顶」键（:focus-within 下常显），删规则它也不动。
+          assert.ok(bad.left !== hovered.left || bad.count < hovered.count || bad.ts < 0.3, `反例没生效：删掉规则后按键行仍从 x=${bad.left} 开始、可见键 ${bad.count} 个（悬停时 ${hovered.count}）、时间戳透明度 ${bad.ts}`);
         } finally {
           await context.close();
         }
