@@ -283,7 +283,7 @@
     const art = el("img", "", entry); art.src = ART("status-done"); art.alt = ""; art.draggable = false;
     el("span", "", entry, "进阶调节");
     entry.addEventListener("click", open);
-    if (anchor) anchor.after(entry); else rail.append(entry);
+    if (window.Pinkie?.domWatch?.placeInRail) window.Pinkie.domWatch.placeInRail(rail, entry); else if (anchor) anchor.after(entry); else rail.append(entry);
   };
   window.Pinkie?.domWatch?.poll(mountRail, 1500);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mountRail, {once: true});

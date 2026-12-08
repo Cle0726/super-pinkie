@@ -26,7 +26,7 @@
     const art = document.createElement('img');art.src = assetURL;art.alt = '';art.draggable = false;
     const label = document.createElement('span');label.textContent = '派对空间';link.append(art,label);
     link.onclick = event => {const native = window.webkit?.messageHandlers?.laolaoParty;if (native) {event.preventDefault();native.postMessage({action:'open'});}};
-    rail.insertBefore(link, rail.querySelector('#pinkie-roundtable-entry, #pinkie-power-entry') || null); // 圆桌 / 进阶调节先挂上时也排在它们前面，不随加载快慢换顺序
+    if (window.Pinkie?.domWatch?.placeInRail) window.Pinkie.domWatch.placeInRail(rail, link); else rail.insertBefore(link, rail.querySelector('#pinkie-roundtable-entry, #pinkie-power-entry') || null);
   };
   // Poll instead of a subtree-wide MutationObserver: during streaming every
   // markdown chunk rebuilds the DOM, and each observer receives its own copy

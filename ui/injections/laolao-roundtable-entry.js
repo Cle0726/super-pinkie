@@ -20,7 +20,7 @@
     if(!rail){link?.remove();return;}
     if(link?.parentElement===rail)return;link?.remove();link=document.createElement('a');link.id='pinkie-roundtable-entry';link.href='http://127.0.0.1:18891/';link.title='进入灵感圆桌';link.setAttribute('aria-label','进入灵感圆桌');
     const art=document.createElement('img');art.src=assetURL;art.alt='';art.draggable=false;const label=document.createElement('span');label.textContent='灵感圆桌';link.append(art,label);
-    link.onclick=event=>{const native=window.webkit?.messageHandlers?.laolaoRoundtable;if(native){event.preventDefault();native.postMessage({action:'open'});}};const party=rail.querySelector('#pinkie-party-entry');if(party?.parentElement===rail)party.after(link);else rail.insertBefore(link,rail.querySelector('#pinkie-power-entry')||null);
+    link.onclick=event=>{const native=window.webkit?.messageHandlers?.laolaoRoundtable;if(native){event.preventDefault();native.postMessage({action:'open'});}};if(window.Pinkie?.domWatch?.placeInRail)window.Pinkie.domWatch.placeInRail(rail,link);else{const party=rail.querySelector('#pinkie-party-entry');if(party?.parentElement===rail)party.after(link);else rail.insertBefore(link,rail.querySelector('#pinkie-power-entry')||null);}
   };
   // Poll instead of a subtree-wide MutationObserver: during streaming every
   // markdown chunk rebuilds the DOM, and each observer receives its own copy
