@@ -124,7 +124,7 @@
 | `laolao-message-actions` | 2 | 接线 #393 已合 `8f0510a94`<br>提及 #33 已合 `ddce8a85d`、#53 已合 `1038e84b7` | 无同名 lib | 否:消息操作按钮已原生（#393 `8f0510a94`），但原生不挂 `__pinkieMessageActions`；artifacts / chat-usage / metre-backstage / metre-cite / metre-files / metre-preview / session-tools 7 个注入还读；缺兼容桥 |
 | `laolao-metre-allow` | 2 | 迁移 #199 已合 `c5913b263`<br>提及 #252 已合 `d3928d3e4` | 无同名 lib | 是(批 2):迁移 + 接线已合（`metre-allow-boot.ts` 进 main.ts，挂 `Pinkie.metreAllow`，随合并车 #582 `82c9d7f54`）；无运行时读取方（metre-lock / metre-perm 只是注释提及） |
 | `laolao-metre-backdrop` | 2 | 迁移 #289 已合 `e304b7d04`<br>提及 #387 OPEN | 有目录无引用 | 否:`lib/metre-backdrop` 不在 live 图里，apps/metre-web 只照抄了调色板；`laolao-metre-stagefx.js` 还引用；缺接线 PR |
-| `laolao-metre-backstage` | 1 | 迁移 #191 已合 `434e0b29c` | 有目录无引用 | 否:原生不在 live 图里；`laolao-metre-board.js` 还引用；缺接线 PR |
+| `laolao-metre-backstage` | 1 | 迁移 #191 已合 `434e0b29c`<br>接线 cle-core#543（降级接线） | 有目录无引用 | 否:降级接线，旧注入保留（cle-core#543 只接状态带，不可交互 role=status，旧注入在时原生让位；队列深度 / 引擎可用性 / 外部引擎声部 / 明细 popover / 同步 未迁，由叠 #543 的后续单迁完后再删）；`laolao-metre-board.js` 还引用 |
 | `laolao-metre-board` | 2 | 提及 #379 OPEN、#405 已合 `ba2f9911e` | 无同名 lib | 否:原生 `session-board-controller.ts:26` 还把「全部会话」画进这个注入提供的 `__pinkieMetreBoard` 宿主，apps/metre-web 只照抄图标；缺宿主迁移 |
 | `laolao-metre-board-data` | 1 | 迁移 #196 已合 `1e2b72e0b` | 有目录无引用 | 否:原生不在 live 图里；metre-backdrop / metre-backstage 还读 `__pinkieMetreBoardData`；缺接线 PR |
 | `laolao-metre-brand` | 2 | 提及 #379 OPEN、#387 OPEN | 有目录无引用 | 否:apps/metre-web 只照抄了 LOGO 网格；metre-backdrop / metre-board / splash 还读 `__pinkieMetreBrand`；缺兼容桥或随读取方一起迁 |
