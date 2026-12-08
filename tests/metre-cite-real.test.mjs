@@ -267,18 +267,31 @@ describe('真浏览器（server / browser 全文件复用一次）', () => {
           await settle(page, ['.chat-group-footer'], 'before counter-example 3');
 
           // 反例 3：删掉念时保持按键行的规则，鼠标移开后必须跳位（左边三键 / 时间戳消失）
-          const removed = await page.evaluate(() => {
-            let n = 0;
-            for (const sh of document.styleSheets) {
-              if (!/laolao-metre-cite\.css/.test(sh.href || '')) continue;
-              for (let i = sh.cssRules.length - 1; i >= 0; i--) {
-                const s = sh.cssRules[i].selectorText || '';
-                if (s.includes(':has(.pk-mread[aria-pressed="true"])')) { sh.deleteRule(i); n++; }
+          // 这三条规则可能同时在碧琪注入的 laolao-metre-cite.css 和 cle-core 自带样式（cle-core#510 迁入 ui/src/styles/metre-cite.css）里，
+          // 只删一边另一边仍生效（train #625 反例没生效），所以在所有读得到的样式表里删（含分组规则，倒序），按样式表计数：每份都应正好 3 条。
+          const perSheet = await page.evaluate(() => {
+            const SEL = ':has(.pk-mread[aria-pressed="true"])';
+            const strip = (owner, rules) => {
+              let n = 0;
+              for (let i = rules.length - 1; i >= 0; i--) {
+                const r = rules[i];
+                if ((r.selectorText || '').includes(SEL)) { owner.deleteRule(i); n++; }
+                else if (r.cssRules) n += strip(r, r.cssRules);
               }
+              return n;
+            };
+            const counts = [];
+            for (const sh of document.styleSheets) {
+              let rules;
+              try { rules = sh.cssRules; } catch { continue; }
+              if (!rules) continue;
+              const n = strip(sh, rules);
+              if (n) counts.push(n);
             }
-            return n;
+            return counts;
           });
-          assert.equal(removed, 3, '没找到念时保持按键行的三条规则');
+          assert.ok(perSheet.length >= 1, '没找到念时保持按键行的规则');
+          assert.deepEqual(perSheet, perSheet.map(() => 3), `念时保持按键行的规则每份样式表应正好 3 条，实际 ${JSON.stringify(perSheet)}`);
           // 删规则后等 .chat-group-footer 内按键 / 时间戳的透明度过渡回去，再量是否跳位。
           await settle(page, ['.chat-group-footer'], 'counter-example 3');
           const bad = await footerState(page);
