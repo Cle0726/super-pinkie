@@ -1472,8 +1472,7 @@
     // Change text nodes in place; Lit keeps its binding markers and can update again.
     for (const node of nameNode?.childNodes || []) if (node.nodeType === 3) node.data = window.Pinkie?.modelNameUtil?.normalizeLabel(repairModelName(node.data), keepDate) || repairModelName(node.data);
   }
-  function syncCatalogSurface(details, menu, browser) {
-    if (window.Pinkie?.modelPickerSurface) return;
+  function syncCatalogSurface(details, menu, browser) { if (window.Pinkie?.modelPickerSurface) return;
     if (!menu?.querySelectorAll || !browser?.querySelectorAll || !document.createElement) return;
     menu.dataset.pinkiePickerSurface = "1";
     const rows = modelSurfaceRows(menu);
@@ -1620,14 +1619,12 @@
     }
   }
 
-  document.addEventListener("input", (event) => {
-    if (window.Pinkie?.modelPickerSurface) return;
+  document.addEventListener("input", (event) => { if (window.Pinkie?.modelPickerSurface) return;
     if (!event.target.matches?.(".chat-controls__model-search")) return;
     const details = event.target.closest("details.chat-controls__model, details.chat-controls__model-picker");
     if (details) schedule(details);
   });
-  document.addEventListener("click", (event) => {
-    if (window.Pinkie?.modelPickerSurface) return;
+  document.addEventListener("click", (event) => { if (window.Pinkie?.modelPickerSurface) return;
     const tab = event.target.closest?.("[data-pinkie-model-filter]");
     if (tab) {
       const details = tab.closest("details.chat-controls__model, details.chat-controls__model-picker");
@@ -1651,12 +1648,10 @@
       }, 0);
     }
   }, true);
-  document.addEventListener("pointerdown", (event) => {
-    if (window.Pinkie?.modelPickerSurface) return;
+  document.addEventListener("pointerdown", (event) => { if (window.Pinkie?.modelPickerSurface) return;
     event.target.closest?.("[data-pinkie-picker-surface]")?.removeAttribute("data-pinkie-keyboard");
   }, true);
-  document.addEventListener("keydown", (event) => {
-    if (window.Pinkie?.modelPickerSurface) return;
+  document.addEventListener("keydown", (event) => { if (window.Pinkie?.modelPickerSurface) return;
     const menu = event.target.closest?.("[data-pinkie-picker-surface]");
     if (!menu || event.isComposing || event.keyCode === 229) return;
     const tab = event.target.closest?.("[data-pinkie-model-filter]");
