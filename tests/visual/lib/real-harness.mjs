@@ -1237,7 +1237,17 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed / 4294967296;
     };
-    window.__laolaoStartupHomeRandom = Math.random;
+    // The greeting gets its own stream. Sharing Math.random made its line depend on how many
+    // other scripts drew first, which a busy runner reorders (home-thinking-day 1.5% under
+    // load). Its first draw is the shared stream's 5th, the smallest offset at which all five
+    // modes keep the line in their committed baselines at the frozen 19:58 (evening) clock
+    // (tests/startup-home-greeting-seed-real.test.mjs).
+    let homeSeed = 0x51505150;
+    for (let i = 0; i < 4; i += 1) homeSeed = (homeSeed * 1664525 + 1013904223) >>> 0;
+    window.__laolaoStartupHomeRandom = () => {
+      homeSeed = (homeSeed * 1664525 + 1013904223) >>> 0;
+      return homeSeed / 4294967296;
+    };
 
     localStorage.clear();
     sessionStorage.clear();
