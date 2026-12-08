@@ -1239,13 +1239,9 @@ test('native entry keeps the one address its chunks import, for both URL forms',
   const source=read('tools/ui-parity/bundle.py');
   assert.match(source,/CHAT_IMPORT/);
   assert.match(source,/parse_qsl/);
-  // cle-core#512: the entry <script src> carries no query (a module URL is its identity),
-  // and the packaging check rejects an entry loaded under two addresses. Executable coverage
-  // for both URL forms and repeated installation is in tests/ui_parity_test.py.
-  assert.match(source,/def check_single_entry/);
+  assert.match(source,/def check_single_entry/); // cle-core#512: bare entry URL; coverage in ui_parity_test.py
   const parity=read('tests/ui_parity_test.py');
-  assert.match(parity,/test_native_entry_keeps_the_bare_address_its_chunks_import/);
-  assert.match(parity,/test_check_rejects_an_entry_loaded_under_two_addresses/);
+  for (const re of [/keeps_the_bare_address_its_chunks_import/,/rejects_an_entry_loaded_under_two_addresses/]) assert.match(parity,re);
 });
 
 test('patched hashed UI chunks replace stale service-worker cache exactly once',()=>{
