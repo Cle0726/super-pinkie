@@ -1,8 +1,6 @@
 (() => {
   "use strict";
-  // cle-core 原生题台（learning-stage-boot.ts）已发布 Pinkie.learning.notes：旧全局指向同一个对象给学习台读，本文件让位。
   if (window.Pinkie?.learning?.notes) { window.__pinkieLearningNotes = window.Pinkie.learning.notes; return; }
-
   const START_MARKER = "[[CLEKK_LEARNING_START_V1]]";
   const ANSWER_MARKER = "[[CLEKK_LEARNING_ANSWER_V1]]";
   const NEXT_MARKER = "[[CLEKK_LEARNING_NEXT_V1]]";
