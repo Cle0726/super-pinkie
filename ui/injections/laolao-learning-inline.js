@@ -2,6 +2,21 @@
   'use strict';
   if (window.__pinkieLearningInline) return;
   const SLOT = '[data-pinkie-learning-slot]';
+  // plot-formula:start — 1x² → x², + -1x → − x, zero terms dropped (cle-core#568).
+  const plotTerms = terms => terms.reduce((out, [coef, unit]) => {
+    const mag = Number(Math.abs(coef).toPrecision(4)).toString();
+    if (mag === '0') return out;
+    const body = unit && mag === '1' ? unit : mag + unit;
+    return out ? `${out} ${coef < 0 ? '−' : '+'} ${body}` : (coef < 0 ? '−' : '') + body;
+  }, '') || '0';
+  const plotFormula = (family, {a = 1, b = 0, c = 0}) => {
+    if (family === 'linear') return `f(x) = ${plotTerms([[a, 'x'], [b, '']])}`;
+    if (family !== 'sine') return `f(x) = ${plotTerms([[a, 'x²'], [b, 'x'], [c, '']])}`;
+    const mag = Number(Math.abs(a).toPrecision(4)).toString();
+    if (mag === '0') return 'f(x) = 0';
+    return `f(x) = ${a < 0 ? '−' : ''}${mag === '1' ? '' : mag + ' '}sin(${plotTerms([[b, 'x'], [c, '']])})`;
+  };
+  // plot-formula:end
   const practiceKinds=['c_program','memory_lab','circuit_lab','network_lab','math_check','english_reading','english_writing','mock_exam','review_queue'];
   const deviceKinds=['device_lab','illustrated_guide'];
   const exploreKinds = ['concept_lab', 'logic_lab', 'timing_lab', 'sequence_lab'];
@@ -732,8 +747,7 @@
         const {definition, state} = this.data.visual, {a = 1, b = 0, c = 0} = state.values;
         const pretty = value => Number(value.toPrecision(4)).toString();
         const compute = x => definition.family === 'linear' ? a * x + b : definition.family === 'sine' ? a * Math.sin(b * x + c) : a * x * x + b * x + c;
-        formula.textContent = definition.family === 'linear' ? `f(x) = ${pretty(a)}x + ${pretty(b)}`
-          : definition.family === 'sine' ? `f(x) = ${pretty(a)} sin(${pretty(b)}x + ${pretty(c)})` : `f(x) = ${pretty(a)}x² + ${pretty(b)}x + ${pretty(c)}`;
+        formula.textContent = plotFormula(definition.family, {a, b, c});
         for (const [key, elements] of inputNodes) { elements.input.value = state.values[key]; elements.value.textContent = pretty(state.values[key]); }
         const width = Math.max(240, Math.floor(plot.clientWidth || 480)), height = 232;
         const left = 54, right = width - 16, top = 24, bottom = height - 34;
