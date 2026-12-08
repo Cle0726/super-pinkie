@@ -1,0 +1,105 @@
+# TEMPORARY (cle-core#578 工具步骤中文化)：真页面 long-conversation 场景第一条回复的 read 工具行
+# 由 `from desktop/windows/runtime-manifest.json` 变成只剩路径，linux / win32 的 long-conversation-day / -night
+# 真页基线过期（C7 run 48003473626：0.2271% / 0.2251%，框 x=32..765 y=184..270）。
+# 用 C7 同一份 cle-core 包（run 48003473626 的 cle-core-pack-linux，即 #578 头 e5465d9c）在干净 runner 上
+# 以更新模式重采；采完把 long-conversation 以外的 22 张还原成 main 版，再严格复核（3 次重复、<=0.1%），
+# 证明其余场景不受影响、新两张稳定。阈值和 harness 不动。采完在换基线的同一提交里删掉本文件。
+name: tmp 578 long-conversation baseline capture
+
+on:
+  push:
+    branches: [win/kx2-real-baseline-long-conversation]
+
+permissions:
+  contents: read
+
+env:
+  CLE_RUN: "48003473626"
+  CLE_ARTIFACT: cle-core-pack-linux
+
+jobs:
+  capture:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+          - os: windows-latest
+            platform: win32
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.20.0"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download cle-core#578 packed tarball (same artifact C7 used)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$CLE_RUN" -R Cle0726/cle-core -n "$CLE_ARTIFACT" -D "$RUNNER_TEMP/cle-pack"
+          tgz="$(node -e "const fs=require('fs'),p=require('path');const d=p.join(process.env.RUNNER_TEMP,'cle-pack');const f=fs.readdirSync(d).find((n)=>n.endsWith('.tgz'));if(!f)throw new Error('no tgz in '+d);console.log(p.join(d,f))")"
+          echo "tgz=$tgz"
+          echo "PINKIE_CORE=cle" >> "$GITHUB_ENV"
+          echo "PINKIE_CLE_CORE_TARBALL=$tgz" >> "$GITHUB_ENV"
+      - name: Install Playwright Chromium (linux)
+        if: matrix.platform == 'linux'
+        run: |
+          deps="$RUNNER_TEMP/pinkie-ci-deps"
+          version="$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
+          npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
+          "$deps/node_modules/.bin/playwright" install --with-deps chromium
+          echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
+      - name: Install Playwright pinned Chromium (win32)
+        if: matrix.platform == 'win32'
+        shell: pwsh
+        run: |
+          $deps = Join-Path $env:RUNNER_TEMP 'pinkie-ci-deps'
+          $version = (Get-Content 'tools/pinkie-toolbox/toolbox-manifest.json' -Raw | ConvertFrom-Json).playwrightVersion
+          npm install --prefix $deps --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to install playwright' }
+          & (Join-Path $deps 'node_modules/.bin/playwright.cmd') install chromium-headless-shell
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to install Chromium' }
+          "NODE_PATH=$(Join-Path $deps 'node_modules')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Capture real baselines in update mode (3x repeat, 0 px jitter required)
+        env:
+          PYTHONUTF8: "1"
+        run: |
+          set +e
+          env -u CI -u GITHUB_ACTIONS PINKIE_VISUAL_UPDATE=1 PINKIE_VISUAL_REPEAT=3 PINKIE_VISUAL_REPORT=1 \
+            node --test --test-reporter=tap tests/visual-real-baseline.test.mjs 2>&1 | tee "$RUNNER_TEMP/capture.tap"
+          echo "capture exit=${PIPESTATUS[0]}"
+          echo '--- changed by update mode'
+          git status --short -- "tests/visual/real-baseline/${{ matrix.platform }}"
+      - name: Keep only long-conversation, restore the other 22 to main
+        run: |
+          dir="tests/visual/real-baseline/${{ matrix.platform }}"
+          git ls-files "$dir" | grep -v '/long-conversation-' | xargs git checkout --
+          echo '--- remaining changes (expect only long-conversation-day/-night)'
+          git status --short -- "$dir"
+          sha256sum "$dir"/long-conversation-*.png
+      - name: Strict re-check in a fresh process (3x repeat, <=0.1%)
+        env:
+          PYTHONUTF8: "1"
+          PINKIE_VISUAL_REPEAT: "3"
+          PINKIE_VISUAL_REPORT: "1"
+        run: |
+          rm -rf tests/visual/diff-real
+          node --test --test-reporter=tap tests/visual-real-baseline.test.mjs 2>&1 | tee "$RUNNER_TEMP/recheck.tap"
+          echo "recheck exit=${PIPESTATUS[0]}"
+          exit "${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tmp-578-long-conversation-baseline-${{ matrix.platform }}
+          path: |
+            tests/visual/real-baseline/${{ matrix.platform }}/long-conversation-*.png
+            tests/visual/diff-real
+          if-no-files-found: warn
