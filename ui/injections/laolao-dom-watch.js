@@ -138,7 +138,7 @@
     watchTree,
     watch,
     every,
-    poll,
+    poll, placeInRail: (rail, el) => { const order = ['pinkie-night-rail-entry', 'pinkie-laser-rail-entry', 'laolao-browser-workspace-entry', 'pinkie-party-entry', 'pinkie-roundtable-entry', 'pinkie-power-entry']; return rail.insertBefore(el, [...rail.children].find((n) => order.indexOf(n.id) > order.indexOf(el.id)) || null); }, // 右栏入口固定顺序，谁先挂上都一样（各自只认自己的锚点时，先挂的会被挤到尾巴）
     stats() {
       return {
         createdObservers,
