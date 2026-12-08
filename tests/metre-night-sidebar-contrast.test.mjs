@@ -66,8 +66,20 @@ test('Metre normal night sidebar text contrast, including row states and a negat
   }
   // Removing just the ordinary-night rules must reproduce the original failure.
   // They may live in the injected laolao-metre-contrast.css, in cle-core's bundled metre-contrast.css (cle-core#554), or both;
-  // the bundled copy is recognised by #_m3, which only these contrast rules use. Top-level rules only, so the @media (prefers-contrast: more) block stays.
+  // #_m3 can't pick out the bundled copy: laolao-metre-skin.css also uses :not(#_m1)…:not(#_m5). Outside the injected sheet we match the two rules' own
+  // fingerprint instead: a Metre + dark selector that sets both --sb-ink and --sb-ink-active, or that targets all four sidebar opacity classes.
+  // Top-level rules only, so the @media (prefers-contrast: more) block stays. The helpers live inside the callback so page.evaluate serialises it whole.
   const perSheet = await page.evaluate(() => {
+    const isMetreSel = (sel) => /data-laolao-mode=["']?metre["']?/.test(sel);
+    const isDarkSel = (sel) => /data-theme=["']?dark["']?/.test(sel);
+    const isOrdinaryNightContrastRule = (r) => {
+      if (!(r instanceof CSSStyleRule)) return false;
+      const sel = r.selectorText || '';
+      if (!isMetreSel(sel) || !isDarkSel(sel)) return false;
+      if (r.style.getPropertyValue('--sb-ink').trim() && r.style.getPropertyValue('--sb-ink-active').trim()) return true;
+      return sel.includes('.pinkie-session-date') && sel.includes('.pinkie-session-time')
+        && sel.includes('.laolao-group__label') && sel.includes('.laolao-group__count');
+    };
     const counts = [];
     for (const sheet of document.styleSheets) {
       let rules;
@@ -75,8 +87,9 @@ test('Metre normal night sidebar text contrast, including row states and a negat
       const injected = /laolao-metre-contrast\.css/.test(sheet.href || '');
       let count = 0;
       for (let i = rules.length - 1; i >= 0; i--) {
-        const sel = rules[i] instanceof CSSStyleRule ? rules[i].selectorText : '';
-        if (sel.includes('data-theme="dark"') && (injected || sel.includes('#_m3'))) { sheet.deleteRule(i); count++; }
+        const r = rules[i];
+        const hit = injected ? r instanceof CSSStyleRule && isDarkSel(r.selectorText || '') : isOrdinaryNightContrastRule(r);
+        if (hit) { sheet.deleteRule(i); count++; }
       }
       if (count) counts.push(count);
     }
