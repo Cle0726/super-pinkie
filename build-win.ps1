@@ -193,9 +193,12 @@ if ($LASTEXITCODE -ne 0) { throw "Windows Control UI asset hash stamping failed"
     -SourceRuntime (Join-Path $RepoRoot "ui\runtime") `
     -PackagedAssets (Join-Path $openclawRoot "dist\control-ui\assets")
 $indexText = Get-Content -LiteralPath (Join-Path $openclawRoot "dist\control-ui\index.html") -Raw
-# The core's compiled entry keeps its own chunk names; only the stamping
-# contract (content-hashed query versions) is checked here.
-if ($indexText -notmatch '/assets/index-[^"?]+\?v=[a-f0-9]{10}') { throw "页面入口缺少带内容哈希的 assets/index-* 脚本" }
+# The core's compiled entry keeps its own chunk names. Its <script src> must be
+# the exact address the lazy chunks import it by (./index-*.js, no query), or
+# the browser runs main.ts twice (cle-core#512); bundle.py check enforces the
+# chunk side, this guards the packaged page.
+if ($indexText -notmatch '<script\b[^>]*\bsrc="/assets/index-[^"?/]+\.js"') { throw "页面入口缺少 assets/index-*.js 模块脚本" }
+if ($indexText -match '/assets/index-[^"?/]+\.js\?') { throw "页面入口 assets/index-*.js 带了查询串，懒加载分块会再载一份入口" }
 if ($indexText -notlike '*laolao-night.js?v=*') { throw "页面入口缺少 laolao-night.js?v=" }
 $modeIndex = Join-Path $serviceStage "mode-architecture\index.mjs"
 $modeText = Get-Content -LiteralPath $modeIndex -Raw
