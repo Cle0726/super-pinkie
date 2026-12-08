@@ -83,6 +83,8 @@ html:not([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"], [da
   font-weight: 740;
 }
 #laolao-user-settings .pinkie-user-settings__card-hint { margin: 4px 0 9px 27px; }
+/* Metre 不要解释性灰字：静态说明打了 __desc，只在 Metre 下藏；状态 / 计数 / 报错的 __hint 不打标。 */
+html[data-laolao-mode="metre"] #laolao-user-settings .pinkie-user-settings__desc { display: none; }
 #laolao-user-settings .pinkie-user-settings__row {
   display: grid;
   grid-template-columns: minmax(140px, .34fr) minmax(0, 1fr);

@@ -274,7 +274,7 @@
     const item = element("div", "pinkie-user-settings__row", parent);
     const copy = element("div", "pinkie-user-settings__row-copy", item);
     element("span", "pinkie-user-settings__row-title", copy, title);
-    if (hint) element("span", "pinkie-user-settings__hint", copy, hint);
+    if (hint) element("span", "pinkie-user-settings__hint pinkie-user-settings__desc", copy, hint);
     const control = element("div", "pinkie-user-settings__row-control", item);
     return {item, copy, control};
   };
@@ -288,7 +288,7 @@
     const header = element("header", "pinkie-user-settings__card-header", section);
     element("span", "pinkie-user-settings__icon", header, icon).setAttribute("aria-hidden", "true");
     element("h3", "pinkie-user-settings__card-title", header, title);
-    if (hint) element("p", "pinkie-user-settings__card-hint", section, hint);
+    if (hint) element("p", "pinkie-user-settings__card-hint pinkie-user-settings__desc", section, hint);
     return section;
   };
 
@@ -438,7 +438,7 @@
     const scroll = element("main", "pinkie-user-settings__scroll", state.root);
     const intro = element("div", "pinkie-user-settings__intro", scroll);
     element("h2", "pinkie-user-settings__title", intro, "碧琪的常用设置");
-    element("p", "pinkie-user-settings__intro-copy", intro, "把常用的几件事调成顺手的样子。修改后会自动保存。");
+    element("p", "pinkie-user-settings__intro-copy pinkie-user-settings__desc", intro, "把常用的几件事调成顺手的样子。修改后会自动保存。");
 
     const modeCard = card(scroll, "🌈", "碧琪", "选择新建聊天时先进入的模式。" );
     const modeRow = row(modeCard, "默认模式", "会影响之后新建的聊天。" );
@@ -499,7 +499,7 @@
     state.customPreset = element("p", "pinkie-user-settings__custom", permissionCard,
       "当前配置：自定义（在高级设置中修改）");
     state.customPreset.hidden = true;
-    element("p", "pinkie-user-settings__soft-note", permissionCard,
+    element("p", "pinkie-user-settings__soft-note pinkie-user-settings__desc", permissionCard,
       "权限修改会按现有设置流程应用；如网关提示需要重启，重启后生效。" );
     makeStatus(permissionCard, "permissions");
 
@@ -591,7 +591,7 @@
     const gameFxHost = element("div", "pinkie-user-settings__gamefx", appearanceCard);
     const mountGameFx = () => window.__pinkieGameFx?.buildSettings?.(gameFxHost, {row, setPressed});
     if (!mountGameFx()) window.addEventListener("pinkie:gamefx-ready", mountGameFx, {once: true});
-    element("p", "pinkie-user-settings__soft-note", appearanceCard, "语音输入和朗读可在聊天输入区使用；目前没有单独的开关。");
+    element("p", "pinkie-user-settings__soft-note pinkie-user-settings__desc", appearanceCard, "语音输入和朗读可在聊天输入区使用；目前没有单独的开关。");
     makeStatus(appearanceCard, "appearance");
 
     const connectionCard = card(scroll, "📱", "连接", "管理手机配对和已连接的应用。" );

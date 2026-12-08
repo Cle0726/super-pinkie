@@ -228,7 +228,7 @@
     icon.setAttribute('aria-hidden', 'true');
     node('h3', `${S}card-title`, '帮碧琪变好', header);
 
-    state.hint = node('p', `${S}card-hint`, '读取中…', card);
+    state.hint = node('p', `${S}card-hint ${S}desc`, '读取中…', card);
 
     const toggleRow = node('div', `${S}row`, null, card);
     const toggleCopy = node('div', `${S}row-copy`, null, toggleRow);

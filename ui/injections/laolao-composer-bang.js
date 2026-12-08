@@ -161,7 +161,7 @@
     head.append(icon, el('h3', S + 'card-title', '聊天里用 ! 直接跑命令'));
     const row = el('div', S + 'row');
     const copy = el('div', S + 'row-copy');
-    copy.append(el('span', S + 'row-title', '打开'), el('span', S + 'hint', DESC));
+    copy.append(el('span', S + 'row-title', '打开'), el('span', S + 'hint ' + S + 'desc', DESC));
     const control = el('div', S + 'row-control');
     const sw = el('button', S + 'switch');
     sw.type = 'button';
