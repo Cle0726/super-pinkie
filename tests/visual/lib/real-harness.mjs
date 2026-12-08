@@ -19,6 +19,7 @@ import {playwright} from '../../../tools/study-desk/harness.mjs';
 import {FROZEN_TIME_MS, THEMES, VIEWPORT, VISUAL_SCENES} from './harness.mjs';
 import {ensureCleCoreControlUi, resolveCleCoreTarball} from './cle-core-source.mjs';
 import {noteRequestFailure} from './socket-diag.mjs';
+import {installStartupHomeRandom} from './startup-home-random.mjs';
 
 export {FROZEN_TIME_MS, THEMES, VIEWPORT, VISUAL_SCENES};
 export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -1211,6 +1212,7 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
   // (Pinkie injects ~200 tags), so later chunks such as chat-page-*.js can be dropped and
   // assertRealPageLoaded() below would misjudge them as "not loaded". Only the buffer size is
   // raised here; what the check looks for is unchanged.
+  await context.addInitScript(installStartupHomeRandom);
   await context.addInitScript(() => {
     if (typeof performance !== 'undefined' && typeof performance.setResourceTimingBufferSize === 'function') {
       performance.setResourceTimingBufferSize(2000);
@@ -1236,17 +1238,6 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
     Math.random = () => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed / 4294967296;
-    };
-    // The greeting gets its own stream. Sharing Math.random made its line depend on how many
-    // other scripts drew first, which a busy runner reorders (home-thinking-day 1.5% under
-    // load). Its first draw is the shared stream's 5th, the smallest offset at which all five
-    // modes keep the line in their committed baselines at the frozen 19:58 (evening) clock
-    // (tests/startup-home-greeting-seed-real.test.mjs).
-    let homeSeed = 0x51505150;
-    for (let i = 0; i < 4; i += 1) homeSeed = (homeSeed * 1664525 + 1013904223) >>> 0;
-    window.__laolaoStartupHomeRandom = () => {
-      homeSeed = (homeSeed * 1664525 + 1013904223) >>> 0;
-      return homeSeed / 4294967296;
     };
 
     localStorage.clear();
