@@ -22,8 +22,10 @@ function el(tag = 'div') {
   };
 }
 
-function page({orderDataFirst = true, mode = 'chat', running = 2, native = {}} = {}) {
+function page({orderDataFirst = true, mode = 'chat', running = 2, native = {}, nativePill = false} = {}) {
   const created = [];
+  // cle-core 原生看板的胶囊（session-board-controller.ts 带 data-native）在不在页面上。
+  let nativeOn = nativePill;
   class FakeElement { constructor(selector = '[data-sb-fold]', key = '') { this.selector = selector; this.dataset = {sbKey: key}; } closest(sel) { return sel === this.selector ? this : null; } }
   const box = (id) => (native[id] ? {getBoundingClientRect: () => native[id]} : null);
   let clock = Date.UTC(2026, 10, 26, 12, 0, 0);
@@ -51,7 +53,7 @@ function page({orderDataFirst = true, mode = 'chat', running = 2, native = {}} =
     documentElement: {getAttribute: (k) => (k === 'data-laolao-mode' ? mode : null)},
     body: el('body'),
     addEventListener() {}, createElement: (tag) => { const node = el(tag); created.push(node); return node; }, getElementById: box,
-    querySelector: (sel) => (sel === 'aside.sidebar .laolao-session-controls' ? controls : sel === '.topbar' ? box('topbar') : null),
+    querySelector: (sel) => (sel === 'aside.sidebar .laolao-session-controls' ? controls : sel === '.topbar' ? box('topbar') : sel === '.pk-sb-pill[data-native]' ? (nativeOn ? el('button') : null) : null),
   };
   class FakeDate extends Date { static now() { return clock; } }
   const ctx = vm.createContext({
@@ -64,6 +66,7 @@ function page({orderDataFirst = true, mode = 'chat', running = 2, native = {}} =
     window, calls, opened, filled, controls, tick, created, FakeElement,
     pill: () => (controls.prev?.className === 'pk-sb-pill' ? controls.prev : null),
     advance: (ms) => { clock += ms; },
+    setNative: (on) => { nativeOn = on; },
     fire: (type) => window.dispatchEvent(new Event(type)),
     lists: () => calls.filter((c) => c.method === 'sessions.list').length,
   };
@@ -195,4 +198,38 @@ test('Metre list does not offer unfold when there are at most 12 active sessions
   p.window.__pinkieMetreBoard.isOpen = true;
   p.fire('pinkie:metre-board-open'); await p.tick();
   assert.doesNotMatch(p.filled.at(-1).node.innerHTML, /data-sb-fold/);
+});
+
+// cle-core#731：main 上 cle-core 原生看板和本注入各画一颗「在跑 N」。原生胶囊带 data-native，本注入见到它就全部让位。
+test('原生看板在：不画胶囊、不读数字、不开面板、不填 Metre「全部会话」', async () => {
+  const p = page({running: 2, nativePill: true});
+  await p.tick();
+  p.fire('laolao:sessions-changed'); await p.tick();
+  assert.equal(p.pill(), null, '侧栏只剩原生那颗');
+  assert.equal(p.lists(), 0, '不在原生背后重复读');
+  assert.equal(p.window.Pinkie.sessionBoardUi.open(), false);
+  assert.equal(p.created.filter((n) => n.className === 'pk-sb-panel').length, 0);
+
+  const m = page({mode: 'metre', running: 3, nativePill: true});
+  m.window.__pinkieMetreBoard.isOpen = true;
+  m.fire('pinkie:metre-board-open'); await m.tick();
+  assert.equal(m.filled.length, 0, '「全部会话」由原生填');
+  assert.equal(m.lists(), 0);
+  assert.equal(m.pill(), null);
+});
+
+test('原生看板晚到：下一次画就撤掉自己的胶囊，开着的面板收起', async () => {
+  const p = page({running: 2});
+  p.fire('laolao:sessions-changed'); await p.tick();
+  assert.equal(p.pill().textContent, '在跑 2');
+  assert.equal(p.window.Pinkie.sessionBoardUi.open(), true);
+  assert.equal(p.window.Pinkie.sessionBoardUi.isOpen, true);
+  p.setNative(true);
+  // 侧栏观察器（domWatch.watch）见到原生胶囊插进来会再叫 paintPill；这里用 modechange 走同一条路。
+  p.fire('laolao:modechange'); await p.tick();
+  assert.equal(p.window.Pinkie.sessionBoardUi.isOpen, false, '面板收起');
+  assert.equal(p.pill().removed, true, '自己的胶囊撤掉');
+  p.advance(6000); const before = p.lists();
+  p.fire('laolao:sessions-changed'); await p.tick();
+  assert.equal(p.lists(), before, '让位后不再读数字');
 });
