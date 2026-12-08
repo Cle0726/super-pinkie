@@ -32,7 +32,6 @@
     if (typeof request !== "function") throw new Error("还没连上碧琪，请稍等几秒再试。");
     return request(method, params, timeout);
   }
-
   const state = {card: null, list: null, wizard: null, status: null, presets: [], data: null, openCaps: new Set(), openModelParams: new Set(), capFilters: new Map(), capScrolls: new Map()};
 
   function formatTokens(n) {
@@ -42,7 +41,6 @@
     if (num >= 1000 && num % 1000 === 0) return `${num / 1000}K`;
     return num.toLocaleString("en-US");
   }
-
   function setStatus(text, tone = "") {
     if (!state.status) return;
     state.status.textContent = text || "";
