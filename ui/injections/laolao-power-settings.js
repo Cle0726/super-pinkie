@@ -8,6 +8,8 @@
  * 灵感圆桌), the 小碧琪 menu, and window.__pinkiePower.open(). */
 (() => {
   "use strict";
+  // Native cle-core power-settings-boot sets this read-only flag; step aside when it owns the page.
+  if (window.__pinkiePowerNative) return;
   if (window.__pinkiePower) return;
   const T = () => window.PinkieTuning;
   const BUDDY_PREF_KEY = "pinkie-buddy-prefs-v1";
