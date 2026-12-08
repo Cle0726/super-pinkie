@@ -219,7 +219,7 @@
 | `laolao-side-layout` | 2 | 迁移 #152 已合 `0387ac06a` | 有目录无引用 | 否:`lib/side-layout` 仍在 cle-core no-orphan 白名单(main.ts 不可达),`styles/side-layout.css` 未 @import;classic-shell.css 仍引用;待 #500 OPEN |
 | `laolao-sidebar` | 2 | 迁移 #176 已合 `c7e4c1b9a`、#182 已合 `a34cc4587`、#184 已合 `ca344e2ae`、#186 已合 `3e2c20fe8`、#187 已合 `b7d626fcd`、#188 已合 `c64438ee8`、#189 已合 `b29253e89`、#456 OPEN<br>提及 #61 已合 `8f47798b4`、#101 已合 `c0550d3aa`、#106 已合 `867845fb3`、#109 已合 `9be7c0305` | 无同名 lib | 否:#176–#189、#101 / #106 / #109 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达)(#456 / #61 是别的模块);100 KB 注入的 DOM 未迁,`__laolaoSidebar` 被 windows_bridge.py 等读;无整体接线 PR |
 | `laolao-sidebar-autohide` | 1 | 迁移 #160 已合 `eb39b852e` | 有目录无引用 | 否:`lib/sidebar-autohide` 仍在 cle-core no-orphan 白名单(main.ts 不可达);metre-board.js / sidebar-surface.css 仍引用;待 #494 OPEN |
-| `laolao-sidebar-surface` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
+| `laolao-sidebar-surface` | 1 | 迁移 cle-core#727 OPEN（`a8e87caa`，`ui/src/styles/sidebar-surface.css`，0 个 important；协调者 12-08 10:08 看图过） | 纯样式，`styles.css` 引入 | 否:#727 合后也不能删——注入里 `#laolao-session-manager` 分组行、`.laolao-session-controls` 搜索胶囊与 `.pinkie-sidebar-entry`、`.pinkie-session-search-*` 搜索弹窗、`.pinkie-connection-status` 连接状态胶囊的样式，只给旧 `laolao-session-list.js` / `laolao-sidebar.js` 建的 DOM 用，原生不画这些（#727 PARITY 记在 `injectionDomOnly`）；**等 `laolao-session-list.js`（及连接状态胶囊）原生化后才删**（协调者 12-08 10:08 定下线顺序） |
 | `laolao-skill-install` | 2 | 提及 #107 已合 `d825b863a` | 无同名 lib | 是(批 2):#107 已合 `d825b863a` 的技能安装卡片由 skills-page.ts 挂上,`styles/skill-install.css` 已 @import,注入 24 个类全在;注入不发布全局,剩余读取方只有测试与 pr-shots 注释 |
 | `laolao-splash` | 2 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-splash-fx` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
