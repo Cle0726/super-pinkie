@@ -444,3 +444,61 @@ test('laolao-model-setup UI renders per-model vision switches for managed and ex
   assert.equal(updatedSwitches[0].getAttribute('aria-checked'), 'true');
   assert.equal(updatedSwitches[1].getAttribute('aria-checked'), 'true');
 });
+
+test('K6 native ownership guard: legacy model setup is inert when __pinkieModelSetupNative is set', () => {
+  const src = fs.readFileSync(new URL('../ui/injections/laolao-model-setup.js', import.meta.url), 'utf8');
+  const gap = String.raw`(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*`;
+  const guardFirst = new RegExp(
+    String.raw`\(\s*\(\s*\)\s*=>\s*\{` + gap + String.raw`(["'])use strict\1;` + gap
+      + String.raw`if \(window\.__pinkieModelSetupNative\) return;`,
+  );
+  assert.match(src, guardFirst, 'native guard must be the first statement after "use strict" inside (() => {');
+
+  const touched = [];
+  const spy = (name, target, allowed = new Set()) => new Proxy(target, {
+    get(t, prop) {
+      if (!allowed.has(prop)) touched.push(`${name}.get:${String(prop)}`);
+      return Reflect.get(t, prop);
+    },
+    set(t, prop, value) {
+      touched.push(`${name}.set:${String(prop)}`);
+      return Reflect.set(t, prop, value);
+    },
+    has(t, prop) {
+      if (!allowed.has(prop)) touched.push(`${name}.has:${String(prop)}`);
+      return Reflect.has(t, prop);
+    },
+    defineProperty(t, prop, desc) {
+      touched.push(`${name}.defineProperty:${String(prop)}`);
+      return Reflect.defineProperty(t, prop, desc);
+    },
+    deleteProperty(t, prop) {
+      touched.push(`${name}.delete:${String(prop)}`);
+      return Reflect.deleteProperty(t, prop);
+    },
+    getOwnPropertyDescriptor(t, prop) {
+      if (!allowed.has(prop)) touched.push(`${name}.getOwnPropertyDescriptor:${String(prop)}`);
+      return Reflect.getOwnPropertyDescriptor(t, prop);
+    },
+    ownKeys(t) {
+      touched.push(`${name}.ownKeys`);
+      return Reflect.ownKeys(t);
+    },
+  });
+  const timerCalls = [];
+  const timerTrap = name => (...args) => { timerCalls.push(name); return 0; };
+  const windowProxy = spy('window', {__pinkieModelSetupNative: true}, new Set(['__pinkieModelSetupNative']));
+  const documentProxy = spy('document', {});
+
+  vm.runInNewContext(src, {
+    window: windowProxy,
+    document: documentProxy,
+    setInterval: timerTrap('setInterval'),
+    setTimeout: timerTrap('setTimeout'),
+    requestAnimationFrame: timerTrap('requestAnimationFrame'),
+    queueMicrotask: timerTrap('queueMicrotask'),
+  });
+
+  assert.deepEqual(touched, [], 'no window/document access beyond the native flag');
+  assert.deepEqual(timerCalls, [], 'no timers scheduled when native owns model setup');
+});

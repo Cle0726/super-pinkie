@@ -3,6 +3,8 @@
  * 密钥只在输入框里出现一次，发给本机网关保存；之后界面只显示末四位。 */
 (() => {
   "use strict";
+  // Native cle-core model-setup-boot sets this read-only flag; step aside when it owns the page.
+  if (window.__pinkieModelSetupNative) return;
   if (window.__pinkieModelSetup) return;
   const FOCUS_FLAG = "pinkie-model-setup-focus";
   const DISMISS_FLAG = "pinkie-model-setup-later";
