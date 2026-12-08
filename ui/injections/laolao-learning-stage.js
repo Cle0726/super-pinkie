@@ -1,5 +1,6 @@
 (() => {
   "use strict";
+  if (window.Pinkie?.learning?.notes) { window.__pinkieLearningNotes ||= window.Pinkie.learning.notes; return; } // K6: cle-core learning-stage-boot owns the stage (cle-core#624)
 
   const START_MARKER = "[[CLEKK_LEARNING_START_V1]]";
   const ANSWER_MARKER = "[[CLEKK_LEARNING_ANSWER_V1]]";
