@@ -175,3 +175,33 @@ test('launcher mounts into the sidebar footer ahead of the more button, idempote
   assert.equal(typeof handle?.setTool, 'function', 'tool switching exposed');
   assert.equal(typeof handle?.undo, 'function', 'undo exposed');
 });
+
+test('cle-core 原生已接管（window.__pinkieLaserNative）：开头就返回，不碰 document、不挂监听、不发布 __laolaoLaser', () => {
+  // 守卫固定读旧注入本身（不受 CLE_TOOLBOX_SOURCE 影响），且是 IIFE 里的第一条语句。
+  const GUARD = 'if (window.__pinkieLaserNative) return;';
+  const legacy = read('ui/injections/laolao-laser-pointer.js');
+  const head = legacy.slice(legacy.indexOf('(() => {'), legacy.indexOf(GUARD));
+  assert.deepEqual(head.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('//')), ['(() => {']);
+
+  const touched = [];
+  const record = name => new Proxy({}, {
+    get(_, key) { touched.push(`${name}.${String(key)}`); return () => {}; },
+    set(_, key) { touched.push(`${name}.${String(key)}=`); return true; },
+  });
+  const document = record('document');
+  const window = new Proxy({}, {
+    get(_, key) {
+      if (key === '__pinkieLaserNative') return true;
+      touched.push(`window.${String(key)}`);
+      return undefined;
+    },
+    set(_, key) { touched.push(`window.${String(key)}=`); return true; },
+  });
+  const timer = name => () => { touched.push(name); return 0; };
+  vm.runInNewContext(legacy, {
+    document, window, location: record('location'),
+    setInterval: timer('setInterval'), setTimeout: timer('setTimeout'),
+    requestAnimationFrame: timer('requestAnimationFrame'),
+  });
+  assert.deepEqual(touched, []);
+});
