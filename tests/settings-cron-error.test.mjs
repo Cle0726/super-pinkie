@@ -2,7 +2,7 @@
 // 在真实安装的 Control UI + 碧琪注入上，用 initScript 喂三条任务（j1 做完了 / j2 没做成 / j3 停用），
 // 碧琪（设置场景，project 模式）与 Metre（metre 模式）× 日 / 夜各量一次：
 //   j2 的 .pk-job__last[data-state="error"] 计算色等于该模式的 danger 色，对卡片底 ≥ 4.5:1；j1 的不是红。
-// 反例写在测试里：去掉 data-state、或删掉 laolao-rich.css 里那条规则，j2 就不再是 danger 色。
+// 反例写在测试里：去掉 data-state、或删掉 laolao-rich.css（及原生 rich.css 副本）里那条规则，j2 就不再是 danger 色。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -116,15 +116,25 @@ test('16 real page: failed cron job in settings uses danger red (Pinkie / Metre 
         assert.notEqual(noState.last.color, DANGER[skin][theme], `${tag}: 反例没生效：去掉 data-state 后 j2 仍是 danger 色`);
         await page.evaluate(() => { document.querySelectorAll('#pinkie-schedules .pk-job__last:not([data-state])').forEach((el) => { el.dataset.state = 'error'; }); });
 
-        // 反例 2：删掉 laolao-rich.css 里给 .pk-job__last 上色的规则，j2 必须不再是 danger 色
-        const removed = await page.evaluate(() => {
-          let n = 0;
+        // 反例 2：删掉给 .pk-job__last 上色的规则，j2 必须不再是 danger 色。规则在旧注入 laolao-rich.css 里，
+        // 原生移植（cle-core ui/src/styles/chat/rich.css，打进 Control UI 样式包）里也有同名规则，两边都要删，
+        // 否则原生那条照样把 j2 涂红、反例量不出差别。只删命中的样式规则，@media 等分组规则往里递归，不整块删。
+        const {legacy: removed, native: removedNative} = await page.evaluate(() => {
+          const out = {legacy: 0, native: 0};
+          const strip = (list, owner, key) => {
+            for (let i = list.length - 1; i >= 0; i--) {
+              const r = list[i];
+              if (r.cssRules && !r.selectorText) { strip(r.cssRules, r, key); continue; }
+              if (/pk-job__last/.test(r.selectorText || '')) { owner.deleteRule(i); out[key]++; }
+            }
+          };
           for (const sh of document.styleSheets) {
-            if (!/laolao-rich\.css/.test(sh.href || '')) continue;
-            for (let i = sh.cssRules.length - 1; i >= 0; i--) if (/pk-job__last/.test(sh.cssRules[i].cssText)) { sh.deleteRule(i); n++; }
+            let rules; try { rules = sh.cssRules; } catch { continue; }
+            strip(rules, sh, /laolao-rich\.css/.test(sh.href || '') ? 'legacy' : 'native');
           }
-          return n;
+          return out;
         });
+        console.log(`ℹ ${tag}: 反例 2 删规则 laolao-rich.css ${removed} 条、其余样式表 ${removedNative} 条`);
         assert.ok(removed >= 1, `${tag}: 页面上的 laolao-rich.css 里没找到 .pk-job__last 规则`);
         await waitLastColorSettled(page, 1); await settle(page);
         const noCss = (await page.evaluate(readJobs)).jobs[1];
