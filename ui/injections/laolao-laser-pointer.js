@@ -8,9 +8,7 @@
    idle (tldraw telestrator). Visual language: restrained — hairline strokes
    that are white-hot at the point and cool into the theme color as they age.
    Left-click the footer icon to toggle, right-click it for settings. */
-(() => {
-  // cle-core 原生 laser-pointer-boot.ts 已接管时（先立这个标记再挂）整份不跑，免得两块画布、两套键盘 / 滚轮监听。
-  if (window.__pinkieLaserNative) return;
+(() => { if (window.__pinkieLaserNative) return; // cle-core 原生 laser-pointer-boot.ts 已接管：整份不跑，免得两块画布、两套监听。
   const REDUCED = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
 
   const style = document.createElement('style');
