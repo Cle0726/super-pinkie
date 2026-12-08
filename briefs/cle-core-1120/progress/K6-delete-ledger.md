@@ -28,15 +28,15 @@
 | 判定 | 模块数 |
 |---|---|
 | 是（#875 批 1） | 2 |
-| 否（#875 已核实不能删 / 无迁移 PR / 第三方资产） | 65 |
-| 否（待核实：有迁移 PR，缺接线与读取方证据） | 150 |
+| 否（#875 已核实不能删 / 无迁移 PR / 第三方资产） | 67 |
+| 否（待核实：有迁移 PR，缺接线与读取方证据） | 148 |
 
-待核实的 150 项是下一批（#875 之后）的候选池，要先逐项核实 cle-core 渲染接线与剩余读取方，再决定进批。
+待核实的 148 项是下一批（#875 之后）的候选池，要先逐项核实 cle-core 渲染接线与剩余读取方，再决定进批。
 
 ## 其它 PR 状态备注
 
 - #171、#174、#200、#201、#221 在 cle-core 为 CLOSED（未合），对应模块不能算已迁移；#221 的 immersion 接线即为 CLOSED。
-- #437、#439、#442、#454、#455、#456、#462、#463 等仍 OPEN，对应接线未完成。
+- #437、#439、#442、#454、#456、#462、#463 等仍 OPEN，对应接线未完成。
 
 ## 总账
 
@@ -65,7 +65,7 @@
 | `laolao-composer-bang` | 2 | 迁移 #456 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
 | `laolao-composer-dock` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-composer-history` | 1 | 迁移 #454 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-composer-shot` | 1 | 迁移 #455 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-composer-shot` | 1 | 迁移 #455 已合 `72285161c` | `composer-extensions/tray.ts`（`buildScreenshotRow`，data-key `attach-shot`） | 否:「截图」格由 cle-core 托盘控制器画，托盘挂载在 cle-core#479（OPEN）；#479 合入后与 `laolao-composer-tray.js/.css` 同批删（+ head fragment `<script>` 行、regions.json `composer` 区条目） |
 | `laolao-composer-tray` | 2 | 迁移 #455 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
 | `laolao-context-compact` | 1 | 接线 #418 已合 `4db48516b`<br>提及 #23 已合 `2bc6b7931`、#56 已合 `8bb3f6700`、#437 OPEN | 无同名 lib | 否:#56 零 DOM,等 K6-3d 切换;#437 仍 OPEN |
 | `laolao-crew` | 2 | 迁移 #195 已合 `2cec9551d`<br>接线 #417 已合 `7e4bc1123`<br>提及 #101 已合 `c0550d3aa` | 静态引用 1 处 | 否(待核实):未核实 cle-core 渲染接线已合;见接线 PR 状态 |
@@ -107,7 +107,7 @@
 | `laolao-learning-stage` | 2 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-link-viewer` | 1 | 迁移 #75 已合 `292edb760` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
 | `laolao-live-voice` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
-| `laolao-markdown-preview` | 1 | 迁移 #462 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-markdown-preview` | 1 | 迁移 #462 OPEN | `ui/src/lib/markdown-preview/`（Control UI 内零调用方，属正常） | 否:非页面注入（无 head fragment 行、无 regions.json 条目），唯一消费方是原生 `desktop/macos/pinkie/Sources/MaterialPreview.swift`；须 Swift 改为加载 cle-core 产物并经 Mac 验证后，与生成器 `tools/work-panel/build-markdown-preview.mjs` 一起删。注意该生成器已与提交的 bundle 漂移（无数学 / 增强模式 / 相对图片），删前勿用它重生成 |
 | `laolao-material-preview` | 2 | 迁移 #114 已合 `a46475567` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
 | `laolao-memory` | 2 | 迁移 #95 已合 `d94f1ac18` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
 | `laolao-message-actions` | 2 | 接线 #393 已合 `8f0510a94`<br>提及 #33 已合 `ddce8a85d`、#53 已合 `1038e84b7` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;见接线 PR 状态 |
