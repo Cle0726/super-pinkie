@@ -303,7 +303,7 @@
       else open("https://www.google.com/");
     });
     const party = rail.querySelector("#pinkie-party-entry");
-    rail.insertBefore(button, party || null);
+    if (window.Pinkie?.domWatch?.placeInRail) window.Pinkie.domWatch.placeInRail(rail, button); else rail.insertBefore(button, party || null);
   };
 
   // Playback controls keep their normal behaviour. The separate entry also
