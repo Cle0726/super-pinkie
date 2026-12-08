@@ -1235,13 +1235,17 @@ test('desktop installers update an existing root-relative resume URL',()=>{
 
 });
 
-test('native entry cache revision covers both URL forms and retains independent flags',()=>{
+test('native entry keeps the one address its chunks import, for both URL forms',()=>{
   const source=read('tools/ui-parity/bundle.py');
   assert.match(source,/CHAT_IMPORT/);
   assert.match(source,/parse_qsl/);
-  // Executable coverage for both URL forms, independent flags and repeated
-  // installation is in tests/ui_parity_test.py.
-  assert.match(read('tests/ui_parity_test.py'),/test_native_cache_revision_preserves_independent_flags/);
+  // cle-core#512: the entry <script src> carries no query (a module URL is its identity),
+  // and the packaging check rejects an entry loaded under two addresses. Executable coverage
+  // for both URL forms and repeated installation is in tests/ui_parity_test.py.
+  assert.match(source,/def check_single_entry/);
+  const parity=read('tests/ui_parity_test.py');
+  assert.match(parity,/test_native_entry_keeps_the_bare_address_its_chunks_import/);
+  assert.match(parity,/test_check_rejects_an_entry_loaded_under_two_addresses/);
 });
 
 test('patched hashed UI chunks replace stale service-worker cache exactly once',()=>{
