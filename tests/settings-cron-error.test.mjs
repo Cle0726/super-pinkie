@@ -117,10 +117,20 @@ test('16 real page: failed cron job in settings uses danger red (Pinkie / Metre 
         await page.evaluate(() => { document.querySelectorAll('#pinkie-schedules .pk-job__last:not([data-state])').forEach((el) => { el.dataset.state = 'error'; }); });
 
         // 反例 2：删掉 laolao-rich.css 里给 .pk-job__last 上色的规则，j2 必须不再是 danger 色
+        //       原生 cle-core 的 chat/rich.css（cle-core#608 起打进 Control UI 主样式表）有同一条的副本，也要删：
+        //       别的表里只删选择器含 .pk-job__last 的样式规则（逐层进 @media 等分组），不整块删分组规则。
         const removed = await page.evaluate(() => {
           let n = 0;
+          const dropNative = (parent) => {
+            let rules; try { rules = parent.cssRules; } catch { return; }
+            for (let i = rules.length - 1; i >= 0; i--) {
+              const rule = rules[i];
+              if (typeof rule.selectorText === 'string') { if (/pk-job__last/.test(rule.selectorText)) parent.deleteRule(i); }
+              else if (rule.cssRules) dropNative(rule);
+            }
+          };
           for (const sh of document.styleSheets) {
-            if (!/laolao-rich\.css/.test(sh.href || '')) continue;
+            if (!/laolao-rich\.css/.test(sh.href || '')) { dropNative(sh); continue; }
             for (let i = sh.cssRules.length - 1; i >= 0; i--) if (/pk-job__last/.test(sh.cssRules[i].cssText)) { sh.deleteRule(i); n++; }
           }
           return n;
