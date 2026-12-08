@@ -1,8 +1,8 @@
 {
   "injectionTotals": {
-    "important": 5059,
+    "important": 5058,
     "importantIndirect": 7,
-    "mutationObserverRefs": 20,
+    "mutationObserverRefs": 19,
     "mutationObservers": 28,
     "observeUnclear": 3,
     "setIntervalRefs": 9,
@@ -3222,32 +3222,6 @@
       "setIntervals": 1,
       "subtreeObserverCalls": 0,
       "windowGlobals": 2,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-workspace-focus.css": {
-      "important": 1,
-      "importantIndirect": 0,
-      "lines": 79,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-workspace-focus.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 213,
-      "mutationObserverRefs": 1,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/regions.json": {
