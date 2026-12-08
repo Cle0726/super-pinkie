@@ -37,6 +37,8 @@ const THEMES = {
   night: vars(block('html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-pinkie-night],\n')),
 };
 
+// 12-07 21:32 之前的弱化色：日 #77736B、夜 #918D84。下面的反例按旧弱化色算（新弱化色本身就过 4.5，换回纯 --metre-muted 也不会红）。
+const OLD_THEMES = {day: {...THEMES.day, muted: '#77736B'}, night: {...THEMES.night, muted: '#918D84'}};
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const lum = (c) => c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
   .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
@@ -77,12 +79,12 @@ const CASES = (cite, ws) => [
   {name: '筛选菜单计数', css: ws, sel: `${M} .pk-mw-filter-menu__count`, on: ['surface', 'hover', 'side-active']},
 ];
 
-function measureAll(cite, ws) {
+function measureAll(cite, ws, themes = THEMES) {
   const local = {};
   const ink = cite.slice(cite.indexOf(ROW + ' {')).match(/--pk-mcite-ink:\s*([^;]+?);/);
   if (ink) local['--pk-mcite-ink'] = ink[1];
   const rows = [];
-  for (const [theme, v] of Object.entries(THEMES)) {
+  for (const [theme, v] of Object.entries(themes)) {
     for (const c of CASES(cite, ws)) {
       const fg = evalColor(decl(c.css, c.sel, 'color'), v, local);
       for (const on of c.on) rows.push({theme, name: c.name, on, ratio: ratio(fg, rgb(v[on]))});
@@ -103,8 +105,8 @@ test('B11：来源行小字和筛选菜单计数，日夜对所在的底都 ≥ 
 // 反例：换回纯 --metre-muted（main 上原来的写法），必须量出不到 4.5。
 const revert = (css) => css.replace(/color: var\(--pk-mcite-ink\)/g, 'color: var(--metre-muted, #73726C)')
   .replace(/color: color-mix\(in srgb, var\(--metre-muted\) 78%, var\(--metre-text\)\)/g, 'color: var(--metre-muted)');
-test('B11 反例：换回纯 --metre-muted 时，日间那几处必须不到 4.5:1', () => {
-  const bad = low(measureAll(revert(citeCss), revert(wsCss)));
+test('B11 反例：换回纯 --metre-muted、弱化色也换回 12-07 前的旧值时，日间那几处必须不到 4.5:1', () => {
+  const bad = low(measureAll(revert(citeCss), revert(wsCss), OLD_THEMES));
   for (const want of ['day 来源行「Sources」 在 --metre-bg 上 4.37', 'day 来源签条编号 在 --metre-hover 上 4.03',
     'day 来源签条网站名 在 --metre-hover 上 4.03', 'day 筛选菜单计数 在 --metre-hover 上 4.03', 'day 筛选菜单计数 在 --metre-side-active 上 3.51',
     'night 筛选菜单计数 在 --metre-side-active 上 4.41']) {
@@ -149,8 +151,8 @@ async function start() {
   }
 }
 const varCss = (v, night) => `html[data-laolao-mode="metre"]${night ? '[data-pinkie-night]' : ''} {${Object.entries(v).map(([k, x]) => `--metre-${k}:${x};`).join('')}}`;
-const html = (theme, cite, ws) => `<!doctype html><html data-laolao-mode="metre"${theme === 'night' ? ' data-pinkie-night' : ''}><head>
-<style>${varCss(THEMES[theme], theme === 'night')} body{margin:0;padding:20px;background:var(--metre-bg)}</style><style>${cite}</style><style>${ws}</style></head><body>
+const html = (theme, cite, ws, themes = THEMES) => `<!doctype html><html data-laolao-mode="metre"${theme === 'night' ? ' data-pinkie-night' : ''}><head>
+<style>${varCss(themes[theme], theme === 'night')} body{margin:0;padding:20px;background:var(--metre-bg)}</style><style>${cite}</style><style>${ws}</style></head><body>
 <div class="chat-group assistant"><div class="pinkie-sources pk-mcite-row"><span class="pinkie-sources__label pk-mcite-row__label">Sources</span>
 <a class="pinkie-sources__item pk-mcite-chip" href="#"><span class="pk-mcite-chip__n">1</span><span class="pk-mcite-chip__title">Node.js 22 发布说明</span><span class="pk-mcite-chip__host">nodejs.org</span></a></div></div>
 <div class="pk-mw-filter-menu" style="position:static"><button class="pk-mw-filter-menu__item"><span class="pk-mw-filter-menu__label">全部会话</span><span class="pk-mw-filter-menu__count">3</span></button></div>
@@ -185,7 +187,7 @@ test('B11：浏览器里计算后的颜色也 ≥ 4.5:1，换回旧写法就不�
       assert.ok(r >= 4.5, `${theme} ${k} 在 --metre-${on} 上只有 ${r.toFixed(2)}:1`);
     }
     if (theme === 'day') {
-      await page.setContent(html(theme, revert(citeCss), revert(wsCss)));
+      await page.setContent(html(theme, revert(citeCss), revert(wsCss), OLD_THEMES));
       const old = await computed(page);
       assert.ok(ratio(old.label, rgb(v.bg)) < 4.5 && ratio(old.n, rgb(v.hover)) < 4.5 && ratio(old.count, rgb(v.hover)) < 4.5,
         `反例没生效：${JSON.stringify(old)}`);

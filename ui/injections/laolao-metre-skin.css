@@ -405,7 +405,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__next:hover 
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input { border-radius: 20px !important; border: 1px solid var(--metre-line-strong) !important; box-shadow: 0 2px 10px rgba(31, 30, 29, 0.045) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input:focus-within { border-color: #C9C6BA !important; box-shadow: 0 2px 12px rgba(31, 30, 29, 0.07) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input textarea { min-height: 56px !important; font: 400 16px/1.5 var(--metre-sans) !important; color: var(--metre-text) !important; padding: 6px 2px !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input textarea::placeholder { color: var(--metre-muted) !important; opacity: 0.85 !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input textarea::placeholder { color: var(--metre-muted) !important; } /* 12-07 21:32：去掉 .85 透明度，直接用弱化色（叠 .85 时日 3.1 / 夜 3.6:1） */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.pinkie-tray-btn, .chat-controls__inline-select-trigger, .pinkie-effort-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary) {
   color: var(--pk-ctl-fg, var(--bs-muted, var(--metre-text))) !important;
   background: var(--pk-ctl-bg, transparent) !important;
@@ -994,7 +994,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) {
   --metre-bg: #F7F6F3;
   --metre-surface: #FFFFFF;
   --metre-text: #1B1A18;
-  --metre-muted: #77736B; --metre-side-muted: #66625A; /* 侧栏日期行 / 时间（12px）：#77736B 在侧栏底 #F0EFEB 只有 4.1:1、当前行底 3.9:1；#66625A 在侧栏各种底（含当前行、悬停）都 ≥ 4.7:1 */
+  --metre-muted: #5E5A53; --metre-side-muted: #66625A; /* 12-07 21:32：弱化色 #77736B → #5E5A53（原来悬停底 4.03、侧栏底 4.10:1；现在页面 / 卡片 / 侧栏 / 悬停底都 ≥ 5.86:1）。侧栏日期行 / 时间（12px）仍用 #66625A，侧栏各种底（含当前行、悬停）都 ≥ 4.7:1 */
   --metre-line: #E4E2DC;
   --metre-line-strong: #D3D0C8;
   --metre-accent: #2F4BB0;
@@ -1080,7 +1080,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-theme="dark"] {
   --metre-bg: #151514;
   --metre-surface: #232321;
   --metre-text: #ECEAE4;
-  --metre-muted: #918D84; --metre-side-muted: var(--metre-muted);
+  --metre-muted: #A4A097; --metre-side-muted: var(--metre-muted); /* 12-07 21:32：#918D84 → #A4A097（原来卡片底 4.76:1；现在各底都 ≥ 6.04:1） */
   --metre-line: #272725;
   --metre-line-strong: #393835;
   --metre-accent: #93A5EE;
@@ -1121,7 +1121,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__kind {
 }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__kind::before,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__kind::after { content: none !important; display: none !important; }
-.pk-metre-tempo { display: inline-flex; align-items: center; gap: 7px; color: var(--metre-muted, #77736B); font: 400 13px/1 var(--metre-serif, serif); white-space: nowrap; }
+.pk-metre-tempo { display: inline-flex; align-items: center; gap: 7px; color: var(--metre-muted, #5E5A53); font: 400 13px/1 var(--metre-serif, serif); white-space: nowrap; }
 .pk-metre-tempo__mark { margin-right: 4px; opacity: 0.85; }
 .pk-metre-tempo i { width: 4px; height: 4px; border-radius: 50%; background: var(--metre-line-strong, #D3D0C8); }
 .pk-metre-tempo i:first-of-type { width: 6px; height: 6px; }

@@ -138,7 +138,7 @@ test('A4-1/A4-2: every skin rule is scoped to Metre (or to Metre-only classes), 
   assert.match(css, /backdrop-filter: none !important/);
   // 11-23：颜色合并成日间、深色各一段，这里核对的是现在真正生效的那一组（「谱纸」：暖白底、墨色字、钴蓝笔）；
   // PLAN 2.10 最早那组（#FAF9F5 底、#C96442 陶土强调）早被后面的版本盖掉了，合并时随之删掉。
-  for (const token of ['#F7F6F3', '#1B1A18', '#77736B', '#E4E2DC', '#2F4BB0', '#151514', '#ECEAE4', '#93A5EE']) assert.ok(css.includes(token), token);
+  for (const token of ['#F7F6F3', '#1B1A18', '#5E5A53', '#E4E2DC', '#2F4BB0', '#151514', '#ECEAE4', '#A4A097', '#93A5EE']) assert.ok(css.includes(token), token);
   const cat = read(INJ + 'laolao-metre-cat.css').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.match(cat, /html:not\(\[data-laolao-mode="metre"\]\) \.pk-metre-cat/);
   const head = read(INJ + 'laolao-head.fragment.html');
