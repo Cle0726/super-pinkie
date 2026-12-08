@@ -65,13 +65,26 @@ test('Metre normal night sidebar text contrast, including row states and a negat
     assert.ok(result.ratio >= 4.5, JSON.stringify(result));
   }
   // Removing just the ordinary-night rules must reproduce the original failure.
-  const removed = await page.evaluate(() => {
-    const sheet = [...document.styleSheets].find(s => /laolao-metre-contrast\.css/.test(s.href || ''));
-    let count = 0;
-    for (let i = sheet.cssRules.length - 1; i >= 0; i--) if (sheet.cssRules[i].selectorText?.includes('data-theme="dark"')) { sheet.deleteRule(i); count++; }
-    return count;
+  // They may live in the injected laolao-metre-contrast.css, in cle-core's bundled metre-contrast.css (cle-core#554), or both;
+  // the bundled copy is recognised by #_m3, which only these contrast rules use. Top-level rules only, so the @media (prefers-contrast: more) block stays.
+  const perSheet = await page.evaluate(() => {
+    const counts = [];
+    for (const sheet of document.styleSheets) {
+      let rules;
+      try { rules = sheet.cssRules; } catch { continue; }
+      const injected = /laolao-metre-contrast\.css/.test(sheet.href || '');
+      let count = 0;
+      for (let i = rules.length - 1; i >= 0; i--) {
+        const sel = rules[i] instanceof CSSStyleRule ? rules[i].selectorText : '';
+        if (sel.includes('data-theme="dark"') && (injected || sel.includes('#_m3'))) { sheet.deleteRule(i); count++; }
+      }
+      if (count) counts.push(count);
+    }
+    return counts;
   });
-  assert.equal(removed, 2);
+  // Each sheet that carries them has exactly the 2 ordinary-night rules: 2 total with either copy alone, 4 while both are on the page.
+  assert.ok(perSheet.length >= 1, 'no ordinary-night contrast rules found in laolao-metre-contrast.css or the cle-core bundle');
+  assert.deepEqual(perSheet, perSheet.map(() => 2), `expected 2 ordinary-night rules per sheet, got ${JSON.stringify(perSheet)}`);
   await settleRow(page, '#night-normal .sidebar-recent-session__name');
   const bad = await page.evaluate(measure, '#night-normal .sidebar-recent-session__name');
   console.log('negative:', JSON.stringify(bad));
