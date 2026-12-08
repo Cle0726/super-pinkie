@@ -61,7 +61,7 @@ T3 路径相对 `t3code/`。Metre 路径相对 `cle-core/apps/metre-web/src/`，
 | 控件 | T3 原版 | Metre 新版 | 状态 | 笔记 |
 |---|---|---|---|---|
 | 侧栏父子树，点开子会话 | `ThreadRelationshipsControl.tsx` 与侧栏行展示子线程；数据在 client-runtime `state/threadSubagents.ts`（`T3-MAP.md` §4） | `metre-app.ts:882` `buildSessionTree`（`session-tree-store.ts:42`，按 `parentSessionKey` / key 形状嵌套）。点子会话就是 §2.1 的点选 | 已接 | 只保证树和跳转。没有「子任务右栏」那种独立面板 |
-| 时间线里的子任务条目 | `ThreadRelationshipsControl.tsx:538` 读 `childThreadId`；时间线有子任务行 | `thread-store.ts` / `metre-turn-item.ts` 没有 subagent / 子会话条目分支 | 未接 | 子会话只出现在侧栏树 |
+| 时间线里的子任务条目 | `ThreadRelationshipsControl.tsx:538` 读 `childThreadId`；时间线有子任务行 | `thread-store.ts` / `metre-turn-item.ts` 没有 subagent / 子会话条目分支 | 未接（在途 cle-core#461 L1，OPEN） | 子会话只出现在侧栏树；#461 合入后改已接 |
 | 停止子任务 | `ThreadRelationshipsControl.tsx:738-747` `interruptTurn`，带 `subagentId` → `commands.ts:885-897` `subagent.stop` | 前台没有「停止子任务」按钮，也没有 `subagent.stop` 调用 | 未接 | 停止键只停当前选中会话的这一轮（§2.8） |
 
 ### 2.3 审批
@@ -102,7 +102,7 @@ T3 路径相对 `t3code/`。Metre 路径相对 `cle-core/apps/metre-web/src/`，
 | 控件 | T3 原版 | Metre 新版 | 状态 | 笔记 |
 |---|---|---|---|---|
 | 文件树 + 差异正文 | `DiffPanel.tsx:272` `reviewEnvironment.diffFileContents`；另有 turn / full diff 与 git status（同文件 `:273` 一带） | 顶栏能切到 diff 面板，`metre-app.ts:1145-1146` 挂 `<metre-diff-panel .diffText>`。`paint()`（`main.ts:918-948`）从不写 `diffText`，于是永远是空串。`diff-workbench-bridge.ts` 会聚 `agent_patch` 或调 `pinkie.engines.diff`，只有测试 import | 未接 | 面板在，数据不在。树和正文组件吃到空 diff 就没有文件 |
-| 回滚检查点 | `useTimelineRewind.ts:89` `revertCheckpoint`，`chatViewSend.ts:221` 调用 → `commands.ts:1019-1028` `checkpoint.rollback` | 差异面板和 turn item 都没有回滚按钮，也没有对应 RPC | 未接 | |
+| 回滚检查点 | `useTimelineRewind.ts:89` `revertCheckpoint`，`chatViewSend.ts:221` 调用 → `commands.ts:1019-1028` `checkpoint.rollback` | 差异面板和 turn item 都没有回滚按钮，也没有对应 RPC | 未接（在途 cle-core#458 L3，OPEN） | |
 
 ### 2.8 排队 / 插话 / 停止
 
@@ -111,7 +111,7 @@ T3 路径相对 `t3code/`。Metre 路径相对 `cle-core/apps/metre-web/src/`，
 | 发送 | `useComposerSend.ts:412` `dispatchMode`，`commands.ts:821-848` `message.dispatch`（`start_immediately` / `queue_after_active`） | 发送钮 `metre-composer-bar.ts:379-385` → `metre-app.ts:1197-1206` `metre-send-message` → `main.ts:658-687`。内置 `chat.send`；外部见 §2.6。发送前 `main.ts:1091-1092` 乐观回显。测试 `live-shell-e2e.test.ts` 场景6、`shortcut-contract.test.ts` 行 `send-enter` | 已接 | 内置 `chat.send` 失败仍被 `main.ts:689-691` 吞掉，不进 `runtimeError`。外部失败会经 `describeDispatchError` 写上 `runtimeError`（`main.ts:860-863`） |
 | 发送键偏好 | 设置里 Queue / Steer，修饰键发送与默认相反（`SettingsPanels.tsx` follow-up 段） | 设置面板能把 `sendKey` 存进 localStorage（`main.ts:892-894`，`settings-store.ts`）。`metre-composer-bar.ts` 没有 `sendKey` 属性；`renderLive()` 也不传。单按 Enter 一律提交。测试 `shortcut-contract.test.ts` 行 `send-key-preference-modifier`（`missing`） | 未接 | 偏好存了，发送不读 |
 | 运行中排队 | `commands.ts:854-857` `dispatchMode: queue_after_active`；`commands.ts:1131` `queue.resume` | `composer-queue-store.ts` 与 `ComposerController` 只被测试引用（控制器文件头写明收拢队列，没有进 `main.ts`）。`renderLive()` 不传 `queuedCount`。运行中再发送仍直接 `chat.send` / `sendTurn` | 未接 | 输入框有「排队 N 条」徽章（`metre-composer-bar.ts:358-359`），live 没人给数字 |
-| 插话 | `commands.ts:878` `deliveryIntent` 可为 `steer`；`commands.ts:1143-1151` `queued-message.promote-to-steer` | 没有「现在插话」按钮，也没有 steer RPC | 未接 | |
+| 插话 | `commands.ts:878` `deliveryIntent` 可为 `steer`；`commands.ts:1143-1151` `queued-message.promote-to-steer` | 没有「现在插话」按钮，也没有 steer RPC | 未接（在途 cle-core#460 L4，OPEN） | |
 | 停止 | `threadCommands.ts:110` `interruptTurn` → `commands.ts:885` `interruptThreadTurn` / `run.interrupt` | 停止钮 `metre-composer-bar.ts:499-503` → `metre-app.ts:1209-1215` `metre-abort-turn` → `main.ts:694-700` `chat.abort`。若该会话在桥上是 `open`，`external-engine-dispatch.ts:51-55` 改走 `agents.bridge.stop`，不再 `chat.abort`。`streaming` 来自 `main.ts:932` `isSelectedSessionStreaming`。测试 `external-engine-dispatch.test.ts` | 已接 | 键盘 Esc 停轮仍是纯函数：`composerEscAction` 只被孤儿 `composer-controller` 用。`shortcut-contract.test.ts` 行 `esc-stop-running-turn` 为 `logic-only`。按钮这条是通的 |
 
 ## 3. 和 PR-5 清单的对应
@@ -121,3 +121,19 @@ T3 路径相对 `t3code/`。Metre 路径相对 `cle-core/apps/metre-web/src/`，
 签不过的是：置顶和归档两颗假按键；状态筛选、重命名、删除、时间线子任务、停止子任务、始终允许、放手三档 / 四档 / 允许清单、思考档位、差异正文、回滚、发送键偏好、排队、插话。模型选择只对带模型目录的外部引擎进 `sendTurn`。
 
 `cle-core` `shortcut-contract.test.ts`（#392）继续负责键盘对照，不在本表改状态。本表写的时候，那份测试仍把 `Ctrl/⌘+N`、`Ctrl/⌘+F`、发送键偏好记为 missing，把 Esc 停轮 / 双 Esc 清空记为 logic-only。
+
+## 4. L6 重核（2026-12-08，Grok-Linux-k8c3）
+
+基线：super-pinkie `origin/main` a940c6f（#880 已合）。本节为中间版，未合的先标在途，合一个改一行。
+
+| PR | 仓库 | 状态 | 对应行 |
+|---|---|---|---|
+| #461 L1 | cle-core | OPEN，CI 部分 pending | 2.2 时间线里的子任务条目 |
+| #458 L3 | cle-core | OPEN，CI 部分 pending | 2.7 回滚检查点 |
+| #460 L4 | cle-core | OPEN，CI 部分 pending | 2.8 插话 |
+| #422 | super-pinkie | MERGED 2026-11-27 | 无对应键位行（apply_patch 路径解析） |
+| #428 | super-pinkie | MERGED 2026-11-27 | 无对应键位行（侧栏用量入口，不在 31 行内） |
+| #440 | super-pinkie | MERGED 2026-11-27 | 无对应键位行（B64 空回复） |
+| #443 | super-pinkie | MERGED 2026-11-27 | 无对应键位行（B11 文档） |
+
+计数不变：31 行，已接 13，部分 1，未接 17（其中 3 行在途）。本节为读 PR 元数据所得，没有在浏览器里点过。
