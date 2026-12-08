@@ -125,7 +125,7 @@
 | `laolao-metre-allow` | 2 | 迁移 #199 已合 `c5913b263`<br>提及 #252 已合 `d3928d3e4` | 无同名 lib | 是(批 2):迁移 + 接线已合（`metre-allow-boot.ts` 进 main.ts，挂 `Pinkie.metreAllow`，随合并车 #582 `82c9d7f54`）；无运行时读取方（metre-lock / metre-perm 只是注释提及） |
 | `laolao-metre-backdrop` | 2 | 迁移 #289 已合 `e304b7d04`<br>提及 #387 OPEN | 有目录无引用 | 否:`lib/metre-backdrop` 不在 live 图里，apps/metre-web 只照抄了调色板；`laolao-metre-stagefx.js` 还引用；缺接线 PR |
 | `laolao-metre-backstage` | 1 | 迁移 #191 已合 `434e0b29c` | 有目录无引用 | 否:原生不在 live 图里；`laolao-metre-board.js` 还引用；缺接线 PR |
-| `laolao-metre-board` | 2 | 提及 #379 OPEN、#405 已合 `ba2f9911e` | 无同名 lib | 否:原生 `session-board-controller.ts:26` 还把「全部会话」画进这个注入提供的 `__pinkieMetreBoard` 宿主，apps/metre-web 只照抄图标；缺宿主迁移 |
+| `laolao-metre-board` | 2 | 提及 #379 OPEN、#405 已合 `ba2f9911e`；宿主迁移 cle-core#728 OPEN | 宿主 `ui/src/lib/metre-board` | 否:JS 宿主随 cle-core#728（原生发布 `__pinkieMetreBoard`，旧注入在时让位）；样式随 sidebar-surface（cle-core#727）/ side-layout（#500）/ ui-subtraction（#653）下线再搬（协调者 12-08 07:55 定 A：`laolao-metre-board.css` 两条 `!important` 在这几个注入下线前去不掉） |
 | `laolao-metre-board-data` | 1 | 迁移 #196 已合 `1e2b72e0b` | 有目录无引用 | 否:原生不在 live 图里；metre-backdrop / metre-backstage 还读 `__pinkieMetreBoardData`；缺接线 PR |
 | `laolao-metre-brand` | 2 | 提及 #379 OPEN、#387 OPEN | 有目录无引用 | 否:apps/metre-web 只照抄了 LOGO 网格；metre-backdrop / metre-board / splash 还读 `__pinkieMetreBrand`；缺兼容桥或随读取方一起迁 |
 | `laolao-metre-cat` | 2 | 迁移 #198 已合 `f08db0133` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
