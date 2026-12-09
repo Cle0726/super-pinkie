@@ -521,8 +521,7 @@ html[data-pinkie-night] .laolao-learning-packs__tag.is-new { background: rgba(23
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 10px;
-  padding-right: 184px; /* 输入框碧琪挂件压住提交键，让出挂件宽 */
+  margin-top: 10px; padding-right: 184px; /* 输入框碧琪挂件压住提交键，让出挂件宽 */
 }
 .laolao-learning-stage__confidence-row {
   display: flex;
@@ -1036,7 +1035,8 @@ html[data-pinkie-night] .laolao-learning-packs__tag.is-new { background: rgba(23
 .laolao-learning-stage.has-no-art .laolao-learning-stage__body { width: 100%; }
 .laolao-learning-stage__body { max-height: min(48vh, 480px); overflow-y: auto; scrollbar-gutter: stable; overscroll-behavior: contain; }
 .laolao-learning-stage__items { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0 12px; color: var(--learning-ink); font-size: 11px; }
-.laolao-learning-stage__items > span { margin-right: 5px; } .laolao-learning-stage__item { width: 29px; height: 29px; border: 1px solid rgba(126,84,111,.24); border-radius: 8px; color: inherit; background: transparent; font: inherit; cursor: pointer; }
+.laolao-learning-stage__items > span { margin-right: 5px; }
+.laolao-learning-stage__item { width: 29px; height: 29px; border: 1px solid rgba(126,84,111,.24); border-radius: 8px; color: inherit; background: transparent; font: inherit; cursor: pointer; }
 .laolao-learning-stage__item[aria-current="true"] { outline: 2px solid var(--learning-pink); outline-offset: 1px; }
 .laolao-learning-stage__item[data-state="correct"] { background: rgba(55,153,102,.13); }
 .laolao-learning-stage__item[data-state="practice"] { background: rgba(227,128,65,.14); }
