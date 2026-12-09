@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-
+  if (window.Pinkie?.materialPreview) return;
   /* The rail keeps its existing navigation; this layer adds a small native
      file menu and opens previews only after a user click. */
   const PREVIEWABLE = new Map([
