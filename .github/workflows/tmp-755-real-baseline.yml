@@ -1,0 +1,89 @@
+# TEMPORARY (cle-core#755, kx1, coordinator 12-08 19:35 option b): recapture the linux
+# real-page baselines that cle-core#755 (secondary grey text >= 4.5:1: composer
+# placeholder, Metre night sidebar time) changes on purpose. Renders with the
+# cle-core pack built from #755's head 401a24b3 (run 48221785834), pinned by sha256.
+# Same capture recipe as tmp-113: only the capture step drops CI / GITHUB_ACTIONS so
+# PINKIE_VISUAL_UPDATE applies; ci.yml never does this. Deleted in the baseline commit.
+name: tmp 755 real baseline capture
+
+on:
+  push:
+    branches: [win/kx1-755-real-baseline]
+    paths: [.github/workflows/tmp-755-real-baseline.yml]
+
+jobs:
+  linux-capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      PINKIE_CORE: cle
+      CLE_RUN_ID: "48221785834"
+      CLE_PACK_SHA256: 5a571e6eeeffd10985b01b7c1c28ce7262050d83151c565ee2d7ca6216d8f66d
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.20.0"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Download cle-core#755 pack (pinned run + sha256)
+        shell: bash
+        env:
+          CLE_CORE_TOKEN: ${{ secrets.CLE_CORE_TOKEN }}
+          FALLBACK_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/cle-pack"
+          mkdir -p "$dir"
+          GH_TOKEN="${CLE_CORE_TOKEN:-$FALLBACK_TOKEN}" gh run download "$CLE_RUN_ID" -R Cle0726/cle-core -n cle-core-pack-linux -D "$dir" \
+            || GH_TOKEN="$FALLBACK_TOKEN" gh run download "$CLE_RUN_ID" -R Cle0726/cle-core -n cle-core-pack-linux -D "$dir"
+          tgz="$(ls "$dir"/*.tgz | head -n 1)"
+          echo "$CLE_PACK_SHA256  $tgz" | sha256sum -c -
+          echo "PINKIE_CLE_CORE_TARBALL=$tgz" >> "$GITHUB_ENV"
+      - name: Install Playwright Chromium
+        shell: bash
+        run: |
+          deps="$RUNNER_TEMP/pinkie-ci-deps"
+          version="$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
+          npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
+          "$deps/node_modules/.bin/playwright" install --with-deps chromium
+          echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
+      - name: Compare committed linux set first (strict; expected red on #755 scenes only)
+        continue-on-error: true
+        shell: bash
+        env:
+          PINKIE_VISUAL_REPORT: "1"
+        run: node --test --test-reporter=tap tests/visual-real-baseline.test.mjs 2>&1 | tee "$RUNNER_TEMP/compare.tap"; echo "compare exit=${PIPESTATUS[0]}"
+      - name: Keep the compare actual / diff images
+        if: always()
+        shell: bash
+        run: mkdir -p tmp755-compare && cp -r tests/visual/diff-real tmp755-compare/ 2>/dev/null || true; ls -R tmp755-compare | head -n 60
+      - name: Capture linux real baselines (3x repeat, 0 px jitter required)
+        shell: bash
+        run: |
+          set +e
+          rm -rf tests/visual/diff-real
+          env -u CI -u GITHUB_ACTIONS PINKIE_VISUAL_UPDATE=1 PINKIE_VISUAL_REPEAT=3 PINKIE_VISUAL_REPORT=1 \
+            node --test --test-reporter=tap tests/visual-real-baseline.test.mjs 2>&1 | tee "$RUNNER_TEMP/capture.tap"
+          echo "capture exit=${PIPESTATUS[0]}"
+          git status --porcelain tests/visual/real-baseline | tee "$RUNNER_TEMP/changed.txt"
+      - name: Re-check linux set in a fresh process (strict compare, 3x repeat)
+        shell: bash
+        env:
+          PINKIE_VISUAL_REPEAT: "3"
+          PINKIE_VISUAL_REPORT: "1"
+        run: node --test --test-reporter=tap tests/visual-real-baseline.test.mjs 2>&1 | tee "$RUNNER_TEMP/recheck.tap"; echo "recheck exit=${PIPESTATUS[0]}"
+      - name: Collect logs
+        if: always()
+        shell: bash
+        run: mkdir -p tmp755-logs && cp "$RUNNER_TEMP"/*.tap "$RUNNER_TEMP"/changed.txt tmp755-logs/ 2>/dev/null || true; ls tmp755-logs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tmp755-real-baseline-linux
+          path: |
+            tests/visual/real-baseline/linux
+            tmp755-compare
+            tmp755-logs
+          if-no-files-found: warn
