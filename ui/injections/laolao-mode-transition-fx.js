@@ -8,12 +8,12 @@
    不支持 WebGL、素材没加载出来或系统要求减少动态效果时，返回 null，
    由 laolao-mode-switcher.js 走原来的转场。 */
 ((root, factory) => {
+  if (!(typeof module === "object" && module.exports) && root.PinkieModeTransitionFx) return;
   const api = factory(root);
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.PinkieModeTransitionFx = api;
 })(typeof window === "object" ? window : globalThis, (root) => {
   "use strict";
-
   const asset = (p) => (typeof root.__pinkieAsset === "function" ? root.__pinkieAsset(p) : p);
   const FINISH = 380;          // 加载好后进度走完的时长
   const EXIT = 460;            // 退场时长
