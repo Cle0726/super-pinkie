@@ -60,15 +60,116 @@ const firedWithin = (handle, ms) => handle.evaluate((box, wait) => Promise.race(
   new Promise((resolve) => setTimeout(() => resolve({fired: false}), wait)),
 ]), ms);
 
-async function waitForSystemTheme(page, dark) {
-  // Wait for the browser's media query, native theme, and injected root to
-  // agree, not just one attribute written early in the same render.
-  await page.waitForFunction((expectedDark) => {
+async function armThemeTrace(page) {
+  await page.evaluate(() => {
     const root = document.documentElement;
-    return matchMedia('(prefers-color-scheme: dark)').matches === expectedDark
-      && root.getAttribute('data-theme-mode') === (expectedDark ? 'dark' : 'light')
-      && root.hasAttribute('data-pinkie-night') === expectedDark;
-  }, dark, {polling: 50, timeout: 5000});
+    const theme = () => document.querySelector('openclaw-app-shell')?.context?.theme;
+    const initialTheme = theme();
+    const queries = ['light', 'dark'].map((value) => matchMedia('(prefers-color-scheme: ' + value + ')'));
+    const currentOwner = () => {
+      const bridge = window.__pinkieNight;
+      return {
+        writable: Object.getOwnPropertyDescriptor(window, '__pinkieNight')?.writable,
+        nativeAlias: Boolean(bridge && window.Pinkie?.night === bridge),
+        night: bridge?.on,
+      };
+    };
+    const initialOwner = currentOwner();
+    const events = [];
+    const mark = (event) => {
+      const controller = theme();
+      events.push({
+        ms: Math.round(performance.now()), event,
+        light: queries[0].matches, dark: queries[1].matches,
+        sameTheme: controller === initialTheme, mode: controller?.mode,
+        themeAttribute: root.getAttribute('data-theme-mode'),
+        nightAttribute: root.hasAttribute('data-pinkie-night'),
+      });
+      if (events.length > 48) events.shift();
+    };
+    queries.forEach((query) => query.addEventListener('change', (event) => {
+      mark(event.media + ':' + event.matches);
+    }));
+    initialTheme?.subscribe?.(() => mark('core:publish'));
+    addEventListener('pinkie:night', (event) => mark('pinkie:night:' + event.detail));
+    new MutationObserver((records) => {
+      records.forEach((record) => mark('attr:' + record.attributeName + ':was=' + record.oldValue));
+    }).observe(root, {
+      attributes: true, attributeOldValue: true,
+      attributeFilter: ['data-theme-mode', 'data-pinkie-night'],
+    });
+    window.__b82Trace = () => {
+      mark('snapshot');
+      return {initialOwner, currentOwner: currentOwner(), events};
+    };
+    mark('armed');
+  });
+}
+
+async function withThemeTrace(page, phase, check) {
+  try {
+    return await check();
+  } catch (error) {
+    const trace = await page.evaluate(() => window.__b82Trace?.()).catch(() => null);
+    console.error('[B82 theme trace]', JSON.stringify({phase, trace}));
+    throw error;
+  }
+}
+
+async function waitForSystemTheme(page, dark, action) {
+  const timeout = 5000;
+  const latch = await page.evaluateHandle((expectedDark) => {
+    const root = document.documentElement;
+    const media = matchMedia('(prefers-color-scheme: dark)');
+    let resolveWait;
+    let timer;
+    let closed = false;
+    const check = () => {
+      if (resolveWait && media.matches === expectedDark
+        && root.getAttribute('data-theme-mode') === (expectedDark ? 'dark' : 'light')
+        && root.hasAttribute('data-pinkie-night') === expectedDark) finish(true);
+    };
+    const observer = new MutationObserver(check);
+    const finish = (matched = false) => {
+      if (closed) return;
+      closed = true;
+      clearTimeout(timer);
+      observer.disconnect();
+      media.removeEventListener('change', check);
+      resolveWait?.(matched);
+      resolveWait = undefined;
+    };
+    media.addEventListener('change', check);
+    observer.observe(root, {attributes: true, attributeFilter: ['data-theme-mode', 'data-pinkie-night']});
+    return {
+      wait(ms) {
+        if (closed) return false;
+        return new Promise((resolve) => {
+          resolveWait = resolve;
+          timer = setTimeout(finish, ms);
+          // Events may have settled while the action was in flight. Check the
+          // current triple, not a previously matching, possibly stale snapshot.
+          check();
+        });
+      },
+      finish,
+    };
+  }, dark);
+  let timer;
+  try {
+    // Arm before changing the page; only acknowledged actions start the budget.
+    await action();
+    const deadline = performance.now() + timeout;
+    const expired = new Promise((resolve) => { timer = setTimeout(resolve, timeout, false); });
+    const matched = await Promise.race([expired, latch.evaluate((box, ms) => box.wait(ms), timeout)]);
+    if (!matched || performance.now() >= deadline) {
+      throw new Error('B82: system ' + (dark ? 'dark' : 'light') + ' did not converge within ' + timeout + 'ms');
+    }
+  } finally {
+    clearTimeout(timer);
+    await latch.evaluate((box) => box.finish()).catch(() => {});
+    await latch.dispose().catch(() => {});
+  }
 }
 
 test('B82 真页面：跟随系统时深浅色实时同步；保存浅色时系统切深色不跟', {timeout: 300_000}, async (t) => {
@@ -88,30 +189,30 @@ test('B82 真页面：跟随系统时深浅色实时同步；保存浅色时系�
       try {
         const {context, page, pageErrors} = await openRealScenePage(browser, server.origin, SCENE, 'day', {initScript: savedThemeMode('system')});
         try {
-          await st.test('正例：themeMode=system，系统切深色再切回浅色', async () => {
+          await st.test('正例：themeMode=system，系统切深色再切回浅色', () => withThemeTrace(page, 'system', async () => {
             await page.waitForLoadState('load');
             await page.waitForFunction(
               () => typeof document.querySelector('openclaw-app-shell')?.context?.theme?.setMode === 'function',
               null, {timeout: 5000},
             );
-            assert.equal(await switchThemeMode(page, 'system'), true, '通过原生配色控制器恢复跟随系统');
-            await waitForSystemTheme(page, false);
+            await armThemeTrace(page);
+            await waitForSystemTheme(page, false, async () => {
+              assert.equal(await switchThemeMode(page, 'system'), true, '通过原生配色控制器恢复跟随系统');
+            });
             assert.equal(await night(page), false, '系统浅色 + 跟随系统：一开始不应是黑夜');
 
             let armed = await armNightEvent(page, true);
-            await page.emulateMedia({colorScheme: 'dark'});
-            await waitForSystemTheme(page, true);
+            await waitForSystemTheme(page, true, () => page.emulateMedia({colorScheme: 'dark'}));
             assert.deepEqual(await firedWithin(armed, 2000), {fired: true, detail: true}, '切到深色要发 pinkie:night(true)');
 
             armed = await armNightEvent(page, false);
-            await page.emulateMedia({colorScheme: 'light'});
-            await waitForSystemTheme(page, false);
+            await waitForSystemTheme(page, false, () => page.emulateMedia({colorScheme: 'light'}));
             assert.deepEqual(await firedWithin(armed, 2000), {fired: true, detail: false}, '切回浅色要发 pinkie:night(false)');
 
             assert.deepEqual(pageErrors, [], '页面不能报错');
-          });
+          }));
 
-          await st.test('反例：themeMode=light，系统切深色不跟', async () => {
+          await st.test('反例：themeMode=light，系统切深色不跟', () => withThemeTrace(page, 'fixed-light', async () => {
             // 配色从 system 换成 light 会让 laolao-night.js 发一次 pinkie:night(false)，收到它才说明页面确实按 light 重读了
             const reread = await armNightEvent(page);
             assert.equal(await switchThemeMode(page, 'light'), true, '要能通过原生配色控制器改成浅色，否则反例测不到真实路径');
@@ -125,7 +226,7 @@ test('B82 真页面：跟随系统时深浅色实时同步；保存浅色时系�
             assert.equal(await night(page), false, '保存浅色时系统切深色不能打上 data-pinkie-night');
             assert.equal(await themeAttr(page), 'light', '保存浅色时原生界面也不能跟着系统切成深色');
             assert.deepEqual(pageErrors, [], '页面不能报错');
-          });
+          }));
         } finally { await context.close(); }
       } finally { await browser.close(); }
     });
