@@ -20,17 +20,37 @@ const ROW = '.pk-metre-suggest';
 const REPLY = '两种都能做。用 React 还是 Vue？';
 
 const sends = () => (window.__fake?.state?.deliveries || []).length;
-const rowState = () => {
+const rowState = (requireAlignment = false) => {
   const row = document.querySelector('.pk-metre-suggest');
   if (!row) return null;
   const r = row.getBoundingClientRect();
   const chip = row.querySelector('.pk-metre-suggest__chip')?.getBoundingClientRect();
   const box = document.querySelector('.agent-chat__composer-combobox')?.getBoundingClientRect();
-  return {chips: [...row.querySelectorAll('.pk-metre-suggest__chip')].map((b) => b.textContent),
+  const snapshot = {chips: [...row.querySelectorAll('.pk-metre-suggest__chip')].map((b) => b.textContent),
     beforeShell: row.nextElementSibling?.classList.contains('agent-chat__composer-shell') ?? false,
     visible: r.width > 0 && r.height > 0 && r.bottom <= innerHeight && r.top >= 0,
     leftGap: chip && box ? Math.round((chip.left - box.left) * 100) / 100 : null, overRight: chip && box ? Math.round(r.right - box.right) : null};
+  if (requireAlignment && (!snapshot.visible || snapshot.leftGap === null ||
+    Math.abs(snapshot.leftGap) > 0.5 || snapshot.overRight > 1)) return null;
+  return snapshot;
 };
+
+async function waitForStableComposer(page) {
+  await page.waitForFunction(async (selector) => {
+    const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const geometry = () => {
+      const box = document.querySelector(selector)?.getBoundingClientRect();
+      return box?.width > 0 ? [box.left, box.width] : null;
+    };
+    const first = geometry();
+    if (!first) return false;
+    await nextFrame();
+    const second = geometry();
+    await nextFrame();
+    const third = geometry();
+    return Boolean(second && third && first.every((value, i) => value === second[i] && value === third[i]));
+  }, '.agent-chat__composer-combobox', {polling: 50, timeout: 5000});
+}
 // 字 / 底，以及边框对按钮底、对按钮背后实际底色（往上找第一个不透明的背景）的对比度。
 const contrast = () => {
   const lum = (s) => { const m = s.match(/[\d.]+/g).map(Number); const [r, g, b] = m.slice(0, 3).map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
@@ -75,9 +95,20 @@ test('I8 real page: 回答后出下一句建议，点了只填不发，设置里
         assert.equal(await page.evaluate(() => document.documentElement.getAttribute('data-laolao-mode')), 'metre');
         await page.evaluate((reply) => { localStorage.removeItem('pinkie.metre.prefs.nextSuggest'); window.__fake.setTransport({normalReply: reply, autoCompleteNormal: true}); }, REPLY);
 
-        // 1. 一轮结束出建议
+        // The suggestions snapshot composer geometry on busy → idle. Wait
+        // for the board/viewport transition before starting that turn.
+        await waitForStableComposer(page);
         await turn(page, '做个待办应用');
-        const s1 = await page.evaluate(rowState);
+        await waitForStableComposer(page);
+        let s1;
+        try {
+          const aligned = await page.waitForFunction(rowState, true, {polling: 50, timeout: 5000});
+          try { s1 = await aligned.jsonValue(); }
+          finally { await aligned.dispose(); }
+        } catch (error) {
+          t.diagnostic('I8 稳定后坐标：' + JSON.stringify(await page.evaluate(rowState)));
+          throw error;
+        }
         t.diagnostic(`I8 ${width} ${theme} 建议 ${JSON.stringify(s1)} 对比 ${JSON.stringify(await page.evaluate(contrast))}`);
         assert.ok(s1, '回答结束后出建议');
         assert.deepEqual(s1.chips, ['React', 'Vue']);
