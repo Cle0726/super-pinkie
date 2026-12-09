@@ -1,9 +1,9 @@
 // B82 · 真页面：页面开着时系统深浅色一切换，html[data-pinkie-night] 和 pinkie:night 当场跟上（Chromium + WebKit 各一遍）。
 // 正例：保存的配色是「跟随系统」，emulateMedia 切到深色 → 打上 data-pinkie-night、收到 pinkie:night(true)；切回浅色 → 拿掉。
 // 反例：保存的是「浅色」，系统切到深色 → data-pinkie-night 不出现、也不发 pinkie:night。
-// 每个引擎只开一个页面：正例跑完后在同页经原生配色控制器（__pinkieNight.setMode）改成 light，同时改存 themeMode 并补发 storage 事件让 laolao-night.js 重读设置
+// 每个引擎只开一个页面：正例跑完后在同页经原生配色控制器改成 light，同时改存 themeMode 并补发 storage 事件让 laolao-night.js 重读设置
 // （同页写 localStorage 不会自己发 storage；只改存储不改控制器的话，原生界面内存里仍是 system，系统切深色会把 data-theme-mode 写成 dark），再跑反例。
-// 不调 settleRealPage（它会强制 setMode / data-theme-mode，盖掉要测的动态切换）。
+// harness 会为截图同步初始外观；正式切换前走一次原生设置，恢复 system 后只观察真实事件和 DOM。
 // 不登记进 tests/webkit-ci.list：real-harness 的 WebKit 启动还在等 #115（见该文件表头）。
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -32,23 +32,44 @@ const savedThemeMode = (mode) => new Function(`const mode = ${JSON.stringify(mod
 // 页面开着时改配色：走原生配色控制器（和设置页同一条路），否则它内存里仍是 system，系统切深色时会自己把 data-theme-mode 写成 dark；
 // 再把所有设置键改掉并补发 storage 事件，让 laolao-night.js 重读
 const switchThemeMode = (page, mode) => page.evaluate(([body, m]) => {
-  const native = window.__pinkieNight?.setMode?.(m) === true;
+  const theme = document.querySelector('openclaw-app-shell')?.context?.theme;
+  // 皮肤的快捷开关只接收 light/dark；原生配色控制器也接收 system。
+  if (typeof theme?.setMode !== 'function') return false;
+  theme.setMode(m);
   new Function('mode', body)(m);
   window.dispatchEvent(new StorageEvent('storage', {key: 'openclaw.control.settings.v1'}));
-  return native;
+  return true;
 }, [SET_THEME_MODE, mode]);
 const themeAttr = (page) => page.evaluate(() => document.documentElement.getAttribute('data-theme-mode'));
 
 // 先在页面里挂好监听（返回对象句柄，不等事件），再切系统外观，免得监听晚于切换
-const armNightEvent = (page) => page.evaluateHandle(() => {
+const armNightEvent = (page, expected = null) => page.evaluateHandle((want) => {
   const box = {};
-  box.done = new Promise((resolve) => window.addEventListener('pinkie:night', (e) => resolve(e.detail), {once: true}));
+  box.done = new Promise((resolve) => {
+    const listener = (e) => {
+      if (want !== null && e.detail !== want) return;
+      window.removeEventListener('pinkie:night', listener);
+      resolve(e.detail);
+    };
+    window.addEventListener('pinkie:night', listener);
+  });
   return box;
-});
+}, expected);
 const firedWithin = (handle, ms) => handle.evaluate((box, wait) => Promise.race([
   box.done.then((detail) => ({fired: true, detail})),
   new Promise((resolve) => setTimeout(() => resolve({fired: false}), wait)),
 ]), ms);
+
+async function waitForSystemTheme(page, dark) {
+  // Wait for the browser's media query, native theme, and injected root to
+  // agree, not just one attribute written early in the same render.
+  await page.waitForFunction((expectedDark) => {
+    const root = document.documentElement;
+    return matchMedia('(prefers-color-scheme: dark)').matches === expectedDark
+      && root.getAttribute('data-theme-mode') === (expectedDark ? 'dark' : 'light')
+      && root.hasAttribute('data-pinkie-night') === expectedDark;
+  }, dark, {polling: 50, timeout: 5000});
+}
 
 test('B82 真页面：跟随系统时深浅色实时同步；保存浅色时系统切深色不跟', {timeout: 300_000}, async (t) => {
   const installed = installRealControlUi({repoRoot: REPO_ROOT});
@@ -68,16 +89,23 @@ test('B82 真页面：跟随系统时深浅色实时同步；保存浅色时系�
         const {context, page, pageErrors} = await openRealScenePage(browser, server.origin, SCENE, 'day', {initScript: savedThemeMode('system')});
         try {
           await st.test('正例：themeMode=system，系统切深色再切回浅色', async () => {
+            await page.waitForLoadState('load');
+            await page.waitForFunction(
+              () => typeof document.querySelector('openclaw-app-shell')?.context?.theme?.setMode === 'function',
+              null, {timeout: 5000},
+            );
+            assert.equal(await switchThemeMode(page, 'system'), true, '通过原生配色控制器恢复跟随系统');
+            await waitForSystemTheme(page, false);
             assert.equal(await night(page), false, '系统浅色 + 跟随系统：一开始不应是黑夜');
 
-            let armed = await armNightEvent(page);
+            let armed = await armNightEvent(page, true);
             await page.emulateMedia({colorScheme: 'dark'});
-            await page.waitForFunction(() => document.documentElement.hasAttribute('data-pinkie-night'), null, {timeout: 5000});
+            await waitForSystemTheme(page, true);
             assert.deepEqual(await firedWithin(armed, 2000), {fired: true, detail: true}, '切到深色要发 pinkie:night(true)');
 
-            armed = await armNightEvent(page);
+            armed = await armNightEvent(page, false);
             await page.emulateMedia({colorScheme: 'light'});
-            await page.waitForFunction(() => !document.documentElement.hasAttribute('data-pinkie-night'), null, {timeout: 5000});
+            await waitForSystemTheme(page, false);
             assert.deepEqual(await firedWithin(armed, 2000), {fired: true, detail: false}, '切回浅色要发 pinkie:night(false)');
 
             assert.deepEqual(pageErrors, [], '页面不能报错');
