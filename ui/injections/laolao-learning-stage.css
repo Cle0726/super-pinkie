@@ -521,7 +521,7 @@ html[data-pinkie-night] .laolao-learning-packs__tag.is-new { background: rgba(23
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 10px;
+  margin-top: 10px; padding-right: 184px; /* 输入框碧琪挂件压住提交键，让出挂件宽 */
 }
 .laolao-learning-stage__confidence-row {
   display: flex;
