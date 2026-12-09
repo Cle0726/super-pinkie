@@ -236,11 +236,31 @@ test(`3.2 声部「停止」（网关声部）：发 chat.abort {sessionKey, pre
   try {
     const btn = actBtn(p.tab, '网关声部', '停止');
     await hoverRow(p.tab, '网关声部');
+    await p.tab.evaluate(() => {
+      let clickedStop;
+      document.addEventListener('click', (event) => {
+        const stop = event.target.closest('.pk-mb-act');
+        if (stop?.textContent.trim() === '停止' && stop.closest('.pk-mb-score__row')?.textContent.includes('网关声部')) {
+          clickedStop = stop;
+        }
+      }, {capture: true});
+      const gateway = window.__laolaoSidebar;
+      const request = gateway.gwRequest;
+      gateway.gwRequest = function(method, ...args) {
+        // Observe the real click's button before the fake reply can trigger a
+        // board refresh and replace it with a different node.
+        if (method === 'chat.abort') {
+          window.__stopDisabledAtAbort = clickedStop?.disabled === true;
+        }
+        return request.call(this, method, ...args);
+      };
+    });
     await btn.click();
+    await p.tab.waitForFunction(() => typeof window.__stopDisabledAtAbort === 'boolean', null, {timeout: 5000});
     const calls = await p.called('chat.abort');
     assert.equal(calls.length, 1);
     assert.deepEqual(calls[0].params, {sessionKey: 'agent:metre:subagent:gw1', preserveSideRuns: false});
-    assert.equal(await btn.isDisabled(), true);
+    assert.equal(await p.tab.evaluate(() => window.__stopDisabledAtAbort), true, '发出请求前被点击的停止按钮必须已经禁用');
   } finally { await p.tab.close(); }
 });
 
