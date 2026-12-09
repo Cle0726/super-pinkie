@@ -5,6 +5,8 @@
 // 反例：页面载入前设 Pinkie.metreUsageGuardOff = true，只关护栏（侧栏「用量」入口照旧装）——必须报那个 TypeError、停在「加载中」。
 // L111（内核 job 提速）：原来两条各死等 2.5s 再量；改成等到各自的结果真出现（正例：sessions 已补成 [] 且原生空状态出来；
 // 反例：页面报出 TypeError reading 'length'），最多 15s，等不到也照样往下量，由原断言报错。断言一条没改。
+// cle-core#742 删掉了 Metre 下的「从日期范围开始」标题（去说明文字），所以正例按空状态节点判，标题新旧文案都接受；
+// 这样本测试在旧内核和新内核上都能过，不必回退 #742 的文案删除。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -23,11 +25,12 @@ const withoutGuard = () => {
 const LENGTH_ERROR = /reading 'length'/;
 const lengthError = (errors) => errors.filter((e) => LENGTH_ERROR.test(e));
 
-// 正例要等的：用量结果到了、sessions 是数组、原生空状态文案出来了。
+// 正例要等的：用量结果到了、sessions 是数组、原生空状态节点出来了（按 DOM 判，标题新旧文案都接受）。
+// #742 在 Metre 模式下不渲染 .usage-empty-state__title，但仍保留空状态卡片和刷新按钮。
 const emptyStateShown = (page) => page.waitForFunction(() => {
   const el = document.querySelector('openclaw-usage-page');
   return Boolean(el?.usageResult) && Array.isArray(el.usageResult.sessions)
-    && /从日期范围开始|无数据/.test(el.textContent || '');
+    && Boolean(el.querySelector('.usage-empty-state .usage-empty-state__actions button'));
 }, null, {timeout: 15_000});
 
 // 反例要等的：页面报出 TypeError reading 'length'。先看已经收到的（openRealScenePage 建页时就在收 pageerror），
@@ -76,6 +79,7 @@ async function openUsage(t, initScript, settled) {
         sessionsIsArray: Array.isArray(el?.usageResult?.sessions),
         hasResult: Boolean(el?.usageResult),
         entry: typeof window.Pinkie?.metreUsage?.guardUsagePage === 'function',
+        emptyState: Boolean(el?.querySelector('.usage-empty-state .usage-empty-state__actions button')),
         text: (el?.textContent || '').replace(/\s+/g, ' ').slice(0, 400),
       };
     });
@@ -85,14 +89,14 @@ async function openUsage(t, initScript, settled) {
   }
 }
 
-test('网关回的 sessions.usage 缺 sessions：用量页不报错，走原生空状态（从日期范围开始）', async (t) => {
+test('网关回的 sessions.usage 缺 sessions：用量页不报错，走原生空状态（按 DOM，不写死标题文案）', async (t) => {
   const r = await openUsage(t, null, emptyStateShown);
   if (!r) return;
   t.diagnostic(JSON.stringify(r));
   assert.equal(r.state.path, '/usage');
   assert.deepEqual(lengthError(r.errors), [], '不该再报 TypeError reading length');
   assert.ok(r.state.hasResult && r.state.sessionsIsArray, '缺的 sessions 应补成 []');
-  assert.match(r.state.text, /从日期范围开始|无数据/, '应显示原生空状态');
+  assert.ok(r.state.emptyState, '应显示原生空状态（刷新按钮仍可见）');
 });
 
 test('反例：只关护栏（Pinkie.metreUsageGuardOff）时，同样的回包让用量页报 TypeError reading length', async (t) => {
