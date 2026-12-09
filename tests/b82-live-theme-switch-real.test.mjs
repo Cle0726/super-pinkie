@@ -116,15 +116,60 @@ async function withThemeTrace(page, phase, check) {
   }
 }
 
-async function waitForSystemTheme(page, dark) {
-  // Wait for the browser's media query, native theme, and injected root to
-  // agree, not just one attribute written early in the same render.
-  await page.waitForFunction((expectedDark) => {
+async function waitForSystemTheme(page, dark, action) {
+  const timeout = 5000;
+  const latch = await page.evaluateHandle((expectedDark) => {
     const root = document.documentElement;
-    return matchMedia('(prefers-color-scheme: dark)').matches === expectedDark
-      && root.getAttribute('data-theme-mode') === (expectedDark ? 'dark' : 'light')
-      && root.hasAttribute('data-pinkie-night') === expectedDark;
-  }, dark, {polling: 50, timeout: 5000});
+    const media = matchMedia('(prefers-color-scheme: dark)');
+    let resolveWait;
+    let timer;
+    let closed = false;
+    const check = () => {
+      if (resolveWait && media.matches === expectedDark
+        && root.getAttribute('data-theme-mode') === (expectedDark ? 'dark' : 'light')
+        && root.hasAttribute('data-pinkie-night') === expectedDark) finish(true);
+    };
+    const observer = new MutationObserver(check);
+    const finish = (matched = false) => {
+      if (closed) return;
+      closed = true;
+      clearTimeout(timer);
+      observer.disconnect();
+      media.removeEventListener('change', check);
+      resolveWait?.(matched);
+      resolveWait = undefined;
+    };
+    media.addEventListener('change', check);
+    observer.observe(root, {attributes: true, attributeFilter: ['data-theme-mode', 'data-pinkie-night']});
+    return {
+      wait(ms) {
+        if (closed) return false;
+        return new Promise((resolve) => {
+          resolveWait = resolve;
+          timer = setTimeout(finish, ms);
+          // Events may have settled while the action was in flight. Check the
+          // current triple, not a previously matching, possibly stale snapshot.
+          check();
+        });
+      },
+      finish,
+    };
+  }, dark);
+  let timer;
+  try {
+    // Arm before changing the page; only acknowledged actions start the budget.
+    await action();
+    const deadline = performance.now() + timeout;
+    const expired = new Promise((resolve) => { timer = setTimeout(resolve, timeout, false); });
+    const matched = await Promise.race([expired, latch.evaluate((box, ms) => box.wait(ms), timeout)]);
+    if (!matched || performance.now() >= deadline) {
+      throw new Error('B82: system ' + (dark ? 'dark' : 'light') + ' did not converge within ' + timeout + 'ms');
+    }
+  } finally {
+    clearTimeout(timer);
+    await latch.evaluate((box) => box.finish()).catch(() => {});
+    await latch.dispose().catch(() => {});
+  }
 }
 
 test('B82 真页面：跟随系统时深浅色实时同步；保存浅色时系统切深色不跟', {timeout: 300_000}, async (t) => {
@@ -151,18 +196,17 @@ test('B82 真页面：跟随系统时深浅色实时同步；保存浅色时系�
               null, {timeout: 5000},
             );
             await armThemeTrace(page);
-            assert.equal(await switchThemeMode(page, 'system'), true, '通过原生配色控制器恢复跟随系统');
-            await waitForSystemTheme(page, false);
+            await waitForSystemTheme(page, false, async () => {
+              assert.equal(await switchThemeMode(page, 'system'), true, '通过原生配色控制器恢复跟随系统');
+            });
             assert.equal(await night(page), false, '系统浅色 + 跟随系统：一开始不应是黑夜');
 
             let armed = await armNightEvent(page, true);
-            await page.emulateMedia({colorScheme: 'dark'});
-            await waitForSystemTheme(page, true);
+            await waitForSystemTheme(page, true, () => page.emulateMedia({colorScheme: 'dark'}));
             assert.deepEqual(await firedWithin(armed, 2000), {fired: true, detail: true}, '切到深色要发 pinkie:night(true)');
 
             armed = await armNightEvent(page, false);
-            await page.emulateMedia({colorScheme: 'light'});
-            await waitForSystemTheme(page, false);
+            await waitForSystemTheme(page, false, () => page.emulateMedia({colorScheme: 'light'}));
             assert.deepEqual(await firedWithin(armed, 2000), {fired: true, detail: false}, '切回浅色要发 pinkie:night(false)');
 
             assert.deepEqual(pageErrors, [], '页面不能报错');
