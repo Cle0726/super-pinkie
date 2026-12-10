@@ -241,6 +241,7 @@ T3 自己的许可流程（`docs/internals/open-source-licenses.md`）：构建�
 
 ## 7. 本文没做的
 
+- 后续的 C.le. 三家真机桥接尝试及脱敏事件摘录见 [`progress/K8-2-real-engines.md`](progress/K8-2-real-engines.md)。它**不是** T3 Code 原版实跑，且三家样本不完整，不能代替下述 K8-0 第 4 步或据此判通过。
 - 没装依赖、没跑起来、没录事件流样本（K8-0 第 4 步，归 L108；L108 待隔离环境）。
 - 没展开传递依赖的许可（L106）。
 - 没和 C.le. 网关的 `chat`、`agent`、`sessions.*`、`pinkie.*` 逐个对照（L107）。
