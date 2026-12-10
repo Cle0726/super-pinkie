@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-
+  if (window.Pinkie?.phrases) return;
   // Presentation only: replies/tool output stay intact. The reserved gateway
   // failure sentinel is localized as a system notice, not a character reply.
   //
