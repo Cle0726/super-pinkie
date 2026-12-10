@@ -66,14 +66,18 @@ for (const night of [false, true]) {
       const m = await measure(browser, SKIN, night);
       assert.deepEqual(m.res.map((x) => x.k).sort(), ['active time', 'date 今天', 'date 昨天', 'hover time', 'row time'], 'measured the plain, active and hovered rows');
       assert.ok(m.min >= 4.5, `12px date / time ≥ 4.5:1, also on the active row: ${m.min.toFixed(2)} ${JSON.stringify(m.res)}`);
-      assert.equal(m.empty, night ? 'rgb(145, 141, 132)' : 'rgb(119, 115, 107)', 'only the date / time changed; other muted text still uses --metre-muted');
+      // 12-07 21:32：--metre-muted 日 #5E5A53 / 夜 #A4A097
+      assert.equal(m.empty, night ? 'rgb(164, 160, 151)' : 'rgb(94, 90, 83)', 'only the date / time changed; other muted text still uses --metre-muted');
     } finally { await browser.close(); }
   });
 }
 
-test(`counter-example: back on plain --metre-muted the day date / time drop under 4.5:1 (${engine})`, {timeout: 60_000}, async () => {
+test(`counter-example: back on plain --metre-muted (and the pre-12-07 #77736B) the day date / time drop under 4.5:1 (${engine})`, {timeout: 60_000}, async () => {
   assert.equal(SKIN.split('color: var(--metre-side-muted) !important').length - 1, 2, 'exactly the date and the time rule use --metre-side-muted');
-  const swapped = SKIN.split('color: var(--metre-side-muted) !important').join('color: var(--metre-muted) !important');
+  // 12-07 21:32 起日间 --metre-muted 是 #5E5A53，本身就过 4.5；反例同时换回旧弱化色 #77736B。
+  assert.equal(SKIN.split('--metre-muted: #5E5A53;').length - 1, 1, 'the day muted token is #5E5A53');
+  const swapped = SKIN.split('color: var(--metre-side-muted) !important').join('color: var(--metre-muted) !important')
+    .replace('--metre-muted: #5E5A53;', '--metre-muted: #77736B;');
   const browser = await launch();
   try {
     const m = await measure(browser, swapped, false);
