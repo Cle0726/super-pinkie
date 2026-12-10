@@ -341,6 +341,8 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     // （清点和取舍见 briefs/metre-mode-1113/INJECTION-INVENTORY.md）。门禁、进度说明、后台命令、提问卡照旧。
     const metre = mode === 'metre';
     const injectWorkspaceMarkdown = mode !== 'none' && !metre;
+    // Keep changing facts out of the system prefix so later turns can reuse it.
+    const turnContext = [];
     const blocks = [
       ...(!tierPrompt ? ['\n' + COMPLETION_TRUTH_RULES + '\n'] : []),
       ...(!metre ? ['\n' + TOOL_PROGRESS_RULES + '\n'] : []),
@@ -361,7 +363,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       try {
         this.memory.captureExplicit({...ctx, mode}, event.prompt || '');
         const recalled = this.memory.retrieve({...ctx, mode}, event.prompt || '', {limit: 8, maxCharacters: 6000});
-        blocks.push(renderRetrievedMemory(recalled));
+        turnContext.push(renderRetrievedMemory(recalled));
       } catch {}
       blocks.push('\n' + memorySystemRules(mode) + '\n');
     }
@@ -426,9 +428,9 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
         // Metre：只留项目速览（绑定项目里真实的命令和目录）和改完自动查语法，两样都是现场事实，不是打法。
         try {
           const brief = projectBriefBlock(sessionKey, {stateRoot: pinkieStateRoot()});
-          if (brief) blocks.push('\n' + brief + '\n');
+          if (brief) turnContext.push(brief);
           const broken = codeWatch.block(sessionKey);
-          if (broken) blocks.push('\n' + broken + '\n');
+          if (broken) turnContext.push(broken);
         } catch {}
       } else if (routedPrompt && !internalControlText(routedPrompt) && !runtimeTurnText(routedPrompt) && !CONTINUATION_ONLY_PROMPT.test(routedPrompt)) {
         try {
@@ -448,10 +450,10 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
           const direction = designDirectionBlock(routed.kinds || [], routedPrompt, {mode, sessionKey});
           if (direction) blocks.push('\n' + direction + '\n');
           const brief = projectBriefBlock(sessionKey, {stateRoot: pinkieStateRoot()});
-          if (brief) blocks.push('\n' + brief + '\n');
+          if (brief) turnContext.push(brief);
           // 改完自动查语法：写文件的工具动过的代码文件还有语法错，就放到眼前。
           const broken = codeWatch.block(sessionKey);
-          if (broken) blocks.push('\n' + broken + '\n');
+          if (broken) turnContext.push(broken);
           // 子会话的时机：用户多半不知道可以分会话，由引擎看情况提醒碧琪自己提出。
           // 要操控软件：指到现成动作，并把这台电脑上存好的流程放到眼前。
           const desk = deskHintBlock(routedPrompt, {mode});
@@ -467,7 +469,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       const stillRunning = runningBackgroundJobs(sessionKey);
       if (stillRunning.length) {
         const list = stillRunning.slice(0, 4).map(job => `「${job.command.replace(/\s+/g, ' ').slice(0, 80)}」（已跑约 ${Math.max(1, Math.round((Date.now() - job.startedAt) / 60_000))} 分钟）`).join('、');
-        blocks.push(`\n【后台还在跑】${list}。先回用户这条消息；回完继续做不依赖它的事，结束时系统会叫你，别重复开同一个命令，也别说成已经做完。\n`);
+        turnContext.push(`【后台还在跑】${list}。先回用户这条消息；回完继续做不依赖它的事，结束时系统会叫你，别重复开同一个命令，也别说成已经做完。`);
       }
     }
     const reloaded = this.recentCompaction.get(sessionKey);
@@ -494,7 +496,8 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       parentState.lastEventAt = Date.now();
       this.setRun(sessionKey, parentState);
     }
-    return {appendSystemContext: blocks.filter(Boolean).join('')};
+    const appendContext = turnContext.filter(Boolean).join('\n\n');
+    return {appendSystemContext: blocks.filter(Boolean).join(''), ...(appendContext ? {appendContext} : {})};
   }
 
   parentEnded(event = {}, ctx = {}) {
