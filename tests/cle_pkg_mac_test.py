@@ -149,6 +149,17 @@ class ClePkgMacTest(unittest.TestCase):
 
     # ---- 门禁：不带 --yes 只列计划 ----
 
+    def test_utf8_locale_runs_backup_install_and_restore(self):
+        locale = {"LC_ALL": "", "LANG": "en_US.UTF-8"}
+        dry = self.run_tool("backup-current", **locale)
+        self.assertEqual(dry.returncode, 2, dry.stderr)
+        self.assertIn("backup-current：只列计划", dry.stdout)
+        self.assertEqual(self.backups_list(), [])
+        for name in SCRIPTS:
+            r = self.ok(name, **locale)
+            self.assertIn(f"{name}：动手", r.stdout)
+        self.assertEqual(version_of(self.app), "2.5.54")
+
     def test_without_yes_plans_only_and_touches_nothing(self):
         self.plist(WATCHDOG, "w1")
         before = self.snapshot()

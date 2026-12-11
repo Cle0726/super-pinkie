@@ -37,6 +37,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          python3 -m unittest tests/cle_pkg_mac_test.py
           root="$RUNNER_TEMP/k5-backup-tool-probe"
           mkdir -- "$root"
           python3 -u tools/k5-candidate-migration/mac_probe.py --root "$root" --source product --backup-tool-probe

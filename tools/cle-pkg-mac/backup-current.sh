@@ -30,7 +30,7 @@ backup_finish() {
     done
   } > "$PART/manifest.txt"
   cle_mv_new "$PART" "$FINAL"
-  cle_say "备份在 $FINAL："
+  cle_say "备份在 ${FINAL}："
   cat "$FINAL/manifest.txt"
 }
 
