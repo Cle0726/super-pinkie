@@ -30,6 +30,7 @@ capture = temp_tools / "ui-parity/capture.mjs"
 capture.write_text(changed, encoding="utf-8", newline="\n")
 shutil.copyfile(repo / "tools/windows-smoke/desktop_shot.py", temp_tools / "windows-smoke/desktop_shot.py")
 results = {}
+trial_results = {}
 
 def matrix(exe, env, output, label, pid):
     runtime = smoke.runtime_dir(exe)
@@ -51,13 +52,18 @@ def matrix(exe, env, output, label, pid):
                          "median_pixel_changes": data.get("median_pixel_changes"),
                          "window": data.get("window"), "small_capture_skipped": mode == "max_only"}
         (root/"receipt.json").write_text(json.dumps(results, indent=2)+"\n", encoding="utf-8")
+    trial_results[label] = dict(results)
+    (root/"receipt.json").write_text(json.dumps(trial_results, indent=2)+"\n", encoding="utf-8")
     return {"passed": all(v["capture_exit"] == 0 and v["verified"] is True for v in results.values())}
 
 if smoke.http_ready():
     raise SystemExit("Fixture port already occupied: refuse to touch existing gateway")
 subprocess.run([sys.executable, str(repo/"tools/windows-smoke/desktop_shot.py"), "--prepare"], check=True)
 smoke.capture_native_ui = matrix
-result = smoke.scenario("fresh", app/"超級碧琪.exe", root/"profile", out)
-print(json.dumps({"matrix": results, "scenario_passed": result["passed"]}, ensure_ascii=False))
-if set(results) != {"normal_then_max", "max_only"}:
-    raise SystemExit("Both observations required; no conclusion")
+for index in range(3):
+    label = f"fresh-{index + 1}"
+    results.clear()
+    result = smoke.scenario(label, app/"超級碧琪.exe", root/("profile-"+label), out)
+    print(json.dumps({"label": label, "matrix": results, "scenario_passed": result["passed"]}, ensure_ascii=False))
+    if set(results) != {"normal_then_max", "max_only"}:
+        raise SystemExit("Both observations required in each isolated fresh profile; no conclusion")
