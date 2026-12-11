@@ -270,7 +270,8 @@ assert.equal(t.manifest.commit,process.argv[2]);
 
     def package_tool(self, name):
         try:
-            self.cmd(name, ["/bin/bash", self.src / "tools/cle-pkg-mac" / (name+".sh"),"--yes"], 420)
+            helpers = Path(__file__).resolve().parents[1] / "cle-pkg-mac"
+            self.cmd(name, ["/bin/bash", helpers / (name+".sh"),"--yes"], 420)
         except RuntimeError:
             # Isolated tools receive an allowlisted environment and only the
             # synthetic profile. Never dump gateway logs or the profile.
