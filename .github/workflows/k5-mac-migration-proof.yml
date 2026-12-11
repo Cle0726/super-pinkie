@@ -41,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = b860be60daa45f32fa79435317a693c1efcbef81
-          test "$(node tools/core/manifest.mjs field cle.version)" = 2027.1.1
+          node -e 'const m=require("./core-manifest.json"); if(m.default!=="cle" || m.cle.version!=="2027.1.1" || m.cle.sha256!=="d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b") process.exit(1)'
           python3 -m pip install --disable-pip-version-check edge-tts aiohttp
           tgz="$(node tools/core/manifest.mjs fetch-cle --cache-dir "$RUNNER_TEMP/core-cache")"
           printf 'PINKIE_CLE_CORE_TARBALL=%s\n' "$tgz" >> "$GITHUB_ENV"
