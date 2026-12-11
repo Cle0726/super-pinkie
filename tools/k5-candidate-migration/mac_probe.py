@@ -15,6 +15,7 @@ OLD = "ca183547e6ba8b223cf89b6df1b8bc28289e1f8b"
 NEW = "b860be60daa45f32fa79435317a693c1efcbef81"
 CORE = "d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b"
 PORT = 5255
+PHASE_PORT = {"old": PORT, "new": PORT + 1, "restored": PORT + 2}
 TOK = "pinkie-k5-isolated-synthetic-only-token"
 KEY = "agent:main:k5-isolated-6d51"
 TEXT = "K5 synthetic history 6d51"
@@ -59,10 +60,10 @@ def structural_diff(a, b, trail=""):
     return [] if a == b else [{"path": trail, "change": "modified"}]
 
 
-def fail_port():
+def fail_port(port):
     s = socket.socket()
     try:
-        s.bind(("127.0.0.1", PORT))
+        s.bind(("127.0.0.1", port))
     finally:
         s.close()
 
@@ -167,6 +168,7 @@ class Probe:
         self.files=[transcript,index,mem,skill,prefs]
 
     def read_phase(self, label, expected):
+        port = PHASE_PORT[label]
         info=json_read(self.app/"Contents/Resources/SuperPinkie/build-info.json")
         assert info["commit"]==expected and info["guard"] is True and info["channel"]=="release",info
         if expected==NEW:
@@ -178,10 +180,15 @@ class Probe:
         cfg=json_read(self.config)
         assert cfg["gateway"]["port"]==PORT
         put_json(self.out/(label+"-config.json"),cfg)
-        fail_port()
+        # A previous phase's closed TCP connections can still be in TIME_WAIT
+        # on macOS. Use a distinct loopback listener per phase without changing
+        # the persisted fixture config or connecting to a formal service.
+        fail_port(port)
+        self.env["OPENCLAW_GATEWAY_PORT"] = str(port)
+        self.env["PINKIE_GATEWAY_URL"] = f"http://127.0.0.1:{port}/"
         outcomes={}
         with (self.out/(label+"-gateway.log")).open("wb") as log:
-            p=subprocess.Popen([str(a) for a in [*checkout,"gateway","run","--port",PORT,"--bind","loopback"]],
+            p=subprocess.Popen([str(a) for a in [*checkout,"gateway","run","--port",port,"--bind","loopback"]],
                                env=self.env,cwd=self.root,stderr=subprocess.STDOUT,stdout=log,
                                creationflags=0)
             try:
@@ -190,7 +197,7 @@ class Probe:
                     if p.poll() is not None:
                         raise RuntimeError(f"{label}: gateway exited {p.returncode}")
                     try:
-                        with HTTP.open(f"http://127.0.0.1:{PORT}/healthz",timeout=2) as res:
+                        with HTTP.open(f"http://127.0.0.1:{port}/healthz",timeout=2) as res:
                             if res.status==200:
                                 break
                     except OSError:
@@ -198,7 +205,7 @@ class Probe:
                 else:
                     raise RuntimeError(f"{label}: isolated gateway not healthy")
                 def rpc(method, params, expected_strings):
-                    args=[*checkout,"gateway","call",method,"--url",f"ws://127.0.0.1:{PORT}","--token",TOK,
+                    args=[*checkout,"gateway","call",method,"--url",f"ws://127.0.0.1:{port}","--token",TOK,
                           "--params",json.dumps(params),"--timeout",90000,"--json"]
                     text=self.cmd(label+"-"+method,args,185)
                     outcomes[method]=all(s in text for s in expected_strings)
@@ -213,6 +220,10 @@ class Probe:
                 if p.poll() is None:
                     p.terminate()
                     p.wait(timeout=35)
+        with socket.socket() as probe:
+            probe.settimeout(2)
+            if probe.connect_ex(("127.0.0.1", port)) == 0:
+                raise RuntimeError(f"{label}: isolated phase still has a listening port")
         self.report[label]={"commit":expected,"core":info.get("core"),"hashes":fingerprint,"readouts":outcomes}
         put_json(self.receipt,self.report)
         if not all(outcomes.values()):
@@ -221,7 +232,8 @@ class Probe:
 
 
     def run(self):
-        fail_port()
+        for port in PHASE_PORT.values():
+            fail_port(port)
         assert sha(self.old_zip) == "b207107d882a13bd6d035124ab2e2c7bb5570ef60dbee8cfbd5c38204dff9685"
         self.report["package_sha256"] = {"old": sha(self.old_zip), "candidate": sha(self.new_zip)}
         put_json(self.receipt, self.report)
