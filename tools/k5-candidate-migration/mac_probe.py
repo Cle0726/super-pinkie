@@ -269,12 +269,41 @@ assert.equal(t.manifest.commit,process.argv[2]);
         put_json(self.receipt, self.report)
 
     def package_tool(self, name):
-        self.cmd(name, ["/bin/bash", self.src / "tools/cle-pkg-mac" / (name+".sh"),"--yes"], 420)
+        try:
+            self.cmd(name, ["/bin/bash", self.src / "tools/cle-pkg-mac" / (name+".sh"),"--yes"], 420)
+        except RuntimeError:
+            # Isolated tools receive an allowlisted environment and only the
+            # synthetic profile. Never dump gateway logs or the profile.
+            raw = (self.out / (name+".log")).read_text(encoding="utf-8", errors="replace")
+            raw = raw.replace(str(self.root), "<fixture>").replace(str(self.src), "<source>")
+            lines = raw.splitlines()
+            for line in lines[-14:]:
+                print("isolated package tool:", line[:400], flush=True)
+            raise
+
+
+def backup_probe(root, source):
+    # Fail cheaply before signing/building 700 MB if the runner cannot back
+    # up even a minimal disposable App with the same path and tools.
+    for name in ("old-placeholder.zip","new-placeholder.zip"):
+        put(root/name, "")
+    probe=Probe(root, source, root/"old-placeholder.zip", root/"new-placeholder.zip")
+    put_json(probe.app/"Contents/Resources/SuperPinkie/build-info.json",
+             {"version":"2.5.54","channel":"release","commit":OLD})
+    probe.package_tool("backup-current")
 
 
 if __name__ == "__main__":
     parser=argparse.ArgumentParser()
-    for flag in ("root","source","old","candidate"):
+    for flag in ("root","source"):
         parser.add_argument("--"+flag,type=Path,required=True)
+    parser.add_argument("--old",type=Path)
+    parser.add_argument("--candidate",type=Path)
+    parser.add_argument("--backup-tool-probe",action="store_true")
     arg=parser.parse_args()
-    Probe(arg.root, arg.source, arg.old, arg.candidate).run()
+    if arg.backup_tool_probe:
+        backup_probe(arg.root,arg.source)
+    elif arg.old and arg.candidate:
+        Probe(arg.root,arg.source,arg.old,arg.candidate).run()
+    else:
+        parser.error("--old and --candidate are required")
