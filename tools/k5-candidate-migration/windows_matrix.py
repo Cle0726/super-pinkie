@@ -42,15 +42,24 @@ def matrix(exe, env, output, label, pid):
             trial_env.pop("K5_SKIP_NORMAL_CAPTURE", None)
         args = [runtime/"bin/node.exe", capture, "--control-ui", runtime/"node_modules/openclaw/dist/control-ui",
                 "--cdp", env["PINKIE_SMOKE_WEBVIEW_CDP"], "--browser", "webview2",
-                "--native-platform", "windows", "--views", "home", "--label", mode,
+                "--native-platform", "windows", "--label", mode,
                 "--desktop-python", sys.executable, "--app-pid", str(pid), "--out", output, "--strict"]
+        # First run uses the full original home/chat/cards/sidebar/learning/power
+        # set exactly like the release gate; the second only isolates home.
+        if mode == "max_only":
+            args += ["--views", "home"]
         r = subprocess.run([str(a) for a in args], env=trial_env, text=True, capture_output=True,
-                           encoding="utf-8", errors="replace", timeout=240)
+                           encoding="utf-8", errors="replace", timeout=480)
         rec = output/(mode+"-home-large-desktop.json")
         data = json.loads(rec.read_text(encoding="utf-8")) if rec.is_file() else {}
+        evidence = output / (mode+"-evidence.json")
+        detail = json.loads(evidence.read_text(encoding="utf-8")) if evidence.is_file() else {}
+        failure = detail.get("failure") or {}
         results[mode] = {"capture_exit": r.returncode, "verified": data.get("verified"),
                          "median_pixel_changes": data.get("median_pixel_changes"),
-                         "window": data.get("window"), "small_capture_skipped": mode == "max_only"}
+                         "window": data.get("window"), "small_capture_skipped": mode == "max_only",
+                         "failed_view": failure.get("view") if failure.get("view") in
+                             ("home", "chat", "cards", "sidebar", "learning", "power") else None}
         (root/"receipt.json").write_text(json.dumps(results, indent=2)+"\n", encoding="utf-8")
     trial_results[label] = dict(results)
     (root/"receipt.json").write_text(json.dumps(trial_results, indent=2)+"\n", encoding="utf-8")
