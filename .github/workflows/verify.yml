@@ -5,7 +5,7 @@ name: Verify
 # on any listed test that has started passing.  Python tests must all pass.
 on:
   push:
-    branches: ["fix/windows-*"]
+    branches: ["fix/windows-*", "ci/k5-linux-verify-once"]
   workflow_call:
 
 permissions:
@@ -35,7 +35,7 @@ jobs:
           deps="$RUNNER_TEMP/pinkie-release-verify-deps"
           version="$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
           npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
-          "$deps/node_modules/.bin/playwright" install --with-deps webkit
+          "$deps/node_modules/.bin/playwright" install --with-deps webkit chromium
           echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
       - name: Capture the pinned main Metre regression baseline on Linux
         run: |
