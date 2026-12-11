@@ -47,6 +47,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Pinned candidate is unavailable' }
           if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root 'candidate.zip')).Hash -ne '88b1c40644d04349e9a854f69e0be922b684465e60caef4c68358ca3468538ff') { throw 'Candidate digest mismatch' }
           Expand-Archive -LiteralPath (Join-Path $root 'candidate.zip') -DestinationPath (Join-Path $root 'candidate')
+          $bundle = @(Get-ChildItem -LiteralPath (Join-Path $root 'candidate') -Recurse -File -Filter build-info.json |
+            Where-Object { $_.Directory.Name -eq '_internal' -and
+              (Test-Path -LiteralPath (Join-Path $_.Directory.Parent.FullName '超級碧琪.exe') -PathType Leaf) })
+          if ($bundle.Count -ne 1) { throw 'Expected exactly one candidate App' }
+          "K5_VERIFIED_APP=$($bundle[0].Directory.Parent.FullName)" >> $env:GITHUB_ENV
           @'
           import assert from 'node:assert/strict';
           import {bundleTrust} from './installer/guard/guard.mjs';
@@ -58,7 +63,7 @@ jobs:
           assert.equal(info.coreVersion,'2027.1.1');
           assert.equal(info.channel,'release');
           assert.equal(bundleTrust(root,{}).ok,true);
-          '@ | node --input-type=module - (Join-Path $root 'candidate/超級碧琪/_internal')
+          '@ | node --input-type=module - $bundle[0].Directory.FullName
           if ($LASTEXITCODE -ne 0) { throw 'Signed identity mismatch' }
       - name: Compare stock capture then direct maximum on the same fresh App
         shell: pwsh

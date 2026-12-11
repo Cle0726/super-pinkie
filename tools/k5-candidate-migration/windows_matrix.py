@@ -14,7 +14,9 @@ sys.path[:0] = [str(repo), str(repo / "tools/windows-smoke")]
 import smoke  # noqa: E402
 
 root = Path(os.environ["RUNNER_TEMP"]).resolve() / "pinkie-k5-matrix"
-app = root / "candidate" / "超級碧琪"
+app = Path(os.environ["K5_VERIFIED_APP"]).resolve(strict=True)
+if not app.is_relative_to((root / "candidate").resolve(strict=True)):
+    raise SystemExit("Signed candidate is outside the isolated directory")
 out = root / "out"
 out.mkdir(parents=True)
 temp_tools = root / "matrix-tools"
