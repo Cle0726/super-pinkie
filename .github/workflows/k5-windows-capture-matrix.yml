@@ -1,0 +1,75 @@
+name: K5 Windows stock-capture differential
+
+on:
+  push:
+    branches: ["codex/k5-signed-migration"]
+    paths: [".github/workflows/k5-windows-capture-matrix.yml", "tools/k5-candidate-migration/windows_matrix.py"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  matrix:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.20.0"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install isolated smoke dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: playwright==1.66.0 pillow==13.0.0 psutil==7.2.2 pywin32==312
+          if ($LASTEXITCODE -ne 0) { throw 'Python dependencies failed' }
+          $deps = Join-Path $env:RUNNER_TEMP 'pinkie-k5-matrix-deps'
+          npm install --prefix $deps --no-save --no-package-lock --ignore-scripts playwright@1.66.0 ws@8.23.0
+          if ($LASTEXITCODE -ne 0) { throw 'Node dependencies failed' }
+          "PINKIE_UI_DEPS=$deps" >> $env:GITHUB_ENV
+      - name: Download and verify the exact earlier signed candidate
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pinkie-k5-matrix'
+          New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
+          @'
+          import pathlib, subprocess, sys
+          with pathlib.Path(sys.argv[1]).open("xb") as out:
+              subprocess.run(["gh","api","repos/Cle0726/super-pinkie/actions/artifacts/16483831375/zip"],stdout=out,check=True)
+          '@ | python - (Join-Path $root 'candidate.zip')
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned candidate is unavailable' }
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root 'candidate.zip')).Hash -ne '88b1c40644d04349e9a854f69e0be922b684465e60caef4c68358ca3468538ff') { throw 'Candidate digest mismatch' }
+          Expand-Archive -LiteralPath (Join-Path $root 'candidate.zip') -DestinationPath (Join-Path $root 'candidate')
+          @'
+          import assert from 'node:assert/strict';
+          import {bundleTrust} from './installer/guard/guard.mjs';
+          import {readFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          const root=process.argv[2];
+          const info=JSON.parse(readFileSync(join(root,'build-info.json')));
+          assert.equal(info.commit,'b860be60daa45f32fa79435317a693c1efcbef81');
+          assert.equal(info.coreVersion,'2027.1.1');
+          assert.equal(info.channel,'release');
+          assert.equal(bundleTrust(root,{}).ok,true);
+          '@ | node --input-type=module - (Join-Path $root 'candidate/超級碧琪/_internal')
+          if ($LASTEXITCODE -ne 0) { throw 'Signed identity mismatch' }
+      - name: Compare stock capture then direct maximum on the same fresh App
+        shell: pwsh
+        run: |
+          python -u tools/k5-candidate-migration/windows_matrix.py
+          if ($LASTEXITCODE -ne 0) { throw 'Matrix incomplete' }
+      - name: Upload only the synthetic numerical receipt
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k5-windows-capture-matrix
+          path: ${{ runner.temp }}/pinkie-k5-matrix/receipt.json
+          if-no-files-found: ignore
+          retention-days: 3
