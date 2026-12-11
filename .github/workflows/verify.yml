@@ -5,7 +5,7 @@ name: Verify
 # on any listed test that has started passing.  Python tests must all pass.
 on:
   push:
-    branches: ["fix/windows-*"]
+    branches: ["fix/windows-*", "ci/k5-linux-pinned-core-once"]
   workflow_call:
 
 permissions:
@@ -20,6 +20,8 @@ jobs:
       METRE_MAIN_REFERENCE: cb7931c30ef82b7ac591bec456bd0c2bb7ee048f
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: ${{ github.ref != 'refs/heads/ci/k5-linux-pinned-core-once' }}
       - uses: actions/setup-node@v4
         with:
           node-version: "24.20.0"
@@ -35,7 +37,7 @@ jobs:
           deps="$RUNNER_TEMP/pinkie-release-verify-deps"
           version="$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
           npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
-          "$deps/node_modules/.bin/playwright" install --with-deps webkit
+          "$deps/node_modules/.bin/playwright" install --with-deps webkit chromium
           echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
       - name: Capture the pinned main Metre regression baseline on Linux
         run: |
@@ -44,6 +46,18 @@ jobs:
           PINKIE_INVENTORY_SOURCE_ROOT="$RUNNER_TEMP/metre-main-reference" \
             node tools/metre/inject-inventory.mjs --save-baseline "$RUNNER_TEMP/metre-main.json"
           echo "PINKIE_METRE_MAIN_BASELINE=$RUNNER_TEMP/metre-main.json" >> "$GITHUB_ENV"
+      - name: Verify and select the pinned public C.le. Core
+        if: github.event_name == 'push' && github.ref == 'refs/heads/ci/k5-linux-pinned-core-once'
+        shell: bash
+        run: |
+          core_dir="$(mktemp -d "$RUNNER_TEMP/pinkie-linux-pinned-core.XXXXXXXX")"
+          pin_url="$(node -p "require('./core-manifest.json').cle.url")"
+          test "$pin_url" = "https://github.com/Cle0726/cle-core/releases/download/cle-core-v2027.1.1/cle-core-v2027.1.1.tgz"
+          core_tgz="$core_dir/cle-core.tgz"
+          curl -q --fail --silent --show-error --location --proto "=https" --proto-redir "=https" --max-time 90 --output "$core_tgz" "$pin_url"
+          pin_path="$(env -u CLE_CORE_TOKEN -u GH_TOKEN -u GITHUB_TOKEN PINKIE_CLE_CORE_TARBALL="$core_tgz" node tools/core/manifest.mjs fetch-cle --cache-dir "$core_dir/checked")"
+          test "$pin_path" = "$core_tgz"
+          printf 'PINKIE_CLE_CORE_TARBALL=%s\n' "$core_tgz" >> "$GITHUB_ENV"
       - name: Node tests against the known-failure list
         run: node tools/release-gate/run-tests.mjs
       - name: Python tests
@@ -55,3 +69,15 @@ jobs:
           find ui/injections -name '*.js' -print0 | xargs -0 -n1 node --check
           find . -name '*.sh' -not -path './.git/*' -print0 | xargs -0 -n1 bash -n
           python -m py_compile services/process_io.py services/party/server.py services/roundtable/server.py services/tts/edge_tts_server.py proxy/ur-rewrite-proxy.py app/super_pinkie.py app/windows_desktop.py tools/windows-smoke/smoke.py
+      - name: Keep only synthetic long-conversation failure images
+        if: ${{ failure() && github.event_name == 'push' && github.ref == 'refs/heads/ci/k5-linux-pinned-core-once' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-pinned-core-long-conversation-proof
+          path: |
+            tests/visual/diff-real/long-conversation-day.actual.png
+            tests/visual/diff-real/long-conversation-day.diff.png
+            tests/visual/diff-real/long-conversation-night.actual.png
+            tests/visual/diff-real/long-conversation-night.diff.png
+          if-no-files-found: ignore
+          retention-days: 2
