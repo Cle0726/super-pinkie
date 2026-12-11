@@ -5,7 +5,7 @@ name: Windows smoke
 # uploaded.  Manual runs test a published release or build this ref; the
 # release and UI parity workflows call it with the onedir they just built.
 # For the fixed signed RC diagnostic dispatch this existing workflow on the reviewed
-# win/k5-signed-max-diagnostic branch with package=release and release_tag=signed-rc-desktop-max.
+# win/k5-signed-verdict-diagnostic branch with package=release and release_tag=signed-rc-desktop-max.
 on:
   workflow_dispatch:
     inputs:
@@ -46,7 +46,7 @@ permissions:
 
 jobs:
   smoke:
-    if: ${{ !(github.event_name == 'workflow_dispatch' && github.repository == 'Cle0726/super-pinkie' && github.ref == 'refs/heads/win/k5-signed-max-diagnostic' && inputs.package == 'release' && inputs.release_tag == 'signed-rc-desktop-max') }}
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.repository == 'Cle0726/super-pinkie' && github.ref == 'refs/heads/win/k5-signed-verdict-diagnostic' && inputs.package == 'release' && inputs.release_tag == 'signed-rc-desktop-max') }}
     runs-on: windows-latest
     timeout-minutes: 90
     env:
@@ -157,7 +157,7 @@ jobs:
           if-no-files-found: warn
 
   signed-rc-desktop-max:
-    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'Cle0726/super-pinkie' && github.ref == 'refs/heads/win/k5-signed-max-diagnostic' && inputs.package == 'release' && inputs.release_tag == 'signed-rc-desktop-max' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'Cle0726/super-pinkie' && github.ref == 'refs/heads/win/k5-signed-verdict-diagnostic' && inputs.package == 'release' && inputs.release_tag == 'signed-rc-desktop-max' }}
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -181,7 +181,11 @@ jobs:
           python -m pip install --disable-pip-version-check --only-binary=:all: playwright==1.66.0 pillow==13.0.0 psutil==7.2.2 pywin32==312
           if ($LASTEXITCODE -ne 0) { throw 'Python smoke dependencies failed' }
           $help = python tools/windows-smoke/smoke.py --help | Out-String
-          if ($LASTEXITCODE -ne 0 -or $help -notmatch '--desktop-max-diagnostic') { throw 'Reviewed diagnostic CLI missing' }
+          if ($LASTEXITCODE -ne 0) { throw 'Reviewed diagnostic CLI missing' }
+          foreach ($required in '--strict','--old-app','--upstream-probe','--desktop-max-diagnostic','--signed-verdict') {
+            $flag = [regex]::Escape($required)
+            if ($help -notmatch ("(?<![\w-])" + $flag + "(?![\w-])")) { throw 'Reviewed diagnostic CLI missing' }
+          }
           $deps = Join-Path $env:RUNNER_TEMP 'pinkie-signed-rc-ui-deps'
           npm install --prefix $deps --no-save --no-package-lock --ignore-scripts playwright@1.66.0 ws@8.23.0
           if ($LASTEXITCODE -ne 0) { throw 'UI capture dependencies failed' }
@@ -251,7 +255,7 @@ jobs:
           console.log('Verified exact signed RC from GitHub artifact 16483831375');
           '@ | node --input-type=module - $bundleRoot
           if ($LASTEXITCODE -ne 0) { throw 'Signed package identity failed' }
-          python tools/windows-smoke/smoke.py --app $verifiedApp --old-app $oldApp --work (Join-Path $root 'synthetic-profile') --out (Join-Path $root 'out') --strict --upstream-probe --desktop-max-diagnostic *> (Join-Path $root 'smoke-local.log')
+          python tools/windows-smoke/smoke.py --app $verifiedApp --old-app $oldApp --work (Join-Path $root 'synthetic-profile') --out (Join-Path $root 'out') --strict --upstream-probe --desktop-max-diagnostic --signed-verdict *> (Join-Path $root 'smoke-local.log')
           if ($LASTEXITCODE -ne 0) { throw 'Strict packaged smoke failed; see allowed diagnostic evidence (result stays red)' }
       - name: Select only synthetic maximum-window diagnostic evidence
         if: ${{ always() && !cancelled() }}
@@ -273,6 +277,74 @@ jobs:
               }
             }
           }
+          @'
+          import json, stat, sys
+          from pathlib import Path
+
+          root = Path(sys.argv[1])
+          sys.path.insert(0, str(Path(sys.argv[2]) / "tools" / "windows-smoke"))
+          try:
+              from signed_verdict import IDS, STATES
+          except (ImportError, OSError):
+              sys.exit(2)
+
+          out = root / "out"
+          evidence = root / "evidence-only"
+          source = out / "signed-smoke-verdict.json"
+          dest = evidence / "signed-smoke-verdict.json"
+          cap = 1024
+          phases = ("fresh", "upstream", "upgrade")
+          keys = ("exit_code", *phases, "first_failure")
+
+          def reparse(info):
+              return bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+
+          def unique_object(pairs):
+              result = {}
+              for key, value in pairs:
+                  if key in result:
+                      raise ValueError()
+                  result[key] = value
+              return result
+
+          try:
+              for directory in (root, out, evidence):
+                  info = directory.lstat()
+                  if reparse(info) or not stat.S_ISDIR(info.st_mode):
+                      raise ValueError()
+              try:
+                  info = source.lstat()
+              except FileNotFoundError:
+                  sys.exit(0)
+              if reparse(info) or not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= cap:
+                  raise ValueError()
+              with source.open("rb") as stream:
+                  raw = stream.read(cap + 1)
+              if not 0 < len(raw) <= cap:
+                  raise ValueError()
+              doc = json.loads(raw.decode("ascii"), object_pairs_hook=unique_object)
+              if type(doc) is not dict or set(doc) != set(keys):
+                  raise ValueError()
+              code, failure = doc["exit_code"], doc["first_failure"]
+              if code is not None and (type(code) is not int or not -(2**31) <= code <= 2**32 - 1):
+                  raise ValueError()
+              if any(type(doc[key]) is not str or doc[key] not in STATES for key in phases):
+                  raise ValueError()
+              if failure is None:
+                  if code != 0 or any(doc[key] != "pass" for key in phases):
+                      raise ValueError()
+              elif type(failure) is not str or failure not in IDS:
+                  raise ValueError()
+              # Re-encode only the checked fields: never forward original bytes.
+              data = (json.dumps({key: doc[key] for key in keys}, separators=(",", ":")) + "\n").encode("ascii")
+              if len(data) > cap:
+                  raise ValueError()
+              with dest.open("xb") as stream:
+                  stream.write(data)
+          except (OSError, ValueError, RecursionError):
+              sys.exit(2)
+          '@ | python -I -B - $root $env:GITHUB_WORKSPACE
+          if ($LASTEXITCODE -ne 0) { Write-Warning 'No checked signed verdict receipt; keep the original smoke status' }
       - uses: actions/upload-artifact@v4
         if: ${{ always() && !cancelled() }}
         with:

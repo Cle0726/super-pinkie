@@ -774,6 +774,19 @@ def scenario(label, exe, profile, out, old_exe=None, *, metre_roles=False, deskt
     return summary
 
 
+def record_signed_verdict(enabled, out, summaries, exit_code=None):
+    """Best-effort sidecar. The signed strict gate remains the original exit."""
+    if not enabled:
+        return
+    try:
+        from signed_verdict_receipt import write_receipt
+        write_receipt(out, summaries, exit_code, fresh_mode_identities_ok, len(MODES))
+    except Exception:
+        # A missing or incomplete sidecar is not a green receipt. Do not log
+        # exception paths or let diagnostic I/O replace the original result.
+        pass
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--app", required=True, help="onedir folder (or its parent) holding 超級碧琪.exe")
@@ -783,6 +796,8 @@ def main():
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--desktop-max-diagnostic", action="store_true",
                         help="also collect late maximized WebView2 desktop evidence without changing the original verdict")
+    parser.add_argument("--signed-verdict", action="store_true",
+                        help="also write a bounded enum-only verdict sidecar for the signed diagnostic")
     parser.add_argument("--upstream-probe", action="store_true",
                         help="after the fresh scenario, check how failed model turns are retried")
     parser.add_argument("--metre-sidebar", action="store_true",
@@ -791,6 +806,9 @@ def main():
     parser.add_argument("--metre-roles", action="store_true",
                         help="also verify the private agent, 33 cards, user data and native role dispatch")
     args = parser.parse_args()
+    if args.signed_verdict and not (args.strict and args.old_app and args.upstream_probe
+                                    and args.desktop_max_diagnostic and not args.metre_sidebar_only):
+        parser.error("--signed-verdict requires --strict --old-app --upstream-probe --desktop-max-diagnostic")
     if args.desktop_max_diagnostic and args.metre_sidebar_only:
         parser.error("--desktop-max-diagnostic requires a normal packaged App capture")
     if args.metre_sidebar and not args.upstream_probe:
@@ -802,6 +820,7 @@ def main():
 
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
+    record_signed_verdict(args.signed_verdict, out, None)
     work = Path(args.work or (out.parent / "smoke-profiles")).resolve()
     if work.exists():
         shutil.rmtree(work, ignore_errors=True)
@@ -834,6 +853,7 @@ def main():
         return 0 if result["passed"] else 1
     summaries["fresh"] = scenario("fresh", exe, work / "fresh", out, metre_roles=args.metre_roles,
                                   desktop_max_diagnostic=args.desktop_max_diagnostic)
+    record_signed_verdict(args.signed_verdict, out, summaries)
     if args.upstream_probe:
         import upstream_probe
 
@@ -844,6 +864,7 @@ def main():
         except Exception as error:
             summaries["upstream_probe"] = {"passed": False, "error": repr(error), "cases": {}}
             kill_app(exe.parent)
+        record_signed_verdict(args.signed_verdict, out, summaries)
         if args.metre_sidebar:
             log(f"[probe] metre-sidebar: {summaries['upstream_probe'].get('metre_sidebar', {})}")
         for name, result in summaries["upstream_probe"].get("cases", {}).items():
@@ -852,9 +873,11 @@ def main():
         summaries["upgrade"] = scenario("upgrade", exe, work / "upgrade", out, old_exe=find_exe(args.old_app),
                                         metre_roles=args.metre_roles,
                                         desktop_max_diagnostic=args.desktop_max_diagnostic)
+        record_signed_verdict(args.signed_verdict, out, summaries)
     (out / "summary.json").write_text(json.dumps(summaries, ensure_ascii=False, indent=2), encoding="utf-8")
     passed = all(value.get("passed") for key, value in summaries.items() if key != "host")
     log(f"overall passed={passed}")
+    record_signed_verdict(args.signed_verdict, out, summaries, 0 if passed else 1)
     if args.strict and not passed:
         sys.exit(1)
 
