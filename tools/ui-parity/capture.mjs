@@ -6,8 +6,13 @@ import path from 'node:path';
 import http from 'node:http';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, word, i, all) => word.startsWith('--') ? [...pairs,[word.slice(2),all[i+1]?.startsWith('--') ? true : all[i+1] ?? true]] : pairs, []));
+if (args['desktop-max-diagnostic'] && (process.platform !== 'win32' || !args['desktop-python'] || !args.cdp || !args['app-pid'] ||
+    !String(args.views || 'home,chat,cards,sidebar,learning,power').split(',').includes('home'))) {
+  throw Error('--desktop-max-diagnostic requires an actual packaged Windows app, CDP, and a home capture');
+}
 const root = path.resolve(args['control-ui'] || '');
 if (!fs.existsSync(path.join(root,'index.html'))) throw Error('--control-ui must point to actual packaged Control UI');
 const out = path.resolve(args.out || 'parity-shots'); fs.mkdirSync(out,{recursive:true});
@@ -33,6 +38,130 @@ const modes=['main','project','thinking','learning','unrestricted','metre'];
 const now=Date.now();
 const example=[{role:'user',content:[{type:'text',text:'碧琪，帮我整理一下今天的计划。'}],timestamp:now-20000},
   {role:'assistant',content:[{type:'text',text:'先把最要紧的事定下来，再留一点时间给自己。\n\n1. 上午完成手头的重点工作。\n2. 下午学习一个新知识，顺手记下心得。\n3. 晚上一起回顾今天，再安排明天。'}],timestamp:now-10000}];
+const MAX_DIAG_EVENT = '@@pinkie-max-diagnostic@@';
+const MAX_HELPER_TIMEOUT_MS = 42000;
+
+function within(promise, ms, error) {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(Error(error)), Math.max(1, ms));
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
+
+async function provePhysicalViewport(cdp, page, request) {
+  const first = await cdp.send('Page.getLayoutMetrics');
+  const settled = await page.evaluate(() => new Promise((resolve) => {
+    let firstFrame, secondFrame, timer;
+    const finish = value => {
+      cancelAnimationFrame(firstFrame);
+      cancelAnimationFrame(secondFrame);
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const size = () => ({
+      width: innerWidth, height: innerHeight, dpr: devicePixelRatio,
+      layoutWidth: document.documentElement.clientWidth,
+      layoutHeight: document.documentElement.clientHeight,
+      visible: document.visibilityState === 'visible',
+      scale: visualViewport?.scale,
+    });
+    const before = size();
+    timer = setTimeout(() => finish(null), 450);
+    firstFrame = requestAnimationFrame(a => {
+      const middle = size();
+      secondFrame = requestAnimationFrame(b => {
+        const after = size();
+        const stable = Object.keys(before).every(key => before[key] === middle[key] && before[key] === after[key]);
+        finish(a < b && stable && after.visible && after.scale === 1 ? {...after, frameStamps:[a, b]} : null);
+      });
+    });
+  }));
+  if (!settled) return null;
+  const last = await cdp.send('Page.getLayoutMetrics');
+  const layout = last.cssLayoutViewport;
+  // For a page with scrollbars the CSS layout viewport may be smaller than
+  // innerWidth/Height. Compare it to the documentElement extent, and use the
+  // full CSS viewport (innerWidth/Height) for physical client matching.
+  if (!layout || !first.cssLayoutViewport ||
+      layout.clientWidth !== first.cssLayoutViewport.clientWidth ||
+      layout.clientHeight !== first.cssLayoutViewport.clientHeight ||
+      layout.clientWidth !== settled.layoutWidth || layout.clientHeight !== settled.layoutHeight ||
+      ![settled.width, settled.height, settled.dpr].every(x => Number.isFinite(x) && x > 0) ||
+      Math.abs(settled.width * settled.dpr - request.width) > 1 ||
+      Math.abs(settled.height * settled.dpr - request.height) > 1) return null;
+  return {css_width:settled.width, css_height:settled.height, dpr:settled.dpr,
+          frame_count:2, frame_stamps:settled.frameStamps};
+}
+
+async function runMaxDiagnostic(python, command, page) {
+  const child = spawn(python, [...command, '--max-diagnostic'], {
+    stdio:['pipe', 'pipe', 'pipe'], windowsHide:true,
+  });
+  const lines = createInterface({input:child.stdout, crlfDelay:Infinity});
+  let cdp, lastSeq = 0, closed = false, stderr = '', softTimer, hardTimer;
+  const openCdp = () => cdp ??= page.context().newCDPSession(page);
+  // The pipe is intentionally closed if the native helper is done; any
+  // delayed CDP response after close must not become an unhandled EPIPE.
+  child.stdin.on('error', () => {});
+  child.stderr.on('data', data => {
+    stderr = (stderr + String(data)).slice(-4096);
+  });
+  lines.on('line', line => {
+    if (!line.startsWith(MAX_DIAG_EVENT)) {
+      console.log(line);
+      return;
+    }
+    let request;
+    try {
+      request = JSON.parse(line.slice(MAX_DIAG_EVENT.length));
+    } catch {
+      child.stdin.end();
+      return;
+    }
+    if (!request || !Number.isSafeInteger(request.seq) || request.seq <= lastSeq ||
+        ![request.width, request.height, request.budget_ms].every(Number.isSafeInteger) ||
+        request.width <= 0 || request.height <= 0 || request.budget_ms < 1 || request.budget_ms > 900) {
+      child.stdin.end();
+      return;
+    }
+    lastSeq = request.seq;
+    const check = Promise.resolve().then(openCdp).then(session => provePhysicalViewport(session, page, request));
+    void within(check, request.budget_ms, 'CDP frame deadline').catch(() => null).then(metrics => {
+      if (!closed && !child.stdin.destroyed && !child.stdin.writableEnded && request.seq === lastSeq) {
+        child.stdin.write(JSON.stringify({seq:request.seq, matched:metrics !== null, ...metrics}) + '\n');
+      }
+    });
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', (code, signal) => {
+        closed = true;
+        if (code === 0) resolve();
+        else reject(Error('Native max helper preserved the primary failure (' + (code ?? signal) + ')' +
+                          (stderr ? '\n' + stderr.trim() : '')));
+      });
+      // Prefer EOF so Python can run its normal cleanup in the same GUI thread.
+      softTimer = setTimeout(() => { child.stdin.end(); }, MAX_HELPER_TIMEOUT_MS);
+      hardTimer = setTimeout(() => {
+        closed = true;
+        child.kill();
+        reject(Error('Native max helper did not exit after its cleanup deadline'));
+      }, MAX_HELPER_TIMEOUT_MS + 3000);
+    });
+  } finally {
+    closed = true;
+    clearTimeout(softTimer);
+    clearTimeout(hardTimer);
+    lines.close();
+    child.stdin.end();
+    if (cdp) {
+      await within(cdp.then(session => session.detach()), 300, 'CDP detach deadline').catch(() => {});
+    }
+  }
+}
+
 let currentView='home';
 const calls=[];
 function session(key='agent:main:parity') {
@@ -255,7 +384,11 @@ try {
       console.log(execFileSync(args['desktop-python'],command,{encoding:'utf8',timeout:30000}));
       if(view==='home'){
         const large=[helper,'--pid',String(args['app-pid']),'--prefix',path.join(out,`${label}-${view}-large`),'--maximize','--verify'];
-        console.log(execFileSync(args['desktop-python'],large,{encoding:'utf8',timeout:30000}));
+        if (args['desktop-max-diagnostic']) {
+          await runMaxDiagnostic(args['desktop-python'], large, page);
+        } else {
+          console.log(execFileSync(args['desktop-python'],large,{encoding:'utf8',timeout:30000}));
+        }
       }
     }
     if(!args.cdp){await context.close();await browser.close();browser=null;}
