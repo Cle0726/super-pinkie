@@ -33,6 +33,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Check the isolated backup tool before building any package
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/k5-backup-tool-probe"
+          mkdir -- "$root"
+          python3 -u tools/k5-candidate-migration/mac_probe.py --root "$root" --source product --backup-tool-probe
       - name: Resolve inputs for the pinned candidate
         shell: bash
         working-directory: product
