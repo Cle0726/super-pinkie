@@ -1,0 +1,85 @@
+name: K5 pinned macOS migration proof
+
+# Test-only branch. No tag, release, mirror, product upload, or production profile.
+on:
+  push:
+    branches: ["codex/k5-signed-migration"]
+    paths: [".github/workflows/k5-mac-migration-proof.yml", "tools/k5-candidate-migration/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: k5-mac-migration-proof
+  cancel-in-progress: false
+
+jobs:
+  macos:
+    if: github.repository == 'Cle0726/super-pinkie'
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b860be60daa45f32fa79435317a693c1efcbef81
+          path: product
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.20.0"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Resolve inputs for the pinned candidate
+        shell: bash
+        working-directory: product
+        env:
+          CLE_CORE_TOKEN: ${{ secrets.CLE_CORE_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = b860be60daa45f32fa79435317a693c1efcbef81
+          test "$(node tools/core/manifest.mjs field cle.version)" = 2027.1.1
+          python3 -m pip install --disable-pip-version-check edge-tts aiohttp
+          tgz="$(node tools/core/manifest.mjs fetch-cle --cache-dir "$RUNNER_TEMP/core-cache")"
+          printf 'PINKIE_CLE_CORE_TARBALL=%s\n' "$tgz" >> "$GITHUB_ENV"
+      - name: Build the pinned signed macOS ZIP without publishing
+        shell: bash
+        working-directory: product
+        env:
+          PINKIE_GUARD_SIGNING_KEY: ${{ secrets.PINKIE_GUARD_SIGNING_KEY }}
+          PINKIE_FEEDBACK_TOKEN: ${{ secrets.PINKIE_FEEDBACK_TOKEN }}
+          PINKIE_FEEDBACK_PUBLIC_KEY: ${{ secrets.PINKIE_FEEDBACK_PUBLIC_KEY || vars.PINKIE_FEEDBACK_PUBLIC_KEY }}
+          PINKIE_FEEDBACK_REPO: ${{ vars.PINKIE_FEEDBACK_REPO || secrets.PINKIE_FEEDBACK_REPO }}
+          PINKIE_FEEDBACK_RELAY_URL: ${{ vars.PINKIE_FEEDBACK_RELAY_URL || secrets.PINKIE_FEEDBACK_RELAY_URL }}
+        run: |
+          set -euo pipefail
+          test -n "${PINKIE_GUARD_SIGNING_KEY:-}"
+          umask 077
+          key_file="$(mktemp "$RUNNER_TEMP/k5-mac-guard.XXXXXX")"
+          trap 'rm -f -- "$key_file"' EXIT
+          printf '%s\n' "$PINKIE_GUARD_SIGNING_KEY" > "$key_file"
+          unset PINKIE_GUARD_SIGNING_KEY
+          PINKIE_RELEASE_BUILD=1 PINKIE_GUARD_SIGNING_KEY_FILE="$key_file" ./desktop/macos/build.sh
+      - name: Read six synthetic data types before upgrade, after upgrade, and after rollback
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/k5-pinned-profile"
+          mkdir -- "$root"
+          gh release download v2.5.54 -R Cle0726/super-pinkie -p 'super-pinkie-macos-2.5.54.zip' -D "$root"
+          unset GH_TOKEN
+          python3 -u tools/k5-candidate-migration/mac_probe.py --root "$root" --source product \
+            --old "$root/super-pinkie-macos-2.5.54.zip" --candidate product/dist/super-pinkie-macos-2.5.54.zip
+      - name: Retain only the bounded synthetic-data receipt
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k5-macos-migration-receipt
+          path: ${{ runner.temp }}/k5-pinned-profile/receipt.json
+          if-no-files-found: ignore
+          retention-days: 3
