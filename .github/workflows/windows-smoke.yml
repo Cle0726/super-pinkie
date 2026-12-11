@@ -4,6 +4,8 @@ name: Windows smoke
 # and an upgraded one, all five modes switched in Edge, screenshots and logs
 # uploaded.  Manual runs test a published release or build this ref; the
 # release and UI parity workflows call it with the onedir they just built.
+# For the fixed signed RC diagnostic dispatch this existing workflow on the reviewed
+# win/k5-signed-max-diagnostic branch with package=release and release_tag=signed-rc-desktop-max.
 on:
   workflow_dispatch:
     inputs:
@@ -44,6 +46,7 @@ permissions:
 
 jobs:
   smoke:
+    if: ${{ !(github.event_name == 'workflow_dispatch' && github.repository == 'Cle0726/super-pinkie' && github.ref == 'refs/heads/win/k5-signed-max-diagnostic' && inputs.package == 'release' && inputs.release_tag == 'signed-rc-desktop-max') }}
     runs-on: windows-latest
     timeout-minutes: 90
     env:
@@ -152,3 +155,128 @@ jobs:
           name: windows-smoke-${{ github.run_id }}${{ inputs.evidence_suffix }}
           path: smoke-out
           if-no-files-found: warn
+
+  signed-rc-desktop-max:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.repository == 'Cle0726/super-pinkie' && github.ref == 'refs/heads/win/k5-signed-max-diagnostic' && inputs.package == 'release' && inputs.release_tag == 'signed-rc-desktop-max' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.20.0"
+      - name: Prepare the opt-in smoke harness
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: playwright==1.66.0 pillow==13.0.0 psutil==7.2.2 pywin32==312
+          if ($LASTEXITCODE -ne 0) { throw 'Python smoke dependencies failed' }
+          $help = python tools/windows-smoke/smoke.py --help | Out-String
+          if ($LASTEXITCODE -ne 0 -or $help -notmatch '--desktop-max-diagnostic') { throw 'Reviewed diagnostic CLI missing' }
+          $deps = Join-Path $env:RUNNER_TEMP 'pinkie-signed-rc-ui-deps'
+          npm install --prefix $deps --no-save --no-package-lock --ignore-scripts playwright@1.66.0 ws@8.23.0
+          if ($LASTEXITCODE -ne 0) { throw 'UI capture dependencies failed' }
+          "PINKIE_UI_DEPS=$deps" >> $env:GITHUB_ENV
+      - name: Download and hash the two pinned ZIPs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pinkie-signed-rc-48704792079'
+          New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
+          @'
+          import pathlib, subprocess, sys
+          with pathlib.Path(sys.argv[1]).open("xb") as out:
+              subprocess.run(
+                  ["gh", "api", "repos/Cle0726/super-pinkie/actions/artifacts/16483831375/zip"],
+                  stdout=out, check=True,
+              )
+          '@ | python - (Join-Path $root 'candidate.zip')
+          if ($LASTEXITCODE -ne 0) { throw 'Exact candidate artifact is unavailable; do not substitute a rebuild' }
+          gh release download v2.5.54 -R Cle0726/super-pinkie -p 'super-pinkie-windows-2.5.54-portable.zip' -D $root
+          if ($LASTEXITCODE -ne 0) { throw 'Exact old release asset is unavailable' }
+          $pins = @{
+            'candidate.zip' = '88b1c40644d04349e9a854f69e0be922b684465e60caef4c68358ca3468538ff'
+            'super-pinkie-windows-2.5.54-portable.zip' = '89f68cd9eadbf1cd8674e3759df74a42435f74e7645e63906fcd43004ec779c9'
+          }
+          foreach ($name in $pins.Keys) {
+            if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root $name)).Hash -ne $pins[$name]) {
+              throw "Source ZIP checksum mismatch: $name"
+            }
+          }
+      - name: Verify packaged identity and run strict isolated smoke
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pinkie-signed-rc-48704792079'
+          $app = Join-Path $root 'candidate'
+          $old = Join-Path $root 'old'
+          Expand-Archive -LiteralPath (Join-Path $root 'candidate.zip') -DestinationPath $app
+          Expand-Archive -LiteralPath (Join-Path $root 'super-pinkie-windows-2.5.54-portable.zip') -DestinationPath $old
+          $bundle = @(Get-ChildItem -LiteralPath $app -Recurse -File -Filter build-info.json |
+            Where-Object { $_.Directory.Name -eq '_internal' -and
+              (Test-Path -LiteralPath (Join-Path $_.Directory.Parent.FullName '超級碧琪.exe') -PathType Leaf) })
+          if ($bundle.Count -ne 1) { throw 'Expected one onedir release build identity' }
+          $bundleRoot = $bundle[0].Directory.FullName
+          $verifiedApp = $bundle[0].Directory.Parent.FullName
+          $oldApp = Join-Path $old "超級碧琪"
+          if (-not (Test-Path -LiteralPath (Join-Path $oldApp "超級碧琪.exe") -PathType Leaf)) { throw "Pinned old portable App not in expected layout" }
+          @'
+          import assert from 'node:assert/strict';
+          import { createHash } from 'node:crypto';
+          import { readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          import { bundleTrust } from './installer/guard/guard.mjs';
+          const [root] = process.argv.slice(2);
+          const raw = readFileSync(join(root, 'build-info.json'));
+          const info = JSON.parse(raw.toString('utf8'));
+          const expected = { guard: true, channel: 'release', version: '2.5.54',
+            commit: 'b860be60daa45f32fa79435317a693c1efcbef81', core: 'cle',
+            coreVersion: '2027.1.1',
+            coreSha256: 'd131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b' };
+          for (const key of Object.keys(expected)) assert.ok(info[key] === expected[key], 'Signed identity mismatch: ' + key);
+          const {ok, how, manifest} = bundleTrust(root, {});
+          assert.ok(ok && how === 'manifest', 'Missing trusted release guard manifest');
+          assert.equal(manifest.commit, expected.commit);
+          assert.equal(manifest.version, expected.version);
+          assert.equal(manifest.files['build-info.json'], createHash('sha256').update(raw).digest('hex'));
+          console.log('Verified exact signed RC from GitHub artifact 16483831375');
+          '@ | node --input-type=module - $bundleRoot
+          if ($LASTEXITCODE -ne 0) { throw 'Signed package identity failed' }
+          python tools/windows-smoke/smoke.py --app $verifiedApp --old-app $oldApp --work (Join-Path $root 'synthetic-profile') --out (Join-Path $root 'out') --strict --upstream-probe --desktop-max-diagnostic *> (Join-Path $root 'smoke-local.log')
+          if ($LASTEXITCODE -ne 0) { throw 'Strict packaged smoke failed; see allowed diagnostic evidence (result stays red)' }
+      - name: Select only synthetic maximum-window diagnostic evidence
+        if: ${{ always() && !cancelled() }}
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pinkie-signed-rc-48704792079'
+          $out = Join-Path $root 'out'
+          if (-not (Test-Path -LiteralPath $out -PathType Container)) { exit 0 }
+          $evidence = Join-Path $root 'evidence-only'
+          New-Item -ItemType Directory -Path $evidence -ErrorAction Stop | Out-Null
+          foreach ($phase in 'fresh', 'upgrade') {
+            $prefix = "native-$phase-home-large-desktop"
+            foreach ($tail in '.json','-diagnostic.json','-blue.png','-amber.png','-late-blue.png','-late-amber.png') {
+              $path = Join-Path $out ($prefix + $tail)
+              if (Test-Path -LiteralPath $path -PathType Leaf) {
+                $item = Get-Item -LiteralPath $path
+                if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $item.Length -gt 16000000) { throw 'Unexpected diagnostic evidence' }
+                Copy-Item -LiteralPath $path -Destination $evidence
+              }
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && !cancelled() }}
+        with:
+          name: signed-rc-desktop-max-${{ github.run_id }}
+          path: ${{ runner.temp }}/pinkie-signed-rc-48704792079/evidence-only/
+          if-no-files-found: warn
+          retention-days: 3
