@@ -26,6 +26,8 @@ jobs:
   verify:
     needs: tag
     uses: ./.github/workflows/verify.yml
+    with:
+      core_target: cle
 
   macos:
     needs: verify

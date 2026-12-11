@@ -7,6 +7,11 @@ on:
   push:
     branches: ["fix/windows-*"]
   workflow_call:
+    inputs:
+      core_target:
+        description: "Required release Verify target: cle"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -19,13 +24,62 @@ jobs:
       # rather than using the checked-in examples captured on another OS.
       METRE_MAIN_REFERENCE: cb7931c30ef82b7ac591bec456bd0c2bb7ee048f
     steps:
+      - name: Select the explicit Verify core target
+        id: verify_core
+        shell: bash
+        env:
+          REQUESTED_CORE: ${{ inputs.core_target }}
+        run: |
+          if [[ "$REQUESTED_CORE" == cle ]]; then
+            echo 'target=cle' >> "$GITHUB_OUTPUT"
+          elif [[ -z "$REQUESTED_CORE" && "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" =~ ^refs/heads/fix/windows-[^/]*$ && "$GITHUB_WORKFLOW_REF" == "$GITHUB_REPOSITORY/.github/workflows/verify.yml@$GITHUB_REF" ]]; then
+            echo 'target=upstream' >> "$GITHUB_OUTPUT"
+          else
+            echo '::error::Verify requires explicit core_target=cle when called by another workflow. Only standalone fix/windows-* pushes use upstream.' >&2
+            exit 1
+          fi
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: ${{ steps.verify_core.outputs.target != 'cle' }}
       - uses: actions/setup-node@v4
         with:
           node-version: "24.20.0"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Fetch and SHA-256 verify the exact public C.le. Core
+        if: steps.verify_core.outputs.target == 'cle'
+        id: cle_archive
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          umask 077
+          dir="$(mktemp -d "$RUNNER_TEMP/verify-public-cle.XXXXXXXX")"
+          pin_url="$(node --input-type=module - <<'NODE'
+          import {loadCoreManifest} from './tools/core/manifest.mjs';
+          const {cle} = loadCoreManifest();
+          if (cle.repo !== 'Cle0726/cle-core' || !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(cle.version)) {
+            throw new Error('Verify requires the canonical reviewed C.le. release manifest.');
+          }
+          const tag = 'cle-core-v' + cle.version;
+          const asset = tag + '.tgz';
+          const url = 'https://github.com/Cle0726/cle-core/releases/download/' + tag + '/' + asset;
+          if (cle.tag !== tag || cle.asset !== asset || cle.url !== url) {
+            throw new Error('Verify requires the exact manifest-pinned public C.le. release asset.');
+          }
+          console.log(url);
+          NODE
+          )"
+          tgz="$dir/cle-core.tgz"
+          if ! curl -q --fail --silent --show-error --location \
+            --proto '=https' --proto-redir '=https' --max-redirs 3 --max-time 90 --output "$tgz" "$pin_url"; then
+            echo '::error::The exact C.le. asset is not anonymously available over HTTPS. Review package access separately; this Verify job has no package secrets and will not fall back to npm upstream.' >&2
+            exit 1
+          fi
+          checked="$(env -u CLE_CORE_TOKEN -u GH_TOKEN -u GITHUB_TOKEN PINKIE_CLE_CORE_TARBALL="$tgz" \
+            node tools/core/manifest.mjs fetch-cle --cache-dir "$dir/checked")"
+          [[ "$checked" == "$tgz" && -f "$tgz" && ! -L "$tgz" ]]
+          printf 'tarball=%s\n' "$tgz" >> "$GITHUB_OUTPUT"
       - name: Install PDF, archive and OCR tools for the learning tests
         run: |
           sudo apt-get update -qq
@@ -35,7 +89,7 @@ jobs:
           deps="$RUNNER_TEMP/pinkie-release-verify-deps"
           version="$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
           npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
-          "$deps/node_modules/.bin/playwright" install --with-deps webkit
+          "$deps/node_modules/.bin/playwright" install --with-deps webkit chromium
           echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
       - name: Capture the pinned main Metre regression baseline on Linux
         run: |
@@ -45,7 +99,29 @@ jobs:
             node tools/metre/inject-inventory.mjs --save-baseline "$RUNNER_TEMP/metre-main.json"
           echo "PINKIE_METRE_MAIN_BASELINE=$RUNNER_TEMP/metre-main.json" >> "$GITHUB_ENV"
       - name: Node tests against the known-failure list
-        run: node tools/release-gate/run-tests.mjs
+        shell: bash
+        env:
+          VERIFY_CORE_TARGET: ${{ steps.verify_core.outputs.target }}
+          VERIFIED_CLE_TARBALL: ${{ steps.cle_archive.outputs.tarball }}
+        run: |
+          case "$VERIFY_CORE_TARGET" in
+            cle)
+              [[ -n "$VERIFIED_CLE_TARBALL" && -f "$VERIFIED_CLE_TARBALL" && ! -L "$VERIFIED_CLE_TARBALL" ]]
+              checked="$(env -u CLE_CORE_TOKEN -u GH_TOKEN -u GITHUB_TOKEN PINKIE_CLE_CORE_TARBALL="$VERIFIED_CLE_TARBALL" \
+                node tools/core/manifest.mjs fetch-cle)"
+              [[ "$checked" == "$VERIFIED_CLE_TARBALL" ]]
+              export PINKIE_CLE_CORE_TARBALL="$VERIFIED_CLE_TARBALL"
+              unset PINKIE_REAL_OPENCLAW_CACHE PINKIE_REAL_UI_INSTALL_CACHE
+              ;;
+            upstream)
+              unset PINKIE_CLE_CORE_TARBALL
+              ;;
+            *)
+              echo '::error::Verify core target was not authorized.' >&2
+              exit 1
+              ;;
+          esac
+          node tools/release-gate/run-tests.mjs
       - name: Python tests
         run: python -m unittest discover -s tests -p '*_test.py' -v
       - name: Check the one shared UI source and Git-tracked resources
