@@ -1,0 +1,61 @@
+"""Bounded differential probe for the exact signed Windows RC, disposable CI only."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+if os.name != "nt" or os.environ.get("GITHUB_ACTIONS") != "true":
+    raise SystemExit("Only run on a disposable Windows GitHub Actions runner")
+
+repo = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(repo), str(repo / "tools/windows-smoke")]
+import smoke  # noqa: E402
+
+root = Path(os.environ["RUNNER_TEMP"]).resolve() / "pinkie-k5-matrix"
+app = root / "candidate" / "超級碧琪"
+out = root / "out"
+out.mkdir(parents=True)
+temp_tools = root / "matrix-tools"
+for rel in ("ui-parity", "windows-smoke"):
+    (temp_tools / rel).mkdir(parents=True)
+original = (repo / "tools/ui-parity/capture.mjs").read_text(encoding="utf-8")
+needle = "      console.log(execFileSync(args['desktop-python'],command,{encoding:'utf8',timeout:30000}));"
+assert original.count(needle) == 1
+changed = original.replace(needle, "      if(process.env.K5_SKIP_NORMAL_CAPTURE!=='1') {\n" + needle + "\n      }")
+capture = temp_tools / "ui-parity/capture.mjs"
+capture.write_text(changed, encoding="utf-8", newline="\n")
+shutil.copyfile(repo / "tools/windows-smoke/desktop_shot.py", temp_tools / "windows-smoke/desktop_shot.py")
+results = {}
+
+def matrix(exe, env, output, label, pid):
+    runtime = smoke.runtime_dir(exe)
+    for mode in ("normal_then_max", "max_only"):
+        trial_env = dict(env)
+        if mode == "max_only":
+            trial_env["K5_SKIP_NORMAL_CAPTURE"] = "1"
+        else:
+            trial_env.pop("K5_SKIP_NORMAL_CAPTURE", None)
+        args = [runtime/"bin/node.exe", capture, "--control-ui", runtime/"node_modules/openclaw/dist/control-ui",
+                "--cdp", env["PINKIE_SMOKE_WEBVIEW_CDP"], "--browser", "webview2",
+                "--native-platform", "windows", "--views", "home", "--label", mode,
+                "--desktop-python", sys.executable, "--app-pid", str(pid), "--out", output, "--strict"]
+        r = subprocess.run([str(a) for a in args], env=trial_env, text=True, capture_output=True,
+                           encoding="utf-8", errors="replace", timeout=240)
+        rec = output/(mode+"-home-large-desktop.json")
+        data = json.loads(rec.read_text(encoding="utf-8")) if rec.is_file() else {}
+        results[mode] = {"capture_exit": r.returncode, "verified": data.get("verified"),
+                         "median_pixel_changes": data.get("median_pixel_changes"),
+                         "window": data.get("window"), "small_capture_skipped": mode == "max_only"}
+        (root/"receipt.json").write_text(json.dumps(results, indent=2)+"\n", encoding="utf-8")
+    return {"passed": all(v["capture_exit"] == 0 and v["verified"] is True for v in results.values())}
+
+if smoke.http_ready():
+    raise SystemExit("Fixture port already occupied: refuse to touch existing gateway")
+subprocess.run([sys.executable, str(repo/"tools/windows-smoke/desktop_shot.py"), "--prepare"], check=True)
+smoke.capture_native_ui = matrix
+result = smoke.scenario("fresh", app/"超級碧琪.exe", root/"profile", out)
+print(json.dumps({"matrix": results, "scenario_passed": result["passed"]}, ensure_ascii=False))
+if set(results) != {"normal_then_max", "max_only"}:
+    raise SystemExit("Both observations required; no conclusion")
