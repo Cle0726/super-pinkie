@@ -141,6 +141,24 @@ helper = helper.replace(hook, probe + hook)
 results = {}
 trial_results = {}
 
+def classify_console_error(entry):
+    """Categorize synthetic fixture errors without storing messages or URLs."""
+    message = str(entry.get("message", "")).lower()
+    groups = []
+    for label, needles in (
+        ("websocket", ("websocket", "web socket")),
+        ("network", ("failed to fetch", "failed to load resource", "net::err", "networkerror")),
+        ("aborted", ("aborterror", "aborted", "canceled", "cancelled")),
+        ("auth", ("unauthorized", "forbidden", "status of 401", "status of 403")),
+        ("not_found", ("not found", "status of 404")),
+        ("type_error", ("typeerror",)),
+        ("reference_error", ("referenceerror",)),
+        ("rpc", ("rpc",)),
+    ):
+        if any(needle in message for needle in needles):
+            groups.append(label)
+    return groups or ["other"]
+
 def matrix(exe, env, output, label, pid):
     runtime = smoke.runtime_dir(exe)
     for mode in ("normal_then_max", "max_only", "clear_region_then_max"):
@@ -184,6 +202,9 @@ def matrix(exe, env, output, label, pid):
                              ("home", "chat", "cards", "sidebar", "learning", "power") else None,
                          "error_kinds": sorted({e.get("kind", "unknown") for e in detail.get("errors", [])
                                                 if e.get("kind") in ("page", "error", "warning")}),
+                         "error_groups": sorted({group for e in detail.get("errors", [])
+                                                 if e.get("kind") in ("page", "error")
+                                                 for group in classify_console_error(e)}),
                          "http_error_count": sum(1 for req in detail.get("requests", []) if req.get("status")),
                          "region": region_data}
         # A fresh result JSON is mandatory above; screenshots are synthetic
