@@ -1,0 +1,31 @@
+name: K5 isolated maximize message order
+on:
+  push:
+    branches: ['codex/k5-signed-migration']
+    paths: ['.github/workflows/k5-windows-message-probe.yml', 'tools/k5-candidate-migration/windows_message_probe.py']
+permissions:
+  contents: read
+jobs:
+  message-order:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Observe synthetic window messages
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: pywin32==312
+          if ($LASTEXITCODE -ne 0) { throw 'pywin32 install failed' }
+          python tools/k5-candidate-migration/windows_message_probe.py
+          if ($LASTEXITCODE -ne 0) { throw 'native message probe failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: k5-windows-maximize-messages
+          path: ${{ runner.temp }}/pinkie-maximize-messages.json
+          if-no-files-found: error
+          retention-days: 3
