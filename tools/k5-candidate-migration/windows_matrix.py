@@ -78,20 +78,32 @@ probe = '''
                     state['late_median_pixel_changes'] = observe_again('late')
                     state['late_window'] = list(win32gui.GetWindowRect(app))
                     state['late_foreground_is_app'] = win32gui.GetForegroundWindow() == app
-                    # Narrow intervention, isolated runner only: reapply the
-                    # exact full-glass DWM setting used by the signed App.
+                    # Compare the browser's own composited RGBA image with the
+                    # physical desktop. This is evidence, not a pass override.
                     if max(state['late_median_pixel_changes']) < 12:
-                        class DwmMargins(ctypes.Structure):
-                            _fields_ = [(name, ctypes.c_int32) for name in ('left', 'right', 'top', 'bottom')]
-                        extend = ctypes.WinDLL('dwmapi', use_last_error=True).DwmExtendFrameIntoClientArea
-                        extend.argtypes = [ctypes.c_void_p, ctypes.POINTER(DwmMargins)]
-                        extend.restype = ctypes.c_int32
-                        margins = DwmMargins(-1, -1, -1, -1)
-                        state['reextend_hresult'] = int(extend(app, ctypes.byref(margins)))
-                        time.sleep(.6)
-                        state['reextend_median_pixel_changes'] = observe_again('reextend')
-                        state['reextend_window'] = list(win32gui.GetWindowRect(app))
-                        state['reextend_foreground_is_app'] = win32gui.GetForegroundWindow() == app
+                        try:
+                            import io
+                            import os
+                            from PIL import Image
+                            from playwright.sync_api import sync_playwright
+                            with sync_playwright() as pw:
+                                browser = pw.chromium.connect_over_cdp(os.environ['PINKIE_SMOKE_WEBVIEW_CDP'], timeout=5000)
+                                pages = [p for c in browser.contexts for p in c.pages if p.url.startswith('http')]
+                                if len(pages) != 1:
+                                    raise RuntimeError('Expected one HTTP page')
+                                page = pages[0]
+                                state['cdp_viewport'] = page.evaluate("() => ({width: innerWidth, height: innerHeight, dpr: devicePixelRatio, visible: document.visibilityState === 'visible'})")
+                                encoded = page.screenshot(omit_background=True, timeout=6000)
+                                rendered = Image.open(io.BytesIO(encoded)).convert('RGBA')
+                                rendered.save(str(prefix) + '-desktop-webview.png')
+                                state['cdp_image_size'] = list(rendered.size)
+                                alphas = rendered.getchannel('A')
+                                state['cdp_alpha_medians'] = []
+                                for alpha_box in [(.30, .20, .43, .36), (.43, .39, .56, .53)]:
+                                    alpha_rect = tuple(int(v * rendered.size[i % 2]) for i, v in enumerate(alpha_box))
+                                    state['cdp_alpha_medians'].append(ImageStat.Stat(alphas.crop(alpha_rect)).median[0])
+                        except Exception as e:
+                            state['cdp_error_type'] = type(e).__name__
             except Exception as e:
                 state['late_error_type'] = type(e).__name__
             try:
@@ -179,7 +191,7 @@ def matrix(exe, env, output, label, pid):
         # A fresh result JSON is mandatory above; screenshots are synthetic
         # runner fixtures, stored only if the original transparency check fails.
         if data.get("verified") is False:
-            for color in ("blue", "amber", "late-blue", "late-amber", "reextend-blue", "reextend-amber"):
+            for color in ("blue", "amber", "late-blue", "late-amber", "webview"):
                 image = output/(mode+"-home-large-desktop-"+color+".png")
                 if image.is_file() and image.stat().st_size < 16_000_000:
                     target = root/(label+"-"+mode+"-"+color+".png")
