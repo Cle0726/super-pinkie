@@ -29,12 +29,12 @@ jobs:
           set -euo pipefail
           root="$RUNNER_TEMP/pinkie-mac-native-diagnostic"
           mkdir -- "$root"
-          gh api repos/Cle0726/super-pinkie/actions/artifacts/16609801219/zip > "$root/artifact.zip"
-          echo '696f2ff1aec644db211ef0958ffe9c10690441909fc5cef4890dc9e6e68c1363  '"$root/artifact.zip" | shasum -a 256 -c -
+          gh api repos/Cle0726/super-pinkie/actions/artifacts/16610487379/zip > "$root/artifact.zip"
+          echo 'fed931b92ed3228ae97d9b7809ed80d679c7f0750623ded33ed6f63ef9101170  '"$root/artifact.zip" | shasum -a 256 -c -
           unzip -q "$root/artifact.zip" -d "$root/archive"
-          test -f "$root/archive/super-pinkie-macos-2.5.54.zip"
+          test -f "$root/archive/super-pinkie-macos-2.5.55.zip"
           mkdir -- "$root/candidate"
-          ditto -x -k "$root/archive/super-pinkie-macos-2.5.54.zip" "$root/candidate"
+          ditto -x -k "$root/archive/super-pinkie-macos-2.5.55.zip" "$root/candidate"
           resources="$root/candidate/超級碧琪.app/Contents/Resources/SuperPinkie"
           node --input-type=module - "$resources" <<'NODE'
           import assert from 'node:assert/strict';
@@ -42,11 +42,20 @@ jobs:
           import {join} from 'node:path';
           import {bundleTrust} from './installer/guard/guard.mjs';
           const root=process.argv[2], info=JSON.parse(readFileSync(join(root,'build-info.json')));
-          assert.equal(info.commit,'987ccfabf56ce8ccfabef3e6a8bf90eaf81a2d62');
-          assert.equal(info.channel,'release'); assert.equal(info.guard,true);
+          assert.equal(info.commit,'68d17a326931ade8ca21374cdd89902f116937e5');
+          assert.equal(info.channel,'release'); assert.equal(info.guard,true); assert.equal(info.version,'2.5.55');
           assert.equal(info.core,'cle'); assert.equal(info.coreVersion,'2027.1.1');
           const trusted=bundleTrust(root,{}); assert.equal(trusted.ok,true); assert.equal(trusted.how,'manifest');
           NODE
+      - name: Preserve the identical failed 2.5.55 ZIP privately
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: k5-mac-255-original-failed-candidate
+          path: ${{ runner.temp }}/pinkie-mac-native-diagnostic/archive/super-pinkie-macos-2.5.55.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
       - name: Reproduce the original WebKit preflight
         shell: bash
         run: |
@@ -65,7 +74,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          PINKIE_EXPECTED_COMMIT: '987ccfabf56ce8ccfabef3e6a8bf90eaf81a2d62'
+          PINKIE_EXPECTED_COMMIT: '68d17a326931ade8ca21374cdd89902f116937e5'
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/pinkie-mac-native-diagnostic/migration"
@@ -74,7 +83,7 @@ jobs:
           unset GH_TOKEN
           python3 -u tools/k5-candidate-migration/mac_probe.py --root "$root" --source . \
             --old "$root/super-pinkie-macos-2.5.54.zip" \
-            --candidate "$RUNNER_TEMP/pinkie-mac-native-diagnostic/archive/super-pinkie-macos-2.5.54.zip"
+            --candidate "$RUNNER_TEMP/pinkie-mac-native-diagnostic/archive/super-pinkie-macos-2.5.55.zip"
       - uses: actions/upload-artifact@v4
         if: always() && !cancelled()
         with:
