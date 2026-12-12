@@ -18,7 +18,8 @@ class MacStockDiagnosticTests(unittest.TestCase):
                 super().__init__(body)
                 self.status = status
         outcomes = iter([Response(b'{"ready":true}'), Response(b'{"ready":false}'),
-                         HTTPError('http://secret.invalid', 503, 'private text', {}, None)])
+                         HTTPError('http://secret.invalid', 503, 'private text', {},
+                                   io.BytesIO(b'{"ready":false,"failing":["gateway-draining","synthetic-secret"]}'))])
         def open_response(url, timeout):
             self.assertEqual(url, 'http://127.0.0.1:18789/readyz')
             self.assertEqual(timeout, 2)
@@ -34,6 +35,7 @@ class MacStockDiagnosticTests(unittest.TestCase):
         observations = report['gateway_observations']
         self.assertEqual(observations[-1]['http_status'], 503)
         self.assertEqual(observations[-1]['error_type'], 'HTTPError')
+        self.assertEqual(observations[-1]['failure_reasons'], ['gateway-draining', 'other'])
         self.assertNotIn('secret', json.dumps(observations))
 
 if __name__ == '__main__':

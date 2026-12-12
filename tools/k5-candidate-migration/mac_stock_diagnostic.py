@@ -38,6 +38,16 @@ def observed_gateway():
         observation.update(ready=False, error_type=type(error).__name__,
                            http_status=error.code if isinstance(getattr(error, 'code', None), int) else None,
                            errno=error.errno if isinstance(getattr(error, 'errno', None), int) else None)
+        if observation['http_status'] == 503 and callable(getattr(error, 'read', None)):
+            try:
+                failure = json.loads(error.read(4096))
+                if isinstance(failure, dict) and isinstance(failure.get('failing'), list):
+                    allowed = {'gateway-draining', 'startup-sidecars', 'internal'}
+                    observation['failure_reasons'] = sorted({value if value in allowed else 'other'
+                                                             for value in failure['failing'][:16]
+                                                             if isinstance(value, str)})
+            except (OSError, ValueError, TypeError):
+                observation['failure_reasons'] = ['unavailable']
     samples = report.setdefault('gateway_observations', [])
     if len(samples) < 200:
         samples.append(observation)
