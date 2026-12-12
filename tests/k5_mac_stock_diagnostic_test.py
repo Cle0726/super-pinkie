@@ -9,6 +9,19 @@ import unittest
 from urllib.error import HTTPError
 
 class MacStockDiagnosticTests(unittest.TestCase):
+    def test_postcondition_cannot_ignore_a_late_failure(self):
+        path = Path(__file__).resolve().parents[1] / 'tools/k5-candidate-migration/mac_stock_diagnostic.py'
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'postconditions_healthy')
+        ns = {}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), '<postcondition>', 'exec'), ns)
+        check = ns['postconditions_healthy']
+        good = {'launcher_exit': None, 'gateway_ready': True, 'gateway_listening': True}
+        self.assertFalse(check([]))
+        self.assertTrue(check([good, good]))
+        self.assertFalse(check([good, {**good, 'gateway_ready': False}]))
+        self.assertFalse(check([good, {**good, 'launcher_exit': 0}]))
+
     def test_observer_matches_stock_ready_and_keeps_only_numeric_error_details(self):
         path = Path(__file__).resolve().parents[1] / 'tools/k5-candidate-migration/mac_stock_diagnostic.py'
         tree = ast.parse(path.read_text(encoding='utf-8'))

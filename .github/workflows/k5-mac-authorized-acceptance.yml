@@ -2,7 +2,7 @@ name: K5 Mac 2.5.55 user-authorized acceptance
 on:
   push:
     branches: ['codex/k5-signed-migration']
-    paths: ['.github/workflows/k5-mac-authorized-acceptance.yml']
+    paths: ['.github/workflows/k5-mac-authorized-acceptance.yml', 'tools/k5-candidate-migration/mac_stock_diagnostic.py', 'tools/macos-package/smoke_launch.py']
 permissions:
   contents: read
   actions: read

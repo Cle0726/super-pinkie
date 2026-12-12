@@ -21,6 +21,10 @@ receipt = root / 'stock-diagnostic-receipt.json'
 def save():
     receipt.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
 
+def postconditions_healthy(phases):
+    return bool(phases) and all(p['launcher_exit'] is None and p['gateway_ready'] and p['gateway_listening']
+                                for p in phases)
+
 def observed_gateway():
     # Same URL, timeout, response predicate and caught exceptions as the stock
     # gateway_up(); only bounded, non-sensitive state is added to the receipt.
@@ -38,7 +42,7 @@ def observed_gateway():
         ready = False
         wrapped = getattr(error, 'reason', None)
         reason = 'timeout' if isinstance(error, TimeoutError) or isinstance(wrapped, TimeoutError) else 'error'
-        observation.update(ready=False, error_type=type(error).__name__,
+        observation.update(ready=False, error_type=type(error).__name__, error_category=reason,
                            http_status=error.code if isinstance(getattr(error, 'code', None), int) else None,
                            errno=error.errno if isinstance(getattr(error, 'errno', None), int) else None)
         if observation['http_status'] == 503 and callable(getattr(error, 'read', None)):
@@ -100,6 +104,10 @@ smoke.stop_owned = stop
 smoke.gateway_probe = observed_gateway
 try:
     smoke.main()
+    # Additional observation must never be ignored: if the app or endpoint is
+    # no longer healthy immediately before cleanup, the acceptance is red.
+    if not postconditions_healthy(report['phases']):
+        raise RuntimeError('post-verification health observation failed')
     report['status'] = 'passed'
     save()
 except Exception as error:
