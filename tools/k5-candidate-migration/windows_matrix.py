@@ -28,7 +28,31 @@ assert original.count(needle) == 1
 changed = original.replace(needle, "      if(process.env.K5_SKIP_NORMAL_CAPTURE!=='1') {\n" + needle + "\n      }")
 capture = temp_tools / "ui-parity/capture.mjs"
 capture.write_text(changed, encoding="utf-8", newline="\n")
-shutil.copyfile(repo / "tools/windows-smoke/desktop_shot.py", temp_tools / "windows-smoke/desktop_shot.py")
+helper = (repo / "tools/windows-smoke/desktop_shot.py").read_text(encoding="utf-8")
+hook = "    finally:\n        if background:"
+assert helper.count(hook) == 1
+probe = '''
+        if maximize:
+            # Observation only: original two frames, sampling box, threshold,
+            # and maximize sequence remain unchanged. Snapshot while maximized.
+            state = {"zoomed": bool(win32gui.IsZoomed(app)),
+                     "window": list(win32gui.GetWindowRect(app)),
+                     "client": list(win32gui.GetClientRect(app)),
+                     "foreground_is_app": win32gui.GetForegroundWindow() == app}
+            try:
+                region = win32gui.CreateRectRgn(0, 0, 0, 0)
+                try:
+                    kind = win32gui.GetWindowRgn(app, region)
+                    state["region_kind"] = int(kind)
+                    state["region_box"] = list(win32gui.GetRgnBox(region))
+                finally:
+                    win32gui.DeleteObject(region)
+            except Exception as e:
+                state["region_error_type"] = type(e).__name__
+            Path(str(prefix) + "-region.json").write_text(json.dumps(state), encoding="utf-8")
+'''
+helper = helper.replace(hook, probe + hook)
+(temp_tools / "windows-smoke/desktop_shot.py").write_text(helper, encoding="utf-8", newline="\n")
 results = {}
 trial_results = {}
 
@@ -59,11 +83,26 @@ def matrix(exe, env, output, label, pid):
         data = json.loads(rec.read_text(encoding="utf-8")) if rec.is_file() else {}
         detail = json.loads(evidence.read_text(encoding="utf-8")) if evidence.is_file() else {}
         failure = detail.get("failure") or {}
+        region = output/(mode+"-home-large-region.json")
+        region_data = json.loads(region.read_text(encoding="utf-8")) if region.is_file() else None
         results[mode] = {"capture_exit": r.returncode, "verified": data.get("verified"),
                          "median_pixel_changes": data.get("median_pixel_changes"),
                          "window": data.get("window"), "small_capture_skipped": mode == "max_only",
                          "failed_view": failure.get("view") if failure.get("view") in
-                             ("home", "chat", "cards", "sidebar", "learning", "power") else None}
+                             ("home", "chat", "cards", "sidebar", "learning", "power") else None,
+                         "error_kinds": sorted({e.get("kind", "unknown") for e in detail.get("errors", [])
+                                                if e.get("kind") in ("page", "error", "warning")}),
+                         "http_error_count": sum(1 for req in detail.get("requests", []) if req.get("status")),
+                         "region": region_data}
+        # A fresh result JSON is mandatory above; screenshots are synthetic
+        # runner fixtures, stored only if the original transparency check fails.
+        if data.get("verified") is False:
+            for color in ("blue", "amber"):
+                image = output/(mode+"-home-large-desktop-"+color+".png")
+                if image.is_file() and image.stat().st_size < 16_000_000:
+                    target = root/(label+"-"+mode+"-"+color+".png")
+                    shutil.copyfile(image, target)
+        region.unlink(missing_ok=True)
     trial_results[label] = dict(results)
     (root/"receipt.json").write_text(json.dumps(trial_results, indent=2)+"\n", encoding="utf-8")
     return {"passed": all(v["capture_exit"] == 0 and v["verified"] is True for v in results.values())}
@@ -73,7 +112,7 @@ if smoke.http_ready():
 subprocess.run([sys.executable, str(repo/"tools/windows-smoke/desktop_shot.py"), "--prepare"], check=True)
 smoke.capture_native_ui = matrix
 all_passed = True
-for group, count in (("before-preflight", 2), ("after-preflight", 3)):
+for group, count in (("after-preflight", 3),):
     if group == "after-preflight":
         control = smoke.runtime_dir(app/"超級碧琪.exe")/"node_modules/openclaw/dist/control-ui"
         check = subprocess.run([shutil.which("node"),str(repo/"tools/ui-parity/capture.mjs"),

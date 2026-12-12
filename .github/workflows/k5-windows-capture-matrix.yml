@@ -80,3 +80,11 @@ jobs:
           path: ${{ runner.temp }}/pinkie-k5-matrix/receipt.json
           if-no-files-found: ignore
           retention-days: 3
+      - name: Upload failing synthetic maximum-window frames
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: k5-windows-failing-frames
+          path: ${{ runner.temp }}/pinkie-k5-matrix/after-preflight-*-normal_then_max-*.png
+          if-no-files-found: ignore
+          retention-days: 3
