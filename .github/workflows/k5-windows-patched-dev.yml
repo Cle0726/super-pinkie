@@ -1,0 +1,103 @@
+name: K5 patched Windows dev-build smoke (non-release)
+on:
+  push:
+    branches: ['codex/k5-signed-migration']
+    paths: ['.github/workflows/k5-windows-patched-dev.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  patched-dev-matrix:
+    runs-on: windows-latest
+    timeout-minutes: 110
+    env:
+      PYTHONUTF8: '1'
+      GH_TOKEN: ${{ github.token }}
+      EXPECTED_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install isolated diagnostic dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check --only-binary=:all: playwright==1.66.0 pillow==13.0.0 psutil==7.2.2 pywin32==312
+          if ($LASTEXITCODE -ne 0) { throw 'Python dependencies failed' }
+          python -m unittest discover -s tests -p k5_windows_matrix_test.py
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic regression failed' }
+          $deps = Join-Path $env:RUNNER_TEMP 'pinkie-k5-dev-deps'
+          npm install --prefix $deps --no-save --no-package-lock --ignore-scripts playwright@1.66.0 ws@8.23.0
+          if ($LASTEXITCODE -ne 0) { throw 'Node dependencies failed' }
+          "PINKIE_UI_DEPS=$deps" >> $env:GITHUB_ENV
+      - name: Download exact non-release build from this repository CI
+        shell: pwsh
+        run: |
+          if ($env:EXPECTED_COMMIT -notmatch '^[0-9a-f]{40}$') { throw 'Invalid immutable build selector' }
+          $run = $null
+          for ($i = 0; $i -lt 55; $i++) {
+            $runs = gh api 'repos/Cle0726/super-pinkie/actions/workflows/ci.yml/runs?branch=codex%2Fk5-signed-migration&event=pull_request&per_page=30' | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot query repository CI' }
+            $matches = @($runs.workflow_runs | Where-Object { $_.head_sha -eq $env:EXPECTED_COMMIT -and $_.name -eq 'CI' })
+            if ($matches.Count -gt 1) { throw 'Ambiguous CI runs for the fixed commit' }
+            if ($matches.Count -eq 1) {
+              $run = $matches[0]
+              $jobs = gh api "repos/Cle0726/super-pinkie/actions/runs/$($run.id)/jobs?per_page=100" | ConvertFrom-Json
+              if ($LASTEXITCODE -ne 0) { throw 'Cannot query CI jobs' }
+              if (@($jobs.jobs | Where-Object { $_.name -eq 'windows-build' -and $_.conclusion -eq 'success' }).Count -eq 1) { break }
+              if ($run.status -eq 'completed') { throw 'CI completed without a successful Windows build' }
+            }
+            Start-Sleep -Seconds 60
+          }
+          if (-not $run -or @($jobs.jobs | Where-Object { $_.name -eq 'windows-build' -and $_.conclusion -eq 'success' }).Count -ne 1) { throw 'Timed out waiting for the exact CI build' }
+          $all = gh api "repos/Cle0726/super-pinkie/actions/runs/$($run.id)/artifacts?per_page=100" | ConvertFrom-Json
+          $art = @($all.artifacts | Where-Object { $_.name -eq 'super-pinkie-windows' -and -not $_.expired })
+          if ($art.Count -ne 1 -or $art[0].digest -notmatch '^sha256:[0-9a-f]{64}$') { throw 'Expected one verifiable dev build artifact' }
+          $root = Join-Path $env:RUNNER_TEMP 'pinkie-k5-matrix'
+          New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
+          @'
+          import pathlib, subprocess, sys
+          with pathlib.Path(sys.argv[2]).open('xb') as out:
+              subprocess.run(['gh','api',f'repos/Cle0726/super-pinkie/actions/artifacts/{sys.argv[1]}/zip'],stdout=out,check=True)
+          '@ | python - $art[0].id (Join-Path $root 'candidate.zip')
+          if ($LASTEXITCODE -ne 0) { throw 'CI artifact unavailable' }
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root 'candidate.zip')).Hash.ToLower() -ne $art[0].digest.Substring(7)) { throw 'CI artifact digest mismatch' }
+          Expand-Archive -LiteralPath (Join-Path $root 'candidate.zip') -DestinationPath (Join-Path $root 'candidate')
+          $bundle = @(Get-ChildItem -LiteralPath (Join-Path $root 'candidate') -Recurse -File -Filter build-info.json |
+            Where-Object { $_.Directory.Name -eq '_internal' -and (Test-Path -LiteralPath (Join-Path $_.Directory.Parent.FullName '超級碧琪.exe') -PathType Leaf) })
+          if ($bundle.Count -ne 1) { throw 'Expected one onedir dev App' }
+          $info = Get-Content -LiteralPath $bundle[0].FullName -Raw | ConvertFrom-Json
+          if ($info.commit -notmatch '^[0-9a-f]{40}$' -or $info.guard -ne $false -or $info.channel -eq 'release' -or $info.core -ne 'cle' -or $info.coreVersion -ne '2027.1.1') { throw 'Wrong or release-channel build; this workflow tests dev builds only' }
+          # PR CI checks out a synthetic merge commit; its build-info commit
+          # need not equal the PR head. Verify the product fix blob in both.
+          $headBlob = gh api "repos/Cle0726/super-pinkie/contents/app/windows_elevated.py?ref=$env:EXPECTED_COMMIT" --jq .sha
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read expected product source identity' }
+          $builtBlob = gh api "repos/Cle0726/super-pinkie/contents/app/windows_elevated.py?ref=$($info.commit)" --jq .sha
+          if ($LASTEXITCODE -ne 0 -or -not $builtBlob -or $builtBlob -ne $headBlob) { throw 'Built product source differs from expected fix' }
+          "K5_VERIFIED_APP=$($bundle[0].Directory.Parent.FullName)" >> $env:GITHUB_ENV
+          "CI_DEV_ARTIFACT_SHA256=$($art[0].digest)" >> $env:GITHUB_ENV
+          "CI_DEV_BUILD_COMMIT=$($info.commit)" >> $env:GITHUB_ENV
+      - name: Run original-threshold isolated Windows matrix
+        shell: pwsh
+        run: |
+          python -u tools/k5-candidate-migration/windows_matrix.py
+          if ($LASTEXITCODE -ne 0) { throw 'Original-threshold dev matrix incomplete' }
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: k5-windows-patched-dev-receipt
+          path: ${{ runner.temp }}/pinkie-k5-matrix/receipt.json
+          if-no-files-found: ignore
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: k5-windows-patched-dev-failure-frames
+          path: ${{ runner.temp }}/pinkie-k5-matrix/after-preflight-*-normal_then_max-*.png
+          if-no-files-found: ignore
+          retention-days: 3
