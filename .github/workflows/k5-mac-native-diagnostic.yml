@@ -1,0 +1,58 @@
+name: K5 exact signed Mac native startup diagnostic
+on:
+  push:
+    branches: ['codex/k5-signed-migration']
+    paths: ['.github/workflows/k5-mac-native-diagnostic.yml', 'tools/k5-candidate-migration/mac_native_diagnostic.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download the exact failed signed candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/pinkie-mac-native-diagnostic"
+          mkdir -- "$root"
+          gh api repos/Cle0726/super-pinkie/actions/artifacts/16609801219/zip > "$root/artifact.zip"
+          echo '696f2ff1aec644db211ef0958ffe9c10690441909fc5cef4890dc9e6e68c1363  '"$root/artifact.zip" | shasum -a 256 -c -
+          unzip -q "$root/artifact.zip" -d "$root/archive"
+          test -f "$root/archive/super-pinkie-macos-2.5.54.zip"
+          mkdir -- "$root/candidate"
+          ditto -x -k "$root/archive/super-pinkie-macos-2.5.54.zip" "$root/candidate"
+          resources="$root/candidate/超級碧琪.app/Contents/Resources/SuperPinkie"
+          node --input-type=module - "$resources" <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {bundleTrust} from './installer/guard/guard.mjs';
+          const root=process.argv[2], info=JSON.parse(readFileSync(join(root,'build-info.json')));
+          assert.equal(info.commit,'987ccfabf56ce8ccfabef3e6a8bf90eaf81a2d62');
+          assert.equal(info.channel,'release'); assert.equal(info.guard,true);
+          assert.equal(info.core,'cle'); assert.equal(info.coreVersion,'2027.1.1');
+          const trusted=bundleTrust(root,{}); assert.equal(trusted.ok,true); assert.equal(trusted.how,'manifest');
+          NODE
+      - name: Run two fresh native launches without changing the strict gate
+        shell: bash
+        run: python3 -u tools/k5-candidate-migration/mac_native_diagnostic.py
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: k5-mac-native-diagnostic-receipt
+          path: ${{ runner.temp }}/pinkie-mac-native-diagnostic/receipt.json
+          if-no-files-found: ignore
+          retention-days: 3

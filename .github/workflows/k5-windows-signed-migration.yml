@@ -24,6 +24,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify migration signature checker
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p k5_windows_migration_test.py
+          if ($LASTEXITCODE -ne 0) { throw 'Migration signature-check regression failed' }
       - name: Download and verify exact old and signed diagnostic candidate
         shell: pwsh
         run: |
