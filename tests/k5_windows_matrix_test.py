@@ -38,7 +38,7 @@ class MatrixObserverTest(unittest.TestCase):
             def getchannel(self, name):
                 return self
         originals = [Frame(0), Frame(0)]
-        delayed = iter([Frame(1), Frame(1), Frame(1), Frame(2), Frame(1), Frame(1)])
+        delayed = iter([Frame(1), Frame(1), Frame(1), Frame(1), Frame(1), Frame(2), Frame(1), Frame(1)])
         chops = SimpleNamespace(difference=lambda a, b: abs(a.color - b.color))
         stats = SimpleNamespace(Stat=lambda diff: SimpleNamespace(
             median=[200] if isinstance(diff, Frame) else [100 * diff] * 3))
@@ -74,7 +74,8 @@ class MatrixObserverTest(unittest.TestCase):
                 win32api=SimpleNamespace(RGB=lambda *rgb: rgb),
                 win32con=SimpleNamespace(TRANSPARENT=1, DT_LEFT=0, SW_HIDE=0, SW_SHOWMAXIMIZED=3,
                                          HWND_TOPMOST=-1, SWP_NOMOVE=2, SWP_NOSIZE=1,
-                                         SWP_SHOWWINDOW=64, SWP_NOACTIVATE=16),
+                                         SWP_SHOWWINDOW=64, SWP_NOACTIVATE=16,
+                                         SWP_NOZORDER=4, SWP_FRAMECHANGED=32),
                 time=SimpleNamespace(sleep=sleep))
             exec(compile(wrapped, '<probe>', 'exec'), ns)
             self.assertEqual(ns['run'](), 20)
@@ -83,6 +84,7 @@ class MatrixObserverTest(unittest.TestCase):
             self.assertNotIn('region_error_type', state)
             self.assertNotIn('late_error_type', state)
             self.assertEqual(state['late_median_pixel_changes'], [0, 0])
+            self.assertEqual(state['framechange_median_pixel_changes'], [0, 0])
             self.assertFalse(state['hidden_visible'])
             self.assertEqual(state['hidden_median_pixel_changes'], [100, 100])
             self.assertEqual(state['reshow_median_pixel_changes'], [0, 0])
