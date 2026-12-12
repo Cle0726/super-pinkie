@@ -13,7 +13,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       PYTHONUTF8: '1'
-      PINKIE_EXPECTED_COMMIT: '68d17a326931ade8ca21374cdd89902f116937e5'
+      PINKIE_EXPECTED_COMMIT: 'bd6878d7a23ad9eb0d80b04de24592bd8e5f5d2e'
       PINKIE_EXPECTED_VERSION: '2.5.55'
     steps:
       - uses: actions/checkout@v4
@@ -38,10 +38,10 @@ jobs:
           @'
           import pathlib, subprocess, sys
           with pathlib.Path(sys.argv[1]).open('xb') as out:
-              subprocess.run(['gh','api','repos/Cle0726/super-pinkie/actions/artifacts/16610134493/zip'],stdout=out,check=True)
+              subprocess.run(['gh','api','repos/Cle0726/super-pinkie/actions/artifacts/16621761364/zip'],stdout=out,check=True)
           '@ | python - (Join-Path $root 'candidate-artifact.zip')
           if ($LASTEXITCODE -ne 0) { throw 'Fixed signed candidate unavailable' }
-          if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root 'candidate-artifact.zip')).Hash -ne '5a39c57a4437ebe6c26c4fc993a87536fb2272a4f8c52ebe302e3985990726da') { throw 'Candidate artifact digest mismatch' }
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root 'candidate-artifact.zip')).Hash -ne '0dc58b70943e86f33a9e97eac9bb718e9d3e92edf03db98b0748afff06f5232b') { throw 'Candidate artifact digest mismatch' }
           gh release download v2.5.54 -R Cle0726/super-pinkie -p 'super-pinkie-windows-2.5.54-portable.zip' -D $root
           if ($LASTEXITCODE -ne 0) { throw 'Old release unavailable' }
           if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root 'super-pinkie-windows-2.5.54-portable.zip')).Hash -ne '89f68cd9eadbf1cd8674e3759df74a42435f74e7645e63906fcd43004ec779c9') { throw 'Old release digest mismatch' }
