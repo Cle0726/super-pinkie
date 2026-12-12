@@ -2,7 +2,7 @@ name: K5 patched Windows dev-build smoke (non-release)
 on:
   push:
     branches: ['codex/k5-signed-migration']
-    paths: ['.github/workflows/k5-windows-patched-dev.yml']
+    paths: ['.github/workflows/k5-windows-patched-dev.yml', 'tools/k5-candidate-migration/windows_matrix.py']
 permissions:
   contents: read
   actions: read
