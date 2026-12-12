@@ -1,5 +1,6 @@
 """Regression checks for the isolated Windows maximize observation hook."""
 import ast
+import ctypes
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -34,10 +35,11 @@ class MatrixObserverTest(unittest.TestCase):
             def save(self, name):
                 pass
         originals = [Frame(0), Frame(0)]
-        delayed = iter([Frame(1), Frame(2)])
+        delayed = iter([Frame(1), Frame(1), Frame(1), Frame(2)])
         chops = SimpleNamespace(difference=lambda a, b: abs(a.color - b.color))
         stats = SimpleNamespace(Stat=lambda diff: SimpleNamespace(median=[100 * diff] * 3))
         sleep = MagicMock()
+        extend = MagicMock(return_value=0)
         gui = SimpleNamespace(GetWindowRect=lambda hwnd: (0, 0, 1920, 1080),
                               GetClientRect=lambda hwnd: (0, 0, 1920, 1080),
                               GetForegroundWindow=lambda: 1,
@@ -54,7 +56,10 @@ class MatrixObserverTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             prefix = Path(d) / 'capture'
             ns = dict(maximize=True, app=1, family={1}, ctypes=SimpleNamespace(
-                windll=SimpleNamespace(user32=user32), c_void_p=int, c_int=int),
+                windll=SimpleNamespace(user32=user32), c_void_p=ctypes.c_void_p,
+                c_int=ctypes.c_int, c_int32=ctypes.c_int32, Structure=ctypes.Structure,
+                POINTER=ctypes.POINTER, byref=ctypes.byref,
+                WinDLL=lambda *args, **kwargs: SimpleNamespace(DwmExtendFrameIntoClientArea=extend)),
                 win32gui=gui, win32process=SimpleNamespace(), Path=Path,
                 prefix=prefix, json=json, frames=originals, left=0, width=1920,
                 height=1080, background=2, screen=(1920, 1080),
@@ -68,7 +73,10 @@ class MatrixObserverTest(unittest.TestCase):
             self.assertEqual(state['region_kind'], 0)
             self.assertNotIn('region_error_type', state)
             self.assertNotIn('late_error_type', state)
-            self.assertEqual(state['late_median_pixel_changes'], [100, 100])
+            self.assertEqual(state['late_median_pixel_changes'], [0, 0])
+            self.assertEqual(state['reextend_hresult'], 0)
+            self.assertEqual(state['reextend_median_pixel_changes'], [100, 100])
+            extend.assert_called_once()
             self.assertEqual([frame.color for frame in originals], [0, 0])
             self.assertEqual(sleep.call_args_list[0].args, (5,))
             user32.GetWindowRgn.assert_called_once_with(1, 123)
