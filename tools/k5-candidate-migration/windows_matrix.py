@@ -78,9 +78,23 @@ probe = '''
                     state['late_median_pixel_changes'] = observe_again('late')
                     state['late_window'] = list(win32gui.GetWindowRect(app))
                     state['late_foreground_is_app'] = win32gui.GetForegroundWindow() == app
+                    # If the failure persists, request an ordinary repaint of
+                    # the host and children, then compare without changing the
+                    # original verdict or the original captured frames.
+                    if max(state['late_median_pixel_changes']) < 12:
+                        try:
+                            flags = (win32con.RDW_INVALIDATE | win32con.RDW_ERASE |
+                                     win32con.RDW_ALLCHILDREN | win32con.RDW_UPDATENOW)
+                            win32gui.RedrawWindow(app, None, None, flags)
+                            time.sleep(.6)
+                            state['redraw_median_pixel_changes'] = observe_again('redraw')
+                            state['redraw_window'] = list(win32gui.GetWindowRect(app))
+                            state['redraw_foreground_is_app'] = win32gui.GetForegroundWindow() == app
+                        except Exception as e:
+                            state['redraw_error_type'] = type(e).__name__
                     # Compare the browser's own composited RGBA image with the
                     # physical desktop. This is evidence, not a pass override.
-                    if max(state['late_median_pixel_changes']) < 12:
+                    if max(state.get('redraw_median_pixel_changes', state['late_median_pixel_changes'])) < 12:
                         try:
                             import io
                             import os
@@ -191,7 +205,7 @@ def matrix(exe, env, output, label, pid):
         # A fresh result JSON is mandatory above; screenshots are synthetic
         # runner fixtures, stored only if the original transparency check fails.
         if data.get("verified") is False:
-            for color in ("blue", "amber", "late-blue", "late-amber", "webview"):
+            for color in ("blue", "amber", "late-blue", "late-amber", "redraw-blue", "redraw-amber", "webview"):
                 image = output/(mode+"-home-large-desktop-"+color+".png")
                 if image.is_file() and image.stat().st_size < 16_000_000:
                     target = root/(label+"-"+mode+"-"+color+".png")
