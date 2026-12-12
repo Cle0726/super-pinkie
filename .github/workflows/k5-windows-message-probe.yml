@@ -2,7 +2,7 @@ name: K5 isolated maximize message order
 on:
   push:
     branches: ['codex/k5-signed-migration']
-    paths: ['.github/workflows/k5-windows-message-probe.yml', 'tools/k5-candidate-migration/windows_message_probe.py']
+    paths: ['.github/workflows/k5-windows-message-probe.yml', 'tools/k5-candidate-migration/windows_message_probe.py', 'tools/k5-candidate-migration/windows_corner_product_probe.py', 'app/windows_elevated.py']
 permissions:
   contents: read
 jobs:
@@ -23,9 +23,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'pywin32 install failed' }
           python tools/k5-candidate-migration/windows_message_probe.py
           if ($LASTEXITCODE -ne 0) { throw 'native message probe failed' }
+          python tools/k5-candidate-migration/windows_corner_product_probe.py
+          if ($LASTEXITCODE -ne 0) { throw 'product corner probe failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: k5-windows-maximize-messages
-          path: ${{ runner.temp }}/pinkie-maximize-messages.json
+          path: |
+            ${{ runner.temp }}/pinkie-maximize-messages.json
+            ${{ runner.temp }}/pinkie-product-corners.json
           if-no-files-found: error
           retention-days: 3
