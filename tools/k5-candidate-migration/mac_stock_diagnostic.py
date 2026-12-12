@@ -1,0 +1,72 @@
+"""Observe cleanup of the original isolated macOS smoke, without changing its verdict."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+if sys.platform != 'darwin' or os.environ.get('GITHUB_ACTIONS') != 'true':
+    raise SystemExit('Only run on a disposable macOS GitHub Actions runner')
+root = Path(os.environ['RUNNER_TEMP']).resolve(strict=True) / 'pinkie-mac-native-diagnostic'
+root.mkdir(exist_ok=True)
+spec = importlib.util.spec_from_file_location('pinkie_stock_smoke', Path(__file__).resolve().parents[2] / 'tools/macos-package/smoke_launch.py')
+smoke = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(smoke)
+original_launch, original_stop = smoke.launch, smoke.stop_owned
+current = {}
+report = {'phases': []}
+receipt = root / 'stock-diagnostic-receipt.json'
+
+def save():
+    receipt.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
+
+def launch(package, profile, label, *, verify_features=False):
+    current.update(label=label, profile=profile, started=time.monotonic())
+    try:
+        value = original_launch(package, profile, label, verify_features=verify_features)
+        current['passed'] = True
+        return value
+    except Exception as error:
+        reason = str(error)
+        current['failure'] = next((name for name in ('native app did not stay up', 'native launcher exited',
+                                  'bundled gateway/profile not ready', 'packaged features are missing',
+                                  'native WebKit did not reach', 'fixture ports were already in use',
+                                  'native launcher did not remain running') if name in reason), 'other')
+        report['failure'] = {'phase': label, 'category': current['failure'], 'type': type(error).__name__}
+        save()
+        raise
+
+def stop(process, owned):
+    label, profile = current.get('label', ''), current.get('profile')
+    data = {'phase': label, 'seconds': round(time.monotonic() - current.get('started', time.monotonic()), 1),
+            'launcher_exit': process.poll(), 'gateway_ready': smoke.gateway_up(),
+            'gateway_listening': smoke.gateway_listening(), 'log_categories': {}}
+    categories = {'traceback': 'traceback', 'bind_error': 'address already in use', 'eaddrinuse': 'eaddrinuse',
+                  'permission': 'permission denied', 'killed': 'killed', 'exception': 'exception',
+                  'fatal': 'fatal', 'error': 'error', 'restart': 'restart',
+                  'dashboard_ready': 'pinkie-release-smoke: dashboard connected and model setup loaded'}
+    if profile is not None:
+        logs = [profile / f'{label}-launcher.log']
+        for base in (profile / 'state/logs', profile / 'home/.openclaw/logs'):
+            logs.extend(base / name for name in ('gateway.log', 'launcher.log', 'setup.log', 'guard.log'))
+        for path in logs:
+            if path.is_file() and path.stat().st_size <= 4_000_000:
+                text = path.read_text(encoding='utf-8', errors='replace').lower()
+                data['log_categories'][path.name] = sorted(name for name, needle in categories.items() if needle in text)
+    report['phases'].append(data)
+    save()
+    return original_stop(process, owned)
+
+smoke.launch = launch
+smoke.stop_owned = stop
+try:
+    smoke.main()
+    report['status'] = 'passed'
+    save()
+except Exception as error:
+    report.setdefault('failure', {'phase': current.get('label', ''), 'category': 'other', 'type': type(error).__name__})
+    report['status'] = 'failed'
+    save()
+    print('Original native smoke failed; see the bounded diagnostic receipt', flush=True)
+    raise SystemExit(1)
