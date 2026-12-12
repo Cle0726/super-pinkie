@@ -31,7 +31,8 @@ class MacStockDiagnosticTests(unittest.TestCase):
         ns = {'smoke': SimpleNamespace(HTTP=SimpleNamespace(open=open_response), GATEWAY='http://127.0.0.1:18789'),
               'time': time, 'current': {'label': 'fresh', 'started': time.monotonic()}, 'report': report, 'json': json}
         exec(compile(ast.Module(body=[node], type_ignores=[]), '<observer>', 'exec'), ns)
-        self.assertEqual([ns['observed_gateway']() for _ in range(3)], [True, False, False])
+        self.assertEqual([ns['observed_gateway']() for _ in range(3)],
+                         [(True, 'response'), (False, 'response'), (False, 'error')])
         observations = report['gateway_observations']
         self.assertEqual(observations[-1]['http_status'], 503)
         self.assertEqual(observations[-1]['error_type'], 'HTTPError')
