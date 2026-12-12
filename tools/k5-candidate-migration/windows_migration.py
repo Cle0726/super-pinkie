@@ -176,8 +176,9 @@ class Probe:
         # Verify with the repository's trusted guard implementation rather
         # than trusting the metadata inside the package alone.
         script = ("import {pathToFileURL} from 'node:url';"
-                  "const {bundleTrust}=await import(pathToFileURL(process.argv[1]).href);"
-                  "const r=bundleTrust(process.argv[2],{});"
+                  "const [file,dir]=process.argv.slice(1);process.argv[1]='-e';"
+                  "const {bundleTrust}=await import(pathToFileURL(file).href);"
+                  "const r=bundleTrust(dir,{});"
                   "if(!r.ok || r.how!=='manifest')process.exit(1);")
         self.cmd(label+"-signature", [checkout[0], "--input-type=module", "-e", script,
                                       self.src/"installer/guard/guard.mjs", self.app/"_internal"])
