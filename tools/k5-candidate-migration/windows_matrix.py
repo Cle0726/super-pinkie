@@ -78,38 +78,6 @@ probe = '''
                     state['late_median_pixel_changes'] = observe_again('late')
                     state['late_window'] = list(win32gui.GetWindowRect(app))
                     state['late_foreground_is_app'] = win32gui.GetForegroundWindow() == app
-                    # Ask Windows to recalculate the native frame without
-                    # moving, resizing, hiding, or changing its z-order.
-                    if max(state['late_median_pixel_changes']) < 12:
-                        win32gui.SetWindowPos(app, 0, 0, 0, 0, 0,
-                                              win32con.SWP_NOMOVE | win32con.SWP_NOSIZE |
-                                              win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE |
-                                              win32con.SWP_FRAMECHANGED)
-                        time.sleep(.6)
-                        state['framechange_median_pixel_changes'] = observe_again('framechange')
-                        state['framechange_window'] = list(win32gui.GetWindowRect(app))
-                        state['framechange_foreground_is_app'] = win32gui.GetForegroundWindow() == app
-                    # The backboard must itself cover both sampled regions.
-                    # Hide only this isolated App, sample the same backboard,
-                    # then restore maximized and sample again. Never override
-                    # the already-failed original measurement.
-                    if max(state.get('framechange_median_pixel_changes', state['late_median_pixel_changes'])) < 12:
-                        try:
-                            win32gui.ShowWindow(app, win32con.SW_HIDE)
-                            time.sleep(.6)
-                            state['hidden_visible'] = bool(win32gui.IsWindowVisible(app))
-                            state['hidden_median_pixel_changes'] = observe_again('hidden')
-                        finally:
-                            win32gui.ShowWindow(app, win32con.SW_SHOWMAXIMIZED)
-                            win32gui.SetWindowPos(app, win32con.HWND_TOPMOST, 0, 0, 0, 0,
-                                                  win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_SHOWWINDOW | win32con.SWP_NOACTIVATE)
-                            win32gui.SetWindowPos(background, app, 0, 0, screen[0], screen[1], win32con.SWP_NOACTIVATE)
-                            win32gui.SetForegroundWindow(app)
-                        time.sleep(.6)
-                        state['reshow_window'] = list(win32gui.GetWindowRect(app))
-                        state['reshow_zoomed'] = bool(user32.IsZoomed(app))
-                        state['reshow_foreground_is_app'] = win32gui.GetForegroundWindow() == app
-                        state['reshow_median_pixel_changes'] = observe_again('reshow')
 
             except Exception as e:
                 state['late_error_type'] = type(e).__name__
@@ -152,6 +120,22 @@ probe = '''
             state["owned_windows"] = owned
             Path(str(prefix) + "-region.json").write_text(json.dumps(state), encoding="utf-8")
 '''
+clear_hook = "    win32gui.ShowWindow(app, win32con.SW_MAXIMIZE if maximize else win32con.SW_RESTORE)"
+assert helper.count(clear_hook) == 1
+clear_probe = '''
+    import os
+    if maximize and os.environ.get("K5_CLEAR_NORMAL_REGION") == "1":
+        # Diagnostic-only intervention on the isolated fixture, immediately
+        # before maximize. The original signed binary remains unchanged.
+        region_api = ctypes.windll.user32.SetWindowRgn
+        region_api.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
+        region_api.restype = ctypes.c_int
+        clear_result = int(region_api(app, None, 1))
+        Path(str(prefix) + "-clear-region.json").write_text(json.dumps({"ok": clear_result == 1}), encoding="utf-8")
+        if clear_result != 1:
+            raise RuntimeError("Could not clear the isolated normal-window region")
+'''
+helper = helper.replace(clear_hook, clear_probe + clear_hook)
 helper = helper.replace(hook, probe + hook)
 (temp_tools / "windows-smoke/desktop_shot.py").write_text(helper, encoding="utf-8", newline="\n")
 results = {}
@@ -159,19 +143,23 @@ trial_results = {}
 
 def matrix(exe, env, output, label, pid):
     runtime = smoke.runtime_dir(exe)
-    for mode in ("normal_then_max", "max_only"):
+    for mode in ("normal_then_max", "max_only", "clear_region_then_max"):
         trial_env = dict(env)
-        if mode == "max_only":
+        if mode != "normal_then_max":
             trial_env["K5_SKIP_NORMAL_CAPTURE"] = "1"
         else:
             trial_env.pop("K5_SKIP_NORMAL_CAPTURE", None)
+        if mode == "clear_region_then_max":
+            trial_env["K5_CLEAR_NORMAL_REGION"] = "1"
+        else:
+            trial_env.pop("K5_CLEAR_NORMAL_REGION", None)
         args = [runtime/"bin/node.exe", capture, "--control-ui", runtime/"node_modules/openclaw/dist/control-ui",
                 "--cdp", env["PINKIE_SMOKE_WEBVIEW_CDP"], "--browser", "webview2",
                 "--native-platform", "windows", "--label", mode,
                 "--desktop-python", sys.executable, "--app-pid", str(pid), "--out", output, "--strict"]
         # First run uses the full original home/chat/cards/sidebar/learning/power
-        # set exactly like the release gate; the second only isolates home.
-        if mode == "max_only":
+        # set exactly like the release gate; subsequent controls isolate home.
+        if mode != "normal_then_max":
             args += ["--views", "home"]
         rec = output/(mode+"-home-large-desktop.json")
         evidence = output/(mode+"-evidence.json")
@@ -179,6 +167,8 @@ def matrix(exe, env, output, label, pid):
         # receipt as proof if this phase exits before writing its own.
         rec.unlink(missing_ok=True)
         evidence.unlink(missing_ok=True)
+        clear_rec = output/(mode+"-home-large-clear-region.json")
+        clear_rec.unlink(missing_ok=True)
         r = subprocess.run([str(a) for a in args], env=trial_env, text=True, capture_output=True,
                            encoding="utf-8", errors="replace", timeout=480)
         data = json.loads(rec.read_text(encoding="utf-8")) if rec.is_file() else {}
@@ -188,7 +178,8 @@ def matrix(exe, env, output, label, pid):
         region_data = json.loads(region.read_text(encoding="utf-8")) if region.is_file() else None
         results[mode] = {"capture_exit": r.returncode, "verified": data.get("verified"),
                          "median_pixel_changes": data.get("median_pixel_changes"),
-                         "window": data.get("window"), "small_capture_skipped": mode == "max_only",
+                         "window": data.get("window"), "small_capture_skipped": mode != "normal_then_max",
+                         "clear_region": json.loads(clear_rec.read_text(encoding="utf-8")) if clear_rec.is_file() else None,
                          "failed_view": failure.get("view") if failure.get("view") in
                              ("home", "chat", "cards", "sidebar", "learning", "power") else None,
                          "error_kinds": sorted({e.get("kind", "unknown") for e in detail.get("errors", [])
@@ -198,7 +189,7 @@ def matrix(exe, env, output, label, pid):
         # A fresh result JSON is mandatory above; screenshots are synthetic
         # runner fixtures, stored only if the original transparency check fails.
         if data.get("verified") is False:
-            for color in ("blue", "amber", "late-blue", "late-amber", "framechange-blue", "framechange-amber", "hidden-blue", "hidden-amber", "reshow-blue", "reshow-amber"):
+            for color in ("blue", "amber", "late-blue", "late-amber"):
                 image = output/(mode+"-home-large-desktop-"+color+".png")
                 if image.is_file() and image.stat().st_size < 16_000_000:
                     target = root/(label+"-"+mode+"-"+color+".png")
@@ -206,7 +197,8 @@ def matrix(exe, env, output, label, pid):
         region.unlink(missing_ok=True)
     trial_results[label] = dict(results)
     (root/"receipt.json").write_text(json.dumps(trial_results, indent=2)+"\n", encoding="utf-8")
-    return {"passed": all(v["capture_exit"] == 0 and v["verified"] is True for v in results.values())}
+    return {"passed": all(v["capture_exit"] == 0 and v["verified"] is True for v in results.values())
+            and results.get("clear_region_then_max", {}).get("clear_region") == {"ok": True}}
 
 if smoke.http_ready():
     raise SystemExit("Fixture port already occupied: refuse to touch existing gateway")
@@ -231,7 +223,7 @@ for group, count in (("after-preflight", 3),):
         result = smoke.scenario(label, app/"超級碧琪.exe", root/("profile-"+label), out)
         all_passed = all_passed and bool(result["passed"])
         print(json.dumps({"label": label, "matrix": results, "scenario_passed": result["passed"]}, ensure_ascii=False))
-        if set(results) != {"normal_then_max", "max_only"}:
-            raise SystemExit("Both observations required in each isolated fresh profile; no conclusion")
+        if set(results) != {"normal_then_max", "max_only", "clear_region_then_max"}:
+            raise SystemExit("All three observations required in each isolated fresh profile; no conclusion")
 if not all_passed:
     raise SystemExit("At least one strict scenario failed; see numerical receipt")
