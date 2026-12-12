@@ -12,6 +12,17 @@ from unittest.mock import MagicMock, patch
 
 
 class MatrixObserverTest(unittest.TestCase):
+    def test_console_classification_never_returns_fixture_messages(self):
+        source = (Path(__file__).resolve().parents[1] / 'tools/k5-candidate-migration/windows_matrix.py').read_text(encoding='utf-8')
+        tree = ast.parse(source)
+        node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'classify_console_error')
+        ns = {}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), '<classifier>', 'exec'), ns)
+        classify = ns['classify_console_error']
+        self.assertEqual(classify({'message': 'WebSocket connection failed at token=synthetic-secret'}), ['websocket'])
+        self.assertEqual(classify({'message': 'unrecognized synthetic-secret'}), ['other'])
+        self.assertEqual(classify({'message': 'Failed to load resource: net::ERR_CONNECTION_RESET'}), ['network'])
+
     def test_region_intervention_is_explicit_and_checks_success(self):
         source = (Path(__file__).resolve().parents[1] / 'tools/k5-candidate-migration/windows_matrix.py').read_text(encoding='utf-8')
         tree = ast.parse(source)

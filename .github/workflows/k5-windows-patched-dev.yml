@@ -13,7 +13,8 @@ jobs:
     env:
       PYTHONUTF8: '1'
       GH_TOKEN: ${{ github.token }}
-      EXPECTED_COMMIT: ${{ github.sha }}
+      # Repeat the same already-built product, not a newly rebuilt candidate.
+      EXPECTED_COMMIT: '6417080125fc51615010c6b5874c271b47d58581'
     steps:
       - uses: actions/checkout@v4
         with:
