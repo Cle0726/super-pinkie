@@ -14,6 +14,7 @@ from urllib.request import ProxyHandler, build_opener
 
 OLD = "ca183547e6ba8b223cf89b6df1b8bc28289e1f8b"
 NEW = os.environ.get("PINKIE_EXPECTED_COMMIT", "")
+NEW_VERSION = os.environ.get("PINKIE_EXPECTED_VERSION", "")
 CORE = "d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b"
 ZIP_HASH = os.environ.get("PINKIE_EXPECTED_CANDIDATE_SHA", "")
 PORT = 5250
@@ -75,7 +76,7 @@ class Probe:
         runner_temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
         if os.name != "nt" or os.environ.get("GITHUB_ACTIONS") != "true" or not self.case.is_relative_to(runner_temp):
             raise RuntimeError("Only run under RUNNER_TEMP on a disposable Windows Actions runner")
-        if len(NEW) != 40 or len(ZIP_HASH) != 64:
+        if len(NEW) != 40 or len(ZIP_HASH) != 64 or not NEW_VERSION:
             raise RuntimeError("Expected immutable candidate identity")
         self.root = self.case / "work" / name
         self.root.mkdir()
@@ -169,6 +170,7 @@ class Probe:
         info=json_read(self.app/"_internal/build-info.json")
         assert info["commit"]==expected and info["guard"] is True and info["channel"]=="release",info
         if expected==NEW:
+            assert info["version"] == NEW_VERSION, info
             assert (info["core"],info["coreVersion"],info["coreSha256"])==("cle","2027.1.1",CORE),info
         elif "core" in info:
             raise AssertionError("old package is not the authoritative OpenClaw baseline")
@@ -221,7 +223,7 @@ class Probe:
                 if p.poll() is None:
                     p.terminate()
                     p.wait(timeout=35)
-        self.report[label]={"commit":expected,"core":info.get("core"),"hashes":fingerprint,"readouts":outcomes}
+        self.report[label]={"commit":expected,"version":info.get("version"),"core":info.get("core"),"hashes":fingerprint,"readouts":outcomes}
         put_json(self.out/"report.json",self.report)
         if not all(outcomes.values()):
             raise RuntimeError(f"{label}: failed runtime evidence: {outcomes}")
@@ -230,6 +232,7 @@ class Probe:
     def run(self):
         fail_port()
         assert sha(self.pkg)==ZIP_HASH
+        self.report["candidate_sha256"] = ZIP_HASH
         old=self.case/"work/w0"/"超級碧琪"
         old.rename(self.app)
         self.seed()
