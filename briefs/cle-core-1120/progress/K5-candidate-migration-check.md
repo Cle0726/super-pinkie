@@ -58,3 +58,5 @@
 - [48945917436](https://github.com/Cle0726/super-pinkie/actions/runs/48945917436) 成功：直接调用修改后的产品圆角代码，在独立真实 HWND 上，两种最大化均在实际尺寸变更前清除 region，普通→最大化→还原的区域状态保持正常；这不等于真实打包 App 已通过。新增只读 CI 工件的临时工作流：核验固定提交、工件 SHA、C.le. 版本和开发通道后，在隔离 Windows runner 按原阈值复测；它明确拒绝 release 包、不签名、不发布。最终仍需签名候选重测及双端升级回退。
 
 - 开发包图形复测 [48946287966](https://github.com/Cle0726/super-pinkie/actions/runs/48946287966)：三份新档案、九次最大化透明度均通过，含三次完整原六页面检查；但第二份档案附加 home-only 捕获进程因一条页面 console error 退出 1，整轮仍红，不能说全通过。该构建非 release 签名包；原版签名包在相同诊断中曾反复 [0,0]。已固定该开发包 CI 提交 `6417080125fc51615010c6b5874c271b47d58581`，下一轮同包复测并只记录错误类别、不记录原文和地址，不降低严格判定。
+
+- 固定同一开发包复测 [48950366715](https://github.com/Cle0726/super-pinkie/actions/runs/48950366715)：九次透明采样均通过，三次原六页面均通过；但三次附加 home-only 均因页面 console error 退出，错误类别为 network / websocket，仍保持整轮失败。并行旧签名对照 [48950366773](https://github.com/Cle0726/super-pinkie/actions/runs/48950366773) 又复现两次 [0,0]，同进程提前清 region 后通过。下一轮只补充错误所指回环 socket 是否属于当前隔离页面或前一轮，上传分类不上传 URL、端口、原文；继续保留严格错误门槛。
