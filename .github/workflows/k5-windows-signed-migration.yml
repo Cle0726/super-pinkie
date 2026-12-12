@@ -1,0 +1,72 @@
+name: K5 signed Windows migration diagnostic (no release)
+on:
+  push:
+    branches: ['codex/k5-signed-migration']
+    paths: ['.github/workflows/k5-windows-signed-migration.yml', 'tools/k5-candidate-migration/windows_migration.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  migration:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUTF8: '1'
+      PINKIE_EXPECTED_COMMIT: 'bd6878d7a23ad9eb0d80b04de24592bd8e5f5d2e'
+      PINKIE_EXPECTED_VERSION: '2.5.55'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify migration signature checker
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p k5_windows_migration_test.py
+          if ($LASTEXITCODE -ne 0) { throw 'Migration signature-check regression failed' }
+      - name: Download and verify exact old and signed diagnostic candidate
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'pinkie-k5-migration'
+          New-Item -ItemType Directory -Path $root -ErrorAction Stop | Out-Null
+          @'
+          import pathlib, subprocess, sys
+          with pathlib.Path(sys.argv[1]).open('xb') as out:
+              subprocess.run(['gh','api','repos/Cle0726/super-pinkie/actions/artifacts/16621761364/zip'],stdout=out,check=True)
+          '@ | python - (Join-Path $root 'candidate-artifact.zip')
+          if ($LASTEXITCODE -ne 0) { throw 'Fixed signed candidate unavailable' }
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root 'candidate-artifact.zip')).Hash -ne '0dc58b70943e86f33a9e97eac9bb718e9d3e92edf03db98b0748afff06f5232b') { throw 'Candidate artifact digest mismatch' }
+          gh release download v2.5.54 -R Cle0726/super-pinkie -p 'super-pinkie-windows-2.5.54-portable.zip' -D $root
+          if ($LASTEXITCODE -ne 0) { throw 'Old release unavailable' }
+          if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $root 'super-pinkie-windows-2.5.54-portable.zip')).Hash -ne '89f68cd9eadbf1cd8674e3759df74a42435f74e7645e63906fcd43004ec779c9') { throw 'Old release digest mismatch' }
+          $case = Join-Path $root 'case'
+          New-Item -ItemType Directory -Path (Join-Path $case 'work/w0'),(Join-Path $case 'work/k5-src/tools/cle-pkg-win'),(Join-Path $case 'work/k5-src/tests'),(Join-Path $case 'work/k5-src/installer/guard'),(Join-Path $case 'artifacts/original'),(Join-Path $case 'evidence') -Force | Out-Null
+          Expand-Archive -LiteralPath (Join-Path $root 'candidate-artifact.zip') -DestinationPath (Join-Path $root 'candidate-artifact')
+          $candidate = @(Get-ChildItem -LiteralPath (Join-Path $root 'candidate-artifact') -Recurse -File -Filter '*-rc-portable.zip')
+          if ($candidate.Count -ne 1) { throw 'Expected one signed candidate portable zip' }
+          $pkg = Join-Path $case 'artifacts/original/candidate-portable.zip'
+          Copy-Item -LiteralPath $candidate[0].FullName -Destination $pkg
+          "PINKIE_EXPECTED_CANDIDATE_SHA=$((Get-FileHash -Algorithm SHA256 -LiteralPath $pkg).Hash.ToLower())" >> $env:GITHUB_ENV
+          Expand-Archive -LiteralPath (Join-Path $root 'super-pinkie-windows-2.5.54-portable.zip') -DestinationPath (Join-Path $case 'work/w0')
+          if (-not (Test-Path -LiteralPath (Join-Path $case 'work/w0/超級碧琪/超級碧琪.exe') -PathType Leaf)) { throw 'Old portable layout mismatch' }
+          Copy-Item -LiteralPath tools/cle-pkg-win/cle_pkg.py -Destination (Join-Path $case 'work/k5-src/tools/cle-pkg-win/cle_pkg.py')
+          Copy-Item -LiteralPath tests/cle_pkg_win_test.py -Destination (Join-Path $case 'work/k5-src/tests/cle_pkg_win_test.py')
+          Copy-Item -LiteralPath installer/guard/guard.mjs -Destination (Join-Path $case 'work/k5-src/installer/guard/guard.mjs')
+      - name: Read synthetic data before upgrade, after install and after rollback
+        shell: pwsh
+        run: |
+          python -u tools/k5-candidate-migration/windows_migration.py (Join-Path $env:RUNNER_TEMP 'pinkie-k5-migration/case') --run-name w3
+          if ($LASTEXITCODE -ne 0) { throw 'Signed migration diagnostic failed' }
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: k5-windows-signed-migration-receipt
+          path: ${{ runner.temp }}/pinkie-k5-migration/case/evidence/w3/report.json
+          if-no-files-found: ignore
+          retention-days: 3

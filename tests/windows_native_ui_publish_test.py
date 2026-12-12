@@ -59,6 +59,9 @@ class WindowsNativeUiPublishTests(unittest.TestCase):
     def test_region_handles_are_64_bit_and_resize_maximize_restore_reapply_clipping(self):
         user = SimpleNamespace(**{n: mock.Mock() for n in ('GetClientRect','GetDpiForWindow','IsZoomed','SetWindowRgn')})
         gdi = SimpleNamespace(CreateRoundRectRgn=mock.Mock(return_value=0x345678901), DeleteObject=mock.Mock())
+        comctl = SimpleNamespace(SetWindowSubclass=mock.Mock(return_value=1),
+                                 RemoveWindowSubclass=mock.Mock(return_value=1),
+                                 DefSubclassProc=mock.Mock(return_value=99))
         def get_rect(handle, pointer):
             self.assertEqual(handle, 0x123456789)
             values = ctypes.cast(pointer, ctypes.POINTER(ctypes.c_int32 * 4)).contents
@@ -71,17 +74,41 @@ class WindowsNativeUiPublishTests(unittest.TestCase):
         native = SimpleNamespace(Handle=SimpleNamespace(ToInt64=lambda:0x123456789), Resize=Event(), DpiChanged=Event(), Opacity=1)
         window = SimpleNamespace(native=native)
         with mock.patch.object(desktop.os, 'name', 'nt'), \
-             mock.patch.object(ctypes, 'WinDLL', create=True, side_effect=lambda name, **_:user if name=='user32' else gdi), \
+             mock.patch.object(ctypes, 'WinDLL', create=True, side_effect=lambda name, **_: {'user32': user, 'gdi32': gdi, 'comctl32': comctl}[name]), \
+             mock.patch.object(ctypes, 'WINFUNCTYPE', getattr(ctypes, 'WINFUNCTYPE', ctypes.CFUNCTYPE), create=True), \
              mock.patch.object(desktop, 'append_log'):
             desktop.configure_native_corners(window)
             gdi.CreateRoundRectRgn.assert_called_once_with(0, 0, 1001, 701, 55, 55)
             user.SetWindowRgn.assert_called_with(0x123456789, 0x345678901, True)
+            callback = window._pinkie_corner_subclass
+            comctl.SetWindowSubclass.assert_called_once_with(0x123456789, callback, 1, 0)
+            self.assertEqual(callback(0x123456789, 0x46, 0, 0, 1, 0), 99)
+            self.assertEqual(user.SetWindowRgn.call_count, 1)  # normal resize keeps its round clip
             user.IsZoomed.return_value = 1
-            native.Resize.handlers[0]()
+            # The clear itself can synchronously re-enter WM_WINDOWPOSCHANGING.
+            def clear_region(handle, region, redraw):
+                if region is None:
+                    callback(handle, 0x46, 0, 0, 1, 0)
+                return 1
+            user.SetWindowRgn.side_effect = clear_region
+            self.assertEqual(callback(0x123456789, 0x46, 0, 0, 1, 0), 99)
             user.SetWindowRgn.assert_called_with(0x123456789, None, True)
+            self.assertEqual(user.SetWindowRgn.call_count, 2)
+            native.Resize.handlers[0]()
+            self.assertEqual(user.SetWindowRgn.call_count, 2)  # already cleared before the resize
             user.IsZoomed.return_value = 0
             native.Resize.handlers[0]()
             self.assertEqual(gdi.CreateRoundRectRgn.call_count, 2)
+            # A failed pre-clear must not poison the cache: Resize can retry.
+            user.IsZoomed.return_value = 1
+            user.SetWindowRgn.side_effect = [0, 1]
+            callback(0x123456789, 0x46, 0, 0, 1, 0)
+            count = user.SetWindowRgn.call_count
+            native.Resize.handlers[0]()
+            self.assertEqual(user.SetWindowRgn.call_count, count + 1)
+            user.SetWindowRgn.assert_called_with(0x123456789, None, True)
+            callback(0x123456789, 0x82, 0, 0, 1, 0)
+            comctl.RemoveWindowSubclass.assert_called_once_with(0x123456789, callback, 1)
         gdi.DeleteObject.assert_not_called()
         self.assertEqual(native.Opacity, 1)
 
