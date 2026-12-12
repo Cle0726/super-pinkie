@@ -77,3 +77,5 @@
 - 同版本修正候选 [48956327949](https://github.com/Cle0726/super-pinkie/actions/runs/48956327949) 收尾：Windows 新档原生 smoke、旧版 smoke、当前及线上更新探针均成功；Mac 首启和 Linux verify 仍失败，前者原包两次独立复验通过但根因未定，后者缺 Playwright Chromium，属于独占 PR #938 的待合并门禁问题。准备 2.5.55 时只使用未发布签名工件：本分支新增 Mac 构建/保留原 ZIP、WebKit、原生新档和旧档、同包迁移回退流程；另使用现有 release-candidate 工作流产出同提交 Windows 候选，不推 tag、不建 release。
 
 - 固定旧诊断包的 Mac 复验 [48958579950](https://github.com/Cle0726/super-pinkie/actions/runs/48958579950) 加原 WebKit 预检后两次新档均通过，同 ZIP 六类合成数据的备份/安装/回退也通过；Mac 回退配置仍多默认 `/session`，非逐字节还原。新 2.5.55 同提交 `68d17a326...` 的 Windows 候选工件已生成，启动原 ZIP 的三阶段数据检查。官方候选 [48958902037](https://github.com/Cle0726/super-pinkie/actions/runs/48958902037) Mac 新档再次报「native app did not stay up」，仍是阻断；独立构建并保留 ZIP 的 Mac 检查需分别记录，不能用另一份包的通过掩盖它。
+
+- 官方 2.5.55 候选 `68d17a326...` 的 Mac 原生新档再次未保持运行；原版签名工件 `16610487379` 只有一天保留。追加隔离诊断钉死这一**完全相同的失败 ZIP**及外层 SHA，验版本/签名后私有保留七天，再跑原 WebKit 预检、两次新档和同 ZIP 的合成数据安装/回退；不得用另一份同源码重打 ZIP 的结果替代。
