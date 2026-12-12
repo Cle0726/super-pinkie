@@ -55,27 +55,43 @@ probe = '''
                     return observed_values
                 initial_medians = observed_medians(frames)
                 if max(initial_medians) < 12:
+                    def observe_again(phase):
+                        observed_frames = []
+                        for observed_name, observed_rgb in [('blue', (18, 60, 105)), ('amber', (235, 182, 110))]:
+                            observed_dc = win32gui.GetDC(background)
+                            observed_brush = win32gui.CreateSolidBrush(win32api.RGB(*observed_rgb))
+                            try:
+                                win32gui.FillRect(observed_dc, (0, 0, *screen), observed_brush)
+                                win32gui.SetTextColor(observed_dc, win32api.RGB(255, 255, 255))
+                                win32gui.SetBkMode(observed_dc, win32con.TRANSPARENT)
+                                win32gui.DrawText(observed_dc, 'Desktop transparency verification / separate window behind Pinkie', -1,
+                                                  (20, 10, screen[0] - 20, 40), win32con.DT_LEFT)
+                            finally:
+                                win32gui.DeleteObject(observed_brush)
+                                win32gui.ReleaseDC(background, observed_dc)
+                            time.sleep(.3)
+                            observed_frame = ImageGrab.grab(all_screens=True)
+                            observed_frame.save(str(prefix) + '-desktop-' + phase + '-' + observed_name + '.png')
+                            observed_frames.append(observed_frame)
+                        return observed_medians(observed_frames)
                     time.sleep(5)
-                    delayed_frames = []
-                    for delayed_name, delayed_rgb in [('blue', (18, 60, 105)), ('amber', (235, 182, 110))]:
-                        delayed_dc = win32gui.GetDC(background)
-                        delayed_brush = win32gui.CreateSolidBrush(win32api.RGB(*delayed_rgb))
-                        try:
-                            win32gui.FillRect(delayed_dc, (0, 0, *screen), delayed_brush)
-                            win32gui.SetTextColor(delayed_dc, win32api.RGB(255, 255, 255))
-                            win32gui.SetBkMode(delayed_dc, win32con.TRANSPARENT)
-                            win32gui.DrawText(delayed_dc, 'Desktop transparency verification / separate window behind Pinkie', -1,
-                                              (20, 10, screen[0] - 20, 40), win32con.DT_LEFT)
-                        finally:
-                            win32gui.DeleteObject(delayed_brush)
-                            win32gui.ReleaseDC(background, delayed_dc)
-                        time.sleep(.3)
-                        delayed_frame = ImageGrab.grab(all_screens=True)
-                        delayed_frame.save(str(prefix) + '-desktop-late-' + delayed_name + '.png')
-                        delayed_frames.append(delayed_frame)
-                    state['late_median_pixel_changes'] = observed_medians(delayed_frames)
+                    state['late_median_pixel_changes'] = observe_again('late')
                     state['late_window'] = list(win32gui.GetWindowRect(app))
                     state['late_foreground_is_app'] = win32gui.GetForegroundWindow() == app
+                    # Narrow intervention, isolated runner only: reapply the
+                    # exact full-glass DWM setting used by the signed App.
+                    if max(state['late_median_pixel_changes']) < 12:
+                        class DwmMargins(ctypes.Structure):
+                            _fields_ = [(name, ctypes.c_int32) for name in ('left', 'right', 'top', 'bottom')]
+                        extend = ctypes.WinDLL('dwmapi', use_last_error=True).DwmExtendFrameIntoClientArea
+                        extend.argtypes = [ctypes.c_void_p, ctypes.POINTER(DwmMargins)]
+                        extend.restype = ctypes.c_int32
+                        margins = DwmMargins(-1, -1, -1, -1)
+                        state['reextend_hresult'] = int(extend(app, ctypes.byref(margins)))
+                        time.sleep(.6)
+                        state['reextend_median_pixel_changes'] = observe_again('reextend')
+                        state['reextend_window'] = list(win32gui.GetWindowRect(app))
+                        state['reextend_foreground_is_app'] = win32gui.GetForegroundWindow() == app
             except Exception as e:
                 state['late_error_type'] = type(e).__name__
             try:
@@ -163,7 +179,7 @@ def matrix(exe, env, output, label, pid):
         # A fresh result JSON is mandatory above; screenshots are synthetic
         # runner fixtures, stored only if the original transparency check fails.
         if data.get("verified") is False:
-            for color in ("blue", "amber", "late-blue", "late-amber"):
+            for color in ("blue", "amber", "late-blue", "late-amber", "reextend-blue", "reextend-amber"):
                 image = output/(mode+"-home-large-desktop-"+color+".png")
                 if image.is_file() and image.stat().st_size < 16_000_000:
                     target = root/(label+"-"+mode+"-"+color+".png")
