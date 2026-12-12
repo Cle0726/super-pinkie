@@ -36,6 +36,11 @@ jobs:
           npm install --prefix $deps --no-save --no-package-lock --ignore-scripts playwright@1.66.0 ws@8.23.0
           if ($LASTEXITCODE -ne 0) { throw 'Node dependencies failed' }
           "PINKIE_UI_DEPS=$deps" >> $env:GITHUB_ENV
+      - name: Verify diagnostic hook preserves the capture
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests -p k5_windows_matrix_test.py
+          if ($LASTEXITCODE -ne 0) { throw 'Diagnostic hook regression failed' }
       - name: Download and verify the exact earlier signed candidate
         shell: pwsh
         env:
