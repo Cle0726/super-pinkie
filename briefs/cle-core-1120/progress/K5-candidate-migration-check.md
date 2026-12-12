@@ -81,3 +81,6 @@
 - 官方 2.5.55 候选 `68d17a326...` 的 Mac 原生新档再次未保持运行；原版签名工件 `16610487379` 只有一天保留。追加隔离诊断钉死这一**完全相同的失败 ZIP**及外层 SHA，验版本/签名后私有保留七天，再跑原 WebKit 预检、两次新档和同 ZIP 的合成数据安装/回退；不得用另一份同源码重打 ZIP 的结果替代。
 
 - 独立 2.5.55 Mac 签名候选 [48958893508](https://github.com/Cle0726/super-pinkie/actions/runs/48958893508)：原 WebKit、两份新档和同 ZIP 的合成数据安装/回退通过，但其后的原生 fresh/upgrade 标准检查在 fresh 阶段报同样的「did not stay up」，整轮失败。该 ZIP SHA-256 `3a608457a828a9b3821a290eede760174a0fe3f4478394247cdcab2eac89772c`，与官方失败 ZIP 是不同构建，不能混用。为区分 App 退出和 gateway 短暂不 ready，新增只在原有检查清理前读取进程/网关状态和错误类别的包装器，不改原检查逻辑或失败判定。
+
+- 2.5.55 原签名 Windows ZIP [48959871824](https://github.com/Cle0726/super-pinkie/actions/runs/48959871824) 三阶段七项运行时读出、用户合成文件哈希及旧档还原均通过；升级只新增 `/session`，ZIP SHA-256 `7156be8d36f1528abb27030f8c4076d650dc512f47e7273cffae8b75235e2ba5`。正式候选 [48958902037](https://github.com/Cle0726/super-pinkie/actions/runs/48958902037) 的 Windows 新档、旧档、真实更新探针全部通过；Mac 与原 Verify 仍红，不能放行。
+- 不修改他人独占的 #938：只读调用其固定 commit `4bd9f5ea...` 的可复用 Verify，在当前分支测试 C.le. 目标和完整门禁，验证是否能解决原 gate；这是独立证明，不等于 #938 已合并，也不改变候选原工作流的失败结论。
