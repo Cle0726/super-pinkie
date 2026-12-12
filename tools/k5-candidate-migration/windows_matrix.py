@@ -149,6 +149,11 @@ helper = helper.replace(hook, probe + hook)
 results = {}
 trial_results = {}
 
+def capture_modes(release_path_only):
+    # A single stock capture in a fresh App matches the release smoke path.
+    # The other modes are additional differential experiments, not that gate.
+    return ("normal_then_max",) if release_path_only else ("normal_then_max", "max_only", "clear_region_then_max")
+
 def classify_console_error(entry):
     """Categorize synthetic fixture errors without storing messages or URLs."""
     message = str(entry.get("message", "")).lower()
@@ -169,7 +174,7 @@ def classify_console_error(entry):
 
 def matrix(exe, env, output, label, pid):
     runtime = smoke.runtime_dir(exe)
-    for mode in ("normal_then_max", "max_only", "clear_region_then_max"):
+    for mode in capture_modes(os.environ.get("K5_RELEASE_PATH_ONLY") == "1"):
         trial_env = dict(env)
         if mode != "normal_then_max":
             trial_env["K5_SKIP_NORMAL_CAPTURE"] = "1"
@@ -232,8 +237,10 @@ def matrix(exe, env, output, label, pid):
         region.unlink(missing_ok=True)
     trial_results[label] = dict(results)
     (root/"receipt.json").write_text(json.dumps(trial_results, indent=2)+"\n", encoding="utf-8")
-    return {"passed": all(v["capture_exit"] == 0 and v["verified"] is True for v in results.values())
-            and results.get("clear_region_then_max", {}).get("clear_region") == {"ok": True}}
+    all_pass = all(v["capture_exit"] == 0 and v["verified"] is True for v in results.values())
+    if "clear_region_then_max" in results:
+        all_pass = all_pass and results["clear_region_then_max"].get("clear_region") == {"ok": True}
+    return {"passed": all_pass}
 
 if smoke.http_ready():
     raise SystemExit("Fixture port already occupied: refuse to touch existing gateway")
@@ -258,7 +265,7 @@ for group, count in (("after-preflight", 3),):
         result = smoke.scenario(label, app/"超級碧琪.exe", root/("profile-"+label), out)
         all_passed = all_passed and bool(result["passed"])
         print(json.dumps({"label": label, "matrix": results, "scenario_passed": result["passed"]}, ensure_ascii=False))
-        if set(results) != {"normal_then_max", "max_only", "clear_region_then_max"}:
-            raise SystemExit("All three observations required in each isolated fresh profile; no conclusion")
+        if set(results) != set(capture_modes(os.environ.get("K5_RELEASE_PATH_ONLY") == "1")):
+            raise SystemExit("All requested observations required in each isolated fresh profile; no conclusion")
 if not all_passed:
     raise SystemExit("At least one strict scenario failed; see numerical receipt")
