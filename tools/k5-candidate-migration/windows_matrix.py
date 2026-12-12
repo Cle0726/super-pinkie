@@ -78,46 +78,28 @@ probe = '''
                     state['late_median_pixel_changes'] = observe_again('late')
                     state['late_window'] = list(win32gui.GetWindowRect(app))
                     state['late_foreground_is_app'] = win32gui.GetForegroundWindow() == app
-                    # If the failure persists, request an ordinary repaint of
-                    # the host and children, then compare without changing the
-                    # original verdict or the original captured frames.
+                    # The backboard must itself cover both sampled regions.
+                    # Hide only this isolated App, sample the same backboard,
+                    # then restore maximized and sample again. Never override
+                    # the already-failed original measurement.
                     if max(state['late_median_pixel_changes']) < 12:
                         try:
-                            flags = (win32con.RDW_INVALIDATE | win32con.RDW_ERASE |
-                                     win32con.RDW_ALLCHILDREN | win32con.RDW_UPDATENOW)
-                            win32gui.RedrawWindow(app, None, None, flags)
+                            win32gui.ShowWindow(app, win32con.SW_HIDE)
                             time.sleep(.6)
-                            state['redraw_median_pixel_changes'] = observe_again('redraw')
-                            state['redraw_window'] = list(win32gui.GetWindowRect(app))
-                            state['redraw_foreground_is_app'] = win32gui.GetForegroundWindow() == app
-                        except Exception as e:
-                            state['redraw_error_type'] = type(e).__name__
-                    # Compare the browser's own composited RGBA image with the
-                    # physical desktop. This is evidence, not a pass override.
-                    if max(state.get('redraw_median_pixel_changes', state['late_median_pixel_changes'])) < 12:
-                        try:
-                            import io
-                            import os
-                            from PIL import Image
-                            from playwright.sync_api import sync_playwright
-                            with sync_playwright() as pw:
-                                browser = pw.chromium.connect_over_cdp(os.environ['PINKIE_SMOKE_WEBVIEW_CDP'], timeout=5000)
-                                pages = [p for c in browser.contexts for p in c.pages if p.url.startswith('http')]
-                                if len(pages) != 1:
-                                    raise RuntimeError('Expected one HTTP page')
-                                page = pages[0]
-                                state['cdp_viewport'] = page.evaluate("() => ({width: innerWidth, height: innerHeight, dpr: devicePixelRatio, visible: document.visibilityState === 'visible'})")
-                                encoded = page.screenshot(omit_background=True, timeout=6000)
-                                rendered = Image.open(io.BytesIO(encoded)).convert('RGBA')
-                                rendered.save(str(prefix) + '-desktop-webview.png')
-                                state['cdp_image_size'] = list(rendered.size)
-                                alphas = rendered.getchannel('A')
-                                state['cdp_alpha_medians'] = []
-                                for alpha_box in [(.30, .20, .43, .36), (.43, .39, .56, .53)]:
-                                    alpha_rect = tuple(int(v * rendered.size[i % 2]) for i, v in enumerate(alpha_box))
-                                    state['cdp_alpha_medians'].append(ImageStat.Stat(alphas.crop(alpha_rect)).median[0])
-                        except Exception as e:
-                            state['cdp_error_type'] = type(e).__name__
+                            state['hidden_visible'] = bool(win32gui.IsWindowVisible(app))
+                            state['hidden_median_pixel_changes'] = observe_again('hidden')
+                        finally:
+                            win32gui.ShowWindow(app, win32con.SW_SHOWMAXIMIZED)
+                            win32gui.SetWindowPos(app, win32con.HWND_TOPMOST, 0, 0, 0, 0,
+                                                  win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_SHOWWINDOW | win32con.SWP_NOACTIVATE)
+                            win32gui.SetWindowPos(background, app, 0, 0, screen[0], screen[1], win32con.SWP_NOACTIVATE)
+                            win32gui.SetForegroundWindow(app)
+                        time.sleep(.6)
+                        state['reshow_window'] = list(win32gui.GetWindowRect(app))
+                        state['reshow_zoomed'] = bool(user32.IsZoomed(app))
+                        state['reshow_foreground_is_app'] = win32gui.GetForegroundWindow() == app
+                        state['reshow_median_pixel_changes'] = observe_again('reshow')
+
             except Exception as e:
                 state['late_error_type'] = type(e).__name__
             try:
@@ -205,7 +187,7 @@ def matrix(exe, env, output, label, pid):
         # A fresh result JSON is mandatory above; screenshots are synthetic
         # runner fixtures, stored only if the original transparency check fails.
         if data.get("verified") is False:
-            for color in ("blue", "amber", "late-blue", "late-amber", "redraw-blue", "redraw-amber", "webview"):
+            for color in ("blue", "amber", "late-blue", "late-amber", "hidden-blue", "hidden-amber", "reshow-blue", "reshow-amber"):
                 image = output/(mode+"-home-large-desktop-"+color+".png")
                 if image.is_file() and image.stat().st_size < 16_000_000:
                     target = root/(label+"-"+mode+"-"+color+".png")
