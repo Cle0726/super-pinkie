@@ -52,3 +52,5 @@
 - [48945277538](https://github.com/Cle0726/super-pinkie/actions/runs/48945277538) 的独立 HWND 探针显示，SW_MAXIMIZE 和系统最大化在 `WM_WINDOWPOSCHANGING` 时已设置最大化样式，但尚未发送最终位置和 `WM_SIZE`；可作为待验证的提前清除时点。下一步先在独立窗口验证原生 subclass 回调的重入、成功清除和事件顺序，未改产品。
 
 - [48945425290](https://github.com/Cle0726/super-pinkie/actions/runs/48945425290) 在独立测试 HWND 上验证 `WM_WINDOWPOSCHANGING` 中通过 64 位安全的 `SetWindowSubclass` 提前清除区域，两种最大化路径均各执行一次，处理了同步重入。根据此线索尝试修正 `app/windows_elevated.py`：保留普通窗口 22px 圆角和还原/DPI 逻辑，只在最大化位置提交前清除区域，失败仍回退原 Resize 处理；补充 64 位、重入、回退及销毁的自动测试。局部 Python 测试及健康棘轮通过；**产品修改尚未经过打包图形验证，更不是最终签名候选**。新增独立窗口集成探针直接调用产品代码，验证两种最大化和还原的区域生命周期；随后仍需完整打包测试、最终签名包的双端迁移及用户发版确认。
+
+- 首次产品原生探针 [48945800133](https://github.com/Cle0726/super-pinkie/actions/runs/48945800133) 测得普通/最大化/还原区域 `3/0/3`，但测试误把 SetWindowRgn 同步重入产生的无尺寸变化消息当成真正的最大化位置消息，断言失败；不能据此说产品已通过。已按 `SWP_NOSIZE` 区分重入和实际变更，继续在独立 HWND 上验证。

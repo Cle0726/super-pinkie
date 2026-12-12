@@ -21,6 +21,11 @@ user32.IsZoomed.restype = ctypes.c_int
 user32.GetWindowRgn.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
 user32.GetWindowRgn.restype = ctypes.c_int
 
+class WindowPos(ctypes.Structure):
+    _fields_ = [('hwnd', ctypes.c_void_p), ('insert_after', ctypes.c_void_p),
+                ('x', ctypes.c_int), ('y', ctypes.c_int),
+                ('cx', ctypes.c_int), ('cy', ctypes.c_int), ('flags', ctypes.c_uint)]
+
 class Event:
     def __init__(self):
         self.handlers = []
@@ -43,7 +48,9 @@ def region_kind(hwnd):
 
 def wndproc(hwnd, msg, wp, lp):
     if phase and msg == win32con.WM_WINDOWPOSCHANGING and user32.IsZoomed(hwnd):
-        records.append({'phase': phase, 'message': 'pre_position', 'region_kind': region_kind(hwnd)})
+        pos = ctypes.cast(lp, ctypes.POINTER(WindowPos)).contents
+        records.append({'phase': phase, 'message': 'pre_position', 'region_kind': region_kind(hwnd),
+                        'width': pos.cx, 'height': pos.cy, 'flags': pos.flags})
     if native is not None and msg == win32con.WM_SIZE:
         native.Resize.fire()
     return win32gui.DefWindowProc(hwnd, msg, wp, lp)
@@ -77,7 +84,11 @@ try:
         win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
         win32gui.PumpWaitingMessages()
         restored_region = region_kind(hwnd)
-        events = [r for r in records if r['phase'] == action and r['message'] == 'pre_position']
+        # The clear itself synchronously creates no-size position messages;
+        # inspect the actual size-changing maximize message, not its nested
+        # bookkeeping callbacks, to verify the clip is already gone.
+        events = [r for r in records if r['phase'] == action and r['message'] == 'pre_position'
+                  and not (r['flags'] & win32con.SWP_NOSIZE)]
         if normal_region == 0 or maximum_region != 0 or restored_region == 0 or not events or events[0]['region_kind'] != 0:
             raise RuntimeError(f'Unexpected region lifecycle: {action} {normal_region}/{maximum_region}/{restored_region} {events}')
         records.append({'phase': action, 'normal_region': normal_region,
