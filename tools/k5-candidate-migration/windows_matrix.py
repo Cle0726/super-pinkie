@@ -42,6 +42,42 @@ probe = '''
                      "window": list(win32gui.GetWindowRect(app)),
                      "client": list(win32gui.GetClientRect(app)),
                      "foreground_is_app": win32gui.GetForegroundWindow() == app}
+            # If the original measurement failed, leave that result untouched
+            # and sample the same window/backboard again after a bounded delay.
+            try:
+                def observed_medians(observed_frames):
+                    observed_values = []
+                    for observed_box in [(.30, .20, .43, .36), (.43, .39, .56, .53)]:
+                        observed_rect = tuple(int((left if i % 2 == 0 else top) + v * (width if i % 2 == 0 else height))
+                                              for i, v in enumerate(observed_box))
+                        observed_diff = ImageChops.difference(*(f.crop(observed_rect).convert('RGB') for f in observed_frames))
+                        observed_values.append(round(sum(ImageStat.Stat(observed_diff).median) / 3, 2))
+                    return observed_values
+                initial_medians = observed_medians(frames)
+                if max(initial_medians) < 12:
+                    time.sleep(5)
+                    delayed_frames = []
+                    for delayed_name, delayed_rgb in [('blue', (18, 60, 105)), ('amber', (235, 182, 110))]:
+                        delayed_dc = win32gui.GetDC(background)
+                        delayed_brush = win32gui.CreateSolidBrush(win32api.RGB(*delayed_rgb))
+                        try:
+                            win32gui.FillRect(delayed_dc, (0, 0, *screen), delayed_brush)
+                            win32gui.SetTextColor(delayed_dc, win32api.RGB(255, 255, 255))
+                            win32gui.SetBkMode(delayed_dc, win32con.TRANSPARENT)
+                            win32gui.DrawText(delayed_dc, 'Desktop transparency verification / separate window behind Pinkie', -1,
+                                              (20, 10, screen[0] - 20, 40), win32con.DT_LEFT)
+                        finally:
+                            win32gui.DeleteObject(delayed_brush)
+                            win32gui.ReleaseDC(background, delayed_dc)
+                        time.sleep(.3)
+                        delayed_frame = ImageGrab.grab(all_screens=True)
+                        delayed_frame.save(str(prefix) + '-desktop-late-' + delayed_name + '.png')
+                        delayed_frames.append(delayed_frame)
+                    state['late_median_pixel_changes'] = observed_medians(delayed_frames)
+                    state['late_window'] = list(win32gui.GetWindowRect(app))
+                    state['late_foreground_is_app'] = win32gui.GetForegroundWindow() == app
+            except Exception as e:
+                state['late_error_type'] = type(e).__name__
             try:
                 region_handle = win32gui.CreateRectRgnIndirect((0, 0, 1, 1))
                 try:
@@ -127,7 +163,7 @@ def matrix(exe, env, output, label, pid):
         # A fresh result JSON is mandatory above; screenshots are synthetic
         # runner fixtures, stored only if the original transparency check fails.
         if data.get("verified") is False:
-            for color in ("blue", "amber"):
+            for color in ("blue", "amber", "late-blue", "late-amber"):
                 image = output/(mode+"-home-large-desktop-"+color+".png")
                 if image.is_file() and image.stat().st_size < 16_000_000:
                     target = root/(label+"-"+mode+"-"+color+".png")
