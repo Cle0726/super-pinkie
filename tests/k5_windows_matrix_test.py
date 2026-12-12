@@ -2,12 +2,14 @@
 import ast
 import ctypes
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
 import textwrap
+import types
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 
 class MatrixObserverTest(unittest.TestCase):
@@ -28,18 +30,33 @@ class MatrixObserverTest(unittest.TestCase):
         class Frame:
             def __init__(self, color):
                 self.color = color
+                self.size = (1920, 1080)
             def crop(self, box):
                 return self
             def convert(self, mode):
                 return self
             def save(self, name):
                 pass
+            def getchannel(self, name):
+                return self
         originals = [Frame(0), Frame(0)]
         delayed = iter([Frame(1), Frame(1), Frame(1), Frame(2)])
         chops = SimpleNamespace(difference=lambda a, b: abs(a.color - b.color))
-        stats = SimpleNamespace(Stat=lambda diff: SimpleNamespace(median=[100 * diff] * 3))
+        stats = SimpleNamespace(Stat=lambda diff: SimpleNamespace(
+            median=[200] if isinstance(diff, Frame) else [100 * diff] * 3))
         sleep = MagicMock()
-        extend = MagicMock(return_value=0)
+        page = SimpleNamespace(url='http://127.0.0.1',
+                               evaluate=lambda expression: {'width': 1920, 'height': 1080},
+                               screenshot=lambda **kwargs: b'png')
+        browser = SimpleNamespace(contexts=[SimpleNamespace(pages=[page])])
+        pw = SimpleNamespace(chromium=SimpleNamespace(connect_over_cdp=lambda *args, **kwargs: browser))
+        manager = MagicMock()
+        manager.__enter__.return_value = pw
+        playwright = types.ModuleType('playwright')
+        sync_api = types.ModuleType('playwright.sync_api')
+        sync_api.sync_playwright = lambda: manager
+        pil = types.ModuleType('PIL')
+        pil.Image = SimpleNamespace(open=lambda data: Frame(2))
         gui = SimpleNamespace(GetWindowRect=lambda hwnd: (0, 0, 1920, 1080),
                               GetClientRect=lambda hwnd: (0, 0, 1920, 1080),
                               GetForegroundWindow=lambda: 1,
@@ -57,9 +74,7 @@ class MatrixObserverTest(unittest.TestCase):
             prefix = Path(d) / 'capture'
             ns = dict(maximize=True, app=1, family={1}, ctypes=SimpleNamespace(
                 windll=SimpleNamespace(user32=user32), c_void_p=ctypes.c_void_p,
-                c_int=ctypes.c_int, c_int32=ctypes.c_int32, Structure=ctypes.Structure,
-                POINTER=ctypes.POINTER, byref=ctypes.byref,
-                WinDLL=lambda *args, **kwargs: SimpleNamespace(DwmExtendFrameIntoClientArea=extend)),
+                c_int=ctypes.c_int),
                 win32gui=gui, win32process=SimpleNamespace(), Path=Path,
                 prefix=prefix, json=json, frames=originals, left=0, width=1920,
                 height=1080, background=2, screen=(1920, 1080),
@@ -67,16 +82,17 @@ class MatrixObserverTest(unittest.TestCase):
                 ImageGrab=SimpleNamespace(grab=lambda **kwargs: next(delayed)),
                 win32api=SimpleNamespace(RGB=lambda *rgb: rgb),
                 win32con=SimpleNamespace(TRANSPARENT=1, DT_LEFT=0), time=SimpleNamespace(sleep=sleep))
-            exec(compile(wrapped, '<probe>', 'exec'), ns)
-            self.assertEqual(ns['run'](), 20)
+            with patch.dict('sys.modules', {'playwright': playwright, 'playwright.sync_api': sync_api, 'PIL': pil}), \
+                 patch.dict(os.environ, {'PINKIE_SMOKE_WEBVIEW_CDP': 'http://127.0.0.1:4444'}):
+                exec(compile(wrapped, '<probe>', 'exec'), ns)
+                self.assertEqual(ns['run'](), 20)
             state = json.loads(Path(str(prefix) + '-region.json').read_text(encoding='utf-8'))
             self.assertEqual(state['region_kind'], 0)
             self.assertNotIn('region_error_type', state)
             self.assertNotIn('late_error_type', state)
             self.assertEqual(state['late_median_pixel_changes'], [0, 0])
-            self.assertEqual(state['reextend_hresult'], 0)
-            self.assertEqual(state['reextend_median_pixel_changes'], [100, 100])
-            extend.assert_called_once()
+            self.assertNotIn('cdp_error_type', state)
+            self.assertEqual(state['cdp_alpha_medians'], [200, 200])
             self.assertEqual([frame.color for frame in originals], [0, 0])
             self.assertEqual(sleep.call_args_list[0].args, (5,))
             user32.GetWindowRgn.assert_called_once_with(1, 123)
