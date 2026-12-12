@@ -43,19 +43,19 @@ probe = '''
                      "client": list(win32gui.GetClientRect(app)),
                      "foreground_is_app": win32gui.GetForegroundWindow() == app}
             try:
-                region = win32gui.CreateRectRgnIndirect((0, 0, 1, 1))
+                region_handle = win32gui.CreateRectRgnIndirect((0, 0, 1, 1))
                 try:
                     # The pywin32 wrapper raises when no region is set. The
                     # raw result distinguishes 0 from a real region type.
                     get_region = user32.GetWindowRgn
                     get_region.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
                     get_region.restype = ctypes.c_int
-                    kind = get_region(app, region)
+                    kind = get_region(app, int(region_handle))
                     state["region_kind"] = int(kind)
                     if kind:
-                        state["region_box"] = list(win32gui.GetRgnBox(region))
+                        state["region_box"] = list(win32gui.GetRgnBox(region_handle))
                 finally:
-                    win32gui.DeleteObject(region)
+                    win32gui.DeleteObject(region_handle)
             except Exception as e:
                 state["region_error_type"] = type(e).__name__
             # Only class names and geometry of this signed App's own process
@@ -71,13 +71,13 @@ probe = '''
                 except Exception:
                     pass
                 return True
-            def top(hwnd, _):
+            def enumerate_top(hwnd, _):
                 owner = win32process.GetWindowThreadProcessId(hwnd)[1]
                 if owner in family:
                     record(hwnd, 0)
                     win32gui.EnumChildWindows(hwnd, record, hwnd)
                 return True
-            win32gui.EnumWindows(top, None)
+            win32gui.EnumWindows(enumerate_top, None)
             state["owned_windows"] = owned
             Path(str(prefix) + "-region.json").write_text(json.dumps(state), encoding="utf-8")
 '''
