@@ -20,6 +20,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Verify the readiness observer preserves the original predicate
+        run: python3 -m unittest discover -s tests -p k5_mac_stock_diagnostic_test.py
       - name: Download the exact failed signed candidate
         id: candidate
         shell: bash

@@ -84,3 +84,6 @@
 
 - 2.5.55 原签名 Windows ZIP [48959871824](https://github.com/Cle0726/super-pinkie/actions/runs/48959871824) 三阶段七项运行时读出、用户合成文件哈希及旧档还原均通过；升级只新增 `/session`，ZIP SHA-256 `7156be8d36f1528abb27030f8c4076d650dc512f47e7273cffae8b75235e2ba5`。正式候选 [48958902037](https://github.com/Cle0726/super-pinkie/actions/runs/48958902037) 的 Windows 新档、旧档、真实更新探针全部通过；Mac 与原 Verify 仍红，不能放行。
 - 不修改他人独占的 #938：只读调用其固定 commit `4bd9f5ea...` 的可复用 Verify，在当前分支测试 C.le. 目标和完整门禁，验证是否能解决原 gate；这是独立证明，不等于 #938 已合并，也不改变候选原工作流的失败结论。
+
+- 固定 2.5.55 Mac ZIP `3a608457...` 的标准原生检查 [48960479304](https://github.com/Cle0726/super-pinkie/actions/runs/48960479304) 首轮通过；同一工作流第二次复现 fresh 失败。清理前只读证据显示 Launcher 仍活着（poll 为 None），而网关此时已重新 ready 且监听，说明原检查的失败信息不能等同于应用崩溃，故障时 readiness 至少发生了短暂变化；尚未知道是 HTTP 状态、就绪响应或连接异常。已用保持相同 URL、超时、判断和异常分支的记录包装器捕捉数值/异常类别，不放宽验收、不记录地址和原文。
+- 独立 Verify [48961636582](https://github.com/Cle0726/super-pinkie/actions/runs/48961636582) 调用 #938 固定版本并使用 C.le. 完整门禁通过；当前源码与候选提交差异仅为诊断工作流/脚本和接力卡。它不是正式候选 Verify 的成功，#938 仍是草稿未合并，原候选门禁仍红。
