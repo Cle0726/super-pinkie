@@ -1,0 +1,135 @@
+name: K5 signed Mac 2.5.55 candidate and migration (no release)
+on:
+  push:
+    branches: ['codex/k5-signed-migration']
+    paths: ['.github/workflows/k5-mac-signed-candidate.yml']
+permissions:
+  contents: read
+jobs:
+  signed-mac:
+    runs-on: macos-15
+    timeout-minutes: 80
+    env:
+      PINKIE_EXPECTED_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify fixed candidate source and prepare C.le. core
+        shell: bash
+        env:
+          CLE_CORE_TOKEN: ${{ secrets.CLE_CORE_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$PINKIE_EXPECTED_COMMIT"
+          test "$(tr -d '[:space:]' < VERSION)" = '2.5.55'
+          python3 tools/release/release_notes.py check
+          node -e 'const m=require("./core-manifest.json"); if(m.default!=="cle" || m.cle.version!=="2027.1.1" || m.cle.sha256!=="d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b") process.exit(1)'
+          python3 -m pip install --disable-pip-version-check edge-tts aiohttp
+          tgz="$(node tools/core/manifest.mjs fetch-cle --cache-dir "$RUNNER_TEMP/core-cache")"
+          printf 'PINKIE_CLE_CORE_TARBALL=%s\n' "$tgz" >> "$GITHUB_ENV"
+      - name: Build signed release-channel ZIP without publishing
+        id: build
+        shell: bash
+        env:
+          PINKIE_GUARD_SIGNING_KEY: ${{ secrets.PINKIE_GUARD_SIGNING_KEY }}
+          PINKIE_FEEDBACK_TOKEN: ${{ secrets.PINKIE_FEEDBACK_TOKEN }}
+          PINKIE_FEEDBACK_PUBLIC_KEY: ${{ secrets.PINKIE_FEEDBACK_PUBLIC_KEY || vars.PINKIE_FEEDBACK_PUBLIC_KEY }}
+          PINKIE_FEEDBACK_REPO: ${{ vars.PINKIE_FEEDBACK_REPO || secrets.PINKIE_FEEDBACK_REPO }}
+          PINKIE_FEEDBACK_RELAY_URL: ${{ vars.PINKIE_FEEDBACK_RELAY_URL || secrets.PINKIE_FEEDBACK_RELAY_URL }}
+        run: |
+          set -euo pipefail
+          test -n "${PINKIE_GUARD_SIGNING_KEY:-}"
+          umask 077
+          key_file="$(mktemp "$RUNNER_TEMP/k5-255-signing.XXXXXX")"
+          trap 'rm -f -- "$key_file"' EXIT
+          printf '%s\n' "$PINKIE_GUARD_SIGNING_KEY" > "$key_file"
+          unset PINKIE_GUARD_SIGNING_KEY
+          PINKIE_RELEASE_BUILD=1 PINKIE_GUARD_SIGNING_KEY_FILE="$key_file" ./desktop/macos/build.sh
+      - name: Preserve the exact signed candidate privately (not a release)
+        uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        with:
+          name: k5-mac-255-signed-candidate
+          path: dist/super-pinkie-macos-2.5.55.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+      - name: Unpack and verify that same ZIP
+        id: verify
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/pinkie-mac-native-diagnostic"
+          mkdir -p "$root/candidate" "$root/download"
+          ditto -x -k dist/super-pinkie-macos-2.5.55.zip "$root/candidate"
+          app="$root/candidate/超級碧琪.app"
+          /usr/bin/codesign --verify --deep --strict "$app"
+          node --input-type=module - "$app/Contents/Resources/SuperPinkie" <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {bundleTrust} from './installer/guard/guard.mjs';
+          const root=process.argv[2], info=JSON.parse(readFileSync(join(root,'build-info.json')));
+          assert.equal(info.commit,process.env.PINKIE_EXPECTED_COMMIT);
+          assert.equal(info.version,'2.5.55'); assert.equal(info.guard,true); assert.equal(info.channel,'release');
+          assert.equal(info.core,'cle'); assert.equal(info.coreVersion,'2027.1.1');
+          const trusted=bundleTrust(root,{}); assert.equal(trusted.ok,true); assert.equal(trusted.how,'manifest');
+          NODE
+          shasum -a 256 dist/super-pinkie-macos-2.5.55.zip | awk '{print $1}' > "$root/package-sha256.txt"
+      - name: Original WebKit preflight
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          deps="$RUNNER_TEMP/pinkie-255-webkit-deps"
+          npm install --prefix "$deps" --no-save --no-package-lock playwright@1.66.0 ws@8.23.0
+          "$deps/node_modules/.bin/playwright" install webkit
+          control="$RUNNER_TEMP/pinkie-mac-native-diagnostic/candidate/超級碧琪.app/Contents/Resources/SuperPinkie/runtime/openclaw/dist/control-ui"
+          PINKIE_UI_DEPS="$deps" node tools/ui-parity/capture.mjs --control-ui "$control" --browser webkit \
+            --label mac-release-webkit --out "$RUNNER_TEMP/pinkie-mac-native-diagnostic/preflight" --strict
+      - name: Native fresh profiles on that exact ZIP
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        shell: bash
+        run: python3 -u tools/k5-candidate-migration/mac_native_diagnostic.py
+      - name: Verify upgrade and rollback with synthetic data
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/pinkie-mac-native-diagnostic/migration"
+          mkdir -- "$root"
+          gh release download v2.5.54 -R Cle0726/super-pinkie -p 'super-pinkie-macos-2.5.54.zip' -D "$root"
+          unset GH_TOKEN
+          python3 -u tools/k5-candidate-migration/mac_probe.py --root "$root" --source . \
+            --old "$root/super-pinkie-macos-2.5.54.zip" --candidate dist/super-pinkie-macos-2.5.55.zip
+      - name: Original native fresh and existing-profile smoke
+        if: ${{ !cancelled() && steps.verify.outcome == 'success' }}
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/pinkie-mac-native-diagnostic"
+          old="$root/migration/super-pinkie-macos-2.5.54.zip"
+          test -f "$old"
+          mkdir -- "$root/old-app"
+          ditto -x -k "$old" "$root/old-app"
+          python3 -u tools/macos-package/smoke_launch.py --app "$root/candidate" --old-app "$root/old-app"
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: k5-mac-255-receipts
+          path: |
+            ${{ runner.temp }}/pinkie-mac-native-diagnostic/package-sha256.txt
+            ${{ runner.temp }}/pinkie-mac-native-diagnostic/receipt.json
+            ${{ runner.temp }}/pinkie-mac-native-diagnostic/migration/receipt.json
+          if-no-files-found: ignore
+          retention-days: 7
