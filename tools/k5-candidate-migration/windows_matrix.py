@@ -48,11 +48,15 @@ def matrix(exe, env, output, label, pid):
         # set exactly like the release gate; the second only isolates home.
         if mode == "max_only":
             args += ["--views", "home"]
+        rec = output/(mode+"-home-large-desktop.json")
+        evidence = output/(mode+"-evidence.json")
+        # A previous phase used the same output filenames. Never interpret its
+        # receipt as proof if this phase exits before writing its own.
+        rec.unlink(missing_ok=True)
+        evidence.unlink(missing_ok=True)
         r = subprocess.run([str(a) for a in args], env=trial_env, text=True, capture_output=True,
                            encoding="utf-8", errors="replace", timeout=480)
-        rec = output/(mode+"-home-large-desktop.json")
         data = json.loads(rec.read_text(encoding="utf-8")) if rec.is_file() else {}
-        evidence = output / (mode+"-evidence.json")
         detail = json.loads(evidence.read_text(encoding="utf-8")) if evidence.is_file() else {}
         failure = detail.get("failure") or {}
         results[mode] = {"capture_exit": r.returncode, "verified": data.get("verified"),
@@ -60,7 +64,6 @@ def matrix(exe, env, output, label, pid):
                          "window": data.get("window"), "small_capture_skipped": mode == "max_only",
                          "failed_view": failure.get("view") if failure.get("view") in
                              ("home", "chat", "cards", "sidebar", "learning", "power") else None}
-        (root/"receipt.json").write_text(json.dumps(results, indent=2)+"\n", encoding="utf-8")
     trial_results[label] = dict(results)
     (root/"receipt.json").write_text(json.dumps(trial_results, indent=2)+"\n", encoding="utf-8")
     return {"passed": all(v["capture_exit"] == 0 and v["verified"] is True for v in results.values())}
@@ -69,10 +72,14 @@ if smoke.http_ready():
     raise SystemExit("Fixture port already occupied: refuse to touch existing gateway")
 subprocess.run([sys.executable, str(repo/"tools/windows-smoke/desktop_shot.py"), "--prepare"], check=True)
 smoke.capture_native_ui = matrix
+all_passed = True
 for index in range(3):
     label = f"fresh-{index + 1}"
     results.clear()
     result = smoke.scenario(label, app/"超級碧琪.exe", root/("profile-"+label), out)
+    all_passed = all_passed and bool(result["passed"])
     print(json.dumps({"label": label, "matrix": results, "scenario_passed": result["passed"]}, ensure_ascii=False))
     if set(results) != {"normal_then_max", "max_only"}:
         raise SystemExit("Both observations required in each isolated fresh profile; no conclusion")
+if not all_passed:
+    raise SystemExit("At least one strict scenario failed; see numerical receipt")
