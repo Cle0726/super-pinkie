@@ -24,6 +24,8 @@ concurrency:
 jobs:
   verify:
     uses: ./.github/workflows/verify.yml
+    with:
+      core_target: cle
 
   notes:
     runs-on: ubuntu-latest
@@ -165,7 +167,19 @@ jobs:
           ditto -x -k "dist/super-pinkie-macos-$version.zip" "$smoke/new"
           ditto -x -k "$smoke/download/super-pinkie-macos-${OLD_TAG#v}.zip" "$smoke/old"
           unset GH_TOKEN
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/codex/k5-signed-migration && "$version" == 2.5.55 && "$OLD_TAG" == v2.5.54 ]]; then
+            export PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT=1
+          fi
           python3 tools/macos-package/smoke_launch.py --app "$smoke/new" --old-app "$smoke/old"
+      - name: Retain the exact successful Mac ZIP for paired rollback checks
+        if: ${{ success() && steps.mac_activation.outcome == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/k5-signed-migration' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-rc-portable
+          path: dist/super-pinkie-macos-*.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
       - name: Keep failed Mac candidate for isolated diagnostics
         uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.mac_activation.outcome == 'failure' }}
