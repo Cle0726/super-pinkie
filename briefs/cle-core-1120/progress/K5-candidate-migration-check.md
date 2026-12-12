@@ -69,3 +69,5 @@
 
 - 签名候选 [48956327949](https://github.com/Cle0726/super-pinkie/actions/runs/48956327949) 的 Mac 新档原生启动在网关 ready 后 3 秒未保持运行，失败工件 `16609801219`（保留 1 天）已核对外层 SHA 并保存到 `F:\tmp\pinkie-k5-review-6d51\artifacts\rc-987\macos-failed-candidate-artifact.zip`。新增 Mac 隔离 runner 钉死该同一工件重跑原生启动、记录网关/进程状态和有限错误类别，不上传原始日志。
 - Windows 迁移首次 [48957070226](https://github.com/Cle0726/super-pinkie/actions/runs/48957070226) 在旧包只读签名检查时被诊断器自身退出 2 拦住，尚未执行升级：Node `-e` 的首参数误使 guard 模块认为它是命令行入口；已在原隔离旧包本地复现并修正，新增自动化回归后重跑，不能把本次当作产品升级失败。
+
+- 用户已同意未发布候选版本 `2.5.55`，仅更新 `VERSION` 和候选更新说明，不打 tag、不发布；说明检查及测试通过。此前同版本 `2.5.54` 签名 Windows 候选的数据诊断 [48957697518](https://github.com/Cle0726/super-pinkie/actions/runs/48957697518) 已完成：三阶段七项运行时读出全部通过，合成数据哈希不变；升级配置新增 `/session`，回退后配置与原档一致；但这仍不是新版本实际更新器升级的验收。
