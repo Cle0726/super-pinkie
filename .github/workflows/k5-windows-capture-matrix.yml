@@ -12,7 +12,7 @@ permissions:
 jobs:
   matrix:
     runs-on: windows-latest
-    timeout-minutes: 70
+    timeout-minutes: 90
     env:
       PYTHONUTF8: "1"
     steps:
@@ -67,16 +67,7 @@ jobs:
           assert.equal(bundleTrust(root,{}).ok,true);
           '@ | node --input-type=module - $bundle[0].Directory.FullName
           if ($LASTEXITCODE -ne 0) { throw 'Signed identity mismatch' }
-      - name: Run the compact-page preflight from the original release gate
-        shell: pwsh
-        run: |
-          $root = Join-Path $env:RUNNER_TEMP 'pinkie-k5-matrix'
-          $control = Join-Path $env:K5_VERIFIED_APP '_internal/runtime/node_modules/openclaw/dist/control-ui'
-          if (-not (Test-Path -LiteralPath (Join-Path $control 'index.html'))) { throw 'Candidate Control UI missing' }
-          node tools/ui-parity/capture.mjs --control-ui $control --browser msedge --native-platform windows `
-            --views 'compact-composer,ambient-resize' --label compact-windows --out (Join-Path $root 'preflight') --strict
-          if ($LASTEXITCODE -ne 0) { throw 'Original compact-page preflight failed' }
-      - name: Compare stock capture then direct maximum on the same fresh App
+      - name: Compare fresh App captures before and after the release preflight
         shell: pwsh
         run: |
           python -u tools/k5-candidate-migration/windows_matrix.py
