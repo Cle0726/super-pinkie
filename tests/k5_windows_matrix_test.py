@@ -2,14 +2,12 @@
 import ast
 import ctypes
 import json
-import os
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
 import textwrap
-import types
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 
 class MatrixObserverTest(unittest.TestCase):
@@ -40,23 +38,12 @@ class MatrixObserverTest(unittest.TestCase):
             def getchannel(self, name):
                 return self
         originals = [Frame(0), Frame(0)]
-        delayed = iter([Frame(1), Frame(1), Frame(1), Frame(1)])
+        delayed = iter([Frame(1), Frame(1), Frame(1), Frame(2), Frame(1), Frame(1)])
         chops = SimpleNamespace(difference=lambda a, b: abs(a.color - b.color))
         stats = SimpleNamespace(Stat=lambda diff: SimpleNamespace(
             median=[200] if isinstance(diff, Frame) else [100 * diff] * 3))
         sleep = MagicMock()
-        page = SimpleNamespace(url='http://127.0.0.1',
-                               evaluate=lambda expression: {'width': 1920, 'height': 1080},
-                               screenshot=lambda **kwargs: b'png')
-        browser = SimpleNamespace(contexts=[SimpleNamespace(pages=[page])])
-        pw = SimpleNamespace(chromium=SimpleNamespace(connect_over_cdp=lambda *args, **kwargs: browser))
-        manager = MagicMock()
-        manager.__enter__.return_value = pw
-        playwright = types.ModuleType('playwright')
-        sync_api = types.ModuleType('playwright.sync_api')
-        sync_api.sync_playwright = lambda: manager
-        pil = types.ModuleType('PIL')
-        pil.Image = SimpleNamespace(open=lambda data: Frame(2))
+        show_window = MagicMock()
         gui = SimpleNamespace(GetWindowRect=lambda hwnd: (0, 0, 1920, 1080),
                               GetClientRect=lambda hwnd: (0, 0, 1920, 1080),
                               GetForegroundWindow=lambda: 1,
@@ -68,7 +55,10 @@ class MatrixObserverTest(unittest.TestCase):
                               SetTextColor=lambda dc, rgb: None,
                               SetBkMode=lambda dc, mode: None,
                               DrawText=lambda *args: None,
-                              RedrawWindow=lambda *args: None,
+                              ShowWindow=show_window,
+                              IsWindowVisible=lambda hwnd: False,
+                              SetWindowPos=lambda *args: None,
+                              SetForegroundWindow=lambda hwnd: None,
                               ReleaseDC=lambda hwnd, dc: None,
                               EnumWindows=lambda callback, arg: None)
         with tempfile.TemporaryDirectory() as d:
@@ -82,22 +72,21 @@ class MatrixObserverTest(unittest.TestCase):
                 ImageChops=chops, ImageStat=stats,
                 ImageGrab=SimpleNamespace(grab=lambda **kwargs: next(delayed)),
                 win32api=SimpleNamespace(RGB=lambda *rgb: rgb),
-                win32con=SimpleNamespace(TRANSPARENT=1, DT_LEFT=0, RDW_INVALIDATE=1,
-                                         RDW_ERASE=4, RDW_ALLCHILDREN=128, RDW_UPDATENOW=256),
+                win32con=SimpleNamespace(TRANSPARENT=1, DT_LEFT=0, SW_HIDE=0, SW_SHOWMAXIMIZED=3,
+                                         HWND_TOPMOST=-1, SWP_NOMOVE=2, SWP_NOSIZE=1,
+                                         SWP_SHOWWINDOW=64, SWP_NOACTIVATE=16),
                 time=SimpleNamespace(sleep=sleep))
-            with patch.dict('sys.modules', {'playwright': playwright, 'playwright.sync_api': sync_api, 'PIL': pil}), \
-                 patch.dict(os.environ, {'PINKIE_SMOKE_WEBVIEW_CDP': 'http://127.0.0.1:4444'}):
-                exec(compile(wrapped, '<probe>', 'exec'), ns)
-                self.assertEqual(ns['run'](), 20)
+            exec(compile(wrapped, '<probe>', 'exec'), ns)
+            self.assertEqual(ns['run'](), 20)
             state = json.loads(Path(str(prefix) + '-region.json').read_text(encoding='utf-8'))
             self.assertEqual(state['region_kind'], 0)
             self.assertNotIn('region_error_type', state)
             self.assertNotIn('late_error_type', state)
             self.assertEqual(state['late_median_pixel_changes'], [0, 0])
-            self.assertNotIn('redraw_error_type', state)
-            self.assertEqual(state['redraw_median_pixel_changes'], [0, 0])
-            self.assertNotIn('cdp_error_type', state)
-            self.assertEqual(state['cdp_alpha_medians'], [200, 200])
+            self.assertFalse(state['hidden_visible'])
+            self.assertEqual(state['hidden_median_pixel_changes'], [100, 100])
+            self.assertEqual(state['reshow_median_pixel_changes'], [0, 0])
+            self.assertEqual([c.args for c in show_window.call_args_list], [(1, 0), (1, 3)])
             self.assertEqual([frame.color for frame in originals], [0, 0])
             self.assertEqual(sleep.call_args_list[0].args, (5,))
             user32.GetWindowRgn.assert_called_once_with(1, 123)
