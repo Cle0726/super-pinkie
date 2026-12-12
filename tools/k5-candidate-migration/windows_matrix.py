@@ -45,13 +45,40 @@ probe = '''
             try:
                 region = win32gui.CreateRectRgnIndirect((0, 0, 1, 1))
                 try:
-                    kind = win32gui.GetWindowRgn(app, region)
+                    # The pywin32 wrapper raises when no region is set. The
+                    # raw result distinguishes 0 from a real region type.
+                    get_region = user32.GetWindowRgn
+                    get_region.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+                    get_region.restype = ctypes.c_int
+                    kind = get_region(app, region)
                     state["region_kind"] = int(kind)
-                    state["region_box"] = list(win32gui.GetRgnBox(region))
+                    if kind:
+                        state["region_box"] = list(win32gui.GetRgnBox(region))
                 finally:
                     win32gui.DeleteObject(region)
             except Exception as e:
                 state["region_error_type"] = type(e).__name__
+            # Only class names and geometry of this signed App's own process
+            # family; never enumerate or record other windows or their text.
+            owned = []
+            def record(hwnd, parent):
+                try:
+                    owner = win32process.GetWindowThreadProcessId(hwnd)[1]
+                    if owner in family and win32gui.IsWindowVisible(hwnd) and len(owned) < 48:
+                        owned.append({"class": win32gui.GetClassName(hwnd)[:100],
+                                      "rect": list(win32gui.GetWindowRect(hwnd)),
+                                      "root": hwnd == app, "enumerated_from_root": parent == app})
+                except Exception:
+                    pass
+                return True
+            def top(hwnd, _):
+                owner = win32process.GetWindowThreadProcessId(hwnd)[1]
+                if owner in family:
+                    record(hwnd, 0)
+                    win32gui.EnumChildWindows(hwnd, record, hwnd)
+                return True
+            win32gui.EnumWindows(top, None)
+            state["owned_windows"] = owned
             Path(str(prefix) + "-region.json").write_text(json.dumps(state), encoding="utf-8")
 '''
 helper = helper.replace(hook, probe + hook)
