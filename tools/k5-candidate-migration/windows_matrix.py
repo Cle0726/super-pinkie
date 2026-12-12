@@ -26,6 +26,14 @@ original = (repo / "tools/ui-parity/capture.mjs").read_text(encoding="utf-8")
 needle = "      console.log(execFileSync(args['desktop-python'],command,{encoding:'utf8',timeout:30000}));"
 assert original.count(needle) == 1
 changed = original.replace(needle, "      if(process.env.K5_SKIP_NORMAL_CAPTURE!=='1') {\n" + needle + "\n      }")
+console_hook = "    page.on('console',message=>{if(['error','warning'].includes(message.type()))errors.push({view,kind:message.type(),message:message.text()});});"
+assert changed.count(console_hook) == 1
+console_probe = r"""    page.on('console',message=>{if(['error','warning'].includes(message.type())){
+      const text=message.text(), socket=/\bwss?:\/\/(?:127\.0\.0\.1|localhost):(\d+)/i.exec(text);
+      const socket_scope=socket?(socket[1]===new URL(origin).port?'current-fixture':'other-loopback'):'not-in-message';
+      errors.push({view,kind:message.type(),message:text,socket_scope,page_at_current_fixture:page.url().startsWith(origin)});
+    }});"""
+changed = changed.replace(console_hook, console_probe)
 capture = temp_tools / "ui-parity/capture.mjs"
 capture.write_text(changed, encoding="utf-8", newline="\n")
 helper = (repo / "tools/windows-smoke/desktop_shot.py").read_text(encoding="utf-8")
@@ -205,6 +213,12 @@ def matrix(exe, env, output, label, pid):
                          "error_groups": sorted({group for e in detail.get("errors", [])
                                                  if e.get("kind") in ("page", "error")
                                                  for group in classify_console_error(e)}),
+                         "error_socket_scopes": sorted({e.get("socket_scope") for e in detail.get("errors", [])
+                                                        if e.get("kind") in ("page", "error")
+                                                        and e.get("socket_scope") in ("current-fixture", "other-loopback", "not-in-message")}),
+                         "error_page_current_fixture": sorted({e.get("page_at_current_fixture") for e in detail.get("errors", [])
+                                                               if e.get("kind") in ("page", "error")
+                                                               and isinstance(e.get("page_at_current_fixture"), bool)}),
                          "http_error_count": sum(1 for req in detail.get("requests", []) if req.get("status")),
                          "region": region_data}
         # A fresh result JSON is mandatory above; screenshots are synthetic
