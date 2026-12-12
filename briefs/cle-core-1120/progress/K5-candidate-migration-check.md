@@ -79,3 +79,5 @@
 - 固定旧诊断包的 Mac 复验 [48958579950](https://github.com/Cle0726/super-pinkie/actions/runs/48958579950) 加原 WebKit 预检后两次新档均通过，同 ZIP 六类合成数据的备份/安装/回退也通过；Mac 回退配置仍多默认 `/session`，非逐字节还原。新 2.5.55 同提交 `68d17a326...` 的 Windows 候选工件已生成，启动原 ZIP 的三阶段数据检查。官方候选 [48958902037](https://github.com/Cle0726/super-pinkie/actions/runs/48958902037) Mac 新档再次报「native app did not stay up」，仍是阻断；独立构建并保留 ZIP 的 Mac 检查需分别记录，不能用另一份包的通过掩盖它。
 
 - 官方 2.5.55 候选 `68d17a326...` 的 Mac 原生新档再次未保持运行；原版签名工件 `16610487379` 只有一天保留。追加隔离诊断钉死这一**完全相同的失败 ZIP**及外层 SHA，验版本/签名后私有保留七天，再跑原 WebKit 预检、两次新档和同 ZIP 的合成数据安装/回退；不得用另一份同源码重打 ZIP 的结果替代。
+
+- 独立 2.5.55 Mac 签名候选 [48958893508](https://github.com/Cle0726/super-pinkie/actions/runs/48958893508)：原 WebKit、两份新档和同 ZIP 的合成数据安装/回退通过，但其后的原生 fresh/upgrade 标准检查在 fresh 阶段报同样的「did not stay up」，整轮失败。该 ZIP SHA-256 `3a608457a828a9b3821a290eede760174a0fe3f4478394247cdcab2eac89772c`，与官方失败 ZIP 是不同构建，不能混用。为区分 App 退出和 gateway 短暂不 ready，新增只在原有检查清理前读取进程/网关状态和错误类别的包装器，不改原检查逻辑或失败判定。
