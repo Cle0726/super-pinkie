@@ -35,12 +35,15 @@ probe = '''
         if maximize:
             # Observation only: original two frames, sampling box, threshold,
             # and maximize sequence remain unchanged. Snapshot while maximized.
-            state = {"zoomed": bool(win32gui.IsZoomed(app)),
+            user32 = ctypes.windll.user32
+            user32.IsZoomed.argtypes = [ctypes.c_void_p]
+            user32.IsZoomed.restype = ctypes.c_int
+            state = {"zoomed": bool(user32.IsZoomed(app)),
                      "window": list(win32gui.GetWindowRect(app)),
                      "client": list(win32gui.GetClientRect(app)),
                      "foreground_is_app": win32gui.GetForegroundWindow() == app}
             try:
-                region = win32gui.CreateRectRgn(0, 0, 0, 0)
+                region = win32gui.CreateRectRgnIndirect((0, 0, 1, 1))
                 try:
                     kind = win32gui.GetWindowRgn(app, region)
                     state["region_kind"] = int(kind)
