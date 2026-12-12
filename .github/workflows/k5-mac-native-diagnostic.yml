@@ -9,9 +9,7 @@ permissions:
 jobs:
   native:
     runs-on: macos-15
-    timeout-minutes: 35
-    env:
-      GH_TOKEN: ${{ github.token }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,7 +21,10 @@ jobs:
         with:
           python-version: '3.12'
       - name: Download the exact failed signed candidate
+        id: candidate
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/pinkie-mac-native-diagnostic"
@@ -46,13 +47,45 @@ jobs:
           assert.equal(info.core,'cle'); assert.equal(info.coreVersion,'2027.1.1');
           const trusted=bundleTrust(root,{}); assert.equal(trusted.ok,true); assert.equal(trusted.how,'manifest');
           NODE
+      - name: Reproduce the original WebKit preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          deps="$RUNNER_TEMP/pinkie-native-proof-deps"
+          npm install --prefix "$deps" --no-save --no-package-lock playwright@1.66.0 ws@8.23.0
+          "$deps/node_modules/.bin/playwright" install webkit
+          control="$RUNNER_TEMP/pinkie-mac-native-diagnostic/candidate/超級碧琪.app/Contents/Resources/SuperPinkie/runtime/openclaw/dist/control-ui"
+          PINKIE_UI_DEPS="$deps" node tools/ui-parity/capture.mjs --control-ui "$control" --browser webkit \
+            --label mac-release-webkit --out "$RUNNER_TEMP/pinkie-mac-native-diagnostic/preflight" --strict
       - name: Run two fresh native launches without changing the strict gate
         shell: bash
         run: python3 -u tools/k5-candidate-migration/mac_native_diagnostic.py
+      - name: Verify exact signed candidate migration and rollback with synthetic data
+        if: ${{ !cancelled() && steps.candidate.outcome == 'success' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PINKIE_EXPECTED_COMMIT: '987ccfabf56ce8ccfabef3e6a8bf90eaf81a2d62'
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/pinkie-mac-native-diagnostic/migration"
+          mkdir -- "$root"
+          gh release download v2.5.54 -R Cle0726/super-pinkie -p 'super-pinkie-macos-2.5.54.zip' -D "$root"
+          unset GH_TOKEN
+          python3 -u tools/k5-candidate-migration/mac_probe.py --root "$root" --source . \
+            --old "$root/super-pinkie-macos-2.5.54.zip" \
+            --candidate "$RUNNER_TEMP/pinkie-mac-native-diagnostic/archive/super-pinkie-macos-2.5.54.zip"
       - uses: actions/upload-artifact@v4
         if: always() && !cancelled()
         with:
           name: k5-mac-native-diagnostic-receipt
           path: ${{ runner.temp }}/pinkie-mac-native-diagnostic/receipt.json
+          if-no-files-found: ignore
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: k5-mac-signed-migration-receipt
+          path: ${{ runner.temp }}/pinkie-mac-native-diagnostic/migration/receipt.json
           if-no-files-found: ignore
           retention-days: 3

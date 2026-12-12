@@ -12,7 +12,7 @@ from urllib.request import ProxyHandler, build_opener
 
 
 OLD = "ca183547e6ba8b223cf89b6df1b8bc28289e1f8b"
-NEW = "b860be60daa45f32fa79435317a693c1efcbef81"
+NEW = os.environ.get("PINKIE_EXPECTED_COMMIT", "b860be60daa45f32fa79435317a693c1efcbef81")
 CORE = "d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b"
 PORT = 5255
 PHASE_PORT = {"old": PORT, "new": PORT + 1, "restored": PORT + 2}
@@ -74,6 +74,8 @@ class Probe:
         self.root = root.resolve(strict=True)
         if sys.platform != "darwin" or os.environ.get("GITHUB_ACTIONS") != "true":
             raise RuntimeError("Only run on an isolated macOS Actions runner")
+        if len(NEW) != 40 or any(c not in "0123456789abcdef" for c in NEW):
+            raise RuntimeError("Expected an immutable candidate commit")
         self.root.relative_to(Path(os.environ["RUNNER_TEMP"]).resolve(strict=True))
         self.src = source.resolve(strict=True)
         self.apps = self.root / "apps"
