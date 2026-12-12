@@ -1,0 +1,12 @@
+name: K5 independent C.le. release Verify proof
+on:
+  push:
+    branches: ['codex/k5-signed-migration']
+    paths: ['.github/workflows/k5-patched-verify-proof.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    uses: Cle0726/super-pinkie/.github/workflows/verify.yml@4bd9f5ea987a2a05b8d7822adc8b25c2859297b1
+    with:
+      core_target: cle
