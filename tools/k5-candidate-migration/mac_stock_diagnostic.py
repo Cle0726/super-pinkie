@@ -30,11 +30,14 @@ def observed_gateway():
         with smoke.HTTP.open(smoke.GATEWAY + '/readyz', timeout=2) as response:
             body = json.load(response)
             ready = response.status == 200 and isinstance(body, dict) and body.get('ready') is True
+            reason = 'response'
             observation.update(ready=ready, http_status=response.status,
                                body_is_object=isinstance(body, dict),
                                body_ready=body.get('ready') if isinstance(body, dict) and isinstance(body.get('ready'), bool) else None)
     except (OSError, ValueError) as error:
         ready = False
+        wrapped = getattr(error, 'reason', None)
+        reason = 'timeout' if isinstance(error, TimeoutError) or isinstance(wrapped, TimeoutError) else 'error'
         observation.update(ready=False, error_type=type(error).__name__,
                            http_status=error.code if isinstance(getattr(error, 'code', None), int) else None,
                            errno=error.errno if isinstance(getattr(error, 'errno', None), int) else None)
@@ -51,12 +54,12 @@ def observed_gateway():
     samples = report.setdefault('gateway_observations', [])
     if len(samples) < 200:
         samples.append(observation)
-    return ready
+    return ready, reason
 
-def launch(package, profile, label, *, verify_features=False):
-    current.update(label=label, profile=profile, started=time.monotonic())
+def launch(package, profile, label, *, verify_features=False, timeout_allowance=None):
+    current.update(label=label, profile=profile, started=time.monotonic(), allowance=timeout_allowance)
     try:
-        value = original_launch(package, profile, label, verify_features=verify_features)
+        value = original_launch(package, profile, label, verify_features=verify_features, timeout_allowance=timeout_allowance)
         current['passed'] = True
         return value
     except Exception as error:
@@ -74,6 +77,8 @@ def stop(process, owned):
     data = {'phase': label, 'seconds': round(time.monotonic() - current.get('started', time.monotonic()), 1),
             'launcher_exit': process.poll(), 'gateway_ready': smoke.gateway_up(),
             'gateway_listening': smoke.gateway_listening(), 'log_categories': {}}
+    allowance = current.get('allowance')
+    data['authorized_timeout_used'] = bool(allowance and allowance.used)
     categories = {'traceback': 'traceback', 'bind_error': 'address already in use', 'eaddrinuse': 'eaddrinuse',
                   'permission': 'permission denied', 'killed': 'killed', 'exception': 'exception',
                   'fatal': 'fatal', 'error': 'error', 'restart': 'restart',
@@ -92,7 +97,7 @@ def stop(process, owned):
 
 smoke.launch = launch
 smoke.stop_owned = stop
-smoke.gateway_up = observed_gateway
+smoke.gateway_probe = observed_gateway
 try:
     smoke.main()
     report['status'] = 'passed'
