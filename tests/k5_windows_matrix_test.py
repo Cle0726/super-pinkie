@@ -12,6 +12,15 @@ from unittest.mock import MagicMock, patch
 
 
 class MatrixObserverTest(unittest.TestCase):
+    def test_release_path_is_stock_capture_not_differential_intervention(self):
+        source = (Path(__file__).resolve().parents[1] / 'tools/k5-candidate-migration/windows_matrix.py').read_text(encoding='utf-8')
+        tree = ast.parse(source)
+        node = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'capture_modes')
+        ns = {}
+        exec(compile(ast.Module(body=[node], type_ignores=[]), '<modes>', 'exec'), ns)
+        self.assertEqual(ns['capture_modes'](True), ('normal_then_max',))
+        self.assertEqual(ns['capture_modes'](False), ('normal_then_max', 'max_only', 'clear_region_then_max'))
+
     def test_console_classification_never_returns_fixture_messages(self):
         source = (Path(__file__).resolve().parents[1] / 'tools/k5-candidate-migration/windows_matrix.py').read_text(encoding='utf-8')
         tree = ast.parse(source)
