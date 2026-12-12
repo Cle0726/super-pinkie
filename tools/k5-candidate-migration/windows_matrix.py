@@ -73,13 +73,25 @@ if smoke.http_ready():
 subprocess.run([sys.executable, str(repo/"tools/windows-smoke/desktop_shot.py"), "--prepare"], check=True)
 smoke.capture_native_ui = matrix
 all_passed = True
-for index in range(3):
-    label = f"fresh-{index + 1}"
-    results.clear()
-    result = smoke.scenario(label, app/"超級碧琪.exe", root/("profile-"+label), out)
-    all_passed = all_passed and bool(result["passed"])
-    print(json.dumps({"label": label, "matrix": results, "scenario_passed": result["passed"]}, ensure_ascii=False))
-    if set(results) != {"normal_then_max", "max_only"}:
-        raise SystemExit("Both observations required in each isolated fresh profile; no conclusion")
+for group, count in (("before-preflight", 2), ("after-preflight", 3)):
+    if group == "after-preflight":
+        control = smoke.runtime_dir(app/"超級碧琪.exe")/"node_modules/openclaw/dist/control-ui"
+        check = subprocess.run([shutil.which("node"),str(repo/"tools/ui-parity/capture.mjs"),
+                                "--control-ui",str(control),"--browser","msedge","--native-platform","windows",
+                                "--views","compact-composer,ambient-resize","--label","compact-windows",
+                                "--out",str(root/"preflight"),"--strict"],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=480)
+        trial_results["preflight"] = {"exit_code": check.returncode}
+        (root/"receipt.json").write_text(json.dumps(trial_results, indent=2)+"\n", encoding="utf-8")
+        if check.returncode != 0:
+            raise SystemExit("Original compact-page preflight failed; no after comparison")
+    for index in range(count):
+        label = f"{group}-{index + 1}"
+        results.clear()
+        result = smoke.scenario(label, app/"超級碧琪.exe", root/("profile-"+label), out)
+        all_passed = all_passed and bool(result["passed"])
+        print(json.dumps({"label": label, "matrix": results, "scenario_passed": result["passed"]}, ensure_ascii=False))
+        if set(results) != {"normal_then_max", "max_only"}:
+            raise SystemExit("Both observations required in each isolated fresh profile; no conclusion")
 if not all_passed:
     raise SystemExit("At least one strict scenario failed; see numerical receipt")
