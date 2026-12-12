@@ -40,7 +40,7 @@ class MatrixObserverTest(unittest.TestCase):
             def getchannel(self, name):
                 return self
         originals = [Frame(0), Frame(0)]
-        delayed = iter([Frame(1), Frame(1), Frame(1), Frame(2)])
+        delayed = iter([Frame(1), Frame(1), Frame(1), Frame(1)])
         chops = SimpleNamespace(difference=lambda a, b: abs(a.color - b.color))
         stats = SimpleNamespace(Stat=lambda diff: SimpleNamespace(
             median=[200] if isinstance(diff, Frame) else [100 * diff] * 3))
@@ -68,6 +68,7 @@ class MatrixObserverTest(unittest.TestCase):
                               SetTextColor=lambda dc, rgb: None,
                               SetBkMode=lambda dc, mode: None,
                               DrawText=lambda *args: None,
+                              RedrawWindow=lambda *args: None,
                               ReleaseDC=lambda hwnd, dc: None,
                               EnumWindows=lambda callback, arg: None)
         with tempfile.TemporaryDirectory() as d:
@@ -81,7 +82,9 @@ class MatrixObserverTest(unittest.TestCase):
                 ImageChops=chops, ImageStat=stats,
                 ImageGrab=SimpleNamespace(grab=lambda **kwargs: next(delayed)),
                 win32api=SimpleNamespace(RGB=lambda *rgb: rgb),
-                win32con=SimpleNamespace(TRANSPARENT=1, DT_LEFT=0), time=SimpleNamespace(sleep=sleep))
+                win32con=SimpleNamespace(TRANSPARENT=1, DT_LEFT=0, RDW_INVALIDATE=1,
+                                         RDW_ERASE=4, RDW_ALLCHILDREN=128, RDW_UPDATENOW=256),
+                time=SimpleNamespace(sleep=sleep))
             with patch.dict('sys.modules', {'playwright': playwright, 'playwright.sync_api': sync_api, 'PIL': pil}), \
                  patch.dict(os.environ, {'PINKIE_SMOKE_WEBVIEW_CDP': 'http://127.0.0.1:4444'}):
                 exec(compile(wrapped, '<probe>', 'exec'), ns)
@@ -91,6 +94,8 @@ class MatrixObserverTest(unittest.TestCase):
             self.assertNotIn('region_error_type', state)
             self.assertNotIn('late_error_type', state)
             self.assertEqual(state['late_median_pixel_changes'], [0, 0])
+            self.assertNotIn('redraw_error_type', state)
+            self.assertEqual(state['redraw_median_pixel_changes'], [0, 0])
             self.assertNotIn('cdp_error_type', state)
             self.assertEqual(state['cdp_alpha_medians'], [200, 200])
             self.assertEqual([frame.color for frame in originals], [0, 0])
