@@ -78,11 +78,22 @@ probe = '''
                     state['late_median_pixel_changes'] = observe_again('late')
                     state['late_window'] = list(win32gui.GetWindowRect(app))
                     state['late_foreground_is_app'] = win32gui.GetForegroundWindow() == app
+                    # Ask Windows to recalculate the native frame without
+                    # moving, resizing, hiding, or changing its z-order.
+                    if max(state['late_median_pixel_changes']) < 12:
+                        win32gui.SetWindowPos(app, 0, 0, 0, 0, 0,
+                                              win32con.SWP_NOMOVE | win32con.SWP_NOSIZE |
+                                              win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE |
+                                              win32con.SWP_FRAMECHANGED)
+                        time.sleep(.6)
+                        state['framechange_median_pixel_changes'] = observe_again('framechange')
+                        state['framechange_window'] = list(win32gui.GetWindowRect(app))
+                        state['framechange_foreground_is_app'] = win32gui.GetForegroundWindow() == app
                     # The backboard must itself cover both sampled regions.
                     # Hide only this isolated App, sample the same backboard,
                     # then restore maximized and sample again. Never override
                     # the already-failed original measurement.
-                    if max(state['late_median_pixel_changes']) < 12:
+                    if max(state.get('framechange_median_pixel_changes', state['late_median_pixel_changes'])) < 12:
                         try:
                             win32gui.ShowWindow(app, win32con.SW_HIDE)
                             time.sleep(.6)
@@ -187,7 +198,7 @@ def matrix(exe, env, output, label, pid):
         # A fresh result JSON is mandatory above; screenshots are synthetic
         # runner fixtures, stored only if the original transparency check fails.
         if data.get("verified") is False:
-            for color in ("blue", "amber", "late-blue", "late-amber", "hidden-blue", "hidden-amber", "reshow-blue", "reshow-amber"):
+            for color in ("blue", "amber", "late-blue", "late-amber", "framechange-blue", "framechange-amber", "hidden-blue", "hidden-amber", "reshow-blue", "reshow-amber"):
                 image = output/(mode+"-home-large-desktop-"+color+".png")
                 if image.is_file() and image.stat().st_size < 16_000_000:
                     target = root/(label+"-"+mode+"-"+color+".png")
