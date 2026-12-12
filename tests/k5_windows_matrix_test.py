@@ -2,15 +2,40 @@
 import ast
 import ctypes
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 import tempfile
 import textwrap
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 
 class MatrixObserverTest(unittest.TestCase):
+    def test_region_intervention_is_explicit_and_checks_success(self):
+        source = (Path(__file__).resolve().parents[1] / 'tools/k5-candidate-migration/windows_matrix.py').read_text(encoding='utf-8')
+        tree = ast.parse(source)
+        probe = next(ast.literal_eval(n.value) for n in tree.body
+                     if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == 'clear_probe' for t in n.targets))
+        wrapped = 'def run():\n' + textwrap.indent(textwrap.dedent(probe), '    ')
+        set_region = MagicMock(return_value=1)
+        with tempfile.TemporaryDirectory() as d:
+            prefix = Path(d) / 'capture'
+            ns = dict(maximize=True, app=1, ctypes=SimpleNamespace(
+                windll=SimpleNamespace(user32=SimpleNamespace(SetWindowRgn=set_region)),
+                c_void_p=ctypes.c_void_p, c_int=ctypes.c_int), Path=Path, prefix=prefix, json=json)
+            exec(compile(wrapped, '<clear_probe>', 'exec'), ns)
+            with patch.dict(os.environ, {}, clear=True):
+                ns['run']()
+                set_region.assert_not_called()
+            with patch.dict(os.environ, {'K5_CLEAR_NORMAL_REGION': '1'}):
+                ns['run']()
+                set_region.assert_called_once_with(1, None, 1)
+                self.assertTrue(json.loads(Path(str(prefix) + '-clear-region.json').read_text())['ok'])
+                set_region.return_value = 0
+                with self.assertRaises(RuntimeError):
+                    ns['run']()
+
     def test_probe_preserves_capture_coordinates_and_converts_region_handle(self):
         source = (Path(__file__).resolve().parents[1] / 'tools/k5-candidate-migration/windows_matrix.py').read_text(encoding='utf-8')
         tree = ast.parse(source)
@@ -38,12 +63,11 @@ class MatrixObserverTest(unittest.TestCase):
             def getchannel(self, name):
                 return self
         originals = [Frame(0), Frame(0)]
-        delayed = iter([Frame(1), Frame(1), Frame(1), Frame(1), Frame(1), Frame(2), Frame(1), Frame(1)])
+        delayed = iter([Frame(1), Frame(1)])
         chops = SimpleNamespace(difference=lambda a, b: abs(a.color - b.color))
         stats = SimpleNamespace(Stat=lambda diff: SimpleNamespace(
             median=[200] if isinstance(diff, Frame) else [100 * diff] * 3))
         sleep = MagicMock()
-        show_window = MagicMock()
         gui = SimpleNamespace(GetWindowRect=lambda hwnd: (0, 0, 1920, 1080),
                               GetClientRect=lambda hwnd: (0, 0, 1920, 1080),
                               GetForegroundWindow=lambda: 1,
@@ -55,10 +79,6 @@ class MatrixObserverTest(unittest.TestCase):
                               SetTextColor=lambda dc, rgb: None,
                               SetBkMode=lambda dc, mode: None,
                               DrawText=lambda *args: None,
-                              ShowWindow=show_window,
-                              IsWindowVisible=lambda hwnd: False,
-                              SetWindowPos=lambda *args: None,
-                              SetForegroundWindow=lambda hwnd: None,
                               ReleaseDC=lambda hwnd, dc: None,
                               EnumWindows=lambda callback, arg: None)
         with tempfile.TemporaryDirectory() as d:
@@ -72,10 +92,7 @@ class MatrixObserverTest(unittest.TestCase):
                 ImageChops=chops, ImageStat=stats,
                 ImageGrab=SimpleNamespace(grab=lambda **kwargs: next(delayed)),
                 win32api=SimpleNamespace(RGB=lambda *rgb: rgb),
-                win32con=SimpleNamespace(TRANSPARENT=1, DT_LEFT=0, SW_HIDE=0, SW_SHOWMAXIMIZED=3,
-                                         HWND_TOPMOST=-1, SWP_NOMOVE=2, SWP_NOSIZE=1,
-                                         SWP_SHOWWINDOW=64, SWP_NOACTIVATE=16,
-                                         SWP_NOZORDER=4, SWP_FRAMECHANGED=32),
+                win32con=SimpleNamespace(TRANSPARENT=1, DT_LEFT=0),
                 time=SimpleNamespace(sleep=sleep))
             exec(compile(wrapped, '<probe>', 'exec'), ns)
             self.assertEqual(ns['run'](), 20)
@@ -84,11 +101,6 @@ class MatrixObserverTest(unittest.TestCase):
             self.assertNotIn('region_error_type', state)
             self.assertNotIn('late_error_type', state)
             self.assertEqual(state['late_median_pixel_changes'], [0, 0])
-            self.assertEqual(state['framechange_median_pixel_changes'], [0, 0])
-            self.assertFalse(state['hidden_visible'])
-            self.assertEqual(state['hidden_median_pixel_changes'], [100, 100])
-            self.assertEqual(state['reshow_median_pixel_changes'], [0, 0])
-            self.assertEqual([c.args for c in show_window.call_args_list], [(1, 0), (1, 3)])
             self.assertEqual([frame.color for frame in originals], [0, 0])
             self.assertEqual(sleep.call_args_list[0].args, (5,))
             user32.GetWindowRgn.assert_called_once_with(1, 123)
