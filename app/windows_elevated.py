@@ -167,6 +167,46 @@ def configure_native_corners(window):
         native.DpiChanged += changed
     window._pinkie_corner_handler = changed  # Keep the managed event delegate alive.
     apply()
+
+    # WM_SIZE/WinForms Resize arrives after the maximize position change. With
+    # a rounded normal-window region, Windows can retain the old-sized opaque
+    # surface over the newly enlarged transparent WebView. Clear the region
+    # in WM_WINDOWPOSCHANGING, before Windows commits that position instead.
+    # Keep the ordinary Resize/DPI path for normal sizing and restoration.
+    comctl = ctypes.WinDLL("comctl32", use_last_error=True)
+    subclass_type = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint,
+                                      ctypes.c_size_t, ctypes.c_ssize_t, ctypes.c_size_t, ctypes.c_size_t)
+    comctl.SetWindowSubclass.argtypes = [ctypes.c_void_p, subclass_type, ctypes.c_size_t, ctypes.c_size_t]
+    comctl.SetWindowSubclass.restype = ctypes.c_int
+    comctl.RemoveWindowSubclass.argtypes = [ctypes.c_void_p, subclass_type, ctypes.c_size_t]
+    comctl.RemoveWindowSubclass.restype = ctypes.c_int
+    comctl.DefSubclassProc.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+    comctl.DefSubclassProc.restype = ctypes.c_ssize_t
+
+    @subclass_type
+    def before_position(hwnd, message, wparam, lparam, subclass_id, ref_data):
+        try:
+            if message == 0x0046 and last and last[0] is not None and user.IsZoomed(hwnd):
+                previous = last[:]
+                last[:] = [None]  # SetWindowRgn can synchronously re-enter this callback.
+                try:
+                    cleared = user.SetWindowRgn(hwnd, None, True)
+                except Exception:
+                    last[:] = previous
+                    raise
+                if not cleared:
+                    last[:] = previous
+                    append_log("launcher", "native pre-maximize corner clear failed")
+            if message == 0x0082:  # WM_NCDESTROY
+                comctl.RemoveWindowSubclass(hwnd, before_position, subclass_id)
+        except Exception as error:
+            append_log("launcher", f"native pre-maximize corner update failed: {error}")
+        return comctl.DefSubclassProc(hwnd, message, wparam, lparam)
+
+    if comctl.SetWindowSubclass(handle, before_position, 1, 0):
+        window._pinkie_corner_subclass = before_position  # Keep the C callback alive until HWND destruction.
+    else:
+        append_log("launcher", "native pre-maximize corner hook unavailable; retaining resize fallback")
     append_log("launcher", "native corners enabled: 22 CSS px; physical-DPI HWND region; square only when maximized")
 
 
