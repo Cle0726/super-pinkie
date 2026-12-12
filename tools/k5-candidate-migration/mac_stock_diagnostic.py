@@ -21,6 +21,28 @@ receipt = root / 'stock-diagnostic-receipt.json'
 def save():
     receipt.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
 
+def observed_gateway():
+    # Same URL, timeout, response predicate and caught exceptions as the stock
+    # gateway_up(); only bounded, non-sensitive state is added to the receipt.
+    observation = {'phase': current.get('label', ''),
+                   'seconds': round(time.monotonic() - current.get('started', time.monotonic()), 1)}
+    try:
+        with smoke.HTTP.open(smoke.GATEWAY + '/readyz', timeout=2) as response:
+            body = json.load(response)
+            ready = response.status == 200 and isinstance(body, dict) and body.get('ready') is True
+            observation.update(ready=ready, http_status=response.status,
+                               body_is_object=isinstance(body, dict),
+                               body_ready=body.get('ready') if isinstance(body, dict) and isinstance(body.get('ready'), bool) else None)
+    except (OSError, ValueError) as error:
+        ready = False
+        observation.update(ready=False, error_type=type(error).__name__,
+                           http_status=error.code if isinstance(getattr(error, 'code', None), int) else None,
+                           errno=error.errno if isinstance(getattr(error, 'errno', None), int) else None)
+    samples = report.setdefault('gateway_observations', [])
+    if len(samples) < 200:
+        samples.append(observation)
+    return ready
+
 def launch(package, profile, label, *, verify_features=False):
     current.update(label=label, profile=profile, started=time.monotonic())
     try:
@@ -60,6 +82,7 @@ def stop(process, owned):
 
 smoke.launch = launch
 smoke.stop_owned = stop
+smoke.gateway_up = observed_gateway
 try:
     smoke.main()
     report['status'] = 'passed'
