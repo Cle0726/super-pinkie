@@ -24,7 +24,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p k5_mac_stock_diagnostic_test.py
           python3 -m unittest discover -s tests -p macos_candidate_smoke_test.py
-      - name: Download the exact failed signed candidate
+      - name: Download the exact signed candidate from run 48985396080
         id: candidate
         shell: bash
         env:
@@ -33,8 +33,8 @@ jobs:
           set -euo pipefail
           root="$RUNNER_TEMP/pinkie-mac-native-diagnostic"
           mkdir -- "$root"
-          gh api repos/Cle0726/super-pinkie/actions/artifacts/16610487379/zip > "$root/artifact.zip"
-          echo 'fed931b92ed3228ae97d9b7809ed80d679c7f0750623ded33ed6f63ef9101170  '"$root/artifact.zip" | shasum -a 256 -c -
+          gh api repos/Cle0726/super-pinkie/actions/artifacts/16621374186/zip > "$root/artifact.zip"
+          echo '3d00f1ae3df9c2dbb668f8b98613b709c24556577fd8ca4b703e04930b549916  '"$root/artifact.zip" | shasum -a 256 -c -
           unzip -q "$root/artifact.zip" -d "$root/archive"
           test -f "$root/archive/super-pinkie-macos-2.5.55.zip"
           mkdir -- "$root/candidate"
@@ -46,7 +46,7 @@ jobs:
           import {join} from 'node:path';
           import {bundleTrust} from './installer/guard/guard.mjs';
           const root=process.argv[2], info=JSON.parse(readFileSync(join(root,'build-info.json')));
-          assert.equal(info.commit,'68d17a326931ade8ca21374cdd89902f116937e5');
+          assert.equal(info.commit,'bd6878d7a23ad9eb0d80b04de24592bd8e5f5d2e');
           assert.equal(info.channel,'release'); assert.equal(info.guard,true); assert.equal(info.version,'2.5.55');
           assert.equal(info.core,'cle'); assert.equal(info.coreVersion,'2027.1.1');
           const trusted=bundleTrust(root,{}); assert.equal(trusted.ok,true); assert.equal(trusted.how,'manifest');
@@ -66,7 +66,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          PINKIE_EXPECTED_COMMIT: '68d17a326931ade8ca21374cdd89902f116937e5'
+          PINKIE_EXPECTED_COMMIT: 'bd6878d7a23ad9eb0d80b04de24592bd8e5f5d2e'
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/pinkie-mac-native-diagnostic/migration"
