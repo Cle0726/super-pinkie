@@ -153,7 +153,14 @@ def native_readouts(endpoint, cli, state):
 
 def read_phase(profile, target, temp, label, commit, version, expected_sha, core, report):
     print(f"Checking {label} EXE, native UI and data", flush=True)
-    if native.digest(target) != expected_sha or not native.ready() or not find_target_processes(target):
+    state = report.setdefault("native", {}).setdefault(label, {})
+    state["input_matches"] = native.digest(target) == expected_sha
+    state["initial_health"] = native.health_sample()
+    state["process_alive"] = bool(find_target_processes(target))
+    if not state["input_matches"] or not state["initial_health"]["ready"] or not state["process_alive"]:
+        # These are observations only. A later recovery cannot turn a
+        # failed check into a pass, and no raw reply or token is kept.
+        state["after_failure"] = [native.health_sample() for _ in range(3)]
         raise RuntimeError(f"{label}: installed EXE or gateway is not healthy")
     resources, info = native.find_resources(temp, commit, version)
     native.validate_package_identity(info, core)
@@ -179,9 +186,10 @@ def read_phase(profile, target, temp, label, commit, version, expected_sha, core
             report["cli_failure"] = native.summarize_cli_failure(arguments, result)
             raise RuntimeError(f"{label}: bundled gateway read failed")
         return result.stdout
-    state = report.setdefault("native", {}).setdefault(label, {})
     readouts = native_readouts(profile.endpoint, cli, state)
-    if not all(readouts.values()) or not native.ready() or native.digest(target) != expected_sha:
+    state["final_health"] = native.health_sample()
+    if (not all(readouts.values()) or not state["final_health"]["ready"]
+            or native.digest(target) != expected_sha or not find_target_processes(target)):
         raise RuntimeError(f"{label}: a synthetic data read or final health check failed")
     hashes = {str(path.relative_to(profile.home.parent)): native.digest(path) for path in profile.data.files}
     report[label] = {"commit": commit, "version": version, "core": info.get("core"),
@@ -278,6 +286,8 @@ def main():
                 candidate, args.candidate_sha, args.version, temps[1], "upgrade")
         resources = read_phase(profile, target, temps[1], "new", args.commit, args.version, args.candidate_sha, "cle", report)
         new_config = json.loads(profile.data.config.read_text(encoding="utf-8-sig"))
+        report["old->new"] = {"data_hashes_equal": report["old"]["hashes"] == report["new"]["hashes"],
+                              "config_diff": fixture.structural_diff(original_config, new_config)}
         replace(profile, root, target, REPO / "app/windows_desktop.py", resources,
                 old, OLD_SHA, OLD_VERSION, temps[2], "rollback")
         read_phase(profile, target, temps[2], "restored", OLD_COMMIT, OLD_VERSION, OLD_SHA, "upstream", report)
