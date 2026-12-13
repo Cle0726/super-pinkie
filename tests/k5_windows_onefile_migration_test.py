@@ -56,7 +56,9 @@ class OneFileMigrationTests(unittest.TestCase):
         assert.equal(ready(), false);
         shell.gatewayConnected = true;
         assert.equal(ready(), false);
-        home.draft.state = 'ready';
+        home.draft = null;
+        assert.equal(ready(), false);
+        home.draft = {state:'ready'};
         assert.equal(ready(), true);
         shell.gatewayConnected = false;
         assert.equal(ready(), false);
