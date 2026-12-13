@@ -117,12 +117,16 @@ class OneFileMigrationTests(unittest.TestCase):
         timeout = {"ready": False, "type": "TimeoutError"}
         with mock.patch.object(probe.native, "digest", return_value="same"), \
                 mock.patch.object(probe, "find_target_processes", return_value=[1]), \
+                mock.patch.object(probe, "resource_snapshot", return_value={"count": 1}), \
                 mock.patch.object(probe.native, "health_sample", side_effect=[timeout] + [{"ready": True}] * 3):
             with self.assertRaisesRegex(RuntimeError, "not healthy"):
                 probe.read_phase(None, None, None, "restored", None, None, "same", "upstream", report)
         state = report["native"]["restored"]
         self.assertEqual(state["initial_health"], timeout)
         self.assertTrue(all(item["ready"] for item in state["after_failure"]))
+        self.assertGreaterEqual(state["initial_health_seconds"], 0)
+        self.assertIn("resources_before", state)
+        self.assertIn("resources_after", state)
 
     def test_process_selection_is_exact_not_a_name_wide_kill(self):
         with tempfile.TemporaryDirectory() as directory:
