@@ -1,15 +1,15 @@
 # K8-0：T3 Code 官方发布包许可清单核验
 
-## 接力卡（最后更新：2026-12-13 15:51 PST，Codex-Win-t3a7 @ Windows）
+## 接力卡（最后更新：2026-12-13 15:53 PST，Codex-Win-t3a7 @ Windows）
 
 - 状态：进行中；只认领官方发布包许可信息的静态核验，不代表 K8-0 整体通过。
 - 分支和 PR：`codex/k8-0-t3-release-license`，[草稿 PR #952](https://github.com/Cle0726/super-pinkie/pull/952)。认领：[共用待办 #805](https://github.com/Cle0726/super-pinkie/issues/805#issuecomment-7682601860)。
 - 已完成：确认本批从 `super-pinkie/main@2f64b8a8fe5d1ab6d97a8a6067550728207f7488` 建立独立工作区；检查 39 个开放 PR 的文件清单及 #805 最新留言，#865 的 178 个文件另按 REST 分页核对。未发现该证据文件的其他认领；#870 正修改 `T3-MAP.md`，本批不碰该文件。`services/mode-architecture/engines.mjs:19,27-30` 当前选用 `v0.1.11` 的平台专属 CLI 资产，后续必须区分 CLI 包和桌面 App 包。
 - 正在做：两版 release 元数据、原始 `SHA256SUMS` 和 4 个 Win/Linux x64 CLI 包已下载并校验；两版 Windows ZIP 内清单已与附录 A 展开的 156 项按名称和版本对照，并只读核对了重点 SDK 的指定包内目录。Linux 包内容尚未读取。隔离配置失误详见下方，不能将通用 C4 判为通过。
-- 下一步：复核本文及下方脚本快照并等待 CI / 协调者处理 C4 证据限制；不得把本单改为自查通过或合并。Linux 包虽然已经校验字节，但暂不读取包内容。若文件不在所检查的资产中，不推断其存在或补写为通过。
+- 下一步：协调者要求在同一任务继续核对已校验 Linux x64 CLI 包：在 7 项隔离断言通过后，流式列归档并仅读取目标清单及许可文件，绝不整体解压或执行；按原附录对照并记未覆盖。CI / C4 另待处理，不得把本单改为自查通过或合并。
 - 没推送的东西：无（以本提交为准）。
 - 环境：工作区 `C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\super-pinkie`；计划使用同一任务目录下的独立临时目录 `C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\pinkie-k8-0-exec-t3a7`；不用测试端口；当前无本批后台进程。工作区附件工具当前不可用。
-- 正在跑的长操作：无。15:34:31 PST 开始的下载与校验脚本已于 15:36:56 PST 退出 0；日志 `pinkie-k8-0-exec-t3a7\cli-checks.log`。
+- 正在跑的长操作：暂时无。15:34:31 PST 开始的下载与校验脚本已于 15:36:56 PST 退出 0；日志 `pinkie-k8-0-exec-t3a7\cli-checks.log`。准备在 15:53 PST 后运行本任务目录下 `run-isolated-linux-stream.ps1` / `inspect-linux-stream.py` 流式扫描两版 Linux 归档，预计 2–10 分钟，结果将保存在任务目录；启动前先完成本接力更新并推送。
 - 踩过的坑：`gh pr view --json files` 对 #865 只返回 100 条，不能当作全量；已用 REST 分页核到 178 条。`C:\tmp` 创建隔离目录被拒绝，未创建文件；改用本任务目录。推送 `4e0067faa` 首次得到 `Empty reply from server`，查询远端确认未收到，再看 PR 留言后重试成功。**隔离配置失误**：首次只读 ZIP 目录时使用了与只读 `$HOME` 大小写不敏感冲突的 `$home`，赋值失败但命令继续，`New-Item -ItemType Directory -Force` 的参数因此包括已存在的用户主目录，子进程 HOME/USERPROFILE/APPDATA/LOCALAPPDATA 也指向该主目录而非预期目录。执行的是 `python -I -B` 只读列举已校验 ZIP 目录；没有启动 T3、没有有意读写 `.openclaw` / 已安装 App 或访问 18789。没有事前主目录元数据快照，不能证明没有任何元数据变化。后续使用 `$isolatedHome` 和 `$ErrorActionPreference = 'Stop'`，不重用该错误写法。
 - 待用户决定：无。本批不执行或安装第三方程序、不登录账户、不访问正式数据和网关、不发布，不替法律审查作裁定。
 
@@ -24,7 +24,7 @@
 1. [`v0.1.11/SHA256SUMS`](https://github.com/pingdotgg/t3code/releases/download/v0.1.11/SHA256SUMS) 原始文件 SHA-256 为 `d5a8593b2fc4f81bc12d9589071b9b9a40f1e35d398b864740f124ce169bc65a`；[release API](https://api.github.com/repos/pingdotgg/t3code/releases/tags/v0.1.11) 的该资产 digest 与之相同。
 2. [`v0.1.13/SHA256SUMS`](https://github.com/pingdotgg/t3code/releases/download/v0.1.13/SHA256SUMS) 原始文件 SHA-256 为 `79b81212bfe6c19e1997220e58f5c6216807e823d43bf49cf8824c0768ea9df6`；[release API](https://api.github.com/repos/pingdotgg/t3code/releases/tags/v0.1.13) 的该资产 digest 与之相同。
 3. 两份清单各列 5 个平台 CLI 包，**不包含**桌面 `T3-Code-<版本>-x64.zip`。桌面 ZIP 的 GitHub API 另给 SHA-256 digest，但不能记作已通过 `SHA256SUMS`。校验文件和 API 同处发布渠道，此处核的是字节一致性，不声称验证了独立签名。
-4. `v0.1.11` Linux x64 包 185,860,354 字节，SHA-256 `2b691c07f5bcb5adea4a863d5324aae7db21bd6d82280cec7787836dcaa013e1`；Windows x64 包 170,186,982 字节，SHA-256 `02c92be05c4007339119c39cfc7db06335ee17563dd17c4ada72bcc43cba9d34`。两项均与对应发布 `SHA256SUMS` 条目及 API 的资产 digest 一致。Windows ZIP 中实见 `t3-0.1.11-win32-x64/client/third-party-licenses.json`（1,057,831 字节）；尚未解析，不以文件存在代替内容核验。
+4. `v0.1.11` Linux x64 包 185,860,354 字节，SHA-256 `2b691c07f5bcb5adea4a863d5324aae7db21bd6d82280cec7787836dcaa013e1`；Windows x64 包 170,186,982 字节，SHA-256 `02c92be05c4007339119c39cfc7db06335ee17563dd17c4ada72bcc43cba9d34`。两项均与对应发布 `SHA256SUMS` 条目及 API 的资产 digest 一致。Windows ZIP 的 `client/third-party-licenses.json` 已解析并对照，见下节。
 5. `v0.1.13` Linux x64 包 185,312,913 字节，SHA-256 `64e0f8446d3f618b157d4e5a0a6808ab3c8bf1a1b3e44eab3100e554be05e5d7`；Windows x64 包 170,018,815 字节，SHA-256 `691457b9fb0fec2de132a0da1e801997a79e9be9c148981d291c37bf6d312a3e`。两项与对应 `SHA256SUMS` 和 API digest 一致；Linux 包内容未读，Windows 只读清单见下节。
 6. **版本名相同不等于源码提交相同**：官方 [`v0.1.11` release](https://api.github.com/repos/pingdotgg/t3code/releases/tags/v0.1.11) 指向 `59651c1761f6c63e9b6056839067066968e6a406`；官方 [`v0.1.13` release](https://api.github.com/repos/pingdotgg/t3code/releases/tags/v0.1.13) 指向 `bc0f04da94f64b5e487c598761a43b4cf06b2ac9`（2026-11-26 19:04 UTC）。但 `T3-LICENSES.md` 第 0 节的静态摸底对象是 [`1cb7c46eac3a2914d613641f4b98c4669bef36b9`](https://github.com/pingdotgg/t3code/commit/1cb7c46eac3a2914d613641f4b98c4669bef36b9)（2026-11-28 02:02 UTC），虽写同为 0.1.13，它不是官方 v0.1.13 tag 的同一提交。对照缺项时必须把两者分开，不能假设锁文件与发布物完全一样。
 
