@@ -52,6 +52,7 @@ class StageCandidateTests(unittest.TestCase):
             report = {"candidate_sha256": self.asset_hashes[kind]}
             if kind == "windows_onefile":
                 report["status"] = "passed_onefile_migration"
+                report["native"] = {}
             if kind == "macos":
                 report = {"package_sha256": {"candidate": self.asset_hashes[kind]},
                           "status": "passed_isolated_candidate_migration"}
@@ -59,9 +60,22 @@ class StageCandidateTests(unittest.TestCase):
                 report[phase] = {"commit": commit, "core": "cle" if phase == "new" else None,
                                  "hashes": copy.deepcopy(fingerprints),
                                  "readouts": {key: True for key in evidence.READOUTS}}
+                if kind == "windows_onefile":
+                    report["native"][phase] = {
+                        "native_ui_ready": True, "input_matches": True, "process_alive": True,
+                        "initial_health": {"ready": True, "status": 200},
+                        "final_health": {"ready": True, "status": 200},
+                        "readouts": report[phase]["readouts"],
+                    }
             for phase in ("old->new", "old->restored"):
                 report[phase] = {"data_hashes_equal": True, "config_diff": [], "models_connectors_same": True}
             return report
+        startup = {
+            "passed": True, "playing": True, "commit": self.commit,
+            "candidate_sha256": self.asset_hashes["windows_portable"],
+            "work": [0, 0, 1920, 1040], "before": [320, 120, 1600, 920],
+            "after": [368, 148, 1648, 948], "handoff": [368, 148, 1648, 948],
+        }
         native = {"status": "passed", "candidate_sha256": self.asset_hashes["macos"], "phases": [
             {"phase": name, "launcher_exit": None, "gateway_ready": True,
              "gateway_listening": True, "authorized_timeout_used": False}
@@ -69,7 +83,7 @@ class StageCandidateTests(unittest.TestCase):
         ]}
         reports = {"windows_portable": migration("windows_portable"),
                    "windows_onefile": migration("windows_onefile"), "macos": migration("macos"),
-                   "mac_native": native}
+                   "mac_native": native, "windows_startup": startup}
         self.receipt = evidence.assemble_receipt(
             paths=self.paths, reports=reports, run_id=self.run_id, commit=self.commit,
             version="2.5.55", previous_commit=self.old, previous_version="2.5.54")
