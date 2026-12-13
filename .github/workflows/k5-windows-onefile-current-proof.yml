@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        observation: [first, second]
+        observation: [diagnostic]
     env:
       K5_INDEX_OBSERVATION: ${{ matrix.observation }}
     runs-on: windows-latest

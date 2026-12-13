@@ -130,6 +130,24 @@ NATIVE_UI_READY = """() => {
 }"""
 
 
+NATIVE_UI_DIAGNOSTIC = """() => {
+    const shell = document.querySelector('openclaw-app-shell');
+    const snapshot = shell?.context?.gateway?.snapshot;
+    const home = window.__laolaoStartupHome?.status?.();
+    const draft = home?.draft?.state;
+    return {
+        connected: shell?.gatewayConnected === true || shell?.state?.gatewayConnected === true
+            || snapshot?.connected === true || snapshot?.phase === 'connected'
+            || !!document.querySelector('.sidebar-connection-status--online'),
+        sidebar: typeof window.__laolaoSidebar?.gwRequest === 'function',
+        mode_switcher: !!document.querySelector('.laolao-mode-switcher'),
+        splash: !!document.getElementById('laolao-splash'),
+        home_active: home?.active === true,
+        draft: ['pending','ready','failed'].includes(draft) ? draft : 'none',
+    };
+}"""
+
+
 def rpc_error_category(error):
     """Never put raw protocol replies or WebView URLs in an uploaded receipt."""
     message = str(error).lower()
@@ -174,6 +192,11 @@ def native_readouts(endpoint, cli, state):
         deadline, stable = time.monotonic() + 120, None
         while time.monotonic() < deadline:
             try:
+                current = page.evaluate(NATIVE_UI_DIAGNOSTIC)
+                history = state.setdefault("ui_wait", [])
+                if not history or history[-1] != current:
+                    if len(history) < 12:
+                        history.append(current)
                 if page.evaluate(NATIVE_UI_READY):
                     stable = stable or time.monotonic()
                     if time.monotonic() - stable >= 5:
