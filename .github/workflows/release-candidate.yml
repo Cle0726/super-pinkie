@@ -315,6 +315,118 @@ jobs:
       from_tags: v2.5.32
       evidence_suffix: '-live-channel'
 
+  windows-data-migration:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 55
+    env:
+      PYTHONUTF8: '1'
+      PINKIE_EXPECTED_COMMIT: ${{ github.sha }}
+      OLD_TAG: ${{ inputs.old_tag || 'v2.5.54' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-rc-portable
+          path: candidate-portable
+      - name: Download the published baseline and prepare isolated inputs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:OLD_TAG -ne 'v2.5.54' -or (Get-Content VERSION -Raw).Trim() -ne '2.5.55') { throw 'Migration baseline requires an explicitly reviewed update for another release' }
+          $root = Join-Path $env:RUNNER_TEMP 'pinkie-k5-migration'
+          New-Item -ItemType Directory -Path $root | Out-Null
+          gh release download $env:OLD_TAG -R "${{ github.repository }}" -p 'super-pinkie-windows-2.5.54-portable.zip' -D $root
+          if ($LASTEXITCODE) { throw 'Published Windows baseline unavailable' }
+          $old = Join-Path $root 'super-pinkie-windows-2.5.54-portable.zip'
+          if ((Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash.ToLowerInvariant() -ne '89f68cd9eadbf1cd8674e3759df74a42435f74e7645e63906fcd43004ec779c9') { throw 'Windows baseline checksum mismatch' }
+          $candidate = @(Get-ChildItem -LiteralPath candidate-portable -File -Filter '*-rc-portable.zip')
+          if ($candidate.Count -ne 1) { throw 'Expected one exact candidate ZIP' }
+          $case = Join-Path $root 'case'
+          New-Item -ItemType Directory -Path (Join-Path $case 'work/w0'),(Join-Path $case 'work/k5-src/tools/cle-pkg-win'),(Join-Path $case 'work/k5-src/tests'),(Join-Path $case 'work/k5-src/installer/guard'),(Join-Path $case 'artifacts/original'),(Join-Path $case 'evidence') -Force | Out-Null
+          $pkg = Join-Path $case 'artifacts/original/candidate-portable.zip'
+          Copy-Item -LiteralPath $candidate[0].FullName -Destination $pkg
+          "PINKIE_EXPECTED_CANDIDATE_SHA=$((Get-FileHash -LiteralPath $pkg -Algorithm SHA256).Hash.ToLowerInvariant())" >> $env:GITHUB_ENV
+          "PINKIE_EXPECTED_VERSION=$((Get-Content VERSION -Raw).Trim())" >> $env:GITHUB_ENV
+          Expand-Archive -LiteralPath $old -DestinationPath (Join-Path $case 'work/w0')
+          Copy-Item -LiteralPath tools/cle-pkg-win/cle_pkg.py -Destination (Join-Path $case 'work/k5-src/tools/cle-pkg-win/cle_pkg.py')
+          Copy-Item -LiteralPath tests/cle_pkg_win_test.py -Destination (Join-Path $case 'work/k5-src/tests/cle_pkg_win_test.py')
+          Copy-Item -LiteralPath installer/guard/guard.mjs -Destination (Join-Path $case 'work/k5-src/installer/guard/guard.mjs')
+      - name: Verify portable upgrade, rollback and seven user-data readouts
+        shell: pwsh
+        run: |
+          python -u tools/k5-candidate-migration/windows_migration.py (Join-Path $env:RUNNER_TEMP 'pinkie-k5-migration/case') --run-name w3
+          if ($LASTEXITCODE) { throw 'Portable migration failed' }
+      - uses: actions/upload-artifact@v4
+        if: ${{ success() }}
+        with:
+          name: windows-portable-migration-receipt
+          path: ${{ runner.temp }}/pinkie-k5-migration/case/evidence/w3/report.json
+          if-no-files-found: error
+          retention-days: 14
+
+  windows-onefile-migration:
+    # Fail closed until the actual one-file upgrade and rollback probe is
+    # connected. A startup-only proof is not sufficient for promotion.
+    needs: windows
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo 'One-file migration proof is not connected yet; candidate is not publishable.' >&2
+          exit 1
+
+  macos-data-migration:
+    needs: macos-release-package
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      PINKIE_EXPECTED_COMMIT: ${{ github.sha }}
+      OLD_TAG: ${{ inputs.old_tag || 'v2.5.54' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-release
+          path: candidate-macos
+      - name: Verify the exact Mac ZIP upgrade, rollback and seven data readouts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          [[ "$OLD_TAG" == v2.5.54 && "$version" == 2.5.55 ]] || { echo 'Migration baseline requires review for another release' >&2; exit 1; }
+          root="$RUNNER_TEMP/k5-mac-migration"
+          mkdir -- "$root"
+          gh release download "$OLD_TAG" -R "$GITHUB_REPOSITORY" -p 'super-pinkie-macos-2.5.54.zip' -D "$root"
+          unset GH_TOKEN
+          python3 -u tools/k5-candidate-migration/mac_probe.py --root "$root" --source . \
+            --old "$root/super-pinkie-macos-2.5.54.zip" --candidate "candidate-macos/super-pinkie-macos-$version.zip"
+      - uses: actions/upload-artifact@v4
+        if: ${{ success() }}
+        with:
+          name: macos-migration-receipt
+          path: ${{ runner.temp }}/k5-mac-migration/receipt.json
+          if-no-files-found: error
+          retention-days: 14
+
   ui-parity:
     needs: [macos-release-package, windows]
     runs-on: ubuntu-latest
