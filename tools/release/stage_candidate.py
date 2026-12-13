@@ -7,8 +7,11 @@ import re
 import shutil
 import subprocess
 
-import candidate_evidence
-import verified_candidate
+if __package__:
+    from . import candidate_evidence, verified_candidate
+else:  # Invoked as python tools/release/stage_candidate.py in the tag workflow.
+    import candidate_evidence
+    import verified_candidate
 
 
 def prepare_stage(*, run, jobs, artifacts, repository, commit, run_id, version,

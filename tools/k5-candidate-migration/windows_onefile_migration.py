@@ -102,7 +102,10 @@ def configure_webview(env):
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
     env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={port}"
-    return f"http://127.0.0.1:{port}"
+    # pywebview supplies AdditionalBrowserArguments itself. The packaged
+    # launcher reads this endpoint to set its own REMOTE_DEBUGGING_PORT.
+    env["PINKIE_SMOKE_WEBVIEW_CDP"] = f"http://127.0.0.1:{port}"
+    return env["PINKIE_SMOKE_WEBVIEW_CDP"]
 
 
 def native_readouts(endpoint, cli, state):
@@ -119,11 +122,13 @@ def native_readouts(endpoint, cli, state):
             try:
                 if not browser or not browser.is_connected():
                     browser = playwright.chromium.connect_over_cdp(endpoint, timeout=5000)
+                state["cdp_connected"] = True
                 page = next((p for ctx in browser.contexts for p in ctx.pages
                              if p.url.startswith(f"http://127.0.0.1:{native.PORT}/")), None)
                 if page is not None:
                     break
-            except Exception:
+            except Exception as error:
+                state["last_cdp_error"] = type(error).__name__
                 browser = None
             time.sleep(.5)
         if page is None:
@@ -198,8 +203,14 @@ def replace(profile, root, target, source, resources, payload, expected_sha, ver
     updater_log = profile.state / "logs/updater.log"
     before = (updater_log.read_text(encoding="utf-8", errors="replace").count("update completed")
               if updater_log.is_file() else 0)
+    # The genuine helper consumes its payload by moving it. Keep both
+    # downloaded originals intact even when testing a failed replacement.
+    staged = root / (label + "-payload.exe")
+    shutil.copyfile(payload, staged)
+    if native.digest(staged) != expected_sha:
+        raise RuntimeError(f"{label}: staged payload hash mismatch")
     proc = subprocess.Popen([sys.executable, str(caller), str(source), str(resources), str(target),
-                             str(payload), expected_sha, version, str(result), str(release)],
+                             str(staged), expected_sha, version, str(result), str(release)],
                             cwd=root, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         deadline = time.monotonic() + 180
@@ -211,6 +222,7 @@ def replace(profile, root, target, source, resources, payload, expected_sha, ver
         release.write_text("continue", encoding="utf-8")
         if proc.wait(timeout=45) != 0:
             raise RuntimeError(f"{label}: replacer controller failed")
+        print(f"{label}: outgoing updater started, awaiting replacement health", flush=True)
         wait_ready(target, expected_sha, timeout=900)
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
@@ -281,6 +293,13 @@ def main():
     except Exception as error:
         report["status"] = "failed"
         report["error"] = f"{type(error).__name__}: {error}"
+        log = profile.state / "logs/updater.log"
+        if log.exists():
+            text = log.read_text(encoding="utf-8", errors="replace").lower()
+            report["updater_log_counts"] = {name: text.count(name) for name in
+                ("new version started", "update completed", "update failed", "rollback failed",
+                 "new version did not start", "checksum mismatch", "old process did not exit")}
+        report["temps"] = [len(list(folder.glob("_MEI*/build-info.json"))) for folder in temps]
         raise
     finally:
         try:

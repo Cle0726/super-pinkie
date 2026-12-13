@@ -9,8 +9,7 @@ import unittest
 from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools/release"))
-import verified_candidate as gate  # noqa: E402
+from tools.release import verified_candidate as gate
 
 
 class CandidateIdentityTests(unittest.TestCase):

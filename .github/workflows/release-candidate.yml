@@ -2,9 +2,9 @@ name: Release candidate
 
 # Builds the real user (release-channel) packages — guard on, manifest signed
 # with the release key, release splash. The candidate exercises startup,
-# Windows in-place update and the same UI manifest gate as the tag workflow.
+# Windows in-place updates, exact-package data migrations and UI parity.
 # Nothing is published: no GitHub release, no latest.json, no mirror.
-# Push a release/** branch (or run it by hand) before tagging a version.
+# Only a successful first manual run on main is eligible for later promotion.
 on:
   push:
     branches: ["release/**"]
@@ -375,14 +375,70 @@ jobs:
           retention-days: 14
 
   windows-onefile-migration:
-    # Fail closed until the actual one-file upgrade and rollback probe is
-    # connected. A startup-only proof is not sufficient for promotion.
     needs: windows
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: '1'
+      OLD_TAG: ${{ inputs.old_tag || 'v2.5.54' }}
     steps:
-      - run: |
-          echo 'One-file migration proof is not connected yet; candidate is not publishable.' >&2
-          exit 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - name: Install isolated native probe dependencies
+        run: python -m pip install --disable-pip-version-check playwright pillow psutil pywin32
+      - name: Check the test controller and process boundary
+        run: |
+          python -m unittest discover -s tests -p k5_windows_onefile_test.py -v
+          if ($LASTEXITCODE) { throw 'One-file fixture unit tests failed' }
+          python -m unittest discover -s tests -p k5_windows_onefile_migration_test.py -v
+          if ($LASTEXITCODE) { throw 'One-file controller unit tests failed' }
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: ${{ runner.temp }}/onefile-candidate
+      - name: Get the pinned published one-file EXE and its exact outgoing updater
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:OLD_TAG -ne 'v2.5.54' -or (Get-Content VERSION -Raw).Trim() -ne '2.5.55') { throw 'One-file baseline requires review for another release' }
+          if ((git rev-parse --verify 'refs/tags/v2.5.54^{commit}') -ne 'ca183547e6ba8b223cf89b6df1b8bc28289e1f8b') { throw 'Unexpected one-file baseline commit' }
+          $dir = Join-Path $env:RUNNER_TEMP 'k5-onefile-inputs'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          gh release download v2.5.54 -R "${{ github.repository }}" -p 'super-pinkie-windows-2.5.54.exe' -D $dir
+          if ($LASTEXITCODE) { throw 'Published old executable unavailable' }
+          $sourceZip = Join-Path $dir 'old-source.zip'
+          git archive --format=zip "--output=$sourceZip" refs/tags/v2.5.54 -- app
+          if ($LASTEXITCODE) { throw 'Published old updater source unavailable' }
+          Expand-Archive -LiteralPath $sourceZip -DestinationPath (Join-Path $dir 'old-source')
+      - name: Exercise the real one-file replacer with the exact candidate and forced rollback
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'k5-onefile-inputs'
+          $version = (Get-Content VERSION -Raw).Trim()
+          $candidate = Join-Path $env:RUNNER_TEMP "onefile-candidate/super-pinkie-windows-$version.exe"
+          $sha = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+          python -u tools/k5-candidate-migration/windows_onefile_migration.py `
+            --old (Join-Path $dir 'super-pinkie-windows-2.5.54.exe') `
+            --candidate $candidate --candidate-sha $sha --commit $env:GITHUB_SHA --version $version `
+            --old-source (Join-Path $dir 'old-source/app/windows_desktop.py') `
+            --root (Join-Path $env:RUNNER_TEMP 'k5-onefile-migration')
+          if ($LASTEXITCODE) { throw 'One-file migration failed' }
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && !cancelled() }}
+        with:
+          name: windows-onefile-migration-receipt
+          path: ${{ runner.temp }}/k5-onefile-migration/onefile-migration.json
+          if-no-files-found: error
+          retention-days: 14
 
   macos-data-migration:
     needs: macos-release-package
@@ -442,3 +498,78 @@ jobs:
           path: parity/windows
       - name: Compare the signed candidate UI manifests
         run: python3 tools/ui-parity/bundle.py compare parity/mac/macos-ui-manifest.json parity/windows/windows-ui-manifest.json
+
+  candidate-evidence:
+    # A partial or rerun job set cannot produce a publishable receipt.
+    needs:
+      - verify
+      - notes
+      - windows
+      - macos-release-package
+      - windows-smoke
+      - windows-legacy-smoke
+      - windows-in-place-update
+      - windows-live-channel-update
+      - windows-data-migration
+      - windows-onefile-migration
+      - macos-data-migration
+      - ui-parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OLD_TAG: ${{ inputs.old_tag || 'v2.5.54' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: ${{ runner.temp }}/acceptance/assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-release
+          path: ${{ runner.temp }}/acceptance/assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-portable-migration-receipt
+          path: ${{ runner.temp }}/acceptance/portable
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-onefile-migration-receipt
+          path: ${{ runner.temp }}/acceptance/onefile
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-migration-receipt
+          path: ${{ runner.temp }}/acceptance/macos
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-native-receipt
+          path: ${{ runner.temp }}/acceptance/native
+      - name: Bind every tested package to the passing migration and native receipts
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          [[ "$OLD_TAG" == v2.5.54 && "$version" == 2.5.55 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          previous="$(git rev-parse --verify "refs/tags/$OLD_TAG^{commit}")"
+          root="$RUNNER_TEMP/acceptance"
+          mkdir "$root/reports"
+          cp "$root/portable/report.json" "$root/reports/windows-portable.json"
+          cp "$root/onefile/onefile-migration.json" "$root/reports/windows-onefile.json"
+          cp "$root/macos/receipt.json" "$root/reports/macos-migration.json"
+          cp "$root/native/stock-diagnostic-receipt.json" "$root/reports/macos-native.json"
+          args=(--assets "$root/assets" --receipt "$root/release-acceptance.json" --run-id "$GITHUB_RUN_ID"
+            --commit "$GITHUB_SHA" --version "$version" --previous-commit "$previous" --previous-version "${OLD_TAG#v}")
+          python3 tools/release/candidate_evidence.py create "${args[@]}" --reports "$root/reports"
+          python3 tools/release/candidate_evidence.py verify "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-acceptance
+          path: ${{ runner.temp }}/acceptance/release-acceptance.json
+          if-no-files-found: error
+          retention-days: 14

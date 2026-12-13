@@ -447,12 +447,16 @@ test('macOS updater gives a standard account its own writable App copy', () => {
   assert.match(updater, /\[\[ "\$APP_PATH" == "\$ORIGINAL_APP_PATH" \]\] && ! stop_exact_clekk_gateway/);
 });
 
-test('release workflow publishes both desktop formats from self-contained builders', () => {
+test('candidate builds both self-contained formats and promotion reuses exactly those packages', () => {
+  const candidate = read('.github/workflows/release-candidate.yml');
   const release = read('.github/workflows/release.yml');
-  assert.match(release, /\.\/desktop\/macos\/build\.sh/);
-  assert.match(release, /dist\/super-pinkie-macos-\*\.zip/);
-  assert.match(release, /\.\\build-win\.ps1/);
-  assert.match(release, /dist\/super-pinkie-windows-\*\.exe/);
+  assert.match(candidate, /\.\/desktop\/macos\/build\.sh/);
+  assert.match(candidate, /name: macos-release\s+path: dist\/super-pinkie-macos-\*\.zip/);
+  assert.match(candidate, /\.\\build-win\.ps1 -LegacyOneFile/);
+  assert.match(candidate, /Copy-Item -LiteralPath 'dist\\超級碧琪\.exe' -Destination \(Join-Path \$assets "super-pinkie-windows-\$version\.exe"\)/);
+  assert.match(candidate, /name: windows-release\s+path: dist\/release-candidate-assets\/\*/);
+  assert.doesNotMatch(release, /desktop\/macos\/build\.sh|build-win\.ps1/);
+  assert.match(release, /stage_candidate\.py[\s\S]+candidate_evidence\.py verify[\s\S]+publish-github\.sh/);
 });
 
 test('macOS packaging atomically replaces an existing archive', () => {

@@ -4,19 +4,24 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
-import sys
 import tempfile
 import unittest
 from zipfile import ZipFile
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools/release"))
-import candidate_evidence as evidence  # noqa: E402
-import stage_candidate as stage  # noqa: E402
-import verified_candidate as gate  # noqa: E402
+from tools.release import candidate_evidence as evidence
+from tools.release import stage_candidate as stage
+from tools.release import verified_candidate as gate
 
 
 class StageCandidateTests(unittest.TestCase):
+    def test_gate_import_does_not_shadow_desktop_notes(self):
+        # tools/release also has a release_notes.py command. Importing it as
+        # the desktop parser masks parse/as_text during unittest discovery.
+        from app import windows_desktop
+        self.assertEqual(Path(windows_desktop.release_notes.__file__).resolve(),
+                         Path(__file__).resolve().parents[1] / "app/release_notes.py")
+        self.assertTrue(callable(windows_desktop.release_notes.as_text))
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)

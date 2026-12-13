@@ -19,6 +19,15 @@ class OneFileMigrationTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "disposable"):
                     probe.controlled_roots(Path(directory) / "case", Path(directory) / "case/app.exe")
 
+    def test_native_endpoint_is_configured_for_the_packaged_launcher(self):
+        from app.windows_desktop import smoke_debug_port
+        env = {}
+        endpoint = probe.configure_webview(env)
+        port = smoke_debug_port(env)
+        self.assertIsNotNone(port)
+        self.assertEqual(endpoint, f"http://127.0.0.1:{port}")
+        self.assertEqual(env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"], f"--remote-debugging-port={port}")
+
     def test_process_selection_is_exact_not_a_name_wide_kill(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
