@@ -18,7 +18,7 @@
 | C1 ★ | **没过**。未改动的 super-pinkie `2f64b8a8` 在 Windows 严格截图比较有超 0.1% 的画面；旧 core base `77b141c4` 与旧候选 `3d879bf0` 的 24 场景同机对照各 0 像素差，base 两次亦均 0，但不能替代基线通过，也不证明变基后的候选。结果 `F:\tmp\pinkie-k8-exec-8c44\comparison\summary.json`。 |
 | C2 ★ | **没过**。固定依赖下、未指定候选内核的 super-pinkie 默认路径完整门禁：669 文件、22 条失败结果、2 条既有跳过；它不是候选包门禁。日志 `F:\tmp\pinkie-k8-exec-9v42\full-gate-pinned.log`。 |
 | C3 ★ | **部分**。super-pinkie main 2f64b8a8 的隔离假插件采样，与 CI 固定参照 cb7931c30 的 5 个老模式 + Metre 各 3 条样例对比通过；Metre 已校验，路径/分隔符替换均为 0。工具未加载本 PR 的候选内核包，不能代替候选运行时的完整 C3。 |
-| C5 ★ | **未完成本提交的逐条对照**。 |
+| C5 ★ | **部分**。两份分支的 package.json / 路径解析文件与各自最新 core base 相同；隔离源代码检查默认目录、配置名及两项覆盖变量通过，包名 openclaw、版本 2027.1.1。未核完整候选包与全部变量，不能记整项通过。 |
 | C4 ★ | **未能完整证明**，原因见事故记录；已检查配置文件和 App 顶层目录时间戳，但不是完整的前后快照。 |
 | C6 | super-pinkie main 隔离健康棘轮 7/7；故意加一处 `!important` 时失败，恢复后通过；视觉按钮平移反例也确实触发差异。需要针对最终基线重核。 |
 | C7 ★ | 旧提交 `3d879bf0` 的 [CI run 49096200318](https://github.com/Cle0726/cle-core/actions/runs/49096200318) 全绿；新提交 CI 在运行，不能沿用旧结论。 |
@@ -29,3 +29,7 @@
 - CI 固定参照树 `cb7931c30ef82b7ac591bec456bd0c2bb7ee048f` 在独立工作区；用当前工具从参照树采集到临时文件 `F:\tmp\pinkie-k8-c3-exec-9v42\reference.json`，未覆盖仓库基线。先设 `PINKIE_CORE=openclaw` 采集，再以 `PINKIE_CORE=cle` 对当前 super-pinkie main `2f64b8a8` 运行 `node tools/metre/inject-inventory.mjs --verify-baseline <临时文件> --require-metre`。
 - 输出 `ok: true`、`metreChecked: true`、`profileReplacements: 0`、`portableMatches: 0`、`diffs: []`；五旧模式总哈希两边均 `567b1fa1c3ef0806c84cc8d72ae670a4da6973444cbe5279f0399d5dad064b66`。随后 `tests/metre-inject.test.mjs` 7/7。日志在同一临时目录。
 - 这是该工具模拟插件的文本对照，不启动或安装 #860/#861 候选内核；不能把环境变量切换说成候选包端到端验证。
+## C5 局部复核（2026-12-13，Windows）
+
+- 隔离 HOME 下执行 `F:\tmp\pinkie-k8-c5-exec-9v42\identity-check.mjs`：#860 和 #861 的源代码均返回默认状态目录末尾 `.openclaw`、配置名 `openclaw.json`，`OPENCLAW_STATE_DIR` 和 `OPENCLAW_CONFIG_PATH` 覆盖断言通过；两份 package.json 的 `name=openclaw`、`version=2027.1.1`。日志分别为同目录 `identity-860.log` / `identity-861.log`。
+- 两个代码 PR 相对其 base 的 diff 均未修改 `src/config/paths.ts` 或 `package.json`；对新增/删除行做指定名字和变量模式搜索无命中。这不是对所有环境变量及最终安装包的完整检查。
