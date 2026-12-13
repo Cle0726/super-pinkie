@@ -43,6 +43,31 @@ class OneFileMigrationTests(unittest.TestCase):
         self.assertEqual(endpoint, f"http://127.0.0.1:{port}")
         self.assertEqual(env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"], f"--remote-debugging-port={port}")
 
+    def test_readouts_wait_for_connection_and_home_navigation_not_just_an_empty_shell(self):
+        program = """
+        const assert = require('node:assert/strict');
+        const shell = {gatewayConnected: false};
+        const home = {active: true, draft: {state: 'pending'}};
+        global.window = {__laolaoSidebar: {gwRequest(){}}, __laolaoStartupHome: {status: () => home}};
+        global.document = {getElementById: () => null, querySelector: key => ({
+            'openclaw-app-shell': shell, '.laolao-mode-switcher': {}
+        })[key]};
+        const ready = """ + probe.NATIVE_UI_READY + """;
+        assert.equal(ready(), false);
+        shell.gatewayConnected = true;
+        assert.equal(ready(), false);
+        home.draft.state = 'ready';
+        assert.equal(ready(), true);
+        shell.gatewayConnected = false;
+        assert.equal(ready(), false);
+        shell.context = {gateway: {snapshot: {phase:'connected'}}};
+        assert.equal(ready(), true);
+        """
+        subprocess.run(["node", "-e", program], check=True, timeout=20)
+        self.assertEqual(probe.rpc_error_category(RuntimeError("gateway timeout: private-value")),
+                         "gateway timeout")
+        self.assertEqual(probe.rpc_error_category(RuntimeError("private-value")), "other")
+
     def test_movie_wait_dispatches_navigation_events_after_blank_webview(self):
         import windows_startup_probe as startup
         page = SimpleNamespace(url="about:blank", evaluate=mock.Mock(side_effect=["blank", "loading", "movie"]))
@@ -71,11 +96,13 @@ class OneFileMigrationTests(unittest.TestCase):
             self.assertTrue(changed["same_contents"])
             self.assertNotEqual(changed["sha256"], seed["sha256"])
             record["agent:main:main"] = {"sessionId": "private-new-id"}
-            added = sample("more")
+            added = sample("old-read")
+            self.assertTrue(added["old_history_same"])
             self.assertTrue(added["default"] and added["fixture_unchanged"])
             self.assertFalse(added["same_contents"])
             record[probe.fixture.KEY]["updatedAt"] = 20
             self.assertEqual(sample("changed")["fixture_fields_changed"], ["updatedAt"])
+            self.assertFalse(report["index"]["changed"]["old_history_same"])
             self.assertNotIn("private", json.dumps(report))
 
     def test_short_readiness_failure_cannot_be_hidden_by_later_recovery(self):
