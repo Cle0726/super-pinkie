@@ -26,7 +26,9 @@ class OneFileObserverTests(unittest.TestCase):
             (one / "build-info.json").write_text(
                 '{"commit":"' + commit + '","version":"2.5.55"}', encoding="utf-8")
             found, info = probe.find_resources(root, commit, "2.5.55")
-            self.assertEqual(found, one)
+            # GitHub Windows TEMP can use an 8.3 path (RUNNER~1) while
+            # find_resources deliberately resolves its long canonical path.
+            self.assertEqual(found, one.resolve())
             self.assertEqual(info["version"], "2.5.55")
             with self.assertRaisesRegex(RuntimeError, "found 0"):
                 probe.find_resources(root, commit, "2.5.54")
