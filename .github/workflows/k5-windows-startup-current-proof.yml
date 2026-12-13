@@ -1,0 +1,83 @@
+name: K5 exact portable startup observations (no release)
+on:
+  push:
+    branches: ['codex/k5-signed-migration']
+    paths: ['.github/workflows/k5-windows-startup-current-proof.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  startup:
+    strategy:
+      fail-fast: false
+      matrix:
+        observation: [first, second]
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check source and install isolated probe tools
+        shell: pwsh
+        run: |
+          git diff --exit-code 7e42aed768f771ebfd05c1895c25d0e4c1fc829e HEAD -- app ui '*.ps1'
+          if ($LASTEXITCODE) { throw 'Product changed since signing' }
+          python -m pip install --disable-pip-version-check playwright psutil pywin32 pillow
+          python tools/windows-smoke/desktop_shot.py --prepare
+          if ($LASTEXITCODE) { throw 'Desktop prepare failed' }
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: '49126755817'
+          name: windows-rc-portable
+          path: ${{ runner.temp }}/input
+      - name: Observe exact signed package
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+          PINKIE_EXPECTED_CANDIDATE_SHA: '6e490ae9a2d1cb0cc900d3350ebcf78e5586f419d349652d252102b937e12bec'
+        run: |
+          $zip = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'input') -File -Filter '*-rc-portable.zip')
+          if ($zip.Count -ne 1 -or (Get-FileHash -LiteralPath $zip[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:PINKIE_EXPECTED_CANDIDATE_SHA) { throw 'Unexpected input' }
+          $env:INSTALL = Join-Path $env:RUNNER_TEMP 'signed-startup'
+          Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $env:INSTALL
+          @'
+          import json, os, sys
+          from pathlib import Path
+          sys.path.insert(0,'tools/k5-candidate-migration')
+          import windows_startup_probe as probe
+          import windows_onefile as native
+          from windows_onefile_migration import configure_webview, stop_target
+          install = (Path(os.environ['INSTALL'])/'超級碧琪').resolve(strict=True)
+          assert install.is_relative_to(Path(os.environ['RUNNER_TEMP']).resolve(strict=True))
+          info=json.loads((install/'_internal/build-info.json').read_text(encoding='utf-8-sig'))
+          native.validate_package_identity(info,'cle')
+          assert info.get('commit') == '7e42aed768f771ebfd05c1895c25d0e4c1fc829e'
+          exe=(install/'超級碧琪.exe').resolve(strict=True)
+          assert exe.parent == install
+          root=native.isolated_root(Path(os.environ['RUNNER_TEMP'])/'startup-profile')
+          native.ensure_empty_port()
+          profile=native.prepare_profile(root/'profile')
+          endpoint=configure_webview(profile.env)
+          result={'passed':False,'commit':info['commit'],'candidate_sha256':os.environ['PINKIE_EXPECTED_CANDIDATE_SHA']}
+          try:
+              probe.observe(exe, profile.env, endpoint, result)
+              result['passed']=True
+          finally:
+              stop_target(exe)
+              print(json.dumps(result),flush=True)
+              (root/'startup.json').write_text(json.dumps(result,indent=2),encoding='utf8')
+          '@ | python -X utf8 -
+          if ($LASTEXITCODE) { throw 'Strict startup observation failed' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: startup-current-${{ matrix.observation }}
+          path: ${{ runner.temp }}/startup-profile/startup.json
+          if-no-files-found: ignore
+          retention-days: 7

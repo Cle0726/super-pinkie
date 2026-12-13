@@ -136,7 +136,10 @@ def observe(exe, env, endpoint, result):
                                && !document.getElementById("laolao-splash")""", timeout=90000)
         result["handoff"] = gui.GetWindowRect(handle)
         check_drag(before, after, result["handoff"], dx, dy)
-        if process.poll() is not None or not native.ready():
+        result["handoff_process_exit"] = process.poll()
+        result["handoff_health"] = native.health_sample()
+        if result["handoff_process_exit"] is not None or not result["handoff_health"]["ready"]:
+            result["after_failure"] = [native.health_sample() for _ in range(3)]
             raise RuntimeError("The application did not remain healthy after the handoff")
 
 
