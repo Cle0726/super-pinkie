@@ -54,12 +54,17 @@ class OneFileMigrationTests(unittest.TestCase):
         })[key]};
         const ready = """ + probe.NATIVE_UI_READY + """;
         assert.equal(ready(), false);
+        const diagnostic = """ + probe.NATIVE_UI_DIAGNOSTIC + """;
+        assert.equal(diagnostic().draft, 'pending');
+        assert.equal(diagnostic().connected, false);
         shell.gatewayConnected = true;
         assert.equal(ready(), false);
         home.draft = null;
         assert.equal(ready(), false);
         home.draft = {state:'ready'};
         assert.equal(ready(), true);
+        assert.equal(diagnostic().draft, 'ready');
+        assert.equal(diagnostic().connected, true);
         shell.gatewayConnected = false;
         assert.equal(ready(), false);
         shell.context = {gateway: {snapshot: {phase:'connected'}}};
