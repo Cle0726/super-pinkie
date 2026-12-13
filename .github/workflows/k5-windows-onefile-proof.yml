@@ -1,0 +1,87 @@
+name: K5 signed one-file preflight (no release)
+on:
+  push:
+    branches: ['codex/k5-signed-migration']
+    paths: ['.github/workflows/k5-windows-onefile-proof.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch the manifest-pinned core
+        shell: bash
+        env:
+          CLE_CORE_TOKEN: ${{ secrets.CLE_CORE_TOKEN }}
+        run: |
+          if [[ -z "$CLE_CORE_TOKEN" ]]; then echo '::error::Missing core read token'; exit 1; fi
+          tgz="$(node tools/core/manifest.mjs fetch-cle --cache-dir "$RUNNER_TEMP/core-cache")"
+          printf 'PINKIE_CLE_CORE_TARBALL=%s\n' "$tgz" >> "$GITHUB_ENV"
+      - name: Build the signed release-channel one-file package without publishing
+        shell: pwsh
+        env:
+          PINKIE_GUARD_SIGNING_KEY: ${{ secrets.PINKIE_GUARD_SIGNING_KEY }}
+          PINKIE_FEEDBACK_TOKEN: ${{ secrets.PINKIE_FEEDBACK_TOKEN }}
+          PINKIE_FEEDBACK_PUBLIC_KEY: ${{ secrets.PINKIE_FEEDBACK_PUBLIC_KEY || vars.PINKIE_FEEDBACK_PUBLIC_KEY }}
+          PINKIE_FEEDBACK_REPO: ${{ vars.PINKIE_FEEDBACK_REPO || secrets.PINKIE_FEEDBACK_REPO }}
+          PINKIE_FEEDBACK_RELAY_URL: ${{ vars.PINKIE_FEEDBACK_RELAY_URL || secrets.PINKIE_FEEDBACK_RELAY_URL }}
+        run: |
+          if (-not $env:PINKIE_GUARD_SIGNING_KEY) { throw 'Missing signing key' }
+          $keyFile = Join-Path $env:RUNNER_TEMP 'guard-signing-key.pem'
+          [IO.File]::WriteAllText($keyFile, $env:PINKIE_GUARD_SIGNING_KEY + "`n")
+          $env:PINKIE_RELEASE_BUILD = '1'
+          $env:PINKIE_GUARD_SIGNING_KEY_FILE = $keyFile
+          try { .\build-win.ps1 -LegacyOneFile } finally { Remove-Item -LiteralPath $keyFile -Force -ErrorAction SilentlyContinue }
+          if ($LASTEXITCODE) { throw 'Signed build failed' }
+          if (-not (Test-Path -LiteralPath 'dist/超級碧琪.exe' -PathType Leaf)) { throw 'One-file build missing' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: k5-onefile-preflight-exe
+          path: dist/超級碧琪.exe
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+  preflight:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unit-test the observer
+        run: python -m unittest discover -s tests -p k5_windows_onefile_test.py -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: k5-onefile-preflight-exe
+          path: onefile
+      - name: Launch the signed one-file candidate against isolated synthetic data
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $exe = (Resolve-Path -LiteralPath 'onefile/超級碧琪.exe').Path
+          $sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $version = (Get-Content VERSION -Raw).Trim()
+          python -u tools/k5-candidate-migration/windows_onefile.py --candidate $exe --sha256 $sha --commit $env:GITHUB_SHA --version $version --root (Join-Path $env:RUNNER_TEMP 'k5-onefile-preflight')
+          if ($LASTEXITCODE) { throw 'One-file preflight failed; migration has not yet been tested' }
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && !cancelled() }}
+        with:
+          name: k5-onefile-preflight-receipt
+          path: ${{ runner.temp }}/k5-onefile-preflight/onefile-preflight.json
+          if-no-files-found: ignore
+          retention-days: 7
