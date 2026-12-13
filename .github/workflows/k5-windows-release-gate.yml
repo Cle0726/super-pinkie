@@ -1,4 +1,4 @@
-name: K5 Windows exact release gate (no release)
+name: K5 Windows full release gate, bounded concurrency (no release)
 on:
   push:
     branches: ['codex/k5-signed-migration']
@@ -37,13 +37,13 @@ jobs:
           & (Join-Path $deps 'node_modules/.bin/playwright.cmd') install webkit chromium-headless-shell
           if ($LASTEXITCODE) { throw 'browser install failed' }
           "NODE_PATH=$(Join-Path $deps 'node_modules')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-      - name: Run the original full release gate in a disposable Windows environment
+      - name: Run every release-gate test with two workers in a disposable Windows environment
         shell: bash
         env:
           PYTHONUTF8: '1'
         run: |
           set -o pipefail
-          node tools/release-gate/run-tests.mjs 2>&1 | tee "$RUNNER_TEMP/release-gate.log"
+          node tools/release-gate/run-tests.mjs --jobs 2 2>&1 | tee "$RUNNER_TEMP/release-gate.log"
           git diff --exit-code -- tools/release-gate/known-failures.json tests/visual/baseline tests/visual/real-baseline
       - uses: actions/upload-artifact@v4
         if: ${{ always() && !cancelled() }}
@@ -52,3 +52,10 @@ jobs:
           path: ${{ runner.temp }}/release-gate.log
           if-no-files-found: ignore
           retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() && !cancelled() }}
+        with:
+          name: k5-windows-gate-failed-visual-diffs
+          path: tests/visual/diff-real/*.png
+          if-no-files-found: ignore
+          retention-days: 3
