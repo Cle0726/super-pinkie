@@ -93,6 +93,8 @@ def validate_startup(report, digest, commit):
     if (not isinstance(report, dict) or report.get("passed") is not True or report.get("playing") is not True
             or report.get("candidate_sha256") != digest or report.get("commit") != commit):
         raise ValueError("Windows startup did not exercise the signed portable ZIP while playing")
+    if report.get("handoff_process_exit", "missing") is not None or report.get("handoff_health") != {"ready": True, "status": 200}:
+        raise ValueError("Windows startup did not end with a live process and healthy gateway")
     for key in ("before", "after", "handoff", "work"):
         rect = report.get(key)
         if not isinstance(rect, list) or len(rect) != 4 or not all(type(v) is int for v in rect):

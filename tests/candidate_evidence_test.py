@@ -47,7 +47,7 @@ class MigrationEvidenceTests(unittest.TestCase):
                                  "models_connectors_same": True}
             return result
         startup = {
-            "passed": True, "playing": True, "commit": self.commit,
+            "passed": True, "playing": True, "handoff_process_exit": None, "handoff_health": {"ready": True, "status": 200}, "commit": self.commit,
             "candidate_sha256": self.hashes["windows_portable"],
             "work": [0, 0, 1920, 1040], "before": [320, 120, 1600, 920],
             "after": [368, 148, 1648, 948], "handoff": [368, 148, 1648, 948],
@@ -120,6 +120,10 @@ class MigrationEvidenceTests(unittest.TestCase):
 
     def test_startup_cannot_use_another_archive_or_snap_back_after_drag(self):
         startup = self.reports["windows_startup"]
+        startup["handoff_health"] = {"ready": False, "type": "TimeoutError"}
+        with self.assertRaisesRegex(ValueError, "healthy gateway"):
+            self.validate()
+        startup["handoff_health"] = {"ready": True, "status": 200}
         startup["handoff"] = startup["before"]
         with self.assertRaisesRegex(ValueError, "handoff"):
             self.validate()
