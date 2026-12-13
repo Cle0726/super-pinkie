@@ -82,11 +82,15 @@ class OneFileObserverTests(unittest.TestCase):
             "pinkie.connectors.list": probe.fixture.CONNECTOR + " streamable-http",
             "skills": probe.fixture.SKILL,
         }
+        calls = []
         def cli(args):
+            calls.append(args)
             return samples[args[2] if args[0] == "gateway" else args[0]]
         result = probe.synthetic_readouts(cli)
         self.assertEqual(len(result), 7)
         self.assertTrue(all(result.values()))
+        self.assertTrue(all("--url" not in args for args in calls))
+        self.assertTrue(all(probe.fixture.TOK in args for args in calls if args[0] == "gateway"))
         samples["chat.history"] = "empty"
         result = probe.synthetic_readouts(cli)
         self.assertFalse(result["chat.history"])

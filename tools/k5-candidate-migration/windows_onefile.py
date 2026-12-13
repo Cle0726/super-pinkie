@@ -232,8 +232,9 @@ def synthetic_readouts(run_cli):
     ]
     result = {}
     for method, params, needles in calls:
-        output = run_cli(["gateway", "call", method, "--url", f"ws://127.0.0.1:{PORT}",
-                          "--token", fixture.TOK, "--params", json.dumps(params),
+        # Use the isolated profile's configured local gateway address, as the
+        # existing native smoke does; keep the synthetic token explicit.
+        output = run_cli(["gateway", "call", method, "--token", fixture.TOK, "--params", json.dumps(params),
                           "--timeout", "90000", "--json"])
         result[method] = all(needle in output for needle in needles)
     result["skills list"] = fixture.SKILL in run_cli(["skills", "list", "--json"])
