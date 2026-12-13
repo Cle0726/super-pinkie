@@ -12,6 +12,13 @@ import windows_onefile as probe  # noqa: E402
 
 
 class OneFileObserverTests(unittest.TestCase):
+    def test_startup_observation_duration_is_bounded(self):
+        self.assertEqual(probe.startup_timeout(180), 180)
+        self.assertEqual(probe.startup_timeout(600), 600)
+        for value in (0, 29, 1201, True, "180"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                probe.startup_timeout(value)
+
     def test_profile_cannot_run_outside_disposable_actions(self):
         with tempfile.TemporaryDirectory() as directory:
             with mock.patch.dict("os.environ", {"GITHUB_ACTIONS": "false", "RUNNER_TEMP": directory}):

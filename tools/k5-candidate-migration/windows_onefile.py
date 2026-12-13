@@ -29,6 +29,12 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def startup_timeout(seconds):
+    if type(seconds) is not int or not 30 <= seconds <= 1200:
+        raise ValueError("Startup observation limit must be between 30 and 1200 seconds")
+    return seconds
+
+
 def isolated_root(root):
     if os.name != "nt" or os.environ.get("GITHUB_ACTIONS") != "true":
         raise RuntimeError("One-file native probe requires a disposable Windows Actions runner")
@@ -157,7 +163,9 @@ def main():
     parser.add_argument("--commit", required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--startup-timeout", type=int, default=600)
     args = parser.parse_args()
+    limit = startup_timeout(args.startup_timeout)
     if not re.fullmatch(r"[0-9a-f]{64}", args.sha256) or not re.fullmatch(r"[0-9a-f]{40}", args.commit):
         raise RuntimeError("Candidate digest and source commit must be full lowercase hashes")
     candidate = args.candidate.resolve(strict=True)
@@ -181,7 +189,8 @@ def main():
                OPENCLAW_NO_AUTO_UPDATE="1", OPENCLAW_SKIP_CHANNELS="1",
                OPENCLAW_DISABLE_BONJOUR="1", PINKIE_MANAGED_GATEWAY="1")
     report = {"status": "running", "candidate_sha256": args.sha256, "commit": args.commit,
-              "version": args.version, "scope": "startup-and-readouts-only"}
+              "version": args.version, "scope": "startup-and-readouts-only",
+              "startup_timeout_seconds": limit}
     receipt = root / "onefile-preflight.json"
     process = None
     output = None
@@ -189,7 +198,7 @@ def main():
     try:
         output = (root / "process-output.log").open("wb")
         process = subprocess.Popen([str(candidate)], cwd=str(root), env=env, stdout=output, stderr=output)
-        deadline = time.monotonic() + 600
+        deadline = time.monotonic() + limit
         while time.monotonic() < deadline and process.poll() is None and not ready():
             time.sleep(2)
         if process.poll() is not None or not ready():
