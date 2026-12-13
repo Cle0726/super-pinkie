@@ -1,5 +1,7 @@
 """Validate package-specific migration receipts before release promotion."""
+import argparse
 import hashlib
+import json
 from pathlib import Path
 import re
 
@@ -27,7 +29,7 @@ def file_hash(path):
 
 
 def package_names(version):
-    if not isinstance(version, str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+    if not isinstance(version, str) or not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", version):
         raise ValueError("Invalid release version")
     return {
         "windows_portable": f"super-pinkie-windows-{version}-portable.zip",
@@ -142,3 +144,51 @@ def verify_receipt(receipt, *, paths, run_id, commit, version, previous_commit):
     if receipt != expected:
         raise ValueError("Acceptance receipt identity or package bytes do not match")
     return expected
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("action", choices=("create", "verify"))
+    parser.add_argument("--assets", type=Path, required=True)
+    parser.add_argument("--receipt", type=Path, required=True)
+    parser.add_argument("--run-id", type=int, required=True)
+    parser.add_argument("--commit", required=True)
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--previous-commit", required=True)
+    parser.add_argument("--previous-version")
+    parser.add_argument("--reports", type=Path)
+    args = parser.parse_args()
+    paths = {kind: args.assets / name for kind, name in package_names(args.version).items()}
+    if args.action == "create":
+        if args.reports is None or args.previous_version is None or args.receipt.exists():
+            raise ValueError("Create requires reports, previous version, and a new receipt path")
+        def read(name):
+            path = args.reports / name
+            if path.is_symlink() or not path.is_file():
+                raise ValueError("Missing or unsafe migration report")
+            return json.loads(path.read_text(encoding="utf-8-sig"))
+        reports = {
+            "windows_portable": read("windows-portable.json"),
+            "windows_onefile": read("windows-onefile.json"),
+            "macos": read("macos-migration.json"),
+            "mac_native": read("macos-native.json"),
+        }
+        receipt = assemble_receipt(paths=paths, reports=reports, run_id=args.run_id,
+                                   commit=args.commit, version=args.version,
+                                   previous_commit=args.previous_commit, previous_version=args.previous_version)
+        with args.receipt.open("x", encoding="utf-8") as stream:
+            json.dump(receipt, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+    else:
+        if args.receipt.is_symlink() or not args.receipt.is_file():
+            raise ValueError("Missing or unsafe acceptance receipt")
+        receipt = json.loads(args.receipt.read_text(encoding="utf-8-sig"))
+        if args.previous_version is not None and receipt.get("previous_version") != args.previous_version:
+            raise ValueError("Acceptance baseline version mismatch")
+        verify_receipt(receipt, paths=paths, run_id=args.run_id, commit=args.commit,
+                       version=args.version, previous_commit=args.previous_commit)
+    print(f"Three exact release packages and migration receipts verified for run {args.run_id}")
+
+
+if __name__ == "__main__":
+    main()
