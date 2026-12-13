@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+import json
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/k5-candidate-migration"))
@@ -57,6 +58,16 @@ class OneFileObserverTests(unittest.TestCase):
         result = probe.synthetic_readouts(cli)
         self.assertFalse(result["chat.history"])
         self.assertTrue(all(value for key, value in result.items() if key != "chat.history"))
+
+    def test_log_diagnostics_never_copy_raw_fixture_secrets(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "process.log"
+            path.write_text("gateway failed: private-fixture-secret\n", encoding="utf-8")
+            summary = probe.summarize_log(path, root)
+            self.assertIn("gateway", summary["markers"])
+            self.assertIn("failed", summary["markers"])
+            self.assertNotIn("private-fixture-secret", json.dumps(summary))
 
 
 if __name__ == "__main__":

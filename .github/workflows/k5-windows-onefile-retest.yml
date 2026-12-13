@@ -1,4 +1,4 @@
-name: K5 exact one-file preflight retry (no release)
+name: K5 exact one-file bounded startup diagnosis (no release)
 on:
   push:
     branches: ['codex/k5-signed-migration']
@@ -19,6 +19,8 @@ jobs:
           python-version: '3.12'
       - name: Unit-test the observer on Windows
         run: python -m unittest discover -s tests -p k5_windows_onefile_test.py -v
+      - name: Install bounded process and desktop observers
+        run: python -m pip install --disable-pip-version-check pillow psutil
       - name: Download the exact original signed build artifact
         shell: pwsh
         env:
@@ -48,6 +50,8 @@ jobs:
         if: ${{ always() && !cancelled() }}
         with:
           name: k5-onefile-exact-preflight-receipt
-          path: ${{ runner.temp }}/k5-onefile-preflight/onefile-preflight.json
+          path: |
+            ${{ runner.temp }}/k5-onefile-preflight/onefile-preflight.json
+            ${{ runner.temp }}/k5-onefile-preflight/failure-desktop.png
           if-no-files-found: ignore
           retention-days: 7
