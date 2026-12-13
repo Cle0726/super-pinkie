@@ -1,4 +1,4 @@
-name: K5 exact one-file 120-second guard diagnosis (no release)
+name: K5 exact one-file normal-profile control (no release)
 on:
   push:
     branches: ['codex/k5-signed-migration']
@@ -36,7 +36,7 @@ jobs:
           $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
           if ($sha -ne '5d0604de76e76dd190293df81d482924c1358f0dc774814ba5af510efc66777c') { throw 'Original artifact SHA-256 mismatch' }
           Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $env:RUNNER_TEMP 'k5-onefile-download')
-      - name: Launch the unchanged one-file candidate with isolated synthetic data
+      - name: Launch the unchanged one-file candidate with a normal isolated state root
         shell: pwsh
         env:
           PYTHONUTF8: '1'
