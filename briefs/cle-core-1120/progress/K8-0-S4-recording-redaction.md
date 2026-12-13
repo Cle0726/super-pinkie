@@ -1,0 +1,25 @@
+# K8-0 S4 · 录包凭据形态检查接力
+
+## 接力卡（最后更新：2026-12-13 15:40，Codex-Win-9v42）
+
+- 状态：卡住；本机 C1/C2 未通过，C4 无法完整证明，新提交的 C7 尚待 CI。不得标自查通过或合并。
+- 代码：cle-core [#860](https://github.com/Cle0726/cle-core/pull/860)，分支 `codex/k8-recording-redaction`，提交 `dbb6d10afce2134c6971e29ceb2a152a5bcd3d3f`，所依 core main `6b8b5767449e1796cd762cb459e7edeb38dac9a1`。本记录只作为代码 PR 的配套接力，不是重复认领。
+- 已完成：仅在录包检查的递归字符串分支识别原有凭据形态，覆盖数组、根字符串；修复前新增回归失败、修复后通过。变基前后产品差异 patch-id 均为 `da555b1b6803822783142e2cafe63bc9904c4ae6`。变基后 Windows 隔离测试分片 8 文件 104/104 通过，日志 `F:\tmp\pinkie-k8-0-exec-9v42\rebase-6b8b-tests.log`。
+- 下一步：等新 CI 和 super-pinkie [#951](https://github.com/Cle0726/super-pinkie/pull/951) 的修复及 main CI，核对最新两仓 main、独占文件和冻结，再重测候选包及逐条自查。C1/C2/C4 没有达到既定要求前保持草稿，不以旧结果代签。
+- 环境：代码工作区 `C:\Users\34786\.codex\worktrees\k8-recording-redaction\cle-core`；隔离 HOME/APPDATA/TEMP 在 `F:\tmp\pinkie-k8-0-exec-9v42`。旧分支提交保存在该 clone 的 `refs/codex/backup/k8-recording-before-6b8b5767`。不碰正式 App、真实用户数据或 18789。
+- 正在跑的长操作：新提交 GitHub CI（状态以 #860 当前 checks 为准）；没有本任务本机全量门禁进程。
+- 踩过的坑：先前误将门禁脚本 `--help` 当作帮助，实际短暂启动未完整隔离的部分门禁，已终止并在 [#860 留言](https://github.com/Cle0726/cle-core/pull/860#issuecomment-7674855945) 记账；开工前无完整正式环境基线，不能断言 C4 通过。并行许可取证另一次 HOME 配置失误见 [#952](https://github.com/Cle0726/super-pinkie/pull/952)，同样不能由顶层时间戳证明全部间接影响不存在。
+- 待用户决定：暂不申请把 #938 的例外用于本项；不发版、不打 tag、不切换默认内核、不清理旧路。
+
+## 当前自查证据与缺口
+
+| 项 | 当前结论和依据 |
+|---|---|
+| C1 ★ | **没过**。未改动的 super-pinkie `2f64b8a8` 在 Windows 严格截图比较有超 0.1% 的画面；旧 core base `77b141c4` 与旧候选 `3d879bf0` 的 24 场景同机对照各 0 像素差，base 两次亦均 0，但不能替代基线通过，也不证明变基后的候选。结果 `F:\tmp\pinkie-k8-exec-8c44\comparison\summary.json`。 |
+| C2 ★ | **没过**。固定依赖下、未指定候选内核的 super-pinkie 默认路径完整门禁：669 文件、22 条失败结果、2 条既有跳过；它不是候选包门禁。日志 `F:\tmp\pinkie-k8-exec-9v42\full-gate-pinned.log`。 |
+| C3/C5 ★ | **未完成本提交的逐条对照**；不可从单元测试或截图推定。 |
+| C4 ★ | **未能完整证明**，原因见事故记录；已检查配置文件和 App 顶层目录时间戳，但不是完整的前后快照。 |
+| C6 | super-pinkie main 隔离健康棘轮 7/7；故意加一处 `!important` 时失败，恢复后通过；视觉按钮平移反例也确实触发差异。需要针对最终基线重核。 |
+| C7 ★ | 旧提交 `3d879bf0` 的 [CI run 49096200318](https://github.com/Cle0726/cle-core/actions/runs/49096200318) 全绿；新提交 CI 在运行，不能沿用旧结论。 |
+
+本项只修合成录包校验脚手架；目前没有证据证明该函数已接入生产运行路径，也不声称覆盖所有凭据形态。没有修改截图基线、阈值或 known-failures。
