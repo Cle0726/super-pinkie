@@ -1,15 +1,15 @@
 # K8-0：T3 Code 官方发布包许可清单核验
 
-## 接力卡（最后更新：2026-12-13 15:53 PST，Codex-Win-t3a7 @ Windows）
+## 接力卡（最后更新：2026-12-13 15:56 PST，Codex-Win-t3a7 @ Windows）
 
 - 状态：进行中；只认领官方发布包许可信息的静态核验，不代表 K8-0 整体通过。
 - 分支和 PR：`codex/k8-0-t3-release-license`，[草稿 PR #952](https://github.com/Cle0726/super-pinkie/pull/952)。认领：[共用待办 #805](https://github.com/Cle0726/super-pinkie/issues/805#issuecomment-7682601860)。
 - 已完成：确认本批从 `super-pinkie/main@2f64b8a8fe5d1ab6d97a8a6067550728207f7488` 建立独立工作区；检查 39 个开放 PR 的文件清单及 #805 最新留言，#865 的 178 个文件另按 REST 分页核对。未发现该证据文件的其他认领；#870 正修改 `T3-MAP.md`，本批不碰该文件。`services/mode-architecture/engines.mjs:19,27-30` 当前选用 `v0.1.11` 的平台专属 CLI 资产，后续必须区分 CLI 包和桌面 App 包。
-- 正在做：两版 release 元数据、原始 `SHA256SUMS` 和 4 个 Win/Linux x64 CLI 包已下载并校验；两版 Windows ZIP 内清单已与附录 A 展开的 156 项按名称和版本对照，并只读核对了重点 SDK 的指定包内目录。Linux 包内容尚未读取。隔离配置失误详见下方，不能将通用 C4 判为通过。
+- 正在做：两版 release 元数据、原始 `SHA256SUMS` 和 4 个 Win/Linux x64 CLI 包已下载并校验；两版 Windows ZIP 和 v0.1.11 Linux tar.gz 的清单已与附录 A 展开的 156 项对照，并只读核对选定许可文件。v0.1.13 Linux 归档内容尚未读取。隔离配置失误详见下方，不能将通用 C4 判为通过。
 - 下一步：协调者要求在同一任务继续核对已校验 Linux x64 CLI 包：在 7 项隔离断言通过后，流式列归档并仅读取目标清单及许可文件，绝不整体解压或执行；按原附录对照并记未覆盖。CI / C4 另待处理，不得把本单改为自查通过或合并。
 - 没推送的东西：无（以本提交为准）。
 - 环境：工作区 `C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\super-pinkie`；计划使用同一任务目录下的独立临时目录 `C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\pinkie-k8-0-exec-t3a7`；不用测试端口；当前无本批后台进程。工作区附件工具当前不可用。
-- 正在跑的长操作：暂时无。15:34:31 PST 开始的下载与校验脚本已于 15:36:56 PST 退出 0；日志 `pinkie-k8-0-exec-t3a7\cli-checks.log`。准备在 15:53 PST 后运行本任务目录下 `run-isolated-linux-stream.ps1` / `inspect-linux-stream.py` 流式扫描两版 Linux 归档，预计 2–10 分钟，结果将保存在任务目录；启动前先完成本接力更新并推送。
+- 正在跑的长操作：无。下载与校验脚本 15:36:56 PST 退出 0；日志 `pinkie-k8-0-exec-t3a7\cli-checks.log`。本任务目录下 `run-isolated-linux-stream.ps1` / `inspect-linux-stream.py` 在 15:55:40–15:55:43 PST 流式扫描 v0.1.11 Linux 包并退出 0；准备下一步按同法处理 v0.1.13，预计不超过 10 分钟，结果保存在任务目录。
 - 踩过的坑：`gh pr view --json files` 对 #865 只返回 100 条，不能当作全量；已用 REST 分页核到 178 条。`C:\tmp` 创建隔离目录被拒绝，未创建文件；改用本任务目录。推送 `4e0067faa` 首次得到 `Empty reply from server`，查询远端确认未收到，再看 PR 留言后重试成功。**隔离配置失误**：首次只读 ZIP 目录时使用了与只读 `$HOME` 大小写不敏感冲突的 `$home`，赋值失败但命令继续，`New-Item -ItemType Directory -Force` 的参数因此包括已存在的用户主目录，子进程 HOME/USERPROFILE/APPDATA/LOCALAPPDATA 也指向该主目录而非预期目录。执行的是 `python -I -B` 只读列举已校验 ZIP 目录；没有启动 T3、没有有意读写 `.openclaw` / 已安装 App 或访问 18789。没有事前主目录元数据快照，不能证明没有任何元数据变化。后续使用 `$isolatedHome` 和 `$ErrorActionPreference = 'Stop'`，不重用该错误写法。
 - 待用户决定：无。本批不执行或安装第三方程序、不登录账户、不访问正式数据和网关、不发布，不替法律审查作裁定。
 
@@ -75,6 +75,15 @@
 另外，两个 ZIP 的 `node_modules/@anthropic-ai/claude-agent-sdk/`、`node_modules/@muse-code/sdk/`、`node_modules/@pierre/diffs/` 和 `node_modules/@pierre/trees/` 这些**精确前缀**均无成员，而清单有这些包的条目；不能把这个路径没有成员扩大成包一定不在构建或其他目录内。上述四个包的原始许可文件是否以其他方式被包含，本次尚未核实。
 
 只读检查器 `inspect-sdk-files.py` SHA-256 `aeaef6a1a5213ed5747354aea79c9f1c84e02e2fffef97b7d27b7e992f251345`；隔离包装器 `run-isolated-sdk-files.ps1` 为 `513c396803a92788b25492fc6899c9a31365ad9b6fd5abeeeb44f450864c9e22`；断言日志 `isolation-sdk-files.log` 为 `a14172f7ef428e02b0d884977acc25c598e288a9e0915a90da1ec1f1cb4c7fc2`；逐文件摘要 `sdk-files.json` 为 `e0671f167eef06c2269f598d404c9ebf428d05e7e429ef8c4375191e091ce36b`。文件均保存在本卡的任务临时目录。
+
+## Linux x64 CLI：流式只读核验（进行中）
+
+v0.1.11 的 tar.gz 先重新计算 SHA-256，与发布 `SHA256SUMS` 一致；随后 `tarfile` 使用 `r|gz` 顺序遍历 3,971 个条目，仅把选定清单、`libatomic` 许可及指定 SDK 许可文件读入内存，不整体解压、不执行任何包内程序。7 个隔离环境变量均在任务根内且不等于用户主目录。
+
+- `client/third-party-licenses.json` 为 1,057,831 字节，SHA-256 `05865ea32c14299113229e3c1348aef72e5c38931fc1f05e70ea44218d9392b1`，与相同版本 Windows 清单的哈希和长度一致；466 条，附录对照 79 / 5 / 72。
+- `lib/libatomic.so.1` 条目为 35,120 字节的常规文件；相邻 `lib/libatomic.so.1.LICENSE` 38,791 字节，SHA-256 `38caf6ac3faba8ede664f6942c2d766a4e768c8752c0eb8ca44d29e3e51d9182`，文件包含 GNU GPL 和 GCC Runtime Library Exception 的标题；本记录仅报告文件与文本特征，不裁定分发权利。
+- `node_modules/@cursor/sdk` 为 1.3.1，所查 `LICENSE.md` SHA-256 与 Windows 对应文件相同，且与本清单 noticeText 经换行归一和去首尾空白后一致。Anthropic、Muse 和两个 Pierre 包的指定 `node_modules` 前缀无成员，不能由此推断其在其他位置不存在。
+- 本机报告 `linux-stream-0.1.11.json` SHA-256 `5fa0e6580183e7e4428ac5d063ac534fdb7d9eef4721d63fda4364ac2e9f12e2`；7 项断言日志 `isolation-linux-0.1.11.log` 为 `a2e2ced9bba4a8bfbbb16b22cf27ef81e8a077585f1e0c989c90daa6a63c0681`。
 
 ## 隔离配置失误：留存记录（未作为 C4 通过证据）
 
