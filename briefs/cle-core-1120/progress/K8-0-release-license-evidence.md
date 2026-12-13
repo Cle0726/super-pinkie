@@ -1,11 +1,11 @@
 # K8-0：T3 Code 官方发布包许可清单核验
 
-## 接力卡（最后更新：2026-12-13 15:30 PST，Codex-Win-t3a7 @ Windows）
+## 接力卡（最后更新：2026-12-13 15:32 PST，Codex-Win-t3a7 @ Windows）
 
 - 状态：进行中；只认领官方发布包许可信息的静态核验，不代表 K8-0 整体通过。
-- 分支和 PR：`codex/k8-0-t3-release-license`；草稿 PR 待创建。认领：[共用待办 #805](https://github.com/Cle0726/super-pinkie/issues/805#issuecomment-7682601860)。
+- 分支和 PR：`codex/k8-0-t3-release-license`，[草稿 PR #952](https://github.com/Cle0726/super-pinkie/pull/952)。认领：[共用待办 #805](https://github.com/Cle0726/super-pinkie/issues/805#issuecomment-7682601860)。
 - 已完成：确认本批从 `super-pinkie/main@2f64b8a8fe5d1ab6d97a8a6067550728207f7488` 建立独立工作区；检查 39 个开放 PR 的文件清单及 #805 最新留言，#865 的 178 个文件另按 REST 分页核对。未发现该证据文件的其他认领；#870 正修改 `T3-MAP.md`，本批不碰该文件。
-- 正在做：先提交和推送本接力卡，建立草稿 PR，并重新检查有无撞车；尚未下载或检查发布包。
+- 正在做：草稿 PR 已创建；重查 40 个开放 PR 与 #805 留言未见重复认领。尚未下载或检查发布包。
 - 下一步：草稿认领无冲突后，获取 T3 Code 官方 `v0.1.11` 与 `v0.1.13` 的发布元数据和对应 `SHA256SUMS`；按实际资产大小与空间选择下载，先验证官方校验值，再只列目录并只读与许可相关的文件。若目标文件不在所下载的资产中，不推断其存在或补写为通过。
 - 没推送的东西：无（以本提交为准）。
 - 环境：工作区 `C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\super-pinkie`；计划使用临时目录 `C:\tmp\pinkie-k8-0-license-t3a7`；不用测试端口；当前无本批后台进程。工作区附件工具当前不可用。
