@@ -85,11 +85,17 @@ def stop_target(target):
 
 def wait_ready(target, expected_sha, timeout=600):
     deadline = time.monotonic() + timeout
+    # Hash once while the one-file runtime is extracting, not twice in
+    # succession during the first few seconds that the gateway answers.
+    # read_phase independently rechecks the bytes both before and after use.
+    matched = False
     while time.monotonic() < deadline:
         try:
-            if (target.is_file() and find_target_processes(target) and native.ready()
-                    and native.digest(target) == expected_sha):
-                return
+            if target.is_file() and find_target_processes(target):
+                if not matched:
+                    matched = native.digest(target) == expected_sha
+                if matched and native.ready():
+                    return
         except OSError:
             pass
         time.sleep(2)

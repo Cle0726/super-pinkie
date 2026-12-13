@@ -62,7 +62,7 @@ class StageCandidateTests(unittest.TestCase):
             for phase in ("old->new", "old->restored"):
                 report[phase] = {"data_hashes_equal": True, "config_diff": [], "models_connectors_same": True}
             return report
-        native = {"status": "passed", "phases": [
+        native = {"status": "passed", "candidate_sha256": self.asset_hashes["macos"], "phases": [
             {"phase": name, "launcher_exit": None, "gateway_ready": True,
              "gateway_listening": True, "authorized_timeout_used": False}
             for name in ("fresh", "upgrade-old", "upgrade")

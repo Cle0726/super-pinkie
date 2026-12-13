@@ -38,7 +38,7 @@ class MigrationEvidenceTests(unittest.TestCase):
                 result[stage] = {"data_hashes_equal": True, "config_diff": [],
                                  "models_connectors_same": True}
             return result
-        native = {"status": "passed", "phases": [
+        native = {"status": "passed", "candidate_sha256": self.hashes["macos"], "phases": [
             {"phase": phase, "launcher_exit": None, "gateway_ready": True,
              "gateway_listening": True, "authorized_timeout_used": False}
             for phase in ("fresh", "upgrade-old", "upgrade")
@@ -93,6 +93,17 @@ class MigrationEvidenceTests(unittest.TestCase):
                     self.validate()
                 self.reports = before
 
+    def test_native_mac_receipt_needs_the_same_zip_and_one_shared_timeout_budget(self):
+        native = self.reports["mac_native"]
+        native["candidate_sha256"] = "9" * 64
+        with self.assertRaisesRegex(ValueError, "exact release archive"):
+            self.validate()
+        native["candidate_sha256"] = self.hashes["macos"]
+        native["phases"][0]["authorized_timeout_used"] = True
+        native["phases"][2]["authorized_timeout_used"] = True
+        with self.assertRaisesRegex(ValueError, "allowance"):
+            self.validate()
+
     def test_mac_native_needs_every_healthy_phase(self):
         for field, value in (("gateway_ready", False), ("gateway_listening", False),
                              ("launcher_exit", 0), ("authorized_timeout_used", None)):
@@ -126,6 +137,7 @@ class MigrationEvidenceTests(unittest.TestCase):
             self.reports["windows_portable"]["candidate_sha256"] = self.hashes["windows_portable"]
             self.reports["windows_onefile"]["candidate_sha256"] = self.hashes["windows_onefile"]
             self.reports["macos"]["package_sha256"]["candidate"] = self.hashes["macos"]
+            self.reports["mac_native"]["candidate_sha256"] = self.hashes["macos"]
             receipt = evidence.assemble_receipt(
                 paths=paths, reports=self.reports, run_id=7, commit=self.commit, version="2.5.55",
                 previous_commit=self.old, previous_version="2.5.54",
@@ -158,6 +170,7 @@ class MigrationEvidenceTests(unittest.TestCase):
             self.reports["windows_portable"]["candidate_sha256"] = self.hashes["windows_portable"]
             self.reports["windows_onefile"]["candidate_sha256"] = self.hashes["windows_onefile"]
             self.reports["macos"]["package_sha256"]["candidate"] = self.hashes["macos"]
+            self.reports["mac_native"]["candidate_sha256"] = self.hashes["macos"]
             for kind, filename in (
                 ("windows_portable", "windows-portable.json"), ("windows_onefile", "windows-onefile.json"),
                 ("macos", "macos-migration.json"), ("mac_native", "macos-native.json"),

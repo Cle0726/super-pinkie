@@ -15,7 +15,7 @@ smoke = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(smoke)
 original_launch, original_stop = smoke.launch, smoke.stop_owned
 current = {}
-report = {'phases': []}
+report = {'phases': [], 'candidate_sha256': os.environ.get('PINKIE_NATIVE_CANDIDATE_SHA')}
 receipt = root / 'stock-diagnostic-receipt.json'
 
 def save():
@@ -61,7 +61,8 @@ def observed_gateway():
     return ready, reason
 
 def launch(package, profile, label, *, verify_features=False, timeout_allowance=None):
-    current.update(label=label, profile=profile, started=time.monotonic(), allowance=timeout_allowance)
+    current.update(label=label, profile=profile, started=time.monotonic(), allowance=timeout_allowance,
+                   already_used=bool(timeout_allowance and timeout_allowance.used))
     try:
         value = original_launch(package, profile, label, verify_features=verify_features, timeout_allowance=timeout_allowance)
         current['passed'] = True
@@ -82,7 +83,7 @@ def stop(process, owned):
             'launcher_exit': process.poll(), 'gateway_ready': smoke.gateway_up(),
             'gateway_listening': smoke.gateway_listening(), 'log_categories': {}}
     allowance = current.get('allowance')
-    data['authorized_timeout_used'] = bool(allowance and allowance.used)
+    data['authorized_timeout_used'] = bool(allowance and allowance.used and not current.get('already_used'))
     categories = {'traceback': 'traceback', 'bind_error': 'address already in use', 'eaddrinuse': 'eaddrinuse',
                   'permission': 'permission denied', 'killed': 'killed', 'exception': 'exception',
                   'fatal': 'fatal', 'error': 'error', 'restart': 'restart',

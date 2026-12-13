@@ -19,6 +19,20 @@ class OneFileMigrationTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "disposable"):
                     probe.controlled_roots(Path(directory) / "case", Path(directory) / "case/app.exe")
 
+    def test_movie_probe_rejects_offscreen_wrong_center_no_drag_and_late_snap_back(self):
+        import windows_startup_probe as startup
+        rect = (-1600, 120, -320, 920)
+        work = (-1920, 0, 0, 1040)
+        moved = (-1552, 148, -272, 948)
+        startup.check_center(work, rect)
+        startup.check_drag(rect, moved, moved, 48, 28)
+        for bad in ((100, 120, 1380, 920), moved):
+            with self.assertRaises(RuntimeError):
+                startup.check_center(work, bad)
+        for after, handoff in ((rect, rect), (moved, rect)):
+            with self.assertRaises(RuntimeError):
+                startup.check_drag(rect, after, handoff, 48, 28)
+
     def test_native_endpoint_is_configured_for_the_packaged_launcher(self):
         from app.windows_desktop import smoke_debug_port
         env = {}

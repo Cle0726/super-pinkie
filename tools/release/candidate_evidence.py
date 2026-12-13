@@ -82,9 +82,11 @@ def validate_migration(report, kind, digest, commit, previous_commit):
             raise ValueError(f"Mac {stage} changed models or connectors")
 
 
-def validate_mac_native(report):
+def validate_mac_native(report, digest):
     if not isinstance(report, dict) or report.get("status") != "passed":
         raise ValueError("Mac native smoke did not pass")
+    if report.get("candidate_sha256") != digest:
+        raise ValueError("Mac native test did not exercise the exact release archive")
     phases = report.get("phases")
     if not isinstance(phases, list) or [item.get("phase") for item in phases] != ["fresh", "upgrade-old", "upgrade"]:
         raise ValueError("Mac native smoke lacks the fresh and upgraded profiles")
@@ -93,6 +95,8 @@ def validate_mac_native(report):
                 or phase.get("gateway_listening") is not True
                 or type(phase.get("authorized_timeout_used")) is not bool):
             raise ValueError("Mac native smoke did not finish in a healthy state")
+    if phases[1]["authorized_timeout_used"] or sum(item["authorized_timeout_used"] for item in phases) > 1:
+        raise ValueError("Mac native timeout allowance exceeded or used on the old baseline")
 
 
 def validate_reports(reports, asset_hashes, commit, previous_commit):
@@ -108,7 +112,7 @@ def validate_reports(reports, asset_hashes, commit, previous_commit):
         if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
             raise ValueError(f"Invalid {kind} package digest")
         validate_migration(reports[kind], kind, sha, commit, previous_commit)
-    validate_mac_native(reports["mac_native"])
+    validate_mac_native(reports["mac_native"], asset_hashes["macos"])
 
 
 def assemble_receipt(*, paths, reports, run_id, commit, version, previous_commit, previous_version):
