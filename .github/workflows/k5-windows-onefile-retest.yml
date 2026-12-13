@@ -1,4 +1,4 @@
-name: K5 exact one-file 180-second diagnostic snapshot (no release)
+name: K5 exact one-file 120-second guard diagnosis (no release)
 on:
   push:
     branches: ['codex/k5-signed-migration']
@@ -44,7 +44,7 @@ jobs:
           $exe = Join-Path $env:RUNNER_TEMP 'k5-onefile-download/超級碧琪.exe'
           if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Original one-file EXE missing' }
           $sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
-          python -u tools/k5-candidate-migration/windows_onefile.py --candidate $exe --sha256 $sha --commit '8dcb3b3127a54e5b2aacd18195085e812a5394da' --version '2.5.55' --root (Join-Path $env:RUNNER_TEMP 'k5-onefile-preflight') --startup-timeout 180
+          python -u tools/k5-candidate-migration/windows_onefile.py --candidate $exe --sha256 $sha --commit '8dcb3b3127a54e5b2aacd18195085e812a5394da' --version '2.5.55' --root (Join-Path $env:RUNNER_TEMP 'k5-onefile-preflight') --startup-timeout 120
           if ($LASTEXITCODE) { throw 'One-file preflight failed; migration has not yet been tested' }
       - uses: actions/upload-artifact@v4
         if: ${{ always() && !cancelled() }}

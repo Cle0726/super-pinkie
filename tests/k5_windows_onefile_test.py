@@ -19,6 +19,18 @@ class OneFileObserverTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 probe.startup_timeout(value)
 
+    def test_old_control_never_weakens_new_core_identity(self):
+        release = {"guard": True, "channel": "release"}
+        probe.validate_package_identity(release, "upstream")
+        with self.assertRaisesRegex(RuntimeError, "C.le."):
+            probe.validate_package_identity(release, "cle")
+        current = {**release, "core": "cle", "coreVersion": "2027.1.1", "coreSha256": probe.fixture.CORE}
+        probe.validate_package_identity(current, "cle")
+        with self.assertRaisesRegex(RuntimeError, "upstream"):
+            probe.validate_package_identity(current, "upstream")
+        with self.assertRaises(ValueError):
+            probe.validate_package_identity(release, "unknown")
+
     def test_profile_cannot_run_outside_disposable_actions(self):
         with tempfile.TemporaryDirectory() as directory:
             with mock.patch.dict("os.environ", {"GITHUB_ACTIONS": "false", "RUNNER_TEMP": directory}):
@@ -70,10 +82,13 @@ class OneFileObserverTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             path = root / "process.log"
-            path.write_text("gateway failed: private-fixture-secret\n", encoding="utf-8")
+            path.write_text("gateway failed: private-fixture-secret\n"
+                            "ModuleNotFoundError: No module named 'fixture_module'\n", encoding="utf-8")
             summary = probe.summarize_log(path, root)
             self.assertIn("gateway", summary["markers"])
             self.assertIn("failed", summary["markers"])
+            self.assertEqual(summary["exception_types"], ["ModuleNotFoundError"])
+            self.assertEqual(summary["missing_modules"], ["fixture_module"])
             self.assertNotIn("private-fixture-secret", json.dumps(summary))
 
 
