@@ -1,0 +1,53 @@
+name: K5 exact one-file preflight retry (no release)
+on:
+  push:
+    branches: ['codex/k5-signed-migration']
+    paths: ['.github/workflows/k5-windows-onefile-retest.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  preflight:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Unit-test the observer on Windows
+        run: python -m unittest discover -s tests -p k5_windows_onefile_test.py -v
+      - name: Download the exact original signed build artifact
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'k5-onefile-artifact.zip'
+          @'
+          import pathlib, subprocess, sys
+          with pathlib.Path(sys.argv[1]).open('xb') as output:
+              subprocess.run(['gh','api','repos/Cle0726/super-pinkie/actions/artifacts/16651951869/zip'],stdout=output,check=True)
+          '@ | python - $archive
+          if ($LASTEXITCODE) { throw 'Exact original candidate download failed' }
+          $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
+          if ($sha -ne '5d0604de76e76dd190293df81d482924c1358f0dc774814ba5af510efc66777c') { throw 'Original artifact SHA-256 mismatch' }
+          Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $env:RUNNER_TEMP 'k5-onefile-download')
+      - name: Launch the unchanged one-file candidate with isolated synthetic data
+        shell: pwsh
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          $exe = Join-Path $env:RUNNER_TEMP 'k5-onefile-download/超級碧琪.exe'
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Original one-file EXE missing' }
+          $sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          python -u tools/k5-candidate-migration/windows_onefile.py --candidate $exe --sha256 $sha --commit '8dcb3b3127a54e5b2aacd18195085e812a5394da' --version '2.5.55' --root (Join-Path $env:RUNNER_TEMP 'k5-onefile-preflight')
+          if ($LASTEXITCODE) { throw 'One-file preflight failed; migration has not yet been tested' }
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && !cancelled() }}
+        with:
+          name: k5-onefile-exact-preflight-receipt
+          path: ${{ runner.temp }}/k5-onefile-preflight/onefile-preflight.json
+          if-no-files-found: ignore
+          retention-days: 7
