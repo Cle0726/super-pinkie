@@ -250,18 +250,47 @@ def index_snapshot(profile, report, stage):
     }
 
 
+def resource_snapshot(target):
+    """Only aggregate this isolated EXE's process tree; never record command lines."""
+    try:
+        import psutil
+        processes = {}
+        for pid in find_target_processes(target):
+            root = psutil.Process(pid)
+            for process in [root, *root.children(recursive=True)]:
+                processes[process.pid] = process
+        totals = {"count": 0, "cpu_seconds": 0.0, "rss_bytes": 0, "threads": 0}
+        for process in processes.values():
+            try:
+                cpu = process.cpu_times()
+                totals["count"] += 1
+                totals["cpu_seconds"] += cpu.user + cpu.system
+                totals["rss_bytes"] += process.memory_info().rss
+                totals["threads"] += process.num_threads()
+            except (psutil.Error, OSError):
+                continue
+        totals["cpu_seconds"] = round(totals["cpu_seconds"], 3)
+        return totals
+    except Exception as error:
+        return {"unavailable": type(error).__name__}
+
+
 def read_phase(profile, target, temp, label, commit, version, expected_sha, core, report):
     print(f"Checking {label} EXE, native UI and data", flush=True)
     state = report.setdefault("native", {}).setdefault(label, {})
     # Sample readiness directly at the phase boundary, not at an arbitrary
     # time set by hashing a large executable on this runner's filesystem.
+    started = time.monotonic()
     state["initial_health"] = native.health_sample()
+    state["initial_health_seconds"] = round(time.monotonic() - started, 3)
     state["input_matches"] = native.digest(target) == expected_sha
     state["process_alive"] = bool(find_target_processes(target))
     if not state["input_matches"] or not state["initial_health"]["ready"] or not state["process_alive"]:
         # These are observations only. A later recovery cannot turn a
         # failed check into a pass, and no raw reply or token is kept.
+        state["resources_before"] = resource_snapshot(target)
         state["after_failure"] = [native.health_sample() for _ in range(3)]
+        state["resources_after"] = resource_snapshot(target)
         raise RuntimeError(f"{label}: installed EXE or gateway is not healthy")
     index_snapshot(profile, report, label + "-ready")
     resources, info = native.find_resources(temp, commit, version)
