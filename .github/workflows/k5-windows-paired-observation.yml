@@ -1,4 +1,4 @@
-name: K5 replay exact Windows startup and index (no release)
+name: K5 replay exact one-file index (no release)
 on:
   push:
     branches: ['codex/k5-signed-migration']
@@ -11,59 +11,13 @@ env:
   PYTHONUTF8: '1'
   OLD_TAG: v2.5.54
 jobs:
-  movie:
-    runs-on: windows-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24.20.0'
-      - name: Check product and prepare isolated probe
-        shell: pwsh
-        run: |
-          git diff --exit-code $env:OBSERVED_COMMIT HEAD -- app ui build-win.ps1
-          if ($LASTEXITCODE) { throw 'Product changed since signing' }
-          python -m pip install --disable-pip-version-check playwright psutil pywin32
-      - uses: actions/download-artifact@v4
-        with:
-          github-token: ${{ github.token }}
-          run-id: '49093854290'
-          name: windows-rc-portable
-          path: ${{ runner.temp }}/input
-      - name: Play and drag the signed loading window
-        shell: pwsh
-        env:
-          PINKIE_EXPECTED_CANDIDATE_SHA: da1842952867f438fbb4165c0c10443a54ad6fbea7dee19cb8bb45717ade5666
-        run: |
-          $zip = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'input') -File -Filter '*-rc-portable.zip')
-          if ($zip.Count -ne 1 -or (Get-FileHash -LiteralPath $zip[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:PINKIE_EXPECTED_CANDIDATE_SHA) { throw 'Unexpected input' }
-          $env:INSTALL = Join-Path $env:RUNNER_TEMP 'signed-startup'
-          Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $env:INSTALL
-          @'
-          from pathlib import Path
-          from types import SimpleNamespace
-          import os, sys
-          sys.path.insert(0,'tools/k5-candidate-migration')
-          import windows_startup_probe as probe
-          args = SimpleNamespace(install=Path(os.environ['INSTALL'])/'超級碧琪', root=Path(os.environ['RUNNER_TEMP'])/'startup-profile', commit=os.environ['OBSERVED_COMMIT'])
-          probe.run(args, '07a6cf065826a9db4da75c6fad0440f3ea646f08')
-          '@ | python -X utf8 -
-          if ($LASTEXITCODE) { throw 'Probe failed' }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: startup-replay
-          path: ${{ runner.temp }}/startup-profile/startup.json
-          if-no-files-found: error
-          retention-days: 7
   index:
+    strategy:
+      fail-fast: false
+      matrix:
+        observation: [standard, settled]
+    env:
+      K5_INDEX_OBSERVATION: ${{ matrix.observation }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -121,7 +75,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: ${{ always() && !cancelled() }}
         with:
-          name: index-replay
+          name: index-replay-${{ matrix.observation }}
           path: ${{ runner.temp }}/k5-onefile-migration/onefile-migration.json
           if-no-files-found: error
           retention-days: 14
