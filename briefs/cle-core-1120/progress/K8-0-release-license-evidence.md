@@ -1,12 +1,12 @@
 # K8-0：T3 Code 官方发布包许可清单核验
 
-## 接力卡（最后更新：2026-12-13 15:48 PST，Codex-Win-t3a7 @ Windows）
+## 接力卡（最后更新：2026-12-13 15:51 PST，Codex-Win-t3a7 @ Windows）
 
 - 状态：进行中；只认领官方发布包许可信息的静态核验，不代表 K8-0 整体通过。
 - 分支和 PR：`codex/k8-0-t3-release-license`，[草稿 PR #952](https://github.com/Cle0726/super-pinkie/pull/952)。认领：[共用待办 #805](https://github.com/Cle0726/super-pinkie/issues/805#issuecomment-7682601860)。
 - 已完成：确认本批从 `super-pinkie/main@2f64b8a8fe5d1ab6d97a8a6067550728207f7488` 建立独立工作区；检查 39 个开放 PR 的文件清单及 #805 最新留言，#865 的 178 个文件另按 REST 分页核对。未发现该证据文件的其他认领；#870 正修改 `T3-MAP.md`，本批不碰该文件。`services/mode-architecture/engines.mjs:19,27-30` 当前选用 `v0.1.11` 的平台专属 CLI 资产，后续必须区分 CLI 包和桌面 App 包。
-- 正在做：两版 release 元数据、原始 `SHA256SUMS` 和 4 个 Win/Linux x64 CLI 包已下载并校验；两版 Windows ZIP 内清单已与附录 A 展开的 156 项按名称和版本对照。Linux 包内容尚未读取。隔离配置失误详见下方，不能将通用 C4 判为通过。
-- 下一步：在相同的隔离断言下，只读检查重点 SDK 的包内许可证/README 是否存在及与清单声明的关系，继续区分元数据、许可证原文和实际分发范围，不作法律裁定。Linux 包虽然已经校验字节，但暂不读取包内容。若文件不在所检查的资产中，不推断其存在或补写为通过。
+- 正在做：两版 release 元数据、原始 `SHA256SUMS` 和 4 个 Win/Linux x64 CLI 包已下载并校验；两版 Windows ZIP 内清单已与附录 A 展开的 156 项按名称和版本对照，并只读核对了重点 SDK 的指定包内目录。Linux 包内容尚未读取。隔离配置失误详见下方，不能将通用 C4 判为通过。
+- 下一步：把只读核查过程和未覆盖范围整理为他人可复核的记录，并等待 CI / 协调者处理 C4 证据限制；不得把本单改为自查通过或合并。Linux 包虽然已经校验字节，但暂不读取包内容。若文件不在所检查的资产中，不推断其存在或补写为通过。
 - 没推送的东西：无（以本提交为准）。
 - 环境：工作区 `C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\super-pinkie`；计划使用同一任务目录下的独立临时目录 `C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\pinkie-k8-0-exec-t3a7`；不用测试端口；当前无本批后台进程。工作区附件工具当前不可用。
 - 正在跑的长操作：无。15:34:31 PST 开始的下载与校验脚本已于 15:36:56 PST 退出 0；日志 `pinkie-k8-0-exec-t3a7\cli-checks.log`。
@@ -67,6 +67,14 @@
 | `@pierre/trees` | `1.0.0-beta.6`，`apache-2.0` | `1.0.0`，`apache-2.0` |
 
 完整逐项机器可读报告 `win-coverage.json` 的 SHA-256 为 `fe8a5dca0d691200c8558cc34955c9d2c0419069628f8f9628c260d7970a41b9`；复核脚本 `compare-win-coverage.py` 为 `933a984c50c08e17a2cdb729594e7dd5885bc566d1ce72e1b1a816a336644a7e`，隔离断言包装器 `run-isolated-coverage.ps1` 为 `3202c9ec7af6466feae9e619766defba92bbf7e4af6d6d8be76646b59b86c6e9`，断言日志 `isolation-coverage.log` 为 `c93455aa70349653fb6d1d1dd8019bdc149637b7fe77e045e277091e2f99b650`。均保存在本卡所记临时目录。
+
+### 重点包的指定 `node_modules` 路径
+
+同样经过 7 项环境变量断言，仅只读匹配包的 `package.json`、`LICENSE*`、`README.md`，未运行或解压任何程序。`node_modules/@cursor/sdk/` 在两版 Windows CLI ZIP 中都有 `LICENSE.md`：均为 145 字节、SHA-256 `8d17330e28e36f8fef39ccc6facd4b7ddc2855313b679b394f0547dde44408c4`。两版 `package.json` 分别记录版本 1.3.1 / 1.5.0，license 均指向该文件；该文件内容和对应清单 `noticeText` 经 CRLF→LF 并去除首尾空白后相同。相同只说明两份文本一致，不判断授权权限。
+
+另外，两个 ZIP 的 `node_modules/@anthropic-ai/claude-agent-sdk/`、`node_modules/@muse-code/sdk/`、`node_modules/@pierre/diffs/` 和 `node_modules/@pierre/trees/` 这些**精确前缀**均无成员，而清单有这些包的条目；不能把这个路径没有成员扩大成包一定不在构建或其他目录内。上述四个包的原始许可文件是否以其他方式被包含，本次尚未核实。
+
+只读检查器 `inspect-sdk-files.py` SHA-256 `aeaef6a1a5213ed5747354aea79c9f1c84e02e2fffef97b7d27b7e992f251345`；隔离包装器 `run-isolated-sdk-files.ps1` 为 `513c396803a92788b25492fc6899c9a31365ad9b6fd5abeeeb44f450864c9e22`；断言日志 `isolation-sdk-files.log` 为 `a14172f7ef428e02b0d884977acc25c598e288a9e0915a90da1ec1f1cb4c7fc2`；逐文件摘要 `sdk-files.json` 为 `e0671f167eef06c2269f598d404c9ebf428d05e7e429ef8c4375191e091ce36b`。文件均保存在本卡的任务临时目录。
 
 ## 隔离配置失误：留存记录（未作为 C4 通过证据）
 
