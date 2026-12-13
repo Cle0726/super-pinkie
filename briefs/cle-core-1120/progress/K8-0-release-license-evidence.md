@@ -1,6 +1,6 @@
 # K8-0：T3 Code 官方发布包许可清单核验
 
-## 接力卡（最后更新：2026-12-13 15:43 PST，Codex-Win-t3a7 @ Windows）
+## 接力卡（最后更新：2026-12-13 15:45 PST，Codex-Win-t3a7 @ Windows）
 
 - 状态：进行中；只认领官方发布包许可信息的静态核验，不代表 K8-0 整体通过。
 - 分支和 PR：`codex/k8-0-t3-release-license`，[草稿 PR #952](https://github.com/Cle0726/super-pinkie/pull/952)。认领：[共用待办 #805](https://github.com/Cle0726/super-pinkie/issues/805#issuecomment-7682601860)。
@@ -26,6 +26,7 @@
 3. 两份清单各列 5 个平台 CLI 包，**不包含**桌面 `T3-Code-<版本>-x64.zip`。桌面 ZIP 的 GitHub API 另给 SHA-256 digest，但不能记作已通过 `SHA256SUMS`。校验文件和 API 同处发布渠道，此处核的是字节一致性，不声称验证了独立签名。
 4. `v0.1.11` Linux x64 包 185,860,354 字节，SHA-256 `2b691c07f5bcb5adea4a863d5324aae7db21bd6d82280cec7787836dcaa013e1`；Windows x64 包 170,186,982 字节，SHA-256 `02c92be05c4007339119c39cfc7db06335ee17563dd17c4ada72bcc43cba9d34`。两项均与对应发布 `SHA256SUMS` 条目及 API 的资产 digest 一致。Windows ZIP 中实见 `t3-0.1.11-win32-x64/client/third-party-licenses.json`（1,057,831 字节）；尚未解析，不以文件存在代替内容核验。
 5. `v0.1.13` Linux x64 包 185,312,913 字节，SHA-256 `64e0f8446d3f618b157d4e5a0a6808ab3c8bf1a1b3e44eab3100e554be05e5d7`；Windows x64 包 170,018,815 字节，SHA-256 `691457b9fb0fec2de132a0da1e801997a79e9be9c148981d291c37bf6d312a3e`。两项与对应 `SHA256SUMS` 和 API digest 一致；Linux 包内容未读，Windows 只读清单见下节。
+6. **版本名相同不等于源码提交相同**：官方 [`v0.1.11` release](https://api.github.com/repos/pingdotgg/t3code/releases/tags/v0.1.11) 指向 `59651c1761f6c63e9b6056839067066968e6a406`；官方 [`v0.1.13` release](https://api.github.com/repos/pingdotgg/t3code/releases/tags/v0.1.13) 指向 `bc0f04da94f64b5e487c598761a43b4cf06b2ac9`（2026-11-26 19:04 UTC）。但 `T3-LICENSES.md` 第 0 节的静态摸底对象是 [`1cb7c46eac3a2914d613641f4b98c4669bef36b9`](https://github.com/pingdotgg/t3code/commit/1cb7c46eac3a2914d613641f4b98c4669bef36b9)（2026-11-28 02:02 UTC），虽写同为 0.1.13，它不是官方 v0.1.13 tag 的同一提交。对照缺项时必须把两者分开，不能假设锁文件与发布物完全一样。
 
 ## Windows x64 CLI 包内许可清单：结构核验
 
