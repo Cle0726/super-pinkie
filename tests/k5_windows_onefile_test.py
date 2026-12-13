@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 import json
 import os
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/k5-candidate-migration"))
@@ -103,6 +104,13 @@ class OneFileObserverTests(unittest.TestCase):
             self.assertEqual(summary["exception_types"], ["ModuleNotFoundError"])
             self.assertEqual(summary["missing_modules"], ["fixture_module"])
             self.assertNotIn("private-fixture-secret", json.dumps(summary))
+
+    def test_cli_diagnostic_classifies_without_copying_token(self):
+        result = SimpleNamespace(stdout="", stderr="unauthorized token private-fixture-secret", returncode=1)
+        summary = probe.summarize_cli_failure(["gateway", "call", "sessions.list"], result)
+        self.assertEqual(summary["method"], "sessions.list")
+        self.assertIn("unauthorized", summary["markers"])
+        self.assertNotIn("private-fixture-secret", json.dumps(summary))
 
 
 if __name__ == "__main__":
