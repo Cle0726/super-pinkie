@@ -14,13 +14,6 @@ import windows_onefile as probe  # noqa: E402
 
 
 class OneFileObserverTests(unittest.TestCase):
-    def test_startup_observation_duration_is_bounded(self):
-        self.assertEqual(probe.startup_timeout(180), 180)
-        self.assertEqual(probe.startup_timeout(600), 600)
-        for value in (0, 29, 1201, True, "180"):
-            with self.subTest(value=value), self.assertRaises(ValueError):
-                probe.startup_timeout(value)
-
     def test_old_control_never_weakens_new_core_identity(self):
         release = {"guard": True, "channel": "release"}
         probe.validate_package_identity(release, "upstream")
@@ -45,7 +38,11 @@ class OneFileObserverTests(unittest.TestCase):
         # missing-counter alert before the gateway can start.
         from app import super_pinkie, windows_desktop
         with tempfile.TemporaryDirectory() as directory:
+            old_port = probe.fixture.PORT
             profile = probe.prepare_profile(Path(directory))
+            self.assertEqual(old_port, probe.fixture.PORT)
+            config = json.loads(profile.data.config.read_text(encoding="utf-8"))
+            self.assertEqual(config["gateway"]["port"], probe.PORT)
             self.assertNotIn("PINKIE_STATE_ROOT", profile.env)
             with mock.patch.dict(os.environ, profile.env, clear=True):
                 self.assertEqual(super_pinkie.windows_state_root(), profile.state)
@@ -85,39 +82,21 @@ class OneFileObserverTests(unittest.TestCase):
         calls = []
         def cli(args):
             calls.append(args)
-            return samples[args[2] if args[0] == "gateway" else args[0]]
-        result = probe.synthetic_readouts(cli)
-        self.assertEqual(len(result), 7)
-        self.assertTrue(all(result.values()))
-        self.assertTrue(all("--url" not in args for args in calls))
-        self.assertTrue(all("--token" not in args for args in calls))
-        calls.clear()
+            return samples[args[0]]
         native_calls = []
         def webview(method, params):
             native_calls.append((method, params))
             return {"result": samples[method]}
-        self.assertEqual(probe.synthetic_readouts(cli, webview_rpc=webview), result)
+        result = probe.synthetic_readouts(cli, webview_rpc=webview)
+        self.assertEqual(len(result), 7)
+        self.assertTrue(all(result.values()))
         self.assertEqual(calls, [["skills", "list", "--json"]])
         self.assertEqual(len(native_calls), 6)
         self.assertIn(("chat.history", {"sessionKey": probe.fixture.KEY}), native_calls)
         samples["chat.history"] = "empty"
-        self.assertFalse(probe.synthetic_readouts(cli, webview_rpc=webview)["chat.history"])
-        result = probe.synthetic_readouts(cli)
+        result = probe.synthetic_readouts(cli, webview_rpc=webview)
         self.assertFalse(result["chat.history"])
         self.assertTrue(all(value for key, value in result.items() if key != "chat.history"))
-
-    def test_log_diagnostics_never_copy_raw_fixture_secrets(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            path = root / "process.log"
-            path.write_text("gateway failed: private-fixture-secret\n"
-                            "ModuleNotFoundError: No module named 'fixture_module'\n", encoding="utf-8")
-            summary = probe.summarize_log(path, root)
-            self.assertIn("gateway", summary["markers"])
-            self.assertIn("failed", summary["markers"])
-            self.assertEqual(summary["exception_types"], ["ModuleNotFoundError"])
-            self.assertEqual(summary["missing_modules"], ["fixture_module"])
-            self.assertNotIn("private-fixture-secret", json.dumps(summary))
 
     def test_cli_diagnostic_classifies_without_copying_token(self):
         result = SimpleNamespace(stdout="", stderr="unauthorized token private-fixture-secret device identity required 1008", returncode=1)

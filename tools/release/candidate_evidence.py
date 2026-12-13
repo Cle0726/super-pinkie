@@ -66,6 +66,13 @@ def validate_migration(report, kind, digest, commit, previous_commit):
         paths = ["/" + name.replace("\\", "/").lstrip("/") for name in hashes]
         if any(sum(path.endswith(suffix) for path in paths) != 1 for suffix in FILE_SUFFIXES):
             raise ValueError(f"{kind}: {phase} lacks one of the five user-data fingerprints")
+        if kind == "windows_onefile":
+            native = report.get("native", {}).get(phase, {})
+            healthy = {"ready": True, "status": 200}
+            if (native.get("native_ui_ready") is not True or native.get("input_matches") is not True
+                    or native.get("process_alive") is not True or native.get("initial_health") != healthy
+                    or native.get("final_health") != healthy or native.get("readouts") != readouts):
+                raise ValueError(f"One-file {phase} did not pass native UI, data and health checks")
         fingerprints.append(hashes)
     if fingerprints[0] != fingerprints[1] or fingerprints[0] != fingerprints[2]:
         raise ValueError(f"{kind}: synthetic user data differs after upgrade or rollback")
@@ -82,6 +89,23 @@ def validate_migration(report, kind, digest, commit, previous_commit):
             raise ValueError(f"Mac {stage} changed models or connectors")
 
 
+def validate_startup(report, digest, commit):
+    if (not isinstance(report, dict) or report.get("passed") is not True or report.get("playing") is not True
+            or report.get("candidate_sha256") != digest or report.get("commit") != commit):
+        raise ValueError("Windows startup did not exercise the signed portable ZIP while playing")
+    for key in ("before", "after", "handoff", "work"):
+        rect = report.get(key)
+        if not isinstance(rect, list) or len(rect) != 4 or not all(type(v) is int for v in rect):
+            raise ValueError("Missing Windows startup geometry")
+    left, top, right, bottom = report["work"]
+    x, y, end_x, end_y = report["before"]
+    if (not (left <= x < end_x <= right and top <= y < end_y <= bottom)
+            or abs(x + end_x - left - right) > 2 or abs(y + end_y - top - bottom) > 2):
+        raise ValueError("Windows startup window is not centered in its work area")
+    if report["after"] != report["handoff"] or report["before"] == report["after"]:
+        raise ValueError("Windows startup window did not retain the drag at handoff")
+
+
 def validate_mac_native(report, digest):
     if not isinstance(report, dict) or report.get("status") != "passed":
         raise ValueError("Mac native smoke did not pass")
@@ -91,7 +115,7 @@ def validate_mac_native(report, digest):
     if not isinstance(phases, list) or [item.get("phase") for item in phases] != ["fresh", "upgrade-old", "upgrade"]:
         raise ValueError("Mac native smoke lacks the fresh and upgraded profiles")
     for phase in phases:
-        if (phase.get("launcher_exit") is not None or phase.get("gateway_ready") is not True
+        if ("launcher_exit" not in phase or phase.get("launcher_exit") is not None or phase.get("gateway_ready") is not True
                 or phase.get("gateway_listening") is not True
                 or type(phase.get("authorized_timeout_used")) is not bool):
             raise ValueError("Mac native smoke did not finish in a healthy state")
@@ -100,8 +124,9 @@ def validate_mac_native(report, digest):
 
 
 def validate_reports(reports, asset_hashes, commit, previous_commit):
-    if not isinstance(reports, dict) or set(reports) != {"windows_portable", "windows_onefile", "macos", "mac_native"}:
-        raise ValueError("Acceptance requires all three migration reports and Mac native smoke")
+    required = {"windows_portable", "windows_onefile", "macos", "mac_native", "windows_startup"}
+    if not isinstance(reports, dict) or set(reports) != required:
+        raise ValueError("Acceptance requires all three migrations and both native smoke reports")
     if (not re.fullmatch(r"[0-9a-f]{40}", commit)
             or not re.fullmatch(r"[0-9a-f]{40}", previous_commit) or commit == previous_commit):
         raise ValueError("Candidate and baseline commits must be distinct full hashes")
@@ -112,6 +137,7 @@ def validate_reports(reports, asset_hashes, commit, previous_commit):
         if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
             raise ValueError(f"Invalid {kind} package digest")
         validate_migration(reports[kind], kind, sha, commit, previous_commit)
+    validate_startup(reports["windows_startup"], asset_hashes["windows_portable"], commit)
     validate_mac_native(reports["mac_native"], asset_hashes["macos"])
 
 
@@ -180,6 +206,7 @@ def main():
             "windows_onefile": read("windows-onefile.json"),
             "macos": read("macos-migration.json"),
             "mac_native": read("macos-native.json"),
+            "windows_startup": read("windows-startup.json"),
         }
         receipt = assemble_receipt(paths=paths, reports=reports, run_id=args.run_id,
                                    commit=args.commit, version=args.version,

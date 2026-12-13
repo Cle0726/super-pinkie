@@ -561,6 +561,10 @@ jobs:
           path: ${{ runner.temp }}/acceptance/portable
       - uses: actions/download-artifact@v4
         with:
+          name: windows-startup-receipt
+          path: ${{ runner.temp }}/acceptance/startup
+      - uses: actions/download-artifact@v4
+        with:
           name: windows-onefile-migration-receipt
           path: ${{ runner.temp }}/acceptance/onefile
       - uses: actions/download-artifact@v4
@@ -581,6 +585,7 @@ jobs:
           root="$RUNNER_TEMP/acceptance"
           mkdir "$root/reports"
           cp "$root/portable/report.json" "$root/reports/windows-portable.json"
+          cp "$root/startup/startup.json" "$root/reports/windows-startup.json"
           cp "$root/onefile/onefile-migration.json" "$root/reports/windows-onefile.json"
           cp "$root/macos/receipt.json" "$root/reports/macos-migration.json"
           cp "$root/native/stock-diagnostic-receipt.json" "$root/reports/macos-native.json"

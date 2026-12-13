@@ -138,12 +138,12 @@ class Probe:
         for svc in ("context","mode-architecture","first-person-renderer","project-scope"):
             self.cmd(f"{name}-setup-{svc}",[sys.executable,internal/"services"/svc/"setup.py"])
 
-    def seed(self):
+    def seed(self, *, port=PORT):
         w=self.cfg/"workspace"
         ad=self.cfg/"agents/main/sessions"
         sid="50a1a533-2af4-487d-af44-6fc24289b005"
         ts=int(time.time()*1000)
-        put_json(self.config,{"gateway":{"mode":"local","bind":"loopback","port":PORT,
+        put_json(self.config,{"gateway":{"mode":"local","bind":"loopback","port":port,
                                           "auth":{"mode":"token","token":TOK}},
             "agents":{"defaults":{"workspace":str(w),"model":{"primary":MODEL},"memorySearch":{"enabled":False}}},
             "models":{"mode":"merge","providers":{"k5fixture":{"baseUrl":"http://127.0.0.1:9/v1","api":"openai-completions",
