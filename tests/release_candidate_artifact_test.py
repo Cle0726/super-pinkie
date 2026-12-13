@@ -22,6 +22,24 @@ class CandidateArtifactTests(unittest.TestCase):
         self.assertIn("tools/k5-candidate-migration/mac_stock_diagnostic.py", WORKFLOW)
         self.assertIn("steps.mac_activation.outcome == 'success'", WORKFLOW)
 
+    def test_onefile_and_aggregation_require_every_prior_gate(self):
+        from tools.release.verified_candidate import REQUIRED_JOBS, REQUIRED_ARTIFACTS
+        onefile = WORKFLOW.split("\n  windows-onefile-migration:", 1)[1].split("\n  macos-data-migration:", 1)[0]
+        self.assertIn("name: windows-release", onefile)
+        self.assertIn("windows_onefile_migration.py", onefile)
+        self.assertIn("--candidate $candidate --candidate-sha $sha --commit $env:GITHUB_SHA", onefile)
+        body = WORKFLOW.split("\n  candidate-evidence:", 1)[1]
+        dependencies = body.split("    needs:\n")[1].split("    runs-on:")[0]
+        self.assertEqual({line.strip()[2:] for line in dependencies.splitlines()},
+                         {name.split(" / ")[0] for name in REQUIRED_JOBS} - {"candidate-evidence"})
+        for name in REQUIRED_ARTIFACTS:
+            self.assertIn(f"name: {name}\n", body)
+        self.assertIn("candidate_evidence.py create", body)
+        self.assertIn("candidate_evidence.py verify", body)
+        self.assertNotIn("continue-on-error", body)
+        self.assertNotIn("if: ", body)
+        self.assertNotIn("gh release create", WORKFLOW)
+
     def test_bounded_timeout_remains_scoped_to_the_authorized_candidate(self):
         self.assertEqual(WORKFLOW.count("export PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT=1"), 1)
         self.assertIn('"$GITHUB_EVENT_NAME" == workflow_dispatch', WORKFLOW)
