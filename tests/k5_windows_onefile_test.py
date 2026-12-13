@@ -1,0 +1,61 @@
+"""Regression checks for the isolated one-file candidate observer."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools/k5-candidate-migration"))
+import windows_onefile as probe  # noqa: E402
+
+
+class OneFileObserverTests(unittest.TestCase):
+    def test_profile_cannot_run_outside_disposable_actions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.dict("os.environ", {"GITHUB_ACTIONS": "false", "RUNNER_TEMP": directory}):
+                with self.assertRaisesRegex(RuntimeError, "disposable Windows"):
+                    probe.isolated_root(Path(directory) / "test")
+
+    def test_extracted_resources_must_match_commit_and_version_uniquely(self):
+        commit = "a" * 40
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            one = root / "_MEIone"
+            one.mkdir()
+            (one / "build-info.json").write_text(
+                '{"commit":"' + commit + '","version":"2.5.55"}', encoding="utf-8")
+            found, info = probe.find_resources(root, commit, "2.5.55")
+            self.assertEqual(found, one)
+            self.assertEqual(info["version"], "2.5.55")
+            with self.assertRaisesRegex(RuntimeError, "found 0"):
+                probe.find_resources(root, commit, "2.5.54")
+            two = root / "_MEItwo"
+            two.mkdir()
+            (two / "build-info.json").write_bytes((one / "build-info.json").read_bytes())
+            with self.assertRaisesRegex(RuntimeError, "found 2"):
+                probe.find_resources(root, commit, "2.5.55")
+
+    def test_all_seven_synthetic_readouts_are_independent(self):
+        samples = {
+            "sessions.list": probe.fixture.KEY,
+            "chat.history": probe.fixture.TEXT,
+            "pinkie.prefs.get": "concise " + probe.fixture.STYLE,
+            "agents.files.get": probe.fixture.MEMORY,
+            "pinkie.modelSetup.list": "k5fixture k5-model",
+            "pinkie.connectors.list": probe.fixture.CONNECTOR + " streamable-http",
+            "skills": probe.fixture.SKILL,
+        }
+        def cli(args):
+            return samples[args[2] if args[0] == "gateway" else args[0]]
+        result = probe.synthetic_readouts(cli)
+        self.assertEqual(len(result), 7)
+        self.assertTrue(all(result.values()))
+        samples["chat.history"] = "empty"
+        result = probe.synthetic_readouts(cli)
+        self.assertFalse(result["chat.history"])
+        self.assertTrue(all(value for key, value in result.items() if key != "chat.history"))
+
+
+if __name__ == "__main__":
+    unittest.main()
