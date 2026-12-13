@@ -160,7 +160,9 @@ export function scanSkillsOnly(rootDir) {
       const skillMdPath = mdPrefix && skill.skillMdPath.startsWith(mdPrefix) ? skill.skillMdPath.slice(mdPrefix.length) : skill.skillMdPath;
       skills.push({...skill, dir: skillDir, skillMdPath});
     }
-    warnings.push(...scanned.warnings);
+    for (const warning of scanned.warnings) {
+      warnings.push(dir === '.' ? warning : `[${dir}] ${warning}`);
+    }
   }
   if (files.length > MAX_FILES) throw new Error(`技能文件太多：超过 ${MAX_FILES} 个文件（上限 ${MAX_FILES}）`);
   if (totalBytes > MAX_TOTAL_BYTES) throw new Error(`技能太大：总大小超过 50 MB（上限 ${MAX_TOTAL_BYTES} 字节）`);
