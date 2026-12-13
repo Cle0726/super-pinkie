@@ -157,12 +157,25 @@ def native_readouts(endpoint, cli, state):
         return result
 
 
+def seed_home_draft(profile):
+    """Include the reusable empty composer session used by laolao-startup-home.js."""
+    path = profile.cfg / "agents/main/sessions/sessions.json"
+    data = fixture.json_read(path)
+    data["agent:main:dashboard:8c7a4941-7daf-4ef5-9a1d-ed7981002f15"] = {
+        "sessionId": "fb8e5855-6111-4632-8096-d33c3a18ec38",
+        "updatedAt": data[fixture.KEY]["updatedAt"] - 1, "label": "新会话",
+    }
+    fixture.put_json(path, data)
+
+
 def index_snapshot(profile, report, stage):
     """Describe changes without recording session identifiers or values."""
     index = profile.cfg / "agents/main/sessions/sessions.json"
     data = fixture.json_read(index)
     if stage == "seed":
         profile.seed_index = data
+    if stage == "old-read":
+        profile.old_index = data
     baseline = profile.seed_index[fixture.KEY]
     record = data.get(fixture.KEY, {})
     fields = ("sessionId", "updatedAt", "sessionFile", "model", "channel", "label", "lastChannel",
@@ -171,6 +184,10 @@ def index_snapshot(profile, report, stage):
                if k not in baseline or k not in record or baseline[k] != record[k]]
     report.setdefault("index", {})[stage] = {
         "sha256": native.digest(index), "entries": len(data),
+        "dashboard_blanks": sum(key.startswith("agent:main:dashboard:") and
+                                  bool(re.fullmatch(r"新会话(?: [0-9]+)?", str(item.get("label"))))
+                                  for key, item in data.items()),
+        "old_history_same": getattr(profile, "old_index", {}).get(fixture.KEY) == record,
         "default": "agent:main:main" in data, "fixture_unchanged": record == baseline,
         "fixture_fields_changed": changed, "same_contents": data == profile.seed_index,
     }
@@ -220,12 +237,6 @@ def read_phase(profile, target, temp, label, commit, version, expected_sha, core
             or native.digest(target) != expected_sha or not find_target_processes(target)):
         raise RuntimeError(f"{label}: a synthetic data read or final health check failed")
     index_snapshot(profile, report, label + "-read")
-    if os.environ.get("K5_INDEX_OBSERVATION") == "settled":
-        for seconds in range(15, 91, 15):
-            time.sleep(15)
-            index_snapshot(profile, report, f"{label}-plus-{seconds}")
-        if not native.ready() or not find_target_processes(target):
-            raise RuntimeError(f"{label}: additional observation lost the application")
     hashes = {str(path.relative_to(profile.home.parent)): native.digest(path) for path in profile.data.files}
     report[label] = {"commit": commit, "version": version, "core": info.get("core"),
                      "hashes": hashes, "readouts": readouts}
@@ -303,6 +314,8 @@ def main():
     native.ensure_empty_port()
     shutil.copyfile(old, target)
     profile = native.prepare_profile(root / "profile")
+    if os.environ.get("K5_INDEX_OBSERVATION") == "with-draft":
+        seed_home_draft(profile)
     profile.endpoint = configure_webview(profile.env)
     temps = [root / ("extract-" + label) for label in ("old", "new", "restored")]
     for temp in temps:
