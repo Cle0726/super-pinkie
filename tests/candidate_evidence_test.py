@@ -1,6 +1,8 @@
 """The staged release must match three complete, package-specific proofs."""
 import copy
+import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -143,6 +145,38 @@ class MigrationEvidenceTests(unittest.TestCase):
                     paths=paths, reports=self.reports, run_id=7, commit=self.commit, version="2.5.55",
                     previous_commit=self.old, previous_version="2.5.55",
                 )
+
+    def test_command_line_create_and_verify_fail_on_post_test_repack(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            assets, reports = root / "assets", root / "reports"
+            assets.mkdir()
+            reports.mkdir()
+            for kind, name in evidence.package_names("2.5.55").items():
+                path = assets / name
+                path.write_bytes(("package " + kind).encode())
+                self.hashes[kind] = evidence.file_hash(path)
+            self.reports["windows_portable"]["candidate_sha256"] = self.hashes["windows_portable"]
+            self.reports["windows_onefile"]["candidate_sha256"] = self.hashes["windows_onefile"]
+            self.reports["macos"]["package_sha256"]["candidate"] = self.hashes["macos"]
+            for kind, filename in (
+                ("windows_portable", "windows-portable.json"), ("windows_onefile", "windows-onefile.json"),
+                ("macos", "macos-migration.json"), ("mac_native", "macos-native.json"),
+            ):
+                (reports / filename).write_text(json.dumps(self.reports[kind]), encoding="utf-8")
+            common = [sys.executable, str(ROOT / "tools/release/candidate_evidence.py"),
+                      "--assets", str(assets), "--receipt", str(root / "receipt.json"),
+                      "--run-id", "7", "--commit", self.commit, "--version", "2.5.55",
+                      "--previous-commit", self.old]
+            created = subprocess.run([*common[:2], "create", *common[2:],
+                                      "--reports", str(reports), "--previous-version", "2.5.54"],
+                                     capture_output=True, text=True)
+            self.assertEqual(created.returncode, 0, created.stderr)
+            verified = subprocess.run([*common[:2], "verify", *common[2:]], capture_output=True, text=True)
+            self.assertEqual(verified.returncode, 0, verified.stderr)
+            (assets / evidence.package_names("2.5.55")["macos"]).write_bytes(b"changed")
+            verified = subprocess.run([*common[:2], "verify", *common[2:]], capture_output=True, text=True)
+            self.assertNotEqual(verified.returncode, 0)
 
 
 if __name__ == "__main__":

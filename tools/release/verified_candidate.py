@@ -100,6 +100,8 @@ def extract_verified_artifact(archive, expected_digest, destination, expected_fi
         actual = hashlib.file_digest(stream, "sha256").hexdigest()
     if "sha256:" + actual != expected_digest:
         raise ValueError("Artifact envelope digest mismatch")
+    if not isinstance(expected_files, (list, tuple)) or any(not isinstance(name, str) for name in expected_files):
+        raise ValueError("Unsafe expected artifact names")
     names = set(expected_files)
     if (not names or len(names) != len(expected_files)
             or any(not re.fullmatch(r"[A-Za-z0-9_.-]+", name) or name in {".", ".."} for name in names)):
@@ -130,15 +132,26 @@ def extract_verified_artifact(archive, expected_digest, destination, expected_fi
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--tag-type", required=True)
-    parser.add_argument("--tag-message", type=Path, required=True)
-    parser.add_argument("--run", type=Path, required=True)
-    parser.add_argument("--jobs", type=Path, required=True)
-    parser.add_argument("--artifacts", type=Path, required=True)
-    parser.add_argument("--repository", required=True)
-    parser.add_argument("--commit", required=True)
-    parser.add_argument("--out", type=Path, required=True)
+    commands = parser.add_subparsers(dest="action", required=True)
+    metadata = commands.add_parser("metadata")
+    metadata.add_argument("--tag-type", required=True)
+    metadata.add_argument("--tag-message", type=Path, required=True)
+    metadata.add_argument("--run", type=Path, required=True)
+    metadata.add_argument("--jobs", type=Path, required=True)
+    metadata.add_argument("--artifacts", type=Path, required=True)
+    metadata.add_argument("--repository", required=True)
+    metadata.add_argument("--commit", required=True)
+    metadata.add_argument("--out", type=Path, required=True)
+    extract = commands.add_parser("extract")
+    extract.add_argument("--archive", type=Path, required=True)
+    extract.add_argument("--digest", required=True)
+    extract.add_argument("--destination", type=Path, required=True)
+    extract.add_argument("--file", action="append", required=True)
     args = parser.parse_args()
+    if args.action == "extract":
+        result = extract_verified_artifact(args.archive, args.digest, args.destination, args.file)
+        print(f"Verified and extracted {len(result)} expected artifact files")
+        return
     run_id = parse_tag_annotation(args.tag_type, args.tag_message.read_text(encoding="utf-8"))
     def read(path):
         return json.loads(path.read_text(encoding="utf-8"))
