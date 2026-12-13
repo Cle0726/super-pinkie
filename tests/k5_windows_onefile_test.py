@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from unittest import mock
 import json
+import os
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools/k5-candidate-migration"))
@@ -36,6 +37,18 @@ class OneFileObserverTests(unittest.TestCase):
             with mock.patch.dict("os.environ", {"GITHUB_ACTIONS": "false", "RUNNER_TEMP": directory}):
                 with self.assertRaisesRegex(RuntimeError, "disposable Windows"):
                     probe.isolated_root(Path(directory) / "test")
+
+    def test_fixture_uses_same_guard_and_desktop_state_path(self):
+        # The real launcher defaults both sides to LOCALAPPDATA/SuperPinkie.
+        # An artificial PINKIE_STATE_ROOT pointing elsewhere produces a false
+        # missing-counter alert before the gateway can start.
+        from app import super_pinkie, windows_desktop
+        with tempfile.TemporaryDirectory() as directory:
+            profile = probe.prepare_profile(Path(directory))
+            self.assertNotIn("PINKIE_STATE_ROOT", profile.env)
+            with mock.patch.dict(os.environ, profile.env, clear=True):
+                self.assertEqual(super_pinkie.windows_state_root(), profile.state)
+                self.assertEqual(windows_desktop.state_root(), profile.state)
 
     def test_extracted_resources_must_match_commit_and_version_uniquely(self):
         commit = "a" * 40

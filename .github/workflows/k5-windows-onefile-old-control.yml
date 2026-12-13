@@ -1,4 +1,4 @@
-name: K5 one-file old release control (no release)
+name: K5 one-file old release normal-profile control (no release)
 on:
   push:
     branches: ['codex/k5-signed-migration']
@@ -30,7 +30,7 @@ jobs:
           $exe = Join-Path $dir 'super-pinkie-windows-2.5.54.exe'
           $sha = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
           if ($sha -ne 'a3485685a0413a7cc8bde9ab76e2853c8fa9c8bac36ca667b9019d4df2b4ca82') { throw 'Old release digest mismatch' }
-      - name: Observe the published old executable under the same isolated fixture
+      - name: Observe the published old executable under the same normal isolated state root
         shell: pwsh
         env:
           PYTHONUTF8: '1'
