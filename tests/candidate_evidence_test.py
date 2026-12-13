@@ -174,6 +174,11 @@ class MigrationEvidenceTests(unittest.TestCase):
             self.assertEqual(created.returncode, 0, created.stderr)
             verified = subprocess.run([*common[:2], "verify", *common[2:]], capture_output=True, text=True)
             self.assertEqual(verified.returncode, 0, verified.stderr)
+            extra = assets / "unreviewed.exe"
+            extra.write_bytes(b"must not be published")
+            verified = subprocess.run([*common[:2], "verify", *common[2:]], capture_output=True, text=True)
+            self.assertNotEqual(verified.returncode, 0)
+            extra.unlink()
             (assets / evidence.package_names("2.5.55")["macos"]).write_bytes(b"changed")
             verified = subprocess.run([*common[:2], "verify", *common[2:]], capture_output=True, text=True)
             self.assertNotEqual(verified.returncode, 0)

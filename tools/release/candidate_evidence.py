@@ -158,7 +158,11 @@ def main():
     parser.add_argument("--previous-version")
     parser.add_argument("--reports", type=Path)
     args = parser.parse_args()
-    paths = {kind: args.assets / name for kind, name in package_names(args.version).items()}
+    names = package_names(args.version)
+    if (args.assets.is_symlink() or not args.assets.is_dir()
+            or {p.name for p in args.assets.iterdir()} != set(names.values())):
+        raise ValueError("Asset directory must contain only the three exact package names")
+    paths = {kind: args.assets / name for kind, name in names.items()}
     if args.action == "create":
         if args.reports is None or args.previous_version is None or args.receipt.exists():
             raise ValueError("Create requires reports, previous version, and a new receipt path")
