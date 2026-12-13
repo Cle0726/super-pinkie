@@ -2,6 +2,7 @@
 import copy
 import hashlib
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -165,6 +166,21 @@ class ArtifactEnvelopeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "empty"):
             gate.extract_verified_artifact(self.archive, self.envelope_hash(), self.out, ["app.exe"])
         self.assertEqual((self.out / "existing").read_text(encoding="utf-8"), "keep")
+
+    def test_extract_command_rejects_a_different_envelope(self):
+        with ZipFile(self.archive, "w") as archive:
+            archive.writestr("app.exe", b"one-file-test")
+        command = [sys.executable, str(ROOT / "tools/release/verified_candidate.py"), "extract",
+                   "--archive", str(self.archive), "--digest", self.envelope_hash(),
+                   "--destination", str(self.out), "--file", "app.exe"]
+        passed = subprocess.run(command, capture_output=True, text=True)
+        self.assertEqual(passed.returncode, 0, passed.stderr)
+        self.assertEqual((self.out / "app.exe").read_bytes(), b"one-file-test")
+        (self.out / "app.exe").unlink()
+        self.archive.write_bytes(b"replaced after metadata validation")
+        failed = subprocess.run(command, capture_output=True, text=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual(list(self.out.iterdir()), [])
 
 
 if __name__ == "__main__":
