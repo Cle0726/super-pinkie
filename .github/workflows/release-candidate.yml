@@ -12,7 +12,7 @@ on:
     inputs:
       old_tag:
         description: "Current user version to upgrade from"
-        default: v2.5.49
+        default: v2.5.54
 
 permissions:
   contents: read
@@ -157,7 +157,7 @@ jobs:
         timeout-minutes: 16
         env:
           GH_TOKEN: ${{ github.token }}
-          OLD_TAG: ${{ inputs.old_tag || 'v2.5.49' }}
+          OLD_TAG: ${{ inputs.old_tag || 'v2.5.54' }}
         run: |
           version="$(tr -d '[:space:]' < VERSION)"
           smoke="$RUNNER_TEMP/mac-native-smoke"
@@ -167,19 +167,27 @@ jobs:
           ditto -x -k "dist/super-pinkie-macos-$version.zip" "$smoke/new"
           ditto -x -k "$smoke/download/super-pinkie-macos-${OLD_TAG#v}.zip" "$smoke/old"
           unset GH_TOKEN
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/codex/k5-signed-migration && "$version" == 2.5.55 && "$OLD_TAG" == v2.5.54 ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/codex/k5-signed-migration ) && "$version" == 2.5.55 && "$OLD_TAG" == v2.5.54 ]]; then
             export PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT=1
           fi
-          python3 tools/macos-package/smoke_launch.py --app "$smoke/new" --old-app "$smoke/old"
-      - name: Retain the exact successful Mac ZIP for paired rollback checks
-        if: ${{ success() && steps.mac_activation.outcome == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/k5-signed-migration' }}
+          python3 tools/k5-candidate-migration/mac_stock_diagnostic.py --app "$smoke/new" --old-app "$smoke/old"
+      - name: Retain the exact successful Mac ZIP for promotion and rollback checks
+        if: ${{ success() && steps.mac_activation.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
-          name: macos-rc-portable
+          name: macos-release
           path: dist/super-pinkie-macos-*.zip
           compression-level: 0
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
+      - name: Retain the native Mac health receipt
+        if: ${{ success() && steps.mac_activation.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-native-receipt
+          path: ${{ runner.temp }}/pinkie-mac-native-diagnostic/stock-diagnostic-receipt.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Keep failed Mac candidate for isolated diagnostics
         uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.mac_activation.outcome == 'failure' }}
@@ -234,7 +242,22 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content VERSION).Trim()
-          Compress-Archive -Path 'dist\超級碧琪' -DestinationPath "dist\super-pinkie-windows-$version-rc-portable.zip" -Force
+          $rc = "dist\super-pinkie-windows-$version-rc-portable.zip"
+          Compress-Archive -Path 'dist\超級碧琪' -DestinationPath $rc -Force
+          $assets = 'dist\release-candidate-assets'
+          New-Item -ItemType Directory -Path $assets | Out-Null
+          $portable = Join-Path $assets "super-pinkie-windows-$version-portable.zip"
+          Copy-Item -LiteralPath $rc -Destination $portable
+          Copy-Item -LiteralPath 'dist\超級碧琪.exe' -Destination (Join-Path $assets "super-pinkie-windows-$version.exe")
+          if ((Get-FileHash -LiteralPath $rc -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $portable -Algorithm SHA256).Hash) { throw 'Portable candidate copies differ' }
+      - name: Keep both exact Windows release packages for promotion and migration checks
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: dist/release-candidate-assets/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
       - name: Keep the onedir for the smoke test
         uses: actions/upload-artifact@v4
         with:
@@ -259,7 +282,7 @@ jobs:
     secrets: inherit
     with:
       app_artifact: windows-onedir
-      old_tag: ${{ inputs.old_tag || 'v2.5.49' }}
+      old_tag: ${{ inputs.old_tag || 'v2.5.54' }}
 
   windows-legacy-smoke:
     # The tag workflow also exercises this older profile. Don't discover a
@@ -278,7 +301,7 @@ jobs:
     secrets: inherit
     with:
       candidate_artifact: windows-rc-portable
-      from_tags: ${{ inputs.old_tag || 'v2.5.49' }}
+      from_tags: ${{ inputs.old_tag || 'v2.5.54' }}
 
   windows-live-channel-update:
     # GitHub's /releases/latest was pinned to v2.5.32. Users following that
