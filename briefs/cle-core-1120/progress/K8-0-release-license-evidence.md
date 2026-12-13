@@ -1,12 +1,12 @@
 # K8-0：T3 Code 官方发布包许可清单核验
 
-## 接力卡（最后更新：2026-12-13 15:45 PST，Codex-Win-t3a7 @ Windows）
+## 接力卡（最后更新：2026-12-13 15:48 PST，Codex-Win-t3a7 @ Windows）
 
 - 状态：进行中；只认领官方发布包许可信息的静态核验，不代表 K8-0 整体通过。
 - 分支和 PR：`codex/k8-0-t3-release-license`，[草稿 PR #952](https://github.com/Cle0726/super-pinkie/pull/952)。认领：[共用待办 #805](https://github.com/Cle0726/super-pinkie/issues/805#issuecomment-7682601860)。
 - 已完成：确认本批从 `super-pinkie/main@2f64b8a8fe5d1ab6d97a8a6067550728207f7488` 建立独立工作区；检查 39 个开放 PR 的文件清单及 #805 最新留言，#865 的 178 个文件另按 REST 分页核对。未发现该证据文件的其他认领；#870 正修改 `T3-MAP.md`，本批不碰该文件。`services/mode-architecture/engines.mjs:19,27-30` 当前选用 `v0.1.11` 的平台专属 CLI 资产，后续必须区分 CLI 包和桌面 App 包。
-- 正在做：两版 release 元数据、原始 `SHA256SUMS` 和 4 个 Win/Linux x64 CLI 包已下载并校验；两版 Windows ZIP 中的 `client/third-party-licenses.json` 已只读解析结构并记哈希，尚未逐项比对先前未核名单。Linux 包内容尚未读取。隔离配置失误详见下方，不能将通用 C4 判为通过。
-- 下一步：使用同一套隔离断言，只读比较两份 Windows 清单与 `T3-LICENSES.md` 的待核包名和版本；区分清单自报字段、许可证原文与实际再分发范围，不作法律裁定。Linux 包虽然已经校验字节，但暂不读取包内容。若文件不在所检查的资产中，不推断其存在或补写为通过。
+- 正在做：两版 release 元数据、原始 `SHA256SUMS` 和 4 个 Win/Linux x64 CLI 包已下载并校验；两版 Windows ZIP 内清单已与附录 A 展开的 156 项按名称和版本对照。Linux 包内容尚未读取。隔离配置失误详见下方，不能将通用 C4 判为通过。
+- 下一步：在相同的隔离断言下，只读检查重点 SDK 的包内许可证/README 是否存在及与清单声明的关系，继续区分元数据、许可证原文和实际分发范围，不作法律裁定。Linux 包虽然已经校验字节，但暂不读取包内容。若文件不在所检查的资产中，不推断其存在或补写为通过。
 - 没推送的东西：无（以本提交为准）。
 - 环境：工作区 `C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\super-pinkie`；计划使用同一任务目录下的独立临时目录 `C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\pinkie-k8-0-exec-t3a7`；不用测试端口；当前无本批后台进程。工作区附件工具当前不可用。
 - 正在跑的长操作：无。15:34:31 PST 开始的下载与校验脚本已于 15:36:56 PST 退出 0；日志 `pinkie-k8-0-exec-t3a7\cli-checks.log`。
@@ -44,6 +44,29 @@
 - 只读检查器 `inspect-win-manifest.py`：`df70942149b3654571acdafc600e258a18b5aeae68ef9d43608eb7dea2b176f6`；隔离断言包装器 `run-isolated-win-manifest.ps1`：`e9e545aaea34477e0ac41a6ecbd6af848d92446387216ebed3afbb49da86fbc4`。
 - 断言与输出日志 `isolation-0.1.11.log`：`3c1acfec6b0a2a84c3c7234e6f636208429825f7724db58985efa3c6b2fec1f3`；`isolation-0.1.13.log`：`8db732e757478d399a1ad9a3eed348f2afdf8e6dcde5819bafb6078f47a12851`。
 - 资产下载核验脚本 `verify-cli-assets.ps1`：`ef9dbe54636d7880aa76c883ecc96d12f9feca9d25d01b22e67c6e0e90fd8dae`；`cli-checks.log`：`541a714b87849808c17056145f835c0f8d6239847c6975223e498ff87161639a`。
+
+### 附录 A 的 156 项与 Windows 清单对照
+
+将 `T3-LICENSES.md` 附录 A 的 `{a,b}` 组展开，特殊 npm 别名 `micromark-extension-math@(npm:micromark-extension-llm-math@3.1.0)` 同时按别名和真实包名匹配，得到 156 个不重复待核规格。只以清单里的**精确名称 + 版本**作为命中；有多个版本时只要有一个精确版本就归为精确命中。
+
+| Windows x64 CLI 包内清单 | 名称和版本精确列出 | 同名但只有其他版本 | 名称未列 | 合计 |
+|---|---:|---:|---:|---:|
+| v0.1.11 | 79 | 5 | 72 | 156 |
+| v0.1.13 | 81 | 3 | 72 | 156 |
+
+“精确列出”只证明这份清单自报了该包名和版本；并不自动核实其原始许可证或可搬运性。“名称未列”只表示两份 Windows 清单中没有对应名称，不等于源码、其他平台或发布包中一定不存在；特别是源码快照 `1cb7c46e` 与官方 `v0.1.13` tag 并非同一提交。v0.1.13 中 3 个同名不同版本项分别是 `@effect/platform-node-shared`、`@effect/platform-node`、`effect`：附录为 `4.1.6`，清单列 `4.1.5`。
+
+下表是清单字段，不是法律结论；它们的 `noticeText` 字段均非空，但目前没有证明该字段等于所指文件原文，也没有据此认定分发权限。
+
+| 包 | v0.1.11 清单自报 | v0.1.13 清单自报 |
+|---|---|---|
+| `@anthropic-ai/claude-agent-sdk` | `0.3.321`，`SEE LICENSE IN README.md` | `0.3.321`，`SEE LICENSE IN README.md` |
+| `@cursor/sdk` | `1.3.1`，`SEE LICENSE IN LICENSE.md` | `1.5.0`，`SEE LICENSE IN LICENSE.md` |
+| `@muse-code/sdk` | `1.4.6`，`MIT` | `1.4.6`，`MIT` |
+| `@pierre/diffs` | `1.7.0-beta.4`，`apache-2.0` | `1.7.0-beta.4`，`apache-2.0` |
+| `@pierre/trees` | `1.0.0-beta.6`，`apache-2.0` | `1.0.0`，`apache-2.0` |
+
+完整逐项机器可读报告 `win-coverage.json` 的 SHA-256 为 `fe8a5dca0d691200c8558cc34955c9d2c0419069628f8f9628c260d7970a41b9`；复核脚本 `compare-win-coverage.py` 为 `933a984c50c08e17a2cdb729594e7dd5885bc566d1ce72e1b1a816a336644a7e`，隔离断言包装器 `run-isolated-coverage.ps1` 为 `3202c9ec7af6466feae9e619766defba92bbf7e4af6d6d8be76646b59b86c6e9`，断言日志 `isolation-coverage.log` 为 `c93455aa70349653fb6d1d1dd8019bdc149637b7fe77e045e277091e2f99b650`。均保存在本卡所记临时目录。
 
 ## 隔离配置失误：留存记录（未作为 C4 通过证据）
 
