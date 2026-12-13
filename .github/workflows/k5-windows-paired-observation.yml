@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        observation: [standard, settled]
+        observation: [unseeded, with-draft]
     env:
       K5_INDEX_OBSERVATION: ${{ matrix.observation }}
     runs-on: windows-latest
@@ -34,7 +34,7 @@ jobs:
       - name: Check product and prepare isolated probe
         shell: pwsh
         run: |
-          git diff --exit-code $env:OBSERVED_COMMIT HEAD -- app ui build-win.ps1
+          git diff --exit-code $env:OBSERVED_COMMIT HEAD -- app ui '*.ps1'
           if ($LASTEXITCODE) { throw 'Product changed since signing' }
           python -m pip install --disable-pip-version-check playwright psutil pywin32
       - uses: actions/download-artifact@v4
