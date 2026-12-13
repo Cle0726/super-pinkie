@@ -51,6 +51,29 @@ def ensure_empty_port():
         listener.bind(("127.0.0.1", PORT))
 
 
+def prepare_profile(root):
+    """Use the same LOCALAPPDATA-derived app state as a normal Windows start."""
+    root = Path(root)
+    home, local, roaming, temp = [root / name for name in ("home", "local", "roaming", "temp")]
+    for directory in (home, local, roaming, temp):
+        directory.mkdir(parents=True, exist_ok=False)
+    state = local / "SuperPinkie"
+    state.mkdir()
+    cfg = home / ".openclaw"
+    data = SimpleNamespace(cfg=cfg, config=cfg / "openclaw.json", state=state)
+    fixture.PORT = PORT
+    fixture.Probe.seed(data)
+    env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATH", "PATHEXT", "ProgramFiles")
+           if key in os.environ}
+    env.update(USERPROFILE=str(home), HOME=str(home), LOCALAPPDATA=str(local), APPDATA=str(roaming),
+               TEMP=str(temp), TMP=str(temp), OPENCLAW_STATE_DIR=str(cfg),
+               OPENCLAW_CONFIG_PATH=str(data.config), OPENCLAW_GATEWAY_PORT=str(PORT),
+               PINKIE_GATEWAY_URL=f"http://127.0.0.1:{PORT}/", PYTHONUTF8="1", NO_PROXY="*",
+               OPENCLAW_NO_AUTO_UPDATE="1", OPENCLAW_SKIP_CHANNELS="1",
+               OPENCLAW_DISABLE_BONJOUR="1", PINKIE_MANAGED_GATEWAY="1")
+    return SimpleNamespace(home=home, local=local, temp=temp, state=state, cfg=cfg, data=data, env=env)
+
+
 def ready():
     try:
         with HTTP.open(f"http://127.0.0.1:{PORT}/readyz", timeout=2) as response:
@@ -95,7 +118,8 @@ def diagnostic_snapshot(root, temp, process, started):
             snapshot["extractions"].append({key: info.get(key) for key in ("version", "commit", "guard", "core")})
         except (OSError, ValueError):
             snapshot["extractions"].append({"invalid_build_info": True})
-    guard_dir = Path(root) / "state/guard"
+    state = Path(root) / "local/SuperPinkie"
+    guard_dir = state / "guard"
     counter = guard_dir / "counter.json"
     status = guard_dir / "status.json"
     guard_receipt = Path(root) / "home/.openclaw/guard-receipt.json"
@@ -108,9 +132,9 @@ def diagnostic_snapshot(root, temp, process, started):
             from app.windows_update_guard import guard_bundle_identity, has_guard_receipt, verify_guard_counter
             resources = extracted[0].parent
             identity = guard_bundle_identity(resources)
-            snapshot["guard"]["python_counter_valid"] = verify_guard_counter(resources, Path(root) / "state")
+            snapshot["guard"]["python_counter_valid"] = verify_guard_counter(resources, state)
             snapshot["guard"]["python_receipt_matches"] = has_guard_receipt(
-                Path(root) / "state", Path(root) / "home/.openclaw",
+                state, Path(root) / "home/.openclaw",
                 identity["version"], identity["commit"], identity["manifestSha"])
         except Exception as error:
             snapshot["guard"]["inspection_error"] = type(error).__name__
@@ -211,21 +235,8 @@ def main():
         raise RuntimeError("Input executable checksum mismatch")
     root = isolated_root(args.root)
     ensure_empty_port()
-    home, local, roaming, temp, state = [root / name for name in ("home", "local", "roaming", "temp", "state")]
-    for directory in (home, local, roaming, temp, state):
-        directory.mkdir()
-    cfg = home / ".openclaw"
-    data = SimpleNamespace(cfg=cfg, config=cfg / "openclaw.json", state=state)
-    fixture.PORT = PORT
-    fixture.Probe.seed(data)
-    env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATH", "PATHEXT", "ProgramFiles")
-           if key in os.environ}
-    env.update(USERPROFILE=str(home), HOME=str(home), LOCALAPPDATA=str(local), APPDATA=str(roaming),
-               TEMP=str(temp), TMP=str(temp), PINKIE_STATE_ROOT=str(state), OPENCLAW_STATE_DIR=str(cfg),
-               OPENCLAW_CONFIG_PATH=str(data.config), OPENCLAW_GATEWAY_PORT=str(PORT),
-               PINKIE_GATEWAY_URL=f"http://127.0.0.1:{PORT}/", PYTHONUTF8="1", NO_PROXY="*",
-               OPENCLAW_NO_AUTO_UPDATE="1", OPENCLAW_SKIP_CHANNELS="1",
-               OPENCLAW_DISABLE_BONJOUR="1", PINKIE_MANAGED_GATEWAY="1")
+    profile = prepare_profile(root)
+    home, temp, state, data, env = profile.home, profile.temp, profile.state, profile.data, profile.env
     report = {"status": "running", "candidate_sha256": args.sha256, "commit": args.commit,
               "version": args.version, "scope": "startup-and-readouts-only",
               "startup_timeout_seconds": limit, "expected_core": args.expected_core}
