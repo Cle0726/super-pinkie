@@ -54,6 +54,63 @@ def ready():
         return False
 
 
+def summarize_log(path, root):
+    """Only log presence and coarse markers; never copy credentials or contents."""
+    path = Path(path)
+    if not path.is_file() or path.is_symlink():
+        return None
+    markers = ("error", "failed", "failure", "traceback", "exception", "timeout", "permission",
+               "denied", "signature", "tamper", "guard", "gateway", "ready", "listening", "enoent")
+    size = path.stat().st_size
+    with path.open("rb") as stream:
+        stream.seek(max(0, size - 2_000_000))
+        tail = stream.read().decode("utf-8", errors="replace").lower()
+    return {"path": str(path.relative_to(root)), "bytes": size,
+            "markers": [marker for marker in markers if marker in tail]}
+
+
+def diagnostic_snapshot(root, temp, process, started):
+    """Keep bounded observations from the synthetic fixture, not raw logs."""
+    snapshot = {"elapsed_seconds": round(time.monotonic() - started, 1),
+                "launcher_exitcode": process.poll() if process else None,
+                "gateway_ready": ready(), "gateway_listening": False,
+                "extractions": [], "extraction_dir_count": len(list(Path(temp).glob("_MEI*"))),
+                "children": [], "logs": []}
+    with socket.socket() as connection:
+        connection.settimeout(1)
+        snapshot["gateway_listening"] = connection.connect_ex(("127.0.0.1", PORT)) == 0
+    for info_file in Path(temp).glob("_MEI*/build-info.json"):
+        try:
+            info = json.loads(info_file.read_text(encoding="utf-8-sig"))
+            snapshot["extractions"].append({key: info.get(key) for key in ("version", "commit", "guard", "core")})
+        except (OSError, ValueError):
+            snapshot["extractions"].append({"invalid_build_info": True})
+    if process:
+        try:
+            import psutil
+            snapshot["children"] = [{"name": child.name(), "status": child.status()}
+                                    for child in psutil.Process(process.pid).children(recursive=True)]
+        except Exception as error:
+            snapshot["children_error"] = type(error).__name__
+    paths = [Path(root) / "process-output.log"]
+    for directory in (Path(root) / "state/logs", Path(root) / "local/SuperPinkie/logs",
+                      Path(root) / "home/.openclaw/logs"):
+        if directory.is_dir():
+            paths.extend(directory.glob("*.log"))
+    for path in paths[:30]:
+        item = summarize_log(path, root)
+        if item:
+            snapshot["logs"].append(item)
+    try:
+        from PIL import ImageGrab
+        ImageGrab.grab(all_screens=True).save(Path(root) / "failure-desktop.png")
+        snapshot["failure_desktop_captured"] = True
+    except Exception as error:
+        snapshot["failure_desktop_captured"] = False
+        snapshot["failure_desktop_error"] = type(error).__name__
+    return snapshot
+
+
 def find_resources(temp, expected_commit, expected_version):
     """Find the running PyInstaller extraction without following an outside link."""
     temp = Path(temp).resolve(strict=True)
@@ -127,8 +184,11 @@ def main():
               "version": args.version, "scope": "startup-and-readouts-only"}
     receipt = root / "onefile-preflight.json"
     process = None
+    output = None
+    started = time.monotonic()
     try:
-        process = subprocess.Popen([str(candidate)], cwd=str(root), env=env)
+        output = (root / "process-output.log").open("wb")
+        process = subprocess.Popen([str(candidate)], cwd=str(root), env=env, stdout=output, stderr=output)
         deadline = time.monotonic() + 600
         while time.monotonic() < deadline and process.poll() is None and not ready():
             time.sleep(2)
@@ -168,11 +228,14 @@ def main():
     except Exception as error:
         report["status"] = "failed"
         report["error"] = f"{type(error).__name__}: {error}"
+        report["diagnostics"] = diagnostic_snapshot(root, temp, process, started)
         raise
     finally:
         receipt.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         if process is not None and process.poll() is None:
             subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, check=False)
+        if output is not None:
+            output.close()
     print(json.dumps(report, ensure_ascii=False), flush=True)
 
 
