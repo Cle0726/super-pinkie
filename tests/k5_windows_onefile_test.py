@@ -91,7 +91,17 @@ class OneFileObserverTests(unittest.TestCase):
         self.assertTrue(all(result.values()))
         self.assertTrue(all("--url" not in args for args in calls))
         self.assertTrue(all("--token" not in args for args in calls))
+        calls.clear()
+        native_calls = []
+        def webview(method, params):
+            native_calls.append((method, params))
+            return {"result": samples[method]}
+        self.assertEqual(probe.synthetic_readouts(cli, webview_rpc=webview), result)
+        self.assertEqual(calls, [["skills", "list", "--json"]])
+        self.assertEqual(len(native_calls), 6)
+        self.assertIn(("chat.history", {"sessionKey": probe.fixture.KEY}), native_calls)
         samples["chat.history"] = "empty"
+        self.assertFalse(probe.synthetic_readouts(cli, webview_rpc=webview)["chat.history"])
         result = probe.synthetic_readouts(cli)
         self.assertFalse(result["chat.history"])
         self.assertTrue(all(value for key, value in result.items() if key != "chat.history"))
@@ -110,10 +120,12 @@ class OneFileObserverTests(unittest.TestCase):
             self.assertNotIn("private-fixture-secret", json.dumps(summary))
 
     def test_cli_diagnostic_classifies_without_copying_token(self):
-        result = SimpleNamespace(stdout="", stderr="unauthorized token private-fixture-secret", returncode=1)
+        result = SimpleNamespace(stdout="", stderr="unauthorized token private-fixture-secret device identity required 1008", returncode=1)
         summary = probe.summarize_cli_failure(["gateway", "call", "sessions.list"], result)
         self.assertEqual(summary["method"], "sessions.list")
         self.assertIn("unauthorized", summary["markers"])
+        self.assertIn("identity required", summary["markers"])
+        self.assertIn("1008", summary["markers"])
         self.assertNotIn("private-fixture-secret", json.dumps(summary))
 
 

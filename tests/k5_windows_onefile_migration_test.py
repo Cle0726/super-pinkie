@@ -1,0 +1,79 @@
+"""Safety and state checks for the disposable real one-file replacer probe."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools/k5-candidate-migration"))
+import windows_onefile_migration as probe  # noqa: E402
+
+
+class OneFileMigrationTests(unittest.TestCase):
+    def test_rejects_non_actions_even_when_a_path_looks_isolated(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with mock.patch.dict("os.environ", {"GITHUB_ACTIONS": "false", "RUNNER_TEMP": directory}):
+                with self.assertRaisesRegex(RuntimeError, "disposable"):
+                    probe.controlled_roots(Path(directory) / "case", Path(directory) / "case/app.exe")
+
+    def test_process_selection_is_exact_not_a_name_wide_kill(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target, other = root / "case/app.exe", root / "other/app.exe"
+            target.parent.mkdir()
+            other.parent.mkdir()
+            target.write_bytes(b"a")
+            other.write_bytes(b"b")
+            fake = SimpleNamespace(
+                Error=RuntimeError,
+                process_iter=lambda fields: [
+                    SimpleNamespace(pid=1, info={"pid": 1, "exe": str(target)}),
+                    SimpleNamespace(pid=2, info={"pid": 2, "exe": str(other)}),
+                    SimpleNamespace(pid=3, info={"pid": 3, "exe": None}),
+                ],
+            )
+            with mock.patch.dict(sys.modules, {"psutil": fake}):
+                self.assertEqual(probe.find_target_processes(target), [1])
+
+    def test_wait_requires_process_gateway_and_exact_exe_hash(self):
+        with tempfile.TemporaryDirectory() as directory:
+            exe = Path(directory) / "app.exe"
+            exe.write_bytes(b"fixture")
+            with mock.patch.object(probe, "find_target_processes", return_value=[111]), \
+                 mock.patch.object(probe.native, "ready", side_effect=[False, True]), \
+                 mock.patch.object(probe.native, "digest", return_value="expected") as digest, \
+                 mock.patch.object(probe.time, "sleep"):
+                probe.wait_ready(exe, "expected", timeout=10)
+            self.assertEqual(digest.call_count, 1)
+
+    def test_controller_selects_actual_onefile_replacer_and_waits_for_release(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "desktop.py"
+            source.write_text(
+                "class WindowsUpdater:\n"
+                " def __init__(self, resources, executable=None): self.portable=False\n"
+                " def launch_replacer(self):\n"
+                "  assert self.prepared['sha256']=='abc' and self.prepared['version']=='2.5.55'\n"
+                "  return {'started': True}\n", encoding="utf-8")
+            release = root / "release"
+            release.write_text("go", encoding="utf-8")
+            result = root / "result.json"
+            args = [str(source), str(root), str(root / "app.exe"), str(root / "new.exe"),
+                    "abc", "2.5.55", str(result), str(release)]
+            run = subprocess.run([sys.executable, "-c", probe.CALLER, *args], capture_output=True, text=True, timeout=10)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertIn('"started": true', result.read_text(encoding="utf-8"))
+            source.write_text(source.read_text(encoding="utf-8").replace("self.portable=False", "self.portable=True"),
+                              encoding="utf-8")
+            result.unlink()
+            run = subprocess.run([sys.executable, "-c", probe.CALLER, *args], capture_output=True, text=True, timeout=10)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertFalse(result.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,4 +1,4 @@
-name: K5 exact one-file profile-auth read diagnosis (no release)
+name: K5 one-file client device reason (no release)
 on:
   push:
     branches: ['codex/k5-signed-migration']

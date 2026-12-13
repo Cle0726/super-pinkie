@@ -1,4 +1,4 @@
-name: K5 one-file old release profile-auth control (no release)
+name: K5 one-file old device reason (no release)
 on:
   push:
     branches: ['codex/k5-signed-migration']
