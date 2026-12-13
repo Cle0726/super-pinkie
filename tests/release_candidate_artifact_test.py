@@ -14,6 +14,9 @@ class CandidateArtifactTests(unittest.TestCase):
         self.assertIn("Get-FileHash -LiteralPath $portable", WORKFLOW)
         self.assertIn('"super-pinkie-windows-$version.exe"', WORKFLOW)
         self.assertIn("name: windows-release", WORKFLOW)
+        self.assertIn("The portable ZIP changed after migration", WORKFLOW)
+        self.assertIn("windows_startup_probe.py --install", WORKFLOW)
+        self.assertIn("name: windows-startup-receipt", WORKFLOW)
         self.assertIn("candidate_artifact: windows-rc-portable", WORKFLOW)
 
     def test_mac_original_and_healthy_native_receipt_are_retained(self):

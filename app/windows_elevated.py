@@ -101,6 +101,86 @@ def hidden_process_kwargs(hide_window=True):
     return {**flags, "startupinfo": startup}
 
 
+def startup_monitor():
+    """Remember which display the user launched from, before slow setup.
+
+    Keep an HMONITOR, not a coordinate: WinForms sets DPI awareness later.
+    Query the work area on the UI thread immediately before the first show.
+    """
+    if os.name != "nt":
+        return None
+    import ctypes
+    from ctypes import wintypes
+    try:
+        user = ctypes.WinDLL("user32", use_last_error=True)
+        user.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+        user.GetCursorPos.restype = wintypes.BOOL
+        user.MonitorFromPoint.argtypes = [wintypes.POINT, wintypes.DWORD]
+        user.MonitorFromPoint.restype = ctypes.c_void_p
+        point = wintypes.POINT()
+        if user.GetCursorPos(ctypes.byref(point)):
+            return user.MonitorFromPoint(point, 2)  # MONITOR_DEFAULTTONEAREST
+    except (AttributeError, OSError):
+        pass
+    return None
+
+
+def startup_work_area(monitor):
+    """Return (left, top, width, height) in the native form's coordinate space."""
+    if monitor:
+        import ctypes
+        from ctypes import wintypes
+
+        class Info(ctypes.Structure):
+            _fields_ = [("size", wintypes.DWORD), ("screen", wintypes.RECT),
+                        ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+
+        info = Info()
+        info.size = ctypes.sizeof(info)
+        query = ctypes.WinDLL("user32", use_last_error=True).GetMonitorInfoW
+        query.argtypes = [ctypes.c_void_p, ctypes.POINTER(Info)]
+        query.restype = wintypes.BOOL
+        if query(monitor, ctypes.byref(info)):
+            rect = info.work
+            return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
+    # The original display might have been disconnected during startup.
+    from System.Windows.Forms import Cursor, Screen
+    area = Screen.FromPoint(Cursor.Position).WorkingArea
+    return area.Left, area.Top, area.Width, area.Height
+
+
+def startup_bounds(work, width, height):
+    """Center the actual scaled window, excluding taskbars and preserving negative origins."""
+    left, top, available_width, available_height = work
+    if min(available_width, available_height, width, height) <= 0:
+        raise ValueError("Empty startup window or monitor")
+    width, height = min(width, available_width), min(height, available_height)
+    return (left + (available_width - width) // 2, top + (available_height - height) // 2,
+            width, height)
+
+
+def place_startup_window(window, monitor):
+    """WinForms before_show only; never recenter on page load, restore or DPI events."""
+    if os.name != "nt" or getattr(window, "_pinkie_startup_placed", False):
+        return
+    from System.Drawing import Size
+    from System.Windows.Forms import FormStartPosition, FormWindowState
+
+    native = window.native
+    if native.WindowState != FormWindowState.Normal:
+        return
+    area = startup_work_area(monitor)
+    # pywebview has already scaled both Size and MinimumSize. Passing the
+    # virtual-desktop origin as create_window(x,y) would scale it a second time.
+    bounds = startup_bounds(area, native.Width, native.Height)
+    minimum = native.MinimumSize
+    if minimum.Width > area[2] or minimum.Height > area[3]:
+        native.MinimumSize = Size(min(minimum.Width, area[2]), min(minimum.Height, area[3]))
+    native.StartPosition = FormStartPosition.Manual
+    native.SetBounds(*bounds)
+    window._pinkie_startup_placed = True
+
+
 def native_corner_geometry(width, height, dpi, maximized=False):
     if maximized or width <= 0 or height <= 0:
         return None

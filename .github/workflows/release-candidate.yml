@@ -35,7 +35,7 @@ jobs:
         run: python3 tools/release/release_notes.py check "v$(tr -d '[:space:]' < VERSION)"
 
   macos-release-package:
-    # Use the same runner, runtime inputs and release build as release.yml.
+    # Build the signed package here once. The tag workflow must reuse these bytes.
     # Verify packaging without a tag; do not upload a public release asset.
     runs-on: macos-15
     timeout-minutes: 60
@@ -164,6 +164,8 @@ jobs:
           mkdir -p "$smoke/new" "$smoke/old" "$smoke/download"
           gh release download "$OLD_TAG" --repo "$GITHUB_REPOSITORY" \
             --pattern 'super-pinkie-macos-*.zip' --dir "$smoke/download"
+          export PINKIE_NATIVE_CANDIDATE_SHA="$(shasum -a 256 "dist/super-pinkie-macos-$version.zip" | awk '{print $1}')"
+          [[ "$PINKIE_NATIVE_CANDIDATE_SHA" =~ ^[0-9a-f]{64}$ ]] || exit 1
           ditto -x -k "dist/super-pinkie-macos-$version.zip" "$smoke/new"
           ditto -x -k "$smoke/download/super-pinkie-macos-${OLD_TAG#v}.zip" "$smoke/old"
           unset GH_TOKEN
@@ -371,6 +373,25 @@ jobs:
         with:
           name: windows-portable-migration-receipt
           path: ${{ runner.temp }}/pinkie-k5-migration/case/evidence/w3/report.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Exercise native placement and drag on this exact portable ZIP
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check playwright psutil pywin32
+          if ($LASTEXITCODE) { throw 'Native startup dependencies failed' }
+          $zip = Join-Path $env:RUNNER_TEMP 'pinkie-k5-migration/case/artifacts/original/candidate-portable.zip'
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:PINKIE_EXPECTED_CANDIDATE_SHA) { throw 'The portable ZIP changed after migration' }
+          $install = Join-Path $env:RUNNER_TEMP 'signed-startup'
+          Expand-Archive -LiteralPath $zip -DestinationPath $install
+          python -u tools/k5-candidate-migration/windows_startup_probe.py --install (Join-Path $install '超級碧琪') --root (Join-Path $env:RUNNER_TEMP 'startup-profile') --commit $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Native startup position, drag or handoff failed' }
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && !cancelled() }}
+        with:
+          name: windows-startup-receipt
+          path: ${{ runner.temp }}/startup-profile/startup.json
           if-no-files-found: error
           retention-days: 14
 
