@@ -8,8 +8,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "tools/release"))
-import candidate_evidence as evidence  # noqa: E402
+from tools.release import candidate_evidence as evidence
 
 
 class MigrationEvidenceTests(unittest.TestCase):
