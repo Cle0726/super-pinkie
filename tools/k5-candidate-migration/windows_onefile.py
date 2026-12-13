@@ -66,13 +66,17 @@ def summarize_log(path, root):
     if not path.is_file() or path.is_symlink():
         return None
     markers = ("error", "failed", "failure", "traceback", "exception", "timeout", "permission",
-               "denied", "signature", "tamper", "guard", "gateway", "ready", "listening", "enoent")
+               "denied", "signature", "tamper", "guard", "alert", "counter", "module",
+               "gateway", "ready", "listening", "enoent")
     size = path.stat().st_size
     with path.open("rb") as stream:
         stream.seek(max(0, size - 2_000_000))
-        tail = stream.read().decode("utf-8", errors="replace").lower()
+        original = stream.read().decode("utf-8", errors="replace")
+        tail = original.lower()
     return {"path": str(path.relative_to(root)), "bytes": size,
-            "markers": [marker for marker in markers if marker in tail]}
+            "markers": [marker for marker in markers if marker in tail],
+            "exception_types": sorted(set(re.findall(r"\b([A-Za-z_][A-Za-z0-9_.]*(?:Error|Exception)):", original)))[:20],
+            "missing_modules": sorted(set(re.findall(r"No module named ['\"]([A-Za-z0-9_.]+)['\"]", original)))[:20]}
 
 
 def diagnostic_snapshot(root, temp, process, started):
@@ -91,6 +95,25 @@ def diagnostic_snapshot(root, temp, process, started):
             snapshot["extractions"].append({key: info.get(key) for key in ("version", "commit", "guard", "core")})
         except (OSError, ValueError):
             snapshot["extractions"].append({"invalid_build_info": True})
+    guard_dir = Path(root) / "state/guard"
+    counter = guard_dir / "counter.json"
+    status = guard_dir / "status.json"
+    guard_receipt = Path(root) / "home/.openclaw/guard-receipt.json"
+    snapshot["guard"] = {"counter_present": counter.is_file(), "status_present": status.is_file(),
+                         "receipt_present": guard_receipt.is_file()}
+    extracted = list(Path(temp).glob("_MEI*/build-info.json"))
+    if len(extracted) == 1:
+        try:
+            sys.path.insert(0, str(REPO))
+            from app.windows_update_guard import guard_bundle_identity, has_guard_receipt, verify_guard_counter
+            resources = extracted[0].parent
+            identity = guard_bundle_identity(resources)
+            snapshot["guard"]["python_counter_valid"] = verify_guard_counter(resources, Path(root) / "state")
+            snapshot["guard"]["python_receipt_matches"] = has_guard_receipt(
+                Path(root) / "state", Path(root) / "home/.openclaw",
+                identity["version"], identity["commit"], identity["manifestSha"])
+        except Exception as error:
+            snapshot["guard"]["inspection_error"] = type(error).__name__
     if process:
         try:
             import psutil
@@ -136,6 +159,20 @@ def find_resources(temp, expected_commit, expected_version):
     return matches[0]
 
 
+def validate_package_identity(info, expected_core):
+    if not isinstance(info, dict) or info.get("guard") is not True or info.get("channel") != "release":
+        raise RuntimeError("One-file package is not signed for the release channel")
+    if expected_core == "cle":
+        if not (info.get("core") == "cle" and info.get("coreVersion") == "2027.1.1"
+                and info.get("coreSha256") == fixture.CORE):
+            raise RuntimeError("One-file package has an unexpected C.le. core")
+    elif expected_core == "upstream":
+        if "core" in info:
+            raise RuntimeError("Old control package is not the expected upstream-core release")
+    else:
+        raise ValueError("Unknown core target")
+
+
 def synthetic_readouts(run_cli):
     """Compare every requested readout, not just process exit or port readiness."""
     calls = [
@@ -164,6 +201,7 @@ def main():
     parser.add_argument("--version", required=True)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--startup-timeout", type=int, default=600)
+    parser.add_argument("--expected-core", choices=("cle", "upstream"), default="cle")
     args = parser.parse_args()
     limit = startup_timeout(args.startup_timeout)
     if not re.fullmatch(r"[0-9a-f]{64}", args.sha256) or not re.fullmatch(r"[0-9a-f]{40}", args.commit):
@@ -190,7 +228,7 @@ def main():
                OPENCLAW_DISABLE_BONJOUR="1", PINKIE_MANAGED_GATEWAY="1")
     report = {"status": "running", "candidate_sha256": args.sha256, "commit": args.commit,
               "version": args.version, "scope": "startup-and-readouts-only",
-              "startup_timeout_seconds": limit}
+              "startup_timeout_seconds": limit, "expected_core": args.expected_core}
     receipt = root / "onefile-preflight.json"
     process = None
     output = None
@@ -204,10 +242,7 @@ def main():
         if process.poll() is not None or not ready():
             raise RuntimeError("One-file launcher did not remain alive with a ready gateway")
         resources, info = find_resources(temp, args.commit, args.version)
-        if not (info.get("guard") is True and info.get("channel") == "release"
-                and info.get("core") == "cle" and info.get("coreVersion") == "2027.1.1"
-                and info.get("coreSha256") == fixture.CORE):
-            raise RuntimeError("One-file package identity does not match the signed release candidate")
+        validate_package_identity(info, args.expected_core)
         node = resources / "runtime/bin/node.exe"
         entry = resources / "runtime/node_modules/openclaw/openclaw.mjs"
         if not node.is_file() or not entry.is_file():
