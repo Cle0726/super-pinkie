@@ -123,7 +123,11 @@ class MigrationEvidenceTests(unittest.TestCase):
         startup["handoff"] = startup["before"]
         with self.assertRaisesRegex(ValueError, "handoff"):
             self.validate()
-        startup["handoff"] = startup["after"]
+        actual = startup["after"]
+        startup["handoff"] = startup["after"] = [321, 120, 1600, 920]
+        with self.assertRaisesRegex(ValueError, "handoff"):
+            self.validate()
+        startup["handoff"] = startup["after"] = actual
         startup["candidate_sha256"] = "f" * 64
         with self.assertRaisesRegex(ValueError, "portable ZIP"):
             self.validate()

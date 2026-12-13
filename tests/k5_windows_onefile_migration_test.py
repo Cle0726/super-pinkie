@@ -1,5 +1,6 @@
 """Safety and state checks for the disposable real one-file replacer probe."""
 from pathlib import Path
+import json
 import subprocess
 import sys
 import tempfile
@@ -41,6 +42,41 @@ class OneFileMigrationTests(unittest.TestCase):
         self.assertIsNotNone(port)
         self.assertEqual(endpoint, f"http://127.0.0.1:{port}")
         self.assertEqual(env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"], f"--remote-debugging-port={port}")
+
+    def test_movie_wait_dispatches_navigation_events_after_blank_webview(self):
+        import windows_startup_probe as startup
+        page = SimpleNamespace(url="about:blank", evaluate=mock.Mock(side_effect=["blank", "loading", "movie"]))
+        context = SimpleNamespace(pages=[page])
+        browser = SimpleNamespace(contexts=[context], is_connected=lambda: True)
+        playwright = SimpleNamespace(chromium=SimpleNamespace(connect_over_cdp=lambda *a, **kw: browser))
+        process = SimpleNamespace(poll=mock.Mock(side_effect=[None, None, None, 1, 1]))
+        result = {}
+        with mock.patch.object(startup.time, "sleep"):
+            self.assertIs(startup.find_movie(playwright, "isolated", process, result), page)
+        self.assertEqual(result["pages"], ["blank", "loading", "movie"])
+
+    def test_index_snapshot_separates_reformatting_new_sessions_and_changed_history(self):
+        with tempfile.TemporaryDirectory() as folder:
+            profile = SimpleNamespace(cfg=Path(folder))
+            path = profile.cfg / "agents/main/sessions/sessions.json"
+            path.parent.mkdir(parents=True)
+            record = {probe.fixture.KEY: {"sessionId": "private-id", "updatedAt": 10}}
+            report = {}
+            def sample(label, **kwargs):
+                path.write_text(json.dumps(record, **kwargs), encoding="utf-8")
+                probe.index_snapshot(profile, report, label)
+                return report["index"][label]
+            seed = sample("seed")
+            changed = sample("format", indent=2)
+            self.assertTrue(changed["same_contents"])
+            self.assertNotEqual(changed["sha256"], seed["sha256"])
+            record["agent:main:main"] = {"sessionId": "private-new-id"}
+            added = sample("more")
+            self.assertTrue(added["default"] and added["fixture_unchanged"])
+            self.assertFalse(added["same_contents"])
+            record[probe.fixture.KEY]["updatedAt"] = 20
+            self.assertEqual(sample("changed")["fixture_fields_changed"], ["updatedAt"])
+            self.assertNotIn("private", json.dumps(report))
 
     def test_short_readiness_failure_cannot_be_hidden_by_later_recovery(self):
         report = {}

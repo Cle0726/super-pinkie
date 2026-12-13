@@ -102,7 +102,9 @@ def validate_startup(report, digest, commit):
     if (not (left <= x < end_x <= right and top <= y < end_y <= bottom)
             or abs(x + end_x - left - right) > 2 or abs(y + end_y - top - bottom) > 2):
         raise ValueError("Windows startup window is not centered in its work area")
-    if report["after"] != report["handoff"] or report["before"] == report["after"]:
+    expected = [x + 48, y + 28, end_x + 48, end_y + 28]
+    if (report["after"] != report["handoff"]
+            or any(abs(actual - target) > 3 for actual, target in zip(report["after"], expected))):
         raise ValueError("Windows startup window did not retain the drag at handoff")
 
 

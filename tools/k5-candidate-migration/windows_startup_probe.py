@@ -146,10 +146,6 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--commit", required=True)
     args = parser.parse_args()
-    run(args, os.environ["GITHUB_SHA"])
-
-
-def run(args, expected_commit):
     root = native.isolated_root(args.root)
     install = args.install.resolve(strict=True)
     runner = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
@@ -158,7 +154,7 @@ def run(args, expected_commit):
         raise ValueError("Expected a dedicated disposable extraction")
     info = json.loads((install / "_internal/build-info.json").read_text(encoding="utf-8-sig"))
     native.validate_package_identity(info, "cle")
-    if info.get("commit") != args.commit or args.commit != expected_commit:
+    if info.get("commit") != args.commit or args.commit != os.environ["GITHUB_SHA"]:
         raise ValueError("Startup test must use this run's signed portable package")
     native.ensure_empty_port()
     profile = native.prepare_profile(root / "profile")

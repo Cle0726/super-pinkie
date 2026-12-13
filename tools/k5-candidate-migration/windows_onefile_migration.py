@@ -179,8 +179,10 @@ def index_snapshot(profile, report, stage):
 def read_phase(profile, target, temp, label, commit, version, expected_sha, core, report):
     print(f"Checking {label} EXE, native UI and data", flush=True)
     state = report.setdefault("native", {}).setdefault(label, {})
-    state["input_matches"] = native.digest(target) == expected_sha
+    # Sample readiness directly at the phase boundary, not at an arbitrary
+    # time set by hashing a large executable on this runner's filesystem.
     state["initial_health"] = native.health_sample()
+    state["input_matches"] = native.digest(target) == expected_sha
     state["process_alive"] = bool(find_target_processes(target))
     if not state["input_matches"] or not state["initial_health"]["ready"] or not state["process_alive"]:
         # These are observations only. A later recovery cannot turn a
@@ -218,6 +220,12 @@ def read_phase(profile, target, temp, label, commit, version, expected_sha, core
             or native.digest(target) != expected_sha or not find_target_processes(target)):
         raise RuntimeError(f"{label}: a synthetic data read or final health check failed")
     index_snapshot(profile, report, label + "-read")
+    if os.environ.get("K5_INDEX_OBSERVATION") == "settled":
+        for seconds in range(15, 91, 15):
+            time.sleep(15)
+            index_snapshot(profile, report, f"{label}-plus-{seconds}")
+        if not native.ready() or not find_target_processes(target):
+            raise RuntimeError(f"{label}: additional observation lost the application")
     hashes = {str(path.relative_to(profile.home.parent)): native.digest(path) for path in profile.data.files}
     report[label] = {"commit": commit, "version": version, "core": info.get("core"),
                      "hashes": hashes, "readouts": readouts}
