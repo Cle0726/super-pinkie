@@ -114,6 +114,32 @@ def configure_webview(env):
     return env["PINKIE_SMOKE_WEBVIEW_CDP"]
 
 
+# A mounted sidebar alone is not proof that a freshly replaced WebView
+# has completed its gateway handshake. Match the desktop's connection badge
+# and wait for any initial home-composer navigation to settle before reading.
+NATIVE_UI_READY = """() => {
+    const shell = document.querySelector('openclaw-app-shell');
+    const snapshot = shell?.context?.gateway?.snapshot;
+    const connected = shell?.gatewayConnected === true || shell?.state?.gatewayConnected === true
+        || snapshot?.connected === true || snapshot?.phase === 'connected'
+        || !!document.querySelector('.sidebar-connection-status--online');
+    const home = window.__laolaoStartupHome?.status?.();
+    return connected && typeof window.__laolaoSidebar?.gwRequest === 'function'
+        && !!document.querySelector('.laolao-mode-switcher') && !document.getElementById('laolao-splash')
+        && !(home?.active && home?.draft?.state === 'pending');
+}"""
+
+
+def rpc_error_category(error):
+    """Never put raw protocol replies or WebView URLs in an uploaded receipt."""
+    message = str(error).lower()
+    for label in ("gateway socket unavailable", "gateway timeout", "execution context was destroyed",
+                  "has been closed", "history is rebuilding", "projection is rebuilding"):
+        if label in message:
+            return label
+    return "other"
+
+
 def native_readouts(endpoint, cli, state):
     """Use the packaged desktop's own authenticated gateway connection; no external browser."""
     from playwright.sync_api import sync_playwright
@@ -129,8 +155,10 @@ def native_readouts(endpoint, cli, state):
                 if not browser or not browser.is_connected():
                     browser = playwright.chromium.connect_over_cdp(endpoint, timeout=5000)
                 state["cdp_connected"] = True
+                # Live evaluation also dispatches pending WebView navigation events.
                 page = next((p for ctx in browser.contexts for p in ctx.pages
-                             if p.url.startswith(f"http://127.0.0.1:{native.PORT}/")), None)
+                             if p.evaluate("origin => location.origin === origin",
+                                           f"http://127.0.0.1:{native.PORT}")), None)
                 if page is not None:
                     break
             except Exception as error:
@@ -140,32 +168,20 @@ def native_readouts(endpoint, cli, state):
         if page is None:
             raise RuntimeError("No native desktop page in the isolated WebView2")
         state["step"] = "wait-ui"
-        page.wait_for_function("""() => Boolean(window.__laolaoSidebar?.gwRequest)
-                               && document.querySelector('.laolao-mode-switcher') !== null
-                               && !document.getElementById('laolao-splash')""", timeout=90000)
+        page.wait_for_function(NATIVE_UI_READY, timeout=90000)
         def rpc(method, params):
             state["step"] = method
             try:
                 return page.evaluate("""([method, params]) =>
                     window.__laolaoSidebar.gwRequest(method, params, 90000)""", [method, params])
             except Exception as error:
+                state["rpc_error"] = rpc_error_category(error)
                 raise RuntimeError(f"Native desktop RPC failed: {method} ({type(error).__name__})") from None
         state["native_ui_ready"] = True
         result = native.synthetic_readouts(cli, webview_rpc=rpc)
         state["readouts"] = result
         state["step"] = "reads-complete"
         return result
-
-
-def seed_home_draft(profile):
-    """Include the reusable empty composer session used by laolao-startup-home.js."""
-    path = profile.cfg / "agents/main/sessions/sessions.json"
-    data = fixture.json_read(path)
-    data["agent:main:dashboard:8c7a4941-7daf-4ef5-9a1d-ed7981002f15"] = {
-        "sessionId": "fb8e5855-6111-4632-8096-d33c3a18ec38",
-        "updatedAt": data[fixture.KEY]["updatedAt"] - 1, "label": "新会话",
-    }
-    fixture.put_json(path, data)
 
 
 def index_snapshot(profile, report, stage):
@@ -187,7 +203,8 @@ def index_snapshot(profile, report, stage):
         "dashboard_blanks": sum(key.startswith("agent:main:dashboard:") and
                                   bool(re.fullmatch(r"新会话(?: [0-9]+)?", str(item.get("label"))))
                                   for key, item in data.items()),
-        "old_history_same": getattr(profile, "old_index", {}).get(fixture.KEY) == record,
+        "old_history_same": (profile.old_index.get(fixture.KEY) == record
+                             if hasattr(profile, "old_index") else None),
         "default": "agent:main:main" in data, "fixture_unchanged": record == baseline,
         "fixture_fields_changed": changed, "same_contents": data == profile.seed_index,
     }
@@ -314,8 +331,6 @@ def main():
     native.ensure_empty_port()
     shutil.copyfile(old, target)
     profile = native.prepare_profile(root / "profile")
-    if os.environ.get("K5_INDEX_OBSERVATION") == "with-draft":
-        seed_home_draft(profile)
     profile.endpoint = configure_webview(profile.env)
     temps = [root / ("extract-" + label) for label in ("old", "new", "restored")]
     for temp in temps:

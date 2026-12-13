@@ -381,6 +381,10 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check playwright psutil pywin32
           if ($LASTEXITCODE) { throw 'Native startup dependencies failed' }
+          # Use the smoke runner's full desktop so a top-left origin cannot
+          # masquerade as an intentionally centered 1280x800 window.
+          python tools/windows-smoke/desktop_shot.py --prepare
+          if ($LASTEXITCODE) { throw 'Isolated native desktop setup failed' }
           $zip = Join-Path $env:RUNNER_TEMP 'pinkie-k5-migration/case/artifacts/original/candidate-portable.zip'
           if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:PINKIE_EXPECTED_CANDIDATE_SHA) { throw 'The portable ZIP changed after migration' }
           $install = Join-Path $env:RUNNER_TEMP 'signed-startup'

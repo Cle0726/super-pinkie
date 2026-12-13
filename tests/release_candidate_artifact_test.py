@@ -15,7 +15,8 @@ class CandidateArtifactTests(unittest.TestCase):
         self.assertIn('"super-pinkie-windows-$version.exe"', WORKFLOW)
         self.assertIn("name: windows-release", WORKFLOW)
         self.assertIn("The portable ZIP changed after migration", WORKFLOW)
-        self.assertIn("windows_startup_probe.py --install", WORKFLOW)
+        self.assertLess(WORKFLOW.index("tools/windows-smoke/desktop_shot.py --prepare"),
+                        WORKFLOW.index("windows_startup_probe.py --install"))
         self.assertIn("name: windows-startup-receipt", WORKFLOW)
         self.assertIn("candidate_artifact: windows-rc-portable", WORKFLOW)
 
