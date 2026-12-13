@@ -24,6 +24,8 @@ concurrency:
 jobs:
   verify:
     uses: ./.github/workflows/verify.yml
+    with:
+      core_target: cle
 
   notes:
     runs-on: ubuntu-latest
