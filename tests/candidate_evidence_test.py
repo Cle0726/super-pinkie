@@ -1,0 +1,149 @@
+"""The staged release must match three complete, package-specific proofs."""
+import copy
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools/release"))
+import candidate_evidence as evidence  # noqa: E402
+
+
+class MigrationEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.commit, self.old = "a" * 40, "b" * 40
+        self.hashes = {"windows_portable": "c" * 64, "windows_onefile": "d" * 64, "macos": "e" * 64}
+        fingerprints = {
+            "home/agents/main/sessions/50a1a533-2af4-487d-af44-6fc24289b005.jsonl": "1" * 64,
+            "home/agents/main/sessions/sessions.json": "2" * 64,
+            "home/workspace/MEMORY.md": "3" * 64,
+            "home/workspace/skills/k5-fixture-skill/SKILL.md": "4" * 64,
+            "state/sessions/prefs.json": "5" * 64,
+        }
+        def report(kind):
+            result = {}
+            if kind == "macos":
+                result.update(package_sha256={"candidate": self.hashes[kind]}, status="passed_isolated_candidate_migration")
+            else:
+                result["candidate_sha256"] = self.hashes[kind]
+                if kind == "windows_onefile":
+                    result["status"] = "passed_onefile_migration"
+            for phase, commit in (("old", self.old), ("new", self.commit), ("restored", self.old)):
+                result[phase] = {"commit": commit, "core": "cle" if phase == "new" else None,
+                                 "hashes": copy.deepcopy(fingerprints),
+                                 "readouts": {name: True for name in evidence.READOUTS}}
+            for stage in ("old->new", "old->restored"):
+                result[stage] = {"data_hashes_equal": True, "config_diff": [],
+                                 "models_connectors_same": True}
+            return result
+        native = {"status": "passed", "phases": [
+            {"phase": phase, "launcher_exit": None, "gateway_ready": True,
+             "gateway_listening": True, "authorized_timeout_used": False}
+            for phase in ("fresh", "upgrade-old", "upgrade")
+        ]}
+        self.reports = {"windows_portable": report("windows_portable"),
+                        "windows_onefile": report("windows_onefile"),
+                        "macos": report("macos"), "mac_native": native}
+
+    def validate(self):
+        evidence.validate_reports(self.reports, self.hashes, self.commit, self.old)
+
+    def test_three_complete_real_package_proofs_are_accepted(self):
+        self.validate()
+        self.reports["mac_native"]["phases"][-1]["authorized_timeout_used"] = True
+        self.reports["macos"]["old->restored"]["config_diff"] = [{"path": "/session", "change": "added"}]
+        self.validate()
+
+    def test_preflight_is_never_accepted_as_onefile_migration(self):
+        self.reports["windows_onefile"]["status"] = "passed-preflight-not-migration"
+        with self.assertRaisesRegex(ValueError, "not an upgrade"):
+            self.validate()
+
+    def test_a_missing_readout_or_modified_file_in_any_phase_is_rejected(self):
+        for platform in ("windows_portable", "windows_onefile", "macos"):
+            for phase in ("old", "new", "restored"):
+                with self.subTest(platform=platform, phase=phase):
+                    before = copy.deepcopy(self.reports)
+                    self.reports[platform][phase]["readouts"]["chat.history"] = False
+                    with self.assertRaisesRegex(ValueError, "seven"):
+                        self.validate()
+                    self.reports = copy.deepcopy(before)
+                    name = next(iter(self.reports[platform][phase]["hashes"]))
+                    self.reports[platform][phase]["hashes"][name] = "9" * 64
+                    with self.assertRaisesRegex(ValueError, "data differs"):
+                        self.validate()
+                    self.reports = before
+
+    def test_wrong_package_commit_or_unreviewed_config_changes_fail_closed(self):
+        for platform in ("windows_portable", "windows_onefile", "macos"):
+            with self.subTest(platform=platform):
+                before = copy.deepcopy(self.reports)
+                self.hashes[platform] = "f" * 64
+                with self.assertRaisesRegex(ValueError, "differs"):
+                    self.validate()
+                self.hashes[platform] = {"windows_portable": "c", "windows_onefile": "d", "macos": "e"}[platform] * 64
+                self.reports[platform]["new"]["commit"] = self.old
+                with self.assertRaisesRegex(ValueError, "package identity"):
+                    self.validate()
+                self.reports = copy.deepcopy(before)
+                self.reports[platform]["old->new"]["config_diff"] = [{"path": "/models", "change": "removed"}]
+                with self.assertRaisesRegex(ValueError, "unreviewed"):
+                    self.validate()
+                self.reports = before
+
+    def test_mac_native_needs_every_healthy_phase(self):
+        for field, value in (("gateway_ready", False), ("gateway_listening", False),
+                             ("launcher_exit", 0), ("authorized_timeout_used", None)):
+            with self.subTest(field=field):
+                before = copy.deepcopy(self.reports)
+                self.reports["mac_native"]["phases"][-1][field] = value
+                with self.assertRaisesRegex(ValueError, "healthy"):
+                    self.validate()
+                self.reports = before
+
+    def test_names_and_file_hashes_are_strict(self):
+        self.assertEqual(evidence.package_names("2.5.55")["windows_onefile"], "super-pinkie-windows-2.5.55.exe")
+        for version in ("../x", "v2.5.55", "2.5", "2.5.55\n"):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                evidence.package_names(version)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "file"
+            path.write_bytes(b"fixture")
+            self.assertEqual(len(evidence.file_hash(path)), 64)
+            path.write_bytes(b"")
+            with self.assertRaises(ValueError):
+                evidence.file_hash(path)
+
+    def test_final_receipt_binds_the_actual_three_files_to_all_proofs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = {kind: root / name for kind, name in evidence.package_names("2.5.55").items()}
+            for kind, path in paths.items():
+                path.write_bytes(("signed fixture " + kind).encode())
+                self.hashes[kind] = evidence.file_hash(path)
+            self.reports["windows_portable"]["candidate_sha256"] = self.hashes["windows_portable"]
+            self.reports["windows_onefile"]["candidate_sha256"] = self.hashes["windows_onefile"]
+            self.reports["macos"]["package_sha256"]["candidate"] = self.hashes["macos"]
+            receipt = evidence.assemble_receipt(
+                paths=paths, reports=self.reports, run_id=7, commit=self.commit, version="2.5.55",
+                previous_commit=self.old, previous_version="2.5.54",
+            )
+            evidence.verify_receipt(receipt, paths=paths, run_id=7, commit=self.commit,
+                                    version="2.5.55", previous_commit=self.old)
+            with self.assertRaisesRegex(ValueError, "receipt identity"):
+                evidence.verify_receipt(receipt, paths=paths, run_id=8, commit=self.commit,
+                                        version="2.5.55", previous_commit=self.old)
+            paths["windows_onefile"].write_bytes(b"repacked after test")
+            with self.assertRaisesRegex(ValueError, "differs"):
+                evidence.verify_receipt(receipt, paths=paths, run_id=7, commit=self.commit,
+                                        version="2.5.55", previous_commit=self.old)
+            with self.assertRaisesRegex(ValueError, "older"):
+                evidence.assemble_receipt(
+                    paths=paths, reports=self.reports, run_id=7, commit=self.commit, version="2.5.55",
+                    previous_commit=self.old, previous_version="2.5.55",
+                )
+
+
+if __name__ == "__main__":
+    unittest.main()
