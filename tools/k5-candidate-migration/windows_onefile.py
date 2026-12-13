@@ -102,6 +102,17 @@ def summarize_log(path, root):
             "missing_modules": sorted(set(re.findall(r"No module named ['\"]([A-Za-z0-9_.]+)['\"]", original)))[:20]}
 
 
+def summarize_cli_failure(arguments, result):
+    text = (result.stdout + "\n" + result.stderr).lower()
+    markers = ("unauthorized", "unauthenticated", "authentication", "token", "pairing", "scope",
+               "forbidden", "denied", "timeout", "connect", "closed", "method", "device", "protocol",
+               "invalid", "missing", "error")
+    return {"method": arguments[2] if len(arguments) > 2 and arguments[0:2] == ["gateway", "call"] else arguments[0],
+            "returncode": result.returncode, "stdout_bytes": len(result.stdout.encode("utf-8")),
+            "stderr_bytes": len(result.stderr.encode("utf-8")),
+            "markers": [marker for marker in markers if marker in text]}
+
+
 def diagnostic_snapshot(root, temp, process, started):
     """Keep bounded observations from the synthetic fixture, not raw logs."""
     snapshot = {"elapsed_seconds": round(time.monotonic() - started, 1),
@@ -125,6 +136,18 @@ def diagnostic_snapshot(root, temp, process, started):
     guard_receipt = Path(root) / "home/.openclaw/guard-receipt.json"
     snapshot["guard"] = {"counter_present": counter.is_file(), "status_present": status.is_file(),
                          "receipt_present": guard_receipt.is_file()}
+    try:
+        config = json.loads((Path(root) / "home/.openclaw/openclaw.json").read_text(encoding="utf-8-sig"))
+        gateway = config.get("gateway") if isinstance(config, dict) else {}
+        auth = gateway.get("auth") if isinstance(gateway, dict) else {}
+        snapshot["gateway_config"] = {
+            "port_matches_fixture": isinstance(gateway, dict) and gateway.get("port") == PORT,
+            "mode_is_local": isinstance(gateway, dict) and gateway.get("mode") == "local",
+            "auth_mode_is_token": isinstance(auth, dict) and auth.get("mode") == "token",
+            "token_matches_fixture": isinstance(auth, dict) and auth.get("token") == fixture.TOK,
+        }
+    except (OSError, ValueError, TypeError):
+        snapshot["gateway_config"] = {"unreadable": True}
     extracted = list(Path(temp).glob("_MEI*/build-info.json"))
     if len(extracted) == 1:
         try:
@@ -272,6 +295,7 @@ def main():
             completed = subprocess.run([str(node), str(entry), *arguments], cwd=root, env=env,
                                        timeout=185, capture_output=True, encoding="utf-8", errors="replace")
             if completed.returncode:
+                report["cli_failure"] = summarize_cli_failure(arguments, completed)
                 raise RuntimeError(f"Bundled CLI failed: {arguments[0]}")
             return completed.stdout
         report["readouts"] = synthetic_readouts(cli)
