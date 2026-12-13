@@ -90,7 +90,7 @@ class OneFileObserverTests(unittest.TestCase):
         self.assertEqual(len(result), 7)
         self.assertTrue(all(result.values()))
         self.assertTrue(all("--url" not in args for args in calls))
-        self.assertTrue(all(probe.fixture.TOK in args for args in calls if args[0] == "gateway"))
+        self.assertTrue(all("--token" not in args for args in calls))
         samples["chat.history"] = "empty"
         result = probe.synthetic_readouts(cli)
         self.assertFalse(result["chat.history"])
