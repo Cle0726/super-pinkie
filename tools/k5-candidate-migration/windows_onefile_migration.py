@@ -126,7 +126,7 @@ NATIVE_UI_READY = """() => {
     const home = window.__laolaoStartupHome?.status?.();
     return connected && typeof window.__laolaoSidebar?.gwRequest === 'function'
         && !!document.querySelector('.laolao-mode-switcher') && !document.getElementById('laolao-splash')
-        && !(home?.active && home?.draft?.state === 'pending');
+        && (!home?.active || home?.draft?.state === 'ready');
 }"""
 
 
@@ -168,7 +168,24 @@ def native_readouts(endpoint, cli, state):
         if page is None:
             raise RuntimeError("No native desktop page in the isolated WebView2")
         state["step"] = "wait-ui"
-        page.wait_for_function(NATIVE_UI_READY, timeout=90000)
+        # The homepage can navigate after mounting its sidebar, even after the
+        # first connection event. Observe stability before the first read;
+        # never retry or forgive an RPC which actually fails.
+        deadline, stable = time.monotonic() + 120, None
+        while time.monotonic() < deadline:
+            try:
+                if page.evaluate(NATIVE_UI_READY):
+                    stable = stable or time.monotonic()
+                    if time.monotonic() - stable >= 5:
+                        break
+                else:
+                    stable = None
+            except Exception as error:
+                state["last_wait_error"] = rpc_error_category(error)
+                stable = None
+            time.sleep(.25)
+        else:
+            raise RuntimeError("Native desktop did not settle before data reads")
         def rpc(method, params):
             state["step"] = method
             try:
