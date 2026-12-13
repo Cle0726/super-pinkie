@@ -1,13 +1,13 @@
 # K8-0 S4 · 录包凭据形态检查接力
 
-## 接力卡（最后更新：2026-12-13 15:40，Codex-Win-9v42）
+## 接力卡（最后更新：2026-12-13 15:49，Codex-Win-9v42）
 
 - 状态：卡住；本机 C1/C2 未通过，C4 无法完整证明，新提交的 C7 尚待 CI。不得标自查通过或合并。
 - 代码：cle-core [#860](https://github.com/Cle0726/cle-core/pull/860)，分支 `codex/k8-recording-redaction`，提交 `dbb6d10afce2134c6971e29ceb2a152a5bcd3d3f`，所依 core main `6b8b5767449e1796cd762cb459e7edeb38dac9a1`。本记录只作为代码 PR 的配套接力，不是重复认领。
 - 已完成：仅在录包检查的递归字符串分支识别原有凭据形态，覆盖数组、根字符串；修复前新增回归失败、修复后通过。变基前后产品差异 patch-id 均为 `da555b1b6803822783142e2cafe63bc9904c4ae6`。变基后 Windows 隔离测试分片 8 文件 104/104 通过，日志 `F:\tmp\pinkie-k8-0-exec-9v42\rebase-6b8b-tests.log`。
 - 下一步：等新 CI 和 super-pinkie [#951](https://github.com/Cle0726/super-pinkie/pull/951) 的修复及 main CI，核对最新两仓 main、独占文件和冻结，再重测候选包及逐条自查。C1/C2/C4 没有达到既定要求前保持草稿，不以旧结果代签。
 - 环境：代码工作区 `C:\Users\34786\.codex\worktrees\k8-recording-redaction\cle-core`；隔离 HOME/APPDATA/TEMP 在 `F:\tmp\pinkie-k8-0-exec-9v42`。旧分支提交保存在该 clone 的 `refs/codex/backup/k8-recording-before-6b8b5767`。不碰正式 App、真实用户数据或 18789。
-- 正在跑的长操作：新提交 GitHub CI（状态以 #860 当前 checks 为准）；没有本任务本机全量门禁进程。
+- 正在跑的长操作：GitHub CI（以 #860 checks 为准）；Windows 候选包全量门禁准备于 2026-12-13 15:49 PST 启动，预计 25–35 分钟：在独立工作区运行 `node tools/release-gate/run-tests.mjs --jobs 2`，显式 `PINKIE_CORE=cle` 和本 PR CI 包，HOME/APPDATA/TEMP 使用 `C:\Users\34786\.codex\worktrees\k8-860-candidate-gate-9v42` 下独立目录；日志该目录 `full-candidate-gate.log`。包 SHA-256 `6278c7d1782b792699dfda73d51cd2cea63bcceeb3e69feaf7bba30f27ad337e`，来自 run 49179885016 的 Windows 构建，已校验随包 sha256。截图更新关闭；若考试后营地测试失败，不绕过。
 - 踩过的坑：先前误将门禁脚本 `--help` 当作帮助，实际短暂启动未完整隔离的部分门禁，已终止并在 [#860 留言](https://github.com/Cle0726/cle-core/pull/860#issuecomment-7674855945) 记账；开工前无完整正式环境基线，不能断言 C4 通过。并行许可取证另一次 HOME 配置失误见 [#952](https://github.com/Cle0726/super-pinkie/pull/952)，同样不能由顶层时间戳证明全部间接影响不存在。
 - 待用户决定：暂不申请把 #938 的例外用于本项；不发版、不打 tag、不切换默认内核、不清理旧路。
 
