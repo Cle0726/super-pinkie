@@ -2,6 +2,8 @@
 
 ## 接力卡（2026-12-12，Codex @ Windows）
 
+- 用户 2026-12-12 新决定：先固定最终代码，补验 Windows 单文件兼容版，并调整流程复用验收通过的同一批包；完成后再确认发版。当前正式 tag 流程会重建，已验证候选不是未来发布字节，不能放行。
+- 长操作：Windows 一次性 runner 以 Node 24.20.0 / Python 3.12、原截图和 known-failures，执行 `node tools/release-gate/run-tests.mjs`；约 30–60 分钟，回执 `k5-windows-exact-gate-report`。#938 例外不自动适用 #939。
 - 状态：进行中；codex/k5-signed-migration / #939。用户授权接手 #938，不发版、不打标签。
 - 已完成：旧 region 在最大化前未清除；同进程对照 48950366773，窗口恢复 48945917436，签名包 Windows 原门禁 48958902037。68d17a326 的两端 2.5.54 → 2.5.55 → 2.5.54 数据通过（48959871824、48969283117），Mac 曾短暂超时，原包两次有界复验成功。Linux 固定 #938 的 Verify 48961636582 通过。
 - 正在做：候选 48985396080 @ bd6878d7a，Windows 工件 16621761364 和 Mac 工件 16621374186 均已保留（外包 SHA 与提交锁在两个只读辅助工作流）。运行真实包升级和回退，每个平台约 15 分钟；Actions 回执 k5-windows-signed-migration-receipt、k5-mac-255-authorized-{migration,native}-receipt。只改复验输入，不重打产品。
