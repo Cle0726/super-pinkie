@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import subprocess
 import time
-from urllib.parse import urlsplit
 
 import windows_onefile as native
 from windows_onefile_migration import configure_webview, stop_target
@@ -32,20 +31,39 @@ def check_drag(before, after, handoff, dx, dy):
         raise RuntimeError("The main page moved the window back after the drag")
 
 
-def find_movie(playwright, endpoint, process):
+def find_movie(playwright, endpoint, process, result):
+    """Pump Playwright events even when WebView2 connects on about:blank."""
     browser = None
     deadline = time.monotonic() + 100
+    seen = result["pages"] = []
     while process.poll() is None and time.monotonic() < deadline:
         try:
             if browser is None or not browser.is_connected():
                 browser = playwright.chromium.connect_over_cdp(endpoint, timeout=2500)
-            for context in browser.contexts:
-                for page in context.pages:
-                    if urlsplit(page.url).path.lower().endswith("/launcher-loading.html"):
-                        return page
-        except Exception:
+                result["cdp_connected"] = True
+            # page.url and context.pages are cached. time.sleep alone does
+            # not dispatch a pending navigation on Playwright's sync loop.
+            pages = [page for context in browser.contexts for page in context.pages]
+            if not pages:
+                browser = None
+            for page in pages:
+                state = page.evaluate("""() => {
+                    if (location.protocol === 'file:' &&
+                        location.pathname.toLowerCase().endsWith('/launcher-loading.html'))
+                        return document.querySelector('video.scene') ? 'movie' : 'loading';
+                    if (location.protocol === 'about:') return 'blank';
+                    if (location.hostname === '127.0.0.1') return 'loopback';
+                    return 'other';
+                }""")
+                if state not in seen:
+                    seen.append(state)
+                if state == "movie":
+                    return page
+        except Exception as error:
+            result["last_cdp_error"] = type(error).__name__
             browser = None
-        time.sleep(.2)
+        time.sleep(.15)
+    result["exit"] = process.poll()
     raise RuntimeError("The packaged window did not present the local loading movie")
 
 
@@ -64,7 +82,7 @@ def observe(exe, env, endpoint, result):
         result["work"] = work
         process = subprocess.Popen([str(exe)], cwd=exe.parent, env=env,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        page = find_movie(playwright, endpoint, process)
+        page = find_movie(playwright, endpoint, process, result)
         page.wait_for_function("""() => {
             const v = document.querySelector("video.scene");
             return window.pywebview?._jsApiCallback && v && !v.paused && !v.ended && v.currentTime > 0;
@@ -128,6 +146,10 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--commit", required=True)
     args = parser.parse_args()
+    run(args, os.environ["GITHUB_SHA"])
+
+
+def run(args, expected_commit):
     root = native.isolated_root(args.root)
     install = args.install.resolve(strict=True)
     runner = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
@@ -136,16 +158,24 @@ def main():
         raise ValueError("Expected a dedicated disposable extraction")
     info = json.loads((install / "_internal/build-info.json").read_text(encoding="utf-8-sig"))
     native.validate_package_identity(info, "cle")
-    if info.get("commit") != args.commit or args.commit != os.environ["GITHUB_SHA"]:
+    if info.get("commit") != args.commit or args.commit != expected_commit:
         raise ValueError("Startup test must use this run's signed portable package")
     native.ensure_empty_port()
     profile = native.prepare_profile(root / "profile")
     endpoint = configure_webview(profile.env)
-    result = {"commit": args.commit, "passed": False}
+    result = {"commit": args.commit, "passed": False,
+              "candidate_sha256": os.environ["PINKIE_EXPECTED_CANDIDATE_SHA"]}
     try:
         observe(exe, profile.env, endpoint, result)
         result["passed"] = True
     finally:
+        log = profile.state / "logs/launcher.log"
+        if log.is_file():
+            body = log.read_text(encoding="utf-8", errors="replace")
+            result["markers"] = [marker for marker in (
+                "window create", "gateway already warm", "is MISSING", "gateway answered",
+                "page loaded #1", "page loaded #2", "native startup placement failed",
+                "startup setup failed", "gateway spawn") if marker in body]
         stop_target(exe)
         print(json.dumps(result), flush=True)
         (root / "startup.json").write_text(json.dumps(result, indent=2), encoding="utf-8")

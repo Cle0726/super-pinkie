@@ -157,6 +157,25 @@ def native_readouts(endpoint, cli, state):
         return result
 
 
+def index_snapshot(profile, report, stage):
+    """Describe changes without recording session identifiers or values."""
+    index = profile.cfg / "agents/main/sessions/sessions.json"
+    data = fixture.json_read(index)
+    if stage == "seed":
+        profile.seed_index = data
+    baseline = profile.seed_index[fixture.KEY]
+    record = data.get(fixture.KEY, {})
+    fields = ("sessionId", "updatedAt", "sessionFile", "model", "channel", "label", "lastChannel",
+              "origin", "deliveryContext", "systemSent", "skillsSnapshot", "abortedLastRun")
+    changed = [k if k in fields else "other" for k in sorted(set(baseline) | set(record))
+               if k not in baseline or k not in record or baseline[k] != record[k]]
+    report.setdefault("index", {})[stage] = {
+        "sha256": native.digest(index), "entries": len(data),
+        "default": "agent:main:main" in data, "fixture_unchanged": record == baseline,
+        "fixture_fields_changed": changed, "same_contents": data == profile.seed_index,
+    }
+
+
 def read_phase(profile, target, temp, label, commit, version, expected_sha, core, report):
     print(f"Checking {label} EXE, native UI and data", flush=True)
     state = report.setdefault("native", {}).setdefault(label, {})
@@ -168,6 +187,7 @@ def read_phase(profile, target, temp, label, commit, version, expected_sha, core
         # failed check into a pass, and no raw reply or token is kept.
         state["after_failure"] = [native.health_sample() for _ in range(3)]
         raise RuntimeError(f"{label}: installed EXE or gateway is not healthy")
+    index_snapshot(profile, report, label + "-ready")
     resources, info = native.find_resources(temp, commit, version)
     native.validate_package_identity(info, core)
     node = resources / "runtime/bin/node.exe"
@@ -197,13 +217,14 @@ def read_phase(profile, target, temp, label, commit, version, expected_sha, core
     if (not all(readouts.values()) or not state["final_health"]["ready"]
             or native.digest(target) != expected_sha or not find_target_processes(target)):
         raise RuntimeError(f"{label}: a synthetic data read or final health check failed")
+    index_snapshot(profile, report, label + "-read")
     hashes = {str(path.relative_to(profile.home.parent)): native.digest(path) for path in profile.data.files}
     report[label] = {"commit": commit, "version": version, "core": info.get("core"),
                      "hashes": hashes, "readouts": readouts}
     return resources
 
 
-def replace(profile, root, target, source, resources, payload, expected_sha, version, temp, label):
+def replace(profile, root, target, source, resources, payload, expected_sha, version, temp, label, report):
     """Use the outgoing version's actual WindowsUpdater and health handshake."""
     print(f"Starting real one-file updater: {label}", flush=True)
     profile.endpoint = configure_webview(profile.env)
@@ -233,6 +254,7 @@ def replace(profile, root, target, source, resources, payload, expected_sha, ver
         if not result.is_file() or json.loads(result.read_text(encoding="utf-8")).get("started") is not True:
             raise RuntimeError(f"{label}: real one-file replacer did not start")
         stop_target(target)
+        index_snapshot(profile, report, label + "-stopped")
         release.write_text("continue", encoding="utf-8")
         if proc.wait(timeout=45) != 0:
             raise RuntimeError(f"{label}: replacer controller failed")
@@ -282,6 +304,7 @@ def main():
               "scope": "prepared one-file updater upgrade and forced rollback"}
     receipt = root / "onefile-migration.json"
     try:
+        index_snapshot(profile, report, "seed")
         subprocess.Popen([str(target)], cwd=target.parent, env=old_env,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         print("Waiting for the published executable", flush=True)
@@ -289,13 +312,13 @@ def main():
         original_config = json.loads(profile.data.config.read_text(encoding="utf-8-sig"))
         resources = read_phase(profile, target, temps[0], "old", OLD_COMMIT, OLD_VERSION, OLD_SHA, "upstream", report)
         replace(profile, root, target, args.old_source.resolve(strict=True), resources,
-                candidate, args.candidate_sha, args.version, temps[1], "upgrade")
+                candidate, args.candidate_sha, args.version, temps[1], "upgrade", report)
         resources = read_phase(profile, target, temps[1], "new", args.commit, args.version, args.candidate_sha, "cle", report)
         new_config = json.loads(profile.data.config.read_text(encoding="utf-8-sig"))
         report["old->new"] = {"data_hashes_equal": report["old"]["hashes"] == report["new"]["hashes"],
                               "config_diff": fixture.structural_diff(original_config, new_config)}
         replace(profile, root, target, REPO / "app/windows_desktop.py", resources,
-                old, OLD_SHA, OLD_VERSION, temps[2], "rollback")
+                old, OLD_SHA, OLD_VERSION, temps[2], "rollback", report)
         read_phase(profile, target, temps[2], "restored", OLD_COMMIT, OLD_VERSION, OLD_SHA, "upstream", report)
         restored_config = json.loads(profile.data.config.read_text(encoding="utf-8-sig"))
         for phase, config in (("new", new_config), ("restored", restored_config)):
