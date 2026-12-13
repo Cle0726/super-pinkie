@@ -6,11 +6,11 @@
 - 分支和 PR：`codex/k8-0-t3-release-license`，[草稿 PR #952](https://github.com/Cle0726/super-pinkie/pull/952)。认领：[共用待办 #805](https://github.com/Cle0726/super-pinkie/issues/805#issuecomment-7682601860)。
 - 已完成：确认本批从 `super-pinkie/main@2f64b8a8fe5d1ab6d97a8a6067550728207f7488` 建立独立工作区；检查 39 个开放 PR 的文件清单及 #805 最新留言，#865 的 178 个文件另按 REST 分页核对。未发现该证据文件的其他认领；#870 正修改 `T3-MAP.md`，本批不碰该文件。`services/mode-architecture/engines.mjs:19,27-30` 当前选用 `v0.1.11` 的平台专属 CLI 资产，后续必须区分 CLI 包和桌面 App 包。
 - 正在做：两版 release 元数据、原始 `SHA256SUMS` 和 4 个 Win/Linux x64 CLI 包已下载并校验；两版 Windows ZIP 内清单已与附录 A 展开的 156 项按名称和版本对照，并只读核对了重点 SDK 的指定包内目录。Linux 包内容尚未读取。隔离配置失误详见下方，不能将通用 C4 判为通过。
-- 下一步：把只读核查过程和未覆盖范围整理为他人可复核的记录，并等待 CI / 协调者处理 C4 证据限制；不得把本单改为自查通过或合并。Linux 包虽然已经校验字节，但暂不读取包内容。若文件不在所检查的资产中，不推断其存在或补写为通过。
+- 下一步：复核本文及下方脚本快照并等待 CI / 协调者处理 C4 证据限制；不得把本单改为自查通过或合并。Linux 包虽然已经校验字节，但暂不读取包内容。若文件不在所检查的资产中，不推断其存在或补写为通过。
 - 没推送的东西：无（以本提交为准）。
 - 环境：工作区 `C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\super-pinkie`；计划使用同一任务目录下的独立临时目录 `C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\pinkie-k8-0-exec-t3a7`；不用测试端口；当前无本批后台进程。工作区附件工具当前不可用。
 - 正在跑的长操作：无。15:34:31 PST 开始的下载与校验脚本已于 15:36:56 PST 退出 0；日志 `pinkie-k8-0-exec-t3a7\cli-checks.log`。
-- 踩过的坑：`gh pr view --json files` 对 #865 只返回 100 条，不能当作全量；已用 REST 分页核到 178 条。`C:\tmp` 创建隔离目录被拒绝，未创建文件；改用本任务目录。**隔离配置失误**：首次只读 ZIP 目录时使用了与只读 `$HOME` 大小写不敏感冲突的 `$home`，赋值失败但命令继续，`New-Item -ItemType Directory -Force` 的参数因此包括已存在的用户主目录，子进程 HOME/USERPROFILE/APPDATA/LOCALAPPDATA 也指向该主目录而非预期目录。执行的是 `python -I -B` 只读列举已校验 ZIP 目录；没有启动 T3、没有有意读写 `.openclaw` / 已安装 App 或访问 18789。没有事前主目录元数据快照，不能证明没有任何元数据变化。后续使用 `$isolatedHome` 和 `$ErrorActionPreference = 'Stop'`，不重用该错误写法。
+- 踩过的坑：`gh pr view --json files` 对 #865 只返回 100 条，不能当作全量；已用 REST 分页核到 178 条。`C:\tmp` 创建隔离目录被拒绝，未创建文件；改用本任务目录。推送 `4e0067faa` 首次得到 `Empty reply from server`，查询远端确认未收到，再看 PR 留言后重试成功。**隔离配置失误**：首次只读 ZIP 目录时使用了与只读 `$HOME` 大小写不敏感冲突的 `$home`，赋值失败但命令继续，`New-Item -ItemType Directory -Force` 的参数因此包括已存在的用户主目录，子进程 HOME/USERPROFILE/APPDATA/LOCALAPPDATA 也指向该主目录而非预期目录。执行的是 `python -I -B` 只读列举已校验 ZIP 目录；没有启动 T3、没有有意读写 `.openclaw` / 已安装 App 或访问 18789。没有事前主目录元数据快照，不能证明没有任何元数据变化。后续使用 `$isolatedHome` 和 `$ErrorActionPreference = 'Stop'`，不重用该错误写法。
 - 待用户决定：无。本批不执行或安装第三方程序、不登录账户、不访问正式数据和网关、不发布，不替法律审查作裁定。
 
 ## 范围与未完成项
@@ -87,3 +87,397 @@ $root='C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\pinkie-k8-0-exec-
 - 实际 `$HOME` 为已存在的 `C:\Users\34786`；`New-Item -ItemType Directory -Force` 的第二个参数指向该目录，未记录此前元数据，不能断言该目录元数据没有变化。任务临时根下的 `tmp` 已存在，而预期 `home` 未创建。上述 Python 代码只列指定 ZIP 中央目录，使用 `-I -B`，不运行 T3；没有有意读取或写入正式配置、App、`.openclaw` 或 18789，但不能据此证明系统或依赖没有间接影响。
 - 工具输出的文字转录和原命令保存在临时目录 `zip-list-attempt-incident.txt`，SHA-256 `2f47f6b5e6184769e56c03bf640eb52a5110d94d22bd0cc72af42c6c79018903`；这是工具返回文本的副本，**不是**预先重定向获得的进程原始字节流。
 - 协调者只读核对时，正式配置和 App 顶层时间戳与先前记录一致，18789 无监听；这些观察仍不足以证明全部间接影响，C4 不记通过。不得因本批只做文档就忽略该事件。
+
+## 自查与当前状态
+
+- 原始对照文档 `T3-LICENSES.md` 在基线 `2f64b8a8` 的 Git blob 为 `1fc205b940a75155cd62530c7980e8542078899e`，文件 SHA-256 为 `d281f39eefbf2900cfca0ded1bfe4586259a7871195624e72dc1ccf11e559d70`。
+- 独立读取 `win-coverage.json` 复核两版均为 156 个无重复规格、三个分类互不重叠且精确命中项确实对应名称和版本；读取 `sdk-files.json` 复核两版 Cursor 文件哈希和归一比较结果，均通过。
+- 下方 5 段脚本快照与本机实际运行的对应脚本经 CRLF→LF 归一后逐字一致；`git diff --check` 通过。以上只验证文档与本次取证数据，不替代产品全量测试。
+- 本批未运行产品全量测试或真实外部引擎；PR CI 状态以当前提交的 GitHub 检查为准。C4 因上面的隔离配置失误仍不能记过；本单保持草稿，不自行合并。
+
+## 跨机器复核说明（Windows）
+
+以下脚本是本次实际运行脚本的文本副本，保留在这份接力记录中，避免只能依赖本机临时目录。先从仓库所记基线建立独立工作区；在该工作区的**同级**另建专用证据根（不得复用用户目录），布局为 `.../<任务>/super-pinkie/` 和 `.../<任务>/<证据根>/`。把下列脚本按标题中的文件名保存到证据根，准备 Python 3.10+ 与 GitHub CLI；不要执行 T3 发布包中的任何程序。手工复制时的换行差异可能改变脚本自身 SHA，核对以源码内容为准。
+
+1. 在证据根下分别创建 `0.1.11`、`0.1.13` 子目录。各版 `gh api repos/pingdotgg/t3code/releases/tags/v<版本>` 的 JSON 保存为对应 `release.json`，`gh release download v<版本> --repo pingdotgg/t3code --pattern SHA256SUMS --dir <该版本目录>` 获取原始清单。
+2. 运行 `verify-cli-assets.ps1`：它只下载清单所列的两个对应 x64 CLI 包，并检查大小、清单 SHA-256 与 API digest。脚本在本机检查 C/F 盘空间；其他 Windows 机器若无 F 盘，需按自身磁盘安全阈值修改检查，不得简单忽略空间不足。API 与清单同渠道，不构成独立签名验证。
+3. 在新的 PowerShell 中运行 `run-isolated-coverage.ps1` 和 `run-isolated-sdk-files.ps1`。它们在调用 `python -I -B` 前分别验证 7 个隔离环境变量、拒绝用户主目录及 reparse point；报告若已存在会停下而不是覆盖。第一个脚本要求同级 `super-pinkie/briefs/cle-core-1120/T3-LICENSES.md` 是上述同一基线。
+4. 检查 `win-coverage.json` 与 `sdk-files.json`：本次结果为 156 项展开，0.1.11 的精确 / 同名不同版本 / 名称未列 = 79 / 5 / 72，0.1.13 = 81 / 3 / 72；这些仅是清单对照，不是法律裁定或运行验收。不要因此将 C4 标为通过。
+
+### verify-cli-assets.ps1
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$root = $PSScriptRoot
+$log = Join-Path $root 'cli-checks.log'
+function Write-Log([string]$message) {
+  $line = '{0} {1}' -f (Get-Date -Format o), $message
+  Write-Output $line
+  Add-Content -LiteralPath $log -Value $line -Encoding utf8
+}
+try {
+  foreach ($version in @('0.1.11', '0.1.13')) {
+    if ((Get-PSDrive C).Free -lt 3.5GB -or (Get-PSDrive F).Free -lt 3GB) {
+      throw 'Disk below safety threshold; no next download started'
+    }
+    $directory = Join-Path $root $version
+    $release = Get-Content -LiteralPath (Join-Path $directory 'release.json') -Raw | ConvertFrom-Json
+    if ($release.tag_name -cne "v$version") { throw "Unexpected release tag for $version" }
+    $sums = Join-Path $directory 'SHA256SUMS'
+    $sumAsset = @($release.assets | Where-Object { $_.name -ceq 'SHA256SUMS' })
+    if ($sumAsset.Count -ne 1) { throw "Expected one SHA256SUMS asset for $version" }
+    $sumDigest = (Get-FileHash -Algorithm SHA256 -LiteralPath $sums).Hash.ToLowerInvariant()
+    if ($sumAsset[0].digest -cne "sha256:$sumDigest") { throw "SHA256SUMS digest mismatch for $version" }
+    $linux = "t3-$version-linux-x64.tar.gz"
+    $windows = "t3-$version-win32-x64.zip"
+    Write-Log "Start $version CLI assets; SHA256SUMS asset digest verified: $sumDigest"
+    & gh release download "v$version" --repo pingdotgg/t3code --pattern $linux --pattern $windows --dir $directory 2>&1 | ForEach-Object { Write-Log "gh: $_" }
+    if ($LASTEXITCODE -ne 0) { throw "Download failed for $version (exit $LASTEXITCODE)" }
+    foreach ($name in @($linux, $windows)) {
+      $matches = @(Get-Content -LiteralPath $sums | Where-Object { $_ -cmatch ('^[0-9a-f]{64}  ' + [regex]::Escape($name) + '$') })
+      if ($matches.Count -ne 1) { throw "Checksum entry not unique for $name" }
+      $expected = $matches[0].Substring(0, 64)
+      $asset = @($release.assets | Where-Object { $_.name -ceq $name })
+      if ($asset.Count -ne 1 -or $asset[0].digest -cne "sha256:$expected") { throw "Release metadata mismatch for $name" }
+      $path = Join-Path $directory $name
+      $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant()
+      $size = (Get-Item -LiteralPath $path).Length
+      if ($actual -cne $expected -or $size -ne $asset[0].size) { throw "Digest or size mismatch for $name" }
+      Write-Log "PASS $name bytes=$size sha256=$actual matches=SHA256SUMS,release-asset-digest"
+    }
+  }
+  Write-Log 'All four listed CLI assets passed byte-integrity checks; no binary executed.'
+} catch {
+  Write-Log "FAILED $($_.Exception.Message)"
+  exit 1
+}
+```
+
+
+### compare-win-coverage.py
+
+```python
+import hashlib
+import json
+import re
+import sys
+import zipfile
+from pathlib import Path
+
+
+doc_path, archive11, archive13 = sys.argv[1:]
+source = Path(doc_path).read_text(encoding="utf-8")
+section = source.split("## 附录 A：", 1)[1].split("## 附录 B：", 1)[0]
+block = section.split("```", 2)[1]
+
+
+def expand_braces(token):
+    match = re.search(r"\{([^{}]+)\}", token)
+    if not match:
+        return [token]
+    return [
+        expanded
+        for option in match.group(1).split(",")
+        for expanded in expand_braces(token[: match.start()] + option + token[match.end() :])
+    ]
+
+
+specs = []
+for token in block.split():
+    if token == "micromark-extension-math@(npm:micromark-extension-llm-math@3.1.0)":
+        specs.append(
+            {
+                "spec": token,
+                "candidates": [
+                    ["micromark-extension-math", "3.1.0"],
+                    ["micromark-extension-llm-math", "3.1.0"],
+                ],
+            }
+        )
+        continue
+    for expanded in expand_braces(token):
+        name, separator, version = expanded.rpartition("@")
+        if not separator or not name or not re.fullmatch(r"[0-9][0-9A-Za-z.+-]*", version):
+            raise ValueError(f"Could not parse appendix token {expanded!r}")
+        specs.append({"spec": expanded, "candidates": [[name, version]]})
+
+if len({item["spec"] for item in specs}) != len(specs):
+    raise ValueError("Appendix produced duplicate specifications")
+
+priority = {
+    "@anthropic-ai/claude-agent-sdk",
+    "@cursor/sdk",
+    "@muse-code/sdk",
+    "@pierre/diffs",
+    "@pierre/trees",
+    "effect",
+    "ffi-rs",
+    "node-pty",
+    "playwright-core",
+    "undici",
+    "zod",
+    "diff",
+}
+
+
+def entry_metadata(entry):
+    notice = entry.get("noticeText")
+    return {
+        "name": entry.get("name"),
+        "version": entry.get("version"),
+        "kind": entry.get("kind"),
+        "license": entry.get("license"),
+        "bundles": entry.get("bundles"),
+        "notice_nonempty": isinstance(notice, str) and bool(notice.strip()),
+        "notice_sha256": hashlib.sha256(notice.encode("utf-8")).hexdigest()
+        if isinstance(notice, str) and notice
+        else None,
+    }
+
+
+result = {"appendix_specs_parsed": len(specs), "appendix_specs_documented": 156, "versions": {}}
+for version, archive_path in (("0.1.11", archive11), ("0.1.13", archive13)):
+    member = f"t3-{version}-win32-x64/client/third-party-licenses.json"
+    with zipfile.ZipFile(archive_path) as archive:
+        matches = [entry for entry in archive.infolist() if entry.filename == member]
+        if len(matches) != 1 or matches[0].file_size > 20_000_000:
+            raise ValueError(f"manifest absent, ambiguous, or over size limit: {version}")
+        payload = archive.read(matches[0])
+    manifest = json.loads(payload)
+    entries = manifest.get("entries")
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+        raise ValueError(f"unexpected manifest structure: {version}")
+
+    exact = []
+    different_version = []
+    missing_name = []
+    for item in specs:
+        candidate_pairs = {tuple(pair) for pair in item["candidates"]}
+        candidate_names = {name for name, _ in candidate_pairs}
+        exact_entries = [entry for entry in entries if (entry.get("name"), entry.get("version")) in candidate_pairs]
+        same_name = [entry for entry in entries if entry.get("name") in candidate_names]
+        record = {"spec": item["spec"]}
+        if exact_entries:
+            record["matches"] = [entry_metadata(entry) for entry in exact_entries]
+            exact.append(record)
+        elif same_name:
+            record["matches"] = [entry_metadata(entry) for entry in same_name]
+            different_version.append(record)
+        else:
+            missing_name.append(record)
+    result["versions"][version] = {
+        "manifest_sha256": hashlib.sha256(payload).hexdigest(),
+        "entry_count": len(entries),
+        "exact": exact,
+        "same_name_different_version": different_version,
+        "name_not_listed": missing_name,
+        "priority_names": [entry_metadata(entry) for entry in entries if entry.get("name") in priority],
+    }
+
+print(json.dumps(result, ensure_ascii=False, indent=2))
+```
+
+
+### run-isolated-coverage.ps1
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$rootItem = Get-Item -LiteralPath $PSScriptRoot
+$root = $rootItem.FullName.TrimEnd([IO.Path]::DirectorySeparatorChar)
+$realHome = [IO.Path]::GetFullPath($HOME).TrimEnd([IO.Path]::DirectorySeparatorChar)
+$prefix = $root + [IO.Path]::DirectorySeparatorChar
+for ($ancestor = $rootItem; $null -ne $ancestor; $ancestor = $ancestor.Parent) {
+  if (($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    throw "Reparse point on isolated root ancestry: $($ancestor.FullName)"
+  }
+}
+
+$directories = @{}
+foreach ($name in @('isolated-home', 'isolated-appdata', 'isolated-localappdata', 'tmp')) {
+  $dir = Join-Path $root $name
+  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+  $item = Get-Item -LiteralPath $dir
+  if (-not $item.PSIsContainer -or (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
+    throw "Not a plain directory: $dir"
+  }
+  $directories[$name] = $item.FullName
+}
+
+[Environment]::SetEnvironmentVariable('HOME', $directories['isolated-home'], 'Process')
+[Environment]::SetEnvironmentVariable('USERPROFILE', $directories['isolated-home'], 'Process')
+[Environment]::SetEnvironmentVariable('APPDATA', $directories['isolated-appdata'], 'Process')
+[Environment]::SetEnvironmentVariable('LOCALAPPDATA', $directories['isolated-localappdata'], 'Process')
+foreach ($name in @('TEMP', 'TMP', 'TMPDIR')) {
+  [Environment]::SetEnvironmentVariable($name, $directories['tmp'], 'Process')
+}
+[Environment]::SetEnvironmentVariable('PYTHONDONTWRITEBYTECODE', '1', 'Process')
+
+foreach ($name in @('HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'TMPDIR')) {
+  $value = [Environment]::GetEnvironmentVariable($name, 'Process')
+  if ([string]::IsNullOrWhiteSpace($value)) { throw "$name is empty" }
+  $actual = (Get-Item -LiteralPath $value).FullName.TrimEnd([IO.Path]::DirectorySeparatorChar)
+  if ($actual.Equals($realHome, [StringComparison]::OrdinalIgnoreCase) -or
+      -not $actual.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "Isolation assertion failed for $name"
+  }
+  Write-Output "ISOLATION PASS $name=$actual"
+}
+
+$doc = Join-Path (Join-Path $rootItem.Parent.FullName 'super-pinkie') 'briefs\cle-core-1120\T3-LICENSES.md'
+$zip11 = Join-Path $root '0.1.11\t3-0.1.11-win32-x64.zip'
+$zip13 = Join-Path $root '0.1.13\t3-0.1.13-win32-x64.zip'
+$report = Join-Path $root 'win-coverage.json'
+foreach ($path in @($doc, $zip11, $zip13)) {
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Expected source missing: $path" }
+}
+if (Test-Path -LiteralPath $report) { throw "Refusing to overwrite report: $report" }
+& python -I -B (Join-Path $root 'compare-win-coverage.py') $doc $zip11 $zip13 | Set-Content -LiteralPath $report -Encoding utf8
+if ($LASTEXITCODE -ne 0) { throw "Read-only ZIP inspection failed: $LASTEXITCODE" }
+$summary = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+Write-Output "REPORT $report"
+Write-Output "APPENDIX parsed=$($summary.appendix_specs_parsed) documented=$($summary.appendix_specs_documented)"
+foreach ($version in @('0.1.11', '0.1.13')) {
+  $v = $summary.versions.$version
+  Write-Output "v$version entries=$($v.entry_count) exact=$($v.exact.Count) same_name_different_version=$($v.same_name_different_version.Count) name_not_listed=$($v.name_not_listed.Count)"
+}
+```
+
+
+### inspect-sdk-files.py
+
+```python
+import hashlib
+import json
+import sys
+import zipfile
+
+
+packages = (
+    "@anthropic-ai/claude-agent-sdk",
+    "@cursor/sdk",
+    "@muse-code/sdk",
+    "@pierre/diffs",
+    "@pierre/trees",
+)
+filenames = ("package.json", "LICENSE", "LICENSE.md", "LICENSE.txt", "README.md")
+result = {}
+for version, archive_path in zip(("0.1.11", "0.1.13"), sys.argv[1:], strict=True):
+    prefix = f"t3-{version}-win32-x64/"
+    with zipfile.ZipFile(archive_path) as archive:
+        infos = archive.infolist()
+        manifest_path = prefix + "client/third-party-licenses.json"
+        manifest_infos = [entry for entry in infos if entry.filename == manifest_path]
+        if len(manifest_infos) != 1 or manifest_infos[0].file_size > 20_000_000:
+            raise ValueError(f"invalid manifest in {version}")
+        manifest = json.loads(archive.read(manifest_infos[0]))
+        rows = []
+        for package in packages:
+            package_prefix = prefix + "node_modules/" + package + "/"
+            children = [entry for entry in infos if entry.filename.startswith(package_prefix)]
+            file_data = {}
+            metadata = None
+            for filename in filenames:
+                matches = [entry for entry in infos if entry.filename == package_prefix + filename]
+                if len(matches) > 1:
+                    raise ValueError(f"duplicate member: {package_prefix + filename}")
+                if not matches:
+                    continue
+                entry = matches[0]
+                if entry.is_dir() or entry.file_size > 4_000_000:
+                    raise ValueError(f"invalid metadata file: {entry.filename}")
+                payload = archive.read(entry)
+                file_data[filename] = payload
+                if filename == "package.json":
+                    metadata = json.loads(payload)
+            pkg_version = metadata.get("version") if isinstance(metadata, dict) else None
+            matching_entries = [
+                entry
+                for entry in manifest["entries"]
+                if entry.get("name") == package and entry.get("version") == pkg_version
+            ]
+            notices = [entry.get("noticeText") for entry in matching_entries if isinstance(entry.get("noticeText"), str)]
+            files = []
+            for filename, payload in file_data.items():
+                normalized = payload.decode("utf-8", errors="replace").replace("\r\n", "\n").strip()
+                files.append(
+                    {
+                        "member": package_prefix + filename,
+                        "bytes": len(payload),
+                        "sha256": hashlib.sha256(payload).hexdigest(),
+                        "matches_notice_after_newline_trim": any(
+                            normalized == notice.replace("\r\n", "\n").strip() for notice in notices
+                        ),
+                    }
+                )
+            rows.append(
+                {
+                    "package": package,
+                    "archive_members_under_package": len(children),
+                    "package_json_name": metadata.get("name") if isinstance(metadata, dict) else None,
+                    "package_json_version": pkg_version,
+                    "package_json_license": metadata.get("license") if isinstance(metadata, dict) else None,
+                    "manifest_matching_package_version": len(matching_entries),
+                    "files": files,
+                }
+            )
+    result[version] = rows
+print(json.dumps(result, ensure_ascii=False, indent=2))
+```
+
+
+### run-isolated-sdk-files.ps1
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$rootItem = Get-Item -LiteralPath $PSScriptRoot
+$root = $rootItem.FullName.TrimEnd([IO.Path]::DirectorySeparatorChar)
+$realHome = [IO.Path]::GetFullPath($HOME).TrimEnd([IO.Path]::DirectorySeparatorChar)
+$prefix = $root + [IO.Path]::DirectorySeparatorChar
+for ($ancestor = $rootItem; $null -ne $ancestor; $ancestor = $ancestor.Parent) {
+  if (($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+    throw "Reparse point on isolated root ancestry: $($ancestor.FullName)"
+  }
+}
+
+$directories = @{}
+foreach ($name in @('isolated-home', 'isolated-appdata', 'isolated-localappdata', 'tmp')) {
+  $dir = Join-Path $root $name
+  if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+  $item = Get-Item -LiteralPath $dir
+  if (-not $item.PSIsContainer -or (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
+    throw "Not a plain directory: $dir"
+  }
+  $directories[$name] = $item.FullName
+}
+
+[Environment]::SetEnvironmentVariable('HOME', $directories['isolated-home'], 'Process')
+[Environment]::SetEnvironmentVariable('USERPROFILE', $directories['isolated-home'], 'Process')
+[Environment]::SetEnvironmentVariable('APPDATA', $directories['isolated-appdata'], 'Process')
+[Environment]::SetEnvironmentVariable('LOCALAPPDATA', $directories['isolated-localappdata'], 'Process')
+foreach ($name in @('TEMP', 'TMP', 'TMPDIR')) {
+  [Environment]::SetEnvironmentVariable($name, $directories['tmp'], 'Process')
+}
+[Environment]::SetEnvironmentVariable('PYTHONDONTWRITEBYTECODE', '1', 'Process')
+
+foreach ($name in @('HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'TMPDIR')) {
+  $value = [Environment]::GetEnvironmentVariable($name, 'Process')
+  if ([string]::IsNullOrWhiteSpace($value)) { throw "$name is empty" }
+  $actual = (Get-Item -LiteralPath $value).FullName.TrimEnd([IO.Path]::DirectorySeparatorChar)
+  if ($actual.Equals($realHome, [StringComparison]::OrdinalIgnoreCase) -or
+      -not $actual.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+    throw "Isolation assertion failed for $name"
+  }
+  Write-Output "ISOLATION PASS $name=$actual"
+}
+
+$zip11 = Join-Path $root '0.1.11\t3-0.1.11-win32-x64.zip'
+$zip13 = Join-Path $root '0.1.13\t3-0.1.13-win32-x64.zip'
+$report = Join-Path $root 'sdk-files.json'
+foreach ($path in @($zip11, $zip13)) {
+  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Expected ZIP missing: $path" }
+}
+if (Test-Path -LiteralPath $report) { throw "Refusing to overwrite report: $report" }
+& python -I -B (Join-Path $root 'inspect-sdk-files.py') $zip11 $zip13 | Set-Content -LiteralPath $report -Encoding utf8
+if ($LASTEXITCODE -ne 0) { throw "Read-only ZIP inspection failed: $LASTEXITCODE" }
+Write-Output "REPORT $report"
+```
