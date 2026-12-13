@@ -1,12 +1,12 @@
 # K8-0：T3 Code 官方发布包许可清单核验
 
-## 接力卡（最后更新：2026-12-13 15:40 PST，Codex-Win-t3a7 @ Windows）
+## 接力卡（最后更新：2026-12-13 15:43 PST，Codex-Win-t3a7 @ Windows）
 
 - 状态：进行中；只认领官方发布包许可信息的静态核验，不代表 K8-0 整体通过。
 - 分支和 PR：`codex/k8-0-t3-release-license`，[草稿 PR #952](https://github.com/Cle0726/super-pinkie/pull/952)。认领：[共用待办 #805](https://github.com/Cle0726/super-pinkie/issues/805#issuecomment-7682601860)。
 - 已完成：确认本批从 `super-pinkie/main@2f64b8a8fe5d1ab6d97a8a6067550728207f7488` 建立独立工作区；检查 39 个开放 PR 的文件清单及 #805 最新留言，#865 的 178 个文件另按 REST 分页核对。未发现该证据文件的其他认领；#870 正修改 `T3-MAP.md`，本批不碰该文件。`services/mode-architecture/engines.mjs:19,27-30` 当前选用 `v0.1.11` 的平台专属 CLI 资产，后续必须区分 CLI 包和桌面 App 包。
-- 正在做：两版 release 元数据、原始 `SHA256SUMS` 和 4 个 Win/Linux x64 CLI 包已下载并校验；`v0.1.11` Windows ZIP 目录中有 `client/third-party-licenses.json`，尚未解析内容或读取其他归档目录。隔离配置失误详见下方，不能将通用 C4 判为通过。
-- 下一步：严格验证独立 HOME、USERPROFILE、APPDATA、LOCALAPPDATA、TEMP、TMP 和 TMPDIR 都在本任务临时根目录内、均非用户主目录后，才可继续**只读 ZIP** 里的许可清单；任一断言失败立即停。Linux 包虽然已经校验字节，但暂不读取包内容。若文件不在所检查的资产中，不推断其存在或补写为通过。
+- 正在做：两版 release 元数据、原始 `SHA256SUMS` 和 4 个 Win/Linux x64 CLI 包已下载并校验；两版 Windows ZIP 中的 `client/third-party-licenses.json` 已只读解析结构并记哈希，尚未逐项比对先前未核名单。Linux 包内容尚未读取。隔离配置失误详见下方，不能将通用 C4 判为通过。
+- 下一步：使用同一套隔离断言，只读比较两份 Windows 清单与 `T3-LICENSES.md` 的待核包名和版本；区分清单自报字段、许可证原文与实际再分发范围，不作法律裁定。Linux 包虽然已经校验字节，但暂不读取包内容。若文件不在所检查的资产中，不推断其存在或补写为通过。
 - 没推送的东西：无（以本提交为准）。
 - 环境：工作区 `C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\super-pinkie`；计划使用同一任务目录下的独立临时目录 `C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\pinkie-k8-0-exec-t3a7`；不用测试端口；当前无本批后台进程。工作区附件工具当前不可用。
 - 正在跑的长操作：无。15:34:31 PST 开始的下载与校验脚本已于 15:36:56 PST 退出 0；日志 `pinkie-k8-0-exec-t3a7\cli-checks.log`。
@@ -25,7 +25,24 @@
 2. [`v0.1.13/SHA256SUMS`](https://github.com/pingdotgg/t3code/releases/download/v0.1.13/SHA256SUMS) 原始文件 SHA-256 为 `79b81212bfe6c19e1997220e58f5c6216807e823d43bf49cf8824c0768ea9df6`；[release API](https://api.github.com/repos/pingdotgg/t3code/releases/tags/v0.1.13) 的该资产 digest 与之相同。
 3. 两份清单各列 5 个平台 CLI 包，**不包含**桌面 `T3-Code-<版本>-x64.zip`。桌面 ZIP 的 GitHub API 另给 SHA-256 digest，但不能记作已通过 `SHA256SUMS`。校验文件和 API 同处发布渠道，此处核的是字节一致性，不声称验证了独立签名。
 4. `v0.1.11` Linux x64 包 185,860,354 字节，SHA-256 `2b691c07f5bcb5adea4a863d5324aae7db21bd6d82280cec7787836dcaa013e1`；Windows x64 包 170,186,982 字节，SHA-256 `02c92be05c4007339119c39cfc7db06335ee17563dd17c4ada72bcc43cba9d34`。两项均与对应发布 `SHA256SUMS` 条目及 API 的资产 digest 一致。Windows ZIP 中实见 `t3-0.1.11-win32-x64/client/third-party-licenses.json`（1,057,831 字节）；尚未解析，不以文件存在代替内容核验。
-5. `v0.1.13` Linux x64 包 185,312,913 字节，SHA-256 `64e0f8446d3f618b157d4e5a0a6808ab3c8bf1a1b3e44eab3100e554be05e5d7`；Windows x64 包 170,018,815 字节，SHA-256 `691457b9fb0fec2de132a0da1e801997a79e9be9c148981d291c37bf6d312a3e`。两项与对应 `SHA256SUMS` 和 API digest 一致，但目前没有读取归档内容。
+5. `v0.1.13` Linux x64 包 185,312,913 字节，SHA-256 `64e0f8446d3f618b157d4e5a0a6808ab3c8bf1a1b3e44eab3100e554be05e5d7`；Windows x64 包 170,018,815 字节，SHA-256 `691457b9fb0fec2de132a0da1e801997a79e9be9c148981d291c37bf6d312a3e`。两项与对应 `SHA256SUMS` 和 API digest 一致；Linux 包内容未读，Windows 只读清单见下节。
+
+## Windows x64 CLI 包内许可清单：结构核验
+
+两次只读前都在新 shell 将 `HOME`、`USERPROFILE`、`APPDATA`、`LOCALAPPDATA`、`TEMP`、`TMP` 和 `TMPDIR` 指向任务根下的专用目录，并逐一验证路径在该根目录内且不等于实际用户主目录；隔离根路径的祖先均检查过不是 reparse point。Python 以 `-I -B` 只打开 ZIP，不执行包内代码。
+
+| 官方版本 | ZIP 内清单 | 字节数 | SHA-256 | 清单条目数 |
+|---|---|---:|---|---:|
+| v0.1.11 | `t3-0.1.11-win32-x64/client/third-party-licenses.json` | 1,057,831 | `05865ea32c14299113229e3c1348aef72e5c38931fc1f05e70ea44218d9392b1` | 466 |
+| v0.1.13 | `t3-0.1.13-win32-x64/client/third-party-licenses.json` | 1,065,833 | `a452e39a6f493588b65f1f2bb67c405b32107e70cde75d1b576853f609951e8b` | 462 |
+
+这些是清单对象 `entries` 的长度，不等同于已核实依赖包总数；其中两版的 `@anthropic-ai/claude-agent-sdk@0.3.321` 项自报 license 为 `SEE LICENSE IN README.md`，不据此判断授权范围或证明 README 原文已核。尚未把这两份文件与全部待核包逐个匹配。
+
+本机可复核工件位于本卡所记临时目录（只记录 SHA-256，不把第三方许可证全文提交到本仓）：
+
+- 只读检查器 `inspect-win-manifest.py`：`df70942149b3654571acdafc600e258a18b5aeae68ef9d43608eb7dea2b176f6`；隔离断言包装器 `run-isolated-win-manifest.ps1`：`e9e545aaea34477e0ac41a6ecbd6af848d92446387216ebed3afbb49da86fbc4`。
+- 断言与输出日志 `isolation-0.1.11.log`：`3c1acfec6b0a2a84c3c7234e6f636208429825f7724db58985efa3c6b2fec1f3`；`isolation-0.1.13.log`：`8db732e757478d399a1ad9a3eed348f2afdf8e6dcde5819bafb6078f47a12851`。
+- 资产下载核验脚本 `verify-cli-assets.ps1`：`ef9dbe54636d7880aa76c883ecc96d12f9feca9d25d01b22e67c6e0e90fd8dae`；`cli-checks.log`：`541a714b87849808c17056145f835c0f8d6239847c6975223e498ff87161639a`。
 
 ## 隔离配置失误：留存记录（未作为 C4 通过证据）
 
