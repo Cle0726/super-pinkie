@@ -106,7 +106,8 @@ def summarize_cli_failure(arguments, result):
     text = (result.stdout + "\n" + result.stderr).lower()
     markers = ("unauthorized", "unauthenticated", "authentication", "token", "pairing", "scope",
                "forbidden", "denied", "timeout", "connect", "closed", "method", "device", "protocol",
-               "invalid", "missing", "error")
+               "invalid", "missing", "error", "identity required", "device identity mismatch",
+               "metadata", "approval", "nonce", "signature", "expired", "1006", "1008", "1013")
     return {"method": arguments[2] if len(arguments) > 2 and arguments[0:2] == ["gateway", "call"] else arguments[0],
             "returncode": result.returncode, "stdout_bytes": len(result.stdout.encode("utf-8")),
             "stderr_bytes": len(result.stderr.encode("utf-8")),
@@ -130,6 +131,10 @@ def diagnostic_snapshot(root, temp, process, started):
         except (OSError, ValueError):
             snapshot["extractions"].append({"invalid_build_info": True})
     state = Path(root) / "local/SuperPinkie"
+    cfg = Path(root) / "home/.openclaw"
+    snapshot["device_files"] = {name: (cfg / name).is_file() for name in
+                                ("identity/device.json", "identity/device-auth.json",
+                                 "devices/paired.json", "devices/pending.json")}
     guard_dir = state / "guard"
     counter = guard_dir / "counter.json"
     status = guard_dir / "status.json"
@@ -220,7 +225,7 @@ def validate_package_identity(info, expected_core):
         raise ValueError("Unknown core target")
 
 
-def synthetic_readouts(run_cli):
+def synthetic_readouts(run_cli, *, webview_rpc=None):
     """Compare every requested readout, not just process exit or port readiness."""
     calls = [
         ("sessions.list", {}, [fixture.KEY]),
@@ -234,8 +239,11 @@ def synthetic_readouts(run_cli):
     for method, params, needles in calls:
         # Use the isolated profile's configured local address and token, as
         # the existing packaged native-smoke pairing probe does.
-        output = run_cli(["gateway", "call", method, "--params", json.dumps(params),
-                          "--timeout", "90000", "--json"])
+        if webview_rpc is not None:
+            output = json.dumps(webview_rpc(method, params), ensure_ascii=False)
+        else:
+            output = run_cli(["gateway", "call", method, "--params", json.dumps(params),
+                              "--timeout", "90000", "--json"])
         result[method] = all(needle in output for needle in needles)
     result["skills list"] = fixture.SKILL in run_cli(["skills", "list", "--json"])
     return result
