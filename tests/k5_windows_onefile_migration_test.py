@@ -28,6 +28,18 @@ class OneFileMigrationTests(unittest.TestCase):
         self.assertEqual(endpoint, f"http://127.0.0.1:{port}")
         self.assertEqual(env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"], f"--remote-debugging-port={port}")
 
+    def test_short_readiness_failure_cannot_be_hidden_by_later_recovery(self):
+        report = {}
+        timeout = {"ready": False, "type": "TimeoutError"}
+        with mock.patch.object(probe.native, "digest", return_value="same"), \
+                mock.patch.object(probe, "find_target_processes", return_value=[1]), \
+                mock.patch.object(probe.native, "health_sample", side_effect=[timeout] + [{"ready": True}] * 3):
+            with self.assertRaisesRegex(RuntimeError, "not healthy"):
+                probe.read_phase(None, None, None, "restored", None, None, "same", "upstream", report)
+        state = report["native"]["restored"]
+        self.assertEqual(state["initial_health"], timeout)
+        self.assertTrue(all(item["ready"] for item in state["after_failure"]))
+
     def test_process_selection_is_exact_not_a_name_wide_kill(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

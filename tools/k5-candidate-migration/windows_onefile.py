@@ -74,13 +74,19 @@ def prepare_profile(root):
     return SimpleNamespace(home=home, local=local, temp=temp, state=state, cfg=cfg, data=data, env=env)
 
 
-def ready():
+def health_sample():
     try:
         with HTTP.open(f"http://127.0.0.1:{PORT}/readyz", timeout=2) as response:
             value = json.load(response)
-            return response.status == 200 and isinstance(value, dict) and value.get("ready") is True
-    except (OSError, ValueError):
-        return False
+            return {"ready": response.status == 200 and isinstance(value, dict) and value.get("ready") is True,
+                    "status": response.status}
+    except (OSError, ValueError) as error:
+        return {"ready": False, "status": getattr(error, "code", None),
+                "type": type(getattr(error, "reason", error)).__name__}
+
+
+def ready():
+    return health_sample()["ready"]
 
 
 def summarize_log(path, root):
