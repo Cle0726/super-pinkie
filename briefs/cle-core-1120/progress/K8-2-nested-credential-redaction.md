@@ -19,7 +19,7 @@
 | C1 ★ | **未通过完整本机截图验收**；super-pinkie main Windows 既有严格截图超差，#860 旧候选对照不能替代本提交的截图测试。 |
 | C2 ★ | **没过**。super-pinkie `2f64b8a8` 默认路径本机隔离门禁 669 文件有 22 条失败结果、2 条既有跳过，不是本 PR 候选内核完整门禁。 |
 | C3 ★ | **部分**。super-pinkie main 2f64b8a8 的隔离假插件采样，与 CI 固定参照 cb7931c30 的 5 个老模式 + Metre 各 3 条样例对比通过；Metre 已校验，路径/分隔符替换均为 0。工具未加载本 PR 的候选内核包，不能代替候选运行时的完整 C3。 |
-| C5 ★ | **未完成本提交的逐条对照**。 |
+| C5 ★ | **部分**。两份分支的 package.json / 路径解析文件与各自最新 core base 相同；隔离源代码检查默认目录、配置名及两项覆盖变量通过，包名 openclaw、版本 2027.1.1。未核完整候选包与全部变量，不能记整项通过。 |
 | C4 ★ | **未能完整证明**，仅有局部元数据证据。 |
 | C6 | super-pinkie main 健康棘轮 7/7 和反例通过；最终基线仍需复核。 |
 | C7 ★ | 旧提交 `09747a9e` 的 [CI run 49128248583](https://github.com/Cle0726/cle-core/actions/runs/49128248583) Linux/Windows/macOS 成功，但 C7 在学习营地已考卡文字对比度失败。只改变隔离测试进程日期可复现从通过变失败；详情见 [#861 留言](https://github.com/Cle0726/cle-core/pull/861#issuecomment-7682619132)。#951 当前 Windows 局部补测 10/10，但未合并，不能将本 C7 标绿。新提交 CI 尚待结果。 |
@@ -30,3 +30,7 @@
 - CI 固定参照树 `cb7931c30ef82b7ac591bec456bd0c2bb7ee048f` 在独立工作区；用当前工具从参照树采集到临时文件 `F:\tmp\pinkie-k8-c3-exec-9v42\reference.json`，未覆盖仓库基线。先设 `PINKIE_CORE=openclaw` 采集，再以 `PINKIE_CORE=cle` 对当前 super-pinkie main `2f64b8a8` 运行 `node tools/metre/inject-inventory.mjs --verify-baseline <临时文件> --require-metre`。
 - 输出 `ok: true`、`metreChecked: true`、`profileReplacements: 0`、`portableMatches: 0`、`diffs: []`；五旧模式总哈希两边均 `567b1fa1c3ef0806c84cc8d72ae670a4da6973444cbe5279f0399d5dad064b66`。随后 `tests/metre-inject.test.mjs` 7/7。日志在同一临时目录。
 - 这是该工具模拟插件的文本对照，不启动或安装 #860/#861 候选内核；不能把环境变量切换说成候选包端到端验证。
+## C5 局部复核（2026-12-13，Windows）
+
+- 隔离 HOME 下执行 `F:\tmp\pinkie-k8-c5-exec-9v42\identity-check.mjs`：#860 和 #861 的源代码均返回默认状态目录末尾 `.openclaw`、配置名 `openclaw.json`，`OPENCLAW_STATE_DIR` 和 `OPENCLAW_CONFIG_PATH` 覆盖断言通过；两份 package.json 的 `name=openclaw`、`version=2027.1.1`。日志分别为同目录 `identity-860.log` / `identity-861.log`。
+- 两个代码 PR 相对其 base 的 diff 均未修改 `src/config/paths.ts` 或 `package.json`；对新增/删除行做指定名字和变量模式搜索无命中。这不是对所有环境变量及最终安装包的完整检查。
