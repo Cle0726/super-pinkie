@@ -512,15 +512,31 @@
 
   window.PinkieSessionCards = {cardActions, manageSummary, proposalState, chooseAnchor, forkEntryId, cardMeasure};
   if (typeof MutationObserver !== 'function') return;
-  window.Pinkie?.domWatch?.createObserver(reconcile)?.watch(document.documentElement, {childList: true});
-  for (const name of ['popstate', 'resize', 'pinkie:session-selected', 'laolao:modechange']) window.addEventListener(name, reconcile);
-  window.addEventListener('pinkie:sidebar-gateway-ready', refreshSoon);
-  window.addEventListener('pinkie:gateway-event', ({detail}) => {
-    const eventKey = detail?.payload?.sessionKey;
-    const relevant = eventKey === selected || (data?.cards || []).some(card => card.childKey === eventKey);
-    if (relevant && (detail?.event === 'sessions.changed'
-        || detail?.event === 'agent' && detail.payload?.stream === 'lifecycle'
-        || detail?.event === 'chat' && ['final', 'error', 'aborted'].includes(detail.payload?.state))) refreshSoon();
-  });
-  reconcile();
+  // The deferred legacy script and the module boot may run in either order.
+  // Decide once, before installing any observers or gateway listeners.
+  function start() {
+    if (typeof window.__pinkieStartSessionCards === 'function'
+        && window.__pinkieStartSessionCards() === true) return;
+    window.Pinkie?.domWatch?.createObserver(reconcile)?.watch(document.documentElement, {childList: true});
+    for (const name of ['popstate', 'resize', 'pinkie:session-selected', 'laolao:modechange']) window.addEventListener(name, reconcile);
+    window.addEventListener('pinkie:sidebar-gateway-ready', refreshSoon);
+    window.addEventListener('pinkie:gateway-event', ({detail}) => {
+      const eventKey = detail?.payload?.sessionKey;
+      const relevant = eventKey === selected || (data?.cards || []).some(card => card.childKey === eventKey);
+      if (relevant && (detail?.event === 'sessions.changed'
+          || detail?.event === 'agent' && detail.payload?.stream === 'lifecycle'
+          || detail?.event === 'chat' && ['final', 'error', 'aborted'].includes(detail.payload?.state))) refreshSoon();
+    });
+    reconcile();
+  }
+  if (document.readyState === 'complete' || window.__pinkieStartSessionCards) start();
+  else {
+    const ready = () => {
+      document.removeEventListener('DOMContentLoaded', ready);
+      window.removeEventListener('load', ready);
+      start();
+    };
+    document.addEventListener('DOMContentLoaded', ready);
+    window.addEventListener('load', ready);
+  }
 })();
