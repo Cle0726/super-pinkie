@@ -27,3 +27,8 @@ node --test --test-concurrency=1 tests/ci-draft-routing.test.cjs tests/ci-browse
 ```
 
 查看 PR 最新 SHA 对应的 Actions jobs：普通草稿应仅分配健康度任务；标题前缀草稿及正式 PR 上，按既有平台依赖、路径及同仓限制核对所有适用任务。若需回退，整单回退即可恢复原触发设置，不依赖仓库变量。
+
+## 草稿阶段实测记录
+
+- 初始提交 `07a57a052`：[CI](https://github.com/Cle0726/super-pinkie/actions/runs/49270585884) 的五个任务、[WebKit](https://github.com/Cle0726/super-pinkie/actions/runs/49270585680) 的一个任务全部 skipped，仍创建 [Code health](https://github.com/Cle0726/super-pinkie/actions/runs/49270585855)，符合预期。这不是全量通过。
+- 第二步：给 #1031 加全量前缀后推送本记录，验证同一草稿能按需进入既有全量流程。不得为验证而直接转为正式或合入。
