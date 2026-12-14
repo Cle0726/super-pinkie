@@ -60,6 +60,40 @@ test('测量口径：CRLF/LF 一致，只数独立全局名、观察子树设置
   assert.deepEqual(lf.manualVersions.occurrences.map(({value}) => value), ['x1', 'x2', 'literal3', 'head2', 'chat1']);
 });
 
+test('测量口径：常量旁的注释不漏记手写版本，位置仍指向原文', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-health-versions-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const injection = 'ui/injections/palette.mjs', page = 'ui/palette.cjs';
+  const lines = [
+    'const DAY = /* 🌤 */ "light2" /* 主题 */;',
+    'let NIGHT = "dark3" // 夜间',
+    'var /* 注 */ ALT /* 键 */ = // 备用',
+    "  'alt4';",
+    'const href = `a.css?v=${DAY}&v=${NIGHT}`, again = `b.css?v=${DAY}&v=${ALT}`;',
+    'const UNUSED = "unused";',
+    'const HASH = /* 自动 */ "@hash";',
+    'const DYNAMIC = "prefix" /* 不是固定值 */ + suffix;',
+    'const CONTINUED = "start" // 下一行接着拼',
+    '  + suffix;',
+    'const other = `c.css?v=${HASH}&v=${DYNAMIC}&v=${CONTINUED}`;',
+  ];
+  fs.mkdirSync(path.join(dir, 'ui/injections'), {recursive: true});
+  const empty = await measure(dir);
+  for (const file of [injection, page]) fs.writeFileSync(path.join(dir, file), lines.join('\r\n'));
+  const current = await measure(dir);
+  for (const [section, file, source] of [
+    ['manualVersions', injection, 'injections'], ['pageVersions', page, 'pages'],
+  ]) {
+    const expected = [[1, 'light2'], [2, 'dark3'], [4, 'alt4']].map(([line, value]) =>
+      ({file, source, line, column: lines[line - 1].indexOf(value) + 1, value}));
+    assert.deepEqual(current[section].occurrences, expected);
+    assert.equal(current[section].total, expected.length);
+  }
+  const {increases} = healthChanges(current, empty);
+  assert.equal(increases.length, 2, increases.join('\n'));
+  for (const file of [injection, page]) assert.ok(increases.some(message => message.includes(file)));
+});
+
 test('例外仅放行该文件的准确计数；新文件上限、全仓版本总量及缩小后的同步仍生效', () => {
   const empty = {injections: {}, longFiles: {}, manualVersions: {total: 0, occurrences: []}};
   const file = 'services/example.mjs', versionFile = 'tools/ui-parity/bundle.py';

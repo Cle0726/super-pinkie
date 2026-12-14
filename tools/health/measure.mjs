@@ -154,6 +154,36 @@ function injectionMetrics(text, globals) {
   return {...literal, ...indirectMetrics(text, literal, names)};
 }
 
+// 只认已有的单名声明。逐段略过空白和注释，不改原文，保留值在文件里的 UTF-16 位置。
+function collectVersionConstants(text, used, matches) {
+  const trivia = /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\//y;
+  function skipTrivia(from) {
+    trivia.lastIndex = from;
+    while (trivia.exec(text)) from = trivia.lastIndex;
+    return from;
+  }
+
+  const name = /[\w$]+/y;
+  const literal = /(['"`])([a-z0-9_][a-z0-9._%+-]*)\1/diy;
+  for (const keyword of text.matchAll(/\b(?:const|let|var)(?=\s|\/[*/])/gi)) {
+    name.lastIndex = skipTrivia(keyword.index + keyword[0].length);
+    const id = name.exec(text);
+    if (!id || !used.has(id[0])) continue;
+    const equal = skipTrivia(name.lastIndex);
+    if (text[equal] !== '=') continue;
+    literal.lastIndex = skipTrivia(equal + 1);
+    const value = literal.exec(text);
+    if (!value) continue;
+    const end = skipTrivia(literal.lastIndex);
+    if (end < text.length && !';,'.includes(text[end])) {
+      // 省略分号的声明要有换行；注释后继续拼接、取属性等仍然是动态值。
+      if (!text.slice(literal.lastIndex, end).includes('\n')) continue;
+      if (/^(?:[.+\-*/%&|^<>=?(`\[]|(?:in|instanceof)\b)/.test(text.slice(end))) continue;
+    }
+    matches.push([value.indices[2][0], value[2]]);
+  }
+}
+
 function versionLocations(file, text, source) {
   const matches = [];
   function collectQueries(fragment, offset = 0) {
@@ -169,12 +199,7 @@ function versionLocations(file, text, source) {
   }
   if ((source === 'injections' || source === 'pages') && /\.[cm]?js$/.test(file)) {
     const used = new Set([...text.matchAll(/[?&]v=\$\{\s*([\w$]+)\s*\}/g)].map(m => m[1]));
-    if (used.size) {
-      const declaration = /\b(?:const|let|var)\s+([\w$]+)\s*=\s*(['"`])([a-z0-9_][a-z0-9._%+-]*)\2(?=[ \t]*(?:[;,\n]|$))/gid;
-      for (const m of text.matchAll(declaration)) {
-        if (used.has(m[1])) matches.push([m.indices[3][0], m[3]]);
-      }
-    }
+    if (used.size) collectVersionConstants(text, used, matches);
   }
   let line = 1, start = 0, end = text.indexOf('\n');
   return matches.sort(([a], [b]) => a - b).map(([index, value]) => {
