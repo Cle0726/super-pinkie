@@ -14,7 +14,7 @@ import {
   assertSafePort, assertSafeBaseUrl, parseCliArgs, buildScenarioUrl, buildShotPlan,
   formatShotRecord, evaluateDomMetrics, evaluateRepeatDeterminism, scanBrandLeaks,
   startIsolatedStaticServer, freezeClockScript,
-  querySelectorDeep, elementFromPointDeep, activeElementDeep,
+  querySelectorDeep, elementFromPointDeep, activeElementDeep, measureTempoChip,
 } from '../tools/pr-shots/metre-web-suite.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -217,6 +217,7 @@ test('mw-tempo-chip：箭头左缘严格大于文本右缘且零裁切', () => {
   const ctx = {width: 1440, theme: 'day'};
   assert.equal(evaluateDomMetrics('mw-tempo-chip', baseMetrics({arrowLeft: 100.5, textRight: 100, clipped: false}), ctx).ok, true);
   assert.equal(evaluateDomMetrics('mw-tempo-chip', baseMetrics({arrowLeft: 100, textRight: 100, clipped: false}), ctx).ok, false);
+  assert.equal(evaluateDomMetrics('mw-tempo-chip', baseMetrics({arrowLeft: Infinity, textRight: 100, clipped: false}), ctx).ok, false);
   assert.equal(evaluateDomMetrics('mw-tempo-chip', baseMetrics({arrowLeft: 99, textRight: 100, clipped: false}), ctx).ok, false);
   assert.equal(evaluateDomMetrics('mw-tempo-chip', baseMetrics({arrowLeft: 100.5, textRight: 100, clipped: true}), ctx).ok, false);
 });
@@ -403,6 +404,123 @@ function fakeShadowRoot(children = []) {
   for (const child of root.children) child._root = root;
   return root;
 }
+
+// 走真实的 #839 采集器，再交给判定器；直接喂 clipped: false 抓不到跨胶囊串取。
+function tempoFixture({outside, nested = false} = {}) {
+  const box = (id, left, width) => {
+    const node = fakeElement({attrs: {'data-testid': id}});
+    node.rect = {left, right: left + width, top: 10, bottom: 26, width, height: 16};
+    node.getBoundingClientRect = () => node.rect;
+    node.clientWidth = node.scrollWidth = width;
+    node.clientHeight = node.scrollHeight = 16;
+    return node;
+  };
+  const label = box('tempo-label', 10, 50);
+  const arrow = box('tempo-arrow', 66, 10);
+  arrow._attrs['aria-hidden'] = 'true'; // 装饰箭头不朗读，视觉验收仍必须看得见。
+  const chip = box('tempo-chip', 0, 90);
+  const parts = [label, arrow].filter((part) => part._attrs['data-testid'] !== outside);
+  if (nested) {
+    const wrapper = fakeElement({shadow: fakeShadowRoot(parts)});
+    chip.shadowRoot = fakeShadowRoot([wrapper]);
+    chip.shadowRoot.host = chip;
+    wrapper.shadowRoot.host = wrapper;
+  } else {
+    chip.children = parts;
+    for (const part of parts) part.parentElement = chip;
+  }
+  const stray = [label, arrow].filter((part) => !parts.includes(part));
+  const host = fakeElement({children: [chip, ...stray]});
+  const doc = fakeElement({tag: 'html', children: [host]});
+  doc.defaultView = {innerWidth: 1024, innerHeight: 700, getComputedStyle: (node) => node.style ?? {}};
+  const read = () => measureTempoChip(doc);
+  const passes = () => evaluateDomMetrics('mw-tempo-chip', baseMetrics(read()), {width: 1024, theme: 'day'}).ok;
+  return {chip, label, arrow, host, read, passes};
+}
+
+test('mw-tempo-chip：只采集同一胶囊里的标签和箭头，兼容多层 open shadow', () => {
+  for (const nested of [false, true]) {
+    const fixture = tempoFixture({nested});
+    assert.deepEqual(fixture.read(), {arrowLeft: 66, textRight: 60, clipped: false});
+    assert.equal(fixture.passes(), true);
+  }
+  const nestedChip = tempoFixture();
+  const other = fakeElement({classes: ['pk-tempo-chip'], children: [nestedChip.arrow]});
+  other.matches = (selector) => fakeMatches(other, selector);
+  other.parentElement = nestedChip.chip;
+  nestedChip.chip.children = [nestedChip.label, other];
+  assert.equal(nestedChip.passes(), false);
+  const missing = tempoFixture();
+  delete missing.chip._attrs['data-testid'];
+  assert.equal(missing.passes(), false);
+  for (const outside of ['tempo-label', 'tempo-arrow']) {
+    assert.equal(tempoFixture({outside}).passes(), false, outside);
+  }
+});
+
+test('mw-tempo-chip：隐藏、透明、零面积不能用原坐标过关', () => {
+  for (const key of ['chip', 'label', 'arrow']) {
+    for (const dim of ['width', 'height']) {
+      const fixture = tempoFixture();
+      fixture[key].rect[dim] = 0;
+      assert.equal(fixture.passes(), false, key + ' ' + dim);
+    }
+    const hidden = tempoFixture();
+    hidden[key].style = {visibility: 'hidden'};
+    assert.equal(hidden.passes(), false, key);
+  }
+  const transparent = tempoFixture({nested: true});
+  transparent.host.style = {opacity: '0'};
+  assert.equal(transparent.passes(), false);
+});
+
+test('mw-tempo-chip：祖先隐藏但后代显式可见时，以后代计算出的 visibility 为准', () => {
+  const fixture = tempoFixture({nested: true});
+  fixture.host.style = {visibility: 'hidden'};
+  for (const node of [fixture.chip, fixture.label, fixture.arrow]) node.style = {visibility: 'visible'};
+  assert.equal(fixture.passes(), true);
+  fixture.arrow.style.visibility = 'hidden';
+  assert.equal(fixture.passes(), false);
+});
+
+test('mw-tempo-chip：四边紧贴 padding 边可过，进入裁切边框半像素即失败', () => {
+  const {host, passes} = tempoFixture();
+  host.style = {
+    overflowX: 'hidden', overflowY: 'hidden',
+    borderTopWidth: '4px', borderRightWidth: '6px', borderBottomWidth: '8px', borderLeftWidth: '10px',
+  };
+  const box = {left: -10, right: 96, top: 6, bottom: 34};
+  host.getBoundingClientRect = () => box;
+  assert.equal(passes(), true);
+  for (const [edge, delta] of [['left', 0.5], ['right', -0.5], ['top', 0.5], ['bottom', -0.5]]) {
+    box[edge] += delta;
+    assert.equal(passes(), false, edge);
+    box[edge] -= delta;
+  }
+  host.style.overflowX = host.style.overflowY = 'visible';
+  box.right -= 1;
+  assert.equal(passes(), true);
+});
+
+test('mw-tempo-chip：脱离胶囊的箭头、换行、文字裁切都不能过关', () => {
+  const offscreen = tempoFixture();
+  offscreen.chip.rect.left = -10;
+  assert.equal(offscreen.passes(), false);
+  const shifted = tempoFixture();
+  Object.assign(shifted.arrow.rect, {left: 85, right: 95});
+  assert.equal(shifted.passes(), false);
+  const wrapped = tempoFixture();
+  Object.assign(wrapped.chip.rect, {height: 40, bottom: 50});
+  Object.assign(wrapped.arrow.rect, {top: 28, bottom: 44});
+  assert.equal(wrapped.passes(), false);
+  const ancestor = tempoFixture();
+  ancestor.host.style = {overflowX: 'hidden'};
+  ancestor.host.getBoundingClientRect = () => ({left: 0, right: 65});
+  assert.equal(ancestor.passes(), false);
+  const clipped = tempoFixture();
+  clipped.label.scrollWidth += 2;
+  assert.equal(clipped.passes(), false);
+});
 
 test('querySelectorDeep 穿透多层 open Shadow DOM 命中 nav toggle 与 stage', () => {
   const toggle = fakeElement({classes: ['topbar-nav-toggle']});

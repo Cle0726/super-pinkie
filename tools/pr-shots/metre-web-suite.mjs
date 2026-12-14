@@ -327,7 +327,9 @@ export function evaluateDomMetrics(scenarioId, metrics = {}, {width, theme} = {}
     }
   }
   if (scenarioId === 'mw-tempo-chip') {
-    if (!(typeof m.arrowLeft === 'number' && typeof m.textRight === 'number' && m.arrowLeft > m.textRight)) {
+    if (!Number.isFinite(m.arrowLeft) || !Number.isFinite(m.textRight)) {
+      fail('arrowLeft', '#839 缺少同一可见节奏胶囊内的箭头或文字坐标');
+    } else if (m.arrowLeft <= m.textRight) {
       fail('arrowLeft', `#839 箭头左缘必须严格大于文本右缘，实际 ${String(m.arrowLeft)} <= ${String(m.textRight)}`);
     }
     if (m.clipped !== false) fail('clipped', `#839 箭头必须零裁切，实际 clipped=${String(m.clipped)}`);
@@ -560,9 +562,6 @@ function scenarioSelectors() {
   return {
     stage: ['[data-testid="metre-stage"]', '.metre-stage', '#metre-stage', '[data-metre-stage]', '.hall-stage'],
     recap: ['[data-testid="month-recap"]', '.metre-recap', '[data-metre-recap]', '.month-recap'],
-    tempoChip: ['[data-testid="tempo-chip"]', '.metre-tempo', '.pk-tempo-chip'],
-    tempoArrow: ['[data-testid="tempo-arrow"]', '.metre-tempo__arrow', '.tempo-arrow'],
-    tempoLabel: ['[data-testid="tempo-label"]', '.metre-tempo__label', '.tempo-label'],
     engineChip: ['[data-testid="engine-chip"]', '.pk-eng-chip', '[data-testid="engine-menu-trigger"]'],
     engineMenu: ['[data-testid="engine-menu"]', '.pk-eng-menu', '[role="menu"]'],
     drawer: ['[data-testid="engine-drawer"]', '.metre-drawer', '.engine-drawer'],
@@ -661,6 +660,69 @@ async function evaluateDeep(page, fn, arg) {
   return page.evaluate(script);
 }
 
+// #839：只量同一个胶囊里的文字和箭头。把这个函数本身送到页面，单测也走同一条路径。
+export function measureTempoChip(root) {
+  const doc = root ?? document;
+  const chipSelectors = ['[data-testid="tempo-chip"]', '.metre-tempo', '.pk-tempo-chip'];
+  const pick = (scope, selectors) => {
+    for (const selector of selectors) {
+      const element = querySelectorDeep(scope, selector);
+      if (element) return element;
+    }
+    return null;
+  };
+  const chip = pick(doc, chipSelectors);
+  const label = pick(chip, ['[data-testid="tempo-label"]', '.metre-tempo__label', '.tempo-label']);
+  const arrow = pick(chip, ['[data-testid="tempo-arrow"]', '.metre-tempo__arrow', '.tempo-arrow']);
+  const view = doc.defaultView;
+  const parentOf = (node) => node.assignedSlot ?? node.parentElement ?? node.getRootNode()?.host;
+  const px = (width) => Number.parseFloat(width) || 0;
+  const visibleRect = (element) => {
+    if (!element) return null;
+    const rect = element.getBoundingClientRect();
+    if (!(rect.width > 0 && rect.height > 0)) return null;
+    // 透明祖先不改变子节点的 opacity；跨 slot 和 open shadow 向上确认实际归属与可见性。
+    let owned = false;
+    for (let node = element; node; node = parentOf(node)) {
+      if (node === chip) owned = true;
+      else if (!owned && chipSelectors.some((selector) => node.matches?.(selector))) return null;
+      const style = view.getComputedStyle(node);
+      // visibility 可被后代显式覆盖，看被测元素的最终计算值；祖先透明则仍不可见。
+      if (node === element && (style.visibility === 'hidden' || style.visibility === 'collapse')) return null;
+      if (style.display === 'none' || style.contentVisibility === 'hidden' || Number(style.opacity) === 0) return null;
+      // 父容器可裁掉子节点，但子节点自己的 scrollWidth / clientWidth 仍会相等。
+      const clipX = style.overflowX && style.overflowX !== 'visible';
+      const clipY = style.overflowY && style.overflowY !== 'visible';
+      if (node !== element && (clipX || clipY)) {
+        // 普通未缩放容器的 overflow 在 padding 边裁切；DOMRect 给的是边框外缘。
+        const box = node.getBoundingClientRect();
+        if (clipX && (rect.left < box.left + px(style.borderLeftWidth)
+          || rect.right > box.right - px(style.borderRightWidth))) return null;
+        if (clipY && (rect.top < box.top + px(style.borderTopWidth)
+          || rect.bottom > box.bottom - px(style.borderBottomWidth))) return null;
+      }
+    }
+    return owned ? rect : null;
+  };
+  const frame = visibleRect(chip);
+  const text = visibleRect(label);
+  const mark = visibleRect(arrow);
+  if (!frame || !text || !mark) return {arrowLeft: null, textRight: null, clipped: true};
+
+  const inside = (rect) => rect.left >= frame.left && rect.right <= frame.right
+    && rect.top >= frame.top && rect.bottom <= frame.bottom;
+  const sameLine = Math.max(text.top, mark.top) < Math.min(text.bottom, mark.bottom);
+  const overflow = (element) => element.scrollWidth > element.clientWidth + 1
+    || element.scrollHeight > element.clientHeight + 1;
+  return {
+    arrowLeft: mark.left,
+    textRight: text.right,
+    clipped: !inside(text) || !inside(mark) || !sameLine
+      || frame.left < 0 || frame.top < 0 || frame.right > view.innerWidth || frame.bottom > view.innerHeight
+      || overflow(chip) || overflow(label) || overflow(arrow),
+  };
+}
+
 async function collectScenarioMetrics(page, shot) {
   const selectors = scenarioSelectors();
   if (shot.scenario === 'mw-home-recap') {
@@ -683,35 +745,7 @@ async function collectScenarioMetrics(page, shot) {
     }, {stageSels: selectors.stage, recapSels: selectors.recap});
   }
   if (shot.scenario === 'mw-tempo-chip') {
-    return evaluateDeep(page, ({chipSels, arrowSels, labelSels}) => {
-      const pick = (list) => {
-        for (const selector of list) {
-          const element = querySelectorDeep(document, selector);
-          if (element) return element;
-        }
-        return null;
-      };
-      const chip = pick(chipSels);
-      // chip 自身可能带 shadowRoot，或箭头/文本位于其子节点的 shadowRoot 内，一律深层查找。
-      const withinChip = (list) => {
-        if (!chip) return null;
-        for (const selector of list) {
-          const element = querySelectorDeep(chip, selector);
-          if (element) return element;
-        }
-        return null;
-      };
-      const arrow = withinChip(arrowSels) || pick(arrowSels);
-      const label = withinChip(labelSels) || pick(labelSels);
-      const arrowRect = arrow ? arrow.getBoundingClientRect() : null;
-      const labelRect = label ? label.getBoundingClientRect() : null;
-      const overflow = (element) => !!element && (element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1);
-      return {
-        arrowLeft: arrowRect ? arrowRect.left : null,
-        textRight: labelRect ? labelRect.right : null,
-        clipped: overflow(chip) || overflow(label) || overflow(arrow),
-      };
-    }, {chipSels: selectors.tempoChip, arrowSels: selectors.tempoArrow, labelSels: selectors.tempoLabel});
+    return evaluateDeep(page, measureTempoChip);
   }
   if (shot.scenario === 'mw-engine-menu-esc') {
     const metrics = {menuOpenAfterEsc: null, focusReturnedToChip: null, drawerOrBoardTriggered: null};
