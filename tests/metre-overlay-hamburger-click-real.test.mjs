@@ -95,7 +95,7 @@ async function clickAndMeasureDrawer(page, rect, selector, frames) {
 
 // #767：抽屉打开之后，整条抽屉（不只是顶栏那一条缝）必须完整可见、能点。拿会话列表第一项
 // 做命中测试——如果浮层还垫在抽屉上面，elementFromPoint 会命中浮层（.pk-metre-board 及其子元素），
-// 不会命中侧栏自身或会话行。
+// 不会命中会话行。只命中侧栏还不够：行隐藏、坍缩或被相邻元素挡住时也会命中侧栏。
 function drawerFirstSessionHitTest() {
   const shell = document.querySelector('.shell.shell--nav-drawer-open');
   if (!shell) return {error: '.shell.shell--nav-drawer-open'};
@@ -116,6 +116,7 @@ function drawerFirstSessionHitTest() {
   const overlay = document.querySelector('.pk-metre-board.is-overlay');
   return {
     hitsSidebar: Boolean(top && nav.contains(top)),
+    hitsRow: Boolean(top && row.contains(top)),
     hitsOverlay: Boolean(top && overlay && overlay.contains(top)),
     topTag: top ? `${top.tagName.toLowerCase()}.${top.className}` : null,
     rect: {top: r.top, left: r.left, width: r.width, height: r.height},
@@ -151,7 +152,9 @@ test('820 宽 Metre 浮层打开后，汉堡按钮点得到、抽屉立刻开（
   const sessionHit = await page.evaluate(drawerFirstSessionHitTest);
   assert.equal(sessionHit.error, undefined, `找不到 ${sessionHit.error}`);
   assert.ok(!sessionHit.hitsOverlay, `抽屉被浮层盖住：会话列表第一项的命中测试落到了浮层上（${JSON.stringify(sessionHit.rect)}）`);
+  assert.ok(sessionHit.rect.width > 0 && sessionHit.rect.height > 0, `会话列表第一项没有可点击区域：${JSON.stringify(sessionHit.rect)}`);
   assert.ok(sessionHit.hitsSidebar, `会话列表第一项点不到：命中测试落到了 ${sessionHit.topTag}（${JSON.stringify(sessionHit.rect)}）`);
+  assert.ok(sessionHit.hitsRow, `会话列表第一项被侧栏内其他元素挡住：命中 ${sessionHit.topTag}（${JSON.stringify(sessionHit.rect)}）`);
 });
 
 test('反例：若浮层不让出顶栏高度（去掉 top 覆盖），同一次点击会被浮层吞掉', {timeout: 60_000}, async (t) => {
