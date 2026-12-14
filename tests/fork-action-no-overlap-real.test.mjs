@@ -96,8 +96,10 @@ test('fork-btn-no-overlap: mixed Markdown 正文、行内标签和换行间隙',
     <div class="chat-bubble" data-message-id="fixture"><div class="chat-text">
       <p id="mixed">before <code>inline</code> after</p>
       <p><strong id="nested">nested <em>emphasis</em> suffix</strong></p>
-      <p id="lines">upper line\nlower line<code>tail</code></p>
       <p id="plain">plain</p>
+      <div id="crop" style="width:48px;height:56px;border:2px solid">
+        <p id="lines">upper line\nlower line<code>tail</code></p>
+      </div>
     </div></div>
     <div class="chat-group-footer"><button class="pinkie-fork-action" data-message-id="fixture"></button></div>
   </div>`);
@@ -109,19 +111,32 @@ test('fork-btn-no-overlap: mixed Markdown 正文、行内标签和换行间隙',
     };
     const inside = (r) => [r.left + 2, r.top + 2];
     const [upper, lower] = rects('lines', 0);
+    const crop = document.getElementById('crop');
+    const edge = crop.getBoundingClientRect().left + crop.clientLeft + crop.clientWidth;
     return {
       before: inside(rects('mixed', 0)[0]), after: inside(rects('mixed', 2)[0]),
       inline: inside(rects('mixed', 1)[0]), nested: inside(rects('nested', 0)[0]),
       plain: inside(rects('plain', 0)[0]), secondLine: inside(lower),
       gap: [upper.left + 2, (upper.bottom + lower.top) / 2 - 4],
+      outsideX: [edge + 4, upper.top + 2], acrossEdge: [edge - 4, upper.top + 2],
     };
   });
-  for (const [name, point] of Object.entries(positions)) {
+  const check = async (name, point, expected) => {
     await page.locator('.pinkie-fork-action').evaluate((key, [x, y]) => {
       key.style.left = x + 'px';
       key.style.top = y + 'px';
     }, point);
     const {overText} = await page.evaluate(measureKey, {index: 0});
-    assert.equal(overText, name === 'gap' ? 0 : 64, name);
+    assert.equal(overText, expected, name);
+  };
+  for (const [name, point] of Object.entries(positions)) {
+    await check(name, point, name === 'gap' ? 0 : 64);
+  }
+  // 同一段排版文字：默认溢出可见；祖先裁掉右侧与下行后，只算探针仍留在框内的部分。
+  for (const mode of ['hidden', 'clip']) {
+    await page.locator('#crop').evaluate((el, value) => { el.style.overflow = value; }, mode);
+    await check(mode + ' x', positions.outsideX, 0);
+    await check(mode + ' y', positions.secondLine, 0);
+    await check(mode + ' partial', positions.acrossEdge, 32);
   }
 });

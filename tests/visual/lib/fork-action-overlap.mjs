@@ -43,6 +43,28 @@ export function measureKey({index, asMain = false}) {
   const q = key.getBoundingClientRect();
   const overlap = (r) => Math.max(0, Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top))
     * Math.max(0, Math.min(q.right, r.right) - Math.max(q.left, r.left));
+  // Range 给的是排版矩形，不扣 overflow 裁掉的部分。仅对命中探针的直接文字，
+  // 沿普通块盒逐轴取可见交集，保留 visible 溢出；原有叶子量法不变。
+  const directTextOverlap = (el, r) => {
+    if (!overlap(r)) return 0;
+    let {left, right, top, bottom} = r;
+    for (let box = el; box; box = box.parentElement) {
+      const {display, overflowX, overflowY} = getComputedStyle(box);
+      if (display === 'inline' || display === 'contents' || (overflowX === 'visible' && overflowY === 'visible')) continue;
+      const b = box.getBoundingClientRect();
+      if (overflowX !== 'visible') {
+        const x = b.left + box.clientLeft;
+        left = Math.max(left, x);
+        right = Math.min(right, x + box.clientWidth);
+      }
+      if (overflowY !== 'visible') {
+        const y = b.top + box.clientTop;
+        top = Math.max(top, y);
+        bottom = Math.min(bottom, y + box.clientHeight);
+      }
+    }
+    return overlap({left, right, top, bottom});
+  };
   const overText = [...group.querySelectorAll('.chat-text')].flatMap((t) => [...t.querySelectorAll('*'), t]).reduce((sum, el) => {
     if (!el.children.length) return sum + overlap(el.getBoundingClientRect());
     // 如 <p>前文 <code>命令</code> 后文</p>：code 已按叶子计过，只补两侧的文字。
@@ -51,7 +73,7 @@ export function measureKey({index, asMain = false}) {
       if (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) continue;
       const range = document.createRange();
       range.selectNodeContents(node);
-      for (const r of range.getClientRects()) sum += overlap(r);
+      for (const r of range.getClientRects()) sum += directTextOverlap(el, r);
     }
     return sum;
   }, 0);
