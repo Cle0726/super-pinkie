@@ -404,13 +404,13 @@ html[data-pinkie-reduce-motion] :is(.pk-metre-quick__card, .pk-metre-quick__card
 .pk-mb-raw .pk-mb-log { max-height: 320px; overflow: auto; }
 .pk-mb-memory__side { display: grid; gap: 8px; min-width: 0; }
 .pk-metre-board__card[data-metre-state="live"] .pk-mb-memory__list li { grid-template-columns: auto minmax(0, 1fr) auto; }
-.pk-mb-memory__acts { display: none; }
-.pk-mb-memory__list li:hover .pk-mb-memory__acts, .pk-mb-memory__list li:focus-within .pk-mb-memory__acts { display: inline-flex; }
+.pk-mb-memory__list .pk-mb-memory__acts { overflow: visible; flex-wrap: wrap; justify-content: flex-end; }
+@container metre-board (max-width: 380px) { .pk-mb-memory__acts { grid-column: 1 / -1; padding-block: 4px; } }
 .pk-mb-badge, .pk-mb-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: var(--metre-accent, #96681C); color: var(--metre-bg, #FAF9F5); font: 600 11px/1 var(--metre-sans, system-ui, sans-serif); font-variant-numeric: tabular-nums; }
 /* 断线 / 读不到：读到过数据才整体变灰；一份数据都没读到过的（「正在读取…」「—」占位）不再叠灰，夜间灰字对比度 ≥ 4.5:1（占位「—」≥ 3:1） */ .pk-metre-board.is-stale:has(.pk-metre-board__body:not(.is-placeholder) > :not(.pk-mb-empty)) :is(.pk-metre-board__grid, .pk-metre-board__stats) { opacity: 0.55; filter: grayscale(0.6); }
 .pk-metre-board.is-stale .pk-metre-board__notice b { background: var(--metre-v4); }
-@media (max-width: 760px) {
-  .pk-mb-memory__acts { display: inline-flex; }
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
+  .pk-mb-memory__list li:not(:hover):not(:focus-within) .pk-mb-memory__acts { width: 0; flex-wrap: nowrap; overflow: clip; pointer-events: none; }
 }
 /* ---------- 停靠在右边（11-15：不再全屏，对话和流式输出留在左边看得见） ----------
  * laolao-metre-board.js 的 place() 量好宽度写进 --metre-board-w，并给 html 打上 data-metre-board="dock"；
