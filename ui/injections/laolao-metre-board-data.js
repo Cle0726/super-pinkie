@@ -246,15 +246,15 @@
     }
     return wrap;
   }
-
-  function rawNode(raw) {
-    const details = h('details', 'pk-mb-raw');
-    details.append(h('summary', '', `展开 ${raw.length} 条事件`));
-    const pre = h('pre', 'pk-mb-log');
-    pre.innerHTML = raw.slice().reverse().map((item) => `<span><time>${clockSec(item.at)}</time> <b>${esc(item.event)}</b> ${esc(Object.entries(item.data || {}).map(([k, v]) => `${k}=${v}`).join(' '))}</span>`).join('\n');
-    details.append(pre);
-    if (!raw.length) return empty('暂无日志');
-    return details;
+  let rawFrame;
+  function fillRaw(b, view) {
+    const raw = view.raw || [], key = sessionKey(), scope = key && JSON.stringify([key, view.sessionKey]);
+    if (!raw.length) return b.fill('raw', empty('暂无日志'));
+    const current = scope && rawFrame?.b === b && rawFrame.scope === scope && rawFrame.details.isConnected && rawFrame.details;
+    const details = current || h('details', 'pk-mb-raw', '<summary></summary><pre class="pk-mb-log"></pre>');
+    details.querySelector('summary').textContent = `展开 ${raw.length} 条事件`;
+    details.querySelector('pre').innerHTML = raw.slice().reverse().map((item) => `<span><time>${clockSec(item.at)}</time> <b>${esc(item.event)}</b> ${esc(Object.entries(item.data || {}).map(([k, v]) => `${k}=${v}`).join(' '))}</span>`).join('\n');
+    if (!current) { rawFrame = {b, scope, details}; b.fill('raw', details); }
   }
 
   // ---------- 项目规矩（G4）：project-brief.mjs 读给模型的那几个文件，在这里露出来，点开在工作台里改 ----------
@@ -442,7 +442,7 @@
     b.fill('timeline', timelineNode(view.timeline || []));
     b.fill('changes', changesNode(view.changes || []));
     b.fill('runtime', runtimeNode(view.runtime || {}, view.overview));
-    b.fill('raw', rawNode(view.raw || []));
+    fillRaw(b, view);
     badge((view.pending || []).length);
   }
   function renderNoSession() {
