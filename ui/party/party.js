@@ -83,7 +83,7 @@
   function messageNode(message){
     if(message.sender==='system'){
       if(message.kind==='error'){const details=element('details','notice error');details.append(element('summary','','这次没有完成，点开查看原因'),element('pre','',message.body));return details;}
-      return element('div','notice',message.body.replace(/Codex/g,'紫悦').replace(/OpenClaw/g,'C.le.'));
+      return element('div','notice',message.body.replace(/Codex/g,'紫悦').replace(message.kind==='notice'?/OpenClaw|\bCLE[ \t]+Kk\b/g:/OpenClaw/g,'C.le.'));
     }
     const row=element('article','message '+(message.sender==='user'?'user':''));row.dataset.id=String(message.id);row.append(avatar(message.sender));
     const body=element('div','message-body');const meta=element('div','message-meta');
