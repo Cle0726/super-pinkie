@@ -6,6 +6,7 @@ so the repository no longer keeps a desktop/windows/mac-runtime/ directory and
 build-win.ps1 no longer overlays one onto the Windows package. These checks
 keep the snapshot from quietly coming back.
 """
+import os
 from pathlib import Path
 import unittest
 
@@ -18,6 +19,12 @@ class MacSnapshotRetiredTest(unittest.TestCase):
     def test_snapshot_directory_does_not_exist(self):
         self.assertFalse(SNAPSHOT.exists(),
                           f"{SNAPSHOT} should have been removed when the snapshot was retired")
+
+    def test_snapshot_refresh_script_does_not_exist(self):
+        script = ROOT / "tools/windows-package/refresh_mac_runtime.py"
+        # A dangling symlink would also bring the retired path back.
+        self.assertFalse(os.path.lexists(script),
+                         f"{script} should have been removed with the snapshot")
 
     def test_build_script_does_not_reference_the_snapshot(self):
         text = BUILD_SCRIPT.read_text(encoding="utf-8")
