@@ -204,6 +204,28 @@ test('L4b：setProperty 其他参数、注释内容和动态优先级不算静�
   assert.deepEqual(increases, []);
 });
 
+test('L4b：setProperty 前两参的正则逗号不是分隔符，除法和动态优先级仍按原口径', async t => {
+  const file = 'ui/injections/laolao-priority-regexp.js', other = 'ui/palette/dynamic.js';
+  const calls = [
+    'el.style.setProperty("color", /,/.test(s) ? "red" : "blue", "important");',
+    'el.style.setProperty(/a,b/.test(s) ? "color" : "background-color", "red", "important");',
+    String.raw`el.style.setProperty("color", /* choose */ /a\/,b/.test(s) ? "red" : "blue", /* pin */ "important");`,
+    'el.style.setProperty("color", /[),/]/.test(s) ? "red" : "blue", "important");',
+    'el.style.setProperty("color", w / h > 1 ? "red" : "blue", "important");',
+  ];
+  const {current, increases} = await growthAfter(t, {
+    [file]: calls.join('\n'),
+    [other]: [
+      'el.style.setProperty("color", /,/.test(s) ? "red" : "blue", flag ? "important" : "");',
+      'el.style.setProperty("color", w / h > x / y ? "red" : "blue", "", "important");',
+    ].join('\n'),
+  });
+  assert.equal(current.injections[file].importantIndirect, calls.length);
+  assert.equal(current.otherUi[other].importantIndirect, 0);
+  assert.equal(mentions(increases, file).length, 1, increases.join('\n'));
+  assert.deepEqual(mentions(increases, other), []);
+});
+
 test('L6：要量的文件含 NUL 或不是 UTF-8 时直接报错，不静默跳过', async t => {
   const nul = scratch(t, {...CLEAN, 'ui/injections/laolao-audit-null.js': '// \0\n' + BAD});
   await assert.rejects(quick(nul), /laolao-audit-null\.js 含 NUL 字节/);
