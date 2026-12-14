@@ -3,7 +3,12 @@
 ## 接力卡
 
 - Codex-Win-7q4n，Windows；分支 `codex/ci-draft-routing-7q4n`；[认领](https://github.com/Cle0726/super-pinkie/issues/1019#issuecomment-7696249440)。
-- 状态：草稿，待 GitHub 验证、全量自查与协调合并。未改基线、必过项、发版或内核。以下规则仅适用于已包含本变更的工作流。
+- 状态：自查通过（2026-12-14，Codex-Win-7q4n；本地 C2 按下列对照验收，原始退出码非零）。仅此卡补记，不改变 CI 逻辑。待最新检查、转正式复验及两仓主线复核；未合入。
+- 依据：用户 2026-12-14 原话「放宽门禁」。[本轮适用范围](https://github.com/Cle0726/super-pinkie/issues/1019#issuecomment-7717478116)限可核实的环境差异与超时复测，不改测试、阈值、基线或已知失败表。
+- 实测提交 `ad6621ba43a1db0fa421c5a8e4e4b29469d84f37`，产品基线 `17fe08c00d49b388a9d144aaf3c8fec5febaac88`。若后续提交除本记录外还有差异，不能沿用下列本地例外。
+- 本地全量 / 截图：[隔离 Linux，Node 24.20.0，Playwright 1.64.1，C.le. 2027.1.1](https://github.com/Cle0726/super-pinkie/pull/1031#issuecomment-7716398724)，`node tools/release-gate/run-tests.mjs` 共 670 文件，exit 1。19 个失败键：16 个场景及父项（[两侧 actual PNG 逐字节相同](https://github.com/Cle0726/super-pinkie/pull/1031#issuecomment-7717113965)），另两项 B11、#261 超时后单独复测通过。[同头 Linux](https://github.com/Cle0726/super-pinkie/actions/runs/49270868314/job/151699309727) 真页面 24/24，B11、#261 均实际通过。4 项既有平台或夹具跳过仍未验证，非本次修改范围；本单无 Python 或产品运行时代码改动。
+- 回归 / 隔离：[Mac 独审](https://github.com/Cle0726/super-pinkie/pull/1031#issuecomment-7698804267) 33/33 含健康度和区域归属，4 个反例均被拦截；[独立复验](https://github.com/Cle0726/super-pinkie/pull/1031#issuecomment-7700023127) 11/11，报告正式配置、App 和正式网关未变动。同头 Linux 五个旧模式和 Metre 样本比对通过。`git diff 17fe08c0...ad6621ba -- ui services personas prompts skills core-manifest.json tools/release-gate` 为空。
+- 下一步：只核对补记提交的文档差异；检查以最新 SHA 和事件为准，不沿用旧头 CI。转正式后确认全量实跑，再按并发规则 4.3 处理。
 - 复现：原工作流开普通草稿也会分配跨平台构建、测试和浏览器任务，且默认不监听转正式。按 PR 的并发组只能淘汰同一 PR 的旧运行，不能限制大量不同草稿。
 - 本地：新增契约用例在修改前 2 失败 1 通过，修改后与现有浏览器、macOS、内核、健康度及区域检查共 33/33 通过。运行命令见下方。
 
