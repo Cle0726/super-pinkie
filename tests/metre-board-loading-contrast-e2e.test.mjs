@@ -33,6 +33,28 @@ const measure = (tab, selector) => tab.evaluate((sel) => {
   return +((hi + 0.05) / (lo + 0.05)).toFixed(2);
 }, selector);
 
+async function assertOverviewContrast(tab) {
+  const check = async (name, selector, min) => {
+    const texts = await tab.locator(selector).allTextContents();
+    assert.equal(texts.length, 1, `总览「${name}」应有且仅有一处`);
+    assert.ok(texts[0].trim(), `总览「${name}」没有文字`);
+    const ratio = await measure(tab, selector);
+    assert.ok(ratio >= min, `总览「${name}」对比度 ${ratio} < ${min}`);
+  };
+  for (const id of ['state', 'elapsed', 'running', 'returned']) {
+    const value = `[data-metre-stat="${id}"]`;
+    await check(`${id} 小字`, `.pk-metre-board__stat:has(> ${value}) > .pk-metre-board__stat-label`, 4.5);
+    if (id === 'running') {
+      // 在奏 / 上限各自着色，量父元素会漏掉浅色的分母。
+      assert.equal(await tab.locator(`${value} > b`).count(), 2, '在奏 / 上限应有两个值');
+      await check('running', `${value} > b:first-of-type`, 3);
+      await check('limit', `${value} > b:last-of-type`, 3);
+    } else {
+      await check(id, value, 3);
+    }
+  }
+}
+
 async function openBoard({night, request}) {
   const tab = await browser.newPage({viewport: {width: 1440, height: 900}, colorScheme: night ? 'dark' : 'light'});
   await tab.route(`http://127.0.0.1:${PORT}/**`, (route) => route.fulfill({contentType: 'text/html', body: `<!doctype html><html data-laolao-mode="metre"${night ? ' data-pinkie-night' : ''}><body style="margin:0">
@@ -64,14 +86,7 @@ for (const night of [true, false]) {
         await tab.waitForTimeout(500);   // 等入场动画走完
         const body = await measure(tab, '#pk-metre-board-plan .pk-mb-empty span');
         assert.ok(body >= 4.5, `卡片里的「正在读取…」对比度 ${body} < 4.5`);
-        for (const id of ['state', 'elapsed', 'running', 'returned']) {
-          const ratio = await measure(tab, `[data-metre-stat="${id}"]`);
-          assert.ok(ratio >= 3, `总览「${id}」对比度 ${ratio} < 3`);
-        }
-        for (const sel of ['.pk-metre-board__stat-label']) {
-          const ratio = await measure(tab, sel);
-          assert.ok(ratio >= 4.5, `总览小字 ${sel} 对比度 ${ratio} < 4.5`);
-        }
+        await assertOverviewContrast(tab);
         assert.equal(await tab.evaluate(() => getComputedStyle(document.querySelector('.pk-metre-board__grid')).opacity), '1', '一份数据都没读到过，不叠灰');
       } finally { await tab.close(); }
     });
