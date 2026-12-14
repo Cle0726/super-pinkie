@@ -165,7 +165,15 @@ function collectVersionConstants(text, used, matches) {
 
   const name = /[\w$]+/y;
   const literal = /(['"`])([a-z0-9_][a-z0-9._%+-]*)\1/diy;
-  for (const keyword of text.matchAll(/\b(?:const|let|var)(?=\s|\/[*/])/gi)) {
+  // 找声明时整段越过普通注释和字符串示例，不把示例里的 const 等当成另一处声明。
+  // 只筛关键词，不拆模板插值；URL 与常量引用仍按原文收集。
+  const quoted = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/s;
+  // 常见赋值、实参里的正则也可能含有引号或转义斜线，不能误吞后面的真实声明。
+  const regexp = /(?:^|[=(,;:]|\[|\breturn\b|=>)\s*\/(?![*/])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/;
+  const declaration = /\b(const|let|var)(?=\s|\/[*/])/i;
+  const tokens = new RegExp([trivia, quoted, regexp, declaration].map(re => re.source).join('|'), 'gis');
+  for (const keyword of text.matchAll(tokens)) {
+    if (!keyword[1]) continue;
     name.lastIndex = skipTrivia(keyword.index + keyword[0].length);
     const id = name.exec(text);
     if (!id || !used.has(id[0])) continue;

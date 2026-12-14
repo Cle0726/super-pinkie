@@ -76,6 +76,11 @@ test('测量口径：常量旁的注释不漏记手写版本，位置仍指向�
     'const CONTINUED = "start" // 下一行接着拼',
     '  + suffix;',
     'const other = `c.css?v=${HASH}&v=${DYNAMIC}&v=${CONTINUED}`;',
+    '// const V = "stale" /* old */;',
+    `const example = "const V = 'stale' /* old */;";`,
+    'const sample = `const V = "stale" /* old */;`;',
+    `const re = /["']/; const V = "live";`,
+    'const url = `a.css?v=${V}`;',
   ];
   fs.mkdirSync(path.join(dir, 'ui/injections'), {recursive: true});
   const empty = await measure(dir);
@@ -84,7 +89,7 @@ test('测量口径：常量旁的注释不漏记手写版本，位置仍指向�
   for (const [section, file, source] of [
     ['manualVersions', injection, 'injections'], ['pageVersions', page, 'pages'],
   ]) {
-    const expected = [[1, 'light2'], [2, 'dark3'], [4, 'alt4']].map(([line, value]) =>
+    const expected = [[1, 'light2'], [2, 'dark3'], [4, 'alt4'], [15, 'live']].map(([line, value]) =>
       ({file, source, line, column: lines[line - 1].indexOf(value) + 1, value}));
     assert.deepEqual(current[section].occurrences, expected);
     assert.equal(current[section].total, expected.length);
