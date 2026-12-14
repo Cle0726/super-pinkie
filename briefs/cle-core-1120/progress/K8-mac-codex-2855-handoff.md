@@ -1,13 +1,13 @@
 # K8 Mac 内核草稿接力
 
-## 接力卡（最后更新：2026-12-14 00:42 PST，Codex-Mac-2855）
+## 接力卡（最后更新：2026-12-14 00:48 PST，Codex-Mac-2855）
 
 - 状态：进行中；以下内核 PR 都是草稿，尚未满足合并门禁。
 - 本卡分支/PR：`codex/k8-handoff-2855`，[super-pinkie #955](https://github.com/Cle0726/super-pinkie/pull/955)。
-- 当前主线：产品 `17fe08c00d49b388a9d144aaf3c8fec5febaac88`；内核 `f0641f817d9a760615dbfc4d5b42944f1e26e395`。#867/#881 基于 `97ebf176`，其余五单基于 `7836189e`；合并前须同步并按新头复验。此卡是时间点记录，续做前重新 fetch 和核对 PR 实际头。
+- 当前主线：产品 `17fe08c00d49b388a9d144aaf3c8fec5febaac88`；内核 `5f2814a2f24b8ea06822824b094042c30e46328e`。#867 已同步该内核主线，#881 基于 `97ebf176`，其余五单基于 `7836189e`；合并前须同步并按新头复验。此卡是时间点记录，续做前重新 fetch 和核对 PR 实际头。
 - 已完成：下表各修复已推送、目标测试和当前头 CI 状态已记录；各 PR 最新留言也有独立接力。
 - 正在做：产品 [#951](https://github.com/Cle0726/super-pinkie/pull/951) 已合到 `17fe08c0`，产品主线 Windows 重试通过；内核 `6b8b5767` 的 [C7 第 2 次](https://github.com/Cle0726/cle-core/actions/runs/49167729862/job/151312235196) 确认读取该产品提交并通过，内核 `7836189e` 主线 CI 也已通过。内核 main 随后前进至 `97ebf176`；继续遵守协调者的串行合并规则。
-- 下一步：先解决 Mac 隔离 C2 的浏览器网络护栏，再运行产品侧全量门禁；仅能证明所用产品提交和包，不替代每个未合内核草稿的集成验证。七单当前头 CI 均已通过实际调度的检查与 C7，#978 没有调度 macOS/Windows；先前 #950 的旧头 macOS 取消与 OOM 原因仍未证实。补齐 C1–C6、棘轮与截图等必过项及真实平台验证后，才考虑按串行规则合并。
+- 下一步：先解决 Mac 隔离 C2 的浏览器网络护栏，再运行产品侧全量门禁；仅能证明所用产品提交和包，不替代每个未合内核草稿的集成验证。#867 新头 CI 待核；另外六单当前头 CI 已通过实际调度的检查与 C7，#978 没有调度 macOS/Windows；先前 #950 的旧头 macOS 取消与 OOM 原因仍未证实。补齐 C1–C6、棘轮与截图等必过项及真实平台验证后，才考虑按串行规则合并。
 - 没推送的东西：本卡涉及的七个内核草稿均已推送；其他会话的工作区不归本卡管理。
 - 环境：本卡工作区 `/Users/Admin/.codex/worktrees/k8-handoff-2855/super-pinkie`；C2 隔离准备目录 `/private/tmp/pinkie-c2-2855.k9t5n8`。内核独立工作区见下表；没有本卡正在运行的后台进程或占用端口。#867 的独立进程验证脚本和合成数据在 `/private/tmp/pinkie-k81-process-gug8ja17/`，是本机临时证据而非可移植工件。
 - 正在跑的长操作：无；C2 未启动。隔离目录已下载 Playwright 1.64.1 / ws 8.23.0 和匹配清单 SHA 的 C.le. 包；使用隔离 HOME 的小范围健康度、归属及 WebKit 营地测试 10/10 通过，但不足以证明安全隔离或全量门禁。
@@ -18,7 +18,7 @@
 
 | 内核 PR / 头 | 变更与本机证据 | 当前头 CI / 未完成项 |
 |---|---|---|
-| [#867](https://github.com/Cle0726/cle-core/pull/867) `2f6bd4bfcfe1622a4bab6d89a4cbf5a108f3b6e0` | 同步 `97ebf176` 后，网关 RPC/隔离 WebSocket 42/42、Metre 客户端及应用 95/95、控制台客户端 23/23；两个独立隔离网关进程与真实 WebSocket 重启对照重跑通过。工作区 `/Users/Admin/.codex/worktrees/k8-1-restart-2855/cle-core`。 | 新头 CI 含 C7 通过；旧头 [C7](https://github.com/Cle0726/cle-core/actions/runs/49147328317/job/151192003023) 失败于 #951 营地对比度。未验真实模型与完整 App。 |
+| [#867](https://github.com/Cle0726/cle-core/pull/867) `ccd5491bf49b54a27754d17df78ad6c7fcc1440c` | 同步 `5f2814a2` 后，网关 RPC/隔离 WebSocket 42/42、Metre 客户端/应用/查找 99/99、控制台客户端 23/23；两个独立隔离网关进程与真实 WebSocket 重启对照重跑通过。工作区 `/Users/Admin/.codex/worktrees/k8-1-restart-2855/cle-core`。 | 新头 CI 待核；旧头 `2f6bd4bf` CI 含 C7 通过。未验真实模型与完整 App。 |
 | [#881](https://github.com/Cle0726/cle-core/pull/881) `a93830e7272dc4cf6500f059b76675e94a1ec42d` | 识别 Codex `item/tool/requestUserInput`；同步 `97ebf176` 后合成测试 164/164。工作区 `/Users/Admin/.codex/worktrees/k8-2-codex-input-2855/cle-core`。 | 新头 CI 含 C7 通过，不能称端到端完成：在途 #861 占用的 bridge 投影仍把 `user_input` 当执行审批且丢弃完整问题；`thread-events.ts` 的回答也尚未送回后端。等独占依赖解决后联调。 |
 | [#941](https://github.com/Cle0726/cle-core/pull/941) `2501dd4e3b9775a00bafb9cd7b2808aa8a8ab383` | Antigravity Windows `.cmd` 启动转义；同步 `7836189e` 后 Mac 合成 112 通过、4 个 Windows 测试跳过，命令工具 4/4。工作区 `/Users/Admin/.codex/worktrees/k8-2-acp-cmd-2855/cle-core`。 | 新头 CI 含 C7 通过；新增 Windows 原生用例在 Mac 跳过，现有 Windows CI 未执行该文件；需要 Windows 机器按 PR 命令补验。 |
 | [#950](https://github.com/Cle0726/cle-core/pull/950) `49c834e38e6436c595ba331ffae5b4923b2a581f` | stderr 跨块字段脱敏、UTF-8 解码、过长行和常见终端控制序列处理；同步 `7836189e` 后相关 16 文件 312/312，oxlint/oxfmt/diff 通过。工作区 `/Users/Admin/.codex/worktrees/k8-2-stderr-chunks-2855/cle-core`。 | 最新头 CI 含 C7 通过；旧头 `99ecce66` 的 [macOS](https://github.com/Cle0726/cle-core/actions/runs/49185660712/job/151308657335) 被取消、C7 跳过，更早头 `1bfaab9e` 的 [macOS tsdown](https://github.com/Cle0726/cle-core/actions/runs/49172599228/job/151266707421) 堆溢出，原因均未定。只识别有限凭据格式与常见控制序列，未验真实引擎。 |
