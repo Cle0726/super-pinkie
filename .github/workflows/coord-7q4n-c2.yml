@@ -1,0 +1,14 @@
+name: Coord 7q4n isolated C2
+on:
+  push:
+    branches:
+      - codex/coord-7q4n-c2-main
+      - codex/coord-7q4n-c2-946
+      - codex/coord-7q4n-c2-949
+permissions:
+  contents: read
+jobs:
+  test:
+    uses: ./.github/workflows/verify.yml
+    with:
+      core_target: cle
