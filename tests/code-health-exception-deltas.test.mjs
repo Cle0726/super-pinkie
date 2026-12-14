@@ -113,3 +113,12 @@ test('D6 生效值里有增量时，「没被用到」的提示列出基础值�
   const [old] = at(224, loadExceptions(repo(t, {[EXCEPTIONS_FILE]: BASE})));
   assert.match(old, /^ui\/injections\/laolao-head\.fragment\.html：\S+ 的例外（value 225）没有被用到，请从 tools\/health\/exceptions\.json 删除。$/);
 });
+
+test('D7 合法增量不能补齐基础条目缺失的原因，也不能把无效的基础值加成合法整数', t => {
+  for (const bad of [{reason: undefined}, {reason: '  '}, {value: null}, {value: -1}, {value: true}]) {
+    const entries = [{...BASE[0], ...bad}];
+    const withDelta = repo(t, {[EXCEPTIONS_FILE]: entries, [`${EXCEPTION_DELTAS_DIR}/feat-a.json`]: delta(2)});
+    assert.throws(() => loadExceptions(withDelta), /例外必须有/, JSON.stringify(entries));
+    assert.throws(() => loadExceptions(repo(t, {[EXCEPTIONS_FILE]: entries})), /例外必须有/);
+  }
+});
