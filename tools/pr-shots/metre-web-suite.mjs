@@ -683,6 +683,7 @@ export function measureTempoChip(root) {
     if (!(rect.width > 0 && rect.height > 0)) return null;
     // 透明祖先不改变子节点的 opacity；跨 slot 和 open shadow 向上确认实际归属与可见性。
     let owned = false;
+    let clipFrom = null;
     for (let node = element; node; node = parentOf(node)) {
       if (node === chip) owned = true;
       else if (!owned && chipSelectors.some((selector) => node.matches?.(selector))) return null;
@@ -693,7 +694,8 @@ export function measureTempoChip(root) {
       // 父容器可裁掉子节点，但子节点自己的 scrollWidth / clientWidth 仍会相等。
       const clipX = style.overflowX && style.overflowX !== 'visible';
       const clipY = style.overflowY && style.overflowY !== 'visible';
-      if (node !== element && (clipX || clipY)) {
+      if (node === clipFrom) clipFrom = null;
+      if (!clipFrom && node !== element && (clipX || clipY)) {
         // 普通未缩放容器的 overflow 在 padding 边裁切；DOMRect 给的是边框外缘。
         const box = node.getBoundingClientRect();
         if (clipX && (rect.left < box.left + px(style.borderLeftWidth)
@@ -701,6 +703,9 @@ export function measureTempoChip(root) {
         if (clipY && (rect.top < box.top + px(style.borderTopWidth)
           || rect.bottom > box.bottom - px(style.borderBottomWidth))) return null;
       }
+      // 绝对定位可越过与定位容器之间的静态包装；跨 slot 不依赖重定向后的 offsetParent。
+      if (style.position === 'absolute') clipFrom = node.offsetParent;
+      if (node.assignedSlot) clipFrom = null;
     }
     return owned ? rect : null;
   };
