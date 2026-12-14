@@ -63,13 +63,14 @@ function hamburgerHitTest() {
   };
 }
 
-// 从页面捕获到真实点击时开始计时。等 Playwright 的 click() 返回后再计时，会漏掉
-// 点击处理器里的同步卡顿；只看点击前的 elementFromPoint 也不能证明谁收到了点击。
+// 用真实点击事件的时间戳，连早于本探针注册的捕获处理器里的同步卡顿也要算进来。
+// 只看点击前的 elementFromPoint 不能证明谁收到了点击，已打开的抽屉也不能作证。
 async function clickAndMeasureDrawer(page, rect, selector, frames) {
   const probe = await page.evaluateHandle(({selector, frames}) => {
+    if (document.querySelector('.shell.shell--nav-drawer-open')) throw new Error('点击前抽屉已打开，无法验证本次点击');
     const result = {};
     window.addEventListener('click', (event) => {
-      const start = performance.now();
+      const start = event.timeStamp;
       const expected = document.querySelector(selector);
       result.hit = event.isTrusted && expected && event.composedPath().includes(expected);
       result.elapsed = (async () => {
