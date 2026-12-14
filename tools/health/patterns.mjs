@@ -82,13 +82,26 @@ function hiddenImportant(text) {
   return total;
 }
 
+// 只略过优先级字面量两边的 JS 空白与注释。不能全局删注释：字符串内容和拼接表达式都要保留。
+function literalImportantPriority(arg) {
+  const trivia = /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\//y;
+  function skip(from) {
+    trivia.lastIndex = from;
+    while (trivia.exec(arg)) from = trivia.lastIndex;
+    return from;
+  }
+  const literal = /(['"`])important\1/iy;
+  literal.lastIndex = skip(0);
+  return literal.test(arg) && skip(literal.lastIndex) === arg.length;
+}
+
 // style.setProperty(name, value, 'important')，含 ?.()、['setProperty'](...) 和值为 'important' 的常量。
 function setPropertyImportant(text) {
   const priorities = new Set([...text.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*(['"`])important\2/gi)].map(m => m[1]));
   let total = 0;
   for (const m of text.matchAll(/(?:\.\s*setProperty|\[\s*(['"`])setProperty\1\s*\])\s*(?:\?\.\s*)?\(/g)) {
-    const args = callArguments(text, m.index + m[0].length - 1);
-    if (args?.some(arg => /^(['"`])important\1$/i.test(arg) || priorities.has(arg))) total++;
+    const priority = callArguments(text, m.index + m[0].length - 1)?.[2];
+    if (priority && (priorities.has(priority) || literalImportantPriority(priority))) total++;
   }
   return total;
 }
