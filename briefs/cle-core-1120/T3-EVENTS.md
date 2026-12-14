@@ -149,9 +149,9 @@
 | `approval_request` | `agent` `approval` + `exec.approval.requested` | 要适配（见 3.4） |
 | `user_input_request` | `ask_user` 工具 | 要适配 |
 | `proposed_plan` / `todo_list` | `plan_update` 工具 | 要适配 |
-| `compaction`（前后令牌数） | `agent` `compaction` + `session.operation` | 要适配（C.le. 不带前后令牌数） |
+| `compaction`（压缩前后的令牌数 `beforeTokenCount`、`afterTokenCount` 各自可选，均为[非负整数](https://github.com/pingdotgg/t3code/blob/1cb7c46eac3a2914d613641f4b98c4669bef36b9/packages/contracts/src/baseSchemas.ts#L64)；未提供不等于 `0`） | `agent` `compaction` + `session.operation` | 要适配（C.le. 不带前后令牌数） |
 | `error`（`failure` 分类 + `retry`） | `chat` `error`、`lifecycle error` | 要适配（C.le. 没有失败分类和重试信息） |
-| `run_interrupt_request` / `run_interrupt_result`（含 `unresponsiveAt`） | `chat` `aborted`、`lifecycle end` 的 `aborted` | 要适配（「停不下来、要强停」C.le. 缺） |
+| `run_interrupt_request` / `run_interrupt_result`（仅请求声明可选的 `unresponsiveAt`，结果未声明该字段。压缩和中断仅核对了[领域定义](https://github.com/pingdotgg/t3code/blob/1cb7c46eac3a2914d613641f4b98c4669bef36b9/packages/contracts/src/orchestrationV2.ts#L2038-L2070)和 [JSON 定义](https://github.com/pingdotgg/t3code/blob/1cb7c46eac3a2914d613641f4b98c4669bef36b9/packages/contracts/src/orchestrationV2.ts#L2937-L2968)，实际载荷待 L108 录包核对） | `chat` `aborted`、`lifecycle end` 的 `aborted` | 要适配（「停不下来、要强停」C.le. 缺） |
 | `checkpoint` | 无 | C.le. 缺 |
 | `handoff` / `fork` / `thread_created` | 分叉：碧琪 `session-lineage.mjs` + `sessions.changed`；新会话：`sessions.create` | 要适配 |
 | `subagent` | `sessions_spawn` 工具结果 | 要适配 |
