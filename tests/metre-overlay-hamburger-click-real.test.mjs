@@ -56,10 +56,40 @@ function hamburgerHitTest() {
   const br = board ? board.getBoundingClientRect() : null;
   return {
     hitsButton: Boolean(top && btn.contains(top)),
+    hitsOverlay: Boolean(top && board?.classList.contains('is-overlay') && board.contains(top)),
     topTag: top ? `${top.tagName.toLowerCase()}.${top.className}` : null,
     rect: {top: r.top, left: r.left, width: r.width, height: r.height},
     boardRect: br ? {top: br.top, left: br.left, width: br.width, height: br.height} : null,
   };
+}
+
+// 从页面捕获到真实点击时开始计时。等 Playwright 的 click() 返回后再计时，会漏掉
+// 点击处理器里的同步卡顿；只看点击前的 elementFromPoint 也不能证明谁收到了点击。
+async function clickAndMeasureDrawer(page, rect, selector, frames) {
+  const probe = await page.evaluateHandle(({selector, frames}) => {
+    const result = {};
+    window.addEventListener('click', (event) => {
+      const start = performance.now();
+      const expected = document.querySelector(selector);
+      result.hit = event.isTrusted && expected && event.composedPath().includes(expected);
+      result.elapsed = (async () => {
+        for (let i = 0; i < frames; i++) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          if (document.querySelector('.shell.shell--nav-drawer-open')) return performance.now() - start;
+        }
+        return -1;
+      })();
+    }, {capture: true, once: true});
+    return result;
+  }, {selector, frames});
+  try {
+    await page.mouse.click(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    const {hit, elapsed} = await probe.evaluate(async (result) => ({hit: result.hit, elapsed: await result.elapsed}));
+    assert.ok(hit, `实际点击未命中 ${selector} 或其子元素`);
+    return elapsed;
+  } finally {
+    await probe.dispose();
+  }
 }
 
 // #767：抽屉打开之后，整条抽屉（不只是顶栏那一条缝）必须完整可见、能点。拿会话列表第一项
@@ -111,16 +141,7 @@ test('820 宽 Metre 浮层打开后，汉堡按钮点得到、抽屉立刻开（
   assert.ok(hit.hitsButton, `汉堡按钮被盖住，点击会落到 ${hit.topTag}（${JSON.stringify(hit.rect)}）`);
 
   // 2) 真点一下：抽屉必须在一帧内（<100ms）出现，不是等一段「渐进延迟」才出来。
-  await page.evaluate(() => { window.__pkClickAt = performance.now(); });
-  await page.click('.topbar-nav-toggle');
-  const drawerAt = await page.evaluate(async () => {
-    const start = performance.now();
-    for (let i = 0; i < 40; i++) {
-      if (document.querySelector('.shell.shell--nav-drawer-open')) return performance.now() - start;
-      await new Promise((r) => requestAnimationFrame(r));
-    }
-    return -1;
-  });
+  const drawerAt = await clickAndMeasureDrawer(page, hit.rect, '.topbar-nav-toggle', 40);
   assert.ok(drawerAt >= 0, '点了汉堡按钮，抽屉始终没打开');
   assert.ok(drawerAt < 100, `抽屉打开用了 ${drawerAt.toFixed(1)}ms，应当一帧内（<100ms）`);
 
@@ -163,14 +184,8 @@ test('反例：若浮层不让出顶栏高度（去掉 top 覆盖），同一次
   const hit = await page.evaluate(hamburgerHitTest);
   assert.equal(hit.error, undefined, `找不到 ${hit.error}`);
   assert.ok(!hit.hitsButton, `反例没生效：按钮本该被浮层盖住，命中测试却落到了按钮上（btn=${JSON.stringify(hit.rect)}, board=${JSON.stringify(hit.boardRect)}）`);
+  assert.ok(hit.hitsOverlay, `反例没生效：盖住按钮的不是总谱浮层，命中 ${hit.topTag}`);
 
-  await page.mouse.click(hit.rect.left + hit.rect.width / 2, hit.rect.top + hit.rect.height / 2);
-  const stillClosed = await page.evaluate(async () => {
-    for (let i = 0; i < 10; i++) {
-      if (document.querySelector('.shell.shell--nav-drawer-open')) return false;
-      await new Promise((r) => requestAnimationFrame(r));
-    }
-    return true;
-  });
-  assert.ok(stillClosed, '反例没生效：去掉 top 覆盖后点击仍然打开了抽屉');
+  const drawerAt = await clickAndMeasureDrawer(page, hit.rect, '#pk-metre-board.is-overlay', 10);
+  assert.equal(drawerAt, -1, '反例没生效：去掉 top 覆盖后点击仍然打开了抽屉');
 });
