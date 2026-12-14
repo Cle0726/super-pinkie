@@ -82,3 +82,46 @@ test('fork-btn-no-overlap：非 Metre 分叉键在回答下方操作栏、悬停
   const worst62 = Math.min(...old62.map((x) => x.ratio));
   assert.ok(worst62 < 4.5, `反例没生效：注回 62% 稀释日间最差也 ≥ 4.5（${JSON.stringify(old62)}）`);
 });
+
+// 只在离线 DOM 里移动空白探针，不触发分叉。每个落点都在一段文字内或两行之间。
+test('fork-btn-no-overlap: mixed Markdown 正文、行内标签和换行间隙', async (t) => {
+  const browser = await launchRealBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({offline: true, viewport: {width: 820, height: 900}});
+  await page.setContent(`<!doctype html><style>
+    p { margin: 0; font: 20px/56px monospace; white-space: pre; }
+    button { position: fixed; appearance: none; width: 8px; height: 8px; padding: 0; border: 0; }
+  </style>
+  <div class="chat-group assistant">
+    <div class="chat-bubble" data-message-id="fixture"><div class="chat-text">
+      <p id="mixed">before <code>inline</code> after</p>
+      <p><strong id="nested">nested <em>emphasis</em> suffix</strong></p>
+      <p id="lines">upper line\nlower line<code>tail</code></p>
+      <p id="plain">plain</p>
+    </div></div>
+    <div class="chat-group-footer"><button class="pinkie-fork-action" data-message-id="fixture"></button></div>
+  </div>`);
+  const positions = await page.evaluate(() => {
+    const rects = (id, i) => {
+      const range = document.createRange();
+      range.selectNodeContents(document.getElementById(id).childNodes[i]);
+      return [...range.getClientRects()].filter((r) => r.width >= 10 && r.height >= 10);
+    };
+    const inside = (r) => [r.left + 2, r.top + 2];
+    const [upper, lower] = rects('lines', 0);
+    return {
+      before: inside(rects('mixed', 0)[0]), after: inside(rects('mixed', 2)[0]),
+      inline: inside(rects('mixed', 1)[0]), nested: inside(rects('nested', 0)[0]),
+      plain: inside(rects('plain', 0)[0]), secondLine: inside(lower),
+      gap: [upper.left + 2, (upper.bottom + lower.top) / 2 - 4],
+    };
+  });
+  for (const [name, point] of Object.entries(positions)) {
+    await page.locator('.pinkie-fork-action').evaluate((key, [x, y]) => {
+      key.style.left = x + 'px';
+      key.style.top = y + 'px';
+    }, point);
+    const {overText} = await page.evaluate(measureKey, {index: 0});
+    assert.equal(overText, name === 'gap' ? 0 : 64, name);
+  }
+});

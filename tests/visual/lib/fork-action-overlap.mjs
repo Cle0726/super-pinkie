@@ -1,5 +1,5 @@
 // 真页面「从这里分出去」键压正文的量法（fork-btn-no-overlap，macdev5）：测试与 pr-shots 共用。
-// overText：键的矩形与所在组 .chat-text 叶子元素矩形交叠面积之和（与 tools/pr-shots/m6-checkpoint.mjs 同一量法）。
+// overText：保留原有 .chat-text 叶子元素交叠面积，再计入混排段落中直接文本节点的逐行交叠。
 import {FROZEN_TIME_MS, openRealScenePage} from './real-harness.mjs';
 import {wkshotBuffer} from './webkit-screenshot.mjs';
 
@@ -41,10 +41,19 @@ export function measureKey({index, asMain = false}) {
   const bubble = group.querySelector(`.chat-bubble[data-message-id="${CSS.escape(key.dataset.messageId || '')}"]`);
   if (asMain) bubble.append(key);
   const q = key.getBoundingClientRect();
+  const overlap = (r) => Math.max(0, Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top))
+    * Math.max(0, Math.min(q.right, r.right) - Math.max(q.left, r.left));
   const overText = [...group.querySelectorAll('.chat-text')].flatMap((t) => [...t.querySelectorAll('*'), t]).reduce((sum, el) => {
-    if (el.children.length) return sum;
-    const r = el.getBoundingClientRect();
-    return sum + Math.max(0, Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top)) * Math.max(0, Math.min(q.right, r.right) - Math.max(q.left, r.left));
+    if (!el.children.length) return sum + overlap(el.getBoundingClientRect());
+    // 如 <p>前文 <code>命令</code> 后文</p>：code 已按叶子计过，只补两侧的文字。
+    // 按行量，不用整段包围框，否则换行间的空隙也会被算成正文。
+    for (const node of el.childNodes) {
+      if (node.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) sum += overlap(r);
+    }
+    return sum;
   }, 0);
   const hit = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
   const out = {messageId: key.dataset.messageId, bubbleFound: Boolean(bubble), box: [q.left, q.top, q.width, q.height].map(Math.round),
