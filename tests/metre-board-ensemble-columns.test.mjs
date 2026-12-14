@@ -108,3 +108,67 @@ test('ensemble-columns：时间列数字用 tabular-nums 等宽数字、右对�
   assert.match(rule, /font-variant-numeric:\s*tabular-nums/, '要有 tabular-nums，不然同样是两位数不同数字宽度也可能不一样');
   assert.match(rule, /text-align:\s*right/, '时间列要右对齐，紧贴状态列那一边');
 });
+
+// 设计 S6 §7：只把三份合成快照交给旧皮的 listHtml，不接数据层。窄的是总谱容器，不是窗口。
+for (const [width, panel] of [[820, 820], [1440, 605]]) {
+  test(`ensemble-columns：断线与恢复后，各行状态仍看得见、读得出（总谱 ${panel}px）`, {timeout: 60_000}, async (t) => {
+    const browser = sharedBrowser(t); if (!browser) return;
+    const context = await browser.newContext({viewport: {width, height: 720}, reducedMotion: 'reduce'});
+    try {
+      const tab = await context.newPage();
+      const docked = panel < width;
+      await tab.setContent(`<!doctype html><html data-laolao-mode="metre" data-metre-board="${docked ? 'dock' : 'overlay'}">
+        <body><section class="pk-metre-board ${docked ? 'is-docked' : 'is-overlay'}" style="width:${panel}px">
+        <div class="pk-metre-board__scroll"><div class="pk-metre-board__grid">
+        <article class="pk-metre-board__card pk-metre-board__card--wide" data-metre-slot="all">
+        <div class="pk-metre-board__body"><div class="pk-sb-metre"></div></div>
+        </article></div></div></section></body></html>`);
+      for (const css of ['laolao-metre-skin.css', 'laolao-session-board.css', 'laolao-metre-board.css', 'laolao-metre-session-board.css']) {
+        await tab.addStyleTag({content: read(css)});
+      }
+      for (const night of [false, true]) {
+        await tab.evaluate((on) => document.documentElement.toggleAttribute('data-pinkie-night', on), night);
+        for (const [phase, doing] of [['在线', '正在整理'], ['断线', '正在整理'], ['恢复', '正在校对']]) {
+          const offline = phase === '断线';
+          const scope = `${panel}px ${night ? '夜' : '日'} ${phase}`;
+          const rows = [
+            {...row(1, 5), doing},
+            {...row(2, 45), state: 'queued', doing: '在跑'},
+            {...row(3, 6), state: 'error', doing: ''},
+          ];
+          const recent = [{...row(4, 7), state: 'done', doing: ''}];
+          const expected = [offline ? '断线前在跑' : doing, offline ? '断线前在跑' : '排队中', '出错', '完成'];
+          const html = ui.listHtml({rows, recent, offline}, 'metre', NOW, 'metre');
+          const rendered = await tab.evaluate((html) => {
+            const list = document.querySelector('.pk-sb-metre');
+            list.innerHTML = html;
+            const visible = (el) => {
+              const box = el.getBoundingClientRect();
+              if (!el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}) || !box.width || !box.height) return null;
+              if (box.left < 0 || box.right > innerWidth || box.top < 0 || box.bottom > innerHeight || el.scrollWidth > el.clientWidth) return null;
+              return el.innerText;
+            };
+            return {
+              notice: [...list.querySelectorAll('.pk-sb-offline')].map(visible),
+              labels: [...list.querySelectorAll('.pk-sb-doing')].map(visible),
+              secondLine: list.querySelector('.pk-sb-doing').getBoundingClientRect().top >= list.querySelector('.pk-sb-time').getBoundingClientRect().bottom,
+            };
+          }, html);
+          const notice = offline ? ['网关断了，下面是断线前的样子'] : [];
+          assert.deepEqual(rendered.notice, notice, scope + ' 断线提示');
+          assert.deepEqual(rendered.labels, expected, scope + ' 可见状态');
+          assert.equal(rendered.secondLine, panel <= 720, scope + ' 命中对应的容器布局');
+          assert.deepEqual(await tab.getByRole('status').allInnerTexts(), notice, scope + ' 状态播报区');
+          // 两行可能同为「断线前在跑」，不能只验总数；检查每个状态实际属于哪些行。
+          const items = [...rows, ...recent];
+          for (const name of ['正在整理', '正在校对', '排队中', '断线前在跑', '出错', '完成']) {
+            const keys = await tab.getByRole('option', {name}).evaluateAll((nodes) => nodes.map((node) => node.dataset.sbKey));
+            assert.deepEqual(keys, items.filter((_, i) => expected[i] === name).map((item) => item.key), scope + ' 读屏：' + name);
+          }
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  });
+}
