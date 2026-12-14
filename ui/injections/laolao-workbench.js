@@ -1394,16 +1394,18 @@
 
   function toggleChip(name, title, keyName) {
     const b = button(name, title, () => { state.search[keyName] = !state.search[keyName]; b.classList.toggle('is-on', state.search[keyName]); runSearch(); }, 'pk-wb-chip');
-    b.classList.toggle('is-on', !!state.search[keyName]);
-    return b;
+    b.classList.toggle('is-on', !!state.search[keyName]); return b;
   }
   function renderSearch() {
+    const native = window.Pinkie?.workbench?.search;
+    if (typeof native?.render === 'function') return native.render({
+      state, sideBody, el, icon, button, fileIcon, basename, dirname, rpc, toast, openFile, findTab,
+      reloadTab, refreshGit, rerenderSide: renderSide, generation: () => sessionLoadGeneration,
+    });
     const s = state.search;
-    const box = el('div', 'pk-wb-search');
-    const row = el('div', 'pk-wb-search__row');
+    const box = el('div', 'pk-wb-search'), row = el('div', 'pk-wb-search__row');
     const expand = button(s.showReplace ? 'chevron-down' : 'chevron-right', '切换替换', () => { s.showReplace = !s.showReplace; renderSide(); }, 'pk-wb-search__expand');
-    const fields = el('div', 'pk-wb-search__fields');
-    const qWrap = el('div', 'pk-wb-field');
+    const fields = el('div', 'pk-wb-search__fields'), qWrap = el('div', 'pk-wb-field');
     const q = el('input', 'pk-wb-search__query'); q.placeholder = '搜索'; q.value = s.query; q.spellcheck = false;
     q.addEventListener('input', () => { s.query = q.value; searchSoon(); });
     q.addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(); });
@@ -1426,15 +1428,13 @@
       box.append(el('label', 'pk-wb-label', '包含'), inc, el('label', 'pk-wb-label', '排除'), exc);
     }
     const results = el('div', 'pk-wb-results');
-    box.append(results);
-    sideBody.append(box);
+    box.append(results); sideBody.append(box);
     renderResults(results);
   }
   const searchSoon = debounce(() => runSearch(), 380);
   let searchSeq = 0;
   async function runSearch() {
-    const s = state.search;
-    const seq = ++searchSeq;
+    const s = state.search, seq = ++searchSeq;
     if (!s.query) { s.results = null; renderResults(); return; }
     s.busy = true; renderResults();
     try {
@@ -1447,9 +1447,9 @@
   function renderResults(target) {
     const box = target || sideBody.querySelector('.pk-wb-results');
     if (!box) return;
-    const r = state.search.results;
+    const {results: r} = state.search;
     box.replaceChildren();
-    if (state.search.busy) { box.append(el('div', 'pk-wb-progress')); }
+    if (state.search.busy) box.append(el('div', 'pk-wb-progress'));
     if (!r) return;
     if (r.error) { box.append(el('p', 'pk-wb-msg pk-wb-msg--error', r.error)); return; }
     box.append(el('p', 'pk-wb-msg', r.total ? r.results.length + ' 个文件中有 ' + r.total + ' 个结果' + (r.limited ? '（只显示前面部分）' : '') : '没有找到结果。'));
