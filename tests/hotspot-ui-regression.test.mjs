@@ -388,12 +388,13 @@ test('M5 real-page hotspot UI regression suite (10 checks mapped to HOTSPOTS.md)
       assert.deepEqual(dayCtx.pageErrors, []);
       assert.deepEqual(nightCtx.pageErrors, []);
       const dayBg = await dayCtx.page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-      const nightInfo = await nightCtx.page.evaluate(() => {
+      const itemSelector = 'button.m5-provider, button.m5-model-item';
+      const nightInfo = await nightCtx.page.evaluate((itemSelector) => {
         const menu = document.querySelector('.m5-model-menu');
         if (!menu) throw new Error('missing night model picker menu');
         const r = menu.getBoundingClientRect();
         const ms = getComputedStyle(menu);
-        const items = [...menu.querySelectorAll('button.m5-provider, button.m5-model-item')].map((button) => {
+        const items = [...menu.querySelectorAll(itemSelector)].map((button) => {
           const box = button.getBoundingClientRect();
           const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
           const range = document.createRange();
@@ -414,7 +415,7 @@ test('M5 real-page hotspot UI regression suite (10 checks mapped to HOTSPOTS.md)
           menuColor: ms.color,
           rect: {left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height},
         };
-      });
+      }, itemSelector);
 
       const dayLum = relativeLuminance(parseRgb(dayBg));
       const nightLum = relativeLuminance(parseRgb(nightInfo.bodyBg));
@@ -432,9 +433,12 @@ test('M5 real-page hotspot UI regression suite (10 checks mapped to HOTSPOTS.md)
       }
       const inside = (a, b) => a.width > 0 && a.height > 0 && a.left >= b.left && a.right <= b.right
         && a.top >= b.top && a.bottom <= b.bottom;
-      for (const {label, enabled, hit, box, text} of nightInfo.items) {
+      // Playwright also resolves mixed-case ARIA tokens and inherited disabled
+      // states, including a button's explicit aria-disabled="false" override.
+      const buttons = nightCtx.page.locator('.m5-model-menu').first().locator(itemSelector);
+      for (const [index, {label, enabled, hit, box, text}] of nightInfo.items.entries()) {
         assert.ok(label && inside(box, nightInfo.rect) && inside(text, box), `missing or clipped night picker label: "${label}"`);
-        assert.ok(enabled && hit, `night picker button disabled or obscured: "${label}"`);
+        assert.ok(enabled && hit && await buttons.nth(index).isEnabled(), `night picker button disabled or obscured: "${label}"`);
       }
       await checkPickerInk(nightCtx.page, nightInfo.items);
     } finally {
