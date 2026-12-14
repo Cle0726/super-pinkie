@@ -39,11 +39,18 @@ export function decodePng(buffer) {
   let bitDepth = 0;
   let colorType = 0;
   const idatChunks = [];
+  let hasEnd = false;
   while (offset + 8 <= buf.length) {
     const length = buf.readUInt32BE(offset);
     const type = buf.toString('ascii', offset + 4, offset + 8);
-    const data = buf.subarray(offset + 8, offset + 8 + length);
-    offset += 12 + length;
+    const end = offset + 8 + length;
+    if (end + 4 > buf.length) throw new Error(`Truncated PNG ${type} chunk`);
+    if (crc32(buf.subarray(offset + 4, end)) !== buf.readUInt32BE(end)) {
+      throw new Error(`Invalid PNG ${type} CRC`);
+    }
+    if (type === 'IHDR' && (offset !== 8 || length !== 13)) throw new Error('Invalid PNG IHDR');
+    const data = buf.subarray(offset + 8, end);
+    offset = end + 4;
     if (type === 'IHDR') {
       width = data.readUInt32BE(0);
       height = data.readUInt32BE(4);
@@ -55,12 +62,18 @@ export function decodePng(buffer) {
     } else if (type === 'IDAT') {
       idatChunks.push(data);
     } else if (type === 'IEND') {
+      if (length !== 0) throw new Error('Invalid PNG IEND');
+      hasEnd = true;
       break;
     }
   }
+  if (!hasEnd) throw new Error('Missing PNG IEND');
+  if (!width || !height || !idatChunks.length) throw new Error('Missing PNG image data');
   const bpp = colorType === 6 ? 4 : 3;
   const stride = width * bpp;
   const raw = zlib.inflateSync(Buffer.concat(idatChunks));
+  // A short last row would otherwise be silently zero-filled by the typed array.
+  if (raw.length !== height * (stride + 1)) throw new Error('Invalid PNG scanline length');
   const recon = new Uint8Array(height * stride);
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)];
