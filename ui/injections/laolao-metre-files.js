@@ -28,7 +28,6 @@
     return content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n');
   };
 
-  // ---------- 认文件 ----------
   const CALL = /^(?:toolCall|tool_call|toolUse|tool_use|functionCall)$/;
   function argsOf(part) {
     let args = part.arguments ?? part.args ?? part.input ?? {};
@@ -42,6 +41,7 @@
   }
   const callIdOf = part => String(part.id || part.callId || part.toolCallId || part.tool_call_id || '');
   function filesFor(history, index) {
+    if (typeof ns.metreFileRows?.filesFor === "function") return ns.metreFileRows.filesFor(history, index);
     let start = index;
     for (; start > 0; start--) {
       const item = history[start - 1];
@@ -74,7 +74,6 @@
   }
   const baseName = path => path.split('/').filter(Boolean).pop() || path;
 
-  // ---------- 文件行 ----------
   function groupIndex(group, history) {
     const last = [...group.querySelectorAll('.chat-bubble[data-message-id]')].at(-1);
     const item = last ? window.__pinkieMessageActions?.historyItem?.(last.dataset.messageId, history) : null;
@@ -100,6 +99,7 @@
     return row;
   }
   function paint() {
+    if (typeof ns.metreFileRows?.paint === "function") return ns.metreFileRows.paint();
     const p = pane();
     const history = p?.state?.chatMessages;
     if (!Array.isArray(history) || !history.length) return;
@@ -119,7 +119,6 @@
   }
   const restore = () => { for (const row of document.querySelectorAll('.pk-mfile-row')) row.remove(); };
 
-  // ---------- 打开：交给工作台 ----------
   function say(row, text) {
     let note = row.querySelector('.pk-mfile-row__note');
     if (!note) { note = el('span', 'pk-mfile-row__note'); note.setAttribute('role', 'status'); row.append(note); }
@@ -128,6 +127,7 @@
     note._timer = setTimeout(() => note.remove(), 4000);
   }
   async function openChip(chip) {
+    if (typeof ns.metreFileRows?.openChip === "function") return ns.metreFileRows.openChip(chip);
     const bench = window.__pinkieWorkbench;
     const row = chip.closest('.pk-mfile-row');
     if (!bench || typeof bench.show !== 'function' || !(await bench.show())) {
