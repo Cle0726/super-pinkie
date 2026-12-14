@@ -483,6 +483,25 @@ test('mw-tempo-chip：祖先隐藏但后代显式可见时，以后代计算出�
   assert.equal(fixture.passes(), false);
 });
 
+test('mw-tempo-chip：绝对定位箭头越过静态包装层，但受实际定位容器裁切', () => {
+  const {chip, label, arrow, read, passes} = tempoFixture();
+  chip.style = {position: 'relative'};
+  const wrap = fakeElement({children: [label, arrow]});
+  wrap.parentElement = chip;
+  chip.children = [wrap];
+  wrap.style = {position: 'static', overflowX: 'hidden'};
+  wrap.getBoundingClientRect = () => ({left: 0, right: 60});
+  arrow.style = {position: 'absolute'};
+  arrow.offsetParent = chip;
+  assert.deepEqual(read(), {arrowLeft: 66, textRight: 60, clipped: false});
+  wrap.style.opacity = '0';
+  assert.equal(passes(), false);
+  wrap.style.opacity = '1';
+  wrap.style.position = 'relative';
+  arrow.offsetParent = wrap;
+  assert.equal(passes(), false);
+});
+
 test('mw-tempo-chip：四边紧贴 padding 边可过，进入裁切边框半像素即失败', () => {
   const {host, passes} = tempoFixture();
   host.style = {
