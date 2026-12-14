@@ -312,3 +312,27 @@ PR `#796` 的 run [`46814936900`](https://github.com/Cle0726/super-pinkie/action
 - **K2 的「返工 / 待补测」中，Windows 部分（K2-5）已有证据**；C1/C2 的 Linux/完整门禁部分仍未闭环。
 - **`main` 最新 CI 未收口**：`daa27f721` 的 run `47155521675` 核对时 `C.le. 内核` / `portable-checks` / `windows-checks` 仍 `in_progress`，**不写成通过**。
 - **仍未发版、未打 tag、未推用户更新、未改仓库可见性。** K5-2 的 Windows 本机自走查由协调者进行中；K5-3 正式切换仍待用户明确点头。
+
+---
+
+## 2026-12-14 补记：两次快照的在途项与合入后 CI
+
+§0.2 的八个 PR 和 12 月 3 日补测台账中仍列为在途的 #836、#833 后来都已合入。台账里尚在运行的 #834 合入后 CI 最终取消。以下按原表顺序列出这 11 个合入点，保留上文当时的判断。
+
+这里只统计各合入提交在 `main` 上由 `push` 触发的 `CI` 工作流：**1 次成功、9 次取消、1 次失败**。括号内是各次运行的作业数。不混入 PR 分支检查、其他提交的样本包构建或独立工作流。
+
+| PR | 合入提交 | 该提交的主线 CI | 原证据范围与限制 |
+|---|---|---|---|
+| [#800](https://github.com/Cle0726/super-pinkie/pull/800) | [`b3f2f130`](https://github.com/Cle0726/super-pinkie/commit/b3f2f1308b5c894b5331ed576b7e5bafb9bebcee) | [cancelled](https://github.com/Cle0726/super-pinkie/actions/runs/46833618010)（1 成功、4 取消） | K0–K2 核对报告含 Mac 补测，不是 Windows 的实测记录。 |
+| [#804](https://github.com/Cle0726/super-pinkie/pull/804) | [`08c068c7`](https://github.com/Cle0726/super-pinkie/commit/08c068c71b716b1da11c95083b2211155a3d88ca) | [success](https://github.com/Cle0726/super-pinkie/actions/runs/46835247260)（5 成功） | 五个分组的汇总文档。该提交 CI 全绿，不表示十一批全部验收通过。 |
+| [#806](https://github.com/Cle0726/super-pinkie/pull/806) | [`58c7dd31`](https://github.com/Cle0726/super-pinkie/commit/58c7dd31105ac6bb3ec29c57e45b952dde60665e) | [cancelled](https://github.com/Cle0726/super-pinkie/actions/runs/46833181558)（1 成功、4 取消） | Mac 在 `b2ac1dbc` 上验证 `v2.5.54` 与 `c.5` 间的升级和回退；其中 `prefs.json` 和记忆仅核对文件。 |
+| [#791](https://github.com/Cle0726/super-pinkie/pull/791) | [`5131bcab`](https://github.com/Cle0726/super-pinkie/commit/5131bcab96ba3e7c8d63a636c75da656107ac92e) | [cancelled](https://github.com/Cle0726/super-pinkie/actions/runs/47151897160)（5 取消） | Windows 最终测试用的是 `e3dcbbf3` 的 [`c.5` 包](https://github.com/Cle0726/super-pinkie/actions/runs/47130592668)，六类合成数据均有读出，不是 §0.2 记下的 `c.4` 预演。 |
+| [#789](https://github.com/Cle0726/super-pinkie/pull/789) | [`7ec1cc42`](https://github.com/Cle0726/super-pinkie/commit/7ec1cc4204381c81775b9583f782fb4dfcf661fe) | [cancelled](https://github.com/Cle0726/super-pinkie/actions/runs/47123399221)（1 成功、4 取消） | K7 安装预览与连接器保存的后端测试，不是双端界面验收。 |
+| [#792](https://github.com/Cle0726/super-pinkie/pull/792) | [`a2c03d31`](https://github.com/Cle0726/super-pinkie/commit/a2c03d31128fc372a864bdbc9b7c056c8ad404da) | [cancelled](https://github.com/Cle0726/super-pinkie/actions/runs/47138897279)（未列出作业） | 同名技能的预览与选择测试。该次 CI 没有可计入通过的作业。 |
+| [#793](https://github.com/Cle0726/super-pinkie/pull/793) | [`f9abda32`](https://github.com/Cle0726/super-pinkie/commit/f9abda32417f4bb1bb99ec758ea1e429066904b0) | [cancelled](https://github.com/Cle0726/super-pinkie/actions/runs/47128054421)（1 成功、4 取消） | Metre 模式切换与旧插件目录问题的走查修复。 |
+| [#794](https://github.com/Cle0726/super-pinkie/pull/794) | [`83864361`](https://github.com/Cle0726/super-pinkie/commit/8386436156205dd3abf518d6666eef2c0802ad2f) | [failure](https://github.com/Cle0726/super-pinkie/actions/runs/47227000474)（4 成功、1 失败） | 第三轮界面修复。该次失败的是 [`windows-build`](https://github.com/Cle0726/super-pinkie/actions/runs/47227000474/job/144694838786)。 |
+| [#836](https://github.com/Cle0726/super-pinkie/pull/836) | [`5ac0633f`](https://github.com/Cle0726/super-pinkie/commit/5ac0633f9123d8e99feb07da24ba91836111097c) | [cancelled](https://github.com/Cle0726/super-pinkie/actions/runs/47157867357)（2 成功、3 取消） | K7 安装及连接器界面在 Windows Edge 的补测，不是 Mac 复测。 |
+| [#833](https://github.com/Cle0726/super-pinkie/pull/833) | [`92666fce`](https://github.com/Cle0726/super-pinkie/commit/92666fcee80012f5b3979863ba241f45bfa8e7b0) | [cancelled](https://github.com/Cle0726/super-pinkie/actions/runs/47226229402)（5 取消） | M2 的 Windows `apply-theme.ps1` 隔离实测，不是整包安装测试。 |
+| [#834](https://github.com/Cle0726/super-pinkie/pull/834) | [`daa27f72`](https://github.com/Cle0726/super-pinkie/commit/daa27f72177d0522237005a6fce48c874f7538d4) | [cancelled](https://github.com/Cle0726/super-pinkie/actions/runs/47155521675)（1 成功、4 取消） | 窄窗点击测试修复。台账中的运行最终仅 [`macos-check`](https://github.com/Cle0726/super-pinkie/actions/runs/47155521675/job/144430856637) 成功。 |
+
+取消的运行不计为通过，也不推翻另有记录的实测。上述结果只对应表内提交，不替代当前候选包的双端验收、同一 HEAD 的 CI 或适用的 C7，也不是发布依据。
