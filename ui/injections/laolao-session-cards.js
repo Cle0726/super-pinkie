@@ -68,9 +68,7 @@
   }
 
   function cardActions(card, now) {
-    if (card.kind === 'manage') {
-      return proposalState(card, now) === 'pending' ? [['run', '确认' + (card.actionName || '')], ['dismiss', '不用了']] : [];
-    }
+    if (card.kind === 'manage') return proposalState(card, now) === 'pending' ? [['run', '确认' + (card.actionName || '')], ['dismiss', '不用了']] : [];
     if (card.kind === 'metre-role-draft') return card.state === 'pending' ? [['adopt', '采用'], ['reject', '不要']] : [];
     if (card.kind !== 'proposal' || proposalState(card, now) !== 'pending') return [];
     return card.initiation === 'offer' ? [['start', '开新会话'], ['here', '就在这里做']]
@@ -169,9 +167,7 @@
     return nearest;
   }
 
-  // Align to the assistant text, without extending beyond the composer.
-  // On a fresh page the conversation can still be hidden, so the composer is
-  // also a useful fallback until the first assistant message is painted.
+  // Keep cards inside the composer until assistant text is available.
   function cardMeasure(composer, message) {
     if (!composer || composer.width <= 0) return null;
     const left = message?.width > 0 ? Math.max(composer.left, message.left) : composer.left;
@@ -432,9 +428,7 @@
     const composer = pane.querySelector('.agent-chat__composer-shell');
     if (!pending.length || !composer) decisionBar?.remove();
     else {
-      if (!decisionBar) decisionBar = cardButton('', () => {
-        panels.get(pending[0].id)?.scrollIntoView({block:'center',behavior:'auto'});
-      }, 'pinkie-session-decisions');
+      decisionBar ??= cardButton('', null, 'pinkie-session-decisions');
       decisionBar.onclick = () => panels.get(pending[0].id)?.scrollIntoView({block:'center',behavior:'auto'});
       const label = `有 ${pending.length} 件事等你决定 ↓`;
       if (decisionBar.textContent !== label) { decisionBar.textContent = label; decisionBar.setAttribute('aria-label', label); }
@@ -512,11 +506,9 @@
 
   window.PinkieSessionCards = {cardActions, manageSummary, proposalState, chooseAnchor, forkEntryId, cardMeasure};
   if (typeof MutationObserver !== 'function') return;
-  // The deferred legacy script and the module boot may run in either order.
-  // Decide once, before installing any observers or gateway listeners.
+  // Wait for deferred modules before choosing the single renderer.
   function start() {
-    if (typeof window.__pinkieStartSessionCards === 'function'
-        && window.__pinkieStartSessionCards() === true) return;
+    if (typeof window.__pinkieStartSessionCards === 'function' && window.__pinkieStartSessionCards() === true) return;
     window.Pinkie?.domWatch?.createObserver(reconcile)?.watch(document.documentElement, {childList: true});
     for (const name of ['popstate', 'resize', 'pinkie:session-selected', 'laolao:modechange']) window.addEventListener(name, reconcile);
     window.addEventListener('pinkie:sidebar-gateway-ready', refreshSoon);
@@ -530,13 +522,5 @@
     reconcile();
   }
   if (document.readyState === 'complete' || window.__pinkieStartSessionCards) start();
-  else {
-    const ready = () => {
-      document.removeEventListener('DOMContentLoaded', ready);
-      window.removeEventListener('load', ready);
-      start();
-    };
-    document.addEventListener('DOMContentLoaded', ready);
-    window.addEventListener('load', ready);
-  }
+  else document.addEventListener('DOMContentLoaded', start, {once: true});
 })();
