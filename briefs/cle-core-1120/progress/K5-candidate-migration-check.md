@@ -1,6 +1,13 @@
 # K5 · 固定提交的双端迁移预验
 
-## 接力卡（2026-12-14，Codex-Win-7q4n @ Windows，接手 #939）
+## 接力卡（2026-12-15 UTC，Codex-Win-7q4n @ Windows，#939）
+
+- 状态：进行中，仍是草稿。[接手](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7697660500)后在独立索引继续。GitHub 与本地核对原头 80a88c08515d02d0404cd533fbc3505af022ca66 均为本批 82 个提交。保留全部历史，非强推同步 9489580c6216d55a26cca5f7b0a3d86836be301c（#1031 仅分流和契约）。不改 #942、不借用合成树结果作为本头自查。
+- 已完成：接入[云雀的 C4 修复](https://github.com/Cle0726/super-pinkie/issues/1019#issuecomment-7722364472)，测试 blob bbb6717c0a4f2249ffd3528f5ce072e1b9712bf9。旧缺参夹具曾触达正式 App；新夹具重定向默认目录，记录打开和通知，不发真实命令。候选 macos-data-migration 在下载包前、没有正式 App 的 macos-15 上用空环境和临时 HOME 运行这四项。未修改安装器、签名、运行时、超时、基线或放行标准。
+- 自测：隔离 Windows Python 3.13.13，新增 Mac 步骤约束在未改工作流时红，补齐后发布、证据和 Windows 迁移 8 个测试文件 50/50（首次稀疏副本缺 app 模块报 3 错，补原件后跑全组）；解析 YAML 除插入该步骤外一致。Node 24.16.0 工作流与分流契约 5/5，完整源码健康度与区域 9/9，git diff --check 通过。不是全量 C2；独立 Mac 原生跑数待收。
+- 下一步：跟踪本头 PR 检查和一次手动分支候选（old_tag v2.5.54，只验不发），核对 Windows 原生交接、单文件真实读取和干净启动，保留旧失败。另有[云雀-2 独立预验](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7727430332)含 #942。补齐全部 ★ 及本地全量，合入后只允许用最终 main 上同一轮完整通过的三包发布；分支包不得提升。本次不打标、不改正式环境。
+
+## 前一轮接力卡（2026-12-14，Codex-Win-7q4n @ Windows，接手 #939）
 
 - 状态：进行中，仍为草稿。不开正式发布、不打标签。按 [接手记录](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7697660500) 在独立检出接续。954cf655 先前已在 PR 上有 81 个提交；与远端逐个核对，保留提交及旧工件引用，以非强推方式同步产品 main 17fe08c0。
 - 已完成：旧头在 Windows/WebKit 隔离环境重现 820px day 营地对比度失败。带入 #951 的 CSS 和测试后，同机同命令 `node --test tests/learning-hud-camp.test.mjs` 通过。未修改基线、阈值或候选工作流。旧版 [三路红灯](https://github.com/Cle0726/super-pinkie/actions/runs/49180950769) 都有相同断言。
