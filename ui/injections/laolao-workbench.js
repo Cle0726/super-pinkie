@@ -945,8 +945,8 @@
       : {name: basename(dirname(file)) || '/', root: dirname(file), relative: basename(file)};
   }
   async function openFile(path, options = {}) {
-    if (!path) return;
-    let tab = findTab(path);
+    const native = globalThis.Pinkie?.workbench?.tabLifecycle?.openFile; if (typeof native === 'function') return native({state, activate, disposeTab}, path, options);
+    if (!path) return; let tab = findTab(path);
     if (!tab) {
       // 预览标签（斜体）会被下一个预览替换，和 VS Code 一样；双击或编辑后固定。
       const previewTab = options.preview ? state.tabs.find(t => !t.pinned && t.kind !== 'diff' && !t.dirty && !(t.model && state.tabs.some(d => d.modified === t.model))) : null;
@@ -956,7 +956,7 @@
     } else if (options.pinned) tab.pinned = true;
     await activate(path, options);
   }
-  function pinTab(path) { const tab = findTab(path); if (tab && !tab.pinned) { tab.pinned = true; renderTabs(); } }
+  function pinTab(path) { const native = globalThis.Pinkie?.workbench?.tabLifecycle?.pinTab; if (typeof native === 'function') { if (native(state, path)) renderTabs(); return; } const tab = findTab(path); if (tab && !tab.pinned) { tab.pinned = true; renderTabs(); } }
   async function loadTab(tab) {
     tab.kind = 'loading'; renderTabs();
     try {
@@ -1069,21 +1069,21 @@
   }
   function emitModel(type, tab) { try { window.dispatchEvent(new CustomEvent('pinkie:wb-model', {detail: {type, path: tab.path, model: tab.model, absolute: absolute(tab.path)}})); } catch {} }
   function closeTab(path, force) {
+    const native = globalThis.Pinkie?.workbench?.tabLifecycle?.closeTab; if (typeof native === 'function') return native({state, editor, disposeTab, activate, confirmTwice, platform: {isMac}, renderTabs, renderCrumbs, renderWelcome, renderStatus, renderTree, persistTabs}, path, force);
     const tab = findTab(path); if (!tab) return;
     if (tab.dirty && !force && !confirmTwice('close:' + path, '「' + tab.name + '」还没保存。再关一次会放弃改动（' + keyLabel('⌘S') + ' 保存）')) return;
     const linked = tab.model ? state.tabs.filter(d => d.kind === 'diff' && d.modified === tab.model && !d.modifiedOwned) : [];
     for (const diff of linked) { disposeTab(diff); state.tabs.splice(state.tabs.indexOf(diff), 1); }
-    const index = state.tabs.indexOf(tab);
     if (editor && tab.model && editor.getModel() === tab.model) editor.setModel(null);
-    disposeTab(tab); state.tabs.splice(index, 1);
+    const index = state.tabs.indexOf(tab); disposeTab(tab); state.tabs.splice(index, 1);
     if (state.active === path || linked.some(d => d.path === state.active)) {
-      const next = state.tabs[index] || state.tabs[index - 1];
-      state.active = '';
+      const next = state.tabs[index] || state.tabs[index - 1]; state.active = '';
       if (next) void activate(next.path); else { renderTabs(); renderCrumbs(); renderWelcome(); renderStatus(); renderTree(); }
     } else renderTabs();
     persistTabs();
   }
   function closeAllTabs(force) {
+    const native = globalThis.Pinkie?.workbench?.tabLifecycle?.closeAllTabs; if (typeof native === 'function') return native({state, editor, diffEditor, disposeTab, renderTabs, renderCrumbs, renderWelcome, persistTabs}, force);
     if (diffEditor?.getModel()) diffEditor.setModel(null);
     for (const tab of [...state.tabs]) { if (editor && tab.model && editor.getModel() === tab.model) editor.setModel(null); disposeTab(tab); }
     state.tabs = []; state.active = ''; if (!force) persistTabs();
@@ -1268,8 +1268,8 @@
     } catch (error) { toast(error.message); }
   }
   async function openDiffTab(spec) {
-    const existing = findTab(spec.id);
-    if (existing) { disposeTab(existing); state.tabs.splice(state.tabs.indexOf(existing), 1); }
+    const native = globalThis.Pinkie?.workbench?.tabLifecycle?.openDiffTab; if (typeof native === 'function') return native({state, activate, disposeTab}, spec);
+    const existing = findTab(spec.id); if (existing) { disposeTab(existing); state.tabs.splice(state.tabs.indexOf(existing), 1); }
     state.tabs.push({path: spec.id, name: spec.title, title: spec.title, kind: 'diff', pinned: true, original: spec.original, modified: spec.modified, modifiedOwned: spec.modifiedOwned, source: spec.source});
     await activate(spec.id);
   }
