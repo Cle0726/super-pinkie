@@ -1,6 +1,14 @@
 # K5 · 固定提交的双端迁移预验
 
-## 接力卡（2026-12-15 UTC，Codex-Win-7q4n @ Windows，#939）
+## 接力卡（2026-12-15 UTC · #942 / #962 合后同步，Codex-Win-7q4n @ Windows）
+
+- 进行中，草稿。已收[两仓交锁](https://github.com/Cle0726/super-pinkie/issues/1019#issuecomment-7736775692)。产品 main ce48c28d461f8a34eb3a7393d7a80647d4571c29 七绿，内核 main a2181afa91dc1e0d32905ce9ba72ab7b6c47dd4e 含 C7 绿。原头 13523838579ce6eee21000f80fe0af26e0ef6f83 保留 84 个既有提交，非强推带入主线；更新本卡前的合成树 9c5b0b66c8f4785403b2b4a3f86207f97720bf0c。
+- 旧头 [分支三包 13/13](https://github.com/Cle0726/super-pinkie/actions/runs/49490061805)，[收据 63/63](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7729217401)，PR 7/7；[Ubuntu 全量](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7729039697) Node 和 Python 仍各一红。旧结果不转签，不把分支包当作正式版。
+- 增量：仅积分判定及会话卡原生让位与各自测试，未改截图基线、阈值、内核或工作流。Windows 独立索引试验：Python 3.13.13、隔离 SymPy 1.14.0 / mpmath 1.3.0，unittest discover -s tests -p learning_engine_test.py -v：19 项 16 过，3 项 Unix resource 跳过，含前次失败的积分断言实际已过。另发布与迁移 8 文件 50/50；Node 24.16.0 node --test 会话卡、棘轮、区域归属、工作流取包契约 14/14。git diff --check 通过。
+- 未完：新头同环境 C2、[WebKit 夜间对比度归因](https://github.com/Cle0726/super-pinkie/pull/999#issuecomment-7736122685)、[K5-0 与 K5-3 归档缺口](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7729618666)和所有适用 ★。下一步按实际 SHA 核验，不重刷旧头。
+- 长操作：推送后由 [full-ci] 正常触发 PR 检查。未派发签名包、未打标或发布，未操作正式 App 或网关。
+
+## 前一轮接力卡（2026-12-15 UTC，Codex-Win-7q4n @ Windows，#939）
 
 - 状态：进行中，仍是草稿。[接手](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7697660500)后在独立索引继续。GitHub 与本地核对原头 80a88c08515d02d0404cd533fbc3505af022ca66 均为本批 82 个提交。保留全部历史，非强推同步 9489580c6216d55a26cca5f7b0a3d86836be301c（#1031 仅分流和契约）。不改 #942、不借用合成树结果作为本头自查。
 - 已完成：接入[云雀的 C4 修复](https://github.com/Cle0726/super-pinkie/issues/1019#issuecomment-7722364472)，测试 blob bbb6717c0a4f2249ffd3528f5ce072e1b9712bf9。旧缺参夹具曾触达正式 App；新夹具重定向默认目录，记录打开和通知，不发真实命令。候选 macos-data-migration 在下载包前、没有正式 App 的 macos-15 上用空环境和临时 HOME 运行这四项。未修改安装器、签名、运行时、超时、基线或放行标准。
