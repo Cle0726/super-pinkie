@@ -195,7 +195,7 @@
   // B30：标签挤出视野时，被挤出的一头淡出（is-clip-start / is-clip-end），右边露出「全部标签」键列出所有标签。
   const tabsMore = button('chevron-down', '全部标签', e => { const r = e.currentTarget.getBoundingClientRect(); showMenu(state.tabs.map(t => ({label: t.title || t.name, icon: t.path === state.active ? 'check' : undefined, run: () => activate(t.path)})), r.left, r.bottom + 4); }, 'pk-wb-icon pk-wb-tabs__more'); tabsMore.hidden = true;
   tabsBar.append(tabsList, tabsMore, tabsActions, benchTools);
-  function updateTabsOverflow() { const over = tabsList.scrollWidth - tabsList.clientWidth > 1, left = tabsList.scrollLeft; tabsList.classList.toggle('is-clip-start', over && left > 1); tabsList.classList.toggle('is-clip-end', over && left < tabsList.scrollWidth - tabsList.clientWidth - 1); tabsMore.hidden = !over; }
+  function updateTabsOverflow() { const native = globalThis.Pinkie?.workbench?.tabLifecycle?.updateTabsOverflow; if (typeof native === 'function') return native(tabsList, tabsMore); const over = tabsList.scrollWidth - tabsList.clientWidth > 1, left = tabsList.scrollLeft; tabsList.classList.toggle('is-clip-start', over && left > 1); tabsList.classList.toggle('is-clip-end', over && left < tabsList.scrollWidth - tabsList.clientWidth - 1); tabsMore.hidden = !over; }
   tabsList.addEventListener('scroll', updateTabsOverflow, {passive: true}); new ResizeObserver(updateTabsOverflow).observe(tabsList);
   const crumbs = el('div', 'pk-wb-crumbs');
   const notice = el('div', 'pk-wb-notice'); notice.hidden = true;
@@ -444,16 +444,16 @@
     contextSoon();
   }
   function persistTabs() {
+    const native = globalThis.Pinkie?.workbench?.tabLifecycle?.persistTabs; if (typeof native === 'function') return native(store, state);
     if (!state.root) return;
     store.set('tabs.' + state.root, {tabs: state.tabs.filter(t => t.kind !== 'diff' && t.kind !== 'page').map(t => t.path).slice(0, 30), active: state.active.startsWith('page:') ? '' : state.active});
     store.set('expanded.' + state.root, [...state.expanded].slice(0, 300));
   }
   function restoreTabs() {
-    const saved = store.get('tabs.' + state.root, null);
-    if (!saved?.tabs?.length) return;
+    const native = globalThis.Pinkie?.workbench?.tabLifecycle?.restoreTabs; if (typeof native === 'function') return native(store, state, activate);
+    const saved = store.get('tabs.' + state.root, null); if (!saved?.tabs?.length) return;
     for (const path of saved.tabs) state.tabs.push({path, name: basename(path), kind: 'pending', pinned: true});
-    const active = saved.tabs.includes(saved.active) ? saved.active : saved.tabs[0];
-    void activate(active);
+    void activate(saved.tabs.includes(saved.active) ? saved.active : saved.tabs[0]);
   }
 
   /* ───────── 资源管理器 ───────── */
