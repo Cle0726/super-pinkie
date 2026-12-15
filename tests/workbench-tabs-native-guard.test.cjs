@@ -78,3 +78,45 @@ test('a rejected native activation never replays the operation through fallback'
   assert.deepEqual(events, []);
   assert.deepEqual(state.tabs, []);
 });
+
+function sessionFixture() {
+  const saved = new Map();
+  const ctx = {
+    state: {root:'/repo', tabs:[{path:'a.js'}, {kind:'diff', path:'diff:a.js'}], active:'a.js', expanded:new Set(['src'])},
+    store: {get: key => saved.get(key), set: (key, value) => saved.set(key, value)},
+    tabsList: {scrollLeft:0, clientWidth:50, scrollWidth:100, classList:{toggle(){}}},
+    tabsMore: {hidden:true}, basename: path.basename, activate: name => {ctx.selected = name;},
+    Pinkie: {workbench:{}},
+  };
+  vm.runInNewContext(section('  function persistTabs()', '  const loadingDirs =')
+    + section('  function updateTabsOverflow()', "  tabsList.addEventListener('scroll'"), ctx);
+  return ctx;
+}
+
+test('late tab owner gets the current store, state, activation and strip elements', () => {
+  const ctx = sessionFixture();
+  const calls = [];
+  ctx.Pinkie.workbench.tabLifecycle = Object.fromEntries(
+    ['persistTabs','restoreTabs','updateTabsOverflow'].map(name => [name, (...args) => calls.push([name,...args])]));
+  ctx.persistTabs();
+  ctx.restoreTabs();
+  ctx.updateTabsOverflow();
+  assert.deepEqual(calls, [
+    ['persistTabs',ctx.store,ctx.state], ['restoreTabs',ctx.store,ctx.state,ctx.activate],
+    ['updateTabsOverflow',ctx.tabsList,ctx.tabsMore],
+  ]);
+  assert.equal(ctx.state.tabs.length, 2);
+  assert.equal(ctx.tabsMore.hidden, true);
+});
+
+test('prior tab owner preserves legacy persistence and overflow without the new methods', () => {
+  const ctx = sessionFixture();
+  ctx.Pinkie.workbench.tabLifecycle = {openFile(){},persistTabs:true};
+  ctx.persistTabs();
+  ctx.state.tabs = [];
+  ctx.restoreTabs();
+  assert.equal(ctx.state.tabs.length, 1);
+  assert.equal(ctx.selected, 'a.js');
+  ctx.updateTabsOverflow();
+  assert.equal(ctx.tabsMore.hidden, false);
+});
