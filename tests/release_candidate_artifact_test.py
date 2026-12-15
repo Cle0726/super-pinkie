@@ -20,6 +20,16 @@ class CandidateArtifactTests(unittest.TestCase):
         self.assertIn("name: windows-startup-receipt", WORKFLOW)
         self.assertIn("candidate_artifact: windows-rc-portable", WORKFLOW)
 
+    def test_detached_update_boundary_runs_on_clean_mac_before_install(self):
+        job = WORKFLOW.split("\n  macos-data-migration:", 1)[1].split("\n  ui-parity:", 1)[0]
+        command = "python3 -I tests/macos_detached_update_boundary_test.py -v"
+        self.assertIn("runs-on: macos-15", job)
+        self.assertLess(job.index(command), job.index("uses: actions/download-artifact"))
+        step = job[:job.index(command)].rsplit("      - name:", 1)[-1]
+        self.assertIn("! -e /Applications/超級碧琪.app", step)
+        self.assertIn('env -i HOME="$sandbox"', step)
+        self.assertNotIn("continue-on-error", step)
+
     def test_mac_original_and_healthy_native_receipt_are_retained(self):
         self.assertIn("name: macos-release", WORKFLOW)
         self.assertIn("name: macos-native-receipt", WORKFLOW)
