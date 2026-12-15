@@ -36,3 +36,23 @@ test('closing a background diff leaves the visible comparison attached', () => {
   ctx.closeTab(tab.path, true);
   assert.deepEqual(events, ['original', 'modified']);
 });
+
+test('context reads Monaco diagnostics only after a document exists', () => {
+  const key = 'agent:metre:main';
+  const state = {visible: true, key, root: '/mock', info: {root: '/mock'}, tabs: []};
+  let reads = 0;
+  const ctx = {state, sessionKey: () => key, findTab: () => null,
+    terminalContext: {snapshot: () => []},
+    window: {monaco: {editor: {getModelMarkers() {
+      reads++;
+      return [{resource: 'pinkie:/a', severity: 8, message: 'test'}];
+    }}}}};
+  vm.runInNewContext(section('workbenchSnapshot', 'publishContext'), ctx);
+  assert.equal(ctx.workbenchSnapshot(key).diagnostics.length, 0);
+  assert.equal(reads, 0);
+  state.tabs.push({path: 'a', model: {uri: 'pinkie:/a'}});
+  const diagnostics = ctx.workbenchSnapshot(key).diagnostics;
+  assert.equal(reads, 1);
+  assert.equal(diagnostics.length, 1);
+  assert.equal(diagnostics[0].path, 'a');
+});

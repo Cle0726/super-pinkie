@@ -98,7 +98,7 @@
       };
     }
     const modelPaths = new Map(state.tabs.filter(t=>t.model).map(t=>[t.model.uri.toString(),t.path]));
-    snapshot.diagnostics = (window.monaco?.editor.getModelMarkers({}) || []).filter(m=>modelPaths.has(m.resource.toString()) && (m.severity === 8 || m.severity === 4))
+    snapshot.diagnostics = (modelPaths.size ? window.monaco?.editor.getModelMarkers({}) || [] : []).filter(m=>modelPaths.has(m.resource.toString()) && (m.severity === 8 || m.severity === 4))
       .sort((a,b)=>b.severity-a.severity).slice(0,30).map(m=>({path:modelPaths.get(m.resource.toString()),line:m.startLineNumber,column:m.startColumn,severity:m.severity === 8 ? 'error':'warning',message:m.message,source:m.source || ''}));
     snapshot.terminals = terminalContext.snapshot(key, state.root);
     return snapshot;
