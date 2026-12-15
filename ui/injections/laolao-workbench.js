@@ -949,7 +949,7 @@
     let tab = findTab(path);
     if (!tab) {
       // 预览标签（斜体）会被下一个预览替换，和 VS Code 一样；双击或编辑后固定。
-      const previewTab = options.preview ? state.tabs.find(t => !t.pinned && t.kind !== 'diff' && !t.dirty) : null;
+      const previewTab = options.preview ? state.tabs.find(t => !t.pinned && t.kind !== 'diff' && !t.dirty && !(t.model && state.tabs.some(d => d.modified === t.model))) : null;
       tab = {path, name: basename(path), kind: 'pending', pinned: !options.preview};
       if (previewTab) { const i = state.tabs.indexOf(previewTab); disposeTab(previewTab); state.tabs.splice(i, 1, tab); }
       else { const i = state.tabs.findIndex(t => t.path === state.active); state.tabs.splice(i < 0 ? state.tabs.length : i + 1, 0, tab); }
@@ -1069,14 +1069,14 @@
   }
   function emitModel(type, tab) { try { window.dispatchEvent(new CustomEvent('pinkie:wb-model', {detail: {type, path: tab.path, model: tab.model, absolute: absolute(tab.path)}})); } catch {} }
   function closeTab(path, force) {
-    const tab = findTab(path);
-    if (!tab) return;
+    const tab = findTab(path); if (!tab) return;
     if (tab.dirty && !force && !confirmTwice('close:' + path, '「' + tab.name + '」还没保存。再关一次会放弃改动（' + keyLabel('⌘S') + ' 保存）')) return;
+    const linked = tab.model ? state.tabs.filter(d => d.kind === 'diff' && d.modified === tab.model && !d.modifiedOwned) : [];
+    for (const diff of linked) { disposeTab(diff); state.tabs.splice(state.tabs.indexOf(diff), 1); }
     const index = state.tabs.indexOf(tab);
     if (editor && tab.model && editor.getModel() === tab.model) editor.setModel(null);
-    disposeTab(tab);
-    state.tabs.splice(index, 1);
-    if (state.active === path) {
+    disposeTab(tab); state.tabs.splice(index, 1);
+    if (state.active === path || linked.some(d => d.path === state.active)) {
       const next = state.tabs[index] || state.tabs[index - 1];
       state.active = '';
       if (next) void activate(next.path); else { renderTabs(); renderCrumbs(); renderWelcome(); renderStatus(); renderTree(); }
@@ -1084,9 +1084,9 @@
     persistTabs();
   }
   function closeAllTabs(force) {
+    if (diffEditor?.getModel()) diffEditor.setModel(null);
     for (const tab of [...state.tabs]) { if (editor && tab.model && editor.getModel() === tab.model) editor.setModel(null); disposeTab(tab); }
-    state.tabs = []; state.active = '';
-    if (!force) persistTabs();
+    state.tabs = []; state.active = ''; if (!force) persistTabs();
     renderTabs(); renderCrumbs(); renderWelcome();
   }
   function renderTabs() {
