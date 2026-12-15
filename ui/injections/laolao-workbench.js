@@ -1062,18 +1062,18 @@
     preview.append(card);
   }
   const size = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B';
-
-  function disposeTab(tab) { if (tab.kind === 'diff') { tab.original?.dispose(); tab.modifiedOwned && tab.modified?.dispose(); } else if (tab.model) { emitModel('close', tab); tab.model.dispose(); } }
+  function disposeTab(tab) {
+    if (tab.kind === 'diff' && tab.original && diffEditor?.getModel()?.original === tab.original) diffEditor.setModel(null);
+    if (tab.kind === 'diff') { tab.original?.dispose(); tab.modifiedOwned && tab.modified?.dispose(); }
+    else if (tab.model) { emitModel('close', tab); tab.model.dispose(); }
+  }
   function emitModel(type, tab) { try { window.dispatchEvent(new CustomEvent('pinkie:wb-model', {detail: {type, path: tab.path, model: tab.model, absolute: absolute(tab.path)}})); } catch {} }
   function closeTab(path, force) {
     const tab = findTab(path);
     if (!tab) return;
-    if (tab.dirty && !force) {
-      if (!confirmTwice('close:' + path, '「' + tab.name + '」还没保存。再关一次会放弃改动（' + keyLabel('⌘S') + ' 保存）')) return;
-    }
+    if (tab.dirty && !force && !confirmTwice('close:' + path, '「' + tab.name + '」还没保存。再关一次会放弃改动（' + keyLabel('⌘S') + ' 保存）')) return;
     const index = state.tabs.indexOf(tab);
     if (editor && tab.model && editor.getModel() === tab.model) editor.setModel(null);
-    if (tab.kind === 'diff' && diffEditor) diffEditor.setModel(null);
     disposeTab(tab);
     state.tabs.splice(index, 1);
     if (state.active === path) {
@@ -1084,7 +1084,7 @@
     persistTabs();
   }
   function closeAllTabs(force) {
-    for (const tab of [...state.tabs]) { if (editor && tab.model && editor.getModel() === tab.model) editor.setModel(null); if (tab.kind === 'diff') diffEditor?.setModel(null); disposeTab(tab); }
+    for (const tab of [...state.tabs]) { if (editor && tab.model && editor.getModel() === tab.model) editor.setModel(null); disposeTab(tab); }
     state.tabs = []; state.active = '';
     if (!force) persistTabs();
     renderTabs(); renderCrumbs(); renderWelcome();
