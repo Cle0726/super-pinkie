@@ -482,6 +482,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Exercise detached update boundaries before installing any Mac package
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(uname -s)" == Darwin && ! -e /Applications/超級碧琪.app ]]
+          sandbox="$(mktemp -d "$RUNNER_TEMP/k5-update.XXXXXXXX")"
+          env -i HOME="$sandbox" TMPDIR="$sandbox" PATH="$PATH" \
+            python3 -I tests/macos_detached_update_boundary_test.py -v
       - uses: actions/download-artifact@v4
         with:
           name: macos-release
