@@ -275,10 +275,10 @@
   function openLevelMenu(btn) {
     closeMenu();
     menu = el('div', 'pk-perm-pop pk-perm-pop--menu'); menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', '放手程度');
-    menu.append(el('div', 'pk-perm-pop__title', '放手程度'), el('div', 'pk-perm-pop__sub', '只管 Metre 跑命令要不要先问你；允许清单在设置里'));
+    menu.append(el('div', 'pk-perm-pop__title', '放手程度'));
     for (const lv of LEVELS) {
       const item = el('button', 'pk-perm-pop__item'); item.type = 'button'; item.setAttribute('role', 'menuitemradio'); item.setAttribute('aria-checked', String(state.level === lv.id));
-      item.append(el('span', 'pk-perm-pop__name', lv.name), el('span', 'pk-perm-pop__hint', lv.hint));
+      item.append(el('span', 'pk-perm-pop__name', lv.name));
       item.onclick = async () => {
         item.disabled = true;
         try { await setLevel(lv.id); closeMenu(); window.__laolaoSidebar?.toast?.('放手程度：' + lv.name); }

@@ -677,11 +677,11 @@ def install(home=None) -> bool:
     installed_version = _package_version(extension)
     if installed_version <= source_version:
         for name in (
-            "index.mjs", "thread-runtime.mjs", "thread-events.mjs", "thread-lifecycle.mjs", "pending-requests.mjs", "mode-architecture-core.mjs", "deliberation-audit.mjs", "watchdog-runtime.mjs", "clekk-supervisor.mjs", "completion-integrity.mjs", "evidence-rules.mjs", "mode-constants.mjs", "memory.mjs", "learning.mjs", "learning-visuals.mjs",
+            "index.mjs", "thread-runtime.mjs", "thread-events.mjs", "thread-lifecycle.mjs", "pending-requests.mjs", "session-replacement.mjs", "mode-architecture-core.mjs", "deliberation-audit.mjs", "watchdog-runtime.mjs", "clekk-supervisor.mjs", "completion-integrity.mjs", "evidence-rules.mjs", "mode-constants.mjs", "memory.mjs", "learning.mjs", "learning-visuals.mjs",
             "learning-explore.mjs", "learning-devices.mjs", "learning-labs.mjs",
             "learning-practice.mjs", "learning-compute.mjs", "learning-c-trace.mjs",
             "learning-engine.py", "learning-requirements.txt", "learning-pact.mjs", "monthly-recap.mjs", "shell-run.mjs",
-            "learning-desk.mjs", "learning-drill.mjs", "learning-explain-voice.mjs", "learning-game-bank.mjs", "learning-game-real.mjs", "learning-game-content.mjs", "learning-game-economy.json", "learning-game-economy.mjs", "learning-game-exam.mjs", "learning-game-forms.json", "learning-game-monsters.mjs", "learning-game-world.mjs", "learning-game.mjs", "learning-exams.mjs", "learning-vocab.mjs",
+            "learning-desk.mjs", "learning-drill.mjs", "learning-explain-voice.mjs", "learning-model-options.mjs", "learning-game-bank.mjs", "learning-game-real.mjs", "learning-game-content.mjs", "learning-game-economy.json", "learning-game-economy.mjs", "learning-game-exam.mjs", "learning-game-forms.json", "learning-game-monsters.mjs", "learning-game-world.mjs", "learning-game.mjs", "learning-exams.mjs", "learning-vocab.mjs",
             "learning-almanac.mjs", "learning-holidays-cn.json", "learning-refs.mjs",
             "learning-recall.mjs", "learning-companion.mjs", "learning-lesson.mjs",
             "learning-materials.mjs", "learning-materials-jobs.mjs",
@@ -694,7 +694,7 @@ def install(home=None) -> bool:
             "web-gpt-activity.mjs", "web-gpt-connection.mjs", "web-gpt.mjs",
             "web-gpt-project-context.mjs", "ask.mjs", "reply-hygiene.mjs",
             "app-browser.mjs", "web-search-fallback.mjs", "model-health.mjs", "file-delivery.mjs", "app-guide.mjs",
-            "rich-runtime.mjs", "workbench.mjs", "workbench-lsp.mjs",
+            "rich-runtime.mjs", "skill-repo-scan.mjs", "skill-convert.mjs", "mcp-detect.mjs", "workbench.mjs", "workbench-lsp.mjs",
             "workbench-ext.mjs", "pr-flow.mjs", "nb_runner.py", "nb_bootstrap.py",
             "package.json", "openclaw.plugin.json",
         ):

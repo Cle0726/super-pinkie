@@ -22,9 +22,58 @@
   // 纸靶：同心细线圈 + 刻度，纸面描边。不是卡通图标。
   const TARGET_SVG = '<svg viewBox="0 0 120 120" aria-hidden="true"><defs><radialGradient id="pkb-paper" cx="45%" cy="38%"><stop offset="0" stop-color="#FFFDF8"/><stop offset="1" stop-color="#EFE4D8"/></radialGradient></defs><circle cx="60" cy="60" r="54" fill="url(#pkb-paper)" stroke="#3A2A35" stroke-opacity=".28" stroke-width="1"/><circle cx="60" cy="60" r="42" fill="none" stroke="#3A2A35" stroke-opacity=".22"/><circle cx="60" cy="60" r="30" fill="none" stroke="#DB1F74" stroke-opacity=".55" stroke-width="1.2"/><circle cx="60" cy="60" r="18" fill="none" stroke="#3A2A35" stroke-opacity=".22"/><circle cx="60" cy="60" r="7" fill="#DB1F74" fill-opacity=".85"/><path d="M60 2v14M60 104v14M2 60h14M104 60h14" stroke="#3A2A35" stroke-opacity=".35" stroke-width="1"/></svg>';
 
+  // ───────────── v4：讨伐 / 守关也用刷题那条战斗舞台带 ─────────────
+  // 接口和下面的 arena() 一样（setEnemy / setHp / setCombo / strike / dodge / defeat / ult），里面是 laolao-game-stage.js 的舞台。
+  // 舞台带放在状态条下面（band: true → 调用方用 place(top) 放），不塞进状态条里。
+  const SPECIES_SCENE = {'echo-bat': 'listening', 'shell-crab': 'listening', 'block-golem': 'vocab', 'sticky-ghost': 'vocab', 'quiz-shroom': 'vocab', 'ink-slime': 'grammar', 'tangle-yarn': 'grammar', 'clock-beetle': 'grammar',
+    bookworm: 'reading', 'paper-fox': 'reading', 'lost-crane': 'translation', 'bridge-troll': 'translation', 'inkpot-imp': 'writing', 'eraser-gnome': 'writing', 'shaving-hog': 'writing', 'fog-puff': 'training'};
+  const SEGS = 8;
+  function bandArena({form, scene = 'training'} = {}) {
+    const S = window.__pinkieGameStage; if (!S?.create) return null;
+    let stage = S.create({form, scene, compact: true}); stage.root.classList.add('is-embed');
+    let enemy = null, hpFrac = 1, threshold = ultThreshold(form), combo = 0;
+    const gauge = () => stage.setGauge((combo % threshold || (combo ? threshold : 0)) / threshold, {full: combo > 0 && combo % threshold === 0});
+    const api = {
+      band: true,
+      get root() { return stage.root; }, get foe() { return stage.foe; }, get hero() { return stage.hero; },
+      place(top) { top.after(stage.root); top.classList.add('pkb-top--band'); },
+      setForm(f) {
+        if ((f?.id || 'daily') === (form?.id || 'daily')) { stage.refreshArt(); return; }
+        form = f; threshold = ultThreshold(f);
+        const old = stage, next = S.create({form: f, scene: old.root.dataset.scene, compact: true}); next.root.classList.add('is-embed');
+        old.root.replaceWith(next.root); old.destroy(); stage = next;
+        if (enemy) { const e = enemy; enemy = null; api.setEnemy(e, {instant: true}); } api.setCombo(combo);
+      },
+      setEnemy(next, {instant = false} = {}) {
+        const key = next ? `${next.kind}:${next.id || next.species || ''}` : '';
+        if (enemy && key === enemy.key) return;
+        enemy = next ? {...next, key} : null;
+        if (!next) { stage.setEnemy(null); return; }
+        stage.setScene(next.scene || SPECIES_SCENE[next.species] || (next.kind === 'target' ? 'training' : 'boss'));
+        const lv = Math.max(1, Math.min(5, next.level || 1));
+        stage.setEnemy({species: next.species || (next.kind === 'target' ? 'fog-puff' : ''), name: next.name || '纸靶', level: lv, elite: next.kind === 'guard' || Boolean(next.evolved), hp: SEGS, left: Math.round(hpFrac * SEGS)}, {instant});
+        stage.setTitle(next.kind === 'guard' ? 'GUARDIAN' : next.kind === 'monster' ? 'HUNT' : 'TRAINING', next.note || '');
+      },
+      setHp(frac) { hpFrac = Math.max(0, Math.min(1, frac)); stage.setEnemyHp(Math.ceil(hpFrac * SEGS - 1e-6)); },
+      setCombo(n) { combo = n || 0; stage.setCombo(combo); gauge(); },
+      strike({crit = false, damage = 0, partial = false} = {}) { stage.strike({crit, damage: damage || 100, keepHp: true}); void partial; },
+      dodge() { stage.counter(); },
+      defeat() { stage.defeat(); stage.victory(true); },
+      async ult(n) {
+        const engine = fx(); const g = G(); if (!engine || !form) return;
+        const u = window.__pinkieLoadout?.ultOf(form) || {preset: form.ult || 'burst', palette: form.palette};
+        try { await engine.cinematic(u.preset, {text: ULT_TITLE[u.preset] || '大招', sub: `${n} COMBO · ${form.name}`, kicker: form.name, art: g?.ultArt(form.id) || g?.portrait(form.id), palette: u.palette, particle: form.particle, form: g?.fxForm(form)}); } catch { /* 过场被跳过 */ }
+      },
+      destroy() { stage.destroy(); stage.root.remove(); },
+      get threshold() { return threshold; }, get hp() { return hpFrac; },
+    };
+    return api;
+  }
+
   // ───────────── 竞技场：碧琪 ↔ 敌人，血条、连击、伤害数字 ─────────────
   // strip = 状态条版：碧琪和怪缩成题目上方那一条的两端小头像（作答页都用这个；题目才是第一视觉）。
-  function arena({form, compact = false, strip = false} = {}) {
+  function arena({form, compact = false, strip = false, scene} = {}) {
+    if (strip) { const b = bandArena({form, scene}); if (b) return b; }
     const root = el('div', 'pkb-arena' + (compact ? ' is-compact' : '') + (strip ? ' is-strip' : '')); root.setAttribute('aria-hidden', 'true');
     if (form?.palette) root.style.cssText = `--pkb-a:${form.palette[0]};--pkb-b:${form.palette[1]};--pkb-c:${form.palette[2]}`;
     const ground = el('i', 'pkb-ground');
@@ -81,7 +130,7 @@
       // 出手：命中特效打在敌人身上；伤害数字从敌人头顶升起。
       strike({crit = false, damage = 0, partial = false} = {}) {
         const engine = fx();
-        try { engine?.hit(form?.hit || 'sparkle', foeBody, {crit, palette: form?.palette, form: G()?.fxForm(form), ...(strip ? {size: 1} : {})}); } catch { /* 没有引擎就只有数字 */ }
+        try { const lo = window.__pinkieLoadout; if (lo) lo.hit(foeBody, {form, crit, ...(strip ? {size: 1} : {})}); else engine?.hit(form?.hit || 'sparkle', foeBody, {crit, palette: form?.palette, form: G()?.fxForm(form), ...(strip ? {size: 1} : {})}); } catch { /* 没有引擎就只有数字 */ }
         pop(damage, {crit, partial}); live?.state('cheer');
         if (!reduced()) { foe.classList.remove('is-hurt', 'is-crit'); void foe.offsetWidth; foe.classList.add(crit ? 'is-crit' : 'is-hurt'); hero.classList.remove('is-lunge'); void hero.offsetWidth; hero.classList.add('is-lunge'); }
       },
@@ -91,12 +140,13 @@
       },
       defeat({capture = false} = {}) {
         foe.classList.add(capture ? 'is-captured' : 'is-down');
-        try { fx()?.burst(capture ? 'ink' : (form?.particle || 'sparkle'), foeBody, {palette: form?.palette, scale: 1.1}); } catch { /* ignore */ }
+        try { const lo = window.__pinkieLoadout; if (lo && !capture) lo.burst(foeBody, {form, scale: 1.1}); else fx()?.burst(capture ? 'ink' : (form?.particle || 'sparkle'), foeBody, {palette: form?.palette, scale: 1.1}); } catch { /* ignore */ }
       },
       async ult(n) {
         const engine = fx(); const g = G();
         if (!engine || !form) return;
-        try { await engine.cinematic(form.ult || 'burst', {text: ULT_TITLE[form.ult] || '大招', sub: `${n} COMBO · ${form.name}`, kicker: form.name, art: g?.ultArt(form.id) || g?.portrait(form.id), palette: form.palette, particle: form.particle, form: g?.fxForm(form)}); }
+        const u = window.__pinkieLoadout?.ultOf(form) || {preset: form.ult || 'burst', palette: form.palette};
+        try { await engine.cinematic(u.preset, {text: ULT_TITLE[u.preset] || '大招', sub: `${n} COMBO · ${form.name}`, kicker: form.name, art: g?.ultArt(form.id) || g?.portrait(form.id), palette: u.palette, particle: form.particle, form: g?.fxForm(form)}); }
         catch { /* 过场被跳过或没有 WebGL */ }
       },
       get threshold() { return threshold; },
@@ -142,7 +192,7 @@
     const a = arena({form: form0, strip: true});
     root.dataset.battle = '1';
     // 状态条：× · 碧琪 · 连击 · 本组进度 · 怪的名牌和血条 · 怪 · 星星，一行。
-    top.classList.add('pkb-top'); top.append(a.root);
+    top.classList.add('pkb-top'); if (a.band) a.place(top); else top.append(a.root);
     const mark = () => { const r = top.getBoundingClientRect(); if (!r.height) return; const s = document.documentElement.style; s.setProperty('--pkb-arena-bottom', Math.round(r.bottom) + 'px'); s.setProperty('--pkb-arena-cx', Math.round(r.left + r.width / 2) + 'px'); };
     requestAnimationFrame(mark);
     let alive = true, original = 0, correct = 0, combo = 0, shown = 0;
@@ -185,21 +235,14 @@
         if (awards.length) setTimeout(() => g.play(awards, {from: a.foe}), 500);
         else g.pending();
       },
-      detach() { alive = false; a.root.remove(); top.classList.remove('pkb-top'); delete root.dataset.battle; },
+      detach() { alive = false; if (a.band) a.destroy(); else a.root.remove(); top.classList.remove('pkb-top', 'pkb-top--band'); delete root.dataset.battle; },
     };
   }
 
   // ───────────── 守关战（gameguard）：后端判分的单选卷 ─────────────
   function mountGuard(host, ctx) {
     const g = G(); const local = ctx.local?.() || {};
-    const GUARD_STORE_KEY = 'pinkie-guard-resume-v1';
-    const readGuardStore = () => { try { const raw = JSON.parse(localStorage.getItem(GUARD_STORE_KEY) || 'null'); return raw?.payload?.attemptId ? raw : null; } catch { return null; } };
-    const saveGuardStore = v => { try { localStorage.setItem(GUARD_STORE_KEY, JSON.stringify({...v, at: Date.now()})); } catch { /* ignore */ } };
-    const clearGuardStore = () => { try { localStorage.removeItem(GUARD_STORE_KEY); } catch { /* ignore */ } };
-    const routeOpts = local.guardRoute || local.gameOpts || null;
-    const savedGuard = !routeOpts?.payload?.items?.length ? readGuardStore() : null;
-    const opts = routeOpts?.payload?.items?.length ? routeOpts : (savedGuard || {});
-    if (savedGuard && local) local.guardRoute = savedGuard;
+    const {opts, payload, items, done, start, save, clear, prompt} = window.Pinkie.studyProgress.guard(local);
     host.classList.add('pkb-guard');
     // 跟背一背同一套作答页：顶上一条状态条，下面一栏（最宽 760）题型小字 → 题干 → 选项 → 反馈卡。
     const top = el('header', 'pk-drill-top pkb-top pkb-guard__top');
@@ -211,41 +254,27 @@
     const backName = v => desk()?.backName?.(v) || ({today: '回营地', gamemap: '回地图', gamehunt: '回讨伐', stage: '回舞台'}[v] || '返回');
     // 注意 go() 没有返回值：以前写成 `ctx.go?.(…) ?? desk().go('today')`，回了地图又被拽回营地。
     const leaveNow = () => (ctx.go ? ctx.go(backTo()) : desk()?.go(backTo()));
-    const payload = opts.payload;
-    const items = payload?.items || [];
-    const doneIds = new Set(Array.isArray(payload?.doneIds) ? payload.doneIds : []);
-    let finished = false, asking = false;
-    let i = items.findIndex(it => !doneIds.has(it.itemId));
-    if (i < 0) i = items.length;
-    let right = Number(payload?.rightCount) || 0, combo = Number(payload?.combo) || 0;
-    const syncGuardStore = () => {
-      if (finished || !payload?.attemptId) return;
-      const nextPayload = {...payload, doneIds: [...doneIds], rightCount: right, combo, resumed: true};
-      opts.payload = nextPayload;
-      saveGuardStore({node: opts.node || null, payload: nextPayload});
-    };
+    let finished = false, asking = false, i = start, busy = false, alive = true, picked = null;
+    let right = Number(payload.rightCount) || 0, combo = Number(payload.combo) || 0;
     const askLeave = () => {
-      if (finished || (!doneIds.size && i === 0) || !items.length) { leaveNow(); return; }
+      if (finished || !done.size || !items.length) { leaveNow(); return; }
       if (asking) return; asking = true;
-      syncGuardStore();
       const dialog = el('dialog', 'lesson-dialog pk-drill-ask'); dialog.setAttribute('aria-label', '退出守关战');
-      dialog.append(el('p', '', `守关卷做到第 ${Math.min(i + 1, items.length)} / ${items.length} 题（已答 ${doneIds.size} 题）。进度已自动保存，下次点守关可从这里接着打。`));
+      dialog.append(el('p', '', prompt(right, combo)));
       const row = el('div', 'pk-done-actions');
       const stay = el('button', 'pk-btn', '接着打'); stay.type = 'button'; stay.dataset.kind = 'go'; stay.addEventListener('click', () => dialog.close('stay'));
-      const quit = el('button', 'pk-link', `先放着，${backName(backTo())}`); quit.type = 'button'; quit.addEventListener('click', () => dialog.close('leave'));
+      const quit = el('button', 'pk-link', `退出，${backName(backTo())}`); quit.type = 'button'; quit.addEventListener('click', () => dialog.close('leave'));
       row.append(stay, quit); dialog.append(row); host.append(dialog); dialog.showModal(); stay.focus();
       dialog.addEventListener('close', () => { asking = false; const go = dialog.returnValue === 'leave'; dialog.remove(); if (go) leaveNow(); }, {once: true});
     };
     back.addEventListener('click', askLeave);
     back.setAttribute('aria-label', `退出守关战，${backName(backTo())}`); back.title = back.getAttribute('aria-label');
     if (!items.length) { host.append(el('p', 'pkb-empty', '守关卷还没准备好。回地图再点一次守关。')); return; }
-    syncGuardStore();
-    const a = arena({form: g.equippedForm(), strip: true}); top.append(a.root);
-    a.setEnemy({kind: 'guard', species: GUARDIAN[opts.node?.region] || 'fog-puff', name: `${REGION_NAME[opts.node?.region] || '区域'} · 守卫`, level: 3, note: opts.node?.name || ''});
+    const a = arena({form: g.equippedForm(), strip: true, scene: GUARDIAN[opts.node?.region] ? opts.node.region : 'boss'}); if (a.band) a.place(top); else top.append(a.root);
+    a.setEnemy({kind: 'guard', scene: GUARDIAN[opts.node?.region] ? opts.node.region : 'boss', species: GUARDIAN[opts.node?.region] || 'fog-puff', name: `${REGION_NAME[opts.node?.region] || '区域'} · 守卫`, level: 3, note: opts.node?.name || ''});
     a.setHp(1 - right / items.length, {instant: true}); a.setCombo(combo);
     const stage = el('div', 'pk-drill-stage pkb-guard__stage'); const qWrap = el('section', 'pk-drill-col pkb-guard__q'); stage.append(qWrap); host.append(stage);
     const live = el('div', 'pk-sr'); live.setAttribute('aria-live', 'polite'); host.append(live);
-    let busy = false, alive = true, picked = null;
     const paint = () => { count.textContent = `${Math.min(i + 1, items.length)} / ${items.length}`; };
     function show() {
       paint(); qWrap.replaceChildren();
@@ -283,9 +312,8 @@
       if (!alive) return;
       host.dataset.feedbackMs = String(Math.round(performance.now() - t0));
       b.classList.remove('is-lock'); buttons[r.answer]?.classList.add('is-answer'); if (!r.correct) b.classList.add('is-wrong');
-      doneIds.add(items[i].itemId);
       if (r.correct) { right++; combo = r.combo ?? combo + 1; a.strike({crit: Boolean(r.crit), damage: r.damage || 100}); } else { combo = 0; a.dodge(); }
-      syncGuardStore();
+      save(items[i].itemId, right, combo);
       a.setCombo(combo); a.setHp(1 - right / items.length);
       if (r.correct && combo > 0 && combo % a.threshold === 0) a.ult(combo);
       qWrap.querySelector('.pk-drill-bar')?.remove();
@@ -308,10 +336,7 @@
             p.textContent = '碧琪在按标准答案讲…';
             g.call('guard.explain', explainParams, 260000).then(res => {
               if (!p.isConnected) return;
-              if (res?.text) {
-                const render = window.__pinkieGamePractice?.lectureNode;
-                if (render) p.replaceWith(render(res.text)); else p.textContent = res.text;
-              } else retry(res?.error);
+              if (res?.text) window.Pinkie.studyProgress.explain(p, res.text); else retry(res?.error);
             }).catch(error => retry(error?.message));
           };
           // 讲解要用户自己点才开始，不自动调用模型。
@@ -325,10 +350,10 @@
     }
     async function finish() {
       finished = true;
-      clearGuardStore();
       qWrap.replaceChildren(el('p', 'pkb-empty', '结算中…'));
       try {
         const r = await g.call('guard.finish', {attemptId: payload.attemptId});
+        clear();
         if (!alive) return;
         if (r.passed) a.defeat();
         const card = el('div', 'pkb-result'); card.dataset.passed = String(Boolean(r.passed));
@@ -346,15 +371,11 @@
       } catch (e) { qWrap.replaceChildren(el('p', 'pkb-empty', e.message || '结算失败，再点一次')); }
     }
     show();
-    return {unmount() { syncGuardStore(); alive = false; }, keydown(event) {
+    return {unmount() { alive = false; if (a.band) a.destroy(); }, keydown(event) {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'Escape') { event.preventDefault(); askLeave(); return; }
       if (host.querySelector('dialog[open]')) return;
-      const key = String(event.key || '').toLowerCase();
-      const code = String(event.code || '');
-      let n = /^[1-4]$/.test(key) ? Number(key) : 'abcd'.indexOf(key) + 1;
-      if (n <= 0 && /^(?:Digit|Numpad)[1-4]$/.test(code)) n = Number(code.slice(-1));
-      else if (n <= 0 && /^Key[A-D]$/.test(code)) n = code.charCodeAt(3) - 64;
+      const n = window.Pinkie.studyProgress.choice(event);
       if (n >= 1 && n <= 4 && !qWrap.querySelector('.pk-sheet, .pkb-guard__explain')) { event.preventDefault(); qWrap.querySelectorAll('.pkb-opt')[n - 1]?.click(); return; }
       if (event.key === 'Enter') {
         if (event.target?.closest?.('.pk-drill-check, .pk-sheet .pk-btn, .pkb-guard__explain .pk-btn')) return;

@@ -1,0 +1,62 @@
+/* K7-1d：「从 GitHub 安装」技能卡片（laolao-skill-install.js），挂在原生技能页 /skills 顶上。
+   整块自带样式，不依赖设置页的卡片变量（技能页不是设置页），日夜用 html[data-pinkie-night] 切。
+   根选择器 .pk-skill-install 不是任何区域的根，跨页面安全。 */
+.pk-skill-install {
+  box-sizing: border-box; display: grid; gap: 2px; margin: 0 0 16px; padding: 14px 16px 12px;
+  border: 1px solid rgba(196, 119, 157, .23); border-radius: 16px; background: rgba(255, 251, 253, .97);
+  color: #63364c; font-size: 13px;
+}
+.pk-skill-install__head { display: flex; align-items: center; gap: 8px; }
+.pk-skill-install__icon { font-size: 15px; line-height: 1; }
+.pk-skill-install__title { margin: 0; font-size: 14px; font-weight: 700; }
+.pk-skill-install__row { display: grid; gap: 6px; padding: 8px 0 0; }
+.pk-skill-install__label { font-size: 13px; font-weight: 650; }
+.pk-skill-install__url {
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 8px 12px;
+  border: 1px solid rgba(196, 119, 157, .23); border-radius: 11px; background: rgba(255, 255, 255, .96);
+  color: #63364c; font: inherit; font-size: 13px; line-height: 1.5;
+}
+.pk-skill-install__url:focus { outline: none; border-color: rgba(217, 81, 141, .56); box-shadow: 0 0 0 3px rgba(222, 91, 148, .16); }
+.pk-skill-install__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0 2px; }
+.pk-skill-install__preview, .pk-skill-install__confirm, .pk-skill-install__cancel {
+  box-sizing: border-box; min-height: 34px; padding: 7px 14px; border: 1px solid #b5698f; border-radius: 10px;
+  background: #fff; color: #a83c70; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.pk-skill-install__preview { background: linear-gradient(135deg, #ffecf4, #fff8fb); }
+.pk-skill-install__cancel { border-color: rgba(196, 119, 157, .3); color: #886b7c; }
+.pk-skill-install__preview:disabled, .pk-skill-install__confirm:disabled, .pk-skill-install__cancel:disabled { opacity: .55; cursor: progress; }
+.pk-skill-install__preview:focus-visible, .pk-skill-install__confirm:focus-visible, .pk-skill-install__cancel:focus-visible { outline: 3px solid rgba(222, 91, 148, .34); outline-offset: 2px; }
+.pk-skill-install__status { margin: 4px 0 0; font-size: 12px; line-height: 1.5; }
+.pk-skill-install__status:empty { min-height: 0; margin: 0; }
+.pk-skill-install__status[data-state="ok"] { color: #54846e; }
+.pk-skill-install__status[data-state="error"] { color: #b13d63; font-weight: 600; }
+.pk-skill-install__status[data-state="busy"] { color: #886b7c; }
+
+.pk-skill-install__files { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 2px; max-height: 260px; overflow: auto; }
+.pk-skill-install__file {
+  display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 8px;
+  font-size: 12px; font-variant-ligatures: none; overflow-wrap: anywhere;
+}
+.pk-skill-install__file--script { background: rgba(255, 226, 205, .85); color: #8a4416; font-weight: 600; }
+.pk-skill-install__badge {
+  flex: none; padding: 1px 6px; border-radius: 999px; background: rgba(178, 84, 22, .16); font-size: 10.5px; font-weight: 700;
+}
+.pk-skill-install__picks { display: grid; gap: 4px; margin: 10px 0 0; }
+.pk-skill-install__pick-row { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.pk-skill-install__pick { accent-color: #d9518d; }
+
+html[data-pinkie-night] .pk-skill-install { border-color: rgba(255, 235, 245, .16); background: #2a2027; color: #f6e5ee; }
+html[data-pinkie-night] .pk-skill-install__url { border-color: rgba(255, 235, 245, .16); background: #33262e; color: #f6e5ee; }
+html[data-pinkie-night] .pk-skill-install__preview { border-color: #b5698f; background: linear-gradient(135deg, #3a2730, #2f232a); color: #f0b6d0; }
+html[data-pinkie-night] .pk-skill-install__confirm { border-color: #b5698f; background: #33262e; color: #f0b6d0; }
+html[data-pinkie-night] .pk-skill-install__cancel { border-color: rgba(255, 235, 245, .16); background: #33262e; color: #d1b3c2; }
+html[data-pinkie-night] .pk-skill-install__status[data-state="busy"] { color: #d1b3c2; }
+html[data-pinkie-night] .pk-skill-install__file--script { background: rgba(120, 62, 20, .5); color: #ffd2ab; }
+html[data-pinkie-night] .pk-skill-install__badge { background: rgba(255, 190, 130, .18); }
+html[data-pinkie-night] .pk-skill-install__status[data-state="ok"] { color: #8fd0ae; }
+html[data-pinkie-night] .pk-skill-install__status[data-state="error"] { color: #ffb184; font-weight: 600; }
+
+/* Hide the native subtitle and registry, not the GitHub installer. */
+openclaw-skills-page .card > .row .card-sub,
+openclaw-skills-page .card > div:has(input[name="clawhub-search"]) { display: none; }
+html[data-laolao-mode="metre"] openclaw-skills-page .content-header .page-sub { display: none; }

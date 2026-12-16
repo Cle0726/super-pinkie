@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install and verify the one shared Control UI bundle, on either platform.
 
-ui/runtime owns the shared patched browser renderer; the Windows snapshot
+The core's control-ui owns the shared browser renderer; the Windows snapshot
 owns backend runtime files, never a second browser renderer or Pinkie skin.
 Run install AFTER every runtime overlay. Manifests are recomputed from actual
 package bytes, rather than trusting a manifest copied into the package.
@@ -30,6 +30,7 @@ HEAD_FRAGMENT = 'laolao-head.fragment.html'
 FRAGMENTS = {'laolao-head.fragment.html', 'laolao-body.fragment.html'}
 RUNTIME_DATA = {'laolao-stats.json', 'laolao-quota.json', 'laolao-exam-packs.json'}
 GENERATED_UI = {ASSET_MANIFEST_JS, HEAD_FRAGMENT}
+PATCHES = 'pinkie-patches.json'
 
 
 def digest(data):
@@ -64,6 +65,36 @@ def ui_resource(name):
             or name in FRAGMENTS or name in {'PinkieAppIcon.icns', 'CLeAppIcon.icns'})
 
 
+def pinkie_named(name):
+    # Files this repository owns. A migrated core also ships upstream chunks
+    # (provider icons, page chunks) that must never be treated as stale skin.
+    return (name.startswith(('laolao-', 'vendor/', 'fonts/', 'study-desk/'))
+            or name in FRAGMENTS or name in {'PinkieAppIcon.icns', 'CLeAppIcon.icns'})
+
+
+def is_migrated_core(control):
+    """True when <package>/pinkie-patches.json marks a K3 migrated C.le. core.
+
+    That package already baked the moved patch/*.mjs files (and its own Vite
+    Control UI chunks) into the source, so ui/control-ui.index.html belongs to
+    a different OpenClaw build. A malformed manifest fails closed: guessing
+    here would ship a mixed renderer.
+    """
+    manifest = Path(control).parent.parent / PATCHES
+    if not manifest.exists():
+        return False
+    try:
+        data = json.loads(manifest.read_text(encoding='utf-8'))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError(f'{manifest} is not valid JSON: {error}')
+    if not isinstance(data, dict) or data.get('schema') != 1:
+        raise ValueError(f'{manifest} must be a schema-1 object')
+    patches = data.get('patches')
+    if not isinstance(patches, list) or not patches:
+        raise ValueError(f'{manifest} must list at least one migrated patch')
+    return True
+
+
 def source_files(root):
     """Keep nested fonts, vendors and art automatically; no platform file lists."""
     root = Path(root)
@@ -71,8 +102,7 @@ def source_files(root):
     excluded = set(policy['native_only_assets'])
     result = {}
     folded = {}
-    directories = [(root / 'ui/assets', ''), (root / 'ui/injections', ''),
-                   (root / 'ui/runtime', 'assets/')]
+    directories = [(root / 'ui/assets', ''), (root / 'ui/injections', '')]
     for directory, prefix in directories:
         for file in sorted(directory.rglob('*')):
             if not file.is_file():
@@ -96,6 +126,18 @@ def source_files(root):
     result['apple-touch-icon.png'] = root / 'ui/assets/laolao-avatar.png'
     result['provider-icons/ProviderIcon-crossmodel.svg'] = root / 'ui/assets/ProviderIcon-crossmodel.svg'
     return result
+
+
+def core_source_files(root, control):
+    """Sources for a migrated core: only Pinkie's own files, never its chunks.
+
+    The core's assets/ directory already holds the compiled renderer that
+    matches its index.html; overlaying another renderer over it would rename
+    the entry and break every lazy import.
+    """
+    # Keep the shared crossmodel icon alias: tools/assets/stamp.mjs hashes it
+    # into laolao-asset-manifest.js from the same source, so both must agree.
+    return source_files(root)
 
 
 def read_entry_bytes(item):
@@ -237,14 +279,28 @@ def normalize_index(html, root, files, control=None, stamped=None):
     data_map, hashes = stamped
     html = re.sub(r",?\s*interactive-widget=[A-Za-z-]+", "", html)
     # WKWebView already sets this at document start; WebView2's loaded bridge
-    # used to arrive after the first paint. Share the same initial surface.
-    html = re.sub(r'<html\b([^>]*)>', lambda m: '<html' + re.sub(r'\s+data-pinkie-native-glass=["\'][^"\']*["\']', '', m[1]) + ' data-pinkie-native-glass="1">', html, count=1, flags=re.I)
+    # used to arrive after the first paint. Share the same initial surface, and
+    # keep lang="zh-CN" on migrated C.le. cores (whose template ships lang="en")
+    # so Windows Chromium selects Simplified Chinese glyphs instead of Japanese.
+    def normalize_html_tag(match):
+        attrs = re.sub(r'\s+data-pinkie-native-glass=["\'][^"\']*["\']', '', match[1])
+        attrs = re.sub(r'\s+lang=["\'][^"\']*["\']', '', attrs, flags=re.I)
+        return '<html lang="zh-CN"' + attrs + ' data-pinkie-native-glass="1">'
+    html = re.sub(r'<html\b([^>]*)>', normalize_html_tag, html, count=1, flags=re.I)
     native = []
     def remove(match):
         ref = REF.search(match[0])
         if not ref:
             return match[0]
         path = ref_path(ref[1])
+        if NATIVE.fullmatch(path) and path.endswith('.js'):
+            # The entry is an ES module, and a module's URL is its identity:
+            # lazy chunks import it back as ./index-*.js, so any query here
+            # makes the browser evaluate main.ts a second time (cle-core#512).
+            # No cache key is needed: the gateway serves assets/ no-cache with
+            # an ETag, and the service worker is network-first.
+            native.append(match[0][:ref.start(1)] + '/' + path + match[0][ref.end(1):])
+            return ''
         if NATIVE.fullmatch(path):
             # Upstream names stay hashed after our runtime patch. Advance its
             # cache key from actual content bytes without dropping feature flags.
@@ -288,6 +344,37 @@ def write_if_changed(path, data):
         path.write_bytes(data)
 
 
+ENTRY_SCRIPT = re.compile(r'<script\b[^>]*\bsrc=["\']([^"\']*assets/index-[^/"\'?]+\.js(?:\?[^"\']*)?)["\']', re.I)
+ENTRY_IMPORT = re.compile(rb'["\'`]\./(index-[A-Za-z0-9_-]+\.js)(\?[^"\'`]*)?["\'`]')
+
+
+def entry_address_forms(control):
+    """Each entry module mapped to every address the page loads it by.
+
+    index.html's <script src> and every chunk's import of ./index-*.js must
+    agree byte for byte; two spellings are two module instances.
+    """
+    control = Path(control)
+    forms = {}
+    html = (control / 'index.html').read_bytes().decode('utf-8-sig')
+    for src in ENTRY_SCRIPT.findall(html):
+        parts = urlsplit(src)
+        forms.setdefault(parts.path.rsplit('/', 1)[-1], set()).add(parts.query)
+    for chunk in sorted((control / 'assets').glob('*.js')):
+        for name, query in ENTRY_IMPORT.findall(chunk.read_bytes()):
+            name = name.decode()
+            if name in forms:
+                forms[name].add((query or b'').decode().lstrip('?'))
+    return forms
+
+
+def check_single_entry(control):
+    for name, queries in sorted(entry_address_forms(control).items()):
+        if len(queries) > 1:
+            spelled = ', '.join(sorted(f'{name}?{q}' if q else name for q in queries))
+            raise ValueError(f'entry module is loaded under {len(queries)} addresses ({spelled}); main.ts would run once per address')
+
+
 def refresh_native_imports(control):
     # The runtime patch changes chat-page bytes without changing its upstream
     # hashed filename. Both shells must request the patched copy after upgrade.
@@ -325,14 +412,17 @@ def install(root, control, verify=True):
     # inspect after stamping sees the final bytes). Each inspect reads every
     # package file back, which is most of an install's time on Windows.
     root, control = Path(root), Path(control)
-    files = source_files(root)
+    migrated = is_migrated_core(control)
+    files = core_source_files(root, control) if migrated else source_files(root)
     stamped = stamped_sources(root, files)
     data_map = stamped[0]
     index = control / 'index.html'
     # The entrypoint is browser code too. A platform runtime overlay must not
-    # supply different feature flags, bootstrap or fallback UI.
+    # supply different feature flags, bootstrap or fallback UI. A migrated
+    # core already compiled its own index.html with its real chunk names, so
+    # only it may be the base there.
     template = root / 'ui/control-ui.index.html'
-    base = template if template.is_file() else index
+    base = index if migrated or not template.is_file() else template
     base_html = base.read_bytes().decode('utf-8-sig')
     for name, data in data_map.items():
         write_if_changed(control / name, data)
@@ -341,9 +431,12 @@ def install(root, control, verify=True):
             write_if_changed(control / name, b'null\n')
     # Remove stale UI and raw build fragments even in a dirty installation.
     # User statistics and runtime-generated learning metadata are not artwork.
+    # On a migrated core only Pinkie's own files are ours to delete; its
+    # provider icons and page chunks belong to the compiled renderer.
+    stale = pinkie_named if migrated else ui_resource
     for file in list(control.rglob('*')):
         name = file.relative_to(control).as_posix()
-        if file.is_file() and (retired(name) or (ui_resource(name) and name not in data_map and name not in RUNTIME_DATA)):
+        if file.is_file() and (retired(name) or (stale(name) and name not in data_map and name not in RUNTIME_DATA)):
             file.unlink()
     refresh_native_imports(control)
     brand_service_worker(control)
@@ -362,19 +455,28 @@ def inspect(root, control, files=None, stamped=None):
     # the caller (install) has just computed them. They cover only the source
     # side; every package file under control is still read back and compared.
     root, control = Path(root), Path(control)
-    expected = files if files is not None else source_files(root)
+    migrated = is_migrated_core(control)
+    stale = pinkie_named if migrated else ui_resource
+    expected = files if files is not None else (
+        core_source_files(root, control) if migrated else source_files(root))
     if stamped is None:
         stamped = stamped_sources(root, expected)
     data_map, hashes = stamped
     html = (control / 'index.html').read_bytes().decode('utf-8-sig')
     template = root / 'ui/control-ui.index.html'
-    if template.is_file() and html != normalize_index(template.read_bytes().decode('utf-8-sig'), root, expected, control, stamped):
+    # A migrated core owns its entry HTML: check that installation is a fixed
+    # point instead of comparing it with a template built for another core.
+    if migrated:
+        if html != normalize_index(html, root, expected, control, stamped):
+            raise ValueError('package entry HTML differs from the shared entrypoint')
+    elif template.is_file() and html != normalize_index(template.read_bytes().decode('utf-8-sig'), root, expected, control, stamped):
         raise ValueError('package entry HTML differs from the shared entrypoint')
     wanted = [t for group in entry_tags(root, expected, stamped) for t in group]
     actual = [m[0] for m in TAG.finditer(html) if (r := REF.search(m[0])) and owned(r[1])
               and ref_path(r[1]) != 'laolao-handoff-bootstrap.js']
     if actual != wanted:
         raise ValueError('package injection list/order/versions differ from the shared head')
+    check_single_entry(control)
     for script in inline_scripts(html):
         if '\r' in script:
             raise ValueError('CR in an inline script would break the gateway CSP')
@@ -382,7 +484,7 @@ def inspect(root, control, files=None, stamped=None):
     if handoffs != [version_tag('<script src="/laolao-handoff-bootstrap.js?v=@hash"></script>', data_map, hashes)]:
         raise ValueError('missing, duplicate or stale splash handoff bootstrap')
     manifest = {'schema': 1, 'injections': actual, 'resources': {}}
-    if template.is_file():
+    if migrated or template.is_file():
         data = (control / 'index.html').read_bytes()
         manifest['resources']['index.html'] = {'sha256': digest(data), 'bytes': len(data)}
     for match in TAG.finditer(html):
@@ -409,7 +511,8 @@ def inspect(root, control, files=None, stamped=None):
         name = file.relative_to(control).as_posix()
         if file.is_file() and retired(name):
             raise ValueError(f'retired Cle UI remains in package: {file}')
-        if file.is_file() and ui_resource(name) and name not in data_map and name not in RUNTIME_DATA:
+        if (file.is_file() and stale(name) and name not in data_map
+                and name not in RUNTIME_DATA and name not in manifest['resources']):
             raise ValueError(f'unlisted UI resource remains in package: {name}')
     return manifest
 

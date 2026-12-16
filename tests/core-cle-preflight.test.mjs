@@ -43,7 +43,6 @@ test('preflight refuses a default=cle build with no token, tarball or cache, and
       assert.match(err.message, /private repo Cle0726\/cle-core/);
       assert.match(err.message, /CLE_CORE_TOKEN/);
       assert.match(err.message, /PINKIE_CLE_CORE_TARBALL/);
-      assert.match(err.message, /PINKIE_CORE=openclaw/);
       assert.match(err.message, /cle-core-v2026\.7\.1-2-c\.9\.tgz/);
       return true;
     },
@@ -80,23 +79,26 @@ test('preflight does not trust a cache copy whose SHA-256 is wrong, nor a tarbal
   assert.throws(() => cleCorePreflight({ ...base, localOverride: path.join(dir, 'missing.tgz') }), /points to a missing file/);
 }));
 
-test('preflight never blocks the openclaw fallback build', () => withTmp((dir) => {
+test('preflight accepts a cle build with a token and rejects PINKIE_CORE=openclaw (cle-only)', () => withTmp((dir) => {
   const repoRoot = fakeRepo(dir, { url: PRIVATE_URL, sha256: SHA });
-  const res = cleCorePreflight({ repoRoot, coreOverride: 'openclaw', cacheDir: path.join(dir, 'cache'), localOverride: '', token: '' });
-  assert.deepEqual(res, { ok: true, core: 'openclaw', source: 'npm' });
+  const base = { repoRoot, cacheDir: path.join(dir, 'cache'), localOverride: '', token: '' };
+  assert.equal(cleCorePreflight({ ...base, coreOverride: 'cle', token: 'ghp_example' }).source, 'token');
+  assert.throws(
+    () => cleCorePreflight({ ...base, coreOverride: 'openclaw' }),
+    /Unsupported PINKIE_CORE="openclaw"\. Expected "cle"\./,
+  );
 }));
 
-test('preflight CLI exits non-zero with the instructions, and 0 for PINKIE_CORE=openclaw', () => withTmp((dir) => {
+test('preflight CLI exits non-zero with the instructions, and 0 once a token is set (cle-only)', () => withTmp((dir) => {
   const repoRoot = fakeRepo(dir, { url: PRIVATE_URL, sha256: SHA });
   const env = { ...process.env, CLE_CORE_TOKEN: '', GH_TOKEN: '', GITHUB_TOKEN: '', PINKIE_CLE_CORE_TARBALL: '', PINKIE_CORE: '' };
   const args = [CLI, 'preflight', '--root', repoRoot, '--cache-dir', path.join(dir, 'cache')];
   const bad = spawnSync(process.execPath, args, { env, encoding: 'utf8' });
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /\[core-manifest\] ERROR: C\.le\. core .* private repo/);
-  assert.match(bad.stderr, /PINKIE_CORE=openclaw/);
-  const ok = spawnSync(process.execPath, args, { env: { ...env, PINKIE_CORE: 'openclaw' }, encoding: 'utf8' });
+  const ok = spawnSync(process.execPath, args, { env: { ...env, CLE_CORE_TOKEN: 'ghp_example' }, encoding: 'utf8' });
   assert.equal(ok.status, 0, ok.stderr);
-  assert.deepEqual(JSON.parse(ok.stdout), { ok: true, core: 'openclaw', source: 'npm' });
+  assert.deepEqual(JSON.parse(ok.stdout), { ok: true, core: 'cle', source: 'token' });
 }));
 
 test('build-win.ps1 runs the preflight before installing Python packages or the core', () => {

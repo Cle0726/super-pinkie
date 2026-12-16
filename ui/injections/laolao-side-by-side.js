@@ -19,6 +19,7 @@
   const SIDE_KEY = /^agent:[a-z\d][a-z\d_-]*:internal-session-effects:pinkie-side-[0-9a-f-]{36}-(?:left|right)$/i;
   const SIDES = ['left', 'right'];
   const LIVE = new Set(['starting', 'running', 'choosing']);
+  let statusUnsupported = false;
   const OTHER_SEND = ['chat-send-btn--stop', 'chat-send-btn--voice', 'chat-send-btn--laolao-dictation', 'chat-send-btn--queue'];
   const metre = () => root.getAttribute('data-laolao-mode') === 'metre';
   const words = () => metre()
@@ -266,15 +267,19 @@
       return view;
     } catch (error) {
       s.view = null;
-      toast(error.message);
+      if (/unknown method/i.test(String(error?.message || error || ''))) { statusUnsupported = true; toast('当前内核暂不支持并排对比回答'); } else toast(error.message);
       return null;
     } finally { changed(); }
   }
   async function refresh(key) {
+    if (statusUnsupported) return;
     const s = state(key), epoch = s.epoch;
     s.polledAt = Date.now(); s.checked = true;
     let view;
-    try { view = await request('pinkie.chat.sideBySide.status', {key}, 15000); } catch { return; }
+    try { view = await request('pinkie.chat.sideBySide.status', {key}, 15000); } catch (error) {
+      if (/unknown method/i.test(String(error?.message || error || '')) && !statusUnsupported) { statusUnsupported = true; changed(); }
+      return;
+    }
     if (epoch !== s.epoch || s.view?.phase === 'starting') return;
     const was = active(key);
     s.view = LIVE.has(view?.phase) || view?.phase === 'lost' ? view : null;
@@ -456,7 +461,7 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tick, {once: true}); else tick();
 
   ns.sideBySide = Object.freeze({
-    start, arm, active, refresh,
+    start, arm, active, refresh, supported: () => !statusUnsupported,
     armed: key => Boolean(sessions.get(key)?.armed),
     view: key => sessions.get(key)?.view || null,
     paint: schedule,

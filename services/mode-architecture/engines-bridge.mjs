@@ -1,3 +1,5 @@
+import {visibleEngineUserText} from './engine-history.mjs';
+import {sanitizeHistoryText} from './feedback-sanitize.mjs';
 // Metre 引擎台的后端：把 T3 Code 的对话投影翻成 Metre 自己画的一份清单，并把引擎台上的按钮翻成 T3 的命令。
 // 计划：briefs/metre-engines-1122/PLAN.md 3.3、3.5。界面在 ui/injections/laolao-metre-engine.js。
 //
@@ -12,10 +14,33 @@ import {T3Rpc} from './engines-rpc.mjs';
 import {selectEngineRoute, EngineRoutes, AdapterRoutes} from './engine-routes.mjs';
 import {readProviderFiles} from './engines.mjs';
 import {CODEX_PINKIE_FOLDER, CODEX_PINKIE_INSTANCE, OPENCODE_PINKIE_INSTANCE, PINKIE_FOLDER, PINKIE_INSTANCE, PINKIE_LABEL, PinkieRelay, codexPinkieInstance, linkPinkieHistory, openCodePinkieInstance, pinkieUpstreamOf, pinkieInstance, pinkieModels, writePinkieSettings} from './engines-upstream.mjs';
+import {repairModelName} from './model-setup.mjs';
 // 两家各一个「碧琪模型」固定实例：不是加出来的账号，不用登录订阅，不能改名、不能删。
 const PINKIE_ROWS = new Map([[PINKIE_INSTANCE, 'claudeAgent'], [CODEX_PINKIE_INSTANCE, 'codex'], [OPENCODE_PINKIE_INSTANCE, 'opencode']]);
 export const isPinkieRow = id => PINKIE_ROWS.has(String(id || ''));
 import {boundProjectRoot} from './project-brief.mjs';
+
+// Preserve SQLite sidecars created next to a linked database in the shadow home.
+export function backupCodexShadowConflicts(real, shadow) {
+  let entries;
+  try { entries = fs.readdirSync(shadow, {withFileTypes: true}); }
+  catch (error) { if (error.code === 'ENOENT') return 0; throw error; }
+  let backup = '', moved = 0;
+  for (const entry of entries) {
+    if (!entry.isFile() || !/(?:\.sqlite-(?:shm|wal)|-journal)$/.test(entry.name)) continue;
+    const base = entry.name.replace(/-(?:shm|wal|journal)$/, '');
+    const isRealFile = name => { try { return fs.statSync(path.join(real, name)).isFile(); } catch (error) { if (error.code === 'ENOENT') return false; throw error; } };
+    if (!isRealFile(entry.name) && !isRealFile(base)) continue;
+    if (!backup) {
+      const parent = path.join(shadow, '.pinkie-conflict-backup');
+      fs.mkdirSync(parent, {recursive: true});
+      backup = fs.mkdtempSync(path.join(parent, `${Date.now()}-`));
+    }
+    fs.renameSync(path.join(shadow, entry.name), path.join(backup, entry.name));
+    moved += 1;
+  }
+  return moved;
+}
 
 // OpenMausBot 的审批分级（docs/approval-levels.md）= T3 的运行模式。默认全放手，和 Metre 自己「不设确认关卡」一致。
 export const LEVELS = [
@@ -168,7 +193,7 @@ export function summarizeProviders(providers = [], {platform = process.platform,
         // 11-25 真机：不筛的话 Claude Code 那一行前面是它自己的 claude-sonnet-5-5 之类，选了会不走碧琪的 top 档。
         const listed = (Array.isArray(provider.models) ? provider.models : []).filter(model => !pinkie || model?.isCustom === true);
         const models = listed.map(model => ({
-          slug: String(model.slug || ''), name: String(model.name || model.slug || ''), isDefault: model.isDefault === true,
+          slug: String(model.slug || ''), name: repairModelName(String(model.name || model.slug || '')), isDefault: model.isDefault === true,
         })).filter(model => model.slug);
         const limit = quota(provider.usageLimits, models);
         // 模型菜单里标出这几个模型这会儿额度用完了。
@@ -203,7 +228,8 @@ function failureText(failure) {
   if (!failure) return '';
   if (failure.class === 'usage_limit') return '额度用完了' + (failure.resetAt ? `，${failure.resetAt} 恢复` : '');
   if (/auth|login|credential/i.test(String(failure.code || '') + String(failure.message || ''))) return '还没登录，或者登录过期了';
-  return brandless(failure.message || failure.code || '出错了');
+  if (/\b50[234]\b|bad gateway|fetch failed|network|econn|timed? ?out/i.test(String(failure.message || '') + ' ' + String(failure.code || ''))) return '模型那头没接通，换个模型或稍后再试。';
+  return '引擎这次没能完成，请稍后再试。';
 }
 
 const answersOf = item => item?.questionAnswer?.answers || item?.answers || null;
@@ -214,7 +240,7 @@ export function toItem(item) {
   const base = {id: String(item.id || ''), status: String(item.status || ''), at: item.updatedAt || item.completedAt || item.startedAt || null,
     startedAt: item.startedAt || null, completedAt: item.completedAt || null};
   switch (item.type) {
-    case 'user_message': return {...base, kind: 'you', text: String(item.text || '')};
+    case 'user_message': return {...base, kind: 'you', text: visibleEngineUserText(item.text)};
     case 'assistant_message': return {...base, kind: 'reply', text: String(item.text || ''), streaming: item.streaming === true};
     case 'reasoning': return {...base, kind: 'thinking', text: String(item.text || ''), streaming: item.streaming === true};
     // T3 自己的步骤（准备工作区之类）没有对应的引擎原生事项，只当一句旁注。
@@ -237,7 +263,7 @@ export function toItem(item) {
       questions: (item.questions || []).map(question => ({id: String(question.id), header: String(question.header || ''), question: String(question.question || ''),
         multiSelect: question.multiSelect === true, allowCustom: question.allowCustomAnswer !== false,
         options: (question.options || []).map(option => ({label: String(option.label || ''), description: String(option.description || ''), value: option.value ?? option.label}))}))};
-    case 'error': return {...base, kind: 'error', text: failureText(item.failure), detail: brandless(item.failure?.message || ''), failureClass: String(item.failure?.class || ''), resetAt: item.failure?.resetAt || null};
+    case 'error': return {...base, kind: 'error', text: failureText(item.failure), detail: sanitizeHistoryText(brandless(item.failure?.message || '')), failureClass: String(item.failure?.class || ''), resetAt: item.failure?.resetAt || null};
     case 'compaction': return {...base, kind: 'note', text: '对话太长，引擎把前面的内容压缩成了摘要'};
     case 'run_interrupt_request': case 'run_interrupt_result': return {...base, kind: 'note', text: brandless(item.message || '已停下')};
     case 'system_notice': return {...base, kind: 'note', text: brandless(item.title || item.text || item.message || '')};
@@ -291,7 +317,8 @@ export function summarizeProjection(projection) {
       level: String(thread.runtimeMode || ''), plan: thread.interactionMode === 'plan', branch: thread.branch || null, worktree: thread.worktreePath || null,
       archived: Boolean(thread.archivedAt), createdAt: thread.createdAt || null, updatedAt: thread.updatedAt || projection?.updatedAt || null,
     },
-    status: runStatus(active || latest, pending),
+    // Errors can precede the terminal run update: change display, not the active run ID.
+    status: active && items.at(-1)?.kind === 'error' && !pending.length ? 'failed' : runStatus(active || latest, pending),
     activeRunId: active ? String(active.id) : null,
     runId: (active || latest)?.id ? String((active || latest).id) : null,
     runStartedAt: (active || latest)?.startedAt || (active || latest)?.requestedAt || null,
@@ -618,11 +645,12 @@ export class EngineBridge {
     this.relay.codexModel = models[0].slug;
     const dir = path.join(this.homeDir, CODEX_PINKIE_FOLDER);
     fs.mkdirSync(dir, {recursive: true});
+    const repaired = backupCodexShadowConflicts(path.join(this.homeDir, '.codex'), dir);
     const want = codexPinkieInstance(dir, models, {baseUrl: this.relay.baseUrl, token: this.relay.token});
     const saved = (await this.settings().catch(() => null))?.providerInstances?.[CODEX_PINKIE_INSTANCE] || null;
     const same = saved && saved.driver === want.driver && saved.config?.shadowHomePath === dir && saved.config?.launchArgs === want.config.launchArgs
       && JSON.stringify(saved.config?.customModels || []) === JSON.stringify(want.config.customModels);
-    if (!same) {
+    if (!same || repaired) {
       const instance = {...(saved || {}), ...want, config: {...(saved?.config || {}), ...want.config}, enabled: saved ? saved.enabled !== false : true};
       await this.call('server.updateSettings', {patch: {}, providerInstanceMutation: {operation: saved ? 'upsert' : 'create', instanceId: CODEX_PINKIE_INSTANCE, instance}});
       await this.refreshOne(CODEX_PINKIE_INSTANCE);
@@ -652,9 +680,9 @@ export class EngineBridge {
 
   // 开对话 / 中途切换前，按引擎 id 把对应那一家的「碧琪模型」准备好；不是这几行就什么都不做。
   async preparePinkie(engine) {
-    if (engine === PINKIE_INSTANCE && !await this.ensurePinkie()) throw new Error('碧琪这边没有能给 Claude Code 用的模型');
-    if (engine === CODEX_PINKIE_INSTANCE && !await this.ensureCodexPinkie()) throw new Error('碧琪这边没有能给 Codex 用的模型');
-    if (engine === OPENCODE_PINKIE_INSTANCE && !await this.ensureOpenCodePinkie()) throw new Error('碧琪这边没有能给 OpenCode 用的模型');
+    if (engine === PINKIE_INSTANCE && !await this.ensurePinkie()) throw new Error('本机网关里没有能给 Claude Code 用的模型');
+    if (engine === CODEX_PINKIE_INSTANCE && !await this.ensureCodexPinkie()) throw new Error('本机网关里没有能给 Codex 用的模型');
+    if (engine === OPENCODE_PINKIE_INSTANCE && !await this.ensureOpenCodePinkie()) throw new Error('本机网关里没有能给 OpenCode 用的模型');
   }
 
   // 加一个账号：一个新实例「<家>-<n>」。Claude / Codex 在用户目录下建一个这个账号自己的登录文件夹（旧的不碰）。
@@ -684,7 +712,7 @@ export class EngineBridge {
   async renameAccount({engine, name = ''} = {}) {
     const {id, driver, info, saved} = await this.resolve(engine);
     if (id === driver) throw new Error('默认账号不用改名');
-    if (isPinkieRow(id)) throw new Error('「碧琪模型」这一行不用改名');
+    if (isPinkieRow(id)) throw new Error('「本机网关」这一行不用改名');
     const label = String(name || '').replace(EMAIL, '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 40);
     if (!label) throw new Error('名字是空的');
     await this.call('server.updateSettings', {patch: {}, providerInstanceMutation: {operation: 'upsert', instanceId: id, instance: {...(saved || {driver}), driver, displayName: `${info.name} · ${label}`}}});
@@ -696,7 +724,7 @@ export class EngineBridge {
   async removeAccount({engine} = {}) {
     const {id, driver, info} = await this.resolve(engine);
     if (id === driver) throw new Error('默认账号不能删，可以关掉它');
-    if (isPinkieRow(id)) throw new Error('「碧琪模型」这一行不能删，可以关掉它');
+    if (isPinkieRow(id)) throw new Error('「本机网关」这一行不能删，可以关掉它');
     // 注册表里的引擎在这台电脑上共用一份登录（引擎服务文档：ACP 不分账号），删掉这一行不替用户退出它。
     if (info.managed?.signin && !info.registry) await this.call('provider.auth.logout', {instanceId: id}, {timeout: 60_000}).catch(error => this.logger?.warn?.(`engines logout ${id}: ${error.message}`));
     await this.call('server.updateSettings', {patch: {}, providerInstanceMutation: {operation: 'remove', instanceId: id}});
@@ -863,23 +891,34 @@ export class EngineBridge {
     return this.adapters.start(request);
   }
 
-  async startLegacy({folder, engine, model, text, level = 'full-access', plan = false, worktree = false, title = ''} = {}) {
+  async startLegacy({folder, engine, model, text, historyText = text, level = 'full-access', plan = false, worktree = false, title = ''} = {}) {
     if (!engine || !model) throw new Error('先选引擎和模型');
     if (!String(text || '').trim()) throw new Error('要说的话是空的');
     // 「碧琪模型」：开线程前确认转发口在跑、实例指向它（碧琪重启后转发口的端口和令牌都是新的）。
     if (driverOf(engine) === 'antigravity') selectEngineRoute({id: engine, driver: 'antigravity'}, {level, plan, worktree});
     await this.preparePinkie(engine);
     const projectId = await this.projectId(folder);
-    const result = await this.call('orchestration.launchThread', {
+    const command = {
       commandId: newId('command'), projectId,
-      title: clip(String(title || text).split(/\r?\n/).find(line => line.trim()) || 'Metre', 80).trim() || 'Metre',
+      title: clip(String(title || historyText).split(/\r?\n/).find(line => line.trim()) || 'Metre', 80).trim() || 'Metre',
       generateTitle: !title,
       modelSelection: {instanceId: engine, model},
       runtimeMode: LEVEL_IDS.has(level) ? level : 'full-access',
       interactionMode: plan ? 'plan' : 'default',
       workspaceStrategy: worktree ? {type: 'worktree', baseRef: 'HEAD'} : {type: 'root'},
       initialMessage: {text: String(text), attachments: []},
-    }, {timeout: 120_000});
+    };
+    // Settings are persisted before T3's asynchronous instance-registry reconciliation.
+    // Retry only its exact missing-instance error, using the same idempotency key: the
+    // launch may already have created a thread before initial-message dispatch fails.
+    let result;
+    for (let attempt = 0; ; attempt += 1) {
+      try { result = await this.call('orchestration.launchThread', command, {timeout: 120_000}); break; }
+      catch (error) {
+        if (attempt >= 20 || !String(error?.message || '').includes(`No orchestration provider adapter is registered for ${engine}.`)) throw error;
+        await new Promise(resolve => setTimeout(resolve, 500));
+      }
+    }
     return {threadId: String(result?.threadId || ''), summary: result?.projection ? summarizeProjection(result.projection) : null};
   }
 
@@ -981,8 +1020,9 @@ export function registerEngineBridge(api, {service, register, stateRoot = '', en
   });
   register(api, 'pinkie.engines.say', async ({sessionKey, text, mode, worktree}) => {
     const key = needKey(sessionKey);
-    await ensureRunning();
     const pref = bridge.sessions.get(key) || {};
+    if (pref.engine === CODEX_PINKIE_INSTANCE && !service.status().running) backupCodexShadowConflicts(path.join(bridge.homeDir, '.codex'), path.join(bridge.homeDir, CODEX_PINKIE_FOLDER));
+    await ensureRunning();
     if (!pref.engine || pref.engine === 'metre') throw new Error('这个会话用的是 Metre 自己，不走外部引擎');
     const historyText = text;
     if (bridge.decorate) text = await bridge.decorate(key, text); if (pref.threadId) { // 主脑也能派活：前面加派活说明（engines-dispatch.mjs）

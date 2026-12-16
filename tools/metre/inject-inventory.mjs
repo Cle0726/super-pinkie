@@ -142,6 +142,45 @@ function normalizeBaselineText(text, workspaceDir, stateRoot) {
   return out;
 }
 
+async function collectModeSamples(agentId, prompts, fixedState) {
+  const samples = [];
+  let toolSnapshots = {};
+  let workspace = {};
+  for (let i = 0; i < prompts.length; i++) {
+    const prompt = prompts[i];
+    const res = await collect(agentId, {
+      prompt,
+      fixedWorkspace: `metre-inv-baseline-${agentId}`,
+      sessionKey: `agent:${agentId}:baseline-${i + 1}`,
+      runId: `run-baseline-${agentId}-${i + 1}`,
+    });
+    if (i === 0) {
+      workspace = res.workspace;
+      toolSnapshots = {
+        pinkie_session_start: res.toolDefs.pinkie_session_start || null,
+        pinkie_mode_ask: res.toolDefs.pinkie_mode_ask || null,
+      };
+    }
+    const normalizedText = normalizeBaselineText(res.text, res.workspaceDir, fixedState);
+    samples.push({
+      index: i + 1,
+      prompt,
+      workspaceChars: res.workspaceChars,
+      pluginChars: res.pluginChars,
+      total: res.total,
+      sha256: sha256(normalizedText),
+      text: normalizedText,
+    });
+  }
+  return {
+    workspace,
+    workspaceSha256: sha256(JSON.stringify(workspace)),
+    toolSnapshots,
+    toolSnapshotsSha256: sha256(JSON.stringify(toolSnapshots)),
+    samples,
+  };
+}
+
 export async function collectBaseline({modes = LEGACY_MODES, prompts = BASELINE_PROMPTS} = {}) {
   const fixedState = fs.realpathSync((() => {
     const dir = path.join(os.tmpdir(), 'metre-inv-baseline-state');
@@ -163,60 +202,19 @@ export async function collectBaseline({modes = LEGACY_MODES, prompts = BASELINE_
   } catch {}
   try {
     const modeEntries = {};
-    for (const agentId of modes) {
-      const samples = [];
-      let toolSnapshots = {};
-      let workspace = {};
-      for (let i = 0; i < prompts.length; i++) {
-        const prompt = prompts[i];
-        const res = await collect(agentId, {
-          prompt,
-          fixedWorkspace: `metre-inv-baseline-${agentId}`,
-          sessionKey: `agent:${agentId}:baseline-${i + 1}`,
-          runId: `run-baseline-${agentId}-${i + 1}`,
-        });
-        if (i === 0) {
-          workspace = res.workspace;
-          toolSnapshots = {
-            pinkie_session_start: res.toolDefs.pinkie_session_start || null,
-            pinkie_mode_ask: res.toolDefs.pinkie_mode_ask || null,
-          };
-        }
-        const normalizedText = normalizeBaselineText(res.text, res.workspaceDir, fixedState);
-        samples.push({
-          index: i + 1,
-          prompt,
-          workspaceChars: res.workspaceChars,
-          pluginChars: res.pluginChars,
-          total: res.total,
-          sha256: sha256(normalizedText),
-          text: normalizedText,
-        });
-      }
-      const toolsJson = JSON.stringify(toolSnapshots);
-      modeEntries[agentId] = {
-        workspace,
-        workspaceSha256: sha256(JSON.stringify(workspace)),
-        toolSnapshots,
-        toolSnapshotsSha256: sha256(toolsJson),
-        samples,
-      };
-    }
-    const metreRes = await collect('metre', {
-      prompt: prompts[0],
-      fixedWorkspace: 'metre-inv-baseline-metre',
-      sessionKey: 'agent:metre:baseline-1',
-      runId: 'run-baseline-metre-1',
-    });
-    const metreToolsBefore = {
-      pinkie_session_start: metreRes.toolDefs.pinkie_session_start || null,
-      pinkie_mode_ask: metreRes.toolDefs.pinkie_mode_ask || null,
-    };
+    for (const agentId of modes) modeEntries[agentId] = await collectModeSamples(agentId, prompts, fixedState);
+    // Metre gets the same verbatim treatment as the legacy modes (C3): every
+    // sample's text is recorded and compared. It sits beside `modes` and is NOT part
+    // of overallSha256, so baselines archived before this field existed stay valid.
+    const metreEntry = await collectModeSamples('metre', prompts, fixedState);
+    const metreToolsBefore = metreEntry.toolSnapshots;
     const overallSha256 = sha256(JSON.stringify(modeEntries));
     return {
       overallSha256,
       prompts,
       modes: modeEntries,
+      metre: metreEntry,
+      metreSha256: sha256(JSON.stringify(metreEntry)),
       metreToolsBefore,
       metreToolsBeforeSha256: sha256(JSON.stringify(metreToolsBefore)),
     };
@@ -254,43 +252,61 @@ export function portableBaselineSample(text, mode, stateDir) {
     : profileNeutral;
 }
 
-export async function verifyBaseline(baselinePath) {
+// Compares one mode's recorded entry against the fresh one, sample by sample.
+// Returns counters through `stats` so callers can report how many samples only
+// matched after the profile / separator neutralisation.
+function compareModeEntry(mode, expMode, actMode, stateDir, diffs, stats) {
+  if (!actMode) { diffs.push(`${mode}: missing mode`); return; }
+  if (expMode.workspaceSha256 !== actMode.workspaceSha256) {
+    diffs.push(`${mode}: workspace changed (${expMode.workspaceSha256} != ${actMode.workspaceSha256})`);
+  }
+  if (expMode.toolSnapshotsSha256 !== actMode.toolSnapshotsSha256) {
+    diffs.push(`${mode}: pinkie_session_start / pinkie_mode_ask changed (${expMode.toolSnapshotsSha256} != ${actMode.toolSnapshotsSha256})`);
+  }
+  for (let i = 0; i < expMode.samples.length; i++) {
+    const expSample = expMode.samples[i];
+    const actSample = actMode.samples[i];
+    if (expSample.sha256 !== actSample?.sha256) {
+      if (actSample && profileNeutralSample(expSample.text, mode) === profileNeutralSample(actSample.text, mode, stateDir)) {
+        stats.profileReplacements++;
+        continue;
+      }
+      if (actSample && portableBaselineSample(expSample.text, mode) === portableBaselineSample(actSample.text, mode, stateDir)) {
+        stats.portableMatches++;
+        continue;
+      }
+      diffs.push(`${mode} sample #${i + 1}: sha256 mismatch (${expSample.sha256} != ${actSample?.sha256})`);
+    }
+  }
+}
+
+// requireMetre: a baseline archived before the Metre samples were recorded has no
+// `metre` entry. By default that is reported (metreChecked: false) but not failed, so
+// the old archives keep working; the C3 gate passes requireMetre to make it a failure.
+export async function verifyBaseline(baselinePath, {requireMetre = false} = {}) {
   const expected = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
   const stateDir = openclawStateDir();
   const actual = await collectBaseline({modes: Object.keys(expected.modes), prompts: expected.prompts});
   const diffs = [];
-  let profileReplacements = 0;
-  let portableMatches = 0;
+  const stats = {profileReplacements: 0, portableMatches: 0};
   if (sha256(JSON.stringify(expected.modes)) !== expected.overallSha256) {
     diffs.push('archived baseline hash does not match its contents');
   }
   for (const [mode, expMode] of Object.entries(expected.modes)) {
-    const actMode = actual.modes[mode];
-    if (!actMode) { diffs.push(`${mode}: missing mode`); continue; }
-    if (expMode.workspaceSha256 !== actMode.workspaceSha256) {
-      diffs.push(`${mode}: workspace changed (${expMode.workspaceSha256} != ${actMode.workspaceSha256})`);
-    }
-    if (expMode.toolSnapshotsSha256 !== actMode.toolSnapshotsSha256) {
-      diffs.push(`${mode}: pinkie_session_start / pinkie_mode_ask changed (${expMode.toolSnapshotsSha256} != ${actMode.toolSnapshotsSha256})`);
-    }
-    for (let i = 0; i < expMode.samples.length; i++) {
-      const expSample = expMode.samples[i];
-      const actSample = actMode.samples[i];
-      if (expSample.sha256 !== actSample?.sha256) {
-        if (actSample && profileNeutralSample(expSample.text, mode) === profileNeutralSample(actSample.text, mode, stateDir)) {
-          profileReplacements++;
-          continue;
-        }
-        if (actSample && portableBaselineSample(expSample.text, mode) === portableBaselineSample(actSample.text, mode, stateDir)) {
-          portableMatches++;
-          continue;
-        }
-        diffs.push(`${mode} sample #${i + 1}: sha256 mismatch (${expSample.sha256} != ${actSample?.sha256})`);
-      }
-    }
+    compareModeEntry(mode, expMode, actual.modes[mode], stateDir, diffs, stats);
   }
+  const metreChecked = Boolean(expected.metre);
+  if (metreChecked) {
+    if (sha256(JSON.stringify(expected.metre)) !== expected.metreSha256) {
+      diffs.push('archived baseline Metre hash does not match its contents');
+    }
+    compareModeEntry('metre', expected.metre, actual.metre, stateDir, diffs, stats);
+  } else if (requireMetre) {
+    diffs.push('metre: baseline has no Metre samples (re-save it with this tool version)');
+  }
+  const {profileReplacements, portableMatches} = stats;
   return {ok: diffs.length === 0 && (expected.overallSha256 === actual.overallSha256 || profileReplacements + portableMatches > 0),
-    expectedOverall: expected.overallSha256, actualOverall: actual.overallSha256, profileReplacements, portableMatches, diffs, actual};
+    expectedOverall: expected.overallSha256, actualOverall: actual.overallSha256, metreChecked, profileReplacements, portableMatches, diffs, actual};
 }
 
 // 每段注入的「块」：按【标题】或 ## 标题切开，方便逐项标留 / 去。
@@ -312,9 +328,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   }
   const verifyIdx = args.indexOf('--verify-baseline');
   if (verifyIdx >= 0) {
-    const target = path.resolve(args[verifyIdx + 1] || 'briefs/metre-roles-1118/legacy-inject-baseline.json');
-    const res = await verifyBaseline(target);
-    console.log(JSON.stringify({ok: res.ok, expectedOverall: res.expectedOverall, actualOverall: res.actualOverall,
+    // The default is the pinned main baseline the tests use. legacy-inject-baseline.json is a
+    // frozen historical R0 archive (ACCEPTANCE: never edited) and differs by design.
+    const target = path.resolve(args[verifyIdx + 1] && !args[verifyIdx + 1].startsWith('--') ? args[verifyIdx + 1] : 'briefs/metre-roles-1118/main-inject-baseline.json');
+    const res = await verifyBaseline(target, {requireMetre: args.includes('--require-metre')});
+    console.log(JSON.stringify({ok: res.ok, expectedOverall: res.expectedOverall, actualOverall: res.actualOverall, metreChecked: res.metreChecked,
       profileReplacements: res.profileReplacements, portableMatches: res.portableMatches, diffs: res.diffs}, null, 2));
     process.exit(res.ok ? 0 : 1);
   }

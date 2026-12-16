@@ -16,7 +16,7 @@ import {catalog, tierOf} from './metre-models.mjs';
 
 export const PINKIE_INSTANCE = 'claudeAgent-pinkie';
 export const PINKIE_FOLDER = '.claude-metre-pinkie';
-export const PINKIE_LABEL = '碧琪模型';
+export const PINKIE_LABEL = '本机网关';
 export const TOP_EFFORT = 'xhigh';
 // Claude Code 子进程认的变量里，转发口只往 settings.json 的 env 写这几个；钥匙那一格只放会话令牌。
 export const ENV_NAMES = Object.freeze(['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL',
@@ -31,6 +31,18 @@ const TIMED_OUT = Symbol('upstream-headers-timeout');
 const PASS_HEADERS = ['content-type', 'anthropic-version', 'anthropic-beta', 'accept'];
 // Codex 那条路只转这几个；别的（cookie、ChatGPT 账号头之类）一律不转。
 const OPENAI_PASS_HEADERS = ['content-type', 'accept', 'openai-beta'];
+// fetchImpl（undici）连不上碧琪上游时只报一句含糊的「fetch failed」，真正原因
+// （ECONNREFUSED、ENOTFOUND、证书错…）在 error.cause 里。502 不该把这个丢了。
+function withCause(error) {
+  const message = String(error?.message ?? error);
+  const cause = error?.cause;
+  if (!cause) return message;
+  const detail = [cause.code, cause.message ?? (typeof cause === 'string' ? cause : '')].filter(Boolean).join(': ');
+  return detail ? `${message} (${detail})` : message;
+}
+// 这几条走 OpenAI 的请求/错误格式；在还没解析出 codex/chat 之前（整条 handle 都抛的时候）也要认得出来，
+// 不然 Codex / OpenCode 收到的 502 会是 Anthropic 的错误形状，解析失败，盖住真正的网络原因。
+const openaiPath = pathname => pathname === '/v1/responses' || pathname === '/v1/chat/completions';
 
 // 碧琪目录里能给 Claude Code 用的模型：top 档、Claude 系（上游原生就有 Anthropic /v1/messages）、提供方有本机或 https 地址和钥匙。
 // slug 是「提供方/模型」，转发口靠第一段认出是哪个提供方。
@@ -181,7 +193,15 @@ export class PinkieRelay {
 
   async start() {
     if (this.server) return this;
-    const server = http.createServer((req, res) => { this.handle(req, res).catch(error => this.fail(res, 502, 'api_error', this.scrub(error.message))); });
+    const server = http.createServer((req, res) => {
+      this.handle(req, res).catch(error => {
+        // handle() 自己能回的错都在 handle() 里回了（4xx/503/504，都挑对了 openai 选项）；
+        // 这里兜底的是 handle() 以外真正抛出来的（比如 fetchImpl 连接失败），要按路径认出该用哪种错误形状。
+        let openai = false;
+        try { openai = openaiPath(new URL(req.url || '/', 'http://127.0.0.1').pathname); } catch {}
+        this.fail(res, 502, 'api_error', this.scrub(withCause(error)), {openai});
+      });
+    });
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
     this.server = server; this.port = server.address().port;
     return this;
@@ -243,11 +263,11 @@ export class PinkieRelay {
     const config = this.config();
     const family = codex ? 'codex' : chat ? 'chat' : 'claude';
     const route = routeModel(body?.model, pinkieModels(config, {family}), codex ? this.codexModel : chat ? this.chatModel : this.defaultModel);
-    if (!route) return this.fail(res, 503, 'api_error', `碧琪这边没有能给 ${codex ? 'Codex' : chat ? 'OpenCode' : 'Claude Code'} 用的模型`, opts);
+    if (!route) return this.fail(res, 503, 'api_error', `本机网关里没有能给 ${codex ? 'Codex' : chat ? 'OpenCode' : 'Claude Code'} 用的模型`, opts);
     const entry = config?.models?.providers?.[route.provider] || {};
     const key = String(entry.apiKey || '').trim();
     const base = upstreamBase(entry.baseUrl);
-    if (!key || !base) return this.fail(res, 503, 'api_error', '碧琪这个上游没配好', opts);
+    if (!key || !base) return this.fail(res, 503, 'api_error', '本机网关这个上游没配好', opts);
     const headers = openai ? {authorization: `Bearer ${key}`} : {'x-api-key': key, authorization: `Bearer ${key}`};
     for (const name of openai ? OPENAI_PASS_HEADERS : PASS_HEADERS) if (req.headers[name]) headers[name] = String(req.headers[name]);
     headers['content-type'] ||= 'application/json';
@@ -352,7 +372,7 @@ const tomlString = value => JSON.stringify(String(value));
 export function codexLaunchArgs({baseUrl, token}) {
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(String(baseUrl || ''))) throw new Error('转发口地址不对');
   if (!/^[A-Za-z0-9_-]{16,}$/.test(String(token || ''))) throw new Error('转发口令牌不对');
-  const provider = `model_providers.${CODEX_PROVIDER_ID}={name=${tomlString(`碧琪模型`)},base_url=${tomlString(`${baseUrl}/v1`)},wire_api="responses",`
+  const provider = `model_providers.${CODEX_PROVIDER_ID}={name=${tomlString(`本机网关`)},base_url=${tomlString(`${baseUrl}/v1`)},wire_api="responses",`
     + `experimental_bearer_token=${tomlString(token)},requires_openai_auth=false,supports_websockets=false}`;
   return [`model_provider=${tomlString(CODEX_PROVIDER_ID)}`, provider, `model_reasoning_effort=${tomlString(TOP_EFFORT)}`]
     .map(setting => `-c ${quoteArg(setting)}`).join(' ');

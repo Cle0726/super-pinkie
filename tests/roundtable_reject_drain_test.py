@@ -69,30 +69,54 @@ class RejectDrainsBodyTests(unittest.TestCase):
         self.state.stop()
         self.temp.cleanup()
 
+    def read_response(self, sock):
+        buf = b''
+        while b'\r\n\r\n' not in buf:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+        head, _, rest = buf.partition(b'\r\n\r\n')
+        length = 0
+        for line in head.split(b'\r\n')[1:]:
+            if line.lower().startswith(b'content-length:'):
+                length = int(line.split(b':', 1)[1].strip())
+                break
+        while len(rest) < length:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            rest += chunk
+        closing = b'connection: close' in head.lower()
+        return head + b'\r\n\r\n' + rest[:length], closing
+
     def raw_post(self, path, headers, body):
-        """整份请求一次发完，读到 EOF，等服务端关完；返回 (回复字节, 连接是否被重置)。"""
+        """发完一条请求。≤1 MiB 的拒绝保持连接；声明关闭时读到 EOF，并看是 FIN 还是 RST。"""
         head = ['POST ' + path + ' HTTP/1.1', 'Host: ' + self.host, 'Content-Length: ' + str(len(body))]
         head += [name + ': ' + value for name, value in headers.items()]
         request = ('\r\n'.join(head) + '\r\n\r\n').encode() + body
         self.closed.clear()
         sock = socket.create_connection(('127.0.0.1', self.port), timeout=5)
+        sock.settimeout(8)
         received, reset = b'', False
         try:
             sock.sendall(request)
-            while True:
-                chunk = sock.recv(65536)
-                if not chunk:
-                    break
-                received += chunk
-            self.assertTrue(self.closed.wait(5), '服务端没有关连接')
-            if LINUX:
-                # 回环上 RST 在服务端 close() 时就送到了；留一点余量给软中断。
-                deadline = time.monotonic() + .3
-                while tcp_state(sock) != TCP_CLOSE and time.monotonic() < deadline:
-                    time.sleep(.01)
-                state = tcp_state(sock)
-                self.assertIn(state, (TCP_CLOSE, TCP_CLOSE_WAIT))
-                reset = state == TCP_CLOSE
+            received, closing = self.read_response(sock)
+            if closing:
+                try:
+                    while sock.recv(65536):
+                        pass
+                except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
+                    reset = True
+                else:
+                    self.assertTrue(self.closed.wait(8), '服务端没有关连接')
+                    if LINUX:
+                        deadline = time.monotonic() + .3
+                        while tcp_state(sock) != TCP_CLOSE and time.monotonic() < deadline:
+                            time.sleep(.01)
+                        state = tcp_state(sock)
+                        self.assertIn(state, (TCP_CLOSE, TCP_CLOSE_WAIT))
+                        reset = state == TCP_CLOSE
         except (ConnectionResetError, BrokenPipeError, ConnectionAbortedError):
             reset = True
         finally:
@@ -141,6 +165,35 @@ class RejectDrainsBodyTests(unittest.TestCase):
         head = response.split(b'\r\n\r\n', 1)[0].decode().lower()
         self.assertTrue(head.startswith('http/1.0 403 '), head)
         self.assertIn('connection: close', head)
+
+    def test_small_reject_reuses_the_connection(self):
+        path = '/api/sessions/' + self.session + '/whiteboard'
+        body = self.big_ops()
+        headers = {'Content-Type': 'application/json', 'Origin': 'http://' + self.host, 'X-Roundtable-Token': 'wrong'}
+        sock = socket.create_connection(('127.0.0.1', self.port), timeout=5)
+        sock.settimeout(5)
+        try:
+            head = ['POST ' + path + ' HTTP/1.1', 'Host: ' + self.host, 'Content-Length: ' + str(len(body))]
+            head += [name + ': ' + value for name, value in headers.items()]
+            sock.sendall(('\r\n'.join(head) + '\r\n\r\n').encode() + body)
+            first, closing = self.read_response(sock)
+            self.assertFalse(closing, first[:120])
+            self.assertTrue(first.startswith(b'HTTP/1.0 403 '), first[:80])
+            self.assertIn('error', json.loads(first.split(b'\r\n\r\n', 1)[1]))
+            sock.sendall(('GET /api/health HTTP/1.1\r\nHost: ' + self.host + '\r\n\r\n').encode())
+            second, _closing = self.read_response(sock)
+            self.assertTrue(second.startswith(b'HTTP/1.0 200 '), second[:80])
+            self.assertEqual('super-pinkie-roundtable', json.loads(second.split(b'\r\n\r\n', 1)[1])['service'])
+        finally:
+            sock.close()
+
+    def test_body_over_1mib_arrives_then_connection_closes(self):
+        path = '/api/sessions/' + self.session + '/whiteboard'
+        headers = {'Content-Type': 'application/json', 'Origin': 'http://' + self.host, 'X-Roundtable-Token': 'wrong'}
+        body = b'{"ops":[],"pad":"' + (b'x' * (2 * 1024 * 1024)) + b'"}'
+        response, reset = self.raw_post(path, headers, body)
+        self.assert_clean(response, reset, 403)
+        self.assertIn(b'connection: close', response.split(b'\r\n\r\n', 1)[0].lower())
 
     def test_accepted_post_still_works(self):
         path = '/api/sessions/' + self.session + '/whiteboard'
