@@ -122,3 +122,17 @@ test('D7 合法增量不能补齐基础条目缺失的原因，也不能把无�
     assert.throws(() => loadExceptions(repo(t, {[EXCEPTIONS_FILE]: entries})), /例外必须有/);
   }
 });
+
+test('D8 重复基础条目在读取增量前拒绝，不受基础条目顺序影响', t => {
+  const [first] = BASE;
+  const duplicate = {...first, value: first.value + 1, reason: '另一条基础原因。'};
+  const otherMetric = {...first, metric: 'important'};
+  const error = {message: `例外重复：${first.file} 的 ${first.metric}。`};
+  for (const entries of [[first, otherMetric, duplicate], [duplicate, otherMetric, first]]) {
+    const dir = repo(t, {
+      [EXCEPTIONS_FILE]: entries,
+      [`${EXCEPTION_DELTAS_DIR}/malformed.json`]: {},
+    });
+    assert.throws(() => loadExceptions(dir), error);
+  }
+});
