@@ -6,7 +6,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import * as E from './learning-game-economy.mjs';
 import {PRETCO_B_FORMAT, fold, modelJson, validChoice, localLine, LINE_RULES, validLine, blindSolve, pool, explainInput} from './learning-game-content.mjs';
-import {explainRulesFor, compactExplainRules, markCompactExplain, useCompactExplain, explainRules, validVoicedExplain} from './learning-explain-voice.mjs';
+import {explainRulesFor, compactExplainRules, markCompactExplain, useCompactExplain, explainRules, validVoicedExplain, explainFailure, EXPLAIN_VERSION, explainVersionFor} from './learning-explain-voice.mjs';
 import {GAME_EXAM, EXAM_DATES, beijingDate, daysBetween, mondayOf} from './learning-game.mjs';
 import {RealPapers, REAL_VERSION} from './learning-game-real.mjs';
 
@@ -101,9 +101,24 @@ function keyText(kind, item) {
   if (item.reference) return clean(item.reference, 400);
   return clean(item.answer, 200);
 }
+function keyLabel(kind, item) {
+  if (item.options) {
+    const idx = Number(item.answer);
+    const letter = 'ABCD'[idx] || String(idx + 1);
+    return item.options[idx] ? `${letter}. ${clean(item.options[idx], 300)}` : letter;
+  }
+  if (kind === 'term-match') return clean(item.answer, 8);
+  if (Array.isArray(item.answer)) return item.answer.map(x => clean(x, 120)).filter(Boolean).join(' / ');
+  if (item.reference) return clean(item.reference, 400);
+  return clean(item.answer, 200);
+}
 function givenText(kind, item, given) {
   if (given == null || given === '') return '';
-  if (item.options) { const n = Number(given); return Number.isInteger(n) && item.options[n] ? clean(item.options[n], 300) : ''; }
+  if (item.options) {
+    const n = Number(given);
+    if (Number.isInteger(n) && item.options[n]) return `${'ABCD'[n] || String(n + 1)}. ${clean(item.options[n], 300)}`;
+    return '';
+  }
   if (kind === 'term-match') return clean(String(given).toUpperCase(), 8);
   return clean(given, 200);
 }
@@ -116,11 +131,48 @@ export function gradeObjective(kind, item, answer) {
   return item.answer.some(x => fold(x) === a);
 }
 
+export const UNPAUSED_GRACE_MS = 60000;
+const MAX_EXAM_DURATION_MS = 4 * 3600000;
+const clampMs = (v, max) => Math.round(Math.max(0, Math.min(Number(v) || 0, max)));
+
+export function durationMsOf(full) {
+  if (!full) return PRETCO_B_FORMAT.minutes * 60000;
+  const real = ['real', 'mock'].includes(full.kind);
+  const minutes = real ? full.sections.reduce((n, s) => n + (s.timeMin || 0), 0) || PRETCO_B_FORMAT.minutes : PRETCO_B_FORMAT.minutes;
+  return minutes * 60000;
+}
+
+// 计算未交卷答卷的真实剩余时间：
+// - 明确暂停（paused=true）时冻结在 remainingMs，不随系统时钟流逝；
+// - 异常关闭 / 切走超过 UNPAUSED_GRACE_MS（60 秒）未再心跳时，视为已离开考场，同样冻结在上次记录的剩余时间，避免隔夜回来被直接判 0 分交卷；
+// - 兼容旧版没有 remainingMs 字段的历史未交卷记录：按「原定结束时间 - 最后活动时间」恢复离开那一刻的剩余时间。
+export function computeRemainingMs(attempt, now, fallbackDurationMs = PRETCO_B_FORMAT.minutes * 60000) {
+  if (!attempt || typeof attempt !== 'object') return fallbackDurationMs;
+  const dur = Number.isFinite(attempt.durationMs) && attempt.durationMs > 0 ? attempt.durationMs : fallbackDurationMs;
+  const ceiling = Math.max(dur, MAX_EXAM_DURATION_MS);
+  if (Number.isFinite(attempt.remainingMs)) {
+    const saved = clampMs(attempt.remainingMs, ceiling);
+    if (attempt.paused) return saved;
+    const ref = Math.max(attempt.lastActiveAt || 0, attempt.savedAt || 0, attempt.resumedAt || 0, attempt.startedAt || 0);
+    const gap = Math.max(0, now - ref);
+    if (gap <= UNPAUSED_GRACE_MS) return clampMs(saved - gap, ceiling);
+    return saved;
+  }
+  const lastRef = Math.max(attempt.savedAt || 0, attempt.startedAt || 0);
+  if (Number.isFinite(attempt.endsAt)) {
+    if (now <= attempt.endsAt && now - lastRef <= UNPAUSED_GRACE_MS) return clampMs(attempt.endsAt - now, ceiling);
+    if (lastRef > 0) return clampMs(attempt.endsAt - lastRef, dur);
+    return clampMs(attempt.endsAt - now, dur);
+  }
+  return dur;
+}
+
 export class GameExam {
   constructor(game) {
     this.game = game;
     this.jobs = new Map();
     this.grading = new Map();
+    this.explaining = new Map();
     game.modules.exam = this;
     this.audioTokens = new Map();
     this.real = new RealPapers(this, {materials: game.store?.materials || null, requestModel: game.requestModel, now: () => this.now(), dataRoot: game.store?.materials?.root || null});
@@ -212,18 +264,37 @@ export class GameExam {
     const ex = this.ensure(this.game.read());
     const tries = id => Object.values(ex.attempts).filter(a => a.paperId === id);
     const best = id => { const s = tries(id).map(a => a.result?.score).filter(Number.isFinite); return s.length ? Math.max(...s) : null; };
+    const lastSubmitted = id => tries(id).filter(a => a.submittedAt).sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0))[0]?.attemptId || null;
+    const now = this.now();
+    const openInfo = id => {
+      const a = tries(id).filter(x => !x.submittedAt).sort((x, y) => (y.savedAt || y.startedAt || 0) - (x.savedAt || x.startedAt || 0))[0];
+      if (!a) return {open: false, openDone: 0};
+      const done = Object.values(a.answers || {}).filter(v => v != null && v !== '').length;
+      const fallbackDur = Number.isFinite(a.durationMs) && a.durationMs > 0 ? a.durationMs : PRETCO_B_FORMAT.minutes * 60000;
+      const openRemainingMs = computeRemainingMs(a, now, fallbackDur);
+      return {
+        open: true,
+        openAttemptId: a.attemptId,
+        openDone: done,
+        openRemainingMs,
+        openSavedAt: a.savedAt || a.startedAt || 0,
+        openPaused: Boolean(a.paused),
+        openOvertime: Boolean(a.overtime),
+      };
+    };
     const isReal = p => ['real', 'mock'].includes(p.kind);
     const list = Object.values(ex.papers).filter(p => p.exam === exam && !isReal(p)).sort((a, b) => b.createdAt - a.createdAt)
-      .map(p => ({paperId: p.paperId, title: p.title, createdAt: p.createdAt, status: p.status, attempts: tries(p.paperId).length, best: best(p.paperId)}));
+      .map(p => ({paperId: p.paperId, title: p.title, createdAt: p.createdAt, status: p.status, attempts: tries(p.paperId).length, best: best(p.paperId), ...openInfo(p.paperId), lastAttemptId: lastSubmitted(p.paperId)}));
     const real = Object.values(ex.papers).filter(p => p.exam === exam && isReal(p) && p.status === 'ready')
       .sort((a, b) => (a.kind === b.kind ? (b.year * 100 + b.month) - (a.year * 100 + a.month) || a.paperId.localeCompare(b.paperId) : a.kind === 'real' ? -1 : 1))
-      .map(p => ({paperId: p.paperId, kind: p.kind, year: p.year, month: p.month, title: p.title, audio: Boolean(p.audio) && Boolean(this.audioPresent(p.paperId)), items: p.items, attempts: tries(p.paperId).length, best: best(p.paperId), open: tries(p.paperId).some(a => !a.submittedAt)}));
+      .map(p => ({paperId: p.paperId, kind: p.kind, year: p.year, month: p.month, title: p.title, audio: Boolean(p.audio) && Boolean(this.audioPresent(p.paperId)), items: p.items, attempts: tries(p.paperId).length, best: best(p.paperId), ...openInfo(p.paperId), lastAttemptId: lastSubmitted(p.paperId)}));
     this.keepSpare(exam);
     this.realTick();
     for (const [id] of this.jobs) if (!list.some(p => p.paperId === id)) list.unshift({paperId: id, title: '碧琪正在出卷…', createdAt: this.now(), status: 'generating', attempts: 0});
     const st = this.real.status;
     const found = Math.max(st.found || 0, this.real.readManifest().sets.length);
-    return {papers: list, real, realStatus: {found, ready: real.length, state: st.state, preparing: st.preparing, mounted: Boolean(st.mounted), failed: (st.failed || []).length}, format: PRETCO_B_FORMAT};
+    const latestAttemptId = Object.values(ex.attempts).filter(a => a.exam === exam && a.submittedAt).sort((a, b) => (b.submittedAt || 0) - (a.submittedAt || 0))[0]?.attemptId || null;
+    return {papers: list, real, latestAttemptId, realStatus: {found, ready: real.length, state: st.state, preparing: st.preparing, mounted: Boolean(st.mounted), failed: (st.failed || []).length}, format: PRETCO_B_FORMAT};
   }
   audioPresent(paperId) {
     const full = this.readFull(paperId);
@@ -302,29 +373,123 @@ export class GameExam {
     const full = this.readFull(clean(paperId, 80));
     if (!full) throw new Error('这份卷子还没出好');
     const real = ['real', 'mock'].includes(full.kind);
-    const minutes = real ? full.sections.reduce((n, s) => n + (s.timeMin || 0), 0) || PRETCO_B_FORMAT.minutes : PRETCO_B_FORMAT.minutes;
+    const durationMs = durationMsOf(full);
     const res = this.game.once('exam.start', requestId, state => {
       const ex = this.ensure(state);
-      // 同一份卷子有没交的答卷：接着考（关掉再开能恢复答案和剩余时间）
-      const open = Object.values(ex.attempts).find(a => a.paperId === full.paperId && !a.submittedAt);
+      const now = this.now();
+      // 同一份卷子有没交的答卷：接着考（恢复答案与暂停冻结后的真实剩余时间，不因隔夜离开而被直接判超时）
+      const open = Object.values(ex.attempts)
+        .filter(a => a.paperId === full.paperId && !a.submittedAt)
+        .sort((a, b) => (b.savedAt || b.startedAt || 0) - (a.savedAt || a.startedAt || 0))[0];
       let attempt = open;
       if (!attempt) {
         const id = `att-${randomUUID()}`;
-        attempt = ex.attempts[id] = {attemptId: id, paperId: full.paperId, exam: full.exam, startedAt: this.now(), endsAt: this.now() + minutes * 60000, answers: {}};
+        attempt = ex.attempts[id] = {
+          attemptId: id,
+          paperId: full.paperId,
+          exam: full.exam,
+          startedAt: now,
+          resumedAt: now,
+          lastActiveAt: now,
+          durationMs,
+          remainingMs: durationMs,
+          paused: false,
+          overtime: false,
+          endsAt: now + durationMs,
+          answers: {},
+        };
+      } else {
+        const rem = computeRemainingMs(attempt, now, durationMs);
+        attempt.durationMs = Number.isFinite(attempt.durationMs) && attempt.durationMs > 0 ? attempt.durationMs : durationMs;
+        attempt.remainingMs = rem;
+        attempt.paused = false;
+        attempt.resumedAt = now;
+        attempt.lastActiveAt = now;
+        attempt.endsAt = now + rem;
       }
-      return {attemptId: attempt.attemptId, paper: publicPaper(full), endsAt: attempt.endsAt, answers: attempt.answers, resumed: Boolean(open), title: full.title || null, kind: real ? full.kind : 'sim'};
+      return {
+        attemptId: attempt.attemptId,
+        paper: publicPaper(full),
+        endsAt: attempt.endsAt,
+        remainingMs: attempt.remainingMs,
+        durationMs: attempt.durationMs,
+        paused: false,
+        overtime: Boolean(attempt.overtime),
+        answers: attempt.answers,
+        meta: attempt.meta || null,
+        savedAt: attempt.savedAt || 0,
+        resumed: Boolean(open),
+        title: full.title || null,
+        kind: real ? full.kind : 'sim',
+      };
     });
     // 录音 key 每次现发（同一 requestId 重放也拿新 key），不进状态文件
     return real ? {...res, audio: this.audioFor(full)} : res;
   }
-  save({attemptId, answers = {}} = {}) {
+  save({attemptId, answers = {}, replace = false, meta = null, remainingMs = undefined, paused = undefined, extendMs = undefined, overtime = undefined} = {}) {
     return this.game.mutate(state => {
       const a = this.ensure(state).attempts[clean(attemptId, 80)];
       if (!a) throw new Error('这场考试不在了');
       if (a.submittedAt) throw new Error('已经交卷了');
-      for (const [k, v] of Object.entries(answers || {}).slice(0, 200)) a.answers[clean(k, 40)] = typeof v === 'number' ? v : clean(v, 3000);
-      a.savedAt = this.now();
-      return {savedAt: a.savedAt};
+      const now = this.now();
+      const dur = Number.isFinite(a.durationMs) && a.durationMs > 0 ? a.durationMs : PRETCO_B_FORMAT.minutes * 60000;
+      const ceiling = Math.max(dur, MAX_EXAM_DURATION_MS);
+      const next = replace ? {} : {...(a.answers || {})};
+      for (const [k, v] of Object.entries(answers || {}).slice(0, 200)) {
+        const key = clean(k, 40);
+        if (!key) continue;
+        if (v == null || v === '') { delete next[key]; continue; }
+        next[key] = typeof v === 'number' ? v : clean(v, 3000);
+      }
+      a.answers = next;
+      if (meta && typeof meta === 'object') {
+        const cleanMeta = {};
+        if (Number.isInteger(meta.cur) && meta.cur >= 0 && meta.cur < 20) cleanMeta.cur = meta.cur;
+        if (Array.isArray(meta.flags)) cleanMeta.flags = [...new Set(meta.flags.map(x => clean(x, 40)).filter(Boolean))].slice(0, 120);
+        if (meta.crossed && typeof meta.crossed === 'object') {
+          const c = {};
+          for (const [k, arr] of Object.entries(meta.crossed).slice(0, 20)) {
+            if (!Array.isArray(arr)) continue;
+            const list = [...new Set(arr.map(x => clean(x, 2).toUpperCase()).filter(x => /^[A-Z]$/.test(x)))];
+            if (list.length) c[clean(k, 60)] = list;
+          }
+          cleanMeta.crossed = c;
+        }
+        const atSec = Number(meta.audioTime);
+        if (Number.isFinite(atSec) && atSec >= 0) cleanMeta.audioTime = Math.round(atSec * 10) / 10;
+        a.meta = cleanMeta;
+      }
+      if (remainingMs !== undefined && Number.isFinite(Number(remainingMs))) {
+        a.remainingMs = clampMs(remainingMs, ceiling);
+      } else if (!a.paused) {
+        a.remainingMs = computeRemainingMs(a, now, dur);
+      }
+      if (extendMs !== undefined && Number.isFinite(Number(extendMs)) && Number(extendMs) > 0) {
+        const add = Math.min(Number(extendMs), 60 * 60000);
+        a.remainingMs = clampMs((a.remainingMs || 0) + add, ceiling);
+      }
+      if (typeof overtime === 'boolean') a.overtime = overtime;
+      if (typeof paused === 'boolean') {
+        a.paused = paused;
+        if (paused) a.pausedAt = now;
+        else a.resumedAt = now;
+      }
+      if (Number.isFinite(a.remainingMs)) a.endsAt = now + a.remainingMs;
+      a.lastActiveAt = now;
+      a.savedAt = now;
+      return {savedAt: a.savedAt, remainingMs: a.remainingMs, paused: Boolean(a.paused), endsAt: a.endsAt, overtime: Boolean(a.overtime)};
+    });
+  }
+  abandon({attemptId} = {}) {
+    return this.game.mutate(state => {
+      const aid = clean(attemptId, 80);
+      const ex = this.ensure(state);
+      const a = ex.attempts[aid];
+      if (!a) return {abandoned: false, missing: true};
+      if (a.submittedAt) throw new Error('已经交卷的记录不能放弃');
+      const paperId = a.paperId;
+      delete ex.attempts[aid];
+      return {abandoned: true, attemptId: aid, paperId};
     });
   }
   submit({attemptId, requestId} = {}) {
@@ -352,58 +517,57 @@ export class GameExam {
     const sections = [];
     const wrong = [];
     const subjective = [];
+    let totalItems = 0, rightObj = 0, wrongObj = 0, blankObj = 0;
     for (const sec of full.sections) {
       let score = 0;
       let max = 0;
       for (const p of sec.parts) p.items.forEach((it, i) => {
         const id = `${sec.id}-${p.id}-${i + 1}`;
         max += p.each;
+        totalItems += 1;
         const ans = snap.answers[id];
         if (['translate-passage', 'writing'].includes(p.kind)) { subjective.push({sec: sec.id, id, kind: p.kind, it, max: p.each, ans}); return; }
-        if (gradeObjective(p.kind, it, ans)) score += p.each;
-        else wrong.push({id, sec: sec.id, kind: p.kind, it, given: ans});
+        const blank = ans == null || ans === '';
+        if (gradeObjective(p.kind, it, ans)) { score += p.each; rightObj += 1; }
+        else {
+          if (blank) blankObj += 1; else wrongObj += 1;
+          wrong.push({id, sec: sec.id, kind: p.kind, it, given: ans, blank});
+        }
       });
       sections.push({id: sec.id, score, max});
     }
     const notes = {};
-    for (const s of subjective) {
+    // 主观题并发阅卷；空白直接 0 分不调模型，大幅缩短交卷等待时间。
+    await Promise.all(subjective.map(async s => {
       const blank = !clean(s.ans) || fold(s.ans) === fold(s.it.stem);
       let got = {score: 0, reason: blank ? '没有作答（或只抄了题目）。' : '', source: 'local'};
-      if (!blank) {
+      if (!blank && this.game.requestModel) {
         const r = await modelJson(this.game.requestModel, GRADE_RULES, {kind: s.kind, task: s.it.stem, reference: s.it.reference, rubric: s.it.rubric, max: s.max, answer: s.ans}, {
           validate: v => (Number.isInteger(Number(v?.score)) && Number(v.score) >= 0 && Number(v.score) <= s.max ? {score: Number(v.score), reason: clean(v.reason, 300)} : null), timeoutMs: 100000, maxTokens: 800,
         });
         // 模型判不了时的兜底：按长度给一个保守分，并标明需要碧琪稍后复判
         got = r ? {...r.value, source: 'model'} : {score: Math.min(Math.floor(s.max * 0.4), Math.floor(clean(s.ans).split(/\s+/).length / 20)), reason: '碧琪这会儿没法细看，先按字数给了保守分。', source: 'local'};
+      } else if (!blank) {
+        got = {score: Math.min(Math.floor(s.max * 0.4), Math.floor(clean(s.ans).split(/\s+/).length / 20)), reason: '内置模型不在线，先按字数给了保守分；可进整卷对照参考答案。', source: 'local'};
       }
       // 批注卡上「标准答案 / 你的答案」给全文：范文 80–100 词就超过 400 字，截了用户只看到半篇
       // （上限已在入口定好：仿真卷 validItem 2000、真题 validRealItem 3000、作答 save 3000）
-      notes[s.id] = {...got, standard: clean(s.it.reference, 3000), yours: clean(s.ans, 3000)};
+      notes[s.id] = {...got, max: s.max, standard: clean(s.it.reference, 3000), yours: clean(s.ans, 3000)};
       sections.find(x => x.id === s.sec).score += got.score;
-    }
-    // 错题：标准答案先定下来，模型只顺着它讲。最多 24 道，避免一页全错时阅卷停太久。
-    const explained = [];
-    await pool(wrong.slice(0, 24), 4, async w => {
-      const standard = keyText(w.kind, w.it);
-      if (!standard) return;
+    }));
+    // 交卷先秒出全部标准答案和官方解析，不再逐题调模型卡住等待；想听哪题进「预览整卷」按需点「讲给我听 / 带读+搭配」。
+    const explained = wrong.map(w => {
+      const standard = keyLabel(w.kind, w.it);
       const yours = givenText(w.kind, w.it, w.given);
-      const note = clean(w.it.why, 200);
-      let text = note;
-      let source = note ? 'key' : 'none';
-      if (this.game.requestModel) {
-        const r = await modelJson(this.game.requestModel, explainRulesFor({brief: true}), explainInput({question: w.it.stem, options: w.it.options, standard, note, yours, correct: false}), {validate: v => validVoicedExplain(v, {brief: true}), retries: 1, timeoutMs: 100000, maxTokens: useCompactExplain() ? 3200 : 1000, directPayload: true, stopOnQuota: true, ...(useCompactExplain() ? {} : {fallbackMaxTokens: 3200, fallbackRules: compactExplainRules({brief: true}), onFallback: markCompactExplain})});
-        if (r) { text = r.value.text; source = 'model'; }
-      }
-      explained.push({id: w.id, section: w.sec, no: w.it.no || null, stem: clean(w.it.stem, 90), yours, standard, text, source});
-    });
-    explained.sort((a, b) => wrong.findIndex(w => w.id === a.id) - wrong.findIndex(w => w.id === b.id));
+      const note = clean(w.it.why, 240);
+      const text = ['标准答案是' + standard + '。', note].filter(Boolean).join(' ');
+      return {id: w.id, section: w.sec, no: w.it.no || null, stem: clean(w.it.stem || w.it.script || '', 120), yours, blank: w.blank, standard, text, source: 'key'};
+    }).filter(x => x.standard);
     // 真题卷少拆了几道题时满分不是 100：按比例折成百分制
     const maxAll = sections.reduce((n, s) => n + s.max, 0);
     const raw = sections.reduce((n, s) => n + s.score, 0);
     const score = Math.round(maxAll > 0 && Math.abs(maxAll - 100) > 0.5 ? raw / maxAll * 100 : raw);
-    let review = {text: localLine(score >= 70 ? 'boss' : 'default', {seed: score}), source: 'local'};
-    const line = await modelJson(this.game.requestModel, LINE_RULES, {event: 'examResult', context: {score, sections: sections.map(s => ({id: s.id, score: s.score, max: s.max})), passLine: 60, safeLine: 70}}, {validate: validLine, retries: 1, timeoutMs: 45000, maxTokens: 200});
-    if (line) review = {text: line.value.text, source: 'model'};
+    const review = {text: localLine(score >= 70 ? 'boss' : 'default', {seed: score}), source: 'local'};
     this.game.mutate(state => {
       const ex = this.ensure(state);
       const a = ex.attempts[attemptId];
@@ -432,7 +596,8 @@ export class GameExam {
         ex.bossDone[a.exam] = this.now();
         awards.push(...this.game.grant(state, `boss-break:${a.exam}`, {type: 'boss', id: 'babel'}, [{kind: 'form', itemId: 'dragon-rider', reason: '巴别兽破防！龙骑士碧琪加入', fx: 'cinematic'}]));
       }
-      a.result = {status: 'done', score, passLine: this.economy.boss.passLine,
+      a.result = {status: 'done', attemptId, paperId: full.paperId, title: full.title || null, score, passLine: this.economy.boss.passLine,
+        summary: {total: totalItems, right: rightObj, wrong: wrongObj, blank: blankObj, subjective: subjective.length},
         sections: sections.map(s => ({...s, crit: s.max > 0 && s.score / s.max >= 0.9})), notes, explained, predicted: bossAfter.bestPredicted,
         bossBefore, bossAfter, monstersSpawned: spawned, review, awards};
     });
@@ -442,10 +607,177 @@ export class GameExam {
     if (!a) throw new Error('这场考试不在了');
     if (!a.submittedAt) return {status: 'open'};
     if (!a.result) { this.kickGrade(a.attemptId); return {status: 'grading'}; }
-    return a.result;
+    const full = a.result.title ? null : this.readFull(a.paperId);
+    return {...a.result, attemptId: a.attemptId, paperId: a.paperId, title: a.result.title || full?.title || null};
+  }
+  // 交卷后整卷预览：带全卷题干、材料、听力原文、官方答案与解析、用户作答对错，以及已经缓存的按需讲解。
+  review({attemptId} = {}) {
+    const a = this.ensure(this.game.read()).attempts[clean(attemptId, 80)];
+    if (!a) throw new Error('这场考试不在了');
+    if (!a.submittedAt) return {status: 'open'};
+    if (!a.result) { this.kickGrade(a.attemptId); return {status: 'grading'}; }
+    const full = this.readFull(a.paperId);
+    if (!full) throw new Error('这份卷子不在了');
+    const real = ['real', 'mock'].includes(full.kind);
+    const notes = a.result.notes || {};
+    const lecturesMap = a.lectures || {};
+    let totalItems = 0, rightObj = 0, wrongObj = 0, blankObj = 0, subjCount = 0;
+    const sections = full.sections.map(sec => ({
+      id: sec.id,
+      title: sec.title,
+      timeMin: sec.timeMin,
+      points: sec.points,
+      instructions: sec.instructions,
+      parts: sec.parts.map(p => ({id: p.id, kind: p.kind, note: p.note || ''})),
+      items: sec.parts.flatMap(p => p.items.map((it, i) => {
+        const id = `${sec.id}-${p.id}-${i + 1}`;
+        const given = a.answers?.[id];
+        const isSubj = ['translate-passage', 'writing'].includes(p.kind);
+        const blank = given == null || given === '';
+        const note = isSubj ? notes[id] : null;
+        const correct = isSubj ? Boolean(note && note.score >= Math.ceil(p.each * 0.6)) : gradeObjective(p.kind, it, given);
+        totalItems += 1;
+        if (isSubj) subjCount += 1;
+        else if (correct) rightObj += 1;
+        else if (blank) blankObj += 1;
+        else wrongObj += 1;
+        const cached = lecturesMap[id];
+        const targetV = explainVersionFor(p.kind);
+        const lectures = {};
+        if (cached?.lecture && cached.lectureV === targetV) lectures.full = cached.lecture;
+        if (cached?.readLecture && cached.readLectureV === targetV) lectures.read = cached.readLecture;
+        return {
+          id, kind: p.kind, part: p.id, points: p.each,
+          no: it.no || null,
+          ...(i === 0 && p.material ? {material: p.material} : {}),
+          prompt: it.stem,
+          ...(it.options ? {options: it.options} : {}),
+          ...(it.base ? {base: it.base} : {}),
+          ...(it.script || it.tts ? {script: it.script || it.tts} : {}),
+          ...(it.why ? {why: it.why} : {}),
+          ...(it.reference ? {reference: it.reference} : {}),
+          ...(it.rubric ? {rubric: it.rubric} : {}),
+          answer: it.answer,
+          ...(Array.isArray(it.alt) ? {alt: it.alt} : {}),
+          key: keyLabel(p.kind, it),
+          given: blank ? null : given,
+          givenText: givenText(p.kind, it, given),
+          blank,
+          correct,
+          subjective: isSubj,
+          ...(note ? {grade: {score: note.score, max: note.max ?? p.each, reason: note.reason || '', source: note.source || 'local'}} : {}),
+          ...(Object.keys(lectures).length ? {lectures} : {}),
+        };
+      })),
+    }));
+    const result = {...a.result, attemptId: a.attemptId, paperId: a.paperId, title: a.result.title || full.title || null,
+      summary: a.result.summary || {total: totalItems, right: rightObj, wrong: wrongObj, blank: blankObj, subjective: subjCount}};
+    return {
+      status: 'done',
+      attemptId: a.attemptId,
+      paperId: a.paperId,
+      title: full.title || '模拟卷',
+      kind: real ? full.kind : 'sim',
+      score: a.result.score,
+      submittedAt: a.submittedAt,
+      result,
+      audio: real ? this.audioFor(full) : null,
+      sections,
+    };
+  }
+  // 考场整卷按需讲解（与刷题「讲给我听」/「带读+搭配」同一套逻辑与缓存）
+  explain(params = {}) {
+    const mode = params.mode === 'read' ? 'read' : 'full';
+    const key = JSON.stringify([clean(params.attemptId, 80), clean(params.itemId, 80), mode]);
+    if (this.explaining.has(key)) return this.explaining.get(key);
+    const job = this.explainOne({...params, mode}).finally(() => this.explaining.delete(key));
+    this.explaining.set(key, job);
+    return job;
+  }
+  findExamItem(full, itemId) {
+    for (const sec of full.sections || []) {
+      for (const p of sec.parts || []) {
+        for (let i = 0; i < (p.items || []).length; i++) {
+          const id = `${sec.id}-${p.id}-${i + 1}`;
+          if (id === itemId) return {sec, part: p, item: p.items[i], id};
+        }
+      }
+    }
+    return null;
+  }
+  async explainOne({attemptId, itemId, mode = 'full'} = {}) {
+    const aid = clean(attemptId, 80), iid = clean(itemId, 80);
+    const kind = mode === 'read' ? 'read' : 'full';
+    const field = kind === 'read' ? 'readLecture' : 'lecture';
+    const vField = kind === 'read' ? 'readLectureV' : 'lectureV';
+    const a = this.ensure(this.game.read()).attempts[aid];
+    if (!a) throw new Error('这场考试不在了');
+    if (!a.submittedAt) throw new Error('交卷后才能看讲解');
+    const full = this.readFull(a.paperId);
+    if (!full) throw new Error('这份卷子不在了');
+    const found = this.findExamItem(full, iid);
+    if (!found) throw new Error('卷子里没有这道题');
+    const {part, item} = found;
+    const targetV = explainVersionFor(part.kind);
+    const cached = a.lectures?.[iid];
+    if (cached?.[field] && cached?.[vField] === targetV) return {text: cached[field], source: 'model', mode: kind};
+    if (!this.game.requestModel) return {text: '', source: 'offline', error: explainFailure('模型暂时不可用')};
+    const given = a.answers?.[iid];
+    const isSubj = ['translate-passage', 'writing'].includes(part.kind);
+    const correct = isSubj ? ((a.result?.notes?.[iid]?.score || 0) >= Math.ceil(part.each * 0.6)) : gradeObjective(part.kind, item, given);
+    const yours = isSubj ? clean(given, 1800) : givenText(part.kind, item, given);
+    const mat = part.material ? clean(part.material, 1200) : '';
+    const script = clean(item.script || item.tts || '', 800);
+    const stemPart = [mat, script && !item.stem?.includes(script) ? `录音原文：${script}` : '', item.stem].filter(Boolean).join('\n\n');
+    const bankItem = this.game.modules.practice?.bank?.load?.()?.items?.find(x => x.paperId === full.paperId && x.examId === iid);
+    const examNote = isSubj
+      ? [item.why, item.rubric, a.result?.notes?.[iid]?.reason ? `本次阅卷评语：${a.result.notes[iid].reason}` : ''].filter(Boolean).join('\n')
+      : (item.why || item.reference || script);
+    let failure;
+    const validate = v => validVoicedExplain(v, {long: isSubj});
+    const maxTokens = isSubj ? 8000 : (useCompactExplain() ? 5200 : 3600);
+    const fallbackMaxTokens = isSubj ? 9500 : 5200;
+    const r = await modelJson(
+      this.game.requestModel,
+      explainRulesFor({mode: kind, qkind: part.kind}),
+      explainInput({
+        question: stemPart,
+        options: item.options,
+        standard: keyLabel(part.kind, item),
+        note: examNote,
+        yours,
+        correct,
+        qkind: part.kind,
+        point: bankItem?.point || item.point,
+        base: item.base,
+      }),
+      {
+        validate,
+        retries: 1,
+        timeoutMs: isSubj ? 180000 : 120000,
+        maxTokens,
+        directPayload: true,
+        reasoningEffort: 'low',
+        stopOnQuota: true,
+        ...(useCompactExplain() ? {} : {fallbackMaxTokens, fallbackRules: compactExplainRules({mode: kind, qkind: part.kind}), onFallback: markCompactExplain}),
+        onFailure: error => { failure = error; },
+      },
+    );
+    if (!r) {
+      this.game.logger?.warn?.(`exam.explain failed (${iid}, ${part.kind}, mode=${kind}): ${failure?.message || failure || 'empty'}`);
+      return {text: '', source: 'none', error: explainFailure(failure)};
+    }
+    this.game.mutate(state => {
+      const att = this.ensure(state).attempts[aid];
+      if (!att) return;
+      att.lectures ||= {};
+      att.lectures[iid] ||= {};
+      att.lectures[iid][field] = r.value.text;
+      att.lectures[iid][vField] = targetV;
+    });
+    return {text: r.value.text, source: 'model', mode: kind};
   }
 
-  // 考试日：用户在学习台填的优先，没填用预估日。
   examDateOf(exam = GAME_EXAM) { return this.game.examDate?.(exam) || EXAM_DATES[exam]; }
   bossState(state, exam = GAME_EXAM) {
     const ex = this.ensure(state);
