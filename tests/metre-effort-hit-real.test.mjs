@@ -20,6 +20,7 @@ function geometry([root, modelSelector, effortSelector, longName]) {
   try {
     const cr = composer.getBoundingClientRect();
     const mr = model.getBoundingClientRect(), er = effort.getBoundingClientRect(), tr = tier.getBoundingClientRect();
+    const group = model.closest('.chat-composer-model-control').getBoundingClientRect();
     const modelEdge = {x: mr.right - 2, y: (mr.top + mr.bottom) / 2};
     const effortCenter = {x: (er.left + er.right) / 2, y: (er.top + er.bottom) / 2};
     const contains = (owner, {x, y}) => owner.contains(document.elementFromPoint(x, y));
@@ -40,6 +41,7 @@ function geometry([root, modelSelector, effortSelector, longName]) {
     }).map(describe);
     return {
       modelEdge, effortCenter, collisions, outside, modelAndEffortOverlap: overlap(mr, er),
+      effortInsideGroup: er.left >= group.left - 0.5 && er.right <= group.right + 0.5,
       tierInside: tr.width > 0 && tr.left >= er.left - 0.5 && tr.right <= er.right + 0.5,
       modelEdgeInside: contains(model, modelEdge),
       effortCenterInside: contains(effort, effortCenter),
@@ -104,6 +106,7 @@ test('Metre docked score keeps model/effort hit areas separate and Escape restor
             await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           });
           const before = await page.evaluate(geometry, TARGETS);
+          assert.equal(before.effortInsideGroup, true, 'effort stays inside the model group before clicking');
           const model = await clickAndEscape(page, before.modelEdge);
           const afterModel = await page.evaluate(geometry, TARGETS);
           const effort = await clickAndEscape(page, afterModel.effortCenter);
@@ -121,6 +124,7 @@ test('Metre docked score keeps model/effort hit areas separate and Escape restor
           // Stress the existing model label element without changing the selected model or sending requests.
           const long = await page.evaluate(geometry, [...TARGETS, LONG_MODEL_NAME]);
           assert.equal(long.modelNameOverflows, true, 'stress sample exceeds the model label width');
+          assert.equal(long.effortInsideGroup, true, 'long model text cannot push effort outside its group');
           assert.equal(long.tierInside, true, 'long model name still leaves room for the entire effort label');
           assert.equal(long.modelAndEffortOverlap, false, 'long model name cannot overlap the effort button');
           assert.equal(long.effortCenterInside, true, 'long model text cannot steal the effort click');
