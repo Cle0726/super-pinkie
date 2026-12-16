@@ -108,19 +108,30 @@ test('all GitHub workflows building desktop packages pre-fetch C.le. core tarbal
   const files = fs.readdirSync(WORKFLOWS_DIR).filter((f) => f.endsWith('.yml') || f.endsWith('.yaml')).sort();
   assert.ok(files.length >= 7, 'expected repository workflow files');
   const violations = [];
-  let checkedBuildJobs = 0;
+  const checkedBuildJobs = new Set();
 
   for (const file of files) {
     const text = fs.readFileSync(path.join(WORKFLOWS_DIR, file), 'utf8');
     for (const job of parseWorkflowJobs(text)) {
       if (job.steps.some((s) => BUILD_CMD_RE.test(s.lines.filter((l) => !/^\s*#/.test(l)).join('\n')))) {
-        checkedBuildJobs += 1;
+        checkedBuildJobs.add(`${file}:${job.name}`);
       }
     }
     violations.push(...auditWorkflowText(file, text));
   }
 
-  assert.ok(checkedBuildJobs >= 9, `expected at least 9 desktop package build jobs across workflows, found ${checkedBuildJobs}`);
+  // Release promotes the existing candidate archives. Count-only checks
+  // let temporary jobs mask missing platform builds, so assert each job
+  // by identity while continuing to audit every extra build above.
+  for (const required of [
+    'build.yml:build-windows', 'ci.yml:windows-build',
+    'release-candidate.yml:macos-release-package', 'release-candidate.yml:windows',
+    'ui-parity.yml:macos', 'ui-parity.yml:windows',
+    'windows-smoke.yml:smoke', 'windows-update-probe.yml:probe',
+  ]) {
+    assert.ok(checkedBuildJobs.has(required), 'missing desktop build: ' + required);
+  }
+  assert.deepEqual([...checkedBuildJobs].filter((key) => key.startsWith('release.yml:')), []);
   assert.deepEqual(violations, []);
 });
 
