@@ -134,4 +134,29 @@ test('Metre docked score keeps model/effort hit areas separate and Escape restor
       }
     });
   }
+  await t.test('viewport resize updates dock width and chat reserve in the same event', async () => {
+    const {context, page} = await openRealScenePage(browser, server.origin, 'metre-board', 'night');
+    try {
+      const board = page.locator('.pk-metre-board');
+      const start = await board.evaluate(el => parseFloat(el.style.width));
+      const width = 1360;
+      await page.evaluate(targetWidth => {
+        const measure = () => {
+          if (innerWidth !== targetWidth) return;
+          window.removeEventListener('resize', measure);
+          const panel = document.querySelector('.pk-metre-board');
+          const content = document.querySelector('main.content');
+          window.pinkieDockResizeSample = [parseFloat(panel.style.width), parseFloat(getComputedStyle(content).marginRight)];
+        };
+        window.addEventListener('resize', measure);
+      }, width);
+      await page.setViewportSize({width, height: 800});
+      const sample = await page.waitForFunction(() => window.pinkieDockResizeSample, null, {timeout: 5000});
+      const [panel, reserve] = await sample.jsonValue();
+      assert.ok(panel > start, 'the resized viewport gave the dock more room');
+      assert.equal(reserve, panel, 'the conversation reserves the full dock width immediately');
+    } finally {
+      await context.close();
+    }
+  });
 });
