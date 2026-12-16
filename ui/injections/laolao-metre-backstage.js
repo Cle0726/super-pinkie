@@ -111,7 +111,7 @@
     if (next !== sig || force) {
       sig = next; band.dataset.tone = state.tone;
       band.innerHTML = `<i aria-hidden="true"></i><span>${esc(state.text)}</span>`;
-      band.title = state.text || (state.tone === 'ok' ? '\u540e\u53f0\u6b63\u5e38' : '\u540e\u53f0\u72b6\u6001\u672a\u77e5');
+      band.title = state.text || (state.tone === 'ok' ? '\u540e\u53f0\u6b63\u5e38' : '\u540e\u53f0\u72b6\u6001\u672a\u77e5'); band.setAttribute('aria-label', `后台状态：${band.title}`);
     }
     if (pop) fillPop();
   }

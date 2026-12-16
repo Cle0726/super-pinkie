@@ -98,13 +98,17 @@
   }
 
   function renderPicks(ui, skills) {
+    const counts = new Map();
+    for (const {name} of skills) counts.set(name, (counts.get(name) || 0) + 1);
     ui.picks.replaceChildren(...skills.map(skill => {
       const label = node('label', 'pk-skill-install__pick-row');
       const box = node('input', 'pk-skill-install__pick');
       box.type = 'checkbox';
       box.checked = true;
       box.value = skill.name;
-      label.append(box, node('span', 'pk-skill-install__pick-name', skill.name));
+      const dir = counts.get(skill.name) > 1 ? skill.dir : '';
+      if (dir) box.dataset.dir = dir;
+      label.append(box, node('span', 'pk-skill-install__pick-name', dir ? skill.name + ' · ' + dir : skill.name));
       return label;
     }));
   }
@@ -164,14 +168,14 @@
 
     ui.confirm.addEventListener('click', async () => {
       if (ui.confirm.disabled || !token) return;
-      const skills = [...ui.picks.querySelectorAll('.pk-skill-install__pick')]
-        .filter(box => box.checked).map(box => box.value);
-      if (!skills.length) { say(ui.out, '请选择要安装的技能。', 'error'); return; }
+      const selected = [...ui.picks.querySelectorAll('.pk-skill-install__pick')].filter(box => box.checked);
+      if (!selected.length) { say(ui.out, '请选择要安装的技能。', 'error'); return; }
+      const skills = selected.map(box => box.dataset.dir ? {name: box.value, dir: box.dataset.dir} : box.value);
       say(ui.out, '正在安装…', 'busy');
       busy(true);
       try {
         const result = await request('pinkie.skills.installConfirm', {token, skills});
-        const installed = result.installed || skills;
+        const installed = result.installed || selected.map(box => box.value);
         reset();
         say(ui.out, '已安装：' + installed.join('、'), 'ok');
       } catch (error) {

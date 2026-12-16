@@ -1,6 +1,18 @@
 # K5 · Mac 升级 / 回退实测（tools/cle-pkg-mac）
 
-## 最新状态（2026-12-02，[mk16-evidence] · c.5）
+## 最新状态（2026-12-07，[v2027-1-1-evidence] · c.6）
+
+**K5-1 Mac 隔离升级 / 回退在「真实正式版 `v2.5.54` ↔ 真实 `cle-core-v2027.1.1` 新包（`aa2924e5`）」上本轮实测，存在一项未闭环记录**；`c.3`/`c.4`/`c.5` 的全部历史记录原样保留在下方。
+
+- 新包：`super-pinkie origin/main@aa2924e5b8e0a6c1da0eb9c5059760afcdc3d0ff` 用 `PINKIE_CORE=cle` + `cle-core-v2027.1.1` 隔离构建，`build-info.json` 带 `guard=false` / `channel=dev` / `core=cle` / `coreVersion=2027.1.1` / `coreSha256=d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b`；源 tgz sha256 复核一致；`pinkie-patches` 补丁数 0。
+- 旧包：GitHub Release 正式版 `v2.5.54`，`guard=true`、`channel=release`、`commit=ca183547e6ba8b223cf89b6df1b8bc28289e1f8b`，**无 `core` 字段**。
+- `install-cle --yes`、`restore --yes` 均一次通过：`install.log` 记「已装 version=2.5.54 core=cle coreVersion=2027.1.1」；回退后 App 为「version=2.5.54 core=<无>」，身份正确恢复。
+- 6 类用户数据中，`1-chat`/`2-settings`/`3-memory`/`5-skills`（共 14 文件）三阶段逐字节一致；8 项网关 RPC 读出三阶段 MD5 一致（均为 `fa524f9671db4d77818f617866be313f`）；但 `4-models`/`6-connectors`（同指向 `home/.openclaw/openclaw.json`）脚本判定「升级后数据一致」「回退后数据一致」均为 **fail**——本轮未归档逐 key diff，只能证明语义字段与网关读出三阶段一致、回退后文件与升级后文件逐字节相同，**不能证明该文件哈希变化仅是无害的架构默认字段**，如实记为缺口（详见 `K5-mac-evidence-summary.md` 第 18 节）。
+- 「真实路径零写入」脚本判定同样为 fail，已排查为宿主活跃服务（生产日志、freeze-watch 采样、stats-sync）在测试窗口内的正常增长，隔离根字符串在宿主日志命中为 0；C4 正式环境只读复核（`build-info.json`、`openclaw.json` 元数据、`LaunchAgents` 计数、18789 监听）开工收工一致（详见 `K5-mac-evidence-summary.md` 第 19 节）。
+- 详细记录见 `K5-mac-evidence-summary.md` 第 16–20 节；脱敏证据归档 `<USER_HOME>/pinkie-mac/reports/k5-v2027-1-1-evidence/`（隔离根 `/private/tmp/pk-k5-v2027-1-1` 跑完已清理）。
+- 范围：只做 K5 第 1 步；**未发版、未打 tag、未推用户更新**；K5 第 2、3 步与 K6 等用户点头；真机 launchd、Windows 未测；本轮 `openclaw.json` 逐 key diff 缺口建议下一轮补齐。
+
+## 历史状态（2026-12-02，[mk16-evidence] · c.5）
 
 **K5-1 Mac 隔离升级 / 回退在「真实正式版 `v2.5.54` ↔ 真实 `cle-core-v2026.7.1-2-c.5` 新包（`b2ac1dbc`）」上实测通过**；`c.3`（2026-11-27）与 `c.4`（`#785`，2026-12-01）的全部历史记录原样保留在下方。
 

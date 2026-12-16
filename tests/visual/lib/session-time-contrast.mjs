@@ -26,23 +26,20 @@ export async function openActiveRow(browser, origin, theme, width) {
   await page.waitForSelector(TIME, {state: 'attached', timeout: 10_000});
   const left = await page.evaluate(() => Math.round(document.querySelector('aside.sidebar')?.getBoundingClientRect().left ?? -9999));
   if (left < 0) {
-    await page.click('button[aria-label="展开侧边栏"]');
+    await page.click('button.topbar-nav-toggle'); // 不认 aria-label：内核顶栏在 zh-CN 晚到时会停在英文
     await page.waitForFunction(() => document.querySelector('aside.sidebar')?.getBoundingClientRect().left >= 0, null, {timeout: 5_000});
     // 保留死等：上面只等到抽屉进窗口，滑入过渡还要放完再截图。
     await page.waitForTimeout(300);
   }
   // 鼠标移开侧栏：悬停时时间会被藏掉（laolao-sidebar.css:470）。
   await page.mouse.move(width - 10, 790);
-  await page.waitForFunction((sel) => [...document.querySelectorAll(sel)].some((el) => {
-    const r = el.getBoundingClientRect();
-    return r.width > 0 && r.x >= 0 && getComputedStyle(el).display !== 'none';
-  }), TIME, {timeout: 5_000});
+  await sampleTimes(page, {width, wait: true});
   return opened;
 }
 
 // 看得见的高亮行时间：有字、没被藏、整块在窗口里。
 export async function visibleTimes(page, width) {
-  return (await computedTimes(page)).filter((r) => r.text && r.display !== 'none' && r.box.width > 0 && r.box.x >= 0 && r.box.x + r.box.width <= width);
+  return sampleTimes(page, {width});
 }
 
 const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
@@ -64,7 +61,23 @@ export function palest(withBuf, withoutBuf, binPx) {
 
 // 每个高亮行时间一项：{text, color, opacity, ink, bg, ratio, box}
 export async function computedTimes(page) {
-  const rows = await page.evaluate((sel) => {
+  return sampleTimes(page, {all: true});
+}
+
+// 等待与采样在浏览器内用同一个判定；computedTimes 仍可查看所有标签作诊断。
+async function sampleTimes(page, {width, wait = false, all = false}) {
+  const read = ({sel, width, wait, all}) => {
+    const nodes = [...document.querySelectorAll(sel)];
+    const visible = (el) => {
+      const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+      if (!el.textContent.trim() || s.display === 'none' || s.visibility !== 'visible') return false;
+      if (!(r.width > 0 && r.height > 0 && r.left >= 0 && r.top >= 0
+        && r.right <= Math.min(width, innerWidth) && r.bottom <= innerHeight)) return false;
+      // visibility 可以被子元素覆盖，opacity 不能；即使中途遇到不透明背景也要检查外层。
+      for (let n = el; n; n = n.parentElement) if (Number(getComputedStyle(n).opacity) === 0) return false;
+      return true;
+    };
+    if (wait) return nodes.some(visible);
     const parse = (s) => {
       let m = s.match(/rgba?\(([^)]+)\)/);
       if (m) { const p = m[1].split(/[\s,/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p[3] ?? 1]; }
@@ -73,7 +86,7 @@ export async function computedTimes(page) {
       return [0, 0, 0, 0];
     };
     const put = (top, under, a) => [0, 1, 2].map((i) => top[i] * a + under[i] * (1 - a));
-    return [...document.querySelectorAll(sel)].map((t) => {
+    return (all ? nodes : nodes.filter(visible)).map((t) => {
       const layers = [];
       let op = 1;
       for (let n = t; n; n = n.parentElement) {
@@ -90,7 +103,10 @@ export async function computedTimes(page) {
       const r = t.getBoundingClientRect();
       return {text: t.textContent.trim(), color: s.color, opacity: op, display: s.display, bg, ink: put(fg, bg, fg[3] * op), box: {x: r.x, y: r.y, width: r.width, height: r.height}};
     });
-  }, TIME);
+  };
+  const options = {sel: TIME, width, wait, all};
+  if (wait) return page.waitForFunction(read, options, {timeout: 5_000});
+  const rows = await page.evaluate(read, options);
   return rows.map((r) => ({...r, bg: r.bg.map(Math.round), ink: r.ink.map(Math.round), ratio: contrast(r.ink.map(Math.round), r.bg.map(Math.round))}));
 }
 

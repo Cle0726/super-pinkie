@@ -4,7 +4,7 @@
 // frozen clock, fake gateway) and verifies pixel diff <= 0.1%.
 //
 // Modes:
-// - PINKIE_VISUAL_UPDATE=1  : regenerate tests/visual/baseline/*.png
+// - PINKIE_VISUAL_UPDATE=1  : regenerate tests/visual/baseline/*.png (local only)
 // - PINKIE_VISUAL_REPEAT=3  : capture N times in a row and assert 0.000% jitter
 // - PINKIE_VISUAL_COMPARE=1 : force pixel diff against Linux baselines on non-Linux
 // - PINKIE_VISUAL_ENGINE=msedge|chrome|chromium : override browser channel
@@ -28,7 +28,11 @@ const BASELINE_DIR = path.join(REPO_ROOT, 'tests/visual/baseline');
 const DIFF_DIR = path.join(REPO_ROOT, 'tests/visual/diff');
 const MAX_DIFF_PERCENT = 0.1;
 
+const IN_CI = Boolean(process.env.CI || process.env.GITHUB_ACTIONS);
 const UPDATE_MODE = process.env.PINKIE_VISUAL_UPDATE === '1';
+if (IN_CI && UPDATE_MODE) {
+  throw new Error('PINKIE_VISUAL_UPDATE=1 is not allowed in CI; synthetic baselines must be compared, not rewritten');
+}
 const REPEAT_COUNT = Math.max(1, Number.parseInt(process.env.PINKIE_VISUAL_REPEAT || '1', 10) || 1);
 const STRICT_COMPARE = process.platform === 'linux' || process.env.PINKIE_VISUAL_COMPARE === '1';
 const REPORT_DIFFS = process.env.PINKIE_VISUAL_REPORT === '1';
