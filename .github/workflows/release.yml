@@ -117,10 +117,7 @@ jobs:
           cp -- "$unpacked/$winzip" "$unpacked/$winexe" "$unpacked/$maczip" dist/
           previous="$(python3 -c 'import json,sys; from tools.release.candidate_evidence import package_names; v=json.load(open(sys.argv[1],encoding="utf-8"))["previous_version"]; package_names(v); print(v)' "$unpacked/release-acceptance.json")"
           old_commit="$(git rev-parse --verify "refs/tags/v$previous^{commit}")"
-          ref="refs/tags/$GITHUB_REF_NAME"
-          tag_type="$(git cat-file -t "$ref")"
-          git for-each-ref --format='%(contents)' "$ref" > "$RUNNER_TEMP/release-tag-message"
-          run_id="$(python3 -c 'from pathlib import Path; from tools.release.verified_candidate import parse_tag_annotation; import sys; print(parse_tag_annotation(sys.argv[1],Path(sys.argv[2]).read_text(encoding="utf-8")))' "$tag_type" "$RUNNER_TEMP/release-tag-message")"
+          run_id="$(python3 -c 'import sys; from tools.release.stage_candidate import resolve_annotated_tag; from tools.release.verified_candidate import parse_tag_annotation; print(resolve_annotated_tag(sys.argv[1], sys.argv[2], sys.argv[3], parser=parse_tag_annotation))' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_SHA")"
           python3 tools/release/candidate_evidence.py verify --assets dist --receipt "$unpacked/release-acceptance.json" \
             --run-id "$run_id" --commit "$GITHUB_SHA" --version "$version" --previous-commit "$old_commit" --previous-version "$previous"
           (cd dist && sha256sum "$winzip" > "$winzip.sha256" && sha256sum "$winexe" > "$winexe.sha256")

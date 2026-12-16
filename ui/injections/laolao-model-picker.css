@@ -266,11 +266,8 @@ html:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pink
   flex: 0 1 auto;
   align-items: center;
   justify-content: center;
-  min-width: 0;
-  max-width: 112px;
-  min-height: 28px;
-  margin: 0 0 0 3px;
-  padding: 4px 7px;
+  min-width: 0; max-width: 112px; min-height: 28px;
+  margin: 0 0 0 3px; padding: 4px 7px;
   border: 1px solid color-mix(in srgb, currentColor 72%, transparent);
   border-radius: 8px;
   color: inherit;
@@ -289,10 +286,13 @@ html:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pink
 @media (max-width: 480px) {
   html:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pinkie-model-night) .pinkie-effort-trigger { max-width: 92px; padding-inline: 5px; font-size: 11px; }
 }
-/* Docked Metre: wrap the group, let the model name shrink, and keep the effort label intact. */
-html[data-laolao-mode="metre"][data-metre-board="dock"]:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pinkie-model-night) .agent-chat__input .chat-composer-model-control { flex-basis: max-content; }
-html[data-laolao-mode="metre"][data-metre-board="dock"]:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pinkie-model-night) .agent-chat__input .chat-composer-model-control > .chat-controls__model { min-width: 0; }
-html[data-laolao-mode="metre"][data-metre-board="dock"]:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pinkie-model-night) .agent-chat__input button.pinkie-effort-trigger { min-width: max-content; }
+/* Dock: keep room for both controls. Only the two-glyph 关闭 / 默认 labels can give up side padding. */
+html[data-laolao-mode="metre"][data-metre-board="dock"]:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pinkie-model-night) .agent-chat__input .chat-composer-model-control {
+  flex-basis: 9rem;
+  > button.pinkie-effort-trigger[data-metre-tempo-level] { flex: 0 0 calc(100% - 4.25rem); }
+  > button.pinkie-effort-trigger { min-width: max-content; }
+  > button.pinkie-effort-trigger:is([data-pinkie-material="off"], [data-pinkie-material="default"]):not([data-metre-tempo-level]) { min-width: 2.25em; }
+}
 /* Keep the original tier material on both the legacy label and the separate effort entry. */
 .chat-controls__model[data-pinkie-outside-material] > .chat-controls__inline-select-trigger .chat-controls__inline-select-label {
   display: inline-block;

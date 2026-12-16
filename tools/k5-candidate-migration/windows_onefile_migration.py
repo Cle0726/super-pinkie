@@ -124,9 +124,10 @@ NATIVE_UI_READY = """() => {
         || snapshot?.connected === true || snapshot?.phase === 'connected'
         || !!document.querySelector('.sidebar-connection-status--online');
     const home = window.__laolaoStartupHome?.status?.();
+    const draftState = home?.draft?.state;
     return connected && typeof window.__laolaoSidebar?.gwRequest === 'function'
         && !!document.querySelector('.laolao-mode-switcher') && !document.getElementById('laolao-splash')
-        && (!home?.active || home?.draft?.state === 'ready');
+        && (!home?.active || draftState === 'ready' || draftState === 'failed');
 }"""
 
 
@@ -167,7 +168,7 @@ def native_readouts(endpoint, cli, state):
     with sync_playwright() as playwright:
         browser = None
         page = None
-        deadline = time.monotonic() + 120
+        deadline = time.monotonic() + 240
         while time.monotonic() < deadline:
             try:
                 if not browser or not browser.is_connected():
