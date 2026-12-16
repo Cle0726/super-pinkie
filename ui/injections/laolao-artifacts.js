@@ -252,7 +252,7 @@
     let searchTimer = 0;
     search.oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.query = search.value.trim(); void load(); }, 180); };
     const onKey = event => {
-      if (event.key !== 'Escape' || document.querySelector('.pinkie-art-viewer')) return;
+      if (event.key !== 'Escape' || sheet?.mask.isConnected || document.querySelector('.pinkie-art-viewer')) return;
       event.preventDefault(); event.stopPropagation(); closeLibrary();
     };
     const onResize = () => libraryBounds(page);

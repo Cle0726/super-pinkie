@@ -145,6 +145,8 @@ if _PYINSTALLER_DISCOVERY:
         follow_native_resize,
         hidden_process_kwargs,
         native_corner_geometry,
+        place_startup_window,
+        startup_monitor,
         resized_window_rect,
         start_elevated,
     )
@@ -770,9 +772,9 @@ button.primary{background:#c25b8a;border-color:#c25b8a;color:#fff;font-weight:60
 #result{margin-top:10px;min-height:1em;color:#c2410c;font-size:12.5px}
 </style></head><body><main class="card">
 <span class="chip">超級碧琪</span>
-<h1 id="title">碧琪正在打开</h1>
-<p id="line">正在启动本机服务，第一次打开大约要一两分钟。请不要关掉这个窗口。</p>
-<div class="bar"><i></i></div>
+<h1 id="title" data-pinkie-startup-drag>碧琪正在打开</h1>
+<p id="line" data-pinkie-startup-drag>正在启动本机服务，第一次打开大约要一两分钟。请不要关掉这个窗口。</p>
+<div class="bar" data-pinkie-startup-drag><i></i></div>
 <div class="foot"><span id="state">正在等本机网关…</span><span id="clock">已用 0 秒</span></div>
 <div class="actions" id="actions">
 <button class="primary" data-call="startup_repair">自动修复设置</button>
@@ -867,12 +869,20 @@ def watch_failed_file_navigation(window, log=None, limit=3):
 
 
 def run_desktop(resource_root, prepare, update_health_token=None):
+    monitor = startup_monitor()
     import webview
     if not update_health_token:
         installing = update_in_progress()
         if installing:
             show_update_in_progress(installing)
             return
+    # The local loading movie precedes install_native_bridge. Give only
+    # noninteractive startup surfaces and the usual title strip to pywebview,
+    # never the whole document or the recovery controls.
+    webview.settings["DRAG_REGION_SELECTOR"] = (
+        ".pywebview-drag-region, [data-pinkie-startup-drag], "
+        ":is(#laolao-splash:not(:has(button)))"
+    )
     debug_port = smoke_debug_port()
     if debug_port:
         webview.settings["REMOTE_DEBUGGING_PORT"] = debug_port
@@ -975,6 +985,10 @@ def run_desktop(resource_root, prepare, update_health_token=None):
     def before_show():
         # This event runs synchronously on WinForms' GUI thread. Do not call
         # evaluate_js or marshal back to the same thread from here.
+        try:
+            place_startup_window(window, monitor)
+        except Exception as error:
+            append_log("launcher", f"native startup placement failed: {error}")
         for label, configure in (("glass", configure_native_glass), ("corners", configure_native_corners),
                                  ("failed-navigation guard", watch_failed_file_navigation)):
             try:

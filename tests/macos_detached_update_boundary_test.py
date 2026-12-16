@@ -5,13 +5,14 @@
 以及普通（非 --prepared）更新流程里 git 拉取失败 / 安装脚本自身失败两种回滚路径。
 
 全部用 subprocess 在 tempfile.TemporaryDirectory() 下跑真实 bash 片段，但把脚本里
-真正会碰外部世界的那段——检测/停止 18789 网关——从源码里原样切掉再拼接，
+检测/停止 18789 网关的片段切掉，默认 App 改用临时目录，打开和通知命令只做记录，
 确保无论本机当下是否真的在跑超級碧琪的正式网关，这些测试都不会碰到它、
 也绝不触碰真实 /Applications/超級碧琪.app、用户家目录或端口 18789。
 """
 
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -24,22 +25,29 @@ GATEWAY_MARKER = "# The gateway is intentionally detached"
 REPO_MARKER = '\nREPO=""\n'
 _gateway_start = SOURCE.index(GATEWAY_MARKER)
 _repo_start = SOURCE.index(REPO_MARKER, _gateway_start)
+
+
 # 去掉「检测/停止 18789 网关」与「--prepared 分支」整段，只留锁文件、等待旧进程退出、
 # 以及普通 git 更新流程本身；函数定义(gateway_listener_pids 等) 还在源码里，
 # 只是从此再也不会被调用。
-SAFE_SCRIPT = SOURCE[:_gateway_start] + SOURCE[_repo_start + 1 :]
+# 绝对路径不经过 PATH。保留参数展开和 reopen_app 的目录判断，只替换外部调用。
+def isolated_script():
+    script = SOURCE[:_gateway_start] + SOURCE[_repo_start + 1 :]
+    for original, stub, count in (
+        ("/Applications/超級碧琪.app", "$HOME/Pinkie.app", 1),
+        ("/usr/bin/open", "record_open", 2),
+        ("/usr/bin/osascript", "record_notification", 1),
+    ):
+        if script.count(original) != count:
+            raise RuntimeError(f"更新脚本已变化，请先复核测试隔离边界：{original}")
+        script = script.replace(original, stub)
+    return r"""
+record_open() { printf '%s\n' "$1" >> "$HOME/open.log"; }
+record_notification() { printf '%s\n' "$1" >> "$HOME/notify.log"; }
+""" + script
 
 
-def run_git(*args, cwd=None):
-    result = subprocess.run(
-        ["git", *map(str, args)],
-        cwd=cwd,
-        check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    return result.stdout.strip()
+SAFE_SCRIPT = isolated_script()
 
 
 @unittest.skipIf(sys.platform == "win32", "macOS detached updater (POSIX shell, git)")
@@ -58,22 +66,36 @@ class DetachedUpdateBoundaryTest(unittest.TestCase):
 
     def base_env(self):
         return {
-            **os.environ,
+            "PATH": os.environ["PATH"],
+            "GIT_ALLOW_PROTOCOL": "file",
+            "GIT_CONFIG_NOSYSTEM": "1",
             "HOME": str(self.home),
             "PINKIE_STATE_ROOT": str(self.state_root),
             "PINKIE_CONFIG_ROOT": str(self.config_root),
         }
 
-    def run_script(self, current_pid="0", app_path=None, env=None, extra_args=(), timeout=30):
+    def run_git(self, *args):
+        result = subprocess.run(
+            ["git", *map(str, args)],
+            cwd=self.root,
+            env=self.base_env(),
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        return result.stdout.strip()
+
+    def run_script(self, current_pid="0", app_path=None, timeout=30):
         argv = ["/bin/bash", "-c", SAFE_SCRIPT, "fixture"]
         if current_pid is not None:
             argv.append(current_pid)
             if app_path is not None:
                 argv.append(str(app_path))
-                argv.extend(extra_args)
         result = subprocess.run(
             argv,
-            env=env if env is not None else self.base_env(),
+            cwd=self.root,
+            env=self.base_env(),
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -87,26 +109,26 @@ class DetachedUpdateBoundaryTest(unittest.TestCase):
         remote = self.root / "remote.git"
         writer = self.root / "writer"
         repo = self.root / "installed"
-        run_git("init", "--bare", remote)
-        run_git("init", "-b", "main", writer)
-        run_git("-C", writer, "config", "user.email", "test@example.invalid")
-        run_git("-C", writer, "config", "user.name", "Test")
+        self.run_git("init", "--bare", remote)
+        self.run_git("init", "-b", "main", writer)
+        self.run_git("-C", writer, "config", "user.email", "test@example.invalid")
+        self.run_git("-C", writer, "config", "user.name", "Test")
         update_full = writer / "update-full.sh"
         update_full.write_text(update_full_body, encoding="utf-8")
         update_full.chmod(0o755)
-        run_git("-C", writer, "add", "update-full.sh")
-        run_git("-C", writer, "commit", "-m", "initial")
-        run_git("-C", writer, "remote", "add", "origin", remote)
-        run_git("-C", writer, "push", "origin", "main")
-        run_git("clone", "--branch", "main", str(remote), str(repo))
-        run_git("-C", repo, "config", "user.email", "test@example.invalid")
-        run_git("-C", repo, "config", "user.name", "Test")
+        self.run_git("-C", writer, "add", "update-full.sh")
+        self.run_git("-C", writer, "commit", "-m", "initial")
+        self.run_git("-C", writer, "remote", "add", "origin", remote)
+        self.run_git("-C", writer, "push", "origin", "main")
+        self.run_git("clone", "--branch", "main", str(remote), str(repo))
+        self.run_git("-C", repo, "config", "user.email", "test@example.invalid")
+        self.run_git("-C", repo, "config", "user.name", "Test")
         return remote, repo
 
     def write_config(self, repo):
         self.config_root.mkdir(parents=True, exist_ok=True)
         (self.config_root / "install.env").write_text(
-            f"PINKIE_REPO={repo}\n", encoding="utf-8"
+            f"PINKIE_REPO={shlex.quote(str(repo))}\n", encoding="utf-8"
         )
 
     # ---------- 重复触发：锁已被占用时必须拒绝，且不动既有锁 ----------
@@ -126,18 +148,18 @@ class DetachedUpdateBoundaryTest(unittest.TestCase):
     # ---------- 缺位置参数：CURRENT_PID/APP_PATH 用默认值时不卡住、不报错 ----------
 
     def test_missing_positional_arguments_fall_back_to_defaults_without_hanging(self):
-        # 不传任何位置参数：CURRENT_PID 用默认 "0"（等待旧进程退出的循环必须被跳过，
-        # 否则这里会一直等到 timeout），APP_PATH 用脚本内置默认值。预先准备好
-        # install.env 指向本地假仓库，避免 REPO 解析为空时脚本真的去 clone
-        # 公网上的 github.com/Cle0726/super-pinkie。
+        # 模拟已安装的 App，强制走到重开分支，不能靠目录不存在来避免启动。
+        app = self.home / "Pinkie.app"
+        app.mkdir()
         _remote, repo = self.make_repo_with_update_full("#!/bin/sh\nexit 0\n")
         self.write_config(repo)
 
         result, log = self.run_script(current_pid=None)
 
-        self.assertIn("detached update started", log)
-        # 不管这台机器上默认 APP_PATH 的上级目录是否可写，流程都必须继续往下走到
-        # git 更新阶段，而不是卡在参数解析上。
+        self.assertEqual(result.returncode, 0, log)
+        self.assertIn(f"old pid=0 app={app}", log)
+        self.assertEqual((self.home / "open.log").read_text().splitlines(), [str(app)])
+        self.assertTrue((self.home / "notify.log").is_file())
         self.assertNotIn("another manual update is already running", log)
         self.assertIn("detached update completed", log)
 
@@ -146,7 +168,7 @@ class DetachedUpdateBoundaryTest(unittest.TestCase):
     def test_fetch_failure_rolls_back_and_releases_lock_for_a_later_retry(self):
         remote, repo = self.make_repo_with_update_full("#!/bin/sh\nexit 0\n")
         self.write_config(repo)
-        run_git("-C", repo, "remote", "set-url", "origin", str(self.root / "no-such-remote.git"))
+        self.run_git("-C", repo, "remote", "set-url", "origin", str(self.root / "no-such-remote.git"))
 
         result, log = self.run_script(current_pid="0", app_path=self.app_path)
 
@@ -155,7 +177,7 @@ class DetachedUpdateBoundaryTest(unittest.TestCase):
         self.assertFalse(self.lock_dir.exists(), "失败后必须释放锁，否则下次永远触发不了更新")
 
         # 修好远端后重试：锁必须能被重新拿到，且这次要走完整条更新流程。
-        run_git("-C", repo, "remote", "set-url", "origin", str(remote))
+        self.run_git("-C", repo, "remote", "set-url", "origin", str(remote))
         retry_result, retry_log = self.run_script(current_pid="0", app_path=self.app_path)
 
         self.assertEqual(retry_result.returncode, 0, retry_log)
