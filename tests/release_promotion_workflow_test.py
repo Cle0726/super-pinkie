@@ -33,6 +33,8 @@ class ReleasePromotionWorkflowTests(unittest.TestCase):
         self.assertIn('"$GITHUB_REF_TYPE" != "tag"', RELEASE)
         self.assertIn('"$GITHUB_REF_NAME" != "v$version"', RELEASE)
         self.assertIn("parse_tag_annotation", RELEASE)
+        self.assertIn("resolve_annotated_tag", RELEASE)
+        self.assertNotIn("git cat-file -t", RELEASE)
         self.assertIn("refs/tags/v$previous^{commit}", RELEASE)
 
 
