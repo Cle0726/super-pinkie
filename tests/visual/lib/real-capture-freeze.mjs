@@ -28,15 +28,28 @@ export async function releaseStuckFonts(maxWaitMs = 20000) {
   // @font-face rule, then stop the browsing context's remaining loads.
   // Faces that finished inside the wait are left alone, so a settled capture
   // does not change.
-  const families = new Set(stuck.map((face) => face.family));
+  // A family can include loaded weights, styles or language subsets. FontFace
+  // exposes no src: if the descriptors also match a settled face, keep both
+  // rules and let window.stop() end the pending request instead of guessing.
+  const key = (family, weight, style, stretch, range) => JSON.stringify([
+    family.trim().replace(/^(['"])(.*)\1$/, '$2'),
+    weight || 'normal', style || 'normal', stretch || 'normal', range || 'U+0-10FFFF',
+  ]);
+  const faceKey = (face) => key(face.family, face.weight, face.style, face.stretch, face.unicodeRange);
+  const pending = new Set(stuck.map(faceKey));
+  for (const face of fonts) {
+    if (face.status !== 'loading') pending.delete(faceKey(face));
+  }
   for (const sheet of [...(document.styleSheets || [])]) {
     let rules;
     try { rules = sheet.cssRules; } catch { continue; }
     for (let i = rules.length - 1; i >= 0; i -= 1) {
       const rule = rules[i];
       if (rule.type !== CSSRule.FONT_FACE_RULE) continue;
-      const name = rule.style.getPropertyValue('font-family').replace(/["']/g, '').trim();
-      if (!families.has(name)) continue;
+      const get = (name) => rule.style.getPropertyValue(name);
+      const ruleKey = key(get('font-family'), get('font-weight'), get('font-style'),
+        get('font-stretch'), get('unicode-range'));
+      if (!pending.has(ruleKey)) continue;
       try { sheet.deleteRule(i); } catch { /* read-only sheet */ }
     }
   }

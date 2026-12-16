@@ -22,6 +22,39 @@ const loadScripts = (tab) => Promise.all(['laolao-metre-board.js', 'laolao-metre
 // 骨架和整页文案里旧版式示例留下的痕迹：示例标签、「待接入」说明、SAMPLE 专用类名。
 const sampleTraces = () => document.body.innerHTML.match(/示例\s*·\s*待接入|版式示例|pk-metre-board__sample/g) || [];
 
+// 清单独立于骨架的 slots，防止漏掉整张卡时测试也跟着少验一项。
+// 这里只加载总谱脚本，不加载单独负责「全部会话」的脚本，所以 all 始终是骨架占位。
+const cardSlots = ['plan', 'sessions', 'pending', 'timeline', 'changes', 'runtime', 'memory', 'raw', 'all'];
+async function assertStaticCards(tab, phase) {
+  const cards = await tab.evaluate(() => Array.from(document.querySelectorAll('#pk-metre-board .pk-metre-board__card'), (card) => ({
+    id: card.id,
+    slot: card.dataset.metreSlot,
+    state: card.dataset.metreState,
+    bodies: Array.from(card.querySelectorAll(':scope > .pk-metre-board__body'), (body) => body.textContent.trim()),
+  })));
+  assert.deepEqual(cards.map((card) => card.slot).sort(), [...cardSlots].sort(), '九张卡各出现一次');
+  for (const {id, slot, state, bodies} of cards) {
+    const placeholder = phase === 'skeleton' || slot === 'all';
+    const text = phase === 'empty' && slot !== 'all'
+      ? (slot === 'memory' ? '先打开 Metre 会话' : '先在首页发一句话')
+      : '正在读取…';
+    assert.equal(id, `pk-metre-board-${slot}`, `${phase} / ${slot}：卡片 ID 与槽位不符`);
+    assert.equal(state, placeholder ? 'placeholder' : 'live', `${phase} / ${slot}：卡片来源不对`);
+    assert.deepEqual(bodies, [text], `${phase} / ${slot}：应只有一份正文，且只显示「${text}」`);
+  }
+}
+
+test(`只加载总谱骨架时：九张卡都只显示「正在读取」（${engine}）`, {timeout: 30_000}, async () => {
+  const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+  try {
+    const tab = await newTab(browser);
+    await tab.addScriptTag({path: file('laolao-metre-board.js')});
+    await tab.evaluate(() => window.__pinkieMetreBoard.open());
+    assert.deepEqual(await tab.evaluate(sampleTraces), [], '骨架不该再有版式示例的痕迹');
+    await assertStaticCards(tab, 'skeleton');
+  } finally { await browser.close(); }
+});
+
 test(`没有会话时：显示真的空状态，不是版式示例（${engine}）`, {timeout: 30_000}, async () => {
   const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
   try {
@@ -33,8 +66,7 @@ test(`没有会话时：显示真的空状态，不是版式示例（${engine}�
     await tab.evaluate(() => window.__pinkieMetreBoard.open());
     await tab.waitForFunction(() => document.querySelector('[data-metre-stat="state"]')?.textContent === '还没起拍');
     assert.deepEqual(await tab.evaluate(sampleTraces), [], '页面上不该再有版式示例的痕迹');
-    const planText = await tab.evaluate(() => document.getElementById('pk-metre-board-plan')?.textContent || '');
-    assert.match(planText, /先在首页发一句话/, '空状态要说清楚，不是示例数据');
+    await assertStaticCards(tab, 'empty');
   } finally { await browser.close(); }
 });
 
@@ -55,8 +87,7 @@ test(`数据还没读到时：显示「正在读取」，不是版式示例（${
     await tab.evaluate(() => window.__pinkieMetreBoard.open());
     await tab.waitForFunction(() => document.querySelector('[data-metre-stat="state"]')?.textContent === '正在读取');
     assert.deepEqual(await tab.evaluate(sampleTraces), [], '页面上不该再有版式示例的痕迹');
-    const planText = await tab.evaluate(() => document.getElementById('pk-metre-board-plan')?.textContent || '');
-    assert.match(planText, /正在读取/, '数据没到时每一块都要说「正在读取」');
+    await assertStaticCards(tab, 'loading');
   } finally { await browser.close(); }
 });
 
