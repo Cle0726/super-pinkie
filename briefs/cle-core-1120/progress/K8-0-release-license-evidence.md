@@ -1,5 +1,7 @@
 # K8-0：T3 Code 官方发布包许可清单核验
 
+本页本机绝对路径以占位符表示；证据文件名、原始记录的哈希与当时的验收结论不变。
+
 ## 接力卡（最后更新：2026-12-13 15:59 PST，Codex-Win-t3a7 @ Windows）
 
 - 状态：进行中（所选资产的静态核验已记录，CI / C4 待处理）；只认领官方发布包许可信息的静态核验，不代表 K8-0 整体通过。
@@ -8,9 +10,9 @@
 - 正在做：两版 release 元数据、原始 `SHA256SUMS` 和 4 个 Win/Linux x64 CLI 包已下载并校验；两版 Windows ZIP 与 Linux tar.gz 的清单均已与附录 A 展开的 156 项对照，并只读核对选定许可文件。隔离配置失误详见下方，不能将通用 C4 判为通过。
 - 下一步：静态结果和脚本快照已保存，等待 CI / 协调者处理 C4 证据限制；不得把本单改为自查通过或合并。其他平台、其他许可及三家真实运行仍未覆盖。
 - 没推送的东西：无（以本提交为准）。
-- 环境：工作区 `C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\super-pinkie`；计划使用同一任务目录下的独立临时目录 `C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\pinkie-k8-0-exec-t3a7`；不用测试端口；当前无本批后台进程。工作区附件工具当前不可用。
+- 环境：工作区 `＜任务工作区＞`；计划使用同一任务目录下的独立临时目录 `＜任务隔离根＞`；不用测试端口；当前无本批后台进程。工作区附件工具当前不可用。
 - 正在跑的长操作：无。下载与校验脚本 15:36:56 PST 退出 0；日志 `pinkie-k8-0-exec-t3a7\cli-checks.log`。`run-isolated-linux-stream.ps1` / `inspect-linux-stream.py` 在 15:55:40–15:55:43 PST 流式扫描 v0.1.11、15:56:43–15:56:46 PST 扫描 v0.1.13，均退出 0；结果与日志保存在任务目录。
-- 踩过的坑：`gh pr view --json files` 对 #865 只返回 100 条，不能当作全量；已用 REST 分页核到 178 条。`C:\tmp` 创建隔离目录被拒绝，未创建文件；改用本任务目录。推送 `4e0067faa` 首次得到 `Empty reply from server`，查询远端确认未收到，再看 PR 留言后重试成功。**隔离配置失误**：首次只读 ZIP 目录时使用了与只读 `$HOME` 大小写不敏感冲突的 `$home`，赋值失败但命令继续，`New-Item -ItemType Directory -Force` 的参数因此包括已存在的用户主目录，子进程 HOME/USERPROFILE/APPDATA/LOCALAPPDATA 也指向该主目录而非预期目录。执行的是 `python -I -B` 只读列举已校验 ZIP 目录；没有启动 T3、没有有意读写 `.openclaw` / 已安装 App 或访问 18789。没有事前主目录元数据快照，不能证明没有任何元数据变化。后续使用 `$isolatedHome` 和 `$ErrorActionPreference = 'Stop'`，不重用该错误写法。
+- 踩过的坑：`gh pr view --json files` 对 #865 只返回 100 条，不能当作全量；已用 REST 分页核到 178 条。`＜最初尝试的临时根＞` 创建隔离目录被拒绝，未创建文件；改用本任务目录。推送 `4e0067faa` 首次得到 `Empty reply from server`，查询远端确认未收到，再看 PR 留言后重试成功。**隔离配置失误**：首次只读 ZIP 目录时使用了与只读 `$HOME` 大小写不敏感冲突的 `$home`，赋值失败但命令继续，`New-Item -ItemType Directory -Force` 的参数因此包括已存在的用户主目录，子进程 HOME/USERPROFILE/APPDATA/LOCALAPPDATA 也指向该主目录而非预期目录。执行的是 `python -I -B` 只读列举已校验 ZIP 目录；没有启动 T3、没有有意读写 `.openclaw` / 已安装 App 或访问 18789。没有事前主目录元数据快照，不能证明没有任何元数据变化。后续使用 `$isolatedHome` 和 `$ErrorActionPreference = 'Stop'`，不重用该错误写法。
 - 待用户决定：无。本批不执行或安装第三方程序、不登录账户、不访问正式数据和网关、不发布，不替法律审查作裁定。
 
 ## 范围与未完成项
@@ -97,10 +99,10 @@ v0.1.13 同法校验归档 SHA 并顺序遍历 3,951 条：
 首次列 ZIP 目录的命令如下。PowerShell 变量名不区分大小写，`$home` 就是只读的 `$HOME`；该赋值报错后因为当时没有设置错误即停，后续命令仍执行。工具返回总退出码 **0**，不代表隔离配置成功。
 
 ```powershell
-$root='C:\Users\34786\.codex\worktrees\k8-0-t3-release-license\pinkie-k8-0-exec-t3a7'; $tmp=Join-Path $root 'tmp'; $home=Join-Path $root 'home'; New-Item -ItemType Directory -Path $tmp,$home -Force | Out-Null; $env:TEMP=$tmp; $env:TMP=$tmp; $env:TMPDIR=$tmp; $env:HOME=$home; $env:USERPROFILE=$home; $env:APPDATA=$home; $env:LOCALAPPDATA=$home; $env:PYTHONDONTWRITEBYTECODE='1'; $zip=Join-Path $root '0.1.11\t3-0.1.11-win32-x64.zip'; python -I -B -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); files=z.infolist(); targets=[f for f in files if any(k in f.filename.lower() for k in ('license','licence','notice'))]; print('entries=',len(files),'license_or_notice_names=',len(targets)); [print(f.filename, 'bytes=', f.file_size) for f in targets[:100]]; print('exact_manifest=',[f.filename for f in files if f.filename.lower().endswith('third-party-licenses.json')])" $zip; if($LASTEXITCODE -ne 0){throw 'ZIP listing failed'}
+$root='＜任务隔离根＞'; $tmp=Join-Path $root 'tmp'; $home=Join-Path $root 'home'; New-Item -ItemType Directory -Path $tmp,$home -Force | Out-Null; $env:TEMP=$tmp; $env:TMP=$tmp; $env:TMPDIR=$tmp; $env:HOME=$home; $env:USERPROFILE=$home; $env:APPDATA=$home; $env:LOCALAPPDATA=$home; $env:PYTHONDONTWRITEBYTECODE='1'; $zip=Join-Path $root '0.1.11\t3-0.1.11-win32-x64.zip'; python -I -B -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1]); files=z.infolist(); targets=[f for f in files if any(k in f.filename.lower() for k in ('license','licence','notice'))]; print('entries=',len(files),'license_or_notice_names=',len(targets)); [print(f.filename, 'bytes=', f.file_size) for f in targets[:100]]; print('exact_manifest=',[f.filename for f in files if f.filename.lower().endswith('third-party-licenses.json')])" $zip; if($LASTEXITCODE -ne 0){throw 'ZIP listing failed'}
 ```
 
-- 实际 `$HOME` 为已存在的 `C:\Users\34786`；`New-Item -ItemType Directory -Force` 的第二个参数指向该目录，未记录此前元数据，不能断言该目录元数据没有变化。任务临时根下的 `tmp` 已存在，而预期 `home` 未创建。上述 Python 代码只列指定 ZIP 中央目录，使用 `-I -B`，不运行 T3；没有有意读取或写入正式配置、App、`.openclaw` 或 18789，但不能据此证明系统或依赖没有间接影响。
+- 实际 `$HOME` 为已存在的 `＜原有用户主目录＞`；`New-Item -ItemType Directory -Force` 的第二个参数指向该目录，未记录此前元数据，不能断言该目录元数据没有变化。任务临时根下的 `tmp` 已存在，而预期 `home` 未创建。上述 Python 代码只列指定 ZIP 中央目录，使用 `-I -B`，不运行 T3；没有有意读取或写入正式配置、App、`.openclaw` 或 18789，但不能据此证明系统或依赖没有间接影响。
 - 工具输出的文字转录和原命令保存在临时目录 `zip-list-attempt-incident.txt`，SHA-256 `2f47f6b5e6184769e56c03bf640eb52a5110d94d22bd0cc72af42c6c79018903`；这是工具返回文本的副本，**不是**预先重定向获得的进程原始字节流。
 - 协调者只读核对时，正式配置和 App 顶层时间戳与先前记录一致，18789 无监听；这些观察仍不足以证明全部间接影响，C4 不记通过。不得因本批只做文档就忽略该事件。
 
