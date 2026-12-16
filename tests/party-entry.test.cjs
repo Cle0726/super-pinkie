@@ -7,6 +7,8 @@ function fixture(){
   class Element{
     constructor(tag){this.tag=tag;this.children=[];this.parentElement=null;this.attributes={};}
     append(...nodes){for(const node of nodes){node.remove();node.parentElement=this;this.children.push(node);}}
+    insertBefore(node,ref){if(!ref)return this.append(node);node.remove();node.parentElement=this;this.children.splice(this.children.indexOf(ref),0,node);}
+    querySelector(selector){return this.children.find(n=>selector.split(',').some(s=>s.trim()===`#${n.id}`))||null;}
     remove(){if(this.parentElement)this.parentElement.children=this.parentElement.children.filter(n=>n!==this);this.parentElement=null;}
     setAttribute(k,v){this.attributes[k]=v;}
   }

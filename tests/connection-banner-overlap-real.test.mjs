@@ -104,15 +104,17 @@ test('B9 real page: on chat, the disconnected banner pill no longer covers the t
         assert.ok(got.alpha >= 0.99, `${tag}: 胶囊底半透明 ${got.bg}`);
       }
 
+      // 原生 cle-core 搬过去的 skin-theme.css 里有同选择器的副本（cle-core#653 起运行时加载），旧注入和原生两份都删，
+      // 否则删了旧的、原生那份还在，反例量不出来。两条选择器都至少找到一份才算删对了。
       const removed = await page.evaluate((frags) => {
-        let n = 0;
+        const hit = [];
         for (const sh of document.styleSheets) {
           let rules; try { rules = sh.cssRules; } catch { continue; }
-          for (let i = rules.length - 1; i >= 0; i--) if (frags.includes(rules[i].selectorText)) { sh.deleteRule(i); n++; }
+          for (let i = rules.length - 1; i >= 0; i--) if (frags.includes(rules[i].selectorText)) { hit.push(rules[i].selectorText); sh.deleteRule(i); }
         }
-        return n;
+        return hit;
       }, RULES);
-      assert.equal(removed, 2, `${theme} 反例：页面上没找到那两条新规则（找到 ${removed} 条）`);
+      assert.deepEqual([...new Set(removed)].sort(), [...RULES].sort(), `${theme} 反例：页面上没找到那两条新规则（找到 ${removed.length} 条：${JSON.stringify(removed)}）`);
       for (const width of [820, 1440]) {
         const tag = `${width}-${theme}`;
         await page.setViewportSize({width, height: 900});
