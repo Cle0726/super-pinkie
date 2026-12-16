@@ -102,10 +102,13 @@ test('real-page visual baseline inventory covers all 12 scenes x 2 themes (24 PN
     const dir = path.join(REAL_BASELINE_ROOT, platform);
     for (const name of expected) {
       const p = path.join(dir, `${name}.png`);
-      if (!fs.existsSync(p) || fs.statSync(p).size === 0) {
+      const entry = fs.lstatSync(p, {throwIfNoEntry: false});
+      if (!entry || entry.size === 0) {
         missing.push(`${platform}/${name}`);
         continue;
       }
+      // A symlink can become plain link text on a checkout with core.symlinks=false.
+      assert.ok(entry.isFile(), `${platform}/${name}.png must be a regular file`);
       // The render test below only compares the current platform's screenshots.
       const {width, height} = decodePng(fs.readFileSync(p));
       assert.equal(width, VIEWPORT.width, `${platform}/${name}.png width mismatch`);
