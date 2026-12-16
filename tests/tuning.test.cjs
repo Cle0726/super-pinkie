@@ -183,3 +183,31 @@ test('the page is easy to find and owns no second motion switch', () => {
   const {T} = loadTuning();
   assert.deepEqual(keys, Object.keys(T.DEFAULTS).sort());
 });
+
+test('K6 native ownership: the page bows out before touching the DOM, window or timers', () => {
+  const vm = require('node:vm');
+  const source = read('ui/injections/laolao-power-settings.js');
+  assert.match(source, /\(\(\)\s*=>\s*\{\s*["']use strict["'];\s*(?:\/\/[^\n]*\n\s*)*if \(window\.__pinkiePowerNative\) return;/,
+    'the native guard is the first statement after "use strict"');
+  const touched = [];
+  const spy = (label, target, allowed = new Set()) => new Proxy(target, {
+    get(t, key, r) { if (!allowed.has(key)) touched.push(`${label} get ${String(key)}`); return Reflect.get(t, key, r); },
+    set(t, key, value, r) { touched.push(`${label} set ${String(key)}`); return Reflect.set(t, key, value, r); },
+    has(t, key) { if (!allowed.has(key)) touched.push(`${label} has ${String(key)}`); return Reflect.has(t, key); },
+    defineProperty(t, key, desc) { touched.push(`${label} define ${String(key)}`); return Reflect.defineProperty(t, key, desc); },
+    deleteProperty(t, key) { touched.push(`${label} delete ${String(key)}`); return Reflect.deleteProperty(t, key); },
+    ownKeys(t) { touched.push(`${label} ownKeys`); return Reflect.ownKeys(t); },
+    getOwnPropertyDescriptor(t, key) { if (!allowed.has(key)) touched.push(`${label} descriptor ${String(key)}`); return Reflect.getOwnPropertyDescriptor(t, key); },
+  });
+  const timers = [];
+  const trap = (name) => (...args) => { timers.push(name); return 0; };
+  vm.runInNewContext(source, {
+    window: spy('window', {__pinkiePowerNative: true}, new Set(['__pinkiePowerNative'])),
+    document: spy('document', {}),
+    setInterval: trap('setInterval'),
+    setTimeout: trap('setTimeout'),
+    requestAnimationFrame: trap('requestAnimationFrame'),
+  });
+  assert.deepEqual(touched, [], 'no document/window access beyond the guard');
+  assert.deepEqual(timers, [], 'no timers started');
+});
