@@ -3,19 +3,15 @@
   if (window.__pinkieLearningInline) return;
   const SLOT = '[data-pinkie-learning-slot]';
   // plot-formula:start — 1x² → x², + -1x → − x, zero terms dropped (cle-core#568).
-  const plotTerms = terms => terms.reduce((out, [coef, unit]) => {
-    const mag = Number(Math.abs(coef).toPrecision(4)).toString();
+  const pretty = value => Number(value.toPrecision(4)).toString();
+  const plotTerms = terms => terms.reduce((out, [coef, unit = '', gap = '']) => {
+    const mag = pretty(Math.abs(coef));
     if (mag === '0') return out;
-    const body = unit && mag === '1' ? unit : mag + unit;
-    return out ? `${out} ${coef < 0 ? '−' : '+'} ${body}` : (coef < 0 ? '−' : '') + body;
+    const term = unit && mag === '1' ? unit : mag + gap + unit;
+    return out ? `${out} ${coef < 0 ? '−' : '+'} ${term}` : `${coef < 0 ? '−' : ''}${term}`;
   }, '') || '0';
-  const plotFormula = (family, {a = 1, b = 0, c = 0}) => {
-    if (family === 'linear') return `f(x) = ${plotTerms([[a, 'x'], [b, '']])}`;
-    if (family !== 'sine') return `f(x) = ${plotTerms([[a, 'x²'], [b, 'x'], [c, '']])}`;
-    const mag = Number(Math.abs(a).toPrecision(4)).toString();
-    if (mag === '0') return 'f(x) = 0';
-    return `f(x) = ${a < 0 ? '−' : ''}${mag === '1' ? '' : mag + ' '}sin(${plotTerms([[b, 'x'], [c, '']])})`;
-  };
+  const plotFormula = (family, {a = 1, b = 0, c = 0}) => `f(x) = ${plotTerms(family === 'linear' ? [[a, 'x'], [b]]
+    : family === 'sine' ? [[a, `sin(${plotTerms([[b, 'x'], [c]])})`, ' ']] : [[a, 'x²'], [b, 'x'], [c]])}`;
   // plot-formula:end
   const practiceKinds=['c_program','memory_lab','circuit_lab','network_lab','math_check','english_reading','english_writing','mock_exam','review_queue'];
   const deviceKinds=['device_lab','illustrated_guide'];
@@ -706,49 +702,41 @@
       }));
     }
     renderPlot() {
-      this.cleanupDrawing(); this.body.replaceChildren();
-      const formula = node('div', 'pinkie-il-formula'); formula.setAttribute('aria-live', 'off');
-      const plot = node('div', 'pinkie-il-plot');
-      const controls = node('div', 'pinkie-il-parameters');
-      this.body.append(formula, plot, controls);
-      const inputNodes = new Map();
+      this.cleanupDrawing();
+      const [formula, plot, controls] = ['formula', 'plot', 'parameters'].map(part => node('div', `pinkie-il-${part}`));
+      formula.setAttribute('aria-live', 'off');
+      this.body.replaceChildren(formula, plot, controls);
       const definition = this.data.visual.definition;
       // Keep one coordinate scale for the full slider range. Rescaling on each
       // input made a*x² look unchanged when only its opening changed.
-      const parameter = key => definition.parameters.find(p => p.key === key);
-      const extrema = (key, factor) => {
-        const p = parameter(key); const values = [p.min * factor, p.max * factor];
-        return [Math.min(...values), Math.max(...values)];
-      };
-      const envelopes = definition.family === 'sine'
-        ? [-Math.max(Math.abs(parameter('a').min), Math.abs(parameter('a').max)), Math.max(Math.abs(parameter('a').min), Math.abs(parameter('a').max))]
-        : Array.from({length: 241}, (_, i) => {
-          const x = definition.domain[0] + (definition.domain[1] - definition.domain[0]) * i / 240;
-          const terms = definition.family === 'linear' ? [extrema('a', x), extrema('b', 1)] : [extrema('a', x * x), extrema('b', x), extrema('c', 1)];
-          return [terms.reduce((sum, term) => sum + term[0], 0), terms.reduce((sum, term) => sum + term[1], 0)];
-        }).flat();
+      const parameterBounds = Object.fromEntries(definition.parameters.map(p => [p.key, [p.min, p.max]]));
+      const extrema = (key, factor) => parameterBounds[key].map(bound => bound * factor);
+      const envelopes = definition.family === 'sine' ? parameterBounds.a.flatMap(bound => [-bound, bound]) : Array.from({length: 241}, (_, i) => {
+        const x = definition.domain[0] + (definition.domain[1] - definition.domain[0]) * i / 240;
+        const terms = definition.family === 'linear' ? [extrema('a', x), extrema('b', 1)] : [extrema('a', x * x), extrema('b', x), extrema('c', 1)];
+        return terms.reduce(([lo, hi], pair) => [lo + Math.min(...pair), hi + Math.max(...pair)], [0, 0]);
+      }).flat();
       let ymin = Math.min(0, ...envelopes), ymax = Math.max(0, ...envelopes);
       const padding = Math.max(.5, (ymax - ymin) * .08); ymin -= padding; ymax += padding;
-      for (const p of this.data.visual.definition.parameters) {
+      const inputNodes = definition.parameters.map(p => {
         const label = node('label', 'pinkie-il-parameter'), caption = node('span'), value = node('output');
         const input = node('input'); input.type = 'range'; input.min = p.min; input.max = p.max; input.step = p.step;
         input.value = this.data.visual.state.values[p.key]; input.setAttribute('aria-label', p.label);
         caption.append(node('span', '', p.label), value); label.append(caption, input); controls.append(label);
-        inputNodes.set(p.key, {input, value});
         input.addEventListener('input', () => {
           const value = Number(input.value); this.data.visual.state.values[p.key] = value;
           this.enqueue('visual', {state: {values: {[p.key]: value}}});
           this.scheduleDraw();
         });
-      }
+        return {key: p.key, input, value};
+      });
       const clip = `il-plot-${uid()}`;
       this.draw = () => {
         if (!this.loaded || !this.visible || !this.expanded || this.disposed) return;
         const {definition, state} = this.data.visual, {a = 1, b = 0, c = 0} = state.values;
-        const pretty = value => Number(value.toPrecision(4)).toString();
         const compute = x => definition.family === 'linear' ? a * x + b : definition.family === 'sine' ? a * Math.sin(b * x + c) : a * x * x + b * x + c;
         formula.textContent = plotFormula(definition.family, {a, b, c});
-        for (const [key, elements] of inputNodes) { elements.input.value = state.values[key]; elements.value.textContent = pretty(state.values[key]); }
+        for (const {key, input, value} of inputNodes) { input.value = state.values[key]; value.textContent = pretty(state.values[key]); }
         const width = Math.max(240, Math.floor(plot.clientWidth || 480)), height = 232;
         const left = 54, right = width - 16, top = 24, bottom = height - 34;
         const [xmin, xmax] = definition.domain;
@@ -778,14 +766,12 @@
         svg.append(svgNode('path', {d: points.map(([x, y], index) => `${index ? 'L' : 'M'}${sx(x).toFixed(2)},${sy(y).toFixed(2)}`).join(' '), 'clip-path': `url(#${clip})`, class: 'pinkie-il-curve'}));
         plot.replaceChildren(svg);
       };
-      if (typeof ResizeObserver === 'function') {
-        this.resize = new ResizeObserver(() => this.scheduleDraw()); this.resize.observe(plot);
-      }
+      this.resize = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.scheduleDraw()) : null;
+      this.resize?.observe(plot);
       this.draw();
     }
     scheduleDraw() {
-      if (this.frame || !this.draw) return;
-      this.frame = requestAnimationFrame(() => { this.frame = 0; this.draw?.(); });
+      if (!this.frame && this.draw) this.frame = requestAnimationFrame(() => { this.frame = 0; this.draw?.(); });
     }
     renderFlow() {
       this.cleanupDrawing(); this.body.replaceChildren();

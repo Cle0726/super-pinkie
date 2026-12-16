@@ -17,6 +17,10 @@ test('function_plot formula is simplified like the native card (cle-core#568)', 
   assert.equal(plotFormula('linear', {a: 1, b: -3}), 'f(x) = x − 3');
   assert.equal(plotFormula('sine', {a: 1, b: 2, c: -1}), 'f(x) = sin(2x − 1)');
   assert.equal(plotFormula('sine', {a: -2.5, b: 1, c: 0}), 'f(x) = −2.5 sin(x)');
+  assert.equal(plotFormula('sine', {a: -0, b: 2, c: 3}), 'f(x) = 0');
+  assert.equal(plotFormula('sine', {a: 0.99999, b: -1, c: 2}), 'f(x) = sin(−x + 2)');
+  assert.equal(plotFormula('sine', {a: 2, b: 0, c: -1}), 'f(x) = 2 sin(−1)');
+  assert.equal(plotFormula('linear', {a: 0, b: -1}), 'f(x) = −1');
   assert.equal(plotFormula('quadratic', {a: 0.99999, b: 1 / 3, c: 0}), 'f(x) = x² + 0.3333x');
 });
 
