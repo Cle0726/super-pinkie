@@ -8,7 +8,7 @@
    idle (tldraw telestrator). Visual language: restrained — hairline strokes
    that are white-hot at the point and cool into the theme color as they age.
    Left-click the footer icon to toggle, right-click it for settings. */
-(() => {
+(() => { if (window.__pinkieLaserNative) return; // cle-core 原生 laser-pointer-boot.ts 已接管：整份不跑，免得两块画布、两套监听。
   const REDUCED = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
 
   const style = document.createElement('style');
@@ -836,7 +836,7 @@
       openSettings(btn);
     });
     const anchor = rail.querySelector('#laolao-browser-workspace-entry, #pinkie-party-entry');
-    rail.insertBefore(btn, anchor || null);
+    if (window.Pinkie?.domWatch?.placeInRail) window.Pinkie.domWatch.placeInRail(rail, btn); else rail.insertBefore(btn, anchor || null);
   };
   // Metre 里没有激光笔，不轮询（批 6）。
   if (window.__pinkieQuiet) { window.__pinkieQuiet.interval('laser-rail', mountRail, 1500); window.__pinkieQuiet.interval('laser', mount, 1500); }

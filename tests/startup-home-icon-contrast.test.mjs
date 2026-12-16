@@ -45,26 +45,78 @@ test('in a browser: the start page chat glyph shows on its square at 3:1, every 
       await tab.goto('http://127.0.0.1:30119/chat', {waitUntil: 'domcontentloaded'});
       for (const night of [false, true]) {
         for (const mode of MODES) {
-          const got = await tab.evaluate(({mode, night, backdrops}) => {
+          const measure = () => tab.evaluate(({mode, night, backdrops}) => {
             const html = document.documentElement;
             html.setAttribute('data-laolao-mode', mode);
             if (night) html.setAttribute('data-pinkie-night', '1'); else html.removeAttribute('data-pinkie-night');
-            // Composite each computed colour over what is under it on a 1x1 canvas, so the browser itself turns whatever
-            // color-mix() serialises to into opaque sRGB 0–255.
-            const ctx = Object.assign(document.createElement('canvas'), {width: 1, height: 1}).getContext('2d', {willReadFrequently: true});
-            const paint = (...layers) => {
-              ctx.clearRect(0, 0, 1, 1);
-              for (const c of layers) { ctx.fillStyle = '#000'; ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); }
+            const icon = document.querySelector('.laolao-startup-home__recent .laolao-startup-home__icon');
+            const svg = icon.querySelector('svg'), path = svg.querySelector('path'), style = getComputedStyle(path);
+            // The path can override inherited stroke, stroke-width and stroke-opacity. Only opacity stacks.
+            const hasArea = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+            const opacity = value => value.endsWith('%') ? parseFloat(value) / 100 : Number(value);
+            const opacityTo = (el, stop = null) => {
+              let alpha = 1;
+              for (; el !== stop; el = el.parentElement) alpha *= opacity(getComputedStyle(el).opacity);
+              return alpha;
+            };
+            const visible = style.visibility === 'visible' && style.stroke !== 'none' && parseFloat(style.strokeWidth) > 0
+              && hasArea(svg) && hasArea(path);
+            const stroke = style.stroke, strokeAlpha = visible ? opacity(style.strokeOpacity) * opacityTo(path, icon) : 0;
+            const box = getComputedStyle(icon), square = box.visibility === 'visible' && hasArea(icon) ? box.backgroundColor : 'transparent';
+            const groupAlpha = opacityTo(icon);
+
+            // Compose the glyph over the square first. Fading the row fades both together over the page.
+            const pixel = () => Object.assign(document.createElement('canvas'), {width: 1, height: 1}).getContext('2d', {willReadFrequently: true});
+            const group = pixel(), ctx = pixel();
+            const paint = (backdrop, withStroke) => {
+              group.clearRect(0, 0, 1, 1);
+              group.globalAlpha = 1;
+              group.fillStyle = square;
+              group.fillRect(0, 0, 1, 1);
+              if (withStroke) {
+                group.globalAlpha = strokeAlpha;
+                group.fillStyle = 'transparent'; // SVG 'none' is not a canvas colour; don't let it reuse a previous paint.
+                group.fillStyle = stroke;
+                group.fillRect(0, 0, 1, 1);
+              }
+              ctx.globalAlpha = 1;
+              ctx.fillStyle = backdrop;
+              ctx.fillRect(0, 0, 1, 1);
+              ctx.globalAlpha = groupAlpha;
+              ctx.drawImage(group.canvas, 0, 0);
               return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
             };
-            const icon = document.querySelector('.laolao-startup-home__recent .laolao-startup-home__icon'), svg = icon.querySelector('svg');
-            const square = getComputedStyle(icon).backgroundColor, stroke = getComputedStyle(svg).stroke;
-            return backdrops.map(backdrop => ({backdrop, bg: paint(backdrop, square), fg: paint(backdrop, square, stroke), raw: `${square} | ${stroke}`}));
+            const raw = `${square} | ${stroke} (stroke alpha ${strokeAlpha}, group alpha ${groupAlpha})`;
+            return backdrops.map(backdrop => ({backdrop, bg: paint(backdrop, false), fg: paint(backdrop, true), raw}));
           }, {mode, night, backdrops: BACKDROPS[night ? 'night' : 'day']});
-          for (const one of got) {
+          for (const one of await measure()) {
             const k = ratio(one.fg, one.bg), at = `${mode} ${night ? 'night' : 'day'} over ${one.backdrop}`;
             if (old) { if (k < 3) failedOnMain.push(`${at} ${k}`); }
             else assert.ok(k >= 3, `${at}: the chat glyph shows on its square (${k}:1, got ${one.fg} on ${one.bg}; computed: ${one.raw})`);
+          }
+          if (!old && !night && mode === 'chat') {
+            // Check the sampler itself on the synthetic fixture. Remove each override before the next case.
+            const icon = 'html .laolao-startup-home__recent .laolao-startup-home__icon';
+            for (const [rule, pass] of [
+              [`${icon} path { stroke: none }`, false],
+              [`${icon} path { stroke-width: 0 }`, false],
+              [`${icon} path { stroke-opacity: 0 }`, false],
+              [`${icon} path { visibility: hidden }`, false],
+              [`${icon} path { stroke-opacity: .2 }`, false],
+              [`${icon} svg { stroke-opacity: .2 }`, false],
+              [`${icon} path { opacity: .2 }`, false],
+              [`${icon} svg { opacity: .2 }`, false],
+              [`${icon} { opacity: .2 }`, false],
+              [`${icon} svg { stroke: transparent; stroke-opacity: 0 } ${icon} path { stroke: currentColor; stroke-opacity: .8 }`, true],
+            ]) {
+              const tag = await tab.addStyleTag({content: `${icon} { background: white; color: black } ${rule}`});
+              try {
+                for (const one of await measure()) {
+                  const k = ratio(one.fg, one.bg);
+                  assert.equal(k >= 3, pass, `synthetic ${rule} over ${one.backdrop}: ${k}:1 (${one.raw})`);
+                }
+              } finally { await tag.evaluate(el => el.remove()); }
+            }
           }
         }
       }

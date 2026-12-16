@@ -21,6 +21,82 @@ function sanitizeFilePart(text) {
     .slice(0, 90) || 'webkit-page';
 }
 
+// Pure, dependency-free helpers: unit-testable in Node; the page.evaluate calls
+// below mirror this logic inline so no browser-side eval/new Function is needed.
+// Deep-walk document and every nested open shadowRoot so animations inside Web
+// Components are covered too.
+export function freezeAnimationsInRoot(root) {
+  const frozen = [];
+  if (!root) return frozen;
+  const seen = new Set();
+  const animSeen = new Set();
+  const scopes = [root];
+  while (scopes.length) {
+    const scope = scopes.shift();
+    if (!scope || seen.has(scope)) continue;
+    seen.add(scope);
+    if (typeof scope.getAnimations === 'function') {
+      let animations;
+      try {
+        animations = scope.getAnimations();
+      } catch {
+        animations = [];
+      }
+      for (const anim of animations || []) {
+        if (!anim || animSeen.has(anim)) continue;
+        if (anim.playState !== 'running' && anim.playState !== 'pending') continue;
+        animSeen.add(anim);
+        const timing = typeof anim.effect?.getComputedTiming === 'function' ? anim.effect.getComputedTiming() : null;
+        const isInfinite = timing?.iterations === Infinity;
+        if (isInfinite) {
+          const prevTime = anim.currentTime;
+          try {
+            anim.pause();
+            anim.currentTime = 0;
+            frozen.push({anim, prevTime, mode: 'paused'});
+          } catch {
+            // A failed pause must not leave a half-mutated animation unrecorded.
+          }
+        } else {
+          try {
+            anim.finish();
+            frozen.push({anim, mode: 'finished'});
+          } catch {
+            const prevTime = anim.currentTime;
+            try {
+              anim.pause();
+              anim.currentTime = 0;
+              frozen.push({anim, prevTime, mode: 'paused'});
+            } catch {
+              // Ignore animations that cannot be controlled on this engine.
+            }
+          }
+        }
+      }
+    }
+    if (scope.shadowRoot) scopes.push(scope.shadowRoot);
+    const hosts = typeof scope.querySelectorAll === 'function'
+      ? scope.querySelectorAll('*')
+      : Array.from(scope.children || []);
+    for (const host of hosts || []) {
+      if (host?.shadowRoot) scopes.push(host.shadowRoot);
+    }
+  }
+  return frozen;
+}
+
+export function restoreFrozenAnimations(records) {
+  for (const record of records || []) {
+    if (!record || record.mode !== 'paused') continue;
+    try {
+      if (typeof record.prevTime === 'number' && Number.isFinite(record.prevTime)) record.anim.currentTime = record.prevTime;
+      record.anim.play();
+    } catch {
+      // Page may be closing; restore is best-effort.
+    }
+  }
+}
+
 function cropPngBuffer(pngBuffer, clip, scroll = {x: 0, y: 0}) {
   const src = decodePng(pngBuffer);
   const x0 = Math.max(0, Math.min(src.width - 1, Math.floor(clip.x - scroll.x)));
@@ -46,6 +122,7 @@ export async function wkshotBuffer(page, {
   type = 'png',
   settleMs = 400,
   maxHeight = 8000,
+  animations = 'allow',
 } = {}) {
   const vp = page.viewportSize()
     || await page.evaluate(() => ({width: window.innerWidth || 1280, height: window.innerHeight || 800}));
@@ -76,13 +153,81 @@ export async function wkshotBuffer(page, {
   const resized = size.width !== vp.width || size.height !== vp.height;
   if (resized) await page.setViewportSize(size);
 
+  let frozeAnimations = false;
+  if (animations === 'disabled') {
+    await page.evaluate(async () => {
+      const frozen = [];
+      const key = Symbol.for('pinkie.wkshotFrozenAnims');
+      const root = document;
+      const seen = new Set();
+      const animSeen = new Set();
+      const scopes = [root];
+      while (scopes.length) {
+        const scope = scopes.shift();
+        if (!scope || seen.has(scope)) continue;
+        seen.add(scope);
+        if (typeof scope.getAnimations === 'function') {
+          let candidates;
+          try {
+            candidates = scope.getAnimations();
+          } catch {
+            candidates = [];
+          }
+          for (const anim of candidates || []) {
+            if (!anim || animSeen.has(anim)) continue;
+            if (anim.playState !== 'running' && anim.playState !== 'pending') continue;
+            animSeen.add(anim);
+            const timing = typeof anim.effect?.getComputedTiming === 'function' ? anim.effect.getComputedTiming() : null;
+            if (timing?.iterations === Infinity) {
+              const prevTime = anim.currentTime;
+              try {
+                anim.pause();
+                anim.currentTime = 0;
+                frozen.push({anim, prevTime, mode: 'paused'});
+              } catch {
+                // A failed pause must not leave a half-mutated animation unrecorded.
+              }
+            } else {
+              try {
+                anim.finish();
+                frozen.push({anim, mode: 'finished'});
+              } catch {
+                const prevTime = anim.currentTime;
+                try {
+                  anim.pause();
+                  anim.currentTime = 0;
+                  frozen.push({anim, prevTime, mode: 'paused'});
+                } catch {
+                  // Ignore animations that cannot be controlled on this engine.
+                }
+              }
+            }
+          }
+        }
+        if (scope.shadowRoot) scopes.push(scope.shadowRoot);
+        const hosts = typeof scope.querySelectorAll === 'function'
+          ? scope.querySelectorAll('*')
+          : Array.from(scope.children || []);
+        for (const host of hosts || []) {
+          if (host?.shadowRoot) scopes.push(host.shadowRoot);
+        }
+      }
+      globalThis[key] = globalThis[key] || [];
+      globalThis[key].push(frozen);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
+    frozeAnimations = true;
+  }
+
+  let screencastStarted = false;
   let last = null;
-  await page.screencast.start({
-    size,
-    quality: 100,
-    onFrame: (frame) => { last = frame; },
-  });
   try {
+    await page.screencast.start({
+      size,
+      quality: 100,
+      onFrame: (frame) => { last = frame; },
+    });
+    screencastStarted = true;
     await page.evaluate(() => {
       const s = document.createElement('div');
       s.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0.01;pointer-events:none';
@@ -98,7 +243,24 @@ export async function wkshotBuffer(page, {
     // 保留死等：settleMs 是调用方指定的「截图前稳定时间」（等动画 / 字体再出几帧），本身就是接口参数，没有可等的状态。
     await page.waitForTimeout(settleMs);
   } finally {
-    await page.screencast.stop().catch(() => {});
+    if (screencastStarted) await page.screencast.stop().catch(() => {});
+    if (frozeAnimations) {
+      await page.evaluate(() => {
+        const key = Symbol.for('pinkie.wkshotFrozenAnims');
+        const stack = globalThis[key];
+        const records = stack && stack.pop();
+        for (const record of records || []) {
+          if (!record || record.mode !== 'paused') continue;
+          try {
+            if (typeof record.prevTime === 'number' && Number.isFinite(record.prevTime)) record.anim.currentTime = record.prevTime;
+            record.anim.play();
+          } catch {
+            // Page may be closing; restore is best-effort.
+          }
+        }
+        if (stack && stack.length === 0) delete globalThis[key];
+      }).catch(() => {});
+    }
     if (resized) await page.setViewportSize(vp).catch(() => {});
   }
 

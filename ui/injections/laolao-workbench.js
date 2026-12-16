@@ -98,7 +98,7 @@
       };
     }
     const modelPaths = new Map(state.tabs.filter(t=>t.model).map(t=>[t.model.uri.toString(),t.path]));
-    snapshot.diagnostics = (window.monaco?.editor.getModelMarkers({}) || []).filter(m=>modelPaths.has(m.resource.toString()) && (m.severity === 8 || m.severity === 4))
+    snapshot.diagnostics = (modelPaths.size ? window.monaco?.editor.getModelMarkers({}) || [] : []).filter(m=>modelPaths.has(m.resource.toString()) && (m.severity === 8 || m.severity === 4))
       .sort((a,b)=>b.severity-a.severity).slice(0,30).map(m=>({path:modelPaths.get(m.resource.toString()),line:m.startLineNumber,column:m.startColumn,severity:m.severity === 8 ? 'error':'warning',message:m.message,source:m.source || ''}));
     snapshot.terminals = terminalContext.snapshot(key, state.root);
     return snapshot;
@@ -195,7 +195,7 @@
   // B30：标签挤出视野时，被挤出的一头淡出（is-clip-start / is-clip-end），右边露出「全部标签」键列出所有标签。
   const tabsMore = button('chevron-down', '全部标签', e => { const r = e.currentTarget.getBoundingClientRect(); showMenu(state.tabs.map(t => ({label: t.title || t.name, icon: t.path === state.active ? 'check' : undefined, run: () => activate(t.path)})), r.left, r.bottom + 4); }, 'pk-wb-icon pk-wb-tabs__more'); tabsMore.hidden = true;
   tabsBar.append(tabsList, tabsMore, tabsActions, benchTools);
-  function updateTabsOverflow() { const over = tabsList.scrollWidth - tabsList.clientWidth > 1, left = tabsList.scrollLeft; tabsList.classList.toggle('is-clip-start', over && left > 1); tabsList.classList.toggle('is-clip-end', over && left < tabsList.scrollWidth - tabsList.clientWidth - 1); tabsMore.hidden = !over; }
+  function updateTabsOverflow() { const native = globalThis.Pinkie?.workbench?.tabLifecycle?.updateTabsOverflow; if (typeof native === 'function') return native(tabsList, tabsMore); const over = tabsList.scrollWidth - tabsList.clientWidth > 1, left = tabsList.scrollLeft; tabsList.classList.toggle('is-clip-start', over && left > 1); tabsList.classList.toggle('is-clip-end', over && left < tabsList.scrollWidth - tabsList.clientWidth - 1); tabsMore.hidden = !over; }
   tabsList.addEventListener('scroll', updateTabsOverflow, {passive: true}); new ResizeObserver(updateTabsOverflow).observe(tabsList);
   const crumbs = el('div', 'pk-wb-crumbs');
   const notice = el('div', 'pk-wb-notice'); notice.hidden = true;
@@ -444,16 +444,16 @@
     contextSoon();
   }
   function persistTabs() {
+    const native = globalThis.Pinkie?.workbench?.tabLifecycle?.persistTabs; if (typeof native === 'function') return native(store, state);
     if (!state.root) return;
     store.set('tabs.' + state.root, {tabs: state.tabs.filter(t => t.kind !== 'diff' && t.kind !== 'page').map(t => t.path).slice(0, 30), active: state.active.startsWith('page:') ? '' : state.active});
     store.set('expanded.' + state.root, [...state.expanded].slice(0, 300));
   }
   function restoreTabs() {
-    const saved = store.get('tabs.' + state.root, null);
-    if (!saved?.tabs?.length) return;
+    const native = globalThis.Pinkie?.workbench?.tabLifecycle?.restoreTabs; if (typeof native === 'function') return native(store, state, activate);
+    const saved = store.get('tabs.' + state.root, null); if (!saved?.tabs?.length) return;
     for (const path of saved.tabs) state.tabs.push({path, name: basename(path), kind: 'pending', pinned: true});
-    const active = saved.tabs.includes(saved.active) ? saved.active : saved.tabs[0];
-    void activate(active);
+    void activate(saved.tabs.includes(saved.active) ? saved.active : saved.tabs[0]);
   }
 
   /* ───────── 资源管理器 ───────── */
@@ -945,18 +945,18 @@
       : {name: basename(dirname(file)) || '/', root: dirname(file), relative: basename(file)};
   }
   async function openFile(path, options = {}) {
-    if (!path) return;
-    let tab = findTab(path);
+    const native = globalThis.Pinkie?.workbench?.tabLifecycle?.openFile; if (typeof native === 'function') return native({state, activate, disposeTab}, path, options);
+    if (!path) return; let tab = findTab(path);
     if (!tab) {
       // 预览标签（斜体）会被下一个预览替换，和 VS Code 一样；双击或编辑后固定。
-      const previewTab = options.preview ? state.tabs.find(t => !t.pinned && t.kind !== 'diff' && !t.dirty) : null;
+      const previewTab = options.preview ? state.tabs.find(t => !t.pinned && t.kind !== 'diff' && !t.dirty && !(t.model && state.tabs.some(d => d.modified === t.model))) : null;
       tab = {path, name: basename(path), kind: 'pending', pinned: !options.preview};
       if (previewTab) { const i = state.tabs.indexOf(previewTab); disposeTab(previewTab); state.tabs.splice(i, 1, tab); }
       else { const i = state.tabs.findIndex(t => t.path === state.active); state.tabs.splice(i < 0 ? state.tabs.length : i + 1, 0, tab); }
     } else if (options.pinned) tab.pinned = true;
     await activate(path, options);
   }
-  function pinTab(path) { const tab = findTab(path); if (tab && !tab.pinned) { tab.pinned = true; renderTabs(); } }
+  function pinTab(path) { const native = globalThis.Pinkie?.workbench?.tabLifecycle?.pinTab; if (typeof native === 'function') { if (native(state, path)) renderTabs(); return; } const tab = findTab(path); if (tab && !tab.pinned) { tab.pinned = true; renderTabs(); } }
   async function loadTab(tab) {
     tab.kind = 'loading'; renderTabs();
     try {
@@ -1062,31 +1062,31 @@
     preview.append(card);
   }
   const size = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B';
-
-  function disposeTab(tab) { if (tab.kind === 'diff') { tab.original?.dispose(); tab.modifiedOwned && tab.modified?.dispose(); } else if (tab.model) { emitModel('close', tab); tab.model.dispose(); } }
+  function disposeTab(tab) {
+    if (tab.kind === 'diff' && tab.original && diffEditor?.getModel()?.original === tab.original) diffEditor.setModel(null);
+    if (tab.kind === 'diff') { tab.original?.dispose(); tab.modifiedOwned && tab.modified?.dispose(); }
+    else if (tab.model) { emitModel('close', tab); tab.model.dispose(); }
+  }
   function emitModel(type, tab) { try { window.dispatchEvent(new CustomEvent('pinkie:wb-model', {detail: {type, path: tab.path, model: tab.model, absolute: absolute(tab.path)}})); } catch {} }
   function closeTab(path, force) {
-    const tab = findTab(path);
-    if (!tab) return;
-    if (tab.dirty && !force) {
-      if (!confirmTwice('close:' + path, '「' + tab.name + '」还没保存。再关一次会放弃改动（' + keyLabel('⌘S') + ' 保存）')) return;
-    }
-    const index = state.tabs.indexOf(tab);
+    const native = globalThis.Pinkie?.workbench?.tabLifecycle?.closeTab; if (typeof native === 'function') return native({state, editor, disposeTab, activate, confirmTwice, platform: {isMac}, renderTabs, renderCrumbs, renderWelcome, renderStatus, renderTree, persistTabs}, path, force);
+    const tab = findTab(path); if (!tab) return;
+    if (tab.dirty && !force && !confirmTwice('close:' + path, '「' + tab.name + '」还没保存。再关一次会放弃改动（' + keyLabel('⌘S') + ' 保存）')) return;
+    const linked = tab.model ? state.tabs.filter(d => d.kind === 'diff' && d.modified === tab.model && !d.modifiedOwned) : [];
+    for (const diff of linked) { disposeTab(diff); state.tabs.splice(state.tabs.indexOf(diff), 1); }
     if (editor && tab.model && editor.getModel() === tab.model) editor.setModel(null);
-    if (tab.kind === 'diff' && diffEditor) diffEditor.setModel(null);
-    disposeTab(tab);
-    state.tabs.splice(index, 1);
-    if (state.active === path) {
-      const next = state.tabs[index] || state.tabs[index - 1];
-      state.active = '';
+    const index = state.tabs.indexOf(tab); disposeTab(tab); state.tabs.splice(index, 1);
+    if (state.active === path || linked.some(d => d.path === state.active)) {
+      const next = state.tabs[index] || state.tabs[index - 1]; state.active = '';
       if (next) void activate(next.path); else { renderTabs(); renderCrumbs(); renderWelcome(); renderStatus(); renderTree(); }
     } else renderTabs();
     persistTabs();
   }
   function closeAllTabs(force) {
-    for (const tab of [...state.tabs]) { if (editor && tab.model && editor.getModel() === tab.model) editor.setModel(null); if (tab.kind === 'diff') diffEditor?.setModel(null); disposeTab(tab); }
-    state.tabs = []; state.active = '';
-    if (!force) persistTabs();
+    const native = globalThis.Pinkie?.workbench?.tabLifecycle?.closeAllTabs; if (typeof native === 'function') return native({state, editor, diffEditor, disposeTab, renderTabs, renderCrumbs, renderWelcome, persistTabs}, force);
+    if (diffEditor?.getModel()) diffEditor.setModel(null);
+    for (const tab of [...state.tabs]) { if (editor && tab.model && editor.getModel() === tab.model) editor.setModel(null); disposeTab(tab); }
+    state.tabs = []; state.active = ''; if (!force) persistTabs();
     renderTabs(); renderCrumbs(); renderWelcome();
   }
   function renderTabs() {
@@ -1268,8 +1268,8 @@
     } catch (error) { toast(error.message); }
   }
   async function openDiffTab(spec) {
-    const existing = findTab(spec.id);
-    if (existing) { disposeTab(existing); state.tabs.splice(state.tabs.indexOf(existing), 1); }
+    const native = globalThis.Pinkie?.workbench?.tabLifecycle?.openDiffTab; if (typeof native === 'function') return native({state, activate, disposeTab}, spec);
+    const existing = findTab(spec.id); if (existing) { disposeTab(existing); state.tabs.splice(state.tabs.indexOf(existing), 1); }
     state.tabs.push({path: spec.id, name: spec.title, title: spec.title, kind: 'diff', pinned: true, original: spec.original, modified: spec.modified, modifiedOwned: spec.modifiedOwned, source: spec.source});
     await activate(spec.id);
   }
@@ -1394,16 +1394,18 @@
 
   function toggleChip(name, title, keyName) {
     const b = button(name, title, () => { state.search[keyName] = !state.search[keyName]; b.classList.toggle('is-on', state.search[keyName]); runSearch(); }, 'pk-wb-chip');
-    b.classList.toggle('is-on', !!state.search[keyName]);
-    return b;
+    b.classList.toggle('is-on', !!state.search[keyName]); return b;
   }
   function renderSearch() {
+    const native = window.Pinkie?.workbench?.search;
+    if (typeof native?.render === 'function') return native.render({
+      state, sideBody, el, icon, button, fileIcon, basename, dirname, rpc, toast, openFile, findTab,
+      reloadTab, refreshGit, rerenderSide: renderSide, generation: () => sessionLoadGeneration,
+    });
     const s = state.search;
-    const box = el('div', 'pk-wb-search');
-    const row = el('div', 'pk-wb-search__row');
+    const box = el('div', 'pk-wb-search'), row = el('div', 'pk-wb-search__row');
     const expand = button(s.showReplace ? 'chevron-down' : 'chevron-right', '切换替换', () => { s.showReplace = !s.showReplace; renderSide(); }, 'pk-wb-search__expand');
-    const fields = el('div', 'pk-wb-search__fields');
-    const qWrap = el('div', 'pk-wb-field');
+    const fields = el('div', 'pk-wb-search__fields'), qWrap = el('div', 'pk-wb-field');
     const q = el('input', 'pk-wb-search__query'); q.placeholder = '搜索'; q.value = s.query; q.spellcheck = false;
     q.addEventListener('input', () => { s.query = q.value; searchSoon(); });
     q.addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(); });
@@ -1426,15 +1428,13 @@
       box.append(el('label', 'pk-wb-label', '包含'), inc, el('label', 'pk-wb-label', '排除'), exc);
     }
     const results = el('div', 'pk-wb-results');
-    box.append(results);
-    sideBody.append(box);
+    box.append(results); sideBody.append(box);
     renderResults(results);
   }
   const searchSoon = debounce(() => runSearch(), 380);
   let searchSeq = 0;
   async function runSearch() {
-    const s = state.search;
-    const seq = ++searchSeq;
+    const s = state.search, seq = ++searchSeq;
     if (!s.query) { s.results = null; renderResults(); return; }
     s.busy = true; renderResults();
     try {
@@ -1447,9 +1447,9 @@
   function renderResults(target) {
     const box = target || sideBody.querySelector('.pk-wb-results');
     if (!box) return;
-    const r = state.search.results;
+    const {results: r} = state.search;
     box.replaceChildren();
-    if (state.search.busy) { box.append(el('div', 'pk-wb-progress')); }
+    if (state.search.busy) box.append(el('div', 'pk-wb-progress'));
     if (!r) return;
     if (r.error) { box.append(el('p', 'pk-wb-msg pk-wb-msg--error', r.error)); return; }
     box.append(el('p', 'pk-wb-msg', r.total ? r.results.length + ' 个文件中有 ' + r.total + ' 个结果' + (r.limited ? '（只显示前面部分）' : '') : '没有找到结果。'));
@@ -1928,16 +1928,18 @@
   function terminalCd(path) { togglePanel('terminal', true); setTimeout(() => terminalType(' cd ' + shellQuote(absolute(path)) + '\r'), terminalEl?.tabs?.length ? 50 : 1200); }
 
   /* ───────── 状态栏 ───────── */
-  let statusFrame = 0;
-  const renderStatusSoon = () => { if (!statusFrame) statusFrame = requestAnimationFrame(() => { statusFrame = 0; renderStatus(); }); };
-  let flashTimer = 0;
-  function statusFlash(text) { const n = status.querySelector('.pk-wb-status__flash'); if (!n) return; n.textContent = text; n.classList.add('is-on'); fitStatus(); clearTimeout(flashTimer); flashTimer = setTimeout(() => { n.classList.remove('is-on'); n.textContent = ''; fitStatus(); }, 2600); }
-  function renderStatus() {
+  let statusFrame = 0, flashTimer = 0, nativeStatus;
+  const statusBar = () => nativeStatus ||= typeof window.Pinkie?.mountWorkbenchStatus === 'function' && window.Pinkie.mountWorkbenchStatus(status, {
+    dom: {el, icon}, getState: () => state, findTab, getEditor: () => editor, isHeld: path => Boolean(heldOf(path)), modeName: mode => MODE_NAME[mode], langName, absolutePath: absolute,
+    actions: {openView, togglePanel, showQuick, focusComposer: () => composer()?.focus()}, extraStatusItems: () => extraStatus,
+  });
+  const renderStatusSoon = () => { if (statusBar()) return nativeStatus.scheduleRender(); if (!statusFrame) statusFrame = requestAnimationFrame(() => { statusFrame = 0; renderStatus(); }); };
+  function statusFlash(text) { if (statusBar()) return nativeStatus.flash(text); const n = status.querySelector('.pk-wb-status__flash'); if (!n) return; n.textContent = text; n.classList.add('is-on'); fitStatus(); clearTimeout(flashTimer); flashTimer = setTimeout(() => { n.classList.remove('is-on'); n.textContent = ''; fitStatus(); }, 2600); }
+  function renderStatus() { if (statusBar()) return nativeStatus.render();
     const left = el('div', 'pk-wb-status__side'), right = el('div', 'pk-wb-status__side');
     const mode = el('span', 'pk-wb-status__mode');
     mode.append(el('i', 'pk-wb-mark'), el('span', '', MODE_NAME[state.mode] || ''));
-    left.append(mode);
-    const g = state.git;
+    left.append(mode); const g = state.git;
     if (g?.repo) {
       const b = el('button', 'pk-wb-status__item pk-wb-status__branch'); b.type = 'button'; b.title = '源代码管理 · ' + (g.branch || 'HEAD');
       b.append(icon('git-branch'), el('span', 'pk-wb-status__branch-name', g.branch || 'HEAD'));
@@ -1950,8 +1952,7 @@
     const p = el('button', 'pk-wb-status__item'); p.type = 'button'; p.title = '问题';
     p.append(icon('error'), el('span', '', String(markers.filter(m => m.severity === 8).length)), icon('warning'), el('span', '', String(markers.filter(m => m.severity === 4).length)));
     p.addEventListener('click', () => togglePanel('problems', true));
-    p.dataset.opt = 'problems';
-    left.append(p, el('span', 'pk-wb-status__flash'));
+    p.dataset.opt = 'problems'; left.append(p, el('span', 'pk-wb-status__flash'));
     const tab = findTab(state.active);
     if (tab?.readOnly) { const ref = el('span', 'pk-wb-status__item', '参考 · 只读'); ref.title = absolute(tab.path); left.append(ref); }
     if (tab?.kind === 'text' && editor?.getModel() === tab.model) {
@@ -1976,11 +1977,10 @@
     const who = document.documentElement.getAttribute('data-laolao-mode') === 'metre' ? 'Metre' : '碧琪'; pinkie.append(el('i', 'pk-wb-status__dot'), el('span', '', live ? who + '工作中' : who)); // B50：Metre 里直接写终稿（皮肤事后把「碧琪」换成「Metre」会变宽，fitStatus 已量过）
     pinkie.title = '把焦点移到对话输入框';
     pinkie.addEventListener('click', () => composer()?.focus());
-    right.append(pinkie);
-    status.replaceChildren(left, right); fitStatus();
+    right.append(pinkie); status.replaceChildren(left, right); fitStatus();
   }
   // B50：右半边放不下时按顺序整项藏（编码 → 换行 → 缩进 → 语言 → 语言服务 → 行列 → AI → PR），碧琪键不藏、不留半截，闪现提示出现 / 消失、字体晚到（左半边 flex:none 会变宽）也重算；靠右对齐时溢出在左边、scrollWidth 量不出，所以看最左一项出没出界
-  function fitStatus() { const r = status.lastElementChild; if (!r) return; const pk = r.querySelector(':scope > .pk-wb-status__pinkie'); r.style.minWidth = pk ? Math.ceil(pk.getBoundingClientRect().width) + 'px' : ''; const nodes = ['enc', 'eol', 'indent', 'lang', 'lsp', 'ln', 'ai', 'pr'].map(k => r.querySelector(':scope > [data-opt="' + k + '"]')).filter(Boolean); nodes.forEach(n => { n.style.display = ''; }); const cut = () => { const edge = r.getBoundingClientRect().left - 0.5; return [...r.children].some(n => n.offsetWidth && n.getBoundingClientRect().left < edge); }; for (const n of nodes) { if (!cut()) break; n.style.display = 'none'; } }
+  function fitStatus() { if (statusBar()) return nativeStatus.fit(); const r = status.lastElementChild; if (!r) return; const pk = r.querySelector(':scope > .pk-wb-status__pinkie'); r.style.minWidth = pk ? Math.ceil(pk.getBoundingClientRect().width) + 'px' : ''; const nodes = ['enc', 'eol', 'indent', 'lang', 'lsp', 'ln', 'ai', 'pr'].map(k => r.querySelector(':scope > [data-opt="' + k + '"]')).filter(Boolean); nodes.forEach(n => { n.style.display = ''; }); const cut = () => { const edge = r.getBoundingClientRect().left - 0.5; return [...r.children].some(n => n.offsetWidth && n.getBoundingClientRect().left < edge); }; for (const n of nodes) { if (!cut()) break; n.style.display = 'none'; } }
   new MutationObserver(debounce(() => { if (state.visible) renderStatus(); }, 200)).observe(document.documentElement, {attributes: true, attributeFilter: ['data-cle-live']}); document.fonts?.addEventListener('loadingdone', () => fitStatus());
 
   /* ───────── 问碧琪 ───────── */

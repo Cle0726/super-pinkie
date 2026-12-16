@@ -296,3 +296,34 @@ test('精确待同步例外只放行指定双哈希，仍报告待同步，其�
   assert.equal(runCli([...base,'--allow-pending-exact',exact],{stdout:capture(),stderr:capture()}),1);
   assert.equal(runCli([...base,'--allow-pending-exact','invalid'],{stdout:capture(),stderr:capture()}),2);
 });
+
+test('内核哈希变化后旧例外失效，多个例外不能拼接本地和内核哈希', (t) => {
+  const root = makeRepo();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'pinkie-patches.json');
+  const manifest = JSON.parse(makeManifest([
+    { name: 'apply-gamma', sha256: sha(PATCHES['apply-gamma.mjs']) },
+  ]));
+  const beta = manifest.patches.find((patch) => patch.name === 'apply-beta');
+  const local = sha(PATCHES['apply-beta.mjs']);
+  const stale = `apply-beta:${local}:${beta.sha256}`;
+  beta.sha256 = sha('changed only in core');
+  fs.writeFileSync(file, JSON.stringify(manifest));
+  const wrongLocal = `apply-beta:${sha('different local patch')}:${beta.sha256}`;
+  const exact = `apply-beta:${local}:${beta.sha256}`;
+
+  function check(exceptions, expectedExit) {
+    const args = ['--manifest', file, '--repo-root', root, '--fail-on-pending', '--json'];
+    for (const entry of exceptions) args.push('--allow-pending-exact', entry);
+    const stdout = capture(), stderr = capture();
+    assert.equal(runCli(args, { stdout, stderr }), expectedExit);
+    const pending = JSON.parse(stdout.text).rows.filter((row) => row.status === STATUS.PENDING);
+    assert.deepEqual(pending.map((row) => row.name), ['apply-beta']);
+    assert.equal(stderr.text.includes('apply-beta 仍待同步'), expectedExit === 0);
+  }
+
+  check([stale], 1);
+  check([stale, wrongLocal], 1);
+  check([stale, exact], 0);
+  check([exact, stale], 0);
+});

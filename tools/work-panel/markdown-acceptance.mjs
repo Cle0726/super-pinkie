@@ -1,21 +1,25 @@
-// Exercise the installed/staged native Markdown module in its real browser graph.
+// Exercise a staged native Markdown module in its real browser graph.
 // No gateway, user session, or production window is opened or modified.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
-import {patchSource} from '../../patch/apply-chat-linebreaks.mjs';
+import {playwright} from '../study-desk/harness.mjs';
 
-const root=process.env.PINKIE_CONTROL_UI_ROOT || '/Applications/超級碧琪.app/Contents/Resources/SuperPinkie/runtime/openclaw/dist/control-ui';
+if (process.argv.includes('--patch')) {
+  throw new Error('--patch is no longer supported. Stage a native C.le. Markdown build instead.');
+}
+if (!process.env.PINKIE_CONTROL_UI_ROOT?.trim()) {
+  throw new Error('Set PINKIE_CONTROL_UI_ROOT to the staged control-ui directory.');
+}
+const root = path.resolve(process.env.PINKIE_CONTROL_UI_ROOT);
 const out=process.env.PINKIE_WORK_OUTPUT || path.join(os.tmpdir(),'pinkie-markdown-acceptance');
 fs.mkdirSync(out,{recursive:true});
 const assets=path.join(root,'assets');
 const name=fs.readdirSync(assets).find(file=>/^markdown-[\w-]+\.js$/.test(file)&&fs.readFileSync(path.join(assets,file),'utf8').includes('markdown-plain-text-fallback'));
 if(!name)throw Error('Native Markdown module not found');
 let source=fs.readFileSync(path.join(assets,name),'utf8');
-if(process.argv.includes('--patch')){const result=patchSource(source);if(result.changed)source=result.out;else assert.equal(result.reason,'already patched');}
 const parser=/var ([\w$]+)=new [\w$]+\(\{html:!0,breaks:!0,linkify:!0\}\)/u.exec(source)?.[1];
 assert.ok(parser,'Native Markdown parser boundary');
 // This export exists only in this loopback test server, never in the App file.
@@ -38,17 +42,18 @@ const server=http.createServer((req,res)=>{
     return res.end(`<!doctype html><html data-theme-mode="light"><meta charset="utf-8"><link rel="stylesheet" href="/assets/${style}"><style>body{display:block;margin:0;background:#fff8fc;color:#372c3b;font:16px/1.7 system-ui}#result{padding:20px;max-width:72ch;margin:auto;box-sizing:border-box}html[data-theme-mode=dark] body{background:#211a29;color:#f4e4ed}</style><div class="chat-text" id="result"></div><script type="module">import {a as render,o as stream,__testParser as parser} from "/assets/${name}";Object.assign(window,{render,stream,parser,ready:true});</script>`);
   }
   const file=path.resolve(root,'.'+url.pathname);
-  if(!file.startsWith(root+'/')||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);return res.end();}
+  if(!file.startsWith(root+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile()){res.writeHead(404);return res.end();}
   res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'application/octet-stream');
   res.end(file===path.join(assets,name)?source:fs.readFileSync(file));
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base='http://127.0.0.1:'+server.address().port;
-const require=createRequire(import.meta.url),{chromium,webkit}=require('/Users/Admin/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const report={status:'pending',module:name,engines:{}};
 try{
+  const {chromium, webkit} = playwright();
+  const channel = process.env.PINKIE_UI_CHANNEL || 'chrome';
   for(const [engine,type] of Object.entries({chromium,webkit})){
-    const browser=await type.launch(engine==='chromium'?{channel:'chrome',headless:true}:{headless:true});
+    const browser=await type.launch(engine==='chromium'?{channel,headless:true}:{headless:true});
     const page=await browser.newPage({viewport:{width:1000,height:900}}),checks=[],errors=[],warnings=[];
     page.on('pageerror',e=>errors.push(String(e)));page.on('console',m=>{if(m.type()==='warning')warnings.push(m.text());});
     await page.route('**/*',route=>route.request().url().startsWith(base+'/')?route.continue():route.abort());

@@ -3,6 +3,7 @@
 // real browser geometry, hit-testing, computed styles, and interactive state.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {decodePng} from './visual/lib/png-diff.mjs';
 import {
   VIEWPORT,
   launchVisualBrowser,
@@ -33,6 +34,46 @@ function contrastRatio(c1, c2) {
 
 function rectsOverlap(a, b) {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+// The night menu is a translucent gradient: computed backgroundColor alone can be transparent
+// black. Compare the strongest rendered ink in each label with the same pixels without the ink.
+async function checkPickerInk(page, items) {
+  const capture = async () => decodePng(await page.screenshot({type: 'png', scale: 'css', caret: 'hide', animations: 'disabled'}));
+  const visible = await capture();
+  const hideInk = await page.addStyleTag({content: `
+    .m5-model-menu :is(.m5-provider, .m5-model-item),
+    .m5-model-menu :is(.m5-provider, .m5-model-item) * {
+      -webkit-text-fill-color: transparent !important; text-shadow: none !important;
+    }
+  `});
+  let backdrop, repeat;
+  try {
+    backdrop = await capture();
+    repeat = await capture();
+  } finally {
+    await hideInk.evaluate((style) => style.remove());
+  }
+  const restored = await capture();
+  for (const shot of [visible, backdrop, repeat, restored]) {
+    assert.equal(shot.width, VIEWPORT.width);
+    assert.equal(shot.height, VIEWPORT.height);
+  }
+  const rgb = (data, i) => ({r: data[i], g: data[i + 1], b: data[i + 2]});
+  const same = (a, b, i) => a.data[i] === b.data[i] && a.data[i + 1] === b.data[i + 1] && a.data[i + 2] === b.data[i + 2];
+  for (const {label, text} of items) {
+    let peak = 1;
+    for (let y = Math.floor(text.top); y < Math.ceil(text.bottom); y++) {
+      for (let x = Math.floor(text.left); x < Math.ceil(text.right); x++) {
+        const i = (y * visible.width + x) * 4;
+        // A translucent layer may repaint slightly differently. Only count repeatable ink changes.
+        if (!same(visible, restored, i) || !same(backdrop, repeat, i) || same(visible, backdrop, i)) continue;
+        peak = Math.max(peak, contrastRatio(rgb(visible.data, i), rgb(backdrop.data, i)));
+      }
+    }
+    assert.ok(peak > 1, `no stable visible ink for night picker label "${label}"`);
+    assert.ok(peak >= 4.5, `night picker label "${label}" has insufficient rendered contrast: ${peak.toFixed(2)}:1`);
+  }
 }
 
 test('M5 real-page hotspot UI regression suite (10 checks mapped to HOTSPOTS.md)', async (t) => {
@@ -347,29 +388,59 @@ test('M5 real-page hotspot UI regression suite (10 checks mapped to HOTSPOTS.md)
       assert.deepEqual(dayCtx.pageErrors, []);
       assert.deepEqual(nightCtx.pageErrors, []);
       const dayBg = await dayCtx.page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-      const nightInfo = await nightCtx.page.evaluate(() => {
+      const itemSelector = 'button.m5-provider, button.m5-model-item';
+      const nightInfo = await nightCtx.page.evaluate((itemSelector) => {
         const menu = document.querySelector('.m5-model-menu');
+        if (!menu) throw new Error('missing night model picker menu');
         const r = menu.getBoundingClientRect();
         const ms = getComputedStyle(menu);
+        const items = [...menu.querySelectorAll(itemSelector)].map((button) => {
+          const box = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          return {
+            kind: button.matches('.m5-provider') ? 'provider' : 'model',
+            label: button.textContent.trim(),
+            enabled: !button.matches(':disabled, [aria-disabled="true"]'),
+            hit: button.contains(hit),
+            box: box.toJSON(),
+            text: range.getBoundingClientRect().toJSON(),
+          };
+        });
         return {
+          items,
           bodyBg: getComputedStyle(document.body).backgroundColor,
           menuBg: ms.backgroundColor,
           menuColor: ms.color,
           rect: {left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height},
         };
-      });
+      }, itemSelector);
 
       const dayLum = relativeLuminance(parseRgb(dayBg));
       const nightLum = relativeLuminance(parseRgb(nightInfo.bodyBg));
       assert.ok(dayLum > 0.8, `day background luminance too dark: ${dayLum.toFixed(3)} (${dayBg})`);
       assert.ok(nightLum < 0.15, `night background luminance too bright: ${nightLum.toFixed(3)} (${nightInfo.bodyBg})`);
       assert.ok(
-        nightInfo.rect.left >= 0 && nightInfo.rect.top >= 0
+        nightInfo.rect.width > 0 && nightInfo.rect.height > 0 && nightInfo.rect.left >= 0 && nightInfo.rect.top >= 0
         && nightInfo.rect.right <= VIEWPORT.width && nightInfo.rect.bottom <= VIEWPORT.height,
         `night model picker menu out of viewport: ${JSON.stringify(nightInfo.rect)}`,
       );
       const ratio = contrastRatio(parseRgb(nightInfo.menuColor), parseRgb(nightInfo.menuBg));
       assert.ok(ratio >= 4.5, `night model picker text contrast too low: ${ratio.toFixed(2)}:1`);
+      for (const kind of ['provider', 'model']) {
+        assert.equal(nightInfo.items.filter((item) => item.kind === kind).length, 3, `expected 3 night picker ${kind} buttons`);
+      }
+      const inside = (a, b) => a.width > 0 && a.height > 0 && a.left >= b.left && a.right <= b.right
+        && a.top >= b.top && a.bottom <= b.bottom;
+      // Playwright also resolves mixed-case ARIA tokens and inherited disabled
+      // states, including a button's explicit aria-disabled="false" override.
+      const buttons = nightCtx.page.locator('.m5-model-menu').first().locator(itemSelector);
+      for (const [index, {label, enabled, hit, box, text}] of nightInfo.items.entries()) {
+        assert.ok(label && inside(box, nightInfo.rect) && inside(text, box), `missing or clipped night picker label: "${label}"`);
+        assert.ok(enabled && hit && await buttons.nth(index).isEnabled(), `night picker button disabled or obscured: "${label}"`);
+      }
+      await checkPickerInk(nightCtx.page, nightInfo.items);
     } finally {
       await dayCtx.context.close();
       await nightCtx.context.close();

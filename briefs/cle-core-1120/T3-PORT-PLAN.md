@@ -48,6 +48,8 @@
 
 一句话：**能搬的是 t3code 自有的 MIT 源码（去掉品牌）；不能搬的是 libatomic（GPL）、品牌资产，以及三个智能体 SDK（许可未声明或未核实）。**
 
+静态对齐（K8 §3.6 S2）：`t3code@0.1.11` 与 `0.1.13` 的自有源码版权行一致（`2026 T3 Tools Inc.`）、根 LICENSE 均为 MIT、商标都不在 MIT 内，故上表分档对两个版本都成立；官方发布包自带的 `third-party-licenses.json` 是构建时生成的终态清单，本轮**没有拿到发布包**，因此表内「未核实」只表示本机静态摸底读不到原文，不能据此说官方包缺许可证。收口动作归 L108（隔离环境拿包只读核验）。
+
 ---
 
 ## 三、事件流到 cle-core `thread-events` 的映射摘要（据 T3-EVENTS 整理，供 K8-1 落地用）
@@ -97,7 +99,16 @@ T3-EVENTS.md / T3-MAP.md 中标“读代码得出”“没有真事件流样本�
 
 1. 信封判定逻辑（`ws.ts:909-1140`）在真实断线重连场景下的行为，是否与本文第三节描述一致。
 2. `turn-item.updated` 各类型（尤其 `compaction`、`run_interrupt_request`/`run_interrupt_result`）payload 的真实字段，是否与 T3-EVENTS §三 3.5 的表一致。
-3. 第 3.3 节“两组同名领域事件定义（`orchestrationV2.ts:2028-2172` 与 `2975-3119`）的差别”——T3-EVENTS 原文明确没细读，L108 如有实跑日志应补上。
+3. [T3-MAP.md](T3-MAP.md) §3.5 的两组同名定义是**同一组事件的两种表示**，不是两路事件。K8-0 S2 已静态核对下列两个提交的 `packages/contracts/src/orchestrationV2.ts`；L108 仍需用隔离实录核对时间戳及嵌套字段的传输编码，不能把类型声明当成收到的帧。
+
+   | 固定源码 | 领域定义及基础字段 | JSON 定义及基础字段 | 每组展开结果 | 线程流引用 |
+   |---|---|---|---|---|
+   | T3-MAP · `59651c17` | [2014–2175](https://github.com/pingdotgg/t3code/blob/59651c1761f6c63e9b6056839067066968e6a406/packages/contracts/src/orchestrationV2.ts#L2014-L2175) | [2967–3122](https://github.com/pingdotgg/t3code/blob/59651c1761f6c63e9b6056839067066968e6a406/packages/contracts/src/orchestrationV2.ts#L2967-L3122) | 25 个分支，48 个事件名 | [4238–4261](https://github.com/pingdotgg/t3code/blob/59651c1761f6c63e9b6056839067066968e6a406/packages/contracts/src/orchestrationV2.ts#L4238-L4261) |
+   | T3-EVENTS · `1cb7c46e` | [2186–2352](https://github.com/pingdotgg/t3code/blob/1cb7c46eac3a2914d613641f4b98c4669bef36b9/packages/contracts/src/orchestrationV2.ts#L2186-L2352) | [3153–3313](https://github.com/pingdotgg/t3code/blob/1cb7c46eac3a2914d613641f4b98c4669bef36b9/packages/contracts/src/orchestrationV2.ts#L3153-L3313) | 26 个分支，49 个事件名 | [4458–4481](https://github.com/pingdotgg/t3code/blob/1cb7c46eac3a2914d613641f4b98c4669bef36b9/packages/contracts/src/orchestrationV2.ts#L4458-L4481) |
+
+   - **按事件名比，不按行号或顺序比。** 展开每个分支的 `type`（含 `Schema.Literals`）后，同一提交内两组名称集合相等；`thread.metadata-updated` 在两条同步事件（`thread.pull-request-synced`、`thread.issue-synced`）之前，JSON 组则在它们之后。跨提交只多出 `run.output-submitted` 这一个事件名。
+   - **时间字段和载荷引用不同。** `OrchestrationV2DomainEvent` 的 `occurredAt` 用 `Schema.DateTimeUtc`；`OrchestrationV2DomainEventJson` 复用基础字段，但把该字段改为 `Schema.DateTimeUtcFromString`。两个版本各有 45 个事件名的 `payload` 引用改用带 `Json` 后缀的定义；`thread.pull-request-link-updated`、`run.background-work-cancelled`、`plan.updated` 及新版新增的 `run.output-submitted` 沿用各自原引用。
+   - **本次未实跑。** 两版 `OrchestrationV2ThreadStreamItem` 的已知 `kind: "event"` 分支均引用前者，`sequence` 与 `event` 并列。后续核对时先按实测版本选择契约，再比对编解码前后的表示；引用前者不能证明传输层没有转换。
 
 ---
 
