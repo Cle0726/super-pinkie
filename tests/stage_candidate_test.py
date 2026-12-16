@@ -144,6 +144,57 @@ class StageCandidateTests(unittest.TestCase):
             self.prepare(jobs=jobs)
         self.assertFalse((self.root / "work").exists())
 
+    def test_resolve_annotated_tag_reads_remote_tag_object_and_verifies_commit(self):
+        tag_sha = "c" * 40
+        responses = {
+            "git/ref/tags/v2.5.55": {
+                "ref": "refs/tags/v2.5.55",
+                "object": {"type": "tag", "sha": tag_sha},
+            },
+            f"git/tags/{tag_sha}": {
+                "tag": "v2.5.55",
+                "object": {"type": "commit", "sha": self.commit},
+                "message": "Release v2.5.55\n\nCandidate-Run: 49797215015\n",
+            },
+        }
+        run_id = stage.resolve_annotated_tag(
+            self.repository, "v2.5.55", self.commit,
+            fetch_json=lambda repo, ep: responses[ep],
+        )
+        self.assertEqual(run_id, 49797215015)
+
+    def test_resolve_annotated_tag_rejects_lightweight_tag(self):
+        responses = {
+            "git/ref/tags/v2.5.55": {
+                "ref": "refs/tags/v2.5.55",
+                "object": {"type": "commit", "sha": self.commit},
+            },
+        }
+        with self.assertRaisesRegex(ValueError, "annotated tag"):
+            stage.resolve_annotated_tag(
+                self.repository, "v2.5.55", self.commit,
+                fetch_json=lambda repo, ep: responses[ep],
+            )
+
+    def test_resolve_annotated_tag_rejects_commit_mismatch(self):
+        tag_sha = "c" * 40
+        responses = {
+            "git/ref/tags/v2.5.55": {
+                "ref": "refs/tags/v2.5.55",
+                "object": {"type": "tag", "sha": tag_sha},
+            },
+            f"git/tags/{tag_sha}": {
+                "tag": "v2.5.55",
+                "object": {"type": "commit", "sha": self.old},
+                "message": "Candidate-Run: 49797215015\n",
+            },
+        }
+        with self.assertRaisesRegex(ValueError, "exact release commit"):
+            stage.resolve_annotated_tag(
+                self.repository, "v2.5.55", self.commit,
+                fetch_json=lambda repo, ep: responses[ep],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
