@@ -120,7 +120,8 @@ test('a race-lost steer retains an unconfirmed card without automatically resend
   assert.deepEqual(notices, ['追加的送达状态还未确认，原文已保留，请勿重复发送。']);
 });
 
-test('a newly created native busy queue item is steered once, while a missing run stays queued', async () => {
+test('a newly created native busy queue item is steered once, while a missing run stays queued', async (t) => {
+  t.mock.timers.enable({apis: ['setTimeout']});
   const {api, recoveryCalls, notices} = loadQueueSteer();
   const pane = queuePane([]);
   const calls = [];
@@ -132,9 +133,19 @@ test('a newly created native busy queue item is steered once, while a missing ru
   };
   api.scheduleDefaultSteer(pane, '刚输入的追加消息');
   setTimeout(() => { pane.state.chatQueue = [{id: 'q3', text: '刚输入的追加消息'}]; }, 0);
-  await sleep(70);
+  // 首次观察早于入队，必须由重试命中；不要依赖实时时钟或事件循环负载。
+  t.mock.timers.tick(1);
+  assert.equal(pane.state.chatQueue[0].id, 'q3');
+  assert.deepEqual(calls, []);
+  t.mock.timers.tick(69); // 保留原先 70 ms 的断言边界。
+  await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(calls, ['q3']);
   assert.equal(pane.state.chatQueue[0].kind, 'steered');
+
+  // 走完剩余观察窗口，确认没有迟到的重复转发。
+  t.mock.timers.tick(750);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, ['q3']);
 
   pane.state.chatRunId = null;
   pane.state.chatQueue = [{id: 'q4', text: '没有跟踪 run 也别丢'}];
