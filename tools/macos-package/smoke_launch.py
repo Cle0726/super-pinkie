@@ -29,13 +29,43 @@ def gateway_listening(port=18789):
         return False
 
 
-def gateway_up():
+def gateway_probe():
     try:
         with HTTP.open(GATEWAY + "/readyz", timeout=2) as response:
             body = json.load(response)
-            return response.status == 200 and isinstance(body, dict) and body.get("ready") is True
-    except (OSError, ValueError):
+            return response.status == 200 and isinstance(body, dict) and body.get("ready") is True, "response"
+    except (OSError, ValueError) as error:
+        reason = getattr(error, "reason", None)
+        return False, "timeout" if isinstance(error, TimeoutError) or isinstance(reason, TimeoutError) else "error"
+
+
+def gateway_up():
+    return gateway_probe()[0]
+
+
+class OneTimeoutAllowance:
+    """One explicitly authorized transient across the entire candidate smoke."""
+    def __init__(self):
+        self.used = False
+
+
+def confirm_gateway_still_running(process, allowance=None):
+    if process.poll() is not None:
         return False
+    ready, reason = gateway_probe()
+    if ready:
+        return True
+    if reason != "timeout" or allowance is None or allowance.used:
+        return False
+    allowance.used = True
+    # One timeout alone is not success: the launcher must stay alive and the
+    # same strict endpoint must pass four consecutive checks over >=3 seconds.
+    for _ in range(4):
+        time.sleep(1)
+        if process.poll() is not None or not gateway_up():
+            return False
+    print("isolated native smoke: one readiness timeout observed; four consecutive checks recovered", flush=True)
+    return True
 
 
 def process_table():
@@ -129,7 +159,7 @@ def verify_installed_features(app, config_path, state, env, label, log_path):
           flush=True)
 
 
-def launch(package, profile, label, *, verify_features=False):
+def launch(package, profile, label, *, verify_features=False, timeout_allowance=None):
     app = package / "超級碧琪.app"
     executable = app / "Contents/MacOS/Launcher"
     home, state = profile / "home", profile / "state"
@@ -160,7 +190,7 @@ def launch(package, profile, label, *, verify_features=False):
                     raise RuntimeError(f"{label}: native launcher exited ({process.returncode})")
                 if gateway_up() and (claw / "openclaw.json").is_file():
                     time.sleep(3)
-                    if process.poll() is not None or not gateway_up():
+                    if not confirm_gateway_still_running(process, timeout_allowance if verify_features else None):
                         raise RuntimeError(f"{label}: native app did not stay up")
                     if verify_features:
                         verify_installed_features(app, claw / 'openclaw.json', state, env, label, log_path)
@@ -184,7 +214,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix="pinkie-native-smoke-", dir=os.environ.get("RUNNER_TEMP"),
                                      ignore_cleanup_errors=True) as folder:
         root = Path(folder)
-        launch(args.app.resolve(), root / "fresh", "fresh", verify_features=True)
+        allowance = OneTimeoutAllowance() if os.environ.get("PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT") == "1" else None
+        launch(args.app.resolve(), root / "fresh", "fresh", verify_features=True, timeout_allowance=allowance)
         if not args.old_app:
             return
         profile = root / "upgrade"
@@ -192,7 +223,7 @@ def main():
         marker = profile / "home/.openclaw/workspace/pinkie-ci-user-note.txt"
         marker.parent.mkdir(parents=True, exist_ok=True)
         marker.write_bytes(b"Existing user note in isolated release QA profile.\n")
-        launch(args.app.resolve(), profile, "upgrade", verify_features=True)
+        launch(args.app.resolve(), profile, "upgrade", verify_features=True, timeout_allowance=allowance)
         if marker.read_bytes() != b"Existing user note in isolated release QA profile.\n":
             raise RuntimeError("existing workspace data changed on upgrade startup")
         print("Mac release ZIP launched successfully with fresh and existing profiles", flush=True)

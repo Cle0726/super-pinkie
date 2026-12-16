@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chatModelIds, createModelSynchronizer, newModelEntries, recognizedModelId, registerModelSync} from '../services/mode-architecture/model-sync.mjs';
+import {repairModelName} from '../services/mode-architecture/model-setup.mjs';
 
 test('only chat IDs enter the model catalog, with duplicates removed', () => {
   assert.deepEqual(chatModelIds({data: [
@@ -384,6 +385,26 @@ test('hy4free is discovered with reasoning and existing placeholders recover',as
  assert.deepEqual(config.models.providers.mm.models[0].compat,{supportsReasoningEffort:true,supportedReasoningEfforts:['high']});
 });
 
+test('placeholders that got loopback image input still gain reasoning; a saved reasoning=false still wins',async()=>{
+  // Real 11-21 Windows catalog: hy4flash-free etc. were text+image and stuck at reasoning:false, so no 「思考了」.
+  const stuck=id=>({...newModelEntries([],[id])[0],reasoning:false,input:['text','image']});
+  const models=[stuck('workbuddy/hy4flash-free'),stuck('workbuddy/hy4std'),stuck('gemini-3-flash')];
+  for(const m of models) delete m.compat;
+  const config={models:{providers:{mm:{baseUrl:'http://127.0.0.1:1466/v1',apiKey:'secret',models}}}};
+  const fs=await import('node:fs'), os=await import('node:os'), path=await import('node:path');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pinkie-sync-'));
+  fs.writeFileSync(path.join(dir,'pinkie-model-setup.json'),JSON.stringify({capabilities:{'mm/workbuddy/hy4std':{reasoning:false}}}));
+  const sync=createModelSynchronizer({runtime:{state:{resolveStateDir:()=>dir},config:{current:()=>config,
+    async mutateConfigFile({mutate}){mutate(config);}}}},
+    {fetchImpl:async()=>new Response(JSON.stringify({data:models.map(m=>({id:m.id}))}))});
+  await sync.sync();
+  const byId=Object.fromEntries(config.models.providers.mm.models.map(m=>[m.id,m]));
+  assert.equal(byId['workbuddy/hy4flash-free'].reasoning,true);
+  assert.deepEqual(byId['workbuddy/hy4flash-free'].input,['text','image']);
+  assert.equal(byId['gemini-3-flash'].reasoning,true);
+  assert.equal(byId['workbuddy/hy4std'].reasoning,false,'the user turned reasoning off for this one');
+});
+
 test('automatic placeholders gain reasoning on every provider while custom capabilities stay untouched',async()=>{
   const placeholder={...newModelEntries([],['workbuddy/deepseek-v4.1-flash'])[0],reasoning:false};
  delete placeholder.compat;
@@ -510,4 +531,25 @@ test('sync respects explicit contextWindow and reasoning=false overrides in pink
   assert.equal(writes, 0);
   assert.equal(config.models.providers.fixture.models[0].reasoning, false);
   assert.equal(config.models.providers.fixture.models[0].contextWindow, 256000);
+});
+
+// 11-30 协调者：外部引擎「用哪个模型」列表把 id 直接转成名字，版本号的点丢了
+// （「Claude Opus 5 5」应是 5.5）。版本号的两个数字段之间的 - 要变回点。
+test('generated names keep the version dot instead of splitting it into two words', () => {
+  assert.equal(newModelEntries([], ['claude-opus-5-5'])[0].name, 'Claude Opus 5.5');
+  assert.equal(newModelEntries([], ['claude-opus-5-5-high'])[0].name, 'Claude Opus 5.5 High');
+  assert.equal(newModelEntries([], ['claude-opus-4-7'])[0].name, 'Claude Opus 4.7');
+  assert.equal(newModelEntries([], ['claude-sonnet-4-6-thinking'])[0].name, 'Claude Sonnet 4.6 Thinking');
+  // A long numeric tail (a date, not a two-part version) must not be merged.
+  assert.equal(newModelEntries([], ['claude-opus-4-20250514'])[0].name, 'Claude Opus 4 20250514');
+});
+
+// 11-30 协调者：模型名乱码「DeepSeek V4.1 Flash Â· WB」——UTF-8 的「·」被按 Latin-1 解码存坏了。
+// 新存的名字不会再坏；已经存坏的名字在读出来显示时顺手修回。
+test('repairModelName fixes a mojibake middle dot without touching a normal name', () => {
+  assert.equal(repairModelName('DeepSeek V4.1 Flash Â· WB'), 'DeepSeek V4.1 Flash · WB');
+  assert.equal(repairModelName('DeepSeek V4.1 Flash · WB'), 'DeepSeek V4.1 Flash · WB');
+  assert.equal(repairModelName('Claude Opus 5.5'), 'Claude Opus 5.5');
+  assert.equal(repairModelName(undefined), undefined);
+  assert.equal(repairModelName(42), 42);
 });

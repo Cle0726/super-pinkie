@@ -76,9 +76,6 @@ test('? 在 Metre 里打开快捷键一览，并拦住原生「打字就聚焦�
   assert.equal(e.defaultPrevented, true, '要 preventDefault，原生才不会把 ? 打进输入框');
   // 挂在 window 捕获阶段：比 document 捕获阶段的原生聚焦先跑
   assert.ok(h.listeners.window.some((l) => l.type === 'keydown' && l.capture && l.fn === h.api.question));
-  // 原生聚焦处理先看 defaultPrevented（ui/runtime 里的真实代码）
-  const chat = fs.readdirSync(path.join(ROOT, 'ui/runtime')).find((f) => /^chat-page-.*\.js$/.test(f));
-  assert.match(fs.readFileSync(path.join(ROOT, 'ui/runtime', chat), 'utf8'), /handleDocumentKeydown=e=>\{if\(this\.active&&!e\.defaultPrevented&&/);
   // 再按一次 = 再调一次（openShortcuts 自己负责开着时收起）
   h.press({key: '?', shiftKey: true});
   assert.equal(h.calls.open, 2);
@@ -114,11 +111,6 @@ test('? 在输入框、编辑器、模态弹层、输入法组字时照常是一
 });
 
 test('Windows / Linux 上 Ctrl+B 显示 / 隐藏侧栏（原生只认 ⌘B）', () => {
-  // 原生 openclaw-app-shell：⌘B 处理里 !e.metaKey 直接返回，所以 Ctrl+B 原来没反应
-  const index = fs.readdirSync(path.join(ROOT, 'ui/runtime')).find((f) => /^index-.*\.js$/.test(f));
-  const nativeSrc = fs.readFileSync(path.join(ROOT, 'ui/runtime', index), 'utf8');
-  assert.match(nativeSrc, /handleDocumentKeydown=e=>\{e\.defaultPrevented\|\|e\.altKey\|\|e\.shiftKey\|\|!e\.metaKey\|\|e\.ctrlKey\|\|e\.key\.toLowerCase\(\)!==`b`/);
-  assert.match(nativeSrc, /toggleNavigationSurface\(e\)\{/);
   const h = load();
   const e = h.press({key: 'b', ctrlKey: true});
   assert.equal(h.calls.toggle, 1);

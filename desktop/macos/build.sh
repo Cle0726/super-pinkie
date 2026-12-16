@@ -259,6 +259,7 @@ for service in party roundtable tts; do
 done
 cp "$REPO_ROOT/services/process_io.py" "$CONTENTS/Resources/SuperPinkie/services/process_io.py"
 cp "$REPO_ROOT/services/state_root.py" "$CONTENTS/Resources/SuperPinkie/services/state_root.py"
+cp "$REPO_ROOT/services/http_drain.py" "$CONTENTS/Resources/SuperPinkie/services/http_drain.py"
 cp "$REPO_ROOT/services/party/identities.json" "$CONTENTS/Resources/SuperPinkie/services/party/identities.json"
 cp "$REPO_ROOT/services/party/openclaw-live.mjs" "$CONTENTS/Resources/SuperPinkie/services/party/openclaw-live.mjs"
 mkdir -p "$CONTENTS/Resources/SuperPinkie/services/context"
@@ -343,9 +344,6 @@ run_with_isolated_home env \
   PINKIE_SKIP_APP_BUNDLES=1 \
   /bin/bash "$REPO_ROOT/installer/macos/apply-theme.sh"
 
-run_with_isolated_home env OPENCLAW_ROOT="$RUNTIME_ROOT/openclaw" \
-  "$RUNTIME_ROOT/bin/node" "$REPO_ROOT/patch/apply-pinkie-managed-skills.mjs"
-
 sed \
   -e "s/@VERSION@/$VERSION/g" \
   "$SCRIPT_DIR/Info.plist.in" > "$CONTENTS/Info.plist"
@@ -386,7 +384,7 @@ const [file, channel, version, commit, sigFile, coreJson] = process.argv.slice(2
 const info = {guard: channel === 'release', channel, version, commit};
 // 内核来源只是附加字段：channel / guard 仍只有 dev / release，给 guard.mjs 用，这里不碰。
 const core = JSON.parse(coreJson);
-if (core.core !== 'openclaw' && core.core !== 'cle') throw new Error(`build-info: 认不出的内核 ${JSON.stringify(core.core)}`);
+if (core.core !== 'cle') throw new Error(`build-info: 认不出的内核 ${JSON.stringify(core.core)}`);
 info.core = core.core;
 info.coreVersion = String(core.version || '');
 info.coreSha256 = core.sha256 || null;

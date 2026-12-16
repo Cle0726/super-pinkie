@@ -23,17 +23,17 @@ html[data-laolao-mode="metre"] .agent-chat__composer-controls > .pk-eng-chip::be
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 12px 32px rgba(31, 30, 29, 0.12); font: 400 13px/1.45 var(--metre-sans, system-ui, sans-serif); padding: 6px;
   --pk-menu-rule: color-mix(in srgb, var(--metre-text, #1F1E1D) 22%, var(--metre-surface, #fff)); --mk-hover: color-mix(in srgb, var(--metre-text, #1F1E1D) 14%, var(--metre-surface, #fff)); --mk-press: color-mix(in srgb, var(--metre-text, #1F1E1D) 20%, var(--metre-surface, #fff)); }
 /* 标题不跟着滚，只滚下面的列表；下面还有内容时底边有一道渐深的提示，滚到底就消失（mac2 任务 18：菜单比面板高 19px、最后一行露半行）。 */
-.pk-eng-menu__body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; background: linear-gradient(var(--metre-surface, #fff), var(--metre-surface, #fff)) bottom / 100% 16px no-repeat local, linear-gradient(transparent, var(--metre-line-strong, #D9D6CC)) bottom / 100% 12px no-repeat scroll; }
+.pk-eng-menu__body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-bottom: 10px; background: linear-gradient(var(--metre-surface, #fff), var(--metre-surface, #fff)) bottom / 100% 16px no-repeat local, linear-gradient(transparent, var(--metre-line-strong, #D9D6CC)) bottom / 100% 12px no-repeat scroll; }
 .pk-eng-menu__head { flex: none; display: flex; align-items: baseline; gap: 10px; padding: 8px 10px 6px; border-bottom: 1px solid var(--pk-menu-rule, var(--metre-line, #E8E6DC)); margin-bottom: 4px; }
 .pk-eng-menu__title { font: italic 400 16px/1 var(--metre-serif, Georgia, serif); }
 .pk-eng-menu__sub { color: var(--metre-muted, #73726C); font-size: 12.5px; }
 .pk-eng-menu__item {
-  display: grid; width: 100%; text-align: left; gap: 2px; padding: 8px 10px 8px 26px; border: 0; border-radius: 9px;
+  display: grid; width: 100%; text-align: left; gap: 2px; padding: 5px 10px 5px 26px; border: 0; border-radius: 9px;
   background: transparent; color: inherit; cursor: pointer; position: relative; font: inherit;
 }
 .pk-eng-menu__item:hover { background: var(--metre-hover, #F0EEE6); }
 .pk-eng-menu__item[aria-checked="true"]::before {
-  content: ""; position: absolute; left: 10px; top: 14px; width: 6px; height: 6px; background: var(--metre-accent, #96681C);
+  content: ""; position: absolute; left: 10px; top: 11px; width: 6px; height: 6px; background: var(--metre-accent, #96681C);
 }
 .pk-eng-menu__item--dim .pk-eng-menu__name { color: var(--metre-muted, #73726C); }
 /* 模型列表最底下「用谁的模型」那一行（laolao-metre-engine-upstream.js）：上面一道细线（画在按钮外，悬停底色不被切）、多留 5px，和模型行分开（uireview 11-26 02:31Z）。 */
@@ -43,8 +43,8 @@ html[data-laolao-mode="metre"] .pk-eng-menu__item--upstream::after { content: ""
 .pk-eng-menu__note { color: var(--metre-muted, #73726C); font-size: 12px; }
 .pk-eng-menu__back { border: 0; background: transparent; color: var(--metre-muted, #73726C); cursor: pointer; padding: 4px 10px; font: inherit; }
 .pk-eng-menu__wait { padding: 10px; color: var(--metre-muted, #73726C); }
-.pk-eng-menu__off { display: grid; gap: 8px; margin: 4px 4px 8px; padding: 10px; border-radius: 10px; background: var(--metre-hover, #F0EEE6); }
-.pk-eng-menu__levels { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 6px 4px; margin-top: 4px; border-top: 1px solid var(--pk-menu-rule, var(--metre-line, #E8E6DC)); position: sticky; bottom: 0; background: var(--metre-surface, #fff); } /* 列表比菜单高时「放手程度」贴住列表底边、不跟着滚走：四档按钮整排可见（L75：差几 px 时按钮下边框被菜单底边切掉）。只动 CSS，不碰 #134 改的 js 那一行 */ .pk-eng-menu__levels.is-below::before { content: ""; position: absolute; left: 0; right: 0; top: -13px; height: 12px; background: linear-gradient(transparent, var(--metre-line-strong, #D9D6CC)); pointer-events: none; } /* B91：贴底的放手程度盖住了列表底边的渐变，列表还没滚到底时把它补在这一节上沿 */
+.pk-eng-menu__off { display: grid; gap: 8px; margin: 2px 4px 6px; padding: 8px; border-radius: 10px; background: var(--metre-hover, #F0EEE6); }
+.pk-eng-menu__levels { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 6px 4px; margin-top: 4px; border-top: 1px solid var(--pk-menu-rule, var(--metre-line, #E8E6DC)); } /* 用户 11-30：引擎列表区域太窄，被下面「放手程度」切掉一半。这一节现在是 body 的同级兄弟（flex: none），在列表的滚动区外面，永远不会和最后一行互相压，也不用再贴底或标 is-below */
 .pk-eng-menu__label { width: 100%; color: var(--metre-muted, #73726C); font-size: 12px; padding: 0 4px 2px; }
 .pk-eng-seg { border: 1px solid var(--metre-line-strong, #D9D6CC); background: transparent; color: inherit; border-radius: 7px; padding: 4px 9px; cursor: pointer; font: inherit; font-size: 12.5px; }
 .pk-eng-seg[aria-pressed="true"] { background: var(--metre-text, #1F1E1D); color: var(--metre-bg, #FAF9F5); border-color: transparent; }
@@ -55,7 +55,14 @@ html[data-laolao-mode="metre"][data-pk-engine="on"] .chat-main > :not(.pk-eng-st
 .pk-eng-stage {
   position: absolute; inset: 0; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) 0; grid-template-rows: minmax(0, 1fr) auto;
   color: var(--metre-text, #1F1E1D); font: 400 15.5px/1.7 var(--metre-sans, system-ui, sans-serif); visibility: visible;
+  /* 11-30 用户走查：像素舞台底图从 .chat-main 透上来，盖住输入框、底栏按钮和消息字；
+     12-01 改窄：不整块垫底（会把舞台图全盖住，协调者二次打回），
+     照 Metre 原生 composer 和首页同款做法，只给文字/输入控件各自补底，
+     .pk-eng-you / .pk-eng-code 已有的 background，这里补 .pk-eng-reply 和
+     .pk-eng-dock 两处漏的。 */
 }
+.pk-eng-reply { background: var(--metre-bg, #FAF9F5); border-radius: 10px; padding: 2px 4px; margin: -2px -4px; }
+.pk-eng-dock { background: var(--metre-bs-plate, linear-gradient(to top, var(--metre-bg, #FAF9F5) 100%, transparent 100%)); }
 .pk-eng-stage--drawer { grid-template-columns: minmax(0, 1fr) min(440px, 42%); }
 .pk-eng-scroll { grid-column: 1; grid-row: 1; overflow: auto; scrollbar-gutter: stable; }
 .pk-eng-col { width: min(768px, calc(100% - 48px)); margin: 0 auto; padding: 24px 0 40px; }
@@ -156,8 +163,7 @@ html[data-laolao-mode="metre"][data-pk-engine="on"] .chat-main > :not(.pk-eng-st
 .pk-eng-btn:disabled { opacity: 0.5; cursor: default; }
 
 .pk-eng-banner { display: grid; gap: 10px; margin-bottom: 12px; }
-.pk-eng-banner:empty { display: none; }
-.pk-eng-empty { display: flex; gap: 18px; align-items: flex-start; padding: 48px 8px 8px; }
+.pk-eng-banner:empty { display: none; } .pk-eng-empty { display: flex; gap: 18px; align-items: flex-start; padding: 48px 8px 8px; }
 .pk-eng-empty__glyph { width: 36px; height: 36px; fill: var(--metre-text, #1F1E1D); flex: none; margin-top: 4px; }
 .pk-eng-empty__title { font: italic 400 26px/1.2 var(--metre-serif, Georgia, serif); }
 .pk-eng-empty__title span { font: 400 13px/1 var(--metre-mono, ui-monospace, monospace); color: var(--metre-muted, #73726C); margin-left: 12px; font-style: normal; }
@@ -169,6 +175,7 @@ html[data-laolao-mode="metre"][data-pk-engine="on"] .chat-main > :not(.pk-eng-st
   display: flex; align-items: flex-end; gap: 8px; padding: 10px 10px 10px 16px; background: var(--metre-surface, #fff);
   border: 1px solid var(--metre-line-strong, #D9D6CC); border-radius: 20px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04);
 }
+.pk-eng-send-error { margin: 6px 4px 0; color: var(--metre-danger, #b34339); font: 400 13px/1.4 var(--metre-sans, system-ui, sans-serif); } .pk-eng-send-error[hidden] { display: none; }
 .pk-eng-input:focus-within { border-color: #C9C6BA; }
 .pk-eng-input textarea {
   flex: 1; min-height: 28px; max-height: 220px; resize: none; border: 0; outline: 0; background: transparent; color: var(--metre-text, #1F1E1D);
@@ -305,10 +312,3 @@ html[data-laolao-mode="metre"] #laolao-session-manager .sidebar-recent-session__
 .pk-eng-more__text { display: grid; gap: 1px; flex: 1; min-width: 0; }
 .pk-eng-more__text .pk-eng-menu__note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pk-eng-more__meta { color: var(--metre-muted, #73726C); font-size: 11.5px; }
-/* 关于页「第三方许可」弹窗：开在设置页里，用设置页自己的配色变量 */
-.pk-notices { width: min(640px, calc(100vw - 48px)); max-height: min(80vh, 720px); padding: 0; border: 1px solid var(--pinkie-settings-border, #E8E6DC); border-radius: 14px;
-  background: var(--pinkie-settings-card, #fff); color: var(--pinkie-settings-ink, #1F1E1D); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18); }
-.pk-notices[open] { display: flex; flex-direction: column; }
-.pk-notices::backdrop { background: rgba(20, 12, 18, 0.32); }
-.pk-notices__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--pinkie-settings-border, #E8E6DC); }
-.pk-notices__text { margin: 0; padding: 14px 16px 18px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 13px/1.7 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }

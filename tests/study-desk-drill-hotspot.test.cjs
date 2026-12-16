@@ -260,6 +260,8 @@ function load({source = SOURCE} = {}) {
   };
   ctx.window = ctx;
   vm.createContext(ctx);
+  const progress = fs.readFileSync(path.join(__dirname, '../ui/injections/laolao-game-progress.js'), 'utf8');
+  vm.runInContext(progress, ctx, {filename: 'laolao-game-progress.js'});
   vm.runInContext(source, ctx, {filename: 'laolao-study-desk-drill.js'});
   return {ctx, doc, desk, reward, flushTimers() { while (timers.length) timers.shift()(); }};
 }
@@ -460,4 +462,40 @@ test('caa3bb99：作答页题型小字在题干上面，星星是矢量而不是
   const stars = m.root.querySelector('.pk-drill-stars');
   assert.ok(stars.innerHTML.includes('<svg'), '星星要用矢量小星');
   assert.doesNotMatch(stars.textContent, /[⭐🌟✨]/);
+});
+
+test('最后一道题已保存，反馈页关闭再恢复只会结算；结算失败可续，不重复提交答案', async () => {
+  const store = new Map();
+  const launch = () => {
+    const h = load();
+    h.ctx.localStorage = {
+      getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k),
+    };
+    return h;
+  };
+  const route = {source: 'notes', scope: {ids: ['q1']}};
+  const key = 'pinkie-drill-progress-v1';
+  const entry = () => Object.values(JSON.parse(store.get(key) || '{}'))[0];
+  const first = mountDrill(launch(), route);
+  await answerChoice(first, 1);
+  assert.equal(first.calls.filter(c => c.name === 'answer').length, 1);
+  first.runtime.unmount();
+  assert.equal(entry()?.index, 1);
+  const fail = mountDrill(launch(), route, {
+    onRequest(name) { if (name === 'finish') throw new Error('结算连接中断'); },
+  });
+  await settle();
+  byText(fail.root, 'button', '接着背').click();
+  await settle();
+  assert.equal(fail.calls.filter(c => c.name === 'answer').length, 0);
+  assert.equal(fail.calls.filter(c => c.name === 'finish').length, 1);
+  fail.runtime.unmount();
+  assert.equal(entry()?.index, 1, '未完成结算不能删草稿');
+  const success = mountDrill(launch(), route);
+  await settle();
+  byText(success.root, 'button', '接着背').click();
+  await settle();
+  assert.equal(success.calls.filter(c => c.name === 'answer').length, 0);
+  assert.equal(success.calls.filter(c => c.name === 'finish').length, 1);
+  assert.equal(entry(), undefined);
 });

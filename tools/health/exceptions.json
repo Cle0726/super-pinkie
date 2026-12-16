@@ -104,19 +104,19 @@
   {
     "file": "ui/injections/laolao-head.fragment.html",
     "metric": "lines",
-    "reason": "来自合并 audit/pinkie-1112（学习台游戏 v4；B 类，只允许本次实测值）。 合并 feat/metre-engines 时再加 2 行：Metre 引擎台的两个新文件 laolao-metre-engine.css / .js 只能在这里登记加载（?v=@hash），功能本身全在新文件里。 另：合并 feat/metre-ui-polish（PR #67，Metre 界面线）时再加 5 行：Metre 的总谱按键（laolao-metre-keys.css）、后台状态带（laolao-metre-backstage.js）、对话区基础显示修补（laolao-metre-display.css）、待发送一条（laolao-metre-queue.js）、侧栏会话列表整理（laolao-metre-list.js）五个新文件只能在这里登记加载（?v=@hash），功能本身全在新文件里。 另：第四批「对话和输入」（feat/metre-b4-chat-input）再加 2 行：Metre 对话区换皮 laolao-metre-chat.css 和输入框历史重画 laolao-composer-history.js 两个新文件只能在这里登记加载（?v=@hash），功能本身全在新文件里。 ui2「以后」S 级再加 1 行：Metre 设置弹层「对话」卡片的新文件 laolao-metre-prefs.js 只能在这里登记加载（?v=@hash），功能全在新文件里。 另：ui5 第一批（P3 允许清单）再加 2 行：Metre 设置弹层「允许的命令」卡片的两个新文件 laolao-metre-allow.css / .js 只能在这里登记加载（?v=@hash），功能本身全在新文件里。 ui3 B-C3/B-T3（11-24，#85）再加 1 行：Metre 代码块 diff 配色、夜间代码块底色和从右往左文字的 laolao-metre-code.css 只能在这里登记加载（?v=@hash），规则全在新文件里。 ui3 R4（11-24）再加 2 行：Metre「预览本地服务」laolao-metre-preview.css / .js 只能在这里登记加载（?v=@hash），功能本身全在新文件里。 第六批（m5，feat/m5-b6-native-workspace）再加 2 行：laolao-metre-workspace.css / .js（S1 会话筛选、K2 Esc、K3 会话快捷键）只能在这里登记加载，功能全在新文件里。 m5 I8（11-25，feat/m5-i8-next-suggest）再加 2 行：Metre「下一句建议」laolao-metre-suggest.css / .js 只能在这里登记加载（?v=@hash），功能本身全在新文件里。 ui3 M13（11-24）再加 3 行：Metre 来源角标和引用卡 laolao-metre-cite.css / .js、M14 朗读键 laolao-metre-read.js 只能在这里登记加载（?v=@hash），功能本身全在新文件里。 界面线 5 第二批 U4 收藏模型再加 2 行：Metre 的两个新文件 laolao-metre-fav.css / .js 只能在这里登记加载（?v=@hash），功能全在新文件里；regions.json 不加行（metre 区域 files 里原来重复登记了一遍 laolao-metre-engine.css / .js，换成了这两个新文件）。",
-    "value": 234
+    "reason": "来自合并 audit/pinkie-1112（学习台游戏 v4；B 类，只允许本次实测值）。 合并 feat/metre-engines 时再加 2 行：Metre 引擎台的两个新文件 laolao-metre-engine.css / .js 只能在这里登记加载（?v=@hash），功能本身全在新文件里。 另：合并 feat/metre-ui-polish（PR #67，Metre 界面线）时再加 5 行：Metre 的总谱按键（laolao-metre-keys.css）、后台状态带（laolao-metre-backstage.js）、对话区基础显示修补（laolao-metre-display.css）、待发送一条（laolao-metre-queue.js）、侧栏会话列表整理（laolao-metre-list.js）五个新文件只能在这里登记加载（?v=@hash），功能本身全在新文件里。 另：第四批「对话和输入」（feat/metre-b4-chat-input）再加 2 行：Metre 对话区换皮 laolao-metre-chat.css 和输入框历史重画 laolao-composer-history.js 两个新文件只能在这里登记加载（?v=@hash），功能本身全在新文件里。 ui2「以后」S 级再加 1 行：Metre 设置弹层「对话」卡片的新文件 laolao-metre-prefs.js 只能在这里登记加载（?v=@hash），功能全在新文件里。 另：ui5 第一批（P3 允许清单）再加 2 行：Metre 设置弹层「允许的命令」卡片的两个新文件 laolao-metre-allow.css / .js 只能在这里登记加载（?v=@hash），功能本身全在新文件里。 ui3 B-C3/B-T3（11-24，#85）再加 1 行：Metre 代码块 diff 配色、夜间代码块底色和从右往左文字的 laolao-metre-code.css 只能在这里登记加载（?v=@hash），规则全在新文件里。 ui3 R4（11-24）再加 2 行：Metre「预览本地服务」laolao-metre-preview.css / .js 只能在这里登记加载（?v=@hash），功能本身全在新文件里。 第六批（m5，feat/m5-b6-native-workspace）再加 2 行：laolao-metre-workspace.css / .js（S1 会话筛选、K2 Esc、K3 会话快捷键）只能在这里登记加载，功能全在新文件里。 m5 I8（11-25，feat/m5-i8-next-suggest）再加 2 行：Metre「下一句建议」laolao-metre-suggest.css / .js 只能在这里登记加载（?v=@hash），功能本身全在新文件里。 ui3 M13（11-24）再加 3 行：Metre 来源角标和引用卡 laolao-metre-cite.css / .js、M14 朗读键 laolao-metre-read.js 只能在这里登记加载（?v=@hash），功能本身全在新文件里。 界面线 5 第二批 U4 收藏模型再加 2 行：Metre 的两个新文件 laolao-metre-fav.css / .js 只能在这里登记加载（?v=@hash），功能全在新文件里；regions.json 不加行（metre 区域 files 里原来重复登记了一遍 laolao-metre-engine.css / .js，换成了这两个新文件）。 另：合并 feat/chat-usage-all-modes（#769）再加 3 行：令牌/百分比格式统一脚本 laolao-token-format.js、所有模式对话页用量 laolao-chat-usage.css / .js 三个新文件只能在这里登记加载（?v=@hash），功能本身全在新文件里。#769 新注入文件登记，协调者 12-01 认可。",
+    "value": 237
   },
   {
     "file": "ui/injections/regions.json",
     "metric": "lines",
-    "reason": "合并 feat/metre-engines：Metre 引擎台的两个新文件 laolao-metre-engine.css / .js 在 metre 区域 files 里各登记一行（ui-region-ownership 测试要求头片段加载的每个文件都归属一个区域；本文件一行一个文件名，没有通配写法）。只多这 2 行，没有新区域、新根选择器或跨区域 CSS 放行。 另：合并 feat/metre-ui-polish（PR #67）时，Metre 界面线的新注入文件在 metre 区域 files 里各登记一行，同样只多这些行，没有新区域、新根选择器或跨区域 CSS 放行。 另：第四批「对话和输入」再加 2 行：laolao-metre-chat.css 登记在 metre 区域，laolao-composer-history.js 登记在 composer 区域，各一行，没有新区域、新根选择器或跨区域 CSS 放行。 ui2「以后」S 级再加 1 行：metre 区域登记新文件 laolao-metre-prefs.js（同样一行一个文件名），没有新区域、新根选择器。 另：ui5 第一批（P3 允许清单）在 metre 区域 files 里登记 laolao-metre-allow.css / .js 各一行，同样没有新区域、新根选择器或跨区域 CSS 放行。 ui3 B-C3/B-T3（11-24，#85）同理再加 1 行：laolao-metre-code.css 登记在 metre 区域 files 里，同样没有新区域、新根选择器或跨区域放行。 ui3 R4（11-24）同理再加 2 行：laolao-metre-preview.css / .js 登记在 metre 区域 files 里，同样没有新区域、新根选择器或跨区域放行。 第六批（m5，feat/m5-b6-native-workspace）再加 2 行：laolao-metre-workspace.css / .js 登记在 metre 区域 files 里，同样没有新区域、新根选择器或跨区域放行。 m5 I8（11-25）同理再加 2 行：laolao-metre-suggest.css / .js 登记在 metre 区域 files 里，同样没有新区域、新根选择器或跨区域放行。 ui3 M13（11-24）同理再加 3 行：laolao-metre-cite.css / .js、laolao-metre-read.js 登记在 metre 区域 files 里，同样没有新区域、新根选择器或跨区域放行。",
-    "value": 397
+    "reason": "合并 feat/metre-engines：Metre 引擎台的两个新文件 laolao-metre-engine.css / .js 在 metre 区域 files 里各登记一行（ui-region-ownership 测试要求头片段加载的每个文件都归属一个区域；本文件一行一个文件名，没有通配写法）。只多这 2 行，没有新区域、新根选择器或跨区域 CSS 放行。 另：合并 feat/metre-ui-polish（PR #67）时，Metre 界面线的新注入文件在 metre 区域 files 里各登记一行，同样只多这些行，没有新区域、新根选择器或跨区域 CSS 放行。 另：第四批「对话和输入」再加 2 行：laolao-metre-chat.css 登记在 metre 区域，laolao-composer-history.js 登记在 composer 区域，各一行，没有新区域、新根选择器或跨区域 CSS 放行。 ui2「以后」S 级再加 1 行：metre 区域登记新文件 laolao-metre-prefs.js（同样一行一个文件名），没有新区域、新根选择器。 另：ui5 第一批（P3 允许清单）在 metre 区域 files 里登记 laolao-metre-allow.css / .js 各一行，同样没有新区域、新根选择器或跨区域 CSS 放行。 ui3 B-C3/B-T3（11-24，#85）同理再加 1 行：laolao-metre-code.css 登记在 metre 区域 files 里，同样没有新区域、新根选择器或跨区域放行。 ui3 R4（11-24）同理再加 2 行：laolao-metre-preview.css / .js 登记在 metre 区域 files 里，同样没有新区域、新根选择器或跨区域放行。 第六批（m5，feat/m5-b6-native-workspace）再加 2 行：laolao-metre-workspace.css / .js 登记在 metre 区域 files 里，同样没有新区域、新根选择器或跨区域放行。 m5 I8（11-25）同理再加 2 行：laolao-metre-suggest.css / .js 登记在 metre 区域 files 里，同样没有新区域、新根选择器或跨区域放行。 ui3 M13（11-24）同理再加 3 行：laolao-metre-cite.css / .js、laolao-metre-read.js 登记在 metre 区域 files 里，同样没有新区域、新根选择器或跨区域放行。 另：合并 feat/chat-usage-all-modes（#769）再加 3 行：laolao-token-format.js 登记在 common 区域，laolao-chat-usage.css / .js 登记在 chat-thread 区域 files 里，各一行，没有新区域、新根选择器或跨区域放行。#769 新注入文件登记，协调者 12-01 认可。",
+    "value": 400
   },
   {
     "file": "ui/injections/laolao-metre-engine.css",
     "metric": "lines",
-    "reason": "feat/metre-engine-pinkie-upstream-3（11-26 engines，#127）加 3 行：模型列表最底下「改用碧琪模型 / 改回我自己的账号」那一行和上面的模型行分开（上方 1px 分隔线 + 5px 上间距，uireview 11-26 02:31Z 打回要求），一行注释、两条只在 Metre 的规则，没有 !important。放在引擎菜单自己的样式文件里，不另开文件（另开要再加头片段 / regions 各 1 行）。",
+    "reason": "feat/metre-engine-pinkie-upstream-3（11-26 engines，#127）加 3 行：模型列表最底下「改用碧琪模型 / 改回我自己的账号」那一行和上面的模型行分开（上方 1px 分隔线 + 5px 上间距，uireview 11-26 02:31Z 打回要求），一行注释、两条只在 Metre 的规则，没有 !important。放在引擎菜单自己的样式文件里，不另开文件（另开要再加头片段 / regions 各 1 行）。 11-30 修 fix/engine-chat-stage-overlay（用户走查：外部引擎对话页输入框和底栏按钮被像素舞台图穿透、字混在舞台图里看不清），12-01 协调者打回后改窄：原先 .pk-eng-stage 整块垫 --metre-bg 不透明底的做法会把像素舞台图全盖住，改成照 Metre 原生 composer / 首页同款做法，只给 .pk-eng-reply（文字区）和 .pk-eng-dock（输入框底栏）各自补一条 background 声明，这两处是 .pk-eng-you / .pk-eng-code 已有背景之外真正漏的；12-03 移除关于页「第三方许可」弹窗 .pk-notices* 7 行，实测行数由 321 降至 314，没有新选择器、没有 !important、没有新增全局名或观察器。",
     "value": 314
   },
   {
@@ -136,12 +136,6 @@
     "metric": "setIntervals",
     "value": 1,
     "reason": "M3 返工：恢复原生定时语义"
-  },
-  {
-    "file": "ui/injections/laolao-metre-engine.js",
-    "metric": "lines",
-    "value": 1374,
-    "reason": "用户 11-24：界面上不再出现 OpenClaw，MIT 声明只放在关于页「第三方许可」弹窗里。多出的 31 行全在 NOTICES 段里：OpenClaw 的 MIT 全文 21 行（法律要求一字不改，和 openclaw@2026.7.1-2 包里的 LICENSE 逐字对过），中英两段说明加分隔共 9 行，注释 1 行。许可文字不能拆到别的文件：metre-engine-ui 测试要求全项目只有这一段 NOTICES。"
   },
   {
     "file": "ui/injections/laolao-metre-code.css",
@@ -180,9 +174,21 @@
     "reason": "P195 / K8-4（11-29，feat/k8-4-metre-board-frontend）：删掉九张卡的版式示例（SAMPLE）和『示例 · 待接入』标签，换成真的空状态（没有 Metre 会话）和加载状态（数据没读到时），数据层加 renderNoSession() / renderLoading() 两段判断、按会话状态切换摘要文案；『此刻』格里的状态词改用 METRE-BOARD-SPEC.md 第一节 ① 的口径，不再重复『等你』卡标题上的数字。净增 2 行都在这两段状态判断和文案映射里，没有新增全局名、观察器或定时器（B 类，只允许本次实测值）。"
   },
   {
-    "file": "ui/injections/laolao-metre-board.css",
+    "file": "ui/injections/laolao-metre-home.js",
     "metric": "lines",
-    "value": 504,
-    "reason": "macdev5 G4 规则入口（11-26）：「项目规矩」一行的样式，只用 .pk-mb-rules 前缀，跟在项目记忆样式后面，沿用 --metre-* 变量，没有 !important（B 类，只允许本次实测值）。"
+    "value": 359,
+    "reason": "同上（fix/engine-chat-stage-overlay）：syncTitle() 里加 3 行 —— 引擎台开着时优先读 root.dataset.pkEngineTitle（会话真实标题），侧栏那一行常常还没起名就还是「新会话」；MutationObserver 的 attributeFilter 多看 data-pk-engine / data-pk-engine-title 两个属性才会在切换时重算。没有新全局名或新观察器，只扩已有这一个。"
+  },
+  {
+    "file": "ui/injections/laolao-run-status.js",
+    "metric": "lines",
+    "value": 695,
+    "reason": "同上（fix/engine-chat-stage-overlay）：composer() 再加 2 行 —— 引擎台开着时（data-pk-engine=\"on\"）优先取 .pk-eng-input 作锚点，原生输入框这时只是 visibility:hidden、量出来的还是旧位置，运行条和里面挂的记忆芯片（「• 3」）跟着它才会漂走。没有新全局名、定时器或观察器。"
+  },
+  {
+    "file": "ui/injections/laolao-capabilities.js",
+    "metric": "lines",
+    "value": 596,
+    "reason": "K7-2c（feat/k7-2c-mcp-ui）：连接器「其他服务」弹层加「远程服务 / 本地命令」切换，本地命令三个输入（启动命令、参数、环境变量）与提交时的拆分解析（args 按空格拆、env 按行解析 KEY=VALUE），命令为空报「填一下启动命令」；「高级（JSON）」仍优先。功能只能写在这个既有文件里，没有新文件可拆。没有新增 !important、观察器、定时器或 window.__ 全局名（仍为 2 个）。"
   }
 ]

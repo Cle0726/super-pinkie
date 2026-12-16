@@ -1,13 +1,14 @@
 """build-win.ps1 stamps which kind of build a package is into build-info.json (channel).
 
-tools/cle-pkg-win install-cle only installs a package whose channel is "cle", so a local
-build with the C.le. core (PINKIE_CORE=cle) has to say so. Release builds must stay
+tools/cle-pkg-win install-cle checks core first, falling back to channel for older packages.
+A local build with the C.le. core (PINKIE_CORE=cle) also has channel "cle". Release builds must stay
 "release" whatever the core, and everything that switches on release behaviour (the
 settings guard, the release splash, feedback keys) must keep testing for "release" only,
 so a "cle" build behaves exactly like a dev build.
 """
 
 import os
+import json
 import re
 import shutil
 import subprocess
@@ -25,6 +26,22 @@ def channel_line():
 
 
 class BuildChannelTest(unittest.TestCase):
+    def test_build_info_contains_actual_core_metadata(self):
+        shell = shutil.which("powershell") or shutil.which("pwsh")
+        if not shell:
+            self.skipTest("no PowerShell on this machine")
+        lines = [line.strip() for line in BUILD.splitlines() if line.lstrip().startswith("$buildInfo = [ordered]@{")]
+        self.assertEqual(len(lines), 1)
+        script = ("$coreInfo = [pscustomobject]@{ core = 'cle'; version = 'test-version'; sha256 = 'test-sha' }\n"
+                  "$guardChannel = 'dev'; $guardVersion = 'app-version'; $guardCommit = 'abc'\n"
+                  + lines[0] + "\n$buildInfo | ConvertTo-Json -Compress")
+        result = subprocess.run([shell, "-NoProfile", "-NonInteractive", "-Command", script],
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        info = json.loads(result.stdout)
+        self.assertEqual((info.get("core"), info.get("coreVersion"), info.get("coreSha256")),
+                         ("cle", "test-version", "test-sha"))
+
     def test_every_release_switch_still_tests_for_release_only(self):
         uses = re.findall(r"\$guardChannel -(eq|ne) '([a-z]+)'", BUILD)
         self.assertTrue(uses)

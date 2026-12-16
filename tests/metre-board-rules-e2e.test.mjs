@@ -57,7 +57,7 @@ test(`项目规矩：只列出存在的规则文件，点开在工作台里（${
     assert.deepEqual(await tab.evaluate(() => window.qa.opened), [{path: 'CLAUDE.md', options: {pinned: true}}], '点一下在工作台里打开来改');
 
     await openBoard(tab, []);
-    assert.match(await tab.evaluate(() => document.querySelector('#pk-metre-board .pk-mb-rules')?.textContent || ''), /还没有规则文件/, '一个都没有时说清楚');
+    assert.match(await tab.evaluate(() => document.querySelector('#pk-metre-board .pk-mb-rules')?.textContent || ''), /暂无规则/, '一个都没有时说清楚');
 
     // 旧网关没有 fs.stat：这一行不画，项目记忆照常显示
     await openBoard(tab, 'fail');

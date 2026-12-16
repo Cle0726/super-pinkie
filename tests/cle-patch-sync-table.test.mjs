@@ -279,3 +279,20 @@ test('Markdown 渲染：空分类写（无），sha 截短到 12 位', () => {
   assert.match(md, new RegExp(`\`${'b'.repeat(12)}\``));
   assert.ok(!md.includes('b'.repeat(13)));
 });
+
+test('精确待同步例外只放行指定双哈希，仍报告待同步，其余漂移继续失败', () => {
+  const root = makeRepo();
+  const file = path.join(tmp('l82-cli-'), 'pinkie-patches.json');
+  fs.writeFileSync(file, makeManifest([{name:'apply-gamma',file:'patch/apply-gamma.mjs',sha256:sha(PATCHES['apply-gamma.mjs'])}]));
+  const base = ['--manifest',file,'--repo-root',root,'--fail-on-pending'];
+  const exact = `apply-beta:${sha(PATCHES['apply-beta.mjs'])}:${sha('console.log("beta v1");\n')}`;
+  const out = capture(), err = capture();
+  assert.equal(runCli([...base,'--allow-pending-exact',exact],{stdout:out,stderr:err}),0);
+  assert.match(out.text,/待同步 1/);
+  assert.match(err.text,/仍待同步/);
+  assert.equal(runCli([...base,'--allow-pending-exact',exact.replace('apply-beta','apply-alpha')],{stdout:capture(),stderr:capture()}),1);
+  assert.equal(runCli([...base,'--allow-pending-exact',exact.replace(sha(PATCHES['apply-beta.mjs']),sha('changed'))],{stdout:capture(),stderr:capture()}),1);
+  fs.writeFileSync(file,makeManifest());
+  assert.equal(runCli([...base,'--allow-pending-exact',exact],{stdout:capture(),stderr:capture()}),1);
+  assert.equal(runCli([...base,'--allow-pending-exact','invalid'],{stdout:capture(),stderr:capture()}),2);
+});

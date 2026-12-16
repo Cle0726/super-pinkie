@@ -1,5 +1,4 @@
 /* laolao-metre-board-data —— 把 Metre 总控台的九块接上真数据（批 5，BOARD-HANDOFF.md）。
- *
  * 骨架（laolao-metre-board.js）只管页面；这里只管请求和渲染：
  *   - 数据：`pinkie.metre.board {sessionKey}` 一次拿齐八块；项目记忆读 `pinkie.metre.memory`。
  *   - 刷新：总控台开着时，`pinkie:gateway-event` 来了就刷，每秒最多一次。关着时不拉整份数据，
@@ -43,7 +42,7 @@
     return `<svg class="pk-mb-rest" viewBox="0 0 18 24" shape-rendering="crispEdges" aria-hidden="true">${dots}</svg>`;
   })();
   const empty = (text) => { const node = h('div', 'pk-mb-empty pk-mb-empty--rest', `${restGlyph}<span>${esc(text)}</span>`); return node; };
-  const KIND = {dispatch: ['分谱', 'run'], report: ['交回', 'done'], end: ['奏完', 'done'], error: ['出错', 'fail'], stop: ['收住', 'wait'], memory: ['记忆', 'done'], message: ['消息', 'wait']};
+  const KIND = {dispatch: ['分谱', 'run'], report: ['交回', 'done'], end: ['奏完', 'done'], error: ['出错', 'fail'], stop: ['收住', 'wait'], memory: ['记忆', 'done'], message: ['消息', 'wait'], session_replaced: ['换记录', 'wait']};
   // K8-4：「此刻」只说一个状态词，不重复「等你」卡标题上已经有的数字（METRE-BOARD-SPEC.md 第一节 ①）。
   const stripPendingCount = (text) => String(text || '').replace(/（\d+）$/, '');
   // 柱状图左边的短名（两个字，放得下）；完整的类别名在悬停提示里。
@@ -65,7 +64,7 @@
 
   // ---------- 各块 ----------
   function planNode(plan) {
-    if (!plan?.items?.length) return empty('Metre 还没排节目单（三步以上的活它会先排一张）。');
+    if (!plan?.items?.length) return empty('暂无节目单');
     const list = h('ol', 'pk-mb-steps');
     for (const item of plan.items) {
       const state = {done: 'done', active: 'run', pending: 'wait', blocked: 'fail'}[item.status] || 'wait';
@@ -80,7 +79,8 @@
   }
 
   function sessionsNode(sessions, now) {
-    if (!sessions.length) { prevGeo = prevGeo || new Map(); return empty('还没有声部。Metre 分谱以后，每个声部在这里占一行。'); }
+    const boxes = (sessionsNode.openMessageBoxes ??= new Map()), live = new Set(sessions.map((s) => s.key)); for (const [key, form] of boxes) if (!live.has(key)) { boxes.delete(key); form.remove(); }   // 打开中的发消息表单挂函数上（单独切源码进 VM 的测试也拿得到），声部这轮没了就清掉
+    if (!sessions.length) { prevGeo = prevGeo || new Map(); return empty('暂无声部'); }
     const from = Math.min(...sessions.map((s) => s.spans[0]?.from || s.startedAt || now));
     const total = Math.max(60_000, now - from);
     const pct = (t) => Math.max(0, Math.min(100, ((t - from) / total) * 100));
@@ -123,7 +123,7 @@
       if (s.status === 'running') btn('停止', async (ev) => { ev.currentTarget.disabled = true; try { if (!s.external) await rpc('chat.abort', {sessionKey: s.key, preserveSideRuns: false}, 12_000); else if (s.threadId) await rpc('pinkie.engines.stop', {threadId: s.threadId}, 30_000); } catch {} refreshSoon(); });   // 外部引擎声部不吃 chat.abort，走引擎的停止接口
       btn('发消息', () => messageBox(row, s));
       line.append(acts);
-      row.append(part, track, meta, line);
+      row.append(part, track, meta, line); const openBox = boxes.get(s.key); if (openBox) row.append(openBox);   // 搬回原节点，草稿不丢
       score.append(row);
     }
     const now$ = h('div', 'pk-mb-score__now'), nowPct = pct(now);
@@ -140,10 +140,10 @@
     return out;
   }
 
+  function closeMessageBox(key, form) { const boxes = sessionsNode.openMessageBoxes; if (boxes?.get(key) === form) boxes.delete(key); form.remove(); }   // 发完 / Esc / 声部消失都走这里，免得下次刷新把旧表单搬到新行
   function messageBox(row, s) {
     if (row.querySelector('.pk-mb-msg')) return;
-    const form = h('form', 'pk-mb-msg', `<input type="text" maxlength="2000" placeholder="发给「${esc(s.title)}」…" aria-label="发给子会话的消息"><button type="submit">发送</button>`);
-    const input = form.querySelector('input');
+    const form = h('form', 'pk-mb-msg', `<input type="text" maxlength="2000" placeholder="发给「${esc(s.title)}」…" aria-label="发给子会话的消息"><button type="submit">发送</button>`); (sessionsNode.openMessageBoxes ??= new Map()).set(s.key, form); const input = form.querySelector('input');
     form.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       const text = input.value.trim();
@@ -151,17 +151,16 @@
       form.querySelector('button').disabled = true;
       try {
         await (s.external ? rpc('pinkie.engines.say', {sessionKey: s.key, text}, 60_000) : rpc('chat.send', {sessionKey: s.key, message: text, idempotencyKey: 'pinkie-board-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8)}, 12_000)); // 外部引擎的声部：递给引擎
-        form.remove();
-        refreshSoon();
+        closeMessageBox(s.key, form); refreshSoon();
       } catch { form.querySelector('button').disabled = false; input.setCustomValidity('没发出去，再试一次'); input.reportValidity(); }
     });
-    input.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); form.remove(); } });
+    input.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); closeMessageBox(s.key, form); } });
     row.append(form);
     input.focus();
   }
 
   function pendingNode(pending) {
-    if (!pending.length) return empty('现在没有等你回答或确认的事。');
+    if (!pending.length) return empty('暂无');
     const wrap = h('div', 'pk-mb-cues');
     for (const item of pending) {
       const cue = h('div', 'pk-mb-cue', `<small>${item.fromChild ? '来自子会话：' : ''}${esc(item.title)} · ${item.kind === 'ask_user' ? '等你回答' : '等你确认'} · ${clock(item.askedAt)}${item.expiresAt > Date.now() ? ` · 还剩 ${span(item.expiresAt - Date.now())}` : ''}</small><p>${esc(item.text)}</p>`);
@@ -177,12 +176,13 @@
   }
 
   function timelineNode(timeline) {
-    if (!timeline.length) { prevEvents = prevEvents || new Set(); return empty('还没有事情发生。'); }
+    const items = [...(timeline || []), ...(window.Pinkie?.threadEvents?.timelineEntries?.(sessionKey()) || [])];
+    if (!items.length) { prevEvents = prevEvents || new Set(); return empty('暂无记录'); }
     const list = h('ol', 'pk-mb-events'), seen = new Set();
-    for (const item of timeline) {
-      const [word, state] = KIND[item.kind] || [item.kind, 'wait'], key = `${item.at}|${item.kind}|${item.text}`;
+    for (const item of items) {
+      const [word, state] = KIND[item.kind] || [item.kind, 'wait'], key = `${item.at}|${item.kind}|${item.sequence || ''}|${item.text}`;
       const li = h('li', prevEvents && !prevEvents.has(key) ? 'is-new' : '', `<time>${clock(item.at)}</time><i aria-hidden="true"></i><b>${word}</b><span>${esc(item.text)}</span>`);
-      li.dataset.state = state;
+      li.dataset.state = state; if (item.sequence != null) { li.dataset.threadSeq = String(item.sequence); li.dataset.eventKind = item.kind; if (item.reason) li.dataset.replaceReason = item.reason; if (item.previousSessionKey) li.dataset.prevSession = item.previousSessionKey; if (item.newSessionKey) li.dataset.newSession = item.newSessionKey; }
       list.append(li); seen.add(key);
     }
     prevEvents = seen;
@@ -190,7 +190,7 @@
   }
 
   function changesNode(changes) {
-    if (!changes.length) return empty('还没有声部改过文件。');
+    if (!changes.length) return empty('暂无改动');
     const wrap = h('div', 'pk-mb-files');
     for (const group of changes) {
       wrap.append(h('h4', '', `${esc(group.title)}<small>${group.files.length} 个文件</small>`));
@@ -216,7 +216,7 @@
     const wrap = h('div', '');
     wrap.append(h('div', 'pk-mb-tempo', `
       <div class="pk-mb-gauge">${svg(92, 92, `<circle class="ring" cx="46" cy="46" r="34"/><circle class="ring-a" cx="46" cy="46" r="34" stroke-dasharray="${(C * ratio).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 46 46)"/>`)}<div><strong>${rt.context?.max ? Math.round(ratio * 100) + '%' : '—'}</strong><small>上下文</small></div></div>
-      <div class="pk-mb-spark"><div><small>这件事的用量</small><strong>${tokens((rt.usage?.input || 0) + (rt.usage?.output || 0))}</strong></div>${line ? svg(200, 52, `<path class="grid" d="M0 12h200M0 30h200M0 48h200"/><path class="area" d="${line} L200 52 L0 52 Z"/><path class="spark" d="${line}"/>`, 'pk-mb-svg--fill') : '<p class="pk-mb-empty">还没有用量记录</p>'}</div>`));
+      <div class="pk-mb-spark"><div><small>用量</small><strong>${tokens((rt.usage?.input || 0) + (rt.usage?.output || 0))}</strong></div>${line ? svg(200, 52, `<path class="grid" d="M0 12h200M0 30h200M0 48h200"/><path class="area" d="${line} L200 52 L0 52 Z"/><path class="spark" d="${line}"/>`, 'pk-mb-svg--fill') : '<p class="pk-mb-empty">暂无用量</p>'}</div>`));
     const health = h('ul', 'pk-mb-health');
     const add = (state, name, text) => { const li = h('li', '', `<i></i><span>${esc(name)}</span><em>${esc(text)}</em>`); li.dataset.state = state; health.append(li); };
     add(connOnline() ? 'done' : 'fail', '网关', connOnline() ? '已连接' : '连接断了，正在重连');
@@ -253,7 +253,7 @@
     const pre = h('pre', 'pk-mb-log');
     pre.innerHTML = raw.slice().reverse().map((item) => `<span><time>${clockSec(item.at)}</time> <b>${esc(item.event)}</b> ${esc(Object.entries(item.data || {}).map(([k, v]) => `${k}=${v}`).join(' '))}</span>`).join('\n');
     details.append(pre);
-    if (!raw.length) return empty('还没有事件。');
+    if (!raw.length) return empty('暂无日志');
     return details;
   }
 
@@ -261,7 +261,7 @@
   const RULE_FILES = ['AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', '.cursorrules', 'GEMINI.md'];
   function rulesNode(found) {
     const row = h('div', 'pk-mb-rules', '<h4>项目规矩<small>Metre 动手前先读</small></h4>');
-    if (!found.length) { row.append(h('p', 'pk-mb-rules__none', '这个文件夹里还没有规则文件（AGENTS.md、CLAUDE.md 这类）。')); return row; }
+    if (!found.length) { row.append(h('p', 'pk-mb-rules__none', '暂无规则')); return row; }
     const list = h('ul', '');
     for (const name of found) {
       const li = h('li', '', `<button type="button" class="pk-mb-file" title="在工作台里打开：${esc(name)}"><bdi>${esc(name)}</bdi></button>`);
@@ -297,7 +297,7 @@
     search.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { memoryQuery = search.value.trim(); void fillMemory(key); } });
     side.append(search);
     const list = h('ul', 'pk-mb-memory__list');
-    if (!items.length) list.append(h('li', 'pk-mb-empty', memoryQuery ? '没搜到。' : stats.folder ? '这个文件夹还没有记忆。' : '绑一个项目文件夹以后，Metre 会在这里攒下对它的了解。'));
+    if (!items.length) list.append(h('li', 'pk-mb-empty', memoryQuery ? '没搜到' : '暂无记忆'));
     items.sort((a, b) => Number(b.pinned) - Number(a.pinned) || (b.updatedAt || 0) - (a.updatedAt || 0));
     for (const item of items.slice(0, 60)) {
       const li = h('li', '', `<b data-v="${shades[Object.keys(MEMORY_CATS).indexOf(item.category) % 5] || 'v1'}">${esc(item.categoryName || item.category)}</b><span title="${esc(item.confidenceName || '')}">${esc(item.text)}</span>`);
@@ -326,7 +326,7 @@
     return wrap;
   }
   async function fillMemory(key) {
-    if (!key) { board()?.fill('memory', empty('先在 Metre 里开一个会话，这里显示它所在文件夹的记忆。')); return; }
+    if (!key) { board()?.fill('memory', empty('先打开 Metre 会话')); return; }
     try { const node = await memoryNode(key); keep(() => board()?.fill('memory', node)); } catch { /* 断线时保留上一次 */ }
   }
 
@@ -450,7 +450,7 @@
     if (!b) return;
     b.setStat('state', '还没起拍');
     for (const id of ['plan', 'sessions', 'pending', 'timeline', 'changes', 'runtime', 'raw']) {
-      b.fill(id, empty('这里显示当前 Metre 会话的情况。先在首页发一句话开始。'));
+      b.fill(id, empty('先在首页发一句话'));
     }
     b.enableActions({});
     setStale(false);
@@ -475,7 +475,7 @@
       setStale(false);
       render(view);
       watch(view);
-      void fillMemory(key);
+      void fillMemory(key); if (!window.Pinkie?.threadEvents?.getState?.(key)?.synchronized) void window.Pinkie?.threadEvents?.sync?.(key);
     } catch (error) {
       setStale(true, /timeout/i.test(String(error?.message || error)) ? 'timeout' : connOnline() ? 'error' : 'lost');
       if (data) render(data);
@@ -511,7 +511,7 @@
     const ended = payload.stream === 'lifecycle' && /^(?:end|error)$/.test(String(d.phase || ''));
     if (asked || ended || name === 'sessions.changed') void refreshBadge();
   });
-  window.addEventListener('pinkie:sidebar-gateway-ready', () => { if (stale) refreshSoon(0); }); window.addEventListener('pinkie:run-view', () => { if (!isMetre()) return; const on = connOnline(); if (stale && staleWhy === 'lost' && on) refreshSoon(0); else if (!stale && !on && board()?.isOpen) { setStale(true, 'lost'); if (data) render(data); } });   // 连接一恢复（同一份状态），断线条和「此刻」跟着重读
+  window.addEventListener('pinkie:sidebar-gateway-ready', () => { if (stale) refreshSoon(0); }); window.addEventListener('pinkie:thread-events-updated', () => { if (isMetre() && board()?.isOpen && data && !stale) render(data); }); window.addEventListener('pinkie:run-view', () => { if (!isMetre()) return; const on = connOnline(); if (stale && staleWhy === 'lost' && on) refreshSoon(0); else if (!stale && !on && board()?.isOpen) { setStale(true, 'lost'); if (data) render(data); } });   // 连接一恢复（同一份状态），断线条和「此刻」跟着重读
   window.addEventListener('pinkie:sidebar-gateway-lost', () => {
     if (!isMetre()) return;
     if (connOnline()) { clearTimeout(watchTimer); watchTimer = setTimeout(() => { watchTimer = 0; refreshSoon(0); }, 3000); return; } setStale(true, 'lost');   // 网关仓库还说连着：先不说断线，3 秒后读一次

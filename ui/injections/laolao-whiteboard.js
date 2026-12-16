@@ -229,7 +229,7 @@
     clearTimeout(sayTimer);
     sayTimer = setTimeout(() => { if (st.status.textContent === text) st.status.textContent = hint(); }, 6000);
   };
-  const hint = () => (TOOLS.find(t => t.id === st.tool)?.tip || '') + ' · Ctrl + 滚轮缩放';
+  const hint = () => { const zoomKey = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '') ? '⌘' : 'Ctrl'; return (TOOLS.find(t => t.id === st.tool)?.tip || '') + ' · ' + zoomKey + ' + 滚轮缩放'; };
 
   // ---------- sync ----------
   function take(it, keepLocal = false) {

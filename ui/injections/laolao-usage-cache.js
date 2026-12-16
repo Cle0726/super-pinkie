@@ -39,6 +39,42 @@ function aggregateCacheMetrics(models = []) {
   if (ns.usageCache) return;
   const fmt = (n) => n == null ? "—" : n.toLocaleString();
   const pct = (n) => n == null ? "—" : (n * 100).toFixed(1) + "%";
+  // 原生页只在进入或手动刷新时取一次数据；缓存仍在后台重建时，稍后再取，离开页面即停止。
+  const refreshTimers = new WeakMap(), refreshAttempts = new WeakMap();
+  function scheduleRefresh(page) {
+    const pending = [page.usageResult?.cacheStatus, page.usageCostSummary?.cacheStatus]
+      .some(status => ['refreshing', 'stale', 'partial'].includes(status?.status));
+    if (!pending || !page.isConnected || typeof page.reloadUsage !== 'function') {
+      if (refreshTimers.has(page)) window.clearTimeout(refreshTimers.get(page));
+      refreshTimers.delete(page);
+      refreshAttempts.delete(page);
+      return;
+    }
+    if (refreshTimers.has(page)) return;
+    refreshTimers.set(page, window.setTimeout(() => {
+      refreshTimers.delete(page);
+      if (page.isConnected && !page.usageLoading) {
+        refreshAttempts.set(page, (refreshAttempts.get(page) || 0) + 1);
+        page.reloadUsage();
+      }
+    }, (refreshAttempts.get(page) || 0) >= 12 ? 30000 : 5000));
+  }
+  function polish(page) {
+    for (const card of page.querySelectorAll?.('.usage-summary-card') || []) {
+      const title = card.querySelector('.usage-summary-title')?.textContent || '';
+      const value = card.querySelector('.usage-summary-value');
+      card.classList.toggle('pk-usage-no-cache', title.includes('缓存命中率') && value?.textContent.trim() === '—');
+    }
+    if (typeof document.createTreeWalker !== 'function') return;
+    for (const root of [page, document.querySelector('.dashboard-header')].filter(Boolean)) {
+      const walker = document.createTreeWalker(root, 4);
+      while (walker.nextNode()) {
+        const node = walker.currentNode;
+        const translated = node.data.replace(/API 使用情况和成本/g, '接口用量和费用').replace(/\b90d\b/g, '90 天').replace(/\b1y\b/g, '1 年').replace(/\btok\/min\b/g, '词元/分钟');
+        if (translated !== node.data) node.data = translated;
+      }
+    }
+  }
   function element(tag, className, text) {
     const el = document.createElement(tag);
     el.className = className;
@@ -67,7 +103,8 @@ function aggregateCacheMetrics(models = []) {
     const models = Array.isArray(page.usageResult?.aggregates?.byModel) ? page.usageResult.aggregates.byModel : [];
     const title = element("div", "pk-cache__title");
     title.append(element("h2", "pk-cache__heading-title", "缓存命中"), element("strong", "pk-cache__total", `合计命中率 ${pct(aggregateCacheMetrics(models).rate)}`));
-    const children = [title, element("p", "pk-cache__note", "按有缓存记录的调用计算；极少数旧记录缺字段时，网关按 0 计入。")];
+    const children = [title];
+    if (document.documentElement?.getAttribute("data-laolao-mode") !== "metre") children.push(element("p", "pk-cache__note", "按有缓存记录的调用计算；极少数旧记录缺字段时，网关按 0 计入。"));
     if (!models.length) children.push(element("p", "pk-cache__empty", "暂无缓存用量数据"));
     for (const model of models) children.push(row([model.provider, model.model].filter(Boolean).join(" / ") || "未知模型", cacheMetrics(model.totals)));
     panel.replaceChildren(...children);
@@ -78,9 +115,15 @@ function aggregateCacheMetrics(models = []) {
     Cls.prototype.updated = function (...args) {
       const result = original?.apply(this, args);
       render(this);
+      polish(this);
+      scheduleRefresh(this);
       return result;
     };
   }
-  ns.usageCache = Object.freeze({...api, render, install});
+  window.addEventListener?.('laolao:modechange', () => {
+    const page = document.querySelector('openclaw-usage-page');
+    if (page) render(page);
+  });
+  ns.usageCache = Object.freeze({...api, render, install, scheduleRefresh});
   window.customElements?.whenDefined?.("openclaw-usage-page").then(install, () => {});
 })();

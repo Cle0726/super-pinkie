@@ -1303,7 +1303,7 @@
     "ui/injections/laolao-metre-board.css": {
       "important": 3,
       "importantIndirect": 0,
-      "lines": 499,
+      "lines": 496,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1342,7 +1342,7 @@
     "ui/injections/laolao-metre-brand.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 252,
+      "lines": 251,
       "mutationObserverRefs": 0,
       "mutationObservers": 1,
       "observeUnclear": 0,
@@ -1472,7 +1472,7 @@
     "ui/injections/laolao-metre-engine.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 1343,
+      "lines": 1279,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -2616,7 +2616,7 @@
     "ui/injections/laolao-sidebar.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 2143,
+      "lines": 2129,
       "mutationObserverRefs": 1,
       "mutationObservers": 1,
       "observeUnclear": 0,
@@ -3291,11 +3291,10 @@
     }
   },
   "longFiles": {
-    "patch/apply-chat-timeline.mjs": 1978,
     "services/mode-architecture/learning.mjs": 2495,
     "services/mode-architecture/session-lineage.mjs": 1894,
     "tests/mode-architecture.test.mjs": 3294,
-    "tests/resume-ui.test.cjs": 2003,
+    "tests/resume-ui.test.cjs": 1993,
     "ui/injections/laolao-metre-skin.css": 2552,
     "ui/injections/laolao-model-picker.js": 2049,
     "ui/injections/laolao-resume.js": 2611,
@@ -3570,7 +3569,7 @@
     ],
     "total": 4
   },
-  "patchApplyFiles": 34,
+  "patchApplyFiles": 1,
   "tests": {
     "browserFilePaths": [
       "tests/learning-desk.test.mjs",

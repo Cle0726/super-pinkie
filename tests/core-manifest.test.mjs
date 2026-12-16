@@ -16,25 +16,21 @@ import {
   verifyTarballSha256,
 } from '../tools/core/manifest.mjs';
 import { buildInstallLock, envWithoutTokens, installLockedTarball } from '../tools/core/locked-install.mjs';
-import { compareCores } from '../tools/core/verify-equivalence.mjs';
 
 const read = (rel) => fs.readFileSync(path.join(DEFAULT_REPO_ROOT, rel), 'utf8');
 
-test('core-manifest.json defaults to cle, keeps openclaw as fallback, and stays synced with legacy runtime-manifest.json', () => {
+test('core-manifest.json defaults to cle and stays synced with legacy runtime-manifest.json on node version', () => {
   const manifest = loadCoreManifest(DEFAULT_REPO_ROOT);
   const legacy = JSON.parse(read('desktop/windows/runtime-manifest.json'));
   assert.equal(manifest.default, 'cle');
-  assert.ok(manifest.openclaw && typeof manifest.openclaw === 'object', 'openclaw entry must stay as the fallback core');
   assert.match(manifest.node, /^24\./);
-  assert.equal(manifest.openclaw.version, '2026.7.1-2');
   assert.equal(legacy.node, manifest.node);
-  assert.equal(legacy.openclaw, manifest.openclaw.version);
-  assert.match(manifest.cle.version, /^2026\.7\.1-2-c\./);
+  assert.match(manifest.cle.version, /^(?:2026\.7\.1-2-c\.\d+|\d{4}\.\d+\.\d+(?:-c\.\d+)?)$/);
   assert.match(manifest.cle.url, /^https:\/\/github\.com\/Cle0726\/cle-core\/releases\/download\//);
   assert.match(manifest.cle.sha256, /^[0-9a-f]{64}$/);
 });
 
-test('resolveCoreSelection defaults to manifest.default and honors PINKIE_CORE=openclaw|cle', () => {
+test('resolveCoreSelection defaults to manifest.default, honors PINKIE_CORE=cle, and rejects openclaw', () => {
   const manifest = loadCoreManifest(DEFAULT_REPO_ROOT);
   const prevEnv = process.env.PINKIE_CORE;
   delete process.env.PINKIE_CORE;
@@ -42,7 +38,7 @@ test('resolveCoreSelection defaults to manifest.default and honors PINKIE_CORE=o
     assert.equal(resolveCoreSelection(manifest, undefined).core, 'cle');
     assert.equal(resolveCoreSelection(manifest, '').core, 'cle');
     assert.equal(resolveCoreSelection(manifest, undefined).defaultCore, 'cle');
-    assert.equal(resolveCoreSelection(manifest, 'openclaw').core, 'openclaw');
+    assert.throws(() => resolveCoreSelection(manifest, 'openclaw'), /Unsupported PINKIE_CORE="openclaw"\. Expected "cle"\./);
     assert.equal(resolveCoreSelection(manifest, 'cle').core, 'cle');
     assert.equal(resolveCoreSelection(manifest, 'CLE').core, 'cle');
     assert.throws(() => resolveCoreSelection(manifest, 'unknown-core'), /Unsupported PINKIE_CORE/);
@@ -65,9 +61,8 @@ test('K2-2: SHA-256 verification succeeds on exact match and hard-fails on 1-cha
     const fakeRepo = path.join(tmpDir, 'repo');
     fs.mkdirSync(fakeRepo, { recursive: true });
     const goodManifest = {
-      default: 'openclaw',
+      default: 'cle',
       node: '24.20.0',
-      openclaw: { version: '2026.7.1-2' },
       cle: {
         version: '2026.7.1-2-c.1',
         url: pathToFileURL(fakeTarball).href,
@@ -189,40 +184,18 @@ test('install scripts never receive repository tokens', () => {
   assert.deepEqual(env, { KEEP: 'd' });
 });
 
-test('equivalence check catches changed bytes, renamed chunks and hoisted dependencies', () => {
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-k2-equal-'));
-  const write = (file, text) => {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, text);
-  };
-  const make = (prefix, { body = 'same', chunk = 'index-AAAA.js', hoist = false } = {}) => {
-    const root = path.join(prefix, 'node_modules/openclaw');
-    write(path.join(root, 'package.json'), '{"name":"openclaw","version":"1.0.0"}');
-    write(path.join(root, 'dist/run.js'), body);
-    write(path.join(root, 'dist/control-ui/assets', chunk), 'ui');
-    write(path.join(root, 'node_modules/@openclaw/ai/package.json'), '{"version":"1.0.0"}');
-    write(path.join(root, 'node_modules/@openclaw/ai/dist/index.mjs'), 'ai');
-    write(path.join(hoist ? prefix : root, 'node_modules/left/package.json'), '{"version":"1.0.0"}');
-    return prefix;
-  };
-  try {
-    const official = make(path.join(tmp, 'official'));
-    const problems = (name, options) => compareCores(official, make(path.join(tmp, name), options)).problems.join('\n');
-    assert.equal(problems('same'), '');
-    assert.match(problems('bytes', { body: 'other' }), /changed dist\/run\.js/);
-    assert.match(problems('chunk', { chunk: 'index-BBBB.js' }), /missing dist\/control-ui\/assets\/index-AAAA\.js/);
-    assert.match(problems('hoisted', { hoist: true }), /dependency .*node_modules\/left/);
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
-});
-
-test('K2-7: the C.le. CI job fails closed and really compares the two cores', () => {
+test('K2-7: the C.le. CI job fails closed and verifies the patch-sync table', () => {
   const ci = read('.github/workflows/ci.yml');
   const job = ci.slice(ci.indexOf('cle-core-checks:'));
   assert.doesNotMatch(job, /skipping private|exit 0/);
+  assert.doesNotMatch(job, /verify-equivalence\.mjs|verify-cle-patches\.mjs|install --core openclaw/, 'dual-core comparison steps are gone after K5-5');
   assert.match(job, /CLE_CORE_TOKEN is not configured[\s\S]{0,120}exit 1/);
-  assert.equal(job.match(/verify-equivalence\.mjs/g).length, 2, 'compare before and after patches');
+  assert.match(
+    job,
+    /node tools\/cle\/patch-sync-table\.mjs --manifest "\$cle\/node_modules\/openclaw\/pinkie-patches\.json" --fail-on-pending/,
+    'K3: the C.le. lane must fail on any pending patch',
+  );
+  assert.match(job, /install --core cle --prefix "\$cle"/, 'C.le. install stays');
 });
 
 test("Windows build keeps the build machine's real user folders out of core install, skin and patches", () => {
@@ -248,9 +221,8 @@ test("macOS build keeps the build machine's real user folders out of core instal
   const install = buildMac.indexOf('run_with_isolated_home env PATH="$(dirname "$NODE_BIN"):$PATH"');
   const pack = buildMac.indexOf('archive="$(run_with_isolated_home "$NODE_BIN" "$NPM_ROOT/bin/npm-cli.js" pack');
   const theme = buildMac.indexOf('/bin/bash "$REPO_ROOT/installer/macos/apply-theme.sh"');
-  const managedSkills = buildMac.indexOf('run_with_isolated_home env OPENCLAW_ROOT="$RUNTIME_ROOT/openclaw"');
   assert.ok(isolate > 0 && helper > isolate, 'isolated home and helper are defined');
-  assert.ok(helper < install && install < pack && pack < theme && theme < managedSkills, 'core install, Cua pack, apply-theme, and managed-skills patch run after helper definition');
+  assert.ok(helper < install && install < pack && pack < theme, 'core install, Cua pack, and apply-theme run after helper definition');
   for (const name of ['HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'OPENCLAW_HOME', 'OPENCLAW_STATE_DIR', 'PINKIE_STATE_ROOT']) {
     assert.match(buildMac, new RegExp(`\\b${name}="\\$OPENCLAW_BUILD_HOME/`));
   }
@@ -272,14 +244,6 @@ test('core CLI helpers still execute when invoked through a symlinked directory 
     );
     assert.equal(infoRes.status, 0, infoRes.stderr);
     assert.equal(infoRes.stdout, 'cle');
-
-    const eqRes = spawnSync(
-      process.execPath,
-      [path.join(linkDir, 'verify-equivalence.mjs')],
-      { encoding: 'utf8' },
-    );
-    assert.equal(eqRes.status, 2, 'verify-equivalence CLI must run and reject missing flags instead of silently exiting 0');
-    assert.match(eqRes.stderr, /--openclaw-prefix <dir> is required/);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -349,4 +313,60 @@ test('K4 deferred install/build scripts use C.le. in user-visible messages witho
     /NFSHomeDirectory/,
     'apply-theme.sh skips host launchctl bootstrap when running inside an isolated HOME',
   );
+});
+
+test('installLockedTarball accepts graduated exact coreVersion (e.g. 2027.1.1) and rejects mismatched versions', () => {
+  const realBase = fs.realpathSync(os.tmpdir());
+  const tmp = fs.mkdtempSync(path.join(realBase, 'pinkie-v2027-locked-'));
+  try {
+    const pkgRoot = path.join(tmp, 'src', 'package');
+    fs.mkdirSync(path.join(pkgRoot, 'cle-vendor'), { recursive: true });
+    fs.writeFileSync(path.join(pkgRoot, 'package.json'), JSON.stringify({ name: 'openclaw', version: '2027.1.1' }));
+    fs.writeFileSync(path.join(pkgRoot, 'cle-vendor/openclaw-ai.tgz'), 'ai-bytes');
+    fs.writeFileSync(
+      path.join(pkgRoot, 'npm-shrinkwrap.json'),
+      JSON.stringify({
+        version: '2027.1.1',
+        packages: { '': {}, 'node_modules/@openclaw/ai': { version: '2027.1.1' } },
+      }),
+    );
+    const tgz = path.join(tmp, 'cle-2027.tgz');
+    const tarRes = spawnSync('tar', ['-czf', '../cle-2027.tgz', 'package'], { cwd: path.join(tmp, 'src'), encoding: 'utf8' });
+    assert.equal(tarRes.status, 0, tarRes.stderr);
+
+    const exactTarget = path.join(tmp, 'exact-prefix');
+    let exactCalled = false;
+    installLockedTarball({
+      tarball: tgz,
+      prefixDir: exactTarget,
+      coreVersion: '2027.1.1',
+      registry: 'https://registry.example.test',
+      runNpm: () => { exactCalled = true; },
+    });
+    assert.equal(exactCalled, true, 'exact graduated coreVersion 2027.1.1 must be accepted');
+
+    const suffixedTarget = path.join(tmp, 'suffix-prefix');
+    let suffixCalled = false;
+    installLockedTarball({
+      tarball: tgz,
+      prefixDir: suffixedTarget,
+      coreVersion: '2027.1.1-c.1',
+      registry: 'https://registry.example.test',
+      runNpm: () => { suffixCalled = true; },
+    });
+    assert.equal(suffixCalled, true, 'suffixed coreVersion 2027.1.1-c.1 must also be accepted');
+
+    assert.throws(
+      () => installLockedTarball({
+        tarball: tgz,
+        prefixDir: path.join(tmp, 'bad-prefix'),
+        coreVersion: '2027.1.2',
+        registry: 'https://registry.example.test',
+        runNpm: () => assert.fail('npm must not run on version mismatch'),
+      }),
+      /base version must match/,
+    );
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

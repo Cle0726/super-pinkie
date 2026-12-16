@@ -290,7 +290,7 @@ test('codex and opencode instances: shape, launch args, and the token length bou
   const models = [{slug: 'gw/claude-opus-5-5', name: 'Opus 5.5'}];
   const codex = codexPinkieInstance('/tmp/pinkie-codex', models, {baseUrl: 'http://127.0.0.1:5063', token: PASS});
   assert.equal(codex.driver, 'codex');
-  assert.equal(codex.displayName, 'Codex · 碧琪模型');
+  assert.equal(codex.displayName, 'Codex · 本机网关');
   assert.equal(codex.config.shadowHomePath, '/tmp/pinkie-codex');
   assert.match(codex.config.launchArgs, /model_provider=\\"pinkie\\"/, 'the provider id is shell-quoted, so the inner quotes are escaped');
   assert.match(codex.config.launchArgs, /xhigh/);
