@@ -231,6 +231,8 @@ function load({desk = fakeDesk(), game = fakeGame(), fx, source = SOURCE} = {}) 
   if (fx) ctx.__pinkieGameFx = fx;
   ctx.window = ctx;
   vm.createContext(ctx);
+  const progress = fs.readFileSync(path.join(__dirname, '../ui/injections/laolao-game-progress.js'), 'utf8');
+  vm.runInContext(progress, ctx, {filename: 'laolao-game-progress.js'});
   vm.runInContext(source, ctx, {filename: 'laolao-game-battle.js'});
   return {ctx, doc, desk, game, battle: ctx.__pinkieGameBattle, flushTimers() { while (timers.length) timers.shift()(); }};
 }
