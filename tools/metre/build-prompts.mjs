@@ -6,8 +6,10 @@
 // 用法：node tools/metre/build-prompts.mjs [txt ...]（不给就用 ref 下全部 *-user.txt）
 import fs from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const script = fileURLToPath(import.meta.url);
+const root = path.resolve(path.dirname(script), '../..');
 const refDir = path.join(root, 'briefs/metre-mode-1113/ref');
 const jsonPath = path.join(refDir, 'metre-prompts.json');
 const jsPath = path.join(root, 'ui/injections/laolao-metre-prompts.js');
@@ -75,7 +77,7 @@ function renderJs(data) {
 `;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.main ?? (process.argv[1] && path.resolve(process.argv[1]) === script)) {
   const files = process.argv.slice(2).length
     ? process.argv.slice(2)
     : fs.readdirSync(refDir).filter((name) => /^metre-prompts-.*-user\.txt$/.test(name)).sort().map((name) => path.join(refDir, name));
