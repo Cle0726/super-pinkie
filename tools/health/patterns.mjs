@@ -21,7 +21,7 @@ function skipString(text, i) {
 }
 
 // 从 open（左括号的位置）起按括号、引号和注释配对，切出顶层参数；配不上就返回 null。
-export function callArguments(text, open, {regexLiterals = false} = {}) {
+export function callArguments(text, open, {regexLiterals = false, jsLineBreaks = false} = {}) {
   const args = [];
   let depth = 0, start = open + 1;
   let expressionStart = false;
@@ -43,8 +43,10 @@ export function callArguments(text, open, {regexLiterals = false} = {}) {
     }
     if (c === '"' || c === "'" || c === '`') i = skipString(text, i);
     else if (c === '/' && text[i + 1] === '*') i = text.includes('*/', i + 2) ? text.indexOf('*/', i + 2) + 1 : text.length;
-    else if (c === '/' && text[i + 1] === '/') i = text.includes('\n', i) ? text.indexOf('\n', i) : text.length;
-    else if (c === '(' || c === '[' || c === '{') depth++;
+    else if (c === '/' && text[i + 1] === '/') {
+      const lineEnd = jsLineBreaks ? /[\r\n\u2028\u2029]/ : /\n/;
+      while (i < text.length && !lineEnd.test(text[i])) i++;
+    } else if (c === '(' || c === '[' || c === '{') depth++;
     else if (c === ')' || c === ']' || c === '}') {
       if (--depth === 0) {
         args.push(text.slice(start, i));
@@ -99,7 +101,7 @@ function hiddenImportant(text) {
 
 // 只略过优先级字面量两边的 JS 空白与注释。不能全局删注释：字符串内容和拼接表达式都要保留。
 function literalImportantPriority(arg) {
-  const trivia = /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\//y;
+  const trivia = /\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\//y;
   function skip(from) {
     trivia.lastIndex = from;
     while (trivia.exec(arg)) from = trivia.lastIndex;
@@ -115,7 +117,7 @@ function setPropertyImportant(text) {
   const priorities = new Set([...text.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*(['"`])important\2/gi)].map(m => m[1]));
   let total = 0;
   for (const m of text.matchAll(/(?:\.\s*setProperty|\[\s*(['"`])setProperty\1\s*\])\s*(?:\?\.\s*)?\(/g)) {
-    const priority = callArguments(text, m.index + m[0].length - 1, {regexLiterals: true})?.[2];
+    const priority = callArguments(text, m.index + m[0].length - 1, {regexLiterals: true, jsLineBreaks: true})?.[2];
     if (priority && (priorities.has(priority) || literalImportantPriority(priority))) total++;
   }
   return total;

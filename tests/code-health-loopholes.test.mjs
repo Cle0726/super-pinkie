@@ -188,6 +188,18 @@ test('L4b：setProperty 第三参数的字面 important 两侧可带行注释、
   assert.match(increases[0], /绕开字面的 !important/);
 });
 
+test('L4b：Unicode 行分隔符结束第三参数行注释，不吞掉优先级或后续拼接', async t => {
+  const file = 'ui/injections/priority.js', dynamic = 'ui/palette/dynamic.js';
+  for (const eol of ['\u2028', '\u2029']) {
+    const {current} = await growthAfter(t, {
+      [file]: 'el.style.setProperty("color", "red", // pin' + eol + '"important");',
+      [dynamic]: 'el.style.setProperty("color", "red", "important" // more' + eol + '+ suffix\n);',
+    });
+    assert.equal(current.injections[file].importantIndirect, 1);
+    assert.equal(current.otherUi[dynamic].importantIndirect, 0);
+  }
+});
+
 test('L4b：setProperty 其他参数、注释内容和动态优先级不算静态 important', async t => {
   const file = 'ui/palette/example.js';
   const {current, increases} = await growthAfter(t, {[file]: [
