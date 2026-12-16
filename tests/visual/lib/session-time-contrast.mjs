@@ -26,7 +26,7 @@ export async function openActiveRow(browser, origin, theme, width) {
   await page.waitForSelector(TIME, {state: 'attached', timeout: 10_000});
   const left = await page.evaluate(() => Math.round(document.querySelector('aside.sidebar')?.getBoundingClientRect().left ?? -9999));
   if (left < 0) {
-    await page.click('button[aria-label="展开侧边栏"]');
+    await page.click('button.topbar-nav-toggle'); // 不认 aria-label：内核顶栏在 zh-CN 晚到时会停在英文
     await page.waitForFunction(() => document.querySelector('aside.sidebar')?.getBoundingClientRect().left >= 0, null, {timeout: 5_000});
     // 保留死等：上面只等到抽屉进窗口，滑入过渡还要放完再截图。
     await page.waitForTimeout(300);
