@@ -8,17 +8,17 @@
  * 灵感圆桌), the 小碧琪 menu, and window.__pinkiePower.open(). */
 (() => {
   "use strict";
+  // Native cle-core power-settings-boot sets this read-only flag; step aside when it owns the page.
+  if (window.__pinkiePowerNative) return;
   if (window.__pinkiePower) return;
   const T = () => window.PinkieTuning;
   const BUDDY_PREF_KEY = "pinkie-buddy-prefs-v1";
   const ART = (name) => `/laolao-pinkie-${name}.png`; // 绝对路径：在 /settings/… 这类地址下 ./ 会找错地方（404）
-
   const LEVELS = [
     {id: "saver", title: "省着用", line: "电脑吃力时用：帧率和粒子减半，记录少载一些。", art: "buddy-chat-sleepy"},
     {id: "standard", title: "标准", line: "现在的样子。没动过设置就是这一档。", art: "buddy-chat-rest", badge: "默认"},
     {id: "max", title: "全开", line: "电脑性能好就放开：更顺、更清楚、记录载得更多。", art: "buddy-unrestricted-happy"},
   ];
-
   const num = (n) => n >= 10000 ? `${n / 10000} 万` : String(n);
   const chars = (n) => `${num(n)} 字`;
   const GROUPS = [
