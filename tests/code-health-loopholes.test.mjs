@@ -172,6 +172,72 @@ test('L4b：setProperty important、限定名观察器、变量传 observe 选�
   assert.ok(increases.some(message => message.startsWith('手写版本号总数增加')), increases.join('\n'));
 });
 
+test('L4b：setProperty 第三参数的字面 important 两侧可带行注释、块注释', async t => {
+  const file = 'ui/injections/laolao-priority.js';
+  const calls = [
+    'el.style.setProperty("color", "red", /* priority */ "important");',
+    "el.style['setProperty']('color', 'red', 'important' /* end */);",
+    'el.style.setProperty?.("color", "red", // priority\n  `important`);',
+    'el.style.setProperty("color", pick("red", "blue"), /* ), */ "important" // end\n);',
+    'el.style.setProperty("color", "red", /**/ /* first */ "IMPORTANT" /* last */,);',
+    'el.style.setProperty("color", "red", PRIORITY);',
+  ];
+  const {current, increases} = await growthAfter(t, {[file]: ['const PRIORITY = "important";', ...calls].join('\n')});
+  assert.equal(current.injections[file].importantIndirect, calls.length);
+  assert.equal(increases.length, 1, increases.join('\n'));
+  assert.match(increases[0], /绕开字面的 !important/);
+});
+
+test('L4b：Unicode 行分隔符结束第三参数行注释，不吞掉优先级或后续拼接', async t => {
+  const file = 'ui/injections/priority.js', dynamic = 'ui/palette/dynamic.js';
+  for (const eol of ['\u2028', '\u2029']) {
+    const {current} = await growthAfter(t, {
+      [file]: 'el.style.setProperty("color", "red", // pin' + eol + '"important");',
+      [dynamic]: 'el.style.setProperty("color", "red", "important" // more' + eol + '+ suffix\n);',
+    });
+    assert.equal(current.injections[file].importantIndirect, 1);
+    assert.equal(current.otherUi[dynamic].importantIndirect, 0);
+  }
+});
+
+test('L4b：setProperty 其他参数、注释内容和动态优先级不算静态 important', async t => {
+  const file = 'ui/palette/example.js';
+  const {current, increases} = await growthAfter(t, {[file]: [
+    'el.style.setProperty("important", "red", "");',
+    'el.style.setProperty("--label", "important");',
+    'el.style.setProperty("color", "red", "", "important");',
+    'el.style.setProperty("color", "red", /* "important" */ "");',
+    'el.style.setProperty("color", "red", "/* priority */ important");',
+    'el.style.setProperty("color", "red", "important" /* a */ + suffix /* b */);',
+    'el.style.setProperty("color", "red", flag ? "important" : "");',
+    'el.style.setProperty("color", "red", `imp${suffix}`);',
+  ].join('\n')});
+  assert.equal(current.otherUi[file].importantIndirect, 0);
+  assert.deepEqual(increases, []);
+});
+
+test('L4b：setProperty 前两参的正则逗号不是分隔符，除法和动态优先级仍按原口径', async t => {
+  const file = 'ui/injections/laolao-priority-regexp.js', other = 'ui/palette/dynamic.js';
+  const calls = [
+    'el.style.setProperty("color", /,/.test(s) ? "red" : "blue", "important");',
+    'el.style.setProperty(/a,b/.test(s) ? "color" : "background-color", "red", "important");',
+    String.raw`el.style.setProperty("color", /* choose */ /a\/,b/.test(s) ? "red" : "blue", /* pin */ "important");`,
+    'el.style.setProperty("color", /[),/]/.test(s) ? "red" : "blue", "important");',
+    'el.style.setProperty("color", w / h > 1 ? "red" : "blue", "important");',
+  ];
+  const {current, increases} = await growthAfter(t, {
+    [file]: calls.join('\n'),
+    [other]: [
+      'el.style.setProperty("color", /,/.test(s) ? "red" : "blue", flag ? "important" : "");',
+      'el.style.setProperty("color", w / h > x / y ? "red" : "blue", "", "important");',
+    ].join('\n'),
+  });
+  assert.equal(current.injections[file].importantIndirect, calls.length);
+  assert.equal(current.otherUi[other].importantIndirect, 0);
+  assert.equal(mentions(increases, file).length, 1, increases.join('\n'));
+  assert.deepEqual(mentions(increases, other), []);
+});
+
 test('L6：要量的文件含 NUL 或不是 UTF-8 时直接报错，不静默跳过', async t => {
   const nul = scratch(t, {...CLEAN, 'ui/injections/laolao-audit-null.js': '// \0\n' + BAD});
   await assert.rejects(quick(nul), /laolao-audit-null\.js 含 NUL 字节/);

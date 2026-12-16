@@ -111,6 +111,52 @@ test('K4：关于页有「C.le. 内核 <版本>」，版本来自网关而不是
   assert.doesNotMatch(source, /C\.le\. 内核 \d/, '版本号不能写死在页面里');
 });
 
+test('K4：留在同一设置页，版本晚到或改变时关于页的两处文字一起刷新', () => {
+  let poll, writes = 0;
+  function label() {
+    let value = '读取中…';
+    return {
+      get textContent() { return value; },
+      firstChild: {
+        nodeType: 3,
+        get nodeValue() { return value; },
+        set nodeValue(text) { value = text; writes++; },
+      },
+    };
+  }
+  const labels = {root: {hidden: true}, version: label(), kernelNote: label()};
+  const shell = {context: {}};
+  const toggle = {querySelectorAll: () => [{childNodes: [], getAttribute: () => 'true'}]};
+  const document = {
+    readyState: 'complete', addEventListener() {}, querySelectorAll: () => [],
+    querySelector: selector => ({'.config-view-toggle': toggle, 'openclaw-app-shell': shell})[selector],
+  };
+  const window = {
+    location: {pathname: '/settings', search: ''}, addEventListener() {},
+    Pinkie: {domWatch: {poll(callback) { poll = callback; }}},
+  };
+  // 只替换建页步骤，保留页面自身的轮询和文字刷新；不创建其他设置控件或连接后端。
+  const source = read('ui/injections/laolao-settings-user.js').replace('buildPage();', 'Object.assign(state, labels);');
+  vm.runInNewContext(source, {window, document, labels}, {filename: 'laolao-settings-user.js'});
+  function check(expected) {
+    poll();
+    assert.equal(labels.version.textContent, expected);
+    assert.equal(labels.kernelNote.textContent, `C.le. 内核 ${expected}`);
+  }
+  check('暂不可用');
+  shell.context.gateway = {snapshot: {hello: {server: {version: '1.2.3'}}}};
+  check('1.2.3');
+  shell.context.config = {current: {serverVersion: '2.3.4'}};
+  check('2.3.4');
+  const before = writes;
+  check('2.3.4');
+  assert.equal(writes, before, '版本未变不应重复写入文字节点');
+  delete shell.context.config;
+  check('1.2.3');
+  shell.context = {};
+  check('暂不可用');
+});
+
 test('K4：技术名字不带点', () => {
   // 新增的文件夹名、包名不许以点结尾（Windows 会去掉末尾的点）。
   for (const rel of ['services/party/server.py', 'ui/party/party.js']) {

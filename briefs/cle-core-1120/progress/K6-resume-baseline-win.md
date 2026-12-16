@@ -54,6 +54,12 @@ Mac 侧记录为「1 通过 + 1 跳过（`{skip: process.platform !== 'win32'}`�
   - 结论：脚本逻辑在 Windows PowerShell 5.1 上完整正确，三个反例都能精准拦截；用例失败**只因为本机缺 `pwsh`**。CI 的 `windows-checks`（GitHub runner 自带 pwsh）不受影响。
 - 待办建议（不在本单范围，交 K6-1 或单独小单）：把该用例的 `pwsh.exe` 改成「先找 `pwsh.exe`，找不到回退 `powershell.exe`」，让本机也能实跑；这不改产品行为，只改测试的启动方式。
 
+> **2026-12-14 静态补记**：原记录不变：Windows 本机 1 通过、1 失败，Mac 侧 1 通过、1 跳过。只看用例 2：#807（`32054ebc`）的 [Windows 首次作业](https://github.com/Cle0726/super-pinkie/actions/runs/46836489971/job/143306110323)整体失败，但该项通过；[重跑](https://github.com/Cle0726/super-pinkie/actions/runs/46836489971/job/143319464358)时作业和该项均通过。
+>
+> #830（`b487e3c4`）的 [Windows 首次作业](https://github.com/Cle0726/super-pinkie/actions/runs/47141777266/job/144378956069)与 [第 2 次尝试所列作业](https://github.com/Cle0726/super-pinkie/actions/runs/47141777266/job/144417426230)均显示该项通过，起止时间和该项的时间戳相同，不重复计次。两单的 Ubuntu 作业（[#807](https://github.com/Cle0726/super-pinkie/actions/runs/46836489971/job/143319517604)、[#830](https://github.com/Cle0726/super-pinkie/actions/runs/47141777266/job/144417517169)）虽绿，该项均为 `SKIP`。
+>
+> §2 表中五个测试文件在 Mac 基线 [`b2ac1dbc`](https://github.com/Cle0726/super-pinkie/tree/b2ac1dbc0b2ead269d1abd9bf579ab98fceae9e2/tests)、Windows 基线 [`e3dcbbf3`](https://github.com/Cle0726/super-pinkie/tree/e3dcbbf31e031b2b059beffae5c4cb48c3644ba6/tests) 和上述两个 PR 头逐一相同。到 [`17fe08c0`](https://github.com/Cle0726/super-pinkie/tree/17fe08c00d49b388a9d144aaf3c8fec5febaac88/tests)，其中仅 `resume-ui.test.cjs` 的 blob 改变（`65fa8b15` → `1722481d`）。本次未重跑，历史结果不作当前验收。
+
 ## 3. 三场景迁移前对照（真实网关 + 真实 `laolao-resume.js`，Windows Chromium 单页）
 
 **方法**：在隔离根写 `openclaw.json`（随机端口 + 随机 token）与两个会话（`agent:main:dashboard:a5resumea`、`agent:main:dashboard:a5resumeb`，各 3 轮，标记 `A5-A-U1/R1…`、`A5-B-…-R3`；文件格式按 openclaw 自己的 v3：`session` 头 + 带 `id/parentId` 的 `message` 条目）。起真实网关 → 打开真实 Control UI → **走真实连接表单填 token**（token 的 localStorage 键按网关 URL 命名空间，手写种子不是产品路径）→ 进 `/chat?session=…a5resumea`。页面证明：`resumeLoaded: true`、注入脚本已加载、pane 会话键 `agent:main:dashboard:a5resumea`、初始 6 条消息。脚本：`F:\Projects\super-pinkie\build\quick-run\a5-resume\run-resume-scenarios.mjs`；原始结果：`...\a5-resume\results.json`。

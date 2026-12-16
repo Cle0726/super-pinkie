@@ -70,7 +70,8 @@ PINKIE_VISUAL_REPEAT=3 node --test --test-force-exit --import ./tests/helpers/le
 node tools/health/measure.mjs
 node tools/health/measure.mjs --write-baseline
 node --test tests/code-health-ratchet.test.mjs
-node tools/health/compare-baseline.mjs --base origin/main
+# HEALTH_TARGET 填独立、干净的目标工作树绝对路径（检出最新 main），不要填分支名或当前 PR 目录。
+node tools/health/compare-baseline.mjs --target "${HEALTH_TARGET:?请先指定目标工作树}"
 # 4. 区域负责（注入文件删减后仍要登记一致）
 node --test tests/ui-region-ownership.test.mjs
 # 5. 热点回归
@@ -170,9 +171,9 @@ grep -rn '__pinkieActiveChatRunIds\|__pinkieActiveChatRuns' ui/injections/ tests
 1. `PINKIE_VISUAL_REPEAT=3` 跑 `tests/visual-baseline.test.mjs`：24 张图全部 ≤0.1% 差异，3 次重复 0 像素抖动；**`tests/visual/baseline/` 零改动**。
 2. 单测：`chat-resume.test.ts` 全绿；`chat-pane.test.ts` / `chat-history.test.ts` 不回归。
 3. 棘轮：
-   - `injectionTotals.lines` 减少 2611；
+   - 旧基线的 2611 行是 `injections["ui/injections/laolao-resume.js"].lines` 的单文件值，不是固定的净减少量。用 `node tools/health/measure.mjs --root "${HEALTH_TARGET:?请先指定目标工作树}"` 测目标树，`node tools/health/measure.mjs` 测本分支；分别对 `injections` 下的 `lines` 逐文件求和，记录两边合计和净减少量（`injectionTotals` 不含行数）；
    - `windowGlobals` 随 resume 的 14 个名字条目消失而下降（其中 3 个桥名保留）；具体数字以 `measure.mjs` 实测为准；
-   - `node --test tests/code-health-ratchet.test.mjs` 7 项全绿；`compare-baseline.mjs --base origin/main` 无失败；
+   - `node --test tests/code-health-ratchet.test.mjs` 7 项全绿；按 §3 用 `compare-baseline.mjs --target` 对比独立目标工作树，退出码为 0；
    - `measure --write-baseline` 与删除同提交。
 4. 区域负责：`tests/ui-region-ownership.test.mjs` 全绿，`regions.json` 合计 296 → 295（`chat-thread` 54 → 53）。
 5. 真实场景手测（隔离环境，绝不碰正式 App / `~/.openclaw` / 18789）：

@@ -236,11 +236,31 @@ test(`3.2 声部「停止」（网关声部）：发 chat.abort {sessionKey, pre
   try {
     const btn = actBtn(p.tab, '网关声部', '停止');
     await hoverRow(p.tab, '网关声部');
+    await p.tab.evaluate(() => {
+      let clickedStop;
+      document.addEventListener('click', (event) => {
+        const stop = event.target.closest('.pk-mb-act');
+        if (stop?.textContent.trim() === '停止' && stop.closest('.pk-mb-score__row')?.textContent.includes('网关声部')) {
+          clickedStop = stop;
+        }
+      }, {capture: true});
+      const gateway = window.__laolaoSidebar;
+      const request = gateway.gwRequest;
+      gateway.gwRequest = function(method, ...args) {
+        // Observe the real click's button before the fake reply can trigger a
+        // board refresh and replace it with a different node.
+        if (method === 'chat.abort') {
+          window.__stopDisabledAtAbort = clickedStop?.disabled === true;
+        }
+        return request.call(this, method, ...args);
+      };
+    });
     await btn.click();
+    await p.tab.waitForFunction(() => typeof window.__stopDisabledAtAbort === 'boolean', null, {timeout: 5000});
     const calls = await p.called('chat.abort');
     assert.equal(calls.length, 1);
     assert.deepEqual(calls[0].params, {sessionKey: 'agent:metre:subagent:gw1', preserveSideRuns: false});
-    assert.equal(await btn.isDisabled(), true);
+    assert.equal(await p.tab.evaluate(() => window.__stopDisabledAtAbort), true, '发出请求前被点击的停止按钮必须已经禁用');
   } finally { await p.tab.close(); }
 });
 
@@ -424,15 +444,56 @@ test(`3.2 调音「查看不合格原因」/ 排练记录「展开 N 条事件�
   const p = await openBoard({cfg: {view: v}});
   try {
     const roles = p.tab.locator('.pk-mb-role-issues'), raw = p.tab.locator('.pk-mb-raw');
+    const summary = raw.locator('summary'), close = p.tab.locator('.pk-metre-board__close');
+    const focused = (target) => target.evaluate((node) => document.activeElement === node);
+    const refresh = async (session) => {
+      const count = await p.tab.evaluate((next) => {
+        // 等待新的合成记录真的上屏，而不是猜刷新耗时。
+        const n = window.__pinkieMetreBoardData.data.raw.push({at: Date.now(), event: 'tick'});
+        if (next) {
+          history.replaceState(null, '', '?session=' + next);
+          window.dispatchEvent(new Event('pinkie:session-selected'));
+        } else window.__pinkieMetreBoardData.refresh();
+        return n;
+      }, session);
+      await p.tab.waitForFunction((n) => document.querySelectorAll('.pk-mb-raw .pk-mb-log span').length === n, count);
+      assert.equal(await summary.textContent(), `展开 ${count} 条事件`);
+    };
     assert.equal(await roles.evaluate((d) => d.open), false);
+    assert.equal(await raw.evaluate((d) => d.open), false);
     await roles.locator('summary').click();
-    await raw.locator('summary').click();
+    await summary.click();
+    await summary.focus();
     assert.equal(await roles.evaluate((d) => d.open), true);
     assert.equal(await raw.evaluate((d) => d.open), true);
-    await p.tab.evaluate(() => window.__pinkieMetreBoardData.refresh());
-    await p.tab.waitForFunction(() => window.__calls.filter((c) => c.method === 'pinkie.metre.board').length >= 2);
-    await p.tab.waitForTimeout(300);
-    assert.equal(await p.tab.locator('.pk-mb-role-issues').evaluate((d) => d.open), true, '不合格原因重画后保持展开');
+    await refresh();
+    assert.equal(await roles.evaluate((d) => d.open), true, '不合格原因重画后保持展开');
+    assert.equal(await raw.evaluate((d) => d.open), true, '排练记录重画后保持展开');
+    assert.equal(await focused(summary), true, '键盘焦点留在摘要');
+    await summary.click();
+    await refresh();
+    assert.equal(await raw.evaluate((d) => d.open), false, '手动收起后不自动展开');
+    await summary.click();
+    await close.focus();
+    await refresh();
+    assert.equal(await raw.evaluate((d) => d.open), true);
+    assert.equal(await focused(close), true, '重画不抢其他控件的焦点');
+    await summary.focus();
+    await refresh('agent:metre:other');
+    assert.equal(await raw.evaluate((d) => d.open), false, '切会话不继承展开状态');
+    assert.equal(await focused(summary), false, '切会话不转移到新摘要');
+    // A reinstalled host can coexist briefly with the old hidden panel.
+    await summary.click();
+    await p.tab.evaluate(() => window.__pinkieMetreBoard.close());
+    await p.tab.waitForFunction(() => document.querySelector('#pk-metre-board').hidden);
+    const n = await p.tab.evaluate(() => {
+      delete window.__pinkieMetreBoard;
+      return window.__pinkieMetreBoardData.data.raw.push({at: Date.now(), event: 'remount'});
+    });
+    await p.tab.addScriptTag({content: BOARD_JS});
+    await p.tab.evaluate(() => window.__pinkieMetreBoard.open());
+    await p.tab.waitForFunction(() => document.querySelector('.pk-metre-board:not([hidden]) [data-metre-slot="runtime"]')?.dataset.metreState === 'live');
+    assert.deepEqual(await p.tab.locator('.pk-metre-board').evaluateAll((boards) => boards.map((board) => board.querySelectorAll('.pk-mb-log span').length)), [n - 1, n], '重挂只更新当前总谱，不复用旧面板');
   } finally { await p.tab.close(); }
 });
 

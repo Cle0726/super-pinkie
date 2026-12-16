@@ -33,6 +33,13 @@
 
 与现有文档的关系：`briefs/metre-engines-1122/NOTICES-draft.md` 已写了「原样使用官方发布包 + MIT 全文」，对应的是 v0.1.11；本次读到的 main 已是 0.1.13，版权行一致（`2026 T3 Tools Inc.`）。
 
+### 1.1 两个官方版本的静态核验口径（K8 §3.6 S2）
+
+- **v0.1.11**（`NOTICES-draft.md` 所依据的发布包）与 **v0.1.13**（本次源码快照 `1cb7c46e` 的 `apps/server` 包版本）：两者自有源码的版权行一致（`Copyright (c) 2026 T3 Tools Inc.`），仓库根 `LICENSE` 均为 MIT；`TRADEMARK.md` 两个版本都不把名字/字标纳入 MIT 授权。
+- 官方 `third-party-licenses.json` 由 `scripts/lib/third-party-licenses.ts` 在构建时生成（web + server + desktop 三份汇总），遇到 `UNLICENSED` / `proprietary` / 缺许可证文件会直接失败。因此**两个官方发布包自带的许可证清单是可信的终态**；本文附录里标「未核实」的包，只表示本机静态摸底读不到原文，**不代表官方包没有许可证**。
+- 本次是静态核验：本机没有 `t3code@0.1.11` / `0.1.13` 的 npm 发布包或 pnpm 缓存，不能逐条读取发布包里的 `third-party-licenses.json`，故**不声称已经核过发布包清单**。若要收口「未核实」名单，必须在隔离目录拿到对应版本的官方发布包后只读核验，另记一次实跑（归 L108），不靠猜测补齐。
+- 结论沿用 §1 一句话：能搬的是自有 MIT 源码（去品牌），不能搬的是 libatomic（GPL）、品牌资产和三个未核实的智能体 SDK；v0.1.11 → v0.1.13 的差异不影响这三档判断。
+
 ## 2. 仓库内直接带进来的第三方代码 / 资源（vendored）
 
 来自 `third-party-licenses.config.json` 的 `customNotices` 与各目录自带的 LICENSE / NOTICE，全部逐个读过原文：
@@ -132,11 +139,33 @@ CLI 包的运行时外部依赖（不打进单文件、原样放进 `node_module
 6. **搬任何一段代码**都在 cle-core 的 NOTICE 里加：t3code 提交号、原文件路径、`Copyright (c) 2026 T3 Tools Inc.` + MIT 全文；若段落里本身含 vendored 代码，再加对应原作者版权行。
 7. 原样使用官方发布包（PLAN 当前做法）不需要额外操作：官方包自带 `third-party-licenses.json`；碧琪只需保留 `NOTICES-draft.md` 里的 T3 MIT 说明，且不能删改包内许可证文件（含 Linux 包的 `lib/libatomic.so.1.LICENSE`）。
 
+### 5.1 差异审阅：Pierre 原始 npm 包核对（K8-0 S2，2026-12-14）
+
+**两版 `trees` 都另带一份 NOTICE。** 只看 `package.json` 的 `license` 字段会看不到这份说明。以下是对 §5 第 3 项的独立补核，查的是源码锁定的原始 npm 归档，**非发布包**；不更改 11 月本机摸底的数据，也不把两个源码提交当作同名发布标签。
+
+| `apps/web` 的锁文件 | `@pierre/trees` | `@pierre/diffs` | T3 对 `diffs` 的补丁（SHA-256 前 12 位） |
+|---|---|---|---|
+| [`59651c17`](https://github.com/pingdotgg/t3code/blob/59651c1761f6c63e9b6056839067066968e6a406/pnpm-lock.yaml#L1106-L1111) | 1.0.0-beta.6 | 1.7.0-beta.4 | [`b24b206d14c7`](https://github.com/pingdotgg/t3code/blob/59651c1761f6c63e9b6056839067066968e6a406/patches/@pierre__diffs@1.7.0-beta.4.patch) |
+| [`1cb7c46e`](https://github.com/pingdotgg/t3code/blob/1cb7c46eac3a2914d613641f4b98c4669bef36b9/pnpm-lock.yaml#L1150-L1155) | 1.0.0 | 1.7.0-beta.4 | [`7edcdd484a99`](https://github.com/pingdotgg/t3code/blob/1cb7c46eac3a2914d613641f4b98c4669bef36b9/patches/@pierre__diffs@1.7.0-beta.4.patch) |
+
+两份补丁的原始字节分别匹配各自锁文件的 `patchedDependencies` 和 `patch_hash`，但彼此不同。两个提交共用同一份 `diffs` 原包，不能据此认定打补丁后的内容相同。
+
+| npm 版本元数据 | 归档成员数 | 原始 `.tgz` 的 SHA-256 | 包内文件 |
+|---|---:|---|---|
+| [`@pierre/diffs@1.7.0-beta.4`](https://registry.npmjs.org/@pierre%2fdiffs/1.7.0-beta.4) | 1090 | `bd1278910ff4a91fae3e2c2bf955ac64ac1c074da0a256b686ded58cb369126f` | LICENSE.md；未见单独 NOTICE 文件 |
+| [`@pierre/trees@1.0.0-beta.6`](https://registry.npmjs.org/@pierre%2ftrees/1.0.0-beta.6) | 244 | `2d086842ee5d51e594b816bd83f775218ccf14714b2dc1751fa494cd323c3e35` | LICENSE.md、NOTICE.md |
+| [`@pierre/trees@1.0.0`](https://registry.npmjs.org/@pierre%2ftrees/1.0.0) | 244 | `4864bb2de47a2efe101de8ede2ff1d4bfc1278d3bf460bec966d0643d28541f3` | LICENSE.md、NOTICE.md |
+
+- **复核方式**：在锁文件含 `apps/web` 的 YAML 文档里，取实际解析版本和 `packages` 中的 `resolution.integrity`。按 npm 元数据的 `dist.tarball` 读取原包，计算 `sha512-` 加 SHA-512 摘要的 Base64；四个依赖位置均与锁文件和 `dist.integrity` 一致。逐个枚举归档成员，只流式读取包清单及许可、声明文件。三份包清单中的名称、版本都与对应元数据相符，`license` 均为 `apache-2.0`。
+- **许可文件**：三份 `package/LICENSE.md` 逐字节一致（10,899 字节，SHA-256 `13d92be18d5ceac526f33cc96b6902a14d168f3e1d4b16be738f0fa70da7fe98`）。与 [Apache 2.0 文本](https://www.apache.org/licenses/LICENSE-2.0.txt) 按空白分词比较，差异仅为附录版权占位符填入 `2025 Pierre Computer Company`，并非原始字节相同。
+- **附加声明**：两份 `package/NOTICE.md` 逐字节一致（1,754 字节，SHA-256 `a3504441e109da15ac873123ac4436250936b8261055c998360748ce35485963`），提到 `@headless-tree/core` 的派生代码并附 MIT 文本。未见单独文件不代表没有其他声明。
+- **边界**：仅隔离静态比对，未安装、未执行软件包，也未应用补丁；没有核对构建产物、传递依赖或最终分发内容，不作许可裁定。此处为前端依赖，不能从附录 A 的服务端待核数中扣除。
+
 ## 6. 未覆盖 / 后续
 
 - 约 1790 个 npm 包、全部 Rust crate、全部 Gradle 依赖的许可证未核实（本机无缓存，按规矩不联网拉包）。补核最省事的办法：在一次性隔离环境里跑一次官方构建，直接取它生成的 `third-party-licenses.json`；或下载官方发布包读里面的清单。这两条都要在隔离环境做，不在本机做。
 - 三个智能体 SDK 的条款原文未读到。
-- 本文只看了一个提交；t3code 每天在动，搬之前按搬的那个提交重核 §3.2。
+- 原始摸底只看了一个提交；§5.1 补核仅覆盖两个固定提交的两项前端依赖。搬之前仍需按实际采用的提交重核 §3.2。
 
 ## 附录 A：`apps/server` 生产闭包里未核实的 156 个包
 

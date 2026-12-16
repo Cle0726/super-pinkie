@@ -24,3 +24,46 @@ test('platform-specific failures do not mask failures on another platform', () =
   assert.equal(appliesToPlatform(linuxOnly, 'darwin'), false);
   assert.equal(appliesToPlatform('existing common failure', 'linux'), true);
 });
+
+for (const [ending, newline] of [['LF', '\n'], ['CRLF', '\r\n']]) {
+  test(`release gate ignores quoted TAP in a Node diagnostic, not real subtests (${ending})`, () => {
+    const result = outcomes({file: 'suite', code: 1, output: [
+      'TAP version 13',
+      '# Subtest: group',
+      '    not ok 1 - failed assertion',
+      '      ---',
+      '      error: |-',
+      '        previous fixture output:',
+      '        ok 1 - old pass',
+      '          ---',
+      "          type: 'test'",
+      '          ...',
+      '        not ok 2 - old failure',
+      '        ok 3 - old skip # SKIP missing host',
+      '      ...',
+      '    ok 2 - next',
+      '    ok 3 - unavailable # SKIP wrong host',
+      '    not ok 4 - another failure',
+      '    1..4',
+      'not ok 1 - group',
+      'ok 2 - outside',
+    ].join(newline)});
+    assert.deepEqual([...result.failed], ['suite :: failed assertion', 'suite :: another failure', 'suite :: group']);
+    assert.deepEqual([...result.passed], ['suite :: next', 'suite :: outside']);
+    assert.deepEqual([...result.skipped], ['suite :: unavailable']);
+  });
+}
+
+test('a missing diagnostic terminator cannot hide a later failure', () => {
+  const result = outcomes({file: 'suite', code: 1, output: [
+    'ok 1 - first', '  ---', '  duration_ms: 1', '    not ok 1 - child', 'not ok 2 - parent',
+  ].join('\n')});
+  assert.deepEqual([...result.failed], ['suite :: child', 'suite :: parent']);
+});
+
+test('CRLF skips do not turn into passes or suppress a nonzero exit', () => {
+  const result = outcomes({file: 'suite', code: 1, output: 'ok 1 - unavailable # SKIP no host\r\n'});
+  assert.deepEqual([...result.skipped], ['suite :: unavailable']);
+  assert.deepEqual([...result.passed], []);
+  assert.deepEqual([...result.failed], ['suite :: <file failed>']);
+});

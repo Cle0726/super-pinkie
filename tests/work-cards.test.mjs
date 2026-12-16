@@ -189,6 +189,7 @@ test('end to end: the real prompt hook adds the card and the project brief for a
   assert.doesNotMatch(first, /【项目速览】/);
   const {appendSystemContext: second, appendContext: secondTurn} = runtime.prompt({prompt: '给 parser.js 再加一个参数', messages: []}, ctx);
   assert.match(second, /前面给过的那张要点卡/);
+  assert.doesNotMatch(second, /【项目速览】/);
   assert.doesNotMatch(secondTurn || '', /【项目速览】/, 'the brief is not repeated while the project is unchanged');
   const chat = runtime.prompt({prompt: '谢谢', messages: []}, ctx).appendSystemContext;
   assert.doesNotMatch(chat, /【这件活/);
