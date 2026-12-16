@@ -42,9 +42,9 @@ cle_cmd_install_cle() {
   if [ "$present" = 1 ] && [ ! -d "$LATEST/$CLE_APP_NAME" ]; then cle_problem "最新备份 $LATEST 不完整（记着有 App，却没拷到）"; fi
   cle_say "兜底备份：$LATEST"
   if [ ! -d "$PKG" ]; then cle_problem "找不到包 $PKG"; fi
-  if [ ! -f "$PKG/$CLE_BUILD_INFO_REL" ]; then cle_problem "包里没有 $CLE_BUILD_INFO_REL，认不出 core / channel"; fi
+  if [ ! -f "$PKG/$CLE_BUILD_INFO_REL" ]; then cle_problem "包里没有 ${CLE_BUILD_INFO_REL}，认不出 core / channel"; fi
   why="$(cle_pkg_refusal "$PKG/$CLE_BUILD_INFO_REL")"
-  if [ -n "$why" ]; then cle_problem "$PKG 的 $why，不装"; fi
+  if [ -n "$why" ]; then cle_problem "$PKG 的 ${why}，不装"; fi
   if cle_app_running; then cle_problem "碧琪 App 正在运行，请先退出再装"; fi
 
   STAMP="$(cle_stamp)"
@@ -59,11 +59,11 @@ cle_cmd_install_cle() {
 
   cle_run "检查签名：$CODESIGN --verify --deep $PKG" "$CODESIGN" --verify --deep "$PKG"
   if [ -e "$STAGE" ]; then cle_say "提示：上次留下的 $STAGE 会先清掉"; fi
-  cle_run "把包拷进 $STAGE，再核一遍（$(cle_pkg_rule)）" install_stage
+  cle_run "把包拷进 ${STAGE}，再核一遍（$(cle_pkg_rule)）" install_stage
   if [ -d "$APP" ]; then
-    cle_run "旧 App 改名成 $REPLACED 留着，新 App 放到 $APP，记进 $LATEST/installs.tsv" install_swap
+    cle_run "旧 App 改名成 $REPLACED 留着，新 App 放到 ${APP}，记进 $LATEST/installs.tsv" install_swap
   else
-    cle_run "原来没有 App，新 App 放到 $APP，记进 $LATEST/installs.tsv" install_swap
+    cle_run "原来没有 App，新 App 放到 ${APP}，记进 $LATEST/installs.tsv" install_swap
   fi
   if [ "$CLE_YES" = 1 ]; then cle_say "要回到装之前：bash $CLE_HERE/restore.sh --yes"; fi
 }
