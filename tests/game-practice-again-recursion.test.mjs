@@ -37,6 +37,7 @@ function harness() {
     function mountSet(host, ctx) {
       const id = host.rts.length + 1;
       const stage = {destroy() { log.push('destroy:' + id); }};
+      const session = {stop() { log.push('stop:' + id); }};
       const audio = {pause() { log.push('pause:' + id); }};
       const askLeave = () => log.push('leave:' + id);
       let alive = true, qCol = null, battle = null;
@@ -83,6 +84,7 @@ test('卸载第一层会一并卸掉再来一组挂上的下一组', () => {
   first.unmount();
   for (const n of [2, 3]) {
     assert.ok(log.includes(`destroy:${n}`), `第 ${n} 组的舞台要被销毁，实际：${log.join(' ')}`);
+    assert.ok(log.includes(`stop:${n}`));
     assert.ok(log.includes(`pause:${n}`), `第 ${n} 组的录音要被暂停，实际：${log.join(' ')}`);
   }
 });

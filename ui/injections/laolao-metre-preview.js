@@ -88,7 +88,7 @@
     for (const url of urls) {
       const chip = el('a', 'pk-mprev-chip');
       chip.href = url.href;
-      chip.title = `在碧琪的浏览器里打开 ${url.href}`;
+      chip.title = `在内置浏览器里打开 ${url.href}`;
       chip.setAttribute('aria-label', `预览 ${url.href}`);
       chip.append(el('span', 'pk-mprev-chip__dot'), el('span', 'pk-mprev-chip__text', label(url)));
       row.append(chip);

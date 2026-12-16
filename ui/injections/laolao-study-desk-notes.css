@@ -65,7 +65,7 @@
 #pinkie-study-desk .pinkie-desk-notes :is(.n-edit input,.n-edit textarea,.n-dialog select){width:100%;border:1px solid var(--hair-2);border-radius:10px;background:var(--paper);color:var(--ink);padding:9px 12px;font:14px/1.6 var(--sans);resize:vertical}
 #pinkie-study-desk .pinkie-desk-notes .n-actions{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
 #pinkie-study-desk .pinkie-desk-notes .n-dialog{color:var(--ink);background:var(--card);border:1px solid var(--hair);border-radius:20px;padding:24px;width:min(680px,90%);max-height:88%;box-shadow:var(--lift)}
-#pinkie-study-desk .pinkie-desk-notes .n-dialog::backdrop{background:var(--ink-tint);backdrop-filter:blur(8px)}
+#pinkie-study-desk .pinkie-desk-notes .n-dialog::backdrop{background:var(--ink-tint);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 #pinkie-study-desk .pinkie-desk-notes .n-dialog header{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}
 #pinkie-study-desk .pinkie-desk-notes .n-dialog h2{font:600 22px var(--serif);margin:0}
 #pinkie-study-desk .pinkie-desk-notes .n-original{white-space:pre-wrap;line-height:1.7}

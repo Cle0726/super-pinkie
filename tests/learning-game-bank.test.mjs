@@ -277,3 +277,21 @@ test('按模块/题型独立保存进度与未提交草稿，切模块互不覆�
   assert.equal(pr.overview().random.open, null);
   assert.equal(pr.overview().modules.find(m => m.id === 'reading').open.setId, sRead.setId);
 });
+
+test('显式与分桶续练只读打开，不把草稿保存版本推到未同步的本地输入之后', t => {
+  const {game, tick} = gameFixture(t);
+  install(game, [paper('real-2020-06'), paper('real-2019-06', {year: 2019}), paper('real-2018-06', {year: 2018}), paper('real-2017-06', {year: 2017})]);
+  const pr = game.modules.practice;
+  const {setId, items} = pr.start({mode:'module', module:'writing', requestId:'v1'});
+  tick(100);
+  const {updatedAt} = pr.saveDraft({setId, drafts:{[items[0].itemId]:'old saved draft'}, replace:true});
+  tick(200);
+  const explicit = pr.start({setId});
+  tick(200);
+  const bucket = pr.start({mode:'module', module:'writing', requestId:'v2'});
+  assert.deepEqual([explicit.updatedAt, bucket.updatedAt], [updatedAt, updatedAt]);
+  assert.equal(bucket.setId, setId);
+  assert.equal(pr.saveDraft({setId, drafts:{}, replace:true}).updatedAt > updatedAt, true);
+  assert.equal(pr.current({mode:'module', module:'writing'}).setId, null, '手动清空后不再提示有未交进度');
+  assert.deepEqual(pr.start({setId}).drafts, {});
+});

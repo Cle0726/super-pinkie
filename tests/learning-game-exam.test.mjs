@@ -302,10 +302,10 @@ test('加时 / 不限时保存 + exam.abandon 放弃未交卷草稿（已交卷�
 });
 
 test('前端考场源码回归：时间到不静默自动交卷、暂离等待落盘、注册了暂停与放弃流程', () => {
-  const src = fs.readFileSync(new URL('../ui/injections/laolao-game-exam.js', import.meta.url), 'utf8');
+  const src = fs.readFileSync(new URL('../ui/injections/laolao-game-exam-hall.js', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /left <= 0 && !closed\)\s*\{\s*clearInterval\(tickTimer\);\s*doSubmit\(true\)/, '禁止倒计时一到直接静默交卷');
   assert.match(src, /if \(remainingMs <= 0 && !timeUpPrompted\) askTimeUp\(\{onEntry: false\}\)/);
   assert.match(src, /if \(!overtime && remainingMs <= 0\) askTimeUp\(\{onEntry: true\}\)/);
-  assert.match(src, /await flush\(\{force: true, pausedFlag: true\}\);\s*teardown\(\);\s*onLeave\?\.\(\)/);
+  assert.match(src, /if \(!await flush\(\{force: true, pausedFlag: true\}\) \|\| dirty\) \{[^]*?return;\s*\}\s*teardown\(\);\s*onLeave\?\.\(\)/);
   assert.match(src, /G\(\)\.call\('exam\.abandon', \{attemptId\}\)/);
 });

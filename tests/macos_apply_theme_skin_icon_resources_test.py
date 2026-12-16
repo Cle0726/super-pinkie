@@ -61,6 +61,7 @@ REQUIRED_REPO_FILES = [
     "services/party/usage.py",
     "services/roundtable/server.py",
     "services/state_root.py",
+    "services/http_drain.py",
     "services/context/context_budget.py",
     "services/context/setup.py",
     "services/context/budget.mjs",
@@ -83,7 +84,6 @@ REQUIRED_REPO_FILES = [
 # existence-checked mode-architecture loop: these sections skip cleanly when
 # empty/absent, so a small sample is enough to prove the copy itself works.
 REPRESENTATIVE_GLOB_FILES = [
-    "ui/runtime/app.js",
     "ui/party/party.html",
     "ui/roundtable/roundtable.html",
     "patch/apply-foo.mjs",
@@ -481,7 +481,6 @@ echo "DID_CHANGE=${{DID_CHANGE:-unset}}"
         spot_checks = [
             ("installer/macos/apply-bundled.sh", "installer/macos/apply-bundled.sh"),
             ("tools/ui-parity/bundle.py", "tools/ui-parity/bundle.py"),
-            ("ui/runtime/app.js", "ui/runtime/app.js"),
             ("ui/launcher-loading.html", "ui/launcher-loading.html"),
             ("ui/assets/laolao-splash.mp4", None),
             ("ui/injections/laolao-head.fragment.html", "ui/injections/laolao-head.fragment.html"),

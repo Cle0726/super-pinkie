@@ -14,6 +14,8 @@ import {LearningVocab, registerLearningVocab, parseVocabInput, validateMovedWord
 import {registerLearningDrill} from './learning-drill.mjs';
 import {registerLearningGame} from './learning-game.mjs';
 import {doubaoWebName} from './model-sync.mjs';
+import {parseModelJson, builtinReasoningEffort} from './learning-model-options.mjs';
+export {builtinReasoningEffort};
 import {LEARNING_EXAMS} from './learning-exams.mjs';
 import {LearningVisualStore, VISUAL_KINDS} from './learning-visuals.mjs';
 import {PRACTICE_KINDS, PRACTICE_LABELS} from './learning-practice.mjs';
@@ -1962,34 +1964,6 @@ function noteModelBase(value) {
   } catch { return null; }
 }
 
-function parseModelJson(text) {
-  const source = String(text || '').trim();
-  if (!source) return null;
-  const tryParse = raw => {
-    const s = String(raw || '').trim();
-    if (!s) return null;
-    try { return JSON.parse(s); } catch { /* 字符串里有真实换行 */ }
-    try { return JSON.parse(s.replace(/\r?\n/g, '\\n')); } catch { /* 再抽 text 字段 */ }
-    const matched = s.match(/^\{\s*"text"\s*:\s*"([\s\S]*)"\s*\}\s*$/);
-    if (!matched) return null;
-    return {text: matched[1].replace(/\\n/g, '\n').replace(/\\"/g, '"')};
-  };
-  const direct = tryParse(source);
-  if (direct) return direct;
-  const fenced = source.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
-  if (fenced) {
-    const inside = tryParse(fenced[1]);
-    if (inside) return inside;
-  }
-  const firstBrace = source.indexOf('{');
-  const lastBrace = source.lastIndexOf('}');
-  if (firstBrace >= 0 && lastBrace > firstBrace && (firstBrace > 0 || lastBrace < source.length - 1)) {
-    const sliced = tryParse(source.slice(firstBrace, lastBrace + 1));
-    if (sliced) return sliced;
-  }
-  return null;
-}
-
 async function noteModelJson(response, {withMetadata = false, responseFormat = 'json'} = {}) {
   if (!response.ok) throw new Error(`笔记整理模型请求失败（${response.status}），笔记保持原样`);
   const reader = response.body?.getReader();
@@ -2029,27 +2003,6 @@ async function noteModelJson(response, {withMetadata = false, responseFormat = '
 }
 
 // 学习台复用整理助手的鉴权、模型目录、超时与直连通道，默认跟随学习模式。
-// 默认优先用 low 档思考强度：像 clekk/gpt-6-luna 这类推理模型在 high 档做长篇讲解/翻译拆解时，
-// 非流式思考时间极易超过本地中转 75s 上游超时而返回 503；low 档可在 20–35s 稳定返回完整讲解。
-export function builtinReasoningEffort(entry, prefer = 'low') {
-  const pref = String(prefer || 'low').toLowerCase();
-  if (pref === 'none' || pref === 'off') return '';
-  const declared = entry?.compat?.supportedReasoningEfforts;
-  const order = pref === 'high'
-    ? ['high', 'medium', 'low', 'minimal']
-    : pref === 'medium'
-      ? ['medium', 'low', 'high', 'minimal']
-      : pref === 'minimal'
-        ? ['minimal', 'low', 'medium', 'high']
-        : ['low', 'minimal', 'medium', 'high'];
-  if (!Array.isArray(declared) || !declared.length) {
-    if (entry?.reasoning !== true) return '';
-    return ['low', 'minimal', 'medium', 'high'].includes(pref) ? pref : 'low';
-  }
-  const levels = new Set(declared.map(value => String(value).toLowerCase()));
-  return order.find(level => levels.has(level)) || '';
-}
-
 // 所有学习台后台任务（包括游戏）共用这一项；普通聊天及其模型配置不受影响。
 const BUILTIN_MODEL_KEY = 'builtinModel';
 function builtinModelRef(organizer) {
@@ -2090,7 +2043,12 @@ export class LearningNotesOrganizer {
         const api = model.api || provider.api || 'openai-completions';
         if (!base || !model.id || !NOTE_MODEL_APIS.has(api) || (Array.isArray(model.input) && !model.input.includes('text'))) continue;
         const name = doubaoWebName(model.id, model.name) || model.name || model.id;
-        models.push({ref: `${providerId}/${model.id}`, name, model, provider, api, base, apiKey});
+        models.push({
+          ref: `${providerId}/${model.id}`,
+          name, model, provider,
+          api, base,
+          apiKey,
+        });
       }
     }
     const preferred = builtinModelRef(this);

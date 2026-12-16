@@ -33,6 +33,13 @@
 
 与现有文档的关系：`briefs/metre-engines-1122/NOTICES-draft.md` 已写了「原样使用官方发布包 + MIT 全文」，对应的是 v0.1.11；本次读到的 main 已是 0.1.13，版权行一致（`2026 T3 Tools Inc.`）。
 
+### 1.1 两个官方版本的静态核验口径（K8 §3.6 S2）
+
+- **v0.1.11**（`NOTICES-draft.md` 所依据的发布包）与 **v0.1.13**（本次源码快照 `1cb7c46e` 的 `apps/server` 包版本）：两者自有源码的版权行一致（`Copyright (c) 2026 T3 Tools Inc.`），仓库根 `LICENSE` 均为 MIT；`TRADEMARK.md` 两个版本都不把名字/字标纳入 MIT 授权。
+- 官方 `third-party-licenses.json` 由 `scripts/lib/third-party-licenses.ts` 在构建时生成（web + server + desktop 三份汇总），遇到 `UNLICENSED` / `proprietary` / 缺许可证文件会直接失败。因此**两个官方发布包自带的许可证清单是可信的终态**；本文附录里标「未核实」的包，只表示本机静态摸底读不到原文，**不代表官方包没有许可证**。
+- 本次是静态核验：本机没有 `t3code@0.1.11` / `0.1.13` 的 npm 发布包或 pnpm 缓存，不能逐条读取发布包里的 `third-party-licenses.json`，故**不声称已经核过发布包清单**。若要收口「未核实」名单，必须在隔离目录拿到对应版本的官方发布包后只读核验，另记一次实跑（归 L108），不靠猜测补齐。
+- 结论沿用 §1 一句话：能搬的是自有 MIT 源码（去品牌），不能搬的是 libatomic（GPL）、品牌资产和三个未核实的智能体 SDK；v0.1.11 → v0.1.13 的差异不影响这三档判断。
+
 ## 2. 仓库内直接带进来的第三方代码 / 资源（vendored）
 
 来自 `third-party-licenses.config.json` 的 `customNotices` 与各目录自带的 LICENSE / NOTICE，全部逐个读过原文：

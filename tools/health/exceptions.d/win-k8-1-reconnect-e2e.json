@@ -1,0 +1,4 @@
+[
+  {"file": "ui/injections/laolao-head.fragment.html", "metric": "lines", "add": 1, "reason": "K8-1（win/k8-1-reconnect-e2e）：新增 laolao-thread-events.js 消费 thread-events 序号补发与 session_replaced 说明，只能在头片段登记加载（?v=@hash），功能本身全在新文件里。"},
+  {"file": "ui/injections/regions.json", "metric": "lines", "add": 1, "reason": "K8-1（win/k8-1-reconnect-e2e）：laolao-thread-events.js 在 chat-thread 区域 files 里登记一行，没有新区域、新根选择器或跨区域 CSS 放行。"}
+]

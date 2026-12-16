@@ -130,13 +130,13 @@ test('aeff5aa6：build.sh 整目录带上 mode-architecture，并在签名前用
   const check = at(sh, /"\$PYTHON_DRIVER" "\$REPO_ROOT\/tools\/macos-package\/check_runtime\.py" \\\n\s+--resource-root "\$CONTENTS\/Resources\/SuperPinkie" --node "\$RUNTIME_ROOT\/bin\/node"/, 'check_runtime.py 验包');
   assert.doesNotMatch(sh, /check_runtime\.py[^\n]*\|\| true/);
   const theme = at(sh, '/bin/bash "$REPO_ROOT/installer/macos/apply-theme.sh"', 'apply-theme.sh');
-  const skills = at(sh, 'apply-pinkie-managed-skills.mjs', 'managed skills 补丁');
+  assert.doesNotMatch(sh, /apply-pinkie-managed-skills\.mjs/, 'K5-5 后 managed skills 补丁已迁入 cle-core，build.sh 不再调用');
   const sign = at(sh, /codesign --force[^\n]*"\$APP_PATH"/, 'App 签名');
   // 验的是补丁打完后的最终内容，而且必须在签名之前（签名后再失败等于发出一个坏包的签名）。
-  assert.ok(whole < check && theme < check && skills < check && check < sign, 'check_runtime.py 的位置不对');
+  assert.ok(whole < check && theme < check && check < sign, 'check_runtime.py 的位置不对');
 });
 
-test('ed92f571：内置技能每次都打进 bundled-skills，缺技能即失败，managed skills 补丁不带条件', () => {
+test('ed92f571：内置技能每次都打进 bundled-skills，缺技能即失败（K5-5 后 managed skills 已进 cle-core）', () => {
   const sh = build();
   const loop = sh.match(/\nfor skill in deep-think pinkie-deep-research web-gpt-collab[^\n]*; do\n([\s\S]*?)\ndone\n/);
   assert.ok(loop, '缺少内置技能循环（且必须在顶层，不在品牌条件里）');
@@ -144,9 +144,9 @@ test('ed92f571：内置技能每次都打进 bundled-skills，缺技能即失败
   assert.match(loop[1], /"\$CONTENTS\/Resources\/SuperPinkie\/bundled-skills\/\$skill"/);
   // 放进 Resources/SuperPinkie/skills/ 会被常规 setup 当成源，覆盖用户工作区里的版本。
   assert.doesNotMatch(sh, /Resources\/SuperPinkie\/skills\//);
-  // 顶层、不带条件地跑（main 上现在包在 run_with_isolated_home env … 里，可以跨两行）。
-  assert.match(sh, /^(?:run_with_isolated_home env )?OPENCLAW_ROOT="\$RUNTIME_ROOT\/openclaw"(?: \\\n\s*| )"\$RUNTIME_ROOT\/bin\/node" "\$REPO_ROOT\/patch\/apply-pinkie-managed-skills\.mjs"$/m);
-  assert.doesNotMatch(sh, /\]\] && OPENCLAW_ROOT=[^\n]*apply-pinkie-managed-skills|\]\] \|\| OPENCLAW_ROOT=[^\n]*apply-pinkie-managed-skills/);
+  // K5-5: managed skills patch has been migrated into cle-core source and deleted.
+  assert.doesNotMatch(sh, /apply-pinkie-managed-skills\.mjs/);
+  assert.equal(fs.existsSync(path.join(root, 'patch/apply-pinkie-managed-skills.mjs')), false);
 });
 
 test('c092fc4b：只打包产出可执行文件的那份原生源码，并在签名前核对共享 UI 清单', () => {

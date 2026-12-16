@@ -9,7 +9,7 @@ html[data-pinkie-night] #pinkie-update-v2 .pinkie-upd{--surface:#241a22;--raised
   box-shadow:0 0 0 1px rgba(255,200,228,.08),0 28px 80px -10px rgba(0,0,0,.6)}
 #pinkie-update-v2 .pinkie-upd:focus{outline:none}
 #pinkie-update-v2 .pinkie-upd button,#pinkie-update-v2 .pinkie-upd a{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
-#pinkie-update-v2 .pinkie-upd__close{position:absolute;right:16px;top:16px;z-index:2;width:32px;height:32px;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(255,255,255,.55);color:var(--muted);backdrop-filter:blur(6px)}
+#pinkie-update-v2 .pinkie-upd__close{position:absolute;right:16px;top:16px;z-index:2;width:32px;height:32px;display:grid;place-items:center;border:0;border-radius:50%;background:rgba(255,255,255,.55);color:var(--muted);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 html[data-pinkie-night] #pinkie-update-v2 .pinkie-upd__close{background:rgba(0,0,0,.25)}
 #pinkie-update-v2 .pinkie-upd__close:hover{background:var(--soft);color:var(--text)}#pinkie-update-v2 .pinkie-upd__close svg{width:15px;height:15px}
 /* 顶部：渐变底 + 碧琪贴纸，品牌感都在这里 */

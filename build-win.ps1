@@ -120,16 +120,10 @@ if (-not (Test-Path (Join-Path $openclawRoot "openclaw.mjs"))) {
 
 $env:OPENCLAW_ROOT = $openclawRoot
 $env:PINKIE_SKIP_APP_BUNDLES = "1"
-$env:PINKIE_SKIP_RUNTIME_PATCHES = "1"
 & ".\installer\windows\apply-theme.ps1"
 python -c "from app.super_pinkie import apply_patch; import sys; sys.exit(0 if apply_patch(False, lambda _message: None) else 1)"
 if ($LASTEXITCODE -ne 0) { throw "内置 C.le. 传输补丁失败" }
 
-# 后台网关继续采用已验证的 Mac 兼容快照；完整浏览器 UI 统一来自 ui/。
-# 所有覆盖及清理结束后，必须再装公共入口、渲染器和资源，不能恢复旧页面。
-$overlayRoot = Join-Path $RepoRoot "desktop\windows\mac-runtime"
-$sums = Join-Path $overlayRoot "SHA256SUMS"
-if (-not (Test-Path -LiteralPath $sums)) { throw "缺少本机 Mac 运行时快照 desktop\windows\mac-runtime" }
 $serviceStage = Join-Path $runtimeStage "bundled-services"
 $personaStage = Join-Path $runtimeStage "bundled-personas"
 $uiStage = Join-Path $runtimeStage "bundled-ui"
@@ -176,53 +170,7 @@ foreach ($skill in @("deep-think", "pinkie-deep-research", "web-gpt-collab", "pi
 }
 Copy-Item -LiteralPath (Join-Path $RepoRoot "skills\THIRD_PARTY_SKILLS.md") -Destination (Join-Path $managedSkillStage "THIRD_PARTY_SKILLS.md") -Force
 
-function Install-MacSnapshot([string]$Relative, [string]$Destination, [string]$Expected) {
-    $source = Join-Path $overlayRoot ($Relative -replace '/', '\')
-    if (-not (Test-Path -LiteralPath $source)) { throw "快照缺少 $Relative" }
-    $parent = Split-Path -Parent $Destination
-    if ($parent -and -not (Test-Path -LiteralPath $parent)) {
-        New-Item -ItemType Directory -Force -Path $parent | Out-Null
-    }
-    Copy-Item -LiteralPath $source -Destination $Destination -Force
-    $actual = (Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash.ToLower()
-    if ($actual -ne $Expected) { throw "快照校验失败 $Relative" }
-}
-
-$aiCopied = $false
-Get-Content -LiteralPath $sums | ForEach-Object {
-    if (-not $_.Trim()) { return }
-    $parts = $_ -split '  ', 2
-    $expect = $parts[0].ToLower()
-    $rel = $parts[1].Trim()
-    if ($rel -match '^services/mode-architecture/(index\.mjs|setup\.py|metre-roles\.mjs|metre-board\.mjs|metre_role_assets\.py)$') {
-        throw "模式引擎和 Metre 角色资源必须使用公共源码，不能由快照覆盖：$rel"
-    }
-    if ($rel.StartsWith("openclaw/")) {
-        Install-MacSnapshot $rel (Join-Path $openclawRoot ($rel.Substring(9) -replace '/', '\')) $expect
-    } elseif ($rel.StartsWith("services/")) {
-        Install-MacSnapshot $rel (Join-Path $serviceStage ($rel.Substring(9) -replace '/', '\')) $expect
-    } elseif ($rel.StartsWith("personas/")) {
-        # 人格只以仓库 personas/ 为准；快照里的旧人格会盖掉新版本。
-        throw "快照不能带人格文件 $rel"
-    } elseif ($rel.StartsWith("ai/")) {
-        $name = Split-Path -Leaf $rel
-        $dirs = @(
-            (Join-Path $openclawRoot "node_modules\@openclaw\ai\dist"),
-            (Join-Path $runtimeModules "@openclaw\ai\dist")
-        ) | Where-Object { Test-Path -LiteralPath $_ }
-        if (-not $dirs) { throw "找不到 @openclaw/ai，无法覆盖 $name" }
-        foreach ($dir in $dirs) {
-            Install-MacSnapshot $rel (Join-Path $dir $name) $expect
-        }
-        $script:aiCopied = $true
-    } else {
-        throw "无法识别的快照路径 $rel"
-    }
-}
-if (-not $aiCopied) { throw "Mac 快照没有覆盖 @openclaw/ai" }
 $env:OPENCLAW_ROOT = $openclawRoot
-& $node ".\patch\apply-pinkie-managed-skills.mjs"
-if ($LASTEXITCODE -ne 0) { throw "内置技能的分模式加载补丁失败" }
 # The shared model picker requests this neutral "other provider" icon. The
 # pinned runtime does not ship it, so include the Pinkie asset explicitly.
 $providerIcons = Join-Path $openclawRoot "dist\control-ui\provider-icons"
@@ -238,20 +186,26 @@ python tools/ui-parity/bundle.py install --control-ui $controlUi --output (Join-
 if ($LASTEXITCODE -ne 0) { throw "Mac/Windows shared UI installation failed" }
 & $node (Join-Path $RepoRoot 'tools\assets\stamp.mjs') --root $RepoRoot --control-ui $controlUi --manifest (Join-Path $runtimeStage 'windows-ui-manifest.json')
 if ($LASTEXITCODE -ne 0) { throw "Windows Control UI asset hash stamping failed" }
+# check_shared_chat.ps1 detects the migrated core itself (pinkie-patches.json
+# three levels above the assets folder) and verifies the packaged entry and
+# chat renderer instead of the ui\runtime bytes.
 & (Join-Path $RepoRoot "tools\windows-package\check_shared_chat.ps1") `
     -SourceRuntime (Join-Path $RepoRoot "ui\runtime") `
     -PackagedAssets (Join-Path $openclawRoot "dist\control-ui\assets")
 $indexText = Get-Content -LiteralPath (Join-Path $openclawRoot "dist\control-ui\index.html") -Raw
-foreach ($needle in @('pinkie-surface=6', 'pinkie-browser=3', 'pinkie-learning=8')) {
-    if ($indexText -notlike "*$needle*") { throw "页面入口缺少 $needle" }
-}
+# The core's compiled entry keeps its own chunk names. Its <script src> must be
+# the exact address the lazy chunks import it by (./index-*.js, no query), or
+# the browser runs main.ts twice (cle-core#512); bundle.py check enforces the
+# chunk side, this guards the packaged page.
+if ($indexText -notmatch '<script\b[^>]*\bsrc="/assets/index-[^"?/]+\.js"') { throw "页面入口缺少 assets/index-*.js 模块脚本" }
+if ($indexText -match '/assets/index-[^"?/]+\.js\?') { throw "页面入口 assets/index-*.js 带了查询串，懒加载分块会再载一份入口" }
+if ($indexText -notlike '*laolao-night.js?v=*') { throw "页面入口缺少 laolao-night.js?v=" }
 $modeIndex = Join-Path $serviceStage "mode-architecture\index.mjs"
 $modeText = Get-Content -LiteralPath $modeIndex -Raw
 if ($modeText -like '*C.le. 执行控制层*') { throw "Windows 包带上了 C.le. 控制层" }
 
 Remove-Item Env:OPENCLAW_ROOT -ErrorAction SilentlyContinue
 Remove-Item Env:PINKIE_SKIP_APP_BUNDLES -ErrorAction SilentlyContinue
-Remove-Item Env:PINKIE_SKIP_RUNTIME_PATCHES -ErrorAction SilentlyContinue
 Restore-BuildUserEnv
 
 $runtimeInfo = @{
@@ -314,8 +268,8 @@ $pyInstallerCommonArgs = @(
     "app\super_pinkie.py"
 )
 
-# A local build with the C.le. core (PINKIE_CORE=cle) is stamped channel=cle, which is what
-# tools/cle-pkg-win install-cle requires. Every reader only tests for 'release', so cle behaves
+# A local build with the C.le. core (PINKIE_CORE=cle) is stamped channel=cle for legacy readers.
+# tools/cle-pkg-win prefers the core field below. Every reader only tests for 'release', so cle behaves
 # exactly like dev (guard off, dev splash, no feedback keys); release builds are unchanged.
 $guardChannel = if ($env:PINKIE_RELEASE_BUILD -eq '1') { 'release' } elseif ($coreInfo.core -eq 'cle') { 'cle' } else { 'dev' }
 $guardCommitRaw = (git rev-parse HEAD 2>$null)
@@ -344,7 +298,7 @@ if ($guardChannel -eq 'release') {
     Copy-Item -LiteralPath (Join-Path $RepoRoot 'ui\assets\laolao-splash-release.mp4') -Destination (Join-Path $bundleRoot 'ui\assets\laolao-splash.mp4') -Force
     Copy-Item -LiteralPath (Join-Path $RepoRoot 'ui\assets\laolao-splash-video-poster-release.png') -Destination (Join-Path $bundleRoot 'ui\assets\laolao-splash-video-poster.png') -Force
 }
-$buildInfo = [ordered]@{ guard = ($guardChannel -eq 'release'); channel = $guardChannel; version = $guardVersion; commit = $guardCommit }
+$buildInfo = [ordered]@{ guard = ($guardChannel -eq 'release'); channel = $guardChannel; version = $guardVersion; commit = $guardCommit; core = $coreInfo.core; coreVersion = $coreInfo.version; coreSha256 = $coreInfo.sha256 }
 if ($guardChannel -eq 'release') {
     $fb = [ordered]@{}
     if ($env:PINKIE_FEEDBACK_REPO) { $fb.repo = $env:PINKIE_FEEDBACK_REPO.Trim() }

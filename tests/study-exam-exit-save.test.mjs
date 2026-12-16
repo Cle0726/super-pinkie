@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-function makeExamDomHarness({initialPapers, startResp, saveHook} = {}) {
+function makeExamDomHarness({initialPapers, startResp, saveHook, submitHook} = {}) {
   class El {
     constructor(tag) {
       this.tagName = tag.toUpperCase();
@@ -25,6 +25,7 @@ function makeExamDomHarness({initialPapers, startResp, saveHook} = {}) {
     set textContent(v) { this._text = String(v ?? ''); this.children = []; }
     get innerHTML() { return this._text; }
     set innerHTML(v) { this._text = String(v ?? ''); }
+    contains(node) { for (let n = node; n; n = n.parentNode) if (n === this) return true; return false; }
     get isConnected() { let p = this; while (p) { if (p === doc.body || p === deskRoot) return true; p = p.parentNode; } return false; }
     get lastChild() { return this.children[this.children.length - 1] || null; }
     get classList() {
@@ -135,13 +136,19 @@ function makeExamDomHarness({initialPapers, startResp, saveHook} = {}) {
         return {savedAt: fakeNow, remainingMs: params.remainingMs, paused: params.paused, overtime: params.overtime};
       }
       if (method === 'exam.abandon') return {abandoned: true, attemptId: params.attemptId};
+      if (method === 'exam.submit' && submitHook) await submitHook(params);
       if (method === 'exam.submit') return {attemptId: params.attemptId, status: 'grading'};
       return {};
     },
   };
 
-  const code = fs.readFileSync(new URL('../ui/injections/laolao-game-exam.js', import.meta.url), 'utf8');
-  vm.runInNewContext(code, sandbox);
+  // 按应用的真实入口顺序加载；漏登记或依赖次序出错也会在这里失败。
+  const head = fs.readFileSync(new URL('../ui/injections/laolao-head.fragment.html', import.meta.url), 'utf8');
+  const files = [...head.matchAll(/src="\/(laolao-game-exam(?:-[a-z-]+)?\.js)\?v=@hash"/g)];
+  for (const [, file] of files) {
+    const code = fs.readFileSync(new URL('../ui/injections/' + file, import.meta.url), 'utf8');
+    vm.runInNewContext(code, sandbox, {filename: file});
+  }
 
   return {
     deskRoot,
@@ -332,4 +339,85 @@ test('写作题原卷排版：识别 Directions / 中文要点 / 参考词汇 / 
   // 兼容旧版单大框手写答案：不丢文字，兜底放入正文书写框
   const legacy = h.api.createWritingForm(sampleForm, {interactive: true, value: 'Legacy free-form essay text'});
   assert.equal(legacy.slots[2].get(), 'Legacy free-form essay text');
+});
+
+const offline = () => { throw new Error('连接断开'); };
+const settleRpc = () => new Promise(resolve => setImmediate(resolve));
+
+async function openInterrupted({saveHook, submitHook, left = 10000, local, answers = {'vocab-A-1': 1}} = {}) {
+  const draftKey = 'pinkie.exam.draft.interrupted';
+  const h = makeExamDomHarness({
+    saveHook, submitHook,
+    initialPapers: () => ({papers: [], real: [], format: {sections: []}}),
+    startResp: () => ({
+      attemptId: 'interrupted', paper: SAMPLE_PAPER, remainingMs: left, answers,
+      meta: {cur: 0, flags: [], audioTime: 2}, savedAt: 200, resumed: true,
+    }),
+  });
+  if (local) h.storage.set(draftKey, JSON.stringify(local));
+  const {page} = await h.mount();
+  await page.begin({paperId: 'interrupted'});
+  await settleRpc();
+  const click = text => {
+    const button = h.deskRoot.querySelectorAll('button').find(b => b.textContent === text);
+    assert.ok(button, '找不到按钮：' + text);
+    button.click();
+  };
+  h.rpcLog.length = 0;
+  return {h, click, draftKey};
+}
+
+test('交卷前存档中断：不交旧答案；用户重试保存成功后只交一次', async () => {
+  let broken = true;
+  const {h, click, draftKey} = await openInterrupted({saveHook() { if (broken) offline(); }});
+  click('交卷');
+  h.deskRoot.querySelector('.pke-modal .pkg-btn').click();
+  await settleRpc();
+  assert.ok(h.rpcLog.some(x => x.method === 'exam.save'));
+  assert.equal(h.rpcLog.filter(x => x.method === 'exam.submit').length, 0);
+  assert.ok(h.storage.has(draftKey));
+  assert.ok(h.deskRoot.querySelector('.pke-hall'));
+  broken = false;
+  click('交卷');
+  h.deskRoot.querySelector('.pke-modal .pkg-btn').click();
+  await settleRpc();
+  assert.equal(h.rpcLog.filter(x => x.method === 'exam.submit').length, 1);
+  assert.equal(h.storage.has(draftKey), false);
+});
+
+test('归零后明确点立即交卷但提交失败，必须保留答卷且不进入成绩页', async () => {
+  const {h, click, draftKey} = await openInterrupted({left: 0, submitHook: offline});
+  click('立即交卷');
+  await settleRpc();
+  assert.equal(h.rpcLog.filter(x => x.method === 'exam.submit').length, 1);
+  assert.equal(h.rpcLog.filter(x => x.method === 'exam.result').length, 0);
+  assert.ok(h.storage.has(draftKey));
+  assert.ok(h.deskRoot.querySelector('.pke-timeup'));
+});
+
+test('暂离保存被拒：不回大厅，保留本地草稿并允许重试', async () => {
+  const {h, click, draftKey} = await openInterrupted({saveHook: offline});
+  click('暂离');
+  click('保存并暂停离开');
+  await settleRpc();
+  assert.ok(h.deskRoot.querySelector('.pke-hall'));
+  assert.ok(h.storage.has(draftKey));
+  assert.equal(h.rpcLog.filter(x => x.method === 'exam.papers').length, 0);
+  assert.equal(h.deskRoot.querySelector('.pke-modal .pkg-btn').disabled, false);
+});
+
+test('恢复用最新的完整快照：旧机草稿不回填服务端已清空的答案，反向也一样', async () => {
+  for (const useLocal of [false, true]) {
+    const old = {'vocab-A-1': 0};
+    const {h, click} = await openInterrupted({
+      answers: useLocal ? old : {},
+      local: {at: useLocal ? 300 : 100, answers: useLocal ? {} : old, flags: ['vocab-A-1'], audioTime: 15},
+    });
+    click('暂停');
+    await settleRpc();
+    const payload = h.rpcLog.find(x => x.method === 'exam.save')?.params;
+    assert.deepEqual(payload.answers, {});
+    assert.deepEqual(payload.meta.flags, useLocal ? ['vocab-A-1'] : []);
+    assert.equal(payload.meta.audioTime, useLocal ? 15 : 2);
+  }
 });

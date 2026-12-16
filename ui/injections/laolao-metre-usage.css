@@ -29,3 +29,12 @@ html[data-laolao-mode="metre"] aside.sidebar .laolao-session-controls .pk-metre-
   text-underline-offset: 3px;
 }
 html[data-laolao-mode="metre"] aside.sidebar .laolao-session-controls .pk-metre-nav--usage[aria-current="page"]::before { opacity: 1; }
+
+html[data-laolao-mode="metre"] openclaw-usage-page .content-header .page-sub,
+html[data-laolao-mode="metre"] openclaw-usage-page .usage-filter-row > .usage-query-hint,
+html[data-laolao-mode="metre"] openclaw-usage-page .usage-header-title > .usage-query-hint,
+html[data-laolao-mode="metre"] openclaw-usage-page .usage-empty-state__subtitle,
+html[data-laolao-mode="metre"] openclaw-usage-page .usage-empty-state__features {
+  display: none;
+}
+html[data-laolao-mode="metre"] openclaw-usage-page [data-pinkie-usage-explanation] { display: none; }
