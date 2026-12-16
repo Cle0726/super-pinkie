@@ -67,9 +67,11 @@ const layoutStable = (page, selectors) => page.evaluate((sels) => new Promise((r
 }), selectors);
 
 test('camp HUD: name and intimacy level never overlap, stage tag and camp text are at least 4.5:1, target card borders at least 3:1, by day and night (WebKit)', async () => {
-  const {harness, close} = await harnessWithGame();
+  const {service, harness, close} = await harnessWithGame();
   const browser = await launchWithHarness(harness, () => playwright().webkit.launch({headless: true}));
   try {
+    // 固定一个已过期的考试，避免预估考试日更新后漏测「已考」卡片。
+    service.store.game.setTarget({exam: 'pretco-b', date: '2026-01-01'});
     // 同一个 hour 只开一次页（goto + deskReady），组内按 theme 切日夜、按 width 调 setViewportSize 再量，页面加载 4 → 2。
     for (const hour of [...new Set(CASES.map(c => c.hour))]) {
       const group = CASES.filter(c => c.hour === hour);
@@ -78,6 +80,7 @@ test('camp HUD: name and intimacy level never overlap, stage tag and camp text a
       await page.addInitScript(h => { window.__pkBeijingHour = h; }, hour);
       await page.goto(harness.url);
       await deskReady(page, 'today');
+      await page.locator('.pkg-target[data-phase="after"] small').filter({hasText: '已考'}).first().waitFor({timeout: 5000});
       let shown = 'day';
       for (const {width, theme} of group) {
         if (page.viewportSize().width !== width) {

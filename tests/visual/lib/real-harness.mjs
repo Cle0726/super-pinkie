@@ -19,6 +19,7 @@ import {playwright} from '../../../tools/study-desk/harness.mjs';
 import {FROZEN_TIME_MS, THEMES, VIEWPORT, VISUAL_SCENES} from './harness.mjs';
 import {ensureCleCoreControlUi, resolveCleCoreTarball} from './cle-core-source.mjs';
 import {noteRequestFailure} from './socket-diag.mjs';
+import {installStartupHomeRandom} from './startup-home-random.mjs';
 
 export {FROZEN_TIME_MS, THEMES, VIEWPORT, VISUAL_SCENES};
 export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -1211,6 +1212,7 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
   // (Pinkie injects ~200 tags), so later chunks such as chat-page-*.js can be dropped and
   // assertRealPageLoaded() below would misjudge them as "not loaded". Only the buffer size is
   // raised here; what the check looks for is unchanged.
+  await context.addInitScript(installStartupHomeRandom);
   await context.addInitScript(() => {
     if (typeof performance !== 'undefined' && typeof performance.setResourceTimingBufferSize === 'function') {
       performance.setResourceTimingBufferSize(2000);
@@ -1237,7 +1239,6 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed / 4294967296;
     };
-    window.__laolaoStartupHomeRandom = Math.random;
 
     localStorage.clear();
     sessionStorage.clear();
