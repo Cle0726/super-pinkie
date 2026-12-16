@@ -20,7 +20,6 @@
 #pinkie-study-desk .pke-hp i,#pinkie-study-desk .pke-hp u{position:absolute;inset:0;transform-origin:left;border-radius:inherit}
 #pinkie-study-desk .pke-hp i{background:linear-gradient(90deg,#8E1E3E,#D2405C);transition:transform .7s var(--pkg-out)}
 #pinkie-study-desk .pke-hp u{background:rgba(255,236,200,.75);transition:transform .9s var(--pkg-in)}
-/* 卷子 */
 /* 卷架：左历年真题（年份 × 月份），右仿真卷 */
 #pinkie-study-desk .pke-lobby > section.pke-papers{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:0;padding:0}
 #pinkie-study-desk .pke-shelf{padding:18px 20px;min-width:0}
@@ -89,37 +88,41 @@
 #pinkie-study-desk .pke-timer{display:grid;justify-items:end;gap:3px}
 #pinkie-study-desk .pke-timer b{font:600 26px/1 var(--pkg-num);font-variant-numeric:tabular-nums;letter-spacing:.04em}
 #pinkie-study-desk .pke-timer[data-low="1"] b{color:#B5304E}
+#pinkie-study-desk .pke-timer[data-paused="1"] b{color:#8A6114}
+#pinkie-study-desk .pke-timer[data-overtime="1"] b{font-size:18px;letter-spacing:.08em;color:var(--pkg-ink-2)}
+#pinkie-study-desk[data-theme="night"] .pke-timer[data-paused="1"] b{color:#F2CA7A}
+#pinkie-study-desk .pke-pause-btn{white-space:nowrap}
 #pinkie-study-desk .pke-save{width:132px;font-size:11px;line-height:1.4;color:var(--pkg-ink-3)}
 #pinkie-study-desk .pke-save[data-err]{color:#B5304E}
 #pinkie-study-desk .pke-submit{padding:10px 22px;letter-spacing:.3em}
 #pinkie-study-desk .pke-body{display:grid;grid-template-columns:1fr 268px;min-height:0}
 #pinkie-study-desk .pke-paper:focus,#pinkie-study-desk .pke-lobby:focus{outline:none}
-#pinkie-study-desk .pke-paper{overflow:auto;padding:30px max(28px,calc((100% - 820px) / 2)) 60px;scroll-behavior:smooth}
+#pinkie-study-desk .pke-paper{overflow:auto;padding:30px max(28px,calc((100% - 980px) / 2)) 60px;scroll-behavior:smooth}
 #pinkie-study-desk .pke-sec{padding-bottom:16px;margin-bottom:8px;border-bottom:1px solid var(--pkg-line-2)}
-#pinkie-study-desk .pke-sec h2{margin:8px 0 4px;font-size:30px}
-#pinkie-study-desk .pke-sec__zh{margin:0;font-size:12.5px;color:var(--pkg-ink-3)}
+#pinkie-study-desk .pke-sec h2{margin:8px 0 4px;font-size:40px}
+#pinkie-study-desk .pke-sec__zh{margin:0;font-size:20px;color:var(--pkg-ink-3)}
 #pinkie-study-desk .pke-part{padding:18px 0 6px}
-#pinkie-study-desk .pke-part__head{display:flex;gap:12px;align-items:baseline;margin-bottom:12px;font-size:12.5px;color:var(--pkg-ink-2)}
-#pinkie-study-desk .pke-part__head b{font:600 11px/1 var(--pkg-num);letter-spacing:.2em;text-transform:uppercase;color:var(--pkg-ink)}
-#pinkie-study-desk .pke-material{margin:0 0 14px;padding:16px 18px;border-left:2px solid var(--pkg-line-2);background:var(--pkg-card);font:15px/1.75 "Iowan Old Style","Palatino","Georgia",var(--pkg-display);white-space:pre-wrap;color:var(--pkg-ink)}
-#pinkie-study-desk .pke-material.is-terms{display:grid;grid-template-columns:repeat(2,1fr);gap:4px 24px;white-space:normal;font-size:14px}
-#pinkie-study-desk .pke-item{display:grid;grid-template-columns:34px 1fr 28px;gap:6px;padding:14px 0;border-bottom:1px solid var(--pkg-line)}
-#pinkie-study-desk .pke-item__no{font:600 13px/1.9 var(--pkg-num);color:var(--pkg-ink-3)}
-#pinkie-study-desk .pke-item__main{display:grid;gap:9px;min-width:0}
-#pinkie-study-desk .pke-item__q{margin:0;font:15px/1.7 "Iowan Old Style","Palatino","Georgia",var(--pkg-display);color:var(--pkg-ink)}
+#pinkie-study-desk .pke-part__head{display:flex;gap:12px;align-items:baseline;margin-bottom:12px;font-size:20px;color:var(--pkg-ink-2)}
+#pinkie-study-desk .pke-part__head b{font:600 16px/1 var(--pkg-num);letter-spacing:.16em;text-transform:uppercase;color:var(--pkg-ink)}
+#pinkie-study-desk .pke-material{margin:0 0 14px;padding:16px 18px;border-left:2px solid var(--pkg-line-2);background:var(--pkg-card);font:24px/1.7 "Iowan Old Style","Palatino","Georgia",var(--pkg-display);white-space:pre-wrap;color:var(--pkg-ink)}
+#pinkie-study-desk .pke-material.is-terms{display:grid;grid-template-columns:repeat(2,1fr);gap:4px 24px;white-space:normal;font-size:22px}
+#pinkie-study-desk .pke-item{display:grid;grid-template-columns:48px 1fr 32px;gap:8px;padding:18px 0;border-bottom:1px solid var(--pkg-line)}
+#pinkie-study-desk .pke-item__no{font:600 20px/1.6 var(--pkg-num);color:var(--pkg-ink-3)}
+#pinkie-study-desk .pke-item__main{display:grid;gap:12px;min-width:0}
+#pinkie-study-desk .pke-item__q{margin:0;font:26px/1.55 "Iowan Old Style","Palatino","Georgia",var(--pkg-display);color:var(--pkg-ink);white-space:pre-wrap}
 #pinkie-study-desk .pke-base{font-family:var(--pk-sans,system-ui);color:var(--pkg-ink-2)}
-#pinkie-study-desk .pke-pts{justify-self:start;font-size:10.5px;color:var(--pkg-ink-3);letter-spacing:.08em}
+#pinkie-study-desk .pke-pts{justify-self:start;font-size:13px;color:var(--pkg-ink-3);letter-spacing:.08em}
 #pinkie-study-desk .pke-opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px}
 #pinkie-study-desk .pke-item[data-kind="passage-choice"] .pke-opts,#pinkie-study-desk .pke-item[data-kind="translate-choice"] .pke-opts{grid-template-columns:1fr}
-#pinkie-study-desk .pke-opt{appearance:none;display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border:0;border-radius:8px;background:none;color:var(--pkg-ink);text-align:left;cursor:pointer;font:14.5px/1.5 "Iowan Old Style","Palatino","Georgia",var(--pkg-display);box-shadow:inset 0 0 0 1px transparent;transition:box-shadow .2s var(--pkg-out),background .2s var(--pkg-out)}
+#pinkie-study-desk .pke-opt{appearance:none;display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:0;border-radius:8px;background:none;color:var(--pkg-ink);text-align:left;cursor:pointer;font:24px/1.45 "Iowan Old Style","Palatino","Georgia",var(--pkg-display);box-shadow:inset 0 0 0 1px transparent;transition:box-shadow .2s var(--pkg-out),background .2s var(--pkg-out)}
 #pinkie-study-desk .pke-opt:hover{box-shadow:inset 0 0 0 1px var(--pkg-line-2)}
-#pinkie-study-desk .pke-opt i{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font:600 11px/1 var(--pkg-num);font-style:normal;box-shadow:inset 0 0 0 1px var(--pkg-line-2);color:var(--pkg-ink-2)}
+#pinkie-study-desk .pke-opt i{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font:600 16px/1 var(--pkg-num);font-style:normal;box-shadow:inset 0 0 0 1px var(--pkg-line-2);color:var(--pkg-ink-2)}
 #pinkie-study-desk .pke-opt[aria-checked="true"]{background:color-mix(in srgb,var(--pkg-ink) 6%,transparent)}
 #pinkie-study-desk .pke-opt[aria-checked="true"] i{background:var(--pkg-ink);color:var(--pkg-card-solid);box-shadow:none}
 #pinkie-study-desk .pke-letters{display:flex;flex-wrap:wrap;gap:6px}
 #pinkie-study-desk .pke-letter{appearance:none;width:32px;height:32px;border:0;border-radius:6px;background:none;box-shadow:inset 0 0 0 1px var(--pkg-line-2);font:600 13px/1 var(--pkg-num);color:var(--pkg-ink-2);cursor:pointer}
 #pinkie-study-desk .pke-letter[aria-pressed="true"]{background:var(--pkg-ink);color:var(--pkg-card-solid);box-shadow:none}
-#pinkie-study-desk .pke-fill,#pinkie-study-desk .pke-write{appearance:none;width:100%;max-width:340px;padding:8px 2px;border:0;border-bottom:1px solid var(--pkg-line-2);background:transparent;color:var(--pkg-ink);font:15px/1.5 "Iowan Old Style","Palatino","Georgia",serif;outline:none}
+#pinkie-study-desk .pke-fill,#pinkie-study-desk .pke-write{appearance:none;width:100%;max-width:420px;padding:8px 2px;border:0;border-bottom:1px solid var(--pkg-line-2);background:transparent;color:var(--pkg-ink);font:24px/1.5 "Iowan Old Style","Palatino","Georgia",serif;outline:none}
 #pinkie-study-desk .pke-fill:focus,#pinkie-study-desk .pke-write:focus{border-color:var(--pkg-ink)}
 #pinkie-study-desk .pke-write{max-width:none;padding:12px 14px;border:1px solid var(--pkg-line-2);border-radius:8px;background:var(--pkg-card);resize:vertical;line-height:1.8}
 #pinkie-study-desk .pke-count{justify-self:end;font-size:11px;color:var(--pkg-ink-3)}
@@ -134,9 +137,9 @@
 /* 答题卡 */
 #pinkie-study-desk .pke-card{display:flex;flex-direction:column;gap:12px;padding:24px 22px;border-left:1px solid var(--pkg-line);overflow:auto;background:color-mix(in srgb,var(--pkg-card-solid) 55%,transparent)}
 #pinkie-study-desk .pke-card__head b{display:block;margin-top:4px;font:900 17px/1 var(--pkg-display);letter-spacing:.1em}
-#pinkie-study-desk .pke-card__stat{font-size:11.5px;color:var(--pkg-ink-2)}
+#pinkie-study-desk .pke-card__stat{font-size:13px;color:var(--pkg-ink-2)}
 #pinkie-study-desk .pke-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:5px}
-#pinkie-study-desk .pke-cell{appearance:none;position:relative;aspect-ratio:1;border:0;border-radius:5px;background:none;box-shadow:inset 0 0 0 1px var(--pkg-line-2);font-size:11px;color:var(--pkg-ink-3);cursor:pointer;padding:0}
+#pinkie-study-desk .pke-cell{appearance:none;position:relative;aspect-ratio:1;border:0;border-radius:5px;background:none;box-shadow:inset 0 0 0 1px var(--pkg-line-2);font-size:16px;color:var(--pkg-ink-3);cursor:pointer;padding:0}
 #pinkie-study-desk .pke-cell.is-done{background:var(--pkg-ink);color:var(--pkg-card-solid);box-shadow:none}
 #pinkie-study-desk .pke-cell.is-flag::after{content:"";position:absolute;top:2px;right:2px;width:5px;height:5px;border-radius:50%;background:#C8553D}
 #pinkie-study-desk .pke-cell.is-here:not(.is-done){box-shadow:inset 0 0 0 1px var(--pkg-ink-2)}
@@ -151,8 +154,12 @@
 #pinkie-study-desk .pke-modal__card h3{margin:0 0 8px;font:900 20px/1.2 var(--pkg-display);letter-spacing:.06em}
 #pinkie-study-desk .pke-modal__card p{margin:0;font-size:13px;line-height:1.7;color:var(--pkg-ink-2)}
 #pinkie-study-desk .pke-modal__meta{margin-top:12px!important;font-size:12px!important;color:var(--pkg-ink)!important}
-#pinkie-study-desk .pke-modal__act{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
-#pinkie-study-desk .pke-modal__act .pkg-btn{padding:9px 22px;letter-spacing:.3em}
+#pinkie-study-desk .pke-modal__act{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px;margin-top:20px}
+#pinkie-study-desk .pke-modal__act .pkg-btn{padding:9px 22px;letter-spacing:.22em}
+#pinkie-study-desk .pke-modal__act .pke-danger{margin-right:auto}
+#pinkie-study-desk .pke-danger{color:#B5304E}
+#pinkie-study-desk[data-theme="night"] .pke-danger{color:#F08CA0}
+#pinkie-study-desk .pke-pause-ov{background:rgba(30,18,32,.52);backdrop-filter:blur(10px)}
 /* 交卷时考场之外的一切都不动（零特效） */
 #pinkie-study-desk[data-exam="on"] .pk-gamefx-layer,#pinkie-study-desk[data-exam="on"] [data-game-hud]{display:none!important}
 
@@ -209,21 +216,14 @@
 #pinkie-study-desk .pke-misses{display:grid;gap:10px}
 #pinkie-study-desk .pke-miss{padding:12px 16px;border-radius:10px;background:var(--pkg-card);box-shadow:0 0 0 1px var(--pkg-line)}
 #pinkie-study-desk .pke-miss b{font:900 13px/1.2 var(--pkg-display);letter-spacing:.04em}
-#pinkie-study-desk .pke-miss p{margin:4px 0 0;font-size:13px;line-height:1.6;color:var(--pkg-ink-2)}
+#pinkie-study-desk .pke-miss p{margin:4px 0 0;font-size:13px;line-height:1.6;color:var(--pkg-ink-2);white-space:pre-wrap}
 #pinkie-study-desk .pke-miss__key{color:var(--pkg-ink)}
 #pinkie-study-desk .pke-miss__why{white-space:pre-line}
 #pinkie-study-desk .pke-notes{display:grid;gap:10px}
 #pinkie-study-desk .pke-note{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;padding:12px 16px;border-radius:10px;background:var(--pkg-card);box-shadow:0 0 0 1px var(--pkg-line)}
 #pinkie-study-desk .pke-note b{font:900 13.5px/1.2 var(--pkg-display)}
 #pinkie-study-desk .pke-note em{font-style:normal;font:600 13px/1.2 var(--pkg-num);justify-self:end}
-#pinkie-study-desk .pke-note p,#pinkie-study-desk .pke-note small{grid-column:1/3;margin:0;font-size:12.5px;line-height:1.7;color:var(--pkg-ink-2)}
+#pinkie-study-desk .pke-note p,#pinkie-study-desk .pke-note small{grid-column:1/3;margin:0;font-size:12.5px;line-height:1.7;color:var(--pkg-ink-2);white-space:pre-wrap}
 #pinkie-study-desk .pke-note small{font-size:11px;color:var(--pkg-ink-3)}
-#pinkie-study-desk .pke-review{margin:0;padding:6px 0 6px 18px;border-left:2px solid var(--pkg-ink-2)}
-#pinkie-study-desk .pke-review p{margin:0;font:600 16px/1.7 var(--pkg-display);letter-spacing:.03em}
-#pinkie-study-desk .pke-review cite{display:block;margin-top:6px;font-style:normal;font-size:11.5px;color:var(--pkg-ink-3)}
-#pinkie-study-desk .pke-report__act{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-#pinkie-study-desk .pke-report__act .pkg-btn{padding:10px 20px;letter-spacing:.2em}
-#pinkie-study-desk .pke-mons{flex-basis:100%;font-size:12.5px;color:var(--pkg-ink-2)}
-@container (max-width:900px){#pinkie-study-desk .pke-lobby{grid-template-columns:1fr}#pinkie-study-desk .pke-bosscard{grid-row:auto}}
 #pinkie-study-desk[data-reduced="true"] .pke-page *,#pinkie-study-desk[data-reduced="true"] .pke-hall *{animation:none!important;transition:none!important}
 #pinkie-study-desk .pke-hall [lang="en"]{font-family:"Iowan Old Style","Palatino","Georgia","Times New Roman",serif!important}

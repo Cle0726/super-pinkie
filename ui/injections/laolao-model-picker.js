@@ -230,6 +230,8 @@
     return provider === "mm" && /^claude-(?:sonnet|opus)-5-5-(?:low|medium|high)$/.test(model?.id || "") ? "antigravity" : "";
   }
   function modelSourceLabel(model, name) {
+    const doubao = doubaoWebName(model?.id, name);
+    if (doubao) return doubao;
     return modelOrigin(model) === "antigravity" ? String(name).replace(/\s*[·•]\s*At$/i, "") + " ·At" : name;
   }
 
@@ -374,26 +376,20 @@
   function hiddenPickerModel(model, selected = "") { return model?.available === false || (unnamedModel(model?.id) && !(model?.sources || []).includes(selected) && `${model?.provider || ""}/${model?.id || ""}` !== selected && model?.id !== selected); }
   function modelGroup(model) {
     const fullId = String(model.id || "").toLowerCase();
+    if (doubaoWebName(fullId)) return "豆包";
     const id = fullId.split("/").at(-1);
-    if (/^gpt[-_.]/.test(id)) return "GPT";
-    if (/^codex[-_.]/.test(id)) return "Codex";
-    if (/^gemini[-_.]/.test(id)) return "Gemini";
-    if (/^gemma[-_.]/.test(id)) return "Gemma";
-    if (/^claude[-_.]/.test(id)) return "Claude";
-    if (/^grok[-_.]/.test(id)) return "Grok";
-    if (/^deepseek[-_.]/.test(id)) return "DeepSeek";
+    const family = /^(gpt|codex|gemini|gemma|claude|grok|deepseek|kimi|moonshot|glm|zai|mistral|llama|ollama|mimo|step)[-_.]/.exec(id)?.[1];
+    if (family) return ({
+      gpt: "GPT", codex: "Codex",
+      gemini: "Gemini", gemma: "Gemma", claude: "Claude",
+      grok: "Grok", deepseek: "DeepSeek", kimi: "Kimi", moonshot: "Kimi", glm: "GLM",
+      zai: "GLM", mistral: "Mistral",
+      llama: "Llama", ollama: "Llama", mimo: "MiMo", step: "StepFun",
+    })[family];
     if (/^(?:qwen|qwq)\d*[-_.]/.test(id)) return "Qwen";
-    if (/^(?:kimi|moonshot)[-_.]/.test(id)) return "Kimi";
-    if (/^(?:glm|zai)[-_.]/.test(id)) return "GLM";
-    if (/^mistral[-_.]/.test(id)) return "Mistral";
-    if (/^(?:llama|ollama)[-_.]/.test(id)) return "Llama";
-    if (/^minimax(?:[-_.:]|$)/.test(id)) return "MiniMax";
     if (/^(?:hunyuan|hy\d+[a-z]*)(?:[-_.:]|$)/.test(id)) return "混元";
-    if (/^doubao(?:[-_.:]|$)/.test(id)) return "豆包";
-    if (/^perplexity(?:[-_.:]|$)/.test(id)) return "Perplexity";
-    if (/^mimo[-_.]/.test(id)) return "MiMo";
-    if (/^step[-_.]/.test(id)) return "StepFun";
-    if (/^tab(?:[-_.:]|$)/.test(id)) return "Antigravity";
+    const service = /^(minimax|doubao|perplexity|tab)(?:[-_.:]|$)/.exec(id)?.[1];
+    if (service) return ({minimax: "MiniMax", doubao: "豆包", perplexity: "Perplexity", tab: "Antigravity"})[service];
     if (fullId.startsWith("workbuddy/")) return "WorkBuddy";
     return "其他模型";
   }
@@ -408,16 +404,23 @@
 
   // 从模型 ID 本身认出它是哪一家的哪个模型；认不出（auto、copilot-search-a、memory4-dream……）返回 ""。
   // services/mode-architecture/model-sync.mjs 的 recognizedModelId 是同一套规则（tests/model-sync.test.mjs 守着）。
+  function doubaoWebName(id, configuredName) {
+    const match = /^doubao-web\/(auto|expert|fast|think)$/i.exec(String(id || ""));
+    if (!match) return "";
+    const mode = match[1].toLowerCase();
+    const name = String(configuredName || "").trim();
+    if (name && name.toLowerCase() !== match[0].toLowerCase()
+      && !/^(?:auto|expert|fast|think)\s*[·•]\s*doubao-web$/i.test(name)) return name;
+    return `豆包对话（${{auto: "自动", expert: "专家", fast: "快速", think: "深度思考"}[mode]}）`;
+  }
   function idBrand(id) {
-    const model = String(id || "").toLowerCase().split("/").at(-1);
+    const fullId = String(id || "").toLowerCase();
+    if (doubaoWebName(fullId)) return "doubao";
+    const model = fullId.split("/").at(-1);
     if (/^(?:gemini|gemma|veo)(?:[-_.:]|$)/.test(model)) return "gemini";
-    if (/^(?:claude)(?:[-_.:]|$)/.test(model)) return "claude";
-    if (/^codex(?:[-_.:]|$)/.test(model)) return "codex";
+    const brand = /^(claude|codex|grok|groq|deepseek|mistral|minimax|doubao|perplexity)(?:[-_.:]|$)/.exec(model)?.[1];
+    if (brand) return brand;
     if (/^(?:gpt|o1|o3|o4)(?:[-_.:]|$)/.test(model)) return "openai";
-    if (/^grok(?:[-_.:]|$)/.test(model)) return "grok";
-    if (/^groq(?:[-_.:]|$)/.test(model)) return "groq";
-    if (/^deepseek(?:[-_.:]|$)/.test(model)) return "deepseek";
-    if (/^mistral(?:[-_.:]|$)/.test(model)) return "mistral";
     if (/^(?:kimi|moonshot)(?:[-_.:]|$)/.test(model)) return "kimi";
     if (/^(?:qwen|qwq)\d*(?:[-_.:]|$)/.test(model)) return "alibaba";
     if (/^mimo[-_.]/.test(model)) return "mimo";
@@ -425,9 +428,6 @@
     if (/^space-bunny(?:[-_.:]|$)/.test(model)) return "workbuddy";
     if (/^(?:glm|zai)(?:[-_.:]|$)/.test(model)) return "zai";
     if (/^(?:llama|ollama)(?:[-_.:]|$)/.test(model)) return "ollama";
-    if (/^minimax(?:[-_.:]|$)/.test(model)) return "minimax";
-    if (/^doubao(?:[-_.:]|$)/.test(model)) return "doubao";
-    if (/^perplexity(?:[-_.:]|$)/.test(model)) return "perplexity";
     if (/^(?:hunyuan|hy\d+[a-z]*)(?:[-_.:]|$)/.test(model)) return "hunyuan";
     if (/^tab(?:[-_.:]|$)/.test(model)) return "antigravity";
     return "";

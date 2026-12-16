@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {explainRules, loadVoice, preferredAddress, tutoringRules, validVoicedExplain, _resetVoiceCache} from '../services/mode-architecture/learning-explain-voice.mjs';
+import {explainRules, explainVersionFor, loadVoice, preferredAddress, tutoringRules, validVoicedExplain, _resetVoiceCache} from '../services/mode-architecture/learning-explain-voice.mjs';
 
 const USER = `# USER
 - **教学/辅导铁律**：
@@ -55,15 +55,20 @@ test('工作区有规则就用工作区的，改了规则下一次就变；没�
   } finally { fs.rmSync(dir, {recursive: true, force: true}); _resetVoiceCache(); }
 });
 
-test('当场讲解短而轻、不分步骤；整卷回看更短', () => {
+test('当场讲解按 6 板块模板输出（先看选项识考点/回题干秒杀/逐词带读/一块块大白话/四个选项逐词扫/送分搭配/一句话钉牢）；整卷回看更短', () => {
   const long = '字'.repeat(300);
   assert.equal(validVoicedExplain({text: long}).text.length, long.length);
-  assert.ok(validVoicedExplain({text: '字'.repeat(900)}).text.length <= 760) // 英语带读要把整句逐块带完，上限从 520 放到 760;
-  assert.ok(validVoicedExplain({text: '字'.repeat(900)}, {brief: true}).text.length <= 420);
+  assert.equal(validVoicedExplain({text: '字'.repeat(3000)}).text.length, 2800);
+  assert.ok(validVoicedExplain({text: '字'.repeat(900)}, {brief: true}).text.length <= 650);
   assert.equal(validVoicedExplain({text: '短'}), null);
   assert.equal(validVoicedExplain({text: 'a\\nb 好的好的好的'}).text.includes('\n'), true);
   assert.match(explainRules({brief: true}), /150 字/);
-  assert.match(explainRules(), /260 字/); assert.doesNotMatch(explainRules(), /每段开头写/);
+  const full = explainRules();
+  for (const heading of ['先看选项识考点', '回题干秒杀', '逐词带读', '一块块大白话', '四个选项逐词扫', '送分搭配', '一句话钉牢']) {
+    assert.match(full, new RegExp(heading));
+  }
+  assert.match(full, /扑拉不冷/);
+  assert.doesNotMatch(full, /每段开头写/);
 });
 
 test('英语题讲解带一句中文翻译', () => { assert.match(explainRules(), /中文翻译/); });
@@ -72,4 +77,35 @@ test('USER.md 里的称呼：OpenClaw 模板那一行，空的和 (optional) 都
   assert.equal(preferredAddress('- **What to call them:** 小王\n'), '小王');
   assert.equal(preferredAddress('- **What to call them:**\n- **Pronouns:** _(optional)_'), '');
   assert.equal(preferredAddress('# 没有这一行'), '');
+});
+
+test('段落翻译与写作使用全篇逐句精讲模板，不套选择题话术且放宽长度上限', () => {
+  const tpFull = explainRules({qkind: 'translate-passage', mode: 'full'});
+  for (const h of ['审题与扣分点', '逐句精讲与拆译', '全文逐词带读', '核心高频搭配', '完整官方译文', '一句话钉牢']) {
+    assert.match(tpFull, new RegExp(h));
+  }
+  assert.match(tpFull, /一句都不许省|一句不漏/);
+  const tpRead = explainRules({qkind: 'translate-passage', mode: 'read'});
+  assert.match(tpRead, /全文逐词带读/);
+  assert.match(tpRead, /逐句拆译/);
+  const wrFull = explainRules({qkind: 'writing', mode: 'full'});
+  assert.match(wrFull, /审题与格式要件/);
+  assert.match(wrFull, /范文逐句拆译/);
+  assert.equal(validVoicedExplain({text: '字'.repeat(5000)}, {long: true}).text.length, 5000);
+  assert.ok(explainVersionFor('translate-passage') > explainVersionFor('choice'));
+  assert.ok(explainVersionFor('writing') > explainVersionFor('choice'));
+});
+
+test('逐词带读要求少而精的联想法快速记忆，且严格控量防止页面撑爆', () => {
+  const single = explainRules({qkind: 'choice', mode: 'full'});
+  assert.match(single, /2 到 3 个核心词/);
+  assert.match(single, /谐音联想/);
+  assert.match(single, /严禁凑数废话/);
+  const singleRead = explainRules({qkind: 'choice', mode: 'read'});
+  assert.match(singleRead, /2 到 3 个核心词/);
+  assert.match(singleRead, /谐音联想/);
+  const passage = explainRules({qkind: 'translate-passage', mode: 'full'});
+  assert.match(passage, /4 到 6 个/);
+  assert.match(passage, /每句最多 1 到 2 个/);
+  assert.match(passage, /谐音联想/);
 });

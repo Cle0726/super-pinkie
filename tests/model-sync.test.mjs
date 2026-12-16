@@ -455,22 +455,26 @@ test('explicit upstream effort metadata is honored without replacing a custom ca
 // 11-16 用户：「当找不到模型名时就不要显示出来了」——认不出是哪个模型的上游 ID 不自动加进来；选择器用同一套规则把已经在配置里的藏起来。
 test('upstream IDs whose model name cannot be recognised are not added; the picker hides the same ones', async () => {
   const fs = await import('node:fs');
-  const named = ['gpt-6-sol', 'claude-cli/claude-opus-4-8', 'workbuddy/glm-5.3', 'workbuddy/hy4flash-free', 'gemini-3.6-flash-high', 'o4-mini', 'qwen3-coder-next', 'kimi-k3.1', 'mimo-v2.6-pro', 'step-5-preview', 'workbuddy/space-bunny', 'tab_flash_lite_preview', 'grok-4.7', 'deepseek-v4-pro', 'minimax-m3', 'codex-auto-review'];
+  const doubao = ['doubao-web/auto', 'doubao-web/expert', 'doubao-web/fast', 'doubao-web/think'];
+  const named = ['gpt-6-sol', 'claude-cli/claude-opus-4-8', 'workbuddy/glm-5.3', 'workbuddy/hy4flash-free', 'gemini-3.6-flash-high', 'o4-mini', 'qwen3-coder-next', 'kimi-k3.1', 'mimo-v2.6-pro', 'step-5-preview', 'workbuddy/space-bunny', 'tab_flash_lite_preview', 'grok-4.7', 'deepseek-v4-pro', 'minimax-m3', 'codex-auto-review', ...doubao];
   const unnamed = ['workbuddy/auto', 'auto', 'github-copilot/copilot-search-a', 'memory4-dream', 'github-copilot/mai-code-1-flash-secondary', 'future-model', 'x'];
   for (const id of named) assert.ok(recognizedModelId(id), id);
   for (const id of unnamed) assert.ok(!recognizedModelId(id), id);
   assert.deepEqual(newModelEntries([], [...named.slice(0, 3), ...unnamed]).map((entry) => entry.id), named.slice(0, 3));
   const config = {models: {providers: {fixture: {baseUrl: 'https://example.invalid/v1', apiKey: 'fixture', models: [{id: 'memory4-dream', name: 'Memory4 Dream'}]}}}};
   const api = {runtime: {config: {current: () => config, mutateConfigFile: async ({mutate}) => mutate(config)}}};
-  const result = await createModelSynchronizer(api, {fetchImpl: async () => new Response(JSON.stringify({data: [{id: 'gpt-6-sol'}, {id: 'auto'}, {id: 'copilot-search-a'}, {id: 'memory4-dream'}]}))}).sync();
-  assert.equal(result.added, 1);
+  const upstream = ['gpt-6-sol', 'auto', 'copilot-search-a', 'memory4-dream', ...doubao, 'doubao-web/image', 'doubao-web/video'];
+  const result = await createModelSynchronizer(api, {fetchImpl: async () => new Response(JSON.stringify({data: upstream.map(id => ({id}))}))}).sync();
+  assert.equal(result.added, 5);
   assert.equal(result.unnamed, 2, '认不出名字的两个没加，已经在配置里的不算');
-  assert.deepEqual(config.models.providers.fixture.models.map((entry) => entry.id), ['memory4-dream', 'gpt-6-sol'], '已有的条目不删');
+  assert.deepEqual(config.models.providers.fixture.models.map((entry) => entry.id), ['memory4-dream', 'gpt-6-sol', ...doubao]);
   // 选择器（laolao-model-picker.js）的 idBrand 和这里同一套规则
   const picker = fs.readFileSync(new URL('../ui/injections/laolao-model-picker.js', import.meta.url), 'utf8');
-  const body = picker.slice(picker.indexOf('function idBrand(id) {'), picker.indexOf('function modelBrand(provider, id) {'));
+  const body = picker.slice(picker.indexOf('function doubaoWebName(id, configuredName) {'), picker.indexOf('function modelBrand(provider, id) {'));
   const idBrand = new Function(`${body}; return idBrand;`)();
   for (const id of [...named, ...unnamed]) assert.equal(Boolean(idBrand(id)), recognizedModelId(id), id);
+  assert.deepEqual(newModelEntries([], doubao).map(entry => entry.name),
+    ['豆包对话（自动）', '豆包对话（专家）', '豆包对话（快速）', '豆包对话（深度思考）']);
   assert.match(picker, /function hiddenPickerModel\(model, selected = ""\) \{[^\n]*unnamedModel/, '展示目录藏起认不出名字的');
   assert.match(picker, /const unnamed = row !== selected && unnamedModel\(/, '输入框下的模型列表藏起认不出名字的，正在用的那个除外');
 });

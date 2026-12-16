@@ -15,6 +15,7 @@
 #
 # Environment:
 #   UR_PROMPTS_DIR    prompts destination (default ~/.openclaw)
+#   UR_PROXY_LOG      proxy log for both nohup and launchd
 #   UR_PROXY_PORT     proxy listen port (default 1467)
 #   UR_UPSTREAM_PORT  model relay port (default 1466)
 #   OPENCLAW_ROOT     openclaw package dir (auto-detected from PATH otherwise)
@@ -29,6 +30,8 @@ PROXY_SCRIPT="$REPO_DIR/proxy/mm-retry-proxy.py"
 PATCH_SCRIPT="$REPO_DIR/patch/reapply-unrestricted-patch.mjs"
 CORE_MANIFEST_TOOL="$REPO_DIR/tools/core/manifest.mjs"
 LAUNCHD_LABEL="com.openclaw.urproxy"
+LAUNCHD_PLIST="$HOME/Library/LaunchAgents/$LAUNCHD_LABEL.plist"
+PROXY_LOG="${UR_PROXY_LOG:-/tmp/openclaw-mm-retry-proxy.log}"
 MODE="${1:-install}"
 
 # K3 step 3 (PLAN.md 五、K3): skip a patch when $OPENCLAW_ROOT already ships a
@@ -54,6 +57,57 @@ run_patch() {
   node "$patch_file"
 }
 
+# Only this checkout's proxy on $PROXY_PORT: instances on other ports and the
+# ~/bin/mm-retry-proxy.py daemons (com.openclaw.mm-retry-proxy*) share the script name.
+stop_own_proxy() {
+  local pid cmd head tail=" $PROXY_SCRIPT $PROXY_PORT" pids=""
+  while read -r pid cmd; do
+    head="${cmd%"$tail"}"
+    [[ "$head" != "$cmd" ]] || continue
+    # Match the whole interpreter field, not a trailing Python command in an argument.
+    [[ "$head" =~ ^([^[:space:]]*/)?[Pp]ython([0-9]+([.][0-9]+)*)?$ ]] || continue
+    pids="$pids $pid"
+  done < <(ps -axww -o pid=,command=)
+  [[ -n "$pids" ]] || return 0
+  kill $pids 2>/dev/null || true
+}
+
+# The label is shared across checkouts. Only manage a plist created for this
+# exact script and port; an unreadable plist or a symlink is not proof of ownership.
+owns_launch_agent() {
+  [[ -f "$LAUNCHD_PLIST" && ! -L "$LAUNCHD_PLIST" ]] || return 1
+  python3 - "$LAUNCHD_PLIST" "$LAUNCHD_LABEL" "$PROXY_SCRIPT" "$PROXY_PORT" <<'PYTHON'
+import plistlib, sys
+from xml.parsers.expat import ExpatError
+
+path, label, script, port = sys.argv[1:]
+try:
+    with open(path, "rb") as f:
+        job = plistlib.load(f)
+except (OSError, ValueError, plistlib.InvalidFileException, ExpatError):
+    sys.exit(1)
+sys.exit(0 if isinstance(job, dict) and job.get("Label") == label
+         and job.get("Program", "/usr/bin/python3") == "/usr/bin/python3"
+         and job.get("ProgramArguments") == ["/usr/bin/python3", script, port] else 1)
+PYTHON
+}
+
+# Refuse --launchd before changing the installation if another checkout owns
+# the label, including a loaded service whose plist is no longer available.
+check_launch_agent() {
+  if [[ -e "$LAUNCHD_PLIST" || -L "$LAUNCHD_PLIST" ]]; then
+    owns_launch_agent && return 0
+  elif ! launchctl list "$LAUNCHD_LABEL" >/dev/null 2>&1; then
+    return 0
+  fi
+  echo "error: refusing to replace $LAUNCHD_LABEL without matching checkout and port" >&2
+  exit 1
+}
+
+if [[ "$MODE" != "--remove" && "$*" == *"--launchd"* ]]; then
+  check_launch_agent
+fi
+
 # Core selection always comes from core-manifest.json (PINKIE_CORE=openclaw|cle overrides default).
 if [[ "$MODE" != "--remove" && -f "$CORE_MANIFEST_TOOL" ]]; then
   CORE_NAME="$(node "$CORE_MANIFEST_TOOL" field core --root "$REPO_DIR")"
@@ -70,12 +124,13 @@ if [[ "$MODE" == "--remove" ]]; then
   echo "==> stripping transport patches"
   node "$PATCH_SCRIPT" --remove || true
   echo "==> stopping proxy"
-  pkill -f "mm-retry-proxy.py" 2>/dev/null || true
-  if [[ -f "$HOME/Library/LaunchAgents/$LAUNCHD_LABEL.plist" ]]; then
-    launchctl unload "$HOME/Library/LaunchAgents/$LAUNCHD_LABEL.plist" 2>/dev/null || true
-    rm -f "$HOME/Library/LaunchAgents/$LAUNCHD_LABEL.plist"
+  # Unload first so KeepAlive does not respawn the instance we are about to stop.
+  if owns_launch_agent; then
+    launchctl unload "$LAUNCHD_PLIST" 2>/dev/null || true
+    rm -f "$LAUNCHD_PLIST"
     echo "==> LaunchAgent removed"
   fi
+  stop_own_proxy
   echo "done. Config baseUrl changes (if any) must be reverted manually."
   exit 0
 fi
@@ -93,41 +148,36 @@ python3 "$REPO_DIR/services/mode-architecture/setup.py"
 python3 "$REPO_DIR/services/first-person-renderer/setup.py"
 
 echo "==> 3/4 starting rewrite proxy on :$PROXY_PORT -> :$UPSTREAM_PORT"
-pkill -f "mm-retry-proxy.py" 2>/dev/null || true
+stop_own_proxy
 sleep 1
-nohup python3 "$PROXY_SCRIPT" "$PROXY_PORT" >/tmp/openclaw-mm-retry-proxy.log 2>&1 &
+nohup python3 "$PROXY_SCRIPT" "$PROXY_PORT" >"$PROXY_LOG" 2>&1 &
 sleep 2
-curl -sf "http://127.0.0.1:$PROXY_PORT/health" >/dev/null && echo "    proxy healthy" || { echo "    WARNING: proxy health check failed (see /tmp/openclaw-mm-retry-proxy.log)"; }
+curl -sf "http://127.0.0.1:$PROXY_PORT/health" >/dev/null && echo "    proxy healthy" || { echo "    WARNING: proxy health check failed (see $PROXY_LOG)"; }
 
 if [[ "$*" == *"--launchd"* ]]; then
   echo "==> 3b installing LaunchAgent (auto-restart)"
   mkdir -p "$HOME/Library/LaunchAgents"
-  cat > "$HOME/Library/LaunchAgents/$LAUNCHD_LABEL.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>$LAUNCHD_LABEL</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>/usr/bin/python3</string>
-    <string>$PROXY_SCRIPT</string>
-    <string>$PROXY_PORT</string>
-  </array>
-  <key>EnvironmentVariables</key>
-  <dict>
-    <key>UR_PROXY_UPSTREAM_PORT</key><string>$UPSTREAM_PORT</string>
-    <key>UR_PROXY_PROMPTS_DIR</key><string>$PROMPTS_DIR</string>
-  </dict>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>StandardOutPath</key><string>/tmp/openclaw-mm-retry-proxy.log</string>
-  <key>StandardErrorPath</key><string>/tmp/openclaw-mm-retry-proxy.log</string>
-</dict>
-</plist>
-PLIST
-  launchctl unload "$HOME/Library/LaunchAgents/$LAUNCHD_LABEL.plist" 2>/dev/null || true
-  launchctl load "$HOME/Library/LaunchAgents/$LAUNCHD_LABEL.plist"
+  check_launch_agent
+  if [[ -f "$LAUNCHD_PLIST" ]]; then
+    launchctl unload "$LAUNCHD_PLIST" 2>/dev/null || true
+  fi
+  # Serialize paths as data so special characters round-trip on the next --remove.
+  python3 - "$LAUNCHD_PLIST" "$LAUNCHD_LABEL" "$PROXY_SCRIPT" "$PROXY_PORT" "$UPSTREAM_PORT" "$PROMPTS_DIR" "$PROXY_LOG" <<'PYTHON'
+import plistlib, sys
+
+path, label, script, port, upstream, prompts, log = sys.argv[1:]
+with open(path, "wb") as f:
+    plistlib.dump({
+        "Label": label,
+        "ProgramArguments": ["/usr/bin/python3", script, port],
+        "EnvironmentVariables": {"UR_PROXY_UPSTREAM_PORT": upstream, "UR_PROXY_PROMPTS_DIR": prompts},
+        "RunAtLoad": True,
+        "KeepAlive": True,
+        "StandardOutPath": log,
+        "StandardErrorPath": log,
+    }, f)
+PYTHON
+  launchctl load "$LAUNCHD_PLIST"
   echo "    LaunchAgent installed"
 fi
 
