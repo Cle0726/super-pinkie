@@ -228,3 +228,10 @@
 
 1. `cle-core`（#27/#28/#32/#44/#47）已合入事件序号、补发子系统、`thread.events.replay` RPC 与 `chat` 实时桥接，但**尚未将 `session_replaced`（压缩 / 午夜跨天 / 新会话）三源接入 `getDefaultThreadEventsSubsystem().events`**：`sessions.compact` 与 `src/gateway/session-reset-service.ts`（`daily` / `new` / `reset`）触发时还未自动写入 `session_replaced` 并经 `thread.event` 广播。
 2. `cle-core` 的 `src/gateway/thread-runtime.ts` 尚未同步接入 `session-replacement` 挂钩及 `pinkie.thread.events` 的 `lastSequence` 字段，建议协调者在 `cle-core` 侧跟进补齐。
+
+**2026-12-14 后注（只核 Git）**：上面两项是 [产品 #849](https://github.com/Cle0726/super-pinkie/pull/849) 记录的历史缺口，不再按“尚未实现”重复派工。下列两次合入涉及的 6 个文件，在 [cle-core `5f2814a2`](https://github.com/Cle0726/cle-core/tree/5f2814a2f24b8ea06822824b094042c30e46328e/src/gateway) 与各自合入时的 Git blob 逐一相同。
+
+1. [内核 #133](https://github.com/Cle0726/cle-core/pull/133)（[合入 `efd36672`](https://github.com/Cle0726/cle-core/commit/efd3667254faaea103121e3049893b452a231950)）：`sessions.compact` 实际压缩时，以及 `daily`、`new`、`reset` 有替换目标时，调用 `recordSessionReplacedEvent` 记录到默认事件子系统，由订阅端广播 `thread.event`。
+2. [内核 #104](https://github.com/Cle0726/cle-core/pull/104)（[合入 `f6d64365`](https://github.com/Cle0726/cle-core/commit/f6d64365d2710121c1c238d0f56900de408b3a44)）：`thread-runtime.ts` 为 `pinkie.thread.events` 返回 `lastSequence`，并在运行时句柄上提供 `notifySessionReplacement`。这不表示第 1 项的触发点经由该句柄调用。
+
+**仍待复核**：§9.2 的真浏览器 30 秒重连仍按原记录记为未验；[K8-1 ★ 审查](https://github.com/Cle0726/super-pinkie/blob/17fe08c00d49b388a9d144aaf3c8fec5febaac88/briefs/cle-core-1120/review/K8.md#L11-L15) 中断的三源集成测试仍需完整复跑，核实各触发只发一次。本次未运行测试，未核当前 CI、C7 或验收门禁。
