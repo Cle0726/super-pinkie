@@ -340,7 +340,7 @@
       if (records.some((r) => !(r.target instanceof Element) || !r.target.closest('.chat-thread, .pk-metre-board, .pk-metre-quick'))) queue();
     })?.watch(shell, {childList: true});
     new MutationObserver(queue).observe(root, {attributes: true, attributeFilter: ['data-laolao-mode', 'data-laolao-startup-home']});
-    window.addEventListener('resize', () => { if (api.isOpen) place(); queue(); }); // 先同步面板和对话宽度，入口仍走原来的防抖。
+    window.addEventListener('resize', queue);
     // Esc 只在焦点在面板里或浮层时关；输入控件里的 Esc 让控件自己处理（K8-4）。
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape' || !api.isOpen || document.activeElement?.matches?.('input, textarea, select, [contenteditable="true"]') || document.activeElement?.closest?.('[contenteditable="true"]')) return;
