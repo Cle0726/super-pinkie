@@ -201,6 +201,35 @@ test('the short tier of the band still says what failed or waits, and which side
 });
 
 
+test('backstage summary button names the current status without exposing voice details', {timeout: 60_000}, async (t) => {
+  const browser = await sharedBrowser(t); if (!browser) return;
+  const page = await browser.newPage({viewport: {width: 820, height: 720}});
+  try {
+    await page.setContent('<html data-laolao-mode="metre"><body><openclaw-chat-pane></openclaw-chat-pane><div class="chat-main"><div class="agent-chat__composer-controls"></div></div></body></html>');
+    await page.addStyleTag({content: read('laolao-metre-keys.css')});
+    await page.evaluate(() => { window.__pinkieRunStatus = {state: {conn: {online: true}, status: {active: false}}}; });
+    await page.addScriptTag({content: read('laolao-metre-backstage.js')});
+    const band = page.locator('.pk-metre-backstage');
+    const check = async (queue, state, text, title = text) => {
+      await page.evaluate(({queue, state}) => {
+        document.querySelector('openclaw-chat-pane').state = {chatQueue: Array.from({length: queue}, () => ({}))};
+        const sessions = state ? [{external: true, key: 'synthetic-key', engineName: '合成声部', state}] : [];
+        window.__pinkieMetreBoardData = {data: {sessions}};
+        window.dispatchEvent(new Event('pinkie:run-view'));
+      }, {queue, state});
+      assert.equal(await band.innerText(), text);
+      assert.equal(await band.getAttribute('title'), title);
+      assert.equal(await page.getByRole('button', {name: `后台状态：${title}`, exact: true}).count(), 1, title);
+      assert.equal(await band.getAttribute('aria-expanded'), 'false');
+    };
+    await check(2, null, '排队 2');
+    await check(2, 'wait', '引擎 1 等你');
+    await check(0, 'fail', '引擎 1 失败');
+    await check(0, 'run', '引擎 1 在跑');
+    await check(0, 'done', '', '后台正常');
+  } finally { await page.close(); }
+});
+
 test('the status stays in the composer and reserves no second-row space', {timeout: 60_000}, async (t) => {
   const browser = await sharedBrowser(t); if (!browser) return;
   const page = await browser.newPage({viewport: {width: 820, height: 720}});
