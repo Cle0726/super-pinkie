@@ -170,6 +170,7 @@ class FakeUpstream:
         self.release_role_child = threading.Event()
         self.role_dispatch_issued = threading.Event()
         self.dispatch_lock = threading.Lock()
+        self.partial_seen = threading.Event()
 
     def start(self):
         upstream = self
@@ -222,7 +223,7 @@ class FakeUpstream:
                                     "model": f"probe/{DISPATCH_CHILD_MODEL}", "prompt": "只回复：侧栏验收完成。"
                                 }, ensure_ascii=False)}}
                 role_card = payload.get("model") == ROLE_CHILD_MODEL and "【角色卡：调研员】" in json.dumps(payload, ensure_ascii=False)
-                upstream.requests.append({
+                observation = {
                     "at": round(time.time(), 1),
                     "path": self.path,
                     "behaviour": behaviour,
@@ -230,7 +231,8 @@ class FakeUpstream:
                     "dispatch_tool": bool(tool_call),
                     "watchdog": WATCHDOG_PREFIX in str(last),
                     "role_card": role_card,
-                })
+                }
+                upstream.requests.append(observation)
                 if payload.get("model") == DISPATCH_CHILD_MODEL:
                     upstream.release_sidebar_child.wait(90)
                 elif payload.get("model") == ROLE_CHILD_MODEL:
@@ -287,7 +289,12 @@ class FakeUpstream:
                 else:
                     frame({"role": "assistant", "content": text})
                 if behaviour == "drop":
-                    time.sleep(0.5)
+                    # A fixed 500 ms reset can hit before a busy gateway
+                    # consumes even the HTTP headers. That exercises a bare
+                    # fetch retry rather than the interrupted-stream path.
+                    # Let the real UI acknowledge the first frame, bounded
+                    # so missing UI output still exercises the failure case.
+                    observation["partial_before_drop"] = upstream.partial_seen.wait(8)
                     # Break the connection mid-body with a reset: no
                     # finish_reason, no [DONE], no terminating chunk.  A plain
                     # shutdown sometimes left Windows holding a half-open
@@ -306,6 +313,7 @@ class FakeUpstream:
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def stop(self):
+        self.partial_seen.set()
         self.release_role_child.set()
         self.release_sidebar_child.set()
         if self.server:
@@ -434,6 +442,7 @@ def session_errors(profile, session):
 
 
 def run_case(page, out, name, upstream, plan, log_path, profile, seconds, stop_when_recovered):
+    upstream.partial_seen.clear()
     upstream.plan = list(plan)
     first_request = len(upstream.requests)
     session = f"agent:main:probe-{name}"
@@ -484,6 +493,8 @@ def run_case(page, out, name, upstream, plan, log_path, profile, seconds, stop_w
             state = {"error": str(error)}
         state["t"] = round(time.monotonic() - started, 1)
         state["requests"] = len(upstream.requests) - first_request
+        if state["requests"] and state.get("partial"):
+            upstream.partial_seen.set()
         try:
             rates.append({"t": state["t"], **page.evaluate("({...(window.__probeRequestCounts || {})})")})
             if len(rates) % 5 == 1:
