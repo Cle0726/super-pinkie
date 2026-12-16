@@ -1,9 +1,13 @@
 name: CI
 
+# Draft routing: briefs/program-1120/CI-DRAFT-ROUTING.md
+run-name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && !startsWith(github.event.pull_request.title, '[full-ci]') && 'Draft · deferred · ' || '' }}CI · ${{ github.event.pull_request.title || github.ref_name }}
+
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -14,6 +18,7 @@ env:
 
 jobs:
   portable-checks:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true || startsWith(github.event.pull_request.title, '[full-ci]')
     runs-on: ${{ fromJSON(vars.PINKIE_LINUX_RUNS_ON || '"ubuntu-latest"') }}  # repo variable: '["self-hosted","linux2-docker"]' moves this job to the Linux runners; unset = GitHub-hosted
     steps:
       - uses: actions/checkout@v4
@@ -90,6 +95,7 @@ jobs:
           NODE
 
   macos-check:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true || startsWith(github.event.pull_request.title, '[full-ci]')
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -125,6 +131,7 @@ jobs:
         run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs --test-concurrency=1 tests/tool-images-e2e.test.mjs tests/metre-sidebar-e2e.test.mjs tests/metre-switch-e2e.test.mjs
 
   windows-build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true || startsWith(github.event.pull_request.title, '[full-ci]')
     needs: [portable-checks, macos-check]
     runs-on: windows-latest
     steps:
@@ -166,6 +173,7 @@ jobs:
             dist/超級碧琪.exe
 
   windows-checks:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true || startsWith(github.event.pull_request.title, '[full-ci]')
     # This app ships on Windows, but no job here used to run the suites there:
     # portable-checks covers ubuntu and macos-check covers two node files, while
     # windows-build only produces the artifact.  Windows-only defects were
@@ -252,7 +260,7 @@ jobs:
   cle-core-checks:
     name: C.le. 内核
     # Fork pull requests never receive secrets. Everywhere else this job fails closed.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || github.event.pull_request.draft != true || startsWith(github.event.pull_request.title, '[full-ci]'))
     runs-on: ubuntu-latest
     env:
       PINKIE_CORE: cle
