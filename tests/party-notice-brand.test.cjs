@@ -35,6 +35,16 @@ test('K4: mixed notices preserve existing aliases and technical identifiers', ()
   assert.equal(render('system', 'notice', ids).text, ids);
 });
 
+test('K4: replacing Codex must not manufacture a boundary around a historical alias', () => {
+  const raw = '“CodexCLE Kk” / “CLE KkCodex” / CodexCLE\tKkCodex / OpenClawCLE Kk / CLE KkOpenClaw';
+  // Keep the existing Codex/OpenClaw substitutions, but decide CLE Kk on the original text.
+  const unchanged = '“紫悦CLE Kk” / “CLE Kk紫悦” / 紫悦CLE\tKk紫悦 / C.le.CLE Kk / CLE KkC.le.';
+  assert.equal(render('system', 'notice', raw).text, unchanged);
+  assert.equal(render('system', 'text', raw).text, unchanged);
+  const mixed = 'Codex，当前 CLE Kk 内核；“CodexCLE Kk_2” / “CLE Kk” / CLE KkCodex';
+  assert.equal(render('system', 'notice', mixed).text, '紫悦，当前 C.le. 内核；“紫悦CLE Kk_2” / “C.le.” / CLE Kk紫悦');
+});
+
 test('K4: the historical alias is not rewritten in other system text or error details', () => {
   assert.equal(render('system', 'text', 'CLE Kk').text, 'CLE Kk');
   const raw = 'CLE Kk / OpenClaw / Codex';
