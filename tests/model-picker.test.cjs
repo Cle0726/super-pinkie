@@ -153,7 +153,7 @@ test('an empty native picker recovers the live model catalog and session slider 
 
 function nativeCatalog() {
   const source = read('ui/injections/laolao-model-picker.js')
-    .replace(/\}\)\(\);\s*$/, 'window.__pickerTest = {ensureFallbackData};})();');
+    .replace(/\}\)\(\);\s*$/, 'window.__pickerTest = {ensureFallbackData, watchPicker};})();');
   const requests = [];
   const window = {
     Pinkie: {modelPickerSurface: Object.freeze({version: 1})},
@@ -165,10 +165,18 @@ function nativeCatalog() {
   const session = {sessionKey: 'agent:first:room'};
   const details = {dataset: {}, isConnected: true, open: true, closest: () => ({dataset: session})};
   const browser = {querySelectorAll: () => [], querySelector: () => null};
-  const document = {addEventListener() {}, createElement() { assert.fail('native rows belong to the host'); }};
+  details.matches = selector => selector.includes('details.chat-controls__model');
+  details.querySelector = selector => selector === '.chat-controls__model-browser' ? browser : null;
+  let toggle;
+  const document = {
+    addEventListener(name, fn) { if (name === 'toggle') toggle = fn; },
+    createElement() { assert.fail('native rows belong to the host'); },
+  };
   vm.runInNewContext(source, {window, document, requestAnimationFrame() {}});
   const load = () => window.__pickerTest.ensureFallbackData(details, browser);
-  return {requests, session, details, load, ready: () => details.dataset.pinkieFallbackReady};
+  const watch = () => { details.open = false; window.__pickerTest.watchPicker(details); };
+  const open = () => { details.open = true; toggle({target: details}); };
+  return {requests, session, details, load, watch, open, ready: () => details.dataset.pinkieFallbackReady};
 }
 
 for (const outcome of ['loaded', 'empty', 'rejected']) {
@@ -218,6 +226,33 @@ test('native picker ignores a stale catalog even before the next session scan', 
   assert.equal(h.ready(), '1');
   assert.equal(current.models[0].id, 'now');
 });
+
+for (const sameAgent of [true, false]) {
+  test(`opening a reused native picker binds the new session without a selection event (same agent: ${sameAgent})`, async () => {
+    const h = nativeCatalog();
+    h.watch();
+    h.session.sessionKey = sameAgent ? 'agent:first:dashboard:room' : 'agent:second:room';
+    h.open();
+    h.open();
+    const methods = ['chat.metadata', 'sessions.list'];
+    if (!sameAgent) methods.push('chat.metadata');
+    methods.push('sessions.list');
+    assert.deepEqual(h.requests.map(r => r.method), methods);
+    const models = [{id: 'm', provider: 'p'}];
+    if (sameAgent) h.requests[0].resolve({models});
+    else h.requests[0].reject(new Error('stale catalog'));
+    h.requests[1].resolve({sessions: []});
+    await new Promise(setImmediate);
+    assert.equal(h.ready(), '0', 'the old session cannot mark the new picker ready');
+    if (!sameAgent) h.requests[2].resolve({models});
+    h.requests.at(-1).resolve({sessions: [{key: h.session.sessionKey, model: 'm', modelProvider: 'p'}]});
+    await new Promise(setImmediate);
+    assert.equal(h.ready(), '1');
+    assert.equal(h.load().session.key, h.session.sessionKey);
+    assert.equal(h.details.dataset.pinkieFallback, undefined);
+    assert.deepEqual(h.requests.map(r => r.method), methods);
+  });
+}
 
 test('effort-suffixed Gemini endpoints become two family rows while the slider keeps their real IDs', () => {
   const source = read('ui/injections/laolao-model-picker.js').replace(/\}\)\(\);\s*$/, 'window.__pickerTest = {presentationModels, familyTargetModel, fallbackModelName};})();');

@@ -966,8 +966,7 @@
     watcher?.watch(details, {childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "aria-selected", "disabled"]});
     triggerObservers.set(details, watcher);
     syncTrigger(details);
-    const browser = details.querySelector?.(".chat-controls__model-browser");
-    if (browser) ensureFallbackData(details, browser);
+    ensureFallbackData(details);
   }
 
   function prepareModernPicker(details) {
@@ -1319,7 +1318,7 @@
     return range;
   }
 
-  function ensureFallbackData(details, browser) {
+  function ensureFallbackData(details, browser = details.querySelector?.(".chat-controls__model-browser")) {
     const key = browser?.querySelectorAll && currentSessionKey(details);
     if (!key) return null;
     let state = fallbackStates.get(details);
@@ -1765,7 +1764,9 @@
       details.removeAttribute("data-pinkie-models-open");
       details.removeAttribute("data-pinkie-max");
     } else {
-      refreshFallbackSession(details);
+      if (window.Pinkie?.modelPickerSurface && fallbackStates.get(details)?.key !== currentSessionKey(details)) {
+        ensureFallbackData(details);
+      } else refreshFallbackSession(details);
       schedule(details);
     }
   }, true);
@@ -1905,8 +1906,7 @@
   function syncAllPickers() {
     scanPickers();
     for (const details of triggerObservers.keys()) {
-      const browser = details.querySelector?.(".chat-controls__model-browser");
-      if (browser) ensureFallbackData(details, browser);
+      ensureFallbackData(details);
       sync(details);
     }
   }
