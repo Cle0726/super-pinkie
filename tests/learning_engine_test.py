@@ -184,6 +184,21 @@ class MathCheckWithSympyTests(unittest.TestCase):
         self.assertIs(ENGINE.math_check({"operation": "integral", "expression": "2*x", "answer": "x^2+3"})["matches"], True)
         self.assertIs(ENGINE.math_check({"operation": "integral", "expression": "2*x", "answer": "2*x^2"})["matches"], False)
 
+    def test_integral_uses_polynomial_identity_not_pointwise_zero(self):
+        # Each residual has roots but is not the zero polynomial.
+        for answer in ("x^2+x^3", "x^2+x^2*(x-1)^2", "x^2+(x+1)^3/3"):
+            with self.subTest(answer=answer):
+                self.assertIs(ENGINE.math_check({
+                    "operation": "integral", "expression": "2*x", "answer": answer,
+                })["matches"], False)
+
+    def test_integral_keeps_unproved_residuals_unknown(self):
+        for answer in ("x^2+sin(x)", "x^2+x^sin(x)", "x^2+(x^100)^2"):
+            with self.subTest(answer=answer):
+                self.assertIsNone(ENGINE.math_check({
+                    "operation": "integral", "expression": "2*x", "answer": answer,
+                })["matches"])
+
     def test_limits_report_one_sided_disagreement_and_reject_x_in_the_point(self):
         missing = ENGINE.math_check({"operation": "limit", "expression": "1/x", "point": "0"})
         self.assertEqual(missing["status"], "two-sided-limit-missing")
