@@ -51,13 +51,39 @@
 
 ## 命令
 
+以下 Bash 示例复现固定版本，不随 `main` 漂移。准备两个干净的隔离产品仓检出：在 [super-pinkie `17fe08c0`](https://github.com/Cle0726/super-pinkie/blob/17fe08c00d49b388a9d144aaf3c8fec5febaac88/tools/metre/inject-inventory.mjs#L320-L335) 根目录执行，先把 `C3_REF` 设为 [同仓固定参考树 `cb7931c3`](https://github.com/Cle0726/super-pinkie/tree/cb7931c30ef82b7ac591bec456bd0c2bb7ee048f) 的绝对路径。配对的 [cle-core `f0641f81`](https://github.com/Cle0726/cle-core/tree/f0641f817d9a760615dbfc4d5b42944f1e26e395) 只标明复核时点，不是采集源；这组命令不验证内核或 C7。
+
+**不要省略输出路径。** 本版 `--verify-baseline` 省略路径时读 `main-inject-baseline.json`，但 `--save-baseline` 省略路径仍会写 `legacy-inject-baseline.json`。两份归档都不要覆盖。五个老模式的归档只作历史对照，**不是六模式复现的前置条件**。单列归档退出码，非零也继续；整段退出码不代表旧档通过。参考树采集失败时停止，不复用旧输出。
+
+```bash
+(
+  set -eu
+  : "${C3_REF:?请先设置独立参考检出的路径}"
+  test "$(git rev-parse HEAD)" = 17fe08c00d49b388a9d144aaf3c8fec5febaac88
+  test "$(git -C "$C3_REF" rev-parse HEAD)" = cb7931c30ef82b7ac591bec456bd0c2bb7ee048f
+  for dir in . "$C3_REF"; do
+    state=$(git --no-optional-locks -C "$dir" status --porcelain --untracked-files=all)
+    test -z "$state"
+  done
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/pinkie-c3.XXXXXXXX")
+  printf '临时目录：%s\n' "$tmp"
+  export HOME="$tmp" USERPROFILE="$tmp" TMPDIR="$tmp" TMP="$tmp" TEMP="$tmp"
+  export PINKIE_STATE_ROOT="$tmp/metre-inv-baseline-state"
+  unset PINKIE_INVENTORY_SOURCE_ROOT
+  tool=tools/metre/inject-inventory.mjs
+
+  # 1. 旧档只读对照，单独报告。
+  archive_status=0
+  node "$tool" --verify-baseline briefs/metre-roles-1118/main-inject-baseline.json || archive_status=$?
+  printf '旧档对照 exit=%s（与下方严格对比独立）\n' "$archive_status"
+
+  # 2. 仅从固定参考树采集到新临时文件，再用当前树严格核对含 Metre 的六模式。
+  PINKIE_INVENTORY_SOURCE_ROOT="$C3_REF" node "$tool" --save-baseline "$tmp/main.json"
+  node "$tool" --verify-baseline "$tmp/main.json" --require-metre
+)
 ```
-# 日常：五个老模式对钉住的 main 基线（exit 0）
-node tools/metre/inject-inventory.mjs --verify-baseline
-# C3 验收：Metre 三样例也必须比（基线需用本版工具从 main 重采）
-PINKIE_INVENTORY_SOURCE_ROOT=<main 参照树> node tools/metre/inject-inventory.mjs --save-baseline <main.json>
-node tools/metre/inject-inventory.mjs --verify-baseline <main.json> --require-metre
-```
+
+上文提到的 CI 对比与最后一行有区别。[产品 CI](https://github.com/Cle0726/super-pinkie/blob/17fe08c00d49b388a9d144aaf3c8fec5febaac88/.github/workflows/ci.yml#L300-L308) 通过 `PINKIE_METRE_MAIN_BASELINE` 传入临时文件，[回归测试](https://github.com/Cle0726/super-pinkie/blob/17fe08c00d49b388a9d144aaf3c8fec5febaac88/tests/metre-roles.test.mjs#L1085-L1089) 调用 `verifyBaseline` 时未显式要求 `requireMetre: true`。不要把该项通过当作严格命令已执行。
 
 ## 重定基线（不执行，需协调者点头）
 
