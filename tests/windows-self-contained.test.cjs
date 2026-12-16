@@ -48,7 +48,8 @@ test('Windows and macOS compute identical content hashes for every asset and cat
   assert.ok(source.indexOf('bundle.py') > source.indexOf('clean_ui.py'));
   assert.ok(source.indexOf('stamp.mjs') > source.indexOf('clean_ui.py'));
   assert.match(source, /windows-ui-manifest\.json/);
-  assert.match(read('.github/workflows/release.yml'), /ui-parity:/);
+  assert.match(read('.github/workflows/release-candidate.yml'), /\n  ui-parity:\s+needs: \[macos-release-package, windows\]/);
+  assert.match(read('tools/release/verified_candidate.py'), /"ui-parity"/);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-win-hash-parity-'));
   try {
@@ -253,11 +254,19 @@ test('Windows exe checks signed release assets and can roll back a failed update
   assert.match(launcher, /UpdateRoot/);
   assert.match(launcher, /Get-ChildItem -LiteralPath \$UpdateRoot/);
   assert.match(launcher, /Where-Object \{ \$_.Name -match '\^\[vV\]\?/);
-  assert.match(release, /Get-FileHash/);
-  assert.match(release, /windows-\*\.exe\.sha256/);
-  assert.match(release, /portable\.zip/);
-  assert.match(release, /portable\.zip\.sha256/);
-  assert.match(release, /\n  publish:\n    needs: \[windows-smoke, ui-parity\]\n/);
+  const candidate = read('.github/workflows/release-candidate.yml');
+  assert.match(candidate, /Get-FileHash -LiteralPath \$rc -Algorithm SHA256[\s\S]*Get-FileHash -LiteralPath \$portable -Algorithm SHA256/);
+  assert.match(release, /winexe="super-pinkie-windows-\$version\.exe"/);
+  assert.match(release, /winzip="super-pinkie-windows-\$version-portable\.zip"/);
+  for (const asset of ['winexe', 'winzip']) {
+    assert.ok(release.includes('sha256sum "$' + asset + '" > "$' + asset + '.sha256"'));
+  }
+  assert.match(release, /\n  publish:\n    needs: \[verify, stage\]\n/);
+  assert.match(release, /tools\/release\/stage_candidate\.py/);
+  const gate = read('tools/release/verified_candidate.py');
+  assert.match(gate, /"windows-smoke \/ smoke"/);
+  assert.match(gate, /"ui-parity"/);
+  assert.match(gate, /for name in REQUIRED_JOBS:[\s\S]*get\("conclusion"\) != "success"/);
   assert.doesNotMatch(release, /action-gh-release|^  (source|macos-publish|windows-publish):/m);
   const publisher = read('tools/release/publish-github.sh');
   assert.match(publisher, /gh release create.*--verify-tag --draft/);
