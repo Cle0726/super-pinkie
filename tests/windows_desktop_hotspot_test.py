@@ -218,6 +218,15 @@ class WindowCreationTest(unittest.TestCase):
         kwargs = run.window_kwargs
         self.assertEqual((kwargs["transparent"], kwargs["shadow"], kwargs["background_color"]), (True, False, "#000000"))
 
+    def test_drag_is_scoped_to_splash_and_existing_chrome(self):
+        for warm in (False, True):
+            run = _Run(self, gateway_up=warm)
+            self.assertFalse(run.window_kwargs["easy_drag"])
+            selector = run.webview.settings["DRAG_REGION_SELECTOR"]
+            self.assertIn(".pywebview-drag-region", selector)
+            self.assertIn("[data-pinkie-startup-drag]", selector)
+            self.assertIn("#laolao-splash:not(:has(button))", selector)
+
     def test_the_port_goes_through_pywebview_settings_only_for_smoke_runs(self):
         smoke = _Run(self, env={"PINKIE_SMOKE_WEBVIEW_CDP": "http://127.0.0.1:63938"})
         self.assertEqual(smoke.webview.settings.get("REMOTE_DEBUGGING_PORT"), 63938)
@@ -334,6 +343,19 @@ class ConfigReloadAndDesktopControlTest(unittest.TestCase):
 
 class BeforeShowNativeSetupTest(unittest.TestCase):
     """2928e40a：显示前依次装玻璃、圆角（及失败导航兜底）；其中一项出错不能拦住其余几项。"""
+
+    def test_monitor_is_captured_before_setup_and_placement_never_repeats_at_handoff(self):
+        with mock.patch.object(desktop, "startup_monitor", return_value=1234) as capture:
+            run = _Run(self)
+        capture.assert_called_once_with()
+        with mock.patch.object(desktop, "place_startup_window") as place, \
+                mock.patch.object(desktop, "configure_native_glass"), \
+                mock.patch.object(desktop, "configure_native_corners"), \
+                mock.patch.object(desktop, "watch_failed_file_navigation"):
+            run.window.events.before_show.fire()
+            run.window.events.loaded.fire()
+            run.window.events.loaded.fire()
+        place.assert_called_once_with(run.window, 1234)
 
     def test_each_native_setup_runs_and_one_failure_does_not_stop_the_rest(self):
         run, seen = _Run(self), []
