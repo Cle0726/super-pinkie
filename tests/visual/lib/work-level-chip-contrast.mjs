@@ -10,7 +10,8 @@ export const OLD_CHIP_CSS = 'html[data-laolao-mode="project"] .pinkie-chip.pinki
 
 const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
 const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-export const ratio = (a, b) => { const x = lum(a), y = lum(b); return +((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)).toFixed(2); };
+// 前景排序和门槛判断保留全精度；只有报告里的 ratio 取两位小数。
+export const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 
 export function pixelPair(px) {
   if (!px?.length) return null;
@@ -18,7 +19,7 @@ export function pixelPair(px) {
   for (const c of px) { const k = c.join(','); count.set(k, (count.get(k) || 0) + 1); }
   const bg = [...count.entries()].sort((a, b) => b[1] - a[1])[0][0].split(',').map(Number);
   const fg = px.reduce((best, c) => (ratio(c, bg) > ratio(best, bg) ? c : best), bg);
-  return {fg, bg, ratio: ratio(fg, bg)};
+  return {fg, bg, ratio: +ratio(fg, bg).toFixed(2)};
 }
 
 // 本机 WebKit 的 page.screenshot 会回 0 字节，改用 wkshotBuffer。

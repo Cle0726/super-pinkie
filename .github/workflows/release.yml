@@ -1,5 +1,8 @@
 name: Release
 
+# This workflow never rebuilds the installation packages. A release tag must
+# identify one previously successful main-branch candidate in its annotation.
+# Pushing the tag is a separate user-approved action, not part of preparation.
 on:
   push:
     tags: ["v*"]
@@ -7,240 +10,117 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   tag:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Require a versioned release tag
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the exact versioned release tag and notes
+        shell: bash
         run: |
+          set -euo pipefail
           version="$(tr -d '[:space:]' < VERSION)"
           if [[ "$GITHUB_REF_TYPE" != "tag" || "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo "Release must run from the tag matching VERSION: v$version" >&2
             exit 1
           fi
-      - name: Require 碧琪-voice release notes for this version (docs/RELEASE-NOTES.md)
-        run: python3 tools/release/release_notes.py check "$GITHUB_REF_NAME"
+          python3 tools/release/release_notes.py check "$GITHUB_REF_NAME"
 
   verify:
     needs: tag
     uses: ./.github/workflows/verify.yml
-
-  macos:
-    needs: verify
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24.20.0"
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install bundled runtime inputs
-        run: |
-          python3 -m pip install --disable-pip-version-check edge-tts aiohttp
-      # The token exists only in this step; build scripts and patches never see it.
-      - name: Download C.le. core tarball (SHA-256)
-        shell: bash
-        env:
-          CLE_CORE_TOKEN: ${{ secrets.CLE_CORE_TOKEN }}
-        run: |
-          if [[ "$(node tools/core/manifest.mjs field core)" == "cle" ]]; then
-            if [[ -z "${CLE_CORE_TOKEN:-}" ]]; then
-              echo "::error::CLE_CORE_TOKEN is not configured, so the C.le. core cannot be packaged."
-              exit 1
-            fi
-            tgz="$(node tools/core/manifest.mjs fetch-cle --cache-dir "$RUNNER_TEMP/core-cache")"
-            printf 'PINKIE_CLE_CORE_TARBALL=%s\n' "$tgz" >> "$GITHUB_ENV"
-          fi
-      - name: Build self-contained macOS app
-        env:
-          PINKIE_GUARD_SIGNING_KEY: ${{ secrets.PINKIE_GUARD_SIGNING_KEY }}
-          PINKIE_FEEDBACK_TOKEN: ${{ secrets.PINKIE_FEEDBACK_TOKEN }}
-          PINKIE_FEEDBACK_PUBLIC_KEY: ${{ secrets.PINKIE_FEEDBACK_PUBLIC_KEY || vars.PINKIE_FEEDBACK_PUBLIC_KEY }}
-          PINKIE_FEEDBACK_REPO: ${{ vars.PINKIE_FEEDBACK_REPO || secrets.PINKIE_FEEDBACK_REPO }}
-          PINKIE_FEEDBACK_RELAY_URL: ${{ vars.PINKIE_FEEDBACK_RELAY_URL || secrets.PINKIE_FEEDBACK_RELAY_URL }}
-        run: |
-          # 正式版：设定防护开（build-info.json 写死），清单用 Actions secret 里的私钥签名。没配 secret 就失败。
-          if [[ -z "$PINKIE_GUARD_SIGNING_KEY" ]]; then
-            echo "缺少仓库 secret PINKIE_GUARD_SIGNING_KEY（设定防护的签名私钥），正式版不能打包" >&2
-            exit 1
-          fi
-          key_file="$RUNNER_TEMP/guard-signing-key.pem"
-          umask 077
-          printf '%s\n' "$PINKIE_GUARD_SIGNING_KEY" > "$key_file"
-          PINKIE_RELEASE_BUILD=1 PINKIE_GUARD_SIGNING_KEY_FILE="$key_file" ./desktop/macos/build.sh
-          rm -f "$key_file"
-      - name: Verify the exact macOS release ZIP starts with its core features active
-        timeout-minutes: 12
-        run: |
-          version="$(tr -d '[:space:]' < VERSION)"
-          smoke="$RUNNER_TEMP/mac-release-activation"
-          mkdir -p "$smoke"
-          ditto -x -k "dist/super-pinkie-macos-$version.zip" "$smoke"
-          python3 tools/macos-package/smoke_launch.py --app "$smoke"
-      - name: Keep the actual packaged macOS UI manifest
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-ui-manifest
-          path: dist/macos-ui-manifest.json
-      - name: Keep the Mac package until both platforms pass
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-release
-          path: dist/super-pinkie-macos-*.zip
-          retention-days: 3
-
-  windows:
-    needs: verify
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "24.20.0"
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Validate Windows installer syntax
-        shell: pwsh
-        run: |
-          $tokens = $null
-          $errors = $null
-          foreach ($script in @('.\installer\windows\apply-theme.ps1', '.\install.ps1', '.\services\watchdog\windows-gateway-watchdog.ps1')) {
-            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $script), [ref]$tokens, [ref]$errors)
-          }
-          if ($errors.Count) { $errors | Format-List; throw 'PowerShell syntax check failed' }
-      - name: Point the China update route at the bucket (when one is configured)
-        if: ${{ vars.CN_MIRROR_BASE_URL != '' }}
-        shell: pwsh
-        env:
-          CN_MIRROR_BASE_URL: ${{ vars.CN_MIRROR_BASE_URL }}
-        run: |
-          $settings = Get-Content -Raw update-mirrors.json | ConvertFrom-Json
-          $settings.bucket = $env:CN_MIRROR_BASE_URL
-          $settings | ConvertTo-Json | Set-Content -LiteralPath update-mirrors.json -Encoding utf8
-      # The token exists only in this step; build scripts and patches never see it.
-      - name: Download C.le. core tarball (SHA-256)
-        shell: bash
-        env:
-          CLE_CORE_TOKEN: ${{ secrets.CLE_CORE_TOKEN }}
-        run: |
-          if [[ "$(node tools/core/manifest.mjs field core)" == "cle" ]]; then
-            if [[ -z "${CLE_CORE_TOKEN:-}" ]]; then
-              echo "::error::CLE_CORE_TOKEN is not configured, so the C.le. core cannot be packaged."
-              exit 1
-            fi
-            tgz="$(node tools/core/manifest.mjs fetch-cle --cache-dir "$RUNNER_TEMP/core-cache")"
-            printf 'PINKIE_CLE_CORE_TARBALL=%s\n' "$tgz" >> "$GITHUB_ENV"
-          fi
-      - name: Build Windows exe
-        shell: pwsh
-        env:
-          PINKIE_GUARD_SIGNING_KEY: ${{ secrets.PINKIE_GUARD_SIGNING_KEY }}
-          PINKIE_FEEDBACK_TOKEN: ${{ secrets.PINKIE_FEEDBACK_TOKEN }}
-          PINKIE_FEEDBACK_PUBLIC_KEY: ${{ secrets.PINKIE_FEEDBACK_PUBLIC_KEY || vars.PINKIE_FEEDBACK_PUBLIC_KEY }}
-          PINKIE_FEEDBACK_REPO: ${{ vars.PINKIE_FEEDBACK_REPO || secrets.PINKIE_FEEDBACK_REPO }}
-          PINKIE_FEEDBACK_RELAY_URL: ${{ vars.PINKIE_FEEDBACK_RELAY_URL || secrets.PINKIE_FEEDBACK_RELAY_URL }}
-        run: |
-          # 正式版：设定防护开（build-info.json 写死），清单用 Actions secret 里的私钥签名。没配 secret 就失败。
-          if (-not $env:PINKIE_GUARD_SIGNING_KEY) { throw '缺少仓库 secret PINKIE_GUARD_SIGNING_KEY（设定防护的签名私钥），正式版不能打包' }
-          $keyFile = Join-Path $env:RUNNER_TEMP 'guard-signing-key.pem'
-          [System.IO.File]::WriteAllText($keyFile, $env:PINKIE_GUARD_SIGNING_KEY + "`n")
-          $env:PINKIE_RELEASE_BUILD = '1'
-          $env:PINKIE_GUARD_SIGNING_KEY_FILE = $keyFile
-          try { .\build-win.ps1 -LegacyOneFile } finally { Remove-Item -LiteralPath $keyFile -Force -ErrorAction SilentlyContinue }
-      - name: Keep the actual packaged Windows UI manifest
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-ui-manifest
-          path: dist/windows-ui-manifest.json
-      - name: Pack Windows onedir and compatibility exe
-        shell: pwsh
-        run: |
-          $version = (Get-Content VERSION).Trim()
-          $file = "super-pinkie-windows-$version.exe"
-          Copy-Item -LiteralPath 'dist\超級碧琪.exe' -Destination "dist\$file" -Force
-          $hash = (Get-FileHash -LiteralPath "dist\$file" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $file" | Set-Content -LiteralPath "dist\$file.sha256" -Encoding ascii -NoNewline
-
-          # The portable onedir package is the recommended download: it keeps
-          # the bundled runtime beside the launcher and starts without _MEI
-          # extraction.  Include the directory name in the archive root.
-          $portable = "super-pinkie-windows-$version-portable.zip"
-          Compress-Archive -Path 'dist\超級碧琪' -DestinationPath "dist\$portable" -Force
-          $portableHash = (Get-FileHash -LiteralPath "dist\$portable" -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$portableHash  $portable" | Set-Content -LiteralPath "dist\$portable.sha256" -Encoding ascii -NoNewline
-      - name: Keep the onedir for the smoke test
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-onedir
-          path: dist/超級碧琪
-          retention-days: 3
-      - name: Keep the release files until the smoke test passes
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-release
-          retention-days: 3
-          path: |
-            dist/super-pinkie-windows-*.exe
-            dist/super-pinkie-windows-*.exe.sha256
-            dist/super-pinkie-windows-*-portable.zip
-            dist/super-pinkie-windows-*-portable.zip.sha256
-
-  # The packaged App is opened on a real Windows runner (fresh and upgraded
-  # profile, all five modes) before anything is uploaded to the release.
-  windows-smoke:
-    needs: windows
-    uses: ./.github/workflows/windows-smoke.yml
-    secrets: inherit
     with:
-      app_artifact: windows-onedir
+      core_target: cle
 
-  # These manifests are read back from each final App, after all overlays and
-  # cleanup. No platform UI exceptions: native runtimes are outside the scope.
-  ui-parity:
-    needs: [macos, windows]
+  stage:
+    needs: tag
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact_id: ${{ steps.store.outputs.artifact-id }}
+      artifact_digest: ${{ steps.store.outputs.artifact-digest }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: actions/download-artifact@v4
+      - name: Stage only the exact candidate approved by the annotated tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 tools/release/stage_candidate.py --repository "$GITHUB_REPOSITORY" \
+            --tag "$GITHUB_REF_NAME" --commit "$GITHUB_SHA" --work "$RUNNER_TEMP/k5-release-stage"
+      - name: Keep the verified exact packages and their acceptance receipt
+        id: store
+        uses: actions/upload-artifact@v4
         with:
-          name: macos-ui-manifest
-          path: parity/mac
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-ui-manifest
-          path: parity/windows
-      - name: Require the same injection order and resource hashes
-        run: python tools/ui-parity/bundle.py compare parity/mac/macos-ui-manifest.json parity/windows/windows-ui-manifest.json
+          name: verified-release-stage
+          path: ${{ runner.temp }}/k5-release-stage/stage/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
 
   publish:
-    needs: [windows-smoke, ui-parity]
+    needs: [verify, stage]
     permissions:
       contents: write
+      actions: read
     concurrency:
       group: publish-release-${{ github.repository }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "24.20.0"
-      - uses: actions/download-artifact@v4
+      - uses: actions/setup-python@v5
         with:
-          name: windows-release
-          path: dist
-      - uses: actions/download-artifact@v4
-        with:
-          name: macos-release
-          path: dist
+          python-version: "3.12"
+      - name: Recheck the staged envelope and exact tested packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGED_ID: ${{ needs.stage.outputs.artifact_id }}
+          STAGED_DIGEST: ${{ needs.stage.outputs.artifact_digest }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          python3 -c 'import sys; from tools.release.candidate_evidence import package_names; package_names(sys.argv[1])' "$version"
+          [[ "$STAGED_ID" =~ ^[1-9][0-9]*$ ]] || { echo 'Invalid staged artifact id' >&2; exit 1; }
+          digest="${STAGED_DIGEST#sha256:}"
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid staged artifact digest' >&2; exit 1; }
+          archive="$RUNNER_TEMP/verified-stage.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$STAGED_ID/zip" > "$archive"
+          unpacked="$RUNNER_TEMP/verified-stage"
+          mkdir "$unpacked" dist
+          winzip="super-pinkie-windows-$version-portable.zip"
+          winexe="super-pinkie-windows-$version.exe"
+          maczip="super-pinkie-macos-$version.zip"
+          python3 tools/release/verified_candidate.py extract --archive "$archive" --digest "sha256:$digest" \
+            --destination "$unpacked" --file "$winzip" --file "$winexe" --file "$maczip" --file release-acceptance.json
+          cp -- "$unpacked/$winzip" "$unpacked/$winexe" "$unpacked/$maczip" dist/
+          previous="$(python3 -c 'import json,sys; from tools.release.candidate_evidence import package_names; v=json.load(open(sys.argv[1],encoding="utf-8"))["previous_version"]; package_names(v); print(v)' "$unpacked/release-acceptance.json")"
+          old_commit="$(git rev-parse --verify "refs/tags/v$previous^{commit}")"
+          run_id="$(python3 -c 'import sys; from tools.release.stage_candidate import resolve_annotated_tag; from tools.release.verified_candidate import parse_tag_annotation; print(resolve_annotated_tag(sys.argv[1], sys.argv[2], sys.argv[3], parser=parse_tag_annotation))' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_SHA")"
+          python3 tools/release/candidate_evidence.py verify --assets dist --receipt "$unpacked/release-acceptance.json" \
+            --run-id "$run_id" --commit "$GITHUB_SHA" --version "$version" --previous-commit "$old_commit" --previous-version "$previous"
+          (cd dist && sha256sum "$winzip" > "$winzip.sha256" && sha256sum "$winexe" > "$winexe.sha256")
       - name: Describe every release file in latest.json
         run: |
           git archive --format=zip --output="dist/super-pinkie-full-${GITHUB_REF_NAME#v}.zip" HEAD

@@ -130,12 +130,26 @@ test('K2-1: Windows/Mac build and install scripts read core-manifest.json and Ma
   assert.match(applyMac, /tools\/core\/manifest\.mjs/);
 });
 
-test('K2-7: CI defines the C.le. core job running with PINKIE_CORE=cle', () => {
-  const ci = read('.github/workflows/ci.yml');
-  assert.match(ci, /cle-core-checks:/);
-  assert.match(ci, /PINKIE_CORE:\s*cle/);
-  assert.match(ci, /tools\/core\/manifest\.mjs/);
-  assert.match(ci, /tests\/visual-baseline\.test\.mjs/);
+function cleCoreChecksJob() {
+  const lines = read('.github/workflows/ci.yml').split(/\r?\n/);
+  const start = lines.findIndex((line) => /^  cle-core-checks:\s*$/.test(line));
+  assert.notEqual(start, -1, 'missing cle-core-checks job');
+  const next = lines.findIndex((line, i) => i > start && /^ {0,2}[\w-]+:/.test(line));
+  return lines.slice(start, next < 0 ? undefined : next)
+    .filter((line) => !line.trimStart().startsWith('#')).join('\n');
+}
+
+test('K2-7: the C.le. job runs visual and full regression suites with PINKIE_CORE=cle', () => {
+  const job = cleCoreChecksJob();
+  assert.match(job, /^      PINKIE_CORE:[ \t]+cle[ \t]*$/m);
+  assert.match(job, /tools\/core\/manifest\.mjs/);
+  const commands = job.split('\n').map((line) => line.trim().replace(/^run:\s+/, ''));
+  const nodeTests = commands.filter((line) => /^node --test\s/.test(line));
+  for (const target of ['tests/visual-baseline.test.mjs', 'tests/*.test.cjs', 'tests/*.test.mjs']) {
+    assert.ok(nodeTests.some((line) => line.split(/\s+/).includes(target)), 'cle-core-checks must run ' + target);
+  }
+  assert.ok(commands.some((line) => /^python3? -m unittest discover -s tests -p ['"]\*_test\.py['"](?:\s|$)/.test(line)),
+    'cle-core-checks must run the Python regression suite');
 });
 
 test('cle install lock nests every dependency and swaps in the vendored @openclaw/ai', () => {
@@ -185,8 +199,7 @@ test('install scripts never receive repository tokens', () => {
 });
 
 test('K2-7: the C.le. CI job fails closed and verifies the patch-sync table', () => {
-  const ci = read('.github/workflows/ci.yml');
-  const job = ci.slice(ci.indexOf('cle-core-checks:'));
+  const job = cleCoreChecksJob();
   assert.doesNotMatch(job, /skipping private|exit 0/);
   assert.doesNotMatch(job, /verify-equivalence\.mjs|verify-cle-patches\.mjs|install --core openclaw/, 'dual-core comparison steps are gone after K5-5');
   assert.match(job, /CLE_CORE_TOKEN is not configured[\s\S]{0,120}exit 1/);

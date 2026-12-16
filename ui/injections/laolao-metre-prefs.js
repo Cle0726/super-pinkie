@@ -17,6 +17,8 @@
  * 不新增观察器、定时器和 window 全局名；回到对话页的检测走 window.Pinkie.domWatch.poll。 */
 (() => {
   'use strict';
+  // cle-core 原生 metre-prefs-boot.ts 已接管时（先立这个标记再挂）整份不跑，免得设置弹层出两张卡、Enter 拦两次。
+  if (window.__pinkieMetrePrefsNative) return;
   const S = 'pinkie-user-settings__';
   const PENDING = 'pinkie.metre.prefs.pendingAutoScroll';
   const TEXT_KEY = 'pinkie.metre.prefs.textSize';

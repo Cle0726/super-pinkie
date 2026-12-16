@@ -195,6 +195,8 @@
 
 T3 自己的许可流程（`docs/internals/open-source-licenses.md`）：构建时跟随生产依赖生成 `third-party-licenses.json`，缺许可就构建失败；人工例外写在根目录 `third-party-licenses.config.json`。L106 可以直接从这份配置入手。
 
+**静态对齐（K8 §3.6 S2）**：上表「待 L106」的四项，L106（`T3-LICENSES.md`）已给出结论，按该文读：`.repos/effect` 快照为 MIT（发布包未核实）；`@pierre/theming` 在覆写配置里为 Apache-2.0，`@pierre/diffs` / `@pierre/trees` 仍是元数据未核；三个智能体 SDK（`@anthropic-ai/claude-agent-sdk`、`@cursor/sdk`、`@muse-code/sdk`）许可证未声明或未核实，按「不能搬」处理；GPL/AGPL 在已核实范围内未发现（唯一 GPL 是 libatomic，不搬）。v0.1.11 与 v0.1.13 的自有源码版权行一致，不改变以上分档。
+
 ## 6. 结论：哪些搬、哪些照着写、哪些不要
 
 总前提：T3 服务端和客户端整个建在 `effect`（Effect-TS）上，Schema、RPC、流、依赖注入全是它。**「搬」的前提是 `cle-core` 接受 `effect` 作依赖**；不接受的话，下表「搬」一列全部降为「照着写」。这件事要在 K8-1 开工前定下来。
@@ -239,6 +241,7 @@ T3 自己的许可流程（`docs/internals/open-source-licenses.md`）：构建�
 
 ## 7. 本文没做的
 
+- 后续的 C.le. 三家真机桥接尝试及脱敏事件摘录见 [`progress/K8-2-real-engines.md`](progress/K8-2-real-engines.md)。它**不是** T3 Code 原版实跑，且三家样本不完整，不能代替下述 K8-0 第 4 步或据此判通过。
 - 没装依赖、没跑起来、没录事件流样本（K8-0 第 4 步，归 L108；L108 待隔离环境）。
 - 没展开传递依赖的许可（L106）。
 - 没和 C.le. 网关的 `chat`、`agent`、`sessions.*`、`pinkie.*` 逐个对照（L107）。

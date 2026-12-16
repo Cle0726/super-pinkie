@@ -139,6 +139,14 @@ test('M5 real-page hotspot UI regression suite (10 checks on real Control UI)', 
           false,
           `topbar element ${item.desc} overlaps #pinkie-native-window-controls: item=${JSON.stringify(item.rect)} caption=${JSON.stringify(info.captionRect)}`,
         );
+        // A button can extend past the caption box while its center still receives pointer hits.
+        for (const btn of info.buttons) {
+          assert.equal(
+            rectsOverlap(item.rect, btn.rect),
+            false,
+            `topbar element ${item.desc} overlaps caption button ${btn.act}: item=${JSON.stringify(item.rect)} button=${JSON.stringify(btn.rect)}`,
+          );
+        }
       }
     });
 

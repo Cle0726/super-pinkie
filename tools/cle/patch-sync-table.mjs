@@ -304,11 +304,11 @@ export function runCli(argv, { stdout = process.stdout, stderr = process.stderr,
 // tools/core/verify-cle-patches.mjs's twin, exposed as a CLI entry point so
 // shell/PowerShell callers don't duplicate the parsing or sha256 logic.
 export function decideSkipAction(patchFile, migrated) {
+  if (!fs.existsSync(patchFile)) throw new Error(`补丁文件不存在：${patchFile}`);
   if (!migrated) return {action: 'apply'};
   const patchName = path.basename(patchFile).replace(/\.mjs$/, '');
   const entry = migrated.get(patchName);
   if (!entry) return {action: 'apply'};
-  if (!fs.existsSync(patchFile)) throw new Error(`补丁文件不存在：${patchFile}`);
   const sha256 = sha256OfFile(patchFile);
   if (entry.sha256 === sha256) return {action: 'skip', reason: 'migrated'};
   return {action: 'apply', reason: 'pending-sync'};
@@ -318,7 +318,7 @@ export function decideSkipAction(patchFile, migrated) {
 // stdout — skip | pending-sync | apply — for installer scripts to branch on.
 // <openclawRoot> empty (OPENCLAW_ROOT not yet resolved, e.g. install.sh lets
 // each patch auto-detect its own root) or without a pinkie-patches.json
-// (plain OpenClaw, or an older cle-core release) always prints apply:
+// (plain OpenClaw, or an older cle-core release) prints apply for an existing patch:
 // behavior is 100% unchanged there. Exit 0 for any decision; exit 2 and a
 // stderr message for a missing patchFile argument, a malformed manifest, or
 // a patch file that does not exist — installers must stop, not guess.

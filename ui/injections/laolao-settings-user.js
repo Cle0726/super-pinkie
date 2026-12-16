@@ -1443,7 +1443,8 @@
     const shell = document.querySelector("openclaw-app-shell");
     const version = shell?.context?.config?.current?.serverVersion
       || shell?.context?.gateway?.snapshot?.hello?.server?.version || "暂不可用";
-    ownText(state.version, String(version)); ownText(state.kernelNote, kernelCredit(version));
+    if (state.version.textContent !== String(version)) ownText(state.version, String(version));
+    if (state.kernelNote.textContent !== kernelCredit(version)) ownText(state.kernelNote, kernelCredit(version));
   }
   const tokenCount = (value) => {
     const number = Number(value);
@@ -1571,7 +1572,7 @@
     state.root.hidden = !common;
     if (common) document.body?.setAttribute("data-pinkie-user-settings", "1");
     else document.body?.removeAttribute("data-pinkie-user-settings");
-    if (common) updatePosition();
+    if (common) { updatePosition(); syncVersion(); }
     if (returnedToCommon || (wasHidden && common)) {
       void window.__pinkieModelSetup?.refresh?.();
     }
@@ -1585,7 +1586,6 @@
     const route = `${window.location.pathname}${window.location.search}`;
     if (route !== state.lastRoute) {
       state.lastRoute = route;
-      syncVersion();
       syncAppearance();
       syncUsage();
       if (common) {

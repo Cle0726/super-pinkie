@@ -77,7 +77,10 @@ class SharedUiBundleTests(unittest.TestCase):
             self.assertEqual(first, (mac / 'index.html').read_bytes())
             self.assertEqual(inline, bundle.inline_scripts(first.decode()))
             self.assertEqual(first.count(b'laolao-handoff-bootstrap.js'), 1)
-            self.assertIn(b'pinkie-surface=6', first)
+            # The entry drops every query, the old pinkie-surface cache flag too:
+            # its chunks import it as ./index-abc.js (cle-core#512).
+            self.assertIn(b'src="/assets/index-abc.js"', first)
+            self.assertNotIn(b'pinkie-surface=6', first)
 
     def test_native_opening_movie_and_poster_stay_out_of_both_control_ui_bundles(self):
         names = (
@@ -261,18 +264,19 @@ class SharedUiBundleTests(unittest.TestCase):
             self.assertNotEqual(first, (mac / 'index.html').read_bytes())
             self.assertIn(('?v=' + bundle.sha10(b'new full glass')).encode(), (mac / 'index.html').read_bytes())
 
-    def test_native_cache_revision_preserves_independent_flags(self):
+    def test_native_entry_keeps_the_bare_address_its_chunks_import(self):
+        # cle-core#512: a module URL is its identity, so the entry carries no
+        # ?v= and no legacy cache flags; chunks import it as ./index-abc.js.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             mac, _ = self.fixture(root)
             files = bundle.source_files(root)
-            expected_entry_hash = bundle.sha10(b'assets/index-abc.js')
             for prefix in ('./', '/'):
                 for suffix in ('', '?v=old&pinkie-drafts=1'):
                     html = f'<html><head><script type="module" src="{prefix}assets/index-abc.js{suffix}"></script></head><body><openclaw-app></openclaw-app></body></html>'
                     result = bundle.normalize_index(html, root, files)
-                    self.assertEqual(result.count(f'v={expected_entry_hash}'), 1)
-                    self.assertEqual('pinkie-drafts=1' in result, bool(suffix))
+                    self.assertEqual(result.count('src="/assets/index-abc.js"'), 1)
+                    self.assertNotIn('index-abc.js?', result)
                     self.assertEqual(bundle.normalize_index(result, root, files), result)
             entry = mac / 'assets/index-abc.js'
             entry.parent.mkdir(exist_ok=True)
@@ -346,7 +350,9 @@ class SharedUiBundleTests(unittest.TestCase):
             self.assertEqual((control / 'assets/nodes-core.js').read_text(), 'upstreamNodeChunk()')
             self.assertEqual((control / 'provider-icons/ProviderIcon-gemini.svg').read_text(), '<svg>gemini</svg>')
             html = (control / 'index.html').read_text()
-            self.assertIn('/assets/index-core.js?v=', html)
+            # The entry keeps the exact address its chunks import it by.
+            self.assertIn('src="/assets/index-core.js"', html)
+            self.assertNotIn('index-core.js?', html)
             self.assertNotIn('index-decoy.js', html)
             # Every core chunk is recorded so the Mac and Windows manifests
             # can be compared byte for byte. The core's own provider icons are
@@ -355,6 +361,32 @@ class SharedUiBundleTests(unittest.TestCase):
                          'assets/nodes-core.js', 'index.html'):
                 self.assertIn(name, manifest['resources'])
             self.assertNotIn('provider-icons/ProviderIcon-gemini.svg', manifest['resources'])
+
+    def test_entry_has_one_address_across_index_html_and_chunks(self):
+        # cle-core#512: index.html loaded index-*.js?v=<hash> while lazy chunks
+        # import ./index-*.js, so the browser ran main.ts twice.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            control = self.migrated_fixture(root)
+            (control / 'assets/chat-page-core.js').write_text(
+                'import { boot } from "./index-core.js"; // pinkie-process data-pinkie-thinking')
+            (control / 'assets/nodes-core.js').write_text('import("./index-core.js").then(upstreamNodeChunk)')
+            bundle.install(root, control)
+            self.assertEqual(bundle.entry_address_forms(control), {'index-core.js': {''}})
+            bundle.check_single_entry(control)
+
+    def test_check_rejects_an_entry_loaded_under_two_addresses(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            control = self.migrated_fixture(root)
+            (control / 'assets/nodes-core.js').write_text('import("./index-core.js")')
+            bundle.install(root, control)
+            html = (control / 'index.html').read_text()
+            (control / 'index.html').write_text(
+                html.replace('src="/assets/index-core.js"', 'src="/assets/index-core.js?v=0123456789"'))
+            self.assertEqual(bundle.entry_address_forms(control), {'index-core.js': {'', 'v=0123456789'}})
+            with self.assertRaisesRegex(ValueError, 'loaded under 2 addresses'):
+                bundle.check_single_entry(control)
 
     def test_migrated_core_install_stamp_check_is_a_fixed_point(self):
         with tempfile.TemporaryDirectory() as directory:
