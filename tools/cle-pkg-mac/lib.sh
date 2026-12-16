@@ -212,7 +212,7 @@ cle_run() { # 描述 命令...
   ( set -e; "$@" )
   rc=$?
   set -e
-  if [ "$rc" != 0 ]; then cle_die "这一步没做完（退出码 $rc）：$desc"; fi
+  if [ "$rc" != 0 ]; then cle_die "这一步没做完（退出码 ${rc}）：$desc"; fi
 }
 
 cle_end() {
@@ -267,15 +267,17 @@ cle_main() { # 命令 参数...
   cle_parse "$@"
   cle_settings
   cle_check_safety
+  # Under a UTF-8 locale, the system Bash can include adjacent multibyte
+  # punctuation in an unbraced parameter name. Keep the boundary explicit.
   if [ "$CLE_YES" = 1 ]; then
-    cle_say "$CLE_CMD：动手（--yes）"
+    cle_say "${CLE_CMD}：动手（--yes）"
   else
-    cle_say "$CLE_CMD：只列计划，不动手（没带 --yes）"
+    cle_say "${CLE_CMD}：只列计划，不动手（没带 --yes）"
   fi
   cle_say "  App            $APP"
   cle_say "  备份目录       $BACKUP_DIR"
-  cle_say "  LaunchAgents   $AGENTS（$LABELS）"
-  if [ "$CLE_CMD" = install-cle ]; then cle_say "  C.le. 包       $PKG（$(cle_pkg_rule)）"; fi
+  cle_say "  LaunchAgents   ${AGENTS}（${LABELS}）"
+  if [ "$CLE_CMD" = install-cle ]; then cle_say "  C.le. 包       ${PKG}（$(cle_pkg_rule)）"; fi
   cle_say "  系统命令       launchctl=$LAUNCHCTL pgrep=$PGREP codesign=$CODESIGN ditto=$DITTO"
   if [ -n "$ISO_ROOT" ]; then cle_say "  隔离根         $ISO_ROOT"; fi
   "cle_cmd_${CLE_CMD//-/_}"
