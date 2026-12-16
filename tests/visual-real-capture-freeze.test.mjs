@@ -50,7 +50,7 @@ test('releaseStuckFonts keeps a settled face and drops one that never loads', as
   const stuck = {family: 'StuckFace', status: 'loading'};
   const cssRules = [{
     type: 5,
-    style: {getPropertyValue() { return '"StuckFace"'; }},
+    style: {getPropertyValue(key) { return key === 'font-family' ? '"StuckFace"' : ''; }},
   }];
   const sheet = {
     get cssRules() { return cssRules; },
@@ -67,6 +67,35 @@ test('releaseStuckFonts keeps a settled face and drops one that never loads', as
   assert.equal(document.fonts.add({family: 'LateFace', status: 'loading'}), document.fonts);
   assert.equal(faces.some((face) => face.family === 'LateFace'), false);
   assert.ok(elapsed < 2000, `wait should stay near the budget, took ${elapsed}ms`);
+});
+
+test('releaseStuckFonts removes only the stalled variant and preserves ambiguous CSS rules', async () => {
+  const family = 'Mixed Face';
+  const variants = [
+    ['weight', 'font-weight', '700'],
+    ['style', 'font-style', 'italic'],
+    ['stretch', 'font-stretch', 'condensed'],
+    ['unicodeRange', 'unicode-range', 'U+4E00-9FFF'],
+  ];
+  const rule = (name, extra = {}) => {
+    const descriptors = {'font-family': name, ...extra};
+    return {type: 5, style: {getPropertyValue(key) { return descriptors[key] || ''; }}};
+  };
+  const ready = variants.map(([key, , value]) => ({family, [key]: value, status: 'loaded'}));
+  const keep = variants.map(([, key, value]) => rule('"Mixed Face"', {[key]: value}));
+  // Identical descriptors with different sources cannot be mapped back to individual faces.
+  ready.push({family: 'Ambiguous', status: 'loaded'});
+  keep.push(rule('Ambiguous'), rule('Ambiguous'));
+  const cssRules = [...keep, rule('"Mixed Face"')];
+  const {faces, stop} = installFakeDocument([
+    ...ready,
+    {family, weight: 'normal', style: 'normal', stretch: 'normal', unicodeRange: 'U+0-10FFFF', status: 'loading'},
+    {family: 'Ambiguous', status: 'loading'},
+  ], [{cssRules, deleteRule(index) { cssRules.splice(index, 1); }}]);
+  await releaseStuckFonts(100);
+  assert.deepEqual(cssRules, keep);
+  assert.deepEqual(faces, ready);
+  assert.equal(stop.called, 1);
 });
 
 test('releaseStuckFonts returns immediately when every face is already loaded', async () => {
@@ -106,12 +135,20 @@ function listen(server) {
 test('a font that never arrives does not hang the real-page screenshot', {timeout: 20000}, async () => {
   let playwright;
   try { playwright = require('playwright'); } catch { playwright = require('playwright-core'); }
+  const readyFont = fs.readFileSync(new URL('../ui/assets/fonts/PinkieUI-NotoSansSC.woff2', import.meta.url));
   const html = `<!doctype html><meta charset="utf-8"><style>
-    @font-face { font-family: GoodFace; src: local("Noto Serif"), local("DejaVu Sans"), local("Liberation Sans"); }
+    @font-face { font-family: GoodFace; font-weight: 400; src: url(/ready-font.woff2) format("woff2"); }
+    @font-face { font-family: GoodFace; font-weight: 700; src: url(/stuck-font.woff2) format("woff2"); }
     @font-face { font-family: StuckFace; src: url(/stuck-font.woff2) format("woff2"); }
     h1 { font-family: StuckFace, GoodFace, sans-serif; font-size: 27px; }
-  </style><h1>把今天学的轻轻合上吧，明天它会比今天更牢</h1>`;
+    p { font: 400 24px GoodFace; }
+  </style><p>Regular <b>Bold</b></p><h1>把今天学的轻轻合上吧，明天它会比今天更牢</h1>`;
   const server = http.createServer((req, res) => {
+    if (req.url === '/ready-font.woff2') {
+      res.writeHead(200, {'content-type': 'font/woff2'});
+      res.end(readyFont);
+      return;
+    }
     res.writeHead(200, {'content-type': 'text/html; charset=utf-8'});
     res.end(html);
   });
@@ -128,12 +165,18 @@ test('a font that never arrives does not hang the real-page screenshot', {timeou
     await page.waitForFunction(() => (
       [...document.fonts].some((face) => face.family === 'StuckFace' && face.status === 'loading')
     ), {timeout: 3000});
+    await page.evaluate(async () => { await document.fonts.load('400 24px GoodFace', 'Regular'); });
+    const goodFaces = () => page.evaluate(() => [...document.fonts]
+      .filter((face) => face.family === 'GoodFace')
+      .map((face) => `${face.weight}:${face.status}`).sort());
+    assert.deepEqual(await goodFaces(), ['400:loaded', '700:loading']);
     await page.evaluate(releaseStuckFonts, 400);
     const png = await page.screenshot({type: 'png', animations: 'disabled', timeout: 3000});
     const faces = await page.evaluate(() => [...document.fonts].map((face) => `${face.family}:${face.status}`));
     assert.ok(png.length > 100, 'screenshot should return pixels');
     assert.equal(faces.some((item) => item === 'StuckFace:loading'), false, faces.join(','));
     assert.equal(faces.some((item) => item.startsWith('GoodFace:')), true, faces.join(','));
+    assert.deepEqual(await goodFaces(), ['400:loaded']);
   } finally {
     await context.close();
     await browser.close();

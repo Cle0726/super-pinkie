@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import {scanRepo} from '../services/mode-architecture/skill-repo-scan.mjs';
+import {scanRepo, scanSkillsOnly} from '../services/mode-architecture/skill-repo-scan.mjs';
 
 function makeRepo(t, files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-repo-scan-'));
@@ -45,6 +45,23 @@ test('多个技能：子目录各有 SKILL.md，路径用正斜杠', t => {
   const paths = result.files.map(f => f.path);
   assert.ok(paths.includes('skills/alpha/run.sh'));
   assert.ok(paths.every(p => !p.includes('\\')), '路径必须是正斜杠');
+});
+
+test('只扫技能目录：相同的预览告警能区分来源目录', t => {
+  const root = makeRepo(t, {
+    'plugins/alpha/SKILL.md': '# Alpha',
+    'plugins/beta/SKILL.md': '# Beta',
+  });
+  const result = scanSkillsOnly(root);
+  assert.deepEqual(result.warnings, [
+    '[plugins/alpha] 缺少 frontmatter：SKILL.md',
+    '[plugins/beta] 缺少 frontmatter：SKILL.md',
+  ]);
+});
+
+test('只扫技能目录：仓库根技能的预览告警保留原文', t => {
+  const root = makeRepo(t, {'SKILL.md': '# Root'});
+  assert.deepEqual(scanSkillsOnly(root).warnings, ['缺少 frontmatter：SKILL.md']);
 });
 
 test('没有 SKILL.md：skills 为空，不报错', t => {
