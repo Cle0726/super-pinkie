@@ -65,6 +65,10 @@ class OneFileMigrationTests(unittest.TestCase):
         assert.equal(ready(), true);
         assert.equal(diagnostic().draft, 'ready');
         assert.equal(diagnostic().connected, true);
+        home.draft = {state:'failed'};
+        assert.equal(ready(), true);
+        assert.equal(diagnostic().draft, 'failed');
+        home.draft = {state:'ready'};
         shell.gatewayConnected = false;
         assert.equal(ready(), false);
         shell.context = {gateway: {snapshot: {phase:'connected'}}};
@@ -74,6 +78,15 @@ class OneFileMigrationTests(unittest.TestCase):
         self.assertEqual(probe.rpc_error_category(RuntimeError("gateway timeout: private-value")),
                          "gateway timeout")
         self.assertEqual(probe.rpc_error_category(RuntimeError("private-value")), "other")
+
+    def test_prepare_profile_seeds_reusable_home_draft_alongside_fixture_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            profile = probe.native.prepare_profile(Path(directory) / "profile")
+            sessions = json.loads((profile.cfg / "agents/main/sessions/sessions.json").read_text(encoding="utf-8"))
+            self.assertIn(probe.fixture.KEY, sessions)
+            blanks = [k for k, v in sessions.items()
+                      if k.startswith("agent:main:dashboard:") and v.get("label") == "新会话"]
+            self.assertEqual(len(blanks), 1)
 
     def test_movie_wait_dispatches_navigation_events_after_blank_webview(self):
         import windows_startup_probe as startup
