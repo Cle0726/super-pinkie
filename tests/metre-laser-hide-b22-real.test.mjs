@@ -17,6 +17,27 @@ import {
   startRealUiServer,
 } from './visual/lib/real-harness.mjs';
 
+// 挂按钮 / 换隐藏规则后都没有可观察的 transitionend 落点可等，用同一判据代替固定 waitForTimeout(ms)：
+// 反复在页面里跑 read()，连续两帧结果不再变就认为已经稳定。read 必须是一个无参纯函数（会被
+// toString() 搬进 page.evaluate），返回值要能被 JSON.stringify 序列化。
+async function waitForStableEval(page, read) {
+  const result = await page.evaluate(async (readSrc) => {
+    const fn = new Function(`return (${readSrc})();`);
+    const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
+    let last = JSON.stringify(fn());
+    let same = 0;
+    for (let i = 0; i < 600 && same < 2; i++) {
+      await frame();
+      const now = JSON.stringify(fn());
+      same = now === last ? same + 1 : 0;
+      last = now;
+    }
+    return {settled: same >= 2, value: last};
+  }, read.toString());
+  if (!result.settled) throw new Error(`value never held still for two frames: ${result.value.slice(0, 200)}`);
+  return JSON.parse(result.value);
+}
+
 // 照 laolao-laser-pointer.js mount()：挂进底栏图标那一排，放在「更多工具」前面，class 一样。
 function mountLikeLaser() {
   const footer = document.querySelector('.sidebar-shell__footer');
@@ -66,12 +87,19 @@ test('B22 real page: in Metre the laser entry stays hidden on /cron and nothing 
     const {context, page, meta} = await openRealScenePage(browser, server.origin, 'metre-board', theme);
     try {
       await page.setViewportSize({width: 1440, height: 900});
-      await page.goto(`${server.origin}/cron?harnessSession=active&session=${encodeURIComponent(meta.sessionKey)}`, {waitUntil: 'load', timeout: 60_000});
+      // 页内切到 /cron，省掉第二次整页冷加载（同 tests/metre-a3-cron-night-card-real.test.mjs / metre-usage-missing-sessions-real）。
+      // 没有 app-shell navigate 时退回 pushState + popstate，带上原来的 harnessSession / session 参数。
+      await page.evaluate((sessionKey) => {
+        const shell = document.querySelector('openclaw-app-shell');
+        const nav = [shell, shell?.context].find((o) => typeof o?.navigate === 'function');
+        if (nav) nav.navigate('cron');
+        else { history.pushState({}, '', `/cron?harnessSession=active&session=${encodeURIComponent(sessionKey)}`); dispatchEvent(new PopStateEvent('popstate')); }
+      }, meta.sessionKey);
+      await page.waitForFunction(() => location.pathname === '/cron' && Boolean(document.querySelector('openclaw-cron-page')), null, {timeout: 30_000});
       await page.waitForFunction(() => document.documentElement.getAttribute('data-laolao-mode') === 'metre', null, {timeout: 30_000});
       await page.waitForSelector('aside.sidebar .sidebar-shell__footer .pinkie-connection-status', {timeout: 30_000});
       assert.ok(await page.evaluate(mountLikeLaser), `${theme}: 找不到底栏，挂不上激光笔按钮`);
-      await page.waitForTimeout(300);
-      const got = await page.evaluate(readFoot);
+      const got = await waitForStableEval(page, readFoot);
       const show = JSON.stringify(got);
       console.log(`ℹ ${theme}: ${show}`);
       assert.ok(got.lamp, `${theme}: 没量到方灯 — ${show}`);
@@ -98,8 +126,7 @@ test('B22 real page: in Metre the laser entry stays hidden on /cron and nothing 
           return 0;
         }, {nu: HIDE_NEW, old: HIDE_OLD});
         assert.equal(swapped, 1, '没找到 Metre 激光笔隐藏规则（或换不回原选择器）');
-        await page.waitForTimeout(300);
-        const bad = await page.evaluate(readFoot);
+        const bad = await waitForStableEval(page, readFoot);
         console.log(`ℹ day with old selector: ${JSON.stringify(bad)}`);
         assert.notEqual(bad.laserDisplay, 'none', '反例没生效：换回原选择器后激光笔按钮仍是 display none');
       }

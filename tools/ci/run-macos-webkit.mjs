@@ -136,129 +136,184 @@ function runSingleFile(relFile, {env, timeoutMs, logDir, shotDir}) {
   });
 }
 
+function writeFatalSummary(artifactDir, err) {
+  try {
+    fs.mkdirSync(artifactDir, {recursive: true});
+    const message = err instanceof Error ? err.message : String(err);
+    const summary = {
+      ok: false,
+      engine: 'webkit',
+      platform: process.platform,
+      totalFiles: 0,
+      completedFiles: 0,
+      passedFiles: 0,
+      failedFiles: 0,
+      budgetExceeded: false,
+      skippedFiles: [],
+      fatalError: message,
+      totalTests: 0,
+      totalPass: 0,
+      totalFail: 0,
+      totalCancelled: 0,
+      totalSkipped: 0,
+      durationSec: 0,
+      failureScreenshots: [],
+      results: [],
+    };
+    fs.writeFileSync(path.join(artifactDir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n', 'utf8');
+    const md = [
+      '# macOS WebKit suite summary',
+      '',
+      '- Status: FAIL',
+      `- Fatal error: \`${message}\``,
+      '',
+    ].join('\n');
+    fs.writeFileSync(path.join(artifactDir, 'summary.md'), md, 'utf8');
+    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + '\n');
+  } catch (writeErr) {
+    console.error('[macos-webkit] Failed to write fatal summary:', writeErr);
+  }
+}
+
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const maxMinutes = opts.maxMinutes > 0 ? opts.maxMinutes : 12;
-  const maxTotalMs = maxMinutes * 60_000;
-  const concurrency = Math.max(1, opts.concurrency || 2);
-
-  let files = readTestList(fs.readFileSync(opts.list, 'utf8'));
-  if (opts.only?.length) {
-    files = files.filter((f) => opts.only.some((pat) => f === pat || f.includes(pat)));
-  }
-  if (!files.length) throw new Error(`No test files selected from ${opts.list}`);
-  for (const rel of files) {
-    if (!fs.existsSync(path.resolve(REPO_ROOT, rel))) {
-      throw new Error(`Listed test file does not exist: ${rel}`);
-    }
-  }
-
   const artifactDir = opts.artifactDir;
-  const logDir = path.join(artifactDir, 'logs');
-  const shotDir = path.join(artifactDir, 'screenshots');
-  fs.mkdirSync(logDir, {recursive: true});
-  fs.mkdirSync(shotDir, {recursive: true});
-
-  const emptyCredDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-webkit-nocreds-'));
-  const claudeEmpty = path.join(emptyCredDir, 'claude');
-  const codexEmpty = path.join(emptyCredDir, 'codex');
-  fs.mkdirSync(claudeEmpty, {recursive: true});
-  fs.mkdirSync(codexEmpty, {recursive: true});
-  const baseEnv = {...process.env, CLAUDE_CONFIG_DIR: claudeEmpty, CODEX_HOME: codexEmpty};
-
-  const suiteStart = Date.now();
-  const queue = files.map((file, index) => ({file, index}));
-  const results = new Array(files.length);
-  let budgetExceeded = false;
-
-  console.log(
-    `[macos-webkit] Running ${files.length} files `
-    + `(concurrency=${concurrency}, budget=${maxMinutes}m, artifacts=${artifactDir})`,
-  );
-
-  async function worker() {
-    while (queue.length > 0) {
-      const elapsed = Date.now() - suiteStart;
-      if (elapsed >= maxTotalMs) {
-        budgetExceeded = true;
-        break;
-      }
-      const item = queue.shift();
-      if (!item) break;
-      const remainingMs = Math.max(15_000, Math.min(240_000, maxTotalMs - elapsed));
-      const res = await runSingleFile(item.file, {env: baseEnv, timeoutMs: remainingMs, logDir, shotDir});
-      results[item.index] = res;
-      console.log(
-        `[${String(item.index + 1).padStart(2, '0')}/${files.length}] ${res.failed ? 'FAIL' : 'PASS'} ${res.file} `
-        + `(rc=${res.rc}, pass=${res.pass}, fail=${res.fail}, skip=${res.skipped}, ${res.sec}s)`,
-      );
-      if (res.failed && res.failExcerpt) {
-        console.error(`--- Failure excerpt: ${res.file} ---\n${res.failExcerpt}\n---`);
-      }
-    }
-  }
-
+  let summaryWritten = false;
   try {
-    await Promise.all(Array.from({length: Math.min(concurrency, files.length)}, () => worker()));
-  } finally {
-    fs.rmSync(emptyCredDir, {recursive: true, force: true});
-  }
+    const maxMinutes = opts.maxMinutes > 0 ? opts.maxMinutes : 12;
+    const maxTotalMs = maxMinutes * 60_000;
+    const concurrency = Math.max(1, opts.concurrency || 2);
 
-  const completed = results.filter(Boolean);
-  const failedFiles = completed.filter((r) => r.failed);
-  const allShots = completed.flatMap((r) => r.screenshots);
-  const summary = {
-    ok: failedFiles.length === 0 && !budgetExceeded && completed.length === files.length,
-    engine: 'webkit',
-    platform: process.platform,
-    totalFiles: files.length,
-    completedFiles: completed.length,
-    passedFiles: completed.length - failedFiles.length,
-    failedFiles: failedFiles.length,
-    budgetExceeded,
-    totalTests: completed.reduce((s, r) => s + r.tests, 0),
-    totalPass: completed.reduce((s, r) => s + r.pass, 0),
-    totalFail: completed.reduce((s, r) => s + r.fail, 0),
-    totalCancelled: completed.reduce((s, r) => s + r.cancelled, 0),
-    totalSkipped: completed.reduce((s, r) => s + r.skipped, 0),
-    durationSec: Math.round((Date.now() - suiteStart) / 10) / 100,
-    failureScreenshots: allShots,
-    results: completed,
-  };
-
-  fs.writeFileSync(path.join(artifactDir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n', 'utf8');
-  const md = [
-    '# macOS WebKit suite summary',
-    '',
-    `- Status: ${summary.ok ? 'PASS' : 'FAIL'}`,
-    `- Files: ${summary.passedFiles}/${summary.totalFiles} passed (${summary.failedFiles} failed)`,
-    `- Tests: total=${summary.totalTests}, pass=${summary.totalPass}, fail=${summary.totalFail}, cancelled=${summary.totalCancelled}, skipped=${summary.totalSkipped}`,
-    `- Duration: ${summary.durationSec}s (budget: ${maxMinutes * 60}s${budgetExceeded ? ', EXCEEDED' : ''})`,
-    `- Failure screenshots: ${allShots.length ? allShots.join(', ') : 'none'}`,
-    '',
-  ];
-  if (failedFiles.length) {
-    md.push('## Failed files', '');
-    for (const f of failedFiles) {
-      md.push(
-        `### \`${f.file}\` (rc=${f.rc}, pass=${f.pass}, fail=${f.fail}, cancelled=${f.cancelled})`,
-        '',
-        '```text',
-        f.failExcerpt,
-        '```',
-        '',
-      );
+    let files = readTestList(fs.readFileSync(opts.list, 'utf8'));
+    if (opts.only?.length) {
+      files = files.filter((f) => opts.only.some((pat) => f === pat || f.includes(pat)));
     }
-  }
-  fs.writeFileSync(path.join(artifactDir, 'summary.md'), md.join('\n'), 'utf8');
-  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join('\n') + '\n');
+    if (!files.length) throw new Error(`No test files selected from ${opts.list}`);
+    for (const rel of files) {
+      if (!fs.existsSync(path.resolve(REPO_ROOT, rel))) {
+        throw new Error(`Listed test file does not exist: ${rel}`);
+      }
+    }
 
-  console.log(
-    `[macos-webkit] Done in ${summary.durationSec}s: `
-    + `files ${summary.passedFiles}/${summary.totalFiles} passed, `
-    + `tests pass=${summary.totalPass} fail=${summary.totalFail} skip=${summary.totalSkipped}`,
-  );
-  if (!summary.ok) process.exitCode = 1;
+    const logDir = path.join(artifactDir, 'logs');
+    const shotDir = path.join(artifactDir, 'screenshots');
+    fs.mkdirSync(logDir, {recursive: true});
+    fs.mkdirSync(shotDir, {recursive: true});
+
+    const emptyCredDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-webkit-nocreds-'));
+    const claudeEmpty = path.join(emptyCredDir, 'claude');
+    const codexEmpty = path.join(emptyCredDir, 'codex');
+    fs.mkdirSync(claudeEmpty, {recursive: true});
+    fs.mkdirSync(codexEmpty, {recursive: true});
+    const baseEnv = {...process.env, CLAUDE_CONFIG_DIR: claudeEmpty, CODEX_HOME: codexEmpty};
+
+    const suiteStart = Date.now();
+    const queue = files.map((file, index) => ({file, index}));
+    const results = new Array(files.length);
+    let budgetExceeded = false;
+
+    console.log(
+      `[macos-webkit] Running ${files.length} files `
+      + `(concurrency=${concurrency}, budget=${maxMinutes}m, artifacts=${artifactDir})`,
+    );
+
+    async function worker() {
+      while (queue.length > 0) {
+        const elapsed = Date.now() - suiteStart;
+        if (elapsed >= maxTotalMs) {
+          budgetExceeded = true;
+          break;
+        }
+        const item = queue.shift();
+        if (!item) break;
+        const remainingMs = Math.max(15_000, Math.min(240_000, maxTotalMs - elapsed));
+        const res = await runSingleFile(item.file, {env: baseEnv, timeoutMs: remainingMs, logDir, shotDir});
+        results[item.index] = res;
+        console.log(
+          `[${String(item.index + 1).padStart(2, '0')}/${files.length}] ${res.failed ? 'FAIL' : 'PASS'} ${res.file} `
+          + `(rc=${res.rc}, pass=${res.pass}, fail=${res.fail}, skip=${res.skipped}, ${res.sec}s)`,
+        );
+        if (res.failed && res.failExcerpt) {
+          console.error(`--- Failure excerpt: ${res.file} ---\n${res.failExcerpt}\n---`);
+        }
+      }
+    }
+
+    try {
+      await Promise.all(Array.from({length: Math.min(concurrency, files.length)}, () => worker()));
+    } finally {
+      fs.rmSync(emptyCredDir, {recursive: true, force: true});
+    }
+
+    const completed = results.filter(Boolean);
+    const failedFiles = completed.filter((r) => r.failed);
+    const skippedFiles = files.filter((f) => !completed.some((r) => r.file === f));
+    const allShots = completed.flatMap((r) => r.screenshots);
+    const summary = {
+      ok: failedFiles.length === 0 && !budgetExceeded && completed.length === files.length,
+      engine: 'webkit',
+      platform: process.platform,
+      totalFiles: files.length,
+      completedFiles: completed.length,
+      passedFiles: completed.length - failedFiles.length,
+      failedFiles: failedFiles.length,
+      budgetExceeded,
+      skippedFiles,
+      totalTests: completed.reduce((s, r) => s + r.tests, 0),
+      totalPass: completed.reduce((s, r) => s + r.pass, 0),
+      totalFail: completed.reduce((s, r) => s + r.fail, 0),
+      totalCancelled: completed.reduce((s, r) => s + r.cancelled, 0),
+      totalSkipped: completed.reduce((s, r) => s + r.skipped, 0),
+      durationSec: Math.round((Date.now() - suiteStart) / 10) / 100,
+      failureScreenshots: allShots,
+      results: completed,
+    };
+
+    fs.writeFileSync(path.join(artifactDir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n', 'utf8');
+    const budgetSec = Math.round(maxMinutes * 60 * 100) / 100;
+    const md = [
+      '# macOS WebKit suite summary',
+      '',
+      `- Status: ${summary.ok ? 'PASS' : 'FAIL'}`,
+      `- Files: ${summary.passedFiles}/${summary.totalFiles} passed (${summary.failedFiles} failed${skippedFiles.length ? `, ${skippedFiles.length} skipped` : ''})`,
+      `- Tests: total=${summary.totalTests}, pass=${summary.totalPass}, fail=${summary.totalFail}, cancelled=${summary.totalCancelled}, skipped=${summary.totalSkipped}`,
+      `- Duration: ${summary.durationSec}s (budget: ${budgetSec}s${budgetExceeded ? ', EXCEEDED' : ''})`,
+      `- Failure screenshots: ${allShots.length ? allShots.join(', ') : 'none'}`,
+      '',
+    ];
+    if (failedFiles.length) {
+      md.push('## Failed files', '');
+      for (const f of failedFiles) {
+        md.push(
+          `### \`${f.file}\` (rc=${f.rc}, pass=${f.pass}, fail=${f.fail}, cancelled=${f.cancelled})`,
+          '',
+          '```text',
+          f.failExcerpt,
+          '```',
+          '',
+        );
+      }
+    }
+    if (skippedFiles.length) {
+      md.push('## Skipped files (budget exceeded)', '');
+      for (const file of skippedFiles) md.push(`- \`${file}\``);
+      md.push('');
+    }
+    fs.writeFileSync(path.join(artifactDir, 'summary.md'), md.join('\n'), 'utf8');
+    summaryWritten = true;
+    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md.join('\n') + '\n');
+
+    console.log(
+      `[macos-webkit] Done in ${summary.durationSec}s: `
+      + `files ${summary.passedFiles}/${summary.totalFiles} passed`
+      + (skippedFiles.length ? ` (${skippedFiles.length} skipped)` : '')
+      + `, tests pass=${summary.totalPass} fail=${summary.totalFail} skip=${summary.totalSkipped}`,
+    );
+    if (!summary.ok) process.exitCode = 1;
+  } catch (err) {
+    if (!summaryWritten) writeFatalSummary(artifactDir, err);
+    throw err;
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

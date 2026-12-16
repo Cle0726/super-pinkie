@@ -382,7 +382,8 @@ export class FeedbackManager {
       });
       if (correction) {
         const id = crypto.randomUUID();
-        this.store.enqueue({
+        // 记落盘后的 id（enqueue 会先过 sanitizeFeedbackRecord），保证之后 replaceItem 能按同一个 id 找到它。
+        const {record} = this.store.enqueue({
           id,
           type: 'correction',
           at: minuteStamp(now),
@@ -393,7 +394,7 @@ export class FeedbackManager {
           model: prior?.model || 'unknown',
           ...correction,
         });
-        turn.correctionId = id;
+        turn.correctionId = record.id;
       }
     } catch {}
   }
@@ -454,7 +455,8 @@ export class FeedbackManager {
           }));
         } else {
           const id = crypto.randomUUID();
-          this.store.enqueue({
+          // 同 onUserPrompt：记落盘后的 id，保证内存和磁盘里的 correctionId 一致。
+          const {record} = this.store.enqueue({
             id,
             type: 'correction',
             at: minuteStamp(this.now()),
@@ -465,7 +467,7 @@ export class FeedbackManager {
             model: turn?.model || prior?.model || 'unknown',
             ...classified,
           });
-          if (turn) turn.correctionId = id;
+          if (turn) turn.correctionId = record.id;
         }
       }
     } catch {}
@@ -553,9 +555,17 @@ export class FeedbackManager {
     return now - last >= this.flushIntervalMs;
   }
 
+  // 四处调用（setPrefs、攒够一批、启动 15 秒、每 30 分钟）都是 void 发出去不管：
+  // _doFlush 里同步写盘（writePrefs / removeIds）和加密出错会让它 reject，在这里接住并记日志，
+  // 不然就是一条 unhandledRejection。队列里的记录还在，下一次自动上报再发。
   async maybeAutoFlush() {
-    if (!this.shouldAutoFlush()) return {ok: false, skipped: true};
-    return this.flush();
+    try {
+      if (!this.shouldAutoFlush()) return {ok: false, skipped: true};
+      return await this.flush();
+    } catch (error) {
+      try { this.logger?.warn?.(`pinkie feedback auto upload failed: ${String(error?.message || error).slice(0, 200)}`); } catch {}
+      return {ok: false, uploaded: 0, errorCode: 'auto_flush_failed'};
+    }
   }
 
   async flush() {

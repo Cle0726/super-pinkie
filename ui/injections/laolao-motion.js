@@ -103,7 +103,7 @@
   const modeAssets = id => id === 'metre' ? Promise.resolve([]) : Promise.all([
     (root.__pinkieAsset || (p => p))(`/laolao-mode-transition-${id}.png`),
     (root.__pinkieAsset || (p => p))(`/laolao-mode-${id}-hd.png`),
-    id === 'chat' ? '/laolao-wallpaper.png' : `/laolao-wallpaper-${id}.png`,
+    (root.__pinkieAsset || (p => p))(id === 'chat' ? '/laolao-wallpaper.png' : `/laolao-wallpaper-${id}.png`),
   ].map(preload));
   function chatReady(id) {
     const doc = root.document;

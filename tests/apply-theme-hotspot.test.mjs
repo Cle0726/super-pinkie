@@ -103,10 +103,10 @@ test('apply-theme.sh 在假环境里能完整跑完（后面几条的前提）',
   assert.ok(mac().calls.some((c) => patchOf(c)), '一个运行时补丁都没跑，假桩没生效');
 });
 
-test('apply-theme.sh 真正执行 same-session-recovery 与 stream-survive-steer 补丁（fe1fb2b2 / c8f05679）', () => {
+test('apply-theme.sh 真正执行留存的运行时补丁 apply-computer-v2.mjs（K5-5 后已迁入 cle-core 的 34 项补丁已移除）', () => {
   const {calls, openclaw} = mac();
   const ran = calls.map(patchOf).filter(Boolean);
-  for (const name of ['apply-same-session-recovery.mjs', 'apply-stream-survive-steer.mjs']) {
+  for (const name of ['apply-computer-v2.mjs']) {
     // 只出现在注释或别的安装脚本里不算：必须是 apply-theme.sh 自己执行了它。
     assert.equal(ran.filter((n) => n === name).length, 1, `apply-theme.sh 没有（或重复）执行 patch/${name}；实际执行：${ran.join(', ')}`);
   }
@@ -149,9 +149,9 @@ const psPatchList = () => {
   return [...block[1].matchAll(/'((?:re)?apply-[a-z0-9-]+\.mjs)'/g)].map((m) => m[1]);
 };
 
-test('apply-theme.ps1 的补丁清单含 stream-survive-steer，且每一项都真实存在（c8f05679）', () => {
+test('apply-theme.ps1 的补丁清单含留存补丁 apply-computer-v2.mjs，且每一项都真实存在（K5-5）', () => {
   const list = psPatchList();
-  assert.ok(list.includes('apply-stream-survive-steer.mjs'), 'apply-theme.ps1 的 $runtimePatches 丢了 apply-stream-survive-steer.mjs');
+  assert.ok(list.includes('apply-computer-v2.mjs'), 'apply-theme.ps1 的 $runtimePatches 丢了 apply-computer-v2.mjs');
   // 清单后面有 Where-Object { Test-Path $_ }，写错名字会被悄悄跳过。
   for (const name of list) assert.ok(fs.existsSync(path.join(root, 'patch', name)), `apply-theme.ps1 列了不存在的 patch/${name}`);
 });
@@ -172,12 +172,14 @@ test('apply-theme.ps1 跳过补丁时仍装皮肤，正常路径在补丁之后�
   assert.equal(psLoop.slice(0, skipAt).indexOf('$runtimePatch'), -1, '跳过分支之前不应运行补丁');
 });
 
-test('apply-theme.ps1 补丁失败按退出码告警，不再被吞掉（689c8980）', () => {
+test('apply-theme.ps1 补丁失败按退出码告警，不再被吞掉（689c8980 / P201 移进 Invoke-RuntimePatch）', () => {
   const body = between(psLoop, 'foreach ($runtimePatch in $runtimePatches) {', '} finally {');
-  assert.doesNotMatch(body, /Out-Null/, '补丁输出被丢进 Out-Null');
-  assert.doesNotMatch(body, /catch\s*\{\s*\}/, '补丁失败被空 catch 吞掉');
-  assert.match(body, /& \$node\.Source \$runtimePatch/);
-  assert.match(body, /if \(\$LASTEXITCODE -ne 0\)\s*\{\s*Write-Warning "[^"]*\$runtimePatch[^"]*\$LASTEXITCODE/, '补丁失败要带补丁名和退出码告警');
+  assert.match(body, /Invoke-RuntimePatch \$node\.Source \$runtimePatch/, '循环不再调用 Invoke-RuntimePatch');
+  const fn = between(ps1, 'function Invoke-RuntimePatch {', '\nfunction Apply-UISkin');
+  assert.doesNotMatch(fn, /Out-Null/, '补丁输出被丢进 Out-Null');
+  assert.doesNotMatch(fn, /catch\s*\{\s*\}/, '补丁失败被空 catch 吞掉');
+  assert.match(fn, /& \$NodePath \$PatchFile/);
+  assert.match(fn, /if \(\$LASTEXITCODE -ne 0\)\s*\{\s*Write-Warning "[^"]*\$PatchFile[^"]*\$LASTEXITCODE/, '补丁失败要带补丁名和退出码告警');
 });
 
 /* ── macOS：启动器新旧探测串（e413e182） ─────────────────────────────────── */

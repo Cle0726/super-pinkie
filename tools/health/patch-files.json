@@ -1,0 +1,10 @@
+{
+  "note": "L78（PLAN 7.1-6）：碧琪不再新增内核补丁。改内核行为一律去 cle-core 改、发新的内核小版本，碧琪只更新 core-manifest.json 里的版本号。这份清单只许删、不许加：补丁搬进 cle-core 并删掉文件后，同一个 PR 里把对应行删掉。files 按文件名登记 patch/apply-*.mjs；loaded（L86）按名字登记加载名单（patch/apply-all.mjs 的 ORDER、installer/macos/apply-theme.sh、install.sh）里出现的全部补丁，含不叫 apply-*.mjs 的，同样只许删、不许加。见 tools/health/patch-list.mjs。",
+  "files": [
+    "patch/apply-computer-v2.mjs"
+  ],
+  "loaded": [
+    "patch/apply-computer-v2.mjs",
+    "patch/reapply-unrestricted-patch.mjs"
+  ]
+}
