@@ -37,6 +37,8 @@ const stub = (st) => {
 };
 const calls = (method) => (window.__prTestCalls || []).filter((c) => c.method === method);
 const mergeBtn = (page) => page.locator('.pk-mpr .pk-mpr__sec .pk-mpr__btn', {hasText: /^合并$/});
+// 灰着/确认框这两处断言「不出现」，没有正向条件可等；用双 rAF 等点击触发的同步/微任务全部刷完，比固定 200ms 快、也不减弱断言。
+const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 const contrast = () => {
   const lum = (s) => { const [r, g, b] = s.match(/[\d.]+/g).map(Number).slice(0, 3).map((c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
   const ratio = (x, y) => { const a = lum(x), c = lum(y); return Math.round(((Math.max(a, c) + 0.05) / (Math.min(a, c) + 0.05)) * 100) / 100; };
@@ -129,7 +131,7 @@ test('PR 页 real page: 只在 Metre，CI 没绿合并灰着，合并要页内�
         assert.equal(await mergeBtn(page).isDisabled(), true, 'CI 没全绿时「合并」灰着');
         assert.equal((await page.textContent('.pk-mpr .pk-mpr__sec:last-of-type .pk-mpr__why')).trim(), 'CI 还没全绿。');
         await mergeBtn(page).evaluate((b) => b.click());
-        await page.waitForTimeout(200);   // 保留：断言灰着的按钮点了「不出确认、不调 merge」，没有能等的条件
+        await settle(page);   // 灰着的按钮点了「不出确认、不调 merge」，等两帧刷完再查
         assert.equal(await page.locator('.pk-mpr__confirm').count(), 0, '灰着的按钮点了不出确认');
         assert.equal((await page.evaluate(calls, 'pinkie.pr.merge')).length, 0, 'CI 没绿不调 merge');
 
@@ -150,7 +152,7 @@ test('PR 页 real page: 只在 Metre，CI 没绿合并灰着，合并要页内�
         assert.match(ask, /#7.*main.*头 abcdef12/, `确认写 PR 号、base、头（${ask}）`);
         assert.equal((await page.evaluate(calls, 'pinkie.pr.merge')).length, 0, '点「合并」只出确认，不调 merge');
         await page.click('.pk-mpr__confirm .pk-mpr__btn >> text=取消');
-        await page.waitForTimeout(200);   // 保留：同时断言取消后「不调 merge」，要给可能的误调用留时间
+        await settle(page);   // 同时断言取消后「不调 merge」，等两帧刷完再查
         assert.equal(await page.locator('.pk-mpr__confirm').count(), 0, '取消收回确认');
         assert.equal((await page.evaluate(calls, 'pinkie.pr.merge')).length, 0, '取消不调 merge');
         await mergeBtn(page).click();

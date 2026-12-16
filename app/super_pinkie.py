@@ -28,6 +28,14 @@ import traceback
 import urllib.request
 import urllib.parse
 from pathlib import Path
+try:
+    from legacy_panel_argv import npm_install_command, open_folder, open_web
+except ImportError:  # imported as app.super_pinkie (tests, no app/ on sys.path)
+    from app.legacy_panel_argv import npm_install_command, open_folder, open_web
+try:
+    from extra_runtime_patches import apply_extra_runtime_patches
+except ImportError:
+    from app.extra_runtime_patches import apply_extra_runtime_patches
 
 # A non-UTF-8 Windows locale gives this process a cp1252 stdout; the Chinese
 # status prints below (e.g. the tkinter prompt) then raise UnicodeEncodeError.
@@ -165,11 +173,7 @@ def install_openclaw_npm(log):
     """通过 npm 全局安装 openclaw"""
     log("==> 正在安装 C.le. 兼容内核...")
     try:
-        cmd = ["npm", "install", "-g", "openclaw"]
-        if os.name == "nt":
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, shell=True, **hidden_process_kwargs())
-        else:
-            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **hidden_process_kwargs())
+        proc = subprocess.Popen(npm_install_command(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, **hidden_process_kwargs())
         for line in iter(proc.stdout.readline, ""):
             log("  " + line.rstrip())
         proc.wait()
@@ -438,16 +442,9 @@ def apply_patch(remove, log):
     else:
         log("✗ 未找到 C.le. 兼容传输层文件"); ok = False
     
-    # 额外运行 apply-context-budget、apply-image-access 和 apply-metre-lock 脚本（如果存在）
-    if not remove:
-        for extra in ["apply-context-budget.mjs", "apply-image-access.mjs", "apply-metre-lock.mjs"]:
-            p = resource_path("patch", extra)
-            if p.exists():
-                try:
-                    subprocess.run(node_command(str(p)), capture_output=True, text=True, timeout=10, **hidden_process_kwargs())
-                    log(f"  补丁扩展 {extra}: 已应用")
-                except Exception:
-                    pass
+    # 扩展补丁均已迁移进 cle-core 内核，这里只是保留调用点
+    if not remove and not apply_extra_runtime_patches(root, resource_path, node_command, hidden_process_kwargs(), log):
+        ok = False
     return ok
 
 
@@ -937,7 +934,7 @@ def update_api_config(provider_name, api_key, base_url, model_name, log):
     if model_name:
         models = prov_data.setdefault("models", [])
         if not any(isinstance(item, dict) and item.get("id") == model_name for item in models):
-            models.append({"id": model_name, "name": model_name})
+            models.append({"id": model_name, "name": model_name, **({"compat": {"supportsPromptCacheKey": True}} if provider_name == "mm" else {})})
         defaults = cfg.setdefault("agents", {}).setdefault("defaults", {})
         current = defaults.get("model") if isinstance(defaults.get("model"), dict) else {}
         defaults["model"] = {**current, "primary": f"{provider_name}/{model_name}"}
@@ -1349,7 +1346,7 @@ def run_control_center():
     make_button(btn_row1, "🌟 一键全量安装 / 修复", do_full_deploy, big=True, color="#E91E63").pack(side="left", padx=4)
     make_button(btn_row1, "⬆️ 检查并拉取更新", lambda: threading.Thread(target=lambda: [pull_and_update(log), refresh_status()], daemon=True).start(), color="#C2185B").pack(side="left", padx=4)
     make_button(btn_row1, "🔄 刷新状态", refresh_status).pack(side="left", padx=4)
-    make_button(btn_row1, "🌐 打开 Web 界面", lambda: os.system("open http://127.0.0.1:18789" if sys.platform == "darwin" else "start http://127.0.0.1:18789")).pack(side="left", padx=4)
+    make_button(btn_row1, "🌐 打开 Web 界面", lambda: open_web("http://127.0.0.1:18789")).pack(side="left", padx=4)
 
     # ------------------ Tab 2: API Key 配置 ------------------
     api_card = tk.Frame(tab_api, bg=CARD, highlightbackground=PINK, highlightthickness=1)
@@ -1396,7 +1393,7 @@ def run_control_center():
     make_button(adv_frame, "⏹ 停止注入代理", lambda: proxy.stop()).pack(side="left", padx=4)
     make_button(adv_frame, "🔄 重启 Gateway", lambda: restart_openclaw_gateway(log)).pack(side="left", padx=4)
     make_button(adv_frame, "🗑 卸载全部补丁", lambda: [apply_patch(True, log), refresh_status()]).pack(side="left", padx=4)
-    make_button(adv_frame, "📂 打开配置目录", lambda: os.system(f'open "{prompts_dir()}"' if sys.platform == "darwin" else f'explorer "{prompts_dir()}"')).pack(side="left", padx=4)
+    make_button(adv_frame, "📂 打开配置目录", lambda: open_folder(prompts_dir())).pack(side="left", padx=4)
 
     # 公共日志框（置底）
     log_lbl = tk.Label(root, text="📜 操作日志与运行输出:", bg=BG, fg=TEXT, font=("PingFang SC", 9, "bold"), anchor="w")

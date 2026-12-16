@@ -1,0 +1,4 @@
+/* Only the Metre sidebar: keep dispatched rows visually nested under their parent. */
+html[data-laolao-mode="metre"] #laolao-session-manager .pinkie-session-branch {
+  margin-inline-start: 14px;
+}

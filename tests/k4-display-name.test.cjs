@@ -1,5 +1,5 @@
 // K4：用户看得到的内核名字是「C.le.」，不再是「CLE Kk」；关于页署名「C.le. 内核 <版本>」。
-// 用户 11-24：界面上不再出现 OpenClaw；唯一保留的是关于页「第三方许可」里的 MIT 声明（法律要求）。
+// 界面上不再出现 OpenClaw 或「第三方许可」弹窗，统一纯 C.le. 品牌。
 // 技术名字（openclaw 包名、~/.openclaw、CLE_KK_* 环境变量、cle-kk 状态目录）不在这里检查，也不许改。
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -16,7 +16,6 @@ const USER_VISIBLE = [
   'app/windows_bridge.py',
   'desktop/macos/pinkie/Sources/MaterialPreview.swift',
   'desktop/macos/THIRD_PARTY_NOTICES.md',
-  'desktop/windows/mac-runtime/openclaw/dist/control-ui/sw.js',
   'ui/injections/laolao-phrases.js',
   'ui/injections/laolao-settings-user.js',
   'ui/party/party.js',
@@ -45,7 +44,28 @@ const USER_VISIBLE_LINES = {
   // 交付核对失败的原因会作为失败「原文」显示（laolao-message-actions.js），也会写进重试指令。
   'services/mode-architecture/clekk-supervisor.mjs': [/状态摘要不一致'/, /状态文件不可读'/, /审计日志正被写入/, /审计链断裂'/,
     /审计日志不可读：/, /状态不可验证'/, /正在继续核对真实执行结果'/],
+  // L83：记忆工具 / computer 工具的报错会原样显示在工具卡片里，插件名显示在插件列表里，安装输出显示在安装窗口里。
+  'services/mode-architecture/index.mjs': [/不属于 [^']* 主模式'/, /桌面执行器尚未连接/, /桌面执行器端点格式无效'/, /桌面执行器端点不完整'/,
+    /description: '通过 [^']* App 自带的本机桌面执行器/, /^\s*name: `.*执行控制层`,$/],
+  'services/mode-architecture/openclaw.plugin.json': [/"name": "[^"]*执行控制层"/],
+  'services/mode-architecture/setup.py': [/模式运行插件被配置禁用/, /模式隔离记忆、压缩重载/],
 };
+
+test('L83：mode-architecture 改用户可见名字时，内部技术名一个不动', () => {
+  const index = read('services/mode-architecture/index.mjs');
+  const manifest = JSON.parse(read('services/mode-architecture/openclaw.plugin.json'));
+  assert.equal(manifest.id, 'pinkie-mode-architecture', '插件 id 是技术名');
+  assert.match(index, /id: 'pinkie-mode-architecture',/);
+  assert.match(index, /environment\.OPENCLAW_CUA_DRIVER_ENDPOINT/, '环境变量名不改');
+  assert.match(index, /`CLE Kk plugin build=\$\{PLUGIN_BUILD\}/, '开发者日志 key 不改');
+  assert.match(index, /`CLE Kk pending recovery failed:/);
+  assert.match(index, /\bCleKkSupervisor\b/, '代码标识符不改');
+  // Windows 包检查 index.mjs 里不能写死「C.le. 执行控制层」（build-win.ps1 / windows-self-contained），平台分支要保留。
+  assert.doesNotMatch(index, /C\.le\. 执行控制层/);
+  assert.match(index, /process\.platform === 'win32' \? '超級碧琪' : 'C\.le\.'\} 执行控制层`/);
+  const setup = read('services/mode-architecture/setup.py');
+  assert.match(setup, /plugin_id = "pinkie-mode-architecture"/);
+});
 
 test('K4：用户可见处不再出现「CLE Kk」', () => {
   for (const rel of USER_VISIBLE) {
@@ -70,8 +90,6 @@ test('K4：界面把上游名字和旧名字都换成 C.le.，并仍认得旧名
   assert.match(phrases, /document\.title=document\.title\.replace\(\/OpenClaw\/g,'C\.le\.'\)/);
   // 「问问 …」按钮：上游写 OpenClaw，旧版写 CLE Kk，新版写 C.le.，都要识别成碧琪的入口。
   assert.equal(phrases.split('(?:OpenClaw|CLE\\s*Kk|C\\.le\\.)').length - 1, 2);
-  const sw = read('desktop/windows/mac-runtime/openclaw/dist/control-ui/sw.js');
-  assert.match(sw, /title: "C\.le\."/);
   assert.match(read('ui/party/party.js'), /openclaw:'C\.le\.'/);
 });
 
@@ -102,62 +120,34 @@ test('K4：技术名字不带点', () => {
   assert.match(read('services/party/server.py'), /'openclaw': 'C\.le\.'/);
 });
 
-// 控制台原生分块：碧琪共用的 ui/runtime 里，用户看得到的文字不再有 OpenClaw（patch/apply-brand-text.mjs 烤进去的）。
-// 留下的只有给模型看的内部提示（后端按原文识别）和技术名字。
-const RUNTIME_ALLOWED = [
-  /^OpenClaw runtime context \(internal\):$/, /^OpenClaw runtime context for the immediately preceding user message\.$/, /^OpenClaw runtime event\.$/,
-  /^Internal OpenClaw voice control result\.$/, /^Speak this exact OpenClaw status to the voice call/, /^Tell the person briefly that you are checking, then wait for the final OpenClaw result/,
-];
-test('K4：控制台界面文字不再出现 OpenClaw（语言包、品牌位、提示、斜杠命令、错误提示）', () => {
-  const dir = path.join(root, 'ui/runtime');
-  const literal = /'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
-  const left = [];
-  const files = fs.readdirSync(dir).filter((n) => n.endsWith('.js'));
-  for (const name of files) {
-    const text = read('ui/runtime/' + name);
-    for (const m of text.matchAll(literal)) {
-      const s = m[0].slice(1, -1);
-      if (!/(?<![A-Za-z0-9_$])OpenClaw(?![A-Za-z0-9_$])/.test(s)) continue;
-      if (RUNTIME_ALLOWED.some((re) => re.test(s))) continue;
-      left.push(name + ': ' + s.replace(/\s+/g, ' ').trim().slice(0, 100));
-    }
-  }
-  assert.deepEqual(left, [], '用户看得到的 OpenClaw：\n' + left.join('\n'));
-  // 21 个语言包都在（含简体、繁体中文和英文），否则安装时会落回上游原样的那一份。
-  for (const locale of ['i18n', 'zh-CN', 'zh-TW', 'ja-JP', 'de', 'nl']) assert.ok(files.some((n) => n.startsWith(locale + '-')), locale);
-  assert.equal(files.filter((n) => /^(?:i18n|ar|de|es|fa|fr|hi|id|it|ja-JP|ko|nl|pl|pt-BR|ru|th|tr|uk|vi|zh-CN|zh-TW)-/.test(n)).length, 21);
-  const index = read('ui/runtime/index-Bvtt7vVx.js');
-  assert.match(index, /<span class="topbar-brand__title">C\.le\.<\/span>/);
-  assert.match(index, /<div class="login-gate__title">C\.le\.<\/div>/);
-  assert.match(read('ui/runtime/zh-CN-CDJc7cUL.js'), /`C\.le\. 移动版`/);
-  assert.match(read('ui/runtime/chat-page-DrPkxqJK.js'), /e\.assistantName\|\|`C\.le\.`/);
+// K5-5: ui/runtime/ 与 patch/apply-brand-text.mjs 已迁入 cle-core 源码，仓库不再保留上游构建分块。
+test('K4：仓库已清理 ui/runtime 历史分块，品牌文案由 cle-core 源码与 laolao-phrases 维护', () => {
+  assert.equal(fs.existsSync(path.join(root, 'ui/runtime')), false);
 });
 
-test('K4：OpenClaw 的 MIT 声明只在关于页「第三方许可」里，一字不改', () => {
+test('K4：设置关于页与引擎台移除「第三方许可」UI，界面不出现任何第三方项目名', () => {
   const js = read('ui/injections/laolao-metre-engine.js');
-  const block = /\/\/ NOTICES-BEGIN[\s\S]*?\/\/ NOTICES-END/.exec(js)[0];
-  const notices = block.slice(block.indexOf('`') + 1, block.lastIndexOf('`'));
-  // openclaw@2026.7.1-2 包里 LICENSE 的第 1–21 行。
-  const mit = ['MIT License', '', 'Copyright (c) 2026 OpenClaw Foundation', '',
-    'Permission is hereby granted, free of charge, to any person obtaining a copy',
-    'of this software and associated documentation files (the "Software"), to deal',
-    'in the Software without restriction, including without limitation the rights',
-    'to use, copy, modify, merge, publish, distribute, sublicense, and/or sell',
-    'copies of the Software, and to permit persons to whom the Software is',
-    'furnished to do so, subject to the following conditions:', '',
-    'The above copyright notice and this permission notice shall be included in all',
-    'copies or substantial portions of the Software.', '',
-    'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR',
-    'IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,',
-    'FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE',
-    'AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER',
-    'LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,',
-    'OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE', 'SOFTWARE.'].join('\n');
-  assert.ok(notices.endsWith(mit), 'OpenClaw 的 MIT 全文要原样放在第三方许可最后');
-  assert.ok(notices.includes('https://github.com/openclaw/openclaw'));
-  // 引擎文件里，第三方许可以外的地方不出现 OpenClaw；关于页署名也不出现。
-  assert.doesNotMatch(js.replace(block, ''), /OpenClaw/);
+  const css = read('ui/injections/laolao-metre-engine.css');
+  assert.doesNotMatch(js, /NOTICES-BEGIN|NOTICES-END|mountNotices|pinkie:settings-notices|第三方许可|OpenClaw|T3 Tools/);
+  assert.doesNotMatch(css, /\.pk-notices|第三方许可/);
   const settings = read('ui/injections/laolao-settings-user.js');
+  assert.doesNotMatch(settings, /pinkie-user-settings__notices|pinkie:settings-notices|第三方许可/);
   const creditLine = settings.slice(settings.indexOf('const kernelCredit'), settings.indexOf('\n', settings.indexOf('const kernelCredit')));
-  assert.doesNotMatch(creditLine.split('//')[0], /OpenClaw|MIT/, '关于页署名的文字里不写上游名字');
+  assert.doesNotMatch(creditLine.split('//')[0], /OpenClaw|MIT|T3|OpenMaus/i, '关于页署名的文字里不写任何第三方名字');
+});
+
+test('P199-A：build.sh / build-win.ps1 当年被 #54 占着延后的构建报错，现在已经改成 C.le.', () => {
+  // build-win.ps1（原 #54 表格里的「内置传输补丁失败」一行）：OpenClaw 已换成 C.le.。
+  const buildWin = read('build-win.ps1');
+  assert.match(buildWin, /内置 C\.le\. 传输补丁失败/, 'build-win.ps1 的传输补丁失败提示要用 C.le.');
+  assert.doesNotMatch(buildWin, /内置 OpenClaw 传输补丁失败/, '旧的 OpenClaw 提示不能再出现');
+  // build.sh 的构建期报错（echo "error: ..." 这几行）现在只提「内核」/$OPENCLAW_ROOT（技术变量名，K4-3 不改），
+  // 不再把 OpenClaw 当品牌词写进用户会看到的报错文字里。
+  const buildSh = read('desktop/macos/build.sh');
+  const errorLines = buildSh.split('\n').filter((line) => /echo\s+"error:/.test(line));
+  assert.ok(errorLines.length > 0, 'build.sh 应该还有构建期 error 提示可检查');
+  for (const line of errorLines) {
+    assert.doesNotMatch(line, /(?<![A-Za-z0-9_$])OpenClaw(?![A-Za-z0-9_$])/, `build.sh 的报错不应再把 OpenClaw 当品牌词：${line.trim()}`);
+  }
+  assert.doesNotMatch(read('update.sh'), /CLE Kk/, 'update.sh 用户可见文字不再有 CLE Kk');
 });

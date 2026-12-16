@@ -59,20 +59,12 @@ test('ask card and tray use visual viewport bounds instead of forced offscreen s
 test('chat clearance follows the real composer and run status height', () => {
   assert.match(run, /--metre-run-space/);
   assert.match(run, /window\.innerHeight - rect\.top \+ \(bar\.hidden \? 28 : 78\)/);
-  assert.match(css, /padding-bottom: var\(--metre-run-space, 190px\)/);
+  assert.match(css, /padding-bottom: calc\(var\(--metre-run-space, 190px\) \+ 40px\)/, 'W13: leave room for the floating crew pill above the composer');
   assert.match(css, /@media \(max-width: 720px\)/);
   assert.match(css, /@media \(max-height: 640px\)/);
 });
 
-test('Metre process card title carries no Pinkie name; other modes keep theirs', () => {
-  const fs = require('node:fs');
-  for (const file of ['patch/apply-chat-timeline.mjs', 'ui/runtime/chat-page-DrPkxqJK.js']) {
-    const src = fs.readFileSync(require('node:path').join(__dirname, '..', file), 'utf8');
-    assert.match(src, /const metreSession = \/\^agent:metre:\/\.test\(routedSession\);/, file);
-    assert.match(src, /live \? \(metreSession \? '正在处理' : '碧琪正在干活'\)/, file);
-    assert.match(src, /metreSession \? '工作过程' : '碧琪的工作过程'/, file);
-  }
-});
+// K5-5: patch/apply-chat-timeline.mjs and ui/runtime/ migrated into cle-core source.
 
 // 11-16 夜（用户截图）：碧琪素材没改干净、思考滑块太简陋、按键涂层不对、悬停重复介绍、总控台要有自己的话
 test('Metre third real-app pass: no pink dialog / toast / tooltip, flat mode card, tempo slider, no repeat tooltips, the console speaks in score terms', () => {
@@ -94,7 +86,8 @@ test('Metre third real-app pass: no pink dialog / toast / tooltip, flat mode car
   assert.match(read('ui/injections/laolao-sidebar.js'), /data-laolao-mode'\)==='metre'&&\(window\.__pinkieMetreShowsText/, '侧栏提示同样判断');
   const board = read('ui/injections/laolao-metre-board.js');
   for (const word of ['总控台', '暂停派发', '全部停下', '派发中']) assert.ok(!board.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').includes(word), `总谱里不再出现「${word}」`);
-  for (const word of ['总谱', '暂停分谱', '全体收住', '在奏 · 等你 · 已收', '声部']) assert.ok(board.includes(word), word);
+  for (const word of ['总谱', '暂停分谱', '全体收住', '声部']) assert.ok(board.includes(word), word);
+  assert.ok(!board.includes('在奏 · 等你 · 已收'), '总览不再渲染解释文字');
   assert.doesNotMatch(board, /btn\.title = '总/, '侧栏入口不再挂一段介绍');
   // 模型不挂 AI 品牌标：模型键、列表行一律是 Metre 的像素 M；品牌筛选写字
   assert.match(css, /summary\.chat-controls__inline-select-trigger::before,[\s\S]{0,600}background: var\(--metre-mode-mark\)/);

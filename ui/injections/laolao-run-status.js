@@ -532,7 +532,9 @@
     parts = {dot, dotFace, body, face, text, meta, actions};
     document.addEventListener('keydown', (event) => { if (event.key === 'Escape' && open) { open = false; render(true); parts.dot.focus(); } });
   }
-  const composer = () => document.querySelector('.agent-chat__input') || document.querySelector('.agent-chat__composer-shell');
+  // 引擎台盖住原生输入框时（laolao-metre-engine.css 的 data-pk-engine="on"，原输入框只是 visibility:hidden，还量得到旧位置）：
+  // 运行条和里面的记忆芯片要跟着引擎台自己的输入框，不然芯片会孤零零漂在原来那个位置上（11-30 用户走查）。
+  const composer = () => document.querySelector('html[data-pk-engine="on"] .pk-eng-input') || document.querySelector('.agent-chat__input') || document.querySelector('.agent-chat__composer-shell');
   // Measuring forces a layout of the whole chat page, so it never runs on the
   // one-second text tick: only when the composer resizes, the window resizes,
   // the bar appears or changes layout, and as a slow fallback every 5 seconds.

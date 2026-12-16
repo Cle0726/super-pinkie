@@ -1,4 +1,4 @@
-// 引擎台「碧琪模型」OpenCode 那一家（engines-upstream.mjs 末尾 + engines-bridge.mjs ensureOpenCodePinkie）：
+// 引擎台「本机网关」OpenCode 那一家（engines-upstream.mjs 末尾 + engines-bridge.mjs ensureOpenCodePinkie）：
 // OpenCode 不用自己的账号，走碧琪上游的 /v1/chat/completions。每条都带反例。
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -163,8 +163,8 @@ test('opencode: starting on Pinkie models creates its own instance first; switch
     assert.equal(calls.some(call => call[0] === 'server.updateSettings'), false);
     assert.equal(calls.some(call => call[0] === 'orchestration.launchThread'), false, 'the same thread, not a new one');
 
-    await assert.rejects(bridge.renameAccount({engine: OPENCODE_PINKIE_INSTANCE, name: 'x'}), /碧琪模型/);
-    await assert.rejects(bridge.removeAccount({engine: OPENCODE_PINKIE_INSTANCE}), /碧琪模型/);
+    await assert.rejects(bridge.renameAccount({engine: OPENCODE_PINKIE_INSTANCE, name: 'x'}), /本机网关/);
+    await assert.rejects(bridge.removeAccount({engine: OPENCODE_PINKIE_INSTANCE}), /本机网关/);
     const everything = JSON.stringify(calls) + JSON.stringify(instances) + logs.join('\n');
     assert.equal(everything.includes(KEY) || everything.includes(CHATKEY), false, 'the keys never reach the engine service or a log');
     const after = fs.existsSync(userConfig) ? fs.readFileSync(userConfig) : null;
@@ -184,7 +184,7 @@ test('opencode: the menu row is listed with OpenCode and cannot be renamed or re
     {instanceId: OPENCODE_PINKIE_INSTANCE, driver: 'opencode', enabled: true, installed: true, status: 'ready', auth: {status: 'unknown'}, models: [{slug: 'opencode/big-pickle', name: 'Big Pickle', isCustom: false}, {slug: 'pinkie/gw/a', name: 'A', isCustom: true}]},
   ]);
   const row = rows.find(r => r.id === OPENCODE_PINKIE_INSTANCE);
-  assert.deepEqual([row.name, row.upstream, row.account, row.state], ['OpenCode · 碧琪模型', 'pinkie', false, 'ready']);
+  assert.deepEqual([row.name, row.upstream, row.account, row.state], ['OpenCode · 本机网关', 'pinkie', false, 'ready']);
   assert.deepEqual(row.models.map(model => model.slug), ['pinkie/gw/a'], 'OpenCode\'s own models (opencode/big-pickle …) are not offered on the Pinkie row (11-25 real run)');
   assert.deepEqual([driverOf(OPENCODE_PINKIE_INSTANCE), isPinkieRow(OPENCODE_PINKIE_INSTANCE), isPinkieRow('opencode')], ['opencode', true, false]);
   const ids = rows.map(r => r.id);

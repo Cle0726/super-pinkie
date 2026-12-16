@@ -85,7 +85,7 @@
     } catch (error) {
       if (version !== revision) return;
       cache.set(key, {rows: [], ...cache.get(key), stale: false, version: ++dataVersion});
-      if (current?.api.mode === api.mode) api.toast('会话列表暂未刷新：' + error.message);
+      if (current?.api.mode === api.mode) api.toast('会话列表暂未刷新：' + (/^gateway timeout$/i.test(error.message) ? '网关超时' : error.message));
     } finally {
       if (loading.get(key) === job) loading.delete(key);
       signature = '';
@@ -448,7 +448,7 @@
         if (!items.length) return;
         event.preventDefault(); selected = (selected + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
         paint(); results.children[selected]?.scrollIntoView({block: 'nearest'});
-      } else if (event.key === 'Enter' && event.target === input && items.length) { event.preventDefault(); open(items[selected]); }
+      } else if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229 && event.target === input && items.length) { event.preventDefault(); open(items[selected]); }
     };
     input.focus();
   }
@@ -872,7 +872,7 @@
         limit += 30; signature = ''; render(section, api);
       }));
     }
-    if (api.mode === 'metre') window.PinkieMetreList?.decorate(groups, rows, api); if(old)old.replaceWith(groups);else host.append(groups);   // Metre：一层分组、状态记号、相对时间、悬停小键（laolao-metre-list.js）
+    if (api.mode === 'metre') window.PinkieMetreList?.decorate(groups, [...rows, ...(cached?.dispatched || [])], api); if(old)old.replaceWith(groups);else host.append(groups);   // Metre：一层分组、状态记号、相对时间、悬停小键（laolao-metre-list.js）
     updateSelection();
     ensureVisibleTitles(groups, rows, api);
     if (!archived) readCurrent(rows, api);

@@ -41,7 +41,7 @@
   };
   const tokens = (n) => (!Number.isFinite(n) ? '—' : n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(Math.round(n)));
   const money = (n) => (!Number.isFinite(n) ? '—' : '$' + n.toFixed(n < 0.1 ? 3 : 2));
-
+  const zh = (error, fallback) => { const raw = String(error?.message ?? error ?? ''); globalThis.console?.warn?.('[pinkie-metre-perm]', error); return /[㐀-鿿]/.test(raw) && !/[A-Za-z]{3,}\s+[A-Za-z]{3,}|\n\s+at\s|[{}]|undefined|\[object/.test(raw) ? raw : fallback; }; // P4：英文原文 / 堆栈 / JSON / undefined / [object Object] 不上界面，原文进日志；同一规则另有两份在 laolao-metre-allow.js、laolao-metre-lock.js，改规则三处一起改
   // ---------- P2 放手程度 ----------
   const LEVELS = [
     {id: 'auto', name: '自动', hint: '命令直接跑（默认，和 Metre 一直以来一样）', security: 'full', ask: 'off'},
@@ -192,7 +192,7 @@
       if (row) row.querySelector('.pk-perm-q__acts').replaceChildren(el('span', 'pk-perm-q__done', decision === 'deny' ? '已拒绝' : '已允许'));
     } catch (error) {
       row?.querySelectorAll('button').forEach((b) => { b.disabled = false; });
-      if (row) row.dataset.error = '没批成：' + clip(error?.message || error, 40);
+      if (row) row.dataset.error = '没批成：' + clip(zh(error, '网关暂时没有回应，请稍后再试'), 40);
     }
   }
   // 原生 openclaw-modal-dialog 用 top/left 50% + translate(-50%, -50%) 居中：卡高是奇数时上下边落在半像素上，
@@ -275,14 +275,14 @@
   function openLevelMenu(btn) {
     closeMenu();
     menu = el('div', 'pk-perm-pop pk-perm-pop--menu'); menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', '放手程度');
-    menu.append(el('div', 'pk-perm-pop__title', '放手程度'), el('div', 'pk-perm-pop__sub', '只管 Metre 跑命令要不要先问你；允许清单在设置里'));
+    menu.append(el('div', 'pk-perm-pop__title', '放手程度'));
     for (const lv of LEVELS) {
       const item = el('button', 'pk-perm-pop__item'); item.type = 'button'; item.setAttribute('role', 'menuitemradio'); item.setAttribute('aria-checked', String(state.level === lv.id));
-      item.append(el('span', 'pk-perm-pop__name', lv.name), el('span', 'pk-perm-pop__hint', lv.hint));
+      item.append(el('span', 'pk-perm-pop__name', lv.name));
       item.onclick = async () => {
         item.disabled = true;
         try { await setLevel(lv.id); closeMenu(); window.__laolaoSidebar?.toast?.('放手程度：' + lv.name); }
-        catch (error) { item.disabled = false; window.__laolaoSidebar?.toast?.('没改成：' + clip(error?.message || error, 50)); }
+        catch (error) { item.disabled = false; window.__laolaoSidebar?.toast?.('没改成：' + clip(zh(error, '网关暂时没有回应，请稍后再试'), 50)); }
       };
       menu.append(item);
     }
@@ -324,7 +324,7 @@
       detailRow('本会话花费', miss('用量') || money(u.totalCost) + (Number.isFinite(u.totalCost) ? '（估算）' : '')),
       detailRow('额度', miss('额度') || (state.quota ? `${state.quota.provider} ${state.quota.label} 还剩 ${state.quota.remaining}%` + (state.quota.resetAt ? ` · ${when(state.quota.resetAt)} 重置` : '') : '这个账号没给额度数据')),
     );
-    if (fold >= 2) {
+    {
       const lv = LEVELS.find((l) => l.id === state.level);
       const go = state.planOn && pc.total > 0;
       const acts = el('div', 'pk-perm-pop__acts');
@@ -353,7 +353,7 @@
   async function togglePlan() {
     const key = state.key; if (!METRE.test(key)) return;
     try { state.planOn = (await rpc('pinkie.metre.planMode.set', {sessionKey: key, on: !state.planOn}, 8000))?.on === true; }
-    catch (error) { window.__laolaoSidebar?.toast?.('没改成：' + clip(error?.message || error, 50)); }
+    catch (error) { window.__laolaoSidebar?.toast?.('没改成：' + clip(zh(error, '网关暂时没有回应，请稍后再试'), 50)); }
     paint(true);
   }
   async function approvePlan() {
@@ -361,7 +361,7 @@
     try {
       await rpc('pinkie.metre.planMode.set', {sessionKey: key, on: false}, 8000); state.planOn = false; paint(true);
       await rpc('chat.send', {sessionKey: key, message: '照这个方案做。', idempotencyKey: uid()}, 30000);
-    } catch (error) { window.__laolaoSidebar?.toast?.('没发出去：' + clip(error?.message || error, 50)); }
+    } catch (error) { window.__laolaoSidebar?.toast?.('没发出去：' + clip(zh(error, '网关暂时没有回应，请稍后再试'), 50)); }
   }
   function chip(cls, label, tip, onclick) {
     const b = el('button', 'pk-eng-chip pk-perm-chip ' + cls); b.type = 'button';
@@ -380,141 +380,33 @@
     if (q) parts.push(`额度 ${q.remaining}%`);
     return {text: parts.join(' · ') || '详情', tone: q && q.remaining <= 10 ? 'danger' : q && q.remaining <= 25 ? 'warn' : ''};
   }
-  // 按键行的宽度预算：输入框下这一行还有原生的模型键、碧琪的 Baton / Virtuoso 键（1280 宽真页面上 Metre 键和模型键之间只剩约 50px）。
-  // 本批的键不许把原生的键挤到下一行、让输入框往上跳。放不下时（协调者 11-25 06:03）先截原生模型名（省略号，模型键 title 给全名，
-  // 名字最少留 8 个英文字符宽），再一步步收拢本批的键：
-  //   0 全露 → 1 状态键只留「详情」→ 2 只留「详情」一个键（放手程度、先出方案、照这个方案做挪进会话详情）→ 3 只留「⋯」。
-  // 「⋯」任何宽度都不藏、不移出排版，鼠标点得到。每一档都先试模型名全长、再一点点截短，取放得下的最长那个；宽度够了下次重量自动展开。
-  // 「放不下」= 输入框变高（换行了），或者有键被浮在框角上的发送 / 麦克风键盖住（mac1 任务 28：320 宽「详情」被麦克风盖住）。
-  // 模型名的上限走 Metre 皮肤里那条 max-width 的 --pk-perm-model-label 变量，只设在模型键上（不用强制覆盖）。
-  let sig = '', fold = 0;
-  const MODEL_VAR = '--pk-perm-model-label';
-  const modelLabel = (model) => model && (model.querySelector('.pinkie-trigger-label') || model.querySelector('.chat-controls__inline-select-label'));
-  function squeeze(model, w) {
-    if (!model) return;
-    if (w == null) {
-      model.style.removeProperty(MODEL_VAR);
-      if (model.dataset.pkPermSqueezed) { model.removeAttribute('title'); delete model.dataset.pkPermSqueezed; }
-      return;
-    }
-    model.style.setProperty(MODEL_VAR, typeof w === 'number' ? w + 'px' : w);
-    model.dataset.pkPermSqueezed = '1';
-    model.title = (modelLabel(model)?.textContent || '').replace(/\s+/g, ' ').trim();
+  let sig = '';
+  function openMore(btn) {
+    if (menu?.classList.contains('pk-perm-pop--more')) { closeMenu(); return; }
+    closeMenu();
+    menu = el('div', 'pk-perm-pop pk-perm-pop--more'); menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', '\u66f4\u591a');
+    const detail = el('button', 'pk-perm-pop__item', '\u4f1a\u8bdd\u8be6\u60c5 / \u6743\u9650\u4e0e\u989d\u5ea6'); detail.type = 'button'; detail.setAttribute('role', 'menuitem');
+    detail.onclick = () => openDetail(btn);
+    const star = el('button', 'pk-perm-pop__item', '\u2726 \u6781\u81f4\u601d\u8003'); star.type = 'button'; star.setAttribute('role', 'menuitem');
+    star.onclick = () => { const target = document.querySelector('.agent-chat__composer-actions .laolao-deep-think-btn'); closeMenu(); target?.click(); const pop = document.querySelector('.laolao-deep-think-menu'); if (pop) { const a = btn.getBoundingClientRect(), r = pop.getBoundingClientRect(); pop.style.left = Math.max(10, Math.min(a.right - r.width, innerWidth - r.width - 10)) + 'px'; pop.style.top = Math.max(10, a.top - r.height - 8) + 'px'; } };
+    menu.append(detail, star); btn.setAttribute('aria-expanded', 'true'); place(menu, btn); detail.focus();
   }
-  // 模型名要试的上限：全长（不设）→ 每次短 16px → 最短（8 个字符宽，再加上「· 档位」那一截）
-  function widths(model) {
-    const label = modelLabel(model);
-    if (!label) return [null];
-    squeeze(model, null);
-    const full = label.getBoundingClientRect().width;
-    const tier = label.querySelector(':scope > .pinkie-external-tier');
-    squeeze(model, `calc(8ch + ${tier ? Math.ceil(tier.getBoundingClientRect().width) + 16 : 0}px)`);
-    const min = label.getBoundingClientRect().width;
-    squeeze(model, null);
-    const out = [null];
-    for (let w = Math.floor(full) - 16; w > min; w -= 16) out.push(w);
-    if (min < full - 1) out.push(Math.ceil(min));
-    return out;
-  }
-  // 本批哪个键被浮在输入框角上的按钮（发送、停止、麦克风都是 button.chat-send-btn，绝对定位）盖住
-  function covered(box, input) {
-    const floats = [...input.querySelectorAll('button.chat-send-btn')].filter((b) => /^(?:absolute|fixed)$/.test(getComputedStyle(b).position))
-      .map((b) => b.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
-    if (!floats.length) return false;
-    return [...box.querySelectorAll('.pk-perm-chip')].some((k) => {
-      const a = k.getBoundingClientRect();
-      return floats.some((r) => Math.min(a.right, r.right) - Math.max(a.left, r.left) > 1 && Math.min(a.bottom, r.bottom) - Math.max(a.top, r.top) > 1);
-    });
-  }
-  function build(f) {
-    const lv = LEVELS.find((l) => l.id === state.level);
-    const pc = planCounts(state.plan), st = statText();
-    const go = state.planOn && pc.total > 0;
-    const box = el('span', 'pk-perm-chips'); box.dataset.fold = String(f);
-    if (f < 2) {
-      const level = chip('pk-perm-chip--level', lv ? lv.name : state.level === 'custom' ? '自定义' : '放手程度', '放手程度：Metre 跑命令之前要不要先问你', openLevelMenu);
-      level.setAttribute('aria-haspopup', 'menu'); level.setAttribute('aria-expanded', 'false');
-      const plan = chip('pk-perm-chip--plan', '先出方案', '打开后 Metre 先写方案给你看，你点「照这个方案做」才动手', () => void togglePlan());
-      plan.setAttribute('aria-pressed', String(state.planOn));
-      box.append(level, plan);
-      // 多出「照这个方案做」时状态键只留「详情」两个字
-      if (go) box.append(chip('pk-perm-chip--go', '照这个方案做', '关掉「先出方案」，让 Metre 照计划动手', () => void approvePlan()));
-    }
-    const label = f >= 3 ? '⋯' : (f >= 1 || go) ? '详情' : st.text;
-    const tip = f >= 2 ? '会话详情：放手程度、先出方案、模型、开始时间、工作目录、令牌、花费、计划和额度' : '会话详情：模型、开始时间、工作目录、令牌、花费、计划和额度';
-    const stat = chip('pk-perm-chip--stat', label, tip, openDetail);
-    if (st.tone) stat.dataset.tone = st.tone;
-    stat.setAttribute('aria-haspopup', 'dialog'); stat.setAttribute('aria-expanded', 'false');
-    box.append(stat);
-    return box;
-  }
-  // 按键行里各键同为 order 6，按 DOM 先后排。引擎台的 Metre 键可能比本批晚插进来（时序竞争：先画的本批键落到 Baton / Metre 前面），
-  // 所以每次画、每次延后重量都核对一次：Metre 键在就紧跟在它后面。
-  function seat(controls, box) {
-    const eng = controls.querySelector(':scope > .pk-eng-chip');
-    if (eng) { if (eng.nextElementSibling !== box) eng.after(box); }
-    else if (box.parentElement !== controls) controls.append(box);
-  }
-  // 量完记下输入框的高；之后输入框自己变高 / 变矮（后到的容量圈、模型名、思考档位把按键行挤换行），ResizeObserver 再量一次。
-  // 只看输入框这一个元素的尺寸，不监听子树；fit() 自己引起的高度变化和记下的一样，不会再触发（不会来回量）。
-  let lastH = -1, watched = null;
-  const resized = typeof ResizeObserver === 'function' ? new ResizeObserver((entries) => {
-    const hh = entries[0]?.target?.getBoundingClientRect().height;
-    if (hh != null && Math.abs(hh - lastH) > 1) fitSoon();
-  }) : null;
-  function fit() {
-    measure();
-    const input = document.querySelector('.chat-main .agent-chat__composer-controls')?.closest('.agent-chat__input');
-    lastH = input ? input.getBoundingClientRect().height : -1;
-    if (resized && input && watched !== input) { resized.disconnect(); resized.observe(input); watched = input; }
-  }
-  function measure() {
-    const controls = document.querySelector('.chat-main .agent-chat__composer-controls');
-    const box = controls?.querySelector(':scope > .pk-perm-chips'), input = controls?.closest('.agent-chat__input');
-    if (box) seat(controls, box);
-    if (!box || !input || getComputedStyle(box).display === 'none') return;
-    const model = controls.querySelector(':scope > .chat-composer-model-control');
-    // 这一行只有本批的键时（别的键都没出来），多出来的高度是本行自己的，不是换行：全露、不收拢
-    const others = [...controls.children].some((c) => c !== box && c.getBoundingClientRect().height > 0);
-    if (!others) { squeeze(model, null); if (fold !== 0 || box.dataset.fold !== '0') { const nb = build(0); box.replaceWith(nb); } fold = 0; return; }
-    const h = () => input.getBoundingClientRect().height;
-    // 基准 h0：本批键不放、模型名截到最短时输入框的高（这一行最少要占几行）。不截模型名量的话，
-    // 别的键本身就挤成两行时（linux 真页面 1200 / 940 宽），h0 就是两行高，第 0 档全露也算「没多出高度」，直接收工。
-    const tries = widths(model);
-    squeeze(model, tries[tries.length - 1]);
-    box.style.display = 'none'; const h0 = h(); box.style.display = '';
-    squeeze(model, null);
-    let cur = box;
-    delete cur.dataset.dodge;   // 上次为躲麦克风挪到行首的，先回原位再量
-    const ok = () => h() <= h0 + 1 && !covered(cur, input);
-    if (fold === 0 && Number(cur.dataset.fold) === 0 && ok()) return;
-    for (let f = 0; f <= 3; f++) {
-      if (f !== Number(cur.dataset.fold)) { const nb = build(f); cur.replaceWith(nb); cur = nb; }
-      fold = f;
-      for (const w of tries) { squeeze(model, w); if (ok()) return; }
-    }
-    // 收到「⋯」、模型名截到最短还放不下：停在这里，「⋯」照样占位、点得到（宁可换行也不藏）。
-    // 只是「⋯」还被框角的麦克风 / 发送键盖住时（mac1 任务 58：320 宽，没有更小的档可退）让它自己占一行、排在行首，
-    // 模型名取不被盖住的最长那个；挪了还被盖住就挪回来。宽度够了下次重量从第 0 档重来，自然回原位。
-    if (!covered(cur, input)) return;
-    cur.dataset.dodge = '1';
-    for (const w of tries) { squeeze(model, w); if (!covered(cur, input)) return; }
-    delete cur.dataset.dodge;
-  }
-  // 原生模型名是后到的、思考档位键第一次点页面会变宽：画完以后隔一会儿再量几次（一次性的 setTimeout，不加循环定时器和观察器）
-  function fitSoon() { for (const ms of [60, 400, 1500]) setTimeout(fit, ms); }
+  function fit() {}
+  function fitSoon() {}
   function paint(force) {
     const controls = document.querySelector('.chat-main .agent-chat__composer-controls');
     const old = controls?.querySelector(':scope > .pk-perm-chips');
-    if (!controls || !isMetre() || !METRE.test(state.key || currentKey())) { old?.remove(); sig = ''; return; }
-    const pc = planCounts(state.plan);
-    const next = JSON.stringify([state.level, state.planOn, pc.total > 0, statText()]);
-    if (!force && old && next === sig) return;
-    sig = next;
-    const box = build(fold);
-    if (old) old.replaceWith(box);
-    seat(controls, box);
-    fit(); fitSoon();
+    if (!controls || !isMetre()) { old?.remove(); sig = ''; return; } const model = controls.querySelector(':scope > .chat-composer-model-control'); if (model) model.title = (model.querySelector('.pinkie-trigger-label, .chat-controls__inline-select-label')?.textContent || '').trim();
+    const quota = state.quota?.remaining;
+    const tone = quota != null && quota <= 10 ? 'danger' : quota != null && quota <= 25 ? 'warn' : '';
+    if (old && sig === tone) return;
+    if (old && menu) closeMenu();
+    sig = tone;
+    const box = el('span', 'pk-perm-chips');
+    const stat = chip('pk-perm-chip--stat', '\u22ef', '\u66f4\u591a\u64cd\u4f5c', openMore);
+    if (tone) stat.dataset.tone = tone;
+    stat.setAttribute('aria-haspopup', 'menu'); stat.setAttribute('aria-expanded', 'false'); box.append(stat);
+    if (old) old.replaceWith(box); else controls.append(box);
   }
 
   // ---------- 事件 ----------

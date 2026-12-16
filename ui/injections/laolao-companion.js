@@ -10,7 +10,7 @@
 
   const MODES = ["chat", "project", "thinking", "learning", "unrestricted"];
   const mode = () => { const m = document.documentElement.getAttribute("data-laolao-mode"); return MODES.includes(m) ? m : "chat"; };
-  const ART = (m, s) => `./laolao-pinkie-buddy-${m}-${s}.png`;
+  const ART = (m, s) => `/laolao-pinkie-buddy-${m}-${s}.png`; // 绝对路径：在 /settings/… 下 ./ 会 404
   const PREF_KEY = "pinkie-buddy-prefs-v1";
   const SLEEPY_AFTER = 10 * 60_000;
   const FOCUS_MINUTES = 25;
@@ -774,7 +774,7 @@
   };
   document.addEventListener("click", (e) => { if (e.target.closest?.(".agent-chat__input .chat-send-btn:not(.chat-send-btn--stop)")) onSend(); }, true);
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.altKey) return;
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing || e.keyCode === 229 || e.altKey) return;
     const ta = e.target.closest?.(".agent-chat__composer-combobox textarea");
     if (ta && ta.value.trim()) onSend();
   }, true);

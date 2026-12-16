@@ -51,7 +51,7 @@
       find: input => input.querySelector('.chat-open-split-view'),
       state: node => ({kind: 'switch', on: node.getAttribute('aria-pressed') === 'true'}), closes: true},
   ];
-  const GROUP_TITLE = {attach: '添加', session: '这个会话', window: '窗口'};
+  const GROUP_TITLE = {attach: '添加', session: '这个会话', window: '窗口'}, ATTACH_LABEL = {'take photo': '拍照', photo: '图片', file: '文件'};
 
   let menu = null, anchor = null, timer = 0, signature = '';
   const inputOf = node => node?.closest?.('.agent-chat__input') || null;
@@ -74,9 +74,7 @@
     const viewLeft = view?.offsetLeft || 0, viewTop = view?.offsetTop || 0;
     const viewWidth = view?.width || window.innerWidth, viewHeight = view?.height || window.innerHeight;
     const margin = 8, gap = 8;
-    menu.style.top = viewTop + margin + 'px';
-    menu.style.bottom = 'auto';
-    menu.style.maxHeight = Math.max(0, viewHeight - margin * 2) + 'px';
+    menu.style.top = viewTop + margin + 'px'; menu.style.bottom = 'auto';
     const width = menu.offsetWidth, desired = menu.offsetHeight;
     menu.style.left = Math.round(Math.max(viewLeft + margin, Math.min(rect.left, viewLeft + viewWidth - width - margin))) + 'px';
     // Prefer the side with room for the whole menu; otherwise use the larger
@@ -87,7 +85,9 @@
     const available = Math.max(0, down ? below : above);
     menu.dataset.side = down ? 'down' : 'up';
     menu.style.maxHeight = Math.floor(available) + 'px';
-    const height = Math.min(menu.offsetHeight, available);
+    // Taller than this side but still fits the viewport: keep every row, clamp y instead.
+    const fits = desired <= viewHeight - margin * 2; if (fits) menu.style.maxHeight = Math.floor(desired) + 'px';
+    const height = Math.min(menu.offsetHeight, fits ? desired : available);
     const y = down ? rect.bottom + gap : rect.top - gap - height;
     menu.style.top = Math.round(Math.max(viewTop + margin, Math.min(y, viewTop + viewHeight - height - margin))) + 'px';
   }
@@ -141,7 +141,7 @@
     group('attach', options.map((option, index) => {
       const icon = option.querySelector('svg')?.cloneNode(true);
       icon?.setAttribute('aria-hidden', 'true');
-      const row = rowButton({icon: icon || ICON.file, name: text(option) || '添加文件'}, () => { close(); option.click(); });
+      const row = rowButton({icon: icon || ICON.file, name: ATTACH_LABEL[text(option).toLowerCase()] || text(option) || '添加文件'}, () => { close(); option.click(); });
       row.dataset.key = 'attach-' + index;
       return row;
     }));

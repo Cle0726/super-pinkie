@@ -229,7 +229,7 @@
     clearTimeout(sayTimer);
     sayTimer = setTimeout(() => { if (st.status.textContent === text) st.status.textContent = hint(); }, 6000);
   };
-  const hint = () => (TOOLS.find(t => t.id === st.tool)?.tip || '') + ' · Ctrl + 滚轮缩放';
+  const hint = () => { const zoomKey = /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent || '') ? '⌘' : 'Ctrl'; return (TOOLS.find(t => t.id === st.tool)?.tip || '') + ' · ' + zoomKey + ' + 滚轮缩放'; };
 
   // ---------- sync ----------
   function take(it, keepLocal = false) {
@@ -458,7 +458,7 @@
       const scale = Math.min(2, 8000 / Math.max(w, h)), canvas = document.createElement('canvas');
       canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
       canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise((resolve, reject) => canvas.toBlob(v => (v ? resolve(v) : reject(new Error('没导出来'))), 'image/png'));
+      const blob = await (await import(new URL((window.__pinkieAsset || (p => p))('./laolao-rich-chart.js'), document.baseURI).href)).pngOf(canvas);
       const d = new Date(), pad2 = n => String(n).padStart(2, '0');
       const a = el('a');
       a.href = URL.createObjectURL(blob);

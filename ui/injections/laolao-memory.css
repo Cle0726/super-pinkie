@@ -189,7 +189,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) {
     grid-template-rows: auto auto auto minmax(0, 1fr) auto;
     height: auto;
     box-sizing: border-box;
-    max-height: calc(100dvh - 56px);
+    max-height: calc(100vh - 56px); max-height: calc(100dvh - 56px);
     border: 1px solid var(--metre-line-strong) !important;
     border-radius: 12px !important;
     color: var(--metre-text) !important;
@@ -231,7 +231,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) {
     border-color: var(--metre-line) !important;
     background: var(--metre-bg) !important;
   }
-  & .laolao-memory-editor { overflow: auto; max-height: 42dvh; }
+  & .laolao-memory-editor { overflow: auto; max-height: 42vh; max-height: 42dvh; }
   & .laolao-memory-editor input[type="checkbox"] { accent-color: var(--metre-cobalt); }
   & .laolao-memory-panel :is(input, textarea)::placeholder { color: var(--metre-muted); opacity: 1; }
   & .laolao-memory-panel :is(input, textarea, select):focus { border-color: var(--metre-cobalt) !important; box-shadow: none; }
@@ -246,5 +246,5 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) {
 }
 
 @media (max-width: 720px) {
-  html[data-laolao-mode="metre"] .laolao-memory-panel { max-height: calc(100dvh - 20px); }
+  html[data-laolao-mode="metre"] .laolao-memory-panel { max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px); }
 }

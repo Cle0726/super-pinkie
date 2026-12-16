@@ -68,9 +68,7 @@
   }
 
   function cardActions(card, now) {
-    if (card.kind === 'manage') {
-      return proposalState(card, now) === 'pending' ? [['run', '确认' + (card.actionName || '')], ['dismiss', '不用了']] : [];
-    }
+    if (card.kind === 'manage') return proposalState(card, now) === 'pending' ? [['run', '确认' + (card.actionName || '')], ['dismiss', '不用了']] : [];
     if (card.kind === 'metre-role-draft') return card.state === 'pending' ? [['adopt', '采用'], ['reject', '不要']] : [];
     if (card.kind !== 'proposal' || proposalState(card, now) !== 'pending') return [];
     return card.initiation === 'offer' ? [['start', '开新会话'], ['here', '就在这里做']]
@@ -169,9 +167,7 @@
     return nearest;
   }
 
-  // Align to the assistant text, without extending beyond the composer.
-  // On a fresh page the conversation can still be hidden, so the composer is
-  // also a useful fallback until the first assistant message is painted.
+  // Keep cards inside the composer until assistant text is available.
   function cardMeasure(composer, message) {
     if (!composer || composer.width <= 0) return null;
     const left = message?.width > 0 ? Math.max(composer.left, message.left) : composer.left;
@@ -239,16 +235,17 @@
       }
       more.onclick = event => sidebar.sessionMenu(event.currentTarget, key, currentTitle(key), false, {isChild:Boolean(data?.parentKey)});
     }
-    const canFork = !data?.parentKey && !/:subagent:/i.test(key);
+    // 非 Metre：每组只在回答下方操作栏挂一个键（对应组内最后一条可分叉气泡），悬停不压正文；Metre 的页脚排法（laolao-metre-skin.css）靠键留在气泡里。
+    const canFork = !data?.parentKey && !/:subagent:/i.test(key), metre = document.documentElement.getAttribute('data-laolao-mode') === 'metre', last = new Map();
+    const forkFrom = bubble => () => sidebar?.openChildSessionDialog(key, currentTitle(key), {fromMessage:true, forkAt:forkEntryId(bubble.dataset.messageId, pane.state?.chatMessages)});
     for (const bubble of pane.querySelectorAll('.chat-group.assistant .chat-bubble[data-message-id]')) {
-      let button = bubble.querySelector('.pinkie-fork-action');
-      if (!canFork || bubble.classList.contains('streaming') || bubble.classList.contains('chat-bubble--tool-shell')) { button?.remove(); continue; }
-      if (!button) {
-        button = cardButton('从这里分出去', null, 'pinkie-fork-action'); bubble.append(button);
-      }
-      button.onclick = () => sidebar?.openChildSessionDialog(key, currentTitle(key),
-        {fromMessage:true, forkAt:forkEntryId(bubble.dataset.messageId, pane.state?.chatMessages)});
+      const ok = canFork && !bubble.classList.contains('streaming') && !bubble.classList.contains('chat-bubble--tool-shell'), footer = !metre && bubble.closest('.chat-group')?.querySelector('.chat-group-footer'), button = bubble.querySelector(':scope > .pinkie-fork-action');
+      if (!ok || footer) { button?.remove(); if (ok) last.set(footer, bubble); } else (button || bubble.appendChild(cardButton('从这里分出去', null, 'pinkie-fork-action'))).onclick = forkFrom(bubble);
     }
+    for (const button of pane.querySelectorAll('.chat-group-footer .pinkie-fork-action')) if (!last.has(button.closest('.chat-group-footer'))) button.remove();
+    for (const [footer, bubble] of last) { const slot = footer.querySelector('.chat-group-footer-actions') || footer.appendChild(el('div', 'chat-group-footer-actions'));
+      Object.assign(slot.querySelector('.pinkie-fork-action') || slot.appendChild(cardButton('从这里分出去', null, 'pinkie-fork-action')), {onclick: forkFrom(bubble)}).dataset.messageId = bubble.dataset.messageId; }
+    pane.dispatchEvent(new CustomEvent('pk-chat-turns', {bubbles: true, detail: {key}}));
   }
 
   function renderManageCard(card, key) {
@@ -431,9 +428,7 @@
     const composer = pane.querySelector('.agent-chat__composer-shell');
     if (!pending.length || !composer) decisionBar?.remove();
     else {
-      if (!decisionBar) decisionBar = cardButton('', () => {
-        panels.get(pending[0].id)?.scrollIntoView({block:'center',behavior:'auto'});
-      }, 'pinkie-session-decisions');
+      decisionBar ??= cardButton('', null, 'pinkie-session-decisions');
       decisionBar.onclick = () => panels.get(pending[0].id)?.scrollIntoView({block:'center',behavior:'auto'});
       const label = `有 ${pending.length} 件事等你决定 ↓`;
       if (decisionBar.textContent !== label) { decisionBar.textContent = label; decisionBar.setAttribute('aria-label', label); }
@@ -511,17 +506,21 @@
 
   window.PinkieSessionCards = {cardActions, manageSummary, proposalState, chooseAnchor, forkEntryId, cardMeasure};
   if (typeof MutationObserver !== 'function') return;
-  window.Pinkie?.domWatch?.createObserver(reconcile)?.watch(document.documentElement, {childList: true});
-  window.addEventListener('popstate', reconcile);
-  window.addEventListener('resize', reconcile);
-  window.addEventListener('pinkie:session-selected', reconcile);
-  window.addEventListener('pinkie:sidebar-gateway-ready', refreshSoon);
-  window.addEventListener('pinkie:gateway-event', ({detail}) => {
-    const eventKey = detail?.payload?.sessionKey;
-    const relevant = eventKey === selected || (data?.cards || []).some(card => card.childKey === eventKey);
-    if (relevant && (detail?.event === 'sessions.changed'
-        || detail?.event === 'agent' && detail.payload?.stream === 'lifecycle'
-        || detail?.event === 'chat' && ['final', 'error', 'aborted'].includes(detail.payload?.state))) refreshSoon();
-  });
-  reconcile();
+  // Wait for deferred modules before choosing the single renderer.
+  function start() {
+    if (typeof window.__pinkieStartSessionCards === 'function' && window.__pinkieStartSessionCards() === true) return;
+    window.Pinkie?.domWatch?.createObserver(reconcile)?.watch(document.documentElement, {childList: true});
+    for (const name of ['popstate', 'resize', 'pinkie:session-selected', 'laolao:modechange']) window.addEventListener(name, reconcile);
+    window.addEventListener('pinkie:sidebar-gateway-ready', refreshSoon);
+    window.addEventListener('pinkie:gateway-event', ({detail}) => {
+      const eventKey = detail?.payload?.sessionKey;
+      const relevant = eventKey === selected || (data?.cards || []).some(card => card.childKey === eventKey);
+      if (relevant && (detail?.event === 'sessions.changed'
+          || detail?.event === 'agent' && detail.payload?.stream === 'lifecycle'
+          || detail?.event === 'chat' && ['final', 'error', 'aborted'].includes(detail.payload?.state))) refreshSoon();
+    });
+    reconcile();
+  }
+  if (document.readyState === 'complete' || window.__pinkieStartSessionCards) start();
+  else document.addEventListener('DOMContentLoaded', start, {once: true});
 })();

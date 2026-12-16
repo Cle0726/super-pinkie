@@ -1,11 +1,5 @@
-/* laolao-process-card：给“碧琪的工作过程”卡片补上实时思考和状态表情。
-   卡片本身由时间线补丁（patch/apply-chat-timeline.mjs）作为原生分组渲染，
-   这里只往它预留的两个静态位置里填内容，不碰 Lit 管理的节点：
-   - [data-pinkie-thinking]：碧琪的思考。实时来自网关 thinking 事件；网关的历史
-     接口不返回思考内容，所以按卡片记在本机，刷新后照样能展开。
-   - [data-pinkie-status]：只在进行中的一轮显示，六张碧琪表情跟着进度换：
-     思考 / 干活 / 写回复 / 完成 / 出错或停止 / 等你确认。
-   事件来自 laolao-sidebar 广播的 pinkie:gateway-event。 */
+/* laolao-process-card：给“碧琪的工作过程”卡片补上实时思考（[data-pinkie-thinking]）和状态表情（[data-pinkie-status]），
+   不碰 Lit 管理的节点；事件来自 laolao-sidebar 广播的 pinkie:gateway-event。 */
 (() => {
   "use strict";
   if (window.__laolaoProcessCard) return;
@@ -36,17 +30,13 @@
     if (routed) return routed;
     return document.querySelector(".sidebar-recent-session--active[data-session-key]")?.dataset.sessionKey || "";
   };
-  // Every mode uses the same per-burst presentation. Do not gate this on a
-  // mode name: a new agent id must not silently collapse all thoughts into one.
+  // Every mode uses the same per-burst presentation; never gate on mode name.
   const segmentedAllowed = () => true;
   const publishRunState = (key, active) => {
     if (!key) return;
-    const runs = window.__pinkieActiveChatRuns instanceof Map
-      ? window.__pinkieActiveChatRuns
-      : (window.__pinkieActiveChatRuns = new Map());
+    const runs = window.__pinkieActiveChatRuns instanceof Map ? window.__pinkieActiveChatRuns : (window.__pinkieActiveChatRuns = new Map());
     if (runs.get(key) === active) return;
-    runs.set(key, active);
-    rerender();
+    runs.set(key, active); rerender();
   };
   const duration = (ms) => {
     const seconds = Math.max(1, Math.round(ms / 1000));
@@ -61,18 +51,10 @@
   const keep = window.__pinkieProcessKeep instanceof Set ? window.__pinkieProcessKeep : new Set();
   window.__pinkieProcessKeep = keep;
   for (const key of Object.keys(store)) keep.add(key);
-  const processCards = new Map();
-  const processCardKeys = new WeakMap();
-  const dirtyCards = new Set();
-  const openedThoughts = new Set(); // Manual expansion is page-local; history starts folded.
-  // v8: show each received thought before folding, including a block delivered
-  // in the same batch as tool.start. Keep this transient state out of storage.
+  const processCards = new Map(), processCardKeys = new WeakMap(), dirtyCards = new Set(), openedThoughts = new Set();
   const TYPE_CPS = 120, TYPE_MIN = 500, TYPE_MAX = 2500, TYPE_HOLD = 1800;
-  // Long thoughts need a longer reading window. The card still folds by itself,
-  // but never before the complete burst has been drawn and held briefly.
   const holdFor = (ep) => TYPE_HOLD + Math.min(1800, Math.max(0, ep.text.length - 300) / 3);
-  const typing = new Map();
-  let typingFrame = false;
+  const typing = new Map(); let typingFrame = false;
   const typedLength = (t, now) => t.from + (t.to - t.from) * Math.min(1, Math.max(0, (now - t.start) / (t.dur || 1)));
   function typeOut(key, before, length) {
     const now = performance.now(), current = typing.get(key);
@@ -93,10 +75,43 @@
   const rerender = () => { try { document.querySelector("openclaw-chat-pane")?.requestUpdate?.(); } catch {} };
 
   // ---------- the live run ----------
-  // boundaryAt: when the model last started a new call (turn start, a tool
-  // result). Some providers deliver a whole thought in one chunk just before
-  // acting, so the wait since that boundary is the real thinking time.
-  const run = {session: "", key: "", state: "", startedAt: 0, thinkingSince: 0, boundaryAt: 0, boundaryToolId: "", buffer: "", doneKey: "", doneAt: 0, oops: new Map(), confetti: "", migrate: null};
+  // boundaryAt: turn start or last tool result, so single-chunk thoughts keep real wait time.
+  const run = {session: "", key: "", state: "", startedAt: 0, thinkingSince: 0, boundaryAt: 0, boundaryToolId: "", buffer: "", doneKey: "", doneAt: 0, doneMs: 0, oops: new Map(), confetti: "", migrate: null};
+  const INTERNAL_USER = /^(?:A background task completed|<<<BEGIN_OPENCLAW_INTERNAL|\[pinkie-|\u2063|\[chat\.history omitted|\[System\])/;
+  const msgText = (m) => typeof m?.content === "string" ? m.content : Array.isArray(m?.content) ? m.content.map(p => p?.text || "").join("") : "";
+  // Live final WS messages lack __openclaw.recordTimestampMs (only chat.history sets it), so stamp it on the trailing assistant message.
+  function stampTurnDuration() {
+    const doneAt = run.doneAt;
+    if (!doneAt || Date.now() - doneAt > 15000) return false;
+    const key = sessionKey();
+    if (run.session && key && run.session !== key) return false;
+    const msgs = document.querySelector("openclaw-chat-pane")?.state?.chatMessages;
+    if (!Array.isArray(msgs) || !msgs.length) return false;
+    let userIdx = -1;
+    for (let i = msgs.length - 1; i >= 0; i -= 1) {
+      if (String(msgs[i]?.role || "").toLowerCase() === "user" && !INTERNAL_USER.test(msgText(msgs[i]).trim())) { userIdx = i; break; }
+    }
+    const lastAsst = msgs.slice(userIdx + 1).reverse().find(m => String(m?.role || "").toLowerCase() === "assistant");
+    if (!lastAsst || Number(lastAsst.__openclaw?.recordTimestampMs) > 0) return false;
+    const userTs = userIdx >= 0 ? Number(msgs[userIdx]?.timestamp) || 0 : 0;
+    const minMs = Math.max(run.doneMs || 0, store[run.doneKey]?.ms || 0, store[run.key]?.ms || 0);
+    if (!(minMs > 0) && !(userTs > 0 && doneAt > userTs)) return false;
+    const stampAt = userTs > 0
+      ? (doneAt > userTs && doneAt - userTs <= minMs + 10000 ? Math.max(doneAt, userTs + minMs) : userTs + minMs)
+      : Math.max(doneAt, (Number(lastAsst.timestamp) || 0) + minMs);
+    if (!(stampAt > (Number(lastAsst.timestamp) || 0))) return false;
+    try { lastAsst.__openclaw = {...(lastAsst.__openclaw || {}), recordTimestampMs: stampAt}; return true; } catch { return false; }
+  }
+  function syncSummaryDuration(card) {
+    if (card.querySelector('details.pinkie-process[data-live="1"]')) return;
+    const meta = card.querySelector(".pinkie-process__meta")?.textContent?.replace(/\s+/g, " ").trim() || "";
+    if (!meta || !/用时/.test(meta) || /中断|失败|出错/.test(meta)) return;
+    const lab = card.querySelector('.cle-status[data-kind="done"]');
+    const em = lab?.querySelector("em");
+    if (!em || em.textContent === meta) return;
+    em.textContent = meta; if (em.parentElement) em.parentElement.hidden = false;
+    const right = lab.querySelector("i"); if (right && right.textContent) right.textContent = "";
+  }
   const liveCardKey = () => {
     const known = processCards.get(run.key);
     if (known?.isConnected && known.dataset.pinkieProcess === run.key
@@ -110,12 +125,8 @@
   const resolveKey = () => {
     const key = liveCardKey();
     if (key && key !== run.key) {
-      // The optimistic user row can be replaced by its durable history row
-      // while this very run is still streaming. Carry the current thought and
-      // its transient animation/open state to the new live card immediately.
+      // Carry current thought and transient state across optimistic → durable swap of the same run.
       const oldKey = run.key, previous = oldKey && store[oldKey];
-      // Plan B: a follow-up message opens a card for a different gateway run.
-      // Only the optimistic → durable swap of the same run may carry thoughts.
       const oldRun = processCards.get(oldKey)?.dataset.pinkieRun || "";
       const newRun = processCards.get(key)?.dataset.pinkieRun || "";
       const sameRun = !oldRun || !newRun || oldRun === newRun;
@@ -135,11 +146,7 @@
     }
     return run.key;
   };
-  // v12: each thinking burst is its own episode, anchored before the step that
-  // followed it. A single box at the top of the card made later thoughts
-  // appear above everything and pushed the whole card around while typing.
-  // `anchor` = how many work rows existed when the burst started; the box sits
-  // in front of row #anchor, or at the bottom of the card until that row exists.
+  // v12: each thinking burst is its own episode anchored before row #anchor (or tail until that row exists).
   const epKey = (key, index) => `${key}#${index}`;
   const episodesOf = (record) => !segmentedAllowed() && record?.text
     ? [{text: record.text, ms: record.ms || 0, anchor: 0, legacy: true}]
@@ -231,7 +238,7 @@
         if (data.phase === "start") {
           if (run.state !== "asking" || run.session !== key) {
             stopThinking();
-            Object.assign(run, {session: key, key: "", startedAt: Date.now(), boundaryAt: Date.now(), boundaryToolId: "", thinkingSince: 0, buffer: "", confetti: "", migrate: null});
+            Object.assign(run, {session: key, key: "", startedAt: Date.now(), boundaryAt: Date.now(), boundaryToolId: "", thinkingSince: 0, buffer: "", doneAt: 0, doneMs: 0, confetti: "", migrate: null});
             run.oops.clear();
           }
           publishRunState(key, true);
@@ -269,25 +276,32 @@
     if (/^(?:exec|plugin)\.approval\.requested$/.test(String(name))) { if (own) setState("asking"); return; }
     if (/^(?:exec|plugin)\.approval\.resolved$/.test(String(name))) { if (own && run.state === "asking") setState("working"); return; }
     if (name === "chat" && own && ["aborted", "error"].includes(payload.state)) finish("oops");
+    else if (name === "chat" && own && payload.state === "final" && (run.startedAt || (run.doneAt && Date.now() - run.doneAt <= 15000))) {
+      const now = Date.now(), liveMs = Math.max(run.startedAt ? Math.max(0, now - run.startedAt) : run.doneMs || 0, (store[run.key || run.doneKey]?.ms || 0) + (run.thinkingSince ? Math.max(0, now - run.thinkingSince) : 0));
+      run.doneAt = now; if (liveMs > run.doneMs) run.doneMs = liveMs;
+      const sync = () => { if (stampTurnDuration()) rerender(); schedule(); };
+      Promise.resolve().then(sync); setTimeout(sync, 0); setTimeout(sync, 80);
+    }
   });
 
   function finish(state) {
     if (!run.startedAt && state === "done") return;
     resolveKey();
     stopThinking();
+    // A typewriter that finished while the model kept streaming is only holding; settle it now or the label stays 正在思考.
+    if (run.key) for (const [id, t] of typing) if (id.startsWith(run.key + "#") && typedLength(t, performance.now()) >= t.to) typing.delete(id);
     if (run.key) run.migrate = {from: run.key, session: sessionKey(), until: Date.now() + 20000};
     if (state === "oops" && run.key) run.oops.set(run.key, Date.now());
     publishRunState(run.session, false);
-    run.state = state;
-    run.doneKey = run.key;
-    run.doneAt = Date.now();
-    run.startedAt = 0;
+    const doneAt = Date.now();
+    run.doneMs = Math.max(run.doneMs || 0, run.startedAt ? Math.max(0, doneAt - run.startedAt) : 0, store[run.key]?.ms || 0);
+    run.state = state; run.doneKey = run.key; run.doneAt = doneAt; run.startedAt = 0;
+    const stamped = stampTurnDuration();
     schedule();
-    if (run.key && store[run.key]) rerender();
+    if (stamped || (run.key && store[run.key])) rerender();
   }
 
-  // Lit owns the slots themselves; this script only owns the boxes inside
-  // those slots. A row or tail slot can be destroyed/reused by Lit safely.
+  // Lit owns the slots; this script only owns the boxes inside them.
   function hydrate(slot) {
     const key = slot.dataset.pinkieThinking || "";
     let record = store[key];
@@ -536,36 +550,20 @@
   }
 
   let scrollHoldSeq = 0;
+  // Keep the scroll position anchored when an injected card resizes while not at bottom.
   function preserveSlot(slot, change) {
-    const pane = slot.closest?.('openclaw-chat-pane');
-    const viewport = window.__pinkieChatViewport;
-    const snapshot = viewport?.capture?.(pane);
-    // The slot can be a detached Lit child while its box is still visible.
-    // Resolve the thread from the slot first, then the pane, then the page.
-    const thread = slot.closest?.('.chat-thread')
-      || pane?.querySelector?.('.chat-thread')
-      || document.querySelector('.chat-thread');
-    if (!thread || !thread.dataset) {
+    const pane = slot.closest?.('openclaw-chat-pane'), viewport = window.__pinkieChatViewport, snapshot = viewport?.capture?.(pane);
+    const thread = slot.closest?.('.chat-thread') || pane?.querySelector?.('.chat-thread') || document.querySelector('.chat-thread');
+    if (!thread || !thread.dataset || thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 2) {
       return viewport?.preserve && !snapshot?.native ? viewport.preserve(pane, change) : change();
     }
-    const atBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight <= 2;
-    if (atBottom) {
-      return viewport?.preserve && !snapshot?.native ? viewport.preserve(pane, change) : change();
-    }
-    // Native chat owns its virtualizer, but it does not know that this
-    // injected process card is about to grow or shrink. When the reader is
-    // not pinned at the bottom, mark the thread for one resize so the native
-    // auto-follow ignores the height change, then put the scrollTop back.
-    const top = thread.scrollTop;
-    const token = String(++scrollHoldSeq);
+    const top = thread.scrollTop, token = String(++scrollHoldSeq);
     thread.dataset.pinkieHold = token;
     const result = viewport?.preserve && !snapshot?.native ? viewport.preserve(pane, change) : change();
     thread.scrollTop = top;
     requestAnimationFrame(() => {
       if (thread.isConnected) thread.scrollTop = top;
-      setTimeout(() => {
-        if (thread.dataset.pinkieHold === token) delete thread.dataset.pinkieHold;
-      }, 800);
+      setTimeout(() => { if (thread.dataset.pinkieHold === token) delete thread.dataset.pinkieHold; }, 800);
     });
     return result;
   }
@@ -630,6 +628,7 @@
       frame = 0;
       typingFrame = false;
       if (run.startedAt) resolveKey();
+      if (!run.startedAt && run.doneAt && stampTurnDuration()) rerender();
       migrateThinking();
       const changed = [...dirtyCards];
       dirtyCards.clear();
@@ -637,6 +636,7 @@
         if (!card.isConnected) continue;
         card.querySelectorAll('[data-pinkie-thinking]').forEach(renderThinking);
         card.querySelectorAll('[data-pinkie-status]').forEach(renderStatus);
+        syncSummaryDuration(card);
       }
       // Only the card whose thought is typing is dirtied for the next frame.
       if (typingFrame) schedule();
@@ -705,6 +705,6 @@
 
   // Restored kept cards need one projection pass after this script loads.
   setTimeout(rerender, 0);
-  window.addEventListener("pinkie:session-selected", () => { typing.clear(); Object.assign(run, {key: "", startedAt: 0, thinkingSince: 0, buffer: "", state: "", migrate: null}); schedule(); });
+  window.addEventListener("pinkie:session-selected", () => { typing.clear(); Object.assign(run, {key: "", startedAt: 0, thinkingSince: 0, doneAt: 0, doneMs: 0, buffer: "", state: "", migrate: null}); schedule(); });
   window.__laolaoProcessCard = {store, keep, run, schedule};
 })();

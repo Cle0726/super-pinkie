@@ -836,7 +836,7 @@
       openSettings(btn);
     });
     const anchor = rail.querySelector('#laolao-browser-workspace-entry, #pinkie-party-entry');
-    rail.insertBefore(btn, anchor || null);
+    if (window.Pinkie?.domWatch?.placeInRail) window.Pinkie.domWatch.placeInRail(rail, btn); else rail.insertBefore(btn, anchor || null);
   };
   // Metre 里没有激光笔，不轮询（批 6）。
   if (window.__pinkieQuiet) { window.__pinkieQuiet.interval('laser-rail', mountRail, 1500); window.__pinkieQuiet.interval('laser', mount, 1500); }

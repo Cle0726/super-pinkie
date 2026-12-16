@@ -94,13 +94,24 @@ export class EngineDispatch {
 
   async listen() {
     if (this.server) return this.port;
-    if (!this.isEnabled()) throw new Error('外部引擎没有打开');
-    const server = http.createServer((req, res) => this.handle(req, res));
-    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
-    server.unref?.();
-    this.server = server;
-    this.port = server.address().port;
-    return this.port;
+    // 并发调用（比如两段对话同时第一次发话）都等同一次绑定，不然各自起一个 HTTP 服务：
+    // 后起的那个覆盖 this.server，先起的那个没人再持有引用、永远关不掉。
+    if (this._listening) return this._listening;
+    const attempt = (async () => {
+      if (!this.isEnabled()) throw new Error('外部引擎没有打开');
+      const server = http.createServer((req, res) => this.handle(req, res));
+      await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+      server.unref?.();
+      this.server = server;
+      this.port = server.address().port;
+      return this.port;
+    })();
+    this._listening = attempt;
+    try {
+      return await attempt;
+    } finally {
+      if (this._listening === attempt) this._listening = null;
+    }
   }
   close() {
     try { this.server?.close(); } catch {}
@@ -125,8 +136,8 @@ export class EngineDispatch {
       const auth = /^Bearer (\S+)$/.exec(String(req.headers.authorization || ''))?.[1] || '';
       try { send(200, {ok: true, ...await this.call(auth, body)}); }
       // Metre 的报错让它「先用 pinkie_models」：外部引擎调不到这个工具，换成这里对应的写法。
-      catch (error) { send(error.status || 200, {ok: false, error: clip(String(error.message).replace(/pinkie_models/g, '{"action":"models"}'), 500)}); }
-    }, () => { try { res.destroy(); } catch {} });
+      catch (error) { send(error?.status || 200, {ok: false, error: clip(String(error?.message ?? error ?? '派活失败').replace(/pinkie_models/g, '{"action":"models"}'), 500)}); }
+    }).catch(() => { try { res.destroy(); } catch {} });
   }
 
   // 鉴权之后的全部动作都转调 Metre 自己用的那几处（同一条路，同一套规矩）。

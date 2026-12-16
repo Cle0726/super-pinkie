@@ -1230,28 +1230,18 @@ test('history recovery is session-scoped and never trims already loaded pages',(
   assert.doesNotMatch(resume,/pagination did not advance/);
 });
 
-test('desktop installers apply the bounded native chat timeline patch',()=>{
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-resume.js'], 'assets': []});
-  for(const file of ['installer/macos/apply-theme.sh','installer/windows/apply-theme.ps1']) assert.match(read(file),/bundle\.py["']?\)?\s+install/);
-  assert.match(read('ui/runtime/chat-page-DrPkxqJK.js'), /pinkie-chat-timeline:v31/);
-  const patch=read('patch/apply-chat-timeline.mjs');
-  assert.match(patch,/HISTORY_RENDER_LIMIT = Infinity/);
-  assert.match(patch,/MAX_TIMELINE_ROWS = 80/);
-  assert.match(patch,/pinkie-chat-timeline:v5/);
-});
-
 test('desktop installers update an existing root-relative resume URL',()=>{
   const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-resume.js'], 'assets': []});
 
 });
 
-test('native entry cache revision covers both URL forms and retains independent flags',()=>{
+test('native entry keeps the one address its chunks import, for both URL forms',()=>{
   const source=read('tools/ui-parity/bundle.py');
   assert.match(source,/CHAT_IMPORT/);
   assert.match(source,/parse_qsl/);
-  // Executable coverage for both URL forms, independent flags and repeated
-  // installation is in tests/ui_parity_test.py.
-  assert.match(read('tests/ui_parity_test.py'),/test_native_cache_revision_preserves_independent_flags/);
+  assert.match(source,/def check_single_entry/); // cle-core#512: bare entry URL; coverage in ui_parity_test.py
+  const parity=read('tests/ui_parity_test.py');
+  for (const re of [/keeps_the_bare_address_its_chunks_import/,/rejects_an_entry_loaded_under_two_addresses/]) assert.match(parity,re);
 });
 
 test('patched hashed UI chunks replace stale service-worker cache exactly once',()=>{
