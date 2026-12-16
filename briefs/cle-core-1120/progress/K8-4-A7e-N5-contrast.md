@@ -2,7 +2,7 @@
 
 ## 接力卡（最后更新：2026-12-16 08:46 UTC，海风 / Astra-Score @ 隔离 Linux 云端）
 
-- 状态：本子项自查证据已收录；文档新头待同头检查和 Windows 复核。仍为草稿，不标可合。
+- 状态：自查通过（前头 `4e0924c6` 托管 CI / WebKit / Code health 7/7 全绿，Windows C2/C3 与 Mac 独审均通过；现由 Windows 总协调同步最新 `main@995c5e5e` 并转正式复验合入）。
 - 分支和 PR：`dot-cl2-5422/k8-board-summary-actual-contrast`，[产品 #999](https://github.com/Cle0726/super-pinkie/pull/999)；[原认领 A7e](https://github.com/Cle0726/super-pinkie/issues/805#issuecomment-7692473840)；[补卡要求](https://github.com/Cle0726/super-pinkie/pull/999#issuecomment-7764483012)。
 - 已完成：日夜四个统计标签、五个着色文字值；加载或无数据时等待入场结束再取样，仍用原 15 秒预算与既有对比阈值。已有数据断线的 0.55 对照保留。只改既有合成测试，不改产品动画、样式、阈值、既有失败表或快照基线。
 - 正在做：将已完成的自查与独立回执按下列范围入卡。被测提交为 `3a917c3dd1d2534ce358c9e428230118122ee72c`，树 `b03940f31442eb4a7d4c551b0ba8d0cc5c9df421`，与 Windows 本地实测头 `2441ee73a1c55eed6bbe9044074495eac7cf0757` 同树。本次补卡是文档增量，不把上述 CI 移签到文档新头。
