@@ -75,3 +75,37 @@ test('B11·S5：高亮会话行时间日夜 ≥ 4.5；注回 main 的写法就�
     assert.ok(g.calc >= DAY_GAP && g.px >= DAY_GAP, `反例没生效：日间 ${width} 改后只比注回 main 高 计算 ${g.calc.toFixed(2)} / 像素 ${g.px.toFixed(2)}（要 ≥ ${DAY_GAP}）`);
   }
 });
+
+// 仅离线布局，既不打开实际场景，也不操作会话。右下边缘齐平可用，只露出一行的局部不可用。
+test('B11·S5 合成：高亮行时间仅采整块可见的标签', async (t) => {
+  const browser = await launchRealBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({offline: true, viewport: {width: 820, height: 800}});
+  await page.setContent(`<!doctype html><style>
+    body { margin: 0; height: 1200px; }
+    .pinkie-session-time { position: absolute; left: 20px; width: 100px; height: 30px; }
+  </style>
+  <aside class="sidebar"><div id="laolao-session-manager"><div class="sidebar-recent-session--active">
+    <span class="pinkie-session-time" style="top:0;left:0">09:01</span>
+    <span class="pinkie-session-time" style="top:770px;left:720px">09:02</span>
+    <span class="pinkie-session-time" style="top:790px">09:03</span>
+    <span class="pinkie-session-time" style="top:940px">09:04</span>
+    <span class="pinkie-session-time" style="top:-1px">09:05</span>
+    <span class="pinkie-session-time" style="top:80px;height:0;overflow:hidden">09:06</span>
+    <span class="pinkie-session-time" style="top:120px;visibility:hidden">09:07</span>
+    <span class="pinkie-session-time" style="top:160px;opacity:0">09:08</span>
+    <div style="opacity:0"><div style="background:white">
+      <span class="pinkie-session-time" style="top:200px">09:09</span>
+    </div></div>
+    <span class="pinkie-session-time" style="top:240px;left:721px">09:10</span>
+    <span class="pinkie-session-time" style="top:280px;opacity:.56">09:11</span>
+    <span class="pinkie-session-time" style="top:320px">   </span>
+    <div style="visibility:hidden">
+      <span class="pinkie-session-time" style="top:360px;visibility:visible">09:12</span>
+    </div>
+  </div></div></aside>`);
+  const read = async () => (await visibleTimes(page, 820)).map((row) => row.text);
+  assert.deepEqual(await read(), ['09:01', '09:02', '09:11', '09:12']);
+  await page.setViewportSize({width: 820, height: 480});
+  assert.deepEqual(await read(), ['09:01', '09:11', '09:12']);
+});
