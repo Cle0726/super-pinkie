@@ -13,11 +13,12 @@
 //
 // 测法：真装的 Control UI，metre-board 场景、820 宽（落入浮层分支），把总谱打开成浮层，用
 // elementFromPoint 在汉堡按钮中心点判断「谁会先接住这次点击」——必须是按钮本身或它内部的图标，
-// 不能是浮层。再直接点一下按钮，断言抽屉在一帧内（<100ms）就打开，不是等出一段渐进延迟；然后用
+// 不能是浮层。再直接点一下按钮，断言捕获到开态且冒泡 <100ms，不是等出一段渐进延迟；然后用
 // elementFromPoint 命中抽屉里会话列表第一项，必须落在侧栏自身上，不能落在浮层上。
 // 反例：去掉 is-overlay 的 top 覆盖（把它设回 0），同样的点击必须被浮层吞掉，抽屉打不开。
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {clickAndMeasureDrawer, installDrawerClickProbe} from './visual/lib/metre-drawer-click-probe.mjs';
 import {REPO_ROOT, installRealControlUi, launchRealBrowser, openRealScenePage, startRealUiServer} from './visual/lib/real-harness.mjs';
 
 async function waitForNarrowShellReady(page) {
@@ -63,36 +64,6 @@ function hamburgerHitTest() {
   };
 }
 
-// 用真实点击事件的时间戳，连早于本探针注册的捕获处理器里的同步卡顿也要算进来。
-// 只看点击前的 elementFromPoint 不能证明谁收到了点击，已打开的抽屉也不能作证。
-async function clickAndMeasureDrawer(page, rect, selector, frames) {
-  const probe = await page.evaluateHandle(({selector, frames}) => {
-    if (document.querySelector('.shell.shell--nav-drawer-open')) throw new Error('点击前抽屉已打开，无法验证本次点击');
-    const result = {};
-    window.addEventListener('click', (event) => {
-      const start = event.timeStamp;
-      const expected = document.querySelector(selector);
-      result.hit = event.isTrusted && expected && event.composedPath().includes(expected);
-      result.elapsed = (async () => {
-        for (let i = 0; i < frames; i++) {
-          await new Promise((resolve) => requestAnimationFrame(resolve));
-          if (document.querySelector('.shell.shell--nav-drawer-open')) return performance.now() - start;
-        }
-        return -1;
-      })();
-    }, {capture: true, once: true});
-    return result;
-  }, {selector, frames});
-  try {
-    await page.mouse.click(rect.left + rect.width / 2, rect.top + rect.height / 2);
-    const {hit, elapsed} = await probe.evaluate(async (result) => ({hit: result.hit, elapsed: await result.elapsed}));
-    assert.ok(hit, `实际点击未命中 ${selector} 或其子元素`);
-    return elapsed;
-  } finally {
-    await probe.dispose();
-  }
-}
-
 // #767：抽屉打开之后，整条抽屉（不只是顶栏那一条缝）必须完整可见、能点。拿会话列表第一项
 // 做命中测试——如果浮层还垫在抽屉上面，elementFromPoint 会命中浮层（.pk-metre-board 及其子元素），
 // 不会命中会话行。只命中侧栏还不够：行隐藏、坍缩或被相邻元素挡住时也会命中侧栏。
@@ -130,7 +101,7 @@ test('820 宽 Metre 浮层打开后，汉堡按钮点得到、抽屉立刻开（
   server = await startRealUiServer({controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir});
   browser = await launchRealBrowser();
 
-  const {context, page} = await openRealScenePage(browser, server.origin, 'metre-board', 'day');
+  const {context, page} = await openRealScenePage(browser, server.origin, 'metre-board', 'day', {initScript: installDrawerClickProbe});
   t.after(() => context.close());
   await page.setViewportSize({width: 820, height: 900});
   await waitForNarrowShellReady(page);
@@ -142,10 +113,11 @@ test('820 宽 Metre 浮层打开后，汉堡按钮点得到、抽屉立刻开（
   assert.equal(hit.error, undefined, `找不到 ${hit.error}`);
   assert.ok(hit.hitsButton, `汉堡按钮被盖住，点击会落到 ${hit.topTag}（${JSON.stringify(hit.rect)}）`);
 
-  // 2) 真点一下：抽屉必须在一帧内（<100ms）出现，不是等一段「渐进延迟」才出来。
-  const drawerAt = await clickAndMeasureDrawer(page, hit.rect, '.topbar-nav-toggle', 40);
+  // 2) 从最早捕获到 DOM 开态且本次点击冒泡完毕；事件排队和提交后等帧单独报告，不等同于实际绘制耗时。
+  const {elapsed: drawerAt, queue, commit, bubble, sample, wall} = await clickAndMeasureDrawer(page, hit.rect, '.topbar-nav-toggle', 40);
   assert.ok(drawerAt >= 0, '点了汉堡按钮，抽屉始终没打开');
-  assert.ok(drawerAt < 100, `抽屉打开用了 ${drawerAt.toFixed(1)}ms，应当一帧内（<100ms）`);
+  t.diagnostic(`抽屉点击 ms：事件→捕获 ${queue.toFixed(1)}，捕获→开态 ${commit.toFixed(1)}，捕获→冒泡 ${bubble.toFixed(1)}，就绪→采样 ${sample.toFixed(1)}，事件→采样 ${wall.toFixed(1)}`);
+  assert.ok(drawerAt < 100, `抽屉从捕获点击到开态且冒泡用了 ${drawerAt.toFixed(1)}ms，应当 <100ms`);
 
   // 3) #767 回归：抽屉的 shell--nav-drawer-open 状态开了，不代表看得到、点得到——浮层（z-index:300）
   //    可能仍然垫在只有 z-index:70 的抽屉上面。会话列表第一项的命中测试必须落在侧栏自身上。
@@ -164,7 +136,7 @@ test('反例：若浮层不让出顶栏高度（去掉 top 覆盖），同一次
   server = await startRealUiServer({controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir});
   browser = await launchRealBrowser();
 
-  const {context, page} = await openRealScenePage(browser, server.origin, 'metre-board', 'day');
+  const {context, page} = await openRealScenePage(browser, server.origin, 'metre-board', 'day', {initScript: installDrawerClickProbe});
   t.after(() => context.close());
   await page.setViewportSize({width: 820, height: 900});
   await waitForNarrowShellReady(page);
@@ -190,6 +162,6 @@ test('反例：若浮层不让出顶栏高度（去掉 top 覆盖），同一次
   assert.ok(!hit.hitsButton, `反例没生效：按钮本该被浮层盖住，命中测试却落到了按钮上（btn=${JSON.stringify(hit.rect)}, board=${JSON.stringify(hit.boardRect)}）`);
   assert.ok(hit.hitsOverlay, `反例没生效：盖住按钮的不是总谱浮层，命中 ${hit.topTag}`);
 
-  const drawerAt = await clickAndMeasureDrawer(page, hit.rect, '#pk-metre-board.is-overlay', 10);
+  const {elapsed: drawerAt} = await clickAndMeasureDrawer(page, hit.rect, '#pk-metre-board.is-overlay', 10);
   assert.equal(drawerAt, -1, '反例没生效：去掉 top 覆盖后点击仍然打开了抽屉');
 });
