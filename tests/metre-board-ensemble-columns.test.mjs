@@ -126,20 +126,25 @@ for (const [width, panel] of [[820, 820], [1440, 605]]) {
       for (const css of ['laolao-metre-skin.css', 'laolao-session-board.css', 'laolao-metre-board.css', 'laolao-metre-session-board.css']) {
         await tab.addStyleTag({content: read(css)});
       }
+      const offlineNotice = '网关断了，下面是断线前的样子';
+      const active = {...row(1, 5), title: '同名会话', doing: '正在整理'};
+      const queued = {...row(2, 45), title: active.title, state: 'queued', doing: '在跑'};
+      const error = {...row(3, 6), title: '错误会话', state: 'error', doing: ''};
+      const recent = [{...row(4, 7), title: '完成会话', state: 'done', doing: ''}];
+      // 恢复是新的合成快照：旧在跑行消失，原排队行与另一个同标题新键一起换序。
+      const replacement = {...row(5, 8), title: active.title, doing: '正在校对'};
+      const snapshots = [
+        ['在线', [active, queued, error], ['正在整理', '排队中', '出错', '完成']],
+        ['断线', [active, queued, error], ['断线前在跑', '断线前在跑', '出错', '完成']],
+        ['恢复', [error, replacement, queued], ['出错', '正在校对', '排队中', '完成']],
+      ];
       for (const night of [false, true]) {
         await tab.evaluate((on) => document.documentElement.toggleAttribute('data-pinkie-night', on), night);
-        for (const [phase, doing] of [['在线', '正在整理'], ['断线', '正在整理'], ['恢复', '正在校对']]) {
+        for (const [phase, rows, expected] of snapshots) {
           const offline = phase === '断线';
           const scope = `${panel}px ${night ? '夜' : '日'} ${phase}`;
-          const rows = [
-            {...row(1, 5), doing},
-            {...row(2, 45), state: 'queued', doing: '在跑'},
-            {...row(3, 6), state: 'error', doing: ''},
-          ];
-          const recent = [{...row(4, 7), state: 'done', doing: ''}];
-          const expected = [offline ? '断线前在跑' : doing, offline ? '断线前在跑' : '排队中', '出错', '完成'];
           const html = ui.listHtml({rows, recent, offline}, 'metre', NOW, 'metre');
-          const rendered = await tab.evaluate((html) => {
+          const rendered = await tab.evaluate(({html, offlineNotice}) => {
             const list = document.querySelector('.pk-sb-metre');
             list.innerHTML = html;
             const visible = (el) => {
@@ -150,17 +155,22 @@ for (const [width, panel] of [[820, 820], [1440, 605]]) {
             };
             return {
               notice: [...list.querySelectorAll('.pk-sb-offline')].map(visible),
+              // 播报若换成 aria-live 而没有原 class 或 role=status，也不能留下断线文案。
+              noticeCount: list.textContent.split(offlineNotice).length - 1,
+              titles: [...list.querySelectorAll('.pk-sb-title')].map(visible),
               labels: [...list.querySelectorAll('.pk-sb-doing')].map(visible),
               secondLine: list.querySelector('.pk-sb-doing').getBoundingClientRect().top >= list.querySelector('.pk-sb-time').getBoundingClientRect().bottom,
             };
-          }, html);
-          const notice = offline ? ['网关断了，下面是断线前的样子'] : [];
+          }, {html, offlineNotice});
+          const notice = offline ? [offlineNotice] : [];
+          const items = [...rows, ...recent];
           assert.deepEqual(rendered.notice, notice, scope + ' 断线提示');
+          assert.equal(rendered.noticeCount, notice.length, scope + ' 断线提示文本无残留');
+          assert.deepEqual(rendered.titles, items.map((item) => item.title), scope + ' 可见行标题');
           assert.deepEqual(rendered.labels, expected, scope + ' 可见状态');
           assert.equal(rendered.secondLine, panel <= 720, scope + ' 命中对应的容器布局');
           assert.deepEqual(await tab.getByRole('status').allInnerTexts(), notice, scope + ' 状态播报区');
-          // 两行可能同为「断线前在跑」，不能只验总数；检查每个状态实际属于哪些行。
-          const items = [...rows, ...recent];
+          // 标题或状态可能重复，要按稳定键检查每个播报实际属于哪些行。
           for (const name of ['正在整理', '正在校对', '排队中', '断线前在跑', '出错', '完成']) {
             const keys = await tab.getByRole('option', {name}).evaluateAll((nodes) => nodes.map((node) => node.dataset.sbKey));
             assert.deepEqual(keys, items.filter((_, i) => expected[i] === name).map((item) => item.key), scope + ' 读屏：' + name);
