@@ -1,5 +1,7 @@
 # K5 候选版发版前准备总表（A8 · `mk23-a8-candidate`，`#805` A8 · 任一）
 
+> **2026-12-13 更新：** [§10 候选身份与证据边界](#10-候选身份与证据边界) 区分已发布的 2.5.54、主线检查和 2.5.55 草稿候选。§1–9 的“当前”只指各节记录时的提交。
+
 > 性质：**只读汇总 + 发版前准备清单**。本文件**不发版、不打 tag、不分发任何包、不推用户更新、不改 `cle-core`**。
 > 唯一新增仓库文件即本文件；未碰任何源码 / 补丁 / `core-manifest.json` / 测试基线。
 > 事实来源：`git`（本工作区，`origin/main` 已 fetch）、`gh api`（PR / CI run / release）、仓内已有证据文档（`briefs/cle-core-1120/**`、`briefs/program-1120/UNIFIED-REVIEW-1.md`）与本机 `reports/` 摘要。**未起浏览器、未跑重测试、未打包。**
@@ -569,3 +571,31 @@ python tools\cle-pkg-win\restore.py --yes
 - 正式配置 `/Users/Admin/.openclaw/openclaw.json`：复核前后 `mtime=1796320436`、`size=173741` 完全一致。
 - 正式应用 `/Applications/超級碧琪.app/Contents/Resources/SuperPinkie/build-info.json`：复核前后 `sha256=f369fbfff525f55d3597c7c616cd2e7731aae99bafaeca25f20d78e0bf8fca46`、`mtime=1795345559`、`size=120` 完全一致；`~/Library/LaunchAgents` 文件数维持 `31` 个零增减。
 - **Mac 侧结论**：`origin/main@6fff58fe`（`cle-core-v2027.1.1`）在 Mac 隔离环境下的覆盖升级、回退与六类数据可读性复核**全部通过**；正式发版与 tag 仍待用户点头。
+
+---
+
+## 10. 候选身份与证据边界
+
+**2026-12-13 15:24 UTC · [#805 A8](https://github.com/Cle0726/super-pinkie/issues/805#issuecomment-7674930131)**。此时 [#939](https://github.com/Cle0726/super-pinkie/pull/939) 仍为草稿，2.5.55 的三包验收没有最终结论。以下只核对仓库文件、GitHub 发布元数据和 Actions 结果；未下载或重算安装包摘要，未在 Windows / Mac 实机补测。
+
+### 10.1 旧版基准：三个不同的文件
+
+[正式版 v2.5.54](https://github.com/Cle0726/super-pinkie/releases/tag/v2.5.54) 对应提交 `ca183547e6ba8b223cf89b6df1b8bc28289e1f8b`。下表来自 [GitHub Release 的资产摘要](https://api.github.com/repos/Cle0726/super-pinkie/releases/tags/v2.5.54)，不是同名 `.sha256` 文本文件的摘要，也不是 Actions 工件外层 ZIP 的摘要。
+
+| 正式版文件 | SHA-256 |
+|---|---|
+| `super-pinkie-macos-2.5.54.zip` | `b207107d882a13bd6d035124ab2e2c7bb5570ef60dbee8cfbd5c38204dff9685` |
+| `super-pinkie-windows-2.5.54-portable.zip` | `89f68cd9eadbf1cd8674e3759df74a42435f74e7645e63906fcd43004ec779c9` |
+| `super-pinkie-windows-2.5.54.exe` | `a3485685a0413a7cc8bde9ab76e2853c8fa9c8bac36ca667b9019d4df2b4ca82` |
+
+### 10.2 主线通过了什么，候选还缺什么
+
+| 对象 | 已核对的证据 | 适用范围 |
+|---|---|---|
+| 主线 [2f64b8a8](https://github.com/Cle0726/super-pinkie/commit/2f64b8a8fe5d1ab6d97a8a6067550728207f7488) · [2.5.54](https://github.com/Cle0726/super-pinkie/blob/2f64b8a8fe5d1ab6d97a8a6067550728207f7488/VERSION) | [CI](https://github.com/Cle0726/super-pinkie/actions/runs/49091570766)、[Code health](https://github.com/Cle0726/super-pinkie/actions/runs/49091570834) 成功 | 主线源码检查，不是旧版发布提交，也不是 2.5.55 原包验收。 |
+| 早一轮 2.5.55 · `bd6878d7` | [48985396080](https://github.com/Cle0726/super-pinkie/actions/runs/48985396080) 成功；[原包回执](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7653730151) 列出 Windows、Mac 两包摘要 | 不覆盖新提交或 Windows 单文件版。随后 `8f3f0363` 的 [49061383742](https://github.com/Cle0726/super-pinkie/actions/runs/49061383742)、`07a6cf06` 的 [49093854290](https://github.com/Cle0726/super-pinkie/actions/runs/49093854290) 均失败，分开记录。 |
+| #939 · [7e42aed7](https://github.com/Cle0726/super-pinkie/commit/7e42aed768f771ebfd05c1895c25d0e4c1fc829e) · [2.5.55](https://github.com/Cle0726/super-pinkie/blob/7e42aed768f771ebfd05c1895c25d0e4c1fc829e/VERSION) | [49126755817](https://github.com/Cle0726/super-pinkie/actions/runs/49126755817) 第 1 次运行中 | Mac ZIP、Windows 便携 ZIP、Windows 单文件 EXE 的最终摘要及同包验收以本轮回执为准，不从旧轮补齐。 |
+
+[主线清单](https://github.com/Cle0726/super-pinkie/blob/2f64b8a8fe5d1ab6d97a8a6067550728207f7488/core-manifest.json) 与 [候选清单](https://github.com/Cle0726/super-pinkie/blob/7e42aed768f771ebfd05c1895c25d0e4c1fc829e/core-manifest.json) 都指定 `cle-core-v2027.1.1.tgz`，SHA-256 为 `d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b`。**这只说明指定的内核归档相同，不代表桌面包相同。** 后续核对按提交、运行编号及尝试次数、平台与包型、原包 SHA-256 对应到[迁移记录](https://github.com/Cle0726/super-pinkie/blob/7e42aed768f771ebfd05c1895c25d0e4c1fc829e/briefs/cle-core-1120/progress/K5-candidate-migration-check.md)。换包后旧记录只作对照；本表不作试用或发布结论。
+
+**2026-12-14 UTC 补记：** 上表的[候选运行 49126755817](https://github.com/Cle0726/super-pinkie/actions/runs/49126755817) 最终失败。Windows 便携版迁移、单文件版迁移和 `windows-smoke` 均未通过，`candidate-evidence` 已跳过。后续的[Windows 单文件 EXE 复验](https://github.com/Cle0726/super-pinkie/actions/runs/49178586775)通过，不代表该轮三包验收通过。

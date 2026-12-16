@@ -354,7 +354,6 @@
     if (!home) {
       home = document.createElement('section');
       home.className = 'laolao-startup-home';
-      home.setAttribute('aria-label', document.documentElement.getAttribute('data-laolao-mode') === 'metre' ? '首页' : '碧琪的首页');
       const welcome = document.createElement('div');
       welcome.className = 'agent-chat__welcome';
       welcome.setAttribute('data-laolao-minimal-welcome', '1');
@@ -364,8 +363,9 @@
       home.append(welcome);
       main.insertBefore(home, main.firstChild);
     }
-    const selected = mode();
-    const text = home.querySelector('h2');
+    const homeLabel = root.getAttribute('data-laolao-mode') === 'metre' ? '首页' : '碧琪的首页';
+    if (home.getAttribute('aria-label') !== homeLabel) home.setAttribute('aria-label', homeLabel);
+    const selected = mode(), text = home.querySelector('h2');
     requestFestival();
     const festival = selected === 'metre' ? null : todayFestival();
     const line = greeting(selected, clock(), random, greetingCache, festival);

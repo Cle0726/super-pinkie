@@ -263,6 +263,9 @@ function compareModeEntry(mode, expMode, actMode, stateDir, diffs, stats) {
   if (expMode.toolSnapshotsSha256 !== actMode.toolSnapshotsSha256) {
     diffs.push(`${mode}: pinkie_session_start / pinkie_mode_ask changed (${expMode.toolSnapshotsSha256} != ${actMode.toolSnapshotsSha256})`);
   }
+  if (expMode.samples.length !== actMode.samples.length) {
+    diffs.push(`${mode}: sample count mismatch (${expMode.samples.length} != ${actMode.samples.length})`);
+  }
   for (let i = 0; i < expMode.samples.length; i++) {
     const expSample = expMode.samples[i];
     const actSample = actMode.samples[i];
