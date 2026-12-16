@@ -1102,6 +1102,14 @@ test('C3 Metre three samples are recorded and verified verbatim', async t => {
   assert.equal(same.ok, true, same.diffs.join('; '));
   assert.equal(same.metreChecked, true);
 
+  // A correct archive hash cannot compensate for a missing prompt sample.
+  const truncated = structuredClone(recorded);
+  truncated.metre.samples.pop();
+  truncated.metreSha256 = crypto.createHash('sha256').update(JSON.stringify(truncated.metre), 'utf8').digest('hex');
+  const incomplete = await verifyBaseline(write('truncated.json', truncated), {requireMetre: true});
+  assert.equal(incomplete.ok, false);
+  assert.ok(incomplete.diffs.includes('metre: sample count mismatch (2 != 3)'), incomplete.diffs.join('; '));
+
   // One changed character in sample #2 must be reported, not hidden by the other samples.
   const edited = JSON.parse(JSON.stringify(recorded));
   edited.metre.samples[1].text = edited.metre.samples[1].text.replace('派发', '派法');
