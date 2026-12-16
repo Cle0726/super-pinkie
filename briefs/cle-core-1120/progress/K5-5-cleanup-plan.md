@@ -1,5 +1,9 @@
 # K5-5 · 清理旧 OpenClaw 路（精确清册 + 风险清单）
 
+> **历史蓝图，请不要重复执行。** 下方接力卡的「未执行」和 §7 的步骤是当时的计划。旧路清理已于 2026-12-04 通过 [#841](https://github.com/Cle0726/super-pinkie/pull/841) 合入主线（[`6fff58fe`](https://github.com/Cle0726/super-pinkie/commit/6fff58fe0f74f8e0ec701303569c2b2b9518af11)）。清理前的源码留档 `archive/openclaw-path` 指向 [`eed11160`](https://github.com/Cle0726/super-pinkie/commit/eed11160dd88765c4e1e7d227e83a885d590a8f2)。合入和留档都不代表候选包已通过验收或正式发布。
+>
+> **§1.3 的例外：** `patch/lib-precompressed.mjs` 虽列在「可删」表中，实际已保留。[资源脚本 `tools/assets/stamp.mjs`](https://github.com/Cle0726/super-pinkie/blob/17fe08c00d49b388a9d144aaf3c8fec5febaac88/tools/assets/stamp.mjs#L15) 仍直接导入它。
+
 > 本文件是 **纯文档蓝图**，由 mk15-blueprint 依据 `git ls-files` / `grep` 实测于 2026-12-01（基线 `origin/main@4cb4fc1a`）写成，未改动任何源码。
 > 执行时机：K5-3（默认内核切到 `cle`）发版且用户点头之后，**一次性**执行，无回退期（用户 2026-11-30 决定）。
 > 依据：`briefs/cle-core-1120/PLAN.md` K5-5（第 143–144 行）、`PROGRESS.md`、`K3.md` 最终事实（34 migrated / 0 pending / 2 not-in-core）。
