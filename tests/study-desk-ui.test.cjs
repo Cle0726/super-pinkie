@@ -529,6 +529,38 @@ test('v2 A3: summary generation failure still bridges to chat; mock courses neve
     assert.equal(await page.locator('.lesson-bar').count(), 0); assert.equal(await page.locator('.shell .chat-thread').evaluate(n => n.style.paddingTop), '');
   });
 });
+// 课程条会在聊天变化 250ms 后刷新。稳定期和采样期共用同一个聊天计数，
+// 避免把稳定期末尾的变化当成采样起点，漏掉尚未执行的延迟刷新。
+async function assertNoLessonPolling(currentCalls, chatMoves, wait) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    for (let i = 0; i < 10; i++) {
+      const moves = await chatMoves();
+      const before = currentCalls();
+      await wait(700);
+      if (await chatMoves() !== moves || currentCalls() !== before) continue;
+      await wait(4200);
+      if (await chatMoves() !== moves) break;
+      assert.equal(currentCalls(), before, '聊天区没动的 4.2s 里 lesson.current 还被调了，是定时轮询');
+      return;
+    }
+  }
+  assert.fail('聊天或课程请求持续变动，未取得完整的静默窗口');
+}
+
+test('lesson quiet window excludes a late chat refresh but still detects a 4s poll', async () => {
+  let elapsed = 0;
+  const wait = ms => { elapsed += ms; };
+  // 680ms 出现新消息，930ms 才发出刷新请求。
+  await assertNoLessonPolling(() => Number(elapsed >= 930), () => Number(elapsed >= 680), wait);
+  assert.equal(elapsed, 3 * 700 + 4200);
+
+  elapsed = 0;
+  await assert.rejects(
+    assertNoLessonPolling(() => Math.floor(elapsed / 4000), () => 0, wait),
+    /定时轮询/,
+  );
+});
+
 test('v2 A4: board learning progress, adopted learn entries and reduced motion remain session scoped', async () => {
   await v2Run({}, async (page, f) => {
     await page.getByRole('button', {name: '看板', exact: true}).click({modifiers: ['Alt']}); await page.locator('.b-learning-row').first().waitFor();
@@ -548,14 +580,7 @@ test('v2 A4: board learning progress, adopted learn entries and reduced motion r
     await page.evaluate(() => { const col = window.__pinkieDeskChat?.messageColumn?.() || document.querySelector('openclaw-chat-pane[active] .chat-thread, openclaw-chat-pane .chat-thread, .agent-chat__messages, .chat-thread, .chat-messages'); window.__b59ChatMoves = 0;
       if (col) new MutationObserver(rs => { if (rs.some(r => r.type === 'characterData' || [...r.addedNodes].some(n => !n.closest?.('.lesson-bar') && !(n.parentElement?.closest('.lesson-bar'))))) window.__b59ChatMoves++; }).observe(col, {childList: true, characterData: true, subtree: true}); });
     const chatMoves = () => page.evaluate(() => window.__b59ChatMoves);
-    let quiet = false;
-    for (let attempt = 0; attempt < 5 && !quiet; attempt++) {
-      let before = -1; for (let i = 0; i < 10 && before !== currentCalls(); i++) { before = currentCalls(); await page.waitForTimeout(700); }
-      const moves = await chatMoves(); await page.waitForTimeout(4200);
-      if (await chatMoves() !== moves) continue;
-      quiet = true; assert.equal(currentCalls(), before, '聊天区没动的 4.2s 里 lesson.current 还被调了，是定时轮询');
-    }
-    assert.ok(quiet, '聊天区 5 个窗口都在变动，没法判断有没有定时轮询');
+    await assertNoLessonPolling(currentCalls, chatMoves, ms => page.waitForTimeout(ms));
   });
 });
 test('v2 A3: independent conversation controls fit their paper and the notebook entry locates the lesson', needsControlUI, async () => {
