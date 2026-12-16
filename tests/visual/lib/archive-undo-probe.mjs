@@ -29,11 +29,11 @@ export async function routeOld(context) {
   return swapped;
 }
 
-// 窄宽下侧栏是抽屉：先点原生「展开侧边栏」，等侧栏滑到 x >= 0（同 l29-metre-undo.mjs）
+// 窄宽下侧栏是抽屉：先点原生顶栏开关 .topbar-nav-toggle（不认 aria-label：zh-CN 懒加载晚到时内核顶栏会一直是英文 Expand sidebar），等侧栏滑到 x >= 0
 export async function openDrawer(page) {
   const drawer = await page.evaluate(() => Math.round(document.querySelector('aside.sidebar')?.getBoundingClientRect().left ?? -9999) < 0);
   if (drawer) {
-    await page.click('button[aria-label="展开侧边栏"]');
+    await page.click('button.topbar-nav-toggle');
     await page.waitForFunction(() => document.querySelector('aside.sidebar')?.getBoundingClientRect().left >= 0, null, {timeout: 5_000});
     await page.waitForTimeout(400);
   }
