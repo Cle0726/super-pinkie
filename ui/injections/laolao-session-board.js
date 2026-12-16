@@ -21,6 +21,9 @@
 
   const root = document.documentElement;
   const data = () => window.Pinkie.sessionBoard || null;
+  // cle-core 原生看板（session-board-controller.ts）画的胶囊带 data-native：它在就由它画胶囊、面板和 Metre「全部会话」，
+  // 本文件全部让位（cle-core#731：main 上侧栏两颗「在跑 N」）。每次画都判，原生晚到也撤（侧栏观察器会再叫 paintPill）。
+  const nativeOwns = () => Boolean(document.querySelector?.('.pk-sb-pill[data-native]'));
   const skinOf = () => (root.getAttribute('data-laolao-mode') === 'metre' ? 'metre' : 'pinkie');
   const esc = (text) => String(text ?? '').replace(/[&<>"]/g, (ch) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[ch]));
 
@@ -165,7 +168,8 @@
     const live = view?.running ?? (view?.rows || []).filter((r) => r.state === 'run' || r.state === 'queued' || r.state === 'ask').length;
     const closed = !(isOpen() || metreShown() || badge == null);
     const n = closed ? badge : live;
-    if (!controls || !data()) { pill?.remove(); return; }
+    if (nativeOwns() && isOpen()) { close(false); return; }
+    if (!controls || !data() || nativeOwns()) { pill?.remove(); return; }
     if (!pill) {
       pill = document.createElement('button');
       pill.type = 'button';
@@ -217,7 +221,7 @@
     panel.querySelector('.pk-sb-body').innerHTML = listHtml(view, 'pinkie', Date.now(), root.getAttribute('data-laolao-mode') || '');
   }
   function open() {
-    if (!data() || skinOf() === 'metre') return false;
+    if (!data() || skinOf() === 'metre' || nativeOwns()) return false;
     if (!panel) buildPanel();
     lastFocus = document.activeElement;
     panel.hidden = false;
@@ -241,7 +245,7 @@
   let unfolded = false; const metreShown = () => Boolean(window.__pinkieMetreBoard?.isOpen) && skinOf() === 'metre';
   function paintMetre(focusFold = false) {
     const board = window.__pinkieMetreBoard;
-    if (!board || !data() || !metreShown()) return;
+    if (!board || !data() || !metreShown() || nativeOwns()) return;
     const node = document.createElement('div');
     node.className = 'pk-sb-metre';
     const current = unfolded ? data().view?.({allRows: true}) || view : view; node.innerHTML = `<p class="pk-sb-sum" data-skin="metre">${esc(summary(view, 'metre'))}</p>` + listHtml(current, 'metre', Date.now(), 'metre', unfolded);
@@ -254,7 +258,7 @@
   // 看板关着：胶囊上的数字只在会话有变化（laolao:sessions-changed）后读，最多 5 秒一次（不开定时器；5 秒内的变化等下一次）。
   function readBadge() {
     const src = data();
-    if (!src?.refreshBadge || isOpen() || metreShown() || Date.now() - badgeAt < 5000) return;
+    if (!src?.refreshBadge || nativeOwns() || isOpen() || metreShown() || Date.now() - badgeAt < 5000) return;
     badgeAt = Date.now();
     Promise.resolve(src.refreshBadge()).then((n) => { if (Number.isFinite(n)) { badge = n; paintPill(); } }, () => {});
   }
@@ -270,7 +274,7 @@
     window.addEventListener('pinkie:session-board-ready', connect);
     window.addEventListener('laolao:sessions-changed', readBadge);
     window.addEventListener('laolao:modechange', () => { if (skinOf() === 'metre') close(false); paintPill(); });
-    window.addEventListener('pinkie:metre-board-open', () => { if (!data()) return; data().start?.(); view = data().view?.() || view; paintMetre(); });
+    window.addEventListener('pinkie:metre-board-open', () => { if (!data() || nativeOwns()) return; data().start?.(); view = data().view?.() || view; paintMetre(); });
     window.addEventListener('pinkie:metre-board-closed', () => { unfolded = false; if (!isOpen()) data()?.stop?.(); });
     window.addEventListener('resize', () => { if (isOpen()) placePanel(); });
     // 侧栏会话区每次重画都可能换掉快捷键那一组：等它出现就把胶囊放回去。
