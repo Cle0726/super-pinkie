@@ -41,8 +41,13 @@ export function installDrawerClickProbe(win = window) {
         const current = getShell();
         // 同一批次内开后又关、或已观察的开态被替换，不能沿用旧时刻或让遮挡反例误过。
         const wasOpen = r => r.oldValue?.split(/\s+/).includes('shell--nav-drawer-open');
-        if (openedAt !== undefined && (current !== shell || records.some(r => r.target === shell && !wasOpen(r)))) unstable = true;
-        if (!isOpen(current) && records.some(wasOpen)) unstable = true;
+        let sawOpen = openedAt !== undefined;
+        for (const r of records) {
+          if (r.target !== shell) continue;
+          if (sawOpen && !wasOpen(r)) unstable = true;
+          if (wasOpen(r)) sawOpen = true;
+        }
+        if (sawOpen && (current !== shell || !isOpen(current))) unstable = true;
         if (current && current !== shell) {
           if (current.parentNode !== parent) unstable = true;
           shell = current;
@@ -63,12 +68,12 @@ export function installDrawerClickProbe(win = window) {
             const sampledAt = win.performance.now();
             const readyAt = Math.max(openedAt, bubbledAt);
             return {
-              elapsed: readyAt - start, commit: openedAt - start, bubble: bubbledAt - start,
+              frame: i + 1, elapsed: readyAt - start, commit: openedAt - start, bubble: bubbledAt - start,
               queue: start - event.timeStamp, sample: sampledAt - readyAt, wall: sampledAt - event.timeStamp,
             };
           }
         }
-        return {elapsed: -1};
+        return {elapsed: -1, frame: -1};
       } finally {
         observer.disconnect();
         win.removeEventListener('click', onBubble);
