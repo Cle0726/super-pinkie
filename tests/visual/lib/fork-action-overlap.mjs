@@ -49,18 +49,20 @@ export function measureKey({index, asMain = false}) {
     if (!overlap(r)) return 0;
     let {left, right, top, bottom} = r;
     for (let box = el; box; box = box.parentElement) {
-      const {display, overflowX, overflowY} = getComputedStyle(box);
+      const {display, overflowX, overflowY, overflowClipMargin} = getComputedStyle(box);
       if (display === 'inline' || display === 'contents' || (overflowX === 'visible' && overflowY === 'visible')) continue;
       const b = box.getBoundingClientRect();
+      // 仅补双轴 clip 默认 padding-box 的长度外扩，单轴与滚动裁切保持原判定。
+      const extra = overflowX === 'clip' && overflowY === 'clip' ? Number.parseFloat(overflowClipMargin) || 0 : 0;
       if (overflowX !== 'visible') {
         const x = b.left + box.clientLeft;
-        left = Math.max(left, x);
-        right = Math.min(right, x + box.clientWidth);
+        left = Math.max(left, x - extra);
+        right = Math.min(right, x + box.clientWidth + extra);
       }
       if (overflowY !== 'visible') {
         const y = b.top + box.clientTop;
-        top = Math.max(top, y);
-        bottom = Math.min(bottom, y + box.clientHeight);
+        top = Math.max(top, y - extra);
+        bottom = Math.min(bottom, y + box.clientHeight + extra);
       }
     }
     return overlap({left, right, top, bottom});

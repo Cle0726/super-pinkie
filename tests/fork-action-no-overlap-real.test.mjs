@@ -133,10 +133,19 @@ test('fork-btn-no-overlap: mixed Markdown 正文、行内标签和换行间隙',
     await check(name, point, name === 'gap' ? 0 : 64);
   }
   // 同一段排版文字：默认溢出可见；祖先裁掉右侧与下行后，只算探针仍留在框内的部分。
+  const crop = page.locator('#crop');
+  const canExtend = await page.evaluate(() => CSS.supports('overflow-clip-margin', '8px'));
+  if (!canExtend) t.diagnostic('overflow-clip-margin unsupported: extra probes not run');
   for (const mode of ['hidden', 'clip']) {
-    await page.locator('#crop').evaluate((el, value) => { el.style.overflow = value; }, mode);
+    await crop.evaluate((el, value) => { el.style.overflow = value; }, mode);
     await check(mode + ' x', positions.outsideX, 0);
     await check(mode + ' y', positions.secondLine, 0);
     await check(mode + ' partial', positions.acrossEdge, 32);
+    // 右边界外 4px 起的 8px 探针：只有 clip 会把裁切边界向外扩 8px。
+    if (canExtend) {
+      await crop.evaluate((el) => { el.style.overflowClipMargin = '8px'; });
+      await check(mode + ' with clip margin', positions.outsideX, mode === 'clip' ? 32 : 0);
+      await crop.evaluate((el) => { el.style.overflowClipMargin = ''; });
+    }
   }
 });
