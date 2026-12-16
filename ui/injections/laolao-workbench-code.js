@@ -1,16 +1,16 @@
-/* laolao-workbench-code:v1 —— 工作台的「写代码」能力
- *  · 语言服务器客户端：Python(Pyright) / Go(gopls) / Rust(rust-analyzer) / C·C++(clangd) / Swift(SourceKit) / Shell
- *    补全、悬停文档、参数提示、跳到定义、查找引用、重命名、格式化、大纲、实时报错
- *    （JS/TS/JSON/CSS/HTML 用 Monaco 自带的语言服务）
- *  · AI 行内补全（灰色提示，Tab 接受）和 ⌘I 行内修改，用小帮手的快速模型，不占主对话
- *  · ▶ 运行当前文件（F5）：按语言选解释器 / 编译器，在终端里跑；package.json 的脚本可以直接选
- * 由 laolao-workbench.js 在 Monaco 加载后注入。 */
-(() => {
+/* laolao-workbench-code:v1 —— Monaco 加载后接入语言服务、AI 行内补全与修改、F5 运行。
+ * 老内核或原生模块加载失败时保留本地实现。 */
+(function installCode(legacyOnly) {
   'use strict';
   if (window.__pinkieWorkbenchCode) return;
   const wb = window.__pinkieWorkbench;
   const monaco = window.monaco;
   if (!wb || !monaco) return;
+  if (!legacyOnly && typeof window.__pinkieStartWorkbenchCode === 'function') {
+    return Promise.resolve().then(() => window.__pinkieStartWorkbenchCode()).catch(() => false).then(started => {
+      if (started !== true && wb === window.__pinkieWorkbench && monaco === window.monaco) installCode(true);
+    });
+  }
   window.__pinkieWorkbenchCode = true;
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const icon = name => { const i = el('i', 'codicon codicon-' + name); i.setAttribute('aria-hidden', 'true'); return i; };
