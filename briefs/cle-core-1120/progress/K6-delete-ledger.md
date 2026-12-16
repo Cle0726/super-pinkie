@@ -28,12 +28,30 @@
 | 判定 | 模块数 |
 |---|---|
 | 是（#875 批 1） | 2 |
+| 是（批 2，已核实迁移 + 渲染接线 + 读取方；第 1–50 行 7、第 51–100 行 1、第 101–150 行 6，见各批核实节） | 14 |
 | 否（#875 已核实不能删 / 无迁移 PR / 第三方资产） | 65 |
-| 是（批 2，已核实迁移 + 渲染接线 + 读取方） | 7 |
-| 否（批 2 已核实：缺接线 / 有未迁移读取方，原因写在行里） | 41 |
-| 否（待核实：有迁移 PR，缺接线与读取方证据） | 102 |
+| 否（批 2 已核实：缺接线 / 有未迁移读取方，原因写在行里） | 134 |
+| 否（待核实：有迁移 PR，缺接线与读取方证据） | 2 |
 
-待核实的 150 项是下一批（#875 之后）的候选池，要先逐项核实 cle-core 渲染接线与剩余读取方，再决定进批。
+待核实的 2 项（`laolao-composer-shot`、`laolao-markdown-preview`，迁移 PR 都还 OPEN）等迁移合入后再核。
+
+## 批 2 核实（待核实第 51–100 行：`laolao-metre-cat` … `laolao-platform-surface`）
+
+> 基线：cle-core `main@c316c72e`，super-pinkie `origin/main@d21bf911f`（2026-12-08）。
+
+核实方法（每行三项）：
+
+1. **迁移是否已合**：按 PR 的源文件列表与导出名在 cle-core main 里找，不只按文件名找。
+2. **是否真接上页面**：以 cle-core 自带的 `ui/src/testing/no-orphan-modules.test.ts` 为准（它从 `main.ts` 沿 import 追踪，白名单里的就是不可达的孤儿）；CSS 看是否被 `ui/src/styles.css` 的 `@import` 链引到；再确认 `main.ts` 或页面组件真的调用了它（不只是 import 进 `pinkie-engines` 桶）。
+3. **剩余读取方**：在 super-pinkie 里按文件名找（不算 `laolao-head.fragment.html`、`regions.json`、`tools/health/*`、`tools/study-desk-materials/*.tap` 这些删除 PR 会顺手改掉的清单），并提取注入发布的全局，看其它注入 / services / installer 是否还在读、cle-core 是否发布同一个全局。①② 不满足的行没有再查 ③。
+
+结论：
+
+- **是（批 2）1 个**：`laolao-page-warmup`（#408 的 native boot 由 main.ts:56 调用，与注入一样监听 hover/focus、`laolao:splash-cleared`、`laolao:modechange` 并做空闲预取）。删除 PR 要同时去掉 `laolao-head.fragment.html`、`regions.json` 里的条目和 `tools/health/baseline.json` 里的记录。
+- **差一点的 5 个**：`plan` 等 #482 补计划卡绘制层；`metre-session-board` 只缺 1 条 CSS 规则；`phrases` 等 cle-stage 退场；`night`、`platform-surface` 的 JS 已接好，CSS 还没迁。
+- **metre-web 说明**：`metre-pins`、`metre-queue`、`metre-lock`、`metre-perm` 在 `apps/metre-web` 有对应件，但 `/metre/` 前端受 `metreWeb` 开关控制（`src/gateway/metre-web.ts`），默认的 Metre 模式仍是 Control UI 加 `html[data-laolao-mode="metre"]` 注入，所以不算已接线。
+- **只迁了一部分或还有读取方的 5 个**：`metre-display`（19 条规则只迁了 2 条）、`model-picker`、`motion`、`motion-preference`、`perf`，原因见各行。
+- 其余 35 行的纯函数或样式表在 cle-core 里还是孤儿。多数已有 OPEN 的接线 / 迁移 PR（各行标「待 #N OPEN」），合入后再核；没有 PR 的列进 super-pinkie#805 的待接线清单。
 
 ## 批 2 核实（总账第 1–50 个「否(待核实)」行，`laolao-artifacts` … `laolao-metre-brand`）
 
@@ -86,7 +104,7 @@
 | `laolao-desk-kit` | 2 | 迁移 #71 已合 `52cabdd6f` | 无同名 lib | 否:`lib/study-desk/desk-kit.ts` 不在 live 图里；desk-chat 与 study-desk-* 共 5 个注入还读 `__pinkieDeskKit`；依赖 study-desk 宿主 |
 | `laolao-desk-reward` | 2 | 迁移 #76 已合 `9451e9fb1` | 无同名 lib | 否:`lib/study-desk-views/reward.ts` 不在 live 图里；game-battle / learning-stage / study-desk-* 还读 `__pinkieDeskReward`；依赖 study-desk 宿主 |
 | `laolao-desktop-apps` | 2 | 提及 #74 已合 `9d57601e5` | 无同名 lib | 否:只有 `desktop-apps-name.ts` + 样式在 live 图里，`desktop-apps-controller.ts` 没被 import；`laolao-metre-library.js/.css` 还引用；缺控制器接线 PR |
-| `laolao-divider` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
+| `laolao-divider` | 1 | 迁移 cle-core#702 OPEN（`37dcafaa`，`ui/src/styles/divider.css`，0 个 important） | 纯样式，`styles.css` 引入 | 否:#702 合后也不能删——夜间 `laolao-night.css` 的 `html[data-pinkie-night]:not(#_n) … !important`（1,5,1）接管聊天气泡，原生 divider 压不过，现在靠旧 divider 的 `:not(#p1):not(#p2):not(#p3)`+important 压住；**等 night 样式随 cle-core#653 迁完再撤**（协调者 12-08 08:44 定，不准用 !important 压 night） |
 | `laolao-dom-watch` | 1 | 接线 #406 已合 `73ef71f8a` | 静态引用 1 处 | 否:已接线 #406，但原生 boot 在 body 末尾的 main.ts 里跑，晚于所有 head 注入；artifacts:704、ask-user:269、biqi-notices:276、capabilities:588、chat-usage:191、cle-stage:349 等在加载时就调 `Pinkie.domWatch`，删了会静默不挂观察器。只能等这些读取方全迁完最后删 |
 | `laolao-feedback` | 2 | 迁移 #100 已合 `0918123ae` | 无同名 lib | 否:`pages/config/feedback-panel.ts` 不在 live 图里；缺接线 PR |
 | `laolao-first-person` | 1 | 接线 #414 已合 `a642f0aad`<br>提及 #83 已合 `ff38f051c` | 无同名 lib | 是(批 2):接线 #414 `a642f0aad`（`first-person-boot.ts` 进 main.ts，挂 `__pinkieFirstPerson` 兼容桥）；无其它读取方 |
@@ -124,73 +142,73 @@
 | `laolao-message-actions` | 2 | 接线 #393 已合 `8f0510a94`<br>提及 #33 已合 `ddce8a85d`、#53 已合 `1038e84b7` | 无同名 lib | 否:消息操作按钮已原生（#393 `8f0510a94`），但原生不挂 `__pinkieMessageActions`；artifacts / chat-usage / metre-backstage / metre-cite / metre-files / metre-preview / session-tools 7 个注入还读；缺兼容桥 |
 | `laolao-metre-allow` | 2 | 迁移 #199 已合 `c5913b263`<br>提及 #252 已合 `d3928d3e4` | 无同名 lib | 是(批 2):迁移 + 接线已合（`metre-allow-boot.ts` 进 main.ts，挂 `Pinkie.metreAllow`，随合并车 #582 `82c9d7f54`）；无运行时读取方（metre-lock / metre-perm 只是注释提及） |
 | `laolao-metre-backdrop` | 2 | 迁移 #289 已合 `e304b7d04`<br>提及 #387 OPEN | 有目录无引用 | 否:`lib/metre-backdrop` 不在 live 图里，apps/metre-web 只照抄了调色板；`laolao-metre-stagefx.js` 还引用；缺接线 PR |
-| `laolao-metre-backstage` | 1 | 迁移 #191 已合 `434e0b29c` | 有目录无引用 | 否:原生不在 live 图里；`laolao-metre-board.js` 还引用；缺接线 PR |
-| `laolao-metre-board` | 2 | 提及 #379 OPEN、#405 已合 `ba2f9911e`；宿主迁移 cle-core#728 OPEN | 宿主 `ui/src/lib/metre-board` | 否:JS 宿主随 cle-core#728（原生发布 `__pinkieMetreBoard`，旧注入在时让位）；样式随 sidebar-surface（cle-core#727）/ side-layout（#500）/ ui-subtraction（#653）下线再搬（协调者 12-08 07:55 定 A：`laolao-metre-board.css` 两条 `!important` 在这几个注入下线前去不掉） |
+| `laolao-metre-backstage` | 1 | 迁移 #191 已合 `434e0b29c`<br>接线 cle-core#543（降级接线） | 有目录无引用 | 否:降级接线，旧注入保留（cle-core#543 只接状态带，不可交互 role=status，旧注入在时原生让位；队列深度 / 引擎可用性 / 外部引擎声部 / 明细 popover / 同步 未迁，由叠 #543 的后续单迁完后再删）；`laolao-metre-board.js` 还引用 |
+| `laolao-metre-board` | 2 | 提及 cle-core#379 已关闭（未合）、cle-core#405 已合 `ba2f9911e`；JS 宿主 cle-core#728 已合 `5eb78f2e3` | `ui/src/boot/730-metre-board.ts` → `lib/metre-board/metre-board-boot.ts` | 否:原生与旧注入互相让位，均兼容 `__pinkieMetreBoard`；碧琪仍加载旧 JS/CSS。样式仍靠 `laolao-metre-board.css` 两条 `!important` 隐藏非 Metre 的入口和覆盖停靠边距。待 sidebar-surface（cle-core#727 已合 `6c66f89ac`）、side-layout（cle-core#500 已合 `9c9bd6462`）、ui-subtraction（cle-core#653 已关闭未合）的旧注入退出后再迁样式并验收；原生接线已合不等于旧样式已退出 |
 | `laolao-metre-board-data` | 1 | 迁移 #196 已合 `1e2b72e0b` | 有目录无引用 | 否:原生不在 live 图里；metre-backdrop / metre-backstage 还读 `__pinkieMetreBoardData`；缺接线 PR |
 | `laolao-metre-brand` | 2 | 提及 #379 OPEN、#387 OPEN | 有目录无引用 | 否:apps/metre-web 只照抄了 LOGO 网格；metre-backdrop / metre-board / splash 还读 `__pinkieMetreBrand`；缺兼容桥或随读取方一起迁 |
-| `laolao-metre-cat` | 2 | 迁移 #198 已合 `f08db0133` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-cat-frames` | 1 | 迁移 #229 已合 `47c1fd371`<br>提及 #387 OPEN | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-chat` | 1 | 迁移 #288 已合 `b69149639`、#457 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-children` | 1 | 迁移 #290 已合 `35b17f127` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-cite` | 2 | 迁移 #194 已合 `1d28d93e8` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-cmdout` | 2 | 迁移 #214 已合 `4f7fbd69e` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-code` | 1 | 迁移 #214 已合 `4f7fbd69e`、#312 已合 `49e8c7e46`<br>提及 #378 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-contrast` | 1 | 迁移 #287 已合 `8091f5a16` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-display` | 1 | 迁移 #216 已合 `8fc89bfe4`<br>提及 #89 已合 `745d756e8` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-engine` | 2 | 迁移 #208 已合 `b4abb2631`<br>提及 #459 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-engine-upstream` | 1 | 迁移 #208 已合 `b4abb2631` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-fav` | 2 | 迁移 #216 已合 `8fc89bfe4`、#243 已合 `1dcc99afa` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-files` | 2 | 迁移 #203 已合 `057e6f79c`<br>提及 #207 已合 `cf77cb45e` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-find` | 2 | 迁移 #278 已合 `efd9dd0bf`<br>提及 #420 OPEN | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-home` | 1 | 迁移 #279 已合 `1b842dd29` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-keymap` | 1 | 提及 #420 OPEN | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-keys` | 1 | 迁移 #226 已合 `1f76eca9a` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-metre-cat` | 2 | 迁移 #198 已合 `f08db0133` | 有目录无引用 | 否:`lib/metre-cat` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #537 OPEN |
+| `laolao-metre-cat-frames` | 1 | 迁移 #229 已合 `47c1fd371`<br>提及 #387 OPEN | 有目录无引用 | 否:`lib/metre-cat-frames` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #537 OPEN |
+| `laolao-metre-chat` | 1 | 迁移 #288 已合 `b69149639`、#457 OPEN | 无同名 lib | 否:`styles/metre-chat.css` 无生产引用(未 @import 进 styles.css);待 #556 OPEN |
+| `laolao-metre-children` | 1 | 迁移 #290 已合 `35b17f127` | 无同名 lib | 否:`styles/metre-children.css` 无生产引用(未 @import 进 styles.css);待 #555 OPEN |
+| `laolao-metre-cite` | 2 | 迁移 #194 已合 `1d28d93e8` | 有目录无引用 | 否:`lib/metre-cite` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #510 OPEN |
+| `laolao-metre-cmdout` | 2 | 迁移 #214 已合 `4f7fbd69e` | 有目录无引用 | 否:`lib/metre-cmdout` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #514 OPEN |
+| `laolao-metre-code` | 1 | 迁移 #214 已合 `4f7fbd69e`、#312 已合 `49e8c7e46`<br>提及 #378 OPEN | 无同名 lib | 否:`styles/metre-code.css` 无生产引用(未 @import 进 styles.css);待 #557 OPEN |
+| `laolao-metre-contrast` | 1 | 迁移 #287 已合 `8091f5a16` | 无同名 lib | 否:`styles/metre-contrast.css` 无生产引用(未 @import 进 styles.css);待 #554 OPEN |
+| `laolao-metre-display` | 1 | 迁移 #216 已合 `8fc89bfe4`<br>提及 #89 已合 `745d756e8` | 无同名 lib | 否:`styles/chat/metre-display.css` 已进 styles.css 链,但只迁了 19 条规则里的 2 条(缩略图 B-I3/4/6);表格、编辑态、复制钮、920px 断点、`pk-mq-born` 动画未迁;`tools/pr-shots/L55-metre-msg-keys.mjs` 也读它;缺补迁 PR |
+| `laolao-metre-engine` | 2 | 迁移 #208 已合 `b4abb2631`<br>提及 #459 OPEN | 无同名 lib | 否:#208 的 `lib/metre-engine-upstream` 在孤儿白名单;metre-web 的 engine-menu 是另一套实现,metre-web(/metre/)受开关控制,Control UI 的 Metre 模式仍靠注入;缺接线 PR |
+| `laolao-metre-engine-upstream` | 1 | 迁移 #208 已合 `b4abb2631` | 有目录无引用 | 否:`lib/metre-engine-upstream` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #504 OPEN |
+| `laolao-metre-fav` | 2 | 迁移 #216 已合 `8fc89bfe4`、#243 已合 `1dcc99afa` | 有目录无引用 | 否:`lib/metre-fav` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #517 OPEN |
+| `laolao-metre-files` | 2 | 迁移 #203 已合 `057e6f79c`<br>提及 #207 已合 `cf77cb45e` | 有目录无引用 | 否:`lib/metre-files` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #511 OPEN |
+| `laolao-metre-find` | 2 | 迁移 #278 已合 `efd9dd0bf`<br>提及 #420 OPEN | 有目录无引用 | 否:`lib/metre-find` 在孤儿白名单,`metre-find.css` 只被该孤儿引用;#420 OPEN 是 metre-web 的查找栏;待 #559 OPEN |
+| `laolao-metre-home` | 1 | 迁移 #279 已合 `1b842dd29` | 有目录无引用 | 否:`lib/metre-home` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #516 OPEN |
+| `laolao-metre-keymap` | 1 | 提及 #420 OPEN | 有目录无引用 | 否:#204 已合 `3ef2501de` 迁了 `lib/metre-keymap`,但仍在孤儿白名单;待 #478 OPEN |
+| `laolao-metre-keys` | 1 | 迁移 #226 已合 `1f76eca9a` | 无同名 lib | 否:`styles/metre-keys.css` 无生产引用(未 @import 进 styles.css);待 #530 OPEN |
 | `laolao-metre-library` | 2 | — 未找到 | 有目录无引用 | 否:cle-core 无迁移 PR |
-| `laolao-metre-list` | 1 | 迁移 #223 已合 `cbf91ad2a` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-lock` | 2 | 迁移 #199 已合 `c5913b263` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-minimap` | 2 | 迁移 #280 已合 `a753e0bb6` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-notify` | 2 | 迁移 #222 已合 `5ef159458` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-outputs` | 2 | 迁移 #203 已合 `057e6f79c` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-peek` | 2 | 迁移 #202 已合 `be110945b` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-perm` | 2 | 迁移 #199 已合 `c5913b263`<br>提及 #209 已合 `f039f0d47`、#227 已合 `d5f34d127`、#252 已合 `d3928d3e4` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-pins` | 1 | 迁移 #457 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-metre-list` | 1 | 迁移 #223 已合 `cbf91ad2a` | 有目录无引用 | 否:`lib/metre-list` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #498 OPEN |
+| `laolao-metre-lock` | 2 | 迁移 #199 已合 `c5913b263` | 有目录无引用 | 否:`lib/metre-lock` 在孤儿白名单;metre-web 的 `metre-lock-gate` 已挂 metre-app.ts,但metre-web(/metre/)受开关控制,Control UI 的 Metre 模式仍靠注入;缺 Control UI 接线 PR |
+| `laolao-metre-minimap` | 2 | 迁移 #280 已合 `a753e0bb6` | 有目录无引用 | 否:`lib/metre-minimap` 在孤儿白名单,`metre-minimap.css` 无生产引用;待 #520 OPEN |
+| `laolao-metre-notify` | 2 | 迁移 #222 已合 `5ef159458` | 有目录无引用 | 否:`lib/metre-notify` 在孤儿白名单,`metre-notify.css` 无生产引用;待 #594 OPEN |
+| `laolao-metre-outputs` | 2 | 迁移 #203 已合 `057e6f79c` | 有目录无引用 | 否:`lib/metre-outputs` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);缺接线 PR |
+| `laolao-metre-peek` | 2 | 迁移 #202 已合 `be110945b` | 有目录无引用 | 否:`lib/metre-peek` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #503 OPEN |
+| `laolao-metre-perm` | 2 | 迁移 #199 已合 `c5913b263`<br>提及 #209 已合 `f039f0d47`、#227 已合 `d5f34d127`、#252 已合 `d3928d3e4` | 有目录无引用 | 否:`lib/metre-perm` 在孤儿白名单;metre-web `metre-perm-chips` 只被场景页 metre-app-scenario.ts 引用;缺接线 PR |
+| `laolao-metre-pins` | 1 | 迁移 #457 已合 `434537cf4` | 无同名 lib | 否:#457 已合 `434537cf4`,但落在 metre-web(pin-bar,挂 metre-timeline),metre-web(/metre/)受开关控制,Control UI 的 Metre 模式仍靠注入;缺 Control UI 接线或 Metre 默认切 metre-web |
 | `laolao-metre-plan` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-metre-pr` | 2 | — 未找到 | 有目录无引用 | 否:cle-core 无迁移 PR |
-| `laolao-metre-prefs` | 1 | 迁移 #231 已合 `acb64c8d7` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-preview` | 2 | 迁移 #203 已合 `057e6f79c`、#211 已合 `011450e3f` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-prompts` | 1 | 迁移 #282 已合 `e4788b440` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-queue` | 1 | 迁移 #240 已合 `411b3bedb` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-read` | 1 | 迁移 #215 已合 `05df3b330` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-session-board` | 1 | 提及 #405 已合 `ba2f9911e` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-metre-prefs` | 1 | 迁移 #231 已合 `acb64c8d7` | 有目录无引用 | 否:`lib/metre-prefs` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #540 OPEN |
+| `laolao-metre-preview` | 2 | 迁移 #203 已合 `057e6f79c`、#211 已合 `011450e3f` | 有目录无引用 | 否:`lib/metre-preview` 在孤儿白名单,`metre-preview.css` 无生产引用;待 #542 OPEN |
+| `laolao-metre-prompts` | 1 | 迁移 #282 已合 `e4788b440` | 有目录无引用 | 否:`lib/metre-prompts` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #516 OPEN |
+| `laolao-metre-queue` | 1 | 迁移 #240 已合 `411b3bedb` | 无同名 lib | 否:#240 的 `state/composer-queue-store.ts` 只被 metre-web app-view-model 引用,metre-web(/metre/)受开关控制,Control UI 的 Metre 模式仍靠注入;待 #518 OPEN |
+| `laolao-metre-read` | 1 | 迁移 #215 已合 `05df3b330` | 有目录无引用 | 否:`lib/metre-read` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #524 OPEN |
+| `laolao-metre-session-board` | 1 | 提及 #405 已合 `ba2f9911e` | 无同名 lib | 否:#405 的 `styles/chat/session-board.css` 已进 styles.css,34 条选择器缺 1 条(`[data-metre-board] .pk-sb-metre .pk-sb-fold, … .pk-sb-kid-more`);补这条即可 |
 | `laolao-metre-ship` | 2 | — 未找到 | 有目录无引用 | 否:cle-core 无迁移 PR |
-| `laolao-metre-skin` | 2 | 迁移 #210 已合 `f6d287ab6`、#226 已合 `1f76eca9a`<br>提及 #380 OPEN、#387 OPEN | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-stagefx` | 1 | 迁移 #219 已合 `1991f771a` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-metre-skin` | 2 | 迁移 #210 已合 `f6d287ab6`、#226 已合 `1f76eca9a`<br>提及 #380 OPEN、#387 OPEN | 有目录无引用 | 否:`lib/metre-skin` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #566 OPEN |
+| `laolao-metre-stagefx` | 1 | 迁移 #219 已合 `1991f771a` | 有目录无引用 | 否:`lib/metre-stagefx` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #521 OPEN |
 | `laolao-metre-stash` | 2 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-metre-suggest` | 2 | — 未找到 | 有目录无引用 | 否:cle-core 无迁移 PR |
 | `laolao-metre-tasks` | 2 | — 未找到 | 有目录无引用 | 否:cle-core 无迁移 PR |
-| `laolao-metre-thumbs` | 1 | 迁移 #283 已合 `230b8df94` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-transition` | 1 | 迁移 #233 已合 `d76fb14c6` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-metre-thumbs` | 1 | 迁移 #283 已合 `230b8df94` | 有目录无引用 | 否:`lib/metre-thumbs` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #509 OPEN |
+| `laolao-metre-transition` | 1 | 迁移 #233 已合 `d76fb14c6` | 有目录无引用 | 否:`lib/metre-transition` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #513 OPEN |
 | `laolao-metre-undo` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
-| `laolao-metre-usage` | 2 | 迁移 #206 已合 `3b61a8fb1` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-workspace` | 2 | 迁移 #284 已合 `10de3ba9d` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-metre-worktree` | 2 | 接线 #463 OPEN | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;见接线 PR 状态 |
+| `laolao-metre-usage` | 2 | 迁移 #206 已合 `3b61a8fb1` | 有目录无引用 | 否:`lib/metre-usage` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #515 OPEN |
+| `laolao-metre-workspace` | 2 | 迁移 #284 已合 `10de3ba9d` | 有目录无引用 | 否:`lib/metre-workspace` 在孤儿白名单,`metre-workspace.css` 无生产引用;待 #534 OPEN |
+| `laolao-metre-worktree` | 2 | 接线 #463 OPEN | 有目录无引用 | 否:`lib/metre-worktree` 在孤儿白名单;接线 #463 OPEN |
 | `laolao-mode-menu-fx` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
-| `laolao-mode-switcher` | 1 | 迁移 #153 已合 `3c601e423`<br>提及 #157 已合 `480a8dd2f` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-mode-switcher` | 1 | 迁移 #153 已合 `3c601e423`<br>提及 #157 已合 `480a8dd2f` | 无同名 lib | 否:`lib/mode-switch/mode-session.ts`(#153)与 `lib/mode-transition/mode-transition-fx.ts`(#157)都在孤儿白名单;待 #610 OPEN |
 | `laolao-mode-transition-fx` | 2 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-model-name-util` | 1 | 迁移 #208 已合 `b4abb2631`<br>提及 #427 CLOSED(未合) | 无同名 lib | 否:`window.Pinkie.modelNameUtil` 仍被 deep-think/metre-engine-upstream/model-picker/settings-user 使用 |
-| `laolao-model-picker` | 2 | 接线 #65 已合 `856dd3418`、#412 OPEN<br>提及 #37 已合 `bddfa5449` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;见接线 PR 状态 |
-| `laolao-model-setup` | 2 | 迁移 #113 已合 `db68f0767` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-motion` | 1 | 迁移 #111 已合 `711247c59`<br>接线 #410 已合 `ca05e1d4b` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;见接线 PR 状态 |
-| `laolao-motion-preference` | 1 | 迁移 #120 已合 `3e26295a6` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-model-picker` | 2 | 接线 #65 已合 `856dd3418`、#412 OPEN<br>提及 #37 已合 `bddfa5449` | 无同名 lib | 否:#65 只把 `modelSelectionPatch` 接进 chat-model-controls;#412(档位折叠接线)OPEN;`__laolaoModelPickerCatalog` 仍被 message-actions / settings-user / side-by-side 注入读;待 #616、#623 OPEN |
+| `laolao-model-setup` | 2 | 迁移 #113 已合 `db68f0767` | 无同名 lib | 否:`pages/config/model-setup-helpers.ts` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #563 OPEN |
+| `laolao-motion` | 1 | 迁移 #111 已合 `711247c59`<br>接线 #410 已合 `ca05e1d4b` | 无同名 lib | 否:JS 已由 #410 接(main.ts `installPinkieMotion`,发布 `PinkieMotion`),但 `services/party/server.py:1174` 直接把该文件当 `/party-motion.js` 提供;handoff-bootstrap / mode-switcher / splash 也读 `PinkieMotion`,加载时序未核 |
+| `laolao-motion-preference` | 1 | 迁移 #120 已合 `3e26295a6` | 有目录无引用 | 否:native `motion-preference-boot`(main.ts:45)已发布 `__pinkieMotion`,但 `laolao-tuning.js:23` 要求紧随其后同步加载,crew / deep-think / message-actions / metre-cat / metre-home / power-settings 也读它;main.ts 是模块脚本,晚于 head 里的同步注入,时序未证 |
 | `laolao-motion-system` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-native` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
-| `laolao-night` | 2 | 迁移 #118 已合 `4740112b2`<br>接线 #401 已合 `cfeeb5abe` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;见接线 PR 状态 |
-| `laolao-page-warmup` | 1 | 迁移 #110 已合 `176b7eb54`<br>接线 #408 已合 `ccc7ed3b3` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;见接线 PR 状态 |
-| `laolao-party-entry` | 1 | 迁移 #150 已合 `593585cf3` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-perf` | 1 | 迁移 #117 已合 `e496f3e7c` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-phrases` | 1 | 提及 #80 已合 `8e9f9240e`、#99 已合 `6305872f2` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-plan` | 1 | 迁移 #82 已合 `2c55f6d4c` | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-platform-surface` | 2 | 迁移 #105 已合 `0be5e3eba`<br>接线 #402 已合 `8fe2afcc8` | 有目录无引用 | 否(待核实):未核实 cle-core 渲染接线已合;见接线 PR 状态 |
+| `laolao-night` | 2 | 迁移 #118 已合 `4740112b2`<br>接线 #401 已合 `cfeeb5abe` | 无同名 lib | 否:JS 已由 #401 接(`__pinkieNight`),但 `laolao-night.css`(543 行)在 cle-core 没有对应样式;sidebar / study-desk 注入读 `__pinkieNight`;待 #523、#653 OPEN |
+| `laolao-page-warmup` | 1 | 迁移 #110 已合 `176b7eb54`<br>接线 #408 已合 `ccc7ed3b3` | 有目录无引用 | 是(批 2):#408 的 `page-warmup-boot` 在 main.ts:56 调用 `installPageWarmup`;注入不发布全局,只读 `PinkieMotion` / `PinkieTuning`(native 都已发布),无其它读取方 |
+| `laolao-party-entry` | 1 | 迁移 #150 已合 `593585cf3` | 无同名 lib | 否:`lib/entry-routes` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #525 OPEN |
+| `laolao-perf` | 1 | 迁移 #117 已合 `e496f3e7c` | 无同名 lib | 否:只把 `perf-keys` 纯函数放进 pinkie-engines 桶,没有 boot;注入定义的 `__pinkieChatViewport` 被 native `chat-timeline-view.ts:587` 与 learning-inline / process-card / resume 注入读,cle-core 无定义方;待 #495 OPEN |
+| `laolao-phrases` | 1 | 提及 #80 已合 `8e9f9240e`、#99 已合 `6305872f2` | 无同名 lib | 否:#80 的 `phrases.ts` 已接 chat-message / chat-tool-cards,但注入发布的 `__pinkieToolLabels` 仍被 `laolao-cle-stage.js:94` 读;cle-stage 退场(#589)后再核;待 #603 OPEN |
+| `laolao-plan` | 1 | 迁移 #82 已合 `2c55f6d4c` | 无同名 lib | 否:#82 只迁了数据侧(`plan-helpers` / `plan-controller` 挂在 chat-pane,`__pinkiePlan` 只用来判断旧注入在不在),计划卡绘制层仍只在注入;待 #482 OPEN(补 `plan-card-dom.ts`) |
+| `laolao-platform-surface` | 2 | 迁移 #105 已合 `0be5e3eba`<br>接线 #402 已合 `8fe2afcc8` | 有目录无引用 | 否:JS 已由 #402 接(`__pinkieSurface`,无读取方),但 `laolao-platform-surface.css`(41 行:Pinkie UI 字体、study-desk 关闭键避让)在 cle-core 没有对应样式;待 #528、#653 OPEN |
 | `laolao-power-settings` | 2 | 迁移 #97 已合 `2dbb9060b` | 无同名 lib | 否:`pages/config/power-settings-model.ts` 只迁了纯数据模型,仍在 cle-core no-orphan 白名单(main.ts 不可达);DOM 与 16 KB CSS 未迁,companion.js 仍读 `__pinkiePower`;待 #562 OPEN |
 | `laolao-process-card` | 2 | 接线 #64 CLOSED(未合)、#439 OPEN<br>提及 #42 已合 `3520be5f6`、#62 已合 `ab224b863` | 无同名 lib | 否:控制器零 DOM/零 CSS(#62);process-card.css 未迁 |
 | `laolao-progress` | 1 | 迁移 #79 已合 `a3faec07f` | 无同名 lib | 否:`public-progress-controller` 已由 chat-pane 接上(设置迁移 + 名字别名),但 pane 标记类 `pinkie-public-progress` 仍由注入添加(chat-pane.ts:774 注释写明),`laolao-theme.css` / `styles/skin-theme.css` 的过程样式都靠它;待 #496 OPEN |
@@ -219,7 +237,7 @@
 | `laolao-side-layout` | 2 | 迁移 #152 已合 `0387ac06a` | 有目录无引用 | 否:`lib/side-layout` 仍在 cle-core no-orphan 白名单(main.ts 不可达),`styles/side-layout.css` 未 @import;classic-shell.css 仍引用;待 #500 OPEN |
 | `laolao-sidebar` | 2 | 迁移 #176 已合 `c7e4c1b9a`、#182 已合 `a34cc4587`、#184 已合 `ca344e2ae`、#186 已合 `3e2c20fe8`、#187 已合 `b7d626fcd`、#188 已合 `c64438ee8`、#189 已合 `b29253e89`、#456 OPEN<br>提及 #61 已合 `8f47798b4`、#101 已合 `c0550d3aa`、#106 已合 `867845fb3`、#109 已合 `9be7c0305` | 无同名 lib | 否:#176–#189、#101 / #106 / #109 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达)(#456 / #61 是别的模块);100 KB 注入的 DOM 未迁,`__laolaoSidebar` 被 windows_bridge.py 等读;无整体接线 PR |
 | `laolao-sidebar-autohide` | 1 | 迁移 #160 已合 `eb39b852e` | 有目录无引用 | 否:`lib/sidebar-autohide` 仍在 cle-core no-orphan 白名单(main.ts 不可达);metre-board.js / sidebar-surface.css 仍引用;待 #494 OPEN |
-| `laolao-sidebar-surface` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
+| `laolao-sidebar-surface` | 1 | 迁移 cle-core#727 OPEN（`a8e87caa`，`ui/src/styles/sidebar-surface.css`，0 个 important；协调者 12-08 10:08 看图过） | 纯样式，`styles.css` 引入 | 否:#727 合后也不能删——注入里 `#laolao-session-manager` 分组行、`.laolao-session-controls` 搜索胶囊与 `.pinkie-sidebar-entry`、`.pinkie-session-search-*` 搜索弹窗、`.pinkie-connection-status` 连接状态胶囊的样式，只给旧 `laolao-session-list.js` / `laolao-sidebar.js` 建的 DOM 用，原生不画这些（#727 PARITY 记在 `injectionDomOnly`）；**等 `laolao-session-list.js`（及连接状态胶囊）原生化后才删**（协调者 12-08 10:08 定下线顺序） |
 | `laolao-skill-install` | 2 | 提及 #107 已合 `d825b863a` | 无同名 lib | 是(批 2):#107 已合 `d825b863a` 的技能安装卡片由 skills-page.ts 挂上,`styles/skill-install.css` 已 @import,注入 24 个类全在;注入不发布全局,剩余读取方只有测试与 pr-shots 注释 |
 | `laolao-splash` | 2 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-splash-fx` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
