@@ -46,6 +46,16 @@ def prepare_profile(root):
     cfg = home / ".openclaw"
     data = SimpleNamespace(cfg=cfg, config=cfg / "openclaw.json", state=state)
     fixture.Probe.seed(data, port=PORT)
+    # Seed the reusable empty composer draft used by laolao-startup-home.js so
+    # old/new/restored reuse it deterministically instead of racing to create one.
+    index_path = cfg / "agents/main/sessions/sessions.json"
+    sessions = fixture.json_read(index_path)
+    sessions["agent:main:dashboard:8c7a4941-7daf-4ef5-9a1d-ed7981002f15"] = {
+        "sessionId": "fb8e5855-6111-4632-8096-d33c3a18ec38",
+        "updatedAt": sessions[fixture.KEY]["updatedAt"] - 1,
+        "label": "新会话",
+    }
+    fixture.put_json(index_path, sessions)
     env = {key: os.environ[key] for key in ("SYSTEMROOT", "WINDIR", "COMSPEC", "PATH", "PATHEXT", "ProgramFiles")
            if key in os.environ}
     env.update(USERPROFILE=str(home), HOME=str(home), LOCALAPPDATA=str(local), APPDATA=str(roaming),

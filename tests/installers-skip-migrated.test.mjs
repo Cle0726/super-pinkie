@@ -109,6 +109,20 @@ test('--check-skip: missing patchFile argument exits non-zero with a usage messa
   assert.match(cap.err, /--check-skip/);
 });
 
+for (const [scenario, makeTarget] of [
+  ['empty target root', () => ''],
+  ['no manifest', () => makeRoot(undefined)],
+  ['unlisted patch', () => makeRoot([])],
+]) {
+  test(`--check-skip: missing patch file fails with ${scenario}`, () => {
+    const missingPatch = path.join(tmp('p201-missing-'), 'apply-alpha.mjs');
+    const cap = captured();
+    assert.equal(runCheckSkipCli([makeTarget(), missingPatch], cap), 2);
+    assert.equal(cap.out, '');
+    assert.match(cap.err, /补丁文件不存在/);
+  });
+}
+
 test('--check-skip: patch listed and name matches but the patch file itself is missing exits non-zero', () => {
   const openclawRoot = makeRoot([{ name: 'apply-alpha', file: 'patch/apply-alpha.mjs', sha256: sha(ALPHA_BODY) }]);
   const missingPatch = path.join(tmp('p201-missing-'), 'apply-alpha.mjs');

@@ -163,7 +163,7 @@ html[data-pinkie-wb="on"] .chat-workbench { grid-template-columns: minmax(0, 1fr
 .pk-wb-search { padding: 2px 10px 18px 8px; }
 .pk-wb-search__row { display: flex; gap: 2px; align-items: flex-start; }
 .pk-wb-search__expand { width: 18px; height: 26px; border-radius: 4px; }
-.pk-wb-search__fields { flex: 1; display: grid; gap: 5px; min-width: 0; }
+.pk-wb-search__fields { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 5px; min-width: 0; }
 .pk-wb-field { display: flex; align-items: center; gap: 1px; height: 26px; padding: 0 3px 0 8px; }
 .pk-wb-field input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: none; color: var(--wb-text); font: inherit; }
 .pk-wb-chip { width: 22px; height: 20px; border-radius: 4px; }

@@ -30,7 +30,7 @@ function harness({preview = {token: 'tok-1', files: FILES, skills: SKILLS, warni
   const calls = [];
   const responses = {
     'pinkie.skills.installPreview': () => { if (failPreview) throw new Error(failPreview); return preview; },
-    'pinkie.skills.installConfirm': params => ({ok: true, installed: params.skills}),
+    'pinkie.skills.installConfirm': params => ({ok: true, installed: params.skills.map(skill => typeof skill === 'string' ? skill : skill.name)}),
     'pinkie.skills.installCancel': () => ({ok: true}),
   };
   const listeners = new Map();
@@ -133,6 +133,27 @@ test('列出要装的技能，默认选中全部；取消勾选后只装选中�
   assert.ok(confirm, '要调用 installConfirm');
   assert.equal(confirm.params.token, 'tok-1');
   assert.deepEqual([...confirm.params.skills], ['demo-skill']);
+});
+
+test('同名技能在预览中按目录区分；只勾选第二项时按其目录安装', async () => {
+  const skills = [
+    {name: 'demo', dir: '.'},
+    {name: 'demo', dir: 'examples/demo', duplicateOf: '.'},
+    {name: 'unique', dir: 'other'},
+  ];
+  const env = harness({preview: {token: 'tok-dup', files: [], skills, warnings: []}});
+  const target = mount(env);
+  q(target, 'input.pk-skill-install__url').value = 'https://github.com/owner/repo';
+  q(target, 'button.pk-skill-install__preview').click();
+  await tick();
+  assert.deepEqual(target.querySelectorAll('.pk-skill-install__pick-name').map(el => el.textContent),
+    ['demo · .', 'demo · examples/demo', 'unique']);
+  target.querySelectorAll('.pk-skill-install__pick')[0].checked = false;
+  q(target, 'button.pk-skill-install__confirm').click();
+  await tick();
+  const confirm = env.calls.find(call => call.method === 'pinkie.skills.installConfirm');
+  assert.deepEqual(structuredClone(confirm.params), {token: 'tok-dup', skills: [{name: 'demo', dir: 'examples/demo'}, 'unique']});
+  assert.equal(q(target, '.pk-skill-install__status').textContent, '已安装：demo、unique');
 });
 
 test('「取消」调 installCancel 并清掉清单', async () => {
