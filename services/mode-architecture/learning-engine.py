@@ -109,6 +109,28 @@ def c_program(data):
         return result
 
 
+def _provably_nonzero_practice_polynomial(expr, x):
+    # Bound conversion before expanding a factored expression, including nested powers.
+    # This is a conservative proof limit, not a restriction on accepted input.
+    limit = 100
+    def degree_bound(term):
+        if not term.has(x): return 0
+        if term == x: return 1
+        if term.is_Add: return max(degree_bound(arg) for arg in term.args)
+        if term.is_Mul: return sum(degree_bound(arg) for arg in term.args)
+        if term.is_Pow and term.exp.is_Integer and 0 < term.exp <= limit:
+            return int(term.exp) * degree_bound(term.base)
+        return limit + 1
+
+    if not 0 < degree_bound(expr) <= limit:
+        return False
+    poly = expr.as_poly(x)
+    if poly is None: return False
+    coefficients = poly.coeffs()
+    return (all(c.is_finite is True for c in coefficients)
+            and any(c.is_zero is False for c in coefficients))
+
+
 def math_check(data):
     import sympy as s
     x = s.Symbol('x', real=True)
@@ -163,6 +185,9 @@ def math_check(data):
         delta = s.diff(candidate, x) - expr if operation == 'integral' else candidate - result
         reduced = s.simplify(delta)
         verdict = True if reduced == 0 else False if reduced.is_zero is False else None
+        # is_zero asks about the value at x; antiderivatives require equality for all x.
+        if verdict is None and operation == 'integral' and _provably_nonzero_practice_polynomial(reduced, x):
+            verdict = False
     return {'engine': 'sympy', 'status': 'computed', 'result': str(result), 'latex': s.latex(result), 'matches': verdict,
         'message': '不定积分结果省略任意常数；核验仍需保留原题定义域、可导条件与端点限制。' if operation == 'integral' else '符号结果需结合原题定义域和适用条件检查。'}
 
