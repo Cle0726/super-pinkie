@@ -1,6 +1,13 @@
 # K5 · 固定提交的双端迁移预验
 
-## 接力卡（2026-12-15 UTC · #942 / #962 合后同步，Codex-Win-7q4n @ Windows）
+## 接力卡（2026-12-16 UTC · #939 C2 队列测试返工，Codex-Win-7q4n @ Windows）
+
+- 进行中，草稿。[授权与认领](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7756893038)：用户 2026-12-15（洛杉矶）原话：「那还等什么？赶紧把K5修复集成到#939，其他9个落后主线的按顺序更新，哪个符合条件就先合哪个，别再干等了。」
+- 父提交 378e2f502687f2cccabd4cb426830a6f6d82f50b，已含 main ce48c28d。[Ubuntu 全量](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7748718420) 671 文件仅队列第 3 项失败；[Windows 记录](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7739256060) 仍有 Chrome 启动差异。仅 tests/queue-steer.test.cjs 第 3 项按受控时钟复现先观察后入队，保留 70 ms 边界、无 run、恢复和通知断言，额外防重复转发；独立提交可回退，不动产品代码、基线、阈值或工作流。
+- [Windows 逻辑独审及反例](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7751130843)、[Ubuntu 同树](https://github.com/Cle0726/super-pinkie/issues/1019#issuecomment-7727201306) 记录：测试增量树 f21315038e5977013de2c8485c64addd50492892，Node 24.16.0 / 24.22.3 各 20/20，四个异常反例均拦截。此次另加本卡，不能把定向通过当作最终全量。
+- 下一步：按推送后的完整 SHA 核原环境 C2、CI 及各 ★、K5-0/3 归档与同批双端迁移收据。长操作：推送触发普通 PR CI；未手动派发签名、发版或切换内核。
+
+## 前一轮接力卡（2026-12-15 UTC · #942 / #962 合后同步，Codex-Win-7q4n @ Windows）
 
 - 进行中，草稿。已收[两仓交锁](https://github.com/Cle0726/super-pinkie/issues/1019#issuecomment-7736775692)。产品 main ce48c28d461f8a34eb3a7393d7a80647d4571c29 七绿，内核 main a2181afa91dc1e0d32905ce9ba72ab7b6c47dd4e 含 C7 绿。原头 13523838579ce6eee21000f80fe0af26e0ef6f83 保留 84 个既有提交，非强推带入主线；更新本卡前的合成树 9c5b0b66c8f4785403b2b4a3f86207f97720bf0c。
 - 旧头 [分支三包 13/13](https://github.com/Cle0726/super-pinkie/actions/runs/49490061805)，[收据 63/63](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7729217401)，PR 7/7；[Ubuntu 全量](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7729039697) Node 和 Python 仍各一红。旧结果不转签，不把分支包当作正式版。
