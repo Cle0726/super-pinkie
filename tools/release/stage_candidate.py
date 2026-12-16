@@ -73,6 +73,38 @@ def api_json(repository, endpoint):
     return json.loads(result.stdout)
 
 
+def resolve_annotated_tag(repository, tag, commit, fetch_json=api_json,
+                          parser=verified_candidate.parse_tag_annotation):
+    """Read the genuine annotated tag object from GitHub instead of checkout's clobbered ref.
+
+    actions/checkout@v4 rewrites local refs/tags/<tag> to the target commit SHA on
+    tag-triggered runs, turning an annotated tag into a lightweight ref locally.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+        raise ValueError("Invalid repository")
+    if not isinstance(tag, str) or not re.fullmatch(r"v[0-9]+(?:\.[0-9]+)+", tag):
+        raise ValueError("Versioned tag required")
+    if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("Invalid commit")
+    ref_data = fetch_json(repository, f"git/ref/tags/{tag}")
+    obj = ref_data.get("object") if isinstance(ref_data, dict) else None
+    if not isinstance(obj, dict) or ref_data.get("ref") != f"refs/tags/{tag}":
+        raise ValueError("Remote tag ref identity mismatch")
+    obj_type = obj.get("type")
+    if obj_type != "tag":
+        return parser(obj_type or "", "")
+    tag_sha = obj.get("sha")
+    if not isinstance(tag_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", tag_sha):
+        raise ValueError("Invalid remote annotated tag SHA")
+    tag_data = fetch_json(repository, f"git/tags/{tag_sha}")
+    target = tag_data.get("object") if isinstance(tag_data, dict) else None
+    if (not isinstance(tag_data, dict) or tag_data.get("tag") != tag
+            or not isinstance(target, dict) or target.get("type") != "commit"
+            or target.get("sha") != commit):
+        raise ValueError("Remote annotated tag does not point to the exact release commit")
+    return parser("tag", tag_data.get("message") or "")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--repository", required=True)
@@ -95,9 +127,7 @@ def main():
     ref = "refs/tags/" + args.tag
     if git("rev-parse", "HEAD") != args.commit or git("rev-parse", "--verify", ref + "^{commit}") != args.commit:
         raise ValueError("Tag, checkout and candidate commit must match")
-    object_type = git("cat-file", "-t", ref)
-    annotation = git("for-each-ref", "--format=%(contents)", ref)
-    run_id = verified_candidate.parse_tag_annotation(object_type, annotation)
+    run_id = resolve_annotated_tag(args.repository, args.tag, args.commit)
     run = api_json(args.repository, f"actions/runs/{run_id}")
     jobs = api_json(args.repository, f"actions/runs/{run_id}/jobs?per_page=100")
     artifacts = api_json(args.repository, f"actions/runs/{run_id}/artifacts?per_page=100")
