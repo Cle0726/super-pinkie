@@ -87,18 +87,21 @@ class ProxyStreamTests(unittest.TestCase):
         """The first broken SSE must never reach the client; attempt two wins."""
         complete = (
             b'data: {"choices":[{"delta":{"content":"RECOVERED"},'
-            b'"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'
+            b'"finish_reason":"stop"}]}\n\n'
+            b'data: {"choices":[],"usage":{"prompt_tokens":4096,"prompt_tokens_details":{"cached_tokens":4000}}}\n\n'
+            b'data: [DONE]\n\n'
         )
         partial = b'data: {"choices":[{"delta":{"content":"BROKEN"}}]}\n\n'
 
         for filename in ('ur-rewrite-proxy.py', 'mm-retry-proxy.py'):
             class Upstream(BaseHTTPRequestHandler):
                 calls = 0
+                cache_keys = []
 
                 def do_POST(self):
                     length = int(self.headers.get('Content-Length', '0'))
-                    if length:
-                        self.rfile.read(length)
+                    request_body = json.loads(self.rfile.read(length))
+                    type(self).cache_keys.append(request_body.get('prompt_cache_key'))
                     type(self).calls += 1
                     payload = partial if type(self).calls == 1 else complete
                     self.send_response(200)
@@ -141,14 +144,17 @@ class ProxyStreamTests(unittest.TestCase):
                         time.sleep(.05)
                 request = urllib.request.Request(
                     f'http://127.0.0.1:{proxy_port}/v1/chat/completions',
-                    data=json.dumps({'model': 'test', 'stream': True, 'messages': []}).encode(),
+                    data=json.dumps({'model': 'test', 'stream': True, 'messages': [],
+                                     'prompt_cache_key': 'cache-fixture'}).encode(),
                     headers={'Content-Type': 'application/json'},
                 )
                 with urllib.request.urlopen(request, timeout=5) as response:
                     delivered = response.read()
                 self.assertEqual(Upstream.calls, 2, filename)
+                self.assertEqual(Upstream.cache_keys, ['cache-fixture', 'cache-fixture'], filename)
                 self.assertNotIn(b'BROKEN', delivered, filename)
                 self.assertIn(b'RECOVERED', delivered, filename)
+                self.assertIn(b'"cached_tokens":4000', delivered, filename)
                 self.assertIn(b'[DONE]', delivered, filename)
             finally:
                 process.terminate()
