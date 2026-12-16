@@ -293,6 +293,14 @@ def normalize_index(html, root, files, control=None, stamped=None):
         if not ref:
             return match[0]
         path = ref_path(ref[1])
+        if NATIVE.fullmatch(path) and path.endswith('.js'):
+            # The entry is an ES module, and a module's URL is its identity:
+            # lazy chunks import it back as ./index-*.js, so any query here
+            # makes the browser evaluate main.ts a second time (cle-core#512).
+            # No cache key is needed: the gateway serves assets/ no-cache with
+            # an ETag, and the service worker is network-first.
+            native.append(match[0][:ref.start(1)] + '/' + path + match[0][ref.end(1):])
+            return ''
         if NATIVE.fullmatch(path):
             # Upstream names stay hashed after our runtime patch. Advance its
             # cache key from actual content bytes without dropping feature flags.
@@ -334,6 +342,37 @@ def write_if_changed(path, data):
     if not path.exists() or path.read_bytes() != data:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+
+
+ENTRY_SCRIPT = re.compile(r'<script\b[^>]*\bsrc=["\']([^"\']*assets/index-[^/"\'?]+\.js(?:\?[^"\']*)?)["\']', re.I)
+ENTRY_IMPORT = re.compile(rb'["\'`]\./(index-[A-Za-z0-9_-]+\.js)(\?[^"\'`]*)?["\'`]')
+
+
+def entry_address_forms(control):
+    """Each entry module mapped to every address the page loads it by.
+
+    index.html's <script src> and every chunk's import of ./index-*.js must
+    agree byte for byte; two spellings are two module instances.
+    """
+    control = Path(control)
+    forms = {}
+    html = (control / 'index.html').read_bytes().decode('utf-8-sig')
+    for src in ENTRY_SCRIPT.findall(html):
+        parts = urlsplit(src)
+        forms.setdefault(parts.path.rsplit('/', 1)[-1], set()).add(parts.query)
+    for chunk in sorted((control / 'assets').glob('*.js')):
+        for name, query in ENTRY_IMPORT.findall(chunk.read_bytes()):
+            name = name.decode()
+            if name in forms:
+                forms[name].add((query or b'').decode().lstrip('?'))
+    return forms
+
+
+def check_single_entry(control):
+    for name, queries in sorted(entry_address_forms(control).items()):
+        if len(queries) > 1:
+            spelled = ', '.join(sorted(f'{name}?{q}' if q else name for q in queries))
+            raise ValueError(f'entry module is loaded under {len(queries)} addresses ({spelled}); main.ts would run once per address')
 
 
 def refresh_native_imports(control):
@@ -437,6 +476,7 @@ def inspect(root, control, files=None, stamped=None):
               and ref_path(r[1]) != 'laolao-handoff-bootstrap.js']
     if actual != wanted:
         raise ValueError('package injection list/order/versions differ from the shared head')
+    check_single_entry(control)
     for script in inline_scripts(html):
         if '\r' in script:
             raise ValueError('CR in an inline script would break the gateway CSP')
