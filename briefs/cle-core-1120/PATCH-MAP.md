@@ -74,3 +74,50 @@
 - 在上游固定 tag 下，任选三处，例如 `git grep -n -F 'function serveResolvedFile' -- src/gateway/control-ui.ts`、`git grep -n -F 'const mergedExtraDirs' -- src/skills/loading/workspace.ts`、`git grep -n -F 'async function handleGatewayRequest' -- src/gateway/server-methods.ts`；对照对应补丁的匹配点。
 - CUA 缺件用 `git ls-files '*cua-computer*' '*computer-tool*'` 和两个包的 dist 相对路径清单交叉查证。两端安装脚本确实列出这条兼容补丁（`installer/macos/apply-theme.sh:532`、`installer/windows/apply-theme.ps1:120`），不等于这个版本一定应用成功。不要在 K0 凭较新版报告添加不存在的模块。
 - 表中的「行为落点」是迁移调查入口，不证明全部压缩锚点在发布包上命中。这是 K3 才要逐项证明的事。
+
+## K3-4 · 迁移后核对索引（历史截面）
+
+上表保留 K0 的上游定位，不能当作清理后的在盘文件数。[K3 存档](progress/K3.md) 取自[产品 78ff7aa8](https://github.com/Cle0726/super-pinkie/tree/78ff7aa8d120c5a0b4e00b533c90ab43cb66a662/patch)：37 项 = 34 个内核迁移 + 2 个有意留存 + 1 个调度器。留在产品侧的是 `reapply-unrestricted-patch.mjs`（#21，安装期兼容）和 `apply-computer-v2.mjs`（#34，基准没有对应落点）；`apply-all.mjs` 仅为调度器。清理后只看本地「待同步 0」无法证明已归档的 34 项齐全。
+
+下表指向 [c.4](https://github.com/Cle0726/cle-core/blob/409538592954029782ed15a7748bbf8a015e8385/pinkie-patches.json) 主线的首次迁入提交，不用整合前分支头。另有 [chat-linebreaks 登记](https://github.com/Cle0726/cle-core/commit/3b41857b8ec5a2bf675ebe09d33a383737938166)、[composer-drafts 类型修正](https://github.com/Cle0726/cle-core/commit/2f93275cf0c1a14bd193ead11c455384c0cabc76)、[overflow-compaction-events v2](https://github.com/Cle0726/cle-core/commit/41403b5b88a079a59f7a092ac4e9e30e22bb9ee3)。
+
+[c.5](https://github.com/Cle0726/cle-core/blob/5d2115a0950a1b2ec1487a726de548bca86c8a33/pinkie-patches.json) 与 [v2027.1.1](https://github.com/Cle0726/cle-core/blob/2ad29481f37dd2f8364334a9f85ece0c9a564e35/pinkie-patches.json) 的清单同一 Git blob（`4038a23eb9d51ecaeb7969d2b634d24c2351bea0`）。相对 c.4，只有 `apply-image-access` 的补丁哈希随 [#786](https://github.com/Cle0726/super-pinkie/pull/786) 更新；不要用旧档原值直接判新清单。
+
+离线复核：`node --test tests/cle-k3-archived-sync.test.mjs`。可额外将 `K3_C4_MANIFEST`、`K3_C5_MANIFEST` 分别指向上述提交的本地 `pinkie-patches.json`（后者也可用 v2027.1.1）。未提供时只验档案、固定投影摘要和合成反例。这里不证明某个安装包或后续版本通过验收。
+
+| 补丁名（省略 patch/ 和 .mjs） | cle-core 主线首次迁入 |
+|---|---|
+| `apply-brand-text` | [faa5d1d1](https://github.com/Cle0726/cle-core/commit/faa5d1d1bc170696421087fde30b44f852f7f566) |
+| `apply-chat-linebreaks` | [8f5c37e4](https://github.com/Cle0726/cle-core/commit/8f5c37e430cff2fb52ab31d5803111854feca0ed) |
+| `apply-chat-math` | [eab44e54](https://github.com/Cle0726/cle-core/commit/eab44e540452f03b225af099631ce97c34ac0d45) |
+| `apply-chat-timeline` | [f0c041f6](https://github.com/Cle0726/cle-core/commit/f0c041f6ecb31a76fbd30df9def5d2073c2c6667) |
+| `apply-compaction-boundary-recovery` | [a88af5ad](https://github.com/Cle0726/cle-core/commit/a88af5ada9ee8522e63f7a798f81eaf5ae0e552f) |
+| `apply-composer-drafts` | [47f342d6](https://github.com/Cle0726/cle-core/commit/47f342d6c2d02a107b4aa3f583864592f48429f8) |
+| `apply-context-budget` | [62d40e56](https://github.com/Cle0726/cle-core/commit/62d40e56ff716ddcb5a0e9eb0a76b5cf7d646d2d) |
+| `apply-control-ui-cache` | [5619bb80](https://github.com/Cle0726/cle-core/commit/5619bb80c3de8e075e6077cdd7ae833d5bb52db8) |
+| `apply-control-ui-file-delivery` | [d788dfe4](https://github.com/Cle0726/cle-core/commit/d788dfe40877bae5997e63650570ef8dea78998d) |
+| `apply-control-ui-workspace-media` | [a03121e0](https://github.com/Cle0726/cle-core/commit/a03121e05eb6791cb6e0a162fcbfa78fed8d22a2) |
+| `apply-fake-ip-benchmark-v6` | [2953fb9f](https://github.com/Cle0726/cle-core/commit/2953fb9f4319870ff76b65268758cf475d591b90) |
+| `apply-history-image-thumbnails` | [8b62a829](https://github.com/Cle0726/cle-core/commit/8b62a8292720c94523ae3595719e294a0f76ae9e) |
+| `apply-image-access` | [a6da0ff7](https://github.com/Cle0726/cle-core/commit/a6da0ff791074c207cc35055b5cb8a4dc37555ab) |
+| `apply-local-unrestricted-policy` | [f71c4dc7](https://github.com/Cle0726/cle-core/commit/f71c4dc727c8c5663a90b72519586474b99ad17d) |
+| `apply-loopback-model-reliability` | [fbc43e1e](https://github.com/Cle0726/cle-core/commit/fbc43e1ead1789c0c23a62ccf6a58ff1915a5a71) |
+| `apply-material-preview-csp` | [01999d26](https://github.com/Cle0726/cle-core/commit/01999d26aac4b2d61db627a8fd64ab6de110e634) |
+| `apply-metre-lock` | [b3dd3e3c](https://github.com/Cle0726/cle-core/commit/b3dd3e3cd4368b68db16de82d5ba61d0063bbfa8) |
+| `apply-noop-write-continue` | [53c72a9f](https://github.com/Cle0726/cle-core/commit/53c72a9fdf40a55aad7d3ee27ad19df10c7872c6) |
+| `apply-optimistic-user-reconcile` | [9dc47064](https://github.com/Cle0726/cle-core/commit/9dc4706462a331cc01e366290af09ee791753454) |
+| `apply-overflow-compaction-events` | [068bab94](https://github.com/Cle0726/cle-core/commit/068bab94ac1288840f90e079da8951e847db1a5d) |
+| `apply-pinkie-managed-skills` | [aae1c3e6](https://github.com/Cle0726/cle-core/commit/aae1c3e68ff761bd7bafec0e99d1b04cd4d4be2d) |
+| `apply-preflight-compaction-events` | [6a2984cd](https://github.com/Cle0726/cle-core/commit/6a2984cdc9aebf7916043c1f5b577de4c04455a4) |
+| `apply-queue-unconfirmed` | [dcadbbda](https://github.com/Cle0726/cle-core/commit/dcadbbdafb29a8fe2c1dcbe29d11dda469d47399) |
+| `apply-retry-single-user` | [d9b98fda](https://github.com/Cle0726/cle-core/commit/d9b98fda4881bbbd898f64261dc6d5f237c82270) |
+| `apply-retry-user-preservation` | [d4f2f75f](https://github.com/Cle0726/cle-core/commit/d4f2f75f50136fdea164c463bca4442f01e4bee5) |
+| `apply-same-session-recovery` | [ac9cc452](https://github.com/Cle0726/cle-core/commit/ac9cc452574decad9dd9ae72ce76a938e986ee27) |
+| `apply-steer-fallback-wait` | [295dd7ea](https://github.com/Cle0726/cle-core/commit/295dd7eaccf2a11461ec59a5c9353748d455ba17) |
+| `apply-steer-identity` | [a3da7efd](https://github.com/Cle0726/cle-core/commit/a3da7efd60b089938963d79c6848eceb1ffbfc52) |
+| `apply-steer-images` | [ae2a5675](https://github.com/Cle0726/cle-core/commit/ae2a56753e7e7922c168936085f69fd8c8aa3b47) |
+| `apply-stream-survive-steer` | [ef1fe471](https://github.com/Cle0726/cle-core/commit/ef1fe47151bba50135aa233db3be52d3448b683b) |
+| `apply-thinking-capabilities` | [fffe1268](https://github.com/Cle0726/cle-core/commit/fffe126865fef265b457a299af9ed771a58151a1) |
+| `apply-work-first-chat` | [84932029](https://github.com/Cle0726/cle-core/commit/8493202969db020f69db92d0cc74506bc7653981) |
+| `apply-work-first-media-gate` | [f1b37c84](https://github.com/Cle0726/cle-core/commit/f1b37c849af9d0f81dc42af5d5d976f86c4d7194) |
+| `apply-work-thinking` | [556d3adc](https://github.com/Cle0726/cle-core/commit/556d3adce4c691c938e2093b8b84537f527f5679) |

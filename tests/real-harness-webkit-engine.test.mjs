@@ -66,3 +66,38 @@ test('resolveRealEngine passes webkit and firefox through and defaults to chromi
   assert.equal(resolveRealEngine('firefox'), 'firefox');
   assert.equal(resolveRealEngine(''), 'chromium');
 });
+
+function setVisualEngine(t, value) {
+  const previous = process.env.PINKIE_VISUAL_ENGINE;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PINKIE_VISUAL_ENGINE;
+    else process.env.PINKIE_VISUAL_ENGINE = previous;
+  });
+  process.env.PINKIE_VISUAL_ENGINE = value;
+}
+
+for (const label of ['msedeg', 'WebKit', 'chrome-beta', 'webkit ']) {
+  for (const source of ['argument', 'environment']) {
+    test(`reject real engine ${JSON.stringify(label)} from ${source} before launch`, async (t) => {
+      if (source === 'environment') setVisualEngine(t, label);
+      const engine = source === 'argument' ? label : undefined;
+      const {calls, pw} = fakePlaywright();
+      const reason = /Unsupported PINKIE_VISUAL_ENGINE/;
+      await assert.rejects(launchRealBrowser(engine, pw), reason);
+      assert.deepEqual(calls, []);
+      assert.throws(() => resolveRealEngine(engine), reason);
+    });
+  }
+}
+
+test('an empty real engine uses pinned Chromium; only omitted requests consult the environment', async (t) => {
+  setVisualEngine(t, 'webkit');
+  const {calls, pw} = fakePlaywright();
+  assert.equal((await launchRealBrowser(undefined, pw)).__pinkieEngine, 'webkit');
+  assert.equal((await launchRealBrowser('', pw)).__pinkieEngine, 'chromium');
+  process.env.PINKIE_VISUAL_ENGINE = '';
+  assert.equal((await launchRealBrowser(undefined, pw)).__pinkieEngine, 'chromium');
+  assert.deepEqual(calls.map(({name, opts}) => [name, opts.channel]), [
+    ['webkit', undefined], ['chromium', undefined], ['chromium', undefined],
+  ]);
+});
