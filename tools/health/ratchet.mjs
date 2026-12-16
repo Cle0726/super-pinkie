@@ -66,7 +66,8 @@ export const EXCEPTION_DELTAS_DIR = 'tools/health/exceptions.d';
 export function loadExceptions(root) {
   const base = path.join(root, EXCEPTIONS_FILE);
   const entries = fs.existsSync(base) ? readJson(base) : [];
-  if (!Array.isArray(entries)) throw new Error(`${EXCEPTIONS_FILE} 必须是数组。`);
+  // 先校验基础条目，避免增量的加法和原因拼接掩盖无效值或缺失的原因。
+  exceptionsByMetric(entries);
   const dir = path.join(root, EXCEPTION_DELTAS_DIR);
   const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter(name => name.endsWith('.json')).sort() : [];
   if (!names.length) return entries;
