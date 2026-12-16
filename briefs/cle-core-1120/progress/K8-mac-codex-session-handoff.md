@@ -24,6 +24,8 @@
 3. 对拟推进的每单在自己的隔离工作区同步最新内核 main，重跑各 PR 列出的定向测试、规定的完整自查和对应 CI。#880 的界面证据、#887/#969 的真实引擎验证未完成；不要把 mock 或单平台 CI 当作真实验证。
 4. 合并必须满足项目 CONCURRENCY §4.3 和协调顺序；本卡只汇总，不授予发版或绕过门禁权限。
 
-本卡独占文件为 `briefs/cle-core-1120/progress/K8-mac-codex-session-handoff.md`。对应源码工作区均在 `/Users/Admin/.codex/worktrees/`，代码已推送；本卡只读汇总，无本线后台进程或端口留存。
+本卡独占文件为 `briefs/cle-core-1120/progress/K8-mac-codex-session-handoff.md`。对应源码工作区均在 `~/.codex/worktrees/`，代码已推送；本卡只读汇总，无本线后台进程或端口留存。
 
 本卡 PR #956 旧头 `6b0bad7e` 的 Windows 因 `metre-board-day` 截图差异 0.1674%（阈值 0.1%）失败，失败项重跑被取消；后续 `2206f7a4` 和 `4c5f5e99` 各项 CI 通过。旧失败原因仍未确认。
+
+补记：原代码头 fceae8fe 的 [Windows Step 8](https://github.com/Cle0726/super-pinkie/actions/runs/49246572923/job/151505888470#step:8) 是实页 metre-board-night 0.1673%（1713/1024000 px，阈值 0.1%）失败，和上段旧头的白天场景分开记录。[2026-12-16 产品 main ac1fd35b 的 Windows](https://github.com/Cle0726/super-pinkie/actions/runs/49787181766/job/153385149866)该夜景通过，但未在本文档新头重跑，原因仍未确认，不签 Windows 验收。

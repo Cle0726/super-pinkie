@@ -87,7 +87,7 @@ cle_cmd_restore() {
   AFTER="$SRC/after-install/$(cle_unique "$SRC/after-install" "$STAMP")"
   restore_scan_installs
 
-  cle_run "建 $AFTER，放还原前的现状" mkdir -p "$AFTER/LaunchAgents"
+  cle_run "建 ${AFTER}，放还原前的现状" mkdir -p "$AFTER/LaunchAgents"
   if [ -d "$APP" ]; then cle_run "现装的 App 挪到 $AFTER/app" restore_move_away "$APP" "$AFTER/app"; fi
   while IFS= read -r left; do
     if [ -z "$left" ]; then continue; fi
@@ -98,7 +98,7 @@ $LEFTOVERS
 EOF
   if [ "$PRESENT" = 1 ]; then
     if [ -n "$SOURCE" ]; then
-      cle_run "把 $SOURCE 改名回 $APP（和备份是同一个 App）" cle_mv_new "$SOURCE" "$APP"
+      cle_run "把 $SOURCE 改名回 ${APP}（和备份是同一个 App）" cle_mv_new "$SOURCE" "$APP"
     else
       cle_run "从备份拷回 App → $APP" restore_copy_back
     fi
@@ -111,7 +111,7 @@ EOF
       if [ -f "$AGENTS/$label.plist" ] && cmp -s "$SRC/LaunchAgents/$label.plist" "$AGENTS/$label.plist"; then
         cle_say "跳过 $label.plist：和备份一样"
       else
-        cle_run "放回 $label.plist（bootout → 拷回 → bootstrap $DOMAIN）" restore_plist "$label"
+        cle_run "放回 $label.plist（bootout → 拷回 → bootstrap ${DOMAIN}）" restore_plist "$label"
       fi
     elif [ -e "$AGENTS/$label.plist" ]; then
       cle_run "备份里没有 $label.plist：bootout 后挪到 $AFTER/LaunchAgents" restore_plist_away "$label"
