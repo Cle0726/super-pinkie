@@ -1,5 +1,5 @@
 (() => {
-  "use strict";
+  "use strict"; if (window.Pinkie?.classicShell) return;
   const asset = (p) => (window.__pinkieAsset ? window.__pinkieAsset(p) : p);
   const modes = {
     chat: { label: "唠嗑模式", agent: "main", avatar: asset("/laolao-mode-chat-hd.png") },
