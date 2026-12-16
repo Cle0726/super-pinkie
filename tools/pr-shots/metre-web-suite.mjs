@@ -294,6 +294,15 @@ function metricCount(value) {
   return null;
 }
 
+function failTempoGeometry(m, fail) {
+  if (!Number.isFinite(m.arrowLeft) || !Number.isFinite(m.textRight)) {
+    fail('arrowLeft', '#839 缺少同一可见节奏胶囊内的箭头或文字坐标');
+  } else if (m.arrowLeft <= m.textRight) {
+    fail('arrowLeft', `#839 箭头左缘必须严格大于文本右缘，实际 ${String(m.arrowLeft)} <= ${String(m.textRight)}`);
+  }
+  if (m.clipped !== false) fail('clipped', `#839 箭头必须零裁切，实际 clipped=${String(m.clipped)}`);
+}
+
 // 纯函数：把页面采集到的指标折算成自动断言。返回 {ok, failures}。
 export function evaluateDomMetrics(scenarioId, metrics = {}, {width, theme} = {}) {
   const m = metrics && typeof metrics === 'object' ? metrics : {};
@@ -326,14 +335,7 @@ export function evaluateDomMetrics(scenarioId, metrics = {}, {width, theme} = {}
       fail('recapStageOverlapPx', `月回顾卡遮挡舞台期望 0，实际 ${String(m.recapStageOverlapPx)}`);
     }
   }
-  if (scenarioId === 'mw-tempo-chip') {
-    if (!Number.isFinite(m.arrowLeft) || !Number.isFinite(m.textRight)) {
-      fail('arrowLeft', '#839 缺少同一可见节奏胶囊内的箭头或文字坐标');
-    } else if (m.arrowLeft <= m.textRight) {
-      fail('arrowLeft', `#839 箭头左缘必须严格大于文本右缘，实际 ${String(m.arrowLeft)} <= ${String(m.textRight)}`);
-    }
-    if (m.clipped !== false) fail('clipped', `#839 箭头必须零裁切，实际 clipped=${String(m.clipped)}`);
-  }
+  if (scenarioId === 'mw-tempo-chip') failTempoGeometry(m, fail);
   if (scenarioId === 'mw-engine-menu-esc') {
     if (m.menuOpenAfterEsc !== false) fail('menuOpenAfterEsc', `#842 按 Esc 后菜单必须关闭，实际 ${String(m.menuOpenAfterEsc)}`);
     if (m.focusReturnedToChip !== true) fail('focusReturnedToChip', `#842 焦点必须回到芯片，实际 ${String(m.focusReturnedToChip)}`);
@@ -819,6 +821,7 @@ async function captureShot(browser, shot, baseUrl, outDir, repeat) {
   const hashes = [];
   let record = null;
   let metrics = null;
+  let firstTempoMetrics = null;
   let failures = [];
   for (let run = 0; run < repeat; run += 1) {
     const context = await browser.newContext({
@@ -860,6 +863,19 @@ async function captureShot(browser, shot, baseUrl, outDir, repeat) {
           ...brandLeaks.map((leak) => `brandLeaks: ${leak.name}`),
         ];
       }
+      // Saved PNG is the first iteration; keep its tempo geometry in the report.
+      // The original full evaluation still applies to the final iteration only.
+      if (repeat > 1 && shot.scenario === 'mw-tempo-chip') {
+        if (run === 0) {
+          const {arrowLeft, textRight, clipped} = specific;
+          firstTempoMetrics = {arrowLeft, textRight, clipped};
+        }
+        if (run < repeat - 1) {
+          failTempoGeometry(specific, (key, message) => failures.push(
+            `repeat ${run + 1}: ${shot.scenario}[${shot.theme} ${shot.width}px] ${key}: ${message}`,
+          ));
+        }
+      }
       const pngBuffer = await page.screenshot({animations: 'disabled', caret: 'hide'});
       hashes.push(crypto.createHash('sha256').update(pngBuffer).digest('hex'));
       if (run === 0) {
@@ -882,7 +898,7 @@ async function captureShot(browser, shot, baseUrl, outDir, repeat) {
       ...shot,
       url,
       checks: shot.checks,
-      metrics,
+      metrics: firstTempoMetrics ? {...metrics, ...firstTempoMetrics} : metrics,
       ok: evaluation.ok && failures.length === 0 && determinism.ok,
       failures: [...failures, ...evaluation.failures],
     },

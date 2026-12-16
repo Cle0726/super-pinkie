@@ -8,7 +8,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {
   FROZEN_TIME_MS, THEMES, VIEWPORTS, SCENARIOS, FORBIDDEN_BRAND_PATTERNS, SHOT_KEYS,
   assertSafePort, assertSafeBaseUrl, parseCliArgs, buildScenarioUrl, buildShotPlan,
@@ -251,6 +251,64 @@ test('evaluateRepeatDeterminism：repeat=3 全一致 0 抖动，发现漂移即�
   assert.deepEqual(drift.drift.map((item) => item.index), [1]);
   assert.throws(() => evaluateRepeatDeterminism([]), /非空/);
   assert.throws(() => evaluateRepeatDeterminism(['not-a-sha']), /非法 sha256/);
+});
+
+test('mw-tempo-chip repeat keeps first-frame geometry without widening generic checks', async () => {
+  const moduleDir = tmpDir('pinkie-tempo-repeat-');
+  const mod = path.join(moduleDir, 'capture.mjs');
+  fs.writeFileSync(mod, SCRIPT_SOURCE + '\nexport {captureShot};\n');
+  const {captureShot} = await import(pathToFileURL(mod).href);
+  const [shot] = buildShotPlan({scenarios: ['mw-tempo-chip'], themes: ['day']});
+  const normal = {left: 100.125, ratio: 7};
+  const after = {left: 100.25, right: 100.0625, ratio: 6};
+  const low = {left: 100.125, ratio: 1.41};
+  const touch = {left: 100, ratio: 7};
+  const clipped = {left: 100.125, ratio: 7, clipped: true};
+  const cases = [
+    {frames: [normal], ok: true},
+    {frames: [normal, low, after], ok: true},
+    {frames: [touch, after], error: /repeat 1:.*arrowLeft/},
+    {frames: [normal, {...low, left: 100}, after], error: /repeat 2:.*arrowLeft/},
+    {frames: [normal, clipped, after], error: /repeat 2:.*clipped/},
+    {frames: [clipped, after], error: /repeat 1:.*clipped/},
+    {frames: [normal, after, low], error: /minContrastRatio/},
+    {frames: [normal, after, touch], error: /arrowLeft/},
+  ];
+  for (const {frames, ok = false, error} of cases) {
+    let index = 0;
+    const dir = tmpDir('pinkie-tempo-frame-');
+    const png = Buffer.from('identical synthetic frame');
+    const browser = {async newContext() {
+      const {left, right = 100, ratio, clipped = false} = frames[index++];
+      const page = {
+        on() {}, async addInitScript() {}, async goto() {}, async waitForLoadState() {},
+        async waitForFunction() {}, async waitForTimeout() {},
+        async evaluate(fn) {
+          return typeof fn === 'string' ? {arrowLeft: left, textRight: right, clipped}
+            : {visibleText: '', minContrastRatio: ratio};
+        },
+        async screenshot() { return png; },
+      };
+      return {async newPage() { return page; }, async close() {}};
+    }};
+    const {entry, record, determinism} = await captureShot(browser, {...shot, browserName: 'chromium'},
+      'http://127.0.0.1:4173/', dir, frames.length);
+    assert.equal(index, frames.length);
+    assert.deepEqual(fs.readFileSync(path.join(dir, shot.file)), png);
+    assert.equal(record.sha256, SHA(png));
+    assert.deepEqual(determinism.sha256s, frames.map(() => SHA(png)));
+    assert.equal(entry.ok, ok);
+    assert.equal(entry.metrics.arrowLeft, frames[0].left);
+    assert.equal(entry.metrics.textRight, frames[0].right ?? 100);
+    assert.equal(entry.metrics.clipped, frames[0].clipped ?? false);
+    assert.equal(entry.metrics.minContrastRatio, frames.at(-1).ratio);
+    if (error) {
+      assert.equal(entry.failures.length, 1);
+      assert.match(entry.failures[0], error);
+    } else {
+      assert.deepEqual(entry.failures, []);
+    }
+  }
 });
 
 test('startIsolatedStaticServer：绑定 127.0.0.1、随机端口、只读并挡住目录穿越（含 /metre base）', async (t) => {
