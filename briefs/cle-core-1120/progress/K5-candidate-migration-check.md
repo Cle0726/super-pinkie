@@ -1,5 +1,16 @@
 # K5 · 固定提交的双端迁移预验
 
+## 接力卡（2026-12-16 11:03 UTC · #957 + #999 合入主线后集成转审，Antigravity-Win-11ff @ Windows）
+
+- **状态：自查通过**（已同步最新 `super-pinkie main = f5cc36c01e1cd1227f98edb4cc0f41d95c32fce9`，完整包含 `#957` 学习台静止窗口修复与 `#999` 总览加载对比度修复；保留原头 `86dec6ad0186fd159f5d92281a875b6bb74992c0` 为祖先，非强推同步、未改动产品代码、视觉基线或 `known-failures.json`）。
+- **C1 ★ 截图**：原头 `86dec6ad` 托管 Windows 与 Linux 两路 24/24 真页面截图全部通过（0.1% 阈值不变）；本机 Windows 16 张与同机 `main` 逐字节一致，按用户批准的环境对照口径（[`#1019#7717478116`](https://github.com/Cle0726/super-pinkie/issues/1019#issuecomment-7717478116)）验收，未修改任何基线。
+- **C2 ★ 全量**：
+  - Windows 本机全量（[`#7760666007`](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7760666007)）：Node 671 文件非截图新增失败 **0**，control-ui 补测 **2/2**；Python **2,125 项通过**（0 意外失败）。
+  - macOS arm64 本机全量（[`#7762132830`](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7762132830)）：Python **2,125 项通过**（含全部 118 项 macOS-only `darwin` 测试，净新增失败 **0**）。
+  - Linux 组合复验（[`#7760601929`](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7760601929)）：`#939 + #957 + #999` 组合树 31/31 通过（`exit 0`）；本头已实际并入主线上的 `#957` 与 `#999`。
+- **C3 ★ 注入 / C4 ★ 正式环境 / C5 ★ 技术名 / C6 棘轮 / C7 ★ 双主线**：前头 7/7 远端 CI 含 `ratchet`、`C.le. 内核`、`webkit-suite`、`macos-check`、`windows-build` 全绿；`cle-core` `SYNC.md` 待同步 = **0**；全程隔离目录，未触碰正式 App、`~/.openclaw` 与 18789。
+- **K5 专项**：分支三包签名升级/回退验收（[`49490061805`](https://github.com/Cle0726/super-pinkie/actions/runs/49490061805)）**13/13 全绿**，双端六类数据三阶段读出 **63/63 通过**；合入 `main` 后立即在 `main` 上执行唯一一次 `release-candidate.yml`（`old_tag=v2.5.54`）生成可晋升的正式三包候选，再按用户授权核签 `v2.5.55` 发布（本 PR 本身不打 tag、不公开发版）。
+
 ## 接力卡（2026-12-16 UTC · #939 C2 队列测试返工，Codex-Win-7q4n @ Windows）
 
 - 进行中，草稿。[授权与认领](https://github.com/Cle0726/super-pinkie/pull/939#issuecomment-7756893038)：用户 2026-12-15（洛杉矶）原话：「那还等什么？赶紧把K5修复集成到#939，其他9个落后主线的按顺序更新，哪个符合条件就先合哪个，别再干等了。」
