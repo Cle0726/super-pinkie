@@ -532,12 +532,13 @@ test('a disk error during a background auto-flush is logged, not an unhandled re
   assert.equal(manager.status().queueCount, 0);
 });
 
-test('Mac/Win packagers and release workflow wire feedback config only on release channel', () => {
+test('Mac/Win packagers and release candidate wire feedback config only on release channel', () => {
   const repoRoot = path.resolve(import.meta.dirname, '..');
   const buildSh = fs.readFileSync(path.join(repoRoot, 'desktop/macos/build.sh'), 'utf8');
   const buildPs1 = fs.readFileSync(path.join(repoRoot, 'build-win.ps1'), 'utf8');
+  const candidateYml = fs.readFileSync(path.join(repoRoot, '.github/workflows/release-candidate.yml'), 'utf8');
   const releaseYml = fs.readFileSync(path.join(repoRoot, '.github/workflows/release.yml'), 'utf8');
-  for (const text of [buildSh, buildPs1, releaseYml]) {
+  for (const text of [buildSh, buildPs1, candidateYml]) {
     assert.match(text, /PINKIE_FEEDBACK_TOKEN/);
     assert.match(text, /PINKIE_FEEDBACK_PUBLIC_KEY/);
     assert.match(text, /PINKIE_FEEDBACK_REPO/);
@@ -545,6 +546,9 @@ test('Mac/Win packagers and release workflow wire feedback config only on releas
   }
   assert.match(buildSh, /if \(channel === 'release'\)/);
   assert.match(buildPs1, /if \(\$guardChannel -eq 'release'\)/);
+  // Publishing promotes the accepted packages; it must not rebuild them or
+  // obtain feedback credentials in the promotion step.
+  assert.doesNotMatch(releaseYml, /PINKIE_FEEDBACK_TOKEN/);
 });
 
 test('mode-architecture plugin registers pinkie.feedback.* gateway methods cleanly', async () => {
