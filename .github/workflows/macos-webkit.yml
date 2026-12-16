@@ -1,5 +1,8 @@
 name: macOS WebKit
 
+# Draft routing: briefs/program-1120/CI-DRAFT-ROUTING.md
+run-name: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && !startsWith(github.event.pull_request.title, '[full-ci]') && 'Draft · deferred · ' || '' }}WebKit · ${{ github.event.pull_request.title || github.ref_name }}
+
 on:
   push:
     branches: [main]
@@ -15,6 +18,7 @@ on:
       - "package-lock.json"
       - ".github/workflows/macos-webkit.yml"
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     # macOS runners are the scarcest; PRs that touch no UI / browser test code skip this run.
     paths:
       - "ui/**"
@@ -43,6 +47,7 @@ concurrency:
 
 jobs:
   webkit-suite:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft != true || startsWith(github.event.pull_request.title, '[full-ci]')
     runs-on: macos-15
     timeout-minutes: 25
     steps:
