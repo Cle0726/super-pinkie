@@ -17,13 +17,80 @@ function unquote(value) {
   return text;
 }
 
+// 只读取顶层 description 的 YAML 字面/折叠块，不解析标签、锚点或其他 YAML 结构。
+const BLOCK_HEADER = /^description: +([|>])(?:([1-9])([+-])?|([+-])([1-9])?)?(?: +#[^\n]*)? *$/;
+const indentOf = line => /^ */.exec(line)[0].length;
+
+function foldDescription(lines, last) {
+  const parts = [];
+  let prev = -1;
+  for (let i = 0; i <= last; i++) {
+    if (!lines[i]) continue;
+    if (prev < 0) parts.push('\n'.repeat(i));
+    else {
+      const extraIndent = /^[ \t]/.test(lines[prev]) || /^[ \t]/.test(lines[i]);
+      const breaks = i - prev;
+      parts.push(extraIndent ? '\n'.repeat(breaks) : breaks === 1 ? ' ' : '\n'.repeat(breaks - 1));
+    }
+    parts.push(lines[i]);
+    prev = i;
+  }
+  return parts.join('');
+}
+
+function readDescriptionBlock(lines, start, header) {
+  const indicator = header.match(BLOCK_HEADER);
+  if (!indicator) return null;
+  const [, style, firstIndent, lastChomp, firstChomp, lastIndent] = indicator;
+  const chomp = lastChomp ?? firstChomp;
+  let indent = Number(firstIndent ?? lastIndent ?? 0);
+  if (!indent) {
+    let leading = 0;
+    for (let i = start; i < lines.length; i++) {
+      const spaces = indentOf(lines[i]);
+      if (spaces === lines[i].length) leading = Math.max(leading, spaces);
+      else {
+        if (spaces && spaces < leading) return null;
+        indent = spaces;
+        break;
+      }
+    }
+    indent ||= leading || 1;
+  }
+
+  const content = [];
+  let end = start;
+  for (; end < lines.length; end++) {
+    const line = lines[end];
+    const spaces = indentOf(line);
+    if (spaces < indent && spaces < line.length) {
+      // 顶层键或浅缩进的注释结束该块；不猜测格式错误的缩进正文。
+      if (line[spaces] !== '#' && (spaces || !FIELD.test(line))) return null;
+      break;
+    }
+    content.push(line.slice(indent));
+  }
+  const last = content.findLastIndex(line => line.length > 0);
+  const value = style === '|' ? content.slice(0, last + 1).join('\n') : foldDescription(content, last);
+  const breaks = chomp === '+' ? content.length - Math.max(last, 0) : chomp !== '-' && last >= 0 ? 1 : 0;
+  return {end, value: value + '\n'.repeat(breaks)};
+}
+
 // 解析：`key: value` 或 `key:` 后跟缩进的子行（含 `- item` 列表）；返回字段原名、值、原始行。
 function parseFrontmatter(lines) {
   const fields = [];
   let current = null;
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
     const match = line.match(FIELD);
     if (match) {
+      const block = match[1] === 'description' && readDescriptionBlock(lines, i + 1, line);
+      if (block) {
+        fields.push({key: 'description', value: block.value, raw: lines.slice(i, block.end), block: true});
+        current = null;
+        i = block.end - 1;
+        continue;
+      }
       current = {key: match[1], value: unquote(match[2]), raw: [line]};
       fields.push(current);
     } else if (current && /^[ \t]+\S/.test(line)) {
@@ -61,7 +128,8 @@ export function convertSkill(text, dirname = '') {
   const lines = String(text ?? '').replace(/\r\n?/g, '\n').split('\n');
   let fields = [], bodyLines = lines;
   if (lines[0]?.trim() === '---') {
-    const end = lines.findIndex((line, index) => index > 0 && line.trim() === '---');
+    // 缩进的 --- 可能属于 YAML 块内容；只有顶格的标记算结束。
+    const end = lines.findIndex((line, index) => index > 0 && line.trimEnd() === '---');
     if (end > 0) {
       fields = parseFrontmatter(lines.slice(1, end));
       bodyLines = lines.slice(end + 1);
@@ -71,19 +139,21 @@ export function convertSkill(text, dirname = '') {
   const dropped = [];
   const kept = [];
   let name = '';
-  let description = '';
+  let descriptionField;
   for (const field of fields) {
     if (field.key === 'name') name = field.value;
-    else if (field.key === 'description') description = field.value;
+    else if (field.key === 'description') descriptionField = field;
     else if (KEEP.has(field.key)) kept.push(field);
     else dropped.push(field.key);
   }
   if (!VALID_NAME.test(name)) name = slug(dirname);
 
   const body = bodyLines.join('\n').replace(/^\n+/, '').replace(/\s+$/, '');
-  if (!description) description = firstParagraph(body.split('\n'));
-
-  const frontmatter = [`name: ${name}`, `description: ${description}`, ...kept.flatMap(field => field.raw)].join('\n') + '\n';
+  const description = descriptionField?.value || firstParagraph(body.split('\n'));
+  // 原样输出有效块，避免向 YAML 顶层插入未缩进的描述正文。
+  const descriptionLines = descriptionField?.block && descriptionField.value
+    ? descriptionField.raw : [`description: ${description}`];
+  const frontmatter = [`name: ${name}`, ...descriptionLines, ...kept.flatMap(field => field.raw)].join('\n') + '\n';
   return {name, description, frontmatter, body, dropped, text: `---\n${frontmatter}---\n\n${body}\n`};
 }
 

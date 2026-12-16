@@ -13,7 +13,7 @@
 //
 // 测法：真装的 Control UI，metre-board 场景、820 宽（落入浮层分支），把总谱打开成浮层，用
 // elementFromPoint 在汉堡按钮中心点判断「谁会先接住这次点击」——必须是按钮本身或它内部的图标，
-// 不能是浮层。再直接点一下按钮，断言捕获到开态且冒泡 <100ms，不是等出一段渐进延迟；然后用
+// 不能是浮层。再直接点一下按钮，断言首帧已打开、捕获到开态且冒泡 <100ms，不是等出一段渐进延迟；然后用
 // elementFromPoint 命中抽屉里会话列表第一项，必须落在侧栏自身上，不能落在浮层上。
 // 反例：去掉 is-overlay 的 top 覆盖（把它设回 0），同样的点击必须被浮层吞掉，抽屉打不开。
 import assert from 'node:assert/strict';
@@ -114,9 +114,10 @@ test('820 宽 Metre 浮层打开后，汉堡按钮点得到、抽屉立刻开（
   assert.ok(hit.hitsButton, `汉堡按钮被盖住，点击会落到 ${hit.topTag}（${JSON.stringify(hit.rect)}）`);
 
   // 2) 从最早捕获到 DOM 开态且本次点击冒泡完毕；事件排队和提交后等帧单独报告，不等同于实际绘制耗时。
-  const {elapsed: drawerAt, queue, commit, bubble, sample, wall} = await clickAndMeasureDrawer(page, hit.rect, '.topbar-nav-toggle', 40);
+  const {elapsed: drawerAt, frame, queue, commit, bubble, sample, wall} = await clickAndMeasureDrawer(page, hit.rect, '.topbar-nav-toggle', 40);
   assert.ok(drawerAt >= 0, '点了汉堡按钮，抽屉始终没打开');
   t.diagnostic(`抽屉点击 ms：事件→捕获 ${queue.toFixed(1)}，捕获→开态 ${commit.toFixed(1)}，捕获→冒泡 ${bubble.toFixed(1)}，就绪→采样 ${sample.toFixed(1)}，事件→采样 ${wall.toFixed(1)}`);
+  assert.equal(frame, 1, `抽屉在第 ${frame} 帧才打开，应当在首帧内打开`);
   assert.ok(drawerAt < 100, `抽屉从捕获点击到开态且冒泡用了 ${drawerAt.toFixed(1)}ms，应当 <100ms`);
 
   // 3) #767 回归：抽屉的 shell--nav-drawer-open 状态开了，不代表看得到、点得到——浮层（z-index:300）
