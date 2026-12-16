@@ -1,0 +1,66 @@
+/* 讲给我听：6 板块清爽排版（先看选项识考点 / 回题干秒杀 / 逐词带读行行紧贴 / 一块块大白话 / 四个选项逐词扫 / 送分搭配 / 一句话钉牢） */
+#pinkie-study-desk .pkp-lecture{display:grid;gap:20px;min-width:0;padding-top:16px;white-space:normal;overflow-wrap:anywhere}
+#pinkie-study-desk .pkp-lecture .pkp-lead{margin:0;font:600 var(--pkp-lecture, 26px)/1.6 var(--pkg-display);color:var(--pkg-ink)}
+#pinkie-study-desk .pkp-lecture .pkp-say,
+#pinkie-study-desk .pkp-lecture .pkp-p,
+#pinkie-study-desk .pkp-lecture .pkp-whole{margin:0;font:400 var(--pkp-lecture, 26px)/1.7 var(--serif,var(--pkg-display));color:var(--pkg-ink);text-wrap:pretty}
+#pinkie-study-desk .pkp-lecture .pkp-sec{display:grid;gap:10px;min-width:0;padding-top:16px;border-top:1px solid var(--pkg-line)}
+#pinkie-study-desk .pkp-lecture .pkp-sec__title{margin:0 0 4px;font:700 calc(var(--pkp-lecture, 26px) * .62)/1.2 var(--pk-sans,system-ui);letter-spacing:.08em;color:var(--pkg-b,#DB1F74)}
+#pinkie-study-desk .pkp-lecture small{display:block;margin:0 0 8px;font:600 calc(var(--pkp-lecture, 26px) * .5)/1 var(--pk-sans,system-ui);letter-spacing:.14em;color:var(--pkg-ink-3c,var(--pkg-ink-3))}
+#pinkie-study-desk .pkp-lecture .pkp-read{display:grid;gap:6px;min-width:0;padding-top:14px;border-top:1px solid var(--pkg-line)}
+/* 逐词带读 & 四个选项逐词扫：词一行、行行紧贴，三列对齐；重点词同行末尾轻贴紧凑联想速记胶囊，不拉高页面 */
+#pinkie-study-desk .pkp-lecture .pkp-wlist{display:flex;flex-direction:column;gap:0;min-width:0}
+#pinkie-study-desk .pkp-lecture .pkp-wlist > .pkp-p{margin:0}
+#pinkie-study-desk .pkp-lecture .pkp-wrow{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;padding:2.5px 0}
+#pinkie-study-desk .pkp-lecture .pkp-wrow.is-hit{background:color-mix(in srgb,var(--pkg-b,#DB1F74) 10%,transparent);border-radius:6px;padding-left:6px;padding-right:6px;margin:0 -6px}
+#pinkie-study-desk .pkp-lecture .pkp-wrow.has-memo{padding-bottom:3.5px}
+#pinkie-study-desk .pkp-lecture .pkp-en{font:600 var(--pkp-lecture, 26px)/1.45 var(--serif,var(--pkg-display));color:var(--pkg-ink)}
+#pinkie-study-desk .pkp-lecture .pkp-wrow .pkp-en{flex:0 0 7.4em;white-space:nowrap}
+#pinkie-study-desk .pkp-lecture .pkp-py{display:inline-block;margin:0;font:400 var(--pkp-lecture, 26px)/1.45 var(--pkg-display);letter-spacing:.02em;color:var(--pkg-ink-3c,var(--pkg-ink-3))}
+#pinkie-study-desk .pkp-lecture .pkp-wrow .pkp-py{flex:0 0 5.0em;white-space:nowrap}
+#pinkie-study-desk .pkp-lecture .pkp-zh{font:400 var(--pkp-lecture, 26px)/1.45 var(--pkg-display);color:var(--pkg-ink-2)}
+#pinkie-study-desk .pkp-lecture .pkp-wrow .pkp-zh{flex:0 1 auto;min-width:3.8em}
+#pinkie-study-desk .pkp-lecture .pkp-memo{flex:0 1 auto;display:inline-flex;align-items:baseline;gap:5px;margin:0;padding:1px 8px 1px 4px;border-radius:6px;background:color-mix(in srgb,var(--pkg-gold,#C99A3E) 11%,transparent);font:400 calc(var(--pkp-lecture, 26px) * .60)/1.35 var(--pk-sans,system-ui);color:var(--pkg-ink-2);white-space:normal;text-wrap:pretty}
+#pinkie-study-desk .pkp-lecture .pkp-memo__tag{flex:none;display:inline-block;padding:0 5px;border-radius:4px;font:700 calc(var(--pkp-lecture, 26px) * .48)/1.3 var(--pk-sans,system-ui);font-style:normal;color:#8A5A12;background:color-mix(in srgb,var(--pkg-gold,#C99A3E) 22%,transparent)}
+#pinkie-study-desk[data-theme="night"] .pkp-lecture .pkp-memo{background:color-mix(in srgb,#F2CA7A 12%,transparent);color:var(--pkg-ink-2)}
+#pinkie-study-desk[data-theme="night"] .pkp-lecture .pkp-memo__tag{color:#F5D488;background:color-mix(in srgb,#F2CA7A 20%,transparent)}
+/* 一块块大白话 + 整句 + 多句段落精讲子标题与避坑 */
+#pinkie-study-desk .pkp-lecture .pkp-blist{display:grid;gap:6px;min-width:0}
+#pinkie-study-desk .pkp-lecture .pkp-bline{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px;line-height:1.6}
+#pinkie-study-desk .pkp-lecture .pkp-arr{color:var(--pkg-ink-3c,var(--pkg-ink-3));font-size:var(--pkp-lecture, 26px)}
+#pinkie-study-desk .pkp-lecture .pkp-sent-head{margin:12px 0 2px;padding:3px 10px;width:fit-content;border-radius:6px;background:color-mix(in srgb,var(--pkg-b,#DB1F74) 10%,transparent);font:700 calc(var(--pkp-lecture, 26px) * .56)/1.35 var(--pk-sans,system-ui);letter-spacing:.06em;color:var(--pkg-b,#DB1F74)}
+#pinkie-study-desk .pkp-lecture .pkp-wlist > .pkp-sent-head:first-child,
+#pinkie-study-desk .pkp-lecture .pkp-sec > .pkp-sent-head:first-of-type{margin-top:2px}
+#pinkie-study-desk .pkp-lecture .pkp-whole{margin-top:4px;padding-top:8px;border-top:1px dashed var(--pkg-line);font-weight:500}
+#pinkie-study-desk .pkp-lecture .pkp-whole small{display:inline-block;margin:0 8px 0 0;color:var(--pkg-ink-3c,var(--pkg-ink-3))}
+#pinkie-study-desk .pkp-lecture .pkp-pit{margin:0;padding:6px 12px;border-radius:6px;background:color-mix(in srgb,#C87A1E 10%,transparent);font:400 calc(var(--pkp-lecture, 26px) * .78)/1.55 var(--pk-sans,system-ui);color:var(--pkg-ink-2)}
+#pinkie-study-desk .pkp-lecture .pkp-pit small{display:inline-block;margin:0 8px 0 0;color:#9B5A0B;font-weight:700}
+#pinkie-study-desk .pkp-lecture .pkp-refbox{display:grid;gap:4px;padding:10px 14px;border-radius:8px;border-left:3px solid var(--pkg-gold,#C99A3E);background:color-mix(in srgb,var(--pkg-gold,#C99A3E) 8%,transparent)}
+#pinkie-study-desk .pkp-lecture .pkp-refbox small{margin:0;color:#8A6114}
+#pinkie-study-desk[data-theme="night"] .pkp-lecture .pkp-pit small,
+#pinkie-study-desk[data-theme="night"] .pkp-lecture .pkp-refbox small{color:#F2CA7A}
+/* 一句话钉牢 */
+#pinkie-study-desk .pkp-lecture .pkp-pin{display:grid;gap:4px;padding:10px 14px;border-radius:8px;border-left:3px solid var(--pkg-gold,#C99A3E);background:color-mix(in srgb,var(--pkg-gold,#C99A3E) 9%,transparent)}
+#pinkie-study-desk .pkp-lecture .pkp-pin small{margin:0;color:var(--pkg-gold,#A67B28)}
+#pinkie-study-desk .pkp-lecture .pkp-pin .pkp-p{font-weight:600}
+@media (max-width:680px){
+  #pinkie-study-desk .pkp-lecture .pkp-wrow{gap:2px 8px}
+  #pinkie-study-desk .pkp-lecture .pkp-wrow .pkp-en{flex-basis:6.2em}
+  #pinkie-study-desk .pkp-lecture .pkp-wrow .pkp-py{flex-basis:4.4em}
+  #pinkie-study-desk .pkp-lecture .pkp-memo{flex:1 0 100%;margin-top:2px}
+}
+@container drill (max-width:580px){
+  #pinkie-study-desk .pkp-lecture .pkp-memo{flex:1 0 100%;margin-top:2px}
+}
+
+/* 内置模型对话框：讲解字号 */
+#pinkie-study-desk .desk-lecture-size{display:grid;gap:8px;margin:0 1px 14px;padding:12px 14px;border:1px solid var(--hair);border-radius:13px;background:var(--card)}
+#pinkie-study-desk .desk-lecture-size-copy{display:grid;gap:3px}
+#pinkie-study-desk .desk-lecture-size-copy p{margin:0;color:var(--ink-2);font:12px/1.5 var(--sans)}
+#pinkie-study-desk .desk-lecture-size-controls{display:flex;align-items:center;gap:10px}
+#pinkie-study-desk .desk-lecture-size-step{flex:none;min-width:40px;height:34px;padding:0 10px;border:1px solid var(--hair-2);border-radius:9px;background:var(--paper);color:var(--ink);font:700 14px var(--sans);cursor:pointer}
+#pinkie-study-desk .desk-lecture-size-controls input[type="range"]{flex:1;min-width:0;height:22px;accent-color:var(--pink-solid,#DB1F74);cursor:pointer}
+#pinkie-study-desk .desk-lecture-size-value{flex:none;min-width:2.4em;color:var(--ink);font:700 16px/1 var(--sans);text-align:right}
+#pinkie-study-desk .desk-lecture-size-preview{display:flex;align-items:baseline;gap:12px;margin:2px 0 0;color:var(--ink);font-weight:600;line-height:1.35;white-space:nowrap;overflow:hidden}
+#pinkie-study-desk .desk-lecture-size-preview span{font-weight:400;color:var(--ink-2)}
+#pinkie-study-desk .pk-sheet:has(.pkp-fb__lecture){width:min(860px,100%);max-height:min(76vh,680px);overflow-y:auto;align-items:start}
