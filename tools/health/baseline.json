@@ -1,6 +1,6 @@
 {
   "injectionTotals": {
-    "important": 5065,
+    "important": 5059,
     "importantIndirect": 7,
     "mutationObserverRefs": 20,
     "mutationObservers": 28,
@@ -419,7 +419,7 @@
     "ui/injections/laolao-desensitize.js": {
       "important": 3,
       "importantIndirect": 0,
-      "lines": 352,
+      "lines": 350,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1277,7 +1277,7 @@
     "ui/injections/laolao-metre-backstage.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 223,
+      "lines": 158,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1303,7 +1303,7 @@
     "ui/injections/laolao-metre-board.css": {
       "important": 3,
       "importantIndirect": 0,
-      "lines": 499,
+      "lines": 496,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1316,7 +1316,7 @@
     "ui/injections/laolao-metre-board.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 435,
+      "lines": 362,
       "mutationObserverRefs": 0,
       "mutationObservers": 1,
       "observeUnclear": 0,
@@ -1329,7 +1329,7 @@
     "ui/injections/laolao-metre-brand.css": {
       "important": 69,
       "importantIndirect": 0,
-      "lines": 250,
+      "lines": 245,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1342,7 +1342,7 @@
     "ui/injections/laolao-metre-brand.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 252,
+      "lines": 251,
       "mutationObserverRefs": 0,
       "mutationObservers": 1,
       "observeUnclear": 0,
@@ -1472,7 +1472,7 @@
     "ui/injections/laolao-metre-engine.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 1343,
+      "lines": 1279,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1498,7 +1498,7 @@
     "ui/injections/laolao-metre-keys.css": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 175,
+      "lines": 164,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1613,7 +1613,7 @@
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-metre-skin.css": {
-      "important": 2256,
+      "important": 2251,
       "importantIndirect": 0,
       "lines": 2551,
       "mutationObserverRefs": 0,
@@ -1654,7 +1654,7 @@
     "ui/injections/laolao-metre-transition.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 218,
+      "lines": 217,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1693,7 +1693,7 @@
     "ui/injections/laolao-mode-menu-fx.css": {
       "important": 11,
       "importantIndirect": 0,
-      "lines": 592,
+      "lines": 569,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1966,7 +1966,7 @@
     "ui/injections/laolao-power-settings.css": {
       "important": 1,
       "importantIndirect": 0,
-      "lines": 398,
+      "lines": 396,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -2473,7 +2473,7 @@
     "ui/injections/laolao-session-cards.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 527,
+      "lines": 526,
       "mutationObserverRefs": 1,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -2590,7 +2590,7 @@
     "ui/injections/laolao-sidebar-surface.css": {
       "important": 186,
       "importantIndirect": 0,
-      "lines": 311,
+      "lines": 310,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -2616,7 +2616,7 @@
     "ui/injections/laolao-sidebar.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 2143,
+      "lines": 2129,
       "mutationObserverRefs": 1,
       "mutationObservers": 1,
       "observeUnclear": 0,
@@ -2952,9 +2952,9 @@
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-theme.css": {
-      "important": 557,
+      "important": 556,
       "importantIndirect": 0,
-      "lines": 5389,
+      "lines": 5387,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -3262,20 +3262,45 @@
       "subtreeObserverCalls": 0,
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
+    },
+    "ui/injections/laolao-metre-perm.css": {
+      "important": 0,
+      "importantIndirect": 0,
+      "lines": 150,
+      "mutationObserverRefs": 0,
+      "mutationObservers": 0,
+      "observeUnclear": 0,
+      "setIntervalRefs": 0,
+      "setIntervals": 0,
+      "subtreeObserverCalls": 0,
+      "windowGlobals": 0,
+      "windowGlobalsIndirect": 0
+    },
+    "ui/injections/laolao-metre-perm.js": {
+      "important": 0,
+      "importantIndirect": 0,
+      "lines": 445,
+      "mutationObserverRefs": 0,
+      "mutationObservers": 0,
+      "observeUnclear": 0,
+      "setIntervalRefs": 0,
+      "setIntervals": 0,
+      "subtreeObserverCalls": 0,
+      "windowGlobals": 0,
+      "windowGlobalsIndirect": 0
     }
   },
   "longFiles": {
-    "patch/apply-chat-timeline.mjs": 1978,
     "services/mode-architecture/learning.mjs": 2495,
     "services/mode-architecture/session-lineage.mjs": 1894,
     "tests/mode-architecture.test.mjs": 3294,
-    "tests/resume-ui.test.cjs": 2003,
+    "tests/resume-ui.test.cjs": 1993,
     "ui/injections/laolao-metre-skin.css": 2552,
     "ui/injections/laolao-model-picker.js": 2049,
     "ui/injections/laolao-resume.js": 2611,
     "ui/injections/laolao-settings-user.js": 1636,
     "ui/injections/laolao-sidebar.js": 2143,
-    "ui/injections/laolao-theme.css": 5389,
+    "ui/injections/laolao-theme.css": 5387,
     "ui/injections/laolao-workbench.js": 2339
   },
   "manualVersions": {
@@ -3544,7 +3569,7 @@
     ],
     "total": 4
   },
-  "patchApplyFiles": 34,
+  "patchApplyFiles": 1,
   "tests": {
     "browserFilePaths": [
       "tests/learning-desk.test.mjs",

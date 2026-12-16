@@ -6,8 +6,6 @@ import path from 'node:path';
 import {DEVICES, normalizeDevice, zenerResult, deviceResult, createDeviceState, saveDeviceState} from '../services/mode-architecture/learning-devices.mjs';
 import {LearningInteractionStore, createLearningActivityTool, learningPrompt} from '../services/mode-architecture/learning.mjs';
 import {runLearningCompute} from '../services/mode-architecture/learning-compute.mjs';
-import {pinkieLearningInlineReferences, transformLearningInlineKinds} from '../patch/apply-chat-timeline.mjs';
-import vm from 'node:vm';
 
 const key = 'agent:learning:device-tests';
 const fixture = t => { const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-device-')); t.after(() => fs.rmSync(root, {recursive: true, force: true})); return new LearningInteractionStore({root, workspace: path.join(root, 'workspace')}); };
@@ -18,17 +16,6 @@ const event = (r, type, values) => apply(r, {events: [{id: 'event-' + ++seq, typ
 
 test('browser and server use exactly the same teaching engine', () => {
   assert.equal(fs.readFileSync(new URL('../ui/injections/laolao-learning-devices-engine.js', import.meta.url), 'utf8'), fs.readFileSync(new URL('../services/mode-architecture/learning-devices.mjs', import.meta.url), 'utf8'));
-});
-test('native timeline accepts all new component references and upgrades only its whitelist', () => {
-  const helper=pinkieLearningInlineReferences.toString(),legacy=helper.replace("'memory_lab', 'device_lab', 'illustrated_guide', ",'');
-  const prefix='/* untouched streaming */\n',suffix='\n/* untouched history and composer */';
-  const updated=transformLearningInlineKinds(prefix+legacy+suffix);
-  assert.ok(updated.startsWith(prefix)&&updated.endsWith(suffix));assert.equal(transformLearningInlineKinds(updated),updated);
-  const run=vm.runInNewContext(updated+'\npinkieLearningInlineReferences');
-  for(const kind of ['device_lab','memory_lab','illustrated_guide']){
-    const result=run([{messages:[{message:{}}]}],()=>[{name:'learning_activity',outputText:JSON.stringify({inline:{v:1,kind,id:'test',sessionKey:key}})}]);
-    assert.equal(result[0].kind,kind);
-  }
 });
 test('zener model conserves current and distinguishes dropout, knee and over-power', () => {
   const p = {Vin: 12, R: 330, RL: 1000, Vz: 5.1}, r = zenerResult(p);

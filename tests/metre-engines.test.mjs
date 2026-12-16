@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import {EventEmitter} from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -231,6 +232,59 @@ test('a symlink shipped as the engine binary is refused', async () => {
   assert.equal(fs.existsSync(path.join(service.dir, 't3')), false);
 });
 
+// 开机自启（registerEngines 里 prefs.enabled 时 service.start()）和引擎台 ensureRunning / 打开开关会同时调 start()：
+// 两个调用都在 await 安装 / 找端口时看到 child 还是空，各下一遍、各起一个 t3，先起的那个被覆盖成孤儿进程。
+function fakeChild(spawned) {
+  const child = new EventEmitter();
+  child.pid = 4000 + spawned.length;
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  child.kill = () => { child.killed = true; };
+  setImmediate(() => child.stdout.emit('data', Buffer.from('T3 Code server is ready')));
+  return child;
+}
+
+test('two start() calls at once download once and run a single engine process', async () => {
+  const root = tmp();
+  const {calls, service} = fakeInstall(root);
+  const spawned = [];
+  service.spawnImpl = () => { const child = fakeChild(spawned); spawned.push(child); return child; };
+  const [a, b] = await Promise.all([service.start(), service.start()]);
+  assert.equal(spawned.length, 1, 'only one t3 process is started');
+  assert.equal(calls.filter(call => call[0] === 'curl').length, 2, 'the release and its checksum list are downloaded once');
+  assert.equal(service.child, spawned[0]);
+  assert.ok(a.running && b.running);
+  assert.equal(a.port, b.port);
+  service.stop();
+});
+
+test('two start() calls at once on an installed engine still run a single process, and a later start() reuses it', async () => {
+  const root = tmp();
+  const {service} = fakeInstall(root);
+  fs.mkdirSync(service.dir, {recursive: true});
+  fs.writeFileSync(service.exe, 'exe');
+  const spawned = [];
+  service.spawnImpl = () => { const child = fakeChild(spawned); spawned.push(child); return child; };
+  await Promise.all([service.start(), service.start(), service.start()]);
+  assert.equal(spawned.length, 1);
+  assert.equal(spawned[0].killed, undefined, 'the running process is not killed');
+  await service.start();
+  assert.equal(spawned.length, 1, 'start() while running returns the running one');
+  service.stop();
+});
+
+test('when a shared start() fails, every caller sees the error and the next start() tries again', async () => {
+  const root = tmp();
+  const {service} = fakeInstall(root, {corrupt: true});
+  const spawned = [];
+  service.spawnImpl = () => { const child = fakeChild(spawned); spawned.push(child); return child; };
+  const results = await Promise.allSettled([service.start(), service.start()]);
+  assert.deepEqual(results.map(r => r.status), ['rejected', 'rejected']);
+  assert.ok(results.every(r => /校验不对/.test(r.reason.message)));
+  assert.equal(spawned.length, 0);
+  await assert.rejects(service.start(), /校验不对/, 'a failed start is not cached');
+});
+
 test('provider status keeps sign-in state and plan but never the account e-mail', () => {
   const home = tmp();
   fs.mkdirSync(path.join(home, 'caches'));
@@ -271,7 +325,7 @@ test('gateway methods: off by default, the switch is remembered, nothing starts 
   const methods = {};
   const register = (api, name, fn) => { methods[name] = fn; };
   const service = registerEngines({logger: null}, {base, register});
-  assert.deepEqual(Object.keys(methods).sort(), ['account', 'catalog', 'choose', 'diff', 'enable', 'install', 'open', 'organize', 'players', 'registry', 'respond', 'say', 'session', 'setup', 'signin', 'status', 'stop', 'thread', 'threads', 'turnOn'].map(name => 'pinkie.engines.' + name));
+  assert.deepEqual(Object.keys(methods).sort(), ['account', 'catalog', 'choose', 'delete', 'diff', 'enable', 'install', 'open', 'organize', 'players', 'registry', 'respond', 'say', 'session', 'setup', 'signin', 'status', 'stop', 'thread', 'threads', 'turnOn'].map(name => 'pinkie.engines.' + name));
   assert.equal(service.root, path.join(base, 'engines'));
   const first = await methods['pinkie.engines.status']();
   assert.equal(first.enabled, false);

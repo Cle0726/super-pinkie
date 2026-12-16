@@ -40,9 +40,9 @@
     n.prepend(dot);
     n.classList.toggle('pk-ml-unread', Boolean(s.unread));
     let time = aside.querySelector(':scope > .pinkie-session-time');
-    if (!time) { time = el('time', 'pinkie-session-time'); aside.prepend(time); }
+    if (!time) time = el('time', 'pinkie-session-time');
     time.dataset.at = String(stamp(s.updatedAt)); time.textContent = relTime(stamp(s.updatedAt));
-    const actions = aside.querySelector(':scope > .laolao-row-actions');
+    const actions = aside.querySelector(':scope > .laolao-row-actions'); aside.insertBefore(time, actions);
     if (actions && !s.archived && !n.classList.contains('pinkie-session-part')) {
       const pinned = Boolean(api.state?.pins?.includes(s.key));
       actions.prepend(mini(pinned ? '取消置顶' : '置顶', pinned ? '⤓' : '⤒', () => api.togglePin?.(s.key)),
@@ -52,7 +52,7 @@
   }
   function decorate(groups, rows, api) {
     const byKey = new Map((rows || []).map((s) => [s.key, s]));
-    for (const n of groups.querySelectorAll('.session-row-host[data-session-key]')) { const s = byKey.get(n.dataset.sessionKey); if (s) row(n, s, api); } window.PinkieMetreWorktree?.mark(groups);   // S7：行里「目录 · 分支」（laolao-metre-worktree.js）
+    for (const n of groups.querySelectorAll('.session-row-host[data-session-key]')) { const s = byKey.get(n.dataset.sessionKey); if (s) row(n, s, api); } window.PinkieMetreWorktree?.mark(groups); window.Pinkie?.metrePeek?.mark(groups, byKey);   // S7：行里「目录 · 分支」（laolao-metre-worktree.js）；L28：悬停预览卡（laolao-metre-peek.js）
     for (const g of groups.querySelectorAll(':scope > .laolao-group')) {
       const head = g.querySelector(':scope > .laolao-group__head'), more = head?.querySelector(':scope > .pinkie-recent-menu');
       const first = g.querySelector(':scope > .laolao-group__list > .pinkie-session-date');

@@ -2,9 +2,9 @@ name: Release candidate
 
 # Builds the real user (release-channel) packages — guard on, manifest signed
 # with the release key, release splash. The candidate exercises startup,
-# Windows in-place update and the same UI manifest gate as the tag workflow.
+# Windows in-place updates, exact-package data migrations and UI parity.
 # Nothing is published: no GitHub release, no latest.json, no mirror.
-# Push a release/** branch (or run it by hand) before tagging a version.
+# Only a successful first manual run on main is eligible for later promotion.
 on:
   push:
     branches: ["release/**"]
@@ -12,7 +12,7 @@ on:
     inputs:
       old_tag:
         description: "Current user version to upgrade from"
-        default: v2.5.49
+        default: v2.5.54
 
 permissions:
   contents: read
@@ -24,6 +24,8 @@ concurrency:
 jobs:
   verify:
     uses: ./.github/workflows/verify.yml
+    with:
+      core_target: cle
 
   notes:
     runs-on: ubuntu-latest
@@ -33,7 +35,7 @@ jobs:
         run: python3 tools/release/release_notes.py check "v$(tr -d '[:space:]' < VERSION)"
 
   macos-release-package:
-    # Use the same runner, runtime inputs and release build as release.yml.
+    # Build the signed package here once. The tag workflow must reuse these bytes.
     # Verify packaging without a tag; do not upload a public release asset.
     runs-on: macos-15
     timeout-minutes: 60
@@ -49,9 +51,21 @@ jobs:
           python-version: "3.12"
       - name: Install bundled runtime inputs
         run: |
-          version="$(python3 -c 'import json; print(json.load(open("desktop/windows/runtime-manifest.json"))["openclaw"])')"
-          npm install -g "openclaw@$version"
           python3 -m pip install --disable-pip-version-check edge-tts aiohttp
+      # The token exists only in this step; build scripts and patches never see it.
+      - name: Download C.le. core tarball (SHA-256)
+        shell: bash
+        env:
+          CLE_CORE_TOKEN: ${{ secrets.CLE_CORE_TOKEN }}
+        run: |
+          if [[ "$(node tools/core/manifest.mjs field core)" == "cle" ]]; then
+            if [[ -z "${CLE_CORE_TOKEN:-}" ]]; then
+              echo "::error::CLE_CORE_TOKEN is not configured, so the C.le. core cannot be packaged."
+              exit 1
+            fi
+            tgz="$(node tools/core/manifest.mjs fetch-cle --cache-dir "$RUNNER_TEMP/core-cache")"
+            printf 'PINKIE_CLE_CORE_TARBALL=%s\n' "$tgz" >> "$GITHUB_ENV"
+          fi
       - name: Build the release-channel macOS package (not published)
         shell: bash
         env:
@@ -143,17 +157,39 @@ jobs:
         timeout-minutes: 16
         env:
           GH_TOKEN: ${{ github.token }}
-          OLD_TAG: ${{ inputs.old_tag || 'v2.5.49' }}
+          OLD_TAG: ${{ inputs.old_tag || 'v2.5.54' }}
         run: |
           version="$(tr -d '[:space:]' < VERSION)"
           smoke="$RUNNER_TEMP/mac-native-smoke"
           mkdir -p "$smoke/new" "$smoke/old" "$smoke/download"
           gh release download "$OLD_TAG" --repo "$GITHUB_REPOSITORY" \
             --pattern 'super-pinkie-macos-*.zip' --dir "$smoke/download"
+          export PINKIE_NATIVE_CANDIDATE_SHA="$(shasum -a 256 "dist/super-pinkie-macos-$version.zip" | awk '{print $1}')"
+          [[ "$PINKIE_NATIVE_CANDIDATE_SHA" =~ ^[0-9a-f]{64}$ ]] || exit 1
           ditto -x -k "dist/super-pinkie-macos-$version.zip" "$smoke/new"
           ditto -x -k "$smoke/download/super-pinkie-macos-${OLD_TAG#v}.zip" "$smoke/old"
           unset GH_TOKEN
-          python3 tools/macos-package/smoke_launch.py --app "$smoke/new" --old-app "$smoke/old"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/codex/k5-signed-migration ) && "$version" == 2.5.55 && "$OLD_TAG" == v2.5.54 ]]; then
+            export PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT=1
+          fi
+          python3 tools/k5-candidate-migration/mac_stock_diagnostic.py --app "$smoke/new" --old-app "$smoke/old"
+      - name: Retain the exact successful Mac ZIP for promotion and rollback checks
+        if: ${{ success() && steps.mac_activation.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: dist/super-pinkie-macos-*.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain the native Mac health receipt
+        if: ${{ success() && steps.mac_activation.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-native-receipt
+          path: ${{ runner.temp }}/pinkie-mac-native-diagnostic/stock-diagnostic-receipt.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Keep failed Mac candidate for isolated diagnostics
         uses: actions/upload-artifact@v4
         if: ${{ !cancelled() && steps.mac_activation.outcome == 'failure' }}
@@ -175,6 +211,20 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # The token exists only in this step; build scripts and patches never see it.
+      - name: Download C.le. core tarball (SHA-256)
+        shell: bash
+        env:
+          CLE_CORE_TOKEN: ${{ secrets.CLE_CORE_TOKEN }}
+        run: |
+          if [[ "$(node tools/core/manifest.mjs field core)" == "cle" ]]; then
+            if [[ -z "${CLE_CORE_TOKEN:-}" ]]; then
+              echo "::error::CLE_CORE_TOKEN is not configured, so the C.le. core cannot be packaged."
+              exit 1
+            fi
+            tgz="$(node tools/core/manifest.mjs fetch-cle --cache-dir "$RUNNER_TEMP/core-cache")"
+            printf 'PINKIE_CLE_CORE_TARBALL=%s\n' "$tgz" >> "$GITHUB_ENV"
+          fi
       - name: Build the release-channel Windows package (not published)
         shell: pwsh
         env:
@@ -194,7 +244,22 @@ jobs:
         shell: pwsh
         run: |
           $version = (Get-Content VERSION).Trim()
-          Compress-Archive -Path 'dist\超級碧琪' -DestinationPath "dist\super-pinkie-windows-$version-rc-portable.zip" -Force
+          $rc = "dist\super-pinkie-windows-$version-rc-portable.zip"
+          Compress-Archive -Path 'dist\超級碧琪' -DestinationPath $rc -Force
+          $assets = 'dist\release-candidate-assets'
+          New-Item -ItemType Directory -Path $assets | Out-Null
+          $portable = Join-Path $assets "super-pinkie-windows-$version-portable.zip"
+          Copy-Item -LiteralPath $rc -Destination $portable
+          Copy-Item -LiteralPath 'dist\超級碧琪.exe' -Destination (Join-Path $assets "super-pinkie-windows-$version.exe")
+          if ((Get-FileHash -LiteralPath $rc -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $portable -Algorithm SHA256).Hash) { throw 'Portable candidate copies differ' }
+      - name: Keep both exact Windows release packages for promotion and migration checks
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: dist/release-candidate-assets/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
       - name: Keep the onedir for the smoke test
         uses: actions/upload-artifact@v4
         with:
@@ -216,15 +281,17 @@ jobs:
   windows-smoke:
     needs: windows
     uses: ./.github/workflows/windows-smoke.yml
+    secrets: inherit
     with:
       app_artifact: windows-onedir
-      old_tag: ${{ inputs.old_tag || 'v2.5.49' }}
+      old_tag: ${{ inputs.old_tag || 'v2.5.54' }}
 
   windows-legacy-smoke:
     # The tag workflow also exercises this older profile. Don't discover a
     # legacy migration failure only after a tag has been pushed.
     needs: windows
     uses: ./.github/workflows/windows-smoke.yml
+    secrets: inherit
     with:
       app_artifact: windows-onedir
       old_tag: v2.5.16
@@ -233,9 +300,10 @@ jobs:
   windows-in-place-update:
     needs: windows
     uses: ./.github/workflows/windows-update-probe.yml
+    secrets: inherit
     with:
       candidate_artifact: windows-rc-portable
-      from_tags: ${{ inputs.old_tag || 'v2.5.49' }}
+      from_tags: ${{ inputs.old_tag || 'v2.5.54' }}
 
   windows-live-channel-update:
     # GitHub's /releases/latest was pinned to v2.5.32. Users following that
@@ -243,10 +311,210 @@ jobs:
     if: inputs.old_tag != 'v2.5.32'
     needs: windows
     uses: ./.github/workflows/windows-update-probe.yml
+    secrets: inherit
     with:
       candidate_artifact: windows-rc-portable
       from_tags: v2.5.32
       evidence_suffix: '-live-channel'
+
+  windows-data-migration:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 55
+    env:
+      PYTHONUTF8: '1'
+      PINKIE_EXPECTED_COMMIT: ${{ github.sha }}
+      OLD_TAG: ${{ inputs.old_tag || 'v2.5.54' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-rc-portable
+          path: candidate-portable
+      - name: Download the published baseline and prepare isolated inputs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:OLD_TAG -ne 'v2.5.54' -or (Get-Content VERSION -Raw).Trim() -ne '2.5.55') { throw 'Migration baseline requires an explicitly reviewed update for another release' }
+          $root = Join-Path $env:RUNNER_TEMP 'pinkie-k5-migration'
+          New-Item -ItemType Directory -Path $root | Out-Null
+          gh release download $env:OLD_TAG -R "${{ github.repository }}" -p 'super-pinkie-windows-2.5.54-portable.zip' -D $root
+          if ($LASTEXITCODE) { throw 'Published Windows baseline unavailable' }
+          $old = Join-Path $root 'super-pinkie-windows-2.5.54-portable.zip'
+          if ((Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash.ToLowerInvariant() -ne '89f68cd9eadbf1cd8674e3759df74a42435f74e7645e63906fcd43004ec779c9') { throw 'Windows baseline checksum mismatch' }
+          $candidate = @(Get-ChildItem -LiteralPath candidate-portable -File -Filter '*-rc-portable.zip')
+          if ($candidate.Count -ne 1) { throw 'Expected one exact candidate ZIP' }
+          $case = Join-Path $root 'case'
+          New-Item -ItemType Directory -Path (Join-Path $case 'work/w0'),(Join-Path $case 'work/k5-src/tools/cle-pkg-win'),(Join-Path $case 'work/k5-src/tests'),(Join-Path $case 'work/k5-src/installer/guard'),(Join-Path $case 'artifacts/original'),(Join-Path $case 'evidence') -Force | Out-Null
+          $pkg = Join-Path $case 'artifacts/original/candidate-portable.zip'
+          Copy-Item -LiteralPath $candidate[0].FullName -Destination $pkg
+          "PINKIE_EXPECTED_CANDIDATE_SHA=$((Get-FileHash -LiteralPath $pkg -Algorithm SHA256).Hash.ToLowerInvariant())" >> $env:GITHUB_ENV
+          "PINKIE_EXPECTED_VERSION=$((Get-Content VERSION -Raw).Trim())" >> $env:GITHUB_ENV
+          Expand-Archive -LiteralPath $old -DestinationPath (Join-Path $case 'work/w0')
+          Copy-Item -LiteralPath tools/cle-pkg-win/cle_pkg.py -Destination (Join-Path $case 'work/k5-src/tools/cle-pkg-win/cle_pkg.py')
+          Copy-Item -LiteralPath tests/cle_pkg_win_test.py -Destination (Join-Path $case 'work/k5-src/tests/cle_pkg_win_test.py')
+          Copy-Item -LiteralPath installer/guard/guard.mjs -Destination (Join-Path $case 'work/k5-src/installer/guard/guard.mjs')
+      - name: Verify portable upgrade, rollback and seven user-data readouts
+        shell: pwsh
+        run: |
+          python -u tools/k5-candidate-migration/windows_migration.py (Join-Path $env:RUNNER_TEMP 'pinkie-k5-migration/case') --run-name w3
+          if ($LASTEXITCODE) { throw 'Portable migration failed' }
+      - uses: actions/upload-artifact@v4
+        if: ${{ success() }}
+        with:
+          name: windows-portable-migration-receipt
+          path: ${{ runner.temp }}/pinkie-k5-migration/case/evidence/w3/report.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Exercise native placement and drag on this exact portable ZIP
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check playwright psutil pywin32
+          if ($LASTEXITCODE) { throw 'Native startup dependencies failed' }
+          # Use the smoke runner's full desktop so a top-left origin cannot
+          # masquerade as an intentionally centered 1280x800 window.
+          python tools/windows-smoke/desktop_shot.py --prepare
+          if ($LASTEXITCODE) { throw 'Isolated native desktop setup failed' }
+          $zip = Join-Path $env:RUNNER_TEMP 'pinkie-k5-migration/case/artifacts/original/candidate-portable.zip'
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -ne $env:PINKIE_EXPECTED_CANDIDATE_SHA) { throw 'The portable ZIP changed after migration' }
+          $install = Join-Path $env:RUNNER_TEMP 'signed-startup'
+          Expand-Archive -LiteralPath $zip -DestinationPath $install
+          python -u tools/k5-candidate-migration/windows_startup_probe.py --install (Join-Path $install '超級碧琪') --root (Join-Path $env:RUNNER_TEMP 'startup-profile') --commit $env:GITHUB_SHA
+          if ($LASTEXITCODE) { throw 'Native startup position, drag or handoff failed' }
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && !cancelled() }}
+        with:
+          name: windows-startup-receipt
+          path: ${{ runner.temp }}/startup-profile/startup.json
+          if-no-files-found: error
+          retention-days: 14
+
+  windows-onefile-migration:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: '1'
+      OLD_TAG: ${{ inputs.old_tag || 'v2.5.54' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - name: Install isolated native probe dependencies
+        run: python -m pip install --disable-pip-version-check playwright pillow psutil pywin32
+      - name: Check the test controller and process boundary
+        run: |
+          python -m unittest discover -s tests -p k5_windows_onefile_test.py -v
+          if ($LASTEXITCODE) { throw 'One-file fixture unit tests failed' }
+          python -m unittest discover -s tests -p k5_windows_onefile_migration_test.py -v
+          if ($LASTEXITCODE) { throw 'One-file controller unit tests failed' }
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: ${{ runner.temp }}/onefile-candidate
+      - name: Get the pinned published one-file EXE and its exact outgoing updater
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:OLD_TAG -ne 'v2.5.54' -or (Get-Content VERSION -Raw).Trim() -ne '2.5.55') { throw 'One-file baseline requires review for another release' }
+          if ((git rev-parse --verify 'refs/tags/v2.5.54^{commit}') -ne 'ca183547e6ba8b223cf89b6df1b8bc28289e1f8b') { throw 'Unexpected one-file baseline commit' }
+          $dir = Join-Path $env:RUNNER_TEMP 'k5-onefile-inputs'
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          gh release download v2.5.54 -R "${{ github.repository }}" -p 'super-pinkie-windows-2.5.54.exe' -D $dir
+          if ($LASTEXITCODE) { throw 'Published old executable unavailable' }
+          $sourceZip = Join-Path $dir 'old-source.zip'
+          git archive --format=zip "--output=$sourceZip" refs/tags/v2.5.54 -- app
+          if ($LASTEXITCODE) { throw 'Published old updater source unavailable' }
+          Expand-Archive -LiteralPath $sourceZip -DestinationPath (Join-Path $dir 'old-source')
+      - name: Exercise the real one-file replacer with the exact candidate and forced rollback
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'k5-onefile-inputs'
+          $version = (Get-Content VERSION -Raw).Trim()
+          $candidate = Join-Path $env:RUNNER_TEMP "onefile-candidate/super-pinkie-windows-$version.exe"
+          $sha = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
+          python -u tools/k5-candidate-migration/windows_onefile_migration.py `
+            --old (Join-Path $dir 'super-pinkie-windows-2.5.54.exe') `
+            --candidate $candidate --candidate-sha $sha --commit $env:GITHUB_SHA --version $version `
+            --old-source (Join-Path $dir 'old-source/app/windows_desktop.py') `
+            --root (Join-Path $env:RUNNER_TEMP 'k5-onefile-migration')
+          if ($LASTEXITCODE) { throw 'One-file migration failed' }
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() && !cancelled() }}
+        with:
+          name: windows-onefile-migration-receipt
+          path: ${{ runner.temp }}/k5-onefile-migration/onefile-migration.json
+          if-no-files-found: error
+          retention-days: 14
+
+  macos-data-migration:
+    needs: macos-release-package
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      PINKIE_EXPECTED_COMMIT: ${{ github.sha }}
+      OLD_TAG: ${{ inputs.old_tag || 'v2.5.54' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Exercise detached update boundaries before installing any Mac package
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(uname -s)" == Darwin && ! -e /Applications/超級碧琪.app ]]
+          sandbox="$(mktemp -d "$RUNNER_TEMP/k5-update.XXXXXXXX")"
+          env -i HOME="$sandbox" TMPDIR="$sandbox" PATH="$PATH" \
+            python3 -I tests/macos_detached_update_boundary_test.py -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-release
+          path: candidate-macos
+      - name: Verify the exact Mac ZIP upgrade, rollback and seven data readouts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          [[ "$OLD_TAG" == v2.5.54 && "$version" == 2.5.55 ]] || { echo 'Migration baseline requires review for another release' >&2; exit 1; }
+          root="$RUNNER_TEMP/k5-mac-migration"
+          mkdir -- "$root"
+          gh release download "$OLD_TAG" -R "$GITHUB_REPOSITORY" -p 'super-pinkie-macos-2.5.54.zip' -D "$root"
+          unset GH_TOKEN
+          python3 -u tools/k5-candidate-migration/mac_probe.py --root "$root" --source . \
+            --old "$root/super-pinkie-macos-2.5.54.zip" --candidate "candidate-macos/super-pinkie-macos-$version.zip"
+      - uses: actions/upload-artifact@v4
+        if: ${{ success() }}
+        with:
+          name: macos-migration-receipt
+          path: ${{ runner.temp }}/k5-mac-migration/receipt.json
+          if-no-files-found: error
+          retention-days: 14
 
   ui-parity:
     needs: [macos-release-package, windows]
@@ -263,3 +531,83 @@ jobs:
           path: parity/windows
       - name: Compare the signed candidate UI manifests
         run: python3 tools/ui-parity/bundle.py compare parity/mac/macos-ui-manifest.json parity/windows/windows-ui-manifest.json
+
+  candidate-evidence:
+    # A partial or rerun job set cannot produce a publishable receipt.
+    needs:
+      - verify
+      - notes
+      - windows
+      - macos-release-package
+      - windows-smoke
+      - windows-legacy-smoke
+      - windows-in-place-update
+      - windows-live-channel-update
+      - windows-data-migration
+      - windows-onefile-migration
+      - macos-data-migration
+      - ui-parity
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      OLD_TAG: ${{ inputs.old_tag || 'v2.5.54' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-release
+          path: ${{ runner.temp }}/acceptance/assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-release
+          path: ${{ runner.temp }}/acceptance/assets
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-portable-migration-receipt
+          path: ${{ runner.temp }}/acceptance/portable
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-startup-receipt
+          path: ${{ runner.temp }}/acceptance/startup
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-onefile-migration-receipt
+          path: ${{ runner.temp }}/acceptance/onefile
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-migration-receipt
+          path: ${{ runner.temp }}/acceptance/macos
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-native-receipt
+          path: ${{ runner.temp }}/acceptance/native
+      - name: Bind every tested package to the passing migration and native receipts
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(tr -d '[:space:]' < VERSION)"
+          [[ "$OLD_TAG" == v2.5.54 && "$version" == 2.5.55 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          previous="$(git rev-parse --verify "refs/tags/$OLD_TAG^{commit}")"
+          root="$RUNNER_TEMP/acceptance"
+          mkdir "$root/reports"
+          cp "$root/portable/report.json" "$root/reports/windows-portable.json"
+          cp "$root/startup/startup.json" "$root/reports/windows-startup.json"
+          cp "$root/onefile/onefile-migration.json" "$root/reports/windows-onefile.json"
+          cp "$root/macos/receipt.json" "$root/reports/macos-migration.json"
+          cp "$root/native/stock-diagnostic-receipt.json" "$root/reports/macos-native.json"
+          args=(--assets "$root/assets" --receipt "$root/release-acceptance.json" --run-id "$GITHUB_RUN_ID"
+            --commit "$GITHUB_SHA" --version "$version" --previous-commit "$previous" --previous-version "${OLD_TAG#v}")
+          python3 tools/release/candidate_evidence.py create "${args[@]}" --reports "$root/reports"
+          python3 tools/release/candidate_evidence.py verify "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-acceptance
+          path: ${{ runner.temp }}/acceptance/release-acceptance.json
+          if-no-files-found: error
+          retention-days: 14

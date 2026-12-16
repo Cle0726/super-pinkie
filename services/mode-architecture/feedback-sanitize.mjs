@@ -51,6 +51,15 @@ const HONORIFIC_RE = /(?:先生|老板|老弟|女士|小姐)/g;
 const SELF_NAME_RE = /(?:(?:叫我|称呼我(?:为)?|我是|名字是)\s*[^\s，。,.!！？;；]{1,12})/g;
 const LONG_OPAQUE_RE = /\b[A-Fa-f0-9]{32,}\b|\b[A-Za-z0-9+/]{36,}={0,2}\b/g;
 
+// Reuse the feedback token rules without flattening conversational formatting.
+export function sanitizeHistoryText(input) {
+  return String(input ?? '').normalize('NFKC')
+    .replace(SECRET_TOKEN_RE, '[已隐去]')
+    .replace(BEARER_RE, '[已隐去]')
+    .replace(SECRET_KV_RE, '[已隐去]')
+    .replace(LONG_OPAQUE_RE, '[已隐去]');
+}
+
 export function sanitizeFeedbackText(input, maxLen = 240) {
   let text = String(input ?? '').normalize('NFKC');
   if (!text) return '';
@@ -121,7 +130,18 @@ export function sanitizeFeedbackValue(value, depth = 0) {
   return undefined;
 }
 
+// id 是本机 randomUUID() 生成的记录主键，不是用户内容：只按字符白名单收窄，不能走文本脱敏。
+// 否则 UUID 末段偶尔恰好是「1[3-9] 开头的 11 位数字」，会被 PHONE_RE 改写成 <PHONE>（约 0.03%），
+// 落盘 id 就和内存里记下的 correctionId 对不上，replaceItem 静默找不到记录（tests/feedback.test.mjs:181 偶发）。
+function sanitizeRecordId(id) {
+  return String(id || '').replace(/[^A-Za-z0-9-]/g, '').slice(0, 48);
+}
+
 export function sanitizeFeedbackRecord(record = {}) {
+  return {...sanitizeFeedbackRecordFields(record), id: sanitizeRecordId(record?.id)};
+}
+
+function sanitizeFeedbackRecordFields(record = {}) {
   const type = record?.type === 'correction' ? 'correction' : 'usage';
   const mode = ALLOWED_MODES.has(record?.mode) ? record.mode : 'chat';
   const base = {

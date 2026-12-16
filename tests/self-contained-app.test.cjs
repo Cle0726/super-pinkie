@@ -97,18 +97,8 @@ test('macOS updater selects a build Node with npm when the bundled runtime has n
 test('desktop launchers scope the unrestricted registered-tool policy to their private gateway', () => {
   const mac = readLauncher();
   const windows = read('app/windows_desktop.py') + '\n' + read('app/windows_runtime.py');
-  const patcher = read('patch/apply-local-unrestricted-policy.mjs');
-  const macTheme = read('installer/macos/apply-theme.sh');
-  const install = read('install.sh');
-  const installPs = read('install.ps1');
   assert.match(mac, /environment\["CLE_KK_LOCAL_UNRESTRICTED"\] = "1"/);
   assert.match(windows, /environment\["CLE_KK_LOCAL_UNRESTRICTED"\] = "1"/);
-  assert.match(patcher, /cle-kk-local-unrestricted-policy:v1/);
-  assert.match(patcher, /process\.env\.CLE_KK_LOCAL_UNRESTRICTED !== "1"/);
-  assert.match(patcher, /process\.execPath[\s\S]*openclaw/);
-  assert.match(macTheme, /apply-local-unrestricted-policy\.mjs/);
-  assert.match(install, /apply-local-unrestricted-policy\.mjs/);
-  assert.match(installPs, /apply-local-unrestricted-policy\.mjs/);
 });
 
 test('macOS updater removes only its old app rollback copies after a healthy install', () => {
@@ -273,8 +263,10 @@ test('native startup uses the bundled opaque mascot video instead of exposing th
   assert.match(loading, /scene\.duration - 0\.04/);
   assert.match(loading, /assets\/laolao-splash\.mp4/);
   assert.match(loading, /assets\/laolao-splash-video-poster\.png/);
-  assert.match(loading, /location\.replace\("http:\/\/127\.0\.0\.1:18789\/chat"\)/);
-  assert.doesNotMatch(loading, /location\.replace\("http:\/\/127\.0\.0\.1:18789\/"\)/);
+  // B95: the port comes from the fragment and defaults to the real 18789 gateway.
+  assert.match(loading, /gatewayPort = .*: "18789";/);
+  assert.match(loading, /location\.replace\(`http:\/\/127\.0\.0\.1:\$\{gatewayPort\}\/chat`\)/);
+  assert.doesNotMatch(loading, /location\.replace\(`http:\/\/127\.0\.0\.1:\$\{gatewayPort\}\/`\)/);
   assert.match(loading, /background: #efcbd3/);
   assert.doesNotMatch(loading, /background:\s*transparent/);
   assert.doesNotMatch(loading, /<main\b|超級碧琪正在准备<\/p>/);
@@ -455,12 +447,16 @@ test('macOS updater gives a standard account its own writable App copy', () => {
   assert.match(updater, /\[\[ "\$APP_PATH" == "\$ORIGINAL_APP_PATH" \]\] && ! stop_exact_clekk_gateway/);
 });
 
-test('release workflow publishes both desktop formats from self-contained builders', () => {
+test('candidate builds both self-contained formats and promotion reuses exactly those packages', () => {
+  const candidate = read('.github/workflows/release-candidate.yml');
   const release = read('.github/workflows/release.yml');
-  assert.match(release, /\.\/desktop\/macos\/build\.sh/);
-  assert.match(release, /dist\/super-pinkie-macos-\*\.zip/);
-  assert.match(release, /\.\\build-win\.ps1/);
-  assert.match(release, /dist\/super-pinkie-windows-\*\.exe/);
+  assert.match(candidate, /\.\/desktop\/macos\/build\.sh/);
+  assert.match(candidate, /name: macos-release\s+path: dist\/super-pinkie-macos-\*\.zip/);
+  assert.match(candidate, /\.\\build-win\.ps1 -LegacyOneFile/);
+  assert.match(candidate, /Copy-Item -LiteralPath 'dist\\超級碧琪\.exe' -Destination \(Join-Path \$assets "super-pinkie-windows-\$version\.exe"\)/);
+  assert.match(candidate, /name: windows-release\s+path: dist\/release-candidate-assets\/\*/);
+  assert.doesNotMatch(release, /desktop\/macos\/build\.sh|build-win\.ps1/);
+  assert.match(release, /stage_candidate\.py[\s\S]+candidate_evidence\.py verify[\s\S]+publish-github\.sh/);
 });
 
 test('macOS packaging atomically replaces an existing archive', () => {
@@ -513,8 +509,6 @@ test('M2-2 macOS installer stamps content hashes and updates only the modified f
       'ui/injections/laolao-reasoning-off.svg',
       'ui/assets/laolao-avatar.png',
       'ui/assets/ProviderIcon-crossmodel.svg',
-      'ui/runtime/chat-page-DrPkxqJK.js',
-      'ui/runtime/index-Bvtt7vVx.js',
       'tools/ui-parity/bundle.py',
       'tools/ui-parity/sw_cache.py',
       'tools/assets/stamp.mjs',
@@ -541,6 +535,8 @@ test('M2-2 macOS installer stamps content hashes and updates only the modified f
     const openclawRoot = path.join(tmp, 'openclaw');
     const controlUi = path.join(openclawRoot, 'dist/control-ui');
     fs.mkdirSync(path.join(controlUi, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(controlUi, 'assets/index-Bvtt7vVx.js'), 'export const app = 1;\n', 'utf8');
+    fs.writeFileSync(path.join(controlUi, 'assets/chat-page-DrPkxqJK.js'), 'export const chat = 1;\n', 'utf8');
     fs.writeFileSync(
       path.join(controlUi, 'index.html'),
       '<!doctype html><html><head><script type="module" src="/assets/index-Bvtt7vVx.js?v=@hash&pinkie-surface=6&pinkie-browser=3&pinkie-learning=8"></script></head><body><openclaw-app></openclaw-app></body></html>\n',

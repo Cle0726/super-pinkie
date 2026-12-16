@@ -16,16 +16,33 @@ import {catalog, tierOf} from './metre-models.mjs';
 
 export const PINKIE_INSTANCE = 'claudeAgent-pinkie';
 export const PINKIE_FOLDER = '.claude-metre-pinkie';
-export const PINKIE_LABEL = '碧琪模型';
+export const PINKIE_LABEL = '本机网关';
 export const TOP_EFFORT = 'xhigh';
 // Claude Code 子进程认的变量里，转发口只往 settings.json 的 env 写这几个；钥匙那一格只放会话令牌。
 export const ENV_NAMES = Object.freeze(['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_MODEL', 'ANTHROPIC_DEFAULT_OPUS_MODEL',
   'ANTHROPIC_DEFAULT_SONNET_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL', 'ANTHROPIC_SMALL_FAST_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL',
   'CLAUDE_CODE_EFFORT_LEVEL', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC']);
 const MAX_BODY = 32 * 1024 * 1024;
+// 等上游回响应头最多这么久（#96 L117）。只管「上游一直不回头」，头到了以后流式正文照常一直转，长回答不会被掐。
+// 和 Node 自带 fetch 默认的 headersTimeout 一样长，不比原来更早断非流式的长回答；但不再依赖 fetchImpl 自己会不会超时，
+// 到点回 504 和一句明白话，不是含糊的 502。
+export const UPSTREAM_HEADERS_TIMEOUT_MS = 300_000;
+const TIMED_OUT = Symbol('upstream-headers-timeout');
 const PASS_HEADERS = ['content-type', 'anthropic-version', 'anthropic-beta', 'accept'];
 // Codex 那条路只转这几个；别的（cookie、ChatGPT 账号头之类）一律不转。
 const OPENAI_PASS_HEADERS = ['content-type', 'accept', 'openai-beta'];
+// fetchImpl（undici）连不上碧琪上游时只报一句含糊的「fetch failed」，真正原因
+// （ECONNREFUSED、ENOTFOUND、证书错…）在 error.cause 里。502 不该把这个丢了。
+function withCause(error) {
+  const message = String(error?.message ?? error);
+  const cause = error?.cause;
+  if (!cause) return message;
+  const detail = [cause.code, cause.message ?? (typeof cause === 'string' ? cause : '')].filter(Boolean).join(': ');
+  return detail ? `${message} (${detail})` : message;
+}
+// 这几条走 OpenAI 的请求/错误格式；在还没解析出 codex/chat 之前（整条 handle 都抛的时候）也要认得出来，
+// 不然 Codex / OpenCode 收到的 502 会是 Anthropic 的错误形状，解析失败，盖住真正的网络原因。
+const openaiPath = pathname => pathname === '/v1/responses' || pathname === '/v1/chat/completions';
 
 // 碧琪目录里能给 Claude Code 用的模型：top 档、Claude 系（上游原生就有 Anthropic /v1/messages）、提供方有本机或 https 地址和钥匙。
 // slug 是「提供方/模型」，转发口靠第一段认出是哪个提供方。
@@ -162,8 +179,9 @@ export function readCapped(req, max) {
 
 // 本机转发口。config()：每次请求现读碧琪配置（钥匙不留在这个对象上）。fetchImpl 给测试换。
 export class PinkieRelay {
-  constructor({config = () => ({}), logger = null, fetchImpl = globalThis.fetch, token = crypto.randomBytes(32).toString('base64url')} = {}) {
-    this.config = config; this.logger = logger; this.fetchImpl = fetchImpl;
+  constructor({config = () => ({}), logger = null, fetchImpl = globalThis.fetch, token = crypto.randomBytes(32).toString('base64url'),
+    headersTimeoutMs = UPSTREAM_HEADERS_TIMEOUT_MS} = {}) {
+    this.config = config; this.logger = logger; this.fetchImpl = fetchImpl; this.headersTimeoutMs = headersTimeoutMs;
     Object.defineProperty(this, 'token', {value: token, enumerable: false});
     // defaultModel：Claude Code 那条路的默认模型；codexModel：Codex 那条路的。
     this.server = null; this.port = 0; this.defaultModel = ''; this.codexModel = ''; this.chatModel = '';
@@ -175,7 +193,15 @@ export class PinkieRelay {
 
   async start() {
     if (this.server) return this;
-    const server = http.createServer((req, res) => { this.handle(req, res).catch(error => this.fail(res, 502, 'api_error', this.scrub(error.message))); });
+    const server = http.createServer((req, res) => {
+      this.handle(req, res).catch(error => {
+        // handle() 自己能回的错都在 handle() 里回了（4xx/503/504，都挑对了 openai 选项）；
+        // 这里兜底的是 handle() 以外真正抛出来的（比如 fetchImpl 连接失败），要按路径认出该用哪种错误形状。
+        let openai = false;
+        try { openai = openaiPath(new URL(req.url || '/', 'http://127.0.0.1').pathname); } catch {}
+        this.fail(res, 502, 'api_error', this.scrub(withCause(error)), {openai});
+      });
+    });
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
     this.server = server; this.port = server.address().port;
     return this;
@@ -237,16 +263,27 @@ export class PinkieRelay {
     const config = this.config();
     const family = codex ? 'codex' : chat ? 'chat' : 'claude';
     const route = routeModel(body?.model, pinkieModels(config, {family}), codex ? this.codexModel : chat ? this.chatModel : this.defaultModel);
-    if (!route) return this.fail(res, 503, 'api_error', `碧琪这边没有能给 ${codex ? 'Codex' : chat ? 'OpenCode' : 'Claude Code'} 用的模型`, opts);
+    if (!route) return this.fail(res, 503, 'api_error', `本机网关里没有能给 ${codex ? 'Codex' : chat ? 'OpenCode' : 'Claude Code'} 用的模型`, opts);
     const entry = config?.models?.providers?.[route.provider] || {};
     const key = String(entry.apiKey || '').trim();
     const base = upstreamBase(entry.baseUrl);
-    if (!key || !base) return this.fail(res, 503, 'api_error', '碧琪这个上游没配好', opts);
+    if (!key || !base) return this.fail(res, 503, 'api_error', '本机网关这个上游没配好', opts);
     const headers = openai ? {authorization: `Bearer ${key}`} : {'x-api-key': key, authorization: `Bearer ${key}`};
     for (const name of openai ? OPENAI_PASS_HEADERS : PASS_HEADERS) if (req.headers[name]) headers[name] = String(req.headers[name]);
     headers['content-type'] ||= 'application/json';
     if (!openai) headers['anthropic-version'] ||= '2023-06-01';
-    const upstream = await this.fetchImpl(base + url.pathname, {method: 'POST', headers, body: JSON.stringify({...body, model: route.model})});
+    // 等响应头限时：到点就 abort 掉这次上游请求、回 504。和 fetchImpl 赛跑，fetchImpl 不理 signal 也挂不住。头到了就撤掉计时。
+    const controller = new AbortController();
+    let timer;
+    const timedOut = new Promise(resolve => { timer = setTimeout(() => resolve(TIMED_OUT), this.headersTimeoutMs); });
+    const pending = (async () => this.fetchImpl(base + url.pathname, {method: 'POST', headers, body: JSON.stringify({...body, model: route.model}), signal: controller.signal}))();
+    pending.catch(() => {}); // 超时后被 abort 的那次失败没人等，别变成未处理的拒绝。
+    let upstream;
+    try { upstream = await Promise.race([pending, timedOut]); } finally { clearTimeout(timer); }
+    if (upstream === TIMED_OUT) {
+      controller.abort();
+      return this.fail(res, 504, 'timeout_error', '上游太久没回应，已断开', opts);
+    }
     const out = {'content-type': upstream.headers.get('content-type') || 'application/json'};
     for (const name of ['retry-after', 'anthropic-ratelimit-requests-reset', 'anthropic-ratelimit-tokens-reset', 'request-id',
       'x-ratelimit-reset-requests', 'x-ratelimit-reset-tokens', 'x-request-id']) {
@@ -335,7 +372,7 @@ const tomlString = value => JSON.stringify(String(value));
 export function codexLaunchArgs({baseUrl, token}) {
   if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(String(baseUrl || ''))) throw new Error('转发口地址不对');
   if (!/^[A-Za-z0-9_-]{16,}$/.test(String(token || ''))) throw new Error('转发口令牌不对');
-  const provider = `model_providers.${CODEX_PROVIDER_ID}={name=${tomlString(`碧琪模型`)},base_url=${tomlString(`${baseUrl}/v1`)},wire_api="responses",`
+  const provider = `model_providers.${CODEX_PROVIDER_ID}={name=${tomlString(`本机网关`)},base_url=${tomlString(`${baseUrl}/v1`)},wire_api="responses",`
     + `experimental_bearer_token=${tomlString(token)},requires_openai_auth=false,supports_websockets=false}`;
   return [`model_provider=${tomlString(CODEX_PROVIDER_ID)}`, provider, `model_reasoning_effort=${tomlString(TOP_EFFORT)}`]
     .map(setting => `-c ${quoteArg(setting)}`).join(' ');

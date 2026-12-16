@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chatModelIds, createModelSynchronizer, newModelEntries, recognizedModelId, registerModelSync} from '../services/mode-architecture/model-sync.mjs';
+import {repairModelName} from '../services/mode-architecture/model-setup.mjs';
 
 test('only chat IDs enter the model catalog, with duplicates removed', () => {
   assert.deepEqual(chatModelIds({data: [
@@ -65,8 +66,30 @@ test('sync adds upstream models once, preserves configured entries, and does not
   assert.deepEqual(config.models.providers.mm.models.map((model) => model.id), [
     'gemini-2.5-flash', 'gemini-2.5-flash-thinking', 'gemini-2.5-flash-lite', 'workbuddy/glm-5.3',
   ]);
+  for (const model of config.models.providers.mm.models.slice(1)) assert.equal(model.compat.supportsPromptCacheKey, true);
   assert.equal((await sync.sync({force: true})).added, 0);
   assert.equal(writes, 1);
+});
+
+test('mm discovery retains explicit false inherited from a sibling', async () => {
+  const config = {models: {providers: {mm: {baseUrl: 'http://127.0.0.1:1466/v1', apiKey: 'fixture', models: [
+    {id: 'gemini-3.1-pro-low', compat: {supportsPromptCacheKey: false, supportsStore: false}},
+  ]}}}};
+  const api = {runtime: {config: {current: () => config, async mutateConfigFile({mutate}) { mutate(config); }}}};
+  const fetchImpl = async () => new Response(JSON.stringify({data: [{id: 'gemini-3.1-pro-high'}]}));
+  await createModelSynchronizer(api, {fetchImpl}).sync();
+  assert.deepEqual(config.models.providers.mm.models[1].compat, {supportsPromptCacheKey: false, supportsStore: false});
+});
+
+test('prompt cache migration does not prevent WorkBuddy reasoning recovery', async () => {
+  const model = {id: 'workbuddy/hy4flash', name: 'HY4FLASH', reasoning: false,
+    input: ['text'], compat: {supportsPromptCacheKey: false}};
+  const config = {models: {providers: {mm: {baseUrl: 'http://127.0.0.1:1466/v1', apiKey: 'fixture', models: [model]}}}};
+  const api = {runtime: {config: {current: () => config, async mutateConfigFile({mutate}) { mutate(config); }}}};
+  const fetchImpl = async () => new Response(JSON.stringify({data: [{id: model.id}]}));
+  await createModelSynchronizer(api, {fetchImpl}).sync();
+  assert.equal(model.reasoning, true);
+  assert.deepEqual(model.compat, {supportsPromptCacheKey: false, supportsReasoningEffort: true, supportedReasoningEfforts: ['high']});
 });
 
 test('the gateway automatically refreshes /models after startup and adds image input immediately on loopback', async (t) => {
@@ -504,4 +527,25 @@ test('sync respects explicit contextWindow and reasoning=false overrides in pink
   assert.equal(writes, 0);
   assert.equal(config.models.providers.fixture.models[0].reasoning, false);
   assert.equal(config.models.providers.fixture.models[0].contextWindow, 256000);
+});
+
+// 11-30 协调者：外部引擎「用哪个模型」列表把 id 直接转成名字，版本号的点丢了
+// （「Claude Opus 5 5」应是 5.5）。版本号的两个数字段之间的 - 要变回点。
+test('generated names keep the version dot instead of splitting it into two words', () => {
+  assert.equal(newModelEntries([], ['claude-opus-5-5'])[0].name, 'Claude Opus 5.5');
+  assert.equal(newModelEntries([], ['claude-opus-5-5-high'])[0].name, 'Claude Opus 5.5 High');
+  assert.equal(newModelEntries([], ['claude-opus-4-7'])[0].name, 'Claude Opus 4.7');
+  assert.equal(newModelEntries([], ['claude-sonnet-4-6-thinking'])[0].name, 'Claude Sonnet 4.6 Thinking');
+  // A long numeric tail (a date, not a two-part version) must not be merged.
+  assert.equal(newModelEntries([], ['claude-opus-4-20250514'])[0].name, 'Claude Opus 4 20250514');
+});
+
+// 11-30 协调者：模型名乱码「DeepSeek V4.1 Flash Â· WB」——UTF-8 的「·」被按 Latin-1 解码存坏了。
+// 新存的名字不会再坏；已经存坏的名字在读出来显示时顺手修回。
+test('repairModelName fixes a mojibake middle dot without touching a normal name', () => {
+  assert.equal(repairModelName('DeepSeek V4.1 Flash Â· WB'), 'DeepSeek V4.1 Flash · WB');
+  assert.equal(repairModelName('DeepSeek V4.1 Flash · WB'), 'DeepSeek V4.1 Flash · WB');
+  assert.equal(repairModelName('Claude Opus 5.5'), 'Claude Opus 5.5');
+  assert.equal(repairModelName(undefined), undefined);
+  assert.equal(repairModelName(42), 42);
 });

@@ -543,6 +543,7 @@ export class SessionManager {
       return {...data, cards};
     });
     this.notify(caller.key);
+    try { this.onCard?.(caller.key, card); } catch {}
     return {pending: true, id: card.id, action, session: key,
       message: `已在对话里给用户出了一张确认卡片（${ACTION_NAMES[action]}「${targetTitle}」）。用户点了才会执行，现在还没做；告诉用户等他确认，不要说已经做了`};
   }
@@ -566,6 +567,7 @@ export class SessionManager {
     this.updateStore(data => ({...data, cards: {...data.cards,
       [callerKey]: (data.cards?.[callerKey] || []).map(item => item.id === id ? final : item)}}));
     this.notify(callerKey);
+    try { this.onCard?.(callerKey, final); } catch {}
     return {card: final};
   }
 

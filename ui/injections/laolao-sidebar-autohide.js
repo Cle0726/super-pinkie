@@ -15,11 +15,11 @@
   // Split panes use the native hamburger and an overlay at every width.
   // A wide half must not start the single-window hover controller or make
   // that real menu inert simply because it happens to exceed 850px.
-  const desktop = () => innerWidth > 850
+  const desktop = () => innerWidth > 1100
     && !splitPane()
     && !!document.querySelector('.shell--chat');
   const collapsed = () => sidebar?.classList.contains('sidebar--collapsed');
-  const toggle = () => sidebar?.querySelector('[data-pinkie-sidebar-toggle], button[aria-label="折叠侧边栏"], button[aria-label="展开侧边栏"]');
+  const toggle = () => sidebar?.querySelector('[data-pinkie-sidebar-toggle], button[aria-label="收起侧边栏"], button[aria-label="折叠侧边栏"], button[aria-label="展开侧边栏"]');
   const nativeToggle = () => {
     const button = toggle();
     if (!button) return;
@@ -153,7 +153,7 @@
     // viewport. The topbar button remains keyboard reachable and pins the
     // same native sidebar again, while synchronising this auto-hide owner.
     if (drawerToggle && desktop() && auto
-        && /^(?:chat|project|thinking|learning)$/.test(root.getAttribute('data-laolao-mode') || '')) {
+        && /^(?:chat|project|thinking|learning|unrestricted)$/.test(root.getAttribute('data-laolao-mode') || '')) {
       event.preventDefault(); event.stopImmediatePropagation();
       clearTimeout(closeTimer); clearTimeout(collapseTimer);
       const before = shiftFrom();
@@ -175,7 +175,7 @@
         return;
       }
     }
-    const button = event.target.closest?.('[data-pinkie-sidebar-toggle], .sidebar button[aria-label="折叠侧边栏"], .sidebar button[aria-label="展开侧边栏"]');
+    const button = event.target.closest?.('[data-pinkie-sidebar-toggle], .sidebar button[aria-label="收起侧边栏"], .sidebar button[aria-label="折叠侧边栏"], .sidebar button[aria-label="展开侧边栏"]');
     if (!button || internal || !desktop()) return;
     clearTimeout(closeTimer);
     clearTimeout(collapseTimer);

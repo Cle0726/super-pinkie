@@ -1,11 +1,11 @@
 (() => {
   "use strict";
-
+  if (window.Pinkie?.learning?.notes) { window.__pinkieLearningNotes = window.Pinkie.learning.notes; return; }
   const START_MARKER = "[[CLEKK_LEARNING_START_V1]]";
   const ANSWER_MARKER = "[[CLEKK_LEARNING_ANSWER_V1]]";
   const NEXT_MARKER = "[[CLEKK_LEARNING_NEXT_V1]]";
   const BATCH_MARKER = "[[CLEKK_LEARNING_BATCH_V1]]";
-  const ASSET = "./laolao-learning-question.png";
+  const ASSET = "/laolao-learning-question.png";
   const state = {
     sessionKey: "",
     revision: -1,

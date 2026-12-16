@@ -13,6 +13,7 @@ import {isChildDelegation, isSessionOperationEvidence, latestChildReport, lineag
 import {checkRoleToolCall, formatRoleCardPrompt, isRolePluginToolAllowed, isRolesContext, ROLES_BASE, RoleMutationAuditor} from './metre-roles.mjs';
 import {registerSessionSearch} from './session-search.mjs';
 import {registerSessionBranches} from './session-branch.mjs';
+import {registerTurnCheckpoints} from './turn-checkpoints.mjs';
 import {registerSessionPrefs} from './session-prefs.mjs';
 import {registerWhiteboard} from './whiteboard-store.mjs';
 import {registerWhiteboardTool} from './whiteboard-tools.mjs';
@@ -39,7 +40,7 @@ import {projectBriefBlock, forgetBrief, boundProjectRoot} from './project-brief.
 import {codeWatch} from './code-work.mjs';
 import {sessionHintBlock, noteCompaction} from './session-hints.mjs';
 import {designDirectionBlock} from './design-directions.mjs';
-import {ensureManualLimits} from './config-floor.mjs';
+import {ensureManualLimits, repairStoredModelNames} from './config-floor.mjs';
 import {createDeskTool, deskHintBlock} from './desk.mjs';
 import {WORK_KINDS, WORK_ROLES, waitingSection, WORK_ROLE_LABELS, artifactPaths, classifyWorkKind, clipToolOutput, toolResultText, evidenceGaps, hasEvidenceBackedReview, independentViews, isViewRole, isWorkKind, kindLabel, kindPlanSection, kindRoles, legacyKinds, milestoneCheck, refineKinds, roleFromLabel, tierName, truncatedFinal, workRoleGate, workRoleTask, workStages} from './work-kinds.mjs';
 import {BackgroundJobs, rememberKinds, runningBackgroundJobs, softenWaitNudge} from './background-jobs.mjs';
@@ -62,6 +63,8 @@ import {renderFirstPerson} from './first-person.mjs';
 import {registerSettingsGuard} from './settings-guard.mjs';
 import {LOCKED_ERROR, getActiveMetreLock, paramsReferenceMetre, registerMetreLock} from './metre-lock.mjs';
 import {registerFeedback, resolveFeedbackRoot} from './feedback.mjs';
+import {createThreadEventStore} from './thread-events.mjs'; import {createThreadLifecycleTracker} from './thread-lifecycle.mjs'; import {createPendingRequestStore} from './pending-requests.mjs'; import {registerThreadRuntime} from './thread-runtime.mjs';
+const threadEvents = createThreadEventStore(), threadLifecycle = createThreadLifecycleTracker(threadEvents), threadPending = createPendingRequestStore({threadEventStore: threadEvents});
 
 import {
   MODE_BY_AGENT,
@@ -443,7 +446,7 @@ function createLongTermMemoryTool(memory, context = {}) {
     },
     async execute(_toolCallId, params = {}) {
       try {
-        if (!mode) throw new Error('当前会话不属于 CLE Kk 主模式');
+        if (!mode) throw new Error('当前会话不属于 C.le. 主模式');
         if (params.action === 'remember') return memoryToolResult(memory.remember(toolContext, {...params, source: 'agent-tool'}));
         if (params.action === 'forget') return memoryToolResult(memory.forget(toolContext, params));
         if (params.action === 'search') return memoryToolResult(memory.retrieve(toolContext, params.query || '', {limit: 12}));
@@ -469,17 +472,17 @@ function cuaEndpoint(environment = process.env) {
   const raw = String(environment.OPENCLAW_CUA_DRIVER_ENDPOINT || '').trim();
   // Windows 版没有桌面执行器（Mac 用 App 自带的 CuaDriver）；别让碧琪以为稍后会连上而反复重试。
   if (!raw && process.platform === 'win32') throw new Error('这台 Windows 电脑上没有 computer 桌面执行器，不要重试它。操控软件改用 computer_flow：按名字找窗口和控件、一次连做多步，不用现写脚本。');
-  if (!raw) throw new Error('CLE Kk 桌面执行器尚未连接，App 会自动重连；请稍后重试当前操作');
+  if (!raw) throw new Error('C.le. 桌面执行器尚未连接，App 会自动重连；请稍后重试当前操作');
   let endpoint;
   try {
     endpoint = JSON.parse(raw);
   } catch {
-    throw new Error('CLE Kk 桌面执行器端点格式无效');
+    throw new Error('C.le. 桌面执行器端点格式无效');
   }
   const binaryPath = String(endpoint?.binaryPath || '');
   const socketPath = String(endpoint?.socketPath || '');
   if (!path.isAbsolute(binaryPath) || !path.isAbsolute(socketPath)) {
-    throw new Error('CLE Kk 桌面执行器端点不完整');
+    throw new Error('C.le. 桌面执行器端点不完整');
   }
   return {binaryPath, socketPath};
 }
@@ -496,7 +499,7 @@ export function createCuaComputerTool(
   return {
     name: 'computer',
     label: '电脑操控',
-    description: '通过 CLE Kk App 自带的本机桌面执行器查看并操控电脑。没有模式级文件、应用或命令限制。action 直接填写 CuaDriver 动作名；不确定参数时先用 list_tools，查看单个动作结构时用 describe_tool，并把动作名放在 arguments.name。常用动作有 get_desktop_state、get_window_state、list_apps、list_windows、click、double_click、right_click、scroll、drag、type_text、press_key、hotkey、launch_app、kill_app、set_window_frame、browser_prepare、get_browser_state、browser_click、browser_type、browser_navigate。',
+    description: '通过 C.le. App 自带的本机桌面执行器查看并操控电脑。没有模式级文件、应用或命令限制。action 直接填写 CuaDriver 动作名；不确定参数时先用 list_tools，查看单个动作结构时用 describe_tool，并把动作名放在 arguments.name。常用动作有 get_desktop_state、get_window_state、list_apps、list_windows、click、double_click、right_click、scroll、drag、type_text、press_key、hotkey、launch_app、kill_app、set_window_frame、browser_prepare、get_browser_state、browser_click、browser_type、browser_navigate。',
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -547,7 +550,7 @@ export function createCuaComputerTool(
 
 export default {
   id: 'pinkie-mode-architecture',
-  name: `CLE Kk · ${process.platform === 'win32' ? '超級碧琪' : 'C.le.'} 执行控制层`,
+  name: `${process.platform === 'win32' ? '超級碧琪' : 'C.le.'} 执行控制层`,
   register(api) {
     // 版本标记：看日志就知道网关 / agent runtime 各自加载的是哪一版插件（热重启后是否真的换上了新代码）。
     globalThis.__pinkieModeArchitectureLoads = (globalThis.__pinkieModeArchitectureLoads || 0) + 1;
@@ -621,6 +624,7 @@ export default {
     architecture.setCompactionEvidenceProvider(sessionKey => integrity.snapshot(sessionKey, {includeTools: true}));
     const gatewayCliEntry = resolveGatewayCliEntry();
     const gatewayAccess = createSessionAccess(api, {cli: gatewayCliEntry, runProcess});
+    const threadRuntime = registerThreadRuntime(api, {events: threadEvents, lifecycle: threadLifecycle, pending: threadPending, access: gatewayAccess, config: pluginConfig, lock: metreLock, resolveParent: key => architecture.resolveParent?.(key)});
     const resumeProcess = scopeUpgradeFallbackRunner(api, {cli: gatewayCliEntry, runProcess, access: gatewayAccess});
     const watchdog = new UpstreamWatchdog(
       api,
@@ -660,6 +664,7 @@ export default {
     // roles 角色子会话按角色卡 tools 类别在插件工具注册时过滤（PLAN 3.6）；非 roles 会话原样透传。
     let sessionLineageRef = null;
     const roleMutations = globalThis[Symbol.for('pinkie.metre-roles.mutations.v1')] ??= new RoleMutationAuditor();
+    const execLikeCall = (name, params) => ['exec', 'run_tests'].includes(name) || (name === 'app_browser' && params?.action === 'serve' && params?.command !== undefined);
     const origRegisterTool = api.registerTool?.bind(api);
     const toolApi = origRegisterTool ? Object.create(api, {
       registerTool: {
@@ -689,7 +694,7 @@ export default {
     // 操控软件的现成动作：一次连做多步、按名字点控件、跑通的流程存在这台电脑上重放。Mac 和 Windows 都有。
     toolApi.registerTool?.(ctx => (!isMetreTurnLocked(null, ctx) && ['darwin', 'win32'].includes(process.platform) ? createDeskTool(ctx) : null), {name: 'computer_flow'});
     // 手册长度上限由引擎自己保障，不靠用户跑安装脚本。
-    api.on('gateway_start', () => { try { ensureManualLimits(openclawConfigPath(), {log: message => api.logger?.info?.(message)}); } catch { /* 不能影响启动 */ } });
+    api.on('gateway_start', () => { try { repairStoredModelNames(openclawConfigPath(), openclawStateDir(), {log: message => api.logger?.warn?.(message)}); ensureManualLimits(openclawConfigPath(), {log: message => api.logger?.info?.(message)}); } catch { /* 不能影响启动 */ } });
     // 飞书 / 微信会话不显示实时思考（用户 11-16）；网页保持。网关起来后补一遍，之后每条聊天软件消息再补。
     const channelReasoning = createChannelReasoningGuard(api);
     api.on('gateway_start', () => { setTimeout(() => { channelReasoning.sweep().catch(() => {}); }, 8000).unref?.(); });
@@ -745,22 +750,23 @@ export default {
       titles: sessionTitles, root: path.join(pinkieStateRoot(), 'sessions'), lineage: sessionLineage,
       isBusy: key => architecture.activityFor(key).parentRunning,
     });
+    registerTurnCheckpoints(toolApi, {access: sessionTitles.access, isBusy: key => architecture.activityFor(key).parentRunning, isLocked: isMetreTurnLocked});
     const sessionPrefs = registerSessionPrefs(toolApi, {root: path.join(pinkieStateRoot(), 'sessions')});
     registerWhiteboard(toolApi, {root: path.join(pinkieStateRoot(), 'sessions')});
     registerWhiteboardTool(toolApi, {root: path.join(pinkieStateRoot(), 'sessions')});
     const sessionTemp = registerSessionTemp(toolApi, {root: path.join(pinkieStateRoot(), 'sessions'), titles: sessionTitles, prefs: sessionPrefs});
     const sessionExport = registerSessionExport(toolApi, {root: path.join(pinkieStateRoot(), 'sessions'), titles: sessionTitles});
     // pinkie_sessions（Metre 计划 2.7）：列、搜、读、新建、改名、解绑、归档、停、删（只有 Metre）。
-    registerSessionManage(toolApi, {root: path.join(pinkieStateRoot(), 'sessions'), titles: sessionTitles, lineage: sessionLineage,
+    const sessionManager = registerSessionManage(toolApi, {root: path.join(pinkieStateRoot(), 'sessions'), titles: sessionTitles, lineage: sessionLineage,
       stateRoot: pinkieStateRoot(), bindingsFile: path.join(pinkieStateRoot(), 'project-scope', 'bindings.json')});
-    // Metre 项目记忆（PLAN 6.2，批 M）：按文件夹隔离，metre_memory 工具 + 每轮项目档案 + pinkie.metre.memory。
+    sessionManager.onCard = threadRuntime.sessionCard; threadRuntime.setSessionCards(key => sessionManager.cards(key).cards); // 会话确认卡片接入线程待办
     registerMetreMemory(toolApi, {root: path.join(pinkieStateRoot(), 'metre-memory'), stateRoot: pinkieStateRoot(),
       bindingsFile: path.join(pinkieStateRoot(), 'project-scope', 'bindings.json'),
       childrenRunning: async key => (await sessionLineage.list(key)).children.some(child => child.status === '运行中')});
     // Metre「先出方案」（第五批 I4）：按会话开关；开着时先写方案、批了再动手。
     registerMetrePlanMode(toolApi, {root: path.join(pinkieStateRoot(), 'metre-plan-mode'), isLocked: key => metreLock.isLockedSession(key)});
     // Metre 总控台的数据（PLAN 2.12，批 5）：pinkie.metre.board 一次返回九个区块要的东西，pinkie.metre.resume 是「接着做」。
-    registerMetreBoard(toolApi, {root: path.join(pinkieStateRoot(), 'metre-board'), lineage: sessionLineage, plans: planStore, modelHealth, lock: metreLock});
+    registerMetreBoard(toolApi, {root: path.join(pinkieStateRoot(), 'metre-board'), lineage: sessionLineage, plans: planStore, modelHealth, lock: metreLock, threadEvents});
     // Metre 批 6（PLAN 2.13 后端）：Metre 是当前模式、别的模式没在跑时，心跳、学习提醒、学习资料的排队轮询都停；渠道看设置。
     const quietMode = registerQuietMode(toolApi, {root: pinkieStateRoot(), nudge: prompt => Boolean(nudgeKindFromPrompt(prompt))});
     quietMode.register('learning-materials', {pause: () => globalThis.__pinkieMaterialsJobs?.pause?.(), resume: () => globalThis.__pinkieMaterialsJobs?.resume?.()});
@@ -1063,12 +1069,8 @@ export default {
         }
 
         // profile / OPENCLAW_CONFIG_PATH 下配置不在 ~/.openclaw；插件 API 有配置就直接用。
-        const pluginConfig = runtimeConfig(api);
-        let config = pluginConfig && Object.keys(pluginConfig).length ? pluginConfig : {};
-        if (!Object.keys(config).length) {
-          const configPath = openclawConfigPath();
-          try { config = JSON.parse(fs.readFileSync(configPath, 'utf8')); } catch {}
-        }
+        let config = runtimeConfig(api) || {};
+        if (!Object.keys(config).length) try { config = JSON.parse(fs.readFileSync(openclawConfigPath(), 'utf8')); } catch {}
         const providerConfig = config?.models?.providers?.[providerKey] || config?.models?.providers?.mm || {};
         
         let baseUrl = providerConfig.baseUrl || 'http://127.0.0.1:1466/v1';
@@ -1187,7 +1189,7 @@ export default {
         const card = sessionLineage.roleCardForSession(ctx.sessionKey);
         const roleCheck = checkRoleToolCall(card, event.toolName, event.params);
         if (roleCheck?.block) return roleCheck;
-        if (card && !card.tools.includes('write') && ['exec', 'run_tests'].includes(String(event.toolName || ''))) {
+        if (card && !card.tools.includes('write') && execLikeCall(String(event.toolName || ''), event.params)) {
           try {
             const watchKey = String(ctx.sessionKey || '');
             roleMutations.beforeExec(watchKey, event.toolCallId || ctx.toolCallId || event.runId, [
@@ -1215,7 +1217,7 @@ export default {
           const card = sessionLineage.roleCardForSession(ctx.sessionKey);
           if (card && !card.tools.includes('write')) {
             const name = String(event.toolName || '');
-            if (['exec', 'run_tests'].includes(name)) {
+            if (execLikeCall(name, event.params)) {
               roleMutations.afterExec(String(ctx.sessionKey || ''), event.toolCallId || ctx.toolCallId || event.runId);
             } else if (['write', 'edit', 'apply_patch', 'code_edit'].includes(name) && !event.error && !event.isError) {
               roleMutations.record(String(ctx.sessionKey || ''), toolTargetPaths(name, event.params, agentWorkspaceDir(ctx)));

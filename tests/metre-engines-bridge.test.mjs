@@ -135,6 +135,43 @@ test('Metre\'s own scratch folder becomes a git repository once, so the engine s
   assert.equal(runs.length, 2, 'only the first time');
 });
 
+test('B86: a scratch git step that exits non-zero is logged with its stderr and retried next time, not taken as done', () => {
+  const {bridge, root} = bridgeWith([]);
+  const warnings = [];
+  bridge.logger = {warn: text => warnings.push(text)};
+  const runs = [];
+  let commitStatus = 128;
+  bridge.runSync = (file, args, options) => {
+    const step = args.find(arg => ['init', 'commit'].includes(arg));
+    runs.push(step);
+    if (step === 'init') { fs.mkdirSync(path.join(options.cwd, '.git'), {recursive: true}); return {status: 0, stderr: ''}; }
+    return {status: commitStatus, stderr: 'fatal: unable to auto-detect email address\n'};
+  };
+  const scratch = path.join(root, 'scratch');
+  assert.equal(bridge.folderFor('agent:metre:nobound'), scratch);
+  assert.deepEqual(runs, ['init', 'commit']);
+  assert.equal(warnings.length, 1, 'the failed commit is reported');
+  assert.match(warnings[0], /git commit 退出码 128/);
+  assert.match(warnings[0], /unable to auto-detect email address/, 'stderr is kept, not thrown away');
+  assert.equal(fs.existsSync(path.join(scratch, '.git')), false, 'a half-made repository is not left behind');
+  commitStatus = 0;
+  bridge.folderFor('agent:metre:nobound');
+  assert.deepEqual(runs, ['init', 'commit', 'init', 'commit'], 'the next call tries again');
+  assert.equal(fs.existsSync(path.join(scratch, '.git')), true);
+  bridge.folderFor('agent:metre:nobound');
+  assert.equal(runs.length, 4, 'and stops once it worked');
+});
+
+test('B86: a scratch git that cannot start (spawn error) is logged instead of passing silently', () => {
+  const {bridge, root} = bridgeWith([]);
+  const warnings = [];
+  bridge.logger = {warn: text => warnings.push(text)};
+  bridge.runSync = () => ({status: null, error: Object.assign(new Error('spawnSync git ENOENT'), {code: 'ENOENT'})});
+  assert.equal(bridge.folderFor('agent:metre:nobound'), path.join(root, 'scratch'));
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /ENOENT/);
+});
+
 test('quota: a whole-account bar that is full means used up; a full per-model bar only marks those models (real data 11-23)', () => {
   const codex = quota({windows: [{label: 'Session', usedPercent: 0}, {label: 'Weekly', usedPercent: 100, resetsAt: '2026-11-27T01:43:42.000Z'}]}, [{slug: 'gpt-6'}]);
   assert.deepEqual([codex.state, codex.resetAt, codex.text], ['out', '2026-11-27T01:43:42.000Z', '额度用完了']);
@@ -434,4 +471,95 @@ test('a login folder from engine config is not pasted into a shell command', asy
   assert.match(row.guide.login, /^claude auth login$/);
   assert.equal(row.guide.accountDir, undefined);
   await assert.rejects(bridge.signin({engine: 'claudeAgent-2'}), /登录文件夹/);
+});
+
+
+test('new Antigravity threads reject strict permissions before contacting the engine', async () => {
+  const calls = [], {bridge} = bridgeWith(calls);
+  await assert.rejects(bridge.start({folder: '/work', engine: 'antigravity', model: 'm', text: 'hello', level: 'approval-required'}), /Antigravity/);
+  assert.deepEqual(calls, []);
+});
+
+
+test('eligible new engine threads use adapter routes for start and subsequent operations', async () => {
+  const calls = [], {bridge} = bridgeWith(calls);
+  const used = [];
+  bridge.adapters = {
+    start: async request => { used.push(['start', request]); return {threadId: 'adapter', summary: {}}; },
+    thread: id => { used.push(['thread', id]); return {thread: {id}, items: [], changes: [], turnCount: 0}; },
+    send: async params => { used.push(['send', params]); },
+    stop: async id => { used.push(['stop', id]); },
+    respond: async params => { used.push(['respond', params]); },
+    configure: async params => { used.push(['configure', params]); },
+  };
+  bridge.routes = {get: id => id === 'adapter' ? {legacy: false} : null};
+  await bridge.start({folder: tmp(), engine: 'codex-2', model: 'm', text: 'hi'});
+  await bridge.thread('adapter'); await bridge.send({threadId: 'adapter', text: 'next'});
+  await bridge.stop({threadId: 'adapter'}); await bridge.respond({threadId: 'adapter', requestId: 'a', decision: 'accept'});
+  await bridge.configure({threadId: 'adapter', model: 'm2'});
+  assert.deepEqual(used.map(row => row[0]), ['start', 'thread', 'send', 'stop', 'respond', 'configure']);
+  assert.equal(calls.some(row => row[0] === 'orchestration.launchThread'), false);
+});
+
+
+test('engine bridge shares the thread runtime event store', async () => {
+  const {createThreadEventStore} = await import('../services/mode-architecture/thread-events.mjs');
+  const events = createThreadEventStore(), root = tmp();
+  const bridge = new EngineBridge({service: {root}, threadEvents: events});
+  assert.equal(bridge.adapters.events, events);
+  bridge.adapters.history.append('thread-1', 'user', 'message');
+  assert.equal(events.replayAfter('thread-1').events[0].kind, 'message.user');
+  bridge.adapters.close();
+});
+
+
+test('a session\'s engine choice survives a restart: a brand-new EngineBridge reading the same sessions file sees it', async () => {
+  const root = tmp();
+  const file = path.join(root, 'sessions.json');
+  const before = new SessionEngines(file);
+  before.set('agent:metre:restart-a', {engine: 'codex', model: 'gpt-5.6-luna', level: 'auto'});
+  before.set('agent:metre:restart-a', {threadId: 't-restart'});
+  before.set('agent:metre:restart-b', {engine: 'claudeAgent-2', model: 'claude-opus-5-5', threadId: 't-restart-b'});
+  // Simulate the process restarting: a fresh EngineBridge (and so a fresh SessionEngines) pointed at the same service.root.
+  const service = {root, home: path.join(root, 'home'), status: () => ({running: true, url: 'http://127.0.0.1:3790', port: 3790}), cli: async () => ({ok: true}), addProject: async () => ({ok: true})};
+  const restarted = new EngineBridge({service});
+  assert.deepEqual([restarted.sessions.get('agent:metre:restart-a').engine, restarted.sessions.get('agent:metre:restart-a').model, restarted.sessions.get('agent:metre:restart-a').level],
+    ['codex', 'gpt-5.6-luna', 'auto']);
+  assert.equal(restarted.sessions.byThread('t-restart').sessionKey, 'agent:metre:restart-a');
+  assert.equal(restarted.sessions.byThread('t-restart-b').sessionKey, 'agent:metre:restart-b');
+  // A session key nobody ever wrote stays absent after the restart too \u2014 recovery does not invent state.
+  assert.equal(restarted.sessions.get('agent:metre:never-used'), null);
+});
+
+test('per-instance isolation: two Metre sessions pinned to different account instances of the same engine never see each other\'s choice', () => {
+  const file = path.join(tmp(), 'sessions.json');
+  const store = new SessionEngines(file);
+  store.set('agent:metre:work', {engine: 'claudeAgent-2', model: 'claude-opus-5-5', threadId: 'thread-work'});
+  store.set('agent:metre:personal', {engine: 'claudeAgent-3', model: 'claude-sonnet-5-5', threadId: 'thread-personal'});
+  const reread = new SessionEngines(file);
+  assert.equal(reread.get('agent:metre:work').engine, 'claudeAgent-2');
+  assert.equal(reread.get('agent:metre:personal').engine, 'claudeAgent-3');
+  // Updating one session's engine/model never touches the other session's saved instance.
+  reread.set('agent:metre:work', {model: 'claude-haiku-5-5'});
+  assert.equal(reread.get('agent:metre:work').engine, 'claudeAgent-2', 'engine choice for the other session key is untouched');
+  assert.equal(reread.get('agent:metre:personal').engine, 'claudeAgent-3', 'a patch to one session key never leaks into another');
+  assert.equal(reread.get('agent:metre:personal').model, 'claude-sonnet-5-5');
+  // Thread lookup resolves to the exact session key that owns that thread, not just any session on the same engine instance.
+  assert.equal(reread.byThread('thread-work').sessionKey, 'agent:metre:work');
+  assert.equal(reread.byThread('thread-personal').sessionKey, 'agent:metre:personal');
+});
+
+test('quota: no usage data at all is reported as unknown, not guessed, and unparseable entries are ignored rather than crashing', () => {
+  assert.deepEqual(quota(undefined, []), {state: 'unknown', resetAt: null, text: '', outModels: []});
+  assert.deepEqual(quota(null, [{slug: 'm'}]), {state: 'unknown', resetAt: null, text: '', outModels: []});
+  assert.deepEqual(quota({}, []), {state: 'unknown', resetAt: null, text: '', outModels: []});
+  // A non-numeric usedPercent (engine sent something we cannot parse) is dropped rather than treated as 0 or crashing the call.
+  const unparseable = quota({windows: [{label: 'Session', usedPercent: 'unknown'}, {label: 'Weekly', usedPercent: null}]}, []);
+  assert.deepEqual(unparseable, {state: 'unknown', resetAt: null, text: '', outModels: []});
+  // windows that isn't an array at all (tmalformed payload) falls back to no data instead of throwing.
+  assert.deepEqual(quota({windows: 'not-an-array'}, []), {state: 'unknown', resetAt: null, text: '', outModels: []});
+  // A mix of one parseable and one unparseable window still reports the parseable one.
+  const mixed = quota({windows: [{label: 'Session', usedPercent: 42}, {label: 'Weekly', usedPercent: 'nope'}]}, []);
+  assert.equal(mixed.state, 'ok');
+  assert.equal(mixed.text, '已用 42%');
 });

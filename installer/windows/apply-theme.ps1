@@ -42,6 +42,32 @@ function Write-Utf8NoBom {
     Write-Utf8 $Path $Text $false
 }
 
+# K3 step 3 (PLAN.md 五、K3): skip a runtime patch when $env:OPENCLAW_ROOT
+# already ships a pinkie-patches.json recording it (name + sha256) as
+# migrated into the cle-core source. No manifest there (plain OpenClaw
+# target, or an older cle-core release) always applies, exactly as before
+# this check existed.
+function Invoke-RuntimePatch {
+    param([string]$NodePath, [string]$PatchFile)
+    $decision = (& $NodePath (Join-Path $RepoRoot 'tools\cle\patch-sync-table.mjs') --check-skip $env:OPENCLAW_ROOT $PatchFile | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) {
+        throw "patch-sync-table --check-skip failed for ${PatchFile}: $decision"
+    }
+    switch ($decision) {
+        'skip' {
+            Write-Host "  migrated $(Split-Path $PatchFile -Leaf)  already in cle-core source, skipped"
+            return
+        }
+        'pending-sync' {
+            Write-Host "  note     $(Split-Path $PatchFile -Leaf)  listed in core manifest but sha256 differs, applying (pending-sync)"
+        }
+    }
+    & $NodePath $PatchFile
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "runtime patch failed: $PatchFile exit $LASTEXITCODE"
+    }
+}
+
 function Apply-UISkin {
     param([string]$UiRoot)
     if (-not (Test-Path (Join-Path $UiRoot 'index.html'))) { return }
@@ -76,6 +102,8 @@ function Apply-UISkin {
         Write-Utf8NoBom $serviceWorker $worker
         # 文件没变（ETag 相同）就不再往 Service Worker 缓存里重写一遍。
         python (Join-Path $RepoRoot 'tools\ui-parity\sw_cache.py') $serviceWorker
+        # Same as macOS (set -e there): a failed native call does not throw under Stop.
+        if ($LASTEXITCODE -ne 0) { throw "Service Worker ETag cache patch failed (sw_cache.py exit $LASTEXITCODE)" }
     }
     Write-Host "  patched shared UI: $UiRoot"
 }
@@ -127,38 +155,14 @@ foreach ($packageRoot in $packageRoots) {
             }
             $node = Get-Command node -ErrorAction SilentlyContinue
             $runtimePatches = @(
-                'apply-context-budget.mjs',
-                'apply-history-image-thumbnails.mjs',
-                'apply-compaction-boundary-recovery.mjs',
-                'apply-preflight-compaction-events.mjs',
-                'apply-overflow-compaction-events.mjs',
-                'apply-loopback-model-reliability.mjs',
-                'apply-work-thinking.mjs',
-                'apply-thinking-capabilities.mjs',
-                'apply-image-access.mjs',
-                'apply-material-preview-csp.mjs',
-                'apply-control-ui-cache.mjs',
-                'apply-local-unrestricted-policy.mjs',
-                'apply-computer-v2.mjs',
-                'apply-stream-survive-steer.mjs',
-                'apply-same-session-recovery.mjs',
-                'apply-steer-fallback-wait.mjs',
-                'apply-retry-single-user.mjs',
-                'apply-retry-user-preservation.mjs',
-                'apply-steer-images.mjs',
-                'apply-work-first-media-gate.mjs',
-                'apply-fake-ip-benchmark-v6.mjs',
-                'apply-metre-lock.mjs'
+                'apply-computer-v2.mjs'
             ) | ForEach-Object { Join-Path $RepoRoot "patch\$_" } | Where-Object { Test-Path $_ }
             if ($node -and $runtimePatches.Count -gt 0) {
                 $previousRoot = $env:OPENCLAW_ROOT
                 try {
                     $env:OPENCLAW_ROOT = $packageRoot
                     foreach ($runtimePatch in $runtimePatches) {
-                        & $node.Source $runtimePatch
-                        if ($LASTEXITCODE -ne 0) {
-                            Write-Warning "runtime patch failed: $runtimePatch exit $LASTEXITCODE"
-                        }
+                        Invoke-RuntimePatch $node.Source $runtimePatch
                     }
                 } finally {
                     $env:OPENCLAW_ROOT = $previousRoot

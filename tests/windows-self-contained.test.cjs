@@ -48,7 +48,8 @@ test('Windows and macOS compute identical content hashes for every asset and cat
   assert.ok(source.indexOf('bundle.py') > source.indexOf('clean_ui.py'));
   assert.ok(source.indexOf('stamp.mjs') > source.indexOf('clean_ui.py'));
   assert.match(source, /windows-ui-manifest\.json/);
-  assert.match(read('.github/workflows/release.yml'), /ui-parity:/);
+  assert.match(read('.github/workflows/release-candidate.yml'), /\n  ui-parity:\s+needs: \[macos-release-package, windows\]/);
+  assert.match(read('tools/release/verified_candidate.py'), /"ui-parity"/);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-win-hash-parity-'));
   try {
@@ -65,8 +66,6 @@ test('Windows and macOS compute identical content hashes for every asset and cat
       'ui/injections/laolao-reasoning-off.svg',
       'ui/assets/laolao-avatar.png',
       'ui/assets/ProviderIcon-crossmodel.svg',
-      'ui/runtime/chat-page-DrPkxqJK.js',
-      'ui/runtime/index-Bvtt7vVx.js',
     ]) {
       const dst = path.join(fixtureRoot, rel);
       fs.mkdirSync(path.dirname(dst), { recursive: true });
@@ -94,6 +93,8 @@ test('Windows and macOS compute identical content hashes for every asset and cat
     const stampMjs = path.join(root, 'tools/assets/stamp.mjs');
     for (const [uiDir, manifestOut] of [[macUi, macManifest], [winUi, winManifest]]) {
       fs.mkdirSync(path.join(uiDir, 'assets'), { recursive: true });
+      fs.writeFileSync(path.join(uiDir, 'assets/index-Bvtt7vVx.js'), 'export const app = 1;\n', 'utf8');
+      fs.writeFileSync(path.join(uiDir, 'assets/chat-page-DrPkxqJK.js'), 'export const chat = 1;\n', 'utf8');
       fs.writeFileSync(
         path.join(uiDir, 'index.html'),
         '<!doctype html><html><head><script type="module" src="/assets/index-Bvtt7vVx.js?v=@hash&pinkie-surface=6&pinkie-browser=3&pinkie-learning=8"></script></head><body><openclaw-app></openclaw-app></body></html>\n',
@@ -161,14 +162,14 @@ test('the Windows installer pins one content hash per asset via bundle.py and st
   require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-theme.css','laolao-sidebar.js']});
 });
 
-test('Windows exe embeds its own Node and OpenClaw runtime', () => {
+test('Windows exe embeds its own Node and C.le. core runtime', () => {
   const build = read('build-win.ps1');
   const coreManifest = JSON.parse(read('core-manifest.json'));
   const legacyManifest = JSON.parse(read('desktop/windows/runtime-manifest.json'));
   assert.match(coreManifest.node, /^24\./);
-  assert.match(coreManifest.openclaw.version, /^2026\./);
+  assert.equal(coreManifest.default, 'cle');
+  assert.match(coreManifest.cle.version, /^(?:2026\.7\.1-2-c\.\d+|\d{4}\.\d+\.\d+(?:-c\.\d+)?)$/);
   assert.equal(legacyManifest.node, coreManifest.node);
-  assert.equal(legacyManifest.openclaw, coreManifest.openclaw.version);
   assert.match(build, /core-manifest\.json/);
   assert.match(build, /tools\\core\\manifest\.mjs/);
   assert.match(build, /node\.exe'\);runtime\\bin/);
@@ -183,49 +184,21 @@ test('Windows exe embeds its own Node and OpenClaw runtime', () => {
   assert.match(build, /--collect-binaries/, 'native sqlite binaries must be collected');
   assert.doesNotMatch(build, /winget/);
   assert.doesNotMatch(build, /openclaw\.json/);
-  assert.match(build, /PINKIE_SKIP_RUNTIME_PATCHES/);
-  assert.match(build, /desktop\\windows\\mac-runtime/);
+  assert.doesNotMatch(build, /desktop\\windows\\mac-runtime/, 'K5-5 retired the mac-runtime snapshot overlay');
   assert.match(build, /\$serviceStage;services/);
   assert.match(build, /\$personaStage;personas/);
 });
 
-test('both packages share the complete Mac browser renderer and preserve the backend snapshot', () => {
-  const snapshot = path.join(root, 'desktop/windows/mac-runtime');
-  const sums = fs.readFileSync(path.join(snapshot, 'SHA256SUMS'), 'utf8').trim().split('\n');
-  const backend = sums.filter(line => line.includes('  openclaw/'));
-  const backendText = backend.map(line => fs.readFileSync(path.join(snapshot, line.split('  ')[1]), 'utf8')).join('\n');
-  for (const marker of ['pinkie-history-image-thumbnails:v1', 'pinkie-oversized-user-record:v1',
-    'pinkie-context-breakdown:v1', 'pinkie-work-first-media-gate:v2']) {
-    assert.ok(backendText.includes(marker), `the Mac snapshot is missing ${marker}`);
-  }
-  for (const line of sums) {
-    const splitAt = line.indexOf('  ');
-    assert.ok(splitAt > 0, line);
-    const expected = line.slice(0, splitAt);
-    const relative = line.slice(splitAt + 2);
-    const file = path.join(snapshot, relative);
-    const actual = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-    assert.equal(actual, expected, relative);
-  }
-  const chat = read('ui/runtime/chat-page-DrPkxqJK.js');
-  assert.match(chat, /\/\* pinkie-chat-timeline:v31 \*\//);
-  assert.match(chat, /pinkie-thinking-segments:v1/);
-  assert.doesNotMatch(chat, /pinkie-chat-timeline:v25/);
-  // 追加消息时保留流式输出：ack 换新 runId 时不再清空 chatStream。
-  assert.match(chat, /pinkie-stream-survive-steer:v1/);
-  assert.match(chat, /keepPreviousStream/);
+test('both packages share the repository skin, mode engine, and personas without legacy snapshots', () => {
+  assert.equal(fs.existsSync(path.join(root, 'desktop/windows/mac-runtime')), false);
+  assert.equal(fs.existsSync(path.join(root, 'ui/runtime')), false);
   const index = read('ui/control-ui.index.html');
   assert.match(index, /pinkie-surface=6/);
   assert.match(index, /pinkie-browser=3/);
   assert.match(index, /pinkie-learning=8/);
   assert.doesNotMatch(index, /laolao-[^" ]+\.(?:js|css)/, "runtime snapshot must not own a second skin");
-  assert.ok(!fs.existsSync(path.join(snapshot, 'services/mode-architecture/index.mjs')), 'Windows must use the shared mode engine');
-  assert.ok(!sums.some(line => line.endsWith('  services/mode-architecture/index.mjs')), 'the overlay must not replace the shared mode engine');
   const mode = read('services/mode-architecture/index.mjs');
   assert.doesNotMatch(mode, /C\.le\. 执行控制层/);
-  // Personas ship from the repository; a snapshot copy used to overwrite them.
-  assert.ok(!sums.some((line) => line.includes('  personas/')), 'the Mac snapshot must not carry personas');
-  assert.ok(!fs.existsSync(path.join(snapshot, 'personas')));
   const soul = fs.readFileSync(path.join(root, 'personas/chat/SOUL.md'), 'utf8');
   assert.match(soul, /碧琪/);
   assert.doesNotMatch(soul, /Li An/);
@@ -256,8 +229,9 @@ test('Windows desktop launches the bundled gateway and keeps it supervised', () 
   assert.match(launcher, /threading\.Thread\(target=bootstrap/);
   assert.match(launcher, /Never kill a still-live Gateway/);
   const loading = read('ui/launcher-loading.html');
-  assert.match(loading, /location\.replace\("http:\/\/127\.0\.0\.1:18789\//);
-  assert.match(loading, /location\.replace\("http:\/\/127\.0\.0\.1:18789\/chat"\)/);
+  assert.match(loading, /gatewayPort = .*: "18789";/, 'the splash must default to the real gateway port');
+  assert.match(loading, /fetch\(`http:\/\/127\.0\.0\.1:\$\{gatewayPort\}\/`/);
+  assert.match(loading, /location\.replace\(`http:\/\/127\.0\.0\.1:\$\{gatewayPort\}\/chat`\)/);
   assert.match(loading, /mode: "no-cors"/);
   assert.match(loading, /AbortController/);
   assert.match(loading, /controller\.abort\(\), 2000\)/);
@@ -280,11 +254,19 @@ test('Windows exe checks signed release assets and can roll back a failed update
   assert.match(launcher, /UpdateRoot/);
   assert.match(launcher, /Get-ChildItem -LiteralPath \$UpdateRoot/);
   assert.match(launcher, /Where-Object \{ \$_.Name -match '\^\[vV\]\?/);
-  assert.match(release, /Get-FileHash/);
-  assert.match(release, /windows-\*\.exe\.sha256/);
-  assert.match(release, /portable\.zip/);
-  assert.match(release, /portable\.zip\.sha256/);
-  assert.match(release, /\n  publish:\n    needs: \[windows-smoke, ui-parity\]\n/);
+  const candidate = read('.github/workflows/release-candidate.yml');
+  assert.match(candidate, /Get-FileHash -LiteralPath \$rc -Algorithm SHA256[\s\S]*Get-FileHash -LiteralPath \$portable -Algorithm SHA256/);
+  assert.match(release, /winexe="super-pinkie-windows-\$version\.exe"/);
+  assert.match(release, /winzip="super-pinkie-windows-\$version-portable\.zip"/);
+  for (const asset of ['winexe', 'winzip']) {
+    assert.ok(release.includes('sha256sum "$' + asset + '" > "$' + asset + '.sha256"'));
+  }
+  assert.match(release, /\n  publish:\n    needs: \[verify, stage\]\n/);
+  assert.match(release, /tools\/release\/stage_candidate\.py/);
+  const gate = read('tools/release/verified_candidate.py');
+  assert.match(gate, /"windows-smoke \/ smoke"/);
+  assert.match(gate, /"ui-parity"/);
+  assert.match(gate, /for name in REQUIRED_JOBS:[\s\S]*get\("conclusion"\) != "success"/);
   assert.doesNotMatch(release, /action-gh-release|^  (source|macos-publish|windows-publish):/m);
   const publisher = read('tools/release/publish-github.sh');
   assert.match(publisher, /gh release create.*--verify-tag --draft/);
@@ -431,12 +413,35 @@ test('uninstall finds the proxy by command line, not by executable path', () => 
 });
 
 test('Windows bundled watchdog has a dedicated task installer', () => {
-  const installer = read('installer/windows/register-bundled-watchdog.ps1');
+  // The command it registers is built in watchdog-command.ps1, shared with the
+  // unregister script so both name the same task / Run value (B109).
+  const register = read('installer/windows/register-bundled-watchdog.ps1');
+  const installer = register + '\n' + read('installer/windows/watchdog-command.ps1');
+  assert.match(register, /watchdog-command\.ps1/);
   assert.match(installer, /SuperPinkieGatewayWatchdog/);
   assert.match(installer, /windows-gateway-watchdog\.ps1/);
   assert.match(installer, /-Port 18789 -Loop/);
   assert.match(installer, /New-ScheduledTaskTrigger/);
   assert.match(installer, /RunLevel Limited/);
+});
+
+test('B109: the bundled watchdog task does not outlive the App folder', () => {
+  // Deleting the portable folder is how users uninstall. The task used to run
+  // the watchdog from inside it (and start in it), so it failed every minute
+  // for ten years afterwards and there was no way to remove it.
+  const register = read('installer/windows/register-bundled-watchdog.ps1');
+  const command = read('installer/windows/watchdog-command.ps1');
+  assert.doesNotMatch(register, /-File `"\$watchdog`"/, 'the task must not run the watchdog by its path in the App folder');
+  assert.match(register, /Write-BundledWatchdogWrapper/);
+  assert.match(register, /-WorkingDirectory \(Split-Path -Parent \$wrapper\)/, 'nor start in the App folder');
+  assert.match(command, /Unregister-ScheduledTask/);
+  assert.match(command, /Remove-ItemProperty/);
+  assert.match(command, /\.previous-\*/, 'an update mid-swap must not look like an uninstall');
+  const unregister = read('installer/windows/unregister-bundled-watchdog.ps1');
+  assert.match(unregister, /watchdog-command\.ps1/);
+  assert.match(unregister, /Unregister-ScheduledTask/);
+  assert.match(unregister, /Remove-ItemProperty/);
+  assert.match(unregister, /CommandLine\.Contains\(\$wrapper\)/, 'stop only the loop it started, never every powershell.exe');
 });
 
 test('every PowerShell script carries the UTF-8 BOM Windows PowerShell needs', () => {
