@@ -99,6 +99,22 @@ test('测量口径：常量旁的注释不漏记手写版本，位置仍指向�
   for (const file of [injection, page]) assert.ok(increases.some(message => message.includes(file)));
 });
 
+test('测量口径：Unicode 换行结束行注释，区分无分号声明和跨行拼接', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-health-lines-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  fs.mkdirSync(path.join(dir, 'ui/injections'), {recursive: true});
+  for (const eol of ['\u2028', '\u2029']) {
+    fs.writeFileSync(path.join(dir, 'ui/injections/version.js'), [
+      '// note' + eol + 'const VERSION = "literal";',
+      'const NEXT = "next"' + eol + 'const other = 1;',
+      'const DYNAMIC = "prefix" // continued' + eol + '+ suffix;',
+      'const url = `a.css?v=${VERSION}&v=${NEXT}&v=${DYNAMIC}`;',
+    ].join('\n'));
+    const {manualVersions} = await measure(dir);
+    assert.deepEqual(manualVersions.occurrences.map(row => row.value), ['literal', 'next']);
+  }
+});
+
 test('例外仅放行该文件的准确计数；新文件上限、全仓版本总量及缩小后的同步仍生效', () => {
   const empty = {injections: {}, longFiles: {}, manualVersions: {total: 0, occurrences: []}};
   const file = 'services/example.mjs', versionFile = 'tools/ui-parity/bundle.py';

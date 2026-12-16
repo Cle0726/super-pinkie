@@ -156,7 +156,7 @@ function injectionMetrics(text, globals) {
 
 // 只认已有的单名声明。逐段略过空白和注释，不改原文，保留值在文件里的 UTF-16 位置。
 function collectVersionConstants(text, used, matches) {
-  const trivia = /\s+|\/\/[^\n]*|\/\*[\s\S]*?\*\//y;
+  const trivia = /\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\//y;
   function skipTrivia(from) {
     trivia.lastIndex = from;
     while (trivia.exec(text)) from = trivia.lastIndex;
@@ -185,7 +185,7 @@ function collectVersionConstants(text, used, matches) {
     const end = skipTrivia(literal.lastIndex);
     if (end < text.length && !';,'.includes(text[end])) {
       // 省略分号的声明要有换行；注释后继续拼接、取属性等仍然是动态值。
-      if (!text.slice(literal.lastIndex, end).includes('\n')) continue;
+      if (!/[\r\n\u2028\u2029]/.test(text.slice(literal.lastIndex, end))) continue;
       if (/^(?:[.+\-*/%&|^<>=?(`\[]|(?:in|instanceof)\b)/.test(text.slice(end))) continue;
     }
     matches.push([value.indices[2][0], value[2]]);

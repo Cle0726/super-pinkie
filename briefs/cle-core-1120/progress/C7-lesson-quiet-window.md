@@ -1,0 +1,12 @@
+## 接力卡（2026-12-16，Codex 云端 Linux）
+
+- 状态为测试修复已推、审核中，适用验收和新头 CI 待核；不得据此签署 K5 或合并。分支 `codex/c7-lesson-quiet-window-805`，关联 [A4 认领](https://github.com/Cle0726/super-pinkie/issues/805#issuecomment-7688856274)。原产品基线 `17fe08c00d49b388a9d144aaf3c8fec5febaac88`，已普通合入产品 main `ce48c28d461f8a34eb3a7393d7a80647d4571c29`；对应内核 main `a2181afa91dc1e0d32905ce9ba72ab7b6c47dd4e`。已测代码树 `333e81b26e63a06bf5469988320cf646bd3f3730`，测试头 `b3bdbf1b7756bfa200ea5def80e7175f687b6621`。本次仅更新接力卡，新头 CI 另核。
+- 原 [cle-core #1006 C7](https://github.com/Cle0726/cle-core/actions/runs/49216192784/job/151410591651) 报 13 ≠ 12，未记录聊天变动时间，不能确认与反例同因。Node 24 / Playwright 1.64.1 隔离注入消息，原实现复现误报，新实现有注入和无注入均 2/2；虚拟时钟反例仍拦截每 4 秒轮询。[Windows 同头定向及边界](https://github.com/Cle0726/super-pinkie/pull/957#issuecomment-7759870002) 展示到账延迟仍可误报，不能据此宣称 #939 原现场根因已解决。
+- **C1 ★ 截图**：本地 Windows 全量截图原始失败，16 张实际图与同机 main 逐字节相同；[同头 CI 初次](https://github.com/Cle0726/super-pinkie/pull/957#issuecomment-7762762031) Windows 夜间长对话 0.1325% 超过 0.1%，[复测](https://github.com/Cle0726/super-pinkie/pull/957#issuecomment-7763619627) 通过，Linux 24/24 通过。原失败保留，截图差异原因未定，按环境对照口径由审核方核验；未改基线或阈值。
+- **C2 ★ 全量**：[Windows 同树本地](https://github.com/Cle0726/super-pinkie/pull/957#issuecomment-7762030178) Node 全量 671 文件原始 exit 1，17 失败键均为截图及父项，16 张与同机 main 实际图逐字节一致；Python 2062 项 exit 0、207 跳过、16 预期失败。两项 control-ui 原全量跳过，[同树补测 2/2](https://github.com/Cle0726/super-pinkie/pull/957#issuecomment-7764088208)。Linux 本地全量因空间不足未运行，不能将原始 exit 1 改写为 0。未新增 known-failures 条目。
+- **C3 ★ 注入逐字一致**：相对 `ce48c28d` 仅学习台测试和本卡有差异，注入文件静态无改动；五个老模式与 Metre 各 3 条样例的逐字运行对照未做，记为没测。
+- **C4 ★ 正式环境**：云端 Linux 无正式 App、正式 `openclaw.json` 和网关的开工及收工成对读数，记为没测；[Windows 补测前后](https://github.com/Cle0726/super-pinkie/pull/957#issuecomment-7764088208) 配置及目录时间一致、18789 均无监听，仅覆盖该补测，不追签此前全量。
+- **C5 ★ 内部名**：[Windows 差异检查](https://github.com/Cle0726/super-pinkie/pull/957#issuecomment-7764088208) 排除测试和本卡后无其他差异，测试新增删除行中 `openclaw`、`OPENCLAW`、`process.env`、`VERSION` 无匹配，版本同为 2.5.54；数据目录、配置文件名、包内部名及环境变量名无源码改动。
+- **C6 棘轮**：[同头 Code health](https://github.com/Cle0726/super-pinkie/actions/runs/49739418989) 成功；原定向健康棘轮及区域归属 9/9。图像护栏专门反例本次没测。
+- **C7 ★ 同步**：产品 main `ce48c28d` 与 [内核 main 反测](https://github.com/Cle0726/cle-core/actions/runs/49536695245/job/153253853491) 成功；产品 main 的 C.le. 内核任务及 `SYNC.md` 各条完整核查需由协调方按最新 main 复核，不将本单 CI 代替主线验收。
+- 测试头转审后 [CI](https://github.com/Cle0726/super-pinkie/actions/runs/49751635005) 五项通过；本卡提交产生的新头检查另计。未测双端真机和签名包升级/回退，不触碰正式环境、不发布、不切换内核。

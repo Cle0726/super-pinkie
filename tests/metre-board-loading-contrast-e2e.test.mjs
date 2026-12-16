@@ -33,6 +33,28 @@ const measure = (tab, selector) => tab.evaluate((sel) => {
   return +((hi + 0.05) / (lo + 0.05)).toFixed(2);
 }, selector);
 
+async function assertOverviewContrast(tab) {
+  const check = async (name, selector, min) => {
+    const texts = await tab.locator(selector).allTextContents();
+    assert.equal(texts.length, 1, `总览「${name}」应有且仅有一处`);
+    assert.ok(texts[0].trim(), `总览「${name}」没有文字`);
+    const ratio = await measure(tab, selector);
+    assert.ok(ratio >= min, `总览「${name}」对比度 ${ratio} < ${min}`);
+  };
+  for (const id of ['state', 'elapsed', 'running', 'returned']) {
+    const value = `[data-metre-stat="${id}"]`;
+    await check(`${id} 小字`, `.pk-metre-board__stat:has(> ${value}) > .pk-metre-board__stat-label`, 4.5);
+    if (id === 'running') {
+      // 在奏 / 上限各自着色，量父元素会漏掉浅色的分母。
+      assert.equal(await tab.locator(`${value} > b`).count(), 2, '在奏 / 上限应有两个值');
+      await check('running', `${value} > b:first-of-type`, 3);
+      await check('limit', `${value} > b:last-of-type`, 3);
+    } else {
+      await check(id, value, 3);
+    }
+  }
+}
+
 async function openBoard({night, request}) {
   const tab = await browser.newPage({viewport: {width: 1440, height: 900}, colorScheme: night ? 'dark' : 'light'});
   await tab.route(`http://127.0.0.1:${PORT}/**`, (route) => route.fulfill({contentType: 'text/html', body: `<!doctype html><html data-laolao-mode="metre"${night ? ' data-pinkie-night' : ''}><body style="margin:0">
@@ -55,23 +77,23 @@ async function openBoard({night, request}) {
 
 for (const night of [true, false]) {
   const theme = night ? '夜间' : '日间';
-  for (const [request, label, wait] of [['pending', '正在读取', () => document.querySelector('[data-metre-stat="state"]')?.textContent === '正在读取'],
-    ['reject', '读失败且还没有数据', () => document.querySelector('.pk-metre-board.is-stale') && document.querySelector('.pk-metre-board__notice')?.textContent.includes('没读到')]]) {
+  for (const [request, label] of [['pending', '正在读取'], ['reject', '读失败且还没有数据']]) {
     test(`${theme}「${label}」：正文 ≥ 4.5:1，占位「—」≥ 3:1，面板没有叠灰（${engine}）`, {timeout: 30_000}, async () => {
       const tab = await openBoard({night, request});
       try {
-        await tab.waitForFunction(wait, null, {timeout: 15_000});
-        await tab.waitForTimeout(500);   // 等入场动画走完
+        // 与内容就绪共用原 15 秒预算；不以配色、透明度或测量结果为等待条件。
+        await tab.waitForFunction((mode) => {
+          const board = document.querySelector('.pk-metre-board:not([hidden])');
+          if (!board) return false;
+          const ready = mode === 'pending'
+            ? board.querySelector('[data-metre-stat="state"]')?.textContent === '正在读取'
+            : board.classList.contains('is-stale') && board.querySelector('.pk-metre-board__notice')?.textContent.includes('没读到');
+          return ready && !board.getAnimations().some((a) =>
+            ['pk-metre-board-in', 'pk-metre-board-drop'].includes(a.animationName) && a.playState !== 'finished');
+        }, request, {timeout: 15_000});
         const body = await measure(tab, '#pk-metre-board-plan .pk-mb-empty span');
         assert.ok(body >= 4.5, `卡片里的「正在读取…」对比度 ${body} < 4.5`);
-        for (const id of ['state', 'elapsed', 'running', 'returned']) {
-          const ratio = await measure(tab, `[data-metre-stat="${id}"]`);
-          assert.ok(ratio >= 3, `总览「${id}」对比度 ${ratio} < 3`);
-        }
-        for (const sel of ['.pk-metre-board__stat-label']) {
-          const ratio = await measure(tab, sel);
-          assert.ok(ratio >= 4.5, `总览小字 ${sel} 对比度 ${ratio} < 4.5`);
-        }
+        await assertOverviewContrast(tab);
         assert.equal(await tab.evaluate(() => getComputedStyle(document.querySelector('.pk-metre-board__grid')).opacity), '1', '一份数据都没读到过，不叠灰');
       } finally { await tab.close(); }
     });

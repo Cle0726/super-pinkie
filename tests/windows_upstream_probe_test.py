@@ -1,4 +1,6 @@
 import importlib.util
+import http.client
+import threading
 import json
 import tempfile
 import unittest
@@ -63,6 +65,35 @@ class UpstreamProbeTests(unittest.TestCase):
         with patch.object(probe.time, "sleep", side_effect=lambda _: context.pages.append(page)):
             self.assertEqual(probe.connect_packaged_webview(playwright, "http://127.0.0.1:23456"),
                              (browser, context, page))
+
+    def test_fake_stream_waits_for_visible_partial_then_breaks_without_finishing(self):
+        upstream = probe.FakeUpstream(0)
+        upstream.plan = ["drop", "ok"]
+        waiting = threading.Event()
+        observed = threading.Event()
+
+        def wait_for_partial(timeout):
+            waiting.set()
+            return 0 < timeout < 120 and observed.wait(timeout)
+
+        upstream.partial_seen = SimpleNamespace(wait=wait_for_partial, set=observed.set)
+        upstream.start()
+        connection = http.client.HTTPConnection("127.0.0.1", upstream.server.server_port, timeout=4)
+        try:
+            connection.request("POST", "/v1/chat/completions", json.dumps({"stream": True}))
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertIn(probe.PARTIAL, response.readline().decode("utf-8"))
+            self.assertTrue(waiting.wait(3), "the simulated stream did not wait for UI acknowledgement")
+            self.assertNotIn("partial_before_drop", upstream.requests[0])
+            observed.set()
+            with self.assertRaises((http.client.IncompleteRead, ConnectionResetError)):
+                response.read()
+            self.assertTrue(upstream.requests[0]["partial_before_drop"])
+        finally:
+            observed.set()
+            connection.close()
+            upstream.stop()
 
     def test_recovered_reply_alone_is_not_proof_of_upstream_retry(self):
         result = case()
