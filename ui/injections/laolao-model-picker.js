@@ -1320,8 +1320,7 @@
   }
 
   function ensureFallbackData(details, browser) {
-    if (!browser?.querySelectorAll) return null;
-    const key = currentSessionKey(details);
+    const key = browser?.querySelectorAll && currentSessionKey(details);
     if (!key) return null;
     let state = fallbackStates.get(details);
     if (state?.key !== key) {
@@ -1333,7 +1332,10 @@
       state = {key, models: [], session: null, selectedModel: "", modelName: "", loading: false};
       fallbackStates.set(details, state);
     }
-    details.dataset.pinkieFallback = "1";
+    const syncReady = () => {
+      details.dataset.pinkieFallbackReady = !state.loading && (state.models.length || state.error) ? "1" : "0";
+    };
+    if (!window.Pinkie?.modelPickerSurface) details.dataset.pinkieFallback = "1";
     if (!state.loading && !state.models.length && (!state.failedAt || Date.now() - state.failedAt > 10_000)) {
       const rpc = window.__laolaoSidebar?.gwRequest;
       if (typeof rpc === "function") {
@@ -1353,31 +1355,29 @@
           if (currentProvider) state.models.sort((left, right) => (right.provider === currentProvider) - (left.provider === currentProvider));
           state.selectedModel = state.session?.model ? `${state.session.modelProvider || ""}/${state.session.model}` : "";
           state.modelName = fallbackModelName(state);
-          state.loading = false;
           state.failedAt = state.models.length ? 0 : Date.now();
-          schedule(details);
         }).catch((error) => {
           if (fallbackStates.get(details) !== state) return;
-          state.loading = false;
           state.error = error?.message || "模型列表暂时不可用";
           state.failedAt = Date.now();
+        }).finally(() => {
+          state.loading = false;
+          if (fallbackStates.get(details) !== state || currentSessionKey(details) !== key) return;
+          if (window.Pinkie?.modelPickerSurface) syncReady();
           schedule(details);
         });
       }
     }
-    if (state.models.length) {
+    if (window.Pinkie?.modelPickerSurface || state.models.length) {
       browser.querySelector?.(":scope > .pinkie-fallback-message")?.remove?.();
       renderFallbackCatalog(details, browser, state);
     } else if (state.error && document.createElement) {
-      let message = browser.querySelector(":scope > .pinkie-fallback-message");
-      if (!message) {
-        message = document.createElement("div");
-        message.className = "pinkie-fallback-message";
-        browser.append(message);
-      }
+      const message = browser.querySelector(":scope > .pinkie-fallback-message") || document.createElement("div");
+      message.className = "pinkie-fallback-message";
       message.textContent = `模型列表暂时不可用：${state.error}`;
+      if (!message.parentNode) browser.append(message);
     }
-    details.dataset.pinkieFallbackReady = state.models.length || state.error ? "1" : "0";
+    syncReady();
     return state;
   }
 
