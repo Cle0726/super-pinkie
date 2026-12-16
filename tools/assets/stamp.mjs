@@ -173,6 +173,12 @@ export function stampTag(tag, hashes) {
   if (!match) return tag;
   const [, attr, quote, rawRef] = match;
   const target = refPath(rawRef);
+  if (/^assets\/index-[^/]+\.js$/.test(target)) {
+    // The entry module's URL is its identity: lazy chunks import ./index-*.js
+    // bare, so any query here runs main.ts twice (cle-core#512). The gateway
+    // serves assets/ no-cache + ETag, so it needs no cache key. Mirrors bundle.py.
+    return `${tag.slice(0, match.index)}${attr}=${quote}/${target}${quote}${tag.slice(match.index + match[0].length)}`;
+  }
   const hash = hashes[target] || (NATIVE_ENTRY_RE.test(target) ? sha10(Buffer.from(target, 'utf8')) : null);
   if (!hash) return tag;
   const qIndex = rawRef.indexOf('?');
