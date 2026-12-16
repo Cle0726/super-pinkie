@@ -130,7 +130,7 @@
 
 1. 用户看得到的「CLE Kk」全部改为「C.le.」：关于页、启动画面、设置、托盘或菜单、错误提示、更新说明模板。先用 `grep -rn "CLE Kk"` 列出全部位置，逐条判断是否用户可见，写进 `PROGRESS.md`。
 2. 关于页加一行：「C.le. 内核 <版本>」。关于页显示 C.le. 内核 <版本>；OpenClaw 的 MIT 声明放在第三方许可里（关于与更新 →「第三方许可」→「查看」，MIT 全文一字不改）。用户 11-24：界面上其余地方都不出现 OpenClaw。
-   > **2026-12 用户决定移除第三方许可界面，保留底层 LICENSE/NOTICE 随包分发；此条的「第三方许可」弹窗不再做、验收改为核包内文件**（证据：super-pinkie #822、cle-core #48、cle-core #805 评论 7379434781；核包结果见 progress/K4-distribution-license-audit.md）。
+   > **2026-12 用户决定移除第三方许可界面，保留底层 LICENSE/NOTICE 随包分发；此条的「第三方许可」弹窗不再做、验收改为核包内文件**（证据：super-pinkie #822、cle-core #48、[super-pinkie #805 评论 7379434781](https://github.com/Cle0726/super-pinkie/issues/805#issuecomment-7379434781)；核包结果见 progress/K4-distribution-license-audit.md）。
 3. 文件夹名、包名、仓库名这些技术名字一律用 `cle-core`、`cle`，不带点（Windows 会去掉文件夹名末尾的点）。
 4. 只改文字，不改布局；截图基线里包含这些文字的画面，按用户确认过的新文字更新基线，并且**只允许这些文字所在区域有差异**（贴出差异图）。
 
