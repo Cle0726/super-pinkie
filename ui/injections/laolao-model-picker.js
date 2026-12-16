@@ -1192,7 +1192,7 @@
     return model?.name || session.model;
   }
 
-  function renderFallbackCatalog(details, browser, state) {
+  function renderFallbackCatalog(details, browser, state) { if (window.Pinkie?.modelPickerSurface) { browser?.querySelector?.(":scope > .pinkie-fallback-catalog")?.remove?.(); if (details?.dataset) delete details.dataset.pinkieFoldedCatalog; return; }
     if (!browser?.querySelector || !document.createElement) return;
     let list = browser.querySelector(":scope > .pinkie-fallback-catalog");
     if (!list) {
@@ -1472,7 +1472,7 @@
     // Change text nodes in place; Lit keeps its binding markers and can update again.
     for (const node of nameNode?.childNodes || []) if (node.nodeType === 3) node.data = window.Pinkie?.modelNameUtil?.normalizeLabel(repairModelName(node.data), keepDate) || repairModelName(node.data);
   }
-  function syncCatalogSurface(details, menu, browser) {
+  function syncCatalogSurface(details, menu, browser) { if (window.Pinkie?.modelPickerSurface) return;
     if (!menu?.querySelectorAll || !browser?.querySelectorAll || !document.createElement) return;
     menu.dataset.pinkiePickerSurface = "1";
     const rows = modelSurfaceRows(menu);
@@ -1619,12 +1619,12 @@
     }
   }
 
-  document.addEventListener("input", (event) => {
+  document.addEventListener("input", (event) => { if (window.Pinkie?.modelPickerSurface) return;
     if (!event.target.matches?.(".chat-controls__model-search")) return;
     const details = event.target.closest("details.chat-controls__model, details.chat-controls__model-picker");
     if (details) schedule(details);
   });
-  document.addEventListener("click", (event) => {
+  document.addEventListener("click", (event) => { if (window.Pinkie?.modelPickerSurface) return;
     const tab = event.target.closest?.("[data-pinkie-model-filter]");
     if (tab) {
       const details = tab.closest("details.chat-controls__model, details.chat-controls__model-picker");
@@ -1648,10 +1648,10 @@
       }, 0);
     }
   }, true);
-  document.addEventListener("pointerdown", (event) => {
+  document.addEventListener("pointerdown", (event) => { if (window.Pinkie?.modelPickerSurface) return;
     event.target.closest?.("[data-pinkie-picker-surface]")?.removeAttribute("data-pinkie-keyboard");
   }, true);
-  document.addEventListener("keydown", (event) => {
+  document.addEventListener("keydown", (event) => { if (window.Pinkie?.modelPickerSurface) return;
     const menu = event.target.closest?.("[data-pinkie-picker-surface]");
     if (!menu || event.isComposing || event.keyCode === 229) return;
     const tab = event.target.closest?.("[data-pinkie-model-filter]");
@@ -1692,7 +1692,7 @@
       || menu?.querySelector('.chat-controls__reasoning-range');
     const browser = menu?.querySelector(".chat-controls__model-browser") || menu?.querySelector(".chat-controls__model-browser, .chat-controls__model-options");
     if (!menu || !browser) return;
-    const fallback = ensureFallbackData(details, browser);
+    const fallback = window.Pinkie?.modelPickerSurface ? (delete details.dataset.pinkieFallback, renderFallbackCatalog(details, browser, null), null) : ensureFallbackData(details, browser);
     if (fallback) {
       fallback.surface = true;
       if (fallback.models.length) renderFallbackCatalog(details, browser, fallback);

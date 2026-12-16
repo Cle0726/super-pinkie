@@ -1903,7 +1903,7 @@
     button?.remove();
     button = document.createElement('button'); button.type = 'button'; button.id = 'pinkie-night-rail-entry'; button.className = 'pinkie-rail-quick';
     button.addEventListener('click', () => window.__pinkieNight?.toggle(button));
-    rail.insertBefore(button, rail.querySelector('#pinkie-laser-rail-entry, #laolao-browser-workspace-entry, #pinkie-party-entry') || null);
+    if (window.Pinkie?.domWatch?.placeInRail) window.Pinkie.domWatch.placeInRail(rail, button); else rail.insertBefore(button, rail.querySelector('#pinkie-laser-rail-entry, #laolao-browser-workspace-entry, #pinkie-party-entry') || null);
     syncSidebarThemeButton();
   }
 
