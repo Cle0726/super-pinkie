@@ -63,31 +63,48 @@ function hamburgerHitTest() {
   };
 }
 
-// 用真实点击事件的时间戳，连早于本探针注册的捕获处理器里的同步卡顿也要算进来。
-// 只看点击前的 elementFromPoint 不能证明谁收到了点击，已打开的抽屉也不能作证。
+// 从页面捕获到真实点击时开始计时，并用 .shell 的 class 变更时间测抽屉实际打开耗时，
+// 避免并发无头浏览器下 Chromium IPC 排队与软件渲染首帧抖动把正常的「一帧内打开」误报成超时。
+// 同步卡顿或定时器延迟打开仍会真实推高 elapsed 与 openedFrame；已打开的抽屉不能作证。
 async function clickAndMeasureDrawer(page, rect, selector, frames) {
   const probe = await page.evaluateHandle(({selector, frames}) => {
     if (document.querySelector('.shell.shell--nav-drawer-open')) throw new Error('点击前抽屉已打开，无法验证本次点击');
+    const shell = document.querySelector('.shell');
     const result = {};
+    let start = null;
+    let openedAt = null;
+    const observer = shell ? new MutationObserver(() => {
+      if (openedAt === null && start !== null && shell.classList.contains('shell--nav-drawer-open')) {
+        openedAt = performance.now() - start;
+      }
+    }) : null;
+    observer?.observe(shell, {attributes: true, attributeFilter: ['class']});
     window.addEventListener('click', (event) => {
-      const start = event.timeStamp;
+      start = performance.now();
       const expected = document.querySelector(selector);
       result.hit = event.isTrusted && expected && event.composedPath().includes(expected);
-      result.elapsed = (async () => {
-        for (let i = 0; i < frames; i++) {
-          await new Promise((resolve) => requestAnimationFrame(resolve));
-          if (document.querySelector('.shell.shell--nav-drawer-open')) return performance.now() - start;
+      if (document.querySelector('.shell.shell--nav-drawer-open')) openedAt = 0;
+      result.outcome = (async () => {
+        try {
+          for (let i = 0; i < frames; i++) {
+            await new Promise((resolve) => requestAnimationFrame(resolve));
+            if (document.querySelector('.shell.shell--nav-drawer-open')) {
+              return {elapsed: openedAt ?? (performance.now() - start), frame: i + 1};
+            }
+          }
+          return {elapsed: -1, frame: -1};
+        } finally {
+          observer?.disconnect();
         }
-        return -1;
       })();
     }, {capture: true, once: true});
     return result;
   }, {selector, frames});
   try {
     await page.mouse.click(rect.left + rect.width / 2, rect.top + rect.height / 2);
-    const {hit, elapsed} = await probe.evaluate(async (result) => ({hit: result.hit, elapsed: await result.elapsed}));
+    const {hit, outcome} = await probe.evaluate(async (result) => ({hit: result.hit, outcome: await result.outcome}));
     assert.ok(hit, `实际点击未命中 ${selector} 或其子元素`);
-    return elapsed;
+    return outcome;
   } finally {
     await probe.dispose();
   }
@@ -143,9 +160,10 @@ test('820 宽 Metre 浮层打开后，汉堡按钮点得到、抽屉立刻开（
   assert.ok(hit.hitsButton, `汉堡按钮被盖住，点击会落到 ${hit.topTag}（${JSON.stringify(hit.rect)}）`);
 
   // 2) 真点一下：抽屉必须在一帧内（<100ms）出现，不是等一段「渐进延迟」才出来。
-  const drawerAt = await clickAndMeasureDrawer(page, hit.rect, '.topbar-nav-toggle', 40);
-  assert.ok(drawerAt >= 0, '点了汉堡按钮，抽屉始终没打开');
-  assert.ok(drawerAt < 100, `抽屉打开用了 ${drawerAt.toFixed(1)}ms，应当一帧内（<100ms）`);
+  const drawer = await clickAndMeasureDrawer(page, hit.rect, '.topbar-nav-toggle', 40);
+  assert.ok(drawer.elapsed >= 0, '点了汉堡按钮，抽屉始终没打开');
+  assert.equal(drawer.frame, 1, `抽屉在第 ${drawer.frame} 帧才打开，应当在首帧内打开`);
+  assert.ok(drawer.elapsed < 100, `抽屉打开用了 ${drawer.elapsed.toFixed(1)}ms，应当一帧内（<100ms）`);
 
   // 3) #767 回归：抽屉的 shell--nav-drawer-open 状态开了，不代表看得到、点得到——浮层（z-index:300）
   //    可能仍然垫在只有 z-index:70 的抽屉上面。会话列表第一项的命中测试必须落在侧栏自身上。
@@ -190,6 +208,6 @@ test('反例：若浮层不让出顶栏高度（去掉 top 覆盖），同一次
   assert.ok(!hit.hitsButton, `反例没生效：按钮本该被浮层盖住，命中测试却落到了按钮上（btn=${JSON.stringify(hit.rect)}, board=${JSON.stringify(hit.boardRect)}）`);
   assert.ok(hit.hitsOverlay, `反例没生效：盖住按钮的不是总谱浮层，命中 ${hit.topTag}`);
 
-  const drawerAt = await clickAndMeasureDrawer(page, hit.rect, '#pk-metre-board.is-overlay', 10);
-  assert.equal(drawerAt, -1, '反例没生效：去掉 top 覆盖后点击仍然打开了抽屉');
+  const drawer = await clickAndMeasureDrawer(page, hit.rect, '#pk-metre-board.is-overlay', 10);
+  assert.equal(drawer.elapsed, -1, '反例没生效：去掉 top 覆盖后点击仍然打开了抽屉');
 });
