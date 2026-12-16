@@ -13,6 +13,9 @@ import {LearningLesson, registerLearningLesson} from './learning-lesson.mjs';
 import {LearningVocab, registerLearningVocab, parseVocabInput, validateMovedWords} from './learning-vocab.mjs';
 import {registerLearningDrill} from './learning-drill.mjs';
 import {registerLearningGame} from './learning-game.mjs';
+import {doubaoWebName} from './model-sync.mjs';
+import {parseModelJson, builtinReasoningEffort} from './learning-model-options.mjs';
+export {builtinReasoningEffort};
 import {LEARNING_EXAMS} from './learning-exams.mjs';
 import {LearningVisualStore, VISUAL_KINDS} from './learning-visuals.mjs';
 import {PRACTICE_KINDS, PRACTICE_LABELS} from './learning-practice.mjs';
@@ -1961,16 +1964,6 @@ function noteModelBase(value) {
   } catch { return null; }
 }
 
-function parseModelJson(text) {
-  const source = String(text || '').trim();
-  if (!source) return null;
-  try { return JSON.parse(source); } catch { /* 字符串里有真实换行 */ }
-  try { return JSON.parse(source.replace(/\r?\n/g, '\\n')); } catch { /* 再抽 text 字段 */ }
-  const matched = source.match(/^\{\s*"text"\s*:\s*"([\s\S]*)"\s*\}\s*$/);
-  if (!matched) return null;
-  return {text: matched[1].replace(/\\n/g, '\n').replace(/\\"/g, '"')};
-}
-
 async function noteModelJson(response, {withMetadata = false, responseFormat = 'json'} = {}) {
   if (!response.ok) throw new Error(`笔记整理模型请求失败（${response.status}），笔记保持原样`);
   const reader = response.body?.getReader();
@@ -2010,14 +2003,6 @@ async function noteModelJson(response, {withMetadata = false, responseFormat = '
 }
 
 // 学习台复用整理助手的鉴权、模型目录、超时与直连通道，默认跟随学习模式。
-function builtinReasoningEffort(entry) {
-  const declared = entry?.compat?.supportedReasoningEfforts;
-  if (!Array.isArray(declared) || !declared.length) return entry?.reasoning === true ? 'high' : '';
-  const levels = new Set(declared.map(value => String(value).toLowerCase()));
-  if (levels.has('high')) return 'high';
-  return ['medium', 'low', 'minimal'].find(level => levels.has(level)) || '';
-}
-
 // 所有学习台后台任务（包括游戏）共用这一项；普通聊天及其模型配置不受影响。
 const BUILTIN_MODEL_KEY = 'builtinModel';
 function builtinModelRef(organizer) {
@@ -2030,9 +2015,12 @@ export async function requestLearningModel(organizer, rules, digest, options = {
   const model = models.find(model => model.ref === defaultRef);
   if (!model) return {unavailable: true, model: null, usage: null};
   const info = {ref: model.ref, name: model.name};
-  const reasoningEffort = options.reasoningEffort || builtinReasoningEffort(model.model);
+  const requested = options.reasoningEffort;
+  const reasoningEffort = requested === 'none' || requested === false
+    ? ''
+    : builtinReasoningEffort(model.model, requested || 'low');
   try {
-    const response = await organizer.requestModel(model.ref, rules, digest, false, {...options, withMetadata: true, ...(reasoningEffort ? {reasoningEffort} : {})});
+    const response = await organizer.requestModel(model.ref, rules, digest, false, {...options, withMetadata: true, reasoningEffort});
     return {...response, model: info, ms: Date.now() - started};
   } catch (error) { error.learningModel = info; error.ms = Date.now() - started; throw error; }
 }
@@ -2054,7 +2042,13 @@ export class LearningNotesOrganizer {
         const base = noteModelBase(model.baseUrl || provider.baseUrl);
         const api = model.api || provider.api || 'openai-completions';
         if (!base || !model.id || !NOTE_MODEL_APIS.has(api) || (Array.isArray(model.input) && !model.input.includes('text'))) continue;
-        models.push({ref: `${providerId}/${model.id}`, name: model.name || model.id, model, provider, api, base, apiKey});
+        const name = doubaoWebName(model.id, model.name) || model.name || model.id;
+        models.push({
+          ref: `${providerId}/${model.id}`,
+          name, model, provider,
+          api, base,
+          apiKey,
+        });
       }
     }
     const preferred = builtinModelRef(this);
@@ -2099,7 +2093,7 @@ export class LearningNotesOrganizer {
     const model = catalog.models.find(item => item.ref === ref);
     if (!model) throw new Error('这个模型暂时不可用，请重新选择');
     const start = Date.now();
-    const reasoningEffort = builtinReasoningEffort(model.model);
+    const reasoningEffort = builtinReasoningEffort(model.model, 'low');
     try {
       await this.requestModel(ref, '只回复 OK。', [], false,
         {userText: '请回复 OK。', responseFormat: 'text', maxTokens: 512, timeoutMs: 30000,
@@ -2158,8 +2152,14 @@ export class LearningNotesOrganizer {
     }
     if (options.temperature != null) body.temperature = options.temperature;
     if (options.reasoningEffort) {
-      if (api === 'openai-responses') body.reasoning = {effort:options.reasoningEffort};
-      else if (api === 'openai-completions') body.reasoning_effort = options.reasoningEffort;
+      const requested = String(options.reasoningEffort).toLowerCase();
+      const effort = ['low', 'minimal', 'medium', 'high'].includes(requested)
+        ? builtinReasoningEffort(model, requested)
+        : options.reasoningEffort;
+      if (effort) {
+        if (api === 'openai-responses') body.reasoning = {effort};
+        else if (api === 'openai-completions') body.reasoning_effort = effort;
+      }
     }
     const controller = new AbortController(); let timer;
     const externalAbort = () => controller.abort();
