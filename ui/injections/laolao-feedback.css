@@ -28,11 +28,11 @@
   box-shadow: 0 22px 54px rgba(82, 34, 58, 0.2);
   font: inherit;
 }
-
 .pinkie-feedback-modal--wide {
   width: min(100%, 620px);
+  grid-template-rows: auto auto auto minmax(64px, 1fr) auto;
+  overflow: auto;
 }
-
 .pinkie-feedback-modal__head {
   display: flex;
   align-items: center;
