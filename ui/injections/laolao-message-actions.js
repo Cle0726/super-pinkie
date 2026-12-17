@@ -115,9 +115,9 @@
   async function copyText(text) {
     try { await navigator.clipboard.writeText(text); toast('已复制'); }
     catch {
-      const area = el('textarea'); area.value = text; document.body.append(area); area.select();
-      try { document.execCommand('copy'); toast('已复制'); } catch { toast('没复制成功'); }
-      area.remove();
+      const anchor = document.activeElement, area = el('textarea'); area.value = text; document.body.append(area); area.select();
+      try { toast(document.execCommand('copy') ? '已复制' : '没复制成功'); } catch { toast('没复制成功'); }
+      const restore = document.activeElement === area; area.remove(); if (restore && anchor?.isConnected) anchor.focus?.({preventScroll: true});
     }
   }
 
