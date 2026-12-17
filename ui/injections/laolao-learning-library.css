@@ -10,7 +10,6 @@
   --lib-highlight: rgba(232,79,154,.23);
   color: var(--lib-ink);
   font-family: -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;
-  box-sizing: border-box;
 }
 html[data-pinkie-night] :is(.pinkie-library,.pinkie-reader) {
   --lib-paper: #302530;
@@ -23,7 +22,8 @@ html[data-pinkie-night] :is(.pinkie-library,.pinkie-reader) {
   --lib-highlight: rgba(232,129,178,.28);
 }
 .pinkie-library[hidden], .pinkie-library [hidden], .pinkie-reader[hidden], .pinkie-reader [hidden] { display:none !important; }
-:is(.pinkie-library,.pinkie-reader) * { box-sizing:border-box; }
+:is(.pinkie-library,.pinkie-reader), :is(.pinkie-library,.pinkie-reader) * { box-sizing:border-box; }
+#pinkie-study-desk[data-pages="1"] .desk-page[data-view="library"] > .desk-page-tools {pointer-events:none;}
 :is(.pinkie-library,.pinkie-reader) :is(button,input,select) { font:inherit; }
 :is(.pinkie-library,.pinkie-reader) button {
   border:1px solid transparent; border-radius:9px; padding:7px 11px;
