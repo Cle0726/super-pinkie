@@ -1,9 +1,5 @@
-/* 输入框下面的「工具箱」（一个礼物盒按钮）。
- *
- * 原来左边一排是：附件、网页 GPT、深度研究、回答风格、联网、拆分视图……每个模式再加自己的，挤成一串。
- * 现在每个模式都通用的那几样收进这一个按钮，点开才展开；模式专属的（项目的工作程度和项目文件夹、
- * 想法的取向、学习的资料和笔记、无限制的脱敏）照旧留在外面。
- *
+/* 输入框下面的「工具箱」折叠附件、网页 GPT、深度研究、回答风格、联网、拆分视图等通用按钮；
+ * 工作程度、想法取向等模式专属按钮照旧留在外面。
  * 做法和侧栏底部的「更多」一样：原来的按钮一个都不删、不重做，只是用样式收起来，菜单里的每一行
  * 把点击转给原来的按钮，所以各自的状态、快捷键和后端调用都还是原来那一份。
  * 收起来的只是「在默认状态」的按钮：深度研究点亮了、网页 GPT 开着、联网关了、风格不是默认时，
@@ -30,7 +26,6 @@
     sbs: svg('<rect x="3.500" y="5" width="7.200" height="14" rx="1.800"/><rect x="13.300" y="5" width="7.200" height="14" rx="1.800"/><path class="pk-a" d="M8.600 12h6.800M10.200 10.300L8.600 12l1.600 1.700M13.800 10.300l1.600 1.700-1.600 1.700"/>'),
   };
   const text = node => (node?.textContent || '').replace(/\s+/g, ' ').trim();
-  // 每一行：在这个输入框里找原来的那颗按钮；找不到（这个模式或这个版本没有）就不出这一行。
   const ROWS = [
     {key: 'web', group: 'session', icon: ICON.web, name: '联网搜索', hint: '要最新信息时先搜再答',
       find: input => input.querySelector('.pinkie-chip--web'),
@@ -53,7 +48,7 @@
   ];
   const GROUP_TITLE = {attach: '添加', session: '这个会话', window: '窗口'}, ATTACH_LABEL = {'take photo': '拍照', photo: '图片', file: '文件'};
 
-  let menu = null, anchor = null, timer = 0, signature = '';
+  let menu = null, anchor = null, timer = 0, signature = '', forwarded = null;
   const inputOf = node => node?.closest?.('.agent-chat__input') || null;
   const attachOptions = input => [...(input?.querySelectorAll('.agent-chat__attach-menu-popover .agent-chat__attach-menu-option') || [])];
   const available = input => ROWS.map(row => ({row, node: row.find(input)})).filter(entry => entry.node);
@@ -147,15 +142,17 @@
     }));
     for (const name of ['session', 'window']) {
       group(name, rows.filter(entry => entry.row.group === name).map(({row, node, state}) => {
-        // 原按钮停用时（比如还没读到这个会话的设置），把它自己的说明当副标题，不只是灰掉。
         const why = node.disabled === true ? node.dataset.pinkieTooltip || node.getAttribute('aria-label') || '' : '';
         const item = rowButton({
           // 停用时不显示开关或「默认 ›」：那是没读到时的占位，不是这个会话真的设置。
           icon: row.icon, name: row.name, hint: why || row.hint, state: why ? null : state, disabled: node.disabled === true,
           more: row.more && {...row.more, onClick: () => { close(); row.more.run(node); }},
-        }, () => {
-          if (row.closes) close();
-          node.click();
+        }, ({currentTarget}) => {
+          if (row.closes) { close(); node.click(); return; }
+          currentTarget.focus({preventScroll: true});
+          const previous = forwarded;
+          forwarded = node;
+          try { node.click(); } finally { forwarded = previous; }
         });
         item.dataset.key = row.key;
         return item;
@@ -175,7 +172,6 @@
     button.setAttribute('aria-expanded', 'true');
     render();
     if (!menu.querySelector('.pinkie-tray__item')) { close(); return; }
-    // 开关的状态是各自的脚本异步改的（要等后端回话），菜单开着时跟着看。
     timer = window.setInterval(render, 250);
     if (viaKeyboard) menu.querySelector('.pinkie-tray__item:not(:disabled)')?.focus?.({preventScroll: true});
   }
@@ -205,13 +201,17 @@
     if (menu && !anchor?.isConnected) close();
   }
 
-  document.addEventListener('pointerdown', event => {
-    if (!menu || menu.contains(event.target) || anchor?.contains(event.target)) return;
-    close();
+  for (const type of ['pointerdown', 'focusin']) document.addEventListener(type, ({target}) => {
+    if (menu && !menu.contains(target) && !anchor?.contains(target)) close();
   }, true);
   document.addEventListener('keydown', event => {
     if (!menu) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); return; }
+    if (event.key === 'Tab') {
+      // 菜单挂在 body 末尾；离开首尾时从工具按钮接续浏览器原本的 Tab 顺序。
+      const buttons = [...menu.querySelectorAll('button:enabled')];
+      if (event.target === buttons.at(event.shiftKey ? 0 : -1)) close(true);
+    }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const items = [...menu.querySelectorAll('.pinkie-tray__item:not(:disabled)')];
     if (!items.length) return;
@@ -229,5 +229,5 @@
   window.Pinkie?.domWatch?.poll(mount, 1000);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, {once: true}); else mount();
 
-  window.__pinkieComposerTray = {mount, close, rows: input => available(input).map(entry => ({key: entry.row.key, ...entry.row.state(entry.node)}))};
+  window.__pinkieComposerTray = {mount, close, forwards: node => forwarded === node, rows: input => available(input).map(entry => ({key: entry.row.key, ...entry.row.state(entry.node)}))};
 })();
