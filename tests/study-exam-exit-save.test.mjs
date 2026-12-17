@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-function makeExamDomHarness({initialPapers, startResp, saveHook, submitHook} = {}) {
+function makeExamDomHarness({initialPapers, startResp, saveHook, submitHook, bossState} = {}) {
   class El {
     constructor(tag) {
       this.tagName = tag.toUpperCase();
@@ -128,7 +128,7 @@ function makeExamDomHarness({initialPapers, startResp, saveHook, submitHook} = {
     toast() {},
     async call(method, params) {
       rpcLog.push({method, params: JSON.parse(JSON.stringify(params || {}))});
-      if (method === 'boss.state') return {name: '巴别兽', phase: 'normal', hpPercent: 50, gap: 10, daysLeft: 12};
+      if (method === 'boss.state') return bossState || {name: '巴别兽', phase: 'normal', hpPercent: 50, gap: 10, daysLeft: 12};
       if (method === 'exam.papers') return initialPapers();
       if (method === 'exam.start') return startResp();
       if (method === 'exam.save') {
@@ -420,4 +420,22 @@ test('恢复用最新的完整快照：旧机草稿不回填服务端已清空�
     assert.deepEqual(payload.meta.flags, useLocal ? ['vocab-A-1'] : []);
     assert.equal(payload.meta.audioTime, useLocal ? 15 : 2);
   }
+});
+
+test('真实成绩：空白不提交，显式零分可提交，已记录后不再给出填写入口', async () => {
+  const bossState = {daysLeft: 0, phase: 'final'};
+  const h = makeExamDomHarness({initialPapers: () => ({papers: []}), bossState});
+  await h.mount();
+  const row = h.host.querySelector('.pke-real__row');
+  const button = row.querySelector('button');
+  const submitted = () => h.rpcLog.filter(x => x.method === 'boss.realScore').map(x => x.params.score);
+  button.click();
+  assert.deepEqual(submitted(), []);
+  row.querySelector('input').value = '0';
+  button.click();
+  assert.deepEqual(submitted(), [0]);
+  bossState.phase = 'done';
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.host.querySelector('.pke-real__row'), null);
+  assert.match(h.host.querySelector('.pke-real').textContent, /已记录/);
 });
