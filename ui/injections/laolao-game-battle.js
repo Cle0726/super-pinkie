@@ -242,7 +242,7 @@
   // ───────────── 守关战（gameguard）：后端判分的单选卷 ─────────────
   function mountGuard(host, ctx) {
     const g = G(); const local = ctx.local?.() || {};
-    const opts = local.guardRoute || local.gameOpts || {};
+    const {opts, payload, items, done, start, save, clear, prompt} = window.Pinkie.studyProgress.guard(local);
     host.classList.add('pkb-guard');
     // 跟背一背同一套作答页：顶上一条状态条，下面一栏（最宽 760）题型小字 → 题干 → 选项 → 反馈卡。
     const top = el('header', 'pk-drill-top pkb-top pkb-guard__top');
@@ -254,13 +254,13 @@
     const backName = v => desk()?.backName?.(v) || ({today: '回营地', gamemap: '回地图', gamehunt: '回讨伐', stage: '回舞台'}[v] || '返回');
     // 注意 go() 没有返回值：以前写成 `ctx.go?.(…) ?? desk().go('today')`，回了地图又被拽回营地。
     const leaveNow = () => (ctx.go ? ctx.go(backTo()) : desk()?.go(backTo()));
-    // 做到一半退出要问一句（和讨伐一样）：守关卷不能接着做，退了这次就不算。
-    let finished = false, asking = false, i = 0;
+    let finished = false, asking = false, i = start, busy = false, alive = true, picked = null;
+    let right = Number(payload.rightCount) || 0, combo = Number(payload.combo) || 0;
     const askLeave = () => {
-      if (finished || i === 0 || !payload?.items?.length) { leaveNow(); return; }
+      if (finished || !done.size || !items.length) { leaveNow(); return; }
       if (asking) return; asking = true;
       const dialog = el('dialog', 'lesson-dialog pk-drill-ask'); dialog.setAttribute('aria-label', '退出守关战');
-      dialog.append(el('p', '', `守关卷做到第 ${Math.min(i + 1, items.length)} / ${items.length} 题。现在退出，这次不算，下次重新出卷。`));
+      dialog.append(el('p', '', prompt(right, combo)));
       const row = el('div', 'pk-done-actions');
       const stay = el('button', 'pk-btn', '接着打'); stay.type = 'button'; stay.dataset.kind = 'go'; stay.addEventListener('click', () => dialog.close('stay'));
       const quit = el('button', 'pk-link', `退出，${backName(backTo())}`); quit.type = 'button'; quit.addEventListener('click', () => dialog.close('leave'));
@@ -269,14 +269,12 @@
     };
     back.addEventListener('click', askLeave);
     back.setAttribute('aria-label', `退出守关战，${backName(backTo())}`); back.title = back.getAttribute('aria-label');
-    const payload = opts.payload;
-    if (!payload?.items?.length) { host.append(el('p', 'pkb-empty', '守关卷还没准备好。回地图再点一次守关。')); return; }
+    if (!items.length) { host.append(el('p', 'pkb-empty', '守关卷还没准备好。回地图再点一次守关。')); return; }
     const a = arena({form: g.equippedForm(), strip: true, scene: GUARDIAN[opts.node?.region] ? opts.node.region : 'boss'}); if (a.band) a.place(top); else top.append(a.root);
     a.setEnemy({kind: 'guard', scene: GUARDIAN[opts.node?.region] ? opts.node.region : 'boss', species: GUARDIAN[opts.node?.region] || 'fog-puff', name: `${REGION_NAME[opts.node?.region] || '区域'} · 守卫`, level: 3, note: opts.node?.name || ''});
-    a.setHp(1, {instant: true}); a.setCombo(0);
+    a.setHp(1 - right / items.length, {instant: true}); a.setCombo(combo);
     const stage = el('div', 'pk-drill-stage pkb-guard__stage'); const qWrap = el('section', 'pk-drill-col pkb-guard__q'); stage.append(qWrap); host.append(stage);
     const live = el('div', 'pk-sr'); live.setAttribute('aria-live', 'polite'); host.append(live);
-    const items = payload.items; let right = 0, combo = 0, busy = false, alive = true, picked = null;
     const paint = () => { count.textContent = `${Math.min(i + 1, items.length)} / ${items.length}`; };
     function show() {
       paint(); qWrap.replaceChildren();
@@ -315,6 +313,7 @@
       host.dataset.feedbackMs = String(Math.round(performance.now() - t0));
       b.classList.remove('is-lock'); buttons[r.answer]?.classList.add('is-answer'); if (!r.correct) b.classList.add('is-wrong');
       if (r.correct) { right++; combo = r.combo ?? combo + 1; a.strike({crit: Boolean(r.crit), damage: r.damage || 100}); } else { combo = 0; a.dodge(); }
+      save(items[i].itemId, right, combo);
       a.setCombo(combo); a.setHp(1 - right / items.length);
       if (r.correct && combo > 0 && combo % a.threshold === 0) a.ult(combo);
       qWrap.querySelector('.pk-drill-bar')?.remove();
@@ -337,7 +336,7 @@
             p.textContent = '碧琪在按标准答案讲…';
             g.call('guard.explain', explainParams, 260000).then(res => {
               if (!p.isConnected) return;
-              if (res?.text) p.textContent = res.text; else retry(res?.error);
+              if (res?.text) window.Pinkie.studyProgress.explain(p, res.text); else retry(res?.error);
             }).catch(error => retry(error?.message));
           };
           // 讲解要用户自己点才开始，不自动调用模型。
@@ -354,6 +353,7 @@
       qWrap.replaceChildren(el('p', 'pkb-empty', '结算中…'));
       try {
         const r = await g.call('guard.finish', {attemptId: payload.attemptId});
+        clear();
         if (!alive) return;
         if (r.passed) a.defeat();
         const card = el('div', 'pkb-result'); card.dataset.passed = String(Boolean(r.passed));
@@ -375,7 +375,7 @@
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'Escape') { event.preventDefault(); askLeave(); return; }
       if (host.querySelector('dialog[open]')) return;
-      const key = String(event.key || '').toLowerCase(); const n = /^[1-4]$/.test(key) ? Number(key) : 'abcd'.indexOf(key) + 1;
+      const n = window.Pinkie.studyProgress.choice(event);
       if (n >= 1 && n <= 4 && !qWrap.querySelector('.pk-sheet, .pkb-guard__explain')) { event.preventDefault(); qWrap.querySelectorAll('.pkb-opt')[n - 1]?.click(); return; }
       if (event.key === 'Enter') {
         if (event.target?.closest?.('.pk-drill-check, .pk-sheet .pk-btn, .pkb-guard__explain .pk-btn')) return;

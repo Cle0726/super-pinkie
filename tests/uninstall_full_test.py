@@ -1,5 +1,6 @@
 """uninstall-full.sh in an isolated HOME: real launchd, processes and /Applications stay untouched."""
 import os
+import plistlib
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,6 +10,7 @@ import unittest
 REPO = Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "uninstall-full.sh"
 APP_NAME = "超級碧琪.app"
+PROXY_LABEL = "com.openclaw.urproxy"
 LOGGED = ("launchctl", "pkill", "killall", "osascript", "open", "node")
 LOG_SHIM = """#!/bin/bash
 echo "NAME $*" >> "$PINKIE_TEST_ROOT/shim.log"
@@ -40,8 +42,10 @@ class UninstallFullTests(unittest.TestCase):
         for path in (self.agents, self.state / "personas", self.config, self.root / "oc-empty"):
             path.mkdir(parents=True)
         (self.state / "personas" / "SOUL.md").write_text("keep me", encoding="utf-8")
-        for label in ("com.super-pinkie.tts", "com.super-pinkie.reapply", "com.openclaw.urproxy"):
+        for label in ("com.super-pinkie.tts", "com.super-pinkie.reapply"):
             (self.agents / f"{label}.plist").write_text("<plist/>", encoding="utf-8")
+        self.proxy_plist = self.agents / f"{PROXY_LABEL}.plist"
+        self.write_proxy_plist(REPO)
         shims = self.root / "shims"
         shims.mkdir()
         for name in LOGGED:
@@ -50,6 +54,12 @@ class UninstallFullTests(unittest.TestCase):
         (shims / "mv").write_text(MV_GUARD)
         (shims / "mv").chmod(0o755)
         self.app = self.make_app("apps")
+
+    def write_proxy_plist(self, checkout):
+        self.proxy_plist.write_bytes(plistlib.dumps({
+            "Label": PROXY_LABEL,
+            "ProgramArguments": ["/usr/bin/python3", str(checkout / "proxy/mm-retry-proxy.py"), "1467"],
+        }))
 
     def make_app(self, folder):
         app = self.root / folder / APP_NAME
@@ -83,7 +93,7 @@ PINKIE_APP_PATH='{app}'
         trash = self.home / ".Trash"
         return sorted(p.name for p in trash.iterdir()) if trash.exists() else []
 
-    def assert_uninstalled(self, app, result, log):
+    def assert_uninstalled(self, app, result, log, *, proxy_preserved=False):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr + log)
         self.assertNotIn("mv refused", log)
         self.assertFalse(app.exists())
@@ -91,7 +101,12 @@ PINKIE_APP_PATH='{app}'
         self.assertEqual(len(trashed), 1, trashed)
         self.assertRegex(trashed[0], r"^超級碧琪-[0-9]{8}-[0-9]{6}[.]app$")
         self.assertTrue((self.home / ".Trash" / trashed[0] / "Contents" / "Info.plist").is_file())
-        self.assertEqual(list(self.agents.iterdir()), [])
+        expected_agents = [self.proxy_plist] if proxy_preserved else []
+        self.assertEqual(list(self.agents.iterdir()), expected_agents)
+        if proxy_preserved:
+            self.assertNotIn(f"launchctl unload {self.proxy_plist}", log)
+        else:
+            self.assertIn(f"launchctl unload {self.proxy_plist}", log)
         uid = os.getuid()
         for label in ("com.super-pinkie.tts", "com.super-pinkie.reapply"):
             self.assertIn(f"launchctl bootout gui/{uid}/{label}", log)
@@ -114,6 +129,13 @@ PINKIE_APP_PATH='{app}'
         result, log = self.run_uninstall(PINKIE_APP_PATH=str(self.app))
         self.assert_uninstalled(self.app, result, log)
         self.assertTrue((recorded / "Contents" / "Info.plist").is_file())
+
+    def test_proxy_from_another_checkout_is_left_alone(self):
+        self.write_proxy_plist(self.root / "other-checkout")
+        original = self.proxy_plist.read_bytes()
+        result, log = self.run_uninstall(PINKIE_APP_PATH=str(self.app))
+        self.assert_uninstalled(self.app, result, log, proxy_preserved=True)
+        self.assertEqual(self.proxy_plist.read_bytes(), original)
 
     def test_missing_app_is_not_an_error(self):
         self.write_install_env(self.root / "gone" / APP_NAME)
