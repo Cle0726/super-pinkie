@@ -107,9 +107,10 @@ test('live loopback gateway: connect, sessions.list, snapshot replay', async (t)
   clients.push(client);
   await waitForEvent(client, 'connect.challenge');
 
-  const connectRes = await call(client, 'connect', {});
+  const connectRes = await call(client, 'connect', { minProtocol: 4, maxProtocol: 4 });
   assert.equal(connectRes.ok, true);
-  assert.equal(connectRes.payload.protocol, 3);
+  assert.equal(connectRes.payload.type, 'hello-ok');
+  assert.equal(connectRes.payload.protocol, 4);
 
   const sessionsRes = await call(client, 'sessions.list', {});
   assert.equal(sessionsRes.ok, true);
