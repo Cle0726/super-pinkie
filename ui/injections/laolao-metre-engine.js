@@ -952,18 +952,18 @@
   function paintFeed() {
     const feed = stage.querySelector('.pk-eng-feed');
     const summary = state.view?.summary;
-    const items = summary?.items || [];
     const seen = new Set();
     let prev = null;
-    for (const item of items) {
+    for (const item of summary?.items || []) {
       seen.add(item.id);
       const sig = sigOf(item);
       let entry = state.nodes.get(item.id);
-      if (!entry || entry.sig !== sig) {
+      const plain = ['reply', 'note', 'search', 'web'].includes(item.kind);
+      if (!entry || entry.sig !== sig || (plain && (entry.text !== item.text || entry.count !== item.count))) {
         const node = rowFor(item, summary);
         node.dataset.sig = sig;
         if (entry) entry.node.replaceWith(node);
-        entry = {node, sig};
+        entry = plain ? {node, sig, text: item.text, count: item.count} : {node, sig}; // 内容只在行缓存里比，等长修订也重画，不把正文写进 data-sig。
         state.nodes.set(item.id, entry);
       }
       const want = prev ? prev.nextSibling : feed.firstChild;

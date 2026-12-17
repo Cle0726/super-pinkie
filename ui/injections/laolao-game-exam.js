@@ -327,12 +327,12 @@
       const tbl = el('div', 'pke-ftable');
       (list.format?.sections || []).forEach((s, i) => { const r = el('div', 'pke-frow'); r.append(el('small', 'pkg-num', ROMAN[i]), el('b', '', PART_ZH[s.id] || s.title), el('span', '', s.parts.map(p => p.note.split('，')[0].split('（')[0]).join(' · ')), el('em', 'pkg-num', `${s.points} 分 · ${s.timeMin}′`)); tbl.append(r); });
       fm.append(tbl, el('p', 'pke-format__tip', '考试中安静无提示、每 15 秒自动保存；随时可暂停或暂离，倒计时会冻结并保留全部答案与录音进度。交卷后立即出标准答案，进「预览整卷」可自由挑题点「讲给我听」或「带读+搭配」。'));
-      // 真分数
       const real = el('section', 'pke-real'); real.append(el('small', 'pkb-kicker', 'THE REAL ONE'), el('h3', '', '真实成绩'));
-      if ((boss.daysLeft ?? 1) > 0) real.append(el('p', '', `12 月 13 日考完，成绩出来以后填在这里。还有 ${boss.daysLeft} 天。`));
+      if (boss.phase === 'done') real.append(el('p', '', '真实成绩已记录。'));
+      else if ((boss.daysLeft ?? 1) > 0) real.append(el('p', '', `12 月 13 日考完，成绩出来以后填在这里。还有 ${boss.daysLeft} 天。`));
       else {
         const inp = el('input', 'pke-fill pkg-num'); inp.type = 'number'; inp.min = '0'; inp.max = '100'; inp.placeholder = '0–100';
-        const go = btn('填好了', 'pkg-btn', async () => { const v = Number(inp.value); if (!(v >= 0 && v <= 100)) return; go.disabled = true; try { const res = await call('boss.realScore', {exam: EXAM, score: v}); await finale(res); } catch (e) { g.toast?.(e.message); go.disabled = false; } });
+        const go = btn('填好了', 'pkg-btn', async () => { const v = Number(inp.value); if (!inp.value.trim() || !(v >= 0 && v <= 100)) { inp.focus(); g.toast?.('请填写 0 到 100 之间的真实成绩'); return; } go.disabled = true; try { const res = await call('boss.realScore', {exam: EXAM, score: v}); await finale(res); } catch (e) { g.toast?.(e.message); go.disabled = false; } });
         const row = el('div', 'pke-real__row'); row.append(inp, go); real.append(el('p', '', '把成绩单上的总分填进来。'), row);
       }
       const openPapers = [...(list.real || []), ...(list.papers || [])].filter(p => p.open && p.status !== 'generating');

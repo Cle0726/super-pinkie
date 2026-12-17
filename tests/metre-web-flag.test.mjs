@@ -695,6 +695,50 @@ test("set 抛错或 enabled 非预期时保持原状态，显示错误且不导�
   }
 });
 
+for (const next of [true, false]) {
+  test(`初始状态晚于${next ? "开启" : "回退"}成功返回，不能覆盖按下态或提示`, async () => {
+    for (const late of ["value", "malformed", "reject"]) {
+      const read = Promise.withResolvers();
+      const {button, calls, env, status} = await bootFlag({
+        responses: (method, params) => method === RPC_STATUS ? read.promise : {ok: true, enabled: params.enabled},
+      });
+      button(next ? ENABLE_TEXT : ROLLBACK_TEXT).click();
+      await flush();
+      const message = next ? "新版 Metre 已开启（实验性）" : "已回退到原版 Metre 界面";
+      assert.equal(status.textContent, message);
+      if (late === "reject") read.reject(new Error("超时"));
+      else read.resolve(late === "value" ? {ok: true, enabled: !next} : null);
+      await flush();
+      assert.equal(status.textContent, message);
+      assert.equal(button(ENABLE_TEXT).getAttribute("aria-pressed"), String(next));
+      assert.equal(button(ROLLBACK_TEXT).getAttribute("aria-pressed"), String(!next));
+      assert.deepEqual(calls.map((entry) => entry.method), [RPC_STATUS, RPC_SET]);
+      assert.deepEqual(env.navigations, []);
+    }
+  });
+}
+
+test("回退失败仍采纳首次读取的真实按下态，且不丢失操作错误", async () => {
+  for (const readFirst of [true, false]) {
+    const read = Promise.withResolvers();
+    const write = Promise.withResolvers();
+    const {button, env, status} = await bootFlag({
+      responses: (method) => method === RPC_STATUS ? read.promise : write.promise,
+    });
+    button(ROLLBACK_TEXT).click();
+    const answer = () => read.resolve({ok: true, enabled: true});
+    const fail = () => write.resolve({ok: false, error: "回退失败"});
+    (readFirst ? answer : fail)();
+    await flush();
+    (readFirst ? fail : answer)();
+    await flush();
+    assert.equal(button(ENABLE_TEXT).getAttribute("aria-pressed"), "true");
+    assert.equal(button(ROLLBACK_TEXT).getAttribute("aria-pressed"), "false");
+    assert.equal(status.textContent, "回退失败");
+    assert.deepEqual(env.navigations, []);
+  }
+});
+
 test("RPC 在飞行中时两个按钮禁用，重复点击只发一次 set", async () => {
   let resolveSet;
   const pending = new Promise((resolve) => { resolveSet = resolve; });

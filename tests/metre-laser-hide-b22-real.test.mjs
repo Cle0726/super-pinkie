@@ -56,10 +56,20 @@ function mountLikeLaser() {
   return true;
 }
 
+// /cron 重绘底栏会移除测试挂件。只在节点缺失时重新挂载，不重试任何实际测到的样式。
+async function measureWithLaser(page, theme) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const foot = await waitForStableEval(page, readFoot);
+    if (foot.laserDisplay !== null) return foot;
+    if (attempt < 2) await page.evaluate(mountLikeLaser);
+  }
+  throw new Error(`${theme}: 底栏重绘后无法稳定挂载激光笔按钮`);
+}
+
 // 量：激光笔按钮的 display，方灯和底栏每个看得见的按钮的横向 / 纵向范围，谁压了方灯。
 function readFoot() {
   const side = document.querySelector('aside.sidebar');
-  const laser = document.getElementById('pinkie-laser-entry');
+  const laser = side?.querySelector('.sidebar-shell__footer #pinkie-laser-entry');
   const lamp = side?.querySelector('.pinkie-connection-status');
   const box = (e) => { const r = e.getBoundingClientRect(); return {l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom)}; };
   const shown = (e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden'; };
@@ -99,7 +109,7 @@ test('B22 real page: in Metre the laser entry stays hidden on /cron and nothing 
       await page.waitForFunction(() => document.documentElement.getAttribute('data-laolao-mode') === 'metre', null, {timeout: 30_000});
       await page.waitForSelector('aside.sidebar .sidebar-shell__footer .pinkie-connection-status', {timeout: 30_000});
       assert.ok(await page.evaluate(mountLikeLaser), `${theme}: 找不到底栏，挂不上激光笔按钮`);
-      const got = await waitForStableEval(page, readFoot);
+      const got = await measureWithLaser(page, theme);
       const show = JSON.stringify(got);
       console.log(`ℹ ${theme}: ${show}`);
       assert.ok(got.lamp, `${theme}: 没量到方灯 — ${show}`);
@@ -126,7 +136,10 @@ test('B22 real page: in Metre the laser entry stays hidden on /cron and nothing 
           return 0;
         }, {nu: HIDE_NEW, old: HIDE_OLD});
         assert.equal(swapped, 1, '没找到 Metre 激光笔隐藏规则（或换不回原选择器）');
-        const bad = await waitForStableEval(page, readFoot);
+        // 模拟底栏重绘丢失挂件。反例必须重新量到按钮，不能让 null 冒充可见。
+        await page.evaluate(() => document.getElementById('pinkie-laser-entry')?.remove());
+        const bad = await measureWithLaser(page, theme);
+        assert.ok(bad.items.some((item) => item.id === 'pinkie-laser-entry'), '反例必须量到可见的激光笔按钮');
         console.log(`ℹ day with old selector: ${JSON.stringify(bad)}`);
         assert.notEqual(bad.laserDisplay, 'none', '反例没生效：换回原选择器后激光笔按钮仍是 display none');
       }

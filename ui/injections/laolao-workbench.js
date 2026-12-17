@@ -121,6 +121,7 @@
     if (/^agent:(project|learning|unrestricted|metre):/.test(key) && wanted() && key === sessionKey() && (state.key !== key || !state.info?.root)) await switchSession(key);
     return publishContext(true, key);
   };
+
   /* ───────── 文件图标（material-icon-theme 精选） ───────── */
   let iconMap = null;
   fetch(BASE + 'laolao-vendor-fileicons/icons.json').then(r => r.json()).then(map => { iconMap = map; if (state.visible) renderTree(); renderTabs(); }).catch(() => {});
@@ -150,7 +151,6 @@
   const chatSash = el('div', 'pk-wb-sash pk-wb-sash--chat'); chatSash.title = '拖动调整对话宽度';
   const status = el('footer', 'pk-wb-status');
   root.append(side, sideSash, center, chatSash);
-
   const views = {
     explorer: {icon: 'files', title: '资源管理器', key: '⇧⌘E'},
     search: {icon: 'search', title: '搜索', key: '⇧⌘F'},
