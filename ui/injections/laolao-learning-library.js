@@ -29,15 +29,15 @@
     if(!learning())return;
     if(!state.drawer){
       const drawer=el('aside','pinkie-library');drawer.setAttribute('aria-label','学习资料库');
-      const head=el('header','pinkie-library__header'), heading=el('div');heading.append(el('div','pinkie-library__eyebrow','LEARNING LIBRARY'),el('h2','','我的资料'));head.append(heading,xMark(button('×',closeShelf,'pinkie-library__close')));head.lastChild.setAttribute('aria-label','关闭资料库');
+      const leave=()=>drawer.closest('.view[data-view="library"]')&&window.__pinkieStudyDesk?.back?window.__pinkieStudyDesk.back():closeShelf();
+      const head=el('header','pinkie-library__header'), heading=el('div');heading.append(el('div','pinkie-library__eyebrow','LEARNING LIBRARY'),el('h2','','我的资料'));head.append(heading,xMark(button('×',leave,'pinkie-library__close')));head.lastChild.setAttribute('aria-label','关闭资料库');
       const intro=el('p','pinkie-library__intro','把值得读的资料放在这里，和碧琪一起读、一起记。');
-      const actions=el('div','pinkie-library__actions');actions.append(button('＋ 打开电子书',chooseFile,'pinkie-library__primary'),button('剪藏网页',()=>{clip.hidden=!clip.hidden;if(!clip.hidden)clip.querySelector('input').focus();}));
+      const actions=el('div','pinkie-library__actions'),toggle=button('剪藏网页',()=>{clip.hidden=!clip.hidden;if(!clip.hidden)clip.querySelector('input').focus();});actions.append(button('＋ 打开电子书',chooseFile,'pinkie-library__primary'),toggle);
       const search=el('input','pinkie-library__search');search.type='search';search.placeholder='搜索书名，或正文里的中英文关键词…';search.setAttribute('aria-label','搜索学习资料');
       let timer;search.addEventListener('input',()=>{state.query=search.value.trim();clearTimeout(timer);timer=setTimeout(()=>void loadShelf(),230);});
       const status=el('div','pinkie-library__status','');status.setAttribute('role','status');
-      const list=el('div','pinkie-library__list');
-      const clip=clipForm();clip.hidden=true;
-      drawer.append(head,intro,actions,search,status,list,clip);drawer.addEventListener('keydown',event=>{if(event.key==='Escape'){closeShelf();event.stopPropagation();}});
+      const list=el('div','pinkie-library__list'),clip=clipForm();clip.hidden=true;
+      drawer.append(head,intro,actions,search,status,list,clip);drawer.addEventListener('keydown',event=>{if(event.key!=='Escape'||event.isComposing)return;event.stopPropagation();if(!clip.hidden){clip.hidden=true;toggle.focus();}else if(event.target!==search||!search.value)leave();});
       document.body.append(drawer);state.drawer=drawer;
     }
     state.drawer.hidden=false;state.drawer.inert=false;state.button?.setAttribute('aria-expanded','true');await loadShelf();
@@ -103,14 +103,14 @@
   }
   function mountReader(){
     const split=state.deskHost?.isConnected?state.deskHost:document.querySelector('.chat-split-container');if(!split)throw new Error('聊天区还没有准备好');
-    if(state.reader?.isConnected&&state.reader.parentElement===split)return;
     state.reader?.remove();state.split?.classList.remove('pinkie-library-layout');state.split=split;
-    const reader=el('section','pinkie-reader');reader.setAttribute('aria-label','原文阅读器');
-    const head=el('header','pinkie-reader__header'),heading=el('div','pinkie-reader__heading');heading.append(el('h2','pinkie-reader__title'),el('div','pinkie-reader__subtitle'));head.append(heading,xMark(button('×',closeReader)));head.lastChild.setAttribute('aria-label','关闭阅读器');
+    const reader=el('section','pinkie-reader'),head=el('header','pinkie-reader__header'),heading=el('div','pinkie-reader__heading');reader.setAttribute('aria-label','原文阅读器');heading.append(el('h2','pinkie-reader__title'),el('div','pinkie-reader__subtitle'));head.append(heading,xMark(button('×',closeReader)));head.lastChild.setAttribute('aria-label','关闭阅读器');
     const toolbar=el('div','pinkie-reader__toolbar'),select=el('select');select.setAttribute('aria-label','页码或章节');select.addEventListener('change',task(()=>go(Number(select.value))));
     toolbar.append(button('‹',task(()=>go(state.location-1))),select,button('›',task(()=>go(state.location+1))),button('−',task(()=>zoom(-.1))),el('span','pinkie-reader__zoom','100%'),button('＋',task(()=>zoom(.1))),button('查找',()=>{find.hidden=!find.hidden;if(!find.hidden)find.querySelector('input').focus();}));
     toolbar.children[0].setAttribute('aria-label','上一页或章');toolbar.children[2].setAttribute('aria-label','下一页或章');toolbar.children[3].setAttribute('aria-label','缩小原文');toolbar.children[5].setAttribute('aria-label','放大原文');
-    const find=el('form','pinkie-reader__find');find.hidden=true;const query=el('input');query.type='search';query.placeholder='在这份资料里查找…';query.setAttribute('aria-label','查找原文');const submit=button('定位',()=>{});submit.type='submit';find.append(query,submit);find.addEventListener('submit',task(async event=>{event.preventDefault();if(!query.value.trim())return;const matches=await rpc('search',{query:query.value,id:state.book.id,limit:30});state.matches=matches.results||[];state.matchIndex=0;if(!state.matches.length)return notice('这份资料里没有找到');await go(state.matches[0].location,query.value);notice('找到 '+state.matches.length+' 处原文');}));find.append(button('下一处',task(async()=>{if(!state.matches?.length)return;state.matchIndex=(state.matchIndex+1)%state.matches.length;await go(state.matches[state.matchIndex].location,query.value);})));
+    const find=el('form','pinkie-reader__find'),query=el('input'),submit=button('定位',()=>{});find.hidden=true;query.type='search';query.placeholder='在这份资料里查找…';query.setAttribute('aria-label','查找原文');submit.type='submit';
+    let hits=[],index=0,revision=0;const next=button('下一处',task(async()=>{if(!hits.length)return;index=(index+1)%hits.length;await go(hits[index].location,query.value);}));const clear=()=>{revision++;hits=[];index=0;next.disabled=true;};clear();query.addEventListener('input',clear);find.append(query,submit,next);
+    find.addEventListener('submit',task(async event=>{event.preventDefault();clear();const text=query.value.trim();if(!text)return;const ticket=revision,matches=await rpc('search',{query:text,id:state.book.id,limit:30});if(ticket!==revision||reader!==state.reader)return;hits=matches.results||[];if(!hits.length)return notice('这份资料里没有找到');next.disabled=false;await go(hits[0].location,text);if(ticket===revision&&reader===state.reader)notice('找到 '+hits.length+' 处原文');}));
     const body=el('div','pinkie-reader__body'),content=el('article','pinkie-reader__content');content.dataset.pinkieReading='1';body.append(content);body.addEventListener('scroll',()=>scheduleProgress(),{passive:true});
     const range=el('div','pinkie-reader__range');range.hidden=true;const start=el('input'),end=el('input');for(const field of [start,end]){field.type='number';field.min='1';}start.setAttribute('aria-label','阅读范围起点');end.setAttribute('aria-label','阅读范围终点');range.append(document.createTextNode('范围'),start,document.createTextNode('至'),end,button('开始伴读',task(async()=>{const result=await rpc('chapter',{id:state.book.id,start:Number(start.value),end:Number(end.value)});await send(result.prompt);range.hidden=true;notice('碧琪正在读这段内容，会逐题检查理解');}),'pinkie-library__primary'));
     const footer=el('footer','pinkie-reader__footer');footer.append(el('span','pinkie-reader__position'),button('让碧琪读这一章',()=>{range.hidden=!range.hidden;const chapter=chapterRange();start.value=chapter.start;end.value=chapter.end;start.max=end.max=state.book.locations;}),'');footer.lastChild?.nodeType===3&&footer.lastChild.remove();
@@ -206,7 +206,7 @@
     const body=state.reader.querySelector('.pinkie-reader__body'),max=Math.max(0,body.scrollHeight-body.clientHeight),id=state.book.id;
     try{const result=await rpc('progress',{id,location:state.location,zoom:state.zoom,scroll:max?body.scrollTop/max:0});if(state.book?.id===id)state.book=result.book;}catch(error){notice('进度暂未保存：'+error.message,true);}
   }
-  function closeReader(){void flushProgress();++state.openTicket;++state.renderTicket;state.reader?.remove();state.reader=null;state.split?.classList.remove('pinkie-library-layout');state.split=null;void releaseBook();state.book=null;state.heavyRelease?.();state.heavyRelease=null;state.deskHost=null;window.dispatchEvent(new CustomEvent('pinkie:library-closed'));}
+  function closeReader(){clearTimeout(state.progressTimer);void flushProgress().then(loadShelf);++state.openTicket;++state.renderTicket;state.reader?.remove();state.reader=null;state.split?.classList.remove('pinkie-library-layout');state.split=null;void releaseBook();state.book=null;state.heavyRelease?.();state.heavyRelease=null;state.deskHost=null;window.dispatchEvent(new CustomEvent('pinkie:library-closed'));}
   async function send(message){const request=window.__laolaoSidebar?.gwRequest;if(!request)throw new Error('聊天正在连接');return request('chat.send',{sessionKey:session(),message,idempotencyKey:crypto.randomUUID()},30000);}
   function selectionSource(selected){if(!state.book||!selected.anchor?.closest('[data-pinkie-reading]'))return null;return {id:state.book.id,title:state.book.title,location:state.location,label:state.locations.find(x=>x.location===state.location)?.label||'',quote:selected.text};}
   async function saveSelection(selected){const source=selectionSource(selected);if(!source)return;const result=await rpc('excerpt',source);notice('已记下书名、位置和原文');window.dispatchEvent(new CustomEvent('pinkie:library-note-saved',{detail:result.note}));return result;}
