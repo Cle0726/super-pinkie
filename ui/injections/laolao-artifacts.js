@@ -271,9 +271,9 @@
 
   // ---------- viewer with version bar ----------
   async function renderBody(host, item, v) {
-    host.replaceChildren(el('p', 'pinkie-art-loading', '正在打开…'));
+    const loading = el('p', 'pinkie-art-loading', '正在打开…'); host.replaceChildren(loading);
     const preview = await readPreview(item.id, v);
-    if (!host.isConnected) return;
+    if (!host.isConnected || host.firstChild !== loading) return;
     host.replaceChildren();
     const fallback = text => {
       const box = el('div', 'pinkie-art-fallback');
