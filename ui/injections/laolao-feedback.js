@@ -145,53 +145,53 @@
     }
   }
 
+  let previewId = 0;
   async function openPreview() {
     closeModal();
-    let payload = null;
-    try {
-      payload = await request('pinkie.feedback.preview', {}, 8000);
-    } catch (error) {
+    const opener = state.previewBtn, start = document.activeElement, id = ++previewId;
+    const stale = () => id !== previewId || state.activeModal || opener?.isConnected === false || opener?.closest?.('[hidden]');
+    let payload;
+    try { payload = await request('pinkie.feedback.preview', {}, 8000); } catch (error) {
+      if (stale() || !state.statusLine) return;
       setText(state.statusLine, error?.message || '暂时读不到待传记录。');
       state.statusLine.dataset.state = 'error';
       return;
     }
-
+    if (stale() || document.activeElement !== start) return;
     const backdrop = node('div', 'pinkie-feedback-modal-backdrop');
     const dialog = node('section', 'pinkie-feedback-modal pinkie-feedback-modal--wide', null, backdrop);
+    dialog.tabIndex = -1;
     dialog.setAttribute('role', 'dialog');
     dialog.setAttribute('aria-modal', 'true');
     dialog.setAttribute('aria-labelledby', 'pinkie-feedback-preview-title');
-
     const head = node('div', 'pinkie-feedback-modal__head', null, dialog);
-    const title = node('h3', 'pinkie-feedback-modal__title', '看看会上传什么', head);
-    title.id = 'pinkie-feedback-preview-title';
+    node('h3', 'pinkie-feedback-modal__title', '看看会上传什么', head).id = 'pinkie-feedback-preview-title';
     const closeBtn = node('button', 'pinkie-feedback-modal__close', '×', head);
-    closeBtn.type = 'button';
     closeBtn.setAttribute('aria-label', '关闭预览');
-    closeBtn.addEventListener('click', closeModal);
-
     const hasItems = Array.isArray(payload?.items) && payload.items.length > 0;
-    const summaryText = hasItems
-      ? `本机队列里目前有 ${payload.count} 条待传摘要（下面按最新顺序展示）：`
-      : '本机目前还没有待传记录。下面是开启后每条记录的真实格式示例：';
-    node('p', 'pinkie-feedback-modal__copy', summaryText, dialog);
+    node('p', 'pinkie-feedback-modal__copy', hasItems ? `本机队列里目前有 ${payload.count} 条待传摘要（下面按最新顺序展示）：`
+      : '本机目前还没有待传记录。下面是开启后每条记录的真实格式示例：', dialog);
     node('p', 'pinkie-feedback-modal__note', '正式版上传前会在本机用作者公钥加密，仓库里看到的只是密文；里面不包含聊天原文、文件内容、路径用户名或密钥。', dialog);
-
-    const shown = hasItems ? payload.items : [payload?.sample || {}];
-    node('pre', 'pinkie-feedback-modal__pre', JSON.stringify(shown, null, 2), dialog);
-
+    const pre = node('pre', 'pinkie-feedback-modal__pre', JSON.stringify(hasItems ? payload.items : [payload?.sample || {}], null, 2), dialog);
+    pre.tabIndex = 0;
     const footer = node('div', 'pinkie-feedback-modal__footer', null, dialog);
     const okBtn = node('button', 'pinkie-feedback-modal__btn', '知道了', footer);
-    okBtn.type = 'button';
-    okBtn.addEventListener('click', closeModal);
-
-    backdrop.addEventListener('click', (event) => {
-      if (event.target === backdrop) closeModal();
+    closeBtn.type = okBtn.type = 'button';
+    const dismiss = () => {
+      if (state.activeModal !== backdrop) return;
+      const restore = document.activeElement === document.body || backdrop.contains(document.activeElement);
+      closeModal();
+      if (restore && opener?.isConnected && opener === state.previewBtn) opener.focus();
+    };
+    backdrop.addEventListener('click', e => { if ([backdrop, closeBtn, okBtn].includes(e.target)) dismiss(); });
+    backdrop.addEventListener('keydown', e => {
+      if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); return dismiss(); }
+      if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      const order = e.shiftKey ? [okBtn, pre, closeBtn] : [closeBtn, pre, okBtn];
+      order[(order.indexOf(e.target) + 1) % order.length].focus();
     });
-    backdrop.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') closeModal();
-    });
-
     document.body.append(backdrop);
     state.activeModal = backdrop;
     okBtn.focus?.();
