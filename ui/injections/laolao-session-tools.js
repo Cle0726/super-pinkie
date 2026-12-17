@@ -490,7 +490,7 @@
   const mentionMap = (key = currentKey()) => { if (!mentions.has(key)) mentions.set(key, new Map()); return mentions.get(key); };
   let mentionUi = null;
   const mentionKey = input => input.closest('openclaw-chat-pane')?.state?.sessionKey || currentKey();
-  function closeMentions() { mentionUi?.panel?.remove(); mentionUi = null; }
+  function closeMentions() { mentionUi?.panel.remove(); mentionUi = null; }
   const stillCurrent = ({input, value, caret, key, route, agent}) => input.isConnected && input === document.activeElement
     && input.value === value && input.selectionStart === caret && input.selectionEnd === caret
     && mentionKey(input) === key && currentKey() === route && currentAgent() === agent;
@@ -550,27 +550,27 @@
     closeMentions();
     const {value, selectionStart: caret} = input;
     const match = /(^|[\s(（])@([^\s@]{0,40})$/u.exec(value.slice(0, caret));
-    if (!match || caret !== input.selectionEnd || input !== document.activeElement) return;
-    const ui = {input, value, caret, start: caret - match[2].length - 1, key: mentionKey(input),
+    if (!match || caret !== input.selectionEnd) return;
+    const panel = el('div', 'pinkie-mention');
+    panel.setAttribute('role', 'listbox');
+    panel.setAttribute('aria-label', '提及文件或会话');
+    panel.hidden = true; // The synchronous home Enter handler checks for this marker before deferred hooks.
+    document.body.append(panel);
+    const ui = {panel, input, value, caret, start: caret - match[2].length - 1, key: mentionKey(input),
       route: currentKey(), agent: currentAgent(), items: [], active: 0};
     mentionUi = ui;
     const data = await mentionCandidates(match[2], ui);
     if (mentionUi !== ui) return;
-    if (!stillCurrent(ui)) { closeMentions(); return; }
-    const panel = el('div', 'pinkie-mention');
-    panel.setAttribute('role', 'listbox');
-    panel.setAttribute('aria-label', '提及文件或会话');
-    document.body.append(panel);
-    ui.panel = panel;
-    const {items} = ui;
+    if (!stillCurrent(ui)) return closeMentions();
+    panel.hidden = false;
     const section = (label, rows, render) => {
       if (!rows.length) return;
       panel.append(el('div', 'pinkie-mention__group', label));
       for (const row of rows) {
         const option = render(row);
         option.setAttribute('role', 'option');
-        option.onpointerdown = event => { event.preventDefault(); if (mentionUi === ui) pick(items.indexOf(option)); };
-        items.push(option);
+        option.onpointerdown = event => { event.preventDefault(); if (mentionUi === ui) pick(ui.items.indexOf(option)); };
+        ui.items.push(option);
         panel.append(option);
       }
     };
@@ -586,7 +586,7 @@
       option.append(el('span', 'pinkie-mention__icon', '💬'), el('span', 'pinkie-mention__label', clip(row.title, 36)));
       return option;
     });
-    if (!items.length) panel.append(el('div', 'pinkie-mention__empty', data.bound ? '没有匹配的文件或会话' : '没有匹配的会话（绑定项目后还能提及文件）'));
+    if (!ui.items.length) panel.append(el('div', 'pinkie-mention__empty', data.bound ? '没有匹配的文件或会话' : '没有匹配的会话（绑定项目后还能提及文件）'));
     highlight();
     const rect = input.closest('.agent-chat__composer-shell, .agent-chat__input')?.getBoundingClientRect() || input.getBoundingClientRect();
     panel.style.left = Math.round(rect.left + 12) + 'px';
@@ -706,7 +706,7 @@
   document.addEventListener('input', event => {
     const input = event.target?.closest?.('.agent-chat__composer-combobox textarea');
     if (!input) return;
-    void showMentions(input);
+    if (input === document.activeElement) void showMentions(input);
     paintMentionTags(input);
   }, true);
   document.addEventListener('keydown', event => {
@@ -730,9 +730,9 @@
   function takeMentionKey(event) {
     if (event.target !== mentionUi?.input) return;
     if ((event.key === 'Enter' || event.key === 'Tab') && !event.isComposing && event.keyCode !== 229) {
-      if (mentionUi.panel ? !mentionUi.items.length : event.shiftKey) return;
+      if (mentionUi.panel.hidden ? event.shiftKey : !mentionUi.items.length) return;
       event.preventDefault(); event.stopImmediatePropagation();
-      if (mentionUi.panel) pick(mentionUi.active);
+      if (!mentionUi.panel.hidden) pick(mentionUi.active);
     }
   }
   window.addEventListener('keydown', event => { if (event.key === 'Enter') takeMentionKey(event); }, true);
