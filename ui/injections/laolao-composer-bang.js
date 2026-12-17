@@ -86,18 +86,30 @@
     return new Promise(resolve => {
       const mask = el('div', `laolao-modal-mask pinkie-tools-mask pinkie-art-confirm ${B}__mask`);
       const box = el('div', `laolao-modal pinkie-tools-modal ${B}__dialog`);
+      const opener = document.activeElement;
       box.setAttribute('role', 'alertdialog');
+      box.setAttribute('aria-modal', 'true');
       box.setAttribute('aria-label', '跑这条命令？');
       box.append(el('h3', 'laolao-modal__title', '跑这条命令？'), el('pre', `${B}__command`, command),
         el('p', `pinkie-art-confirm__text ${B}__cwd`, `文件夹：${cwd}`));
-      const done = result => { mask.remove(); document.removeEventListener('keydown', onKey, true); resolve(result); };
+      const done = result => {
+        document.removeEventListener('keydown', onKey, true);
+        mask.remove();
+        if (opener?.isConnected) opener.focus?.({preventScroll: true});
+        resolve(result);
+      };
       const onKey = event => {
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); done(false); }
+        if (event.key === 'Tab') {
+          event.preventDefault(); event.stopPropagation();
+          (document.activeElement === cancel ? run : cancel).focus({preventScroll: true});
+        }
       };
       document.addEventListener('keydown', onKey, true);
       const cancel = button('算了', 'laolao-modal__button', () => done(false));
       const buttons = el('div', 'laolao-modal__buttons');
-      buttons.append(cancel, button('跑', 'laolao-modal__button laolao-modal__button--primary', () => done(true)));
+      const run = button('跑', 'laolao-modal__button laolao-modal__button--primary', () => done(true));
+      buttons.append(cancel, run);
       box.append(buttons);
       mask.append(box);
       document.body.append(mask);
