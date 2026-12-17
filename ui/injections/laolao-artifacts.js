@@ -305,17 +305,18 @@
       host.append(el('pre', 'pinkie-art-view__text', preview.data));
     }
   }
+  let currentViewer;
   async function openViewer(id, {onChange, v: startAt} = {}) {
-    document.querySelector('.pinkie-art-viewer')?.remove();
+    const previous = currentViewer, viewer = currentViewer = {}; previous?.finish?.();
     let item;
-    try { item = (await rpcOk('pinkie.artifacts.get', {id})).item; }
-    catch (error) { toast(error.message); return null; }
-    const mask = el('div', 'pinkie-art-viewer');
-    const box = el('section', 'pinkie-art-view');
+    try { item = (await rpcOk('pinkie.artifacts.get', {id}))?.item; }
+    catch (error) { if (currentViewer === viewer) toast(error.message); return null; }
+    if (currentViewer !== viewer) return null;
+    if (typeof item?.title !== 'string' || typeof item.path !== 'string' || !Array.isArray(item.versions)) { toast('这个作品打不开'); return null; }
+    const mask = el('div', 'pinkie-art-viewer'), box = el('section', 'pinkie-art-view');
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-label', item.title + ' 预览');
-    const head = el('header', 'pinkie-art-view__head');
-    const name = el('strong', 'pinkie-art-view__title', item.title);
+    const head = el('header', 'pinkie-art-view__head'), name = el('strong', 'pinkie-art-view__title', item.title);
     name.title = item.path;
     const versions = el('div', 'pinkie-art-versions');
     const prev = button('上一个版本', 'pinkie-art-ver', () => step(-1), '‹');
@@ -329,13 +330,12 @@
     const close = button('关闭预览', 'pinkie-art-close', () => finish(), '×');
     const actions = el('div', 'pinkie-art-view__actions');
     actions.append(open, reveal, remove, close); window.dispatchEvent(new CustomEvent('pinkie:art-viewer', {detail: {item, actions}}));
+    if (currentViewer !== viewer) return null;
     head.append(name, versions, actions);
-    const body = el('div', 'pinkie-art-view__body');
-    const status = el('p', 'pinkie-art-status');
+    const body = el('div', 'pinkie-art-view__body'), status = el('p', 'pinkie-art-status');
     status.setAttribute('role', 'status');
     box.append(head, body, status);
-    mask.append(box);
-    document.body.append(mask);
+    mask.append(box); document.body.append(mask);
     let index = Math.max(0, item.versions.findIndex(entry => entry.v === Number(startAt)));
     if (!startAt) index = item.versions.length - 1;
     const onKey = event => {
@@ -345,7 +345,7 @@
     };
     document.addEventListener('keydown', onKey, true);
     mask.onpointerdown = event => { if (event.target === mask) finish(); };
-    function finish() { mask.remove(); document.removeEventListener('keydown', onKey, true); }
+    function finish() { if (currentViewer === viewer) currentViewer = null; mask.remove(); document.removeEventListener('keydown', onKey, true); }
     function paint() {
       const version = item.versions[index];
       label.textContent = `版本 ${index + 1} / ${item.versions.length}`;
@@ -381,7 +381,7 @@
       try { await rpcOk('pinkie.artifacts.remove', {id: item.id}); finish(); toast('已从作品库移除，文件还在原处'); onChange?.(); scheduleCards(true); }
       catch (error) { status.textContent = error.message; }
     }
-    paint();
+    viewer.finish = finish; paint();
     return {mask, finish};
   }
   function confirmBox(title, text, okLabel) {
