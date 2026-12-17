@@ -12,7 +12,8 @@ const KEY = /(?:invalid[_ ]?api[_ ]?key|incorrect api key|unauthori[sz]ed|\b401\
 const MISSING = /(?:model[_ ]?not[_ ]?found|model (?:was |is )?not found|unknown model|unsupported model|no such model|model .{0,40}does not exist|模型.{0,60}不在.{0,30}(?:可用模型|范围)|不支持(?:该|这个)?模型)/i;
 const BUSY = /(?:\b429\b|rate.?limit|too many requests|overloaded|\b529\b|server is busy)/i;
 const TIMEOUT = /(?:timed? ?out|timeout|ETIMEDOUT|deadline exceeded)/i;
-const NETWORK = /(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up|network ?error|connection (?:reset|refused|closed))/i;
+// The provider SDK reports a connection refusal as "Connection error."; agent_end can add the "error" stop reason.
+const NETWORK = /(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up|network ?error|connection (?:reset|refused|closed))|^\s*Connection error\.(?:\s+error)?\s*$/i;
 const DOWN = /(?:\b50[0234]\b|service unavailable|bad gateway|internal (?:server )?error|upstream)/i;
 
 // 上游报错里带的恢复时间（E8-3，briefs/metre-engines-1122 PLAN 3.8）。只认说得清楚的几种写法，认不出就不写，
