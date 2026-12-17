@@ -1161,13 +1161,13 @@
   function registerView(id, view) {
     if (!id || typeof view?.mount !== 'function') throw new TypeError('学习台视图需要 mount()');
     views.set(id, view);
-    if (state.root) for (const pane of workspace().panes) if (pane.view === id) renderPane(pane);
+    if (state.root && !workspace().chat) for (const pane of workspace().panes) if (pane.view === id) renderPane(pane);
     return () => { if (views.get(id) !== view) return; if (state.root) for (const pane of workspace().panes) if (pane.view === id) goPane(pane, 'today'); views.delete(id); };
   }
   function onKey(event) {
     // 学习台页面上不开工作台；回到对话界面后 ⌥⌘B 照常开关工作台。
     if (event.altKey && !event.shiftKey && event.code === 'KeyB' && (/Mac/.test(navigator.platform) ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) { if (!workspace().chat) { event.preventDefault(); event.stopImmediatePropagation(); } return; }
-    if (event.defaultPrevented || event.repeat || event.isComposing) return;
+    if (event.defaultPrevented || event.repeat || event.isComposing || workspace().chat) return;
     const modal = [...(state.root?.querySelectorAll('.lesson-dialog[open]') || [])].at(-1);
     if (modal && event.key === 'Escape') { event.preventDefault(); modal.close(); return; }
     if (modal) return;
@@ -1185,7 +1185,7 @@
       go(backViewOf(current()));
       return;
     }
-    if (workspace().chat || workspace().chatFocus) return;
+    if (workspace().chatFocus) return;
     const pane = focusedPane(); (pane.runtime?.keydown || views.get(pane.view)?.keydown)?.(event, context(pane));
   }
   function mount() {

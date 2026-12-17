@@ -309,3 +309,13 @@ test('前端考场源码回归：时间到不静默自动交卷、暂离等待�
   assert.match(src, /if \(!await flush\(\{force: true, pausedFlag: true\}\) \|\| dirty\) \{[^]*?return;\s*\}\s*teardown\(\);\s*onLeave\?\.\(\)/);
   assert.match(src, /G\(\)\.call\('exam\.abandon', \{attemptId\}\)/);
 });
+
+test('真实成绩拒绝空值和隐式零，不占用唯一一次填写机会；显式零分仍可提交', t => {
+  const {game} = gameFixture(t, {at: Date.parse('2026-12-14T02:00:00Z')});
+  const exam = game.modules.exam;
+  for (const score of [undefined, null, '', '  ', false, [], 101, -1]) {
+    assert.throws(() => exam.realScore({score, requestId: 'invalid'}), /分数要在/);
+  }
+  assert.equal(exam.realScore({score: '0', requestId: 'zero'}).score, 0);
+  assert.throws(() => exam.realScore({score: 80, requestId: 'retry'}), /填过/);
+});

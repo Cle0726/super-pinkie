@@ -13,6 +13,15 @@ for(const engine of ['chromium','webkit']) test(engine+': new learning chats sta
     const page=await browser.newPage({reducedMotion:'reduce'}),errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto(harness.url);await page.locator('#pinkie-study-desk').waitFor({state:'attached'});
     assert.equal(await page.locator('html').getAttribute('data-pinkie-study-desk'),'chat');
+    const storageKey='pinkie-desk-pages:'+new URL(harness.url).searchParams.get('session');
+    await page.evaluate(key=>localStorage.setItem(key,JSON.stringify({panes:[{view:'board'}]})),storageKey);
+    await page.reload();await page.locator('#pinkie-study-desk').waitFor({state:'attached'});
+    // Dismissing a menu or opening chat search after reload must not navigate the hidden desk.
+    for(const shortcut of ['Escape','Control+k','Meta+k']){
+      await page.keyboard.press(shortcut);
+      assert.equal(await page.locator('html').getAttribute('data-pinkie-study-desk'),'chat',shortcut+' belongs to chat');
+      assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).panes[0].view,storageKey),'board');
+    }
     const unexpected = harness.calls.map(call => call.method).filter(method => !/\.(?:desk\.today|ref\.receipts|state|game\.(?:forms\.list|line|world|awards\.pending))$/.test(method));
     assert.deepEqual(unexpected, [], 'Opening a chat does not start a lesson or load heavy desk views');
     await page.getByRole('textbox',{name:'聊天输入'}).fill('还没发出的内容');
