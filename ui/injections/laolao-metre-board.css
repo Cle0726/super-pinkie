@@ -424,7 +424,7 @@ html[data-pinkie-reduce-motion] :is(.pk-metre-quick__card, .pk-metre-quick__card
   z-index: 260;
 }
 /* 外壳和皮肤里有一串高权重的 !important 规则管 main.content 的边距，这里要压过它们。 */
-html[data-metre-board="dock"]:not(#_b1):not(#_b2):not(#_b3) body main.content { margin-right: var(--metre-board-w, 0px) !important; }
+html[data-metre-board="dock"]:not(#_b1):not(#_b2):not(#_b3) body main.content { margin-right: var(--metre-board-w, 0px) !important; transition-property: margin-bottom; } /* Dock and chat must resize together; keep the vertical transition. */
 .pk-metre-board.is-resizing { user-select: none; }
 html:has(.pk-metre-board.is-resizing) { cursor: col-resize; }
 .pk-metre-board__grip { display: none; }
