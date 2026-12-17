@@ -98,3 +98,23 @@ test('embedded shelf: return from reading, refresh progress and dismiss one laye
   await button('书架').click();
   await shelf.getByText(/100%/).waitFor();
 });
+
+test('PDF fit width uses the full reading area without widening prose or disabling zoom', async t => {
+  const browser = await harnessModule.playwright().webkit.launch({headless: true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport: {width: 1366, height: 850}});
+  await page.setContent('<section class="pinkie-reader"><div class="pinkie-reader__body"><article class="pinkie-reader__content">正文</article></div></section>');
+  await page.addStyleTag({path: require('node:path').resolve(__dirname, '../ui/injections/laolao-learning-library.css')});
+  const sizes = await page.locator('.pinkie-reader__content').evaluate(content => {
+    const prose = content.clientWidth, body = content.parentElement;
+    const pdf = document.createElement('div');
+    pdf.className = 'pinkie-reader__pdf';
+    pdf.style.height = '80px';
+    pdf.style.width = (body.clientWidth - 44) + 'px'; // Same fit calculation as the PDF renderer.
+    content.replaceChildren(pdf);
+    const fitOverflow = body.scrollWidth - body.clientWidth;
+    pdf.style.width = (body.clientWidth * 1.5) + 'px';
+    return {prose, fitOverflow, zoomOverflow: body.scrollWidth > body.clientWidth};
+  });
+  assert.deepEqual(sizes, {prose: 640, fitOverflow: 0, zoomOverflow: true});
+});

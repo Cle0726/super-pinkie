@@ -8,8 +8,7 @@
   --lib-soft: rgba(230,154,190,.10);
   --lib-accent: #b65381;
   --lib-highlight: rgba(232,79,154,.23);
-  color: var(--lib-ink);
-  font-family: -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;
+  color: var(--lib-ink); font-family: -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;
 }
 html[data-pinkie-night] :is(.pinkie-library,.pinkie-reader) {
   --lib-paper: #302530;
@@ -125,6 +124,7 @@ html[data-laolao-mode="learning"] .pinkie-library-layout .chat-thread {padding-l
 .pinkie-reader__content th,.pinkie-reader__content td {padding:6px;border-bottom:1px solid var(--lib-line);}
 .pinkie-reader__content ::selection {background:var(--lib-highlight);}
 .pinkie-reader__content mark {background:var(--lib-highlight);color:inherit;border-radius:3px;padding:1px 0;}
+.pinkie-reader__content:has(> .pinkie-reader__pdf) {max-width:none;}
 .pinkie-reader__pdf {position:relative;margin:auto;background:#fff;box-shadow:0 4px 18px rgba(71,35,54,.07);flex-shrink:0;}
 .pinkie-reader__pdf canvas {display:block;}
 .pinkie-reader__pdf .textLayer {position:absolute;inset:0;overflow:clip;line-height:1;letter-spacing:normal;word-spacing:normal;-webkit-text-size-adjust:none;transform-origin:0 0;--min-font-size:1;--text-scale-factor:calc(var(--total-scale-factor) * var(--min-font-size));--min-font-size-inv:calc(1 / var(--min-font-size));}
