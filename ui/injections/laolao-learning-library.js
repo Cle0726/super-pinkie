@@ -152,14 +152,13 @@
   }
   async function go(location,quote='',scroll=0){
     if(!state.book||!Number.isInteger(location)||location<1||location>state.book.locations)return;
-    const ticket=++state.renderTicket;state.renderTask?.cancel();state.location=location;state.quote=quote;
-    const reader=state.reader,book=state.book;reader.querySelector('.pinkie-reader__title').textContent=book.title;
-    const subtitle=reader.querySelector('.pinkie-reader__subtitle');subtitle.textContent=typeLabel(book.type)+(authorLabel(book)?' · '+authorLabel(book):'');
+    const ticket=++state.renderTicket,reader=state.reader,book=state.book;state.renderTask?.cancel();state.location=location;state.quote=quote;
+    const subtitle=reader.querySelector('.pinkie-reader__subtitle');reader.querySelector('.pinkie-reader__title').textContent=book.title;subtitle.textContent=typeLabel(book.type)+(authorLabel(book)?' · '+authorLabel(book):'');
     if(book.sourceURL){const link=el('a','pinkie-reader__source','原网页');link.href=book.sourceURL;link.target='_blank';link.rel='noopener noreferrer';subtitle.append(document.createTextNode(' · '),link,document.createTextNode(' · '+new Date(book.fetchedAt).toLocaleDateString('zh-CN')));}
     const select=reader.querySelector('.pinkie-reader__toolbar select');if(select.options.length!==state.locations.length){select.replaceChildren();for(const item of state.locations){const option=el('option','',item.label);option.value=item.location;select.append(option);}}
     select.value=location;const controls=reader.querySelector('.pinkie-reader__toolbar').children;controls[0].disabled=location<=1;controls[2].disabled=location>=book.locations;
-    const body=reader.querySelector('.pinkie-reader__body'),content=reader.querySelector('.pinkie-reader__content');content.replaceChildren();content.style.fontSize=16*state.zoom+'px';
-    reader.querySelector('.pinkie-reader__zoom').textContent=Math.round(state.zoom*100)+'%';
+    const body=reader.querySelector('.pinkie-reader__body'),current=reader.querySelector('.pinkie-reader__content'),content=scroll===null?current.cloneNode(false):current;
+    content.replaceChildren();content.style.fontSize=16*state.zoom+'px';reader.querySelector('.pinkie-reader__zoom').textContent=Math.round(state.zoom*100)+'%';
     reader.querySelector('.pinkie-reader__position').textContent=(book.type==='pdf'?`第 ${location} / ${book.locations} 页`:book.type==='epub'?`章节位置 ${location} / ${book.locations}`:'阅读版 · '+book.locations+' 节');
     const range=await rpc('range',{id:book.id,start:location,end:location});if(ticket!==state.renderTicket)return;state.range=range;
     if(book.type==='pdf'){
@@ -177,7 +176,8 @@
       if(!content.textContent.trim()&&!content.querySelector('img'))content.textContent=range.pages[0]?.text||'这一页没有正文。';
     }
     if(ticket!==state.renderTicket)return;
-    body.scrollTop=scroll*Math.max(0,body.scrollHeight-body.clientHeight);if(quote)highlight(quote);await flushProgress();
+    if(content!==current){scroll=body.scrollTop/Math.max(1,body.scrollHeight-body.clientHeight);current.replaceWith(content);}
+    if(!quote||!highlight(quote)||content!==current)body.scrollTop=scroll*Math.max(0,body.scrollHeight-body.clientHeight);await flushProgress();
     window.dispatchEvent(new CustomEvent('pinkie:library-location',{detail:{id:book.id,location,type:book.type}}));
   }
   function findRange(quote){
@@ -199,7 +199,7 @@
     }
     return true;
   }
-  async function zoom(delta){state.zoom=Math.max(.6,Math.min(2,Math.round((state.zoom+delta)*10)/10));await go(state.location,state.quote);}
+  async function zoom(delta){state.zoom=Math.max(.6,Math.min(2,Math.round((state.zoom+delta)*10)/10));await go(state.location,state.quote,null);}
   function scheduleProgress(){clearTimeout(state.progressTimer);state.progressTimer=setTimeout(()=>void flushProgress(),500);}
   async function flushProgress(){
     if(!state.book||!state.reader?.isConnected||!learning())return;
@@ -231,7 +231,7 @@
   },true);
   for(const name of ['laolao:modechange','pinkie:session-selected'])window.addEventListener(name,reconcile);
   window.addEventListener('pagehide',()=>{clearTimeout(state.progressTimer);void flushProgress();});
-  let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(state.pdf&&state.reader)void go(state.location,state.quote);},250);});
+  let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(state.pdf&&state.reader)void go(state.location,state.quote,null);},250);});
   // 学习资料库只属于学习模式，Metre 里不轮询（批 6）。
   if(!window.__pinkieQuiet)setInterval(reconcile,1200);else window.__pinkieQuiet.interval('learning-library',reconcile,1200);
   window.__pinkieLibrary={shelf,open,closeReader,chooseFile,importFile,saveSelection,askSelection,selectionSource,highlight,go,get state(){return state;}};
