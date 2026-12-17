@@ -1,15 +1,16 @@
 /* laolao-metre-web-flag —— 设置「连接」卡片里的新版 Metre 开关与一键回退。
  * 与 laolao-metre-engine.js 的设置插槽同一套契约：.pinkie-user-settings__engines
  * 宿主带 pinkieKit = {row, setPressed}，建好后发 pinkie:settings-engines。
- * 默认关闭；状态读不到时保持关闭；只有 metre 模式才跳新版前台。 */
+ * 默认关闭；没有收到状态回执时不确认按下态；只有 metre 模式才跳新版前台。 */
 (() => {
   'use strict';
   const rpc = (method, params = {}, timeout = 8000) => typeof window.__laolaoSidebar?.gwRequest === 'function'
     ? window.__laolaoSidebar.gwRequest(method, params, timeout) : Promise.reject(new Error('还没连上本机服务'));
+  const STATUS_PENDING = '正在读取开关状态…';
   const STATUS_OFF = '当前为旧版界面（默认关闭）';
   const STATUS_ON = '新版 Metre 已开启（实验性）';
   const STATUS_BACK = '已回退到原版 Metre 界面';
-  const STATUS_UNKNOWN = '无法读取开关状态，已保持默认关闭（旧版界面）';
+  const STATUS_UNKNOWN = '无法读取开关状态，当前状态未确认';
   const ACTION_ERROR = '操作失败，请稍后重试';
 
   function mount(host) {
@@ -39,10 +40,10 @@
     note.dataset.pkMetreWebStatus = '1';
     note.setAttribute('role', 'status');
     note.setAttribute('aria-live', 'polite');
-    note.textContent = STATUS_OFF;
+    note.textContent = STATUS_PENDING;
     host.append(note);
 
-    let enabled = false;
+    let enabled = null;
     let busy = false;
     let writeConfirmed = false;
     let writeError = '';
@@ -51,15 +52,13 @@
       else button.setAttribute('aria-pressed', pressed ? 'true' : 'false');
     };
     const paint = () => {
-      setPressed(enableBtn, enabled);
-      setPressed(rollbackBtn, !enabled);
+      setPressed(enableBtn, enabled === true);
+      setPressed(rollbackBtn, enabled === false);
       enableBtn.disabled = busy;
       rollbackBtn.disabled = busy;
-      note.textContent = note.pkMessage || STATUS_OFF;
+      note.textContent = note.pkMessage || STATUS_PENDING;
     };
     const say = (text) => { note.pkMessage = text; paint(); };
-    setPressed(enableBtn, false);
-    setPressed(rollbackBtn, true);
     paint();
 
     const errorText = (result, error) => (typeof result?.error === 'string' && result.error)

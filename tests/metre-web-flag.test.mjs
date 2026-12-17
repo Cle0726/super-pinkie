@@ -575,7 +575,28 @@ test("同步状态 enabled=true 时切到已开启文案与按下态；false 时
   }
 });
 
-test("状态读取抛错、ok:false、null、非布尔 enabled 一律 fail-closed OFF", async () => {
+test("首次读取未完成时提示读取中，两项均不选中，确认后才显示真实开关", async () => {
+  for (const order of ["before", "after"]) {
+    for (const enabled of [true, false]) {
+      const read = Promise.withResolvers();
+      const {button, calls, env, status} = await bootFlag({order, responses: () => read.promise});
+      assert.equal(status.textContent, "正在读取开关状态…");
+      for (const text of [ENABLE_TEXT, ROLLBACK_TEXT]) {
+        assert.equal(button(text).getAttribute("aria-pressed"), "false");
+        assert.equal(button(text).disabled, false);
+      }
+      read.resolve({ok: true, enabled});
+      await flush();
+      assert.equal(status.textContent, enabled ? "新版 Metre 已开启（实验性）" : "当前为旧版界面（默认关闭）");
+      assert.equal(button(ENABLE_TEXT).getAttribute("aria-pressed"), String(enabled));
+      assert.equal(button(ROLLBACK_TEXT).getAttribute("aria-pressed"), String(!enabled));
+      assert.deepEqual(calls.map((entry) => entry.method), [RPC_STATUS]);
+      assert.deepEqual(env.navigations, []);
+    }
+  }
+});
+
+test("状态读取抛错、ok:false、null、非布尔 enabled 时不伪造已确认状态", async () => {
   const bad = [
     () => Promise.reject(new Error("boom")),
     () => ({ok: false, error: "后端暂不可用"}),
@@ -586,21 +607,24 @@ test("状态读取抛错、ok:false、null、非布尔 enabled 一律 fail-close
   ];
   for (const responses of bad) {
     const {button, status, env} = await bootFlag({responses});
-    assert.equal(status.textContent, "无法读取开关状态，已保持默认关闭（旧版界面）");
+    assert.equal(status.textContent, "无法读取开关状态，当前状态未确认");
     assert.equal(button(ENABLE_TEXT).getAttribute("aria-pressed"), "false");
-    assert.equal(button(ROLLBACK_TEXT).getAttribute("aria-pressed"), "true");
+    assert.equal(button(ROLLBACK_TEXT).getAttribute("aria-pressed"), "false");
     assert.deepEqual(env.navigations, []);
   }
 });
 
-test("RPC 未连上时状态读取 fail-closed，不抛到页面", async () => {
+test("RPC 未连上时提示状态未确认，不抛到页面", async () => {
   const env = fakeDom();
   const host = makeSettingsHost(env);
   vm.runInNewContext(FLAG_JS, {window: env.win, document: env.doc, console});
   env.win.dispatch("pinkie:settings-engines", {detail: {host}});
   await flush();
   const status = host.find((node) => node.dataset.pkMetreWebStatus === "1");
-  assert.equal(status.textContent, "无法读取开关状态，已保持默认关闭（旧版界面）");
+  assert.equal(status.textContent, "无法读取开关状态，当前状态未确认");
+  for (const btn of host.findAll((node) => node.tagName === "BUTTON")) {
+    assert.equal(btn.getAttribute("aria-pressed"), "false");
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -730,6 +754,11 @@ test("回退失败仍采纳首次读取的真实按下态，且不丢失操作�
     const fail = () => write.resolve({ok: false, error: "回退失败"});
     (readFirst ? answer : fail)();
     await flush();
+    if (!readFirst) {
+      assert.equal(status.textContent, "回退失败");
+      assert.equal(button(ENABLE_TEXT).getAttribute("aria-pressed"), "false");
+      assert.equal(button(ROLLBACK_TEXT).getAttribute("aria-pressed"), "false");
+    }
     (readFirst ? fail : answer)();
     await flush();
     assert.equal(button(ENABLE_TEXT).getAttribute("aria-pressed"), "true");
