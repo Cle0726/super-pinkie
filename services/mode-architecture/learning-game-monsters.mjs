@@ -135,8 +135,10 @@ export class GameMonsters {
   }
 
   view(m) {
+    // 视图展示两步收服进度：提前重打会追加时间戳，真正收服时却只更新状态，不追加最后一胜。
+    const wins = m.state === 'captured' ? 2 : Math.min(1, m.wins.length);
     return {id: m.id, species: m.species, name: m.name, blurb: m.blurb, level: m.level, evolved: m.evolved, node: m.node, subject: m.subject, region: m.region,
-      bornAt: m.bornAt, dueAt: m.dueAt, wins: m.wins.length, state: m.state};
+      bornAt: m.bornAt, dueAt: m.dueAt, wins, state: m.state};
   }
 
   list({filter = 'active'} = {}) {

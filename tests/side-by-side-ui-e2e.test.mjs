@@ -60,13 +60,26 @@ for (const [skinName, skin] of Object.entries(SKINS)) {
       await page.locator('.pinkie-tray-btn').click();
       const trayRow = page.locator('.pinkie-tray__row[data-key="sidebyside"]');
       assert.equal(await trayRow.locator('.pinkie-tray__hint').textContent(), skin.hint);
-      await trayRow.locator('.pinkie-tray__item').click();
+      const trayItem = trayRow.locator('.pinkie-tray__item');
+      const activeItem = () => trayItem.evaluate(button => button === document.activeElement);
+      const checkTray = async on => {
+        await until(page, checked => document.querySelector('.pinkie-tray__row[data-key="sidebyside"] .pinkie-tray__item')?.getAttribute('aria-checked') === checked, String(on));
+        assert.equal(await page.locator('.pinkie-tray-btn').getAttribute('aria-expanded'), 'true');
+        assert.ok(await activeItem(), '工具箱重画后焦点留在并排答开关');
+      };
+      await trayItem.click();
       await until(page, () => document.querySelector('.pinkie-sbs-toggle')?.getAttribute('aria-pressed') === 'true');
-      await until(page, () => document.querySelector('.pinkie-tray__row[data-key="sidebyside"] .pinkie-tray__item')?.getAttribute('aria-checked') === 'true');
+      await checkTray(true);
+      await page.keyboard.press('Enter');
+      await checkTray(false);
+      await page.keyboard.press('Enter');
+      await checkTray(true);
       const rows = await page.evaluate(() => window.__pinkieComposerTray.rows(document.querySelector('.agent-chat__input')));
       assert.deepEqual(rows.find(row => row.key === 'sidebyside'), {key: 'sidebyside', kind: 'switch', on: true});
       assert.deepEqual(rows.find(row => row.key === 'split'), {key: 'split', kind: 'switch', on: false});
       await page.keyboard.press('Escape');
+      assert.equal(await page.locator('.pinkie-tray').count(), 0);
+      assert.ok(await page.locator('.pinkie-tray-btn').evaluate(button => button === document.activeElement));
 
       await until(page, () => document.querySelector('select[aria-label="右边的模型"]')?.value === 'p/b');
       assert.equal(await page.locator('select[aria-label="左边的模型"]').inputValue(), 'p/a', '左边是这个会话现在的模型');

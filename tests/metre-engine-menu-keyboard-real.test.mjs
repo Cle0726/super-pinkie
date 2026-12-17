@@ -69,7 +69,19 @@ test('Metre 引擎选择用键盘进出两级菜单，不丢焦点也不发起�
   const model = radio(/测试模型 模拟 OpenCode/);
   await model.waitFor();
   await expectFocus(model);
+  // The shared DOM watcher wraps and sorts model buttons on a later frame.
+  // Check the focused option again after it actually acquired its star.
+  await popup.locator('.pk-fav-row > .pk-fav-star').waitFor();
+  await expectFocus(model);
   const back = popup.getByRole('button', {name: /换引擎/});
+  await page.keyboard.press('ArrowUp');
+  await expectFocus(back);
+  await page.keyboard.press('ArrowDown');
+  await expectFocus(model);
+  // Keep the submenu open across an actual dock update. Esc must return to the live chip.
+  const level = await page.locator('.pk-eng-stage .pk-eng-controls__left > .pk-eng-chip--level').elementHandle();
+  await page.waitForFunction(node => !node.isConnected, level);
+  await expectFocus(model);
   await back.focus();
   await page.keyboard.press('Enter');
   await opencode.waitFor();
