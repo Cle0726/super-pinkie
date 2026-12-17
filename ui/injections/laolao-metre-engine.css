@@ -18,7 +18,7 @@ html[data-laolao-mode="metre"] .agent-chat__composer-controls > .pk-eng-chip::be
 
 /* ---------- 菜单 ---------- */
 .pk-eng-menu {
-  position: fixed; z-index: 2147483000; width: 320px; max-height: min(520px, calc(100vh - 32px)); overflow: hidden; display: flex; flex-direction: column;
+  position: fixed; z-index: 2147483000; width: 320px; max-width: calc(100vw - 24px); box-sizing: border-box; max-height: min(520px, calc(100vh - 32px)); overflow: hidden; display: flex; flex-direction: column;
   background: var(--metre-surface, #fff); color: var(--metre-text, #1F1E1D); border: 1px solid var(--metre-line-strong, #D9D6CC); border-radius: 14px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 12px 32px rgba(31, 30, 29, 0.12); font: 400 13px/1.45 var(--metre-sans, system-ui, sans-serif); padding: 6px;
   --pk-menu-rule: color-mix(in srgb, var(--metre-text, #1F1E1D) 22%, var(--metre-surface, #fff)); --mk-hover: color-mix(in srgb, var(--metre-text, #1F1E1D) 14%, var(--metre-surface, #fff)); --mk-press: color-mix(in srgb, var(--metre-text, #1F1E1D) 20%, var(--metre-surface, #fff)); }
@@ -26,9 +26,9 @@ html[data-laolao-mode="metre"] .agent-chat__composer-controls > .pk-eng-chip::be
 .pk-eng-menu__body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-bottom: 10px; background: linear-gradient(var(--metre-surface, #fff), var(--metre-surface, #fff)) bottom / 100% 16px no-repeat local, linear-gradient(transparent, var(--metre-line-strong, #D9D6CC)) bottom / 100% 12px no-repeat scroll; }
 .pk-eng-menu__head { flex: none; display: flex; align-items: baseline; gap: 10px; padding: 8px 10px 6px; border-bottom: 1px solid var(--pk-menu-rule, var(--metre-line, #E8E6DC)); margin-bottom: 4px; }
 .pk-eng-menu__title { font: italic 400 16px/1 var(--metre-serif, Georgia, serif); }
-.pk-eng-menu__sub { color: var(--metre-muted, #73726C); font-size: 12.5px; }
+.pk-eng-menu__sub { overflow-wrap: anywhere; color: var(--metre-muted, #73726C); font-size: 12.5px; }
 .pk-eng-menu__item {
-  display: grid; width: 100%; text-align: left; gap: 2px; padding: 5px 10px 5px 26px; border: 0; border-radius: 9px;
+  display: grid; width: 100%; overflow-wrap: anywhere; text-align: left; gap: 2px; padding: 5px 10px 5px 26px; border: 0; border-radius: 9px;
   background: transparent; color: inherit; cursor: pointer; position: relative; font: inherit;
 }
 .pk-eng-menu__item:hover { background: var(--metre-hover, #F0EEE6); }
@@ -165,7 +165,7 @@ html[data-laolao-mode="metre"][data-pk-engine="on"] .chat-main > :not(.pk-eng-st
 .pk-eng-banner { display: grid; gap: 10px; margin-bottom: 12px; }
 .pk-eng-banner:empty { display: none; } .pk-eng-empty { display: flex; gap: 18px; align-items: flex-start; padding: 48px 8px 8px; }
 .pk-eng-empty__glyph { width: 36px; height: 36px; fill: var(--metre-text, #1F1E1D); flex: none; margin-top: 4px; }
-.pk-eng-empty__title { font: italic 400 26px/1.2 var(--metre-serif, Georgia, serif); }
+.pk-eng-empty__title { overflow-wrap: anywhere; font: italic 400 26px/1.2 var(--metre-serif, Georgia, serif); }
 .pk-eng-empty__title span { font: 400 13px/1 var(--metre-mono, ui-monospace, monospace); color: var(--metre-muted, #73726C); margin-left: 12px; font-style: normal; }
 .pk-eng-empty p { color: var(--metre-muted, #73726C); margin: 8px 0 0; font-size: 14px; }
 
@@ -196,7 +196,7 @@ html[data-laolao-mode="metre"][data-pk-engine="on"] .chat-main > :not(.pk-eng-st
 .pk-eng-mode { border: 0; background: transparent; color: var(--metre-muted, #73726C); font: italic 400 13.5px/1 var(--metre-serif, Georgia, serif); padding: 6px 8px; border-radius: 7px; cursor: pointer; }
 .pk-eng-mode[aria-pressed="true"] { color: var(--metre-accent, #96681C); background: var(--metre-hover, #F0EEE6); }
 .pk-eng-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 4px 2px 0; }
-.pk-eng-controls__left, .pk-eng-controls__right { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.pk-eng-controls__left, .pk-eng-controls__right { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
 .pk-eng-controls .pk-eng-chip { margin-left: 0; }
 .pk-eng-chip--plan[aria-pressed="true"] .pk-eng-chip__name { color: var(--metre-accent, #96681C); }
 .pk-eng-chip--plan:not([aria-pressed="true"]) .pk-eng-chip__name,
@@ -280,10 +280,10 @@ button.pk-eng-setup__link { border: 0; background: none; padding: 0; cursor: poi
 .pk-eng-drawer__note { color: var(--metre-muted, #73726C); font-size: 12px; }
 /* 右边开着改动面板时底下这一排变窄（11-23 真界面）：字不许断成两行，排不下就换到下一排，模型名太长就省略。 */
 .pk-eng-controls { flex-wrap: wrap; row-gap: 2px; }
-.pk-eng-controls__left, .pk-eng-controls__right { flex-wrap: wrap; }
+html[data-laolao-mode="metre"] .pk-eng-controls__left > .pk-eng-chip:first-child { display: inline-grid; min-width: 0; grid-template-columns: repeat(2, minmax(0, auto)) max-content; }
 .pk-eng-controls .pk-eng-chip, .pk-eng-controls .pk-eng-chip__name, .pk-eng-controls .pk-eng-chip__model { white-space: nowrap; }
+.pk-eng-controls__left > .pk-eng-chip:first-child .pk-eng-chip__name { overflow: hidden; text-overflow: ellipsis; }
 .pk-eng-controls .pk-eng-chip__model { max-width: 14em; overflow: hidden; text-overflow: ellipsis; }
-
 /* ---------- 侧栏：用外部引擎的会话标上引擎名（文字由 laolao-metre-engine.js 按会话写进 #pk-eng-side） ---------- */
 /* 跟在标题后面、和标题分一行的宽度：地方不够时标签先让（flex-shrink 3），但至少留 4.5em。 */
 html[data-laolao-mode="metre"] #laolao-session-manager .sidebar-recent-session__link::after {
@@ -292,7 +292,7 @@ html[data-laolao-mode="metre"] #laolao-session-manager .sidebar-recent-session__
   font: italic 400 11.5px/16px var(--metre-serif, Georgia, serif); opacity: 0.8;
 }
 .pk-eng-from {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  display: flex; overflow-wrap: anywhere; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
   margin: 0 0 10px; padding: 8px 12px; border: 1px dashed var(--metre-line-strong, #D9D6CC); border-radius: 10px;
   color: var(--metre-muted, #73726C); font-size: 12.5px;
 }
