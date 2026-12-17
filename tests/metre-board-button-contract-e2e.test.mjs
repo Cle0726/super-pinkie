@@ -321,6 +321,47 @@ test(`3.2 声部「发消息」：刷新重画时输入框不被换掉，草稿�
   } finally { await p.tab.close(); }
 });
 
+// 不用 locator.press：它会重新聚焦，掩盖整行刷新后焦点掉到 body 的问题。
+test(`3.2 声部草稿：刷新后能续写、Esc 回到原行，不抢别处焦点（${engine}）`, {timeout: 30_000}, async () => {
+  const p = await openBoard();
+  try {
+    const row = rowOf(p.tab, '外部声部');
+    await row.hover();
+    await actBtn(p.tab, '外部声部', '发消息').click();
+    const input = row.locator('.pk-mb-msg input');
+    await input.fill('abcd');
+    await input.evaluate(el => el.setSelectionRange(1, 3, 'backward'));
+    // 同一声部由在奏转为终态，同时交换两行，旧「发消息」按钮不再是当前行的按钮。
+    const next = view();
+    Object.assign(next.sessions[1], {status: 'done', state: 'done', statusText: '奏完'});
+    next.sessions.reverse();
+    await p.tab.evaluate(snapshot => {
+      const gw = window.__laolaoSidebar.gwRequest;
+      window.__laolaoSidebar.gwRequest = (method, ...args) => method === 'pinkie.metre.board' ? snapshot : gw(method, ...args);
+      window.__pinkieMetreBoardData.refresh();
+    }, next);
+    await row.locator('.pk-mb-chip', {hasText: '奏完'}).waitFor();
+    assert.deepEqual(await input.evaluate(el => [el === document.activeElement, el.selectionStart, el.selectionEnd, el.selectionDirection]), [true, 1, 3, 'backward']);
+    await p.tab.keyboard.type('X');
+    assert.equal(await input.inputValue(), 'aXd');
+
+    const close = p.tab.locator('.pk-metre-board__close');
+    await close.focus();
+    await p.tab.evaluate(() => window.dispatchEvent(new Event('pinkie:thread-events-updated')));
+    assert.equal(await close.evaluate(el => el === document.activeElement), true, '刷新不抢走外部焦点');
+    await input.focus();
+    await input.evaluate(el => el.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, isComposing: true})));
+    assert.equal(await input.count(), 1, '输入法处理 Esc 时不收起草稿');
+    await p.tab.keyboard.press('Escape');
+    assert.equal(await input.count(), 0);
+    assert.equal(await actBtn(p.tab, '外部声部', '发消息').evaluate(el => el === document.activeElement), true);
+    assert.equal(await p.tab.evaluate(() => window.__pinkieMetreBoard.isOpen), true);
+    assert.equal((await p.called('pinkie.engines.say')).length, 0);
+    await p.tab.keyboard.press('Escape');
+    assert.equal(await p.tab.evaluate(() => window.__pinkieMetreBoard.isOpen), false, '第二次 Esc 收起总谱');
+  } finally { await p.tab.close(); }
+});
+
 // 护栏：声部这一轮从列表里消失了，它开着的那张表单不能继续挂在 detached 状态里，
 // 更不能在声部回来时被当成「还开着」又搬回去。
 test(`3.2 声部「发消息」：声部从列表消失时，打开中的输入框被清理掉（${engine}）`, {timeout: 40_000}, async () => {

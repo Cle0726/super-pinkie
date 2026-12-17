@@ -406,3 +406,28 @@ test('ab19d8b6：守关讲题按这道题的选项去讲，点了「讲给我听
   assert.equal(params.yours, 'on', '讲解要带上这道题选过的选项，不能另编一个答案');
   assert.match(m.host.querySelector('.pk-sheet-explain').textContent, /depend on/);
 });
+
+test('讨伐切签后立即收起旧入口，晚到的名单或错误都不能盖住当前筛选', async () => {
+  const game = fakeGame();
+  let pending;
+  game.replies['monsters.list'] = ({filter}) => {
+    if (filter === 'active') return pending.promise;
+    return {monsters: filter === 'due' ? [{state: 'due', name: '到期题'}] : []};
+  };
+  const {host} = mountHunt(load({game}));
+  await settle();
+  assert.ok(host.querySelector('.pkb-hunt__go'));
+  const grid = host.querySelector('.pkb-hunt__grid');
+  for (const failed of [false, true]) {
+    pending = Promise.withResolvers();
+    byText(host, '.pkg-seg button', '潜伏中').click();
+    assert.equal(host.querySelector('.pkb-hunt__go'), null);
+    byText(host, '.pkg-seg button', '已收服').click();
+    await settle();
+    assert.match(grid.textContent, /还没有收服/);
+    if (failed) pending.reject(new Error('旧请求失败'));
+    else pending.resolve({monsters: [{state: 'lurking', name: '潜伏题'}]});
+    await settle();
+    assert.match(grid.textContent, /还没有收服/);
+  }
+});
