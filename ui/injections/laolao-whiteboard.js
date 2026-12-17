@@ -335,16 +335,16 @@
 
   // ---------- editing ----------
   function openEditor(it) {
-    const ta = st.editor, b = bbox(it), {x, y, z} = st.view;
-    ta.value = it.kind === 'note' ? it.text || '' : it.label || '';
-    ta.dataset.id = it.id;
-    ta.placeholder = it.kind === 'note' ? '写点什么' : '分组名字';
-    ta.setAttribute('aria-label', it.kind === 'note' ? '便签内容' : '分组名字');
-    Object.assign(ta.style, {left: r1(b.x * z + x) + 'px', top: r1(b.y * z + y) + 'px', width: r1(Math.max(120, b.w * z)) + 'px',
-      height: r1(it.kind === 'note' ? Math.max(60, b.h * z) : 36) + 'px', fontSize: r1(Math.max(12, 14 * z)) + 'px'});
+    const ta = st.editor, b = bbox(it), {x, y, z} = st.view, note = it.kind === 'note';
+    const r = st.svg.getBoundingClientRect(), clamp = (v, max) => r1(Math.max(0, Math.min(v, max))) + 'px';
+    const w = Math.min(r.width, Math.max(120, b.w * z)), h = Math.min(r.height, note ? Math.max(60, b.h * z) : 36);
+    ta.value = (note ? it.text : it.label) || ''; ta.dataset.id = it.id;
+    ta.placeholder = note ? '写点什么' : '分组名字';
+    ta.setAttribute('aria-label', note ? '便签内容' : '分组名字');
+    Object.assign(ta.style, {left: clamp(b.x * z + x, r.width - w), top: clamp(b.y * z + y, r.height - h),
+      width: r1(w) + 'px', height: r1(h) + 'px', fontSize: r1(Math.max(12, 14 * z)) + 'px'});
     ta.hidden = false;
-    ta.focus({preventScroll: true});
-    ta.select();
+    ta.focus({preventScroll: true}); ta.select();
   }
   function commitEdit(cancel = false) {
     const ta = st.editor;
