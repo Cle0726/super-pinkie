@@ -1,9 +1,5 @@
-/* 输入框下面的「工具箱」（一个礼物盒按钮）。
- *
- * 原来左边一排是：附件、网页 GPT、深度研究、回答风格、联网、拆分视图……每个模式再加自己的，挤成一串。
- * 现在每个模式都通用的那几样收进这一个按钮，点开才展开；模式专属的（项目的工作程度和项目文件夹、
- * 想法的取向、学习的资料和笔记、无限制的脱敏）照旧留在外面。
- *
+/* 输入框下面的「工具箱」折叠附件、网页 GPT、深度研究、回答风格、联网、拆分视图等通用按钮；
+ * 工作程度、想法取向等模式专属按钮照旧留在外面。
  * 做法和侧栏底部的「更多」一样：原来的按钮一个都不删、不重做，只是用样式收起来，菜单里的每一行
  * 把点击转给原来的按钮，所以各自的状态、快捷键和后端调用都还是原来那一份。
  * 收起来的只是「在默认状态」的按钮：深度研究点亮了、网页 GPT 开着、联网关了、风格不是默认时，
@@ -205,13 +201,17 @@
     if (menu && !anchor?.isConnected) close();
   }
 
-  document.addEventListener('pointerdown', event => {
-    if (!menu || menu.contains(event.target) || anchor?.contains(event.target)) return;
-    close();
+  for (const type of ['pointerdown', 'focusin']) document.addEventListener(type, ({target}) => {
+    if (menu && !menu.contains(target) && !anchor?.contains(target)) close();
   }, true);
   document.addEventListener('keydown', event => {
     if (!menu) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); return; }
+    if (event.key === 'Tab') {
+      // 菜单挂在 body 末尾；离开首尾时从工具按钮接续浏览器原本的 Tab 顺序。
+      const buttons = [...menu.querySelectorAll('button:enabled')];
+      if (event.target === buttons.at(event.shiftKey ? 0 : -1)) close(true);
+    }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     const items = [...menu.querySelectorAll('.pinkie-tray__item:not(:disabled)')];
     if (!items.length) return;
