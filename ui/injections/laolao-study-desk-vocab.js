@@ -19,11 +19,11 @@
     const synth = window.speechSynthesis; if (!synth || !text) return;
     synth.cancel(); const say = new SpeechSynthesisUtterance(text); say.lang = 'en-US'; say.rate = .9;
     const voice = synth.getVoices().find(item => /^en[-_]US/i.test(item.lang)); if (voice) say.voice = voice;
-    synth.speak(say);
+    synth.speak(say); return say;
   };
 
   function mount(root, ctx) {
-    let keyHandler = null;
+    let keyHandler = null, speaking = null; const stopPronunciation = () => { speaking = null; window.speechSynthesis?.cancel(); };
     const desk = ctx.desk || window.__pinkieStudyDesk, icon = (name, size = 'xs') => desk.icon(name, {size});
     const request = (method, params = {}, timeout = 20000) => ctx.request('pinkie.learning.vocab.' + method, params, timeout);
     let alive = true, revision = 0, filter = 'all', query = '', data = null, poll = 0, searchTimer = 0, toastTimer = 0, examFilter = '', layout = readLayout();
@@ -99,7 +99,7 @@
       try {
         const raw = await request('list', {filter, query, limit: 500, exam: examFilter}), words = Array.isArray(raw?.words) ? raw.words : [];
         if (!alive || token !== revision) return;
-        const result = {...raw, words, counts: {total: words.length, due: 0, resting: 0, pending: 0, failed: 0, ...(raw?.counts || {})}}; data = result; render(); // 老插件或异常应答缺 counts / words 时按空生词本补齐
+        if (speaking && !words.some(word => word.id === speaking?.id)) stopPronunciation(); const result = {...raw, words, counts: {total: words.length, due: 0, resting: 0, pending: 0, failed: 0, ...(raw?.counts || {})}}; data = result; render(); // 老插件或异常应答缺 counts / words 时按空生词本补齐
         if(route.wordId) { const node=[...root.querySelectorAll('[data-id]')].find(n=>n.dataset.id===route.wordId&&n.getClientRects().length);if(node){node.tabIndex=-1;node.scrollIntoView({block:'center'});node.focus();delete route.wordId;} }
         clearTimeout(poll);
         if ((result.counts.pending || result.retagging) && !document.hidden && (!ctx.pane || desk.isFocused())) poll = setTimeout(load, 2500);
@@ -265,7 +265,7 @@
       const item = el('article', 'v-card'); item.dataset.status = word.status; item.dataset.id = word.id;
       const head = el('div', 'v-head');
       head.append(el('h3', 'v-word', word.word));
-      if (window.speechSynthesis) { const say = el('button', 'v-say'); say.type = 'button'; say.setAttribute('aria-label', `朗读 ${word.word}`); say.append(icon('volume-2')); say.addEventListener('click', () => speak(word.word)); head.append(say); }
+      if (window.speechSynthesis) { const say = el('button', 'v-say'); say.type = 'button'; say.setAttribute('aria-label', `朗读 ${word.word}`); say.append(icon('volume-2')); say.addEventListener('click', () => { const utterance = speak(word.word); if (!utterance) return; speaking = {id: word.id, utterance}; const clear = () => { if (speaking?.utterance === utterance) speaking = null; }; utterance.addEventListener('end', clear, {once: true}); utterance.addEventListener('error', clear, {once: true}); }); head.append(say); }
       if (word.exams?.length) head.append(examTags(word));
       item.append(head);
       const sub = [word.phonetic, word.pos].filter(Boolean).join('  ');
@@ -348,9 +348,9 @@
       finally { submit.disabled = false; input.focus(); }
     }
 
-    const teardown = () => { desk.local().vocabUi = {filter, query, examFilter, layout}; alive = false; revision++; clearTimeout(poll); clearTimeout(searchTimer); clearTimeout(toastTimer); window.speechSynthesis?.cancel(); keyHandler = null; };
+    const teardown = () => { desk.local().vocabUi = {filter, query, examFilter, layout}; alive = false; revision++; clearTimeout(poll); clearTimeout(searchTimer); clearTimeout(toastTimer); stopPronunciation(); keyHandler = null; };
     load();
-    return {unmount: teardown, keydown: event => keyHandler?.(event), pause() { clearTimeout(poll); window.speechSynthesis?.cancel(); }, resume() { if (alive && (data?.counts?.pending || data?.retagging)) { clearTimeout(poll); poll = setTimeout(load, 2500); } }};
+    return {unmount: teardown, keydown: event => keyHandler?.(event), pause() { clearTimeout(poll); stopPronunciation(); }, resume() { if (alive && (data?.counts?.pending || data?.retagging)) { clearTimeout(poll); poll = setTimeout(load, 2500); } }};
   }
 
   // 选中文字 → 记生词：和「记笔记」同一条选中工具条，只在学习模式、选中的是英文词或短语时出现。
