@@ -798,23 +798,17 @@
   // 碧琪正在回的这一轮不会变，提示里照实说。联网开关每次调用工具时现读，立即生效，不用加。
   const runningNow = () => { const state = pane()?.state; return Boolean(state?.chatRunId || state?.chatSending); };
   const nextTurn = text => runningNow() ? text + '（这一轮已经在回了，从下一条消息开始）' : text;
-  // 一个从按钮上方弹出的单选菜单：回答风格、项目模式的工作程度、想法模式的取向共用。
-  // 按钮被收进「工具」菜单（laolao-composer-tray.js）而自己不可见时，贴着那个工具按钮弹。
-  function choiceMenu(anchor, {label, items, current, note, onPick}) {
+  // 回答风格在工具箱时借工具按钮定位。只有工作程度和想法取向传 modeKey，允许方向键浏览并在同会话还焦。
+  function choiceMenu(anchor, {label, items, current, note, onPick, modeKey}) {
     document.querySelector('.pinkie-style-menu')?.remove();
-    const menu = el('div', 'pinkie-style-menu');
-    menu.setAttribute('role', 'menu');
-    menu.setAttribute('aria-label', label);
+    const menu = el('div', 'pinkie-style-menu'); menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', label);
     for (const entry of items) {
       const item = button(label + '：' + entry.label, 'pinkie-style-menu__item', async () => { menu.remove(); await onPick(entry.value); }, '');
-      item.setAttribute('role', 'menuitemradio');
-      item.setAttribute('aria-checked', String(current === entry.value));
+      item.setAttribute('role', 'menuitemradio'); item.setAttribute('aria-checked', String(current === entry.value));
       if (entry.icon) { const icon = el('span', 'pinkie-style-menu__icon'); icon.innerHTML = entry.icon; item.append(icon); }
-      const text = el('span', 'pinkie-style-menu__text');
-      text.append(el('span', 'pinkie-style-menu__name', entry.label));
+      const text = el('span', 'pinkie-style-menu__text'); text.append(el('span', 'pinkie-style-menu__name', entry.label));
       if (entry.hint) text.append(el('span', 'pinkie-style-menu__hint', entry.hint));
-      item.append(text);
-      menu.append(item);
+      item.append(text); menu.append(item);
     }
     if (note) menu.append(el('div', 'pinkie-style-menu__note', note));
     document.body.append(menu);
@@ -824,16 +818,28 @@
     menu.style.left = Math.round(Math.max(8, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 8))) + 'px';
     menu.style.bottom = Math.round(window.innerHeight - rect.top + 6) + 'px';
     const close = event => { if (!menu.contains(event.target)) { menu.remove(); document.removeEventListener('pointerdown', close, true); } };
-    setTimeout(() => document.addEventListener('pointerdown', close, true), 0);
-    const onKey = event => { if (event.key === 'Escape' || !menu.isConnected) { menu.remove(); document.removeEventListener('keydown', onKey, true); } };
+    setTimeout(() => { if (menu.isConnected) document.addEventListener('pointerdown', close, true); }, 0);
+    const onKey = event => {
+      const {key} = event, inside = modeKey && menu.contains(event.target) && menu.contains(document.activeElement);
+      if (inside && (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey)) return;
+      if (!menu.isConnected || key === 'Escape') {
+        menu.remove(); document.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', close, true);
+        if (!inside || prefsKey() !== modeKey) return;
+        event.preventDefault(); event.stopPropagation();
+        prefsPane()?.querySelector('.agent-chat__composer-controls > button.pinkie-chip--mode')?.focus({preventScroll: true});
+      } else if (inside && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) {
+        event.preventDefault(); event.stopPropagation();
+        const rows = [...menu.querySelectorAll('button:enabled')].filter(row => !row.closest('[inert]') && visible(row) && getComputedStyle(row).visibility === 'visible');
+        const index = rows.indexOf(document.activeElement), step = key === 'ArrowDown' ? (index + 1) % rows.length : Math.max(index, 0) - 1;
+        rows.at(key === 'Home' ? 0 : key === 'End' ? -1 : step)?.focus();
+      }
+    };
     document.addEventListener('keydown', onKey, true);
     menu.querySelector('[aria-checked="true"]')?.focus?.({preventScroll: true});
   }
   function styleMenu(anchor, key, prefs) {
-    choiceMenu(anchor, {
-      label: '回答风格', current: prefs.style,
-      items: Object.entries(STYLE_LABEL).map(([value, label]) => ({value, label})),
-      note: '只管写法；新会话的默认风格在设置「常用」里选',
+    choiceMenu(anchor, {label: '回答风格', current: prefs.style,
+      items: Object.entries(STYLE_LABEL).map(([value, label]) => ({value, label})), note: '只管写法；新会话的默认风格在设置「常用」里选',
       onPick: async style => {
         if (style === 'custom') {
           const global = await window.__pinkieNativeBridge?.loadPrefs?.(true);
@@ -853,8 +859,7 @@
   const STAR4 = 'c.4 2.4 1.4 3.4 3.8 3.8-2.4.4-3.4 1.4-3.8 3.8-.4-2.4-1.4-3.4-3.8-3.8 2.4-.4 3.4-1.4 3.8-3.8z';
   const MODE_OPTION = {
     project: {
-      field: 'pace', label: '工作程度', short: '程度',
-      note: '只改这个会话里碧琪做事和验证的分量；没验证的照样会说没验证',
+      field: 'pace', label: '工作程度', short: '程度', note: '只改这个会话里碧琪做事和验证的分量；没验证的照样会说没验证',
       items: [
         {value: 'default', label: '默认', hint: '碧琪按活儿的大小自己拿捏',
           icon: svg('<ellipse cx="12" cy="9.6" rx="5.4" ry="6.2"/><path d="M11.2 15.7l.8 1.1.8-1.1"/><path d="M12 16.8c.2 1.4-1.3 1.9-.6 3.9"/><path class="pk-a" d="M9.4 8c.4-1.200 1.200-2 2.400-2.300"/>')},
@@ -862,12 +867,10 @@
           icon: svg('<path d="M3 8.5h5.5M2 12h4.5M4 15.5h4.5"/><path class="pk-f" d="M15.5 4.5' + STAR4 + '"/><path d="M11 16.5l3-3"/>')},
         {value: 'strict', label: '严谨', hint: '要紧的活：先摸清再动，逐项验证、交付前复查',
           icon: svg('<circle cx="10.5" cy="10.5" r="6.2"/><path d="M15.3 15.3L20 20"/><path class="pk-a" d="M7.8 10.6l1.9 1.9 3.5-3.7"/>')},
-      ],
-      toast: {default: '工作程度回到默认', fast: '这个会话按效率来：直接做，验一次就交', strict: '这个会话按严谨来：逐项验证，交付前复查'},
+      ], toast: {default: '工作程度回到默认', fast: '这个会话按效率来：直接做，验一次就交', strict: '这个会话按严谨来：逐项验证，交付前复查'},
     },
     thinking: {
-      field: 'lens', label: '想法取向', short: '取向',
-      note: '只管这个会话里碧琪怎么陪你想；随时可以换',
+      field: 'lens', label: '想法取向', short: '取向', note: '只管这个会话里碧琪怎么陪你想；随时可以换',
       items: [
         {value: 'default', label: '默认', hint: '碧琪看情况来',
           icon: svg('<path d="M8.5 14.5a5.5 5.5 0 1 1 7 0c-.7.6-1 1.300-1 2.200h-5c0-.9-.3-1.600-1-2.200z"/><path d="M10 19.500h4"/><path class="pk-f" d="M12 6.800' + 'c.2 1.300.8 1.900 2.100 2.100-1.300.2-1.900.8-2.100 2.100-.2-1.300-.8-1.900-2.100-2.100 1.300-.2 1.900-.8 2.100-2.100z"/>')},
@@ -924,12 +927,11 @@
     return host;
   }
   function modeChip(key, prefs) {
-    const option = modeOptionFor(key);
-    if (!option) return null;
+    const option = modeOptionFor(key); if (!option) return null;
     const value = option.items.some(item => item.value === prefs[option.field]) ? prefs[option.field] : 'default';
     const item = option.items.find(entry => entry.value === value);
     const chip = button(option.label + '：' + item.label + '（' + item.hint + '）', 'pinkie-chip pinkie-chip--mode', event => choiceMenu(event.currentTarget, {
-      label: option.label, current: value, items: option.items, note: option.note,
+      label: option.label, current: value, items: option.items, note: option.note, modeKey: key,
       onPick: async next => {
         try {
           const fresh = await setSessionPref(key, {[option.field]: next});
@@ -937,9 +939,7 @@
         } catch (error) { toast(error.message); }
       },
     }), '');
-    chip.dataset.option = option.field;
-    chip.dataset.value = value;
-    chip.setAttribute('aria-haspopup', 'menu');
+    chip.dataset.option = option.field; chip.dataset.value = value; chip.setAttribute('aria-haspopup', 'menu');
     chip.innerHTML = item.icon + '<span></span><svg class="pinkie-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.800L5 6.500l2.800-2.700"/></svg>';
     chip.querySelector('span').textContent = value === 'default' ? option.label : option.short + '：' + item.label;
     return chip;
