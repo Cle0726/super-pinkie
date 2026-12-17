@@ -5,6 +5,12 @@
 > 交付位置：`briefs/cle-core-1120/progress/K8-0-static-evidence-gaps.md`  
 > 结论摘要：**K8-0 当前不能判为通过**。`T3-RUN.md`（L108）在 `main` 及所有分支/历史中**完全不存在**；`T3-LICENSES.md` 与 `T3-EVENTS.md` 虽已合入，但均存在明确的静态核查空白与版本/代码口径漂移；`cle-core@4f2b0a20` 已合入的 `#44`/`#45`/`#47`（及前序 K8 PR）测试夹具 **100% 为手写合成假进程/内存桩**，三家外部智能体（**Claude Code / Codex / Antigravity**，非 Gemini CLI）的真实交互录包为 **0/29**，T3 Code `orchestrationV2` WS 隔离实跑样本为 **0/3**（合计缺失 **32 项**真实样本）。
 
+> **2026-12-14 补记（K8-0 S1）**：下文 §1.1 和 S1 表所记的 K8 章节缺口是 [`6fff58fe`](https://github.com/Cle0726/super-pinkie/commit/6fff58fe0f74f8e0ec701303569c2b2b9518af11) 的历史结论。[#847 · `37235605`](https://github.com/Cle0726/super-pinkie/commit/3723560587e40b53c5c8d296630ebd6cf8bdb327) 合入时及 [#854 合入前的主线 `634ea9b8`](https://github.com/Cle0726/super-pinkie/blob/634ea9b85294deb8ba60df74e77fd0c2738c55b0/briefs/cle-core-1120/ACCEPTANCE.md#L83-L90) 中，验收文档仍止于 K7。
+>
+> [#854 · `db88284a`](https://github.com/Cle0726/super-pinkie/commit/db88284ac2e3fac82680b3156b6326d9654c8d60) 已补入 [K8 验收章节](https://github.com/Cle0726/super-pinkie/blob/db88284ac2e3fac82680b3156b6326d9654c8d60/briefs/cle-core-1120/ACCEPTANCE.md#L92-L102) 和 [S1 逐项回填及统一事件词典](https://github.com/Cle0726/super-pinkie/blob/db88284ac2e3fac82680b3156b6326d9654c8d60/briefs/cle-core-1120/T3-EVENTS.md#L205-L236)。产品 `17fe08c0` 仍保留相同的 [K8 段](https://github.com/Cle0726/super-pinkie/blob/17fe08c00d49b388a9d144aaf3c8fec5febaac88/briefs/cle-core-1120/ACCEPTANCE.md#L92-L102) 与 [「七·补」](https://github.com/Cle0726/super-pinkie/blob/17fe08c00d49b388a9d144aaf3c8fec5febaac88/briefs/cle-core-1120/T3-EVENTS.md#L205-L236)，无需重复新建。该验收章节列的是 K8-1 至 K8-7，没有独立 K8-0 条目。
+>
+> **补文档不等于逐条签核。** [该树的计划目录](https://github.com/Cle0726/super-pinkie/tree/17fe08c00d49b388a9d144aaf3c8fec5febaac88/briefs/cle-core-1120) 下未见 `T3-RUN.md`。本次只核 Git 历史，未采集或复验真实样本、未运行应用或 CI；保留下文「阻塞 3」的样本与签核要求，不据此判定 K8-0 通过。
+
 ---
 
 ## 一、核查基线与审计方法

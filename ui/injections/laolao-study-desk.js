@@ -211,7 +211,7 @@
     </svg>`;
     return art;
   }
-
+  const lecture = window.Pinkie?.studyLecture?.makeControls({state, el, button});
   function builtinModelDialog() {
     if (!state.root) return;
     const existing = state.root.querySelector('dialog.desk-builtin-model');
@@ -245,7 +245,7 @@
     const listTitle = el('h3', '', '选择模型'); const count = el('span', '', ''); listHead.append(listTitle, count);
     const choices = el('div', 'desk-model-choices'); choices.setAttribute('aria-label', '可选模型');
     const message = el('p', 'desk-model-message'); message.setAttribute('role', 'status'); message.setAttribute('aria-live', 'polite');
-    body.append(currentBox, scope, searchBox, listHead, choices, message);
+    body.append(currentBox, scope, ...(lecture ? [lecture.lectureSizeControl()] : []), searchBox, listHead, choices, message);
 
     const foot = el('footer', 'desk-model-actions');
     const test = button('测试连接', testConnection, 'desk-model-test');
@@ -1190,10 +1190,10 @@
   }
   function mount() {
     state.key = sessionKey(); state.generation++; state.controller = new AbortController();
-    // Selecting a chat always shows its conversation. Keep its deskView and
-    // exercise payload so the explicit desk entry can resume the same work.
+    // Chat shows the conversation; preserve deskView and its exercise for the next explicit desk entry.
     workspace().chat = true;
     const root = state.root = el('div', 'pk-ink'); root.id = 'pinkie-study-desk'; root.setAttribute('aria-label', '碧琪学习台');
+    lecture?.applyLectureSize(lecture.lectureSize());
     const plate = el('div', 'plate'); plate.setAttribute('aria-hidden', 'true');
     const rail = el('nav', 'rail glass'); rail.setAttribute('aria-label', '学习导航');
     const logo = button('', () => { go('chat'); document.querySelector('.laolao-mode-switcher, .laolao-mode-button')?.click(); }, 'logo'); logo.setAttribute('aria-label', '切换模式'); logo.append(icon('pinkie:brand', {size: 'sm'}), el('span', 'nav-tip', '切换模式'));

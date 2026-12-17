@@ -193,8 +193,11 @@ test('the plugin prompt carries routed skills, the while-waiting list and still-
   globalThis[STATE] ||= {jobs: new Map(), timer: null};
   globalThis[STATE].jobs.set('bg-test', {id: 'bg-test', sessionKey, state: 'running', command: 'npx hyperframes render  index.html', startedAt: Date.now() - 5 * 60_000});
   try {
-    const busy = runtime.prompt({prompt: '顺便问一下，封面用什么颜色好？', messages: []}, {agentId: 'main', sessionKey, workspaceDir: root}).appendSystemContext;
-    assert.match(busy, /【后台还在跑】「npx hyperframes render index\.html」（已跑约 5 分钟）/);
+    const prompt = {prompt: '你好', messages: []};
+    const ctx = {agentId: 'main', sessionKey, workspaceDir: root};
+    const busy = runtime.prompt(prompt, ctx);
+    assert.match(busy.appendContext, /【后台还在跑】「npx hyperframes render index\.html」（已跑约 5 分钟）/);
+    assert.equal(busy.appendSystemContext, chat);
   } finally { globalThis[STATE].jobs.delete('bg-test'); }
   const free = runtime.prompt({prompt: '剪一个30秒的抖音广告 卖咖啡', messages: []}, {agentId: 'unrestricted', sessionKey: 'agent:unrestricted:x', workspaceDir: root}).appendSystemContext || '';
   assert.doesNotMatch(free, /【这件活先用这些现成的技能】|【这件活放后台等的时候】/);

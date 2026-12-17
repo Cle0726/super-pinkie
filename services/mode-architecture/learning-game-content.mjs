@@ -32,7 +32,7 @@ export const fold = v => clean(v, 2000).normalize('NFKC').toLowerCase().replace(
 export const hashOf = (...parts) => createHash('sha256').update(parts.map(String).join('\n')).digest('hex').slice(0, 20);
 
 // requestModel(rules, payload, options) → requestLearningModel 的返回（{value|..., unavailable, model, ms}）
-export async function modelJson(requestModel, rules, payload, {validate = v => v, retries = 2, timeoutMs = 30000, maxTokens = 2000, directPayload = false, onFailure = null, stopOnQuota = false, fallbackRules = null, fallbackMaxTokens = null, onFallback = null} = {}) {
+export async function modelJson(requestModel, rules, payload, {validate = v => v, retries = 2, timeoutMs = 30000, maxTokens = 2000, directPayload = false, reasoningEffort = undefined, onFailure = null, stopOnQuota = false, fallbackRules = null, fallbackMaxTokens = null, onFallback = null} = {}) {
   if (typeof requestModel !== 'function') { onFailure?.(new Error('模型暂时不可用')); return null; }
   let lastError = '';
   let currentRules = rules;
@@ -40,7 +40,12 @@ export async function modelJson(requestModel, rules, payload, {validate = v => v
   for (let attempt = 0; attempt <= retries; attempt += 1) {
     try {
       const input = attempt ? {...payload, previousError: lastError} : payload;
-      const response = await requestModel(currentRules, input, {timeoutMs, maxTokens: currentMax, ...(directPayload ? {userText: JSON.stringify(input)} : {})});
+      const response = await requestModel(currentRules, input, {
+        timeoutMs,
+        maxTokens: currentMax,
+        ...(directPayload ? {userText: JSON.stringify(input)} : {}),
+        ...(reasoningEffort !== undefined ? {reasoningEffort} : {}),
+      });
       if (!response || response.unavailable) { onFailure?.(new Error('模型暂时不可用')); return null; }
       const raw = response.value ?? response.json ?? response;
       const value = typeof raw === 'string' ? JSON.parse(raw.replace(/^```(?:json)?|```$/g, '').trim()) : raw;
@@ -51,7 +56,12 @@ export async function modelJson(requestModel, rules, payload, {validate = v => v
     } catch (error) {
       lastError = clean(error?.message || error, 160);
       if (/请求失败（(?:401|403)）/.test(lastError) || (stopOnQuota && /请求失败（(?:404|429)）/.test(lastError))) { onFailure?.(error); return null; }
-      if (fallbackRules && currentRules !== fallbackRules) { currentRules = fallbackRules; currentMax = fallbackMaxTokens ?? maxTokens; onFallback?.(); }
+      if (fallbackRules && currentRules !== fallbackRules) {
+        currentRules = fallbackRules;
+        currentMax = fallbackMaxTokens ?? maxTokens;
+        // 仅在思考截断 / 格式无效时记住精简模式，偶发 5xx/超时/连接波动不污染后续 30 分钟讲解。
+        if (/未完成|没有返回有效|没通过校验/.test(lastError)) onFallback?.();
+      }
     }
   }
   onFailure?.(new Error(lastError || '没有返回可用讲解'));
@@ -99,10 +109,21 @@ export async function pool(items, n, fn) {
 }
 
 // 做完才讲：提示词在 learning-explain-voice.mjs，从学习模式工作区的用户铁律 / 碧琪人设 / 错题规范实时读。
-export function explainInput({question, options, standard, note, yours, correct} = {}) {
+export function explainInput({question, options, standard, note, yours, correct, qkind, point, base} = {}) {
   const opts = (Array.isArray(options) ? options : []).map(item => clean(item, 180)).filter(Boolean).slice(0, 8);
-  const body = {question: clean(question, 1800), standard: clean(standard, 400), note: clean(note, 300), yours: correct ? '' : clean(yours, 300), correct: Boolean(correct)};
+  const kind = clean(qkind, 40);
+  const isSubj = kind === 'translate-passage' || kind === 'writing';
+  const body = {
+    question: clean(question, 2500),
+    standard: clean(standard, isSubj ? 2000 : 500),
+    note: clean(note, isSubj ? 800 : 350),
+    yours: !isSubj && correct ? '' : clean(yours, isSubj ? 1800 : 300),
+    correct: Boolean(correct),
+  };
   if (opts.length) body.options = opts;
+  if (kind) body.qkind = kind;
+  if (clean(point, 60) && clean(point, 60) !== '未分类') body.point = clean(point, 60);
+  if (clean(base, 60)) body.base = clean(base, 60);
   return body;
 }
 
@@ -238,7 +259,8 @@ export class GameContent {
   async line({event = 'default', context = {}} = {}) {
     void context;
     const date = this.game.today();
-    const quiet = this.game.quiet(date);
+    const {isQuiet} = await import('./learning-game.mjs');
+    const quiet = isQuiet(date);
     const ev = clean(event, 30) || 'default';
     const seed = Math.floor(this.game.now() / 60000);
     const key = `${date}|${quiet ? 1 : 0}`;
@@ -282,7 +304,7 @@ export class GameContent {
       const quests = q.list.map(x => ({id: x.id, kind: x.target.kind, count: x.target.count, meaning: (QUEST_MEANING[x.target.kind] || (n => `${x.text}（${n}）`))(x.target.count), draft: `${x.title}｜${x.text}`}));
       const recent = Object.entries(state.quests || {}).filter(([d, day]) => d < date && day?.text === 'model').sort(([a], [b]) => b.localeCompare(a)).slice(0, 3)
         .flatMap(([, day]) => day.list.map(x => `${x.title}｜${x.text}`));
-      const r = await modelJson(this.game.requestModel, QUEST_TEXT_RULES, {date, term: seasonOn(date)?.name || '', quiet: this.game.quiet(date), quests, recent}, {validate: v => validQuestText(v, ids, counts), timeoutMs: 60000, maxTokens: 800});
+      const r = await modelJson(this.game.requestModel, QUEST_TEXT_RULES, {date, term: seasonOn(date)?.name || '', quiet: isQuiet(date), quests, recent}, {validate: v => validQuestText(v, ids, counts), timeoutMs: 60000, maxTokens: 800});
       this.game.mutate(s => {
         const day = s.quests?.[date];
         if (!day) return;

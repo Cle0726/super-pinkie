@@ -27,7 +27,7 @@
     if (r?.empty || !r?.setId) { g.toast(r?.why || '这一类题现在没有可做的'); return null; }
     await ready;
     const pane = desk()?.pane?.();
-    if (pane?.state) { pane.state.practiceSet = r; pane.state.practiceParams = params; }
+    if (pane?.state) { pane.state.practiceSet = r; pane.state.practiceParams = {...params, setId: undefined, fresh: false}; }
     desk()?.go('gamepracset');
     return r;
   }
@@ -116,6 +116,7 @@
     card('listening', 'LISTENING', '听力 Part I', lis?.total ? '随机一套 · 放原录音' : '没有听力题', b => go(b, {mode: 'listening'}), {off: !lis?.total, scene: 'listening', foe: 'echo-bat'});
     card('year', 'BY YEAR', '按年份整套', '进考场，按年份选整卷', () => desk()?.go('gameexam'), {scene: 'exam', foe: 'elite-tome-owl'});
     body.append(quick);
+    window.Pinkie.practiceSession.home({body, go, ov, g});
 
     // 考点表（主体）
     const pts = el('section', 'pkp-points');
@@ -199,6 +200,8 @@
     const g = G(), S = window.__pinkieGameStage;
     const local = ctx.local?.() || {};
     const data = local.practiceSet;
+    const practice = window.Pinkie.practiceSession;
+    if (!data?.items?.length) return practice.resume(host, local, () => mountSet(host, ctx), () => ctx.go?.('gamepractice'));
     host.classList.add('pkq', 'pkp-set');
     const backTo = () => { const v = local.returnView; return v && v !== 'gamepracset' ? v : 'gamepractice'; };
     const leaveNow = () => (ctx.go ? ctx.go(backTo()) : desk()?.go(backTo()));
@@ -220,6 +223,7 @@
       return {unmount() { stage.destroy(); }};
     }
     const answered = {...(data.answered || {})};
+    const session = practice.session(data, answered);
     let i = items.findIndex(it => !answered[it.itemId]); if (i < 0) i = items.length;
     let right = Object.values(answered).filter(r => r.correct).length, combo = 0, maxCombo = 0, busy = false, alive = true, finished = Boolean(data.finished), asking = false, stars = 0;
     let picked = null, waveNow = -1, child = null; const t0 = Date.now(); // child：「再来一组」在同一 host 上挂的下一组 runtime，按键和卸载都顺着往下传
@@ -249,17 +253,16 @@
     const paintGauge = () => stage.setGauge((combo % threshold || (combo ? threshold : 0)) / threshold, {full: combo > 0 && combo % threshold === 0});
     // 听力：整套原录音一个播放条
     let audio = null;
-    if (data.audio?.url) { audio = new Audio(data.audio.url); audio.preload = 'metadata'; host.append(recordBar(audio)); }
+    if (data.audio?.url) { audio = new Audio(data.audio.url); audio.preload = 'metadata'; host.append(session.audioBar(audio)); }
     else if (data.mode === 'listening') host.append(el('p', 'pkp-warn', '本机没有这套的原录音，只能看题。'));
     const body = el('div', 'pkq-body'); host.append(body);
     const live = el('div', 'pk-sr'); live.setAttribute('aria-live', 'polite'); host.append(live);
 
     const askLeave = () => {
-      const done = Object.keys(answered).length;
-      if (finished || !done) { leaveNow(); return; }
+      if (finished || (!Object.keys(answered).length && !session.hasDraft())) { leaveNow(); return; }
       if (asking) return; asking = true;
       const dialog = el('dialog', 'lesson-dialog pk-drill-ask'); dialog.setAttribute('aria-label', '退出刷题');
-      dialog.append(el('p', '', `这组做到第 ${Math.min(i + 1, items.length)} / ${items.length} 题。做过的都记下了（星星已经发了），剩下的下次再抽。`));
+      dialog.append(el('p', '', `这组做到第 ${Math.min(i + 1, items.length)} / ${items.length} 题。已答的题会保留，未交的作答存为草稿，下次可以接着做。`));
       const row = el('div', 'pk-done-actions');
       const stay = btn('pk-btn', '接着做'); stay.dataset.kind = 'go'; stay.addEventListener('click', () => dialog.close('stay'));
       const quit = btn('pk-link', `先放着，${backName(backTo())}`); quit.addEventListener('click', () => dialog.close('leave'));
@@ -302,6 +305,7 @@
     function show() {
       const it = items[i];
       if (!it) { finish(); return; }
+      session.position(i);
       const w = waveOf(i);
       if (w.index !== waveNow) enterWave(w, waveNow < 0);
       paintPips(); paintGauge();
@@ -314,6 +318,7 @@
       if (DIFF[it.difficulty]) { const c = el('span', 'pkq-chip', `难度 ${it.difficulty}`); const dots = el('span', 'pkq-dots'); for (let k = 1; k <= 3; k++) { const d = el('i'); if (k <= DIFF[it.difficulty]) d.dataset.on = '1'; dots.append(d); } c.append(dots); meta.append(c); }
       meta.append(el('span', 'pkq-src', `${it.paper}${it.no ? ' · 原卷第 ' + it.no + ' 题' : ''}`));
       const prompt = it.qkind === 'listen-response' ? '听问句，选最佳应答' : it.qkind === 'listen-dialogue' ? '听对话，回答问题' : it.qkind === 'listen-conversation' ? '听长对话 / 短文，回答问题' : (it.prompt || '');
+      practice.history(qCol, items, answered, i);
       qCol.append(meta, stemNode(it, prompt));
       const fire = S.actionButton('出手', {hint: 'Enter'}); fire.classList.add('pkq-fire'); fire.setAttribute('aria-disabled', 'true');
       const bar = el('div', 'pkq-bar'); const keys = el('div', 'pkq-keys'); bar.append(keys, fire);
@@ -325,22 +330,27 @@
         if (it.qkind === 'term-match') list.classList.add('is-letters'); else if (opts.some(o => o.text.length > 34)) list.classList.add('is-list');
         for (const o of opts) { const b = S.optionButton(o.key, o.text); b.addEventListener('click', () => choose(o.answer, b, list, fire)); list.append(b); }
         qCol.append(list);
+        const saved = opts.findIndex(o => o.answer === session.drafts[it.itemId]);
+        if (saved !== -1) choose(opts[saved].answer, list.children[saved], list, fire, true);
+        if (!it.options) practice.terms({it, data, list, qCol, state: session, answered, fire,
+          clear() { picked = null; fire.setAttribute('aria-disabled', 'true'); },
+        });
         fire.addEventListener('click', () => { if (!picked || busy || fire.getAttribute('aria-disabled') === 'true') return; submit(picked.answer, picked.el); });
         if (it.options) hint(kbd('1'), '–', kbd(String(opts.length)), ' 或 ', kbd('A'), '–', kbd(opts.at(-1).key), ' 选 · 再按一次或 ', kbd('Enter'), ' 出手');
         else hint('点一项，选错了可以改 · ', kbd('Enter'), ' 出手');
       } else if (BIG_KINDS.has(it.qkind)) {
         const ta = el('textarea', 'pkq-essay'); ta.rows = it.qkind === 'writing' ? 11 : 7; ta.placeholder = it.qkind === 'writing' ? '在这里写作文（80–100 词）。写完交给碧琪阅卷。' : '在这里写中文译文。';
         ta.setAttribute('aria-label', '你的作答');
-        const draftKey = `pkp-draft:${data.setId}:${it.itemId}`;
-        try { ta.value = sessionStorage.getItem(draftKey) || ''; } catch { /* 无 */ }
+        session.bind(ta, it, fire);
         const ready = () => fire.setAttribute('aria-disabled', String(!ta.value.trim()));
-        ta.addEventListener('input', () => { try { sessionStorage.setItem(draftKey, ta.value); } catch { /* 无 */ } ready(); });
+        ta.addEventListener('input', ready);
         fire.querySelector('.pkq-act__text').textContent = '交给碧琪阅卷'; fire.querySelector('.pkq-act__kbd')?.remove(); ready();
         fire.addEventListener('click', () => { if (busy || !ta.value.trim()) { ta.focus(); return; } submit(ta.value, fire, {essay: true}); });
         qCol.append(ta); hint(it.qkind === 'writing' ? '按考场五档细则判分，约半分钟' : '按准确 8 + 通顺 4 判分');
       } else {
         const fillForm = el('form', 'pkq-fill'); const field = el('div', 'pkq-field'); const input = el('input', 'pkq-input'); input.autocomplete = 'off'; input.spellcheck = false; input.autocapitalize = 'off';
         input.placeholder = it.qkind === 'word-form' ? '填词的正确形式' : '填答案（1–3 个词）'; input.setAttribute('aria-label', '你的答案');
+        session.bind(input, it, fire);
         field.append(input, fieldLine()); fillForm.append(field); qCol.append(fillForm);
         input.addEventListener('input', () => { const ok = Boolean(input.value.trim()); if (ok && fire.getAttribute('aria-disabled') === 'true') S.sfx('ui-pick'); fire.setAttribute('aria-disabled', String(!ok)); });
         const go = () => { if (busy) return; if (!input.value.trim()) { input.focus(); return; } submit(input.value, fire, {field}); };
@@ -384,10 +394,11 @@
       live.textContent = '碧琪被打倒了，把错题看一遍就能站起来';
     }
     // 点一下选定（还能改），同一项再点一次 / 回车 / 出手键 = 交卷
-    function choose(answer, b, list, fire) {
+    function choose(answer, b, list, fire, restoring = false) {
       if (busy) return;
       if (picked?.el === b) { submit(answer, b); return; }
-      picked = {answer, el: b}; S.sfx('ui-pick');
+      picked = {answer, el: b};
+      if (!restoring) { session.write(items[i], answer); S.sfx('ui-pick'); }
       list.querySelectorAll('.pkq-opt').forEach(n => { n.classList.toggle('is-on', n === b); n.setAttribute('aria-pressed', String(n === b)); });
       if (fire.getAttribute('aria-disabled') === 'true') { fire.setAttribute('aria-disabled', 'false'); if (!S.reduced()) { fire.classList.remove('is-ready-pop'); void fire.offsetWidth; fire.classList.add('is-ready-pop'); } }
     }
@@ -395,7 +406,7 @@
     async function submit(answer, b, {essay = false, field = null} = {}) {
       if (busy || !alive) return; busy = true;
       const it = items[i]; const w = waveOf(i);
-      const controls = [...qCol.querySelectorAll('button, input, textarea')]; controls.forEach(x => { x.disabled = true; });
+      const controls = [...qCol.querySelectorAll('button:enabled, input:enabled, textarea:enabled')]; controls.forEach(x => { x.disabled = true; });
       const fire = qCol.querySelector('.pkq-fire'); if (fire) fire.dataset.busy = '1';
       S.sfx('ui-go'); b?.classList.add('is-lock');
       const waitNote = essay ? el('p', 'pkq-wait', '碧琪在按考场细则阅卷…') : null; if (waitNote) qCol.querySelector('.pkq-bar')?.before(waitNote);
@@ -404,7 +415,7 @@
       catch (e) { controls.forEach(x => { x.disabled = false; }); b?.classList.remove('is-lock'); if (fire) delete fire.dataset.busy; waitNote?.remove(); busy = false; live.textContent = e.message || '没记上，再交一次'; G().toast(e.message || '没记上，再交一次'); return; }
       if (!alive) return;
       waitNote?.remove(); b?.classList.remove('is-lock');
-      answered[it.itemId] = r;
+      session.answeredItem(it, r);
       const list = qCol.querySelector('.pkq-opts'); list?.classList.add('is-done');
       if (list) { const all = [...list.querySelectorAll('.pkq-opt')]; const keyEl = it.options ? all[r.answer] : all.find(x => x.dataset.key === r.key); keyEl?.classList.add('is-answer'); b?.classList.remove('is-on'); if (!r.correct) b?.classList.add('is-wrong'); }
       if (field) field.dataset.s = r.correct ? 'right' : 'wrong';
@@ -477,7 +488,7 @@
         }
         catch (e) { failed(e.message || '讲解暂时没连上，请重试。'); }
       });
-      row.append(next, explain); box.append(row);
+      row.append(next, ...(window.Pinkie?.studyLecture?.makeExplanation?.({box, row, makeButton: label => S.ghostButton(label), request: payload => G().call('practice.explain', payload, 260000), base: {setId: data.setId, itemId: it.itemId}, openModel: () => desk()?.openBuiltinModel?.()}) || [explain])); box.append(row);
       qCol.append(box); next.focus({preventScroll: true});
       box.scrollIntoView({block: 'nearest', behavior: S.reduced() ? 'auto' : 'smooth'});
     }
@@ -499,6 +510,7 @@
       try { r = await G().call('practice.finish', {setId: data.setId}); }
       catch (e) { qCol.replaceChildren(el('p', 'pkq-wait', e.message || '结算失败，再点一次')); const retry = S.ghostButton('再结算一次'); retry.addEventListener('click', finish); qCol.append(retry); return; }
       if (!alive) return;
+      session.stop(true);
       const scored = r.scored || 0, acc = scored ? r.correct / scored : 0;
       const lost = Boolean(r.failed) || Boolean(battle?.hp?.down);
       const rank = lost ? 'D' : scored && r.correct === scored ? 'S' : acc >= .8 ? 'A' : acc >= .6 ? 'B' : 'C';
@@ -543,26 +555,34 @@
     // 「再来一组」：同一页重新挂（返回目标不变）
     function mountAgain() { alive = false; try { audio?.pause(); } catch { /* 无 */ } stage.destroy(); host.replaceChildren(); host.classList.remove('pkq', 'pkp-set'); child = mountSet(host, ctx); }
 
-    show();
+    if (battle?.hp?.failed) finish();
+    else if (battle?.hp?.down) {
+      i = Math.max(0, i - 1);
+      layout(items[i]);
+      downCard();
+    } else show();
     return {
-      unmount() { alive = false; stage.destroy(); try { audio?.pause(); } catch { /* 无 */ } child?.unmount?.(); },
+      pause() { session.flush(); child?.pause?.(); },
+      unmount() { alive = false; stage.destroy(); session.stop(); try { audio?.pause(); } catch { /* 无 */ } child?.unmount?.(); },
       keydown(event) {
         if (child) return child.keydown?.(event);
-        if (event.metaKey || event.ctrlKey || event.altKey) return;
+        if (event.metaKey || event.ctrlKey || event.altKey || event.isComposing || event.defaultPrevented) return;
         if (event.key === 'Escape') { event.preventDefault(); askLeave(); return; }
         if (host.querySelector('dialog[open]')) return;
         const tag = event.target?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-        const key = String(event.key || '').toLowerCase();
-        if (key === 'q' && battle?.skill?.ready) { event.preventDefault(); stage.skillButton.click(); return; }
+        const raw = String(event.key || '').toLowerCase();
+        const key = raw.length === 1 ? raw : /^Key[A-Z]$/.test(event.code) ? event.code.slice(-1).toLowerCase()
+          : /^(Digit|Numpad)[1-9]$/.test(event.code) ? event.code.slice(-1) : raw;
         const choices = [...(qCol?.querySelectorAll('.pkq-opt:not(:disabled)') || [])];
         if (choices.length && !qCol.querySelector('.pkq-fb')) {
           const byKey = choices.findIndex(c => c.dataset.key?.toLowerCase() === key);
           const idx = /^[1-9]$/.test(key) ? Number(key) - 1 : byKey;
           if (idx >= 0 && idx < choices.length) { event.preventDefault(); choices[idx].click(); return; }
         }
+        if (key === 'q' && battle?.skill?.ready) { event.preventDefault(); stage.skillButton.click(); return; }
         if (event.key === 'Enter') {
-          if (event.target?.closest?.('.pkq-act')) return;
+          if (event.target?.closest?.('button, summary, [role="slider"]')) return;
           const next = qCol?.querySelector('.pkq-fb .pkq-next, .pkq-result .pkq-again');
           const fire = qCol?.querySelector('.pkq-fire[aria-disabled="false"]');
           if (next || fire) { event.preventDefault(); (next || fire).click(); }
@@ -579,26 +599,6 @@
       if (m && !out.some(x => x.letter === m[1])) out.push({letter: m[1], text: m[2].trim()});
     }
     return out;
-  }
-  function recordBar(audio) {
-    const mmss = ms => { const s = Math.max(0, Math.floor(ms / 1000)); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
-    const bar = el('div', 'pke-record pkp-record');
-    const b = btn('pke-play');
-    const meta = el('div', 'pke-record__meta'); meta.append(el('small', 'pkg-kicker', 'ORIGINAL AUDIO'), el('b', '', '原录音'));
-    const track = el('div', 'pke-record__track'); track.tabIndex = 0; track.setAttribute('role', 'slider'); track.setAttribute('aria-label', '录音进度');
-    const fill = el('i', 'pke-record__fill'); track.append(el('i', 'pke-record__rail'), fill);
-    const time = el('span', 'pke-record__time pkg-num', '00:00 / --:--');
-    const icon = () => { b.innerHTML = audio.paused ? '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 5v14l12-7z" fill="currentColor"/></svg>' : '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor"/></svg>'; b.setAttribute('aria-label', audio.paused ? '播放原录音' : '暂停'); };
-    const paint = () => { const d = audio.duration; fill.style.transform = `scaleX(${Number.isFinite(d) && d > 0 ? audio.currentTime / d : 0})`; time.textContent = `${mmss(audio.currentTime * 1000)} / ${Number.isFinite(d) ? mmss(d * 1000) : '--:--'}`; bar.dataset.on = audio.paused ? '' : '1'; icon(); };
-    b.addEventListener('click', () => { if (audio.paused) audio.play().catch(() => { time.textContent = '录音放不了，请检查声音输出'; }); else audio.pause(); });
-    const seek = x => { const r = track.getBoundingClientRect(); if (Number.isFinite(audio.duration)) audio.currentTime = Math.max(0, Math.min(1, (x - r.left) / r.width)) * audio.duration; };
-    track.addEventListener('pointerdown', e => { seek(e.clientX); track.setPointerCapture?.(e.pointerId); });
-    track.addEventListener('pointermove', e => { if (e.buttons) seek(e.clientX); });
-    track.addEventListener('keydown', e => { if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); audio.currentTime = Math.max(0, audio.currentTime + (e.key === 'ArrowRight' ? 5 : -5)); } });
-    for (const ev of ['timeupdate', 'play', 'pause', 'loadedmetadata', 'ended']) audio.addEventListener(ev, () => { if (bar.isConnected) paint(); });
-    audio.addEventListener('error', () => { if (bar.isConnected) { time.textContent = '录音没加载上（重开这一组会重新取）'; bar.dataset.err = '1'; } });
-    icon(); bar.append(b, meta, track, time);
-    return bar;
   }
 
   // 营地 / 地图用：直接开某个考点的一组（讲完课的下一站）

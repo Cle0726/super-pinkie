@@ -28,12 +28,12 @@
 | 判定 | 模块数 |
 |---|---|
 | 是（#875 批 1） | 2 |
-| 是（批 2，已核实迁移 + 渲染接线 + 读取方；第 1–50 行 7、第 51–100 行 1、第 101–150 行 6，见各批核实节） | 14 |
+| 是（批 2，已核实迁移 + 渲染接线 + 读取方；第 1–50 行 7、第 51–100 行 1、第 101–150 行 6；另 #885 复核 1） | 15 |
 | 否（#875 已核实不能删 / 无迁移 PR / 第三方资产） | 65 |
-| 否（批 2 已核实：缺接线 / 有未迁移读取方，原因写在行里） | 134 |
-| 否（待核实：有迁移 PR，缺接线与读取方证据） | 2 |
+| 否（批 2 已核实：缺接线 / 有未迁移读取方，原因写在行里） | 135 |
+| 否（待核实：有迁移 PR，缺接线与读取方证据） | 0 |
 
-待核实的 2 项（`laolao-composer-shot`、`laolao-markdown-preview`，迁移 PR 都还 OPEN）等迁移合入后再核。
+原待核实的 2 项已复核：截图等待升内核后与托盘同批；Markdown 预览保留，待 Mac 壳切换和验证。
 
 ## 批 2 核实（待核实第 51–100 行：`laolao-metre-cat` … `laolao-platform-surface`）
 
@@ -65,7 +65,7 @@
 ## 其它 PR 状态备注
 
 - #171、#174、#200、#201、#221 在 cle-core 为 CLOSED（未合），对应模块不能算已迁移；#221 的 immersion 接线即为 CLOSED。
-- #437、#439、#442、#454、#455、#456、#462、#463 等仍 OPEN，对应接线未完成。
+- #437、#439、#442、#454、#456、#463 等在原盘点时仍 OPEN，对应接线未完成。
 
 ## 总账
 
@@ -94,8 +94,8 @@
 | `laolao-composer-bang` | 2 | 迁移 #456 OPEN | 无同名 lib | 是(批 2):迁移 + 接线 #456 已合 `611a20b88`（`composer-bang-boot.ts` 进 main.ts，挂 `Pinkie.composerBang`）；读取方 `laolao-sidebar.js:198` 在请求里懒读，原生可接 |
 | `laolao-composer-dock` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-composer-history` | 1 | 迁移 #454 OPEN | 无同名 lib | 否:cle-core main 没有对应原生代码（#454 仍 OPEN）；缺迁移 + 接线 |
-| `laolao-composer-shot` | 1 | 迁移 #455 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
-| `laolao-composer-tray` | 2 | 迁移 #455 OPEN | 无同名 lib | 是(批 2):迁移 + 接线已合（`composer-tray-boot.ts` 进 main.ts，随合并车 #582 `82c9d7f54`）；无运行时读取方（composer-shot / session-tools 只是注释提及）。要和 composer-shot 同批删：旧 shot 往旧工具箱补格，原生 tray 自带截图格（`lib/composer-extensions/shot.ts`） |
+| `laolao-composer-shot` | 1 | 迁移 cle-core#455 已合 `72285161c`<br>接线 cle-core#479 已合 `b75b8fe5a` | `ui/src/boot/480-composer-tray.ts` → `lib/composer-extensions/tray.ts`（`buildScreenshotRow`，`attach-shot`） | 是(批 2,须与 composer-tray 同删):原生托盘已画截图入口并走原生照片附件，旧 shot 不发布全局；当前碧琪仍锁内核 `v2027.1.1` 并加载旧注入。升至含接线的内核并验证截图入附件后，再与 `laolao-composer-tray.js/.css` 同批删，清理 head fragment 与 `regions.json` 登记及旧注入测试 |
+| `laolao-composer-tray` | 2 | 接线 cle-core#479 已合 `b75b8fe5a`（合并车 cle-core#582 `82c9d7f54`） | `ui/src/boot/480-composer-tray.ts` → `lib/composer-extensions/composer-tray-boot.ts`；`styles.css` 引用 `styles/composer-extensions.css` | 是(批 2):原生已接线，旧注入占用 `__pinkieComposerTray` 时让位；原生保留 `.pinkie-tray-btn`，供 `laolao-session-tools.js` 定位菜单。升内核后与 composer-shot 同批删 |
 | `laolao-context-compact` | 1 | 接线 #418 已合 `4db48516b`<br>提及 #23 已合 `2bc6b7931`、#56 已合 `8bb3f6700`、#437 OPEN | 无同名 lib | 否:#56 零 DOM,等 K6-3d 切换;#437 仍 OPEN |
 | `laolao-crew` | 2 | 迁移 #195 已合 `2cec9551d`<br>接线 #417 已合 `7e4bc1123`<br>提及 #101 已合 `c0550d3aa` | 静态引用 1 处 | 是(批 2):接线已合（`crew-boot.ts` 进 main.ts，挂 `window.PinkieCrew`，随合并车 #432 `ebc9e00f0`）；读取方 `laolao-session-cards.js:383/443` 懒读 |
 | `laolao-deep-think` | 1 | 提及 #34 已合 `a4bb8953b`、#436 已合 `1aff1cd0c` | 无同名 lib | 否:只接了档位标签,~1119 行行为未迁(#63) |
@@ -136,14 +136,14 @@
 | `laolao-learning-stage` | 2 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
 | `laolao-link-viewer` | 1 | 迁移 #75 已合 `292edb760` | 无同名 lib | 否:原生只接了点击分流 + App 浏览器桥（#75 `4713074f` 的 `link-viewer-controller.ts` 进 chat-pane）；纯网页的 iframe 预览面板（`.laolao-link-viewer__iframe`）和地球按钮（:297）没原生；缺预览面板接线 |
 | `laolao-live-voice` | 1 | — 未找到 | 无同名 lib | 否:cle-core 无迁移 PR |
-| `laolao-markdown-preview` | 1 | 迁移 #462 OPEN | 无同名 lib | 否(待核实):未核实 cle-core 渲染接线已合;有迁移 PR 但无接线 PR |
+| `laolao-markdown-preview` | 1 | 迁移 cle-core#462 已合 `3a01a733b` | `ui/src/lib/markdown-preview/`；Control UI 不加载 | 否:不在 head fragment 或 `regions.json`，Mac 原生 `desktop/macos/pinkie/Sources/MaterialPreview.swift` 仍从包内加载旧 bundle。待 Swift 改用 cle-core 构建产物并在 Mac 验证公式、增强模式和相对图片后，再与 `tools/work-panel/build-markdown-preview.mjs` 同删；该生成器未覆盖以上三项，不要拿它重生成现有 bundle |
 | `laolao-material-preview` | 2 | 迁移 #114 已合 `a46475567` | 无同名 lib | 否:原生不在 live 图里（`image-viewer-boot.ts` 只是注释提及）；Mac `LauncherWebBridge.swift` 回调 `__laolaoMaterialPreviewResult` / `__laolaoMaterialPreviewToast`；缺接线 PR |
 | `laolao-memory` | 2 | 迁移 #95 已合 `d94f1ac18` | 无同名 lib | 否:原生不在 live 图里；`laolao-classic-shell.js/.css` 还引用；缺接线 PR |
 | `laolao-message-actions` | 2 | 接线 #393 已合 `8f0510a94`<br>提及 #33 已合 `ddce8a85d`、#53 已合 `1038e84b7` | 无同名 lib | 否:消息操作按钮已原生（#393 `8f0510a94`），但原生不挂 `__pinkieMessageActions`；artifacts / chat-usage / metre-backstage / metre-cite / metre-files / metre-preview / session-tools 7 个注入还读；缺兼容桥 |
 | `laolao-metre-allow` | 2 | 迁移 #199 已合 `c5913b263`<br>提及 #252 已合 `d3928d3e4` | 无同名 lib | 是(批 2):迁移 + 接线已合（`metre-allow-boot.ts` 进 main.ts，挂 `Pinkie.metreAllow`，随合并车 #582 `82c9d7f54`）；无运行时读取方（metre-lock / metre-perm 只是注释提及） |
 | `laolao-metre-backdrop` | 2 | 迁移 #289 已合 `e304b7d04`<br>提及 #387 OPEN | 有目录无引用 | 否:`lib/metre-backdrop` 不在 live 图里，apps/metre-web 只照抄了调色板；`laolao-metre-stagefx.js` 还引用；缺接线 PR |
 | `laolao-metre-backstage` | 1 | 迁移 #191 已合 `434e0b29c`<br>接线 cle-core#543（降级接线） | 有目录无引用 | 否:降级接线，旧注入保留（cle-core#543 只接状态带，不可交互 role=status，旧注入在时原生让位；队列深度 / 引擎可用性 / 外部引擎声部 / 明细 popover / 同步 未迁，由叠 #543 的后续单迁完后再删）；`laolao-metre-board.js` 还引用 |
-| `laolao-metre-board` | 2 | 提及 #379 OPEN、#405 已合 `ba2f9911e` | 无同名 lib | 否:原生 `session-board-controller.ts:26` 还把「全部会话」画进这个注入提供的 `__pinkieMetreBoard` 宿主，apps/metre-web 只照抄图标；缺宿主迁移 |
+| `laolao-metre-board` | 2 | 提及 cle-core#379 已关闭（未合）、cle-core#405 已合 `ba2f9911e`；JS 宿主 cle-core#728 已合 `5eb78f2e3` | `ui/src/boot/730-metre-board.ts` → `lib/metre-board/metre-board-boot.ts` | 否:原生与旧注入互相让位，均兼容 `__pinkieMetreBoard`；碧琪仍加载旧 JS/CSS。样式仍靠 `laolao-metre-board.css` 两条 `!important` 隐藏非 Metre 的入口和覆盖停靠边距。待 sidebar-surface（cle-core#727 已合 `6c66f89ac`）、side-layout（cle-core#500 已合 `9c9bd6462`）、ui-subtraction（cle-core#653 已关闭未合）的旧注入退出后再迁样式并验收；原生接线已合不等于旧样式已退出 |
 | `laolao-metre-board-data` | 1 | 迁移 #196 已合 `1e2b72e0b` | 有目录无引用 | 否:原生不在 live 图里；metre-backdrop / metre-backstage 还读 `__pinkieMetreBoardData`；缺接线 PR |
 | `laolao-metre-brand` | 2 | 提及 #379 OPEN、#387 OPEN | 有目录无引用 | 否:apps/metre-web 只照抄了 LOGO 网格；metre-backdrop / metre-board / splash 还读 `__pinkieMetreBrand`；缺兼容桥或随读取方一起迁 |
 | `laolao-metre-cat` | 2 | 迁移 #198 已合 `f08db0133` | 有目录无引用 | 否:`lib/metre-cat` 只迁了纯函数,仍在 cle-core no-orphan 白名单(main.ts 不可达);待 #537 OPEN |

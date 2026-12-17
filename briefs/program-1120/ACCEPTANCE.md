@@ -12,7 +12,7 @@
 每一批「怎样算过」，仍以各自计划的 `ACCEPTANCE.md` 为准：
 
 - 维护计划：`briefs/maintenance-1120/ACCEPTANCE.md`（通用项 Z1–Z6，以及 M0–M7 各条）
-- 内核接管计划：`briefs/cle-core-1120/ACCEPTANCE.md`（通用项 C1–C6，以及 K0–K7 各条）
+- 内核接管计划：[`briefs/cle-core-1120/ACCEPTANCE.md`](../cle-core-1120/ACCEPTANCE.md) 列出 K0–K8 各批标准（含 [K8 · Metre 换代](../cle-core-1120/ACCEPTANCE.md#k8--外部智能体引擎台与事件流metre-换代)）和 [K2 起的通用项 C1–C7](../cle-core-1120/ACCEPTANCE.md#通用k2-起每一批都要过)；C7 ★ 核对碧琪 main 最新 CI 的「C.le. 内核」任务、`cle-core` 对碧琪最新 main 的反向测试和 `SYNC.md` 待办；两次统一验收范围仍以上表为准。
 
 平时由执行者对照这些条目自查，统一验收时由别的 AI 逐条亲自核对。
 
