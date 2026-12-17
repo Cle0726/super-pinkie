@@ -121,7 +121,7 @@
   };
   remember();
   // 「继续之前的工作」: the mode's most recent conversations, newest first.
-  const recent = new Map(), loadingRecent = new Set();
+  const recent = new Map(), loadingRecent = new Set(), recentFocus = new WeakMap();
   const sessionTitle = item => {
     const values = [item.label, item.derivedTitle, item.title, item.displayName, item.name];
     const found = values.find(value => typeof value === 'string' && value.trim() && !/^agent:/.test(value.trim())
@@ -141,7 +141,7 @@
           .sort((x, y) => y.at - x.at).slice(0, 4);
         recent.set(selected, rows);
         schedule();
-      }).catch(() => { recent.set(selected, []); })
+      }).catch(() => { recent.set(selected, []); const at = document.activeElement, held = recentFocus.get(at); if (held?.list === at && held.mode === selected) recentFocus.delete(at); })
       .finally(() => loadingRecent.delete(selected));
   };
   // 今天的节日（pinkie.metre.today：纯计算、不联网）。按日期记在本机，下次打开不用等网关。
@@ -373,40 +373,40 @@
     if (text.textContent !== line) text.textContent = line;
     let list = Array.from(main.children).find(node => node.classList?.contains('laolao-startup-home__recent'));
     if (!list) {
-      list = document.createElement('section');
-      list.className = 'laolao-startup-home__recent';
-      list.setAttribute('aria-label', '继续之前的工作');
-      main.append(list);
+      list = Object.assign(document.createElement('section'), {className: 'laolao-startup-home__recent'});
+      list.setAttribute('aria-label', '继续之前的工作'); main.append(list);
+      list.onblur = () => { recentFocus.delete(list); list.removeAttribute('tabindex'); };
+      list.onkeydown = event => { if (event.target === list && ['Escape', 'Tab'].includes(event.key)) recentFocus.delete(list); };
     }
-    requestRecent(selected);
-    ensureDraft();
-    const rows = recent.get(selected) || [];
-    const signature = JSON.stringify([selected, busy, rows]);
+    requestRecent(selected); ensureDraft();
+    const rows = recent.get(selected) || [], route = window.location.href, signature = JSON.stringify([selected, busy, rows]);
+    if (recent.has(selected) && !rows.length) recentFocus.delete(list);
     if (list.dataset.signature !== signature) {
       list.dataset.signature = signature;
-      list.replaceChildren();
+      const held = recentFocus.get(document.activeElement);
+      // Park focus on the same recent section, not on a stale (still clickable) row.
+      const owned = held?.list === list && held.mode === selected && held.route === route && !busy && selected !== 'metre';
+      if (owned) { list.tabIndex = -1; list.focus({preventScroll: true}); if (document.activeElement !== list) list.removeAttribute('tabindex'); }
+      const claim = owned && document.activeElement === list ? held : null;
+      if (claim && !recent.has(selected)) recentFocus.set(list, claim); else recentFocus.delete(list);
+      let restore = null; list.replaceChildren();
       if (rows.length) {
-        const heading = document.createElement('h3');
-        heading.textContent = '继续之前的工作';
-        list.append(heading);
+        const node = (tag, props) => Object.assign(document.createElement(tag), props), span = (kind, props) => node('span', {className: 'laolao-startup-home__' + kind, ...props});
+        list.append(node('h3', {textContent: '继续之前的工作'}));
         for (const item of rows) {
-          const entry = document.createElement('button');
-          entry.type = 'button'; entry.className = 'laolao-startup-home__item';
-          entry.disabled = busy; entry.title = item.title;
-          const icon = document.createElement('span');
-          icon.className = 'laolao-startup-home__icon'; icon.innerHTML = chatGlyph;
-          const body = document.createElement('span'); body.className = 'laolao-startup-home__item-body';
-          const name = document.createElement('span'); name.className = 'laolao-startup-home__item-title'; name.textContent = item.title;
-          const meta = document.createElement('span'); meta.className = 'laolao-startup-home__item-meta';
+          const entry = node('button', {type: 'button', className: 'laolao-startup-home__item', disabled: busy, title: item.title});
+          const icon = span('icon', {innerHTML: chatGlyph}), body = span('item-body');
+          const name = span('item-title', {textContent: item.title}), meta = span('item-meta');
           // 模式名单独包一层：Metre 的首页不写碧琪的模式名（laolao-metre-skin.css 把这一层藏掉），只留时间。
           const stamp = when(item.at), modeName = MODE_NAMES[selected];
-          if (modeName) { const tag = document.createElement('span'); tag.className = 'laolao-startup-home__item-mode'; tag.textContent = stamp ? modeName + ' · ' : modeName; meta.append(tag); }
-          if (stamp) meta.append(stamp);
-          body.append(name, meta); entry.append(icon, body);
+          if (modeName) meta.append(span('item-mode', {textContent: stamp ? modeName + ' · ' : modeName}));
+          if (stamp) meta.append(stamp); body.append(name, meta); entry.append(icon, body); list.append(entry);
           entry.addEventListener('click', () => openSession(item.key));
-          list.append(entry);
+          if (selected !== 'metre') entry.onfocus = () => recentFocus.set(entry, {list, mode: selected, route: window.location.href, key: item.key});
+          if (claim?.key === item.key) restore = entry;
         }
       }
+      if (document.activeElement === list) restore?.focus({preventScroll: true});
     }
     if (ready) root.setAttribute('data-laolao-startup-ready', '1');
   };
