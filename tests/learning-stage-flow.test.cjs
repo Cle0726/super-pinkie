@@ -110,6 +110,46 @@ test('a submission finishing after a session switch never overwrites the other s
   assert.equal(h.calls.filter(call => call.method === 'chat.send').length, 0);
 });
 
+test('poll waits for the mode and route to agree in either switch direction', async () => {
+  for (const [mode, key] of [['learning', 'agent:main:dashboard:study-test'], ['chat', 'agent:learning:dashboard:study-test']]) {
+    const h = harness();
+    h.document.documentElement.setAttribute('data-laolao-mode', mode);
+    h.location.href = 'http://localhost/chat?session=' + key;
+    await h.poll();
+    assert.equal(h.calls.length, 0);
+    const sessionKey = 'agent:learning:dashboard:study-test';
+    h.document.documentElement.setAttribute('data-laolao-mode', 'learning');
+    h.location.href = 'http://localhost/chat?session=' + sessionKey;
+    await h.poll();
+    assert.equal(h.calls[0]?.method, 'pinkie.learning.current');
+    assert.equal(h.calls[0]?.params.sessionKey, sessionKey);
+  }
+});
+
+test('preserves legacy poll attempts for unprefixed keys in learning mode and learning keys without a mode', async () => {
+  for (const [mode, sessionKey] of [['learning', 'course-a'], [null, 'agent:learning:dashboard:study-test']]) {
+    const h = harness();
+    if (mode) h.document.documentElement.setAttribute('data-laolao-mode', mode);
+    h.location.href = 'http://localhost/chat?session=' + sessionKey;
+    await h.poll();
+    assert.equal(h.calls[0]?.method, 'pinkie.learning.current');
+    assert.equal(h.calls[0]?.params.sessionKey, sessionKey);
+  }
+});
+
+test('mode change alone discards an in-flight activity and skips its due count', async () => {
+  const h = harness(() => remote([item('one')]));
+  h.document.documentElement.setAttribute('data-laolao-mode', 'learning');
+  const pending = h.poll();
+  h.document.documentElement.setAttribute('data-laolao-mode', 'chat');
+  await pending;
+  assert.equal(h.calls[0]?.method, 'pinkie.learning.current');
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.state.remote, null);
+  assert.equal(h.state.polling, false);
+  assert.equal(h.document.querySelector('.laolao-learning-stage'), null);
+});
+
 test('late polling responses are fenced by the session they were requested for', async () => {
   let resolve;
   const pending = new Promise(done => { resolve = done; });

@@ -125,6 +125,35 @@ test(`composer bang: confirm dialog defaults to 算了, Esc cancels and puts the
   } finally { await browser.close(); }
 });
 
+test(`composer bang: confirmation keeps Tab in the dialog and Escape returns to the draft (${engine})`, {timeout: 60_000}, async () => {
+  const browser = await launch();
+  try {
+    const page = await open(browser);
+    const input = page.locator('textarea');
+    await page.evaluate(() => document.body.append(document.createElement('input')));
+    await input.fill('!pwd');
+    const pending = send(page, '!pwd', 'confirm');
+    const dialog = page.getByRole('alertdialog');
+    const cancel = dialog.getByRole('button', {name: '算了'});
+    const run = dialog.getByRole('button', {name: '跑', exact: true});
+    await dialog.waitFor();
+    const focused = locator => locator.evaluate(el => el === document.activeElement);
+    const focusSteps = [await focused(cancel)];
+    for (const [key, target] of [['Shift+Tab', run], ['Tab', cancel], ['Tab', run], ['Tab', cancel]]) {
+      await page.keyboard.press(key);
+      focusSteps.push(await focused(target));
+    }
+    await page.keyboard.press('Escape');
+    assert.deepEqual((await pending).replies, [{ok: false, body: '没有跑'}]);
+    assert.deepEqual(focusSteps, [true, true, true, true, true], '正向和反向 Tab 都应留在确认框');
+    assert.equal(await draft(page, '!pwd'), '!pwd');
+    assert.ok(await focused(input), '取消后可以直接编辑命令');
+    assert.deepEqual(await runs(page), [{sessionKey: KEY, command: 'pwd'}]);
+    await page.keyboard.press('Tab');
+    assert.ok(await focused(page.locator('input')), '确认框关闭后不再拦截 Tab');
+  } finally { await browser.close(); }
+});
+
 test(`composer bang: 跑 resends with confirmed (${engine})`, {timeout: 60_000}, async () => {
   const browser = await launch();
   try {

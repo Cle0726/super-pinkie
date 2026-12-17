@@ -360,17 +360,17 @@ html:not([data-laolao-plain-composer]) .chat-main {
   html:not([data-laolao-plain-composer]) .agent-chat__input { row-gap: 4px !important; }
   html:not([data-laolao-plain-composer]) .agent-chat__input > .agent-chat__composer-status-stack { grid-row: 4 !important; }
   html:not([data-laolao-plain-composer]) #laolao-project-scope {
-    grid-row: 3 !important;
-    grid-column: 1 / -1 !important;
-    justify-self: start !important;
-    max-width: 100% !important;
-    margin-left: 7px !important;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    grid-row: 3 !important; grid-column: 1 / -1 !important;
+    justify-self: start !important; max-width: 100% !important; margin-left: 7px !important;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   html:not([data-laolao-plain-composer]) .agent-chat__input :is(.laolao-web-gpt-collab, .laolao-desensitize-btn) > span { display: none !important; }
   html:not([data-laolao-plain-composer]) .agent-chat__composer-shell { width: calc(100% - 24px) !important; }
+}
+@container pinkiechat (min-width: 681px) and (max-width: 720px) {
+  html[data-laolao-mode="project"]:not([data-laolao-plain-composer], [data-pinkie-wb="on"], [data-laolao-workspace-split="1"], [data-laolao-workspace-dock="1"], [data-laolao-browser-workspace="1"]) #laolao-project-scope:is([data-bound="true"], [data-error="true"]) {
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere;
+  }
 }
 
 /* 分屏两边都保留单一内容列，消息宽度跟随各自面板，长卡片不能反推网格宽度。 */
