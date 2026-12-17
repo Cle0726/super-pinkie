@@ -395,7 +395,13 @@
       const onKey = event => {
         event.preventDefault();
         event.stopPropagation();
-        if (event.key === "Escape") { finish(); return; }
+        if (event.key === "Escape") {
+          const focus = document.activeElement;
+          finish();
+          // Disabling the trigger can strand keyboard focus on the page.
+          if (focus === document.body || focus === record) record.focus({preventScroll: true});
+          return;
+        }
         if (["Shift", "Alt", "Control", "Meta"].includes(event.key)) return;
         const parts = [];
         if (event.metaKey) parts.push("Cmd");
