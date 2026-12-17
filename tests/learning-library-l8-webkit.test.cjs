@@ -54,3 +54,47 @@ test('bookshelf search box and primary buttons keep a ≥3:1 border in day and n
     assert.deepEqual(errors, []);
   } finally { try { await browser.close(); } finally { try { await harness.close(); } finally { await service.close(); } } }
 });
+
+test('embedded shelf: return from reading, refresh progress and dismiss one layer at a time', async t => {
+  const fs = require('node:fs'), path = require('node:path');
+  const {LearningLibrary, registerLearningLibrary} = await import('../services/mode-architecture/learning-library.mjs');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'learning-return-'));
+  const library = new LearningLibrary({root}), methods = new Map();
+  t.after(() => { library.db.close(); fs.rmSync(root, {recursive: true, force: true}); });
+  const id = '1234567890abcdef12345678';
+  library.commitBook({id, title: '回到书架', type: 'article'}, [{text: '临时正文', label: '第一节'}]);
+  registerLearningLibrary({on() {}, registerGatewayMethod: (key, fn) => methods.set(key, fn)}, {library});
+  const service = await harnessModule.isolatedService();
+  t.after(() => service.close());
+  const harness = await harnessModule.startHarness({legacyUI: true, handler(method, params) {
+    if (!methods.has(method)) return service.handler(method, params);
+    return new Promise((resolve, reject) => methods.get(method)({params, respond: (ok, data, error) =>
+      ok ? resolve(data) : reject(new Error(error.message))}));
+  }});
+  t.after(() => harness.close());
+  const browser = await harnessModule.playwright().webkit.launch({headless: true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport: {width: 820, height: 840}, reducedMotion: 'reduce'});
+  const button = name => page.getByRole('button', {name, exact: true});
+  const shelf = page.locator('.pinkie-library');
+  await page.goto(harness.url);
+  await button('书架').click();
+  await shelf.getByText('回到书架', {exact: true}).click();
+  await page.locator('.pinkie-reader__content').getByText('临时正文').waitFor();
+  const close = button('关闭阅读器');
+  assert.ok(await close.evaluate(node => {
+    const r = node.getBoundingClientRect();
+    return node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  }), 'hidden page tools must not intercept the close button');
+  await close.click();
+  await shelf.getByText(/100%/).waitFor();
+  assert.ok(library.get(id).lastOpenedAt);
+  await button('剪藏网页').click();
+  await page.getByRole('textbox', {name: '要剪藏的网页网址'}).press('Escape');
+  assert.ok(await shelf.isVisible());
+  assert.ok(await button('剪藏网页').evaluate(node => node === document.activeElement));
+  await button('关闭资料库').click();
+  await page.locator('.desk-page[data-view="today"]').waitFor();
+  await button('书架').click();
+  await shelf.getByText(/100%/).waitFor();
+});
