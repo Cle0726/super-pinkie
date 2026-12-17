@@ -78,11 +78,10 @@
     return wrap;
   }
 
-  function sessionsNode(sessions, now) {
+  function sessionsNode(sessions, now, draft) {
     const boxes = (sessionsNode.openMessageBoxes ??= new Map()), live = new Set(sessions.map((s) => s.key)); for (const [key, form] of boxes) if (!live.has(key)) { boxes.delete(key); form.remove(); }   // 打开中的发消息表单挂函数上（单独切源码进 VM 的测试也拿得到），声部这轮没了就清掉
     if (!sessions.length) { prevGeo = prevGeo || new Map(); return empty('暂无声部'); }
-    const from = Math.min(...sessions.map((s) => s.spans[0]?.from || s.startedAt || now));
-    const total = Math.max(60_000, now - from);
+    const from = Math.min(...sessions.map((s) => s.spans[0]?.from || s.startedAt || now)), total = Math.max(60_000, now - from);
     const pct = (t) => Math.max(0, Math.min(100, ((t - from) / total) * 100));
     const score = h('div', 'pk-mb-score'), geo = new Map(), first = !prevGeo;
     const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => `<b>${span(total * f) === '—' ? '0' : span(total * f)}</b>`).join('');
@@ -90,8 +89,7 @@
     for (const s of sessions) {
       const row = h('div', 'pk-mb-score__row' + (!first && !prevGeo.has(s.key) ? ' is-new' : ''));
       row.dataset.state = s.state; geo.set(s.key, true);
-      const role = s.roleName || s.role;
-      const label = [role || s.modeName, s.model].filter(Boolean).join(' · ');
+      const role = s.roleName || s.role, label = [role || s.modeName, s.model].filter(Boolean).join(' · ');
       const custom = role && s.roleSource === 'user' ? '<span class="pk-mb-role-badge">自定义</span>' : '';
       const part = h('div', 'pk-mb-score__part', `<strong title="${esc(s.title)}">${esc(s.title)}</strong>`);
       part.append(h('small', role ? 'pk-mb-role-label' : '', esc(label) + custom));
@@ -106,11 +104,9 @@
         track.append(block);
       });
       const used = s.endedAt && s.startedAt ? s.endedAt - s.startedAt : s.startedAt ? now - s.startedAt : 0;
-      const quiet = s.status === 'running' && s.lastActiveAt ? now - s.lastActiveAt : 0;
-      const silent = quiet > QUIET_MS;
+      const quiet = s.status === 'running' && s.lastActiveAt ? now - s.lastActiveAt : 0, silent = quiet > QUIET_MS;
       const meta = h('div', 'pk-mb-score__meta', `<span class="pk-mb-chip" data-state="${silent ? 'wait' : s.state}">${esc(silent ? '没动静' : s.statusText)}</span><time>${span(used)}</time>`);
-      const line = h('div', 'pk-mb-score__line');
-      const bits = [];
+      const line = h('div', 'pk-mb-score__line'), bits = [];
       if (silent) bits.push(`<b class="pk-mb-fail">${span(quiet)} 没有动静：可能在重试或卡住，可以打开看看或停掉</b>`);
       else if (s.doing) bits.push(`在${esc(s.doing)}`);
       if (s.usage?.input || s.usage?.output) bits.push(`用量 ${tokens(s.usage.input)} 进 / ${tokens(s.usage.output)} 出`);
@@ -121,23 +117,18 @@
       const btn = (text, fn, title) => { const b = h('button', 'pk-mb-act', text); b.type = 'button'; if (title) b.title = title; b.addEventListener('click', fn); acts.append(b); return b; };
       btn('打开', () => window.__laolaoSidebar?.navigateSession?.(s.key));
       if (s.status === 'running') btn('停止', async (ev) => { ev.currentTarget.disabled = true; try { if (!s.external) await rpc('chat.abort', {sessionKey: s.key, preserveSideRuns: false}, 12_000); else if (s.threadId) await rpc('pinkie.engines.stop', {threadId: s.threadId}, 30_000); } catch {} refreshSoon(); });   // 外部引擎声部不吃 chat.abort，走引擎的停止接口
-      btn('发消息', () => messageBox(row, s));
-      line.append(acts);
-      row.append(part, track, meta, line); const openBox = boxes.get(s.key); if (openBox) row.append(openBox);   // 搬回原节点，草稿不丢
-      score.append(row);
+      btn('发消息', () => messageBox(row, s)).dataset.mbMessage = '';
+      line.append(acts); row.append(part, track, meta, line); score.append(row);
+      const box = boxes.get(s.key);
+      if (box && box === draft?.form && row.moveBefore) draft.row = row; else if (box) row.append(box);
     }
-    const now$ = h('div', 'pk-mb-score__now'), nowPct = pct(now);
-    now$.setAttribute('aria-hidden', 'true');
+    const now$ = h('div', 'pk-mb-score__now'), nowPct = pct(now); now$.setAttribute('aria-hidden', 'true');
     now$.innerHTML = `<i style="left:${nowPct}%"></i>`;
     if (prevNow != null && Math.abs(prevNow - nowPct) > 0.05) { now$.classList.add('is-moving'); now$.style.setProperty('--mb-dx', (prevNow - nowPct).toFixed(2) + '%'); }
-    prevGeo = geo; prevNow = nowPct;
-    score.append(now$);
-    const wrap = h('div', 'pk-mb-scroll-x');
-    wrap.append(score);
+    prevGeo = geo; prevNow = nowPct; score.append(now$);
+    const wrap = h('div', 'pk-mb-scroll-x'), out = h('div', ''); wrap.append(score);
     const legend = h('div', 'pk-mb-legend', `${[['done', '奏完'], ['run', '在奏'], ['fail', '出错'], ['wait', '候场 / 收住']].map(([s, t]) => `<span><i data-state="${s}"></i>${t}</span>`).join('')}<span class="pk-mb-legend__now"><i></i>现在</span>`);
-    const out = h('div', '');
-    out.append(wrap, legend);
-    return out;
+    out.append(wrap, legend); return out;
   }
 
   function closeMessageBox(key, form) { const boxes = sessionsNode.openMessageBoxes; if (boxes?.get(key) === form) boxes.delete(key); form.remove(); }   // 发完 / Esc / 声部消失都走这里，免得下次刷新把旧表单搬到新行
@@ -154,9 +145,13 @@
         closeMessageBox(s.key, form); refreshSoon();
       } catch { form.querySelector('button').disabled = false; input.setCustomValidity('没发出去，再试一次'); input.reportValidity(); }
     });
-    input.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); closeMessageBox(s.key, form); } });
-    row.append(form);
-    input.focus();
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Escape' || ev.isComposing) return;
+      const opener = form.parentElement?.querySelector('[data-mb-message]');
+      ev.stopPropagation(); closeMessageBox(s.key, form);
+      if (document.activeElement === document.body && board()?.isOpen) opener?.focus({preventScroll: true});
+    });
+    row.append(form); input.focus();
   }
 
   function pendingNode(pending) {
@@ -437,7 +432,12 @@
   function paint(b, view, now) {
     overview(view.overview, now);
     b.fill('plan', planNode(view.plan));
-    b.fill('sessions', sessionsNode(view.sessions || [], now));
+    // 聚焦的草稿先停在卡片里，待新行接入后再原子移回；旧浏览器只补回原节点的焦点。
+    const active = document.activeElement, draft = {form: active?.closest?.('#pk-metre-board-sessions .pk-mb-msg')};
+    const sessions = sessionsNode(view.sessions || [], now, draft);
+    if (draft.row) draft.form.closest('#pk-metre-board-sessions').moveBefore(draft.form, null);
+    b.fill('sessions', sessions); draft.row?.moveBefore(draft.form, null);
+    if (draft.form && active.isConnected && document.activeElement === document.body && b.isOpen) active.focus({preventScroll: true});
     b.fill('pending', pendingNode(view.pending || []));
     b.fill('timeline', timelineNode(view.timeline || []));
     b.fill('changes', changesNode(view.changes || []));
