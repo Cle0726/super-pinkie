@@ -127,6 +127,7 @@
       const foot = el('div', 'n-toc-foot'); aside.append(foot); const moved = entry('已搬进生词本', toc.moved, {view: 'moved'}, 'book-a'); const pen = el('img', 'pk-sticker n-toc-sticker'); pen.src = desk.sticker?.('notes-highlighter') || ''; pen.alt = ''; pen.setAttribute('aria-hidden', 'true');
       foot.append(moved, pen, el('p', 'pk-note', '笔记记「道理」：规则、方法、易错。单词和短语请记进生词本。'));
     }
+    let loadedRevision = 0, manuscriptRoute;
     async function load() {
       const token = ++revision; closeMenu(); clearTimeout(pollTimer); content.setAttribute('aria-busy', 'true');
       try {
@@ -139,8 +140,8 @@
         if (route.view === 'inbox') jobs.push(rpc('vocab.fromNotes.preview').catch(() => null));
         const results = await Promise.all(jobs);
         if (!alive || token !== revision) return;
-        [toc, data] = results;
-        if (route.subject && mode === 'manuscript') section = results[2];
+        [toc, data] = results; loadedRevision = token;
+        if (route.subject && mode === 'manuscript') { section = results[2]; manuscriptRoute = route; }
         if (route.view === 'inbox') moves = results[2];
         if (route.view === 'mistakes') wrongAttempts = results[2]?.attempts || [];
         renderToc(); render();
@@ -175,7 +176,6 @@
       subtitle.textContent = route.view === 'resting' ? `${count} 条 · 点过「记得」或已经掌握的先放在这里，到期后再出现` : route.view === 'moved' ? `${count} 条 · 原笔记归档在这里，词在生词本里背` : `${count} 条 · 按最近更新`;
       renderCards(); if (route.view === 'mistakes') renderWrongAttempts();
     }
-
     // ---- 卡片 ----
     function renderCards() {
       const cards = el('div', 'n-cards');
@@ -403,7 +403,6 @@
       const result = await rpc('notes.organize.apply', {requestId: preview.id, operationIds: []}); preview = null; await load();
       undoable('整理稿已保存', () => rpc('notes.organize.undo', {backupId: result.backupId}));
     }
-
     // ---- 出题、导出 ----
     // 题出在聊天舞台上：先回到对话，再走学习舞台已有的笔记出题链路（单条/批量），不另起协议。
     async function quiz(notes) {
@@ -413,10 +412,11 @@
     }
     function exportMarkdown() {
       const md = section?.section?.markdown;
-      if (!route.subject || !md) return toast('请先打开一节整理稿');
+      if (loadedRevision !== revision || !route.subject || manuscriptRoute?.exam !== route.exam || manuscriptRoute?.subject !== route.subject || !md) return toast('请先打开一节整理稿');
       download(md, `${route.subject}-整理稿.md`);
     }
     function exportAnki() {
+      if (!data || loadedRevision !== revision) return toast('请先载入当前笔记再导出');
       const notes = (data.notes || []).filter(n => !['moved', 'merged'].includes(n.status));
       download('﻿' + [['Front', 'Back', 'Example', 'Tags'], ...notes.map(n => [n.cue || n.title || n.term || n.content, n.meaning || n.content, n.example, (n.tags || []).join(' ')])].map(row => row.map(c => '"' + String(c || '').replace(/"/g, '""') + '"').join(',')).join('\r\n'), '笔记-Anki.csv', 'text/csv');
     }
