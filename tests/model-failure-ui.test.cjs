@@ -42,6 +42,10 @@ test('the failure card explains the reason and offers a usable model, except whe
   const say = vm.runInNewContext(`(${/const FAILURE_SAY = (\{[\s\S]*?\n  \});/.exec(source)[1]})`);
   assert.match(say.account('Gemini 3.8 Flash'), /「Gemini 3\.8 Flash」现在用不了：.*没有可用的账号.*不会好/);
   assert.match(say.busy('Grok 4.5'), /过一会儿/);
+  // 未知错误包含服务已收到请求但拒答，以及回到一半中断，不冒充网络错误。
+  assert.match(say.other('Grok 4.5'), /「Grok 4\.5」这次没能完成回复/);
+  assert.doesNotMatch(say.other('Grok 4.5'), /没连上|网络|代理/);
+  assert.match(say.network('Grok 4.5'), /网络断了一下/);
   assert.match(source, /pinkie\.model\.failure/);
   assert.match(source, /`换成 \$\{next\} 再发一次`/);
   assert.match(source, /failure\.kind !== 'busy'/);

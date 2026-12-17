@@ -14,6 +14,26 @@ test('upstream "no auth available" is an account problem, a 429 is busy', () => 
   assert.equal(classifyModelFailure(''), 'other');
 });
 
+test('only the exact connection-refusal SDK message and its terminal suffix count as network errors', () => {
+  assert.equal(classifyModelFailure('Connection error.'), 'network');
+
+  const health = new ModelHealth();
+  const key = 'agent:main:refused';
+  health.turnEnded(key, {model: 'loopback/fake', reason: 'Connection error. error'});
+  assert.equal(health.failure(key).failure.kind, 'network');
+
+  for (const reason of [
+    '400 Cannot process the current message. Error ref Z1-400. error',
+    '400 Invalid request: Connection error.',
+    'Unexpected token in SSE response: Connection error. error',
+    'Connection error. aborted',
+  ]) {
+    assert.equal(classifyModelFailure(reason), 'other', reason);
+  }
+  assert.equal(classifyModelFailure('429 Too Many Requests: Connection error.'), 'busy');
+  assert.equal(classifyModelFailure('401 invalid api key: Connection error.'), 'key');
+});
+
 test('a failed turn keeps its model and reason; a later success clears it', () => {
   let now = 1000;
   const health = new ModelHealth({now: () => now});

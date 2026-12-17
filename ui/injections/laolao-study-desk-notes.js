@@ -13,7 +13,6 @@
 
 
   function mount(root, ctx) {
-    let keyHandler = null;
     const local = ctx.local ? ctx.local() : desk.local(), controller = new AbortController(), reduced = () => Boolean(ctx.motion?.reduced);
     let alive = true, revision = 0, data = null, toc = null, menu = null, searchTimer = 0, toastTimer = 0, pollTimer = 0;
     let section = null, preview = null, moves = null, wrongAttempts = [], autoSuggested = false, editing = '';
@@ -40,14 +39,14 @@
     const organize = btn('整理', () => organizeSection(), 'n-btn', 'sparkles');
     const add = btn('记一条', () => edit(null), 'n-btn n-ink', 'plus');
     const more = btn('', n => openMenu(n, [['导出 Markdown', () => exportMarkdown()], ['导出 Anki CSV', () => exportAnki()], ['整理模型', () => modelDialog()], ['看已合并', () => navigate({view: 'merged'})]]), 'n-btn n-icon', 'ellipsis'); more.setAttribute('aria-label', '笔记本更多');
-    const directory = btn('目录', () => { root.classList.toggle('n-directory-open'); directory.setAttribute('aria-expanded', String(root.classList.contains('n-directory-open'))); }, 'n-btn n-directory-toggle', 'list'); directory.setAttribute('aria-expanded', 'false');
+    const directory = btn('目录', () => setDirectory(!root.classList.contains('n-directory-open')), 'n-btn n-directory-toggle', 'list'); directory.setAttribute('aria-expanded', 'false');
+    function setDirectory(open) { root.classList.toggle('n-directory-open', open); directory.setAttribute('aria-expanded', String(open)); }
     const drillHead = btn('背一组新的', () => window.__pinkieDrill?.start({source: 'notes', scope: toc?.today?.count ? {kind: 'due'} : {kind: 'more'}, size: 10}), 'n-btn n-primary');
     drillHead.setAttribute('aria-label', '背一背');
     tools.append(directory, segment, searchBox, organize, add, drillHead, more); head.append(heading, tools);
     const content = el('div', 'n-scroll'); content.setAttribute('aria-live', 'polite');
     const toastHost = el('div', 'n-toast'); toastHost.setAttribute('role', 'status'); toastHost.hidden = true;
     main.append(head, content); root.append(aside, main, toastHost);
-
     function toast(text, action) {
       if (!alive) return;
       clearTimeout(toastTimer); toastHost.replaceChildren(el('span', '', text)); toastHost.hidden = false;
@@ -91,7 +90,7 @@
       d.addEventListener('close', () => { d.remove(); if (previous?.isConnected) previous.focus(); }, {once: true}); d.showModal(); return d;
     }
     function navigate(next) {
-      root.classList.remove('n-directory-open'); directory.setAttribute('aria-expanded', 'false');
+      setDirectory(false);
       route = next; mode = next.mode || (next.subject ? 'manuscript' : 'cards'); local.notesRoute = {...route, mode};
       query = ''; search.value = ''; preview = null; editing = ''; checked.clear(); load();
     }
@@ -425,9 +424,10 @@
       if (typeof window.__pinkieStudyDesk?.openBuiltinModel === 'function') window.__pinkieStudyDesk.openBuiltinModel();
       else toast('模型设置还在准备，请稍后再试');
     }
-    keyHandler = event => {
+    let keyHandler = event => {
       if (event.target.closest?.('input,textarea,select,[contenteditable=true]')) return;
       if (menu && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMenu(true); return; }
+      if (event.key === 'Escape' && root.classList.contains('n-directory-open') && directory.offsetWidth) { event.preventDefault(); event.stopPropagation(); setDirectory(false); directory.focus(); return; }
       if (menu && ['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); const items = [...menu.node.children], i = items.indexOf(document.activeElement); items[(i + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); return; }
       if (event.target.closest?.('.n-toc') && ['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); const entries = [...aside.querySelectorAll('.n-toc-entry')], i = entries.indexOf(document.activeElement), n = entries[(i + (event.key === 'ArrowDown' ? 1 : -1) + entries.length) % entries.length]; n.click(); n.focus(); }
     };

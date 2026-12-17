@@ -237,7 +237,7 @@ export async function startIsolatedLiveGateway({ distDir, port = 0 } = {}) {
   const dispatchMethod = (method, params) => {
     switch (method) {
       case 'connect':
-        return { ok: true, payload: { protocol: 3, server: { version: 't1-live-harness' } } };
+        return { ok: true, payload: { type: 'hello-ok', protocol: 4, server: { version: 't1-live-harness' } } };
       case 'sessions.list':
         return {
           ok: true,

@@ -385,7 +385,7 @@
     timeout: (m) => `「${m}」太久没回话，这一轮先停下了。`,
     network: () => '网络断了一下，碧琪没够着模型。看看网络或代理，再发一次。',
     down: (m) => `「${m}」那边出了故障，这次没回出来。`,
-    other: (m) => `这次没连上「${m}」，没能回出来。`,
+    other: (m) => `「${m}」这次没能完成回复。`,
   };
   async function modelNames(key) {
     const catalog = window.__laolaoModelPickerCatalog;
