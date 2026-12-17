@@ -162,7 +162,7 @@ export class SideBySide {
     if (this.isComparing(key)) throw userError(COMPARING);
     const entry = await this.branches.entryFor(key, {write: true});
     if (await this.parentRunning(key)) throw new Error(BUSY);
-    if (!this.toolsAllowSupported()) throw Object.assign(userError(TOOLS_UNAVAILABLE), {supported: false});
+    if (!this.toolsAllowSupported()) throw userError(TOOLS_UNAVAILABLE);
     const prepared = await this.prepare(entry, request);
     const agentId = agentOf(key), id = randomUUID();
     const record = {id, parentKey: key, agentId, entryId: prepared.entryId, base: prepared.base, createdAt: this.now(),
@@ -367,7 +367,7 @@ export class SideBySide {
 
   async status({key} = {}) {
     const record = this.record(key);
-    if (!record) return {ok: true, active: false, phase: 'none', supported: this.toolsAllowSupported()};
+    if (!record) return {ok: true, active: false, phase: 'none'};
     if (phaseOf(record, this.now()) === 'lost') {
       await this.cleanup(record);
       this.forget(key, record.id);
@@ -460,8 +460,7 @@ function branchCopy(session, leafId, parentFile) {
 }
 
 const EXPECTED = new RegExp(`^(?:${BUSY}|找不到|分身会话不能改|渠道会话|已归档的会话不能改|暂时不能改这条消息|这条会话还没有可改的消息)`, 'u');
-const failure = error => ({ok: false, ...(error?.expected && error.supported === false ? {supported: false} : {}),
-  error: error?.expected || EXPECTED.test(String(error?.message || '')) ? error.message : '没办成，请稍后再试'});
+const failure = error => ({ok: false, error: error?.expected || EXPECTED.test(String(error?.message || '')) ? error.message : '没办成，请稍后再试'});
 
 export function registerSessionSideBySide(api, {titles, root, branches, isBusy, toolsAllowSupported} = {}) {
   const sides = new SideBySide(api, {access: titles.access, root, branches, isBusy, toolsAllowSupported});
