@@ -1,12 +1,5 @@
-/* 并排答（A5）：同一道题让两个模型各答一份，答完选一边留下。
- *
- * 入口两个：输入框旁的「并排答」开关（只管下一发，发出去自动关），和回复动作条上的「并排再答」
- * （laolao-message-actions.js 调 window.Pinkie.sideBySide.start）。比较轮本身在网关
- * （services/mode-architecture/session-side-by-side.mjs 的 pinkie.chat.sideBySide*）：两个临时会话并行答，
- * 这里只画两栏、转发停 / 选 / 都不要；选完让动作条重读历史，出「上一版 / 下一版」。
- *
- * 发送拦截挂在 window 的捕获阶段：比 document 捕获更早，开关打开时这里先拿到这次发送，
- * 不和思考强度（laolao-deep-think.js）抢顺序；开关关着、也不在比较中时一律放行。 */
+/* 并排答（A5）：输入框只管下一发，回复条可重新比较。网关 session-side-by-side.mjs 管两个临时会话。
+ * window 捕获先于深度思考的 document 捕获；关闭且无比较时，普通发送照旧。 */
 (() => {
   'use strict';
   const ns = (window.Pinkie = window.Pinkie || {});
@@ -20,6 +13,12 @@
   const SIDES = ['left', 'right'];
   const LIVE = new Set(['starting', 'running', 'choosing']);
   let statusUnsupported = false;
+  const unavailable = '当前内核暂不支持并排对比回答';
+  function disable() {
+    statusUnsupported = true;
+    for (const s of sessions.values()) { s.armed = false; s.picking = null; }
+    changed();
+  }
   const OTHER_SEND = ['chat-send-btn--stop', 'chat-send-btn--voice', 'chat-send-btn--laolao-dictation', 'chat-send-btn--queue'];
   const metre = () => root.getAttribute('data-laolao-mode') === 'metre';
   const words = () => metre()
@@ -43,7 +42,7 @@
     const rpc = window.__laolaoSidebar?.gwRequest;
     if (typeof rpc !== 'function') throw new Error('网关未连接');
     const result = await rpc(method, params, timeout);
-    // 网关出错时仍是 respond(true, {ok:false, error})：看 payload 的 ok，把它的文案原样给人看。
+    if (result?.supported === false && method.startsWith('pinkie.chat.sideBySide')) disable();
     if (result && result.ok === false) throw new Error(result.error || '没有成功，稍后再试');
     return result;
   }
@@ -64,19 +63,14 @@
     return Array.isArray(content) ? content.map(part => (typeof part?.text === 'string' ? part.text : '')).join('') : '';
   };
   const pairOk = pick => Boolean(pick?.[0] && pick?.[1] && pick[0] !== pick[1]);
-
   const sessions = new Map();
   const state = key => {
-    if (!sessions.has(key)) {
-      sessions.set(key, {armed: false, armedAt: 0, pick: ['', ''], view: null, texts: {left: '', right: ''}, fetched: {},
-        checked: false, polledAt: 0, busy: false, epoch: 0, picking: null, anchor: null, question: ''});
-    }
+    if (!sessions.has(key)) sessions.set(key, {armed: false, armedAt: 0, pick: ['', ''], view: null, texts: {left: '', right: ''}, fetched: {},
+      checked: false, polledAt: 0, busy: false, epoch: 0, picking: null, anchor: null, question: ''});
     return sessions.get(key);
   };
   const active = key => LIVE.has(sessions.get(key)?.view?.phase);
   const changed = () => { schedule(); window.__pinkieMessageActions?.paint?.(); };
-
-  // 每个模式记住最近用过的一对。
   const pairKey = () => 'pinkie.sideBySide.pair.' + (root.getAttribute('data-laolao-mode') || 'default');
   const remembered = () => {
     try {
@@ -85,7 +79,6 @@
     } catch { return null; }
   };
   const remember = pair => { try { localStorage.setItem(pairKey(), JSON.stringify(pair)); } catch { /* 存不了就下次重选 */ } };
-
   // 模型目录和模型选择器同一份（不可用的模型 load 时已经滤掉）。
   const catalogs = new Map(), names = new Map();
   function options(key) {
@@ -135,13 +128,13 @@
     }, error => toast(error.message));
     return box;
   }
-  // ── 输入框：开关、两个模型位子、发送键 ──
   async function arm(key, on = !state(key).armed, {focusComposer = true} = {}) {
     const s = state(key);
-    if (!on) { s.armed = false; schedule(); return false; }
+    if (!on || statusUnsupported) { s.armed = false; schedule(); return false; }
     if (active(key)) { toast(WAIT); return false; }
     const last = remembered() || ['', ''];
     const left = (await currentModel(key)) || last[0];
+    if (statusUnsupported) return false;
     s.pick = [left, last.find(model => model && model !== left) || ''];
     s.armed = true; s.armedAt = Date.now();
     schedule();
@@ -151,7 +144,7 @@
   function paintToggle(toggle, key, pane) {
     const s = key ? state(key) : null;
     const on = Boolean(s?.armed);
-    const why = !key ? '先打开一个会话' : active(key) ? WAIT : running(pane) && !on ? BUSY : '';
+    const why = statusUnsupported ? unavailable : !key ? '先打开一个会话' : active(key) ? WAIT : running(pane) && !on ? BUSY : '';
     const tip = why || (on ? '下一句会让两个模型同时答（再点一下取消）' : words().hint);
     toggle.disabled = Boolean(why);
     if (toggle.dataset.pinkieTooltip !== tip) { toggle.dataset.pinkieTooltip = tip; toggle.title = tip; }
@@ -211,39 +204,48 @@
     if (input && input.value) { input.value = ''; input.dispatchEvent(new Event('input', {bubbles: true, composed: true})); }
     pane?.requestUpdate?.();
   }
-  function intercept(event) {
+  async function intercept(event) {
     const pane = (event.composedPath?.() || []).find(node => node?.matches?.('openclaw-chat-pane')) || event.target?.closest?.('openclaw-chat-pane');
     if (!pane) return;
     const key = currentKey(pane), s = sessions.get(key);
     const comparing = active(key);
     if (!comparing && !s?.armed) return;
-    let input;
+    let input, send, submission;
     if (event.type === 'click') {
-      const send = event.target?.closest?.('.chat-send-btn');
+      send = event.target?.closest?.('.chat-send-btn');
       if (!send || OTHER_SEND.some(name => send.classList.contains(name))) return;
       input = send.closest('.agent-chat__input')?.querySelector('.agent-chat__composer-combobox textarea');
     } else {
-      if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+      if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return;
       input = event.target?.closest?.('.agent-chat__composer-combobox textarea');
       if (!input) return;
     }
-    const text = String(input?.value ?? pane.state?.chatMessage ?? '').trim();
+    const draft = pane.state?.chatMessage, raw = input?.value, text = String(raw ?? draft ?? '').trim();
     if (!text) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (send) window.__laolaoStartupHome?.delegateNativeSend?.(send, () => ({status: 'side-by-side', submission}));
     if (comparing) { toast(WAIT); return; }
     if (running(pane)) { toast(BUSY); return; }
     if (pane.state?.chatAttachments?.length) { toast(NO_ATTACH); return; }
     if (!pairOk(s.pick)) { toast(PICK_TWO); return; }
     s.armed = false;
-    clearDraft(pane, input);
-    void start({pane, key, text, models: [...s.pick]});
+    // 连改后改回原文、切走后切回也算新草稿；回执只认这一份。
+    const watch = new AbortController(), invalidate = () => watch.abort();
+    input?.addEventListener('input', invalidate, {signal: watch.signal});
+    window.addEventListener('pinkie:session-selected', invalidate, {signal: watch.signal});
+    try {
+      submission = start({pane, key, text, models: [...s.pick]});
+      if (!(await submission) || watch.signal.aborted || activePane() !== pane || currentKey(pane) !== key ||
+          pane.state?.sessionKey !== key || pane.state.chatMessage !== draft || pane.state.chatAttachments?.length ||
+          !input?.isConnected || !pane.contains(input) || input.value !== raw) return;
+      clearDraft(pane, input);
+    } finally { watch.abort(); }
   }
   window.addEventListener('click', intercept, true);
   window.addEventListener('keydown', intercept, true);
-  // ── 比较轮 ──
   async function start({pane = activePane(), key = currentKey(pane), entryId, text, anchor, models} = {}) {
-    if (!key) { toast('先打开一个会话'); return null; }
+    if (!key || statusUnsupported) { toast(statusUnsupported ? unavailable : '先打开一个会话'); return null; }
     const s = state(key);
     if (active(key)) { toast(WAIT); return null; }
     if (running(pane)) { toast(BUSY); return null; }
@@ -251,6 +253,7 @@
     if (!pair) {
       // 动作条入口：左边是这个会话现在的模型，右边是上次并排用过的另一个；缺一个就让人挑。
       const left = await currentModel(key);
+      if (statusUnsupported) return null;
       const right = (remembered() || []).find(model => model && model !== left) || '';
       if (!left || !right) { s.picking = {entryId, text, pick: [left, right]}; s.anchor = anchor || null; schedule(); return null; }
       pair = [left, right];
@@ -262,22 +265,23 @@
     changed();
     try {
       const view = await request('pinkie.chat.sideBySide', entryId ? {key, models: pair, entryId} : {key, models: pair, text}, 30000);
+      if (view?.ok !== true || view.active !== true || !view.id || !['running', 'choosing'].includes(view.phase)) throw new Error('没有收到并排答受理确认');
       if (s.view?.phase === 'starting') s.view = view;
       remember(pair);
       return view;
     } catch (error) {
       s.view = null;
-      if (/unknown method/i.test(String(error?.message || error || ''))) { statusUnsupported = true; toast('当前内核暂不支持并排对比回答'); } else toast(error.message);
+      if (/unknown method/i.test(String(error?.message || error || ''))) { disable(); toast(unavailable); } else toast(error.message);
       return null;
     } finally { changed(); }
   }
   async function refresh(key) {
-    if (statusUnsupported) return;
+    if (statusUnsupported && !active(key)) return;
     const s = state(key), epoch = s.epoch;
     s.polledAt = Date.now(); s.checked = true;
     let view;
     try { view = await request('pinkie.chat.sideBySide.status', {key}, 15000); } catch (error) {
-      if (/unknown method/i.test(String(error?.message || error || '')) && !statusUnsupported) { statusUnsupported = true; changed(); }
+      if (/unknown method/i.test(String(error?.message || error || '')) && !statusUnsupported) disable();
       return;
     }
     if (epoch !== s.epoch || s.view?.phase === 'starting') return;
@@ -317,7 +321,6 @@
     await window.__pinkieMessageActions?.reloadHistory?.(activePane(), key, result?.leaf);
   });
   const drop = key => act(key, 'pinkie.chat.sideBySide.discard', {}, (result, s) => { s.view = null; });
-
   window.addEventListener('pinkie:gateway-event', event => {
     const payload = event.detail?.payload;
     if (event.detail?.event !== 'chat' || !SIDE_KEY.test(payload?.sessionKey || '')) return;
@@ -329,8 +332,6 @@
       if (payload.state === 'delta') schedule(); else void refresh(key);
     }
   });
-
-  // ── 两栏 ──
   function panelFor(key, s) {
     const w = words(), view = s.view;
     const box = el('section', 'pinkie-sbs' + (metre() ? ' pinkie-sbs--metre' : ''));
@@ -342,6 +343,7 @@
       let go = null;
       const row = picker(key, s.picking.pick, () => { go.disabled = !pairOk(s.picking?.pick); }, 'pinkie-sbs__pick');
       go = button('开始', 'pinkie-sbs__btn pinkie-sbs__go', () => {
+        if (!s.picking) return;
         const {pick, ...rest} = s.picking;
         s.picking = null;
         void start({...rest, key, anchor: s.anchor, models: [...pick]});
@@ -430,7 +432,6 @@
       if (node.textContent !== text) node.textContent = text;
     }
   }
-
   let frame = 0;
   function schedule() { if (!frame) frame = requestAnimationFrame(paint); }
   function paint() {
@@ -459,7 +460,6 @@
   window.addEventListener('pinkie:session-selected', schedule);
   window.Pinkie?.domWatch?.poll(tick, 1000);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tick, {once: true}); else tick();
-
   ns.sideBySide = Object.freeze({
     start, arm, active, refresh, supported: () => !statusUnsupported,
     armed: key => Boolean(sessions.get(key)?.armed),
