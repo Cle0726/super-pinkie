@@ -13,9 +13,12 @@
   const SIDES = ['left', 'right'];
   const LIVE = new Set(['starting', 'running', 'choosing']);
   let statusUnsupported = false;
+  let startUnsupported = false;
   const unavailable = '当前内核暂不支持并排对比回答';
-  function disable() {
-    statusUnsupported = true;
+  function disable(missingMethod = false) {
+    statusUnsupported ||= missingMethod;
+    if (startUnsupported) return;
+    startUnsupported = true;
     for (const s of sessions.values()) { s.armed = false; s.picking = null; }
     changed();
   }
@@ -79,8 +82,7 @@
     } catch { return null; }
   };
   const remember = pair => { try { localStorage.setItem(pairKey(), JSON.stringify(pair)); } catch { /* 存不了就下次重选 */ } };
-  // 模型目录和模型选择器同一份（不可用的模型 load 时已经滤掉）。
-  const catalogs = new Map(), names = new Map();
+  const catalogs = new Map(), names = new Map(); // 与模型选择器共用已过滤的目录。
   function options(key) {
     const agent = agentOf(key);
     if (!catalogs.has(agent)) {
@@ -130,11 +132,11 @@
   }
   async function arm(key, on = !state(key).armed, {focusComposer = true} = {}) {
     const s = state(key);
-    if (!on || statusUnsupported) { s.armed = false; schedule(); return false; }
+    if (!on || startUnsupported) { s.armed = false; schedule(); return false; }
     if (active(key)) { toast(WAIT); return false; }
     const last = remembered() || ['', ''];
     const left = (await currentModel(key)) || last[0];
-    if (statusUnsupported) return false;
+    if (startUnsupported) return false;
     s.pick = [left, last.find(model => model && model !== left) || ''];
     s.armed = true; s.armedAt = Date.now();
     schedule();
@@ -144,7 +146,7 @@
   function paintToggle(toggle, key, pane) {
     const s = key ? state(key) : null;
     const on = Boolean(s?.armed);
-    const why = statusUnsupported ? unavailable : !key ? '先打开一个会话' : active(key) ? WAIT : running(pane) && !on ? BUSY : '';
+    const why = startUnsupported ? unavailable : !key ? '先打开一个会话' : active(key) ? WAIT : running(pane) && !on ? BUSY : '';
     const tip = why || (on ? '下一句会让两个模型同时答（再点一下取消）' : words().hint);
     toggle.disabled = Boolean(why);
     if (toggle.dataset.pinkieTooltip !== tip) { toggle.dataset.pinkieTooltip = tip; toggle.title = tip; }
@@ -245,15 +247,14 @@
   window.addEventListener('click', intercept, true);
   window.addEventListener('keydown', intercept, true);
   async function start({pane = activePane(), key = currentKey(pane), entryId, text, anchor, models} = {}) {
-    if (!key || statusUnsupported) { toast(statusUnsupported ? unavailable : '先打开一个会话'); return null; }
+    if (!key || startUnsupported) { toast(startUnsupported ? unavailable : '先打开一个会话'); return null; }
     const s = state(key);
     if (active(key)) { toast(WAIT); return null; }
     if (running(pane)) { toast(BUSY); return null; }
     let pair = models;
     if (!pair) {
-      // 动作条入口：左边是这个会话现在的模型，右边是上次并排用过的另一个；缺一个就让人挑。
-      const left = await currentModel(key);
-      if (statusUnsupported) return null;
+      const left = await currentModel(key); // 动作条沿用当前会话模型和上次另一模型，缺项手选。
+      if (startUnsupported) return null;
       const right = (remembered() || []).find(model => model && model !== left) || '';
       if (!left || !right) { s.picking = {entryId, text, pick: [left, right]}; s.anchor = anchor || null; schedule(); return null; }
       pair = [left, right];
@@ -271,17 +272,17 @@
       return view;
     } catch (error) {
       s.view = null;
-      if (/unknown method/i.test(String(error?.message || error || ''))) { disable(); toast(unavailable); } else toast(error.message);
+      if (/unknown method/i.test(String(error?.message || error || ''))) { disable(true); toast(unavailable); } else toast(error.message);
       return null;
     } finally { changed(); }
   }
   async function refresh(key) {
-    if (statusUnsupported && !active(key)) return;
+    if (statusUnsupported) return;
     const s = state(key), epoch = s.epoch;
     s.polledAt = Date.now(); s.checked = true;
     let view;
     try { view = await request('pinkie.chat.sideBySide.status', {key}, 15000); } catch (error) {
-      if (/unknown method/i.test(String(error?.message || error || '')) && !statusUnsupported) disable();
+      if (/unknown method/i.test(String(error?.message || error || ''))) disable(true);
       return;
     }
     if (epoch !== s.epoch || s.view?.phase === 'starting') return;
@@ -422,8 +423,7 @@
       if (panel) panel.replaceWith(next); else thread.append(next);
       panel = next;
     }
-    // 动作条发起的挂在那道题的回复下面；输入框发起的挂在最后。
-    let anchor = s.anchor?.isConnected ? s.anchor : null;
+    let anchor = s.anchor?.isConnected ? s.anchor : null; // 动作条挂在原回复下；输入框挂在最后。
     while (anchor && anchor.parentElement !== thread) anchor = anchor.parentElement;
     if (anchor) { if (anchor.nextElementSibling !== panel) anchor.after(panel); }
     else if (thread.lastElementChild !== panel) thread.append(panel);
@@ -461,7 +461,7 @@
   window.Pinkie?.domWatch?.poll(tick, 1000);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', tick, {once: true}); else tick();
   ns.sideBySide = Object.freeze({
-    start, arm, active, refresh, supported: () => !statusUnsupported,
+    start, arm, active, refresh, supported: () => !startUnsupported,
     armed: key => Boolean(sessions.get(key)?.armed),
     view: key => sessions.get(key)?.view || null,
     paint: schedule,
