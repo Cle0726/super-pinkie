@@ -1,8 +1,8 @@
 /* 来啦～老弟 · 常用设置。独立于原生页面的 Lit 节点。 */
-body[data-pinkie-user-settings="1"] .qs-container,
-body[data-pinkie-user-settings="1"] .config-view-toggle-row {
-  display: none !important;
-}
+body[data-pinkie-user-settings="1"] :is(.qs-container, .config-view-toggle-row) { display: none !important; }
+
+/* 窄屏也保留常用设置的定位锚点和切换键，否则 updatePosition 会读到零宽。 */
+body[data-pinkie-user-settings="1"] .content-header:has(.config-view-toggle) { display: flex; }
 
 body[data-pinkie-user-settings="1"] .content-header .page-sub { display: none !important; }
 html:not([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"], [data-color-scheme="dark"]) main.content:has(.config-view-toggle) .content-header .page-title { color: color-mix(in srgb, var(--accent) 70%, var(--text-strong)); }   /* B11 S8：原生标题 --accent / 未选中分段键 --muted 日间只有 3.5 / 4.13:1，各模式压到 ≥4.5 */
