@@ -44,6 +44,8 @@
 
     let enabled = false;
     let busy = false;
+    let writeConfirmed = false;
+    let writeError = '';
     const setPressed = (button, pressed) => {
       if (typeof kit.setPressed === 'function') kit.setPressed(button, pressed);
       else button.setAttribute('aria-pressed', pressed ? 'true' : 'false');
@@ -68,15 +70,17 @@
       try {
         result = await rpc('pinkie.metreWeb.status', {}, 8000);
       } catch {
-        say(STATUS_UNKNOWN);
-        return;
+        result = null;
       }
+      // 初始读取只发生一次；成功写入后，即使旧读取报错也不能覆盖新状态。
+      if (writeConfirmed) return;
       if (!result || typeof result !== 'object' || typeof result.enabled !== 'boolean' || result.ok === false) {
-        say(STATUS_UNKNOWN);
+        say(writeError || STATUS_UNKNOWN);
         return;
       }
-      enabled = result.enabled === true;
-      say(enabled ? STATUS_ON : STATUS_OFF);
+      enabled = result.enabled;
+      // 若写入失败，初始读取仍能校准按钮，但保留操作失败的提示。
+      say(writeError || (enabled ? STATUS_ON : STATUS_OFF));
     }
 
     async function act(next) {
@@ -93,10 +97,12 @@
         busy = false;
       }
       if (error || !result || typeof result !== 'object' || result.ok === false || result.enabled !== next) {
-        say(errorText(result, error));
-        paint();
+        writeError = errorText(result, error);
+        say(writeError);
         return;
       }
+      writeConfirmed = true;
+      writeError = '';
       enabled = next;
       if (next === true) {
         say(STATUS_ON);

@@ -396,15 +396,16 @@
     const hudHost = el('div', 'pkb-page__hud');
     head.append(back, t, hudHost); host.append(head);
     try { await g.manifest(); await g.forms(); await g.state(); g.hud(hudHost, {compact: true}); } catch { /* HUD 可选 */ }
-    const tabs = el('div', 'pkg-seg'); let filter = ctx.local?.()?.huntFilter || 'due';
-    const body = el('div', 'pkb-hunt__grid');
-    const foot = el('div', 'pkb-hunt__foot');
+    const tabs = el('div', 'pkg-seg'); let filter = ctx.local?.()?.huntFilter || 'due', revision = 0;
+    const body = el('div', 'pkb-hunt__grid'), foot = el('div', 'pkb-hunt__foot');
     for (const [id, label] of [['due', '到期'], ['active', '潜伏中'], ['captured', '已收服']]) { const b = el('button', '', label); b.type = 'button'; b.setAttribute('aria-selected', String(id === filter)); b.addEventListener('click', () => { filter = id; if (ctx.local) ctx.local().huntFilter = id; tabs.querySelectorAll('button').forEach(x => x.setAttribute('aria-selected', String(x === b))); load(); }); tabs.append(b); }
     host.append(el('p', 'pkb-hunt__lede', '答错的题会变成错题怪，隔几天回来。打赢两次（中间隔 3 天以上）就收服。讨伐用的是碧琪新出的变体题，不是原题。'), tabs, body, foot);
     async function load() {
+      const current = ++revision; foot.replaceChildren();
       body.replaceChildren(el('p', 'pkb-empty', '正在点名…'));
-      let list = [];
-      try { list = (await g.call('monsters.list', {filter}))?.monsters || []; } catch (e) { body.replaceChildren(el('p', 'pkb-empty', e.message)); return; }
+      let list;
+      try { list = (await g.call('monsters.list', {filter}))?.monsters || []; } catch (e) { if (current === revision) body.replaceChildren(el('p', 'pkb-empty', e.message)); return; }
+      if (current !== revision) return;
       body.replaceChildren();
       if (!list.length) body.append(el('p', 'pkb-empty', filter === 'due' ? '现在没有到期的错题怪。它们会按记忆曲线回来。' : filter === 'captured' ? '还没有收服的错题怪。' : '没有潜伏中的错题怪。答错的题会出现在这里。'));
       for (const m of list) {
@@ -417,7 +418,6 @@
         info.append(el('em', '', `${due} · 已打赢 ${m.wins || 0}/2`));
         card.append(pic, info); body.append(card);
       }
-      foot.replaceChildren();
       const dueN = list.filter(m => m.state === 'due').length;
       if (filter === 'due' && dueN) {
         const go = el('button', 'pkg-go pkb-hunt__go'); go.type = 'button';
