@@ -147,8 +147,7 @@
     },
   ];
 
-  let footerMenu = null;
-  let footerMenuButton = null;
+  let footerMenu = null, footerMenuButton = null;
 
   const footerItemFor = (node) => {
     if (!node) return null;
@@ -159,17 +158,38 @@
     return item.parentElement === group ? item : node;
   };
 
-  const closeFooterMenu = () => {
-    if (!footerMenu || !footerMenuButton) return;
-    footerMenu.hidden = true;
-    footerMenuButton.setAttribute("aria-expanded", "false");
+  const menuItems = () => [...footerMenu.children].filter(item => item.getAttribute("role") === "menuitem" && !item.disabled && !item.hidden
+    && !item.closest('[inert], [aria-hidden="true"]') && item.getClientRects().length && getComputedStyle(item).visibility === "visible");
+  const composingKey = (event) => event.isComposing || event.keyCode === 229;
+  const closeFooterMenu = (restoreFocus = false) => {
+    if (!footerMenu || footerMenu.hidden) return;
+    footerMenu.hidden = true; footerMenu.removeAttribute("tabindex"); footerMenuButton?.setAttribute("aria-expanded", "false");
+    if (restoreFocus && footerMenuButton?.isConnected) footerMenuButton.focus({ preventScroll: true });
+  };
+  const openFooterMenu = (edge) => {
+    if (footerMenu.hidden && renderFooterMenu()) {
+      footerMenu.hidden = false; footerMenuButton.setAttribute("aria-expanded", "true");
+      document.querySelectorAll(".pinkie-sidebar-tooltip").forEach(node => node.remove()); positionFooterMenu(); footerMenu.scrollTop = 0;
+    }
+    if (!footerMenu.hidden && edge !== undefined) (menuItems().at(edge) || Object.assign(footerMenu, {tabIndex: -1})).focus();
+  };
+  const handleFooterKeys = (event) => {
+    if (activeMode() === "metre" || event.defaultPrevented || composingKey(event) || event.altKey || event.ctrlKey || event.metaKey) return;
+    const {key} = event, inside = event.currentTarget === footerMenu, arrow = key === "ArrowDown" || key === "ArrowUp";
+    if (key === "Tab") return closeFooterMenu(inside); // Let default Tab continue from the opener.
+    if (!arrow && !(inside && ["Home", "End", "Escape"].includes(key))) return;
+    event.preventDefault(); event.stopPropagation();
+    if (!inside) return openFooterMenu(key === "ArrowUp" ? -1 : 0);
+    if (key === "Escape") return closeFooterMenu(true);
+    const items = menuItems(), index = items.indexOf(document.activeElement);
+    const offset = key === "ArrowDown" ? index + 1 : Math.max(0, index) - 1;
+    (key === "Home" ? items[0] : key === "End" ? items.at(-1) : items[(offset + items.length) % items.length])?.focus();
   };
 
   const positionFooterMenu = () => {
     if (!footerMenu || !footerMenuButton || footerMenu.hidden) return;
-    const rect = footerMenuButton.getBoundingClientRect();
-    const width = 190, bottom = Math.max(8, window.innerHeight - rect.top + 8);
-    footerMenu.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - width - 8))}px`;
+    const {left, top} = footerMenuButton.getBoundingClientRect(), width = 190, bottom = Math.max(8, window.innerHeight - top + 8);
+    footerMenu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`;
     footerMenu.style.bottom = `${bottom}px`; footerMenu.style.maxHeight = `${Math.max(140, window.innerHeight - bottom - 12)}px`;
   };
 
@@ -195,11 +215,8 @@
       if (spec.key.startsWith("presentation") && originalItem && originalItem.dataset.laolaoPolishSecondary !== "1") originalItem.dataset.laolaoPolishSecondary = "1";
       actionCount++;
       if (!build) continue;
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "laolao-footer-overflow__item";
-      row.dataset.action = spec.key;
-      row.setAttribute("role", "menuitem");
+      const row = document.createElement("button"); row.type = "button"; row.className = "laolao-footer-overflow__item";
+      row.dataset.action = spec.key; row.setAttribute("role", "menuitem");
       row.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${spec.icon}</svg><span></span>`;
       row.querySelector("span").textContent = spec.label(original);
       row.disabled = original.matches?.(":disabled") === true;
@@ -223,23 +240,18 @@
       .filter((node, index, list) => node && list.indexOf(node) === index);
     if (!build) return actionCount + pages.length;
     if (pages.length) {
-      const divider = document.createElement("div");
-      divider.className = "laolao-footer-overflow__divider";
-      divider.setAttribute("role", "separator");
-      rows.push(divider);
+      const divider = document.createElement("div"); divider.className = "laolao-footer-overflow__divider";
+      divider.setAttribute("role", "separator"); rows.push(divider);
     }
     for (const page of pages) {
       const label = (page.querySelector(".nav-item__text")?.textContent || page.textContent || "").trim();
       if (!label || /^(?:实例|节点|梦境)$/.test(label)) continue; // S11
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "laolao-footer-overflow__item laolao-footer-overflow__page";
+      const row = document.createElement("button"); row.type = "button"; row.className = "laolao-footer-overflow__item laolao-footer-overflow__page";
       row.setAttribute("role", "menuitem");
       const icon = page.querySelector("svg")?.cloneNode(true);
       if (icon) { icon.setAttribute("aria-hidden", "true"); row.append(icon); }
       const span = document.createElement("span");
-      span.textContent = page === home ? "概览" : /^Workboard$/i.test(label) ? "工作板" : /^Logbook$/i.test(label) ? "日志本" : label;
-      row.append(span);
+      span.textContent = page === home ? "概览" : /^Workboard$/i.test(label) ? "工作板" : /^Logbook$/i.test(label) ? "日志本" : label; row.append(span);
       row.addEventListener("click", () => { closeFooterMenu(); page.click(); });
       rows.push(row);
     }
@@ -248,42 +260,29 @@
   };
 
   const ensureFooterMenu = () => {
-    const footer = document.querySelector(".sidebar-shell__footer");
-    const host = footer?.querySelector(".sidebar-footer-actions") || footer?.querySelector(".sidebar-footer-bar");
-    if (!footer || !host) return;
+    const footer = document.querySelector(".sidebar-shell__footer"), host = footer?.querySelector(".sidebar-footer-actions") || footer?.querySelector(".sidebar-footer-bar");
+    if (!host) return closeFooterMenu();
 
     if (!footerMenu || !footerMenu.isConnected) {
-      footerMenu = document.createElement("div");
-      footerMenu.className = "laolao-footer-overflow";
-      footerMenu.setAttribute("role", "menu");
-      footerMenu.setAttribute("aria-label", "更多工具");
-      footerMenu.hidden = true;
-      document.body.append(footerMenu);
+      footerMenu = Object.assign(document.createElement("div"), {className: "laolao-footer-overflow", hidden: true});
+      footerMenu.setAttribute("role", "menu"); footerMenu.setAttribute("aria-label", "更多工具");
+      footerMenu.addEventListener("keydown", handleFooterKeys); document.body.append(footerMenu);
     }
     if (!footerMenuButton || !footerMenuButton.isConnected) {
-      footerMenuButton = document.createElement("button");
-      footerMenuButton.type = "button";
-      footerMenuButton.className = "sidebar-brand__icon sidebar-footer-icon laolao-footer-more";
-      footerMenuButton.setAttribute("aria-label", "更多工具");
-      footerMenuButton.setAttribute("title", "更多工具");
-      footerMenuButton.setAttribute("aria-haspopup", "menu");
-      footerMenuButton.setAttribute("aria-expanded", "false");
+      footerMenuButton = Object.assign(document.createElement("button"), {type: "button", className: "sidebar-brand__icon sidebar-footer-icon laolao-footer-more"});
+      footerMenuButton.setAttribute("aria-label", "更多工具"); footerMenuButton.title = "更多工具";
+      footerMenuButton.setAttribute("aria-haspopup", "menu"); footerMenuButton.setAttribute("aria-expanded", String(!footerMenu.hidden));
       footerMenuButton.innerHTML = window.PinkieIcons?.markup("more") || '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.25"></circle><circle cx="12" cy="12" r="1.25"></circle><circle cx="18" cy="12" r="1.25"></circle></svg>';
       footerMenuButton.addEventListener("click", (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        const opening = footerMenu.hidden;
-        if (!opening) return closeFooterMenu();
-        if (!renderFooterMenu()) return;
-        footerMenu.hidden = false;
-        footerMenuButton.setAttribute("aria-expanded", "true");
-        document.querySelectorAll(".pinkie-sidebar-tooltip").forEach((n) => n.remove()); positionFooterMenu(); footerMenu.scrollTop = 0;
+        event.preventDefault(); event.stopPropagation();
+        const keyboard = event.detail === 0 && document.activeElement === footerMenuButton && activeMode() !== "metre";
+        if (footerMenu.hidden) openFooterMenu(keyboard ? 0 : undefined); else closeFooterMenu();
       });
+      footerMenuButton.addEventListener("keydown", handleFooterKeys);
       host.append(footerMenuButton);
     }
-    const hidden = renderFooterMenu(false) === 0;
-    if (footerMenuButton.hidden !== hidden) footerMenuButton.hidden = hidden;
-    if (!footerMenu.hidden) positionFooterMenu();
+    const hidden = renderFooterMenu(false) === 0; if (footerMenuButton.hidden !== hidden) footerMenuButton.hidden = hidden;
+    positionFooterMenu();
   };
 
   // 输入框提示按模式换成碧琪的口吻；不带「先生」「老板」之类的称呼（用户想被怎么叫由人设按 USER.md 决定）。
@@ -415,7 +414,8 @@
     closeFooterMenu();
   }, true);
   document.addEventListener?.("keydown", (event) => {
-    if (event.key === "Escape") closeFooterMenu();
+    if (footerMenu?.hidden === false && ["Escape", "Tab"].includes(event.key)
+      && (activeMode() === "metre" ? event.key === "Escape" : !event.defaultPrevented && !composingKey(event))) closeFooterMenu();
   });
   window.addEventListener("pagehide", () => railObserver?.disconnect(), { once: true });
   const mountSelector = '.shell--chat, .chat-workbench, .sidebar-shell__footer, .sidebar-nav, .dashboard-header__breadcrumb, .agent-chat__input, .sidebar-footer-actions';
