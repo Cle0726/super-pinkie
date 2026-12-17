@@ -208,9 +208,9 @@
   }
   let bar = null, polling = 0, statusPolling = 0, messageObserver = null, resizeObserver = null, padding = null, currentRevision = 0;
   // An open “确定下课吗？” outlives a repaint or a resync of the course bar.
-  let openConfirm = null;
+  let openConfirm = null, confirmKeys;
   function rememberConfirm() {
-    if (!bar) return;
+    confirmKeys?.abort(); if (!bar) return;
     const pop = bar.querySelector('.lesson-finish-confirm');
     openConfirm = pop ? {lessonId: bar.dataset.lessonId, focused: pop.contains(document.activeElement)} : null;
   }
@@ -244,7 +244,7 @@
     }
   }
   function paintBar(lesson, local) {
-    if (!lesson || !['active', 'paused'].includes(lesson.status)) { bar?.remove(); bar = null; openConfirm = null; releasePadding(); return; }
+    if (!lesson || !['active', 'paused'].includes(lesson.status)) { confirmKeys?.abort(); bar?.remove(); bar = null; openConfirm = null; releasePadding(); return; }
     const signature = JSON.stringify([lesson.lessonId, lesson.status, lesson.segment, lesson.checks, lesson.outline?.segments, lesson.sources]);
     if (bar?.dataset.signature === signature) { positionBar(); return; }
     rememberConfirm();
@@ -276,8 +276,8 @@
     if (reopen) confirmFinish(lesson, finishAnchor, reopen.focused);
   }
   function confirmFinish(lesson, anchor, focus = true) {
-    bar?.querySelector('.lesson-finish-confirm')?.remove(); const pop = el('div', 'lesson-finish-confirm'); pop.setAttribute('role', 'region'); pop.setAttribute('aria-label', '确认下课');
-    const yes = btn('下课', b => finish(lesson, b), 'lesson-primary'); pop.append(el('p', '', '还没讲完，确定下课吗？'), yes, btn('再听一会', () => { pop.remove(); anchor?.focus(); }, 'link')); bar.append(pop); if (focus) yes.focus();
+    confirmKeys?.abort(); const keys = confirmKeys = new AbortController(); bar?.querySelector('.lesson-finish-confirm')?.remove(); const pop = el('div', 'lesson-finish-confirm'); pop.setAttribute('role', 'region'); pop.setAttribute('aria-label', '确认下课'); const dismiss = () => { keys.abort(); pop.remove(); anchor?.focus(); };
+    const yes = btn('下课', b => finish(lesson, b), 'lesson-primary'); pop.append(el('p', '', '还没讲完，确定下课吗？'), yes, btn('再听一会', dismiss, 'link')); window.addEventListener('keydown', event => { if (event.key !== 'Escape' || event.isComposing || event.repeat || event.defaultPrevented || !pop.isConnected || !(event.target instanceof Node) || !pop.contains(event.target)) return; event.preventDefault(); event.stopPropagation(); dismiss(); }, {capture: true, signal: keys.signal}); bar.append(pop); if (focus) yes.focus();
   }
   function transcript(messages, startedAt) {
     const start = typeof startedAt === 'number' ? startedAt : Date.parse(startedAt) || 0;
