@@ -137,13 +137,13 @@
     schedule();
   }
 
-  async function reloadHistory(pane, key, focusId = '') {
+  async function reloadHistory(pane, key, focusId = '', current = () => true) {
     try {
       const result = await request('chat.history', {sessionKey: key, limit: 200}, 20_000);
-      if (currentKey(pane) !== key || !Array.isArray(result?.messages)) return;
+      if (!current() || currentKey(pane) !== key || !Array.isArray(result?.messages)) return;
       pane.state.chatMessages = result.messages;
       pane.requestUpdate?.();
-    } catch {}
+    } catch { if (!current()) return; }
     await loadMeta(key, pane);
     if (!focusId) return;
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -153,13 +153,14 @@
     }));
   }
 
-  async function act(pane, key, method, params, {focus = '', reload = true} = {}) {
+  async function act(pane, key, method, params, {focus = '', reload = true, current = () => true} = {}) {
     if (running(pane)) { toast(BUSY); return false; }
     let result;
     try { result = await request(method, {key, ...params}, 45_000); }
-    catch (error) { toast(error?.message || '没改成，请稍后再试'); return false; }
+    catch (error) { if (current()) toast(error?.message || '没改成，请稍后再试'); return false; }
+    if (!current()) return false;
     if (!result?.ok) { toast(result?.error || '没改成，请稍后再试'); return false; }
-    if (reload) await reloadHistory(pane, key, focus);
+    if (reload) await reloadHistory(pane, key, focus, current);
     return result;
   }
 
@@ -202,34 +203,33 @@
   }
 
   // ── inline edit (M1) ──
+  // The same entry stays locked across reopen; only this editor node owns its reply.
+  const pendingEdits = new Set();
   function startEdit(pane, key, bubble, item) {
     if (running(pane)) { toast(BUSY); return; }
     if (bubble.querySelector('.pinkie-msg-edit')) return;
-    const entryId = entryIdOf(item);
-    const box = el('div', 'pinkie-msg-edit');
-    const area = el('textarea', 'pinkie-msg-edit__input');
-    area.value = textOf(item);
-    area.rows = Math.min(12, Math.max(2, area.value.split('\n').length));
+    const entryId = entryIdOf(item), lock = JSON.stringify([key, entryId]);
+    const box = el('div', 'pinkie-msg-edit'), area = el('textarea', 'pinkie-msg-edit__input');
+    area.value = textOf(item); area.rows = Math.min(12, Math.max(2, area.value.split('\n').length));
     area.setAttribute('aria-label', '修改这条消息');
     const row = el('div', 'pinkie-msg-edit__row');
     const hint = el('span', 'pinkie-msg-edit__hint', '旧的那一版会保留，可以切回去');
-    const cancel = el('button', 'pinkie-msg-edit__cancel', '取消');
-    const send = el('button', 'pinkie-msg-edit__send', '发送');
+    const cancel = el('button', 'pinkie-msg-edit__cancel', '取消'), send = el('button', 'pinkie-msg-edit__send', '发送');
     cancel.type = send.type = 'button';
-    row.append(hint, cancel, send);
-    box.append(area, row);
-    bubble.dataset.pinkieEditing = '1';
-    bubble.append(box);
-    area.focus();
-    area.setSelectionRange(area.value.length, area.value.length);
+    row.append(hint, cancel, send); box.append(area, row);
+    bubble.dataset.pinkieEditing = '1'; bubble.append(box);
+    area.focus(); area.setSelectionRange(area.value.length, area.value.length);
+    const current = () => box.isConnected && box.parentNode === bubble && currentKey(pane) === key;
     const close = () => { box.remove(); delete bubble.dataset.pinkieEditing; };
     cancel.onclick = close;
     const submit = async () => {
+      if (send.disabled || !current()) return;
+      if (pendingEdits.has(lock)) { toast(BUSY); return; }
       const text = area.value;
       if (!text.trim()) { toast('请写点内容再发送'); return; }
-      send.disabled = true; send.textContent = '发送中…';
-      const ok = await act(pane, key, 'pinkie.chat.edit', {entryId, text});
-      if (ok) close(); else { send.disabled = false; send.textContent = '发送'; }
+      pendingEdits.add(lock); area.readOnly = send.disabled = true; send.textContent = '发送中…';
+      try { if (await act(pane, key, 'pinkie.chat.edit', {entryId, text}, {current}) && current()) close(); }
+      finally { pendingEdits.delete(lock); area.readOnly = send.disabled = false; send.textContent = '发送'; }
     };
     send.onclick = () => void submit();
     area.addEventListener('keydown', event => {

@@ -252,6 +252,31 @@ test('委托：目标从真实数据算、领取幂等、三个领完才能开�
   assert.throws(() => game.openChest({requestId: 'o2'}), /开过/);
 });
 
+test('委托宝箱可开状态和已装备形态的当日次数一致', t => {
+  const {game} = gameFixture(t);
+  game.mutate(s => { const d = game.day(s); d.correct = 50; d.sets = 3; d.lessons = 1; d.ults = 1; d.perfectSets = 1; d.realCorrect = 10; s.forms.owned.push('idol'); });
+  assert.equal(game.state().today.chestReady, false, '还没领委托时不显示宝箱');
+  for (const q of game.questsToday().quests) game.claim({questId: q.id, requestId: `claim:${q.id}`});
+  assert.equal(game.state().today.chestReady, true);
+  game.openChest({requestId: 'first'});
+  assert.equal(game.state().today.chestReady, false, '普通形态只开一次');
+  game.equip({formId: 'idol'});
+  assert.equal(game.state().today.chestReady, true, '偶像的第二次机会不能被首次打开的记录隐藏');
+  const second = game.openChest({requestId: 'second'});
+  assert.deepEqual(game.openChest({requestId: 'second'}), second, '重试不能多发一次');
+  assert.equal(game.state().today.chestReady, false);
+  assert.throws(() => game.openChest({requestId: 'third'}), /已经开过/);
+});
+
+test('旧版已开标记不能让普通形态重复开箱', t => {
+  const {game} = gameFixture(t);
+  game.mutate(s => { const d = game.day(s); d.correct = 50; d.sets = 3; d.lessons = 1; d.ults = 1; d.perfectSets = 1; d.realCorrect = 10; });
+  for (const q of game.questsToday().quests) game.claim({questId: q.id, requestId: `claim:${q.id}`});
+  game.mutate(s => { s.quests[game.today()].chest = true; });
+  assert.equal(game.state().today.chestReady, false);
+  assert.throws(() => game.openChest({requestId: 'legacy-retry'}), /已经开过/);
+});
+
 test('awards 队列：pending 返回、ack 后不再返回', t => {
   const {game, pact} = gameFixture(t);
   pact.recordQuestion({correct: true, receiptId: 'q1'});
