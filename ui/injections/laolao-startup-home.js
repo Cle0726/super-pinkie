@@ -297,8 +297,7 @@
       return false;
     });
   }
-  // 老办法（发送时才新建会话）用的：把首页上看到的模型和思考强度带到刚建的会话里，
-  // 不然用户在首页选好的模型，一发送就变回默认。
+  // 回退到发送时才建会话时，保留用户在首页选择的模型和思考强度。
   async function carrySettings(from, to, selected) {
     if (!from || !to || from === to) return;
     try {
@@ -426,9 +425,7 @@
   const ownsNativeRequest = request => nativeRequest === request && active && busy
     && operation === request.token && mode() === request.mode && sessionKey() === request.key
     && activePane(request.key) === request.pane && request.pane.state?.sessionKey === request.key;
-  // The existing tier / WebGPT interceptors own asynchronous preparation.
-  // Give their replay a scoped lease; never keep the window capture bypass
-  // open while waiting, and never send a retired operation into another pane.
+  // 发送准备仅借用本单重放权；等待期间不绕过捕获，不得把已失效的操作发往新会话。
   const delegateNativeSend = (button, prepare) => {
     const request = nativeRequest;
     if (!request || request.button !== button || !ownsNativeRequest(request)) return false;
@@ -447,8 +444,7 @@
       ? prepare(replay, isCurrent, {text: request.text, input: request.input}) : {status: 'cancelled'}));
     return true;
   };
-  // 只撤掉首页的画面，不结束这一单：active / busy / operation 保持不变，
-  // 正在准备的发送仍认得自己的会话；完成或出错时由 leave() 收尾。
+  // 只撤掉首页画面，保留 active / busy / operation 跟踪发送，最后由 leave() 收尾。
   const handOff = () => {
     if (!active || handedOff) return;
     handedOff = true;
@@ -461,6 +457,7 @@
   const sendFromHome = async (input, pane, dispatch) => {
     if (!active || busy || !input?.value?.trim()) return false;
     if (window.PinkieSessionTools?.dispatchSavePending?.(pane?.state?.sessionKey || sessionKey())) return false;
+    const armedKey = window.Pinkie?.sideBySide?.armed?.(sessionKey()) ? sessionKey() : '';
     // 空白新会话还在备：等它一下（通常不到一秒），备好后输入框和文字都已经在新会话里了。
     if (draft?.state === 'pending') {
       busy = true; root.setAttribute('data-laolao-startup-busy', '1');
@@ -483,9 +480,7 @@
     pendingDraft = {text, input}; input.readOnly = true;
     root.setAttribute('data-laolao-startup-busy', '1'); mount();
     try {
-      // Use the existing sidebar workflow, including project binding, names,
-      // routing and deduplication. It is the only owner of sessions.create.
-      // 首页的第一句话开一个干净的新会话：不进当前项目组，也不继承工作台文件夹。
+      // 仅侧栏创建并去重会话。首页不继承当前项目组和工作台文件夹。
       if (useDraft) { /* 已经在空白新会话里，不用建也不用跳。 */ }
       else if (typeof createPlain === 'function') void createPlain();
       else {
@@ -511,17 +506,18 @@
           || !paneReady(next.pane, next.key)) throw new Error('会话已切换，原文已保留。');
       const send = await waitFor(() => { const button = sendButton(next.pane); return button && !button.disabled ? button : null; },
         token, 3000, '发送暂时没有准备好，原文已保留。');
+      if (armedKey && (next.key !== armedKey || !window.Pinkie?.sideBySide?.armed?.(armedKey))) {
+        throw new Error('并排答暂时不可用，原文已保留。');
+      }
       const request = {token, mode: selected, key: next.key, pane: next.pane, input: next.input, button: send, text, preparations: []};
       nativeRequest = request;
-      // No direct chat.send RPC: the native composer keeps its own attachment,
-      // queue, idempotency and offline semantics.
+      // 普通发送由原生输入框负责附件、排队、幂等和离线，不另发 chat.send。
       if (dispatch) await dispatch({input: next.input, pane: next.pane, button: send});
       else {
         sendingNative = true;
         try { send.click(); } finally { sendingNative = false; }
       }
-      // 消息已经交给新会话：首页立刻让位给聊天。思考档 / 网页 GPT 的准备
-      // 可能要好几分钟，期间一直停在首页会像没发出去。首页只在后台继续跟踪这一单。
+      // 思考档和网页 GPT 可能耗时较久，首页先让位，后台继续跟踪。
       handOff();
       let delivery = 'native';
       for (let index = 0; index < request.preparations.length; index++) {
@@ -531,11 +527,15 @@
           const error = new Error(result.reason || '发送已停止，原文已保留。');
           error.notified = result.notified; throw error;
         }
+        // 只有并排答真实拦截这颗按钮后才交接。它独占草稿清理，不会产生原生 chatSending。
+        if (result?.status === 'side-by-side') {
+          next.input.readOnly = false; input.readOnly = false; pendingDraft = null;
+          leave();
+          return Boolean(await result.submission);
+        }
         if (result?.status === 'web-direct') delivery = 'web-direct';
       }
-      // Start the native acceptance window only after preparation finishes.
-      // Web-direct has already confirmed delivery and written its transcript;
-      // it intentionally never produces a native chatSending/user event.
+      // 准备结束才等原生确认；web-direct 已落盘，不走原生发送。
       if (delivery !== 'web-direct') await waitFor(() => ownsNativeRequest(request)
         && (next.pane.state?.chatSending || next.pane.state?.chatRunId
           || next.pane.state?.chatMessages?.some(message => message.role === 'user')),
