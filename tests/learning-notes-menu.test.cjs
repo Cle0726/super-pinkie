@@ -18,6 +18,16 @@ test('full-page note menus escape cards, fit inside the view, restore focus and 
     const geometry=await menu.evaluate(n=>({menu:n.getBoundingClientRect().toJSON(),root:n.parentElement.getBoundingClientRect().toJSON()}));
     assert.ok(geometry.menu.top>=geometry.root.top && geometry.menu.bottom<=geometry.root.bottom+1);
     await page.keyboard.press('Escape');await menu.waitFor({state:'detached'});assert.equal(await more.evaluate(n=>n===document.activeElement),true);
+    await page.setViewportSize({width:820,height:700});
+    const directory=page.locator('.n-directory-toggle');
+    await directory.click();
+    await page.locator('.n-toc').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('.pinkie-desk-notes').isVisible(),true,'Esc should close only the directory');
+    assert.equal(await directory.getAttribute('aria-expanded'),'false');
+    assert.equal(await page.locator('.n-toc').isVisible(),false);
+    assert.equal(await directory.evaluate(n=>n===document.activeElement),true);
+    await page.setViewportSize({width:1024,height:700});
     await more.click();await page.evaluate(()=>__pinkieStudyDesk.go('today'));assert.equal(await page.locator('.n-menu').count(),0);
     assert.deepEqual(errors,[]);
   } finally {try {await browser.close();} finally {await server.close();}}
