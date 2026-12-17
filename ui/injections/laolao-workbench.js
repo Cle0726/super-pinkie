@@ -23,7 +23,6 @@
   const MODES = new Set(['project', 'learning', 'unrestricted', 'metre']);
   const MODE_NAME = {project: '项目模式', learning: '学习模式', unrestricted: '无限模式', metre: 'Metre'};
   const TEXT_LIMIT = 8 * 1024 * 1024;
-
   /* ───────── 小工具 ───────── */
   const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
   const icon = (name, extra) => { const i = el('i', 'codicon codicon-' + name + (extra ? ' ' + extra : '')); i.setAttribute('aria-hidden', 'true'); return i; };
@@ -45,7 +44,6 @@
   const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
   const isMac = /Mac/.test(navigator.platform), benchKey = e => e.code === 'KeyB' && e.altKey && !e.shiftKey && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey); // ⌥⌘B：非 Mac 按标签认 Alt+Ctrl
   const keyLabel = s => isMac ? s : s.replace(/⌘/g, 'Ctrl+').replace(/⇧/g, 'Shift+').replace(/⌥/g, 'Alt+');
-
   /* ───────── 状态 ───────── */
   const state = {
     visible: false, mode: '', key: '', info: null, root: '', referenceFolders: [],
@@ -66,7 +64,6 @@
   }
   const extraStatus = new Map(), held = new Map(), heldOf = path => (path ? held.get(path) || held.get(absolute(path)) || '' : '');   // R5 ②：Metre 这一轮在改的文件临时只读，由 laolao-metre-files.js 填
   window.__pinkieWorkbench = {state, open: (path, options) => openFile(path, options), refresh: () => refreshAll(), extraStatus, held, rel: path => relativePath(path), diff: async path => { if (!state.git) { try { state.git = await rpc('pinkie.fs.git'); } catch { state.git = null; } } return state.git?.repo ? openDiff(path, false) : openFile(path, {pinned: true}); }, show: async () => { if (!wanted()) return false; state.mode = document.documentElement.dataset.laolaoMode || ''; if (!enabledPref(state.mode)) setEnabled(true); workspaceView = 'code'; place(); for (let i = 0; i < 60 && !state.info; i++) await new Promise(r => setTimeout(r, 50)); return Boolean(state.visible && state.info && !state.info.error); }};   // R5 ①：Metre 文件签条用 show / rel / diff
-
   /* ───────── 让模型看见当前工作台和运行现场 ───────── */
   const contextClientId = crypto.randomUUID();
   // 每个聊天会话一个终端（R2）：终端现场、会话↔终端对应表都在 laolao-workbench-term.js，这里只留调用点。
@@ -145,7 +142,6 @@
     img.onerror = () => { img.onerror = null; img.src = BASE + 'laolao-vendor-fileicons/' + (kind === 'dir' ? 'folder' : 'file') + '.svg'; };
     return img;
   }
-
   /* ───────── 骨架 ───────── */
   const root = el('div', 'pk-wb'); root.setAttribute('role', 'application'); root.setAttribute('aria-label', '碧琪工作台'); root.hidden = true;
   const activity = el('nav', 'pk-wb-views'); activity.setAttribute('aria-label', '视图'); activity.setAttribute('role', 'tablist');
@@ -155,7 +151,6 @@
   const chatSash = el('div', 'pk-wb-sash pk-wb-sash--chat'); chatSash.title = '拖动调整对话宽度';
   const status = el('footer', 'pk-wb-status');
   root.append(side, sideSash, center, chatSash);
-
   const views = {
     explorer: {icon: 'files', title: '资源管理器', key: '⇧⌘E'},
     search: {icon: 'search', title: '搜索', key: '⇧⌘F'},
@@ -238,7 +233,6 @@
     workspaceViews.append(node);
   }
   workspaceHeader.append(historyButton, workspaceIdentity);
-
   /* ───────── 何时出现 ───────── */
   // Every new window starts on the chat home. Opening the editor is an
   // explicit choice for this window; project files and tabs stay persisted.
@@ -292,7 +286,7 @@
   }
 
   /* ───────── 布局与拖动 ───────── */
-  let lastPlacement = '';
+  let lastPlacement = '', workspaceTabMove = 0;
   const setStyle = (node, key, value) => { if (node.style[key] !== value) node.style[key] = value; };
   const setVariable = (node, key, value) => { if (node.style.getPropertyValue(key) !== value) node.style.setProperty(key, value); };
   const setAttr = (node, key, value) => { if (node.getAttribute(key) !== value) node.setAttribute(key, value); };
@@ -305,16 +299,16 @@
     if (lastPlacement === signature && workspaceHeader.isConnected && !workspaceHeader.hidden && root.style.width) return;
     lastPlacement = signature;
     const total = r.width;
-    const narrow = total < 840;
-    const compact = true;
+    const narrow = total < 840; const compact = true;
+    const chatPage = narrow && workspaceView === 'chat'; const viewParent = chatPage ? workspaceHeader : benchTools;
+    const movingTabs = workspaceViews.parentElement !== viewParent; const focusedTab = movingTabs ? document.activeElement : null;
+    const tabMove = movingTabs ? ++workspaceTabMove : workspaceTabMove;
     for (const [key, value] of Object.entries({pkWbCompact: compact ? '1' : '0', pkWbNarrow: narrow ? '1' : '0', pkWbView: narrow ? workspaceView : 'both'})) {
       if (document.documentElement.dataset[key] !== value) document.documentElement.dataset[key] = value;
     }
     workspaceHeader.hidden = narrow && workspaceView === 'code';
-    const chatPage = narrow && workspaceView === 'chat';
     if (workspaceHeader.parentElement !== document.body) document.body.append(workspaceHeader);
-    const viewParent = chatPage ? workspaceHeader : benchTools;
-    if (workspaceViews.parentElement !== viewParent) viewParent.prepend(workspaceViews);
+    if (movingTabs) viewParent.prepend(workspaceViews);
     setAttr(codeView, 'aria-selected', String(workspaceView === 'code'));
     setAttr(chatView, 'aria-selected', String(workspaceView === 'chat'));
     const minChat = 320, minBench = Math.min(Math.max(560, total * .6), total - minChat);
@@ -337,6 +331,21 @@
     activity.classList.toggle('is-vertical', !showSide || smallSide);
     root.classList.toggle('is-panel-closed', !state.panelOpen);
 
+    if (narrow && focusedTab === (chatPage ? chatView : codeView)) {
+      // The returning bar can stay hidden during its entrance. Restore only
+      // the focused tab for this move, and never override a newer user action.
+      const cancel = new AbortController(); const timeout = setTimeout(() => cancel.abort(), 1200);
+      cancel.signal.addEventListener('abort', () => clearTimeout(timeout), {once: true});
+      for (const event of ['focusin', 'keydown', 'pointerdown']) { document.addEventListener(event, () => cancel.abort(), {capture: true, once: true, signal: cancel.signal}); }
+      const restoreTabFocus = () => {
+        if (cancel.signal.aborted) return;
+        if (tabMove !== workspaceTabMove || !state.visible || workspaceViews.parentElement !== viewParent
+            || focusedTab.getAttribute('aria-selected') !== 'true' || document.activeElement !== document.body) { cancel.abort(); return; }
+        if (getComputedStyle(focusedTab).visibility === 'visible') focusedTab.focus({preventScroll: true});
+        if (!cancel.signal.aborted) requestAnimationFrame(restoreTabFocus);
+      };
+      requestAnimationFrame(restoreTabFocus);
+    }
   }
   function placeReopen() {
     // The rail belongs to the chat, and cannot cover a peeking history sidebar.
@@ -405,7 +414,6 @@
     store.set('panelOpen', open);
     renderPanel(); place();
   }
-
   /* ───────── 会话 / 根目录 ───────── */
   let sessionLoadGeneration = 0;
   async function switchSession(key) {
@@ -455,7 +463,6 @@
     for (const path of saved.tabs) state.tabs.push({path, name: basename(path), kind: 'pending', pinned: true});
     void activate(saved.tabs.includes(saved.active) ? saved.active : saved.tabs[0]);
   }
-
   /* ───────── 资源管理器 ───────── */
   const loadingDirs = new Set();
   async function loadDir(path) {
@@ -743,7 +750,6 @@
     if (at && Date.now() - at < 4000) { armed.delete(id); return true; }
     armed.set(id, Date.now()); toast(message); return false;
   }
-
   /* ───────── Monaco ───────── */
   let monacoReady = null, editor = null, diffEditor = null;
   function loadMonaco() {
@@ -933,7 +939,6 @@
     const lang = window.monaco?.languages.getLanguages().find(l => l.id === id);
     return lang?.aliases?.[0] || id;
   }
-
   /* ───────── 标签与打开文件 ───────── */
   const findTab = path => state.tabs.find(t => t.path === path);
   function fileLocation(file) {
@@ -1189,7 +1194,6 @@
     const key = 'recent.' + state.root;
     store.set(key, [path, ...store.get(key, []).filter(p => p !== path)].slice(0, 20));
   }
-
   /* ───────── 保存、冲突、同步碧琪的改动 ───────── */
   async function saveActive(force) {
     let tab = findTab(state.active);
@@ -1256,7 +1260,6 @@
   }
   window.Pinkie?.domWatch?.poll(() => void checkOpenFiles(), 2500);
   window.addEventListener('focus', () => { if (state.visible) { void checkOpenFiles(); refreshSoon(); } });
-
   /* ───────── 改动对比（Git） ───────── */
   async function openDiff(path, staged) {
     try {
@@ -1294,7 +1297,6 @@
       return result;
     } catch (error) { toast(error.message); return null; }
   }
-
   /* ───────── 侧栏视图 ───────── */
   // 在工作台里选文件夹开工：弹出系统选择器（App 内）或粘贴路径（外部浏览器），绑定当前会话后切根目录
   function pickFolderDialog(initialPath, {reference = false} = {}) {
@@ -1554,7 +1556,6 @@
     const result = await gitAction('commit', [], {message, all: !staged});
     if (result) { store.set('commitMsg.' + state.root, ''); renderScm(); }
   }
-
   /* ───────── 扩展市场 ───────── */
   // 语言服务、格式化 / 检查、运行环境、开发工具：一键安装 / 卸载，不弹确认；装完自动接进补全 / 格式化 / 运行 / code_check
   const EXT_KINDS = {lsp: '语言服务', format: '格式化与检查', runtime: '运行环境', tool: '开发工具'};
@@ -1758,7 +1759,6 @@
     }
     updateExtBadge();
   });
-
   /* ───────── 面板：终端 / 问题 ───────── */
   // 每个聊天会话一个终端（R2）：切走时停放（不关），切回来 terminal.attach 接回；没有就显示「打开终端」，不自动开。
   let terminalEl = null;
