@@ -134,13 +134,9 @@
   const MODE_MENU_FX_BURST_LIFETIME = 760;
   const MODE_MENU_FX_SWAP_LIFETIME = 620;
 
-  // The dock is reachable through two transports, and a shell may expose either
-  // one. macOS registers a WKScriptMessageHandler; the Windows shell mirrors
-  // those names onto window.webkit, but older Windows builds merged only the
-  // handlers declared first in their bridge literal and silently dropped the
-  // dock one. pywebview's own api object carries open_workspace_dock regardless,
-  // so accept it and adapt it to the same postMessage shape. Without this a
-  // perfectly working shell looks like it has no dock and the entry disappears.
+  // macOS uses WKScriptMessageHandler. Older Windows bridges may omit the dock
+  // handler from window.webkit but still expose pywebview's dock API.
+  // Adapt both to the same postMessage shape so the entry appears on both.
   const dockBridge = () => {
     const native = window.webkit?.messageHandlers?.laolaoWorkspaceDock;
     if (native?.postMessage) return native;
@@ -375,11 +371,12 @@
     });
   };
 
+  let classicModeMenu = false;
   const closeMenu = (restoreFocus = false) => {
-    window.removeEventListener("keydown", onMetreMenuKey, true);
+    window.removeEventListener("keydown", onModeMenuKey, true);
     const anchor = menuAnchor;
     menu?.remove();
-    menu = menuAnchor = null;
+    menu = menuAnchor = null; classicModeMenu = false;
     anchor?.setAttribute("aria-expanded", "false");
     if (restoreFocus && anchor?.isConnected) anchor.focus({preventScroll: true});
   };
@@ -909,13 +906,15 @@
     option.addEventListener("focus", () => replayModeSignature(option));
   };
 
-  // 先于窄屏抽屉的 document 捕获处理菜单 Esc；不截走输入法、快捷键或普通 Tab。
-  const onMetreMenuKey = (event) => {
+  // 在窄屏抽屉捕获之前处理 Esc，不截输入法或组合快捷键。
+  const onModeMenuKey = (event) => {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
-        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.altKey || event.ctrlKey || event.metaKey || (event.shiftKey && event.key !== "Tab")) return;
     const options = [...menu.querySelectorAll('[role="menuitemradio"]')];
     const index = options.indexOf(event.target), count = options.length;
     if (!count || (index < 0 && event.target !== menuAnchor)) return;
+    // Classic exits the body-mounted menu and lets Tab continue from its trigger.
+    if (event.key === "Tab" && classicModeMenu) return closeMenu(index >= 0);
     const next = {Home: 0, End: count - 1, ArrowDown: (index + 1) % count,
       ArrowUp: index <= 0 ? count - 1 : index - 1}[event.key];
     if (!Number.isInteger(next) && event.key !== "Escape") return;
@@ -949,10 +948,9 @@
     document.body.append(menu);
     menuAnchor = trigger;
     trigger.setAttribute("aria-expanded", "true");
-    if (current === "metre") {
-      window.addEventListener("keydown", onMetreMenuKey, true);
-      if (event.detail === 0) menu.querySelector('[aria-checked="true"]')?.focus({preventScroll: true});
-    }
+    classicModeMenu = current !== "metre";
+    window.addEventListener("keydown", onModeMenuKey, true);
+    if (event.detail === 0) menu.querySelector('[aria-checked="true"]')?.focus({preventScroll: true});
     const openedMenu = menu;
     window.setTimeout(() => openedMenu.classList.remove("laolao-mode-menu--fx-opening"), MODE_MENU_FX_ENTRY_LIFETIME);
   };
@@ -1159,9 +1157,11 @@
     syncDockTrigger(identity);
   };
 
-  document.addEventListener("pointerdown", (event) => {
+  const closeOutsideMenu = (event) => {
     if (menu && !menu.contains(event.target) && !menuAnchor?.contains(event.target)) closeMenu();
-  }, true);
+  };
+  document.addEventListener("pointerdown", closeOutsideMenu, true);
+  document.addEventListener("focusin", (event) => { if (classicModeMenu) closeOutsideMenu(event); });
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") closeMenu();
   });

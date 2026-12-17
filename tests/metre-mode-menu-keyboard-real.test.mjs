@@ -78,19 +78,80 @@ test('Metre 普通模式菜单：键开即定位，方向与首尾导航，Esc �
     });
   }
 
-  await t.test('非 Metre 的原有菜单不接管方向键', async () => {
-    const {page, context, pageErrors} = await openRealScenePage(browser, server.origin, 'home-project', 'day');
-    try {
-      await page.locator(switcher).focus();
-      await page.keyboard.press('Enter');
-      await page.locator(popup).waitFor();
-      await page.keyboard.press('ArrowDown');
-      assert.equal(await focused(page), null);
-      await page.keyboard.press('Escape');
-      assert.equal(await page.locator(popup).count(), 0);
-      assert.deepEqual(pageErrors, []);
-    } finally {
-      await context.close();
-    }
-  });
+  for (const [mode, width, theme] of [
+    ['chat', 1440, 'day'], ['chat', 820, 'night'],
+    ['project', 1280, 'day'], ['thinking', 1280, 'day'],
+    ['learning', 1280, 'day'], ['unrestricted', 1280, 'day'],
+  ]) {
+    await t.test(`经典 ${mode} 键盘焦点 ${width} ${theme}`, async () => {
+      const {page, context, pageErrors} = await openRealScenePage(browser, server.origin, 'home-' + mode, theme);
+      try {
+        await page.setViewportSize({width, height: 800});
+        const drawer = page.locator('.shell--nav-drawer-open');
+        if (width === 820) {
+          await page.locator('.topbar-nav-toggle').click();
+          await drawer.waitFor();
+        }
+        const button = page.locator(switcher);
+        const menu = page.locator(popup);
+        const open = async (key = 'Enter') => {
+          await button.focus();
+          await page.keyboard.press(key);
+          await menu.waitFor();
+          assert.equal(await focused(page), mode);
+          assert.equal(await button.getAttribute('aria-expanded'), 'true');
+        };
+        const active = () => page.evaluateHandle(() => document.activeElement);
+        const sameFocus = el => el.evaluate(node => node === document.activeElement);
+        const menuRx = menu.locator('[role="menuitemradio"][aria-checked="true"]');
+        const before = page.url();
+        await open();
+        assert.equal(await menuRx.getAttribute('data-mode'), mode);
+        await page.keyboard.press('Home');
+        assert.equal(await focused(page), 'chat');
+        await page.keyboard.press('ArrowUp');
+        assert.equal(await focused(page), 'metre');
+        await page.keyboard.press('ArrowDown');
+        assert.equal(await focused(page), 'chat');
+        await page.keyboard.press('End');
+        assert.equal(await focused(page), 'metre');
+        await page.keyboard.press('Escape');
+        assert.equal(await menu.count(), 0);
+        assert.equal(await button.getAttribute('aria-expanded'), 'false');
+        assert.ok(await sameFocus(button));
+        if (width === 820) assert.equal(await drawer.count(), 1);
+
+        for (const key of ['Tab', 'Shift+Tab']) {
+          await button.focus();
+          await page.keyboard.press(key);
+          const adjacent = await active();
+          assert.ok(!(await sameFocus(button)), '顺序对照必须移动焦点');
+          await open('Space');
+          await page.keyboard.press(key);
+          assert.equal(await menu.count(), 0);
+          assert.ok(await sameFocus(adjacent), key + ' 保留原生顺序');
+          await adjacent.dispose();
+        }
+
+        await button.focus();
+        await page.keyboard.press('Tab');
+        const outside = await active();
+        await open();
+        await outside.evaluate(node => node.focus());
+        assert.ok(await sameFocus(outside), '外部焦点不应被抢回');
+        assert.equal(await menu.count(), 0);
+        await outside.dispose();
+        if (width === 820) assert.equal(await drawer.count(), 1);
+
+        await button.click();
+        assert.equal(await focused(page), null, '鼠标打开不抢焦点');
+        await menuRx.click();
+        assert.equal(await menu.count(), 0, '鼠标仍能选择当前模式');
+        assert.equal(page.url(), before);
+        assert.deepEqual(pageErrors, []);
+      } finally {
+        await context.close();
+      }
+    });
+  }
 });
