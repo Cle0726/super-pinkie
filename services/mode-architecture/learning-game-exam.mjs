@@ -798,7 +798,7 @@ export class GameExam {
     return {id: 'babel', name: '巴别兽', exam, examDate, daysLeft, hpPercent, bestPredicted: predicted, passLine: b.passLine, safeLine: b.safeLine, phase, gap: Math.max(0, b.safeLine - predicted)};
   }
   realScore({exam = GAME_EXAM, score, requestId} = {}) {
-    const s = Number(score);
+    const s = typeof score === 'string' && score.trim() ? Number(score) : score;
     if (!Number.isFinite(s) || s < 0 || s > 100) throw new Error('分数要在 0 到 100 之间');
     if (beijingDate(this.now()) < this.examDateOf(exam)) throw new Error('考完以后再来填真实分数');
     return this.game.once('boss.realScore', requestId, state => {
