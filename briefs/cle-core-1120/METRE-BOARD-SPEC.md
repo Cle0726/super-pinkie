@@ -107,6 +107,8 @@
 | 「另有 N 个分身在跑」 | 无 | 在行下插入子会话行 | 真（纯前端） |
 | 「还有 N 个在跑」 | 无 | 只给容器加 `is-unfolded` 类 | **假**：没有任何 CSS 用 `is-unfolded`；而且被折掉的行在数据层（`MAX_VISIBLE = 12`）和界面层（`listHtml` 的 `slice(0, MAX_ROWS)`）都已经截掉，不在页面里，点了什么都不会多出来 |
 
+> **旧注入补记**：上表、第四节和第六节对「还有 N 个在跑」的判断基于 `9e50d1e9`。[#729](https://github.com/Cle0726/super-pinkie/pull/729) 已修复展开与收起；[假 DOM 对照](https://github.com/Cle0726/super-pinkie/blob/17fe08c00d49b388a9d144aaf3c8fec5febaac88/tests/session-board-join.test.mjs#L158-L235)中，15 条合成会话原先点击后仍显示 12 行，修后为 12 → 15 → 12，展开时读缓存，不额外查询会话列表。[#924](https://github.com/Cle0726/super-pinkie/pull/924) 后，出现原生胶囊 `.pk-sb-pill[data-native]` 时旧注入不再填此栏。此处不代表原生看板或 L110 已验收。
+
 ### 3.4 总谱入口（不在面板里，但都打开总谱）
 
 | 入口 | 调用 | 备注 |

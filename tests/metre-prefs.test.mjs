@@ -33,7 +33,7 @@ class El {
   querySelector(sel) { return this.all(sel)[0] || null; }
 }
 
-function env({mode = 'metre', pane = true, config = false, stored = {}, settings = {chatAutoScroll: 'near-bottom', chatSendShortcut: 'enter', splitRatio: 0.6}} = {}) {
+function env({native = false, mode = 'metre', pane = true, config = false, stored = {}, settings = {chatAutoScroll: 'near-bottom', chatSendShortcut: 'enter', splitRatio: 0.6}} = {}) {
   const body = new El('body'); body.isRoot = true;
   const html = new El('html'); html.setAttribute('data-laolao-mode', mode);
   const vars = new Map();
@@ -57,6 +57,7 @@ function env({mode = 'metre', pane = true, config = false, stored = {}, settings
   const document = {documentElement: html, readyState: 'complete', createElement: (t) => new El(t), addEventListener() {},
     querySelector(sel) { if (sel === '.pinkie-mention .pinkie-mention__item') return state.mention ? {} : null; if (sel === 'openclaw-chat-pane') return state.pane ? paneEl : null; if (sel === 'openclaw-config-page') return state.config ? configEl : null; if (sel === '#laolao-user-settings .pinkie-user-settings__scroll') return null; return body.querySelector(sel); }};
   const window = {localStorage, addEventListener: (t, f) => (winListeners[t] ||= []).push(f), Pinkie: {domWatch: {poll: (f, ms) => polls.push([f, ms])}}};
+  if (native) window.__pinkieMetrePrefsNative = true;
   vm.runInNewContext(SRC, {window, document});
   const fire = (t, detail) => { for (const f of winListeners[t] || []) f({detail}); };
   fire('pinkie:settings-ready', scroll);
@@ -151,8 +152,24 @@ test('原生值不认识时按原生默认「接近底部时」显示；弹层�
   assert.deepEqual(e.pressed(), ['off']);
 });
 
+const GUARD = 'if (window.__pinkieMetrePrefsNative) return;';
+
+test('cle-core 原生已接管（window.__pinkieMetrePrefsNative）：开头就返回，不挂卡片、不挂任何监听、不轮询', () => {
+  // 守卫是 IIFE 里的第一条语句：IIFE 开头到守卫之间去掉注释只剩 'use strict'。
+  const head = SRC.slice(SRC.indexOf('(() => {'), SRC.indexOf(GUARD));
+  assert.deepEqual(head.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('//')), ['(() => {', "'use strict';"]);
+  const e = env({native: true});
+  assert.equal(e.card, null);
+  assert.equal(e.scroll.querySelector('.pk-metre-prefs'), null);
+  assert.equal(e.scroll.querySelector('.pk-metre-skills'), null);
+  for (const t of ['pinkie:settings-ready', 'keydown', 'laolao:modechange']) assert.equal(e.winListeners(t).length, 0, t);
+  assert.equal(e.polls.length, 0);
+  assert.ok(env().card, '没有标记时照常挂（对照）');
+});
+
 test('健康度和接入：不新增观察器 / 定时器 / window.__ 全局；头片段加载、regions.json 登记；不把原生齿轮露回来', () => {
-  assert.doesNotMatch(SRC, /new\s+MutationObserver|setInterval\s*\(|window\.__[A-Za-z]/);
+  // 唯一例外是开头那行只读守卫（cle-core 原生接管的标记，本文件不写它）。
+  assert.doesNotMatch(SRC.replace(GUARD, ''), /new\s+MutationObserver|setInterval\s*\(|window\.__[A-Za-z]/);
   assert.match(read('ui/injections/laolao-head.fragment.html'), /<script defer src="\/laolao-metre-prefs\.js\?v=@hash"><\/script>/);
   const regions = JSON.parse(read('ui/injections/regions.json'));
   const list = Array.isArray(regions) ? regions : regions.regions;

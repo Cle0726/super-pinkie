@@ -244,3 +244,10 @@ K7.md 记录当时 `sentry-dev` 的 `?experimental=1` 被 `connectorConfig` 一�
 ### 待用户 / 待 K5
 - 缺陷 A（根 `SKILL.md` + 子目录技能 → 路径翻倍）与缺陷 B（installConfirm 半装 + 临时目录残留）需决定是否另立修复单；建议与 `#792` 作者协同（B 的「同批同名」触发可被 `#792` 预检消除，但「本机已装同名」回滚仍需补）。
 - K7-3 兼容层：0/10 < 6/10，不做，待用户决定。
+
+**2026-12-14 后注（只核 Git 历史）**：上文“需决定是否另立修复单”是 [#808](https://github.com/Cle0726/super-pinkie/pull/808) 当时的待办。§2.3 的根与子目录路径翻倍、§2.4 的本机同名冲突半装和临时目录残留已有对应修复，不按旧记录重复派工。
+
+- [#829](https://github.com/Cle0726/super-pinkie/pull/829)（修复提交 [`f8dc7597`](https://github.com/Cle0726/super-pinkie/commit/f8dc7597b88271cbfdc0d6d6e3e6ee8ebb7f8f10)）于 12 月 3 日 16:33 UTC 合入 [`852d719b`](https://github.com/Cle0726/super-pinkie/commit/852d719b8e5fe485f7cb428b49ad0c3e1a7c9fbd)，记录的是离线回归。
+- [#831](https://github.com/Cle0726/super-pinkie/pull/831)（复跑记录 [`9d95f699`](https://github.com/Cle0726/super-pinkie/commit/9d95f699258ee4016e194384884937a01ca9fb67)）于同日 16:50 UTC 合入 [`d0006070`](https://github.com/Cle0726/super-pinkie/commit/d000607039e003497dd4c3f841274d056859ebf8)，只改 `briefs/cle-core-1120/progress/K7.md`。两个分支提交的唯一父提交都是 [`9483bf6d`](https://github.com/Cle0726/super-pinkie/commit/9483bf6da29dee24dc6112583ba896475713f358)，这也是 #831 声明的实测基准。该记录中的 `nuwa-skill` 预览失败来自修复前的基准，不是 #829 合入后的回归证据。
+
+本次未跑真实仓库或真机。修后效果仍需在包含 #829 的版本上另行核实；旧 CI 不代替复测或当前门禁。K7-3 仍未完成，待用户决定。
