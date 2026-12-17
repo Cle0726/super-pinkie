@@ -628,67 +628,67 @@
   // ---------- N4 shortcut sheet ----------
   const k = (mac, win) => isMac ? mac : (win || mac.replace(/⌘/g, 'Ctrl+').replace(/⇧/g, 'Shift+').replace(/⌥/g, 'Alt+').replace(/⌃/g, 'Ctrl+'));
   function hotkeyLabel() {
-    const prefs = window.__pinkieNativeBridge && window.__pinkieShortcutPrefs;
-    const value = prefs?.hotkey;
+    const value = (window.__pinkieNativeBridge && window.__pinkieShortcutPrefs)?.hotkey;
     if (value === null) return '已关闭';
     if (!value || value === 'default') return isMac ? '⌥Space' : 'Ctrl+Alt+Space';
     return isMac ? value.replace(/Alt\+?/gi, '⌥').replace(/(Ctrl|Control)\+?/gi, '⌃').replace(/Shift\+?/gi, '⇧').replace(/(Cmd|Command|Meta)\+?/gi, '⌘') : value;
   }
-  function shortcutGroups() {
-    return [
-      ['会话', [
-        ['新会话', k('⌘N')], ['临时会话', k('⌘⇧N')], ['命令面板（找页面、会话）', k('⌘K')],
-        ['上一条 / 下一条提问', k('⌥↑ / ⌥↓', 'Alt+↑ / Alt+↓')], ['长对话目录', '顶栏「目录」'],
-      ]],
-      ['输入框', [
-        ['发送', 'Enter'], ['换行', k('⇧Enter', 'Shift+Enter')], ['提及文件或会话', '@'],
-        ['编辑消息时发送', k('⌘Enter')], ['取消编辑 / 关闭弹窗', 'Esc'],
-      ]],
-      ['侧栏', [
-        ['多选会话', k('⌘ 点击', 'Ctrl+点击') + ' · ' + k('⇧ 点击', 'Shift+点击')], ['在列表里移动', '↑ / ↓'],
-        ['打开会话', 'Enter'], ['改名', 'F2'], ['归档（可撤销）', 'Delete'], ['取消选择', 'Esc'],
-      ]],
+  function shortcutGroups() { return [
+      ['会话', [['新会话', k('⌘N')], ['临时会话', k('⌘⇧N')], ['命令面板（找页面、会话）', k('⌘K')],
+        ['上一条 / 下一条提问', k('⌥↑ / ⌥↓', 'Alt+↑ / Alt+↓')], ['长对话目录', '顶栏「目录」']]],
+      ['输入框', [['发送', 'Enter'], ['换行', k('⇧Enter', 'Shift+Enter')], ['提及文件或会话', '@'],
+        ['编辑消息时发送', k('⌘Enter')], ['取消编辑 / 关闭弹窗', 'Esc']]],
+      ['侧栏', [['多选会话', k('⌘ 点击', 'Ctrl+点击') + ' · ' + k('⇧ 点击', 'Shift+点击')], ['在列表里移动', '↑ / ↓'],
+        ['打开会话', 'Enter'], ['改名', 'F2'], ['归档（可撤销）', 'Delete'], ['取消选择', 'Esc']]],
       ['作品', [['上一个 / 下一个版本', '← / →'], ['关闭预览', 'Esc']]],
-      ['全局', [
-        ['快速提问（在任何地方）', hotkeyLabel()], ['快捷键一览', k('⌘/')], ['显示 / 隐藏侧栏', k('⌘B')], ['打开 / 收起工作台', k('⌥⌘B')], ['终端面板', k('⌃`', 'Ctrl+`')],
-      ]],
-      ['代码工作台', [
-        ['快速打开文件', k('⌘P')], ['命令', k('⇧⌘P', 'Ctrl+Shift+P')], ['在文件中搜索', k('⇧⌘F', 'Ctrl+Shift+F')],
-        ['保存', k('⌘S')], ['问碧琪（带上选中的代码）', k('⌘L')], ['行内修改', k('⌘I')],
-      ]],
-    ];
-  }
-  let sheet = null;
+      ['全局', [['快速提问（在任何地方）', hotkeyLabel()], ['快捷键一览', k('⌘/')], ['显示 / 隐藏侧栏', k('⌘B')], ['打开 / 收起工作台', k('⌥⌘B')], ['终端面板', k('⌃`', 'Ctrl+`')]]],
+      ['代码工作台', [['快速打开文件', k('⌘P')], ['命令', k('⇧⌘P', 'Ctrl+Shift+P')], ['在文件中搜索', k('⇧⌘F', 'Ctrl+Shift+F')],
+        ['保存', k('⌘S')], ['问碧琪（带上选中的代码）', k('⌘L')], ['行内修改', k('⌘I')]]],
+  ]; }
+  let sheet = null; let openSeq = 0;
   async function openShortcuts() {
     if (sheet) { sheet.close(); return null; }
-    try { window.__pinkieShortcutPrefs = await window.__pinkieNativeBridge?.loadPrefs?.(); } catch {}
-    const mask = el('div', 'laolao-modal-mask pinkie-tools-mask');
-    const box = el('div', 'laolao-modal pinkie-tools-modal pinkie-shortcuts');
-    box.setAttribute('role', 'dialog');
-    box.setAttribute('aria-label', '快捷键');
-    const head = el('div', 'pinkie-shortcuts__head');
-    head.append(el('h3', 'laolao-modal__title', '快捷键'), button('关闭快捷键一览', 'pinkie-art-close', () => close(), '×'));
-    const grid = el('div', 'pinkie-shortcuts__grid');
+    const seq = ++openSeq;
+    let opener = document.activeElement;
+    while (opener?.shadowRoot?.activeElement) opener = opener.shadowRoot.activeElement;
+    try {
+      const prefs = await window.__pinkieNativeBridge?.loadPrefs?.();
+      if (seq === openSeq) window.__pinkieShortcutPrefs = prefs;
+    } catch {}
+    if (seq !== openSeq) return null;
+    const mask = el('div', 'laolao-modal-mask pinkie-tools-mask'), box = el('div', 'laolao-modal pinkie-tools-modal pinkie-shortcuts');
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-label', '快捷键'); box.tabIndex = -1;
+    const closeButton = button('关闭快捷键一览', 'pinkie-art-close', close, '×');
+    const head = el('div', 'pinkie-shortcuts__head'), grid = el('div', 'pinkie-shortcuts__grid');
+    head.append(el('h3', 'laolao-modal__title', '快捷键'), closeButton);
     for (const [title, rows] of (window.Pinkie?.metreKeymap?.groups?.(shortcutGroups()) || shortcutGroups())) {   // L38：Metre 里按实际按键补行（laolao-metre-keymap.js），其他模式原样
-      const section = el('section', 'pinkie-shortcuts__group');
-      section.append(el('h4', 'pinkie-shortcuts__title', title));
-      const list = el('dl', 'pinkie-shortcuts__list');
+      const section = el('section', 'pinkie-shortcuts__group'), list = el('dl', 'pinkie-shortcuts__list');
+      section.append(el('h4', 'pinkie-shortcuts__title', title), list); grid.append(section);
       for (const [label, keys] of rows) {
         const row = el('div', 'pinkie-shortcuts__row');
-        row.append(el('dt', '', label), el('dd', '', keys));
-        list.append(row);
+        row.append(el('dt', '', label), el('dd', '', keys)); list.append(row);
       }
-      section.append(list);
-      grid.append(section);
     }
-    box.append(head, grid);
-    const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); } };
-    function close() { mask.remove(); document.removeEventListener('keydown', onKey, true); sheet = null; }
-    document.addEventListener('keydown', onKey, true);
+    box.append(head, grid); mask.append(box);
+    const onKey = event => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
+      if (event.key !== 'Tab' || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey
+        || event.altKey || event.metaKey || (event.target !== closeButton && event.target !== box)) return;
+      event.preventDefault(); event.stopPropagation();
+      // A long sheet has a second, scrollable focus stop; a short sheet only needs its close button.
+      if (event.target === closeButton && box.scrollHeight > box.clientHeight) box.focus({preventScroll: true});
+      else { box.scrollTop = 0; closeButton.focus({preventScroll: true}); }
+    };
+    function close() {
+      if (sheet?.mask !== mask) return;
+      const owned = document.activeElement === closeButton || document.activeElement === box;
+      sheet = null; document.removeEventListener('keydown', onKey, true); mask.remove();
+      if (owned && opener?.isConnected && document.activeElement === document.body) opener.focus?.({preventScroll: true});
+    }
     mask.onpointerdown = event => { if (event.target === mask) close(); };
-    mask.append(box);
-    document.body.append(mask);
-    sheet = {mask, close};
+    document.body.append(mask); document.addEventListener('keydown', onKey, true);
+    sheet = {mask, close}; closeButton.focus({preventScroll: true});
     return sheet;
   }
   document.addEventListener('keydown', event => {
