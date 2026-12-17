@@ -375,11 +375,13 @@
     });
   };
 
-  const closeMenu = () => {
+  const closeMenu = (restoreFocus = false) => {
+    window.removeEventListener("keydown", onMetreMenuKey, true);
+    const anchor = menuAnchor;
     menu?.remove();
-    menu = null;
-    menuAnchor?.setAttribute("aria-expanded", "false");
-    menuAnchor = null;
+    menu = menuAnchor = null;
+    anchor?.setAttribute("aria-expanded", "false");
+    if (restoreFocus && anchor?.isConnected) anchor.focus({preventScroll: true});
   };
 
   const preloadTransitions = async () => {
@@ -782,19 +784,13 @@
   // Keep the surface live: the old SVG banners baked text and an opaque pill
   // into one image. The portrait wrapper is fully ours, so it is safe to give
   // the avatar a halo and small props without touching Lit-managed content.
-  const renderModeButton = (button, mode, {
-    current = false,
-    force = false,
-    animateSwap = false,
-    outgoingMode = null,
-  } = {}) => {
+  const renderModeButton = (button, mode, options = {}) => {
+    const {current = false, force = false, animateSwap = false, outgoingMode = null} = options;
     const currentPortrait = button.querySelector(".laolao-mode-button__portrait");
     const isCurrent = mode.plain && !currentPortrait
       ? button.dataset.plainCurrent === "1"
       : currentPortrait?.classList.contains("is-current") || false;
-    if (!force && button.dataset.mode === mode.id && button.querySelector(".laolao-mode-button__label") && isCurrent === current) {
-      return false;
-    }
+    if (!force && button.dataset.mode === mode.id && button.querySelector(".laolao-mode-button__label") && isCurrent === current) return false;
 
     const outgoingAvatar = animateSwap && !modeFxReduced()
       ? createPortraitImage(outgoingMode?.avatarSmall) || currentPortrait?.querySelector("img")?.cloneNode(true)
@@ -818,11 +814,9 @@
     }
 
     button.dataset.mode = mode.id;
-    const label = document.createElement("span");
-    label.className = "laolao-mode-button__label";
+    const label = modeButtonSpan("laolao-mode-button__label");
     label.textContent = mode.label;
-    const arrow = document.createElement("span");
-    arrow.className = "laolao-mode-button__arrow";
+    const arrow = modeButtonSpan("laolao-mode-button__arrow");
     arrow.setAttribute("aria-hidden", "true");
     if (mode.plain) {
       button.classList.add("laolao-mode-button--plain");
@@ -838,29 +832,20 @@
     return true;
   };
 
-  const createPortraitImage = (src) => {
-    if (!src) return null;
-    const avatar = document.createElement("img");
-    avatar.src = src;
-    avatar.alt = "";
-    avatar.draggable = false;
-    return avatar;
-  };
+  const modeButtonSpan = (className) => Object.assign(document.createElement("span"), {className});
+  const createPortraitImage = (src) =>
+    src ? Object.assign(document.createElement("img"), {src, alt: "", draggable: false}) : null;
 
   const createModePortrait = (mode, current) => {
-    const portrait = document.createElement("span");
-    portrait.className = "laolao-mode-button__portrait";
+    const portrait = modeButtonSpan("laolao-mode-button__portrait");
     portrait.dataset.mode = mode.id;
     portrait.setAttribute("aria-hidden", "true");
     if (current) portrait.classList.add("is-current");
 
-    const halo = document.createElement("span");
-    halo.className = "laolao-mode-button__halo";
-    const fx = document.createElement("span");
-    fx.className = "laolao-mode-button__fx";
-    const bubbles = mode.id === "thinking" ? document.createElement("span") : null;
+    const halo = modeButtonSpan("laolao-mode-button__halo");
+    const fx = modeButtonSpan("laolao-mode-button__fx");
+    const bubbles = mode.id === "thinking" ? modeButtonSpan("laolao-mode-button__fx-bubbles") : null;
     if (bubbles) {
-      bubbles.className = "laolao-mode-button__fx-bubbles";
       bubbles.setAttribute("aria-hidden", "true");
       for (let index = 0; index < 3; index += 1) bubbles.append(document.createElement("i"));
     }
@@ -924,12 +909,25 @@
     option.addEventListener("focus", () => replayModeSignature(option));
   };
 
-  const openMenu = () => {
+  // 先于窄屏抽屉的 document 捕获处理菜单 Esc；不截走输入法、快捷键或普通 Tab。
+  const onMetreMenuKey = (event) => {
+    if (event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const options = [...menu.querySelectorAll('[role="menuitemradio"]')];
+    const index = options.indexOf(event.target), count = options.length;
+    if (!count || (index < 0 && event.target !== menuAnchor)) return;
+    const next = {Home: 0, End: count - 1, ArrowDown: (index + 1) % count,
+      ArrowUp: index <= 0 ? count - 1 : index - 1}[event.key];
+    if (!Number.isInteger(next) && event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "Escape") return closeMenu(true);
+    options[next].focus({preventScroll: true});
+  };
+
+  const openMenu = (event) => {
     if (!trigger) return;
-    if (menu) {
-      closeMenu();
-      return;
-    }
+    if (menu) return closeMenu();
     const current = activeMode();
     menu = document.createElement("div");
     menu.className = "laolao-mode-menu laolao-mode-menu--fx laolao-mode-menu--fx-opening";
@@ -951,10 +949,12 @@
     document.body.append(menu);
     menuAnchor = trigger;
     trigger.setAttribute("aria-expanded", "true");
+    if (current === "metre") {
+      window.addEventListener("keydown", onMetreMenuKey, true);
+      if (event.detail === 0) menu.querySelector('[aria-checked="true"]')?.focus({preventScroll: true});
+    }
     const openedMenu = menu;
-    window.setTimeout(() => {
-      openedMenu.classList.remove("laolao-mode-menu--fx-opening");
-    }, MODE_MENU_FX_ENTRY_LIFETIME);
+    window.setTimeout(() => openedMenu.classList.remove("laolao-mode-menu--fx-opening"), MODE_MENU_FX_ENTRY_LIFETIME);
   };
 
   const openWorkspaceDock = async (mode) => {
