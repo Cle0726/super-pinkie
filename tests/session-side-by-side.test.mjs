@@ -314,3 +314,22 @@ test('register exposes the gateway methods and the hooks', async t => {
   await methods.get('pinkie.chat.sideBySide')({params: {key: PARENT, models: ['relay/a', 'relay/a'], text: 'x'}, respond: (...args) => { answer = args; }});
   assert.deepEqual(answer, [true, {ok: false, error: SAME_MODEL}]);
 });
+
+test('idle status advertises toolsAllow, and a late loss of it rejects the start before creating any session', async t => {
+  const f = fixture(t), methods = new Map();
+  const api = {registerGatewayMethod: (name, handler) => methods.set(name, handler)};
+  let available = true;
+  registerSessionSideBySide(api, {titles: {access: f.access}, root: f.dir, toolsAllowSupported: () => available});
+  const rpc = async (name, params) => {
+    let result;
+    await methods.get(name)({params, respond: (ok, payload) => { assert.equal(ok, true); result = payload; }});
+    return result;
+  };
+  const status = () => rpc('pinkie.chat.sideBySide.status', {key: PARENT});
+  assert.deepEqual(await status(), {ok: true, active: false, phase: 'none', supported: true});
+  available = false;
+  const rejected = await rpc('pinkie.chat.sideBySide', {key: PARENT, models: ['relay/a', 'other/b'], text: '新问题'});
+  assert.deepEqual(rejected, {ok: false, error: TOOLS_UNAVAILABLE, supported: false});
+  assert.deepEqual(await status(), {ok: true, active: false, phase: 'none', supported: false});
+  assert.equal(f.calls.some(([method]) => ['sessions.create', 'chat.send'].includes(method)), false);
+});
