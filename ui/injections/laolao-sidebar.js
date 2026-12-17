@@ -538,41 +538,43 @@
 
   /* ---------- 3. 通用浮层：菜单 / 弹窗 / Toast ---------- */
   let activeMenu = null;
-  function closeMenu() {
-    if (activeMenu) { activeMenu.remove(); activeMenu = null; }
-  }
+  function closeMenu() { activeMenu?.keys?.abort(); activeMenu?.remove(); activeMenu = null; }
   document.addEventListener("pointerdown", (e) => {
     if (activeMenu && !activeMenu.contains(e.target) && !e.target.closest(".laolao-row-btn")) closeMenu();
   }, true);
-
-  function openMenu(anchor, build) {
+  function openMenu(anchor, build, sessionKeys = false) {
     closeMenu();
-    const menu = document.createElement("div");
-    menu.className = "laolao-menu";
-    build(menu);
-    document.body.appendChild(menu);
-    const rect = anchor.getBoundingClientRect();
-    const menuRect = menu.getBoundingClientRect();
-    const left = Math.max(8, Math.min(rect.right - menuRect.width, window.innerWidth - menuRect.width - 8));
-    const below = rect.bottom + 6;
-    const top = below + menuRect.height <= window.innerHeight - 8
-      ? below
-      : Math.max(8, rect.top - menuRect.height - 6);
-    menu.style.left = left + "px";
-    menu.style.top = top + "px";
+    const menu = Object.assign(document.createElement("div"), {className: "laolao-menu"});
+    build(menu); document.body.appendChild(menu);
+    const rect = anchor.getBoundingClientRect(), {width, height} = menu.getBoundingClientRect(), below = rect.bottom + 6;
+    menu.style.left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)) + "px";
+    menu.style.top = (below + height <= window.innerHeight - 8 ? below : Math.max(8, rect.top - height - 6)) + "px";
     activeMenu = menu;
+    if (!sessionKeys || anchor !== document.activeElement || !anchor.matches(':focus-visible')) return;
+    const href = location.href, isItem = el => el.parentElement === menu && el.matches('.laolao-menu__item');
+    const items = () => [...menu.querySelectorAll('button:enabled:not([inert],[hidden],[aria-disabled="true"])')]
+      .filter(el => isItem(el) && el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+    const signal = (menu.keys = new AbortController()).signal;
+    document.addEventListener('focusin', e => { if (menu === activeMenu && !menu.contains(e.target) && menu.querySelector('.laolao-menu__item')) closeMenu(); }, {signal});
+    // Handle Escape before the narrow drawer, but never intercept inline rename or other menus.
+    window.addEventListener('keydown', e => {
+      if (!isItem(e.target) || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+      if (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      if (e.repeat && e.key === 'Enter') { e.preventDefault(); return; }
+      if (!['Escape','ArrowUp','ArrowDown','Home','End'].includes(e.key)) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (e.key === 'Escape') { closeMenu(); if (anchor.isConnected && href === location.href) anchor.focus({preventScroll: true}); return; }
+      const list = items(), i = list.indexOf(e.target), n = list.length;
+      list[({Home: 0, End: n - 1, ArrowUp: (i + n - 1) % n, ArrowDown: (i + 1) % n})[e.key]]?.focus();
+    }, {capture: true, signal});
+    items()[0]?.focus({preventScroll: true});
   }
-
   function menuItem(menu, icon, label, onClick) {
-    const btn = document.createElement("button");
-    btn.type = "button";
+    const btn = Object.assign(document.createElement("button"), {type: "button", className: "laolao-menu__item", innerHTML: (icon || "") + "<span></span>"});
     btn.setAttribute("aria-label", label);
-    btn.className = "laolao-menu__item";
-    btn.innerHTML = (icon || "") + `<span></span>`;
     btn.querySelector("span").textContent = label;
     btn.addEventListener("click", (e) => { e.stopPropagation(); onClick(); });
-    menu.appendChild(btn);
-    return btn;
+    return menu.appendChild(btn);
   }
 
   function showModal({ title, body, dangerText, busyText = "处理中…", onConfirm }) {
@@ -1242,7 +1244,7 @@
       const divider=document.createElement('div');divider.className='laolao-menu__divider';menu.appendChild(divider);
       const remove=menuItem(menu,ICONS.trash,'删除会话和记录…',()=>askDeleteSession(key,title));
       remove.classList.add('laolao-menu__item--danger');
-    });
+    }, !archived && anchor.matches?.('.pinkie-chat-session-menu'));
   }
 
   /* ---------- 4. 分组 UI ---------- */
@@ -1509,10 +1511,8 @@
     openMenu(anchor, menu => {
       menuItem(menu, ICONS.archive, '已归档的会话'+(runningArchived?` · ${runningArchived} 个运行中`:''), () => { closeMenu(); openArchive(); });
       menuItem(menu, ICONS.more, '会话管理', () => { closeMenu(); openSessionManagement(anchor); });
-      menuItem(menu, ICONS.folder, '打开文件夹建项目…', () => {
-        closeMenu(); void addFolderProject(null, {bindCurrent: false});
-      });
-    });
+      menuItem(menu, ICONS.folder, '打开文件夹建项目…', () => { closeMenu(); void addFolderProject(null, {bindCurrent: false}); });
+    }, true);
   }
 
   /* ---------- 6. 行内按钮与项目菜单 ---------- */
