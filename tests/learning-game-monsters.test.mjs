@@ -76,8 +76,26 @@ test('讨伐用模型新变体（不是原题），盲答复核通过；两次�
   assert.notEqual(h2.items[0].variant.source, 'local', '第二次也是新变体（原题赢了不算收服）');
   const r2 = drill.answer({sessionId: h2.sessionId, itemId: 'h1', correct: true});
   assert.ok(r2.game.awards.some(a => a.kind === 'capture'));
-  assert.equal(game.modules.monsters.list({filter: 'captured'}).monsters.length, 1);
+  const captured = game.modules.monsters.list({filter: 'captured'}).monsters;
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0].wins, 2, '收服后进度应为 2/2');
   assert.ok(game.read().wallet.shards.any >= 1);
+});
+
+test('错题怪进度以是否收服为准，不把提前重打的时间戳计作收服，也不改写旧存档', t => {
+  const {game} = gameFixture(t);
+  bornWrong(game, 's1', 'k1');
+  const {monsters} = game.modules;
+  const [fresh] = monsters.list({}).monsters;
+  assert.equal(fresh.wins, 0);
+  const now = game.now();
+  const history = [now - 1000, now];
+  game.mutate(state => { state.monsters.list[fresh.id].wins = history; });
+  assert.equal(monsters.list({}).monsters[0].wins, 1, '未满足间隔只能显示 1/2');
+  assert.deepEqual(game.read().monsters.list[fresh.id].wins, history);
+  game.mutate(state => { Object.assign(state.monsters.list[fresh.id], {state: 'captured', capturedAt: now, wins: [now - 3 * DAY]}); });
+  assert.equal(monsters.list({filter: 'captured'}).monsters[0].wins, 2);
+  assert.deepEqual(game.read().monsters.list[fresh.id].wins, [now - 3 * DAY]);
 });
 
 test('盲答对不上（答案可能不唯一）就不用这道变体；离线时退回原题并标 local', async t => {
