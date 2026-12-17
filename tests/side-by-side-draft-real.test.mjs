@@ -54,6 +54,47 @@ for (const reason of ['unknown method', 'unsupported']) {
   });
 }
 
+for (const reason of ['unknown method', 'unsupported', 'unsupported then unknown method']) {
+  test(`并排答：运行中的状态探测区分方法缺失和禁止新开（${reason}，${engine}）`, async t => {
+    const page = await open(t), input = page.locator('#pane textarea');
+    await page.locator('.pinkie-tray-btn').click();
+    await page.locator(tray).click();
+    await page.keyboard.press('Escape');
+    await until(page, () => document.querySelector('.pinkie-sbs-toggle')?.getAttribute('aria-pressed') === 'true');
+    await input.fill('先发起比较');
+    await input.press('Enter');
+    await page.locator('.pinkie-sbs[data-phase="running"]').waitFor();
+    const observed = await page.evaluate(async ({KEY, action, reason}) => {
+      const side = window.Pinkie.sideBySide, api = window.__laolaoSidebar, rpc = api.gwRequest;
+      const probeKey = 'agent:main:unsupported-probe';
+      let activePolls = 0;
+      api.gwRequest = async (method, params) => {
+        if (method !== action + '.status') return rpc(method, params);
+        if (params.key === probeKey) return {ok: true, active: false, phase: 'none', supported: false};
+        if (++activePolls === 1 && reason.includes('unknown method')) return {ok: false, error: 'unknown method: ' + method};
+        return rpc(method, params);
+      };
+      await side.refresh(reason === 'unknown method' ? KEY : probeKey);
+      const activeAfterProbe = side.active(KEY), canBegin = side.supported();
+      Object.assign(window.__test.fake, {
+        phase: 'choosing', sides: {left: 'final', right: 'final'}, texts: {left: '由状态轮询补回的答案', right: '另一边'},
+      });
+      await side.refresh(KEY);
+      await side.refresh(KEY);
+      return {activePolls, activeAfterProbe, canBegin, phase: side.view(KEY)?.phase,
+        starts: window.__test.calls.filter(c => c.method === action).length,
+        native: window.__test.calls.filter(c => c.method === 'native-send').length};
+    }, {KEY, action, reason});
+    assert.deepEqual(observed, {activePolls: reason === 'unsupported' ? 2 : 1, activeAfterProbe: true,
+      canBegin: false, phase: reason === 'unsupported' ? 'choosing' : 'running', starts: 1, native: 0});
+    await until(page, () => document.querySelector('.pinkie-sbs-toggle')?.disabled);
+    if (reason === 'unsupported') {
+      await until(page, () => document.querySelector('.pinkie-sbs__text[data-side="left"]')?.textContent === '由状态轮询补回的答案');
+      assert.equal(await page.locator('.pinkie-sbs__discard').isEnabled(), true);
+    }
+  });
+}
+
 for (const scenario of ['拒绝', '能力撤回', '断线', '空回执', '无活动', '已受理', '新正文', '改后写回', '切会话', '同名草稿换会话', '仅状态变化']) {
   test(`并排答：${scenario}，只在原会话原草稿明确受理后清空（${engine}）`, {timeout: 30_000}, async t => {
     const page = await open(t), input = page.locator('#pane textarea');
