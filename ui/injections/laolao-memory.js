@@ -3,8 +3,7 @@
 
   const modeLabels = {chat: "唠嗑模式", project: "项目模式", thinking: "想法模式", learning: "学习模式", unrestricted: "无限制模式"};
   const kindLabels = {identity: "稳定身份", preference: "偏好", feedback: "纠正与默契", decision: "长期决策", fact: "稳定事实", reference: "参考位置"};
-  let layer = null;
-  let editorRecord = null;
+  let layer = null, editorRecord = null, draftRevision = 0;
 
   const sessionKey = () => document.querySelector("openclaw-app-shell")?.context?.gateway?.snapshot?.sessionKey ||
     new URLSearchParams(location.search).get("session") || "";
@@ -28,22 +27,18 @@
     status.dataset.error = error ? "1" : "0";
   };
 
-  const close = () => {
-    layer?.remove();
-    layer = null;
-    editorRecord = null;
-  };
+  const close = () => { layer?.remove(); layer = null; editorRecord = null; };
 
   const form = () => layer?.querySelector(".laolao-memory-editor");
   const closeEditor = () => {
-    const value = form();
-    if (value) value.hidden = true;
+    const value = form(); if (value) value.hidden = true;
     editorRecord = null;
   };
 
   const openEditor = (record = null) => {
     const value = form();
     if (!value) return;
+    draftRevision++;
     editorRecord = record;
     value.hidden = false;
     value.querySelector('[name="kind"]').value = record?.kind || "preference";
@@ -113,25 +108,29 @@
     }
   };
 
-  const save = async () => {
-    const value = form();
-    if (!value) return;
+  const save = async submit => {
+    const value = form(), revision = draftRevision;
+    if (!value || value.hidden || submit.disabled) return;
+    const field = name => value.querySelector(`[name="${name}"]`);
     const payload = {
-      sessionKey: sessionKey(),
-      id: editorRecord?.id,
-      kind: value.querySelector('[name="kind"]').value,
-      key: value.querySelector('[name="key"]').value,
-      text: value.querySelector('[name="text"]').value,
-      tags: value.querySelector('[name="tags"]').value.split(/[，,;；]/).map(item => item.trim()).filter(Boolean),
-      pinned: value.querySelector('[name="pinned"]').checked,
+      sessionKey: sessionKey(), id: editorRecord?.id,
+      kind: field("kind").value, key: field("key").value, text: field("text").value,
+      tags: field("tags").value.split(/[，,;；]/).map(item => item.trim()).filter(Boolean),
+      pinned: field("pinned").checked,
     };
     if (editorRecord && !payload.key) payload.key = editorRecord.key;
+    submit.disabled = true; submit.textContent = "保存中…";
     try {
       await request("pinkie.memory.remember", payload, 16000);
-      closeEditor();
-      setStatus("已保存到当前模式，不会同步到其他模式");
-      await load();
-    } catch (error) { setStatus(error.message || "保存失败", true); }
+    } catch (error) {
+      if (form() === value) setStatus((revision === draftRevision ? "" : "上一份记忆未保存：") + (error.message || "保存失败"), true);
+      return;
+    } finally {
+      submit.disabled = false; submit.textContent = "保存记忆";
+    }
+    if (form() !== value) return;
+    if (revision === draftRevision) { closeEditor(); setStatus("已保存到当前模式，不会同步到其他模式"); }
+    await load();
   };
 
   const showClearConfirm = () => {
@@ -142,6 +141,7 @@
   const buildEditor = () => {
     const editor = node("section", "laolao-memory-editor");
     editor.hidden = true;
+    for (const event of ["input", "change"]) editor.addEventListener(event, () => { draftRevision++; });
     const kind = node("select"); kind.name = "kind"; kind.setAttribute("aria-label", "记忆类型");
     for (const [value, label] of Object.entries(kindLabels)) {
       const option = node("option", "", label); option.value = value; kind.append(option);
@@ -153,7 +153,7 @@
     const pinned = node("input"); pinned.type = "checkbox"; pinned.name = "pinned"; checks.append(pinned, document.createTextNode("重要记忆，优先参考"));
     const actions = node("div", "laolao-memory-editor__actions");
     const cancel = node("button", "laolao-memory-button", "取消"); cancel.type = "button"; cancel.addEventListener("click", closeEditor);
-    const submit = node("button", "laolao-memory-button laolao-memory-button--primary", "保存记忆"); submit.type = "button"; submit.addEventListener("click", save);
+    const submit = node("button", "laolao-memory-button laolao-memory-button--primary", "保存记忆"); submit.type = "button"; submit.addEventListener("click", () => save(submit));
     actions.append(cancel, submit);
     editor.append(kind, key, text, tagInput, checks, actions);
     return editor;
