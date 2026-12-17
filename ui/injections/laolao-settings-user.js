@@ -1412,7 +1412,7 @@
       return;
     }
     options[index].click();
-    setStatus("appearance", "主题已保存到这台设备。", "success");
+    setStatus("appearance", value === "custom" ? "" : "主题已保存到这台设备。", value === "custom" ? "" : "success");
     window.requestAnimationFrame(syncAppearance);
   }
   function chooseNativeThemeMode(value) {
