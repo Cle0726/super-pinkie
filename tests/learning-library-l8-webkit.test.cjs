@@ -63,6 +63,7 @@ test('embedded shelf: return from reading, refresh progress and dismiss one laye
   t.after(() => { library.db.close(); fs.rmSync(root, {recursive: true, force: true}); });
   const id = '1234567890abcdef12345678';
   library.commitBook({id, title: '回到书架', type: 'article'}, [{text: '临时正文', label: '第一节'}]);
+  library.commitBook({id: '2234567890abcdef12345678', title: '第二份资料', type: 'article'}, [{text: '另一本书', label: '开头'}]);
   registerLearningLibrary({on() {}, registerGatewayMethod: (key, fn) => methods.set(key, fn)}, {library});
   const service = await harnessModule.isolatedService();
   t.after(() => service.close());
@@ -86,9 +87,26 @@ test('embedded shelf: return from reading, refresh progress and dismiss one laye
     const r = node.getBoundingClientRect();
     return node.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
   }), 'hidden page tools must not intercept the close button');
+  await button('查找').click();
+  const search = page.getByRole('searchbox', {name: '查找原文'});
+  await search.fill('临时正文');
+  await search.press('Enter');
+  await page.locator('.pinkie-reader__content mark').waitFor();
+  assert.ok(await button('下一处').isEnabled());
   await close.click();
-  await shelf.getByText(/100%/).waitFor();
+  await shelf.getByText(/100%/).first().waitFor();
   assert.ok(library.get(id).lastOpenedAt);
+  await shelf.getByText('第二份资料', {exact: true}).click();
+  await page.locator('.pinkie-reader__content').getByText('另一本书').waitFor();
+  await button('查找').click();
+  assert.equal(await search.inputValue(), '');
+  assert.ok(await button('下一处').isDisabled(), 'the previous book’s search results must not move this reader');
+  await search.fill('另一本书');
+  await search.press('Enter');
+  await page.locator('.pinkie-reader__content mark').waitFor();
+  await search.fill('新查询');
+  assert.ok(await button('下一处').isDisabled());
+  await close.click();
   await button('剪藏网页').click();
   await page.getByRole('textbox', {name: '要剪藏的网页网址'}).press('Escape');
   assert.ok(await shelf.isVisible());
@@ -96,7 +114,7 @@ test('embedded shelf: return from reading, refresh progress and dismiss one laye
   await button('关闭资料库').click();
   await page.locator('.desk-page[data-view="today"]').waitFor();
   await button('书架').click();
-  await shelf.getByText(/100%/).waitFor();
+  await shelf.getByText(/100%/).first().waitFor();
 });
 
 test('PDF fit width uses the full reading area without widening prose or disabling zoom', async t => {
