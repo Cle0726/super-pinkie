@@ -415,6 +415,7 @@ export class LearningGame {
     const state = this.read();
     const date = this.today();
     const quests = this.questsFor(state, date);
+    const chest = this.chestAllowance(state, date);
     const season = seasonOn(date);
     const owned = new Set(state.forms.owned);
     const levels = {};
@@ -429,7 +430,7 @@ export class LearningGame {
       rank: E.rankFor({gold: state.stats.gold, predicted: boss.bestPredicted || 0}, this.economy),
       form: {equipped: state.forms.equipped, owned: [...owned], levels, awakened: [...state.forms.awakened], v2note: state.forms.v2note && !state.forms.v2note.seen ? state.forms.v2note : null, v3note: state.forms.v3note && !state.forms.v3note.seen ? state.forms.v3note : null},
       items: {owned: [...(state.items.owned || [])], equipped: {...(state.items.equipped || {})}, names: Object.fromEntries((state.items.owned || []).map(id => [id, this.itemName(id)]))},
-      today: {date, jar: {sets: pactDay?.drillFinished || 0, goal: targets.goal, unit: 'sets'}, streak: streak?.current || 0, quests: quests.list, chestReady: quests.chest.ready && !quests.chest.opened, loop: this.loopToday(state, date, monsters)},
+      today: {date, jar: {sets: pactDay?.drillFinished || 0, goal: targets.goal, unit: 'sets'}, streak: streak?.current || 0, quests: quests.list, chestReady: quests.chest.ready && chest.opened < chest.limit, loop: this.loopToday(state, date, monsters)},
       boss, monsters, targets,
       season: {term: season?.term || null, name: season?.name || '', until: season?.to || null, limitedSkus: this.shelves(state).limited.map(s => s.sku)},
       wishlist: this.wishlistView(state),
@@ -792,16 +793,22 @@ export class LearningGame {
       return {awards: this.grant(state, `quest:${id}`, {type: 'quest', id}, [{kind: 'stars', amount: E.boosted(item.reward.stars, {event: 'quest', form, economy: this.economy}).value, reason: `委托完成：${item.title}`, fx: 'medium'}])};
     });
   }
+  chestAllowance(state, date) {
+    const bonus = this.form(state)?.bonus;
+    const quest = state.quests[date];
+    const opened = quest?.chestOpens ?? Number(Boolean(quest?.chest));
+    return {opened, limit: 1 + (bonus?.kind === 'chestExtra' ? bonus.add : 0)};
+  }
+
   openChest({requestId} = {}) {
     return this.once('chest.open', requestId, state => {
       const date = this.today();
       this.questTick(state);
       const view = this.questsFor(state, date);
-      const extra = this.form(state)?.bonus?.kind === 'chestExtra' ? this.form(state).bonus.add : 0;
-      const q = state.quests[date];
-      const opened = q.chestOpens || 0;
       if (!view.chest.ready) fail('三个委托都领完才能开宝箱');
-      if (opened >= 1 + extra) fail('今天的宝箱已经开过了');
+      const {opened, limit} = this.chestAllowance(state, date);
+      if (opened >= limit) fail('今天的宝箱已经开过了');
+      const q = state.quests[date];
       q.chestOpens = opened + 1;
       q.chest = true;
       const rng = E.mulberry32(E.seedFrom('chest', date, opened));

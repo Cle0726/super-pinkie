@@ -489,12 +489,14 @@
   const mentions = new Map();  // session key → Map(label → {kind, key|path, size})
   const mentionMap = (key = currentKey()) => { if (!mentions.has(key)) mentions.set(key, new Map()); return mentions.get(key); };
   let mentionUi = null;
+  const mentionKey = input => input.closest('openclaw-chat-pane')?.state?.sessionKey || currentKey();
   function closeMentions() { mentionUi?.panel.remove(); mentionUi = null; }
-  function mentionQuery(input) {
-    const before = input.value.slice(0, input.selectionStart ?? input.value.length);
-    const match = /(^|[\s(（])@([^\s@]{0,40})$/u.exec(before);
-    return match ? {query: match[2], start: before.length - match[2].length - 1} : null;
-  }
+  const stillCurrent = ({input, value, caret, key, route, agent}) => input.isConnected && input === document.activeElement
+    && input.value === value && input.selectionStart === caret && input.selectionEnd === caret
+    && mentionKey(input) === key && currentKey() === route && currentAgent() === agent;
+  // A → B → A can reuse both the textarea and its text. Invalidate the request on the first hop.
+  for (const name of ['pinkie:session-selected', 'popstate', 'laolao:modechange']) window.addEventListener(name, closeMentions);
+  document.addEventListener('selectionchange', () => { if (mentionUi && !stillCurrent(mentionUi)) closeMentions(); });
   function fuzzy(text, query) {
     if (!query) return 1;
     const hay = text.toLowerCase(), needle = query.toLowerCase();
@@ -519,58 +521,56 @@
     return value;
   }
   let sessionsCache = {at: 0, agent: '', rows: []};
-  async function recentSessions() {
-    const agent = currentAgent();
-    if (sessionsCache.agent === agent && Date.now() - sessionsCache.at < 15_000) return sessionsCache.rows;
+  async function recentSessions(agent, key) {
+    if (sessionsCache.agent === agent && sessionsCache.key === key && Date.now() - sessionsCache.at < 15_000) return sessionsCache.rows;
     try {
       const listed = await request('sessions.list', {agentId: agent, limit: 200}, 10_000);
-      sessionsCache = {at: Date.now(), agent, rows: (listed?.sessions || [])
-        .filter(item => item?.key && item.key !== currentKey() && !/:subagent:/i.test(item.key) && !isTemp(item.key) && !item.archivedAt)
+      sessionsCache = {at: Date.now(), agent, key, rows: (listed?.sessions || [])
+        .filter(item => item?.key && item.key !== key && !/:subagent:/i.test(item.key) && !isTemp(item.key) && !item.archivedAt)
         .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
         .map(item => ({key: item.key, title: item.label || item.displayName || item.derivedTitle || '新会话'}))};
-    } catch {}
+    } catch { return []; }
     return sessionsCache.rows;
   }
-  async function mentionCandidates(query) {
-    const key = currentKey();
+  async function mentionCandidates(query, {key, agent}) {
     const [files, sessions] = await Promise.all([projectFiles(key), (async () => {
-      if (!query) return (await recentSessions()).slice(0, 6);
+      if (!query) return (await recentSessions(agent, key)).slice(0, 6);
       const mode = window.__laolaoSidebar?.mode || 'chat';
       try {
-        const found = await request('pinkie.session.search', {agentId: currentAgent(), mode, query, limit: 8}, 5000);
+        const found = await request('pinkie.session.search', {agentId: agent, mode, query, limit: 8}, 5000);
         if (found?.ok) return (found.results || []).filter(item => item.key !== key && !isTemp(item.key)).map(item => ({key: item.key, title: item.title || '新会话'}));
       } catch {}
-      return (await recentSessions()).filter(item => fuzzy(item.title, query)).slice(0, 6);
+      return (await recentSessions(agent, key)).filter(item => fuzzy(item.title, query)).slice(0, 6);
     })()]);
     const fileHits = files.bound ? files.files.map(path => ({path, score: fuzzy(path, query)})).filter(item => item.score)
       .sort((a, b) => b.score - a.score || a.path.length - b.path.length).slice(0, 6) : [];
     return {bound: files.bound, files: fileHits, sessions: sessions.slice(0, 6)};
   }
   async function showMentions(input) {
-    const found = mentionQuery(input);
-    if (!found) { closeMentions(); return; }
-    const token = Symbol('mention');
-    if (!mentionUi) {
-      const panel = el('div', 'pinkie-mention');
-      panel.setAttribute('role', 'listbox');
-      panel.setAttribute('aria-label', '提及文件或会话');
-      document.body.append(panel);
-      mentionUi = {panel, input, items: [], active: 0, token};
-    }
-    mentionUi.token = token;
-    const data = await mentionCandidates(found.query);
-    if (!mentionUi || mentionUi.token !== token) return;
-    const {panel} = mentionUi;
-    panel.replaceChildren();
-    const items = [];
+    closeMentions();
+    const {value, selectionStart: caret} = input;
+    const match = /(^|[\s(（])@([^\s@]{0,40})$/u.exec(value.slice(0, caret));
+    if (!match || caret !== input.selectionEnd) return;
+    const panel = el('div', 'pinkie-mention');
+    panel.setAttribute('role', 'listbox');
+    panel.setAttribute('aria-label', '提及文件或会话');
+    panel.hidden = true; // The synchronous home Enter handler checks for this marker before deferred hooks.
+    document.body.append(panel);
+    const ui = {panel, input, value, caret, start: caret - match[2].length - 1, key: mentionKey(input),
+      route: currentKey(), agent: currentAgent(), items: [], active: 0};
+    mentionUi = ui;
+    const data = await mentionCandidates(match[2], ui);
+    if (mentionUi !== ui) return;
+    if (!stillCurrent(ui)) return closeMentions();
+    panel.hidden = false;
     const section = (label, rows, render) => {
       if (!rows.length) return;
       panel.append(el('div', 'pinkie-mention__group', label));
       for (const row of rows) {
         const option = render(row);
         option.setAttribute('role', 'option');
-        option.onpointerdown = event => { event.preventDefault(); pick(items.indexOf(option)); };
-        items.push(option);
+        option.onpointerdown = event => { event.preventDefault(); if (mentionUi === ui) pick(ui.items.indexOf(option)); };
+        ui.items.push(option);
         panel.append(option);
       }
     };
@@ -586,9 +586,7 @@
       option.append(el('span', 'pinkie-mention__icon', '💬'), el('span', 'pinkie-mention__label', clip(row.title, 36)));
       return option;
     });
-    if (!items.length) panel.append(el('div', 'pinkie-mention__empty', data.bound ? '没有匹配的文件或会话' : '没有匹配的会话（绑定项目后还能提及文件）'));
-    mentionUi.items = items;
-    mentionUi.active = 0;
+    if (!ui.items.length) panel.append(el('div', 'pinkie-mention__empty', data.bound ? '没有匹配的文件或会话' : '没有匹配的会话（绑定项目后还能提及文件）'));
     highlight();
     const rect = input.closest('.agent-chat__composer-shell, .agent-chat__input')?.getBoundingClientRect() || input.getBoundingClientRect();
     panel.style.left = Math.round(rect.left + 12) + 'px';
@@ -608,19 +606,15 @@
     input.setSelectionRange(caret, caret);
   }
   function pick(index) {
-    if (!mentionUi) return;
-    const option = mentionUi.items[index];
-    const input = mentionUi.input;
-    const found = mentionQuery(input);
+    if (!mentionUi || !stillCurrent(mentionUi)) return closeMentions();
+    const {input, start, caret, value, key, items} = mentionUi;
+    const option = items[index];
     closeMentions();
-    if (!option || !found) return;
+    if (!option) return;
     const kind = option.dataset.kind;
     const label = kind === 'file' ? '@' + option.dataset.path : '@「' + clip(option.dataset.title, 24).replace(/[「」]/g, '') + '」';
-    mentionMap().set(label, kind === 'file' ? {kind, path: option.dataset.path} : {kind, key: option.dataset.key, title: option.dataset.title});
-    const value = input.value;
-    const caret = input.selectionStart ?? value.length;
-    const next = value.slice(0, found.start) + label + ' ' + value.slice(caret);
-    setInputValue(input, next, found.start + label.length + 1);
+    mentionMap(key).set(label, kind === 'file' ? {kind, path: option.dataset.path} : {kind, key: option.dataset.key, title: option.dataset.title});
+    setInputValue(input, value.slice(0, start) + label + ' ' + value.slice(caret), start + label.length + 1);
     paintMentionTags(input);
   }
   // Tags: a strip under the input lists what the message will carry.
@@ -628,7 +622,7 @@
     const shell = input?.closest('.agent-chat__input');
     if (!shell) return;
     let strip = shell.querySelector(':scope > .pinkie-mention-tags');
-    const used = [...mentionMap()].filter(([label]) => input.value.includes(label));
+    const used = [...mentionMap(mentionKey(input))].filter(([label]) => input.value.includes(label));
     if (!used.length) { strip?.remove(); return; }
     if (!strip) { strip = el('div', 'pinkie-mention-tags'); shell.insertBefore(strip, shell.querySelector('.agent-chat__composer-input-row')); }
     strip.replaceChildren(...used.map(([label, item]) => {
@@ -707,33 +701,41 @@
       return true;
     } finally { sendingExpanded = false; }
   }
-  const hasMentions = input => [...mentionMap()].some(([label]) => input.value.includes(label))
+  const hasMentions = input => [...mentionMap(mentionKey(input))].some(([label]) => input.value.includes(label))
     || pasteItems(input.closest('openclaw-chat-pane')?.state || pane()?.state).length > 0;
   document.addEventListener('input', event => {
     const input = event.target?.closest?.('.agent-chat__composer-combobox textarea');
     if (!input) return;
-    void showMentions(input);
+    if (input === document.activeElement) void showMentions(input);
     paintMentionTags(input);
   }, true);
   document.addEventListener('keydown', event => {
     const input = event.target?.closest?.('.agent-chat__composer-combobox textarea');
     if (!input) return;
-    if (mentionUi && mentionUi.items.length) {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault(); event.stopImmediatePropagation();
-        mentionUi.active = (mentionUi.active + (event.key === 'ArrowDown' ? 1 : -1) + mentionUi.items.length) % mentionUi.items.length;
-        highlight(); return;
-      }
-      if ((event.key === 'Enter' || event.key === 'Tab') && !event.isComposing && event.keyCode !== 229) {
-        event.preventDefault(); event.stopImmediatePropagation(); pick(mentionUi.active); return;
-      }
+    if (mentionUi && !stillCurrent(mentionUi)) closeMentions();
+    const count = mentionUi?.items.length;
+    if (count && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      mentionUi.active = (mentionUi.active + (event.key === 'ArrowDown' ? 1 : -1) + count) % count;
+      highlight(); return;
     }
+    if (count && (event.key === 'Enter' || event.key === 'Tab')) return takeMentionKey(event);
     if (mentionUi && event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); closeMentions(); return; }
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 && !sendingExpanded && hasMentions(input)) {
       event.preventDefault(); event.stopImmediatePropagation();
       void sendWithMentions(input);
     }
   }, true);
+  // The later side-by-side listener runs at window capture, before the normal document handler.
+  function takeMentionKey(event) {
+    if (event.target !== mentionUi?.input) return;
+    if ((event.key === 'Enter' || event.key === 'Tab') && !event.isComposing && event.keyCode !== 229) {
+      if (mentionUi.panel.hidden ? event.shiftKey : !mentionUi.items.length) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      if (!mentionUi.panel.hidden) pick(mentionUi.active);
+    }
+  }
+  window.addEventListener('keydown', event => { if (event.key === 'Enter') takeMentionKey(event); }, true);
   document.addEventListener('click', event => {
     const send = event.target?.closest?.('.chat-send-btn');
     if (!send || sendingExpanded || /--(?:stop|voice|laolao-dictation|queue)\b/.test(send.className)) return;
@@ -742,9 +744,7 @@
     event.preventDefault(); event.stopImmediatePropagation();
     void sendWithMentions(input);
   }, true);
-  document.addEventListener('focusout', event => {
-    if (event.target?.closest?.('.agent-chat__composer-combobox textarea')) setTimeout(() => { if (document.activeElement !== mentionUi?.input) closeMentions(); }, 150);
-  });
+  document.addEventListener('focusout', event => { if (event.target === mentionUi?.input) closeMentions(); });
 
   // ---------- C3 / C4 composer chips ----------
   const STYLE_LABEL = {default: '默认', concise: '简洁', detailed: '详细讲解', casual: '口语聊天', formal: '正式书面', custom: '自定义'};
