@@ -379,7 +379,7 @@
     const hotkeyRow = row(notifyCard, "快速提问快捷键", "在任何地方按下，弹出小窗直接问碧琪。");
     const hotkeyLabel = element("kbd", "pinkie-user-settings__kbd", hotkeyRow.control, prettyHotkey(defaultHotkey()));
     const record = button("修改", "pinkie-user-settings__button pinkie-user-settings__button--small", hotkeyRow.control);
-    const off = button("关闭", "pinkie-user-settings__button pinkie-user-settings__button--small", hotkeyRow.control); button("全部快捷键", "pinkie-user-settings__button pinkie-user-settings__button--small pinkie-user-settings__all-keys", hotkeyRow.control, () => void window.PinkieArtifacts?.openShortcuts?.());   // K4：快捷键一览（⌘/ · Ctrl+/）在设置里的入口
+    button("关闭", "pinkie-user-settings__button pinkie-user-settings__button--small", hotkeyRow.control, () => applyHotkey(null)); button("全部快捷键", "pinkie-user-settings__button pinkie-user-settings__button--small pinkie-user-settings__all-keys", hotkeyRow.control, () => void window.PinkieArtifacts?.openShortcuts?.());   // K4：快捷键一览（⌘/ · Ctrl+/）在设置里的入口
     const applyHotkey = async accelerator => {
       let result = {ok: true, accelerator};
       try { result = await bridge()?.pinkieNative({type: "setHotkey", accelerator}) || result; }
@@ -395,7 +395,7 @@
       const onKey = event => {
         event.preventDefault();
         event.stopPropagation();
-        if (event.key === "Escape") { finish(); return; }
+        if (event.key === "Escape") return finish(true);
         if (["Shift", "Alt", "Control", "Meta"].includes(event.key)) return;
         const parts = [];
         if (event.metaKey) parts.push("Cmd");
@@ -407,14 +407,14 @@
         finish();
         void applyHotkey([...parts, code].join("+"));
       };
-      const finish = () => {
+      const finish = (cancelled = false) => {
         window.removeEventListener("keydown", onKey, true);
         record.disabled = false;
+        if (cancelled && document.activeElement === document.body) record.focus({preventScroll: true});
         setText(hotkeyLabel, prettyHotkey(current.hotkey === null ? null : !current.hotkey || current.hotkey === "default" ? defaultHotkey() : current.hotkey));
       };
       window.addEventListener("keydown", onKey, true);
     });
-    off.addEventListener("click", () => applyHotkey(null));
     makeStatus(notifyCard, "notify");
     let current = {};
     const sync = value => {
