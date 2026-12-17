@@ -135,7 +135,6 @@
     }, error => toast(error.message));
     return box;
   }
-
   // ── 输入框：开关、两个模型位子、发送键 ──
   async function arm(key, on = !state(key).armed, {focusComposer = true} = {}) {
     const s = state(key);
@@ -242,7 +241,6 @@
   }
   window.addEventListener('click', intercept, true);
   window.addEventListener('keydown', intercept, true);
-
   // ── 比较轮 ──
   async function start({pane = activePane(), key = currentKey(pane), entryId, text, anchor, models} = {}) {
     if (!key) { toast('先打开一个会话'); return null; }
