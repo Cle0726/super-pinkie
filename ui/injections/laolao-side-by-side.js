@@ -137,7 +137,7 @@
   }
 
   // ── 输入框：开关、两个模型位子、发送键 ──
-  async function arm(key, on = !state(key).armed) {
+  async function arm(key, on = !state(key).armed, {focusComposer = true} = {}) {
     const s = state(key);
     if (!on) { s.armed = false; schedule(); return false; }
     if (active(key)) { toast(WAIT); return false; }
@@ -146,7 +146,7 @@
     s.pick = [left, last.find(model => model && model !== left) || ''];
     s.armed = true; s.armedAt = Date.now();
     schedule();
-    activePane()?.querySelector('.agent-chat__composer-combobox textarea')?.focus();
+    if (focusComposer) activePane()?.querySelector('.agent-chat__composer-combobox textarea')?.focus();
     return true;
   }
   function paintToggle(toggle, key, pane) {
@@ -178,7 +178,9 @@
       if (!toggle) {
         toggle = button('', 'pinkie-sbs-toggle', () => {
           const target = currentKey(activePane());
-          if (target && !toggle.disabled) void arm(target);
+          // Capture the relay before arm awaits the model; the menu may rerender or close.
+          const focusComposer = !window.__pinkieComposerTray?.forwards?.(toggle);
+          if (target && !toggle.disabled) void arm(target, undefined, {focusComposer});
         });
         toggle.innerHTML = ICON + '<span>并排答</span>';
         toggle.setAttribute('aria-label', '并排答');

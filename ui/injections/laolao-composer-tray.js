@@ -26,7 +26,6 @@
     sbs: svg('<rect x="3.500" y="5" width="7.200" height="14" rx="1.800"/><rect x="13.300" y="5" width="7.200" height="14" rx="1.800"/><path class="pk-a" d="M8.600 12h6.800M10.200 10.300L8.600 12l1.600 1.700M13.800 10.300l1.600 1.700-1.600 1.700"/>'),
   };
   const text = node => (node?.textContent || '').replace(/\s+/g, ' ').trim();
-  // 每一行：在这个输入框里找原来的那颗按钮；找不到（这个模式或这个版本没有）就不出这一行。
   const ROWS = [
     {key: 'web', group: 'session', icon: ICON.web, name: '联网搜索', hint: '要最新信息时先搜再答',
       find: input => input.querySelector('.pinkie-chip--web'),
@@ -49,7 +48,7 @@
   ];
   const GROUP_TITLE = {attach: '添加', session: '这个会话', window: '窗口'}, ATTACH_LABEL = {'take photo': '拍照', photo: '图片', file: '文件'};
 
-  let menu = null, anchor = null, timer = 0, signature = '';
+  let menu = null, anchor = null, timer = 0, signature = '', forwarded = null;
   const inputOf = node => node?.closest?.('.agent-chat__input') || null;
   const attachOptions = input => [...(input?.querySelectorAll('.agent-chat__attach-menu-popover .agent-chat__attach-menu-option') || [])];
   const available = input => ROWS.map(row => ({row, node: row.find(input)})).filter(entry => entry.node);
@@ -143,15 +142,17 @@
     }));
     for (const name of ['session', 'window']) {
       group(name, rows.filter(entry => entry.row.group === name).map(({row, node, state}) => {
-        // 原按钮停用时（比如还没读到这个会话的设置），把它自己的说明当副标题，不只是灰掉。
         const why = node.disabled === true ? node.dataset.pinkieTooltip || node.getAttribute('aria-label') || '' : '';
         const item = rowButton({
           // 停用时不显示开关或「默认 ›」：那是没读到时的占位，不是这个会话真的设置。
           icon: row.icon, name: row.name, hint: why || row.hint, state: why ? null : state, disabled: node.disabled === true,
           more: row.more && {...row.more, onClick: () => { close(); row.more.run(node); }},
-        }, () => {
-          if (row.closes) close();
-          node.click();
+        }, ({currentTarget}) => {
+          if (row.closes) { close(); node.click(); return; }
+          currentTarget.focus({preventScroll: true});
+          const previous = forwarded;
+          forwarded = node;
+          try { node.click(); } finally { forwarded = previous; }
         });
         item.dataset.key = row.key;
         return item;
@@ -171,7 +172,6 @@
     button.setAttribute('aria-expanded', 'true');
     render();
     if (!menu.querySelector('.pinkie-tray__item')) { close(); return; }
-    // 开关的状态是各自的脚本异步改的（要等后端回话），菜单开着时跟着看。
     timer = window.setInterval(render, 250);
     if (viaKeyboard) menu.querySelector('.pinkie-tray__item:not(:disabled)')?.focus?.({preventScroll: true});
   }
@@ -229,5 +229,5 @@
   window.Pinkie?.domWatch?.poll(mount, 1000);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, {once: true}); else mount();
 
-  window.__pinkieComposerTray = {mount, close, rows: input => available(input).map(entry => ({key: entry.row.key, ...entry.row.state(entry.node)}))};
+  window.__pinkieComposerTray = {mount, close, forwards: node => forwarded === node, rows: input => available(input).map(entry => ({key: entry.row.key, ...entry.row.state(entry.node)}))};
 })();
