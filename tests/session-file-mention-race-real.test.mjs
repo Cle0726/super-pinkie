@@ -7,7 +7,7 @@ const asset = name => fileURLToPath(new URL('../ui/injections/' + name, import.m
 const alpha = '.pinkie-mention [data-path="notes/alpha.txt"]';
 const beta = '.pinkie-mention [data-path="notes/beta.txt"]';
 
-async function open(browser) {
+async function open(browser, home) {
   const page = await browser.newPage();
   await page.route('**/*', route => route.fulfill({contentType: 'text/html', body: `
     <!doctype html><html data-laolao-mode="project"><body style="padding-top:300px">
@@ -30,6 +30,8 @@ async function open(browser) {
     }};
   });
   await page.addStyleTag({path: asset('laolao-session-tools.css')});
+  // The home script is synchronous, preceding the deferred mention handler.
+  if (home) await page.addScriptTag({path: asset('laolao-startup-home.js')});
   await page.addScriptTag({path: asset('laolao-session-tools.js')});
   await page.evaluate(() => {
     // Like the later side-by-side handler, this sees Enter before document capture.
@@ -54,8 +56,8 @@ const release = (page, index) => page.evaluate(async i => {
 test('项目输入框 @ 文件：候选只属于发起查询的输入、光标和会话', {timeout: 120_000}, async t => {
   const browser = await launchRealBrowser();
   t.after(() => browser.close());
-  const check = (name, run) => t.test(name, async () => {
-    const page = await open(browser);
+  const check = (name, run, home = false) => t.test(name, async () => {
+    const page = await open(browser, home);
     try {
       const input = page.locator('textarea');
       await run(page, input);
@@ -136,6 +138,57 @@ test('项目输入框 @ 文件：候选只属于发起查询的输入、光标�
     });
     assert.equal(await input.inputValue(), '@alpha');
     assert.equal(await page.locator('.pinkie-mention-tag--file').count(), 0);
+  });
+  await check('首页更早的 Enter 拦截不抢挂起查询，也不另建会话', async (page, input) => {
+    assert.equal(await page.evaluate(() => window.__laolaoStartupHome.active), true);
+    await page.evaluate(() => {
+      window.__laolaoSidebar.createSession = () => window.qa.sends.push('home');
+    });
+    await input.fill('@beta');
+    await input.press('Enter');
+    assert.deepEqual(await page.evaluate(() => window.qa.sends), []);
+    assert.equal(await page.locator('.pinkie-mention:visible').count(), 0);
+    await release(page, 0);
+    await input.press('Enter');
+    assert.equal(await input.inputValue(), '@notes/beta.txt ');
+  }, true);
+  await check('分屏 A 的发送回执清空旧输入框，不能撤掉 B 的新查询', async (page, first) => {
+    await page.evaluate(() => {
+      const a = document.querySelector('openclaw-chat-pane');
+      a.state.handleSendChat = () => new Promise(resolve => { window.qa.finish = resolve; });
+      const send = document.createElement('button');
+      send.className = 'chat-send-btn';
+      send.textContent = 'send A';
+      a.append(send);
+      const b = a.cloneNode(true);
+      b.removeAttribute('active');
+      b.state = {sessionKey: 'agent:project:dashboard:b'};
+      a.after(b);
+    });
+    const a = first.first(), b = first.last();
+    await a.fill('@alpha');
+    await release(page, 0);
+    await a.press('Tab');
+    await page.locator('.chat-send-btn').first().click();
+    await page.waitForFunction(() => !!window.qa.finish);
+    await page.evaluate(() => {
+      const [a, b] = document.querySelectorAll('openclaw-chat-pane');
+      a.removeAttribute('active');
+      b.setAttribute('active', '');
+      const {sessionKey} = b.state;
+      history.replaceState(null, '', '?session=' + encodeURIComponent(sessionKey));
+      window.dispatchEvent(new CustomEvent('pinkie:session-selected', {detail: {sessionKey}}));
+    });
+    await b.fill('@beta');
+    // A's actual sendWithMentions continuation dispatches its own input event.
+    await page.evaluate(() => window.qa.finish());
+    await page.waitForFunction(() => document.querySelector('textarea').value === '');
+    await b.press('Enter');
+    assert.deepEqual(await page.evaluate(() => window.qa.sends), []);
+    assert.equal(await b.inputValue(), '@beta');
+    await release(page, 1);
+    await b.press('Enter');
+    assert.equal(await b.inputValue(), '@notes/beta.txt ');
   });
   await check('A → B → A 共用输入框，旧的同名查询失效', async (page, input) => {
     await input.fill('@alpha');
