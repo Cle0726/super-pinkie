@@ -370,30 +370,25 @@
 
   function openSearch(api) {
     searchView?.close();
-    const mask = el('div', 'pinkie-session-search-mask');
-    const dialog = el('section', 'pinkie-session-search-dialog');
-    dialog.setAttribute('role', 'dialog');
-    dialog.setAttribute('aria-modal', 'true');
-    dialog.setAttribute('aria-label', '搜索当前模式的会话');
-    const input = el('input', 'pinkie-session-search-input');
-    input.type = 'search'; input.placeholder = '搜索当前模式的会话和聊天内容';
-    input.setAttribute('aria-label', '搜索当前模式的会话和聊天内容');
-    const filter = el('label', 'pinkie-session-search-filter');
-    const include = el('input'); include.type = 'checkbox';
-    include.setAttribute('aria-label', '包含已归档会话');
+    const mask = el('div', 'pinkie-session-search-mask'), dialog = el('section', 'pinkie-session-search-dialog');
+    dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true'); dialog.setAttribute('aria-label', '搜索当前模式的会话');
+    const input = el('input', 'pinkie-session-search-input'); input.type = 'search';
+    input.placeholder = '搜索当前模式的会话和聊天内容'; input.setAttribute('aria-label', input.placeholder);
+    const filter = el('label', 'pinkie-session-search-filter'), include = el('input');
+    include.type = 'checkbox'; include.setAttribute('aria-label', '包含已归档会话');
     filter.append(include, document.createTextNode('含已归档'));
-    const results = el('div', 'pinkie-session-search-results');
-    results.setAttribute('role', 'listbox'); results.setAttribute('aria-label', '搜索结果');
-    const status = el('div', 'pinkie-session-search-status', '输入关键词搜索当前模式');
-    status.setAttribute('role', 'status');
+    const results = el('div', 'pinkie-session-search-results'); results.setAttribute('role', 'listbox'); results.setAttribute('aria-label', '搜索结果');
+    const status = el('div', 'pinkie-session-search-status', '输入关键词搜索当前模式'); status.setAttribute('role', 'status');
     dialog.append(input, filter, status, results); mask.append(dialog); document.body.append(mask);
     let timer = 0, serial = 0, items = [], selected = 0, closed = false;
-    // Esc closes from anywhere: focus can leave the dialog (a click on its blank area, a native menu) and the
-    // dialog's own keydown never sees the key then.
-    const escape = event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); close(); } };
+    const escape = event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault(); event.stopPropagation(); close();
+      // Only Escape restores focus; the sidebar may have redrawn while searching.
+      if (document.activeElement === document.body) current?.section.querySelector('.pinkie-sidebar-entry--search')?.focus({preventScroll: true});
+    };
     const close = () => { closed = true; serial++; clearTimeout(timer); document.removeEventListener('keydown', escape, true); mask.remove(); if (searchView?.mask === mask) searchView = null; };
-    document.addEventListener('keydown', escape, true);
-    searchView = {mask, mode: api.mode, close};
+    document.addEventListener('keydown', escape, true); searchView = {mask, mode: api.mode, close};
     const open = item => {
       if (!item) return;
       close();
@@ -401,18 +396,19 @@
       else { api.navigateSession(item.key); scrollToSearchHit(api, item); }
     };
     function paint() {
-      results.replaceChildren();
+      const refocus = results.contains(document.activeElement); results.replaceChildren();
       items.forEach((item, index) => {
         const row = button('', '打开会话：' + item.title, () => open(item));
-        row.className = 'pinkie-session-search-result';
-        row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(index === selected));
-        row.append(el('span', 'pinkie-session-search-title', item.title || '新会话'));
-        const excerpt = el('span', 'pinkie-session-search-snippet');
-        highlightSnippet(excerpt, item.snippet, item.hitRanges);
-        row.append(excerpt, el('span', 'pinkie-session-search-time', dateLabel(item.updatedAt)));
-        row.onpointermove = () => { if (selected !== index) { selected = index; paint(); } };
+        row.className = 'pinkie-session-search-result'; row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(index === selected));
+        const excerpt = el('span', 'pinkie-session-search-snippet'); highlightSnippet(excerpt, item.snippet, item.hitRanges);
+        row.append(el('span', 'pinkie-session-search-title', item.title || '新会话'), excerpt, el('span', 'pinkie-session-search-time', dateLabel(item.updatedAt)));
+        row.onfocus = row.onpointermove = event => {
+          if (selected === index || (event.type === 'pointermove' && results.contains(document.activeElement))) return;
+          results.children[selected]?.setAttribute('aria-selected', 'false'); selected = index; row.setAttribute('aria-selected', 'true');
+        };
         results.append(row);
       });
+      if (refocus) (results.children[selected] || input).focus({preventScroll: true});
     }
     function scheduleSearch() {
       clearTimeout(timer);
@@ -443,12 +439,16 @@
     input.oninput = scheduleSearch; include.onchange = scheduleSearch;
     mask.onpointerdown = event => { if (event.target === mask) close(); };
     dialog.onkeydown = event => {
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
-      else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        if (!items.length) return;
+      if (event.defaultPrevented) return;
+      if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229 && event.target === input && items.length) { event.preventDefault(); open(items[selected]); }
+      else if (event.isComposing || event.keyCode === 229) return;
+      else if (event.key === 'Tab' && !event.altKey && !event.metaKey && !event.ctrlKey) {
+        const stops = [input, include, ...results.children], step = event.shiftKey ? -1 : 1;
+        event.preventDefault(); stops[(stops.indexOf(event.target) + step + stops.length) % stops.length].focus();
+      } else if (items.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
         event.preventDefault(); selected = (selected + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
         paint(); results.children[selected]?.scrollIntoView({block: 'nearest'});
-      } else if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229 && event.target === input && items.length) { event.preventDefault(); open(items[selected]); }
+      }
     };
     input.focus();
   }
