@@ -1033,8 +1033,8 @@
     stage.querySelector('textarea').placeholder = busy ? (state.mode === 'steer' ? '递一句话给它（不打断）' : '接着说（等这一步做完再交给它）') : '要做什么？';
     const left = stage.querySelector('.pk-eng-controls__left');
     const right = stage.querySelector('.pk-eng-controls__right');
-    const p = pref();
-    const engineBtn = h('button', 'pk-eng-chip', `<span class="pk-eng-chip__name">${esc(nameOf(p.engine))}</span><span class="pk-eng-chip__model">${esc(p.model ? modelLabel(p.model) : '选模型')}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`);
+    const p = pref(), engineBtn = left.firstElementChild || h('button', 'pk-eng-chip'); // 菜单和子菜单的回焦锚点要跨刷新保留。
+    engineBtn.innerHTML = `<span class="pk-eng-chip__name">${esc(nameOf(p.engine))}</span><span class="pk-eng-chip__model">${esc(p.model ? modelLabel(p.model) : '选模型')}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`;
     engineBtn.onclick = () => (menu ? closeMenu() : openEngineMenu(engineBtn));
     const levelBtn = h('button', 'pk-eng-chip pk-eng-chip--level', `<span class="pk-eng-chip__name">${esc(LEVEL_SHORT[p.level || 'full-access'])}</span>`);
     levelBtn.dataset.pinkieTooltip = '放手程度：引擎动手之前要不要先问你';

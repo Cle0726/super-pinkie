@@ -42,10 +42,11 @@
     return active?.dataset.sessionKey || document.querySelector("openclaw-app-shell")?.context?.gateway?.snapshot?.sessionKey || "";
   };
 
-  const inLearningMode = () => {
-    const mode = document.documentElement.getAttribute("data-laolao-mode");
-    const key = pageSessionKey();
-    return mode === "learning" || key.startsWith("agent:learning:");
+  const modeLabel = () => document.documentElement.getAttribute("data-laolao-mode");
+  const inLearningMode = () => modeLabel() === "learning" || pageSessionKey().startsWith("agent:learning:");
+  const canPollSession = key => {
+    const mode = modeLabel(), owner = /^agent:([^:]+):/.exec(key)?.[1];
+    return mode ? mode === "learning" && (!owner || owner === "learning") : owner === "learning";
   };
 
   const setBusy = (button, busy, label) => {
@@ -603,16 +604,15 @@
   });
 
   const poll = async () => {
-    if (state.polling || !inLearningMode()) return;
     const sessionKey = pageSessionKey();
-    if (!sessionKey || document.hidden || state.disposed) return;
+    if (state.polling || !sessionKey || document.hidden || state.disposed || !canPollSession(sessionKey)) return;
     const now = Date.now();
     if (state.lastPollSession === sessionKey && now - (state.lastPollAt || 0) < 1200) return;
     state.lastPollSession = sessionKey; state.lastPollAt = now;
     state.polling = true;
     try {
       const result = await request("pinkie.learning.current", {sessionKey}, 8000);
-      if (state.disposed || pageSessionKey() !== sessionKey) return;
+      if (state.disposed || pageSessionKey() !== sessionKey || !canPollSession(sessionKey)) return;
       if (state.sessionKey !== sessionKey || state.revision !== Number(result?.revision)) {
         state.sessionKey = sessionKey;
         state.revision = Number(result?.revision) || 0;
