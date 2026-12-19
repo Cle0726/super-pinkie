@@ -755,11 +755,11 @@
     pickerStates.delete(details);
     syncTrigger(details);
   }
-
   function closePicker(details) {
     if (!details?.open) return;
+    const key = currentSessionKey(details), owner = fallbackStates.get(details), revision = saveRevisions.get(details);
     const close = () => {
-      if (!details.open) return;
+      if (!details.open || currentSessionKey(details) !== key || fallbackStates.get(details) !== owner || saveRevisions.get(details) !== revision) return;
       details.removeAttribute("open");
       finishPicker(details);
     };
@@ -773,12 +773,10 @@
     if (active) { void active.then((saved) => { if (saved) close(); }); return; }
     close();
   }
-
   function splitModelTier(text) {
     const match = /^(.*?)\s*[·•]\s*(off|minimal|low|medium|high|xhigh|adaptive|max|ultra)\s*$/i.exec(String(text || ""));
     return match ? {name: match[1].trim(), tier: match[2].toLowerCase()} : {name: String(text || "").trim(), tier: ""};
   }
-
   /* The native label is Lit's live `${label}` binding. Replacing its children
      deletes Lit's markers, and the next model/thinking change then throws in
      the chat pane render: the pane stops committing new replies and stops
@@ -818,14 +816,12 @@
     owned.replaceChildren(model, document.createTextNode(" · "), level);
     return display;
   }
-
   function syncBrandMotion(details) {
     // WKWebView can report hidden until after the native foreground event.
     // Trust that event so a background launch cannot leave the material frozen.
     const paused = nativeMotionActive === null ? Boolean(document.hidden) : !nativeMotionActive;
     details?.toggleAttribute?.("data-pinkie-brand-motion-paused", paused);
   }
-
   function syncPickerMotion(active = nativeMotionActive) {
     nativeMotionActive = active;
     for (const details of triggerObservers.keys()) syncBrandMotion(details);
@@ -907,9 +903,14 @@
     if (!details.open) details.setAttribute("open", "");
     refreshFallbackSession(details);
     sync(details);
-    if (view === "effort") restartPopupMotion(details);
+    if (view === "effort") { restartPopupMotion(details); focusPickerEffort(details); }
   }
-
+  function focusPickerEffort(details) {
+    const trigger = effortTriggers.get(details);
+    if (!trigger || document.activeElement !== trigger || details.dataset.pinkiePickerView !== "effort") return;
+    const range = details.querySelector?.('.chat-controls__reasoning-range[data-pinkie-fallback]:not(:disabled)');
+    if (range?.getClientRects?.().length) range.focus({preventScroll: true});
+  }
   function syncTrigger(details) {
     syncBrandMotion(details);
     const summary = details?.querySelector?.(":scope > summary.chat-controls__inline-select-trigger");
@@ -966,8 +967,7 @@
     watcher?.watch(details, {childList: true, characterData: true, attributes: true, attributeFilter: ["hidden", "aria-selected", "disabled"]});
     triggerObservers.set(details, watcher);
     syncTrigger(details);
-    const browser = details.querySelector?.(".chat-controls__model-browser");
-    if (browser) ensureFallbackData(details, browser);
+    ensureFallbackData(details);
   }
 
   function prepareModernPicker(details) {
@@ -1068,7 +1068,6 @@
     }
     label.textContent = `保存失败：${error?.message || "请重试"}`;
   }
-
   function persistPending(details) {
     const timer = autoSaveTimers.get(details);
     if (timer !== undefined) window.clearTimeout?.(timer);
@@ -1082,11 +1081,11 @@
     // Changing panes before the debounce fires must never save it to the new one.
     if (!key || currentSessionKey(details) !== key) return Promise.resolve(false);
     const agentId = /^agent:([^:]+):/.exec(key)?.[1];
-    const revision = saveRevisions.get(details) || 0;
-    const current = () => currentSessionKey(details) === key && (saveRevisions.get(details) || 0) === revision;
+    const revision = saveRevisions.get(details) || 0, owner = fallbackStates.get(details);
+    const current = () => details.isConnected && currentSessionKey(details) === key && fallbackStates.get(details) === owner && (saveRevisions.get(details) || 0) === revision;
     const prior = activeSaves.get(details) || Promise.resolve(true);
     const save = prior.then(async () => {
-      if (!key || currentSessionKey(details) !== key || !details.isConnected) return false;
+      if (!current()) return false;
       const rpc = window.__laolaoSidebar?.gwRequest;
       if (typeof rpc !== "function") throw new Error("连接尚未就绪");
       await rpc("sessions.patch", {key, ...(agentId ? {agentId} : {}), ...patch}, 15_000);
@@ -1257,8 +1256,7 @@
       || menu?.querySelector?.(".chat-controls__reasoning-slider");
     const rawLevels = state.session?.thinkingLevels?.length
       ? state.session.thinkingLevels : state.session?.thinkingOptions || [];
-    const backendValues = rawLevels
-      .map((value) => typeof value === "string" ? value : value?.id)
+    const backendValues = rawLevels.map((value) => typeof value === "string" ? value : value?.id)
       .filter((value) => typeof value === "string" && value);
     if (!backendValues.length) backendValues.push("off");
     const family = familyForSession(state);
@@ -1292,36 +1290,24 @@
       range.setAttribute("aria-label", "思考等级");
       slider.append(range);
     }
-    const tiers = MATERIALS;
+    const nativeSurface = Boolean(window.Pinkie?.modelPickerSurface);
+    const selected = selectedEnhancement(state.key) || chosenTier(state) || fallbackThinkingLevel(state) || values[0];
+    const available = family?.endpointLevels?.length ? family.endpointLevels : backendValues;
+    const semantic = [...new Set([...available, selected, "max", "ultra"])].filter(tier => MATERIAL_RANK.has(tier));
+    const tiers = nativeSurface ? semantic.sort((a, b) => MATERIAL_RANK.get(a) - MATERIAL_RANK.get(b)) : MATERIALS;
     range.min = "0";
     range.max = String(tiers.length - 1);
     range.step = "1";
     range.dataset.chatThinkingValues = tiers.join(",");
     range.dataset.pinkieNativeValues = backendValues.join(",");
     range.dataset.pinkieRouteValues = (family?.endpointLevels || []).join(",");
-    const enhanced = selectedEnhancement(state.key);
-    const choice = chosenTier(state);
-    const staleNativeTier = state.session?.thinkingLevel && !backendValues.includes(state.session.thinkingLevel);
-    if ((enhanced || staleNativeTier) && !family && !state.switchingModel && !state.session?.hasActiveRun) {
-      const requested = enhanced || choice || state.session?.thinkingDefault || "medium";
-      const target = nativeTierFor(requested, backendValues, state.session?.thinkingDefault);
-      if (state.session && state.session.thinkingLevel !== target) {
-        if (!state.previousSession) state.previousSession = {...state.session};
-        state.session.thinkingLevel = target;
-        if (choice) saveTierChoice({tier:choice,model:state.selectedModel,backend:target}, state.key);
-        scheduleAutoSave(details, {thinkingLevel: target});
-      }
-    }
-    const selected = enhanced || choice || fallbackThinkingLevel(state) || values[0];
     if (range.dataset.pinkieDragging !== "1") range.value = String(Math.max(0, tiers.indexOf(selected)));
     range.disabled = Boolean(state.switchingModel);
     details.dataset.pinkieFallbackRange = "1";
     return range;
   }
-
-  function ensureFallbackData(details, browser) {
-    if (!browser?.querySelectorAll) return null;
-    const key = currentSessionKey(details);
+  function ensureFallbackData(details, browser = details.querySelector?.(".chat-controls__model-browser")) {
+    const key = browser?.querySelectorAll && currentSessionKey(details);
     if (!key) return null;
     let state = fallbackStates.get(details);
     if (state?.key !== key) {
@@ -1330,10 +1316,14 @@
       autoSaveTimers.delete(details);
       pendingPatches.delete(details);
       pendingSessionKeys.delete(details);
+      if (state) { pickerStates.delete(details); details.querySelector?.(".pinkie-picker-save-error")?.remove?.(); }
       state = {key, models: [], session: null, selectedModel: "", modelName: "", loading: false};
       fallbackStates.set(details, state);
     }
-    details.dataset.pinkieFallback = "1";
+    const syncReady = () => {
+      details.dataset.pinkieFallbackReady = !state.loading && (state.models.length || state.error) ? "1" : "0";
+    };
+    if (!window.Pinkie?.modelPickerSurface) details.dataset.pinkieFallback = "1";
     if (!state.loading && !state.models.length && (!state.failedAt || Date.now() - state.failedAt > 10_000)) {
       const rpc = window.__laolaoSidebar?.gwRequest;
       if (typeof rpc === "function") {
@@ -1344,7 +1334,7 @@
           loadCatalog(rpc, agentId || ""),
           rpc("sessions.list", agentId ? {agentId, limit: 1000} : {limit: 1000}, 15_000),
         ]).then(([models, sessions]) => {
-          if (fallbackStates.get(details) !== state) return;
+          if (fallbackStates.get(details) !== state || currentSessionKey(details) !== key) return;
           state.models = [...models];
           state.loadedAt = Date.now();
           state.error = state.models.length ? "" : "暂无可选模型";
@@ -1353,31 +1343,29 @@
           if (currentProvider) state.models.sort((left, right) => (right.provider === currentProvider) - (left.provider === currentProvider));
           state.selectedModel = state.session?.model ? `${state.session.modelProvider || ""}/${state.session.model}` : "";
           state.modelName = fallbackModelName(state);
-          state.loading = false;
           state.failedAt = state.models.length ? 0 : Date.now();
-          schedule(details);
         }).catch((error) => {
-          if (fallbackStates.get(details) !== state) return;
-          state.loading = false;
+          if (fallbackStates.get(details) !== state || currentSessionKey(details) !== key) return;
           state.error = error?.message || "模型列表暂时不可用";
           state.failedAt = Date.now();
+        }).finally(() => {
+          state.loading = false;
+          if (fallbackStates.get(details) !== state || currentSessionKey(details) !== key) return;
+          if (window.Pinkie?.modelPickerSurface) syncReady();
           schedule(details);
         });
       }
     }
-    if (state.models.length) {
+    if (window.Pinkie?.modelPickerSurface || state.models.length) {
       browser.querySelector?.(":scope > .pinkie-fallback-message")?.remove?.();
       renderFallbackCatalog(details, browser, state);
     } else if (state.error && document.createElement) {
-      let message = browser.querySelector(":scope > .pinkie-fallback-message");
-      if (!message) {
-        message = document.createElement("div");
-        message.className = "pinkie-fallback-message";
-        browser.append(message);
-      }
+      const message = browser.querySelector(":scope > .pinkie-fallback-message") || document.createElement("div");
+      message.className = "pinkie-fallback-message";
       message.textContent = `模型列表暂时不可用：${state.error}`;
+      if (!message.parentNode) browser.append(message);
     }
-    details.dataset.pinkieFallbackReady = state.models.length || state.error ? "1" : "0";
+    syncReady();
     return state;
   }
 
@@ -1678,7 +1666,6 @@
     rows[index].scrollIntoView({block: "nearest"});
   }, true);
 
-
   function sync(details) {
     prepareModernPicker(details);
     syncTrigger(details);
@@ -1697,12 +1684,15 @@
       fallback.surface = true;
       if (fallback.models.length) renderFallbackCatalog(details, browser, fallback);
     }
+    const nativeSurface = Boolean(window.Pinkie?.modelPickerSurface);
+    const effortState = nativeSurface ? fallbackStates.get(details) : fallback;
+    const sessionState = effortState?.key === currentSessionKey(details) ? effortState : null;
     syncModelBrands(browser, false);
     syncCatalogSurface(details, menu, browser);
     // 模型目录已到、会话信息还没到时也要扩成 9 档：否则刚打开的几秒里只有原生几档，标记和提示也会算错。
-    if (!fallback?.session) extendNativeRange(nativeRange, details);
-    const fallbackRange = fallback?.session ? ensureFallbackRange(details, menu, fallback) : null;
-    const visibleRange = fallbackRange || nativeRange;
+    if (!nativeSurface && !sessionState?.session) extendNativeRange(nativeRange, details);
+    const fallbackRange = sessionState?.session ? ensureFallbackRange(details, menu, sessionState) : null;
+    const visibleRange = fallbackRange || (nativeSurface ? null : nativeRange);
     syncReasoning(visibleRange);
 
     watchPicker(details);
@@ -1743,6 +1733,7 @@
     button.title = modelName;
     const range = visibleRange;
     syncLevelName(details, menu, range);
+    if (nativeSurface) focusPickerEffort(details);
     details.toggleAttribute("data-pinkie-max", Boolean(isMax(range)));
     layoutPopup(details);
   }
@@ -1765,7 +1756,9 @@
       details.removeAttribute("data-pinkie-models-open");
       details.removeAttribute("data-pinkie-max");
     } else {
-      refreshFallbackSession(details);
+      if (window.Pinkie?.modelPickerSurface && fallbackStates.get(details)?.key !== currentSessionKey(details)) {
+        ensureFallbackData(details);
+      } else refreshFallbackSession(details);
       schedule(details);
     }
   }, true);
@@ -1897,16 +1890,19 @@
     if (event.key !== "Escape") return;
     for (const picker of triggerObservers.keys()) {
       if (!picker.open) continue;
+      const effort = effortTriggers.get(picker);
+      const ownsFocus = picker.contains?.(document.activeElement) || document.activeElement === effort;
+      const trigger = picker.dataset.pinkiePickerView === "effort" ? effort : picker.querySelector?.(":scope > summary.chat-controls__inline-select-trigger");
       event.preventDefault();
       closePicker(picker);
+      if (ownsFocus) trigger?.focus?.({preventScroll: true});
     }
   }, true);
 
   function syncAllPickers() {
     scanPickers();
     for (const details of triggerObservers.keys()) {
-      const browser = details.querySelector?.(".chat-controls__model-browser");
-      if (browser) ensureFallbackData(details, browser);
+      ensureFallbackData(details);
       sync(details);
     }
   }
@@ -1960,38 +1956,42 @@
       panel.hidden = true;
     }
   });
-
   document.addEventListener("input", (event) => {
     const details = isPicker(event.target);
     if (!details) return;
     if (event.target.matches?.(".chat-controls__reasoning-range")) {
       const range = event.target;
       if (range.dataset?.pinkieFallback === "1") {
-        if (fallbackStates.get(details)?.switchingModel) {
+        const owner = fallbackStates.get(details);
+        if (owner?.switchingModel || (window.Pinkie?.modelPickerSurface && (!owner?.session || owner.key !== currentSessionKey(details)))) {
           event.stopImmediatePropagation?.();
           return;
         }
         const values = String(range.dataset.chatThinkingValues || "").split(",");
         const nativeValues = String(range.dataset.pinkieNativeValues || "").split(",");
         const index = Math.max(0, Math.min(values.length - 1, Math.round(Number(range.value))));
-        const tier = values[index];
-        const fallback = fallbackStates.get(details);
+        const tier = values[index], fallback = owner;
         const selected = selectionFor(fallback, tier, nativeValues);
-        const backendTier = selected.backend, targetModel = familyTargetModel(fallback, tier);
+        const backendTier = selected.backend;
+        const targetModel = familyTargetModel(fallback, tier);
+        const routeChanged = targetModel && targetModel !== fallback?.selectedModel;
+        if (window.Pinkie?.modelPickerSurface && !routeChanged && fallback.session.thinkingLevel === backendTier
+          && (chosenTier(fallback) || fallbackThinkingLevel(fallback)) === tier) return;
         if (tier === "max" || tier === "ultra") setEnhancement(tier, currentSessionKey(details));
         else setEnhancement("", currentSessionKey(details));
         saveTierChoice({tier,model:selected.model,backend:backendTier}, currentSessionKey(details));
         if (fallback?.session) {
           if (!fallback.previousSession) fallback.previousSession = {...fallback.session};
           fallback.session.thinkingLevel = backendTier;
-          if (targetModel) fallback.selectedModel = targetModel;
+          if (routeChanged) fallback.selectedModel = targetModel;
         }
         syncReasoning(range);
         syncLevelName(details, details.querySelector?.(".chat-controls__inline-select-menu--combined"), range);
-        scheduleAutoSave(details, {thinkingLevel: backendTier, ...(targetModel ? {model: targetModel} : {})});
+        scheduleAutoSave(details, {thinkingLevel: backendTier, ...(routeChanged ? {model: targetModel} : {})});
         event.stopImmediatePropagation?.();
         return;
       }
+      if (window.Pinkie?.modelPickerSurface) { event.stopImmediatePropagation?.(); return; }
       if (nativeInputEvents.has(range)) return;
       const state = rangeStates.get(range);
       if (state && range.dataset?.pinkieExtended === "1") {
@@ -2035,7 +2035,7 @@
     if (!range?.matches?.(".chat-controls__reasoning-range")) return;
     const details = isPicker(range);
     if (!details) return;
-    if (range.dataset?.pinkieFallback === "1") {
+    if (range.dataset?.pinkieFallback === "1" || window.Pinkie?.modelPickerSurface) {
       event.stopImmediatePropagation?.();
       return;
     }
