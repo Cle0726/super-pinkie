@@ -197,8 +197,6 @@
         "laolao-usage-stats.js",
         "laolao-usage-cache.css",
         "laolao-usage-cache.js",
-        "laolao-chat-usage.css",
-        "laolao-chat-usage.js",
         "laolao-capabilities.js",
         "laolao-skill-install.css",
         "laolao-skill-install.js",
@@ -327,8 +325,7 @@
       "id": "workbench",
       "name": "代码工作台与工作区聚焦",
       "rootSelectors": [
-        ".laolao-workbench",
-        ".laolao-workspace-focus"
+        ".laolao-workbench"
       ],
       "allowedCrossRegionCss": [
         "laolao-study-desk.css"
@@ -336,9 +333,7 @@
       "files": [
         "laolao-workbench.css",
         "laolao-workbench.js",
-        "laolao-workbench-term.js",
-        "laolao-workspace-focus.css",
-        "laolao-workspace-focus.js"
+        "laolao-workbench-term.js"
       ]
     },
     {
