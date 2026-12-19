@@ -607,7 +607,7 @@
         if (clickable) values.forEach((v, i) => {
           const hit = S('rect', {x: left + i * P + 1, y: y + 2, width: P - 2, height: rowH - 6, class: 'pil-hit', tabindex: 0, role: 'button', 'aria-label': `${name} 第 ${i + 1} 个周期 = ${v}，点击切换`});
           const toggle = () => { state.inputs[name][i] = 1 - state.inputs[name][i]; state.cursor = i; view.enqueue('visual', {state: {inputs: {[name]: state.inputs[name]}, cursor: i}}); view.scheduleDraw(); };
-          hit.addEventListener('click', toggle); hit.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+          hit.addEventListener('click', toggle); hit.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (!e.repeat) toggle(); } });
           svg.append(hit); label(svg, left + i * P + P / 4, y + rowH / 2 + 3, v, 'pil-bit-label', 'middle');
         });
       };
@@ -624,8 +624,8 @@
         let p2 = `M${left},${level(y, q[0])}`; for (let i = 0; i < d.clocks; i++) { const x = left + i * P + P / 2; p2 += ` L${x},${level(y, q[i])} L${x},${level(y, q[i + 1])} L${left + (i + 1) * P},${level(y, q[i + 1])}`; }
         svg.append(S('path', {d: p2, class: 'pil-wave-q'})); label(svg, left - 8, y + rowH / 2 + 2, 'Q', 'pil-tick pil-strong', 'end');
       }
-      figure.replaceChildren(svg);
-      const i = state.cursor;
+      const focusedCell = [...figure.querySelectorAll('.pil-hit')].indexOf(document.activeElement), i = state.cursor;
+      figure.replaceChildren(svg); if (focusedCell >= 0) svg.querySelectorAll('.pil-hit')[focusedCell]?.focus({preventScroll: true});
       if (d.device === 'counter') { readouts(stats, [['第 ' + (i + 1) + ' 个脉冲后', `${q[i + 1].toString(2).padStart(d.bits, '0')}₂ = ${q[i + 1]}`, true], ['模', String(1 << d.bits)]]); hint.textContent = `注意看：Q0 每个脉冲翻转一次，Q1 每 2 个、Q2 每 4 个——高位是低位的二分频。`; }
       else {
         const x = name => state.inputs[name][i], inputsText = d.inputNames.map(name => `${name}=${x(name)}`).join('、');
