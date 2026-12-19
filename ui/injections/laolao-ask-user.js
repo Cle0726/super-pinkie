@@ -61,7 +61,7 @@
   // ---------- the card ----------
   let card = null, current = null, positionTimer = 0;
 
-  const composer = () => $(".agent-chat__input") || $(".agent-chat__composer-shell");
+  const composer = () => $(".agent-chat__input") || $(".agent-chat__composer-shell"); const composerInput = () => $(".agent-chat__composer-combobox textarea") || $(".agent-chat__input textarea");
   function position() {
     if (!card) return;
     const anchor = composer();
@@ -91,19 +91,18 @@
     card.style.top = `${Math.round(Math.max(top + margin, Math.min(y, top + viewHeight - height - margin)))}px`;
     card.style.visibility = width > 0 && available > 0 ? "" : "hidden";
   }
-
-  function close(reason = "dismiss") {
+  function close(reason = "dismiss", restoreFocus = false) {
     if (!card) return;
-    const leaving = card; card = null;
+    const leaving = card, owned = restoreFocus && current?.sessionKey === sessionKey() && leaving.contains(document.activeElement);
+    card = null; leaving.inert = true;
     if (current?.id) markClosed(current.id);
-    current = null;
-    clearInterval(positionTimer);
+    current = null; clearInterval(positionTimer);
     leaving.classList.add(reason === "answered" ? "is-answered" : "is-leaving");
+    const input = owned && composerInput(); if (input?.getClientRects().length && !input.disabled) input.focus({preventScroll: true});
     setTimeout(() => leaving.remove(), reduced() ? 0 : 420);
   }
-
   function sendThroughComposer(text) {
-    const input = document.querySelector(".agent-chat__composer-combobox textarea") || document.querySelector(".agent-chat__input textarea");
+    const input = composerInput();
     if (!input) return false;
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
     const draft = input.value;
@@ -147,7 +146,7 @@
     head.append(...(metre ? [who] : [face, who]));
     if (record.header) head.append(el("span", "laolao-ask__chip", record.header));
     const later = el("button", "laolao-ask__later", "稍后再说"); later.type = "button";
-    later.addEventListener("click", () => close("dismiss"));
+    later.addEventListener("click", () => close("dismiss", true));
     head.append(later);
 
     const question = el("p", "laolao-ask__question", record.question);
@@ -180,8 +179,7 @@
     otherInput.addEventListener("input", () => { if (multi) refreshConfirm(); else otherSend.disabled = !otherInput.value.trim(); });
     otherInput.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.isComposing && otherInput.value.trim()) { event.preventDefault(); submit(multi ? [...picked] : [], otherInput.value); }
-      if (event.key === "Escape") close("dismiss");
-    });
+      });
     const otherSend = el("button", "laolao-ask__other-send", "发送"); otherSend.type = "button"; otherSend.disabled = true;
     otherSend.addEventListener("click", () => submit([], otherInput.value));
     otherRow.append(otherInput);
@@ -207,14 +205,16 @@
   // Number keys pick an option when the user is not typing somewhere else.
   document.addEventListener("keydown", (event) => {
     if (!card || event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-    const typing = event.target?.closest?.("textarea, input, [contenteditable='true']");
-    if (event.key === "Escape" && (!typing || card.contains(event.target))) { close("dismiss"); return; }
+    const typing = event.target?.closest?.("textarea, input, [contenteditable='true']"), owned = card.contains(event.target);
+    if (event.key === "Escape" && !event.isComposing && (!typing || owned)) {
+      if (owned) { event.preventDefault(); event.stopPropagation(); }
+      close("dismiss", owned); return;
+    }
     if (typing) return;
     const index = Number(event.key) - 1;
     const button = card.querySelectorAll(".laolao-ask__option")[index];
     if (button) { event.preventDefault(); button.click(); }
   }, true);
-  addEventListener("resize", position);
 
   // ---------- live: the ask_user tool result ----------
   window.addEventListener("pinkie:gateway-event", (event) => {
