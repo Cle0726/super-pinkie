@@ -133,9 +133,9 @@
     }); actions.append(explain); view.draw();
   }
   function showImage(image, h) {
-    const dialog = E('dialog', 'pld-lightbox'), close = h.button('关闭', () => { dialog.close(); dialog.remove(); });
-    const img = E('img'); img.src = image.url; img.alt = image.alt; img.referrerPolicy = 'no-referrer'; dialog.append(close, img, hint(image.caption || image.alt));
-    dialog.addEventListener('close', () => dialog.remove(), {once: true}); dialog.addEventListener('click', e => { if (e.target === dialog) dialog.close(); }); document.body.append(dialog); dialog.showModal(); close.focus();
+    const dialog = E('dialog', 'pld-lightbox'), close = h.button('关闭', () => dialog.close()), img = E('img'); img.src = image.url; img.alt = image.alt; img.referrerPolicy = 'no-referrer';
+    let backdropPress = false; const onBackdrop = e => { const r = dialog.getBoundingClientRect(); return e.target === dialog && (e.clientX < r.left || e.clientX >= r.right || e.clientY < r.top || e.clientY >= r.bottom); };
+    dialog.onpointerdown = e => { backdropPress = onBackdrop(e); }; dialog.onclick = e => { if (backdropPress && onBackdrop(e)) dialog.close(); }; dialog.onclose = () => dialog.remove(); dialog.append(close, img, hint(image.caption || image.alt)); document.body.append(dialog); dialog.showModal(); close.focus();
   }
   function renderGuide(view, h) {
     const record = view.data.visual, d = record.definition, root = E('div', 'pld-guide'); view.body.append(root);
