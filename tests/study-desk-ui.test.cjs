@@ -86,7 +86,10 @@ test('missing libraries and reduced motion render without exceptions or animatio
     assert.equal(await page.evaluate(() => document.querySelector('#pinkie-study-desk').getAnimations({subtree: true}).length), 0);
   });
 });
-test('today, exam settings and a complete set use B real RPC; Enter never submits or advances twice', async () => {
+test('today, exam settings and a complete set use B real RPC; Enter never submits or advances twice', async t => {
+  // The final assertion compares a full set with one Shanghai day's progress.
+  // Pin only the service clock for this test, leaving browser and timeout timers live.
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-17T04:00:00Z'));
   const service = await harnessModule.isolatedService();
   try {
     // legacyUI loads the App theme, whose disabled-button rule must not grey out answered options.

@@ -887,7 +887,7 @@
     });
   }
 
-  function openPickerView(details, view) {
+  function openPickerView(details, view, keyboard = false) {
     // Opening an interactive picker is a fresh foreground signal. A missed
     // native activation event must not carry a paused material into this open.
     syncPickerMotion(true);
@@ -903,7 +903,8 @@
     if (!details.open) details.setAttribute("open", "");
     refreshFallbackSession(details);
     sync(details);
-    if (view === "effort") { restartPopupMotion(details); focusPickerEffort(details); }
+    if (view === "effort") restartPopupMotion(details);
+    if (view === "effort" && keyboard) focusPickerEffort(details);
   }
   function focusPickerEffort(details) {
     const trigger = effortTriggers.get(details);
@@ -1733,7 +1734,6 @@
     button.title = modelName;
     const range = visibleRange;
     syncLevelName(details, menu, range);
-    if (nativeSurface) focusPickerEffort(details);
     details.toggleAttribute("data-pinkie-max", Boolean(isMax(range)));
     layoutPopup(details);
   }
@@ -1770,7 +1770,7 @@
       event.preventDefault();
       event.stopImmediatePropagation?.();
       if (effortOwner.open && effortOwner.dataset.pinkiePickerView === "effort") closePicker(effortOwner);
-      else openPickerView(effortOwner, "effort");
+      else openPickerView(effortOwner, "effort", event.detail === 0);
       return;
     }
     const details = isPicker(event.target);
