@@ -51,6 +51,8 @@
     const items = [...body.querySelectorAll(':scope > .pk-eng-menu__item[role="menuitemradio"]')];
     if (!items.length) return;
     const favs = read(), first = [], rest = [];
+    const focused = document.activeElement;
+    let movedFocus = false;
     for (const item of items) {
       const slug = slugOf(item);
       if (!slug) continue;
@@ -63,12 +65,17 @@
       star.className = 'pk-fav-star';
       paint(star, favs.includes(key), name);
       star.addEventListener('click', (event) => { event.preventDefault(); event.stopPropagation(); paint(star, toggle(key), name); });
+      if (item === focused && item === document.activeElement) movedFocus = true;
       item.replaceWith(row);
       row.append(item, star);
       (favs.includes(key) ? first : rest).push(row);
     }
     // 行原来紧跟在「‹ 换引擎」后面、后面没有别的东西（没有模型时才有提示，那时也没有行），所以按顺序重新接到末尾就是排好的样子。
     if (first.length) for (const row of [...first, ...rest]) body.append(row);
+    // 包行和收藏排序都会移动模型按钮。只还原被这次移动打断的焦点，不覆盖别的控件。
+    if (movedFocus && document.activeElement === document.body && focused.isConnected && body.contains(focused)) {
+      focused.focus({preventScroll: true});
+    }
   }
 
   /* 原生模型选择器（输入框下面那个，laolao-model-picker.js 画的 [data-pinkie-picker-surface]）：它的行是宿主 Lit 画的按键，
