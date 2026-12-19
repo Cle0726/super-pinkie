@@ -37,7 +37,7 @@
       let timer;search.addEventListener('input',()=>{state.query=search.value.trim();clearTimeout(timer);timer=setTimeout(()=>void loadShelf(),230);});
       const status=el('div','pinkie-library__status','');status.setAttribute('role','status');
       const list=el('div','pinkie-library__list'),clip=clipForm();clip.hidden=true;
-      drawer.append(head,intro,actions,search,status,list,clip);drawer.addEventListener('keydown',event=>{if(event.key!=='Escape'||event.isComposing)return;event.stopPropagation();if(!clip.hidden){clip.hidden=true;toggle.focus();}else if(event.target!==search||!search.value)leave();});
+      drawer.append(head,intro,actions,search,status,list,clip);drawer.addEventListener('keydown',event=>{if(event.key!=='Escape'||event.isComposing)return;event.stopPropagation();if(event.repeat)return;if(!clip.hidden){clip.hidden=true;toggle.focus();}else if(event.target!==search||!search.value)leave();});
       document.body.append(drawer);state.drawer=drawer;
     }
     state.drawer.hidden=false;state.drawer.inert=false;state.button?.setAttribute('aria-expanded','true');await loadShelf();
@@ -75,9 +75,9 @@
     const meter=el('div','pinkie-library__progress'),fill=el('span'),position=book.progress?.location||1,percent=book.lastOpenedAt?Math.round(position/book.locations*100):0;fill.style.width=percent+'%';meter.append(fill);
     const recent=book.lastOpenedAt?new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric'}).format(book.lastOpenedAt)+' 打开':'还没开始读';
     body.append(openButton,meter,el('span','pinkie-library__meta',`${percent}% · ${book.type==='pdf'?'第 '+position+' 页':book.type==='epub'?'章节位置 '+position:'正文'} · ${recent}`));
-    const remove=xMark(button('×',()=>{
-      if(card.querySelector('.pinkie-library__confirm'))return;
-      const confirm=el('div','pinkie-library__confirm');confirm.append(el('p','',`删除《${book.title}》？资料和阅读进度会移出书架，学习笔记仍保留。`),button('确认删除',task(async()=>{await rpc('remove',{id:book.id,confirm:'REMOVE_LEARNING_MATERIAL'});if(state.book?.id===book.id)closeReader();await loadShelf();}),'pinkie-library__primary'),button('保留',()=>confirm.remove()));card.append(confirm);
+    const remove=xMark(button('×',()=>{if(card.querySelector('.pinkie-library__confirm'))return;
+      const confirm=el('div','pinkie-library__confirm'),cancel=()=>{confirm.remove();remove.focus();},keep=button('保留',cancel);confirm.onkeydown=event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();cancel();}};
+      confirm.append(el('p','',`删除《${book.title}》？资料和阅读进度会移出书架，学习笔记仍保留。`),button('确认删除',task(async()=>{await rpc('remove',{id:book.id,confirm:'REMOVE_LEARNING_MATERIAL'});if(state.book?.id===book.id)closeReader();await loadShelf();}),'pinkie-library__primary'),keep);card.append(confirm);keep.focus();
     },'pinkie-library__remove'));remove.setAttribute('aria-label','删除 '+book.title);card.append(icon(),body,remove);return card;
   }
   function chooseFile(){
