@@ -273,7 +273,6 @@
   function showOnboardingModal() {
     if (state.onboardingShown || state.activeModal) return null;
     state.onboardingShown = true;
-    closeModal();
 
     const backdrop = node('div', 'pinkie-feedback-modal-backdrop');
     backdrop.id = 'pinkie-feedback-onboarding';
@@ -305,9 +304,7 @@
     acceptBtn.dataset.choice = 'accept';
 
     const choose = async (consent) => {
-      declineBtn.disabled = true;
-      acceptBtn.disabled = true;
-      closeBtn.disabled = true;
+      declineBtn.disabled = acceptBtn.disabled = closeBtn.disabled = true;
       try {
         const updated = await request('pinkie.feedback.setPrefs', {consent: Boolean(consent), asked: true}, 8000);
         if (updated?.ok) renderCard(updated);
@@ -320,6 +317,9 @@
     closeBtn.addEventListener('click', () => { void choose(false); });
     backdrop.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') void choose(false);
+      if (event.key !== 'Tab' || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
+      const [edge, target] = event.shiftKey ? [closeBtn, acceptBtn] : [acceptBtn, closeBtn];
+      if (event.target === edge) { event.preventDefault(); target.focus(); }
     });
 
     document.body.append(backdrop);
