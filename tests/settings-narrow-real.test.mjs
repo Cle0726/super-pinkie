@@ -47,3 +47,42 @@ test('常用设置：桌面最小窗口、矮横窗和恢复宽屏后，标题�
     assert.deepEqual(failedRequests, []);
   } finally { await context.close(); }
 });
+
+test('常用设置：默认模型列表能用 Escape 关闭，焦点回到原按钮，也不提交模型设置', async (t) => {
+  const installed = installRealControlUi();
+  let server;
+  let browser;
+  t.after(async () => {
+    try { await browser?.close(); }
+    finally {
+      try { await server?.close(); } finally { installed.cleanup(); }
+    }
+  });
+  server = await startRealUiServer({controlUiDir: installed.controlUiDir, runDir: installed.runDir, ports: [0]});
+  browser = await launchRealBrowser();
+  for (const theme of ['day', 'night']) {
+    const {context, page} = await openRealScenePage(browser, server.origin, 'settings', theme);
+    try {
+      const trigger = page.locator('.pinkie-user-settings__model-button');
+      const menu = page.locator('.pinkie-user-settings__model-menu');
+      for (const width of [390, 760]) {
+        await page.setViewportSize({width, height: 820});
+        await trigger.focus();
+        await page.keyboard.press('Enter');
+        await menu.waitFor({state: 'visible'});
+        await page.keyboard.press('Tab');
+        assert.ok(await menu.evaluate(node => node.contains(document.activeElement)), '自然 Tab 已进入菜单');
+        await page.keyboard.press('Escape');
+        assert.equal(await menu.isVisible(), false, `${theme}/${width}: Escape 应关闭列表`);
+        assert.equal(await trigger.getAttribute('aria-expanded'), 'false');
+        assert.equal(await trigger.evaluate(node => node === document.activeElement), true);
+        await page.keyboard.press('Space');
+        await menu.waitFor({state: 'visible'});
+        assert.equal(await trigger.getAttribute('aria-expanded'), 'true');
+        await page.keyboard.press('Escape');
+        assert.equal(await menu.isVisible(), false);
+        assert.equal(await page.evaluate(() => (window.__realHarnessRpcLog || []).includes('config.apply')), false);
+      }
+    } finally { await context.close(); }
+  }
+});

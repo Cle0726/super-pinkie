@@ -534,16 +534,14 @@
     if (state.view !== 'explorer' || !state.sideOpen) return;
     const list = sideBody.querySelector('.pk-wb-tree');
     if (!list) return;
-    const rows = visibleRows();
-    const dirty = new Set(state.tabs.filter(t => t.dirty).map(t => t.path));
-    const frag = document.createDocumentFragment();
+    const dirty = new Set(state.tabs.filter(t => t.dirty).map(t => t.path)), frag = document.createDocumentFragment();
     if (!state.info?.bound || (!state.tree.get('')?.length && !state.tree.get('')?.error)) {
       const empty = el('div', 'pk-wb-empty');
       if (!state.info?.bound) empty.append(el('p', '', '打开项目文件夹，在项目里写代码、运行和管理 Git。'), Object.assign(el('button', 'pk-wb-btn pk-wb-open-project', '打开项目文件夹…'), {type: 'button', onclick: () => pickAndBindFolder()}));
       else empty.append(el('p', '', '这个文件夹还是空的。'), Object.assign(el('button', 'pk-wb-btn', '新建文件'), {type: 'button', onclick: () => newEntry('', 'file')}));
       frag.append(empty);
     }
-    for (const row of rows) {
+    for (const row of visibleRows()) {
       if (row.section) {
         const heading = el('div', 'pk-wb-reference-head');
         heading.append(el('span', '', row.section), button('folder-opened', '浏览其他文件夹（不切换项目）', () => browseReferenceFolder()));
@@ -559,10 +557,9 @@
       item.style.setProperty('--depth', depth);
       if (entry.path === state.selected) item.classList.add('is-selected');
       if (entry.path === state.active) item.classList.add('is-active');
-      if (deco) item.dataset.git = deco;
       item.append(icon(entry.kind === 'dir' ? (open ? 'chevron-down' : 'chevron-right') : 'blank', 'pk-wb-row__twist'), fileIcon(entry.name, entry.kind, open), el('span', 'pk-wb-row__name', entry.name));
       if (dirty.has(entry.path)) item.append(el('span', 'pk-wb-row__dirty'));
-      if (deco) item.append(el('span', 'pk-wb-row__git', deco === 'U' ? 'U' : deco === 'C' ? '!' : deco));
+      if (deco) { item.dataset.git = deco; item.append(el('span', 'pk-wb-row__git', deco === 'U' ? 'U' : deco === 'C' ? '!' : deco)); }
       item.draggable = !readOnlyPath(entry.path);
       frag.append(item);
     }
@@ -609,17 +606,16 @@
     });
     list.addEventListener('contextmenu', event => {
       event.preventDefault();
-      const row = event.target.closest('.pk-wb-row[data-path]');
-      if (row) { state.selected = row.dataset.path; renderTree(); }
-      treeMenu(row?.dataset.path || '', row?.dataset.kind || 'dir', event.clientX, event.clientY);
+      const {path = '', kind = 'dir'} = event.target.closest('.pk-wb-row[data-path]')?.dataset || {};
+      if (path) { state.selected = path; renderTree(); }
+      treeMenu(path, kind, event.clientX, event.clientY);
     });
     list.addEventListener('keydown', event => {
       const rows = [...list.querySelectorAll('.pk-wb-row[data-path]')];
       const index = rows.findIndex(r => r.dataset.path === state.selected);
       const current = rows[index];
       const go = i => { const r = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (!r) return; state.selected = r.dataset.path; renderTree(); list.querySelector('.is-selected')?.focus(); list.querySelector('.is-selected')?.scrollIntoView({block: 'nearest'}); };
-      if (event.key === 'ArrowDown') { event.preventDefault(); go(index + 1); }
-      else if (event.key === 'ArrowUp') { event.preventDefault(); go(index - 1); }
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); go(index + (event.key === 'ArrowDown' ? 1 : -1)); }
       else if (event.key === 'ArrowRight' && current?.dataset.kind === 'dir') { event.preventDefault(); void toggleDir(current.dataset.path, true); }
       else if (event.key === 'ArrowLeft' && current) { event.preventDefault(); if (current.dataset.kind === 'dir' && state.expanded.has(current.dataset.path)) void toggleDir(current.dataset.path, false); else { const parent = dirname(current.dataset.path); if (parent) { state.selected = parent; renderTree(); } } }
       else if (event.key === 'Enter' && current) { event.preventDefault(); if (isMac) startRename(current.dataset.path); else current.click(); }
@@ -649,10 +645,8 @@
       void movePath(from, join(dir, basename(from)));
     });
   }
-
   function treeMenu(path, kind, x, y) {
-    const dir = kind === 'dir' ? path : dirname(path);
-    const readOnly = readOnlyPath(path);
+    const dir = kind === 'dir' ? path : dirname(path), readOnly = readOnlyPath(path);
     const items = readOnly ? [] : [
       {label: '新建文件…', icon: 'new-file', run: () => newEntry(dir, 'file')},
       {label: '新建文件夹…', icon: 'new-folder', run: () => newEntry(dir, 'dir')},
@@ -667,7 +661,7 @@
         {label: '重命名…', icon: 'edit', key: 'F2', run: () => startRename(path)},
         {label: '删除', icon: 'trash', key: '⌘⌫', run: () => trashPath(path)}] : []));
     else items.push('-', {label: '在访达中显示项目', icon: 'folder-opened', run: () => rpc('pinkie.fs.reveal', {path: ''}).catch(e => toast(e.message))}, {label: '刷新', icon: 'refresh', run: () => refreshAll()});
-    showMenu(items, x, y);
+    showMenu(items, x, y, {path, kind, key: state.key, root: state.root, mode: state.mode, generation: sessionLoadGeneration});
   }
   const absolute = path => path.startsWith('/') ? path : state.root.replace(/\/$/, '') + (path ? '/' + path : '');
   const readOnlyPath = path => !state.info?.unrestricted && String(path).startsWith('/') && path !== state.root && !path.startsWith(state.root.replace(/\/$/, '') + '/');
@@ -2177,9 +2171,9 @@
   function hideQuick() { quick.hidden = true; quick.replaceChildren(); }
 
   /* ───────── 右键菜单、提示条 ───────── */
-  function showMenu(items, x, y) {
-    hideQuick();
-    menu.replaceChildren();
+  let treeMenuOrigin;
+  function showMenu(items, x, y, origin) {
+    hideQuick(); menu.replaceChildren(); treeMenuOrigin = origin;
     for (const item of items) {
       if (item === '-') { menu.append(el('div', 'pk-wb-menu__sep')); continue; }
       const b = el('button', 'pk-wb-menu__item'); b.type = 'button'; b.setAttribute('role', 'menuitem');
@@ -2188,21 +2182,27 @@
       b.addEventListener('click', () => { hideMenu(); item.run(); });
       menu.append(b);
     }
-    menu.hidden = false;
-    const r = menu.getBoundingClientRect();
-    menu.style.left = Math.min(x, innerWidth - r.width - 8) + 'px';
-    menu.style.top = Math.min(y, innerHeight - r.height - 8) + 'px';
+    menu.hidden = false; const r = menu.getBoundingClientRect();
+    Object.assign(menu.style, {left: Math.min(x, innerWidth - r.width - 8) + 'px', top: Math.min(y, innerHeight - r.height - 8) + 'px'});
     menu.querySelector('button')?.focus();
   }
-  function hideMenu() { menu.hidden = true; }
+  function hideMenu() { treeMenuOrigin = null; menu.hidden = true; }
   document.addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target)) hideMenu(); }, true);
   menu.addEventListener('keydown', e => {
     const items = [...menu.querySelectorAll('button')]; const i = items.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
-    else if (e.key === 'Escape') { e.preventDefault(); hideMenu(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); items[(i + items.length + (e.key === 'ArrowDown' ? 1 : -1)) % items.length]?.focus(); }
+    else if (e.key === 'Escape') {
+      const origin = !menu.hidden && i !== -1 ? treeMenuOrigin : null;
+      e.preventDefault(); hideMenu();
+      if (!origin || !menu.hidden || !menu.contains(document.activeElement) && document.activeElement !== document.body) return;
+      if (!state.visible || !state.sideOpen || state.view !== 'explorer' || !wanted() || state.key !== origin.key ||
+          sessionKey() !== origin.key || state.root !== origin.root || document.documentElement.dataset.laolaoMode !== origin.mode ||
+          sessionLoadGeneration !== origin.generation) return;
+      const tree = sideBody.querySelector('.pk-wb-tree'), visible = el => el?.getClientRects().length && getComputedStyle(el).visibility === 'visible';
+      const row = origin.path && tree?.querySelector(`.pk-wb-row[data-path="${CSS.escape(origin.path)}"][data-kind="${CSS.escape(origin.kind)}"]`);
+      if (visible(tree)) (visible(row) ? row : tree).focus();
+    }
   });
-
   const noticeHost = el('div', 'pk-wb-toasts');
   root.append(noticeHost);
   function showNotice(message, action) {
