@@ -147,9 +147,7 @@
 
   // ---------- W2 library ----------
   let library = null;
-  // The page covers the content area: it starts right of the sidebar only
-  // while the sidebar is really docked and shown; collapsed, peeking or
-  // hidden it starts at the window edge.
+  // Only a visible, docked sidebar reserves space beside the library.
   function sidebarRight() {
     const side = document.querySelector('aside.sidebar');
     if (!side || side.classList.contains('sidebar--collapsed') || side.closest('[inert]')) return 0;
@@ -159,20 +157,21 @@
     if (rect.width < 40 || rect.left < -2 || rect.right > window.innerWidth / 2) return 0;
     return Math.round(rect.right);
   }
-  function libraryBounds(page) {
-    const left = sidebarRight();
-    if (page.style.left !== left + 'px') page.style.left = left + 'px';
-  }
+  const focusOrigin = (root = document) => root.activeElement?.shadowRoot?.activeElement ? focusOrigin(root.activeElement.shadowRoot) : root.activeElement;
   function closeLibrary() {
     if (!library) return;
-    library.page.remove();
-    document.removeEventListener('keydown', library.onKey, true);
+    const {page, opener} = library;
+    const owned = document.activeElement?.closest?.('.pinkie-art-page') === page;
+    page.remove();
+    window.removeEventListener('keydown', library.onKey, true);
     window.removeEventListener('resize', library.onResize);
     clearInterval(library.follow);
     library = null;
+    if (owned && opener?.isConnected && document.activeElement === document.body) opener.focus?.({preventScroll: true});
   }
   function openLibrary(options = {}) {
     if (library) { closeLibrary(); }
+    const opener = focusOrigin();
     const state = {kind: options.kind || 'all', allModes: false, query: '', items: [], cursor: null, seq: 0};
     const page = el('section', 'pinkie-art-page');
     page.setAttribute('role', 'dialog');
@@ -252,17 +251,19 @@
     let searchTimer = 0;
     search.oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.query = search.value.trim(); void load(); }, 180); };
     const onKey = event => {
-      if (event.key !== 'Escape' || sheet?.mask.isConnected || document.querySelector('.pinkie-art-viewer')) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.keyCode === 229
+        || event.target?.closest?.('.pinkie-art-page') !== page || sheet?.mask.isConnected || document.querySelector('.pinkie-art-viewer')) return;
       event.preventDefault(); event.stopPropagation(); closeLibrary();
     };
-    const onResize = () => libraryBounds(page);
-    document.addEventListener('keydown', onKey, true);
+    const onResize = () => {
+      const left = sidebarRight() + 'px';
+      if (page.style.left !== left) page.style.left = left;
+    };
+    window.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', onResize);
     document.body.append(page);
-    libraryBounds(page);
-    // Follow the sidebar while open (⌘B, the collapse button, auto-hide).
-    const follow = setInterval(onResize, 250);
-    library = {page, onKey, onResize, follow, reload: load, state};
+    onResize();
+    library = {page, opener, onKey, onResize, follow: setInterval(onResize, 250), reload: load, state};
     paintFilters();
     void load();
     setTimeout(() => search.focus(), 0);
@@ -648,9 +649,7 @@
   let sheet = null; let openSeq = 0;
   async function openShortcuts() {
     if (sheet) { sheet.close(); return null; }
-    const seq = ++openSeq;
-    let opener = document.activeElement;
-    while (opener?.shadowRoot?.activeElement) opener = opener.shadowRoot.activeElement;
+    const seq = ++openSeq, opener = focusOrigin();
     try {
       const prefs = await window.__pinkieNativeBridge?.loadPrefs?.();
       if (seq === openSeq) window.__pinkieShortcutPrefs = prefs;
@@ -672,8 +671,9 @@
     }
     box.append(head, grid); mask.append(box);
     const onKey = event => {
+      if (event.target?.closest?.('.pinkie-tools-mask') !== mask || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
-      if (event.key !== 'Tab' || event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.ctrlKey
+      if (event.key !== 'Tab' || event.ctrlKey
         || event.altKey || event.metaKey || (event.target !== closeButton && event.target !== box)) return;
       event.preventDefault(); event.stopPropagation();
       // A long sheet has a second, scrollable focus stop; a short sheet only needs its close button.
@@ -683,11 +683,11 @@
     function close() {
       if (sheet?.mask !== mask) return;
       const owned = document.activeElement === closeButton || document.activeElement === box;
-      sheet = null; document.removeEventListener('keydown', onKey, true); mask.remove();
+      sheet = null; window.removeEventListener('keydown', onKey, true); mask.remove();
       if (owned && opener?.isConnected && document.activeElement === document.body) opener.focus?.({preventScroll: true});
     }
     mask.onpointerdown = event => { if (event.target === mask) close(); };
-    document.body.append(mask); document.addEventListener('keydown', onKey, true);
+    document.body.append(mask); window.addEventListener('keydown', onKey, true);
     sheet = {mask, close}; closeButton.focus({preventScroll: true});
     return sheet;
   }
