@@ -96,7 +96,7 @@
     if (!pending) pending = requestAnimationFrame(update);
   }
   document.addEventListener('selectionchange', () => {
-    const selected = candidate();
+    const selected = candidate(); if (dismissed && window.getSelection()?.isCollapsed) dismissed = false;
     if (dismissed && selected && last && (selected.text !== last.text
       || selected.range.startContainer !== last.range.startContainer || selected.range.startOffset !== last.range.startOffset
       || selected.range.endContainer !== last.range.endContainer || selected.range.endOffset !== last.range.endOffset)) dismissed = false;
