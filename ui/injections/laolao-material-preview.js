@@ -251,10 +251,10 @@
     }).catch((error) => showFileActionError(error?.message || "文件操作失败。"));
   };
 
-  let actionMenu = null;
+  let actionMenu = null, actionCheck = null;
   const closeActionMenu = () => {
     actionMenu?.remove();
-    actionMenu = null;
+    actionMenu = actionCheck = null;
   };
 
   const showFileActionError = (message) => {
@@ -298,9 +298,9 @@
   };
 
   const checkAndShowActionMenu = (target, anchor, rail) => {
-    requestNativeAction(target, "check")
-      .then(() => showActionMenu(target, anchor, rail))
-      .catch((error) => showFileActionError(error?.message || "这个文件不存在或无法打开。"));
+    const check = actionCheck = {}, current = () => actionCheck === check && anchor.isConnected;
+    requestNativeAction(target, "check").then(() => { if (current()) showActionMenu(target, anchor, rail); })
+      .catch((error) => { if (current()) showFileActionError(error?.message || "这个文件不存在或无法打开。"); });
   };
 
   const revealToast = (payload) => {
@@ -561,7 +561,7 @@
     if (event.key === "Escape") closeActionMenu();
   });
   document.addEventListener("pointerdown", (event) => {
-    if (actionMenu && event.target instanceof Node && !actionMenu.contains(event.target)) closeActionMenu();
+    if (event.target instanceof Node && !actionMenu?.contains(event.target)) closeActionMenu();
   }, true);
 
   document.addEventListener("click", (event) => {
