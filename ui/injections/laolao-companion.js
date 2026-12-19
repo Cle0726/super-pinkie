@@ -129,13 +129,13 @@
     bubble.addEventListener("mouseenter", () => clearTimeout(bubbleTimer));
     bubble.addEventListener("mouseleave", () => { if (!bubble.dataset.sticky) scheduleHide(4000); });
     document.addEventListener("click", (event) => { if (!buddy.contains(event.target) && !menu.contains(event.target)) hideMenu(); });
-    document.addEventListener("keydown", (event) => {
+    document.addEventListener("keydown", (event) => { const ownsFocus = buddy.contains(event.target) || menu.contains(event.target);
       if (event.key === "Escape" && (menu.classList.contains("is-shown") || bubble.classList.contains("is-shown"))) {
         // 关掉「帮我说清楚」卡片时，还在等的整理结果也作废，别过一会儿又弹出来。
         if (bubble.classList.contains("is-card")) { requestVersion += 1; setState("rest"); }
-        event.preventDefault(); hideMenu(); hideBubble(); figure.focus(); return;
+        hideMenu(); hideBubble(); if (ownsFocus) { event.preventDefault(); if (figure.isConnected) figure.focus(); } return;
       }
-      if (!menu.classList.contains("is-shown") || (!buddy.contains(event.target) && !menu.contains(event.target))) return;
+      if (!menu.classList.contains("is-shown") || !ownsFocus) return;
       if (event.key === "Tab") { hideMenu(); figure.focus(); return; }
       const items = [...menu.querySelectorAll("button")];
       let index = items.indexOf(document.activeElement);

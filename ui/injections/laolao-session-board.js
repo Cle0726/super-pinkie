@@ -5,7 +5,7 @@
  * 数据层没加载时什么都不出现（胶囊不画，总控台「全部会话」一栏留着示例）。
  *
  * 用到的数据层接口（和 linux2 对齐，写在 #203 评论里）：
- *   view({allRows}) → {rows, more, recent, offline, running}：已排序；默认截到 12 行，Metre 展开时读取完整缓存；
+ *   view({allRows}) → {rows, more, recent, offline, running}：已排序；默认截到 12 行，展开时读取完整缓存；
  *                     more = 折掉的行数；recent = 刚做完（10 分钟内，最多 5 行）；offline = 断线；running = 在跑总数
  *   subscribe(fn)   → 取消函数；view 变了调 fn(view)
  *   start() / stop()→ 看板打开 / 关上（关着不读列表，设计第一节）
@@ -71,7 +71,7 @@
   /** 一屏。纯函数，测试直接验。 */
   function listHtml(view, skin, now, cross = '', unfolded = false) {
     const v = view || {};
-    const rows = unfolded && skin === 'metre' ? (v.rows || []) : (v.rows || []).slice(0, MAX_ROWS);
+    const rows = unfolded ? (v.rows || []) : (v.rows || []).slice(0, MAX_ROWS);
     const more = (v.more || 0) + Math.max(0, (v.rows || []).length - MAX_ROWS);
     const recent = (v.recent || []).slice(0, 5);
     if (!rows.length && !recent.length) {
@@ -80,7 +80,7 @@
     }
     const opts = {offline: Boolean(v.offline), cross};
     let html = `<ul class="pk-sb-list" role="listbox" data-skin="${skin}">${rows.map((row) => rowHtml(row, skin, now, opts)).join('')}`;
-    if (more || (unfolded && rows.length > MAX_ROWS)) html += `<li class="pk-sb-fold"><button type="button" data-sb-fold${skin === 'metre' ? ` aria-expanded="${unfolded}"` : ''}>${unfolded && skin === 'metre' ? '收起' : `还有 ${more} 个在跑`}</button></li>`;
+    if (more || (unfolded && rows.length > MAX_ROWS)) html += `<li class="pk-sb-fold"><button type="button" data-sb-fold aria-expanded="${unfolded}">${unfolded ? '收起' : `还有 ${more} 个在跑`}</button></li>`;
     html += '</ul>';
     if (recent.length) html += `<h4 class="pk-sb-sub">刚做完</h4><ul class="pk-sb-list is-recent" role="listbox" data-skin="${skin}">${recent.map((row) => rowHtml(row, skin, now, opts)).join('')}</ul>`;
     if (v.offline) html = `<p class="pk-sb-offline" role="status">网关断了，下面是断线前的样子</p>` + html;
@@ -117,7 +117,11 @@
       if (exp) { toggleDetail(exp.closest('.pk-sb-row'), find(view, exp.dataset.sbExpand)); return; }
       const kids = t.closest('[data-sb-kids]');
       if (kids) { toggleKids(kids, find(view, kids.dataset.sbKids), view); return; }
-      if (t.closest('[data-sb-fold]')) { if (skinOf() === 'metre') { unfolded = !unfolded; paintMetre(true); } else host.classList.add('is-unfolded'); return; }
+      if (t.closest('[data-sb-fold]')) {
+        if (skinOf() === 'metre') { unfolded = !unfolded; paintMetre(true); }
+        else { panelUnfolded = !panelUnfolded; paintPanel(); host.querySelector('[data-sb-fold]')?.focus({preventScroll: true}); }
+        return;
+      }
       const row = t.closest('.pk-sb-row');
       if (row && !t.closest('.pk-sb-detail')) { data()?.open?.(row.dataset.sbKey); onLeave?.(); }
     });
@@ -162,6 +166,8 @@
 
   // ---------- 碧琪皮：侧栏顶部胶囊 + 从侧栏右边滑出的面板 ----------
   let panel = null, pill = null, unsub = null, view = null, lastFocus = null, badge = null, badgeAt = 0;
+  let panelUnfolded = false;
+  const panelView = () => panelUnfolded ? data()?.view?.({allRows: true}) || view : view;
   const isOpen = () => Boolean(panel && !panel.hidden);
   function paintPill() {
     const controls = document.querySelector('aside.sidebar .laolao-session-controls');
@@ -202,7 +208,7 @@
     panel.innerHTML = '<header class="pk-sb-head"><h3>在跑的会话</h3><span class="pk-sb-sum"></span><button type="button" class="pk-sb-close" aria-label="收起">×</button></header><div class="pk-sb-body"></div>';
     panel.querySelector('.pk-sb-close').addEventListener('click', () => close());
     panel.addEventListener('keydown', (event) => { if (event.key === 'Escape') { event.stopPropagation(); close(); } });
-    bind(panel.querySelector('.pk-sb-body'), () => view, () => close(false));
+    bind(panel.querySelector('.pk-sb-body'), panelView, () => close(false));
     document.body.append(panel);
   }
   function placePanel() {
@@ -218,7 +224,7 @@
   function paintPanel() {
     if (!isOpen()) return;
     panel.querySelector('.pk-sb-sum').textContent = summary(view, 'pinkie');
-    panel.querySelector('.pk-sb-body').innerHTML = listHtml(view, 'pinkie', Date.now(), root.getAttribute('data-laolao-mode') || '');
+    panel.querySelector('.pk-sb-body').innerHTML = listHtml(panelView(), 'pinkie', Date.now(), root.getAttribute('data-laolao-mode') || '', panelUnfolded);
   }
   function open() {
     if (!data() || skinOf() === 'metre' || nativeOwns()) return false;
@@ -235,6 +241,7 @@
   function close(restore = true) {
     if (!isOpen()) return;
     panel.hidden = true;
+    panelUnfolded = false;
     if (!metreShown()) data()?.stop?.();
     paintPill();
     if (restore) lastFocus?.focus?.({preventScroll: true});
