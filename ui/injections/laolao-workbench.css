@@ -108,10 +108,10 @@ html[data-pinkie-wb="on"] .chat-workbench { grid-template-columns: minmax(0, 1fr
 .pk-wb-open-project { margin-top: 8px; } .pk-wb-empty .pk-wb-open-project { color: var(--wb-text); border-color: var(--wb-mute); } /* (0,2,0) 盖过 .pk-wb button 的 color: inherit，否则继承 .pk-wb-empty 的 muted */
 .pk-wb-tree.is-drop-root { background: color-mix(in srgb, var(--wb-cle) 7%, transparent); }
 .pk-wb-row {
-  position: relative; display: flex; align-items: center; gap: 5px; height: 22px; padding-left: calc(8px + var(--depth, 0) * 12px); padding-right: 10px;
+  --pk-wb-row-indent: min(calc(8px + var(--depth, 0) * 12px), 25%); position: relative; display: flex; align-items: center; gap: 5px; height: 22px; padding-left: var(--pk-wb-row-indent); padding-right: 10px;
   color: var(--wb-text); white-space: nowrap; cursor: pointer; outline: none; border: 1px solid transparent;
 }
-.pk-wb-row::before { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(8px + var(--depth, 0) * 12px); background: repeating-linear-gradient(90deg, transparent 0 15px, color-mix(in srgb, var(--wb-text) 9%, transparent) 15px 16px, transparent 16px 12px); opacity: 0; transition: opacity .2s; pointer-events: none; }
+.pk-wb-row::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--pk-wb-row-indent); background: repeating-linear-gradient(90deg, transparent 0 15px, color-mix(in srgb, var(--wb-text) 9%, transparent) 15px 16px, transparent 16px 12px); opacity: 0; transition: opacity .2s; pointer-events: none; }
 .pk-wb-tree:hover .pk-wb-row::before { opacity: 1; }
 .pk-wb-row:hover { background: var(--wb-hover); }
 .pk-wb-row.is-selected { background: var(--wb-sel); }
