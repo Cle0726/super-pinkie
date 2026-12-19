@@ -26,7 +26,6 @@
     return d.toDateString() === today.toDateString() ? `今天 ${clock}` : `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${clock}`;
   };
   const toast = text => typeof window.__laolaoToast === 'function' ? window.__laolaoToast(text) : window.__laolaoSidebar?.toast?.(text);
-
   const LEVEL_SHORT = {'full-access': '全放手', auto: '自己判断', 'auto-accept-edits': '改文件不问', 'approval-required': '每步都问'};
   // 引擎服务支持的十家（顺序和 engines-bridge.mjs 的 ENGINES 一样）。
   const ENGINE_NAMES = {metre: 'Metre', claudeAgent: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', cursor: 'Cursor', opencode: 'OpenCode',
@@ -40,7 +39,6 @@
     rows.forEach((row, y) => [...row].forEach((c, x) => { if (c === '#') dots += `<rect x="${x}" y="${y}" width="1" height="1"/>`; }));
     return `<svg class="${cls}" viewBox="0 0 ${rows[0].length} ${rows.length}" shape-rendering="crispEdges" aria-hidden="true">${dots}</svg>`;
   };
-
   // ---------- C.le. 思考动画（用户 11-22：「记得保留 C.le. 思考动画 three.js」） ----------
   // 和 Metre 原生对话的工作过程标题行是同一个 three.js 粒子签名（laolao-cle-space.js），地址和 laolao-cle-stage.js 一样经 window.__pinkieAsset 取同一个内容哈希，
   // 所以是同一份模块；引擎在跑时在对话最下面一行动，每一步换一个形状，做完落款再换回静态签名，然后把 WebGL 上下文还回去。
@@ -105,7 +103,6 @@
   }
   const secondsBetween = (from, to) => { const a = Date.parse(from), b = to ? Date.parse(to) : Date.now(); return a && b >= a ? Math.round((b - a) / 1000) : 0; };
   const spanText = s => !(s > 0) ? '' : s < 60 ? `${s} 秒` : `${Math.floor(s / 60)} 分 ${s % 60} 秒`;
-
   // ---------- 小号 markdown：先转义，再认几种常用写法。不放任何 HTML 进来。 ----------
   function inline(text) {
     return esc(text)
@@ -153,11 +150,9 @@
       return `<span class="pk-eng-diff__l${cls ? ' pk-eng-diff__l--' + cls : ''}">${esc(line) || ' '}</span>`;
     }).join('');
   }
-
   // ---------- 状态 ----------
   const state = {key: '', view: null, catalog: null, cast: null, catalogAt: 0, loading: false, sending: false, enabling: false, sendError: false,
     open: new Set(), think: new Map(), diff: {open: false, data: null, at: 0}, lastSig: '', mode: 'queue', worktree: false, nodes: new Map(), timer: 0};
-
   async function loadCatalog(force = false) {
     if (!force && state.catalog && Date.now() - state.catalogAt < 15000) return state.catalog;
     try { state.catalog = await rpc('pinkie.engines.catalog', {refresh: force}, force ? 30000 : 15000); state.catalogAt = Date.now(); }
@@ -172,7 +167,6 @@
   const shortPath = file => { const text = String(file || '').replace(/\\/g, '/'), base = String(pref().folder || '').replace(/\\/g, '/').replace(/\/+$/, '');
     return base && text.toLowerCase().startsWith(base.toLowerCase() + '/') ? text.slice(base.length + 1) : text; };
   const external = () => pref().engine && pref().engine !== 'metre';
-
   function engineNote(row) {
     if (!state.catalog?.enabled && !state.catalog?.running) return '外部引擎没打开';
     if (!row) return '还没打开';
@@ -183,7 +177,6 @@
   }
   const setUp = row => Boolean(row && (row.state ? row.state === 'ready' : row.enabled && row.installed && row.signedIn));
   const ready = row => setUp(row) && row.quota?.state !== 'out';
-
   // ---------- 引擎菜单（输入框下面的按钮和引擎台里的按钮共用） ----------
   let menu = null, menuAnchor = null;
   function closeMenu() { menu?.remove(); menu = null; menuAnchor = null; document.removeEventListener('pointerdown', outside, true); }
@@ -210,8 +203,20 @@
     event.preventDefault(); event.stopImmediatePropagation();
     const anchor = menuAnchor; closeMenu(); anchor?.focus?.();
   }, true);
-
+  function activateChooser(node, follow, engineId = '') {
+    const choices = () => [...node.querySelectorAll('.pk-eng-menu__item, .pk-eng-menu__back')].filter(item => item.tabIndex >= 0 && !item.disabled && item.getAttribute('aria-disabled') !== 'true' && item.getClientRects().length);
+    node.addEventListener('keydown', event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing || event.defaultPrevented || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+      const items = choices(), index = items.indexOf(document.activeElement);
+      if (index < 0) return;
+      event.preventDefault(); event.stopPropagation();
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + items.length + (event.key === 'ArrowDown' ? 1 : -1)) % items.length;
+      items[next].focus();
+    });
+    if (follow) { const items = choices(); (items.find(item => engineId && item.dataset.engineChoice === engineId) || items.find(item => item.getAttribute('aria-checked') === 'true') || items.find(item => item.matches('[role="menuitemradio"]')) || items[0])?.focus(); }
+  }
   async function openEngineMenu(anchor, step = 'engines', engineId = '') {
+    const follow = document.activeElement === anchor || Boolean(menu?.contains(document.activeElement));
     closeMenu();
     const key = state.key || sessionKey();
     if (!key) return;
@@ -219,7 +224,10 @@
     node.setAttribute('role', 'menu');
     node.innerHTML = `<div class="pk-eng-menu__head"><span class="pk-eng-menu__title">Engine</span>${step === 'engines' ? '' : '<span class="pk-eng-menu__sub"></span>'}</div><div class="pk-eng-menu__body"><div class="pk-eng-menu__wait">正在读引擎状态…</div></div>`;
     place(anchor, node);
+    const focusGuard = new AbortController(); // Don't pull focus back after a user leaves while the options load.
+    if (follow) for (const type of ['focusin', 'pointerdown']) document.addEventListener(type, () => focusGuard.abort(), {capture: true, once: true, signal: focusGuard.signal});
     const [catalog, castView] = await Promise.all([loadCatalog(false), rpc('pinkie.engines.players', {}, 10000).catch(() => null)]);
+    const focusOptions = follow && !focusGuard.signal.aborted; focusGuard.abort();
     if (castView) state.cast = castView;
     if (menu !== node) return;
     const body = node.querySelector('.pk-eng-menu__body');
@@ -230,7 +238,7 @@
       const row = engineRow(engineId);
       node.querySelector('.pk-eng-menu__sub').textContent = `${nameOf(engineId)} 用哪个模型`;
       const back = h('button', 'pk-eng-menu__back', '‹ 换引擎');
-      back.onclick = () => openEngineMenu(anchor);
+      back.onclick = () => openEngineMenu(anchor, 'engines', engineId);
       body.append(back);
       for (const model of row?.models || []) {
         // 只有某几个模型额度用完（Antigravity 按模型分额度）：照样能选，标出来、放暗。
@@ -241,7 +249,7 @@
         body.append(item);
       }
       if (!(row?.models || []).length) body.append(h('div', 'pk-eng-menu__wait', '暂无可用模型')); body.dispatchEvent(new CustomEvent('pk-eng-upstream', {bubbles: true, detail: {row, rows: state.catalog?.engines || [], go: id => openEngineMenu(anchor, 'models', id)}}));
-      position(anchor, node);
+      position(anchor, node); activateChooser(node, focusOptions);
       return;
     }
     if (step === 'setup') {
@@ -314,7 +322,7 @@
         const item = h('button', 'pk-eng-menu__item' + (option.id !== 'metre' && !ready(option.row) ? ' pk-eng-menu__item--dim' : '') + (compact ? ' pk-eng-menu__item--row' : ''),
           `<span class="pk-eng-menu__name">${esc(option.name)}</span><span class="pk-eng-menu__note">${esc(option.note)}</span>`);
         item.setAttribute('role', 'menuitemradio');
-        item.setAttribute('aria-checked', String(current));
+        item.setAttribute('aria-checked', String(current)); item.dataset.engineChoice = option.id;
         item.onclick = () => {
           if (option.id === 'metre') { closeMenu(); choose({engine: 'metre'}); return; }
           if (!catalog.enabled || !setUp(option.row)) { openEngineMenu(anchor, 'setup', option.id); return; }
@@ -350,9 +358,8 @@
       levels.append(seg);
     }
     if ((catalog.levels || []).length) node.append(levels); // 用户 11-30：放手程度挂 node 下（body 外，不进列表滚动区）：列表和这一节永远不会互相压、互相切；不再需要贴底或 is-below 标记。取清单失败退成 levels: []，别只画一个空标题
-    position(anchor, node);
+    position(anchor, node); activateChooser(node, focusOptions, engineId);
   }
-
   // ---------- 更多引擎（E6）：引擎服务从公开的 ACP 注册表里搜别家的编程引擎，点「加上」才下载；加好以后就是菜单里普通的一行 ----------
   function paintMore(node, body, anchor) {
     node.querySelector('.pk-eng-menu__sub').textContent = '更多引擎';
@@ -402,7 +409,6 @@
     position(anchor, node);
     input.focus();
   }
-
   // ---------- 乐手（E5，照 OpenMausBot「机器人当联系人」）：引擎 + 模型 + 放手程度 + 可选的 Metre 角色卡，起个名字存下来 ----------
   const modelName = (engine, slug) => { const n = (engineRow(engine)?.models || []).find(m => m.slug === slug)?.name; return n && n !== slug ? n : modelLabel(slug); };
   // 菜单里的「乐手」一组：一个乐手一行，点了就用它那一套；右边 × 点两下删掉。
@@ -513,7 +519,6 @@
     } catch (error) { toast('没能打开外部引擎：' + error.message); }
     finally { state.enabling = false; paint(); refresh(); }
   }
-
   // ---------- 输入框下面那颗按钮 ----------
   function chip() {
     const btn = h('button', 'pk-eng-chip');
@@ -534,7 +539,6 @@
     const baton = controls.querySelector(':scope > .pinkie-baton');
     if (old) old.replaceWith(next); else if (baton) baton.after(next); else controls.append(next);
   }
-
   // ---------- 引擎台 ----------
   let stage = null;
   function mountStage() {
@@ -816,7 +820,6 @@
     catch (error) { state.diff.data = {diff: '', changes: [], error: error.message}; }
     paintDrawer();
   }
-
   // ---------- 画 ----------
   function rowFor(item, summary) {
     const node = h('div', `pk-eng-row pk-eng-row--${item.kind}`);
@@ -1030,8 +1033,8 @@
     stage.querySelector('textarea').placeholder = busy ? (state.mode === 'steer' ? '递一句话给它（不打断）' : '接着说（等这一步做完再交给它）') : '要做什么？';
     const left = stage.querySelector('.pk-eng-controls__left');
     const right = stage.querySelector('.pk-eng-controls__right');
-    const p = pref();
-    const engineBtn = h('button', 'pk-eng-chip', `<span class="pk-eng-chip__name">${esc(nameOf(p.engine))}</span><span class="pk-eng-chip__model">${esc(p.model ? modelLabel(p.model) : '选模型')}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`);
+    const p = pref(), engineBtn = left.firstElementChild || h('button', 'pk-eng-chip'); // 菜单和子菜单的回焦锚点要跨刷新保留。
+    engineBtn.innerHTML = `<span class="pk-eng-chip__name">${esc(nameOf(p.engine))}</span><span class="pk-eng-chip__model">${esc(p.model ? modelLabel(p.model) : '选模型')}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`;
     engineBtn.onclick = () => (menu ? closeMenu() : openEngineMenu(engineBtn));
     const levelBtn = h('button', 'pk-eng-chip pk-eng-chip--level', `<span class="pk-eng-chip__name">${esc(LEVEL_SHORT[p.level || 'full-access'])}</span>`);
     levelBtn.dataset.pinkieTooltip = '放手程度：引擎动手之前要不要先问你';
@@ -1149,7 +1152,6 @@
     paintDock();
     paintDrawer();
   }
-
   // ---------- 侧栏：用外部引擎的会话标上引擎名（PLAN 3.3、3.4） ----------
   // 侧栏的行是 laolao-session-list.js 画的，每次刷新整片重建；这里不碰它的节点，按 data-session-key 写一张样式表，
   // 重建出来的行自己就带上标。Metre 派给引擎的活写「引擎名 · 模型」，在跑的标左边一道在奏的颜色。
@@ -1184,7 +1186,6 @@
     } catch {} finally { side.loading = false; }
     side.timer = setTimeout(refreshSide, running ? 4000 : 15000);
   }
-
   // ---------- 刷新 ----------
   function schedule(ms) { clearTimeout(state.timer); state.timer = setTimeout(refresh, ms); }
   async function refresh() {
@@ -1209,7 +1210,6 @@
     const status = state.view?.summary?.status;
     schedule(external() ? (status === 'running' ? 1000 : status === 'waiting' ? 2000 : 4000) : 5000);
   }
-
   // ---------- 设置「连接」里的总开关（PLAN 3.6：引擎菜单和设置里各一处；关掉只在这里） ----------
   // 设置页（laolao-settings-user.js）只留一个空位 .pinkie-user-settings__engines，带上它自己的 row / setPressed，再发 pinkie:settings-engines。
   function mountSettings(host) {
