@@ -266,7 +266,7 @@ html[data-laolao-mode="metre"][data-pinkie-night] .pk-eng-diff__l--del { color: 
 .pk-eng-progress > span { display: block; height: 100%; background: var(--metre-text, #1F1E1D); transition: width 0.4s ease; }
 .pk-eng-code { font: 600 20px/1.2 var(--metre-mono, ui-monospace, monospace); letter-spacing: 0.12em; user-select: all; }
 .pk-eng-paste { display: flex; gap: 6px; }
-.pk-eng-input {
+:is(input, select).pk-eng-input {
   flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--metre-line-strong, #D9D6CC);
   background: var(--metre-card, #fff); color: var(--metre-text, #1F1E1D); font: 400 12.5px/1 var(--metre-sans, system-ui, sans-serif); outline: 0;
 }
