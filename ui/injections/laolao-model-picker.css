@@ -1,7 +1,7 @@
 /* Shared model catalog surface. Native rows keep their click handlers, auth
    warnings and disabled states. The legacy night sheet uses two ID exclusions
    with !important; this scope also has to outrank that installed theme. */
-html:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pinkie-model-night) :is(.chat-controls__model, .chat-controls__model-picker) [data-pinkie-picker-surface] {
+html:not(#_pinkie-model-surface):not(#_pinkie-model-surface-override):not(#_pinkie-model-night) :is(.chat-controls__model, .chat-controls__model-picker)[open] [data-pinkie-picker-surface] {
   --model-surface: #11141f;
   --model-ink: #efe8da;
   --model-muted: #aaa596;
