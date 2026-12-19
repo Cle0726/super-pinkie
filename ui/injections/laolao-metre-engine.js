@@ -181,27 +181,26 @@
   let menu = null, menuAnchor = null;
   function closeMenu() { menu?.remove(); menu = null; menuAnchor = null; document.removeEventListener('pointerdown', outside, true); }
   function outside(event) { if (menu && !menu.contains(event.target) && !event.target.closest?.('.pk-eng-chip')) closeMenu(); }
-  // 菜单开在按钮上方（放不下才放下方）；内容读回来变高以后再摆一次。按钮在输入框里：下沿对齐输入框上沿，不压住输入框；上面不够高就限高、菜单里滚动（11-24 ui2 缺陷 1）。
   function position(anchor, node) {
-    const r = anchor.getBoundingClientRect(), box = (anchor.closest?.('.agent-chat__input') || anchor).getBoundingClientRect();
-    node.style.maxHeight = ''; const room = box.top - 20, w = node.offsetWidth;
-    if (room >= Math.min(node.offsetHeight, 240)) node.style.maxHeight = Math.min(node.offsetHeight, room) + 'px';
-    const hgt = node.offsetHeight, left = Math.max(12, Math.min(innerWidth - w - 12, r.left)), top = box.top - hgt - 8 >= 12 ? box.top - hgt - 8 : Math.max(12, Math.min(innerHeight - hgt - 12, r.bottom + 8));
+    const r = anchor.getBoundingClientRect(), frame = anchor.closest('.pk-eng-dock')?.querySelector(':scope > .pk-eng-input') || anchor.closest('.agent-chat__input') || anchor;
+    const box = frame.getBoundingClientRect(), upper = Math.min(box.top, r.top), lower = Math.max(box.bottom, r.bottom); node.style.maxHeight = ''; const wanted = node.offsetHeight, above = Math.max(0, upper - 20), below = Math.max(0, innerHeight - lower - 20);
+    const up = above >= wanted || above >= below; node.style.maxHeight = Math.min(wanted, up ? above : below) + 'px';
+    const left = Math.max(12, Math.min(innerWidth - node.offsetWidth - 12, r.left)), top = up ? Math.max(12, upper - node.offsetHeight - 8) : lower + 8;
     Object.assign(node.style, {left: left + 'px', top: top + 'px'});
   }
   function place(anchor, node) {
     document.body.append(node);
     position(anchor, node);
-    menu = node; menuAnchor = anchor;
+    menu = node; menuAnchor = anchor; node.dataset.sessionKey = sessionKey();
     setTimeout(() => document.addEventListener('pointerdown', outside, true), 0);
   }
-  // W17（K5-2 走查）：菜单开着时 Esc 关菜单、焦点回芯片。
-  // 挂 window 捕获阶段：先于抽屉（document 捕获）和总谱收到；
-  // 菜单没开时直接放过、行为不变。
+  const menuIsCurrent = () => menuAnchor?.isConnected && isMetre() && menu.dataset.sessionKey === sessionKey();
+  window.addEventListener('resize', () => { if (menu) { if (menuIsCurrent()) position(menuAnchor, menu); else closeMenu(); } });
   window.addEventListener('keydown', event => {
     if (!menu || event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return;
-    event.preventDefault(); event.stopImmediatePropagation();
-    const anchor = menuAnchor; closeMenu(); anchor?.focus?.();
+    const anchor = menuAnchor, restore = menuIsCurrent() && (document.activeElement === anchor || menu.contains(document.activeElement));
+    closeMenu(); if (!restore) return;
+    event.preventDefault(); event.stopImmediatePropagation(); anchor?.focus?.();
   }, true);
   function activateChooser(node, follow, engineId = '') {
     const choices = () => [...node.querySelectorAll('.pk-eng-menu__item, .pk-eng-menu__back')].filter(item => item.tabIndex >= 0 && !item.disabled && item.getAttribute('aria-disabled') !== 'true' && item.getClientRects().length);
@@ -218,8 +217,8 @@
   async function openEngineMenu(anchor, step = 'engines', engineId = '') {
     const follow = document.activeElement === anchor || Boolean(menu?.contains(document.activeElement));
     closeMenu();
-    const key = state.key || sessionKey();
-    if (!key) return;
+    const key = sessionKey();
+    if (!key || !anchor.isConnected || (state.key && state.key !== key)) return;
     const node = h('div', 'pk-eng-menu');
     node.setAttribute('role', 'menu');
     node.innerHTML = `<div class="pk-eng-menu__head"><span class="pk-eng-menu__title">Engine</span>${step === 'engines' ? '' : '<span class="pk-eng-menu__sub"></span>'}</div><div class="pk-eng-menu__body"><div class="pk-eng-menu__wait">正在读引擎状态…</div></div>`;
@@ -228,8 +227,9 @@
     if (follow) for (const type of ['focusin', 'pointerdown']) document.addEventListener(type, () => focusGuard.abort(), {capture: true, once: true, signal: focusGuard.signal});
     const [catalog, castView] = await Promise.all([loadCatalog(false), rpc('pinkie.engines.players', {}, 10000).catch(() => null)]);
     const focusOptions = follow && !focusGuard.signal.aborted; focusGuard.abort();
-    if (castView) state.cast = castView;
     if (menu !== node) return;
+    if (!menuIsCurrent()) { closeMenu(); return; }
+    if (castView) state.cast = castView;
     const body = node.querySelector('.pk-eng-menu__body');
     body.replaceChildren();
     if (step === 'player') { paintKeepPlayer(node, body, anchor); return; }
@@ -239,7 +239,7 @@
       node.querySelector('.pk-eng-menu__sub').textContent = `${nameOf(engineId)} 用哪个模型`;
       const back = h('button', 'pk-eng-menu__back', '‹ 换引擎');
       back.onclick = () => openEngineMenu(anchor, 'engines', engineId);
-      body.append(back);
+      body.before(back);
       for (const model of row?.models || []) {
         // 只有某几个模型额度用完（Antigravity 按模型分额度）：照样能选，标出来、放暗。
         const item = h('button', 'pk-eng-menu__item' + (model.out ? ' pk-eng-menu__item--dim' : ''), `<span class="pk-eng-menu__name">${esc(model.name && model.name !== model.slug ? model.name : modelLabel(model.slug))}</span><span class="pk-eng-menu__note">${esc(modelLabel(model.slug))}${model.isDefault ? ' · 默认' : ''}${model.out ? ' · 额度用完了' + (row?.quota?.resetAt ? `，${esc(when(row.quota.resetAt))} 恢复` : '') : ''}</span>`);
@@ -1033,7 +1033,7 @@
     stage.querySelector('textarea').placeholder = busy ? (state.mode === 'steer' ? '递一句话给它（不打断）' : '接着说（等这一步做完再交给它）') : '要做什么？';
     const left = stage.querySelector('.pk-eng-controls__left');
     const right = stage.querySelector('.pk-eng-controls__right');
-    const p = pref(), engineBtn = left.firstElementChild || h('button', 'pk-eng-chip'); // 菜单和子菜单的回焦锚点要跨刷新保留。
+    const p = pref(), engineBtn = left.querySelector(':scope > .pk-eng-chip:not(.pk-eng-chip--level):not(.pk-eng-chip--plan)') || h('button', 'pk-eng-chip'); // 菜单和子菜单的回焦锚点要跨刷新保留。
     engineBtn.innerHTML = `<span class="pk-eng-chip__name">${esc(nameOf(p.engine))}</span><span class="pk-eng-chip__model">${esc(p.model ? modelLabel(p.model) : '选模型')}</span><svg class="pk-eng-chip__caret" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.2 3.8L5 6.5l2.8-2.7"/></svg>`;
     engineBtn.onclick = () => (menu ? closeMenu() : openEngineMenu(engineBtn));
     const levelBtn = h('button', 'pk-eng-chip pk-eng-chip--level', `<span class="pk-eng-chip__name">${esc(LEVEL_SHORT[p.level || 'full-access'])}</span>`);
@@ -1190,7 +1190,7 @@
   function schedule(ms) { clearTimeout(state.timer); state.timer = setTimeout(refresh, ms); }
   async function refresh() {
     clearTimeout(state.timer);
-    const key = sessionKey();
+    const key = sessionKey(); if (menu && !menuIsCurrent()) closeMenu();
     if (!isMetre() || !key) { state.key = ''; state.view = null; paint(); schedule(isMetre() && document.querySelector('.chat-main') ? 250 : 3000); return; }
     if (document.hidden) { schedule(4000); return; }
     if (key !== state.key) { state.key = key; state.view = null; state.sendError = false; state.worktree = false; state.open.clear(); state.diff = {open: false, data: null, at: 0}; unmountStage(); }
@@ -1270,9 +1270,9 @@
   window.addEventListener('pinkie:composer-chips', () => paintComposerChip());
   window.addEventListener('laolao:modechange', () => {
     if (isMetre()) { schedule(20); paintComposerChip(); setTimeout(refreshSide, 150); }
-    else { state.key = ''; state.view = null; paint(); }
+    else { closeMenu(); state.key = ''; state.view = null; paint(); }
   });
-  window.addEventListener('popstate', () => { schedule(50); setTimeout(refreshSide, 300); });
+  window.addEventListener('popstate', () => { if (menu && !menuIsCurrent()) closeMenu(); schedule(50); setTimeout(refreshSide, 300); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { schedule(50); refreshSide(); } });
   schedule(800);
   setTimeout(refreshSide, 1200);
