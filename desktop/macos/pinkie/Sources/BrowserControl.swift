@@ -282,6 +282,11 @@ final class BrowserControlController {
     private var activityGeneration = 0
     private var snapshotDirectory: URL?
     private var currentNavigation: ObjectIdentifier?
+    // loadHTMLString installs a separate about:blank document. Its successful
+    // commit must not replace the failed network destination for either caller.
+    private var errorPageNavigation: WKNavigation?
+    private(set) var failedPageURL: URL?
+
     private var navigationGeneration = 0
     private var mutatingRequest: UUID?
     private let agentPointer = BrowserAgentPointer(frame: .zero)
@@ -312,6 +317,20 @@ final class BrowserControlController {
     // operate the page at the same time; userUntil stays in the past.
     func userDidInteract(now: Date = Date()) {}
 
+    func showErrorPage(_ html: String, error: NSError, in browser: WKWebView) {
+        let failed = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL
+        failedPageURL = nil
+        if let failed, ["http", "https"].contains(failed.scheme?.lowercased() ?? "") {
+            failedPageURL = try? BrowserControlPolicy.validatedURL(failed.absoluteString, access: access)
+        }
+        errorPageNavigation = browser.loadHTMLString(html, baseURL: nil)
+    }
+
+    func reload(_ browser: WKWebView) -> WKNavigation? {
+        if let failedPageURL { return browser.load(URLRequest(url: failedPageURL)) }
+        return browser.reload()
+    }
+
     func didStart(_ navigation: WKNavigation?) {
         navigationGeneration += 1
         currentNavigation = navigation.map(ObjectIdentifier.init)
@@ -319,6 +338,10 @@ final class BrowserControlController {
     }
 
     func didCommit(_ navigation: WKNavigation?) {
+        if navigation !== errorPageNavigation {
+            errorPageNavigation = nil
+            failedPageURL = nil
+        }
         guard let navigation, let (request, done) = navigations[ObjectIdentifier(navigation)], request.completesOnCommit, live(request) else { return }
         if request.waitsForDOM, let browser = webView() { waitForDOM(browser, request: request, done: done) }
         else { done(pageStatus()) }
@@ -444,10 +467,10 @@ final class BrowserControlController {
 
     private func pageStatus() -> [String: Any] {
         let browser = webView()
-        let url = browser?.url
+        let url = failedPageURL ?? browser?.url
         // Preview tokens are bearer secrets, and never belong in tool output.
         let visibleURL = url?.scheme == "clekk-material" ? url?.lastPathComponent ?? "" : url?.absoluteString ?? ""
-        return ["open": isOpen(), "url": visibleURL, "title": browser?.title ?? "", "loading": browser?.isLoading ?? false,
+        return ["open": isOpen(), "loadFailed": failedPageURL != nil, "url": visibleURL, "title": browser?.title ?? "", "loading": browser?.isLoading ?? false,
                 "canGoBack": browser?.canGoBack ?? false, "canGoForward": browser?.canGoForward ?? false,
                 "capabilities":["nativePointer":browser?.responds(to:NSSelectorFromString("_simulateMouseMove:")) == true,"setSlider":"native-range"]]
     }
@@ -507,7 +530,7 @@ final class BrowserControlController {
             let target: WKNavigation?
             if action == "back" { target = browser.canGoBack ? browser.goBack() : nil }
             else if action == "forward" { target = browser.canGoForward ? browser.goForward() : nil }
-            else { target = browser.reload() }
+            else { target = reload(browser) }
             navigation(target, browser: browser, request: request)
             return
         }

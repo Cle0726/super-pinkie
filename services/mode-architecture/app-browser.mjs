@@ -23,7 +23,7 @@ export const VPN_OPS = Object.freeze(['status','test','best','select','enable','
 const TAB_OPS = ['list','new','switch','close'];
 const browserBatches = new WeakMap();
 const NAVIGATION_ACTIONS = new Set(['open', 'back', 'forward', 'reload', 'show_file']);
-const UNAVAILABLE = '当前 App 的侧栏浏览器尚未连接（旧版 App 或 Windows 暂不支持），请改用 browser 工具。';
+const UNAVAILABLE = '当前 App 的侧栏浏览器尚未连接，网关与 App 的连接已失效。请重新启动碧琪后重试。';
 // Windows 版还没有侧栏浏览器（Mac 是 App 原生的 WKWebView）。没有侧栏时，open / show_file / serve
 // 退回到系统默认浏览器或默认程序，让用户仍然看得到；看页面、点按钮这类操作明确指向 browser 工具，
 // 不再让碧琪对着一个永远连不上的侧栏反复重试。
@@ -81,7 +81,7 @@ export function appBrowserTimeout(action, params = {}) {
 // The parent directory and socket must both be private to the same OS user.
 export function appBrowserEndpoint(environment = process.env) {
   const raw = String(environment.PINKIE_APP_BROWSER_ENDPOINT || '').trim();
-  if (!raw) throw new Error(UNAVAILABLE);
+  if (!raw) throw new Error('当前 App 的侧栏浏览器尚未连接，网关没有收到 App 的浏览器连接信息。请从碧琪 App 启动网关。');
   let endpoint;
   try { endpoint = raw.startsWith('{') ? JSON.parse(raw) : {socketPath: raw}; }
   catch { throw new Error('App 浏览器连接信息无效，请改用 browser 工具。'); }

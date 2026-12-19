@@ -285,6 +285,7 @@ extension AppDelegate {
             .replacingOccurrences(of: ">", with: "&gt;")
         let html = #"""
         <!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
+        <title>页面没有加载成功</title>
         <style>
           *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:linear-gradient(145deg,#fffafd,#f9edf5);font:14px -apple-system;color:#70425b}
           main{width:min(420px,calc(100vw - 42px));padding:28px;border:1px solid #d8679b38;border-radius:20px;background:#fff9;box-shadow:0 16px 45px #9f4c741c;text-align:center}
@@ -293,8 +294,9 @@ extension AppDelegate {
           @media(prefers-color-scheme:dark){body{background:linear-gradient(145deg,#1a131e,#251b2b);color:#efe5ea}main{background:#2a2030;border-color:#ffffff18;box-shadow:0 16px 45px #0006}.mark{background:#ff7fb322;color:#ff9cc6}p,.detail{color:#b3a1ab}}
         </style><main><div class="mark">!</div><h1>页面没有加载成功</h1><p>点上方的重新加载再试；如果登录页仍被网络验证拦住，可点右上角“在默认浏览器打开”。</p><p class="detail">\#(detail)</p></main>
         """#
-        browserWebView?.loadHTMLString(html, baseURL: nil)
-        if let url = lastBrowserURL { browserAddressField?.show(url) }
+        guard let browserWebView else { return }
+        browserControl.showErrorPage(html, error: nsError, in: browserWebView)
+        updateBrowserControls()
         setBrowserStatus("加载失败", loading: false)
     }
 
@@ -1134,7 +1136,7 @@ extension AppDelegate {
     func updateBrowserControls() {
         browserBackButton?.isEnabled = browserWebView?.canGoBack == true
         browserForwardButton?.isEnabled = browserWebView?.canGoForward == true
-        if let url = browserWebView?.url,
+        if let url = browserControl.failedPageURL ?? browserWebView?.url,
            ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") {
             lastBrowserURL = url
             browserAddressField?.show(url)
