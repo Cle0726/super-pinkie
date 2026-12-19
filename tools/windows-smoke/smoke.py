@@ -122,7 +122,7 @@ def profile_env(profile):
     return env
 
 
-def capture_native_ui(exe, env, out, label, pid):
+def capture_native_ui(exe, env, out, label, pid, *, desktop_max_diagnostic=False):
     runtime = runtime_dir(exe)
     script = Path(__file__).resolve().parents[1] / "ui-parity/capture.mjs"
     command = [str(runtime / "bin/node.exe"), str(script),
@@ -131,6 +131,8 @@ def capture_native_ui(exe, env, out, label, pid):
                "--native-platform", "windows", "--label", "native-" + label,
                "--desktop-python", sys.executable, "--app-pid", str(pid),
                "--out", str(out.resolve()), "--strict"]
+    if desktop_max_diagnostic:
+        command.append("--desktop-max-diagnostic")
     result = subprocess.run(command, env=env, capture_output=True, text=True,
                             encoding="utf-8", errors="replace", timeout=480)
     (out / f"{label}-native-capture.log").write_text(result.stdout + result.stderr, encoding="utf-8")
@@ -699,7 +701,7 @@ def seed_metre_user_data(exe, profile):
     return files
 
 
-def scenario(label, exe, profile, out, old_exe=None, *, metre_roles=False):
+def scenario(label, exe, profile, out, old_exe=None, *, metre_roles=False, desktop_max_diagnostic=False):
     summary = {"label": label, "exe": str(exe)}
     release = release_info(exe)
     if release:
@@ -742,7 +744,8 @@ def scenario(label, exe, profile, out, old_exe=None, *, metre_roles=False):
                 summary["metre_roles"] = receipt
             summary["ui"] = drive_ui(out, label, release=bool(release))
             summary["service_health"] = service_health()
-            summary["native_ui"] = capture_native_ui(exe, env, out, label, process.pid)
+            summary["native_ui"] = capture_native_ui(
+                exe, env, out, label, process.pid, desktop_max_diagnostic=desktop_max_diagnostic)
     except Exception as error:
         summary["error"] = repr(error)
     finally:
@@ -778,6 +781,8 @@ def main():
     parser.add_argument("--out", required=True)
     parser.add_argument("--work", default=None)
     parser.add_argument("--strict", action="store_true")
+    parser.add_argument("--desktop-max-diagnostic", action="store_true",
+                        help="also collect late maximized WebView2 desktop evidence without changing the original verdict")
     parser.add_argument("--upstream-probe", action="store_true",
                         help="after the fresh scenario, check how failed model turns are retried")
     parser.add_argument("--metre-sidebar", action="store_true",
@@ -786,6 +791,8 @@ def main():
     parser.add_argument("--metre-roles", action="store_true",
                         help="also verify the private agent, 33 cards, user data and native role dispatch")
     args = parser.parse_args()
+    if args.desktop_max_diagnostic and args.metre_sidebar_only:
+        parser.error("--desktop-max-diagnostic requires a normal packaged App capture")
     if args.metre_sidebar and not args.upstream_probe:
         parser.error("--metre-sidebar requires --upstream-probe")
     if args.metre_roles and (not args.upstream_probe or not args.old_app or args.metre_sidebar_only):
@@ -825,7 +832,8 @@ def main():
         (out / "summary.json").write_text(json.dumps({"metre_sidebar": result}, ensure_ascii=False, indent=2), encoding="utf-8")
         log(f"[probe] metre-sidebar: {result}")
         return 0 if result["passed"] else 1
-    summaries["fresh"] = scenario("fresh", exe, work / "fresh", out, metre_roles=args.metre_roles)
+    summaries["fresh"] = scenario("fresh", exe, work / "fresh", out, metre_roles=args.metre_roles,
+                                  desktop_max_diagnostic=args.desktop_max_diagnostic)
     if args.upstream_probe:
         import upstream_probe
 
@@ -842,7 +850,8 @@ def main():
             log(f"[probe] {name}: requests={result.get('requests')} final={result.get('final')} problems={result['problems']}")
     if args.old_app:
         summaries["upgrade"] = scenario("upgrade", exe, work / "upgrade", out, old_exe=find_exe(args.old_app),
-                                        metre_roles=args.metre_roles)
+                                        metre_roles=args.metre_roles,
+                                        desktop_max_diagnostic=args.desktop_max_diagnostic)
     (out / "summary.json").write_text(json.dumps(summaries, ensure_ascii=False, indent=2), encoding="utf-8")
     passed = all(value.get("passed") for key, value in summaries.items() if key != "host")
     log(f"overall passed={passed}")
