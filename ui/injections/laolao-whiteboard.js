@@ -546,6 +546,8 @@
     st.editor.addEventListener('blur', () => commitEdit());
     st.editor.addEventListener('keydown', ev => {
       ev.stopPropagation();
+      // 选字和撤销候选由输入法处理，不是提交或取消白板编辑。
+      if (ev.isComposing || ev.keyCode === 229) return;
       if (ev.key === 'Escape') { ev.preventDefault(); commitEdit(true); }
       else if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey || st.items.get(st.editor.dataset.id)?.kind === 'box')) { ev.preventDefault(); commitEdit(); }
     });
