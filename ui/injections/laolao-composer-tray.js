@@ -205,7 +205,7 @@
     if (menu && !menu.contains(target) && !anchor?.contains(target)) close();
   }, true);
   document.addEventListener('keydown', event => {
-    if (!menu) return;
+    if (!menu || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); return; }
     if (event.key === 'Tab') {
       // 菜单挂在 body 末尾；离开首尾时从工具按钮接续浏览器原本的 Tab 顺序。
@@ -216,8 +216,8 @@
     const items = [...menu.querySelectorAll('.pinkie-tray__item:not(:disabled)')];
     if (!items.length) return;
     event.preventDefault();
-    const index = items.indexOf(document.activeElement);
-    items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus?.({preventScroll: true});
+    const index = items.indexOf(document.activeElement?.closest?.('.pinkie-tray__row')?.querySelector('.pinkie-tray__item')), down = event.key === 'ArrowDown';
+    items[index < 0 ? (down ? 0 : items.length - 1) : (index + (down ? 1 : -1) + items.length) % items.length]?.focus?.({preventScroll: true});
   }, true);
   window.addEventListener('resize', place);
   window.visualViewport?.addEventListener('resize', place, {passive: true});
