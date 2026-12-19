@@ -964,7 +964,7 @@
       const target=event.target;
       if(!target||typeof target.closest!=='function')return;
       const shell=document.querySelector('.shell.shell--nav-drawer-open');
-      if(shell&&!target.closest('.shell-nav, .topbar-nav-toggle')){
+      if(shell&&!target.closest('.shell-nav, .topbar-nav-toggle, .laolao-modal-mask:has(> .pinkie-child-dialog)')){
         // Let the native backdrop click close the drawer and return focus to
         // its opener. Closing on pointerdown would focus the hidden backdrop.
         if(drawerFocusFixAllowed()&&target.closest('.shell-nav-backdrop'))return;
@@ -976,7 +976,7 @@
       if(!target||typeof target.closest!=='function'||!target.closest('.shell-nav a[href*="session="]'))return;
       setTimeout(closeNavigationDrawer,0);
     },true);
-    document.addEventListener('keydown',event=>{if(event.key==='Escape')closeNavigationDrawer(drawerFocusFixAllowed());},true);
+    document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.target?.closest?.('.pinkie-child-dialog'))closeNavigationDrawer(drawerFocusFixAllowed());},true);
   }
   if(typeof window.addEventListener==='function'){
     window.addEventListener('popstate',closeNavigationDrawer);
@@ -1136,7 +1136,6 @@
       if(!idle.length)item.disabled=true;
     });
   }
-
   async function archiveMany(keys) {
     const done=[];
     for(const key of keys) {
@@ -1154,18 +1153,14 @@
         onDone(done);toast(`已删除 ${done.length} 个会话${failed?`，${failed} 个未能删除`:''}`);
       }});
   }
-
-  function openChildSessionDialog(parentKey,parentTitle,{forkAt='',fromMessage=false}={}) {
-    const mask=document.createElement('div');mask.className='laolao-modal-mask';
+  function openChildSessionDialog(parentKey,parentTitle,{forkAt='',fromMessage=false,returnFocus}={}) {
+    const href=location.href,mask=document.createElement('div');mask.className='laolao-modal-mask';
     const form=document.createElement('form');form.className='laolao-modal pinkie-child-dialog';
     form.setAttribute('role','dialog');form.setAttribute('aria-modal','true');form.setAttribute('aria-label','开子会话');
-    const heading=document.createElement('h3');heading.className='laolao-modal__title';heading.textContent='开子会话';
-    const description=document.createElement('p');description.className='laolao-modal__body';description.textContent='来自：'+parentTitle;
-    const taskLabel=document.createElement('label');taskLabel.textContent='要它做什么';
-    const task=document.createElement('textarea');task.rows=5;task.maxLength=4000;task.required=true;task.setAttribute('aria-label','要子会话做什么');
-    taskLabel.append(task);
-    const nameLabel=document.createElement('label');nameLabel.textContent='名字（选填）';
-    const name=document.createElement('input');name.maxLength=120;name.setAttribute('aria-label','子会话名字');nameLabel.append(name);
+    const heading=document.createElement('h3'),description=document.createElement('p');heading.className='laolao-modal__title';heading.textContent='开子会话';description.className='laolao-modal__body';description.textContent='来自：'+parentTitle;
+    const taskLabel=document.createElement('label'),task=document.createElement('textarea');taskLabel.textContent='要它做什么';
+    task.rows=5;task.maxLength=4000;task.required=true;task.setAttribute('aria-label','要子会话做什么');taskLabel.append(task);
+    const nameLabel=document.createElement('label'),name=document.createElement('input');nameLabel.textContent='名字（选填）';name.maxLength=120;name.setAttribute('aria-label','子会话名字');nameLabel.append(name);
     const choices=document.createElement('fieldset');const legend=document.createElement('legend');legend.textContent='带哪些记录';choices.append(legend);
     function radio(value,text,checked){
       const label=document.createElement('label');const input=document.createElement('input');input.type='radio';input.name='context';input.value=value;input.checked=checked;input.disabled=fromMessage;input.setAttribute('aria-label',text);
@@ -1178,8 +1173,14 @@
     const cancel=document.createElement('button');cancel.type='button';cancel.className='laolao-modal__btn';cancel.textContent='取消';cancel.setAttribute('aria-label','取消开子会话');
     const start=document.createElement('button');start.type='submit';start.className='laolao-modal__btn pinkie-child-dialog__start';start.textContent='开始';start.setAttribute('aria-label','开始子会话');
     actions.append(cancel,start);form.append(heading,description,taskLabel,nameLabel,choices,error,actions);mask.append(form);document.body.append(mask);
-    const close=()=>mask.remove();cancel.onclick=close;mask.onpointerdown=event=>{if(event.target===mask)close();};
-    form.onkeydown=event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();}};
+    const close=(restore=false)=>{
+      const owned=form.contains(document.activeElement);mask.remove();
+      if(!restore||!owned||href!==location.href||!returnFocus?.isConnected||returnFocus.closest('[inert]'))return;
+      if(!returnFocus.getClientRects().length)returnFocus.closest('.session-row-host')?.querySelector('a.sidebar-recent-session__link')?.focus({preventScroll:true});
+      if(returnFocus.getClientRects().length)returnFocus.focus({preventScroll:true});
+    };
+    cancel.onclick=()=>close(true);mask.onpointerdown=event=>{if(event.target===mask)close(true);};
+    form.onkeydown=event=>{if(event.key==='Escape'&&!event.isComposing&&event.keyCode!==229){event.preventDefault();event.stopPropagation();close(true);}};
     form.onsubmit=async event=>{
       event.preventDefault();const prompt=task.value;if(!prompt.trim()){task.focus();return;}
       const payload={parentKey,prompt,context:fromMessage?'fork':form.elements.context.value};
@@ -1194,7 +1195,6 @@
     };
     task.focus();
   }
-
   function sessionMenu(anchor,key,title,archived=false,{detachable=false,children=0,isChild=false}={}){
     const exportItem=menu=>{if(window.PinkieSessionTools?.openExport)menuItem(menu,ICONS.external,'导出…',()=>{closeMenu();window.PinkieSessionTools.openExport(key,title);});};
     if(window.PinkieSessionTools?.isTemp?.(key)){
@@ -1214,7 +1214,7 @@
         remove.classList.add('laolao-menu__item--danger');
         return;
       }
-      if(!isChild&&!/:subagent:/i.test(key))menuItem(menu,ICONS.plus,'开子会话…',()=>{closeMenu();openChildSessionDialog(key,title);});
+      if(!isChild&&!/:subagent:/i.test(key))menuItem(menu,ICONS.plus,'开子会话…',()=>{closeMenu();openChildSessionDialog(key,title,{returnFocus:anchor});});
       menuItem(menu,ICONS.plus,'重命名会话…',()=>showNameInput(menu,{value:title,placeholder:'会话名称，回车保存',onSubmit:async name=>{
         try {
           await gwRequest('pinkie.session.rename', {key, title: name});
