@@ -205,7 +205,7 @@
       const focusables = [...dialog.querySelectorAll("button:not([disabled])")];
       if (!focusables.length) return;
       const first = focusables[0], last = focusables[focusables.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      if (event.shiftKey && (document.activeElement === dialog || document.activeElement === first)) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     });
     window.addEventListener("pinkie:tuning-change", sync);
