@@ -29,7 +29,11 @@ async function settleList(page, query, text, fail = false) {
 
 async function openDrawer(page) {
   const sidebar = page.locator('aside.sidebar');
-  if ((await sidebar.boundingBox())?.x < -1) await page.getByRole('button', {name: '展开侧边栏', exact: true}).click();
+  if ((await sidebar.boundingBox())?.x < -1) {
+    // The native hamburger can stay English while the zh-CN bundle is loading.
+    await page.locator('button.topbar-nav-toggle').click();
+    await page.waitForFunction(() => document.querySelector('aside.sidebar')?.getBoundingClientRect().left >= 0);
+  }
   await page.getByRole('button', {name: '更多工具', exact: true}).click();
   await page.getByRole('menuitem', {name: '长期记忆', exact: true}).click();
 }
