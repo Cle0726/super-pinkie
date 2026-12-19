@@ -187,6 +187,22 @@ test('B82 真页面：跟随系统时深浅色实时同步；保存浅色时系�
       try { browser = await launchRealBrowser(engine); }
       catch (err) { st.skip(`${engine} 起不来：${err.message.split('\n')[0]}`); return; }
       try {
+        if (engine === 'chromium') {
+          await st.test('等待浅色不依赖动画帧，且不能在属性切换前通过', async () => {
+            // 只在独立空白页模拟无动画帧，不改下面真实页面的时钟或配色控制器。
+            const probe = await browser.newPage({colorScheme: 'light'});
+            try {
+              await probe.evaluate(() => {
+                window.requestAnimationFrame = () => 0;
+                document.documentElement.setAttribute('data-theme-mode', 'dark');
+              });
+              await waitForSystemTheme(probe, false, () => probe.evaluate(() => {
+                setTimeout(() => document.documentElement.setAttribute('data-theme-mode', 'light'), 100);
+              }));
+              assert.equal(await themeAttr(probe), 'light');
+            } finally { await probe.close(); }
+          });
+        }
         const {context, page, pageErrors} = await openRealScenePage(browser, server.origin, SCENE, 'day', {initScript: savedThemeMode('system')});
         try {
           await st.test('正例：themeMode=system，系统切深色再切回浅色', () => withThemeTrace(page, 'system', async () => {
@@ -214,10 +230,12 @@ test('B82 真页面：跟随系统时深浅色实时同步；保存浅色时系�
 
           await st.test('反例：themeMode=light，系统切深色不跟', () => withThemeTrace(page, 'fixed-light', async () => {
             // 配色从 system 换成 light 会让 laolao-night.js 发一次 pinkie:night(false)，收到它才说明页面确实按 light 重读了
-            const reread = await armNightEvent(page);
-            assert.equal(await switchThemeMode(page, 'light'), true, '要能通过原生配色控制器改成浅色，否则反例测不到真实路径');
-            assert.deepEqual(await firedWithin(reread, 2000), {fired: true, detail: false}, '改存浅色后页面要重读配色');
-            await page.waitForFunction(() => document.documentElement.getAttribute('data-theme-mode') === 'light', null, {timeout: 5000});
+            // 此时系统仍是浅色。复用事件等待，避免后台页没有动画帧时误报超时。
+            await waitForSystemTheme(page, false, async () => {
+              const reread = await armNightEvent(page);
+              assert.equal(await switchThemeMode(page, 'light'), true, '要能通过原生配色控制器改成浅色，否则反例测不到真实路径');
+              assert.deepEqual(await firedWithin(reread, 2000), {fired: true, detail: false}, '改存浅色后页面要重读配色');
+            });
             assert.equal(await night(page), false);
 
             const armed = await armNightEvent(page);
