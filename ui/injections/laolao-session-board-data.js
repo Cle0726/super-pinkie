@@ -343,6 +343,7 @@
     let opened = false;
     let lastEventAt = 0;
     let lastListAt = 0;
+    let listGeneration = 0;
     let listTimer = 0;
     let watchTimer = 0;
     let badgeTimer = 0;
@@ -405,8 +406,9 @@
       listQueued = false;
       listTimer = 0;
       lastListAt = now();
+      const generation = ++listGeneration;
       const listed = await gwRequest('sessions.list', {limit: LIST_LIMIT, includeLastMessage: true});
-      if (!opened) return;
+      if (!opened || generation !== listGeneration) return;
       sessions = asArray(listed, 'sessions').map((s) => ({...s}));
       notify();
     }
