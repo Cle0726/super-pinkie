@@ -667,7 +667,20 @@
         {label: '重命名…', icon: 'edit', key: 'F2', run: () => startRename(path)},
         {label: '删除', icon: 'trash', key: '⌘⌫', run: () => trashPath(path)}] : []));
     else items.push('-', {label: '在访达中显示项目', icon: 'folder-opened', run: () => rpc('pinkie.fs.reveal', {path: ''}).catch(e => toast(e.message))}, {label: '刷新', icon: 'refresh', run: () => refreshAll()});
-    showMenu(items, x, y);
+    const {key, root: projectRoot, mode} = state;
+    const generation = sessionLoadGeneration;
+    showMenu(items, x, y, () => {
+      if (!state.visible || !state.sideOpen || state.view !== 'explorer' || !wanted() ||
+          state.key !== key || sessionKey() !== key || state.root !== projectRoot ||
+          state.mode !== mode || document.documentElement.dataset.laolaoMode !== mode ||
+          sessionLoadGeneration !== generation) return;
+      const list = sideBody.querySelector('.pk-wb-tree');
+      const visible = el => el?.getClientRects().length && getComputedStyle(el).visibility === 'visible';
+      if (!visible(list)) return;
+      const row = path && [...list.querySelectorAll('.pk-wb-row[data-path]')].find(item =>
+        item.dataset.path === path && item.dataset.kind === kind && visible(item));
+      (row || list).focus();
+    });
   }
   const absolute = path => path.startsWith('/') ? path : state.root.replace(/\/$/, '') + (path ? '/' + path : '');
   const readOnlyPath = path => !state.info?.unrestricted && String(path).startsWith('/') && path !== state.root && !path.startsWith(state.root.replace(/\/$/, '') + '/');
@@ -2177,7 +2190,10 @@
   function hideQuick() { quick.hidden = true; quick.replaceChildren(); }
 
   /* ───────── 右键菜单、提示条 ───────── */
-  function showMenu(items, x, y) {
+  let menuEscapeFocus = null, menuGeneration = 0;
+  function showMenu(items, x, y, restoreEscapeFocus = null) {
+    menuGeneration++;
+    menuEscapeFocus = restoreEscapeFocus;
     hideQuick();
     menu.replaceChildren();
     for (const item of items) {
@@ -2194,13 +2210,22 @@
     menu.style.top = Math.min(y, innerHeight - r.height - 8) + 'px';
     menu.querySelector('button')?.focus();
   }
-  function hideMenu() { menu.hidden = true; }
+  function hideMenu() { menuEscapeFocus = null; menu.hidden = true; }
   document.addEventListener('pointerdown', e => { if (!menu.hidden && !menu.contains(e.target)) hideMenu(); }, true);
   menu.addEventListener('keydown', e => {
     const items = [...menu.querySelectorAll('button')]; const i = items.indexOf(document.activeElement);
     if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
-    else if (e.key === 'Escape') { e.preventDefault(); hideMenu(); }
+    else if (e.key === 'Escape') {
+      e.preventDefault();
+      const restore = !menu.hidden && menu.contains(document.activeElement) ? menuEscapeFocus : null;
+      const generation = menuGeneration;
+      hideMenu();
+      // A blur listener may open another menu or choose a new focus target.
+      const active = document.activeElement;
+      if (menu.hidden && generation === menuGeneration &&
+          (active === document.body || menu.contains(active))) restore?.();
+    }
   });
 
   const noticeHost = el('div', 'pk-wb-toasts');
