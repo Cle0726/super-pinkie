@@ -118,11 +118,11 @@ html[data-pinkie-night]:not(#_n) .topbar {
   border-bottom: 1px solid var(--n-line) !important;
 }
 html[data-pinkie-night]:not(#_n) :is(.topbar-brand__title, .dashboard-header__breadcrumb-link, .laolao-mode-button__label) { color: color-mix(in srgb, var(--accent) 70%, #fff) !important; }
+html[data-pinkie-night][data-laolao-classic-shell="1"]:not(#_n):is([data-laolao-mode="chat"], [data-laolao-mode="project"], [data-laolao-mode="thinking"]):not([data-laolao-workspace-split="1"], [data-laolao-workspace-dock="1"], [data-laolao-browser-workspace="1"]) .shell--chat:has(.chat-split-view__drop-container > openclaw-chat-pane) .topbar .dashboard-header__breadcrumb-link[data-laolao-mode-label]::after { color: inherit; }
 html[data-pinkie-night]:not(#_n) .laolao-usage__chip {
   background: rgba(255, 255, 255, .06) !important; border-color: var(--n-line) !important;
   color: #d9cbd3 !important; box-shadow: none !important;
 }
-
 /* ── 消息气泡 ─────────────────────────────────────────────────────── */
 html[data-pinkie-night]:not(#_n) .chat-group.assistant:not(.chat-group--forwarded) .chat-group-messages >
 .chat-bubble:not(.chat-bubble--tool-shell):not(.chat-reading-indicator):not(.chat-bubble--workspace-conflict) {
