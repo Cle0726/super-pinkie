@@ -513,20 +513,17 @@
     makeStatus(permissionCard, "permissions");
 
     const appearanceCard = card(scroll, "🎨", "外观与声音", "只显示当前已有的外观设置。" );
-    const themeRow = row(appearanceCard, "主题");
-    const themeGroup = element("div", "pinkie-user-settings__segments pinkie-user-settings__segments--wrap", themeRow.control);
-    for (const [value, label] of THEME_OPTIONS) {
-      const node = button(label, "pinkie-user-settings__choice", themeGroup,
-        () => chooseNativeTheme(value));
-      state.themeButtons.push([value, node]);
-    }
-    const themeModeRow = row(appearanceCard, "明暗模式");
-    const themeModeGroup = element("div", "pinkie-user-settings__segments", themeModeRow.control);
-    for (const [value, label] of THEME_MODE_OPTIONS) {
-      const node = button(label, "pinkie-user-settings__choice", themeModeGroup,
-        () => chooseNativeThemeMode(value));
-      state.themeModeButtons.push([value, node]);
-    }
+    const addThemeRow = (label, options, buttons, rowIndex, groupClass) => {
+      const group = element("div", groupClass, row(appearanceCard, label).control);
+      for (const [index, [value, text]] of options.entries()) {
+        const node = button(text, "pinkie-user-settings__choice", group,
+          () => chooseNativeAppearance(rowIndex, index, label, value));
+        buttons.push([value, node]);
+      }
+    };
+
+    addThemeRow("主题", THEME_OPTIONS, state.themeButtons, 0, "pinkie-user-settings__segments pinkie-user-settings__segments--wrap");
+    addThemeRow("明暗模式", THEME_MODE_OPTIONS, state.themeModeButtons, 1, "pinkie-user-settings__segments");
     // Effects no longer follow the OS "reduce motion" flag; this is the one switch.
     const motionRow = row(appearanceCard, "减少动效", "默认开启完整特效。容易晕动或想更安静时再打开。更多特效和性能选项在右侧栏的「进阶调节」。" );
     const motionGroup = element("div", "pinkie-user-settings__segments", motionRow.control);
@@ -1417,26 +1414,16 @@
     const rows = document.querySelectorAll(".qs-card--appearance .qs-row--stacked .qs-segmented");
     return rows[rowIndex] ? [...rows[rowIndex].querySelectorAll("button.qs-segmented__btn")] : [];
   }
-  function chooseNativeTheme(value) {
-    const index = THEME_OPTIONS.findIndex(([item]) => item === value);
-    const options = nativeThemeButtons(0);
-    if (index < 0 || !options[index]) {
-      setStatus("appearance", "当前版本暂不支持这个主题。", "error");
+  function chooseNativeAppearance(rowIndex, index, label, value) {
+    const option = nativeThemeButtons(rowIndex)[index];
+    if (!option) {
+      setStatus("appearance", `当前版本暂不支持这个${label}。`, "error");
       return;
     }
-    options[index].click();
-    setStatus("appearance", value === "custom" ? "" : "主题已保存到这台设备。", value === "custom" ? "" : "success");
-    window.requestAnimationFrame(syncAppearance);
-  }
-  function chooseNativeThemeMode(value) {
-    const index = THEME_MODE_OPTIONS.findIndex(([item]) => item === value);
-    const options = nativeThemeButtons(1);
-    if (index < 0 || !options[index]) {
-      setStatus("appearance", "当前版本暂不支持这个明暗模式。", "error");
-      return;
-    }
-    options[index].click();
-    setStatus("appearance", "明暗模式已保存到这台设备。", "success");
+    option.click();
+    // Opening the custom theme importer is not itself a successful save.
+    const message = value === "custom" ? "" : `${label}已保存到这台设备。`;
+    setStatus("appearance", message, message ? "success" : "");
     window.requestAnimationFrame(syncAppearance);
   }
   function syncAppearance() {
