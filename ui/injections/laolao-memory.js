@@ -3,7 +3,7 @@
 
   const modeLabels = {chat: "唠嗑模式", project: "项目模式", thinking: "想法模式", learning: "学习模式", unrestricted: "无限制模式"};
   const kindLabels = {identity: "稳定身份", preference: "偏好", feedback: "纠正与默契", decision: "长期决策", fact: "稳定事实", reference: "参考位置"};
-  let layer = null, editorRecord = null, draftRevision = 0;
+  let layer = null, editorRecord = null, draftRevision = 0, listRevision = 0;
 
   const sessionKey = () => document.querySelector("openclaw-app-shell")?.context?.gateway?.snapshot?.sessionKey ||
     new URLSearchParams(location.search).get("session") || "";
@@ -27,7 +27,7 @@
     status.dataset.error = error ? "1" : "0";
   };
 
-  const close = () => { layer?.remove(); layer = null; editorRecord = null; };
+  const close = () => { listRevision++; layer?.remove(); layer = null; editorRecord = null; };
 
   const form = () => layer?.querySelector(".laolao-memory-editor");
   const closeEditor = () => {
@@ -95,14 +95,16 @@
 
   const load = async () => {
     if (!layer) return;
-    const query = layer.querySelector(".laolao-memory-search")?.value || "";
+    const revision = ++listRevision, query = layer.querySelector(".laolao-memory-search")?.value || "";
     setStatus("正在读取当前模式…");
     try {
       const result = await request("pinkie.memory.list", {sessionKey: sessionKey(), query, limit: 300}, 16000);
+      if (revision !== listRevision) return;
       renderRecords(Array.isArray(result?.records) ? result.records : []);
       const projectNote = mode() === "project" ? " · 当前项目独立" : "";
       setStatus(`${result?.records?.length || 0} 条记忆${projectNote}`);
     } catch (error) {
+      if (revision !== listRevision) return;
       renderRecords([]);
       setStatus(error.message || "记忆读取失败", true);
     }
@@ -131,11 +133,6 @@
     if (form() !== value) return;
     if (revision === draftRevision) { closeEditor(); setStatus("已保存到当前模式，不会同步到其他模式"); }
     await load();
-  };
-
-  const showClearConfirm = () => {
-    const confirm = layer?.querySelector(".laolao-memory-confirm");
-    if (confirm) confirm.hidden = false;
   };
 
   const buildEditor = () => {
@@ -178,14 +175,17 @@
     const toolbar = node("div", "laolao-memory-toolbar");
     const search = node("input", "laolao-memory-search"); search.type = "search"; search.placeholder = "搜索当前模式记忆"; search.setAttribute("aria-label", "搜索当前模式记忆");
     let searchTimer = 0;
-    search.addEventListener("input", () => { window.clearTimeout(searchTimer); searchTimer = window.setTimeout(load, 180); });
+    search.addEventListener("input", () => {
+      const revision = ++listRevision; window.clearTimeout(searchTimer);
+      searchTimer = window.setTimeout(() => { if (revision === listRevision) void load(); }, 180);
+    });
     const add = node("button", "laolao-memory-button laolao-memory-button--primary", "＋ 新增"); add.type = "button"; add.addEventListener("click", () => openEditor());
     toolbar.append(search, add);
     const list = node("main", "laolao-memory-list");
     const foot = node("footer", "laolao-memory-foot");
     const status = node("span", "laolao-memory-status", "正在读取当前模式…");
-    const clear = node("button", "laolao-memory-button laolao-memory-button--danger", "清空当前范围"); clear.type = "button"; clear.addEventListener("click", showClearConfirm);
     const confirm = node("span", "laolao-memory-confirm"); confirm.hidden = true;
+    const clear = node("button", "laolao-memory-button laolao-memory-button--danger", "清空当前范围"); clear.type = "button"; clear.addEventListener("click", () => { confirm.hidden = false; });
     const cancelClear = node("button", "laolao-memory-button", "取消"); cancelClear.type = "button"; cancelClear.addEventListener("click", () => { confirm.hidden = true; });
     const confirmClear = node("button", "laolao-memory-button laolao-memory-button--danger", "确认清空"); confirmClear.type = "button";
     confirmClear.addEventListener("click", async () => {
