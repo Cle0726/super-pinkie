@@ -540,9 +540,7 @@
     st.draft = s('g', {'pointer-events': 'none'});
     svg.append(defs, st.bg, s('rect', {width: '100%', height: '100%', fill: 'url(#pk-whiteboard-dots)', 'pointer-events': 'none'}), st.layer);
     st.svg = svg;
-    st.editor = el('textarea', 'pk-whiteboard__edit');
-    st.editor.hidden = true;
-    st.editor.maxLength = 2000;
+    st.editor = Object.assign(el('textarea', 'pk-whiteboard__edit'), {hidden: true, maxLength: 2000});
     st.editor.addEventListener('blur', () => commitEdit());
     st.editor.addEventListener('keydown', ev => {
       ev.stopPropagation();
