@@ -459,11 +459,20 @@
     const modelRow = row(modelCard, "默认模型", "显示名称来自可用模型目录。" );
     state.modelButton = button("正在读取…", "pinkie-user-settings__model-button", modelRow.control, () => {
       if (!state.models.length) return;
-      state.modelMenu.hidden = !state.modelMenu.hidden;
+      setModelMenuOpen(state.modelMenu.hidden);
     });
     state.modelButton.setAttribute("aria-haspopup", "listbox");
     state.modelMenu = element("div", "pinkie-user-settings__model-menu", modelCard);
-    state.modelMenu.hidden = true;
+    setModelMenuOpen(false);
+    const dismissModelMenu = event => {
+      if (state.modelMenu.hidden || event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setModelMenuOpen(false);
+      state.modelButton.focus({preventScroll: true});
+    };
+    state.modelButton.addEventListener("keydown", dismissModelMenu);
+    state.modelMenu.addEventListener("keydown", dismissModelMenu);
     const brandRow = element("div", "pinkie-user-settings__brand-row", state.modelMenu);
     state.modelList = element("div", "pinkie-user-settings__model-list", state.modelMenu);
     state.modelList.setAttribute("role", "listbox");
@@ -1324,9 +1333,13 @@
       || result?.restart?.required === true || result?.restart?.pending === true
       || result?.restart?.started === true;
   }
+  function setModelMenuOpen(open) {
+    state.modelMenu.hidden = !open;
+    state.modelButton.setAttribute("aria-expanded", String(open));
+  }
   function saveModel(model) {
     const value = `${model.provider}/${model.id}`;
-    state.modelMenu.hidden = true;
+    setModelMenuOpen(false);
     const current = state.config?.agents?.defaults?.model;
     const path = isObject(current)
       ? ["agents", "defaults", "model", "primary"]
