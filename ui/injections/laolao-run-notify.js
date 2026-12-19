@@ -157,6 +157,7 @@
   // ---------- 一轮结束（或停下来等你） ----------
   function settle(key, runId, outcome, text, carriedStart = 0) {
     const run = runs.get(key);
+    if (outcome !== 'ask' && staleTerminal(run, runId)) return;
     const id = runId || run?.runId || '';
     const token = key + '|' + id;
     const already = told.has(token);
@@ -164,7 +165,7 @@
     // laolao-run-status carried over in sessionStorage.
     const startedAt = run?.startedAt || Number(carriedStart) || 0;
     const durationMs = startedAt ? Math.max(0, now() - startedAt) : 0;
-    if (outcome !== 'ask') runs.delete(key);
+    if (outcome !== 'ask') { window.clearTimeout(pendingEnd.get(key)); pendingEnd.delete(key); runs.delete(key); }
     if (already) { if (outcome !== 'ask' && marks.get(key) === 'running') setMark(key, viewing(key) ? null : 'unread'); return; }
     const plan = decide({outcome, isVisible: visible(), isCurrent: key === currentSession(), durationMs, prefs});
     if (viewing(key)) { if (outcome !== 'ask') setMark(key, null); hidePrompt(); return; }
@@ -182,8 +183,8 @@
     } else if (runId && !run.runId) run.runId = runId;
     setMark(key, prefs.list ? 'running' : null);
   }
-
   const pendingEnd = new Map();
+  const staleTerminal = (run, id) => id && run?.runId && run.runId !== id;
   window.addEventListener('pinkie:gateway-event', (event) => {
     const {event: name, payload} = event.detail || {};
     if (!payload) return;
@@ -195,7 +196,7 @@
       if (payload.stream === 'lifecycle') {
         if (data.phase === 'start') start(key, runId);
         else if (data.phase === 'error') settle(key, runId, 'error', '');
-        else if (data.phase === 'end') {
+        else if (data.phase === 'end' && !staleTerminal(runs.get(key), runId)) {
           // chat final 带着回复文字，通常紧跟着到；等一下它，等不到再按「做完」提醒。
           window.clearTimeout(pendingEnd.get(key));
           const aborted = data.aborted === true || /abort|error/i.test(String(data.stopReason || ''));
@@ -212,7 +213,6 @@
     }
     if (/^(?:exec|plugin)\.approval\.requested$/.test(String(name))) { settle(key, runId, 'ask', '碧琪想跑一条命令，等你点头'); return; }
     if (name === 'chat' && ['final', 'error', 'aborted'].includes(payload.state)) {
-      window.clearTimeout(pendingEnd.get(key)); pendingEnd.delete(key);
       if (payload.state === 'final') settle(key, runId, 'done', textOf(payload.message));
       else settle(key, runId, 'error', '');
     }
