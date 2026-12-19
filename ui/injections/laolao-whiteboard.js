@@ -540,12 +540,12 @@
     st.draft = s('g', {'pointer-events': 'none'});
     svg.append(defs, st.bg, s('rect', {width: '100%', height: '100%', fill: 'url(#pk-whiteboard-dots)', 'pointer-events': 'none'}), st.layer);
     st.svg = svg;
-    st.editor = el('textarea', 'pk-whiteboard__edit');
-    st.editor.hidden = true;
-    st.editor.maxLength = 2000;
+    st.editor = Object.assign(el('textarea', 'pk-whiteboard__edit'), {hidden: true, maxLength: 2000});
     st.editor.addEventListener('blur', () => commitEdit());
     st.editor.addEventListener('keydown', ev => {
       ev.stopPropagation();
+      // 选字和撤销候选由输入法处理，不是提交或取消白板编辑。
+      if (ev.isComposing || ev.keyCode === 229) return;
       if (ev.key === 'Escape') { ev.preventDefault(); commitEdit(true); }
       else if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey || st.items.get(st.editor.dataset.id)?.kind === 'box')) { ev.preventDefault(); commitEdit(); }
     });
