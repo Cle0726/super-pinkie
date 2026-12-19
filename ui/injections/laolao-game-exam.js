@@ -173,6 +173,24 @@
     try { await Promise.all([g.manifest(), g.forms(), g.state()]); g.hud(hudBox, {compact: true}); } catch { /* HUD 可选 */ }
     const call = (m, p, timeout) => g.call(m, p, timeout);
 
+    // 大厅弹层挂在学习台根上。退出时只收这一层，不把 Escape 交给学习台的返回栈。
+    let lobbyModal = null;
+    function closeLobbyModal(restore = false, expected = lobbyModal?.node) {
+      if (!lobbyModal || lobbyModal.node !== expected) return;
+      const {node, opener} = lobbyModal;
+      const hadFocus = node.contains(document.activeElement);
+      lobbyModal = null;
+      node.remove();
+      if (restore && hadFocus && opener?.isConnected && !opener.disabled) opener.focus({preventScroll: true});
+    }
+    function showLobbyModal(node, opener, initial) {
+      closeLobbyModal();
+      lobbyModal = {node, opener};
+      node.addEventListener('click', e => { if (e.target === node) closeLobbyModal(true); });
+      (root() || host).append(node);
+      initial.focus();
+    }
+
     // 放弃大厅里的未交卷草稿（不记分、不生错题怪）
     function abandonOpen(op, triggerBtn) {
       if (!op?.openAttemptId) return;
@@ -184,7 +202,7 @@
         el('p', '', `${op.title || op.paperId}（已答 ${op.openDone || 0} 题 · ${timeDesc}）。放弃后草稿会被清空，不会记入成绩，也不会生成错题怪。`),
       );
       const row = el('div', 'pke-modal__act');
-      const cancelBtn = btn('再看看', 'pks-pull pke-nav', () => m.remove());
+      const cancelBtn = btn('再看看', 'pks-pull pke-nav', () => closeLobbyModal(true));
       const okBtn = btn('确认放弃', 'pkg-btn', async () => {
         okBtn.disabled = true;
         okBtn.textContent = '放弃中…';
@@ -192,7 +210,7 @@
         try {
           await call('exam.abandon', {attemptId: op.openAttemptId});
           store.del(`pinkie.exam.draft.${op.openAttemptId}`);
-          m.remove();
+          closeLobbyModal(false, m);
           lobby();
         } catch (e) {
           g.toast?.(e.message || '放弃失败');
@@ -203,9 +221,7 @@
       });
       row.append(cancelBtn, okBtn);
       c.append(row); m.append(c);
-      m.addEventListener('click', ev => { if (ev.target === m) m.remove(); });
-      (root() || host).append(m);
-      cancelBtn.focus();
+      showLobbyModal(m, triggerBtn, cancelBtn);
     }
 
     // 考过的卷子点开时：直接选择「预览上次答卷与解析」还是「再考一次」；若同时有未交卷草稿，也支持接着考或放弃草稿
@@ -220,15 +236,13 @@
         );
         const row = el('div', 'pke-modal__act');
         row.append(
-          btn('取消', 'pkb-link', () => m.remove()),
-          ...(p.openAttemptId ? [btn('放弃草稿', 'pkb-link pke-danger', () => { m.remove(); abandonOpen(p, b); })] : []),
-          btn('看上次解析', 'pks-pull pke-nav', () => { m.remove(); openPaperReview(p.lastAttemptId, {filter: 'all'}); }),
-          btn('接着考', 'pkg-btn', () => { m.remove(); begin(p, b); }),
+          btn('取消', 'pkb-link', () => closeLobbyModal(true)),
+          ...(p.openAttemptId ? [btn('放弃草稿', 'pkb-link pke-danger', () => { closeLobbyModal(); abandonOpen(p, b); })] : []),
+          btn('看上次解析', 'pks-pull pke-nav', () => { closeLobbyModal(); openPaperReview(p.lastAttemptId, {filter: 'all'}); }),
+          btn('接着考', 'pkg-btn', () => { closeLobbyModal(); begin(p, b); }),
         );
         c.append(row); m.append(c);
-        m.addEventListener('click', ev => { if (ev.target === m) m.remove(); });
-        (root() || host).append(m);
-        row.lastChild.focus();
+        showLobbyModal(m, b, row.lastChild);
         return;
       }
       c.append(
@@ -237,14 +251,12 @@
       );
       const row = el('div', 'pke-modal__act');
       row.append(
-        btn('取消', 'pkb-link', () => m.remove()),
-        btn('再考一次', 'pks-pull pke-nav', () => { m.remove(); begin(p, b); }),
-        btn('预览整卷与解析', 'pkg-btn', () => { m.remove(); openPaperReview(p.lastAttemptId, {filter: 'all'}); }),
+        btn('取消', 'pkb-link', () => closeLobbyModal(true)),
+        btn('再考一次', 'pks-pull pke-nav', () => { closeLobbyModal(); begin(p, b); }),
+        btn('预览整卷与解析', 'pkg-btn', () => { closeLobbyModal(); openPaperReview(p.lastAttemptId, {filter: 'all'}); }),
       );
       c.append(row); m.append(c);
-      m.addEventListener('click', ev => { if (ev.target === m) m.remove(); });
-      (root() || host).append(m);
-      row.lastChild.focus();
+      showLobbyModal(m, b, row.lastChild);
     }
 
     async function lobby() {
@@ -411,7 +423,14 @@
     }
     await lobby();
     window.__pinkieGameExam._page = {lobby, begin, showResult, openPaperReview, hall: () => hall};
-    return {unmount() { alive = false; clearTimeout(pollT); hall?.close({silent: true}); tts.stop(); }, keydown(e) { if (e.key === 'Escape' && hall) { e.preventDefault(); hall.escape?.(); } }};
+    return {
+      unmount() { alive = false; clearTimeout(pollT); closeLobbyModal(); hall?.close({silent: true}); tts.stop(); },
+      keydown(e) {
+        if (e.key !== 'Escape') return;
+        if (lobbyModal) { e.preventDefault(); closeLobbyModal(true); }
+        else if (hall) { e.preventDefault(); hall.escape?.(); }
+      },
+    };
   }
 
   function register() {
