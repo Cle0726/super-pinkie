@@ -23,6 +23,7 @@ test('context ring restores focus only when its panel owns Escape', {timeout:120
           await ring.focus();
           await page.keyboard.press('Enter');
           await panel.waitFor();
+          await page.waitForFunction(() => document.querySelector('.laolao-context-viewer[open]')?.__lcvPanel?.parentElement === document.body);
         }
         await draft.fill('合成草稿');
         await open();
@@ -34,11 +35,19 @@ test('context ring restores focus only when its panel owns Escape', {timeout:120
         assert.equal(await draft.inputValue(),'合成草稿');
         await panel.waitFor({state:'hidden'});
 
-        await open();
+        const beforeDock = await ring.evaluate(summary => {
+          summary.click();
+          const card = summary.parentElement.__lcvPanel;
+          const button = card.querySelector('.laolao-context-viewer__compact');
+          if (card.parentElement === document.body) throw new Error('already docked');
+          button.focus();
+          return document.activeElement === button;
+        });
+        assert.equal(beforeDock, true, 'the original nested button takes focus before dock');
+        await page.waitForFunction(() => document.querySelector('.laolao-context-viewer[open]')?.__lcvPanel?.parentElement === document.body);
         const panelButton=panel.getByRole('button',{name:'现在整理上下文'});
         // Only move focus. Do not click or activate the actual compaction action.
-        await panelButton.focus();
-        assert.equal(await focused(panelButton),true);
+        assert.equal(await focused(panelButton), true, 'moving the live button into body must retain focus');
         const swallowed=await panelButton.evaluate(node => !node.dispatchEvent(new KeyboardEvent('keydown',
           {key:'Escape',bubbles:true,cancelable:true,isComposing:true})));
         assert.equal(swallowed,false);
