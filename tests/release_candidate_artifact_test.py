@@ -36,6 +36,18 @@ class CandidateArtifactTests(unittest.TestCase):
         self.assertIn("tools/k5-candidate-migration/mac_stock_diagnostic.py", WORKFLOW)
         self.assertIn("steps.mac_activation.outcome == 'success'", WORKFLOW)
 
+    def test_mac_failure_diagnostics_cannot_be_promoted_as_success(self):
+        def receipt_step(name):
+            before, after = WORKFLOW.split("\n  windows:", 1)[0].split(f"          name: {name}\n")
+            return before.rsplit("      - name:", 1)[-1] + after.split("      - name:", 1)[0]
+        failed = receipt_step("macos-failed-native-receipt")
+        passed = receipt_step("macos-native-receipt")
+        self.assertIn("steps.mac_activation.outcome == 'failure'", failed)
+        self.assertIn("success() && steps.mac_activation.outcome == 'success'", passed)
+        for step in (failed, passed):
+            self.assertIn("pinkie-mac-native-diagnostic/stock-diagnostic-receipt.json", step)
+        self.assertNotIn("macos-failed-native-receipt", WORKFLOW.split("\n  candidate-evidence:", 1)[1])
+
     def test_onefile_and_aggregation_require_every_prior_gate(self):
         from tools.release.verified_candidate import REQUIRED_JOBS, REQUIRED_ARTIFACTS
         onefile = WORKFLOW.split("\n  windows-onefile-migration:", 1)[1].split("\n  macos-data-migration:", 1)[0]
