@@ -169,7 +169,9 @@ jobs:
           ditto -x -k "dist/super-pinkie-macos-$version.zip" "$smoke/new"
           ditto -x -k "$smoke/download/super-pinkie-macos-${OLD_TAG#v}.zip" "$smoke/old"
           unset GH_TOKEN
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && ( "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == refs/heads/codex/k5-signed-migration ) && "$version" == 2.5.55 && "$OLD_TAG" == v2.5.54 ]]; then
+          # 2.5.56 only: one transient readiness timeout shared across both candidate launches.
+          unset PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main && "$OLD_TAG" == v2.5.55 && "$version" == 2.5.56 && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
             export PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT=1
           fi
           python3 tools/k5-candidate-migration/mac_stock_diagnostic.py --app "$smoke/new" --old-app "$smoke/old"

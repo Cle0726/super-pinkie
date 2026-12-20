@@ -24,6 +24,18 @@ class MacCandidateSmokeTests(unittest.TestCase):
             80: (20, 'unrelated start'), 100: (50, 'unrelated child'),
         }), {70, 72, 90})
 
+    def test_fresh_and_upgrade_share_one_allowance_but_old_release_never_gets_it(self):
+        with mock.patch.object(smoke.sys, "platform", "darwin"), \
+             mock.patch.object(smoke.sys, "argv", ["smoke", "--app", "new", "--old-app", "old"]), \
+             mock.patch.dict(smoke.os.environ, {"GITHUB_ACTIONS": "true", "PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT": "1"}), \
+             mock.patch.object(smoke, "launch") as launch:
+            smoke.main()
+        fresh, old, upgrade = launch.call_args_list
+        self.assertEqual([call.args[2] for call in (fresh, old, upgrade)], ["fresh", "upgrade-old", "upgrade"])
+        self.assertIsInstance(fresh.kwargs["timeout_allowance"], smoke.OneTimeoutAllowance)
+        self.assertIs(fresh.kwargs["timeout_allowance"], upgrade.kwargs["timeout_allowance"])
+        self.assertIsNone(old.kwargs.get("timeout_allowance"))
+
     def test_one_explicit_timeout_requires_four_healthy_checks_and_is_shared(self):
         process = mock.Mock()
         process.poll.return_value = None
