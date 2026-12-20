@@ -36,4 +36,5 @@
 - 用户明确选择「等 OpenUI 一起做好，三项合并验证后再发」。前述 PR 检查仅覆盖对应提交，放行以三项合并后的最终提交为准，签名候选通过前不打标签。
 - 适合对比、选方案、图表或清单时才补组件写法。沿用现有富回复模块，在助手消息输出完后，按需加载本地 @openuidev/lang-core 1.3.1 的 parse 和碧琪的组件，不加载远程脚本，不运行生成的表达式、请求或工具。只支持 Card / Text / Table / Bars / Choices / Checklist。选项写入当前对话草稿，不发送。清单为当前卡片的临时状态，刷新后不保存。
 - tests/openui-replies.test.mjs：Chromium / WebKit 测试检查延迟加载、流式与用户消息不处理、排序、图表占比、草稿、换会话、畸形输入回退。Windows 实际打包的 Control UI + 隔离历史消息测试：表头排序后高铁在前、点选填入原会话输入框、勾选后计数 1/2；使用示例数据，非模型线上实测。
-- 本地构建离线资源见 tools/openui/build.mjs。组件和主题归 chat-thread，沿用既有区域登记增量规则只为 regions.json 加三条文件登记。
+- 本地构建离线资源见 tools/openui/build.mjs。组件和主题归 chat-thread，regions.json 按功能组登记富回复和 OpenUI，不提高任何例外。
+- 增补：隔离配置只请求 workbuddy/hy4flash-free，无付费回退。使用 RICH_RULES + openUiHint 和虚构的出行对比数据。第一次 max_tokens=1000 返回空正文，第二次 4096 在 4.57 秒返回可解析的五组件卡片。完整回复放进隔离 Control UI 历史消息实测：方案倾向填入草稿，高铁 160 / 自驾 240，切换占比 40% / 60%，勾选 1 / 4。只验证样例，非正式用户会话。
