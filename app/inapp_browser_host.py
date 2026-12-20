@@ -176,6 +176,7 @@ class Tab:
     def __init__(self, tab_id: str, view: Any):
         self.id = tab_id
         self.view = view
+        self.desk = None
         self.core = None
         self.ready = threading.Event()
         self.pending_url: Optional[str] = None
@@ -298,6 +299,8 @@ class BrowserApp:
         form.Controls.Add(self.chrome)
         self._layout_chrome(False)
         self.chrome.CoreWebView2InitializationCompleted += self._chrome_ready
+        from inapp_browser_desk import BrowserDesk
+        self.desk = BrowserDesk(self, Tab)
         self.chrome.EnsureCoreWebView2Async(None)
         form.FormClosing += self._closing
         form.Resize += lambda *_: self._layout_chrome(self.panel_open)
@@ -677,7 +680,13 @@ class BrowserApp:
         tab.core = core
         settings = core.Settings
         settings.IsStatusBarEnabled = True
-        settings.AreDevToolsEnabled = True
+        settings.AreDevToolsEnabled = not tab.desk
+        if tab.desk:
+            settings.AreDefaultScriptDialogsEnabled = False
+            def dialog(_, args):
+                tab.desk.dialog = True
+            core.ScriptDialogOpening += dialog
+            core.ProcessFailed += lambda *_: setattr(tab.desk, "interrupted", True)
 
         # Only the newest navigation may complete a wait: replacing a page
         # that is still loading finishes the old one as ConnectionAborted.
@@ -700,6 +709,8 @@ class BrowserApp:
             tab.nav_event.set()
             tab.dom_event.set()
             self._sync_chrome()
+            if tab.desk:
+                return
             self._save_window_soon()
             if not tab.nav_ok and self.agent_busy == 0 and self._node_suspect(tab.nav_error):
                 # The user's own page failed through the node: switch and
@@ -719,6 +730,12 @@ class BrowserApp:
             self._sync_chrome()
 
         def new_window(sender, args):
+            if tab.desk:
+                args.Handled = True
+                uri = str(args.Uri or "")
+                if uri.startswith(("http://", "https://")) and not tab.desk.stopped:
+                    core.Navigate(uri)
+                return
             deferral = args.GetDeferral()
             uri = str(args.Uri or "")
 
@@ -934,7 +951,9 @@ class BrowserApp:
                     self.vpn_state = message.get("state") or {}
                     self._post_chrome({"type": "vpn", "state": self.vpn_state})
                 elif message.get("action") == "cancel":
-                    self.cancelled.add(str(message.get("requestId", "")))
+                    target = str(message.get("requestId", ""))
+                    if not self._on_ui(lambda: self.desk.cancel(target)):
+                        self.cancelled.add(target)
                     self.channel.send({"id": message.get("id"), "ok": True, "result": {"cancelled": True}})
                 elif message.get("action") == "quit":
                     break
@@ -943,6 +962,7 @@ class BrowserApp:
         finally:
             self.user_closed = True
             try:
+                self.desk.stop()
                 self._on_ui(self._save_window)
             except Exception:  # noqa: BLE001
                 pass
@@ -953,6 +973,9 @@ class BrowserApp:
         action = str(message.get("action", ""))
         timeout = min(30.0, max(1.0, float(message.get("timeoutMs") or 15000) / 1000))
         deadline = time.monotonic() + timeout
+        if message.get("deskOwner") or action == "deskShow":
+            self.channel.send(self.desk.handle(message, deadline))
+            return
         agent = action not in ("status", "show")
         if agent:
             self.agent_busy += 1
@@ -1174,6 +1197,8 @@ class BrowserApp:
         return str(self._await(task, max(0.5, deadline - time.monotonic())) or "")
 
     def _run_control(self, tab: Tab, params: Dict[str, Any], deadline: float) -> Dict[str, Any]:
+        if tab.desk:
+            return self.desk.control(tab, params, deadline)
         if not self.control_js:
             raise RuntimeError("浏览器控制脚本缺失，请重新安装。")
         clean = {k: v for k, v in params.items() if k not in ("token", "timeoutMs", "id")}
@@ -1224,7 +1249,11 @@ class BrowserApp:
 
     def _cdp(self, tab: Tab, method: str, params: Dict[str, Any], deadline: float) -> Dict[str, Any]:
         payload = json.dumps(params)
-        task = self._on_ui(lambda: tab.core.CallDevToolsProtocolMethodAsync(method, payload))
+        def issue():
+            if tab.desk:
+                tab.desk.check()
+            return tab.core.CallDevToolsProtocolMethodAsync(method, payload)
+        task = self._on_ui(issue)
         raw = self._await(task, max(0.5, deadline - time.monotonic()))
         return json.loads(str(raw)) if raw else {}
 
@@ -1240,7 +1269,7 @@ class BrowserApp:
         params = dict(body)
         params.update({"action": "pointer-plan", "operation": operation})
         has_target = any(body.get(k) for k in ("ref", "selector", "name", "role"))
-        if not has_target and body.get("x") is not None and body.get("y") is not None and action in ("click", "move", "hover"):
+        if not tab.desk and not has_target and body.get("x") is not None and body.get("y") is not None and action in ("click", "move", "hover"):
             plan = {"x": float(body["x"]), "y": float(body["y"])}
         else:
             plan = self._retrying(tab, params, deadline, str(body.get("id", "")))
@@ -1302,9 +1331,12 @@ class BrowserApp:
         data = base64.b64decode(value.get("data") or "")
         if not data:
             raise RuntimeError("浏览器截图失败，请稍后再试。")
-        folder = self.state_dir / "screenshots"
+        folder = self.state_dir / ("desk-snapshots" if tab.desk else "screenshots")
         folder.mkdir(parents=True, exist_ok=True)
-        old = sorted(folder.glob("*.png"), key=lambda p: p.stat().st_mtime)
+        try:
+            old = sorted(folder.glob("*.png"), key=lambda p: p.stat().st_mtime)
+        except FileNotFoundError:  # A parallel analysis consumed its viewport.
+            old = []
         for stale in old[:-40]:
             try:
                 stale.unlink()
