@@ -68,6 +68,8 @@ def launch(package, profile, label, *, verify_features=False, timeout_allowance=
         current['passed'] = True
         return value
     except Exception as error:
+        import traceback
+        report['location'] = [(Path(f.filename).name, f.name, f.lineno) for f in traceback.extract_tb(error.__traceback__)[-6:]]
         reason = str(error)
         current['failure'] = next((name for name in ('native app did not stay up', 'native launcher exited',
                                   'bundled gateway/profile not ready', 'packaged features are missing',

@@ -1,0 +1,86 @@
+name: K5 signed Mac stock-startup diagnostic
+on:
+  push:
+    branches: ['codex/rc-256-mac-diagnostic']
+    paths: ['.github/workflows/k5-mac-stock-diagnostic.yml', 'tools/k5-candidate-migration/mac_stock_diagnostic.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        trial: [1, 2]
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.20.0'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify the readiness observer preserves the original predicate
+        run: python3 -m unittest discover -s tests -p k5_mac_stock_diagnostic_test.py
+      - name: Download the exact failed signed candidate
+        id: candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/pinkie-mac-native-diagnostic"
+          mkdir -- "$root"
+          gh api repos/Cle0726/super-pinkie/actions/artifacts/17360590996/zip > "$root/artifact.zip"
+          echo '1a76d733592b8a1b703dd53964f81817c1998eceb28353a7870d7a1403327417  '"$root/artifact.zip" | shasum -a 256 -c -
+          unzip -q "$root/artifact.zip" -d "$root/archive"
+          test -f "$root/archive/super-pinkie-macos-2.5.56.zip"
+          mkdir -- "$root/candidate"
+          ditto -x -k "$root/archive/super-pinkie-macos-2.5.56.zip" "$root/candidate"
+          resources="$root/candidate/超級碧琪.app/Contents/Resources/SuperPinkie"
+          node --input-type=module - "$resources" <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {bundleTrust} from './installer/guard/guard.mjs';
+          const root=process.argv[2], info=JSON.parse(readFileSync(join(root,'build-info.json')));
+          assert.equal(info.commit,'b51fb70118625fc1be00c54b17f77589b2ad99fd');
+          assert.equal(info.channel,'release'); assert.equal(info.guard,true); assert.equal(info.version,'2.5.56');
+          assert.equal(info.core,'cle'); assert.equal(info.coreVersion,'2027.1.1');
+          const trusted=bundleTrust(root,{}); assert.equal(trusted.ok,true); assert.equal(trusted.how,'manifest');
+          NODE
+      - name: Reproduce the original WebKit preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          deps="$RUNNER_TEMP/pinkie-native-proof-deps"
+          npm install --prefix "$deps" --no-save --no-package-lock playwright@1.64.1 ws@8.23.0
+          "$deps/node_modules/.bin/playwright" install webkit
+          control="$RUNNER_TEMP/pinkie-mac-native-diagnostic/candidate/超級碧琪.app/Contents/Resources/SuperPinkie/runtime/openclaw/dist/control-ui"
+          PINKIE_UI_DEPS="$deps" node tools/ui-parity/capture.mjs --control-ui "$control" --browser webkit \
+            --label mac-release-webkit --out "$RUNNER_TEMP/pinkie-mac-native-diagnostic/preflight" --strict
+      - name: Observe unchanged native smoke on the exact published and candidate packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/pinkie-mac-native-diagnostic"
+          gh release download v2.5.55 -R Cle0726/super-pinkie -p 'super-pinkie-macos-2.5.55.zip' -D "$root"
+          unset GH_TOKEN
+          old="$root/super-pinkie-macos-2.5.55.zip"
+          echo '8875a6f4025c75a0390f12f56de9a3f9f0fd876adc44e24ae8e8a30bea2fa264  '"$old" | shasum -a 256 -c -
+          mkdir -- "$root/old-app"
+          ditto -x -k "$old" "$root/old-app"
+          export PINKIE_NATIVE_CANDIDATE_SHA="$(shasum -a 256 "$root/archive/super-pinkie-macos-2.5.56.zip" | awk '{print $1}')"
+          python3 -u tools/k5-candidate-migration/mac_stock_diagnostic.py --app "$root/candidate" --old-app "$root/old-app"
+      - uses: actions/upload-artifact@v4
+        if: always() && !cancelled()
+        with:
+          name: mac-stock-${{ matrix.trial }}
+          path: ${{ runner.temp }}/pinkie-mac-native-diagnostic/stock-diagnostic-receipt.json
+          if-no-files-found: error
+          retention-days: 2
