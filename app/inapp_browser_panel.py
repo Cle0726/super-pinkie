@@ -157,7 +157,7 @@ class DeskPanel:
         _ = form.Handle
         self.content.SetBounds(0, 0, 1100, 740)
         _ = self.content.Handle
-        self.bar.EnsureCoreWebView2Async(None)
+        self.bar_started = False
 
     def init_bar(self, _, event):
         if not event.IsSuccess:
@@ -181,6 +181,9 @@ class DeskPanel:
         return tab and tab.desk.engine == "chromium" and tab.desk.manual
 
     def show(self):
+        if not self.bar_started:
+            self.bar.EnsureCoreWebView2Async(None)
+            self.bar_started = True
         self.hot_until = time.monotonic()+2
         self.refresh()
         self.form.TopMost = self.pinned
