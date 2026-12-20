@@ -41,7 +41,9 @@ test('a held plan read does not block the next session or overwrite the newer re
     const requests = [], replies = [];
     window.__syntheticPlans = {requests, replies, host: document.querySelector('.chat-thread-inner')};
     api.gwRequest = (method, params, timeout) => {
-      if (method !== 'pinkie.plan.get') return real.call(api,method,params,timeout);
+      // The plan card uses 12s; the status bar and permission poller use 8s.
+      // Queue only the card's requests so their sequence numbers cannot mix.
+      if (method !== 'pinkie.plan.get' || timeout !== 12_000) return real.call(api,method,params,timeout);
       requests.push(params.sessionKey);
       return new Promise(resolve => replies.push(title => resolve({plan:{
         title, items:[{id:'one', text:'合成步骤', status:'pending'}], updatedAt:Date.now(),
