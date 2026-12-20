@@ -55,6 +55,7 @@ def observed_gateway():
                                                              if isinstance(value, str)})
             except (OSError, ValueError, TypeError):
                 observation['failure_reasons'] = ['unavailable']
+    observation['duration'] = round(time.monotonic() - current['started'] - observation['seconds'], 2)
     samples = report.setdefault('gateway_observations', [])
     if len(samples) < 200:
         samples.append(observation)
@@ -68,6 +69,8 @@ def launch(package, profile, label, *, verify_features=False, timeout_allowance=
         current['passed'] = True
         return value
     except Exception as error:
+        import traceback
+        report['location'] = [(Path(f.filename).name, f.name, f.lineno) for f in traceback.extract_tb(error.__traceback__)[-6:]]
         reason = str(error)
         current['failure'] = next((name for name in ('native app did not stay up', 'native launcher exited',
                                   'bundled gateway/profile not ready', 'packaged features are missing',
@@ -98,6 +101,11 @@ def stop(process, owned):
                 data['log_categories'][path.name] = sorted(name for name, needle in categories.items() if needle in text)
     report['phases'].append(data)
     save()
+    if sys.exc_info()[0] is not None:
+        for _ in range(4):
+            time.sleep(1)
+            data.setdefault('after_failure', []).append({'ready': smoke.gateway_up(), 'exit': process.poll()})
+        save()
     return original_stop(process, owned)
 
 smoke.launch = launch
