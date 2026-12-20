@@ -8,6 +8,37 @@ BRIDGE_SCRIPT = r"""
   const call = (name, payload) => payload === undefined
     ? window.pywebview?.api?.[name]?.()
     : window.pywebview?.api?.[name]?.(payload);
+  // Only the native shell receives the count. No page titles or session ids in chat.
+  const pinkie = window.Pinkie ||= {};
+  if (!pinkie.browserDesk) {
+    const badge = document.createElement('button');
+    badge.type = 'button';
+    badge.title = '预览后台网页 (Ctrl+Alt+B)';
+    badge.style.cssText = 'position:fixed;right:16px;top:56px;z-index:1200;padding:7px 15px;border-radius:18px;border:1px solid #eacbd8;color:#813a60;background:#fff6fa;box-shadow:0 3px 14px #50213a18;font:600 13px system-ui;cursor:pointer';
+    badge.onclick = () => call('browser_workspace', {action:'deskShow'});
+    let pending = false;
+    const refresh = async () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const state = await call('browser_workspace',{action:'deskCount'});
+        if (state?.count) {
+          badge.textContent = '网页 · ' + state.count;
+          if (!badge.isConnected) document.body.append(badge);
+        } else badge.remove();
+      } catch {} finally { pending = false; }
+    };
+    pinkie.browserDesk = {refresh};
+    document.addEventListener('keydown', event => {
+      if (!event.defaultPrevented && !event.isComposing && !event.repeat && event.ctrlKey && event.altKey &&
+          !event.shiftKey && event.code === 'KeyB' && badge.isConnected) {
+        event.preventDefault();
+        badge.click();
+      }
+    });
+    setInterval(refresh, 1500);
+    refresh();
+  }
   const handlers = {
     laolaoParty: { postMessage: () => call('open_party') },
     laolaoRoundtable: { postMessage: () => call('open_roundtable') },
