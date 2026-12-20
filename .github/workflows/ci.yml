@@ -131,7 +131,7 @@ jobs:
           "$deps/node_modules/.bin/playwright" install chromium-headless-shell
           mkdir -p "$deps/bin"
           ln -s "$(command -v node)" "$deps/bin/node"
-          PINKIE_TEST_MAC_RUNTIME="$deps" node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs --test-concurrency=1 tests/mac-browser-*.test.mjs tests/chat-model-catalog.test.mjs
+          PINKIE_TEST_MAC_RUNTIME="$deps" node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs --test-concurrency=1 tests/mac-browser-*.test.mjs tests/chat-model-catalog.test.mjs tests/openui-replies.test.mjs
       - name: Verify tool image trace and Metre sidebar in WebKit on macOS
         timeout-minutes: 5
         env:
