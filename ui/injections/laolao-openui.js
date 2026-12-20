@@ -41,11 +41,13 @@ export function readCard(source, parse) {
   return {title:label(root.props.title), body};
 }
 
-function draft(pane, text) {
+function draft(pane, text, previous) {
   const box = pane?.querySelector('.agent-chat__composer-combobox textarea, .agent-chat__input textarea, textarea.chat-input');
   if (!box || box.disabled || box.readOnly || !box.isConnected) return false;
   if (box.value.split('\n').at(-1) === text) return true;
-  const next = box.value + (box.value ? '\n' : '') + text;
+  // Switching choices replaces only the untouched line this card just inserted.
+  const replace = previous && (box.value === previous || box.value.endsWith('\n' + previous));
+  const next = (replace ? box.value.slice(0, -previous.length) : box.value + (box.value ? '\n' : '')) + text;
   if (box.maxLength >= 0 && next.length > box.maxLength) return false;
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(box, next);
   box.dispatchEvent(new Event('input', {bubbles:true}));
@@ -58,20 +60,38 @@ export function render(box, source, {parse, el, sortable, pane}) {
   const {title, body} = readCard(source, parse);
   const card = el('section','pk-oui');
   card.setAttribute('aria-label',title);
-  card.append(el('h3','pk-oui__title',title));
+  card.append(el('strong','pk-oui__title',title));
   const button = text => {
     const b = el('button','pk-oui__button',text);
     b.type = 'button';
     return b;
   };
+  const views = new Map();
+  const paired = ['Table','Bars'].every(type => body.filter(n => n.typeName === type).length === 1);
   for (const {typeName:type, props:p} of body) {
     if (type === 'Text') {
       card.append(el('p','pk-oui__text',label(p.value,600)));
       continue;
     }
-    const section = el('section','pk-oui__section');
+    const fold = type === 'Checklist' && body.some(n => !['Text','Checklist'].includes(n.typeName));
+    const section = el(fold ? 'details' : 'section','pk-oui__section');
+    section.dataset.component = type;
     section.setAttribute('aria-label',label(p.label));
-    const heading = el('strong','pk-oui__heading',p.label);
+    const heading = el(fold ? 'summary' : 'strong','pk-oui__heading',p.label);
+    if (paired && (type === 'Table' || type === 'Bars')) {
+      views.set(type, section);
+      const switcher = button(type === 'Table' ? '看图表' : '看表格');
+      const controls = el('span','pk-oui__tabs');
+      controls.append(switcher);
+      heading.append(controls);
+      section.hidden = type === 'Table';
+      switcher.onclick = () => {
+        const next = views.get(type === 'Table' ? 'Bars' : 'Table');
+        section.hidden = true;
+        next.hidden = false;
+        next.querySelector('.pk-oui__tabs button').focus({preventScroll:true});
+      };
+    }
     section.append(heading);
     card.append(section);
     if (type === 'Table') {
@@ -104,7 +124,7 @@ export function render(box, source, {parse, el, sortable, pane}) {
       check(Number.isFinite(total));
       const toggle = button('看占比');
       toggle.disabled = total === 0;
-      heading.append(toggle);
+      (heading.querySelector('.pk-oui__tabs') || heading).append(toggle);
       const rows = labels.map((name,i) => {
         const row = el('div','pk-oui__bar');
         const track = el('div','pk-oui__track');
@@ -131,19 +151,22 @@ export function render(box, source, {parse, el, sortable, pane}) {
       status.setAttribute('role','status');
       if (type === 'Choices') {
         const toolbar = el('div','pk-oui__choices');
+        let previous = '';
         status.textContent = '点选填入草稿，不会自动发送';
         for (const item of items) {
           const select = button(item);
           select.setAttribute('aria-pressed','false');
           select.onclick = () => {
             const text = p.label.replace(/[？?：:]$/, '') + '：' + item;
-            const ok = draft(pane(),text);
+            const ok = draft(pane(),text,previous);
+            if (ok) previous = text;
             if (ok) for (const b of toolbar.children) b.setAttribute('aria-pressed',String(b === select));
             status.textContent = ok ? '已填入草稿，请检查后发送' : '请在原对话中打开输入框再试';
           };
           toolbar.append(select);
         }
-        section.append(toolbar,status);
+        toolbar.append(status);
+        section.append(toolbar);
       } else if (type === 'Checklist') {
         const progress = el('progress','pk-oui__progress');
         progress.max = items.length;

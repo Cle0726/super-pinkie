@@ -1,14 +1,22 @@
-/* Local OpenUI components, using the existing rich-message theme. */
+/* Inline, bounded to the bubble, not a workspace or full-page artifact. */
+.chat-text .pk-rich.pk-rich--openui { box-sizing:border-box; width:min(100%, 480px); }
+.pk-rich--openui .pk-oui__section[hidden] { display:none; }
+.pk-rich--openui .pk-oui__tabs { display:inline-flex; align-items:center; gap:6px; }
+.pk-rich--openui .pk-oui__section[data-component="Choices"] { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; }
+.pk-rich--openui [data-component="Choices"] .pk-oui__heading { margin:0; }
+.pk-rich--openui details > summary.pk-oui__heading { display:list-item; margin:0; cursor:pointer; font-weight:600; }
+.pk-rich--openui details > summary .pk-oui__status { float:right; }
+.pk-rich--openui details[open] > summary.pk-oui__heading { margin-bottom:6px; }
 .pk-rich--openui .pk-oui {
-  display: grid; gap: 12px; grid-template-columns: minmax(0,1fr);
+  display: grid; gap: 8px; grid-template-columns: minmax(0,1fr);
   color: var(--pk-fg); overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
 }
 .pk-rich--openui .pk-oui__title {
   margin: 0; padding-inline: 12px 52px; border-inline-start: 4px solid var(--pk-accent);
-  font-size: 17px; line-height: 1.45; font-weight: 680; color: inherit;
+  font-size: 15px; line-height: 1.45; font-weight: 680; color: inherit;
 }
 .pk-rich--openui .pk-oui__text { margin: 0; white-space: pre-wrap; }
-.pk-rich--openui .pk-oui__section { border-top: 1px solid var(--pk-faint); padding-top: 12px; min-width: 0; }
+.pk-rich--openui .pk-oui__section { border-top: 1px solid var(--pk-faint); padding-top: 8px; min-width: 0; }
 .pk-rich--openui .pk-oui__heading { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; }
 .pk-rich--openui .pk-oui__button {
   min-height: 32px; padding: 5px 13px; border-radius: 10px; border: 1px solid var(--pk-on-line);
@@ -21,10 +29,9 @@
 .pk-rich--openui .pk-oui__button:disabled { opacity:.6; cursor:default; }
 .pk-rich--openui .pk-oui__heading .pk-oui__button { font-size:12px; padding:3px 9px; white-space:nowrap; }
 .pk-rich--openui .pk-oui :focus-visible { outline: 2px solid var(--pk-accent); outline-offset:2px; }
-.pk-rich--openui .pk-oui__choices { display:flex; flex-wrap:wrap; gap:8px; }
+.pk-rich--openui .pk-oui__choices { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .pk-rich--openui .pk-oui__status { display:block; font-size:12px; color:inherit; opacity:.84; font-weight:400; }
-.pk-rich--openui .pk-oui__choices + .pk-oui__status { margin-top:6px; }
-.pk-rich--openui .pk-oui__scroll { overflow:auto; max-width:100%; border-radius:10px; background:var(--pk-chip); }
+.pk-rich--openui .pk-oui__scroll { overflow:auto; max-height:230px; max-width:100%; border-radius:10px; background:var(--pk-chip); }
 .pk-rich--openui .pk-oui__table { display:table; border-collapse:collapse; margin:0; width:100%; font-size:13px; }
 .pk-rich--openui .pk-oui__table :is(th,td) { text-align:start; padding:8px 12px; min-width:4em; border:0; color:inherit; }
 /* Chat skins display tables as blocks. Expand the internal table, too. */
