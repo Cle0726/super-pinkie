@@ -242,7 +242,7 @@
         info.append(name, meta);
         if (!item.exists) info.append(el('span', 'pinkie-art-card__gone', '原文件已不在'));
         card.append(thumb, info);
-        card.onclick = () => openViewer(item.id, {onChange: () => void load()});
+        card.onclick = () => openViewer(item.id, {libraryPage: page, onChange: () => void load()});
         card.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); card.click(); } };
         grid.append(card);
       }
@@ -307,12 +307,12 @@
     }
   }
   let currentViewer;
-  async function openViewer(id, {onChange, v: startAt} = {}) {
+  async function openViewer(id, {libraryPage, onChange, v: startAt} = {}) {
     const previous = currentViewer, viewer = currentViewer = {}; previous?.finish?.();
     let item;
     try { item = (await rpcOk('pinkie.artifacts.get', {id}))?.item; }
-    catch (error) { if (currentViewer === viewer) toast(error.message); return null; }
-    if (currentViewer !== viewer) return null;
+    catch (error) { if (currentViewer === viewer && libraryPage?.isConnected !== false) toast(error.message); return null; }
+    if (currentViewer !== viewer || libraryPage?.isConnected === false) return null;
     if (typeof item?.title !== 'string' || typeof item.path !== 'string' || !Array.isArray(item.versions)) { toast('这个作品打不开'); return null; }
     const mask = el('div', 'pinkie-art-viewer'), box = el('section', 'pinkie-art-view');
     box.setAttribute('role', 'dialog');
@@ -331,7 +331,7 @@
     const close = button('关闭预览', 'pinkie-art-close', () => finish(), '×');
     const actions = el('div', 'pinkie-art-view__actions');
     actions.append(open, reveal, remove, close); window.dispatchEvent(new CustomEvent('pinkie:art-viewer', {detail: {item, actions}}));
-    if (currentViewer !== viewer) return null;
+    if (currentViewer !== viewer || libraryPage?.isConnected === false) return null;
     head.append(name, versions, actions);
     const body = el('div', 'pinkie-art-view__body'), status = el('p', 'pinkie-art-status');
     status.setAttribute('role', 'status');
