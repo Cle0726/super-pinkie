@@ -22,6 +22,20 @@ export const RICH_RULES = `聊天已支持富回复，按需使用，短答照�
 按钮/表单用 ui JSON 代码块，图表用 chart，流程用 mermaid，公式用 $…$，追问用 followups。要做可运行的计算器、小游戏或交互图解时，用 app 代码块输出完整的自包含 HTML（可有内联 CSS/JS）。小应用在隔离框架里运行，没有文件、账号、网络权限；不引用 CDN，不假装能直接保存文件或调用模型。应用名写在 <title> 里。页面自带碧琪的配色和控件样式，会跟着白天/夜间变：直接用原生 button、input、select、table 和 class="card"、"row"、"stack"、"muted"、"big"，主要按钮加 class="primary"；要颜色就用 var(--pk-accent)、var(--pk-pink)、var(--pk-fg)、var(--pk-mute)、var(--pk-line)、var(--pk-panel)，不写死白底黑字、阴影和字体，不设 body 背景。
 用户让设定时任务时用现有 cron 工具：先查已有任务避免重复，写明时区和投递目标；不替用户新增未请求的周期任务。深度研究使用 pinkie-deep-research 技能，先读来源、核对关键结论，交付带来源的报告。`;
 
+// Only pay for the component examples on turns where an interactive answer helps.
+export function openUiHint(prompt, key) {
+  const text = String(prompt || '').slice(-2400);
+  if (!/^agent:(main|thinking|project|learning|unrestricted):/.test(key) ||
+      !/(?:对比|比较|选择|选哪|推荐|方案|清单|步骤|优缺点|预算|选项|图表|交互|统计|排行|投票|行程|计划|openui|compare|checklist|choose|recommend)/i.test(text) ||
+      /(?:纯文本|只用文字|只要文字|不要(?:卡片|交互|图表)|只输出(?:代码|JSON)|plain text)/i.test(text)) return '';
+  const displayOnly = key.startsWith('agent:unrestricted:');
+  return '\n本轮如有实际数据对比、选择或清单，先给一句结论，再优先用一个标记为 openui 的 Markdown 代码块，不重复抄表。只用以下 OpenUI Lang 子集，按需选组件，不要照搬示例数值：\n' +
+    'root = Card("比较", [Text("简短说明"), Table("费用", ["方案","月费"], [["甲",12],["乙",8]]), Bars("月费","元",["甲","乙"],[12,8])' +
+    (displayOnly ? '' : ', Choices("倾向",["甲","乙"]), Checklist("准备",["选时间","订票"])') +
+    '])\n单个 root，内联写组件，字符串用双引号。每卡最多 8 项，表最多 30 行 8 列，条形图为非负数。禁止脚本、外链动作、索取凭证、伪造数据。' +
+    (displayOnly ? '只展示结果，不要求操作。' : '可排序、勾选；选项只填入草稿，不是用户确认或实际执行。');
+}
+
 function sessionKey(value) {
   const key = String(value || '');
   if (!SESSION.test(key)) throw new Error('没有找到当前聊天，请打开一段对话后重试。');
@@ -562,7 +576,7 @@ export function registerRichRuntime(api, options = {}) {
     // Metre 与 roles 角色子会话不给富回复说明（固定开销预算）。
     if (key.startsWith('agent:metre:') || key.startsWith('agent:roles:')) return turn ? {appendContext: turn} : undefined;
     return {
-      appendSystemContext: RICH_RULES + (key.startsWith('agent:unrestricted:') ? '\n无限模式只用组件展示结果，不用 ui 表单或选择按钮让用户确认、挑方案；沿用当前模式规则直接执行。' : ''),
+      appendSystemContext: RICH_RULES + openUiHint(event?.prompt, key) + (key.startsWith('agent:unrestricted:') ? '\n无限模式只用组件展示结果，不用 ui 表单或选择按钮让用户确认、挑方案；沿用当前模式规则直接执行。' : ''),
       ...(turn ? {appendContext: turn} : {}),
     };
   }, {priority: -11000});

@@ -1,0 +1,3 @@
+[
+  {"file":"ui/injections/regions.json","metric":"lines","add":3,"reason":"2.5.56 OpenUI：chat-thread 的资源登记表增加 3 项（交互组件、主题和离线解析器），不调整代码、观察器或样式限制。"}
+]
