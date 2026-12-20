@@ -633,6 +633,7 @@ class BrowserManager:
         self.resource_root = Path(resource_root) if resource_root else None
         self.log = log
         self.endpoint_file = self.folder / "endpoint.json"
+        self.desk_count = 0
         self.client_token = secrets.token_hex(24)
         self.host_token = secrets.token_hex(24)
         self.listener: Optional[socket.socket] = None
@@ -660,6 +661,10 @@ class BrowserManager:
         temp = self.endpoint_file.with_suffix(".tmp")
         temp.write_text(json.dumps(data), encoding="utf-8")
         os.replace(temp, self.endpoint_file)
+        snapshots = self.folder / "desk-snapshots"
+        snapshots.mkdir(exist_ok=True)
+        os.environ["PINKIE_BROWSER_SNAPSHOTS"] = str(snapshots)
+        os.environ["PINKIE_BROWSER_DESK"] = "1"
         os.environ[ENDPOINT_ENV] = endpoint_environment_value(self.endpoint_file)
         threading.Thread(target=self._accept_loop, name="inapp-browser-endpoint", daemon=True).start()
         self.log(f"in-app browser endpoint 127.0.0.1:{self.port}")
@@ -725,6 +730,8 @@ class BrowserManager:
                 elif message.get("event") == "ready":
                     self.host_ready.set()
                     self.push_vpn()
+                elif message.get("event") == "desk":
+                    self.desk_count = int(message.get("count", 0))
                 elif message.get("event") == "error":
                     self.log("in-app browser: " + str(message.get("message")))
                 elif "id" in message:
@@ -738,6 +745,7 @@ class BrowserManager:
             with self.host_lock:
                 if self.host_conn is conn:
                     self.host_conn = None
+                    self.desk_count = 0
                     self.host_ready.clear()
             for slot in list(self.pending.values()):
                 if not slot["event"].is_set():
@@ -826,12 +834,17 @@ class BrowserManager:
     def request(self, message: Dict[str, Any], launch: bool = True, timeout: Optional[float] = None) -> Dict[str, Any]:
         request_id = str(message.get("id") or uuid.uuid4().hex)
         action = str(message.get("action", ""))
+        desk = bool(message.get("deskOwner"))
+        if desk and action == "vpn":
+            return {"id": request_id, "ok": False, "reason": "后台网页不支持此操作。"}
         if action == "vpn":
             return self.vpn_request(request_id, message)
         if action == "cancel":
             self._send_host({"id": request_id, "action": "cancel", "requestId": message.get("requestId")})
             return {"id": request_id, "ok": True, "result": {"cancelled": True}}
         if not self.host_running():
+            if desk and (action == "status" or (action == "tab" and message.get("op") == "list")):
+                return {"id": request_id, "ok": True, "result": {"open": False, "tabs": [], "activeTabId": ""}}
             if not launch or action == "status":
                 return {"id": request_id, "ok": True, "result": {"open": False, "url": "", "title": "", "connected": True,
                                                                  "network": self.vpn.agent_view(limit=5)}} \
@@ -839,7 +852,7 @@ class BrowserManager:
             if action == "close":
                 return {"id": request_id, "ok": True, "result": {"open": False}}
             try:
-                self.ensure_host(hidden=action not in ("open", "show_file", "show"))
+                self.ensure_host(hidden=desk or action not in ("open", "show_file", "show"))
             except RuntimeError as error:
                 return {"id": request_id, "ok": False, "reason": str(error)}
         forward = {k: v for k, v in message.items() if k != "token"}
@@ -962,6 +975,10 @@ class InAppBrowserBridge:
             return {"ok": False, "message": "App 浏览器没有启动。"}
         action = str(payload.get("action") or "open")
         url = str(payload.get("url") or "")
+        if action == "deskCount":
+            return {"ok": True, "count": current.desk_count if current.host_running() else 0}
+        if action == "deskShow":
+            return current.request({"action": "deskShow"}, launch=False)
         if action == "open":
             if url and not url.lower().startswith(("http://", "https://")):
                 return {"ok": False, "message": "只能打开 http(s) 网址。"}
