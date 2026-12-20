@@ -246,6 +246,7 @@ $pyInstallerCommonArgs = @(
     "--add-data", "$(Join-Path $runtimeStage 'runtime-manifest.json');runtime",
     "--add-data", "$(Join-Path $runtimeStage 'browser-vpn');runtime\browser-vpn",
     "--add-data", "desktop\macos\pinkie\Sources\BrowserControl.js;inapp-browser",
+    "--add-data", "desktop\macos\pinkie\Sources\BrowserChromium.mjs;inapp-browser",
     "--add-data", "prompts;prompts",
     "--add-data", "proxy;proxy",
     "--add-data", "patch;patch",

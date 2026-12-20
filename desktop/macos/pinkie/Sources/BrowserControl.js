@@ -167,7 +167,23 @@
     if(value==='Enter'&&allowed){const form=el.closest('form');form?.requestSubmit?.();}
     return true;
   }
+  // A manual handoff never replays a pending click. Resolve the actual node,
+  // including coordinate targets, rather than trusting a model-provided label.
+  function sensitive(p) {
+    const op=p.operation || p.action;
+    if (!['click','press','type','drag'].includes(op)) return false;
+    const current=op==='press' && !p.ref && !p.selector && !p.name;
+    const el=current ? document.activeElement : resolve(p).el;
+    if(!el) return false;
+    if (op==='type' && (el.type==='password'||/one-time-code|cc-number|cc-csc/.test(el.autocomplete))) return true;
+    if ((op==='type'&&p.submit)||(op==='press'&&p.key==='Enter'&&el.closest('form'))) return true;
+    if (op==='type'||(op==='press'&&p.key!=='Enter')) return false;
+    const button=el.closest('a,button,input,[role="button"],[role="menuitem"],[onclick]') || el;
+    return (button.type==='submit' && !!button.form) ||
+      /付款|支付|下单|购买|转账|汇款|充值|提交|确认订单|删除|清空|注销|永久移除|发帖|发送邮件|\b(pay|purchase|checkout|delete|submit|place order|transfer|send money|buy now)\b/i.test(name(button));
+  }
   function action(p) {
+    if (p.deskGuard && sensitive(p)) return {reason:'这一步需要本人确认，请在「网页」点接管并手动完成，交还后重新观察。',code:'handoff'};
     if(p.action==='pointer-plan')return pointerPlan(p);
     if(p.action==='pointer-state'){const target=resolve(p);if(target.reason)return target;return {hovered:target.el.matches(':hover')};}
     if(p.action==='slider-value'){const target=resolve(p);if(target.reason)return target;if(p.focus)target.el.focus?.({preventScroll:true});return {slider:sliderMetrics(target.el)};}

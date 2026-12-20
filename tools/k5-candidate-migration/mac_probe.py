@@ -11,7 +11,7 @@ import time
 from urllib.request import ProxyHandler, build_opener
 
 
-OLD = "ca183547e6ba8b223cf89b6df1b8bc28289e1f8b"
+OLD = "8517c9a8e4a942f4979d65b5315696f7cc8e60ec"
 NEW = os.environ.get("PINKIE_EXPECTED_COMMIT", "b860be60daa45f32fa79435317a693c1efcbef81")
 CORE = "d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b"
 PORT = 5255
@@ -173,10 +173,8 @@ class Probe:
         port = PHASE_PORT[label]
         info=json_read(self.app/"Contents/Resources/SuperPinkie/build-info.json")
         assert info["commit"]==expected and info["guard"] is True and info["channel"]=="release",info
-        if expected==NEW:
-            assert (info["core"],info["coreVersion"],info["coreSha256"])==("cle","2027.1.1",CORE),info
-        elif "core" in info:
-            raise AssertionError("old package is not the authoritative OpenClaw baseline")
+        assert info["version"] == ("2.5.56" if label == "new" else "2.5.55"), info
+        assert (info["core"],info["coreVersion"],info["coreSha256"])==("cle","2027.1.1",CORE),info
         checkout=self.command()
         fingerprint={str(f.relative_to(self.root)):sha(f) for f in self.files}
         cfg=json_read(self.config)
@@ -236,7 +234,7 @@ class Probe:
     def run(self):
         for port in PHASE_PORT.values():
             fail_port(port)
-        assert sha(self.old_zip) == "b207107d882a13bd6d035124ab2e2c7bb5570ef60dbee8cfbd5c38204dff9685"
+        assert sha(self.old_zip) == "8875a6f4025c75a0390f12f56de9a3f9f0fd876adc44e24ae8e8a30bea2fa264"
         self.report["package_sha256"] = {"old": sha(self.old_zip), "candidate": sha(self.new_zip)}
         put_json(self.receipt, self.report)
         self.cmd("old-unpack", ["/usr/bin/ditto", "-x", "-k", self.old_zip, self.apps], 300)
@@ -304,7 +302,7 @@ def backup_probe(root, source):
         put(root/name, "")
     probe=Probe(root, source, root/"old-placeholder.zip", root/"new-placeholder.zip")
     put_json(probe.app/"Contents/Resources/SuperPinkie/build-info.json",
-             {"version":"2.5.54","channel":"release","commit":OLD})
+             {"version":"2.5.55","channel":"release","commit":OLD,"core":"cle"})
     probe.package_tool("backup-current")
 
 

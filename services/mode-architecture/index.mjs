@@ -807,8 +807,8 @@ export default {
     });
     // 输入框上方「后台工作」小面板读的就是这一份：子代理、独立解答与批评、后台命令。
     registerWorkGateway(toolApi, {reasoning, architecture, background});
-    registerModelSync(toolApi);
-    const modelSetup = registerModelSetup(toolApi);
+    const modelSync = registerModelSync(toolApi);
+    const modelSetup = registerModelSetup(toolApi, modelSync);
     toolApi.registerTool?.((ctx) => (isMetreTurnLocked(null, ctx) ? null : createModelCapabilityTool(modelSetup, ctx)), {name: 'pinkie_model_capability'});
     registerRichRuntime(toolApi, {cli: resolveGatewayCliEntry()});
     const workbench = registerWorkbench(toolApi);
