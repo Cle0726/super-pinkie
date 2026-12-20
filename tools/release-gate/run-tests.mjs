@@ -17,6 +17,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { runSuite } from "./schedule.mjs";
 import { outcomes, appliesToPlatform } from "./tap.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -48,14 +49,7 @@ function runFile(file) {
   });
 }
 
-const results = [];
-let next = 0;
-await Promise.all(Array.from({ length: jobs }, async () => {
-  while (next < files.length) {
-    const file = files[next++];
-    results.push(await runFile(file));
-  }
-}));
+const results = await runSuite(files, jobs, runFile);
 
 const parsed = results.map(outcomes);
 const failed = new Set(parsed.flatMap((item) => [...item.failed]));
