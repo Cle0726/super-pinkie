@@ -54,6 +54,21 @@ class CandidateArtifactTests(unittest.TestCase):
         self.assertNotIn("if: ", body)
         self.assertNotIn("gh release create", WORKFLOW)
 
+    def test_current_release_uses_reviewed_previous_packages(self):
+        version = (ROOT / "VERSION").read_text().strip()
+        self.assertIn("default: v2.5.55", WORKFLOW)
+        self.assertIn(f'"$OLD_TAG" == v2.5.55 && "$version" == {version} && "$GITHUB_RUN_ATTEMPT" == 1', WORKFLOW)
+        self.assertEqual(WORKFLOW.count(f"Trim() -ne '{version}'"), 2)
+        probes = ROOT / "tools/k5-candidate-migration"
+        mac, portable, exe = ((probes / name).read_text(encoding="utf-8") for name in
+                              ("mac_probe.py", "windows_migration.py", "windows_onefile_migration.py"))
+        for source in (WORKFLOW, mac, portable, exe):
+            self.assertIn("8517c9a8e4a942f4979d65b5315696f7cc8e60ec", source)
+        self.assertIn("8875a6f4025c75a0390f12f56de9a3f9f0fd876adc44e24ae8e8a30bea2fa264", mac)
+        self.assertIn("7bd32f18344cdce77502a3e941700cb78f687ae3dd4a6d236198ca9c859f34e2", WORKFLOW)
+        self.assertIn("952835b0c84633e77cd1ade2d319b5b6c1322b3a5f1aad44f18657ef8ce187d2", exe)
+        self.assertEqual(exe.count('OLD_SHA, "cle", report'), 2)
+
     def test_bounded_timeout_remains_scoped_to_the_authorized_candidate(self):
         self.assertEqual(WORKFLOW.count("export PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT=1"), 1)
         self.assertIn('"$GITHUB_EVENT_NAME" == workflow_dispatch', WORKFLOW)

@@ -693,7 +693,7 @@ def install(home=None) -> bool:
             "feedback.mjs", "feedback-crypto.mjs", "feedback-sanitize.mjs", "feedback-transport.mjs", "feedback-public.json",
             "web-gpt-activity.mjs", "web-gpt-connection.mjs", "web-gpt.mjs",
             "web-gpt-project-context.mjs", "ask.mjs", "reply-hygiene.mjs",
-            "app-browser.mjs", "web-search-fallback.mjs", "model-health.mjs", "file-delivery.mjs", "app-guide.mjs",
+            "app-browser.mjs", "browser-performance.mjs", "web-search-fallback.mjs", "model-health.mjs", "file-delivery.mjs", "app-guide.mjs",
             "rich-runtime.mjs", "skill-repo-scan.mjs", "skill-convert.mjs", "mcp-detect.mjs", "workbench.mjs", "workbench-lsp.mjs",
             "workbench-ext.mjs", "pr-flow.mjs", "nb_runner.py", "nb_bootstrap.py",
             "package.json", "openclaw.plugin.json",

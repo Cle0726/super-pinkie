@@ -35,7 +35,9 @@ export const BATON_BLOCK = `【Baton · 派发】这一轮是派发：动手的�
 
 // 11-17 用户：「不要让它用我的浏览器，她自己不是有悬浮浏览器吗」。browser 工具会在桌面上另开一个 Chrome 窗口；
 // Metre 和它派出去的子会话一律用 App 里的悬浮浏览器 app_browser（确认框现在也能答了）。
-export const METRE_BROWSER_BLOCK = '【浏览器】Metre 和它的子会话不用 browser（它会在用户桌面上另开一个 Chrome 窗口）。'
+export const METRE_BROWSER_BLOCK = process.env.PINKIE_BROWSER_DESK === '1'
+  ? '【浏览器】用 app_browser 在后台操作。续做先 status 看 tabs，再按 tabId 观察。登录和确认由用户点「网页」，靠近小窗上沿点接管，交还后再 snapshot。'
+  : '【浏览器】Metre 和它的子会话不用 browser（它会在用户桌面上另开一个 Chrome 窗口）。'
   + '改用 app_browser：App 里的悬浮浏览器，用户看得见；open 打开网址、snapshot/read 看页面、click/type/fill 操作，'
   + '页面弹出的确认框会自动按 dialog 参数答（默认确定）。本地项目预览用 app_browser 的 serve。操控别的桌面应用用 computer。';
 
