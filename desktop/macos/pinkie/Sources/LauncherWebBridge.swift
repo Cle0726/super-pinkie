@@ -352,7 +352,11 @@ extension AppDelegate {
             }
             if body["action"] as? String == "open" {
                 let requestedURL = (body["url"] as? String).flatMap { browserURL(from: $0) }
-                openBrowserWorkspace(url: requestedURL)
+                if body["collaboration"] as? Bool == true, let requestedURL {
+                    openCollaborationPage(requestedURL)
+                } else {
+                    openBrowserWorkspace(url: requestedURL)
+                }
                 return
             }
             if body["action"] as? String == "reset-chatgpt-session" {

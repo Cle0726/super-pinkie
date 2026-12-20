@@ -633,7 +633,6 @@ class BrowserManager:
         self.resource_root = Path(resource_root) if resource_root else None
         self.log = log
         self.endpoint_file = self.folder / "endpoint.json"
-        self.desk_count = 0
         self.client_token = secrets.token_hex(24)
         self.host_token = secrets.token_hex(24)
         self.listener: Optional[socket.socket] = None
@@ -701,7 +700,10 @@ class BrowserManager:
             if not secrets.compare_digest(str(message.get("token", "")), self.client_token):
                 reply = {"id": message.get("id", ""), "ok": False, "reason": "App 浏览器拒绝了没有授权的连接。"}
             else:
-                reply = self.request(message)
+                if message.get("action") in ("deskShow", "deskHide") or message.get("deskOwner") == "local-user":
+                    reply = {"id": message.get("id"), "ok": False, "reason": "仅限本人操作。"}
+                else:
+                    reply = self.request(message)
             conn.sendall((json.dumps(reply, ensure_ascii=False) + "\n").encode("utf-8"))
         except OSError:
             pass
@@ -734,8 +736,6 @@ class BrowserManager:
                 elif message.get("event") == "ready":
                     self.host_ready.set()
                     self.push_vpn()
-                elif message.get("event") == "desk":
-                    self.desk_count = int(message.get("count", 0))
                 elif message.get("event") == "error":
                     self.log("in-app browser: " + str(message.get("message")))
                 elif "id" in message:
@@ -749,7 +749,6 @@ class BrowserManager:
             with self.host_lock:
                 if self.host_conn is conn:
                     self.host_conn = None
-                    self.desk_count = 0
                     self.host_ready.clear()
             for slot in list(self.pending.values()):
                 if not slot["event"].is_set():
@@ -897,10 +896,8 @@ class BrowserManager:
         return {"id": request_id, "ok": True, "result": body}
 
     def open_url(self, url: str = "") -> Dict[str, Any]:
-        """User-initiated open from the chat UI (link click, globe button)."""
-        if url:
-            return self.request({"action": "open", "url": url, "focus": True, "timeoutMs": 30000})
-        return self.request({"action": "show", "timeoutMs": 30000})
+        """Both the sidebar globe and ordinary chat links target the floating desk."""
+        return self.request({"action": "deskShow", "url": url})
 
     # ── VPN panel plumbing ──
     def _upcall(self, message: Dict[str, Any]) -> None:
@@ -979,10 +976,6 @@ class InAppBrowserBridge:
             return {"ok": False, "message": "App 浏览器没有启动。"}
         action = str(payload.get("action") or "open")
         url = str(payload.get("url") or "")
-        if action == "deskCount":
-            return {"ok": True, "count": current.desk_count if current.host_running() else 0}
-        if action == "deskShow":
-            return current.request({"action": "deskShow"}, launch=False)
         if action == "open":
             if url and not url.lower().startswith(("http://", "https://")):
                 return {"ok": False, "message": "只能打开 http(s) 网址。"}
@@ -990,7 +983,7 @@ class InAppBrowserBridge:
             threading.Thread(target=current.open_url, args=(url,), name="inapp-browser-open", daemon=True).start()
             return {"ok": True}
         if action == "close":
-            threading.Thread(target=current.request, args=({"action": "close"},), kwargs={"launch": False}, daemon=True).start()
+            threading.Thread(target=current.request, args=({"action": "deskHide"},), kwargs={"launch": False}, daemon=True).start()
             return {"ok": True}
         return {"ok": False, "message": "不支持的浏览器操作。"}
 

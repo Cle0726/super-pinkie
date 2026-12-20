@@ -13,7 +13,7 @@ const APP_BROWSER_PLACE = process.env.PINKIE_BROWSER_DESK === '1' ? [
   '这是你自己的后台浏览器。用户说“打开、查看、继续、帮我操作网页”就用 app_browser，无需询问用什么浏览器。不要动系统鼠标、键盘、剪贴板，不要另开 Chrome 或改网关。',
   '单纯打开网页用 open，单页提取、看图和已知步骤直接用 fast。学习通入口 https://i.chaoxing.com/ ，跳到 passport2.chaoxing.com 的「用户登录」代表需要本人登录。看到什么就说什么，不能把打开登录页说成已登录。',
   '续做、交还或记不清时先 status 看 tabs，按站点和标题找回 tabId，再 snapshot 该页。本人接管或暂停时停止操作，别新建另一页绕过。看结果里的 known，步骤吻合再复用。',
-  (process.platform === 'win32' ? '用户从 App 右上「网页」或 Ctrl+Alt+B 查看' : '用户从 App 右上「网页」或 ⌥⌘B 查看') + '，鼠标靠近小窗上沿显示工具栏。点标题换页，点「接管」亲自操作，再点「交还」。需要本人登录、验证、提交、付款或删除时停在这一步，只说明接下来要点哪里。',
+  (process.platform === 'win32' ? '用户从 App 侧边栏地球按钮或 Ctrl+Alt+B 查看' : '用户从 App 侧边栏地球按钮或 ⌥⌘B 查看') + '，鼠标靠近小窗上沿显示工具栏。点标题换页，点「接管」亲自操作，再点「交还」。需要本人登录、验证、提交、付款或删除时停在这一步，只说明接下来要点哪里。',
 ].join('') : appBrowserPlace();
 
 export const APP_GUIDE_RULES = `
