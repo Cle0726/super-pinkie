@@ -8,6 +8,18 @@
 - 需要另一种内核时，说“新建 Chromium 标签页打开这个网址”。两个内核的登录状态独立。WebKit 沿用 App 的网站数据，Chromium 使用本机的 SuperPinkie 专用资料目录，不接管外部浏览器窗口。
 - 标签按会话限制工具访问。同一个内核的不同标签共享该内核的网站登录信息。退出 App 会关闭后台网页。请勿用标签隔离不同人的账号。
 
+## 高性能浏览
+
+在 Mac 上说“同时比较这三个网页，把营业时间列出来”或“帮我看图表里蓝色一栏的数字”。多页查询、看图和已知步骤会优先使用高性能浏览。直接说“打开学习通”仍会打开普通后台网页。无需切换聊天模型。
+
+- 一次最多处理四个独立网页，支持 WebKit 和 Chromium 混用。新地址各开一页，续做使用原标签。多页只读可以直接并行。有相同填写步骤时，先确认每个网址都应该收到这组内容。
+- 碧琪会按控件名称填写、点击、等待结果。新网页连接失败时只重试一次。目标尚未出现时会重新观察、定位。已送出的填写和点击不会自动重发。
+- 验证成功后会记住控件名称、角色和顺序。下次会核对网站和任务，再用新页面里的控件和本次输入。操作模板不保存输入值、网址查询参数或页面截图。
+- 读取公开页面时，碧琪可把提取目标和有限正文交给本机已配置的模型服务，按原文取回相关句子。看图时会把网页视口截图交给视觉模型，截图范围不包括桌面和聊天。模型服务可能把请求转发到云端。登录、支付等需要本人确认的页面请使用接管。
+- 文字模型不可用时会退回原文。看不清图时会提示重新核实。暂停或接管后需要交还才能继续。
+
+开发时可用 `app_browser` 的 `fast` 操作。传入 `pages` 数组，每一项包含 `url` 和可选的 `engine`，或只含原 `tabId`。顶层 `steps` 适用于每一页。用 `goal` 指定只读提取目标，用 `vision` 请求看图。检查每一项的 `ok`、`completed` 和 `page`。若某一项失败，先看该页的 `nextAction`，避免整组重发。
+
 ## 维护说明
 
 Launcher 在私有浏览器端点就绪后向自己的网关注入 PINKIE_BROWSER_DESK。网关从会话上下文派生标签所有者，不接受模型提供的所有者、前台焦点或接管事件。网页工作进程只使用标准输入输出与 Launcher 通信。仅在请求 Chromium 时启动，使用随 App 提供的 Playwright 和专用无头浏览器。没有匹配的无头内核时会返回安装提示，WebKit 仍然可用。
@@ -17,7 +29,7 @@ Launcher 在私有浏览器端点就绪后向自己的网关注入 PINKIE_BROWSE
 ~~~sh
 runtime="/Applications/超級碧琪.app/Contents/Resources/SuperPinkie/runtime"
 "$runtime/bin/node" "$runtime/openclaw/node_modules/playwright-core/cli.js" install chromium --only-shell
-PINKIE_TEST_MAC_RUNTIME="$runtime" node --test tests/mac-browser-{desk,recovery}.test.mjs
+PINKIE_TEST_MAC_RUNTIME="$runtime" node --test tests/mac-browser-{desk,performance,recovery}.test.mjs
 ~~~
 
 独立测试使用临时 Chromium 资料和本地测试页。Mac 测试涵盖输入法组合文本、选区、会话隔离、批量操作、敏感按钮拦截、站点步骤记忆、取消和页面恢复。手动验收还需在聊天中让碧琪自己操作，核对工具返回和网页显示，并在操作过程中连续检查实际聊天框。不要把收到网关请求当成页面已成功加载。

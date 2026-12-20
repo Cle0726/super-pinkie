@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
-import {requestAppBrowser} from '../services/mode-architecture/app-browser.mjs';
+import {AppBrowserServers,createAppBrowserTool,requestAppBrowser} from '../services/mode-architecture/app-browser.mjs';
 
 const file = fileURLToPath(import.meta.url);
 const source = path.resolve(path.dirname(file), '../desktop/macos/pinkie/Sources');
@@ -102,6 +102,10 @@ import WebKit
 async function runClient() {
   const server = http.createServer((req, res) => {
     res.setHeader('Content-Type', 'text/html');
+    if(req.url.startsWith('/fast/')){
+      res.end('<title>Lookup</title><label>Term<input id="term"></label><button onclick="note.innerText=term.value">Lookup</button><p id="note"></p>');
+      return;
+    }
     res.end('<title>Recovered</title><p>Loaded</p><input id="word"><button id="try" onclick="document.title=word.value">Try</button><button id="risk" onclick="document.title=42">Delete</button>');
   });
   const listen = port => new Promise(resolve => server.listen(port, '127.0.0.1', resolve));
@@ -171,6 +175,19 @@ async function runClient() {
     assert.equal((await requestAppBrowser('status',{...a,tabId})).result.title,'blue');
     assert.equal((await requestAppBrowser('tab',{...a,op:'close',tabId})).ok,true);
     assert.equal((await requestAppBrowser('tab',{...a,op:'list'})).result.tabs.length,1);
+    // Keep the marked text and first-responder monitor running while two
+    // independent real pages take the entire fast path, including the wait.
+    const servers=new AppBrowserServers({environment:{...process.env,PINKIE_BROWSER_DESK:'1'},memoryFile:''});
+    try {
+      const fast=createAppBrowserTool({sessionKey:'agent:learning:fixture'},{servers});
+      const reply=await fast.execute('parallel',{
+        action:'fast',pages:['one','two'].map(id=>({url:new URL('/fast/'+id,url).href})),
+        steps:[{action:'type',name:'Term',text:'Found'},{action:'click',name:'Lookup'},{action:'wait',text:'Found'}],
+      });
+      assert.equal(reply.details.ok,true,JSON.stringify(reply.details));
+      assert.equal(new Set(reply.details.pages.map(page=>page.tabId)).size,2);
+      assert.ok(reply.details.pages.every(page=>page.page.text.includes('Found')&&page.remembered));
+    } finally { await servers.dispose(); }
   } finally {
     server.close();
     // WebKit can leave a speculative, unused TCP connection open.
