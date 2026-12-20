@@ -18,3 +18,9 @@
 ## Windows 样式预览
 
 运行 python tools/windows-package/preview_browser_desk.py，在独立小窗中试用两个本地示例标签。顶部悬停显示控制栏，点标题切换页面，点接管后可点「收藏时间表」，再点交还。预览脚本关闭即结束；完整 App 内关闭只隐藏小窗。
+
+## 2.5.56 发版前复查
+
+- 旧版为已发布 v2.5.55（8517c9a8e4a942f4979d65b5315696f7cc8e60ec）。在 GitHub Release 逐项核对 Windows 便携 ZIP、单文件 EXE、macOS ZIP 的 SHA-256；三阶段旧版、升级、回滚均须为同一已发布内核。旧版专用的启动超时例外不扩展到 2.5.56。
+- 本机候选流程 48 项、K5 工具 20 项、健康/区域/视觉/热点 28 项过。反例：临时加 !important 被拦（186→187），页面内四个按钮偏移 9px 差异 0.2823% 超阈值，已还原，未动基线。CI 50595274588 已过 Windows 后台输入、Mac 原生与 WebKit。最终全量结果和合并状态以 #1160 同提交检查和自查留言为准。
+- 后台默认 Windows WebView2、Mac WebKit。额外选择 Chromium 依赖本机已有的匹配无头内核，缺少时明确提示，不会改用用户的 Chrome 窗口。Windows 用 Ctrl+Alt+B 打开悬浮窗。

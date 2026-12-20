@@ -19,9 +19,9 @@ import windows_migration as fixture
 import windows_onefile as native
 
 
-OLD_COMMIT = "ca183547e6ba8b223cf89b6df1b8bc28289e1f8b"
-OLD_VERSION = "2.5.54"
-OLD_SHA = "a3485685a0413a7cc8bde9ab76e2853c8fa9c8bac36ca667b9019d4df2b4ca82"
+OLD_COMMIT = "8517c9a8e4a942f4979d65b5315696f7cc8e60ec"
+OLD_VERSION = "2.5.55"
+OLD_SHA = "952835b0c84633e77cd1ade2d319b5b6c1322b3a5f1aad44f18657ef8ce187d2"
 REPO = Path(__file__).resolve().parents[2]
 
 CALLER = r"""
@@ -416,7 +416,7 @@ def main():
         print("Waiting for the published executable", flush=True)
         wait_ready(target, OLD_SHA)
         original_config = json.loads(profile.data.config.read_text(encoding="utf-8-sig"))
-        resources = read_phase(profile, target, temps[0], "old", OLD_COMMIT, OLD_VERSION, OLD_SHA, "upstream", report)
+        resources = read_phase(profile, target, temps[0], "old", OLD_COMMIT, OLD_VERSION, OLD_SHA, "cle", report)
         replace(profile, root, target, args.old_source.resolve(strict=True), resources,
                 candidate, args.candidate_sha, args.version, temps[1], "upgrade", report)
         resources = read_phase(profile, target, temps[1], "new", args.commit, args.version, args.candidate_sha, "cle", report)
@@ -425,7 +425,7 @@ def main():
                               "config_diff": fixture.structural_diff(original_config, new_config)}
         replace(profile, root, target, REPO / "app/windows_desktop.py", resources,
                 old, OLD_SHA, OLD_VERSION, temps[2], "rollback", report)
-        read_phase(profile, target, temps[2], "restored", OLD_COMMIT, OLD_VERSION, OLD_SHA, "upstream", report)
+        read_phase(profile, target, temps[2], "restored", OLD_COMMIT, OLD_VERSION, OLD_SHA, "cle", report)
         restored_config = json.loads(profile.data.config.read_text(encoding="utf-8-sig"))
         for phase, config in (("new", new_config), ("restored", restored_config)):
             report["old->" + phase] = {
