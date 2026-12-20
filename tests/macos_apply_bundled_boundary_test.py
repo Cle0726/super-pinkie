@@ -5,6 +5,7 @@ temporary HOME/state root and never touches the real packaged App, the
 user's real home directory, or port 18789.
 """
 import os
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -198,6 +199,46 @@ class ApplyBundledBoundaryTest(unittest.TestCase):
 
     def log_text(self):
         return self.log.read_text() if self.log.exists() else ""
+
+    def test_only_matching_pinkie_keepalive_gateway_is_retired_before_startup(self):
+        self._fake("launchctl", 'echo "$*" >> "$FAKE_LOG"; [[ "$1" == print ]] || exit "${BOOTOUT_STATUS:-0}"')
+        _write(self.installer / "agent-setup-plan.py", "")
+        label = "com.pinkie.openclaw-gateway"
+        plist = self.home / "Library/LaunchAgents" / (label + ".plist")
+        plist.parent.mkdir(parents=True)
+        args = [str(self.repo / "runtime/bin/node"), str(self.repo / "runtime/openclaw/openclaw.mjs"),
+                "gateway", "run", "--port", "18789", "--allow-unconfigured"]
+        job = {"Label": label, "KeepAlive": True, "ProgramArguments": args,
+               "EnvironmentVariables": {"PINKIE_MANAGED_GATEWAY": "1"}}
+        env = {"PINKIE_MANAGED_GATEWAY": "1", "PINKIE_GATEWAY_URL": "http://127.0.0.1:18789/"}
+        for changes, overrides in [
+            ({"Label": "unrelated"}, {}), ({"Program": "/other/node"}, {}),
+            ({"ProgramArguments": ["/other/node", *args[1:]]}, {}),
+            ({"ProgramArguments": [*args[:5], "19789", args[-1]]}, {}),
+            ({"EnvironmentVariables": {}}, {}), ({"KeepAlive": False}, {}),
+            ({}, {"PINKIE_GATEWAY_URL": "http://127.0.0.1:19789/"}),
+            ({}, {"PINKIE_MANAGED_GATEWAY": "0"}),
+        ]:
+            with self.subTest(changes=changes, overrides=overrides):
+                plist.write_bytes(plistlib.dumps({**job, **changes}))
+                result = self.run_apply({**env, **overrides})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertTrue(plist.exists())
+                self.assertNotIn("bootout", self.log_text())
+
+        data = plistlib.dumps(job, fmt=plistlib.FMT_BINARY)
+        plist.write_bytes(data)
+        result = self.run_apply({**env, "BOOTOUT_STATUS": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(plist.read_bytes(), data)
+        self.log.unlink()
+        for _ in range(2):
+            result = self.run_apply(env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.log_text().count(f"bootout gui/{os.getuid()}/{label}"), 1)
+        self.assertFalse(plist.exists())
+        backups = list(self.state.glob(f"backups/legacy-launchagents-*/{label}.plist"))
+        self.assertEqual([b.read_bytes() for b in backups], [data])
 
     # 旧版 theme-reapply LaunchAgent 不论托管与否都会被停用并备份，不会留在原地。
     def test_legacy_theme_reapply_launch_agent_is_disabled_and_backed_up(self):

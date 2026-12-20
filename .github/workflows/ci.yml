@@ -107,7 +107,7 @@ jobs:
           src=desktop/macos/pinkie/Sources
           xcrun swiftc -parse-as-library -typecheck \
             "$src/MaterialPreview.swift" "$src/BrowserControl.swift" \
-            "$src/ChatGPTBackgroundWorker.swift" "$src/PinkieNative.swift" \
+            "$src/ChatGPTBackgroundWorker.swift" "$src/BrowserDesk.swift" "$src/BrowserPanel.swift" "$src/PinkieNative.swift" \
             "$src/LauncherRuntime.swift" "$src/LauncherViews.swift" \
             "$src/LauncherServices.swift" "$src/LauncherBrowser.swift" \
             "$src/LauncherWorkspace.swift" "$src/LauncherWebBridge.swift" \

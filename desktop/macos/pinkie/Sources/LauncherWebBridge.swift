@@ -16,7 +16,8 @@ extension AppDelegate {
             browserControl.didFinish(navigation)
             updateBrowserControls()
             let host = webView.url?.host?.lowercased() ?? ""
-            setBrowserStatus(host == "chatgpt.com" || host.hasSuffix(".chatgpt.com") ? "ChatGPT 已打开" : "", loading: false)
+            let success = host == "chatgpt.com" || host.hasSuffix(".chatgpt.com") ? "ChatGPT 已打开" : ""
+            setBrowserStatus(browserControl.failedPageURL == nil ? success : "加载失败", loading: false)
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.16
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
