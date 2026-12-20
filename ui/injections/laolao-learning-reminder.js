@@ -18,15 +18,13 @@
     return root.dataset.laolaoMode === 'learning' ? 'agent:learning:main' : '';
   };
   const active = () => {
-    // __pinkieDeskChat is the desk-chat API and is set for the whole session.
-    // Treating it as "already on the desk" removed the top-bar countdown forever.
+    // __pinkieDeskChat exists for the whole session, not just when the desk is visible.
     if (root.dataset.laolaoMode !== 'learning') return false;
     const owner = /^agent:([^:]+):/.exec(key())?.[1];
     return !owner || owner === 'learning';
   };
   const visible = node => node && !node.closest('[hidden], [inert]') && node.getBoundingClientRect().height > 0 && getComputedStyle(node).visibility !== 'hidden';
   const header = () => {
-    // The bar in the screenshot is the row that holds 「学习台」 and the usage chips.
     const usage = [...document.querySelectorAll('.laolao-usage')].find(visible);
     const bar = usage?.parentElement;
     if (bar && visible(bar)) return bar;
@@ -34,12 +32,14 @@
   };
   const el = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text !== undefined) n.textContent = text; return n; };
   const dayLabel = exam => !Number.isFinite(exam.daysLeft) ? '待定' : exam.daysLeft === 0 ? '今天' : exam.daysLeft < 0 ? `已过 ${Math.abs(exam.daysLeft)} 天` : `${exam.daysLeft} 天`;
-  const exams = () => (Array.isArray(state.data?.exams) ? state.data.exams : []).filter(e => e && typeof e.name === 'string').slice().sort((a, b) => (a.daysLeft ?? Infinity) - (b.daysLeft ?? Infinity));
+  const examRank = days => !Number.isFinite(days) ? 2 : days < 0 ? 1 : 0;
+  const exams = () => (Array.isArray(state.data?.exams) ? state.data.exams : [])
+    .filter(e => e && typeof e.name === 'string')
+    .sort((a, b) => examRank(a.daysLeft) - examRank(b.daysLeft) || Math.abs(a.daysLeft) - Math.abs(b.daysLeft));
   function paint() {
     if (!state.node) return;
     const parts = [];
     for (const [i, exam] of exams().entries()) {
-      // One quiet line, the same size as the rest of the bar: name + days.
       const chip = el('span', 'pinkie-learning-reminder__exam'); chip.dataset.nearest = String(i === 0);
       const days = Number.isFinite(exam.daysLeft) && exam.daysLeft > 0;
       chip.append(el('span', 'pinkie-learning-reminder__name', exam.name), el('b', 'pinkie-learning-reminder__days', days ? String(exam.daysLeft) : dayLabel(exam)));
