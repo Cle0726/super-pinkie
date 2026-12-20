@@ -61,7 +61,7 @@ const DESK_GUIDE = [
   '定位优先 ref 或 name，失效就用 locate。read 读正文。输入用 type 的 text，select 用 value。已知步骤可一次 batch，示例 {"action":"batch","steps":[{"action":"type","name":"关键词","text":"示例"},{"action":"click","name":"查找"},{"action":"wait","text":"搜索结果"}]}。wait 等目标网页文字，不要等输入框值。看 completed，不能重发已完成的步骤。',
   '控件难找就 screenshot 查看后按 viewport 的 CSS 坐标点击。hover、drag、scroll、set_slider 都在网页内进行。服务预览用 serve，文件用 show_file。',
   '已记住的步骤在 known 或 recipes 中。核对页面和意图吻合再 replay，用 vars 提供本次输入。完成并验证后可 remember 保存。失败先观察变化，避免盲目重复。',
-  '需要登录、验证码、支付、提交或删除时请本人在右上「网页」靠近顶部点接管。paused 或 manual 时停下，交还后重新 snapshot。结果未核实就不报成功。'
+  '需要登录、验证码、支付、提交或删除时请本人在侧边栏地球按钮靠近顶部点接管。paused 或 manual 时停下，交还后重新 snapshot。结果未核实就不报成功。'
 ].join('\n');
 
 function deskAdvice(result) {
@@ -72,7 +72,7 @@ function deskAdvice(result) {
   let host;
   try { host = new URL(url).hostname; } catch {}
   if (host==='passport2.chaoxing.com' && /用户登录|学习通密码/.test(result.title || result.observation?.title || '')) {
-    return '学习通停在登录页，尚未登录。请本人点右上「网页」，鼠标靠近上沿点「接管」，登录后「交还」。交还后用原 tabId 做 snapshot。';
+    return '学习通停在登录页，尚未登录。请本人点侧边栏地球按钮，鼠标靠近上沿点「接管」，登录后「交还」。交还后用原 tabId 做 snapshot。';
   }
   if (result.tabs?.length) return '按标题和域名选原来的 tabId，再 snapshot，不要重新打开。';
   return '';

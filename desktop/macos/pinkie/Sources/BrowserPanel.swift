@@ -82,29 +82,6 @@ private class DeskButton: NSButton {
     }
 }
 
-// Kept away from the center workspace rail, the chat text, and the input bar.
-final class DeskBadge: NSView {
-    private let button = DeskButton("网页")
-    private let surface:NSView
-    init(host:AppDelegate) {
-        surface = glassSurface(radius:16,content:button)
-        super.init(frame:NSRect(x:0,y:0,width:88,height:32))
-        button.target = host
-        button.action = #selector(AppDelegate.viewBrowserTasks(_:))
-        button.icon("globe")
-        button.imagePosition = .imageLeading
-        button.toolTip = "查看后台网页（⌥⌘B）"
-        surface.frame = bounds
-        surface.autoresizingMask = [.width,.height]
-        addSubview(surface)
-    }
-    required init?(coder:NSCoder) { fatalError() }
-    func update(count:Int,busy:Bool) {
-        button.title = "  网页 \(count)"
-        button.contentTintColor = busy ? rose : .labelColor
-        button.setAccessibilityLabel("网页 \(count)")
-    }
-}
 // A preview is inert. Keyboard and mouse events reach Chromium only after takeover.
 // Coordinates are mapped from the letterboxed JPEG back to the fixed CSS viewport.
 private final class DeskPreview: NSImageView {
@@ -207,7 +184,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     private var hideWork:DispatchWorkItem?
     private var menuOpen = false
     private var exposed:Bool {
-        folded || manual || hot || menuOpen || reviewText != nil || selected?.failedTarget != nil || NSWorkspace.shared.isVoiceOverEnabled
+        selected == nil || folded || manual || hot || menuOpen || reviewText != nil || selected?.failedTarget != nil || NSWorkspace.shared.isVoiceOverEnabled
     }
     private var overlay:Bool { !manual && !folded }
     private var pageTop:CGFloat { manual ? header : inset }
@@ -373,8 +350,15 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         } else { window.setFrame(target,display:true) }
     }
     func windowWillResize(_ sender:NSWindow,to frameSize:NSSize)->NSSize { folded ? desiredSize : size(frameSize.width) }
-    func show() {
+    func show(selecting target:BrowserTask? = nil) {
         if window == nil { build() }
+        if let target, !manual, target !== selected {
+            selected = target
+            preview.image = nil
+            fetching = nil
+            reviewText = nil
+            if folded { folded = false; applySize(animate:false) }
+        }
         guard let window else { return }
         let entering = !window.isVisible
         if entering && deskMotion { window.alphaValue = 0 }
@@ -466,11 +450,11 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         picker.title = reviewText ?? tab.map { (manual ? "接管中 · " : paused ? "已暂停 · " : "") + title($0) } ?? "碧琪的网页"
         picker.toolTip = tab.map { engine($0) + " · " + ($0.web?.url?.host ?? URL(string:$0.lastURL)?.host ?? "") + " · " + $0.state }
         dot.layer?.backgroundColor = (manual ? NSColor.systemGreen : paused ? .systemOrange : tab?.busy == nil ? .systemGray : rose).cgColor
-        take.isEnabled = tab != nil && tab?.busy == nil && (tab?.failedTarget == nil || !paused)
-        take.isHidden = folded || tab == nil
-        take.title = manual ? "交还" : tab?.failedTarget != nil ? "重试" : "接管"
+        take.isEnabled = tab?.busy == nil && (tab?.failedTarget == nil || !paused)
+        take.isHidden = folded
+        take.title = tab == nil ? "打开" : manual ? "交还" : tab?.failedTarget != nil ? "重试" : "接管"
         take.setAccessibilityLabel(take.title)
-        take.toolTip = manual ? "交还给碧琪" : tab?.failedTarget != nil ? "重新加载原始网址" : "放大网页，由你操作"
+        take.toolTip = tab == nil ? "打开网址" : manual ? "交还给碧琪" : tab?.failedTarget != nil ? "重新加载原始网址" : "放大网页，由你操作"
         pause.isHidden = manual || tab == nil
         pause.icon(paused ? "play.fill" : "pause.fill")
         pause.toolTip = paused ? "继续" : "暂停"
@@ -480,7 +464,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         fold.toolTip = folded ? "展开网页" : "收成一条"
         fold.setAccessibilityLabel(folded ? "展开网页" : "收起网页")
         canvas.isHidden = folded
-        if tab == nil { hint.stringValue = "让碧琪打开网页后，在这里查看"; hint.isHidden = false }
+        if tab == nil { hint.stringValue = "让碧琪打开网页，或点上方「打开」输入网址"; hint.isHidden = false }
         chrome.needsLayout = true
         toolbar.needsLayout = true
         reveal()
@@ -507,7 +491,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
     @objc private func choose() {
         guard !manual else { return }
         let menu = NSMenu()
-        let modes = ["learning":"学习","main":"聊天","thinking":"思考","project":"项目","metre":"节拍"]
+        let modes = ["personal":"我的网页","connector":"网页协作","learning":"学习","main":"聊天","thinking":"思考","project":"项目","metre":"节拍"]
         for tab in desk.tabs {
             let option = item("\(modes[tab.mode] ?? "任务") · \(engine(tab))    \(title(tab))",#selector(selectTab(_:)),menu)
             option.state = tab === selected ? .on : .off
@@ -533,6 +517,7 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
             menu.addItem(.separator())
         }
         _ = item(window?.level == .floating ? "取消置顶" : "始终置顶",#selector(pin),menu)
+        if !manual { _ = item("打开网址…",#selector(openAddress),menu) }
         if !manual { _ = item(wide && !folded ? "恢复小窗" : "放大预览",#selector(expand),menu) }
         if let tab = selected {
             let steps = NSMenu()
@@ -567,7 +552,19 @@ final class BrowserPanel:NSObject, NSWindowDelegate {
         playback?.fire()
     }
     @objc private func pin() { window?.level = window?.level == .floating ? .normal : .floating }
+    @objc private func openAddress() {
+        let dialog = NSAlert()
+        dialog.messageText = "打开网址"
+        let field = NSTextField(frame:NSRect(x:0,y:0,width:320,height:26))
+        field.placeholderString = "输入网址或搜索词"
+        dialog.accessoryView = field
+        dialog.window.initialFirstResponder = field
+        dialog.addButton(withTitle:"打开")
+        dialog.addButton(withTitle:"取消")
+        if dialog.runModal() == .alertFirstButtonReturn { desk.openAddress(field.stringValue) }
+    }
     @objc private func takeOver() {
+        if selected == nil { openAddress(); return }
         guard let tab = selected, tab.busy == nil else { return }
         if tab.manual { releaseTab(tab,paused:false); return }
         if tab.failedTarget != nil {

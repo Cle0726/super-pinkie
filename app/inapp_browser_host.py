@@ -740,10 +740,16 @@ class BrowserApp:
 
         def source(sender, args):
             tab.url = str(core.Source or "")
+            if tab.desk:
+                return
             self._sync_chrome()
 
         def title(sender, args):
             tab.title = str(core.DocumentTitle or "")
+            if tab.desk:
+                if not tab.desk.stopped:
+                    self.desk.refresh()
+                return
             self._sync_chrome()
 
         def new_window(sender, args):
@@ -990,7 +996,7 @@ class BrowserApp:
         action = str(message.get("action", ""))
         timeout = min(30.0, max(1.0, float(message.get("timeoutMs") or 15000) / 1000))
         deadline = time.monotonic() + timeout
-        if message.get("deskOwner") or action == "deskShow":
+        if message.get("deskOwner") or action in ("deskShow", "deskHide"):
             self.channel.send(self.desk.handle(message, deadline))
             return
         agent = action not in ("status", "show")

@@ -53,12 +53,13 @@ chrome.webview.addEventListener('message',({data:s})=>{
   document.querySelector('span').textContent=(s.manual?'接管中 · ':s.paused?'已暂停 · ':'')+(s.failed?'页面加载失败':s.title);
   document.querySelector('i').style.background=s.manual?'#25bb85':s.paused?'#fa9f38':s.busy?'#f54b90':'#938893';
   btn('pick').title=s.engine+' · '+s.host+' · '+s.state;
-  btn('pick').disabled=s.manual;
+  btn('pick').disabled=s.manual||s.empty;
   btn('take').hidden=s.folded;
-  btn('take').textContent=s.manual?'交还':s.failed?'重试':'接管';
+  btn('take').textContent=s.empty?'打开':s.manual?'交还':s.failed?'重试':'接管';
   btn('take').disabled=s.busy;
-  btn('take').title=s.manual?'交还给碧琪':s.failed?'重试原网址':'放大并接管网页';
-  btn('pause').hidden=btn('fold').hidden=s.manual;
+  btn('take').title=s.empty?'打开网址':s.manual?'交还给碧琪':s.failed?'重试原网址':'放大并接管网页';
+  btn('fold').hidden=s.manual;
+  btn('pause').hidden=s.manual||s.empty;
   btn('pause').title=s.paused?'继续':'暂停';
   btn('pause').querySelector('svg').innerHTML=s.paused?'<path fill="currentColor" d="M7 5L18 12L7 19Z"/>':'<path d="M8 6V18 M16 6V18" stroke-width="3.6"/>';
   btn('fold').title=s.folded?'展开':'收起';
@@ -112,6 +113,13 @@ class DeskPanel:
         form.FormClosing += self.hide
         self.content = w.Panel()
         form.Controls.Add(self.content)
+        from System.Drawing import ContentAlignment
+        self.hint = w.Label()
+        self.hint.Dock = w.DockStyle.Fill
+        self.hint.Text = "让碧琪打开网页，或点上方「打开」输入网址"
+        self.hint.TextAlign = ContentAlignment.MiddleCenter
+        self.hint.MouseDown += self.drag
+        self.content.Controls.Add(self.hint)
         self.image = w.PictureBox()
         self.image.SizeMode = w.PictureBoxSizeMode.Zoom
         self.image.Dock = w.DockStyle.Fill
@@ -193,12 +201,12 @@ class DeskPanel:
 
     def begin_size(self, grip, event):
         tab = self.current()
-        if self.folded or not tab or event.Button != self.w.MouseButtons.Left:
+        if self.folded or event.Button != self.w.MouseButtons.Left:
             return
         self.moved = True
         grip.Capture = True
         self.sizing = (grip == self.grips[0], grip.PointToScreen(event.Location),
-                       self.form.Bounds, self.size_key(tab.desk.manual))
+                       self.form.Bounds, self.size_key(tab and tab.desk.manual))
 
     def resize(self, grip, event):
         if not self.sizing or not grip.Capture:
@@ -269,11 +277,17 @@ class DeskPanel:
 
     def refresh(self):
         tabs = self.desk.tabs
+        self.hint.Visible = not tabs
         if not tabs:
-            self.timer.Stop()
-            self.form.Hide()
             self.selected = ""
             self.clear_image()
+            self.layout(False)
+            self.form.Text = "碧琪的网页"
+            self.image.Visible = self.text.Visible = False
+            self.bar.Visible = True
+            if self.ready:
+                self.bar.CoreWebView2.PostWebMessageAsJson(json.dumps(dict(
+                    empty=True, title="碧琪的网页", folded=self.folded, engine="WebView2", host="", state="等待打开")))
             return
         if self.selected not in tabs:
             self.selected = next(reversed(tabs))
@@ -299,7 +313,7 @@ class DeskPanel:
         self.tick()
 
     def drag(self, *_):
-        if not self.current() or self.current().desk.manual:
+        if self.current() and self.current().desk.manual:
             return
         self.moved = True
         ctypes.windll.user32.ReleaseCapture()
@@ -314,14 +328,14 @@ class DeskPanel:
             self.refresh()
             return
         tab = self.current()
-        if not tab:
-            return
-        task = tab.desk
+        task = tab.desk if tab else None
         self.hot_until = time.monotonic()+1
         if action == "hide":
             self.form.Close()
         elif action == "drag":
             self.drag()
+        elif action == "take" and not task:
+            self.address()
         elif action == "take" and not task.busy:
             if task.failed:
                 import uuid
@@ -335,9 +349,9 @@ class DeskPanel:
             self.desk.pause(tab, manual, manual)
             if manual:
                 (tab.view if tab.view is not None else self.text).Focus()
-        elif action == "pause" and not task.manual:
+        elif action == "pause" and task and not task.manual:
             self.desk.pause(tab, not task.paused)
-        elif action in ("zoom", "fold") and not task.manual:
+        elif action in ("zoom", "fold") and not (task and task.manual):
             if action == "zoom":
                 self.wide = not self.wide
                 self.folded = False
@@ -346,6 +360,41 @@ class DeskPanel:
             self.refresh()
         elif action in ("pick", "more"):
             self.options(action, tab)
+
+    def address(self):
+        from urllib.parse import quote_plus
+        from System.Drawing import Size
+        w = self.w
+        dialog = w.Form()
+        dialog.Text = "打开网址或搜索"
+        dialog.StartPosition = w.FormStartPosition.CenterParent
+        dialog.FormBorderStyle = w.FormBorderStyle.FixedDialog
+        dialog.MaximizeBox = dialog.MinimizeBox = False
+        field, submit = w.TextBox(), w.Button()
+        submit.Text = "打开"
+        submit.DialogResult = w.DialogResult.OK
+        width = round(360*self.scale)
+        height = field.PreferredHeight
+        dialog.ClientSize = Size(width, height+30)
+        field.SetBounds(12, 15, width-100, height)
+        submit.SetBounds(width-80, 12, 68, height+6)
+        dialog.Controls.Add(field)
+        dialog.Controls.Add(submit)
+        dialog.AcceptButton = submit
+        try:
+            if dialog.ShowDialog(self.form) != w.DialogResult.OK:
+                return
+            value = field.Text.strip()
+            if not value:
+                return
+            if "://" not in value:
+                value = ("https://"+value if "." in value and " " not in value else
+                         "https://www.google.com/search?q="+quote_plus(value))
+            self.desk.open_personal(value)
+        except ValueError as error:
+            w.MessageBox.Show(self.form, str(error), "打开网址")
+        finally:
+            dialog.Dispose()
 
     def options(self, kind, tab):
         from System.Drawing import Point
@@ -370,10 +419,12 @@ class DeskPanel:
                 self.pinned = not self.pinned
                 self.form.TopMost = self.pinned
             item("取消置顶" if self.pinned else "始终置顶", pin)
-            if not tab.desk.manual:
+            if not tab or not tab.desk.manual:
+                item("打开网址…", self.address)
                 item("还原" if self.wide else "放大", self.zoom)
-            item("查看操作记录", history)
-            item("停止并关闭当前页", lambda: self.desk.remove(tab))
+            if tab:
+                item("查看操作记录", history)
+                item("停止并关闭当前页", lambda: self.desk.remove(tab))
         menu.Show(self.bar, Point(12 if kind=="pick" else self.bar.Width-120, self.bar.Height))
 
     def zoom(self):
