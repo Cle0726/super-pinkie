@@ -371,7 +371,7 @@ class BrowserApp:
             user32.SetWindowLongPtrW(hwnd, -16, ctypes.c_ssize_t((style & ~0x00C00000) | 0x00040000))
             corner = ctypes.c_int(2)  # DWMWCP_ROUND
             ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(corner), 4)
-            user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0027)  # FRAMECHANGED|NOMOVE|NOSIZE|NOZORDER
+            user32.SetWindowPos(hwnd, None, 0, 0, 0, 0, 0x0037)  # FRAMECHANGED|NOMOVE|NOSIZE|NOZORDER|NOACTIVATE
         except Exception:  # noqa: BLE001
             pass
 

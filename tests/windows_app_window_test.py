@@ -365,7 +365,8 @@ class RealShortcutTest(unittest.TestCase):
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
-        self.base = Path(self._tmp.name)
+        # ShellLink returns the full path even when TEMP uses an 8.3 alias.
+        self.base = Path(self._tmp.name).resolve()
         self.root = self.base / "state" / "apps"
         self.exe = self.base / "超級碧琪" / "超級碧琪.exe"
         self.exe.parent.mkdir(parents=True)
