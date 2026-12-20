@@ -420,7 +420,7 @@
         } else window.open("https://chatgpt.com/", "_blank", "noopener,noreferrer");
       } else if (action === "manage-connectors") {
         const bridge = browserBridge();
-        if (bridge) bridge.postMessage({action: "open", url: "https://chatgpt.com/plugins"});
+        if (bridge) bridge.postMessage({action: "open", collaboration: true, url: "https://chatgpt.com/plugins"});
         else window.open("https://chatgpt.com/plugins", "_blank", "noopener,noreferrer");
       } else if (action === "switch-account") {
         askConfirmation(
@@ -631,7 +631,7 @@
 
   const selectPluginForNewChat = async (bridge, name) => {
     if (!name) throw new Error("当前项目缺少 ChatGPT 连接器名称，无法安全选择插件");
-    bridge.postMessage({action: "open", url: "https://chatgpt.com/plugins"});
+    bridge.postMessage({action: "open", collaboration: true, url: "https://chatgpt.com/plugins"});
     let detailUrl = "";
     for (let attempt = 0; attempt < 40; attempt += 1) {
       await wait(attempt ? 400 : 120);
@@ -644,7 +644,7 @@
       } catch {}
     }
     if (!detailUrl) throw new Error(`ChatGPT 中找不到当前项目插件「${name}」；请先检查连接器`);
-    bridge.postMessage({action: "open", url: detailUrl});
+    bridge.postMessage({action: "open", collaboration: true, url: detailUrl});
     let activated = false;
     for (let attempt = 0; attempt < 40; attempt += 1) {
       await wait(attempt ? 400 : 120);
@@ -696,7 +696,7 @@
     let snapshot = null;
     try { snapshot = await browserControl("snapshot"); } catch {}
     if (!snapshot?.ready || !sameConversation(snapshot?.url, target)) {
-      bridge.postMessage({action: "open", url: target});
+      bridge.postMessage({action: "open", collaboration: true, url: target});
     }
     const targetAttempts = 90;
     for (let attempt = 0; attempt < targetAttempts; attempt += 1) {
@@ -723,7 +723,7 @@
       throw new Error(`原 ChatGPT 会话暂时没有加载完成，已保留会话绑定和原消息。${detail}`);
     }
     if (!useProjectConnector) {
-      bridge.postMessage({action: "open", url: home});
+      bridge.postMessage({action: "open", collaboration: true, url: home});
       for (let attempt = 0; attempt < 40; attempt += 1) {
         await wait(attempt ? 400 : 120);
         try { snapshot = await browserControl("snapshot"); } catch { snapshot = null; }

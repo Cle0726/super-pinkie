@@ -51,7 +51,7 @@ test('web GPT collaboration is opt-in and scoped per session', () => {
   assert.match(ui, /原来保存的 ChatGPT 会话已失效/);
   assert.match(ui, /A slow saved chat is not a lost chat/);
   assert.match(ui, /原 ChatGPT 会话暂时没有加载完成，已保留会话绑定和原消息/);
-  assert.match(ui, /bridge\.postMessage\(\{action: "open", url: home\}\)/);
+  assert.match(ui, /bridge\.postMessage\(\{action: "open", collaboration: true, url: home\}\)/);
   assert.match(ui, /未绑定项目 · 仅网页对话/);
   assert.match(ui, /No local project files were supplied or read/);
   assert.match(ui, /Never inspect Pinkie\/C\.le\. memory/);

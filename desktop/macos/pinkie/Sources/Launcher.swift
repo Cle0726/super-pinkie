@@ -55,13 +55,9 @@ struct LauncherMain {
         )
         workspaceItem.keyEquivalentModifierMask = [.command, .shift]
         workspaceItem.target = delegate
-        let browserItem = appMenu.addItem(
-            withTitle: "打开浏览器工作区",
-            action: #selector(AppDelegate.openBrowserWorkspaceFromMenu(_:)),
-            keyEquivalent: "b"
-        )
-        browserItem.keyEquivalentModifierMask = [.command, .shift]
-        browserItem.target = delegate
+        let tasks = appMenu.addItem(withTitle: "打开浏览器", action: #selector(AppDelegate.viewBrowserTasks(_:)), keyEquivalent: "b")
+        tasks.keyEquivalentModifierMask = [.command, .option]
+        tasks.target = delegate
         let fullScreenItem = appMenu.addItem(
             withTitle: "切换全屏",
             action: #selector(AppDelegate.toggleFullScreen(_:)),
@@ -206,6 +202,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     var browserControlForDialogs: BrowserControlController { browserControl }
     var browserWebViewForDialogs: WKWebView? { browserWebView }
     let browserEndpoint = BrowserControlEndpoint()
+    lazy var browserDesk = BrowserDesk(host: self)
+    @objc func viewBrowserTasks(_ sender: Any?) { browserDesk.show() }
     var gptWebWorker: ChatGPTBackgroundWorker?
     var browserUserEventMonitor: Any?
     var chatGPTControlUntil = Date.distantPast
@@ -296,10 +294,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         openWorkspaceDock(modeID: mode, requestedSessionKey: workspaceSessions[mode])
     }
 
-    @objc func openBrowserWorkspaceFromMenu(_ sender: Any?) {
-        openBrowserWorkspace(url: nil)
-    }
-
     @objc func toggleFullScreen(_ sender: Any?) {
         window?.toggleFullScreen(sender)
     }
@@ -313,6 +307,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         party.stop()
         roundtable.stop()
         desktopControl.stop()
+        browserDesk.stop()
         browserEndpoint.stop()
         materialPreview.clearThumbnailCache()
         if let browserUserEventMonitor { NSEvent.removeMonitor(browserUserEventMonitor) }

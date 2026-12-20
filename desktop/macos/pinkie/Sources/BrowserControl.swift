@@ -282,6 +282,11 @@ final class BrowserControlController {
     private var activityGeneration = 0
     private var snapshotDirectory: URL?
     private var currentNavigation: ObjectIdentifier?
+    // loadHTMLString installs a separate about:blank document. Its successful
+    // commit must not replace the failed network destination for either caller.
+    private var errorPageNavigation: WKNavigation?
+    private(set) var failedPageURL: URL?
+
     private var navigationGeneration = 0
     private var mutatingRequest: UUID?
     private let agentPointer = BrowserAgentPointer(frame: .zero)
@@ -312,6 +317,24 @@ final class BrowserControlController {
     // operate the page at the same time; userUntil stays in the past.
     func userDidInteract(now: Date = Date()) {}
 
+    func stopTask() {
+        for request in Array(requests.values) { finish(request, reason: "网页任务已暂停，请交还后重新观察。") }
+    }
+
+    func showErrorPage(_ html: String, error: NSError, in browser: WKWebView) {
+        let failed = error.userInfo[NSURLErrorFailingURLErrorKey] as? URL
+        failedPageURL = nil
+        if let failed, ["http", "https"].contains(failed.scheme?.lowercased() ?? "") {
+            failedPageURL = try? BrowserControlPolicy.validatedURL(failed.absoluteString, access: access)
+        }
+        errorPageNavigation = browser.loadHTMLString(html, baseURL: nil)
+    }
+
+    func reload(_ browser: WKWebView) -> WKNavigation? {
+        if let failedPageURL { return browser.load(URLRequest(url: failedPageURL)) }
+        return browser.reload()
+    }
+
     func didStart(_ navigation: WKNavigation?) {
         navigationGeneration += 1
         currentNavigation = navigation.map(ObjectIdentifier.init)
@@ -319,6 +342,10 @@ final class BrowserControlController {
     }
 
     func didCommit(_ navigation: WKNavigation?) {
+        if navigation !== errorPageNavigation {
+            errorPageNavigation = nil
+            failedPageURL = nil
+        }
         guard let navigation, let (request, done) = navigations[ObjectIdentifier(navigation)], request.completesOnCommit, live(request) else { return }
         if request.waitsForDOM, let browser = webView() { waitForDOM(browser, request: request, done: done) }
         else { done(pageStatus()) }
@@ -367,7 +394,7 @@ final class BrowserControlController {
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self, weak request] in
             guard let self, let request, !request.finished else { return }
             let waitMilliseconds = min(15_000, max(0, (body["ms"] as? NSNumber)?.doubleValue ?? 0))
-            if action == "wait", body["text"] == nil, body["selector"] == nil, waitMilliseconds <= timeout * 1000 {
+            if action == "wait", body["ms"] != nil, ["text","selector","role","ref","name"].allSatisfy({body[$0] == nil}), waitMilliseconds <= timeout * 1000 {
                 self.finish(request, result: ["waitedMs": waitMilliseconds])
                 return
             }
@@ -444,10 +471,10 @@ final class BrowserControlController {
 
     private func pageStatus() -> [String: Any] {
         let browser = webView()
-        let url = browser?.url
+        let url = failedPageURL ?? browser?.url
         // Preview tokens are bearer secrets, and never belong in tool output.
         let visibleURL = url?.scheme == "clekk-material" ? url?.lastPathComponent ?? "" : url?.absoluteString ?? ""
-        return ["open": isOpen(), "url": visibleURL, "title": browser?.title ?? "", "loading": browser?.isLoading ?? false,
+        return ["open": isOpen(), "loadFailed": failedPageURL != nil, "url": visibleURL, "title": browser?.title ?? "", "loading": browser?.isLoading ?? false,
                 "canGoBack": browser?.canGoBack ?? false, "canGoForward": browser?.canGoForward ?? false,
                 "capabilities":["nativePointer":browser?.responds(to:NSSelectorFromString("_simulateMouseMove:")) == true,"setSlider":"native-range"]]
     }
@@ -507,7 +534,7 @@ final class BrowserControlController {
             let target: WKNavigation?
             if action == "back" { target = browser.canGoBack ? browser.goBack() : nil }
             else if action == "forward" { target = browser.canGoForward ? browser.goForward() : nil }
-            else { target = browser.reload() }
+            else { target = reload(browser) }
             navigation(target, browser: browser, request: request)
             return
         }
@@ -528,7 +555,7 @@ final class BrowserControlController {
         if ["move", "hover", "drag", "set_slider"].contains(action) || (action == "click" && ((body["input"] as? String) == "native" || body["x"] != nil || body["button"] != nil || body["clickCount"] != nil)) {
             performPointer(action, body: body, browser: browser, request: request); return
         }
-        if action == "press", let window = browser.window {
+        if action == "press", body["deskGuard"] as? Bool != true, let window = browser.window {
             let key = body["key"] as? String ?? ""
             let keys: [String: (UInt16, String)] = ["Enter": (36, "\r"), "Escape": (53, "\u{1b}"), "Tab": (48, "\t"),
                 "ArrowLeft": (123, "\u{f702}"), "ArrowRight": (124, "\u{f703}"), "ArrowUp": (126, "\u{f700}"), "ArrowDown": (125, "\u{f701}")]
@@ -569,7 +596,7 @@ final class BrowserControlController {
         }
         if action == "wait" {
             let milliseconds = min(15_000, max(0, (body["ms"] as? NSNumber)?.doubleValue ?? 0))
-            if body["text"] == nil && body["selector"] == nil && body["ref"] == nil && body["name"] == nil {
+            if body["text"] == nil && body["selector"] == nil && body["ref"] == nil && body["name"] == nil && body["role"] == nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + milliseconds / 1000) { [weak self, weak request] in
                     guard let self, let request, self.live(request) else { return }
                     self.finish(request, result: ["waitedMs": milliseconds])
@@ -1064,7 +1091,23 @@ final class BrowserControlController {
         if(value==='Enter'&&allowed){const form=el.closest('form');form?.requestSubmit?.();}
         return true;
       }
+      // A manual handoff never replays a pending click. Resolve the actual node,
+      // including coordinate targets, rather than trusting a model-provided label.
+      function sensitive(p) {
+        const op=p.operation || p.action;
+        if (!['click','press','type','drag'].includes(op)) return false;
+        const current=op==='press' && !p.ref && !p.selector && !p.name;
+        const el=current ? document.activeElement : resolve(p).el;
+        if(!el) return false;
+        if (op==='type' && (el.type==='password'||/one-time-code|cc-number|cc-csc/.test(el.autocomplete))) return true;
+        if ((op==='type'&&p.submit)||(op==='press'&&p.key==='Enter'&&el.closest('form'))) return true;
+        if (op==='type'||(op==='press'&&p.key!=='Enter')) return false;
+        const button=el.closest('a,button,input,[role="button"],[role="menuitem"],[onclick]') || el;
+        return (button.type==='submit' && !!button.form) ||
+          /付款|支付|下单|购买|转账|汇款|充值|提交|确认订单|删除|清空|注销|永久移除|发帖|发送邮件|\b(pay|purchase|checkout|delete|submit|place order|transfer|send money|buy now)\b/i.test(name(button));
+      }
       function action(p) {
+        if (p.deskGuard && sensitive(p)) return {reason:'这一步需要本人确认，请在「网页」点接管并手动完成，交还后重新观察。',code:'handoff'};
         if(p.action==='pointer-plan')return pointerPlan(p);
         if(p.action==='pointer-state'){const target=resolve(p);if(target.reason)return target;return {hovered:target.el.matches(':hover')};}
         if(p.action==='slider-value'){const target=resolve(p);if(target.reason)return target;if(p.focus)target.el.focus?.({preventScroll:true});return {slider:sliderMetrics(target.el)};}

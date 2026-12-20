@@ -43,6 +43,41 @@ migrate_legacy_managed_gateway() {
 
 migrate_legacy_managed_gateway
 
+# A second KeepAlive job used the same bundled Node as Launcher. Killing its
+# listener just makes launchd respawn it without the private browser endpoint.
+# Retire only the exact managed job for this bundle and the default gateway.
+migrate_pinkie_keepalive_gateway() {
+  local label="com.pinkie.openclaw-gateway"
+  local plist="$HOME/Library/LaunchAgents/$label.plist" backup_root service
+  [[ "${PINKIE_MANAGED_GATEWAY:-0}" == "1" && -f "$plist" && ! -L "$plist" ]] || return 0
+  case "${PINKIE_GATEWAY_URL:-}" in
+    http://127.0.0.1:18789|http://127.0.0.1:18789/) ;;
+    *) return 0 ;;
+  esac
+  "$PYTHON_BIN" - "$plist" "$label" "$REPO_ROOT" <<'PYTHON' || return 0
+import plistlib, sys
+file, label, root = sys.argv[1:]
+with open(file, "rb") as stream:
+    job = plistlib.load(stream)
+node = root + "/runtime/bin/node"
+args = [node, root + "/runtime/openclaw/openclaw.mjs", "gateway", "run",
+        "--port", "18789", "--allow-unconfigured"]
+sys.exit(0 if job.get("Label") == label and job.get("KeepAlive") is True
+         and job.get("Program", node) == node and job.get("ProgramArguments") == args
+         and job.get("EnvironmentVariables", {}).get("PINKIE_MANAGED_GATEWAY") == "1" else 1)
+PYTHON
+  service="gui/$(id -u)/$label"
+  if ! launchctl bootout "$service" >/dev/null 2>&1; then
+    # Still loaded? Leave the plist in place so a later launch can retry.
+    if launchctl print "$service" >/dev/null 2>&1; then return 0; fi
+  fi
+  mkdir -p "$STATE_ROOT/backups"
+  backup_root="$(mktemp -d "$STATE_ROOT/backups/legacy-launchagents-XXXXXXXX")"
+  mv "$plist" "$backup_root/$label.plist"
+}
+
+migrate_pinkie_keepalive_gateway
+
 # The pre-release skin used a watcher that restores its own stale three-mode
 # files whenever index.html changes. Disable and preserve it before applying
 # the bundled release so it cannot roll a fresh install backward.

@@ -1,21 +1,11 @@
-/* laolao-rich:v1 —— 碧琪回复里的富内容
- *
- * 碧琪在回复里写带语言标记的代码块，这里把它们原地变成能用的东西：
- *   ```ui         选项按钮、表单、清单、方案卡片（C.le. 风格的轻量渲染器，写法沿用 A2UI 的思路）
- *   ```chart      图表（Chart.js）
- *   ```mermaid    流程图、思维导图、时间线、甘特图（Mermaid）
- *   $…$  $$…$$    数学公式（KaTeX；apply-chat-math.mjs 先让 markdown 原样保住公式）
- *   ```followups  回复下面的「接着问」按钮（只在最新一条回复上出现）
- *   ```app        能直接玩的小应用（隔离框架，配色由网关注入）
- *   表格           点表头排序
- * 三个库只在第一次用到时才加载。原代码块藏起来但保留，点右上角「源码」能看。
- * 只处理碧琪的消息，流式输出中的气泡先不动，写完再变。 */
+/* 碧琪富回复：ui 表单、openui 交互卡、chart 图表、mermaid、公式、followups 和 app。
+ * 只在回复完成后按需载入；源码保留，解析失败可恢复。 */
 (() => {
   'use strict';
   if (window.__laolaoRich) return;
   window.__laolaoRich = true;
   const asset = (p) => (window.__pinkieAsset ? window.__pinkieAsset(p) : p);
-  const LANGS = new Set(['ui', 'chart', 'mermaid', 'followups', 'app']);
+  const LANGS = new Set(['ui', 'openui', 'chart', 'mermaid', 'followups', 'app']);
   const VENDOR = {
     chart: asset('./laolao-vendor-chart.js'),
     mermaid: asset('./laolao-vendor-mermaid.js'),
@@ -416,6 +406,16 @@
     wrapper.after(box);
     try {
       if (lang === 'ui') renderUI(box, JSON.parse(src), key);
+      else if (lang === 'openui') {
+        const session = sessionFor(code);
+        css(asset('./laolao-openui.css'));
+        const [ui, core] = await Promise.all(['./laolao-openui.js', './vendor/openui/lang-core.js']
+          .map(path => import(new URL(asset(path), document.baseURI).href)));
+        // A history refresh can replace the message while the lazy modules load.
+        if (!box.isConnected || done.get(code)?.box !== box) return;
+        ui.render(box, src, {parse: core.parse, el, sortable,
+          pane: () => session && sessionFor(code) === session ? paneFor(code) : null});
+      }
       else if (lang === 'chart') await renderChart(box, src);
       else if (lang === 'mermaid') await renderMermaid(box, src);
       else if (lang === 'app') await renderApp(box, src, wrapper);

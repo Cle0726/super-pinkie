@@ -360,12 +360,13 @@ extension AppDelegate {
     }
 
     @objc func browserReload(_ sender: Any?) {
-        if browserWebView?.url != nil { browserWebView?.reload() }
-        else if let lastBrowserURL { loadBrowserURL(lastBrowserURL) }
+        if let browserWebView, browserControl.failedPageURL != nil || browserWebView.url != nil {
+            _ = browserControl.reload(browserWebView)
+        } else if let lastBrowserURL { loadBrowserURL(lastBrowserURL) }
     }
 
     @objc func browserOpenExternally(_ sender: Any?) {
-        guard let url = browserWebView?.url ?? lastBrowserURL,
+        guard let url = browserControl.failedPageURL ?? browserWebView?.url ?? lastBrowserURL,
               ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
         NSWorkspace.shared.open(url)
     }

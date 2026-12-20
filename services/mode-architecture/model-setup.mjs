@@ -10,7 +10,7 @@
 //   pinkie.modelSetup.remove             删除（只删这个页面加的服务商；作者自己的 mm/litellm/clekk… 不让在这里删）
 //
 // 写配置走插件自己的受控写入（runtime.config.mutateConfigFile），不是聊天工具，所以不受设定防护 A3 拦；
-// 聊天里的碧琪也调不到这些方法（它们只在设置界面里通过网关 RPC 调用），只通过 pinkie_model_capability 窄工具调 setCapability。
+// 聊天里的碧琪也调不到这些方法（它们只在设置界面里通过网关 RPC 调用），只通过 pinkie_model_capability 窄工具调 setCapability 和已配置服务商的目录同步。
 // 密钥：只存在 openclaw.json 的 models.providers.<id>.apiKey（现有的凭据位置）；返回给界面的只有末四位；
 // 不写日志、不进模型上下文；出错信息里出现密钥会被抹掉。
 import fs from 'node:fs';
@@ -540,12 +540,14 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
 export function createModelCapabilityTool(setup, ctx = {}) {
   return {
     name: 'pinkie_model_capability',
-    label: '设置模型能力参数',
-    description: '只修改已有模型的能力和上限参数：能不能看图片（vision）、是否支持思考（reasoning）、上下文长度上限（contextWindow）、最大回复长度（maxTokens）。至少传其中一项，不碰其他配置。内部走和「设置 → 模型服务」同一条安全保存通道。打开看图后必须提醒用户：已打开，如果上游其实不支持，发图时会报错，可以再关掉。',
+    label: '同步、添加模型和设置模型能力',
+    description: '用户要求拉取、刷新上游模型时用 action=sync，可指定 providerId，否则同步全部已配置服务商。添加指定模型用 action=add，必须提供 providerId 和 model（上游原始 ID），不改变默认项。不要要求用户手改文件。省略 action 时只修改已有模型的能力和上限参数：能不能看图片（vision）、是否支持思考（reasoning）、上下文长度上限（contextWindow）、最大回复长度（maxTokens）。至少传其中一项，不碰其他配置。内部走和「设置 → 模型服务」同一条安全保存通道。打开看图后必须提醒用户：已打开，如果上游其实不支持，发图时会报错，可以再关掉。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
+        action: {type:'string',enum:['sync','add','capability']},
+        providerId: {type:'string',minLength:1,description:'仅限已配置的服务商 ID，不传网址或密钥。'},
         model: {
           type: 'string',
           minLength: 1,
@@ -572,10 +574,24 @@ export function createModelCapabilityTool(setup, ctx = {}) {
           description: '可选：单次最大回复长度（token 数，例如 8192、16384；传 0 表示清除自定义上限、恢复默认）。',
         },
       },
-      required: ['model'],
     },
     async execute(_toolCallId, params = {}) {
       try {
+        const action = params.action ?? 'capability';
+        if (action==='sync' || action==='add') {
+          const add = action==='add';
+          if (Object.keys(params).some(k=>!['action','providerId',...(add?['model']:[])].includes(k)))
+            throw Error('目录操作不接受其他配置，请分开调整模型能力。');
+          if (add && (!params.model || !params.providerId)) throw Error('请提供 providerId 和上游原始模型 ID。');
+          if (!setup.catalog) throw Error('当前网关没有加载模型同步服务。');
+          const result = await setup.catalog({providerId:params.providerId,explicitId:add?params.model:undefined});
+          const message = add ? (result.alreadyPresent?'模型已在目录中。':'已添加模型。') :
+            '已同步 '+result.providers.length+' 个上游，新增 '+result.added+' 个模型。'+
+              (result.failedProviders.length?'有上游未连接成功，不能报告全部成功。':'');
+          const payload = {...result,message};
+          return {content:[{type:'text',text:JSON.stringify(payload)}],details:payload,isError:!result.ok};
+        }
+        if (action!=='capability'||!params.model||params.providerId!==undefined) throw Error('调整能力请填写已有模型 model。');
         let modelArg = String(params.model || '').trim();
         if (/^(?:current|this|当前|当前模型)$/i.test(modelArg)) {
           if (ctx?.modelProvider && ctx?.modelId) modelArg = `${ctx.modelProvider}/${ctx.modelId}`;
@@ -633,10 +649,11 @@ export function supplementModelCapabilityTool(config) {
 }
 export const supplementMinimalModelCapability = supplementModelCapabilityTool;
 
-export function registerModelSetup(api) {
+export function registerModelSetup(api, modelSync) {
   let stateDir = '';
   try { stateDir = api.runtime.state.resolveStateDir(); } catch {}
   const setup = createModelSetup({config: api.runtime.config, stateDir});
+  if (modelSync) setup.catalog = modelSync.catalog;
   for (const [name, scope] of [['presets', 'operator.read'], ['list', 'operator.read'], ['test', 'operator.admin'], ['save', 'operator.admin'],
     ['setCapability', 'operator.admin'], ['setDefault', 'operator.admin'], ['disable', 'operator.admin'], ['enable', 'operator.admin'], ['remove', 'operator.admin']]) {
     api.registerGatewayMethod(`pinkie.modelSetup.${name}`, async ({params, respond}) => {

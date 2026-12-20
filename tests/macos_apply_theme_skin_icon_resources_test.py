@@ -38,9 +38,9 @@ NATIVE_FILES = [
     "AppWindow.swift",
     "MaterialPreview.swift",
     "BrowserControl.swift",
-    "ChatGPTBackgroundWorker.swift",
+    "ChatGPTBackgroundWorker.swift", "BrowserDesk.swift", "BrowserPanel.swift",
     "PinkieNative.swift",
-    "BrowserControl.js",
+    "BrowserControl.js", "BrowserChromium.mjs",
 ]
 
 REQUIRED_REPO_FILES = [

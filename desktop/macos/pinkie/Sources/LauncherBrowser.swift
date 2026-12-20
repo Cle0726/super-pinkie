@@ -101,13 +101,14 @@ extension AppDelegate {
                     }
                     return
                 }
+                if self.browserDesk.route(request, completion: done) { return }
                 self.browserControl.handle(request, completion: done)
             }
         } catch { NSLog("[碧琪浏览器] %@", error.localizedDescription) }
     }
 
     func showBrowserFile(_ path: String, sourceWebView: WKWebView?) {
-        browserControl.handle(["action": "show_file", "path": path], userInitiated: true) { [weak sourceWebView] result in
+        browserDesk.openFile(path) { [weak sourceWebView] result in
             let detail: [String: Any] = ["path": path, "ok": result["ok"] as? Bool ?? false, "reason": result["reason"] as? String ?? ""]
             guard let data = try? JSONSerialization.data(withJSONObject: detail), let json = String(data: data, encoding: .utf8) else { return }
             sourceWebView?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('laolao:browser-show-file', {detail:\(json)}));")
@@ -285,6 +286,7 @@ extension AppDelegate {
             .replacingOccurrences(of: ">", with: "&gt;")
         let html = #"""
         <!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark">
+        <title>页面没有加载成功</title>
         <style>
           *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:linear-gradient(145deg,#fffafd,#f9edf5);font:14px -apple-system;color:#70425b}
           main{width:min(420px,calc(100vw - 42px));padding:28px;border:1px solid #d8679b38;border-radius:20px;background:#fff9;box-shadow:0 16px 45px #9f4c741c;text-align:center}
@@ -293,8 +295,9 @@ extension AppDelegate {
           @media(prefers-color-scheme:dark){body{background:linear-gradient(145deg,#1a131e,#251b2b);color:#efe5ea}main{background:#2a2030;border-color:#ffffff18;box-shadow:0 16px 45px #0006}.mark{background:#ff7fb322;color:#ff9cc6}p,.detail{color:#b3a1ab}}
         </style><main><div class="mark">!</div><h1>页面没有加载成功</h1><p>点上方的重新加载再试；如果登录页仍被网络验证拦住，可点右上角“在默认浏览器打开”。</p><p class="detail">\#(detail)</p></main>
         """#
-        browserWebView?.loadHTMLString(html, baseURL: nil)
-        if let url = lastBrowserURL { browserAddressField?.show(url) }
+        guard let browserWebView else { return }
+        browserControl.showErrorPage(html, error: nsError, in: browserWebView)
+        updateBrowserControls()
         setBrowserStatus("加载失败", loading: false)
     }
 
@@ -627,7 +630,7 @@ extension AppDelegate {
                 DispatchQueue.main.async {
                     guard let self,
                           let loginURL = URL(string: "https://chatgpt.com/") else { return }
-                    self.openBrowserWorkspace(url: loginURL)
+                    self.openCollaborationPage(loginURL)
                 }
             }
         }
@@ -668,7 +671,7 @@ extension AppDelegate {
     }
 
     private func chatGPTSnapshot(requestId: String, sourceWebView: WKWebView?) {
-        guard let browser = browserWebView, isChatGPTURL(browser.url) else {
+        guard let browser = browserDesk.collaborationView, isChatGPTURL(browser.url) else {
             sendBrowserControlResult(
                 requestId: requestId,
                 ok: false,
@@ -751,7 +754,7 @@ extension AppDelegate {
     }
 
     private func selectChatGPTChatMode(requestId: String, sourceWebView: WKWebView?) {
-        guard let browser = browserWebView, isChatGPTURL(browser.url) else {
+        guard let browser = browserDesk.collaborationView, isChatGPTURL(browser.url) else {
             sendBrowserControlResult(requestId: requestId, ok: false, error: "请先打开 ChatGPT", to: sourceWebView)
             return
         }
@@ -780,7 +783,7 @@ extension AppDelegate {
     }
 
     private func findChatGPTPlugin(_ name: String, requestId: String, sourceWebView: WKWebView?) {
-        guard let browser = browserWebView, isChatGPTURL(browser.url),
+        guard let browser = browserDesk.collaborationView, isChatGPTURL(browser.url),
               browser.url?.path == "/plugins", !name.isEmpty,
               let data = try? JSONSerialization.data(withJSONObject: ["name": name]),
               let json = String(data: data, encoding: .utf8) else {
@@ -810,7 +813,7 @@ extension AppDelegate {
     }
 
     private func activateChatGPTPlugin(_ name: String, requestId: String, sourceWebView: WKWebView?) {
-        guard let browser = browserWebView, isChatGPTURL(browser.url),
+        guard let browser = browserDesk.collaborationView, isChatGPTURL(browser.url),
               browser.url?.path.hasPrefix("/plugins/plugin_") == true, !name.isEmpty,
               let data = try? JSONSerialization.data(withJSONObject: ["name": name]),
               let json = String(data: data, encoding: .utf8) else {
@@ -848,7 +851,7 @@ extension AppDelegate {
         baselineUserId: String,
         attempt: Int = 0
     ) {
-        guard let browser = browserWebView, isChatGPTURL(browser.url) else {
+        guard let browser = browserDesk.collaborationView, isChatGPTURL(browser.url) else {
             sendBrowserControlResult(requestId: requestId, ok: false, error: "ChatGPT 页面已经离开", to: sourceWebView)
             return
         }
@@ -914,7 +917,7 @@ extension AppDelegate {
         baselineUserId: String,
         attempt: Int = 0
     ) {
-        guard let browser = browserWebView, isChatGPTURL(browser.url) else {
+        guard let browser = browserDesk.collaborationView, isChatGPTURL(browser.url) else {
             sendBrowserControlResult(requestId: requestId, ok: false, error: "ChatGPT 页面已经离开", to: sourceWebView)
             return
         }
@@ -1010,7 +1013,7 @@ extension AppDelegate {
             sendBrowserControlResult(requestId: requestId, ok: false, error: "发往 ChatGPT 的控制消息为空或过长", to: sourceWebView)
             return
         }
-        guard let browser = browserWebView, isChatGPTURL(browser.url) else {
+        guard let browser = browserDesk.collaborationView, isChatGPTURL(browser.url) else {
             sendBrowserControlResult(requestId: requestId, ok: false, error: "右侧不是 ChatGPT 页面", to: sourceWebView)
             return
         }
@@ -1134,7 +1137,7 @@ extension AppDelegate {
     func updateBrowserControls() {
         browserBackButton?.isEnabled = browserWebView?.canGoBack == true
         browserForwardButton?.isEnabled = browserWebView?.canGoForward == true
-        if let url = browserWebView?.url,
+        if let url = browserControl.failedPageURL ?? browserWebView?.url,
            ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") {
             lastBrowserURL = url
             browserAddressField?.show(url)
@@ -1150,7 +1153,14 @@ extension AppDelegate {
     }
 
     func openBrowserWorkspace(url: URL?) {
-        ensureBrowserWorkspace(url: url, focus: true)
+        if let url { browserDesk.openLink(url) }
+        else { browserDesk.show() }
+    }
+
+    // The connector controller owns a dedicated WebView, not a general browser entry.
+    func openCollaborationPage(_ url:URL) {
+        guard isChatGPTURL(url) else { return }
+        browserDesk.openLink(url, connector:true)
     }
 
     private func ensureBrowserWorkspace(url: URL?, focus: Bool, showStartPage: Bool = true) {

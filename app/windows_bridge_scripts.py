@@ -8,6 +8,19 @@ BRIDGE_SCRIPT = r"""
   const call = (name, payload) => payload === undefined
     ? window.pywebview?.api?.[name]?.()
     : window.pywebview?.api?.[name]?.(payload);
+  // The sidebar globe and this accelerator share one native entry, even before the first task.
+  const pinkie = window.Pinkie ||= {};
+  if (!pinkie.browserDesk) {
+    const show = () => call('browser_workspace', {action:'open'});
+    pinkie.browserDesk = {show};
+    document.addEventListener('keydown', event => {
+      if (!event.defaultPrevented && !event.isComposing && !event.repeat && event.ctrlKey && event.altKey &&
+          !event.shiftKey && event.code === 'KeyB') {
+        event.preventDefault();
+        show();
+      }
+    });
+  }
   const handlers = {
     laolaoParty: { postMessage: () => call('open_party') },
     laolaoRoundtable: { postMessage: () => call('open_roundtable') },

@@ -159,3 +159,22 @@ test('edge-docked reveal exposes exactly half and collapsed exposes none', {skip
   `});
   assert.equal(result.status, 0, result.stderr);
 });
+
+test('the sidebar globe, link clicks and accelerator share the floating desk on both desktops', () => {
+  const mac = readLauncher();
+  const win = read('app/windows_bridge_scripts.py');
+  const manager = read('app/inapp_browser.py');
+  const viewer = read('ui/injections/laolao-link-viewer.js');
+  assert.match(viewer, /bridge\.postMessage\(\{ action: "open" \}\)/);
+  assert.match(viewer, /api\.browser_workspace\(\{ action: "open", url: message\.url \|\| "" \}\)/);
+  assert.match(mac, /openBrowserWorkspace\(url: requestedURL\)/);
+  assert.match(mac, /func openBrowserWorkspace\(url: URL\?\) \{\s*if let url \{ browserDesk.openLink\(url\) \}\s*else \{ browserDesk.show\(\) \}/);
+  assert.match(mac, /func viewBrowserTasks\(_ sender: Any\?\) \{ browserDesk.show\(\) \}/);
+  assert.doesNotMatch(mac, /打开浏览器工作区|openBrowserWorkspaceFromMenu/);
+  assert.doesNotMatch(read('desktop/macos/pinkie/Sources/BrowserDesk.swift'), /DeskBadge/);
+  assert.match(win, /const show = \(\) => call\('browser_workspace', \{action:'open'\}\)/);
+  assert.match(win, /event\.code === 'KeyB'[\s\S]{0,90}show\(\)/);
+  assert.doesNotMatch(win, /deskCount|badge\.onclick/);
+  assert.match(manager, /target=current\.open_url/);
+  assert.match(manager, /def open_url\([\s\S]{0,250}self\.request\(\{"action": "deskShow", "url": url\}\)/);
+});
