@@ -96,7 +96,17 @@ class DeskPanel:
         form = self.form = w.Form()
         form.FormBorderStyle = getattr(w.FormBorderStyle, "None")
         form.Text = "碧琪的网页"
-        form.TopMost = True
+        self.pinned = True
+        self.sizing = None
+        self.sizes = {"preview": 458, "wide": 830, "manual": 830}
+        self.size_file = desk.host.state_dir / "desk-size.json"
+        try:
+            saved = json.loads(self.size_file.read_text(encoding="utf-8"))
+            for key in self.sizes:
+                if isinstance(saved, dict) and isinstance(saved.get(key), int) and 374 <= saved[key] <= 1600:
+                    self.sizes[key] = saved[key]
+        except (OSError, ValueError):
+            pass
         form.BackColor = Color.FromArgb(253, 240, 246)
         form.StartPosition = w.FormStartPosition.Manual
         form.FormClosing += self.hide
@@ -122,6 +132,18 @@ class DeskPanel:
         self.timer.Tick += self.tick
         form.KeyPreview = True
         form.KeyDown += self.special
+        # Native resize handles, independent of the site's DOM and pointer events.
+        self.grips = []
+        for left in (True, False):
+            grip = w.Panel()
+            grip.BackColor = form.BackColor
+            grip.Cursor = w.Cursors.SizeNESW if left else w.Cursors.SizeNWSE
+            grip.MouseDown += self.begin_size
+            grip.MouseMove += self.resize
+            grip.MouseUp += self.end_size
+            form.Controls.Add(grip)
+            grip.BringToFront()
+            self.grips.append(grip)
         self.content.MouseDown += self.drag
         self.image.MouseDown += self.drag
         _ = form.Handle
@@ -153,6 +175,7 @@ class DeskPanel:
     def show(self):
         self.hot_until = time.monotonic()+2
         self.refresh()
+        self.form.TopMost = self.pinned
         self.form.Show()
         self.content.Focus()
         self.form.Activate()
@@ -165,21 +188,63 @@ class DeskPanel:
         if self.current() and self.current().desk.manual:
             self.desk.pause(self.current(), True)
 
+    def size_key(self, manual):
+        return "manual" if manual else "wide" if self.wide else "preview"
+
+    def begin_size(self, grip, event):
+        tab = self.current()
+        if self.folded or not tab or event.Button != self.w.MouseButtons.Left:
+            return
+        self.moved = True
+        grip.Capture = True
+        self.sizing = (grip == self.grips[0], grip.PointToScreen(event.Location),
+                       self.form.Bounds, self.size_key(tab.desk.manual))
+
+    def resize(self, grip, event):
+        if not self.sizing or not grip.Capture:
+            return
+        left, start, bounds, key = self.sizing
+        point = grip.PointToScreen(event.Location)
+        dx = (point.X-start.X)*(-1 if left else 1)
+        dy = (point.Y-start.Y)*1100/740
+        delta = dx if abs(dx) >= abs(dy) else dy
+        self.sizes[key] = max(374, min(1600, round((bounds.Width+delta)/self.scale)))
+        self.refresh()
+
+    def end_size(self, grip, _):
+        if not self.sizing:
+            return
+        self.sizing = None
+        grip.Capture = False
+        try:
+            self.size_file.write_text(json.dumps(self.sizes), encoding="utf-8")
+        except OSError:
+            pass
+
     def layout(self, manual):
         area = self.w.Screen.FromControl(self.form).WorkingArea
         # pythonnet's WinForms DeviceDpi can stay at 96 even on a 150% screen.
         hwnd = ctypes.c_void_p(self.form.Handle.ToInt64())
         self.scale = scale = max(1, ctypes.windll.user32.GetDpiForWindow(hwnd)/96)
         px = lambda value: round(value*scale)
-        width = min(px(320 if self.folded else 830 if manual or self.wide else 458),
-                    area.Width-24, round((area.Height-100)*1.48))
         y = px(46 if manual else 4)
-        h = round((width-px(8))*740/1100)
         extra = self.text.PreferredHeight if self.manual_chrome() else 0
+        width = min(px(320 if self.folded else self.sizes[self.size_key(manual)]), area.Width-24,
+                    int((area.Height-y-extra-px(12))*1100/740))
+        if self.sizing:
+            left, _, bounds, key = self.sizing
+            limit = bounds.Right-area.Left if left else area.Right-bounds.Left
+            available = area.Bottom-bounds.Top-y-extra-px(4)
+            width = min(width, max(px(374),min(limit, int(available*1100/740)+px(8))))
+            self.sizes[key] = round(width/scale)
+        h = round((width-px(8))*740/1100)
         height = px(46) if self.folded else y+h+px(4)+extra
         if (self.form.Width, self.form.Height) != (width, height):
             right = self.form.Right if self.moved else area.Right-px(22)
             top = self.form.Top if self.moved else area.Top+px(48)
+            if self.sizing:
+                right = bounds.Right if left else bounds.Left+width
+                top = bounds.Top
             self.form.SetBounds(max(area.Left, min(area.Right, right)-width),
                                 max(area.Top, min(area.Bottom-height, top)), width, height)
             rounded(self.form, px(22))
@@ -191,6 +256,15 @@ class DeskPanel:
             self.content.SetBounds(px(4), y, width-px(8), h)
             rounded(self.content, px(18))
         self.text.SetBounds(px(20), y+h, width-px(40), extra)
+        for i, grip in enumerate(self.grips):
+            grip.Visible = not self.folded
+            side = px(19)
+            grip.SetBounds(0 if i==0 else width-side, height-side, side, side)
+            # Only occupy the outside of the rounded page corner.
+            from System.Drawing import Rectangle, Region
+            region = Region(Rectangle(0, 0, side, side))
+            region.Exclude(Rectangle(px(7) if i==0 else 0, 0, side-px(7), side-px(7)))
+            grip.Region = region
         self.bar.BringToFront()
 
     def refresh(self):
@@ -292,7 +366,10 @@ class DeskPanel:
         else:
             def history():
                 self.w.MessageBox.Show(self.form, "\n".join(tab.desk.history) or "暂无记录", "最近 60 步 · 仅查看")
-            item("取消置顶" if self.form.TopMost else "始终置顶", lambda: setattr(self.form, "TopMost", not self.form.TopMost))
+            def pin():
+                self.pinned = not self.pinned
+                self.form.TopMost = self.pinned
+            item("取消置顶" if self.pinned else "始终置顶", pin)
             if not tab.desk.manual:
                 item("还原" if self.wide else "放大", self.zoom)
             item("查看操作记录", history)

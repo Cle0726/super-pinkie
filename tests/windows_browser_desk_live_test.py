@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -36,6 +37,7 @@ class Live(unittest.TestCase):
             manager = BrowserManager(Path(tmp), log=print)
             server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
             threading.Thread(target=server.serve_forever, daemon=True).start()
+            start = time.monotonic()
             stop = threading.Event()
             activated = []
             def monitor():
@@ -45,9 +47,10 @@ class Live(unittest.TestCase):
                 user.GetForegroundWindow.restype = ctypes.c_void_p
                 while not stop.wait(.005):
                     pid = ctypes.c_ulong()
-                    user.GetWindowThreadProcessId(ctypes.c_void_p(user.GetForegroundWindow()), ctypes.byref(pid))
+                    handle = ctypes.c_void_p(user.GetForegroundWindow())
+                    user.GetWindowThreadProcessId(handle, ctypes.byref(pid))
                     if manager.host_process and pid.value == manager.host_process.pid:
-                        activated.append(pid.value)
+                        activated.append((pid.value, round(time.monotonic() - start, 3)))
                         return
             try:
                 manager.start()

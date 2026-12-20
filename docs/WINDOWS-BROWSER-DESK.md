@@ -8,6 +8,13 @@
 - 网关的 fast 支持 search(query, expect)、extract/compare(columns)、chart(goal)；对比最多四页，返回请求数、耗时、各页原文、缺失字段。搜索只在一个页面操作，同名冲突、敏感页面或旧结果标志不会盲点。
 - 模型服务：pinkie_model_capability 的 sync 和 add 只访问已配置上游；点名添加需匹配上游清单。密钥、默认项与通用配置防护不变。目录新增不保证模型可调用；未知品牌按既有选择器规则可能不展示，设置页可查。
 
+## 复查（2026-12-19 23:14，Windows）
+
+- Mac 原生后台输入、WebKit 恢复、Chromium、WebKit UI 首轮通过；Windows 首轮后台激活检测失败，Linux 门禁发现旧提示变更和遗漏退出钩子。
+- 修正：延后置顶到用户点开、隐藏窗重排加 NOACTIVATE。实机双引擎连续五次通过。保留旧模式提示和基线，新增指导只在支持新功能的桌面启用。修复 CI 命令和 Windows 快捷方式测试夹具 8.3 别名，未降低比较要求。
+- 用户确认悬浮、大小接近 Mac 且可自调。支持拖两个下角，分开保存预览/放大/接管宽度。150% 显示实测宽度 687 → 777，接管调整至 1125，交还与折叠还原后保持。后续仍须复查同一提交的全量 CI 和双端升级。
+- 本机验证：在临时环境设置 PINKIE_TEST_WIN_DESK=1、PINKIE_NODE_BIN、PINKIE_OPENCLAW_ENTRY 后运行 python tests/windows_browser_desk_live_test.py。需 pywebview、Pillow、匹配的 Playwright headless shell，详见 CI 脚本。
+
 ## Windows 样式预览
 
 运行 python tools/windows-package/preview_browser_desk.py，在独立小窗中试用两个本地示例标签。顶部悬停显示控制栏，点标题切换页面，点接管后可点「收藏时间表」，再点交还。预览脚本关闭即结束；完整 App 内关闭只隐藏小窗。
