@@ -647,6 +647,7 @@ enum Gateway {
         gatewayEnvironment.removeValue(forKey: "PINKIE_APP_BROWSER_ENDPOINT")
         if let endpoint = BrowserControlEndpoint.environmentValue() {
             gatewayEnvironment["PINKIE_APP_BROWSER_ENDPOINT"] = endpoint
+            gatewayEnvironment["PINKIE_BROWSER_DESK"] = "1"
         }
         gatewayEnvironment["OPENCLAW_SERVICE_KIND"] = "gateway"
         if let entry = BundledRuntime.openClawEntryURL {
