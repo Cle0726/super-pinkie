@@ -28,6 +28,36 @@ class Page(http.server.BaseHTTPRequestHandler):
 
 @unittest.skipUnless(os.name == "nt" and os.getenv("PINKIE_TEST_WIN_DESK"), "requires WebView2 desktop")
 class Live(unittest.TestCase):
+    def test_single_floating_entry(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+        from inapp_browser import BrowserManager
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, patch.dict(os.environ, {
+            "USERPROFILE": tmp, "HOME": tmp, "OPENCLAW_STATE_DIR": tmp, "PINKIE_STATE_ROOT": tmp,
+        }):
+            manager = BrowserManager(Path(tmp), log=print)
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                manager.start()
+                self.assertEqual(manager.open_url()["result"], {"open": True, "count": 0})
+                original = manager.host_process
+                self.assertFalse(manager.request({"action": "status"})["result"]["open"])
+                self.assertFalse(manager.request({"action": "deskHide"})["result"]["open"])
+                url = f"http://127.0.0.1:{server.server_port}/search"
+                self.assertTrue(manager.request({"action": "tab", "op": "new", "deskOwner": "session", "url": url})["ok"])
+                self.assertEqual(manager.open_url()["result"]["count"], 1)
+                self.assertEqual(manager.open_url(url)["result"]["count"], 2)
+                self.assertFalse(manager.request({"action": "deskHide"})["result"]["open"])
+                self.assertEqual(manager.open_url()["result"], {"open": True, "count": 2})
+                self.assertIs(manager.host_process, original)
+                self.assertFalse(manager.request({"action": "status"})["result"]["open"])
+                tabs = manager.request({"action": "tab", "op": "list", "deskOwner": "session"})["result"]["tabs"]
+                self.assertEqual(len(tabs), 1)
+            finally:
+                manager.shutdown()
+                server.shutdown()
+                server.server_close()
+
     def test_background(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
         from inapp_browser import BrowserManager

@@ -127,11 +127,36 @@ class BrowserDesk:
         self.panel = None
 
     def refresh(self):
-        self.host.channel.send({"event": "desk", "count": len(self.tabs)})
         if self.panel:
             self.panel.refresh()
 
-    def new_view(self, tab):
+    def ensure_panel(self):
+        if not self.panel:
+            from inapp_browser_panel import DeskPanel
+            self.panel = DeskPanel(self)
+        return self.panel
+
+    def open_personal(self, url):
+        parsed = urlsplit(url)
+        if parsed.scheme not in ("http", "https") or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("请输入有效的 HTTP 或 HTTPS 网址。")
+        panel = self.ensure_panel()
+        tab = next((t for t in self.tabs.values() if t.desk.owner == "local-user" and t.url == url), None)
+        if not tab:
+            if len(self.tabs) >= 12:
+                raise ValueError("已有 12 个网页，请先关闭不用的标签页。")
+            tab = self.Tab(uuid.uuid4().hex, None)
+            tab.desk = Task("local-user", "webview2")
+            tab.url = url
+            self.tabs[tab.id] = tab
+            self.new_view(tab, url)
+        if not panel.current() or not panel.current().desk.manual:
+            panel.selected = tab.id
+            panel.folded = False
+            panel.clear_image()
+        panel.show()
+
+    def new_view(self, tab, initial_url=None):
         if tab.view is not None:
             tab.view.Dispose()
         tab.ready.clear()
@@ -146,6 +171,8 @@ class BrowserDesk:
                 return
             if args.IsSuccess:
                 self.host._wire_tab(tab)
+                if initial_url:
+                    self.host._navigate(tab, initial_url)
             tab.ready.set()
         view.CoreWebView2InitializationCompleted += ready
         view.EnsureCoreWebView2Async(None)
@@ -189,10 +216,16 @@ class BrowserDesk:
     def begin(self, body):
         """Runs on STA. Resolve the owner and reserve the tab before any navigation."""
         op = body.get("action")
-        if op == "deskShow" and not body.get("deskOwner"):
-            if self.tabs:
-                self.panel.show()
-            return {"open": bool(self.tabs)}
+        if op in ("deskShow", "deskHide") and not body.get("deskOwner"):
+            if op == "deskHide":
+                if self.panel and self.panel.form.Visible:
+                    self.panel.form.Close()
+                return {"open": False}
+            if body.get("url"):
+                self.open_personal(body["url"])
+            else:
+                self.ensure_panel().show()
+            return {"open": True, "count": len(self.tabs)}
         owner, key = body["deskOwner"], body.get("tabId")
         mine = [t for t in self.tabs.values() if t.desk.owner == owner]
         current = self.active.get(owner, "")
@@ -236,9 +269,7 @@ class BrowserDesk:
             if not tab or tab.desk.engine != engine:
                 if key or len(self.tabs) >= 12:
                     raise ValueError("不能切换指定标签的内核，或已打开 12 个后台网页。")
-                if not self.panel:
-                    from inapp_browser_panel import DeskPanel
-                    self.panel = DeskPanel(self)
+                self.ensure_panel()
                 tab = self.Tab(uuid.uuid4().hex, None)
                 tab.desk = Task(owner, engine)
                 if engine == "webview2":

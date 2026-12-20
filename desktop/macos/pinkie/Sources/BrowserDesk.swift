@@ -205,24 +205,59 @@ final class BrowserDesk {
     private var active = [String:String]()
     private lazy var panel = BrowserPanel(desk:self)
     let chromium = BrowserChromium()
-    private var badge: DeskBadge?
     init(host:AppDelegate) { self.host = host }
     func show() { panel.show() }
-    private func refresh() {
-        if tabs.isEmpty { badge?.removeFromSuperview(); badge = nil }
-        else if let host, let parent = host.window?.contentView, badge?.superview !== parent {
-            badge?.removeFromSuperview()
-            let button = DeskBadge(host:host)
-            button.translatesAutoresizingMaskIntoConstraints = false
-            parent.addSubview(button)
-            NSLayoutConstraint.activate([button.trailingAnchor.constraint(equalTo:parent.trailingAnchor,constant:-16),
-                                         button.topAnchor.constraint(equalTo:parent.topAnchor,constant:56),
-                                         button.heightAnchor.constraint(equalToConstant:32),
-                                         button.widthAnchor.constraint(equalToConstant:88)])
-            badge = button
+    private func refresh() { panel.refresh() }
+
+    // Native user pages are not gateway sessions. In particular, the connector must
+    // never take an unrelated ChatGPT tab, or operate on a tab during takeover.
+    private func personalTab(_ mode:String) -> BrowserTask? {
+        guard let host else { return nil }
+        guard tabs.count < 12 else {
+            show()
+            let alert = NSAlert()
+            alert.messageText = "已有 12 个网页，请先关闭不用的标签页。"
+            alert.runModal()
+            return nil
         }
-        badge?.update(count:tabs.count, busy:tabs.contains { $0.busy != nil })
-        panel.refresh()
+        let tab = BrowserTask(owner:"local-user",mode:mode,engine:"webkit",host:host)
+        tab.changed = { [weak self] in self?.refresh() }
+        tabs.append(tab)
+        return tab
+    }
+    var collaborationView:WKWebView? {
+        tabs.first { $0.owner == "local-user" && $0.mode == "connector" && !$0.manual && !$0.paused }?.web
+    }
+    func openLink(_ url:URL, connector:Bool = false) {
+        guard let host, let safe = try? BrowserControlPolicy.validatedURL(url.absoluteString, access:host.materialPreviewAccess) else { return }
+        let mode = connector ? "connector" : "personal"
+        let existing = tabs.last { $0.owner == "local-user" && $0.mode == mode && (connector || $0.web?.url == safe) }
+        guard let tab = existing ?? personalTab(mode) else { return }
+        if existing == nil || (connector && !tab.manual && !tab.paused) {
+            tab.lastURL = safe.absoluteString
+            if safe.isFileURL { tab.web?.loadFileURL(safe, allowingReadAccessTo:safe) }
+            else { tab.web?.load(URLRequest(url:safe)) }
+        }
+        panel.show(selecting:tab)
+    }
+
+    func openFile(_ path:String, completion:@escaping DeskReply) {
+        guard let tab = personalTab("personal") else {
+            completion(["ok":false,"reason":"无法再打开预览页。"])
+            return
+        }
+        tab.control.handle(["action":"show_file","path":path], userInitiated:true) { [weak self, weak tab] result in
+            if let tab, !tab.stopped {
+                if result["ok"] as? Bool == true { self?.panel.show(selecting:tab) }
+                else { self?.remove(tab) }
+            }
+            completion(result)
+        }
+    }
+
+    func openAddress(_ text:String) {
+        guard let url = host?.browserURL(from:text), ["http","https"].contains(url.scheme?.lowercased() ?? "") else { return }
+        openLink(url)
     }
     func stop() {
         for tab in tabs { tab.dispose() }
@@ -262,6 +297,7 @@ final class BrowserDesk {
             success(["cancelled":true]); return true
         }
         guard let owner = body["deskOwner"] as? String, !owner.isEmpty else { return false }
+        guard owner != "local-user" else { fail("仅限本人操作。"); return true }
         guard let host else { fail("网页服务已停止。"); return true }
         let mine = tabs.filter { $0.owner == owner }
         let op = action == "tab" ? body["op"] as? String ?? "list" : ""

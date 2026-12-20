@@ -55,14 +55,7 @@ struct LauncherMain {
         )
         workspaceItem.keyEquivalentModifierMask = [.command, .shift]
         workspaceItem.target = delegate
-        let browserItem = appMenu.addItem(
-            withTitle: "打开浏览器工作区",
-            action: #selector(AppDelegate.openBrowserWorkspaceFromMenu(_:)),
-            keyEquivalent: "b"
-        )
-        browserItem.keyEquivalentModifierMask = [.command, .shift]
-        browserItem.target = delegate
-        let tasks = appMenu.addItem(withTitle: "碧琪的后台网页", action: #selector(AppDelegate.viewBrowserTasks(_:)), keyEquivalent: "b")
+        let tasks = appMenu.addItem(withTitle: "打开浏览器", action: #selector(AppDelegate.viewBrowserTasks(_:)), keyEquivalent: "b")
         tasks.keyEquivalentModifierMask = [.command, .option]
         tasks.target = delegate
         let fullScreenItem = appMenu.addItem(
@@ -299,10 +292,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         guard alert.runModal() == .alertFirstButtonReturn,
               let mode = picker.selectedItem?.representedObject as? String else { return }
         openWorkspaceDock(modeID: mode, requestedSessionKey: workspaceSessions[mode])
-    }
-
-    @objc func openBrowserWorkspaceFromMenu(_ sender: Any?) {
-        openBrowserWorkspace(url: nil)
     }
 
     @objc func toggleFullScreen(_ sender: Any?) {

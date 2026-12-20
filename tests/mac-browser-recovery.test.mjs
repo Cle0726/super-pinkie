@@ -47,6 +47,21 @@ import WebKit
             chat.orderOut(nil)
         }
         let delegate = AppDelegate()
+        // The sidebar and menu must reopen the same desk even before any agent task.
+        delegate.openBrowserWorkspace(url:nil)
+        let desk = app.windows.compactMap { $0 as? DeskCardWindow }.first { $0.isVisible }!
+        precondition(delegate.browserPanel == nil)
+        desk.close()
+        delegate.viewBrowserTasks(nil)
+        precondition(desk.isVisible && delegate.browserPanel == nil)
+        delegate.openBrowserWorkspace(url:URL(string:"http://127.0.0.1:1/test")!)
+        let count = delegate.browserDesk.tabs.count
+        delegate.openBrowserWorkspace(url:nil)
+        precondition(count == 1 && delegate.browserDesk.tabs.count == count && desk.isVisible)
+        precondition(app.windows.filter { $0 is DeskCardWindow && $0.isVisible }.count == 1)
+        precondition(delegate.browserPanel == nil)
+        desk.close()
+        delegate.browserDesk.stop()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 600, height: 480), configuration: config)
