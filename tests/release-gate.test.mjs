@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {runSuite} from '../tools/release-gate/schedule.mjs';
 import {outcomes, appliesToPlatform} from '../tools/release-gate/tap.mjs';
 
 test('release gate distinguishes passed, failed and skipped TAP tests', () => {
@@ -66,4 +67,26 @@ test('CRLF skips do not turn into passes or suppress a nonzero exit', () => {
   assert.deepEqual([...result.skipped], ['suite :: unavailable']);
   assert.deepEqual([...result.passed], []);
   assert.deepEqual([...result.failed], ['suite :: <file failed>']);
+});
+
+test('verify isolates the lecture gesture, still reports its failure and runs every other file once', async () => {
+  const lecture = 'tests/study-lecture-entry.test.cjs';
+  const files = ['a', 'b', lecture, 'c'];
+  const started = [];
+  let active = 0, peak = 0, finishedLecture = false;
+  const results = await runSuite(files, 2, async file => {
+    if (file === lecture) assert.equal(active, 0);
+    else assert.equal(finishedLecture, true);
+    started.push(file);
+    peak = Math.max(peak, ++active);
+    await new Promise(resolve => setImmediate(resolve));
+    active--;
+    if (file === lecture) finishedLecture = true;
+    return {file, code: file === lecture ? 1 : 0, output: file === lecture ? 'not ok 1 - gesture' : 'ok 1 - ordinary'};
+  });
+  assert.equal(peak, 2);
+  assert.deepEqual(started, [lecture, 'a', 'b', 'c']);
+  assert.deepEqual(results.flatMap(result => [...outcomes(result).failed]), [lecture + ' :: gesture']);
+  assert.deepEqual(results.flatMap(result => [...outcomes(result).passed]).sort(),
+    ['a :: ordinary', 'b :: ordinary', 'c :: ordinary']);
 });
