@@ -83,9 +83,13 @@ class CandidateArtifactTests(unittest.TestCase):
 
     def test_bounded_timeout_remains_scoped_to_the_authorized_candidate(self):
         self.assertEqual(WORKFLOW.count("export PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT=1"), 1)
-        self.assertIn('"$GITHUB_EVENT_NAME" == workflow_dispatch', WORKFLOW)
-        self.assertIn('"$version" == 2.5.55', WORKFLOW)
-        self.assertIn('"$OLD_TAG" == v2.5.54', WORKFLOW)
+        block = WORKFLOW.split("unset PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT\n", 1)[1]
+        self.assertEqual([line.strip() for line in block.splitlines()[:3]], [
+            'if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main && '
+            '"$OLD_TAG" == v2.5.55 && "$version" == 2.5.56 && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then',
+            'export PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT=1',
+            'fi',
+        ])
 
 
 if __name__ == "__main__":
