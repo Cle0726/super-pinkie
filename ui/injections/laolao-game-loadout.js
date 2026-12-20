@@ -14,8 +14,6 @@
   const svg = (markup, cls) => { const t = document.createElement('template'); t.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" ${cls ? `class="${cls}"` : ''} aria-hidden="true" focusable="false" ${markup}</svg>`; return t.content.firstChild; };
   const reduced = () => Boolean(desk()?.motion?.reduced) || fx()?.settings?.().tier === 'quiet';
   const sfx = (name, opts) => { try { return fx()?.sfx?.(name, opts); } catch { return false; } };
-  const wait = ms => new Promise(r => setTimeout(r, ms));
-
   // ───────────── 风格表 ─────────────
   // pal = [主色, 副色, 高光]；fx = 引擎里的配方名；snd = 声音；tag = 一句话说它是什么感觉（商店里显示）。
   const HIT = {
@@ -63,7 +61,6 @@
     const id = G()?.cache?.state?.items?.equipped?.[slot];
     return id ? styleOf(id) : null;
   }
-
   // ───────────── 生效 ─────────────
   // 命中：装了命中特效就用它的配方 / 配色 / 声音；没装用形态自带的。
   function hit(target, {form, crit = false, size, style} = {}) {
@@ -89,44 +86,47 @@
   async function result(host, {rank = 'A', style} = {}) {
     const st = style || current('result');
     if (!st || !host?.isConnected) return false;
+    host.querySelector(':scope > .pkl-res')?.remove();
+    const restartPopup = host.classList.contains('pkl-popup');
+    host.classList.remove('pkl-popup');
     if (reduced()) return true;
     const layer = el('div', 'pkl-res'); layer.dataset.preset = st.name; layer.style.setProperty('--a', st.pal[0]); layer.style.setProperty('--b', st.pal[1]); layer.style.setProperty('--c', st.pal[2]);
     host.classList.add('pkl-res-host'); host.append(layer);
+    // 旧层被重播替换或随货架离开后，不再发出延迟声画。
+    const later = (fn, ms) => setTimeout(() => { if (layer.isConnected) fn(); }, ms);
     const done = ms => setTimeout(() => layer.remove(), ms);
     const point = (x, y) => { const r = host.getBoundingClientRect(); return {x: r.left + r.width * x, y: r.top + r.height * y}; };
     if (st.name === 'fireworks') {
       const shots = [[.18, .3, 'stars'], [.8, .22, 'confetti'], [.5, .12, 'sparkle'], [.3, .6, 'gold'], [.72, .55, 'hearts']];
       const pals = [[st.pal[0], '#fff', st.pal[1]], [st.pal[2], st.pal[0], '#fff'], [st.pal[1], '#fff', st.pal[2]], ['#FFD25E', '#fff1c2', '#C8902A'], ['#C39BFF', '#fff', '#7FD3FF']];
-      shots.slice(0, rank === 'C' ? 2 : rank === 'B' ? 3 : 5).forEach(([x, y, kind], i) => setTimeout(() => {
-        if (!host.isConnected) return;
+      shots.slice(0, rank === 'C' ? 2 : rank === 'B' ? 3 : 5).forEach(([x, y, kind], i) => later(() => {
         const trail = el('i', 'pkl-rocket'); trail.style.left = x * 100 + '%'; trail.style.setProperty('--y', y * 100 + '%'); trail.style.setProperty('--tone', pals[i][0]); layer.append(trail);
         sfx('firework', {pitch2: 1 + i * .12});
-        setTimeout(() => { try { fx()?.burst(kind, point(x, y), {palette: pals[i], scale: 1.25}); } catch { /* 无引擎 */ } }, 280);
+        later(() => { try { fx()?.burst(kind, point(x, y), {palette: pals[i], scale: 1.25}); } catch { /* 无引擎 */ } }, 280);
       }, i * 260));
       done(2600);
     } else if (st.name === 'ribbon') {
       for (const side of ['l', 'r']) { const r = el('div', 'pkl-ribbon is-' + side); r.append(el('span', '', side === 'l' ? 'STAGE CLEAR' : rank === 'S' ? 'PERFECT' : 'WELL DONE')); layer.append(r); }
       sfx('ribbon');
-      setTimeout(() => { try { fx()?.burst('confetti', point(.5, .1), {palette: st.pal, scale: 1.2}); } catch { /* 无引擎 */ } }, 360);
+      later(() => { try { fx()?.burst('confetti', point(.5, .1), {palette: st.pal, scale: 1.2}); } catch { /* 无引擎 */ } }, 360);
       done(2800);
     } else if (st.name === 'stamp-rain') {
       const words = rank === 'S' ? ['优', '满', '赞', '妙', '稳', '绝', '优'] : rank === 'C' ? ['阅', '加', '油'] : ['阅', '赞', '稳', '过', '好'];
-      words.forEach((w, i) => setTimeout(() => {
-        if (!host.isConnected) return;
+      words.forEach((w, i) => later(() => {
         const s = el('div', 'pkl-seal', w); s.style.left = (8 + (i * 37 % 84)) + '%'; s.style.top = (10 + (i * 53 % 62)) + '%'; s.style.setProperty('--rot', (i * 47 % 40 - 20) + 'deg'); layer.append(s);
-        setTimeout(() => sfx('hit-stamp'), 130);
+        later(() => sfx('hit-stamp'), 130);
       }, i * 150));
       done(3000);
     } else if (st.name === 'popup') {
-      host.classList.add('pkl-popup'); setTimeout(() => host.classList.remove('pkl-popup'), 1200);
+      if (restartPopup) void host.offsetWidth; // 先提交上一次动画的移除，再重新播放。
+      host.classList.add('pkl-popup'); later(() => host.classList.remove('pkl-popup'), 1200);
       for (let i = 0; i < 5; i++) { const p = el('i', 'pkl-fold'); p.style.setProperty('--i', i); p.style.left = (12 + i * 19) + '%'; layer.append(p); }
       sfx('popup');
-      setTimeout(() => { try { fx()?.burst('cards', point(.5, .3), {palette: st.pal, scale: 1.1}); } catch { /* 无引擎 */ } }, 420);
+      later(() => { try { fx()?.burst('cards', point(.5, .3), {palette: st.pal, scale: 1.1}); } catch { /* 无引擎 */ } }, 420);
       done(2400);
     }
     return true;
   }
-
   // ───────────── 徽记（货架 / 衣橱 / 图鉴上的样子）─────────────
   const MOTIF = {
     'hit:ink': '<path d="M14 44L46 14" stroke-width="5"/><path d="M22 50L50 26" stroke-width="3" opacity=".7"/><circle cx="13" cy="20" r="3" fill="currentColor" stroke="none"/><circle cx="50" cy="46" r="2" fill="currentColor" stroke="none"/>',
