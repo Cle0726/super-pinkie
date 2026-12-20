@@ -179,3 +179,41 @@ test('fast visual analysis stops before screenshots on prefilled forms or redire
     assert.deepEqual(events.map(e=>e.action),['tab']);
   }
 });
+
+test('search template reuses verified names, not stale refs, values, or a duplicated search',async t=>{
+  const {tool,events,servers}=setup(t);
+  const search=query=>tool.execute('s',{action:'fast',template:'search',url:pages[0].url,query,expect:'结果'});
+  const first=(await search('private-term')).details.pages[0];
+  assert.ok(first.ok && first.remembered);
+  assert.deepEqual(events.map(e=>e.action),['tab','type','click','wait','snapshot']);
+  const second=(await search('new-term')).details.pages[0];
+  assert.equal(second.recipe,first.remembered);
+  assert.deepEqual(events.filter(e=>e.action==='type').map(e=>e.text),['private-term','new-term']);
+  assert.doesNotMatch(JSON.stringify(servers.memory.load()),/private-term|new-term|private/);
+});
+test('four independent comparisons reuse the first observation, report missing fields and avoid model round trips',async t=>{
+  const {tool,events,servers}=setup(t,({tab})=>({ok:true,result:{...tab,
+    observation:{title:'市民中心',text:'开放时间\n8:00–18:00\n票价：10 元',elements:[]}}}));
+  let calls=0;
+  servers.analyse=()=>{calls++;};
+  const targets=Array.from({length:4},(_,i)=>({url:'https://site.test/'+i}));
+  const {details}=await tool.execute('s',{action:'fast',template:'compare',pages:targets,columns:['开放时间','票价','电话']});
+  assert.ok(details.ok);
+  assert.equal(calls,0);
+  assert.equal(details.requests,4);
+  assert.deepEqual(events.map(e=>e.action),['tab','tab','tab','tab']);
+  for(const page of details.pages){
+    assert.deepEqual(page.fields['开放时间'],['开放时间 8:00–18:00']);
+    assert.deepEqual(page.missing,['电话']);
+  }
+});
+test('ambiguous search controls, pre-existing markers and multi-site writes stop before input',async t=>{
+  const {tool,events}=setup(t,({tab})=>({ok:true,result:{...tab,text:'结果',elements:[
+    {role:'textbox',name:'关键词',ref:'1'},{role:'button',name:'搜索',ref:'2'},{role:'button',name:'搜索',ref:'3'}
+  ]}}));
+  for(const targets of [pages,pages.slice(0,1)]){
+    const {details}=await tool.execute('s',{action:'fast',template:'search',pages:targets,query:'books',expect:'结果'});
+    assert.equal(details.ok,false);
+  }
+  assert.deepEqual(events.map(e=>e.action),['tab']);
+});

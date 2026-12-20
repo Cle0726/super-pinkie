@@ -140,9 +140,9 @@ export function upstreamContextWindows(payload) {
   return windows;
 }
 
-export function newModelEntries(current, ids, {verifiedGpt6 = false, verifiedWorkBuddy = false, contextWindows = new Map()} = {}) {
+export function newModelEntries(current, ids, {verifiedGpt6 = false, verifiedWorkBuddy = false, contextWindows = new Map(), explicitId} = {}) {
   const known = new Set(current.map((entry) => entry.id));
-  return ids.filter((id) => !known.has(id) && recognizedModelId(id)).map((id) => {
+  return ids.filter((id) => !known.has(id) && (recognizedModelId(id) || id === explicitId)).map((id) => {
     const base = id.replace(EFFORT_SUFFIX, '');
     const sibling = current.find((entry) => entry.id === base)
       || current.find((entry) => entry.id !== id && entry.id.replace(EFFORT_SUFFIX, '') === base);
@@ -199,9 +199,9 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
   let lastChecked = 0;
   let lastResult = {added: 0, available: 0, checkedAt: 0};
 
-  async function run() {
+  async function run({providerId, explicitId, chat=false}={}) {
     const providers = api.runtime.config.current()?.models?.providers || {};
-    const configured = Object.entries(providers).filter(([, provider]) =>
+    const configured = Object.entries(providers).filter(([name, provider]) => (!providerId || providerId === name) &&
       provider?.baseUrl && typeof provider.apiKey === 'string' && provider.apiKey.trim());
     if (!configured.length) {
       throw new Error('模型上游地址或密钥未配置');
@@ -223,7 +223,9 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
         signal: AbortSignal.timeout(10_000),
       });
       const payload = await readLimitedJson(response);
-      const ids = chatModelIds(payload);
+      const catalog = chatModelIds(payload);
+      if (explicitId && !catalog.includes(explicitId)) throw Error('该上游未返回指定的聊天模型。');
+      const ids = explicitId ? [explicitId] : catalog;
       const contextWindows = upstreamContextWindows(payload);
       const declaredEfforts = upstreamReasoningCapabilities(payload);
       const reasoningPending = (provider.models || []).flatMap(entry => {
@@ -233,7 +235,7 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
           || (name === 'clekk' && (generated || entry.reasoning===true) ? CLEKK_NATIVE_EFFORTS.get(entry.id) : null);
         return efforts ? [{id: entry.id, before: JSON.stringify(entry), efforts}] : [];
       });
-      const contextUpdates = (provider.models || []).flatMap((entry) => {
+      const contextUpdates = (explicitId ? [] : provider.models || []).flatMap((entry) => {
         const window = contextWindows.get(entry.id);
         // 自定义窗口只能往小调：比上游真实窗口还大时，请求会超出上游单帧上限，压缩后仍反复越线。
         const custom = hasCustomContext(name, entry.id) ? capOverrides[`${name}/${entry.id}`].contextWindow : undefined;
@@ -258,7 +260,7 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
       const imagePending = verifiedGpt6 ? (provider.models || [])
         .filter((entry) => ids.includes(entry.id) && isVerifiedTextOnlyGpt6(entry) && !disabledVision(name, entry.id)) : [];
       const known = new Set((provider.models || []).map((entry) => entry.id));
-      const additions = newModelEntries(provider.models || [], ids, {verifiedGpt6, verifiedWorkBuddy, contextWindows}).map(entry => {
+      const additions = newModelEntries(provider.models || [], ids, {explicitId, verifiedGpt6, verifiedWorkBuddy, contextWindows}).map(entry => {
         if (name === 'mm') entry.compat = {supportsPromptCacheKey: true, ...entry.compat};
         const vision = capOverrides[`${name}/${entry.id}`]?.vision;
         // Discovery runs after setup.py, so new loopback models need the same
@@ -268,7 +270,11 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
         const efforts = declaredEfforts.get(entry.id);
         return efforts ? {...entry, reasoning: true, compat: {...entry.compat, supportsReasoningEffort: true, supportedReasoningEfforts: efforts}} : entry;
       });
-      return {name, available: ids.length, unnamed: ids.filter((id) => !known.has(id) && !recognizedModelId(id)).length,
+      if (explicitId) {
+        return {name,available:1, additions,legacy:[],imagePending:[],workBuddyPending:[],autoThinkingPending:[],
+          reasoningPending:[],contextUpdates:[],contextUpdated:0,contextCapped:[],unnamed:0,baseUrl:provider.baseUrl};
+      }
+      return {name, baseUrl:provider.baseUrl, available: ids.length, unnamed: ids.filter((id) => !known.has(id) && !recognizedModelId(id)).length,
         additions,
         legacy, imagePending, workBuddyPending, autoThinkingPending, reasoningPending, contextUpdates, contextUpdated: 0, contextCapped: []};
     }));
@@ -281,10 +287,15 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
         mutate(draft) {
           for (const result of changes) {
             const {name, additions: entries, legacy, imagePending, workBuddyPending, contextUpdates} = result;
-            const models = draft.models?.providers?.[name]?.models;
+            const provider = draft.models?.providers?.[name];
+            if (chat && provider?.baseUrl !== result.baseUrl) throw Error('模型上游已变更，请重新同步。');
+            const models = provider?.models;
             if (!Array.isArray(models)) throw new Error(`${name} 模型配置已改变，稍后重试`);
             const live = new Set(models.map((model) => model.id));
-            for (const entry of entries) if (!live.has(entry.id)) { models.push(entry); live.add(entry.id); }
+            result.inserted = [];
+            for (const entry of entries) if (!live.has(entry.id)) {
+              models.push(entry); live.add(entry.id); result.inserted.push(entry.id);
+            }
             for (const old of legacy) {
               const entry = models.find((model) => model.id === old.id);
               if (!isLegacyAutoDiscoveredGpt6(entry)) continue;
@@ -332,6 +343,14 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
         },
       });
     }
+    if (chat) {
+      const addedModels = successes.flatMap(r=>(r.inserted || []).map(id=>r.name+'/'+id));
+      const failedProviders = configured.filter((_,i)=>results[i].status==='rejected').map(([name])=>name);
+      lastChecked = 0;
+      return {ok:!failedProviders.length, added:addedModels.length, addedModels:addedModels.slice(0,80),
+        ...(explicitId?{model:providerId+'/'+explicitId,alreadyPresent:!addedModels.length}:{}),
+        failedProviders, providers:successes.map(r=>({id:r.name,available:r.available,unnamed:r.unnamed}))};
+    }
     lastChecked = now();
     lastResult = {
       added: successes.reduce((sum, result) => sum + result.additions.length, 0),
@@ -349,6 +368,17 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
   }
 
   return {
+    async catalog({providerId,explicitId}={}) {
+      if (providerId!==undefined && (typeof providerId!=='string' || !providerId.trim() || providerId!==providerId.trim()))
+        throw Error('请提供已配置的服务商标识。');
+      if (explicitId!==undefined && (!providerId || typeof explicitId!=='string' || explicitId.length>128 ||
+          !MODEL_ID.test(explicitId) || MEDIA_ID.test(explicitId)))
+        throw Error('添加时必须指定已配置的服务商和准确的聊天模型 ID。');
+      // Never reuse a cached count as evidence of a user-requested write.
+      try { return await run({providerId, explicitId, chat:true}); }
+      catch { throw Error(explicitId ? '添加未确认：请核对服务商和上游实际返回的聊天模型 ID。' :
+        '未能确认同步结果，请检查已配置的服务商及连接。'); }
+    },
     sync({force = false} = {}) {
       if (pending) return pending;
       if (!force && lastChecked && now() - lastChecked < MIN_REQUEST_GAP_MS) return Promise.resolve(lastResult);
@@ -380,4 +410,5 @@ export function registerModelSync(api) {
     try { respond(true, await synchronizer.sync()); }
     catch (error) { respond(false, undefined, {code: 'UNAVAILABLE', message: error.message}); }
   }, {scope: 'operator.admin'});
+  return synchronizer;
 }

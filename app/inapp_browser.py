@@ -689,7 +689,11 @@ class BrowserManager:
             return
         if message.get("hello") == "host":
             if secrets.compare_digest(str(message.get("token", "")), self.host_token):
-                self._host_session(conn, reader)
+                try:
+                    self._host_session(conn, reader)
+                finally:
+                    reader.close()
+                    conn.close()
             else:
                 conn.close()
             return

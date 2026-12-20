@@ -683,8 +683,25 @@ class BrowserApp:
         settings.AreDevToolsEnabled = not tab.desk
         if tab.desk:
             settings.AreDefaultScriptDialogsEnabled = False
+            # Never open an OS prompt or switch apps because of a background site.
             def dialog(_, args):
                 tab.desk.dialog = True
+
+            def permission(_, args):
+                if not tab.desk.manual:
+                    from Microsoft.Web.WebView2.Core import CoreWebView2PermissionState
+                    args.State = CoreWebView2PermissionState.Deny
+                    tab.desk.dialog = True
+
+            def cancel_external(_, args):
+                if not tab.desk.manual:
+                    args.Cancel = True
+                    tab.desk.dialog = True
+
+            core.PermissionRequested += permission
+            core.DownloadStarting += cancel_external
+            if hasattr(core, "LaunchingExternalUriScheme"):
+                core.LaunchingExternalUriScheme += cancel_external
             core.ScriptDialogOpening += dialog
             core.ProcessFailed += lambda *_: setattr(tab.desk, "interrupted", True)
 
