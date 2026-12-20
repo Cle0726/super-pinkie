@@ -301,19 +301,26 @@ class BrowserApp:
         self.chrome.CoreWebView2InitializationCompleted += self._chrome_ready
         from inapp_browser_desk import BrowserDesk
         self.desk = BrowserDesk(self, Tab)
-        self.chrome.EnsureCoreWebView2Async(None)
         form.FormClosing += self._closing
         form.Resize += lambda *_: self._layout_chrome(self.panel_open)
         form.Move += lambda *_: self._save_window_soon()
         form.ResizeEnd += lambda *_: self._save_window_soon()
         self.save_timer: Optional[threading.Timer] = None
+        if not args.hidden or args.restore:
+            self._ensure_legacy_tabs()
+
+    def _ensure_legacy_tabs(self) -> None:
+        # Desk-only sessions need neither a second toolbar nor an idle home tab.
+        if self.tabs:
+            return
+        self.chrome.EnsureCoreWebView2Async(None)
+        args = self.args
         restore = self._load_window().get("tabs") if args.restore else None
         urls = [u for u in (restore or []) if isinstance(u, str) and u] or [HOME_URL]
         active_index = int(self._load_window().get("active", 0) or 0) if args.restore else 0
         for url in urls[:12]:
             self._add_tab(url, activate=False)
         self._activate(self.tabs[min(max(active_index, 0), len(self.tabs) - 1)])
-        threading.Thread(target=self._read_loop, name="inapp-browser-read", daemon=True).start()
 
     # ── setup ──
     def _browser_args(self) -> List[str]:
@@ -341,6 +348,8 @@ class BrowserApp:
         else:
             # Create the handle so Invoke works while still hidden.
             _ = self.form.Handle
+        # Start dispatch only once Invoke has a handle, even for concurrent cold opens.
+        threading.Thread(target=self._read_loop, name="inapp-browser-read", daemon=True).start()
         self.channel.send({"event": "ready", "proxyPort": self.args.proxy_port})
         WinForms.Application.Run()
 
@@ -457,6 +466,8 @@ class BrowserApp:
         self.save_timer.start()
 
     def _save_window(self) -> None:
+        if not self.tabs:
+            return
         data = self._load_window()
         if self.form.WindowState == self.WinForms.FormWindowState.Normal and self.form.Visible:
             b = self.form.Bounds
@@ -1004,6 +1015,8 @@ class BrowserApp:
             self.agent_busy += 1
             self._on_ui(self._sync_chrome, wait=False)
         try:
+            if action not in ("status", "close"):
+                self._on_ui(self._ensure_legacy_tabs)
             result = self._perform(action, message, deadline)
             self.channel.send({"id": request_id, "ok": True, "result": result})
         except Exception as error:  # noqa: BLE001

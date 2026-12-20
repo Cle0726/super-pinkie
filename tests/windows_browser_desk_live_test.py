@@ -41,6 +41,7 @@ class Live(unittest.TestCase):
                 manager.start()
                 self.assertEqual(manager.open_url()["result"], {"open": True, "count": 0})
                 original = manager.host_process
+                self.assertEqual(manager.request({"action": "status"})["result"]["tabs"], 0)
                 self.assertFalse(manager.request({"action": "status"})["result"]["open"])
                 self.assertFalse(manager.request({"action": "deskHide"})["result"]["open"])
                 url = f"http://127.0.0.1:{server.server_port}/search"

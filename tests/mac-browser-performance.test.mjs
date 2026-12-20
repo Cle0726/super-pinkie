@@ -1,8 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
-import {AppBrowserServers,createAppBrowserTool} from '../services/mode-architecture/app-browser.mjs';
+import {appBrowserTimeout,AppBrowserServers,createAppBrowserTool} from '../services/mode-architecture/app-browser.mjs';
 import {browserAnalyst} from '../services/mode-architecture/browser-performance.mjs';
+
+test('cold tab creation has the same budget as open, without extending other requests',()=>{
+  assert.equal(appBrowserTimeout('tab',{op:'new'}),appBrowserTimeout('open'));
+  assert.equal(appBrowserTimeout('tab',{op:'new',timeout_ms:60000}),30000);
+  assert.equal(appBrowserTimeout('tab',{op:'new',timeout_ms:750}),750);
+  for(const op of ['list','switch','close']) assert.equal(appBrowserTimeout('tab',{op}),15000);
+});
 
 const steps=[{action:'type',name:'关键词',text:'secret-term'},{action:'click',name:'查找'},{action:'wait',text:'结果'}];
 const pages=[{url:'https://one.test/find?q=private'},{url:'https://two.test/find',engine:'chromium'}];

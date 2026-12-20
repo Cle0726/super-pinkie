@@ -137,7 +137,9 @@ export function appBrowserTimeout(action, params = {}) {
   if (action === 'wait') return 15_000;
   // Testing every node, then possibly relaunching the window with the proxy.
   if (action === 'vpn') return 60_000;
-  const ceiling = NAVIGATION_ACTIONS.has(action) ? 30_000 : 15_000;
+  // Opening a fresh tab can also cold-start the host and navigate to a URL.
+  const navigating = NAVIGATION_ACTIONS.has(action) || (action === 'tab' && params.op === 'new');
+  const ceiling = navigating ? 30_000 : 15_000;
   return Math.min(ceiling, Math.max(1, Number(params.timeout_ms) || ceiling));
 }
 
