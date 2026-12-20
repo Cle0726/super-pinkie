@@ -24,9 +24,11 @@ test('Pinkie board: the overflow button reveals cached running sessions and fold
     try {
       await page.setViewportSize({width, height: 900});
       if (await page.locator('.pk-sb-pill[data-native]').count()) { st.skip('native core owns this board'); return; }
-      const menu = page.locator('button.topbar-nav-toggle');
+      const menuSelector = 'button.topbar-nav-toggle';
+      const entrySelector = 'aside.sidebar .pk-sb-pill';
+      const menu = page.locator(menuSelector);
       await menu.press('Enter');
-      const entry = page.locator('aside.sidebar .pk-sb-pill');
+      const entry = page.locator(entrySelector);
       await entry.click({timeout: 5000});
       const panel = page.locator('.pk-sb-panel');
       const rows = panel.locator('.pk-sb-list:not(.is-recent) > .pk-sb-row');
@@ -45,9 +47,13 @@ test('Pinkie board: the overflow button reveals cached running sessions and fold
       assert.equal(await fold.getAttribute('aria-expanded'), 'false');
       await page.keyboard.press('Escape');
       assert.equal(await panel.isVisible(), false);
-      // The narrow drawer may close with the panel; then its visible toggle owns focus.
-      const returnTarget = (await menu.getAttribute('aria-expanded')) === 'false' ? menu : entry;
-      assert.equal(await returnTarget.evaluate(el => el === document.activeElement), true);
+      // Wait for Core to commit the drawer state, then for its queued focus return.
+      await page.evaluate(() => document.querySelector('openclaw-app-shell')?.updateComplete);
+      const returnSelector = (await menu.getAttribute('aria-expanded')) === 'false' ? menuSelector : entrySelector;
+      await page.waitForFunction(selector => {
+        const target = document.querySelector(selector);
+        return target && target === document.activeElement && target.getClientRects().length > 0 && !target.closest('[inert]');
+      }, returnSelector, {timeout: 5000});
     } finally { await context.close(); }
   });
 });
