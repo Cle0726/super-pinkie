@@ -129,7 +129,7 @@
     const slot = slotFor(target);
     const section = card(slot.parent, slot.before);
     const ui = build(section);
-    let token = '';
+    let token = '', url = ui.url.value.trim(), revision = 0;
 
     const reset = () => {
       token = '';
@@ -145,13 +145,31 @@
       ui.cancel.disabled = on;
     };
 
+    const discard = (key) => {
+      if (key) void request('pinkie.skills.installCancel', {token: key}).catch(() => {});
+    };
+    ui.url.addEventListener('input', () => {
+      const next = ui.url.value.trim();
+      if (next === url) return;
+      url = next;
+      revision++;
+      discard(token);
+      reset();
+      say(ui.out, '', '');
+    });
+
     ui.preview.addEventListener('click', async () => {
       if (ui.preview.disabled) return;
+      discard(token);
       reset();
+      const requestedUrl = url = ui.url.value.trim();
+      const requestedRevision = revision;
+      const isCurrent = () => requestedRevision === revision && requestedUrl === ui.url.value.trim() && section.isConnected;
       say(ui.out, '正在预览…', 'busy');
       busy(true);
       try {
-        const result = await request('pinkie.skills.installPreview', {url: ui.url.value.trim()});
+        const result = await request('pinkie.skills.installPreview', {url: requestedUrl});
+        if (!isCurrent()) { discard(result.token); return; }
         token = result.token || '';
         renderFiles(ui, result.files || []);
         renderPicks(ui, result.skills || []);
@@ -160,7 +178,7 @@
         say(ui.out, '', '');
         if (!(result.skills || []).length) say(ui.out, '这个仓库里没有找到技能。', 'error');
       } catch (error) {
-        say(ui.out, error?.message || '预览没有完成，再试一次。', 'error');
+        if (isCurrent()) say(ui.out, error?.message || '预览没有完成，再试一次。', 'error');
       } finally {
         busy(false);
       }
@@ -172,6 +190,7 @@
       if (!selected.length) { say(ui.out, '请选择要安装的技能。', 'error'); return; }
       const skills = selected.map(box => box.dataset.dir ? {name: box.value, dir: box.dataset.dir} : box.value);
       say(ui.out, '正在安装…', 'busy');
+      ui.url.readOnly = true;
       busy(true);
       try {
         const result = await request('pinkie.skills.installConfirm', {token, skills});
