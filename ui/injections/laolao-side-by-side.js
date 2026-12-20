@@ -298,10 +298,11 @@
     s.fetched[side] = info.key;
     try {
       const history = await request('chat.history', {sessionKey: info.key, limit: 6}, 20000);
+      if (s.view?.sides?.[side]?.key !== info.key || s.fetched[side] !== info.key) return;
       const last = (history?.messages || []).filter(item => (item?.role || item?.message?.role) === 'assistant').at(-1);
       const text = textOf(last?.message || last);
       if (text) { s.texts[side] = text; schedule(); }
-    } catch { delete s.fetched[side]; }
+    } catch { if (s.fetched[side] === info.key) delete s.fetched[side]; }
   }
   async function act(key, method, params, after) {
     const s = state(key);
