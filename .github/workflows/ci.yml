@@ -124,6 +124,14 @@ jobs:
           npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
           "$deps/node_modules/.bin/playwright" install webkit
           echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
+      - name: Check native keyboard isolation, WebKit recovery and Chromium handoff
+        timeout-minutes: 6
+        run: |
+          deps="$RUNNER_TEMP/pinkie-ci-deps"
+          "$deps/node_modules/.bin/playwright" install chromium-headless-shell
+          mkdir -p "$deps/bin"
+          ln -s "$(command -v node)" "$deps/bin/node"
+          PINKIE_TEST_MAC_RUNTIME="$deps" node --test --test-concurrency=1 tests/mac-browser-*.test.mjs tests/chat-model-catalog.test.mjs
       - name: Verify tool image trace and Metre sidebar in WebKit on macOS
         timeout-minutes: 5
         env:
@@ -218,6 +226,17 @@ jobs:
           & (Join-Path $deps 'node_modules/.bin/playwright.cmd') install webkit chromium-headless-shell
           if ($LASTEXITCODE -ne 0) { throw 'Unable to install WebKit / Chromium for browser tests' }
           "NODE_PATH=$(Join-Path $deps 'node_modules')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Check background WebView2 and Chromium without activating a window
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          python -m pip install "pywebview==6.2.1" pywin32 pillow
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to install Windows browser test dependencies' }
+          $env:PINKIE_NODE_BIN = (Get-Command node.exe).Source
+          $env:PINKIE_OPENCLAW_ENTRY = Join-Path $env:NODE_PATH 'openclaw/openclaw.mjs'
+          $env:PINKIE_TEST_WIN_DESK = '1'
+          $env:PYTHONUTF8 = '1'
+          python tests/windows_browser_desk_live_test.py
       - name: Verify tool image trace and Metre sidebar in Chrome on Windows
         timeout-minutes: 5
         env:
