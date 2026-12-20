@@ -43,7 +43,7 @@ AVATAR_FILES = (
     ("laolao-mode-unrestricted-hd.png", "workspace-unrestricted", "unrestricted-mode.png"),
 )
 LAUNCHER_SUPPORT_NAMES = (
-    "MaterialPreview.swift", "BrowserControl.swift", "ChatGPTBackgroundWorker.swift",
+    "MaterialPreview.swift", "BrowserControl.swift", "ChatGPTBackgroundWorker.swift", "BrowserDesk.swift", "BrowserPanel.swift",
     "PinkieNative.swift", "LauncherRuntime.swift", "LauncherViews.swift",
     "LauncherServices.swift", "LauncherBrowser.swift", "LauncherWorkspace.swift",
     "LauncherWebBridge.swift", "AppWindow.swift",
