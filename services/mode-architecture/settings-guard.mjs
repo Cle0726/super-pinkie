@@ -569,7 +569,7 @@ export class SettingsGuard {
   }
 
   refusal(label) {
-    return `这是${label}，正式版里不能在聊天中修改，文件没有改动。如果是要改已有模型的看图、思考开关或上下文/回复上限，请用 pinkie_model_capability 工具，或让用户在「设置 → 模型服务」里调整；用户还能改的：记忆（memory/、USER.md）、设置里的偏好、自己的模型和密钥（设置 → 模型服务）、自己的技能（写到 ${this.userSkillsDir()}）。如果是在帮用户写代码，请把文件写在用户的项目目录里。`;
+    return `这是${label}，正式版里不能在聊天中修改，文件没有改动。拉取上游模型请直接用 pinkie_model_capability 的 sync，指定添加用 add，勿要求用户手改文件。如果是要改已有模型的看图、思考开关或上下文/回复上限，请用 pinkie_model_capability 工具，或让用户在「设置 → 模型服务」里调整；用户还能改的：记忆（memory/、USER.md）、设置里的偏好、自己的模型和密钥（设置 → 模型服务）、自己的技能（写到 ${this.userSkillsDir()}）。如果是在帮用户写代码，请把文件写在用户的项目目录里。`;
   }
 
   record(event, reason) {
@@ -586,13 +586,13 @@ export class SettingsGuard {
     if (tool === 'gateway') {
       const action = String(params.action || '');
       if (/^(config\.(apply|patch|set)|update\.run)$/.test(action)) {
-        return decide('正式版里聊天不能修改碧琪的配置或触发更新。如果是要改已有模型的看图、思考开关或上下文/回复上限，请用 pinkie_model_capability 工具，或让用户在「设置 → 模型服务」里调整；其他模型、密钥和偏好请用户在「设置」里改；更新请用设置里的「检查更新」。');
+        return decide('正式版里聊天不能修改碧琪的配置或触发更新。拉取上游模型请直接用 pinkie_model_capability 的 sync，指定添加用 add，勿要求用户手改文件。如果是要改已有模型的看图、思考开关或上下文/回复上限，请用 pinkie_model_capability 工具，或让用户在「设置 → 模型服务」里调整；其他模型、密钥和偏好请用户在「设置」里改；更新请用设置里的「检查更新」。');
       }
       return undefined;
     }
     if (tool === 'exec' || tool === 'bash' || tool === 'process') {
       const command = String(params.command ?? params.cmd ?? params.input ?? '');
-      if (CONFIG_COMMAND.test(command)) return decide('正式版里聊天不能用命令修改碧琪的配置或触发更新。如果是要改已有模型的看图、思考开关或上下文/回复上限，请用 pinkie_model_capability 工具，或让用户在「设置 → 模型服务」里调整；其他模型、密钥和偏好请用户在「设置」里改。其它命令照常可以用。');
+      if (CONFIG_COMMAND.test(command)) return decide('正式版里聊天不能用命令修改碧琪的配置或触发更新。拉取上游模型请直接用 pinkie_model_capability 的 sync，指定添加用 add，勿要求用户手改文件。如果是要改已有模型的看图、思考开关或上下文/回复上限，请用 pinkie_model_capability 工具，或让用户在「设置 → 模型服务」里调整；其他模型、密钥和偏好请用户在「设置」里改。其它命令照常可以用。');
       const blockedManaged = blockedProductManageCommand(command, {stateDir: this.stateDir, home: this.home, skillNames: this.skillNames()});
       if (blockedManaged) return decide(blockedManaged);
       return undefined;

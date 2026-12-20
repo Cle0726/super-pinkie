@@ -342,6 +342,43 @@ class BrowserDesk:
             raise RuntimeError("网页已变化，请重新观察。")
         return value
 
+    def with_surface(self, tab, operation):
+        # A hidden WebView2 suspends its compositor. Temporarily give this
+        # exact view a transparent, non-activating surface, never the desktop.
+        host = self.host
+        def attach():
+            import ctypes
+            tab.desk.check()
+            if tab.view.Visible:
+                return None
+            w = host.WinForms
+            surface = w.Form()
+            surface.FormBorderStyle = getattr(w.FormBorderStyle, "None")
+            surface.ShowInTaskbar = False
+            surface.StartPosition = w.FormStartPosition.Manual
+            surface.Opacity = 0
+            surface.SetBounds(-20000, -20000, tab.view.Width, tab.view.Height)
+            hwnd = ctypes.c_void_p(surface.Handle.ToInt64())
+            user = ctypes.windll.user32
+            style = user.GetWindowLongW(hwnd, -20)
+            user.SetWindowLongW(hwnd, -20, style | 0x08000000 | 0x80)
+            surface.Controls.Add(tab.view)
+            tab.view.Visible = True
+            # Form.Show() asks Windows to activate even with WS_EX_NOACTIVATE.
+            user.ShowWindow(hwnd, 4)  # SW_SHOWNOACTIVATE
+            return surface
+        surface = host._on_ui(attach)
+        try:
+            return operation()
+        finally:
+            if surface is not None:
+                def detach():
+                    if not tab.desk.stopped:
+                        self.panel.content.Controls.Add(tab.view)
+                        self.panel.refresh()
+                    surface.Dispose()
+                host._on_ui(detach)
+
     def native(self, tab, body, deadline):
         host, task, action = self.host, tab.desk, body["action"]
         if not tab.ready.wait(max(0, deadline-time.monotonic())) or not tab.core:
@@ -373,7 +410,7 @@ class BrowserDesk:
                 raise RuntimeError("网页加载失败：" + tab.nav_error)
             result = {"open": True, "page": host._page(tab)}
         elif action == "screenshot":
-            return host._screenshot(tab, body, deadline)
+            return self.with_surface(tab, lambda: host._screenshot(tab, body, deadline))
         elif action == "wait":
             if any(body.get(k) for k in ("ref", "selector", "name", "role", "text")):
                 return host._wait(tab, body, deadline)
@@ -383,7 +420,7 @@ class BrowserDesk:
             return {"waitedMs": ms}
         elif action in ("move", "hover", "drag", "set_slider") or (action == "click" and (
                 body.get("input") == "native" or any(k in body for k in ("x", "button", "clickCount")))):
-            result = host._pointer(tab, action, body, deadline)
+            result = self.with_surface(tab, lambda: host._pointer(tab, action, body, deadline))
         else:
             result = host._dom(tab, action, body, deadline)
         if action not in READS and body.get("observe") is not False:
