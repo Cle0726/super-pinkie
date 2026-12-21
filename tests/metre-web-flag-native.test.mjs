@@ -27,10 +27,13 @@ test('内核开关不伪造初始状态，迟到的读取不能覆盖写入结�
         const enable = host.querySelector('[data-pk-metre-web-action=enable]');
         enable.click();
         enable.click();
+        host.querySelector('[data-pk-metre-web-action=rollback]').click();
+        if (host.querySelectorAll('[data-pk-metre-web-action]:disabled').length !== 2) throw Error('写入中必须禁用两个按钮');
         await Promise.resolve();
       }
       settle(outcome === 'offline' ? {ok: false, enabled: true} : {enabled: false});
       await initial;
+      if (host.querySelector('[data-pk-metre-web-action]:disabled')) throw Error('回执后必须恢复两个按钮');
       const after = state();
       host.remove();
       return {before, after, calls};
