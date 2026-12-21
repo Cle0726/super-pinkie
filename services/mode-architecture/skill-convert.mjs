@@ -2,7 +2,7 @@
 // 只认开头 --- 之间的 YAML 头里的 `key: value` 与 `key:` 下的 `- item` / 缩进行。
 const KEEP = new Set(['license', 'metadata', 'allowed-tools']);
 const VALID_NAME = /^[a-z0-9-]+$/;
-const FIELD = /^([A-Za-z][A-Za-z0-9_-]*):[ \t]*(.*)$/;
+const FIELD = /^([A-Za-z][A-Za-z0-9_-]*):[ \t]*([^\n]*)$/;
 
 function slug(value) {
   const name = String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -15,6 +15,31 @@ function unquote(value) {
     return text.slice(1, -1);
   }
   return text;
+}
+
+// 服务端按 YAML 读取；仅在 description 的单行值需要时加双引号。
+const DESCRIPTION_INDICATORS = '-?:,[]{}#&*!|>%@`';
+const YAML_TYPED_DESCRIPTION = /^(?:~|null|true|false|[+-]?\.(?:inf|nan)|[+-]?(?:0x[0-9a-f]+|0o[0-7]+|(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?))$/i;
+const YAML_CONTROL = /[\x00-\x1f\x7f-\x9f\u2028\u2029\ufffe\uffff]/;
+
+function unquoteDescription(value) {
+  const text = value.trim();
+  if (text.length >= 2 && text.startsWith('"') && text.endsWith('"')) {
+    try { return JSON.parse(text); } catch { /* Keep the converter's fallback for non-JSON quoting. */ }
+  }
+  if (text.length >= 2 && text.startsWith("'") && text.endsWith("'")) {
+    return text.slice(1, -1).replace(/''/g, "'");
+  }
+  return unquote(value);
+}
+
+function quoteDescription(value) {
+  if (!value || value !== value.trim() || DESCRIPTION_INDICATORS.includes(value[0]) ||
+      /:(?:\s|$)|\s#|["'\\]/.test(value) || YAML_CONTROL.test(value) || YAML_TYPED_DESCRIPTION.test(value)) {
+    return JSON.stringify(value).replace(/[\x7f-\x9f\u2028\u2029\ufffe\uffff]/g,
+      char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'));
+  }
+  return value;
 }
 
 // 只读取顶层 description 的 YAML 字面/折叠块，不解析标签、锚点或其他 YAML 结构。
@@ -91,7 +116,7 @@ function parseFrontmatter(lines) {
         i = block.end - 1;
         continue;
       }
-      current = {key: match[1], value: unquote(match[2]), raw: [line]};
+      current = {key: match[1], value: match[1] === 'description' ? unquoteDescription(match[2]) : unquote(match[2]), raw: [line]};
       fields.push(current);
     } else if (current && /^[ \t]+\S/.test(line)) {
       current.raw.push(line);
@@ -115,7 +140,7 @@ function firstParagraph(bodyLines) {
     started = true;
     paragraph.push(line.trim());
   }
-  return Array.from(paragraph.join('')).slice(0, 120).join('');
+  return Array.from(paragraph.join('\n')).slice(0, 120).join('');
 }
 
 /**
@@ -152,7 +177,7 @@ export function convertSkill(text, dirname = '') {
   const description = descriptionField?.value || firstParagraph(body.split('\n'));
   // 原样输出有效块，避免向 YAML 顶层插入未缩进的描述正文。
   const descriptionLines = descriptionField?.block && descriptionField.value
-    ? descriptionField.raw : [`description: ${description}`];
+    ? descriptionField.raw : [`description: ${quoteDescription(description)}`];
   const frontmatter = [`name: ${name}`, ...descriptionLines, ...kept.flatMap(field => field.raw)].join('\n') + '\n';
   return {name, description, frontmatter, body, dropped, text: `---\n${frontmatter}---\n\n${body}\n`};
 }
