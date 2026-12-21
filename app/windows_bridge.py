@@ -323,6 +323,7 @@ class NativeBridge(InAppBrowserBridge):
         suffix = path.suffix.lower()
         mime_types = {
             ".pdf": "application/pdf",
+            ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             ".html": "text/html", ".htm": "text/html",
             ".png": "image/png",
             ".jpg": "image/jpeg", ".jpeg": "image/jpeg",

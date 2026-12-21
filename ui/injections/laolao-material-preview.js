@@ -4,7 +4,7 @@
   /* The rail keeps its existing navigation; this layer adds a small native
      file menu and opens previews only after a user click. */
   const PREVIEWABLE = new Map([
-    ["pdf", "pdf"],
+    ["pdf", "pdf"], ["docx", "word"],
     ["html", "html"], ["htm", "html"],
     ["png", "image"], ["jpg", "image"], ["jpeg", "image"],
     ["gif", "image"], ["webp", "image"], ["avif", "image"],
@@ -33,18 +33,14 @@
   const previewCleanups = new WeakMap();
   const previousResult = window.__laolaoMaterialPreviewResult;
   let requestNumber = 0;
-
   const extensionOf = (value) => {
     const match = String(value || "").trim().match(/\.([a-z0-9]+)(?:[?#].*)?$/i);
     return match ? match[1].toLowerCase() : "";
   };
-
   const previewKind = (value) => PREVIEWABLE.get(extensionOf(value)) || "external";
   const isAbsolute = (value) => /^(?:\/|[A-Za-z]:[\\/])/.test(value);
   const revealLabel = () => /Windows/i.test(window.navigator?.userAgent || "") ? "在文件夹中显示" : "在访达中显示";
-
   const getRoot = (rail) => rail?.querySelector(".chat-workspace-rail__path")?.textContent?.trim() || "";
-
   const pathFromRow = (row, rail) => {
     const name = row?.querySelector(".chat-workspace-rail__file-name")?.textContent?.trim() || "";
     const meta = row?.querySelector(".chat-workspace-rail__file-meta")?.textContent?.trim() || "";
@@ -60,14 +56,11 @@
       : `${root.replace(/[\\/]+$/, "")}/${visiblePath.replace(/^[\\/]+/, "")}`;
     return { name: visiblePath.split(/[\\/]/).pop() || visiblePath, path, kind: previewKind(visiblePath) };
   };
-
   const nativeBridgeAvailable = () => Boolean(
     window.webkit?.messageHandlers?.laolaoMaterialPreview ||
     window.pywebview?.api?.preview_material,
   );
-
   const nextRequestID = () => `material-${Date.now().toString(36)}-${(++requestNumber).toString(36)}`;
-
   const requestNativeAction = (target, action) => {
     const payload = { action, path: target.path, kind: target.kind };
     const macHandler = window.webkit?.messageHandlers?.laolaoMaterialPreview;
@@ -95,7 +88,6 @@
     });
     return Promise.reject(new Error("当前 App 还没有加载文件操作功能。"));
   };
-
   window.__laolaoMaterialPreviewResult = (payload) => {
     const request = pending.get(payload?.requestId);
     if (!request) {
@@ -334,7 +326,7 @@
   window.__laolaoMaterialPreviewToast = revealToast;
 
   const typeLabel = (kind) => ({
-    pdf: "文档", html: "网页", image: "图片", video: "视频", audio: "音频", text: "文本",
+    pdf: "文档", word: "Word 正文", html: "网页", image: "图片", video: "视频", audio: "音频", text: "文本",
   }[kind] || "文件");
 
   const openPreview = (rail, target, registered = null) => {
@@ -418,6 +410,8 @@
       if (!source) throw new Error("预览地址为空。");
       panel.classList.remove("is-loading");
       body.replaceChildren();
+      const documents = window.Pinkie?.outputPreview;
+      if (documents?.isDocument(target.path) && /^data:/i.test(source)) return documents.fromNative(body, target, source, lifecycle.signal);
       if (["pdf", "html", "text"].includes(target.kind)) {
         const frame = document.createElement("iframe");
         frame.className = `laolao-material-preview__document laolao-material-preview__${target.kind}`;
@@ -456,6 +450,7 @@
       message.className = "laolao-material-preview__error";
       message.textContent = error instanceof Error ? error.message : "这个材料暂时无法预览。";
       body.replaceChildren(message);
+      window.Pinkie?.outputPreview?.offerDefault(body, target, () => runFileAction(target, "open-default", rail));
     });
   };
 
@@ -538,7 +533,8 @@
         return null;
       }
     }
-    const linkedPath = normalizePath(decodePath(href));
+    if (href && /^(?:https?:|\/\/)/i.test(href)) return null;
+    const linkedPath = normalizePath(decodePath(href).replace(/^\/([a-z]:[\\/])/i, "$1"));
     if (linkedPath && !href.startsWith("//")) return linkedPath;
     if (code) {
       const exact = pathFromText(code.textContent);
@@ -588,11 +584,13 @@
         return;
       }
     }
+    if (origin.closest(".laolao-delivery-card, .pinkie-file-cards, .laolao-material-preview, .pinkie-art-viewer")) return;
     const path = pathFromChatClick(event, origin);
     const target = targetFromPath(path);
     if (!target) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    if (origin.closest("a[href]") && window.Pinkie?.outputPreview?.isDocument(target.path)) return runFileAction(target, "preview", document.querySelector(RAIL));
     checkAndShowActionMenu(target, origin, origin.closest(RAIL) || document.querySelector(RAIL));
   }, true);
 
@@ -706,8 +704,9 @@
 
   const decorateDeliveryCard = (card) => {
     const target = targetFromPath(card.getAttribute("data-laolao-material-path"));
-    if (!target || deliveryCards.get(card) === target.path) return;
-    deliveryCards.set(card, target.path);
+    const key = target && (nativeBridgeAvailable() ? target.path : "pending:" + target.path);
+    if (!target || deliveryCards.get(card) === key) return;
+    deliveryCards.set(card, key);
     // The bundle supplies an empty host; Lit keeps ownership of the surrounding
     // interpolation. Only this host's children belong to the injection.
     card.replaceChildren();
@@ -730,6 +729,7 @@
     const actions = document.createElement("div");
     actions.className = "laolao-delivery-card__actions";
     const buttons = [];
+    window.Pinkie?.outputPreview?.bindTitle(name, target, () => runFileAction(target, "preview", document.querySelector(RAIL)));
     const inline = (target.kind === "image" || target.kind === "video") && nativeBridgeAvailable();
     const entries = [["预览", "preview"], ["保存到下载", "save"], [revealLabel(), "reveal"]].filter(([, action]) => !(inline && action === "preview"));
     for (const [label, action] of entries) {
@@ -801,9 +801,9 @@
     cardsScheduled = true;
     window.setTimeout(decorateDeliveries, 60);
   };
-  const initialize = () => {
-    initialDecorate();
-    decorateDeliveries();
+  window.addEventListener("pinkie-native-bridge-ready", scheduleDeliveries);
+  window.addEventListener("pywebviewready", scheduleDeliveries);
+  const initialize = () => { initialDecorate(); decorateDeliveries();
     if (typeof MutationObserver === "function") {
       window.Pinkie?.domWatch?.createObserver(scheduleDeliveries)?.watch(document.body, {childList:true, attributes:true, attributeFilter:["data-laolao-material-path"]});
     }
