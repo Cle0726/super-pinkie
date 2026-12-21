@@ -127,7 +127,7 @@
     if (!target || target.querySelector('.pk-metre-prefs')) return;
     card = node('section', S + 'card pk-metre-prefs');
     const head = node('header', S + 'card-header');
-    const icon = node('span', S + 'icon', '♩'); icon.setAttribute('aria-hidden', 'true');
+    const icon = node('span', S + 'icon'); window.Pinkie?.pageTools?.putIcon(icon, 'history'); icon.setAttribute('aria-hidden', 'true');
     head.append(icon, node('h3', S + 'card-title', '对话'));
     card.append(head);
     const [scrollRow, sb] = segRow('pk-metre-prefs-scroll', '自动滚动', '有新回答时，对话要不要自己滚到最下面。「接近底部时」：你往上翻着看的时候不打断你。', SCROLL, 'scroll', chooseScroll);
@@ -146,7 +146,7 @@
     footer ? footer.before(card) : target.append(card);
     skillsCard = node('section', S + 'card pk-metre-skills');
     const skHead = node('header', S + 'card-header');
-    const skIcon = node('span', S + 'icon', '✦'); skIcon.setAttribute('aria-hidden', 'true');
+    const skIcon = node('span', S + 'icon'); window.Pinkie?.pageTools?.putIcon(skIcon, 'effects'); skIcon.setAttribute('aria-hidden', 'true');
     skHead.append(skIcon, node('h3', S + 'card-title', '技能'));
     const skRow = node('div', S + 'row'), skCopy = node('div', S + 'row-copy'), skControl = node('div', S + 'row-control');
     skCopy.append(node('span', S + 'row-title', '管理技能'));

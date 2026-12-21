@@ -182,7 +182,7 @@
     if (!target || target.querySelector('.pk-metre-allow')) return;
     card = node('section', S + 'card pk-metre-allow');
     const head = node('header', S + 'card-header');
-    const icon = node('span', S + 'icon', '♮'); icon.setAttribute('aria-hidden', 'true');
+    const icon = node('span', S + 'icon'); window.Pinkie?.pageTools?.putIcon(icon, 'shield'); icon.setAttribute('aria-hidden', 'true');
     head.append(icon, node('h3', S + 'card-title', '允许的命令'));
     card.append(head);
     statusEl = node('p', S + 'card-hint pk-metre-allow__status'); statusEl.setAttribute('role', 'status');
