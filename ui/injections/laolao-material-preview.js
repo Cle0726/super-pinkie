@@ -4,7 +4,7 @@
   /* The rail keeps its existing navigation; this layer adds a small native
      file menu and opens previews only after a user click. */
   const PREVIEWABLE = new Map([
-    ["pdf", "pdf"], ["docx", "word"],
+    ["pdf", "pdf"], ["docx", "word"], ["xlsx", "sheet"], ["pptx", "slides"],
     ["html", "html"], ["htm", "html"],
     ["png", "image"], ["jpg", "image"], ["jpeg", "image"],
     ["gif", "image"], ["webp", "image"], ["avif", "image"],
@@ -326,7 +326,7 @@
   window.__laolaoMaterialPreviewToast = revealToast;
 
   const typeLabel = (kind) => ({
-    pdf: "文档", word: "Word 正文", html: "网页", image: "图片", video: "视频", audio: "音频", text: "文本",
+    pdf: "文档", word: "Word 正文", sheet: "表格", slides: "演示文稿", html: "网页", image: "图片", video: "视频", audio: "音频", text: "文本",
   }[kind] || "文件");
 
   const openPreview = (rail, target, registered = null) => {
@@ -382,7 +382,7 @@
     body.className = "laolao-material-preview__body";
     const loading = document.createElement("p");
     loading.className = "laolao-material-preview__loading";
-    loading.textContent = target.kind === "pdf" ? "正在翻开文档…"
+    loading.textContent = ["pdf", "word", "sheet", "slides"].includes(target.kind) ? "正在翻开文档…"
       : target.kind === "html" ? "正在打开网页…"
       : target.kind === "video" ? "正在加载视频…"
       : target.kind === "audio" ? "正在加载音频…"

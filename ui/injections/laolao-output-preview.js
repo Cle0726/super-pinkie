@@ -10,54 +10,226 @@
   };
   const decode = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
   const utf8 = bytes => new TextDecoder().decode(bytes);
-  const invalid = () => new Error('无法读取这份 Word 文档，请用默认应用打开。');
+  const invalid = () => new Error('无法读取这份文档，请用默认应用打开。');
 
-  // Read just word/document.xml from a DOCX. Do not resolve external resources,
-  // attachments, macros, or unpack any paths to disk. Bound actual inflated bytes.
-  async function wordXML(bytes) {
+  // Only read requested XML parts. Never unpack paths, dereference external
+  // links, evaluate spreadsheets or run macros. Bound both declared and actual output.
+  function parts(bytes) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const u16 = i => view.getUint16(i, true);
-    const u32 = i => view.getUint32(i, true);
-    const limit = 8 * 1024 * 1024;
+    const u16 = i => view.getUint16(i, true), u32 = i => view.getUint32(i, true);
+    const files = new Map();
     let end = bytes.length - 22;
     while (end >= Math.max(0, bytes.length - 65557) && u32(end) !== 0x06054b50) end--;
-    if (end < 0 || u32(end) !== 0x06054b50) throw invalid();
+    if (end < 0 || u32(end) !== 0x06054b50 || u16(end + 10) > 4096) throw invalid();
     let i = u32(end + 16);
-    for (let n = 0; n < Math.min(u16(end + 10), 4096); n++) {
+    for (let n = 0; n < u16(end + 10); n++) {
       if (i + 46 > end || u32(i) !== 0x02014b50) throw invalid();
       const name = utf8(bytes.subarray(i + 46, i + 46 + u16(i + 28)));
-      if (name === 'word/document.xml') {
-        const offset = u32(i + 42), size = u32(i + 24), compressed = u32(i + 20);
-        if (size > limit || u32(offset) !== 0x04034b50 || (u16(i + 8) & 1)) throw invalid();
-        const start = offset + 30 + u16(offset + 26) + u16(offset + 28);
-        if (start + compressed > i) throw invalid();
-        const raw = bytes.subarray(start, start + compressed);
-        if (u16(i + 10) === 0 && size === raw.length) return utf8(raw);
-        if (u16(i + 10) !== 8) throw invalid();
-        const reader = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
-        const output = new Uint8Array(size);
-        let at = 0;
-        try {
-          while (true) {
-            const {done, value} = await reader.read();
-            if (done) break;
-            if (value.length > size - at) throw invalid();
-            output.set(value, at);
-            at += value.length;
-          }
-        } finally { await reader.cancel().catch(() => {}); }
-        if (at !== size) throw invalid();
-        return utf8(output);
-      }
+      if (files.has(name)) throw invalid();
+      files.set(name, i);
       i += 46 + u16(i + 28) + u16(i + 30) + u16(i + 32);
     }
-    throw invalid();
+    async function read(name) {
+      const i = files.get(name);
+      if (i === undefined) throw invalid();
+      const offset = u32(i + 42), size = u32(i + 24), compressed = u32(i + 20);
+      if (size > 8 * 1024 * 1024 || u32(offset) !== 0x04034b50 || (u16(i + 8) & 1)) throw invalid();
+      const start = offset + 30 + u16(offset + 26) + u16(offset + 28);
+      if (start + compressed > i) throw invalid();
+      const raw = bytes.subarray(start, start + compressed);
+      if (u16(i + 10) === 0 && size === raw.length) return utf8(raw);
+      if (u16(i + 10) !== 8) throw invalid();
+      const reader = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+      const output = new Uint8Array(size);
+      let at = 0;
+      try {
+        while (true) {
+          const {done, value} = await reader.read();
+          if (done) break;
+          if (value.length > size - at) throw invalid();
+          output.set(value, at);
+          at += value.length;
+        }
+      } finally { await reader.cancel().catch(() => {}); }
+      if (at !== size) throw invalid();
+      return utf8(output);
+    }
+    async function xml(name) {
+      const source = await read(name);
+      if (/<!DOCTYPE|<!ENTITY/i.test(source)) throw invalid();
+      const doc = new DOMParser().parseFromString(source, 'application/xml');
+      if (doc.querySelector('parsererror')) throw invalid();
+      return doc;
+    }
+    return {xml, has: name => files.has(name)};
+  }
+
+  const tags = (doc, name) => doc.getElementsByTagNameNS('*', name);
+  const runs = block => Array.from(tags(block, 't'), n => n.textContent).join('');
+  const control = (text, fn) => {
+    const button = node('button', text);
+    button.type = 'button';
+    button.addEventListener('click', fn);
+    return button;
+  };
+  const maxRows = 2000, maxColumns = 80;
+  function grid(host, rows, truncated = false) {
+    if (!rows.length) { host.append(node('p', '空表格')); return; }
+    const table = node('table'), frame = node('div'), pager = node('div');
+    frame.className = 'pinkie-doc-scroll';
+    pager.className = 'pinkie-doc-actions';
+    frame.append(table);
+    const width = Math.max(1, ...rows.map(row => row.length));
+    let start = 0;
+    const previous = control('上一页', () => { start -= 50; show(); });
+    const next = control('下一页', () => { start += 50; show(); });
+    const status = node('span');
+    function show() {
+      table.replaceChildren();
+      const header = table.insertRow();
+      header.append(node('th', '#'));
+      for (let c = 0; c < width; c++) {
+        const high = Math.floor(c / 26);
+        header.append(node('th', (high ? String.fromCharCode(64 + high) : '') + String.fromCharCode(65 + c % 26)));
+      }
+      const end = Math.min(start + 50, rows.length);
+      for (let i = start; i < end; i++) {
+        const tr = table.insertRow();
+        tr.append(node('th', rows[i].number || i + 1));
+        for (let j = 0; j < width; j++) tr.insertCell().textContent = rows[i][j] ?? '';
+      }
+      status.textContent = (start + 1) + '–' + end + ' / ' + rows.length + ' 行';
+      previous.disabled = start === 0;
+      next.disabled = end >= rows.length;
+      frame.scrollTop = frame.scrollLeft = 0;
+    }
+    if (rows.length > 50) pager.append(previous, next);
+    pager.append(status);
+    if (truncated) pager.append(node('small', '仅显示部分数据'));
+    host.append(pager, frame);
+    show();
+  }
+
+  function delimited(host, source, delimiter) {
+    if (source.length > 4 * 1024 * 1024) throw invalid();
+    const rows = [];
+    let quoted = false, value = '', row = [], truncated = false;
+    function field() {
+      if (row.length < maxColumns) row.push(value);
+      else truncated = true;
+      value = '';
+    }
+    for (let i = 0; i < source.length; i++) {
+      const c = source[i];
+      if (quoted && c === '"' && source[i + 1] === '"') { value += '"'; i++; }
+      else if (c === '"' && (quoted || !value)) quoted = !quoted;
+      else if (!quoted && c === delimiter) field();
+      else if (!quoted && (c === '\r' || c === '\n')) {
+        if (c === '\r' && source[i + 1] === '\n') i++;
+        field();
+        rows.push(row);
+        row = [];
+        if (rows.length >= maxRows) { truncated ||= i < source.length - 1; break; }
+      } else value += c;
+    }
+    if (row.length || value) { field(); rows.push(row); }
+    grid(host, rows, truncated);
+  }
+
+  function sheet(host, doc, strings) {
+    const rows = [];
+    let truncated = false, remaining = 2000000;
+    for (const line of tags(doc, 'row')) {
+      if (rows.length >= maxRows || remaining <= 0) { truncated = true; break; }
+      const values = [];
+      values.number = line.getAttribute('r');
+      for (const cell of line.children) {
+        if (cell.localName !== 'c') continue;
+        const letters = /^([A-Z]{1,3})\d+$/.exec(cell.getAttribute('r'))?.[1];
+        const col = letters ? [...letters].reduce((v, c) => v * 26 + c.charCodeAt(0) - 64, 0) - 1 : values.length;
+        if (col >= maxColumns) { truncated = true; continue; }
+        const type = cell.getAttribute('t');
+        const raw = tags(cell, 'v')[0]?.textContent;
+        let text = raw ?? '';
+        if (type === 's') text = strings[Number(raw)] ?? '';
+        if (type === 'inlineStr') text = runs(cell);
+        if (type === 'b') text = raw === '1' ? 'TRUE' : 'FALSE';
+        if (raw == null && tags(cell, 'f').length) text = '=' + tags(cell, 'f')[0].textContent;
+        if (text.length > Math.min(32768, remaining)) truncated = true;
+        values[col] = text.slice(0, Math.min(32768, remaining));
+        remaining -= values[col].length;
+        if (!remaining) break;
+      }
+      rows.push(values);
+    }
+    grid(host, rows, truncated);
+  }
+
+  // Use the package's order and titles, never assume that slide1 or sheet1 is first.
+  async function office(host, bytes, slides, signal) {
+    const zip = parts(bytes);
+    const folder = slides ? 'ppt/' : 'xl/';
+    const main = slides ? 'presentation.xml' : 'workbook.xml';
+    const doc = await zip.xml(folder + main);
+    const rels = await zip.xml(folder + '_rels/' + main + '.rels');
+    const targets = new Map();
+    for (const rel of tags(rels, 'Relationship')) {
+      if (rel.getAttribute('TargetMode') === 'External') continue;
+      const target = rel.getAttribute('Target') || '';
+      const part = target.startsWith('/') ? target.slice(1) : folder + target;
+      if (/^(xl\/worksheets|ppt\/slides)\/[^/]+\.xml$/.test(part) && zip.has(part)) targets.set(rel.getAttribute('Id'), part);
+    }
+    const pages = [];
+    for (const item of tags(doc, slides ? 'sldId' : 'sheet')) {
+      if (['hidden','veryHidden'].includes(item.getAttribute('state'))) continue;
+      const rel = [...item.attributes].find(a => a.localName === 'id' && a.prefix);
+      const file = targets.get(rel?.value);
+      if (file && file.startsWith(folder)) pages.push({file, label:item.getAttribute('name') || '第 ' + (pages.length + 1) + ' 页'});
+      if (pages.length >= 1000) break;
+    }
+    if (!pages.length) throw invalid();
+    const strings = [];
+    if (!slides && zip.has('xl/sharedStrings.xml')) {
+      const shared = await zip.xml('xl/sharedStrings.xml');
+      for (const si of tags(shared, 'si')) strings.push(runs(si));
+    }
+    const bar = node('div'), select = node('select'), view = node('section');
+    bar.className = 'pinkie-doc-actions';
+    select.setAttribute('aria-label', slides ? '选择幻灯片' : '选择工作表');
+    pages.forEach(p => select.append(node('option', p.label)));
+    const prev = control('上一' + (slides ? '页' : '张'), () => change(select.selectedIndex - 1));
+    const next = control('下一' + (slides ? '页' : '张'), () => change(select.selectedIndex + 1));
+    bar.append(prev, select, next, node('small', slides ? '幻灯片文字预览' : '工作表数据预览'));
+    host.append(bar, view);
+    let revision = 0;
+    async function change(index) {
+      const turn = ++revision;
+      select.selectedIndex = index;
+      prev.disabled = !index;
+      next.disabled = index === pages.length - 1;
+      view.replaceChildren(node('p','正在读取…'));
+      try {
+        const part = await zip.xml(pages[index].file);
+        if (turn !== revision || signal?.aborted) return;
+        view.replaceChildren();
+        if (!slides) return sheet(view, part, strings);
+        view.className = 'pinkie-doc-slide';
+        for (const p of tags(part, 'p')) {
+          const text = runs(p);
+          if (text.trim()) view.append(node(view.childElementCount ? 'p' : 'h2', text));
+          if (view.childElementCount >= 500) { view.append(node('small','仅显示前 500 段')); break; }
+        }
+        if (!view.childElementCount) view.append(node('p', '本页没有可预览的文字，请用演示软件查看图片或图表。'));
+      } catch {
+        if (turn === revision && !signal?.aborted) view.replaceChildren(node('p','本页读取失败，请用默认应用查看。'));
+      }
+    }
+    select.addEventListener('change', () => change(select.selectedIndex));
+    await change(0);
   }
 
   async function word(root, bytes) {
-    const xml = await wordXML(bytes);
-    if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw invalid();
-    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    const doc = await parts(bytes).xml('word/document.xml');
     const body = doc.getElementsByTagNameNS('*', 'body')[0];
     if (!body || doc.querySelector('parsererror')) throw invalid();
     const text = block => Array.from(block.getElementsByTagNameNS('*', 't'), t => t.textContent).join('');
@@ -131,10 +303,32 @@
     root.className = 'pinkie-doc-preview';
     root.setAttribute('aria-label', title);
     host.replaceChildren(root);
+    if (media.has(ext)) {
+      const player = node(['mp3','m4a','wav'].includes(ext) ? 'audio' : 'video');
+      player.controls = true;
+      player.preload = 'metadata';
+      player.playsInline = true;
+      player.setAttribute('aria-label', title);
+      player.addEventListener('error', () => {
+        if (!signal?.aborted) root.append(node('p','当前环境无法解码这份媒体，请用默认应用打开。'));
+      }, {once:true});
+      player.src = 'data:' + preview.mime + ';base64,' + preview.data;
+      signal?.addEventListener('abort', () => { player.pause(); player.removeAttribute('src'); player.load(); }, {once:true});
+      root.append(player);
+      return;
+    }
     const bytes = preview.encoding === 'base64' ? decode(preview.data) : null;
     if (ext === 'pdf') return pdf(root, bytes, title, signal);
     if (ext === 'docx') return word(root, bytes);
+    if (ext === 'xlsx' || ext === 'pptx') return office(root, bytes, ext === 'pptx', signal);
     const source = bytes ? utf8(bytes) : preview.data;
+    if (ext === 'csv' || ext === 'tsv') return delimited(root, source.replace(/^\uFEFF/, ''), ext === 'csv' ? ',' : '\t');
+    if (ext !== 'md' && ext !== 'markdown') {
+      // Keep large IDs, indentation and duplicate JSON fields exactly as written.
+      if (source.length > 1000000) root.append(node('small', '仅显示前 100 万个字符'));
+      root.append(node('pre', source.slice(0, 1000000)));
+      return;
+    }
     const markdown = window.PinkieSessionTools?.markdownToHtml;
     if (!markdown) { root.append(node('pre', source)); return; }
     // Parse in an inert template. Never fetch trackers embedded in documents.
@@ -215,15 +409,18 @@
     return match ? match[1].toLowerCase() : "";
   };
 
-  const isDocument = path => ['md','markdown','docx','pdf'].includes(extensionOf(path));
+  const media = new Set('mp4 mov m4v webm mp3 m4a wav'.split(' '));
+  const documents = new Set(('md markdown docx pdf xlsx pptx csv tsv txt text log json yaml yml xml toml ini conf ' +
+    'swift py js mjs cjs ts tsx jsx css scss sh bash zsh c h cpp hpp rs go java kt rb php sql diff patch plist').split(' '));
+  const isDocument = path => documents.has(extensionOf(path)) || media.has(extensionOf(path));
   function fromNative(body, target, source, signal) {
     const encoded = /^data:[^,]+;base64,/i.exec(source);
     if (!encoded) throw new Error('预览数据不完整');
-    return render(body, extensionOf(target.path), {encoding:'base64',data:source.slice(encoded[0].length)}, target.name, signal);
+    return render(body, extensionOf(target.path), {encoding:'base64',mime:source.slice(5,source.indexOf(';')),data:source.slice(encoded[0].length)}, target.name, signal);
   }
 
   function bindTitle(name, target, open) {
-    if (!isDocument(target.path)) return;
+    if (target.kind === 'external' || (!target.kind && !isDocument(target.path))) return;
     name.tabIndex = 0;
     name.setAttribute('role', 'button');
     name.onclick = open;
@@ -232,8 +429,11 @@
     };
   }
 
+  // A preview is not consent to run a delivered script. Restrict shell handoff
+  // to ordinary document/media types, even in the failed-preview path.
+  const canOpen = path => /\.(?:pdf|docx|xlsx|pptx|csv|tsv|txt|md|markdown|json|log|html?|png|jpe?g|gif|webp|svg|bmp|avif|mp[34]|mov|m4[av]|wav|webm)$/i.test(path);
   function offerDefault(body, target, open) {
-    if (!isDocument(target.path)) return;
+    if (!isDocument(target.path) || !canOpen(target.path)) return;
     const button = node('button', '用默认应用打开');
     button.type = 'button';
     button.className = 'laolao-material-menu__item';
@@ -241,5 +441,5 @@
     body.append(button);
   }
 
-  hostApi.outputPreview = Object.freeze({render, fromNative, isDocument, bindTitle, offerDefault, mountImage, readPreview, findTurn});
+  hostApi.outputPreview = Object.freeze({render, fromNative, isDocument, canOpen, bindTitle, offerDefault, mountImage, readPreview, findTurn});
 })();

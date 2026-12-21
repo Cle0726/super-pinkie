@@ -56,3 +56,61 @@
 }
 .laolao-delivery-card__name[role="button"] { cursor: pointer; }
 .laolao-delivery-card__name[role="button"]:hover { text-decoration: underline; }
+
+.pinkie-doc-preview :is(audio, video) { display: block; width: 100%; max-height: 75vh; margin: 20px auto; }
+.pinkie-doc-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  font-size: 13px;
+}
+.pinkie-doc-actions :is(button, select) {
+  min-width: 0;
+  max-width: 100%;
+  color: inherit;
+  font: inherit;
+  padding: 5px 10px;
+  background: var(--metre-surface, var(--card, #fff));
+  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+  border-radius: 7px;
+  cursor: pointer;
+}
+.pinkie-doc-actions :is(button:disabled, small) { opacity: .65; cursor: default; }
+.pinkie-doc-actions button:enabled:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
+.pinkie-doc-scroll {
+  overflow: auto;
+  max-height: 60vh;
+  margin-top: 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.pinkie-doc-scroll table { min-width: 100%; }
+.pinkie-doc-scroll :is(td, th) {
+  min-width: 64px;
+  max-width: 360px;
+  padding: 6px 12px;
+  text-align: left;
+  vertical-align: top;
+  border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+}
+.pinkie-doc-scroll th {
+  position: sticky;
+  left: 0;
+  min-width: 2em;
+  text-align: center;
+  background: color-mix(in srgb, currentColor 6%, var(--metre-surface, var(--card, #fff)));
+}
+.pinkie-doc-scroll tr:first-child th { top: 0; z-index: 1; }
+.pinkie-doc-scroll tr:first-child th:first-child { z-index: 2; }
+.pinkie-doc-scroll tr:first-child th:not(:first-child) { left: auto; }
+.pinkie-doc-slide {
+  padding: clamp(12px, 5%, 42px);
+  margin-top: 16px;
+  border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  border-radius: 12px;
+  line-height: 1.6;
+}
+.pinkie-doc-slide h2 { margin: 0 0 18px; font-size: 1.4em; }
