@@ -9,8 +9,8 @@
     "observeUnclear": 3,
     "setIntervalRefs": 9,
     "windowGlobalsIndirect": 1,
-    "windowGlobals": 90,
-    "windowGlobalsPerFileSum": 94
+    "windowGlobals": 89,
+    "windowGlobalsPerFileSum": 93
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -308,19 +308,6 @@
       "observeUnclear": 0,
       "setIntervalRefs": 0,
       "setIntervals": 2,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-composer-dock.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 117,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 1,
       "windowGlobalsIndirect": 0

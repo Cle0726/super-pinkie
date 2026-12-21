@@ -1,22 +1,21 @@
 // 第四批 I3 复发测试：原生 ↑/↓ 翻输入历史后只改 state.chatMessage、不请求重画，输入框的字不跟着变。
-// laolao-composer-history.js 在冒泡阶段补一次重画。这里用假的聊天面板模拟原生这一缺口，真浏览器里跑。
+// 内核 composer-history 在冒泡阶段补一次重画。这里用假的聊天面板模拟原生这一缺口，真浏览器里跑。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {fileURLToPath} from 'node:url';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
-const inj = (f) => fileURLToPath(new URL('../ui/injections/' + f, import.meta.url));
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
 
-const PAGE = `<!doctype html><html><body>
+const PAGE = `<!doctype html><html data-laolao-mode="chat"><body>
 <openclaw-chat-pane><div class="agent-chat__composer-combobox"><textarea></textarea></div></openclaw-chat-pane>
 <div class="elsewhere"><textarea class="other"></textarea></div></body></html>`;
 
 // 和原生一样：历史走一步就改草稿并 preventDefault，但不重画；重画（requestUpdate）走微任务，把草稿写回输入框。
 const FAKE_NATIVE = () => {
   const pane = document.querySelector('openclaw-chat-pane');
-  const input = pane.querySelector('textarea');
+  const input = pane.querySelector('openclaw-chat-pane textarea');
   const history = ['上一句', '更早一句'];
   window.updates = 0;
   pane.state = {chatMessage: '', index: -1, requestUpdate() {}};
@@ -35,9 +34,10 @@ const FAKE_NATIVE = () => {
 
 async function open(browser, withFix) {
   const page = await browser.newPage({viewport: {width: 800, height: 400}});
-  await page.setContent(PAGE);
+  await page.route('http://pinkie.test/**', route => route.fulfill({contentType: 'text/html', body: PAGE}));
+  await page.goto('http://pinkie.test/');
   await page.evaluate(FAKE_NATIVE);
-  if (withFix) await page.addScriptTag({path: inj('laolao-composer-history.js')});
+  if (withFix) await bootControlUi(page, () => !!window.__pinkieComposerDock);
   await page.locator('openclaw-chat-pane textarea').click();
   return page;
 }
