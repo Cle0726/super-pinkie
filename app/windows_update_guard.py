@@ -74,7 +74,7 @@ def _mirror_base(value):
 
 
 def update_mirrors(resource_root):
-    """国内线路的候选，按顺序试：先国内存储桶（发版时配置了才有），再 GitHub 加速代理。
+    """国内线路的候选：打包配置里的存储桶、加速线路和可选官方直连。
 
     `update-mirrors.json` 由发版流程写进包里：{"bucket": "https://…/super-pinkie/", "proxies": [...]}。
     文件不存在或写错时只用内置的加速代理。
@@ -102,6 +102,9 @@ def update_mirrors(resource_root):
         if urllib.parse.urlparse(base).hostname.lower() in UPDATE_RELEASE_API_PROXY_HOSTS:
             route["release_api"] = base + UPDATE_API_URL
         routes.append(route)
+    if settings.get("includeOfficial") is True:
+        routes.append({"label": "官方直连", "manifest": f"{UPDATE_RELEASES_URL}/latest/download/{UPDATE_MANIFEST_NAME}",
+                       "asset": lambda version, name: f"{UPDATE_RELEASES_URL}/download/v{version}/{name}"})
     return routes
 
 
