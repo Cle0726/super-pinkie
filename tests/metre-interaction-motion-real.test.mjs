@@ -253,7 +253,8 @@ test('日夜模式：发送键和选中模式共用墨色，文字对比度足�
   const luminance = rgb => rgb.match(/[\d.]+/g).slice(0,3).map(c => Number(c)/255)
     .map(c => c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4)
     .reduce((sum,c,i) => sum + c*[.2126,.7152,.0722][i], 0);
-  assert.notEqual(samples[0].bg, samples[1].bg);
+  assert.equal(samples[0].bg, "rgb(27, 26, 24)");
+  assert.equal(samples[1].bg, "rgb(236, 234, 228)");
   for (const sample of samples) {
     assert.equal(sample.bg, sample.send);
     assert.equal(sample.color, sample.ink);

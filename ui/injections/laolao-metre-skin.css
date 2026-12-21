@@ -868,7 +868,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-tr
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input button.chat-send-btn { right: 10px !important; bottom: 49px !important; width: 32px !important; height: 32px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .laolao-context-viewer { margin-right: 0 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton { margin-left: 2px !important; background: transparent !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton__seg[aria-checked="true"] { background: var(--metre-cobalt) !important; box-shadow: none !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton__seg[aria-checked="true"] { background: var(--metre-text) !important; box-shadow: none !important; }
 /* 首页小标题：照截图，左边标题、右边一个入口，不画线 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__recent > h3::after { content: none !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-startup-home__recent > h3 { font: 400 14.5px/1.4 var(--metre-sans) !important; margin: 0 8px 8px !important; }
@@ -1943,7 +1943,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .agent-ch
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .agent-chat__input button.chat-send-btn.chat-send-btn--voice {
   border-radius: 8px !important;
   border: 0 !important;
-  background: var(--metre-cobalt) !important;
+  background: var(--metre-text) !important;
   background-image: none !important;
   color: var(--metre-surface) !important;
   box-shadow: var(--metre-key-depth, none) !important;
@@ -1953,7 +1953,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .agent-ch
 }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .agent-chat__input button.chat-send-btn::before,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .agent-chat__input button.chat-send-btn::after { box-shadow: none !important; }   /* 11-24：::after 是停止键「运行中」的拍子线（laolao-metre-keys.css） */
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .agent-chat__input button.chat-send-btn:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--metre-cobalt) 86%, var(--metre-text)) !important; }   /* 键盘焦点的钴蓝一圈在 keys.css */
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .agent-chat__input button.chat-send-btn:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--metre-text) 89%, var(--metre-surface)) !important; }   /* 键盘焦点的钴蓝一圈在 keys.css */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .agent-chat__input button.chat-send-btn.chat-send-btn--stop { background: var(--metre-text) !important; color: var(--metre-bg) !important; }
 
 /* ---------- 真机回归 2（11-16 用户截图：「排版问题，重复问题」）----------
