@@ -281,9 +281,7 @@
         "laolao-metre-perm.js",
         "laolao-metre-suggest.js",
         "laolao-metre-pr.js",
-        "laolao-metre-ship.js",
-        "laolao-metre-outputs.css",
-        "laolao-metre-outputs.js"
+        "laolao-metre-ship.js"
       ]
     },
     {

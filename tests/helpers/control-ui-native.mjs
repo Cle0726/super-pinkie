@@ -14,7 +14,20 @@ export async function bootControlUi(page, ready) {
     if (!fs.statSync(asset, {throwIfNoEntry: false})?.isFile()) return route.fulfill({status: 404});
     return route.fulfill({path: asset});
   });
-  for (const href of styles) await page.addStyleTag({url: new URL(href, page.url()).href});
+  for (const href of styles) {
+    const url = new URL(href, page.url());
+    // WebKit stops parsing large intercepted stylesheets partway through.
+    // Inline the same bundle there, resolving relative assets against its original URL.
+    if (page.context().browser()?.browserType().name() === 'webkit') {
+      const content = fs.readFileSync(path.join(root, href), 'utf8').replace(
+        /url\((["']?)(?![a-z]+:|[/#])([^"'()]+)\1\)/gi,
+        (_, quote, file) => 'url("' + new URL(file, url).href + '")',
+      );
+      await page.addStyleTag({content});
+    } else {
+      await page.addStyleTag({url: url.href});
+    }
+  }
   if (!await page.evaluate(() => !!window.Pinkie?.domWatch)) await page.addScriptTag({path: fileURLToPath(new URL('../../ui/injections/laolao-dom-watch.js', import.meta.url))});
   await page.addScriptTag({type: 'module', url: new URL(entry, page.url()).href});
   await page.waitForFunction(ready, null, {timeout: 5000});
