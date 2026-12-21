@@ -1,4 +1,5 @@
-// M14：Metre 里「朗读这条回答」（laolao-metre-read.js）。
+import {bootControlUi} from './helpers/control-ui-native.mjs';
+// M14：Metre 里「朗读这条回答」（内核）。
 // 用一个可控的 speechSynthesis 替身走完整个过程：点了开始念、键变「停止朗读」、念完自己复原、
 // 一次只念一条、再点就停、换会话 / 离开 Metre 会停；不念代码块、链接、来源角标；其他模式不出键。
 import {test, after} from 'node:test';
@@ -8,15 +9,13 @@ import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = rel => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-const js = read('../ui/injections/laolao-metre-read.js');
-const domWatch = read('../ui/injections/laolao-dom-watch.js');
 const head = read('../ui/injections/laolao-head.fragment.html');
 const regions = JSON.parse(read('../ui/injections/regions.json'));
 
 // row=true：碧琪的按键行已经画好；row=false：后端元数据还没到，只有原生底部按键区（朗读键要退回放在这里）。
 const group = (id, html, row = true) => `<div class="chat-group assistant" id="${id}"><div class="chat-group-messages"><div class="chat-bubble"><div class="chat-text">${html}</div></div></div>
   <div class="chat-group-footer"><div class="chat-group-footer-actions">${row ? '<div class="pinkie-msg-row pinkie-msg-row--assistant"><button class="pinkie-msg-btn">复制</button></div>' : '<button class="chat-group-delete" aria-label="删除消息">x</button>'}</div></div></div>`;
-const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><body><div class="chat-thread">
+const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><head><meta charset="utf-8"></head><body><div class="chat-thread">
 ${group('a', '<p>第一段。说两句<a class="pinkie-cite" href="https://x.dev">1</a>。</p><pre><code>rm -rf /</code></pre><ul><li>要点一 https://example.com/x</li><li>要点二</li></ul>')}
 ${group('b', '<p>Second answer.</p>', false)}
 ${group('c', '<pre><code>only code</code></pre>')}
@@ -45,7 +44,7 @@ async function start() {
   let lib;
   try { lib = playwright(); } catch { return {why: 'Playwright is not installed here'}; }
   for (const options of [{}, {channel: 'chrome'}, {channel: 'msedge'}]) {
-    try { return await lib.chromium.launch({headless: true, ...options}); } catch {}
+    try { return await lib[process.env.PINKIE_IMAGE_UI_ENGINE || "chromium"].launch({headless: true, ...options}); } catch {}
   }
   return {why: 'no Chromium browser here'};
 }
@@ -60,19 +59,18 @@ async function open(browser, mode) {
   await tab.route('http://127.0.0.1:30122/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page(mode)}));
   await tab.goto('http://127.0.0.1:30122/chat');
   await tab.evaluate(fakeSpeech);
-  await tab.addScriptTag({content: domWatch});
-  await tab.addScriptTag({content: js});
+  await tab.evaluate(mode => localStorage.setItem('laolao:active-mode', mode), mode);
+  await bootControlUi(tab, () => !!window.Pinkie?.metreRead && !!window.Pinkie?.metreCite);
   return tab;
 }
 const state = (tab, id) => tab.locator(`#${id} .pk-mread`).getAttribute('aria-pressed');
 // domWatch 的 immediate 首绘用单次 rAF 调度，等两帧（双 rAF）确保这次绘制落地；写法同 metre-pr-real.test.mjs 的 settle()。
 const settle = (tab) => tab.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
-test('loaded after the cite files, owned by the metre region, no new observer / interval / window.__ global', () => {
-  assert.ok(head.indexOf('laolao-metre-read.js?v=@hash') > head.indexOf('laolao-metre-cite.js?v=@hash'));
-  const metre = regions.regions.find(r => r.id === 'metre');
-  assert.ok(metre.files.includes('laolao-metre-read.js'));
-  assert.doesNotMatch(js, /new\s+MutationObserver|setInterval\s*\(|window\.__\w+\s*=(?!=)/);
+test('朗读和引用只由内核加载', () => {
+  for (const source of [head, JSON.stringify(regions)]) {
+    assert.doesNotMatch(source, /laolao-metre-(?:read|cite)\.(?:js|css)/);
+  }
 });
 
 test('in Metre: read one answer, show it is playing, reset when done, one at a time, stop on mode change', {timeout: 60_000}, async t => {
@@ -90,6 +88,7 @@ test('in Metre: read one answer, show it is playing, reset when done, one at a t
     const button = tab.getByRole('button', {name: '朗读'}).first();
     assert.equal(await state(tab, 'a'), 'false');
 
+    await tab.locator('#a').hover();
     await button.click();
     assert.equal(await state(tab, 'a'), 'true');
     assert.equal(await tab.locator('#a .pk-mread').getAttribute('aria-label'), '停止朗读');
@@ -107,29 +106,36 @@ test('in Metre: read one answer, show it is playing, reset when done, one at a t
     assert.equal(await state(tab, 'a'), 'false', 'resets by itself when the last part ends');
 
     // 一次只念一条：念 a 时点 b，a 复原、b 开始
+    await tab.locator('#a').hover();
     await tab.locator('#a .pk-mread').click();
+    await tab.locator('#b').hover();
     await tab.locator('#b .pk-mread').click();
     assert.equal(await state(tab, 'a'), 'false');
     assert.equal(await state(tab, 'b'), 'true');
     assert.equal(await tab.evaluate(() => window.spoken.at(-1)), 'Second answer.');
     // 再点同一条 → 停
+    await tab.locator('#b').hover();
     await tab.locator('#b .pk-mread').click();
     assert.equal(await state(tab, 'b'), 'false');
     // 出错也复原
+    await tab.locator('#b').hover();
     await tab.locator('#b .pk-mread').click();
     await tab.evaluate(() => window.failOne());
     assert.equal(await state(tab, 'b'), 'false');
     // 换会话 → 停
+    await tab.locator('#a').hover();
     await tab.locator('#a .pk-mread').click();
     await tab.evaluate(() => window.dispatchEvent(new CustomEvent('pinkie:session-selected')));
     assert.equal(await state(tab, 'a'), 'false');
     // 正在念的那条被删掉 → 停
+    await tab.locator('#b').hover();
     await tab.locator('#b .pk-mread').click();
     const cancels = await tab.evaluate(() => window.cancels);
     await tab.evaluate(() => document.getElementById('b').remove());
     await tab.waitForFunction(n => window.cancels > n, cancels);
     assert.equal(await tab.evaluate(() => window.Pinkie.metreRead.playing), false);
     // 离开 Metre → 停，键拿掉
+    await tab.locator('#a').hover();
     await tab.locator('#a .pk-mread').click();
     await tab.evaluate(() => { document.documentElement.setAttribute('data-laolao-mode', 'chat'); window.dispatchEvent(new CustomEvent('laolao:modechange')); });
     await tab.waitForFunction(() => !document.querySelector('.pk-mread'));
@@ -156,13 +162,13 @@ test('while reading, the stop button stays visible and clickable after the mouse
   try {
     const tab = await open(browser, 'metre');
     await tab.addStyleTag({content: NATIVE_FOOTER_CSS});
-    await tab.addStyleTag({content: read('../ui/injections/laolao-metre-cite.css')});
     const button = tab.locator('#b .pk-mread');
     await button.waitFor({state: 'attached'});
     await tab.locator('#b').hover();
     await button.click();
     assert.equal(await state(tab, 'b'), 'true');
     await tab.mouse.move(1, 1);
+    await tab.waitForFunction(() => getComputedStyle(document.querySelector('#b .pk-mread')).opacity === '1', null, {timeout: 3000});
     const look = await button.evaluate(b => ({opacity: getComputedStyle(b).opacity, pe: getComputedStyle(b).pointerEvents}));
     assert.deepEqual(look, {opacity: '1', pe: 'auto'});
     await button.click({timeout: 3000});
