@@ -4,7 +4,7 @@
  *   回答里有 [[quick_replies: …]] 先用它；问句结尾带编号选项 → 每项一条，或「A 还是 B」→ 两条；有代码块 → 解释 / 写测试；
  *   很长 → 总结成三点；不够两条用「继续」「换个说法」补。
  * 出：对话面板从忙变闲、最后一条是 assistant、输入框空着。收：开始打字、换会话、新一轮开始、切出 Metre、设置里关掉。
- * 点一条只填进输入框并聚焦，**不发送**（handleChatDraftChange，没有就改 state.chatMessage，和 laolao-metre-queue.js 一样）。
+ * 点一条只填进输入框并聚焦，**不发送**（handleChatDraftChange，没有就改 state.chatMessage，和 内核待发送队列 一样）。
  * 放在 .agent-chat__composer-shell 前面（输入框上方，不进原生模板管的节点里），原生重画把它挤掉了就放回去。
  * 刷新挂在 laolao-run-status 发的 pinkie:run-view 上（原生面板每次更新都发），不加定时器、观察器和 window.__ 全局名。
  * 开关：pinkie.metre.prefs.nextSuggest（off = 关，默认开），在 Metre 设置弹层「对话」卡片里（laolao-metre-prefs.js）。 */
@@ -44,7 +44,7 @@
 
   let row = null, wasBusy = false, session = '';
   const hide = () => { row?.remove(); row = null; };
-  // 放到输入框外壳前面，再量输入框的左边和宽度，让这一行和输入框左对齐、一样宽（同 laolao-metre-queue.js 的 place）。
+  // 放到输入框外壳前面，再量输入框的左边和宽度，让这一行和输入框左对齐、一样宽（同 内核待发送队列 的 place）。
   function place(p) {
     const shell = p?.querySelector('.agent-chat__composer-shell'), comp = p?.querySelector('.agent-chat__composer-combobox');
     if (!row || !shell) return;
