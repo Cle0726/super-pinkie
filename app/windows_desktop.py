@@ -633,6 +633,28 @@ def update_helper_protocol(token, root=None):
 
 
 
+_update_notice_lock = threading.Lock()
+
+
+def _claim_update_notice(updater, kind, version):
+    # WebView2 fires loaded on every navigation. A single WindowsUpdater
+    # belongs to the whole launch, not to an individual page or check thread.
+    try:
+        current = version_tuple(updater.current_version)
+        target = version_tuple(version)
+    except (ValueError, AttributeError):
+        return False
+    if kind == "offer" and (not any(current) or target <= current):
+        return False
+    field = "_announced_" + kind
+    with _update_notice_lock:
+        previous = getattr(updater, field, None)
+        if previous is not None and previous >= target:
+            return False
+        setattr(updater, field, target)
+    return True
+
+
 def install_native_bridge(window, updater, update_health_token=None, installed_notes=None):
     """Dress the gateway page with the native bridge and confirm a fresh update.
 
@@ -669,7 +691,8 @@ def install_native_bridge(window, updater, update_health_token=None, installed_n
 
     if isinstance(installed_notes, str):
         installed_notes = release_notes_parts(installed_notes)
-    if update_health_token and installed_notes and (installed_notes.get("summary") or installed_notes.get("details")):
+    if (update_health_token and installed_notes and (installed_notes.get("summary") or installed_notes.get("details"))
+            and _claim_update_notice(updater, "installed", updater.current_version)):
         try:
             window.evaluate_js(
                 "window.__pinkieShowInstalledNotes?.("
@@ -701,13 +724,23 @@ def install_native_bridge(window, updater, update_health_token=None, installed_n
         if failure:
             return
         info = updater.check()
-        if info.get("available"):
-            try:
-                window.evaluate_js(
-                    "window.__pinkiePresentUpdate?.(" + json.dumps(info, ensure_ascii=False) + ")"
-                )
-            except Exception:
-                pass
+        if not info.get("available"):
+            return
+        try:
+            version = info.get("version", "")
+            # A missing VERSION is reported as 0.0.0, not evidence of an upgrade.
+            current = version_tuple(updater.current_version)
+            if not any(current) or version_tuple(version) <= current:
+                return
+            # Keep the badge after reload, but don't reopen a dismissed offer or
+            # cover the notes on the launch that just installed an update.
+            present = not update_health_token and _claim_update_notice(updater, "offer", version)
+            callback = "__pinkiePresentUpdate" if present else "__pinkieUpdateAvailable"
+            window.evaluate_js("window." + callback + "?.(" + json.dumps(info, ensure_ascii=False) + ")")
+        except (ValueError, AttributeError):
+            return
+        except Exception as error:
+            append_log("launcher", f"automatic update notice skipped: {error}")
 
     threading.Thread(target=announce_update, name="pinkie-update-check", daemon=True).start()
 
