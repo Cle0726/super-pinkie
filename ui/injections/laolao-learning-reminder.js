@@ -8,7 +8,7 @@
   const key = () => {
     const found = [
       new URL(location.href).searchParams.get('session') || '',
-      window.__pinkieStudyDesk?.sessionKey?.() || '',
+      (window.Pinkie?.learning?.desk ?? window.__pinkieStudyDesk)?.sessionKey?.() || '',
       ...[...document.querySelectorAll('openclaw-chat-pane')].map(pane => pane.state?.sessionKey || pane.sessionKey || ''),
       document.querySelector('openclaw-app-shell')?.activeSessionKey || '',
       document.querySelector('openclaw-app-shell')?.context?.gateway?.snapshot?.sessionKey || '',
@@ -70,7 +70,7 @@
     if (!active() || document.hidden || !state.node) return;
     if (state.pending || (!force && Date.now() - state.readAt < 30000)) { scheduleRead(); return; }
     const sessionKey = state.key, generation = state.generation;
-    const request = window.__pinkieStudyDesk?.request || window.__laolaoSidebar?.gwRequest;
+    const request = (window.Pinkie?.learning?.desk ?? window.__pinkieStudyDesk)?.request || window.__laolaoSidebar?.gwRequest;
     const pending = state.pending = {};
     try {
       if (typeof request !== 'function') throw Error('gateway not ready');

@@ -17,13 +17,13 @@ const sizes = opt('sizes', '1440x900,1280x800').split(',').map(s => s.split('x')
 const themes = opt('themes', 'light,dark').split(',');
 const only = opt('only', '') ? opt('only').split(',') : null;
 
-const go = (page, v) => page.evaluate(v => window.__pinkieStudyDesk.go(v), v);
+const go = (page, v) => page.evaluate(v => window.Pinkie.learning.desk.go(v), v);
 const startSet = (page, params) => page.evaluate(async p => { const r = await window.__pinkieGamePractice.openSet(p); return Boolean(r); }, params);
 const waitQ = page => page.waitForFunction(() => document.querySelector('.pkp-set .pk-drill-q, .pkp-set .pkb-result'), null, {timeout: 20000}).catch(() => {});
 // 答当前题：right=true 用后端答案答对；false 故意答错
 async function answer(page, right) {
   return page.evaluate(async right => {
-    const pane = window.__pinkieStudyDesk.pane(); const set = pane.state.practiceSet;
+    const pane = window.Pinkie.learning.desk.pane(); const set = pane.state.practiceSet;
     const q = document.querySelector('.pkp-set .pk-drill-q'); if (!q) return null;
     const opts = [...document.querySelectorAll('.pkp-set .pkb-opt, .pkp-set .pkp-letter')];
     const input = document.querySelector('.pkp-set .pkp-input'), essay = document.querySelector('.pkp-set .pkp-essay');
@@ -86,7 +86,7 @@ const SCENES = {
         await page.evaluate(async ({id, hour}) => {
           window.__pkBeijingHour = hour;
           await window.__pinkieGame.call('forms.equip', {formId: id});
-          window.__pinkieStudyDesk.go('today');
+          window.Pinkie.learning.desk.go('today');
         }, {id, hour});
         await page.waitForFunction(fid => document.querySelector('.pkg-stage.is-camp') && (document.querySelector('.pkg-stage__tag b')?.textContent || '').length > 0, id, {timeout: 12000}).catch(() => {});
         await wait(1400);

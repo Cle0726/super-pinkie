@@ -1435,11 +1435,11 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
     await page.waitForTimeout(250);
   } else if (sceneId === 'study-desk') {
     await page.waitForFunction(
-      () => typeof window.__pinkieStudyDesk?.go === 'function' && typeof window.__pinkieDrill?.start === 'function',
+      () => typeof window.Pinkie?.learning?.desk?.go === 'function',
       {timeout: 10_000},
     );
     await page.evaluate(() => {
-      window.__pinkieDrill.start({demo: true, auto: false});
+      window.Pinkie.learning.desk.go('drill', {demo: true, auto: false});
     });
     await page.waitForFunction(() => {
       const opts = document.querySelectorAll('.pk-drill .pk-drill-options .pk-choice');

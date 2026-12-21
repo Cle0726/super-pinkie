@@ -118,9 +118,7 @@ export async function startHarness({vendor = true, handler = () => ({}), realUI 
   const tags = fs.readFileSync(path.join(injectionRoot, 'laolao-head.fragment.html'), 'utf8').split('<!-- Study desk:')[1].split('-->')[1]
     .replaceAll('type="application/x-pinkie-legacy"', 'defer');
   const scripts = vendor ? tags : tags.replace(/<script[^>]+vendor\/[^>]+><\/script>/g, '');
-  const {root: controlRoot, entry, styles: coreCSS} = realUI || vendor
-    ? await controlAssets()
-    : {root: null, entry: null, styles: []};
+  const {root: controlRoot, entry, styles: coreCSS} = await controlAssets();
   const native = realUI ? '<openclaw-app></openclaw-app>' : '<div class="shell shell--chat"><h1>原生对话</h1><div class="chat-thread"></div><textarea aria-label="聊天输入"></textarea><div class="agent-chat__composer-actions"></div></div><div class="pk-wb">代码工具</div>';
   const legacy = realUI || legacyUI ? ['laolao-theme.css', 'laolao-classic-shell.css', 'laolao-learning-inline.css', 'laolao-learning-practice.css', 'laolao-learning-explore.css', 'laolao-learning-devices.css', 'laolao-learning-stage.css', 'laolao-learning-library.css'].map(name => `<link rel="stylesheet" href="/${name}">`).join('')
     + ['laolao-learning-devices.js', 'laolao-learning-explore.js', 'laolao-learning-practice.js', 'laolao-learning-inline.js', 'laolao-learning-stage.js', 'laolao-learning-library.js'].map(name => `<script defer src="/${name}"></script>`).join('') : '';

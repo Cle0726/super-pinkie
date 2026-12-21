@@ -338,28 +338,16 @@
       ],
       "files": [
         "laolao-desk-kit.css",
-        "laolao-desk-kit.js",
         "laolao-study-desk.css",
-        "laolao-study-desk.js",
         "laolao-study-desk-board.css",
-        "laolao-study-desk-board.js",
         "laolao-study-desk-vocab.css",
-        "laolao-study-desk-vocab.js",
         "laolao-study-desk-lesson.css",
-        "laolao-study-desk-lesson.js",
         "laolao-study-desk-split.css",
-        "laolao-study-desk-split.js",
         "laolao-study-desk-notes.css",
-        "laolao-study-desk-notes.js",
         "laolao-desk-chat.css",
-        "laolao-desk-chat.js",
-        "laolao-study-desk-conversation.js",
         "laolao-study-desk-handbook.css",
-        "laolao-study-desk-handbook.js",
         "laolao-desk-reward.css",
-        "laolao-desk-reward.js",
         "laolao-study-desk-drill.css",
-        "laolao-study-desk-drill.js",
         "laolao-study-desk-ink.css",
         "laolao-study-desk-panes.css",
         "laolao-learning-stage.css",
@@ -392,7 +380,6 @@
         ".laolao-game-practice"
       ],
       "files": [
-        "laolao-game-progress.js"
       ]
     },
     {

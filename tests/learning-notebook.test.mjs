@@ -91,10 +91,8 @@ test('a quiz in a new chat records review results only for old notes selected by
   assert.deepEqual(store.read(active).notebookQuizIds, []);
 });
 
-test('new notebook view uses the durable collection across source chats', async () => {
-  const source = fs.readFileSync(new URL('../ui/injections/laolao-study-desk-notes.js', import.meta.url), 'utf8');
-  assert.ok(source.includes("const LIBRARY = 'agent:learning:notes-library'"));
-  // The cross-chat storage/edit/export contract is exercised above against real files.
+// study-desk-ui.test.cjs 在真实页面核对 notes.list 的跨会话集合和搜索框。
+test('the learning stage does not recreate a second notes drawer', () => {
   const stage = fs.readFileSync(new URL('../ui/injections/laolao-learning-stage.js', import.meta.url), 'utf8');
   assert.doesNotMatch(stage, /el\("aside", "laolao-learning-notes"/);
 });

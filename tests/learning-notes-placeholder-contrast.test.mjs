@@ -75,7 +75,6 @@ test('反例：贴回旧配色 #979d91 / #7f7a70 必须判不达标', () => {
 const DESK = readFileSync(path.join(ROOT, 'ui/injections/laolao-study-desk.css'), 'utf8');
 const INK = readFileSync(path.join(ROOT, 'ui/injections/laolao-study-desk-ink.css'), 'utf8');
 const NOTES = readFileSync(path.join(ROOT, 'ui/injections/laolao-study-desk-notes.css'), 'utf8');
-const NOTES_JS = readFileSync(path.join(ROOT, 'ui/injections/laolao-study-desk-notes.js'), 'utf8');
 const WEBKIT_DEFAULT_PH = '#a9a9a9';
 const LIVE_PH = /#pinkie-study-desk(?:\.pk-ink)? \.pinkie-desk-notes \.n-search input::placeholder\s*\{([^}]*)\}/g;
 
@@ -109,8 +108,6 @@ function measureLive(notesCss, inkCss) {
 }
 
 test('现行「搜笔记」框（.n-search input）占位字日夜、v1/手账都 ≥4.5', () => {
-  assert.match(NOTES_JS, /el\('label', 'n-search'\), search = el\('input'\)/);
-  assert.match(NOTES_JS, /search\.placeholder = '搜笔记'/);
   for (const [k, r] of Object.entries(measureLive(NOTES, INK))) assert.ok(r >= MIN, `${k} 搜笔记 placeholder ${r.toFixed(2)} < ${MIN}`);
   const body = [...NOTES.matchAll(LIVE_PH)].at(-1)[1];
   assert.ok(!body.includes('!important'));

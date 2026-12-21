@@ -30,14 +30,7 @@ const countLines = text => {
   return total;
 };
 
-test('P1-N4 学习台「切换模式」按钮直接点 .laolao-mode-switcher 本身（不是它的子 button）', () => {
-  const js = read('ui/injections/laolao-study-desk.js');
-  assert.match(js, /document\.querySelector\('\.laolao-mode-switcher, \.laolao-mode-button'\)\?\.click\(\)/,
-    '星标按钮应直接匹配 button.laolao-mode-switcher（或其别名 .laolao-mode-button）');
-  assert.doesNotMatch(js, /document\.querySelector\('\.laolao-mode-switcher button, \.laolao-mode-button'\)/,
-    '旧选择器 `.laolao-mode-switcher button` 取到 null，点星标打不开菜单，不能回退');
-});
-
+// 学习台星标直接点击模式按钮的行为由 study-desk-ui.test.cjs 在浏览器验证。
 // 营地日夜配色和 720p 紧凑布局现由内核 study-game-modes.test.ts 覆盖。
 test('视觉基线是 1280×800（不是 1440×900），本波只动非基线的夜间配色与 max-height 布局', () => {
   const png = fs.readFileSync(path.join(ROOT, 'tests/visual/baseline/study-desk-day.png'));
@@ -106,7 +99,6 @@ test('P2-N8 白板缩放提示按平台显示 ⌘ / Ctrl', () => {
 
 test('本波剩余注入文件的行数与 !important 计数与基线/例外一致（棘轮）', () => {
   const files = [
-    'ui/injections/laolao-study-desk.js',
     'ui/injections/laolao-desk-kit.css',
     'ui/injections/laolao-desk-reward.css',
     'ui/injections/laolao-workbench.css',

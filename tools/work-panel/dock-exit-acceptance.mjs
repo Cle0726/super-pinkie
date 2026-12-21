@@ -66,7 +66,7 @@ try{
    }
    await button.focus();await page.keyboard.press('Space');assert.equal(await page.evaluate(()=>nativeCloseCalls.filter(c=>c.action==='close').length),1);
    checks.push('Day/night palette, custom tooltip, keyboard activation and one close request');
-   await page.evaluate(()=>__pinkieStudyDesk.go('today'));await page.waitForFunction(()=>document.querySelector('#laolao-dock-exit')?.dataset.pinkiePlacement==='rail');
+   await page.evaluate(()=>Pinkie.learning.desk.go('today'));await page.waitForFunction(()=>document.querySelector('#laolao-dock-exit')?.dataset.pinkiePlacement==='rail');
    assert.equal(await button.evaluate(n=>n.parentElement.matches('#pinkie-study-desk .rail')),true);
    for(const size of [{width:1000,height:800},{width:640,height:620},{width:420,height:540}]){
     await page.setViewportSize(size);
@@ -79,9 +79,9 @@ try{
     await page.evaluate(night=>{const shell=document.querySelector('openclaw-app-shell');shell?.applySettings?.({...shell.settings,themeMode:night?'dark':'light'});document.documentElement.toggleAttribute('data-pinkie-night',night);document.documentElement.dataset.themeMode=night?'dark':'light';},night);await page.waitForTimeout(120);
     if(engine==='chromium')await page.screenshot({path:path.join(out,night?'exit-desk-night.png':'exit-desk-day.png')});
    }
-   await page.evaluate(()=>__pinkieStudyDesk.go('chat'));await page.waitForFunction(()=>document.querySelector('#laolao-dock-exit')?.dataset.pinkiePlacement==='toolbar');
+   await page.evaluate(()=>Pinkie.learning.desk.go('chat'));await page.waitForFunction(()=>document.querySelector('#laolao-dock-exit')?.dataset.pinkiePlacement==='toolbar');
    console.log(engine,'desk ready');
-   for(let i=0;i<6;i++){await page.evaluate(()=>__pinkieStudyDesk.go('today'));await page.waitForFunction(()=>document.querySelector('#laolao-dock-exit')?.dataset.pinkiePlacement==='rail');await page.evaluate(()=>__pinkieStudyDesk.go('chat'));await page.waitForFunction(()=>document.querySelector('#laolao-dock-exit')?.dataset.pinkiePlacement==='toolbar');}
+   for(let i=0;i<6;i++){await page.evaluate(()=>Pinkie.learning.desk.go('today'));await page.waitForFunction(()=>document.querySelector('#laolao-dock-exit')?.dataset.pinkiePlacement==='rail');await page.evaluate(()=>Pinkie.learning.desk.go('chat'));await page.waitForFunction(()=>document.querySelector('#laolao-dock-exit')?.dataset.pinkiePlacement==='toolbar');}
    assert.equal(await button.count(),1);checks.push('Repeated chat/desk switches relocate one control without duplicating it');
    assert.match(await reminder.getAttribute('aria-label'),/每天 35 分钟.*连续 4 天.*上课 1 \/ 3 节/);
    for(const width of [1680,1100,840,640,420,360]){

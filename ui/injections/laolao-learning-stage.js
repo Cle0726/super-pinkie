@@ -27,7 +27,7 @@
     return value;
   };
   // 学习台在时，关闭键走学习台唯一的图标出口（Lucide x）；不在时保留 ×。
-  const xMark = button => { const mark = window.__pinkieStudyDesk?.icon?.("x", {size: "sm"}); if (mark) { button.textContent = ""; button.append(mark); } return button; };
+  const xMark = button => { const mark = (window.Pinkie?.learning?.desk ?? window.__pinkieStudyDesk)?.icon?.("x", {size: "sm"}); if (mark) { button.textContent = ""; button.append(mark); } return button; };
 
   const request = (method, params, timeout = 16000) => {
     const gateway = window.__laolaoSidebar?.gwRequest;
@@ -78,8 +78,8 @@
   };
 
   const sendControl = async (message, sessionOverride = "") => {
-    if(window.__pinkieStudyConversation?.active()&&(!sessionOverride||sessionOverride===window.__pinkieStudyConversation.sessionKey()))return window.__pinkieStudyConversation.send(message);
-    const sessionKey = sessionOverride || (window.__pinkieStudyConversation?.active() ? window.__pinkieStudyConversation.sessionKey() : pageSessionKey());
+    if((window.Pinkie?.learning?.desk?.conversation ?? window.__pinkieStudyConversation)?.active()&&(!sessionOverride||sessionOverride===(window.Pinkie?.learning?.desk?.conversation ?? window.__pinkieStudyConversation).sessionKey()))return (window.Pinkie?.learning?.desk?.conversation ?? window.__pinkieStudyConversation).send(message);
+    const sessionKey = sessionOverride || ((window.Pinkie?.learning?.desk?.conversation ?? window.__pinkieStudyConversation)?.active() ? (window.Pinkie?.learning?.desk?.conversation ?? window.__pinkieStudyConversation).sessionKey() : pageSessionKey());
     if (!sessionKey) throw new Error("没有找到当前学习会话");
     const idempotencyKey = crypto.randomUUID ? crypto.randomUUID() : `learning-${Date.now()}-${Math.random().toString(16).slice(2)}`;
     return request("chat.send", {sessionKey, message, idempotencyKey}, 30000);
@@ -268,7 +268,7 @@
 
   const rewardAnswer = (stage, item, correct) => {
     if ((correct !== true && correct !== false) || !stage || !item) return;
-    const reward = window.__pinkieDeskReward;
+    const reward = (window.Pinkie?.learning?.desk?.reward ?? window.__pinkieDeskReward);
     if (!reward) return;
     const first = !item._pinkieReward;
     if (first) { item._pinkieReward = true; reward.sound(correct ? 'right' : 'wrong'); }
@@ -283,7 +283,7 @@
     else {
       const img = el('img', 'pk-sticker pk-react');
       img.alt = ''; img.width = 72; img.decoding = 'async';
-      img.src = window.__pinkieStudyDesk?.sticker?.(correct ? 'correct' : 'wrong-eraser') || '';
+      img.src = (window.Pinkie?.learning?.desk ?? window.__pinkieStudyDesk)?.sticker?.(correct ? 'correct' : 'wrong-eraser') || '';
       host.append(img);
     }
   };
@@ -440,7 +440,7 @@
   };
 
   const continueLearning = async (step = {}, button = null) => {
-    if(step.attemptId&&window.__pinkieStudyConversation?.active())return window.__pinkieStudyConversation.retry(step.attemptId);
+    if(step.attemptId&&(window.Pinkie?.learning?.desk?.conversation ?? window.__pinkieStudyConversation)?.active())return (window.Pinkie?.learning?.desk?.conversation ?? window.__pinkieStudyConversation).retry(step.attemptId);
     const sessionKey = pageSessionKey();
     if (step.sessionKey && step.sessionKey !== sessionKey) { showToast("这一步属于另一个学习会话，请先切换到对应会话。", true); return; }
     setBusy(button, true, "准备中…");
@@ -499,11 +499,11 @@
     syncButtons();
   };
 
-  const currentSession = () => window.__pinkieStudyConversation?.active() ? window.__pinkieStudyConversation.sessionKey() : pageSessionKey();
+  const currentSession = () => (window.Pinkie?.learning?.desk?.conversation ?? window.__pinkieStudyConversation)?.active() ? (window.Pinkie?.learning?.desk?.conversation ?? window.__pinkieStudyConversation).sessionKey() : pageSessionKey();
   const notebookSession = () => "agent:learning:notes-library";
   const closeNotebook = () => { document.querySelector(".laolao-learning-notes")?.remove(); };
   const openNotebook = (options = {}) => {
-    const desk = window.__pinkieStudyDesk;
+    const desk = (window.Pinkie?.learning?.desk ?? window.__pinkieStudyDesk);
     if (desk?.go && document.getElementById("pinkie-study-desk")) { desk.go("notes", options); return; }
     showToast("笔记本正在加载，稍后再点一次", true);
   };
@@ -565,7 +565,7 @@
 
   // 聊天里的笔记入口只进入已验收的整页笔记本。
   const openDeskNotebook = () => {
-    const desk = window.__pinkieStudyDesk;
+    const desk = (window.Pinkie?.learning?.desk ?? window.__pinkieStudyDesk);
     if (desk?.go && document.getElementById("pinkie-study-desk")) { desk.go("notes"); return; }
     openNotebook();
   };
@@ -595,7 +595,7 @@
     create: () => el("button", "laolao-learning-selection-save", "记笔记"),
     run: selected => {
       const {text, assistant, library} = selected;
-      if (assistant && window.__pinkieDeskChat?.active?.() && window.__pinkieDeskChat?.collectSelection) { void window.__pinkieDeskChat.collectSelection(selected, "note").catch(() => {}); return; }
+      if (assistant && (window.Pinkie?.learning?.desk?.chat ?? window.__pinkieDeskChat)?.active?.() && (window.Pinkie?.learning?.desk?.chat ?? window.__pinkieDeskChat)?.collectSelection) { void (window.Pinkie?.learning?.desk?.chat ?? window.__pinkieDeskChat).collectSelection(selected, "note").catch(() => {}); return; }
       if (library) { void window.__pinkieLibrary.saveSelection(selected).catch(error => showToast(error.message, true)); return; }
       state.selectionText = text;
       state.selectionLabel = selected.desk ? "答题卡" : (assistant?.querySelector(".chat-sender-name")?.textContent?.trim() || "碧琪回答");

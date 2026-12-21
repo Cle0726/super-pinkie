@@ -1,16 +1,16 @@
 {
   "injectionTotals": {
     "important": 5005,
-    "mutationObservers": 26,
-    "setIntervals": 36,
+    "mutationObservers": 25,
+    "setIntervals": 29,
     "subtreeObserverCalls": 0,
     "importantIndirect": 7,
-    "mutationObserverRefs": 19,
+    "mutationObserverRefs": 18,
     "observeUnclear": 3,
     "setIntervalRefs": 9,
     "windowGlobalsIndirect": 1,
-    "windowGlobals": 110,
-    "windowGlobalsPerFileSum": 114
+    "windowGlobals": 97,
+    "windowGlobalsPerFileSum": 101
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -429,19 +429,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-desk-chat.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 358,
-      "mutationObserverRefs": 1,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-desk-kit.css": {
       "important": 2,
       "importantIndirect": 0,
@@ -455,19 +442,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-desk-kit.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 117,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-desk-reward.css": {
       "important": 1,
       "importantIndirect": 0,
@@ -479,19 +453,6 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-desk-reward.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 783,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-divider.css": {
@@ -2379,32 +2340,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-study-desk-board.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 231,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 1,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-study-desk-conversation.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 102,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-study-desk-drill.css": {
       "important": 0,
       "importantIndirect": 0,
@@ -2418,19 +2353,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-study-desk-drill.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 726,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 1,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-study-desk-handbook.css": {
       "important": 0,
       "importantIndirect": 0,
@@ -2442,19 +2364,6 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-study-desk-handbook.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 301,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-study-desk-ink.css": {
@@ -2483,19 +2392,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-study-desk-lesson.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 357,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 2,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-study-desk-notes.css": {
       "important": 6,
       "importantIndirect": 0,
@@ -2507,19 +2403,6 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-study-desk-notes.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 440,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-study-desk-panes.css": {
@@ -2548,19 +2431,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-study-desk-split.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 37,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-study-desk-vocab.css": {
       "important": 3,
       "importantIndirect": 0,
@@ -2574,19 +2444,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-study-desk-vocab.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 417,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 1,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-study-desk.css": {
       "important": 25,
       "importantIndirect": 0,
@@ -2598,19 +2455,6 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-study-desk.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 1291,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 1,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 2,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 2,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-theme.css": {

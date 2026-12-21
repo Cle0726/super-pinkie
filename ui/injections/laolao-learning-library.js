@@ -12,7 +12,7 @@
     return request('pinkie.learning.library.'+suffix,{...params,sessionKey:session()},timeout);
   };
   const button=(label,action,cls='')=>{const b=el('button',cls,label);b.type='button';b.addEventListener('click',action);return b;};
-  const xMark=b=>{const mark=window.__pinkieStudyDesk?.icon?.('x',{size:'sm'});if(mark){b.textContent='';b.append(mark);}return b;};
+  const xMark=b=>{const mark=(window.Pinkie?.learning?.desk ?? window.__pinkieStudyDesk)?.icon?.('x',{size:'sm'});if(mark){b.textContent='';b.append(mark);}return b;};
   const notice=(text,error=false)=>{
     const status=state.drawer?.querySelector('.pinkie-library__status');
     if(status){status.textContent=text;status.dataset.error=error?'1':'0';}
@@ -29,7 +29,7 @@
     if(!learning())return;
     if(!state.drawer){
       const drawer=el('aside','pinkie-library');drawer.setAttribute('aria-label','学习资料库');
-      const leave=()=>drawer.closest('.view[data-view="library"]')&&window.__pinkieStudyDesk?.back?window.__pinkieStudyDesk.back():closeShelf();
+      const leave=()=>drawer.closest('.view[data-view="library"]')&&(window.Pinkie?.learning?.desk ?? window.__pinkieStudyDesk)?.back?(window.Pinkie?.learning?.desk ?? window.__pinkieStudyDesk).back():closeShelf();
       const head=el('header','pinkie-library__header'), heading=el('div');heading.append(el('div','pinkie-library__eyebrow','LEARNING LIBRARY'),el('h2','','我的资料'));head.append(heading,xMark(button('×',leave,'pinkie-library__close')));head.lastChild.setAttribute('aria-label','关闭资料库');
       const intro=el('p','pinkie-library__intro','把值得读的资料放在这里，和碧琪一起读、一起记。');
       const actions=el('div','pinkie-library__actions'),toggle=button('剪藏网页',()=>{clip.hidden=!clip.hidden;if(!clip.hidden)clip.querySelector('input').focus();});actions.append(button('＋ 打开电子书',chooseFile,'pinkie-library__primary'),toggle);
@@ -123,7 +123,7 @@
   }
   async function open(id,anchor={}){
     if(!learning())return;
-    const context=window.__pinkieStudyDesk?.readerContext?.();if(context===false)return;
+    const context=(window.Pinkie?.learning?.desk ?? window.__pinkieStudyDesk)?.readerContext?.();if(context===false)return;
     state.heavyRelease?.();state.heavyRelease=context?.release;state.deskHost=context?.host||null;
     const ticket=++state.openTicket;clearTimeout(state.progressTimer);await flushProgress();
     try {
