@@ -8,7 +8,7 @@
     "setIntervalRefs": 9,
     "setIntervals": 44,
     "subtreeObserverCalls": 0,
-    "windowGlobals": 124,
+    "windowGlobals": 123,
     "windowGlobalsIndirect": 1,
     "windowGlobalsPerFileSum": 127
   },
@@ -2026,32 +2026,6 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-reading-view.css": {
-      "important": 3,
-      "importantIndirect": 0,
-      "lines": 16,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-reading-view.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 38,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-reasoning-adaptive.svg": {

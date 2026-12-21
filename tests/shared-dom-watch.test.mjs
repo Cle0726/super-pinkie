@@ -77,7 +77,6 @@ test('M3 domWatch runtime: no eager root observer, native MutationObserver insta
       '/laolao-motion-preference.js',
       '/laolao-metre-skin.js',
       '/laolao-stream-fx.js',
-      '/laolao-reading-view.js',
       '/laolao-side-layout.js',
     ]) {
       await page.addScriptTag({url: `${server.origin}${script}`});
