@@ -407,6 +407,40 @@ class InstallNativeBridgeNoticesTest(unittest.TestCase):
         self.assertEqual(_payload(scripts, "__pinkieShowUpdateFailed"), [])
         self.assertEqual([p["version"] for p in _payload(scripts, "__pinkiePresentUpdate")], ["2.7.0"])
 
+    def test_reloading_never_offers_current_older_or_unverified_versions(self):
+        threads = _Threads()
+        window = _Window(desktop.GATEWAY_URL + "chat")
+        updater = SimpleNamespace(current_version="2.6.1", take_last_failure=lambda: None)
+        def load(version):
+            updater.check = lambda: {"available": True, "version": version}
+            with mock.patch.object(desktop, "threading", threads.module):
+                desktop.install_native_bridge(window, updater)
+                threads.started[-1].target()
+        for version in ("v2.6.1.0", "2.5.99", "invalid", ""):
+            load(version)
+        updater.current_version = "0.0.0"
+        load("2.7.0")
+        self.assertFalse(_payload(window.scripts, "__pinkiePresentUpdate"))
+        self.assertFalse(_payload(window.scripts, "__pinkieUpdateAvailable"))
+        updater.current_version = "2.6.1"
+        for version in ("2.7.0", "v2.7", "2.8.0"):
+            load(version)
+        self.assertEqual([p["version"] for p in _payload(window.scripts, "__pinkiePresentUpdate")], ["2.7.0", "2.8.0"])
+        self.assertEqual(len(_payload(window.scripts, "__pinkieUpdateAvailable")), 1)
+
+    def test_installed_notes_do_not_repeat_on_gateway_reload(self):
+        threads = _Threads()
+        updater = SimpleNamespace(current_version="2.7.0", health_reporter=None,
+                                  check=lambda: {"available": True, "version": "2.7.0"})
+        window = _Window(desktop.GATEWAY_URL + "chat")
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"PINKIE_STATE_ROOT": tmp}), \
+                mock.patch.object(desktop, "threading", threads.module):
+            for _ in range(3):
+                desktop.install_native_bridge(window, updater, TOKEN, {"summary": "改进"})
+                threads.started[-1].target()
+        self.assertEqual(len(_payload(window.scripts, "__pinkieShowInstalledNotes")), 1)
+        self.assertFalse(_payload(window.scripts, "__pinkiePresentUpdate"))
+
     def test_the_first_start_after_an_update_does_not_take_the_old_failure(self):
         _, checked, _ = self.bridge(token=TOKEN, failure={"version": "2.6.0", "message": "x"})
         self.assertNotIn("take_last_failure", checked)
