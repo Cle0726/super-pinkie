@@ -216,6 +216,8 @@
         reset();
         say(ui.out, receipt.join('；'), 'ok');
       } catch (error) {
+        discard(token);
+        reset();
         say(ui.out, error?.message || '安装没有完成，再试一次。', 'error');
       } finally {
         ui.url.readOnly = false;
