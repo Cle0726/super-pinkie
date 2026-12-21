@@ -33,14 +33,6 @@ test('静态反例：把 crew.css 改回旧选择器，扫描会报出来', () =
   assert.ok(bad.some((m) => m.includes('infinite')), '旧写法下 crew 没有任何有效降级');
 });
 
-test('静态：游戏特效里的 WAAPI 动画在减少动效下不播（CSS 的 animation:none 管不到 .animate()）', () => {
-  const fx = read('ui/injections/laolao-game-fx.js');
-  assert.match(fx, /reducedMotion = \(\) => \{[^\n]*hasAttribute\('data-pinkie-reduce-motion'\)/, '兜底认属性存在，不认值');
-  assert.doesNotMatch(fx, /dataset\.pinkieReduceMotion === '1'/);
-  assert.match(fx, /function pulse\(node, delay\) \{\n\s+try \{ if \(settings\(\)\.reduced\) return; node\.animate\(/);
-  assert.match(read('ui/injections/laolao-game-fx.css'), /html\[data-pinkie-reduce-motion\] \.pk-gamefx-layer \*/, 'body 下的特效层也停 CSS 动画');
-});
-
 // L84a（#96）：浏览器在 before() 里起，并等它真的画出第一帧（helpers/browser-first-frame.mjs），都在下面 40 s 之外。
 // 原来 launch 和第一张冷页面都算在这条测试里：run 46027289535 C.le. 内核 'test timed out after 40000ms'，
 // 同一 run portable-checks 19.8 s、windows-checks 2.1 s，而断言本身只读计算样式。等的是「浏览器能画页」，不是调大上限。
@@ -58,9 +50,13 @@ after(async () => { await browser?.close(); });
 
 test('真浏览器：开减少动效后 crew 转圈、特效层动画停下；关着照常；旧选择器停不下（反例）', {timeout: 40_000}, async (t) => {
   if (!browser) { t.skip(why || 'no browser'); return; }
-  const crewCss = read('ui/injections/laolao-crew.css'), fxCss = read('ui/injections/laolao-game-fx.css');
+  const crewCss = read('ui/injections/laolao-crew.css');
+  const {controlAssets} = await import('../tools/study-desk/control-assets.mjs');
+  const assets = await controlAssets();
+  const coreCss = assets.styles.map(file => fs.readFileSync(path.join(assets.root, file), 'utf8')).join('\n');
   const pref = read('ui/injections/laolao-motion-preference.js');
-  const run = async (reduce, css = crewCss) => {
+  const styles = coreCss + '\n' + crewCss;
+  const run = async (reduce, css = styles) => {
     const tab = await browser.newPage();
     try {
       const page = '<!doctype html><html><body><div class="pinkie-crew"><div class="pinkie-crew__one pinkie-crew__one--running"><i class="pinkie-crew__arc"></i></div></div><div class="pk-gamefx-layer"><div class="pk-awards"><div class="pk-award"></div></div></div></body></html>';
@@ -68,7 +64,7 @@ test('真浏览器：开减少动效后 crew 转圈、特效层动画停下；�
       await tab.goto('http://127.0.0.1:30119/chat');
       await tab.evaluate((v) => { v ? localStorage.setItem('pinkie.motion.reduce.v1', '1') : localStorage.removeItem('pinkie.motion.reduce.v1'); }, reduce);
       await tab.addScriptTag({content: pref});
-      await tab.addStyleTag({content: css + '\n' + fxCss});
+      await tab.addStyleTag({content: css});
       return await tab.evaluate(() => ({
         attr: document.documentElement.hasAttribute('data-pinkie-reduce-motion'),
         arc: getComputedStyle(document.querySelector('.pinkie-crew__arc')).animationName,
@@ -81,6 +77,6 @@ test('真浏览器：开减少动效后 crew 转圈、特效层动画停下；�
   assert.equal(on.attr, false);
   assert.equal(on.arc, 'pinkie-crew-turn', '关着时 crew 照常转');
   assert.notEqual(on.award, 'none', '关着时奖励条照常进场');
-  const old = await run(true, crewCss.replaceAll('data-pinkie-reduce-motion', 'data-reduce-motion'));
+  const old = await run(true, styles.replaceAll('data-pinkie-reduce-motion', 'data-reduce-motion'));
   assert.equal(old.arc, 'pinkie-crew-turn', '反例：旧选择器下开了减少动效 crew 还在转');
 });

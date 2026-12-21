@@ -1,6 +1,6 @@
 {
   "injectionTotals": {
-    "important": 5008,
+    "important": 5007,
     "importantIndirect": 7,
     "mutationObserverRefs": 19,
     "mutationObservers": 27,
@@ -8,9 +8,9 @@
     "setIntervalRefs": 9,
     "setIntervals": 37,
     "subtreeObserverCalls": 0,
-    "windowGlobals": 113,
+    "windowGlobals": 112,
     "windowGlobalsIndirect": 1,
-    "windowGlobalsPerFileSum": 117
+    "windowGlobalsPerFileSum": 116
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -557,32 +557,6 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 2,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-game-fx.css": {
-      "important": 1,
-      "importantIndirect": 0,
-      "lines": 122,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-game-fx.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 1378,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-handoff-bootstrap.js": {

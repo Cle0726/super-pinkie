@@ -392,7 +392,6 @@
         ".laolao-game-practice"
       ],
       "files": [
-        "laolao-game-fx.css", "laolao-game-fx.js",
         "laolao-game-form-stage.js",
         "laolao-game-progress.js"
       ]

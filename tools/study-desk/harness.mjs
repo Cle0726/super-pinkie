@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
+import {controlAssets} from './control-assets.mjs';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {wrapWebKitPlaywright} from '../../tests/visual/lib/webkit-screenshot.mjs';
@@ -117,12 +118,9 @@ export async function startHarness({vendor = true, handler = () => ({}), realUI 
   const tags = fs.readFileSync(path.join(injectionRoot, 'laolao-head.fragment.html'), 'utf8').split('<!-- Study desk:')[1].split('-->')[1]
     .replaceAll('type="application/x-pinkie-legacy"', 'defer');
   const scripts = vendor ? tags : tags.replace(/<script[^>]+vendor\/[^>]+><\/script>/g, '');
-  const installedControl = '/Applications/超級碧琪.app/Contents/Resources/SuperPinkie/runtime/openclaw/dist/control-ui';
-  const controlRoot = process.env.PINKIE_CONTROL_UI_ROOT || (fs.existsSync(installedControl) ? installedControl : path.resolve(repo, '../sandbox/try/dist/control-ui'));
-  const controlHTML = realUI ? fs.readFileSync(path.join(controlRoot, 'index.html'), 'utf8') : '';
-  const entry = controlHTML.match(/<script[^>]*type="module"[^>]*src="([^"]+)"/)?.[1];
-  if (realUI && !entry) throw Error('没有找到真实 control-ui 入口；请设置 PINKIE_CONTROL_UI_ROOT');
-  const coreCSS = [...new Set([...controlHTML.matchAll(/<link[^>]*href="([^"]*assets\/[^" ]+\.css)"/g)].map(m => m[1]))];
+  const {root: controlRoot, entry, styles: coreCSS} = realUI || vendor
+    ? await controlAssets()
+    : {root: null, entry: null, styles: []};
   const native = realUI ? '<openclaw-app></openclaw-app>' : '<div class="shell shell--chat"><h1>原生对话</h1><div class="chat-thread"></div><textarea aria-label="聊天输入"></textarea><div class="agent-chat__composer-actions"></div></div><div class="pk-wb">代码工具</div>';
   const legacy = realUI || legacyUI ? ['laolao-theme.css', 'laolao-classic-shell.css', 'laolao-learning-inline.css', 'laolao-learning-practice.css', 'laolao-learning-explore.css', 'laolao-learning-devices.css', 'laolao-learning-stage.css', 'laolao-learning-library.css'].map(name => `<link rel="stylesheet" href="/${name}">`).join('')
     + ['laolao-learning-devices.js', 'laolao-learning-explore.js', 'laolao-learning-practice.js', 'laolao-learning-inline.js', 'laolao-learning-stage.js', 'laolao-learning-library.js'].map(name => `<script defer src="/${name}"></script>`).join('') : '';
@@ -134,6 +132,11 @@ export async function startHarness({vendor = true, handler = () => ({}), realUI 
     const url = new URL(req.url, 'http://local');
     // 后端注册的 HTTP 路由（如真题原录音 /pinkie-exam-audio/）照网关的前缀匹配转过去
     for (const route of routes) if (url.pathname.startsWith(route.path) && route.handler(req, res)) return;
+    if (url.pathname === '/laolao-stats.json') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end('{}');
+      return;
+    }
     if (url.pathname === '/rpc') {
       try {
         let raw = ''; for await (const chunk of req) raw += chunk;
@@ -150,7 +153,7 @@ export async function startHarness({vendor = true, handler = () => ({}), realUI 
     const name = decodeURIComponent(url.pathname).replace(/^\//, '');
     if (name.includes('..')) { res.writeHead(404); res.end(); return; }
     if (url.pathname === '/__openclaw/control-ui-config.json') { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({basePath: '', assistantName: '碧琪', assistantAvatar: '/laolao-mode-learning-hd.png', assistantAgentId: 'learning'})); return; }
-    const files = [path.join(injectionRoot, name), path.join(repo, 'ui/injections', name), path.join(repo, 'ui/assets', name), ...(realUI ? [path.join(controlRoot, name)] : [])];
+    const files = [path.join(injectionRoot, name), path.join(repo, 'ui/injections', name), path.join(repo, 'ui/assets', name), ...(controlRoot ? [path.join(controlRoot, name)] : [])];
     const file = files.find(f => fs.existsSync(f) && fs.statSync(f).isFile());
     if (!file) { res.writeHead(404); res.end(); return; }
     res.setHeader('Content-Type', ({'.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp'})[path.extname(file)] || 'application/octet-stream'); res.end(fs.readFileSync(file));
