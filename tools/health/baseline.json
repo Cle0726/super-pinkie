@@ -3,14 +3,14 @@
     "important": 5058,
     "importantIndirect": 7,
     "mutationObserverRefs": 19,
-    "mutationObservers": 28,
+    "mutationObservers": 27,
     "observeUnclear": 3,
     "setIntervalRefs": 9,
     "setIntervals": 44,
     "subtreeObserverCalls": 0,
     "windowGlobals": 124,
     "windowGlobalsIndirect": 1,
-    "windowGlobalsPerFileSum": 128
+    "windowGlobalsPerFileSum": 127
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -286,19 +286,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-compaction-glyph.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 267,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 1,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-companion.css": {
       "important": 20,
       "importantIndirect": 0,
@@ -367,7 +354,7 @@
     "ui/injections/laolao-context-compact.js": {
       "important": 12,
       "importantIndirect": 0,
-      "lines": 812,
+      "lines": 806,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,

@@ -79,7 +79,7 @@ test('DEFAULTS equal the constants each script used before 进阶调节, and eac
   assert.match(laser, /Math\.round\(MAX_POINTS \* inkScale\(\)\)/);
   assert.match(laser, /Math\.round\(MAX_STROKE_POINTS \* inkScale\(\)\)/);
   assert.match(laser, /pixelRatio\(2\.5\) : Math\.min\(window\.devicePixelRatio \|\| 1, 2\.5\)/);
-  for (const file of ['laolao-buddy-rig.js', 'laolao-compaction-glyph.js', 'laolao-cle-space.js']) {
+  for (const file of ['laolao-buddy-rig.js', 'laolao-cle-space.js']) {
     assert.match(read(`ui/injections/${file}`), /PinkieTuning\.pixelRatio\(2\) : Math\.min\(2, window\.devicePixelRatio \|\| 1\)/, file);
   }
   const card = read('ui/injections/laolao-process-card.js');
