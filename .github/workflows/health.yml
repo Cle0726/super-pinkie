@@ -33,6 +33,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24.20.0"
+      - name: Check new commit identities
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node --test tests/contributor-guard.test.mjs
+          node tools/health/contributor-guard.mjs "$BASE_SHA" "$HEAD_SHA"
       - name: Ratchet and loophole counterexamples
         run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/code-health-ratchet.test.mjs tests/code-health-loopholes.test.mjs tests/compare-baseline-mergebase.test.mjs
       - name: Compare baseline, exceptions and unmeasured list with the target branch
