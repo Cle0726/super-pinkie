@@ -425,7 +425,7 @@
     card.id = "pinkie-model-setup";
     parent.insertBefore(card, before || null);
     const header = el("header", "pinkie-user-settings__card-header", card);
-    el("span", "pinkie-user-settings__icon", header, "🔑").setAttribute("aria-hidden", "true");
+    window.Pinkie?.pageTools?.putIcon(el("span", "pinkie-user-settings__icon", header), "key");
     el("h3", "pinkie-user-settings__card-title", header, "模型服务");
     el("p", "pinkie-user-settings__card-hint", card, "用你自己的服务商和密钥。密钥只存在这台电脑上，界面只显示末四位，碧琪在聊天里也改不了。");
     state.card = card;
