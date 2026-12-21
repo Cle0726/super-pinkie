@@ -340,6 +340,10 @@ function createDomHarness({sessionKey, origin}) {
     }
     get id() { return this.attributes.get('id') || ''; }
     set id(v) { this.attributes.set('id', String(v)); }
+    contains(element) {
+      for (let n = element; n; n = n.parentElement) if (n === this) return true;
+      return false;
+    }
     get className() { return this.classList.toString(); }
     set className(v) { this.classList._sync(v); }
     get isConnected() {

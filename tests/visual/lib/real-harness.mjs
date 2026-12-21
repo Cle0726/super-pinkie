@@ -1487,7 +1487,7 @@ export async function captureRealScenePng(browser, origin, sceneId, theme) {
     origin,
     sceneId,
     theme,
-    {lockPerfClock: true},
+    {lockPerfClock: true, timezoneId: 'UTC'}, // Match the CI screenshot clock, not the developer's local time.
   );
   try {
     const proof = await assertRealPageLoaded(page);
