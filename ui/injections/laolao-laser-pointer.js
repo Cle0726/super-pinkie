@@ -34,8 +34,8 @@
     #pinkie-laser-toolbar .laser-tool-sep{width:18px;height:1px;background:#f0d3e2;margin:3px 0}
     #pinkie-laser-hint{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(8px);z-index:10003;pointer-events:none;padding:8px 16px;border-radius:999px;background:rgba(255,250,253,.94);color:#b04e81;font-size:12.5px;font-weight:500;box-shadow:0 6px 22px #a3507f33,inset 0 0 0 1px #ecc3d9;opacity:0;transition:opacity .28s,transform .28s;white-space:nowrap}
     #pinkie-laser-hint.laolao-laser-hint--show{opacity:1;transform:translateX(-50%) translateY(0)}
-    #pinkie-laser-settings{position:fixed;z-index:10005;width:276px;box-sizing:border-box;max-height:min(76vh,600px);overflow-x:hidden;overflow-y:auto;padding:14px 16px 12px;border-radius:16px;background:rgba(255,253,251,.97);border:1px solid rgba(121,87,109,.14);box-shadow:0 18px 44px rgba(60,30,45,.16),0 2px 8px rgba(60,30,45,.06);color:#3a3230;font:400 13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB",sans-serif;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;animation:laser-settings-in .22s cubic-bezier(.3,1.3,.5,1)}
-    #pinkie-laser-settings h4{margin:0 0 2px;font-size:14px;font-weight:600;color:#3a3230;display:flex;justify-content:space-between;align-items:center}
+    #pinkie-laser-settings{position:fixed;z-index:10005;width:min(304px,calc(100vw - 16px));box-sizing:border-box;max-height:min(600px,calc(100vh - 56px));max-height:min(600px,calc(100dvh - 56px));overflow-x:hidden;display:flex;flex-direction:column;padding:0;border-radius:16px;background:rgba(255,253,251,.97);border:1px solid rgba(121,87,109,.14);box-shadow:0 18px 44px rgba(60,30,45,.16),0 2px 8px rgba(60,30,45,.06);color:#3a3230;font:400 13px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB",sans-serif;-webkit-font-smoothing:antialiased;user-select:none;-webkit-user-select:none;animation:laser-settings-in .22s cubic-bezier(.3,1.3,.5,1)}
+    #pinkie-laser-settings h4{margin:0;flex:none;padding:12px 16px 6px;font-size:14px;font-weight:600;color:#3a3230;display:flex;justify-content:space-between;align-items:center}
     #pinkie-laser-settings h4 button{width:24px;height:24px;display:grid;place-items:center;border:0;border-radius:7px;background:transparent;color:#a08e86;font-size:12px;line-height:1;cursor:pointer;padding:0}
     #pinkie-laser-settings h4 button:hover{background:rgba(0,0,0,.05);color:#5a4a46}
     #pinkie-laser-settings h5{margin:14px 0 2px;font-size:11.5px;font-weight:600;color:#9a8b84}
@@ -48,10 +48,13 @@
     #pinkie-laser-settings input[type="range"]:hover::-webkit-slider-thumb{transform:scale(1.15)}
     #pinkie-laser-settings input[type="range"]:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent,#e94f91) 30%,transparent)}
     #pinkie-laser-settings .laser-row--colors{margin-top:8px}
-    #pinkie-laser-settings .laser-swatches{grid-column:2 / -1;display:flex;gap:10px}
+    #pinkie-laser-settings .laser-swatches{grid-column:2 / -1;display:flex;flex-wrap:wrap;gap:10px;padding:5px 0}
     #pinkie-laser-settings .laser-swatch{width:20px;height:20px;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.18);cursor:pointer;padding:0;transition:transform .15s}
     #pinkie-laser-settings .laser-swatch:hover{transform:scale(1.12)}
     #pinkie-laser-settings .laser-swatch[aria-pressed="true"]{box-shadow:0 0 0 2px #fff,0 0 0 3.5px currentColor}
+    #pinkie-laser-settings .laser-fields{min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 16px 12px}
+    #pinkie-laser-settings .laser-swatch{flex:none;box-sizing:border-box}
+    @media(max-width:280px){#pinkie-laser-settings .laser-row{grid-template-columns:1fr auto;row-gap:3px;margin-top:6px}#pinkie-laser-settings input[type="range"],#pinkie-laser-settings .laser-swatches{grid-area:2/1/3/-1}}
     #pinkie-laser-settings .laser-foot{margin-top:10px;padding-top:8px;border-top:1px solid rgba(121,87,109,.1);font-size:11px;color:#a3958f}
     @keyframes laser-settings-in{from{opacity:0;transform:translateY(6px) scale(.98)}}
     @media(prefers-reduced-motion:reduce){#pinkie-laser-toolbar,#pinkie-laser-hint,#pinkie-laser-settings .laser-swatch{transition:none}#pinkie-laser-settings{animation:none}}
@@ -493,7 +496,11 @@
 
   // ---- settings popover (right-click the footer icon) ----------------------
   let settingsPanel = null;
-  const closeSettings = () => { settingsPanel?.remove(); settingsPanel = null; };
+  const closeSettings = () => {
+    settingsPanel?.listeners.abort();
+    settingsPanel?.remove();
+    settingsPanel = null;
+  };
 
   const openSettings = (anchor) => {
     if (settingsPanel) { closeSettings(); return; }
@@ -508,14 +515,16 @@
     closer.type = 'button';
     closer.textContent = '✕';
     closer.setAttribute('aria-label', '关闭设置');
-    closer.onclick = closeSettings;
+    closer.onclick = () => { closeSettings(); anchor.focus(); };
     head.append(closer);
-    panel.append(head);
+    const fields = document.createElement('div');
+    fields.className = 'laser-fields';
+    panel.append(head, fields);
 
     const section = (title) => {
       const h = document.createElement('h5');
       h.textContent = title;
-      panel.append(h);
+      fields.append(h);
     };
     const slider = (label, min, max, step, get, set, format) => {
       const row = document.createElement('div');
@@ -524,6 +533,8 @@
       name.textContent = label;
       const input = document.createElement('input');
       input.type = 'range';
+      input.id = 'pinkie-laser-range-' + fields.childElementCount;
+      name.htmlFor = input.id;
       input.min = min; input.max = max; input.step = step; input.value = get();
       const out = document.createElement('output');
       out.textContent = format(get());
@@ -538,7 +549,7 @@
         fill();
       });
       row.append(name, input, out);
-      panel.append(row);
+      fields.append(row);
     };
 
     section('激光笔');
@@ -578,28 +589,17 @@
       swatches.append(sw);
     });
     colorRow.append(colorLabel, swatches);
-    panel.append(colorRow);
+    fields.append(colorRow);
 
     const foot = document.createElement('div');
     foot.className = 'laser-foot';
     foot.textContent = '右键图标随时调整 · 设置自动保存';
-    panel.append(foot);
+    fields.append(foot);
 
     document.body.append(panel);
-    const rect = anchor.getBoundingClientRect();
-    panel.style.left = `${Math.min(window.innerWidth - panel.offsetWidth - 8, Math.max(8, rect.left - 12))}px`;
-    panel.style.bottom = `${Math.max(8, window.innerHeight - rect.top + 10)}px`;
     settingsPanel = panel;
-
-    setTimeout(() => {
-      window.addEventListener('pointerdown', function dismiss(event) {
-        if (!settingsPanel) { window.removeEventListener('pointerdown', dismiss); return; }
-        if (!settingsPanel.contains(event.target) && event.target.id !== 'pinkie-laser-entry') {
-          closeSettings();
-          window.removeEventListener('pointerdown', dismiss);
-        }
-      });
-    }, 0);
+    panel.listeners = window.Pinkie.pageTools.anchorDialog(panel, anchor, closer, closeSettings);
+    closer.focus({preventScroll: true});
   };
 
   // ---- stroke management ----------------------------------------------------

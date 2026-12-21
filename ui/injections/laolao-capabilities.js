@@ -68,7 +68,7 @@
   function card(parent, icon, title, hint) {
     const s = node('section', S + 'card pk-cap');
     const h = node('header', S + 'card-header');
-    const ic = node('span', S + 'icon', icon); ic.setAttribute('aria-hidden', 'true');
+    const ic = node('span', S + 'icon'); window.Pinkie?.pageTools?.putIcon(ic, icon);
     h.append(ic, node('h3', S + 'card-title', title));
     s.append(h, node('p', S + 'card-hint', hint)); parent.append(s); return s;
   }
@@ -110,7 +110,7 @@
   ];
 
   function cronPanel(parent) {
-    const box = card(parent, '⏰', '定时任务', '让碧琪按时去做一件事，做完把结果推给你。也可以直接在聊天里说「每天早上 8 点把天气发我飞书」。');
+    const box = card(parent, 'alarm', '定时任务', '让碧琪按时去做一件事，做完把结果推给你。也可以直接在聊天里说「每天早上 8 点把天气发我飞书」。');
     box.id = 'pinkie-schedules';
     const list = node('div', 'pk-cap__list'), sheet = node('div', 'pk-cap__sheet'), bar = node('div', 'pk-cap__bar');
     const out = status(box);
@@ -336,7 +336,7 @@
   }
 
   function connectorPanel(parent) {
-    const box = card(parent, '🔌', '连接器', '把你自己的账号和资料接给碧琪，她就能直接去查、去读。密钥只存在这台电脑上。');
+    const box = card(parent, 'plug', '连接器', '把你自己的账号和资料接给碧琪，她就能直接去查、去读。密钥只存在这台电脑上。');
     box.id = 'pinkie-connectors';
     const list = node('div', 'pk-cap__list'), grid = node('div', 'pk-cap__grid'), sheet = node('div', 'pk-cap__sheet');
     const out = status(box);

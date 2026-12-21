@@ -223,7 +223,7 @@
     if (!target || !hasNative() || target.querySelector('.pk-apps-card')) return;
     const card = el('section', S + 'card pk-apps-card');
     const head = el('header', S + 'card-header');
-    const icon = el('span', S + 'icon', '▣');
+    const icon = el('span', S + 'icon'); window.Pinkie?.pageTools?.putIcon(icon, 'apps');
     icon.setAttribute('aria-hidden', 'true');
     head.append(icon, el('h3', S + 'card-title', '已装的应用'));
     const list = el('div', 'pk-apps-list');

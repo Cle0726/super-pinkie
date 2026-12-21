@@ -168,7 +168,7 @@
     if (!target || target.querySelector('.pk-shell-card')) return;
     const card = el('section', S + 'card pk-shell-card');
     const head = el('header', S + 'card-header');
-    const icon = el('span', S + 'icon', '$');
+    const icon = el('span', S + 'icon'); window.Pinkie?.pageTools?.putIcon(icon, 'terminal');
     icon.setAttribute('aria-hidden', 'true');
     head.append(icon, el('h3', S + 'card-title', '聊天里用 ! 直接跑命令'));
     const row = el('div', S + 'row');
