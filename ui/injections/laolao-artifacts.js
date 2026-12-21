@@ -165,7 +165,7 @@
     if (owned && opener?.isConnected && document.activeElement === document.body) opener.focus?.({preventScroll: true});
   }
   function openLibrary(options = {}) {
-    if (library) { closeLibrary(); }
+    closeLibrary();
     const opener = focusOrigin();
     const state = {kind: options.kind || 'all', allModes: false, query: '', items: [], cursor: null, seq: 0};
     const page = el('section', 'pinkie-art-page');
@@ -174,10 +174,10 @@
     const head = el('header', 'pinkie-art-page__head');
     const title = el('h2', 'pinkie-art-page__title', '作品');
     const search = el('input', 'pinkie-art-search');
-    search.type = 'search';
-    search.placeholder = '搜索作品';
+    search.type = 'search'; search.placeholder = '搜索作品';
     search.setAttribute('aria-label', '搜索作品');
     const close = button('关闭作品库', 'pinkie-art-close', closeLibrary, '×');
+    if (window.Pinkie?.pageTools) head.append(window.Pinkie.pageTools.back(closeLibrary, '返回上一页'));
     head.append(title, search, close);
     const filters = el('div', 'pinkie-art-filters');
     filters.setAttribute('role', 'toolbar');

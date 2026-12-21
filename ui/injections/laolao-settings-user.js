@@ -286,7 +286,7 @@
   const card = (parent, icon, title, hint = "") => {
     const section = element("section", "pinkie-user-settings__card", parent);
     const header = element("header", "pinkie-user-settings__card-header", section);
-    element("span", "pinkie-user-settings__icon", header, icon).setAttribute("aria-hidden", "true");
+    window.Pinkie?.pageTools?.putIcon(element("span", "pinkie-user-settings__icon", header), icon);
     element("h3", "pinkie-user-settings__card-title", header, title);
     if (hint) element("p", "pinkie-user-settings__card-hint", section, hint);
     return section;
@@ -321,7 +321,7 @@
   const defaultHotkey = () => isMac ? "Alt+Space" : "Ctrl+Alt+Space";
 
   function buildStyleCard(scroll) {
-    const styleCard = card(scroll, "✍️", "回答风格", "新会话默认用哪种写法。每个会话也可以在输入框下面单独改。");
+    const styleCard = card(scroll, "style", "回答风格", "新会话默认用哪种写法。每个会话也可以在输入框下面单独改。");
     const styleRow = row(styleCard, "默认风格", "只管写法，不会盖过安全和谨慎规则。");
     const group = element("div", "pinkie-user-settings__segments pinkie-user-settings__segments--wrap", styleRow.control);
     const buttons = new Map();
@@ -360,7 +360,7 @@
   }
 
   function buildNotifyCard(scroll) {
-    const notifyCard = card(scroll, "🔔", "通知与快捷", "碧琪在后台做完事或等你回答时，用系统通知告诉你。");
+    const notifyCard = card(scroll, "bell", "通知与快捷", "碧琪在后台做完事或等你回答时，用系统通知告诉你。");
     const doneRow = row(notifyCard, "做完时", "一轮跑了 1 分钟以上、你又不在看碧琪时，发一条系统通知。");
     const waitingRow = row(notifyCard, "等我回答时", "碧琪提问、或有事等你拍板时提醒。");
     const save = async (patch, label) => {
@@ -440,7 +440,7 @@
     element("h2", "pinkie-user-settings__title", intro, "碧琪的常用设置");
     element("p", "pinkie-user-settings__intro-copy", intro, "把常用的几件事调成顺手的样子。修改后会自动保存。");
 
-    const modeCard = card(scroll, "🌈", "碧琪", "选择新建聊天时先进入的模式。" );
+    const modeCard = card(scroll, "mode", "碧琪", "选择新建聊天时先进入的模式。" );
     const modeRow = row(modeCard, "默认模式", "会影响之后新建的聊天。" );
     const modeGroup = element("div", "pinkie-user-settings__segments pinkie-user-settings__segments--wrap", modeRow.control);
     for (const [value, label] of MODE_OPTIONS) {
@@ -455,7 +455,7 @@
 
     // 小白配模型：自己的服务商和密钥（laolao-model-setup.js）。放在「模型与思考」前面。
     window.__pinkieModelSetup?.mount(scroll);
-    const modelCard = card(scroll, "🧠", "模型与思考", "选择碧琪默认使用的模型和回答节奏。" );
+    const modelCard = card(scroll, "model", "模型与思考", "选择碧琪默认使用的模型和回答节奏。" );
     const modelRow = row(modelCard, "默认模型", "显示名称来自可用模型目录。" );
     state.modelButton = button("正在读取…", "pinkie-user-settings__model-button", modelRow.control, () => {
       if (!state.models.length) return;
@@ -495,7 +495,7 @@
     }
     makeStatus(modelCard, "thinking");
 
-    const permissionCard = card(scroll, "🛠️", "碧琪能做什么", "选择碧琪可以使用的能力。" );
+    const permissionCard = card(scroll, "shield", "碧琪能做什么", "选择碧琪可以使用的能力。" );
     const presetGrid = element("div", "pinkie-user-settings__preset-grid", permissionCard);
     for (const preset of PRESET_CARDS) {
       const node = button("", "pinkie-user-settings__preset", presetGrid,
@@ -512,7 +512,7 @@
       "权限修改会按现有设置流程应用；如网关提示需要重启，重启后生效。" );
     makeStatus(permissionCard, "permissions");
 
-    const appearanceCard = card(scroll, "🎨", "外观与声音", "只显示当前已有的外观设置。" );
+    const appearanceCard = card(scroll, "tone", "外观与声音", "只显示当前已有的外观设置。" );
     const addThemeRow = (label, options, buttons, rowIndex, groupClass) => {
       const group = element("div", groupClass, row(appearanceCard, label).control);
       for (const [index, [value, text]] of options.entries()) {
@@ -600,7 +600,7 @@
     element("p", "pinkie-user-settings__soft-note", appearanceCard, "语音输入和朗读可在聊天输入区使用；目前没有单独的开关。");
     makeStatus(appearanceCard, "appearance");
 
-    const connectionCard = card(scroll, "📱", "连接", "管理手机配对和已连接的应用。" );
+    const connectionCard = card(scroll, "phone", "连接", "管理手机配对和已连接的应用。" );
     const pairRow = row(connectionCard, "手机版配对", "把手机连接到这台碧琪。" );
     const pairButton = button("配对移动设备", "pinkie-user-settings__button pinkie-user-settings__button--primary", pairRow.control,
       pairMobile);
@@ -633,7 +633,7 @@
     state.channelList = element("div", "pinkie-user-settings__channel-list", state.channelDisclosure);
     state.warning = element("div", "pinkie-user-settings__warning", connectionCard);
     state.warning.hidden = true;
-    element("span", "pinkie-user-settings__warning-icon", state.warning, "⚠️").setAttribute("aria-hidden", "true");
+    window.Pinkie?.pageTools?.putIcon(element("span", "pinkie-user-settings__warning-icon", state.warning), "warning");
     const warningCopy = element("div", "pinkie-user-settings__warning-copy", state.warning);
     element("p", "pinkie-user-settings__warning-text", warningCopy,
       "网关可能可以从本机以外连接，但还没有设置访问验证。请到高级设置检查。" );
@@ -645,7 +645,7 @@
 
     buildBrowserProxy(scroll);
 
-    const aboutCard = card(scroll, "🎂", "关于与更新", "查看版本和本机累计用量。" );
+    const aboutCard = card(scroll, "about", "关于与更新", "查看版本和本机累计用量。" );
     const versionRow = row(aboutCard, "版本");
     state.version = element("span", "pinkie-user-settings__value", versionRow.control, "读取中…");
     // 设定防护（A8）：正式版 / 开发版一眼区分；设定被改过、不是官方版本时留标记，方便排查反馈。
@@ -1061,7 +1061,7 @@
   // Windows 版：碧琪替你开网页用的浏览器走哪条网络。默认跟随系统代理（Clash、v2rayN 等会写系统代理）。
   const proxyApi = () => window.pywebview?.api;
   function buildBrowserProxy(parent) {
-    const proxyCard = card(parent, "🌐", "浏览器网络", "碧琪替你打开网页时用的网络。访问被墙的网站：开着代理软件，选「跟随系统」即可。");
+    const proxyCard = card(parent, "network", "浏览器网络", "碧琪替你打开网页时用的网络。访问被墙的网站：开着代理软件，选「跟随系统」即可。");
     proxyCard.hidden = true;
     const modeRow = row(proxyCard, "代理方式");
     const group = element("div", "pinkie-user-settings__segments pinkie-user-settings__segments--wrap", modeRow.control);
@@ -1549,7 +1549,7 @@
       else if (!common && text === "设置") node.nodeValue = node.nodeValue.replace("设置", "Settings");
     }
   }
-  function syncPage() {
+  function syncPage() { window.Pinkie?.pageTools?.sync();
     if (!state.root) return;
     const onSettingsRoute = String(window.location?.pathname || "").startsWith("/settings");
     const toggle = onSettingsRoute ? document.querySelector(".config-view-toggle") : null;

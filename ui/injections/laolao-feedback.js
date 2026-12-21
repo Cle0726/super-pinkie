@@ -224,7 +224,7 @@
     card.id = 'pinkie-feedback-card';
 
     const header = node('header', `${S}card-header`, null, card);
-    const icon = node('span', `${S}icon`, '💌', header);
+    const icon = node('span', `${S}icon`, '', header); window.Pinkie?.pageTools?.putIcon(icon, 'feedback');
     icon.setAttribute('aria-hidden', 'true');
     node('h3', `${S}card-title`, '帮碧琪变好', header);
 
