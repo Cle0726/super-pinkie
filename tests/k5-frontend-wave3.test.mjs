@@ -21,11 +21,10 @@ test('3-column markdown tables reserve 108px minimum cell width with break-word 
   assert.match(css, /table:has\(tr > :nth-child\(3\)\) :is\(th, td\) \{ min-width: 108px; \}/);
 });
 
-test('five dark-mode injection stylesheets support html[data-pinkie-night]', () => {
+test('dark-mode injection stylesheets support html[data-pinkie-night]', () => {
   for (const rel of [
     'ui/injections/laolao-composer-bang.css',
     'ui/injections/laolao-feedback.css',
-    'ui/injections/laolao-game-loadout.css',
     'ui/injections/laolao-model-setup.css',
     'ui/injections/laolao-tool-stream.css',
   ]) {

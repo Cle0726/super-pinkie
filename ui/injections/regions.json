@@ -394,9 +394,7 @@
       "files": [
         "laolao-game-fx.css", "laolao-game-fx.js",
         "laolao-game-form-stage.js",
-        "laolao-game-hud.css",
-        "laolao-game-progress.js",
-        "laolao-game-loadout.css"
+        "laolao-game-progress.js"
       ]
     },
     {

@@ -38,37 +38,7 @@ test('P1-N4 学习台「切换模式」按钮直接点 .laolao-mode-switcher 本
     '旧选择器 `.laolao-mode-switcher button` 取到 null，点星标打不开菜单，不能回退');
 });
 
-test('P1-N4 夜间「营地 / 手账」选中胶囊改用玫红夜间高亮，不再是刺眼白底', () => {
-  const css = read('ui/injections/laolao-game-hud.css');
-  const nightPill = css.split('\n').find(line => line.startsWith('#pinkie-study-desk[data-theme="night"] .pkg-seg button[aria-selected="true"]'));
-  assert.ok(nightPill, '找不到夜间选中胶囊规则');
-  assert.match(nightPill, /background:rgba\(240,103,159,\.24\)/);
-  assert.match(nightPill, /color:#F59AC2/);
-  assert.match(nightPill, /box-shadow:inset 0 0 0 1px rgba\(240,103,159,\.45\)/);
-  assert.doesNotMatch(nightPill, /background:var\(--pkg-ink\);color:#1C1620/,
-    '夜间不能再沿用白底黑字（与营地暗色不搭）');
-});
-
-test('P2-N1 1280×720 紧凑：小书缩小 + 营地/右栏间距收紧，且只在 max-height:760px 内生效', () => {
-  const css = read('ui/injections/laolao-game-hud.css');
-  // 默认版式（1440×900 视觉基线）保持原值。
-  const baseBook = css.split('\n').find(line => line.startsWith('#pinkie-study-desk .pkg-entry__book{'));
-  assert.ok(baseBook, '找不到 .pkg-entry__book 基础规则');
-  assert.match(baseBook, /top:10px;right:12px;width:30px;height:40px/, '1440×900 默认小书尺寸不能改');
-  // 紧凑规则必须放在 max-height:760px 的媒体查询里。
-  const mediaStart = css.indexOf('@media (max-height:760px)');
-  assert.ok(mediaStart !== -1, '缺少 @media (max-height:760px) 紧凑规则');
-  const mediaBlock = css.slice(mediaStart);
-  assert.match(mediaBlock, /#pinkie-study-desk \.pkg-entry__book\{top:6px;right:8px;width:22px;height:28px\}/,
-    '紧凑下小书要缩到 22×28 并贴到右上角，避免压住「地图」');
-  assert.match(mediaBlock, /#pinkie-study-desk \.view\.pkg-camp\{gap:12px;padding-block:14px 16px\}/,
-    '紧凑下营地纵向间距收紧，给右栏今日列表腾高度');
-  assert.match(mediaBlock, /#pinkie-study-desk \.pkg-camp__body\{gap:16px\}/);
-  assert.match(mediaBlock, /#pinkie-study-desk \.pkg-side\{gap:10px\}/);
-  // 紧凑规则里不许改横向 padding（否则会把 ≤640 卡片档的左右 padding 覆盖掉）。
-  assert.doesNotMatch(mediaBlock, /\.view\.pkg-camp\{[^}]*padding:14px 22px/, '紧凑规则不要用横向 padding，交给容器查询');
-});
-
+// 营地日夜配色和 720p 紧凑布局现由内核 study-game-modes.test.ts 覆盖。
 test('视觉基线是 1280×800（不是 1440×900），本波只动非基线的夜间配色与 max-height 布局', () => {
   const png = fs.readFileSync(path.join(ROOT, 'tests/visual/baseline/study-desk-day.png'));
   // PNG IHDR：宽高在 16..24 字节，大端 uint32。
@@ -134,10 +104,9 @@ test('P2-N8 白板缩放提示按平台显示 ⌘ / Ctrl', () => {
   assert.doesNotMatch(js, /' · Ctrl \+ 滚轮缩放'/, '不能再硬编码 Ctrl');
 });
 
-test('本波 7 个注入文件的行数与 !important 计数与基线/例外一致（棘轮）', () => {
+test('本波剩余注入文件的行数与 !important 计数与基线/例外一致（棘轮）', () => {
   const files = [
     'ui/injections/laolao-study-desk.js',
-    'ui/injections/laolao-game-hud.css',
     'ui/injections/laolao-desk-kit.css',
     'ui/injections/laolao-desk-reward.css',
     'ui/injections/laolao-workbench.css',
