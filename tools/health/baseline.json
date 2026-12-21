@@ -2,15 +2,15 @@
   "injectionTotals": {
     "important": 5005,
     "mutationObservers": 25,
-    "setIntervals": 28,
+    "setIntervals": 27,
     "subtreeObserverCalls": 0,
     "importantIndirect": 7,
     "mutationObserverRefs": 18,
     "observeUnclear": 3,
     "setIntervalRefs": 9,
     "windowGlobalsIndirect": 1,
-    "windowGlobals": 93,
-    "windowGlobalsPerFileSum": 97
+    "windowGlobals": 92,
+    "windowGlobalsPerFileSum": 96
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -648,19 +648,6 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-learning-library.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 239,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 1,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-learning-practice.css": {

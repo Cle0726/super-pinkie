@@ -432,7 +432,7 @@
     for (const source of anchors.slice(0, 4)) {
       const jump = el("button", "pinkie-library__source-jump", `查看原文 · ${source.title || "资料"}${source.label ? ` · ${source.label}` : ""}`);
       jump.type = "button"; jump.addEventListener("click", async () => {
-        try { if (!window.__pinkieLibrary?.open) throw new Error("资料阅读器尚未连接，请稍后再试"); await window.__pinkieLibrary.open(source.bookId, {location: source.location, quote: source.quote || ""}); }
+        try { if (!window.Pinkie?.learning?.library?.open) throw new Error("资料阅读器尚未连接，请稍后再试"); await window.Pinkie?.learning?.library.open(source.bookId, {location: source.location, quote: source.quote || ""}); }
         catch (error) { showToast(error.message, true); }
       }); row.append(jump);
     }
@@ -446,7 +446,7 @@
     setBusy(button, true, "准备中…");
     try {
       if (step.kind === "review") { await startReview(); return; }
-      if ((step.kind === "reading" || step.kind === "read") && step.bookId) { await window.__pinkieLibrary?.open(step.bookId, {location: step.location}); return; }
+      if ((step.kind === "reading" || step.kind === "read") && step.bookId) { await window.Pinkie?.learning?.library?.open(step.bookId, {location: step.location}); return; }
       if (step.attemptId) { const result = await request("pinkie.learning.attempts.retry", {sessionKey, id: step.attemptId}); if (pageSessionKey() !== sessionKey) return; state.remote = result; state.revision = Number(result.revision) || state.revision; renderStage(result); closeNotebook(); return; }
       const remote = await request("pinkie.learning.current", {sessionKey});
       if (pageSessionKey() !== sessionKey) return;
@@ -596,7 +596,7 @@
     run: selected => {
       const {text, assistant, library} = selected;
       if (assistant && (window.Pinkie?.learning?.desk?.chat ?? window.__pinkieDeskChat)?.active?.() && (window.Pinkie?.learning?.desk?.chat ?? window.__pinkieDeskChat)?.collectSelection) { void (window.Pinkie?.learning?.desk?.chat ?? window.__pinkieDeskChat).collectSelection(selected, "note").catch(() => {}); return; }
-      if (library) { void window.__pinkieLibrary.saveSelection(selected).catch(error => showToast(error.message, true)); return; }
+      if (library) { void window.Pinkie?.learning?.library.saveSelection(selected).catch(error => showToast(error.message, true)); return; }
       state.selectionText = text;
       state.selectionLabel = selected.desk ? "答题卡" : (assistant?.querySelector(".chat-sender-name")?.textContent?.trim() || "碧琪回答");
       void saveSelection();

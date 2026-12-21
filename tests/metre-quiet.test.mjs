@@ -93,7 +93,7 @@ test('前端：调度器排在重模块前面，重模块都登记了 suspend / 
   assert.doesNotMatch(head, /<script[^>]*defer[^>]*laolao-quiet\.js/, '调度器同步加载');
   for (const [file, name] of [['laolao-companion.js', 'companion'], ['laolao-rest.js', 'rest'], ['laolao-cle-stage.js', 'cle-space'],
     ['laolao-immersion.js', 'immersion'], ['laolao-party-entry.js', 'party-entry'], ['laolao-roundtable-entry.js', 'roundtable-entry'],
-    ['laolao-laser-pointer.js', 'laser'], ['laolao-learning-library.js', 'learning-library']]) {
+    ['laolao-laser-pointer.js', 'laser']]) {
     assert.match(read(file), new RegExp(`__pinkieQuiet[?.]*\\.?(?:register|interval)\\(['"]${name}`), file);
   }
   // 三维小标不再静态 import three

@@ -12,7 +12,7 @@ function harness(handler = () => ({}), options = {}) {
   const main = document.createElement('div');
   const composer = document.createElement('div'); composer.className = 'agent-chat__composer-shell'; main.append(composer); document.body.append(main);
   const calls = [], opened = [];
-  const window = {addEventListener() {}, __pinkieLibrary: {open: async (...args) => opened.push(args)}, __laolaoSidebar: {gwRequest: async (method, params) => { calls.push({method, params}); return handler(method, params); }}};
+  const window = {addEventListener() {}, Pinkie: {learning: {library: {open: async (...args) => opened.push(args)}}}, __laolaoSidebar: {gwRequest: async (method, params) => { calls.push({method, params}); return handler(method, params); }}};
   const location = {href: 'http://localhost/chat?session=agent:learning:one'};
   const exposed = source.replace(/\}\)\(\);\s*$/, 'window.testStage = {state, renderStage, submitAnswer, poll, activeItem, nextQuestion, startReview, openNotebook, continueLearning, appendQuestionSources, appendGradeCorrection};})();');
   vm.runInNewContext(exposed, {document, window, location, URL, crypto: {randomUUID: () => 'submission-1'}, setInterval() {}, setTimeout() {}, clearTimeout() {}, console, ...options});

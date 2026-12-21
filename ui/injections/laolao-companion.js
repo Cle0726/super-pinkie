@@ -1058,7 +1058,7 @@
       askChip.append(ico, el("span", "", "问碧琪"));
       return askChip;
     },
-    run: selected => selected.library ? void window.__pinkieLibrary.askSelection(selected).catch(error => say(esc(zhError(error, "碧琪这次没连上，请稍后再试")))) : explain(selected.text),
+    run: selected => selected.library ? void window.Pinkie?.learning?.library.askSelection(selected).catch(error => say(esc(zhError(error, "碧琪这次没连上，请稍后再试")))) : explain(selected.text),
   });
 
   /* ── 氛围画布 ─────────────────────────────────────────────────────────── */

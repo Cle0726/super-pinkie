@@ -121,7 +121,7 @@ export async function startHarness({vendor = true, handler = () => ({}), realUI 
   const {root: controlRoot, entry, styles: coreCSS} = await controlAssets();
   const native = realUI ? '<openclaw-app></openclaw-app>' : '<div class="shell shell--chat"><h1>原生对话</h1><div class="chat-thread"></div><textarea aria-label="聊天输入"></textarea><div class="agent-chat__composer-actions"></div></div><div class="pk-wb">代码工具</div>';
   const legacy = realUI || legacyUI ? ['laolao-theme.css', 'laolao-classic-shell.css', 'laolao-learning-inline.css', 'laolao-learning-practice.css', 'laolao-learning-explore.css', 'laolao-learning-devices.css', 'laolao-learning-stage.css', 'laolao-learning-library.css'].map(name => `<link rel="stylesheet" href="/${name}">`).join('')
-    + ['laolao-learning-stage.js', 'laolao-learning-library.js'].map(name => `<script defer src="/${name}"></script>`).join('') : '';
+    + '<script defer src="/laolao-learning-stage.js"></script>' : '';
   const html = `<!doctype html><html data-laolao-mode="learning" data-theme-mode="light"><meta charset="utf-8"><title>学习台隔离验收</title>
     <style>body{margin:0;font:15px system-ui}.shell{padding:25px}.pk-wb{position:fixed;inset:0;background:red;pointer-events:none}button{font:inherit}</style>
     ${coreCSS.map(file => `<link rel="stylesheet" href="${file}">`).join('')}${native}
