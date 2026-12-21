@@ -1,0 +1,93 @@
+/* Metre：入口、会话、写作、总谱共用同一套触感。只动内容和短线，不改变点击区域。 */
+html[data-laolao-mode="metre"] {
+  --metre-touch-ink: var(--metre-accent, #2f4bb0);
+  --metre-touch-ease: cubic-bezier(.18, .8, .22, 1);
+}
+html[data-laolao-mode="metre"] :is(.pk-metre-prompt__next, .pk-metre-quick__all, .pk-metre-nav--board,
+    .pk-metre-board__close, .pk-metre-pin, .pk-metre-pins__go, .chat-new-messages, .code-block-copy,
+    .sidebar-recent-session__link, .pk-metre-board__grip):focus-visible {
+  outline: 2px solid var(--metre-touch-ink);
+  outline-offset: 2px;
+}
+
+html[data-laolao-mode="metre"] .pk-metre-board { box-sizing: border-box; }
+
+/* 入口画在点阵上，保持图的位置不动；标题下的小节线指出当前落点。 */
+html[data-laolao-mode="metre"] .pk-metre-quick__title {
+  position: relative;
+}
+html[data-laolao-mode="metre"] .pk-metre-quick__title::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: auto 0 -4px;
+  height: 2px;
+  background: var(--metre-touch-ink);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+html[data-laolao-mode="metre"] .pk-metre-quick__card:is(:hover,:focus-visible) .pk-metre-quick__title::after {
+  transform: scaleX(1);
+}
+html[data-laolao-mode="metre"] .pk-metre-prompt__next:is(:hover,:focus-visible),
+html[data-laolao-mode="metre"] .pk-metre-nav--board[aria-expanded="true"] > span:first-child {
+  text-decoration: underline 2px var(--metre-touch-ink);
+  text-underline-offset: 5px;
+}
+html[data-laolao-mode="metre"] .pk-metre-board__card.is-target {
+  box-shadow: inset 3px 0 var(--metre-touch-ink);
+}
+html[data-laolao-mode="metre"] .pk-metre-board__btn[aria-busy="true"] {
+  cursor: progress;
+  border-style: solid;
+}
+html[data-laolao-mode="metre"] .pk-metre-board.is-docked .pk-metre-board__grip::before {
+  content: "";
+  position: absolute;
+  top: calc(50% - 18px);
+  left: 2px;
+  width: 4px;
+  height: 36px;
+  border-radius: 3px;
+  background: var(--metre-line-strong, #999);
+}
+html[data-laolao-mode="metre"] .pk-metre-board:is(.is-resizing, .is-docked:has(.pk-metre-board__grip:is(:hover,:focus-visible))) .pk-metre-board__grip::before {
+  background: var(--metre-touch-ink);
+}
+
+/* 禁用和减少动效保留颜色与轮廓。位移不作用于滚动容器或对话正文。 */
+@media (prefers-reduced-motion: no-preference) {
+  html[data-laolao-mode="metre"]:not([data-pinkie-reduce-motion]) .pk-metre-quick__title::after {
+    transition: transform 165ms var(--metre-touch-ease);
+  }
+  html[data-laolao-mode="metre"]:not([data-pinkie-reduce-motion]) :is(.pk-metre-quick__title, .pk-metre-board__close svg,
+      .sidebar-recent-session__name, .chat-send-btn svg, .pk-metre-pin svg, .code-block-copy svg,
+      .pk-metre-pins__go, .chat-new-messages) {
+    transition: translate 150ms var(--metre-touch-ease), scale 135ms var(--metre-touch-ease);
+  }
+  html[data-laolao-mode="metre"]:not([data-pinkie-reduce-motion]) .pk-metre-board__grip::before {
+    transition: transform 160ms var(--metre-touch-ease), background-color 120ms;
+  }
+  html[data-laolao-mode="metre"]:not([data-pinkie-reduce-motion]) .pk-metre-board:is(.is-resizing,:has(.pk-metre-board__grip:is(:hover,:focus-visible))) .pk-metre-board__grip::before {
+    transform: scaleY(1.6);
+  }
+  html[data-laolao-mode="metre"]:not([data-pinkie-reduce-motion]) .pk-metre-board__card.is-target > header {
+    animation: pk-metre-land 230ms var(--metre-touch-ease);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    html[data-laolao-mode="metre"]:not([data-pinkie-reduce-motion]) :is(.pk-metre-quick__card:hover .pk-metre-quick__title,
+        .chat-new-messages:hover, .pk-metre-pins__go:hover) { translate: 0 -2px; }
+    html[data-laolao-mode="metre"]:not([data-pinkie-reduce-motion]) .sidebar-recent-session__link:hover .sidebar-recent-session__name { translate: 2px 0; }
+    html[data-laolao-mode="metre"]:not([data-pinkie-reduce-motion]) :is(.chat-send-btn, .pk-metre-pin, .code-block-copy, .pk-metre-board__close):hover:not(:disabled,[aria-disabled="true"]) svg { scale: 1.09; }
+  }
+  html[data-laolao-mode="metre"]:not([data-pinkie-reduce-motion]) :is(.chat-send-btn, .pk-metre-pin, .code-block-copy, .pk-metre-board__close):active:not(:disabled,[aria-disabled="true"]) svg {
+    scale: .88;
+    transition-duration: 55ms;
+  }
+  html[data-laolao-mode="metre"]:not([data-pinkie-reduce-motion]) :is(.pk-metre-quick__card:active .pk-metre-quick__title,
+      .sidebar-recent-session__link:active .sidebar-recent-session__name, .pk-metre-pins__go:active, .chat-new-messages:active) {
+    translate: 0 1px;
+    transition-duration: 55ms;
+  }
+}
+@keyframes pk-metre-land { from { translate: -4px 0; opacity: .7; } }

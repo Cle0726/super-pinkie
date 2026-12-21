@@ -1,14 +1,5 @@
-/* laolao-metre-board-data —— 把 Metre 总控台的九块接上真数据（批 5，BOARD-HANDOFF.md）。
- * 骨架（laolao-metre-board.js）只管页面；这里只管请求和渲染：
- *   - 数据：`pinkie.metre.board {sessionKey}` 一次拿齐八块；项目记忆读 `pinkie.metre.memory`。
- *   - 刷新：总控台开着时，`pinkie:gateway-event` 来了就刷，每秒最多一次。关着时不拉整份数据，
- *     只在「有人提问 / 一轮结束 / 会话变了」这几种事件后（最多 5 秒一次）读一次待处理数，给侧栏入口出数字。
- *   - 看门狗（11-15 用户：「不要后端挂了前端还在转」）：有东西在跑时，20 秒没刷过就主动读一次——
- *     读不到就是断线；读到了也会把「在跑但 90 秒没动静」的子会话 / Metre 标出来（上游重试、卡住）。什么都没在跑时不发请求。
- *   - 慢：读一次等过 8 秒顶上说「回得慢（已等 N 秒），下面是 M 秒前的数据」；等满 45 秒算「没回话」，按断线处理。
- *   - 断线：连接一断（laolao-sidebar 的 pinkie:sidebar-gateway-lost）或读失败，顶上换成「连接断了，正在重连」，
- *     各块保留上一次的数据并变灰，「在跑」改成「断线前在跑」，不显示成还在跑、也不显示成做完；连上后再读一次。
- *   - 按钮：暂停派发 ↔ 继续派发（pinkie.metre.pause）；全部停下（pinkie.metre.stopAll）→ 停完变成「接着做」（pinkie.metre.resume）。 */
+/* Metre 总谱数据。board 读八块、memory 读项目记忆；开着靠事件合并刷新，关闭后只读待处理数。
+ * 断线保留最后一帧并置灰，慢请求、超时、无活动和运行中看门狗分开处理。 */
 (() => {
   'use strict';
   if (window.__pinkieMetreBoardData) return;
@@ -153,7 +144,6 @@
     });
     row.append(form); input.focus();
   }
-
   function pendingNode(pending) {
     if (!pending.length) return empty('暂无');
     const wrap = h('div', 'pk-mb-cues');
@@ -169,7 +159,6 @@
     }
     return wrap;
   }
-
   function timelineNode(timeline) {
     const items = [...(timeline || []), ...(window.Pinkie?.threadEvents?.timelineEntries?.(sessionKey()) || [])];
     if (!items.length) { prevEvents = prevEvents || new Set(); return empty('暂无记录'); }
@@ -183,7 +172,6 @@
     prevEvents = seen;
     return list;
   }
-
   function changesNode(changes) {
     if (!changes.length) return empty('暂无改动');
     const wrap = h('div', 'pk-mb-files');
@@ -200,7 +188,6 @@
     }
     return wrap;
   }
-
   function runtimeNode(rt, overview) {
     const C = 2 * Math.PI * 34;
     const ratio = rt.context?.max ? Math.min(1, rt.context.used / rt.context.max) : 0;
@@ -251,7 +238,6 @@
     details.querySelector('pre').innerHTML = raw.slice().reverse().map((item) => `<span><time>${clockSec(item.at)}</time> <b>${esc(item.event)}</b> ${esc(Object.entries(item.data || {}).map(([k, v]) => `${k}=${v}`).join(' '))}</span>`).join('\n');
     if (!current) { rawFrame = {b, scope, details}; b.fill('raw', details); }
   }
-
   // ---------- 项目规矩（G4）：project-brief.mjs 读给模型的那几个文件，在这里露出来，点开在工作台里改 ----------
   const RULE_FILES = ['AGENTS.md', 'CLAUDE.md', 'CONTRIBUTING.md', '.cursorrules', 'GEMINI.md'];
   function rulesNode(found) {
@@ -266,7 +252,6 @@
     row.append(list);
     return row;
   }
-
   // ---------- 项目记忆（第 9 区）：可钉住、编辑、删除、搜索 ----------
   async function memoryNode(key) {
     const params = memoryQuery ? {sessionKey: key, action: 'search', query: memoryQuery} : {sessionKey: key, action: 'list'};
@@ -322,10 +307,14 @@
   }
   async function fillMemory(key) {
     if (!key) { board()?.fill('memory', empty('先打开 Metre 会话')); return; }
-    try { const node = await memoryNode(key); keep(() => board()?.fill('memory', node)); } catch { /* 断线时保留上一次 */ }
+    try { const node = await memoryNode(key); if (key === sessionKey()) keep(() => board()?.fill('memory', node)); } catch { /* 断线时保留上一次 */ }
   }
-
-  // ---------- 总览、按钮、数字 ----------
+  // 总谱会在请求期间重画；按会话和操作保留忙状态，不把别的会话锁住。
+  const pendingActions = new Map();
+  function pendingButton(btn, label) {
+    Object.assign(btn, {disabled: true, textContent: label});
+    btn.setAttribute('aria-busy', 'true');
+  }
   function overview(o = {}, now) {   // 数据缺 overview 时也照常画（以前会抛错，被当成断线）
     const b = board();
     const parentQuiet = o.parentRunning && o.parentLastActiveAt ? now - o.parentLastActiveAt : 0;
@@ -336,23 +325,38 @@
     b.setStat('running', `${n(o.running)}/${n(o.limit)}`);
     b.setStat('returned', `${n(o.returned)} · ${n(o.failed)}`);
     const key = sessionKey();
+    const run = async (btn, label, request) => {
+      const action = btn.dataset.metreAction, id = key + ':' + action;
+      if (pendingActions.has(id) || key !== sessionKey()) return;
+      pendingActions.set(id, label);
+      pendingButton(btn, label);
+      try {
+        const result = await request();
+        if (result?.ok === false && sessionKey() === key) window.__laolaoSidebar?.toast?.(result.error || '没成功，再点一次');
+      } catch {
+        if (sessionKey() === key) window.__laolaoSidebar?.toast?.('没成功，再点一次');
+      } finally {
+        pendingActions.delete(id);
+        if (sessionKey() === key) refreshSoon(0);
+      }
+    };
     b.enableActions({
-      pause: async (btn) => { btn.disabled = true; try { await rpc('pinkie.metre.pause', {key, paused: !data?.overview?.paused}); } catch {} refreshSoon(0); },
-      stop: async (btn) => {
-        btn.disabled = true;
-        const resume = Boolean(data?.overview?.stopped);
-        try {
-          const result = resume ? await rpc('pinkie.metre.resume', {sessionKey: key}, 12_000) : await rpc('pinkie.metre.stopAll', {key}, 20_000);
-          if (result?.ok === false) window.__laolaoSidebar?.toast?.(result.error || '没成功，再点一次');
-        } catch { window.__laolaoSidebar?.toast?.('没成功，再点一次'); }
-        refreshSoon(0);
-      },
+      pause: btn => run(btn, o.paused ? '继续中…' : '暂停中…',
+        () => rpc('pinkie.metre.pause', {key, paused: !o.paused})),
+      stop: btn => run(btn, o.stopped ? '恢复中…' : '收住中…', () =>
+        o.stopped ? rpc('pinkie.metre.resume', {sessionKey: key}, 12_000) : rpc('pinkie.metre.stopAll', {key}, 20_000)),
     });
     const page = document.getElementById('pk-metre-board');
     const pauseBtn = page?.querySelector('[data-metre-action="pause"]');
     const stopBtn = page?.querySelector('[data-metre-action="stop"]');
     if (pauseBtn) { pauseBtn.textContent = o.paused ? '继续分谱' : '暂停分谱'; pauseBtn.setAttribute('aria-pressed', String(o.paused)); }
     if (stopBtn) stopBtn.textContent = o.stopped ? '接着奏' : '全体收住';
+    for (const btn of [pauseBtn, stopBtn]) {
+      if (!btn) continue;
+      const pending = pendingActions.get(key + ':' + btn.dataset.metreAction);
+      if (pending) pendingButton(btn, pending);
+      else btn.removeAttribute('aria-busy');
+    }
   }
   function badge(count) {
     const set = (host, cls) => {
@@ -399,7 +403,6 @@
     notice(`<b>回得慢</b>后端还没回（已等 ${waited} 秒）。${age}`);
     slowTimer = setTimeout(() => slowNote(started), 5000);
   }
-
   // 断线时的样子：数字保留，但凡是「正在进行」的都改成「断线前……」，不能看起来还在跑。
   function staleView(view) {
     return {...view, overview: {...view.overview, parentRunning: false},
@@ -415,7 +418,6 @@
     const busy = o.parentRunning || o.running > 0 || (view?.sessions || []).some((s) => s.status === 'running' || s.status === 'queued');
     if (busy && board()?.isOpen) watchTimer = setTimeout(() => { watchTimer = 0; refreshSoon(0); }, WATCH_MS);
   }
-
   function render(view) {
     const b = board();
     if (!b) return;
@@ -456,7 +458,6 @@
     setStale(false);
     document.querySelector('#pk-metre-board .pk-metre-board__notice')?.remove();
   }
-
   async function refresh() {
     pendingTimer = 0;
     if (!isMetre() || !board()?.isOpen) return;
@@ -469,6 +470,7 @@
     slowTimer = setTimeout(() => slowNote(started), SLOW_MS);
     try {
       const view = await rpc('pinkie.metre.board', {sessionKey: key}, RPC_MS);
+      if (key !== sessionKey()) return;
       if (!view || view.ok === false) throw new Error(view?.error || 'bad');
       data = view; dataAt = Date.now();
       window.dispatchEvent(new CustomEvent('pinkie:metre-board-data'));
@@ -477,6 +479,7 @@
       watch(view);
       void fillMemory(key); if (!window.Pinkie?.threadEvents?.getState?.(key)?.synchronized) void window.Pinkie?.threadEvents?.sync?.(key);
     } catch (error) {
+      if (key !== sessionKey()) return;
       setStale(true, /timeout/i.test(String(error?.message || error)) ? 'timeout' : connOnline() ? 'error' : 'lost');
       if (data) render(data);
       // 断着的时候每 WATCH_MS 再试一次；连上时 pinkie:sidebar-gateway-ready 会立刻补读。
@@ -500,7 +503,6 @@
     badgeAt = Date.now();
     try { const view = await rpc('pinkie.metre.board', {sessionKey: key}); if (view?.ok !== false) { data = view; badge((view.pending || []).length); } } catch {}
   }
-
   window.addEventListener('pinkie:gateway-event', (event) => {
     if (!isMetre()) return;
     const name = event.detail?.event;
@@ -521,11 +523,11 @@
     watchTimer = setTimeout(() => { watchTimer = 0; refreshSoon(0); }, 3000);
   });
   // 打开总控台时读一次（停靠是 dock，窄窗口是 overlay）；换会话时（地址栏 session 变了）开着就重读。
-  // 骨架在没接数据时放的是「示例」；数据层在，就先换成「正在读取」，不让人把示例当成这次的情况。
   function renderLoading() {
     const b = board();
     if (!b) return;
     for (const id of ['plan', 'sessions', 'pending', 'timeline', 'changes', 'runtime', 'raw', 'memory']) b.fill(id, empty('正在读取…'));
+    b.enableActions({});
     b.setStat('state', '正在读取');
     document.querySelector('#pk-metre-board .pk-metre-board__notice')?.remove();
   }
@@ -534,10 +536,8 @@
     else { clearTimeout(watchTimer); watchTimer = 0; }
   })
     .observe(root, {attributes: true, attributeFilter: ['data-metre-board']});
-  window.addEventListener('pinkie:session-selected', () => { data = null; badge(0); refreshSoon(0); });
-
+  window.addEventListener('pinkie:session-selected', () => { data = null; badge(0); if (board()?.isOpen) renderLoading(); refreshSoon(0); });
   // 总控台比这份脚本先打开（启动页上就点了入口）：补上「正在读取」和第一次读数。
   if (root.hasAttribute('data-metre-board')) { renderLoading(); refreshSoon(0); }
-
   window.__pinkieMetreBoardData = {refresh: () => refreshSoon(0), get data() { return data; }, get stale() { return stale; }};
 })();

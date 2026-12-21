@@ -125,7 +125,6 @@
     }
     return out;
   }
-
   // 这一次出不出彩蛋：出了之后彩蛋占比不超过三成，且有候选。
   // 节日当天第一句就是节日彩蛋。
   const FESTIVAL_WEIGHT = 3;
@@ -135,7 +134,6 @@
     if ((eggsCount + 1) / (shownToday + 1) > EGG_SHARE) return false;
     return random() < EGG_SHARE;
   }
-
   // 挑哪一个彩蛋：当天第一句有节日就是节日；之后节日的机会是其它的 3 倍。
   function pickEgg(candidates, random = Math.random, {first = false} = {}) {
     const festival = candidates.find((egg) => egg.type === 'festival');
@@ -145,7 +143,6 @@
     for (const egg of candidates) { roll -= weight(egg); if (roll < 0) return egg; }
     return candidates[candidates.length - 1];
   }
-
   function tokens(text) {
     // [[关键词]] → 强调；其余逐字。返回 [{ch, kw}]
     const out = [];
@@ -157,15 +154,12 @@
     return out;
   }
   const charDelay = (length) => Math.min(18, 1200 / Math.max(1, length));
-
   const model = {intervalFor, weightsFor, bucketOf, personalize, pickPrompt, eggCandidates, shouldEgg, pickEgg, tokens, charDelay, allPrompts, stripMarks, dropGlosses, withName, EGG_SHARE};
-
   // ---------- 存取（只在本机浏览器，坏了就当没有） ----------
   const load = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key) || '') || fallback; } catch { return fallback; } };
   const save = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} };
   const todayStamp = (now) => new Date(now).toDateString();
   const userName = () => { try { return String(localStorage.getItem(NAME_KEY) || '').trim().slice(0, 24); } catch { return ''; } };
-
   // ---------- 画面 ----------
   const isMetre = () => document.documentElement.getAttribute('data-laolao-mode') === 'metre';
   const reduced = () => document.documentElement.hasAttribute('data-pinkie-reduce-motion')
@@ -173,9 +167,14 @@
   const rpc = (method, params) => typeof window.__laolaoSidebar?.gwRequest === 'function'
     ? window.__laolaoSidebar.gwRequest(method, params, 6000) : Promise.reject(new Error('offline'));
   const sessionKey = () => { try { return new URL(location.href).searchParams.get('session') || ''; } catch { return ''; } };
-
   let box = null, timer = 0, hovering = false, current = null, today = null, todayFor = '', todayAt = 0;
-
+  let melodyTimer = 0;
+  function finishLine() {
+    clearTimeout(melodyTimer);
+    window.PinkieMetreStage?.finishLine?.();
+    const line = box?.querySelector('.pk-metre-prompt__text');
+    line?.classList.remove('is-wait');
+  }
   function build() {
     const el = (tag, className) => Object.assign(document.createElement(tag), {className});
     box = el('div', 'pk-metre-prompt');
@@ -191,11 +190,11 @@
     box.append(head, row);
     box.addEventListener('mouseenter', () => { hovering = true; });
     box.addEventListener('mouseleave', () => { hovering = false; arm(); });
-    next.addEventListener('click', () => { show(); });
+    next.addEventListener('click', () => { show(true); });
     return box;
   }
-
-  function render(item) {
+  function render(item, manual) {
+    finishLine();
     const label = box.querySelector('.pk-metre-prompt__kind');
     const line = box.querySelector('.pk-metre-prompt__text');
     label.textContent = item.kind === 'egg' ? '' : item.en;
@@ -204,32 +203,25 @@
     line.setAttribute('aria-label', stripMarks(item.text));
     const list = tokens(item.text);
     const step = charDelay(list.length);
-    const animate = !reduced();
-    const write = () => {
-      // 逐字一个 span（浮现用）；同一个关键词的字包在一个 .pk-metre-kw 里（下划线连成一条）；行尾标点与前字绑定防行首孤立逗号。
-      const nodes = [], NO_START = /^[，。！？、；：）》」』】…—.,!?;:)]$/;
-      let group = null;
-      list.forEach(({ch, kw}, index) => {
-        const span = document.createElement('span'); span.className = 'pk-metre-ch'; span.textContent = ch;
-        if (animate) span.style.animationDelay = `${Math.round(index * step)}ms`;
-        if (kw) {
-          if (!group) { group = document.createElement('span'); group.className = 'pk-metre-kw'; nodes.push(group); }
-          group.append(span);
-        } else if (NO_START.test(ch) && nodes.length) {
-          group = null; const prev = nodes[nodes.length - 1]; if (prev.dataset?.pkNoBreak === '1') prev.append(span); else { const w = document.createElement('span'); w.style.whiteSpace = 'nowrap'; w.dataset.pkNoBreak = '1'; w.append(prev, span); nodes[nodes.length - 1] = w; }
-        } else { group = null; nodes.push(span); }
-      });
-      line.replaceChildren(...nodes);
-      line.classList.remove('is-sung'); line.classList.toggle('is-enter', animate); line.style.setProperty('--metre-reveal', Math.round(list.length * step + 320) + 'ms');   // 整句浮现完的时刻：关键词下面那排点从这时起一颗颗亮（skin）
-      line.classList.remove('is-leave'); if (animate && !line.classList.contains('is-wait')) window.PinkieMetreStage?.melody(line);   // 11-24：引导语按音高落回（stagefx）
-    };
-    if (animate && line.childNodes.length) {
-      line.classList.add('is-leave');
-      setTimeout(write, 220);
-    } else write();
+    const play = !reduced() && !document.hidden;
+    // 逐字一个 span（浮现用）；同一个关键词的字包在一个 .pk-metre-kw 里（下划线连成一条）；行尾标点与前字绑定防行首孤立逗号。
+    const nodes = [], NO_START = /^[，。！？、；：）》」』】…—.,!?;:)]$/;
+    let group = null;
+    list.forEach(({ch, kw}, index) => {
+      const span = document.createElement('span'); span.className = 'pk-metre-ch'; span.textContent = ch;
+      if (play) span.style.animationDelay = `${Math.round(index * step)}ms`;
+      if (kw) {
+        if (!group) { group = document.createElement('span'); group.className = 'pk-metre-kw'; nodes.push(group); }
+        group.append(span);
+      } else if (NO_START.test(ch) && nodes.length) {
+        group = null; const prev = nodes[nodes.length - 1]; if (prev.dataset?.pkNoBreak === '1') prev.append(span); else { const w = document.createElement('span'); w.style.whiteSpace = 'nowrap'; w.dataset.pkNoBreak = '1'; w.append(prev, span); nodes[nodes.length - 1] = w; }
+      } else { group = null; nodes.push(span); }
+    });
+    line.replaceChildren(...nodes);
+    line.classList.remove('is-sung'); line.classList.toggle('is-enter', play); line.style.setProperty('--metre-reveal', Math.round(list.length * step + 320) + 'ms');   // 整句浮现完的时刻：关键词下面那排点从这时起一颗颗亮（skin）
+    if (play && firstShown) window.PinkieMetreStage?.melody(line, manual);   // 11-24：引导语按音高落回（stagefx）
   }
-
-  function show() {
+  function show(manual = false) {
     const now = Date.now();
     const history = load(HISTORY_KEY, {});
     const stamp = todayStamp(now);
@@ -254,17 +246,15 @@
     day.shown += 1;
     save(EGG_KEY, day);
     current = item;
-    render(item);
+    render(item, manual);
     arm();
   }
-
   function arm() {
     clearTimeout(timer);
     timer = 0;
     if (!box || !box.isConnected || document.hidden || hovering) return;
     timer = setTimeout(() => { timer = 0; if (!hovering && !document.hidden && box?.isConnected) show(); }, intervalFor(new Date().getHours()));
   }
-
   async function refreshToday() {
     const key = sessionKey();
     if (today && todayFor === key && Date.now() - todayAt < 30 * 60_000) return;
@@ -274,7 +264,6 @@
       if (result && result.ok !== false) today = result;
     } catch { /* 没数据就不出那几类彩蛋 */ }
   }
-
   // 对话页左上角的会话标题（照 Claude 对话页：内容区顶上左边是这次会话的名字）。
   // 名字直接取侧栏里选中的那一行，不另发请求；首页和没有选中会话时不出现。
   let titleEl = null;
@@ -290,33 +279,44 @@
     if (titleEl.textContent !== name) { titleEl.textContent = name; titleEl.title = name; }
     if (titleEl.parentElement !== header) header.prepend(titleEl);
   }
-
   // 11-23 整页进场 / 换页（用户：「像 Son Daven」）：进 Metre（预备拍的指挥线开始扫）、换会话、刚打开 App 时，样子在 skin「11-23 整页进场」；换会话另有一根指挥线扫过。
-  let enterTimer = 0, lineEl = null, firstShown = false; try { if (!reduced() && (document.documentElement.hasAttribute('data-laolao-splash-metre') || !sessionStorage.getItem('laolao:startup-home-seen'))) { document.documentElement.setAttribute('data-metre-enter', 'wait'); setTimeout(() => { if (document.documentElement.getAttribute('data-metre-enter') === 'wait') document.documentElement.removeAttribute('data-metre-enter'); }, 8000); } } catch {}   // 刚打开 App：进场前先压暗，不先闪一下
+  let enterTimer = 0, firstShown = false; try { if (!reduced() && (document.documentElement.hasAttribute('data-laolao-splash-metre') || !sessionStorage.getItem('laolao:startup-home-seen'))) { document.documentElement.setAttribute('data-metre-enter', 'wait'); setTimeout(() => { if (document.documentElement.getAttribute('data-metre-enter') === 'wait') document.documentElement.removeAttribute('data-metre-enter'); }, 8000); } } catch {}   // 刚打开 App：进场前先压暗，不先闪一下
   function enter(withLine) {
     const root = document.documentElement, main = document.querySelector('main.content');
     if (!isMetre() || reduced() || document.hidden || !main) return;
-    clearTimeout(enterTimer); lineEl?.remove(); lineEl = null;
+    clearTimeout(enterTimer);
     root.removeAttribute('data-metre-enter'); void root.offsetWidth;   // 拿掉再放上，CSS 动画才会从头来
     root.setAttribute('data-metre-enter', root.getAttribute('data-laolao-startup-home') === '1' || box?.isConnected ? 'home' : 'chat');
-    const line = box?.isConnected && box.querySelector('.pk-metre-prompt__text'), r = main.getBoundingClientRect();
-    if (line) { line.classList.remove('is-enter'); line.classList.add('is-wait'); setTimeout(() => { line.classList.remove('is-wait'); void line.offsetWidth; line.classList.add('is-enter'); window.PinkieMetreStage?.melody(line); }, 417); }
+    const line = box?.isConnected && box.querySelector('.pk-metre-prompt__text');
+    if (line) {
+      finishLine();
+      line.classList.remove('is-enter');
+      line.classList.add('is-wait');
+      melodyTimer = setTimeout(() => {
+        line.classList.remove('is-wait');
+        if (!line.isConnected || !isMetre() || reduced() || document.hidden) return;
+        line.classList.add('is-enter');
+        window.PinkieMetreStage?.melody(line);
+      }, 208);
+    }
     if (!withLine && root.getAttribute('data-metre-enter') === 'home') window.PinkieMetreStage?.lights();   // 11-24：首页开演前亮灯（stagefx；指挥台位置读 backdrop 的锚点）
-    enterTimer = setTimeout(() => { root.removeAttribute('data-metre-enter'); lineEl?.remove(); lineEl = null; }, 1700);
+    enterTimer = setTimeout(() => { root.removeAttribute('data-metre-enter'); }, 1700);
   }
   // 换会话：等新内容到了再显（第一组消息换了、或者出了欢迎页），最多等 600ms；预备拍还盖着时不另做
   function onSwitch() {
+    finishLine();
     if (!isMetre() || reduced() || document.querySelector('.pk-metre-transition')) return; if (window.PinkieMetreStage) { void window.PinkieMetreStage.turn(document.querySelector('main.content')?.getBoundingClientRect()); return; }   // 11-24：换会话 = 翻谱
     const before = document.querySelector('.chat-thread .chat-group'), t0 = Date.now();
     const wait = () => { const now = document.querySelector('.chat-thread .chat-group'); if ((now && now !== before) || box?.isConnected || Date.now() - t0 > 600) enter(true); else setTimeout(wait, 40); }; setTimeout(wait, 40);
   }
   window.addEventListener('pinkie:metre-sweep', () => enter(false));
   window.addEventListener('pinkie:session-selected', onSwitch);
-
   function sync() {
     syncTitle();
     const welcome = isMetre() ? [...document.querySelectorAll('.agent-chat__welcome')].find((node) => node.getClientRects().length) : null;
     if (!welcome) {
+      finishLine();
+      hovering = false;
       if (box?.isConnected) { box.remove(); clearTimeout(timer); timer = 0; } if (document.documentElement.getAttribute('data-metre-enter') === 'wait') document.documentElement.removeAttribute('data-metre-enter');
       return;
     }
@@ -329,8 +329,9 @@
       if (!firstShown) { firstShown = true; const go = (n) => (document.documentElement.hasAttribute('data-laolao-splash-metre') && n < 25 ? setTimeout(() => go(n + 1), 200) : enter(false)); go(0); }
     } else if (!timer && !hovering && !document.hidden) arm();
   }
-
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(timer); timer = 0; } else arm(); });
+  window.addEventListener('pinkie:motion-change', () => { if (reduced()) finishLine(); });
+  window.addEventListener('pinkie:metre-board-open', finishLine);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(timer); timer = 0; finishLine(); } else arm(); });
   let syncQueued = false;
   const queueSync = () => {
     if (syncQueued) return;
@@ -354,6 +355,5 @@
       attributeFilter: ['class', 'data-laolao-startup-home', 'data-laolao-mode', 'data-pk-engine', 'data-pk-engine-title']});
   }
   queueSync();
-
   window.__pinkieMetreHome = {...model, show: () => box && show(), get current() { return current; }};
 })();
