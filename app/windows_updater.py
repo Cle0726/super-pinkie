@@ -364,8 +364,7 @@ class WindowsUpdater:
 
     def prepare(self, progress=None, route=None):
         with self.lock:
-            recent = route == "mirror" and self.mirror_latest and time.monotonic() - self.mirror_checked < 60
-            metadata = self.check(force=not (recent and self.mirror_latest.get("available")), route=route)
+            metadata = self.check(force=True, route=route)
             if not metadata.get("available"):
                 return {**metadata, "ready": False}
             directory = state_root() / "updates" / metadata["version"]
