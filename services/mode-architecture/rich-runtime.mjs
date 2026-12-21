@@ -737,7 +737,7 @@ export function registerRichRuntime(api, options = {}) {
       seen.add(skill.name);
     }
     const skillsRoot = path.join(stateDir, 'skills');
-    let createdSkillsRoot;
+    let createdSkillsRoot = false;
     const installed = [];
     const written = [];
     const mcpSelected = [];
@@ -759,7 +759,15 @@ export function registerRichRuntime(api, options = {}) {
         }
         prepareConnectors(mcpSelected, config()?.mcp?.servers);
       }
-      if (copies.length) createdSkillsRoot = fs.mkdirSync(skillsRoot, {recursive: true});
+      if (copies.length) {
+        fs.mkdirSync(stateDir, {recursive: true});
+        try {
+          fs.mkdirSync(skillsRoot);
+          createdSkillsRoot = true;
+        } catch (error) {
+          if (error.code !== 'EEXIST') throw error;
+        }
+      }
       for (const {skill, source, target} of copies) {
         if (fs.existsSync(target)) throw new Error(`本机已经装有技能「${skill.name}」，没有覆盖。`);
         written.push(target);
@@ -771,10 +779,17 @@ export function registerRichRuntime(api, options = {}) {
     } catch (error) {
       // 失败要回到开工前的样子：撤掉本次写的技能，并把预览的临时克隆一起清掉（K7-mac-evidence §2.4）。
       for (const target of written) {
-        try { fs.rmSync(target, {recursive: true, force: true}); } catch {}
+        try { fs.rmSync(target, {recursive: true, force: true, maxRetries: 3}); } catch {}
       }
-      if (createdSkillsRoot === skillsRoot) {
-        try { fs.rmdirSync(skillsRoot); } catch {}
+      // Only remove a root created by this attempt, and never delete other files in it.
+      if (createdSkillsRoot) {
+        for (let attempt = 0; attempt <= 3; attempt++) {
+          try { fs.rmdirSync(skillsRoot); break; }
+          catch (cleanupError) {
+            if (attempt === 3 || !['EPERM', 'EBUSY', 'EACCES', 'ENOTEMPTY'].includes(cleanupError.code)) break;
+            await new Promise(resolve => setTimeout(resolve, 40 * (attempt + 1)));
+          }
+        }
       }
       clearSkillSession(token);
       throw error;

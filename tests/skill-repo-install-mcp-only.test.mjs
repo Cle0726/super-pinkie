@@ -128,3 +128,40 @@ for (const withSkill of [false, true]) {
     assert.deepEqual(h.previews(), []);
   });
 }
+
+test('混合回滚不依赖递归 mkdir 的返回值，并重试短暂的 Windows 拒绝删除', async t => {
+  const h = await fixture(t, {withSkill: true, failCommit: true});
+  const skillsRoot = path.join(h.stateDir, 'skills');
+  const mkdir = fs.mkdirSync;
+  t.mock.method(fs, 'mkdirSync', (dir, options) => {
+    const result = mkdir(dir, options);
+    return dir === skillsRoot && options?.recursive ? undefined : result;
+  });
+  const rmdir = fs.rmdirSync;
+  let retries = 0;
+  t.mock.method(fs, 'rmdirSync', (dir, options) => {
+    if (dir === skillsRoot && retries++ === 0) {
+      throw Object.assign(new Error('模拟 Windows 临时占用'), {code: 'EPERM'});
+    }
+    return rmdir(dir, options);
+  });
+  const result = await h.confirm({skills: ['demo'], mcp: ['alpha']});
+  assert.match(result.error.message, /模拟配置写入失败/);
+  assert.deepEqual(fs.readdirSync(h.stateDir), ['fixture-config.json']);
+  assert.ok(retries >= 2);
+  h.configUnchanged();
+  assert.deepEqual(h.previews(), []);
+});
+
+test('混合回滚保留原有技能目录和内容', async t => {
+  const h = await fixture(t, {withSkill: true, failCommit: true});
+  const skillsRoot = path.join(h.stateDir, 'skills');
+  fs.mkdirSync(skillsRoot);
+  fs.writeFileSync(path.join(skillsRoot, 'keep.txt'), '原有内容');
+  const result = await h.confirm({skills: ['demo'], mcp: ['alpha']});
+  assert.match(result.error.message, /模拟配置写入失败/);
+  assert.deepEqual(fs.readdirSync(skillsRoot), ['keep.txt']);
+  assert.equal(fs.readFileSync(path.join(skillsRoot, 'keep.txt'), 'utf8'), '原有内容');
+  h.configUnchanged();
+  assert.deepEqual(h.previews(), []);
+});
