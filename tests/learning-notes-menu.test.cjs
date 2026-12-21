@@ -34,6 +34,6 @@ test('full-page note menus escape cards, fit inside the view, restore focus and 
 });
 
 test('learning stage cache keys match across the head fragment and both installers', () => {
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-learning-stage.css', 'laolao-learning-stage.js'], 'assets': []});
+  require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-learning-stage.css'], 'assets': []});
   assert.deepEqual([...fs.readFileSync(path.join(root, 'installer/windows/apply-theme.ps1')).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
 });

@@ -92,7 +92,10 @@ test('a quiz in a new chat records review results only for old notes selected by
 });
 
 // study-desk-ui.test.cjs 在真实页面核对 notes.list 的跨会话集合和搜索框。
-test('the learning stage does not recreate a second notes drawer', () => {
-  const stage = fs.readFileSync(new URL('../ui/injections/laolao-learning-stage.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(stage, /el\("aside", "laolao-learning-notes"/);
+test('native notebook opens without creating a second notes drawer', async t => {
+  const {learningPage} = await import('./helpers/learning-native.mjs');
+  const page = await learningPage(t);
+  await page.waitForSelector('#pinkie-study-desk', {state: 'attached', timeout: 5000});
+  await page.evaluate(() => window.Pinkie.learning.notes.open({view: 'review'}));
+  assert.equal(await page.locator('.laolao-learning-notes').count(), 0);
 });

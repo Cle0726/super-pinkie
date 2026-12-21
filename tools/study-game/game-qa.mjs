@@ -340,3 +340,10 @@ export function seedBank(service, {tags = process.env.QA_BANK_TAGS} = {}) {
   game.modules.practice.bank.cache = null;
   return n;
 }
+
+// Use the browser clock so the bundled HUD reads the same time as the test.
+export async function setBeijingHour(page, hour) {
+  const today = new Date(Date.now() + 8 * 3600_000);
+  today.setUTCHours(hour - 8, 0, 0, 0);
+  await page.clock.setFixedTime(today);
+}

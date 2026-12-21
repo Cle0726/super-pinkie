@@ -169,24 +169,9 @@ test('gateway methods are admin-scoped and ordinary learning chat stays normal u
   assert.equal(learningPrompt(store, 'agent:project:prompt'), '');
 });
 
-test('frontend keeps one native card and restores by revision without an idle polling interval', () => {
-  const source = fs.readFileSync(new URL('../ui/injections/laolao-learning-stage.js', import.meta.url), 'utf8');
-  assert.match(source, /pinkie\.learning\.current/);
-  assert.doesNotMatch(source, /learning_notes/);
-  assert.match(source, /CLEKK_LEARNING_BATCH_V1/);
-  assert.match(source, /state\.sessionKey !== sessionKey \|\| state\.revision/);
-  assert.match(source, /stage\.replaceChildren\(\)/);
-  assert.match(source, /chat\.send/);
-  assert.match(source, /idempotencyKey/);
-  assert.match(source, /pinkie\.watchdog\.cancel/);
-  assert.match(source, /chat\.abort/);
-  assert.match(source, /preserveSideRuns: false/);
-  assert.match(source, /Promise\.allSettled/);
-  assert.match(source, /__pinkieSelectionActions\?\.register\('note'/);
+test('the native stage uses the shared selection toolbar for assistant messages', () => {
   const selection = fs.readFileSync(new URL('../ui/injections/laolao-selection-actions.js', import.meta.url), 'utf8');
   assert.match(selection, /\.chat-group\.assistant/);
-  assert.doesNotMatch(source, /setInterval\(/);
-  assert.match(source, /document\.hidden/);
 });
 
 test('note saves strip title decorations, preserve the body, and keep an immutable original', t => {

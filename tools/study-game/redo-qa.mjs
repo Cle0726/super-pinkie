@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {harnessWithGame, deskReady, seedBank} from './game-qa.mjs';
+import {harnessWithGame, deskReady, seedBank, setBeijingHour} from './game-qa.mjs';
 import {openWk} from './review-qa.mjs';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -82,12 +82,12 @@ const SCENES = {
     const forms = ['daily', 'unrestricted', 'alicorn', 'crystal', 'seapony', 'kirin', 'batpony', 'serious', 'breezie', 'changeling', 'lidong', 'detective'];
     for (const hour of [10, 21]) {
       const when = hour < 18 ? 'day' : 'night';
+      await setBeijingHour(page, hour);
       for (const id of forms) {
-        await page.evaluate(async ({id, hour}) => {
-          window.__pkBeijingHour = hour;
+        await page.evaluate(async id => {
           await window.__pinkieGame.call('forms.equip', {formId: id});
           window.Pinkie.learning.desk.go('today');
-        }, {id, hour});
+        }, id);
         await page.waitForFunction(fid => document.querySelector('.pkg-stage.is-camp') && (document.querySelector('.pkg-stage__tag b')?.textContent || '').length > 0, id, {timeout: 12000}).catch(() => {});
         await wait(1400);
         await shoot(page, `camp-${id}-${when}-${tag}`);
