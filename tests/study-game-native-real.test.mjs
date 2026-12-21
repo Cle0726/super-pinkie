@@ -20,6 +20,7 @@ test('学习台由内核提供游戏功能', async t => {
     const result = await page.evaluate(() => {
       const apis = {
         Game: ['open', 'hud', 'goBack'],
+        GameExam: ['bossSettle', 'report'],
         GameSig: ['start', 'frame', 'destroy'],
         GameWorld: ['layout'],
         GameShop: ['preview'],
@@ -31,7 +32,7 @@ test('学习台由内核提供游戏功能', async t => {
       const missing = Object.entries(apis).flatMap(([name, methods]) =>
         methods.filter(method => typeof window['__pinkie' + name]?.[method] !== 'function'));
       const legacy = performance.getEntriesByType('resource').filter(r =>
-        /laolao-game-(sig|battle|world|hud|shop|practice|stage|loadout|demo)\.js/.test(r.name));
+        /laolao-game-(exam(?:-forms|-hall|-review)?|sig|battle|world|hud|shop|practice|stage|loadout|demo)\.js/.test(r.name));
       const material = 'A — Exit\nB — Entrance\nA – duplicate A\nC: Lift\nD) No smoking\n说明文字\nE．全角句点不算';
       const letters = window.__pinkieGamePractice.letterChoices(material).map(row => row.letter);
       return {missing, letters, legacy: legacy.length};

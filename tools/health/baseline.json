@@ -1,16 +1,16 @@
 {
   "injectionTotals": {
-    "important": 5058,
+    "important": 5031,
     "importantIndirect": 7,
     "mutationObserverRefs": 19,
     "mutationObservers": 27,
     "observeUnclear": 3,
     "setIntervalRefs": 9,
-    "setIntervals": 40,
+    "setIntervals": 37,
     "subtreeObserverCalls": 0,
-    "windowGlobals": 114,
+    "windowGlobals": 113,
     "windowGlobalsIndirect": 1,
-    "windowGlobalsPerFileSum": 118
+    "windowGlobalsPerFileSum": 117
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -546,45 +546,6 @@
       "windowGlobals": 1,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-game-battle.css": {
-      "important": 8,
-      "importantIndirect": 0,
-      "lines": 184,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-game-exam.css": {
-      "important": 7,
-      "importantIndirect": 0,
-      "lines": 229,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-game-exam.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 424,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 3,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-game-form-stage.js": {
       "important": 0,
       "importantIndirect": 0,
@@ -641,58 +602,6 @@
       "important": 0,
       "importantIndirect": 0,
       "lines": 72,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-game-practice.css": {
-      "important": 3,
-      "importantIndirect": 0,
-      "lines": 121,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-game-shop.css": {
-      "important": 7,
-      "importantIndirect": 0,
-      "lines": 181,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-game-stage.css": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 549,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-game-world.css": {
-      "important": 2,
-      "importantIndirect": 0,
-      "lines": 65,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,

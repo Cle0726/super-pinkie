@@ -38,7 +38,6 @@ test('静态：游戏特效里的 WAAPI 动画在减少动效下不播（CSS 的
   assert.match(fx, /reducedMotion = \(\) => \{[^\n]*hasAttribute\('data-pinkie-reduce-motion'\)/, '兜底认属性存在，不认值');
   assert.doesNotMatch(fx, /dataset\.pinkieReduceMotion === '1'/);
   assert.match(fx, /function pulse\(node, delay\) \{\n\s+try \{ if \(settings\(\)\.reduced\) return; node\.animate\(/);
-  assert.match(read('ui/injections/laolao-game-exam.js'), /if \(!document\.documentElement\.hasAttribute\('data-pinkie-reduce-motion'\)\) art\.animate\(/);
   assert.match(read('ui/injections/laolao-game-fx.css'), /html\[data-pinkie-reduce-motion\] \.pk-gamefx-layer \*/, 'body 下的特效层也停 CSS 动画');
 });
 

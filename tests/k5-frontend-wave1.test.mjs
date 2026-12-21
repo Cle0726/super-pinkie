@@ -61,7 +61,6 @@ test('WebKit backdrop-filter prefixes and vh fallbacks before dvh are present', 
   for (const rel of [
     'ui/injections/laolao-learning-stage.css',
     'ui/injections/laolao-companion.css',
-    'ui/injections/laolao-game-exam.css',
     'ui/injections/laolao-study-desk-notes.css',
     'ui/injections/laolao-study-desk-vocab.css',
     'ui/injections/laolao-update-dialog.css',
