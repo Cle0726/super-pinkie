@@ -1,6 +1,6 @@
 {
   "injectionTotals": {
-    "important": 5005,
+    "important": 5003,
     "mutationObservers": 25,
     "setIntervals": 27,
     "subtreeObserverCalls": 0,
@@ -9,8 +9,8 @@
     "observeUnclear": 3,
     "setIntervalRefs": 9,
     "windowGlobalsIndirect": 1,
-    "windowGlobals": 89,
-    "windowGlobalsPerFileSum": 93
+    "windowGlobals": 87,
+    "windowGlobalsPerFileSum": 91
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -76,19 +76,6 @@
       "setIntervals": 1,
       "subtreeObserverCalls": 0,
       "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-biqi-notices.js": {
-      "important": 2,
-      "importantIndirect": 0,
-      "lines": 303,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 2,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-body.fragment.html": {

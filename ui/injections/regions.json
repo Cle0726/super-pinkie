@@ -22,7 +22,6 @@
       "files": [
         "laolao-dom-watch.js",
         "laolao-model-name-util.js",
-        "laolao-token-format.js",
         "laolao-night.js",
         "laolao-night.css",
         "laolao-motion-preference.js",
@@ -164,7 +163,6 @@
         "laolao-desktop-apps.css",
         "laolao-desktop-apps.js",
         "laolao-phrases.js",
-        "laolao-biqi-notices.js",
         "laolao-image-viewer.js",
         "laolao-link-viewer.js",
         "laolao-resume.js",
