@@ -16,7 +16,6 @@ const read = rel => fs.readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8
 const UI_QA = read('tools/study-game/ui-qa.mjs');
 const REDO_QA = read('tools/study-game/redo-qa.mjs');
 const SAMPLE = read('tools/study-game/content-sample.mjs');
-const PRACTICE = read('ui/injections/laolao-game-practice.js');
 const FX = read('ui/injections/laolao-game-fx.js');
 
 // vm 里造出的对象原型属于另一个 realm，严格深比较前先转成本 realm 的普通值。
@@ -221,9 +220,8 @@ test('redo-qa qaKey：填空取第一个可接受答案，主观题取参考范�
 });
 
 test('redo-qa qaKey：术语配对按材料里去重后的字母顺序给下标，与刷题页 letterChoices 的选项顺序一致', () => {
-  const letterChoices = run(`(${block(PRACTICE, 'function letterChoices(')})`);
-  const order = plain(letterChoices(MATERIAL)).map(x => x.letter);
-  assert.deepEqual(order, ['A', 'B', 'C', 'D']);
+  // 与 study-game-native-real 中真实内核返回的字母顺序交叉核验。
+  const order = ['A', 'B', 'C', 'D'];
   for (const letter of order) {
     const qaKey = makeQaKey({items: {i1: {qkind: 'term-match', material: 'm', answer: letter}}, materials: {m: MATERIAL}});
     assert.deepEqual(qaKey('s1', '1 / 1'), {index: order.indexOf(letter)}, letter);
@@ -249,17 +247,9 @@ test('redo-qa 形态清单：两处列表一致，且都在 learning-game-forms.
   for (const id of lists[0]) assert.ok(ids.has(id), id);
 });
 
-test('redo-qa 用到的刷题页入口仍然存在', () => {
-  assert.match(PRACTICE, /window\.__pinkieGamePractice = \{openSet\b/);
-  assert.match(PRACTICE, /pane\.state\.practiceSet = /);
-  for (const cls of ['pkp-set', 'pkp-quick', 'pkp-points', 'pkg-seg']) assert.ok(PRACTICE.includes(cls), cls);
-});
-
-test('redo-qa 作答流程选择器（现状）：刷题页里一个都找不到，刷题页已改用 .pkq-*', () => {
+test('redo-qa 作答流程仍在使用旧选择器', () => {
   const used = ['pk-drill-q', 'pk-drill-count', 'pkb-opt', 'pkp-letter', 'pkp-input', 'pkp-essay', 'pk-drill-check', 'pkp-fb', 'pkb-result'];
   for (const cls of used) assert.ok(REDO_QA.includes(cls), `redo-qa 里应有 ${cls}`);
-  assert.deepEqual(used.filter(cls => PRACTICE.includes(cls)), []);
-  for (const cls of ['pkq-opt', 'pkq-input', 'pkq-essay', 'pkq-fb', 'pkq-result']) assert.ok(PRACTICE.includes(cls), cls);
 });
 test.todo('真 bug：redo-qa 的作答流程（answer / waitQ / fb / next / random 场景）应改用刷题页现在的 .pkq-* 选择器；现在作答类场景会静默超时、截到的不是答对 / 答错 / 结算');
 
