@@ -25,11 +25,11 @@ try{
   console.log(engine,'page created');
   page.setDefaultTimeout(15000);page.setDefaultNavigationTimeout(20000);
   try{
-   for(const name of ['laolao-mode-switcher.js','laolao-theme.css','laolao-deep-think.js','laolao-learning-reminder.js','laolao-learning-reminder.css'])await page.route('**/'+name+'*',route=>route.fulfill({path:path.join(ui,name),contentType:name.endsWith('.js')?'text/javascript':'text/css'}));
+   for(const name of ['laolao-mode-switcher.js','laolao-theme.css','laolao-deep-think.js','laolao-learning-reminder.css'])await page.route('**/'+name+'*',route=>route.fulfill({path:path.join(ui,name),contentType:name.endsWith('.js')?'text/javascript':'text/css'}));
    await page.route('**/chat?session=**',async route=>{
     const response=await route.fetch();let html=await response.text();
-    if(engine==='webkit')html=html.replace('<openclaw-app></openclaw-app>','<div class="shell shell--chat"><aside class="sidebar sidebar--collapsed" hidden></aside><openclaw-app-topbar></openclaw-app-topbar><main class="agent-chat fixture-chat"><div class="chat-thread"><h2>学习模式对话</h2><p>模式双开保持两边完整功能。</p></div><div class="agent-chat__input"><div class="agent-chat__composer-shell"><textarea placeholder="先生，今天想学点什么？"></textarea></div><div class="agent-chat__composer-actions"></div></div></main></div>');
-    const fixtureCSS=engine==='webkit'?'.fixture-chat{position:fixed!important;inset:64px 20px 0;display:block!important}.fixture-chat .agent-chat__input{position:absolute!important;left:20px;right:20px;bottom:28px;max-width:none!important;width:auto!important}.fixture-chat .agent-chat__composer-actions{min-height:32px}.fixture-chat textarea{width:100%;min-height:54px}':'';
+    if(engine==='webkit')html=html.replace('<openclaw-app></openclaw-app>','<div class="shell shell--chat"><aside class="sidebar sidebar--collapsed" hidden></aside><openclaw-app-topbar></openclaw-app-topbar><main class="agent-chat fixture-chat"><div class="chat-thread"><h2>学习模式对话</h2><p>模式双开保持两边完整功能。</p></div><div class="agent-chat__composer-shell"><div class="agent-chat__input"><textarea placeholder="先生，今天想学点什么？"></textarea><div class="agent-chat__composer-actions"></div></div></div></main></div>');
+    const fixtureCSS=engine==='webkit'?'.fixture-chat{position:fixed!important;inset:64px 20px 0;display:flex;flex-direction:column}.fixture-chat .chat-thread{flex:1}.fixture-chat .agent-chat__composer-shell{flex:none}.fixture-chat .agent-chat__composer-actions{min-height:32px}.fixture-chat textarea{width:100%;min-height:54px}':'';
     await route.fulfill({response,body:html+css.map(src=>`<link rel="stylesheet" href="${src}">`).join('')+'<style>.shell{padding:0!important}'+fixtureCSS+'</style><script defer src="/laolao-classic-shell.js"></script>'});
    });
    await page.addInitScript(()=>{window.__OPENCLAW_NATIVE_CONTROL_AUTH__={gatewayUrl:location.origin.replace('http','ws'),token:'qa'};window.nativeCloseCalls=[];if(!window.webkit)window.webkit={messageHandlers:{}};Object.defineProperty(window.webkit.messageHandlers,'laolaoWorkspaceDock',{configurable:true,value:{postMessage:body=>nativeCloseCalls.push(body)}});});
@@ -42,7 +42,6 @@ try{
    await page.evaluate(()=>{
     const header=document.querySelector('.dashboard-header');
     const usage=document.createElement('div');usage.className='laolao-usage';usage.innerHTML='<span class="laolao-usage__chip laolao-usage__chip--runtime">链路　在线 70ms</span><span class="laolao-usage__chip laolao-usage__chip--cost">累计估算 $513.60</span>';header.append(usage);
-    document.querySelector('aside.sidebar')?.classList.add('sidebar--collapsed');
    });
    const reminder=page.locator('#pinkie-learning-reminder');await reminder.waitFor({state:'visible'});await page.waitForFunction(()=>document.getElementById('pinkie-learning-reminder')?.getAttribute('aria-label').includes('546 天'));
    const button=page.locator('#laolao-dock-exit');await button.waitFor({state:'visible'});
@@ -83,7 +82,7 @@ try{
    console.log(engine,'desk ready');
    for(let i=0;i<6;i++){await page.evaluate(()=>Pinkie.learning.desk.go('today'));await page.waitForFunction(()=>document.querySelector('#laolao-dock-exit')?.dataset.pinkiePlacement==='rail');await page.evaluate(()=>Pinkie.learning.desk.go('chat'));await page.waitForFunction(()=>document.querySelector('#laolao-dock-exit')?.dataset.pinkiePlacement==='toolbar');}
    assert.equal(await button.count(),1);checks.push('Repeated chat/desk switches relocate one control without duplicating it');
-   assert.match(await reminder.getAttribute('aria-label'),/每天 35 分钟.*连续 4 天.*上课 1 \/ 3 节/);
+   assert.match(await reminder.getAttribute('aria-label'),/考试倒计时：英语 B 级 34 天，专升本 546 天/);
    for(const width of [1680,1100,840,640,420,360]){
     console.log(engine,'reminder width',width);
     await page.setViewportSize({width,height:800});await page.waitForTimeout(60);
@@ -91,24 +90,44 @@ try{
     const layout=await reminder.evaluate(n=>{const r=n.getBoundingClientRect(),mode=document.querySelector('.dashboard-header__breadcrumb').getBoundingClientRect(),usage=n.parentElement.querySelector('.laolao-usage')?.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,modeRight:mode.height?mode.right:0,usageLeft:usage?.height?usage.left:innerWidth,density:n.dataset.density};});
     assert.ok(layout.x>=layout.modeRight-1);assert.ok(layout.right<=layout.usageLeft+1,JSON.stringify({width,...layout}));assert.ok(layout.y>=0&&layout.y+layout.h<=60);checks.push(`Reminder width ${width}: ${layout.density}`);
    }
-   await reminder.click();await page.locator('.pinkie-learning-reminder-panel').waitFor({state:'visible'});assert.match(await page.locator('.pinkie-learning-reminder-panel').innerText(),/35 分钟.*4 天.*1 \/ 3 节/);await page.keyboard.press('Escape');assert.equal(await page.locator('.pinkie-learning-reminder-panel').count(),0);
-   failed=true;await page.evaluate(()=>__pinkieLearningReminder.refresh());assert.equal(await reminder.getAttribute('data-stale'),'true');failed=false;
-   delayed=true;await page.evaluate(()=>{void __pinkieLearningReminder.refresh();});await new Promise(r=>{const t=setInterval(()=>{if(releaseOld){clearInterval(t);r();}},10);});
+   await page.setViewportSize({width: 1280, height: 800});
+   await reminder.waitFor({state: 'visible'});
+   assert.equal(await reminder.getAttribute('role'), 'status');
+   assert.equal(await reminder.evaluate(n => n.tabIndex), -1);
+   assert.equal(await page.locator('.pinkie-learning-reminder-panel').count(), 0);
+   failed=true;await page.evaluate(()=>window.Pinkie.learning.reminder.refresh());assert.equal(await reminder.getAttribute('data-stale'),'true');failed=false;
+   delayed=true;await page.evaluate(()=>{void window.Pinkie.learning.reminder.refresh();});await new Promise(r=>{const t=setInterval(()=>{if(releaseOld){clearInterval(t);r();}},10);});
    await page.evaluate(()=>{history.replaceState({},'',location.pathname+'?session=agent:learning:other-header-qa');window.dispatchEvent(new PopStateEvent('popstate'));});await page.waitForFunction(()=>document.getElementById('pinkie-learning-reminder')?.getAttribute('aria-label').includes('546 天'));releaseOld();releaseOld=null;await page.waitForTimeout(100);assert.doesNotMatch(await reminder.getAttribute('aria-label'),/999/);
    await page.evaluate(()=>{document.documentElement.dataset.laolaoMode='project';history.replaceState({},'',location.pathname+'?session=agent:project:other-header-qa');window.dispatchEvent(new PopStateEvent('popstate'));});await reminder.waitFor({state:'detached'});
    await page.evaluate(()=>{document.documentElement.dataset.laolaoMode='learning';history.replaceState({},'',location.pathname+'?session=agent:learning:study-desk-qa');window.dispatchEvent(new PopStateEvent('popstate'));});await reminder.waitFor({state:'visible'});
-   checks.push('Real desk fields, keyboard details, offline stale marker, session race and learning-only scope');
+   checks.push('Exam countdown, status semantics, offline stale marker, session race and learning-only scope');
    console.log(engine,'reminder ready');
+   await page.addStyleTag({path:path.join(ui,'laolao-run-status.css')});
    await page.addScriptTag({url:'/laolao-deep-think.js'});const work=page.locator('#pinkie-work-panel');await work.waitFor({state:'visible'});
    const workLayouts=[];
    for(const size of [{width:1280,height:800},{width:840,height:800},{width:600,height:620},{width:420,height:620},{width:360,height:620}]){
     await page.setViewportSize(size);
-    await page.evaluate(()=>{const input=document.querySelector('.agent-chat__input');if(getComputedStyle(input).position==='static')input.style.setProperty('position','relative','important');let jump=input.querySelector('.chat-new-messages');if(!jump){jump=document.createElement('button');jump.className='chat-new-messages';jump.textContent='↓ New messages';input.prepend(jump);}jump.id='qa-new-messages';for(const [name,value]of Object.entries({position:'absolute',left:'50%',right:'auto',top:'-38px',bottom:'auto',margin:'0',transform:'translateX(-50%)',height:'28px'}))jump.style.setProperty(name,value,'important');const offset=input.getBoundingClientRect().top-38-jump.getBoundingClientRect().top;jump.style.setProperty('top',(-38+offset)+'px','important');});await page.waitForTimeout(950);
+    // Native composer renders New messages immediately before the dock shell.
+    await page.evaluate(() => {
+      const input = document.querySelector('.agent-chat__input');
+      if (input.getBoundingClientRect().width < 34) throw Error('Composer has no room at ' + innerWidth);
+      const shell = input.closest('.agent-chat__composer-shell');
+      let jump = shell.parentElement.querySelector(':scope > .chat-new-messages');
+      if (!jump) {
+        jump = document.createElement('button');
+        jump.className = 'chat-new-messages';
+        jump.textContent = '↓ New messages';
+        shell.before(jump);
+      }
+      jump.id = 'qa-new-messages';
+    });
+    await page.waitForTimeout(950);
+    await page.waitForFunction(() => document.querySelector('.agent-chat__input').offsetWidth >= 34, null, {timeout: 3000});
     for(const expanded of [false,true]){
      if((await work.locator('.pinkie-work__pill').getAttribute('aria-expanded'))!==String(expanded))await work.locator('.pinkie-work__pill').click();await page.waitForTimeout(80);
      const g=await work.evaluate(n=>{const r=n.getBoundingClientRect(),hit=(n.querySelector('.pinkie-work__card').hidden?n.querySelector('.pinkie-work__pill'):n).getBoundingClientRect(),jump=document.querySelector('#qa-new-messages').getBoundingClientRect(),input=document.querySelector('.agent-chat__input').getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,jumpTop:jump.top,jumpBottom:jump.bottom,inputTop:input.top,overlap:hit.left<jump.right&&hit.right>jump.left&&hit.top<jump.bottom&&hit.bottom>jump.top};});
      assert.ok(g.left>=0&&g.right<=size.width+1);assert.ok(g.top>=0&&!g.overlap,JSON.stringify({size,expanded,...g}));assert.ok(g.bottom<g.inputTop);workLayouts.push({...size,expanded,...g});
-     assert.ok(Math.abs(g.jumpTop-(g.inputTop-38))<3,JSON.stringify({size,...g}));
+     assert.ok(g.jumpBottom > g.jumpTop && g.jumpTop >= 0 && g.jumpBottom <= g.inputTop,JSON.stringify({size,...g}));
     }
    }
    if(engine==='chromium')await page.screenshot({path:path.join(out,'work-and-new-messages.png')});

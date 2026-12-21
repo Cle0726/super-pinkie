@@ -277,11 +277,10 @@ test('legacy notes remain readable and missing review fields mean never reviewed
   assert.match(fs.readFileSync(store.markdownPathForSession(sessionKey), 'utf8'), /\*\*arrive at\*\*：到达/);
 });
 
-test('learning header countdown stays up for the whole learning session', () => {
-  const source = fs.readFileSync(new URL('../ui/injections/laolao-learning-reminder.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /!window\.__pinkieDeskChat/);
-  assert.match(source, /考试倒计时/);
-  assert.match(source, /pinkieStudyDesk !== 'desk'/);
+// Mount, desk visibility and header replacement run in dom-watch-native-parity.test.mjs.
+test('the learning header countdown has a single native owner', () => {
+  const head = fs.readFileSync(new URL('../ui/injections/laolao-head.fragment.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(head, /laolao-learning-reminder\.js/);
 });
 
 test('review scheduling uses spaced intervals and resets after forgetting', () => {

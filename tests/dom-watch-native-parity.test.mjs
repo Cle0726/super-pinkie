@@ -1,7 +1,8 @@
 // M3 rework differential & product regression tests:
 // Runs identical DOM MutationObserver and timer scenarios against the browser's
 // native APIs and the real ui/injections/laolao-dom-watch.js (no mocks/stubs),
-// plus loads the unmodified ui/injections/laolao-learning-reminder.js product script.
+// The reminder regression uses the shipped control-ui boot registry.
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,7 +12,21 @@ import {playwright} from '../tools/study-desk/harness.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
 const DOM_WATCH_SRC = fs.readFileSync(path.join(REPO_ROOT, 'ui/injections/laolao-dom-watch.js'), 'utf8');
-const LEARNING_REMINDER_SRC = fs.readFileSync(path.join(REPO_ROOT, 'ui/injections/laolao-learning-reminder.js'), 'utf8');
+async function reminderPage(page) {
+  await page.route('http://pinkie.test/**', route => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><html data-laolao-mode="chat" data-pinkie-study-desk="chat"><head><style>.dashboard-header{display:flex;width:900px;height:40px}</style></head><body><div class="dashboard-header"><div class="dashboard-header__actions"></div></div></body></html>',
+  }));
+  await page.goto('http://pinkie.test/');
+  await page.evaluate(() => {
+    localStorage.setItem('laolao:active-mode', 'chat');
+    window.__laolaoSidebar = {gwRequest: async () => ({exams: [{name: '高等数学', daysLeft: 12, date: '2026-12-03'}]})};
+  });
+  await bootControlUi(page, () => window.Pinkie?.learning?.reminder);
+  await page.evaluate(() => {
+    document.documentElement.dataset.laolaoMode = 'chat';
+    document.documentElement.dataset.pinkieStudyDesk = 'chat';
+  });
+}
 
 async function launchBrowser() {
   const {chromium} = playwright();
@@ -695,7 +710,7 @@ test('M3 differential fuzz: fixed-seed randomized differential (2500 sequences, 
   );
 });
 
-test('M3 product regression: unmodified laolao-learning-reminder.js reacts to both html attributes and body subtree mutations', async () => {
+test('M3 product regression: native reminder reacts to both html attributes and body subtree mutations', async () => {
   const browser = await sharedBrowser();
 
   // 1. Direct reproduction of the coordinator's product.cjs check
@@ -705,9 +720,7 @@ test('M3 product regression: unmodified laolao-learning-reminder.js reacts to bo
     const errs = [];
     page.on('pageerror', (e) => errs.push(e.message || String(e)));
     try {
-      await page.setContent('<!doctype html><html data-laolao-mode="study"><head></head><body></body></html>');
-      await page.addScriptTag({content: DOM_WATCH_SRC});
-      await page.addScriptTag({content: LEARNING_REMINDER_SRC});
+      await reminderPage(page);
       // 脚本初始化会同步调用 queue()，把首次 reconcile() 排到下一帧；等两帧 rAF
       // 跑完再换计数包装，避免和这次初始调度抢同一帧。
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -725,32 +738,20 @@ test('M3 product regression: unmodified laolao-learning-reminder.js reacts to bo
       assert.deepEqual(errs, []);
       assert.ok(
         scheduled >= 1,
-        `expected laolao-learning-reminder.js to schedule reconcile when html[${attr}] changes, got ${scheduled}`,
+        `expected native reminder to schedule reconcile when html[${attr}] changes, got ${scheduled}`,
       );
     } finally {
       await context.close();
     }
   }
 
-  // 2. End-to-end mount/unmount behavior on real header DOM with unmodified product scripts
+  // 2. End-to-end mount/unmount behavior on real header DOM with the native reminder
   const context = await browser.newContext();
   const page = await context.newPage();
   const errs = [];
   page.on('pageerror', (e) => errs.push(e.message || String(e)));
   try {
-    await page.setContent(`<!doctype html>
-      <html data-laolao-mode="chat" data-pinkie-study-desk="chat">
-        <head><style>.dashboard-header{display:flex;width:900px;height:40px;}</style></head>
-        <body><div class="dashboard-header"><div class="dashboard-header__actions"></div></div></body>
-      </html>`);
-    await page.evaluate(() => {
-      window.__pinkieStudyDesk = {
-        sessionKey: () => 'agent:learning:main',
-        request: async () => ({exams: [{name: '高等数学', daysLeft: 12, date: '2026-12-03'}]}),
-      };
-    });
-    await page.addScriptTag({content: DOM_WATCH_SRC});
-    await page.addScriptTag({content: LEARNING_REMINDER_SRC});
+    await reminderPage(page);
     // 脚本初始化同步调用 queue()，把首次 reconcile() 排到下一帧；等两帧 rAF
     // 跑完，再断言这次 reconcile() 的结果（chat 模式下不挂载）。
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -759,15 +760,21 @@ test('M3 product regression: unmodified laolao-learning-reminder.js reacts to bo
     assert.equal(await page.evaluate(() => Boolean(document.getElementById('pinkie-learning-reminder'))), false);
 
     // Switch html[data-laolao-mode] -> learning: reminder must mount and render exam countdown
-    await page.evaluate(() => document.documentElement.setAttribute('data-laolao-mode', 'learning'));
+    await page.evaluate(() => {
+      history.replaceState(null, '', '/?session=agent:learning:main');
+      document.documentElement.dataset.laolaoMode = 'learning';
+      window.dispatchEvent(new CustomEvent('laolao:modechange'));
+    });
+    await page.waitForSelector('#pinkie-study-desk', {state: 'attached'});
+    await page.evaluate(() => window.Pinkie.learning.desk.go('chat'));
     await page.waitForFunction(() => document.getElementById('pinkie-learning-reminder')?.textContent?.includes('高等数学'), null, {timeout: 2000});
 
     // Switch html[data-pinkie-study-desk] -> desk: reminder must unmount
-    await page.evaluate(() => document.documentElement.setAttribute('data-pinkie-study-desk', 'desk'));
+    await page.evaluate(() => window.Pinkie.learning.desk.go('today'));
     await page.waitForFunction(() => !document.getElementById('pinkie-learning-reminder'), null, {timeout: 2000});
 
     // Switch html[data-pinkie-study-desk] -> chat: reminder must remount
-    await page.evaluate(() => document.documentElement.setAttribute('data-pinkie-study-desk', 'chat'));
+    await page.evaluate(() => window.Pinkie.learning.desk.go('chat'));
     await page.waitForFunction(() => Boolean(document.getElementById('pinkie-learning-reminder')), null, {timeout: 2000});
 
     // Body subtree mutation (replacing header): reminder must remount into the new header
