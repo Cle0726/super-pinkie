@@ -9,14 +9,44 @@ test('skills real page: opt in to MCP from a skills-free repository', {timeout: 
   const server = await startRealUiServer({controlUiDir: ui.controlUiDir, runDir: ui.runDir, ports: [0]});
   t.after(async () => { await server.close(); ui.cleanup(); });
   const browser = await launchRealBrowser();
-  t.after(() => browser.close());
+  let cleanupPage;
+  t.after(async () => {
+    try { await cleanupPage?.(); } finally { await browser.close(); }
+  });
   const {page, context, meta, pageErrors} = await openRealScenePage(browser, server.origin, 'metre-board');
-  t.after(() => context.close());
+  const host = page.locator('[data-skill-install-test-host]');
+  cleanupPage = async () => {
+    try {
+      await page.evaluate(() => document.querySelector('[data-skill-install-test-host]')?.remove());
+    } finally {
+      await context.close();
+    }
+  };
   await context.route('**/*', route =>
     new URL(route.request().url()).origin === server.origin ? route.fallback() : route.abort());
   await page.goto(server.origin + '/skills?harnessSession=active&session=' + encodeURIComponent(meta.sessionKey));
   await page.setViewportSize({width: 820, height: 480});
-  const form = page.locator('openclaw-skills-page .pk-skill-install');
+  const skillsPage = page.locator('openclaw-skills-page');
+  const pageCard = skillsPage.locator('.pk-skill-install');
+  await pageCard.first().waitFor({state: 'visible'});
+  await page.waitForFunction(() => typeof window.Pinkie?.skillInstall?.mount === 'function');
+  assert.equal(await pageCard.count(), 1, 'the skills page must only show one install card');
+  const nativeCard = skillsPage.locator('pk-skill-install-card');
+  let form = pageCard;
+  if (await nativeCard.count()) {
+    assert.equal(await nativeCard.locator('.pk-skill-install').count(), 1,
+      'the injection must yield to the native card');
+    await skillsPage.evaluate(element => {
+      const target = document.createElement('div');
+      target.setAttribute('data-skill-install-test-host', '');
+      element.before(target);
+      window.Pinkie.skillInstall.mount(target);
+    });
+    form = host.locator('.pk-skill-install');
+    t.diagnostic('Native card left in place; exercising the isolated injection');
+  } else {
+    t.diagnostic('Exercising the automatically mounted injection');
+  }
   await form.waitFor({state: 'visible'});
   const input = form.locator('.pk-skill-install__url');
   const preview = form.getByRole('button', {name: '预览', exact: true});
@@ -106,5 +136,6 @@ test('skills real page: opt in to MCP from a skills-free repository', {timeout: 
     cancels: ['alpha', 'alpha'],
     confirms: [{token: 'beta', skills: [], mcp: ['two']}, {token: 'alpha', skills: [], mcp: ['one']}],
   });
+  assert.equal(await pageCard.count(), 1, 'the skills page still has only one install card');
   assert.deepEqual(pageErrors, []);
 });
