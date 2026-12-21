@@ -741,12 +741,7 @@ test('Metre 11-24 page moments: the count-in lifts the baton and lands the score
   assert.doesNotMatch(transition, /LaolaoMetreCat/, '小猫去掉了（用户 11-23）');
   assert.match(transition, /const COVER = 380, OPEN = 420, B = 250, FIRST = 450, HOLD = 1250;/, '第 1 版「音符跳动」的时间线，总长约 1.67 秒');
   assert.match(transition, /if \(!alive\) return;\n      window\.dispatchEvent\(new CustomEvent\('pinkie:metre-sweep'/, '翻开时告诉页面');
-  assert.match(read(INJ + 'laolao-head.fragment.html'), /<script defer src="\/laolao-metre-stagefx\.js\?v=@hash"><\/script>/);
-  const fx = read(INJ + 'laolao-metre-stagefx.js');
-  assert.doesNotMatch(fx.replace(/\/\*[\s\S]*?\*\//g, ''), /setInterval|MutationObserver|window\.__/, '不加定时器循环、观察器、全局名');
-  assert.match(fx, /while \(\(t = performance\.now\(\) - t0\) < 580\)/, '翻谱 ≤ 600ms');
-  assert.match(fx, /src\.dataset\.podX/, '指挥台位置读 backdrop 的锚点');
-  for (const f of ['turn', 'lights', 'melody']) assert.match(fx, new RegExp('function ' + f + '\\([^)]*\\) \\{[\\s\\S]{0,240}reduced\\(\\)'), f + '：减少动效时不做');
+  assert.doesNotMatch(read(INJ + 'laolao-head.fragment.html'), /laolao-metre-stagefx\.js/);
   const home = read(INJ + 'laolao-metre-home.js');
   assert.match(home, /window\.addEventListener\('pinkie:metre-sweep', \(\) => enter\(false\)\);/);
   assert.match(home, /window\.addEventListener\('pinkie:session-selected', onSwitch\);/);
