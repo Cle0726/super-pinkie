@@ -1,20 +1,5 @@
-/* laolao-metre-board —— Metre 总控台的页面骨架（PLAN 2.12、6.2 第 9 区；批 5 的前半）
- *
- * 这份文件只做「页面长什么样」；数据由 laolao-metre-board-data.js（批 5）接，接上后整块换掉。
- * 没接上之前，或者还没拿到数据时，每个区块显示「正在读取…」；不再用版式示例充数（K8-4，METRE-BOARD-SPEC.md 第四节）。
- * 摆放（11-15 用户：「不喜欢全屏，看不到 Metre 的流式输出」）：停在窗口右边，对话区让出这块宽度；
- * 左边沿可拖宽度（记在本机），内容区放不下「对话 520 + 面板 400」时退成浮层。
- *
- * 给做批 5 后端的人：
- *   - 接口按 PLAN 2.12：只读的 `pinkie.metre.board`，一次返回九个区块的数据；项目记忆区读已有的 `pinkie.metre.memory`。
- *   - 每个区块是 `[data-metre-slot="<名字>"]`，名字见下面 SLOTS 的 id。
- *   - 接好一个区块就调 `window.__pinkieMetreBoard.fill('<名字>', 节点)`：占位图和「待接入」标签会拿掉，换成你的节点。
- *     `window.__pinkieMetreBoard.reset('<名字>')` 退回占位。
- *   - 总览条四个数字：`setStat('state' | 'elapsed' | 'running' | 'returned', '文字')`；running 传 `'3/24'`，会排成拍号那样上下两个数。
- *   - 「全部停下」「暂停派发」现在是禁用的，接上批 1 的接口后调 `enableActions({stop, pause})`。
- *   - 刷新节奏按 2.12：靠 `pinkie:gateway-event` 触发，每秒最多一次，没有事件不轮询。这里没有任何定时器和请求。
- *
- * 入口：侧栏「总控台」、首页输入框下面的三张卡片、`window.__pinkieMetreBoard.open(区块名)`。只在 Metre 模式出现。 */
+/* Metre 总谱。数据层 board-data.js 负责刷新，面板只管理入口、占位、焦点与布局。
+ * 侧栏和首页共用 open(slot)，fill/reset 更新九块内容，setStat/enableActions 更新总览。 */
 (() => {
   'use strict';
   if (window.__pinkieMetreBoard) return;
@@ -22,7 +7,6 @@
   const root = document.documentElement;
   const isMetre = () => root.getAttribute('data-laolao-mode') === 'metre';
 
-  // ---------- 首页三张卡小图用的抽象图形（装饰性图形，和具体数字无关，不属于总谱九块） ----------
   const svg = (w, h, body, cls = '') => `<svg class="pk-mb-svg ${cls}" viewBox="0 0 ${w} ${h}" role="img" aria-label="示意图" preserveAspectRatio="xMidYMid meet">${body}</svg>`;
   // 首页三张卡片上的小图：抽象的图形，没有字和数字。
   const MINI = {
@@ -41,7 +25,6 @@
     },
   };
 
-  // ---------- 区块 ----------
   const ICON = {
     plan: 'M5 5.5h1.5M5 10h1.5M5 14.5h1.5M9 5.5h6M9 10h6M9 14.5h6',
     sessions: 'M10 3.5v4M10 7.5H5.5v3.5M10 7.5h4.5v3.5M3.5 11h4v4.5h-4zM12.5 11h4v4.5h-4z',
@@ -77,7 +60,7 @@
   let page = null, lastFocus = null, leaveTimer = 0;
   const reduced = () => document.documentElement.hasAttribute('data-pinkie-reduce-motion') || Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
-  // 还没接上数据层、或者数据层还没读到数据时的占位：只说「正在读取…」，不再拿版式示例充数（K8-4）。
+  // 数据层待接入或还没读到数据时的占位：只说「正在读取…」，不再拿版式示例充数（K8-4）。
   function placeholder(slot) {
     const body = h('div', 'pk-metre-board__body is-placeholder');
     body.append(h('div', 'pk-mb-empty', '正在读取…'));
@@ -117,7 +100,6 @@
       const tile = h('div', 'pk-metre-board__stat', `<span class="pk-metre-board__stat-label">${stat.label}</span>${value}`);
       stats.append(tile);
     }
-
     const grid = h('div', 'pk-metre-board__grid');
     for (const slot of SLOTS) {
       const card = h('article', 'pk-metre-board__card' + (slot.wide ? ' pk-metre-board__card--wide' : ''));
@@ -135,32 +117,20 @@
     grip.setAttribute('role', 'separator');
     grip.setAttribute('aria-orientation', 'vertical');
     grip.setAttribute('aria-label', '拖动调整总谱宽度');
-    grip.title = '拖动调整宽度，双击恢复默认';
-    grip.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0 || !page.classList.contains('is-docked')) return;
-      event.preventDefault();
-      grip.setPointerCapture(event.pointerId);
-      page.classList.add('is-resizing');
-      const move = (ev) => { savedWidth = Math.round(window.innerWidth - ev.clientX); place(); };
-      const up = () => {
-        grip.removeEventListener('pointermove', move);
-        page.classList.remove('is-resizing');
-        try { localStorage.setItem(WIDTH_KEY, String(savedWidth)); } catch { /* 存不了就只管这一次 */ }
-      };
-      grip.addEventListener('pointermove', move);
-      grip.addEventListener('pointerup', up, {once: true});
-      grip.addEventListener('pointercancel', up, {once: true});
+    splitter = window.Pinkie?.metreInteraction?.splitter(grip, page, {
+      key: WIDTH_KEY, min: PANEL_MIN, get: () => savedWidth, set: value => { savedWidth = value; place(); },
     });
-    grip.addEventListener('dblclick', () => { savedWidth = 0; try { localStorage.removeItem(WIDTH_KEY); } catch {} place(); });
+    page.addEventListener('animationend', event => {
+      if (event.target === page && ['pk-metre-board-out', 'pk-metre-board-lift'].includes(event.animationName)) finishClose();
+    });
     page.append(grip, head, scroll);
     (document.querySelector('openclaw-app') || document.body).append(page);
   }
-  // 停在右边：对话区让出这块宽度，Metre 的流式输出照常看得见；左边沿可以拖宽拖窄。
   // 内容区太窄（放不下「对话至少 CHAT_MIN + 面板至少 PANEL_MIN」）时退成盖住内容区的浮层。
   const WIDTH_KEY = 'pk.metre.board.width';
   const PANEL_MIN = 400;
   const CHAT_MIN = 520;
-  let savedWidth = 0;
+  let savedWidth = 0, splitter, targetTimer = 0;
   try { savedWidth = Number(localStorage.getItem(WIDTH_KEY)) || 0; } catch { /* 读不到就用默认宽度 */ }
   // 值没变就不写：总控台数据层监听这个属性，写一次就重读一次。
   const setMode = (value) => { if (root.getAttribute('data-metre-board') !== value) root.setAttribute('data-metre-board', value); };
@@ -174,20 +144,21 @@
     const left = rect && rect.width > 40 && rect.right < window.innerWidth * 0.6 ? Math.round(rect.right) : 0;
     const room = window.innerWidth - left;
     if (room < PANEL_MIN + CHAT_MIN) {
+      splitter?.cancel();
       page.classList.remove('is-docked');
       page.classList.add('is-overlay');
       page.style.left = left + 'px';
       page.style.width = '';
-      // 11-24 验收：浮层打开时输入框让位（laolao-metre-keys.css 把输入框、运行条、猫藏起来），
-      // 浮层一直铺到最底下的后台带上面（--metre-bs-room 由 laolao-metre-backstage.js 写），每张卡都滚得到、点得到。
-      // 以前停在输入框上沿以上，窄窗口里下面几张卡只露一半。
+      // 窄屏输入框隐藏，面板铺到后台带上方。
       page.style.bottom = 'var(--metre-bs-room, 0px)';
       setMode('overlay');
       root.style.removeProperty('--metre-board-w');
       return;
     }
     const preferred = savedWidth || Math.round(room * 0.42);
-    const width = Math.max(PANEL_MIN, Math.min(preferred, room - CHAT_MIN, 900));
+    const maxWidth = Math.min(room - CHAT_MIN, 900);
+    const width = Math.max(PANEL_MIN, Math.min(preferred, maxWidth));
+    splitter?.update(width, maxWidth);
     page.classList.remove('is-overlay');
     page.classList.add('is-docked');
     page.style.left = 'auto';
@@ -197,36 +168,57 @@
     root.style.setProperty('--metre-board-w', width + 'px');
   }
   const card = (id) => page?.querySelector(`.pk-metre-board__card[data-metre-slot="${id}"]`);
-
+  function clearTarget() {
+    clearTimeout(targetTimer);
+    page.querySelector('.pk-metre-board__card.is-target')?.classList.remove('is-target');
+  }
+  function finishClose() {
+    if (!page?.classList.contains('is-leaving')) return;
+    clearTimeout(leaveTimer);
+    page.classList.remove('is-leaving');
+    page.hidden = true;
+    root.removeAttribute('data-metre-board');
+    root.style.removeProperty('--metre-board-w');
+    window.dispatchEvent(new Event('pinkie:metre-board-closed'));
+  }
+  function expanded(value) {
+    document.querySelector('.pk-metre-nav--board')?.setAttribute('aria-expanded', String(value));
+  }
   const api = {
     slots: SLOTS.map((slot) => slot.id),
     get isOpen() { return Boolean(page && !page.hidden && !page.classList.contains('is-leaving')); },
     open(section) {
       if (!isMetre()) return false;
       if (!page) build();
-      if (page.hidden) lastFocus = document.activeElement;
+      if (!api.isOpen && !page.contains(document.activeElement)) lastFocus = document.activeElement;
+      page.inert = false;
+      clearTarget();
+      expanded(true);
       clearTimeout(leaveTimer); page.classList.remove('is-leaving'); page.hidden = false;
       place(); window.dispatchEvent(new Event('pinkie:metre-board-open'));
       const target = section && card(section);
       const scroll = page.querySelector('.pk-metre-board__scroll');
-      if (target) { scroll.scrollTop = Math.max(0, target.offsetTop - scroll.offsetTop - 12); target.classList.add('is-target'); setTimeout(() => target.classList.remove('is-target'), 1600); }
+      if (target) { scroll.scrollTop = Math.max(0, target.offsetTop - scroll.offsetTop - 12); target.classList.add('is-target'); targetTimer = setTimeout(clearTarget, 1200); }
       else scroll.scrollTop = 0;
       // 停靠时不抢输入框的焦点：用户可能正在打字或看流式输出。浮层时才把焦点给面板。
       if (page.classList.contains('is-overlay')) page.focus({preventScroll: true});
       return true;
     },
-    // 11-23：关的时候先滑出去（skin 里 .is-leaving 的动画，300ms），滑完才藏起来、对话区才收回让出的宽度；减少动效时直接关
+    // 退场立即交还操作权；正常以动画结束为准，后台窗口或漏掉事件时由超时收尾。
     close() {
-      if (!page || page.hidden || page.classList.contains('is-leaving')) return;
+      if (!api.isOpen) return;
+      splitter?.cancel();
+      clearTarget();
       const hadFocus = page.contains(document.activeElement);
-      const done = () => { clearTimeout(leaveTimer); page.classList.remove('is-leaving'); page.hidden = true; root.removeAttribute('data-metre-board'); root.style.removeProperty('--metre-board-w'); window.dispatchEvent(new Event('pinkie:metre-board-closed')); };
-      if (reduced()) done(); else { page.classList.add('is-leaving'); leaveTimer = setTimeout(done, 300); }
+      page.classList.add('is-leaving');
+      page.inert = true;
+      expanded(false);
+      if (reduced() || document.hidden || !isMetre()) finishClose();
+      else leaveTimer = setTimeout(finishClose, 210);
       if (hadFocus) lastFocus?.focus?.({preventScroll: true});
     },
     toggle(section) { return api.isOpen ? (api.close(), false) : api.open(section); },
-    // 重画时保住读到的位置（11-19 用户：「总谱页面乱跳」）。数据层每秒最多刷一次，把数字和各块整块换掉：
-    // WebKit 没有滚动锚定，换掉滚动区里的内容会把滚动区打回顶上，上面的块变高变矮也会把正在看的往下推、往上拽。
-    // 换之前记下视口顶上那一块和它离视口顶的距离，换完把它摆回原处；人在滚动区顶上时不动。
+    // WebKit 重绘后按视口顶部的内容块恢复阅读位置。
     keepPlace(fn) {
       const scroll = page?.querySelector('.pk-metre-board__scroll');
       if (!scroll || page.hidden || scroll.scrollTop <= 0) return fn();
@@ -261,12 +253,18 @@
       if (!page) build();
       const node = page.querySelector(`[data-metre-stat="${id}"]`);
       const value = text == null || text === '' ? '—' : String(text);
-      if (node && id === 'running') {
+      if (!node) return false;
+      const previous = node.dataset.metreValue;
+      if (previous === value) return true;
+      node.dataset.metreValue = value;
+      if (id === 'running') {
         // 'n/上限'：拆成上下两个数
         const [top, bottom = '—'] = value.split('/').map((part) => part.trim());
         node.replaceChildren(...[top || '—', bottom || '—'].map((part) => { const b = document.createElement('b'); b.textContent = part; return b; }));
-      } else if (node) node.textContent = value;
-      return Boolean(node);
+      } else node.textContent = value;
+      if (id !== 'elapsed' && previous && previous !== '—' && value !== '—' && api.isOpen && !document.hidden && !reduced())
+        window.Pinkie?.metreInteraction?.pulse(node);
+      return true;
     },
     enableActions(handlers = {}) {
       if (!page) build();
@@ -274,17 +272,19 @@
         const fn = handlers[btn.dataset.metreAction];
         btn.disabled = typeof fn !== 'function';
         btn.onclick = btn.disabled ? null : () => fn(btn);
+        if (btn.disabled) btn.removeAttribute('aria-busy');
         btn.removeAttribute('title');
       }
     },
   };
-
   // ---------- 入口：侧栏一行、首页三张卡片 ----------
   function sidebarEntry() {
     const controls = document.querySelector('aside.sidebar .laolao-session-controls');
     if (!controls || controls.querySelector('.pk-metre-nav--board')) return;
     const btn = h('button', 'pinkie-sidebar-entry pk-metre-nav pk-metre-nav--board', '<span>总谱</span>');
     btn.type = 'button';
+    btn.setAttribute('aria-controls', 'pk-metre-board');
+    btn.setAttribute('aria-expanded', String(api.isOpen));
     btn.addEventListener('click', () => api.toggle());
     controls.append(btn);
   }
@@ -331,7 +331,6 @@
     place();
   }
   const queue = () => { if (!queued) { queued = true; setTimeout(sync, 120); } };
-
   function start() {
     // 侧栏的入口区每次重画都会清空；首页是整块换掉的。只看这两处所在的外壳，不看聊天区。
     const shell = document.querySelector('.shell') || document.body;
@@ -341,8 +340,10 @@
     })?.watch(shell, {childList: true});
     new MutationObserver(queue).observe(root, {attributes: true, attributeFilter: ['data-laolao-mode', 'data-laolao-startup-home']});
     window.addEventListener('resize', () => { if (api.isOpen) place(); queue(); }); // 先同步面板和对话宽度，入口仍走原来的防抖。
+    window.addEventListener('pinkie:motion-change', () => { if (reduced()) finishClose(); });
     // Esc 只在焦点在面板里或浮层时关；输入控件里的 Esc 让控件自己处理（K8-4）。
     document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && splitter?.cancel()) { event.preventDefault(); event.stopPropagation(); return; }
       if (event.key !== 'Escape' || !api.isOpen || document.activeElement?.matches?.('input, textarea, select, [contenteditable="true"]') || document.activeElement?.closest?.('[contenteditable="true"]')) return;
       if (!page.classList.contains('is-overlay') && !page.contains(document.activeElement)) return;
       event.stopPropagation(); api.close();
@@ -357,6 +358,5 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, {once: true});
   else start();
-
   window.__pinkieMetreBoard = api;
 })();
