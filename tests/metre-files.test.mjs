@@ -51,11 +51,11 @@ function loadPure() {
   return ctx.window.Pinkie.metreFiles;
 }
 
-test('loaded after metre-preview, owned by the metre region, no observer / interval / gateway call / !important', () => {
+test('loaded after metre-read, owned by the metre region, no observer / interval / gateway call / !important', () => {
   const at = name => head.indexOf(`/${name}?v=@hash`);
-  assert.ok(at('laolao-metre-files.css') > at('laolao-metre-preview.js'));
+  assert.ok(at('laolao-metre-files.css') > at('laolao-metre-read.js'));
   assert.ok(at('laolao-metre-files.js') > at('laolao-metre-files.css'));
-  const metre = Object.values(regions.regions || regions).find(region => (region.files || []).includes('laolao-metre-preview.js'));
+  const metre = Object.values(regions.regions || regions).find(region => (region.files || []).includes('laolao-metre-read.js'));
   assert.ok(metre?.files.includes('laolao-metre-files.js') && metre.files.includes('laolao-metre-files.css'));
   assert.doesNotMatch(js, /new MutationObserver|setInterval\(|window\.__\w+\s*=/);
   assert.doesNotMatch(js, /gwRequest|fetch\(|XMLHttpRequest|WebSocket/, 'reads history only; the workbench does the reading');

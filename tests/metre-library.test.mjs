@@ -1,9 +1,4 @@
-// R5 ③：作品库「在工作台打开」+ 工作台不在时的只读预览面板（laolao-metre-library.js）+ 后端 maxBytes（tests/workbench-read-maxbytes.test.mjs）。
-// 复发防护：
-//   1. 键只在 Metre、只给当前项目文件夹里的文本类作品（md / csv / txt）；项目外、图片 / HTML / PDF 不出键（反例）。
-//   2. 键单独一条放在查看器头部下面（不挤头部，× 不被挤出纸面）；停在旧版本时键写「打开当前文件」、说明写「作品库里看的是第 N 版…」，换到最新版回到「在工作台打开」；打开的是磁盘上的原文件（工作台标签，相对项目根）。
-//   3. 工作台出不来（< 600）时开只读预览：读的时候带 maxBytes 256 KB；截了就说「只显示前 256 KB…」；图片内联；二进制说去处；Esc 关、焦点回到键上。
-//   4. 其他模式同样的作品不出键（反例）。
+import {bootMetre} from './helpers/metre-native.mjs';
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,25 +6,16 @@ import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = rel => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-const js = read('../ui/injections/laolao-metre-library.js');
-const css = read('../ui/injections/laolao-metre-library.css');
 const bench = read('../ui/injections/laolao-workbench.js');
 const artifacts = read('../ui/injections/laolao-artifacts.js');
 const domWatch = read('../ui/injections/laolao-dom-watch.js');
 const head = read('../ui/injections/laolao-head.fragment.html');
-const regions = JSON.parse(read('../ui/injections/regions.json'));
 const PORT = 30133;
 const TYPES = {js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json', ttf: 'font/ttf', svg: 'image/svg+xml', png: 'image/png'};
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-test('loaded after metre-files, owned by the metre region, rides the existing art-viewer hook; no observer / interval / window global / !important', () => {
-  const at = name => head.indexOf(`/${name}?v=@hash`);
-  assert.ok(at('laolao-metre-library.css') > at('laolao-metre-files.js'));
-  assert.ok(at('laolao-metre-library.js') > at('laolao-metre-library.css'));
-  const metre = Object.values(regions.regions || regions).find(region => (region.files || []).includes('laolao-metre-files.js'));
-  assert.ok(metre?.files.includes('laolao-metre-library.js') && metre.files.includes('laolao-metre-library.css'));
-  assert.doesNotMatch(js, /new MutationObserver|setInterval\(|window\.__\w+\s*=/);
-  assert.doesNotMatch(css, /!important/);
+test('the viewer publishes its version and actions for the native library', () => {
+  assert.doesNotMatch(head, /laolao-metre-library\.(css|js)/);
   assert.match(artifacts, /dispatchEvent\(new CustomEvent\('pinkie:art-viewer', \{detail: \{item, actions\}\}\)\)/, 'the viewer still hands out {item, actions}');
   assert.match(artifacts, /label\.textContent = `版本 \$\{index \+ 1\} \/ \$\{item\.versions\.length\}`/, 'and still writes 版本 N / M, which the key reads');
 });
@@ -54,7 +40,7 @@ async function launch(t) {
   if (b.why) { t.skip(b.why); return null; }
   return b;
 }
-const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><head><link rel="stylesheet" href="/laolao-workbench.css"><style>${css}</style></head><body>
+const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><head><link rel="stylesheet" href="/laolao-workbench.css"></head><body>
 <main class="content content--chat" style="position:fixed;inset:0;overflow:auto"><openclaw-chat-pane active></openclaw-chat-pane></main></body></html>`;
 async function open(browser, mode, {width = 1280} = {}) {
   const tab = await browser.newPage({viewport: {width, height: 800}});
@@ -68,6 +54,7 @@ async function open(browser, mode, {width = 1280} = {}) {
   await tab.goto(`http://127.0.0.1:${PORT}/chat?session=agent%3A${mode === 'metre' ? 'metre' : 'project'}%3Atest`);
   await tab.evaluate(png => {
     document.querySelector('openclaw-chat-pane').state = {chatMessages: [], sessionKey: location.search.includes('metre') ? 'agent:metre:test' : 'agent:project:test'};
+    localStorage.setItem('laolao:active-mode', document.documentElement.dataset.laolaoMode);
     window.calls = [];
     window.__laolaoSidebar = {gwRequest: async (method, params = {}) => {
       window.calls.push([method, params.path || '', params.maxBytes]);
@@ -87,7 +74,7 @@ async function open(browser, mode, {width = 1280} = {}) {
   }, PNG);
   await tab.addScriptTag({content: domWatch});
   await tab.addScriptTag({content: bench});
-  await tab.addScriptTag({content: js});
+  await bootMetre(tab, () => window.Pinkie?.metreLibrary);
   return tab;
 }
 // 照作品库查看器的结构搭一个（.pinkie-art-viewer > .pinkie-art-view > 版本标签 + actions），再发它会发的事件
@@ -201,5 +188,21 @@ test('in other modes the same artifact gets no key (counterexample)', {timeout: 
   try {
     await viewer(tab, item('/proj/notes.md'));
     assert.equal(await keyText(tab), null);
+  } finally { await tab.close(); }
+});
+
+test('direct preview restores focus without an explicit opener', async t => {
+  const browser = await launch(t); if (!browser) return;
+  const tab = await open(browser, 'metre');
+  try {
+    assert.deepEqual(await tab.evaluate(async () => {
+      const button = document.createElement('button');
+      document.body.append(button);
+      button.focus();
+      const api = window.Pinkie.metreLibrary;
+      const kind = await api.openPreview('/proj/a.md');
+      api.closePanel();
+      return [kind, document.activeElement === button];
+    }), ['text', true]);
   } finally { await tab.close(); }
 });

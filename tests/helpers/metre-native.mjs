@@ -12,7 +12,7 @@ export async function bootMetre(page, ready) {
     return route.fulfill({path: file});
   });
   for (const href of styles) await page.addStyleTag({url: new URL(href, page.url()).href});
-  await page.addScriptTag({path: fileURLToPath(new URL('../../ui/injections/laolao-dom-watch.js', import.meta.url))});
+  if (!await page.evaluate(() => !!window.Pinkie?.domWatch)) await page.addScriptTag({path: fileURLToPath(new URL('../../ui/injections/laolao-dom-watch.js', import.meta.url))});
   await page.addScriptTag({type: 'module', url: new URL(entry, page.url()).href});
   await page.waitForFunction(ready, null, {timeout: 5000});
 }

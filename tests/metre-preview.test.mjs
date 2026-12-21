@@ -1,9 +1,4 @@
-// R4：Metre 里「预览本地服务」（laolao-metre-preview.js）。
-// 复发防护：
-//   1. 这一轮工具输出里的本地服务地址（Vite / Next / python -m http.server，带颜色码也行）都要认出来，去重、最多 3 个；
-//      18789（正式网关）和当前页面自己的端口绝不出签；外站地址不出签。
-//   2. 点了交给碧琪的浏览器（Mac 桥 / Windows 桥 / 回退新标签页），不把整页导航走，不自动打开。
-//   3. 离开 Metre 整行拿掉；其他模式一个字不动。
+import {bootMetre} from './helpers/metre-native.mjs';
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -11,9 +6,6 @@ import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = rel => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-const js = read('../ui/injections/laolao-metre-preview.js');
-const css = read('../ui/injections/laolao-metre-preview.css');
-const domWatch = read('../ui/injections/laolao-dom-watch.js');
 const head = read('../ui/injections/laolao-head.fragment.html');
 const regions = JSON.parse(read('../ui/injections/regions.json'));
 const PORT = 30123;
@@ -35,7 +27,7 @@ const history = [
 const group = index => `<div class="chat-group assistant" id="g${index}"><div class="chat-avatar assistant"></div><div class="chat-group-messages">
 <div class="chat-bubble" data-message-id="msg:assistant:${history[index].timestamp}:${index}"><div class="chat-text"><p>${history[index].content[0].text}</p></div></div>
 <div class="chat-group-footer"></div></div></div>`;
-const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><head><style>${css}</style></head><body>
+const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><head></head><body>
 <openclaw-chat-pane active><div class="chat-thread" style="width:760px"><div class="chat-thread-inner">${group(5)}${group(8)}${group(10)}</div></div></openclaw-chat-pane></body></html>`;
 
 // 整个文件只起一个浏览器（CI 里测试文件并行跑，多起会拖慢别的文件里的浏览器测试）。
@@ -62,6 +54,7 @@ async function open(browser, mode, bridge) {
   await tab.evaluate(([items, bridge]) => {
     document.querySelector('openclaw-chat-pane').state = {chatMessages: items};
     window.__pinkieMessageActions = {historyItem: (id, list) => list.find(item => id === `msg:${item.role}:${item.timestamp}:${list.indexOf(item)}`) || null};
+    localStorage.setItem('laolao:active-mode', document.documentElement.dataset.laolaoMode);
     window.opened = [];
     if (bridge === 'mac') window.webkit = {messageHandlers: {laolaoBrowserWorkspace: {postMessage: m => window.opened.push(['mac', m.url])}}};
     if (bridge === 'windows') {
@@ -70,21 +63,13 @@ async function open(browser, mode, bridge) {
     }
     window.open = url => { window.opened.push(['tab', url]); return null; };
   }, [history, bridge || '']);
-  await tab.addScriptTag({content: domWatch});
-  await tab.addScriptTag({content: js});
+  await bootMetre(tab, () => window.Pinkie?.metrePreview);
   return tab;
 }
 const chips = (tab, id) => tab.locator(`#${id} .pk-mprev-chip`).evaluateAll(list => list.map(a => [a.textContent, a.href]));
 
-test('loaded after the Metre engine files, owned by the metre region, no new observer / interval / window.__ global', () => {
-  const at = name => head.indexOf(`/${name}?v=@hash`);
-  assert.ok(at('laolao-metre-preview.css') > at('laolao-metre-engine.js'));
-  assert.ok(at('laolao-metre-preview.js') > at('laolao-metre-preview.css'));
-  const metre = Object.values(regions.regions || regions).find(region => (region.files || []).includes('laolao-metre-engine.js'));
-  assert.ok(metre?.files.includes('laolao-metre-preview.js') && metre.files.includes('laolao-metre-preview.css'));
-  assert.doesNotMatch(js, /new MutationObserver|setInterval\(|window\.__\w+\s*=/);
-  assert.doesNotMatch(js, /fetch\(|XMLHttpRequest|WebSocket/, 'never probes the address');
-  assert.doesNotMatch(css, /!important/);
+test('preview has no duplicate injection', () => {
+  for (const source of [head, JSON.stringify(regions)]) assert.doesNotMatch(source, /laolao-metre-preview\.(js|css)/);
 });
 
 test('in Metre: local server addresses from this turn become one preview row; 18789, the page itself and outside sites never do', {timeout: 60_000}, async t => {
