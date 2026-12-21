@@ -395,10 +395,7 @@
         "laolao-game-fx.css", "laolao-game-fx.js",
         "laolao-game-form-stage.js",
         "laolao-game-hud.css",
-        "laolao-game-lecture.js",
-        "laolao-game-practice-session.js",
         "laolao-game-progress.js",
-        "laolao-game-lecture.css",
         "laolao-game-loadout.css"
       ]
     },
