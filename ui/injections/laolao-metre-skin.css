@@ -2381,10 +2381,10 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) :is(.pk-wb, .pk-wb.is-light) 
  *   5. 引导语整句浮现完以后，关键词下面那排点从左往右一颗颗亮起来（--metre-reveal 由 laolao-metre-home.js 写）。
  *   减少动态效果（设置里的开关或系统的）时全部没有。
  * ==================================================================================================== */
-.pk-metre-board.is-docked:not([hidden]) { animation: pk-metre-board-in 417ms cubic-bezier(0.2, 0.7, 0.2, 1); }
-.pk-metre-board.is-overlay:not([hidden]) { animation: pk-metre-board-drop 417ms cubic-bezier(0.2, 0.7, 0.2, 1); }
-.pk-metre-board.is-docked.is-leaving { animation: pk-metre-board-out 300ms cubic-bezier(0.4, 0, 1, 1) forwards; }
-.pk-metre-board.is-overlay.is-leaving { animation: pk-metre-board-lift 300ms cubic-bezier(0.4, 0, 1, 1) forwards; }
+.pk-metre-board.is-docked:not([hidden]) { animation: pk-metre-board-in 230ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+.pk-metre-board.is-overlay:not([hidden]) { animation: pk-metre-board-drop 210ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+.pk-metre-board.is-docked.is-leaving { animation: pk-metre-board-out 160ms cubic-bezier(0.4, 0, 1, 1) forwards; }
+.pk-metre-board.is-overlay.is-leaving { animation: pk-metre-board-lift 150ms cubic-bezier(0.4, 0, 1, 1) forwards; }
 @keyframes pk-metre-board-in {
   from { opacity: 0; transform: translateX(32px); }
 }
