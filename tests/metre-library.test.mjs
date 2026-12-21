@@ -1,4 +1,4 @@
-import {bootMetre} from './helpers/metre-native.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -74,7 +74,7 @@ async function open(browser, mode, {width = 1280} = {}) {
   }, PNG);
   await tab.addScriptTag({content: domWatch});
   await tab.addScriptTag({content: bench});
-  await bootMetre(tab, () => window.Pinkie?.metreLibrary);
+  await bootControlUi(tab, () => window.Pinkie?.metreLibrary);
   return tab;
 }
 // 照作品库查看器的结构搭一个（.pinkie-art-viewer > .pinkie-art-view > 版本标签 + actions），再发它会发的事件

@@ -292,7 +292,7 @@
     if (typeof CustomEvent === "function") window.dispatchEvent?.(new CustomEvent("pinkie:learning-state", {detail: remote}));
     const current = remote?.current;
     const item = activeItem(current);
-    const inline = current?.id && window.__pinkieLearningInline?.hasActivity?.(remote?.sessionKey || pageSessionKey(), current.id);
+    const inline = current?.id && window.Pinkie?.learning?.inline?.hasActivity?.(remote?.sessionKey || pageSessionKey(), current.id);
     // Due notes belong in the notebook. Only an actual legacy activity needs
     // this fallback; ordinary chat must not grow an unsolicited review banner.
     if (!remote?.enabled || !item?.question || inline) {

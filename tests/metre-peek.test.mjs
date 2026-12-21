@@ -1,4 +1,4 @@
-import {bootMetre} from './helpers/metre-native.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,7 +25,7 @@ test('Metre 会话列表与内核悬停卡片共用行数据，重画后仍能�
   await page.goto('http://pinkie.test/');
   await page.evaluate(() => localStorage.setItem('laolao:active-mode', 'metre'));
   await page.addScriptTag({path: path.join(root, 'ui/injections/laolao-metre-list.js')});
-  await bootMetre(page, () => window.Pinkie?.metrePeek);
+  await bootControlUi(page, () => window.Pinkie?.metrePeek);
   await page.addStyleTag({path: path.join(root, 'ui/injections/laolao-metre-skin.css')});
   const draw = () => page.evaluate(rows => {
     const groups = document.querySelector('.laolao-managed-groups');

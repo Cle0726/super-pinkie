@@ -2,7 +2,7 @@ import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {playwright} from '../tools/study-desk/harness.mjs';
-import {bootMetre} from './helpers/metre-native.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 
 const CUR = 'agent:metre:dashboard:cur1';
 const BG = 'agent:metre:dashboard:bg01';
@@ -22,7 +22,7 @@ async function run(t, options = {}) {
   }));
   await page.goto('http://pinkie.test/chat?session=' + encodeURIComponent(options.current || CUR));
   await page.evaluate(() => localStorage.setItem('laolao:active-mode', 'metre'));
-  await bootMetre(page, () => window.Pinkie?.metreNotify);
+  await bootControlUi(page, () => window.Pinkie?.metreNotify);
   // Isolate the shared notification policy from the event handlers for other agents.
   const policy = await page.evaluateHandle(() => {
     const frame = document.createElement('iframe');

@@ -49,7 +49,7 @@ test('a mounted message-native question replaces the old stage while still recei
   const h = harness(() => ({}), {CustomEvent: class {constructor(type, init) {this.type = type; this.detail = init.detail;}}});
   const value = remote([item('one')]);
   h.renderStage(value); assert.ok(h.state.stage);
-  h.window.__pinkieLearningInline = {hasActivity: (key, id) => key === 'agent:learning:one' && id === 'activity-1'};
+  ((h.window.Pinkie ??= {}).learning ??= {}).inline = {hasActivity: (key, id) => key === 'agent:learning:one' && id === 'activity-1'};
   h.window.dispatchEvent = event => events.push(event);
   h.renderStage(value);
   assert.equal(h.document.querySelector('.laolao-learning-stage'), null);

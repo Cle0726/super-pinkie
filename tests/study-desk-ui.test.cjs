@@ -245,7 +245,7 @@ test('WebKit reuses real flashcard scheduling and inline experiment cards withou
       assert.equal(harness.calls.find(c => c.method.endsWith('notes.recall.review')).params.rating, 'remembered');
       await page.getByRole('button', {name: '实验', exact: true}).click();
       await page.locator('.desk-inline-slot .pinkie-learning-inline').waitFor();
-      await page.waitForFunction(() => __pinkieLearningInline.stats().loaded > 0);
+      await page.waitForFunction(() => window.Pinkie.learning.inline.stats().loaded > 0);
     });
   } finally { await service.close(); }
 });

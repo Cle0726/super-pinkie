@@ -1,4 +1,4 @@
-import {bootMetre} from './helpers/metre-native.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -63,7 +63,7 @@ async function open(browser, mode, bridge) {
     }
     window.open = url => { window.opened.push(['tab', url]); return null; };
   }, [history, bridge || '']);
-  await bootMetre(tab, () => window.Pinkie?.metrePreview);
+  await bootControlUi(tab, () => window.Pinkie?.metrePreview);
   return tab;
 }
 const chips = (tab, id) => tab.locator(`#${id} .pk-mprev-chip`).evaluateAll(list => list.map(a => [a.textContent, a.href]));

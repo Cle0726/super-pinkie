@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {playwright} from '../tools/study-desk/harness.mjs';
-import {bootMetre} from './helpers/metre-native.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 
 test('内核舞台在减少动效时保持原文，恢复动效后只绘制一层旋律', async t => {
   const browser = await playwright().chromium.launch();
@@ -13,7 +13,7 @@ test('内核舞台在减少动效时保持原文，恢复动效后只绘制一�
   }));
   await page.goto('http://pinkie.test/');
   await page.evaluate(() => localStorage.setItem('laolao:active-mode', 'metre'));
-  await bootMetre(page, () => window.PinkieMetreStage);
+  await bootControlUi(page, () => window.PinkieMetreStage);
   const result = await page.evaluate(() => {
     const stage = window.PinkieMetreStage;
     const line = document.getElementById('line');

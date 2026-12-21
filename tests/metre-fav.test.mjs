@@ -1,4 +1,4 @@
-import {bootMetre} from './helpers/metre-native.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -21,7 +21,7 @@ async function setup(page, mode, favs) {
   await page.goto('http://pinkie.test/');
   await page.evaluate(([key, list]) => { localStorage.clear(); localStorage.setItem("laolao:active-mode", document.documentElement.dataset.laolaoMode); if (list) localStorage.setItem(key, JSON.stringify(list)); }, [KEY, favs]);
   await page.addStyleTag({path: inj('laolao-metre-engine.css')});
-  await bootMetre(page, () => window.Pinkie?.metre?.fav);
+  await bootControlUi(page, () => window.Pinkie?.metre?.fav);
 }
 async function openMenu(page, engineName = 'Claude Code') {
   await page.evaluate(([html]) => {

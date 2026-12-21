@@ -7,7 +7,7 @@
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {bootMetre} from './helpers/metre-native.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
@@ -51,7 +51,7 @@ async function open(browser, mode, {width = 1280, ...opts} = {}) {
   await tab.route('http://pinkie.test/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page(mode, opts)}));
   await tab.goto('http://pinkie.test/');
   await tab.evaluate(mode => localStorage.setItem('laolao:active-mode', mode), mode);
-  await bootMetre(tab, () => window.Pinkie?.metreMinimap);
+  await bootControlUi(tab, () => window.Pinkie?.metreMinimap);
   return tab;
 }
 const ticks = tab => tab.locator('.pk-mmap__tick').evaluateAll(list => list.map(b => [b.getAttribute('aria-label'), b.hasAttribute('aria-current')]));

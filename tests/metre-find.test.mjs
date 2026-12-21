@@ -2,7 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {playwright} from '../tools/study-desk/harness.mjs';
-import {bootMetre} from './helpers/metre-native.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 
 async function fixture(t, fallback = false) {
   const browser = await playwright().chromium.launch();
@@ -21,7 +21,7 @@ async function fixture(t, fallback = false) {
     localStorage.setItem('laolao:active-mode', 'metre');
     if (fallback) Object.defineProperty(window, 'Highlight', {value: undefined});
   }, fallback);
-  await bootMetre(page, () => window.Pinkie?.metreFind);
+  await bootControlUi(page, () => window.Pinkie?.metreFind);
   await page.focus('#composer');
   return page;
 }

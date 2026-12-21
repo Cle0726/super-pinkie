@@ -3,7 +3,7 @@ import {fileURLToPath} from 'node:url';
 import {controlAssets} from '../../tools/study-desk/control-assets.mjs';
 
 // Keep the fixture DOM and localStorage, but run the actual bundled boot registry.
-export async function bootMetre(page, ready) {
+export async function bootControlUi(page, ready) {
   const {root, entry, styles} = await controlAssets();
   const origin = new URL(page.url()).origin;
   await page.route(origin + '/assets/**', route => {

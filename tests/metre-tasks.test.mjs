@@ -2,7 +2,7 @@ import {fileURLToPath} from "node:url";
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {playwright} from '../tools/study-desk/harness.mjs';
-import {bootMetre} from './helpers/metre-native.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 
 const KEY = 'agent:metre:main';
 const NOW = Date.now();
@@ -54,7 +54,7 @@ async function fixture(t, data) {
       },
     };
   }, {data, key: KEY});
-  await bootMetre(page, () => window.Pinkie?.metreTasks);
+  await bootControlUi(page, () => window.Pinkie?.metreTasks);
   await page.addStyleTag({path: fileURLToPath(new URL("../ui/injections/laolao-metre-skin.css", import.meta.url))});
   return page;
 }
