@@ -708,7 +708,10 @@ export function registerRichRuntime(api, options = {}) {
     const token = String(params.token || '');
     const session = skillInstallSessions.get(token);
     if (!session) throw new Error('预览已过期或没有找到，请重新预览。');
-    if (!Array.isArray(params.skills) || params.skills.length < 1) throw new Error('请选择要安装的技能。');
+    if (!Array.isArray(params.skills)) throw new Error('要安装的技能格式无效。');
+    if (!params.skills.length && (params.mcp === undefined || (Array.isArray(params.mcp) && !params.mcp.length))) {
+      throw new Error('请至少选择一项技能或一个 MCP 服务。');
+    }
     // 选择项可以是名字（选中所有同名的）或 {name, dir}（精确选中某一个同名技能）。
     const byName = new Set(), byNameDir = new Set();
     for (const item of params.skills) {
@@ -726,7 +729,7 @@ export function registerRichRuntime(api, options = {}) {
       if (!SAFE_SKILL_NAME.test(skill.name)) throw new Error('技能名称无效，不能安装。');
       destinations.push(skill);
     }
-    if (!destinations.length) throw new Error('没有找到选中的技能，请重新预览。');
+    if (params.skills.length && !destinations.length) throw new Error('没有找到选中的技能，请重新预览。');
     // 同一批里两个同名技能会装到同一个目录：先报错，一个文件都不写。
     const seen = new Set();
     for (const skill of destinations) {
@@ -734,15 +737,19 @@ export function registerRichRuntime(api, options = {}) {
       seen.add(skill.name);
     }
     const skillsRoot = path.join(stateDir, 'skills');
-    fs.mkdirSync(skillsRoot, {recursive: true});
+    let createdSkillsRoot;
     const installed = [];
     const written = [];
-    let mcpSelected = [];
+    const mcpSelected = [];
     try {
       // K7-2g：技能和 MCP 都先校验完再写盘；写到一半出错就撤掉本次写的技能，不留半截。
-      for (const skill of destinations) {
-        if (fs.existsSync(path.join(skillsRoot, skill.name))) throw new Error(`本机已经装有技能「${skill.name}」，没有覆盖。`);
-      }
+      const copies = destinations.map(skill => {
+        const target = path.join(skillsRoot, skill.name);
+        if (fs.existsSync(target)) throw new Error(`本机已经装有技能「${skill.name}」，没有覆盖。`);
+        const source = skillSubdir(session.tempDir, skill.dir === '.' ? '' : skill.dir);
+        assertNoSymlinks(source);
+        return {skill, source, target};
+      });
       if (params.mcp !== undefined) {
         if (!Array.isArray(params.mcp)) throw new Error('要安装的 MCP 服务格式无效。');
         for (const name of params.mcp) {
@@ -752,11 +759,9 @@ export function registerRichRuntime(api, options = {}) {
         }
         prepareConnectors(mcpSelected, config()?.mcp?.servers);
       }
-      for (const skill of destinations) {
-        const target = path.join(skillsRoot, skill.name);
+      if (copies.length) createdSkillsRoot = fs.mkdirSync(skillsRoot, {recursive: true});
+      for (const {skill, source, target} of copies) {
         if (fs.existsSync(target)) throw new Error(`本机已经装有技能「${skill.name}」，没有覆盖。`);
-        const source = skillSubdir(session.tempDir, skill.dir === '.' ? '' : skill.dir);
-        assertNoSymlinks(source);
         written.push(target);
         fs.cpSync(source, target, {recursive: true, dereference: false, filter: entry => !fs.lstatSync(entry).isSymbolicLink()});
         fs.writeFileSync(path.join(target, 'SKILL.md'), skill.text, 'utf8');
@@ -767,6 +772,9 @@ export function registerRichRuntime(api, options = {}) {
       // 失败要回到开工前的样子：撤掉本次写的技能，并把预览的临时克隆一起清掉（K7-mac-evidence §2.4）。
       for (const target of written) {
         try { fs.rmSync(target, {recursive: true, force: true}); } catch {}
+      }
+      if (createdSkillsRoot === skillsRoot) {
+        try { fs.rmdirSync(skillsRoot); } catch {}
       }
       clearSkillSession(token);
       throw error;
