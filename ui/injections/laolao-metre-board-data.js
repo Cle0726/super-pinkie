@@ -350,7 +350,7 @@
     const pauseBtn = page?.querySelector('[data-metre-action="pause"]');
     const stopBtn = page?.querySelector('[data-metre-action="stop"]');
     if (pauseBtn) { pauseBtn.textContent = o.paused ? '继续分谱' : '暂停分谱'; pauseBtn.setAttribute('aria-pressed', String(o.paused)); }
-    if (stopBtn) stopBtn.textContent = o.stopped ? '接着奏' : '全体收住';
+    if (stopBtn) { stopBtn.textContent = o.stopped ? '接着奏' : '全体收住'; stopBtn.setAttribute('aria-pressed', String(!!o.stopped)); }
     for (const btn of [pauseBtn, stopBtn]) {
       if (!btn) continue;
       const pending = pendingActions.get(key + ':' + btn.dataset.metreAction);

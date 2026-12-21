@@ -227,3 +227,67 @@ test('切到新会话后，上一会话延迟返回的数据不会覆盖当前�
   await page.waitForFunction(() => window.views.includes('新会话'), null, {timeout:5000});
   assert.deepEqual(await page.evaluate(() => window.views),['新会话']);
 });
+
+test('日夜模式：发送键和选中模式共用墨色，文字对比度足够；聚焦只改变外缘、不挤动内容', async t => {
+  const page = await fixture(t);
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  const samples = await page.evaluate(() => {
+    const input = document.querySelector('.agent-chat__input');
+    input.insertAdjacentHTML('afterbegin', '<div class="agent-chat__composer-combobox"><textarea></textarea></div>' +
+      '<div class="pinkie-baton"><button class="pinkie-baton__seg" aria-checked="true">Baton</button></div>');
+    return ['light','dark'].map(theme => {
+      document.documentElement.dataset.theme = theme;
+      const field = input.querySelector('textarea');
+      field.blur();
+      const shadow = getComputedStyle(input).boxShadow;
+      const top = field.getBoundingClientRect().top;
+      field.focus();
+      const key = getComputedStyle(input.querySelector('.pinkie-baton__seg'));
+      const send = getComputedStyle(input.querySelector('.chat-send-btn'));
+      return {
+        color:key.color, bg:key.backgroundColor, send:send.backgroundColor, ink:send.color,
+        ring:shadow !== getComputedStyle(input).boxShadow, shift:field.getBoundingClientRect().top - top,
+      };
+    });
+  });
+  const luminance = rgb => rgb.match(/[\d.]+/g).slice(0,3).map(c => Number(c)/255)
+    .map(c => c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4)
+    .reduce((sum,c,i) => sum + c*[.2126,.7152,.0722][i], 0);
+  assert.notEqual(samples[0].bg, samples[1].bg);
+  for (const sample of samples) {
+    assert.equal(sample.bg, sample.send);
+    assert.equal(sample.color, sample.ink);
+    const [lo, hi] = [luminance(sample.bg), luminance(sample.color)].sort((a,b) => a-b);
+    assert.ok((hi+.05)/(lo+.05) >= 4.5, JSON.stringify(sample));
+    assert.equal(sample.ring, true, JSON.stringify(sample));
+    assert.equal(sample.shift, 0);
+  }
+});
+
+test('收住后显示继续图标，恢复后不残留；拖窄后计时与长状态仍可读', async t => {
+  const page = await fixture(t);
+  await page.evaluate(() => {
+    let stopped = true;
+    window.__laolaoSidebar = {gwRequest:async method => {
+      if (method === 'pinkie.metre.resume') stopped = false;
+      return {ok:true, overview:{state:'Metre 12 分钟没动静', paused:false, stopped}, sessions:[]};
+    }};
+  });
+  await page.addScriptTag({path:fileURLToPath(new URL('../ui/injections/laolao-metre-board-data.js',import.meta.url))});
+  await page.evaluate(() => window.__pinkieMetreBoard.open());
+  const key = page.locator('[data-metre-action="stop"]');
+  await page.waitForSelector('[data-metre-action="stop"][aria-pressed="true"]', {timeout:5000});
+  const icon = () => key.evaluate(n => getComputedStyle(n, '::before').clipPath);
+  assert.match(await icon(), /polygon/);
+  assert.equal(await key.textContent(), '接着奏');
+  await key.click();
+  await page.waitForSelector('[data-metre-action="stop"][aria-pressed="false"]', {timeout:5000});
+  assert.equal(await icon(), 'none');
+  assert.equal(await key.textContent(), '全体收住');
+  await page.locator('.pk-metre-board__grip').press('Home');
+  assert.deepEqual(await page.locator('.pk-metre-board__stats').evaluate(stats => {
+    const state = stats.querySelector('[data-metre-stat="state"]');
+    return [getComputedStyle(stats).gridTemplateColumns.split(' ').length,
+      state.scrollWidth <= state.clientWidth, state.scrollHeight <= state.clientHeight];
+  }), [2,true,true]);
+});
