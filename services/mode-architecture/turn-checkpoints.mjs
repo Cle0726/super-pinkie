@@ -137,7 +137,8 @@ const lineId = line => { try { return JSON.parse(line)?.id; } catch { return und
 
 export class TurnCheckpoints {
   constructor({access, isBusy = () => false, isLocked = () => false, stateRoot = pinkieStateRoot, projectRoot,
-    workspaceFor = agentWorkspaceDir, now = Date.now, sdk, limits} = {}) {
+    workspaceFor = agentWorkspaceDir, now = Date.now, sdk, limits, onOutputs} = {}) {
+    this.onOutputs = onOutputs;
     this.access = access;
     this.isBusy = isBusy;
     this.isLocked = isLocked;
@@ -302,16 +303,19 @@ export class TurnCheckpoints {
 
   endAudit(turn, callId, scans) {
     const touched = turn.calls.get(callId) || [];
+    const outputs = [];
     turn.roots.forEach((root, i) => {
       for (const rel of turn.auditor.afterExec(turn.key, `${callId}::${i}`)) {
         const file = path.join(root, rel);
         if (!turn.files.has(file)) turn.files.set(file, {path: file, unrecoverable: 'exec'});
         touched.push(file);
+        if (this.onOutputs && !this.outOfScope(file, turn.roots) && fs.existsSync(file) && realish(file) === file) outputs.push(file);
       }
       const after = auditScan(root);
       if (scans[i].truncated || after.truncated || skipsChanged(scans[i].skipped, after.skipped)) turn.auditIncomplete = true;
     });
     turn.calls.set(callId, touched);
+    return outputs;
   }
 
   refreshPost(turn, files) {
@@ -348,7 +352,13 @@ export class TurnCheckpoints {
     const scans = turn.audits.get(callId);
     if (scans) {
       turn.audits.delete(callId);
-      this.endAudit(turn, callId, scans);
+      const outputs = this.endAudit(turn, callId, scans);
+      // Reuse the existing scoped before/after diff. A script often prints
+      // no path, and its newly generated file is absent from the command.
+      if (outputs.length && !event.error && !event.result?.isError && !event.result?.exitCode && !event.result?.details?.exitCode) {
+        try { this.onOutputs?.({files:outputs, sessionKey:key, runId:ctx?.runId || event.runId || ''}); }
+        catch { /* Archiving must never interfere with rollback. */ }
+      }
     }
     this.refreshPost(turn, turn.calls.get(callId) || []);
     turn.calls.delete(callId);

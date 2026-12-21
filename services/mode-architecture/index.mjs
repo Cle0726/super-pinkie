@@ -637,7 +637,7 @@ export default {
     cleKk.setRetryScheduler(params => watchdog.scheduleIntegrityRetry(params));
     cleKk.setRetryCanceller(sessionKey => watchdog.cancel(sessionKey));
     cleKk.setRetryLimitResolver((sessionKey, decision) => watchdog.integrityRetryLimit(sessionKey, decision));
-    const fileDelivery = createFileDelivery(cleKk, api);
+    const fileDelivery = createFileDelivery(cleKk, api, {onDelivery: result => artifacts.recordDelivery(result)});
     const tierContinuation = new TierContinuation(
       api,
       sessionKey => architecture.status(sessionKey),
@@ -750,7 +750,7 @@ export default {
       titles: sessionTitles, root: path.join(pinkieStateRoot(), 'sessions'), lineage: sessionLineage,
       isBusy: key => architecture.activityFor(key).parentRunning,
     });
-    registerTurnCheckpoints(toolApi, {access: sessionTitles.access, isBusy: key => architecture.activityFor(key).parentRunning, isLocked: isMetreTurnLocked});
+    registerTurnCheckpoints(toolApi, {onOutputs: result => artifacts.recordDelivery(result), access: sessionTitles.access, isBusy: key => architecture.activityFor(key).parentRunning, isLocked: isMetreTurnLocked});
     const sessionPrefs = registerSessionPrefs(toolApi, {root: path.join(pinkieStateRoot(), 'sessions')});
     registerWhiteboard(toolApi, {root: path.join(pinkieStateRoot(), 'sessions')});
     registerWhiteboardTool(toolApi, {root: path.join(pinkieStateRoot(), 'sessions')});

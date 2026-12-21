@@ -164,7 +164,7 @@
         "laolao-message-actions.js",
         "laolao-checkpoint.css",
         "laolao-checkpoint.js",
-        "laolao-artifacts.css",
+        "laolao-output-preview.css", "laolao-output-preview.js", "laolao-artifacts.css",
         "laolao-artifacts.js",
         "laolao-desktop-apps.css",
         "laolao-desktop-apps.js",

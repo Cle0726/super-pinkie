@@ -6,7 +6,6 @@
 (() => {
   'use strict';
   if (window.PinkieArtifacts) return;
-
   const MODE_AGENT = {chat: 'main', project: 'project', thinking: 'thinking', learning: 'learning', unrestricted: 'unrestricted', metre: 'metre'};
   const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || '');
   const isWindows = /Windows/i.test(navigator.userAgent || '') || document.documentElement.dataset.pinkiePlatform === 'windows';
@@ -80,7 +79,6 @@
     svg.append(path);
     return svg;
   }
-
   // ---------- session titles (for "来自哪个会话") ----------
   const titleCache = new Map();
   async function sessionTitles(agentId) {
@@ -96,14 +94,10 @@
   }
 
   // ---------- small previews ----------
-  const previewCache = new Map();
-  function readPreview(id, v) {
-    const cacheKey = id + '@' + (v || 'latest');
-    if (!previewCache.has(cacheKey)) {
-      previewCache.set(cacheKey, rpcOk('pinkie.artifacts.read', {id, ...(v ? {v} : {})}, 30_000).catch(error => ({ok: false, error: error.message})));
-      if (previewCache.size > 300) previewCache.delete(previewCache.keys().next().value);
-    }
-    return previewCache.get(cacheKey);
+  function readPreview(id, v, signal) {
+    const read = params => rpcOk('pinkie.artifacts.read', {id, ...params}, 30_000);
+    return window.Pinkie?.outputPreview?.readPreview(read, id, v, signal) ??
+      read(v ? {v} : {}).catch(error => ({ok:false,error:error.message}));
   }
   // html previews run with an opaque origin: no allow-same-origin, so the page
   // can never reach the app window, its storage or the gateway token.
@@ -120,7 +114,8 @@
     host.replaceChildren(icon(item.kind));
     if (item.kind !== 'image' && item.kind !== 'html') return;
     const load = async () => {
-      const preview = await readPreview(item.id);
+      if (item.size > 4 * 1024 * 1024) return;
+      const preview = await readPreview(item.id, item.version);
       if (!host.isConnected || !preview?.ok || !preview.data) return;
       if (item.kind === 'image') {
         const img = el('img', 'pinkie-art-thumb__img');
@@ -271,9 +266,9 @@
   }
 
   // ---------- viewer with version bar ----------
-  async function renderBody(host, item, v) {
+  async function renderBody(host, item, v, signal) {
     const loading = el('p', 'pinkie-art-loading', '正在打开…'); host.replaceChildren(loading);
-    const preview = await readPreview(item.id, v);
+    const preview = await readPreview(item.id, v, signal);
     if (!host.isConnected || host.firstChild !== loading) return;
     host.replaceChildren();
     const fallback = text => {
@@ -296,12 +291,9 @@
       host.append(img);
     } else if (item.kind === 'html') {
       host.append(htmlFrame(preview.data, {scripts: true, title: item.title}));
-    } else if (ext === 'md') {
-      const doc = el('div', 'pinkie-art-view__md');
-      const render = window.PinkieSessionTools?.markdownToHtml;
-      if (render) doc.innerHTML = render(preview.data);
-      else doc.textContent = preview.data;
-      host.append(doc);
+    } else if (['pdf','docx','md','markdown'].includes(ext) && window.Pinkie?.outputPreview) {
+      try { await window.Pinkie.outputPreview.render(host, ext, preview, item.title, signal); }
+      catch { if (!signal.aborted) { host.replaceChildren(); fallback('预览没有打开，可以用默认应用查看。'); } }
     } else {
       host.append(el('pre', 'pinkie-art-view__text', preview.data));
     }
@@ -346,7 +338,8 @@
     };
     document.addEventListener('keydown', onKey, true);
     mask.onpointerdown = event => { if (event.target === mask) finish(); };
-    function finish() { if (currentViewer === viewer) currentViewer = null; mask.remove(); document.removeEventListener('keydown', onKey, true); }
+    let previewLife;
+    function finish() { previewLife?.abort(); if (currentViewer === viewer) currentViewer = null; mask.remove(); document.removeEventListener('keydown', onKey, true); }
     function paint() {
       const version = item.versions[index];
       label.textContent = `版本 ${index + 1} / ${item.versions.length}`;
@@ -356,7 +349,9 @@
       restore.disabled = index === item.versions.length - 1 || !version?.snapshot;
       restore.title = !version?.snapshot ? '这个版本太大，没有存副本' : '';
       open.disabled = reveal.disabled = !item.exists;
-      void renderBody(body, item, version?.v);
+      previewLife?.abort();
+      previewLife = new AbortController();
+      void renderBody(body, item, version?.v, previewLife.signal);
     }
     function step(delta) {
       const target = index + delta;
@@ -436,27 +431,28 @@
     const meta = el('span', 'pinkie-file-card__meta', size(version.size) + (item.total > 1 ? ` · 版本 ${item.versions.findIndex(entry => entry.v === version.v) + 1}` : ''));
     info.append(name, meta);
     const actions = el('span', 'pinkie-file-card__actions');
-    const open = button('打开 ' + item.title, 'pinkie-file-card__btn', () => openFile(item.path), '打开');
+    const preview = item.kind === 'image' || window.Pinkie?.outputPreview?.isDocument(item.path);
+    const open = button((preview ? '预览 ' : '打开 ') + item.title, 'pinkie-file-card__btn', preview ? name.onclick : () => openFile(item.path), preview ? '预览' : '打开');
     const reveal = button(revealLabel() + ' ' + item.title, 'pinkie-file-card__btn', () => revealFile(item.path), revealLabel());
-    if (!item.exists) { open.disabled = reveal.disabled = true; meta.textContent += ' · 原文件已不在'; }
+    if (!item.exists) { open.disabled = !preview || !version.snapshot; reveal.disabled = true; meta.textContent += ' · 原文件已不在'; }
     actions.append(open, reveal);
     card.append(visual, info, actions);
+    window.Pinkie?.outputPreview?.mountImage(card, item, version, name.onclick, readPreview);
     return card;
   }
   function paintCards() {
     const p = pane();
-    const thread = p?.querySelector('.chat-thread-inner');
-    const history = p?.state?.chatMessages;
-    const helpers = window.__pinkieMessageActions;
+    const thread = p?.querySelector('.chat-thread-inner') || p?.querySelector('.chat-thread');
+    const history = p?.state?.chatMessages, helpers = window.__pinkieMessageActions;
     const stale = thread ? [...thread.querySelectorAll(':scope > .pinkie-file-cards')] : [...document.querySelectorAll('.pinkie-file-cards')];
-    if (!thread || !Array.isArray(history) || cardData.key !== currentKey()) { stale.forEach(node => node.remove()); return; }
+    if (!thread || cardData.key !== currentKey()) { stale.forEach(node => node.remove()); return; }
     const groups = [...thread.children].filter(node => node.classList?.contains('chat-group'));
     // Turns: each user group with its timestamp, then the last assistant group before the next user group.
     const turns = [];
     for (const group of groups) {
       if (group.classList.contains('user')) {
         const bubble = group.querySelector('.chat-bubble[data-message-id]');
-        const item = bubble && helpers?.historyItem?.(bubble.dataset.messageId, history);
+        const item = bubble && Array.isArray(history) && helpers?.historyItem?.(bubble.dataset.messageId, history);
         const at = Number(item?.timestamp) || Date.parse(group.querySelector('time[datetime]')?.getAttribute('datetime') || '') || 0;
         turns.push({at, reply: null});
       } else if (group.classList.contains('assistant') && turns.length) {
@@ -477,6 +473,7 @@
         if (!version.sessionKey && item.sessionKey !== cardData.key) continue;
         let turn = null;
         for (const candidate of turns) if (candidate.at && candidate.at <= version.ts) turn = candidate;
+        if (!turn && version.v === item.version) turn = window.Pinkie?.outputPreview?.findTurn(groups, item);
         if (!turn?.reply || turn.streaming) continue;
         if (turn.reply.querySelector(`.laolao-delivery-card[data-laolao-material-path="${CSS.escape(item.path)}"]`)) continue;
         const list = placements.get(turn.reply) || new Map();
@@ -513,7 +510,10 @@
   }
   window.addEventListener('pinkie:gateway-event', event => {
     const {event: name, payload} = event.detail || {};
-    if (name === 'chat' && payload?.state === 'final' && payload.sessionKey === currentKey()) setTimeout(() => scheduleCards(true), 300);
+    if (name === 'chat' && payload?.state === 'final') setTimeout(() => {
+      if (payload.sessionKey === currentKey()) scheduleCards(true);
+      if (library) void library.reload();
+    }, 300);
   });
 
   // ---------- P1 project settings ----------
