@@ -196,7 +196,6 @@
         "laolao-capabilities.js",
         "laolao-skill-install.css",
         "laolao-skill-install.js",
-        "laolao-side-by-side.css",
         "laolao-side-by-side.js"
       ]
     },
@@ -297,7 +296,6 @@
         "laolao-metre-contrast.css",
         "laolao-metre-chat.css",
         "laolao-metre-plan.css",
-        "laolao-metre-allow.css",
         "laolao-metre-allow.js",
         "laolao-metre-find.css",
         "laolao-metre-find.js",
@@ -306,7 +304,6 @@
         "laolao-metre-suggest.js",
         "laolao-metre-thumbs.js",
         "laolao-metre-pr.js",
-        "laolao-metre-ship.css",
         "laolao-metre-ship.js",
         "laolao-metre-tasks.css",
         "laolao-metre-tasks.js",

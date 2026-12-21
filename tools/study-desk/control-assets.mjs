@@ -11,3 +11,13 @@ export async function controlAssets() {
   const styles = [...new Set([...html.matchAll(/<link[^>]*href="([^"]*assets\/[^" ]+\.css)"/g)].map(m => m[1]))];
   return {root, entry, styles};
 }
+
+// Read the CSS shipped with the same UI entry used by browser fixtures.
+export async function controlStyles(...selectors) {
+  const {root, styles} = await controlAssets();
+  const css = styles.map(file => fs.readFileSync(path.join(root, file), 'utf8')).join('\n');
+  for (const selector of selectors) {
+    if (!css.includes(selector)) throw Error(`内核样式缺少 ${selector}`);
+  }
+  return css;
+}

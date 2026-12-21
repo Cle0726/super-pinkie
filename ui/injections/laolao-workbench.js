@@ -859,13 +859,6 @@
   async function ensureNotebook() {
     if (window.__pinkieNotebook) return window.__pinkieNotebook;
     return notebookReady ||= (async () => {
-      if (!document.getElementById('pk-nb-style')) {
-        const link = document.createElement('link');
-        link.id = 'pk-nb-style';
-        link.rel = 'stylesheet';
-        link.href = BASE + 'laolao-workbench-notebook.css';
-        document.head.append(link);
-      }
       if (!document.getElementById('pk-nb-script')) {
         await new Promise((resolve, reject) => {
           const s = document.createElement('script');

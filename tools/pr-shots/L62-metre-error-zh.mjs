@@ -5,6 +5,7 @@
 // 「gateway timeout」；修复后只显示中文，原文进 console.warn。每处拍 640 × 日 / 夜，共 6 张。
 // shots.jsonl 每行另记 text（界面上实际显示的那句）和 leak（是否还有英文原文 / undefined / [object Object]）。
 // 页面只放原生外壳节点、假网关（只在页面里回）和真的注入文件。不连网关、不碰用户会话。
+import {controlStyles} from '../study-desk/control-assets.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -69,7 +70,7 @@ const SCENES = [
   },
   {
     name: 'L62-allow-card', mode: 'metre', failing: 'exec.approvals.get', raw: 'gateway socket unavailable',
-    css: ['laolao-settings-user.css', 'laolao-metre-allow.css'], js: ['laolao-metre-allow.js'],
+    css: ['laolao-settings-user.css'], js: ['laolao-metre-allow.js'],
     body: `<div id="laolao-user-settings"><div class="pinkie-user-settings__scroll"><footer class="pinkie-user-settings__footer"></footer></div></div>`,
     async act(p) {
       await p.waitForFunction(() => /读不到/.test(document.querySelector('.pk-metre-allow__status')?.textContent || ''), null, {timeout: 5000});
@@ -104,6 +105,7 @@ try {
     try {
       await p.setContent(shell(scene.mode, night, scene.body));
       await p.addScriptTag({content: stubs(scene.failing, scene.raw)});
+      await p.addStyleTag({content: await controlStyles('.pk-metre-allow__item')});
       for (const c of scene.css) await p.addStyleTag({content: read(c)});
       for (const j of scene.js) await p.addScriptTag({content: read(j)});
       const text = String(await scene.act(p));

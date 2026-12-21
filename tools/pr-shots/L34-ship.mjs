@@ -8,6 +8,7 @@
 //   ship-commit   点了「提交…」：确认框（几个文件、哪个分支、写好的提交说明），还没提交
 //   ship-clean    点了「确认提交」以后：结果一行，「提交…」灰着，「开 PR…」能点
 //   ship-pr       点了「开 PR…」：确认框（推哪个分支、不强推、不合并，标题、说明、开成草稿），不点确认
+import {controlStyles} from '../study-desk/control-assets.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -22,7 +23,7 @@ fs.mkdirSync(out, {recursive: true});
 const read = (name) => fs.readFileSync(fileURLToPath(new URL('../../ui/injections/' + name, import.meta.url)), 'utf8');
 const skin = read('laolao-metre-skin.css');
 const engineCss = read('laolao-metre-engine.css');
-const shipCss = read('laolao-metre-ship.css');
+const shipCss = await controlStyles('.pk-ship__head');
 const domWatch = read('laolao-dom-watch.js');
 const engineJs = read('laolao-metre-engine.js');
 const shipJs = read('laolao-metre-ship.js');
