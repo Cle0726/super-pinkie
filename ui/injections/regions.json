@@ -393,7 +393,6 @@
       ],
       "files": [
         "laolao-game-fx.css", "laolao-game-fx.js",
-        "laolao-game-sig.js",
         "laolao-game-form-stage.js",
         "laolao-game-hud.css",
         "laolao-game-lecture.js",

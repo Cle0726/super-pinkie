@@ -8,9 +8,9 @@
     "setIntervalRefs": 9,
     "setIntervals": 40,
     "subtreeObserverCalls": 0,
-    "windowGlobals": 115,
+    "windowGlobals": 114,
     "windowGlobalsIndirect": 1,
-    "windowGlobalsPerFileSum": 119
+    "windowGlobalsPerFileSum": 118
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -674,19 +674,6 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-game-sig.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 785,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-game-stage.css": {
