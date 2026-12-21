@@ -2,11 +2,9 @@
 // 假网关只模拟 pinkie.shell.*，判档和执行由 tests/shell-run.test.mjs 覆盖；这里在真浏览器里跑。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {fileURLToPath} from 'node:url';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
-const inj = (f) => fileURLToPath(new URL('../ui/injections/' + f, import.meta.url));
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
 const KEY = 'agent:project:dashboard:bang0001';
@@ -38,7 +36,6 @@ async function open(browser, {enabled = true, fix = true} = {}) {
   await page.goto('http://pinkie.test/');
   await page.evaluate(FAKE, enabled);
   if (fix) {
-    await page.addStyleTag({path: inj('laolao-composer-bang.css')});
     await bootControlUi(page, () => !!window.Pinkie?.composerBang);
     await page.waitForFunction(() => window.calls.some(c => c.method === 'pinkie.shell.config.get'));
   }
