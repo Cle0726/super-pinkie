@@ -6,18 +6,27 @@ import {
 
 describe('子页面返回与演示工具设置（隔离真实 UI）', () => {
   let installed, server, browser;
+  async function cleanup() {
+    try { await browser?.close(); }
+    finally {
+      try { await server?.close(); }
+      finally { installed?.cleanup(); }
+    }
+    installed = server = browser = null;
+  }
+  after(cleanup);
   before(async () => {
-    installed = installRealControlUi();
-    server = await startRealUiServer({
-      controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir, ports: [0],
-    });
-    browser = await launchRealBrowser();
+    try {
+      installed = installRealControlUi();
+      server = await startRealUiServer({
+        controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir, ports: [0],
+      });
+      browser = await launchRealBrowser();
+    } catch (error) {
+      await cleanup();
+      throw error;
+    }
   }, {timeout: 180000});
-  after(async () => {
-    await browser?.close();
-    await server?.close();
-    installed?.cleanup();
-  });
 
   for (const theme of ['day', 'night']) {
     test(theme + '：设置、用量、作品返回同一会话，SVG 随主题显示', {timeout: 90000}, async t => {
