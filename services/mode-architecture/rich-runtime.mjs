@@ -697,7 +697,7 @@ export function registerRichRuntime(api, options = {}) {
       const token = randomUUID();
       const timer = setTimeout(() => clearSkillSession(token), SKILL_INSTALL_TTL);
       timer.unref?.();
-      skillInstallSessions.set(token, {tempDir, skills, mcp: detected.servers, createdAt: Date.now(), timer});
+      skillInstallSessions.set(token, {tempDir, root, skills, mcp: detected.servers, createdAt: Date.now(), timer});
       return {token, files: scanned.files, skills, mcp: detected.servers, warnings: scanned.warnings, mcpWarnings: detected.warnings};
     } catch (error) {
       try { fs.rmSync(tempDir, {recursive: true, force: true}); } catch {}
@@ -746,7 +746,7 @@ export function registerRichRuntime(api, options = {}) {
       const copies = destinations.map(skill => {
         const target = path.join(skillsRoot, skill.name);
         if (fs.existsSync(target)) throw new Error(`本机已经装有技能「${skill.name}」，没有覆盖。`);
-        const source = skillSubdir(session.tempDir, skill.dir === '.' ? '' : skill.dir);
+        const source = skillSubdir(session.root, skill.dir === '.' ? '' : skill.dir);
         assertNoSymlinks(source);
         return {skill, source, target};
       });
@@ -771,7 +771,7 @@ export function registerRichRuntime(api, options = {}) {
       for (const {skill, source, target} of copies) {
         if (fs.existsSync(target)) throw new Error(`本机已经装有技能「${skill.name}」，没有覆盖。`);
         written.push(target);
-        fs.cpSync(source, target, {recursive: true, dereference: false, filter: entry => !fs.lstatSync(entry).isSymbolicLink()});
+        fs.cpSync(source, target, {recursive: true, dereference: false, filter: entry => path.basename(entry) !== '.git' && !fs.lstatSync(entry).isSymbolicLink()});
         fs.writeFileSync(path.join(target, 'SKILL.md'), skill.text, 'utf8');
         installed.push(skill.name);
       }
