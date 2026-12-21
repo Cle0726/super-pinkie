@@ -1,15 +1,15 @@
 {
   "injectionTotals": {
-    "important": 5007,
+    "important": 5005,
+    "mutationObservers": 26,
+    "setIntervals": 36,
+    "subtreeObserverCalls": 0,
     "importantIndirect": 7,
     "mutationObserverRefs": 19,
-    "mutationObservers": 27,
     "observeUnclear": 3,
     "setIntervalRefs": 9,
-    "setIntervals": 37,
-    "subtreeObserverCalls": 0,
-    "windowGlobals": 110,
     "windowGlobalsIndirect": 1,
+    "windowGlobals": 110,
     "windowGlobalsPerFileSum": 114
   },
   "injections": {
