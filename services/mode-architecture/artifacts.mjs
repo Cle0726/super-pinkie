@@ -12,12 +12,20 @@ import {agentForMode, isTempKey} from './session-temp.mjs';
 // bound project folder or the media output folder, becomes one artifact with
 // a version history. Snapshots live under <plugin state>/artifacts/<id>/<v>.<ext>.
 // Temp sessions are never recorded.
-export const ARTIFACT_EXTS = new Set(['html', 'htm', 'md', 'markdown', 'svg', 'pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'docx', 'pptx', 'xlsx', 'csv', 'mp4']);
+export const ARTIFACT_EXTS = new Set(['html', 'htm', 'md', 'markdown', 'svg', 'pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'docx', 'pptx', 'xlsx', 'csv', 'tsv', 'mp4', 'mov', 'webm', 'm4v', 'mp3', 'm4a', 'wav', 'avif', 'bmp']);
 export const LIMITS = Object.freeze({snapshotBytes: 20 * 1024 * 1024, versions: 50, totalBytes: 2 * 1024 * 1024 * 1024});
-const KIND = {html: 'html', htm: 'html', md: 'doc', markdown: 'doc', pdf: 'doc', docx: 'doc', svg: 'image', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', pptx: 'slides', xlsx: 'sheet', csv: 'sheet', mp4: 'video'};
+const KIND = {html: 'html', htm: 'html', md: 'doc', markdown: 'doc', pdf: 'doc', docx: 'doc', svg: 'image', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', pptx: 'slides', xlsx: 'sheet', csv: 'sheet', tsv: 'sheet',
+  mp4: 'video', mov: 'video', webm: 'video', m4v: 'video', mp3: 'audio', m4a: 'audio', wav: 'audio', avif: 'image', bmp: 'image'};
+// Source files and plain text are works only when explicitly delivered. Never
+// start collecting arbitrary edits to a workspace's code or configuration.
+const DELIVERY_TEXT = new Set('txt json js mjs cjs ts tsx jsx css scss py swift go rs rb c h cpp hpp java kt sql sh bash zsh yaml yml xml'.split(' '));
 export const KINDS = Object.freeze([...new Set(Object.values(KIND))]);
 const BINARY_MIME = {
   pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v', webm: 'video/webm',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', avif: 'image/avif', bmp: 'image/bmp',
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif'};
 const WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'multi_edit', 'create', 'update']);
 const COMMAND = /^(?:exec|exec_command|shell|shell_run|[a-z_]+_exec)$/i;
@@ -25,7 +33,7 @@ const MAKE_TOOLS = /^(?:image_generate|image_gen|generate_image|imagegen|video_g
 const PATH_KEYS = ['path', 'file_path', 'filePath', 'target', 'destination', 'dest', 'outputPath', 'output_path', 'output'];
 
 const extOf = file => path.extname(file).slice(1).toLowerCase();
-export const kindOf = file => KIND[extOf(file)] || '';
+export const kindOf = file => KIND[extOf(file)] || (DELIVERY_TEXT.has(extOf(file)) ? 'doc' : '');
 const inside = (root, target) => Boolean(root) && (target === root || target.startsWith(root.endsWith(path.sep) ? root : root + path.sep));
 export function artifactId(file, platform = process.platform) {
   const normal = path.resolve(file);
@@ -129,7 +137,7 @@ export class ArtifactStore {
 
   recordDelivery({files, sessionKey, runId}) {
     if (!agentOf(sessionKey) || isTempKey(sessionKey)) return;
-    for (const file of files.filter(file => ARTIFACT_EXTS.has(extOf(file))).slice(0, 20)) {
+    for (const file of files.filter(file => ARTIFACT_EXTS.has(extOf(file)) || DELIVERY_TEXT.has(extOf(file))).slice(0, 20)) {
       this.record({file, sessionKey, runId, source:'delivery'});
     }
   }
@@ -137,7 +145,9 @@ export class ArtifactStore {
   // One produced file → maybe one new version. Returns the item, or null when
   // the file is not an artifact. Unchanged content adds no version.
   record({file, sessionKey = '', runId = '', source = 'tool'}) {
-    if (!file || !ARTIFACT_EXTS.has(extOf(file))) return null;
+    if (!file) return null;
+    if (!ARTIFACT_EXTS.has(extOf(file)) &&
+        !(['delivery', 'restore'].includes(source) && DELIVERY_TEXT.has(extOf(file)))) return null;
     let stat;
     try { stat = fs.statSync(file); } catch { return null; }
     if (!stat.isFile()) return null;
@@ -263,7 +273,7 @@ export class ArtifactStore {
     const ext = extOf(item.path);
     if (artifactId(fs.realpathSync(file)) !== artifactId(file)) throw new Error('原文件位置已变化');
     const size = fs.statSync(file).size;
-    const text = ['html', 'htm', 'md', 'markdown', 'csv', 'svg'].includes(ext);
+    const text = DELIVERY_TEXT.has(ext) || ['html', 'htm', 'md', 'markdown', 'csv', 'tsv', 'svg'].includes(ext);
     const limit = text ? 1024 * 1024 : 64 * 1024 * 1024;
     if (size > limit) return {ok: true, tooLarge: true, size, v: version.v};
     if (!text && !BINARY_MIME[ext]) return {ok: true, unsupported: true, size, v: version.v};

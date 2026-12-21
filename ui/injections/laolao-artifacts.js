@@ -44,7 +44,7 @@
     const call = window.pinkieNative;
     return typeof call === 'function' ? call(message, 15_000) : Promise.reject(new Error('这个功能要在碧琪 App 里用'));
   };
-  const openFile = path => native({type: 'openFile', path}).catch(error => toast(error.message || '没能打开'));
+  const openFile = path => !window.Pinkie?.outputPreview?.canOpen?.(path) ? revealFile(path) : native({type: 'openFile', path}).catch(error => toast(error.message || '没能打开'));
   const revealFile = path => native({type: 'revealFile', path}).catch(error => toast(error.message || '没能显示'));
   function size(bytes) {
     const n = Number(bytes) || 0;
@@ -60,14 +60,14 @@
     if (date.getFullYear() === now.getFullYear()) return `${date.getMonth() + 1}月${date.getDate()}日`;
     return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
   }
-  const KIND_LABEL = {all: '全部', html: '网页', image: '图片', doc: '文档', slides: '幻灯片', sheet: '表格', video: '视频'};
+  const KIND_LABEL = {all: '全部', html: '网页', image: '图片', doc: '文档', slides: '幻灯片', sheet: '表格', video: '视频', audio: '音频'};
   const ICON = {
     html: 'M8 9l-4 3 4 3M16 9l4 3-4 3M13.5 6l-3 12',
     image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9.5a1.5 1.5 0 1 0 0-.01',
     doc: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7',
     slides: 'M3 5h18v11H3zM12 16v4M8 20h8',
     sheet: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16',
-    video: 'M4 6h12v12H4zM16 10l5-3v10l-5-3',
+    video: 'M4 6h12v12H4zM16 10l5-3v10l-5-3', audio: 'M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4',
   };
   function icon(kind) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -274,7 +274,7 @@
     const fallback = text => {
       const box = el('div', 'pinkie-art-fallback');
       box.append(icon(item.kind), el('p', '', text));
-      box.append(button('用默认应用打开这个版本', 'pinkie-art-btn', async () => {
+      if (window.Pinkie?.outputPreview?.canOpen?.(item.path)) box.append(button('用默认应用打开这个版本', 'pinkie-art-btn', async () => {
         try { const {path} = await rpcOk('pinkie.artifacts.version', {id: item.id, v}); await openFile(path); }
         catch (error) { toast(error.message); }
       }));
@@ -291,7 +291,7 @@
       host.append(img);
     } else if (item.kind === 'html') {
       host.append(htmlFrame(preview.data, {scripts: true, title: item.title}));
-    } else if (['pdf','docx','md','markdown'].includes(ext) && window.Pinkie?.outputPreview) {
+    } else if (window.Pinkie?.outputPreview && (preview.encoding === 'base64' || ['csv','tsv','markdown','md'].includes(ext))) {
       try { await window.Pinkie.outputPreview.render(host, ext, preview, item.title, signal); }
       catch { if (!signal.aborted) { host.replaceChildren(); fallback('预览没有打开，可以用默认应用查看。'); } }
     } else {
@@ -322,7 +322,7 @@
     const remove = button('从作品库移除', 'pinkie-art-btn pinkie-art-btn--quiet', () => void doRemove());
     const close = button('关闭预览', 'pinkie-art-close', () => finish(), '×');
     const actions = el('div', 'pinkie-art-view__actions');
-    actions.append(open, reveal, remove, close); window.dispatchEvent(new CustomEvent('pinkie:art-viewer', {detail: {item, actions}}));
+    actions.append(...(window.Pinkie?.outputPreview?.canOpen?.(item.path) ? [open] : []), reveal, remove, close); window.dispatchEvent(new CustomEvent('pinkie:art-viewer', {detail: {item, actions}}));
     if (currentViewer !== viewer) return null;
     head.append(name, versions, actions);
     const body = el('div', 'pinkie-art-view__body'), status = el('p', 'pinkie-art-status');
@@ -333,8 +333,8 @@
     if (!startAt) index = item.versions.length - 1;
     const onKey = event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(); }
-      else if (event.key === 'ArrowLeft' && !event.target.closest?.('input,textarea')) step(-1);
-      else if (event.key === 'ArrowRight' && !event.target.closest?.('input,textarea')) step(1);
+      else if (event.key === 'ArrowLeft' && !event.target.closest?.('input,textarea,select,video,audio')) step(-1);
+      else if (event.key === 'ArrowRight' && !event.target.closest?.('input,textarea,select,video,audio')) step(1);
     };
     document.addEventListener('keydown', onKey, true);
     mask.onpointerdown = event => { if (event.target === mask) finish(); };
@@ -431,7 +431,7 @@
     const meta = el('span', 'pinkie-file-card__meta', size(version.size) + (item.total > 1 ? ` · 版本 ${item.versions.findIndex(entry => entry.v === version.v) + 1}` : ''));
     info.append(name, meta);
     const actions = el('span', 'pinkie-file-card__actions');
-    const preview = item.kind === 'image' || window.Pinkie?.outputPreview?.isDocument(item.path);
+    const preview = item.kind === 'html' || item.kind === 'image' || window.Pinkie?.outputPreview?.isDocument(item.path);
     const open = button((preview ? '预览 ' : '打开 ') + item.title, 'pinkie-file-card__btn', preview ? name.onclick : () => openFile(item.path), preview ? '预览' : '打开');
     const reveal = button(revealLabel() + ' ' + item.title, 'pinkie-file-card__btn', () => revealFile(item.path), revealLabel());
     if (!item.exists) { open.disabled = !preview || !version.snapshot; reveal.disabled = true; meta.textContent += ' · 原文件已不在'; }
