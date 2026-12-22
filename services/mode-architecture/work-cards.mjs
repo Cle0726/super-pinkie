@@ -24,6 +24,15 @@ export function codeSituation(prompt = '') {
 }
 
 const CARDS = Object.freeze({
+  video_motion: {
+    title: '代码视频与剪辑', book:'motion-and-video.md',
+    steps: [
+      '先定画幅、平台、时长、目标观众和唯一记忆点。运行同目录 video-studio.mjs check，只选能跑通的小样路线。剪现有素材用 FFmpeg，不为裁切或转码重做整片。',
+      '原创先写三栏分镜（画面/声音/帧）。有旁白先量真实录音长度。用 node video-studio.mjs init 新目录，改 shots.json，再用同一工具 plan 新目录/shots.json；按 timeline.json 的起帧、帧数、节拍统一各层。',
+      '做两种有实质差异的短样：换构图、镜头运动、叙事节奏，不只换色。同一时间点并排看；3D 另看正面、侧面、俯角和材质高光。选更清楚的方向，先修最差一镜再渲全片。',
+      '样片、母带各运行 node video-studio.mjs qc 成片.mp4 [对比版.mp4] [timeline.json]。read 打开每张总览图，查开头两秒、切点前后、尾帧；缩小看字幕遮挡，静音看叙事，单听人声和节拍。报告不是看过：按时间点修复再复测。',
+    ],
+  },
   'code.change': {
     title: '在已有项目里改代码',
     book: 'coding.md',
@@ -165,6 +174,7 @@ const CODE_ADJACENT = new Set(['code', 'debugging', 'automation', 'web_ui', 'app
 // 这条消息该给哪张卡。只管和写代码最近的几种活；别的种类返回空，行为不变。
 export function pickCard(kinds = [], prompt = '', {mode = ''} = {}) {
   const text = String(prompt || '');
+  if (kinds[0] === 'video_motion' && !/(视频播放器|视频编辑器|视频下载器|播放组件|上传视频功能)/.test(text)) return 'video_motion';
   if (mode === 'project' && text.trim().length >= 4) {
     const unsure = !kinds.length || kinds.every(kind => kind === 'simple' || kind === 'pending');
     // 没认出种类：说法像在要改代码的，按写代码给卡。
@@ -174,7 +184,7 @@ export function pickCard(kinds = [], prompt = '', {mode = ''} = {}) {
   }
   for (const kind of kinds) {
     if (kind === 'code') return `code.${codeSituation(text)}`;
-    if (CARDS[kind]) return kind;
+    if (kind !== 'video_motion' && CARDS[kind]) return kind;
   }
   return '';
 }
@@ -191,6 +201,8 @@ export function forgetCards(sessionKey = '') {
 export function workCardBlock(kinds = [], prompt = '', {mode = '', sessionKey = '', playbookRoot = ''} = {}) {
   if (mode === 'none') return '';
   const id = pickCard(kinds, prompt, {mode});
+  if (id === 'video_motion' && !/动画|视频|成片|短片|片头|片尾|转场|分镜|宣传片|转台|渲染|manim|remotion|blender|mp4|video/i.test(prompt)
+      && /只做|音频|配乐|配音|旁白|字幕|声音|音乐|音效|bgm/i.test(prompt)) return '';
   const card = CARDS[id];
   if (!card) return '';
   const book = playbookRoot ? path.join(playbookRoot, 'playbooks', card.book) : `playbooks/${card.book}`;
@@ -203,10 +215,21 @@ export function workCardBlock(kinds = [], prompt = '', {mode = '', sessionKey = 
     }
   }
   // 同一个会话里同一张卡只给一次完整版，之后只提一行，省下每轮重复的字数。
-  if (seen?.has(id)) return `【这件活：${card.title}】照这个会话前面给过的那张要点卡做（先看现场、小步改、改完真的跑过再说完成）。完整做法：${book}`;
+  if (seen?.has(id) && id !== 'video_motion') return `【这件活：${card.title}】照这个会话前面给过的那张要点卡做（先看现场、小步改、改完真的跑过再说完成）。完整做法：${book}`;
   seen?.add(id);
   const lines = [`【这件活：${card.title}】系统按这条消息认出的种类给的要点，照着做；这是做法，不用念给用户听。`];
-  card.steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
+  const trim = id === 'video_motion' && /剪掉|截取|去静音|裁切|压缩|转码|转格式|去水印|提取音轨/.test(prompt);
+  const steps = trim ? [card.steps[0],card.steps.at(-1)] : card.steps;
+  steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
+  if (id === 'video_motion' && !trim) {
+    const routes = ['代码合成首选已有 Remotion/React 时间线；已有 HTML 工程可沿用 HyperFrames，别两套都装。'];
+    if (/3d|三维|建模|产品|实拍|渲染|blender/i.test(prompt)) routes.push('写实主镜：Blender 参数建模、倒角与三点光，重复物用几何节点；试单帧再定 GPU/CPU。');
+    if (/粒子|科幻|风格化|光效|星空|转场|3d|三维|three/i.test(prompt)) routes.push('轻量 3D 用 Three.js；GLSL 做背景，时间只取 frame/fps。');
+    if (/公式|原理|科普|数学|manim/i.test(prompt)) routes.push('原理用 Manim 分段出图，核对符号。');
+    if (/数据|统计|曲线|图表|d3/i.test(prompt)) routes.push('D3 映射真实数据、标单位来源。');
+    if (/配音|字幕|旁白|配乐|节奏|卡点|音效|口播/i.test(prompt)) routes.push('TTS 实测时长，faster-whisper 校字幕；MIDI、音效按节拍表，混音压低伴奏。');
+    lines.push(routes.join(''));
+  }
   lines.push(`要做深、或者碰到上面没写的情况，读完整做法：${book}`);
   return lines.join('\n');
 }

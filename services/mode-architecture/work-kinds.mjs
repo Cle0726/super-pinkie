@@ -99,6 +99,7 @@ const PATTERNS = {
     p(/\b(?:cron|scheduled?|every (?:day|morning|night|hour|week)|automate|automatically|batch[- ]rename|watch (?:the|a|my) folder|scrape|scraping|scraper)\b/i, 3),
   ],
   video_motion: [
+    p(/(?:用|做|制作|渲染|生成).{0,22}(?:3d|三维|二维|科普|讲解|代码|remotion|manim).{0,15}(?:动画|短片|转台|旋转展示|分镜)|(?:用|拿)\s*(?:remotion|manim)\s*(?:画|做|演示|讲|解释)|(?:用|拿)\s*blender.{0,25}(?:运镜|旋转展示|动画|转台)/i, 6),
     p(/(?:视频|视屏|短片|片头|片尾|宣传片|vlog|剪辑|剪个|剪一下|剪成|剪掉|配音|配乐|字幕|动画片|mg动画|转场|短视频|抖音视频|渲染成|录屏|旁白|口播|卡点|混剪)/i, 4),
     // 「剪一个 30 秒的抖音广告」「配个 bgm」（11-04 技能路由实测被判成闲聊）
     p(/(?:剪(?:一)?(?:个|段|条|支|部)|(?:抖音|快手|视频号|b站|tiktok|reels?)(?:广告|短片|宣传|带货)|广告片|带货视频|bgm|背景音乐|配(?:个|段|首)(?:音乐|歌))/i, 4),
@@ -290,6 +291,13 @@ export function classifyWorkKind(prompt = '', {mode = ''} = {}) {
   const made = done ? '' : MAKE_PRODUCT.exec(text)?.[1]?.toLowerCase();
   const madeKind = made ? PRODUCT_NOUN.find(([re]) => re.test(made))?.[1] : '';
   if (madeKind) scores[madeKind] = (scores[madeKind] || 0) + 2;
+  if (/(?:写|做|开发|实现|加).{0,10}视频(?:播放器|编辑器|下载器|上传组件)/.test(text)) {
+    delete scores.video_motion;
+    scores.code = Math.max(5,scores.code || 0);
+  } else if (/(?:网页|网站|按钮|菜单|页面).{0,10}动画/.test(text) && !/导出|成片|视频|mp4/i.test(text)) {
+    delete scores.video_motion;
+    scores.web_ui = Math.max(5,scores.web_ui || 0);
+  }
   if (LEARN_ADVICE.test(text) && !made) for (const id of Object.keys(scores)) if (isHandsOnKind(id)) delete scores[id];
   // 学习模式：讲题优先；只有明确要做东西（文件、网页、视频……）才按那种活。
   if (mode === 'learning') {
@@ -335,6 +343,9 @@ export function classifyWorkKind(prompt = '', {mode = ''} = {}) {
   if (primary === 'code') for (const id of ['automation', 'data_charts']) if ((scores[id] || 0) >= 4) { primary = id; break; }
   // 「把 app.js 里的按钮颜色改成蓝色」：改的是看得见的界面，主活按网页要截图；写代码留作第二种。
   if (primary === 'code' && (scores.web_ui || 0) >= 3 && UI_LOOK.test(text)) primary = 'web_ui';
+  // The code is the means, not the deliverable. Keep player and editor engineering separate.
+  if (primary === 'code' && present.has('video_motion') && /(?:用|写|通过)(?:程序|代码|脚本|remotion|blender|manim).{0,12}(?:做|渲染|制作|生成).{0,14}(?:视频|动画|短片)/i.test(text)
+      && !/(?:播放器|编辑器|下载器|接口|组件|功能)/.test(text)) primary = 'video_motion';
   const kinds = [primary];
   for (const [id, score] of ranked) {
     if (id === primary || kinds.length >= 3) continue;
@@ -563,6 +574,12 @@ export function evidenceSignals(entry = {}) {
       signals.add('screenshot');
       if (MOBILE_MARK.test(command) || /手机尺寸|[-_.]mobile[\w.-]*\.(?:png|jpe?g|webp)\b/i.test(output)) signals.add('mobile_screenshot');
     }
+    // A successful studio QC emits a manifest, not proof the agent looked at it.
+    if (studioSheets(n).length) {
+      signals.add('studio_qc');
+      signals.add('frames_extracted');
+      signals.add('render_probe');
+    }
     if (FRAME_COMMAND.test(command)) signals.add('frames_extracted');
     if (PROBE_COMMAND.test(command) && /\d/.test(output)) signals.add('render_probe');
     if (DOC_OPEN_COMMAND.test(command)) {
@@ -786,6 +803,25 @@ function viewedAfter(rows, seq, shotPredicate) {
   return false;
 }
 
+// Read the short manifest before clipToolOutput truncates long FFmpeg diagnostics.
+function studioSheets({command,output}) {
+  if (!/\bvideo-studio\.mjs["']?\s+qc\s/i.test(command) || !/"tool":\s*"pinkie-video-qc"/.test(output)
+      || !/"seconds":\s*\d/.test(output)) return [];
+  try {
+    const sheets = JSON.parse(/"sheets":\s*(\[[\s\S]{1,1100}?\])\s*,\s*"seconds"/.exec(output)?.[1]);
+    if (sheets.length <= 2 && sheets.every(s=>typeof s==='string' && /[\\/]review-[\w-]+[\\/][AB]\.png$/i.test(s))) return sheets;
+  } catch {}
+  return [];
+}
+
+function videoViewed(rows, made) {
+  const last = rows.findLast(r=>r.seq > made && r.signals.has('frames_extracted'));
+  if (!last?.signals.has('studio_qc')) return viewedAfter(rows, made, s=>s.has('frames_extracted'));
+  const paths = rows.filter(r=>r.seq>last.seq && r.signals.has('image_viewed'))
+    .flatMap(r=>paramPaths(normalizeEntry(r.entry))).map(s=>s.replaceAll('\\','/'));
+  return studioSheets(normalizeEntry(last.entry)).every(s=>paths.includes(s.replaceAll('\\','/')));
+}
+
 const YEARLIKE = /^(?:19|20)\d{2}$/;
 function keyNumbers(text = '', exclude = '') {
   const skip = new Set((String(exclude || '').match(/\d+(?:\.\d+)?/g) || []).map(value => value.replace(/\.0+$/, '')));
@@ -857,7 +893,7 @@ export function evidenceGaps(kinds = [], tier = 'boost', entries = [], {prompt =
     } else if (id === 'video_motion') {
       const made = changeSeq('video');
       if (!after(rows, made, s => s.has('render_probe'))) add('video_probe');
-      if (!viewedAfter(rows, made, s => s.has('frames_extracted'))) add('video_frames');
+      if (!videoViewed(rows, made)) add('video_frames');
     } else if (id === 'document') {
       const made = changeSeq('doc');
       // 做的是幻灯片（.pptx / .key）时，只认看的是它本身：把它转成图片，或把它转出的 PDF 再转图。
@@ -936,7 +972,7 @@ export function workStages(kinds = [], entries = [], {replied = false} = {}) {
     pageViewed: viewedAfter(rows, -Infinity, s => s.has('screenshot')),
     mobileViewed: viewedAfter(rows, -Infinity, s => s.has('mobile_screenshot')),
     scheduled: all.has('schedule_registered'),
-    framesViewed: viewedAfter(rows, -Infinity, s => s.has('frames_extracted')),
+    framesViewed: videoViewed(rows, lastSeq(rows, s => s.has('produced:video'))),
     docOpened: [...all].some(sig => sig.startsWith('opened_deliverable:')),
     docRendered: viewedAfter(rows, -Infinity, s => s.has('doc_render')),
     reproduced: rows.some(row => row.seq < firstMutation && anySignal(row.signals, 'failed_run', 'failed_test')),

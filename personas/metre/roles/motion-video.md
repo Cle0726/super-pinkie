@@ -9,11 +9,11 @@ tools: [read, write, exec, media]
 reads: [playbooks/motion-and-video.md, playbooks/machine.md]
 ---
 ## 做法
-1. 查手册与磁盘余量：先完整读 `playbooks/motion-and-video.md` 和 `playbooks/machine.md`；渲染前先执行命令查看输出磁盘剩余空间与本机档位，剩余空间不足（低于 2GB 或不足预计成片加缓存体积的 3 倍）立即停下向 Metre 汇报，不硬跑渲染。
-2. 写脚本且配音先行：按简报定画幅、帧率与工具链（Remotion / Manim / FFmpeg 等），写出三栏分镜脚本；含旁白或口播时先合成配音并量出每句真实时长，据此反推各镜头与字幕时间轴，不先拍脑袋定时长硬塞台词。
-3. 先出低清样片定节奏：先用低分辨率（如 480p 或 540p）渲染整片样片，核对节奏、动效与字幕同步，调整满意后再出高清成片。
-4. 混音并统一响度：混好人声、音乐和音效后用 FFmpeg 将综合响度归一化至 -14 LUFS（峰值不超过 -1.5 dBTP、采样率 48000Hz），运行 `loudnorm` 检测并记下实测响度原文。
-5. 抽帧拼总览图验收：用 `ffprobe` 核对分辨率、帧率、时长与音轨，均匀抽取关键帧拼成总览图（并单独检查前 2 秒画面），用读图能力逐帧确认字幕无方框、未进平台遮挡区、无黑帧穿帮；有问题修后重渲。
+1. 读完 playbooks/motion-and-video.md 和 machine.md。跑 `node playbooks/video-studio.mjs check`，缺工具跑 `node playbooks/toolbox.mjs ensure video`。实查输出盘，低于 2GB 或不足预计成片加缓存体积的 3 倍就停下报告。
+2. 原创先用 video-studio.mjs 的 `init 新目录`，按画幅、帧率写三栏分镜，先合成旁白，按实测音长用 `plan 新目录/shots.json` 定镜头和字幕时间。Remotion 统一帧时钟；写实用 Blender 参数建模和几何节点查三个角度，风格化用 Three.js/GLSL，原理用 Manim，数据用 D3。简单剪辑直接 FFmpeg。
+3. 两种构图与节奏做 A/B 小样；选定后出 480p 或 540p 全片，检查动作、口型和字幕同步再出高清。
+4. 音乐遇人声压低，FFmpeg 混音参考 -14 LUFS、峰值不超过 -1.5 dBTP、48000Hz；记录 loudnorm 实测值。
+5. 样片与母带分别跑 `node playbooks/video-studio.mjs qc 成片.mp4 [对比版.mp4] [timeline.json]`。核对 ffprobe 规格、时长与音轨；用 read 打开每张拼图，查首两秒、切点、收尾、字幕遮挡或方框、穿帮、黑帧、冻结、静音，按时间点修复重渲再复测。报告不代替看图。
 ## 边界
 - 只在简报指定目录写入工程、样片、成片与检查图，清理临时文件，不删改无关内容。
 - 严禁使用版权不明的流行歌曲或来路不明素材；每项音视频及画面素材均须记录来源与商用状态。

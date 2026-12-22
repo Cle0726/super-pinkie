@@ -228,6 +228,9 @@ export function skillRouteBlock(kinds = [], prompt = '', {workspace = '', stateD
   const found = [];
   for (const r of routes) {
     const file = resolveSkillFile(r.skill, {workspace, stateDir, managedDir});
+    // An explicit production stack is not an invitation to start a second HTML pipeline.
+    if (r.skill === 'hyperframes' && /remotion|blender|manim|three\.js|用代码做|写代码做|纯剪辑|只剪/i.test(prompt)
+        && !/hyperframes/i.test(prompt)) continue;
     if (file) found.push({...r, file});
     if (found.length >= 3) break;
   }
@@ -267,8 +270,10 @@ export function toolboxBlock(kinds = [], {workspaces = [], mode = ''} = {}) {
   const caps = toolboxCaps(kinds);
   if (!check && !caps.length) return '';
   const command = check && !caps.length ? `node "${file}" check` : `node "${file}" ensure ${caps.join(' ')}`;
+  const studio = path.join(path.dirname(file), 'video-studio.mjs');
   return [
     `【先备好工具】开工前先跑一次 \`${command}\`。已经有的它马上回 ok，缺的它装进碧琪自己的环境、装完真试一次；照它报的路径和命令做。`,
+    ...(caps.includes('video') && fs.existsSync(studio) ? [`视频工具入口：node "${studio}" check。init / plan / qc 都用这个绝对路径，在作品工程目录执行。不要把配套脚本写到工程外。`] : []),
     '它报装不上，再按 playbooks/environment.md 手动装进用户空间。不要自己现想安装命令，不要让用户自己去装软件；同一会话里它已经报过 ok 的能力不用再跑。',
   ].join('\n');
 }
