@@ -21,7 +21,13 @@ REQUIRED_JOBS = frozenset({
     "ui-parity", "windows-data-migration", "macos-data-migration",
     "windows-onefile-migration", "candidate-evidence",
 })
+MACOS_OPTIONAL_JOBS = frozenset({
+    "macos-release-package", "macos-data-migration", "ui-parity",
+})
+WINDOWS_REQUIRED_JOBS = REQUIRED_JOBS - MACOS_OPTIONAL_JOBS
 REQUIRED_ARTIFACTS = frozenset({"windows-release", "macos-release", "release-acceptance"})
+WINDOWS_REQUIRED_ARTIFACTS = frozenset({"windows-release", "release-acceptance"})
+PLATFORMS = frozenset({"all", "windows"})
 
 
 def parse_tag_annotation(object_type, text):
@@ -36,7 +42,23 @@ def parse_tag_annotation(object_type, text):
     return int(match.group(1))
 
 
-def validate_metadata(run, jobs, artifacts, *, repository, commit, run_id):
+def parse_tag_platforms(object_type, text):
+    if object_type != "tag":
+        raise ValueError("Release requires an annotated tag naming one exact candidate run")
+    lines = [line for line in text.splitlines() if line.strip().lower().startswith("candidate-platforms:")]
+    if not lines:
+        return "all"
+    if len(lines) != 1:
+        raise ValueError("Tag must contain at most one Candidate-Platforms line")
+    match = re.fullmatch(r"Candidate-Platforms: (all|windows)", lines[0])
+    if not match:
+        raise ValueError("Invalid Candidate-Platforms value")
+    return match.group(1)
+
+
+def validate_metadata(run, jobs, artifacts, *, repository, commit, run_id, platforms="all"):
+    if platforms not in PLATFORMS:
+        raise ValueError("Invalid candidate platforms")
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         raise ValueError("Invalid repository")
     if not re.fullmatch(r"[0-9a-f]{40}", commit) or type(run_id) is not int or run_id < 1:
@@ -61,16 +83,29 @@ def validate_metadata(run, jobs, artifacts, *, repository, commit, run_id):
         raise ValueError("Missing candidate jobs")
     if jobs.get("total_count") != len(jobs["jobs"]):
         raise ValueError("Incomplete candidate jobs response")
-    for name in REQUIRED_JOBS:
-        matches = [job for job in jobs["jobs"] if job.get("name") == name]
-        if len(matches) != 1 or matches[0].get("status") != "completed" or matches[0].get("conclusion") != "success":
-            raise ValueError(f"Required candidate job did not uniquely pass: {name}")
+    if platforms == "all":
+        for name in REQUIRED_JOBS:
+            matches = [job for job in jobs["jobs"] if job.get("name") == name]
+            if len(matches) != 1 or matches[0].get("status") != "completed" or matches[0].get("conclusion") != "success":
+                raise ValueError(f"Required candidate job did not uniquely pass: {name}")
+    else:
+        for name in WINDOWS_REQUIRED_JOBS:
+            matches = [job for job in jobs["jobs"] if job.get("name") == name]
+            if len(matches) != 1 or matches[0].get("status") != "completed" or matches[0].get("conclusion") != "success":
+                raise ValueError(f"Required candidate job did not uniquely pass: {name}")
+        for name in MACOS_OPTIONAL_JOBS:
+            matches = [job for job in jobs["jobs"] if job.get("name") == name]
+            if any(job.get("status") != "completed" or job.get("conclusion") != "skipped" for job in matches):
+                raise ValueError(f"Skipped Mac job has unexpected status in windows-only run: {name}")
     if not isinstance(artifacts, dict) or not isinstance(artifacts.get("artifacts"), list):
         raise ValueError("Missing candidate artifacts")
     if artifacts.get("total_count") != len(artifacts["artifacts"]):
         raise ValueError("Incomplete candidate artifacts response")
+    if platforms == "windows" and any(a.get("name") == "macos-release" for a in artifacts["artifacts"]):
+        raise ValueError("Windows-only candidate must not contain macos-release artifact")
     selected = {}
-    for name in REQUIRED_ARTIFACTS:
+    required_artifacts = REQUIRED_ARTIFACTS if platforms == "all" else WINDOWS_REQUIRED_ARTIFACTS
+    for name in required_artifacts:
         matches = [artifact for artifact in artifacts["artifacts"] if artifact.get("name") == name]
         if len(matches) != 1:
             raise ValueError(f"Required artifact is missing or ambiguous: {name}")
@@ -88,7 +123,7 @@ def validate_metadata(run, jobs, artifacts, *, repository, commit, run_id):
         selected[name] = {"id": artifact["id"], "digest": digest}
     if len({item["id"] for item in selected.values()}) != len(selected):
         raise ValueError("Candidate artifact identifiers must be distinct")
-    return {"run_id": run_id, "commit": commit, "repository": repository, "artifacts": selected}
+    return {"run_id": run_id, "commit": commit, "repository": repository, "platforms": platforms, "artifacts": selected}
 
 
 def extract_verified_artifact(archive, expected_digest, destination, expected_files):
@@ -152,11 +187,14 @@ def main():
         result = extract_verified_artifact(args.archive, args.digest, args.destination, args.file)
         print(f"Verified and extracted {len(result)} expected artifact files")
         return
-    run_id = parse_tag_annotation(args.tag_type, args.tag_message.read_text(encoding="utf-8"))
+    tag_text = args.tag_message.read_text(encoding="utf-8")
+    run_id = parse_tag_annotation(args.tag_type, tag_text)
+    platforms = parse_tag_platforms(args.tag_type, tag_text)
     def read(path):
         return json.loads(path.read_text(encoding="utf-8"))
     selected = validate_metadata(read(args.run), read(args.jobs), read(args.artifacts),
-                                 repository=args.repository, commit=args.commit, run_id=run_id)
+                                 repository=args.repository, commit=args.commit, run_id=run_id,
+                                 platforms=platforms)
     args.out.write_text(json.dumps(selected, indent=2) + "\n", encoding="utf-8")
     print(f"Selected verified candidate run {run_id} for {args.commit}")
 

@@ -18,7 +18,8 @@ verify_remote_tag
 
 work="$(mktemp -d "$RUNNER_TEMP/pinkie-release-stage.XXXXXX")"
 validator=tools/release/release_assets.py
-python3 "$validator" plan "$tag" "$GITHUB_SHA" dist mirror/latest.json > "$work/plan.json"
+platforms="${RELEASE_PLATFORMS:-all}"
+python3 "$validator" plan "$tag" "$GITHUB_SHA" dist mirror/latest.json --platforms "$platforms" > "$work/plan.json"
 gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases \
   --limit 100 --json tagName > "$work/published.json"
 python3 "$validator" not-older "$tag" "$work/published.json"

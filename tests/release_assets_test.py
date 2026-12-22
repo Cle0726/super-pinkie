@@ -64,6 +64,17 @@ class ReleaseAssetsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "already public"):
             require_not_older(self.tag, [{"tagName": "v2.5.100"}])
 
+    def test_windows_only_plan_requires_exact_six_assets_without_mac_zip(self):
+        (self.dist / self.mac).unlink()
+        manifest = json.loads(self.latest.read_text(encoding="utf-8"))
+        manifest["assets"].pop(self.mac)
+        self.latest.write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "exact expected packages"):
+            local_assets(self.tag, self.commit, self.dist, self.latest, platforms="all")
+        plan = local_assets(self.tag, self.commit, self.dist, self.latest, platforms="windows")
+        self.assertEqual(len(plan), 6)
+        self.assertNotIn(self.mac, plan)
+
 
 if __name__ == "__main__":
     unittest.main()

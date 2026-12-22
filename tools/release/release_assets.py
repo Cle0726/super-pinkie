@@ -12,7 +12,9 @@ def version_tuple(tag):
     return tuple(map(int, match.groups())) if match else None
 
 
-def local_assets(tag, commit, dist, latest):
+def local_assets(tag, commit, dist, latest, platforms="all"):
+    if platforms not in ("all", "windows"):
+        raise ValueError("expected platforms to be all or windows")
     version = tag.removeprefix("v")
     if version_tuple(tag) is None:
         raise ValueError("expected an exact vMAJOR.MINOR.PATCH release tag")
@@ -23,13 +25,13 @@ def local_assets(tag, commit, dist, latest):
         raise ValueError("signed index is not for this version and commit")
     packages = (
         f"super-pinkie-full-{version}.zip",
-        f"super-pinkie-macos-{version}.zip",
+        *([] if platforms == "windows" else [f"super-pinkie-macos-{version}.zip"]),
         f"super-pinkie-windows-{version}.exe",
         f"super-pinkie-windows-{version}-portable.zip",
     )
     records = manifest.get("assets")
     if not isinstance(records, dict) or set(records) != set(packages):
-        raise ValueError("signed index must list source, Mac, Windows exe and Windows portable packages")
+        raise ValueError("signed index must list exact expected packages for target platforms")
 
     upload = {}
 
@@ -88,8 +90,13 @@ def main(command, *args):
         return json.loads(Path(path).read_text(encoding="utf-8"))
 
     if command == "plan":
-        tag, commit, dist, latest = args
-        print(json.dumps(local_assets(tag, commit, Path(dist), Path(latest))))
+        platforms = "all"
+        rest = list(args)
+        if len(rest) == 6 and rest[4] == "--platforms":
+            platforms = rest[5]
+            rest = rest[:4]
+        tag, commit, dist, latest = rest
+        print(json.dumps(local_assets(tag, commit, Path(dist), Path(latest), platforms=platforms)))
     elif command == "verify-upload":
         tag, plan, remote = args
         verify_uploaded(tag, read(plan), read(remote))

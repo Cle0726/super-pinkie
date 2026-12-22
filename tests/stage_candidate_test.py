@@ -195,6 +195,60 @@ class StageCandidateTests(unittest.TestCase):
                 fetch_json=lambda repo, ep: responses[ep],
             )
 
+    def test_windows_only_stage_promotes_both_windows_packages_and_parses_tag_platforms(self):
+        tag_sha = "d" * 40
+        responses = {
+            "git/ref/tags/v2.5.55": {"ref": "refs/tags/v2.5.55", "object": {"type": "tag", "sha": tag_sha}},
+            f"git/tags/{tag_sha}": {
+                "tag": "v2.5.55",
+                "object": {"type": "commit", "sha": self.commit},
+                "message": "Release v2.5.55\n\nCandidate-Run: 12345\nCandidate-Platforms: windows\n",
+            },
+        }
+        self.assertEqual(
+            stage.resolve_annotated_tag_info(self.repository, "v2.5.55", self.commit, fetch_json=lambda r, ep: responses[ep]),
+            (12345, "windows"),
+        )
+        win_jobs = {"jobs": [
+            {"name": name, "status": "completed",
+             "conclusion": "skipped" if name in gate.MACOS_OPTIONAL_JOBS else "success"}
+            for name in sorted(gate.REQUIRED_JOBS)
+        ]}
+        win_jobs["total_count"] = len(win_jobs["jobs"])
+        win_paths = {k: self.paths[k] for k in ("windows_portable", "windows_onefile")}
+        win_reports = {k: self.receipt["reports"][k] for k in ("windows_portable", "windows_onefile", "windows_startup")}
+        win_receipt = evidence.assemble_receipt(
+            paths=win_paths, reports=win_reports, run_id=self.run_id, commit=self.commit,
+            version="2.5.55", previous_commit=self.old, previous_version="2.5.54", platforms="windows",
+        )
+        win_acc_zip = self.root / "win-acceptance.zip"
+        with ZipFile(win_acc_zip, "w") as out:
+            out.writestr("release-acceptance.json", json.dumps(win_receipt))
+        with win_acc_zip.open("rb") as stream:
+            win_acc_digest = "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+        self.archives[4] = win_acc_zip
+        win_artifacts = {"artifacts": [
+            next(a for a in self.artifacts["artifacts"] if a["name"] == "windows-release"),
+            {
+                "id": 4, "name": "release-acceptance", "size_in_bytes": win_acc_zip.stat().st_size,
+                "expired": False, "digest": win_acc_digest,
+                "workflow_run": {"id": self.run_id, "head_sha": self.commit, "head_branch": "main",
+                                 "repository_id": 999, "head_repository_id": 999},
+            },
+        ]}
+        win_artifacts["total_count"] = len(win_artifacts["artifacts"])
+        result = stage.prepare_stage(
+            run=self.run, jobs=win_jobs, artifacts=win_artifacts, repository=self.repository,
+            commit=self.commit, run_id=self.run_id, version="2.5.55", work=self.root / "work-win",
+            fetch_archive=lambda artifact_id, target: shutil.copyfile(self.archives[artifact_id], target),
+            resolve_previous=lambda version: self.old if version == "2.5.54" else "",
+            platforms="windows",
+        )
+        self.assertEqual(result["platforms"], "windows")
+        staged = Path(result["stage"])
+        self.assertEqual({p.name for p in staged.iterdir()},
+                         {win_paths[k].name for k in win_paths} | {"release-acceptance.json"})
+
 
 if __name__ == "__main__":
     unittest.main()
