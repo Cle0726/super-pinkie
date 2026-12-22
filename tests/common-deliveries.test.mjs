@@ -163,3 +163,53 @@ test('聊天缩略图：只读首张和首表、换版本、原生卡片复用�
   await page.locator('.pinkie-doc-slide details h2').getByText('指定位置').waitFor();
   assert.deepEqual(errors,[]);
 });
+
+test('原生卡片复用：新版本为空、超限、损坏或还在读取时，不得残留旧封面或旧打开按钮', async t=>{
+  const browser=await playwright()[process.env.PINKIE_IMAGE_UI_ENGINE || 'webkit'].launch({headless:true});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:480,height:720}});
+  page.setDefaultTimeout(4000);
+  await page.context().setOffline(true);
+  const errors=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.setContent('<div class="laolao-delivery-card" data-laolao-material-path="D:/报告.xlsx"><span class="laolao-delivery-card__meta"></span><button>打开文件</button></div>');
+  await page.addScriptTag({path:'ui/injections/laolao-output-preview.js'});
+  await page.evaluate(data=>{
+    const item={id:'file',title:'报告.xlsx',path:'D:/报告.xlsx'};
+    window.reads=[];
+    window.opened=[];
+    window.mount=(v,size)=>{
+      const entries=new Map([[item.id,{item,version:{v,size}}]]);
+      window.Pinkie.outputPreview.mountExisting(document.body,entries,(_id,opt)=>window.opened.push(opt.v),
+        async(_id,v,signal)=>{
+          window.reads.push(v);
+          if(v===4) await new Promise(resolve=>{window.finishOld=resolve;window.oldSignal=signal;});
+          return {v,encoding:'base64',data:v===6?'YmFk':data};
+        });
+    };
+  },xlsx.toString('base64'));
+  const mount=(v,size=xlsx.length)=>page.evaluate(([v,size])=>window.mount(v,size),[v,size]);
+  const cover=page.getByRole('button',{name:'预览文件：报告.xlsx'});
+  const meta=page.locator('.laolao-delivery-card__meta');
+  await mount(1);
+  await cover.getByText('门店').waitFor();
+  await mount(2,0);
+  assert.equal(await cover.count(),0);
+  assert.equal(await meta.innerText(),'');
+  await mount(3);
+  await cover.getByText('门店').waitFor();
+  await mount(4);
+  await page.waitForFunction(()=>window.finishOld!==undefined);
+  await mount(5,20*1024*1024+1);
+  assert.equal(await page.evaluate(()=>window.oldSignal.aborted),true);
+  await page.evaluate(()=>window.finishOld());
+  assert.equal(await cover.count(),0);
+  await mount(6);
+  await page.waitForFunction(()=>window.reads.includes(6));
+  await cover.waitFor({state:'detached'});
+  await page.getByRole('button',{name:'打开文件'}).waitFor();
+  await mount(7);
+  await cover.getByText('门店').click();
+  assert.deepEqual(await page.evaluate(()=>[window.reads,window.opened]),[[1,3,4,6,7],[7]]);
+  assert.deepEqual(errors,[]);
+});
