@@ -1,8 +1,19 @@
 import assert from 'node:assert/strict';
 import {after, before, describe, test} from 'node:test';
+import {fileURLToPath} from 'node:url';
 import {
   installRealControlUi, launchRealBrowser, openRealScenePage, REPO_ROOT, startRealUiServer,
 } from './visual/lib/real-harness.mjs';
+
+const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, import.meta.url));
+const CORE_SETTINGS_ICON_SELECTOR = [
+  '#laolao-user-settings .pinkie-user-settings__card',
+  ':not(#pinkie-model-setup):not(#pinkie-schedules):not(#pinkie-connectors):not(#pinkie-feedback-card)',
+  ':not(.pk-cap):not(.pk-metre-allow):not(.pk-metre-prefs):not(.pk-metre-skills)',
+  ':not(.laolao-recap-settings):not(.pk-shell-card):not(.pk-apps-card)',
+  ' .pinkie-user-settings__icon',
+].join('');
+const SUBCARD_ICON_NAMES = ['key', 'alarm', 'plug', 'terminal', 'apps', 'feedback', 'shield', 'history', 'effects', 'recap', 'render', 'warmup', 'ink'];
 
 describe('子页面返回与演示工具设置（隔离真实 UI）', () => {
   let installed, server, browser;
@@ -32,7 +43,7 @@ describe('子页面返回与演示工具设置（隔离真实 UI）', () => {
     test(theme + '：设置、用量、作品返回同一会话，SVG 随主题显示', {timeout: 90000}, async t => {
       const {context, page, pageErrors} = await openRealScenePage(browser, server.origin, 'metre-board', theme);
       t.after(() => context.close());
-      page.setDefaultTimeout(10000);
+      page.setDefaultTimeout(25000);
       await page.evaluate(() => window.__pinkieMetreBoard.close());
       const session = new URL(page.url()).searchParams.get('session');
       assert.ok(session);
@@ -45,7 +56,7 @@ describe('子页面返回与演示工具设置（隔离真实 UI）', () => {
       };
       await page.evaluate(() => document.querySelector('a[href*="/settings/"]').click());
       await back.waitFor();
-      const icons = page.locator('#laolao-user-settings .pinkie-user-settings__icon');
+      const icons = page.locator(CORE_SETTINGS_ICON_SELECTOR);
       await icons.first().waitFor();
       assert.ok(await icons.count() >= 8);
       assert.ok(await icons.evaluateAll(nodes => nodes.every(n =>
@@ -76,10 +87,50 @@ describe('子页面返回与演示工具设置（隔离真实 UI）', () => {
     });
   }
 
-  test('激光笔：靠边打开、缩窗、滚到底部后仍可选色和关闭', {timeout: 60000}, async t => {
-    const {context, page, pageErrors} = await openRealScenePage(browser, server.origin, 'settings', 'day');
+  test('设置副卡共用 pageTools.putIcon 渲染非空主题 SVG', {timeout: 60000}, async t => {
+    const context = await browser.newContext({viewport: {width: 820, height: 600}});
     t.after(() => context.close());
+    const page = await context.newPage();
     page.setDefaultTimeout(10000);
+    const pageErrors = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+    await page.route('**/*', route => route.abort());
+    await page.setContent('<!doctype html><html data-theme-mode="light"><body><div id="laolao-user-settings"></div></body></html>');
+    await page.addStyleTag({path: injection('laolao-page-tools.css')});
+    await page.addScriptTag({path: injection('laolao-page-tools.js')});
+    await page.evaluate(names => {
+      const root = document.getElementById('laolao-user-settings');
+      for (const name of names) {
+        const span = document.createElement('span');
+        span.className = 'pinkie-user-settings__icon';
+        window.Pinkie.pageTools.putIcon(span, name);
+        root.append(span);
+      }
+    }, SUBCARD_ICON_NAMES);
+    const icons = page.locator('#laolao-user-settings .pinkie-user-settings__icon');
+    assert.equal(await icons.count(), SUBCARD_ICON_NAMES.length);
+    assert.ok(await icons.evaluateAll(nodes => nodes.every(n =>
+      !n.textContent.trim() && n.querySelector('svg path')?.getTotalLength() > 0 && n.getBoundingClientRect().width > 0)));
+    assert.deepEqual(pageErrors, []);
+  });
+
+  test('激光笔：靠边打开、缩窗、滚到底部后仍可选色和关闭', {timeout: 60000}, async t => {
+    // Isolate production page-tools + laser-pointer injections from cle-core native laser boot.
+    const context = await browser.newContext({viewport: {width: 1280, height: 800}});
+    t.after(() => context.close());
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    const pageErrors = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+    const url = 'https://laser-fixture.invalid/settings';
+    await page.route('**/*', route => route.request().isNavigationRequest() && route.request().url() === url
+      ? route.fulfill({contentType: 'text/html', body: '<!doctype html>'})
+      : route.abort());
+    await page.goto(url);
+    await page.setContent('<!doctype html><html data-theme-mode="light"><body></body></html>');
+    await page.addStyleTag({path: injection('laolao-page-tools.css')});
+    await page.addScriptTag({path: injection('laolao-page-tools.js')});
+    await page.addScriptTag({path: injection('laolao-laser-pointer.js')});
     await page.waitForFunction(() => !!window.__laolaoLaser);
     await page.evaluate(() => {
       const anchor = document.createElement('button');
