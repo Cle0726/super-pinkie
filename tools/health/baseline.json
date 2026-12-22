@@ -1,7 +1,7 @@
 {
   "injectionTotals": {
     "important": 5003,
-    "mutationObservers": 25,
+    "mutationObservers": 23,
     "setIntervals": 27,
     "subtreeObserverCalls": 0,
     "importantIndirect": 7,
@@ -9,8 +9,8 @@
     "observeUnclear": 3,
     "setIntervalRefs": 9,
     "windowGlobalsIndirect": 1,
-    "windowGlobals": 87,
-    "windowGlobalsPerFileSum": 91
+    "windowGlobals": 86,
+    "windowGlobalsPerFileSum": 90
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -791,19 +791,6 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-metre-backdrop.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 1195,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 2,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-metre-backstage.js": {
