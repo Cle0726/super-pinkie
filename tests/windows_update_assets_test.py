@@ -25,6 +25,7 @@ class UpdateAssetsTests(unittest.TestCase):
                 file.write_text('upstream fixture', encoding="utf-8")
             result = activate.activate(ROOT / 'ui', control)
             self.assertIn('laolao-update-dialog.js', result['resources'])
+            self.assertIn('laolao-update-background.js', result['resources'])
             self.assertIn('laolao-deep-think-full.webm', result['resources'])
             self.assertIn('fonts/PinkieUI-NotoSansSC.woff2', result['resources'])
             html = index.read_bytes()

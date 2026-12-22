@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import threading
 import unittest
 from unittest import mock
 from urllib.error import HTTPError
@@ -43,6 +44,14 @@ class SizedResponse(io.BytesIO):
 
 
 class WindowsUpdateTests(unittest.TestCase):
+    def test_no_preparation_for_unknown_or_non_newer_versions(self):
+        updater = WindowsUpdater.__new__(WindowsUpdater)
+        updater.lock = threading.RLock()
+        for installed, target in (('0.0.0','2.9.0'),('2.9.0','2.8.9'),('2.9','v2.9.0')):
+            updater.current_version = installed
+            updater.check = lambda **kw: {'available': True, 'version': target}
+            self.assertFalse(updater.prepare()['ready'])
+
     def setUp(self):
         # The updater resolves the state root from the process environment, both
         # for the staged package and for its log.  Left alone that is the live

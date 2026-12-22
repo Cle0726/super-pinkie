@@ -231,7 +231,7 @@
         "laolao-feedback.js",
         "laolao-rest.js",
         "laolao-update-dialog.css",
-        "laolao-update-dialog.js"
+        "laolao-update-background.js", "laolao-update-dialog.js"
       ]
     },
     {

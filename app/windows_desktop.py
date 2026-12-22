@@ -721,9 +721,12 @@ def install_native_bridge(window, updater, update_health_token=None, installed_n
             append_log("launcher", f"update failure notice skipped: {error}")
 
     def announce_update():
-        if failure:
+        if failure or getattr(updater, "_suppress_auto_update", False):
+            updater._suppress_auto_update = True
             return
         info = updater.check()
+        if info.get("temporaryError") and getattr(updater, "mirrors", None):
+            info = updater.check(route="mirror")
         if not info.get("available"):
             return
         try:
@@ -732,8 +735,9 @@ def install_native_bridge(window, updater, update_health_token=None, installed_n
             current = version_tuple(updater.current_version)
             if not any(current) or version_tuple(version) <= current:
                 return
-            # Keep the badge after reload, but don't reopen a dismissed offer or
-            # cover the notes on the launch that just installed an update.
+            info = {**info, "currentVersion": updater.current_version}
+            # Both callbacks now feed the same quiet staging path. A reload
+            # restores the ready badge but never opens a download prompt.
             present = not update_health_token and _claim_update_notice(updater, "offer", version)
             callback = "__pinkiePresentUpdate" if present else "__pinkieUpdateAvailable"
             window.evaluate_js("window." + callback + "?.(" + json.dumps(info, ensure_ascii=False) + ")")

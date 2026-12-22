@@ -182,7 +182,7 @@ BRIDGE_SCRIPT = r"""
     };
     window.__pinkieUpdateAvailable = info => {
       if (!info?.available) return;
-      controls.querySelector('[data-act="update"]')?.classList.add('has-update');
+      void window.Pinkie?.updates?.run(info);
     };
     const updateDialog = info => {
       if (window.__pinkieUpdateDialog?.open(info)) return;
@@ -203,7 +203,7 @@ BRIDGE_SCRIPT = r"""
       const install = document.createElement('button'); install.className = 'primary'; install.textContent = '更新并重启';
       install.onclick = async () => {
         install.disabled = true; later.disabled = true; status.textContent = '正在把新版安全地收好…'; card.classList.add('is-working');
-        const ready = await call('prepare_update');
+        const ready = info.ready ? info : await call('prepare_update');
         if (!ready?.ready) { install.disabled = false; later.disabled = false; card.classList.remove('is-working'); status.textContent = ready?.message || '网络有点晃，稍后再试就好。'; return; }
         status.textContent = '校验完成。窗口会先关掉，换好后自动打开新版，可能要几分钟；这期间不用自己打开碧琪。';
         const applied = await call('apply_update');
@@ -242,17 +242,13 @@ BRIDGE_SCRIPT = r"""
       ok.onclick = () => shade.remove();
       actions.append(ok); card.append(mark, title, copy, detail, actions); shade.append(card); document.body.append(shade);
     };
-    window.__pinkiePresentUpdate = info => {
-      if (!info?.available) return;
-      window.__pinkieUpdateAvailable(info);
-      if (document.getElementById('pinkie-update-dialog')) return;
-      updateDialog(info);
-    };
+    window.__pinkiePresentUpdate = window.__pinkieUpdateAvailable;
     const inspectUpdate = async manual => {
+      if (!manual) return window.Pinkie?.updates?.run();
       if (window.__pinkieUpdateDialog?.open()) return;
       const button = controls.querySelector('[data-act="update"]'); button?.classList.add('is-checking');
       const info = await call('check_for_updates'); button?.classList.remove('is-checking');
-      if (info?.available) { window.__pinkieUpdateAvailable(info); updateDialog(info); }
+      if (info?.available) updateDialog(info);
       else if (manual) toast(info?.temporaryError ? '现在没连上更新站，稍后再试～' : '已经是最新版啦');
     };
     // Each field is optional. The maximize event and the fullscreen action both

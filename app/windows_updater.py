@@ -367,6 +367,9 @@ class WindowsUpdater:
             metadata = self.check(force=True, route=route)
             if not metadata.get("available"):
                 return {**metadata, "ready": False}
+            current = version_tuple(self.current_version)
+            if not any(current) or version_tuple(metadata["version"]) <= current:
+                return {"available": False, "ready": False, "currentVersion": self.current_version}
             directory = state_root() / "updates" / metadata["version"]
             directory.mkdir(parents=True, exist_ok=True)
             payload = directory / metadata["name"]

@@ -931,7 +931,8 @@ class NativeBridge(InAppBrowserBridge):
         subprocess.Popen([sys.executable, "--control-center"], **hidden_process_kwargs(hide_window=False))
 
     def check_for_updates(self, route=None):
-        return self._updater.check(force=True, route="mirror" if route == "mirror" else None)
+        result = self._updater.check(force=True, route="mirror" if route == "mirror" else None)
+        return {**result, "currentVersion": getattr(self._updater, "current_version", "")}
 
     def prepare_update(self, route=None):
         try:
