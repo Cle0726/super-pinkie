@@ -642,15 +642,23 @@
 
   function mountDocument(card, item, version, open, read) {
     const ext = extensionOf(item.path);
-    if (!documents.has(ext) || !version.size || version.size > 20 * 1024 * 1024) return;
+    const eligible = documents.has(ext) && version.size > 0 && version.size <= 20 * 1024 * 1024;
     const key = item.id + '@' + version.v;
     const prior = mountedCovers.get(card);
-    if (prior?.key === key && (prior.failed || card.contains(prior.stage))) {
+    if (eligible && prior?.key === key && (prior.failed || card.contains(prior.stage))) {
       if (pendingCovers.has(prior.stage)) scheduleCovers();
       return;
     }
-    prior?.stage.remove();
-    prior?.detail.remove();
+    // Native cards can survive a version change, including one to a file
+    // that cannot be previewed. Never leave its old clickable cover behind.
+    if (prior) {
+      pendingCovers.delete(prior.stage);
+      prior.controller?.abort();
+      prior.stage.remove();
+      prior.detail.remove();
+      mountedCovers.delete(card);
+    }
+    if (!eligible) return;
     const detail = node('span');
     const stage = control('', event => {
       event.preventDefault();
@@ -670,6 +678,7 @@
     card.prepend(stage);
     pendingCovers.set(stage, async () => {
       const controller = new AbortController();
+      state.controller = controller;
       try {
         const preview = await read(item.id, version.v, controller.signal);
         if (!stage.isConnected || !preview?.data || preview.v !== version.v) throw invalid();
@@ -684,6 +693,7 @@
         stage.remove();
       } finally {
         controller.abort(); // release PDF worker and page caches, not the painted pixels
+        state.controller = null;
       }
     });
     document.addEventListener('scroll',scheduleCovers,{capture:true,passive:true});
