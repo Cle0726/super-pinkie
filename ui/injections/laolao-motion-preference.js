@@ -25,7 +25,6 @@
     const wantsReduce = (value || "reduce").toLowerCase() === "reduce";
     return wantsReduce === reduce ? ALWAYS : NEVER;
   });
-
   // --- matchMedia -----------------------------------------------------------
   const nativeMatchMedia = window.matchMedia.bind(window);
   const lists = new Set();
@@ -89,14 +88,15 @@
   document.querySelectorAll("style, link[rel~='stylesheet']").forEach(watchNode);
   document.addEventListener("DOMContentLoaded", rewriteAll, {once: true});
   window.addEventListener("load", rewriteAll, {once: true});
-
   // --- the setting ----------------------------------------------------------
   const tellShell = () => {
     try { window.webkit?.messageHandlers?.pinkieMotion?.postMessage({reduce}); } catch {}
   };
-  const apply = (next) => {
+  const apply = (value) => {
+    const next = Boolean(value);
+    if (next === reduce) return;
     const before = new Map([...lists].map((list) => [list, list.matches]));
-    reduce = Boolean(next);
+    reduce = next;
     document.documentElement.toggleAttribute("data-pinkie-reduce-motion", reduce);
     rewriteAll();
     for (const [list, was] of before) {
