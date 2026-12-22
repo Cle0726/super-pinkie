@@ -173,78 +173,71 @@
     try { await Promise.all([g.manifest(), g.forms(), g.state()]); g.hud(hudBox, {compact: true}); } catch { /* HUD 可选 */ }
     const call = (m, p, timeout) => g.call(m, p, timeout);
 
+    // 大厅弹层挂在学习台根上。退出时只收这一层，不把 Escape 交给学习台的返回栈。
+    let lobbyModal = null;
+    function closeLobbyModal(restore = false, expected = lobbyModal?.node) {
+      // 放弃草稿的请求若迟到，不关闭之后打开的另一张弹层。
+      if (!lobbyModal || lobbyModal.node !== expected) return;
+      const {node, opener} = lobbyModal;
+      const hadFocus = node.contains(document.activeElement);
+      lobbyModal = null;
+      node.remove();
+      if (restore && hadFocus && opener?.isConnected && !opener.disabled) opener.focus({preventScroll: true});
+    }
+    function showLobbyModal(opener, title, copy, actions, initial = actions.at(-1)) {
+      closeLobbyModal();
+      const node = el('div', 'pke-modal pke-lobby-modal');
+      const card = el('div', 'pke-modal__card');
+      const row = el('div', 'pke-modal__act');
+      row.append(...actions);
+      card.append(el('h3', '', title), el('p', '', copy), row);
+      node.append(card);
+      lobbyModal = {node, opener};
+      node.addEventListener('click', e => { if (e.target === node) closeLobbyModal(true); });
+      (root() || host).append(node);
+      initial.focus();
+      return node;
+    }
+    const draftTime = p => p.openOvertime ? '不限时' : `剩余 ${mmss(p.openRemainingMs ?? 0)}`;
+
     // 放弃大厅里的未交卷草稿（不记分、不生错题怪）
     function abandonOpen(op, triggerBtn) {
       if (!op?.openAttemptId) return;
-      const m = el('div', 'pke-modal pke-lobby-modal');
-      const c = el('div', 'pke-modal__card');
-      const timeDesc = op.openOvertime ? '不限时' : `剩余 ${mmss(op.openRemainingMs ?? 0)}`;
-      c.append(
-        el('h3', '', '放弃这次未交卷的记录？'),
-        el('p', '', `${op.title || op.paperId}（已答 ${op.openDone || 0} 题 · ${timeDesc}）。放弃后草稿会被清空，不会记入成绩，也不会生成错题怪。`),
-      );
-      const row = el('div', 'pke-modal__act');
-      const cancelBtn = btn('再看看', 'pks-pull pke-nav', () => m.remove());
-      const okBtn = btn('确认放弃', 'pkg-btn', async () => {
-        okBtn.disabled = true;
-        okBtn.textContent = '放弃中…';
+      const cancel = btn('再看看', 'pks-pull pke-nav', () => closeLobbyModal(true));
+      const confirm = btn('确认放弃', 'pkg-btn', async () => {
+        confirm.disabled = true;
+        confirm.textContent = '放弃中…';
         if (triggerBtn) triggerBtn.disabled = true;
         try {
           await call('exam.abandon', {attemptId: op.openAttemptId});
           store.del(`pinkie.exam.draft.${op.openAttemptId}`);
-          m.remove();
+          closeLobbyModal(false, modal);
           lobby();
         } catch (e) {
           g.toast?.(e.message || '放弃失败');
-          okBtn.disabled = false;
-          okBtn.textContent = '确认放弃';
+          confirm.disabled = false;
+          confirm.textContent = '确认放弃';
           if (triggerBtn) triggerBtn.disabled = false;
         }
       });
-      row.append(cancelBtn, okBtn);
-      c.append(row); m.append(c);
-      m.addEventListener('click', ev => { if (ev.target === m) m.remove(); });
-      (root() || host).append(m);
-      cancelBtn.focus();
+      const copy = `${op.title || op.paperId}（已答 ${op.openDone || 0} 题 · ${draftTime(op)}）。放弃后草稿会被清空，不会记入成绩，也不会生成错题怪。`;
+      const modal = showLobbyModal(triggerBtn, '放弃这次未交卷的记录？', copy, [cancel, confirm], cancel);
     }
 
-    // 考过的卷子点开时：直接选择「预览上次答卷与解析」还是「再考一次」；若同时有未交卷草稿，也支持接着考或放弃草稿
+    // 考过的卷子可以回看；有草稿时优先「接着考」，没有草稿时优先「预览整卷与解析」。
     function choosePaperAction(p, b) {
-      const m = el('div', 'pke-modal pke-lobby-modal');
-      const c = el('div', 'pke-modal__card');
-      if (p.open && p.lastAttemptId) {
-        const timeDesc = p.openOvertime ? '不限时' : `剩余 ${mmss(p.openRemainingMs ?? 0)}`;
-        c.append(
-          el('h3', '', p.title || '真题卷'),
-          el('p', '', `这套卷有未交卷的进度（已答 ${p.openDone || 0} 题 · ${timeDesc}），之前也交过卷${p.best != null ? `（最高 ${fmtScore(p.best)} 分）` : ''}。要接着考，还是回看上次整卷解析？`),
-        );
-        const row = el('div', 'pke-modal__act');
-        row.append(
-          btn('取消', 'pkb-link', () => m.remove()),
-          ...(p.openAttemptId ? [btn('放弃草稿', 'pkb-link pke-danger', () => { m.remove(); abandonOpen(p, b); })] : []),
-          btn('看上次解析', 'pks-pull pke-nav', () => { m.remove(); openPaperReview(p.lastAttemptId, {filter: 'all'}); }),
-          btn('接着考', 'pkg-btn', () => { m.remove(); begin(p, b); }),
-        );
-        c.append(row); m.append(c);
-        m.addEventListener('click', ev => { if (ev.target === m) m.remove(); });
-        (root() || host).append(m);
-        row.lastChild.focus();
-        return;
-      }
-      c.append(
-        el('h3', '', p.title || '真题卷'),
-        el('p', '', `这套卷考过 ${p.attempts} 次${p.best != null ? `（最高 ${fmtScore(p.best)} 分）` : ''}。要回看上次的整卷答案与解析，还是重新开考？`),
-      );
-      const row = el('div', 'pke-modal__act');
-      row.append(
-        btn('取消', 'pkb-link', () => m.remove()),
-        btn('再考一次', 'pks-pull pke-nav', () => { m.remove(); begin(p, b); }),
-        btn('预览整卷与解析', 'pkg-btn', () => { m.remove(); openPaperReview(p.lastAttemptId, {filter: 'all'}); }),
-      );
-      c.append(row); m.append(c);
-      m.addEventListener('click', ev => { if (ev.target === m) m.remove(); });
-      (root() || host).append(m);
-      row.lastChild.focus();
+      const hasDraft = p.open && p.lastAttemptId;
+      const best = p.best == null ? '' : `（最高 ${fmtScore(p.best)} 分）`;
+      const copy = hasDraft
+        ? `这套卷有未交卷的进度（已答 ${p.openDone || 0} 题 · ${draftTime(p)}），之前也交过卷${best}。要接着考，还是回看上次整卷解析？`
+        : `这套卷考过 ${p.attempts} 次${best}。要回看上次的整卷答案与解析，还是重新开考？`;
+      const action = (label, cls, run) => btn(label, cls, () => { closeLobbyModal(); run(); });
+      const start = action(hasDraft ? '接着考' : '再考一次', hasDraft ? 'pkg-btn' : 'pks-pull pke-nav', () => begin(p, b));
+      const review = action(hasDraft ? '看上次解析' : '预览整卷与解析', hasDraft ? 'pks-pull pke-nav' : 'pkg-btn', () => openPaperReview(p.lastAttemptId, {filter: 'all'}));
+      const actions = [btn('取消', 'pkb-link', () => closeLobbyModal(true))];
+      if (hasDraft && p.openAttemptId) actions.push(btn('放弃草稿', 'pkb-link pke-danger', () => abandonOpen(p, b)));
+      actions.push(...(hasDraft ? [review, start] : [start, review]));
+      showLobbyModal(b, p.title || '真题卷', copy, actions);
     }
 
     async function lobby() {
@@ -411,7 +404,14 @@
     }
     await lobby();
     window.__pinkieGameExam._page = {lobby, begin, showResult, openPaperReview, hall: () => hall};
-    return {unmount() { alive = false; clearTimeout(pollT); hall?.close({silent: true}); tts.stop(); }, keydown(e) { if (e.key === 'Escape' && hall) { e.preventDefault(); hall.escape?.(); } }};
+    return {
+      unmount() { alive = false; clearTimeout(pollT); closeLobbyModal(); hall?.close({silent: true}); tts.stop(); },
+      keydown(e) {
+        if (e.key !== 'Escape') return;
+        if (lobbyModal) { e.preventDefault(); closeLobbyModal(true); }
+        else if (hall) { e.preventDefault(); hall.escape?.(); }
+      },
+    };
   }
 
   function register() {
