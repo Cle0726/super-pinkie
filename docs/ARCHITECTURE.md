@@ -8,14 +8,12 @@
 1. 桌面壳（Desktop Shell）
    ├─ macOS: desktop/macos/pinkie/Sources/Launcher.swift + 6 个拆分模块（WKWebView / 原生语音 / 更新 / 网关监管）
    └─ Windows: app/windows_desktop.py + 8 个拆分模块（WebView2 / 原生托盘与玻璃 / 更新器 / 网关监管）
-            │  拉起内置 Node + OpenClaw（或 C.le.）网关（18789）与本地配套服务
+            │  拉起内置 Node + C.le. 网关（18789）与本地配套服务
             ▼
 2. 网关与内核层（Gateway & Kernel）
-   ├─ 上游 OpenClaw 运行时 + patch/apply-*.mjs 补丁集（K5 切换前默认）
-   │    └─ Windows 打包目前复用 Mac 预打补丁快照 desktop/windows/mac-runtime/（SHA256SUMS）
-   ├─ 自有内核仓库 Cle0726/cle-core（K2 起接入 core-manifest.json，K3–K5 逐步替代补丁与快照）
+   ├─ 自有内核仓库 Cle0726/cle-core（Windows 与 macOS 均按 core-manifest.json 安装）
    └─ 本地重试代理 proxy/mm-retry-proxy.py（1467）
-            │  加载 OpenClaw 插件与 Control UI 静态资源
+            │  加载网关插件与 Control UI 静态资源
             ▼
 3. 业务插件与本地服务层（Services）
    ├─ services/mode-architecture/（主入口 index.mjs + M4 拆出的 7 个核心模块 + 各子功能模块）
@@ -58,7 +56,7 @@
 | **视觉基线与热点护栏（M5）** | `tests/visual/lib/harness.mjs`、`tests/visual/lib/png-diff.mjs`、`tests/visual/baseline/home-chat-day.png` | `tests/visual-baseline.test.mjs`、`tests/hotspot-ui-regression.test.mjs` |
 | **健康度棘轮（M0）** | `tools/health/measure.mjs`、`tools/health/ratchet.mjs`、`tools/health/baseline.json`、`tools/health/exceptions.json` | `tests/code-health-ratchet.test.mjs` |
 | **技能路由与社区技能** | `services/mode-architecture/skill-routes.mjs`、`skills/community-skills.json`、`skills/THIRD_PARTY_SKILLS.md` | `tests/skill-routes.test.mjs` |
-| **补丁与 Windows 快照** | `patch/apply-all.mjs`、`patch/lib-apply-dist.mjs`、`tools/windows-package/refresh_mac_runtime.py`、`desktop/windows/mac-runtime/SHA256SUMS` | `tests/windows-self-contained.test.cjs`、`tests/windows_runtime_files_test.py` |
+| **内核选版与 Windows 打包** | `core-manifest.json`、`tools/core/manifest.mjs`、`build-win.ps1` | `tests/core-manifest.test.mjs`、`tests/windows_mac_snapshot_test.py` |
 
 ---
 
@@ -120,10 +118,10 @@
    - 拆出 `services/mode-architecture/*.mjs` 新模块时，必须同步加入 `services/mode-architecture/setup.py` 和 `installer/macos/apply-theme.sh` 的文件清单。
    - 拆出 `app/windows_*.py` 新模块时，兄弟模块导入必须采用「顶层导入优先 + `except ImportError: from app.<mod>` 兜底」，确保 PyInstaller `--paths app` 冻结包不缺模块（由 `tests/windows_frozen_imports_test.py` 把关）。
    - 拆出 `desktop/macos/pinkie/Sources/*.swift` 新模块时，必须同步加入 `desktop/macos/build.sh`、`installer/macos/apply-theme.sh`（单行 `LAUNCHER_SUPPORT_SOURCES`）和 `.github/workflows/ci.yml` 的 `swiftc` 编译清单（由 `tests/native-brand-isolation.test.cjs` 与 `tests/macos-ci-contract.test.cjs` 把关）。
-4. **内核、补丁与 Windows 快照边界（M6 已由 K3 取代）**：
-   - **K5 切换前（当前 OpenClaw 补丁路径）**：修改 `patch/apply-*.mjs` 后，Windows 打包使用 `desktop/windows/mac-runtime/` 中的 Mac 预打补丁快照，必须在 Mac 上运行 `python3 tools/windows-package/refresh_mac_runtime.py` 刷新 `desktop/windows/mac-runtime/` 与 `SHA256SUMS`，否则 Windows 端不会拿到补丁修复。
+4. **自有内核与打包边界**：
    - **自有内核路径（C.le.，`Cle0726/cle-core`）**：内核源码改动全部在私有仓库 `Cle0726/cle-core` 中开发、跑三平台编译与反向 CI、发布 `.tgz` Release，然后在碧琪仓库更新 `core-manifest.json` 的版本号与 SHA-256 即可让碧琪用上；K5 切换后旧补丁与 Windows 快照同步退休。
 5. **社区技能安装与登记**：
-   - 将技能目录放入 `skills/<name>/SKILL.md`，在 `skills/community-skills.json` 登记并在 `skills/THIRD_PARTY_SKILLS.md` 注明来源；`services/mode-architecture/skill-routes.mjs` 与双端打包脚本会自动收录。
+   - **仓内分发**：将技能目录放入 `skills/<name>/SKILL.md`，在 `skills/community-skills.json` 登记并在 `skills/THIRD_PARTY_SKILLS.md` 注明来源；`services/mode-architecture/skill-routes.mjs` 与双端打包脚本会自动收录。
+   - **运行时从仓库安装**：运行时在「技能」页（`/skills`）打开「从 GitHub 安装」，粘贴仓库地址并点「预览」；检查文件清单和脚本标记，选择要安装的技能，并按需显式勾选 MCP 服务（默认不勾选），再确认安装。
 6. **多 AI 并行协作**：
    - 开工前执行 `git fetch origin`，查看 `gh pr list --state open`、两份 `PROGRESS.md` 总表及对应批次的 `briefs/<计划>/progress/<批号>.md` 接力卡，完整规矩见 `briefs/program-1120/CONCURRENCY.md`。
