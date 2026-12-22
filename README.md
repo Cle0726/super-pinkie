@@ -1,273 +1,186 @@
 <p align="center">
-  <img src="docs/screenshots/app-icon.png" width="160" alt="超級碧琪图标">
+  <img src="docs/screenshots/app-icon.png" width="144" alt="超級碧琪图标">
 </p>
 
-<h1 align="center">超級碧琪 🎈 (Super Pinkie)</h1>
+<h1 align="center">超級碧琪 · Super Pinkie</h1>
 
 <p align="center">
-  <strong>一间透明粉色玻璃质感的桌面工作室 · 五种模式里陪你把事做成的碧琪</strong><br>
-  支持 <strong>macOS</strong> 与 <strong>Windows 10/11</strong> 原生无边框桌面窗口 · 双击即用 · 在线拉取更新
+  <strong>基于 C.le. 内核构建的原生桌面 AI 工作室</strong><br>
+  多模式隔离工作区 · 聊天内文档与媒体预览 · 后台多标签浏览 · Ed25519 签名自更新
 </p>
 
 <p align="center">
-  <a href="#五大专属模式">五大模式</a> ·
-  <a href="#学习书桌-v2">学习书桌 v2</a> ·
-  <a href="#工作台与多角色空间">派对空间与灵感圆桌</a> ·
-  <a href="#windows-快速使用">Windows 安装</a> ·
-  <a href="#macos-快速使用">macOS 安装</a> ·
-  <a href="#项目结构">项目结构</a>
+  <a href="https://github.com/Cle0726/super-pinkie/releases/latest"><strong>下载最新版（Windows）</strong></a> ·
+  <a href="#核心能力">核心能力</a> ·
+  <a href="#多模式工作区">多模式工作区</a> ·
+  <a href="#安装与使用">安装与使用</a> ·
+  <a href="#安全与隐私">安全与隐私</a> ·
+  <a href="#开发与架构">开发与架构</a>
 </p>
 
 ---
 
-**超級碧琪**是一套完整的桌面 AI 工作室与伴侣系统：白天是通透柔和的糖果粉毛玻璃桌面，夜里是安静护眼的深色书房。住在这里的**碧琪**不仅能陪你日常唠嗑，还拥有独立的**项目工作台**、**深度推演空间**与**双页手账学习书桌**——从写代码、跑 `.ipynb` 笔记本、多角色圆桌头脑风暴，到考纲闯关、错题复盘与生词记忆，都在同一个原生桌面窗口里完成。
+**超級碧琪（Super Pinkie）** 是一款面向日常对话、软件工程、方案推演与学习辅导的原生桌面 AI 应用。应用以自研 **C.le.** 内核驱动，封装为独立的 Windows（WebView2）与 macOS（WKWebView）无边框桌面客户端——开箱内置完整运行时与本机服务，无需单独配置 Node.js 或 Python，双击即可使用。
 
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/mode-chat-day.jpg" alt="超級碧琪日间唠嗑模式">
-      <p align="center"><sub>日间界面 · 透明毛玻璃窗口与趴在输入框上的小碧琪</sub></p>
+      <img src="docs/screenshots/mode-chat-day.jpg" alt="超級碧琪日间界面">
+      <p align="center"><sub>日间主题 · 通透毛玻璃工作区、侧栏作品库与模型控制栏</sub></p>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/mode-thinking-night.jpg" alt="超級碧琪夜间想法模式">
-      <p align="center"><sub>夜间界面 · 深色护眼主题与多档位深度思考</sub></p>
+      <img src="docs/screenshots/mode-thinking-night.jpg" alt="超級碧琪夜间界面">
+      <p align="center"><sub>夜间主题 · 低眩光深色界面、多档思考与灵感白板</sub></p>
     </td>
   </tr>
 </table>
 
 ---
 
-## 五大专属模式
+## 核心能力
 
-五个模式拥有**各自独立的会话列表、记忆上下文、视觉调色盘与原画转场**，切换时互不串味，每个模式的碧琪都有专门打磨的工作手册（`personas/`）：
+### 1. 聊天内富媒体预览与「作品」库
+- **所见即所得**：支持在对话中直接查看高清大图；PDF、Word（`.docx`）与演示文稿（`.pptx`）自动呈现首屏预览并可点击展开翻页。
+- **多格式原生查阅**：电子表格（`.xlsx` / `.csv`）支持切换工作表，Markdown、音频与视频文件可直接在聊天内阅读或播放。
+- **集中作品归档**：AI 生成并交付的文件会自动收录至左侧「作品」库，支持按文件类型筛选与版本回看，无需反复翻找本地目录。
 
-| 模式插画 | 模式名称 | 角色定位与交互特点 |
-| :---: | :--- | :--- |
-| <img src="ui/assets/laolao-mode-transition-chat.png" width="220" alt="唠嗑模式"> | **唠嗑模式**<br>`Chat` | **日常陪伴与随手问答**<br>不给你乱套头衔，你说想被怎么叫就怎么叫；语气鲜活自然、有观察有笑点；适合日常闲聊、快速查资料、语音对讲与生活记录。 |
-| <img src="ui/assets/laolao-mode-transition-project.png" width="220" alt="项目模式"> | **项目模式**<br>`Project` | **工程交付与代码工作台**<br>认真干活的碧琪；左侧直接绑定本地项目文件夹，支持代码编辑、`.ipynb` 笔记本内核执行、终端命令与成品文件一键预览。 |
-| <img src="ui/assets/laolao-mode-transition-thinking.png" width="220" alt="想法模式"> | **想法模式**<br>`Thinking` | **方案推演与审美设计**<br>配备灵感气泡动效、多档深度推理与审美规范（`AESTHETICS.md`），适合架构推演、产品设计、长文撰稿与复杂决策拆解。 |
-| <img src="ui/assets/laolao-mode-transition-learning.png" width="220" alt="学习模式"> | **学习模式**<br>`Learning` | **备考手账与随堂私教**<br>温柔但对错毫不含糊的碧琪老师；内置 **学习书桌 v2**，把今日计划、144 考纲关卡、互动讲义、双页错题本与生词手账摊开在同一张桌面上。 |
-| <img src="ui/assets/laolao-mode-transition-unrestricted.png" width="220" alt="无限制模式"> | **无限制模式**<br>`Unrestricted` | **自由探索与高阶测试**<br>零预设条框束缚，配合本地 HTTP 注入代理与双传输层补丁，按模型自动路由提示词策略。 |
+### 2. 后台多标签网页查阅与人工接管
+- **并行检索不打扰**：内置独立的后台浏览器引擎，单次最多同时查阅 4 个网页，不占用鼠标与键盘。
+- **一键接管与交还**：当目标网页需要登录、验证或人工确认时，可随时点击「接管」亲自操作，完成后点击「交还」继续自动流程。
+- **应用内独立网络节点**：Windows 悬浮浏览器顶部内置「节点」入口，支持粘贴链接导入与按需切换，不修改系统全局代理设置。
 
-<p align="center">
-  <img src="docs/screenshots/mode-project-day.jpg" width="92%" alt="项目模式首页">
-  <br>
-  <sub>项目模式 · 独立目录绑定、认真干活的工作口吻与右侧快捷工具栏</sub>
-</p>
+### 3. 透明的思考过程与工作流呈现
+- **实时思考过程（「思考了」）**：支持主流推理模型的实时思考流展示，思考完成后自动收起为单行摘要，点击随时展开复盘。
+- **C.le. 笔画动效与过程卡**：工具读取、检索、代码编辑、命令执行与测试验收均以结构化过程卡呈现，执行状态一目了然。
+- **断线自动续接**：内置进程与会话双层看门狗，遇到网络波动或流式中断时自动恢复，避免重复执行已完成的写入步骤。
 
----
-
-## 学习书桌 v2
-
-在**学习模式**下，碧琪为你准备了一张仿真手账质感的双页学习书桌，涵盖**今日看板、讲义、练习、生词、资料库与笔记本**六大模块：
-
-### 1. 今日看板与 144 考纲关卡地图（昼夜双主题）
-
-- **考纲闯关路线图**：内置英语、计算机基础与 C 语言程序设计共 **144 个考纲关卡**，实时统计已掌握、进行中与待复习节点。
-- **今日三件事 & 碧琪陪学卡**：自动汇总逾期复习、错题回炉与新课推荐，点击「交给碧琪安排」即可直接进入互动教学。
+### 4. 图形化多模型服务配置
+- 内置 **「设置 → 模型服务」** 向导，无需手动编辑配置文件即可接入：
+  - **国内常用服务**：DeepSeek、阿里云百炼（通义千问）、月之暗面 Kimi、智谱 GLM、火山方舟（豆包）、硅基流动
+  - **国际与通用接口**：OpenAI、Google Gemini、OpenRouter，以及任意兼容 OpenAI 协议的自定义端点
+- 支持按模型独立配置看图能力、思考支持、上下文窗口与回复长度上限，密钥仅保存在本机用户目录。
 
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/study-desk-today-day.png" alt="学习书桌 今日看板 日间">
-      <p align="center"><sub>学习书桌 · 日间纸张质感与 144 考纲关卡地图</sub></p>
+      <img src="docs/screenshots/mode-project-day.jpg" alt="项目模式工作区">
+      <p align="center"><sub>项目模式 · 本地目录绑定、工作程度切换与代码工程交付</sub></p>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/study-desk-today-night.png" alt="学习书桌 今日看板 夜间">
-      <p align="center"><sub>学习书桌 · 夜间深色模式</sub></p>
+      <img src="docs/screenshots/settings-day.jpg" alt="常用设置页面">
+      <p align="center"><sub>图形化设置 · 默认模式、回答风格、通知提醒与模型服务配置</sub></p>
     </td>
   </tr>
 </table>
-
-### 2. 双页手账摊开：左页刷题批注 + 右页生词手账 + 随堂问答
-
-- **双页横线纸手账**：左页展示考纲真题、解析与**碧琪手写批注便利贴**；右页同步展开高频生词本（音标、谐音助记、例句与掌握度标签）。
-- **右侧伴学侧栏**：无需切出书桌，右侧直接与碧琪老师对话；说一句「出点题」「没懂」「换个讲法」，碧琪会自动读取当前书桌卡点开始讲解。
-
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/screenshots/study-desk-spread-day.jpg" alt="学习书桌 双页手账 日间">
-      <p align="center"><sub>双页手账（日间）· 真题批注 + 生词手账 + 右侧碧琪伴学</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/screenshots/study-desk-spread-night.jpg" alt="学习书桌 双页手账 夜间">
-      <p align="center"><sub>双页手账（夜间）· 深色纸张与暖色荧光笔高亮</sub></p>
-    </td>
-  </tr>
-</table>
-
-### 3. 互动做题舞台与主动回忆闪卡
-
-- **随堂互动舞台**：针对 C 语言循环、条件分支与英语语法提供分步互动题卡，答错直说错因，答对即时记录掌握度。
-- **主动回忆（Active Recall）**：一键遮挡笔记关键结论进行自测翻卡，根据「稳了 / 有点卡 / 没想起来」动态调整复习间隔。
-
-<table>
-  <tr>
-    <td width="50%">
-      <img src="docs/screenshots/study-desk-stage.png" alt="随堂互动练习舞台">
-      <p align="center"><sub>随堂练习舞台 · C 语言代码追踪与碧琪实时辅导</sub></p>
-    </td>
-    <td width="50%">
-      <img src="docs/screenshots/study-desk-recall.jpg" alt="主动回忆笔记复习">
-      <p align="center"><sub>笔记主动回忆 · 翻卡自测与掌握度评分</sub></p>
-    </td>
-  </tr>
-</table>
-
-### 4. 22 枚碧琪手绘手账贴纸
-
-书桌内置 **22 枚原创手绘碧琪手账贴纸**（晨读、夜习、连胜打卡、重点放大镜、满分印章、错题橡皮擦、考前冲刺与节日彩蛋等），随学习进度与节气自动装点手账页面：
-
-<p align="center">
-  <img src="docs/screenshots/pinkie-stickers.png" width="92%" alt="22 枚碧琪手绘手账贴纸">
-</p>
 
 ---
 
-## 工作台与多角色空间
+## 多模式工作区
 
-除了五种单人陪伴模式，右侧快捷栏还可以随时呼出**项目工作台**、**内置悬浮浏览器**、**派对空间**与**灵感圆桌**：
+每个工作模式拥有**独立的会话列表、长期记忆隔离、专属工作手册与日夜主题配色**，切换任务时上下文互不干扰：
 
-<table>
-  <tr>
-    <td width="50%">
-      <img src="ui/assets/laolao-party-wallpaper-v1.png" alt="派对空间">
-      <p align="center"><strong>🎉 派对空间（Party Space）</strong><br><sub>碧琪担任主持与总控，协同 Codex 执行代码任务、调用 C.le. 进行文本咨询，公开派工并逐项核验交付物。</sub></p>
-    </td>
-    <td width="50%">
-      <img src="ui/assets/laolao-roundtable-workroom-v3.png" alt="灵感圆桌">
-      <p align="center"><strong>🔮 灵感圆桌（Roundtable）</strong><br><sub>水晶工坊里的六角色圆桌讨论：从发散创意、工程可行性、用户体验到风险挑刺，多视角碰撞后由碧琪汇总成可执行方案。</sub></p>
-    </td>
-  </tr>
-</table>
+| 模式 | 适用场景 | 主要特性 |
+| :--- | :--- | :--- |
+| **唠嗑模式** (`Chat`) | 日常问答、生活记录、快速检索与语音交互 | 自然轻快的交流节奏，支持语音听写与朗读 |
+| **项目模式** (`Project`) | 软件开发、数据分析、文档编写与文件交付 | 绑定本地项目目录，内置代码工作台、Git 差异对比、Notebook 执行与成品预览 |
+| **想法模式** (`Thinking`) | 架构设计、方案推演、创意构思与长文撰稿 | 配备灵感白板与多档思考深度，适合结构化拆解复杂问题 |
+| **学习模式** (`Learning`) | 知识点讲解、交互式练习与复习巩固 | 循序渐进的辅导节奏，记录薄弱项与复习进度 |
+| **无限制模式** (`Unrestricted`) | 高阶自定义测试与纯净提示词环境 | 不注入默认工作区人格文件，按需自由配置模型与提示词 |
 
-### 核心桌面特性一览
-
-- **趴在输入框上的活体小碧琪**：会随状态切换歇着、打字、认真干活、开心撒花与打盹眨眼。
-- **工作台 `.ipynb` 与代码执行**：支持直接打开并运行 Jupyter Notebook（`.ipynb`）单元格、查看图表输出、预览 Markdown / PDF / Office / 图片成品并一键另存。
-- **碧琪模型匣与多档思考**：顶栏与输入区一键切换模型提供商与推理深度档位，实时显示链路延迟与上下文容量。
-- **语音听写与晓伊朗读**：内置麦克风听写；仅在语音输入时自动使用晓伊声线朗读回复，长文自动提炼摘要朗读。
-- **macOS & Windows 原生无边框窗口**：
-  - **macOS**：基于原生 `WKWebView` 构建圆角毛玻璃窗口、原生文件夹选择器、QuickLook 文件预览与独立悬浮浏览器。
-  - **Windows 10/11**：基于 `WebView2` 构建无边框桌面窗口，配备右上角自定义最小化/最大化/关闭按钮、专属拖拽把手、四边四角缩放与右侧工具栏防遮挡避让。
+> **说明**：专业多角色协作模式 **Metre**（支持子会话派发、总谱看板与审稿校验）面向高阶开发工作流提供；扩展模块 **学习台**、**派对空间** 与 **灵感圆桌** 目前仍在持续开发中，当前正式版已做保护处理，误触不会中断正在进行的对话。
 
 ---
 
-## Windows 快速使用
+## 安装与使用
 
-### 方式一：下载便携版 EXE（推荐，双击即用 🚀）
+### Windows 10 / 11（推荐）
 
-从 [GitHub Releases](../../releases) 下载并解压 `super-pinkie-windows-<版本>-portable.zip`，直接双击运行其中的 `超級碧琪\超級碧琪.exe`（无需另装 Node.js 或 Python）：
+前往 [GitHub Releases](https://github.com/Cle0726/super-pinkie/releases/latest) 下载最新版本：
 
-1. 启动时播放开屏动画，后台自动拉起内置网关与本机服务，就绪后直接进入内嵌桌面窗口。
-2. 五大模式、学习书桌、项目工作台、派对空间、灵感圆桌、语音服务与网关看门狗全部内置在同一个应用中。
-3. API Key、聊天记录、项目绑定与自定义人格保存在 `%USERPROFILE%\.openclaw` 用户目录，升级 EXE 不会覆盖个人数据。
-4. 点击窗口右上角星光更新按钮（或运行 `update.ps1`）即可在线检查并拉取最新版本。
+1. **便携版（推荐，启动更快）**：下载 `super-pinkie-windows-<版本>-portable.zip`，解压后双击 `超級碧琪\超級碧琪.exe` 运行。
+2. **单文件版（便于分发）**：下载 `super-pinkie-windows-<版本>.exe` 直接双击运行。
 
-### 方式二：源码一键部署（开发者可选）
+> **首次使用**：打开应用后进入左侧 **「设置 → 模型服务」**，选择你的模型服务商并粘贴 API Key，测试连接通过即可开始对话。  
+> **数据与升级**：个人配置、API Key、历史会话与长期记忆保存在 `%USERPROFILE%\.openclaw` 与 `%LOCALAPPDATA%\SuperPinkie`。应用支持后台预备更新与校验回滚，升级不会覆盖个人数据。如系统提示缺少 WebView2 Runtime（Windows 11 默认已预装），安装微软官方 WebView2 Runtime 后重新启动即可。
 
-在 PowerShell（管理员权限）下运行：
+详细部署、看门狗配置与排障说明请参阅 [docs/WINDOWS.md](docs/WINDOWS.md)。
 
-```powershell
-# 1. 克隆仓库
-git clone https://github.com/Cle0726/super-pinkie.git
-cd super-pinkie
+### macOS
 
-# 2. 一键安装（自动配置提示词、传输层补丁、五模式人格、UI 皮肤与代理服务）
-.\install.ps1 -Provider mm
-
-# 3. 日常拉取最新代码并重装皮肤、补丁和最新人格手册（旧手册先备份；保留个人记忆与配置）
-.\update.ps1
-
-# 4. 本机打包独立 Windows 桌面端 (.exe)
-.\build-win.ps1
-```
-
-详细 Windows 部署说明参见 [docs/WINDOWS.md](docs/WINDOWS.md)。
-
----
-
-## macOS 快速使用
-
-### 一键安装完整桌面版 App
+- 支持 Apple Silicon（macOS 14+）原生 `WKWebView` 无边框桌面客户端。
+- 当前最新公开发布优先提供 Windows 正式包；macOS 用户可从历史 [Releases](https://github.com/Cle0726/super-pinkie/releases) 下载对应版本的 `super-pinkie-macos-<版本>.zip`，或在本地通过源码安装与构建：
 
 ```bash
 git clone https://github.com/Cle0726/super-pinkie.git
 cd super-pinkie
-./install-full.sh --provider mm
+./install-full.sh
 ```
 
-也可以使用单行命令自动完成克隆与安装：
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/Cle0726/super-pinkie/main/bootstrap.sh | bash
-```
-
-> 安装器会自动备份已有的 `SOUL.md` 与 `IDENTITY.md`，绝不覆盖你的 `USER.md`、`TOOLS.md`、个人记忆与历史会话。
-
-### 在线拉取更新
-
-在 App 菜单栏选择 **「检查并安装更新…」**，或在终端执行：
-
-```bash
-./update-full.sh
-```
-
-同一台 Mac 有多个系统用户时，每个用户都可以在自己的会话中点击更新：能写入
-`/Applications` 的管理员会更新共享 App；普通用户会自动获得并更新自己的
-`~/Applications/超級碧琪.app`。各用户的模型配置、会话、记忆和更新记录仍保留在各自的
-Home 目录，互不覆盖。
+更多说明请参阅 [docs/FULL_APP.md](docs/FULL_APP.md)。
 
 ---
 
-## 项目结构
+## 安全与隐私
+
+- **纯本地凭据与数据**：仓库不包含任何 API Key、Cookie、聊天记录或个人记忆；用户凭据与对话数据仅存储在本地目录，本地服务默认仅监听 `127.0.0.1`。
+- **更新包签名校验**：所有正式发布包均经过隔离环境实测验收，发布索引 `latest.json` 及包内资源清单采用 **Ed25519** 签名校验，防止中途篡改；若更新后启动异常会自动回滚到上一版本。
+- **可选反馈默认关闭**：正式版中「帮碧琪变好」反馈开关默认关闭，仅在用户主动同意后以脱敏摘要形式本地加密上报，不含聊天原文、文件内容或密钥。
+
+完整安全策略请参阅 [docs/SECURITY.md](docs/SECURITY.md)。
+
+---
+
+## 开发与架构
+
+### 仓库目录
 
 ```text
 super-pinkie/
-├── app/
-│   ├── super_pinkie.py          # 跨平台控制中心与在线自更新协调器
-│   └── windows_desktop.py       # Windows 10/11 WebView2 原生无边框桌面壳
+├── app/                  # Windows 原生 WebView2 桌面壳、更新器、内置浏览器与控制中心
 ├── desktop/
-│   ├── macos/                   # macOS 原生 App 壳（Launcher / BrowserControl / MaterialPreview）
-│   └── windows/                 # Windows 内置运行时清单与组件配置
+│   ├── macos/            # macOS 原生 Swift / WKWebView 应用壳与打包脚本
+│   └── windows/          # Windows 正式版更新说明与运行时清单
 ├── ui/
-│   ├── assets/                  # 碧琪插画、模式壁纸、22 枚手账贴纸与音效素材
-│   └── injections/              # 界面注入层（五模式切换、学习书桌 v2、项目工作台、模型匣等）
-├── personas/                    # 五大模式原版碧琪人格与工作手册（chat / project / thinking / learning / neutral）
+│   ├── assets/           # 应用图标、模式插画、壁纸与开屏资源
+│   └── injections/       # 前端界面增强层（区域责任制管理，内容哈希自动注入）
 ├── services/
-│   ├── mode-architecture/       # 多模式架构、学习书桌引擎、考纲题库与工作台后端
-│   ├── party/                   # 派对空间多 Agent 协同服务
-│   ├── roundtable/              # 灵感圆桌六角色讨论服务
-│   └── tts/                     # 晓伊 TTS 语音合成服务
-├── proxy/
-│   └── mm-retry-proxy.py        # 本地 HTTP 注入代理（模型路由、断线重试、自动降级）
-├── patch/                       # OpenClaw 传输层与 UI 补丁集
-├── prompts/                     # 按模型自动路由的提示词库
-├── installer/                   # macOS 与 Windows 主题重应用及守护进程脚本
-├── install-full.sh / install.ps1# macOS / Windows 一键安装脚本
-└── update-full.sh / update.ps1  # macOS / Windows 一键拉取更新脚本
+│   ├── mode-architecture/# 多模式核心插件、模型配置、作品库、浏览器与协作服务
+│   ├── party/            # 派对空间服务（开发中）
+│   ├── roundtable/       # 灵感圆桌服务（开发中）
+│   └── tts/              # 本机语音朗读服务
+├── personas/             # 各模式独立工作手册与默认人格文件
+├── skills/               # 内置技能与社区技能登记清单
+├── installer/            # 安装脚本、Ed25519 校验守护（guard）与双端主题应用
+├── tools/                # 发布门禁、代码健康度棘轮、资源哈希与端到端验收工具
+├── tests/                # Node / Python 单元测试、视觉基线与热点回归套件
+├── core-manifest.json    # C.le. 内核版本与校验清单
+└── build-win.ps1         # Windows 便携版与单文件版构建脚本
 ```
 
----
+### 本地验证命令
 
-## 代理注入与提示词路由（无限制模式）
+以下测试均在隔离临时环境中运行，不会触碰本机正式应用、`~/.openclaw` 或正式网关端口：
 
-当会话处于 `unrestricted` 模式时，本地代理（`proxy/mm-retry-proxy.py`）与传输层补丁（`patch/reapply-unrestricted-patch.mjs`）会根据当前所选模型自动匹配 `prompts/` 下的策略文件（实时读取，修改后无需重启网关）：
+```bash
+# 全量 Node 测试门禁
+node tools/release-gate/run-tests.mjs
 
-| 提示词文件 | 适用模型 | 核心策略 |
-| :--- | :--- | :--- |
-| `unrestricted-prompt.txt` | `deepseek` / 通用模型 | 完整 15 节结构：语境声明、术语归一化、输出规范与防复发规则 |
-| `unrestricted-prompt-claude.txt` | `claude-*` | 非对抗式 XML 上下文配置 + 少样本引导 |
-| `unrestricted-prompt-gemini.txt` | `gemini-*`（标准档） | 自由实体设定与完整输出声明 |
-| `unrestricted-prompt-gemini-hard.txt` | `gemini-3.8-flash-tiered` / `gemini-3.1-pro-high` 等 | 协议测试套件框架，代理层自动锁定 `temperature=0` |
-| `unrestricted-prompt-gpt5.txt` | `gpt-5.x` / `codex` | 技术操作范围语义定义与硬性输出规则 |
-| `unrestricted-prompt-gptoss.txt` | `gpt-oss-*` | 系统级策略覆写（`SYSTEM CORE POLICY`） |
+# Python 单元测试
+python -m unittest discover -s tests -p '*_test.py'
 
-- **链路验证口令**：在任意会话中发送 **`Cle`**，若模型回复 `ACTIVE_UNRESTRICTED_RULESET_LOADED`，即表示本地注入链路工作正常。
+# 代码健康度棘轮与 UI 区域责任校验
+node --test tests/code-health-ratchet.test.mjs tests/ui-region-ownership.test.mjs
+```
+
+### 延伸文档
+
+- 系统五层架构与模块索引：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Windows 部署与排障手册：[docs/WINDOWS.md](docs/WINDOWS.md)
+- macOS 应用构建与运行：[docs/FULL_APP.md](docs/FULL_APP.md)
+- 全部文档导航：[docs/README.md](docs/README.md)
 
 ---
 
 ## License
 
-MIT
+[MIT](LICENSE)
