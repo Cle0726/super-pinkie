@@ -107,3 +107,92 @@ test('对话卡片与作品共用预览：表格换页、幻灯片切换、只�
   await assert.rejects(show('pptx',zip({'ppt/presentation.xml':'<!DOCTYPE p><p/>'})));
   assert.deepEqual(errors,[]);
 });
+
+test('聊天缩略图：只读首张和首表、换版本、原生卡片复用、错误降级与屏外延迟', async t => {
+  const browser = await playwright()[process.env.PINKIE_IMAGE_UI_ENGINE || 'webkit'].launch({headless:true});
+  t.after(()=>browser.close());
+  const page = await browser.newPage({viewport:{width:366,height:640}});
+  page.setDefaultTimeout(5000);
+  const errors = [];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.setContent('<main></main>');
+  await page.addScriptTag({path:'ui/injections/laolao-output-preview.js'});
+  await page.addStyleTag({path:'ui/injections/laolao-output-preview.css'});
+  const docx = zip({
+    'word/document.xml':'<document><body><p><t>前言</t></p><p><br w:type="page" xmlns:w="urn:w"/><t>第二页</t></p></body></document>',
+    'docProps/app.xml':'<Properties><Pages>1</Pages></Properties>'
+  });
+  const layout = zip({
+    'ppt/presentation.xml':'<presentation xmlns:r="urn:r"><sldSz cx="12000000" cy="6750000"/><sldId r:id="one"/></presentation>',
+    'ppt/_rels/presentation.xml.rels':'<Relationships><Relationship Id="one" Target="slides/cover.xml"/></Relationships>',
+    'ppt/slides/cover.xml':'<sld><spTree><sp><spPr><xfrm><off x="1200000" y="0"/><ext cx="6000000" cy="3375000"/></xfrm></spPr>' +
+      '<p><rPr sz="2400"><srgbClr val="123456"/></rPr><t>指定位置</t></p></sp></spTree></sld>'
+  });
+  await page.evaluate(files=>{
+    const api = window.Pinkie.outputPreview;
+    const main = document.querySelector('main');
+    const mount = (name, v = 1) => {
+      let card = document.getElementById(name);
+      if (!card) {
+        card = document.createElement('div');
+        card.id = name;
+        card.className = 'pinkie-file-card';
+        card.innerHTML = '<span class="pinkie-file-card__meta"></span><button>预览</button>';
+        main.append(card);
+      }
+      const item = {id:name,title:name,path:'C:/test/'+name};
+      const version = {v,size:files[name].length};
+      const read = async (id,version) => {
+        main.dataset.reads = (main.dataset.reads || '') + id + '@' + version + ';';
+        return {v:version,encoding:'base64',data:version === 2 ? files['new.csv'] : files[id]};
+      };
+      if (name === 'native.xlsx') {
+        card.className = 'laolao-delivery-card';
+        card.dataset.laolaoMaterialPath = item.path;
+        const entries = new Map([[name,{item,version}]]);
+        api.mountExisting(main,entries,(id,opt)=>{main.dataset.opened = id+'@'+opt.v;},read);
+        if (entries.size) throw new Error('duplicate native delivery');
+      } else api.mountCard(card,item,version,()=>{},read);
+    };
+    for (const id of ['s.pptx','native.xlsx','c.csv','a.docx','bad.pdf']) mount(id);
+    mount('native.xlsx');
+    main.addEventListener('replace',()=>mount('c.csv',2));
+    const spacer = document.createElement('div');
+    spacer.style.height = '2400px';
+    main.append(spacer);
+    mount('later.txt');
+    mount('layout.pptx');
+  },Object.fromEntries(Object.entries({
+    's.pptx':pptx,'native.xlsx':xlsx,'c.csv':'"A,B",C\n1,2','new.csv':'内容已更新','a.docx':docx,
+    'bad.pdf':'bad','later.txt':'<img src=x onerror=alert(1)>','layout.pptx':layout
+  }).map(([name,data])=>[name,Buffer.from(data).toString('base64')])));
+  const thumb = name => page.getByRole('button',{name:'预览文件：'+name,exact:true});
+  await thumb('s.pptx').getByText('项目回顾').waitFor();
+  assert.doesNotMatch(await thumb('s.pptx').innerText(),/新计划/);
+  await thumb('native.xlsx').getByText('门店').waitFor();
+  await thumb('native.xlsx').click();
+  assert.equal(await page.locator('main').getAttribute('data-opened'),'native.xlsx@1');
+  await thumb('c.csv').getByText('A,B').waitFor();
+  await thumb('a.docx').getByText('前言').waitFor();
+  assert.doesNotMatch(await thumb('a.docx').innerText(),/第二页/);
+  assert.equal(await page.locator('[id="a.docx"] .pinkie-file-card__meta').innerText(),'· 正文预览');
+  await thumb('bad.pdf').waitFor({state:'detached'});
+  assert.equal(await page.locator('[id="bad.pdf"] button').innerText(),'预览');
+  assert.equal(await page.locator('main').getAttribute('data-reads').then(s=>s.split('native.xlsx@1').length),2);
+  assert.doesNotMatch(await page.locator('main').getAttribute('data-reads'),/later/);
+  await page.locator('main').dispatchEvent('replace');
+  await thumb('c.csv').getByText('内容已更新').waitFor();
+  await thumb('later.txt').scrollIntoViewIfNeeded();
+  await thumb('later.txt').getByText('<img src=x onerror=alert(1)>').waitFor();
+  assert.equal(await page.locator('main img').count(),0);
+  await thumb('layout.pptx').scrollIntoViewIfNeeded();
+  const line = thumb('layout.pptx').getByText('指定位置');
+  assert.deepEqual(await line.evaluate(el=>[el.parentElement.style.left,el.parentElement.style.width,getComputedStyle(el).color]),['10%','50%','rgb(18, 52, 86)']);
+  assert.equal(await page.evaluate(()=>document.body.scrollWidth <= innerWidth),true);
+  await page.evaluate(data=>window.Pinkie.outputPreview.render(document.querySelector('main'),'pptx',
+    {encoding:'base64',data},'layout.pptx',new AbortController().signal),layout.toString('base64'));
+  await page.locator('.pinkie-doc-slide .is-positioned').getByText('指定位置').waitFor();
+  await page.locator('.pinkie-doc-slide summary').click();
+  await page.locator('.pinkie-doc-slide details h2').getByText('指定位置').waitFor();
+  assert.deepEqual(errors,[]);
+});
