@@ -50,9 +50,9 @@
     });
   }
   async function screenshot(input) {
-    let stream = null;
+    let stream = null; const pane = input.closest('openclaw-chat-pane'), key = pane?.state?.sessionKey, ownsDraft = () => input.isConnected && (!pane || pane.state?.sessionKey === key);
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia({video: true, audio: false});
+      stream = await navigator.mediaDevices.getDisplayMedia({video: true, audio: false}); if (!ownsDraft()) return;
       const video = document.createElement('video');
       video.muted = true; video.playsInline = true; video.srcObject = stream;
       // 开播和第一帧合起来最多等 3 秒（监工 07:57、mac2 任务 42 第 5 条）：不出帧的流（0×0 画布、空流、只有音轨）上
@@ -70,7 +70,7 @@
       const canvas = document.createElement('canvas');
       canvas.width = video.videoWidth; canvas.height = video.videoHeight;
       canvas.getContext('2d').drawImage(video, 0, 0);
-      const blob = await pngOf(canvas);
+      const blob = await pngOf(canvas); if (!ownsDraft()) return;
       const target = photoInput(input);
       if (!blob || !target || target.disabled) throw new Error('no frame');
       const now = new Date(), pad = (n) => String(n).padStart(2, '0');
