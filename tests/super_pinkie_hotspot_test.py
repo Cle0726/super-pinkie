@@ -258,5 +258,23 @@ class HiddenChildWindowTests(unittest.TestCase):
                     self.assertIs(calls[0].get("startupinfo"), hidden["startupinfo"])
 
 
+class ProviderReasoningDefaultTests(unittest.TestCase):
+    """修模型配置和旧控制中心写模型时默认开启 reasoning，避免思考内容被关掉。"""
+
+    def test_repair_and_update_api_config_enable_reasoning_by_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cfg = Path(directory) / "openclaw.json"
+            cfg.write_text(json.dumps({"models": {"providers": {
+                "custom": {"apiKey": "sk-1", "model": "m-repaired"}}}}), encoding="utf-8")
+            self.assertTrue(super_pinkie.repair_provider_models(lambda _m: None, cfg))
+            repaired = json.loads(cfg.read_text(encoding="utf-8"))
+            self.assertEqual(repaired["models"]["providers"]["custom"]["models"][0].get("reasoning"), True)
+
+            with mock.patch.object(super_pinkie, "openclaw_config_path", return_value=cfg):
+                super_pinkie.update_api_config("ark", "sk-2", "https://ark.cn-beijing.volces.com/api/v3", "doubao-1", lambda _m: None)
+            updated = json.loads(cfg.read_text(encoding="utf-8"))
+            self.assertEqual(updated["models"]["providers"]["ark"]["models"][0].get("reasoning"), True)
+
+
 if __name__ == "__main__":
     unittest.main()

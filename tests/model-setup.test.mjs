@@ -444,3 +444,52 @@ test('laolao-model-setup UI renders per-model vision switches for managed and ex
   assert.equal(updatedSwitches[0].getAttribute('aria-checked'), 'true');
   assert.equal(updatedSwitches[1].getAttribute('aria-checked'), 'true');
 });
+
+test('proxy-like presets and custom endpoints opt into supportsReasoningEffort while native hosts and explicit false stay intact', async () => {
+  const h = harness(() => ({status: 200, body: {}}));
+  for (const [preset, baseUrl, modelId] of [
+    ['ark', '', 'doubao-seed-2-1-pro-260915'],
+    ['siliconflow', '', 'deepseek-ai/DeepSeek-V3'],
+    ['gemini', '', 'gemini-4-hydrogen'],
+    ['custom', 'https://relay.example.com/v1', 'claude-sonnet-4-6'],
+  ]) {
+    const saved = await h.setup.save({preset, apiKey: KEY, ...(baseUrl ? {baseUrl} : {}), models: [modelId]});
+    const entry = h.cfg.models.providers[saved.providerId].models[0];
+    assert.equal(entry.reasoning, true, `${preset}: reasoning defaults true`);
+    assert.equal(entry.compat?.supportsReasoningEffort, true, `${preset}: supportsReasoningEffort enabled`);
+  }
+  for (const [preset, baseUrl, modelId] of [
+    ['deepseek', '', 'deepseek-v4-pro'],
+    ['zhipu', '', 'glm-5.3'],
+    ['openai', '', 'gpt-6-luna'],
+    ['custom', 'https://open.bigmodel.cn/api/paas/v4', 'glm-custom'],
+  ]) {
+    const saved = await h.setup.save({preset, apiKey: KEY, ...(baseUrl ? {baseUrl} : {}), models: [modelId]});
+    const entry = h.cfg.models.providers[saved.providerId].models[0];
+    assert.equal(entry.reasoning, true, `${preset}: reasoning defaults true`);
+    assert.equal(entry.compat?.supportsReasoningEffort, undefined, `${preset}: native host keeps default compat`);
+  }
+  // Explicit supportsReasoningEffort: false is preserved across save() and setCapability(reasoning: true),
+  // whereas an older custom entry missing compat gets opted in when enabling reasoning.
+  const legacy = harness(() => ({status: 200, body: {}}), {
+    models: {
+      providers: {
+        custom: {
+          baseUrl: 'https://relay.example.com/v1',
+          apiKey: KEY,
+          api: 'openai-completions',
+          models: [
+            {id: 'no-effort', name: 'No Effort', reasoning: false, compat: {supportsReasoningEffort: false}},
+            {id: 'legacy-m', name: 'Legacy', reasoning: false},
+          ],
+        },
+      },
+    },
+  });
+  await legacy.setup.setCapability({providerId: 'custom', modelId: 'no-effort', reasoning: true});
+  assert.equal(legacy.cfg.models.providers.custom.models[0].compat.supportsReasoningEffort, false);
+  await legacy.setup.setCapability({providerId: 'custom', modelId: 'legacy-m', reasoning: true});
+  assert.equal(legacy.cfg.models.providers.custom.models[1].compat.supportsReasoningEffort, true);
+  await legacy.setup.setCapability({providerId: 'custom', modelId: 'legacy-m', reasoning: false});
+  assert.equal(legacy.cfg.models.providers.custom.models[1].reasoning, false);
+});

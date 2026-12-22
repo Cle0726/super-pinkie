@@ -221,11 +221,11 @@ if (!window.__laolaoCleStage) {
     return null;
   }
 
+  const normKey = (k) => (k === 'main' ? 'agent:main:main' : String(k || ''));
   function sessionKey() {
-    const routed = new URL(location.href).searchParams.get('session') || '';
-    if (routed) return routed;
-    const active = document.querySelector('.sidebar-recent-session--active[data-session-key]');
-    return active ? active.dataset.sessionKey || '' : '';
+    const url = new URL(location.href), mode = document.documentElement?.getAttribute?.('data-laolao-mode') || 'chat';
+    const raw = url.searchParams.get('session') || document.querySelector('.sidebar-recent-session--active[data-session-key]')?.dataset?.sessionKey || document.querySelector('openclaw-chat-pane')?.state?.sessionKey || document.querySelector('openclaw-app-shell')?.context?.gateway?.snapshot?.sessionKey || '';
+    return normKey(raw) || (/^\/(?:chat(?:\/|$)|$)/.test(url.pathname) ? `agent:${/^(?:project|thinking|learning|unrestricted|metre)$/.test(mode) ? mode : 'main'}:main` : '');
   }
 
   /* ── 静态签名小标（所有卡片） ── */
@@ -498,7 +498,7 @@ if (!window.__laolaoCleStage) {
   function onEvent(e) {
     const {event: name, payload: p} = (e && e.detail) || {};
     if (!p) return;
-    if (p.sessionKey && p.sessionKey !== sessionKey()) return;
+    if (p.sessionKey && normKey(p.sessionKey) !== sessionKey()) return;
     const d = p.data || {};
     if (name === 'agent' || name === 'session.tool') {
       const stream = p.stream;
