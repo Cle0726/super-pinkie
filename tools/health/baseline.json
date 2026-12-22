@@ -484,7 +484,7 @@
     "ui/injections/laolao-head.fragment.html": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 192,
+      "lines": 191,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -2447,7 +2447,7 @@
     "ui/injections/regions.json": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 363,
+      "lines": 362,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,

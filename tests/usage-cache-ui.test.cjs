@@ -1,6 +1,5 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 
 test('原生用量页刷新时只绘制一张缓存卡，按模型和合计显示命中率', async t => {
   const {REPO_ROOT, installRealControlUi, launchRealBrowser, openRealScenePage, startRealUiServer} =
@@ -50,16 +49,45 @@ test('原生用量页刷新时只绘制一张缓存卡，按模型和合计显�
     assert.deepEqual(pageErrors.map(e => String(e)), []);
   } finally { await context.close(); }
 });
-test('日夜文字与色块对比度', () => {
-  const css = fs.readFileSync('ui/injections/laolao-usage-cache.css','utf8');
-  const rules = [...css.matchAll(/(?:^|\n)([^{}]+)\s*\{([^{}]*--cache-bg:[^{}]+)\}/g)];
-  assert.equal(rules.length, 4);
-  const luminance = hex => { const c=hex.slice(1).match(/../g).map(x=>parseInt(x,16)/255).map(x=>x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4); return .2126*c[0]+.7152*c[1]+.0722*c[2]; };
-  for (const [,selector,body] of rules) {
-    const vals=Object.fromEntries([...body.matchAll(/--cache-(bg|text|muted|hit|miss):\s*(#[a-f\d]{6})/gi)].map(x=>[x[1],x[2]]));
-    for (const [key,min] of [['text',4.5],['muted',4.5],['hit',3],['miss',3]]) {
-      const a=luminance(vals.bg), b=luminance(vals[key]); const ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
-      assert.ok(ratio >= min, `${selector} ${key}: ${ratio}`);
+test('日夜文字与色块对比度', async t => {
+  const {controlStyles} = await import('../tools/study-desk/control-assets.mjs');
+  const {launchRealBrowser} = await import('./visual/lib/real-harness.mjs');
+  const browser = await launchRealBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({reducedMotion: 'reduce'});
+  await page.setContent('<section class="pk-cache"><strong class="pk-cache__rate">70%</strong><div class="pk-cache__numbers">100</div><div class="pk-cache__bar"><span class="pk-cache__fill"></span></div></section>');
+  await page.addStyleTag({content: await controlStyles('.pk-cache__fill')});
+  for (const mode of ['chat', 'metre']) {
+    for (const night of [false, true]) {
+      const colors = await page.evaluate(({mode, night}) => {
+        const root = document.documentElement;
+        root.dataset.laolaoMode = mode;
+        root.dataset.themeMode = night ? 'dark' : 'light';
+        root.toggleAttribute('data-pinkie-night', night);
+        for (const animation of document.getAnimations()) {
+          if (animation instanceof CSSTransition) animation.finish();
+        }
+        const css = selector => getComputedStyle(document.querySelector(selector));
+        return {
+          bg: css('.pk-cache').backgroundColor,
+          text: css('.pk-cache__rate').color,
+          muted: css('.pk-cache__numbers').color,
+          hit: css('.pk-cache__fill').backgroundColor,
+          miss: css('.pk-cache__bar').backgroundColor,
+        };
+      }, {mode, night});
+      t.diagnostic(JSON.stringify({mode,night,colors}));
+      const luminance = rgb => {
+        assert.match(rgb, /^rgb\(/, '面板和色块必须不透明');
+        const [r, g, b] = rgb.match(/\d+/g).map(Number).map(v => v / 255)
+          .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+        return .2126*r + .7152*g + .0722*b;
+      };
+      for (const [key, min] of [['text',4.5],['muted',4.5],['hit',3],['miss',3]]) {
+        const a = luminance(colors.bg), b = luminance(colors[key]);
+        const ratio = (Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+        assert.ok(ratio >= min, `${mode} night=${night} ${key}: ${ratio}`);
+      }
     }
   }
 });
