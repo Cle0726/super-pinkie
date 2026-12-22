@@ -53,8 +53,8 @@
     } else if (!on) tag?.remove();
     combo.classList.toggle(`${B}--on`, on);
   }
-  function hint(text) {
-    const combo = document.querySelector(COMBO);
+  function hint(text, input) {
+    const combo = input?.closest(COMBO);
     let node = combo?.querySelector(`.${B}__hint`);
     if (!text) { node?.remove(); return; }
     if (!combo) { toast(text); return; }
@@ -66,10 +66,12 @@
     node.textContent = text;
   }
   // 原生发送时先清空输入框；没跑成就把命令放回去，不发给模型。
-  function restore(text) {
-    const input = document.querySelector(INPUT);
-    if (!input) return;
-    const pane = input.closest('openclaw-chat-pane') || document.querySelector('openclaw-chat-pane');
+  const paneOf = input => input?.closest('openclaw-chat-pane');
+  const sessionOf = input => paneOf(input)?.state?.sessionKey ?? new URL(location.href).searchParams.get('session');
+  function restore(input, text) {
+    const pane = paneOf(input);
+    const stateDraft = pane?.state?.chatMessage;
+    if ((input.value && input.value !== text) || (stateDraft && stateDraft !== text)) return;
     if (pane?.state && typeof pane.state.chatMessage === 'string') {
       pane.state.chatMessage = text;
       pane.state.requestUpdate?.();
@@ -117,17 +119,23 @@
     });
   }
 
-  const refuse = (reply, raw, message, quiet = false) => {
-    reply(false, message);
-    if (!quiet) hint(message);
-    setTimeout(() => restore(raw), 0);
-    return true;
-  };
-
   // sidebar chat.send 队列调用。返回 true：已处理（reply 已回 res，不往下发）；'rewrite'：request 已改，照常发；false：照常发。
   async function intercept(key, req, reply) {
     const raw = req?.params?.message;
     if (typeof raw !== 'string' || !key || raw[0] !== '!') return false;
+    const inputs = [...document.querySelectorAll(INPUT)];
+    const owners = inputs.filter(input => sessionOf(input) === key);
+    const owner = owners.includes(document.activeElement) ? document.activeElement :
+      owners.length === 1 ? owners[0] : inputs.length === 1 && !sessionOf(inputs[0]) ? inputs[0] : null;
+    const stillOwns = () => owner?.isConnected && (sessionOf(owner) || key) === key;
+    const refuse = (message, quiet = false) => {
+      reply(false, message);
+      if (stillOwns()) {
+        if (!quiet) hint(message, owner);
+        setTimeout(() => { if (stillOwns()) restore(owner, raw); }, 0);
+      }
+      return true;
+    };
     if (!known) await readConfig();
     if (!enabled) return false;
     const bang = parseBang(raw);
@@ -136,31 +144,30 @@
       req.params.message = bang.text;
       return 'rewrite';
     }
-    hint('');
+    if (stillOwns()) hint('', owner);
     const run = confirmed => request('pinkie.shell.run', {sessionKey: key, command: bang.command, ...(confirmed ? {confirmed} : {})}, 30_000);
     let out;
     try {
       out = await run(false);
       if (out?.status === 'confirm') {
-        if (!(await confirmRun(out.command, out.cwd))) return refuse(reply, raw, '没有跑', true);
+        if (!(await confirmRun(out.command, out.cwd))) return refuse('没有跑', true);
         out = await run(true);
       }
     } catch (error) {
       const message = String(error?.message || '命令没跑成');
       if (/还没打开/.test(message)) { enabled = false; return false; }
-      return refuse(reply, raw, message);
+      return refuse(message);
     }
     // 回 ok：原生发送清草稿并马上刷新历史；inject 的「$ 命令」此时已在记录里，本地「!命令」气泡在刷新时被换掉。
     reply(true, {status: 'ok', runId: typeof req.params.idempotencyKey === 'string' ? req.params.idempotencyKey : null});
-    const input = document.querySelector(INPUT);
-    if (input) paintTag(input);
+    if (stillOwns()) paintTag(owner);
     return true;
   }
 
   document.addEventListener('input', event => {
     const input = event.target;
     if (!(input instanceof HTMLTextAreaElement) || !input.matches(INPUT)) return;
-    if (event.isTrusted) hint('');
+    if (event.isTrusted) hint('', input);
     paintTag(input);
   });
 
