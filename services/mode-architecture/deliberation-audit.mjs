@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {RIGOR_LADDER, SPAWN_FALLBACK} from './run-contract.mjs';
-import {WORK_ROLES, classifyWorkKind, clipToolOutput, toolResultText, evidenceGaps, isWorkKind, kindLabel, kindPlanSection, kindRoles, legacyKinds, milestoneCheck, refineKinds, roleFromLabel, tierName, truncatedFinal, workStages} from './work-kinds.mjs';
+import {WORK_ROLES, classifyWorkKind, clipToolOutput, toolResultText, evidenceGaps, evidenceSignals, isWorkKind, kindLabel, kindPlanSection, kindRoles, legacyKinds, milestoneCheck, refineKinds, roleFromLabel, tierName, truncatedFinal, workStages} from './work-kinds.mjs';
 import {COMPLETION_CLAIM, CONTINUATION_ONLY_PROMPT, DELIVERY_CLAIM, DRAFT_KEEP, MODE_BY_AGENT, ROLE_LABELS, SOLVER_LIMITS, TASK_WORKFLOWS, TIER_CONTROL_PREFIX, TIER_RETRY_LIMITS, classifyDeliberationTask, normalizedTaskType, workFirstPrompt} from './mode-constants.mjs';
 import {isHonestIncomplete, resultText, toolResultFailed} from './evidence-rules.mjs';
 import {hashForAudit} from './completion-integrity.mjs';
@@ -231,7 +231,19 @@ function captureVerificationEvidence(state, event = {}) {
   // 改完东西后再打开同一张截图、再跑同一条命令，是新的核对，不是空转：去重时带上最后一次改动的序号。
   // 否则「改完再看一眼」会被当成重复记录丢掉，缺口补不上、还被判没进展而停掉整轮（11-02 隔离实测 K-web-boost）。
   const since = state?.mode !== 'none' && kind !== 'mutation' ? '\n@' + (Number(state.lastMutationSequence) || 0) : '';
-  const digest = hashForAudit(name + '\n' + params + '\n' + output + since);
+  // A render after inspection and a probe after re-rendering are new events,
+  // even if the command, file name, and tool output are identical.
+  let mediaPhase = '', mediaBoundary = '';
+  if (command && !isError && state?.mode !== 'none' && kindsOf(state).some(id=>id==='video_motion' || id==='audio')) {
+    const signals = evidenceSignals({name,params,output,kind,ok:true});
+    if (signals.includes('produced:video') || signals.includes('produced:audio')) mediaPhase = 'render';
+    else if (signals.includes('render_probe') || signals.includes('frames_extracted')) mediaPhase = 'inspect';
+    if (mediaPhase) {
+      const previous = state.verificationEvidence.findLast(row=>row.mediaPhase && row.mediaPhase!==mediaPhase);
+      if (previous) mediaBoundary = '\nmedia@'+previous.sequence;
+    }
+  }
+  const digest = hashForAudit(name + '\n' + params + '\n' + output + since + mediaBoundary);
   if (state.progressDigests.includes(digest)) return null;
   const entry = {
     name,
@@ -239,6 +251,7 @@ function captureVerificationEvidence(state, event = {}) {
     params,
     output,
     digest,
+    ...(mediaPhase ? {mediaPhase} : {}),
     sequence: (Number(state.progressSequence) || 0) + 1,
     at: Date.now(),
     ok: !isError,

@@ -7,6 +7,7 @@
 // 纯函数，不依赖 OpenClaw，可单测。卡片的文字和 personas/*/playbooks 里的打法是同一套做法的
 // 短版；改打法时一起改。证据门禁和档位不在这里，这里只提醒、不拦。
 import path from 'node:path';
+import {simpleVideoEdit} from './work-kinds.mjs';
 
 // 写代码这一种活再分六种情况：做法差别大，混成一张卡小模型分不清该照哪条做。
 const CODE_SITUATIONS = Object.freeze([
@@ -24,11 +25,20 @@ export function codeSituation(prompt = '') {
 }
 
 const CARDS = Object.freeze({
+  audio: {
+    title:'音轨提取与转换', book:'motion-and-video.md',
+    steps:[
+      '只交付声音。先用 ffprobe 看原文件的音轨、语言和时长。没有音轨就说明原因，不合成假音轨。',
+      '用 FFmpeg -map 选定音轨、-vn 去掉画面，另存新文件。容器兼容时直接复制音轨，否则转成用户指定的格式。',
+      '对输出文件运行 ffprobe -v error -show_streams -show_format -of json "输出路径"，核对音轨、声道、时长和截断情况。',
+    ],
+  },
   video_motion: {
     title: '代码视频与剪辑', book:'motion-and-video.md',
     steps: [
       '先定画幅、平台、时长、目标观众和唯一记忆点。运行同目录 video-studio.mjs check，只选能跑通的小样路线。剪现有素材用 FFmpeg，不为裁切或转码重做整片。',
-      '原创先写三栏分镜（画面/声音/帧）。有旁白先量真实录音长度。用 node video-studio.mjs init 新目录，改 shots.json，再用同一工具 plan 新目录/shots.json；按 timeline.json 的起帧、帧数、节拍统一各层。',
+      '原创先写有因果转折的脚本和三栏分镜（画面/声音/帧）。逐镜设计主体动作、景别、运镜起止、焦点、遮挡与下一镜的衔接。去掉字幕还要看得懂；不拿标题轮播、线条和静图缩放当成片。',
+      '用 node video-studio.mjs init 新目录，按题重写 shots.json 和 model.py。先量旁白与配乐，beatTimes 写真实拍点，hitBeat 对齐动作峰值和音效，cutBeat 对齐切镜。plan 新目录/shots.json 后按 timeline.json 驱动 Blender 建模与连续帧或真实运动素材，再在 Remotion 合成。',
       '做两种有实质差异的短样：换构图、镜头运动、叙事节奏，不只换色。同一时间点并排看；3D 另看正面、侧面、俯角和材质高光。选更清楚的方向，先修最差一镜再渲全片。',
       '样片、母带各运行 node video-studio.mjs qc 成片.mp4 [对比版.mp4] [timeline.json]。read 打开每张总览图，查开头两秒、切点前后、尾帧；缩小看字幕遮挡，静音看叙事，单听人声和节拍。报告不是看过：按时间点修复再复测。',
     ],
@@ -174,7 +184,7 @@ const CODE_ADJACENT = new Set(['code', 'debugging', 'automation', 'web_ui', 'app
 // 这条消息该给哪张卡。只管和写代码最近的几种活；别的种类返回空，行为不变。
 export function pickCard(kinds = [], prompt = '', {mode = ''} = {}) {
   const text = String(prompt || '');
-  if (kinds[0] === 'video_motion' && !/(视频播放器|视频编辑器|视频下载器|播放组件|上传视频功能)/.test(text)) return 'video_motion';
+  if (kinds[0] === 'video_motion' || kinds[0] === 'audio') return kinds[0];
   if (mode === 'project' && text.trim().length >= 4) {
     const unsure = !kinds.length || kinds.every(kind => kind === 'simple' || kind === 'pending');
     // 没认出种类：说法像在要改代码的，按写代码给卡。
@@ -218,8 +228,11 @@ export function workCardBlock(kinds = [], prompt = '', {mode = '', sessionKey = 
   if (seen?.has(id) && id !== 'video_motion') return `【这件活：${card.title}】照这个会话前面给过的那张要点卡做（先看现场、小步改、改完真的跑过再说完成）。完整做法：${book}`;
   seen?.add(id);
   const lines = [`【这件活：${card.title}】系统按这条消息认出的种类给的要点，照着做；这是做法，不用念给用户听。`];
-  const trim = id === 'video_motion' && /剪掉|截取|去静音|裁切|压缩|转码|转格式|去水印|提取音轨/.test(prompt);
-  const steps = trim ? [card.steps[0],card.steps.at(-1)] : card.steps;
+  const trim = id === 'video_motion' && simpleVideoEdit(prompt);
+  const steps = trim ? [
+    '只做指定的编辑。先用 ffprobe 查原文件，用 FFmpeg 输出新文件，不覆盖原片；能无损封装就不重编码，精确剪切要核对首尾。',
+    '用 node video-studio.mjs qc 成片.mp4 检查时长、画幅、音轨和切点，用 read 打开总览图。与用户要求和原片对照，确认同步、没有误裁。',
+  ] : card.steps;
   steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
   if (id === 'video_motion' && !trim) {
     const routes = ['代码合成首选已有 Remotion/React 时间线；已有 HTML 工程可沿用 HyperFrames，别两套都装。'];

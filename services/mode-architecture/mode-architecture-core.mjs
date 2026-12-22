@@ -14,9 +14,9 @@ import {codeWatch} from './code-work.mjs';
 import {sessionHintBlock, noteCompaction} from './session-hints.mjs';
 import {designDirectionBlock} from './design-directions.mjs';
 import {deskHintBlock} from './desk.mjs';
-import {WORK_KINDS, WORK_ROLES, waitingSection, artifactPaths, classifyWorkKind, hasEvidenceBackedReview, independentViews, isViewRole, workRoleGate, workRoleTask} from './work-kinds.mjs';
+import {WORK_KINDS, WORK_ROLES, waitingSection, artifactPaths, classifyWorkKind, simpleVideoEdit, hasEvidenceBackedReview, independentViews, isViewRole, workRoleGate, workRoleTask} from './work-kinds.mjs';
 import {rememberKinds, runningBackgroundJobs} from './background-jobs.mjs';
-import {ASK_USER_RULES} from './ask.mjs';
+import {ASK_USER_RULES, creativeTurn, delegatedPreference} from './ask.mjs';
 import {APP_GUIDE_RULES} from './app-guide.mjs';
 import {PLAN_CONTROL_MARK} from './rich-runtime.mjs';
 import {ALWAYS_MEMORY_FILES, AUTO_COMPACTION_RECOVERY_FAILURE, COMPLETION_TRUTH_RULES, CONTINUATION_ONLY_PROMPT, DRAFT_KEEP, GATE_RESEARCH, MODE_ARCHITECTURE_SOURCE, MODE_ARCHITECTURE_TASK, MODE_BY_AGENT, NO_PROGRESS_LIMIT, PERSONA_FILES, RETRY_DIFFERENCE, ROLE_LABELS, TIER_CONTROL_PREFIX, TIER_LIMITS, TIER_RETRY_LIMITS, VALID_TIER, failureReasonFromEvent, isInternalExecutionSession, normalizedTaskType, pinkieStateRoot} from './mode-constants.mjs';
@@ -33,6 +33,7 @@ export class ModeArchitecture {
     this.learning = learning;
     this.compactionEvidenceProvider = null;
     this.lastUserPrompts = new Map();
+    this.creativeBriefs = new Map();
     this.active = new Map();
     this.lastRuns = new Map();
     this.recentCompaction = new Map();
@@ -390,11 +391,18 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     // 绑定了项目文件夹时，相对路径会被解析到项目里，检查点就写错地方、下轮也不会被重新载入；给绝对路径。
     const checkpointRelative = sessionCheckpointRelative(sessionKey);
     const checkpointShown = mode !== 'none' && root && checkpointRelative ? path.join(root, checkpointRelative) : checkpointRelative;
+    const request = String(event.prompt || '').replace(VALID_TIER, '').trim();
+    const realTurn = mode !== 'none' && request && !internalControlText(request) && !runtimeTurnText(request);
+    const creative = realTurn ? creativeTurn(this.creativeBriefs, sessionKey, request, {
+      video: classifyWorkKind(request,{mode}).kind === 'video_motion',
+      edit: simpleVideoEdit(request),
+    }) : {};
+    if (creative.hint) turnContext.push(creative.hint);
     const tier = requestedTier;
     if (tier && sessionKey) {
       const armed = this.arm(sessionKey, tier);
       const state = this.getRun(sessionKey);
-      const taskPrompt = String(event.prompt || '').replace(VALID_TIER, '').trim();
+      const taskPrompt = creative.prompt || request;
       if (state && taskPrompt && !internalControlText(taskPrompt) && !runtimeTurnText(taskPrompt)) {
         state.taskPrompt = taskPrompt;
         classifyTierTask(state, taskPrompt, this.lastUserPrompts.get(sessionKey)?.text || '');
@@ -408,7 +416,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       // 子代理只执行父代理分配的单项职责。若把整份档位运行单也塞给
       // 子代理，它会再次派生同一批角色，形成指数级嵌套和完成通知拥堵。
       if (state?.active && sessionKey === state.parentSessionKey) {
-        const taskPrompt = String(event.prompt || '').trim();
+        const taskPrompt = creative.prompt || String(event.prompt || '').trim();
         if (taskPrompt && !internalControlText(taskPrompt) && !runtimeTurnText(taskPrompt) && !CONTINUATION_ONLY_PROMPT.test(taskPrompt)) {
           state.taskPrompt = taskPrompt;
           classifyTierTask(state, taskPrompt);
@@ -423,7 +431,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     }
     // 技能路由：每条真实的用户消息都按活儿种类自动挑好 1–3 个技能，路径直接给模型（不靠用户点名、不靠模型自己翻）。
     if (mode !== 'none') {
-      const routedPrompt = String(event.prompt || '').replace(VALID_TIER, '').trim();
+      const routedPrompt = creative.prompt || request;
       if (metre) {
         // Metre：只留项目速览（绑定项目里真实的命令和目录）和改完自动查语法，两样都是现场事实，不是打法。
         try {
@@ -432,7 +440,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
           const broken = codeWatch.block(sessionKey);
           if (broken) turnContext.push(broken);
         } catch {}
-      } else if (routedPrompt && !internalControlText(routedPrompt) && !runtimeTurnText(routedPrompt) && !CONTINUATION_ONLY_PROMPT.test(routedPrompt)) {
+      } else if (!creative.ask && realTurn && !CONTINUATION_ONLY_PROMPT.test(routedPrompt)) {
         try {
           const routed = routingKinds(classifyWorkKind(routedPrompt, {mode}), routedPrompt, {mode});
           if (routed.kinds?.length && !['simple', 'pending'].includes(routed.kind)) rememberKinds(sessionKey, routed.kinds);
@@ -529,6 +537,9 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     let state = this.getRun(parent);
     const toolParams = JSON.stringify(event.params || {});
     const toolName = String(event.toolName || '');
+    if (toolName === 'ask_user' && delegatedPreference(this.creativeBriefs.get(ctx.sessionKey),event.params)) {
+      return {block:true,blockReason:'用户已委托你直接做完，这个创作偏好请你决定，继续制作并自行复查。涉及费用、隐私、外发等授权仍须单独确认。'};
+    }
     const researchTool = /(?:^|[._:-])(?:read|exec|shell|bash|search|grep|find|browser)(?:$|[._:-])/i.test(toolName);
     const offTaskArchitectureRead = MODE_ARCHITECTURE_SOURCE.test(toolParams)
       && !MODE_ARCHITECTURE_TASK.test(String(state?.taskPrompt || ''));
