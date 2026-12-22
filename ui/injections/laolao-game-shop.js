@@ -270,19 +270,20 @@
   async function mountCodex(host, ctx) {
     host.classList.add('pks-page', 'pks-codex');
     pageHead(host, {kicker: 'CODEX', title: '图鉴'});
-    const g = G(); const local = ctx.local?.() || {}; let tab = local.codexTab || 'monsters';
+    const g = G(); const local = ctx.local?.() || {}; let tab = local.codexTab || 'monsters', revision = 0;
     const tabs = el('div', 'pkg-seg'); const body = el('div', 'pks-codex__body'); host.append(tabs, body);
     for (const [id, label] of [['monsters', '错题怪'], ['forms', '形态'], ['items', '收藏品']]) { const b = el('button', '', label); b.type = 'button'; b.setAttribute('aria-selected', String(id === tab)); b.addEventListener('click', () => { tab = id; local.codexTab = id; tabs.querySelectorAll('button').forEach(x => x.setAttribute('aria-selected', String(x === b))); load(); }); tabs.append(b); }
     await Promise.all([g.manifest(), g.forms().catch(() => []), g.state().catch(() => null)]);
-    load();
+    if (!revision && host.isConnected) load();
+    function paint(summary, grid) { body.replaceChildren(el('p', 'pks-codex__lede', summary), grid); }
     async function load() {
-      body.replaceChildren(el('p', 'pkb-empty', '翻开图鉴…'));
+      const ticket = ++revision; body.replaceChildren(el('p', 'pkb-empty', '翻开图鉴…'));
+      const live = () => ticket === revision && host.isConnected;
       if (tab === 'monsters') {
         let caught = [], active = [];
         try { [caught, active] = await Promise.all([g.call('monsters.list', {filter: 'captured'}).then(r => r.monsters || []), g.call('monsters.list', {filter: 'active'}).then(r => r.monsters || [])]); } catch { /* 空图鉴 */ }
-        body.replaceChildren();
+        if (!live()) return;
         const seen = new Set([...caught, ...active].map(m => m.species)), got = new Set(caught.map(m => m.species));
-        body.append(el('p', 'pks-codex__lede', `收服 ${caught.length} 只 · 见过 ${seen.size} / ${SPECIES.length} 种。每收服 10 只得 1 金印。`));
         const grid = el('div', 'pks-dex');
         for (const [sp, name, region] of SPECIES) {
           const c = el('article', 'pks-dex__card'); c.dataset.state = got.has(sp) ? 'caught' : seen.has(sp) ? 'seen' : 'unknown';
@@ -291,23 +292,22 @@
           c.append(pic, el('small', 'pkg-kicker', region.toUpperCase()), el('b', '', seen.has(sp) ? name : '？？？'), el('em', '', got.has(sp) ? `收服 ${n}` : seen.has(sp) ? '遇见过' : '没遇见'));
           grid.append(c);
         }
-        body.append(grid);
+        paint(`收服 ${caught.length} 只 · 见过 ${seen.size} / ${SPECIES.length} 种。每收服 10 只得 1 金印。`, grid);
       } else if (tab === 'forms') {
         const forms = await g.forms(true).catch(() => []);
-        body.replaceChildren(el('p', 'pks-codex__lede', `${forms.filter(f => f.owned).length} / ${forms.length} 个形态 · ${forms.filter(f => f.awakened).length} 个觉醒`));
+        if (!live()) return;
         const grid = el('div', 'pks-dex is-forms');
         for (const f of forms) { const c = el('article', 'pks-dex__card'); c.dataset.state = f.awakened ? 'caught' : f.owned ? 'seen' : 'unknown'; c.style.setProperty('--tone', RARITY[f.rarity]?.tone); const pic = el('div', 'pks-dex__art'); const i = el('img'); i.alt = ''; i.decoding = 'async'; i.src = g.iconArt(f.id); if (g.avatarArt?.(f.id)) i.classList.add('is-avatar'); pic.append(i); c.append(pic, el('small', 'pkg-kicker', RARITY[f.rarity]?.label || f.rarity), el('b', '', f.owned ? f.name : '？？？'), el('em', '', f.awakened ? '已觉醒' : f.owned ? `Lv.${f.level?.lv || 1}` : f.howToGet || '')); grid.append(c); }
-        body.append(grid);
+        paint(`${forms.filter(f => f.owned).length} / ${forms.length} 个形态 · ${forms.filter(f => f.awakened).length} 个觉醒`, grid);
       } else {
         const s = await g.refresh().catch(() => null); const owned = new Set(s?.items?.owned || []);
-        let cat = null; try { cat = await g.call('shop.catalog'); } catch { /* 没货架也能看已有的 */ }
-        const names = G().cache.itemNames ||= {};
-        for (const list of Object.values(cat?.shelves || {})) for (const it of list) if (it.kind !== 'form') names[it.itemId] = it.name;
-        body.replaceChildren(el('p', 'pks-codex__lede', `收藏品 ${owned.size} 件（命中特效、粒子主题、大招过场、结算动画、书封、贴纸、称号）。`));
+        const cat = await g.call('shop.catalog').catch(() => null);
+        if (!live()) return;
+        for (const list of Object.values(cat?.shelves || {})) learnNames(list);
         const grid = el('div', 'pks-dex is-items');
         const ids = [...owned]; if (!ids.length) grid.append(el('p', 'pkb-empty', '还没有收藏品。商店每日货架和扭蛋会掉。'));
         for (const id of ids) { const slot = id.split(':')[0]; const c = el('article', 'pks-dex__card'); c.dataset.state = 'caught'; c.append(preview({kind: slot, itemId: id}), el('small', 'pkg-kicker', (KIND[slot] || ['ITEM'])[0]), el('b', '', itemName(id)), el('em', '', s?.items?.equipped?.[slot] === id ? '装备中' : '')); grid.append(c); }
-        body.append(grid);
+        paint(`收藏品 ${owned.size} 件（命中特效、粒子主题、大招过场、结算动画、书封、贴纸、称号）。`, grid);
       }
     }
   }
