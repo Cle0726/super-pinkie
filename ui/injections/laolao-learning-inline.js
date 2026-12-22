@@ -630,12 +630,12 @@
       const area = node('div', 'pinkie-il-lab-area');
       const pool = node('div', 'pinkie-il-pair-pool'); pool.setAttribute('aria-label', '待分桶的键值对');
       const buckets = node('div', 'pinkie-il-buckets');
-      const place = (id, bucket) => {
+      const place = (id, bucket, restoreFocus = false) => {
         if (!pairs.some(pair => pair.id === id)) return;
-        this.data.visual.state.assignments[id] = bucket;
-        this.data.visual.state.phase = 'shuffle'; this.selectedPair = '';
+        this.data.visual.state.assignments[id] = bucket; this.data.visual.state.phase = 'shuffle'; this.selectedPair = '';
         this.enqueue('visual', {state: {assignments: {[id]: bucket}, phase: 'shuffle'}});
         preserve(this.element, () => this.renderContent());
+        if (restoreFocus) this.body.querySelector(`[data-pinkie-bucket-button="${bucket}"]`)?.focus({preventScroll: true});
       };
       const pairButton = pair => {
         const chip = node('div', 'pinkie-il-button pinkie-il-pair', `(${pair.key}, 1)`);
@@ -661,7 +661,7 @@
       for (let index = 0; index < record.definition.workers; index++) {
         const bucket = node('div', 'pinkie-il-bucket'); bucket.dataset.pinkieBucket = String(index);
         bucket.append(node('strong', '', `桶 ${index + 1}`));
-        const put = button(`放入桶 ${index + 1}`, () => this.selectedPair ? place(this.selectedPair, index) : this.say('先点选一个键值对，或直接拖到这里'));
+        const put = button(`放入桶 ${index + 1}`, event => this.selectedPair ? place(this.selectedPair, index, event.detail === 0 && document.activeElement === event.currentTarget) : this.say('先点选一个键值对，或直接拖到这里'));
         put.dataset.pinkieBucketButton = String(index); bucket.append(put);
         bucket.addEventListener('dragover', event => { if (!Array.from(event.dataTransfer.types).includes('application/x-pinkie-pair')) return; event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'move'; });
         bucket.addEventListener('drop', event => {

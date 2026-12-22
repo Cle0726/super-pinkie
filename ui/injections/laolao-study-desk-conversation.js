@@ -7,7 +7,7 @@
   let panel=null,thread=null,input=null,status=null,sendButton=null,stopButton=null,fullHost=null,currentKey='',timer=0;
   const key=()=>desk()?.conversationKey?.()||'';
   const active=()=>Boolean(panel?.isConnected&&!panel.hidden&&doc.dataset.pinkieStudyDesk==='desk'&&doc.dataset.laolaoMode==='learning');
-  const state=()=>{const k=key();if(!states.has(k))states.set(k,{messages:[],draft:'',loaded:false,loading:null,running:false,runId:null,started:0,version:0});return states.get(k);};
+  const state=()=>{const k=key();if(!states.has(k))states.set(k,{messages:[],draft:'',loaded:false,loading:null,running:false,runId:null,started:0,draftRevision:0});return states.get(k);};
   const request=(method,params={},timeout=30000)=>{const k=key();if(!/^agent:learning:desk-chat:/.test(k))throw Error('学习台对话还没有准备好');return desk().request(method,{...params,sessionKey:k},timeout);};
   const messageText=m=>typeof m?.content==='string'?m.content:Array.isArray(m?.content)?m.content.filter(p=>p.type==='text').map(p=>p.text||'').join('\n'):String(m?.text||'');
   const stamp=m=>{const n=Number(m.timestamp??m.at??m.createdAt);return Number.isFinite(n)?n<1e11?n*1000:n:Date.parse(m.timestamp||m.at||m.createdAt)||0;};
@@ -63,7 +63,7 @@
     const composer=el('form','pk-chat-compose'),mark=el('span','pk-chat-pencil');mark.append(desk().icon('pencil',{size:'xs'}));input=el('textarea');input.rows=1;input.placeholder='接着问碧琪…';input.setAttribute('aria-label','学习台聊天输入');
     sendButton=el('button','pk-chat-send','发送');sendButton.type='submit';sendButton.disabled=true;stopButton=el('button','pk-chat-stop','停止');stopButton.type='button';stopButton.hidden=true;
     stopButton.addEventListener('click',async()=>{const s=state();try{await request('chat.abort',{runId:s.runId});s.running=false;s.error='已停止';clearTimeout(timer);render();}catch(error){s.error=error.message;render();}});
-    input.addEventListener('input',()=>{state().draft=input.value;sendButton.disabled=state().running||!input.value.trim();});
+    input.addEventListener('input',()=>{const s=state();s.draftRevision++;s.draft=input.value;sendButton.disabled=s.running||!input.value.trim();});
     input.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();if(!sendButton.disabled)composer.requestSubmit();}});
     composer.addEventListener('submit',event=>{event.preventDefault();const text=input.value.trim();if(text&&!state().running)void send(text).catch(()=>{});});
     const close=el('button','pk-chat-fold','⌘J 收起');close.type='button';close.addEventListener('click',()=>window.__pinkieDeskSplit?.close());composer.append(mark,input,sendButton,stopButton,close);
@@ -83,9 +83,9 @@
   }
   async function send(text){
     if(!String(text).trim())return;open();await loadHistory();const k=key(),s=state();if(s.running)throw Error('等碧琪说完，或先点停止');
-    const message=String(text).trim(),id=crypto.randomUUID();s.started=Date.now();s.error='';s.running=true;s.runId=null;s.draft='';input.value='';s.messages.push({id:'desk-user-'+id,role:'user',content:message,timestamp:s.started});render();
+    const message=String(text).trim(),id=crypto.randomUUID(),draftRevision=s.draftRevision;s.started=Date.now();s.error='';s.running=true;s.runId=null;s.draft='';input.value='';s.messages.push({id:'desk-user-'+id,role:'user',content:message,timestamp:s.started});render();
     try{const result=await request('chat.send',{message,idempotencyKey:id},30000);if(k!==key())return result;s.runId=result.runId||id;scheduleFallback();return result;}
-    catch(error){if(k===key()){s.running=false;s.error='发送失败：'+error.message;s.draft=message;input.value=message;render();}throw error;}
+    catch(error){if(k===key()){s.running=false;s.error='发送失败：'+error.message;if(s.draftRevision===draftRevision){s.draft=message;input.value=message;}render();}throw error;}
   }
   window.addEventListener('pinkie:gateway-event',event=>{
     const e=event.detail,p=e?.payload;if(e?.event!=='chat'||p?.sessionKey!==key())return;const s=state();if(p.runId&&s.runId&&p.runId!==s.runId)return;

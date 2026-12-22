@@ -1,4 +1,10 @@
-## 接力卡（最后更新：2026-12-16 19:57 UTC+8，Dot iOS 协调 · 云端 Linux）
+## 接力卡（最后更新：2026-12-21，K7-D 隔离闭环）
+
+- 状态：**已合并，K7-1★ 真实技能从历史 4/5 补到当前 5/5**。产品 [#941](https://github.com/Cle0726/super-pinkie/pull/941)、[#943](https://github.com/Cle0726/super-pinkie/pull/943)、[#1034](https://github.com/Cle0726/super-pinkie/pull/1034)、[#1174](https://github.com/Cle0726/super-pinkie/pull/1174) 均已入主线。#1034 保留 YAML 多行块，#1174 补单行特殊字符的安全引号。
+- [Track K7-D](https://github.com/Cle0726/super-pinkie/issues/1019#issuecomment-7922501560)：`super-pinkie@3c1a290486234b089f488ef8b48af2f7621db158` × `cle-core@175c7ed89d4fa41b20bb79355b9c1f0a81d3abbe`。第五项 `huashu-nuwa` 真实仓安装后，Core 读回 344 字符的多行描述、报告 `eligible:true`，并实际进入技能提示词快照。是隔离技能发现与提示词验收，不是带账号真实 LLM 对话。
+- 以下保留旧基准的历史接力记录与当时的未测项；不再表示当前在途或当前门禁状态。最终口径见 [K7 收口](K7.md#k7-最终收口2026-12-21)。
+
+## 历史接力卡（2026-12-16 19:57 UTC+8，Dot iOS 协调 · 云端 Linux）
 
 - 状态：**卡住，未自查通过，保持草稿**。K7-1★ 第五项历史实测失败且新头未补测，C2、C7 等证据未齐。
 - 分支和 PR：[产品 #1034](https://github.com/Cle0726/super-pinkie/pull/1034)，分支 dot/20261216-k7-multiline-description；已核代码 HEAD 5f62f0490e3523ac21e4e17c1762b63e60b38e58。当前主线基准 ac1fd35b42432b364c7c536bac88124e8e1a1b7f。

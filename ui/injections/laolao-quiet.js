@@ -131,8 +131,8 @@
   };
   window.clearInterval = clearPaced(nativeClearInterval);
   window.clearTimeout = clearPaced(nativeClearTimeout);
-  function wake() {
-    const was = idle();
+  function wake(leavingMetre) {
+    const was = leavingMetre === true || idle();
     lastActive = Date.now();
     if (!was) return;
     for (const rec of paced.values()) if (rec.due - lastActive > rec.ms) { nativeClearTimeout.call(window, rec.timer); arm(rec, 0); }
@@ -140,7 +140,7 @@
   for (const type of ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'focusin', 'visibilitychange']) {
     window.addEventListener(type, wake, {capture: true, passive: true});
   }
-  window.addEventListener('pinkie:quiet-change', wake);
+  window.addEventListener('pinkie:quiet-change', () => wake(!quiet)); // 离开时状态已翻转，仍应补跑被拖住的轮询。
   const NativeSocket = window.WebSocket;
   if (typeof NativeSocket === 'function' && typeof Proxy === 'function') {
     const RUN_EVENT = /"event":"(?:chat|agent)"/;
