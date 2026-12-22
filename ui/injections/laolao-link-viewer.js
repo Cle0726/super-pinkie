@@ -46,14 +46,15 @@
 
   let removeKeyListener = null;
   let loadTimer = null;
-  let didLoad = false;
+  let didLoad = false, opener = null;
 
-  const close = () => {
+  const close = (restore = true) => {
     const viewer = document.getElementById(viewerId);
+    const target = restore && viewer?.contains(document.activeElement) ? opener : null;
+    opener = null;
     if (viewer) {
-      viewer.classList.remove("is-open");
-      // 让淡出动画跑完再移除，避免突兀
-      setTimeout(() => viewer.remove(), 180);
+      viewer.classList.remove("is-open"); viewer.inert = true;
+      setTimeout(() => viewer.remove(), 180); // 淡出后移除
     }
     removeKeyListener?.();
     removeKeyListener = null;
@@ -62,6 +63,7 @@
       loadTimer = null;
     }
     didLoad = false;
+    if (target?.isConnected) target.focus?.({preventScroll: true});
   };
 
   // 优先用 navigator.clipboard，老上下文回退到 execCommand
@@ -107,22 +109,21 @@
     setTimeout(() => { btn.textContent = resetText || original; }, 1800);
   };
 
-  const open = (url) => {
+  const open = (url, trigger = document.activeElement) => {
     if (!url) return;
     const bridge = browserBridge();
     if (bridge) {
       bridge.postMessage({ action: "open", url });
       return;
     }
-    // Windows 版没有侧栏浏览器；多数网站禁止被 iframe 嵌入，预览只会白屏。
-    // 网页直接交给系统默认浏览器，file: 等其他地址仍走下面的预览。
+    // 无原生侧栏时，Windows 的 HTTP(S) 仍交给系统浏览器。
     const windowsOpen = window.pywebview?.api?.open_external;
     if (document.documentElement?.dataset.pinkiePlatform === "windows" && windowsOpen && /^https?:/i.test(url)) {
       windowsOpen(url);
       return;
     }
-    close();
-
+    close(false);
+    opener = trigger;
     const viewer = document.createElement("div");
     viewer.id = viewerId;
     viewer.className = "laolao-link-viewer";
@@ -216,11 +217,10 @@
       if (!didLoad) showFallback(viewer, url);
     }, EMBED_TIMEOUT_MS);
 
-    closeBtn.addEventListener("click", close);
+    closeBtn.addEventListener("click", () => close());
 
     externalBtn.addEventListener("click", () => {
-      // 先试 window.open —— WKWebView 如果实现了 createWebView 代理会
-      // 开新窗口；没实现的话返回 null，再回退到剪贴板。
+      // 优先让 WKWebView 代理打开窗口，否则回退到剪贴板。
       let opened = null;
       try {
         opened = window.open(url, "_blank", "noopener,noreferrer");
@@ -247,15 +247,17 @@
     });
 
     const onKeyDown = (event) => {
-      if (event.key === "Escape") close();
+      if (event.key !== "Escape") return;
+      if (viewer.contains(event.target)) { event.preventDefault(); event.stopPropagation(); }
+      close();
     };
     document.addEventListener("keydown", onKeyDown, true);
     removeKeyListener = () => document.removeEventListener("keydown", onKeyDown, true);
 
-    // iframe.src 必须在插入到 DOM 之后再赋值，否则某些 WebKit 版本会
-    // 错过 load 事件
+    // WebKit：先把 iframe 加入 DOM，再赋 src，避免漏掉 load。
     document.body.append(viewer);
     iframe.src = url;
+    closeBtn.focus({preventScroll: true});
     requestAnimationFrame(() => viewer.classList.add("is-open"));
   };
 
@@ -366,12 +368,10 @@
         try { target = new URL(href, window.location.href).href; } catch (_) { return; }
         if (!ALLOW_PROTOCOLS.test(target)) return;
       }
-      // 如果链接目标是图片且 image-viewer 会接管，让它先处理。
-      // image-viewer 的选择器只匹配 img 元素，不匹配 a 元素，所以
-      // a[href] 永远不会被它截到——这里直接处理即可。
+      // 看图器只接管 img；这里接管聊天里的 a[href]。
       event.preventDefault();
       event.stopImmediatePropagation();
-      open(target);
+      open(target, link);
     },
     true // capture，抢在原生 target=_blank 之前
   );
