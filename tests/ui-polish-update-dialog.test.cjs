@@ -68,6 +68,54 @@ test('静默更新不抢焦点：同版不下载，坏线路切换，校验后�
   } finally {await page.close();}
 });
 
+test('断网后恢复：不重复下载或抢焦点，已装上同版后清掉旧提示、徽标和安装入口', {skip:!playwright,timeout:30000}, async()=>{
+  const page=await newPage();
+  try {
+    await page.context().setOffline(true);
+    await page.setContent('<html data-laolao-mode="chat"><body><input id="typing"><div id="pinkie-native-window-controls"><button data-act="update" title="检查更新" aria-label="主动拉取更新"></button></div></body></html>');
+    await page.evaluate(()=>{
+      window.mock={current:'4.1',version:'4.2.0',network:'interrupted',downloads:0,installs:0};
+      const m=window.mock;
+      window.pywebview={api:{
+        check_for_updates:async route=>{
+          if(m.network==='offline') throw Error('offline');
+          return {route,available:true,version:m.version,currentVersion:m.current};
+        },
+        prepare_update:async()=>{
+          m.downloads++;
+          if(m.network==='interrupted') return {ready:false,temporaryError:true};
+          return {available:true,ready:true,version:m.version};
+        },
+        apply_update:async()=>{m.installs++;return {started:true};},
+      }};
+      document.querySelector('input').focus();
+    });
+    for(const name of ['background','dialog']) await page.addScriptTag({path:path.join(ui,'laolao-update-'+name+'.js')});
+    const tick=(next={})=>page.evaluate(next=>{
+      Object.assign(window.mock,next);
+      return window.Pinkie.updates.run();
+    },next);
+    const notice=page.locator('#pinkie-update-ready');
+    const badge=page.locator('[data-act="update"]');
+    await tick();
+    assert.equal(await page.locator('.has-update,#pinkie-update-ready,#pinkie-update-v2').count(),0);
+    await tick({network:'online'});
+    await tick();
+    await tick({network:'offline'});
+    assert.equal(await notice.count(),1);
+    assert.match(await badge.getAttribute('title'),/4\.2\.0/);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'typing');
+    assert.equal(await page.evaluate(()=>window.mock.downloads),3);
+    await tick({network:'online',current:'v4.2.0.0'});
+    assert.equal(await page.locator('.has-update,#pinkie-update-ready,#pinkie-update-v2').count(),0);
+    assert.equal(await badge.getAttribute('title'),'检查更新');
+    assert.equal(await badge.getAttribute('aria-label'),'主动拉取更新');
+    await page.evaluate(()=>window.__pinkieUpdateDialog.open());
+    assert.equal(await page.locator('#pinkie-update-v2').getAttribute('data-stage'),'current');
+    assert.deepEqual(await page.evaluate(()=>[window.mock.downloads,window.mock.installs]),[3,0]);
+  } finally {await page.close();}
+});
+
 test('real progress, unknown total, background continuation and retry', {skip: !playwright, timeout: 30000}, async () => {
   const page = await newPage();
   try {

@@ -220,7 +220,7 @@
       const info = await api().check_for_updates(state.route);
       state.notesOpen = false;
       if (info?.temporaryError || info?.supported === false) { state.errorAt = 0; state.errorMessage = info?.message || ''; state.stage = 'error'; }
-      else if (info?.available) { state.info = info; state.stage = info.ready ? 'ready' : 'available'; }
+      else if (window.Pinkie?.updates?.isOffer(info) ?? info?.available) { state.info = info; state.stage = info.ready ? 'ready' : 'available'; }
       else { state.info = null; state.stage = 'current'; }
     } catch (_) { state.errorAt = 0; state.stage = 'error'; }
     finally { state.busy = false; paint(); }
@@ -262,7 +262,7 @@
     if (!supported()) return false;
     mount();
     if (state.busy) { paint(); return true; }
-    if (info?.available) { state.info = info; state.stage = 'available'; state.notesOpen = false; paint(); }
+    if (window.Pinkie?.updates?.isOffer(info) ?? info?.available) { state.info = info; state.stage = info.ready ? 'ready' : 'available'; state.notesOpen = false; paint(); }
     else if (state.stage === 'ready') paint();
     else void check();
     return true;
