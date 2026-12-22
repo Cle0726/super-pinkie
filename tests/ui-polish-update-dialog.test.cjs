@@ -13,6 +13,61 @@ test.after(async () => {
   await browser?.close();
 });
 
+test('静默更新不抢焦点：同版不下载，坏线路切换，校验后跨重载只提示一次，点击才安装', {skip:!playwright}, async () => {
+  const page = await newPage();
+  try {
+    await page.route('http://localhost/updates',r=>r.fulfill({contentType:'text/html',body:
+      '<html data-laolao-mode="chat"><body><input id="typing"><div id="pinkie-native-window-controls"><button data-act="update"></button></div></body></html>'}));
+    async function load() {
+      await page.goto('http://localhost/updates');
+      await page.evaluate(()=>{
+        localStorage.setItem('pinkie-update-route','official');
+        const offer = {available:true,currentVersion:'2.8.0',version:'2.9.0'};
+        window.calls = [];
+        window.pywebview={api:{
+          check_for_updates:async route=>({...offer,route}),
+          prepare_update:async route=>{
+            window.calls.push(route);
+            return route==='official' ? {ready:false,temporaryError:true} : {...offer,ready:true};
+          },
+          apply_update:async()=>{window.calls.push('install');return {started:true};},
+        }};
+        document.querySelector('input').focus();
+      });
+      for (const name of ['background','dialog']) await page.addScriptTag({path:path.join(ui,'laolao-update-'+name+'.js')});
+    }
+    await load();
+    const native = require('node:fs').readFileSync(path.join(__dirname,'../app/windows_bridge_scripts.py'),'utf8')
+      .split('BRIDGE_SCRIPT = r"""')[1].split('"""')[0];
+    await page.evaluate(() => {
+      document.getElementById('pinkie-native-window-controls').remove();
+      const schedule=window.setInterval;
+      window.setInterval=(callback,ms,...args)=>{
+        if(ms===7200000){window.periodic=callback;return 1;}
+        return schedule(callback,ms,...args);
+      };
+    });
+    await page.addScriptTag({content:native});
+    for (const version of ['2.7','v2.8.0.0','','invalid']) {
+      await page.evaluate(version=>window.Pinkie.updates.run({available:true,version,currentVersion:'2.8.0'}),version);
+    }
+    assert.deepEqual(await page.evaluate(()=>window.calls),[]);
+    await page.evaluate(()=>Promise.all([window.periodic(),window.__pinkieCheckForUpdates()]));
+    assert.deepEqual(await page.evaluate(()=>window.calls),['official','mirror']);
+    assert.equal(await page.locator('#pinkie-update-v2').count(),0);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'typing');
+    await page.locator('#pinkie-update-ready').click();
+    await page.getByRole('button',{name:'安装并重启'}).waitFor();
+    await load();
+    await page.evaluate(()=>window.Pinkie.updates.run());
+    assert.equal(await page.locator('.has-update').count(),1);
+    assert.equal(await page.locator('#pinkie-update-ready,#pinkie-update-v2').count(),0);
+    await page.evaluate(()=>window.__pinkieUpdateDialog.open());
+    await page.getByRole('button',{name:'安装并重启'}).click();
+    assert.deepEqual(await page.evaluate(()=>window.calls),['official','mirror','install']);
+  } finally {await page.close();}
+});
+
 test('real progress, unknown total, background continuation and retry', {skip: !playwright, timeout: 30000}, async () => {
   const page = await newPage();
   try {

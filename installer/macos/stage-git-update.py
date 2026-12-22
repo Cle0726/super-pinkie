@@ -246,10 +246,30 @@ def remote_tag(repo, tag):
     return target
 
 
+def installed_version():
+    if not guard_release_build():
+        return ''
+    try:
+        value = (BUNDLE_ROOT / 'VERSION').read_text(encoding='utf-8').strip().removeprefix('v')
+        return value if VERSION_TEXT.fullmatch(value) else ''
+    except OSError:
+        return ''
+
+
+def newer(tag, current):
+    def key(value):
+        return (tuple(map(int, value.split('.'))) + (0, 0, 0, 0))[:4]
+    return bool(tag and current and any(key(current)) and key(tag[1:]) > key(current))
+
+
 def check():
     repo = selected_repo()
     route = choose_route(repo)
     tag = latest_release(repo)
+    installed = installed_version()
+    if installed and not newer(tag, installed):
+        return {'supported': True, 'available': False, 'currentVersion': installed,
+                'temporaryError': not bool(tag), 'route': ROUTE}
     branch = branch_of(repo) if repo else 'main'
     current = git(repo, 'rev-parse', 'HEAD') if repo else None
     latest = remote_tag(repo, tag) if tag else remote_head(repo, branch)
@@ -258,7 +278,7 @@ def check():
     # claim the App is definitely current based on the checkout alone.
     return {'supported': True, 'available': True, 'route': ROUTE, 'mirror': route if ROUTE == 'mirror' else '',
             **({'version': tag[1:]} if tag else {}), **LATEST_NOTES,
-            'unchangedCheckout': current is not None and current == latest}
+            'currentVersion': installed, 'unchangedCheckout': current is not None and current == latest}
 
 
 def parse_git_progress(text):
@@ -363,6 +383,9 @@ def prepare():
         try:
             choose_route(repo)
             tag = latest_release(repo)
+            installed = installed_version()
+            if installed and not newer(tag, installed):
+                return {'available': False, 'ready': False, 'currentVersion': installed}
             source = ('+refs/tags/' + tag) if tag else None
             if repo:
                 ensure_clean(repo)
