@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {deflateRawSync} from 'node:zlib';
+import {word,pdf} from './helpers/delivery-docs.mjs';
 import {fileURLToPath} from 'node:url';
 import {ArtifactStore, registerArtifacts} from '../services/mode-architecture/artifacts.mjs';
 import {FileDeliveryTracker} from '../services/mode-architecture/file-delivery.mjs';
@@ -82,31 +82,6 @@ test('大图片分块预览绑定历史版本，切换版本不能串图', t => 
   assert.ok(original.equals(Buffer.from(chunks.join(''),'base64')));
   assert.throws(()=>store.read(id,1,-1),/无效/);
 });
-
-function word() {
-  const xml = Buffer.from('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>正文测试</w:t></w:r></w:p><w:tbl><w:tr><w:tc><w:p><w:r><w:t>表格测试</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>');
-  const zip = deflateRawSync(xml), name = Buffer.from('word/document.xml');
-  const local = Buffer.alloc(30), central = Buffer.alloc(46), end = Buffer.alloc(22);
-  local.writeUInt32LE(0x04034b50); local.writeUInt16LE(8,8); local.writeUInt16LE(name.length,26);
-  central.writeUInt32LE(0x02014b50); central.writeUInt16LE(8,10); central.writeUInt32LE(zip.length,20);
-  central.writeUInt32LE(xml.length,24); central.writeUInt16LE(name.length,28);
-  end.writeUInt32LE(0x06054b50); end.writeUInt16LE(1,10); end.writeUInt32LE(30+name.length+zip.length,16);
-  return Buffer.concat([local,name,zip,central,name,end]);
-}
-
-function pdf() {
-  const objects = ['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>',
-    ...[1,2].map(()=> '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 180 120] /Resources << >> /Contents 5 0 R >>'),
-    '<< /Length 22 >>\nstream\n0 0 1 rg 0 0 40 40 re f\nendstream'];
-  let text = '%PDF-1.4\n';
-  const entries = objects.map((body,i) => {
-    const offset = text.length;
-    text += (i+1)+' 0 obj\n'+body+'\nendobj\n';
-    return String(offset).padStart(10,'0')+' 00000 n \n';
-  });
-  return Buffer.from(text+'xref\n0 6\n0000000000 65535 f \n'+entries.join('')+
-    'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+text.length+'\n%%EOF');
-}
 
 test('真实浏览器：聊天大图、Word 表格、Markdown 和 PDF 翻页，作品库同一份文件直接预览', async t => {
   const {root,ctx} = fixture(t);
