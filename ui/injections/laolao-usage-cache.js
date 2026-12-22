@@ -66,7 +66,9 @@ function aggregateCacheMetrics(models = []) {
       card.classList.toggle('pk-usage-no-cache', title.includes('缓存命中率') && value?.textContent.trim() === '—');
     }
     if (typeof document.createTreeWalker !== 'function') return;
-    for (const root of [page, document.querySelector('.dashboard-header')].filter(Boolean)) {
+    // Only translate UI copy: provider/model IDs, session labels and search suggestions are caller data.
+    const labels = page.querySelectorAll('.content-header .page-sub, .usage-presets button, .usage-summary-card--throughput .usage-summary-value');
+    for (const root of [...labels, document.querySelector('.dashboard-header__breadcrumb-current')].filter(Boolean)) {
       const walker = document.createTreeWalker(root, 4);
       while (walker.nextNode()) {
         const node = walker.currentNode;
