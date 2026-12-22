@@ -11,7 +11,7 @@ import time
 from urllib.request import ProxyHandler, build_opener
 
 
-OLD = "8517c9a8e4a942f4979d65b5315696f7cc8e60ec"
+OLD = "b0b2c7b2a6a3c395a25d1618dafa2327392ba156"
 NEW = os.environ.get("PINKIE_EXPECTED_COMMIT", "b860be60daa45f32fa79435317a693c1efcbef81")
 CORE = "d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b"
 PORT = 5255
@@ -173,7 +173,7 @@ class Probe:
         port = PHASE_PORT[label]
         info=json_read(self.app/"Contents/Resources/SuperPinkie/build-info.json")
         assert info["commit"]==expected and info["guard"] is True and info["channel"]=="release",info
-        assert info["version"] == ("2.5.56" if label == "new" else "2.5.55"), info
+        assert info["version"] == ("2.5.57" if label == "new" else "2.5.56"), info
         assert (info["core"],info["coreVersion"],info["coreSha256"])==("cle","2027.1.1",CORE),info
         checkout=self.command()
         fingerprint={str(f.relative_to(self.root)):sha(f) for f in self.files}
@@ -234,7 +234,7 @@ class Probe:
     def run(self):
         for port in PHASE_PORT.values():
             fail_port(port)
-        assert sha(self.old_zip) == "8875a6f4025c75a0390f12f56de9a3f9f0fd876adc44e24ae8e8a30bea2fa264"
+        assert sha(self.old_zip) == "cfcb82b6c4f94d7a0aa2de0694550d99b2d524e82bcaa8c9582cd7b64404128e"
         self.report["package_sha256"] = {"old": sha(self.old_zip), "candidate": sha(self.new_zip)}
         put_json(self.receipt, self.report)
         self.cmd("old-unpack", ["/usr/bin/ditto", "-x", "-k", self.old_zip, self.apps], 300)
@@ -302,7 +302,7 @@ def backup_probe(root, source):
         put(root/name, "")
     probe=Probe(root, source, root/"old-placeholder.zip", root/"new-placeholder.zip")
     put_json(probe.app/"Contents/Resources/SuperPinkie/build-info.json",
-             {"version":"2.5.55","channel":"release","commit":OLD,"core":"cle"})
+             {"version":"2.5.56","channel":"release","commit":OLD,"core":"cle"})
     probe.package_tool("backup-current")
 
 
