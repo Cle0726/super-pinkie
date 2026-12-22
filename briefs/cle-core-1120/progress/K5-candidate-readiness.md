@@ -599,3 +599,32 @@ python tools\cle-pkg-win\restore.py --yes
 [主线清单](https://github.com/Cle0726/super-pinkie/blob/2f64b8a8fe5d1ab6d97a8a6067550728207f7488/core-manifest.json) 与 [候选清单](https://github.com/Cle0726/super-pinkie/blob/7e42aed768f771ebfd05c1895c25d0e4c1fc829e/core-manifest.json) 都指定 `cle-core-v2027.1.1.tgz`，SHA-256 为 `d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b`。**这只说明指定的内核归档相同，不代表桌面包相同。** 后续核对按提交、运行编号及尝试次数、平台与包型、原包 SHA-256 对应到[迁移记录](https://github.com/Cle0726/super-pinkie/blob/7e42aed768f771ebfd05c1895c25d0e4c1fc829e/briefs/cle-core-1120/progress/K5-candidate-migration-check.md)。换包后旧记录只作对照；本表不作试用或发布结论。
 
 **2026-12-14 UTC 补记：** 上表的[候选运行 49126755817](https://github.com/Cle0726/super-pinkie/actions/runs/49126755817) 最终失败。Windows 便携版迁移、单文件版迁移和 `windows-smoke` 均未通过，`candidate-evidence` 已跳过。后续的[Windows 单文件 EXE 复验](https://github.com/Cle0726/super-pinkie/actions/runs/49178586775)通过，不代表该轮三包验收通过。
+
+---
+
+## 11. 2026-12-22 增补：Windows `v2027.1.1` 隔离实测补齐与实际发版事实台账
+
+> 本节只追加、不删改 §1–§10 历史快照。事实均于 2026-12-22 经 GitHub Release API 与 Windows 隔离实测复核。
+
+### 11.1 Windows `K5-1★ / K5-2★`（`v2.5.54 ↔ eb663182 / v2027.1.1`）已补齐
+
+- 已按 `review/K5.md` §2.3 完成 Windows 端 `v2.5.54` 官方便携包（`89f68cd9...`）↔ 全绿主线 CI [`50982594579`](https://github.com/Cle0726/super-pinkie/actions/runs/50982594579) `super-pinkie-windows` 产物（artifact `17516573527`，`eb663182`，SHA-256 `0b49b41a...`，`core=cle / coreVersion=2027.1.1 / coreSha256=d131a83d...`）三阶段隔离升级/回退实测。
+- 关键结果：`backup-current.py --yes` / `install-cle.py --yes` / `restore.py --yes` 及两阶段 4/4 `setup.py` 全 `rc=0`；6 类合成数据三阶段运行时真实读出完全一致（`all_reads_equal=true`）；10 个非配置用户文件三阶段逐字节一致，`openclaw.json` 升级后仅新增 `/session/reset/mode = "idle"`，回退后 11 个文件全部与升级前逐字节一致（`rollback_hashes_equal_s1=true`）；C4 正式环境快照开工/收工一致（`c4_unchanged=true`）；`build_channel_test.py` + `cle_pkg_win_test.py` **19/19 OK**。详 [K5-win.md](K5-win.md) 与 [K5-win-evidence-summary.md](K5-win-evidence-summary.md)。
+
+### 11.2 正式发版台账核实（修正早期「仍停在 v2.5.54」表述）
+
+经 GitHub Releases API 实查，`Cle0726/super-pinkie` 已发布两版基于 `cle-core-v2027.1.1` 的正式版：
+
+| 版本 | 发布时间（UTC） | Tag 对象 SHA | 关键资产 SHA-256 | 说明 |
+|---|---|---|---|---|
+| [`v2.5.55`](https://github.com/Cle0726/super-pinkie/releases/tag/v2.5.55) | `2026-12-16T17:52:04Z` | `eb66f8553f6abb996554bb9211f908241a0e0be4` | Win 便携 `7bd32f18...`、Win EXE `952835b0...`、Mac `8875a6f4...` | C.le. 工作底座切换正式版（「碧琪换上了自己的工作底座」） |
+| [`v2.5.56`](https://github.com/Cle0726/super-pinkie/releases/tag/v2.5.56) | `2026-12-20T16:18:40Z` | `4a660086dfad2f9f9023303c4753596871ef12ba` | Win 便携 `e3a90358...`、Win EXE `ecddbe60...`、Mac `cfcb82b6...` | 当前最新正式版 |
+
+`Cle0726/cle-core` 最新 Release 仍为 `cle-core-v2027.1.1`（`2026-12-03T16:52:32Z`，tag 提交 `2ad29481`），仓库当前仍为 `public`（按用户 2026-12-04 决定延后至全计划收尾一次性转回私有）。
+
+### 11.3 K5 仍未闭环项（如实保留，不代签）
+
+1. **Mac `K5-1★ / K5-2★` `v2027.1.1` 逐 key diff 缺口**：PR [`#876`](https://github.com/Cle0726/super-pinkie/pull/876) 已于 `2026-12-07` 合入（`ccddfdb3`），但其 §18/§20 如实记录 `openclaw.json` 在 `v2027.1.1` 升级/回退后的逐 key 归一化 diff 未归档，且设置/记忆未在该脚本内直测 RPC（仅靠 `#850` §9.9.5 旁证）；待 Mac 侧按需补齐或由 `UNIFIED-REVIEW-2.md` 最终裁定。
+2. **`K1-1★` 仓库收尾转私有**：待全计划（K6/K7/K8）最终收尾时一次性将 `Cle0726/cle-core` 切回 `PRIVATE` 并复跑私有态 `CLE_CORE_TOKEN` 拉包 CI。
+3. **`K5-6★` 历史失效补丁引用收尾**：原 3 处非主路径脚本中 2 处（`tools/work-panel/markdown-acceptance.mjs`、`tools/claude-deploy/prepare-work-first-completion.py`）已不再引用已删补丁；仅余 `tools/work-panel/build-markdown-preview.mjs` 一处（待 Mac Swift 迁移后处理）。
+4. **`UNIFIED-REVIEW-1.md` 改签与 `UNIFIED-REVIEW-2.md` 终审**：归 `summary` 组于全计划统一验收统一裁定。
