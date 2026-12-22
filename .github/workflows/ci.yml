@@ -45,6 +45,16 @@ jobs:
           npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
           "$deps/node_modules/.bin/playwright" install --with-deps webkit chromium
           echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
+      - name: Capture reviewed UI on the pinned runtime
+        if: github.event.pull_request.number == 1181
+        run: node tools/review-1181.mjs
+      - uses: actions/upload-artifact@v4
+        if: github.event.pull_request.number == 1181
+        with:
+          name: review-1181-linux
+          path: ${{ runner.temp }}/review-1181
+          if-no-files-found: error
+          retention-days: 2
       - name: Verify M5 visual baseline 3x determinism and <=0.1% diff on Linux Chromium
         env:
           PINKIE_VISUAL_REPEAT: "3"
@@ -226,6 +236,16 @@ jobs:
           & (Join-Path $deps 'node_modules/.bin/playwright.cmd') install webkit chromium-headless-shell
           if ($LASTEXITCODE -ne 0) { throw 'Unable to install WebKit / Chromium for browser tests' }
           "NODE_PATH=$(Join-Path $deps 'node_modules')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Capture reviewed UI on the pinned runtime
+        if: github.event.pull_request.number == 1181
+        run: node tools/review-1181.mjs
+      - uses: actions/upload-artifact@v4
+        if: github.event.pull_request.number == 1181
+        with:
+          name: review-1181-win32
+          path: ${{ runner.temp }}/review-1181
+          if-no-files-found: error
+          retention-days: 2
       - name: Check background WebView2 and Chromium without activating a window
         timeout-minutes: 5
         shell: pwsh
