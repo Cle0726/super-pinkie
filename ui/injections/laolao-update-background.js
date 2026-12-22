@@ -5,6 +5,8 @@
   const pinkie = window.Pinkie ||= {};
   let ui, lastNotice = '';
   const key = 'pinkie-update-ready-notified-v1';
+  const updateButton = () => document.querySelector('#pinkie-native-window-controls [data-act="update"]');
+  const labels = new WeakMap();
   function parts(version) {
     const match = /^v?(\d{1,9}(?:\.\d{1,9}){0,3})$/.exec(String(version || '').trim());
     return match ? match[1].split('.').map(Number).concat(0,0,0).slice(0,4) : null;
@@ -15,9 +17,27 @@
     const at = a.findIndex((n,i) => n !== b[i]);
     return at >= 0 && a[at] > b[at];
   }
+  // Development checkouts can lack a version; keep their manual update flow.
+  function isOffer(info) {
+    return !!info?.available && (!parts(info.currentVersion)?.some(Boolean) || newer(info.version,info.currentVersion));
+  }
+  function clearReady() {
+    document.getElementById('pinkie-update-ready')?.remove();
+    const button = updateButton();
+    if (!button) return;
+    button.classList.remove('has-update');
+    for (const [name,value] of labels.get(button) || []) {
+      if (value === null) button.removeAttribute(name);
+      else button.setAttribute(name,value);
+    }
+    labels.delete(button);
+  }
   function ready(info) {
     if (!info?.ready || !parts(info.version)) return;
-    const button = document.querySelector('#pinkie-native-window-controls [data-act="update"]');
+    const button = updateButton();
+    if (button && !labels.has(button)) {
+      labels.set(button,['title','aria-label'].map(name=>[name,button.getAttribute(name)]));
+    }
     const text = '新版 ' + info.version + ' 已就绪，点击查看安装选项';
     button?.classList.add('has-update');
     button?.setAttribute('title', text);
@@ -48,7 +68,7 @@
     }
     if (!ui || !ui.supported() || ui.state.busy || ui.node()) return;
     const {state, api, paint} = ui;
-    const previous = state.stage === 'ready' ? state.info : null;
+    let previous = state.stage === 'ready' ? state.info : null;
     const preferred = state.route;
     const routes = [preferred, preferred === 'mirror' ? 'official' : 'mirror'];
     state.busy = true;
@@ -60,6 +80,12 @@
         try {
           const info = offer && (offer.route || 'official') === route ? offer : await api().check_for_updates(route);
           if (!info || info.temporaryError) continue;
+          // Network errors and lagging mirrors don't invalidate a checked package.
+          // Only discard it when the installed version itself has caught up.
+          if (previous && parts(info.currentVersion)?.some(Boolean) && !newer(previous.version,info.currentVersion)) {
+            previous = state.info = null;
+            clearReady();
+          }
           if (info.supported === false || !info.available || !newer(info.version,info.currentVersion)) {
             if (offer && newer(offer.version,offer.currentVersion) && (offer.route || 'official') !== route) continue;
             state.stage = 'current';
@@ -95,5 +121,5 @@
       setTimeout(tick,15000);
     }
   }
-  pinkie.updates = Object.freeze({run,ready,bind});
+  pinkie.updates = Object.freeze({run,ready,bind,isOffer});
 })();
