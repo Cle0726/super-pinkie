@@ -236,6 +236,34 @@ class MigrationEvidenceTests(unittest.TestCase):
             verified = subprocess.run([*common[:2], "verify", *common[2:]], capture_output=True, text=True)
             self.assertNotEqual(verified.returncode, 0)
 
+    def test_windows_only_receipt_enforces_all_windows_proofs_and_rejects_platform_mismatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            names = evidence.package_names("2.5.55", platforms="windows")
+            self.assertEqual(set(names), {"windows_portable", "windows_onefile"})
+            paths = {kind: root / name for kind, name in names.items()}
+            for kind, path in paths.items():
+                path.write_bytes(("signed win fixture " + kind).encode())
+                self.hashes[kind] = evidence.file_hash(path)
+            self.reports["windows_portable"]["candidate_sha256"] = self.hashes["windows_portable"]
+            self.reports["windows_startup"]["candidate_sha256"] = self.hashes["windows_portable"]
+            self.reports["windows_onefile"]["candidate_sha256"] = self.hashes["windows_onefile"]
+            win_reports = {k: self.reports[k] for k in ("windows_portable", "windows_onefile", "windows_startup")}
+            receipt = evidence.assemble_receipt(
+                paths=paths, reports=win_reports, run_id=7, commit=self.commit, version="2.5.55",
+                previous_commit=self.old, previous_version="2.5.54", platforms="windows",
+            )
+            self.assertEqual(receipt["platforms"], "windows")
+            evidence.verify_receipt(
+                receipt, paths=paths, run_id=7, commit=self.commit,
+                version="2.5.55", previous_commit=self.old, platforms="windows",
+            )
+            with self.assertRaisesRegex(ValueError, "platform scope mismatch"):
+                evidence.verify_receipt(
+                    receipt, paths=paths, run_id=7, commit=self.commit,
+                    version="2.5.55", previous_commit=self.old, platforms="all",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

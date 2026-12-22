@@ -13,6 +13,13 @@ on:
       old_tag:
         description: "Current user version to upgrade from"
         default: v2.5.56
+      platforms:
+        description: "Target desktop platforms to build and verify (all or windows)"
+        type: choice
+        options:
+          - all
+          - windows
+        default: all
 
 permissions:
   contents: read
@@ -37,6 +44,7 @@ jobs:
   macos-release-package:
     # Build the signed package here once. The tag workflow must reuse these bytes.
     # Verify packaging without a tag; do not upload a public release asset.
+    if: ${{ inputs.platforms != 'windows' }}
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -474,6 +482,7 @@ jobs:
 
   macos-data-migration:
     needs: macos-release-package
+    if: ${{ inputs.platforms != 'windows' }}
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -525,6 +534,7 @@ jobs:
 
   ui-parity:
     needs: [macos-release-package, windows]
+    if: ${{ inputs.platforms != 'windows' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -541,6 +551,20 @@ jobs:
 
   candidate-evidence:
     # A partial or rerun job set cannot produce a publishable receipt.
+    # Windows-only runs still require every non-Mac job to succeed and every Mac job to be skipped.
+    if: >-
+      ${{ !cancelled() &&
+      needs.verify.result == 'success' &&
+      needs.notes.result == 'success' &&
+      needs.windows.result == 'success' &&
+      needs.windows-smoke.result == 'success' &&
+      needs.windows-legacy-smoke.result == 'success' &&
+      needs.windows-in-place-update.result == 'success' &&
+      needs.windows-live-channel-update.result == 'success' &&
+      needs.windows-data-migration.result == 'success' &&
+      needs.windows-onefile-migration.result == 'success' &&
+      ((inputs.platforms == 'windows' && needs.macos-release-package.result == 'skipped' && needs.macos-data-migration.result == 'skipped' && needs.ui-parity.result == 'skipped') ||
+       (inputs.platforms != 'windows' && needs.macos-release-package.result == 'success' && needs.macos-data-migration.result == 'success' && needs.ui-parity.result == 'success')) }}
     needs:
       - verify
       - notes
@@ -558,6 +582,7 @@ jobs:
     timeout-minutes: 30
     env:
       OLD_TAG: ${{ inputs.old_tag || 'v2.5.56' }}
+      PLATFORMS: ${{ inputs.platforms || 'all' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -571,6 +596,7 @@ jobs:
           name: windows-release
           path: ${{ runner.temp }}/acceptance/assets
       - uses: actions/download-artifact@v4
+        if: ${{ inputs.platforms != 'windows' }}
         with:
           name: macos-release
           path: ${{ runner.temp }}/acceptance/assets
@@ -587,10 +613,12 @@ jobs:
           name: windows-onefile-migration-receipt
           path: ${{ runner.temp }}/acceptance/onefile
       - uses: actions/download-artifact@v4
+        if: ${{ inputs.platforms != 'windows' }}
         with:
           name: macos-migration-receipt
           path: ${{ runner.temp }}/acceptance/macos
       - uses: actions/download-artifact@v4
+        if: ${{ inputs.platforms != 'windows' }}
         with:
           name: macos-native-receipt
           path: ${{ runner.temp }}/acceptance/native
@@ -600,16 +628,20 @@ jobs:
           set -euo pipefail
           version="$(tr -d '[:space:]' < VERSION)"
           [[ "$OLD_TAG" == v2.5.56 && "$version" == 2.5.57 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$PLATFORMS" == all || "$PLATFORMS" == windows ]]
           previous="$(git rev-parse --verify "refs/tags/$OLD_TAG^{commit}")"
           root="$RUNNER_TEMP/acceptance"
           mkdir "$root/reports"
           cp "$root/portable/report.json" "$root/reports/windows-portable.json"
           cp "$root/startup/startup.json" "$root/reports/windows-startup.json"
           cp "$root/onefile/onefile-migration.json" "$root/reports/windows-onefile.json"
-          cp "$root/macos/receipt.json" "$root/reports/macos-migration.json"
-          cp "$root/native/stock-diagnostic-receipt.json" "$root/reports/macos-native.json"
+          if [[ "$PLATFORMS" != windows ]]; then
+            cp "$root/macos/receipt.json" "$root/reports/macos-migration.json"
+            cp "$root/native/stock-diagnostic-receipt.json" "$root/reports/macos-native.json"
+          fi
           args=(--assets "$root/assets" --receipt "$root/release-acceptance.json" --run-id "$GITHUB_RUN_ID"
-            --commit "$GITHUB_SHA" --version "$version" --previous-commit "$previous" --previous-version "${OLD_TAG#v}")
+            --commit "$GITHUB_SHA" --version "$version" --previous-commit "$previous" --previous-version "${OLD_TAG#v}"
+            --platforms "$PLATFORMS")
           python3 tools/release/candidate_evidence.py create "${args[@]}" --reports "$root/reports"
           python3 tools/release/candidate_evidence.py verify "${args[@]}"
       - uses: actions/upload-artifact@v4

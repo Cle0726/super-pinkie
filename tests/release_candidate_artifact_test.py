@@ -63,7 +63,25 @@ class CandidateArtifactTests(unittest.TestCase):
         self.assertIn("candidate_evidence.py create", body)
         self.assertIn("candidate_evidence.py verify", body)
         self.assertNotIn("continue-on-error", body)
-        self.assertNotIn("if: ", body)
+        self.assertIn("inputs.platforms == 'windows'", body)
+        for req in (
+            "needs.verify.result == 'success'",
+            "needs.notes.result == 'success'",
+            "needs.windows.result == 'success'",
+            "needs.windows-smoke.result == 'success'",
+            "needs.windows-legacy-smoke.result == 'success'",
+            "needs.windows-in-place-update.result == 'success'",
+            "needs.windows-live-channel-update.result == 'success'",
+            "needs.windows-data-migration.result == 'success'",
+            "needs.windows-onefile-migration.result == 'success'",
+            "needs.macos-release-package.result == 'skipped'",
+            "needs.macos-data-migration.result == 'skipped'",
+            "needs.ui-parity.result == 'skipped'",
+            "needs.macos-release-package.result == 'success'",
+            "needs.macos-data-migration.result == 'success'",
+            "needs.ui-parity.result == 'success'",
+        ):
+            self.assertIn(req, body)
         self.assertNotIn("gh release create", WORKFLOW)
 
     def test_current_release_uses_reviewed_previous_packages(self):

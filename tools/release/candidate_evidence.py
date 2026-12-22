@@ -28,14 +28,21 @@ def file_hash(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def package_names(version):
+PLATFORMS = frozenset({"all", "windows"})
+
+
+def package_names(version, platforms="all"):
+    if platforms not in PLATFORMS:
+        raise ValueError("Invalid release platforms")
     if not isinstance(version, str) or not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", version):
         raise ValueError("Invalid release version")
-    return {
+    names = {
         "windows_portable": f"super-pinkie-windows-{version}-portable.zip",
         "windows_onefile": f"super-pinkie-windows-{version}.exe",
-        "macos": f"super-pinkie-macos-{version}.zip",
     }
+    if platforms == "all":
+        names["macos"] = f"super-pinkie-macos-{version}.zip"
+    return names
 
 
 def validate_migration(report, kind, digest, commit, previous_commit):
@@ -127,31 +134,35 @@ def validate_mac_native(report, digest):
         raise ValueError("Mac native timeout allowance exceeded or used on the old baseline")
 
 
-def validate_reports(reports, asset_hashes, commit, previous_commit):
-    required = {"windows_portable", "windows_onefile", "macos", "mac_native", "windows_startup"}
+def validate_reports(reports, asset_hashes, commit, previous_commit, platforms="all"):
+    if platforms not in PLATFORMS:
+        raise ValueError("Invalid release platforms")
+    kinds = ("windows_portable", "windows_onefile", "macos") if platforms == "all" else ("windows_portable", "windows_onefile")
+    required = set(kinds) | {"windows_startup"} | ({"mac_native"} if platforms == "all" else set())
     if not isinstance(reports, dict) or set(reports) != required:
-        raise ValueError("Acceptance requires all three migrations and both native smoke reports")
+        raise ValueError("Acceptance requires all platform migrations and native smoke reports")
     if (not re.fullmatch(r"[0-9a-f]{40}", commit)
             or not re.fullmatch(r"[0-9a-f]{40}", previous_commit) or commit == previous_commit):
         raise ValueError("Candidate and baseline commits must be distinct full hashes")
-    if not isinstance(asset_hashes, dict) or set(asset_hashes) != {"windows_portable", "windows_onefile", "macos"}:
-        raise ValueError("Three release-package hashes are required")
-    for kind in ("windows_portable", "windows_onefile", "macos"):
+    if not isinstance(asset_hashes, dict) or set(asset_hashes) != set(kinds):
+        raise ValueError("Expected exact release-package hashes for target platforms")
+    for kind in kinds:
         sha = asset_hashes[kind]
         if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
             raise ValueError(f"Invalid {kind} package digest")
         validate_migration(reports[kind], kind, sha, commit, previous_commit)
     validate_startup(reports["windows_startup"], asset_hashes["windows_portable"], commit)
-    validate_mac_native(reports["mac_native"], asset_hashes["macos"])
+    if platforms == "all":
+        validate_mac_native(reports["mac_native"], asset_hashes["macos"])
 
 
-def assemble_receipt(*, paths, reports, run_id, commit, version, previous_commit, previous_version):
-    names = package_names(version)
-    package_names(previous_version)
+def assemble_receipt(*, paths, reports, run_id, commit, version, previous_commit, previous_version, platforms="all"):
+    names = package_names(version, platforms=platforms)
+    package_names(previous_version, platforms=platforms)
     if tuple(map(int, previous_version.split("."))) >= tuple(map(int, version.split("."))):
         raise ValueError("Previous release must have an older version")
     if type(run_id) is not int or run_id < 1 or not isinstance(paths, dict) or set(paths) != set(names):
-        raise ValueError("A candidate run and exactly three package paths are required")
+        raise ValueError("A candidate run and exact target package paths are required")
     assets = {}
     for kind, name in names.items():
         path = Path(paths[kind])
@@ -159,21 +170,26 @@ def assemble_receipt(*, paths, reports, run_id, commit, version, previous_commit
             raise ValueError(f"{kind}: unexpected release asset name")
         assets[kind] = {"name": name, "sha256": file_hash(path), "size": path.stat().st_size}
     validate_reports(reports, {kind: item["sha256"] for kind, item in assets.items()},
-                     commit, previous_commit)
-    return {
+                     commit, previous_commit, platforms=platforms)
+    receipt = {
         "schema": 1, "run_id": run_id, "commit": commit, "version": version,
         "previous_commit": previous_commit, "previous_version": previous_version,
         "assets": assets, "reports": reports,
     }
+    if platforms != "all":
+        receipt["platforms"] = platforms
+    return receipt
 
 
-def verify_receipt(receipt, *, paths, run_id, commit, version, previous_commit):
+def verify_receipt(receipt, *, paths, run_id, commit, version, previous_commit, platforms="all"):
     if not isinstance(receipt, dict) or not isinstance(receipt.get("previous_version"), str):
         raise ValueError("Invalid acceptance receipt")
+    if receipt.get("platforms", "all") != platforms:
+        raise ValueError("Acceptance receipt platform scope mismatch")
     expected = assemble_receipt(
         paths=paths, reports=receipt.get("reports"), run_id=run_id,
         commit=commit, version=version, previous_commit=previous_commit,
-        previous_version=receipt["previous_version"],
+        previous_version=receipt["previous_version"], platforms=platforms,
     )
     if receipt != expected:
         raise ValueError("Acceptance receipt identity or package bytes do not match")
@@ -191,11 +207,12 @@ def main():
     parser.add_argument("--previous-commit", required=True)
     parser.add_argument("--previous-version")
     parser.add_argument("--reports", type=Path)
+    parser.add_argument("--platforms", choices=("all", "windows"), default="all")
     args = parser.parse_args()
-    names = package_names(args.version)
+    names = package_names(args.version, platforms=args.platforms)
     if (args.assets.is_symlink() or not args.assets.is_dir()
             or {p.name for p in args.assets.iterdir()} != set(names.values())):
-        raise ValueError("Asset directory must contain only the three exact package names")
+        raise ValueError("Asset directory must contain only the exact target package names")
     paths = {kind: args.assets / name for kind, name in names.items()}
     if args.action == "create":
         if args.reports is None or args.previous_version is None or args.receipt.exists():
@@ -208,13 +225,15 @@ def main():
         reports = {
             "windows_portable": read("windows-portable.json"),
             "windows_onefile": read("windows-onefile.json"),
-            "macos": read("macos-migration.json"),
-            "mac_native": read("macos-native.json"),
             "windows_startup": read("windows-startup.json"),
         }
+        if args.platforms == "all":
+            reports["macos"] = read("macos-migration.json")
+            reports["mac_native"] = read("macos-native.json")
         receipt = assemble_receipt(paths=paths, reports=reports, run_id=args.run_id,
                                    commit=args.commit, version=args.version,
-                                   previous_commit=args.previous_commit, previous_version=args.previous_version)
+                                   previous_commit=args.previous_commit, previous_version=args.previous_version,
+                                   platforms=args.platforms)
         with args.receipt.open("x", encoding="utf-8") as stream:
             json.dump(receipt, stream, ensure_ascii=False, indent=2)
             stream.write("\n")
@@ -225,8 +244,9 @@ def main():
         if args.previous_version is not None and receipt.get("previous_version") != args.previous_version:
             raise ValueError("Acceptance baseline version mismatch")
         verify_receipt(receipt, paths=paths, run_id=args.run_id, commit=args.commit,
-                       version=args.version, previous_commit=args.previous_commit)
-    print(f"Three exact release packages and migration receipts verified for run {args.run_id}")
+                       version=args.version, previous_commit=args.previous_commit,
+                       platforms=args.platforms)
+    print(f"{len(names)} exact release packages and migration receipts verified for run {args.run_id} ({args.platforms})")
 
 
 if __name__ == "__main__":
