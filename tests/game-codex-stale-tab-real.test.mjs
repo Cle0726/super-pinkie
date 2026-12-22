@@ -1,41 +1,52 @@
-import './visual/lib/empty-upstream-env.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {assertRealPageLoaded, installRealControlUi, launchRealBrowser, openRealScenePage, startRealUiServer} from './visual/lib/real-harness.mjs';
+import {fileURLToPath} from 'node:url';
+import {playwright} from '../tools/study-desk/harness.mjs';
 
-test('图鉴只显示当前页签的最新结果，迟回的错题怪列表不会改写其他页签或同页的新版', {timeout: 180_000}, async t => {
-  const installed = installRealControlUi();
-  let server, browser;
-  t.after(async () => {
-    try { await browser?.close(); } finally { try { await server?.close(); } finally { installed.cleanup(); } }
-  });
-  server = await startRealUiServer({controlUiDir: installed.controlUiDir, runDir: installed.runDir, ports: [0]});
-  browser = await launchRealBrowser();
+const injection = name => fileURLToPath(new URL(`../ui/injections/laolao-game-${name}`, import.meta.url));
+
+test('图鉴只显示当前页签的最新结果，迟回的错题怪列表不会改写其他页签或同页的新版', async t => {
+  const browser = await playwright().chromium.launch({headless: true});
+  t.after(() => browser.close());
   for (const theme of ['day', 'night']) for (const width of [390, 820]) await t.test(`${width}px · ${theme}`, async () => {
-    const {page, context, pageErrors} = await openRealScenePage(browser, server.origin, 'sidebar-expanded', theme);
+    const context = await browser.newContext({viewport: {width, height: 900}});
     try {
-      await assertRealPageLoaded(page);
-      await page.setViewportSize({width, height: 900});
-      await page.waitForFunction(() => window.__pinkieGameShop && window.__pinkieStudyDesk);
+      const page = await context.newPage();
+      page.setDefaultTimeout(7000);
+      const pageErrors = [];
+      page.on('pageerror', error => pageErrors.push(error.message));
+      await page.route('**/*', route => route.abort());
+      // The production injection registers and renders the view; the desk and backend are isolated.
+      const night = theme === 'night';
+      await page.setContent(`<!doctype html><html data-theme-mode="${night ? 'dark' : 'light'}"
+        data-laolao-mode="learning"${night ? ' data-pinkie-night' : ''}><body>
+        <main id="pinkie-study-desk" data-theme="${theme}"><section class="view"></section></main>
+      </body></html>`);
+      await page.addStyleTag({path: injection('hud.css')});
+      await page.addStyleTag({path: injection('shop.css')});
       await page.evaluate(() => {
-        const game = window.__pinkieGame;
-        const call = game.call.bind(game);
+        const views = new Map();
         const fixture = window.__codexReads = {pending: [], unexpected: []};
-        game.call = async (method, ...args) => {
-          if (method === 'monsters.list') return new Promise(resolve => fixture.pending.push({resolve, filter: args[0].filter}));
-          if (method === 'shop.catalog') return {shelves: {}};
-          if (method === 'state' || method === 'forms.list') return call(method, ...args);
-          fixture.unexpected.push(method);
-          throw new Error('图鉴夹具不允许这个操作：' + method);
+        window.__pinkieStudyDesk = {registerView: (id, view) => views.set(id, view)};
+        fixture.mount = () => views.get('gamecodex').mount(document.querySelector('.view'), {});
+        window.__pinkieGame = {
+          cache: {itemNames: {}},
+          art: () => '',
+          manifest: async () => ({}),
+          forms: async () => [{id: 'fixture-form', name: '合成形态', owned: true, rarity: 'N'}],
+          iconArt: () => '',
+          state: async () => ({}),
+          refresh: async () => ({items: {owned: []}}),
+          async call(method, params) {
+            if (method === 'monsters.list') return new Promise(resolve => fixture.pending.push({resolve, filter: params.filter}));
+            if (method === 'shop.catalog') return {shelves: {}};
+            fixture.unexpected.push(method);
+            throw new Error('图鉴夹具不允许这个操作：' + method);
+          },
         };
-        const url = new URL(location.href);
-        url.searchParams.set('session', 'agent:learning:dashboard:codex-fixture');
-        history.replaceState(history.state, '', url);
-        document.documentElement.dataset.laolaoMode = 'learning';
-        window.dispatchEvent(new Event('laolao:modechange'));
       });
-      await page.waitForSelector('#pinkie-study-desk', {state: 'attached'});
-      await page.evaluate(() => window.__pinkieStudyDesk.go('gamecodex'));
+      await page.addScriptTag({path: injection('shop.js')});
+      await page.evaluate(() => window.__codexReads.mount());
       const codex = page.locator('.pks-codex');
       const items = codex.getByRole('button', {name: '收藏品', exact: true});
       const monsters = codex.getByRole('button', {name: '错题怪', exact: true});
