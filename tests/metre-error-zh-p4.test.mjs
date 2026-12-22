@@ -4,7 +4,7 @@
 // 修复前：审批行显示「没批成：gateway timeout」，toast 显示「没改成：[object Object]」，允许清单状态行
 // 显示「读不到审批设置：gateway socket unavailable」「没存上：undefined」，解锁框错误行显示「gateway timeout」。
 // 修复后：界面上只放中文说明，原文进 console.warn；本来就是中文的提示照原样显示。
-// 直接从 ui/injections/laolao-metre-{perm,allow,lock}.js 取真实代码段放进 vm 里跑，不起浏览器、不连网关。
+// 直接从 ui/injections/laolao-metre-{perm,lock}.js 取真实代码段放进 vm 里跑，不起浏览器、不连网关。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,7 +14,7 @@ import {fileURLToPath} from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (name) => fs.readFileSync(path.join(root, 'ui/injections', name), 'utf8');
-const PERM = read('laolao-metre-perm.js'), ALLOW = read('laolao-metre-allow.js'), LOCK = read('laolao-metre-lock.js');
+const PERM = read('laolao-metre-perm.js'), LOCK = read('laolao-metre-lock.js');
 const line = (src, prefix) => {
   const start = src.indexOf(prefix);
   assert.ok(start >= 0, `找不到 ${prefix}`);
@@ -90,66 +90,7 @@ test('审批卡：服务端本来就是中文的提示照原样显示', async ()
   assert.equal(row.dataset.error, '没批成：这条审批已经过期');
 });
 
-// ---------- 允许的命令（allow） ----------
-class El {
-  constructor(tag) { this.tagName = tag.toUpperCase(); this.children = []; this.parent = null; this.attrs = {}; this.dataset = {}; this.hidden = false; this.disabled = false; this.textContent = ''; this.value = ''; this.className = ''; this.listeners = {}; }
-  setAttribute(k, v) { this.attrs[k] = String(v); }
-  getAttribute(k) { return this.attrs[k] ?? null; }
-  append(...kids) { for (const k of kids) { k.parent = this; this.children.push(k); } }
-  replaceChildren() { this.children = []; }
-  before(n) { const p = this.parent; n.parent = p; p.children.splice(p.children.indexOf(this), 0, n); }
-  addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }
-  click() { for (const f of this.listeners.click || []) f({}); }
-  focus() {}
-  get isConnected() { let n = this; while (n.parent) n = n.parent; return n.isRoot === true; }
-  closest() { for (let n = this; n; n = n.parent) if (n.hidden) return n; return null; }
-  matches(sel) { return sel.startsWith('.') ? this.className.split(/\s+/).includes(sel.slice(1)) : this.tagName === sel.toUpperCase(); }
-  all(sel, out = []) { for (const c of this.children) { if (c.matches(sel)) out.push(c); c.all(sel, out); } return out; }
-  querySelector(sel) { return this.all(sel)[0] || null; }
-}
-function allowEnv(gwRequest) {
-  const spy = consoleSpy();
-  const body = new El('body'); body.isRoot = true;
-  const html = new El('html'); html.setAttribute('data-laolao-mode', 'metre');
-  const scroll = new El('div'); scroll.className = 'pinkie-user-settings__scroll';
-  const footer = new El('footer'); footer.className = 'pinkie-user-settings__footer';
-  scroll.append(footer); body.append(scroll);
-  const document = {documentElement: html, readyState: 'complete', createElement: (t) => new El(t), addEventListener() {},
-    querySelector: (sel) => (sel === '#laolao-user-settings .pinkie-user-settings__scroll' ? scroll : null)};
-  const window = {__laolaoSidebar: {gwRequest}, Pinkie: {domWatch: {poll() {}}}, addEventListener() {}};
-  vm.runInNewContext(ALLOW, {window, document, JSON, setImmediate, console: spy.console, globalThis: {console: spy.console}});
-  const card = () => scroll.querySelector('.pk-metre-allow');
-  return {card, status: () => card().querySelector('.pk-metre-allow__status').textContent, warnings: spy.warnings};
-}
-const FILE = {version: 1, agents: {metre: {security: 'allowlist', ask: 'on-miss', allowlist: [{id: 'a1', pattern: 'git'}]}}};
-
-for (const [name, failure] of FAILURES) {
-  test(`允许清单：读设置失败（${name}）时状态行只显示中文`, async () => {
-    const e = allowEnv(async () => { throw failure; });
-    await flush();
-    assert.match(e.status(), /^读不到审批设置：[㐀-鿿]/);
-    assert.doesNotMatch(e.status(), LEAK);
-  });
-  test(`允许清单：写回失败（${name}）时「没存上」只显示中文`, async () => {
-    const e = allowEnv(async (method) => {
-      if (method === 'exec.approvals.get') return {hash: 'h1', file: JSON.parse(JSON.stringify(FILE))};
-      throw failure;
-    });
-    await flush();
-    const input = e.card().querySelector('.pk-metre-allow__input');
-    input.value = 'pnpm';
-    e.card().querySelector('.pk-metre-allow__add').all('button')[0].click();
-    await flush();
-    assert.match(e.status(), /^没存上：[㐀-鿿]/);
-    assert.doesNotMatch(e.status(), LEAK);
-  });
-}
-test('允许清单：网关断线时原文 gateway socket unavailable 进 console.warn', async () => {
-  const e = allowEnv(async () => { throw new Error('gateway socket unavailable'); });
-  await flush();
-  assert.ok(e.warnings.some((w) => w.includes('gateway socket unavailable')), `实际：${e.warnings.join(' | ')}`);
-});
-
+// 允许清单的读写错误由 metre-allow.test.mjs 在真实内核页面验证。
 // ---------- 解锁框（lock） ----------
 function lockCard(rpc) {
   const spy = consoleSpy();
