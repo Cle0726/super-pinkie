@@ -138,3 +138,22 @@ test('paper remains visible when a background WebView suspends its first animati
   }finally{try{await context?.close();}finally{if(own)await browser.close();}}
  }
 });
+
+test('bundled month view keeps its narrow container rules with ink styling', async t => {
+  const {controlStyles} = await import('../tools/study-desk/control-assets.mjs');
+  const {launchRealBrowser} = await import('./visual/lib/real-harness.mjs');
+  const browser = await launchRealBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({reducedMotion: 'reduce'});
+  await page.setContent('<div id="pinkie-study-desk" class="pk-ink"><div class="view pk-month"><span class="pk-cal-lunar">初一</span></div></div>');
+  await page.addStyleTag({content: await controlStyles('.pk-cal-lunar', '.pk-clip--small')});
+  await page.addStyleTag({path: require('node:path').join(__dirname, '../ui/injections/laolao-study-desk-ink.css')});
+  const view = page.locator('.view.pk-month');
+  for (const [width, hidden] of [[950, false], [675, true], [950, false]]) {
+    const result = await view.evaluate((el, width) => {
+      el.style.width = width + 'px';
+      return [getComputedStyle(el).containerName, getComputedStyle(el.querySelector('.pk-cal-lunar')).display === 'none'];
+    }, width);
+    assert.deepEqual(result, ['pkview pkmonth', hidden]);
+  }
+});

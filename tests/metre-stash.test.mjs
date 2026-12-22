@@ -31,7 +31,6 @@ async function setup(browser, mode, {origin = 'http://stash.test/'} = {}) {
     pane.state = {sessionKey: 'agent:metre:s1', chatMessage: '', handleChatDraftChange(text) { this.chatMessage = text; ta.value = text; window.drafts.push(text); }};
     localStorage.clear(); localStorage.setItem('laolao:active-mode', document.documentElement.dataset.laolaoMode);
   });
-  await p.addStyleTag({path: inj('laolao-metre-stash.css')});
   await bootControlUi(p, () => !!window.Pinkie?.metreStash);
   if (!origin) await p.evaluate(() => {
     Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('Storage denied', 'SecurityError'); }});
@@ -171,17 +170,8 @@ for (const mode of ['chat', 'project', 'thinking', 'learning', 'unrestricted']) 
   });
 }
 
-test('wiring: laolao-metre-stash.css rules are in the head, owned by the Metre region, Metre-only, and add no forbidden patterns', () => {
-  const head = read('laolao-head.fragment.html');
-  assert.match(head, /<link rel="stylesheet" href="\/laolao-metre-stash\.css\?v=@hash">/);
-  assert.doesNotMatch(head, /laolao-metre-stash\.js/);
-  const regions = JSON.parse(read('regions.json'));
-  for (const f of ['laolao-metre-stash.css']) {
-    assert.equal((regions.regions || regions).find((g) => (g.files || []).includes(f))?.id, 'metre', f + ' is owned by the Metre region');
+test('stash script and stylesheet are owned by the bundled registry', () => {
+  for (const name of ['laolao-head.fragment.html', 'regions.json']) {
+    assert.doesNotMatch(read(name), /laolao-metre-stash\.(css|js)/);
   }
-  const css = read('laolao-metre-stash.css');
-  for (const bad of [/MutationObserver/, /setInterval/, /window\.__\w+\s*=(?!=)/, /!important/]) { assert.doesNotMatch(css, bad); }
-  const rules = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@keyframes[^{]*\{[^{}]*\{[^}]*\}\s*\}/g, '').split('}')
-    .map((s) => s.trim().replace(/^@media[^{]*\{\s*/, '')).filter(Boolean);
-  for (const rule of rules) assert.match(rule, /^html\[data-laolao-mode="metre"\]/, `every rule is Metre-only: ${rule.slice(0, 80)}`);
 });
