@@ -35,7 +35,10 @@ test('图鉴只显示当前页签的最新结果，迟回的错题怪列表不�
         window.dispatchEvent(new Event('laolao:modechange'));
       });
       await page.waitForSelector('#pinkie-study-desk', {state: 'attached'});
-      await page.evaluate(() => window.__pinkieStudyDesk.go('gamecodex'));
+      await page.evaluate(() => {
+        document.documentElement.setAttribute('data-pinkie-desk-preview', '');
+        window.__pinkieStudyDesk.go('gamecodex');
+      });
       const codex = page.locator('.pks-codex');
       const items = codex.getByRole('button', {name: '收藏品', exact: true});
       const monsters = codex.getByRole('button', {name: '错题怪', exact: true});

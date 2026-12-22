@@ -1,7 +1,8 @@
 import './visual/lib/empty-upstream-env.mjs';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import test from 'node:test';
-import {assertRealPageLoaded, installRealControlUi, launchRealBrowser, openRealScenePage, startRealUiServer} from './visual/lib/real-harness.mjs';
+import {assertRealPageLoaded, installRealControlUi, launchRealBrowser, openRealScenePage, REPO_ROOT, startRealUiServer} from './visual/lib/real-harness.mjs';
 
 test('学习聊天倒计时优先显示今天或接下来最近的考试', async t => {
   const installed = installRealControlUi();
@@ -17,6 +18,9 @@ test('学习聊天倒计时优先显示今天或接下来最近的考试', async
       const {context, page} = await openRealScenePage(browser, server.origin, 'home-learning', theme);
       try {
         await assertRealPageLoaded(page);
+        // 正式学习聊天已暂停自动挂载倒计时，本用例单独加载未改动的倒计时样式和脚本验证排序与自适应。
+        await page.addStyleTag({path: path.join(REPO_ROOT, 'ui/injections/laolao-learning-reminder.css')});
+        await page.addScriptTag({path: path.join(REPO_ROOT, 'ui/injections/laolao-learning-reminder.js')});
         await page.setViewportSize({width, height: 820});
         await page.locator('.laolao-startup-home__item').first().click();
         await page.evaluate(() => {

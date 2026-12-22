@@ -80,8 +80,12 @@ class OfflineSetup(unittest.TestCase):
         with patch.object(sys, "argv", args), patch.object(builder, "verify_release",
                                                           return_value=builder.inspect_zip(self.path, manifest)):
             builder.main()
+        # Use a temp directory containing Hangul (unrepresentable in both CP1252 and CP936)
+        # so any ANSI shortcut API regression fails on every Windows locale.
+        unicode_temp = self.root / "setup-한국어"
+        unicode_temp.mkdir()
         subprocess.run([str(self.root / "test-installer.exe")], check=True, timeout=60,
-                       env=dict(os.environ, TEMP=str(self.root), TMP=str(self.root)))
+                       env=dict(os.environ, TEMP=str(unicode_temp), TMP=str(unicode_temp)))
 
 
 if __name__ == "__main__":
