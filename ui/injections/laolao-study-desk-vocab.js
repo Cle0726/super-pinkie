@@ -54,9 +54,9 @@
     // 「我在备考」：选中的考试决定标注和搭配；第一个是主考试。
     const examsRow = el('div', 'v-exams'); examsRow.setAttribute('role', 'group'); examsRow.setAttribute('aria-label', '我在备考');
     const cover = el('div', 'v-cover');
-    const add = el('form', 'v-add');
+    const add = el('form', 'v-add'); let draftRevision = 0;
     const input = el('textarea'); input.rows = 2; input.placeholder = '写下生词，一行一个，可以在后面附中文\n例如：ambulance　或　look forward to 期待';
-    input.setAttribute('aria-label', '要加入生词本的单词或短语');
+    input.setAttribute('aria-label', '要加入生词本的单词或短语'); input.addEventListener('input', () => { draftRevision++; });
     const submit = el('button', 'v-add-button', '加入生词本'); submit.type = 'submit'; submit.prepend(icon('book-a'));
     const addHint = el('p', 'v-add-hint', '碧琪会用内置模型整理音标、中文谐音、所备考试的常考搭配和例句；⌘↩ 也能加入。');
     add.append(input, submit, addHint);
@@ -333,10 +333,10 @@
 
     async function addWords() {
       const text = input.value.trim(); if (!text || submit.disabled) return;
-      submit.disabled = true;
+      const submittedRevision = draftRevision, restoreFocus = document.activeElement === submit; submit.disabled = true;
       try {
         const result = await request('add', {text});
-        input.value = '';
+        if (submittedRevision === draftRevision) input.value = '';
         const parts = [];
         if (result.added.length) parts.push(`加入 ${result.added.length} 个，碧琪正在整理`);
         if (result.duplicates.length) parts.push(`${result.duplicates.slice(0, 3).join('、')}${result.duplicates.length > 3 ? ' 等' : ''}已经在生词本里`);
@@ -345,7 +345,7 @@
         await load();
         if (result.added.length) ctx.motion?.confettiAt?.(submit, 'small');
       } catch (error) { toast(error.message || '加入失败'); }
-      finally { submit.disabled = false; input.focus(); }
+      finally { submit.disabled = false; if (alive && restoreFocus && document.activeElement === document.body) input.focus(); }
     }
 
     const teardown = () => { desk.local().vocabUi = {filter, query, examFilter, layout}; alive = false; revision++; clearTimeout(poll); clearTimeout(searchTimer); clearTimeout(toastTimer); stopPronunciation(); keyHandler = null; };
