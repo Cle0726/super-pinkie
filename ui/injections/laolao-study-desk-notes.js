@@ -11,7 +11,6 @@
   const shortDate = at => at ? new Date(at).toLocaleDateString('zh-CN', {month: 'numeric', day: 'numeric'}) : '';
   const uuid = () => crypto.randomUUID ? crypto.randomUUID() : 'r-' + Date.now() + '-' + Math.random().toString(16).slice(2);
 
-
   function mount(root, ctx) {
     const local = ctx.local ? ctx.local() : desk.local(), controller = new AbortController(), reduced = () => Boolean(ctx.motion?.reduced);
     let alive = true, revision = 0, data = null, toc = null, menu = null, searchTimer = 0, toastTimer = 0, pollTimer = 0;
@@ -208,7 +207,8 @@
       closeMenu(); const d = card ? null : dialog('记一条'), form = el('form', 'n-edit');
       const field = (label, tag, value) => { const wrap = el('label', '', label), input = el(tag); input.value = value || ''; input.setAttribute('aria-label', label); wrap.append(input); form.append(wrap); return input; };
       const titleInput = field('笔记标题', 'input', note?.title), text = field('笔记正文', 'textarea', note?.content), cue = field('回忆提示问题', 'input', note?.cue), tags = field('笔记标签', 'input', note?.tags?.join(', '));
-      text.rows = 5; const actions = el('div', 'n-actions'), save = el('button', 'n-btn n-ink', '保存'); save.type = 'submit'; actions.append(save, btn('取消', () => d ? d.close() : render())); form.append(actions);
+      const cancel = () => { if (d) return d.close(); render(); [...content.querySelectorAll('[data-note-id]')].find(item => item.dataset.noteId === note.id)?.focus({preventScroll: true}); };
+      text.rows = 5; const actions = el('div', 'n-actions'), save = el('button', 'n-btn n-ink', '保存'); save.type = 'submit'; actions.append(save, btn('取消', cancel)); form.append(actions);
       form.addEventListener('submit', async event => {
         event.preventDefault(); if (!text.value.trim() || save.disabled) return text.focus(); save.disabled = true;
         try {
