@@ -10,10 +10,10 @@
     if (b) { b.setAttribute('aria-pressed', String(on)); b.classList.toggle('on', on); }
   }
   function toggle(force) {
-    if (!root()) return;
-    desk()?.toggleChat?.(typeof force === 'boolean' ? force : !isOpen());
-    apply();
+    const host = root(), chat = document.activeElement?.closest('#pinkie-desk-chat'); if (!host) return;
+    desk()?.toggleChat?.(typeof force === 'boolean' ? force : !isOpen()); apply();
     if (isOpen()) focusChat();
+    else if (chat && (document.activeElement === document.body || chat.contains(document.activeElement))) host.querySelector('[data-desk-split]')?.focus({preventScroll: true});
   }
   function focusChat() { document.querySelector('#pinkie-desk-chat textarea')?.focus(); }
   function addButton() {
