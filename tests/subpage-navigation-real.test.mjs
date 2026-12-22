@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict';
+import {after, before, describe, test} from 'node:test';
+import {
+  installRealControlUi, launchRealBrowser, openRealScenePage, REPO_ROOT, startRealUiServer,
+} from './visual/lib/real-harness.mjs';
+
+describe('子页面返回与演示工具设置（隔离真实 UI）', () => {
+  let installed, server, browser;
+  async function cleanup() {
+    try { await browser?.close(); }
+    finally {
+      try { await server?.close(); }
+      finally { installed?.cleanup(); }
+    }
+    installed = server = browser = null;
+  }
+  after(cleanup);
+  before(async () => {
+    try {
+      installed = installRealControlUi();
+      server = await startRealUiServer({
+        controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir, ports: [0],
+      });
+      browser = await launchRealBrowser();
+    } catch (error) {
+      await cleanup();
+      throw error;
+    }
+  }, {timeout: 180000});
+
+  for (const theme of ['day', 'night']) {
+    test(theme + '：设置、用量、作品返回同一会话，SVG 随主题显示', {timeout: 90000}, async t => {
+      const {context, page, pageErrors} = await openRealScenePage(browser, server.origin, 'metre-board', theme);
+      t.after(() => context.close());
+      page.setDefaultTimeout(10000);
+      await page.evaluate(() => window.__pinkieMetreBoard.close());
+      const session = new URL(page.url()).searchParams.get('session');
+      assert.ok(session);
+      if (theme === 'night') await page.setViewportSize({width: 620, height: 550});
+      const back = page.getByRole('button', {name: '返回聊天', exact: true});
+      const checkReturn = async () => {
+        await page.waitForURL(url => url.pathname === '/chat' && url.searchParams.get('session') === session);
+        await page.locator('openclaw-chat-pane:visible').first().waitFor();
+        await page.locator('.pinkie-page-back--route').waitFor({state: 'detached'});
+      };
+      await page.evaluate(() => document.querySelector('a[href*="/settings/"]').click());
+      await back.waitFor();
+      const icons = page.locator('#laolao-user-settings .pinkie-user-settings__icon');
+      await icons.first().waitFor();
+      assert.ok(await icons.count() >= 8);
+      assert.ok(await icons.evaluateAll(nodes => nodes.every(n =>
+        !n.textContent.trim() && n.querySelector('svg path')?.getTotalLength() > 0 && (n.closest('[hidden]') || n.getBoundingClientRect().width > 0))));
+      await back.click();
+      await checkReturn();
+
+      await page.evaluate(() => window.Pinkie.metreUsage.openUsage());
+      await back.waitFor();
+      await page.evaluate(() => window.Pinkie.pageTools.sync());
+      assert.equal(await back.count(), 1);
+      if (theme === 'night') {
+        const filter = page.locator('openclaw-usage-page input:visible').first();
+        await filter.focus();
+        await page.keyboard.press('Escape');
+        assert.equal(new URL(page.url()).pathname, '/usage');
+        await back.focus();
+        await page.keyboard.press('Escape');
+      } else await back.click();
+      await checkReturn();
+
+      await page.evaluate(() => window.PinkieArtifacts.open());
+      const library = page.locator('.pinkie-art-page');
+      await library.getByRole('button', {name: '返回上一页'}).click();
+      await library.waitFor({state: 'detached'});
+      await checkReturn();
+      assert.deepEqual(pageErrors, []);
+    });
+  }
+
+  test('激光笔：靠边打开、缩窗、滚到底部后仍可选色和关闭', {timeout: 60000}, async t => {
+    const {context, page, pageErrors} = await openRealScenePage(browser, server.origin, 'settings', 'day');
+    t.after(() => context.close());
+    page.setDefaultTimeout(10000);
+    await page.waitForFunction(() => !!window.__laolaoLaser);
+    await page.evaluate(() => {
+      const anchor = document.createElement('button');
+      anchor.style.cssText = 'position:fixed;right:0;top:45%;width:20px;height:20px';
+      document.body.append(anchor);
+      window.__laolaoLaser.openSettings(anchor);
+    });
+    const dialog = page.locator('#pinkie-laser-settings');
+    await dialog.waitFor();
+    for (const width of [760, 270]) {
+      await page.setViewportSize({width, height: 360});
+      await page.waitForFunction(() => {
+        const rect = document.querySelector('#pinkie-laser-settings').getBoundingClientRect();
+        return rect.left >= 7 && rect.top >= 47 && rect.right <= innerWidth - 7 && rect.bottom <= innerHeight - 7;
+      });
+      const last = dialog.locator('.laser-swatch').last();
+      await last.click();
+      assert.equal(await last.getAttribute('aria-pressed'), 'true');
+      assert.ok(await dialog.locator('.laser-fields').evaluate(e =>
+        e.scrollTop > 0 && e.scrollWidth <= e.clientWidth && e.querySelector('input').labels.length === 1));
+      const close = dialog.getByRole('button', {name: '关闭设置'});
+      assert.ok((await close.boundingBox()).y < 90);
+    }
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({state: 'detached'});
+    assert.deepEqual(pageErrors, []);
+  });
+});

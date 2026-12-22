@@ -12,7 +12,7 @@ import time
 from urllib.request import ProxyHandler, build_opener
 
 
-OLD = "8517c9a8e4a942f4979d65b5315696f7cc8e60ec"
+OLD = "b0b2c7b2a6a3c395a25d1618dafa2327392ba156"
 NEW = os.environ.get("PINKIE_EXPECTED_COMMIT", "")
 NEW_VERSION = os.environ.get("PINKIE_EXPECTED_VERSION", "")
 CORE = "d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b"
@@ -169,7 +169,7 @@ class Probe:
     def read_phase(self, label, expected):
         info=json_read(self.app/"_internal/build-info.json")
         assert info["commit"]==expected and info["guard"] is True and info["channel"]=="release",info
-        assert info["version"] == (NEW_VERSION if label == "new" else "2.5.55"), info
+        assert info["version"] == (NEW_VERSION if label == "new" else "2.5.56"), info
         assert (info["core"],info["coreVersion"],info["coreSha256"])==("cle","2027.1.1",CORE),info
         checkout=self.command()
         # Verify with the repository's trusted guard implementation rather

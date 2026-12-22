@@ -7,6 +7,7 @@
 // 纯函数，不依赖 OpenClaw，可单测。卡片的文字和 personas/*/playbooks 里的打法是同一套做法的
 // 短版；改打法时一起改。证据门禁和档位不在这里，这里只提醒、不拦。
 import path from 'node:path';
+import {simpleVideoEdit} from './work-kinds.mjs';
 
 // 写代码这一种活再分六种情况：做法差别大，混成一张卡小模型分不清该照哪条做。
 const CODE_SITUATIONS = Object.freeze([
@@ -24,6 +25,24 @@ export function codeSituation(prompt = '') {
 }
 
 const CARDS = Object.freeze({
+  audio: {
+    title:'音轨提取与转换', book:'motion-and-video.md',
+    steps:[
+      '只交付声音。先用 ffprobe 看原文件的音轨、语言和时长。没有音轨就说明原因，不合成假音轨。',
+      '用 FFmpeg -map 选定音轨、-vn 去掉画面，另存新文件。容器兼容时直接复制音轨，否则转成用户指定的格式。',
+      '对输出文件运行 ffprobe -v error -show_streams -show_format -of json "输出路径"，核对音轨、声道、时长和截断情况。',
+    ],
+  },
+  video_motion: {
+    title: '代码视频与剪辑', book:'motion-and-video.md',
+    steps: [
+      '先定画幅、平台、时长、目标观众和唯一记忆点。运行同目录 video-studio.mjs check，只选能跑通的小样路线。剪现有素材用 FFmpeg，不为裁切或转码重做整片。',
+      '原创先写有因果转折的脚本和三栏分镜（画面/声音/帧）。逐镜设计主体动作、景别、运镜起止、焦点、遮挡与下一镜的衔接。去掉字幕还要看得懂；不拿标题轮播、线条和静图缩放当成片。',
+      '用 node video-studio.mjs init 新目录，按题重写 shots.json 和 model.py。先量旁白与配乐，beatTimes 写真实拍点，hitBeat 对齐动作峰值和音效，cutBeat 对齐切镜。plan 新目录/shots.json 后按 timeline.json 驱动 Blender 建模与连续帧或真实运动素材，再在 Remotion 合成。',
+      '做两种有实质差异的短样：换构图、镜头运动、叙事节奏，不只换色。同一时间点并排看；3D 另看正面、侧面、俯角和材质高光。选更清楚的方向，先修最差一镜再渲全片。',
+      '样片、母带各运行 node video-studio.mjs qc 成片.mp4 [对比版.mp4] [timeline.json]。read 打开每张总览图，查开头两秒、切点前后、尾帧；缩小看字幕遮挡，静音看叙事，单听人声和节拍。报告不是看过：按时间点修复再复测。',
+    ],
+  },
   'code.change': {
     title: '在已有项目里改代码',
     book: 'coding.md',
@@ -165,6 +184,7 @@ const CODE_ADJACENT = new Set(['code', 'debugging', 'automation', 'web_ui', 'app
 // 这条消息该给哪张卡。只管和写代码最近的几种活；别的种类返回空，行为不变。
 export function pickCard(kinds = [], prompt = '', {mode = ''} = {}) {
   const text = String(prompt || '');
+  if (kinds[0] === 'video_motion' || kinds[0] === 'audio') return kinds[0];
   if (mode === 'project' && text.trim().length >= 4) {
     const unsure = !kinds.length || kinds.every(kind => kind === 'simple' || kind === 'pending');
     // 没认出种类：说法像在要改代码的，按写代码给卡。
@@ -174,7 +194,7 @@ export function pickCard(kinds = [], prompt = '', {mode = ''} = {}) {
   }
   for (const kind of kinds) {
     if (kind === 'code') return `code.${codeSituation(text)}`;
-    if (CARDS[kind]) return kind;
+    if (kind !== 'video_motion' && CARDS[kind]) return kind;
   }
   return '';
 }
@@ -191,6 +211,8 @@ export function forgetCards(sessionKey = '') {
 export function workCardBlock(kinds = [], prompt = '', {mode = '', sessionKey = '', playbookRoot = ''} = {}) {
   if (mode === 'none') return '';
   const id = pickCard(kinds, prompt, {mode});
+  if (id === 'video_motion' && !/动画|视频|成片|短片|片头|片尾|转场|分镜|宣传片|转台|渲染|manim|remotion|blender|mp4|video/i.test(prompt)
+      && /只做|音频|配乐|配音|旁白|字幕|声音|音乐|音效|bgm/i.test(prompt)) return '';
   const card = CARDS[id];
   if (!card) return '';
   const book = playbookRoot ? path.join(playbookRoot, 'playbooks', card.book) : `playbooks/${card.book}`;
@@ -203,10 +225,24 @@ export function workCardBlock(kinds = [], prompt = '', {mode = '', sessionKey = 
     }
   }
   // 同一个会话里同一张卡只给一次完整版，之后只提一行，省下每轮重复的字数。
-  if (seen?.has(id)) return `【这件活：${card.title}】照这个会话前面给过的那张要点卡做（先看现场、小步改、改完真的跑过再说完成）。完整做法：${book}`;
+  if (seen?.has(id) && id !== 'video_motion') return `【这件活：${card.title}】照这个会话前面给过的那张要点卡做（先看现场、小步改、改完真的跑过再说完成）。完整做法：${book}`;
   seen?.add(id);
   const lines = [`【这件活：${card.title}】系统按这条消息认出的种类给的要点，照着做；这是做法，不用念给用户听。`];
-  card.steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
+  const trim = id === 'video_motion' && simpleVideoEdit(prompt);
+  const steps = trim ? [
+    '只做指定的编辑。先用 ffprobe 查原文件，用 FFmpeg 输出新文件，不覆盖原片；能无损封装就不重编码，精确剪切要核对首尾。',
+    '用 node video-studio.mjs qc 成片.mp4 检查时长、画幅、音轨和切点，用 read 打开总览图。与用户要求和原片对照，确认同步、没有误裁。',
+  ] : card.steps;
+  steps.forEach((step, index) => lines.push(`${index + 1}. ${step}`));
+  if (id === 'video_motion' && !trim) {
+    const routes = ['代码合成首选已有 Remotion/React 时间线；已有 HTML 工程可沿用 HyperFrames，别两套都装。'];
+    if (/3d|三维|建模|产品|实拍|渲染|blender/i.test(prompt)) routes.push('写实主镜：Blender 参数建模、倒角与三点光，重复物用几何节点；试单帧再定 GPU/CPU。');
+    if (/粒子|科幻|风格化|光效|星空|转场|3d|三维|three/i.test(prompt)) routes.push('轻量 3D 用 Three.js；GLSL 做背景，时间只取 frame/fps。');
+    if (/公式|原理|科普|数学|manim/i.test(prompt)) routes.push('原理用 Manim 分段出图，核对符号。');
+    if (/数据|统计|曲线|图表|d3/i.test(prompt)) routes.push('D3 映射真实数据、标单位来源。');
+    if (/配音|字幕|旁白|配乐|节奏|卡点|音效|口播/i.test(prompt)) routes.push('TTS 实测时长，faster-whisper 校字幕；MIDI、音效按节拍表，混音压低伴奏。');
+    lines.push(routes.join(''));
+  }
   lines.push(`要做深、或者碰到上面没写的情况，读完整做法：${book}`);
   return lines.join('\n');
 }

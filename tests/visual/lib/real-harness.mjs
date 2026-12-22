@@ -1196,6 +1196,7 @@ export async function waitModelPickerReady(page, {timeout = 10_000} = {}) {
 
 export async function openRealScenePage(browser, origin, sceneId, theme = 'day', opts = {}) {
   const meta = sceneMeta(sceneId);
+  if (opts.withHistory) meta.isHome = false;
   const isNight = theme === 'night';
   const context = await browser.newContext({
     viewport: VIEWPORT,
@@ -1434,11 +1435,11 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
     ), {timeout: 10_000});
     await page.waitForTimeout(250);
   } else if (sceneId === 'study-desk') {
-    await page.waitForFunction(
-      () => typeof window.__pinkieStudyDesk?.go === 'function' && typeof window.__pinkieDrill?.start === 'function',
+    await page.waitForFunction(() => typeof window.__pinkieStudyDesk?.go === 'function' && typeof window.__pinkieDrill?.start === 'function',
       {timeout: 10_000},
     );
     await page.evaluate(() => {
+      document.documentElement.setAttribute('data-pinkie-desk-preview', ''); // 仅独立学习台场景预览未开放的组件。
       window.__pinkieDrill.start({demo: true, auto: false});
     });
     await page.waitForFunction(() => {
@@ -1487,7 +1488,7 @@ export async function captureRealScenePng(browser, origin, sceneId, theme) {
     origin,
     sceneId,
     theme,
-    {lockPerfClock: true},
+    {lockPerfClock: true, timezoneId: 'UTC'}, // Match the CI screenshot clock, not the developer's local time.
   );
   try {
     const proof = await assertRealPageLoaded(page);

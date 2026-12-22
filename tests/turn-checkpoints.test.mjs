@@ -40,7 +40,7 @@ function sessionManagerClass(opts) {
   };
 }
 
-function setup({projectRoot, workspace = '', limits, defer = false} = {}) {
+function setup({projectRoot, workspace = '', limits, defer = false, onOutputs} = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'turn-cp-')));
   const project = path.join(base, 'proj');
   fs.mkdirSync(project);
@@ -53,7 +53,7 @@ function setup({projectRoot, workspace = '', limits, defer = false} = {}) {
   const sdk = async name => (name === 'agent-sessions' ? {SessionManager}
     : name === 'agent-harness-runtime' ? {acquireSessionWriteLock: async () => ({release: async () => {}})} : null);
   const cp = new TurnCheckpoints({
-    access, sdk, limits, isBusy: () => state.busy, stateRoot: path.join(base, 'state'),
+    access, sdk, limits, onOutputs, isBusy: () => state.busy, stateRoot: path.join(base, 'state'),
     projectRoot: () => (projectRoot === undefined ? project : projectRoot),
     workspaceFor: () => (workspace === 'project' ? project : workspace), now: () => (state.clock += 1000),
   });
@@ -395,4 +395,14 @@ test('exec 带 cwd 时 cwd 目录本身不当成文件误报 not-file', async t 
   const preview = await h.cp.preview(h.params(assistantId));
   assert.deepEqual(preview.unrecoverable, [{path: gen, reason: 'exec'}]);
   assert.deepEqual(preview.restore, []);
+});
+
+test('脚本没报告产物文件名时，归档复用工作区变化且不包括旧文件', async t => {
+  const outputs = [];
+  const h = setup({onOutputs: batch => outputs.push(...batch.files)});
+  t.after(h.cleanup);
+  fs.writeFileSync(path.join(h.project, '旧文件.md'), 'unchanged');
+  const file = path.join(h.project, '报告.docx');
+  await h.turn([{tool:'exec', params:{command:'python make.py'}, effect:()=>fs.writeFileSync(file,'demo')}]);
+  assert.deepEqual(outputs, [file]);
 });

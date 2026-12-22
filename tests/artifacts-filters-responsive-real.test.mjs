@@ -141,7 +141,7 @@ test('作品库：停靠窄窗日夜保留完整筛选文字，宽窗仍一行',
           await page.setViewportSize({width, height: 420});
           await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
           const buttons = await measure(dialog);
-          assert.deepEqual(buttons.map(({text}) => text), ['全部', '网页', '图片', '文档', '幻灯片', '表格', '视频', '全部模式']);
+          assert.deepEqual(buttons.map(({text}) => text), ['全部', '网页', '图片', '文档', '幻灯片', '表格', '视频', '音频', '全部模式']);
           for (const b of buttons) {
             if (!b.labelFits || !b.fitsToolbar || !b.hittable) problems.push({theme, width, ...b});
           }

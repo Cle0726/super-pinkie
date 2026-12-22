@@ -30,26 +30,169 @@ span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #take{background:#ffdfea;color:#c92e70;min-width:54px}#take:hover{background:#ffc8df}
 #hide:hover{background:#ffe1e5;color:#bd2344}
 svg{width:16px;height:16px;flex:none;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+#network{gap:4px;min-width:58px;background:#fff9fc;border:1px solid #ebdbe4}
+#network.on{color:#186451;background:#e1f8ee;border-color:#c0ebda}
+@media(max-width:375px){#network{min-width:40px}#network svg{display:none}#grab{flex-basis:8px}}
+[hidden]{display:none}
+#sheet{height:100vh;overflow-y:auto;padding:0 14px 12px;font-weight:400}
+header,.row,form{display:flex;align-items:center;gap:6px}
+header{position:sticky;top:0;padding:8px 0;background:#fff7fb;z-index:1}
+header strong{flex:1;font-size:15px}header img{width:24px;height:24px}
+#question{margin:6px 0;padding:12px;border-radius:15px;background:#ffedf5;line-height:1.6}
+#question .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+#sheet button{padding:0 10px;background:#f4e6ee;flex:none;white-space:nowrap;font-weight:600}
+#sheet button:hover{background:#ecd7e4}
+#sheet .primary{background:#ac386d;color:white}
+#sheet input{min-width:0;flex:1;height:32px;padding:0 10px;border-radius:12px;border:1px solid #e2cfdb;font:inherit}
+#sheet input:focus{outline:2px solid #d972a0}
+#sheet small,#result{display:block;color:#765e71;font-size:12px;margin:0 0 7px;overflow-wrap:anywhere}
+#result{margin:6px 0;min-height:16px}#result.error{color:#aa2547}
+#sheet .row{padding:5px 0;border-top:1px solid #efdae6}
+#sheet span{flex:1;min-width:0}
+#sheet .selected{color:#94255e;background:#ffdeef}
 </style>
 <main>
 <div class="face"><img alt="" src="data:image/png;base64,AVATAR"><i></i></div>
 <button id="pick"><span>碧琪的网页</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
 <div id="grab" title="拖动小窗 · 双击放大或还原"></div>
+<button id="network" title="导入与管理节点" aria-label="导入与管理节点"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12H21"/></svg>节点</button>
 <button id="take">接管</button>
 <button id="pause" title="暂停"><svg viewBox="0 0 24 24"><path d="M8 6V18 M16 6V18" stroke-width="3.6"/></svg></button>
 <button id="more" title="更多"><svg viewBox="0 0 24 24"><path stroke-width="3.6" d="M5 12h0 M12 12h0 M19 12h0"/></svg></button>
 <button id="fold" title="收起"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
 <button id="hide" title="隐藏窗口，保留网页"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
 </main>
+<section id="sheet" aria-label="浏览器节点" hidden>
+  <header><img alt="" src="data:image/png;base64,AVATAR"><strong>浏览器节点</strong><button id="switch">开启节点</button><button id="done">完成</button></header>
+  <div id="question" role="group" aria-labelledby="questionText" hidden>
+    <div id="questionText"></div>
+    <div class="actions"><button id="cancel">先不改</button><button class="primary" id="accept">继续</button></div>
+  </div>
+  <div id="settings">
+  <small id="scope"></small>
+  <form id="importForm" autocomplete="off">
+    <input id="source" aria-label="订阅链接或节点链接" placeholder="粘贴订阅链接或节点链接" type="password" autocomplete="off" spellcheck="false">
+    <button class="primary" id="add">导入节点</button>
+  </form>
+  <div id="result" role="status"></div>
+  <div id="subscriptions"></div>
+  <div class="row"><span id="summary">暂无节点</span><button id="auto">自动切换</button><button id="test">测速</button></div>
+  <div id="nodes"></div>
+  </div>
+</section>
 <script>
 const send=action=>chrome.webview.postMessage({action});
 const btn=id=>document.getElementById(id);
-document.querySelectorAll('button').forEach(b=>b.onclick=()=>send(b.id));
+document.querySelectorAll('main button').forEach(b=>b.onclick=()=>send(b.id));
 let start;
-document.onpointerdown=e=>{if(!e.target.closest('button')) start=[e.screenX,e.screenY]};
+document.onpointerdown=e=>{start=e.target.closest('main')&&!e.target.closest('button')?[e.screenX,e.screenY]:null};
 document.onpointermove=e=>{if(start && e.buttons===1 && Math.hypot(e.screenX-start[0],e.screenY-start[1])>3){start=null;send('drag')}};
-document.ondblclick=e=>{if(!e.target.closest('button'))send('zoom')};
+document.ondblclick=e=>{if(e.target.closest('main')&&!e.target.closest('button'))send('zoom')};
+let vpn={},pending=false,confirmAction=null;
+function ask(text,label,yes){
+  confirmAction=yes;
+  btn('question').hidden=false;btn('settings').hidden=true;btn('switch').hidden=true;
+  btn('questionText').textContent=text;btn('accept').textContent=label;
+  btn('cancel').focus();
+}
+function dismiss(){
+  confirmAction=null;
+  btn('question').hidden=true;btn('settings').hidden=false;btn('switch').hidden=false;
+}
+btn('cancel').onclick=dismiss;
+btn('accept').onclick=()=>{const action=confirmAction;dismiss();action?.()};
+function feedback(op,reply){
+  const message=reply.message||'';
+  if(!reply.ok){
+    if(reply.confirm){ask(message,'重新打开',()=>run(op,reply.payload,true));return}
+    if(/已经添加/.test(message))return result('碧琪已经收好这个订阅啦。想看看新节点，点旁边的「刷新」就好。',true);
+    if(/网页任务/.test(message))return result(message,true);
+    if(/超时|连不上|服务器|HTTP/.test(message))return result('碧琪没能连上订阅地址，看看链接有没有过期，或等一会儿再试吧。',true);
+    if(op==='add')return result('碧琪没读到可用的节点。请复制完整的订阅链接或节点链接，再贴一次吧。',true);
+    return result(({refresh:'碧琪没能更新订阅，原来的节点还在。',test:'碧琪这次没测出速度，稍后再试吧。',
+      enable:'碧琪没能切换连接，先测测节点能不能用吧。'})[op]||'这一步碧琪没做完，稍后再试一次吧。',true);
+  }
+  const offline=vpn.nodes?.find(n=>n.name===vpn.selected&&n.tested&&!n.delay);
+  const count=vpn.nodes?.filter(n=>n.delay).length||0;
+  result(({add:vpn.applied?'碧琪收好新节点啦，在下面选一个就能用。':'碧琪收好新节点啦。选好以后，点「开启节点」就能用。',
+    select:offline?'这个节点刚才没连上，换一个试试吧。':vpn.applied?'碧琪已经换到这个节点啦。':'选好啦。点「开启节点」，碧琪才会用它打开网页。',
+    refresh:'碧琪把订阅里的节点更新好啦。',remove:'碧琪已经移除了这份订阅。',auto:vpn.auto?'节点连不上时，碧琪会帮你换一个。':'好，今后只在你点选时换节点。',
+    test:count?'碧琪测完啦，有 '+count+' 个节点能用。':'碧琪这次没连上任何节点，试试刷新订阅吧。'})[op]||'碧琪已经帮你改好啦。');
+}
+function result(message,error=false){
+  btn('result').textContent=message;
+  btn('result').classList.toggle('error',error);
+}
+function run(op,payload={},confirmed=false){
+  if(pending)return;
+  pending=true;
+  result(op==='add'?'碧琪正在读你的节点链接…':op==='test'?'碧琪正在试哪条路更快…':'碧琪正在处理，稍等一下…');
+  lockControls();
+  chrome.webview.postMessage({action:'nodeOp',op,payload,confirmed});
+}
+function lockControls(){
+  for(const b of document.querySelectorAll('#sheet button:not(#done),#source'))b.disabled=pending;
+  btn('switch').disabled=pending||(!vpn.enabled&&(!vpn.coreAvailable||!vpn.nodes?.length));
+  btn('test').disabled=pending||vpn.testing||!vpn.coreAvailable||!vpn.nodes?.length;
+}
+function row(label,actions){
+  const item=document.createElement('div'),name=document.createElement('span');
+  item.className='row';name.title=name.textContent=label;item.append(name);
+  for(const [text,click,selected] of actions){
+    const b=document.createElement('button');b.textContent=text;b.onclick=click;
+    if(selected)b.className='selected';item.append(b);
+  }
+  return item;
+}
+function renderNodes(){
+  const nodes=vpn.nodes||[];
+  btn('switch').textContent=vpn.enabled?'改回直连':'开启节点';
+  btn('auto').textContent=vpn.auto===false?'自动切换：关':'自动切换：开';
+  btn('scope').textContent=vpn.coreAvailable===false?'碧琪可以先收好节点。要用它打开网页，还得装好带节点功能的完整版。':'只有碧琪打开网页时才会用节点，不会改电脑和模型的连接。';
+  btn('summary').textContent=nodes.length?nodes.length+' 个节点 · '+(vpn.applied?vpn.selected:'直连'):'暂无节点';
+  btn('subscriptions').replaceChildren(...(vpn.subscriptions||[]).map(s=>{
+    const actions=[];
+    if(s.refreshable)actions.push(['刷新',()=>run('refresh',{id:s.id})]);
+    actions.push(['删除',()=>ask('要让碧琪移除「'+s.title+'」吗？里面的 '+s.count+' 个节点也会一起移除。','移除订阅',()=>run('remove',{id:s.id}))]);
+    return row(s.title+' · '+s.count+' 个',actions);
+  }));
+  btn('nodes').replaceChildren(...nodes.map(n=>{
+    const chosen=n.name===vpn.selected;
+    return row(n.name+(n.delay?' · '+n.delay+' ms':n.tested?' · 超时':''),[
+      [chosen?'已选':'选择',()=>run('select',{name:n.name}),chosen]]);
+  }));
+  lockControls();
+}
+btn('done').onclick=()=>send('done');
+document.onkeydown=e=>{if(e.key==='Escape'&&!btn('sheet').hidden)confirmAction?dismiss():send('done')};
+btn('importForm').onsubmit=e=>{
+  e.preventDefault();const url=btn('source').value.trim();
+  if(!url){result('把订阅链接或节点链接贴在这里，碧琪帮你导入。',true);btn('source').focus();return}
+  run('add',{url});
+};
+btn('test').onclick=()=>run('test');
+btn('switch').onclick=()=>run('enable',{on:!vpn.enabled});
+btn('auto').onclick=()=>run('auto',{on:vpn.auto===false});
 chrome.webview.addEventListener('message',({data:s})=>{
+  if(s.type==='network'){
+    btn('network').classList.toggle('on',s.applied);
+    btn('network').title='导入与管理节点 · '+(s.applied?'已开启':'直连');
+    const opening=btn('sheet').hidden&&s.open;
+    document.querySelector('main').hidden=s.open;btn('sheet').hidden=!s.open;
+    pending=s.pending;
+    if(!s.open){dismiss();btn('source').value='';vpn={};return}
+    vpn=s.state||{};renderNodes();
+    if(opening){
+      btn('sheet').scrollTop=0;
+      result(pending?'碧琪还在处理，稍等一下…':'');
+      btn('source').focus();
+    }
+    if(s.reply){
+      if(s.reply.ok&&s.op==='add')btn('source').value='';
+      feedback(s.op,s.reply);
+    }
+    return;
+  }
   document.querySelector('span').textContent=(s.manual?'接管中 · ':s.paused?'已暂停 · ':'')+(s.failed?'页面加载失败':s.title);
   document.querySelector('i').style.background=s.manual?'#25bb85':s.paused?'#fa9f38':s.busy?'#f54b90':'#938893';
   btn('pick').title=s.engine+' · '+s.host+' · '+s.state;
@@ -92,6 +235,7 @@ class DeskPanel:
         self.folded = self.wide = self.capturing = self.ready = self.moved = False
         self.hot_until = self.next_capture = 0
         self.menu = None
+        self.nodes_open = self.node_pending = False
         self.inputs = queue.Queue(maxsize=128)
         threading.Thread(target=self.input_loop, daemon=True).start()
         form = self.form = w.Form()
@@ -116,7 +260,7 @@ class DeskPanel:
         from System.Drawing import ContentAlignment
         self.hint = w.Label()
         self.hint.Dock = w.DockStyle.Fill
-        self.hint.Text = "让碧琪打开网页，或点上方「打开」输入网址"
+        self.hint.Text = "想看哪一页？告诉碧琪，或点上面的「打开」贴上网址。"
         self.hint.TextAlign = ContentAlignment.MiddleCenter
         self.hint.MouseDown += self.drag
         self.content.Controls.Add(self.hint)
@@ -167,6 +311,8 @@ class DeskPanel:
         core.Settings.AreDevToolsEnabled = False
         core.Settings.IsZoomControlEnabled = False
         core.Settings.AreBrowserAcceleratorKeysEnabled = False
+        core.Settings.IsPasswordAutosaveEnabled = False
+        core.Settings.IsGeneralAutofillEnabled = False
         core.WebMessageReceived += self.message
         root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
         avatar = root / "ui/assets/favicon-32.png"
@@ -188,12 +334,14 @@ class DeskPanel:
         self.refresh()
         self.form.TopMost = self.pinned
         self.form.Show()
-        self.content.Focus()
+        (self.bar if self.nodes_open else self.content).Focus()
         self.form.Activate()
         self.timer.Start()
 
     def hide(self, _, event):
         event.Cancel = True
+        if self.nodes_open:
+            self.show_nodes(False)
         self.timer.Stop()
         self.form.Hide()
         if self.current() and self.current().desk.manual:
@@ -260,9 +408,9 @@ class DeskPanel:
                                 max(area.Top, min(area.Bottom-height, top)), width, height)
             rounded(self.form, px(22))
         margin = px(3 if self.folded or manual else 11)
-        self.bar.SetBounds(margin, margin, width-2*margin, px(40))
+        self.bar.SetBounds(margin, margin, width-2*margin, height-2*margin if self.nodes_open else px(40))
         rounded(self.bar, px(20))
-        self.content.Visible = not self.folded
+        self.content.Visible = not self.folded and not self.nodes_open
         if not self.folded:
             self.content.SetBounds(px(4), y, width-px(8), h)
             rounded(self.content, px(18))
@@ -305,7 +453,7 @@ class DeskPanel:
                 if other is tab and other.core:
                     other.view.ZoomFactor = 1 if task.manual else max(.25, self.content.Width/(1100*self.scale))
         self.image.Visible = task.engine == "chromium"
-        self.text.Visible = bool(self.manual_chrome())
+        self.text.Visible = bool(self.manual_chrome()) and not self.nodes_open
         self.form.Text = "碧琪 · " + (task.failed or tab.url or "后台网页")
         if self.ready:
             self.bar.CoreWebView2.PostWebMessageAsJson(json.dumps(dict(
@@ -325,10 +473,21 @@ class DeskPanel:
     def message(self, _, args):
         if str(args.Source) != "about:blank":
             return
-        action = json.loads(args.WebMessageAsJson).get("action")
+        message = json.loads(args.WebMessageAsJson)
+        action = message.get("action")
         if action == "ready":
             self.ready = True
             self.refresh()
+            self.sync_nodes()
+            return
+        if self.nodes_open:
+            if action == "done":
+                self.show_nodes(False)
+            elif action == "nodeOp":
+                self.node_operation(message)
+            return
+        if action == "network":
+            self.show_nodes(True)
             return
         tab = self.current()
         task = tab.desk if tab else None
@@ -363,6 +522,59 @@ class DeskPanel:
             self.refresh()
         elif action in ("pick", "more"):
             self.options(action, tab)
+
+    def show_nodes(self, on):
+        self.nodes_open = on
+        if on:
+            self.folded = False
+        self.hot_until = time.monotonic()+2
+        self.refresh()
+        self.sync_nodes()
+        (self.bar if on else self.content).Focus()
+
+    def sync_nodes(self, op=None, reply=None):
+        """Only the trusted toolbar gets display data, never a site's WebView."""
+        if not self.ready:
+            return
+        state = self.desk.host.vpn_state
+        self.bar.CoreWebView2.PostWebMessageAsJson(json.dumps({
+            "type": "network", "applied": bool(state.get("applied")), "open": self.nodes_open,
+            "pending": self.node_pending, "state": state if self.nodes_open else None,
+            "op": op, "reply": reply,
+        }))
+
+    def node_operation(self, message):
+        op = message.get("op")
+        fields = {"add": ("url",), "refresh": ("id",), "remove": ("id",), "select": ("name",),
+                  "test": (), "enable": ("on",), "auto": ("on",)}
+        if self.node_pending or op not in fields:
+            return
+        payload = {k: message["payload"][k] for k in fields[op]}
+        host = self.desk.host
+        state = host.vpn_state
+        last = op == "remove" and state.get("enabled") and len(state.get("subscriptions", [])) == 1
+        if (op == "enable" or last) and self.desk.tabs:
+            if any(t.desk.busy or t.desk.owner != "local-user" for t in self.desk.tabs.values()):
+                self.sync_nodes(op, {"ok": False, "message": "碧琪还有网页任务开着。先结束任务，再切换连接吧。"})
+                return
+            if message.get("confirmed") is not True:
+                self.sync_nodes(op, {"ok": False, "confirm": True, "payload": payload,
+                                     "message": "切换连接时，碧琪要重新打开小窗。现在的网页会关闭，先保存好再继续吧。"})
+                return
+        self.node_pending = True
+
+        def send():
+            try:
+                reply = host.upcall("vpn." + op, payload, timeout=180)
+            except Exception:
+                reply = {"ok": False, "message": "连接中断，请重试。"}
+
+            def finish():
+                self.node_pending = False
+                self.sync_nodes(op, reply)
+            host._on_ui(finish, wait=False)
+
+        threading.Thread(target=send, name="browser-node-panel", daemon=True).start()
 
     def address(self):
         from urllib.parse import quote_plus
@@ -422,6 +634,7 @@ class DeskPanel:
                 self.pinned = not self.pinned
                 self.form.TopMost = self.pinned
             item("取消置顶" if self.pinned else "始终置顶", pin)
+            item("导入与管理节点…", lambda: self.show_nodes(True))
             if not tab or not tab.desk.manual:
                 item("打开网址…", self.address)
                 item("还原" if self.wide else "放大", self.zoom)
@@ -442,6 +655,9 @@ class DeskPanel:
             old.Dispose()
 
     def tick(self, *_):
+        if self.nodes_open:
+            self.bar.Visible = True
+            return
         tab = self.current()
         if not tab:
             return
@@ -504,6 +720,8 @@ class DeskPanel:
             self.text.Focus()
 
     def special(self, _, e):
+        if self.nodes_open:
+            return
         key = str(e.KeyCode)
         if self.manual_chrome() and not self.text.Text and key in ("Back", "Delete", "Escape", "Up", "Down", "Left", "Right"):
             key = "Backspace" if key == "Back" else "Arrow"+key if key in ("Up","Down","Left","Right") else key

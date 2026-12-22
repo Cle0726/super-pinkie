@@ -21,6 +21,11 @@ import urllib.request
 import uuid
 import zipfile
 
+try:
+    import windows_update_routes as update_routes
+except ImportError:
+    from app import windows_update_routes as update_routes
+
 if "_PINKIE_DESKTOP_PART" not in globals():
     try:
         from windows_ps_templates import (
@@ -180,28 +185,11 @@ class WindowsUpdater:
             if not force and self.mirror_latest is not None and time.monotonic() - self.mirror_checked < 7200:
                 return dict(self.mirror_latest)
             self.mirror_checked = time.monotonic()
-            missing_manifest = False
-            for route in self.mirrors:
-                try:
-                    manifest = json.loads(self._read(route["manifest"], 256 * 1024).decode("utf-8"))
-                except Exception as error:
-                    if isinstance(error, urllib.error.HTTPError) and error.code == 404:
-                        missing_manifest = True
-                    append_log("updater", f"mirror {urllib.parse.urlparse(route['manifest']).hostname} unavailable: {error}")
-                    continue
-                if not isinstance(manifest, dict) or not str(manifest.get("version", "")).strip():
-                    continue
-                try:
-                    selected = manifest_update(manifest, self.current_version, route["asset"], portable=self.portable)
-                    if not selected and version_tuple(manifest["version"]) > version_tuple(self.current_version):
-                        raise ValueError("new mirror release is missing a valid package digest")
-                except ValueError:
-                    continue
-                if selected:
-                    selected["signedManifest"] = manifest  # 正式版更新前验它的签名（设定防护 A6）
-                self.mirror_latest = ({**selected, "route": "mirror", "mirror": route["label"]} if selected else
-                                      {"available": False, "supported": True, "route": "mirror", "currentVersion": self.current_version})
-                return dict(self.mirror_latest)
+            selected, missing_manifest = update_routes.check(self, manifest_update, version_tuple,
+                verify_signed_latest if guard_release_build(self.resource_root) else None)
+            if selected:
+                self.mirror_latest = selected
+                return dict(selected)
             # Old published releases have no latest.json. When the configured,
             # verified API proxy is available, read its public release metadata
             # and still require the official checksum or the release SHA-256.
@@ -302,12 +290,12 @@ class WindowsUpdater:
                 time.sleep(min(2 ** attempt, 10))
         os.replace(temporary, destination)
 
-    def _fetch(self, url, temporary, maximum, progress=None):
+    def _fetch(self, url, temporary, maximum, progress=None, mirror=False):
         offset = temporary.stat().st_size if temporary.is_file() else 0
         request = self._request(url)
         if offset:
             request.add_header("Range", f"bytes={offset}-")
-        with self.opener(request, timeout=60) as response:
+        with self.opener(request, timeout=15 if mirror else 60) as response:
             status = getattr(response, "status", None)
             status = int(status) if status is not None else None
             headers = getattr(response, "headers", None)
@@ -315,6 +303,10 @@ class WindowsUpdater:
             declared = int(declared) if isinstance(declared, str) and declared.isdigit() else None
             content_range = headers.get("Content-Range", "") if headers is not None else ""
             match = re.fullmatch(r"bytes\s+(\d+)-(\d+)/(\d+|\*)", content_range.strip())
+            if mirror and status == 206 and (not match or int(match[1]) != offset):
+                raise ValueError("mirror sent a different byte range")
+            if mirror:
+                update_routes.validate_response(status, headers, declared, match, maximum)
             if status == 206 and offset and not (match and int(match.group(1)) != offset):
                 start = offset
             elif status == 416 or (status == 206 and offset):
@@ -355,7 +347,7 @@ class WindowsUpdater:
             with temporary.open("r+b" if start else "wb") as handle:
                 handle.seek(start)
                 while True:
-                    chunk = response.read(1024 * 1024)
+                    chunk = response.read(128 * 1024 if mirror else 1024 * 1024)
                     if not chunk:
                         break
                     received += len(chunk)
@@ -375,14 +367,22 @@ class WindowsUpdater:
             metadata = self.check(force=True, route=route)
             if not metadata.get("available"):
                 return {**metadata, "ready": False}
+            current = version_tuple(self.current_version)
+            if not any(current) or version_tuple(metadata["version"]) <= current:
+                return {"available": False, "ready": False, "currentVersion": self.current_version}
             directory = state_root() / "updates" / metadata["version"]
             directory.mkdir(parents=True, exist_ok=True)
             payload = directory / metadata["name"]
-            expected = self._expected_checksum(metadata)
+            mirror = metadata.get("route") == "mirror" and "signedManifest" in metadata
+            signed = mirror and guard_release_build(self.resource_root)
+            expected = metadata["sha256"] if signed else self._expected_checksum(metadata)
             self._require_signed(metadata, expected)
             if not payload.is_file() or self._file_hash(payload) != expected:
                 payload.unlink(missing_ok=True)
-                self._download(metadata["executableUrl"], payload, progress=progress)
+                if signed:
+                    update_routes.download(self, metadata, payload, expected, progress, append_log)
+                else:
+                    self._download(metadata["executableUrl"], payload, progress=progress)
             if progress:
                 try:
                     progress({"stage": "verify"})

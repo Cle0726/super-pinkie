@@ -3,7 +3,6 @@
 <script src="/laolao-dom-watch.js?v=@hash"></script>
 <script src="/laolao-motion-preference.js?v=@hash"></script>
 <script src="/laolao-metre-skin.js?v=@hash"></script>
-<!-- Metre 批 6：资源关停的调度器，同步加载，排在所有重模块前面 -->
 <script src="/laolao-quiet.js?v=@hash"></script>
 <script src="/laolao-tuning.js?v=@hash"></script>
 <link rel="stylesheet" href="/laolao-icons.css?v=@hash">
@@ -26,7 +25,7 @@
 <script defer src="/laolao-composer-history.js?v=@hash"></script>
 <link rel="stylesheet" href="/laolao-composer-bang.css?v=@hash">
 <script defer src="/laolao-composer-bang.js?v=@hash"></script>
-<script defer src="/laolao-artifacts.js?v=@hash"></script>
+<link rel="stylesheet" href="/laolao-output-preview.css?v=@hash"><script defer src="/laolao-output-preview.js?v=@hash"></script><script defer src="/laolao-artifacts.js?v=@hash"></script>
 <script defer src="/laolao-desktop-apps.js?v=@hash"></script>
 <script src="/laolao-side-layout.js?v=@hash"></script>
 <script src="/laolao-usage-stats.js?v=@hash"></script>
@@ -84,7 +83,7 @@
 <link rel="stylesheet" href="/laolao-learning-stage.css?v=@hash">
 <script defer src="/laolao-learning-stage.js?v=@hash"></script>
 <script defer src="/laolao-web-gpt-collab.js?v=@hash"></script>
-<link rel="stylesheet" href="/laolao-settings-user.css?v=@hash">
+<link rel="stylesheet" href="/laolao-page-tools.css?v=@hash"><script defer src="/laolao-page-tools.js?v=@hash"></script><link rel="stylesheet" href="/laolao-settings-user.css?v=@hash">
 <script defer src="/laolao-rest.js?v=@hash"></script>
 <link rel="stylesheet" href="/laolao-power-settings.css?v=@hash">
 <script defer src="/laolao-power-settings.js?v=@hash"></script>
@@ -123,6 +122,7 @@
 <!-- Metre 对话页的像素背景（LED 点阵 + 会走的五线谱），只在 Metre 对话页、窗口可见时走 -->
 <script defer src="/laolao-metre-backdrop.js?v=@hash"></script>
 <script defer src="/laolao-metre-transition.js?v=@hash"></script>
+<script defer src="/laolao-metre-interaction.js?v=@hash"></script>
 <script defer src="/laolao-metre-stagefx.js?v=@hash"></script>
 <link rel="stylesheet" href="/laolao-metre-board.css?v=@hash">
 <script defer src="/laolao-metre-board.js?v=@hash"></script>
@@ -229,13 +229,15 @@
 <script defer src="/laolao-splash-fx.js?v=@hash"></script>
 <script defer src="/laolao-splash.js?v=@hash"></script>
 <link rel="stylesheet" href="/laolao-night.css?v=@hash">
-<!-- Metre 的素净皮肤：在黑夜模式之后加载，只对 data-laolao-mode="metre" 生效 -->
 <link rel="stylesheet" href="/laolao-metre-skin.css?v=@hash">
 <link rel="stylesheet" href="/laolao-metre-children.css?v=@hash">
 <link rel="stylesheet" href="/laolao-metre-backdrop.css?v=@hash">
 <link rel="stylesheet" href="/laolao-metre-contrast.css?v=@hash">
+<link rel="stylesheet" href="/laolao-metre-interaction.css?v=@hash">
 <link rel="stylesheet" href="/laolao-reading-view.css?v=@hash">
 <script defer src="/laolao-reading-view.js?v=@hash"></script>
+<!-- 学习台暂不开放，但仍需加载与学习聊天共用的外壳。
+     暂停聊天顶部的备考倒计时：不加载 laolao-learning-reminder 的样式和脚本。 -->
 <!-- Study desk: local vendors and complete nested artwork. -->
 <script type="application/x-pinkie-legacy" src="/vendor/lucide/icons.js?v=@hash"></script>
 <script type="application/x-pinkie-legacy" src="/vendor/study-desk-before.js?v=@hash"></script>
@@ -255,8 +257,6 @@
 <script type="application/x-pinkie-legacy" src="/laolao-study-desk-vocab.js?v=@hash"></script>
 <link rel="stylesheet" href="/laolao-study-desk-lesson.css?v=@hash">
 <script type="application/x-pinkie-legacy" src="/laolao-study-desk-lesson.js?v=@hash"></script>
-<link rel="stylesheet" href="/laolao-learning-reminder.css?v=@hash">
-<script type="application/x-pinkie-legacy" src="/laolao-learning-reminder.js?v=@hash"></script>
 <link rel="stylesheet" href="/laolao-study-desk-split.css?v=@hash">
 <script type="application/x-pinkie-legacy" src="/laolao-study-desk-split.js?v=@hash"></script>
 <link rel="stylesheet" href="/laolao-study-desk-notes.css?v=@hash">
@@ -293,5 +293,5 @@
 <link rel="stylesheet" href="/laolao-study-desk-ink.css?v=@hash">
 <link rel="stylesheet" href="/laolao-study-desk-panes.css?v=@hash">
 <link rel="stylesheet" href="/laolao-update-dialog.css?v=@hash">
-<script defer src="/laolao-update-dialog.js?v=@hash"></script>
+<script defer src="/laolao-update-background.js?v=@hash"></script><script defer src="/laolao-update-dialog.js?v=@hash"></script>
 <link rel="stylesheet" href="/laolao-platform-surface.css?v=@hash">

@@ -184,7 +184,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-context-viewer__compa
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .laolao-mode-button__portrait svg { display: none !important; }
 /* 对话在中间一栏（和 Claude 一样，约 768px），不贴着侧栏 */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .chat-thread-inner { max-width: 768px !important; margin-left: auto !important; margin-right: auto !important; width: 100% !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__composer-shell { background: var(--metre-bs-plate, linear-gradient(to top, var(--metre-bg, #F7F6F3) 44px, transparent 44px)) !important; box-shadow: none !important; border: 0 !important; }   /* 有后台带时 keys.css 给一块底板 */
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__composer-shell { background: var(--metre-bs-plate, transparent) !important; box-shadow: none !important; border: 0 !important; }   /* 有后台带时 keys.css 给一块底板 */
 /* 顶栏：底色一致，不画分隔线（Claude 没有） */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .topbar,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .dashboard-header {
@@ -660,7 +660,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input:focus-with
   border-radius: 18px !important;
   background: var(--metre-surface) !important;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 28px rgba(0, 0, 0, 0.06) !important;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+  transition: var(--metre-composer-transition, none);
 }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input:focus-within {
   border-color: color-mix(in srgb, var(--metre-accent) 55%, var(--metre-line-strong)) !important;
@@ -851,18 +851,18 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not([data-pk-wb-compact="1"])
 /* ---------- 输入框：照截图——框里只有左下角的「工具」和右下角的发送键；模型那一排在框外下面 ---------- */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-laolao-startup-home="1"] { --laolao-home-col: min(656px, calc(100% - 48px)); }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input,
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input:focus-within { padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input:focus-within { padding: 0 !important; border: 0 !important; border-radius: 15px !important; background: var(--metre-surface) !important; box-shadow: none !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .agent-chat__composer-combobox,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .agent-chat__composer-combobox:focus-within {
   min-height: 102px !important;
   margin: 0 0 8px !important;
   padding: 14px 16px 46px !important;
-  border: 1px solid var(--metre-line-strong) !important;
-  border-radius: 16px !important;
-  background: var(--metre-surface) !important;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 6px 22px rgba(0, 0, 0, 0.05), var(--pk-box-ring, 0 0 0 0 transparent) !important; transition: border-color 180ms ease, box-shadow 180ms ease;
+  border: 1px solid var(--metre-line) !important;
+  border-radius: 15px 15px 0 0 !important;
+  background: transparent !important;
+  box-shadow: none !important; transition: border-color 150ms ease;
 }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .agent-chat__composer-combobox:focus-within { border-color: color-mix(in srgb, var(--metre-cobalt, var(--metre-accent)) 62%, var(--metre-line-strong)) !important; --pk-box-ring: 0 0 0 2px color-mix(in srgb, var(--metre-cobalt, var(--metre-accent)) 14%, transparent); }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .agent-chat__composer-combobox:focus-within { border-color: color-mix(in srgb, var(--metre-cobalt) 24%, var(--metre-line)) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input textarea { min-height: 28px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-tray-btn { position: absolute !important; left: 8px !important; bottom: 48px !important; z-index: 3 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input button.chat-send-btn { right: 10px !important; bottom: 49px !important; width: 32px !important; height: 32px !important; }
@@ -943,9 +943,9 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-prompt__text { font
 @media (max-height: 640px) {
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pk-metre-quick { display: none !important; }
 }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton { gap: 14px !important; padding: 0 !important; margin-left: 8px !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton { gap: 3px !important; padding: 0 !important; margin-left: 10px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton__seg,
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton__seg[aria-checked="true"] { padding: 7.5px 8px !important; box-shadow: none !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton__seg[aria-checked="true"] { padding: 7.5px 8px !important; box-shadow: var(--metre-key-depth, none) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input .pinkie-baton__seg:not([aria-checked="true"]) { color: var(--bs-muted, var(--metre-text)) !important; opacity: 1 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .agent-chat__input :is(.chat-controls__inline-select-label, .pinkie-external-tier) { font-size: 14px !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2)[data-laolao-startup-home="1"] .agent-chat__input .laolao-context-viewer { display: none !important; }
@@ -1393,7 +1393,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) :is(.chat-queue__re
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) :is(.chat-queue__retry, .chat-queue__remove) { background: transparent !important; border: 1px solid var(--metre-line-strong) !important; border-radius: 6px !important; box-shadow: none !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) :is(.chat-queue__retry, .chat-queue__remove):hover { background: var(--metre-hover) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) :is(.chat-queue__retry, .chat-queue__remove):hover :is(svg, span) { color: var(--metre-text) !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .agent-chat__input { box-shadow: none !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .agent-chat__input { box-shadow: var(--metre-composer-depth, none) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .laolao-context-viewer__fill { stroke: var(--metre-cobalt) !important; }
 /* 窄窗口（≤1100）：外壳把侧栏收成抽屉（fixed，移出屏外），上面那条「左边固定 280」的规则会留下一列空白 → 这时不占列 */
 @media (min-width: 851px) and (max-width: 1100px) {
@@ -1430,7 +1430,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-user-settin
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-user-settings :is(.pinkie-model-setup__more-btn, .pinkie-model-setup__chip) { background: transparent !important; border: 1px solid var(--metre-line-strong) !important; border-radius: 6px !important; color: var(--metre-muted) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-user-settings :is(.pinkie-model-setup__more-btn, .pinkie-model-setup__chip):hover { background: var(--metre-hover) !important; color: var(--metre-text) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-user-settings .pinkie-model-setup__more-btn[aria-expanded="true"] { background: var(--metre-cobalt-soft) !important; border-color: var(--metre-cobalt) !important; color: var(--metre-text) !important; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-user-settings .pinkie-user-settings__icon { display: none !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-user-settings .pinkie-user-settings__icon { display: inline-flex; color: var(--metre-text); }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-user-settings .pinkie-user-settings__card-hint { margin-left: 0 !important; padding-left: 0 !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-user-settings .pinkie-user-settings__row { border-color: var(--metre-line) !important; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) .pinkie-user-settings :is(.pinkie-user-settings__choice, .pinkie-user-settings__brand, .pinkie-user-settings__button, .pinkie-user-settings__model-button, .pinkie-user-settings__model-choice, .pinkie-user-settings__kbd, .pinkie-model-setup__badge) { background: transparent !important; background-image: none !important; border: 1px solid var(--metre-line-strong) !important; border-radius: 6px !important; box-shadow: none !important; color: var(--metre-text) !important; }
@@ -1943,17 +1943,17 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .agent-ch
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .agent-chat__input button.chat-send-btn.chat-send-btn--voice {
   border-radius: 8px !important;
   border: 0 !important;
-  background: var(--metre-cobalt) !important;
+  background: var(--metre-text) !important;
   background-image: none !important;
-  color: #FFFFFF !important;
-  box-shadow: none !important;
+  color: var(--metre-surface) !important;
+  box-shadow: var(--metre-key-depth, none) !important;
   filter: none !important;
   animation: none !important;
   transform: none !important;
 }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .agent-chat__input button.chat-send-btn::before,
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .agent-chat__input button.chat-send-btn::after { box-shadow: none !important; }   /* 11-24：::after 是停止键「运行中」的拍子线（laolao-metre-keys.css） */
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .agent-chat__input button.chat-send-btn:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--metre-cobalt) 86%, var(--metre-text)) !important; }   /* 键盘焦点的钴蓝一圈在 keys.css */
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .agent-chat__input button.chat-send-btn:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--metre-text) 89%, var(--metre-surface)) !important; }   /* 键盘焦点的钴蓝一圈在 keys.css */
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) .agent-chat__input button.chat-send-btn.chat-send-btn--stop { background: var(--metre-text) !important; color: var(--metre-bg) !important; }
 
 /* ---------- 真机回归 2（11-16 用户截图：「排版问题，重复问题」）----------
@@ -2381,15 +2381,15 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) :is(.pk-wb, .pk-wb.is-light) 
  *   5. 引导语整句浮现完以后，关键词下面那排点从左往右一颗颗亮起来（--metre-reveal 由 laolao-metre-home.js 写）。
  *   减少动态效果（设置里的开关或系统的）时全部没有。
  * ==================================================================================================== */
-.pk-metre-board.is-docked:not([hidden]) { animation: pk-metre-board-in 417ms cubic-bezier(0.2, 0.7, 0.2, 1); }
-.pk-metre-board.is-overlay:not([hidden]) { animation: pk-metre-board-drop 417ms cubic-bezier(0.2, 0.7, 0.2, 1); }
-.pk-metre-board.is-docked.is-leaving { animation: pk-metre-board-out 300ms cubic-bezier(0.4, 0, 1, 1) forwards; }
-.pk-metre-board.is-overlay.is-leaving { animation: pk-metre-board-lift 300ms cubic-bezier(0.4, 0, 1, 1) forwards; }
+.pk-metre-board.is-docked:not([hidden]) { animation: pk-metre-board-in 230ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+.pk-metre-board.is-overlay:not([hidden]) { animation: pk-metre-board-drop 210ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+.pk-metre-board.is-docked.is-leaving { animation: pk-metre-board-out 160ms cubic-bezier(0.4, 0, 1, 1) forwards; }
+.pk-metre-board.is-overlay.is-leaving { animation: pk-metre-board-lift 150ms cubic-bezier(0.4, 0, 1, 1) forwards; }
 @keyframes pk-metre-board-in {
-  from { opacity: 0; transform: translateX(32px); }
+  from { opacity: 0; transform: translateX(16px); }
 }
 @keyframes pk-metre-board-out {
-  to { opacity: 0; transform: translateX(32px); }
+  to { opacity: 0; transform: translateX(12px); }
 }
 @keyframes pk-metre-board-drop {
   from { opacity: 0; transform: translateY(-8px); }
@@ -2524,10 +2524,10 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5)
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .chat-controls__model .chat-controls__reasoning-range:active::-webkit-slider-thumb { --pk-thumb-f: brightness(1.18); --pk-thumb-cur: grabbing; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-baton { transition: box-shadow 160ms ease; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-baton:is(:hover, :focus-within) { --pk-baton-rail: var(--metre-line-strong); }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-baton__seg { position: relative; transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms ease, border-color 160ms ease, transform 100ms ease; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-baton__seg { position: relative; transition: background-color 180ms cubic-bezier(0.22, 1, 0.36, 1), color 160ms ease, border-color 160ms ease, box-shadow 130ms ease, transform 120ms ease-out; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-baton__seg:not([aria-checked="true"]):hover:not(:disabled) { --pk-baton-bg: var(--metre-hover); }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-baton__seg:active:not(:disabled) { transform: scale(0.975); }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-baton__seg[data-metre-cadence="1"]::before { content: ""; position: absolute; left: 6px; right: 6px; bottom: 2px; height: 1.5px; border-radius: 1px; background: var(--metre-cobalt); pointer-events: none; animation: pk-metre-cadence 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pinkie-baton__seg[data-metre-cadence="1"]::before { content: ""; position: absolute; left: 6px; right: 6px; bottom: 2px; height: 1.5px; border-radius: 1px; background: color-mix(in srgb, currentColor 55%, transparent); pointer-events: none; animation: pk-metre-cadence 260ms cubic-bezier(0.22, 1, 0.36, 1) both; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input :is(.pinkie-tray-btn, .chat-controls__inline-select-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary) { transition: background-color 150ms ease, box-shadow 150ms ease, color 150ms ease, transform 90ms ease; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input :is(.pinkie-tray-btn, .chat-controls__inline-select-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary):hover:not(:disabled) { --pk-ctl-edge: var(--metre-line-strong); }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input :is(.pinkie-tray-btn, .chat-controls__inline-select-trigger, .pinkie-effort-trigger, .laolao-deep-think-btn, .laolao-context-viewer > summary, .pk-eng-chip, .pk-metre-backstage, .pk-stash__btn):active:not(:disabled):not([aria-disabled="true"]) { transform: translateY(0.5px); }
@@ -2537,7 +2537,7 @@ html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5)
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input .pk-eng-chip:is([aria-expanded="true"], [aria-pressed="true"]) { box-shadow: inset 0 0 0 1px var(--metre-cobalt); background: var(--metre-hover); }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input :is(.pk-eng-chip__caret, summary.chat-controls__inline-select-trigger svg:last-of-type, summary.chat-controls__inline-select-trigger [class*="chevron"], summary.chat-controls__inline-select-trigger [class*="caret"]) { transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input :is(.pk-eng-chip:is([aria-expanded="true"], [aria-pressed="true"]) .pk-eng-chip__caret, details.chat-controls__model[open]:not([data-pinkie-picker-view="effort"]) > summary.chat-controls__inline-select-trigger :is(svg:last-of-type, [class*="chevron"], [class*="caret"])) { transform: rotate(180deg); opacity: 1; }
-html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input button.chat-send-btn { transition: background-color 150ms ease, translate 60ms ease-out; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) .agent-chat__input button.chat-send-btn { transition: background-color 150ms ease, box-shadow 135ms ease, translate 120ms ease-out; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) :is(.pk-eng-menu, .pk-perm-pop, .pk-bs__pop) { animation: pk-metre-pop-in 160ms cubic-bezier(0.22, 1, 0.36, 1); }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) aside.sidebar #laolao-session-manager .laolao-group__head { min-height: 24px; padding-top: 2px; padding-bottom: 2px; gap: 4px; align-items: center; }
 html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not(#_m5) aside.sidebar #laolao-session-manager .laolao-group__toggle { width: 22px; min-width: 22px; height: 22px; min-height: 22px; padding: 0; border: 0; border-radius: 5px; line-height: 1; font-size: 11px; opacity: 0.72; }
