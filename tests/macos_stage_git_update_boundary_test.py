@@ -27,6 +27,15 @@ def run(*args, cwd=None):
 class PureLogicBoundaryTests(unittest.TestCase):
     """Pure-Python checks that need no git/fcntl/bash and run on any platform."""
 
+    def test_bundled_version_suppresses_same_and_older_offers(self):
+        with mock.patch.object(module, 'installed_version', return_value='2.9.0'), \
+                mock.patch.object(module, 'selected_repo', return_value=None), \
+                mock.patch.object(module, 'choose_route', return_value=''), \
+                mock.patch.object(module, 'latest_release') as latest:
+            for latest.return_value in ('v2.9', 'v2.9.0.0', 'v2.8.99', None):
+                self.assertFalse(module.check()['available'])
+            self.assertTrue(module.newer('v2.10.0','2.9.0'))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='pinkie-pure-boundary-')
         self.root = Path(self.temp.name)

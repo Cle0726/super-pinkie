@@ -8,6 +8,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
 const groups = ['docs-write', 'pdf', 'image', 'screenshot', 'video', 'tts'];
 const files = [
+  ...['video-studio.mjs','video-composition.jsx','video-model.py'].map(name=>[name,name]),
   ['toolbox.mjs', 'toolbox.mjs'], ['toolbox-manifest.json', 'toolbox-manifest.json'], ['toolbox-download.mjs', 'toolbox-download.mjs'],
   ...groups.map(group => [`requirements/${group}.lock`, `toolbox-lock-${group}.txt`]),
 ];

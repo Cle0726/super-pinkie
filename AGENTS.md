@@ -3,6 +3,7 @@
 开工前请配合阅读 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) 与多 AI 协作规矩 [`briefs/program-1120/CONCURRENCY.md`](briefs/program-1120/CONCURRENCY.md)。
 
 ## 1. 分支与并行协作
+- 本仓库不接受 AI 账号作为作者、提交者或共同作者。提交前核对真实身份；关闭编辑器自动附加的 AI 署名，不冒用真人身份。推送前运行 `node tools/health/contributor-guard.mjs "$(git rev-parse origin/main)" "$(git rev-parse HEAD)"`。若出现大量历史告警，先基于最新主线重放自己的改动，不要把旧主线合回来。
 - `main` 是唯一长期主线；一项任务一条短分支。两台机器开工前先 `git fetch origin`，从最新 `origin/main` 切分支。
 - 严禁推送基于 2026-11 历史改写前的旧本机分支（推送前查 `git rev-list --count origin/main..HEAD`）。
 - 超过 3 天未合并的分支每天变基 `origin/main`；合并后删除分支；删除远端分支前必须先打存档标签 `archive/2026-11/<原分支名>`。

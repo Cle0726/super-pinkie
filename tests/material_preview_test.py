@@ -29,6 +29,27 @@ class WindowsMaterialPreviewTests(unittest.TestCase):
         with mock.patch.object(Path, "home", return_value=self.home):
             return self.bridge.preview_material({"action": action, "path": str(path)})
 
+    def test_sheet_and_slides_pass_binary_to_readonly_preview(self):
+        for ext, mime in (("xlsx", "spreadsheetml.sheet"), ("pptx", "presentationml.presentation")):
+            with self.subTest(ext=ext):
+                file = self.home / ("汇报 01." + ext)
+                file.write_bytes(bytes(range(256)))
+                result = self.call_bridge("open", file)
+                self.assertTrue(result["ok"])
+                self.assertIn(mime, result["mimeType"])
+                self.assertEqual(base64.b64decode(result["src"].split(",", 1)[1]), file.read_bytes())
+
+    def test_delivery_docx_preserves_bytes_without_opening_office(self):
+        doc = self.home / "文档 示例.docx"
+        doc.write_bytes(b"PK\x03\x04test")
+        result = self.call_bridge("open", doc)
+        self.assertTrue(result["ok"])
+        self.assertIn("wordprocessingml.document", result["mimeType"])
+        self.assertEqual(base64.b64decode(result["src"].split(",", 1)[1]), doc.read_bytes())
+        outside = self.home.parent / "outside.docx"
+        outside.write_bytes(doc.read_bytes())
+        self.assertFalse(self.call_bridge("open", outside)["ok"])
+
     def test_workspace_html_gets_network_blocking_policy(self):
         workspace = self.home / ".openclaw" / "workspace-unrestricted"
         workspace.mkdir(parents=True)

@@ -903,16 +903,9 @@
     if (state.root) state.root.dataset.view = show ? 'chat' : current().view;
     syncEntry(show);
   }
-  // 对话视图不放整条细导航（会压住 App 原生侧栏），只放一个回学习台的入口：
-  // 侧栏展开时放在原生侧栏「概览」一组，侧栏收起时放到顶栏面包屑后面。
-  // 两处都找不到时（例如隔离页面）才保留细导航，保证总能回来。
-  function entryHost() {
-    if (!document.querySelector('aside.sidebar.sidebar--collapsed')) {
-      const items = document.querySelector('aside.sidebar .sidebar-nav .nav-section__items');
-      if (items) return items;
-    }
-    return document.querySelector('.dashboard-header__breadcrumb');
-  }
+  // 展开时只放一个学习台入口，收起时挪到面包屑；没有宿主时保留细导航。
+  const entryHost = () => document.querySelector('aside.sidebar:not(.sidebar--collapsed) .sidebar-nav .nav-section__items')
+    || document.querySelector('.dashboard-header__breadcrumb');
   function syncEntry(show) {
     let entry = document.querySelector('.pinkie-desk-entry');
     if (!show) { entry?.remove(); state.entryObserver?.disconnect(); state.entryObserver = null; doc.removeAttribute('data-pinkie-desk-entry'); return; }
@@ -920,7 +913,8 @@
     if (entry && entry.parentElement !== host) { entry.remove(); entry = null; }
     if (host && !entry) {
       const inSidebar = host.classList.contains('nav-section__items');
-      entry = el('a', inSidebar ? 'nav-item pinkie-desk-entry' : 'pinkie-desk-entry pinkie-desk-entry--crumb'); entry.href = '#'; entry.setAttribute('role', 'button'); entry.setAttribute('aria-label', '回到学习台');
+      entry = el('button', inSidebar ? 'nav-item pinkie-desk-entry' : 'pinkie-desk-entry pinkie-desk-entry--crumb');
+      entry.type = 'button'; entry.title = deskPreview() ? '回到学习台' : '学习台（开发中）';
       const mark = icon('star', {size: 'sm'}); mark.className = inSidebar ? 'nav-item__icon' : 'pinkie-desk-entry__icon'; mark.setAttribute('aria-hidden', 'true');
       entry.append(mark, el('span', inSidebar ? 'nav-item__text' : '', '学习台'));
       entry.addEventListener('click', event => { event.preventDefault(); go(current().deskView || 'today'); });
@@ -1042,8 +1036,14 @@
     w.panes.push(pane); tileRects(w); return pane;
   }
   const chatCard = () => workspace().panes.find(p => p.view === 'deskchat');
+  const deskPreview = () => doc.hasAttribute('data-pinkie-desk-preview');
+  function blockDeskEntry() {
+    if (deskPreview()) return false;
+    window.__laolaoToast?.('这个模式还在开发中，碧琪先陪你在这里聊吧。'); return true;
+  }
   function toggleChat(force) {
     if (!state.root) return;
+    if (blockDeskEntry()) return false;
     const w = workspace(), card = chatCard(), on = typeof force === 'boolean' ? force : !card;
     if (w.chat) { w.chat = false; renderWorkspace(); }
     if (!on) { if (card) closePage(card); return; }
@@ -1051,8 +1051,6 @@
     const pane = addCard('deskchat'); if (!pane) return;
     w.focus = w.panes.indexOf(pane); renderWorkspace(); goPane(pane, 'deskchat');
   }
-  // 「对话」索引贴：开着就合上，没开就停到右边。
-  function tabChat() { toggleChat(!chatCard()); }
   function renderWorkspace() {
     if (!state.root) return;
     const w = workspace(), container = state.root.querySelector('.desk-content');
@@ -1065,17 +1063,12 @@
     state.root.dataset.pages = String(w.panes.filter(p => p.view !== 'deskchat').length); state.root.toggleAttribute('data-chat-card', Boolean(chatCard())); state.root.dataset.tiled = 'true'; setNativeChat(w.chat); focusPage(focusedPane(), {chat: w.chatFocus});
     window.dispatchEvent(new CustomEvent('pinkie:desk-split-changed', {detail: {open: Boolean(chatCard())}}));
   }
-  // 点导轨：在主页面里换页（已经在这一页就只把焦点拉回来）。
-  function openCard(view) {
+  // 导轨和「在另一页打开」共用主页面；重复点击当前导轨项只拉回焦点。
+  function openOtherPage(id, options, fromRail = false) {
+    if (id === 'deskchat') return toggleChat(fromRail ? undefined : true);
     const w = workspace(), page = mainPage(w);
-    if (view === 'deskchat') { toggleChat(true); return; }
-    if (page.view === view && !w.chat) { focusPage(page); return; }
-    goPane(page, view);
-  }
-  // 旧接口（各页面「在另一页打开」）：单页之后就是在主页面换页。
-  function openOtherPage(id, options) {
-    if (id === 'deskchat') { toggleChat(true); return; }
-    goPane(mainPage(workspace()), id, options);
+    if (fromRail && page.view === id && !w.chat) return focusPage(page);
+    return goPane(page, id, options);
   }
   // 只有对话卡能合上；主页面合上等于回到今日。
   function closePage(pane) {
@@ -1086,6 +1079,7 @@
   }
   // 旧的一键排法接口（测试 / 外部调用还在用）：只认「要不要对话卡」，页数一律是一页。
   function setLayout(value) {
+    if (blockDeskEntry()) return false;
     const withChat = String(value).endsWith('-chat'), w = workspace(), card = chatCard();
     if (!withChat && card) { unmountPane(card); card.host?.remove(); w.panes.splice(w.panes.indexOf(card), 1); }
     if (withChat && !card) w.panes.push({id: 'page-' + crypto.randomUUID(), view: 'deskchat', state: {view: 'deskchat', deskView: 'deskchat'}, z: ++w.zTop, host: null});
@@ -1094,6 +1088,7 @@
   }
   function goPane(pane, id, options) {
     id = id === 'home' ? 'today' : id; if (!state.root) return;
+    if (id !== 'chat' && blockDeskEntry()) return false;
     const w = workspace();
     if (id === 'chat') { w.chat = true; pane.state.view = 'chat'; pane.state.deskView = pane.view; for (const p of w.panes) { unmountPane(p); p.body?.replaceChildren(); } renderWorkspace(); }
     else {
@@ -1200,7 +1195,7 @@
     const nav = el('div', 'rail-nav');
     for (const [id, label] of [['today', '今日'], ['stage', '舞台'], ['board', '看板'], ['library', '书架'], ['notes', '笔记本'], ['vocab', '生词本'], ['chat', '对话']]) {
       const target=id==='chat'?'deskchat':id;
-      const b = button('', () => id === 'chat' ? tabChat() : openCard(target)); b.dataset.go = target; b.setAttribute('aria-label', label); b.append(handIcon(id), el('span', 'nav-tip', label)); nav.append(b);
+      const b = button('', () => openOtherPage(target, undefined, true)); b.dataset.go = target; b.setAttribute('aria-label', label); b.append(handIcon(id), el('span', 'nav-tip', label)); nav.append(b);
     }
     const foot = el('div', 'rail-foot'), theme = button('', toggleTheme); theme.dataset.themeToggle = ''; theme.setAttribute('aria-label', '切换日间和夜间');
     const modelBtn = button('', () => window.__pinkieStudyDeskBuiltinDialog?.(), ''); modelBtn.dataset.builtinModel = '';
@@ -1277,7 +1272,12 @@
     contexts: () => workspace().panes.map(context),
     pages: () => workspace().panes.map(p => ({id: p.id, view: p.view, focused: focused(p), state: p.state})),
     claimHeavy(kind, pane = focusedPane()) { if (!allowHeavy(pane, kind)) return false; const token={kind}; pane.heavy = token; return () => { if(pane.heavy===token)pane.heavy=false; }; },
-    readerContext() { const pane = focusedPane(); if (!allowHeavy(pane, 'pdf')) return false; if (pane.view !== 'library' || workspace().chat) goPane(pane, 'library'); const token={kind:'pdf'}; pane.heavy = token; return {host:pane.body.querySelector('.view'),release:()=>{if(pane.heavy===token)pane.heavy=false;}}; },
+    readerContext() {
+      const pane = focusedPane(); if (!allowHeavy(pane, 'pdf')) return false;
+      if ((pane.view !== 'library' || workspace().chat) && goPane(pane, 'library') === false) return false;
+      const token = {kind: 'pdf'}; pane.heavy = token;
+      return {host: pane.body.querySelector('.view'), release: () => { if (pane.heavy === token) pane.heavy = false; }};
+    },
     registerStageMode(id, spec) { stageModes.set(id, spec); }, refresh: () => renderPane(focusedPane(), focusedPane().view)};
   const observer = new MutationObserver(reconcile);
   const observe = () => observer.observe(doc, {attributes: true, attributeFilter: ['data-laolao-mode', 'data-pinkie-night', 'data-theme-mode']});

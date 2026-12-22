@@ -984,6 +984,8 @@ class BrowserApp:
                 elif message.get("push") == "vpn":
                     self.vpn_state = message.get("state") or {}
                     self._post_chrome({"type": "vpn", "state": self.vpn_state})
+                    if self.desk.panel:
+                        self._on_ui(self.desk.panel.sync_nodes, wait=False)
                 elif message.get("action") == "cancel":
                     target = str(message.get("requestId", ""))
                     if not self._on_ui(lambda: self.desk.cancel(target)):
@@ -1039,6 +1041,7 @@ class BrowserApp:
                 "title": tab.title if tab else "", "loading": bool(tab and tab.loading),
                 "canGoBack": bool(core and core.CanGoBack), "canGoForward": bool(core and core.CanGoForward),
                 "tabs": len(self.tabs), "tabList": self._tab_list(), "proxied": bool(self.args.proxy_port),
+                "deskOpen": bool(self.desk.panel and self.desk.panel.form.Visible),
                 "window": {"mode": self.mode, "pinned": self.pinned, "focused": bool(self.form.ContainsFocus),
                            "width": int(self.form.Width), "height": int(self.form.Height)},
                 "capabilities": {"nativePointer": True, "setSlider": "native-range", "visiblePointer": True,

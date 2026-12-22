@@ -220,7 +220,7 @@
       const info = await api().check_for_updates(state.route);
       state.notesOpen = false;
       if (info?.temporaryError || info?.supported === false) { state.errorAt = 0; state.errorMessage = info?.message || ''; state.stage = 'error'; }
-      else if (info?.available) { state.info = info; state.stage = 'available'; }
+      else if (window.Pinkie?.updates?.isOffer(info) ?? info?.available) { state.info = info; state.stage = info.ready ? 'ready' : 'available'; }
       else { state.info = null; state.stage = 'current'; }
     } catch (_) { state.errorAt = 0; state.stage = 'error'; }
     finally { state.busy = false; paint(); }
@@ -230,7 +230,7 @@
     state.busy = true; state.stage = 'download'; state.progress = null; state.errorMessage = ''; paint();
     try {
       const result = await api().prepare_update(state.route);
-      if (result?.ready) state.stage = 'ready';
+      if (result?.ready) { state.stage = 'ready'; state.info = {...state.info,...result}; window.Pinkie?.updates?.ready(state.info); }
       else { state.errorAt = 1; state.errorMessage = result?.message || ''; state.stage = 'error'; }
     } catch (_) { state.errorAt = 1; state.stage = 'error'; }
     finally { state.busy = false; paint(); }
@@ -262,12 +262,11 @@
     if (!supported()) return false;
     mount();
     if (state.busy) { paint(); return true; }
-    if (info?.available) { state.info = info; state.stage = 'available'; state.notesOpen = false; paint(); }
+    if (window.Pinkie?.updates?.isOffer(info) ?? info?.available) { state.info = info; state.stage = info.ready ? 'ready' : 'available'; state.notesOpen = false; paint(); }
     else if (state.stage === 'ready') paint();
     else void check();
     return true;
   },
-  // Windows 更新装好后第一次打开：同一张卡，告诉用户这次碧琪变了什么。
   showInstalled(info) {
     if (!supported() || state.busy) return false;
     const {summary, details} = notesOf(info);
@@ -275,4 +274,5 @@
     mount(); state.info = info; state.stage = 'installed'; state.notesOpen = false; paint();
     return true;
   } };
+  window.Pinkie?.updates?.bind({state,api,supported,paint,node});
 })();

@@ -21,11 +21,11 @@
     if (!rail) { link?.remove(); return; }
     if (link?.parentElement === rail) return;
     link?.remove();
-    link = document.createElement('a');link.id = 'pinkie-party-entry';link.href = 'http://127.0.0.1:18889/';
-    link.title = '进入碧琪的派对空间';link.setAttribute('aria-label', '进入派对空间');
+    link = document.createElement('button'); link.type = 'button'; link.id = 'pinkie-party-entry';
+    link.title = '派对空间（开发中）';
     const art = document.createElement('img');art.src = assetURL;art.alt = '';art.draggable = false;
     const label = document.createElement('span');label.textContent = '派对空间';link.append(art,label);
-    link.onclick = event => {const native = window.webkit?.messageHandlers?.laolaoParty;if (native) {event.preventDefault();native.postMessage({action:'open'});}};
+    link.onclick = () => window.__laolaoToast?.('这个模式还在开发中，碧琪先陪你在这里聊吧。');
     if (window.Pinkie?.domWatch?.placeInRail) window.Pinkie.domWatch.placeInRail(rail, link); else rail.insertBefore(link, rail.querySelector('#pinkie-roundtable-entry, #pinkie-power-entry') || null);
   };
   // Poll instead of a subtree-wide MutationObserver: during streaming every

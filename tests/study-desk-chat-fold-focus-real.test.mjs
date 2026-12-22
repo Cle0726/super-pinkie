@@ -18,7 +18,8 @@ test('学习台聊天卡：键盘收起后回到导轨入口', async t => {
       try {
         page.setDefaultTimeout(8000);
         await assertRealPageLoaded(page);
-        await page.getByRole('button', {name: '回到学习台', exact: true}).filter({visible: true}).first().click();
+        await page.evaluate(() => document.documentElement.setAttribute('data-pinkie-desk-preview', ''));
+        await page.locator('.pinkie-desk-entry').filter({visible: true}).first().click();
         await page.setViewportSize({width, height: 820});
         const desk = page.locator('#pinkie-study-desk');
         const rail = desk.getByRole('button', {name: '开合聊天卡片（⌘J）', exact: true});

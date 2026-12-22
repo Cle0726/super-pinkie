@@ -56,7 +56,7 @@
   // ---------- 打开学习台的某一页：聊天留在右边的便签栏 ----------
   function openDesk(open = {}) {
     const d = desk(); if (!d) return;
-    d.go(open.view || 'today', open.params);
+    if (d.go(open.view || 'today', open.params) === false) return;
     window.__pinkieDeskSplit?.open?.();
   }
   // 回到出处：滚到那条消息，用荧光笔扫一下。消息太老没加载时，先给引文。

@@ -159,7 +159,7 @@
     if (!target || target.querySelector('.laolao-recap-settings')) return;
     const card = node('section', S + 'card laolao-recap-settings');
     const head = node('header', S + 'card-header');
-    const icon = node('span', S + 'icon', '☾'); icon.setAttribute('aria-hidden', 'true');
+    const icon = node('span', S + 'icon'); window.Pinkie?.pageTools?.putIcon(icon, 'recap'); icon.setAttribute('aria-hidden', 'true');
     head.append(icon, node('h3', S + 'card-title', '月度回顾'));
     card.append(head, node('p', S + 'card-hint', '每月头一周，首页放一张上个月的回顾。数都在这台电脑上算，不往外发。'));
     card.append(toggleRow('laolao-recap-on', '回顾卡', '关掉以后首页不再出现。', () => !prefs().off, (v) => { setPrefs({off: !v}); onHome(); }));

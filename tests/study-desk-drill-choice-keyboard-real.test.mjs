@@ -19,6 +19,7 @@ test('学习台背一背：焦点在选项时 Enter 和空格选答案，不提�
         page.setDefaultTimeout(8000);
         await assertRealPageLoaded(page);
         await page.evaluate(() => {
+          document.documentElement.setAttribute('data-pinkie-desk-preview', '');
           const sidebar = window.__laolaoSidebar, request = sidebar.gwRequest.bind(sidebar);
           window.testDrillAnswers = [];
           sidebar.gwRequest = (method, params, ...args) => {
@@ -33,7 +34,7 @@ test('学习台背一背：焦点在选项时 Enter 和空格选答案，不提�
             return request(method, params, ...args);
           };
         });
-        await page.getByRole('button', {name: '回到学习台', exact: true}).filter({visible: true}).first().click();
+        await page.locator('.pinkie-desk-entry').filter({visible: true}).first().click();
         await page.setViewportSize({width, height: 820});
         await page.getByRole('button', {name: '笔记本', exact: true}).click();
         await page.getByRole('button', {name: '背一背', exact: true}).click();

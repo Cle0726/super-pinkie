@@ -726,7 +726,9 @@ test('Metre 11-23 motion: lamps blink and dim on a change, the stage breathes wh
   assert.match(skin, /\[data-pinkie-reduce-motion\] :is\(\[data-metre-pop\], [^)]*\), [^{]*\[data-pinkie-reduce-motion\] \.pk-metre-kw::after \{ animation: none !important; \}/);
   assert.match(skin, /@media \(prefers-reduced-motion: reduce\) \{\n  \.pk-metre-board, \.pk-metre-board :is\(\.is-new, \.is-moving\) \{ animation: none !important; \}/);
   const board = read(INJ + 'laolao-metre-board.js');
-  assert.match(board, /if \(reduced\(\)\) done\(\); else \{ page\.classList\.add\('is-leaving'\); leaveTimer = setTimeout\(done, 300\); \}/, '先滑出去再藏');
+  assert.match(board, /page\.classList\.add\('is-leaving'\);[\s\S]{0,120}if \(reduced\(\) \|\| document\.hidden \|\| !isMetre\(\)\) finishClose\(\);/, '减少动效或不可见时立即隐藏');
+  assert.match(board, /page\.addEventListener\('animationend'[\s\S]{0,220}finishClose\(\)/, '滑出后隐藏');
+  assert.match(board, /leaveTimer = setTimeout\(finishClose, 210\)/, '丢失事件也要收尾');
   assert.match(board, /get isOpen\(\) \{ return Boolean\(page && !page\.hidden && !page\.classList\.contains\('is-leaving'\)\); \}/);
   const data = read(INJ + 'laolao-metre-board-data.js');
   assert.match(data, /block\.style\.setProperty\('--mb-s'/, '声部条从上一次的位置长过去');
@@ -744,7 +746,7 @@ test('Metre 11-24 page moments: the count-in lifts the baton and lands the score
   assert.match(read(INJ + 'laolao-head.fragment.html'), /<script defer src="\/laolao-metre-stagefx\.js\?v=@hash"><\/script>/);
   const fx = read(INJ + 'laolao-metre-stagefx.js');
   assert.doesNotMatch(fx.replace(/\/\*[\s\S]*?\*\//g, ''), /setInterval|MutationObserver|window\.__/, '不加定时器循环、观察器、全局名');
-  assert.match(fx, /while \(\(t = performance\.now\(\) - t0\) < 580\)/, '翻谱 ≤ 600ms');
+  assert.match(fx, /while \(stopTurn === stop && metre\(\) && !reduced\(\) && \(t = \(performance\.now\(\) - t0\) \* 580 \/ 320\) < 580\)/, '翻谱 320ms 并允许中断');
   assert.match(fx, /src\.dataset\.podX/, '指挥台位置读 backdrop 的锚点');
   for (const f of ['turn', 'lights', 'melody']) assert.match(fx, new RegExp('function ' + f + '\\([^)]*\\) \\{[\\s\\S]{0,240}reduced\\(\\)'), f + '：减少动效时不做');
   const home = read(INJ + 'laolao-metre-home.js');

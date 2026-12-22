@@ -38,6 +38,7 @@ test('词频实验：键盘放入桶后，焦点仍在同一个桶的按钮上',
             }
             return deskRequest(method, params, ...args);
           };
+          document.documentElement.setAttribute('data-pinkie-desk-preview', '');
           desk.go('deskchat');
         });
         const card = page.locator('#pinkie-desk-chat [data-pinkie-learning-id="bucket-focus"]');
