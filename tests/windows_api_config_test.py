@@ -27,7 +27,7 @@ class ApiConfigTests(unittest.TestCase):
         provider = cfg["models"]["providers"]["openai"]
         self.assertNotIn("model", provider)
         self.assertEqual(provider["api"], "openai-completions")
-        self.assertEqual(provider["models"], [{"id": "gpt-4o", "name": "gpt-4o"}])
+        self.assertEqual(provider["models"], [{"id": "gpt-4o", "name": "gpt-4o", "reasoning": True}])
         self.assertEqual(cfg["agents"]["defaults"]["model"], {"primary": "openai/gpt-4o"})
 
     def test_an_earlier_invalid_model_key_is_repaired_and_fallbacks_are_kept(self):
@@ -62,7 +62,7 @@ class ApiConfigTests(unittest.TestCase):
             messages = []
             self.assertTrue(super_pinkie.repair_provider_models(messages.append, config))
             providers = json.loads(config.read_text(encoding="utf-8"))["models"]["providers"]
-            self.assertEqual(providers["openai"], {"apiKey": "sk", "baseUrl": "https://x/v1", "models": [{"id": "gpt-4o", "name": "gpt-4o"}]})
+            self.assertEqual(providers["openai"], {"apiKey": "sk", "baseUrl": "https://x/v1", "models": [{"id": "gpt-4o", "name": "gpt-4o", "reasoning": True}]})
             self.assertEqual(providers["mm"], {"apiKey": "sk", "models": [{"id": "a", "name": "a"}]})
             self.assertIn("openai", messages[0])
             self.assertFalse(super_pinkie.repair_provider_models(messages.append, config))

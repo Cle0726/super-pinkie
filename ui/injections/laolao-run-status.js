@@ -243,12 +243,12 @@
     const gw = window.__laolaoSidebar?.gwRequest;
     return typeof gw === 'function' ? gw(method, params, timeout) : Promise.reject(new Error('gateway unavailable'));
   };
+  const normKey = (k) => (k === 'main' ? 'agent:main:main' : String(k || ''));
   const currentSession = () => {
-    try {
-      const routed = new URL(location.href).searchParams.get('session') || '';
-      if (routed) return routed;
-    } catch {}
-    return document.querySelector('.sidebar-recent-session--active[data-session-key]')?.dataset.sessionKey || '';
+    let url = null; try { url = new URL(location.href); } catch {}
+    const mode = document.documentElement?.getAttribute?.('data-laolao-mode') || 'chat';
+    const raw = url?.searchParams.get('session') || document.querySelector('.sidebar-recent-session--active[data-session-key]')?.dataset?.sessionKey || document.querySelector('openclaw-chat-pane')?.state?.sessionKey || document.querySelector('openclaw-app-shell')?.context?.gateway?.snapshot?.sessionKey || '';
+    return normKey(raw) || (url && /^\/(?:chat(?:\/|$)|$)/.test(url.pathname) ? `agent:${/^(?:project|thinking|learning|unrestricted|metre)$/.test(mode) ? mode : 'main'}:main` : '');
   };
   let durations = {};
   try { durations = JSON.parse(localStorage.getItem(DURATIONS_KEY) || '{}') || {}; } catch { durations = {}; }
@@ -350,7 +350,7 @@
   window.addEventListener('pinkie:gateway-event', (event) => {
     const {event: name, payload} = event.detail || {};
     if (!payload) return;
-    const key = String(payload.sessionKey || currentSession() || '');
+    const key = normKey(payload.sessionKey || currentSession() || '');
     if (!key || !SESSION.test(key) || /:subagent:/.test(key)) return;
     const data = payload.data || {};
     if (name === 'agent' || name === 'session.tool') {

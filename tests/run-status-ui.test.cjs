@@ -241,3 +241,12 @@ test('an interrupted run says so, names the step it stopped at, and offers no st
   assert.notEqual(later.kind, 'interrupted', '5 分钟后回到空闲');
   assert.match(read(JS), /hasActiveRun !== false\) return/, '读不到原生记录时不下结论');
 });
+
+test('run-status and cle-stage normalize default /chat and ?session=main to agent:main:main', () => {
+  for (const file of [JS, 'ui/injections/laolao-cle-stage.js']) {
+    const src = read(file);
+    assert.match(src, /const normKey = \(k\) => \(k === 'main' \? 'agent:main:main' : String\(k \|\| ''\)\)/);
+    assert.match(src, /openclaw-chat-pane/);
+    assert.match(src, /\^\\\/\(\?:chat\(\?:\\\/\|\$\)\|\$\)/);
+  }
+});

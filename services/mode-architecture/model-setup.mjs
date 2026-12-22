@@ -56,6 +56,18 @@ export const PRESETS = Object.freeze([
     steps: ['填服务商给的接口地址（一般以 /v1 结尾）', '粘贴密钥', '点「测试连接」，能列出模型就勾选；列不出来就手动填模型名']},
 ]);
 const PRESET_BY_ID = new Map(PRESETS.map(preset => [preset.id, preset]));
+// cle-core's OpenAI-completions compat table defaults supportsReasoningEffort to false
+// on proxy-like / non-catalog endpoints unless explicitly opted in on the model entry.
+const PROXY_REASONING_PRESETS = new Set(['ark', 'siliconflow', 'gemini', 'custom']);
+const NATIVE_REASONING_HOSTS = /(?:^|\.)(?:deepseek\.com|dashscope\.aliyuncs\.com|moonshot\.cn|bigmodel\.cn|openrouter\.ai|openai\.com)$/i;
+function needsReasoningEffortCompat(providerId, presetId, baseUrl) {
+  if (providerId === 'mm' || providerId === 'clekk') return false;
+  if (PROXY_REASONING_PRESETS.has(presetId)) {
+    try { if (NATIVE_REASONING_HOSTS.test(new URL(baseUrl).hostname)) return false; } catch {}
+    return true;
+  }
+  try { return Boolean(baseUrl) && !NATIVE_REASONING_HOSTS.test(new URL(baseUrl).hostname); } catch { return false; }
+}
 // 列模型时滤掉明显不是聊天用的（生图、语音、向量……）
 const NON_CHAT = /(?:^|[-_/.])(?:embed(?:ding)?s?|rerank|tts|speech|whisper|transcribe|audio|image|imagine|dall-e|video|veo|moderation|ocr)(?:[-_/.]|$)/i;
 const PROVIDER_ID = /^[a-z][a-z0-9-]{0,31}$/;
@@ -361,6 +373,9 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       };
       const entry = modelEntry(String(row.id), meta);
       if (id === 'mm') entry.compat = {supportsPromptCacheKey: true, ...entry.compat, ...(prev?.compat?.supportsPromptCacheKey === false ? {supportsPromptCacheKey: false} : {})};
+      else if (entry.reasoning === true && entry.compat?.supportsReasoningEffort === undefined && needsReasoningEffortCompat(id, preset.id, baseUrl)) {
+        entry.compat = {supportsReasoningEffort: true, ...entry.compat};
+      }
       return entry;
     });
     const defaultModel = params.defaultModel && chosen.some(row => row.id === params.defaultModel) ? `${id}/${params.defaultModel}` : '';
@@ -420,7 +435,13 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       }
 
       if (hasVision) entry.input = withVisionInput(entry.input, params.vision);
-      if (hasReasoning) entry.reasoning = params.reasoning;
+      if (hasReasoning) {
+        entry.reasoning = params.reasoning;
+        if (params.reasoning && entry.compat?.supportsReasoningEffort === undefined
+          && needsReasoningEffortCompat(target.providerId, '', provider?.baseUrl || '')) {
+          entry.compat = {...entry.compat, supportsReasoningEffort: true};
+        }
+      }
       if (nextContextWindow !== undefined) {
         entry.contextWindow = nextContextWindow;
         entry.contextTokens = nextContextWindow;
