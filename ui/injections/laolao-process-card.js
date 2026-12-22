@@ -25,10 +25,10 @@
     if (text !== undefined) node.textContent = text;
     return node;
   };
-  const sessionKey = () => {
-    const routed = new URL(location.href).searchParams.get("session") || "";
-    if (routed) return routed;
-    return document.querySelector(".sidebar-recent-session--active[data-session-key]")?.dataset.sessionKey || "";
+  const normKey = (k) => (k === "main" ? "agent:main:main" : String(k || ""));
+  const sessionKey = () => { const url = new URL(location.href), mode = document.documentElement?.getAttribute?.("data-laolao-mode") || "chat";
+    const raw = url.searchParams.get("session") || document.querySelector(".sidebar-recent-session--active[data-session-key]")?.dataset?.sessionKey || document.querySelector("openclaw-chat-pane")?.state?.sessionKey || document.querySelector("openclaw-app-shell")?.context?.gateway?.snapshot?.sessionKey || "";
+    return normKey(raw) || (/^\/(?:chat(?:\/|$)|$)/.test(url.pathname) ? `agent:${/^(?:project|thinking|learning|unrestricted|metre)$/.test(mode) ? mode : "main"}:main` : "");
   };
   // Every mode uses the same per-burst presentation; never gate on mode name.
   const segmentedAllowed = () => true;
@@ -132,7 +132,7 @@
       const sameRun = !oldRun || !newRun || oldRun === newRun;
       if (sameRun && run.startedAt && run.session === sessionKey() && previous?.text && !store[key]?.text) {
         store[key] = {...previous, eps: previous.eps?.map(ep => ({...ep})),
-          turn: {session: run.session, id: key.slice(('pinkie:process:' + run.session + ':').length)}};
+          turn: {session: run.session, id: key.startsWith('pinkie:process:' + run.session + ':') ? key.slice(('pinkie:process:' + run.session + ':').length) : ''}};
         keep.add(key);
         episodesOf(previous).forEach((_, index) => {
           const from = epKey(oldKey, index), to = epKey(key, index);
@@ -167,7 +167,7 @@
     const key = resolveKey();
     if (!key) { run.buffer = (run.buffer + text).slice(-maxText()); return; }
     const record = store[key] || (store[key] = {text: "", ms: 0, count: 0, at: Date.now()});
-    record.turn = {session: sessionKey(), id: key.slice(('pinkie:process:' + sessionKey() + ':').length)};
+    const s = sessionKey(), p = 'pinkie:process:' + s + ':'; record.turn = {session: s, id: key.startsWith(p) ? key.slice(p.length) : ''};
     if (!segmentedAllowed()) {
       if (!run.thinkingSince) {
         run.thinkingSince = run.boundaryAt || Date.now(); record.count += 1;
@@ -230,7 +230,7 @@
     const {event: name, payload} = event.detail || {};
     if (!payload) return;
     const key = sessionKey();
-    const own = !payload.sessionKey || payload.sessionKey === key;
+    const own = !payload.sessionKey || normKey(payload.sessionKey) === key;
     if (name === "agent" || name === "session.tool") {
       if (!own) return;
       const data = payload.data || {};
@@ -317,7 +317,7 @@
       record = store[key] = {text: text.slice(-maxText()), ms: 0, count: history.length || 1,
         ...(history.length ? {eps: history.map(ep => ({text: ep.text, ms: 0, anchor: ep.anchor}))} : {}),
         at: Date.now(), fromHistory: true};
-      record.turn = {session: sessionKey(), id: key.slice(('pinkie:process:' + sessionKey() + ':').length)};
+      const s = sessionKey(), p = 'pinkie:process:' + s + ':'; record.turn = {session: s, id: key.startsWith(p) ? key.slice(p.length) : ''};
       keep.add(key); save();
     }
     const anchors = slot.pinkieToolAnchors || {};

@@ -9,7 +9,7 @@ const {createDocument} = require('./fixtures/mini-dom.cjs');
 const script = fs.readFileSync(new URL('../ui/injections/laolao-process-card.js', import.meta.url), 'utf8');
 const key = 'pinkie:process:agent:main:test:user1';
 
-function harness(saved = {}, session = "agent:main:test", clock = null) {
+function harness(saved = {}, session = "agent:main:test", clock = null, href = null) {
   const localKey = `pinkie:process:${session}:user1`;
   const document = createDocument();
   const proto = Object.getPrototypeOf(document.createElement('div'));
@@ -38,7 +38,7 @@ function harness(saved = {}, session = "agent:main:test", clock = null) {
     Pinkie: {domWatch: {createObserver: fn => ({watch() { observer = fn; }, observe() { observer = fn; }, disconnect() {}}), poll: () => ({stop() {}})}},
     __pinkieChatViewport: {preserve(_pane, change) { return change(); }}};
   const storage = {getItem: () => JSON.stringify(saved), setItem(_k, _v) {}};
-  vm.runInNewContext(script, {window, document, location: {href: 'http://localhost/chat?session=' + encodeURIComponent(session)},
+  vm.runInNewContext(script, {window, document, location: {href: href || ('http://localhost/chat?session=' + encodeURIComponent(session))},
     localStorage: storage, Image: class {}, URL, CSS: {escape: value => value},
     performance: {now: () => clock ? clock.now : 1}, matchMedia: () => ({matches: !clock}), // a clock means: animate
     MutationObserver: class {constructor(fn) { observer = fn; } observe() {}},
@@ -46,8 +46,8 @@ function harness(saved = {}, session = "agent:main:test", clock = null) {
     setTimeout(fn, ms) { timers.push({fn, ms}); return timers.length; }, clearTimeout() {}, setInterval() {}, console});
   function flush() { for (let i = 0; i < 8 && frames.length; i++) for (const fn of frames.splice(0)) fn(); }
   function render() { window.__laolaoProcessCard.schedule(); flush(); }
-  function send(stream, data) {
-    listeners.get('pinkie:gateway-event')({detail: {event: 'agent', payload: {sessionKey: session, stream, data}}});
+  function send(stream, data, eventSession = session) {
+    listeners.get('pinkie:gateway-event')({detail: {event: 'agent', payload: {sessionKey: eventSession, stream, data}}});
     render();
   }
   function setRows(count) {
@@ -308,4 +308,20 @@ test('a fresh card record while a thought is still open starts its own burst ins
   h.window.__laolaoProcessCard.store[key] = {text: '', ms: 0, count: 0, at: 1};
   assert.doesNotThrow(() => h.send('thinking', {delta: '第二轮的思考'}));
   assert.deepEqual(Array.from(h.window.__laolaoProcessCard.store[key].eps, ep => ep.text), ['第二轮的思考']);
+});
+
+test('fresh launch /chat and ?session=main capture live agent:main:main thinking while ignoring other sessions', () => {
+  for (const href of ['http://127.0.0.1:18789/chat', 'http://127.0.0.1:18789/chat?session=main']) {
+    const h = harness({}, 'agent:main:main', null, href);
+    h.send('lifecycle', {phase: 'start'}, 'agent:project:main');
+    h.send('thinking', {delta: '别处会话的思考'}, 'agent:project:main');
+    assert.deepEqual(h.textAt(0), [], `${href}: unrelated session must stay ignored`);
+    h.send('lifecycle', {phase: 'start'}, 'agent:main:main');
+    h.send('thinking', {delta: '首次打开就能看到的思考'}, 'agent:main:main');
+    assert.deepEqual(h.textAt(0), ['首次打开就能看到的思考'], `${href}: agent:main:main thinking must render`);
+  }
+  const settings = harness({}, 'agent:main:main', null, 'http://127.0.0.1:18789/settings/general');
+  settings.send('lifecycle', {phase: 'start'}, 'agent:main:main');
+  settings.send('thinking', {delta: '设置页不应误接'}, 'agent:main:main');
+  assert.deepEqual(settings.textAt(0), []);
 });

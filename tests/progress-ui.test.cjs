@@ -14,19 +14,34 @@ test('native streaming display enabled once for all four modes without model/con
     const ctx={document:{body:{},querySelectorAll:()=>[pane],readyState:'complete'},window:{addEventListener(){},Pinkie:{domWatch:{poll:fn=>{observer=fn;return{stop(){}};}}}},localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},requestAnimationFrame:fn=>fn(),setInterval:fn=>{observer=fn;return 0;},MutationObserver:class{constructor(fn){observer=fn}observe(){}}};
     vm.runInNewContext(read('ui/injections/laolao-progress.js'),ctx);
     assert.equal(pane.state.settings.chatShowToolCalls,true);assert.equal(pane.state.settings.chatPersistCommentary,true);
-    assert.equal(pane.state.settings.chatShowThinking,false);assert.equal(pane.state.settings.contextTokens,987654);assert.equal(pane.state.settings.model,'user-model');
+    assert.equal(pane.state.settings.chatShowThinking,true);assert.equal(pane.state.settings.contextTokens,987654);assert.equal(pane.state.settings.model,'user-model');
     assert.equal(pane.state.assistantName,'碧琪');assert.equal(messages[0].content,'我将检查系统中可用的 OCR 工具。');
-    pane.state.settings.chatShowToolCalls=false;observer();assert.equal(pane.state.settings.chatShowToolCalls,false,'later explicit preference is respected');
+    pane.state.settings.chatShowThinking=false;pane.state.settings.chatShowToolCalls=false;observer();
+    assert.equal(pane.state.settings.chatShowThinking,false,'later explicit thinking preference is respected');
+    assert.equal(pane.state.settings.chatShowToolCalls,false,'later explicit preference is respected');
   }
 });
 
-test('work stream presentation uses public events and native image previews without exposing hidden reasoning',()=>{
+test('v4 migrates profiles previously forced off by v3 back to chatShowThinking:true once',()=>{
+  const saved=new Map([['laolao:public-progress:v3','1']]);
+  const pane={classList:{add(){}},state:{sessionKey:'agent:main:main',assistantName:'碧琪',settings:{chatShowThinking:false,chatShowToolCalls:true,chatPersistCommentary:true},applySettings(v){this.settings=v;}}};
+  let pollFn;
+  const ctx={document:{body:{},querySelectorAll:()=>[pane],readyState:'complete'},window:{addEventListener(){},Pinkie:{domWatch:{poll:fn=>{pollFn=fn;return{stop(){}};}}}},localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},requestAnimationFrame:fn=>fn(),setInterval:()=>0,MutationObserver:class{observe(){}}};
+  vm.runInNewContext(read('ui/injections/laolao-progress.js'),ctx);
+  assert.equal(pane.state.settings.chatShowThinking,true);
+  assert.equal(saved.get('laolao:public-progress:v4'),'1');
+  pane.state.settings.chatShowThinking=false;pollFn();
+  assert.equal(pane.state.settings.chatShowThinking,false,'explicit toggle off after v4 migration is preserved');
+});
+
+test('work stream presentation enables thinking by default while keeping duplicate native boxes hidden',()=>{
   const progress=read('ui/injections/laolao-progress.js');
+  const cardCss=read('ui/injections/laolao-process-card.css');
   const css=read('ui/injections/laolao-theme.css');
   const viewer=read('ui/injections/laolao-image-viewer.js');
-  assert.match(progress,/laolao:public-progress:v3/);
-  assert.match(progress,/chatShowToolCalls:true,chatPersistCommentary:true/);
-  assert.doesNotMatch(progress,/chatShowThinking:true/);
+  assert.match(progress,/laolao:public-progress:v4/);
+  assert.match(progress,/chatShowThinking:true,chatShowToolCalls:true,chatPersistCommentary:true/);
+  assert.match(cardCss,/\.chat-group \.chat-thinking\s*\{\s*display:\s*none !important;\s*\}/);
   assert.match(css,/\.chat-bubble\.streaming/);
   assert.match(css,/\.chat-activity-group/);
   assert.match(css,/\.chat-tool-msg-collapse/);
