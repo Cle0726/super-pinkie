@@ -40,10 +40,10 @@
     document.addEventListener(event, () => stopTurn?.(), {capture: true, passive: true});
   }
   async function turn(r) {
-    settle();
+    const wasTurning = Boolean(stopTurn); settle();
     if (!metre() || reduced() || document.hidden || !r || r.width < 80 || r.height < 90 || document.querySelector('.pk-metre-transition')) return;
     // 连续浏览只展示最终会话，不重叠翻页、不让上一张纸盖着下一页。
-    const now = performance.now(), rapid = now - lastTurn < 360;
+    const now = performance.now(), rapid = wasTurning || now - lastTurn < 360;
     lastTurn = now;
     if (rapid) return;
     const cv = document.createElement('canvas');

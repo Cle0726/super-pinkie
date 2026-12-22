@@ -36,7 +36,10 @@ test('考场：退出选卷弹层留在大厅，焦点回到对应试卷，不�
         window.dispatchEvent(new Event('laolao:modechange'));
       });
       await page.waitForSelector('#pinkie-study-desk', {state: 'attached'});
-      await page.evaluate(() => window.__pinkieStudyDesk.go('gameexam'));
+      await page.evaluate(() => {
+        document.documentElement.setAttribute('data-pinkie-desk-preview', '');
+        window.__pinkieStudyDesk.go('gameexam');
+      });
       const dialog = page.locator('.pke-lobby-modal');
       const dismiss = async (opener, by) => {
         if (by === 'Escape') await page.keyboard.press('Escape');

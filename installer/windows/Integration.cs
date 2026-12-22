@@ -2,7 +2,35 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Text;
 using Microsoft.Win32;
+
+[ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+internal class ShellLink {}
+
+[ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("000214F9-0000-0000-C000-000000000046")]
+internal interface IShellLinkW {
+    void GetPath([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszFile, int cch, IntPtr pfd, uint fFlags);
+    void GetIDList(out IntPtr ppidl);
+    void SetIDList(IntPtr pidl);
+    void GetDescription([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszName, int cch);
+    void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string pszName);
+    void GetWorkingDirectory([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszDir, int cch);
+    void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string pszDir);
+    void GetArguments([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszArgs, int cch);
+    void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string pszArgs);
+    void GetHotkey(out ushort pwHotkey);
+    void SetHotkey(ushort wHotkey);
+    void GetShowCmd(out int piShowCmd);
+    void SetShowCmd(int iShowCmd);
+    void GetIconLocation([Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder pszIconPath, int cch, out int piIcon);
+    void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string pszIconPath, int iIcon);
+    void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string pszPathRel, uint dwReserved);
+    void Resolve(IntPtr hwnd, uint fFlags);
+    void SetPath([MarshalAs(UnmanagedType.LPWStr)] string pszFile);
+}
 
 internal static class Integration {
     internal const string Product = "超级碧琪";
@@ -19,21 +47,32 @@ internal static class Integration {
 #endif
     }
 
+    // Use native Unicode IShellLinkW instead of WScript.Shell, which converts
+    // shortcut paths via the ANSI codepage and throws on Chinese names under CP1252.
     static void Link(string folder, string target, bool remove) {
         if (String.IsNullOrWhiteSpace(folder)) return;
         string path = Path.Combine(folder, Product + ".lnk");
         if (remove != File.Exists(path)) return;
-        dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-        dynamic link = shell.CreateShortcut(path);
-        if (remove) {
-            if (String.Equals((string)link.TargetPath, target, StringComparison.OrdinalIgnoreCase))
-                File.Delete(path);
-        } else {
-            link.TargetPath = target;
-            link.WorkingDirectory = Path.GetDirectoryName(target);
-            link.IconLocation = target + ",0";
-            link.Save();
+        IShellLinkW link = (IShellLinkW)new ShellLink();
+        bool shouldDelete = false;
+        try {
+            IPersistFile file = (IPersistFile)link;
+            if (remove) {
+                file.Load(path, 0);
+                var sb = new StringBuilder(1024);
+                link.GetPath(sb, sb.Capacity, IntPtr.Zero, 4 /* SLGP_RAWPATH */);
+                if (sb.Length == 0) link.GetPath(sb, sb.Capacity, IntPtr.Zero, 0);
+                shouldDelete = String.Equals(sb.ToString(), target, StringComparison.OrdinalIgnoreCase);
+            } else {
+                link.SetPath(target);
+                link.SetWorkingDirectory(Path.GetDirectoryName(target));
+                link.SetIconLocation(target, 0);
+                file.Save(path, true);
+            }
+        } finally {
+            Marshal.FinalReleaseComObject(link);
         }
+        if (shouldDelete) File.Delete(path);
     }
 
     internal static bool Register(string folder, bool desktop) {

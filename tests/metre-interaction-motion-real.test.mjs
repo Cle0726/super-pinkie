@@ -82,8 +82,17 @@ test('切会话和减弱动效能打断翻谱与旧引导语', async t => {
     const before = copies();
     window.dispatchEvent(new Event('pinkie:session-selected'));
     const first = [copies(), turn()];
-    window.dispatchEvent(new Event('pinkie:session-selected'));
-    const second = turn();
+    // Even if drawing the first frame stalled past the 360ms rapid window on a loaded machine,
+    // interrupting an active page turn must still suppress starting a second overlapping turn.
+    const realNow = performance.now.bind(performance);
+    performance.now = () => realNow() + 500;
+    let second;
+    try {
+      window.dispatchEvent(new Event('pinkie:session-selected'));
+      second = turn();
+    } finally {
+      performance.now = realNow;
+    }
     document.documentElement.setAttribute('data-pinkie-reduce-motion', '');
     window.dispatchEvent(new CustomEvent('pinkie:motion-change', {detail:{reduce:true}}));
     return [before, first, second, copies(), turn(), line.style.visibility];
