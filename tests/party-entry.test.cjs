@@ -20,20 +20,22 @@ function fixture(){
   const document={head,documentElement:root,currentScript:{src:'http://127.0.0.1:18789/laolao-party-entry.js'},
     querySelector:selector=>selector==='.chat-workspace-rail'?rail:null,
     getElementById:id=>walk(root).find(n=>n.id===id),createElement:tag=>new Element(tag)};
-  const native=[];
+  const native=[],messages=[];
   vm.runInNewContext(source,{document,location:{href:'http://127.0.0.1:18789/'},URL,
-    window:{webkit:{messageHandlers:{laolaoParty:{postMessage:v=>native.push(v)}}},Pinkie:{domWatch:{poll:fn=>{observer=fn;return{stop(){}};}}}},
+    window:{__laolaoToast:text=>messages.push(text),webkit:{messageHandlers:{laolaoParty:{postMessage:v=>native.push(v)}}},Pinkie:{domWatch:{poll:fn=>{observer=fn;return{stop(){}};}}}},
     requestAnimationFrame:fn=>fn(),setInterval:fn=>{observer=fn;return 0;},
     MutationObserver:class{constructor(fn){observer=fn;}observe(){}}});
-  return{document,sidebar,native,observer,rail:()=>rail,replaceRail(){rail.remove();rail=new Element('aside');root.append(rail);observer();},removeRail(){rail.remove();rail=null;observer();}};
+  return{document,sidebar,native,messages,observer,rail:()=>rail,replaceRail(){rail.remove();rail=new Element('aside');root.append(rail);observer();},removeRail(){rail.remove();rail=null;observer();}};
 }
 test('entry moves from old sidebar to right rail with real princess asset',()=>{
   const f=fixture(),link=f.document.getElementById('pinkie-party-entry');
   assert.equal(link.parentElement,f.rail());assert.equal(f.sidebar.children.length,0);
   assert.equal(link.children[0].src,'http://127.0.0.1:18789/laolao-party-avatar-v1.png');
   assert.equal(link.children[1].textContent,'派对空间');
-  let prevented=false;link.onclick({preventDefault(){prevented=true;}});
-  assert.equal(prevented,true);assert.equal(f.native[0].action,'open');
+  assert.equal(link.tag,'button');assert.equal(link.href,undefined);
+  link.onclick();
+  assert.deepEqual(f.native,[]);
+  assert.deepEqual(f.messages,['这个模式还在开发中，碧琪先陪你在这里聊吧。']);
 });
 test('entry survives rail replacement without duplicates or floating on other pages',()=>{
   const f=fixture();f.observer();f.observer();assert.equal(f.rail().children.length,1);
