@@ -7,6 +7,7 @@ import {spawnSync} from 'node:child_process';
 import {plan,sampleTimes} from '../tools/pinkie-toolbox/video-studio.mjs';
 import {classifyWorkKind,evidenceGaps,evidenceSignals,clipToolOutput} from '../services/mode-architecture/work-kinds.mjs';
 import {workCardBlock} from '../services/mode-architecture/work-cards.mjs';
+import {auditDeliberation,captureVerificationEvidence,tierRetryInstruction} from '../services/mode-architecture/deliberation-audit.mjs';
 import {ModeArchitecture} from '../services/mode-architecture/index.mjs';
 
 test('真实提示钩子：四模式把一句成片需求变成可执行步骤；技术咨询、播放器、网页动效不出片', t=>{
@@ -91,4 +92,30 @@ test('质检必须查看对应的两张拼图；只看别的图、检查依赖�
   const both=[...one,read(sheets[1].replaceAll('\\','/'),4)];
   assert.deepEqual(missing(both),[]);
   assert.ok(missing([...both,{...qc,sequence:5}]).includes('video_frames'));
+});
+
+test('离线回放：从用户一句话到交付核对，只提醒补读本轮缺少的 B 版，不要求重新渲染',()=>{
+  const taskPrompt='帮我做个3D科普动画，比较两版';
+  const {kinds}=classifyWorkKind(taskPrompt,{mode:'project'});
+  assert.equal(kinds[0],'video_motion');
+  const state={mode:'project',tier:'boost',taskPrompt,workKinds:kinds,progressDigests:[],verificationEvidence:[]};
+  const sheets=['A','B'].map(name=>`F:\\项目 A\\review-abc123\\${name}.png`);
+  const record=(toolName,params,text)=>captureVerificationEvidence(state,{
+    toolName,params,result:{content:[{type:'text',text}],details:{status:'completed',exitCode:0}},
+  });
+  const read=file=>record('read',{path:file},'Read image file [image/png]');
+  const report={tool:'pinkie-video-qc',sheets,seconds:7,reports:['x'.repeat(4000)]};
+  record('exec',{command:'node "D:/tool kit/video-studio.mjs" qc A.mp4 B.mp4'},JSON.stringify(report,null,2));
+  read(sheets[0]);
+  read(sheets[1].replace('abc123','previous'));
+  const audit=auditDeliberation(state);
+  assert.equal(audit.complete,false);
+  const hint=tierRetryInstruction(audit.missing,'evidence');
+  assert.match(hint,/read.*B\.png/);
+  assert.doesNotMatch(hint,/A\.png|还没抽帧/);
+  record('exec',{command:'look-video other.mp4 9'},'时长：10.0 秒\n预览图（9 帧）：other.preview.png');
+  read('other.preview.png');
+  assert.equal(auditDeliberation(state).complete,false);
+  read(sheets[1]);
+  assert.deepEqual(auditDeliberation(state).missing,[]);
 });

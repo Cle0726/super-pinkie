@@ -814,12 +814,17 @@ function studioSheets({command,output}) {
   return [];
 }
 
-function videoViewed(rows, made) {
-  const last = rows.findLast(r=>r.seq > made && r.signals.has('frames_extracted'));
-  if (!last?.signals.has('studio_qc')) return viewedAfter(rows, made, s=>s.has('frames_extracted'));
-  const paths = rows.filter(r=>r.seq>last.seq && r.signals.has('image_viewed'))
-    .flatMap(r=>paramPaths(normalizeEntry(r.entry))).map(s=>s.replaceAll('\\','/'));
-  return studioSheets(normalizeEntry(last.entry)).every(s=>paths.includes(s.replaceAll('\\','/')));
+function videoReviewGap(rows, made) {
+  // An unrelated extraction must not supersede a pending A/B review.
+  const last = rows.findLast(row => row.seq > made && row.signals.has('studio_qc'));
+  if (!last) return viewedAfter(rows, made, s => s.has('frames_extracted')) ? '' : GAP.video_frames;
+  const paths = new Set(rows.filter(row => row.seq > last.seq && row.signals.has('image_viewed'))
+    .flatMap(row => paramPaths(normalizeEntry(row.entry))).map(file => file.replaceAll('\\', '/')));
+  const missing = studioSheets(normalizeEntry(last.entry))
+    .map(file => file.replaceAll('\\', '/'))
+    .filter(file => !paths.has(file))
+    .map(file => file.split('/').at(-1));
+  return missing.length ? '已抽帧，用 read 按最近一次 qc 返回的 sheets 完整路径补看 ' + missing.join('、') + '，不要重渲' : '';
 }
 
 const YEARLIKE = /^(?:19|20)\d{2}$/;
@@ -867,7 +872,7 @@ export function evidenceGaps(kinds = [], tier = 'boost', entries = [], {prompt =
   if (level < 1) return [];
   const rows = signalRows(entries);
   const gaps = [];
-  const add = (id) => { if (!gaps.some(gap => gap.id === id)) gaps.push({id, text: GAP[id]}); };
+  const add = (id, text = GAP[id]) => { if (!gaps.some(gap => gap.id === id)) gaps.push({id, text}); };
   const lastMutation = lastSeq(rows, s => s.has('mutation'));
   const changeSeq = (...groups) => lastSeq(rows, s => hasProduced(s, ...groups));
   const anyRow = (predicate) => rows.some(row => predicate(row.signals));
@@ -893,7 +898,8 @@ export function evidenceGaps(kinds = [], tier = 'boost', entries = [], {prompt =
     } else if (id === 'video_motion') {
       const made = changeSeq('video');
       if (!after(rows, made, s => s.has('render_probe'))) add('video_probe');
-      if (!videoViewed(rows, made)) add('video_frames');
+      const reviewGap = videoReviewGap(rows, made);
+      if (reviewGap) add('video_frames', reviewGap);
     } else if (id === 'document') {
       const made = changeSeq('doc');
       // 做的是幻灯片（.pptx / .key）时，只认看的是它本身：把它转成图片，或把它转出的 PDF 再转图。
@@ -972,7 +978,7 @@ export function workStages(kinds = [], entries = [], {replied = false} = {}) {
     pageViewed: viewedAfter(rows, -Infinity, s => s.has('screenshot')),
     mobileViewed: viewedAfter(rows, -Infinity, s => s.has('mobile_screenshot')),
     scheduled: all.has('schedule_registered'),
-    framesViewed: videoViewed(rows, lastSeq(rows, s => s.has('produced:video'))),
+    framesViewed: !videoReviewGap(rows, lastSeq(rows, s => s.has('produced:video'))),
     docOpened: [...all].some(sig => sig.startsWith('opened_deliverable:')),
     docRendered: viewedAfter(rows, -Infinity, s => s.has('doc_render')),
     reproduced: rows.some(row => row.seq < firstMutation && anySignal(row.signals, 'failed_run', 'failed_test')),
