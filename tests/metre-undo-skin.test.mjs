@@ -99,8 +99,9 @@ test('registered once: loaded after laolao-sidebar.css with ?v=@hash and listed 
   const undo = head.indexOf(`<link rel="stylesheet" href="/${FILE}?v=@hash">`);
   assert.ok(sidebar >= 0 && undo >= 0, '两张样式表都在头片段里，版本号用 @hash');
   assert.ok(undo > sidebar, '在 laolao-sidebar.css 之后加载：同优先级时（夜间那条）靠后者胜');
-  const worktree = head.indexOf('<script defer src="/laolao-metre-worktree.js?v=@hash"></script>');
-  assert.ok(worktree >= 0 && undo > worktree, '撤销样式不能拆开 list、worktree 的加载链');
+  const list = head.indexOf('<script defer src="/laolao-metre-list.js?v=@hash"></script>');
+  assert.ok(list >= 0 && undo > list, '撤销样式在列表脚本之后加载');
+  assert.doesNotMatch(head, /laolao-metre-worktree\.(?:js|css)/);
   assert.equal(head.split(FILE).length - 1, 1, '只登记一次');
   const regions = JSON.parse(read('regions.json')).regions;
   assert.deepEqual(regions.filter((r) => r.files.includes(FILE)).map((r) => r.id), ['metre']);
