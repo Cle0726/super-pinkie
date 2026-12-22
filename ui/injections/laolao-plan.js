@@ -108,13 +108,13 @@
 
   async function refresh(view) {
     if (view.busy || !view.key || typeof window.__laolaoSidebar?.gwRequest !== 'function') return;
-    view.busy = true;
-    const key = view.key;
+    const key = view.key, requestToken = {};
+    view.busy = requestToken;
     try {
       const result = await request('pinkie.plan.get', {sessionKey: key});
-      if (view.key === key && view.host.isConnected) { view.plan = result.plan; paint(view); }
+      if (view.busy === requestToken && view.host.isConnected && window.__laolaoRichApi?.sessionFor(view.host) === key) { view.plan = result.plan; paint(view); }
     } catch { /* 老网关没有计划，聊天照常 */ }
-    finally { view.busy = false; }
+    finally { if (view.busy === requestToken) view.busy = false; }
   }
   function attach() {
     for (const [host, view] of views) if (!host.isConnected) { view.observer.disconnect(); view.card?.remove(); views.delete(host); }
@@ -130,7 +130,7 @@
         views.set(host, view); void refresh(view);
       } else if (key !== view.key) {
         view.card?.remove();
-        Object.assign(view, {card: null, plan: null, key, sig: '', folded: false, userFolded: false, painted: false});
+        Object.assign(view, {card: null, plan: null, busy: false, key, sig: '', folded: false, userFolded: false, painted: false});
         void refresh(view);
       } else paint(view);
     }
