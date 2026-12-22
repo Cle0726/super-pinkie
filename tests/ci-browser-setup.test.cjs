@@ -19,7 +19,8 @@ test('CI installs pinned browser dependencies and does not wait indefinitely', (
     assert.match(text, /NODE_PATH=/, `${name}: make packages visible to tests`);
   }
   assert.match(job('portable-checks'), /timeout-minutes: 30/);
-  assert.match(job('windows-checks'), /timeout-minutes: 30/);
+  assert.match(job('windows-checks'), /timeout-minutes: 45/);
+  assert.match(job('windows-checks'), /--test-timeout=600000/);
   assert.match(job('windows-checks'), /PINKIE_IMAGE_UI_ENGINE: chromium/);
   assert.match(job('windows-checks'), /tool-images-e2e\.test\.mjs/);
   assert.match(job('windows-checks'), /metre-sidebar-e2e\.test\.mjs/);
