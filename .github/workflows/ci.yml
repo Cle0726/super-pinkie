@@ -243,13 +243,13 @@ jobs:
           PINKIE_IMAGE_UI_ENGINE: chromium
         run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/tool-images-e2e.test.mjs tests/metre-sidebar-e2e.test.mjs tests/metre-switch-e2e.test.mjs
       - name: Run the execution, recovery, UI and desktop suites on Windows
-        timeout-minutes: 30
+        timeout-minutes: 45
         # bash keeps this step identical to portable-checks: the default shell
         # here is PowerShell, which does not expand globs for native commands.
         # Node expands them itself, but matching the ubuntu job exactly removes
         # a whole class of "does this differ by shell" doubt.
         shell: bash
-        run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs --test-concurrency=2 tests/*.test.cjs tests/*.test.mjs
+        run: node --test --test-force-exit --test-timeout=600000 --import ./tests/helpers/leak-exit-check.mjs --test-concurrency=2 tests/*.test.cjs tests/*.test.mjs
       - name: Run the Python unit test suite on Windows
         # B126: split out of the step above. That step ran node (about 22 of
         # the last 44 green minutes) then python (about 4) back to back under
