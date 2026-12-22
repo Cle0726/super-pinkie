@@ -273,13 +273,14 @@ export async function startIsolatedLiveGateway({ distDir, port = 0 } = {}) {
       }
       case 'thread.pending.list': {
         const threadId = params.threadId;
-        let pending = (state.pending.get(threadId) || []).slice();
+        const pending = (state.pending.get(threadId) || []).slice();
+        const descendants = [];
         if (params.includeDescendants) {
           for (const [tid, list] of state.pending) {
-            if (isDescendant(threadId, tid)) pending = pending.concat(list);
+            if (isDescendant(threadId, tid)) descendants.push(...list);
           }
         }
-        return { ok: true, payload: { pending } };
+        return { ok: true, payload: { threadId, pending, ...(params.includeDescendants ? { descendants } : {}) } };
       }
       case 'exec.approval.resolve':
         return execApprovalResolve(params);
@@ -526,31 +527,46 @@ async function withPage(browser, gateway, run) {
   }
 }
 
-async function runReconnectScenario(browser, gateway, outDir, disconnectMs) {
-  return withPage(browser, gateway, async (page, _context, pageErrors) => {
-    await waitForDeepText(page, '初始会话已连接', 10000);
-    gateway.setAcceptUpgrades(false);
-    gateway.dropAllSockets();
-    for (let i = 0; i < 5; i += 1) {
-      gateway.pushThreadEvent('agent:main:main', 'assistant_message', { text: `offline-catchup-${i}` });
-    }
-    await page.waitForTimeout(disconnectMs);
-    gateway.setAcceptUpgrades(true);
+export function matchesReplay(text, expected) {
+  const markers = text.match(/初始会话已连接|offline-catchup-\d+/g) ?? [];
+  return markers.length === expected.length && markers.every((value, i) => value === expected[i]);
+}
 
-    const needles = Array.from({ length: 5 }, (_, i) => `offline-catchup-${i}`);
-    const start = Date.now();
-    let text = '';
-    for (;;) {
-      text = await getDeepText(page);
-      if (needles.every((n) => text.includes(n))) break;
-      if (Date.now() - start > 20000) break;
-      await page.waitForTimeout(200);
-    }
-    const allOnce = needles.every((n) => text.split(n).length - 1 === 1);
-    await page.screenshot({ path: path.join(outDir, 'reconnect.png') });
-    const ok = allOnce && pageErrors.length === 0;
-    return { scenario: 'reconnect-30s-catchup', ok, pageErrors, deltaReplayCount: gateway.getStats().deltaReplayCount };
-  });
+export async function runReconnectScenario(browser, gateway, outDir, disconnectMs) {
+  return withPage(browser, gateway, (pageA, _contextA, errorsA) =>
+    withPage(browser, gateway, async (pageB, _contextB, errorsB) => {
+      const pages = [pageA, pageB];
+      const thread = 'agent:main:main';
+      await Promise.all(pages.map(page => waitForDeepText(page, '初始会话已连接')));
+      gateway.setAcceptUpgrades(false);
+      try {
+        gateway.dropAllSockets();
+        for (let i = 0; i < 5; i += 1) {
+          gateway.pushThreadEvent(thread, 'assistant_message', { text: `offline-catchup-${i}` });
+        }
+        await pageA.waitForTimeout(disconnectMs);
+      } finally {
+        gateway.setAcceptUpgrades(true);
+      }
+
+      const expected = gateway.getThreadEvents(thread).map(event => event.payload.text);
+      const deadline = Date.now() + 20000;
+      let windows;
+      for (;;) {
+        const texts = await Promise.all(pages.map(getDeepText));
+        windows = texts.map(text => matchesReplay(text, expected));
+        if (windows.every(Boolean) || Date.now() >= deadline) break;
+        await pageA.waitForTimeout(200);
+      }
+      await Promise.all([
+        pageA.screenshot({ path: path.join(outDir, 'reconnect.png') }),
+        pageB.screenshot({ path: path.join(outDir, 'reconnect-peer.png') }),
+      ]);
+      const pageErrors = [...errorsA, ...errorsB];
+      const ok = windows.every(Boolean) && pageErrors.length === 0;
+      return { scenario: 'reconnect-30s-catchup', ok, windows, pageErrors, deltaReplayCount: gateway.getStats().deltaReplayCount };
+    }),
+  );
 }
 
 async function runDualWindowScenario(browser, gateway, outDir) {
@@ -580,35 +596,25 @@ async function runDualWindowScenario(browser, gateway, outDir) {
 }
 
 async function runChildApprovalScenario(browser, gateway, outDir) {
-  return withPage(browser, gateway, async (page, _context, pageErrors) => {
-    const threadId = 'agent:main:main:subagent:child-1';
-    gateway.addPendingApproval({
-      id: 'appr-child-1',
-      threadId,
-      source: 'exec_approval',
-      state: 'pending',
-      createdAt: Date.now(),
-      childThreadId: threadId,
-      childTitle: '子声部',
-      payload: { command: 'echo child-approval-e2e' },
-    });
-    const needles = ['child-approval-e2e', '批准', '允许'];
-    const start = Date.now();
-    let found = false;
-    for (;;) {
-      const text = await getDeepText(page);
-      if (needles.some((n) => text.includes(n))) {
-        found = true;
-        break;
-      }
-      if (Date.now() - start > 5000) break;
-      await page.waitForTimeout(200);
-    }
-    await page.screenshot({ path: path.join(outDir, 'approval-bubble.png') });
-    gateway.clearPending(threadId);
-    const ok = found && pageErrors.length === 0;
-    return { scenario: 'child-approval-bubble', ok, pageErrors };
+  // Seed before navigation so the first pending.list snapshot sees the child.
+  const threadId = 'agent:main:main:subagent:child-1';
+  gateway.addPendingApproval({
+    id: 'appr-child-1',
+    threadId,
+    source: 'exec_approval',
+    state: 'pending',
+    createdAt: Date.now(),
+    payload: { command: 'echo child-approval-e2e' },
   });
+  try {
+    return await withPage(browser, gateway, async (page, _context, pageErrors) => {
+      await waitForDeepText(page, 'echo child-approval-e2e');
+      await page.screenshot({ path: path.join(outDir, 'approval-bubble.png') });
+      return { scenario: 'child-approval-bubble', ok: pageErrors.length === 0, pageErrors };
+    });
+  } finally {
+    gateway.clearPending(threadId);
+  }
 }
 
 async function runLockGateScenario(browser, gateway, outDir) {
