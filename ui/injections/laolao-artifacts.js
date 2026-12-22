@@ -437,7 +437,7 @@
     if (!item.exists) { open.disabled = !preview || !version.snapshot; reveal.disabled = true; meta.textContent += ' · 原文件已不在'; }
     actions.append(open, reveal);
     card.append(visual, info, actions);
-    window.Pinkie?.outputPreview?.mountImage(card, item, version, name.onclick, readPreview);
+    window.Pinkie?.outputPreview?.mountCard(card, item, version, name.onclick, readPreview);
     return card;
   }
   function paintCards() {
@@ -469,13 +469,11 @@
     const placements = new Map();
     for (const item of cardData.items) {
       for (const version of item.versions || []) {
-        if (version.sessionKey && version.sessionKey !== cardData.key) continue;
-        if (!version.sessionKey && item.sessionKey !== cardData.key) continue;
+        if ((version.sessionKey || item.sessionKey) !== cardData.key) continue;
         let turn = null;
         for (const candidate of turns) if (candidate.at && candidate.at <= version.ts) turn = candidate;
         if (!turn && version.v === item.version) turn = window.Pinkie?.outputPreview?.findTurn(groups, item);
         if (!turn?.reply || turn.streaming) continue;
-        if (turn.reply.querySelector(`.laolao-delivery-card[data-laolao-material-path="${CSS.escape(item.path)}"]`)) continue;
         const list = placements.get(turn.reply) || new Map();
         list.set(item.id, {item, version});
         placements.set(turn.reply, list);
@@ -483,6 +481,8 @@
     }
     const keep = new Set();
     for (const [reply, entries] of placements) {
+      window.Pinkie?.outputPreview?.mountExisting(reply, entries, openViewer, readPreview);
+      if (!entries.size) continue;
       const signature = JSON.stringify([...entries.values()].map(({item, version}) => [item.id, version.v, item.exists, item.total]));
       let host = reply.nextElementSibling?.classList?.contains('pinkie-file-cards') ? reply.nextElementSibling : null;
       if (!host || host.dataset.signature !== signature) {

@@ -29,15 +29,15 @@
       files.set(name, i);
       i += 46 + u16(i + 28) + u16(i + 30) + u16(i + 32);
     }
-    async function read(name) {
+    async function read(name, limit = 8 * 1024 * 1024) {
       const i = files.get(name);
       if (i === undefined) throw invalid();
       const offset = u32(i + 42), size = u32(i + 24), compressed = u32(i + 20);
-      if (size > 8 * 1024 * 1024 || u32(offset) !== 0x04034b50 || (u16(i + 8) & 1)) throw invalid();
+      if (size > limit || u32(offset) !== 0x04034b50 || (u16(i + 8) & 1)) throw invalid();
       const start = offset + 30 + u16(offset + 26) + u16(offset + 28);
       if (start + compressed > i) throw invalid();
       const raw = bytes.subarray(start, start + compressed);
-      if (u16(i + 10) === 0 && size === raw.length) return utf8(raw);
+      if (u16(i + 10) === 0 && size === raw.length) return raw;
       if (u16(i + 10) !== 8) throw invalid();
       const reader = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
       const output = new Uint8Array(size);
@@ -52,16 +52,16 @@
         }
       } finally { await reader.cancel().catch(() => {}); }
       if (at !== size) throw invalid();
-      return utf8(output);
+      return output;
     }
     async function xml(name) {
-      const source = await read(name);
+      const source = utf8(await read(name));
       if (/<!DOCTYPE|<!ENTITY/i.test(source)) throw invalid();
       const doc = new DOMParser().parseFromString(source, 'application/xml');
       if (doc.querySelector('parsererror')) throw invalid();
       return doc;
     }
-    return {xml, has: name => files.has(name)};
+    return {xml, read, has: name => files.has(name)};
   }
 
   const tags = (doc, name) => doc.getElementsByTagNameNS('*', name);
@@ -110,7 +110,7 @@
     show();
   }
 
-  function delimited(host, source, delimiter) {
+  function delimited(host, source, delimiter, limit = maxRows) {
     if (source.length > 4 * 1024 * 1024) throw invalid();
     const rows = [];
     let quoted = false, value = '', row = [], truncated = false;
@@ -129,18 +129,19 @@
         field();
         rows.push(row);
         row = [];
-        if (rows.length >= maxRows) { truncated ||= i < source.length - 1; break; }
+        if (rows.length >= limit) { truncated ||= i < source.length - 1; break; }
       } else value += c;
     }
     if (row.length || value) { field(); rows.push(row); }
+    if (!host) return rows;
     grid(host, rows, truncated);
   }
 
-  function sheet(host, doc, strings) {
+  function sheet(host, doc, strings, limit = maxRows) {
     const rows = [];
     let truncated = false, remaining = 2000000;
     for (const line of tags(doc, 'row')) {
-      if (rows.length >= maxRows || remaining <= 0) { truncated = true; break; }
+      if (rows.length >= limit || remaining <= 0) { truncated = true; break; }
       const values = [];
       values.number = line.getAttribute('r');
       for (const cell of line.children) {
@@ -162,11 +163,12 @@
       }
       rows.push(values);
     }
+    if (!host) return rows;
     grid(host, rows, truncated);
   }
 
   // Use the package's order and titles, never assume that slide1 or sheet1 is first.
-  async function office(host, bytes, slides, signal) {
+  async function officeBook(bytes, slides) {
     const zip = parts(bytes);
     const folder = slides ? 'ppt/' : 'xl/';
     const main = slides ? 'presentation.xml' : 'workbook.xml';
@@ -193,13 +195,19 @@
       const shared = await zip.xml('xl/sharedStrings.xml');
       for (const si of tags(shared, 'si')) strings.push(runs(si));
     }
+    return {zip, doc, pages, strings};
+  }
+
+  async function office(host, bytes, slides, signal) {
+    const book = await officeBook(bytes, slides);
+    const {zip, pages, strings} = book;
     const bar = node('div'), select = node('select'), view = node('section');
     bar.className = 'pinkie-doc-actions';
     select.setAttribute('aria-label', slides ? '选择幻灯片' : '选择工作表');
     pages.forEach(p => select.append(node('option', p.label)));
     const prev = control('上一' + (slides ? '页' : '张'), () => change(select.selectedIndex - 1));
     const next = control('下一' + (slides ? '页' : '张'), () => change(select.selectedIndex + 1));
-    bar.append(prev, select, next, node('small', slides ? '幻灯片文字预览' : '工作表数据预览'));
+    bar.append(prev, select, next, node('small', slides ? '幻灯片预览' : '工作表数据预览'));
     host.append(bar, view);
     let revision = 0;
     async function change(index) {
@@ -213,11 +221,23 @@
         if (turn !== revision || signal?.aborted) return;
         view.replaceChildren();
         if (!slides) return sheet(view, part, strings);
-        view.className = 'pinkie-doc-slide';
+        const face = node('span');
+        face.className = 'pinkie-cover-page';
+        face.dataset.format = 'pptx';
+        await slideCover(face, book, part, index).catch(() => {});
+        if (turn !== revision || signal?.aborted) return;
+        const visual = face.classList.contains('is-positioned') || face.querySelector('img');
+        const copy = visual ? node('details') : view;
+        view.className = visual ? 'pinkie-doc-slide has-layout' : 'pinkie-doc-slide';
+        if (visual) view.append(face);
         for (const p of tags(part, 'p')) {
           const text = runs(p);
-          if (text.trim()) view.append(node(view.childElementCount ? 'p' : 'h2', text));
-          if (view.childElementCount >= 500) { view.append(node('small','仅显示前 500 段')); break; }
+          if (text.trim()) copy.append(node(copy.childElementCount ? 'p' : 'h2', text));
+          if (copy.childElementCount >= 500) { copy.append(node('small','仅显示前 500 段')); break; }
+        }
+        if (visual && copy.childElementCount) {
+          copy.prepend(node('summary','查看本页文字'));
+          view.append(copy);
         }
         if (!view.childElementCount) view.append(node('p', '本页没有可预览的文字，请用演示软件查看图片或图表。'));
       } catch {
@@ -251,7 +271,7 @@
     if (!root.textContent.trim()) throw invalid();
   }
 
-  async function pdf(root, bytes, title, signal) {
+  async function openPdf(bytes, signal) {
     const asset = p => window.__pinkieAsset ? window.__pinkieAsset(p) : p;
     await import(asset('/laolao-vendor-pdf-compat.js'));
     const api = await import(asset('/laolao-vendor-pdf.mjs'));
@@ -261,7 +281,12 @@
       cMapUrl:'/laolao-vendor-pdf-cmaps/', standardFontDataUrl:'/laolao-vendor-pdf-standard-fonts/',
       wasmUrl:'/laolao-vendor-pdf-wasm/', maxImageSize:24000000});
     signal.addEventListener('abort', () => { void task.destroy().catch(() => {}); }, {once:true});
-    const doc = await task.promise;
+    return task.promise;
+  }
+
+  async function pdf(root, bytes, title, signal) {
+    const doc = await openPdf(bytes, signal);
+    if (signal.aborted) return;
     const bar = node('div'), prev = node('button','上一页'), next = node('button','下一页'), label = node('span');
     bar.className = 'pinkie-doc-pages';
     prev.type = next.type = 'button';
@@ -369,7 +394,316 @@
     } catch (error) { return {ok:false,error:error.message}; }
   }
 
-  function mountImage(card, item, version, open, readPreview) {
+  // Chat covers are inert, bounded excerpts of the recorded version. Never resolve
+  // arbitrary paths from messages, execute markup or trust a stale Office thumbnail.
+  async function pdfCover(face, bytes, signal) {
+    const doc = await openPdf(bytes, signal);
+    if (signal.aborted) throw invalid();
+    const page = await doc.getPage(1);
+    const box = page.getViewport({scale:1});
+    const scale = Math.min(1080 / box.width, 1800 / box.height);
+    if (!(scale > 0 && Number.isFinite(scale))) throw invalid();
+    const viewport = page.getViewport({scale});
+    const canvas = node('canvas');
+    canvas.width = Math.ceil(viewport.width);
+    canvas.height = Math.ceil(viewport.height);
+    const task = page.render({canvasContext:canvas.getContext('2d'), viewport});
+    try { await task.promise; } finally { page.cleanup(); }
+    face.append(canvas);
+    if (box.width / box.height < 1.4) face.classList.add('is-portrait');
+    else face.style.aspectRatio = String(Math.min(2.5, box.width / box.height));
+    return doc.numPages + ' 页';
+  }
+
+  function coverGrid(face, rows) {
+    const width = Math.min(6, Math.max(0, ...rows.map(row => row.length)));
+    if (!width) throw invalid();
+    const grid = node('span');
+    grid.className = 'pinkie-cover-grid';
+    grid.style.gridTemplateColumns = 'repeat(' + width + ', minmax(0,1fr))';
+    for (const [i,row] of rows.slice(0,7).entries()) {
+      for (let col = 0; col < width; col++) {
+        grid.append(node(i ? 'span' : 'b', (row[col] || '').slice(0,100)));
+      }
+    }
+    face.append(grid);
+  }
+
+  // Only local raster images referenced by the first page/slide are eligible.
+  // Check dimensions before decoding an untrusted image, including small ZIPs.
+  function rasterSize(data) {
+    const view = new DataView(data.buffer, data.byteOffset, data.length);
+    if (view.getUint32(0) === 0x89504e47 && view.getUint32(4) === 0x0d0a1a0a)
+      return [view.getUint32(16), view.getUint32(20), 'png'];
+    if (view.getUint16(0) !== 0xffd8) throw invalid();
+    for (let i = 2; i + 9 < data.length && data[i] === 0xff;) {
+      const tag = data[i+1], size = view.getUint16(i+2);
+      if (size < 2 || tag === 0xda) break;
+      if ([0xc0,0xc1,0xc2].includes(tag)) return [view.getUint16(i+7), view.getUint16(i+5), 'jpeg'];
+      i += size + 2;
+    }
+    throw invalid();
+  }
+
+  async function coverImage(zip, file, block) {
+    const blip = tags(block,'blip')[0];
+    const id = blip && [...blip.attributes].find(a => a.localName === 'embed')?.value;
+    if (!id) return;
+    const relFile = file.replace(/([^/]+)$/, '_rels/$1.rels');
+    if (!zip.has(relFile)) return;
+    const rels = await zip.xml(relFile);
+    const rel = [...tags(rels,'Relationship')].find(el => el.getAttribute('Id') === id);
+    if (!rel || rel.getAttribute('TargetMode') === 'External') return;
+    const path = (rel.getAttribute('Target') || '').replace(/^(?:\.\.\/|\/(?:ppt|word)\/)/,'');
+    if (!/^media\/[\w .-]+\.(?:png|jpe?g)$/i.test(path)) return;
+    const data = await zip.read(file.split('/')[0] + '/' + path, 4 * 1024 * 1024);
+    const [w,h,type] = rasterSize(data);
+    if (!w || !h || w * h > 12000000 || Math.max(w,h) > 12000) return;
+    const img = node('img');
+    img.alt = '';
+    const url = URL.createObjectURL(new Blob([data], {type:'image/' + type}));
+    try {
+      img.src = url;
+      await img.decode();
+      return img;
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  async function wordCover(face, bytes) {
+    const zip = parts(bytes), file = 'word/document.xml';
+    const body = tags(await zip.xml(file), 'body')[0];
+    if (!body) throw invalid();
+    let imageTried = false, blocks = 0;
+    for (const block of body.children) {
+      if (++blocks > 60 || face.childElementCount >= 9) break;
+      if (face.childElementCount && tags(block,'pageBreakBefore').length) break;
+      if (block.localName === 'tbl') {
+        const rows = Array.from(tags(block,'tr')).slice(0,5).map(row =>
+          Array.from(tags(row,'tc')).slice(0,6).map(runs));
+        if (rows.length && rows[0].length) coverGrid(face, rows);
+      } else if (block.localName === 'p') {
+        let text = '', end = false;
+        for (const part of block.querySelectorAll('t, br, lastRenderedPageBreak')) {
+          if (part.localName === 'lastRenderedPageBreak' || part.getAttribute('w:type') === 'page') { end = true; break; }
+          if (text.length < 360) text += part.textContent.slice(0,360);
+        }
+        if (!imageTried && !end && tags(block,'blip').length) {
+          imageTried = true;
+          const img = await coverImage(zip, file, block).catch(() => null);
+          if (img) face.append(img);
+        }
+        const style = tags(block,'pStyle')[0]?.getAttribute('w:val') || '';
+        if (text.trim()) face.append(node(/^(title|heading|标题)/i.test(style) ? 'b' : 'span', text.trim()));
+        if (end) break;
+      }
+    }
+    if (!face.childElementCount) throw invalid();
+    // app.xml often contains the template's page count, not the edited document's.
+    return '正文预览';
+  }
+
+  // Preserve explicit slide geometry when available. Theme placeholders with
+  // inherited positions use the readable title/subtitle fallback below.
+  function positionSlide(face, book, slide, image, color) {
+    const size = tags(book.doc, 'sldSz')[0];
+    const width = Number(size?.getAttribute('cx')), height = Number(size?.getAttribute('cy'));
+    if (!(width > 0 && height > 0 && width/height >= 1 && width/height <= 3)) return false;
+    face.style.aspectRatio = String(width/height);
+    const tree = tags(slide,'spTree')[0];
+    if (!tree || tree.childElementCount > 60) return false;
+    const layers = document.createDocumentFragment();
+    let rendered = false;
+    for (const shape of tree.children) {
+      const pic = shape.localName === 'pic';
+      if (!pic && shape.localName !== 'sp') continue;
+      const props = tags(shape,'spPr')[0];
+      const xfrm = props && tags(props,'xfrm')[0];
+      if (!xfrm) return false;
+      const off = tags(xfrm,'off')[0], ext = tags(xfrm,'ext')[0];
+      if (!off || !ext) return false;
+      const x = Number(off.getAttribute('x')), y = Number(off.getAttribute('y'));
+      const w = Number(ext.getAttribute('cx')), h = Number(ext.getAttribute('cy'));
+      if (!(w > 0 && h > 0 && w <= 4*width && h <= 4*height && Math.abs(x) <= 4*width && Math.abs(y) <= 4*height)) return false;
+      const layer = node('span');
+      Object.assign(layer.style, {left:x/width*100+'%', top:y/height*100+'%', width:w/width*100+'%', height:h/height*100+'%'});
+      if (pic) {
+        if (!image || tags(shape,'blip')[0] !== tags(slide,'blip')[0]) continue;
+        layer.append(image);
+        rendered = true;
+      } else {
+        const fill = [...props.children].find(el => el.localName === 'solidFill');
+        if (fill) layer.style.backgroundColor = color(fill);
+        if (tags(props,'prstGeom')[0]?.getAttribute('prst') === 'ellipse') layer.style.borderRadius = '50%';
+        const anchor = tags(shape,'bodyPr')[0]?.getAttribute('anchor');
+        layer.style.justifyContent = anchor === 'ctr' ? 'center' : anchor === 'b' ? 'end' : 'start';
+        for (const p of tags(shape,'p')) {
+          const text = runs(p).trim().slice(0,300);
+          if (!text) continue;
+          const line = node('span',text), font = tags(p,'rPr')[0] || tags(p,'defRPr')[0];
+          const pts = Number(font?.getAttribute('sz')) / 100 || 18;
+          const align = tags(p,'pPr')[0]?.getAttribute('algn');
+          line.style.textAlign = align === 'ctr' ? 'center' : align === 'r' ? 'right' : 'left';
+          line.style.fontSize = Math.min(20, pts * 12700 * 100 / width) + 'cqw';
+          if (font?.getAttribute('b') === '1') line.style.fontWeight = 'bold';
+          line.style.color = color(p);
+          layer.append(line);
+          rendered = true;
+          if (layer.childElementCount >= 8) break;
+        }
+      }
+      layers.append(layer);
+    }
+    if (!rendered) return false;
+    face.classList.add('is-positioned');
+    face.append(layers);
+    return true;
+  }
+
+  async function slideCover(face, book, slide, index = 0) {
+    const color = el => {
+      const hex = el && tags(el,'srgbClr')[0]?.getAttribute('val');
+      return /^[a-f0-9]{6}$/i.test(hex) ? '#' + hex : '';
+    };
+    const bg = color(tags(slide, 'bg')[0]);
+    if (bg) {
+      face.style.background = bg;
+      const [r,g,b] = bg.slice(1).match(/../g).map(n => parseInt(n,16));
+      if ((r*3+g*6+b)/10 < 140) face.style.color = '#fff';
+    }
+    const image = await coverImage(book.zip, book.pages[index].file, slide).catch(() => null);
+    const label = book.pages.length + ' 张幻灯片';
+    if (positionSlide(face, book, slide, image, color)) return label;
+    const copy = node('span');
+    for (const p of tags(slide,'p')) {
+      const text = runs(p).trim().slice(0,160);
+      if (text) {
+        const line = node(copy.childElementCount ? 'span' : 'b', text);
+        if (bg && color(p)) line.style.color = color(p);
+        copy.append(line);
+      }
+      if (copy.childElementCount >= 5) break;
+    }
+    if (copy.childElementCount) face.append(copy);
+    if (image) face.append(image);
+    if (!face.childElementCount) throw invalid();
+    return label;
+  }
+
+  async function drawCover(face, ext, preview, signal) {
+    const bytes = preview.encoding === 'base64' ? decode(preview.data) : null;
+    if (ext === 'pdf') return pdfCover(face, bytes, signal);
+    if (ext === 'docx') return wordCover(face, bytes);
+    if (ext === 'xlsx' || ext === 'pptx') {
+      const book = await officeBook(bytes, ext === 'pptx');
+      const first = await book.zip.xml(book.pages[0].file);
+      if (ext === 'pptx') return slideCover(face, book, first);
+      coverGrid(face, sheet(null, first, book.strings, 7));
+      return book.pages.length + ' 张工作表';
+    }
+    const source = (bytes ? utf8(bytes) : preview.data).slice(0,16384).replace(/^\uFEFF/, '');
+    if (!source.trim()) throw invalid();
+    if (ext === 'tsv' || ext === 'csv') {
+      coverGrid(face, delimited(null, source, ext === 'csv' ? ',' : '\t', 7));
+      return '表格预览';
+    }
+    if (ext === 'md' || ext === 'markdown') {
+      for (const line of source.split(/\r?\n/).filter(s => s.trim()).slice(0,9)) {
+        const text = line.slice(0,320).replace(/^#{1,6}\s+/, '').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replaceAll('**','');
+        face.append(node(/^#/.test(line) ? 'b' : 'span', text));
+      }
+    } else face.append(node('span',source.slice(0,1400)));
+    return '内容预览';
+  }
+
+  // Keep automatic reads bounded even when reopening a long conversation.
+  // Scrolling only checks queued placeholders; no extra subtree observer.
+  const pendingCovers = new Map();
+  const mountedCovers = new WeakMap();
+  let busy = 0, frame = 0;
+  function scheduleCovers() {
+    if (frame || busy >= 2) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      for (const [stage, run] of pendingCovers) {
+        if (!stage.isConnected) { pendingCovers.delete(stage); continue; }
+        const box = stage.getBoundingClientRect();
+        if (!box.width || box.bottom < -360 || box.top > innerHeight + 360) continue;
+        pendingCovers.delete(stage);
+        busy++;
+        void run().finally(() => { busy--; scheduleCovers(); });
+        if (busy >= 2) break;
+      }
+      if (!pendingCovers.size) {
+        document.removeEventListener('scroll',scheduleCovers,true);
+        window.removeEventListener('resize',scheduleCovers);
+      }
+    });
+  }
+
+  function mountDocument(card, item, version, open, read) {
+    const ext = extensionOf(item.path);
+    if (!documents.has(ext) || !version.size || version.size > 20 * 1024 * 1024) return;
+    const key = item.id + '@' + version.v;
+    const prior = mountedCovers.get(card);
+    if (prior?.key === key && (prior.failed || card.contains(prior.stage))) {
+      if (pendingCovers.has(prior.stage)) scheduleCovers();
+      return;
+    }
+    prior?.stage.remove();
+    prior?.detail.remove();
+    const detail = node('span');
+    const stage = control('', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      open();
+    });
+    const state = {key,stage,detail};
+    mountedCovers.set(card,state);
+    stage.className = 'pinkie-cover';
+    stage.setAttribute('aria-label','预览文件：' + item.title);
+    const face = node('span');
+    face.className = 'pinkie-cover-page';
+    face.dataset.format = ext;
+    face.setAttribute('aria-hidden','true');
+    stage.setAttribute('aria-busy','true');
+    stage.append(face);
+    card.prepend(stage);
+    pendingCovers.set(stage, async () => {
+      const controller = new AbortController();
+      try {
+        const preview = await read(item.id, version.v, controller.signal);
+        if (!stage.isConnected || !preview?.data || preview.v !== version.v) throw invalid();
+        const label = await drawCover(face, ext, preview, controller.signal);
+        if (!stage.isConnected) return;
+        stage.removeAttribute('aria-busy');
+        detail.textContent = ' · ' + label;
+        card.querySelector('.pinkie-file-card__meta,.laolao-delivery-card__meta')?.append(detail);
+      } catch {
+        // Keep the file actions available even for encrypted or malformed files.
+        state.failed = true;
+        stage.remove();
+      } finally {
+        controller.abort(); // release PDF worker and page caches, not the painted pixels
+      }
+    });
+    document.addEventListener('scroll',scheduleCovers,{capture:true,passive:true});
+    window.addEventListener('resize',scheduleCovers);
+    scheduleCovers();
+  }
+
+  // Native delivery cards already have actions. Only augment an exact match
+  // to a recorded delivery, without asking the bridge to open a local path.
+  function mountExisting(reply, entries, openViewer, read) {
+    for (const [id, {item, version}] of entries) {
+      const card = reply.querySelector(`.laolao-delivery-card[data-laolao-material-path="${CSS.escape(item.path)}"]`);
+      if (!card) continue;
+      mountDocument(card, item, version, () => openViewer(id,{v:version.v}), read);
+      entries.delete(id);
+    }
+  }
+
+  function mountCard(card, item, version, open, readPreview) {
+    if (item.kind !== 'image') return mountDocument(card, item, version, open, readPreview);
     if (item.kind === 'image' && version.size <= 20 * 1024 * 1024) {
       card.classList.add('pinkie-output-image');
       const stage = node('button');
@@ -441,5 +775,5 @@
     body.append(button);
   }
 
-  hostApi.outputPreview = Object.freeze({render, fromNative, isDocument, canOpen, bindTitle, offerDefault, mountImage, readPreview, findTurn});
+  hostApi.outputPreview = Object.freeze({render, fromNative, isDocument, canOpen, bindTitle, offerDefault, mountCard, mountExisting, readPreview, findTurn});
 })();
