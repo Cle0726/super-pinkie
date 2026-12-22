@@ -163,18 +163,22 @@
     head.append(icon, node('h3', S + 'card-title', '月度回顾'));
     card.append(head, node('p', S + 'card-hint', '每月头一周，首页放一张上个月的回顾。数都在这台电脑上算，不往外发。'));
     card.append(toggleRow('laolao-recap-on', '回顾卡', '关掉以后首页不再出现。', () => !prefs().off, (v) => { setPrefs({off: !v}); onHome(); }));
-    card.append(toggleRow('laolao-recap-unrestricted', '算上无限制模式', '默认不算无限制模式里的会话。', () => Boolean(prefs().unrestricted), (v) => { setPrefs({unrestricted: v}); cache = null; onHome(); }));
+    card.append(toggleRow('laolao-recap-unrestricted', '算上无限制模式', '默认不算无限制模式里的会话。', () => Boolean(prefs().unrestricted), (v) => { if (v === Boolean(prefs().unrestricted)) return; setPrefs({unrestricted: v}); cache = null; onHome(); if (slot.hasChildNodes()) showPreview(); }));
     const row = node('div', S + 'row');
     const copy = node('div', S + 'row-copy');
     copy.append(node('span', S + 'row-title', '现在看看'), node('span', S + 'hint', '不用等到月初，随时看上个月。'));
     const control = node('div', S + 'row-control');
     const open = node('button', S + 'button laolao-recap-open', '看上个月'); open.type = 'button';
     const slot = node('div', 'laolao-recap-preview'); slot.setAttribute('aria-live', 'polite');
-    open.addEventListener('click', () => {
+    let previewRevision = 0;
+    async function showPreview() {
+      const revision = ++previewRevision;
       open.disabled = true; slot.replaceChildren(node('p', S + 'hint', '在算…'));
-      build(lastMonth()).then((data) => slot.replaceChildren(cardNode(data))).catch(() => slot.replaceChildren(node('p', S + 'hint', '这会儿读不到，过一会儿再试。')))
-        .finally(() => { open.disabled = false; });
-    });
+      try { const data = await build(lastMonth()); if (revision === previewRevision) slot.replaceChildren(cardNode(data)); }
+      catch { if (revision === previewRevision) slot.replaceChildren(node('p', S + 'hint', '这会儿读不到，过一会儿再试。')); }
+      finally { if (revision === previewRevision) open.disabled = false; }
+    }
+    open.addEventListener('click', showPreview);
     control.append(open); row.append(copy, control);
     card.append(row, slot);
     const footer = target.querySelector('.' + S + 'footer');
