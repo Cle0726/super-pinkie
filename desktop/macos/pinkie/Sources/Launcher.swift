@@ -235,18 +235,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         openParty(in: webView)
     }
 
-    func openParty(in targetWebView: WKWebView?) {
-        party.ready { [weak self] ready in
-            if ready {
-                self?.stopNativeInput(for: targetWebView)
-                targetWebView?.load(URLRequest(url: PartyService.url))
-            } else {
-                let alert = NSAlert()
-                alert.messageText = "派对服务还没准备好"
-                alert.informativeText = "App 内置服务没有启动成功，请确认端口 18889 没有被其他程序占用。原来的四模式聊天不受影响。"
-                alert.runModal()
-            }
+    private func showDevelopmentNotice(in targetWebView: WKWebView?) {
+        let alert = NSAlert()
+        alert.messageText = "这个模式还在开发中，碧琪先陪你在这里聊吧。"
+        if let window = targetWebView?.window {
+            alert.beginSheetModal(for: window)
+        } else {
+            alert.runModal()
         }
+    }
+
+    func openParty(in targetWebView: WKWebView?) {
+        showDevelopmentNotice(in: targetWebView)
     }
 
     @objc func openRoundtable(_ sender: Any?) {
@@ -254,17 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     func openRoundtable(in targetWebView: WKWebView?) {
-        roundtable.ready { [weak self] ready in
-            if ready {
-                self?.stopNativeInput(for: targetWebView)
-                targetWebView?.load(URLRequest(url: RoundtableService.url))
-            } else {
-                let alert = NSAlert()
-                alert.messageText = "灵感圆桌还没准备好"
-                alert.informativeText = "App 内置服务没有启动成功，请确认端口 18891 没有被其他程序占用。其他聊天不会受影响。"
-                alert.runModal()
-            }
-        }
+        showDevelopmentNotice(in: targetWebView)
     }
 
     @objc func openWorkspaceDockPicker(_ sender: Any?) {

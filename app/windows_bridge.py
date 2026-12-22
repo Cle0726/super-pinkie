@@ -31,8 +31,6 @@ if "_PINKIE_DESKTOP_PART" not in globals():
     except ImportError:  # imported as app.windows_bridge (tests)
         from app.windows_elevated import RESIZE_EDGES
 
-    PARTY_URL = "http://127.0.0.1:18889/"
-    ROUNDTABLE_URL = "http://127.0.0.1:18891/"
     DEFAULT_APP_DOCUMENT_EXTENSIONS = frozenset({
         "pdf", "txt", "md", "markdown", "rtf", "csv", "tsv", "json", "log",
         "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "epub",
@@ -212,11 +210,15 @@ class NativeBridge(InAppBrowserBridge):
     def open_chat(self):
         self._window.load_url(gateway_ui_url())
 
+    def _show_development_notice(self):
+        if self._window is not None:
+            self._window.evaluate_js("window.__laolaoToast?.('这个模式还在开发中，碧琪先陪你在这里聊吧。')")
+
     def open_party(self):
-        self._window.load_url(PARTY_URL)
+        self._show_development_notice()
 
     def open_roundtable(self):
-        self._window.load_url(ROUNDTABLE_URL)
+        self._show_development_notice()
 
     def project_folder(self, payload):
         payload = payload if isinstance(payload, dict) else {}

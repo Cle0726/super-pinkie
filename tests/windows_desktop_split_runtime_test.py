@@ -377,16 +377,20 @@ class WindowsDesktopSplitRuntimeTest(unittest.TestCase):
         finally:
             desktop.TRUSTED_UPDATE_HOSTS.discard(custom_host)
 
-        # 3. Overriding UPDATE_MANIFEST_NAME / PARTY_URL / ROUNDTABLE_URL propagates everywhere.
+        # 3. Overriding UPDATE_MANIFEST_NAME propagates to the mirrors.
         with mock.patch.object(desktop, "UPDATE_MANIFEST_NAME", "custom-latest.json"):
             mirrors = desktop.update_mirrors(install)
             self.assertTrue(mirrors and all(m["manifest"].endswith("custom-latest.json") for m in mirrors))
 
-        loaded_urls = []
+        # Older clients can still call the native entrypoints; never navigate away.
+        loaded_urls, scripts = [], []
 
         class _FakeWindow:
             def load_url(self, url):
                 loaded_urls.append(url)
+
+            def evaluate_js(self, script):
+                scripts.append(script)
 
         bridge = desktop.NativeBridge(None)
         bridge.attach(_FakeWindow())
@@ -396,7 +400,10 @@ class WindowsDesktopSplitRuntimeTest(unittest.TestCase):
         ):
             bridge.open_party()
             bridge.open_roundtable()
-        self.assertEqual(loaded_urls, ["http://127.0.0.1:5143/", "http://127.0.0.1:5144/"])
+        self.assertEqual(loaded_urls, [])
+        self.assertEqual(len(scripts), 2)
+        for script in scripts:
+            self.assertIn("这个模式还在开发中，碧琪先陪你在这里聊吧。", script)
 
         # 4. Intra-module monkeypatching on windows_desktop intercepts calls inside process_guard_alerts.
         called_verify = []
