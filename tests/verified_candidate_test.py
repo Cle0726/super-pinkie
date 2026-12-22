@@ -120,6 +120,51 @@ class CandidateIdentityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.validate(artifacts=changed)
 
+    def test_windows_only_mode_requires_explicit_tag_opt_in_and_all_windows_jobs(self):
+        self.assertEqual(gate.parse_tag_platforms("tag", "release\n\nCandidate-Run: 12345\n"), "all")
+        self.assertEqual(
+            gate.parse_tag_platforms("tag", "release\n\nCandidate-Run: 12345\nCandidate-Platforms: windows\n"),
+            "windows",
+        )
+        for bad in (
+            "Candidate-Platforms: macos",
+            "Candidate-Platforms: windows\nCandidate-Platforms: all",
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                gate.parse_tag_platforms("tag", bad)
+        win_jobs = {"jobs": [
+            {"name": name, "status": "completed",
+             "conclusion": "skipped" if name in gate.MACOS_OPTIONAL_JOBS else "success"}
+            for name in sorted(gate.REQUIRED_JOBS)
+        ]}
+        win_jobs["total_count"] = len(win_jobs["jobs"])
+        win_artifacts = {"artifacts": [a for a in self.artifacts["artifacts"] if a["name"] != "macos-release"]}
+        win_artifacts["total_count"] = len(win_artifacts["artifacts"])
+        # Default "all" mode MUST still reject a windows-only run.
+        with self.assertRaises(ValueError):
+            self.validate(jobs=win_jobs, artifacts=win_artifacts)
+        selected = gate.validate_metadata(
+            self.run, win_jobs, win_artifacts,
+            repository=self.repo, commit=self.commit, run_id=self.run_id, platforms="windows",
+        )
+        self.assertEqual(selected["platforms"], "windows")
+        self.assertEqual(set(selected["artifacts"]), gate.WINDOWS_REQUIRED_ARTIFACTS)
+        # A failed/cancelled Mac job or missing Windows job must still fail closed.
+        bad_mac = copy.deepcopy(win_jobs)
+        next(j for j in bad_mac["jobs"] if j["name"] == "macos-release-package")["conclusion"] = "cancelled"
+        with self.assertRaises(ValueError):
+            gate.validate_metadata(
+                self.run, bad_mac, win_artifacts,
+                repository=self.repo, commit=self.commit, run_id=self.run_id, platforms="windows",
+            )
+        bad_win = copy.deepcopy(win_jobs)
+        next(j for j in bad_win["jobs"] if j["name"] == "windows-onefile-migration")["conclusion"] = "failure"
+        with self.assertRaises(ValueError):
+            gate.validate_metadata(
+                self.run, bad_win, win_artifacts,
+                repository=self.repo, commit=self.commit, run_id=self.run_id, platforms="windows",
+            )
+
 
 class ArtifactEnvelopeTests(unittest.TestCase):
     def setUp(self):
