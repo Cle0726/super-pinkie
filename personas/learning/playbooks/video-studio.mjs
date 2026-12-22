@@ -80,21 +80,44 @@ export function plan(spec, measure) {
   if (![fps,width,height].every(Number.isInteger) || fps<1 || fps>120 || Math.min(width,height)<64 ||
     Math.max(width,height)>8192 || width%2 || height%2 || !Number.isFinite(bpm) || bpm<30 || bpm>300 ||
     !Array.isArray(shots) || !shots.length || shots.length>500) throw Error('检查分镜、帧率、BPM 和偶数尺寸');
+  const marks = spec.beatTimes;
+  if (marks != null && (!Array.isArray(marks) || !marks.length || marks.length>80000 ||
+    marks.some((s,i)=>!Number.isFinite(s) || s<0 || s>14400 || (i && s<=marks[i-1])))) throw Error('beatTimes 必须按秒严格递增');
+  // 2.05 s at 30 fps lands on frame 61.5, not 61.49999999999999.
+  const beatFrame = i => Math.round((marks ? marks[i]*fps : i*60*fps/bpm)+1e-9);
+  const score = asset(spec.score);
+  const script = String(spec.script || '').trim();
+  if (spec.cinematic && !script) throw Error('先写脚本：主角、目标、转折、落点；不能直接交模板');
   let end = 0;
   const scenes = shots.map((s,i)=>{
     const from = end;
     const voice = asset(s.voice), image = asset(s.image);
     const seconds = voice ? measure(voice) : s.seconds;
     if (!Number.isFinite(seconds) || seconds<=0 || seconds>3600) throw Error('分镜 '+(i+1)+' 缺少有效旁白或时长');
-    const frames = Math.ceil(seconds*fps);
+    const clip = asset(s.clip), clipB = asset(s.clipB), sound = asset(s.sound);
+    if (clipB && (!clip || clipB===clip)) throw Error('对比镜头 clipB 需要不同于原镜的素材');
+    if (clip && image) throw Error('同一镜不能同时使用视频和静帧');
+    const minFrames = Math.max(1, Math.ceil(seconds*fps-1e-9));
+    const cut = s.cutBeat == null ? from+minFrames : beatFrame(s.cutBeat);
+    if (s.cutBeat != null && (!Number.isSafeInteger(s.cutBeat) || s.cutBeat<1 || !Number.isFinite(cut) ||
+        cut<from+minFrames)) throw Error('分镜 '+(i+1)+' 切点过早或拍号不存在，不能截断旁白');
+    const frames = cut-from;
+    const hit = s.hitBeat == null ? Math.floor(frames/2) : beatFrame(s.hitBeat)-from;
+    if (s.hitBeat != null && (!Number.isSafeInteger(s.hitBeat) || !Number.isFinite(hit) || hit<0 || hit>=frames))
+      throw Error('分镜 '+(i+1)+' 的动作落点不在镜内');
+    if (spec.cinematic && (image || !s.visual?.trim() || !s.action?.trim() || !s.cue?.trim() ||
+        !s.camera?.trim() || s.hitBeat == null)) throw Error('电影镜头需要场景、主体动作、运镜、声音和 hitBeat，不能用静帧替代');
     end += frames;
     if (end>fps*4*3600) throw Error('时间轴过长');
-    return {id:i+1,from,frames,seconds,voice,image,title:String(s.title || ''),caption:String(s.caption || ''),
+    return {id:i+1,from,frames,seconds,voice,image,clip,clipB,sound,hit,action:s.action || '',
+      title:String(s.title || ''),caption:String(s.caption || ''),
       camera:s.camera || '固定',visual:s.visual || '',cue:s.cue || ''};
   });
   const beats = [];
-  for (let i=0; Math.round(i*60*fps/bpm)<end; i++) beats.push(Math.round(i*60*fps/bpm));
-  return {fps,width,height,bpm,frames:end,beats:[...new Set(beats)],shots:scenes};
+  for (let i=0; beatFrame(i)<end; i++) beats.push(beatFrame(i));
+  if (spec.cinematic && scenes.length>1 && new Set(scenes.map(s=>s.camera)).size<2)
+    throw Error('镜头不能全用相同机位，请设计景别变化');
+  return {fps,width,height,bpm,score,script,cinematic:!!spec.cinematic,frames:end,beats:[...new Set(beats)],shots:scenes};
 }
 function timeline(file) {
   const source = path.resolve(file), dir = path.dirname(source);
@@ -111,10 +134,23 @@ function timeline(file) {
     if (!info.audio) throw Error('旁白文件没有音轨：'+voice);
     return info.seconds;
   });
-  const files = new Set(t.shots.flatMap(s=>[s.image,s.voice]).filter(Boolean));
+  if (t.cinematic && t.shots.some(s=>!s.clip)) {
+    const rig = local('model.py');
+    const template = fs.readFileSync(path.join(here,'video-model.py'),'utf8');
+    t.referenceOnly = fs.readFileSync(rig,'utf8').replaceAll('\r\n','\n') === template.replaceAll('\r\n','\n');
+  }
+  const files = new Set([t.score,...t.shots.flatMap(s=>[s.image,s.voice,s.clip,s.clipB,s.sound])].filter(Boolean));
   for (const name of files) {
-    if (!/\.(?:png|jpe?g|webp|mp3|m4a|ogg|wav|flac)$/i.test(name)) throw Error('不支持的素材：'+name);
+    if (!/\.(?:png|jpe?g|webp|mp3|m4a|ogg|wav|flac|mp4|webm|mov)$/i.test(name)) throw Error('不支持的素材：'+name);
     local(name);
+  }
+  for (const shot of t.shots) for (const clip of [shot.clip,shot.clipB].filter(Boolean)) {
+    const info = probe(probeExe ||= tools().ffprobe,local(clip));
+    if (!info.video || !(Number(info.video.duration || info.seconds)*t.fps >= shot.frames-0.5)) throw Error('视频素材不足一镜：'+clip);
+  }
+  for (const file of new Set([t.score,...t.shots.map(s=>s.sound)].filter(Boolean))) {
+    const info = probe(probeExe ||= tools().ffprobe, local(file));
+    if (!info.audio || (file===t.score && info.seconds*t.fps < t.frames-0.5)) throw Error('音轨无效或配乐不足全片：'+file);
   }
   const srt = t.shots.filter(s=>s.caption).map((s,i)=>
     [i+1,time(s.from,t.fps)+' --> '+time(s.from+s.frames,t.fps),s.caption,''].join('\n')).join('\n');
@@ -130,17 +166,18 @@ function timeline(file) {
   if (srt) write(path.join(out,'captions.srt'),srt);
   fs.copyFileSync(path.join(here,'video-composition.jsx'),path.join(out,'index.jsx'),fs.constants.COPYFILE_EXCL);
   return {out,frames:t.frames,fps:t.fps,shots:t.shots.length,seconds:t.frames/t.fps,
-    next:'替换样例画面和标题，用本地 Remotion 分别渲染 A 和 B；--public-dir 指向本次 edit 目录里的 public。'};
+    next:t.referenceOnly ? 'model.py 仍是示例，只能做 proof。按本片主体修改几何、材质、动作、背景和运镜，重新 plan。'
+      : '无 clip 的镜头用 Blender 渲染 A/B 连续画面；视频对比镜头填不同的 clipB。再用 Remotion 合成。静帧只用于分镜草案。--public-dir 指向本次 edit/public。'};
 }
 function init(folder) {
   const dir = path.resolve(folder);
   fs.mkdirSync(dir);
-  write(path.join(dir,'shots.json'),json({width:1080,height:1920,fps:30,bpm:100,shots:[
-    {title:'开场',seconds:2,caption:'替换成第一句',camera:'微距拉远',visual:'主体细节',cue:'轻击'},
-    {title:'变化',seconds:3,caption:'一句话只讲一个变化',camera:'侧向跟随',visual:'前后对比'},
-    {title:'结尾',seconds:2,caption:'留足阅读时间',camera:'固定',visual:'回到全景'}]}));
+  write(path.join(dir,'shots.json'),json({cinematic:true,script:'',score:'',width:1080,height:1920,fps:30,bpm:120,shots:[
+    {seconds:2,cutBeat:4,hitBeat:2,camera:'macro',visual:'逆光下的金属压纹',action:'光线扫过封印，纹理由虚到实',cue:'金属拨响'},
+    {seconds:3,cutBeat:10,hitBeat:7,camera:'orbit',visual:'前景遮挡让开，主体和环境显露',action:'瓶盖旋开，悬停在重拍上',cue:'旋转声在重拍骤停'},
+    {seconds:3,cutBeat:16,hitBeat:13,camera:'crane',visual:'低机位升起，完整轮廓进入画面',action:'瓶盖合拢，轮廓光收束',cue:'合盖落点和尾韵'}]}));
   fs.copyFileSync(path.join(here,'video-model.py'),path.join(dir,'model.py'),fs.constants.COPYFILE_EXCL);
-  return {dir,next:'替换 shots.json 示例。有旁白时给每镜写 voice 相对路径，然后运行 plan。'};
+  return {dir,next:'按本题重写 script、场景、动作和 model.py 主体。拍号从 0 起，cutBeat 为镜外切点，hitBeat 为镜内动作落点；可填实测 beatTimes 秒表、score、voice、sound 或 clip 工程相对路径。'};
 }
 export function sampleTimes(seconds,timeline) {
   const frame = 1/(timeline?.fps || 30);
@@ -149,6 +186,9 @@ export function sampleTimes(seconds,timeline) {
   for (let i=0;i<Math.min(6,shots.length);i++) {
     const shot = shots[Math.round(i*(shots.length-1)/Math.max(1,Math.min(6,shots.length)-1))];
     cutTimes.push((shot.from-1)*frame,(shot.from+1)*frame);
+  }
+  for (const shot of (timeline?.shots || []).slice(0,6)) {
+    if (Number.isInteger(shot.hit)) cutTimes.push((shot.from+shot.hit)*frame);
   }
   return [0,Math.min(.5,seconds*.08),Math.min(1.9,seconds*.16),...Array.from({length:8},(_,i)=>seconds*(i+1)/9),
     seconds-frame*2,...cutTimes].map(t=>Number(Math.max(0,Math.min(t,seconds-frame)).toFixed(5)));

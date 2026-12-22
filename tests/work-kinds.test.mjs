@@ -74,6 +74,12 @@ const CORPUS = [
   // 11-04 技能路由实测：以前被当成闲聊
   ['剪一个30秒的抖音广告 卖咖啡', 'video_motion'],
   ['帮我配个bgm', 'video_motion'],
+  ['只提取这段视频的音轨', 'audio'],
+  ['把视频里的声音单独导出', 'audio'],
+  ['把这段视频转成 mp3', 'audio'],
+  ['把录音转成 WAV', 'audio'],
+  ['从 MP4 里提取音频', 'audio'],
+  ['帮我把这段视频的音轨分离出来', 'audio'],
   // document
   ['帮我做个 5 页左右的 PPT，给新店员讲讲秋季新品', 'document'],
   ['改一下我的简历', 'document'],

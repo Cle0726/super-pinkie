@@ -15,6 +15,7 @@ export const WORK_KINDS = Object.freeze({
   app_game_ai: kind('app_game_ai', 'App / 小游戏 / 接 AI', ['apps-games-ai.md'], {hands: true, solver: 'checklist'}),
   automation: kind('automation', '自动做事 / 批量处理', ['automation.md'], {hands: true, solver: 'checklist'}),
   video_motion: kind('video_motion', '视频 / 动画 / 配音', ['motion-and-video.md'], {hands: true, solver: 'checklist'}),
+  audio: kind('audio', '音轨提取 / 音频转换', ['motion-and-video.md'], {hands: true, solver: 'checklist'}),
   document: kind('document', 'PPT / Word / PDF 文档', ['documents-and-slides.md'], {hands: true, solver: 'checklist'}),
   data_charts: kind('data_charts', '表格 / 数据 / 图表', ['data-and-charts.md'], {hands: true, solver: 'checklist'}),
   image_print: kind('image_print', '海报 / 图片 / 印刷品', ['images-and-print.md'], {hands: true, solver: 'checklist'}),
@@ -35,6 +36,7 @@ export const KIND_IDS = Object.freeze(Object.keys(WORK_KINDS));
 // 命令放到后台跑（渲染、装依赖、构建、下载、长测试、批量处理）时，等的这段时间先做什么。
 // 只列不依赖那个结果、做了一定有用的事；小模型最常见的毛病是开了后台就结束这一轮干等。
 export const WHILE_WAITING = Object.freeze({
+  audio: ['核对用户要的格式、语言和声道', '整理原录音时长，准备与导出音频对照'],
   video_motion: ['已经出来的小样或前几秒先抽帧看：字有没有出框、画面糊不糊、节奏对不对', '做好封面图 / 缩略图（同一套配色和字体）', '核对旁白稿、字幕的错别字和时间点', '写好交付说明：时长、尺寸，配音、音乐、画面各自从哪来（生成的、用户给的、图库的）、能不能商用，想改字去哪改'],
   web_ui: ['先写不依赖它的部分：文案、示例数据、样式、图标', '把验收要点列出来（手机宽度、空数据、长文字、每个按钮）', '准备打开就有内容的演示数据'],
   app_game_ai: ['先写不依赖它的部分：关卡 / 数据、文案、图标、说明页', '把验收要点列出来（手机上能不能玩、重开、存档、出错提示）', '准备演示用的数据或存档'],
@@ -60,11 +62,11 @@ export function waitingSection(kinds = []) {
   return `【这件活放后台等的时候】命令放到后台后别结束这一轮干等，先做这些不依赖它的事：${WHILE_WAITING[id].map((item, i) => `${i + 1}）${item}`).join('；')}。互不依赖的长命令可以同时放后台（先看 TOOLS.md「这台电脑」，内存小的机器同时最多两个重活）。`;
 }
 // 平分时按这个顺序取主活：越具体越靠前。
-const SPECIFICITY = ['debugging', 'video_motion', 'document', 'data_charts', 'image_print', 'app_game_ai', 'automation', 'web_ui',
+const SPECIFICITY = ['debugging', 'video_motion', 'audio', 'document', 'data_charts', 'image_print', 'app_game_ai', 'automation', 'web_ui',
   'environment', 'publish', 'code', 'writing', 'ideas', 'tradeoff', 'fact_check', 'standard_answer', 'tutoring', 'craft', 'simple'];
 const TEXT_KINDS = new Set(['writing', 'ideas', 'tradeoff', 'fact_check', 'standard_answer', 'tutoring', 'simple']);
 // 「做出来的东西」：和发布、排错同时出现时，主活是要做的那件东西。
-const PRODUCT_KINDS = new Set(['web_ui', 'app_game_ai', 'document', 'video_motion', 'image_print', 'data_charts', 'code', 'automation']);
+const PRODUCT_KINDS = new Set(['web_ui', 'app_game_ai', 'document', 'video_motion', 'audio', 'image_print', 'data_charts', 'code', 'automation']);
 
 export const isTextKind = (id) => TEXT_KINDS.has(id);
 export const isHandsOnKind = (id) => Boolean(WORK_KINDS[id]?.hands);
@@ -98,7 +100,11 @@ const PATTERNS = {
     p(/(?:后台(?:一直|常驻)?(?:运行|跑着?)|常驻|守护进程|launchd|launchctl|crontab|计划任务|定时任务|schtasks|开机启动)/i, 3),
     p(/\b(?:cron|scheduled?|every (?:day|morning|night|hour|week)|automate|automatically|batch[- ]rename|watch (?:the|a|my) folder|scrape|scraping|scraper)\b/i, 3),
   ],
+  audio: [
+    p(/(?:提取|分离|导出).{0,12}(?:音轨|音频|声音)|(?:音轨|音频|声音).{0,6}(?:分离|提取|单独导出)|(?:转成|转换为|转为|导出为)\s*(?:mp3|m4a|wav|flac|aac|ogg)\b/i, 6),
+  ],
   video_motion: [
+    p(/(?:让|用)\s*blender.{0,20}转台/i, 4),
     p(/(?:用|做|制作|渲染|生成).{0,22}(?:3d|三维|二维|科普|讲解|代码|remotion|manim).{0,15}(?:动画|短片|转台|旋转展示|分镜)|(?:用|拿)\s*(?:remotion|manim)\s*(?:画|做|演示|讲|解释)|(?:用|拿)\s*blender.{0,25}(?:运镜|旋转展示|动画|转台)/i, 6),
     p(/(?:视频|视屏|短片|片头|片尾|宣传片|vlog|剪辑|剪个|剪一下|剪成|剪掉|配音|配乐|字幕|动画片|mg动画|转场|短视频|抖音视频|渲染成|录屏|旁白|口播|卡点|混剪)/i, 4),
     // 「剪一个 30 秒的抖音广告」「配个 bgm」（11-04 技能路由实测被判成闲聊）
@@ -267,6 +273,26 @@ const USAGE_CLAUSE = /(?:(?:主要|平时|日常|一般|打算|准备)(?:是|就
 
 const UI_LOOK = /(?:按钮|颜色|配色|字号|字体|布局|样式|界面|页面|好看|难看|对齐|间距|图标)/;
 
+// The word 视频 often describes the subject rather than a requested deliverable.
+// A separate request to produce footage takes precedence over script/cover work.
+const MAKE_FILM = /(?:制作|生成|渲染|导出|剪成|做成|做|剪)(?:一个|个|一条|条|一段|段|一部|部)?[^，。！？,\n]{0,18}?(?:视频|短片|宣传片|动画|成片|mp4)(?!文案|脚本|口播稿|分镜稿|封面|播放器|编辑器|会议|上传|下载|的?缩略图)/i;
+function videoSubject(text) {
+  if (/^(?:请问|想知道|说说|讲讲|教我|请教|我想知道|能否介绍)?\s*(?:怎么|如何|为什么|什么是)|(?:视频|动画).{0,12}(?:有哪些|有什么|用哪些|用什么).{0,10}(?:框架|方法|工具|技术|做法)/i.test(text)
+      && !/(?:帮我|给我|替我|然后|顺便|再)[^，。！？,\n]{0,16}(?:做|制作|生成|渲染|剪|导出)/.test(text)) return 'advice';
+  if (MAKE_FILM.test(text)) return '';
+  if (/视频会议(?:网站|网页|页面)/.test(text)) return 'web_ui';
+  if (/视频(?:播放器|编辑器|下载器|上传组件|上传功能|播放组件|工具.{0,6}单元测试)|上传视频功能/.test(text)) return 'code';
+  if (/(?:短片|视频)(?:的)?(?:文案|口播稿|脚本|分镜稿)|(?:写|改|润色).{0,10}视频.{0,6}(?:稿子|台词)/.test(text)) return 'writing';
+  if (/(?:视频|短片).{0,8}(?:封面|缩略图)/.test(text)) return 'image_print';
+  return '';
+}
+
+export function simpleVideoEdit(prompt = '') {
+  const text = String(prompt).replace(NEGATED_CLAUSE, ' ');
+  if (/(?:做|制作|生成|设计).{0,14}(?:动画|片头|片尾|宣传片|短片|短视频)|分镜|创作|建模|转场|特效/.test(text)) return false;
+  return /剪掉|剪短|删掉|截取|去静音|裁切|裁剪|压缩|转码|转格式|去水印|提取.{0,12}音轨|(?:改成|转为|转成|转换为|裁成)\s*(?:竖屏|横屏|mp4|mov|webm|mkv)/i.test(text);
+}
+
 export function classifyWorkKind(prompt = '', {mode = ''} = {}) {
   const raw = instructionText(prompt);
   const attached = attachmentKinds(prompt);
@@ -291,9 +317,15 @@ export function classifyWorkKind(prompt = '', {mode = ''} = {}) {
   const made = done ? '' : MAKE_PRODUCT.exec(text)?.[1]?.toLowerCase();
   const madeKind = made ? PRODUCT_NOUN.find(([re]) => re.test(made))?.[1] : '';
   if (madeKind) scores[madeKind] = (scores[madeKind] || 0) + 2;
-  if (/(?:写|做|开发|实现|加).{0,10}视频(?:播放器|编辑器|下载器|上传组件)/.test(text)) {
+  const subject = (scores.video_motion || scores.audio) && videoSubject(text);
+  if (subject) {
     delete scores.video_motion;
-    scores.code = Math.max(5,scores.code || 0);
+    delete scores.audio;
+    if (subject === 'advice' || subject === 'writing') delete scores.code;
+    if (subject === 'advice') scores[mode === 'learning' ? 'tutoring' : 'standard_answer'] = 5;
+    else scores[subject] = Math.max(5,scores[subject] || 0);
+  } else if (scores.audio && !MAKE_FILM.test(text) && !/(?:配到|放回|合成|加到|合并到).{0,8}(?:视频|动画|片子)/.test(text)) {
+    delete scores.video_motion;
   } else if (/(?:网页|网站|按钮|菜单|页面).{0,10}动画/.test(text) && !/导出|成片|视频|mp4/i.test(text)) {
     delete scores.video_motion;
     scores.web_ui = Math.max(5,scores.web_ui || 0);
@@ -349,6 +381,7 @@ export function classifyWorkKind(prompt = '', {mode = ''} = {}) {
   const kinds = [primary];
   for (const [id, score] of ranked) {
     if (id === primary || kinds.length >= 3) continue;
+    if (id === 'audio' && primary === 'video_motion' && !/另存|单独交付|也要音频/.test(text)) continue;
     if (publishOnly && PRODUCT_KINDS.has(id)) continue;
     // 「做个简历网站」：简历只是网站的内容，没有要交的 Word / PDF，不按文档要证据。
     if (id === 'document' && made && primary !== 'document' && !/(?:ppt|幻灯片|演示文稿|课件|word|docx|pdf|keynote)/i.test(text)) continue;
@@ -490,15 +523,37 @@ function pathsIn(text = '') {
   return found;
 }
 
+// Remotion's output is positional and can precede flags. Match a command,
+// not a printed example, a composition listing, or a help request.
+const REMOTION_RENDER = /(?:^|[\r\n;&|])\s*(?:(?:npx(?:\s+--no-install)?|npm\s+exec(?:\s+--)?|pnpm(?:\s+exec)?)\s+)?(?:\.[\\/]node_modules[\\/]\.bin[\\/])?remotion(?:\.cmd)?\s+render\s+([^\r\n;&|]+)/gi;
+function remotionOutputs(command) {
+  const files = [];
+  for (const [,args] of command.matchAll(REMOTION_RENDER)) {
+    if (/(?:^|\s)(?:--help|-h|--version)(?:\s|$)/.test(args)) continue;
+    const tokens = args.match(/"[^"]*"|'[^']*'|[^\s]+/g) || [];
+    const output = tokens.map(token => token.replace(/^["']|["']$/g, ''))
+      .findLast(token => !token.startsWith('-') && EXT.video.test(token));
+    if (output) files.push(output);
+  }
+  return files;
+}
+
 // 这条命令真正写出来的文件（保存调用、-o 参数、重定向、ffmpeg/magick 的最后一个参数、输出里的「已保存」）。
 export function producedPaths(command = '', output = '') {
   const found = new Set();
   const take = (re, text) => { for (const match of String(text || '').matchAll(re)) found.add(match[1]); };
   const cmd = String(command || '');
+  for (const file of remotionOutputs(cmd)) found.add(file);
   if (!CHECK_TOOL.test(cmd) || /\b(?:ffmpeg|magick|python\d*|node)\b/.test(cmd.replace(/look-(?:page|doc|video)/g, ''))) {
     take(SAVE_CALL, cmd); take(OUTPUT_FLAG, cmd); take(REDIRECT, cmd);
     // sips -g、magick identify 只是查看尺寸，不算又做了一张图。
-    if (!IMAGE_QUERY.test(cmd)) take(LAST_MEDIA_ARG, cmd);
+    if (!IMAGE_QUERY.test(cmd)) {
+      // The last token of a quoted FFmpeg path may itself look like a
+      // complete file. Keep the drive and all directories in the evidence.
+      const quoted = /\bffmpeg\b[^;&|\n]*?\s(["'])([^"'\r\n]+)\1\s*(?=$|&&|;|\|)/i.exec(cmd)?.[2];
+      if (quoted && (EXT.video.test(quoted) || EXT.audio.test(quoted))) found.add(quoted);
+      else take(LAST_MEDIA_ARG, cmd);
+    }
   }
   take(SAVED_OUTPUT, String(output || '').slice(0, 1600));
   return [...found].filter(file => !/^[a-z][a-z0-9+.-]*:\/\//i.test(file));
@@ -602,7 +657,7 @@ export function evidenceSignals(entry = {}) {
     if (curl && !PRIVATE_HOST.test(curl[1].replace(/^https?:\/\//i, '')) && /(?:HTTP\/[\d.]+\s+(?:200|301|302|304)|<html|<!doctype|"status"\s*:\s*200)/i.test(output)) signals.add('public_url_ok');
     for (const file of producedPaths(command, output)) {
       const group = groupOf(file);
-      if (!group || group === 'script' || PREVIEW_NAME.test(file)) continue;
+      if (!group || group === 'script' || (!['video','audio'].includes(group) && PREVIEW_NAME.test(file))) continue;
       signals.add(`produced:${group}`);
     }
     return [...signals];
@@ -752,7 +807,7 @@ export function kindRoles(kinds = [], tier = 'boost') {
     else if (primary === 'data_charts') need('recomputer', 1, 2);
     // 有标准答案的题本来就有 2 个独立求解互相对照，复算只作可选，不再强派一个重复的。
     else if (primary === 'standard_answer') cap('recomputer', 2);
-    else if (['code', 'debugging', 'automation'].includes(primary)) need('tester', 1);
+    else if (['code', 'debugging', 'automation', 'audio'].includes(primary)) need('tester', 1);
     else if (primary === 'tutoring') need('drafter', 1);
   }
   return {roles, caps};
@@ -767,6 +822,7 @@ const GAP = {
   scheduled: '要求自动运行，但还没看到注册成定时或常驻的输出',
   ran_once: '还没在测试文件夹或 dry-run 上真跑过一次',
   video_probe: '成片还没核对过时长或文件大小',
+  audio_probe: '导出音轨后，用 ffprobe -show_streams -show_format -of json 检查输出音频的声道和时长',
   video_frames: '成片还没抽帧打开看过',
   doc_opened: '交出去的文件本身还没打开或转成图片核对过',
   doc_pages_viewed: '交出去的文件还没转成页面图片打开看过（另做的 HTML / PDF 替身不算）',
@@ -812,6 +868,47 @@ function studioSheets({command,output}) {
     if (sheets.length <= 2 && sheets.every(s=>typeof s==='string' && /[\\/]review-[\w-]+[\\/][AB]\.png$/i.test(s))) return sheets;
   } catch {}
   return [];
+}
+
+function mediaTarget(last,group) {
+  if (!last) return '';
+  const made = normalizeEntry(last.entry);
+  return [...ownTargets(made), ...producedPaths(made.command,made.output)].findLast(file => EXT[group].test(file)) || '';
+}
+function mediaMatch(command,target,group) {
+  if (!target) return true;
+  const clean = file => file.replaceAll('\\','/').replace(/^\.\//,'');
+  const parts = command.match(/"[^"]*"|'[^']*'|[^\s]+/g) || [];
+  const files = parts.map(file=>clean(file.replace(/^["']|["']$/g,''))).filter(file=>EXT[group].test(file));
+  const expected = clean(target);
+  const absolute = file => /^(?:[a-z]:)?\//i.test(file);
+  return files.some(file=>file===expected ||
+    (absolute(file) && !absolute(expected) && file.endsWith('/'+expected)) ||
+    (absolute(expected) && !absolute(file) && expected.endsWith('/'+file)));
+}
+function audioProbed(rows) {
+  const last = rows.findLast(row => row.signals.has('produced:audio'));
+  const target = mediaTarget(last,'audio');
+  if (!target) return false;
+  return rows.some(row => {
+    if (row.seq <= last.seq || !row.signals.has('render_probe')) return false;
+    const {command,output} = normalizeEntry(row.entry);
+    if (!/\bffprobe\b/i.test(command) || !/codec_type["\s]*[:=]["\s]*audio/i.test(output)) return false;
+    const duration = /(?:^|[\s"])duration["\s]*[:=]["\s]*([0-9.]+)/i.exec(output);
+    return Number(duration?.[1]) > 0 && mediaMatch(command,target,'audio');
+  });
+}
+
+function videoChecks(rows) {
+  const last = rows.findLast(row => row.signals.has('produced:video'));
+  const target = mediaTarget(last,'video');
+  const made = last?.seq ?? -Infinity;
+  const checks = rows.filter(row => {
+    if (row.seq <= made) return false;
+    if (!anySignal(row.signals,'render_probe','frames_extracted')) return true;
+    return mediaMatch(normalizeEntry(row.entry).command,target,'video');
+  });
+  return {probed:checks.some(row=>row.signals.has('render_probe')),gap:videoReviewGap(checks,made)};
 }
 
 function videoReviewGap(rows, made) {
@@ -895,11 +992,12 @@ export function evidenceGaps(kinds = [], tier = 'boost', entries = [], {prompt =
       const base = changed === -Infinity ? lastMutation : changed;
       if (!after(rows, base, s => anySignal(s, 'run', 'test'))) add('ran_once');
       if (AUTO_HINT.test(prompt) && !anyRow(s => s.has('schedule_registered'))) add('scheduled');
+    } else if (id === 'audio') {
+      if (!audioProbed(rows)) add('audio_probe');
     } else if (id === 'video_motion') {
-      const made = changeSeq('video');
-      if (!after(rows, made, s => s.has('render_probe'))) add('video_probe');
-      const reviewGap = videoReviewGap(rows, made);
-      if (reviewGap) add('video_frames', reviewGap);
+      const {probed,gap} = videoChecks(rows);
+      if (!probed) add('video_probe');
+      if (gap) add('video_frames', gap);
     } else if (id === 'document') {
       const made = changeSeq('doc');
       // 做的是幻灯片（.pptx / .key）时，只认看的是它本身：把它转成图片，或把它转出的 PDF 再转图。
@@ -951,7 +1049,8 @@ const STAGES = {
   web_ui: [['做页面', s => s.mutated], ['截图看过', s => s.pageViewed], ['手机宽度', s => s.mobileViewed]],
   app_game_ai: [['做出来', s => s.mutated], ['真运行', s => s.ran], ['截图看过', s => s.pageViewed]],
   automation: [['写好脚本', s => s.mutated], ['真跑一次', s => s.ran], ['注册成自动', s => s.scheduled]],
-  video_motion: [['出片', s => s.has('produced:video')], ['核对时长', s => s.has('render_probe')], ['抽帧看过', s => s.framesViewed]],
+  video_motion: [['出片', s => s.has('produced:video')], ['核对时长', s => s.videoProbed], ['抽帧看过', s => s.framesViewed]],
+  audio: [['导出音频', s => s.has('produced:audio')], ['核对音轨和时长', s => s.audioProbed]],
   document: [['做出文件', s => s.has('produced:doc') || s.mutated], ['打开交付文件', s => s.docOpened], ['转图看过', s => s.docRendered]],
   data_charts: [['程序计算', s => s.has('recomputed')], ['出图表', s => s.has('produced:image')], ['看过图表', s => s.has('image_viewed')]],
   image_print: [['出图', s => s.has('produced:image') || s.mutated], ['打开看过', s => s.has('image_viewed')]],
@@ -966,6 +1065,7 @@ const STAGES = {
 
 export function workStages(kinds = [], entries = [], {replied = false} = {}) {
   const rows = signalRows(entries);
+  const video = kinds.includes('video_motion') ? videoChecks(rows) : null;
   const all = new Set(rows.flatMap(row => [...row.signals]));
   const lastMutation = lastSeq(rows, s => s.has('mutation'));
   const firstMutation = rows.find(row => row.signals.has('mutation'))?.seq ?? Infinity;
@@ -978,7 +1078,9 @@ export function workStages(kinds = [], entries = [], {replied = false} = {}) {
     pageViewed: viewedAfter(rows, -Infinity, s => s.has('screenshot')),
     mobileViewed: viewedAfter(rows, -Infinity, s => s.has('mobile_screenshot')),
     scheduled: all.has('schedule_registered'),
-    framesViewed: !videoReviewGap(rows, lastSeq(rows, s => s.has('produced:video'))),
+    videoProbed: video?.probed,
+    audioProbed: kinds.includes('audio') && audioProbed(rows),
+    framesViewed: !video?.gap,
     docOpened: [...all].some(sig => sig.startsWith('opened_deliverable:')),
     docRendered: viewedAfter(rows, -Infinity, s => s.has('doc_render')),
     reproduced: rows.some(row => row.seq < firstMutation && anySignal(row.signals, 'failed_run', 'failed_test')),
@@ -1007,7 +1109,8 @@ const STEPS = {
   web_ui: ['先定给谁用、在电脑还是手机上看', '做好或改好页面；数据存本机、能导出备份', '改完截图（look-page，手机加 --mobile；没有就用打法里的 shot.py），用 read 打开截图亲眼看，不对就改'],
   app_game_ai: ['先做能直接打开的最小可用版本（游戏先做一关）', '真的启动或运行一次；游戏自己玩一局', '截图用 read 看过；说清装到手机或上架还差什么'],
   automation: ['先在测试文件夹或 dry-run 上真跑一次，不动真文件', '要「自动」就真的注册成定时或常驻（launchctl / 计划任务 / crontab），再查一次注册状态', '说清怎么停、日志在哪、出错会怎样'],
-  video_motion: ['按片种选工具（代码动画 / 剪素材 / 图片做成片）', '先出 3–5 秒小样确认，再出全片', '抽帧拼图（look-video，没有就照打法用 ffmpeg）并用 read 看，ffprobe 核对时长和音轨'],
+  video_motion: ['按片种选工具（代码动画 / 剪素材 / 图片做成片）', '原创片先出 3–5 秒小样确认，再出全片；简单剪辑直接处理原素材', '抽帧拼图（look-video，没有就照打法用 ffmpeg）并用 read 看，ffprobe 核对时长和音轨'],
+  audio: ['先查原文件音轨和格式，选中需要的语言与声道', 'FFmpeg 另存音频，优先无损提取', '用 ffprobe 查新文件的音轨和时长，与原片核对'],
   document: ['先定交什么格式：要改的给 .docx / .pptx，要看的给 PDF', '用打法里的工具做出交付文件本身，不交 HTML 替身', '把交付的那个文件转成图片逐页看（look-doc，或打法里 soffice / PowerPoint / Keynote 导出 PDF 再转图）'],
   data_charts: ['原文件不动，结果另存新文件', '用程序算，不心算；关键数字换一种算法再对一遍', '图表标题写结论；做完打开图表图片看'],
   image_print: ['生图做底，中文字用代码排上去，不让生图写字', '原尺寸和缩小图各看一眼', '要印的按毫米尺寸加出血，导出后核对尺寸和分辨率'],
@@ -1029,6 +1132,7 @@ const PROOF = {
   app_game_ai: '真的启动或运行过，并且截图打开看过',
   automation: '真跑过一次；要求自动的，还要看到注册成功的输出',
   video_motion: '成片真的生成（核对过时长或大小），并且抽帧图打开看过',
+  audio: '新音频文件包含有效音轨，ffprobe 实测时长符合要求',
   document: '交出去的那个 .pptx / .docx / .pdf 本身打开或转成图片看过',
   data_charts: '关键数字用程序算过、能在输出里找到；做了图就打开看过',
   image_print: '做好的图片用 read 打开看过；要印的还核对过尺寸和分辨率',
@@ -1062,7 +1166,7 @@ function rolePlanFor(primary) {
   if (['writing', 'ideas', 'tutoring'].includes(primary)) return ROLE_PLAN[primary];
   if (['web_ui', 'app_game_ai', 'image_print', 'document', 'video_motion', 'craft'].includes(primary)) return ROLE_PLAN.hands;
   if (['data_charts', 'standard_answer'].includes(primary)) return ROLE_PLAN.numbers;
-  if (['code', 'debugging', 'automation'].includes(primary)) return ROLE_PLAN.tester;
+  if (['code', 'debugging', 'automation', 'audio'].includes(primary)) return ROLE_PLAN.tester;
   return '';
 }
 
