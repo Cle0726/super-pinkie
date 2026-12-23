@@ -290,9 +290,7 @@
     void compact(anchor);
   };
 
-  // While open, the panel lives directly under <body>: inside the composer
-  // it shares the composer's stacking context, so page content outside the
-  // composer (the start page greeting) could paint over it.
+  // Dock under body to escape the composer's stacking context; preserve any focus lost in the move.
   const panelOf = (viewer) => viewer.__lcvPanel;
   const placePanel = (viewer) => {
     const panel = panelOf(viewer);
@@ -306,17 +304,19 @@
     if (panel.style.bottom !== bottom) panel.style.bottom = bottom;
   };
   const dockPanel = (viewer) => {
-    const panel = panelOf(viewer);
-    if (!panel) return;
+    const panel = panelOf(viewer); if (!panel) return;
     if (viewer.open && viewer.isConnected) {
-      if (panel.parentElement !== document.body) { document.body.append(panel); panel.classList.add("is-floating"); }
+      if (panel.parentElement !== document.body) {
+        const focused = document.activeElement;
+        document.body.append(panel); panel.classList.add("is-floating");
+        if (document.activeElement === document.body && panel.contains(focused)) focused.focus({preventScroll: true});
+      }
       placePanel(viewer);
     } else if (panel.parentElement !== viewer) {
       panel.classList.remove("is-floating");
       if (viewer.isConnected) viewer.append(panel); else panel.remove();
     }
   };
-
   const buildContextViewer = () => {
     const viewer = document.createElement("details");
     viewer.className = "laolao-context-viewer";
