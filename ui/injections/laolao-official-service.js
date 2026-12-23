@@ -134,7 +134,7 @@
     const phone = state.phone, box = state.phoneBox;
     if (!box?.isConnected) return;
     box.replaceChildren();
-    if (state.trust) toggle(phoneRow("完全授权", state.trust.full ? "直接做完，不再问你" : "只在付款、永久删除、公开发布前问一次"), "完全授权", state.trust.full, async full => { state.trust = await request("trust.set", {full}); });
+    if (state.trust) toggle(phoneRow("完全授权"), "完全授权", state.trust.full, async full => { state.trust = await request("trust.set", {full}); });
     if (!phone?.available) return;
     const online = phone.phones ? `已连上 ${phone.phones} 台手机` : "手机登录同一个账号就能用";
     phoneSwitch(phoneRow("手机连接", phone.enabled ? PHONE_STATE[phone.state] || online : ""), "手机连接", phone.enabled, enabled => ({enabled}));
