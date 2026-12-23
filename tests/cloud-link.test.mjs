@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {createRequire} from 'node:module';
 import {createLinkServer, createRelay, openStore} from '../services/cloud-link/server.mjs';
-import {startPhoneLink} from '../services/mode-architecture/phone-link.mjs';
+import {isPhoneConnect, startPhoneLink} from '../services/mode-architecture/phone-link.mjs';
 import {OPEN, TEXT, encode, decode, safeCode, safeReason} from '../services/mode-architecture/phone-link-protocol.mjs';
 
 const {WebSocketServer, WebSocket} = createRequire(import.meta.url)('ws');
@@ -51,7 +51,7 @@ async function rig(t, options = {}) {
   const device = async (platform, user = 'alice') => { const r = await api('POST', '/devices', {user, body: {name: `${user} ${platform}`, platform, version: '1'}}); assert.equal(r.status, 200, JSON.stringify(r.body)); return {id: r.body.device.id, ...r.body}; };
   const computer = async (dev, extra = {}) => {
     const states = [];
-    const l = startPhoneLink({url: `ws://127.0.0.1:${port}/pinkie/v1/link/host`, linkToken: dev.link_token, gatewayUrl: `ws://127.0.0.1:${gatewayPort}`, onState: s => states.push(s), minDelayMs: 20, maxDelayMs: 50, ...extra});
+    const l = startPhoneLink({url: `ws://127.0.0.1:${port}/pinkie/v1/link/host`, linkToken: dev.link_token, gatewayUrl: `ws://127.0.0.1:${gatewayPort}`, onState: s => states.push(s), minDelayMs: 20, maxDelayMs: 50, admit: () => true, ...extra});
     links.push(l); await until(() => states.includes('online'), 'computer online');
     return Object.assign(l, {states});
   };
@@ -86,6 +86,21 @@ test('the gateway always sees a forwarded client, never a local one', async t =>
   await until(() => r.seen.length);
   assert.equal(r.seen[0]['x-forwarded-for'], '203.0.113.9');
   assert.equal(r.seen[0]['x-pinkie-link'], undefined);
+});
+
+test('only the phone app gets through: nothing can pose as the local console to skip pairing', async t => {
+  const r = await rig(t), pc = await r.device('windows'), ph = await r.device('android');
+  await r.computer(pc, {admit: isPhoneConnect});
+  const connect = (id, device = {id: 'd', publicKey: 'k'}) => JSON.stringify({type: 'req', id: '1', method: 'connect', params: {client: {id}, device}});
+  const app = await r.phone(ph, pc.id);
+  app.send(connect('openclaw-android')); app.send('later frames are not inspected');
+  await until(() => app.inbox.length === 3, 'phone app admitted');
+  for (const first of [connect('openclaw-control-ui'), connect('gateway-client'), connect('cli'), connect('openclaw-android', null), '{"type":"req","method":"health"}', 'nonsense', Buffer.from(connect('openclaw-android'))]) {
+    const ws = await r.phone(ph, pc.id);
+    ws.send(first);
+    assert.equal((await ws.closed).code, 4005);
+    assert.ok(ws.inbox.length <= 1, 'the gateway never answered it');
+  }
 });
 
 test('another account can neither see, reach nor remove my computer', async t => {

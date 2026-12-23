@@ -4,8 +4,17 @@ import {OPEN, TEXT, BINARY, CLOSE, encode, decode, safeCode, safeReason} from '.
 
 const MAX_PHONES = 8;
 const MAX_BUFFER = 32 * 1024 * 1024;
+const PHONE_APPS = new Set(['openclaw-android', 'openclaw-ios']);
 
-export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = globalThis.WebSocket, onState = () => {}, minDelayMs = 1000, maxDelayMs = 60_000, pingMs = 30_000, isRevoked = async () => false, random = Math.random}) {
+// 碧琪的网关在本机不设令牌，内核会让自称控制台网页的连接免配对。外面来的连接只认手机 App，
+// 而且必须带设备身份，这样网关一定要求配对。
+export function isPhoneConnect(data) {
+  if (typeof data !== 'string') return false;
+  let frame; try { frame = JSON.parse(data); } catch { return false; }
+  return frame?.type === 'req' && frame.method === 'connect' && PHONE_APPS.has(frame.params?.client?.id) && Boolean(frame.params?.device?.id && frame.params.device.publicKey);
+}
+
+export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = globalThis.WebSocket, onState = () => {}, minDelayMs = 1000, maxDelayMs = 60_000, pingMs = 30_000, isRevoked = async () => false, admit = isPhoneConnect, random = Math.random}) {
   let socket = null, timer = null, watchdog = null, stopped = false, attempt = 0;
   const phones = new Map();
 
@@ -23,7 +32,7 @@ export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = glob
     const ip = /^[0-9a-fA-F:.]{2,45}$/.test(String(info.ip || '')) ? String(info.ip) : '0.0.0.0';
     const ws = new WebSocketImpl(gatewayUrl, {headers: {'X-Forwarded-For': ip, 'X-Forwarded-Proto': 'https'}});
     ws.binaryType = 'arraybuffer';
-    const phone = {ws, queue: [], queued: 0};
+    const phone = {ws, queue: [], queued: 0, admitted: false};
     phones.set(channel, phone);
     ws.addEventListener('open', () => { for (const item of phone.queue) ws.send(item); phone.queue = null; });
     ws.addEventListener('message', event => {
@@ -49,6 +58,10 @@ export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = glob
     const phone = phones.get(frame.channel);
     if (!phone) return;
     const item = frame.type === TEXT ? frame.payload.toString('utf8') : Uint8Array.from(frame.payload);
+    if (!phone.admitted) {
+      if (!admit(item)) { closePhone(frame.channel, 4005, 'phone app only'); return send(frame.channel, CLOSE, JSON.stringify({code: 4005, reason: 'phone app only'})); }
+      phone.admitted = true;
+    }
     if (phone.queue) {
       phone.queued += frame.payload.length;
       if (phone.queued > MAX_BUFFER) { closePhone(frame.channel, 4008, 'too slow'); return send(frame.channel, CLOSE, JSON.stringify({code: 4008, reason: 'too slow'})); }
