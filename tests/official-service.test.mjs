@@ -23,6 +23,7 @@ function relay(overrides = {}) {
     'GET /v1/models': () => ({body: {data: [{id: 'glm-5.3'}, {id: 'deepseek-v4.1-flash'}, {id: 'brand-new'}]}}),
     'POST /api/user/auth/logout': () => ({body: {success: true}}),
     'GET /api/usage/token/': () => ({body: {data: {user_quota: {total_available: 4_999_771}}}}),
+    'POST /pinkie/v1/devices': () => ({status: 404}),
     ...overrides,
   };
   const fetchImpl = async (url, init) => {
@@ -44,7 +45,10 @@ function harness(server, initial = {}) {
   const config = {current: () => cfg, async mutateConfigFile({mutate}) { const draft = structuredClone(cfg); await mutate(draft); cfg = draft; return {nextConfig: draft}; }};
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'official-'));
   const setup = createModelSetup({config, stateDir, fetchImpl: server.fetchImpl});
-  return {setup, config, stateDir, service: createOfficialService({config, setup, stateDir, fetchImpl: server.fetchImpl}), get cfg() { return cfg; }};
+  const links = [], slot = {};
+  const startLink = options => { const link = {options, stopped: false, phones: 0, stop() { link.stopped = true; }}; links.push(link); return link; };
+  const make = () => createOfficialService({config, setup, stateDir, fetchImpl: server.fetchImpl, phoneOptions: {startLink, slot}});
+  return {setup, config, stateDir, links, make, service: make(), get cfg() { return cfg; }};
 }
 const own = () => ({
   models: {providers: {deepseek: {baseUrl: 'https://api.deepseek.com', apiKey: 'sk-own-key-1', models: [{id: 'deepseek-flash'}]}}},
@@ -147,7 +151,46 @@ test('gateway methods use the right scopes and hide unexpected error text', asyn
   const h = harness(relay());
   registerOfficialService({runtime: {config: h.config, state: {resolveStateDir: () => h.stateDir}}, registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, ...opts})},
     {...h.setup, list() { throw new Error(`boom ${KEY}`); }}, {fetchImpl: relay().fetchImpl});
-  assert.deepEqual([...methods].map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin']]);
+  assert.deepEqual([...methods].map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin'], ['pinkie.phone.status', 'operator.read'], ['pinkie.phone.set', 'operator.admin']]);
   let reply; await methods.get('pinkie.official.login').fn({params: {username: 'studio01', password: PASSWORD}, respond: (...args) => { reply = args; }});
   assert.equal(reply[0], false); assert.equal(reply[2].message, '操作没有完成，请稍后再试。');
+});
+
+const LINK = 'L'.repeat(43);
+const withDevices = () => { let n = 0; return {
+  'POST /pinkie/v1/devices': () => ({body: {device: {id: `dev${++n}`}, key: `${KEY}-${n}`, link_token: LINK.slice(1) + n}}),
+  'DELETE /pinkie/v1/devices/dev1': () => ({body: {ok: true}}), 'DELETE /pinkie/v1/self': () => ({body: {ok: true}}),
+}; };
+
+test('each computer gets its own key; signing in again replaces its old registration', async () => {
+  const server = relay(withDevices()), h = harness(server);
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  assert.equal(h.cfg.models.providers.official.apiKey, `${KEY}-1`); assert.equal(server.tokens.length, 0);
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  assert.ok(server.calls.some(c => c.route === 'DELETE /pinkie/v1/devices/dev1'));
+  assert.equal(h.cfg.models.providers.official.apiKey, `${KEY}-2`); assert.equal(h.service.phone.status().deviceId, 'dev2');
+});
+
+test('phone access is off until switched on, survives a restart and never runs twice', async () => {
+  const h = harness(relay(withDevices()));
+  assert.throws(() => h.service.phone.set({enabled: true}), /请先登录/);
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  assert.equal(h.links.length, 0); assert.deepEqual([h.service.phone.status().available, h.service.phone.status().enabled], [true, false]);
+  h.service.phone.set({enabled: true});
+  assert.equal(h.links.length, 1); assert.equal(h.links[0].options.url, 'wss://api.cle0726.cv/pinkie/v1/link/host'); assert.match(h.links[0].options.gatewayUrl, /^ws:\/\/127\.0\.0\.1:\d+$/);
+  h.make().phone.sync(); h.service.phone.sync();
+  assert.equal(h.links.length, 1);
+  assert.ok(!JSON.stringify(h.service.phone.status()).includes(LINK.slice(1)));
+  h.service.phone.set({enabled: false});
+  assert.equal(h.links[0].stopped, true); assert.equal(h.service.phone.status().state, 'stopped');
+});
+
+test('signing in again keeps the switch, signing out stops the link and unregisters', async () => {
+  const server = relay(withDevices()), h = harness(server);
+  await h.service.login({username: 'studio01', password: PASSWORD}); h.service.phone.set({enabled: true});
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  assert.deepEqual(h.links.map(l => l.stopped), [true, false]);
+  await h.service.logout();
+  assert.equal(h.links[1].stopped, true); assert.ok(server.calls.some(c => c.route === 'DELETE /pinkie/v1/self'));
+  assert.equal(h.service.phone.status().available, false);
 });

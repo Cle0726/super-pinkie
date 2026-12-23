@@ -55,8 +55,8 @@ async function rig(t, options = {}) {
     links.push(l); await until(() => states.includes('online'), 'computer online');
     return Object.assign(l, {states});
   };
-  const phone = (dev, hostId) => new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/pinkie/v1/link/to/${hostId}`, {headers: {'X-Pinkie-Link': dev.link_token, 'X-Real-IP': '203.0.113.9'}});
+  const phone = (dev, hostId, byHeader = false) => new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${byHeader ? '/' : `/pinkie/v1/link/to/${hostId}`}`, {headers: {'X-Pinkie-Link': dev.link_token, 'X-Real-IP': '203.0.113.9', ...(byHeader ? {'X-Pinkie-Host': hostId} : {})}});
     ws.inbox = []; ws.closed = new Promise(r => ws.on('close', (code, reason) => r({code, reason: String(reason)})));
     ws.on('message', (data, binary) => ws.inbox.push(binary ? data : String(data)));
     ws.on('unexpected-response', (_req, res) => { res.resume(); reject(Object.assign(new Error('refused'), {status: res.statusCode})); });
@@ -158,6 +158,24 @@ test('a silent dead line is noticed and reconnected', async t => {
   const l = startPhoneLink({url: `ws://127.0.0.1:${silent.address().port}`, linkToken: 'x', gatewayUrl: 'ws://127.0.0.1:9', minDelayMs: 5, maxDelayMs: 5, pingMs: 20});
   t.after(() => { l.stop(); for (const ws of silent.clients) ws.terminate(); silent.close(); });
   await until(() => connections >= 2, 'reconnect');
+});
+
+test('an app that only knows a host name picks the computer with a header', async t => {
+  const r = await rig(t), pc = await r.device('windows'), ph = await r.device('android'), evil = await r.device('android', 'bob');
+  await r.computer(pc);
+  const a = await r.phone(ph, pc.id, true); await until(() => a.inbox[0] === 'hello');
+  await assert.rejects(r.phone(evil, pc.id, true), e => e.status === 404);
+  await assert.rejects(r.phone(ph, '../../x', true), e => e.status === 404);
+});
+
+test('a device can sign itself out; its leftover key goes at the next sign-in', async t => {
+  const r = await rig(t), pc = await r.device('windows'), kept = await r.device('macos'), l = await r.computer(pc);
+  r.accounts.tokens.push({id: 900, userId: 1, name: '我自己建的'});
+  assert.equal((await r.api('DELETE', '/self', {link: pc.link_token})).status, 200);
+  await until(() => l.states.at(-1) === 'removed');
+  assert.equal((await r.api('GET', '/events', {link: pc.link_token})).status, 401);
+  const again = await r.device('windows');
+  assert.deepEqual(r.accounts.tokens.map(t => t.name), [`碧琪·${kept.id}`, '我自己建的', `碧琪·${again.id}`]);
 });
 
 test('events are ordered, limited to the kinds the phone knows and expire', async t => {
