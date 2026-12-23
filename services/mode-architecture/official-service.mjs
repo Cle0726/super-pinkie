@@ -13,6 +13,7 @@ import {OFFICIAL_ID} from './model-setup.mjs';
 import {createPhoneService} from './phone-service.mjs';
 import {registerLiveScreen} from './live-screen.mjs';
 import {interruptDesk} from './desk.mjs';
+import {interruptComputer} from './computer-tool.mjs';
 import {isInternalExecutionSession, resolveGatewayCliEntry} from './mode-constants.mjs';
 import {runtimeDist} from './session-titles.mjs';
 
@@ -200,7 +201,7 @@ export function registerOfficialService(api, setup, options = {}) {
   }
   api.on?.('gateway_start', () => { try { service.phone.sync(); } catch { api.logger?.warn?.('[phone] 手机连接没有启动'); } });
   api.on?.('gateway_stop', () => service.phone.stop());
-  registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, interrupt: interruptDesk, ...options.live});
+  registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, interrupt: () => { interruptDesk(); interruptComputer(); }, ...options.live});
   // 一两句话的闲聊不打扰，跑了一会儿的活才提醒。
   api.on?.('agent_end', (event, ctx) => {
     const session = String(ctx?.sessionKey || '');

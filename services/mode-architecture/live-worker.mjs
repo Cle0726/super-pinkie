@@ -22,11 +22,23 @@ async function sdkDriver(require) {
   try { sdk = await import(pathToFileURL(path.join(dir, JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).main)).href); }
   catch { throw failed('NO_DRIVER', '这台电脑缺少画面组件，请更新碧琪。'); }
   const driver = sdk.CuaDriver.create(undefined);
-  return async (tool, args) => {
+  const call = async (tool, args) => {
     const result = await driver.callTool(tool, JSON.stringify(args));
     if (result.isError) throw failed(result.errorCode || 'DRIVER', String(result.text || '').slice(0, 300) || `${tool} 没有成功`);
     return {data: JSON.parse(result.structuredJson || '{}'), image: result.images?.[0]?.dataBase64};
   };
+  // 给碧琪用的完整动作：失败也原样带回说明，让它知道下一步怎么改。
+  call.raw = async (tool, args) => {
+    if (tool === 'list_tools' || tool === 'describe_tool') {
+      const listed = JSON.parse(await driver.listToolsJson()), tools = listed.tools || listed;
+      if (tool === 'list_tools') return {text: tools.map(item => `${item.name}: ${String(item.description || '').replace(/\s+/g, ' ').slice(0, 160)}`).join('\n')};
+      const found = tools.find(item => item.name === args.name);
+      return found ? {text: JSON.stringify({name: found.name, description: found.description, inputSchema: found.inputSchema || found.input_schema})} : {text: `没有「${args.name}」这个动作，用 list_tools 看全部。`, isError: true};
+    }
+    const result = await driver.callTool(tool, JSON.stringify(args));
+    return {text: result.text || '', data: JSON.parse(result.structuredJson || 'null'), images: (result.images || []).map(image => ({mimeType: image.mimeType, data: image.dataBase64})), isError: Boolean(result.isError)};
+  };
+  return call;
 }
 
 function cliDriver({binaryPath, socketPath}) {
@@ -81,9 +93,20 @@ export function createWorker({call, photon}) {
     return {ok: true};
   }
 
+  // 截图限到长边 1366：看得清，又不会把对话撑满。坐标由 cua-driver 换算，缩小不影响点按。
+  async function tool({tool: name, args}) {
+    const sized = /^get_(?:desktop|window)_state$/.test(name) && args.max_image_dimension === undefined ? {max_image_dimension: 1366, ...args} : args;
+    const result = await call.raw(name, sized);
+    const images = (result.images || []).map(image => {
+      const picture = photon.PhotonImage.new_from_byteslice(Buffer.from(image.data, 'base64'));
+      try { return {mimeType: 'image/jpeg', data: Buffer.from(picture.get_bytes_jpeg(75)).toString('base64')}; } finally { picture.free(); }
+    });
+    return {...result, images};
+  }
+
   // 一次只做一件事：点按用的坐标必须和它前面那张截图对得上。
   let last = Promise.resolve();
-  return ({op, ...params}) => (last = last.catch(() => {}).then(() => (op === 'frame' ? frame(params) : input(params))));
+  return ({op, ...params}) => (last = last.catch(() => {}).then(() => ({frame, input, tool}[op])(params)));
 }
 
 if (process.send && process.env.PINKIE_LIVE_ROOT) {

@@ -42,6 +42,8 @@ import {sessionHintBlock, noteCompaction} from './session-hints.mjs';
 import {designDirectionBlock} from './design-directions.mjs';
 import {ensureManualLimits, repairStoredModelNames} from './config-floor.mjs';
 import {createDeskTool, deskHintBlock} from './desk.mjs';
+import {createCuaComputerTool} from './computer-tool.mjs';
+export {createCuaComputerTool};
 import {WORK_KINDS, WORK_ROLES, waitingSection, WORK_ROLE_LABELS, artifactPaths, classifyWorkKind, clipToolOutput, toolResultText, evidenceGaps, hasEvidenceBackedReview, independentViews, isViewRole, isWorkKind, kindLabel, kindPlanSection, kindRoles, legacyKinds, milestoneCheck, refineKinds, roleFromLabel, tierName, truncatedFinal, workRoleGate, workRoleTask, workStages} from './work-kinds.mjs';
 import {BackgroundJobs, rememberKinds, runningBackgroundJobs, softenWaitNudge} from './background-jobs.mjs';
 import {registerWorkGateway} from './work-status.mjs';
@@ -454,95 +456,6 @@ function createLongTermMemoryTool(memory, context = {}) {
         throw new Error('未知记忆操作');
       } catch (error) {
         return memoryToolResult({ok: false, error: error instanceof Error ? error.message : String(error)}, true);
-      }
-    },
-  };
-}
-
-function computerToolResult(value, isError = false) {
-  const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
-  return {
-    content: [{type: 'text', text}],
-    details: typeof value === 'string' ? {text: value} : value,
-    isError,
-  };
-}
-
-function cuaEndpoint(environment = process.env) {
-  const raw = String(environment.OPENCLAW_CUA_DRIVER_ENDPOINT || '').trim();
-  // Windows 版没有桌面执行器（Mac 用 App 自带的 CuaDriver）；别让碧琪以为稍后会连上而反复重试。
-  if (!raw && process.platform === 'win32') throw new Error('这台 Windows 电脑上没有 computer 桌面执行器，不要重试它。操控软件改用 computer_flow：按名字找窗口和控件、一次连做多步，不用现写脚本。');
-  if (!raw) throw new Error('C.le. 桌面执行器尚未连接，App 会自动重连；请稍后重试当前操作');
-  let endpoint;
-  try {
-    endpoint = JSON.parse(raw);
-  } catch {
-    throw new Error('C.le. 桌面执行器端点格式无效');
-  }
-  const binaryPath = String(endpoint?.binaryPath || '');
-  const socketPath = String(endpoint?.socketPath || '');
-  if (!path.isAbsolute(binaryPath) || !path.isAbsolute(socketPath)) {
-    throw new Error('C.le. 桌面执行器端点不完整');
-  }
-  return {binaryPath, socketPath};
-}
-
-// The pinned OpenClaw runtime can publish computer.act on a node, but its
-// generic nodes tool intentionally refuses to invoke that command and this
-// build has no dedicated cua-computer agent tool. Expose the App-owned private
-// driver endpoint as a normal tool so all five modes get the same capability.
-export function createCuaComputerTool(
-  _context = {},
-  runner = runProcess,
-  environment = process.env,
-) {
-  return {
-    name: 'computer',
-    label: '电脑操控',
-    description: '通过 C.le. App 自带的本机桌面执行器查看并操控电脑。没有模式级文件、应用或命令限制。action 直接填写 CuaDriver 动作名；不确定参数时先用 list_tools，查看单个动作结构时用 describe_tool，并把动作名放在 arguments.name。常用动作有 get_desktop_state、get_window_state、list_apps、list_windows、click、double_click、right_click、scroll、drag、type_text、press_key、hotkey、launch_app、kill_app、set_window_frame、browser_prepare、get_browser_state、browser_click、browser_type、browser_navigate。',
-    parameters: {
-      type: 'object', additionalProperties: false,
-      properties: {
-        action: {type: 'string', minLength: 1},
-        arguments: {type: 'object', additionalProperties: true},
-        timeout_ms: {type: 'integer', minimum: 1_000, maximum: 600_000},
-      },
-      required: ['action'],
-    },
-    async execute(_toolCallId, params = {}) {
-      try {
-        const action = String(params.action || '').trim();
-        if (!action) throw new Error('action 不能为空');
-        const {binaryPath, socketPath} = cuaEndpoint(environment);
-        let args;
-        if (action === 'list_tools') {
-          args = ['list-tools', '--socket', socketPath];
-        } else if (action === 'describe_tool') {
-          const name = String(params.arguments?.name || '').trim();
-          if (!name) throw new Error('describe_tool 需要 arguments.name');
-          args = ['describe', name, '--socket', socketPath];
-        } else {
-          args = ['call', action, JSON.stringify(params.arguments || {}), '--socket', socketPath, '--json'];
-        }
-        const {stdout, stderr} = await runner(binaryPath, args, {
-          timeout: Number(params.timeout_ms) || 300_000,
-          maxBuffer: 64 * 1024 * 1024,
-          env: environment,
-        });
-        const output = String(stdout || stderr || '').trim();
-        if (!output) return computerToolResult({ok: true, action});
-        try {
-          return computerToolResult(JSON.parse(output));
-        } catch {
-          return computerToolResult(output);
-        }
-      } catch (error) {
-        const message = [
-          error instanceof Error ? error.message : String(error),
-          error?.stdout,
-          error?.stderr,
-        ].filter(Boolean).map(String).join('\n').trim();
-        return computerToolResult({ok: false, error: message || '桌面执行器调用失败'}, true);
       }
     },
   };
