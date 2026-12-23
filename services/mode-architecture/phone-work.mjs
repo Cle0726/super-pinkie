@@ -4,12 +4,13 @@ import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import {createCards, createCardTool, CARD_TOOL} from './phone-cards.mjs';
 import {createWatches, createWatchTool, WATCH_TOOL} from './watch-changes.mjs';
+import {createRunLedger} from './run-ledger.mjs';
 import {writeJson} from './phone-store.mjs';
 import {startWorker} from './live-screen.mjs';
 import {isInternalExecutionSession} from './mode-constants.mjs';
 
 const SLOT = Symbol.for('pinkie.phoneWork');
-const AWAKE_EVERY_MS = 60_000, AWAKE_FOR_MS = 180_000;
+const RESUME_AFTER_MS = 20_000, AWAKE_EVERY_MS = 60_000, AWAKE_FOR_MS = 180_000;
 
 // 手机连接开着或正盯着东西时，电脑不自动睡眠；屏幕照常关。
 // Mac 用系统自带的 caffeinate；Windows 的请求要由 App 发，这里只留一个会过期的记号，网关没了就自动失效。
@@ -42,11 +43,15 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, driverRoot, 
     const cards = createCards({file: path.join(stateDir, 'pinkie-cards.json'), send, notify: event => phone.notify(event)});
     const watches = createWatches({file: path.join(stateDir, 'pinkie-watches.json'), send, isBusy,
       // 单独一个子进程：碧琪正在连做多步时，看一眼不能排队，更不能超时把它那串动作停掉。
-      probe: target => (eyes ||= worker || startWorker({root: driverRoot, idleMs: 120_000})).run({op: 'probe', ...target})});
+      probe: async target => {
+        if (!worker && !driverRoot) throw Object.assign(new Error('这台电脑缺少画面组件，盯不了窗口；可以盯系统通知。'), {plain: true});
+        return (eyes ||= worker || startWorker({root: driverRoot, idleMs: 120_000})).run({op: 'probe', ...target});
+      }});
     const awake = createStayAwake({file: path.join(sharedDir, 'stay-awake.json'), platform, wanted: () => phone.status().enabled || watches.active > 0});
-    return {cards, watches, awake, stop() { watches.stop(); awake.stop(); eyes?.stop(); eyes = null; }};
+    const ledger = createRunLedger({file: path.join(stateDir, 'pinkie-runs.json'), send, entry: key => access.entry(key), log: text => api.logger?.info?.(`[resume] ${text}`)});
+    return {cards, watches, awake, ledger, stop() { watches.stop(); awake.stop(); eyes?.stop(); eyes = null; }};
   })();
-  const {cards, watches, awake} = work;
+  const {cards, watches, awake, ledger} = work;
   for (const [name, scope, run] of [['list', 'operator.read', cards.list], ['decide', 'operator.write', cards.decide]]) {
     api.registerGatewayMethod(`pinkie.cards.${name}`, async ({params, respond}) => {
       try { respond(true, await run(params || {})); }
@@ -55,8 +60,14 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, driverRoot, 
   }
   const own = ctx => { const key = String(ctx?.sessionKey || ''); return key && !key.startsWith('agent:metre:') && !isInternalExecutionSession(key) ? key : ''; };
   api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createCardTool(cards, own(ctx)) : null), {name: CARD_TOOL});
-  api.registerTool?.(ctx => (own(ctx) && platform === 'win32' && driverRoot ? createWatchTool(watches, own(ctx)) : null), {name: WATCH_TOOL});
-  api.on?.('gateway_start', () => { watches.start(); awake.start(); });
+  api.registerTool?.(ctx => (own(ctx) && platform === 'win32' ? createWatchTool(watches, own(ctx)) : null), {name: WATCH_TOOL});
+  const mine = ctx => { const key = String(ctx?.sessionKey || ''); return key && !isInternalExecutionSession(key) && !/:(?:cron|heartbeat):/.test(key) ? key : ''; };
+  api.on?.('before_agent_run', (event, ctx) => { const key = mine(ctx); if (key) ledger.began(key, event?.prompt); }, {priority: -90000});
+  api.on?.('agent_end', (_event, ctx) => { const key = mine(ctx); if (key) ledger.ended(key); });
+  api.on?.('gateway_start', () => {
+    watches.start(); awake.start();
+    if (!work.booted) { work.booted = true; if (ledger.boot()) setTimeout(() => { ledger.resume().catch(() => {}); }, RESUME_AFTER_MS).unref?.(); }
+  });
   api.on?.('gateway_stop', () => work.stop());
   return work;
 }
