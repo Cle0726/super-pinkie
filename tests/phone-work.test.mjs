@@ -7,6 +7,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {createCards, createCardTool} from '../services/mode-architecture/phone-cards.mjs';
 import {compareWindow, createWatches, createWatchTool, readToasts, toastTexts, windowTexts} from '../services/mode-architecture/watch-changes.mjs';
 import {createStayAwake, isWatchRun, registerPhoneWork} from '../services/mode-architecture/phone-work.mjs';
+import {createRunLedger} from '../services/mode-architecture/run-ledger.mjs';
 import {createWorker} from '../services/mode-architecture/live-worker.mjs';
 
 const temp = t => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-work-')); t.after(() => fs.rmSync(dir, {recursive: true, force: true})); return dir; };
@@ -176,6 +177,19 @@ test('stay awake: a mark that lapses on Windows, caffeinate on Mac, nothing when
   on = false; mac.sync(); assert.equal(kills, 1);
 });
 
+test('interrupted work: resumed once the core gave up, never twice, never for finished or old work', async t => {
+  const file = path.join(temp(t), 'runs.json'), sent = [], states = {a: {status: 'failed', abortedLastRun: true}, b: {status: 'running'}, c: {status: 'done'}}; let clock = 1000;
+  const make = () => createRunLedger({file, now: () => clock, entry: async key => states[key], send: async item => { sent.push(item); }});
+  let ledger = make(); for (const key of ['a', 'b', 'c', 'd', 'e']) ledger.began(key, `做${key}`); ledger.ended('e');
+  ledger = make(); assert.equal(ledger.boot(), 4); await ledger.resume();
+  assert.deepEqual(sent.map(item => item.session), ['a', 'd'], '内核续上的和做完的不管；连对话都没存下来的也要续');
+  assert.match(sent[0].message, /先核对现场[\s\S]*原来的要求：\n做a/); assert.equal(new Set(sent.map(item => item.key)).size, 1, '编号只在同一个对话里比');
+  // 续的那一轮又被打断：最多再试一次。
+  ledger.began('a', '接着做'); ledger = make(); ledger.boot(); await ledger.resume(); assert.equal(sent.filter(item => item.session === 'a').length, 2);
+  ledger.began('a', '接着做'); ledger = make(); ledger.boot(); await ledger.resume(); assert.equal(sent.filter(item => item.session === 'a').length, 2);
+  ledger.began('z', 'x'); clock += 25 * 3600_000; ledger = make(); ledger.boot(); await ledger.resume(); assert.ok(!sent.some(item => item.session === 'z'));
+});
+
 test('wiring: scopes, one shared state, and tools only where they work', async t => {
   const dir = temp(t), methods = new Map(), tools = new Map(), slot = {}; let enabled = false; const sent = [];
   const api = {registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, ...opts}), registerTool: (factory, {name}) => tools.set(name, factory), on() {}};
@@ -190,6 +204,8 @@ test('wiring: scopes, one shared state, and tools only where they work', async t
   await call('pinkie.cards.decide', {id: card.id, decision: 'approve'});
   assert.equal(reply[0], true); assert.deepEqual([sent[0][0], sent[0][1].sessionKey, sent[0][1].idempotencyKey], ['chat.send', S, `pinkie-card:${card.id}`]);
   assert.equal(tools.get('watch_changes')({sessionKey: S}).name, 'watch_changes');
-  setup({driverRoot: ''}); assert.equal(tools.get('watch_changes')({sessionKey: S}), null);
-  work.stop();
+  setup({platform: 'darwin'}); assert.equal(tools.get('watch_changes')({sessionKey: S}), null);
+  // 没有画面组件也能盯通知，盯窗口时说清楚。
+  const bare = setup({slot: {}, driverRoot: '', worker: undefined}); await assert.rejects(bare.watches.add(ask, S), /画面组件/);
+  bare.stop(); work.stop();
 });
