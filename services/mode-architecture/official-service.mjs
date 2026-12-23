@@ -203,11 +203,11 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
   api.on?.('gateway_start', () => { try { service.phone.sync(); } catch { api.logger?.warn?.('[phone] 手机连接没有启动'); } });
   api.on?.('gateway_stop', () => service.phone.stop());
   registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, interrupt: () => { interruptDesk(); interruptComputer(); }, ...options.live});
-  if (work) registerPhoneWork(api, {phone: service.phone, stateDir, driverRoot: windowsDriver() ? path.join(dist, '..', 'package.json') : '', ...work});
+  const away = work && registerPhoneWork(api, {phone: service.phone, stateDir, driverRoot: windowsDriver() ? path.join(dist, '..', 'package.json') : '', ...work});
   // 一两句话的闲聊不打扰，跑了一会儿的活才提醒。
   api.on?.('agent_end', (event, ctx) => {
     const session = String(ctx?.sessionKey || '');
-    if (!session || isInternalExecutionSession(session) || !(event?.durationMs >= 20_000) || isWatchRun(event)) return;
+    if (!session || isInternalExecutionSession(session) || !(event?.durationMs >= 20_000) || isWatchRun(event) || away?.cards.asking(session)) return;
     service.phone.notify({kind: event.success ? 'done' : 'failed', title: event.success ? '任务做完了' : '任务没有做完', session}).catch(() => {});
   });
   return service;

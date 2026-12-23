@@ -23,6 +23,7 @@ function answer({said, called, messages}) {
   turns.push({said, called, text: JSON.stringify(messages)});
   if (called) return {text: '好，先到这里。'};
   if (said.includes('交作品')) return {tool: 'phone_card', args: {title: '把作品发给组委会', body: '您好，附件是作品。', editable: true, action: '发送'}};
+  if (said.includes('帮我选方向')) return {tool: 'ask_user', args: {question: '先做哪个？', options: [{label: '海报'}, {label: '视频'}]}};
   if (said.includes('盯一下通知')) return {tool: 'watch_changes', args: {action: 'start', source: 'notifications', app: 'QQ', then: '有比赛就告诉我', every_seconds: 10}};
   if (hang && said.includes('做一个很久的活')) return {hang: true};
   if (hang && said.includes('跑一个很久的命令')) return {tool: 'exec', args: {command: process.platform === 'win32' ? 'ping -n 90 127.0.0.1' : 'sleep 90', yieldMs: 80_000}};
@@ -77,6 +78,13 @@ try {
   const card = await until(async () => (await call('pinkie.cards.list')).cards[0], '确认卡');
   await until(() => notes.some(note => note.kind === 'approval'), '手机提醒');
   if (JSON.stringify(notes).includes('组委会')) throw new Error('提醒里带了内容'); step('确认卡发出，提醒不带内容');
+
+  const question = async state => (await call('pinkie.cards.list')).cards.find(item => item.kind === 'ask' && item.state === state);
+  await say('agent:main:ask', '帮我选方向');
+  await call('pinkie.cards.decide', {id: (await until(() => question('waiting'), '提问发到手机')).id, decision: 'answer', picks: ['视频']});
+  await until(() => heard('我的选择：视频'), '手机上选的送回对话'); await wait(1500);
+  await say('agent:main:ask', '再帮我选方向'); await until(() => question('waiting'), '第二次提问'); await wait(1500);
+  await say('agent:main:ask', '我在电脑上答过了'); await until(async () => !await question('waiting'), '电脑上答了以后手机那张收掉'); step('提问在手机上能选，电脑上答了就收掉');
 
   await say('agent:main:watch', '盯一下通知');
   await until(() => JSON.parse(fs.readFileSync(path.join(state, 'pinkie-watches.json'), 'utf8')).length, '开始盯着');

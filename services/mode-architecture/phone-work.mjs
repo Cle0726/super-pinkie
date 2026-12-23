@@ -2,6 +2,7 @@
 import path from 'node:path';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
+import {ASK_USER_TOOL, normalizeAskParams} from './ask.mjs';
 import {createCards, createCardTool, CARD_TOOL} from './phone-cards.mjs';
 import {createWatches, createWatchTool, WATCH_TOOL} from './watch-changes.mjs';
 import {createRunLedger} from './run-ledger.mjs';
@@ -64,6 +65,16 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, driverRoot, 
   const mine = ctx => { const key = String(ctx?.sessionKey || ''); return key && !isInternalExecutionSession(key) && !/:(?:cron|heartbeat):/.test(key) ? key : ''; };
   api.on?.('before_agent_run', (event, ctx) => { const key = mine(ctx); if (key) ledger.began(key, event?.prompt); }, {priority: -90000});
   api.on?.('agent_end', (_event, ctx) => { const key = mine(ctx); if (key) ledger.ended(key); });
+  api.on?.('after_tool_call', (event, ctx) => {
+    const key = String(ctx?.sessionKey || event?.sessionKey || '');
+    if (!key || (event?.toolName || event?.name) !== ASK_USER_TOOL || event.error || event.isError || event.result?.isError || isInternalExecutionSession(key) || !phone.status().enabled) return;
+    try { cards.ask(normalizeAskParams(event.params), key, String(event.toolCallId || ctx?.toolCallId || '')); } catch { /* 电脑上的提问卡照常在 */ }
+  });
+  // 盯变化、子任务汇报、定时任务叫醒的一轮不算用户回答。
+  api.on?.('before_agent_run', (event, ctx) => {
+    const key = mine(ctx);
+    if (key && !isWatchRun({runId: event?.runId || ctx?.runId}) && !/^pinkie-session-wake-/.test(String(event?.runId || ctx?.runId || '')) && !['memory', 'heartbeat', 'cron'].includes(ctx?.trigger)) cards.settle(key);
+  });
   api.on?.('gateway_start', () => {
     watches.start(); awake.start();
     if (!work.booted) { work.booted = true; if (ledger.boot()) setTimeout(() => { ledger.resume().catch(() => {}); }, RESUME_AFTER_MS).unref?.(); }

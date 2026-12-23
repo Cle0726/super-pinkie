@@ -67,6 +67,21 @@ test('card tool tells the model to stop and wait', async t => {
   assert.equal((await tool.execute('1', {title: ''})).isError, true);
 });
 
+const question = {header: '方案', question: '先做哪个？', options: [{label: '海报（推荐）', description: '快'}, {label: '视频', description: '慢'}], multiSelect: false};
+test('question: picked on the phone it reads the same as on the computer; one per chat; answering elsewhere clears it', async t => {
+  const r = cardRig(t), cards = r.make(), card = cards.ask(question, S, 'call-1');
+  assert.equal(cards.ask(question, S, 'call-1'), null, '同一次提问只发一张'); assert.equal(r.notes.length, 1); assert.ok(!JSON.stringify(r.notes).includes('先做哪个'));
+  await assert.rejects(cards.decide({id: card.id, decision: 'approve'}), /不对/); await assert.rejects(cards.decide({id: card.id, decision: 'answer', picks: ['没有这项']}), /选一个/);
+  await assert.rejects(cards.decide({id: card.id, decision: 'answer', picks: ['视频', '海报（推荐）']}), /只能选一个/);
+  await cards.decide({id: card.id, decision: 'answer', picks: ['视频'], note: '一分钟以内'});
+  assert.equal(r.sent[0].message, '【回答碧琪的提问】先做哪个？\n我的选择：视频\n补充：一分钟以内'); assert.equal(cards.asking(S), false);
+  cards.ask(question, S, 'call-2'); cards.ask({...question, question: '再问一个？'}, S, 'call-3');
+  assert.deepEqual(cards.list().cards.filter(item => item.state === 'waiting').map(item => item.body), ['再问一个？']);
+  cards.settle('agent:main:other'); assert.equal(cards.asking(S), true); cards.settle(S); assert.equal(cards.asking(S), false);
+  const metre = cards.ask({...question, multiSelect: true}, 'agent:metre:main', 'call-4'); await cards.decide({id: metre.id, decision: 'answer', picks: ['视频', '海报（推荐）']});
+  assert.equal(r.sent[1].message, '【回答提问】先做哪个？\n我的选择：海报（推荐）、视频');
+});
+
 const tree = (...names) => names.map((name, i) => `- [${i}] Text "${name}"`).join('\n');
 const chat = ['工作群', '张三：在吗', '李四：在', '发送', '表情', '文件'];
 
@@ -191,8 +206,9 @@ test('interrupted work: resumed once the core gave up, never twice, never for fi
 });
 
 test('wiring: scopes, one shared state, and tools only where they work', async t => {
-  const dir = temp(t), methods = new Map(), tools = new Map(), slot = {}; let enabled = false; const sent = [];
-  const api = {registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, ...opts}), registerTool: (factory, {name}) => tools.set(name, factory), on() {}};
+  const dir = temp(t), methods = new Map(), tools = new Map(), slot = {}, hooks = []; let enabled = false; const sent = [];
+  const api = {registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, ...opts}), registerTool: (factory, {name}) => tools.set(name, factory), on: (name, fn) => hooks.push([name, fn])};
+  const fire = (name, ...args) => hooks.filter(([on]) => on === name).forEach(([, fn]) => fn(...args));
   const setup = extra => registerPhoneWork(api, {phone: {status: () => ({enabled}), notify: async () => true}, stateDir: dir, sharedDir: dir, driverRoot: 'x', access: {rpc: async (...args) => { sent.push(args); }}, platform: 'win32', slot, worker: {run: async () => ({}), stop() {}}, ...extra});
   const work = setup(); assert.equal(setup(), work);
   assert.deepEqual([...methods].map(([name, item]) => [name, item.scope]), [['pinkie.cards.list', 'operator.read'], ['pinkie.cards.decide', 'operator.write']]);
@@ -203,6 +219,11 @@ test('wiring: scopes, one shared state, and tools only where they work', async t
   await call('pinkie.cards.list'); const [card] = reply[1].cards;
   await call('pinkie.cards.decide', {id: card.id, decision: 'approve'});
   assert.equal(reply[0], true); assert.deepEqual([sent[0][0], sent[0][1].sessionKey, sent[0][1].idempotencyKey], ['chat.send', S, `pinkie-card:${card.id}`]);
+  const asked = {toolName: 'ask_user', toolCallId: 'c1', params: {question: '先做哪个？', options: ['海报', '视频']}};
+  fire('after_tool_call', {...asked, isError: true}, {sessionKey: S}); assert.equal(work.cards.asking(S), false);
+  fire('after_tool_call', asked, {sessionKey: S}); assert.equal(work.cards.asking(S), true);
+  fire('before_agent_run', {prompt: 'x'}, {sessionKey: S, runId: 'pinkie-watch:1'}); fire('before_agent_run', {prompt: 'x'}, {sessionKey: S, trigger: 'heartbeat'}); assert.equal(work.cards.asking(S), true);
+  fire('before_agent_run', {prompt: '做视频'}, {sessionKey: S, runId: 'r'}); assert.equal(work.cards.asking(S), false);
   assert.equal(tools.get('watch_changes')({sessionKey: S}).name, 'watch_changes');
   setup({platform: 'darwin'}); assert.equal(tools.get('watch_changes')({sessionKey: S}), null);
   // 没有画面组件也能盯通知，盯窗口时说清楚。
