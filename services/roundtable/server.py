@@ -28,6 +28,7 @@ import threading
 import time
 from urllib.parse import parse_qs, urlparse
 import uuid
+from zipfile import BadZipFile, ZipFile
 
 # See services/context/setup.py: cp1252 stdout on a non-UTF-8 Windows locale
 # would break the Chinese "started" print below.
@@ -1174,12 +1175,12 @@ class Handler(BaseHTTPRequestHandler):
                 '/bg-morning.png': ROOT/'ui/assets/laolao-roundtable-wallpaper-morning-v2.png',
                 '/bg-sunset.png': ROOT/'ui/assets/laolao-roundtable-wallpaper-sunset-v2.png',
                 '/bg-night.png': ROOT/'ui/assets/laolao-roundtable-wallpaper-night-v2.png',
-                # 白板和想法模式共用一份页面脚本（data-host="roundtable"），两个平台的包里 ui/ 都在 services/ 旁边。
-                '/dom-watch.js': ROOT/'ui/injections/laolao-dom-watch.js',
-                '/whiteboard.js': ROOT/'ui/injections/laolao-whiteboard.js',
-                '/whiteboard.css': ROOT/'ui/injections/laolao-whiteboard.css',
+                # 圆桌自有白板资源（data-host="roundtable"），不依赖 Control-UI 注入目录。
+                '/dom-watch.js': ROOT/'ui/roundtable/assets/dom-watch.js',
+                '/whiteboard.js': ROOT/'ui/roundtable/assets/whiteboard.js',
+                '/whiteboard.css': ROOT/'ui/roundtable/assets/whiteboard.css',
                 # 白板导出 PNG 借图表的 pngOf（WebKit toBlob 回空时的退路），按页面相对路径 import。
-                '/laolao-rich-chart.js': ROOT/'ui/injections/laolao-rich-chart.js',
+                '/laolao-rich-chart.js': ROOT/'ui/roundtable/assets/laolao-rich-chart.js',
             }
             party_portraits = {
                 'pinkie': 'laolao-party-avatar-v1.png',
@@ -1193,8 +1194,23 @@ class Handler(BaseHTTPRequestHandler):
             for key, filename in party_portraits.items():
                 static['/member-' + key + '-clean.png'] = ROOT/'ui/assets'/filename
             target = static.get(parsed.path)
-            if target and target.is_file():
-                return self.reply(200, target.read_bytes(), mimetypes.guess_type(str(target))[0] or 'application/octet-stream')
+            if target:
+                # The Mac hotfix copier copies only flat regular files from
+                # the page directory. A fresh build also carries assets/.
+                # Prefer the matching flat pack so old nested files cannot
+                # shadow a newer hotfix. Only explicit static routes can
+                # select a member; there is no public archive/directory route.
+                asset_root = ROOT / 'ui/roundtable/assets'
+                pack = asset_root.parent / 'assets.zip'
+                if target.parent == asset_root and pack.is_file():
+                    try:
+                        with ZipFile(pack) as archive:
+                            content = archive.read(target.name)
+                    except (BadZipFile, KeyError):
+                        return self.reply(404, {'error': '静态资源不存在'})
+                    return self.reply(200, content, mimetypes.guess_type(str(target))[0] or 'application/octet-stream')
+                if target.is_file():
+                    return self.reply(200, target.read_bytes(), mimetypes.guess_type(str(target))[0] or 'application/octet-stream')
             return self.reply(404, {'error': '页面不存在'})
         except (ValueError, TypeError, OSError) as error:
             return self.reply(400, {'error': str(error)})

@@ -112,7 +112,9 @@ test('白板 exportPng 走 pngOf；圆桌页能取到 /laolao-rich-chart.js', ()
   const wb = read('ui/injections/laolao-whiteboard.js');
   assert.ok(guarded(wb));
   const server = read('services/roundtable/server.py');
-  assert.match(server, /'\/laolao-rich-chart\.js': ROOT\/'ui\/injections\/laolao-rich-chart\.js'/);
+  assert.match(server, /'\/laolao-rich-chart\.js': ROOT\/'ui\/roundtable\/assets\/laolao-rich-chart\.js'/);
+  assert.ok(guarded(read('ui/roundtable/assets/whiteboard.js')));
+  assert.equal(read('ui/roundtable/assets/laolao-rich-chart.js'), read('ui/injections/laolao-rich-chart.js'));
   assert.match(server, /img-src 'self' data:; style-src 'self'; script-src 'self'/, "CSP script-src 'self' 允许同源模块");
 });
 
