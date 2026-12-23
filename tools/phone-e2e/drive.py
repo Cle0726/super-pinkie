@@ -1,4 +1,4 @@
-"""在安卓模拟器里操作「碧琪连接测试」页：登录 → 配对 → 看画面 → 接管 → 点按 → 打字 → 交还。
+"""在安卓模拟器里操作碧琪 App：登录 → 配对 → 派活 → 确认卡 → 小窗口 → 大画面接管 → 点按 → 打字 → 交还。
 
   python3 tools/phone-e2e/drive.py <work> <apk>        电脑侧由 stack.mjs 起，屏幕是 $DISPLAY 上的虚拟桌面
 """
@@ -6,7 +6,8 @@ import json, os, re, subprocess, sys, time, xml.etree.ElementTree as ET
 from pathlib import Path
 
 work, apk = Path(sys.argv[1]), sys.argv[2]
-APP = 'ai.openclaw.app'
+APP = 'cv.cle0726.pinkie'
+HOME = f'{APP}/ai.openclaw.app.MainActivity'
 shots = work / 'shots'; shots.mkdir(exist_ok=True)
 
 
@@ -108,36 +109,62 @@ def until(check, what, seconds=30):
     raise SystemExit(f'没等到：{what}；电脑那边现在是 {pc_state()}')
 
 
+def launch():
+    adb('shell', 'am', 'force-stop', APP)
+    adb('shell', 'am', 'start', '-W', '-n', HOME)
+
+
+def say(words):
+    fill('让碧琪做点什么', words)
+    press('发送')
+
+
 code = json.loads((work / 'ready.json').read_text())['code']
 adb('install', '-r', '-g', apk)
 adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0', check=False)
 adb('logcat', '-c', check=False)
-adb('shell', 'am', 'start', '-W', '-n', f'{APP}/.pinkie.PinkieTestActivity')
 
+launch()
 fill('账号', 'studio'); fill('密码', 'wrong-password'); press('登录')
-wait('账号或密码不对', '密码错误的提示'); print('✓ 密码错误有提示')
-adb('shell', 'am', 'force-stop', APP); adb('shell', 'am', 'start', '-W', '-n', f'{APP}/.pinkie.PinkieTestActivity')
+wait('账号或密码不对', '密码错误的提示'); shot('0-signin'); print('✓ 密码错误有提示')
+launch()
 fill('账号', 'studio'); fill('密码', 'e2e-password'); press('登录')
-wait('已登录 studio', '登录成功'); print('✓ 登录')
-press('刷新电脑'); wait('在线$', '电脑在线'); print('✓ 看到电脑在线')
-press('连接'); wait('请先扫', '没配对不能连'); print('✓ 没配对连不上')
-fill('配对码', code); press('配对', scroll=True)
-wait('电脑画面', '电脑画面', 90, scroll=True); shot('1-live'); print('✓ 配对成功，看到画面')
-press('大画面', scroll=True); time.sleep(4)
+wait('^我的电脑$', '登录成功'); print('✓ 登录')
+wait('^在线$', '电脑在线'); shot('1-computers'); print('✓ 看到电脑在线')
+press('输入配对码'); fill('配对码', code); press('配对', scroll=True)
+wait('^电脑在线$', '进到对话', 90); time.sleep(2); shot('2-home'); print('✓ 配对成功，进到对话')
 
+say('submit my work')
+wait('^等你确认$', '确认卡', 60); shot('3-card-strip'); press('查看')
+wait('contest@example.com', '卡片内容'); shot('4-card'); press('发送')
+wait('作品已经发出去了', '点头以后碧琪接着做', 60); shot('5-approved'); print('✓ 确认卡：看到内容，点头，接着做完')
+
+say('use the computer')
+small = wait('^电脑小窗口$', '小窗口自己出来', 60); time.sleep(1.5); shot('6-mini'); print('✓ 碧琪一动电脑，小窗口就出来')
+tap(small); wait('^接管$', '大画面'); time.sleep(4)
 state = pc_state()
 print('电脑屏幕：', state)
-press('接管', scroll=True); wait('^交还$', '接管成功'); print('✓ 接管')
-picture = wait('电脑画面', '画面')
-tap(picture, state['button'][0] / state['w'], state['button'][1] / state['h'])
-until(lambda: pc_state().get('clicks', 0) >= 1, '手机上点一下，电脑上的按钮被按到'); print('✓ 手机点按到了电脑')
-tap(wait('电脑画面', '画面'), state['box'][0] / state['w'], state['box'][1] / state['h'])
-fill('打字', 'hello-from-phone'); press('发送', scroll=True)
-until(lambda: pc_state().get('text') == 'hello-from-phone', '手机打的字出现在电脑上'); print('✓ 手机打字到了电脑')
-time.sleep(3); shot('2-control')
-press('交还', scroll=True); wait('^接管$', '交还成功'); print('✓ 交还')
+press('接管'); wait('^交还$', '接管成功'); print('✓ 接管')
 
-adb('shell', 'am', 'force-stop', APP); adb('shell', 'am', 'start', '-W', '-n', f'{APP}/.pinkie.PinkieTestActivity')
-wait('电脑画面', '重开 App 自动连回', 90, scroll=True); shot('3-reopened'); print('✓ 重开 App 不用再登录和配对')
-press('退出登录', scroll=True); wait('^账号$', '退出后回到登录'); print('✓ 退出登录')
+
+def on_screen(point):
+    # 画面在框里等比居中，两边或上下会留黑。
+    x0, y0, x1, y1 = box(wait('^电脑画面$', '画面'))
+    scale = min((x1 - x0) / state['w'], (y1 - y0) / state['h'])
+    x, y = (x0 + x1) / 2 + (point[0] - state['w'] / 2) * scale, (y0 + y1) / 2 + (point[1] - state['h'] / 2) * scale
+    adb('shell', 'input', 'tap', str(int(x)), str(int(y)))
+    time.sleep(.8)
+
+
+on_screen(state['button'])
+until(lambda: pc_state().get('clicks', 0) >= 1, '手机上点一下，电脑上的按钮被按到'); print('✓ 手机点按到了电脑')
+on_screen(state['box'])
+fill('在电脑上打字', 'hello-from-phone'); press('打到电脑上')
+until(lambda: pc_state().get('text') == 'hello-from-phone', '手机打的字出现在电脑上'); print('✓ 手机打字到了电脑')
+time.sleep(3); shot('7-control')
+press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ 交还')
+
+launch()
+wait('^电脑在线$', '重开 App 自动连回', 90); shot('8-reopened'); print('✓ 重开 App 不用再登录和配对')
+press('菜单'); wait('积分$', '积分'); shot('9-menu'); press('退出登录'); wait('^账号$', '退出后回到登录'); print('✓ 退出登录')
 print('全部通过')
