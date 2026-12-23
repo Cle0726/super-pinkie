@@ -81,7 +81,7 @@ const SCENES = [
   {
     // 解锁框是从别的模式切进 Metre 时弹的，所以页面在「对话」模式
     name: 'L62-lock-dialog', mode: 'chat', failing: 'pinkie.guard.metreUnlock', raw: 'gateway timeout',
-    css: ['laolao-metre-lock.css'], js: ['laolao-metre-lock.js'], body: '',
+    css: [], js: [], nativeLock: true, body: '',
     async act(p) {
       await p.evaluate(() => { void window.__pinkieMetreLock.ensureUnlocked(); });
       await p.waitForSelector('.laolao-metre-lock-dialog__input', {timeout: 5000});
@@ -104,14 +104,22 @@ try {
     const width = 640, height = 420, name = `${scene.name}-${night ? 'night' : 'day'}`;
     const p = await browser.newPage({viewport: {width, height}, colorScheme: night ? 'dark' : 'light', locale: 'zh-CN'});
     try {
-      if (scene.nativeAllow) {
-        await p.route('http://allow.test/**', route => route.fulfill({contentType: 'text/html', body: '<!doctype html>'}));
+      if (scene.nativeAllow || scene.nativeLock) {
+        await p.route('**/*', route => route.request().isNavigationRequest() && route.request().url() === 'http://allow.test/'
+          ? route.fulfill({contentType: 'text/html', body: '<!doctype html>'})
+          : route.abort());
+        for (const name of ['codicon.css', 'codicon.ttf']) {
+          await p.route('http://allow.test/laolao-vendor-codicons/' + name + '*', route => route.fulfill({
+            path: fileURLToPath(new URL('../../ui/injections/laolao-vendor-codicons/' + name, import.meta.url)),
+          }));
+        }
         await p.goto('http://allow.test/');
-        await p.evaluate(() => localStorage.setItem('laolao:active-mode', 'metre'));
+        await p.evaluate(mode => localStorage.setItem('laolao:active-mode', mode), scene.mode);
       }
       await p.setContent(shell(scene.mode, night, scene.body));
       await p.addScriptTag({content: stubs(scene.failing, scene.raw)});
-      if (scene.nativeAllow) await bootControlUi(p, () => !!window.Pinkie?.metreAllow);
+      if (scene.nativeLock) await bootControlUi(p, () => !!window.__pinkieMetreLock?.ensureUnlocked);
+      else if (scene.nativeAllow) await bootControlUi(p, () => !!window.Pinkie?.metreAllow);
       else await p.addStyleTag({content: await controlStyles('.pk-metre-allow__item')});
       for (const c of scene.css) await p.addStyleTag({content: read(c)});
       for (const j of scene.js) await p.addScriptTag({content: read(j)});

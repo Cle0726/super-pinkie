@@ -6,11 +6,11 @@
     "mutationObservers": 21,
     "observeUnclear": 3,
     "setIntervalRefs": 6,
-    "setIntervals": 24,
+    "setIntervals": 23,
     "subtreeObserverCalls": 0,
-    "windowGlobals": 74,
+    "windowGlobals": 73,
     "windowGlobalsIndirect": 1,
-    "windowGlobalsPerFileSum": 77
+    "windowGlobalsPerFileSum": 76
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -445,7 +445,7 @@
     "ui/injections/laolao-head.fragment.html": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 146,
+      "lines": 144,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -871,32 +871,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-metre-lock.css": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 167,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-metre-lock.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 381,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 1,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-metre-perm.css": {
       "important": 0,
       "importantIndirect": 0,
@@ -1161,32 +1135,6 @@
       "important": 0,
       "importantIndirect": 0,
       "lines": 194,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-output-preview.css": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 248,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-output-preview.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 789,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -2239,7 +2187,7 @@
     "ui/injections/regions.json": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 318,
+      "lines": 316,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,

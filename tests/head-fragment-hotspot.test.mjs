@@ -59,6 +59,13 @@ test('b8d1a9e9：C.le. 原生签名先于保留的状态行脚本，旧几何脚
   const url = 'http://signature-head-fixture.invalid/';
   await page.route('**/*', route => route.request().url() === url && route.request().isNavigationRequest()
     ? route.fulfill({contentType: 'text/html', body: '<!doctype html><html><body></body></html>'}) : route.abort());
+  // The native skin bundle imports the shipped local codicon stylesheet/font.
+  // Serve those exact assets in the otherwise offline fixture.
+  for (const name of ['codicon.css', 'codicon.ttf']) {
+    await page.route(url + 'laolao-vendor-codicons/' + name + '*', route => route.fulfill({
+      path: inj('laolao-vendor-codicons/' + name),
+    }));
+  }
   await page.goto(url);
   await bootControlUi(page, () => window.Pinkie?.cleSignature === window.CleSignature && typeof window.CleSignature?.outline === 'function');
   assert.deepEqual(await page.evaluate(() => {
