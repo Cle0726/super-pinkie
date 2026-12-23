@@ -9,7 +9,7 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 
 const DESKTOP = {target: {kind: 'desktop', display_id: 'primary'}, delivery_mode: 'foreground'};
-const SESSION = 'pinkie-live';
+const SESSION = 'pinkie-live', ME = '碧琪', SESSIONLESS = new Set(['list_tools', 'describe_tool', 'list_sessions']);
 const NAMED = {enter: 'return', esc: 'escape', del: 'delete', win: 'cmd', mod: 'cmd'};
 
 const failed = (code, message) => Object.assign(new Error(message), {code});
@@ -94,7 +94,16 @@ export function createWorker({call, photon}) {
   }
 
   // 截图限到长边 1366：看得清，又不会把对话撑满。坐标由 cua-driver 换算，缩小不影响点按。
-  async function tool({tool: name, args}) {
+  // 碧琪自己的鼠标：屏幕上另画一个带名牌的指针，用户的鼠标照常归用户用。画不出来不影响干活。
+  let pointer;
+  const showPointer = () => (pointer ||= (async () => {
+    await call.raw('set_agent_cursor_enabled', {session: ME, enabled: true});
+    await call.raw('set_agent_cursor_motion', {session: ME, glide_duration_ms: 220, idle_hide_ms: 6000, effects: {ripple: 'on', glow: 'on'}});
+  })().catch(() => {}));
+
+  async function tool({tool: name, args: given}) {
+    const args = SESSIONLESS.has(name) || given.session !== undefined ? given : {session: ME, ...given};
+    if (args.session === ME) await showPointer();
     const sized = /^get_(?:desktop|window)_state$/.test(name) && args.max_image_dimension === undefined ? {max_image_dimension: 1366, ...args} : args;
     const result = await call.raw(name, sized);
     const images = (result.images || []).map(image => {

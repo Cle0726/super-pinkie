@@ -22,7 +22,7 @@ const SCENES = {
   account: {status: {loggedIn: false}, login: account, act: 'login'},
   empty: {status: {...account, points: 0}},
   phoneOff: {status: account, phone: {available: true, enabled: false, screen: true, state: 'stopped', phones: 0}},
-  phoneOn: {status: account, phone: {available: true, enabled: true, screen: true, state: 'online', phones: 1}},
+  phoneOn: {status: account, phone: {available: true, enabled: true, screen: true, state: 'online', phones: 1}, full: true},
   expired: {status: {...account, expired: true, points: null, message: '登录已失效，请重新登录。'}},
 };
 const stub = scene => `window.__laolaoSidebar = {gwRequest: async (method) => {
@@ -30,6 +30,7 @@ const stub = scene => `window.__laolaoSidebar = {gwRequest: async (method) => {
   if (method === 'pinkie.official.status') return scene.status;
   if (method === 'pinkie.official.login') { if (scene.loginError) throw new Error(scene.loginError); return scene.login; }
   if (method === 'pinkie.phone.status' || method === 'pinkie.phone.set') return scene.phone || {available: false};
+  if (method === 'pinkie.trust.status') return {full: Boolean(scene.full)};
   if (method === 'pinkie.modelSetup.presets') return {presets: []};
   if (method === 'pinkie.modelSetup.list') return {needsSetup: false, defaultModel: '', providers: [{id: 'deepseek', label: 'DeepSeek 深度求索', enabled: true, managed: true, modelCount: 2, hasKey: true, keyTail: '••••1234', models: []}]};
   return {};

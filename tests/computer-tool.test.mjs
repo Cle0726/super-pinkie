@@ -52,5 +52,8 @@ test('worker: captures are capped for the conversation unless the model asks for
   assert.deepEqual(result.images, [{mimeType: 'image/jpeg', data: 'AQID'}]);
   await run({op: 'tool', tool: 'get_window_state', args: {max_image_dimension: 0}});
   await run({op: 'tool', tool: 'click', args: {x: 1}});
-  assert.deepEqual(seen.map(([, args]) => args), [{max_image_dimension: 1366}, {max_image_dimension: 0}, {x: 1}]);
+  const own = {session: '碧琪'}, pointer = seen.splice(0, 2);
+  assert.deepEqual(pointer.map(([name, args]) => [name, args.session, args.enabled]), [['set_agent_cursor_enabled', '碧琪', true], ['set_agent_cursor_motion', '碧琪', undefined]], '先画出碧琪自己的鼠标，只画一次');
+  assert.deepEqual(seen.map(([, args]) => args), [{max_image_dimension: 1366, ...own}, {max_image_dimension: 0, ...own}, {x: 1, ...own}]);
+  await run({op: 'tool', tool: 'click', args: {x: 1, session: 'mine'}}); assert.deepEqual(seen.at(-1)[1], {x: 1, session: 'mine'});
 });

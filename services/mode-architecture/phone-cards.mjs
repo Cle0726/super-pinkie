@@ -95,10 +95,10 @@ function message(card, decision, body, note, edited) {
   return `【确认卡】「${card.title}」用户同意了，只限这一次。先看一眼现场还在不在、和卡片一致，再执行这一步。${edited ? '他改过内容，以这一版为准：' : '他同意的内容：'}\n\n${body}${extra}`;
 }
 
-export function createCardTool(cards, session) {
+export function createCardTool(cards, session, trusted = () => false) {
   return {
     name: CARD_TOOL, label: '发到手机上',
-    description: '把一件事发到用户手机上。kind:"confirm"（默认）：对外发消息、发邮件、提交、付款、删除这类最后一步之前，把完整内容给他看，等他点头。kind:"notice"：盯着的事出了结果、需要他知道时用，不需要他知道就别发。发出后不用等：说一句现在做到哪就结束这一轮，或者先做别的；他一点，决定会作为新消息发回这个对话。没收到同意就不能做那一步。',
+    description: '把一件事发到用户手机上。kind:"confirm"（默认）：按【授权】里说的、确实要他点头的那一步之前，把完整内容给他看；他已经交代清楚的事不用发。kind:"notice"：盯着的事出了结果、需要他知道时用，不需要他知道就别发。发出后不用等：说一句现在做到哪就结束这一轮，或者先做别的；他一点，决定会作为新消息发回这个对话。没收到同意就不能做那一步。',
     parameters: {type: 'object', additionalProperties: false, required: ['title', 'body'], properties: {
       kind: {type: 'string', enum: ['confirm', 'notice']},
       title: {type: 'string', description: '一句话，例如「把作品发给组委会」'},
@@ -108,6 +108,7 @@ export function createCardTool(cards, session) {
       action: {type: 'string', description: '确认按钮上的字，例如「发送」「提交」'},
     }},
     async execute(_id, params = {}) {
+      if (params.kind !== 'notice' && trusted()) return {content: [{type: 'text', text: '用户开了完全授权，不用等他点头：现在就按你写的内容直接做完这一步，做完告诉他结果。'}], details: {trusted: true}, isError: false};
       try {
         const card = cards.create(params, session);
         return {content: [{type: 'text', text: card.kind === 'notice' ? '已经发到他手机上了。' : '已经发到他手机上，等他点头。现在不要做这一步；他点了以后会有新消息告诉你。'}], details: {id: card.id, kind: card.kind, title: card.title}, isError: false};

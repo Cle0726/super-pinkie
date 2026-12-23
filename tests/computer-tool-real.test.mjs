@@ -58,6 +58,11 @@ test('real Windows app: find, read, act in the background, batch, verify', {skip
   ]});
   await until(() => work().clicks === 1 && work().text === '你好 pinkie', `没有生效：${JSON.stringify(work())}`);
   assert.equal(user().active, true, '后台操作不能抢走用户的窗口');
+  // 屏幕上是碧琪自己的指针，用户的鼠标没有动。
+  const pointer = (await driver.run({op: 'tool', tool: 'get_agent_cursor_state', args: {}})).data;
+  t.diagnostic(`碧琪的指针 ${JSON.stringify({session: pointer.session, enabled: pointer.enabled, position: pointer.position})}`);
+  assert.equal(pointer.session, '碧琪'); assert.equal(pointer.enabled, true);
+  if (process.env.PINKIE_POINTER_SHOT) fs.writeFileSync(process.env.PINKIE_POINTER_SHOT, Buffer.from((await driver.run({op: 'tool', tool: 'get_desktop_state', args: {}})).images[0].data, 'base64'));
 
   const refused = await computer.execute('1', {action: 'click', arguments: {...at, element_token: 's00000000:1'}});
   assert.equal(refused.isError, true);

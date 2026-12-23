@@ -364,6 +364,7 @@ final class BrowserControlController {
     }
 
     func didFinish(_ navigation: WKNavigation?, error: Error? = nil) {
+        if error == nil { BrowserLogins.keepSoon() }
         if let navigation, currentNavigation == ObjectIdentifier(navigation) { currentNavigation = nil }
         guard let navigation, let (request, done) = navigations.removeValue(forKey: ObjectIdentifier(navigation)), live(request) else { return }
         if let error { finish(request, reason: "页面没有加载成功：" + error.localizedDescription) }
@@ -1300,4 +1301,31 @@ final class BrowserControlEndpoint {
     }
 
     deinit { stop() }
+}
+
+/// Many sites sign people in with a cookie that dies with the app. The person signed in once and
+/// expects to stay signed in, so those cookies get a real expiry in the same store.
+enum BrowserLogins {
+    private static var waiting = false
+    private static let keepFor: TimeInterval = 180 * 24 * 3600
+
+    static func lasting(_ cookie: HTTPCookie, now: Date = Date()) -> HTTPCookie? {
+        guard cookie.isSessionOnly, var fields = cookie.properties else { return nil }
+        fields.removeValue(forKey: .discard)
+        fields.removeValue(forKey: .maximumAge)
+        fields[.expires] = now.addingTimeInterval(keepFor)
+        return HTTPCookie(properties: fields)
+    }
+
+    static func keepSoon() {
+        guard !waiting else { return }
+        waiting = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+            waiting = false
+            let store = WKWebsiteDataStore.default().httpCookieStore
+            store.getAllCookies { cookies in
+                for cookie in cookies.compactMap({ lasting($0) }) { store.setCookie(cookie) }
+            }
+        }
+    }
 }
