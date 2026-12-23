@@ -1,0 +1,109 @@
+// 手机全链路测试的电脑侧：假账号服务 + 真连接服务 + 真内核 + 碧琪插件 + 真屏幕。
+//
+//   node tools/phone-e2e/stack.mjs --core <内核目录> --work <临时目录> --cert <pem> --key <pem> [--port 8443]
+//
+// 就绪后往 <work>/ready.json 写 {code}（配对码）。之后每行标准输入是一条命令，结果写到 <work>/reply.json：
+//   status        pinkie.live.status
+import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
+import path from 'node:path';
+import readline from 'node:readline';
+import {createRequire} from 'node:module';
+import {execFile, spawn, spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {createLinkServer, createRelay, openStore} from '../../services/cloud-link/server.mjs';
+
+const args = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean).map(part => part.trim().split(' ')));
+const {WebSocketServer, WebSocket} = createRequire(import.meta.url)('ws');
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const work = path.resolve(args.work), core = path.resolve(args.core), entry = path.join(core, 'openclaw.mjs');
+const listen = (server, port = 0, host = '127.0.0.1') => new Promise(resolve => server.listen(port, host, () => resolve(server.address().port)));
+const freePort = async () => { const probe = net.createServer(), port = await listen(probe); await new Promise(resolve => probe.close(resolve)); return port; };
+const PASSWORD = 'e2e-password';
+
+// 账号服务：只实现登录要用到的几个接口。
+const accounts = {tokens: [], next: 1};
+const relayServer = http.createServer(async (req, res) => {
+  const chunks = []; for await (const chunk of req) chunks.push(chunk);
+  const body = chunks.length ? JSON.parse(Buffer.concat(chunks) || '{}') : {}, at = `${req.method} ${req.url.split('?')[0]}`;
+  const reply = (data, status = 200, extra = {}) => { res.writeHead(status, {'Content-Type': 'application/json'}); res.end(JSON.stringify({success: status < 300, data, ...extra})); };
+  if (at === 'POST /api/user/login') return body.username === 'studio' && body.password === PASSWORD ? reply({access_token: 'e2e-account-token-0123456789', user: {id: 1, username: 'studio'}}) : reply(null, 200, {success: false});
+  if (at === 'POST /api/user/auth/logout') return reply(null);
+  if (at === 'GET /v1/models') return reply([{id: 'deepseek-v4.1-flash'}]);
+  if (at === 'GET /api/usage/token/') return reply({user_quota: {total_available: 5_000_000}});
+  if (req.headers.authorization !== 'Bearer e2e-account-token-0123456789') return reply(null, 401);
+  if (at === 'GET /api/user/self') return reply({id: 1, username: 'studio', status: 1});
+  if (at === 'GET /api/user/sessions') return reply([{sid: 's', current: true}]);
+  if (at === 'POST /api/token/') { accounts.tokens.push({id: accounts.next++, name: body.name, status: 1}); return reply(null); }
+  if (at === 'GET /api/token/') return reply({items: accounts.tokens});
+  if (/^POST \/api\/token\/\d+\/key$/.test(at)) return reply({key: `sk-e2e-${at.split('/')[3]}`});
+  if (/^DELETE \/api\//.test(at)) return reply(null);
+  reply(null, 404);
+});
+const relayPort = await listen(relayServer);
+const link = createLinkServer({store: openStore(':memory:'), WebSocketServer, relay: createRelay({base: `http://127.0.0.1:${relayPort}`})});
+const linkPort = await listen(link.server);
+
+// 和线上的 nginx 一样分流：/pinkie/ 和带连接凭证的升级请求给连接服务，其余给账号服务。
+const toLink = req => req.url.startsWith('/pinkie/') || req.headers.upgrade && req.headers['x-pinkie-link'];
+const front = make => {
+  const server = make((req, res) => {
+    const up = http.request({host: '127.0.0.1', port: toLink(req) ? linkPort : relayPort, method: req.method, path: req.url, headers: req.headers}, got => { res.writeHead(got.statusCode, got.headers); got.pipe(res); });
+    up.on('error', () => res.destroy()); req.pipe(up);
+  });
+  server.on('upgrade', (req, socket, head) => {
+    const up = net.connect(linkPort, '127.0.0.1', () => {
+      const lines = []; for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+      up.write(`${req.method} ${req.url} HTTP/1.1\r\n${lines.join('\r\n')}\r\n\r\n`); up.write(head); up.pipe(socket); socket.pipe(up);
+    });
+    for (const [a, b] of [[up, socket], [socket, up]]) { a.on('error', () => b.destroy()); a.on('close', () => b.destroy()); }
+  });
+  return server;
+};
+const plainPort = await listen(front(handler => http.createServer(handler)));
+await listen(front(handler => https.createServer({cert: fs.readFileSync(args.cert), key: fs.readFileSync(args.key)}, handler)), Number(args.port) || 8443, '0.0.0.0');
+
+// 内核：和正式版一样免令牌、只绑回环。
+const home = path.join(work, 'home'), state = path.join(home, '.openclaw'), port = await freePort();
+fs.mkdirSync(path.join(work, 'pinkie'), {recursive: true}); fs.mkdirSync(state, {recursive: true});
+fs.writeFileSync(path.join(state, 'openclaw.json'), JSON.stringify({gateway: {mode: 'local', bind: 'loopback', port, auth: {mode: 'none'}}}));
+const env = {...process.env, HOME: home, OPENCLAW_STATE_DIR: state, OPENCLAW_CONFIG_PATH: path.join(state, 'openclaw.json'), OPENCLAW_GATEWAY_PORT: String(port), OPENCLAW_NO_AUTO_UPDATE: '1',
+  PINKIE_STATE_ROOT: path.join(work, 'pinkie'), PINKIE_OPENCLAW_ENTRY: entry, PINKIE_MANAGED_GATEWAY: '1', PINKIE_OFFICIAL_LOCAL: `http://127.0.0.1:${plainPort}`};
+const installed = spawnSync('python3', [path.join(repo, 'services/mode-architecture/setup.py')], {env, encoding: 'utf8'});
+if (installed.status !== 0) throw new Error(`插件没装上：${installed.stderr}`);
+const gateway = spawn(process.execPath, [entry, 'gateway', 'run', '--port', String(port), '--bind', 'loopback', '--auth', 'none', '--allow-unconfigured'], {env, stdio: ['ignore', fs.openSync(path.join(work, 'gateway.log'), 'w'), 'inherit']});
+gateway.on('exit', code => { console.error(`内核退出：${code}`); process.exit(1); });
+const call = (method, params = {}) => new Promise((resolve, reject) => execFile(process.execPath, [entry, 'gateway', 'call', method, '--params', JSON.stringify(params), '--json', '--timeout', '90000'], {env, timeout: 100_000},
+  (error, stdout, stderr) => { if (error) return reject(new Error(`${method}: ${stderr || stdout || error.message}`)); try { resolve(JSON.parse(stdout.slice(stdout.indexOf('{')))); } catch { reject(new Error(`${method}: ${stdout}`)); } }));
+const until = async (read, label, ms = 120_000) => { let last; for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 1000))) { try { const value = await read(); if (value) return value; } catch (error) { last = error; } } throw new Error(`${label}：${last?.message || '超时'}`); };
+
+await until(() => call('pinkie.phone.status'), '内核没起来');
+await call('pinkie.official.login', {username: 'studio', password: PASSWORD});
+await call('pinkie.phone.set', {enabled: true});
+const phone = await until(async () => { const got = await call('pinkie.phone.status'); return got.state === 'online' && got; }, '电脑没连上连接服务');
+
+// 同一个账号的另一台设备，不配对、冒充控制台，必须进不来。
+const made = await (await fetch(`http://127.0.0.1:${plainPort}/pinkie/v1/devices`, {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer e2e-account-token-0123456789'}, body: JSON.stringify({name: 'intruder', platform: 'android'})})).json();
+const intruder = await new Promise((resolve, reject) => {
+  const ws = new WebSocket(`ws://127.0.0.1:${plainPort}/`, {headers: {'X-Pinkie-Link': made.link_token, 'X-Pinkie-Host': phone.deviceId}}), seen = [];
+  ws.on('message', data => { seen.push(String(data)); if (seen.length === 1) ws.send(JSON.stringify({type: 'req', id: '1', method: 'connect', params: {minProtocol: 3, maxProtocol: 9, client: {id: 'openclaw-control-ui', version: '1', platform: 'web', mode: 'ui'}, role: 'operator', scopes: ['operator.admin'], auth: {}}})); });
+  ws.on('close', code => resolve({code, seen})); ws.on('error', reject);
+});
+if (intruder.code !== 4005 || intruder.seen.some(text => text.includes('hello-ok'))) throw new Error(`没配对的设备进来了：${JSON.stringify(intruder).slice(0, 400)}`);
+console.log('冒充控制台：已拦下');
+
+const {code} = await call('pinkie.phone.pair');
+fs.writeFileSync(path.join(work, 'ready.json'), JSON.stringify({code}));
+console.log('就绪');
+
+for await (const line of readline.createInterface({input: process.stdin})) {
+  let reply;
+  try {
+    if (line === 'status') reply = await call('pinkie.live.status');
+    else if (line === 'pair') reply = await call('pinkie.phone.pair');
+    else reply = {error: 'unknown'};
+  } catch (error) { reply = {error: String(error.message).slice(0, 500)}; }
+  fs.writeFileSync(path.join(work, 'reply.tmp'), JSON.stringify(reply)); fs.renameSync(path.join(work, 'reply.tmp'), path.join(work, 'reply.json'));
+}
