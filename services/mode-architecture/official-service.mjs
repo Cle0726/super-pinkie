@@ -210,5 +210,7 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
     if (!session || isInternalExecutionSession(session) || !(event?.durationMs >= 20_000) || isWatchRun(event) || away?.cards.asking(session)) return;
     service.phone.notify({kind: event.success ? 'done' : 'failed', title: event.success ? '任务做完了' : '任务没有做完', session}).catch(() => {});
   });
+  // 在等用户授权：碧琪停在那里，要提醒到手机上。
+  service.askedForApproval = record => { if (record?.state === 'pending' && !isInternalExecutionSession(record.threadId)) service.phone.notify({kind: 'approval', title: '碧琪在等你确认', session: record.threadId}).catch(() => {}); };
   return service;
 }
