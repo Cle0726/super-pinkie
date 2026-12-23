@@ -6,8 +6,10 @@
 //
 // 密码只用来换密钥：不落盘、不写日志、不进错误信息。密钥和其他服务商一样只存在 models.providers.official.apiKey。
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {OFFICIAL_ID} from './model-setup.mjs';
+import {createPhoneService} from './phone-service.mjs';
 
 export const OFFICIAL_BASE = 'https://api.cle0726.cv';
 const TOKEN_NAME = '碧琪';
@@ -33,7 +35,7 @@ const fail = message => Object.assign(new Error(message), {plain: true});
 export const toPoints = quota => Math.max(0, Math.floor((Number(quota) || 0) / QUOTA_PER_POINT));
 const NETWORK = '连不上官方服务，请检查网络后再试。';
 
-export function createOfficialService({config, setup, fetchImpl = globalThis.fetch, stateDir = '', base = OFFICIAL_BASE}) {
+export function createOfficialService({config, setup, fetchImpl = globalThis.fetch, stateDir = '', base = OFFICIAL_BASE, phoneOptions = {}}) {
   const file = stateDir ? path.join(stateDir, STATE_FILE) : '';
   const readState = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
   const writeState = data => {
@@ -65,7 +67,21 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     return {status: response.status, ok: response.ok, json};
   }
 
-  // 同一个账号在几台电脑上登录时共用一把「碧琪」密钥，不会越攒越多。
+  const gatewayPort = () => Number(process.env.OPENCLAW_GATEWAY_PORT) || Number(current().gateway?.port) || 18789;
+  const phone = createPhoneService({readState, writeState, gatewayPort, base, fetchImpl, ...phoneOptions});
+
+  // 一台电脑一把密钥，可以单独下线。连接服务不可用时退回共用密钥，登录和聊天不受影响。
+  async function registerDevice(auth) {
+    const previous = readState().deviceId;
+    if (previous) await request(`/pinkie/v1/devices/${encodeURIComponent(previous)}`, {...auth, method: 'DELETE'}).catch(() => {});
+    const platform = {win32: 'windows', darwin: 'macos'}[process.platform] || 'linux';
+    const res = await request('/pinkie/v1/devices', {...auth, method: 'POST', body: {name: os.hostname(), platform}}).catch(() => null);
+    if (res?.status === 409) throw fail(res.json?.error?.message || '登记的设备太多了，请先下线不用的。');
+    const {key, link_token: linkToken, device} = res?.json || {};
+    return res?.ok && key && linkToken && device?.id ? {key, linkToken, deviceId: device.id} : null;
+  }
+
+  // 退路：同一个账号在几台电脑上登录时共用一把「碧琪」密钥，不会越攒越多。
   async function obtainKey(auth) {
     const find = async () => {
       const list = await request('/api/token/?p=1&size=100', auth);
@@ -98,9 +114,10 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     if (data.require_2fa) throw fail('这个账号开了两步验证，暂时不能在碧琪里登录。');
     if (!data.access_token || !data.user?.id) throw fail('官方服务返回的内容不完整，请稍后再试。');
     const auth = {token: data.access_token, headers: {'New-Api-User': String(data.user.id)}};
-    let key, ids;
+    let key, ids, device;
     try {
-      key = await obtainKey(auth);
+      device = await registerDevice(auth);
+      key = device?.key || await obtainKey(auth);
       const listed = await request('/v1/models', {token: key});
       ids = (Array.isArray(listed.json?.data) ? listed.json.data : []).map(row => row?.id).filter(id => typeof id === 'string' && id);
     } finally {
@@ -115,7 +132,8 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
       models: ids.map(id => { const {name, vision, ...meta} = MODEL_META[id] || {}; return {id, name: name || id, vision: vision === true, meta}; }),
       ...(takeDefault ? {defaultModel: ids.includes(DEFAULT_MODEL) ? DEFAULT_MODEL : ids[0]} : {}),
     });
-    writeState({username: String(data.user.username || username)});
+    writeState({username: String(data.user.username || username), ...(device ? {deviceId: device.deviceId, linkToken: device.linkToken} : {}), phoneLink: Boolean(device && readState().phoneLink)});
+    phone.sync();
     return status();
   }
 
@@ -142,23 +160,32 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
       }
       await setup.removeOfficial();
     }
+    const {linkToken} = readState();
+    phone.stop();
+    // 注销失败也照样退出：设备列表里还能下线它。
+    if (linkToken) await request('/pinkie/v1/self', {method: 'DELETE', headers: {'X-Pinkie-Link': linkToken}, timeoutMs: 5000}).catch(() => {});
     if (file) fs.rmSync(file, {force: true});
     return {loggedIn: false};
   }
 
-  return {status, login, logout};
+  return {status, login, logout, phone};
 }
 
 export function registerOfficialService(api, setup, options = {}) {
   let stateDir = '';
   try { stateDir = api.runtime.state.resolveStateDir(); } catch {}
   const service = createOfficialService({config: api.runtime.config, setup, stateDir, ...options});
-  for (const [name, scope] of [['status', 'operator.read'], ['login', 'operator.admin'], ['logout', 'operator.admin']]) {
-    api.registerGatewayMethod(`pinkie.official.${name}`, async ({params, respond}) => {
-      try { respond(true, await service[name](params || {})); }
+  for (const [name, scope, run] of [
+    ['official.status', 'operator.read', service.status], ['official.login', 'operator.admin', service.login], ['official.logout', 'operator.admin', service.logout],
+    ['phone.status', 'operator.read', service.phone.status], ['phone.set', 'operator.admin', service.phone.set],
+  ]) {
+    api.registerGatewayMethod(`pinkie.${name}`, async ({params, respond}) => {
+      try { respond(true, await run(params || {})); }
       // 只回写好的提示；意外错误的原文可能带着请求内容，不外传。
       catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '操作没有完成，请稍后再试。'}); }
     }, {scope});
   }
+  api.on?.('gateway_start', () => { try { service.phone.sync(); } catch { api.logger?.warn?.('[phone] 手机连接没有启动'); } });
+  api.on?.('gateway_stop', () => service.phone.stop());
   return service;
 }

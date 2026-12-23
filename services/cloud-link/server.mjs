@@ -3,10 +3,12 @@
 //   GET    /me, /devices            账号；我的设备（电脑带在线状态）
 //   POST   /devices                 登记这台设备 → 它专用的模型密钥 key 和连接凭证 link_token（都只返回这一次）
 //   DELETE /devices/{id}            下线：停用密钥、注销登录、断开连接
+//   DELETE /self                    这台设备自己退出登录（用 link_token）
 //   POST   /events                  电脑发一条提醒（任务完成、等你确认）        ┐ 用 link_token
 //   GET    /events?after=0          手机按序号取提醒                              ┘
 //   WS     /link/host               电脑常驻连接                                  ┐ 请求头 X-Pinkie-Link: <link_token>
 //   WS     /link/to/{电脑编号}       手机连这台电脑，数据原样转给电脑上的网关      ┘
+//   WS     /  + 请求头 X-Pinkie-Host  同上；手机 App 的网关地址只认域名、不带路径，用请求头指路
 //
 // 这里只负责「是不是同一个人的设备」。手机能不能操作电脑，仍由电脑上的网关配对决定。
 // 转发内容不落盘、不写日志；身份只看中转站对登录令牌的回答，不采信客户端报的用户编号。
@@ -121,8 +123,11 @@ export function createLinkServer({store, relay, WebSocketServer, now = Date.now,
     const made = await relay.request(token, '/api/token/', {method: 'POST', body: {name: tokenName, unlimited_quota: true, remain_quota: 0, expired_time: -1, model_limits_enabled: false, group: ''}});
     if (!made.ok) throw failed();
     const list = await relay.request(token, '/api/token/?p=1&size=100');
-    const row = (Array.isArray(list.data?.items) ? list.data.items : []).find(item => item?.name === tokenName);
+    const items = Array.isArray(list.data?.items) ? list.data.items : [], row = items.find(item => item?.name === tokenName);
     if (!row) throw failed();
+    // 设备自己退出时没有账号令牌，停不了密钥；趁现在把没主的一起清掉。
+    const known = new Set(s.list.all(user.id).map(item => item.token_id));
+    for (const item of items) if (item !== row && /^碧琪·[0-9a-f]{16}$/.test(item?.name) && !known.has(item.id)) await relay.request(token, `/api/token/${item.id}`, {method: 'DELETE'}).catch(() => {});
     try {
       const shown = await relay.request(token, `/api/token/${row.id}/key`, {method: 'POST', body: {}});
       const key = String(shown.data?.key || '');
@@ -139,13 +144,17 @@ export function createLinkServer({store, relay, WebSocketServer, now = Date.now,
     }
   }
 
+  function forgetDevice(userId, id) {
+    s.drop.run(userId, id); s.dropEvents.run(userId, id);
+    dropHost(id, 4001, 'device removed');
+    for (const host of hosts.values()) for (const phone of host.phones.values()) if (phone.deviceId === id) phone.close(4001, 'device removed');
+  }
+
   async function removeDevice(user, token, id) {
     const device = s.list.all(user.id).find(row => row.id === id);
     if (!device) throw new HttpError(404, 'NOT_FOUND', '没有这台设备。');
     // 先断连接、删登记：就算中转站没应答，这台设备也已经连不进来。
-    s.drop.run(user.id, id); s.dropEvents.run(user.id, id);
-    dropHost(id, 4001, 'device removed');
-    for (const host of hosts.values()) for (const phone of host.phones.values()) if (phone.deviceId === id) phone.close(4001, 'device removed');
+    forgetDevice(user.id, id);
     const gone = await relay.request(token, `/api/token/${device.token_id}`, {method: 'DELETE'}).catch(() => ({ok: false}));
     if (device.sid) await relay.request(token, `/api/user/sessions/${encodeURIComponent(device.sid)}`, {method: 'DELETE'}).catch(() => {});
     relay.forget(user.id);
@@ -166,6 +175,7 @@ export function createLinkServer({store, relay, WebSocketServer, now = Date.now,
     const at = `${req.method} ${pathOf(req)}`;
     if (at === 'GET /health') { store.db.prepare('SELECT 1').get(); return {ok: true, hosts: hosts.size}; }
     throttle(`ip:${ipOf(req)}`, perMinute * 4);
+    if (at === 'DELETE /self') { const device = linkDevice(req); forgetDevice(device.user_id, device.id); return {ok: true}; }
     if (at === 'POST /events') {
       const device = linkDevice(req);
       if (!HOSTS.has(device.platform)) throw new HttpError(403, 'NOT_HOST', '只有电脑可以发提醒。');
@@ -249,7 +259,7 @@ export function createLinkServer({store, relay, WebSocketServer, now = Date.now,
     socket.on('error', () => {});
     try {
       throttle(`ip:${ipOf(req)}`, perMinute * 4);
-      const path = pathOf(req), device = linkDevice(req), to = /^\/link\/to\/([0-9a-f]{16})$/.exec(path);
+      const path = pathOf(req), device = linkDevice(req), to = /^\/link\/to\/([0-9a-f]{16})$/.exec(path === '/' ? `/link/to/${req.headers['x-pinkie-host'] || ''}` : path);
       throttle(`device:${device.id}`, perMinute);
       let accept;
       if (path === '/link/host') {
