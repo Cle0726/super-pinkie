@@ -147,7 +147,7 @@ test('bundled month view keeps its narrow container rules with ink styling', asy
   const page = await browser.newPage({reducedMotion: 'reduce'});
   await page.setContent('<div id="pinkie-study-desk" class="pk-ink"><div class="view pk-month"><span class="pk-cal-lunar">初一</span></div></div>');
   await page.addStyleTag({content: await controlStyles('.pk-cal-lunar', '.pk-clip--small')});
-  await page.addStyleTag({path: require('node:path').join(__dirname, '../ui/injections/laolao-study-desk-ink.css')});
+  // Native bundled stylesheet supplies the ink container rules as well.
   const view = page.locator('.view.pk-month');
   for (const [width, hidden] of [[950, false], [675, true], [950, false]]) {
     const result = await view.evaluate((el, width) => {

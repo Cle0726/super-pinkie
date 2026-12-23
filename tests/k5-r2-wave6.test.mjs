@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -43,18 +44,18 @@ test('视觉基线是 1280×800（不是 1440×900），本波只动非基线的
   assert.ok(height > 760, '紧凑规则阈值必须低于基线高度，否则会改到基线像素');
 });
 
-test('P1-N4 夜间空心星描边提到 #6F617D，实心星不变', () => {
-  const css = read('ui/injections/laolao-desk-kit.css');
-  const hollowNight = css.split('\n').find(line => line.includes('.pk-star:not([data-s])') && line.includes('--ss:#6F617D'));
-  assert.ok(hollowNight, '缺少夜间空心星 --ss:#6F617D 规则');
-  assert.match(hollowNight, /:is\(#pinkie-study-desk\[data-theme="night"\],html\[data-pinkie-night\]\) \.pk-ink/);
-  // 实心 / 半颗 / 金色星的描边来源不变。
-  const base = css.split('\n').find(line => line.startsWith('.pk-star{'));
-  assert.match(base, /--ss:var\(--pk-rule-2\)/, '基础空心星仍走 --pk-rule-2');
+test('P1-N4 夜间空心星描边提到 #6F617D，实心星不变', async () => {
+  const css = await controlStyles('.pk-star:not([data-s])', '.pk-star[data-s=half]');
+  const rule = /:is\(#pinkie-study-desk\[data-theme=["']?night["']?\],html\[data-theme-mode=["']?dark["']?\]\) \.pk-ink \.pk-star:not\(\[data-s\]\)[^{]*\{([^}]*)\}/.exec(css);
+  assert.ok(rule, '缺少原生夜间空心星规则');
+  assert.match(rule[1], /--ss:\s*#6f617d\b/i);
+  const base = /(?:^|})\.pk-star\{([^}]*)\}/.exec(css);
+  assert.ok(base, '基础原生星规则缺失');
+  assert.match(base[1], /--ss:\s*var\(--pk-rule-2\)/);
   for (const state of ['half', 'full', 'gold']) {
-    const line = css.split('\n').find(l => l.startsWith(`.pk-star[data-s="${state}"]{`));
-    assert.ok(line, `找不到 .pk-star[data-s="${state}"] 规则`);
-    assert.doesNotMatch(line, /#6F617D/, `${state} 星的描边不能被夜间空心星规则改掉`);
+    const item = new RegExp('\\.pk-star\\[data-s=["\']?' + state + '["\']?\\]\\{([^}]*)\\}').exec(css);
+    assert.ok(item, `找不到原生 .pk-star[data-s="${state}"] 规则`);
+    assert.doesNotMatch(item[1], /#6f617d/i);
   }
 });
 
@@ -99,7 +100,6 @@ test('P2-N8 白板缩放提示按平台显示 ⌘ / Ctrl', () => {
 
 test('本波剩余注入文件的行数与 !important 计数与基线/例外一致（棘轮）', () => {
   const files = [
-    'ui/injections/laolao-desk-kit.css',
     'ui/injections/laolao-desk-reward.css',
     'ui/injections/laolao-workbench.css',
     'ui/injections/laolao-metre-engine.css',

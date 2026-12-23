@@ -9,7 +9,7 @@ import {fileURLToPath} from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CSS = fs.readFileSync(path.join(root, 'ui/injections/laolao-feedback.css'), 'utf8');
-const JS = fs.readFileSync(path.join(root, 'ui/injections/laolao-feedback.js'), 'utf8');
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 const BUTTONS = ['__close', '__equal-btn', '__btn'];
 const DARK_ENTRIES = ['html[data-theme-mode="dark"]', 'html[data-theme="dark"]', 'html[data-color-scheme="dark"]'];
 const DAY_RULES = {
@@ -35,7 +35,7 @@ async function launch(t) {
   let lib;
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return null; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-  try { return await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { return await lib[engine].launch({headless: true, ...(engine === 'chromium' && process.env.PINKIE_UI_CHANNEL ? {channel: process.env.PINKIE_UI_CHANNEL} : {})}); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return null; }
 }
 
@@ -46,7 +46,7 @@ const STUB = `window.__laolaoSidebar = {gwRequest: async (m) => m === 'pinkie.fe
 // equal-btn 带 transition，关过渡的选择器（0,2,0）要压过 .pinkie-feedback-modal__equal-btn（0,1,0），否则量到的是过渡中途的值。
 const page = (css, attrs) => `<!doctype html><html ${attrs}><head><meta charset="utf-8">
 <style>${css}</style><style>.pinkie-feedback-modal-backdrop [class]{transition:none}body{margin:0;min-height:100vh;background:${/dark/.test(attrs) ? '#1e1b20' : '#ffffff'}}</style>
-<script>${STUB}</script><script>${JS}</script></head><body></body></html>`;
+<script>${STUB}</script></head><body></body></html>`;
 
 // 边框分别对外侧（卡片）和内侧（键底叠在卡片上）算，取较差的一侧；字叠在键底上算。
 const MEASURE = (sel) => {
@@ -79,8 +79,20 @@ async function hovered(browser, css, attrs, open, btn) {
   const sel = `.pinkie-feedback-modal${btn}`;
   const tab = await browser.newPage({viewport: {width: 900, height: 700}});
   try {
-    await tab.setContent(page(css, attrs));
-    await tab.evaluate((fn) => window.__pinkieFeedback[fn](), open);
+    const url = 'http://feedback-hover-fixture.invalid/';
+    await tab.route('**/*', route => route.request().isNavigationRequest() && route.request().url() === url ? route.fulfill({contentType:'text/html',body:page(css,attrs)}) : route.abort());
+    await tab.goto(url);
+    await bootControlUi(tab, () => !!window[Symbol.for("cle-core.feedback.boot")]);
+    // Target retained legacy stylesheet contract: remove native copies of feedback
+    // CSS rules from the fixture only, so the negative control changes precisely
+    // the same hover rule as the old test, while UI uses the actual native boot.
+    await tab.evaluate(() => {
+      for (const link of document.querySelectorAll('link[rel=stylesheet]')) {
+        const rules = link.sheet?.cssRules; if (!rules) continue;
+        for (let i=rules.length-1;i>=0;i--) if (rules[i].selectorText?.includes('.pinkie-feedback')) link.sheet.deleteRule(i);
+      }
+    });
+    await tab.evaluate((fn) => window[Symbol.for("cle-core.feedback.boot")][fn](), open);
     await tab.waitForSelector(sel);
     await tab.hover(sel);
     return await tab.evaluate(MEASURE, sel);

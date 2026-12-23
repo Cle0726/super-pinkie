@@ -84,7 +84,14 @@ test('M2-1: source tree has 0 manual versions, uses @hash placeholders, and ratc
 
   const head = fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-head.fragment.html'), 'utf8');
   const queryMatches = [...head.matchAll(/\?v=([^\s"'&>]+)/g)];
-  assert.ok(queryMatches.length >= 195);
+  // Native retirements intentionally reduce the injection count. Check every
+  // remaining local script/link instead of retaining a historical minimum.
+  const localAssets = [...head.replace(/<!--[^]*?-->/g, '').matchAll(
+    /<(?:script|link)\b[^>]*?\b(?:src|href)=["'](\/[^"']+)["']/gi,
+  )].map(([, url]) => url);
+  assert.ok(localAssets.includes('/laolao-night.js?v=@hash'), 'the shared bootstrap must remain');
+  assert.equal(queryMatches.length, localAssets.length, 'every local asset has exactly one version query');
+  for (const url of localAssets) assert.match(url, /\?v=@hash$/, 'missing @hash in ' + url);
   for (const [, val] of queryMatches) {
     assert.equal(val, '@hash', 'every ?v= in laolao-head.fragment.html must be @hash');
   }

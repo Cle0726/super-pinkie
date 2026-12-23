@@ -142,8 +142,7 @@ test('只在 Metre 生效：每条规则都以 html[data-laolao-mode="metre"] �
 });
 
 test('计划卡沿用原生样式，头片段与区域不再登记重复样式', () => {
-  assert.match(inj('laolao-head.fragment.html'), /laolao-plan\.js\?v=@hash/);
   for (const file of ['laolao-head.fragment.html', 'regions.json']) {
-    assert.doesNotMatch(inj(file), /laolao-metre-plan\.css/);
+    assert.doesNotMatch(inj(file), /laolao-(?:metre-plan\.css|plan\.js)/);
   }
 });

@@ -87,7 +87,7 @@ test('crew balloons: nothing without children, busy ones first, five at most, an
   assert.deepEqual([many.rows.length, many.hidden, many.total], [5, 3, 8]);
 });
 
-test('crew balloons draw only from what the cards already fetched: no requests, timers or observers of their own', () => {
+test('crew balloons draw only from what the cards already fetched: no requests, timers or observers of their own', async () => {
   const script = source('laolao-crew.js');
   for (const banned of ['gwRequest', 'fetch(', 'setInterval', 'MutationObserver', 'requestAnimationFrame']) assert.equal(script.includes(banned), false, banned);
   const cards = source('laolao-session-cards.js');
@@ -97,11 +97,15 @@ test('crew balloons draw only from what the cards already fetched: no requests, 
   has(cards, "!child.cross && !/:subagent:/i.test(childKey) && rows.has(childKey)", 'personas and archived children are not balloons');
   const head = source('laolao-head.fragment.html');
   assert.ok(head.indexOf('/laolao-crew.js') > 0 && head.indexOf('/laolao-crew.js') < head.indexOf('/laolao-session-cards.js'), 'loads before the cards');
-  has(source('laolao-crew.css'), 'html[data-pinkie-reduce-motion] .pinkie-crew, html[data-pinkie-reduce-motion] .pinkie-crew * { animation: none !important;');
+  const {controlStyles} = await import('../tools/study-desk/control-assets.mjs');
+  const css = await controlStyles('.pinkie-crew');
+  assert.match(css, /html\[data-pinkie-reduce-motion\] \.pinkie-crew,\s*html\[data-pinkie-reduce-motion\] \.pinkie-crew \*\s*\{[^{}]*animation:\s*none(?:\s*!important)?(?:;|\})/);
 });
 
-test('the 临时 button no longer sits on top of the new-session shortcut', () => {
-  has(source('laolao-session-tools.css'), 'html .sidebar :has(> .pinkie-temp-entry) .sidebar-new-session:not(.sidebar-new-session--worktree)::after { margin-right:54px }');
+test('the 临时 button no longer sits on top of the new-session shortcut', async () => {
+  const {controlStyles} = await import('../tools/study-desk/control-assets.mjs');
+  const css = await controlStyles('.pinkie-temp-entry');
+  assert.match(css, /html \.sidebar :has\(>\s*\.pinkie-temp-entry\) \.sidebar-new-session:not\(\.sidebar-new-session--worktree\):{1,2}after\s*\{[^{}]*margin-right:\s*54px(?:\s*;|\s*\})/);
 });
 
 test('explicit cross-mode navigation resolves a child outside the listed page, and skips archived ones', async () => {

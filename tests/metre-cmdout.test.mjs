@@ -1,11 +1,13 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 import {metrePage} from './helpers/metre-page.mjs';
 import {fileURLToPath} from 'node:url';
 
 const read = rel => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-const css = read('../ui/injections/laolao-metre-cmdout.css');
+const nativeStyles = await controlStyles('.pk-mcmd__status');
+const css = [...nativeStyles.matchAll(/[^{}]*\.pk-mcmd[^{}]*\{[^{}]*\}/g)].map(m => m[0]).join('\n');
 const head = read('../ui/injections/laolao-head.fragment.html');
 const regions = JSON.parse(read('../ui/injections/regions.json'));
 const t = text => [{type: 'text', text}];
@@ -18,16 +20,16 @@ const HISTORY = [
   {role: 'assistant', content: [{type: 'toolCall', id: 'r1', name: 'read', arguments: {path: 'README.md'}}], timestamp: 6},
   {role: 'toolResult', toolCallId: 'r1', toolName: 'read', content: t('# proj'), timestamp: 7},
 ];
-test('native command headers retain the Metre stylesheet only', () => {
+test('native command headers and stylesheet replace both legacy injections', () => {
   assert.doesNotMatch(head, /laolao-metre-cmdout\.js/);
-  assert.match(head, /laolao-metre-cmdout\.css\?v=@hash/);
+  assert.doesNotMatch(head, /laolao-metre-cmdout\.css/);
   const files = regions.regions.find(r => r.id === 'metre').files;
-  assert.ok(files.includes('laolao-metre-cmdout.css') && !files.includes('laolao-metre-cmdout.js'));
+  assert.ok(!files.includes('laolao-metre-cmdout.css') && !files.includes('laolao-metre-cmdout.js'));
   assert.doesNotMatch(css, /!\s*important/i);
   const rules = css.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]+\{/g) || [];
   assert.ok(rules.length >= 5, 'has rules');
   for (const rule of rules) {
-    for (const sel of rule.slice(0, -1).split(',')) assert.match(sel.trim(), /^html\[data-laolao-mode="metre"\]/, 'scoped to Metre: ' + sel.trim());
+    for (const sel of rule.slice(0, -1).split(',')) assert.match(sel.trim(), /^html\[data-laolao-mode=(?:"metre"|metre)\]/, 'scoped to Metre: ' + sel.trim());
   }
 });
 
@@ -35,7 +37,7 @@ test('native command headers retain the Metre stylesheet only', () => {
 // 会停在日间 #9A3B2F（对夜间底 #151514 约 2.6:1）。颜色必须跟皮肤的日夜变量走，不自己按 data-pinkie-night 分日夜。
 test('status colours follow the Metre skin variables, so night works with data-theme="dark" too', () => {
   const bare = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(bare, /\.pk-mcmd__status\[data-kind="fail"\]\s*\{\s*color:\s*var\(--metre-danger\b/, 'fail colour is the skin --metre-danger');
+  assert.match(bare, /\.pk-mcmd__status\[data-kind=(?:"fail"|fail)\]\s*\{\s*color:\s*var\(--metre-danger\b/, 'fail colour is the skin --metre-danger');
   assert.doesNotMatch(bare, /\[data-pinkie-night\]/, 'no rule that only applies under data-pinkie-night');
   for (const m of bare.matchAll(/color:\s*([^;}]+)/g)) assert.match(m[1].trim(), /^var\(--metre-[\w-]+/, 'every colour comes from a Metre skin variable: ' + m[1].trim());
 });
