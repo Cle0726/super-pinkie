@@ -59,10 +59,30 @@ def tap(node, fx=.5, fy=.5):
     time.sleep(.6)
 
 
+def type_long(field, value):
+    # adb 一次打太长会丢掉后面的字：分段打，每段都看一眼框里到哪了，从那里接着打。
+    done = ''
+    for _ in range(len(value) // 20 + 30):
+        adb('shell', 'input', 'text', value[len(done):len(done) + 20])
+        for _ in range(5):
+            time.sleep(.3)
+            now = max((label(n) for n in nodes() if label(n) and value.startswith(label(n))), key=len, default=done)
+            if len(now) > len(done):
+                break
+        done = now
+        if done == value:
+            return
+    shot('failed')
+    raise SystemExit(f'「{field}」没有打完整：{len(done)} / {len(value)}')
+
+
 def fill(field, value):
     # 输入框里的提示文字和框是父子节点，点提示文字就能聚焦。
     tap(wait(f'^{field}$', field, scroll=True))
-    adb('shell', 'input', 'text', value)
+    if len(value) <= 30:
+        adb('shell', 'input', 'text', value)
+    else:
+        type_long(field, value)
     adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
     time.sleep(.5)
 
