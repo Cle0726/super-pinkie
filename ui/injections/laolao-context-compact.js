@@ -297,9 +297,7 @@
     void compact(anchor);
   };
 
-  // While open, the panel lives directly under <body>: inside the composer
-  // it shares the composer's stacking context, so page content outside the
-  // composer (the start page greeting) could paint over it.
+  // Dock under body to escape the composer's stacking context; preserve any focus lost in the move.
   const panelOf = (viewer) => viewer.__lcvPanel;
   const placePanel = (viewer) => {
     const panel = panelOf(viewer);
@@ -313,17 +311,19 @@
     if (panel.style.bottom !== bottom) panel.style.bottom = bottom;
   };
   const dockPanel = (viewer) => {
-    const panel = panelOf(viewer);
-    if (!panel) return;
+    const panel = panelOf(viewer); if (!panel) return;
     if (viewer.open && viewer.isConnected) {
-      if (panel.parentElement !== document.body) { document.body.append(panel); panel.classList.add("is-floating"); }
+      if (panel.parentElement !== document.body) {
+        const focused = document.activeElement;
+        document.body.append(panel); panel.classList.add("is-floating");
+        if (document.activeElement === document.body && panel.contains(focused)) focused.focus({preventScroll: true});
+      }
       placePanel(viewer);
     } else if (panel.parentElement !== viewer) {
       panel.classList.remove("is-floating");
       if (viewer.isConnected) viewer.append(panel); else panel.remove();
     }
   };
-
   const buildContextViewer = () => {
     const viewer = document.createElement("details");
     viewer.className = "laolao-context-viewer";
@@ -794,10 +794,10 @@ html:is([data-pinkie-night],[data-theme-mode="dark"]) .laolao-compaction-notice[
     });
   }, true);
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     closePopover();
-    const open = document.querySelector(".laolao-context-viewer[open]");
-    if (open) { open.removeAttribute("open"); open.querySelector("summary")?.focus(); }
+    const open = document.querySelector(".laolao-context-viewer[open]"), owned = open && (open.contains(event.target) || panelOf(open)?.contains(event.target));
+    if (open) { open.removeAttribute("open"); if (owned) { event.preventDefault(); open.querySelector("summary")?.focus({preventScroll: true}); } }
   });
   // Keep the floating panel beside its ring when the window changes size.
   window.addEventListener("resize", () => document.querySelectorAll(".laolao-context-viewer[open]").forEach(placePanel), {passive: true});
