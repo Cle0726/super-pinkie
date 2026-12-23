@@ -58,32 +58,32 @@ async function run(fn,{custom=handler()}={}){
  await page.goto(new URL('/__blank',server.url).href);
  await page.evaluate(()=>{localStorage.clear();sessionStorage.clear();});await context.clearCookies();await page.setViewportSize({width:1440,height:900});
  useHandler(server,custom);errors.length=0;
- await page.goto(server.url);await page.waitForFunction(()=>!!window.__pinkieStudyDesk);
- await page.evaluate(()=>__pinkieStudyDesk.go('today'));await page.locator('.desk-page .view').first().waitFor();
+ await page.goto(server.url);await page.waitForFunction(()=>!!window.Pinkie.learning.desk);
+ await page.evaluate(()=>Pinkie.learning.desk.go('today'));await page.locator('.desk-page .view').first().waitFor();
  await fn(page,server);assert.deepEqual(errors,[]);
 }
 // 11-08：学习台改成一次一页，「两张卡各做一组题」和「对开装订」两条多卡用例随功能删除。
 test('one page at a time: the chat card docks on the right, old multi-card workspaces migrate, and there are no drag handles',{timeout:60000},async()=>{
  await run(async page=>{
-  await page.evaluate(()=>__pinkieStudyDesk.setLayout('spread-chat'));
-  assert.deepEqual(await page.evaluate(()=>__pinkieStudyDesk.cards().map(c=>c.view)),['today','deskchat'],'spread-chat is one study page plus the chat card');
-  const [main,chat]=await page.evaluate(()=>__pinkieStudyDesk.cards().map(c=>c.rect));
+  await page.evaluate(()=>Pinkie.learning.desk.setLayout('spread-chat'));
+  assert.deepEqual(await page.evaluate(()=>Pinkie.learning.desk.cards().map(c=>c.view)),['today','deskchat'],'spread-chat is one study page plus the chat card');
+  const [main,chat]=await page.evaluate(()=>Pinkie.learning.desk.cards().map(c=>c.rect));
   assert.equal(main.x,0);assert.ok(main.w>0.6&&main.w<0.8,'main page fills the desk left of the chat card: '+main.w);assert.ok(Math.abs(chat.x+chat.w-1)<1e-6,'chat card docks right');
   assert.equal(await page.locator('.desk-page-grip, .desk-page-resize, [data-tidy], .v-book-layouts').count(),0,'no drag, resize, tidy or layout controls');
   assert.equal(await page.locator('.rail [draggable="true"]').count(),0,'index tabs are not dragged onto the desk any more');
-  await page.evaluate(()=>{__pinkieStudyDesk.openOtherPage('board');__pinkieStudyDesk.openOtherPage('notes');});
-  assert.deepEqual(await page.evaluate(()=>__pinkieStudyDesk.cards().map(c=>c.view)),['notes','deskchat'],'other-page requests swap the main page');
-  await page.evaluate(()=>__pinkieDeskSplit.close());assert.deepEqual(await page.evaluate(()=>__pinkieStudyDesk.cards().map(c=>c.view)),['notes']);
-  await page.evaluate(()=>{__pinkieDeskSplit.open();__pinkieDeskSplit.open();});assert.equal(await page.evaluate(()=>__pinkieStudyDesk.cards().filter(c=>c.view==='deskchat').length),1,'only one chat card');
+  await page.evaluate(()=>{Pinkie.learning.desk.openOtherPage('board');Pinkie.learning.desk.openOtherPage('notes');});
+  assert.deepEqual(await page.evaluate(()=>Pinkie.learning.desk.cards().map(c=>c.view)),['notes','deskchat'],'other-page requests swap the main page');
+  await page.evaluate(()=>Pinkie.learning.desk.split.close());assert.deepEqual(await page.evaluate(()=>Pinkie.learning.desk.cards().map(c=>c.view)),['notes']);
+  await page.evaluate(()=>{Pinkie.learning.desk.split.open();Pinkie.learning.desk.split.open();});assert.equal(await page.evaluate(()=>Pinkie.learning.desk.cards().filter(c=>c.view==='deskchat').length),1,'only one chat card');
   // 旧的多卡工作区：载入时只留最上面那张学习页 + 对话卡。
   await page.evaluate(()=>{const k=Object.keys(localStorage).find(k=>k.startsWith('pinkie-desk-pages:'));localStorage.setItem(k,JSON.stringify({focus:2,tiled:false,panes:[{view:'today',z:1,rect:{x:0,y:0,w:.3,h:1}},{view:'vocab',z:4,rect:{x:.3,y:0,w:.3,h:1}},{view:'board',z:2},{view:'deskchat',z:3},{view:'notes',z:1}]}));});
-  await page.reload();await page.waitForFunction(()=>!!window.__pinkieStudyDesk);await page.evaluate(()=>__pinkieStudyDesk.go('vocab'));
-  assert.deepEqual(await page.evaluate(()=>__pinkieStudyDesk.cards().map(c=>c.view)),['vocab','deskchat'],'migrated to the top study page plus the chat card');
+  await page.reload();await page.waitForFunction(()=>!!window.Pinkie.learning.desk);await page.evaluate(()=>Pinkie.learning.desk.go('vocab'));
+  assert.deepEqual(await page.evaluate(()=>Pinkie.learning.desk.cards().map(c=>c.view)),['vocab','deskchat'],'migrated to the top study page plus the chat card');
  });
 });
 test('index tabs swap the one study page and the chat tab opens or closes the chat card',{timeout:60000},async()=>{
  await run(async page=>{
-  const cards=()=>page.evaluate(()=>__pinkieStudyDesk.cards().map(c=>c.view).join(' '));
+  const cards=()=>page.evaluate(()=>Pinkie.learning.desk.cards().map(c=>c.view).join(' '));
   const tab=async id=>{await page.locator(`.rail [data-go="${id}"]`).click();return cards();};
   assert.equal(await cards(),'today');
   assert.equal(await tab('board'),'board');
@@ -96,8 +96,8 @@ test('index tabs swap the one study page and the chat tab opens or closes the ch
 });
 test('the desk never shows over the ordinary chat',{timeout:45000},async()=>{
  await run(async page=>{
-  await page.evaluate(()=>__pinkieStudyDesk.setLayout('single-chat'));
-  await page.evaluate(()=>__pinkieStudyDesk.go('chat'));await page.waitForFunction(()=>document.querySelector('#pinkie-study-desk')?.dataset.view==='chat');
+  await page.evaluate(()=>Pinkie.learning.desk.setLayout('single-chat'));
+  await page.evaluate(()=>Pinkie.learning.desk.go('chat'));await page.waitForFunction(()=>document.querySelector('#pinkie-study-desk')?.dataset.view==='chat');
   assert.equal(await page.locator('.desk-content').isVisible(),false);
  });
 });
@@ -105,7 +105,7 @@ test('notes review opens the drill, shows the question before the answer, and fi
  // 旧的「今天回顾」翻面舞台已经换成背一背：从笔记本「今天要背」进来，题面只有问题，翻面后才有答案，打分后出反馈条。
  const base=handler();const item={itemId:'d1',mode:'flip',strength:1,cardRef:{book:'notes',noteId:'raw',recallId:'recall'},prompt:'“避免犯错”用英语怎么说？',answer:'avoid making mistakes',reveal:{question:'“避免犯错”用英语怎么说？',answer:'avoid making mistakes'}};
  await run(async(page,server)=>{
-  await page.evaluate(()=>__pinkieStudyDesk.go('notes',{view:'review'}));await page.locator('.pk-drill .pk-drill-stem').waitFor();
+  await page.evaluate(()=>Pinkie.learning.desk.go('notes',{view:'review'}));await page.locator('.pk-drill .pk-drill-stem').waitFor();
   assert.equal(await page.locator('.pk-drill .pk-drill-stem').innerText(),'“避免犯错”用英语怎么说？');
   assert.equal(await page.locator('.pk-drill').innerText().then(t=>t.includes('avoid making mistakes')),false);
   await page.locator('.pk-drill-stem').click();await page.keyboard.press('Space');await page.getByText('avoid making mistakes').waitFor();
@@ -126,15 +126,34 @@ test('paper remains visible when a background WebView suspends its first animati
   let context;
   try{
    context=await browser.newContext({viewport:{width:840,height:1050}});
-   const p=await context.newPage();await p.goto(server.url);await p.waitForFunction(()=>!!window.__pinkieStudyConversation,{},{polling:100});
-   await p.evaluate(()=>{__pinkieStudyDesk.go('deskchat');for(const a of document.querySelector('.view').getAnimations()){a.pause();a.currentTime=0;}});
+   const p=await context.newPage();await p.goto(server.url);await p.waitForFunction(()=>!!window.Pinkie.learning.desk.conversation,{},{polling:100});
+   await p.evaluate(()=>{Pinkie.learning.desk.go('deskchat');for(const a of document.querySelector('.view').getAnimations()){a.pause();a.currentTime=0;}});
    const paper=await p.locator('.view').evaluate(n=>({opacity:getComputedStyle(n).opacity,bounds:n.getBoundingClientRect().toJSON(),bookZ:getComputedStyle(n.closest('.desk-content')).zIndex}));
    assert.equal(paper.opacity,'1',engine+' must not depend on a running animation to show the paper');assert.ok(paper.bounds.width>600&&paper.bounds.height>900);assert.equal(paper.bookZ,'1');
    assert.equal(await p.getByRole('textbox',{name:'学习台聊天输入',exact:true}).isVisible(),true);
-   await p.evaluate(async()=>{await __pinkieStudyDesk.startSet({chapter:'c5'});__pinkieStudyDesk.setLayout('spread-chat');});
-   await p.evaluate(()=>__pinkieStudyDesk.focusPane(__pinkieStudyDesk.pages().find(x=>x.view==='deskchat').id));
+   await p.evaluate(async()=>{await Pinkie.learning.desk.startSet({chapter:'c5'});Pinkie.learning.desk.setLayout('spread-chat');});
+   await p.evaluate(()=>Pinkie.learning.desk.focusPane(Pinkie.learning.desk.pages().find(x=>x.view==='deskchat').id));
    const marginContent=await p.locator('.side .ln,.side .fig img').evaluateAll(ns=>ns.map(n=>({opacity:getComputedStyle(n).opacity,animation:getComputedStyle(n).animationName})));
    assert.ok(marginContent.length>1);assert.ok(marginContent.every(x=>x.opacity==='1'&&x.animation==='none'),engine+' freezes the page-edge note and sticker in their readable state');
   }finally{try{await context?.close();}finally{if(own)await browser.close();}}
  }
+});
+
+test('bundled month view keeps its narrow container rules with ink styling', async t => {
+  const {controlStyles} = await import('../tools/study-desk/control-assets.mjs');
+  const {launchRealBrowser} = await import('./visual/lib/real-harness.mjs');
+  const browser = await launchRealBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage({reducedMotion: 'reduce'});
+  await page.setContent('<div id="pinkie-study-desk" class="pk-ink"><div class="view pk-month"><span class="pk-cal-lunar">初一</span></div></div>');
+  await page.addStyleTag({content: await controlStyles('.pk-cal-lunar', '.pk-clip--small')});
+  // Native bundled stylesheet supplies the ink container rules as well.
+  const view = page.locator('.view.pk-month');
+  for (const [width, hidden] of [[950, false], [675, true], [950, false]]) {
+    const result = await view.evaluate((el, width) => {
+      el.style.width = width + 'px';
+      return [getComputedStyle(el).containerName, getComputedStyle(el.querySelector('.pk-cal-lunar')).display === 'none'];
+    }, width);
+    assert.deepEqual(result, ['pkview pkmonth', hidden]);
+  }
 });

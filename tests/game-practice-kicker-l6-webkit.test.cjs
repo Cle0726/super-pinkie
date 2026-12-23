@@ -32,7 +32,7 @@ test.before(async () => {
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(harness.url);
   await page.locator('#pinkie-study-desk').waitFor();
-  await page.evaluate(() => __pinkieStudyDesk.go('gamepractice'));
+  await page.evaluate(() => Pinkie.learning.desk.go('gamepractice'));
   await page.locator('.pkp-home .pkb-kicker').first().waitFor();
   await page.locator('.pkp-home .pkp-empty').first().waitFor();
 });

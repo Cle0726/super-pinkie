@@ -1,35 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {tokens, percent} from '../services/token-format/format.mjs';
+import {playwright} from '../tools/study-desk/harness.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 
-test('小于 1000 的数原样显示为整数', () => {
-  assert.equal(tokens(0), '0');
-  assert.equal(tokens(845), '845');
-  assert.equal(tokens(999), '999');
-});
-
-test('千位用 k，最多一位小数，整数不写 .0', () => {
-  assert.equal(tokens(12300), '12.3k');
-  assert.equal(tokens(9100), '9.1k');
-  assert.equal(tokens(1000), '1k');
-  assert.equal(tokens(12050), '12.1k');
-});
-
-test('百万位用 M，规则同千位', () => {
-  assert.equal(tokens(1234567), '1.2M');
-  assert.equal(tokens(2000000), '2M');
-});
-
-test('非法或缺失数值返回 null，不编造数字', () => {
-  assert.equal(tokens(null), null);
-  assert.equal(tokens(undefined), null);
-  assert.equal(tokens(NaN), null);
-  assert.equal(tokens('abc'), null);
-});
-
-test('百分比四舍五入到整数', () => {
-  assert.equal(percent(0.74), '74%');
-  assert.equal(percent(0), '0%');
-  assert.equal(percent(1), '100%');
-  assert.equal(percent(null), null);
+test('内核用量格式保留千位、百万位、舍入和缺失值规则', async t => {
+  const browser = await playwright().chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('http://tokens.test/**', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><body></body>'}));
+  await page.goto('http://tokens.test/');
+  await bootControlUi(page, () => !!window.Pinkie?.tokenFormat);
+  const actual = await page.evaluate(() => {
+    const api = window.Pinkie.tokenFormat;
+    return {
+      frozen: Object.isFrozen(api),
+      tokens: [0, 845, 999, 12300, 9100, 1000, 12050, 1234567, 2000000].map(api.tokens),
+      invalid: [null, undefined, NaN, 'abc', -1, Infinity].map(api.tokens),
+      percent: [0.74, 0, 1, null, 0.745, undefined, NaN].map(api.percent),
+    };
+  });
+  assert.deepEqual(actual, {
+    frozen: true,
+    tokens: ['0', '845', '999', '12.3k', '9.1k', '1k', '12.1k', '1.2M', '2M'],
+    invalid: Array(6).fill(null),
+    percent: ['74%', '0%', '100%', null, '75%', null, null],
+  });
 });

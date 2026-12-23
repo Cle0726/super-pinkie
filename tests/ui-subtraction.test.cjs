@@ -16,12 +16,15 @@ test('UI subtraction keeps features while compacting sidebar and composer',()=>{
   assert.doesNotMatch(css,/display:\s*none[^}]*agent-chat__composer-actions/);
 });
 
-test('decorative percentages are hidden but progress implementation remains installed',()=>{
+test('decorative percentages are hidden but native progress implementation remains installed', {timeout:180000}, async()=>{
   const css=read('ui/injections/laolao-ui-subtraction.css');
-  const progress=read('ui/injections/laolao-progress.js');
   assert.match(css,/\.laolao-splash__percentage/);
   assert.match(css,/\.laolao-mode-transition__percentage/);
-  assert.match(progress,/chatShowToolCalls:true/);
+  const {withNativeProgress}=await import('./helpers/native-progress-check.mjs');
+  await withNativeProgress(async({page})=>{
+    const result=await page.evaluate(()=>window.Pinkie.enginesSync.publicProgress.migratePublicProgressSettings({chatShowThinking:false,chatShowToolCalls:false,chatPersistCommentary:false},null));
+    assert.equal(result.settings.chatShowToolCalls,true);
+  });
 });
 
 test('all feature notices share the sidebar toast outlet',()=>{
@@ -45,7 +48,8 @@ test('session rows keep titles and actions but drop permanent relative timestamp
   assert.doesNotMatch(sidebar,/function relTime\(/);
 });
 
-test('installer ships the subtraction stylesheet without replacing the pink theme',()=>{
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-theme.css', 'laolao-ui-subtraction.css'], 'assets': []});
+test('installer ships the subtraction stylesheet without replacing the pink theme',async()=>{
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': [], 'assets': []});
+  await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-theme.css','laolao-ui-subtraction.css');
 
 });

@@ -26,10 +26,10 @@ test('workspace files expose user-clicked actions and preview all supported mate
   assert.match(source, /event\.stopImmediatePropagation\(\)/);
 });
 
-test('materials stay inside the workspace rail and image click can reuse the existing full viewer', () => {
+test('materials stay inside the workspace rail and image click can reuse the existing full viewer', async () => {
   const source = read('ui/injections/laolao-material-preview.js');
-  const css = read('ui/injections/laolao-material-preview.css');
-  const imageViewer = read('ui/injections/laolao-image-viewer.js');
+  const {nativeSkinRules} = await import('./helpers/native-skin-style.mjs');
+  const rules = await nativeSkinRules();
   assert.match(source, /panel\.className = `laolao-material-preview/);
   assert.match(source, /makeButton\("放大预览", "laolao-material-preview__expand"\)/);
   assert.match(source, /panel\.classList\.toggle\("is-expanded"\)/);
@@ -41,17 +41,24 @@ test('materials stay inside the workspace rail and image click can reuse the exi
   assert.match(source, /allow-scripts/);
   assert.match(source, /createElement\(target\.kind\)/);
   assert.match(source, /requestNativeAction\(target, "open"\)/);
-  assert.match(css, /laolao-material-preview__media/);
-  assert.match(css, /laolao-material-menu/);
-  assert.match(css, /laolao-material-toast__reveal/);
-  assert.match(css, /\.laolao-material-preview \{[\s\S]*position: absolute;/);
-  assert.match(css, /grid-template-rows: auto minmax\(0, 1fr\)/);
-  assert.match(css, /\.laolao-material-preview__pdf \{[\s\S]*height: 100%/);
-  assert.match(css, /\.laolao-material-preview\.is-expanded \{[\s\S]*position: fixed/);
-  assert.match(css, /--laolao-material-preview-width/);
-  assert.match(css, /\.laolao-material-preview__resize \{/);
-  assert.match(css, /cursor: nwse-resize/);
-  assert.match(imageViewer, /chat-tool-card__preview-image/);
+  const rule = (selector, property, value) => {
+    const matched = rules.filter(row => row.selector.split(',').some(part => part.trim() === selector));
+    assert.ok(matched.length, 'compiled CSS missing ' + selector);
+    if (property) assert.ok(matched.some(row => row.decl[property] === value),
+      'compiled CSS missing ' + selector + ' ' + property + ': ' + value);
+  };
+  assert.ok(rules.some(row => row.selector.includes('.laolao-material-preview__media')));
+  rule('.laolao-material-menu');
+  rule('.laolao-material-toast__reveal');
+  rule('.chat-workspace-rail .laolao-material-preview', 'position', 'absolute');
+  rule('.chat-workspace-rail .laolao-material-preview', 'grid-template-rows', 'auto minmax(0px, 1fr)');
+  rule('.chat-workspace-rail .laolao-material-preview__pdf', 'height', '100%');
+  rule('.chat-workspace-rail .laolao-material-preview.is-expanded', 'position', 'fixed');
+  assert.ok(rules.some(row => Object.values(row.decl).some(value => value.includes('--laolao-material-preview-width'))));
+  rule('.chat-workspace-rail .laolao-material-preview__resize', 'cursor', 'nwse-resize');
+  // Actual material-thumbnail clicks into the native viewer are covered by
+  // tool-images-e2e.test.mjs, not a regex on the retired injection.
+  assert.match(source, /window\.__laolaoImageViewer\.open\(source, name\)/);
 });
 
 test('both desktop shells provide a local material transport without changing tool access', () => {
@@ -209,7 +216,21 @@ test('simulated assistant replay offers actions only for a path accepted by the 
     'missing path does not get file action buttons');
 });
 
-test('installers ship and inject the material viewer on both platforms', () => {
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-material-preview.css', 'laolao-material-preview.js'], 'assets': []});
+test('installers ship the material viewer and native compiled styles on both platforms', async () => {
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-material-preview.js'], 'assets': []});
+  assert.doesNotMatch(head, /laolao-material-preview\.css/);
+  const {installRealControlUi} = await import('./visual/lib/real-harness.mjs');
+  const ui = installRealControlUi();
+  try {
+    const index = fs.readFileSync(path.join(ui.controlUiDir, 'index.html'), 'utf8');
+    assert.match(index, /laolao-material-preview\.js\?/);
+    assert.doesNotMatch(index, /laolao-material-preview\.css/);
+    assert.equal(fs.existsSync(path.join(ui.controlUiDir, 'laolao-material-preview.css')), false);
+    const sheets = [...index.matchAll(/<link[^>]*href="([^"]*assets\/[^"? ]+\.css)(?:\?[^"]*)?"/g)];
+    assert.ok(sheets.length, 'installed index must link compiled native CSS');
+    const css = sheets.map(match => fs.readFileSync(path.join(ui.controlUiDir, match[1]), 'utf8')).join('\n');
+    assert.match(css, /\.laolao-material-preview__resize/);
+    assert.match(css, /\.laolao-material-menu/);
+  } finally { ui.cleanup(); }
   assert.match(read('installer/macos/apply-theme.sh'), /laolaoMaterialPreview/);
 });

@@ -5,7 +5,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import {harnessWithGame, deskReady} from '../study-game/game-qa.mjs';
+import {harnessWithGame, deskReady, setBeijingHour} from '../study-game/game-qa.mjs';
 import {playwright, launchWithHarness} from '../study-desk/harness.mjs';
 
 const args = process.argv.slice(2);
@@ -44,7 +44,7 @@ try {
     const height = 900, name = `camp-${width}-${night ? 'night' : 'day'}`;
     const p = await browser.newPage({viewport: {width, height}});
     const pageErrors = []; p.on('pageerror', e => pageErrors.push(e.message));
-    await p.addInitScript(h => { window.__pkBeijingHour = h; }, night ? 21 : 10);
+    await setBeijingHour(p, night ? 21 : 10);
     await p.goto(harness.url);
     await deskReady(p, 'today');
     if (night) { await p.getByRole('button', {name: '切换日间和夜间'}).click(); await p.locator('#pinkie-study-desk[data-theme="night"]').waitFor(); await p.waitForTimeout(600); }

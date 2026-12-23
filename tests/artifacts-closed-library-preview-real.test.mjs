@@ -2,6 +2,7 @@ import './visual/lib/empty-upstream-env.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, import.meta.url));
@@ -9,16 +10,21 @@ const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, impo
 test('关闭作品库使尚未返回的卡片预览失效', {timeout: 120_000}, async t => {
   const browser = await launchRealBrowser();
   t.after(() => browser.close());
-  for (const [width, theme, deviceScaleFactor] of [[1280, 'day', 1], [820, 'night', 1.5]]) {
-    await t.test(width + ' ' + theme, async () => {
+  for (const [width, theme, deviceScaleFactor, legacy] of [[1280, 'day', 1, false], [820, 'night', 1.5, false], [1280, 'day', 1, true], [820, 'night', 1.5, true]]) {
+    await t.test(width + ' ' + theme + (legacy ? ' legacy library + native preview' : ' native library'), async () => {
       const context = await browser.newContext({viewport: {width, height: 760}, deviceScaleFactor,
-        colorScheme: theme === 'night' ? 'dark' : 'light'});
+        colorScheme: theme === 'night' ? 'dark' : 'light', serviceWorkers: 'block'});
       try {
-        const url = 'https://artifacts-fixture.invalid/?session=agent%3Aproject%3Aartifacts';
+        const url = 'http://127.0.0.1:30201/?session=agent%3Aproject%3Aartifacts';
         const page = await context.newPage();
         await page.route('**/*', route => route.request().isNavigationRequest() && route.request().url() === url
           ? route.fulfill({contentType: 'text/html', body: '<!doctype html>'})
           : route.abort());
+        await page.route(new URL(url).origin + '/laolao-vendor-codicons/**', route => {
+          const name = new URL(route.request().url()).pathname.split('/').pop();
+          if (!['codicon.css', 'codicon.ttf'].includes(name)) return route.abort();
+          return route.fulfill({path: 'ui/injections/laolao-vendor-codicons/' + name});
+        });
         await page.goto(url);
         await page.setContent(`<!doctype html><html data-laolao-mode="project" data-theme-mode="${theme === 'night' ? 'dark' : 'light'}"><body>
           <button type="button" class="topbar-nav-toggle" aria-expanded="false" ${width >= 1000 ? 'hidden' : ''}>导航</button>
@@ -36,12 +42,12 @@ test('关闭作品库使尚未返回的卡片预览失效', {timeout: 120_000}, 
           };
           const pending = [], toasts = [], calls = [];
           const sidebar = window.__laolaoSidebar = {};
-          sidebar.gwRequest = method => {
+          sidebar.gwRequest = async method => {
             calls.push(method);
             if (method === 'pinkie.artifacts.list') return Promise.resolve({ok: true, items: [item]});
             if (method === 'pinkie.artifacts.get') return new Promise((resolve, reject) => pending.push({resolve, reject}));
             if (method === 'pinkie.artifacts.read') return Promise.resolve({ok: true, mime: 'text/plain', encoding: 'utf8', data: '合成正文'});
-            throw new Error('未授权的作品调用');
+            throw new Error('未授权的作品调用：' + method);
           };
           window.__laolaoToast = message => toasts.push(message);
           window.closedLibraryFixture = {
@@ -55,8 +61,10 @@ test('关闭作品库使尚未返回的卡片预览失效', {timeout: 120_000}, 
           };
         });
 
-        await page.addScriptTag({path: injection('laolao-output-preview.js')});
-        await page.addScriptTag({path: injection('laolao-artifacts.js')});
+        // The artifacts injection is retained during preview retirement, so
+        // cover both ownership orders without ever loading the retired preview.
+        if (legacy) await page.addScriptTag({path: injection('laolao-artifacts.js')});
+        await bootControlUi(page, () => typeof window.Pinkie?.outputPreview?.canOpen === 'function' && typeof window.PinkieArtifacts?.open === 'function');
         await page.evaluate(() => {
           const toggle = document.querySelector('.topbar-nav-toggle');
           const nav = document.querySelector('nav');

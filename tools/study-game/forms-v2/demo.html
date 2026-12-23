@@ -7,14 +7,15 @@
  #av{position:relative;width:160px;height:160px;border:1px solid #333;margin:10px}
 </style>
 <div id="stage"></div><div id="bar"></div><div id="av"></div>
-<script src="/ui/injections/laolao-buddy-rig.js"></script>
+<script src="/laolao-buddy-rig.js"></script>
 <script>
-const ART='/ui/assets/study-game/';
+const ART='/study-game/';
 window.__pinkieGame={cache:{manifest:{}},art(s){const m=this.cache.manifest[s];return m?ART+m.file:null},portrait(id){return this.art('form/'+id+'/portrait')}};
 </script>
-<script src="/ui/injections/laolao-game-form-stage.js"></script>
-<script>
+
+<script type="module">
 (async()=>{
+ await import('./native-entry.js');
  const m=await (await fetch(ART+'manifest.json')).json(); __pinkieGame.cache.manifest=m.slots;
  const ids=['daily','unrestricted','alicorn','crystal','seapony','kirin','batpony','serious'];
  const q=new URLSearchParams(location.search); let id=q.get('f')||'alicorn';

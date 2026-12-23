@@ -227,8 +227,8 @@ try {
       await page.waitForTimeout(600);
     }
     if(view==='learning'){
-      await page.waitForFunction(()=>Boolean(window.__pinkieStudyDesk),{timeout:20000});
-      await page.evaluate(()=>window.__pinkieStudyDesk.go('today'));
+      await page.waitForFunction(()=>Boolean(window.Pinkie.learning.desk),{timeout:20000});
+      await page.evaluate(()=>window.Pinkie.learning.desk.go('today'));
       await page.waitForSelector('#pinkie-study-desk',{state:'visible'});
       await page.waitForTimeout(1800);
     }

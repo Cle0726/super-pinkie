@@ -4,6 +4,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
+
+// Query rules shipped in the actual Control UI bundle, not retired injection CSS.
+// Normalize only minifier spelling/whitespace; keep selectors and declarations intact.
+const nativeAppsCss = (await controlStyles('.pk-apps-dialog', '.pk-apps-update'))
+  .replace(/\[data-(laolao-mode|theme)=([a-z]+)\]/g, '[data-$1="$2"]')
+  .replace(/\s*>\s*/g, ' > ')
+  .replace(/@media\s*\(/g, '@media (')
+  .replace(/\s*\{\s*/g, ' { ')
+  .replace(/\s*\}/g, ' }\n')
+  .replace(/(@media \(max-width:780px\) \{ )\s*/g, '$1')
+  .replace(/\}\n\s*\}/g, '} }');
+
 import {ArtifactStore} from '../services/mode-architecture/artifacts.mjs';
 import {DesktopApps, OFFLINE_CSP, appIdFor, icnsFromPng, icoFromPng, registerDesktopApps, safeAppName, withOfflinePolicy}
   from '../services/mode-architecture/desktop-apps.mjs';
@@ -236,7 +249,7 @@ test('A9 Metre 夜间装到桌面对话框主按钮字对比度 ≥ 4.5:1（uire
   // 主按钮字跟 --pk-apps-on-accent 走，默认仍是白字（日间和别的对话框不变）。
   assert.match(read('laolao-artifacts.css'), /\.pk-apps-dialog\) \.laolao-modal__button--primary \{[^}]*color:var\(--pk-apps-on-accent,#fff\)/);
   // 只在 Metre 夜间、只在 .pk-apps-dialog 里换成面板深色。
-  const rule = read('laolao-desktop-apps.css').match(/^html\[data-laolao-mode="metre"\]:is\(\[data-pinkie-night\],\[data-theme="dark"\]\) \.pk-apps-dialog \{ --pk-apps-on-accent:var\(--metre-surface,(#[0-9A-Fa-f]{6})\) \}$/m);
+  const rule = nativeAppsCss.match(/^html\[data-laolao-mode="metre"\]:is\(\[data-pinkie-night\],\[data-theme="dark"\]\) \.pk-apps-dialog \{ --pk-apps-on-accent:var\(--metre-surface,(#[0-9A-Fa-f]{6})\) \}$/m);
   assert.ok(rule, '夜间对话框要设 --pk-apps-on-accent');
   assert.equal(rule[1].toLowerCase(), surface.toLowerCase());
   assert.ok(ratio(surface, accent) >= 4.5, `夜间主按钮 ${surface} / ${accent} = ${ratio(surface, accent).toFixed(2)}`);
@@ -259,7 +272,7 @@ test('A11 碧琪各模式下装到桌面 / 卸载确认主按钮字对比度 ≥
   assert.ok(night.some(c => ratio([255, 255, 255], rgb(c)) < 4.5), '白字本来就不够，这条测试才有意义');
   // 主按钮底跟 --pk-apps-accent 走，默认仍是 --pa-accent（别的对话框不变）。
   assert.match(read('laolao-artifacts.css'), /\.pk-apps-dialog\) \.laolao-modal__button--primary \{ background:var\(--pk-apps-accent,var\(--pa-accent\)\)/);
-  const css = read('laolao-desktop-apps.css');
+  const css = nativeAppsCss;
   const mix = css.match(/^html:not\(\[data-laolao-mode="metre"\]\):not\(\[data-pinkie-night\]\) \.pk-apps-dialog \{ --pk-apps-accent:color-mix\(in srgb,var\(--pa-accent\) (\d+)%,#000\) \}$/m);
   assert.ok(mix, '日间对话框要压暗主按钮底');
   const ink = css.match(/^html\[data-pinkie-night\]:not\(\[data-laolao-mode="metre"\]\) \.pk-apps-dialog \{ --pk-apps-on-accent:(#[0-9a-fA-F]{6}) \}$/m);
@@ -274,7 +287,7 @@ test('A11 碧琪各模式下装到桌面 / 卸载确认主按钮字对比度 ≥
 test('A12 跟进：权限勾选框跟主色、「更新成新版本」是主按钮（同一套对比度变量）、应用行说明栏占满不挤断', () => {
   const root = path.resolve(import.meta.dirname, '..');
   const read = file => fs.readFileSync(path.join(root, 'ui/injections', file), 'utf8');
-  const css = read('laolao-desktop-apps.css'), js = read('laolao-desktop-apps.js');
+  const css = nativeAppsCss, js = read('laolao-desktop-apps.js');
   // ① 勾选框 accent-color 跟主按钮底色同一个变量。
   assert.match(css, /^\.pk-apps-dialog__perm input \{[^}]*accent-color:var\(--pk-apps-accent,var\(--pa-accent\)\)/m);
   // ② 「更新成新版本」带 pk-apps-update，底 / 字跟对话框主按钮同一套变量；设置卡片里也设了这套变量（日压暗、夜深字、Metre 夜面板色）。
@@ -292,7 +305,13 @@ test('A12 跟进：权限勾选框跟主色、「更新成新版本」是主按�
   // Metre 皮肤用 !important 把 .pinkie-art-btn 全压成透明描边：主按钮不挂这个类，自己带尺寸；本文件不加 !important。
   assert.doesNotMatch(js, /'pinkie-art-btn[^']*pk-apps-update/);
   assert.match(css, /^\.pk-apps-row \.pk-apps-update \{ height:28px;/m);
-  assert.doesNotMatch(css, /!important/);
+  // The old standalone stylesheet contained no !important. Check the same app-owned
+  // rules in the combined native sheet; unrelated legacy-compatible selectors may use it.
+  const appRules = [...css.matchAll(/([^{}]+)\{([^{}]+)\}/g)]
+    .filter(([, selector]) => /(?:^|\s)\.pk-apps-(?:row|dialog__perm|card|dialog)(?:[\s.:]|$)/.test(selector.trim()) &&
+      !selector.includes('.laolao-modal:is'));
+  assert.ok(appRules.length >= 10, 'native app rules found');
+  for (const [rule] of appRules) assert.doesNotMatch(rule, /!important/);
   // ③ 应用行说明占满、按钮按内容宽（默认设置行左栏 .34fr 会把「作品有新版本…」挤成两三行）；窄屏照旧上下排。
   // 「第三方许可」那行（.pinkie-user-settings__notices 里）同一条规则（协调者 22:00 ③：820 说明末字别单独一行）。
   const rowSel = '#laolao-user-settings :is\\(\\.pk-apps-row,\\.pinkie-user-settings__notices > \\.pinkie-user-settings__row\\)\\.pinkie-user-settings__row';
@@ -303,7 +322,7 @@ test('A12 跟进：权限勾选框跟主色、「更新成新版本」是主按�
 test('A14 协调者 22:00：共享对话框按钮有圆角形状（碧琪胶囊 / Metre 6px）；减少动态效果时模式切换的「v」箭头仍是转过的（不再显示成「⌟」）', () => {
   const root = path.resolve(import.meta.dirname, '..');
   const read = file => fs.readFileSync(path.join(root, 'ui/injections', file), 'utf8');
-  const css = read('laolao-desktop-apps.css'), theme = read('laolao-theme.css');
+  const css = nativeAppsCss, theme = read('laolao-theme.css');
   // ① 原来 .laolao-modal__button 没有任何基础形状（浏览器默认直角）。
   assert.match(css, /^:where\(\.laolao-modal\) \.laolao-modal__button \{[^}]*border-radius:999px/m);
   assert.match(css, /^html\[data-laolao-mode="metre"\] :where\(\.laolao-modal\) \.laolao-modal__button \{ border-radius:6px \}$/m);
@@ -320,7 +339,7 @@ test('A14 协调者 22:00：共享对话框按钮有圆角形状（碧琪胶囊 
 test('A13 共享皮肤主按钮（项目设置「保存」/ 快捷键一览）用装到桌面那套对比度变量，值跟 .pk-apps-dialog 一致（A11 量过 ≥ 4.5:1）', () => {
   const root = path.resolve(import.meta.dirname, '..');
   const read = file => fs.readFileSync(path.join(root, 'ui/injections', file), 'utf8');
-  const apps = read('laolao-desktop-apps.css'), skin = apps;
+  const apps = nativeAppsCss, skin = apps;
   const scopes = [
     'html:not\\(\\[data-laolao-mode="metre"\\]\\):not\\(\\[data-pinkie-night\\]\\)',
     'html\\[data-pinkie-night\\]:not\\(\\[data-laolao-mode="metre"\\]\\)',
