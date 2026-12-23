@@ -128,7 +128,7 @@
     return li;
   }
 
-  function confirmBox(plan) {
+  function confirmBox(plan, opener) {
     return new Promise(resolve => {
       const mask = el('div', 'laolao-modal-mask pinkie-ckpt-mask');
       const box = el('div', 'laolao-modal pinkie-ckpt-modal');
@@ -165,7 +165,12 @@
       buttons.append(cancel, ok);
       box.append(error, buttons);
       mask.append(box);
-      const done = value => { mask.remove(); document.removeEventListener('keydown', onKey, true); resolve(value); };
+      const done = (value, restoreFocus = true) => {
+        const ownedFocus = box.contains(document.activeElement);
+        mask.remove(); document.removeEventListener('keydown', onKey, true);
+        if (restoreFocus && ownedFocus && opener.isConnected && opener.getAttribute('aria-disabled') !== 'true') opener.focus({preventScroll: true});
+        resolve(value);
+      };
       const onKey = event => {
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!ok.disabled) done(null); return; }
         if (event.key !== 'Tab') return;
@@ -182,7 +187,7 @@
         overwrite: [...box.querySelectorAll('input[type=checkbox]:checked')].map(node => node.value),
         busy(on) { ok.disabled = cancel.disabled = on; ok.textContent = on ? '正在回退…' : LABEL; },
         fail(text) { error.textContent = text; error.hidden = false; },
-        close: () => done(null),
+        close: () => done(null, false),
         retry: () => new Promise(next => { resolve = next; }),
       });
       document.body.append(mask);
@@ -212,7 +217,7 @@
       const plan = await call('pinkie.checkpoint.preview', {sessionKey: key, assistantEntryId});
       if (!plan.ok) { toast(plan.error || '没回退成功，请稍后再试'); return; }
       if (plan.running) { toast(BUSY); return; }
-      let pending = confirmBox(plan);
+      let pending = confirmBox(plan, btn);
       for (let answer = await pending; answer; answer = await pending) {
         pending = answer.retry();
         answer.busy(true);

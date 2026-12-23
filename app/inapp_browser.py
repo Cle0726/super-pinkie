@@ -819,9 +819,13 @@ class BrowserManager:
             process = self.host_process
             was_running = bool(process and process.poll() is None)
             visible = was_running
+            desk_open = False
+            restore = True
             if was_running:
                 status = self.request({"id": uuid.uuid4().hex, "action": "status"}, launch=False)
                 visible = bool(status.get("ok") and status.get("result", {}).get("open"))
+                desk_open = bool(status.get("result", {}).get("deskOpen"))
+                restore = visible or bool(status.get("result", {}).get("tabs"))
                 self._send_host({"action": "quit"})
                 try:
                     process.wait(8)
@@ -830,9 +834,9 @@ class BrowserManager:
                 self.host_conn = None
                 self.host_ready.clear()
             if was_running:
-                self._spawn_host(proxy_port, hidden=not visible, restore=True)
-        if was_running:
-            self.host_ready.wait(HOST_START_TIMEOUT)
+                self._spawn_host(proxy_port, hidden=not visible, restore=restore)
+        if was_running and self.host_ready.wait(HOST_START_TIMEOUT) and desk_open:
+            self.request({"action": "deskShow"}, launch=False)
 
     def request(self, message: Dict[str, Any], launch: bool = True, timeout: Optional[float] = None) -> Dict[str, Any]:
         request_id = str(message.get("id") or uuid.uuid4().hex)

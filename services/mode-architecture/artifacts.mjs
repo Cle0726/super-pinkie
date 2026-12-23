@@ -12,17 +12,28 @@ import {agentForMode, isTempKey} from './session-temp.mjs';
 // bound project folder or the media output folder, becomes one artifact with
 // a version history. Snapshots live under <plugin state>/artifacts/<id>/<v>.<ext>.
 // Temp sessions are never recorded.
-export const ARTIFACT_EXTS = new Set(['html', 'htm', 'md', 'svg', 'pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'docx', 'pptx', 'xlsx', 'csv', 'mp4']);
+export const ARTIFACT_EXTS = new Set(['html', 'htm', 'md', 'markdown', 'svg', 'pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'docx', 'pptx', 'xlsx', 'csv', 'tsv', 'mp4', 'mov', 'webm', 'm4v', 'mp3', 'm4a', 'wav', 'avif', 'bmp']);
 export const LIMITS = Object.freeze({snapshotBytes: 20 * 1024 * 1024, versions: 50, totalBytes: 2 * 1024 * 1024 * 1024});
-const KIND = {html: 'html', htm: 'html', md: 'doc', pdf: 'doc', docx: 'doc', svg: 'image', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', pptx: 'slides', xlsx: 'sheet', csv: 'sheet', mp4: 'video'};
+const KIND = {html: 'html', htm: 'html', md: 'doc', markdown: 'doc', pdf: 'doc', docx: 'doc', svg: 'image', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', pptx: 'slides', xlsx: 'sheet', csv: 'sheet', tsv: 'sheet',
+  mp4: 'video', mov: 'video', webm: 'video', m4v: 'video', mp3: 'audio', m4a: 'audio', wav: 'audio', avif: 'image', bmp: 'image'};
+// Source files and plain text are works only when explicitly delivered. Never
+// start collecting arbitrary edits to a workspace's code or configuration.
+const DELIVERY_TEXT = new Set('txt json js mjs cjs ts tsx jsx css scss py swift go rs rb c h cpp hpp java kt sql sh bash zsh yaml yml xml'.split(' '));
 export const KINDS = Object.freeze([...new Set(Object.values(KIND))]);
-const IMAGE_MIME = {png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif'};
+const BINARY_MIME = {
+  pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v', webm: 'video/webm',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', avif: 'image/avif', bmp: 'image/bmp',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif'};
 const WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'multi_edit', 'create', 'update']);
-const MAKE_TOOLS = /^(?:image_generate|imagegen|video_generate|canvas|canvas_\w+)$/i;
+const COMMAND = /^(?:exec|exec_command|shell|shell_run|[a-z_]+_exec)$/i;
+const MAKE_TOOLS = /^(?:image_generate|image_gen|generate_image|imagegen|video_generate|canvas|canvas_\w+)$/i;
 const PATH_KEYS = ['path', 'file_path', 'filePath', 'target', 'destination', 'dest', 'outputPath', 'output_path', 'output'];
 
 const extOf = file => path.extname(file).slice(1).toLowerCase();
-export const kindOf = file => KIND[extOf(file)] || '';
+export const kindOf = file => KIND[extOf(file)] || (DELIVERY_TEXT.has(extOf(file)) ? 'doc' : '');
 const inside = (root, target) => Boolean(root) && (target === root || target.startsWith(root.endsWith(path.sep) ? root : root + path.sep));
 export function artifactId(file, platform = process.platform) {
   const normal = path.resolve(file);
@@ -50,6 +61,8 @@ export function producedPaths(event = {}) {
   } else if (MAKE_TOOLS.test(name)) {
     for (const key of PATH_KEYS) if (typeof params[key] === 'string') found.push(params[key]);
     for (const text of strings(event.result)) {
+      if (text.length > 8192) continue;
+      found.push(text.trim().replace(/^MEDIA:\s*/i, ''));
       for (const m of text.matchAll(/(?:file:\/\/)?(?:~|[A-Za-z]:)?[\\/][^\s"'<>|*?`]+/g)) found.push(m[0].replace(/[),.;:\]}]+$/, ''));
     }
   } else return [];
@@ -58,7 +71,8 @@ export function producedPaths(event = {}) {
 
 function resolvePath(raw, {home, cwd}) {
   let value = String(raw || '').trim();
-  if (!value || /[\0\r\n]/.test(value)) return '';
+  if (!value || /[\0\r\n]/.test(value) || /^[\\/]{2}/.test(value)) return '';
+  if (/^file:\/\/[^/]/i.test(value)) return '';
   if (/^file:\/\//i.test(value)) { try { value = fileURLToPath(value); } catch { return ''; } }
   else if (value === '~' || value.startsWith('~/')) value = path.join(home, value.slice(2));
   if (!path.isAbsolute(value)) {
@@ -66,6 +80,29 @@ function resolvePath(raw, {home, cwd}) {
     value = path.resolve(cwd, value);
   }
   try { return fs.realpathSync(value); } catch { return ''; }
+}
+
+// Commands may only contribute named output candidates, never a directory crawl.
+// Keep before/after stats so a command that only reads a file cannot publish it.
+function commandPaths(event) {
+  const paths = new Set();
+  const params = event.params || {};
+  for (const text of [params.command, params.cmd, ...strings(event.result)]) {
+    if (typeof text !== 'string' || text.length > 65536) continue;
+    for (const m of text.matchAll(/["'\x60]([^"'\x60\r\n]+)["'\x60]|[^\s"'<>|;=()\x60]+/g)) {
+      const value = (m[1] || m[0]).replace(/^MEDIA:/i, '').replace(/[.,:，。]+$/, '');
+      if (value.length < 2048 && ARTIFACT_EXTS.has(extOf(value))) paths.add(value);
+      if (paths.size >= 40) return [...paths];
+    }
+  }
+  return [...paths];
+}
+
+function stamp(file) {
+  try {
+    const stat = fs.statSync(file);
+    return stat.isFile() ? [stat.size, stat.mtimeMs, stat.ctimeMs].join(':') : '';
+  } catch { return ''; }
 }
 
 function hashFile(file) {
@@ -98,10 +135,19 @@ export class ArtifactStore {
   save() { writeSessionJson(this.file, this.cache); }
   snapshotPath(id, v, ext) { return path.join(this.root, id, `${v}.${ext}`); }
 
+  recordDelivery({files, sessionKey, runId}) {
+    if (!agentOf(sessionKey) || isTempKey(sessionKey)) return;
+    for (const file of files.filter(file => ARTIFACT_EXTS.has(extOf(file)) || DELIVERY_TEXT.has(extOf(file))).slice(0, 20)) {
+      this.record({file, sessionKey, runId, source:'delivery'});
+    }
+  }
+
   // One produced file → maybe one new version. Returns the item, or null when
   // the file is not an artifact. Unchanged content adds no version.
   record({file, sessionKey = '', runId = '', source = 'tool'}) {
-    if (!file || !ARTIFACT_EXTS.has(extOf(file))) return null;
+    if (!file) return null;
+    if (!ARTIFACT_EXTS.has(extOf(file)) &&
+        !(['delivery', 'restore'].includes(source) && DELIVERY_TEXT.has(extOf(file)))) return null;
     let stat;
     try { stat = fs.statSync(file); } catch { return null; }
     if (!stat.isFile()) return null;
@@ -168,7 +214,7 @@ export class ArtifactStore {
       id: item.id, path: item.path, kind: item.kind, title: item.title, sessionKey: item.sessionKey, mode: item.mode,
       runId: item.runId, createdAt: item.createdAt, updatedAt: item.updatedAt, exists,
       size: latest.size || 0, version: latest.v || 0, total: item.versions.length,
-      versions: item.versions.map(({v, ts, size, runId, source, snapshot}) => ({v, ts, size, runId, source, snapshot: Boolean(snapshot)})),
+      versions: item.versions.map(({v, ts, size, runId, source, sessionKey, snapshot}) => ({v, ts, size, runId, source, sessionKey, snapshot: Boolean(snapshot)})),
     };
   }
   list({mode, query, kind, sessionKey, runId, limit = 60, cursor} = {}) {
@@ -215,9 +261,9 @@ export class ArtifactStore {
     const updated = this.record({file: item.path, sessionKey: sessionKey || item.sessionKey, runId: '', source: 'restore'});
     return {ok: true, v: updated?.versions.at(-1)?.v || last?.v || 0};
   }
-  // Small previews for the library (thumbnails, html/markdown preview) without
-  // a native file bridge: images ≤ 4 MB as base64, text ≤ 1 MB as utf8.
-  read(id, v) {
+  // Send large previews in bounded chunks. Every request addresses an indexed
+  // version, never a filesystem path supplied by the renderer.
+  read(id, v, offset = 0) {
     const item = this.item(id);
     const version = v ? item.versions.find(entry => entry.v === Number(v)) : item.versions.at(-1);
     if (!version) throw new Error('没有这个版本');
@@ -225,15 +271,22 @@ export class ArtifactStore {
       : version === item.versions.at(-1) ? item.path : '';
     if (!file || !fs.existsSync(file)) throw new Error('这个版本没有存副本');
     const ext = extOf(item.path);
+    if (artifactId(fs.realpathSync(file)) !== artifactId(file)) throw new Error('原文件位置已变化');
     const size = fs.statSync(file).size;
-    const text = ['html', 'htm', 'md', 'csv', 'svg'].includes(ext);
-    const limit = text ? 1024 * 1024 : 4 * 1024 * 1024;
+    const text = DELIVERY_TEXT.has(ext) || ['html', 'htm', 'md', 'markdown', 'csv', 'tsv', 'svg'].includes(ext);
+    const limit = text ? 1024 * 1024 : 64 * 1024 * 1024;
     if (size > limit) return {ok: true, tooLarge: true, size, v: version.v};
-    if (!text && !IMAGE_MIME[ext]) return {ok: true, unsupported: true, size, v: version.v};
-    const buffer = fs.readFileSync(file);
+    if (!text && !BINARY_MIME[ext]) return {ok: true, unsupported: true, size, v: version.v};
+    if (!Number.isSafeInteger(offset) || offset < 0 || (offset && (text || offset >= size))) throw new Error('预览位置无效');
+    const buffer = Buffer.alloc(text ? size : Math.min(384 * 1024, size - offset));
+    const fd = fs.openSync(file, 'r');
+    try {
+      if (fs.readSync(fd, buffer, 0, buffer.length, offset) !== buffer.length) throw new Error('文件已变化，请重新打开');
+    } finally { fs.closeSync(fd); }
+    const next = offset + buffer.length;
     return text
       ? {ok: true, v: version.v, size, mime: ext === 'svg' ? 'image/svg+xml' : 'text/plain', encoding: 'utf8', data: buffer.toString('utf8')}
-      : {ok: true, v: version.v, size, mime: IMAGE_MIME[ext], encoding: 'base64', data: buffer.toString('base64')};
+      : {ok: true, v: version.v, size, mime: BINARY_MIME[ext], ...(next < size ? {next} : {}), encoding: 'base64', data: buffer.toString('base64')};
   }
   remove(id) {
     const data = this.load();
@@ -272,36 +325,55 @@ export function registerArtifacts(api, {root, stateDir = openclawStateDir(), bin
   method('pinkie.artifacts.version', ({id, v}) => store.versionPath(id, v));
   method('pinkie.artifacts.restore', ({id, v, key}) => store.restore(id, v, {sessionKey: key}));
   method('pinkie.artifacts.remove', ({id}) => store.remove(id));
-  method('pinkie.artifacts.read', ({id, v}) => store.read(id, v));
+  method('pinkie.artifacts.read', ({id, v, offset}) => store.read(id, v, offset));
   // after_tool_call's ctx carries no workspace; remember the one the tool
   // started with, and fall back to the agent's configured workspace.
   const started = new Map();
   const agentDir = workspaceFor || (agentId => { try { return agentWorkspace(runtimeConfig(api), agentId, {home}); } catch { return ''; } });
   api.on?.('before_tool_call', (event, ctx = {}) => {
     const id = String(event?.toolCallId || ctx.toolCallId || '');
-    const dir = ctx.workspaceDir || ctx.workspace;
-    if (!id || !dir || !producedPaths(event).length) return;
-    started.set(id, dir);
+    const command = COMMAND.test(event.toolName || event.name);
+    if (!id || (!command && !MAKE_TOOLS.test(event.toolName || event.name) && !producedPaths(event).length)) return;
+    const key = ctx.sessionKey || event.sessionKey || '';
+    if (!agentOf(key) || isTempKey(key)) return;
+    const dir = ctx.workspaceDir || ctx.workspace || agentDir(agentOf(key));
+    const cwd = event.params?.cwd || event.params?.workdir || bindings()[key]?.root || dir;
+    const before = new Map();
+    if (command) {
+      const roots = artifactRoots({...ctx, workspaceDir: dir}, {stateDir, bindings, home});
+      for (const raw of commandPaths(event)) {
+        const file = resolvePath(raw, {home, cwd});
+        before.set(raw, file && roots.some(root => inside(root, file)) ? stamp(file) : '');
+      }
+    }
+    started.set(id, {dir, key, cwd, before, at: Date.now()});
     if (started.size > 500) started.delete(started.keys().next().value);
   }, {priority: -10890});
   api.on?.('after_tool_call', (event, ctx = {}) => {
     try {
-      const sessionKey = String(ctx.sessionKey || event?.sessionKey || '');
+      const callId = String(event.toolCallId || ctx.toolCallId || '');
+      const start = started.get(callId);
+      started.delete(callId);
+      const sessionKey = String(ctx.sessionKey || event?.sessionKey || start?.key || '');
+      if (start && start.key !== sessionKey) return;
       if (!agentOf(sessionKey) || isTempKey(sessionKey)) return;
       if (event?.error || event?.result?.isError === true) return;
-      const raws = producedPaths(event);
+      const command = COMMAND.test(event.toolName || event.name);
+      if (command && (!start || event.result?.details?.exitCode > 0 || event.result?.exitCode > 0)) return;
+      const raws = command ? [...new Set([...start.before.keys(), ...commandPaths(event)])] : producedPaths(event);
       if (!raws.length) return;
       const params = event.params && typeof event.params === 'object' ? event.params : {};
       const binding = bindings()[sessionKey];
-      const callId = String(event.toolCallId || ctx.toolCallId || '');
-      const workspaceDir = ctx.workspaceDir || started.get(callId) || agentDir(agentOf(sessionKey));
-      started.delete(callId);
-      const cwd = String(params.cwd || params.workdir || binding?.root || workspaceDir || '');
+      const workspaceDir = ctx.workspaceDir || ctx.workspace || start?.dir || agentDir(agentOf(sessionKey));
+      const cwd = String(params.cwd || params.workdir || start?.cwd || binding?.root || workspaceDir || '');
       const roots = artifactRoots({...ctx, workspaceDir}, {stateDir, bindings, home});
       const runId = String(ctx.runId || event.runId || '');
       for (const raw of raws.slice(0, 20)) {
         const file = resolvePath(raw, {home, cwd});
         if (!file || !roots.some(dir => inside(dir, file))) continue;
+        if (command) {
+          if (start.before.has(raw) ? stamp(file) === start.before.get(raw) : fs.statSync(file).mtimeMs < start.at) continue;
+        }
         store.record({file, sessionKey, runId});
       }
     } catch (error) {

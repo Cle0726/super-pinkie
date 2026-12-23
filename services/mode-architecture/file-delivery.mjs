@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {cleanReplyText} from './reply-hygiene.mjs';
 
-const MODES = new Set(['main', 'project', 'thinking', 'learning']);
+const MODES = new Set(['main', 'project', 'thinking', 'learning', 'metre']);
 const INTERNAL_SESSION = /:(?:subagent|internal-session-effects|cron|heartbeat):/i;
 const INTERNAL_CONTROL = /\u2063|pinkie-(?:tier|integrity|watchdog|marathon)|自动续接保护|档位控制器|档位续跑|全局交付真实性门禁/i;
 const MEDIA_LINE = /^\s*MEDIA\s*:/im;
@@ -29,7 +29,7 @@ function inside(root, file) {
 
 function absolutePath(raw, home, cwd) {
   let value = String(raw || '').trim();
-  if (!value || /[\0\r\n]/.test(value)) return '';
+  if (!value || /[\0\r\n]/.test(value) || /^(?:[\\/]{2}|file:\/\/[^/])/i.test(value)) return '';
   if (/^file:\/\//i.test(value)) {
     try { value = fileURLToPath(value); } catch { return ''; }
   } else if (value.startsWith('~/')) value = path.join(home, value.slice(2));
@@ -75,6 +75,9 @@ export function deliveryPathsFromText(text = '') {
   const body = withoutFences(text);
   const values = [];
   for (const match of body.matchAll(/`([^`\r\n]+)`/g)) values.push(match[1]);
+  for (const link of body.matchAll(/\]\(\s*<?((?:\/(?!\/)|~\/|file:\/\/\/|[A-Za-z]:[\\/])[^)\r\n>]+)>?\s*\)/g)) {
+    try { values.push(decodeURIComponent(link[1].trim())); } catch {}
+  }
   for (const line of body.split('\n')) {
     const value = line.trim().replace(/^(?:[-*]\s+|\d+[.)]\s+)/, '');
     if (/^(?:\/|~\/|file:\/\/|[A-Za-z]:[\\/])/.test(value)) values.push(value);
@@ -142,8 +145,9 @@ function sameSession(record, event = {}, ctx = {}) {
 }
 
 export class FileDeliveryTracker {
-  constructor({supervisor, homeDirectory = os.homedir(), now = Date.now, finalTtlMs = FINAL_TTL_MS} = {}) {
+  constructor({supervisor, onDelivery, homeDirectory = os.homedir(), now = Date.now, finalTtlMs = FINAL_TTL_MS} = {}) {
     this.supervisor = supervisor;
+    this.onDelivery = onDelivery;
     this.home = fs.realpathSync(homeDirectory);
     this.now = now;
     this.finalTtlMs = Math.min(FINAL_TTL_MS, Math.max(1, finalTtlMs));
@@ -253,6 +257,16 @@ export class FileDeliveryTracker {
     const files = this.files(text, current.record);
     const final = {sessionKey: current.record.sessionKey, sessionId: current.record.sessionId,
       startedAt: current.record.startedAt, hash: fingerprint(text), files, at: this.now()};
+    // Only publish validated, explicitly delivered outputs backed by evidence
+    // from this turn. Never index arbitrary links from a conversation.
+    const published = MEDIA_LINE.test(text)
+      ? this.files(text.split(/\r?\n/).filter(line => MEDIA_LINE.test(line))
+        .map(line => line.replace(/^\s*MEDIA\s*:\s*/i, '')).join('\n'), current.record)
+      : files;
+    if (published.length && this.finals.get(current.runId)?.hash !== final.hash) {
+      try { this.onDelivery?.({files:published, sessionKey:final.sessionKey, runId:current.runId}); }
+      catch { /* Losing a library entry must not interrupt delivery. */ }
+    }
     this.finals.set(current.runId, final);
     this.prune();
     return final;

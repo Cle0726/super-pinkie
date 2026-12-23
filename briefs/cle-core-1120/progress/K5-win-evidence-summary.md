@@ -1,6 +1,14 @@
 # K5 · Windows 预演证据摘要
 
-## 最新状态（2026-12-03 · c.5 正式隔离实测）
+## 最新状态（2026-12-22 · v2027.1.1 正式隔离实测）
+
+旧包 Release `v2.5.54`：`89f68cd9eadbf1cd8674e3759df74a42435f74e7645e63906fcd43004ec779c9`（`guard=true, channel="release", version="2.5.54", commit="ca183547..."`，无 `core` 字段）；新包来自全绿主线 CI [50982594579](https://github.com/Cle0726/super-pinkie/actions/runs/50982594579) artifact `17516573527`（commit `eb6631821ca0d91b491ba5546523dfdb7e4ccd8c`，归档 SHA-256 `0b49b41a88f45357c5e3ef089c15b6cbeae2fc9abe08489a91cb74c5bd28cfb5`），`build-info.json` 实查 `guard=false`、`channel="cle"`、`version="2.5.56"`、`core="cle"`、`coreVersion="2027.1.1"`、`coreSha256="d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b"`。
+
+未设 `CLE_EXPECT_CHANNEL`，`backup-current.py --yes` / `install-cle.py --yes` / `restore.py --yes` 及两阶段 4/4 `setup.py` 均 `rc=0`。六类合成资产在隔离端口 `3962` 下三阶段均经网关 RPC、包内 `SessionTitles.record` 与技能 CLI 实际读出且完全一致（`all_reads_equal=true`）；10 个非配置用户文件三阶段逐字节一致，`openclaw.json` 升级后唯一递归 diff 为新增 `/session/reset/mode = "idle"`（`c70064bb...` → `4a7051dc...`），回退后 11 个文件全与升级前逐字节一致（`rollback_hashes_equal_s1=true`）。C4 正式环境快照开工/收工一致（`c4_unchanged=true`），隔离目录 `F:\tmp\k5-win-v2027-1-1` 已清理。指定单元测试 `build_channel_test.py` + `cle_pkg_win_test.py` **19/19 OK**。完整逐类读出与全部 SHA-256 见 [K5-win.md](K5-win.md)。
+
+限制：未测真实 LLM 引用、真注册表/真计划任务/桌面安装器，未使用 OS 级写入沙箱，正式目录仅比对根元数据与 18789 端口快照，用户 HOME 扩展不随 App 回退。
+
+## 历史状态（2026-12-03 · c.5 正式隔离实测）
 
 旧包 Release v2.5.54：`89f68cd9eadbf1cd8674e3759df74a42435f74e7645e63906fcd43004ec779c9`；新包来自成功主线 CI [47130592668](https://github.com/Cle0726/super-pinkie/actions/runs/47130592668)，commit `e3dcbbf31e031b2b059beffae5c4cb48c3644ba6`，归档 `5d036c83457f03ade8f633b688430f6a28a5d0e4cf4e8e3fbc3c5d9688a137a3`，build-info 的 `core=cle`、`coreVersion=2026.7.1-2-c.5`、`coreSha256=5b628a1604e870202e01b3e3383ad976c0c5b39afe40656bfaf584b42f1f9b79` 已实查。
 

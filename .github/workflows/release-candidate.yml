@@ -12,7 +12,14 @@ on:
     inputs:
       old_tag:
         description: "Current user version to upgrade from"
-        default: v2.5.55
+        default: v2.5.56
+      platforms:
+        description: "Target desktop platforms to build and verify (all or windows)"
+        type: choice
+        options:
+          - all
+          - windows
+        default: all
 
 permissions:
   contents: read
@@ -37,6 +44,7 @@ jobs:
   macos-release-package:
     # Build the signed package here once. The tag workflow must reuse these bytes.
     # Verify packaging without a tag; do not upload a public release asset.
+    if: ${{ inputs.platforms != 'windows' }}
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -157,7 +165,7 @@ jobs:
         timeout-minutes: 16
         env:
           GH_TOKEN: ${{ github.token }}
-          OLD_TAG: ${{ inputs.old_tag || 'v2.5.55' }}
+          OLD_TAG: ${{ inputs.old_tag || 'v2.5.56' }}
         run: |
           version="$(tr -d '[:space:]' < VERSION)"
           smoke="$RUNNER_TEMP/mac-native-smoke"
@@ -169,11 +177,8 @@ jobs:
           ditto -x -k "dist/super-pinkie-macos-$version.zip" "$smoke/new"
           ditto -x -k "$smoke/download/super-pinkie-macos-${OLD_TAG#v}.zip" "$smoke/old"
           unset GH_TOKEN
-          # 2.5.56 only: one transient readiness timeout shared across both candidate launches.
+          # Do not carry forward the one-off readiness allowance from the last release.
           unset PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/main && "$OLD_TAG" == v2.5.55 && "$version" == 2.5.56 && "$GITHUB_RUN_ATTEMPT" == 1 ]]; then
-            export PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT=1
-          fi
           python3 tools/k5-candidate-migration/mac_stock_diagnostic.py --app "$smoke/new" --old-app "$smoke/old"
       - name: Retain the exact successful Mac ZIP for promotion and rollback checks
         if: ${{ success() && steps.mac_activation.outcome == 'success' }}
@@ -294,7 +299,7 @@ jobs:
     secrets: inherit
     with:
       app_artifact: windows-onedir
-      old_tag: ${{ inputs.old_tag || 'v2.5.55' }}
+      old_tag: ${{ inputs.old_tag || 'v2.5.56' }}
 
   windows-legacy-smoke:
     # The tag workflow also exercises this older profile. Don't discover a
@@ -313,7 +318,7 @@ jobs:
     secrets: inherit
     with:
       candidate_artifact: windows-rc-portable
-      from_tags: ${{ inputs.old_tag || 'v2.5.55' }}
+      from_tags: ${{ inputs.old_tag || 'v2.5.56' }}
 
   windows-live-channel-update:
     # GitHub's /releases/latest was pinned to v2.5.32. Users following that
@@ -334,7 +339,7 @@ jobs:
     env:
       PYTHONUTF8: '1'
       PINKIE_EXPECTED_COMMIT: ${{ github.sha }}
-      OLD_TAG: ${{ inputs.old_tag || 'v2.5.55' }}
+      OLD_TAG: ${{ inputs.old_tag || 'v2.5.56' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -354,13 +359,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ($env:OLD_TAG -ne 'v2.5.55' -or (Get-Content VERSION -Raw).Trim() -ne '2.5.56') { throw 'Migration baseline requires an explicitly reviewed update for another release' }
+          if ($env:OLD_TAG -ne 'v2.5.56' -or (Get-Content VERSION -Raw).Trim() -ne '2.5.57') { throw 'Migration baseline requires an explicitly reviewed update for another release' }
           $root = Join-Path $env:RUNNER_TEMP 'pinkie-k5-migration'
           New-Item -ItemType Directory -Path $root | Out-Null
-          gh release download $env:OLD_TAG -R "${{ github.repository }}" -p 'super-pinkie-windows-2.5.55-portable.zip' -D $root
+          gh release download $env:OLD_TAG -R "${{ github.repository }}" -p 'super-pinkie-windows-2.5.56-portable.zip' -D $root
           if ($LASTEXITCODE) { throw 'Published Windows baseline unavailable' }
-          $old = Join-Path $root 'super-pinkie-windows-2.5.55-portable.zip'
-          if ((Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash.ToLowerInvariant() -ne '7bd32f18344cdce77502a3e941700cb78f687ae3dd4a6d236198ca9c859f34e2') { throw 'Windows baseline checksum mismatch' }
+          $old = Join-Path $root 'super-pinkie-windows-2.5.56-portable.zip'
+          if ((Get-FileHash -LiteralPath $old -Algorithm SHA256).Hash.ToLowerInvariant() -ne 'e3a9035806e988deb6006d906367dd181404d3531a82470cc9e41bf8ad5b97d5') { throw 'Windows baseline checksum mismatch' }
           $candidate = @(Get-ChildItem -LiteralPath candidate-portable -File -Filter '*-rc-portable.zip')
           if ($candidate.Count -ne 1) { throw 'Expected one exact candidate ZIP' }
           $case = Join-Path $root 'case'
@@ -415,7 +420,7 @@ jobs:
     timeout-minutes: 60
     env:
       PYTHONUTF8: '1'
-      OLD_TAG: ${{ inputs.old_tag || 'v2.5.55' }}
+      OLD_TAG: ${{ inputs.old_tag || 'v2.5.56' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -444,14 +449,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ($env:OLD_TAG -ne 'v2.5.55' -or (Get-Content VERSION -Raw).Trim() -ne '2.5.56') { throw 'One-file baseline requires review for another release' }
-          if ((git rev-parse --verify 'refs/tags/v2.5.55^{commit}') -ne '8517c9a8e4a942f4979d65b5315696f7cc8e60ec') { throw 'Unexpected one-file baseline commit' }
+          if ($env:OLD_TAG -ne 'v2.5.56' -or (Get-Content VERSION -Raw).Trim() -ne '2.5.57') { throw 'One-file baseline requires review for another release' }
+          if ((git rev-parse --verify 'refs/tags/v2.5.56^{commit}') -ne 'b0b2c7b2a6a3c395a25d1618dafa2327392ba156') { throw 'Unexpected one-file baseline commit' }
           $dir = Join-Path $env:RUNNER_TEMP 'k5-onefile-inputs'
           New-Item -ItemType Directory -Path $dir | Out-Null
-          gh release download v2.5.55 -R "${{ github.repository }}" -p 'super-pinkie-windows-2.5.55.exe' -D $dir
+          gh release download v2.5.56 -R "${{ github.repository }}" -p 'super-pinkie-windows-2.5.56.exe' -D $dir
           if ($LASTEXITCODE) { throw 'Published old executable unavailable' }
           $sourceZip = Join-Path $dir 'old-source.zip'
-          git archive --format=zip "--output=$sourceZip" refs/tags/v2.5.55 -- app
+          git archive --format=zip "--output=$sourceZip" refs/tags/v2.5.56 -- app
           if ($LASTEXITCODE) { throw 'Published old updater source unavailable' }
           Expand-Archive -LiteralPath $sourceZip -DestinationPath (Join-Path $dir 'old-source')
       - name: Exercise the real one-file replacer with the exact candidate and forced rollback
@@ -462,7 +467,7 @@ jobs:
           $candidate = Join-Path $env:RUNNER_TEMP "onefile-candidate/super-pinkie-windows-$version.exe"
           $sha = (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash.ToLowerInvariant()
           python -u tools/k5-candidate-migration/windows_onefile_migration.py `
-            --old (Join-Path $dir 'super-pinkie-windows-2.5.55.exe') `
+            --old (Join-Path $dir 'super-pinkie-windows-2.5.56.exe') `
             --candidate $candidate --candidate-sha $sha --commit $env:GITHUB_SHA --version $version `
             --old-source (Join-Path $dir 'old-source/app/windows_desktop.py') `
             --root (Join-Path $env:RUNNER_TEMP 'k5-onefile-migration')
@@ -477,11 +482,12 @@ jobs:
 
   macos-data-migration:
     needs: macos-release-package
+    if: ${{ inputs.platforms != 'windows' }}
     runs-on: macos-15
     timeout-minutes: 45
     env:
       PINKIE_EXPECTED_COMMIT: ${{ github.sha }}
-      OLD_TAG: ${{ inputs.old_tag || 'v2.5.55' }}
+      OLD_TAG: ${{ inputs.old_tag || 'v2.5.56' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -511,13 +517,13 @@ jobs:
         run: |
           set -euo pipefail
           version="$(tr -d '[:space:]' < VERSION)"
-          [[ "$OLD_TAG" == v2.5.55 && "$version" == 2.5.56 ]] || { echo 'Migration baseline requires review for another release' >&2; exit 1; }
+          [[ "$OLD_TAG" == v2.5.56 && "$version" == 2.5.57 ]] || { echo 'Migration baseline requires review for another release' >&2; exit 1; }
           root="$RUNNER_TEMP/k5-mac-migration"
           mkdir -- "$root"
-          gh release download "$OLD_TAG" -R "$GITHUB_REPOSITORY" -p 'super-pinkie-macos-2.5.55.zip' -D "$root"
+          gh release download "$OLD_TAG" -R "$GITHUB_REPOSITORY" -p 'super-pinkie-macos-2.5.56.zip' -D "$root"
           unset GH_TOKEN
           python3 -u tools/k5-candidate-migration/mac_probe.py --root "$root" --source . \
-            --old "$root/super-pinkie-macos-2.5.55.zip" --candidate "candidate-macos/super-pinkie-macos-$version.zip"
+            --old "$root/super-pinkie-macos-2.5.56.zip" --candidate "candidate-macos/super-pinkie-macos-$version.zip"
       - uses: actions/upload-artifact@v4
         if: ${{ success() }}
         with:
@@ -528,6 +534,7 @@ jobs:
 
   ui-parity:
     needs: [macos-release-package, windows]
+    if: ${{ inputs.platforms != 'windows' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -544,6 +551,20 @@ jobs:
 
   candidate-evidence:
     # A partial or rerun job set cannot produce a publishable receipt.
+    # Windows-only runs still require every non-Mac job to succeed and every Mac job to be skipped.
+    if: >-
+      ${{ !cancelled() &&
+      needs.verify.result == 'success' &&
+      needs.notes.result == 'success' &&
+      needs.windows.result == 'success' &&
+      needs.windows-smoke.result == 'success' &&
+      needs.windows-legacy-smoke.result == 'success' &&
+      needs.windows-in-place-update.result == 'success' &&
+      needs.windows-live-channel-update.result == 'success' &&
+      needs.windows-data-migration.result == 'success' &&
+      needs.windows-onefile-migration.result == 'success' &&
+      ((inputs.platforms == 'windows' && needs.macos-release-package.result == 'skipped' && needs.macos-data-migration.result == 'skipped' && needs.ui-parity.result == 'skipped') ||
+       (inputs.platforms != 'windows' && needs.macos-release-package.result == 'success' && needs.macos-data-migration.result == 'success' && needs.ui-parity.result == 'success')) }}
     needs:
       - verify
       - notes
@@ -560,7 +581,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      OLD_TAG: ${{ inputs.old_tag || 'v2.5.55' }}
+      OLD_TAG: ${{ inputs.old_tag || 'v2.5.56' }}
+      PLATFORMS: ${{ inputs.platforms || 'all' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -574,6 +596,7 @@ jobs:
           name: windows-release
           path: ${{ runner.temp }}/acceptance/assets
       - uses: actions/download-artifact@v4
+        if: ${{ inputs.platforms != 'windows' }}
         with:
           name: macos-release
           path: ${{ runner.temp }}/acceptance/assets
@@ -590,10 +613,12 @@ jobs:
           name: windows-onefile-migration-receipt
           path: ${{ runner.temp }}/acceptance/onefile
       - uses: actions/download-artifact@v4
+        if: ${{ inputs.platforms != 'windows' }}
         with:
           name: macos-migration-receipt
           path: ${{ runner.temp }}/acceptance/macos
       - uses: actions/download-artifact@v4
+        if: ${{ inputs.platforms != 'windows' }}
         with:
           name: macos-native-receipt
           path: ${{ runner.temp }}/acceptance/native
@@ -602,17 +627,21 @@ jobs:
         run: |
           set -euo pipefail
           version="$(tr -d '[:space:]' < VERSION)"
-          [[ "$OLD_TAG" == v2.5.55 && "$version" == 2.5.56 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$OLD_TAG" == v2.5.56 && "$version" == 2.5.57 && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+          [[ "$PLATFORMS" == all || "$PLATFORMS" == windows ]]
           previous="$(git rev-parse --verify "refs/tags/$OLD_TAG^{commit}")"
           root="$RUNNER_TEMP/acceptance"
           mkdir "$root/reports"
           cp "$root/portable/report.json" "$root/reports/windows-portable.json"
           cp "$root/startup/startup.json" "$root/reports/windows-startup.json"
           cp "$root/onefile/onefile-migration.json" "$root/reports/windows-onefile.json"
-          cp "$root/macos/receipt.json" "$root/reports/macos-migration.json"
-          cp "$root/native/stock-diagnostic-receipt.json" "$root/reports/macos-native.json"
+          if [[ "$PLATFORMS" != windows ]]; then
+            cp "$root/macos/receipt.json" "$root/reports/macos-migration.json"
+            cp "$root/native/stock-diagnostic-receipt.json" "$root/reports/macos-native.json"
+          fi
           args=(--assets "$root/assets" --receipt "$root/release-acceptance.json" --run-id "$GITHUB_RUN_ID"
-            --commit "$GITHUB_SHA" --version "$version" --previous-commit "$previous" --previous-version "${OLD_TAG#v}")
+            --commit "$GITHUB_SHA" --version "$version" --previous-commit "$previous" --previous-version "${OLD_TAG#v}"
+            --platforms "$PLATFORMS")
           python3 tools/release/candidate_evidence.py create "${args[@]}" --reports "$root/reports"
           python3 tools/release/candidate_evidence.py verify "${args[@]}"
       - uses: actions/upload-artifact@v4

@@ -156,7 +156,7 @@
         "laolao-message-actions.js",
         "laolao-checkpoint.css",
         "laolao-checkpoint.js",
-        "laolao-artifacts.css",
+        "laolao-output-preview.css", "laolao-output-preview.js", "laolao-artifacts.css",
         "laolao-artifacts.js",
         "laolao-desktop-apps.css",
         "laolao-desktop-apps.js",
@@ -192,14 +192,14 @@
       "id": "settings",
       "name": "设置页、记忆、权限、模型配置与更新弹窗",
       "rootSelectors": [
-        ".laolao-settings-user",
+        ".pinkie-page-back", ".pinkie-page-mark", ".laolao-settings-user",
         ".laolao-power-settings",
         ".laolao-model-setup",
         ".laolao-feedback",
         ".laolao-update-dialog"
       ],
       "files": [
-        "laolao-settings-user.css",
+        "laolao-page-tools.css", "laolao-page-tools.js", "laolao-settings-user.css",
         "laolao-settings-user.js",
         "laolao-power-settings.css",
         "laolao-power-settings.js",
@@ -212,7 +212,7 @@
         "laolao-feedback.js",
         "laolao-rest.js",
         "laolao-update-dialog.css",
-        "laolao-update-dialog.js"
+        "laolao-update-background.js", "laolao-update-dialog.js"
       ]
     },
     {
@@ -241,6 +241,7 @@
         "laolao-metre-cat.js",
         "laolao-metre-cat-frames.js",
         "laolao-metre-home.js",
+        "laolao-metre-interaction.css", "laolao-metre-interaction.js",
         "laolao-metre-workspace.css",
         "laolao-metre-workspace.js",
         "laolao-metre-lock.css",

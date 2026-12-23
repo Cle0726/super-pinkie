@@ -112,14 +112,23 @@ jobs:
           winzip="super-pinkie-windows-$version-portable.zip"
           winexe="super-pinkie-windows-$version.exe"
           maczip="super-pinkie-macos-$version.zip"
-          python3 tools/release/verified_candidate.py extract --archive "$archive" --digest "sha256:$digest" \
-            --destination "$unpacked" --file "$winzip" --file "$winexe" --file "$maczip" --file release-acceptance.json
-          cp -- "$unpacked/$winzip" "$unpacked/$winexe" "$unpacked/$maczip" dist/
-          previous="$(python3 -c 'import json,sys; from tools.release.candidate_evidence import package_names; v=json.load(open(sys.argv[1],encoding="utf-8"))["previous_version"]; package_names(v); print(v)' "$unpacked/release-acceptance.json")"
+          read -r run_id platforms < <(python3 -c 'import sys; from tools.release.stage_candidate import resolve_annotated_tag_info; from tools.release.verified_candidate import parse_tag_annotation; r, p = resolve_annotated_tag_info(sys.argv[1], sys.argv[2], sys.argv[3]); print(r, p)' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_SHA")
+          [[ "$platforms" == all || "$platforms" == windows ]]
+          printf 'RELEASE_PLATFORMS=%s\n' "$platforms" >> "$GITHUB_ENV"
+          if [[ "$platforms" == windows ]]; then
+            python3 tools/release/verified_candidate.py extract --archive "$archive" --digest "sha256:$digest" \
+              --destination "$unpacked" --file "$winzip" --file "$winexe" --file release-acceptance.json
+            cp -- "$unpacked/$winzip" "$unpacked/$winexe" dist/
+          else
+            python3 tools/release/verified_candidate.py extract --archive "$archive" --digest "sha256:$digest" \
+              --destination "$unpacked" --file "$winzip" --file "$winexe" --file "$maczip" --file release-acceptance.json
+            cp -- "$unpacked/$winzip" "$unpacked/$winexe" "$unpacked/$maczip" dist/
+          fi
+          previous="$(python3 -c 'import json,sys; from tools.release.candidate_evidence import package_names; v=json.load(open(sys.argv[1],encoding="utf-8"))["previous_version"]; package_names(v, platforms=sys.argv[2]); print(v)' "$unpacked/release-acceptance.json" "$platforms")"
           old_commit="$(git rev-parse --verify "refs/tags/v$previous^{commit}")"
-          run_id="$(python3 -c 'import sys; from tools.release.stage_candidate import resolve_annotated_tag; from tools.release.verified_candidate import parse_tag_annotation; print(resolve_annotated_tag(sys.argv[1], sys.argv[2], sys.argv[3], parser=parse_tag_annotation))' "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" "$GITHUB_SHA")"
           python3 tools/release/candidate_evidence.py verify --assets dist --receipt "$unpacked/release-acceptance.json" \
-            --run-id "$run_id" --commit "$GITHUB_SHA" --version "$version" --previous-commit "$old_commit" --previous-version "$previous"
+            --run-id "$run_id" --commit "$GITHUB_SHA" --version "$version" --previous-commit "$old_commit" --previous-version "$previous" \
+            --platforms "$platforms"
           (cd dist && sha256sum "$winzip" > "$winzip.sha256" && sha256sum "$winexe" > "$winexe.sha256")
       - name: Describe every release file in latest.json
         run: |

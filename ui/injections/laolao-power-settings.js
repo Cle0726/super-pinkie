@@ -22,7 +22,7 @@
   const num = (n) => n >= 10000 ? `${n / 10000} 万` : String(n);
   const chars = (n) => `${num(n)} 字`;
   const GROUPS = [
-    {id: "effects", icon: "✨", title: "特效", hint: "氛围画布、彩带和小动画。", rows: [
+    {id: "effects", title: "特效", hint: "氛围画布、彩带和小动画。", rows: [
       {kind: "auto", title: "卡的时候自动减负", hint: "只有页面真的在掉帧时，碧琪才临时把氛围帧率、画布清晰度和粒子数量调低一点，不卡了就自己恢复。画面上的东西一样不少。只在「标准」档、你没手动改过的项目上生效。", cost: "关掉后完全按你选的来"},
       {kind: "motion", title: "减少动效", hint: "容易晕动或想安静时打开。这是舒适选项，不跟着档位变。", cost: "不影响性能档位"},
       {kind: "ambient", title: "聊天背景氛围", hint: "聊天卡片后面飘着的气球、光点。和小碧琪菜单里的「氛围」是同一个开关。", cost: "关掉最省电"},
@@ -31,11 +31,11 @@
       {key: "effects.particles", title: "粒子数量", hint: "背景光点、发送和完成时彩带的数量。", cost: "粒子越多越费显卡",
         label: (v) => `${v}×`},
     ]},
-    {id: "render", icon: "🖼️", title: "渲染", hint: "画布画得多清楚。", rows: [
+    {id: "render", title: "渲染", hint: "画布画得多清楚。", rows: [
       {key: "render.pixelRatio", title: "画布清晰度", hint: "背景氛围、小碧琪、激光笔这些画布的分辨率。「原生」按屏幕本身的清晰度画。", cost: "原生在高分屏上像素多 1～3 倍",
         label: (v) => ({low: "低（1×）", standard: "标准", native: "原生"})[v]},
     ]},
-    {id: "history", icon: "💬", title: "聊天记录与长回复", hint: "打开聊天时先载入多少、长回复显示多长。往上翻还能继续读更早的。", rows: [
+    {id: "history", title: "聊天记录与长回复", hint: "打开聊天时先载入多少、长回复显示多长。往上翻还能继续读更早的。", rows: [
       {key: "history.liveWindow", title: "先载入多少条", hint: "打开聊天时先放进页面的消息条数。", cost: "条数越多，打开越慢、占内存越多", label: (v) => `${v} 条`},
       {key: "history.pageSize", title: "每次读多少条", hint: "向碧琪要一页记录时的大小。", cost: "大页少跑几趟，但每趟更久", label: (v) => `${v} 条`},
       {key: "history.scanPages", title: "最多连读几页", hint: "开头一口气最多读几页来凑够上面的条数。", cost: "页数多，长对话打开更慢", label: (v) => `${v} 页`},
@@ -43,11 +43,11 @@
       {key: "process.maxCards", title: "思考过程保留几轮", hint: "每轮的「碧琪在想…」过程卡，最多记住多少轮。", cost: "存在本机，多了占一点空间", label: (v) => `${v} 轮`},
       {key: "process.maxText", title: "思考过程文字长度", hint: "一张过程卡最多留多少字，超出时先丢最早的。", cost: "越长越占内存", label: chars},
     ]},
-    {id: "warmup", icon: "🚀", title: "预加载", hint: "空闲时先把常去的页面备好，点过去更快。", rows: [
+    {id: "warmup", title: "预加载", hint: "空闲时先把常去的页面备好，点过去更快。", rows: [
       {key: "warmup.idleRoutes", title: "空闲时先备几页", hint: "启动后空闲时提前准备的侧栏页面数。0 就是不提前备。", cost: "多备几页多一点网络和内存", label: (v) => v ? `${v} 页` : "不备"},
       {key: "warmup.maxRoutes", title: "最多备几页", hint: "鼠标经过链接时也会提前准备，这是总上限。", cost: "同上", label: (v) => `${v} 页`},
     ]},
-    {id: "ink", icon: "🖊️", title: "画笔", hint: "激光笔和画笔。", rows: [
+    {id: "ink", title: "画笔", hint: "激光笔和画笔。", rows: [
       {key: "ink.scale", title: "笔迹长度", hint: "激光笔拖尾和一笔最多记住的点数。", cost: "长笔迹多画几百个点", label: (v) => `${v}×`},
     ]},
   ];
@@ -135,7 +135,7 @@
     for (const group of GROUPS) {
       const card = el("section", `pinkie-power__card pinkie-power__card--${group.id}`, body);
       const head = el("header", "pinkie-power__card-head", card);
-      el("span", "pinkie-power__card-icon", head, group.icon).setAttribute("aria-hidden", "true");
+      window.Pinkie?.pageTools?.putIcon(el("span", "pinkie-power__card-icon", head), group.id);
       const hc = el("div", "", head);
       el("h3", "pinkie-power__card-title", hc, group.title);
       el("p", "pinkie-power__card-hint", hc, group.hint);
@@ -205,7 +205,7 @@
       const focusables = [...dialog.querySelectorAll("button:not([disabled])")];
       if (!focusables.length) return;
       const first = focusables[0], last = focusables[focusables.length - 1];
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+      if (event.shiftKey && (document.activeElement === dialog || document.activeElement === first)) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     });
     window.addEventListener("pinkie:tuning-change", sync);

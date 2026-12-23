@@ -74,6 +74,20 @@ Register-ScheduledTask -TaskName "碧琪-整理下载" -Action $action -Trigger 
 - 网页上的操作用浏览器工具，不用它。控件没有名字（游戏、画布）时才截图按坐标点。
 - 发布、提交、付款、发送消息这类对外的最后一步，每次都等用户确认；密码和验证码让用户自己输。
 
+### 后台无感执行（Windows 隐藏虚拟桌面 + 进程树自动清理）
+
+需要让桌面软件、Electron/CDP 应用（如豆包、专用 Chromium）或命令行子进程树在后台悄悄干活，且**不需要用户看画面**时，优先用工作区里的 `node playbooks/bg-runner.mjs`：
+
+- **单次隔离执行**（自动放进 Win32 Job Object，结束或超时自动清理全部子进程；加 `--desktop` 隔离到隐藏虚拟桌面，不弹窗口、不占任务栏、不抢焦点）：
+  `node playbooks/bg-runner.mjs run --desktop -- <程序> [参数...]`
+- **托管 CDP 应用 + 执行脚本 + 跑完自动关干净**（适合豆包视频、专用浏览器批处理等）：
+  `node playbooks/bg-runner.mjs cdp-exec --app "<应用.exe>" --port 9225 --app-arg "--remote-debugging-port=9225" -- node <工作脚本.mjs>`
+- **批量多轮复用同一个后台隐藏会话**（用完立刻 `stop`，不留托盘残留）：
+  `node playbooks/bg-runner.mjs session start --name <会话名> --app "<应用.exe>" --port <端口> --desktop`
+  `node playbooks/bg-runner.mjs session status --name <会话名>`
+  `node playbooks/bg-runner.mjs session stop --name <会话名>`
+- **边界**：用户要求「打开、看看、播放」网页时，仍照常使用可见的内置浏览器（`app_browser`）；只有确实需要用户本人登录、扫码或过验证时，才给上述命令或生图技能传 `--visible`。
+
 ## 八、验收
 
 - 关掉界面后，真的触发一次（放一个新文件、或者把定时改成两分钟后），确认结果出现、日志有记录。

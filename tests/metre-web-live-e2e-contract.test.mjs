@@ -9,6 +9,8 @@ import {
   assertSafeLiveBaseUrl,
   startIsolatedLiveGateway,
   runLiveBrowserE2e,
+  runReconnectScenario,
+  matchesReplay,
 } from '../tools/pr-shots/metre-web-live-e2e.mjs';
 
 function openSocket(wsUrl) {
@@ -207,19 +209,20 @@ test('child-approval-bubble: pending surfaces via includeDescendants and clears 
   await waitForEvent(client, 'connect.challenge');
   await call(client, 'connect', {});
 
-  const record = { id: 'appr-1', threadId: 'agent:main:main:subagent:child-1', kind: 'exec', summary: 'run rm -rf tmp' };
+  const record = { id: 'appr-1', threadId: 'agent:main:main:subagent:child-1', source: 'exec_approval', state: 'pending', createdAt: Date.now(), payload: { command: 'echo child-approval-e2e' } };
   gateway.addPendingApproval(record);
 
   const pendingRes = await call(client, 'thread.pending.list', { threadId: 'agent:main:main', includeDescendants: true });
   assert.equal(pendingRes.ok, true);
-  assert.equal(pendingRes.payload.pending.length, 1);
-  assert.equal(pendingRes.payload.pending[0].id, 'appr-1');
+  assert.deepEqual(pendingRes.payload, { threadId: 'agent:main:main', pending: [], descendants: [record] });
+  const own = await call(client, 'thread.pending.list', { threadId: record.threadId });
+  assert.deepEqual(own.payload, { threadId: record.threadId, pending: [record] });
 
   const resolveRes = await call(client, 'exec.approval.resolve', { id: 'appr-1', decision: 'approved' });
   assert.equal(resolveRes.ok, true);
 
   const afterRes = await call(client, 'thread.pending.list', { threadId: 'agent:main:main', includeDescendants: true });
-  assert.equal(afterRes.payload.pending.length, 0);
+  assert.deepEqual(afterRes.payload.descendants, []);
 });
 
 test('lock-gate-block: locking blocks chat.send and agents.bridge.start, unlocking restores', async (t) => {
@@ -284,4 +287,42 @@ test('fake-external-engine-dispatch: bridge lifecycle reaches turn_completed and
 
   const stopRes = await call(client, 'agents.bridge.stop', { bridgeId });
   assert.equal(stopRes.ok, true);
+});
+
+test('reconnect checks both windows against gateway order, including multiplicity', async (t) => {
+  const gateway = await startIsolatedLiveGateway();
+  t.after(() => gateway.close());
+  const thread = 'agent:main:main';
+  gateway.pushThreadEvent(thread, 'assistant_message', { text: '初始会话已连接' });
+  t.mock.timers.enable({ apis: ['Date'] });
+  let opened = 0;
+  const browser = {
+    async newContext() {
+      const index = opened++;
+      return {
+        async close() {},
+        async newPage() {
+          return {
+            on() {}, async goto() {}, async screenshot() {}, async waitForTimeout(ms) { t.mock.timers.tick(ms); },
+            async evaluate() {
+              const messages = gateway.getThreadEvents(thread).map(e => e.payload.text);
+              return (index === 0 ? messages : messages.reverse()).join(' ');
+            },
+          };
+        },
+      };
+    },
+  };
+  const result = await runReconnectScenario(browser, gateway, '.', 0);
+  assert.equal(result.ok, false, 'the second window shows all messages in reverse order');
+  assert.equal(opened, 2);
+  assert.deepEqual(result.windows, [true, false]);
+});
+
+test('reconnect rejects missing, duplicate and unexpected replay markers', () => {
+  const expected = ['初始会话已连接', 'offline-catchup-0', 'offline-catchup-1'];
+  assert.equal(matchesReplay(expected.join(' '), expected), true);
+  assert.equal(matchesReplay(expected.slice(1).join(' '), expected), false);
+  assert.equal(matchesReplay([...expected, expected[1]].join(' '), expected), false);
+  assert.equal(matchesReplay([...expected, 'offline-catchup-10'].join(' '), expected), false);
 });

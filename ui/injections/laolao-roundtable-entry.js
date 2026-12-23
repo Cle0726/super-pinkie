@@ -13,19 +13,19 @@
     @media(prefers-reduced-motion:reduce){#pinkie-roundtable-entry,#pinkie-roundtable-entry img{transition:none}}
   `;
   document.head.append(style);
-  let scheduled=false;
   const mount=()=>{
-    scheduled=false;
     const rail=document.querySelector('.chat-workspace-rail');let link=document.getElementById('pinkie-roundtable-entry');
     if(!rail){link?.remove();return;}
-    if(link?.parentElement===rail)return;link?.remove();link=document.createElement('a');link.id='pinkie-roundtable-entry';link.href='http://127.0.0.1:18891/';link.title='进入灵感圆桌';link.setAttribute('aria-label','进入灵感圆桌');
+    if (link?.parentElement === rail) return;
+    link?.remove();
+    link = document.createElement('button'); link.type = 'button'; link.id = 'pinkie-roundtable-entry';
+    link.title = '灵感圆桌（开发中）';
     const art=document.createElement('img');art.src=assetURL;art.alt='';art.draggable=false;const label=document.createElement('span');label.textContent='灵感圆桌';link.append(art,label);
-    link.onclick=event=>{const native=window.webkit?.messageHandlers?.laolaoRoundtable;if(native){event.preventDefault();native.postMessage({action:'open'});}};if(window.Pinkie?.domWatch?.placeInRail)window.Pinkie.domWatch.placeInRail(rail,link);else{const party=rail.querySelector('#pinkie-party-entry');if(party?.parentElement===rail)party.after(link);else rail.insertBefore(link,rail.querySelector('#pinkie-power-entry')||null);}
+    link.onclick = () => window.__laolaoToast?.('这个模式还在开发中，碧琪先陪你在这里聊吧。');
+    if(window.Pinkie?.domWatch?.placeInRail)window.Pinkie.domWatch.placeInRail(rail,link);else{const party=rail.querySelector('#pinkie-party-entry');if(party?.parentElement===rail)party.after(link);else rail.insertBefore(link,rail.querySelector('#pinkie-power-entry')||null);}
   };
-  // Poll instead of a subtree-wide MutationObserver: during streaming every
-  // markdown chunk rebuilds the DOM, and each observer receives its own copy
-  // of every mutation record (the GC "record avalanche" that froze the page).
-  // mount() is idempotent, so a slow 1.5s poll is more than enough here.
+  // Idempotent polling avoids a subtree observer receiving every streamed
+  // markdown mutation and freezing the page.
   // Metre 里没有圆桌入口，不轮询（批 6）。
   if(window.__pinkieQuiet)window.__pinkieQuiet.interval('roundtable-entry',mount,1500);else window.Pinkie?.domWatch?.poll(mount,1500);mount();
 })();

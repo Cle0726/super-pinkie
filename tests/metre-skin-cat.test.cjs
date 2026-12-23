@@ -508,7 +508,9 @@ test('Metre board slides and refreshes', () => {
   assert.match(skin, /\[data-pinkie-reduce-motion\] :is\(\[data-metre-pop\], [^)]*\), [^{]*\[data-pinkie-reduce-motion\] \.pk-metre-kw::after \{ animation: none !important; \}/);
   assert.match(skin, /@media \(prefers-reduced-motion: reduce\) \{\n  \.pk-metre-board, \.pk-metre-board :is\(\.is-new, \.is-moving\) \{ animation: none !important; \}/);
   const board = read(INJ + 'laolao-metre-board.js');
-  assert.match(board, /if \(reduced\(\)\) done\(\); else \{ page\.classList\.add\('is-leaving'\); leaveTimer = setTimeout\(done, 300\); \}/, '先滑出去再藏');
+  assert.match(board, /page\.classList\.add\('is-leaving'\);[\s\S]{0,120}if \(reduced\(\) \|\| document\.hidden \|\| !isMetre\(\)\) finishClose\(\);/, '减少动效或不可见时立即隐藏');
+  assert.match(board, /page\.addEventListener\('animationend'[\s\S]{0,220}finishClose\(\)/, '滑出后隐藏');
+  assert.match(board, /leaveTimer = setTimeout\(finishClose, 210\)/, '丢失事件也要收尾');
   assert.match(board, /get isOpen\(\) \{ return Boolean\(page && !page\.hidden && !page\.classList\.contains\('is-leaving'\)\); \}/);
   const data = read(INJ + 'laolao-metre-board-data.js');
   assert.match(data, /block\.style\.setProperty\('--mb-s'/, '声部条从上一次的位置长过去');

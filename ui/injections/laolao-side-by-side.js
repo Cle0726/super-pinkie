@@ -291,17 +291,17 @@
     if (was !== active(key)) changed(); else schedule();
     if (active(key)) for (const side of SIDES) void fill(key, side);
   }
-  // 重启后、或流式事件漏了的时候，从临时会话的历史里补上那一边的全文。
-  async function fill(key, side) {
+  async function fill(key, side) { // 重启或漏掉流式事件后，从临时会话历史补全文。
     const s = state(key), info = s.view?.sides?.[side];
     if (!info?.key || info.status === 'running' || s.fetched[side] === info.key) return;
     s.fetched[side] = info.key;
     try {
       const history = await request('chat.history', {sessionKey: info.key, limit: 6}, 20000);
+      if (s.view?.sides?.[side]?.key !== info.key || s.fetched[side] !== info.key) return;
       const last = (history?.messages || []).filter(item => (item?.role || item?.message?.role) === 'assistant').at(-1);
       const text = textOf(last?.message || last);
       if (text) { s.texts[side] = text; schedule(); }
-    } catch { delete s.fetched[side]; }
+    } catch { if (s.fetched[side] === info.key) delete s.fetched[side]; }
   }
   async function act(key, method, params, after) {
     const s = state(key);

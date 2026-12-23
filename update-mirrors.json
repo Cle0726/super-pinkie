@@ -1,4 +1,13 @@
 {
   "bucket": "",
-  "proxies": ["https://ghfast.top/", "https://gh-proxy.com/", "https://ghproxy.net/"]
+  "proxies": [
+    "https://gh-proxy.com/",
+    "https://ghfast.top/",
+    "https://ghproxy.net/",
+    "https://gh-proxy.org/",
+    "https://edgeone.gh-proxy.com/",
+    "https://hk.gh-proxy.com/",
+    "https://cdn.gh-proxy.com/"
+  ],
+  "includeOfficial": true
 }

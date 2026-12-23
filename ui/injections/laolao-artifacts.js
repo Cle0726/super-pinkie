@@ -6,7 +6,6 @@
 (() => {
   'use strict';
   if (window.PinkieArtifacts) return;
-
   const MODE_AGENT = {chat: 'main', project: 'project', thinking: 'thinking', learning: 'learning', unrestricted: 'unrestricted', metre: 'metre'};
   const isMac = /Mac|iPhone|iPad/i.test(navigator.platform || '');
   const isWindows = /Windows/i.test(navigator.userAgent || '') || document.documentElement.dataset.pinkiePlatform === 'windows';
@@ -45,7 +44,7 @@
     const call = window.pinkieNative;
     return typeof call === 'function' ? call(message, 15_000) : Promise.reject(new Error('这个功能要在碧琪 App 里用'));
   };
-  const openFile = path => native({type: 'openFile', path}).catch(error => toast(error.message || '没能打开'));
+  const openFile = path => !window.Pinkie?.outputPreview?.canOpen?.(path) ? revealFile(path) : native({type: 'openFile', path}).catch(error => toast(error.message || '没能打开'));
   const revealFile = path => native({type: 'revealFile', path}).catch(error => toast(error.message || '没能显示'));
   function size(bytes) {
     const n = Number(bytes) || 0;
@@ -61,14 +60,14 @@
     if (date.getFullYear() === now.getFullYear()) return `${date.getMonth() + 1}月${date.getDate()}日`;
     return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`;
   }
-  const KIND_LABEL = {all: '全部', html: '网页', image: '图片', doc: '文档', slides: '幻灯片', sheet: '表格', video: '视频'};
+  const KIND_LABEL = {all: '全部', html: '网页', image: '图片', doc: '文档', slides: '幻灯片', sheet: '表格', video: '视频', audio: '音频'};
   const ICON = {
     html: 'M8 9l-4 3 4 3M16 9l4 3-4 3M13.5 6l-3 12',
     image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9.5a1.5 1.5 0 1 0 0-.01',
     doc: 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h7',
     slides: 'M3 5h18v11H3zM12 16v4M8 20h8',
     sheet: 'M4 4h16v16H4zM4 10h16M4 15h16M10 4v16',
-    video: 'M4 6h12v12H4zM16 10l5-3v10l-5-3',
+    video: 'M4 6h12v12H4zM16 10l5-3v10l-5-3', audio: 'M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4',
   };
   function icon(kind) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -80,7 +79,6 @@
     svg.append(path);
     return svg;
   }
-
   // ---------- session titles (for "来自哪个会话") ----------
   const titleCache = new Map();
   async function sessionTitles(agentId) {
@@ -96,14 +94,10 @@
   }
 
   // ---------- small previews ----------
-  const previewCache = new Map();
-  function readPreview(id, v) {
-    const cacheKey = id + '@' + (v || 'latest');
-    if (!previewCache.has(cacheKey)) {
-      previewCache.set(cacheKey, rpcOk('pinkie.artifacts.read', {id, ...(v ? {v} : {})}, 30_000).catch(error => ({ok: false, error: error.message})));
-      if (previewCache.size > 300) previewCache.delete(previewCache.keys().next().value);
-    }
-    return previewCache.get(cacheKey);
+  function readPreview(id, v, signal) {
+    const read = params => rpcOk('pinkie.artifacts.read', {id, ...params}, 30_000);
+    return window.Pinkie?.outputPreview?.readPreview(read, id, v, signal) ??
+      read(v ? {v} : {}).catch(error => ({ok:false,error:error.message}));
   }
   // html previews run with an opaque origin: no allow-same-origin, so the page
   // can never reach the app window, its storage or the gateway token.
@@ -120,7 +114,8 @@
     host.replaceChildren(icon(item.kind));
     if (item.kind !== 'image' && item.kind !== 'html') return;
     const load = async () => {
-      const preview = await readPreview(item.id);
+      if (item.size > 4 * 1024 * 1024) return;
+      const preview = await readPreview(item.id, item.version);
       if (!host.isConnected || !preview?.ok || !preview.data) return;
       if (item.kind === 'image') {
         const img = el('img', 'pinkie-art-thumb__img');
@@ -170,7 +165,7 @@
     if (owned && opener?.isConnected && document.activeElement === document.body) opener.focus?.({preventScroll: true});
   }
   function openLibrary(options = {}) {
-    if (library) { closeLibrary(); }
+    closeLibrary();
     const opener = focusOrigin();
     const state = {kind: options.kind || 'all', allModes: false, query: '', items: [], cursor: null, seq: 0};
     const page = el('section', 'pinkie-art-page');
@@ -179,10 +174,10 @@
     const head = el('header', 'pinkie-art-page__head');
     const title = el('h2', 'pinkie-art-page__title', '作品');
     const search = el('input', 'pinkie-art-search');
-    search.type = 'search';
-    search.placeholder = '搜索作品';
+    search.type = 'search'; search.placeholder = '搜索作品';
     search.setAttribute('aria-label', '搜索作品');
     const close = button('关闭作品库', 'pinkie-art-close', closeLibrary, '×');
+    if (window.Pinkie?.pageTools) head.append(window.Pinkie.pageTools.back(closeLibrary, '返回上一页'));
     head.append(title, search, close);
     const filters = el('div', 'pinkie-art-filters');
     filters.setAttribute('role', 'toolbar');
@@ -242,7 +237,7 @@
         info.append(name, meta);
         if (!item.exists) info.append(el('span', 'pinkie-art-card__gone', '原文件已不在'));
         card.append(thumb, info);
-        card.onclick = () => openViewer(item.id, {onChange: () => void load()});
+        card.onclick = () => openViewer(item.id, {libraryPage: page, onChange: () => void load()});
         card.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); card.click(); } };
         grid.append(card);
       }
@@ -271,15 +266,15 @@
   }
 
   // ---------- viewer with version bar ----------
-  async function renderBody(host, item, v) {
+  async function renderBody(host, item, v, signal) {
     const loading = el('p', 'pinkie-art-loading', '正在打开…'); host.replaceChildren(loading);
-    const preview = await readPreview(item.id, v);
+    const preview = await readPreview(item.id, v, signal);
     if (!host.isConnected || host.firstChild !== loading) return;
     host.replaceChildren();
     const fallback = text => {
       const box = el('div', 'pinkie-art-fallback');
       box.append(icon(item.kind), el('p', '', text));
-      box.append(button('用默认应用打开这个版本', 'pinkie-art-btn', async () => {
+      if (window.Pinkie?.outputPreview?.canOpen?.(item.path)) box.append(button('用默认应用打开这个版本', 'pinkie-art-btn', async () => {
         try { const {path} = await rpcOk('pinkie.artifacts.version', {id: item.id, v}); await openFile(path); }
         catch (error) { toast(error.message); }
       }));
@@ -296,23 +291,20 @@
       host.append(img);
     } else if (item.kind === 'html') {
       host.append(htmlFrame(preview.data, {scripts: true, title: item.title}));
-    } else if (ext === 'md') {
-      const doc = el('div', 'pinkie-art-view__md');
-      const render = window.PinkieSessionTools?.markdownToHtml;
-      if (render) doc.innerHTML = render(preview.data);
-      else doc.textContent = preview.data;
-      host.append(doc);
+    } else if (window.Pinkie?.outputPreview && (preview.encoding === 'base64' || ['csv','tsv','markdown','md'].includes(ext))) {
+      try { await window.Pinkie.outputPreview.render(host, ext, preview, item.title, signal); }
+      catch { if (!signal.aborted) { host.replaceChildren(); fallback('预览没有打开，可以用默认应用查看。'); } }
     } else {
       host.append(el('pre', 'pinkie-art-view__text', preview.data));
     }
   }
   let currentViewer;
-  async function openViewer(id, {onChange, v: startAt} = {}) {
+  async function openViewer(id, {libraryPage, onChange, v: startAt} = {}) {
     const previous = currentViewer, viewer = currentViewer = {}; previous?.finish?.();
     let item;
     try { item = (await rpcOk('pinkie.artifacts.get', {id}))?.item; }
-    catch (error) { if (currentViewer === viewer) toast(error.message); return null; }
-    if (currentViewer !== viewer) return null;
+    catch (error) { if (currentViewer === viewer && libraryPage?.isConnected !== false) toast(error.message); return null; }
+    if (currentViewer !== viewer || libraryPage?.isConnected === false) return null;
     if (typeof item?.title !== 'string' || typeof item.path !== 'string' || !Array.isArray(item.versions)) { toast('这个作品打不开'); return null; }
     const mask = el('div', 'pinkie-art-viewer'), box = el('section', 'pinkie-art-view');
     box.setAttribute('role', 'dialog');
@@ -330,8 +322,8 @@
     const remove = button('从作品库移除', 'pinkie-art-btn pinkie-art-btn--quiet', () => void doRemove());
     const close = button('关闭预览', 'pinkie-art-close', () => finish(), '×');
     const actions = el('div', 'pinkie-art-view__actions');
-    actions.append(open, reveal, remove, close); window.dispatchEvent(new CustomEvent('pinkie:art-viewer', {detail: {item, actions}}));
-    if (currentViewer !== viewer) return null;
+    actions.append(...(window.Pinkie?.outputPreview?.canOpen?.(item.path) ? [open] : []), reveal, remove, close); window.dispatchEvent(new CustomEvent('pinkie:art-viewer', {detail: {item, actions}}));
+    if (currentViewer !== viewer || libraryPage?.isConnected === false) return null;
     head.append(name, versions, actions);
     const body = el('div', 'pinkie-art-view__body'), status = el('p', 'pinkie-art-status');
     status.setAttribute('role', 'status');
@@ -341,12 +333,13 @@
     if (!startAt) index = item.versions.length - 1;
     const onKey = event => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(); }
-      else if (event.key === 'ArrowLeft' && !event.target.closest?.('input,textarea')) step(-1);
-      else if (event.key === 'ArrowRight' && !event.target.closest?.('input,textarea')) step(1);
+      else if (event.key === 'ArrowLeft' && !event.target.closest?.('input,textarea,select,video,audio')) step(-1);
+      else if (event.key === 'ArrowRight' && !event.target.closest?.('input,textarea,select,video,audio')) step(1);
     };
     document.addEventListener('keydown', onKey, true);
     mask.onpointerdown = event => { if (event.target === mask) finish(); };
-    function finish() { if (currentViewer === viewer) currentViewer = null; mask.remove(); document.removeEventListener('keydown', onKey, true); }
+    let previewLife;
+    function finish() { previewLife?.abort(); if (currentViewer === viewer) currentViewer = null; mask.remove(); document.removeEventListener('keydown', onKey, true); }
     function paint() {
       const version = item.versions[index];
       label.textContent = `版本 ${index + 1} / ${item.versions.length}`;
@@ -356,7 +349,9 @@
       restore.disabled = index === item.versions.length - 1 || !version?.snapshot;
       restore.title = !version?.snapshot ? '这个版本太大，没有存副本' : '';
       open.disabled = reveal.disabled = !item.exists;
-      void renderBody(body, item, version?.v);
+      previewLife?.abort();
+      previewLife = new AbortController();
+      void renderBody(body, item, version?.v, previewLife.signal);
     }
     function step(delta) {
       const target = index + delta;
@@ -436,27 +431,28 @@
     const meta = el('span', 'pinkie-file-card__meta', size(version.size) + (item.total > 1 ? ` · 版本 ${item.versions.findIndex(entry => entry.v === version.v) + 1}` : ''));
     info.append(name, meta);
     const actions = el('span', 'pinkie-file-card__actions');
-    const open = button('打开 ' + item.title, 'pinkie-file-card__btn', () => openFile(item.path), '打开');
+    const preview = item.kind === 'html' || item.kind === 'image' || window.Pinkie?.outputPreview?.isDocument(item.path);
+    const open = button((preview ? '预览 ' : '打开 ') + item.title, 'pinkie-file-card__btn', preview ? name.onclick : () => openFile(item.path), preview ? '预览' : '打开');
     const reveal = button(revealLabel() + ' ' + item.title, 'pinkie-file-card__btn', () => revealFile(item.path), revealLabel());
-    if (!item.exists) { open.disabled = reveal.disabled = true; meta.textContent += ' · 原文件已不在'; }
+    if (!item.exists) { open.disabled = !preview || !version.snapshot; reveal.disabled = true; meta.textContent += ' · 原文件已不在'; }
     actions.append(open, reveal);
     card.append(visual, info, actions);
+    window.Pinkie?.outputPreview?.mountCard(card, item, version, name.onclick, readPreview);
     return card;
   }
   function paintCards() {
     const p = pane();
-    const thread = p?.querySelector('.chat-thread-inner');
-    const history = p?.state?.chatMessages;
-    const helpers = window.__pinkieMessageActions;
+    const thread = p?.querySelector('.chat-thread-inner') || p?.querySelector('.chat-thread');
+    const history = p?.state?.chatMessages, helpers = window.__pinkieMessageActions;
     const stale = thread ? [...thread.querySelectorAll(':scope > .pinkie-file-cards')] : [...document.querySelectorAll('.pinkie-file-cards')];
-    if (!thread || !Array.isArray(history) || cardData.key !== currentKey()) { stale.forEach(node => node.remove()); return; }
+    if (!thread || cardData.key !== currentKey()) { stale.forEach(node => node.remove()); return; }
     const groups = [...thread.children].filter(node => node.classList?.contains('chat-group'));
     // Turns: each user group with its timestamp, then the last assistant group before the next user group.
     const turns = [];
     for (const group of groups) {
       if (group.classList.contains('user')) {
         const bubble = group.querySelector('.chat-bubble[data-message-id]');
-        const item = bubble && helpers?.historyItem?.(bubble.dataset.messageId, history);
+        const item = bubble && Array.isArray(history) && helpers?.historyItem?.(bubble.dataset.messageId, history);
         const at = Number(item?.timestamp) || Date.parse(group.querySelector('time[datetime]')?.getAttribute('datetime') || '') || 0;
         turns.push({at, reply: null});
       } else if (group.classList.contains('assistant') && turns.length) {
@@ -473,12 +469,11 @@
     const placements = new Map();
     for (const item of cardData.items) {
       for (const version of item.versions || []) {
-        if (version.sessionKey && version.sessionKey !== cardData.key) continue;
-        if (!version.sessionKey && item.sessionKey !== cardData.key) continue;
+        if ((version.sessionKey || item.sessionKey) !== cardData.key) continue;
         let turn = null;
         for (const candidate of turns) if (candidate.at && candidate.at <= version.ts) turn = candidate;
+        if (!turn && version.v === item.version) turn = window.Pinkie?.outputPreview?.findTurn(groups, item);
         if (!turn?.reply || turn.streaming) continue;
-        if (turn.reply.querySelector(`.laolao-delivery-card[data-laolao-material-path="${CSS.escape(item.path)}"]`)) continue;
         const list = placements.get(turn.reply) || new Map();
         list.set(item.id, {item, version});
         placements.set(turn.reply, list);
@@ -486,6 +481,8 @@
     }
     const keep = new Set();
     for (const [reply, entries] of placements) {
+      window.Pinkie?.outputPreview?.mountExisting(reply, entries, openViewer, readPreview);
+      if (!entries.size) continue;
       const signature = JSON.stringify([...entries.values()].map(({item, version}) => [item.id, version.v, item.exists, item.total]));
       let host = reply.nextElementSibling?.classList?.contains('pinkie-file-cards') ? reply.nextElementSibling : null;
       if (!host || host.dataset.signature !== signature) {
@@ -513,7 +510,10 @@
   }
   window.addEventListener('pinkie:gateway-event', event => {
     const {event: name, payload} = event.detail || {};
-    if (name === 'chat' && payload?.state === 'final' && payload.sessionKey === currentKey()) setTimeout(() => scheduleCards(true), 300);
+    if (name === 'chat' && payload?.state === 'final') setTimeout(() => {
+      if (payload.sessionKey === currentKey()) scheduleCards(true);
+      if (library) void library.reload();
+    }, 300);
   });
 
   // ---------- P1 project settings ----------

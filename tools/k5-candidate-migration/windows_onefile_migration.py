@@ -19,9 +19,9 @@ import windows_migration as fixture
 import windows_onefile as native
 
 
-OLD_COMMIT = "8517c9a8e4a942f4979d65b5315696f7cc8e60ec"
-OLD_VERSION = "2.5.55"
-OLD_SHA = "952835b0c84633e77cd1ade2d319b5b6c1322b3a5f1aad44f18657ef8ce187d2"
+OLD_COMMIT = "b0b2c7b2a6a3c395a25d1618dafa2327392ba156"
+OLD_VERSION = "2.5.56"
+OLD_SHA = "ecddbe60a215e2d0a15cd453b36fd975da24e4903512dea3084ef89ae179cef3"
 REPO = Path(__file__).resolve().parents[2]
 
 CALLER = r"""

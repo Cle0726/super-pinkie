@@ -61,7 +61,7 @@ test("路径与文件名常量符合契约", () => {
 
 test("LEGACY_MODES 冻结且恰好包含五个老模式", () => {
   assert.ok(Object.isFrozen(LEGACY_MODES));
-  assert.deepEqual([...LEGACY_MODES], ["chat", "project", "thinking", "learning", "unlimited"]);
+  assert.deepEqual([...LEGACY_MODES], ["chat", "project", "thinking", "learning", "unrestricted"]);
 });
 
 test("RPC 名称常量正确", () => {
@@ -564,7 +564,10 @@ test("内核独立提供开关，产品保留服务端打包和设置入口", ()
   for (const file of ["services/mode-architecture/setup.py", "installer/macos/apply-theme.sh"]) {
     assert.match(fs.readFileSync(path.join(REPO_ROOT, file), "utf8"), /metre-web-flag\.mjs/);
   }
-  execFileSync("python3", ["-c", [
+  const pythonCmd = (process.platform === "win32" ? ["python", "python3"] : ["python3", "python"]).find((cmd) => {
+    try { execFileSync(cmd, ["--version"], {stdio: "pipe"}); return true; } catch { return false; }
+  }) || "python3";
+  execFileSync(pythonCmd, ["-c", [
     "import sys; sys.path.insert(0, 'tools/ui-parity'); import bundle;",
     "assert 'laolao-metre-web-flag.js' not in bundle.source_files('.')",
   ].join("\n")], {cwd: REPO_ROOT});

@@ -3,7 +3,7 @@
  *
  * 设计原则：
  * - 默认 OFF，且任何读取异常（文件缺失、JSON 损坏、字段非布尔）一律 fail-closed。
- * - 五个老模式（chat/project/thinking/learning/unlimited）的路由永不受开关影响。
+ * - 五个老模式（chat/project/thinking/learning/unrestricted）的路由永不受开关影响。
  * - 仅 metre 模式 + 显式开启时才进入新版独立前台 /metre/。
  * - 一键回退等价于 setEnabled(false)，立即生效。
  */
@@ -15,7 +15,7 @@ import { LOCKED_ERROR } from "./metre-lock.mjs";
 export const DEFAULT_METRE_WEB_ENABLED = false;
 export const METRE_WEB_ENTRY_PATH = "/metre/";
 export const LEGACY_CONTROL_UI_PATH = "/";
-export const LEGACY_MODES = Object.freeze(["chat", "project", "thinking", "learning", "unlimited"]);
+export const LEGACY_MODES = Object.freeze(["chat", "project", "thinking", "learning", "unrestricted"]);
 export const METRE_WEB_FLAG_FILENAME = "metre-web-flag.json";
 export const RPC_STATUS = "pinkie.metreWeb.status";
 export const RPC_SET = "pinkie.metreWeb.set";
