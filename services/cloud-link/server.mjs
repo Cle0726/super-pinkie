@@ -1,6 +1,6 @@
 // 碧琪连接服务：让手机在外面也能连回自己的电脑。跑在中转站旁边，账号和积分仍归中转站（new-api）。
 //
-//   GET    /me, /devices            账号；我的设备（电脑带在线状态）
+//   GET    /me, /devices            账号；我的设备（电脑带在线状态）。/devices 也接受 link_token，手机不用留着登录令牌
 //   POST   /devices                 登记这台设备 → 它专用的模型密钥 key 和连接凭证 link_token（都只返回这一次）
 //   DELETE /devices/{id}            下线：停用密钥、注销登录、断开连接
 //   DELETE /self                    这台设备自己退出登录（用 link_token）
@@ -193,12 +193,18 @@ export function createLinkServer({store, relay, WebSocketServer, now = Date.now,
       const events = s.events.all(device.user_id, after, now() - EVENT_TTL_MS);
       return {events, seq: events.at(-1)?.seq ?? after};
     }
+    const mine = userId => ({devices: s.list.all(userId).map(({token_id, sid, ...row}) => ({...row, ...(HOSTS.has(row.platform) ? {online: hosts.has(row.id)} : {})}))});
+    if (at === 'GET /devices' && req.headers['x-pinkie-link']) {
+      const device = linkDevice(req);
+      throttle(`device:${device.id}`, perMinute);
+      return {...mine(device.user_id), self: device.id};
+    }
     const token = /^Bearer ([\w.~+/=-]{20,4096})$/.exec(req.headers.authorization || '')?.[1];
     if (!token) throw new HttpError(401, 'UNAUTHORIZED', '请先登录。');
     const user = await relay.identify(token);
     throttle(`user:${user.id}`, perMinute);
     if (at === 'GET /me') return user;
-    if (at === 'GET /devices') return {devices: s.list.all(user.id).map(({token_id, sid, ...row}) => ({...row, ...(HOSTS.has(row.platform) ? {online: hosts.has(row.id)} : {})}))};
+    if (at === 'GET /devices') return mine(user.id);
     if (at === 'POST /devices') return registerDevice(user, token, await readBody(req));
     const device = /^DELETE \/devices\/([0-9a-f]{16})$/.exec(at);
     if (device) return removeDevice(user, token, device[1]);
