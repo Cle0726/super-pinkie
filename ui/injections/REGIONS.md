@@ -21,7 +21,7 @@
 | `chat-thread` | 消息列表、富文本、工作过程卡片与运行状态 | `.chat-tool-card`, `.laolao-process-card`, `.laolao-tool-rows`, `.laolao-rich` |
 | `settings` | 设置页、记忆、权限、模型配置与更新弹窗 | `.laolao-settings-user`, `.laolao-power-settings`, `.laolao-model-setup`, `.laolao-feedback`, `.laolao-update-dialog` |
 | `metre` | Metre 皮肤、看板与小猫 | `[data-metre-board]`, `.metre-board`, `.metre-cat` |
-| `workbench` | 代码工作台与工作区聚焦 | `.laolao-workbench`, `.laolao-workspace-focus` |
+| `workbench` | 代码工作台与工作区聚焦 | `.laolao-workbench` |
 | `study-desk` | 学习台、题库、复习、笔记本与学习内联 | `.pk-desk`, `.laolao-study-desk` |
 | `study-game` | 学习台游戏（HUD、对战、商店、地图、模考） | `.laolao-game-hud`, `.laolao-game-battle`, `.laolao-game-shop`, `.laolao-game-world`, `.laolao-game-exam`, `.laolao-game-loadout`, `.laolao-game-stage`, `.laolao-game-practice` |
 | `companion-and-home` | 陪伴小马、启动首页与开屏 | `.laolao-companion`, `.laolao-startup-home`, `.laolao-splash` |

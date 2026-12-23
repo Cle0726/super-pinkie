@@ -1,10 +1,11 @@
-// S7（11-26 ui2）：Metre 侧栏会话行显示这个会话开的工作树「目录 · 分支」（laolao-metre-worktree.js / .css），真浏览器里跑。
+// S7（11-26 ui2）：Metre 侧栏会话行显示这个会话开的工作树「目录 · 分支」（内核），真浏览器里跑。
 // 数据只来自网关 worktrees.list：ownerKind = session、ownerId = 会话 canonicalKey、没有 removedAt 的才显示。
 // 版式（uireview 08:26Z 打回五条）：会话名优先、不因小字变短；剩的地方不到 6 个字符就整段不显示；分支 = …/目录 只显示目录。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const inj = (f) => fileURLToPath(new URL('../ui/injections/' + f, import.meta.url));
@@ -12,7 +13,7 @@ const read = (f) => fs.readFileSync(inj(f), 'utf8');
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
 
-const LONG = '一个很长很长的会话标题用来看省略号先省哪一段';
+const LONG = '一个很长很长的会话标题用来看省略号先省哪一段'.repeat(2);
 const WORKTREES = [
   {id: 'w1', name: 'login-blue', path: 'F:/work/demo/.openclaw/worktrees/login-blue', branch: 'openclaw/login-blue', ownerKind: 'session', ownerId: 'agent:metre:a', createdAt: 1, lastActiveAt: 2},
   {id: 'w2', name: 'old', path: 'F:/work/demo/.openclaw/worktrees/old', branch: 'openclaw/old', ownerKind: 'session', ownerId: 'agent:metre:b', removedAt: 5, snapshotRef: 'refs/x'},
@@ -24,7 +25,7 @@ const WORKTREES = [
 const ROWS = {a: '会话 a', b: '会话 b', c: '会话 c', d: LONG, e: '会话 e', f: LONG, h: '会话 h'};
 const KEYS = Object.keys(ROWS);
 
-const html = (mode) => `<!doctype html><html data-laolao-mode="${mode}"><head><style>
+const html = (mode) => `<!doctype html><html data-laolao-mode="${mode}"><head><meta charset="utf-8"><style>
   body{margin:0;font:14px sans-serif} aside.sidebar{position:fixed;left:0;top:0;width:238px}
   .session-row-host{display:flex;align-items:center} .sidebar-recent-session__link{display:flex;align-items:center;gap:6px;min-width:0;flex:1}
   .sidebar-recent-session__name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -36,15 +37,27 @@ ${KEYS.map((k) => `<div class="sidebar-recent-session session-row-host" data-ses
 
 async function open(browser, mode, reply) {
   const p = await browser.newPage({viewport: {width: 1200, height: 700}});
-  await p.setContent(html(mode));
+  await p.route('http://worktree.test/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: html(mode)}));
+  await p.goto('http://worktree.test/');
+  await p.evaluate(mode => localStorage.setItem('laolao:active-mode', mode), mode);
   await p.evaluate((reply) => {
     window.calls = [];
-    window.__laolaoSidebar = {gwRequest: (method, params) => { window.calls.push([method, params]); return reply === 'fail' ? Promise.reject(new Error('x')) : Promise.resolve(reply); }};
+    window.__laolaoSidebar = {gwRequest: (method, params) => { if (method !== 'worktrees.list') return Promise.resolve({});
+      window.calls.push([method, params]); return reply === 'fail' ? Promise.reject(new Error('x')) : Promise.resolve(reply); }};
     window.PinkieSessionList = {sessionStatus: () => ''};
   }, reply);
-  await p.addStyleTag({path: inj('laolao-metre-worktree.css')});
   await p.addScriptTag({path: inj('laolao-metre-list.js')});
-  await p.addScriptTag({path: inj('laolao-metre-worktree.js')});
+  await bootControlUi(p, () => !!customElements.get('openclaw-app-sidebar'));
+  await p.evaluate(async () => {
+    const sidebar = document.createElement('openclaw-app-sidebar');
+    sidebar.hidden = true;
+    document.body.append(sidebar);
+    await sidebar.updateComplete;
+    sidebar.gatewayClient = {request: window.__laolaoSidebar.gwRequest};
+    sidebar.requestUpdate();
+    await sidebar.updateComplete;
+  });
+  assert.ok(await p.evaluate(() => !!window.PinkieMetreWorktree && Object.isFrozen(window.PinkieMetreWorktree)));
   return p;
 }
 const decorate = (p) => p.evaluate((keys) => window.PinkieMetreList.decorate(document.querySelector('.laolao-managed-groups'),
@@ -75,24 +88,18 @@ const measure = (p) => p.evaluate(() => {
 });
 const setWidth = (p, w) => p.evaluate((w) => { document.querySelector('aside.sidebar').style.width = w + 'px'; }, w);
 
-test('label: branch that repeats the folder shows the folder once; different branch shows both', () => {
-  // 纯函数，不开浏览器：从源码里取出 label 直接跑
-  const src = read('laolao-metre-worktree.js');
-  const body = src.slice(src.indexOf('function label('), src.indexOf('function paint('));
-  const label = new Function(body + 'return label;')();
-  assert.equal(label({folder: 'login-blue', branch: 'openclaw/login-blue'}), 'login-blue');
-  assert.equal(label({folder: 'login-blue', branch: 'login-blue'}), 'login-blue');
-  assert.equal(label({folder: 'audit', branch: 'feat/baseline'}), 'audit · feat/baseline');
-  assert.equal(label({folder: 'login-blue', branch: 'openclaw/login-blue-2'}), 'login-blue · openclaw/login-blue-2', '只是前缀相同不算重复');
-  assert.equal(label({folder: 'blue', branch: 'openclaw/login-blue'}), 'blue · openclaw/login-blue', '要整段 /目录 结尾才算重复');
-  assert.equal(label({folder: '', branch: 'feat/x'}), 'feat/x');
-  assert.equal(label({folder: 'x', branch: ''}), 'x');
-});
-
 test(`Metre session row shows the worktree only for live session-owned worktrees; name first, no stub (${engine})`, {timeout: 60_000}, async () => {
   const browser = await launch();
   try {
     const p = await open(browser, 'metre', {worktrees: WORKTREES});
+    const label = info => p.evaluate(info => window.PinkieMetreWorktree.label(info), info);
+    assert.equal(await label({folder: 'login-blue', branch: 'openclaw/login-blue'}), 'login-blue');
+    assert.equal(await label({folder: 'login-blue', branch: 'login-blue'}), 'login-blue');
+    assert.equal(await label({folder: 'audit', branch: 'feat/baseline'}), 'audit · feat/baseline');
+    assert.equal(await label({folder: 'login-blue', branch: 'openclaw/login-blue-2'}), 'login-blue · openclaw/login-blue-2', '只是前缀相同不算重复');
+    assert.equal(await label({folder: 'blue', branch: 'openclaw/login-blue'}), 'blue · openclaw/login-blue', '要整段 /目录 结尾才算重复');
+    assert.equal(await label({folder: '', branch: 'feat/x'}), 'feat/x');
+    assert.equal(await label({folder: 'x', branch: ''}), 'x');
     await decorate(p);
     await p.waitForFunction(() => document.querySelector('.pk-ml-wt'));
     assert.deepEqual(await tags(p), {a: 'login-blue', b: null, c: null, d: 'long-title-tree · feat/other', e: null, f: null, h: 'audit · feat/baseline'},
@@ -173,18 +180,9 @@ test(`Metre worktree tags: gateway error shows nothing; other modes never call o
   } finally { await browser.close(); }
 });
 
-test('wiring: S7 files are in the head and the metre region; list decorator calls mark; Metre-only CSS without !important; no timers / observers / window.__ names (only the frozen PinkieMetreWorktree)', () => {
-  const head = read('laolao-head.fragment.html');
-  assert.match(head, /<script defer src="\/laolao-metre-list\.js\?v=@hash"><\/script>\r?\n<link rel="stylesheet" href="\/laolao-metre-worktree\.css\?v=@hash">\r?\n<script defer src="\/laolao-metre-worktree\.js\?v=@hash"><\/script>/);
-  const regions = read('regions.json');
-  assert.ok(regions.includes('"laolao-metre-worktree.css"') && regions.includes('"laolao-metre-worktree.js"'));
+test('侧栏列表通过内核接口标注工作树，不重复注入脚本或样式', () => {
+  for (const name of ['laolao-head.fragment.html', 'regions.json']) {
+    assert.doesNotMatch(read(name), /laolao-metre-worktree\.(?:js|css)/);
+  }
   assert.match(read('laolao-metre-list.js'), /window\.PinkieMetreWorktree\?\.mark\(groups\);/);
-  const css = read('laolao-metre-worktree.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.doesNotMatch(css, /!\s*important/i);
-  for (const rule of css.split('}').map((s) => s.trim()).filter(Boolean)) assert.match(rule, /^html\[data-laolao-mode="metre"\] /, '每条规则都只在 Metre');
-  const js = read('laolao-metre-worktree.js').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.doesNotMatch(js, /setInterval|setTimeout|MutationObserver|ResizeObserver|window\.__\w+\s*=/);
-  assert.deepEqual([...js.matchAll(/window\.(\w+)\s*=/g)].map((m) => m[1]), ['PinkieMetreWorktree'], '只挂一个全局名');
-  assert.match(js, /window\.PinkieMetreWorktree = Object\.freeze\(/, '而且是冻结的');
-  assert.match(js, /gw\('worktrees\.list', \{\}/, '只用现成的 worktrees.list');
 });

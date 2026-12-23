@@ -4,12 +4,13 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {metrePage} from './helpers/metre-page.mjs';
 import {fileURLToPath} from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
-const SRC = read('ui/injections/laolao-metre-pins.js');
+
 const CSS = read('ui/injections/laolao-metre-chat.css');
 
 // 没有可观察的 transitionend 落点时，等两帧（双 rAF）让当次点击/重画触发的同步、微任务刷完，
@@ -54,38 +55,41 @@ async function waitForScrollSettled(tab, selector, timeoutMs = 3000) {
   }, selector, {polling: 'raf', timeout: timeoutMs});
 }
 
-function loadApi() {
-  const window = {addEventListener() {}, localStorage: null, Pinkie: {}};
-  const document = {documentElement: {getAttribute: () => 'classic'}, querySelector: () => null, querySelectorAll: () => []};
-  const location = {href: 'http://x/chat'};
-  vm.runInNewContext(SRC, {window, document, location, URL});
-  return window.Pinkie.metre.pins;
+const pinsReady = () => !!window.Pinkie?.metre?.pins;
+async function bootPins(tab) {
+  await tab.evaluate(() => {
+    // Pins belong to an existing conversation, after the first-run welcome view.
+    sessionStorage.setItem('laolao:startup-home-seen', '1');
+    localStorage.setItem('laolao:active-mode', document.documentElement.dataset.laolaoMode);
+  });
+  await bootControlUi(tab, pinsReady);
 }
 
-test('M3 消息 id：去掉「当前窗口里的序号」，分页后同一条还是同一个 id；直接 id 原样用', () => {
-  const {stableId} = loadApi();
-  const a3 = stableId('msg:assistant:1764050000000:3', '好，我先改按钮颜色');
-  assert.match(a3, /^assistant:1764050000000:[0-9a-z]+$/);
-  assert.equal(stableId('msg:assistant:1764050000000:17', '好，我先改按钮颜色'), a3, '序号变了，id 不变');
-  assert.equal(stableId('msg:assistant:1764050000000:17', '  好，我先改按钮颜色 \n'), a3, '首尾空白不算');
-  assert.notEqual(stableId('msg:assistant:1764050000000:4', '注册页用的是同一个'), a3, '同一时间戳的两条（假网关种子 / 批量导入）不撞');
-  assert.match(stableId('msg:user:1764050000000:0', 'x'), /^user:1764050000000:/);
-  assert.equal(stableId('msg:abc-123', 'whatever'), 'abc-123', '有消息 id 就原样用，不加哈希');
-  assert.equal(stableId(''), '');
-  assert.equal(stableId('msg:'), '');
-  assert.equal(stableId('tool:1'), '');
+test('M3 消息 id 在分页、空白变化后保持稳定，同时间的不同内容分开', async t => {
+  const tab = await metrePage(t, pinsReady);
+  const [a, b, trimmed, other, user, direct, empty, blank, tool] = await tab.evaluate(() => {
+    const {stableId} = window.Pinkie.metre.pins;
+    return [
+      stableId('msg:assistant:1764050000000:3', '好，我先改按钮颜色'),
+      stableId('msg:assistant:1764050000000:17', '好，我先改按钮颜色'),
+      stableId('msg:assistant:1764050000000:17', '  好，我先改按钮颜色 \n'),
+      stableId('msg:assistant:1764050000000:4', '注册页用的是同一个'),
+      stableId('msg:user:1764050000000:0', 'x'), stableId('msg:abc-123', 'whatever'),
+      stableId(''), stableId('msg:'), stableId('tool:1'),
+    ];
+  });
+  assert.match(a, /^assistant:1764050000000:[0-9a-z]+$/);
+  assert.equal(b, a);
+  assert.equal(trimmed, a);
+  assert.notEqual(other, a);
+  assert.match(user, /^user:1764050000000:/);
+  assert.deepEqual([direct, empty, blank, tool], ['abc-123', '', '', '']);
 });
 
-test('M3 接入和健康度：头片段加载、regions.json 登记；不新增观察器 / 定时器 / window 全局；不碰原生 openclaw:pinned 存储；只用 textContent', () => {
-  assert.match(read('ui/injections/laolao-head.fragment.html'), /<script defer src="\/laolao-metre-pins\.js\?v=@hash"><\/script>/);
-  const regions = JSON.parse(read('ui/injections/regions.json'));
-  const list = Array.isArray(regions) ? regions : regions.regions;
-  assert.ok(list.find((r) => r.id === 'metre').files.includes('laolao-metre-pins.js'));
-  assert.doesNotMatch(SRC, /new\s+MutationObserver|setInterval\s*\(|setTimeout\s*\(|window\.__[A-Za-z]/);
-  const code = SRC.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''); // 注释里提到原生存储不算
-  assert.doesNotMatch(code, /openclaw:pinned/);
-  assert.doesNotMatch(code, /innerHTML|insertAdjacentHTML/);
-  assert.match(SRC, /window\.Pinkie\.domWatch\?\.watch\(/);
+test('M3 消息置顶由内核加载', () => {
+  for (const file of ['laolao-head.fragment.html', 'regions.json']) {
+    assert.doesNotMatch(read('ui/injections/' + file), /laolao-metre-pins\.js/);
+  }
 });
 
 test('M3 样式只在 Metre：新规则都以 html[data-laolao-mode="metre"] 开头，不加 !important', () => {
@@ -105,7 +109,6 @@ test('M3 真浏览器：置顶 / 折叠条 / 展开列表 / 跳过去 / 取消�
   let browser;
   try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
-  const DOMWATCH = read('ui/injections/laolao-dom-watch.js');
   const group = (role, id, text) => `<div class="chat-group ${role}"><div class="chat-group-messages"><div class="chat-bubble" data-message-id="${id}"><div class="chat-text">${text}</div></div><div class="chat-group-footer"><div class="chat-group-footer__meta"><span class="chat-sender-name">${role}</span><time>10:00</time></div></div></div></div>`;
   // 两条助手消息时间戳相同（假网关种子记录就是这样）：只置顶最后一条，第一条不能跟着变「已置顶」。
   const thread = (offset) => group('user', `msg:user:1000:${offset}`, '把登录页的按钮改成蓝色') + group('assistant', `msg:assistant:2000:${offset + 1}`, '好，我先改按钮颜色')
@@ -118,8 +121,7 @@ test('M3 真浏览器：置顶 / 折叠条 / 展开列表 / 跳过去 / 取消�
     await tab.route('http://127.0.0.1:30119/**', (route) => route.fulfill({contentType: 'text/html; charset=utf-8', body: page(mode)}));
     await tab.goto('http://127.0.0.1:30119/chat?session=agent%3Ametre%3Ap1');
     await tab.evaluate(() => localStorage.clear());
-    await tab.addScriptTag({content: DOMWATCH});
-    await tab.addScriptTag({content: SRC});
+    await bootPins(tab);
     const pin = tab.locator('.chat-group.assistant .pk-metre-pin').last();
     const firstPin = tab.locator('.chat-group.assistant .pk-metre-pin').first();
     await pin.waitFor({state: 'attached', timeout: 5000});
@@ -140,6 +142,10 @@ test('M3 真浏览器：置顶 / 折叠条 / 展开列表 / 跳过去 / 取消�
     assert.ok(Math.abs(rest.text - rest.row) <= 1, `不悬停时「已置顶」字贴页脚左缘（字 ${rest.text}，行 ${rest.row}）`);
     assert.equal(hover.text, rest.text, '悬停时不跳');
     // assist 03:17 预审：悬停这组时「已置顶」不能退成灰色「置顶」（截图里那张是置顶之前拍的）。
+    await pin.evaluate(async button => {
+      await Promise.all(button.getAnimations().filter(animation => animation.transitionProperty === 'color')
+        .map(animation => animation.finished.catch(() => {})));
+    });
     const look = await tab.evaluate(() => { const b = [...document.querySelectorAll('.pk-metre-pin')].find((x) => x.getAttribute('aria-pressed') === 'true'); return {text: b.textContent, color: getComputedStyle(b).color, cobalt: (() => { const i = document.createElement('i'); i.style.color = 'var(--metre-cobalt)'; b.parentElement.append(i); const c = getComputedStyle(i).color; i.remove(); return c; })()}; });
     assert.equal(look.text, '已置顶', '悬停这组时文字不变');
     assert.equal(look.cobalt, 'rgb(47, 75, 176)', '前提：钴蓝变量在页面里有值');
@@ -173,6 +179,7 @@ test('M3 真浏览器：置顶 / 折叠条 / 展开列表 / 跳过去 / 取消�
     // 先等分页重画稳定（.chat-thread 连续两帧无 mutation），再量一个真实的 600ms 静默窗口——
     // 这 600ms 是断言「0 次改动」本身的测量窗口，不是抖动来源，写法参考 session-board-idle-real.test.mjs 的 countIdleMutations。
     await waitForDomQuiet(tab, '.chat-thread');
+    await waitForDomQuiet(tab, 'body');
     const pkMutations = await tab.evaluate((wait) => new Promise((resolve) => {
       let count = 0;
       const obs = new MutationObserver((records) => { count += records.length; });
@@ -188,9 +195,9 @@ test('M3 真浏览器：置顶 / 折叠条 / 展开列表 / 跳过去 / 取消�
     // 其他模式：存了置顶也不出现
     await tab.evaluate((k) => localStorage.setItem(k, JSON.stringify([{id: 'assistant:2000', role: 'assistant', text: 'x', at: 1}])), KEY);
     mode = 'classic';
-    await tab.reload();
-    await tab.addScriptTag({content: DOMWATCH});
-    await tab.addScriptTag({content: SRC});
+    await tab.evaluate(k => localStorage.setItem(k.replace('agent:metre:', 'agent:main:'), localStorage.getItem(k)), KEY);
+    await tab.goto('http://127.0.0.1:30119/chat?session=agent%3Amain%3Ap1');
+    await bootPins(tab);
     await settle(tab);
     assert.equal(await tab.locator('.pk-metre-pin, .pk-metre-pins').count(), 0, '经典模式里什么都不加');
   } finally { await browser.close(); }
@@ -297,7 +304,7 @@ test('M3 真浏览器（mac2 任务 32）：用户消息的「置顶」不被复
   const native = '.chat-group-messages{display:flex;flex-direction:column}.chat-group.user .chat-group-messages{align-items:flex-end}'
     + '.chat-bubble{max-width:560px}.chat-group-footer{display:flex}.chat-group-footer__meta{display:flex;align-items:center;gap:8px}.chat-group{margin:0 0 24px}';
   const page = `<!doctype html><html data-laolao-mode="metre"><head><meta charset="utf-8"><style>${native}</style><style>${SKIN}</style><style>${ACTIONS}</style><style>${CSS}</style></head>`
-    + `<body style="margin:0"><div class="chat-main"><div class="chat-thread" style="height:600px;overflow-y:auto;width:900px"><div class="chat-thread-inner">${body}</div></div></div></body></html>`;
+    + `<body style="margin:0"><div class="chat-main" style="height:700px"><div class="chat-thread" style="height:600px;overflow-y:auto;width:900px"><div class="chat-thread-inner">${body}</div></div></div></body></html>`;
   const KEY = 'pinkie.metre.pins:agent:metre:p2';
   try {
     const tab = await browser.newPage({viewport: {width: 1000, height: 700}});
@@ -306,7 +313,7 @@ test('M3 真浏览器（mac2 任务 32）：用户消息的「置顶」不被复
     await tab.evaluate(() => localStorage.clear());
     await tab.addScriptTag({content: DOMWATCH});
     await tab.addScriptTag({content: PERF});
-    await tab.addScriptTag({content: SRC});
+    await bootPins(tab);
     await tab.locator('.pk-metre-pin').first().waitFor({state: 'attached', timeout: 5000});
     assert.equal(await tab.evaluate(() => window.__laolaoPerf), true, '前提：laolao-perf.js 装上了');
 
@@ -350,7 +357,6 @@ test('M3 真浏览器（mac1 任务 63）：键盘按折叠键 / 取消置顶后
   let browser;
   try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
-  const DOMWATCH = read('ui/injections/laolao-dom-watch.js');
   const group = (id, text) => `<div class="chat-group assistant"><div class="chat-group-messages"><div class="chat-bubble" data-message-id="msg:${id}"><div class="chat-text">${text}</div></div>`
     + `<div class="chat-group-footer"><div class="chat-group-footer__meta"><span class="chat-sender-name">Metre</span></div></div></div></div>`;
   const page = `<!doctype html><html data-laolao-mode="metre"><head><meta charset="utf-8"><style>${CSS}</style></head><body><textarea></textarea>`
@@ -361,8 +367,7 @@ test('M3 真浏览器（mac1 任务 63）：键盘按折叠键 / 取消置顶后
     await tab.route('http://127.0.0.1:30125/**', (route) => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
     await tab.goto('http://127.0.0.1:30125/chat?session=agent%3Ametre%3Ap3');
     await tab.evaluate((k) => { localStorage.clear(); localStorage.setItem(k, JSON.stringify([{id: 'a1', role: 'assistant', text: '第一条', at: 1}, {id: 'a2', role: 'assistant', text: '第二条', at: 2}])); }, KEY);
-    await tab.addScriptTag({content: DOMWATCH});
-    await tab.addScriptTag({content: SRC});
+    await bootPins(tab);
     await tab.locator('.pk-metre-pins__toggle').waitFor({timeout: 5000});
     const focus = () => tab.evaluate(() => { const e = document.activeElement; return {tag: e.tagName, cls: e.className, text: e.textContent, inBar: Boolean(e.closest('.pk-metre-pins')), group: e.closest('.chat-group')?.querySelector('.chat-text')?.textContent || ''}; });
     const expanded = () => tab.locator('.pk-metre-pins__toggle').getAttribute('aria-expanded');

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {waitFirstFrame} from './helpers/browser-first-frame.mjs';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dir = path.join(root, 'ui/injections');
@@ -26,20 +27,14 @@ test('静态：注入文件里不再出现死属性 [data-reduce-motion]；有 i
   assert.deepEqual(bad, []);
 });
 
-test('静态反例：把 crew.css 改回旧选择器，扫描会报出来', () => {
-  const old = read('ui/injections/laolao-crew.css').replaceAll('data-pinkie-reduce-motion', 'data-reduce-motion');
+test('静态反例：把原生 crew 选择器改回旧选择器，扫描会报出来', async () => {
+  const native = await controlStyles('.pinkie-crew__arc', 'pinkie-crew-turn');
+  const crewRules = [...native.matchAll(/[^{}]*\.pinkie-crew[^{}]*\{[^{}]*\}/g)].map(([rule]) => rule).join('\n');
+  assert.deepEqual(problems('native-crew.css', crewRules), []);
+  const old = crewRules.replaceAll('data-pinkie-reduce-motion', 'data-reduce-motion');
   const bad = problems('laolao-crew.css', old);
   assert.ok(bad.some((m) => m.includes('[data-reduce-motion]')), bad.join('\n'));
   assert.ok(bad.some((m) => m.includes('infinite')), '旧写法下 crew 没有任何有效降级');
-});
-
-test('静态：游戏特效里的 WAAPI 动画在减少动效下不播（CSS 的 animation:none 管不到 .animate()）', () => {
-  const fx = read('ui/injections/laolao-game-fx.js');
-  assert.match(fx, /reducedMotion = \(\) => \{[^\n]*hasAttribute\('data-pinkie-reduce-motion'\)/, '兜底认属性存在，不认值');
-  assert.doesNotMatch(fx, /dataset\.pinkieReduceMotion === '1'/);
-  assert.match(fx, /function pulse\(node, delay\) \{\n\s+try \{ if \(settings\(\)\.reduced\) return; node\.animate\(/);
-  assert.match(read('ui/injections/laolao-game-exam.js'), /if \(!document\.documentElement\.hasAttribute\('data-pinkie-reduce-motion'\)\) art\.animate\(/);
-  assert.match(read('ui/injections/laolao-game-fx.css'), /html\[data-pinkie-reduce-motion\] \.pk-gamefx-layer \*/, 'body 下的特效层也停 CSS 动画');
 });
 
 // L84a（#96）：浏览器在 before() 里起，并等它真的画出第一帧（helpers/browser-first-frame.mjs），都在下面 40 s 之外。
@@ -51,7 +46,7 @@ before(async () => {
   let lib;
   try { lib = playwright(); } catch { why = 'Playwright is not installed here'; return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' && process.env.PINKIE_UI_CHANNEL !== 'chromium-headless-shell' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
   catch (error) { why = 'no browser: ' + error.message.split('\n')[0]; return; }
   await waitFirstFrame(browser, `b83-reduced-motion (${engine})`);
 }, {timeout: 120_000});
@@ -59,9 +54,10 @@ after(async () => { await browser?.close(); });
 
 test('真浏览器：开减少动效后 crew 转圈、特效层动画停下；关着照常；旧选择器停不下（反例）', {timeout: 40_000}, async (t) => {
   if (!browser) { t.skip(why || 'no browser'); return; }
-  const crewCss = read('ui/injections/laolao-crew.css'), fxCss = read('ui/injections/laolao-game-fx.css');
+  const coreCss = await controlStyles('.pinkie-crew__arc', 'pinkie-crew-turn');
   const pref = read('ui/injections/laolao-motion-preference.js');
-  const run = async (reduce, css = crewCss) => {
+  const styles = coreCss;
+  const run = async (reduce, css = styles) => {
     const tab = await browser.newPage();
     try {
       const page = '<!doctype html><html><body><div class="pinkie-crew"><div class="pinkie-crew__one pinkie-crew__one--running"><i class="pinkie-crew__arc"></i></div></div><div class="pk-gamefx-layer"><div class="pk-awards"><div class="pk-award"></div></div></div></body></html>';
@@ -69,7 +65,7 @@ test('真浏览器：开减少动效后 crew 转圈、特效层动画停下；�
       await tab.goto('http://127.0.0.1:30119/chat');
       await tab.evaluate((v) => { v ? localStorage.setItem('pinkie.motion.reduce.v1', '1') : localStorage.removeItem('pinkie.motion.reduce.v1'); }, reduce);
       await tab.addScriptTag({content: pref});
-      await tab.addStyleTag({content: css + '\n' + fxCss});
+      await tab.addStyleTag({content: css});
       return await tab.evaluate(() => ({
         attr: document.documentElement.hasAttribute('data-pinkie-reduce-motion'),
         arc: getComputedStyle(document.querySelector('.pinkie-crew__arc')).animationName,
@@ -82,6 +78,6 @@ test('真浏览器：开减少动效后 crew 转圈、特效层动画停下；�
   assert.equal(on.attr, false);
   assert.equal(on.arc, 'pinkie-crew-turn', '关着时 crew 照常转');
   assert.notEqual(on.award, 'none', '关着时奖励条照常进场');
-  const old = await run(true, crewCss.replaceAll('data-pinkie-reduce-motion', 'data-reduce-motion'));
+  const old = await run(true, styles.replaceAll('data-pinkie-reduce-motion', 'data-reduce-motion'));
   assert.equal(old.arc, 'pinkie-crew-turn', '反例：旧选择器下开了减少动效 crew 还在转');
 });

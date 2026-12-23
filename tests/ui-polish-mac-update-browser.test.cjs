@@ -31,7 +31,7 @@ test('Mac dialog receives real Git download events while the installed checkout 
   for(let i=0;i<120;i++)fs.writeFileSync(path.join(writer,'payload',String(i)),randomBytes(32*1024));
   fs.writeFileSync(path.join(writer,'VERSION'),'1.1.0\n');
   git('-C',writer,'add','.');git('-C',writer,'commit','-m','new version');git('-C',writer,'push','origin','main');
-  const browser=await playwright.chromium.launch({headless:true,channel:'chrome'}),page=await browser.newPage();
+  const browser=await (await import('./visual/lib/real-harness.mjs')).launchRealBrowser('chromium',playwright),page=await browser.newPage();
   const events=[];let callbacks=Promise.resolve();
   try {
     await page.exposeFunction('__testNativeCall', message => {
@@ -50,7 +50,7 @@ test('Mac dialog receives real Git download events while the installed checkout 
       return new Promise((resolve,reject)=>{process.on('error',reject);process.on('close',()=>callbacks.then(resolve,reject));});
     });
     await page.setContent('<!doctype html><html data-laolao-mode="chat"><head></head><body></body></html>');
-    await page.addStyleTag({path:path.join(ui,'laolao-update-dialog.css')});await page.addScriptTag({path:path.join(ui,'laolao-update-dialog.js')});
+    await (await import('./helpers/update-dialog-native-style.mjs')).mountNativeUpdateStyle(page);await page.addScriptTag({path:path.join(ui,'laolao-update-dialog.js')});
     await page.evaluate(()=>{window.__pinkieMacUpdaterV2=true;window.webkit={messageHandlers:{laolaoUpdate:{postMessage:payload=>void window.__testNativeCall(payload)}}};window.__pinkieUpdateDialog.open()});
     await page.getByRole('heading',{name:'有新版本啦'}).waitFor({timeout:15000});
     await page.getByRole('button',{name:'开始下载'}).click();

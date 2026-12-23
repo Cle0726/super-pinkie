@@ -44,11 +44,12 @@ test('night switch follows the native color mode and tells the native shell', ()
   assert.match(swift, /func applyNightAppearance\(\)/);
 });
 
-test('night switch runs before anything paints and the night stylesheet loads last', () => {
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-night.js', 'laolao-night.css'], 'assets': []});
+test('night switch runs before anything paints and the night stylesheet loads last', async()=>{
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-night.js'], 'assets': []});
+  await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-night.css');
   const nightAt = head.indexOf('laolao-night.js');
   assert.ok(nightAt < head.indexOf('<link'), 'night runs before any stylesheet');
-  assert.ok(head.indexOf('laolao-night.css') > head.indexOf('laolao-theme.css'));
+  assert.ok(!head.includes('laolao-night.css') && !head.includes('laolao-theme.css'));
 });
 
 test('installing over an old fragment moves night assets, uses root paths and stays idempotent', () => {
@@ -67,7 +68,7 @@ test('installing over an old fragment moves night assets, uses root paths and st
       run(); const output = fs.readFileSync(file, 'utf8');
       assert.match(output, /<head\b[^>]*>\s*<script src="\/laolao-night\.js\?v=[^" ]+"><\/script>/i);
       assert.equal((output.match(/laolao-night\.js/g) || []).length, 1);
-      assert.equal((output.match(/laolao-night\.css/g) || []).length, 1);
+      assert.equal((output.match(/laolao-night\.css/g) || []).length, 0, 'old linked skin is removed on upgrade');
       assert.ok(!output.includes('"./assets/'));
       run(); assert.equal(fs.readFileSync(file, 'utf8'), output);
     }
@@ -133,8 +134,9 @@ test('switching dark to system still updates native preference when both resolve
   assert.match(swift, /message\.webView === webView,\s*let body[^]*?body\["action"\] as\? String == "appearance"/);
 });
 
-test('companion, redesign, immersion and the 25 companion poses ship on both platforms', () => {
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-companion.css', 'laolao-companion.js', 'laolao-redesign.css', 'laolao-immersion.js', 'laolao-night.css', 'laolao-night.js'], 'assets': []});
+test('companion, redesign, immersion and the 25 companion poses ship on both platforms', async()=>{
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-companion.css', 'laolao-companion.js', 'laolao-immersion.js', 'laolao-night.js'], 'assets': []});
+  await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-night.css','laolao-redesign.css');
   for (const mode of ['chat','project','thinking','learning','unrestricted'])
     for (const state of ['rest','typing','working','happy','sleepy'])
       require('./fixtures/shared-ui.cjs').sharedUi({assets:[`laolao-pinkie-buddy-${mode}-${state}.png`]});

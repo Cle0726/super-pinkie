@@ -29,7 +29,7 @@ test('practice feedback loads both lecture modes through the desk entry and appl
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(server.url);
-    await page.waitForFunction(() => window.__pinkieGamePractice && window.__pinkieStudyDesk);
+    await page.waitForFunction(() => window.__pinkieGamePractice && window.Pinkie.learning.desk);
     await page.evaluate(() => {
       __pinkieGame.equippedForm = () => ({});
       __pinkieGame.play = () => {};
@@ -53,7 +53,7 @@ test('practice feedback loads both lecture modes through the desk entry and appl
     assert.equal(await word.textContent(), 'rely');
     assert.equal(await read.getAttribute('aria-pressed'), 'true');
     assert.deepEqual(requests, [{setId:'lecture-qa', itemId:'q1', mode:undefined}, {setId:'lecture-qa', itemId:'q1', mode:'read'}]);
-    await page.evaluate(() => __pinkieStudyDesk.openBuiltinModel());
+    await page.evaluate(() => Pinkie.learning.desk.openBuiltinModel());
     await page.getByRole('dialog', {name:'内置模型'}).getByRole('button', {name:'讲解字号增大'}).click();
     assert.equal(await word.evaluate(node => getComputedStyle(node).fontSize), '28px');
     assert.deepEqual(errors, []);
@@ -88,7 +88,7 @@ test('term blanks keep drafts apart and never submit another blank with Enter', 
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(server.url);
-    await page.waitForFunction(() => window.__pinkieGamePractice && window.__pinkieStudyDesk);
+    await page.waitForFunction(() => window.__pinkieGamePractice && window.Pinkie.learning.desk);
     await page.evaluate(() => {
       __pinkieGame.equippedForm = () => ({});
       __pinkieGame.play = () => {};

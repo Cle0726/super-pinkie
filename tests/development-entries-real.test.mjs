@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {withNativeRail, ENTRY_NOTICE} from './helpers/native-rail-entry-check.mjs';
 
 const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, import.meta.url));
 
-test('学习聊天保留三个开发中入口，点击、键盘和分屏均不跳转；不挂载备考倒计时', {timeout: 180000}, async t => {
+test('学习台开发中入口：点击、键盘和分屏均不跳转；不挂载备考倒计时', {timeout: 180000}, async t => {
   const headFragment = fs.readFileSync(injection('laolao-head.fragment.html'), 'utf8');
   assert.doesNotMatch(headFragment, /<(?:script|link)\b[^>]*laolao-learning-reminder/i);
 
@@ -19,9 +21,9 @@ test('学习聊天保留三个开发中入口，点击、键盘和分屏均不�
   const pageErrors = [];
   page.on('pageerror', error => pageErrors.push(error.message));
 
-  // Mount the production injections directly on an isolated learning-chat host
-  // so this regression stays decoupled from cle-core K6 native rail/reminder modules.
-  const url = 'https://dev-entries-fixture.invalid/?session=agent%3Alearning%3Adev-entries';
+  // Exercise native Study Desk and reminder through the shipped Control UI
+  // registry. Party/roundtable use the actual mounted native rail test below.
+  const url = 'http://dev-entries-fixture.invalid/?session=agent%3Alearning%3Adev-entries';
   await page.route('**/*', route => route.request().isNavigationRequest() && route.request().url() === url
     ? route.fulfill({contentType: 'text/html', body: '<!doctype html>'})
     : route.abort());
@@ -33,11 +35,18 @@ test('学习聊天保留三个开发中入口，点击、键盘和分屏均不�
     </style>
     <aside class="sidebar"><nav class="sidebar-nav"><div class="nav-section__items"></div></nav></aside>
     <main class="shell shell--chat">
+      <header class="pk-workspace-header" style="position:fixed;right:0;top:0;width:120px;height:30px"></header>
       <textarea rows="3"></textarea>
       <aside class="chat-workspace-rail"></aside>
     </main>
   </body></html>`);
   await page.evaluate(() => {
+    localStorage.setItem('laolao:active-mode', 'learning');
+    window.__testDevEntriesCalls = [];
+    window.__laolaoSidebar = {gwRequest: async (method, params) => {
+      window.__testDevEntriesCalls.push([method, params]);
+      return {exams: [{id: 'synthetic-exam', name: '模拟考试', date: '2099-12-31', daysLeft: 30}]};
+    }};
     let timer = null;
     window.__laolaoToast = text => {
       let el = document.querySelector('.laolao-toast');
@@ -54,11 +63,7 @@ test('学习聊天保留三个开发中入口，点击、键盘和分屏均不�
     };
   });
   await page.addStyleTag({path: injection('laolao-study-desk.css')});
-  await page.addStyleTag({path: injection('laolao-study-desk-split.css')});
-  await page.addScriptTag({path: injection('laolao-party-entry.js')});
-  await page.addScriptTag({path: injection('laolao-roundtable-entry.js')});
-  await page.addScriptTag({path: injection('laolao-study-desk.js')});
-  await page.addScriptTag({path: injection('laolao-study-desk-split.js')});
+  await bootControlUi(page, () => !!document.querySelector('.pinkie-desk-entry') && !!window.Pinkie?.learning?.reminder && !!window.Pinkie?.learning?.library);
 
   const initialUrl = page.url();
   const composer = page.locator('textarea:visible, [contenteditable="true"]:visible').first();
@@ -76,7 +81,7 @@ test('学习聊天保留三个开发中入口，点击、键盘和分屏均不�
     assert.equal(await page.locator('html').getAttribute('data-pinkie-study-desk'), 'chat');
     assert.equal(await composer.evaluate(el => el.value ?? el.innerText), draft);
   };
-  for (const [selector, name] of [['.pinkie-desk-entry', '学习台'], ['#pinkie-party-entry', '派对空间'], ['#pinkie-roundtable-entry', '灵感圆桌']]) {
+  for (const [selector, name] of [['.pinkie-desk-entry', '学习台']]) {
     const entry = page.locator(selector);
     await entry.waitFor({state: 'visible', timeout: 6000});
     assert.equal(await entry.textContent(), name);
@@ -85,10 +90,43 @@ test('学习聊天保留三个开发中入口，点击、键盘和分屏均不�
     await check(() => entry.press('Enter'));
   }
   await check(() => page.keyboard.press('Meta+j'));
-  await check(() => page.evaluate(() => window.__pinkieStudyDesk.go('today')));
-  await check(() => page.evaluate(() => window.__pinkieStudyDesk.setLayout('single-chat')));
-  await check(() => page.evaluate(() => window.__pinkieStudyDesk.readerContext()));
+  // The native desk does not expose a window controller. The entry delegates
+  // to go(), Cmd+J tests the public split action, and library.open() traverses
+  // the real native readerContext() guard before any book RPC. Native direct
+  // go/setLayout/readerContext coverage lives in study-desk-core.test.ts.
+  await check(() => page.locator('.pinkie-desk-entry').click());
+  await check(() => page.evaluate(() => window.Pinkie.learning.library.open('synthetic-book')));
+  assert.equal(await page.evaluate(() => window.__testDevEntriesCalls.filter(([method]) => method === 'pinkie.learning.library.book').length), 0);
+  await page.evaluate(() => { window.__testDevEntriesCalls.length = 0; });
+  await page.evaluate(() => window.Pinkie.learning.reminder.refresh());
+  assert.equal(await page.evaluate(() => window.__testDevEntriesCalls.filter(([method]) => method === 'pinkie.learning.desk.today').length), 0);
+  assert.deepEqual(await page.evaluate(() => window.Pinkie.learning.reminder.getExams()), []);
+  assert.equal(await page.locator('.pinkie-reader').count(), 0);
   assert.equal(await page.locator('#pinkie-learning-reminder, script[src*="laolao-learning-reminder"]').count(), 0);
   assert.equal(await page.evaluate(() => Boolean(window.__pinkieLearningReminder)), false);
   assert.deepEqual(pageErrors, []);
+});
+
+test('学习聊天真实内核的派对和圆桌入口只显示开发中提示，保留草稿与当前模式', {timeout:180000}, async () => {
+  await withNativeRail(async ({page,context,pageErrors}) => {
+    const initialUrl=page.url();
+    const composer=page.locator('.agent-chat__composer-combobox textarea:visible, .agent-chat__input textarea:visible').first();
+    const draft='这段学习草稿应保留';
+    await composer.fill(draft);
+    for(const [id,label] of [['#pinkie-party-entry','派对空间'],['#pinkie-roundtable-entry','灵感圆桌']]){
+      const entry=page.locator(id);
+      assert.equal(await entry.textContent(),label);
+      assert.equal(await entry.getAttribute('href'),null);
+      for(const action of [()=>entry.click(),()=>entry.press('Enter')]){
+        await page.evaluate(()=>document.querySelector('.laolao-toast')?.classList.remove('laolao-toast--show'));
+        await action();
+        await page.getByText(ENTRY_NOTICE,{exact:true}).waitFor({state:'visible'});
+        assert.equal(page.url(),initialUrl);
+        assert.equal(context.pages().length,1);
+        assert.equal(await page.locator('html').getAttribute('data-laolao-mode'),'learning');
+        assert.equal(await composer.inputValue(),draft);
+      }
+    }
+    assert.deepEqual(pageErrors,[]);
+  });
 });

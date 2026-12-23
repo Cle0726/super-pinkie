@@ -87,15 +87,20 @@ test('前端：调度器排在重模块前面，重模块都登记了 suspend / 
   const head = read('laolao-head.fragment.html');
   const at = name => head.indexOf(name);
   assert.ok(at('laolao-quiet.js') > 0);
-  for (const name of ['laolao-companion.js', 'laolao-buddy-rig.js', 'laolao-rest.js', 'laolao-immersion.js', 'laolao-cle-stage.js', 'laolao-laser-pointer.js']) {
+  for (const name of ['laolao-companion.js', 'laolao-buddy-rig.js', 'laolao-immersion.js', 'laolao-cle-stage.js', 'laolao-laser-pointer.js']) {
     assert.ok(at('laolao-quiet.js') < at(name), name);
   }
   assert.doesNotMatch(head, /<script[^>]*defer[^>]*laolao-quiet\.js/, '调度器同步加载');
-  for (const [file, name] of [['laolao-companion.js', 'companion'], ['laolao-rest.js', 'rest'], ['laolao-cle-stage.js', 'cle-space'],
-    ['laolao-immersion.js', 'immersion'], ['laolao-party-entry.js', 'party-entry'], ['laolao-roundtable-entry.js', 'roundtable-entry'],
-    ['laolao-laser-pointer.js', 'laser'], ['laolao-learning-library.js', 'learning-library']]) {
+  for (const [file, name] of [['laolao-companion.js', 'companion'], ['laolao-cle-stage.js', 'cle-space'],
+    ['laolao-immersion.js', 'immersion'], ['laolao-party-entry.js', 'party-entry'],
+    ['laolao-laser-pointer.js', 'laser']]) {
     assert.match(read(file), new RegExp(`__pinkieQuiet[?.]*\\.?(?:register|interval)\\(['"]${name}`), file);
   }
+  // Native roundtable has no repeating timer to suspend. The actual mixed
+  // package test in roundtable_ui verifies absence from the quiet scheduler,
+  // removal in Metre and a single restored entry after returning.
+  // Native rest is no longer a script tag; rest-native-real.test.mjs verifies
+  // its actual quiet registration, suspend/resume and ticking on the installed Control UI.
   // 三维小标不再静态 import three
   assert.doesNotMatch(read('laolao-cle-stage.js'), /^import \{CleSpace\}/m);
   // 小碧琪的 WebGL 上下文真的还回去

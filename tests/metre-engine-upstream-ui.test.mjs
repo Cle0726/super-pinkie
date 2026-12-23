@@ -6,21 +6,20 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {assertRealPageLoaded, installRealControlUi, launchRealBrowser, openRealScenePage, startRealUiServer} from './visual/lib/real-harness.mjs';
 
 const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
 const js = read('laolao-metre-engine.js');
-const upstreamJs = read('laolao-metre-engine-upstream.js');
 const css = read('laolao-metre-engine.css');
 const settle = tab => tab.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 
-test('the upstream row is its own file, loaded right after the engine file, and adds no globals', () => {
+test('the native upstream row is not registered as a second legacy injection', () => {
   const head = read('laolao-head.fragment.html');
-  const at = name => head.indexOf(`<script defer src="/${name}?v=@hash"></script>`);
-  assert.ok(at('laolao-metre-engine.js') > 0 && at('laolao-metre-engine-upstream.js') > at('laolao-metre-engine.js'));
+  assert.match(head, /laolao-metre-engine\.js/);
+  assert.doesNotMatch(head, /laolao-metre-engine-upstream\.js/);
   const metre = JSON.parse(read('regions.json')).regions.find(region => region.files.includes('laolao-metre-engine.js'));
-  assert.ok(metre.files.includes('laolao-metre-engine-upstream.js'), 'same region as the engine file');
-  assert.doesNotMatch(upstreamJs, /window\.__|globalThis/, 'no new global names');
-  assert.doesNotMatch(upstreamJs.split('\n').filter(line => !/^\s*(?:\/\/|\/?\*)/.test(line)).join('\n'), /T3|t3\.codes/i);
+  assert.ok(!metre.files.includes('laolao-metre-engine-upstream.js'));
 });
 
 async function openPage(t, {withUpstream = true} = {}) {
@@ -28,7 +27,7 @@ async function openPage(t, {withUpstream = true} = {}) {
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return null; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' && process.env.PINKIE_UI_CHANNEL ? {channel: process.env.PINKIE_UI_CHANNEL} : {})}); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return null; }
   const tab = await browser.newPage();
   const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body>
@@ -57,7 +56,27 @@ async function openPage(t, {withUpstream = true} = {}) {
     }};
   });
   await tab.addScriptTag({content: js});
-  if (withUpstream) await tab.addScriptTag({content: upstreamJs});
+  if (withUpstream) {
+    await tab.evaluate(() => localStorage.setItem('laolao:active-mode', 'metre'));
+    await bootControlUi(tab, () => typeof window.Pinkie?.metreEngineUpstream?.modelLabel === 'function');
+    // The real Product overlay's retained rules follow the native stylesheet.
+    await tab.addStyleTag({content: css});
+    await tab.evaluate(() => document.documentElement.setAttribute('data-laolao-mode', 'metre'));
+    // Preserve the no-new-global contract at the actual native event handler.
+    const published = await tab.evaluate(() => {
+      const before = Object.keys(window).filter(k => k.startsWith('__'));
+      const node = document.createElement('div');
+      document.body.append(node);
+      node.dispatchEvent(new CustomEvent('pk-eng-upstream', {bubbles:true, detail:{row:{id:'fixture',switchable:{why:'Fixture'}},rows:[],go() {}}}));
+      const after = Object.keys(window).filter(k => k.startsWith('__'));
+      const result = {before,after,text:node.textContent, frozen:Object.isFrozen(window.Pinkie.metreEngineUpstream)};
+      node.remove();
+      return result;
+    });
+    assert.deepEqual(published.after,published.before);
+    assert.ok(published.frozen);
+    assert.doesNotMatch(published.text,/T3|t3\.codes/i);
+  }
   const chip = tab.locator('.agent-chat__composer-controls > .pk-eng-chip');
   await chip.waitFor({timeout: 10_000});
   const sub = () => tab.locator('.pk-eng-menu__sub').textContent();
@@ -152,7 +171,7 @@ test('in a browser: keyboard focus walks past the greyed-out row but still reach
   } finally { await browser.close(); }
 });
 
-test('in a browser: without the upstream file the model list is exactly as before (the engine file draws no such row itself)', {timeout: 40_000}, async t => {
+test('in a browser: without the native upstream boot the model list is exactly as before (the engine file draws no such row itself)', {timeout: 40_000}, async t => {
   const ctx = await openPage(t, {withUpstream: false});
   if (!ctx) return;
   const {browser, tab, models, upstream} = ctx;
@@ -161,4 +180,32 @@ test('in a browser: without the upstream file the model list is exactly as befor
     assert.equal(await upstream().count(), 0);
     assert.deepEqual(await tab.locator('.pk-eng-menu__item .pk-eng-menu__name').allTextContents(), ['Claude Code Model']);
   } finally { await browser.close(); }
+});
+
+// Verify the combined installed UI, not just the isolated menu fixture.
+test('installed Metre Control UI exposes one native upstream handler after retirement', {timeout: 90_000}, async t => {
+  const installed = installRealControlUi();
+  t.after(() => installed.cleanup());
+  const server = await startRealUiServer({controlUiDir:installed.controlUiDir, runDir:installed.runDir});
+  t.after(() => server.close());
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
+  t.after(() => browser.close());
+  const {page, context} = await openRealScenePage(browser,server.origin,'metre-board','day');
+  t.after(() => context.close());
+  await assertRealPageLoaded(page);
+  assert.equal(await page.locator('script[src*="laolao-metre-engine-upstream.js"]').count(),0);
+  await page.waitForFunction(() => typeof window.Pinkie?.metreEngineUpstream?.modelLabel === 'function');
+  const result = await page.evaluate(() => {
+    const el = document.createElement('div');
+    document.body.append(el);
+    const selected = [];
+    const row = {id:'fixture', switchable:{to:'fixture-upstream'}};
+    el.dispatchEvent(new CustomEvent('pk-eng-upstream',{bubbles:true,detail:{row,rows:[row,{id:'fixture-upstream'}],go:id=>selected.push(id)}}));
+    const items = el.querySelectorAll('.pk-eng-menu__item--upstream');
+    items[0]?.click();
+    const result = {count:items.length, selected, label:window.Pinkie.metreEngineUpstream.modelLabel('mm/aws/claude-opus-4-6-20260514')};
+    el.remove();
+    return result;
+  });
+  assert.deepEqual(result,{count:1,selected:['fixture-upstream'],label:'Claude Opus 4.6'});
 });

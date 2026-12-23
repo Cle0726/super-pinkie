@@ -9,12 +9,10 @@ import {fileURLToPath} from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
-const RECAP_JS = read('ui/injections/laolao-recap.js');
-const RECAP_CSS = read('ui/injections/laolao-recap.css');
 const SKIN_JS = read('ui/injections/laolao-metre-skin.js');
 const SKIN_CSS = read('ui/injections/laolao-metre-skin.css');
 
-// 最小 DOM 节点，供 VM 沙盒验证 laolao-recap.js 和 laolao-metre-skin.js 的 DOM 交互行为。
+// 最小 DOM 节点，供 VM 沙盒验证 laolao-metre-skin.js 的 DOM 交互行为。
 function makeNode(tag, attrs = {}) {
   const listeners = new Map();
   const styles = new Map();
@@ -121,24 +119,8 @@ function makeNode(tag, attrs = {}) {
   return node;
 }
 
-test('Metre 月度回顾 CSS：顶部细条（order: -1）、不覆盖舞台、非 Metre 五模式不受影响、保持实底与零 !important', () => {
-  assert.doesNotMatch(RECAP_CSS, /!important/, 'laolao-recap.css 不得新增 !important');
-  assert.doesNotMatch(RECAP_JS + RECAP_CSS, /Claude|OpenClaw|Artifacts/i);
-  // 非 Metre 模式维持原 order: 2 且隐藏展开键
-  assert.match(RECAP_CSS, /^\.laolao-startup-home__recap \{[^}]*\border: 2;/m);
-  assert.match(RECAP_CSS, /\.laolao-startup-home__recap-more \{ display: none; \}/);
-  // Metre 首页：顶部单行细条、实底 --metre-surface（兼容 recap-ui.test.mjs 的实底断言）、淡入 180ms
-  assert.match(RECAP_CSS, /html\[data-laolao-mode="metre"\] \.laolao-startup-home__recap \{[^}]*background: var\(--metre-surface\);/);
-  assert.match(RECAP_CSS, /html\[data-laolao-mode="metre"\] \.chat-main > \.laolao-startup-home__recap \{[^}]*order: -1;[^}]*animation: laolao-recap-metre-in 180ms ease both;/);
-  // 展开正文为绝对定位浮层，不把输入框往下顶进舞台
-  assert.match(RECAP_CSS, /html\[data-laolao-mode="metre"\] \.chat-main > \.laolao-startup-home__recap\[data-expanded="1"\] \.laolao-startup-home__recap-body \{[^}]*position: absolute;/);
-  // 通过 --metre-recap-h 由 .laolao-startup-home 吸收顶部条高度，确保输入框与舞台垂直几何不变
-  assert.match(RECAP_CSS, /html\[data-laolao-mode="metre"\] \.chat-main:has\(> \.laolao-startup-home__recap\) \{[^}]*--metre-recap-h: 52px;/);
+test('Metre 回顾条高度由首页吸收，不覆盖舞台', () => {
   assert.match(SKIN_CSS, /\.laolao-startup-home \{ height: min\(calc\(50vh - 44px - var\(--metre-recap-h, 0px\)\), calc\(100vh - 404px - var\(--metre-recap-h, 0px\)\)\) !important;/);
-  // 减少动效同时兼容媒体查询和根属性
-  assert.match(RECAP_CSS, /html\[data-laolao-mode="metre"\]\[data-pinkie-reduce-motion\] \.chat-main > \.laolao-startup-home__recap/);
-  assert.match(RECAP_CSS, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*animation: none;/);
-
   // 垂直几何核对（1440×900 / 1280×720 / 1024×700）：顶部条占 52px，被 .laolao-startup-home 吸收，
   // 输入框下方（col.bottom 以下）回顾卡占 0px，且舞台剩余高度 ≥ 180px（不触发 lowBand 退化）。
   const RECAP_H = 52, COMPOSER_H = 156, TOPBAR_H = 44, STAGE_GAP = 16;
@@ -151,85 +133,6 @@ test('Metre 月度回顾 CSS：顶部细条（order: -1）、不覆盖舞台、�
     assert.ok(RECAP_H < composerTop, `${w}×${h} 回顾条完全在输入框之上（0px 遮挡舞台）`);
     assert.ok(stageRoom >= 180, `${w}×${h} 舞台净高 ${stageRoom}px ≥ 180px，保持完整像素音乐厅`);
   }
-});
-
-test('月度回顾 JS 行为：短句无展开键；多行默认折叠、可展开 / 收拢与 Esc 折叠；预览卡无首页操作键', async () => {
-  async function runRecap({sessions, study, mode = 'metre'}) {
-    const html = makeNode('html', {'data-laolao-mode': mode, 'data-laolao-startup-home': '1', 'data-laolao-startup-ready': '1'});
-    const main = makeNode('div', {class: 'chat-main'});
-    const home = makeNode('section', {class: 'laolao-startup-home'});
-    const recent = makeNode('section', {class: 'laolao-startup-home__recent'});
-    main.append(home, recent);
-    const settingsScroll = makeNode('div', {class: 'pinkie-user-settings__scroll'});
-    const footer = makeNode('footer', {class: 'pinkie-user-settings__footer'});
-    settingsScroll.append(footer);
-    const body = makeNode('body'); body.append(main, settingsScroll);
-    html.append(body);
-    const storage = new Map();
-    let pollFn = null;
-    const winListeners = new Map();
-    const doc = {
-      documentElement: html,
-      readyState: 'complete',
-      createElement: (tag) => makeNode(tag),
-      querySelector: (sel) => sel === '.chat-main' ? main : sel.includes('scroll') ? settingsScroll : null,
-      addEventListener: () => {},
-    };
-    const win = {
-      document: doc,
-      localStorage: {getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, String(v))},
-      __laolaoSidebar: {gwRequest: async (m) => m === 'sessions.list' ? {sessions} : study},
-      Pinkie: {domWatch: {poll: (fn) => { pollFn = fn; }}},
-      addEventListener: (t, fn) => winListeners.set(t, fn),
-    };
-    // 固定在 2026-12-03（1–7 日窗口内）
-    const FixedDate = class extends Date {
-      constructor(...a) { super(...(a.length ? a : [2026, 11, 3, 10, 0, 0])); }
-    };
-    const ctx = {window: win, document: doc, Date: FixedDate, Promise, JSON, Number, String, Boolean, Object, Array, Math, setTimeout, clearTimeout};
-    vm.createContext(ctx);
-    vm.runInContext(RECAP_JS, ctx);
-    await new Promise((r) => setTimeout(r, 15));
-    return {main, settingsScroll, storage, pollFn};
-  }
-
-  // 短句场景：仅 1 条会话 -> data-short="1"，无「展开」键，仅有「收起」键
-  const nov = new Date(2026, 10, 5, 10, 0, 0).getTime();
-  const shortRun = await runRecap({sessions: [{key: 'agent:metre:1', updatedAt: nov}], study: null});
-  const shortCard = shortRun.main.querySelector('.laolao-startup-home__recap');
-  assert.ok(shortCard, '12 月 3 日首页生成短回顾条');
-  assert.equal(shortCard.getAttribute('data-short'), '1');
-  assert.equal(shortCard.getAttribute('data-multiline'), null);
-  assert.equal(shortCard.querySelector('.laolao-startup-home__recap-more'), null, '短句不需要展开键');
-  assert.equal(shortCard.querySelector('.laolao-startup-home__recap-close')?.textContent, '收起');
-
-  // 多行场景：4 条会话 + 学习记录 -> data-multiline="1"，默认未展开，点击展开/收拢与 Esc 均可切换
-  const multiRun = await runRecap({
-    sessions: [1, 2, 3, 4].map((i) => ({key: `agent:metre:s${i}`, updatedAt: nov})),
-    study: {study: {activeDays: 4, minutes: 90, answered: 20, wrong: 3, reviews: 5}, vocab: {added: 8, reviewed: 12}, streak: {current: 3, best: 5}},
-  });
-  const card = multiRun.main.querySelector('.laolao-startup-home__recap');
-  assert.equal(card.getAttribute('data-multiline'), '1');
-  assert.equal(card.getAttribute('data-expanded'), null, '多行默认折叠为单行预告');
-  const more = card.querySelector('.laolao-startup-home__recap-more');
-  assert.ok(more && more.textContent === '展开' && more.getAttribute('aria-expanded') === 'false');
-  more.dispatchEvent({type: 'click'});
-  assert.equal(card.getAttribute('data-expanded'), '1');
-  assert.equal(more.textContent, '收拢');
-  assert.equal(more.getAttribute('aria-expanded'), 'true');
-  // Esc 收拢并把焦点还给展开键
-  card.dispatchEvent({type: 'keydown', key: 'Escape'});
-  assert.equal(card.getAttribute('data-expanded'), null);
-  assert.equal(more.textContent, '展开');
-  assert.equal(more.focused, true);
-  // 设置预览卡不挂展开/收起键
-  const openPreview = multiRun.settingsScroll.querySelector('.laolao-recap-open');
-  openPreview.dispatchEvent({type: 'click'});
-  await new Promise((r) => setTimeout(r, 15));
-  const previewCard = multiRun.settingsScroll.querySelector('.laolao-startup-home__recap');
-  assert.ok(previewCard);
-  assert.equal(previewCard.querySelector('.laolao-startup-home__recap-more'), null);
-  assert.equal(previewCard.querySelector('.laolao-startup-home__recap-close'), null);
 });
 
 test('Metre 速度记号 JS：--metre-tempo-period 随 BPM 平滑夹紧、off 为 0s、切档播 360ms 扫线、Baton 切换播 260ms 钴蓝提示', () => {

@@ -4,17 +4,26 @@
 // 不是 key="Enter"，所以 Windows 上本来就不误触；下面 windows 顺序锁住这个真实形状。守卫防的是 key=Enter 也带组字标记的情况：
 // Chromium 合成：keydown（isComposing=true、keyCode 229）先到、compositionend 随后；
 // WebKit：compositionend 先到、随后的 keydown 是 isComposing=false + keyCode 229。两种顺序都要拦住。
-// Playwright 没有 IME 接口：真浏览器加载真的 laolao-model-setup.js，网关用桩，按两种顺序派发合成事件，数模型行。
+// Playwright 没有 IME 接口：真浏览器加载原生 Control UI 模型设置，网关用桩，按两种顺序派发合成事件，数模型行。
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SETUP = fs.readFileSync(path.join(root, 'ui/injections/laolao-model-setup.js'), 'utf8');
-const GUARD = 'if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 || !manual.value.trim()) return;';
-const BROKEN = 'if (event.key !== "Enter" || !manual.value.trim()) return;';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {controlAssets} from '../tools/study-desk/control-assets.mjs';
+
+async function nativeGuard() {
+  const {root, entry} = await controlAssets();
+  const source = fs.readFileSync(path.join(root, entry), 'utf8');
+  const hint = source.indexOf('列表里没有？手动填模型名，回车添加');
+  assert.ok(hint >= 0, 'native manual model field');
+  const section = source.slice(hint, hint + 1300);
+  const guard = /([\w$]+)\.isComposing\|\|Reflect\.get\(\1,[`"']keyCode[`"']\)===229\|\|/.exec(section);
+  assert.ok(guard, 'native manual input guard checks both IME shapes');
+  const pos = hint + guard.index;
+  return {entry, source, broken: source.slice(0, pos) + source.slice(pos + guard[0].length)};
+}
 
 const STUB = `
 window.__laolaoSidebar = {gwRequest: async (method) => {
@@ -54,12 +63,25 @@ window.b121.look = () => ({models: [...document.querySelectorAll('.pinkie-model-
 `;
 const PAGE = '<!doctype html><html><head><meta charset="utf-8"></head><body><main id="host"></main></body></html>';
 
-async function open(browser, source = SETUP) {
+async function open(browser, broken = false) {
   const tab = await browser.newPage();
   tab.setDefaultTimeout(5000);
   await tab.route('http://127.0.0.1:30122/**', (route) => route.fulfill({contentType: 'text/html; charset=utf-8', body: PAGE}));
   await tab.goto('http://127.0.0.1:30122/settings');
-  for (const content of [STUB, source, HELPER]) await tab.addScriptTag({content});
+  for (const content of [STUB, HELPER]) await tab.addScriptTag({content});
+  // Negative control: change only the manual-field IME guard in the served
+  // native bundle, never on disk. All other native modules run unchanged.
+  const native = broken ? await nativeGuard() : null;
+  const fixture = native ? new Proxy(tab, {get(target, key) {
+    if (key === 'route') return (pattern, handle) => target.route(pattern, route => {
+      if (new URL(route.request().url()).pathname === new URL(native.entry, tab.url()).pathname) {
+        return route.fulfill({contentType:'application/javascript', body:native.broken});
+      }
+      return handle(route);
+    });
+    const value = target[key]; return typeof value === 'function' ? value.bind(target) : value;
+  }}) : tab;
+  await bootControlUi(fixture, () => !!window.__pinkieModelSetup);
   await tab.evaluate(() => window.__pinkieModelSetup.mount(document.getElementById('host')));
   await tab.getByRole('button', {name: '＋ 添加服务商'}).click();
   await tab.locator('.pinkie-model-setup__preset').first().click();
@@ -88,7 +110,7 @@ before(async () => {
   const {playwright} = await import('../tools/study-desk/harness.mjs');
   let lib;
   try { lib = playwright(); } catch { skipReason = 'Playwright is not installed here'; return; }
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' && process.env.PINKIE_UI_CHANNEL ? {channel: process.env.PINKIE_UI_CHANNEL} : {})}); }
   catch (error) { skipReason = 'no browser: ' + error.message.split('\n')[0]; return; }
   const warm = await open(browser);
   await warm.close();
@@ -100,9 +122,9 @@ async function withBrowser(t, fn) {
   await fn(browser);
 }
 
-test('B121 前提：手动填模型名框的 Enter 守卫认 isComposing / 229（同一行，不加行）', () => {
-  assert.ok(SETUP.includes(GUARD), GUARD);
-  assert.ok(!SETUP.includes(BROKEN));
+test('B121 前提：手动填模型名框的 Enter 守卫认 isComposing / 229（同一行，不加行）', async () => {
+  const {source, broken} = await nativeGuard();
+  assert.notEqual(broken, source);
 });
 
 test('B121 真浏览器：手动填模型名组字按 Enter 上屏不添加；上屏后再按 Enter 才添加一个', {timeout: 60_000}, async (t) => {
@@ -122,11 +144,9 @@ test('B121 真浏览器：手动填模型名组字按 Enter 上屏不添加；�
 });
 
 test('B121 反例：去掉手动填模型名框的 isComposing / 229 守卫，组字上屏那一下就会被当成添加（两种顺序都抓得住）', {timeout: 60_000}, async (t) => {
-  const broken = SETUP.replace(GUARD, BROKEN);
-  assert.notEqual(broken, SETUP);
   await withBrowser(t, async (browser) => {
     for (const order of ['chromium', 'webkit']) {
-      const tab = await open(browser, broken);
+      const tab = await open(browser, true);
       const {after} = await composeCommit(tab, order);
       assert.deepEqual(after.models, ['通义'], `${engine} / ${order}：守卫去掉后上屏这一下就添加了`);
       await tab.close();

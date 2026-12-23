@@ -1,7 +1,7 @@
 // R5a 复发防护：工作台开关键的标签和判定要一致。
 // 11-25 真页面核实：Windows 上提示写「Alt+Ctrl+B」（keyLabel 把 ⌘ 换成 Ctrl+），判定却是 altKey && metaKey，
 // 真按 Alt+Ctrl+B 没反应，只有 Alt+Win+B 能开。学习台拦截同一个键时也只认 metaKey。
-// 这里把两个文件里真实的判定抠出来，在 Mac / Windows 两种 navigator.platform 下各按一遍。
+// 学习台拦截在 study-desk-ui.test.cjs 内用真实键盘事件验证。
 // 反例写在测试里：把判定换回旧的 metaKey 写法，Windows 那几条必须失败。
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -11,7 +11,6 @@ const vm = require('node:vm');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'ui/injections', f), 'utf8');
 const WB = read('laolao-workbench.js');
-const SD = read('laolao-study-desk.js');
 
 const key = (mods) => ({code: 'KeyB', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...mods});
 const ALT_CTRL = key({altKey: true, ctrlKey: true});
@@ -26,34 +25,21 @@ function workbenchKey(src, platform) {
   return vm.runInNewContext(`${line.replace(/\/\/.*$/, '')}; benchKey`, {navigator: {platform}});
 }
 
-// 学习台：抠出 onKey 里拦 KeyB 的 if 条件
-function studyDeskKey(src, platform) {
-  const line = src.split('\n').find((l) => /if \(event\.altKey.*'KeyB'/.test(l));
-  assert.ok(line, '学习台里没找到拦工作台快捷键的那一行');
-  const cond = line.slice(line.indexOf('if (') + 4, line.indexOf(') { if (!workspace()'));
-  return vm.runInNewContext(`(event) => ${cond}`, {navigator: {platform}});
-}
-
-function checkWindows(wbKey, sdKey) {
+function checkWindows(wbKey) {
   assert.equal(wbKey(ALT_CTRL), true, 'Windows：Alt+Ctrl+B 应该开关工作台（标签就是这么写的）');
   assert.equal(wbKey(ALT_META), false, 'Windows：Alt+Win+B 不该是开法');
   assert.equal(wbKey(ALT_CTRL_SHIFT), false);
   assert.equal(wbKey(CTRL_B), false, 'Ctrl+B 是工作台里收侧栏，不能被当成开关');
-  assert.equal(sdKey(ALT_CTRL), true, 'Windows：学习台要拦住 Alt+Ctrl+B（学习台页上不开工作台）');
-  assert.equal(sdKey(ALT_META), false);
 }
 
-test('R5a: on Windows the workbench toggles on Alt+Ctrl+B, as its label says, and the study desk intercepts the same key', () => {
-  checkWindows(workbenchKey(WB, 'Win32'), studyDeskKey(SD, 'Win32'));
+test('R5a: on Windows the workbench toggles on Alt+Ctrl+B, as its label says', () => {
+  checkWindows(workbenchKey(WB, 'Win32'));
 });
 
 test('R5a: on Mac it stays Option+Command+B', () => {
   const wb = workbenchKey(WB, 'MacIntel');
-  const sd = studyDeskKey(SD, 'MacIntel');
   assert.equal(wb(ALT_META), true);
   assert.equal(wb(ALT_CTRL), false);
-  assert.equal(sd(ALT_META), true);
-  assert.equal(sd(ALT_CTRL), false);
 });
 
 test('R5a: both workbench handlers use the shared check, and the label still comes from keyLabel', () => {
@@ -65,12 +51,7 @@ test('R5a: both workbench handlers use the shared check, and the label still com
 
 test('R5a counter-example: the old metaKey-only checks fail the Windows assertions', () => {
   const oldWb = (e) => e.altKey && e.metaKey && e.code === 'KeyB';
-  const oldSd = (e) => e.altKey && e.metaKey && e.code === 'KeyB';
-  assert.throws(() => checkWindows(oldWb, oldSd), /Alt\+Ctrl\+B/);
-  // 再从真文件出发：把学习台那一行换回旧写法，抠出来的判定也必须失败
-  const oldSdSrc = SD.replace(/if \(event\.altKey[^\n]*?'KeyB'[^\n]*?\) \{ if \(!workspace\(\)/, "if (event.altKey && event.metaKey && event.code === 'KeyB') { if (!workspace()");
-  assert.notEqual(oldSdSrc, SD);
-  assert.throws(() => checkWindows(workbenchKey(WB, 'Win32'), studyDeskKey(oldSdSrc, 'Win32')), /学习台/);
+  assert.throws(() => checkWindows(oldWb), /Alt\+Ctrl\+B/);
 });
 
 test('R5a: the welcome line does not print "undefined" when the gateway gives no root', () => {

@@ -28,12 +28,12 @@ test('刷题讲解失败可切模型重试，成功后显示结果并等足后�
   try {
     const page = await browser.newPage({viewport:{width:1200,height:800}}), errors = [];
     page.setDefaultTimeout(5000); page.on('pageerror', e => errors.push(e.message));
-    await page.goto(server.url); await page.waitForFunction(() => window.__pinkieGamePractice && window.__pinkieStudyDesk);
+    await page.goto(server.url); await page.waitForFunction(() => window.__pinkieGamePractice && window.Pinkie.learning.desk);
     await page.evaluate(() => {
       __pinkieGame.equippedForm = () => ({});
       __pinkieGame.play = () => {};
-      const real = __pinkieGame.call;
-      __pinkieGame.call = (name, params, timeout) => { if (name === 'practice.explain') window.qaExplainTimeout = timeout; return real(name, params, timeout); };
+      const real = window.__laolaoSidebar.gwRequest;
+      window.__laolaoSidebar.gwRequest = (name, params, timeout) => { if (name === 'pinkie.learning.game.practice.explain') window.qaExplainTimeout = timeout; return real(name, params, timeout); };
     });
     await page.evaluate(() => __pinkieGamePractice.openSet({mode:'kind', kind:'vc'}));
     const set = page.locator('.pkp-set');

@@ -104,16 +104,11 @@ test('界面文件不发请求、不开定时器、不加观察器、不新增 w
   assert.doesNotMatch(code, /window\.__\w+\s*=(?!=)/);
   assert.match(code, /window\.Pinkie\.sessionBoardUi = Object\.freeze/);
   const head = fs.readFileSync(new URL('../ui/injections/laolao-head.fragment.html', import.meta.url), 'utf8');
-  for (const f of ['laolao-session-board.css', 'laolao-metre-session-board.css', 'laolao-session-board.js']) assert.match(head, new RegExp(`/${f.replace(/\./g, '\\.')}\\?v=@hash`), f);
+  for (const f of ['laolao-session-board.js']) assert.match(head, new RegExp(`/${f.replace(/\./g, '\\.')}\\?v=@hash`), f);
   assert.ok(head.indexOf('laolao-metre-board.js') < head.indexOf('laolao-session-board.js'), '总控台先加载，「全部会话」一栏才在');
   const board = fs.readFileSync(new URL('../ui/injections/laolao-metre-board.js', import.meta.url), 'utf8');
   assert.match(board, /\{id: 'all', en: 'Ensemble', title: '全部会话', wide: true/);
-  const css = fs.readFileSync(new URL('../ui/injections/laolao-metre-session-board.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  for (const rule of css.split('}').map((s) => s.trim()).filter((s) => s && !s.startsWith('@'))) {
-    const sel = rule.split('{')[0].trim();
-    if (sel) for (const part of sel.split(',')) assert.match(part.trim(), /^\[data-metre-board\]/, part);
-  }
-  for (const f of ['laolao-session-board.css', 'laolao-metre-session-board.css']) assert.doesNotMatch(fs.readFileSync(new URL(`../ui/injections/${f}`, import.meta.url), 'utf8'), /!\s*important/, f);
+  assert.doesNotMatch(head, /laolao-(?:metre-)?session-board\.css/);
 });
 
 test('排队的行写「排队中」：数据层对排队也给「在跑」（#231 describeRow），界面认 state（mac1 #229 WebKit）', () => {
@@ -122,12 +117,4 @@ test('排队的行写「排队中」：数据层对排队也给「在跑」（#2
     assert.match(ui.rowHtml(row(2, {state: 'run', doing: '在跑'}), skin, NOW), /在跑/, skin);
     assert.match(ui.rowHtml(row(3, {state: 'queued', doing: '等你确认：npm test'}), skin, NOW), /等你确认：npm test/, skin);
   }
-});
-
-test('碧琪皮面板日间底色不透明（主题 --card 是 0.42 透明），顶边可让位', () => {
-  const css = fs.readFileSync(new URL('../ui/injections/laolao-session-board.css', import.meta.url), 'utf8');
-  const rule = css.match(/(?:^|\n)\.pk-sb-panel \{([^}]*)\}/)[1];
-  assert.doesNotMatch(rule, /background:\s*var\(--pt-card/);
-  assert.match(rule, /background:\s*#[0-9a-f]{3,6}\b/i);
-  assert.match(rule, /top:\s*var\(--pk-sb-top,\s*12px\)/);
 });

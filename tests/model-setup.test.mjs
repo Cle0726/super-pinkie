@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import vm from 'node:vm';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {createModelCapabilityTool, createModelSetup, cleanKey, explainFailure, PRESETS, supplementMinimalModelCapability} from '../services/mode-architecture/model-setup.mjs';
 
 const KEY = 'sk-test-1234567890abcd';
@@ -334,60 +335,7 @@ test('setCapability and pinkie_model_capability support reasoning, contextWindow
   assert.match(badMaxGtCtx.details.error, /不能超过上下文长度/);
 });
 
-test('laolao-model-setup UI renders per-model vision switches for managed and existing providers and saves toggles', async () => {
-  function makeNode(tag) {
-    const listeners = new Map();
-    const attrs = new Map();
-    const children = [];
-    const node = {
-      tagName: tag.toUpperCase(),
-      className: '',
-      id: '',
-      type: '',
-      value: '',
-      textContent: '',
-      hidden: false,
-      disabled: false,
-      open: false,
-      checked: false,
-      placeholder: '',
-      dataset: {},
-      children,
-      isConnected: true,
-      setAttribute(k, v) { attrs.set(k, String(v)); },
-      getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
-      addEventListener(type, fn) { (listeners.get(type) || listeners.set(type, []).get(type)).push(fn); },
-      dispatchEvent(ev) { for (const fn of listeners.get(ev.type) || []) fn(ev); },
-      appendChild(child) { children.push(child); child.parentElement = node; return child; },
-      insertBefore(child, before = null) {
-        const idx = before ? children.indexOf(before) : -1;
-        if (idx >= 0) children.splice(idx, 0, child);
-        else children.push(child);
-        child.parentElement = node;
-        return child;
-      },
-      after(child) { if (node.parentElement) node.parentElement.appendChild(child); },
-      replaceChildren(...items) { children.length = 0; for (const c of items) node.appendChild(c); },
-      remove() { node.isConnected = false; },
-      scrollIntoView() {},
-      focus() {},
-      click() { node.dispatchEvent({type: 'click', preventDefault() {}, stopPropagation() {}}); },
-      querySelectorAll(sel) {
-        const out = [];
-        const walk = cur => {
-          for (const ch of cur.children || []) {
-            if (sel.startsWith('.') && ch.className.split(/\s+/).includes(sel.slice(1))) out.push(ch);
-            if (sel === 'button[role="switch"]' && ch.tagName === 'BUTTON' && ch.getAttribute('role') === 'switch') out.push(ch);
-            walk(ch);
-          }
-        };
-        walk(node);
-        return out;
-      },
-    };
-    return node;
-  }
-  const rpcCalls = [];
+test('native model setup UI renders per-model vision switches for managed and existing providers and saves toggles', {timeout: 60000}, async t => {
   let currentList = {
     needsSetup: false,
     defaultModel: 'mm/plain-m',
@@ -396,53 +344,42 @@ test('laolao-model-setup UI renders per-model vision switches for managed and ex
       {id: 'custom', label: '自配', enabled: true, managed: true, isDefault: false, modelCount: 1, hasKey: true, keyTail: '••••5678', models: [{id: 'vl-m', name: 'VL M', vision: true}]},
     ],
   };
-  const windowObj = {
-    location: {pathname: '/settings/general', hash: ''},
-    sessionStorage: {getItem() { return null; }, setItem() {}, removeItem() {}},
-    addEventListener() {},
-    dispatchEvent() {},
-    CustomEvent: class { constructor(type) { this.type = type; } },
-    confirm: () => true,
-    __laolaoSidebar: {
-      async gwRequest(method, params) {
-        rpcCalls.push({method, params});
-        if (method === 'pinkie.modelSetup.presets') return {presets: PRESETS};
-        if (method === 'pinkie.modelSetup.list') return currentList;
-        if (method === 'pinkie.modelSetup.setCapability') {
-          currentList = {
-            ...currentList,
-            providers: currentList.providers.map(p => p.id === params.providerId ? {...p, models: [{...p.models[0], vision: params.vision}]} : p),
-          };
-          return {ok: true, ...currentList};
-        }
-        return {ok: true};
-      },
-    },
-  };
-  const doc = {
-    readyState: 'complete',
-    body: makeNode('body'),
-    createElement: makeNode,
-    addEventListener() {},
-    querySelector() { return null; },
-    getElementById() { return null; },
-  };
-  const src = fs.readFileSync(new URL('../ui/injections/laolao-model-setup.js', import.meta.url), 'utf8');
-  vm.runInNewContext(src, {window: windowObj, document: doc, location: windowObj.location, CustomEvent: windowObj.CustomEvent, setTimeout, clearTimeout, setInterval, clearInterval, Set, Map, Promise, Error});
-  const host = makeNode('div');
-  windowObj.__pinkieModelSetup.mount(host);
-  await new Promise(r => setTimeout(r, 20));
-  const switches = host.querySelectorAll('button[role="switch"]');
-  assert.equal(switches.length, 2, 'renders vision switches for both existing and managed providers');
-  assert.equal(switches[0].getAttribute('aria-checked'), 'false');
-  assert.equal(switches[1].getAttribute('aria-checked'), 'true');
-  switches[0].click();
-  await new Promise(r => setTimeout(r, 20));
-  const capCall = rpcCalls.find(c => c.method === 'pinkie.modelSetup.setCapability');
-  assert.deepEqual(JSON.parse(JSON.stringify(capCall?.params)), {providerId: 'mm', modelId: 'plain-m', vision: true});
-  const updatedSwitches = host.querySelectorAll('button[role="switch"]');
-  assert.equal(updatedSwitches[0].getAttribute('aria-checked'), 'true');
-  assert.equal(updatedSwitches[1].getAttribute('aria-checked'), 'true');
+  const browser = await launchRealBrowser();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(7000);
+  t.after(() => page.close());
+  await page.route('http://model-setup-fixture.invalid/**', route => route.fulfill({contentType:'text/html', body:'<!doctype html><html><body><main id="host"></main></body></html>'}));
+  await page.goto('http://model-setup-fixture.invalid/settings');
+  await page.evaluate(({currentList, presets}) => {
+    window.rpcCalls = [];
+    window.__laolaoSidebar = {gwRequest: async (method, params) => {
+      window.rpcCalls.push({method, params});
+      if (method === 'pinkie.modelSetup.presets') return {presets};
+      if (method === 'pinkie.modelSetup.list') return currentList;
+      if (method === 'pinkie.modelSetup.setCapability') {
+        currentList = {...currentList, providers: currentList.providers.map(p => p.id === params.providerId ? {...p, models: [{...p.models[0], vision: params.vision}]} : p)};
+        return {ok:true, ...currentList};
+      }
+      return {ok:true};
+    }};
+  }, {currentList, presets:PRESETS});
+  await bootControlUi(page, () => !!window.__pinkieModelSetup);
+  await page.evaluate(() => window.__pinkieModelSetup.mount(document.getElementById('host')));
+  const switches = page.locator('#host button[role="switch"]');
+  await switches.nth(1).waitFor({state:'attached'});
+  // Native capability rows are behind the providers’ real disclosure buttons.
+  const details = page.locator('#host details:has(button[role="switch"])');
+  for (const detail of await details.all()) if (!await detail.getAttribute('open') && !await detail.evaluate(el => el.open)) await detail.locator('summary').click();
+  assert.equal(await switches.count(), 2, 'renders vision switches for both existing and managed providers');
+  assert.equal(await switches.nth(0).getAttribute('aria-checked'), 'false');
+  assert.equal(await switches.nth(1).getAttribute('aria-checked'), 'true');
+  await switches.nth(0).click();
+  await page.waitForFunction(() => document.querySelector('#host button[role="switch"]')?.getAttribute('aria-checked') === 'true');
+  const capCall = await page.evaluate(() => window.rpcCalls.find(c => c.method === 'pinkie.modelSetup.setCapability'));
+  assert.deepEqual(capCall?.params, {providerId: 'mm', modelId: 'plain-m', vision: true});
+  assert.equal(await switches.nth(0).getAttribute('aria-checked'), 'true');
+  assert.equal(await switches.nth(1).getAttribute('aria-checked'), 'true');
 });
 
 test('proxy-like presets and custom endpoints opt into supportsReasoningEffort while native hosts and explicit false stay intact', async () => {

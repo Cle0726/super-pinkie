@@ -296,7 +296,7 @@ async function desk(theme, width) {
     const {page, pageErrors} = opened;
     for (const view of DESK_VIEWS) {
       try {
-        await page.evaluate((v) => window.__pinkieStudyDesk.go(v), view);
+        await page.evaluate((v) => window.Pinkie.learning.desk.go(v), view);
         await page.waitForFunction((v) => {
           const root = document.querySelector('#pinkie-study-desk');
           if (!root) return false;

@@ -1,3 +1,5 @@
+import {drillKeyframes, drillStyleRules} from './keyframes.mjs';
+import {controlStyles} from './control-assets.mjs';
 // 背一背隔离验收：假组卷 + 真实奖励层 / 播放器。不连正在运行的网关，不碰真实学习数据。
 // 用法：node --test tools/study-desk/drill-qa.mjs
 import {test} from 'node:test';
@@ -31,10 +33,10 @@ function launch(args = []) {
   return pw.chromium.launch({headless: true, args, ...(fs.existsSync(chrome) ? {executablePath: chrome} : {})});
 }
 async function theme(page, night) {
-  await page.evaluate(night => { document.documentElement.dataset.themeMode = night ? 'dark' : 'light'; document.documentElement.toggleAttribute('data-pinkie-night', night); }, night);
+  await page.evaluate(night => { document.documentElement.dataset.themeMode = night ? 'dark' : 'light'; document.documentElement.toggleAttribute('data-pinkie-night', night); window.Pinkie.learning.desk.syncTheme(); }, night);
   await page.waitForFunction(night => document.getElementById('pinkie-study-desk')?.dataset.theme === (night ? 'night' : 'day'), night);
 }
-const start = (page, opts) => page.evaluate(opts => window.__pinkieDrill.start(opts), opts);
+const start = (page, opts) => page.evaluate(opts => window.Pinkie.learning.desk.go('drill',opts), opts);
 
 async function answer(page, mode, verdict) {
   const card = FIXTURES[mode];
@@ -87,17 +89,16 @@ async function answer(page, mode, verdict) {
   return true;
 }
 
-test('reward source only animates transform and opacity', () => {
-  const dir = path.join(repo, 'ui/injections');
-  const js = fs.readFileSync(path.join(dir, 'laolao-desk-reward.js'), 'utf8') + fs.readFileSync(path.join(dir, 'laolao-study-desk-drill.js'), 'utf8');
-  const css = fs.readFileSync(path.join(dir, 'laolao-desk-reward.css'), 'utf8') + fs.readFileSync(path.join(dir, 'laolao-study-desk-drill.css'), 'utf8');
-  assert.equal(/deviceMemory|hardwareConcurrency|matchMedia\(\s*['"]\(prefers-reduced/.test(js), false);
-  assert.equal(/requestAnimationFrame/.test(js), false);
-  assert.equal(/backdrop-filter/.test(css), false);
-  assert.equal(/#58cc02|owl|feather bold/i.test(js + css), false);
-  for (const frame of css.match(/@keyframes[^{]+\{[^{}]*\}/g) || []) {
-    assert.match(frame, /transform|opacity/);
-    assert.equal(/width|height|left|top|filter|box-shadow/.test(frame), false);
+test('reward source only animates transform and opacity', async () => {
+  const css = await controlStyles('.pk-drill', '.pk-sheet', '.pk-done');
+  const rules = drillStyleRules(css);
+  for (const selector of ['.pk-drill', '.pk-sheet', '.pk-done', '.pk-jar']) assert.ok(rules.includes(selector), selector);
+  assert.doesNotMatch(rules, /backdrop-filter|#58cc02|owl|feather bold/i);
+  const frames = drillKeyframes(css);
+  assert.ok(frames.length > 0);
+  for (const {props} of frames) {
+    assert.ok(props.length);
+    for (const property of props) assert.ok(['transform', 'opacity'].includes(property), property);
   }
 });
 
@@ -124,7 +125,7 @@ async function jarMatches(page) {
 function showDone(page, summary, cheer) {
   return page.evaluate(({summary, cheer}) => {
     document.querySelector('.pk-done')?.remove();
-    window.__pinkieDeskReward.completeScreen(document.querySelector('.pk-drill'), summary, {cheer: Promise.resolve(cheer), requireSuggestion: true, onAgain() {}, onBack() {}});
+    window.Pinkie.learning.desk.reward.completeScreen(document.querySelector('.pk-drill'), summary, {cheer: Promise.resolve(cheer), requireSuggestion: true, onAgain() {}, onBack() {}});
   }, {summary, cheer});
 }
 
@@ -143,7 +144,7 @@ test('A1 reward demo recording', {timeout: 180_000}, async () => {
   let offset = 0;
   try {
     await page.goto(harness.url);
-    await page.waitForFunction(() => window.__pinkieStudyDesk && window.__pinkieDrill && window.__pinkieDeskReward, null, {timeout: 15000});
+    await page.waitForFunction(() => window.Pinkie?.learning?.desk?.reward, null, {timeout: 15000});
     const second = {...structuredClone(FIXTURES.choice), itemId: 'choice-2', prompt: 'for 循环里 continue 会怎样？', options: ['结束整个循环', '跳过这一次', '从头再来', '什么也不做'], answer: 1};
     await start(page, {demo: true, auto: false, items: [structuredClone(FIXTURES.choice), second]});
     await page.locator('.pk-drill-stem').waitFor();
@@ -160,7 +161,7 @@ test('A1 reward demo recording', {timeout: 180_000}, async () => {
     await page.locator('.pk-sheet .pk-btn').click();
     await page.waitForTimeout(500);
     for (const n of [3, 5, 10]) {                         // 连对 3 / 5 / 10
-      await page.evaluate(n => window.__pinkieDeskReward.comboBadge(document.querySelector('.pk-drill-combo'), n), n);
+      await page.evaluate(n => window.Pinkie.learning.desk.reward.comboBadge(document.querySelector('.pk-drill-combo'), n), n);
       await page.waitForTimeout(1500);
     }
     await showDone(page, SUMMARIES.normal, '握手的顺序你已经能自己排了');
@@ -199,12 +200,12 @@ test('a failed finish shows real local numbers, no stamp, no confetti, and can r
   try {
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
     await page.goto(harness.url);
-    await page.waitForFunction(() => window.__pinkieDrill && window.__pinkieStudyDesk);
+    await page.waitForFunction(() => window.Pinkie?.learning?.desk);
     await start(page, {source: 'notes', scope: {kind: 'notes', ids: ['choice']}, size: 5, force: true});
     await page.locator('.pk-drill-options').waitFor();
     await page.evaluate(() => {
       window.__confetti = 0;
-      const desk = window.__pinkieStudyDesk;
+      const desk = window.Pinkie.learning.desk;
       for (const motion of new Set([desk.motion, ...(desk.contexts?.() || []).map(c => c.motion)].filter(Boolean))) {
         const orig = motion.confettiAt;
         motion.confettiAt = (...args) => { window.__confetti += 1; return orig?.apply(motion, args); };
@@ -243,7 +244,7 @@ test('drill player shots, reduced motion and idle', {timeout: 600_000}, async ()
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(harness.url);
-    await page.waitForFunction(() => window.__pinkieDrill);
+    await page.waitForFunction(() => window.Pinkie?.learning?.desk);
     const widths = [360, 640, 1000];
     for (const mode of MODES) for (const verdict of ['right', 'wrong']) {
       if ((mode === 'look' || mode === 'meet') && verdict === 'wrong') continue;
@@ -326,13 +327,14 @@ test('drill player shots, reduced motion and idle', {timeout: 600_000}, async ()
     const context = await reducedBrowser.newContext({viewport: {width: 1280, height: 800}, reducedMotion: 'reduce'});
     await context.addInitScript(() => { const orig = window.requestAnimationFrame; window.__rafCount = 0; window.requestAnimationFrame = function(cb) { window.__rafCount++; return orig.call(window, cb); }; });
     const page = await context.newPage();
+    await page.addInitScript(()=>localStorage.setItem('pinkie.motion.reduce.v1','1'));
     await page.goto(reducedHarness.url);
-    await page.waitForFunction(() => window.__pinkieDrill);
+    await page.waitForFunction(() => window.Pinkie?.learning?.desk);
     await start(page, {demo: true, auto: false});
     await page.locator('.pk-drill').waitFor();
     await page.evaluate(async () => {
       const host = document.querySelector('.pk-drill');
-      const reward = window.__pinkieDeskReward;
+      const reward = window.Pinkie.learning.desk.reward;
       reward.feedbackSheet(host, {kind: 'right', title: '对啦！', line: '稳。', onContinue() {}});
       reward.comboBadge(host, 3);
       const jar = document.createElement('div'); host.append(jar);

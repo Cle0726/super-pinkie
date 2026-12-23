@@ -91,7 +91,7 @@ test('G3a real page: in Metre the native skills page drops the pink / purple and
         const removed = await page.evaluate(() => {
           let n = 0;
           for (const sh of document.styleSheets) {
-            if (!/laolao-metre-skin\.css/.test(sh.href || '')) continue;
+            if (!sh.ownerNode?.matches?.('style[data-cle-skin="metre"]')) continue;
             for (let i = sh.cssRules.length - 1; i >= 0; i--) {
               if ((sh.cssRules[i].selectorText || '').includes('openclaw-skills-page')) { sh.deleteRule(i); n++; }
             }

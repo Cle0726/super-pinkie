@@ -6,7 +6,7 @@
 //   plan-running  Metre 下计划卡进行中：钴蓝进度、实底、细边、无阴影
 //   plan-done     Metre 下全部做完后收成一行
 //   plan-classic  对照：项目模式（long-conversation 场景，1440 × 日夜）同一张卡，应和改前一样是碧琪那一套
-// 注入对照：每一格都把 laolao-metre-plan.css 临时停用再量一次卡片的计算样式。
+// 注入对照：每一格都把 内核的 Metre 计划卡规则 临时停用再量一次卡片的计算样式。
 //   项目模式两次必须完全相同（新文件对其他模式不起作用）；Metre 两次必须不同（新文件确实生效）。结果写在 report.json / shots.jsonl。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -78,14 +78,30 @@ const cardStyle = (page) => page.evaluate(() => {
     label: label ? [label.color, label.backgroundColor, label.borderRadius] : null, count: count ? count.color : null, dot: dot ? dot.fill : null,
   };
 });
-// 把 laolao-metre-plan.css 停用再量一次，量完恢复
-const styleWithoutMine = async (page) => {
-  const found = await page.evaluate(() => { const l = document.querySelector('link[href*="laolao-metre-plan.css"]'); if (l) l.disabled = true; return Boolean(l); });
-  await page.waitForTimeout(100);
-  const style = await cardStyle(page);
-  await page.evaluate(() => { const l = document.querySelector('link[href*="laolao-metre-plan.css"]'); if (l) l.disabled = false; });
-  await page.waitForTimeout(100);
-  return {found, style};
+// 仅停用内核里的 Metre 计划卡规则，保留同一张样式表上的其他规则。
+const styleWithoutMine = async page => {
+  const changed = await page.evaluateHandle(() => {
+    const saved = [];
+    for (const sheet of document.styleSheets) {
+      if (sheet.href && new URL(sheet.href).origin !== location.origin) continue;
+      for (const rule of sheet.cssRules) {
+        if (!(rule instanceof CSSStyleRule) ||
+            !/^html\[data-laolao-mode="?metre"?\].* \.pk-plan(?:__[a-z]+)?$/.test(rule.selectorText)) continue;
+        saved.push([rule, rule.selectorText]);
+        rule.selectorText = ':not(*)';
+      }
+    }
+    return saved;
+  });
+  try {
+    const found = await changed.evaluate(saved => saved.length >= 5);
+    await page.waitForTimeout(100);
+    return {found, style: await cardStyle(page)};
+  } finally {
+    await changed.evaluate(saved => { for (const [rule, selector] of saved) rule.selectorText = selector; });
+    await changed.dispose();
+    await page.waitForTimeout(100);
+  }
 };
 const waitCard = (page, state) => page.waitForFunction((want) => document.querySelector(`.pk-plan[data-state="${want}"] .pk-plan__item`), state, {timeout: 15_000})
   .then(() => true, () => false);

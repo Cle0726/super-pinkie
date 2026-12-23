@@ -88,26 +88,20 @@ test('switching among the five Pinkie modes never plays the Metre exit', async (
   }
 });
 
-test('reduced motion: no Metre exit, the switch falls back to the previous behaviour', async () => {
+test('reduced motion: no Metre exit, the switch falls back to the previous behaviour', async t => {
   const h = harness('metre', {reduce: true});
   h.fx.resolve();
   await h.switchMode(mode('chat'));
   assert.deepEqual(h.log, ['leave', 'fx:chat', 'fx-covered', 'route', 'finish'], 'leave() declines (returns null) and nothing is released');
-  const src = fs.readFileSync(path.join(__dirname, '../ui/injections/laolao-metre-transition.js'), 'utf8');
-  assert.match(src, /function score\(label\) \{\n    if \(reduced\(\)\) return null;/, '进场和离场共用的谱纸在减少动效时都不画');
-  assert.match(src, /window\.PinkieMetreTransition = Object\.freeze\(\{play, leave\}\);/);
+  const {assertNativeReducedTransition}=await import('./helpers/metre-transition.mjs');
+  await assertNativeReducedTransition(t);
 });
 
-test('handoff: the Pinkie transition holds its start for the cue and skips most of its lead-in; the fold of the paper collapses with the staff', () => {
+test('handoff: the Pinkie transition holds its start for the cue and skips most of its lead-in; the fold of the paper collapses with the staff', async t => {
   const fx = fs.readFileSync(path.join(__dirname, '../ui/injections/laolao-mode-transition-fx.js'), 'utf8');
   assert.match(fx, /let clock = Math\.max\(0, POP - \(hooks\.intro \?\? POP\)\),/, 'without hooks.intro the clock starts at 0 as before');
   assert.match(fx, /if \(hooks\.hold\) \{ await hooks\.hold; if \(destroyed\) throw new Error\('aborted'\); \}[\s\S]{0,400}root\.document\.body\.append\(ui\.overlay\);/, 'nothing is shown before the cue');
-  const src = fs.readFileSync(path.join(__dirname, '../ui/injections/laolao-metre-transition.js'), 'utf8');
-  const [, cue, intro] = /CUE = (\d+), INTRO = (\d+);/.exec(src).map(Number);
-  const gone = Number(/GONE = (\d+)/.exec(src)[1]);
-  assert.ok(cue + intro <= gone && cue + intro >= gone - 80, 'the reveal begins just before the score clears: no empty stage between them');
-  assert.ok(gone - cue <= 150, 'the two overlap by at most ~150ms');
-  assert.match(src, /intro: to === 'unrestricted' \? 0 : INTRO/, '无限制的彩虹斜切从角上细细地起：不留引子');
-  assert.match(src, /if \(k < 1\) box\(a, y0 === 0 \? mid - 1 : mid, W - 2 \* a, 1, C\.dim\);/, '中缝和五线一起收掉');
+  const {assertNativeExitTransition}=await import('./helpers/metre-transition.mjs');
+  await assertNativeExitTransition(t);
   assert.match(source, /if \(metreExit\) \{ try \{ await metreExit\.covered; \} catch \{\} \}[^\n]*\n    return new Promise/, 'without the graphics transition the old overlay still waits for the exit to clear');
 });

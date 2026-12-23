@@ -7,60 +7,16 @@
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import vm from 'node:vm';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = rel => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-const js = read('../ui/injections/laolao-metre-minimap.js');
-const css = read('../ui/injections/laolao-metre-minimap.css');
-const domWatch = read('../ui/injections/laolao-dom-watch.js');
-const head = read('../ui/injections/laolao-head.fragment.html');
-const regions = JSON.parse(read('../ui/injections/regions.json'));
-const plain = value => JSON.parse(JSON.stringify(value)); // vm 里的对象来自另一个 realm
-
-function loadPure() {
-  const ctx = {window: {addEventListener() {}}, requestAnimationFrame: () => 0, setTimeout, clearTimeout,
-    document: {documentElement: {getAttribute: () => 'metre', dataset: {}}, querySelector: () => null, querySelectorAll: () => []}};
-  vm.runInNewContext(js, ctx);
-  return ctx.window.Pinkie.metreMinimap;
-}
-
-test('loaded after metre-files, owned by the metre region, Metre-only css, no observer / interval / gateway / window.__ / !important', () => {
-  const at = name => head.indexOf(`/${name}?v=@hash`);
-  assert.ok(at('laolao-metre-minimap.css') > at('laolao-metre-files.js'));
-  assert.ok(at('laolao-metre-minimap.js') > at('laolao-metre-minimap.css'));
-  const metre = regions.regions.find(region => region.id === 'metre');
-  assert.ok(metre.files.includes('laolao-metre-minimap.css') && metre.files.includes('laolao-metre-minimap.js'));
-  assert.doesNotMatch(js, /new MutationObserver|new ResizeObserver|new IntersectionObserver|setInterval\(|window\.__\w+\s*=/);
-  assert.doesNotMatch(js, /gwRequest|fetch\(|XMLHttpRequest|WebSocket/);
-  assert.doesNotMatch(css, /!important/);
-  // 每条规则都挂在 Metre 下（@keyframes 的帧和 @media 里的规则同样要求）
-  const selectors = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@keyframes[^{]*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '').replace(/@media[^{]*\{/g, '')
-    .match(/[^{};]+(?=\{)/g).map(s => s.trim()).filter(Boolean);
-  assert.ok(selectors.length >= 10, 'the selector scan found the rules');
-  for (const group of selectors) {
-    for (const sel of group.split(',').map(s => s.trim())) assert.match(sel, /^html(\[data-pinkie-reduce-motion\])?\[data-laolao-mode="metre"\]/, sel);
+// Layout, label and source guards run with the implementation in metre-minimap.test.ts.
+test('minimap is owned only by the native boot registry', () => {
+  for (const file of ['laolao-head.fragment.html', 'regions.json']) {
+    assert.doesNotMatch(read('../ui/injections/' + file), /laolao-metre-minimap\.(js|css)/);
   }
-});
-
-test('layout: one bar line per question by position, min 3px apart, current = the one being read, band = what is on screen', () => {
-  const {layout} = loadPure();
-  const base = {tops: [0, 500, 1000, 1500, 1980], clientHeight: 500, scrollHeight: 2000, length: 200};
-  assert.deepEqual(plain(layout({...base, scrollTop: 0})), {ticks: [0, 50, 100, 150, 198], current: 0, band: {top: 0, height: 50}});
-  assert.equal(layout({...base, scrollTop: 900}).current, 2, 'the question above the reading line (30% down) is current');
-  assert.equal(layout({...base, scrollTop: 840}).current, 1, 'reading line at 990, just above the third question');
-  assert.deepEqual(plain(layout({...base, scrollTop: 1500})), {ticks: [0, 50, 100, 150, 198], current: 4, band: {top: 150, height: 50}}, 'at the bottom the last one is current');
-  assert.deepEqual(plain(layout({tops: [0, 5, 10], clientHeight: 500, scrollHeight: 2000, length: 200, scrollTop: 0}).ticks), [0, 3, 6], 'crowded bar lines stay 3px apart');
-  assert.deepEqual(plain(layout({tops: [1990, 1995, 2000], clientHeight: 500, scrollHeight: 2000, length: 200, scrollTop: 0}).ticks), [199, 200, 200], 'never past the end');
-  assert.equal(layout({tops: [], clientHeight: 500, scrollHeight: 2000, length: 200, scrollTop: 0}).current, -1);
-});
-
-test('labels: 第 N 小节 + the question, whitespace folded, clipped at 40', () => {
-  const {label} = loadPure();
-  assert.equal(label('  帮我\n看看  这个 ', 0), '第 1 小节 · 帮我 看看 这个');
-  assert.equal(label('', 2), '第 3 小节');
-  assert.equal(label('字'.repeat(50), 4), `第 5 小节 · ${'字'.repeat(40)}…`);
 });
 
 // ---------- 真页面（页面结构照原生 chat-page：.chat-thread > .chat-thread-inner > .chat-group） ----------
@@ -87,14 +43,15 @@ html,body{margin:0} :root{--metre-line-strong:#D3D0C8;--metre-hover:#EFEDE8;--me
 .chat-thread-inner{max-width:640px;margin:0 auto}
 .chat-group{margin:0}.chat-group.user .chat-bubble{height:40px}.chat-group.assistant{height:600px}
 .agent-chat__input{position:fixed;left:0;top:640px;width:600px;height:100px}
-${css}</style></head><body><main class="content content--chat"><openclaw-chat-pane active><div class="chat-main"><div class="chat-thread"><div class="chat-thread-inner">
+</style></head><body><main class="content content--chat"><openclaw-chat-pane active><div class="chat-main"><div class="chat-thread"><div class="chat-thread-inner">
 ${QUESTIONS.slice(0, count).map((q, i) => `<div class="chat-group user" id="u${i}"><div class="chat-bubble" data-message-text="${q}">${q}</div></div><div class="chat-group assistant" id="a${i}"><div class="chat-bubble">好的。</div></div>`).join('')}
 </div></div><div class="agent-chat__input"></div></div></openclaw-chat-pane></main></body></html>`;
 async function open(browser, mode, {width = 1280, ...opts} = {}) {
   const tab = await browser.newPage({viewport: {width, height: 800}});
-  await tab.setContent(page(mode, opts));
-  await tab.addScriptTag({content: domWatch});
-  await tab.addScriptTag({content: js});
+  await tab.route('http://pinkie.test/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page(mode, opts)}));
+  await tab.goto('http://pinkie.test/');
+  await tab.evaluate(mode => localStorage.setItem('laolao:active-mode', mode), mode);
+  await bootControlUi(tab, () => window.Pinkie?.metreMinimap);
   return tab;
 }
 const ticks = tab => tab.locator('.pk-mmap__tick').evaluateAll(list => list.map(b => [b.getAttribute('aria-label'), b.hasAttribute('aria-current')]));

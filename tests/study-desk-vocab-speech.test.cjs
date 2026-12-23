@@ -29,7 +29,7 @@ test('生词本：考试筛选只停止新列表中已消失的朗读，返回�
     const current = () => page.evaluate(() => window.qaSpeech.playing);
     await page.goto(harness.url);
     await page.locator('#pinkie-study-desk').waitFor();
-    await page.evaluate(() => window.__pinkieStudyDesk.go('vocab'));
+    await page.evaluate(() => window.Pinkie.learning.desk.go('vocab'));
     await voice('ambulance').click();
     await voice('reliable').click();
     await page.evaluate(() => window.qaSpeech.utterances[0].dispatchEvent(new Event('error')));
@@ -44,7 +44,7 @@ test('生词本：考试筛选只停止新列表中已消失的朗读，返回�
     await voice('ambulance').click();
     await page.getByRole('button', {name: '对话', exact: true}).first().click();
     assert.equal(await current(), null);
-    await page.evaluate(() => window.__pinkieStudyDesk.go('vocab'));
+    await page.evaluate(() => window.Pinkie.learning.desk.go('vocab'));
     await voice('ambulance').waitFor();
     assert.equal(await current(), null);
   } finally {

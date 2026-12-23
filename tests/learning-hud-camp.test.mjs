@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {harnessWithGame, deskReady} from '../tools/study-game/game-qa.mjs';
+import {harnessWithGame, deskReady, setBeijingHour} from '../tools/study-game/game-qa.mjs';
 import {playwright, launchWithHarness} from '../tools/study-desk/harness.mjs';
 
 const CASES = [
@@ -77,7 +77,7 @@ test('camp HUD: name and intimacy level never overlap, stage tag and camp text a
       const group = CASES.filter(c => c.hour === hour);
       const page = await browser.newPage({viewport: {width: group[0].width, height: 900}, reducedMotion: 'reduce'});
       const errors = []; page.on('pageerror', e => errors.push(e.message));
-      await page.addInitScript(h => { window.__pkBeijingHour = h; }, hour);
+      await setBeijingHour(page, hour);
       await page.goto(harness.url);
       await deskReady(page, 'today');
       await page.locator('.pkg-target[data-phase="after"] small').filter({hasText: '已考'}).first().waitFor({timeout: 5000});

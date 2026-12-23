@@ -7,11 +7,29 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('sidebar autohide aligns desktop threshold to 1100px and handles 收起侧边栏 + unrestricted mode', () => {
-  const js = read('ui/injections/laolao-sidebar-autohide.js');
-  assert.match(js, /const desktop = \(\) => innerWidth > 1100/);
-  assert.match(js, /aria-label="收起侧边栏"/);
-  assert.match(js, /chat\|project\|thinking\|learning\|unrestricted/);
+test('native sidebar autohide preserves 1100px threshold, card linger and actual content translation', {timeout:240000}, async () => {
+  const {controlAssets}=await import('../tools/study-desk/control-assets.mjs');
+  const {root,entry}=await controlAssets();
+  const nativeEntry=fs.readFileSync(path.join(root,entry),'utf8');
+  // Preserve the original supported-mode guard assertion on the shipped
+  // native artifact. Actual threshold/collapse/slide checks run below.
+  assert.match(nativeEntry,/chat\|project\|thinking\|learning\|unrestricted/);
+  const {checkSidebarAutohide}=await import('./helpers/native-sidebar-autohide-check.mjs');
+  const rows=await checkSidebarAutohide();
+  assert.equal(rows.length,2);
+  for(const {theme,diffPercent,states} of rows){
+    assert.equal(states.boundary.auto,null);
+    assert.equal(states.aboveBoundary.auto,'1');
+    assert.equal(states.closing.card,'1');
+    assert.equal(states.closing.collapsed,false);
+    assert.equal(states.closed.collapsed,true);
+    assert.ok(states.shift.some(frame=>frame.thread&&frame.to==='translateX(0)'));
+    assert.deepEqual(states.guards.map(x=>[x.mode,x.intercepted]),[
+      ['chat',true],['project',true],['thinking',true],['learning',true],['unrestricted',true],['metre',false],
+    ]);
+    if(diffPercent!==null)assert.ok(diffPercent<=0.1);
+    console.log('sidebar autohide',theme,diffPercent===null?'native-only after retirement':diffPercent+'%');
+  }
 });
 
 test('classic shell excludes collapsed sidebar from 258px grid track and clamps footer overflow menu height', () => {

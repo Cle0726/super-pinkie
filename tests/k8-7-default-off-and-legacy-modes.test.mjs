@@ -14,6 +14,7 @@ import {
   RPC_SET, RPC_STATUS, registerMetreWebFlag, resolveModeEntryPath,
 } from '../services/mode-architecture/metre-web-flag.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {installRealControlUi} from './visual/lib/real-harness.mjs';
 
 const engineSingleton = Symbol.for('pinkie.engines.v1');
 const engineStatus = 'pinkie.engines.status';
@@ -228,7 +229,12 @@ test('K8-7 production mode-switcher and engine UI: same document / full keyboard
   const browser = await legacyBrowser(t);
   await t.test('real flag controls navigate / → /metre/ → / with zero engine effects', async (st) => {
     const {invoke, calls} = engineFixture(st, temporary(st));
-    const context = await browser.newContext();
+    const installed = installRealControlUi();
+    st.after(() => installed.cleanup());
+    const index = fs.readFileSync(path.join(installed.controlUiDir, 'index.html'), 'utf8');
+    const entry = index.match(/<script\b[^>]*type="module"[^>]*src="([^"]+)"[^>]*><\/script>/)?.[1];
+    assert.ok(entry, 'the built Control UI has its real boot module');
+    const context = await browser.newContext({serviceWorkers: 'block'});
     st.after(() => context.close());
     const requested = [];
     await context.exposeBinding('k8FlagRequest', async (_source, method, params) => {
@@ -242,22 +248,34 @@ test('K8-7 production mode-switcher and engine UI: same document / full keyboard
     await context.route('**/*', async route => {
       const request = route.request();
       const url = new URL(request.url());
-      if (url.origin !== fixtureOrigin || request.resourceType() !== 'document'
-          || !['/', '/metre/'].includes(url.pathname)) {return route.abort();}
-      await route.fulfill({contentType: 'text/html', body: '<!doctype html><html data-laolao-mode="metre"><meta charset="utf-8"><section class="pinkie-user-settings__engines"></section>'});
+      if (url.origin !== fixtureOrigin) {return route.abort();}
+      if (request.resourceType() === 'document' && ['/', '/metre/'].includes(url.pathname)) {
+        const src = new URL(entry, fixtureOrigin + '/').pathname;
+        return route.fulfill({contentType: 'text/html', body: `<!doctype html><html data-laolao-mode="metre"><meta charset="utf-8"><script type="module" src="${src}"></script><section class="pinkie-user-settings__engines"></section>`});
+      }
+      // Only local JS chunks from the actual built UI; no real gateway or external network.
+      if (!/^\/assets\/[\w.-]+\.js$/.test(url.pathname)) {return route.abort();}
+      const asset = path.join(installed.controlUiDir, url.pathname.slice(1));
+      if (!fs.existsSync(asset)) {return route.abort();}
+      return route.fulfill({contentType: 'text/javascript', body: fs.readFileSync(asset)});
     });
     const page = await context.newPage();
     page.setDefaultTimeout(7000);
     const mountControls = async () => {
+      await page.waitForFunction(() => typeof window.Pinkie?.metreWebFlag?.mount === 'function');
       await page.evaluate(() => {
+        // Re-establish the fixture's Metre mode after the real boot chooses its default.
+        document.documentElement.setAttribute('data-laolao-mode', 'metre');
+        // Only the isolated flag service may receive a request from this control.
+        window.__laolaoSidebar = {gwRequest: (...args) => window.k8FlagRequest(...args)};
         const settings = document.querySelector('.pinkie-user-settings__engines');
         settings.pinkieKit = {row(host) {
           const control = document.createElement('div');
           host.append(control);
           return {control};
         }};
+        window.Pinkie.metreWebFlag.mount(settings);
       });
-      await page.addScriptTag({path: fileURLToPath(new URL('../ui/injections/laolao-metre-web-flag.js', import.meta.url))});
     };
     const expectPressed = async action => {
       await page.waitForFunction(key => document.querySelector('[data-pk-metre-web-action="' + key + '"]')?.getAttribute('aria-pressed') === 'true', action);

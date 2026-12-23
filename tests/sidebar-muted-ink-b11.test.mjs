@@ -12,10 +12,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const read = (rel) => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 const FILES = ['laolao-theme.css', 'laolao-sidebar.css', 'laolao-sidebar-surface.css', 'laolao-night.css', 'laolao-metre-contrast.css'];
-const sheets = Object.fromEntries(FILES.map((f) => [f, read(`../ui/injections/${f}`)]));
+const NATIVE_CONTRAST = 'laolao-metre-contrast.css';
+const sheets = Object.fromEntries(FILES.filter(f => f !== NATIVE_CONTRAST).map((f) => [f, read(`../ui/injections/${f}`)]));
 const SCOPE = ':not([data-pinkie-night]):not([data-laolao-mode="metre"])';
 const surface = sheets['laolao-sidebar-surface.css'];
 // 反例：去掉日间这几条规则（含变量段的三行），等于 main 原来的写法。
@@ -102,6 +104,28 @@ async function withPage(fn) {
   sharedPage ??= openPage(b);
   let p = await sharedPage;
   if (p.isClosed()) { sharedPage = openPage(b); p = await sharedPage; }
+  if (!sheets[NATIVE_CONTRAST]) {
+    // The fixture intentionally isolates the old sidebar/theme sheets to keep
+    // its red/green assertions. Use the actual bundled replacement for Metre
+    // contrast only, retaining media ancestry and the native ownership guard.
+    sheets[NATIVE_CONTRAST] = await p.evaluate(({css, filename}) => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(css);
+      function collect(rules) {
+        return [...rules].flatMap(rule => {
+          if (rule.selectorText?.includes(filename)) return [rule.cssText];
+          if (!rule.cssRules) return [];
+          const children = collect(rule.cssRules);
+          return children.length ? [rule.cssText.slice(0, rule.cssText.indexOf('{'))+'{'+children.join('\n')+'}'] : [];
+        });
+      }
+      return collect(sheet.cssRules).join('\n');
+    }, {css: await controlStyles(NATIVE_CONTRAST), filename: NATIVE_CONTRAST});
+    assert.match(sheets[NATIVE_CONTRAST], /prefers-contrast: more/);
+    assert.match(sheets[NATIVE_CONTRAST], /--sb-ink-active/);
+    assert.match(sheets[NATIVE_CONTRAST], /--metre-side-muted/);
+    assert.match(sheets[NATIVE_CONTRAST], /pinkie-session-date/);
+  }
   await p.mouse.move(318, 238);
   await fn(p);
   return '';

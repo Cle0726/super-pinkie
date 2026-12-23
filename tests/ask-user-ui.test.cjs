@@ -6,7 +6,7 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
 const script = read('ui/injections/laolao-ask-user.js');
-const css = read('ui/injections/laolao-ask-user.css');
+const nativeCss = async () => (await import('../tools/study-desk/control-assets.mjs')).controlStyles('.laolao-ask__other-input::placeholder');
 const sidebar = read('ui/injections/laolao-sidebar.js');
 const phrases = read('ui/injections/laolao-phrases.js');
 const fragment = read('ui/injections/laolao-head.fragment.html');
@@ -19,7 +19,7 @@ test('the socket shim broadcasts live gateway events read-only', () => {
   assert.match(sidebar, /sameOrigin/);
 });
 
-test('the ask card answers through the native composer and never touches Lit chat DOM', () => {
+test('the ask card answers through the native composer and never touches Lit chat DOM', async () => {
   assert.match(script, /pinkie:gateway-event/);
   assert.match(script, /data\.name === "ask_user" && data\.phase === "result"/);
   assert.match(script, /\[\[PINKIE_ASK_V1\]\]/);
@@ -31,12 +31,13 @@ test('the ask card answers through the native composer and never touches Lit cha
   // Restored from history only while no real user message follows it.
   assert.match(script, /request\("chat\.history"/);
   assert.match(script, /laolao-pinkie-status-asking\.png/);
-  assert.match(css, /prefers-reduced-motion: reduce/);
+  assert.match(await nativeCss(), /@media\s*\(prefers-reduced-motion:\s*reduce\)[^{]*\{[^}]*\.laolao-ask/);
   assert.match(phrases, /ask\[_ \]user[\s\S]*?向你提问/);
 });
 
-test('ask card files, stickers and cache keys ship through both installers', () => {
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-ask-user.css', 'laolao-ask-user.js'], 'assets': []});
+test('ask card files, stickers and cache keys ship through both installers', async () => {
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-ask-user.js'], 'assets': []});
+  assert.match(await nativeCss(), /\.laolao-ask\{/);
   for (const name of STICKERS) assert.ok(fs.statSync(path.join(root, `ui/assets/laolao-pinkie-status-${name}.png`)).size > 10_000);
   assert.ok(windows.startsWith('﻿'));
 });

@@ -1,4 +1,5 @@
-// M13：Metre 里的来源角标和引用卡（laolao-metre-cite.js）。
+import {bootControlUi} from './helpers/control-ui-native.mjs';
+// M13：Metre 里的来源角标和引用卡（内核）。
 // 复发防护：
 //   1. 同一个网址先被搜到、后来又被 web_fetch 打开过，共用模块会把它挤到最后，[1] 指到第二条结果上（11-24 预览页复现）。
 //      Metre 里必须按工具结果出现的先后编号。
@@ -11,9 +12,6 @@ import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = rel => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-const js = read('../ui/injections/laolao-metre-cite.js');
-const css = read('../ui/injections/laolao-metre-cite.css');
-const domWatch = read('../ui/injections/laolao-dom-watch.js');
 const head = read('../ui/injections/laolao-head.fragment.html');
 const regions = JSON.parse(read('../ui/injections/regions.json'));
 
@@ -36,8 +34,8 @@ const history = [
 ];
 // 共用模块（laolao-session-tools.js）现在实际画出来的样子：倒着收集，nodejs.org 被挤到了第 3。
 const shared = [V, E, N];
-const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><head><style>${css}</style></head><body>
-<openclaw-chat-pane active><div class="chat-thread" style="width:760px"><div class="chat-thread-inner">
+const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><head><meta charset="utf-8"></head><body>
+<openclaw-chat-pane active><div class="chat-thread" style="width:760px;height:100vh"><div class="chat-thread-inner">
 <div class="chat-group assistant" data-pinkie-sources="${shared.join('|')}"><div class="chat-group-messages">
 <div class="chat-bubble" data-message-id="msg:assistant:6:5"><div class="chat-text"><p>三点
 ${shared.map((url, i) => `<a class="pinkie-cite" href="${url}" aria-label="来源 ${i + 1}：x">${i + 1}</a>`).join(' ')}</p></div></div></div>
@@ -52,7 +50,7 @@ async function start() {
   let lib;
   try { lib = playwright(); } catch { return {why: 'Playwright is not installed here'}; }
   for (const options of [{}, {channel: 'chrome'}, {channel: 'msedge'}]) {
-    try { return await lib.chromium.launch({headless: true, ...options}); } catch {}
+    try { return await lib[process.env.PINKIE_IMAGE_UI_ENGINE || "chromium"].launch({headless: true, ...options}); } catch {}
   }
   return {why: 'no Chromium browser here'};
 }
@@ -73,8 +71,8 @@ async function open(browser, mode) {
     window.opened = [];
     window.open = (url) => { window.opened.push(url); return null; };
   }, history);
-  await tab.addScriptTag({content: domWatch});
-  await tab.addScriptTag({content: js});
+  await tab.evaluate(mode => localStorage.setItem('laolao:active-mode', mode), mode);
+  await bootControlUi(tab, () => !!window.Pinkie?.metreRead && !!window.Pinkie?.metreCite);
   return tab;
 }
 const hrefs = (tab, sel) => tab.$$eval(sel, nodes => nodes.map(node => node.getAttribute('href')));
@@ -87,14 +85,10 @@ async function settleFrames(tab, n = 2) {
   }), n);
 }
 
-test('loaded after the Metre engine files and owned by the metre region', () => {
-  assert.match(head, /laolao-metre-cite\.css\?v=@hash/);
-  assert.match(head, /laolao-metre-cite\.js\?v=@hash/);
-  const metre = regions.regions?.find?.(r => r.id === 'metre') || Object.values(regions).flat().find?.(r => r?.id === 'metre');
-  assert.ok(metre, 'metre region exists');
-  assert.ok(metre.files.includes('laolao-metre-cite.js') && metre.files.includes('laolao-metre-cite.css'));
-  assert.doesNotMatch(js, /new\s+MutationObserver|setInterval\s*\(|window\.__\w+\s*=(?!=)/, 'no new observer, interval or window.__ global');
-  for (const rule of css.match(/^[^@\s/}][^{]*\{/gm) || []) assert.match(rule, /html\[data-laolao-mode="metre"\]/, 'every rule is scoped to Metre: ' + rule);
+test('朗读和引用只由内核加载', () => {
+  for (const source of [head, JSON.stringify(regions)]) {
+    assert.doesNotMatch(source, /laolao-metre-(?:read|cite)\.(?:js|css)/);
+  }
 });
 
 test('in Metre: cites follow the order the tools returned them, the card shows the source, and the row opens links in place', {timeout: 60_000}, async t => {
@@ -107,6 +101,8 @@ test('in Metre: cites follow the order the tools returned them, the card shows t
     assert.equal(await tab.locator('.pk-mcite-chip').nth(2).locator('.pk-mcite-chip__title').textContent(), 'example.com', 'no title → the site name');
     assert.match(await tab.locator('.pinkie-cite').first().getAttribute('aria-label'), /^来源 1：Node\.js 22 发布说明，nodejs\.org$/);
 
+    await tab.locator(".pinkie-cite").first().scrollIntoViewIfNeeded();
+    await settleFrames(tab);
     await tab.locator('.pinkie-cite').first().hover();
     const card = tab.locator('.pk-mcite-card:not([role])');
     await card.waitFor();
@@ -117,6 +113,8 @@ test('in Metre: cites follow the order the tools returned them, the card shows t
     await tab.mouse.move(2, 2);
     await tab.waitForFunction(() => !document.querySelector('.pk-mcite-card'));
 
+    await tab.locator(".pk-mcite-chip").nth(1).scrollIntoViewIfNeeded();
+    await settleFrames(tab);
     await tab.locator('.pk-mcite-chip').nth(1).focus();
     await card.waitFor();
     await tab.keyboard.press('Escape');
@@ -135,7 +133,12 @@ test('in Metre: cites follow the order the tools returned them, the card shows t
     await tab.waitForFunction(() => !document.querySelector('.pk-mcite-row'));
     assert.deepEqual(await hrefs(tab, '.pinkie-cite'), shared);
     assert.equal(await tab.locator('[data-pk-cite-n], [data-pk-cite-href]').count(), 0);
-    assert.equal(await tab.locator('.chat-group').getAttribute('data-pinkie-sources'), null);
+    // 共用来源模块也在真实包里，可能已经重建了签名和来源行。
+    const signature = await tab.locator('.chat-group').getAttribute('data-pinkie-sources');
+    if (signature !== null) {
+      assert.equal(signature, shared.join('|'));
+      assert.deepEqual(await hrefs(tab, '.pinkie-sources__item'), shared);
+    }
   } finally { await browser.close(); }
 });
 
@@ -148,6 +151,8 @@ test('in other modes nothing changes', {timeout: 60_000}, async t => {
     await settleFrames(tab, 3);
     assert.deepEqual(await hrefs(tab, '.pinkie-cite'), shared);
     assert.equal(await tab.locator('.pk-mcite-row, .pk-mcite-chip, [data-pk-cite-n]').count(), 0);
+    await tab.locator(".pinkie-cite").first().scrollIntoViewIfNeeded();
+    await settleFrames(tab);
     await tab.locator('.pinkie-cite').first().hover();
     // 断言的是「悬停后不出卡片」（没发生的事），同上：showCard 在 pointerover 事件里同步挂卡片，
     // hover() 已经等完事件派发，再等几帧给可能的异步绘制机会，比猜一个固定毫秒数更确定。

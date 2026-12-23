@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {harnessWithGame, deskReady, seedBank} from './game-qa.mjs';
+import {harnessWithGame, deskReady, seedBank, setBeijingHour} from './game-qa.mjs';
 import {openWk} from './review-qa.mjs';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -17,13 +17,13 @@ const sizes = opt('sizes', '1440x900,1280x800').split(',').map(s => s.split('x')
 const themes = opt('themes', 'light,dark').split(',');
 const only = opt('only', '') ? opt('only').split(',') : null;
 
-const go = (page, v) => page.evaluate(v => window.__pinkieStudyDesk.go(v), v);
+const go = (page, v) => page.evaluate(v => window.Pinkie.learning.desk.go(v), v);
 const startSet = (page, params) => page.evaluate(async p => { const r = await window.__pinkieGamePractice.openSet(p); return Boolean(r); }, params);
 const waitQ = page => page.waitForFunction(() => document.querySelector('.pkp-set .pk-drill-q, .pkp-set .pkb-result'), null, {timeout: 20000}).catch(() => {});
 // 答当前题：right=true 用后端答案答对；false 故意答错
 async function answer(page, right) {
   return page.evaluate(async right => {
-    const pane = window.__pinkieStudyDesk.pane(); const set = pane.state.practiceSet;
+    const pane = window.Pinkie.learning.desk.pane(); const set = pane.state.practiceSet;
     const q = document.querySelector('.pkp-set .pk-drill-q'); if (!q) return null;
     const opts = [...document.querySelectorAll('.pkp-set .pkb-opt, .pkp-set .pkp-letter')];
     const input = document.querySelector('.pkp-set .pkp-input'), essay = document.querySelector('.pkp-set .pkp-essay');
@@ -82,12 +82,12 @@ const SCENES = {
     const forms = ['daily', 'unrestricted', 'alicorn', 'crystal', 'seapony', 'kirin', 'batpony', 'serious', 'breezie', 'changeling', 'lidong', 'detective'];
     for (const hour of [10, 21]) {
       const when = hour < 18 ? 'day' : 'night';
+      await setBeijingHour(page, hour);
       for (const id of forms) {
-        await page.evaluate(async ({id, hour}) => {
-          window.__pkBeijingHour = hour;
+        await page.evaluate(async id => {
           await window.__pinkieGame.call('forms.equip', {formId: id});
-          window.__pinkieStudyDesk.go('today');
-        }, {id, hour});
+          window.Pinkie.learning.desk.go('today');
+        }, id);
         await page.waitForFunction(fid => document.querySelector('.pkg-stage.is-camp') && (document.querySelector('.pkg-stage__tag b')?.textContent || '').length > 0, id, {timeout: 12000}).catch(() => {});
         await wait(1400);
         await shoot(page, `camp-${id}-${when}-${tag}`);

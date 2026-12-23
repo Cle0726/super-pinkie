@@ -52,8 +52,8 @@ const initScript = () => {
     const real = sidebar.gwRequest.bind(sidebar);
     const fake = (method, params, timeout) => {
       if (method === 'pinkie.recap.month') { window.__recapShotCalls.push(method); return Promise.resolve(study); }
-      // 只接回顾自己那次（调用栈里有 laolao-recap.js），侧栏等别的 sessions.list 照走真网关。
-      if (method === 'sessions.list' && /laolao-recap\.js/.test(String(new Error().stack || ''))) {
+      // 只接回顾自己那次（回顾请求 limit: 1000，超时 15 秒），侧栏等别的 sessions.list 照走真网关。
+      if (method === 'sessions.list' && timeout === 15000 && params?.limit === 1000 && Object.keys(params).length === 1) {
         window.__recapShotCalls.push(method); return Promise.resolve({sessions});
       }
       return real(method, params, timeout);

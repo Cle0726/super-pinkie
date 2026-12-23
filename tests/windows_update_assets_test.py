@@ -12,7 +12,7 @@ spec.loader.exec_module(activate)
 
 
 class UpdateAssetsTests(unittest.TestCase):
-    def test_legacy_update_entry_uses_the_complete_shared_bundle(self):
+    def test_legacy_dialog_and_native_background_use_the_complete_shared_bundle(self):
         with tempfile.TemporaryDirectory() as directory:
             control = Path(directory)
             index = control / 'index.html'
@@ -25,13 +25,19 @@ class UpdateAssetsTests(unittest.TestCase):
                 file.write_text('upstream fixture', encoding="utf-8")
             result = activate.activate(ROOT / 'ui', control)
             self.assertIn('laolao-update-dialog.js', result['resources'])
-            self.assertIn('laolao-update-background.js', result['resources'])
+            self.assertNotIn('laolao-update-background.js', result['resources'])
             self.assertIn('laolao-deep-think-full.webm', result['resources'])
             self.assertIn('fonts/PinkieUI-NotoSansSC.woff2', result['resources'])
             html = index.read_bytes()
             inline = rb'<script\b(?![^>]*src=)[^>]*>(.*?)</script>'
             self.assertEqual(re.findall(inline, html, re.S), re.findall(inline, template.encode(), re.S))
             self.assertEqual(html.count(b'laolao-update-dialog.js'), 1)
+            self.assertNotIn(b'laolao-update-background.js', html)
+            entries = re.findall(rb'<script\b(?=[^>]*type="module")[^>]*src="(/assets/index-[^"?]+\.js)', html)
+            self.assertEqual(len(entries), 1, "compiled Control UI (including native background updates) is the one entry")
+            native_entry = entries[0].decode().lstrip('/')
+            self.assertIn(native_entry, result['resources'])
+            self.assertEqual((control / native_entry).read_text(encoding="utf-8"), 'upstream fixture')
             activate.activate(ROOT / 'ui', control)
             self.assertEqual(html, index.read_bytes())
 

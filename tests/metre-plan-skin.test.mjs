@@ -1,7 +1,7 @@
 // T3 #10 计划卡（L24）：对话区的工作计划卡（laolao-plan.js，plan_update 的真实清单）在 Metre 下换成 Metre 的配色。
-// 不起浏览器：从 laolao-rich.css 读碧琪那一套 --pk-*（html 上的日 / 夜两块），再叠上 laolao-metre-plan.css 定义在 .pk-plan 上的值，
+// 不起浏览器：从 laolao-rich.css 读碧琪那一套 --pk-*（html 上的日 / 夜两块），再叠上 内核计划卡样式 定义在 .pk-plan 上的值，
 // 用 laolao-metre-skin.css 里 Metre 的日夜色值算出卡片实际用的颜色，量对比度。
-// 反例：把 laolao-metre-plan.css 里那两块变量去掉（= 回到修复前），卡片还是 #2f7bff 蓝、半透明面板、绿色「完成」，下面的配色测试要红。
+// 反例：把 内核计划卡样式 里那两块变量去掉（= 回到修复前），卡片还是 #2f7bff 蓝、半透明面板、绿色「完成」，下面的配色测试要红。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -13,8 +13,11 @@ const inj = (name) => fs.readFileSync(path.join(root, 'ui', 'injections', name),
 const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 const skin = inj('laolao-metre-skin.css');
 const rich = strip(inj('laolao-rich.css'));
-const PLAN_FILE = path.join(root, 'ui', 'injections', 'laolao-metre-plan.css');
-const planCss = fs.existsSync(PLAN_FILE) ? strip(fs.readFileSync(PLAN_FILE, 'utf8')) : '';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
+const bundled = await controlStyles('.pk-plan__label');
+const planCss = (bundled.match(/html\[data-laolao-mode="?metre"?\][^{}]* \.pk-plan(?:__[a-z]+)?\s*\{[^}]+\}/g) || [])
+  .join('\n').replace(/\s*\{/g, ' {').replaceAll('[data-laolao-mode=metre]', '[data-laolao-mode="metre"]')
+  .replaceAll('[data-theme=dark]', '[data-theme="dark"]').replace(/,\s*\[data-theme=/g, ', [data-theme=');
 
 // ── 颜色 ──
 const parseColor = (s) => {
@@ -115,12 +118,12 @@ function paletteProblems(css, theme) {
 
 for (const theme of ['day', 'night']) {
   test(`计划卡（${theme === 'day' ? '日间' : '夜间'}）：Metre 下用钴蓝和实底，字和标记对卡片底够对比度`, () => {
-    assert.ok(planCss, 'ui/injections/laolao-metre-plan.css 不存在');
+    assert.ok(planCss, '内核缺少计划卡样式');
     assert.deepEqual(paletteProblems(planCss, theme), []);
   });
 }
 
-test('反例：去掉 laolao-metre-plan.css 的两块变量（回到修复前），同一组检查要红', () => {
+test('反例：去掉 内核计划卡样式 的两块变量（回到修复前），同一组检查要红', () => {
   for (const theme of ['day', 'night']) {
     const problems = paletteProblems('', theme);
     assert.ok(problems.some((p) => p.includes('强调色')), `${theme}：没查出碧琪的 #2f7bff`);
@@ -129,7 +132,7 @@ test('反例：去掉 laolao-metre-plan.css 的两块变量（回到修复前）
 });
 
 test('只在 Metre 生效：每条规则都以 html[data-laolao-mode="metre"] 开头，没有 !important、没有 @ 规则', () => {
-  assert.ok(planCss, 'ui/injections/laolao-metre-plan.css 不存在');
+  assert.ok(planCss, '内核缺少计划卡样式');
   assert.doesNotMatch(planCss, /!\s*important/i);
   assert.doesNotMatch(planCss, /@/);
   const selectors = [...planCss.matchAll(/([^{}]+)\{/g)].flatMap((m) => splitTop(m[1].trim()));
@@ -138,13 +141,8 @@ test('只在 Metre 生效：每条规则都以 html[data-laolao-mode="metre"] �
   for (const sel of selectors) assert.match(sel, /^html\[data-laolao-mode="metre"\](?::(?:is|not)\([^()]*\))*\s+\.pk-plan(?:__[a-z]+)?$/, `规则没限定在 Metre 的计划卡上：${sel}`);
 });
 
-test('登记：头片段在 laolao-plan.js 后面加载（?v=@hash），regions.json 归 metre 区域', () => {
-  const head = inj('laolao-head.fragment.html');
-  const plan = head.indexOf('<script defer src="/laolao-plan.js?v=@hash"></script>');
-  const mine = head.indexOf('<link rel="stylesheet" href="/laolao-metre-plan.css?v=@hash">');
-  assert.ok(plan >= 0 && mine > plan, '头片段里 laolao-metre-plan.css 要在 laolao-plan.js 后面，用 ?v=@hash');
-  assert.ok(head.indexOf('href="/laolao-rich.css?v=@hash"') < mine, '要在 laolao-rich.css 之后加载');
-  const regions = JSON.parse(inj('regions.json'));
-  const metre = regions.regions.find((r) => r.id === 'metre');
-  assert.ok(metre.files.includes('laolao-metre-plan.css'), 'regions.json 的 metre 区域没登记 laolao-metre-plan.css');
+test('计划卡沿用原生样式，头片段与区域不再登记重复样式', () => {
+  for (const file of ['laolao-head.fragment.html', 'regions.json']) {
+    assert.doesNotMatch(inj(file), /laolao-(?:metre-plan\.css|plan\.js)/);
+  }
 });

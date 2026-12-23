@@ -33,7 +33,7 @@
     return {text, range: range.cloneRange(), anchor, focus, thread, rect, visible,
       desk: Boolean(sameDesk),
       assistant: anchor.closest('.chat-group.assistant'),
-      library: reading ? window.__pinkieLibrary?.selectionSource({text, anchor, focus, range}) : null};
+      library: reading ? window.Pinkie?.learning?.library?.selectionSource({text, anchor, focus, range}) : null};
   }
   function hide() {
     if (!host || host.hidden) return;

@@ -19,7 +19,7 @@ const SEEDS = [
   {key: 'f-tense', subject: '英语', topic: '时态', question: 'By the time we arrived, the film ___.', answer: 'had started', options: ['starts', 'has started', 'had started', 'will start']},
 ];
 
-const view = page => page.evaluate(() => window.__pinkieStudyDesk?.pane?.()?.view || null);
+const view = page => page.evaluate(() => window.Pinkie.learning.desk?.pane?.()?.view || null);
 const buttons = page => page.evaluate(() => [...document.querySelectorAll('#pinkie-study-desk button')].filter(b => !b.closest('nav, .desk-rail, .s-rail, [role=tablist]')).filter(b => b.getClientRects().length).map(b => (b.getAttribute('aria-label') || b.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 16)).filter(Boolean));
 async function clickText(page, re) {
   return page.evaluate(src => {
@@ -251,8 +251,8 @@ const FLOWS = {
   // 地图 → 讨伐 → 打完 → 回讨伐 → × 应该回地图（不是营地）
   async mapHuntBack(page) {
     await deskReady(page, 'today');
-    await page.evaluate(() => window.__pinkieStudyDesk.go('gamemap')); await wait(1200);
-    await page.evaluate(() => window.__pinkieStudyDesk.go('gamehunt')); await wait(1500);
+    await page.evaluate(() => window.Pinkie.learning.desk.go('gamemap')); await wait(1200);
+    await page.evaluate(() => window.Pinkie.learning.desk.go('gamehunt')); await wait(1500);
     await page.evaluate(() => document.querySelector('.pkb-hunt__go')?.click()); await wait(2500);
     await answerAll(page); await wait(1200);
     await clickText(page, /^回讨伐/); await wait(1500);
@@ -345,7 +345,7 @@ const FLOWS = {
   async examLeave(page, {service}) {
     await seedPaper(service);
     await deskReady(page, 'today');
-    await page.evaluate(() => window.__pinkieStudyDesk.go('gameexam')); await wait(1800);
+    await page.evaluate(() => window.Pinkie.learning.desk.go('gameexam')); await wait(1800);
     const x0 = await xLabel(page);
     await page.locator('.pke-prow .pkg-btn').click(); await page.locator('.pke-hall').waitFor({timeout: 10000}); await wait(600);
     await esc(page); await wait(400);
@@ -356,15 +356,15 @@ const FLOWS = {
     const lobby = await view(page), hall = await page.evaluate(() => Boolean(document.querySelector('.pke-hall')));
     const x = await clickX(page); await wait(1000);
     const fromToday = await view(page);
-    await page.evaluate(() => window.__pinkieStudyDesk.go('gamemap')); await wait(1200);
-    await page.evaluate(() => window.__pinkieStudyDesk.go('gameexam')); await wait(1500);
+    await page.evaluate(() => window.Pinkie.learning.desk.go('gamemap')); await wait(1200);
+    await page.evaluate(() => window.Pinkie.learning.desk.go('gameexam')); await wait(1500);
     const xMap = await xLabel(page); await clickX(page); await wait(1000);
     return {x0, escStill, modal, lobby, hall, x, fromToday, xMap, fromMap: await view(page), expect: 'today / gamemap'};
   },
   async examSubmit(page, {service}) {
     await seedPaper(service);
     await deskReady(page, 'today');
-    await page.evaluate(() => window.__pinkieStudyDesk.go('gameexam')); await wait(1800);
+    await page.evaluate(() => window.Pinkie.learning.desk.go('gameexam')); await wait(1800);
     await page.locator('.pke-prow .pkg-btn').click(); await page.locator('.pke-hall').waitFor({timeout: 10000}); await wait(600);
     await page.locator('.pke-submit').click(); await wait(500);
     await page.locator('.pke-modal .pkg-btn').click();
@@ -379,14 +379,14 @@ const FLOWS = {
     const res = {};
     for (const v of ['gamepractice', 'gamemap', 'gamehunt', 'gameshop', 'gamegacha', 'gamewardrobe', 'gamecodex', 'gameexam']) {
       await deskReady(page, 'today');
-      await page.evaluate(v => window.__pinkieStudyDesk.go(v), v); await wait(1200);
+      await page.evaluate(v => window.Pinkie.learning.desk.go(v), v); await wait(1200);
       const x = await clickX(page); await wait(900);
       res[v] = {x, landed: await view(page)};
     }
     for (const [a, b] of [['gamewardrobe', 'gameshop'], ['gameshop', 'gamegacha'], ['gamegacha', 'gamewardrobe'], ['gamecodex', 'gamewardrobe'], ['gamemap', 'gamehunt']]) {
       await deskReady(page, 'today');
-      await page.evaluate(v => window.__pinkieStudyDesk.go(v), a); await wait(900);
-      await page.evaluate(v => window.__pinkieStudyDesk.go(v), b); await wait(1200);
+      await page.evaluate(v => window.Pinkie.learning.desk.go(v), a); await wait(900);
+      await page.evaluate(v => window.Pinkie.learning.desk.go(v), b); await wait(1200);
       const x1 = await xLabel(page); await clickX(page); await wait(900);
       const first = await view(page), x2 = await xLabel(page);
       await esc(page); await wait(900);
@@ -399,7 +399,7 @@ const FLOWS = {
     const res = {};
     for (const v of ['gameshop', 'gamegacha', 'gamewardrobe', 'gamecodex', 'gamehunt', 'gamemap']) {
       await deskReady(page, 'today');
-      await page.evaluate(v => window.__pinkieStudyDesk.go(v), v); await wait(1500);
+      await page.evaluate(v => window.Pinkie.learning.desk.go(v), v); await wait(1500);
       res[v] = await page.evaluate(() => [...document.querySelectorAll('#pinkie-study-desk .view button')].filter(b => b.getClientRects().length && /去|回|看|打开/.test(b.textContent)).map(b => b.textContent.trim().replace(/\s+/g, ' ').slice(0, 18)));
     }
     return res;

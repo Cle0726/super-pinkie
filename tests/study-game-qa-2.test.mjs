@@ -16,8 +16,6 @@ const read = rel => fs.readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8
 const UI_QA = read('tools/study-game/ui-qa.mjs');
 const REDO_QA = read('tools/study-game/redo-qa.mjs');
 const SAMPLE = read('tools/study-game/content-sample.mjs');
-const PRACTICE = read('ui/injections/laolao-game-practice.js');
-const FX = read('ui/injections/laolao-game-fx.js');
 
 // vm 里造出的对象原型属于另一个 realm，严格深比较前先转成本 realm 的普通值。
 const plain = v => JSON.parse(JSON.stringify(v));
@@ -42,7 +40,6 @@ function line(src, needle) {
 }
 const run = (code, ctx = {}) => vm.runInNewContext(code, ctx);
 // 「const X = <字面量>;」这一行里的字面量
-const literal = (src, name) => run(`(${line(src, `const ${name} = `).slice(`const ${name} = `.length).replace(/;$/, '')})`);
 
 // ───────────── ui-qa.mjs ─────────────
 
@@ -66,7 +63,7 @@ function makeLaunch({args = [], engine, env = {}, hasPlaywright = true, chromeEx
   const createRequire = () => id => {
     required.push(id);
     if (id === 'playwright') { if (hasPlaywright) return fakePw('playwright'); throw new Error('Cannot find module'); }
-    if (id.endsWith('/playwright-core')) return fakePw('core');
+    if (id === 'playwright-core') return fakePw('core');
     throw new Error(`unexpected require ${id}`);
   };
   const src = block(UI_QA, 'function launch(').replace('import.meta.url', '__url');
@@ -94,11 +91,11 @@ test('ui-qa launch：默认 chromium 无头，窗口尺寸跟视口一致；--en
   assert.equal(d.calls[0].engine, 'webkit');
 });
 
-test('ui-qa launch：找不到 playwright 时退回 App 自带的 playwright-core', () => {
+test('ui-qa launch：找不到 playwright 时使用本地 playwright-core', () => {
   const a = makeLaunch({hasPlaywright: false});
   a.start();
   assert.equal(a.required[0], 'playwright');
-  assert.match(a.required[1], /SuperPinkie\/runtime\/openclaw\/node_modules\/playwright-core$/);
+  assert.equal(a.required[1], 'playwright-core');
   assert.equal(a.calls[0].from, 'core');
 });
 
@@ -165,26 +162,16 @@ test('ui-qa openPage 初始化脚本：documentElement 未就绪时等 readystat
   assert.equal('data-pinkie-night' in dom.attrs, false, '白天不打夜间标记');
 });
 
-// 过场时长：ui-qa 按「时长 × 比例」定截图时刻，时长应跟 laolao-game-fx.js 的 PRESET_TIMING 一致。
-const fxTiming = plain(literal(FX, 'PRESET_TIMING'));
-const fxPresets = plain(literal(FX, 'PRESETS'));
-const qaTiming = plain(literal(UI_QA, 'timing'));
-const qaDemoTiming = plain(run(`(${/return \((\{spell: [^}]+\})\)\[p\]/.exec(UI_QA)[1]})`));
-
-test('ui-qa 过场：9 种预设跟特效引擎一一对应，「简短」倍率一致', () => {
-  assert.deepEqual(Object.keys(qaTiming), fxPresets);
-  for (const p of Object.keys(qaDemoTiming)) assert.ok(fxPresets.includes(p), p);
-  assert.match(UI_QA, /settings\(\)\.cine === 'short' \? \.62 : 1/);
-  assert.match(FX, /s\.cine === 'short' \? \.62 : 1/);
+test('ui-qa 两处过场使用引擎提供的实时预设时长，简短模式按比例缩短', () => {
+  assert.match(UI_QA, /window\.__pinkieGameFx\.presetTiming\[p\]/);
+  const timing = block(UI_QA, 'const timing = await page.evaluate(');
+  for (const cine of ['short','full']) {
+    const fx = {presets: ['a','b'], presetTiming: {a: 2, b: 3}, settings: () => ({cine})};
+    const result = run(`(() => ${timing.slice(timing.indexOf('{'))})()`, {window: {__pinkieGameFx: fx}});
+    const scale = cine === 'short' ? .62 : 1;
+    assert.deepEqual(plain(result), {a: 2 * scale, b: 3 * scale});
+  }
 });
-
-// 已知 bug（不在本 PR 修）：发布门禁把 `not ok # TODO` 记成失败，所以这里不写会失败的 todo 体，
-// 而是钉住现状（修好后这条会变红，届时删掉它并把下面的 todo 改成正式断言）。
-test('ui-qa 过场时长表（现状）：每种预设都比引擎 PRESET_TIMING 短', () => {
-  for (const [p, d] of Object.entries(qaTiming)) assert.ok(d < fxTiming[p], `${p}: ${d} vs ${fxTiming[p]}`);
-  for (const [p, d] of Object.entries(qaDemoTiming)) assert.ok(d < fxTiming[p], `demo ${p}: ${d} vs ${fxTiming[p]}`);
-});
-test.todo('真 bug：ui-qa.mjs 的两张过场时长表（demo 里 spell/curtain/stamp、9 种过场 timing）应等于 laolao-game-fx.js 的 PRESET_TIMING；现在是旧值，按比例截的中段截图时刻偏早');
 
 // ───────────── redo-qa.mjs ─────────────
 
@@ -221,9 +208,8 @@ test('redo-qa qaKey：填空取第一个可接受答案，主观题取参考范�
 });
 
 test('redo-qa qaKey：术语配对按材料里去重后的字母顺序给下标，与刷题页 letterChoices 的选项顺序一致', () => {
-  const letterChoices = run(`(${block(PRACTICE, 'function letterChoices(')})`);
-  const order = plain(letterChoices(MATERIAL)).map(x => x.letter);
-  assert.deepEqual(order, ['A', 'B', 'C', 'D']);
+  // 与 study-game-native-real 中真实内核返回的字母顺序交叉核验。
+  const order = ['A', 'B', 'C', 'D'];
   for (const letter of order) {
     const qaKey = makeQaKey({items: {i1: {qkind: 'term-match', material: 'm', answer: letter}}, materials: {m: MATERIAL}});
     assert.deepEqual(qaKey('s1', '1 / 1'), {index: order.indexOf(letter)}, letter);
@@ -249,17 +235,9 @@ test('redo-qa 形态清单：两处列表一致，且都在 learning-game-forms.
   for (const id of lists[0]) assert.ok(ids.has(id), id);
 });
 
-test('redo-qa 用到的刷题页入口仍然存在', () => {
-  assert.match(PRACTICE, /window\.__pinkieGamePractice = \{openSet\b/);
-  assert.match(PRACTICE, /pane\.state\.practiceSet = /);
-  for (const cls of ['pkp-set', 'pkp-quick', 'pkp-points', 'pkg-seg']) assert.ok(PRACTICE.includes(cls), cls);
-});
-
-test('redo-qa 作答流程选择器（现状）：刷题页里一个都找不到，刷题页已改用 .pkq-*', () => {
+test('redo-qa 作答流程仍在使用旧选择器', () => {
   const used = ['pk-drill-q', 'pk-drill-count', 'pkb-opt', 'pkp-letter', 'pkp-input', 'pkp-essay', 'pk-drill-check', 'pkp-fb', 'pkb-result'];
   for (const cls of used) assert.ok(REDO_QA.includes(cls), `redo-qa 里应有 ${cls}`);
-  assert.deepEqual(used.filter(cls => PRACTICE.includes(cls)), []);
-  for (const cls of ['pkq-opt', 'pkq-input', 'pkq-essay', 'pkq-fb', 'pkq-result']) assert.ok(PRACTICE.includes(cls), cls);
 });
 test.todo('真 bug：redo-qa 的作答流程（answer / waitQ / fb / next / random 场景）应改用刷题页现在的 .pkq-* 选择器；现在作答类场景会静默超时、截到的不是答对 / 答错 / 结算');
 

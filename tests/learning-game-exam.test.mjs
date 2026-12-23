@@ -301,15 +301,7 @@ test('加时 / 不限时保存 + exam.abandon 放弃未交卷草稿（已交卷�
   assert.ok(game.read().exam.attempts[s2.attemptId]);
 });
 
-test('前端考场源码回归：时间到不静默自动交卷、暂离等待落盘、注册了暂停与放弃流程', () => {
-  const src = fs.readFileSync(new URL('../ui/injections/laolao-game-exam-hall.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(src, /left <= 0 && !closed\)\s*\{\s*clearInterval\(tickTimer\);\s*doSubmit\(true\)/, '禁止倒计时一到直接静默交卷');
-  assert.match(src, /if \(remainingMs <= 0 && !timeUpPrompted\) askTimeUp\(\{onEntry: false\}\)/);
-  assert.match(src, /if \(!overtime && remainingMs <= 0\) askTimeUp\(\{onEntry: true\}\)/);
-  assert.match(src, /if \(!await flush\(\{force: true, pausedFlag: true\}\) \|\| dirty\) \{[^]*?return;\s*\}\s*teardown\(\);\s*onLeave\?\.\(\)/);
-  assert.match(src, /G\(\)\.call\('exam\.abandon', \{attemptId\}\)/);
-});
-
+// 前端暂停、断网及放弃草稿由内核 exam-resume.test.ts 从大厅实际入口覆盖。
 test('真实成绩拒绝空值和隐式零，不占用唯一一次填写机会；显式零分仍可提交', t => {
   const {game} = gameFixture(t, {at: Date.parse('2026-12-14T02:00:00Z')});
   const exam = game.modules.exam;

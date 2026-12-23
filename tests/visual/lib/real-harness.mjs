@@ -1193,7 +1193,6 @@ export async function waitModelPickerReady(page, {timeout = 10_000} = {}) {
     return JSON.parse(last);
   });
 }
-
 export async function openRealScenePage(browser, origin, sceneId, theme = 'day', opts = {}) {
   const meta = sceneMeta(sceneId);
   if (opts.withHistory) meta.isHome = false;
@@ -1435,12 +1434,13 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
     ), {timeout: 10_000});
     await page.waitForTimeout(250);
   } else if (sceneId === 'study-desk') {
-    await page.waitForFunction(() => typeof window.__pinkieStudyDesk?.go === 'function' && typeof window.__pinkieDrill?.start === 'function',
+    await page.waitForFunction(
+      () => typeof window.Pinkie?.learning?.desk?.go === 'function',
       {timeout: 10_000},
     );
     await page.evaluate(() => {
       document.documentElement.setAttribute('data-pinkie-desk-preview', ''); // 仅独立学习台场景预览未开放的组件。
-      window.__pinkieDrill.start({demo: true, auto: false});
+      window.Pinkie.learning.desk.go('drill', {demo: true, auto: false});
     });
     await page.waitForFunction(() => {
       const opts = document.querySelectorAll('.pk-drill .pk-drill-options .pk-choice');
