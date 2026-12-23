@@ -13,7 +13,17 @@ import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = (rel) => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 const skin = read('../ui/injections/laolao-metre-skin.css');
-const citeCss = read('../ui/injections/laolao-metre-cite.css');
+// 直接量发布包里的引用颜色。还原压缩器省掉的引号、空格和末尾分号。
+import {controlAssets} from '../tools/study-desk/control-assets.mjs';
+import path from 'node:path';
+const {root, styles} = await controlAssets();
+const citeCss = styles.flatMap(file => {
+  const source = fs.readFileSync(path.join(root, file), 'utf8');
+  return [...source.matchAll(/([^{}]+)\{([^{}]*--pk-mcite-ink[^{}]*)\}/g)].map(([, selector, body]) => {
+    const scope = selector.trim().replace('[data-laolao-mode=metre]', '[data-laolao-mode="metre"]');
+    return scope + ' {' + body.trim().replace(/color:\s*/g, 'color: ').replace(/;?$/, ';') + '}';
+  });
+}).join('\n');
 const wsCss = read('../ui/injections/laolao-metre-workspace.css');
 
 // 皮肤里「最后生效的那一组」日间 / 夜间变量（laolao-metre-skin.css 第十段，改颜色只改这两段）。

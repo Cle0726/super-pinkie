@@ -29,7 +29,7 @@
   const SEND_KEY = 'pinkie.metre.prefs.sendKey';
   const MOD = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform || '') ? '⌘' : 'Ctrl';
   const SEND = [['enter', 'Enter'], ['modifier-enter', MOD + ' + Enter']];
-  const SUGGEST_KEY = 'pinkie.metre.prefs.nextSuggest', SUGGEST = [['on', '开'], ['off', '关']]; // I8：laolao-metre-suggest.js 读同一个键，off = 关
+  const SUGGEST_KEY = 'pinkie.metre.prefs.nextSuggest', SUGGEST = [['on', '开'], ['off', '关']]; // I8：内核建议模块读同一个键，off = 关
   const valid = (v) => SCROLL.some(([k]) => k === v);
   const known = (list, v, dflt) => (list.some(([k]) => k === v) ? v : dflt);
   const isMetre = () => document.documentElement.getAttribute('data-laolao-mode') === 'metre';

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -21,15 +22,20 @@ test('3-column markdown tables reserve 108px minimum cell width with break-word 
   assert.match(css, /table:has\(tr > :nth-child\(3\)\) :is\(th, td\) \{ min-width: 108px; \}/);
 });
 
-test('five dark-mode injection stylesheets support html[data-pinkie-night]', () => {
+test('dark-mode injection stylesheets support html[data-pinkie-night]', () => {
   for (const rel of [
-    'ui/injections/laolao-composer-bang.css',
     'ui/injections/laolao-feedback.css',
-    'ui/injections/laolao-game-loadout.css',
-    'ui/injections/laolao-model-setup.css',
     'ui/injections/laolao-tool-stream.css',
   ]) {
     const css = read(rel);
     assert.match(css, /data-pinkie-night/, `missing data-pinkie-night in ${rel}`);
+  }
+});
+
+test('native command and model setup styles support data-pinkie-night', async () => {
+  const css = await controlStyles('.laolao-composer-bang__command', '.pinkie-model-setup__danger');
+  const selectors = [...css.matchAll(/([^{}]+)\{/g)].map(match => match[1]);
+  for (const target of ['.laolao-composer-bang__command', '.pinkie-model-setup__danger']) {
+    assert.ok(selectors.some(selector => selector.includes('[data-pinkie-night]') && selector.includes(target)), target);
   }
 });

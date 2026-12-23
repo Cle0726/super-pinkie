@@ -1,59 +1,60 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {fileURLToPath} from 'node:url';
-import {launchRealBrowser} from './visual/lib/real-harness.mjs';
-
-const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, import.meta.url));
+import {
+  installRealControlUi, launchRealBrowser, openRealScenePage, startRealUiServer,
+} from './visual/lib/real-harness.mjs';
 
 const a = 'agent:project:dashboard:harness0001', b = 'agent:project:dashboard:prev01';
 
+// Intercept at the synthetic gateway, below the real sidebar send queue and native interceptor.
+// Shell commands never leave the browser; a fallthrough to the model is counted and refused.
+function stubShell() {
+  let socket = window.WebSocket;
+  const trace = window.__bangFixture = {runs: [], forwarded: 0, replies: []};
+  Object.defineProperty(window, 'WebSocket', {configurable: true, get: () => socket, set(type) {
+    socket = type;
+    if (!Object.hasOwn(type.prototype, '_raw')) return;
+    Object.defineProperty(window, 'WebSocket', {configurable: true, writable: true, value: type});
+    const send = type.prototype.send;
+    type.prototype.send = function (data) {
+      let q;
+      try { q = JSON.parse(data); } catch { return send.call(this, data); }
+      const reply = (ok, body) => this._raw({type: 'res', id: q.id, ok,
+        ...(ok ? {payload: body} : {error: {message: body}})});
+      if (q.method === 'pinkie.shell.config.get') {
+        queueMicrotask(() => reply(true, {enabled: true}));
+      } else if (q.method === 'pinkie.shell.run') {
+        trace.runs.push(q.params);
+        trace.replies.push(() => reply(false, '合成拒绝'));
+      } else if (q.method === 'chat.send' || q.method === 'sessions.send') {
+        trace.forwarded++;
+        queueMicrotask(() => reply(false, 'fixture forbids forwarding'));
+      } else {
+        return send.call(this, data);
+      }
+    };
+  }});
+}
+
 test('a refused command restores only the originating empty draft, not a newer draft', {timeout: 120_000}, async t => {
+  const ui = installRealControlUi();
+  t.after(() => ui.cleanup());
+  const server = await startRealUiServer({controlUiDir: ui.controlUiDir, runDir: ui.runDir, ports: [0]});
+  t.after(() => server.close());
   const browser = await launchRealBrowser();
   t.after(() => browser.close());
-  const context = await browser.newContext({viewport: {width: 820, height: 700}});
+  const {context, page} = await openRealScenePage(browser, server.origin, 'sidebar-expanded', 'day', {initScript: stubShell});
   t.after(() => context.close());
-  const url = 'https://composer-bang-fixture.invalid/?session=' + encodeURIComponent(a);
-  const page = await context.newPage();
-  await page.route('**/*', route => route.request().isNavigationRequest() && route.request().url() === url
-    ? route.fulfill({contentType: 'text/html', body: '<!doctype html>'})
-    : route.abort());
-  await page.goto(url);
-  await page.setContent(`<!doctype html><html data-laolao-mode="project" data-theme-mode="light"><body>
-    <openclaw-chat-pane active><form class="agent-chat__composer-combobox"><textarea aria-label="聊天输入"></textarea></form></openclaw-chat-pane>
-  </body></html>`);
-  await page.addStyleTag({path: injection('laolao-composer-bang.css')});
+  await page.setViewportSize({width: 820, height: 700});
   page.setDefaultTimeout(7000);
-  // The fixture supplies the host's draft/submit boundary, not the injection's refusal logic.
-  await page.evaluate(initial => {
-    const pane = document.querySelector('openclaw-chat-pane');
-    const input = pane.querySelector('textarea');
-    const trace = window.__bangFixture = {runs: [], forwarded: 0, replies: []};
-    pane.state = {sessionKey: initial, chatMessage: ''};
-    const select = key => { pane.state.sessionKey = key; pane.state.chatMessage = input.value = ''; };
-    window.__laolaoSidebar = {
-      navigateSession: select,
-      gwRequest(method, params) {
-        if (method === 'pinkie.shell.config.get') return Promise.resolve({enabled: true});
-        if (method !== 'pinkie.shell.run') throw new Error('Unexpected fixture RPC: ' + method);
-        trace.runs.push(params);
-        return new Promise((resolve, reject) => trace.replies.push(() => reject(new Error('合成拒绝'))));
-      },
-    };
-    input.addEventListener('input', () => { pane.state.chatMessage = input.value; });
-    input.addEventListener('keydown', async event => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      const key = pane.state.sessionKey, message = input.value;
-      pane.state.chatMessage = input.value = '';
-      if (await window.Pinkie.composerBang.intercept(key, {params: {message}}, () => {}) !== true) trace.forwarded++;
-    });
-  }, a);
-  await page.addScriptTag({path: injection('laolao-composer-bang.js')});
+  assert.equal(await page.evaluate(() =>
+    typeof Object.getOwnPropertyDescriptor(window.Pinkie ?? {}, 'composerBang')?.get),
+    'function', 'the shipped native boot owns the bridge, not a legacy injection');
   const draft = page.locator('openclaw-chat-pane .agent-chat__composer-combobox textarea').first();
   const command = '!synthetic-never-executes';
   const run = async n => {
     await draft.fill(command);
-    await draft.press("Enter");
+    await draft.press('Enter');
     await page.waitForFunction(n => window.__bangFixture.replies.length === n, n, {timeout: 7000});
   };
   const reject = n => page.evaluate(async n => {
@@ -63,7 +64,7 @@ test('a refused command restores only the originating empty draft, not a newer d
   }, n);
   const go = async key => {
     await page.evaluate(key => window.__laolaoSidebar.navigateSession(key), key);
-    await page.waitForFunction(key => document.querySelector('openclaw-chat-pane')?.state?.sessionKey === key, key, {timeout:7000});
+    await page.waitForFunction(key => document.querySelector('openclaw-chat-pane')?.state?.sessionKey === key, key, {timeout: 7000});
   };
 
   await run(1);

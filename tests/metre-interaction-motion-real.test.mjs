@@ -2,30 +2,36 @@ import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'webkit';
 let browser;
 before(async () => { browser = await playwright()[engine].launch({headless: true}); });
 after(async () => { await browser?.close(); });
 
-async function fixture(t, width = 1440) {
-  const page = await browser.newPage({viewport: {width, height: 850}});
+async function fixture(t, width = 1440, reducedMotion) {
+  const page = await browser.newPage({viewport: {width, height: 850}, reducedMotion});
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   t.after(async () => { await page.close(); assert.deepEqual(errors, []); });
-  await page.route('**/*', route => route.fulfill({contentType: 'text/html', body: `<!doctype html>
+  await page.route('**/*', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: `<!doctype html>
     <html data-laolao-mode="metre" data-laolao-startup-home="1"><body style="margin:0">
     <div class="shell" style="display:flex;height:100vh">
-    <aside class="sidebar shell-nav" style="width:240px;flex:none;box-sizing:border-box"><div class="laolao-session-controls"></div></aside>
+    <aside class="sidebar shell-nav" style="position:relative;transform:none;width:240px;flex:none;box-sizing:border-box"><div class="laolao-session-controls"></div></aside>
     <main class="content" style="flex:1"><div class="laolao-startup-home">
     <div class="agent-chat__welcome" style="min-height:110px"></div></div>
     <div class="agent-chat__input"><button class="chat-send-btn">发送</button></div></main>
     </div></body></html>`}));
-  await page.goto('http://127.0.0.1:30295/chat?session=agent:metre:interaction');
-  await page.evaluate(() => sessionStorage.setItem('laolao:startup-home-seen', '1'));
+  await page.goto('http://metre.test/chat?laolao-dock=1&session=agent:metre:interaction');
+  await page.evaluate(() => {
+    sessionStorage.setItem('laolao:startup-home-seen', '1');
+    localStorage.setItem('laolao:active-mode', 'metre');
+  });
   const file = name => fileURLToPath(new URL('../ui/injections/laolao-metre-' + name, import.meta.url));
+  for (const js of ['interaction.js', 'board.js', 'prompts.js', 'home.js']) await page.addScriptTag({path: file(js)});
+  // Product still owns the board and home; the real Control UI now supplies their stage effects.
+  await bootControlUi(page, () => !!window.PinkieMetreStage);
   for (const css of ['board.css', 'keys.css', 'skin.css', 'chat.css', 'interaction.css']) await page.addStyleTag({path: file(css)});
-  for (const js of ['interaction.js', 'board.js', 'prompts.js', 'stagefx.js', 'home.js']) await page.addScriptTag({path: file(js)});
   await page.waitForSelector('.pk-metre-prompt__next', {state: 'attached'});
   return page;
 }
@@ -238,26 +244,39 @@ test('切到新会话后，上一会话延迟返回的数据不会覆盖当前�
 });
 
 test('日夜模式：发送键和选中模式共用墨色，文字对比度足够；聚焦只改变外缘、不挤动内容', async t => {
-  const page = await fixture(t);
-  await page.emulateMedia({reducedMotion: 'reduce'});
-  const samples = await page.evaluate(() => {
+  // Start reduced: the home entrance translates the whole composer by 16px before it settles.
+  const page = await fixture(t, 1440, 'reduce');
+  const samples = await page.evaluate(async () => {
     const input = document.querySelector('.agent-chat__input');
     input.insertAdjacentHTML('afterbegin', '<div class="agent-chat__composer-combobox"><textarea></textarea></div>' +
       '<div class="pinkie-baton"><button class="pinkie-baton__seg" aria-checked="true">Baton</button></div>');
-    return ['light','dark'].map(theme => {
+    const settleFocus = async el => {
+      // Force transition creation before waiting for the corresponding real focus style.
+      getComputedStyle(el).boxShadow;
+      await Promise.all(el.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished));
+    };
+    const rows = [];
+    for (const theme of ['light','dark']) {
       document.documentElement.dataset.theme = theme;
+      document.documentElement.dataset.themeMode = theme;
+      window.Pinkie.night.apply();
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
       const field = input.querySelector('textarea');
       field.blur();
+      await settleFocus(input);
       const shadow = getComputedStyle(input).boxShadow;
       const top = field.getBoundingClientRect().top;
       field.focus();
+      await settleFocus(input);
       const key = getComputedStyle(input.querySelector('.pinkie-baton__seg'));
       const send = getComputedStyle(input.querySelector('.chat-send-btn'));
-      return {
+      rows.push({
         color:key.color, bg:key.backgroundColor, send:send.backgroundColor, ink:send.color,
         ring:shadow !== getComputedStyle(input).boxShadow, shift:field.getBoundingClientRect().top - top,
-      };
-    });
+      });
+    }
+    return rows;
   });
   const luminance = rgb => rgb.match(/[\d.]+/g).slice(0,3).map(c => Number(c)/255)
     .map(c => c <= .04045 ? c/12.92 : ((c+.055)/1.055)**2.4)

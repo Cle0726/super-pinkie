@@ -4,7 +4,7 @@
 // display.css（33ef51d5 → metre-display）、contrast.css（615cca29 → metre-contrast-real 的反例）、
 // queue-steer（e1215288 → chat-tool-timeline）、quiet 排在 cle-stage.js 前（metre-quiet）。
 // 这里补三处此前没有自动化测试抓的修复：
-//   23a2fa6e  composer-dock.js 进共享 head，排在用它的 deep-think.js、run-status.js 前面
+//   23a2fa6e  composer-dock 由内核统一安装，两个使用者共用同一槽位
 //   b8d1a9e9  作者的 C.le. 签名回到共享 head：cle-signature.js、cle-stage.css，签名排在 cle-stage.js 前
 //   c092fc4b  Mac / Windows 共用这一份 head：只有一个 native-assets 槽、night.js 第一个、全部是 / 开头的绝对路径、
 //             不重复、只收自有的 laolao-* / vendor/ 脚本和样式、每个入口都带 ?v=@hash
@@ -35,39 +35,12 @@ const at = (file) => {
 
 /* ── 23a2fa6e 输入框上方的共享槽位 ─────────────────────────────────────── */
 
-test('23a2fa6e：composer-dock.js 在共享 head 里，排在 deep-think.js 和 run-status.js 前面', () => {
-  assert.ok(head.includes('<script defer src="/laolao-composer-dock.js?v=@hash"></script>\n'), 'composer-dock.js 要以 defer 脚本进 head');
-  const dock = at('laolao-composer-dock.js');
+test('23a2fa6e：运行状态和深度思考共用内核的 composer dock', () => {
+  assert.doesNotMatch(head, /laolao-composer-dock\.js/);
   for (const user of ['laolao-deep-think.js', 'laolao-run-status.js']) {
-    // 两个使用者都是「有 dock 才交给 dock 排位」，head 里少了它就退回各自定位、又叠在一起
-    assert.match(read(user), /window\.__pinkieComposerDock/, `${user} 是 dock 的使用者`);
-    assert.ok(dock < at(user), `${user} 必须排在 composer-dock.js 后面`);
+    at(user);
+    assert.match(read(user), /window\.__pinkieComposerDock/);
   }
-});
-
-test('23a2fa6e：composer-dock.js 在最小假 DOM 里注册 track / schedule，重复加载不重复挂监听', () => {
-  const listeners = [];
-  const frames = [];
-  const window = {addEventListener: (type) => listeners.push(type)};
-  const context = vm.createContext({
-    window, innerWidth: 800, innerHeight: 600,
-    document: {documentElement: {getAttribute: () => null}, querySelector: () => null},
-    requestAnimationFrame: (fn) => frames.push(fn), cancelAnimationFrame: () => {},
-  });
-  const code = read('laolao-composer-dock.js');
-  vm.runInContext(code, context);
-  const dock = window.__pinkieComposerDock;
-  assert.equal(typeof dock?.track, 'function');
-  assert.equal(typeof dock?.schedule, 'function');
-  assert.deepEqual([...listeners].sort(), ['laolao:modechange', 'pinkie:session-selected', 'resize']);
-  const bar = {hidden: false, dataset: {}, isConnected: false, classList: {contains: () => false}, querySelectorAll: () => []};
-  dock.track('run', bar);
-  dock.track('run', bar);            // 什么都没变，不再排第二帧
-  assert.equal(frames.length, 1);
-  frames.shift()();                  // 页面上还没有输入框：安静退出，不抛错
-  vm.runInContext(code, context);    // 第二次加载走守卫，不换对象、不多挂监听
-  assert.equal(window.__pinkieComposerDock, dock);
-  assert.equal(listeners.length, 3);
 });
 
 /* ── b8d1a9e9 作者的 C.le. 签名 ───────────────────────────────────────── */

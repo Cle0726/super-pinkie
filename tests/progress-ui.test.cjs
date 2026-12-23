@@ -5,42 +5,40 @@ const vm=require('node:vm');
 const path=require('node:path');
 const read=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8');
 
-test('native streaming display enabled once for all four modes without model/context/persona edits',()=>{
-  for(const mode of ['main','project','thinking','unrestricted']){
-    const saved=new Map(),settings={chatShowThinking:false,chatShowToolCalls:false,chatPersistCommentary:false,chatAutoScroll:'near-bottom',model:'user-model',contextTokens:987654};
-    const messages=[{role:'assistant',content:'我将检查系统中可用的 OCR 工具。'}];
-    const pane={classList:{add(){}},state:{sessionKey:`agent:${mode}:test`,assistantName:'助手',messages,settings,applySettings(v){this.settings=v;}}};
-    let observer;
-    const ctx={document:{body:{},querySelectorAll:()=>[pane],readyState:'complete'},window:{addEventListener(){},Pinkie:{domWatch:{poll:fn=>{observer=fn;return{stop(){}};}}}},localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},requestAnimationFrame:fn=>fn(),setInterval:fn=>{observer=fn;return 0;},MutationObserver:class{constructor(fn){observer=fn}observe(){}}};
-    vm.runInNewContext(read('ui/injections/laolao-progress.js'),ctx);
-    assert.equal(pane.state.settings.chatShowToolCalls,true);assert.equal(pane.state.settings.chatPersistCommentary,true);
-    assert.equal(pane.state.settings.chatShowThinking,true);assert.equal(pane.state.settings.contextTokens,987654);assert.equal(pane.state.settings.model,'user-model');
-    assert.equal(pane.state.assistantName,'碧琪');assert.equal(messages[0].content,'我将检查系统中可用的 OCR 工具。');
-    pane.state.settings.chatShowThinking=false;pane.state.settings.chatShowToolCalls=false;observer();
-    assert.equal(pane.state.settings.chatShowThinking,false,'later explicit thinking preference is respected');
-    assert.equal(pane.state.settings.chatShowToolCalls,false,'later explicit preference is respected');
-  }
-});
-
-test('v4 migrates profiles previously forced off by v3 back to chatShowThinking:true once',()=>{
-  const saved=new Map([['laolao:public-progress:v3','1']]);
-  const pane={classList:{add(){}},state:{sessionKey:'agent:main:main',assistantName:'碧琪',settings:{chatShowThinking:false,chatShowToolCalls:true,chatPersistCommentary:true},applySettings(v){this.settings=v;}}};
-  let pollFn;
-  const ctx={document:{body:{},querySelectorAll:()=>[pane],readyState:'complete'},window:{addEventListener(){},Pinkie:{domWatch:{poll:fn=>{pollFn=fn;return{stop(){}};}}}},localStorage:{getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)},requestAnimationFrame:fn=>fn(),setInterval:()=>0,MutationObserver:class{observe(){}}};
-  vm.runInNewContext(read('ui/injections/laolao-progress.js'),ctx);
-  assert.equal(pane.state.settings.chatShowThinking,true);
-  assert.equal(saved.get('laolao:public-progress:v4'),'1');
-  pane.state.settings.chatShowThinking=false;pollFn();
-  assert.equal(pane.state.settings.chatShowThinking,false,'explicit toggle off after v4 migration is preserved');
+test('native streaming display/v3→v4 migration preserved for all five modes, explicit off stays off', {timeout:180000}, async()=>{
+  const {withNativeProgress}=await import('./helpers/native-progress-check.mjs');
+  await withNativeProgress(async({page,pageErrors})=>{
+    const r=await page.evaluate(()=>{
+      const e=window.Pinkie.enginesSync.publicProgress;
+      const initial={chatShowThinking:false,chatShowToolCalls:false,chatPersistCommentary:false,chatAutoScroll:'near-bottom',model:'user-model',contextTokens:987654};
+      const messages=[{role:'assistant',content:'我将检查系统中可用的 OCR 工具。'}];
+      const result=e.migratePublicProgressSettings(initial,null);
+      const later=e.migratePublicProgressSettings({...result.settings,chatShowThinking:false,chatShowToolCalls:false},'1');
+      const aliases=['main','project','thinking','learning','unrestricted'].map(mode=>[e.isPublicProgressSession('agent:'+mode+':test'),e.isDefaultAssistantName(mode),e.isDefaultAssistantName('助手')]);
+      return {result,later,aliases,alias:e.PUBLIC_PROGRESS_ASSISTANT_ALIAS,messages,initial,marker:e.PUBLIC_PROGRESS_STORAGE_KEY};
+    });
+    assert.deepEqual(r.aliases,Array(5).fill([true,true,true]));
+    assert.equal(r.alias,'碧琪');
+    assert.equal(r.result.settings.chatShowThinking,true);assert.equal(r.result.settings.chatShowToolCalls,true);assert.equal(r.result.settings.chatPersistCommentary,true);
+    assert.equal(r.result.settings.contextTokens,987654);assert.equal(r.result.settings.model,'user-model');assert.equal(r.result.settings.chatAutoScroll,'near-bottom');
+    assert.equal(r.initial.chatShowThinking,false);
+    assert.equal(r.messages[0].content,'我将检查系统中可用的 OCR 工具。');
+    assert.equal(r.later.settings.chatShowThinking,false);assert.equal(r.later.settings.chatShowToolCalls,false);
+    assert.equal(r.marker,'laolao:public-progress:v4');
+    await page.waitForFunction(()=>localStorage.getItem('laolao:public-progress:v4')==='1');
+    const flags=()=>page.evaluate(()=>{const p=document.querySelector('openclaw-chat-pane');return [p.state.settings.chatShowThinking,p.state.settings.chatShowToolCalls,p.state.settings.chatPersistCommentary];});
+    assert.deepEqual(await flags(),[true,true,true]);
+    await page.evaluate(()=>{const p=document.querySelector('openclaw-chat-pane');p.state.applySettings({...p.state.settings,chatShowThinking:false,chatShowToolCalls:false});});
+    await page.waitForTimeout(2200);
+    assert.deepEqual(await flags(),[false,false,true]);
+    assert.deepEqual(pageErrors,[]);
+  });
 });
 
 test('work stream presentation enables thinking by default while keeping duplicate native boxes hidden',()=>{
-  const progress=read('ui/injections/laolao-progress.js');
   const cardCss=read('ui/injections/laolao-process-card.css');
   const css=read('ui/injections/laolao-theme.css');
   const viewer=read('ui/injections/laolao-image-viewer.js');
-  assert.match(progress,/laolao:public-progress:v4/);
-  assert.match(progress,/chatShowThinking:true,chatShowToolCalls:true,chatPersistCommentary:true/);
   assert.match(cardCss,/\.chat-group \.chat-thinking\s*\{\s*display:\s*none !important;\s*\}/);
   assert.match(css,/\.chat-bubble\.streaming/);
   assert.match(css,/\.chat-activity-group/);

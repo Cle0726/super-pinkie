@@ -4,7 +4,7 @@ html[data-laolao-classic-shell="1"] {
   --laolao-classic-rail-width: 42px;
 }
 
-html[data-laolao-classic-shell="1"] .shell.shell--chat:not(:has(> .shell-nav .sidebar.sidebar--collapsed)) {
+html[data-laolao-classic-shell="1"]:not([data-laolao-workspace-dock="1"]) .shell.shell--chat:not(:has(> .shell-nav .sidebar.sidebar--collapsed)) {
   grid-template-columns: 258px minmax(0, 1fr) !important;
   /* The desktop shell keeps two columns at narrow widths; upstream's mobile
      one-column areas must not put the conversation inside the sidebar cell. */
@@ -479,7 +479,7 @@ html[data-laolao-classic-shell="1"] .agent-chat__input {
 }
 
 @media (max-width: 920px) {
-  html[data-laolao-classic-shell="1"] .shell.shell--chat {
+  html[data-laolao-classic-shell="1"]:not([data-laolao-workspace-dock="1"]) .shell.shell--chat {
     grid-template-columns: min(238px, 31vw) minmax(0, 1fr) !important;
   }
   html[data-laolao-classic-shell="1"] .sidebar-brand__identity > .laolao-mode-switcher {

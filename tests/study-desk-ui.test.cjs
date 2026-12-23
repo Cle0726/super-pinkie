@@ -32,14 +32,42 @@ async function run(options, fn) {
   const engine = options?.engine || 'webkit';
   const browser = await harnessModule.launchWithHarness(harness, () => sharedBrowser(engine));
   let context;
-  try { context = await browser.newContext({viewport: {width: 1440, height: 900}, ...(reducedMotion ? {reducedMotion} : {})}); const page = await context.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message)); await page.goto(harness.url); await page.locator('#pinkie-study-desk').waitFor(); await page.evaluate(() => __pinkieStudyDesk.go('today')); await fn(page, harness); assert.deepEqual(errors, []); }
+  try { context = await browser.newContext({viewport: {width: 1440, height: 900}, ...(reducedMotion ? {reducedMotion} : {})}); if (reducedMotion === 'reduce') await context.addInitScript(() => localStorage.setItem('pinkie.motion.reduce.v1', '1')); const page = await context.newPage(); const errors = []; page.on('pageerror', e => errors.push(e.message)); await page.goto(harness.url); await page.locator('#pinkie-study-desk').waitFor(); await page.evaluate(() => Pinkie.learning.desk.go('today')); await fn(page, harness); assert.deepEqual(errors, []); }
   finally { try { await context?.close(); } finally { await harness.close(); } }
 }
+test('native desk intercepts the platform workbench shortcut and opens the mode switcher', async () => {
+  await run({engine:'chromium'}, async page => {
+    const result = await page.evaluate(() => {
+      const press = mods => !document.dispatchEvent(new KeyboardEvent('keydown',{
+        code:'KeyB', bubbles:true, cancelable:true, ...mods,
+      }));
+      const checks = [];
+      for (const platform of ['MacIntel','Win32']) {
+        Object.defineProperty(navigator,'platform',{value:platform, configurable:true});
+        checks.push([
+          press({altKey:true,ctrlKey:true}), press({altKey:true,metaKey:true}),
+          press({ctrlKey:true}), press({altKey:true,ctrlKey:true,shiftKey:true}),
+          press({altKey:true,ctrlKey:true,metaKey:true}),
+        ]);
+      }
+      delete navigator.platform;
+      const switcher = document.createElement('button');
+      switcher.className = 'laolao-mode-switcher';
+      document.body.prepend(switcher);
+      let clicks = 0;
+      switcher.onclick = () => clicks++;
+      document.querySelector('#pinkie-study-desk .logo').click();
+      return {checks,clicks,chat:document.documentElement.dataset.pinkieStudyDesk};
+    });
+    assert.deepEqual(result,{checks:[[false,true,false,false,false],[true,false,false,false,false]],clicks:1,chat:'chat'});
+  });
+});
+
 test('learning shell mounts once, restores native chat, and cleans up across ten mode changes', async () => {
   await run({}, async page => {
     await page.evaluate(() => {
       window.qaMounts = 0; window.qaUnmounts = 0;
-      __pinkieStudyDesk.registerView('board', {title: '看板', mount(host) { qaMounts++; host.textContent = '真实挂载'; }, unmount() { qaUnmounts++; }});
+      Pinkie.learning.desk.registerView('board', {title: '看板', mount(host) { qaMounts++; host.textContent = '真实挂载'; }, unmount() { qaUnmounts++; }});
     });
     await page.getByRole('button', {name: '看板', exact: true}).click({modifiers: ['Alt']});
     await page.getByText('真实挂载').waitFor();
@@ -55,7 +83,7 @@ test('learning shell mounts once, restores native chat, and cleans up across ten
       assert.equal(await page.locator('#pinkie-study-desk').count(), 1);
     }
     assert.deepEqual(await page.evaluate(() => [qaMounts, qaUnmounts]), [1, 1]);
-    await page.evaluate(() => __pinkieStudyDesk.go('today'));
+    await page.evaluate(() => Pinkie.learning.desk.go('today'));
     await page.keyboard.press('Alt+Meta+b');
     assert.equal(await page.locator('.pk-wb').isVisible(), false);
   });
@@ -64,25 +92,25 @@ test('pinned GSAP stays isolated, exact prototype tokens follow night mode', asy
   await run({handler: method => method.endsWith('desk.today')
     ? {exams: [], mastery: {subjects: []}, focus: {kind: 'set', title: '进度验收', payload: {size: 1}}}
     : {}}, async page => {
-    assert.equal(await page.evaluate(() => __pinkieStudyDesk.motion.gsap?.version), '3.13.0');
-    assert.equal(await page.evaluate(() => __pinkieStudyDesk.tokens.get('paper')), '#FAF6F1');
+    assert.equal(await page.evaluate(() => Pinkie.learning.desk.motion.gsap?.version), '3.13.0');
+    assert.equal(await page.evaluate(() => Pinkie.learning.desk.tokens.get('paper')), '#FAF6F1');
     // Day secondary ink reaches 4.5:1 on paper / paper-2 / card (B11 L7; was #87788D at 3:1, approved 2026-10-26).
-    assert.equal(await page.evaluate(() => __pinkieStudyDesk.tokens.get('ink-3')), '#726577');
-    assert.equal(await page.evaluate(() => __pinkieStudyDesk.tokens.get('pk-ink-3')), '#726577');
+    assert.equal(await page.evaluate(() => Pinkie.learning.desk.tokens.get('ink-3')), '#726577');
+    assert.equal(await page.evaluate(() => Pinkie.learning.desk.tokens.get('pk-ink-3')), '#726577');
     await page.locator('.task .go').waitFor();
     assert.match(await page.locator('.task .go').textContent(), /开始|去学|继续/);
     await page.getByRole('button', {name: '切换日间和夜间'}).click();
-    assert.equal(await page.evaluate(() => __pinkieStudyDesk.tokens.get('paper')), '#1C1620');
+    assert.equal(await page.evaluate(() => Pinkie.learning.desk.tokens.get('paper')), '#1C1620');
     assert.equal(await page.locator('.rail').evaluate(n => n.getBoundingClientRect().width), 76);
   });
 });
 test('missing libraries and reduced motion render without exceptions or animation', async () => {
   // 一开页就是减少动态，不再靠刷新：WebKit 会把刷新时被切断的 RPC 报成页面错误，等 networkidle 也躲不干净（轮询一直在发）。
   await run({vendor: false, reducedMotion: 'reduce'}, async page => {
-    assert.equal(await page.evaluate(() => __pinkieStudyDesk.motion.reduced), true);
-    assert.equal(await page.evaluate(() => __pinkieStudyDesk.motion.gsap), null);
-    assert.equal(await page.evaluate(() => __pinkieStudyDesk.motion.splitIn(document.querySelector('.greet'))), null);
-    assert.equal(await page.evaluate(() => __pinkieStudyDesk.motion.confettiAt({x: .5, y: .5})), null);
+    assert.equal(await page.evaluate(() => Pinkie.learning.desk.motion.reduced), true);
+    assert.equal(await page.evaluate(() => Pinkie.learning.desk.motion.gsap), null);
+    assert.equal(await page.evaluate(() => Pinkie.learning.desk.motion.splitIn(document.querySelector('.greet'))), null);
+    assert.equal(await page.evaluate(() => Pinkie.learning.desk.motion.confettiAt({x: .5, y: .5})), null);
     assert.equal(await page.evaluate(() => document.querySelector('#pinkie-study-desk').getAnimations({subtree: true}).length), 0);
   });
 });
@@ -181,13 +209,15 @@ test('real control-ui Chromium hosts flashcards, an experiment, a mock paper, bo
       await activateRail(page.getByRole('button', {name: '笔记本', exact: true}));
       // 笔记本 v2：学习台里的整页视图，不再是抽屉；回舞台走左侧导航。
       await page.locator('.pinkie-desk-notes .n-toc').waitFor();
+      assert.equal(await page.locator('.pinkie-desk-notes label.n-search input').getAttribute('placeholder'), '搜笔记');
+      await page.waitForFunction(() => window.qaCalls.some(c => c.method === 'pinkie.learning.notes.list' && c.params.sessionKey === 'agent:learning:notes-library'));
       assert.equal(await page.locator('.laolao-learning-notes.is-open').count(), 0);
       await activateRail(page.locator('.rail [data-go="stage"]'));
       await activate(page.getByRole('button', {name: '刷题', exact: true}));
       await page.locator('.q-text').waitFor();
       const stem = await page.locator('.q-text').innerText();
       await activate(page.getByRole('button', {name: '换个说法讲', exact: true}));
-      await page.waitForFunction(() => __pinkieStudyConversation.active());
+      await page.waitForFunction(() => Pinkie.learning.desk.conversation.active());
       // The pane becomes active before its async session and send finish.
       await page.getByText('隔离验收回复：已收到这道题的追问，点左侧舞台可回原题。', {exact: true}).waitFor();
       const chat = harness.calls.find(c => c.method === 'chat.send');
@@ -215,7 +245,7 @@ test('WebKit reuses real flashcard scheduling and inline experiment cards withou
       assert.equal(harness.calls.find(c => c.method.endsWith('notes.recall.review')).params.rating, 'remembered');
       await page.getByRole('button', {name: '实验', exact: true}).click();
       await page.locator('.desk-inline-slot .pinkie-learning-inline').waitFor();
-      await page.waitForFunction(() => __pinkieLearningInline.stats().loaded > 0);
+      await page.waitForFunction(() => window.Pinkie.learning.inline.stats().loaded > 0);
     });
   } finally { await service.close(); }
 });
@@ -277,9 +307,9 @@ test('blank Enter submits once, text entry stays literal, and command-K focuses 
 test('the workbench stays hidden on desk pages but is usable from the learning conversation', async () => {
   await run({}, async page => {
     assert.equal(await page.locator('.pk-wb').isVisible(), false);
-    await page.evaluate(() => __pinkieStudyDesk.go('chat')); await page.waitForFunction(() => document.documentElement.dataset.pinkieStudyDesk === 'chat');
+    await page.evaluate(() => Pinkie.learning.desk.go('chat')); await page.waitForFunction(() => document.documentElement.dataset.pinkieStudyDesk === 'chat');
     assert.equal(await page.locator('.pk-wb').isVisible(), true);
-    await page.evaluate(() => __pinkieStudyDesk.go('today')); await page.waitForFunction(() => document.documentElement.dataset.pinkieStudyDesk !== 'chat');
+    await page.evaluate(() => Pinkie.learning.desk.go('today')); await page.waitForFunction(() => document.documentElement.dataset.pinkieStudyDesk !== 'chat');
     assert.equal(await page.locator('.pk-wb').isVisible(), false);
   });
 });
@@ -297,7 +327,7 @@ test('today ask bar has a send button, shows sending, keeps the text and explain
     await send.click(); await page.getByRole('alert').filter({hasText: '没发出去：网关连接断开'}).waitFor();
     assert.equal(await input.inputValue(), '讲讲换路定律');
     await send.click(); await page.locator('.ask.sending').waitFor(); assert.equal(await page.locator('.ask.sending .ask-send').isDisabled(), true);
-    await page.waitForFunction(() => __pinkieStudyConversation.active());
+    await page.waitForFunction(() => Pinkie.learning.desk.conversation.active());
     assert.equal(h.calls.filter(c => c.method === 'chat.send').length, 2); assert.equal(h.calls.filter(c => c.method === 'chat.send').at(-1).params.message, '讲讲换路定律');
   });
 });
@@ -442,7 +472,7 @@ test('v2 A2: offline and document sources remain readable, downgraded outlines a
   await v2Run({docx: true}, async (page, f) => {
     await page.locator('.task').click(); await page.locator('.lesson-outline').waitFor();
     // 刷新恢复的课程可能只有 ref，文档类型必须以 read 返回的元数据为准。
-    await page.evaluate(() => __pinkieStudyDeskLesson.openPage({ref: 'm:fixture:12', title: '讲义出处 1'})); await page.locator('.page-text').waitFor();
+    await page.evaluate(() => Pinkie.learning.desk.lesson.openPage({ref: 'm:fixture:12', title: '讲义出处 1'})); await page.locator('.page-text').waitFor();
     assert.equal(f.controls.calls.filter(c => c.method.endsWith('pageImage')).length, 0);
   });
   await v2Run({noSources: true}, async page => {
@@ -536,7 +566,7 @@ test('v2 A3: summary generation failure still bridges to chat; mock courses neve
   await v2Run({summaryFailed: true, chatNext: true, ready: true}, async (page, f) => {
     await page.locator('.task').click(); await page.getByRole('button', {name: '开始上课', exact: true}).click(); await page.locator('.lesson-bar .lesson-pink').waitFor();
     await page.getByRole('button', {name: '讲完了，去练', exact: true}).click(); await page.getByText('这次没生成笔记，对话记录已经保存。', {exact: true}).waitFor();
-    await page.getByRole('button', {name: '让碧琪出题', exact: true}).click(); await page.waitForFunction(() => __pinkieStudyConversation.active());
+    await page.getByRole('button', {name: '让碧琪出题', exact: true}).click(); await page.waitForFunction(() => Pinkie.learning.desk.conversation.active());
     assert.match(f.controls.calls.filter(c => c.method === 'chat.send').at(-1).params.message, /换路定律/);
   });
   await v2Run({unknown: true}, async (page, f) => {
@@ -586,16 +616,16 @@ test('v2 A4: board learning progress, adopted learn entries and reduced motion r
     assert.match(await page.locator('.b-learning').innerText(), /已学[\s\S]*36 \/ 144[\s\S]*已练[\s\S]*20 \/ 144[\s\S]*已掌握[\s\S]*8 \/ 144/);
     await page.getByText('学 · 换路定律', {exact: true}).waitFor();
     await page.getByRole('button', {name: '去练', exact: true}).click(); await page.locator('.q-text').waitFor();
-    await page.emulateMedia({reducedMotion: 'reduce'}); await page.evaluate(() => __pinkieStudyDeskLesson.open({k: 'ee4', i: 2})); await page.locator('.lesson-outline').waitFor();
+    await page.emulateMedia({reducedMotion: 'reduce'}); await page.evaluate(() => Pinkie.motionPreference.set(true)); await page.evaluate(() => Pinkie.learning.desk.lesson.open({k: 'ee4', i: 2})); await page.locator('.lesson-outline').waitFor();
     assert.equal(await page.evaluate(() => document.querySelector('#pinkie-study-desk').getAnimations({subtree: true}).length), 0);
     await page.getByRole('button', {name: '开始上课', exact: true}).click(); await page.locator('.lesson-bar').waitFor();
-    await page.evaluate(() => __pinkieStudyDesk.go('today')); await page.locator('#pinkie-desk-chat .pk-chat-stop').waitFor({state:'hidden'});
+    await page.evaluate(() => Pinkie.learning.desk.go('today')); await page.locator('#pinkie-desk-chat .pk-chat-stop').waitFor({state:'hidden'});
     // 聊天区最后一次变动会让课程条按消息刷新一次（250ms 防抖），这不是轮询；等调用数稳定后再看 4 秒内有没有定时轮询。
     const currentCalls = () => f.controls.calls.filter(c => c.method.endsWith('lesson.current')).length;
     // 保留死等：调用数记在 Node 侧的 fixture 里，页面里看不到，用不了 waitForFunction；700ms 一轮是「去抖后不再变」的稳定窗口，4200ms 是要证明「没有定时轮询」这件没发生的事，必须留时间窗。
     // B59：聊天区在稳定窗口之后又动一次，lesson.js:338 会按消息再刷新一次（12 !== 11）。页面里用同一个过滤条件数聊天区变动；
     // 窗口里聊天动过就重开窗口，只认聊天没动的那 4.2s——定时轮询在这样的窗口里照样会多出调用，所以不放宽。
-    await page.evaluate(() => { const col = window.__pinkieDeskChat?.messageColumn?.() || document.querySelector('openclaw-chat-pane[active] .chat-thread, openclaw-chat-pane .chat-thread, .agent-chat__messages, .chat-thread, .chat-messages'); window.__b59ChatMoves = 0;
+    await page.evaluate(() => { const col = window.Pinkie.learning.desk.chat?.messageColumn?.() || document.querySelector('openclaw-chat-pane[active] .chat-thread, openclaw-chat-pane .chat-thread, .agent-chat__messages, .chat-thread, .chat-messages'); window.__b59ChatMoves = 0;
       if (col) new MutationObserver(rs => { if (rs.some(r => r.type === 'characterData' || [...r.addedNodes].some(n => !n.closest?.('.lesson-bar') && !(n.parentElement?.closest('.lesson-bar'))))) window.__b59ChatMoves++; }).observe(col, {childList: true, characterData: true, subtree: true}); });
     const chatMoves = () => page.evaluate(() => window.__b59ChatMoves);
     await assertNoLessonPolling(currentCalls, chatMoves, ms => page.waitForTimeout(ms));
@@ -622,7 +652,7 @@ test('v2 real lesson RPC: empty material roots and no model still complete a les
   const service = await harnessModule.isolatedService();
   try { await run({handler: service.handler, engine: 'chromium'}, async page => {
     assert.deepEqual(service.store.materials.definitions, []);
-    await page.evaluate(() => __pinkieStudyDeskLesson.open({k: 'c5', i: 0}));
+    await page.evaluate(() => Pinkie.learning.desk.lesson.open({k: 'c5', i: 0}));
     await page.getByText('这次用的是简版课纲', {exact: true}).waitFor(); await page.getByText('暂无对应讲义，可以照常上课。', {exact: true}).waitFor();
     assert.match(await page.locator('.lesson-paper>.lesson-meta').first().innerText(), /C.*语言/);
     await page.getByRole('button', {name: '开始上课', exact: true}).click(); await page.locator('.lesson-bar').waitFor();
@@ -636,7 +666,7 @@ test('v2 real lesson RPC: empty material roots and no model still complete a les
 });
 test('v2 A1: a learned point without bank questions opens chat practice instead of an empty set', async () => {
   await v2Run({focus: 'set', practiceInChat: true}, async (page, f) => {
-    await page.locator('.task').click(); await page.waitForFunction(() => __pinkieStudyConversation.active());
+    await page.locator('.task').click(); await page.waitForFunction(() => Pinkie.learning.desk.conversation.active());
     assert.equal(f.controls.calls.filter(c => c.method.endsWith('desk.set')).length, 0);
     assert.match(f.controls.calls.find(c => c.method === 'chat.send').params.message, /换路定律.*一道理解练习题/);
   });

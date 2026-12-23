@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -57,20 +58,22 @@ test('motion and splash wrap wallpaper and splash assets via __pinkieAsset', () 
   assert.match(splash, /__pinkieAsset[^;\n]*laolao-splash\.png/);
 });
 
-test('WebKit backdrop-filter prefixes and vh fallbacks before dvh are present', () => {
+test('WebKit backdrop-filter prefixes and vh fallbacks before dvh are present', async () => {
   for (const rel of [
     'ui/injections/laolao-learning-stage.css',
     'ui/injections/laolao-companion.css',
-    'ui/injections/laolao-game-exam.css',
-    'ui/injections/laolao-study-desk-notes.css',
-    'ui/injections/laolao-study-desk-vocab.css',
     'ui/injections/laolao-update-dialog.css',
   ]) {
     const css = read(rel);
     assert.match(css, /-webkit-backdrop-filter:/, `missing -webkit-backdrop-filter in ${rel}`);
   }
+  // Notes/vocabulary styles are native now. Keep the same prefix guarantee
+  // on their exact dialog backdrops in the real packaged UI.
+  const native = await controlStyles('.pinkie-desk-notes .n-dialog::backdrop', '.v-dialog::backdrop');
+  assert.match(native, /#pinkie-study-desk \.pinkie-desk-notes \.n-dialog::backdrop\{[^}]*-webkit-backdrop-filter:\s*blur\(8px\)/);
+  assert.match(native, /#pinkie-study-desk \.v-dialog::backdrop\{[^}]*-webkit-backdrop-filter:\s*blur\(8px\)/);
+  assert.match(native, /\.laolao-ask\{[^}]*max-height:calc\(100vh - 24px\);max-height:calc\(100dvh - 24px\)/);
   for (const rel of [
-    'ui/injections/laolao-ask-user.css',
     'ui/injections/laolao-learning-practice.css',
     'ui/injections/laolao-memory.css',
     'ui/injections/laolao-model-picker.css',

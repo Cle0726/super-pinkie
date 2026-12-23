@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import vm from 'node:vm';
+import {learningPage} from './helpers/learning-native.mjs';
 import {LearningInteractionStore, createLearningActivityTool, learningPrompt} from '../services/mode-architecture/learning.mjs';
 import {CONCEPTS, SEQUENCES, normalizeExplore, parseLogic, minimizeSop, timingWave, createExploreState} from '../services/mode-architecture/learning-explore.mjs';
 
@@ -98,28 +98,33 @@ test('explore labs persist validated state, show while quiz cards are closed, an
   assert.equal(store.listAttempts(key).total, 0);
 });
 
-test('the browser renderer computes textbook values', () => {
-  const window = {};
-  vm.runInNewContext(fs.readFileSync(new URL('../ui/injections/laolao-learning-explore.js', import.meta.url), 'utf8'), {window, document: {}, Math, Number, String, Object, Array, JSON, Infinity, isNaN});
-  const {fmt, CONCEPTS: C, wave} = window.__pinkieLearningExplore;
-  assert.equal(fmt(.004, 'A'), '4 mA');
-  assert.equal(fmt(37.67e-6, 'A'), '37.7 μA');
-  assert.equal(fmt(2000, 'Ω'), '2 kΩ');
-  assert.equal(fmt(-12, 'V'), '−12 V');
-  const series = C.series_divider.compute({U: 12, R1: 1000, R2: 2000});
-  assert.equal(series.U2, 8);
-  const rc = C.rc_transient.compute({mode: 'charge', U: 10, R: 1e4, C: 1e-4, k: 1});
-  assert.equal(rc.tau, 1); assert.equal(Number(rc.uc.toFixed(3)), 6.321);
-  const bjt = C.bjt_bias.compute({Vcc: 12, Rb: 300e3, Rc: 3e3, beta: 50});
-  assert.equal(bjt.region, '放大区'); assert.equal(Number(bjt.UCE.toFixed(2)), 6.35);
-  assert.equal(C.bjt_bias.compute({Vcc: 12, Rb: 20e3, Rc: 3e3, beta: 50}).region, '饱和区');
-  const rlc = C.rlc_series.compute({U: 10, R: 100, L: .1, C: 1e-5, f: 159.15});
-  assert.ok(Math.abs(rlc.XL - rlc.XC) < 1); assert.ok(Math.abs(rlc.f0 - 159.15) < .1);
-  const subnet = C.subnet.compute({ip: '192.168.10.34', prefix: 27});
-  assert.match(subnet.readouts.map(r => r[1]).join(' '), /255\.255\.255\.224 192\.168\.10\.32 192\.168\.10\.63/);
-  assert.equal(C.opamp.compute({mode: 'inverting', R1: 1e4, Rf: 1e5, ui: .5, Vsat: 12}).uo, -5);
-  assert.equal(C.opamp.compute({mode: 'noninverting', R1: 1e4, Rf: 1e5, ui: 2, Vsat: 12}).uo, 12);
-  assert.deepEqual(Array.from(wave({device: 'jk', clocks: 2}, {q0: 0, inputs: {J: [1, 1], K: [0, 1]}})), [0, 1, 0]);
+test('the browser renderer computes textbook values', async t => {
+  const page = await learningPage(t);
+  const results = await page.evaluate(() => {
+    const {fmt, CONCEPTS: C, wave} = window.Pinkie.learning.explore;
+    return [
+      fmt(.004, 'A'), fmt(37.67e-6, 'A'), fmt(2000, 'Ω'), fmt(-12, 'V'),
+      C.series_divider.compute({U: 12, R1: 1000, R2: 2000}).U2,
+      C.rc_transient.compute({mode: 'charge', U: 10, R: 1e4, C: 1e-4, k: 1}),
+      C.bjt_bias.compute({Vcc: 12, Rb: 300e3, Rc: 3e3, beta: 50}),
+      C.bjt_bias.compute({Vcc: 12, Rb: 20e3, Rc: 3e3, beta: 50}).region,
+      C.rlc_series.compute({U: 10, R: 100, L: .1, C: 1e-5, f: 159.15}),
+      C.subnet.compute({ip: '192.168.10.34', prefix: 27}).readouts.map(r => r[1]).join(' '),
+      C.opamp.compute({mode: 'inverting', R1: 1e4, Rf: 1e5, ui: .5, Vsat: 12}).uo,
+      C.opamp.compute({mode: 'noninverting', R1: 1e4, Rf: 1e5, ui: 2, Vsat: 12}).uo,
+      Array.from(wave({device: 'jk', clocks: 2}, {q0: 0, inputs: {J: [1, 1], K: [0, 1]}})),
+    ];
+  });
+  const [, , , , , rc, bjt, region, rlc, subnet, negative, positive, wave] = results;
+  assert.deepEqual(results.slice(0, 5), ['4 mA', '37.7 μA', '2 kΩ', '−12 V', 8]);
+  assert.equal(rc.tau, 1);
+  assert.equal(Number(rc.uc.toFixed(3)), 6.321);
+  assert.equal(bjt.region, '放大区');
+  assert.equal(Number(bjt.UCE.toFixed(2)), 6.35);
+  assert.equal(region, '饱和区');
+  assert.ok(Math.abs(rlc.XL - rlc.XC) < 1 && Math.abs(rlc.f0 - 159.15) < .1);
+  assert.match(subnet, /255\.255\.255\.224 192\.168\.10\.32 192\.168\.10\.63/);
+  assert.deepEqual([negative, positive, wave], [-5, 12, [0, 1, 0]]);
 });
 
 test('the prompt routes 专升本 topics to the live labs', t => {

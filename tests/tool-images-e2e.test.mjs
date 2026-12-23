@@ -4,12 +4,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
-import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 import {ToolTraceStore, serveToolImage} from '../services/mode-architecture/tool-trace.mjs';
 import {waitFirstFrame} from './helpers/browser-first-frame.mjs';
+import {installRealControlUi, launchRealBrowser} from './visual/lib/real-harness.mjs';
 
-const require = createRequire(import.meta.url);
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 
@@ -20,13 +19,16 @@ const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 // three took 34.7 / 35.5 / 30.0 s. The other two passed only because their
 // launch has a wider budget; this one was cancelled at 30 s while still
 // waiting for Chrome. The test body itself keeps its 30 s budget.
-let browser;
+let browser, installed, entry;
 before(async () => {
-  const playwright = require('playwright');
-  browser = await playwright[engine].launch(engine === 'chromium' ? {headless:true,channel:'chrome'} : {headless:true});
+  installed = installRealControlUi({repoRoot: repo});
+  const index = fs.readFileSync(path.join(installed.controlUiDir, 'index.html'), 'utf8');
+  entry = index.match(/<script\b[^>]*type=["']module["'][^>]*src=["'](\.?\/assets\/index-[^"']+\.js)["']/)?.[1];
+  assert.ok(entry, 'the installed native Control UI module is required');
+  browser = await launchRealBrowser(engine);
   await waitFirstFrame(browser, `tool-images-e2e (${engine})`);
 }, {timeout: 120_000});
-after(async () => { await browser?.close(); });
+after(async () => { try { await browser?.close(); } finally { installed?.cleanup(); } });
 
 test(`read-image trace displays the correct image, survives restart, and stays session-scoped (${engine})`, {timeout: 30000}, async () => {
   const parent = fs.realpathSync(os.tmpdir());
@@ -65,13 +67,33 @@ test(`read-image trace displays the correct image, survives restart, and stays s
       fixture.rows.forEach((id,i)=>{const el=document.createElement('div');el.dataset.messageId=id;el.id='row'+i;
         el.innerHTML='<button class="chat-tool-msg-summary">读取图片</button>';document.querySelector('#rows').append(el)});
       window.__laolaoSidebar={gwRequest:async (_method,params)=>fetch('/trace?session='+encodeURIComponent(params.sessionKey)).then(r=>r.json())};
-    </script><script src="/laolao-image-viewer.js"></script><script src="/laolao-tool-kind.js"></script><script src="/laolao-tool-images.js"></script>`;
+    </script><script src="/laolao-image-viewer.js"></script><iframe hidden title="native tool classifier" id="native-classifier" src="/native-tool-kind"></iframe><script>
+      document.querySelector('#native-classifier').addEventListener('load', event => {
+        const native = event.currentTarget.contentWindow.__pinkieToolKind;
+        if (typeof native?.rowCallId !== 'function') throw Error('compiled native classifier failed to boot');
+        window.__pinkieToolKind = native;
+      });
+    </script><script src="/laolao-tool-images.js"></script>`;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (url.pathname.startsWith('/pinkie-tool-image/')) return serveToolImage(store, req, res);
     if (url.pathname === '/trace') {res.setHeader('Content-Type','application/json');res.end(JSON.stringify(store.list(url.searchParams.get('session'))));return;}
     if (url.pathname === '/') {res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html);return;}
-    if (/^\/laolao-(?:image-viewer|tool-kind|tool-images)\.js$/.test(url.pathname) || /^\/laolao-(?:theme|tool-rows|tool-images)\.css$/.test(url.pathname)) {
+    if (url.pathname === '/native-tool-kind') {
+      res.setHeader('Content-Type','text/html; charset=utf-8');
+      // Real compiled entry, without a mount element or the old classifier.
+      // No connection, terminal, or application operation may be started.
+      res.end(`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline';"><script type="module" src="${entry}"></script>`);
+      return;
+    }
+    if (url.pathname.startsWith('/assets/')) {
+      const root = path.resolve(installed.controlUiDir, 'assets');
+      const file = path.resolve(installed.controlUiDir, url.pathname.slice(1));
+      if (file.startsWith(root + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+        res.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'application/octet-stream'); res.end(fs.readFileSync(file)); return;
+      }
+    }
+    if (/^\/laolao-(?:image-viewer|tool-images)\.js$/.test(url.pathname) || /^\/laolao-(?:theme|tool-rows|tool-images)\.css$/.test(url.pathname)) {
       res.setHeader('Content-Type',url.pathname.endsWith('.css')?'text/css':'text/javascript');res.end(fs.readFileSync(path.join(repo,'ui/injections',url.pathname.slice(1))));return;
     }
     res.statusCode=404;res.end();
@@ -80,7 +102,11 @@ test(`read-image trace displays the correct image, survives restart, and stays s
   let page;
   try {
     page = await browser.newPage();
+    await page.context().routeWebSocket('**/*', socket => socket.close());
+    await page.route('**/*', route => new URL(route.request().url()).origin === `http://127.0.0.1:${server.address().port}` ? route.continue() : route.abort());
     await page.goto(`http://127.0.0.1:${server.address().port}/?session=${encodeURIComponent(sessionKey)}`);
+    await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function');
+    assert.equal(await page.locator('script[src*="laolao-tool-kind.js"]').count(), 0);
     await page.evaluate(() => window.__pinkieToolImages.refresh());
     await page.locator('#row0 .pinkie-tool-thumb img').waitFor();
     assert.equal(await page.locator('#row0 .pinkie-tool-thumb img').getAttribute('alt'), '第一张.png');
@@ -101,7 +127,8 @@ test(`read-image trace displays the correct image, survives restart, and stays s
     assert.equal(await page.locator('#laolao-image-viewer img').getAttribute('alt'), '第一张.png');
     await page.locator('#laolao-image-viewer button').click();
     store = new ToolTraceStore({root: stateRoot});
-    await page.reload(); await page.evaluate(() => window.__pinkieToolImages.refresh());
+    await page.reload(); await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function');
+    await page.evaluate(() => window.__pinkieToolImages.refresh());
     assert.equal(await page.locator('#row1 .pinkie-tool-thumb img').getAttribute('alt'), '第二张.png');
     fs.unlinkSync(imageB);
     await page.evaluate(() => window.__pinkieToolImages.refresh());

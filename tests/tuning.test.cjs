@@ -39,8 +39,6 @@ const WIRING = [
   ['history.maxChars', 'laolao-resume.js', /const HISTORY_MAX_CHARS = (\d+);/, /tuned\("history\.maxChars", HISTORY_MAX_CHARS\)/],
   ['process.maxCards', 'laolao-process-card.js', /const MAX_CARDS = (\d+);/, /tuned\("process\.maxCards", MAX_CARDS\)/],
   ['process.maxText', 'laolao-process-card.js', /const MAX_TEXT = (\d+);/, /tuned\("process\.maxText", MAX_TEXT\)/],
-  ['warmup.idleRoutes', 'laolao-page-warmup.js', /const MAX_IDLE_ROUTES = (\d+);/, /tuned\("warmup\.idleRoutes", MAX_IDLE_ROUTES\)/],
-  ['warmup.maxRoutes', 'laolao-page-warmup.js', /const MAX_WARMED_ROUTES = (\d+);/, /tuned\("warmup\.maxRoutes", MAX_WARMED_ROUTES\)/],
 ];
 
 test('a fresh profile stores nothing and every value is the script\'s own constant', () => {
@@ -59,6 +57,8 @@ test('a fresh profile stores nothing and every value is the script\'s own consta
 
 test('DEFAULTS equal the constants each script used before 进阶调节, and each script reads its key', () => {
   const {T} = loadTuning();
+  assert.equal(T.DEFAULTS["warmup.idleRoutes"], 3);
+  assert.equal(T.DEFAULTS["warmup.maxRoutes"], 8);
   for (const [key, file, constant, wiring] of WIRING) {
     const source = read(`ui/injections/${file}`);
     const value = Number(constant.exec(source)?.[1]);
@@ -79,7 +79,7 @@ test('DEFAULTS equal the constants each script used before 进阶调节, and eac
   assert.match(laser, /Math\.round\(MAX_POINTS \* inkScale\(\)\)/);
   assert.match(laser, /Math\.round\(MAX_STROKE_POINTS \* inkScale\(\)\)/);
   assert.match(laser, /pixelRatio\(2\.5\) : Math\.min\(window\.devicePixelRatio \|\| 1, 2\.5\)/);
-  for (const file of ['laolao-buddy-rig.js', 'laolao-compaction-glyph.js', 'laolao-cle-space.js']) {
+  for (const file of ['laolao-buddy-rig.js', 'laolao-cle-space.js']) {
     assert.match(read(`ui/injections/${file}`), /PinkieTuning\.pixelRatio\(2\) : Math\.min\(2, window\.devicePixelRatio \|\| 1\)/, file);
   }
   const card = read('ui/injections/laolao-process-card.js');
