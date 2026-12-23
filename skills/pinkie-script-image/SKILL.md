@@ -46,10 +46,10 @@ node <本技能目录>/scripts/gen.mjs --doctor
 
 | 原因 | 怎么修 |
 |---|---|
-| 专用 Chrome 没开 | `node scripts/ensure-chrome.mjs --url https://chatgpt.com/` |
+| 专用 Chrome 没开 | Windows 上直接跑 `gen.mjs` 会自动在隐藏虚拟桌面拉起并自动清理；手动起用 `node scripts/ensure-chrome.mjs --url https://chatgpt.com/` |
 | 没有 chatgpt.com 标签页 | 同上（会自己打开） |
-| 豆包没开 / 没带调试端口 | 见下面「豆包」一节 |
-| 登录过期 | **这一步只能请用户本人做**：在打开的窗口里登录，碧琪代不了 |
+| 豆包没开 / 没带调试端口 | Windows 上直接跑 `gen.mjs --via doubao` 会自动无感拉起并在出片后彻底关闭；手动见下面「豆包」一节 |
+| 登录过期 | **这一步只能请用户本人做**：传 `--visible` 打开可见窗口登录后再恢复后台无感跑 |
 
 ## 2. 出图
 
@@ -81,11 +81,17 @@ node scripts/gen.mjs --via chatgpt --prompt "..." --out 出图/竖版.png --aspe
 ## 3. 图生视频（豆包）
 
 ```bash
-# 先把关掉豆包，让它带调试端口启动
-powershell -File scripts/ensure-doubao.ps1
-
+# Windows 默认无感后台托管：自动在隐藏虚拟桌面启动豆包、跑完自动清干净进程树（不弹窗口、不留托盘残留）
 node scripts/gen.mjs --via doubao --prompt "耳朵轻轻动一下，眨眼一次，镜头不动" \
   --first 首帧.jpg --out 出片/镜头01.mp4 --model 2.0 --ratio 9:16 --dur 5
+
+# 批量连跑多条时，可以先拉起一次持久化隐藏会话（或给 gen.mjs 加 --keep-session），全部跑完再停：
+powershell -File scripts/ensure-doubao.ps1
+# ...批量跑 gen.mjs --via doubao ...
+powershell -File scripts/ensure-doubao.ps1 -Stop
+
+# 只有首次登录或人工切号时，才开可见窗口：
+powershell -File scripts/ensure-doubao.ps1 -Visible
 ```
 
 硬规矩（项目里用血换的）：
