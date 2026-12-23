@@ -12,13 +12,25 @@ import {fileURLToPath} from 'node:url';
 
 const SLOT = Symbol.for('pinkie.liveScreen');
 export const DESKTOP_TOOLS = new Set(['computer', 'computer_flow']);
+export const LIVE_TOOLS = new Set(['computer', 'computer_flow', 'app_browser']);
 const LOOKING = new Set(['get_desktop_state', 'get_window_state', 'list_windows', 'list_apps', 'list_tools', 'describe_tool', 'get_screen_size', 'get_cursor_position', 'get_guide', 'verify_state', 'zoom']);
+const BROWSER_LOOKING = new Set(['status', 'snapshot', 'screenshot', 'locate', 'read', 'recipes', 'serve_logs']);
 const HANDED_BACK = '用户刚接管过电脑，现在已经交还。画面可能变了：先重新看一眼屏幕，再决定下一步，不要照着之前的画面继续。';
 const LEFT = '用户接管电脑后离开了，还没有交还。不要继续操作电脑；停下来，告诉用户做到了哪一步。';
 const KEY = /^(?:[a-z0-9]|f(?:[1-9]|1[0-2])|ctrl|shift|alt|win|cmd|enter|tab|esc|space|backspace|delete|left|right|up|down|home|end|pageup|pagedown|[-=[\]\\;',./`])$/;
 
 const plain = message => Object.assign(new Error(message), {plain: true});
 const clamp = (value, low, high, fallback) => (Number.isFinite(value) ? Math.min(high, Math.max(low, Math.round(value))) : fallback);
+
+function targetFrom(tool, params = {}) {
+  if (tool === 'app_browser') return {kind: 'browser'};
+  if (tool === 'computer') {
+    const args = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+    const pid = Number(args.pid), windowId = Number(args.window_id);
+    if (Number.isInteger(pid) && pid > 0 && Number.isInteger(windowId) && windowId > 0) return {kind: 'window', pid, window_id: windowId};
+  }
+  return {kind: 'desktop'};
+}
 
 export function parseInput(params = {}) {
   const ratio = name => { const value = params[name]; if (typeof value !== 'number' || !(value >= 0 && value <= 1)) throw plain('位置不对'); return value; };
@@ -76,14 +88,14 @@ export function startWorker({root, pointer = false, idleMs = 60_000, timeoutMs =
   return {run, stop};
 }
 
-export function createLiveScreen({worker, pointer = async () => null, allowed = () => true, interrupt = () => {}, now = Date.now, pollMs = 300, silentMs = 5 * 60_000}) {
+export function createLiveScreen({worker, pointer = async () => null, browserShot = null, allowed = () => true, interrupt = () => {}, now = Date.now, pollMs = 300, silentMs = 5 * 60_000}) {
   let rev = 1, control = null, staleAt = 0, working = null, watchers = new Set();
-  const views = new Map();   // 尺寸 → 最近一帧
+  const views = new Map();   // 尺寸 + 画面来源 → 最近一帧
   const changed = () => { rev += 1; const list = watchers; watchers = new Set(); for (const wake of list) wake(); };
   const nextChange = ms => new Promise(resolve => { const done = () => { clearTimeout(timer); watchers.delete(done); resolve(); }; const timer = setTimeout(done, Math.max(0, ms)); watchers.add(done); });
   const expired = () => control && now() - control.seen > silentMs;
   const check = () => { if (!allowed()) throw plain('这台电脑没有开放画面，请在电脑上打开「手机连接」。'); };
-  const state = who => ({rev, available: allowed(), working: working && {tool: working.tool, session: working.session, since: working.since},
+  const state = who => ({rev, available: allowed(), working: working && {tool: working.tool, session: working.session, since: working.since, source: working.target?.kind || 'desktop'},
     control: control && {mine: control.who === who, name: control.name, since: control.since}});
 
   async function status(params, {who}) {
@@ -92,22 +104,42 @@ export function createLiveScreen({worker, pointer = async () => null, allowed = 
     return state(who);
   }
 
+  function activeSurface(params) {
+    // 用户接管或显式要主屏幕时，始终传主屏幕，保证点击坐标 100% 对应桌面。
+    if (control || params.source === 'desktop' || !working || working.ended) return {kind: 'desktop', tag: 'desktop'};
+    const target = working.target;
+    if (target?.kind === 'browser' && browserShot) return {kind: 'browser', tag: 'browser'};
+    if (target?.kind === 'window') return {kind: 'window', pid: target.pid, window_id: target.window_id, tag: `win:${target.pid}:${target.window_id}`};
+    return {kind: 'desktop', tag: 'desktop'};
+  }
+
+  async function captureSurface(surface, {maxEdge, quality, seen}) {
+    if (surface.kind === 'browser') {
+      const pngBase64 = await browserShot().catch(() => null);
+      if (pngBase64) return worker.run({op: 'encode', pngBase64, maxEdge, quality, seen, source: 'browser'});
+    }
+    const spot = working && !working.ended ? await pointer().catch(() => null) : null;
+    const win = surface.kind === 'window' ? {pid: surface.pid, window_id: surface.window_id} : undefined;
+    return worker.run({op: 'frame', maxEdge, quality, seen, ...(win ? {window: win} : {}), ...(spot ? {pointer: spot} : {})});
+  }
+
   async function frame(params, {who}) {
     check();
-    const maxEdge = clamp(params.maxEdge, 240, 1920, 640), quality = clamp(params.quality, 20, 85, 50), key = `${maxEdge}:${quality}`;
+    const maxEdge = clamp(params.maxEdge, 240, 1920, 640), quality = clamp(params.quality, 20, 85, 50);
     const until = now() + clamp(params.waitMs, 0, 10_000, 0);
     for (;;) {
       check();
       if (control?.who === who) control.seen = now();
+      const surface = activeSurface(params), key = `${maxEdge}:${quality}:${surface.tag}`;
       const view = views.get(key) || {hash: '', frame: null, at: 0, busy: null};
       views.set(key, view);
       // 几台手机同时看同一个尺寸时共用一次截图。
-      view.busy ||= (working && !working.ended ? pointer().catch(() => null) : Promise.resolve(null)).then(spot => worker.run({op: 'frame', maxEdge, quality, seen: view.hash, ...(spot ? {pointer: spot} : {})})).then(got => {
+      view.busy ||= captureSurface(surface, {maxEdge, quality, seen: view.hash}).then(got => {
         if (!got.same) Object.assign(view, {hash: got.hash, frame: got});
       }).finally(() => { view.busy = null; });
       await view.busy;
-      const {hash, data, width, height, screenWidth, screenHeight} = view.frame;
-      if (params.after !== hash) return {id: hash, mime: 'image/jpeg', width, height, screenWidth, screenHeight, data};
+      const {hash, data, width, height, screenWidth, screenHeight, source} = view.frame;
+      if (params.after !== hash) return {id: hash, mime: 'image/jpeg', width, height, screenWidth, screenHeight, ...(source ? {source} : {}), data};
       if (now() >= until) return {id: hash, unchanged: true};
       await new Promise(resolve => setTimeout(resolve, pollMs));
     }
@@ -134,24 +166,25 @@ export function createLiveScreen({worker, pointer = async () => null, allowed = 
     return {ok: true};
   }
 
-  // 碧琪要动电脑时先过这里。返回要拦下的理由，或 undefined 放行。
+  // 碧琪要动电脑或内置浏览器时先过这里。返回要拦下的理由，或 undefined 放行。
   async function gate(tool, params = {}, session = '') {
-    if (!DESKTOP_TOOLS.has(tool)) return undefined;
+    if (!LIVE_TOOLS.has(tool)) return undefined;
     let waited = false;
     while (control) {
       if (expired()) { control = null; staleAt = 0; changed(); return LEFT; }
       waited = true;
       await nextChange(Math.min(30_000, control.seen + silentMs - now() + 1));
     }
-    const looking = tool === 'computer' && LOOKING.has(String(params.action || ''));
+    const action = String(params.action || '');
+    const looking = tool === 'computer' ? LOOKING.has(action) : tool === 'app_browser' ? BROWSER_LOOKING.has(action) : false;
     const stale = waited || now() - staleAt < 10 * 60_000;
     staleAt = 0;
     if (stale && !looking) return HANDED_BACK;
-    working = {tool, session, since: now()};
+    working = {tool, session, since: now(), target: targetFrom(tool, params)};
     changed();
     return undefined;
   }
-  const finished = tool => { if (DESKTOP_TOOLS.has(tool) && working) { working = {...working, ended: now()}; const mine = working; setTimeout(() => { if (working === mine) { working = null; changed(); } }, 4000).unref?.(); } };
+  const finished = tool => { if (LIVE_TOOLS.has(tool) && working) { working = {...working, ended: now()}; const mine = working; setTimeout(() => { if (working === mine) { working = null; changed(); } }, 4000).unref?.(); } };
   const reset = () => { views.clear(); if (control) { control = null; changed(); } worker.stop(); };
   return {status, frame, control: setControl, input, gate, finished, reset};
 }
@@ -161,9 +194,9 @@ const identity = client => {
   return {who: String(device || client?.connId || 'local'), name: String(info.displayName || info.id || '手机').slice(0, 60)};
 };
 
-export function registerLiveScreen(api, {root, pointer, allowed, slot = globalThis, interrupt, worker} = {}) {
+export function registerLiveScreen(api, {root, pointer, browserShot, allowed, slot = globalThis, interrupt, worker} = {}) {
   // 插件会在同一进程里注册多次，接管状态只能有一份。
-  const live = slot[SLOT] ||= createLiveScreen({worker: worker || startWorker({root}), pointer, allowed, interrupt});
+  const live = slot[SLOT] ||= createLiveScreen({worker: worker || startWorker({root}), pointer, browserShot, allowed, interrupt});
   for (const [name, scope, run] of [['status', 'operator.read', live.status], ['frame', 'operator.write', live.frame], ['control', 'operator.write', live.control], ['input', 'operator.write', live.input]]) {
     api.registerGatewayMethod(`pinkie.live.${name}`, async ({params, client, respond}) => {
       try { respond(true, await run(params || {}, identity(client))); }
