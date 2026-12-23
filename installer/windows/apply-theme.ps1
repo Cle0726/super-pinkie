@@ -110,7 +110,7 @@ function Apply-UISkin {
 
 # ── 1. 定位当前 OpenClaw（新版 dist/control-ui + 旧版 ui）──────────────
 # 若显式指定 PINKIE_INSTALL_CORE=1 或 PINKIE_CORE_PREFIX，则先按 core-manifest.json
-# 安装并校验内核（支持 PINKIE_CORE=openclaw|cle，sha256 不一致直接报错停止）。
+# 安装并校验内核（仅支持 PINKIE_CORE=cle，sha256 不一致直接报错停止）。
 $coreManifestTool = Join-Path $RepoRoot 'tools\core\manifest.mjs'
 if ((Test-Path -LiteralPath $coreManifestTool) -and ($env:PINKIE_INSTALL_CORE -eq '1' -or $env:PINKIE_CORE_PREFIX)) {
     $coreInfo = (& node $coreManifestTool info --root $RepoRoot | Out-String | ConvertFrom-Json)
