@@ -18,13 +18,15 @@ if (!conv || !out) {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 2026-11-05：豆包窗口最小化时页面 visibilityState=hidden → 不渲染，下载按钮宽 0、截图卡死。
 // 用 Win32 ShowWindow(4 = SW_SHOWNOACTIVATE) 还原，不抢焦点、不动鼠标。
-{
+// 后台无感模式（PINKIE_BG_HIDDEN=1，运行在隐藏虚拟桌面里）窗口本身处于正常渲染态，跳过此步以免把隐藏窗口弹出来。
+if (process.env.PINKIE_BG_HIDDEN !== '1') {
 	const {execFileSync} = await import('node:child_process');
 	const ps = `Add-Type 'using System;using System.Runtime.InteropServices;public class W{[DllImport("user32.dll")]public static extern bool ShowWindow(IntPtr h,int c);[DllImport("user32.dll")]public static extern bool IsIconic(IntPtr h);}';Get-Process Doubao|?{$_.MainWindowHandle -ne 0 -and [W]::IsIconic($_.MainWindowHandle)}|%{[W]::ShowWindow($_.MainWindowHandle,4)|Out-Null;'restored'}`;
-	try { if (execFileSync('powershell', ['-NoProfile', '-Command', ps], {encoding: 'utf8'}).includes('restored')) await sleep(1500); } catch {}
+	try { if (execFileSync('powershell', ['-NoProfile', '-Command', ps], {encoding: 'utf8', windowsHide: true}).includes('restored')) await sleep(1500); } catch {}
 }
 
-const targets = await (await fetch('http://127.0.0.1:9225/json')).json();
+const DOUBAO_PORT = Number(process.env.DOUBAO_CDP_PORT || 9225);
+const targets = await (await fetch(`http://127.0.0.1:${DOUBAO_PORT}/json`)).json();
 const page = targets.find((t) => t.type === 'page' && /doubao-chat\/chat/.test(t.url)); // 切号后会多一个 doubao-chat/cross-site-support 页，别连到它上面（2026-10-20）
 const ws = new WebSocket(page.webSocketDebuggerUrl);
 await new Promise((r) => ws.addEventListener('open', r, {once: true}));
