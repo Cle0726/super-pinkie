@@ -1,0 +1,70 @@
+#!/usr/bin/env node
+// 「官方服务」登录卡片截图：真的 settings-user.css / model-setup.css / official-service.js + model-setup.js，网关用桩。
+// 约定照 tools/pr-shots/minimal.mjs：node <脚本> --out <目录>，写 PNG + <目录>/shots.jsonl。不连网关、不碰用户会话。
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {playwright} from '../study-desk/harness.mjs';
+
+const args = process.argv.slice(2);
+const at = args.indexOf('--out');
+const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
+fs.mkdirSync(out, {recursive: true});
+const read = name => fs.readFileSync(fileURLToPath(new URL(`../../ui/injections/${name}`, import.meta.url)), 'utf8');
+const CSS = ['laolao-page-tools.css', 'laolao-settings-user.css', 'laolao-model-setup.css'].map(read);
+const JS = ['laolao-page-tools.js', 'laolao-model-setup.js', 'laolao-official-service.js'].map(read);
+
+const account = {loggedIn: true, username: 'studio01', modelCount: 8, isDefault: true, points: 999, expired: false, message: ''};
+const SCENES = {
+  login: {status: {loggedIn: false}},
+  wrong: {status: {loggedIn: false}, loginError: '账号或密码不对，或者账号已停用。', act: 'login'},
+  account: {status: {loggedIn: false}, login: account, act: 'login'},
+  empty: {status: {...account, points: 0}},
+  expired: {status: {...account, expired: true, points: null, message: '登录已失效，请重新登录。'}},
+};
+const stub = scene => `window.__laolaoSidebar = {gwRequest: async (method) => {
+  const scene = ${JSON.stringify(scene)};
+  if (method === 'pinkie.official.status') return scene.status;
+  if (method === 'pinkie.official.login') { if (scene.loginError) throw new Error(scene.loginError); return scene.login; }
+  if (method === 'pinkie.modelSetup.presets') return {presets: []};
+  if (method === 'pinkie.modelSetup.list') return {needsSetup: false, defaultModel: '', providers: [{id: 'deepseek', label: 'DeepSeek 深度求索', enabled: true, managed: true, modelCount: 2, hasKey: true, keyTail: '••••1234', models: []}]};
+  return {};
+}};`;
+const page = theme => `<!doctype html><html ${theme}><head><meta charset="utf-8"></head><body style="margin:0">
+  <section id="laolao-user-settings" class="pinkie-user-settings" style="position:static;min-height:100vh"><div id="host" style="max-width:760px;margin:0 auto;padding:24px 16px"></div></section></body></html>`;
+
+const engine = process.env.PINKIE_SHOTS_ENGINE || 'chromium';
+const browser = await playwright()[engine].launch({headless: true, ...(process.env.PINKIE_SHOTS_CHANNEL ? {channel: process.env.PINKIE_SHOTS_CHANNEL} : {})});
+const lines = [];
+try {
+  for (const [label, theme] of [['day', ''], ['night', 'data-theme-mode="dark" data-pinkie-night']]) {
+    for (const [scene, data] of Object.entries(SCENES)) {
+      for (const width of scene === 'login' || scene === 'account' ? [1100, 420] : [1100]) {
+        const p = await browser.newPage({viewport: {width, height: 560}});
+        p.setDefaultTimeout(8000);
+        await p.route('http://127.0.0.1:30131/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page(theme)}));
+        await p.goto('http://127.0.0.1:30131/settings/general');
+        for (const content of CSS) await p.addStyleTag({content});
+        for (const content of [stub(data), ...JS]) await p.addScriptTag({content});
+        await p.evaluate(() => { const host = document.getElementById('host'); window.Pinkie.official.mount(host); window.__pinkieModelSetup.mount(host); });
+        await p.waitForSelector('#pinkie-official-service button');
+        if (data.act === 'login') {
+          await p.getByLabel('账号').fill('studio01');
+          await p.getByLabel('密码').fill('not-a-real-password');
+          await p.getByRole('button', {name: '登录', exact: true}).click();
+          await p.waitForFunction(() => { const s = document.querySelector('#pinkie-official-service .pinkie-model-setup__status'); return !s.hidden && s.dataset.tone; });
+          const left = await p.evaluate(() => document.querySelector('#pinkie-official-service input[type=password]')?.value || '');
+          if (left) throw new Error('密码没有清空');
+        }
+        await p.waitForTimeout(250);
+        const name = `official-service-${scene}-${width}-${label}`;
+        const buf = await p.screenshot({path: path.join(out, `${name}.png`)});
+        await p.close();
+        lines.push({name, file: `${name}.png`, os: process.platform, browser: engine, width, height: 560, bytes: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex')});
+      }
+    }
+  }
+} finally { await browser.close(); }
+fs.appendFileSync(path.join(out, 'shots.jsonl'), lines.map(l => JSON.stringify(l) + '\n').join(''));
+console.log(`pr-shots: ${lines.length} 张 → ${out}`);
