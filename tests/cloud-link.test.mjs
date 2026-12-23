@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {createRequire} from 'node:module';
 import {createLinkServer, createRelay, openStore} from '../services/cloud-link/server.mjs';
-import {isPhoneConnect, startPhoneLink} from '../services/mode-architecture/phone-link.mjs';
+import {isPhoneConnect, JOIN, startPhoneLink} from '../services/mode-architecture/phone-link.mjs';
 import {OPEN, TEXT, encode, decode, safeCode, safeReason} from '../services/mode-architecture/phone-link-protocol.mjs';
 
 const {WebSocketServer, WebSocket} = createRequire(import.meta.url)('ws');
@@ -227,4 +227,26 @@ test('frames and close codes', () => {
   assert.equal(decode(Buffer.from([0, 0, 0, 1, 9])), null); assert.equal(decode(Buffer.alloc(3)), null); assert.equal(OPEN, 1);
   assert.equal(safeCode(1000), 1000); assert.equal(safeCode(4321), 4321); assert.equal(safeCode(1006), 1011); assert.equal(safeCode(undefined), 1011);
   assert.ok(Buffer.byteLength(safeReason('好'.repeat(100))) <= 123);
+});
+
+test('a phone on the same account joins without any code; another account cannot even reach the computer', async t => {
+  const r = await rig(t), pc = await r.device('windows'), ph = await r.device('android'), asked = [];
+  await r.computer(pc, {admit: isPhoneConnect, join: async device => { asked.push(device); return {token: 'one-time'}; }});
+  const a = await r.phone(ph, pc.id, true); a.send(JOIN);
+  assert.equal((await a.closed).code, 1000);
+  assert.deepEqual(JSON.parse(a.inbox.at(-1)), {type: 'pinkie.join', bootstrapToken: 'one-time'}); assert.deepEqual(asked, [ph.id]);
+  const other = await r.device('android', TOKENS.bob);
+  await assert.rejects(r.phone(other, pc.id), {status: 404}); assert.equal(asked.length, 1);
+  // 说过 join 的那条连接不能接着当网关用；冒充控制台照样被断开。
+  const b = await r.phone(ph, pc.id); b.send('{"type":"req","id":"1","method":"connect","params":{"client":{"id":"openclaw-control-ui"}}}');
+  assert.equal((await b.closed).code, 4005);
+});
+
+test('joining is refused when switched off, broken, or asked for too often', async t => {
+  const r = await rig(t), pc = await r.device('windows'), ph = await r.device('android');
+  const broken = await r.computer(pc, {admit: isPhoneConnect, join: async () => { throw new Error('x'); }});
+  const a = await r.phone(ph, pc.id); a.send(JOIN); assert.equal((await a.closed).code, 4006); broken.stop();
+  let given = 0; await r.computer(pc, {admit: isPhoneConnect, join: async () => ({token: `t${given += 1}`})});
+  const codes = []; for (let i = 0; i < 11; i += 1) { const ws = await r.phone(ph, pc.id); ws.send(JOIN); codes.push((await ws.closed).code); }
+  assert.deepEqual([codes.filter(code => code === 1000).length, codes.at(-1), given], [10, 4029, 10]);
 });

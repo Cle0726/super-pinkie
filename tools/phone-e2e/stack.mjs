@@ -2,7 +2,7 @@
 //
 //   node tools/phone-e2e/stack.mjs --core <内核目录> --work <临时目录> --cert <pem> --key <pem> [--port 8443]
 //
-// 就绪后往 <work>/ready.json 写 {code}（配对码）。之后每行标准输入是一条命令，结果写到 <work>/reply.json：
+// 就绪后往 <work>/ready.json 写 {}。之后每行标准输入是一条命令，结果写到 <work>/reply.json：
 //   status        pinkie.live.status
 import fs from 'node:fs';
 import http from 'node:http';
@@ -91,28 +91,25 @@ const until = async (read, label, ms = 120_000) => { let last; for (const end = 
 
 await until(() => call('pinkie.phone.status'), '内核没起来');
 await call('pinkie.official.login', {username: 'studio', password: PASSWORD});
-await call('pinkie.phone.set', {enabled: true});
 const phone = await until(async () => { const got = await call('pinkie.phone.status'); return got.state === 'online' && got; }, '电脑没连上连接服务');
 
-// 同一个账号的另一台设备，不配对、冒充控制台，必须进不来。
+// 同一个账号的另一台设备，冒充本机控制台，必须进不来。
 const made = await (await fetch(`http://127.0.0.1:${plainPort}/pinkie/v1/devices`, {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer e2e-account-token-0123456789'}, body: JSON.stringify({name: 'intruder', platform: 'android'})})).json();
 const intruder = await new Promise((resolve, reject) => {
   const ws = new WebSocket(`ws://127.0.0.1:${plainPort}/`, {headers: {'X-Pinkie-Link': made.link_token, 'X-Pinkie-Host': phone.deviceId}}), seen = [];
   ws.on('message', data => { seen.push(String(data)); if (seen.length === 1) ws.send(JSON.stringify({type: 'req', id: '1', method: 'connect', params: {minProtocol: 3, maxProtocol: 9, client: {id: 'openclaw-control-ui', version: '1', platform: 'web', mode: 'ui'}, role: 'operator', scopes: ['operator.admin'], auth: {}}})); });
   ws.on('close', code => resolve({code, seen})); ws.on('error', reject);
 });
-if (intruder.code !== 4005 || intruder.seen.some(text => text.includes('hello-ok'))) throw new Error(`没配对的设备进来了：${JSON.stringify(intruder).slice(0, 400)}`);
+if (intruder.code !== 4005 || intruder.seen.some(text => text.includes('hello-ok'))) throw new Error(`冒充控制台进来了：${JSON.stringify(intruder).slice(0, 400)}`);
 console.log('冒充控制台：已拦下');
 
-const {code} = await call('pinkie.phone.pair');
-fs.writeFileSync(path.join(work, 'ready.json'), JSON.stringify({code}));
+fs.writeFileSync(path.join(work, 'ready.json'), '{}');
 console.log('就绪');
 
 for await (const line of readline.createInterface({input: process.stdin})) {
   let reply;
   try {
     if (line === 'status') reply = await call('pinkie.live.status');
-    else if (line === 'pair') reply = await call('pinkie.phone.pair');
     else reply = {error: 'unknown'};
   } catch (error) { reply = {error: String(error.message).slice(0, 500)}; }
   fs.writeFileSync(path.join(work, 'reply.tmp'), JSON.stringify(reply)); fs.renameSync(path.join(work, 'reply.tmp'), path.join(work, 'reply.json'));

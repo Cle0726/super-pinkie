@@ -23,7 +23,6 @@ const SCENES = {
   empty: {status: {...account, points: 0}},
   phoneOff: {status: account, phone: {available: true, enabled: false, screen: true, state: 'stopped', phones: 0}},
   phoneOn: {status: account, phone: {available: true, enabled: true, screen: true, state: 'online', phones: 1}},
-  phonePair: {status: account, phone: {available: true, enabled: true, screen: true, state: 'online', phones: 0}, act: 'pair'},
   expired: {status: {...account, expired: true, points: null, message: '登录已失效，请重新登录。'}},
 };
 const stub = scene => `window.__laolaoSidebar = {gwRequest: async (method) => {
@@ -31,7 +30,6 @@ const stub = scene => `window.__laolaoSidebar = {gwRequest: async (method) => {
   if (method === 'pinkie.official.status') return scene.status;
   if (method === 'pinkie.official.login') { if (scene.loginError) throw new Error(scene.loginError); return scene.login; }
   if (method === 'pinkie.phone.status' || method === 'pinkie.phone.set') return scene.phone || {available: false};
-  if (method === 'pinkie.phone.pair') return {code: 'x', expiresAt: Date.now() + 600000, qr: scene.qr};
   if (method === 'pinkie.modelSetup.presets') return {presets: []};
   if (method === 'pinkie.modelSetup.list') return {needsSetup: false, defaultModel: '', providers: [{id: 'deepseek', label: 'DeepSeek 深度求索', enabled: true, managed: true, modelCount: 2, hasKey: true, keyTail: '••••1234', models: []}]};
   return {};
@@ -39,15 +37,13 @@ const stub = scene => `window.__laolaoSidebar = {gwRequest: async (method) => {
 const page = theme => `<!doctype html><html ${theme}><head><meta charset="utf-8"></head><body style="margin:0">
   <section id="laolao-user-settings" class="pinkie-user-settings" style="position:static;min-height:100vh"><div id="host" style="max-width:760px;margin:0 auto;padding:24px 16px"></div></section></body></html>`;
 
-// 样子像二维码的占位图，不含任何真信息。
-SCENES.phonePair.qr = 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45"><path d="${Array.from({length: 45 * 45}, (_, i) => (i * 7919 + (i >> 3) * 104729) % 5 < 2 ? `M${i % 45} ${Math.floor(i / 45)}h1v1h-1z` : '').join('')}"/></svg>`);
 const engine = process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const browser = await playwright()[engine].launch({headless: true, ...(process.env.PINKIE_SHOTS_CHANNEL ? {channel: process.env.PINKIE_SHOTS_CHANNEL} : {})});
 const lines = [];
 try {
   for (const [label, theme] of [['day', ''], ['night', 'data-theme-mode="dark" data-pinkie-night']]) {
     for (const [scene, data] of Object.entries(SCENES)) {
-      for (const width of ['login', 'account', 'phonePair'].includes(scene) ? [1100, 420] : [1100]) {
+      for (const width of ['login', 'account', 'phoneOn'].includes(scene) ? [1100, 420] : [1100]) {
         const p = await browser.newPage({viewport: {width, height: data.phone ? 820 : 560}});
         p.setDefaultTimeout(8000);
         await p.route('http://127.0.0.1:30131/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page(theme)}));
@@ -65,7 +61,6 @@ try {
           if (left) throw new Error('密码没有清空');
         }
         if (data.phone) await p.getByRole('switch', {name: '手机连接'}).waitFor();
-        if (data.act === 'pair') { await p.getByRole('button', {name: '显示二维码'}).click(); await p.getByAltText('配对二维码').waitFor(); }
         await p.waitForTimeout(250);
         const name = `official-service-${scene}-${width}-${label}`;
         const buf = await p.screenshot({path: path.join(out, `${name}.png`)});
