@@ -8,6 +8,7 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {execFile, spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {replyAsModel} from './fake-model.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean).map(part => part.trim().split(' ')));
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -18,9 +19,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // 假模型：按用户最后一句话决定调哪个工具；同时顶替连接服务收提醒。
 const turns = [], notes = []; let hang = true;
-const flat = content => typeof content === 'string' ? content : (content || []).map(part => part.text || '').join('\n');
-function answer(messages) {
-  const at = messages.findLastIndex(item => item.role === 'user'), said = flat(messages[at]?.content), called = messages.slice(at + 1).some(item => item.role === 'tool');
+function answer({said, called, messages}) {
   turns.push({said, called, text: JSON.stringify(messages)});
   if (called) return {text: '好，先到这里。'};
   if (said.includes('交作品')) return {tool: 'phone_card', args: {title: '把作品发给组委会', body: '您好，附件是作品。', editable: true, action: '发送'}};
@@ -34,13 +33,7 @@ const server = http.createServer(async (req, res) => {
   const body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : {};
   if (req.url === '/pinkie/v1/events') { notes.push(body); res.writeHead(200, {'Content-Type': 'application/json'}); return res.end('{"seq":1}'); }
   if (!req.url.endsWith('/chat/completions')) { res.writeHead(404); return res.end('{}'); }
-  const got = answer(body.messages || []);
-  const piece = (delta, finish = null) => res.write(`data: ${JSON.stringify({id: 'x', object: 'chat.completion.chunk', created: 1, model: 'm', choices: [{index: 0, delta, finish_reason: finish}]})}\n\n`);
-  res.writeHead(200, {'Content-Type': 'text/event-stream'});
-  if (got.hang) return piece({role: 'assistant', content: '正在做'});
-  if (got.tool) { piece({role: 'assistant', tool_calls: [{index: 0, id: `call_${turns.length}`, type: 'function', function: {name: got.tool, arguments: JSON.stringify(got.args)}}]}); piece({}, 'tool_calls'); }
-  else { piece({role: 'assistant', content: got.text}); piece({}, 'stop'); }
-  res.end('data: [DONE]\n\n');
+  await replyAsModel(body, res, answer);
 });
 const modelPort = await listen(server);
 
