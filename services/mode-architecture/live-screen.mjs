@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url';
 
 const SLOT = Symbol.for('pinkie.liveScreen');
 export const DESKTOP_TOOLS = new Set(['computer', 'computer_flow']);
-const LOOKING = new Set(['get_desktop_state', 'get_window_state', 'list_windows', 'list_apps', 'list_tools', 'describe_tool', 'get_screen_size', 'get_cursor_position']);
+const LOOKING = new Set(['get_desktop_state', 'get_window_state', 'list_windows', 'list_apps', 'list_tools', 'describe_tool', 'get_screen_size', 'get_cursor_position', 'get_guide', 'verify_state', 'zoom']);
 const HANDED_BACK = '用户刚接管过电脑，现在已经交还。画面可能变了：先重新看一眼屏幕，再决定下一步，不要照着之前的画面继续。';
 const LEFT = '用户接管电脑后离开了，还没有交还。不要继续操作电脑；停下来，告诉用户做到了哪一步。';
 const KEY = /^(?:[a-z0-9]|f(?:[1-9]|1[0-2])|ctrl|shift|alt|win|cmd|enter|tab|esc|space|backspace|delete|left|right|up|down|home|end|pageup|pagedown|[-=[\]\\;',./`])$/;
@@ -50,10 +50,10 @@ export function startWorker({root, idleMs = 60_000, timeoutMs = 20_000, forkImpl
   let child = null, idle = null, next = 1;
   const waiting = new Map();
   const drop = message => { for (const {reject, timer} of waiting.values()) { clearTimeout(timer); reject(plain(message)); } waiting.clear(); };
-  function stop() { clearTimeout(idle); const old = child; child = null; drop('画面已停止'); old?.kill(); }
+  function stop(reason = '画面已停止') { clearTimeout(idle); const old = child; child = null; drop(reason); old?.kill(); }
   function open() {
     const proc = child = forkImpl(path.join(path.dirname(fileURLToPath(import.meta.url)), 'live-worker.mjs'), [], {
-      env: {...process.env, PINKIE_LIVE_ROOT: root}, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true});
+      env: {...process.env, PINKIE_LIVE_ROOT: root, CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_DRIVER_RS_UPDATE_CHECK: 'false'}, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true});
     proc.on('message', ({id, result, error}) => {
       const job = waiting.get(id);
       if (!job) return;
@@ -63,12 +63,12 @@ export function startWorker({root, idleMs = 60_000, timeoutMs = 20_000, forkImpl
     const gone = () => { if (child === proc) { child = null; drop('画面组件意外退出，请重试。'); } };
     proc.on('exit', gone); proc.on('error', gone);
   }
-  function run(job) {
+  function run(job, {timeoutMs: limit = timeoutMs} = {}) {
     if (!child) open();
-    clearTimeout(idle); idle = setTimeout(stop, idleMs); idle.unref?.();
+    clearTimeout(idle); idle = setTimeout(() => stop(), idleMs + limit); idle.unref?.();
     return new Promise((resolve, reject) => {
       const id = next++;
-      const timer = setTimeout(() => { waiting.delete(id); reject(plain('电脑没有及时响应')); stop(); }, timeoutMs);
+      const timer = setTimeout(() => { waiting.delete(id); reject(plain('电脑没有及时响应')); stop(); }, limit);
       waiting.set(id, {resolve, reject, timer});
       child.send({id, ...job}, error => { if (error && waiting.delete(id)) { clearTimeout(timer); reject(plain('画面组件没有启动')); } });
     });
