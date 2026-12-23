@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {OFFICIAL_ID} from './model-setup.mjs';
 import {createPhoneService} from './phone-service.mjs';
@@ -186,10 +187,12 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
     const sdk = await import(pathToFileURL(path.join(dist, 'plugin-sdk', 'device-bootstrap.js')).href);
     return sdk.issueDeviceBootstrapToken({profile: sdk.PAIRING_SETUP_BOOTSTRAP_PROFILE});
   };
+  // 内核自带的二维码库（MIT）。
+  const makeQr = async text => createRequire(path.join(dist, '..', 'package.json'))('qrcode').toDataURL(text, {width: 440, margin: 2, errorCorrectionLevel: 'M'});
   // 全链路测试用本机的假服务；只认回环地址，不能把登录引到别处。
   const local = String(process.env.PINKIE_OFFICIAL_LOCAL || '');
   const base = /^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(local) ? local : OFFICIAL_BASE;
-  const service = createOfficialService({config: api.runtime.config, setup, stateDir, base, phoneOptions: dist ? {issueToken} : {}, ...options});
+  const service = createOfficialService({config: api.runtime.config, setup, stateDir, base, phoneOptions: dist ? {issueToken, makeQr} : {}, ...options});
   for (const [name, scope, run] of [
     ['official.status', 'operator.read', service.status], ['official.login', 'operator.admin', service.login], ['official.logout', 'operator.admin', service.logout],
     ['phone.status', 'operator.read', service.phone.status], ['phone.set', 'operator.admin', service.phone.set], ['phone.pair', 'operator.admin', service.phone.pair],

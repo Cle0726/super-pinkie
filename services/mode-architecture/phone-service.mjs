@@ -8,7 +8,7 @@ import {startPhoneLink} from './phone-link.mjs';
 // 插件会在同一进程里注册多次，连接只能有一条，否则两边互相顶掉。
 const SLOT = Symbol.for('pinkie.phoneLink');
 
-export function createPhoneService({readState, writeState, gatewayPort, base, startLink = startPhoneLink, issueToken, fetchImpl = globalThis.fetch, slot = globalThis}) {
+export function createPhoneService({readState, writeState, gatewayPort, base, startLink = startPhoneLink, issueToken, makeQr, fetchImpl = globalThis.fetch, slot = globalThis}) {
   const shared = slot[SLOT] ||= {link: null, state: 'stopped', token: ''};
   const stop = () => { const {link} = shared; Object.assign(shared, {link: null, token: '', state: 'stopped'}); link?.stop(); };
   function sync() {
@@ -44,7 +44,9 @@ export function createPhoneService({readState, writeState, gatewayPort, base, st
     const {token, expiresAtMs} = await issueToken();
     // 和内核的配对码同一种格式，多带一个电脑编号；手机按编号找到这台电脑。
     const code = Buffer.from(JSON.stringify({url: base.replace(/^http/, 'ws'), bootstrapToken: token, pinkieHost: deviceId})).toString('base64url');
-    return {code, expiresAt: expiresAtMs};
+    // 画不出二维码也能用：手机上可以直接输入配对码。
+    const qr = makeQr ? await Promise.resolve(makeQr(code)).catch(() => '') : '';
+    return {code, expiresAt: expiresAtMs, qr};
   }
   // 只发「做完了 / 没做完」和会话编号，不带内容：提醒要经过服务器。
   async function notify({kind, title, session = ''}) {
