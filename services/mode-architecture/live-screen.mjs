@@ -76,7 +76,7 @@ export function startWorker({root, pointer = false, idleMs = 60_000, timeoutMs =
   return {run, stop};
 }
 
-export function createLiveScreen({worker, allowed = () => true, interrupt = () => {}, now = Date.now, pollMs = 300, silentMs = 5 * 60_000}) {
+export function createLiveScreen({worker, pointer = async () => null, allowed = () => true, interrupt = () => {}, now = Date.now, pollMs = 300, silentMs = 5 * 60_000}) {
   let rev = 1, control = null, staleAt = 0, working = null, watchers = new Set();
   const views = new Map();   // 尺寸 → 最近一帧
   const changed = () => { rev += 1; const list = watchers; watchers = new Set(); for (const wake of list) wake(); };
@@ -102,7 +102,7 @@ export function createLiveScreen({worker, allowed = () => true, interrupt = () =
       const view = views.get(key) || {hash: '', frame: null, at: 0, busy: null};
       views.set(key, view);
       // 几台手机同时看同一个尺寸时共用一次截图。
-      view.busy ||= worker.run({op: 'frame', maxEdge, quality, seen: view.hash}).then(got => {
+      view.busy ||= (working && !working.ended ? pointer().catch(() => null) : Promise.resolve(null)).then(spot => worker.run({op: 'frame', maxEdge, quality, seen: view.hash, ...(spot ? {pointer: spot} : {})})).then(got => {
         if (!got.same) Object.assign(view, {hash: got.hash, frame: got});
       }).finally(() => { view.busy = null; });
       await view.busy;
@@ -161,9 +161,9 @@ const identity = client => {
   return {who: String(device || client?.connId || 'local'), name: String(info.displayName || info.id || '手机').slice(0, 60)};
 };
 
-export function registerLiveScreen(api, {root, allowed, slot = globalThis, interrupt, worker} = {}) {
+export function registerLiveScreen(api, {root, pointer, allowed, slot = globalThis, interrupt, worker} = {}) {
   // 插件会在同一进程里注册多次，接管状态只能有一份。
-  const live = slot[SLOT] ||= createLiveScreen({worker: worker || startWorker({root}), allowed, interrupt});
+  const live = slot[SLOT] ||= createLiveScreen({worker: worker || startWorker({root}), pointer, allowed, interrupt});
   for (const [name, scope, run] of [['status', 'operator.read', live.status], ['frame', 'operator.write', live.frame], ['control', 'operator.write', live.control], ['input', 'operator.write', live.input]]) {
     api.registerGatewayMethod(`pinkie.live.${name}`, async ({params, client, respond}) => {
       try { respond(true, await run(params || {}, identity(client))); }
