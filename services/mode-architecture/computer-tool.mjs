@@ -37,7 +37,7 @@ const WINDOWS_GUIDE = [
   '4. 控件列表里没有的（游戏、画布、自绘界面）才按坐标：窗口用 get_window_state 截图里的 x、y；整个屏幕用 get_desktop_state，动作带 target:{kind:"desktop",display_id:"primary"} 和 delivery_mode:"foreground"。',
   '5. 后台做不了（background_unavailable）再改 delivery_mode:"foreground"，会短暂占用鼠标。关键步骤后用 verify_state 或再看一眼确认。',
   '参数不确定时用 describe_tool（动作名放 arguments.name），全部动作用 list_tools，详细用法用 get_guide。',
-  '发送消息、付款、提交、删除这类对外或不可恢复的最后一步，先问用户；密码和验证码让用户自己输。',
+  '哪些步骤要先问用户，按系统提示里的【授权】来；密码和验证码让用户自己输。',
 ].join('\n');
 
 async function runWindows(driver, action, args, timeoutMs) {

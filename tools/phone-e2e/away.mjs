@@ -104,6 +104,12 @@ try {
   await call('pinkie.cards.decide', {id: card.id, decision: 'approve', body: '您好，附件是参赛作品，请查收。'});
   await until(() => heard('请查收'), '点头后接着做'); step('重启后点头，改过的内容送回原来的对话');
   toast('又来一条'); await until(() => heard('又来一条'), '重启后还在盯', 40_000); step('重启后还在盯');
+
+  await call('pinkie.trust.set', {full: true});
+  await say('agent:main:trusted', '再帮我交作品');
+  const done = await until(() => turns.find(turn => turn.called && turn.text.includes('用户开了完全授权')), '完全授权时不发确认卡，直接做');
+  if (!done.text.includes('【完全授权】')) throw new Error('没有告诉模型已经完全授权');
+  if ((await call('pinkie.cards.list')).cards.some(item => item.state === 'waiting' && item.kind === 'confirm')) throw new Error('完全授权还在要确认'); step('完全授权：不发确认卡，直接做完');
   console.log('全部通过');
 } finally { stop(); server.closeAllConnections(); server.close(); toasts.close(); }
 function assertFile(label, file) { if (process.platform === 'win32' && !fs.existsSync(file)) throw new Error(`没有${label}`); }

@@ -21,10 +21,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/core" && echo '{}' > "$RUNNER_TEMP/core/package.json"
           node tools/live-driver/install.mjs "$RUNNER_TEMP/core" --with-photon
       - shell: pwsh
-        env: {PINKIE_LIVE_SHOT: "${{ github.workspace }}\\live.jpg"}
+        env: {PINKIE_LIVE_SHOT: "${{ github.workspace }}\\live.jpg", PINKIE_POINTER_SHOT: "${{ github.workspace }}\\pointer.jpg"}
         run: |
           $env:PINKIE_LIVE_REAL_ROOT = Join-Path $env:RUNNER_TEMP 'core\package.json'
           node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs --test-concurrency=1 --test-reporter=spec tests/live-screen-real.test.mjs tests/computer-tool-real.test.mjs
       - if: always()
         uses: actions/upload-artifact@v4
-        with: {name: live-screen, path: live.jpg, if-no-files-found: ignore}
+        with: {name: live-screen, path: "*.jpg", if-no-files-found: ignore}

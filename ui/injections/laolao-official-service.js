@@ -121,18 +121,20 @@
     if (meta) el("div", "pinkie-model-setup__provider-meta", copy, meta);
     return el("div", "pinkie-model-setup__provider-actions", head);
   }
-  function phoneSwitch(parent, label, on, change) {
+  function toggle(parent, label, on, save) {
     const node = btn("", "pinkie-user-settings__switch", parent, () => run("正在保存…", async () => {
-      state.phone = await request("phone.set", change(!on));
+      await save(!on);
       renderPhone(); setStatus("");
     }));
     node.setAttribute("role", "switch"); node.setAttribute("aria-label", label); node.setAttribute("aria-checked", String(on));
     el("span", "pinkie-user-settings__switch-knob", node);
   }
+  const phoneSwitch = (parent, label, on, change) => toggle(parent, label, on, async next => { state.phone = await request("phone.set", change(next)); });
   function renderPhone() {
     const phone = state.phone, box = state.phoneBox;
     if (!box?.isConnected) return;
     box.replaceChildren();
+    if (state.trust) toggle(phoneRow("完全授权", state.trust.full ? "直接做完，不再问你" : "只在付款、永久删除、公开发布前问一次"), "完全授权", state.trust.full, async full => { state.trust = await request("trust.set", {full}); });
     if (!phone?.available) return;
     const online = phone.phones ? `已连上 ${phone.phones} 台手机` : "手机登录同一个账号就能用";
     phoneSwitch(phoneRow("手机连接", phone.enabled ? PHONE_STATE[phone.state] || online : ""), "手机连接", phone.enabled, enabled => ({enabled}));
@@ -144,7 +146,8 @@
     clearTimeout(state.timer);
     if (!state.phoneBox?.isConnected) return;
     if (!state.busy && document.visibilityState !== "hidden") {
-      const next = await request("phone.status").catch(() => null);
+      const [next, trust] = await Promise.all([request("phone.status").catch(() => null), request("trust.status").catch(() => null)]);
+      if (trust && !state.busy && trust.full !== state.trust?.full) { state.trust = trust; renderPhone(); }
       if (next && !state.busy) {
         if (JSON.stringify(next) !== JSON.stringify(state.phone)) { state.phone = next; renderPhone(); }
       }
