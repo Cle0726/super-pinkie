@@ -84,7 +84,7 @@ test('real Windows app: find, read, act in the background, batch, verify', {skip
   assert.equal(pointer.session, '碧琪'); assert.equal(pointer.enabled, true);
   // 组件自己的截图不拍它的指针，所以用系统的办法拍，再看那个窗口在不在、是不是故意不让拍。
   if (process.env.PINKIE_POINTER_SHOT) {
-    await act('move_cursor', {...at, x: 150, y: 80}); await new Promise(resolve => setTimeout(resolve, 600));
+    await act('get_window_state', at);
     const look = path.join(dir, 'look.ps1'); fs.writeFileSync(look, '\ufeff' + LOOK);
     t.diagnostic(spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', look, process.env.PINKIE_POINTER_SHOT], {encoding: 'utf8'}).stdout.trim());
   }
