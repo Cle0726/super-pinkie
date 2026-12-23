@@ -55,7 +55,10 @@ export const PRESETS = Object.freeze([
   {id: 'custom', label: '其他（兼容 OpenAI 的接口）', region: 'any', baseUrl: '', api: 'openai-completions', models: [], keyUrl: '',
     steps: ['填服务商给的接口地址（一般以 /v1 结尾）', '粘贴密钥', '点「测试连接」，能列出模型就勾选；列不出来就手动填模型名']},
 ]);
-const PRESET_BY_ID = new Map(PRESETS.map(preset => [preset.id, preset]));
+// 官方服务由 official-service.mjs 登录后写入，不出现在「添加服务商」里。
+export const OFFICIAL_ID = 'official';
+const OFFICIAL_PRESET = Object.freeze({id: OFFICIAL_ID, label: '官方服务', region: 'any', baseUrl: '', api: 'openai-completions', models: [], keyUrl: '', steps: []});
+const PRESET_BY_ID = new Map([...PRESETS, OFFICIAL_PRESET].map(preset => [preset.id, preset]));
 // cle-core's OpenAI-completions compat table defaults supportsReasoningEffort to false
 // on proxy-like / non-catalog endpoints unless explicitly opted in on the model entry.
 const PROXY_REASONING_PRESETS = new Set(['ark', 'siliconflow', 'gemini', 'custom']);
@@ -326,7 +329,8 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
         keyTail: keyTail(saved?.apiKey), hasKey: Boolean(saved?.apiKey), models: [], modelCount: (saved?.models || []).length, enabled: false, managed: true, isDefault: false});
     }
     const usable = rows.some(row => row.enabled && row.modelCount && (row.hasKey || /^http:\/\/(127\.0\.0\.1|localhost)/.test(row.baseUrl)));
-    return {providers: rows, defaultModel: primary, needsSetup: !usable};
+    // 官方服务有自己的登录卡片，不在「自己的服务商」里重复列。
+    return {providers: rows.filter(row => row.id !== OFFICIAL_ID), defaultModel: primary, needsSetup: !usable};
   }
   const list = () => listFrom(current());
 
@@ -554,8 +558,22 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
     return {ok: true, ...listFrom(committed?.nextConfig)};
   }
 
+  // 退出官方服务：默认模型还指着它、又没有别的可换时一并清掉，界面会回到「先接一个模型」。
+  async function removeOfficial() {
+    const uses = model => String((typeof model === 'string' ? model : model?.primary) || '').startsWith(`${OFFICIAL_ID}/`);
+    await mutate(draft => {
+      if (uses(draft.agents?.defaults?.model)) delete draft.agents.defaults.model;
+      for (const agent of Array.isArray(draft.agents?.list) ? draft.agents.list : []) if (uses(agent?.model)) delete agent.model;
+      if (draft.models?.providers) delete draft.models.providers[OFFICIAL_ID];
+    });
+    const registry = readRegistry();
+    delete registry.providers[OFFICIAL_ID];
+    for (const key of Object.keys(registry.capabilities)) if (key.startsWith(`${OFFICIAL_ID}/`)) delete registry.capabilities[key];
+    writeRegistry(registry);
+  }
+
   const presets = () => ({presets: PRESETS.map(({id, label, region, baseUrl, models, keyUrl, steps}) => ({id, label, region, baseUrl, models, keyUrl, steps}))});
-  return {presets, list, test, save, setCapability, setDefault, disable, enable, remove};
+  return {presets, list, test, save, setCapability, setDefault, disable, enable, remove, removeOfficial};
 }
 
 export function createModelCapabilityTool(setup, ctx = {}) {

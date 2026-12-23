@@ -1,0 +1,191 @@
+// 官方服务：用中转站账号登录，把专用密钥接成服务商「official」。
+//
+//   pinkie.official.status    登录状态、账号名、剩余积分
+//   pinkie.official.login     账号密码登录 → 取专用密钥 → 读模型列表 → 写进配置
+//   pinkie.official.logout    从这台电脑移除（默认模型还指着它时换成别的）
+//
+// 密码只用来换密钥：不落盘、不写日志、不进错误信息。密钥和其他服务商一样只存在 models.providers.official.apiKey。
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {OFFICIAL_ID} from './model-setup.mjs';
+import {createPhoneService} from './phone-service.mjs';
+
+export const OFFICIAL_BASE = 'https://api.cle0726.cv';
+const TOKEN_NAME = '碧琪';
+const STATE_FILE = 'pinkie-official.json';
+const DEFAULT_MODEL = 'deepseek-v4.1-flash';
+// 中转站记账单位：500000 = 1 美元 = 100 积分。
+const QUOTA_PER_POINT = 5000;
+// 中转站的模型列表不带能力，这里补上；没列到的按 128K、纯文字处理。
+const HIGH_ONLY = {supportsReasoningEffort: true, supportedReasoningEfforts: ['high']};
+const GPT_EFFORTS = {supportsReasoningEffort: true, supportedReasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max']};
+const MODEL_META = Object.freeze({
+  'deepseek-v4.1-flash': {name: 'DeepSeek V4.1 Flash', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 262_144, vision: true},
+  'glm-5.2': {name: 'GLM 5.2', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 262_144, vision: true},
+  'glm-5.3': {name: 'GLM 5.3', compat: HIGH_ONLY, contextWindow: 1_000_000, vision: true},
+  'kimi-k2.6': {name: 'Kimi K2.6', compat: HIGH_ONLY, contextWindow: 256_000, vision: true},
+  'kimi-k3': {name: 'Kimi K3', compat: HIGH_ONLY, contextWindow: 1_000_000, vision: true},
+  'gpt-5.6-luna': {name: 'GPT-5.6 Luna', compat: GPT_EFFORTS, vision: true},
+  'gpt-5.6-terra': {name: 'GPT-5.6 Terra', compat: GPT_EFFORTS, vision: true},
+  'gpt-6-luna': {name: 'GPT-6 Luna', compat: GPT_EFFORTS, vision: true},
+});
+
+const fail = message => Object.assign(new Error(message), {plain: true});
+export const toPoints = quota => Math.max(0, Math.floor((Number(quota) || 0) / QUOTA_PER_POINT));
+const NETWORK = '连不上官方服务，请检查网络后再试。';
+
+export function createOfficialService({config, setup, fetchImpl = globalThis.fetch, stateDir = '', base = OFFICIAL_BASE, phoneOptions = {}}) {
+  const file = stateDir ? path.join(stateDir, STATE_FILE) : '';
+  const readState = () => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
+  const writeState = data => {
+    if (!file) return;
+    fs.mkdirSync(path.dirname(file), {recursive: true});
+    const temp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(temp, JSON.stringify(data, null, 2) + '\n', {mode: 0o600});
+    fs.renameSync(temp, file);
+  };
+  const current = () => config.current() || {};
+  const provider = () => current().models?.providers?.[OFFICIAL_ID];
+  const primaryModel = () => {
+    const model = current().agents?.defaults?.model;
+    return String((typeof model === 'string' ? model : model?.primary) || '');
+  };
+
+  async function request(route, {token, method = 'GET', body, headers = {}, timeoutMs = 15000} = {}) {
+    let response;
+    try {
+      response = await fetchImpl(base + route, {
+        method, redirect: 'error', signal: AbortSignal.timeout(timeoutMs),
+        headers: {Accept: 'application/json', ...(token ? {Authorization: `Bearer ${token}`} : {}),
+          ...(body !== undefined ? {'Content-Type': 'application/json'} : {}), ...headers},
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+    } catch { throw fail(NETWORK); }
+    let json = null;
+    try { json = JSON.parse(await response.text()); } catch {}
+    return {status: response.status, ok: response.ok, json};
+  }
+
+  const gatewayPort = () => Number(process.env.OPENCLAW_GATEWAY_PORT) || Number(current().gateway?.port) || 18789;
+  const phone = createPhoneService({readState, writeState, gatewayPort, base, fetchImpl, ...phoneOptions});
+
+  // 一台电脑一把密钥，可以单独下线。连接服务不可用时退回共用密钥，登录和聊天不受影响。
+  async function registerDevice(auth) {
+    const previous = readState().deviceId;
+    if (previous) await request(`/pinkie/v1/devices/${encodeURIComponent(previous)}`, {...auth, method: 'DELETE'}).catch(() => {});
+    const platform = {win32: 'windows', darwin: 'macos'}[process.platform] || 'linux';
+    const res = await request('/pinkie/v1/devices', {...auth, method: 'POST', body: {name: os.hostname(), platform}}).catch(() => null);
+    if (res?.status === 409) throw fail(res.json?.error?.message || '登记的设备太多了，请先下线不用的。');
+    const {key, link_token: linkToken, device} = res?.json || {};
+    return res?.ok && key && linkToken && device?.id ? {key, linkToken, deviceId: device.id} : null;
+  }
+
+  // 退路：同一个账号在几台电脑上登录时共用一把「碧琪」密钥，不会越攒越多。
+  async function obtainKey(auth) {
+    const find = async () => {
+      const list = await request('/api/token/?p=1&size=100', auth);
+      const items = list.json?.data?.items ?? list.json?.data;
+      return Array.isArray(items) ? items.find(item => item?.name === TOKEN_NAME && item.status === 1) : null;
+    };
+    let token = await find();
+    if (!token) {
+      const made = await request('/api/token/', {...auth, method: 'POST', body: {
+        name: TOKEN_NAME, unlimited_quota: true, remain_quota: 0, expired_time: -1, model_limits_enabled: false, group: '',
+      }});
+      if (!made.json?.success) throw fail('没能给这个账号开通密钥，请联系管理员。');
+      token = await find();
+    }
+    const shown = token && await request(`/api/token/${encodeURIComponent(token.id)}/key`, {...auth, method: 'POST', body: {}});
+    const key = String(shown?.json?.data?.key || '');
+    if (!key) throw fail('没能取到这个账号的密钥，请稍后再试。');
+    return key.startsWith('sk-') ? key : `sk-${key}`;
+  }
+
+  async function login(params = {}) {
+    const username = String(params.username ?? '').trim();
+    const password = String(params.password ?? '');
+    if (!username || !password) throw fail('请填写账号和密码。');
+    const res = await request('/api/user/login', {method: 'POST', body: {username, password}});
+    if (res.status === 429) throw fail('尝试太频繁，请稍后再试。');
+    if (res.status >= 500) throw fail('官方服务暂时不可用，请稍后再试。');
+    if (!res.json?.success) throw fail('账号或密码不对，或者账号已停用。');
+    const data = res.json.data || {};
+    if (data.require_2fa) throw fail('这个账号开了两步验证，暂时不能在碧琪里登录。');
+    if (!data.access_token || !data.user?.id) throw fail('官方服务返回的内容不完整，请稍后再试。');
+    const auth = {token: data.access_token, headers: {'New-Api-User': String(data.user.id)}};
+    let key, ids, device;
+    try {
+      device = await registerDevice(auth);
+      key = device?.key || await obtainKey(auth);
+      const listed = await request('/v1/models', {token: key});
+      ids = (Array.isArray(listed.json?.data) ? listed.json.data : []).map(row => row?.id).filter(id => typeof id === 'string' && id);
+    } finally {
+      await request('/api/user/auth/logout', {...auth, method: 'POST', body: {}, timeoutMs: 5000}).catch(() => {});
+    }
+    if (!ids.length) throw fail('这个账号还没有可用的模型，请联系管理员。');
+    // 用户已经有能用的默认模型就不动它。
+    const before = setup.list();
+    const takeDefault = before.needsSetup || !before.defaultModel || before.defaultModel.startsWith(`${OFFICIAL_ID}/`) && !ids.includes(before.defaultModel.slice(OFFICIAL_ID.length + 1));
+    await setup.save({
+      preset: OFFICIAL_ID, ...(provider() ? {providerId: OFFICIAL_ID} : {}), apiKey: key, baseUrl: `${base}/v1`,
+      models: ids.map(id => { const {name, vision, ...meta} = MODEL_META[id] || {}; return {id, name: name || id, vision: vision === true, meta}; }),
+      ...(takeDefault ? {defaultModel: ids.includes(DEFAULT_MODEL) ? DEFAULT_MODEL : ids[0]} : {}),
+    });
+    writeState({username: String(data.user.username || username), ...(device ? {deviceId: device.deviceId, linkToken: device.linkToken} : {}), phoneLink: Boolean(device && readState().phoneLink)});
+    phone.sync();
+    return status();
+  }
+
+  async function status() {
+    const entry = provider();
+    if (!entry?.apiKey) return {loggedIn: false};
+    const out = {loggedIn: true, username: String(readState().username || ''), modelCount: (entry.models || []).length,
+      isDefault: primaryModel().startsWith(`${OFFICIAL_ID}/`), points: null, expired: false, message: ''};
+    try {
+      const usage = await request('/api/usage/token/', {token: entry.apiKey, timeoutMs: 10000});
+      const quota = usage.json?.data?.user_quota?.total_available;
+      if (usage.status === 401 || usage.status === 403) return {...out, expired: true, message: '登录已失效，请重新登录。'};
+      if (Number.isFinite(quota)) out.points = toPoints(quota);
+      else out.message = '暂时读不到积分。';
+    } catch { out.message = '暂时读不到积分。'; }
+    return out;
+  }
+
+  async function logout() {
+    if (provider()) {
+      if (primaryModel().startsWith(`${OFFICIAL_ID}/`)) {
+        const next = Object.entries(current().models?.providers || {}).find(([id, row]) => id !== OFFICIAL_ID && row?.apiKey && row.models?.[0]?.id);
+        if (next) await setup.setDefault({model: `${next[0]}/${next[1].models[0].id}`});
+      }
+      await setup.removeOfficial();
+    }
+    const {linkToken} = readState();
+    phone.stop();
+    // 注销失败也照样退出：设备列表里还能下线它。
+    if (linkToken) await request('/pinkie/v1/self', {method: 'DELETE', headers: {'X-Pinkie-Link': linkToken}, timeoutMs: 5000}).catch(() => {});
+    if (file) fs.rmSync(file, {force: true});
+    return {loggedIn: false};
+  }
+
+  return {status, login, logout, phone};
+}
+
+export function registerOfficialService(api, setup, options = {}) {
+  let stateDir = '';
+  try { stateDir = api.runtime.state.resolveStateDir(); } catch {}
+  const service = createOfficialService({config: api.runtime.config, setup, stateDir, ...options});
+  for (const [name, scope, run] of [
+    ['official.status', 'operator.read', service.status], ['official.login', 'operator.admin', service.login], ['official.logout', 'operator.admin', service.logout],
+    ['phone.status', 'operator.read', service.phone.status], ['phone.set', 'operator.admin', service.phone.set],
+  ]) {
+    api.registerGatewayMethod(`pinkie.${name}`, async ({params, respond}) => {
+      try { respond(true, await run(params || {})); }
+      // 只回写好的提示；意外错误的原文可能带着请求内容，不外传。
+      catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '操作没有完成，请稍后再试。'}); }
+    }, {scope});
+  }
+  api.on?.('gateway_start', () => { try { service.phone.sync(); } catch { api.logger?.warn?.('[phone] 手机连接没有启动'); } });
+  api.on?.('gateway_stop', () => service.phone.stop());
+  return service;
+}

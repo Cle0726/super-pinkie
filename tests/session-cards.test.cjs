@@ -1,11 +1,20 @@
 const assert = require('node:assert/strict');
-const {after, before, test} = require('node:test');
+const {before, test} = require('node:test');
 
 // Run the actual published Core compatibility API. No source extraction or
 // reimplementation: the legacy card script is deliberately not executed, even
 // in an installation that still carries it for other consumers.
 let installed, server, browser, context, page, pageErrors, failedRequests;
-before(async () => {
+before(async (t) => {
+  t.after(async () => {
+    try { await context?.close(); }
+    finally {
+      try { await browser?.close(); }
+      finally { try { await server?.close(); } finally { installed?.cleanup(); } }
+    }
+    if (pageErrors) assert.deepEqual(pageErrors, []);
+    if (failedRequests) assert.deepEqual(failedRequests, []);
+  });
   const {assertRealPageLoaded, installRealControlUi, launchRealBrowser, openRealScenePage, startRealUiServer} = await import('./visual/lib/real-harness.mjs');
   installed = installRealControlUi();
   server = await startRealUiServer({controlUiDir: installed.controlUiDir, runDir: installed.runDir, ports: [0]});
@@ -32,15 +41,6 @@ before(async () => {
   await page.waitForFunction(() => typeof window.PinkieSessionCards?.forkEntryId === 'function');
   assert.equal(await page.evaluate(() => typeof window.__pinkieStartSessionCards), 'function', 'compiled native runtime is present');
 }, {timeout: 240_000});
-after(async () => {
-  try { await context?.close(); }
-  finally {
-    try { await browser?.close(); }
-    finally { try { await server?.close(); } finally { installed?.cleanup(); } }
-  }
-  if (pageErrors) assert.deepEqual(pageErrors, []);
-  if (failedRequests) assert.deepEqual(failedRequests, []);
-});
 
 const call = (method, ...args) => page.evaluate(({method, args}) => window.PinkieSessionCards[method](...args), {method, args});
 const proposal = {kind: 'proposal', state: 'pending', expiresAt: 2000};

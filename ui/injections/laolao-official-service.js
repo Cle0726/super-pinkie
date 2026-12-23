@@ -1,0 +1,144 @@
+/* 设置里的「官方服务」卡片：用中转站账号登录，不用自己填密钥。
+ * 后端：services/mode-architecture/official-service.mjs（pinkie.official.*）。
+ * 密码只在登录那一次发给本机网关，成功后立刻清空输入框。样式沿用模型服务卡片。 */
+(() => {
+  "use strict";
+  const Pinkie = window.Pinkie = window.Pinkie || {};
+  if (Pinkie.official) return;
+  const B = "pinkie-user-settings__button";
+  const el = (tag, className, parent, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = String(text);
+    if (parent) parent.appendChild(node);
+    return node;
+  };
+  const btn = (label, className, parent, onClick) => {
+    const node = el("button", className, parent, label);
+    node.type = "button";
+    node.addEventListener("click", onClick);
+    return node;
+  };
+  const plainError = (error) => {
+    const text = String(error?.message || error || "");
+    return /[㐀-鿿]/.test(text) ? text.replace(/^Error:\s*/, "") : "操作没有完成，请稍后再试。";
+  };
+  const ready = () => typeof window.__laolaoSidebar?.gwRequest === "function";
+  const call = (method, params = {}, timeout = 20000) => {
+    if (!ready()) return Promise.reject(new Error("还没连上碧琪，请稍等几秒再试。"));
+    return window.__laolaoSidebar.gwRequest(`pinkie.official.${method}`, params, timeout);
+  };
+  const state = {body: null, status: null, data: null, busy: false};
+
+  function setStatus(text, tone = "") {
+    if (!state.status) return;
+    state.status.textContent = text || "";
+    state.status.dataset.tone = tone;
+    state.status.hidden = !text;
+  }
+
+  function modelsChanged() {
+    void window.__pinkieModelSetup?.refresh?.();
+    void window.__pinkieModelSetup?.checkGuide?.();
+    window.dispatchEvent(new CustomEvent("pinkie:models-changed"));
+  }
+
+  // 同一时间只做一件事；busy 时按钮全部不可点。
+  async function run(busyText, work) {
+    if (state.busy) return;
+    state.busy = true;
+    for (const node of state.body.querySelectorAll("button, input")) node.disabled = true;
+    setStatus(busyText);
+    try { await work(); }
+    catch (error) { setStatus(plainError(error), "error"); }
+    finally {
+      state.busy = false;
+      for (const node of state.body.querySelectorAll("button, input")) node.disabled = false;
+    }
+  }
+
+  function renderLogin() {
+    const form = el("form", "pinkie-model-setup__wizard", state.body);
+    const field = (label, type, autocomplete, value = "") => {
+      const wrap = el("label", "pinkie-model-setup__field", form);
+      el("span", "", wrap, label);
+      const input = el("input", "pinkie-model-setup__input", wrap);
+      input.type = type; input.autocomplete = autocomplete; input.spellcheck = false; input.value = value;
+      return input;
+    };
+    const username = field("账号", "text", "username", state.data?.username || "");
+    const password = field("密码", "password", "current-password");
+    const actions = el("div", "pinkie-user-settings__actions", form);
+    el("button", `${B} ${B}--primary`, actions, "登录").type = "submit";
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!username.value.trim() || !password.value) {
+        setStatus("请填写账号和密码。", "error");
+        (username.value.trim() ? password : username).focus();
+        return;
+      }
+      void run("正在登录…", async () => {
+        try { state.data = await call("login", {username: username.value, password: password.value}, 60000); }
+        finally { password.value = ""; }
+        render();
+        if (!state.data?.expired) setStatus("已登录。", "success");
+        modelsChanged();
+      });
+    });
+  }
+
+  function renderAccount() {
+    const data = state.data;
+    const item = el("div", "pinkie-model-setup__provider", state.body);
+    const head = el("div", "pinkie-model-setup__provider-head", item);
+    const copy = el("div", "pinkie-model-setup__provider-copy", head);
+    const title = el("div", "pinkie-model-setup__provider-title", copy, data.username || "已登录");
+    if (data.isDefault) el("span", "pinkie-model-setup__badge pinkie-model-setup__badge--default", title, "默认");
+    const points = Number.isFinite(data.points) ? `剩余 ${data.points.toLocaleString("en-US")} 积分` : "";
+    el("div", "pinkie-model-setup__provider-meta", copy, [`${data.modelCount || 0} 个模型`, points].filter(Boolean).join(" · "));
+    const actions = el("div", "pinkie-model-setup__provider-actions", head);
+    btn("刷新", `${B} ${B}--small`, actions, () => run("正在刷新…", refresh));
+    btn("退出登录", `${B} ${B}--small`, actions, () => run("正在退出…", async () => {
+      state.data = await call("logout", {}, 30000);
+      render();
+      setStatus("已退出登录。", "success");
+      modelsChanged();
+    }));
+  }
+
+  function render() {
+    if (!state.body) return;
+    state.body.replaceChildren();
+    if (state.data?.loggedIn && !state.data.expired) renderAccount();
+    else renderLogin();
+    if (state.data?.points === 0) setStatus("积分已用完。", "error");
+    else setStatus(state.data?.message || "", state.data?.message ? "error" : "");
+  }
+
+  async function refresh() {
+    state.data = await call("status");
+    render();
+  }
+
+  function mount(parent, before = null) {
+    const card = el("section", "pinkie-user-settings__card", null);
+    card.id = "pinkie-official-service";
+    parent.insertBefore(card, before);
+    const header = el("header", "pinkie-user-settings__card-header", card);
+    Pinkie.pageTools?.putIcon(el("span", "pinkie-user-settings__icon", header), "network");
+    el("h3", "pinkie-user-settings__card-title", header, "官方服务");
+    state.body = el("div", "pinkie-model-setup__list", card);
+    state.status = el("p", "pinkie-user-settings__status pinkie-model-setup__status", card);
+    state.status.hidden = true;
+    let tries = 0;
+    const start = () => {
+      if (!card.isConnected && tries > 0) return;
+      if (ready()) void refresh().catch((error) => { render(); setStatus(plainError(error), "error"); });
+      else if (++tries < 60) setTimeout(start, 500);
+    };
+    start();
+    return card;
+  }
+
+  Pinkie.official = Object.freeze({mount, refresh});
+})();

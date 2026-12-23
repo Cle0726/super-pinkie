@@ -3,7 +3,7 @@
 // 原生 :root[data-theme-mode=light] .btn{border-color:var(--input)} 在 Metre 里又被 --input: var(--metre-surface) !important 压成白。
 // 修法在 laolao-metre-skin.css「openclaw-cron-page .btn:not(.btn--primary):not(.primary):not(.danger) { border-color: var(--pk-a3-edge) !important }」。
 // 这里在真实安装的 OpenClaw Control UI + 碧琪注入上打开 /cron（cron.* 在页面里接到三条示例任务），读 getComputedStyle(按键).borderTopColor，
-// 把半透明边框混到它后面第一层不透明底上，算对比度。反例：从页面上删掉那两条新规则，日间至少一颗键必须掉回 3:1 以下。
+// 把半透明边框混到它后面第一层不透明底上，算对比度。反例：从页面上删掉那两条新规则并恢复已退役的历史浅色边框（生产头现在不再加载旧主题），日间至少一颗键必须掉回 3:1 以下。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -142,7 +142,7 @@ async function openCron(browser, origin, theme) {
   return opened;
 }
 
-test('#98 real page: /cron Run / Edit / ••• / Refresh borders use --pk-a3-edge and reach 3:1 against the page background, day and night; removing the rule drops day below 3:1', async (t) => {
+test('#98 real page: /cron Run / Edit / ••• / Refresh borders use --pk-a3-edge and reach 3:1 against the page background, day and night; restoring the retired border regression drops day below 3:1', async (t) => {
   let installed; let server; let browser;
   t.after(async () => { await browser?.close(); await server?.close(); installed?.cleanup(); });
   installed = installRealControlUi({repoRoot: REPO_ROOT});
@@ -180,7 +180,11 @@ test('#98 real page: /cron Run / Edit / ••• / Refresh borders use --pk-a3-
           return n;
         }, RULE);
         assert.equal(removed, 2, `反例：页面上没找到那两条新规则（找到 ${removed} 条）`);
-        await waitForStableEval(page, readEdges);   // 删规则后等皮肤颜色过渡走完，等连续两帧不再变
+        // K6 removes the legacy theme link, so deleting the override alone no longer
+        // reinstates the original white-on-white bug. Restore the exact historical
+        // border-color (only the measured secondary controls, not other theme rules).
+        await page.addStyleTag({content: `html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3) openclaw-cron-page .btn:not(.btn--primary):not(.primary):not(.danger) { border-color: rgba(255,255,255,.72) !important; }`});
+        await waitForStableEval(page, readEdges);   // 等历史边框生效并稳定
         const bad = (await page.evaluate(readEdges)).items;
         console.log(`ℹ day without the new rule: ${fmt(bad)}`);
         assert.ok(bad.length >= 10, `反例：删掉后量不到按键 — ${fmt(bad)}`);

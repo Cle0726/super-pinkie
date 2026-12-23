@@ -20,8 +20,13 @@ test('词频实验：键盘放入桶后，焦点仍在同一个桶的按钮上',
         await page.setViewportSize({width, height: 820});
         await page.evaluate(() => {
           const sidebar = window.__laolaoSidebar, request = sidebar.gwRequest.bind(sidebar);
+          const desk = window.Pinkie.learning.desk;
           const visual = {revision: 1, definition: {workers: 2}, state: {input: 'cat dog', assignments: {}, phase: 'map'}};
           sidebar.gwRequest = (method, params, ...args) => {
+            if (method === 'chat.history' && params.sessionKey === desk.conversationKey()) {
+              const inline = {v: 1, kind: 'mapreduce_lab', id: 'bucket-focus', sessionKey: params.sessionKey, title: '词频实验'};
+              return Promise.resolve({messages: [{role: 'toolResult', content: JSON.stringify({inline})}]});
+            }
             if (method === 'pinkie.learning.inline.get') return Promise.resolve({visual: structuredClone(visual)});
             if (method === 'pinkie.learning.inline.save') {
               visual.revision++;
@@ -29,14 +34,6 @@ test('词频实验：键盘放入桶后，焦点仍在同一个桶的按钮上',
               return Promise.resolve({visual: structuredClone(visual)});
             }
             return request(method, params, ...args);
-          };
-          const desk = window.__pinkieStudyDesk, deskRequest = desk.request.bind(desk);
-          desk.request = (method, params, ...args) => {
-            if (method === 'chat.history' && params.sessionKey === desk.conversationKey()) {
-              const inline = {v: 1, kind: 'mapreduce_lab', id: 'bucket-focus', sessionKey: params.sessionKey, title: '词频实验'};
-              return Promise.resolve({messages: [{role: 'toolResult', content: JSON.stringify({inline})}]});
-            }
-            return deskRequest(method, params, ...args);
           };
           document.documentElement.setAttribute('data-pinkie-desk-preview', '');
           desk.go('deskchat');

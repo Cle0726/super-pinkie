@@ -85,7 +85,9 @@ test('learning shell mounts once, restores native chat, and cleans up across ten
     assert.deepEqual(await page.evaluate(() => [qaMounts, qaUnmounts]), [1, 1]);
     await page.evaluate(() => Pinkie.learning.desk.go('today'));
     await page.keyboard.press('Alt+Meta+b');
-    assert.equal(await page.locator('.pk-wb').isVisible(), false);
+    // The fixture trigger and the bundled workbench panel share .pk-wb.
+    assert.equal(await page.locator('.pk-wb:not([role="application"])').isVisible(), false);
+    assert.equal(await page.locator('.pk-wb[role="application"]').isVisible(), false);
   });
 });
 test('pinned GSAP stays isolated, exact prototype tokens follow night mode', async () => {
@@ -93,14 +95,14 @@ test('pinned GSAP stays isolated, exact prototype tokens follow night mode', asy
     ? {exams: [], mastery: {subjects: []}, focus: {kind: 'set', title: '进度验收', payload: {size: 1}}}
     : {}}, async page => {
     assert.equal(await page.evaluate(() => Pinkie.learning.desk.motion.gsap?.version), '3.13.0');
-    assert.equal(await page.evaluate(() => Pinkie.learning.desk.tokens.get('paper')), '#FAF6F1');
+    assert.equal(await page.evaluate(() => Pinkie.learning.desk.tokens.get('paper').toUpperCase()), '#FAF6F1');
     // Day secondary ink reaches 4.5:1 on paper / paper-2 / card (B11 L7; was #87788D at 3:1, approved 2026-10-26).
-    assert.equal(await page.evaluate(() => Pinkie.learning.desk.tokens.get('ink-3')), '#726577');
-    assert.equal(await page.evaluate(() => Pinkie.learning.desk.tokens.get('pk-ink-3')), '#726577');
+    assert.equal(await page.evaluate(() => Pinkie.learning.desk.tokens.get('ink-3').toUpperCase()), '#726577');
+    assert.equal(await page.evaluate(() => Pinkie.learning.desk.tokens.get('pk-ink-3').toUpperCase()), '#726577');
     await page.locator('.task .go').waitFor();
     assert.match(await page.locator('.task .go').textContent(), /开始|去学|继续/);
     await page.getByRole('button', {name: '切换日间和夜间'}).click();
-    assert.equal(await page.evaluate(() => Pinkie.learning.desk.tokens.get('paper')), '#1C1620');
+    assert.equal(await page.evaluate(() => Pinkie.learning.desk.tokens.get('paper').toUpperCase()), '#1C1620');
     assert.equal(await page.locator('.rail').evaluate(n => n.getBoundingClientRect().width), 76);
   });
 });
@@ -306,11 +308,15 @@ test('blank Enter submits once, text entry stays literal, and command-K focuses 
 });
 test('the workbench stays hidden on desk pages but is usable from the learning conversation', async () => {
   await run({}, async page => {
-    assert.equal(await page.locator('.pk-wb').isVisible(), false);
+    // The fixture trigger and the bundled workbench panel share .pk-wb.
+    assert.equal(await page.locator('.pk-wb:not([role="application"])').isVisible(), false);
+    assert.equal(await page.locator('.pk-wb[role="application"]').isVisible(), false);
     await page.evaluate(() => Pinkie.learning.desk.go('chat')); await page.waitForFunction(() => document.documentElement.dataset.pinkieStudyDesk === 'chat');
-    assert.equal(await page.locator('.pk-wb').isVisible(), true);
+    assert.equal(await page.locator('.pk-wb:not([role="application"])').isVisible(), true);
     await page.evaluate(() => Pinkie.learning.desk.go('today')); await page.waitForFunction(() => document.documentElement.dataset.pinkieStudyDesk !== 'chat');
-    assert.equal(await page.locator('.pk-wb').isVisible(), false);
+    // The fixture trigger and the bundled workbench panel share .pk-wb.
+    assert.equal(await page.locator('.pk-wb:not([role="application"])').isVisible(), false);
+    assert.equal(await page.locator('.pk-wb[role="application"]').isVisible(), false);
   });
 });
 test('today ask bar has a send button, shows sending, keeps the text and explains a failed send', async () => {

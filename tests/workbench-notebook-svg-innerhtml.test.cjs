@@ -1,6 +1,6 @@
 // P1 regression: exercise actual compiled native notebook, not extracted source.
 // All file data / notebook RPCs are synthetic; never run/restart a kernel.
-const {before,after,test}=require('node:test');
+const {before,test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -8,7 +8,11 @@ const path=require('node:path');
 let installed,server,browser,session,legacyRequests=[];
 const SVG_ATTACK='<svg xmlns="http://www.w3.org/2000/svg" onload="window.__pwnedSvg=1"><script>window.__pwnedScript=1</script>'
   + '<foreignObject><img src=x onerror="window.__pwnedImg=1"></foreignObject><circle r="4"/></svg>';
-before(async()=>{
+before(async (t) => {
+  t.after(async () => {
+    try{assert.deepEqual(legacyRequests,[]);assert.deepEqual(session?.pageErrors||[],[]);}
+    finally{try{await session?.context.close()}finally{try{await browser?.close()}finally{try{await server?.close()}finally{installed?.cleanup()}}}}
+  });
   const {installRealControlUi,launchRealBrowser,openRealScenePage,startRealUiServer}=await import('./visual/lib/real-harness.mjs');
   installed=installRealControlUi();
   const controlUiDir=path.join(installed.runDir,'native-notebook');
@@ -29,10 +33,6 @@ before(async()=>{
   });
   assert.deepEqual(contract,{keys:['ENDPOINT','call','open','render'],own:true,frozen:true,endpoint:'gateway-rpc',mirror:true});
 },{timeout:180000});
-after(async()=>{
-  try{assert.deepEqual(legacyRequests,[]);assert.deepEqual(session?.pageErrors||[],[]);}
-  finally{try{await session?.context.close()}finally{try{await browser?.close()}finally{try{await server?.close()}finally{installed?.cleanup()}}}}
-});
 
 async function renderNotebook(outputs){
   return session.page.evaluate(outputs=>{

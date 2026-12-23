@@ -37,7 +37,7 @@ async function openMathLab(page) {
       }
       return request.call(sidebar, method, params, ...args);
     };
-    await window.__pinkieLearningPractice.open(sessionKey);
+    await window.Pinkie.learning.practice.open(sessionKey);
   }, {...spec, state: createPracticeState(spec)});
   await page.getByRole('button', {name: '数学', exact: true}).click();
 }
