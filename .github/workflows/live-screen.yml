@@ -24,7 +24,7 @@ jobs:
         env: {PINKIE_LIVE_SHOT: "${{ github.workspace }}\\live.jpg"}
         run: |
           $env:PINKIE_LIVE_REAL_ROOT = Join-Path $env:RUNNER_TEMP 'core\package.json'
-          node --test --test-concurrency=1 --test-reporter=spec tests/live-screen-real.test.mjs tests/computer-tool-real.test.mjs
+          node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs --test-concurrency=1 --test-reporter=spec tests/live-screen-real.test.mjs tests/computer-tool-real.test.mjs
       - if: always()
         uses: actions/upload-artifact@v4
         with: {name: live-screen, path: live.jpg, if-no-files-found: ignore}
