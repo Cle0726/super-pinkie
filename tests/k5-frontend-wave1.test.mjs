@@ -62,14 +62,14 @@ test('WebKit backdrop-filter prefixes and vh fallbacks before dvh are present', 
   for (const rel of [
     'ui/injections/laolao-learning-stage.css',
     'ui/injections/laolao-companion.css',
-    'ui/injections/laolao-update-dialog.css',
   ]) {
     const css = read(rel);
     assert.match(css, /-webkit-backdrop-filter:/, `missing -webkit-backdrop-filter in ${rel}`);
   }
   // Notes/vocabulary styles are native now. Keep the same prefix guarantee
   // on their exact dialog backdrops in the real packaged UI.
-  const native = await controlStyles('.pinkie-desk-notes .n-dialog::backdrop', '.v-dialog::backdrop');
+  const native = await controlStyles('.pinkie-desk-notes .n-dialog::backdrop', '.v-dialog::backdrop', '#pinkie-update-v2');
+  assert.match(native, /#pinkie-update-v2\{[^}]*-webkit-backdrop-filter:/);
   assert.match(native, /#pinkie-study-desk \.pinkie-desk-notes \.n-dialog::backdrop\{[^}]*-webkit-backdrop-filter:\s*blur\(8px\)/);
   assert.match(native, /#pinkie-study-desk \.v-dialog::backdrop\{[^}]*-webkit-backdrop-filter:\s*blur\(8px\)/);
   assert.match(native, /\.laolao-ask\{[^}]*max-height:calc\(100vh - 24px\);max-height:calc\(100dvh - 24px\)/);

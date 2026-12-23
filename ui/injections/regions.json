@@ -182,12 +182,9 @@
         "laolao-page-tools.css", "laolao-page-tools.js", "laolao-settings-user.css",
         "laolao-settings-user.js",
         "laolao-power-settings.css",
-        "laolao-power-settings.js",
         "laolao-memory.css",
         "laolao-memory.js",
-        "laolao-material-preview.css",
         "laolao-material-preview.js",
-        "laolao-update-dialog.css",
         "laolao-update-dialog.js"
       ]
     },

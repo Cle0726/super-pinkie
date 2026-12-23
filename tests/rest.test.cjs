@@ -75,14 +75,15 @@ test('自动减负 is off by default; on is remembered; off leaves stored config
   assert.equal(again.saved.size, 0);
 });
 
-test('retained canvas and tuning consumers still honor the rest contract', () => {
+test('retained canvas and tuning consumers still honor the rest contract', async () => {
   const rig=read('ui/injections/laolao-buddy-rig.js');
   assert.match(rig,/!window\.__pinkieRest\?\.rest\) \{ this\.last = 0;/);
   assert.match(rig,/removeEventListener\("pinkie:rest-change", this\.onVis\)/);
   const companion=read('ui/injections/laolao-companion.js');
   assert.match(companion,/window\.__pinkieRest\?\.away && canvas && canvas\.parentElement === card/);
   assert.match(companion,/addEventListener\("pinkie:rest-change", sync\)/);
-  const power=read('ui/injections/laolao-power-settings.js');
-  assert.match(power,/kind: "auto", title: "卡的时候自动减负"/);
-  assert.match(power,/T\(\)\?\.setAuto\(value\)/);
+  const {nativePowerSnapshot}=await import('./helpers/native-power-settings.mjs');
+  const power=await nativePowerSnapshot();
+  assert.ok(power.groups.some(row=>row.kind==='auto'&&row.title==='卡的时候自动减负'));
+  assert.equal(power.autoChanged,true,'actual native toggle reaches the shared T.setAuto state');
 });

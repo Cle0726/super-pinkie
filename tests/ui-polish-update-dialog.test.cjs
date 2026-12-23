@@ -17,7 +17,7 @@ test.after(async () => {
 // defer tag has been observed. This exercises the Product install ordering and
 // native background's compatibility bind, not a second copy of updater logic.
 async function bootNativeBackground(page) {
-  const {bootControlUi}=await import('./helpers/control-ui-native.mjs');
+  const {entry}=await (await import('../tools/study-desk/control-assets.mjs')).controlAssets();
   const src=new URL('/laolao-update-dialog.js?native-background-fixture=1',page.url()).href;
   let release;
   const gate=new Promise(done=>{release=done});
@@ -31,7 +31,9 @@ async function bootNativeBackground(page) {
       document.head.append(script);
     },src);
     try {
-      await bootControlUi(page,()=>typeof window.Pinkie?.updates?.run==='function');
+      await page.addScriptTag({path:path.join(ui,'laolao-dom-watch.js')});
+      await page.evaluate(src=>{const script=document.createElement('script');script.type='module';script.src=src;document.head.append(script)},new URL(entry,page.url()).href);
+      await page.waitForFunction(()=>typeof window.Pinkie?.updates?.run==='function');
       assert.equal(await page.evaluate(()=>typeof window.__pinkieUpdateDialog?.open),'undefined','pending legacy dialog retains foreground ownership');
     }finally{release();}
     await page.waitForFunction(()=>typeof window.__pinkieUpdateDialog?.open==='function');
@@ -43,9 +45,8 @@ async function bootNativeBackground(page) {
 test('静默更新不抢焦点：同版不下载，坏线路切换，校验后跨重载只提示一次，点击才安装', {skip:!playwright}, async () => {
   const page = await newPage();
   try {
-    const url='http://updates-fixture.invalid/updates';
-    await page.route('**/*',r=>r.request().url()===url&&r.request().isNavigationRequest()?r.fulfill({contentType:'text/html; charset=utf-8',body:
-      '<html data-laolao-mode="chat"><body><input id="typing"><div id="pinkie-native-window-controls"><button data-act="update"></button></div></body></html>'}):r.abort());
+    await page.setContent('<html data-laolao-mode="chat"><head></head><body><input id="typing"><div id="pinkie-native-window-controls"><button data-act="update"></button></div></body></html>');
+    const url=await (await import('./helpers/update-dialog-native-style.mjs')).mountNativeUpdateStyle(page);
     async function load() {
       await page.goto(url);
       await page.evaluate(()=>{
@@ -99,9 +100,8 @@ test('静默更新不抢焦点：同版不下载，坏线路切换，校验后�
 test('断网后恢复：不重复下载或抢焦点，已装上同版后清掉旧提示、徽标和安装入口', {skip:!playwright,timeout:30000}, async()=>{
   const page=await newPage();
   try {
-    const url='http://updates-fixture.invalid/offline';
-    await page.route('**/*',r=>r.request().url()===url&&r.request().isNavigationRequest()?r.fulfill({contentType:'text/html; charset=utf-8',body:'<html data-laolao-mode="chat"><body><input id="typing"><div id="pinkie-native-window-controls"><button data-act="update" title="检查更新" aria-label="主动拉取更新"></button></div></body></html>'}):r.abort());
-    await page.goto(url);
+    await page.setContent('<html data-laolao-mode="chat"><head></head><body><input id="typing"><div id="pinkie-native-window-controls"><button data-act="update" title="检查更新" aria-label="主动拉取更新"></button></div></body></html>');
+    await (await import('./helpers/update-dialog-native-style.mjs')).mountNativeUpdateStyle(page);
     await page.evaluate(()=>{
       window.mock={current:'4.1',version:'4.2.0',network:'interrupted',downloads:0,installs:0};
       const m=window.mock;
@@ -150,7 +150,7 @@ test('real progress, unknown total, background continuation and retry', {skip: !
   const page = await newPage();
   try {
     await page.setContent('<!doctype html><html data-pinkie-platform="windows" data-laolao-mode="chat"><head></head><body><button id="origin">更新</button></body></html>');
-    await page.addStyleTag({path:path.join(ui,'laolao-update-dialog.css')});
+    await (await import('./helpers/update-dialog-native-style.mjs')).mountNativeUpdateStyle(page);
     await page.addScriptTag({path:path.join(ui,'laolao-update-dialog.js')});
     await page.evaluate(() => {
       window.testUpdate={calls:0};
@@ -203,7 +203,7 @@ test('Mac native bridge carries unknown-size progress, release notes and install
   const page = await newPage();
   try {
     await page.setContent('<!doctype html><html data-laolao-mode="project"><head></head><body></body></html>');
-    await page.addStyleTag({path:path.join(ui,'laolao-update-dialog.css')});
+    await (await import('./helpers/update-dialog-native-style.mjs')).mountNativeUpdateStyle(page);
     await page.addScriptTag({path:path.join(ui,'laolao-update-dialog.js')});
     await page.evaluate(() => {
       window.__pinkieMacUpdaterV2=true;window.macMessages=[];
