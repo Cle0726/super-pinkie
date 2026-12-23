@@ -95,7 +95,8 @@ test('only the phone app gets through: nothing can pose as the local console to 
   const app = await r.phone(ph, pc.id);
   app.send(connect('openclaw-android')); app.send('later frames are not inspected');
   await until(() => app.inbox.length === 3, 'phone app admitted');
-  for (const first of [connect('openclaw-control-ui'), connect('gateway-client'), connect('cli'), connect('openclaw-android', null), '{"type":"req","method":"health"}', 'nonsense', Buffer.from(connect('openclaw-android'))]) {
+  const apple = await r.phone(ph, pc.id); apple.send(Buffer.from(connect('openclaw-ios'))); await until(() => apple.inbox.length === 2, 'the iOS app sends its JSON as binary frames');
+  for (const first of [connect('openclaw-control-ui'), connect('gateway-client'), connect('cli'), connect('openclaw-android', null), '{"type":"req","method":"health"}', 'nonsense', Buffer.from(connect('openclaw-control-ui')), Buffer.from('nonsense')]) {
     const ws = await r.phone(ph, pc.id);
     ws.send(first);
     assert.equal((await ws.closed).code, 4005);

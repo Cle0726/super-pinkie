@@ -62,8 +62,10 @@ export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = glob
     if (!phone) return;
     const item = frame.type === TEXT ? frame.payload.toString('utf8') : Uint8Array.from(frame.payload);
     if (!phone.admitted) {
-      if (join && item === JOIN) return void answerJoin(frame.channel, phone);
-      if (!admit(item)) { closePhone(frame.channel, 4005, 'phone app only'); return send(frame.channel, CLOSE, JSON.stringify({code: 4005, reason: 'phone app only'})); }
+      // iOS 的连接库把 JSON 当二进制帧发，一样要先认身份。
+      const first = typeof item === 'string' ? item : frame.payload.toString('utf8');
+      if (join && first === JOIN) return void answerJoin(frame.channel, phone);
+      if (!admit(first)) { closePhone(frame.channel, 4005, 'phone app only'); return send(frame.channel, CLOSE, JSON.stringify({code: 4005, reason: 'phone app only'})); }
       phone.admitted = true;
     }
     if (phone.queue) {
