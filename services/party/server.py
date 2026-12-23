@@ -21,6 +21,7 @@ import threading
 import time
 from urllib.parse import urlparse, parse_qs
 import uuid
+from zipfile import BadZipFile, ZipFile
 
 # See services/context/setup.py: cp1252 stdout on a non-UTF-8 Windows locale
 # would break the Chinese "started" print below.
@@ -1171,11 +1172,11 @@ class Handler(BaseHTTPRequestHandler):
             paths = {'/': ROOT / 'ui/party/index.html', '/party.js': ROOT / 'ui/party/party.js',
                      '/party.css': ROOT / 'ui/party/party.css', '/princess.png': ROOT / 'ui/assets/laolao-party-princess.png'}
             paths.update({'/party-art.css': ROOT / 'ui/party/party-art.css',
-                          '/party-motion.js': ROOT / 'ui/injections/laolao-motion.js',
+                          '/party-motion.js': ROOT / 'ui/party/assets/party-motion.js',
                           '/party-drafts.js': ROOT / 'ui/party/party-drafts.js',
                           '/party-room-art.js': ROOT / 'ui/party/party-room-art.js',
-                          '/usage-stats.js': ROOT / 'ui/injections/laolao-usage-stats.js',
-                          '/usage-stats.css': ROOT / 'ui/injections/laolao-usage-stats.css',
+                          '/usage-stats.js': ROOT / 'ui/party/assets/usage-stats.js',
+                          '/usage-stats.css': ROOT / 'ui/party/assets/usage-stats.css',
                           '/avatar.png': ROOT / 'ui/assets/laolao-party-avatar-v1.png',
                           '/entrance.png': ROOT / 'ui/assets/laolao-party-entrance-v1.png',
                           '/wallpaper.png': ROOT / 'ui/assets/laolao-party-wallpaper-v1.png'})
@@ -1183,8 +1184,23 @@ class Handler(BaseHTTPRequestHandler):
                          'room-invitation', 'room-notebook', 'room-giftbox', 'room-toolbox', 'workbench'):
                 paths['/' + name + '.png'] = ROOT / ('ui/assets/laolao-party-' + name + '-v1.png')
             target = paths.get(parsed.path)
-            if target and target.is_file():
-                return self.reply(200, target.read_bytes(), mimetypes.guess_type(str(target))[0] or 'application/octet-stream')
+            if target:
+                # The Mac hotfix copier copies only flat regular files from
+                # the page directory. A fresh build also carries assets/.
+                # Prefer the matching flat pack so old nested files cannot
+                # shadow a newer hotfix. Only explicit static routes can
+                # select a member; there is no public archive/directory route.
+                asset_root = ROOT / 'ui/party/assets'
+                pack = asset_root.parent / 'assets.zip'
+                if target.parent == asset_root and pack.is_file():
+                    try:
+                        with ZipFile(pack) as archive:
+                            content = archive.read(target.name)
+                    except (BadZipFile, KeyError):
+                        return self.reply(404, {'error': '静态资源不存在'})
+                    return self.reply(200, content, mimetypes.guess_type(str(target))[0] or 'application/octet-stream')
+                if target.is_file():
+                    return self.reply(200, target.read_bytes(), mimetypes.guess_type(str(target))[0] or 'application/octet-stream')
             return self.reply(404, {'error': '页面不存在'})
         except (ValueError, TypeError, OSError) as error:
             self.reply(400, {'error': str(error)})

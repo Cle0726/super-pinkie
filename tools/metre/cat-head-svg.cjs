@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// 由像素黑猫的帧数据（ui/injections/laolao-metre-cat-frames.js 的 HEAD）生成模式菜单里的静态猫头
-// ui/assets/laolao-mode-metre.svg。帧数据不改，这里只换一种画法；改了帧要重新跑：
+// 由工具自有 cat-head-data.json 的 HEAD 与 PALETTE 生成模式菜单里的静态猫头
+// ui/assets/laolao-mode-metre.svg。静态数据独立维护，不依赖控制台动画注入；改了数据要重新跑：
 //   node tools/metre/cat-head-svg.cjs
 const fs = require('fs');
 const path = require('path');
-const cat = require('../../ui/injections/laolao-metre-cat-frames.js');
+const cat = require('./cat-head-data.json');
 const rows = cat.HEAD;
 const w = Math.max(...rows.map(r => r.length)), h = rows.length;
 const pad = 1, size = Math.max(w, h) + pad * 2;
