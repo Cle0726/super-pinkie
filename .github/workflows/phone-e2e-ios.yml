@@ -40,7 +40,7 @@ jobs:
           echo "PHONE=$phone" >> "$GITHUB_ENV"
           xcrun simctl boot "$phone"
           (cd cle-core/apps/ios/Pinkie && xcodegen generate && xcodebuild build-for-testing -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$phone" -derivedDataPath "$WORK/build" \
-            PINKIE_BASE_URL='http:/$()/127.0.0.1:8480' CODE_SIGNING_ALLOWED=NO > "$WORK/build.log" 2>&1) & build=$!
+            PINKIE_BASE_URL='http:/$()/127.0.0.1:8480' > "$WORK/build.log" 2>&1) & build=$!
           node tools/core/manifest.mjs install --core cle --prefix "$WORK/core"
           npm install --prefix "$WORK/deps" --no-save --no-package-lock --no-audit --no-fund ws@8.23.0
           npm install --prefix "$WORK/live" --no-save --no-package-lock --no-audit --no-fund @trycua/cua-driver@0.85.0
@@ -56,7 +56,7 @@ jobs:
           for look in light dark; do
             xcrun simctl ui "$PHONE" appearance $look
             (cd cle-core/apps/ios/Pinkie && xcodebuild test-without-building -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -derivedDataPath "$WORK/build" \
-              PINKIE_BASE_URL='http:/$()/127.0.0.1:8480' CODE_SIGNING_ALLOWED=NO -only-testing:PinkieUITests -resultBundlePath "$WORK/$look.xcresult" > "$WORK/test-$look.log" 2>&1) && ok=1 || ok=0
+              PINKIE_BASE_URL='http:/$()/127.0.0.1:8480' -only-testing:PinkieUITests -resultBundlePath "$WORK/$look.xcresult" > "$WORK/test-$look.log" 2>&1) && ok=1 || ok=0
             xcrun xcresulttool export attachments --path "$WORK/$look.xcresult" --output-path "$WORK/shots-$look" || true
             grep -E "error:|Test Case|没等到" "$WORK/test-$look.log" | tail -20
             [ $ok = 1 ]
