@@ -68,11 +68,12 @@ test(`read-image trace displays the correct image, survives restart, and stays s
         el.innerHTML='<button class="chat-tool-msg-summary">读取图片</button>';document.querySelector('#rows').append(el)});
       window.fixtureTraceEvents=[];window.addEventListener('pinkie:tool-trace',event=>window.fixtureTraceEvents.push({callId:event.detail.callId,sessionKey:event.detail.sessionKey}));
       window.__laolaoSidebar={gwRequest:async (method,params)=>{if(method!=='pinkie.toolTrace.list')throw Error('fixture supports only toolTrace.list');return fetch('/trace?session='+encodeURIComponent(params.sessionKey)).then(r=>r.json())}};
-    </script><script src="/laolao-image-viewer.js"></script><script type="module" src="${entry}"></script>`;
+    </script><script type="module" src="${entry}"></script>`;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (url.pathname.startsWith('/pinkie-tool-image/')) return serveToolImage(store, req, res);
     if (url.pathname === '/trace') {res.setHeader('Content-Type','application/json');res.end(JSON.stringify(store.list(url.searchParams.get('session'))));return;}
+    if (url.pathname === '/fixture-image.png') {res.setHeader('Content-Type','image/png');res.end(fs.readFileSync(assetA));return;}
     if (url.pathname === '/') {res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html);return;}
     if (url.pathname.startsWith('/assets/')) {
       const root = path.resolve(installed.controlUiDir, 'assets');
@@ -81,7 +82,7 @@ test(`read-image trace displays the correct image, survives restart, and stays s
         res.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'application/octet-stream'); res.end(fs.readFileSync(file)); return;
       }
     }
-    if (/^\/laolao-(?:image-viewer)\.js$/.test(url.pathname) || /^\/laolao-(?:theme|tool-rows|tool-images)\.css$/.test(url.pathname)) {
+    if (/^\/laolao-(?:theme|tool-rows|tool-images)\.css$/.test(url.pathname)) {
       res.setHeader('Content-Type',url.pathname.endsWith('.css')?'text/css':'text/javascript');res.end(fs.readFileSync(path.join(repo,'ui/injections',url.pathname.slice(1))));return;
     }
     res.statusCode=404;res.end();
@@ -93,10 +94,12 @@ test(`read-image trace displays the correct image, survives restart, and stays s
     await page.context().routeWebSocket('**/*', socket => socket.close());
     await page.route('**/*', route => new URL(route.request().url()).origin === `http://127.0.0.1:${server.address().port}` ? route.continue() : route.abort());
     await page.goto(`http://127.0.0.1:${server.address().port}/?session=${encodeURIComponent(sessionKey)}`);
-    await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function' && typeof window.__pinkieToolImages?.refresh === 'function');
+    await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function' && typeof window.__pinkieToolImages?.refresh === 'function' && typeof window.__laolaoImageViewer?.open === 'function');
     assert.equal(await page.locator('script[src*="laolao-tool-kind.js"]').count(), 0);
     assert.equal(await page.locator('script[src*="laolao-tool-images.js"]').count(), 0);
     assert.equal(await page.evaluate(() => window.Pinkie.toolImages === window.__pinkieToolImages), true, 'native boot owns the bridge');
+    assert.equal(await page.locator('script[src*="laolao-image-viewer.js"]').count(), 0);
+    assert.equal(await page.evaluate(() => window.Pinkie.imageViewer === window.__laolaoImageViewer), true, 'native viewer owns the compatibility bridge');
     const model = await page.evaluate(() => {
       const api = window.__pinkieToolImages;
       const images = [1,2,3,4,5].map(n => ({name:`截图 ${n}.png`,url:`/pinkie-tool-image/a/${n}?key=k`,exists:true}));
@@ -137,8 +140,45 @@ test(`read-image trace displays the correct image, survives restart, and stays s
     await page.locator('#row0 .pinkie-tool-thumb').click();
     assert.equal(await page.locator('#laolao-image-viewer img').getAttribute('alt'), '第一张.png');
     await page.locator('#laolao-image-viewer button').click();
+    // The old static selector assertions in material-preview, progress-ui and
+    // metre-thumbs now exercise the actual bundled viewer and real DOM clicks.
+    await page.evaluate(() => {
+      const fixture = document.createElement('section'); fixture.id = 'viewer-fixture';
+      fixture.innerHTML = `<button id="chat-trigger"><img class="chat-message-image" src="/fixture-image.png" alt="聊天图片"></button>
+        <button id="material-trigger"><img class="chat-tool-card__preview-image" src="/fixture-image.png" alt="材料预览"></button>
+        <button id="cm-trigger" class="cm-image"><img src="/fixture-image.png" alt=""></button>
+        <button id="attachment-trigger" class="chat-attachment"><img src="/fixture-image.png" alt="输入附件"></button>`;
+      document.body.append(fixture);
+    });
+    for (const [trigger,alt] of [['chat-trigger','聊天图片'],['material-trigger','材料预览'],['cm-trigger','碧琪带来的图片']]) {
+      const image=page.locator(`#${trigger} img`);
+      await page.locator(`#${trigger}`).focus();
+      await image.click({modifiers:['Control']});
+      assert.equal(await page.locator('#laolao-image-viewer').count(),0,'modifiers leave stock behavior alone');
+      await image.click();
+      const viewer=page.locator('#laolao-image-viewer');
+      assert.equal(await viewer.getAttribute('role'),'dialog');
+      assert.equal(await viewer.getAttribute('aria-modal'),'true');
+      assert.equal(await viewer.locator('img').getAttribute('alt'),alt);
+      assert.equal(await viewer.locator('img').getAttribute('src'), 'http://127.0.0.1:' + server.address().port + '/fixture-image.png');
+      assert.equal(await page.evaluate(()=>document.activeElement?.className),'laolao-image-viewer__close');
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(()=>document.activeElement?.className),'laolao-image-viewer__close');
+      await viewer.locator('img').click();
+      assert.equal(await viewer.count(),1,'image click is not backdrop dismissal');
+      await viewer.locator('button').focus();
+      await page.keyboard.press('Escape');
+      assert.equal(await viewer.count(),0);
+      assert.equal(await page.evaluate(()=>document.activeElement?.id),trigger,'return focus to exact opener');
+    }
+    await page.locator('#attachment-trigger img').click();
+    assert.equal(await page.locator('#laolao-image-viewer').count(),0,'generic viewer does not capture a composer attachment');
+    await page.evaluate(()=>window.__laolaoImageViewer.open('/fixture-image.png','桥接预览'));
+    assert.equal(await page.locator('#laolao-image-viewer img').getAttribute('alt'),'桥接预览');
+    await page.evaluate(()=>window.__laolaoImageViewer.close());
+    assert.equal(await page.locator('#laolao-image-viewer').count(),0);
     store = new ToolTraceStore({root: stateRoot});
-    await page.reload(); await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function' && typeof window.__pinkieToolImages?.refresh === 'function');
+    await page.reload(); await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function' && typeof window.__pinkieToolImages?.refresh === 'function' && typeof window.__laolaoImageViewer?.open === 'function');
     await page.evaluate(() => window.__pinkieToolImages.refresh());
     assert.equal(await page.locator('#row1 .pinkie-tool-thumb img').getAttribute('alt'), '第二张.png');
     // A genuine image request failing after its trace was listed must degrade
@@ -147,7 +187,7 @@ test(`read-image trace displays the correct image, survives restart, and stays s
     const missingImage = url => url.origin === new URL(page.url()).origin && url.pathname === new URL(imageBPath, page.url()).pathname;
     await page.route(missingImage, route => route.fulfill({status:404,body:'gone'}));
     await page.reload();
-    await page.waitForFunction(() => typeof window.__pinkieToolImages?.refresh === 'function');
+    await page.waitForFunction(() => typeof window.__pinkieToolImages?.refresh === 'function' && typeof window.__laolaoImageViewer?.open === 'function');
     await page.evaluate(() => window.__pinkieToolImages.refresh());
     await page.locator('#row1 .pinkie-tool-thumb.is-gone').waitFor();
     assert.equal(await page.locator('#row1 .pinkie-tool-thumb').textContent(), '图片已不在');

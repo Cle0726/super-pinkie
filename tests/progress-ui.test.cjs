@@ -38,13 +38,13 @@ test('native streaming display/v3→v4 migration preserved for all five modes, e
 test('work stream presentation enables thinking by default while keeping duplicate native boxes hidden',()=>{
   const cardCss=read('ui/injections/laolao-process-card.css');
   const css=read('ui/injections/laolao-theme.css');
-  const viewer=read('ui/injections/laolao-image-viewer.js');
   assert.match(cardCss,/\.chat-group \.chat-thinking\s*\{\s*display:\s*none !important;\s*\}/);
   assert.match(css,/\.chat-bubble\.streaming/);
   assert.match(css,/\.chat-activity-group/);
   assert.match(css,/\.chat-tool-msg-collapse/);
   assert.match(css,/\.chat-tool-card__preview\[data-kind="image"\]/);
-  assert.match(viewer,/\.chat-message-image, \.chat-tool-card__preview-image, \.cm-image img/);
+  // The same three viewer trigger selectors are exercised by real clicks in
+  // tool-images-e2e.test.mjs against the compiled native bundle.
 });
 
 function textFixture(value,{role='assistant',kind='reply',quoted=false,sentinel=true}={}){

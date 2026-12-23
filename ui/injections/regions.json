@@ -68,7 +68,6 @@
         "laolao-sidebar.js",
         "laolao-sidebar-surface.css",
         "laolao-side-layout.css",
-        "laolao-side-layout.js",
         "laolao-session-list.js",
         "laolao-session-cards.css",
         "laolao-session-cards.js",
@@ -89,8 +88,7 @@
         "laolao-mode-transition-fx.css",
         "laolao-mode-transition-fx.js",
         "laolao-mode-menu-fx.css",
-        "laolao-party-entry.js",
-        "laolao-roundtable-entry.js"
+        "laolao-party-entry.js"
       ]
     },
     {
@@ -152,7 +150,6 @@
         "laolao-artifacts.js",
         "laolao-desktop-apps.js",
         "laolao-phrases.js",
-        "laolao-image-viewer.js",
         "laolao-link-viewer.js",
         "laolao-resume.js",
         "laolao-thread-events.js",
@@ -224,7 +221,6 @@
         "laolao-metre-lock.css",
         "laolao-metre-lock.js",
         "laolao-metre-prompts.js",
-        "laolao-metre-transition.js",
         "laolao-metre-prefs.js",
         "laolao-metre-keys.css",
         "laolao-metre-backstage.js",

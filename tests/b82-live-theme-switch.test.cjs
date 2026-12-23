@@ -59,17 +59,9 @@ const load = (e, files) => { for (const file of files) vm.runInContext(read(INJ 
 
 const LIGHT_BG = '#F7F6F3', DARK_BG = '#151514';
 
-test('B82: Metre 过场的底色只跟 data-pinkie-night 走，保存浅色 + 系统深色时仍是浅色', async () => {
-  const e = load(env({systemDark: true}), ['laolao-metre-transition.js']);
-  await e.window.PinkieMetreTransition.leave().covered;
-  assert.ok(e.fills.includes(LIGHT_BG), '没有 data-pinkie-night 时应画浅色谱纸');
-  assert.ok(!e.fills.includes(DARK_BG), '不能被系统外观带成深色');
-
-  e.attrs['data-pinkie-night'] = '';   // 页面开着时切到深色：下一次过场当场取色
-  e.fills.length = 0;
-  await e.window.PinkieMetreTransition.leave().covered;
-  assert.ok(e.fills.includes(DARK_BG), '打上 data-pinkie-night 后应画深色谱纸');
-  assert.ok(!e.fills.includes(LIGHT_BG));
+test('B82: Metre 过场的底色只跟 data-pinkie-night 走，保存浅色 + 系统深色时仍是浅色', async t => {
+  const {assertNativeLiveTransitionTheme}=await import('./helpers/metre-transition.mjs');
+  await assertNativeLiveTransitionTheme(t);
 });
 
 test('B82: Metre 原生启动闪屏不靠 @media (prefers-color-scheme: dark) 上深色，只认 data-pinkie-night / data-theme', async () => {

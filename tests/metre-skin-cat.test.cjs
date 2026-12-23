@@ -381,17 +381,15 @@ test('Metre 背景脚本由内核加载，产品保留背景层叠规则', () =>
 });
 
 // ---------- 11-15 第六版：切换进 Metre 的「预备拍」过场、首页速度记号、看板亮在点阵上 ----------
-test('Metre v6: count-in transition is wired into the switcher, declines under reduced motion, never leaves a resident loop', () => {
+test('Metre v6: count-in transition is wired into the switcher, declines under reduced motion, never leaves a resident loop', async t => {
   const head = read(INJ + 'laolao-head.fragment.html');
-  assert.match(head, /laolao-metre-transition\.js/);
+  assert.doesNotMatch(head, /laolao-metre-transition\.js/);
   const switcher = read(INJ + 'laolao-mode-switcher.js');
   assert.match(switcher, /if \(mode\.plain\) \{[\s\S]{0,700}PinkieMetreTransition\?\.play/, 'Metre 走自己的过场');
-  const src = read(INJ + 'laolao-metre-transition.js');
-  assert.match(src, /if \(reduced\(\)\) return null;/, '减少动态效果时不放过场');
-  assert.doesNotMatch(src.replace(/\/\*[\s\S]*?\*\//g, ''), /setInterval|WebGL|\.png|\.webp/, '只用 canvas 点阵，不用图片、不留常驻计时器');
-  assert.match(src, /const LOGO = \[/, '过场里有像素 M（当谱号）');
-  assert.doesNotMatch(src, /LaolaoMetreCat/, '小猫去掉了（用户 11-23）');
-  assert.match(src, /overlay\.remove\(\)/);
+  const {transitionPage,assertNativeReducedTransition,assertNativeEntryTransition}=await import('./helpers/metre-transition.mjs');
+  const page=await transitionPage(t);
+  await assertNativeReducedTransition(t,page);
+  await assertNativeEntryTransition(t,page);
 });
 
 test('Metre v6 home: tempo mark above the prompt, board art drawn on the backdrop, cobalt accent', () => {
@@ -540,11 +538,9 @@ test('Metre board slides and refreshes', () => {
 });
 
 // ---------- 11-23 整页进场 / 换页（用户：「整页的进场和换页动画，像 Son Daven」） ----------
-test('Metre 11-24 page moments: the count-in lifts the baton and lands the score on the downbeat; a session switch turns the page; home lights and the melodic prompt are called directly; a low band keeps only a staff; reduced motion has none', () => {
-  const transition = read(INJ + 'laolao-metre-transition.js');
-  assert.doesNotMatch(transition, /LaolaoMetreCat/, '小猫去掉了（用户 11-23）');
-  assert.match(transition, /const COVER = 380, OPEN = 420, B = 250, FIRST = 450, HOLD = 1250;/, '第 1 版「音符跳动」的时间线，总长约 1.67 秒');
-  assert.match(transition, /if \(!alive\) return;\n      window\.dispatchEvent\(new CustomEvent\('pinkie:metre-sweep'/, '翻开时告诉页面');
+test('Metre 11-24 page moments: the count-in lifts the baton and lands the score on the downbeat; a session switch turns the page; home lights and the melodic prompt are called directly; a low band keeps only a staff; reduced motion has none', async t => {
+  const {assertNativeEntryTransition}=await import('./helpers/metre-transition.mjs');
+  await assertNativeEntryTransition(t);
   assert.doesNotMatch(read(INJ + 'laolao-head.fragment.html'), /laolao-metre-stagefx\.js/);
   const home = read(INJ + 'laolao-metre-home.js');
   assert.match(home, /window\.addEventListener\('pinkie:metre-sweep', \(\) => enter\(false\)\);/);

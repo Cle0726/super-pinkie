@@ -8,11 +8,10 @@ import {fileURLToPath} from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
-test('改前缺口：laolao-image-viewer.js 的选择器不含输入框缩略图（K5-5 后原生模板随 cle-core 分发）', () => {
-  const viewer = read('ui/injections/laolao-image-viewer.js');
-  const sel = /closest\?\.\("([^"]+)"\)/.exec(viewer)?.[1] || '';
-  assert.ok(sel.includes('.chat-message-image'), sel);
-  assert.ok(!/chat-attachment/.test(sel), '看图器本身不管输入框缩略图：' + sel);
+test('通用看图器由原生内核接管，附件缩略图仍独立', () => {
+  assert.doesNotMatch(read('ui/injections/laolao-head.fragment.html'), /laolao-image-viewer\.js/);
+  // Generic image clicks and the attachment negative case run in the actual
+  // bundle in tool-images-e2e.test.mjs.
 });
 
 test('Metre 缩略图由内核接管，移除、文件和其他模式保留原生行为', async t => {

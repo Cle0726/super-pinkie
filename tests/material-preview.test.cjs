@@ -29,7 +29,6 @@ test('workspace files expose user-clicked actions and preview all supported mate
 test('materials stay inside the workspace rail and image click can reuse the existing full viewer', () => {
   const source = read('ui/injections/laolao-material-preview.js');
   const css = read('ui/injections/laolao-material-preview.css');
-  const imageViewer = read('ui/injections/laolao-image-viewer.js');
   assert.match(source, /panel\.className = `laolao-material-preview/);
   assert.match(source, /makeButton\("放大预览", "laolao-material-preview__expand"\)/);
   assert.match(source, /panel\.classList\.toggle\("is-expanded"\)/);
@@ -51,7 +50,9 @@ test('materials stay inside the workspace rail and image click can reuse the exi
   assert.match(css, /--laolao-material-preview-width/);
   assert.match(css, /\.laolao-material-preview__resize \{/);
   assert.match(css, /cursor: nwse-resize/);
-  assert.match(imageViewer, /chat-tool-card__preview-image/);
+  // Actual material-thumbnail clicks into the native viewer are covered by
+  // tool-images-e2e.test.mjs, not a regex on the retired injection.
+  assert.match(source, /window\.__laolaoImageViewer\.open\(source, name\)/);
 });
 
 test('both desktop shells provide a local material transport without changing tool access', () => {
