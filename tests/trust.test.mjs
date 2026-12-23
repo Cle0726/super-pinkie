@@ -43,6 +43,20 @@ test('trust: with full trust a confirm card is not sent, a notice still is', asy
   full = false; await tool.execute('3', {title: '付款', body: '35 元'}); assert.equal(cards.list().cards[0].state, 'waiting'); assert.equal(sent.length, 2);
 });
 
+test('trust: with lessDefault false, default preserves legacy prompts while full trust still injects', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'trust-legacy-')); t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const methods = new Map(), hooks = new Map();
+  const api = {registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, ...opts}), on: (name, fn) => hooks.set(name, fn)};
+  registerTrust(api, {file: path.join(dir, 'trust.json'), rpc: async () => ({}), managed: (key, full) => Boolean(key) && (!key.startsWith('agent:metre:') || full), lessDefault: false});
+  const said = key => hooks.get('before_prompt_build')({}, {sessionKey: key})?.appendSystemContext;
+  assert.equal(said('agent:main:main'), undefined);
+  assert.equal(said('agent:metre:main'), undefined);
+  let res; await methods.get('pinkie.trust.set').fn({params: {full: true}, respond: (...args) => { res = args; }});
+  assert.deepEqual(res, [true, {full: true}]);
+  assert.match(said('agent:main:main'), /完全授权/);
+  assert.match(said('agent:metre:main'), /完全授权/);
+});
+
 test('one browser: the separate browser window is refused only while the App browser is there', t => {
   const hooks = [], api = {on: (name, fn) => hooks.push([name, fn])}, environment = {};
   registerAppBrowserLifecycle(api, {environment}); const before = hooks.find(([name]) => name === 'before_tool_call')[1];
