@@ -68,7 +68,8 @@ def tap(node, fx=.5, fy=.5):
 def fill(field, value):
     # 输入框里的提示文字和框是父子节点，点提示文字就能聚焦。
     tap(wait(f'^{field}$', field, scroll=True))
-    adb('shell', 'input', 'text', value)
+    # 设备上的 shell 会按空格拆参数，input 用 %s 表示空格。
+    adb('shell', 'input', 'text', value.replace(' ', '%s'))
     adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
     time.sleep(.5)
 
