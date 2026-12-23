@@ -8,7 +8,6 @@
     "laolao-redesign.css",
     "laolao-ui-subtraction.css",
     "laolao-motion-system.css",
-    "laolao-platform-surface.css",
     "laolao-icons.css",
     "laolao-metre-skin.css",
     "laolao-metre-backdrop.css"
@@ -31,7 +30,6 @@
         "laolao-icons.css",
         "laolao-icons.js",
         "laolao-native.js",
-        "laolao-platform-surface.css",
         "laolao-theme.css",
         "laolao-classic-shell.css",
         "laolao-classic-shell.js",
@@ -189,7 +187,6 @@
         "laolao-memory.js",
         "laolao-material-preview.css",
         "laolao-material-preview.js",
-        "laolao-feedback.css",
         "laolao-update-dialog.css",
         "laolao-update-dialog.js"
       ]
@@ -211,7 +208,6 @@
         "laolao-metre-board-data.js",
         "laolao-metre-engine.css",
         "laolao-metre-engine.js",
-        "laolao-metre-code.css",
         "laolao-metre-cat.js",
         "laolao-metre-home.js",
         "laolao-metre-workspace.js",
@@ -223,7 +219,6 @@
         "laolao-metre-backstage.js",
         "laolao-metre-list.js",
         "laolao-metre-display.css",
-        "laolao-metre-contrast.css",
         "laolao-metre-chat.css",
         "laolao-metre-perm.css",
         "laolao-metre-perm.js"

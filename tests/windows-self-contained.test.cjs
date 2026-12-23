@@ -155,11 +155,12 @@ test('Windows and macOS compute identical content hashes for every asset and cat
   }
 });
 
-test('the Windows installer pins one content hash per asset via bundle.py and stamp.mjs', () => {
+test('the Windows installer pins one content hash per asset via bundle.py and stamp.mjs', async()=>{
   const source = read('installer/windows/apply-theme.ps1');
   assert.doesNotMatch(source, /\$headTags = @\(|\$versions = @\{/);
   assert.match(source, /tools\\assets\\stamp\.mjs/);
-  require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-theme.css','laolao-sidebar.js']});
+  require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-sidebar.js']});
+  await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-theme.css');
 });
 
 test('Windows exe embeds its own Node and C.le. core runtime', () => {

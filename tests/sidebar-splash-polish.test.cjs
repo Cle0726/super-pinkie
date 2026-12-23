@@ -72,7 +72,8 @@ test("demo tool settings: values never clip, clean type, filled tracks, colours 
 
 test("macOS/Windows installer upgrades replace stale autohide script with one real native entry and refreshed sidebar surface", {timeout:120000}, async () => {
   const {sharedUi}=require('./fixtures/shared-ui.cjs');
-  sharedUi({entries:['laolao-sidebar-surface.css']});
+  sharedUi({entries:[]});
+  await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-sidebar-surface.css');
   const {installRealControlUi}=await import('./visual/lib/real-harness.mjs');
   const {execFileSync}=require('node:child_process');
   const {createHash}=require('node:crypto');
@@ -101,7 +102,11 @@ test("macOS/Windows installer upgrades replace stale autohide script with one re
     assert.match(nativeSource,/收起侧边栏/);
     const css=fs.readFileSync(path.join(control,'laolao-sidebar-surface.css'));
     assert.doesNotMatch(css.toString(),/stale css/);
-    const stamp=createHash('sha256').update(css).digest('hex').slice(0,10);
-    assert.ok(upgraded.includes('/laolao-sidebar-surface.css?v='+stamp),'surface is cache-busted from the actual upgraded bytes');
+    assert.ok(!upgraded.includes('/laolao-sidebar-surface.css?'),'stale standalone stylesheet link stays removed');
+    const bundledCss=upgraded.match(/<link[^>]*href="([^"]*assets\/index-[^"?]+\.css)(?:\?v=([^"]+))?"/);
+    assert.ok(bundledCss,'native CSS entry remains installed');
+    const nativeCss=fs.readFileSync(path.join(control,bundledCss[1]));
+    assert.ok(nativeCss.toString().includes('.sidebar-shell__footer'),'native bundle owns sidebar surface');
+    assert.equal(bundledCss[2],createHash('sha256').update(nativeCss).digest('hex').slice(0,10),'native surface cache key tracks actual bytes');
   }finally{installed.cleanup()}
 });

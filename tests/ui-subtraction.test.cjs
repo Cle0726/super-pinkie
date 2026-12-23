@@ -48,7 +48,8 @@ test('session rows keep titles and actions but drop permanent relative timestamp
   assert.doesNotMatch(sidebar,/function relTime\(/);
 });
 
-test('installer ships the subtraction stylesheet without replacing the pink theme',()=>{
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-theme.css', 'laolao-ui-subtraction.css'], 'assets': []});
+test('installer ships the subtraction stylesheet without replacing the pink theme',async()=>{
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': [], 'assets': []});
+  await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-theme.css','laolao-ui-subtraction.css');
 
 });

@@ -22,14 +22,12 @@ test('3-column markdown tables reserve 108px minimum cell width with break-word 
   assert.match(css, /table:has\(tr > :nth-child\(3\)\) :is\(th, td\) \{ min-width: 108px; \}/);
 });
 
-test('dark-mode injection stylesheets support html[data-pinkie-night]', () => {
-  for (const rel of [
-    'ui/injections/laolao-feedback.css',
-    'ui/injections/laolao-tool-stream.css',
-  ]) {
-    const css = read(rel);
-    assert.match(css, /data-pinkie-night/, `missing data-pinkie-night in ${rel}`);
-  }
+test('dark-mode stylesheets support html[data-pinkie-night]', async () => {
+  const {controlStyles}=await import('../tools/study-desk/control-assets.mjs');
+  const feedback=await controlStyles('.pinkie-feedback-modal');
+  assert.match(feedback,/html\[data-pinkie-night\] \.pinkie-feedback-modal/,'native feedback dark selector');
+  const rel='ui/injections/laolao-tool-stream.css';
+  assert.match(read(rel),/data-pinkie-night/,`missing data-pinkie-night in ${rel}`);
 });
 
 test('native command and model setup styles support data-pinkie-night', async () => {

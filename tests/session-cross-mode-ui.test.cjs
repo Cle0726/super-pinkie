@@ -125,9 +125,10 @@ test('explicit cross-mode navigation resolves a child outside the listed page, a
   assert.equal(await run(false, false), null);
 });
 
-test('the changed scripts are served under new cache names', () => {
+test('the changed scripts are served under new cache names', async () => {
   const head = source('laolao-head.fragment.html');
-  for (const name of ['laolao-session-list.js?v=@hash', 'laolao-session-cards.js?v=@hash', 'laolao-sidebar-surface.css?v=@hash', 'laolao-mode-switcher.js?v=@hash']) has(head, name);
+  for (const name of ['laolao-session-list.js?v=@hash', 'laolao-session-cards.js?v=@hash', 'laolao-mode-switcher.js?v=@hash']) has(head, name);
+  await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-sidebar-surface.css');
 });
 
 // Clean-up from the same audit (duplicates seen on a real render of the chat page).

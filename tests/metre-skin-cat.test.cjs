@@ -180,7 +180,8 @@ test('A4-1/A4-2: every skin rule is scoped to Metre (or to Metre-only classes), 
   assert.ok(guards.shown.every(display => display !== 'none'), 'native cat controls can appear in Metre');
   assert.deepEqual(guards.hidden, Array(5).fill('none'), 'native cat controls remain hidden outside Metre');
   const head = read(INJ + 'laolao-head.fragment.html');
-  assert.ok(head.indexOf('laolao-night.css') < head.indexOf('laolao-metre-skin.css'), '皮肤在黑夜模式之后加载');
+  assert.ok(!head.includes('laolao-night.css') && !head.includes('laolao-metre-skin.css'), 'native skin loads without duplicate legacy styles');
+  await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-night.css','laolao-metre-skin.css');
 });
 
 test('A4-1: the ambient canvas stops drawing in Metre (not just hidden); Metre status words carry no 碧琪', () => {

@@ -18,10 +18,10 @@ test('模式按钮被侧栏克隆或替换后会重新绑定菜单点击事件',
     '只能有一个绑定入口，否则一次点击会把菜单打开后又关掉');
 });
 
-test('模式切换脚本使用新的缓存版本，避免安装后继续执行旧监听逻辑', () => {
+test('模式切换脚本使用新的缓存版本，避免安装后继续执行旧监听逻辑', async () => {
   assert.match(head, /\/laolao-mode-switcher\.js\?v=@hash/);
   assert.doesNotMatch(head, /\/laolao-mode-switcher\.js\?v=mode48/);
-  assert.match(head, /\/laolao-metre-skin\.css\?v=@hash/);
+  await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-metre-skin.css');
   assert.doesNotMatch(head, /\/laolao-metre-skin\.css\?v=metreskin6/);
 });
 

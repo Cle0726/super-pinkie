@@ -3,31 +3,33 @@
 // 反例：删掉夜间 :hover 变体 → 夜间边框必须 <3；日间 hover 规则原样不动。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import {fileURLToPath} from 'node:url';
-
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CSS = fs.readFileSync(path.join(root, 'ui/injections/laolao-feedback.css'), 'utf8');
-import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {openNativeFeedbackPage} from './helpers/feedback-native.mjs';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 const BUTTONS = ['__close', '__equal-btn', '__btn'];
-const DARK_ENTRIES = ['html[data-theme-mode="dark"]', 'html[data-theme="dark"]', 'html[data-color-scheme="dark"]'];
+const DARK_ENTRIES = ['html[data-theme-mode=dark]', 'html[data-theme=dark]', 'html[data-color-scheme=dark]', 'html[data-pinkie-night]'];
 const DAY_RULES = {
-  __close: '.pinkie-feedback-modal__close:hover {\n  border-color: rgba(217, 81, 141, 0.56);\n  background: #fff0f7;\n}',
-  '__equal-btn': '.pinkie-feedback-modal__equal-btn:hover {\n  border-color: rgba(217, 81, 141, 0.62);\n  background: #ffe9f3;\n  box-shadow: 0 3px 12px rgba(202, 91, 143, 0.14);\n}',
-  __btn: '.pinkie-feedback-modal__btn:hover {\n  border-color: rgba(217, 81, 141, 0.56);\n  background: #fff0f7;\n}',
+  __close: {borderColor:'#d9518d8f',background:'#fff0f7'},
+  '__equal-btn': {borderColor:'#d9518d9e',background:'#ffe9f3',boxShadow:'0 3px 12px #ca5b8f24'},
+  __btn: {borderColor:'#d9518d8f',background:'#fff0f7'},
 };
-const DAY_BORDER = {__close: 'rgba(217, 81, 141, 0.56)', '__equal-btn': 'rgba(217, 81, 141, 0.62)', __btn: 'rgba(217, 81, 141, 0.56)'};
-const NIGHT_RULE = /\n((?:html\[[^\]\n]*\] \.pinkie-feedback-modal__(?:equal-btn|btn|close):hover,?\s*)+)\{[^}]*\}/;
+const DAY_BORDER = {__close:'rgba(217, 81, 141, 0.56)','__equal-btn':'rgba(217, 81, 141, 0.62)',__btn:'rgba(217, 81, 141, 0.56)'};
+const normalizeSelector = selector => selector.replace(/=(["'])([^"']+)\1/g,'=$2').trim();
+const rules = css => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(m=>({selectors:m[1].split(',').map(normalizeSelector),body:m[2]}));
+const isNightHover = selectors => DARK_ENTRIES.every(entry=>BUTTONS.every(btn=>selectors.includes(`${entry} .pinkie-feedback-modal${btn}:hover`)));
 
-test('静态：日间三条 hover 规则原样；夜间 :hover 变体覆盖 3 种 dark 入口 × 3 个按钮，不用 !important', () => {
-  for (const [k, rule] of Object.entries(DAY_RULES)) assert.ok(CSS.includes(rule), `日间 ${k}:hover 原样未动`);
-  const m = CSS.match(NIGHT_RULE);
-  assert.ok(m, '找到夜间 :hover 变体');
-  for (const entry of DARK_ENTRIES) {
-    for (const b of BUTTONS) assert.ok(m[1].includes(`${entry} .pinkie-feedback-modal${b}:hover`), `夜间变体含 ${entry} ${b}`);
+test('静态：真实内核日间三条 hover 规则原值；夜间 :hover 变体覆盖所有 dark 入口 × 3 个按钮，不用 !important', async () => {
+  const css = await controlStyles('.pinkie-feedback-modal__equal-btn:hover');
+  const parsed = rules(css);
+  for (const [btn,want] of Object.entries(DAY_RULES)) {
+    const r=parsed.find(x=>x.selectors.includes(`.pinkie-feedback-modal${btn}:hover`));
+    assert.ok(r,`日间 ${btn}:hover`);
+    assert.ok(r.body.includes(`border-color:${want.borderColor}`));
+    assert.ok(r.body.includes(`background:${want.background}`));
+    if(want.boxShadow)assert.ok(r.body.includes(`box-shadow:${want.boxShadow}`));
   }
-  assert.doesNotMatch(m[0], /!important/);
+  const night=parsed.filter(x=>isNightHover(x.selectors));
+  assert.equal(night.length,1,'真实内核夜间hover变体唯一且全覆盖');
+  assert.doesNotMatch(night[0].body,/!important/);
 });
 
 async function launch(t) {
@@ -75,23 +77,31 @@ const CASES = [
 ];
 const THEMES = {day: 'data-theme-mode="light"', night: 'data-theme-mode="dark" data-pinkie-night=""'};
 
-async function hovered(browser, css, attrs, open, btn) {
+async function hovered(browser, attrs, open, btn, stripNight = false) {
   const sel = `.pinkie-feedback-modal${btn}`;
-  const tab = await browser.newPage({viewport: {width: 900, height: 700}});
+  const tab = await openNativeFeedbackPage(browser,page("",attrs),{viewport:{width:900,height:700}});
   try {
-    const url = 'http://feedback-hover-fixture.invalid/';
-    await tab.route('**/*', route => route.request().isNavigationRequest() && route.request().url() === url ? route.fulfill({contentType:'text/html',body:page(css,attrs)}) : route.abort());
-    await tab.goto(url);
-    await bootControlUi(tab, () => !!window[Symbol.for("cle-core.feedback.boot")]);
-    // Target retained legacy stylesheet contract: remove native copies of feedback
-    // CSS rules from the fixture only, so the negative control changes precisely
-    // the same hover rule as the old test, while UI uses the actual native boot.
-    await tab.evaluate(() => {
-      for (const link of document.querySelectorAll('link[rel=stylesheet]')) {
-        const rules = link.sheet?.cssRules; if (!rules) continue;
-        for (let i=rules.length-1;i>=0;i--) if (rules[i].selectorText?.includes('.pinkie-feedback')) link.sheet.deleteRule(i);
-      }
-    });
+    // Remove only the actual bundled night hover variant for the historical
+    // negative control; every day rule and all other native rules stay loaded.
+    if (stripNight) {
+      const report = await tab.evaluate(({darkEntries,buttons}) => {
+        const normalize=s=>s.replace(/=(["'])([^"']+)\1/g,'=$2').trim();
+        let removed=0;
+        const day=new Set();
+        for (const sheet of document.styleSheets) {
+          let list;try{list=sheet.cssRules;}catch{continue;}
+          for(let i=list.length-1;i>=0;i--){
+            const r=list[i];if(!r.selectorText)continue;
+            const sels=r.selectorText.split(',').map(normalize);
+            for(const btn of buttons)if(sels.includes(`.pinkie-feedback-modal${btn}:hover`))day.add(btn);
+            if(darkEntries.every(entry=>buttons.every(btn=>sels.includes(`${entry} .pinkie-feedback-modal${btn}:hover`)))){sheet.deleteRule(i);removed++;}
+          }
+        }
+        return {removed,day:[...day].sort()};
+      },{darkEntries:DARK_ENTRIES,buttons:BUTTONS});
+      assert.equal(report.removed,1,'反例确实删除了唯一native夜间变体');
+      assert.deepEqual(report.day,[...BUTTONS].sort(),'反例保留日间三种 hover');
+    }
     await tab.evaluate((fn) => window[Symbol.for("cle-core.feedback.boot")][fn](), open);
     await tab.waitForSelector(sel);
     await tab.hover(sel);
@@ -104,7 +114,7 @@ test('真浏览器：夜间两个弹窗三个按钮 hover 字 ≥ 4.5:1、边框
   try {
     for (const [theme, attrs] of Object.entries(THEMES)) {
       for (const [modal, open, btn] of CASES) {
-        const r = await hovered(browser, CSS, attrs, open, btn);
+        const r = await hovered(browser, attrs, open, btn);
         t.diagnostic(`${theme} ${modal} ${btn}:hover ${JSON.stringify(r)}`);
         if (theme === 'day') { assert.equal(r.border, DAY_BORDER[btn], `日间 ${modal} ${btn} hover 边框没动`); continue; }
         assert.ok(r.text >= 4.5, `${modal} ${btn} 夜间 hover 字对底 ${r.text}`);
@@ -117,11 +127,8 @@ test('真浏览器：夜间两个弹窗三个按钮 hover 字 ≥ 4.5:1、边框
 test('真浏览器反例：删掉夜间 :hover 变体 → 夜间边框 <3:1', {timeout: 90_000}, async (t) => {
   const browser = await launch(t); if (!browser) return;
   try {
-    const stripped = CSS.replace(NIGHT_RULE, '\n');
-    assert.notEqual(stripped, CSS, '反例确实删掉了夜间变体');
-    for (const rule of Object.values(DAY_RULES)) assert.ok(stripped.includes(rule), '反例保留日间规则');
     for (const [modal, open, btn] of CASES) {
-      const r = await hovered(browser, stripped, THEMES.night, open, btn);
+      const r = await hovered(browser, THEMES.night, open, btn, true);
       t.diagnostic(`删掉夜间变体 ${modal} ${btn} ${JSON.stringify(r)}`);
       assert.ok(r.edge < 3, `反例下 ${modal} ${btn} 应 <3，实际 ${r.edge}`);
     }

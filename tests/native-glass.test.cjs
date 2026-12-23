@@ -41,8 +41,9 @@ test('live UI updates avoid redundant root styles and forced synchronous layout'
   assert.match(usage,/runtimeIncluded: true/);
 });
 
-test('installer cache-busts the native glass assets',()=>{
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-theme.css', 'laolao-sidebar.css', 'laolao-sidebar.js', 'laolao-session-list.js', 'laolao-deep-think.js', 'laolao-web-gpt-collab.js', 'laolao-splash.css', 'laolao-splash.js', 'laolao-mode-switcher.js', 'laolao-usage-stats.js', 'laolao-classic-shell.css', 'laolao-classic-shell.js', 'laolao-side-layout.css', 'laolao-memory.css', 'laolao-memory.js'], 'assets': []});
+test('installer cache-busts the native glass assets',async()=>{
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-sidebar.css', 'laolao-sidebar.js', 'laolao-session-list.js', 'laolao-deep-think.js', 'laolao-web-gpt-collab.js', 'laolao-splash.css', 'laolao-splash.js', 'laolao-mode-switcher.js', 'laolao-usage-stats.js', 'laolao-classic-shell.css', 'laolao-classic-shell.js', 'laolao-side-layout.css', 'laolao-memory.css', 'laolao-memory.js'], 'assets': []});
+  await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-theme.css');
   const installer=read('installer/macos/apply-theme.sh');
   assert.match(installer,/trap reseal_app_on_exit EXIT/);
   assert.match(installer,/codesign --force --deep --sign -/);

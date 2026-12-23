@@ -2,35 +2,32 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 async function loadFeedbackUi(browser, state) {
-  const {bootControlUi} = await import('./helpers/control-ui-native.mjs');
-  const tab = await browser.newPage();
-  tab.setDefaultTimeout(7000);
-  const url = 'http://feedback-fixture.invalid/';
-  await tab.route('**/*', route => route.request().isNavigationRequest() && route.request().url() === url
-    ? route.fulfill({contentType:'text/html', body:'<!doctype html><html><body><main id="settings"></main></body></html>'}) : route.abort());
-  await tab.goto(url);
-  await tab.evaluate(state => {
-    window.feedbackCalls = [];
-    window.feedbackState = state;
-    window.__laolaoSidebar = {gwRequest: async (method, params) => {
-      if (!method.startsWith('pinkie.feedback.')) return {};
-      window.feedbackCalls.push({method, params});
-      const state = window.feedbackState;
-      if (method === 'pinkie.feedback.setPrefs') Object.assign(state, params);
-      if (method === 'pinkie.feedback.preview') return {ok:true,count:state.queueCount,items:state.queueCount ? [{id:'u1',type:'usage',mode:'project',workKind:'code',outcome:'success'}] : [],sample:{id:'0',type:'usage'},status:state};
-      if (method === 'pinkie.feedback.clear') {
-        const cleared=state.queueCount; state.queueCount=0;
-        return {ok:true,cleared,status:state};
-      }
-      return {...state};
-    }};
-  }, state);
-  await bootControlUi(tab, () => !!window[Symbol.for("cle-core.feedback.boot")]);
-  return tab;
+  const {openNativeFeedbackPage} = await import('./helpers/feedback-native.mjs');
+  return openNativeFeedbackPage(browser,'<!doctype html><html><body><main id="settings"></main></body></html>',{}, async tab => {
+    tab.setDefaultTimeout(7000);
+    await tab.evaluate(state => {
+      window.feedbackCalls = [];
+      window.feedbackState = state;
+      window.__laolaoSidebar = {gwRequest: async (method, params) => {
+        if (!method.startsWith('pinkie.feedback.')) return {};
+        window.feedbackCalls.push({method, params});
+        const state = window.feedbackState;
+        if (method === 'pinkie.feedback.setPrefs') Object.assign(state, params);
+        if (method === 'pinkie.feedback.preview') return {ok:true,count:state.queueCount,items:state.queueCount ? [{id:'u1',type:'usage',mode:'project',workKind:'code',outcome:'success'}] : [],sample:{id:'0',type:'usage'},status:state};
+        if (method === 'pinkie.feedback.clear') {const cleared=state.queueCount;state.queueCount=0;return {ok:true,cleared,status:state};}
+        return {...state};
+      }};
+    }, state);
+  });
 }
 
-test('feedback CSS remains registered in shared head and both installers', () => {
-  require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-feedback.css'],assets:[]});
+test('feedback CSS is shipped by the native bundle rather than a shared injection link', async () => {
+  const fs=require('node:fs'),path=require('node:path');
+  const head=fs.readFileSync(path.join(__dirname,'../ui/injections/laolao-head.fragment.html'),'utf8');
+  assert.doesNotMatch(head,/laolao-feedback\.css/);
+  const {controlStyles}=await import('../tools/study-desk/control-assets.mjs');
+  const css=await controlStyles('.pinkie-feedback-modal-backdrop[hidden]','.pinkie-feedback-modal--wide');
+  assert.match(css,/\.pinkie-feedback-modal-backdrop\[hidden\]\{display:none/);
 });
 
 test('release build prompts once on first launch with two equal buttons, dev build never prompts', {timeout:60000}, async t => {
