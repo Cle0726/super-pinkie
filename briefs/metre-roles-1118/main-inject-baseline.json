@@ -1,5 +1,5 @@
 {
-  "overallSha256": "5b8a4e28c0bd701301396606c997859e56d6ba8391a1176d18e766c43d701e0a",
+  "overallSha256": "3bb85960905dea2d5909b6172d376343a993aba4ff443caf910b79543f40227f",
   "prompts": [
     "帮我把登录页的按钮改成蓝色，顺便跑一下测试，看看有没有别的地方也要改",
     "帮我写一份市场调研报告，再做一个展示页面",
@@ -8,12 +8,12 @@
   "modes": {
     "main": {
       "workspace": {
-        "AGENTS.md": 15046,
+        "AGENTS.md": 15000,
         "SOUL.md": 2975,
         "IDENTITY.md": 221,
         "HEARTBEAT.md": 244
       },
-      "workspaceSha256": "5da17a3a09e7caf66aa6b1dc4e0c0244b2173ab70174788b1a10083e35086979",
+      "workspaceSha256": "f780c9a33f5cc0f6bf8fa7103e28d474c3ad655736c4ea235f41aaa95bac2c8d",
       "toolSnapshots": {
         "pinkie_session_start": {
           "name": "pinkie_session_start",
@@ -126,12 +126,12 @@
     },
     "project": {
       "workspace": {
-        "AGENTS.md": 23460,
+        "AGENTS.md": 23414,
         "SOUL.md": 958,
         "IDENTITY.md": 202,
         "HEARTBEAT.md": 244
       },
-      "workspaceSha256": "c541c4c2a826e6e820d8369b2d64132acc2dfee09f8f75094f2cba65540ab96b",
+      "workspaceSha256": "3b8c47604a7bdc629d0898c3202bed79ded80a25d4c62e7c288d1562c760199c",
       "toolSnapshots": {
         "pinkie_session_start": {
           "name": "pinkie_session_start",
@@ -244,12 +244,12 @@
     },
     "thinking": {
       "workspace": {
-        "AGENTS.md": 17690,
+        "AGENTS.md": 17644,
         "SOUL.md": 924,
         "IDENTITY.md": 203,
         "HEARTBEAT.md": 244
       },
-      "workspaceSha256": "6a5d466d973e3c1b9ddc711713374d7f71a9a9099d401de2e5284a5da278d262",
+      "workspaceSha256": "bdb8f7dd6e9f97a4e9075a96ea7cbefd530ffe83514c6b4319a917ddffc06b09",
       "toolSnapshots": {
         "pinkie_session_start": {
           "name": "pinkie_session_start",
@@ -362,12 +362,12 @@
     },
     "learning": {
       "workspace": {
-        "AGENTS.md": 14321,
+        "AGENTS.md": 14275,
         "SOUL.md": 1046,
         "IDENTITY.md": 242,
         "HEARTBEAT.md": 244
       },
-      "workspaceSha256": "66f90df8552194626f540c04103f50e0fc26a57b2edc9d161828e9f6cdbb030f",
+      "workspaceSha256": "24524cb78f0578bddb544de6b16ad00f748eb4047cd97529c1f3ac286b998ebe",
       "toolSnapshots": {
         "pinkie_session_start": {
           "name": "pinkie_session_start",
