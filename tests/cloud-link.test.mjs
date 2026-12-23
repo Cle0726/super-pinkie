@@ -1,0 +1,186 @@
+// 手机连接：连接服务 + 电脑端连接器 + 假网关，全程真 WebSocket。
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {createRequire} from 'node:module';
+import {createLinkServer, createRelay, openStore} from '../services/cloud-link/server.mjs';
+import {startPhoneLink} from '../services/mode-architecture/phone-link.mjs';
+import {OPEN, TEXT, encode, decode, safeCode, safeReason} from '../services/mode-architecture/phone-link-protocol.mjs';
+
+const {WebSocketServer, WebSocket} = createRequire(import.meta.url)('ws');
+const TOKENS = {alice: 'alice-access-token-0123456789', bob: 'bob-access-token-0123456789'};
+const until = async (check, label = 'condition') => { for (let i = 0; i < 300; i++) { const value = await check(); if (value) return value; await new Promise(r => setTimeout(r, 10)); } throw new Error(`timeout: ${label}`); };
+const listen = server => new Promise(r => server.listen(0, '127.0.0.1', () => r(server.address().port)));
+
+function fakeAccounts() {
+  const users = {[TOKENS.alice]: 1, [TOKENS.bob]: 2}, tokens = [], revoked = [];
+  let next = 1;
+  const fetchImpl = async (url, init) => {
+    const path = new URL(url).pathname, userId = users[init.headers.Authorization.slice(7)], at = `${init.method} ${path}`;
+    const reply = (data, status = 200) => ({ok: status < 300, status, text: async () => JSON.stringify({success: status < 300, data})});
+    if (!userId) return reply(null, 401);
+    if (at === 'GET /api/user/self') return reply({id: userId, username: `user${userId}`, status: 1});
+    if (at === 'POST /api/token/') { tokens.push({id: next++, userId, name: JSON.parse(init.body).name}); return reply(null); }
+    if (at === 'GET /api/token/') return reply({items: tokens.filter(t => t.userId === userId)});
+    if (at === 'GET /api/user/sessions') return reply([{sid: `sid-${userId}`, current: true}]);
+    const key = /^POST \/api\/token\/(\d+)\/key$/.exec(at); if (key) return reply({key: `key${key[1]}`});
+    const drop = /^DELETE \/api\/token\/(\d+)$/.exec(at); if (drop) { tokens.splice(tokens.findIndex(t => t.id === Number(drop[1]) && t.userId === userId), 1); return reply(null); }
+    if (init.method === 'DELETE' && path.startsWith('/api/user/sessions/')) { revoked.push(path.split('/').at(-1)); return reply(null); }
+    return reply(null, 404);
+  };
+  return {fetchImpl, tokens, revoked, users};
+}
+
+async function rig(t, options = {}) {
+  const accounts = fakeAccounts(), store = openStore(':memory:');
+  const link = createLinkServer({store, WebSocketServer, relay: createRelay({base: 'http://relay', fetchImpl: accounts.fetchImpl}), log: () => {}, ...options});
+  const port = await listen(link.server);
+  // 假网关：回显，并记下握手头。
+  const seen = [], gatewayHttp = http.createServer(), gateway = new WebSocketServer({server: gatewayHttp});
+  gateway.on('connection', (ws, req) => {
+    seen.push(req.headers);
+    ws.send('hello');
+    ws.on('message', (data, binary) => { if (String(data) === 'bye') ws.close(4321, 'gateway says bye'); else ws.send(data, {binary}); });
+  });
+  const gatewayPort = await listen(gatewayHttp), links = [];
+  t.after(async () => { for (const l of links) l.stop(); for (const ws of gateway.clients) ws.terminate(); gatewayHttp.close(); await link.close(); store.close(); });
+  const api = async (method, path, {user = 'alice', link: linkToken, body} = {}) => {
+    const res = await fetch(`http://127.0.0.1:${port}/pinkie/v1${path}`, {method, headers: {...(linkToken ? {'X-Pinkie-Link': linkToken} : {Authorization: `Bearer ${TOKENS[user] || user}`}), ...(body ? {'Content-Type': 'application/json'} : {})}, body: body && JSON.stringify(body)});
+    return {status: res.status, body: await res.json()};
+  };
+  const device = async (platform, user = 'alice') => { const r = await api('POST', '/devices', {user, body: {name: `${user} ${platform}`, platform, version: '1'}}); assert.equal(r.status, 200, JSON.stringify(r.body)); return {id: r.body.device.id, ...r.body}; };
+  const computer = async (dev, extra = {}) => {
+    const states = [];
+    const l = startPhoneLink({url: `ws://127.0.0.1:${port}/pinkie/v1/link/host`, linkToken: dev.link_token, gatewayUrl: `ws://127.0.0.1:${gatewayPort}`, onState: s => states.push(s), minDelayMs: 20, maxDelayMs: 50, ...extra});
+    links.push(l); await until(() => states.includes('online'), 'computer online');
+    return Object.assign(l, {states});
+  };
+  const phone = (dev, hostId) => new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/pinkie/v1/link/to/${hostId}`, {headers: {'X-Pinkie-Link': dev.link_token, 'X-Real-IP': '203.0.113.9'}});
+    ws.inbox = []; ws.closed = new Promise(r => ws.on('close', (code, reason) => r({code, reason: String(reason)})));
+    ws.on('message', (data, binary) => ws.inbox.push(binary ? data : String(data)));
+    ws.on('unexpected-response', (_req, res) => { res.resume(); reject(Object.assign(new Error('refused'), {status: res.statusCode})); });
+    ws.on('open', () => resolve(ws)); ws.on('error', reject);
+  });
+  return {api, device, computer, phone, accounts, seen, link, port, store};
+}
+
+test('phone reaches the gateway through the computer: text, binary, order and close codes survive', async t => {
+  const r = await rig(t), pc = await r.device('windows'), ph = await r.device('android');
+  await r.computer(pc);
+  const a = await r.phone(ph, pc.id), b = await r.phone(ph, pc.id);
+  await until(() => a.inbox[0] === 'hello' && b.inbox[0] === 'hello');
+  for (let i = 0; i < 50; i++) a.send(`a${i} 你好`);
+  const blob = Buffer.alloc(3 * 1024 * 1024, 7); b.send(blob);
+  await until(() => a.inbox.length === 51 && b.inbox.length === 2, 'echo');
+  assert.deepEqual(a.inbox.slice(1), Array.from({length: 50}, (_, i) => `a${i} 你好`));
+  assert.ok(Buffer.isBuffer(b.inbox[1]) && b.inbox[1].equals(blob));
+  a.send('bye');
+  assert.deepEqual(await a.closed, {code: 4321, reason: 'gateway says bye'});
+  b.send('still here'); await until(() => b.inbox.at(-1) === 'still here');
+});
+
+test('the gateway always sees a forwarded client, never a local one', async t => {
+  const r = await rig(t), pc = await r.device('macos'), ph = await r.device('ios');
+  await r.computer(pc); await r.phone(ph, pc.id);
+  await until(() => r.seen.length);
+  assert.equal(r.seen[0]['x-forwarded-for'], '203.0.113.9');
+  assert.equal(r.seen[0]['x-pinkie-link'], undefined);
+});
+
+test('another account can neither see, reach nor remove my computer', async t => {
+  const r = await rig(t), pc = await r.device('windows'), evil = await r.device('android', 'bob');
+  await r.computer(pc);
+  await assert.rejects(r.phone(evil, pc.id), e => e.status === 404);
+  assert.deepEqual((await r.api('GET', '/devices', {user: 'bob'})).body.devices.map(d => d.id), [evil.id]);
+  assert.equal((await r.api('DELETE', `/devices/${pc.id}`, {user: 'bob'})).status, 404);
+  await r.api('POST', '/events', {link: pc.link_token, body: {kind: 'done', title: '私事'}});
+  assert.deepEqual((await r.api('GET', '/events', {link: evil.link_token})).body.events, []);
+  assert.equal((await r.api('GET', '/devices')).body.devices[0].online, true);
+});
+
+test('bad or missing credentials are refused everywhere', async t => {
+  const r = await rig(t), pc = await r.device('windows'), ph = await r.device('android');
+  assert.equal((await r.api('GET', '/devices', {user: 'unknown-access-token-000000'})).status, 401);
+  assert.equal((await r.api('GET', '/events', {link: 'x'.repeat(43)})).status, 401);
+  await assert.rejects(r.phone({link_token: 'x'.repeat(43)}, pc.id), e => e.status === 401);
+  await assert.rejects(r.phone(ph, pc.id), e => e.status === 404);
+  assert.equal((await r.api('POST', '/events', {link: ph.link_token, body: {kind: 'done', title: 'x'}})).status, 403);
+  assert.equal((await r.api('POST', '/devices', {body: {platform: 'toaster'}})).status, 400);
+});
+
+test('secrets are returned once and only their hash is stored', async t => {
+  const r = await rig(t), pc = await r.device('windows');
+  assert.match(pc.key, /^sk-key\d+$/); assert.match(pc.link_token, /^[\w-]{43}$/);
+  const rows = JSON.stringify(r.store.db.prepare('SELECT * FROM devices').all()), listed = JSON.stringify((await r.api('GET', '/devices')).body);
+  for (const text of [rows, listed]) assert.ok(!text.includes(pc.link_token) && !text.includes(pc.key));
+  assert.ok(!/token_id|sid/.test(listed));
+});
+
+test('removing a phone cuts it off at once, others keep working', async t => {
+  const r = await rig(t), pc = await r.device('windows'), lost = await r.device('android'), kept = await r.device('ios');
+  await r.computer(pc);
+  const a = await r.phone(lost, pc.id), b = await r.phone(kept, pc.id);
+  const before = r.accounts.tokens.length;
+  assert.deepEqual((await r.api('DELETE', `/devices/${lost.id}`)).body, {ok: true, key_disabled: true});
+  assert.equal((await a.closed).code, 4001);
+  assert.equal(r.accounts.tokens.length, before - 1); assert.deepEqual(r.accounts.revoked, ['sid-1']);
+  await assert.rejects(r.phone(lost, pc.id), e => e.status === 401);
+  b.send('ok'); await until(() => b.inbox.at(-1) === 'ok');
+});
+
+test('removing the computer stops its connector for good, also when it was offline at the time', async t => {
+  const r = await rig(t), pc = await r.device('windows'), ph = await r.device('android'), l = await r.computer(pc), a = await r.phone(ph, pc.id);
+  await r.api('DELETE', `/devices/${pc.id}`);
+  await until(() => l.states.at(-1) === 'removed');
+  assert.ok([4001, 4004].includes((await a.closed).code));
+  const states = [], gone = startPhoneLink({url: `ws://127.0.0.1:${r.port}/pinkie/v1/link/host`, linkToken: pc.link_token, gatewayUrl: 'ws://127.0.0.1:9', onState: s => states.push(s), minDelayMs: 10,
+    isRevoked: async () => (await r.api('GET', '/events', {link: pc.link_token})).status === 401});
+  t.after(() => gone.stop());
+  await until(() => states.at(-1) === 'removed');
+});
+
+test('the computer reconnects by itself and a newer connection replaces the old one', async t => {
+  const r = await rig(t), pc = await r.device('windows'), ph = await r.device('android'), first = await r.computer(pc);
+  const second = await r.computer(pc);
+  await until(() => first.states.at(-1) === 'replaced');
+  assert.equal(second.states.at(-1), 'online');
+  const a = await r.phone(ph, pc.id); await until(() => a.inbox[0] === 'hello');
+  second.stop();
+  assert.equal((await a.closed).code, 4004);
+  await until(async () => !(await r.api('GET', '/devices')).body.devices[0].online);
+});
+
+test('a silent dead line is noticed and reconnected', async t => {
+  const silent = new WebSocketServer({port: 0, host: '127.0.0.1'}); let connections = 0;
+  silent.on('connection', () => { connections++; });
+  await new Promise(r => silent.once('listening', r));
+  const l = startPhoneLink({url: `ws://127.0.0.1:${silent.address().port}`, linkToken: 'x', gatewayUrl: 'ws://127.0.0.1:9', minDelayMs: 5, maxDelayMs: 5, pingMs: 20});
+  t.after(() => { l.stop(); for (const ws of silent.clients) ws.terminate(); silent.close(); });
+  await until(() => connections >= 2, 'reconnect');
+});
+
+test('events are ordered, limited to the kinds the phone knows and expire', async t => {
+  let clock = 1_800_000_000_000; const r = await rig(t, {now: () => clock}), pc = await r.device('windows'), ph = await r.device('android');
+  const post = body => r.api('POST', '/events', {link: pc.link_token, body});
+  await post({kind: 'approval', title: '要发邮件，等你确认', session: 's1'}); await post({kind: 'done', title: '报告写好了'});
+  assert.equal((await post({kind: 'spam', title: 'x'})).status, 400);
+  const got = (await r.api('GET', '/events', {link: ph.link_token})).body;
+  assert.deepEqual(got.events.map(e => e.title), ['要发邮件，等你确认', '报告写好了']);
+  assert.deepEqual((await r.api('GET', `/events?after=${got.seq}`, {link: ph.link_token})).body, {events: [], seq: got.seq});
+  clock += 8 * 24 * 3600_000;
+  assert.deepEqual((await r.api('GET', '/events', {link: ph.link_token})).body.events, []);
+});
+
+test('too many requests from one account are slowed down', async t => {
+  const r = await rig(t, {perMinute: 5}); let last;
+  for (let i = 0; i < 7; i++) last = await r.api('GET', '/me');
+  assert.equal(last.status, 429);
+});
+
+test('frames and close codes', () => {
+  assert.deepEqual({...decode(encode(4_000_000_000, TEXT, '好'))}, {channel: 4_000_000_000, type: TEXT, payload: Buffer.from('好')});
+  assert.equal(decode(Buffer.from([0, 0, 0, 1, 9])), null); assert.equal(decode(Buffer.alloc(3)), null); assert.equal(OPEN, 1);
+  assert.equal(safeCode(1000), 1000); assert.equal(safeCode(4321), 4321); assert.equal(safeCode(1006), 1011); assert.equal(safeCode(undefined), 1011);
+  assert.ok(Buffer.byteLength(safeReason('好'.repeat(100))) <= 123);
+});

@@ -1,0 +1,105 @@
+// 手机连接：电脑主动连到连接服务并一直挂着，手机的数据经它转进本机网关。
+// 电脑不开放任何端口。每台手机仍要通过网关自己的配对，这里不代替授权。
+import {OPEN, TEXT, BINARY, CLOSE, encode, decode, safeCode, safeReason} from './phone-link-protocol.mjs';
+
+const MAX_PHONES = 8;
+const MAX_BUFFER = 32 * 1024 * 1024;
+
+export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = globalThis.WebSocket, onState = () => {}, minDelayMs = 1000, maxDelayMs = 60_000, pingMs = 30_000, isRevoked = async () => false, random = Math.random}) {
+  let socket = null, timer = null, watchdog = null, stopped = false, attempt = 0;
+  const phones = new Map();
+
+  const send = (channel, type, payload) => { if (socket?.readyState === 1) socket.send(encode(channel, type, payload)); };
+  const closePhone = (channel, code, reason) => {
+    const phone = phones.get(channel);
+    if (!phone) return;
+    phones.delete(channel);
+    try { phone.ws.close(safeCode(code), safeReason(reason)); } catch {}
+  };
+
+  function openPhone(channel, info) {
+    if (phones.size >= MAX_PHONES || phones.has(channel)) return send(channel, CLOSE, JSON.stringify({code: 4003, reason: 'too many phones'}));
+    // 带上转发标记，网关才会把它当外部设备要求配对；没有这个头，回环连接会被当成本机而免验证。
+    const ip = /^[0-9a-fA-F:.]{2,45}$/.test(String(info.ip || '')) ? String(info.ip) : '0.0.0.0';
+    const ws = new WebSocketImpl(gatewayUrl, {headers: {'X-Forwarded-For': ip, 'X-Forwarded-Proto': 'https'}});
+    ws.binaryType = 'arraybuffer';
+    const phone = {ws, queue: [], queued: 0};
+    phones.set(channel, phone);
+    ws.addEventListener('open', () => { for (const item of phone.queue) ws.send(item); phone.queue = null; });
+    ws.addEventListener('message', event => {
+      if (phones.get(channel) !== phone) return;
+      if (socket?.bufferedAmount > MAX_BUFFER) { closePhone(channel, 4008, 'too slow'); return send(channel, CLOSE, JSON.stringify({code: 4008, reason: 'too slow'})); }
+      if (typeof event.data === 'string') send(channel, TEXT, event.data); else send(channel, BINARY, Buffer.from(event.data));
+    });
+    ws.addEventListener('close', event => {
+      if (phones.get(channel) !== phone) return;
+      phones.delete(channel);
+      send(channel, CLOSE, JSON.stringify({code: safeCode(event.code), reason: safeReason(event.reason)}));
+    });
+    ws.addEventListener('error', () => {});
+  }
+
+  function onFrame(data) {
+    const frame = decode(data);
+    if (!frame) return;
+    if (frame.type === OPEN || frame.type === CLOSE) {
+      let info = {}; try { info = JSON.parse(frame.payload.toString('utf8')) || {}; } catch {}
+      return frame.type === OPEN ? openPhone(frame.channel, info) : closePhone(frame.channel, info.code, info.reason);
+    }
+    const phone = phones.get(frame.channel);
+    if (!phone) return;
+    const item = frame.type === TEXT ? frame.payload.toString('utf8') : Uint8Array.from(frame.payload);
+    if (phone.queue) {
+      phone.queued += frame.payload.length;
+      if (phone.queued > MAX_BUFFER) { closePhone(frame.channel, 4008, 'too slow'); return send(frame.channel, CLOSE, JSON.stringify({code: 4008, reason: 'too slow'})); }
+      phone.queue.push(item);
+    } else if (phone.ws.readyState === 1) phone.ws.send(item);
+  }
+
+  function connect() {
+    if (stopped) return;
+    onState('connecting');
+    const ws = socket = new WebSocketImpl(url, {headers: {'X-Pinkie-Link': linkToken}});
+    ws.binaryType = 'arraybuffer';
+    let opened = false, heard = Date.now();
+    ws.addEventListener('open', () => { opened = true; heard = Date.now(); onState('online'); });
+    ws.addEventListener('message', event => {
+      if (socket !== ws) return;
+      heard = Date.now();
+      if (typeof event.data !== 'string') onFrame(event.data); else attempt = 0;
+    });
+    ws.addEventListener('error', () => {});
+    ws.addEventListener('close', event => lost(event.code));
+    // 睡眠唤醒、换网络后旧连接可能一直不报断开：连续两次心跳没回音就自己重连。
+    clearInterval(watchdog);
+    watchdog = setInterval(() => {
+      if (Date.now() - heard > pingMs * 2.5) { try { ws.close(); } catch {} return lost(1006); }
+      if (ws.readyState === 1) ws.send('ping');
+    }, pingMs);
+    watchdog.unref?.();
+
+    async function lost(code) {
+      if (socket !== ws) return;
+      socket = null;
+      clearInterval(watchdog);
+      for (const channel of [...phones.keys()]) closePhone(channel, 4004, 'link lost');
+      if (stopped) return;
+      // 4001 = 这台电脑被下线；4002 = 同一凭证在别处连上了，抢来抢去没有意义。
+      const end = state => { stopped = true; onState(state); };
+      if (code === 4001) return end('removed');
+      if (code === 4002) return end('replaced');
+      onState('offline');
+      // 离线期间被下线的话，连接只会被拒绝，看不出原因，要另外问一次。
+      if (!opened && await isRevoked().catch(() => false)) return stopped || end('removed');
+      if (stopped) return;
+      const delay = Math.min(maxDelayMs, minDelayMs * 2 ** Math.min(attempt++, 10));
+      timer = setTimeout(connect, delay / 2 + random() * delay / 2);
+      timer.unref?.();
+    }
+  }
+  connect();
+  return {
+    stop() { stopped = true; clearTimeout(timer); clearInterval(watchdog); for (const channel of [...phones.keys()]) closePhone(channel, 4004, 'link stopped'); const ws = socket; socket = null; try { ws?.close(1000, ''); } catch {} onState('stopped'); },
+    get phones() { return phones.size; },
+  };
+}
