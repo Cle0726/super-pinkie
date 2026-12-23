@@ -50,3 +50,8 @@ node --test tests/openclaw-paths.test.mjs
 | 中（证据） | C7 | 查最新 cle-core C7 日志中 clone 提交 | 等当前 C7 结束并核对实际碧琪 SHA；重核 SYNC 各项 |
 
 K5-3/K5-4 正式发版相关决策 **等用户**。Metre 外观及开关受 cle-core #374–#382、super-pinkie #858 影响，切换后的视觉条目待这些合入后复核；不要把依赖未完成记成通过。
+
+## 2026-12-23 主线实证与 C4 连续快照增补（`super-pinkie@cb9607b6` × `cle-core@8dde8605`）
+
+- **C1★ / C2★ / C6 / C7★**：`super-pinkie/main@154677c5` 托管 CI [`51145641325`](https://github.com/Cle0726/super-pinkie/actions/runs/51145641325) 5/5 + `WebKit · main` `51145641105` + `Code health` `51145641098` 全部一次全绿；`#1194`（`cb9607b6`）合前 6/6 全绿（`51203820913`/`51203304364`）；`cle-core/main@8dde8605`（`#1575`）CI `51208039751` 全绿含 C7。本机 Windows 已不中断跑完 805 文件 `node tools/release-gate/run-tests.mjs --jobs 4`（`1403.6s`，779 文件直接绿，余 26 文件全部归因为本机环境差异，详见 `UNIFIED-REVIEW-2.md` §四）。
+- **C4★ 收工连续对照（过）**：自 2026-12-07 开工快照至 2026-12-23 01:00Z，`%USERPROFILE%\.openclaw\openclaw.json` 始终保持 `Length=53645, LastWriteTimeUtc=2026-12-03T17:48:56Z`，`18789` 端口始终 0 监听。
