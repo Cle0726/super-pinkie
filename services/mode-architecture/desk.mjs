@@ -140,6 +140,11 @@ function sh(command, args, {input, timeout = 20000} = {}) {
 const jxa = (name, arg) => { const out = sh('osascript', ['-l', 'JavaScript', '-e', JXA[name], ...(arg == null ? [] : [typeof arg === 'string' ? arg : JSON.stringify(arg)])]); try { return JSON.parse(out); } catch { return {text: out}; } };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+// 用户从手机上接管电脑时，正在做的一串步骤马上停下，不和用户抢鼠标。
+const running = new Set();
+const TAKEN = '用户接管了电脑，这串步骤停在中间。等交还后先看清画面再继续。';
+export function interruptDesk() { for (const stop of running) stop(); }
+
 async function macStep(step) {
   switch (step.op) {
     case 'windows': return jxa('windows');
@@ -181,11 +186,16 @@ async function macStep(step) {
 
 async function runMac(steps) {
   const results = [];
+  let taken = false;
+  const stop = () => { taken = true; };
+  running.add(stop);
   for (const step of steps) {
+    if (taken) { results.push({op: step.op, ok: false, error: TAKEN}); break; }
     try { results.push({op: step.op, ok: true, ...(await macStep(step))}); }
     catch (error) { results.push({op: step.op, ok: false, error: String(error?.message || error)}); break; }
     if (step.after != null) await sleep(Math.min(Number(step.after) || 0, 30000));
   }
+  running.delete(stop);
   let foreground = '';
   try { foreground = sh('osascript', ['-l', 'JavaScript', '-e', JXA.front]); } catch { /* 没权限时拿不到，不影响结果 */ }
   return {results, foreground};
@@ -206,11 +216,14 @@ function runWindows(steps, {timeoutMs = 120000} = {}) {
     let stderr = '';
     child.stderr?.on('data', chunk => { stderr += chunk.toString('utf8'); });
     const timer = setTimeout(() => { try { child.kill(); } catch { /* 已结束 */ } }, timeoutMs);
-    const cleanup = () => { clearTimeout(timer); for (const file of [input, output]) { try { fs.unlinkSync(file); } catch { /* 没生成 */ } } };
+    let taken = false;
+    const stop = () => { taken = true; try { child.kill(); } catch { /* 已结束 */ } };
+    running.add(stop);
+    const cleanup = () => { clearTimeout(timer); running.delete(stop); for (const file of [input, output]) { try { fs.unlinkSync(file); } catch { /* 没生成 */ } } };
     child.on('error', error => { cleanup(); reject(new Error(`PowerShell 没能启动：${error.message}`)); });
     child.on('close', () => {
       try { const data = JSON.parse(fs.readFileSync(output, 'utf8').replace(/^﻿/, '')); cleanup(); resolve({results: [].concat(data.results || []), foreground: data.foreground || ''}); }
-      catch { cleanup(); reject(new Error(`电脑操控脚本没有给出结果。${stderr.trim().slice(0, 600) || '可能超时了，或者被安全软件拦了。'}`)); }
+      catch { cleanup(); reject(new Error(taken ? TAKEN : `电脑操控脚本没有给出结果。${stderr.trim().slice(0, 600) || '可能超时了，或者被安全软件拦了。'}`)); }
     });
   });
 }

@@ -286,7 +286,7 @@ export function writeSessionJson(file, data) {
   }
 }
 
-function runtimeDist(cli) {
+export function runtimeDist(cli) {
   if (process.env.PINKIE_OPENCLAW_RUNTIME) return process.env.PINKIE_OPENCLAW_RUNTIME;
   if (!cli) return '';
   return path.basename(cli) === 'openclaw.mjs' ? path.join(path.dirname(cli), 'dist') : path.dirname(cli);
