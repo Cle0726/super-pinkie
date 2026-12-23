@@ -104,9 +104,33 @@ export function createWorker({call, photon}) {
     return {...result, images};
   }
 
+  // 盯着窗口用：只要文字和一张很小的灰度图，用来比有没有变化。
+  async function probe({app = '', title = ''}) {
+    if (!call.raw) throw failed('NO_DRIVER', '这台电脑还不能盯窗口。');
+    const wanted = title.toLowerCase(), listed = await call.raw('list_windows', app ? {app} : {});
+    const found = (listed.data?.windows || []).filter(item => item.title && (!wanted || item.title.toLowerCase().includes(wanted)));
+    if (!found.length) throw failed('NO_WINDOW', `没有找到窗口「${title || app}」，可能没打开，或者收到托盘里了。`);
+    const area = item => item.minimized ? -1 : item.bounds.width * item.bounds.height;
+    const target = found.sort((a, b) => area(b) - area(a))[0];
+    if (target.minimized) throw failed('MINIMIZED', `窗口「${target.title}」最小化了，看不到里面。放在别的窗口后面就行。`);
+    const seen = await call.raw('get_window_state', {session: 'pinkie-watch', pid: target.pid, window_id: target.window_id, max_image_dimension: 640, timeout_ms: 4000, max_elements: 1500});
+    if (seen.isError) throw failed('DRIVER', String(seen.text || '').slice(0, 300));
+    return {title: target.title, tree: seen.data?.tree_markdown || '', grid: seen.images?.[0] ? grid(seen.images[0].data) : ''};
+  }
+  function grid(image) {
+    const picture = photon.PhotonImage.new_from_byteslice(Buffer.from(image, 'base64'));
+    let small;
+    try {
+      small = photon.resize(picture, 64, 40, photon.SamplingFilter.Triangle);
+      const pixels = small.get_raw_pixels(), gray = Buffer.alloc(64 * 40);
+      for (let i = 0; i < gray.length; i += 1) gray[i] = Math.round(pixels[i * 4] * 0.3 + pixels[i * 4 + 1] * 0.59 + pixels[i * 4 + 2] * 0.11);
+      return gray.toString('base64');
+    } finally { picture.free(); small?.free(); }
+  }
+
   // 一次只做一件事：点按用的坐标必须和它前面那张截图对得上。
   let last = Promise.resolve();
-  return ({op, ...params}) => (last = last.catch(() => {}).then(() => ({frame, input, tool}[op])(params)));
+  return ({op, ...params}) => (last = last.catch(() => {}).then(() => ({frame, input, tool, probe}[op])(params)));
 }
 
 if (process.send && process.env.PINKIE_LIVE_ROOT) {
