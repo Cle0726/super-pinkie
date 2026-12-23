@@ -53,7 +53,7 @@ if [[ -z "$NODE_BIN" ]]; then
 fi
 
 # Always install the core runtime from core-manifest.json (its "default",
-# or PINKIE_CORE=openclaw|cle). Never read any globally installed OpenClaw on
+# or the supported override PINKIE_CORE=cle). Never read any globally installed OpenClaw on
 # the build host, and keep the host's real user folders out of core install,
 # Cua staging, skin injection, and runtime patches. npm still reads the host's
 # .npmrc when present, while swiftc and codesign keep the real HOME.

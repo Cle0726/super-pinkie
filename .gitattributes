@@ -5,7 +5,6 @@
 * text=auto eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
-desktop/windows/mac-runtime/** text eol=lf
 *.ps1 text eol=lf
 .github/workflows/*.yml text eol=lf
 personas/**/*.sh text eol=lf

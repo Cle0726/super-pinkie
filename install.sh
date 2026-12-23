@@ -108,7 +108,7 @@ if [[ "$MODE" != "--remove" && "$*" == *"--launchd"* ]]; then
   check_launch_agent
 fi
 
-# Core selection always comes from core-manifest.json (PINKIE_CORE=openclaw|cle overrides default).
+# Core selection always comes from core-manifest.json (only PINKIE_CORE=cle is supported).
 if [[ "$MODE" != "--remove" && -f "$CORE_MANIFEST_TOOL" ]]; then
   CORE_NAME="$(node "$CORE_MANIFEST_TOOL" field core --root "$REPO_DIR")"
   CORE_VERSION="$(node "$CORE_MANIFEST_TOOL" field version --root "$REPO_DIR")"
