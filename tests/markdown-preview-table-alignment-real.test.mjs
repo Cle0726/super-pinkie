@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
-import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {installRealControlUi, launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 const swift = fs.readFileSync(new URL('../desktop/macos/pinkie/Sources/MaterialPreview.swift', import.meta.url), 'utf8');
-const renderer = fs.readFileSync(new URL('../ui/injections/laolao-markdown-preview.js', import.meta.url), 'utf8').replace(/<\/script/ig, '<\\/script');
 const nativeCss = swift.split('        <style>')[1].split('        </style><article')[0]
   .split('\n').filter(line => !line.includes('bundledMathStyle')).join('\n');
 const markdown = [
@@ -16,12 +16,16 @@ const markdown = [
 ].join('\n');
 const escaped = markdown.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const origin = 'https://markdown-preview-fixture.invalid/';
-const document = enhanced => '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+const document = (enhanced, renderer) => '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
   + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'nonce-c19\'; style-src \'unsafe-inline\'">'
   + '<style>' + nativeCss + '</style><article class="markdown-body" id="pinkie-markdown-document"><pre id="pinkie-markdown-source">'
   + escaped + '</pre></article><script nonce="c19">window.__pinkieMarkdownEnhanced=' + enhanced + ';' + renderer + '</script>';
 
-test('360px Markdown preview preserves Markdown table alignment without accepting raw styling', {timeout: 60_000}, async t => {
+test('360px Markdown preview preserves Markdown table alignment without accepting raw styling', {timeout: 120_000}, async t => {
+  const installed = installRealControlUi();
+  t.after(() => installed.cleanup());
+  assert.ok(swift.includes('SuperPinkie/runtime/openclaw/dist/control-ui/markdown-preview.iife.js'));
+  const renderer = fs.readFileSync(path.join(installed.controlUiDir, 'markdown-preview.iife.js'), 'utf8').replace(/<\/script/ig, '<\\/script');
   const browser = await launchRealBrowser();
   t.after(() => browser.close());
   const snapshots = [];
@@ -35,7 +39,7 @@ test('360px Markdown preview preserves Markdown table alignment without acceptin
     p.on('pageerror', error => errors.push(error.message));
     try {
       await p.route('**/*', route => {
-        if (route.request().url() === origin) return route.fulfill({contentType: 'text/html', body: document(enhanced)});
+        if (route.request().url() === origin) return route.fulfill({contentType: 'text/html', body: document(enhanced, renderer)});
         blocked++;
         return route.abort();
       });
