@@ -4,12 +4,9 @@ const fs=require('node:fs');
 const path=require('node:path');
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 
-test('typed chat does not snapshot or clone assistant history for voice',()=>{
-  const source=read('ui/injections/laolao-live-voice.js');
-  assert.doesNotMatch(source,/cloneNode\(/);
-  assert.match(source,/if \(!track && !waitingForVoiceReply\) return;/);
-  assert.match(source,/if \(!fromVoice\) return;/);
-  assert.match(source,/if \(!waitingForVoiceReply && tracks\.size === 0\) return;/);
+test('typed chat does not snapshot or clone assistant history for voice', {timeout:120_000}, async t=>{
+  const {verifyNativeLiveVoice}=await import('./helpers/live-voice-native.mjs');
+  await verifyNativeLiveVoice(t);
 });
 
 test('phrase localization scans body only at startup and observes app-local changes',()=>{

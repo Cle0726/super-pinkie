@@ -7,19 +7,47 @@ const ui = path.join(__dirname, '../ui/injections');
 
 // 整个文件只冷启动 1 次浏览器；每个测试各开一个新页面（页面里的 window 状态互不相通），test.after 兜底关浏览器。
 let launching;
-const newPage = async () => (await (launching ??= playwright.chromium.launch({headless:true, channel:'chrome'}))).newPage({viewport:{width:900,height:840}});
+const newPage = async () => (await (launching ??= import('./visual/lib/real-harness.mjs').then(({launchRealBrowser})=>launchRealBrowser('chromium',playwright)))).newPage({viewport:{width:900,height:840}});
 test.after(async () => {
   const browser = await launching?.catch(() => null);
   await browser?.close();
 });
 
+// Actual Control UI module first, legacy foreground dialog after its executable
+// defer tag has been observed. This exercises the Product install ordering and
+// native background's compatibility bind, not a second copy of updater logic.
+async function bootNativeBackground(page) {
+  const {bootControlUi}=await import('./helpers/control-ui-native.mjs');
+  const src=new URL('/laolao-update-dialog.js?native-background-fixture=1',page.url()).href;
+  let release;
+  const gate=new Promise(done=>{release=done});
+  const serve=async route=>{await gate;return route.fulfill({contentType:'application/javascript; charset=utf-8',path:path.join(ui,'laolao-update-dialog.js')});};
+  await page.route(src,serve);
+  try {
+    await page.evaluate(src=>{
+      const script=document.createElement('script');
+      script.defer=true;
+      script.src=src;
+      document.head.append(script);
+    },src);
+    try {
+      await bootControlUi(page,()=>typeof window.Pinkie?.updates?.run==='function');
+      assert.equal(await page.evaluate(()=>typeof window.__pinkieUpdateDialog?.open),'undefined','pending legacy dialog retains foreground ownership');
+    }finally{release();}
+    await page.waitForFunction(()=>typeof window.__pinkieUpdateDialog?.open==='function');
+    assert.equal(await page.evaluate(()=>Object.isFrozen(window.Pinkie.updates)),true);
+    assert.equal(await page.locator('script[src*="laolao-update-background.js"]').count(),0);
+  }finally{await page.unroute(src,serve);}
+}
+
 test('静默更新不抢焦点：同版不下载，坏线路切换，校验后跨重载只提示一次，点击才安装', {skip:!playwright}, async () => {
   const page = await newPage();
   try {
-    await page.route('http://localhost/updates',r=>r.fulfill({contentType:'text/html',body:
-      '<html data-laolao-mode="chat"><body><input id="typing"><div id="pinkie-native-window-controls"><button data-act="update"></button></div></body></html>'}));
+    const url='http://updates-fixture.invalid/updates';
+    await page.route('**/*',r=>r.request().url()===url&&r.request().isNavigationRequest()?r.fulfill({contentType:'text/html; charset=utf-8',body:
+      '<html data-laolao-mode="chat"><body><input id="typing"><div id="pinkie-native-window-controls"><button data-act="update"></button></div></body></html>'}):r.abort());
     async function load() {
-      await page.goto('http://localhost/updates');
+      await page.goto(url);
       await page.evaluate(()=>{
         localStorage.setItem('pinkie-update-route','official');
         const offer = {available:true,currentVersion:'2.8.0',version:'2.9.0'};
@@ -34,7 +62,7 @@ test('静默更新不抢焦点：同版不下载，坏线路切换，校验后�
         }};
         document.querySelector('input').focus();
       });
-      for (const name of ['background','dialog']) await page.addScriptTag({path:path.join(ui,'laolao-update-'+name+'.js')});
+      await bootNativeBackground(page);
     }
     await load();
     const native = require('node:fs').readFileSync(path.join(__dirname,'../app/windows_bridge_scripts.py'),'utf8')
@@ -71,8 +99,9 @@ test('静默更新不抢焦点：同版不下载，坏线路切换，校验后�
 test('断网后恢复：不重复下载或抢焦点，已装上同版后清掉旧提示、徽标和安装入口', {skip:!playwright,timeout:30000}, async()=>{
   const page=await newPage();
   try {
-    await page.context().setOffline(true);
-    await page.setContent('<html data-laolao-mode="chat"><body><input id="typing"><div id="pinkie-native-window-controls"><button data-act="update" title="检查更新" aria-label="主动拉取更新"></button></div></body></html>');
+    const url='http://updates-fixture.invalid/offline';
+    await page.route('**/*',r=>r.request().url()===url&&r.request().isNavigationRequest()?r.fulfill({contentType:'text/html; charset=utf-8',body:'<html data-laolao-mode="chat"><body><input id="typing"><div id="pinkie-native-window-controls"><button data-act="update" title="检查更新" aria-label="主动拉取更新"></button></div></body></html>'}):r.abort());
+    await page.goto(url);
     await page.evaluate(()=>{
       window.mock={current:'4.1',version:'4.2.0',network:'interrupted',downloads:0,installs:0};
       const m=window.mock;
@@ -90,7 +119,8 @@ test('断网后恢复：不重复下载或抢焦点，已装上同版后清掉�
       }};
       document.querySelector('input').focus();
     });
-    for(const name of ['background','dialog']) await page.addScriptTag({path:path.join(ui,'laolao-update-'+name+'.js')});
+    await bootNativeBackground(page);
+    await page.context().setOffline(true);
     const tick=(next={})=>page.evaluate(next=>{
       Object.assign(window.mock,next);
       return window.Pinkie.updates.run();

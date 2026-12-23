@@ -28,10 +28,10 @@ async function fixture(t, width = 1440, reducedMotion) {
     localStorage.setItem('laolao:active-mode', 'metre');
   });
   const file = name => fileURLToPath(new URL('../ui/injections/laolao-metre-' + name, import.meta.url));
-  for (const js of ['interaction.js', 'board.js', 'prompts.js', 'home.js']) await page.addScriptTag({path: file(js)});
+  for (const js of ['board.js', 'prompts.js', 'home.js']) await page.addScriptTag({path: file(js)});
   // Product still owns the board and home; the real Control UI now supplies their stage effects.
-  await bootControlUi(page, () => !!window.PinkieMetreStage);
-  for (const css of ['board.css', 'keys.css', 'skin.css', 'chat.css', 'interaction.css']) await page.addStyleTag({path: file(css)});
+  await bootControlUi(page, () => !!window.PinkieMetreStage && !!window.Pinkie?.metreInteraction && document.documentElement.hasAttribute('data-pinkie-metre-interaction-native'));
+  for (const css of ['board.css', 'keys.css', 'skin.css', 'chat.css']) await page.addStyleTag({path: file(css)});
   await page.waitForSelector('.pk-metre-prompt__next', {state: 'attached'});
   return page;
 }

@@ -67,7 +67,6 @@
         "laolao-sidebar.css",
         "laolao-sidebar.js",
         "laolao-sidebar-surface.css",
-        "laolao-sidebar-autohide.js",
         "laolao-side-layout.css",
         "laolao-side-layout.js",
         "laolao-session-list.js",
@@ -75,8 +74,7 @@
         "laolao-session-cards.js",
         "laolao-session-tools.js",
         "laolao-session-board.js",
-        "laolao-session-board-data.js",
-        "laolao-crew.js"
+        "laolao-session-board-data.js"
       ]
     },
     {
@@ -123,7 +121,6 @@
         "laolao-composer-shot.js",
         "laolao-context-compact.js",
         "laolao-queue-steer.js",
-        "laolao-live-voice.js",
         "laolao-deep-think.js",
         "laolao-web-gpt-collab.js"
       ]
@@ -144,7 +141,6 @@
         "laolao-tool-stream.css",
         "laolao-tool-stream.js",
         "laolao-tool-images.css",
-        "laolao-tool-images.js",
         "laolao-rich.css", "laolao-rich.js",
         "laolao-openui.css", "laolao-openui.js", "vendor/openui/lang-core.js",
         "laolao-stream-fx.js",
@@ -167,7 +163,6 @@
         "laolao-ask-user.js",
         "laolao-cle-stage.css",
         "laolao-cle-stage.js",
-        "laolao-cle-signature.js",
         "laolao-cle-classic.js",
         "laolao-cle-forms.js",
         "laolao-cle-ink.js",
@@ -200,7 +195,7 @@
         "laolao-material-preview.js",
         "laolao-feedback.css",
         "laolao-update-dialog.css",
-        "laolao-update-background.js", "laolao-update-dialog.js"
+        "laolao-update-dialog.js"
       ]
     },
     {
@@ -221,11 +216,9 @@
         "laolao-metre-engine.css",
         "laolao-metre-engine.js",
         "laolao-metre-code.css",
-        "laolao-metre-brand.js",
         "laolao-metre-cat.css",
         "laolao-metre-cat.js",
         "laolao-metre-home.js",
-        "laolao-metre-interaction.css", "laolao-metre-interaction.js",
         "laolao-metre-workspace.css",
         "laolao-metre-workspace.js",
         "laolao-metre-lock.css",

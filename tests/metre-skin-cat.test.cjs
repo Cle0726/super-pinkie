@@ -499,7 +499,7 @@ test('idle CPU: the cat wakes only when a frame changes and slows its idle acts 
 });
 
 // ---------- 11-23 在现有设计上打磨：颜色只留一套、总谱字体统一、首页画带让开输入框、全页一个拍子 ----------
-test('Metre 11-23 polish: one day and one night colour block, the score board speaks one type voice, the home band clears the composer, one shared beat', () => {
+test('Metre 11-23 polish: one day and one night colour block, the score board speaks one type voice, the home band clears the composer, one shared beat', async t => {
   const skin = read(INJ + 'laolao-metre-skin.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const roots = [...skin.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /--metre-bg\s*:/.test(m[2])).map((m) => m[1].trim());
   assert.equal(roots.length, 2, '只有日间、深色两段在定 --metre-bg');
@@ -514,7 +514,8 @@ test('Metre 11-23 polish: one day and one night colour block, the score board sp
   assert.match(board, /\.pk-mb-score__line\.is-empty \{ position: absolute;/, '没有说明文字的行不留空白，按钮浮在右边');
   assert.match(read(INJ + 'laolao-metre-board-data.js'), /if \(!bits\.length\) line\.classList\.add\('is-empty'\);/);
   assert.match(read(INJ + 'laolao-metre-cat.js'), /idleAct\.name === 'nod' \? Math\.floor\(\(Date\.now\(\) % BEAT_MS\) \/ BEAT_MS \* def\.frames\.length\)/, '猫点头跟同一个钟');
-  assert.match(read(INJ + 'laolao-metre-brand.js'), /\(Date\.now\(\) % \(BEAT \* 2\)\) \/ \(BEAT \* 2\)/, '标志页的摆跟同一个钟');
+  const {assertNativeBrandBeat} = await import('./helpers/metre-brand.mjs');
+  await assertNativeBrandBeat(t);
 });
 
 // ---------- 11-23 动画：灯换状态的过渡、空闲呼吸、总谱滑入滑出和刷新过渡、弹层淡入、关键词那排点 ----------

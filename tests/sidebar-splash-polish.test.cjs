@@ -17,16 +17,8 @@ test("sidebar collapse: no grid-column animation, flush slide-out, card look onl
   assert.match(inj("laolao-night.css"), /\[data-pinkie-sidebar-auto="1"\]\[data-pinkie-sidebar-card="1"\]:not\(#_n\) \.shell--chat > \.shell-nav \.sidebar/);
 });
 
-test("sidebar script: card stays while sliding back, native collapse waits until the panel is gone, content glides", () => {
-  const js = inj("laolao-sidebar-autohide.js");
-  assert.match(js, /cardUntil = performance\.now\(\) \+ 220;/);
-  // The attribute is written through a helper that takes the computed value.
-  assert.match(js, /setAttr\(root, 'data-pinkie-sidebar-card', active && \(peek \|\| performance\.now\(\) < cardUntil\) \? '1' : null\)/);
-  assert.match(js, /collapseTimer = setTimeout\(\(\) => \{\s*if \(!peek && auto && !collapsed\(\)\) nativeToggle\(\);/);
-  assert.match(js, /if \(!auto && !collapsed\(\)\) \{\s*\/\/[^\n]*\n\s*event\.preventDefault\(\); event\.stopImmediatePropagation\(\);/);
-  assert.match(js, /\['\.shell--chat \.chat-thread-inner', '\.shell--chat \.chat-thread'\]/);
-  assert.match(js, /target\.animate\(\[\{transform: `translateX\(\$\{dx\.toFixed\(1\)\}px\)`\}, \{transform: 'translateX\(0\)'\}\]/);
-});
+// Runtime card linger, delayed native collapse and thread translation are
+// exercised against the installed native bundle in k5-frontend-wave2.test.mjs.
 
 test("the native session list can never show up next to ours", () => {
   assert.match(inj("laolao-sidebar.css"), /html\[data-laolao-sessions-managed\] \.shell--chat \.sidebar \.sidebar-recent-sessions\{display:none!important\}/);
@@ -78,7 +70,38 @@ test("demo tool settings: values never clip, clean type, filled tracks, colours 
   assert.match(inj("laolao-night.css"), /#pinkie-laser-settings \.laser-row output \{ background: rgba\(255, 255, 255, \.08\) !important;/);
 });
 
-test("macOS installer bumps the sidebar surface and auto-hide cache keys on upgrade, not only on first install", () => {
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-sidebar-surface.css', 'laolao-sidebar-autohide.js'], 'assets': []});
-
+test("macOS/Windows installer upgrades replace stale autohide script with one real native entry and refreshed sidebar surface", {timeout:120000}, async () => {
+  const {sharedUi}=require('./fixtures/shared-ui.cjs');
+  sharedUi({entries:['laolao-sidebar-surface.css']});
+  const {installRealControlUi}=await import('./visual/lib/real-harness.mjs');
+  const {execFileSync}=require('node:child_process');
+  const {createHash}=require('node:crypto');
+  const installed=installRealControlUi({repoRoot:root});
+  try{
+    const staged=path.join(installed.runDir,'dirty-migrated-package');
+    const control=path.join(staged,'dist','control-ui');
+    fs.cpSync(installed.controlUiDir,control,{recursive:true});
+    fs.copyFileSync(path.join(installed.packageDir,'pinkie-patches.json'),path.join(staged,'pinkie-patches.json'));
+    const entry=path.join(control,'index.html');
+    const html=fs.readFileSync(entry,'utf8');
+    const native=html.match(/<script[^>]*type="module"[^>]*src="([^"]*assets\/index-[^/"?]+\.js)"/);
+    assert.ok(native,'installed hashed native module');
+    // Simulate upgrading a dirty installation: outdated script/tag and stale surface bytes.
+    fs.writeFileSync(path.join(control,'laolao-sidebar-autohide.js'),'// stale legacy v0');
+    fs.writeFileSync(path.join(control,'laolao-sidebar-surface.css'),'/* stale css */');
+    fs.writeFileSync(entry,html.replace('</head>','<script defer src="/laolao-sidebar-autohide.js?v=old"></script></head>'));
+    execFileSync(process.platform==='win32'?'python':'python3',[path.join(root,'tools/ui-parity/bundle.py'),'install','--root',root,'--control-ui',control],{stdio:'pipe'});
+    const upgraded=fs.readFileSync(entry,'utf8');
+    const tags=[...upgraded.matchAll(/<script[^>]*type="module"[^>]*src="([^"]*assets\/index-[^/"?]+\.js)"/g)];
+    assert.deepEqual(tags.map(m=>m[1]),[native[1]],'same compiled entry, exactly one execution address');
+    assert.doesNotMatch(upgraded,/laolao-sidebar-autohide\.js/);
+    assert.equal(fs.existsSync(path.join(control,'laolao-sidebar-autohide.js')),false);
+    const nativeSource=fs.readFileSync(path.join(control,native[1]),'utf8');
+    assert.match(nativeSource,/data-pinkie-sidebar-auto/);
+    assert.match(nativeSource,/收起侧边栏/);
+    const css=fs.readFileSync(path.join(control,'laolao-sidebar-surface.css'));
+    assert.doesNotMatch(css.toString(),/stale css/);
+    const stamp=createHash('sha256').update(css).digest('hex').slice(0,10);
+    assert.ok(upgraded.includes('/laolao-sidebar-surface.css?v='+stamp),'surface is cache-busted from the actual upgraded bytes');
+  }finally{installed.cleanup()}
 });

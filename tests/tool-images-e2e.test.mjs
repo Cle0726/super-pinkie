@@ -66,26 +66,14 @@ test(`read-image trace displays the correct image, survives restart, and stays s
       document.querySelector('#foreign-row').dataset.messageId=fixture.rows[0];
       fixture.rows.forEach((id,i)=>{const el=document.createElement('div');el.dataset.messageId=id;el.id='row'+i;
         el.innerHTML='<button class="chat-tool-msg-summary">读取图片</button>';document.querySelector('#rows').append(el)});
-      window.__laolaoSidebar={gwRequest:async (_method,params)=>fetch('/trace?session='+encodeURIComponent(params.sessionKey)).then(r=>r.json())};
-    </script><script src="/laolao-image-viewer.js"></script><iframe hidden title="native tool classifier" id="native-classifier" src="/native-tool-kind"></iframe><script>
-      document.querySelector('#native-classifier').addEventListener('load', event => {
-        const native = event.currentTarget.contentWindow.__pinkieToolKind;
-        if (typeof native?.rowCallId !== 'function') throw Error('compiled native classifier failed to boot');
-        window.__pinkieToolKind = native;
-      });
-    </script><script src="/laolao-tool-images.js"></script>`;
+      window.fixtureTraceEvents=[];window.addEventListener('pinkie:tool-trace',event=>window.fixtureTraceEvents.push({callId:event.detail.callId,sessionKey:event.detail.sessionKey}));
+      window.__laolaoSidebar={gwRequest:async (method,params)=>{if(method!=='pinkie.toolTrace.list')throw Error('fixture supports only toolTrace.list');return fetch('/trace?session='+encodeURIComponent(params.sessionKey)).then(r=>r.json())}};
+    </script><script src="/laolao-image-viewer.js"></script><script type="module" src="${entry}"></script>`;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (url.pathname.startsWith('/pinkie-tool-image/')) return serveToolImage(store, req, res);
     if (url.pathname === '/trace') {res.setHeader('Content-Type','application/json');res.end(JSON.stringify(store.list(url.searchParams.get('session'))));return;}
     if (url.pathname === '/') {res.setHeader('Content-Type','text/html; charset=utf-8');res.end(html);return;}
-    if (url.pathname === '/native-tool-kind') {
-      res.setHeader('Content-Type','text/html; charset=utf-8');
-      // Real compiled entry, without a mount element or the old classifier.
-      // No connection, terminal, or application operation may be started.
-      res.end(`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline';"><script type="module" src="${entry}"></script>`);
-      return;
-    }
     if (url.pathname.startsWith('/assets/')) {
       const root = path.resolve(installed.controlUiDir, 'assets');
       const file = path.resolve(installed.controlUiDir, url.pathname.slice(1));
@@ -93,7 +81,7 @@ test(`read-image trace displays the correct image, survives restart, and stays s
         res.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'application/octet-stream'); res.end(fs.readFileSync(file)); return;
       }
     }
-    if (/^\/laolao-(?:image-viewer|tool-images)\.js$/.test(url.pathname) || /^\/laolao-(?:theme|tool-rows|tool-images)\.css$/.test(url.pathname)) {
+    if (/^\/laolao-(?:image-viewer)\.js$/.test(url.pathname) || /^\/laolao-(?:theme|tool-rows|tool-images)\.css$/.test(url.pathname)) {
       res.setHeader('Content-Type',url.pathname.endsWith('.css')?'text/css':'text/javascript');res.end(fs.readFileSync(path.join(repo,'ui/injections',url.pathname.slice(1))));return;
     }
     res.statusCode=404;res.end();
@@ -105,9 +93,32 @@ test(`read-image trace displays the correct image, survives restart, and stays s
     await page.context().routeWebSocket('**/*', socket => socket.close());
     await page.route('**/*', route => new URL(route.request().url()).origin === `http://127.0.0.1:${server.address().port}` ? route.continue() : route.abort());
     await page.goto(`http://127.0.0.1:${server.address().port}/?session=${encodeURIComponent(sessionKey)}`);
-    await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function');
+    await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function' && typeof window.__pinkieToolImages?.refresh === 'function');
     assert.equal(await page.locator('script[src*="laolao-tool-kind.js"]').count(), 0);
+    assert.equal(await page.locator('script[src*="laolao-tool-images.js"]').count(), 0);
+    assert.equal(await page.evaluate(() => window.Pinkie.toolImages === window.__pinkieToolImages), true, 'native boot owns the bridge');
+    const model = await page.evaluate(() => {
+      const api = window.__pinkieToolImages;
+      const images = [1,2,3,4,5].map(n => ({name:`截图 ${n}.png`,url:`/pinkie-tool-image/a/${n}?key=k`,exists:true}));
+      return {five:api.stripModel(images), two:api.stripModel(images.slice(0,2)), empty:api.stripModel([]), gone:api.stripModel([{name:'gone.png',url:'/pinkie-tool-image/a/1?key=k',exists:false}])};
+    });
+    assert.equal(model.five.shown.length, 4);
+    assert.equal(model.five.more, 1);
+    assert.equal(model.five.name, '截图 1.png');
+    assert.equal(model.two.more, 0);
+    assert.equal(model.empty.shown.length, 0);
+    assert.equal(model.gone.shown[0].gone, true);
     await page.evaluate(() => window.__pinkieToolImages.refresh());
+    const traces = await page.evaluate(() => window.fixtureTraceEvents);
+    assert.deepEqual(traces.map(t=>t.callId).sort(), ['read-a','read-b']);
+    assert.ok(traces.every(t=>t.sessionKey===sessionKey));
+    assert.equal(await page.evaluate(() => {
+      const original = window.MutationObserver;
+      let count = 0;
+      window.MutationObserver = class extends original { constructor(fn) { super(fn); count++; } };
+      try { window.__pinkieToolImages.paint(); return count; }
+      finally { window.MutationObserver = original; }
+    }), 0, 'painting tool thumbnails does not allocate DOM observers');
     await page.locator('#row0 .pinkie-tool-thumb img').waitFor();
     assert.equal(await page.locator('#row0 .pinkie-tool-thumb img').getAttribute('alt'), '第一张.png');
     assert.equal(await page.locator('#row1 .pinkie-tool-thumb img').getAttribute('alt'), '第二张.png');
@@ -127,12 +138,30 @@ test(`read-image trace displays the correct image, survives restart, and stays s
     assert.equal(await page.locator('#laolao-image-viewer img').getAttribute('alt'), '第一张.png');
     await page.locator('#laolao-image-viewer button').click();
     store = new ToolTraceStore({root: stateRoot});
-    await page.reload(); await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function');
+    await page.reload(); await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function' && typeof window.__pinkieToolImages?.refresh === 'function');
     await page.evaluate(() => window.__pinkieToolImages.refresh());
     assert.equal(await page.locator('#row1 .pinkie-tool-thumb img').getAttribute('alt'), '第二张.png');
+    // A genuine image request failing after its trace was listed must degrade
+    // to the same grey box (instead of a broken image or a clickable stale URL).
+    const imageBPath = await page.locator('#row1 .pinkie-tool-thumb img').getAttribute('src');
+    const missingImage = url => url.origin === new URL(page.url()).origin && url.pathname === new URL(imageBPath, page.url()).pathname;
+    await page.route(missingImage, route => route.fulfill({status:404,body:'gone'}));
+    await page.reload();
+    await page.waitForFunction(() => typeof window.__pinkieToolImages?.refresh === 'function');
+    await page.evaluate(() => window.__pinkieToolImages.refresh());
+    await page.locator('#row1 .pinkie-tool-thumb.is-gone').waitFor();
+    assert.equal(await page.locator('#row1 .pinkie-tool-thumb').textContent(), '图片已不在');
+    assert.equal(await page.locator('#row1 .pinkie-tool-thumb img').count(), 0);
+    await page.unroute(missingImage);
     fs.unlinkSync(imageB);
+    let goneFetches = 0;
+    const watchGone = request => { if(new URL(request.url()).pathname === new URL(imageBPath,page.url()).pathname) goneFetches++; };
+    page.on('request',watchGone);
     await page.evaluate(() => window.__pinkieToolImages.refresh());
     assert.equal(await page.locator('#row1 .pinkie-tool-thumb.is-gone').count(), 1);
+    assert.equal(await page.locator('#row1 .pinkie-tool-thumb img').count(), 0);
+    assert.equal(goneFetches,0,'an already deleted thumbnail makes no image request');
+    page.off('request',watchGone);
     await page.evaluate(() => {history.pushState({}, '', '/?session=agent%3Ametre%3Aother');window.dispatchEvent(new CustomEvent('pinkie:session-selected'));});
     await page.evaluate(() => window.__pinkieToolImages.refresh());
     assert.equal(await page.locator('.pinkie-tool-thumb').count(), 0);

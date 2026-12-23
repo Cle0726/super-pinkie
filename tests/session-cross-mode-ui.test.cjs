@@ -60,43 +60,35 @@ test('the sidebar marks a child that came from another mode and offers a way to 
   for (const name of ['pinkie-session-origin', 'pinkie-session-away']) has(css, '.' + name + ' {');
 });
 
-// 分工气球 (laolao-crew.js): the rule for what shows is a pure function; the drawing was checked
-// in Edge through tools/ui-parity/capture.mjs --rpc, not here.
-const crew = () => {
-  const window = {};
-  vm.runInNewContext(source('laolao-crew.js'), {window});
-  return window.PinkieCrew;
-};
-const child = (key, status, mode = 'chat') => ({key, title: key, mode, status});
-
-test('crew balloons: nothing without children, busy ones first, five at most, and the label counts who is back', () => {
-  const {summarize} = crew();
-  assert.deepEqual(plain(summarize([])), {rows: [], busy: 0, total: 0, hidden: 0, label: '', waiting: 0});
-  assert.equal(summarize(null).total, 0);
-  assert.equal(summarize([child('a', 'running'), child('b', 'running'), child('c', 'running')]).label, '碧琪分成 3 路在忙');
-  const mixed = summarize([child('a', 'done'), child('b', 'running'), child('c', 'waiting', 'ideas'), child('d', 'error'), child('x', 'nonsense'), null]);
-  assert.equal(mixed.label, '碧琪分头在忙 · 2/4 回来了');
-  assert.deepEqual(plain(mixed.rows.map(row => row.key)), ['c', 'b', 'd', 'a'], 'waiting for the user comes first, finished last');
-  assert.deepEqual([mixed.busy, mixed.waiting, mixed.total], [2, 1, 4], 'unknown statuses are dropped');
-  assert.equal(summarize([child('a', 'done'), child('b', 'done')]).label, '2 路都回来啦');
-  // Metre 里不说碧琪：声部 / 在奏 / 交回，和总谱一致。
-  assert.equal(summarize([child('a', 'running'), child('b', 'running'), child('c', 'running')], true).label, '3 个声部在奏');
-  assert.equal(summarize([child('a', 'done'), child('b', 'running')], true).label, '2 个声部 · 1 个已交回');
-  assert.equal(summarize([child('a', 'done'), child('b', 'done')], true).label, '2 个声部都交回了');
-  const many = summarize(Array.from({length: 8}, (_, i) => child('k' + i, i < 2 ? 'running' : 'done')));
-  assert.deepEqual([many.rows.length, many.hidden, many.total], [5, 3, 8]);
+// The installed native bridge is the same API session-cards uses. Compare it
+// with the current mixed page before dropping the old head entry.
+test('crew native A/B: pure counts, mode wording, five cap, rendered controls and no independent requests or polling', {timeout:240000}, async () => {
+  const {checkNativeCrew}=await import('./helpers/native-crew-check.mjs');
+  const evidence=await checkNativeCrew();
+  assert.equal(evidence.length,2);
+  for(const {theme,summary,diffPercent,diffPixels} of evidence){
+    assert.deepEqual(summary.empty,{rows:[],busy:0,total:0,hidden:0,label:'',waiting:0});
+    assert.equal(summary.nullTotal,0);
+    assert.equal(summary.running,'碧琪分成 3 路在忙');
+    assert.equal(summary.mixed.label,'碧琪分头在忙 · 2/4 回来了');
+    assert.deepEqual(summary.mixed.rows.map(row=>row.key),['c','b','d','a']);
+    assert.deepEqual([summary.mixed.busy,summary.mixed.waiting,summary.mixed.total],[2,1,4]);
+    assert.equal(summary.done,'2 路都回来啦');
+    assert.equal(summary.metreRunning,'3 个声部在奏');
+    assert.equal(summary.metreMixed,'2 个声部 · 1 个已交回');
+    assert.equal(summary.metreDone,'2 个声部都交回了');
+    assert.deepEqual([summary.many.rows.length,summary.many.hidden,summary.many.total],[5,3,8]);
+    if(diffPercent!==null)assert.ok(diffPercent<=0.1);
+    console.log('crew',theme,diffPercent===null?'native-only after retirement':diffPixels+' / '+diffPercent+'%');
+  }
 });
 
-test('crew balloons draw only from what the cards already fetched: no requests, timers or observers of their own', async () => {
-  const script = source('laolao-crew.js');
-  for (const banned of ['gwRequest', 'fetch(', 'setInterval', 'MutationObserver', 'requestAnimationFrame']) assert.equal(script.includes(banned), false, banned);
+test('crew balloons draw only from the family already fetched by session cards', async () => {
   const cards = source('laolao-session-cards.js');
   has(cards, 'window.PinkieCrew?.render(composer, data.family, key);');
   has(cards, 'window.PinkieCrew?.clear();');
   has(cards, "status: reported.has(childKey) ? 'done' : 'running'", 'a child in another mode is done once its report card exists');
   has(cards, "!child.cross && !/:subagent:/i.test(childKey) && rows.has(childKey)", 'personas and archived children are not balloons');
-  const head = source('laolao-head.fragment.html');
-  assert.ok(head.indexOf('/laolao-crew.js') > 0 && head.indexOf('/laolao-crew.js') < head.indexOf('/laolao-session-cards.js'), 'loads before the cards');
   const {controlStyles} = await import('../tools/study-desk/control-assets.mjs');
   const css = await controlStyles('.pinkie-crew');
   assert.match(css, /html\[data-pinkie-reduce-motion\] \.pinkie-crew,\s*html\[data-pinkie-reduce-motion\] \.pinkie-crew \*\s*\{[^{}]*animation:\s*none(?:\s*!important)?(?:;|\})/);

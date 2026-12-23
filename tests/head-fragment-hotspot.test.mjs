@@ -8,11 +8,12 @@
 //   b8d1a9e9  作者的 C.le. 签名回到共享 head：cle-signature.js、cle-stage.css，签名排在 cle-stage.js 前
 //   c092fc4b  Mac / Windows 共用这一份 head：只有一个 native-assets 槽、night.js 第一个、全部是 / 开头的绝对路径、
 //             不重复、只收自有的 laolao-* / vendor/ 脚本和样式、每个入口都带 ?v=@hash
-// 只读文本 + node:vm 跑脚本，不启浏览器、不联网、不改产品代码。
+// 只读文本与内核 bundle 的隔离浏览器验收，不接真实网关、不改产品代码。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import vm from 'node:vm';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {playwright} from '../tools/study-desk/harness.mjs';
 import {fileURLToPath} from 'node:url';
 
 const inj = (f) => fileURLToPath(new URL('../ui/injections/' + f, import.meta.url));
@@ -45,16 +46,34 @@ test('23a2fa6e：运行状态和深度思考共用内核的 composer dock', () =
 
 /* ── b8d1a9e9 作者的 C.le. 签名 ───────────────────────────────────────── */
 
-test('b8d1a9e9：C.le. 签名的脚本和样式在共享 head 里，签名先于 cle-stage.js', () => {
+test('b8d1a9e9：C.le. 原生签名先于保留的状态行脚本，旧几何脚本已退役', async t => {
   assert.ok(head.includes('<link rel="stylesheet" href="/laolao-cle-stage.css?v=@hash">\n'), 'cle-stage.css 要在 head 里');
-  assert.ok(head.includes('<script defer src="/laolao-cle-signature.js?v=@hash"></script>\n'), 'cle-signature.js 要以 defer 脚本进 head');
-  assert.ok(head.includes('<script type="module" src="/laolao-cle-stage.js?v=@hash"></script>\n'), 'cle-stage.js 仍是 module 脚本');
-  // defer 脚本和 module 脚本按文档顺序执行；cle-stage.js 画过程卡上的静态签名小标时读 window.CleSignature
+  assert.doesNotMatch(head, /laolao-cle-signature\.js/);
+  assert.equal(fs.existsSync(inj('laolao-cle-signature.js')), false, '不再打包旧几何脚本');
+  assert.ok(head.includes('<script type="module" src="/laolao-cle-stage.js?v=@hash"></script>\n'), '保留的 cle-stage.js 仍是 module 脚本');
   assert.match(read('laolao-cle-stage.js'), /window\.CleSignature/);
-  assert.ok(at('laolao-cle-signature.js') < at('laolao-cle-stage.js'), 'cle-signature.js 必须排在 cle-stage.js 前面');
-  const context = {window: {}};
-  vm.runInNewContext(read('laolao-cle-signature.js'), context);
-  assert.equal(typeof context.window.CleSignature?.outline, 'function', '签名脚本自己能挂出 CleSignature');
+  assert.ok(head.indexOf(SLOT) < at('laolao-cle-stage.js'), '内核入口必须排在 cle-stage.js 前面');
+  const browser = await playwright().chromium.launch({headless: true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const url = 'http://signature-head-fixture.invalid/';
+  await page.route('**/*', route => route.request().url() === url && route.request().isNavigationRequest()
+    ? route.fulfill({contentType: 'text/html', body: '<!doctype html><html><body></body></html>'}) : route.abort());
+  await page.goto(url);
+  await bootControlUi(page, () => window.Pinkie?.cleSignature === window.CleSignature && typeof window.CleSignature?.outline === 'function');
+  assert.deepEqual(await page.evaluate(() => {
+    const host = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    document.body.append(host);
+    const paths = window.CleSignature.outline(host);
+    const result = {
+      sameOwner: window.CleSignature === window.Pinkie.cleSignature,
+      outline: typeof window.CleSignature.outline,
+      strokes: paths.length,
+      remaining: host.childElementCount,
+    };
+    host.remove();
+    return result;
+  }), {sameOwner: true, outline: 'function', strokes: 4, remaining: 0});
 });
 
 /* ── c092fc4b Mac / Windows 共用一份 head ─────────────────────────────── */
