@@ -61,10 +61,32 @@ function cliDriver({binaryPath, socketPath}) {
   });
 }
 
+// 粉色箭头，白边，尖角在左上角：[高度, 像素]。
+const ARROW = [[0, 0], [0, 17], [4.6, 13.2], [12.4, 12.4]];
+export function arrowPixels(size = 20) {
+  const scale = size / 20, pixels = new Uint8Array(size * size * 4);
+  const edge = (x, y) => { let inside = false, near = Infinity; ARROW.forEach(([ax, ay], i) => {
+    const [bx, by] = ARROW[(i + 1) % ARROW.length], dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+    near = Math.min(near, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+    if ((ay > y) !== (by > y) && x < (by - ay ? (y - ay) * dx / dy + ax : ax)) inside = !inside;
+  }); return inside ? near : -near; };
+  for (let row = 0; row < size; row += 1) for (let col = 0; col < size; col += 1) {
+    const depth = edge((col + .5) / scale - 1.5, (row + .5) / scale - 1.5);
+    if (depth > -1.5) pixels.set(depth > 0 ? [232, 62, 128, 255] : [255, 255, 255, 255], (row * size + col) * 4);
+  }
+  return pixels;
+}
+
 export function createWorker({call, photon}) {
   let shot = null;
 
-  async function frame({maxEdge, quality, seen}) {
+  // 组件自己的截图里没有碧琪的鼠标，手机上要看得见就在这里补画。
+  function drawPointer(picture, {x, y}, width, height) {
+    const size = Math.max(14, Math.round(width / 48)), arrow = new photon.PhotonImage(arrowPixels(size), size, size);
+    try { photon.watermark(picture, arrow, BigInt(Math.min(width - 1, Math.round(x))), BigInt(Math.min(height - 1, Math.round(y)))); } finally { arrow.free(); }
+  }
+
+  async function frame({maxEdge, quality, seen, pointer}) {
     const {data, image} = await call('get_desktop_state', {session: SESSION, max_image_dimension: maxEdge});
     if (!image) throw failed('NO_IMAGE', '没有拿到屏幕画面，请检查屏幕录制权限。');
     const png = Buffer.from(image, 'base64');
@@ -73,8 +95,11 @@ export function createWorker({call, photon}) {
       const width = picture.get_width(), height = picture.get_height();
       // 点按的坐标按最近一次截图的像素算，cua-driver 会自己换回屏幕像素。
       shot = {width, height};
-      const hash = crypto.createHash('sha1').update(png).digest('base64url');
+      const across = data.screenshot_original_width || data.screen_width || width, down = data.screenshot_original_height || data.screen_height || height;
+      const spot = pointer && pointer.x >= 0 && pointer.y >= 0 && pointer.x < across && pointer.y < down ? {x: Math.round(pointer.x * width / across), y: Math.round(pointer.y * height / down)} : null;
+      const hash = crypto.createHash('sha1').update(png).update(spot ? `${spot.x},${spot.y}` : '').digest('base64url');
       if (hash === seen) return {same: true, hash};
+      if (spot) drawPointer(picture, spot, width, height);
       return {hash, width, height, screenWidth: data.screenshot_original_width || data.screen_width || width, screenHeight: data.screenshot_original_height || data.screen_height || height,
         data: Buffer.from(picture.get_bytes_jpeg(quality)).toString('base64')};
     } finally { picture.free(); }
@@ -146,7 +171,9 @@ export function createWorker({call, photon}) {
 
   // 一次只做一件事：点按用的坐标必须和它前面那张截图对得上。
   let last = Promise.resolve();
-  return ({op, ...params}) => (last = last.catch(() => {}).then(() => ({frame, input, tool, probe}[op])(params)));
+  // 问指针在哪不排队：碧琪正连做多步时，手机上也要看着它动。
+  const where = async () => { const state = (await call.raw('get_agent_cursor_state', {session: ME})).data; return state?.enabled && state.position || null; };
+  return ({op, ...params}) => op === 'pointer' ? where() : (last = last.catch(() => {}).then(() => ({frame, input, tool, probe}[op])(params)));
 }
 
 if (process.send && process.env.PINKIE_LIVE_ROOT) {
