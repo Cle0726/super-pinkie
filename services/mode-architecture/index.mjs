@@ -537,7 +537,7 @@ export default {
     architecture.setCompactionEvidenceProvider(sessionKey => integrity.snapshot(sessionKey, {includeTools: true}));
     const gatewayCliEntry = resolveGatewayCliEntry();
     const gatewayAccess = createSessionAccess(api, {cli: gatewayCliEntry, runProcess});
-    const threadRuntime = registerThreadRuntime(api, {events: threadEvents, lifecycle: threadLifecycle, pending: threadPending, access: gatewayAccess, config: pluginConfig, lock: metreLock, resolveParent: key => architecture.resolveParent?.(key)});
+    let officialService = null; const threadRuntime = registerThreadRuntime(api, {childRequests: {onRequest: record => officialService?.askedForApproval(record)}, events: threadEvents, lifecycle: threadLifecycle, pending: threadPending, access: gatewayAccess, config: pluginConfig, lock: metreLock, resolveParent: key => architecture.resolveParent?.(key)});
     const resumeProcess = scopeUpgradeFallbackRunner(api, {cli: gatewayCliEntry, runProcess, access: gatewayAccess});
     const watchdog = new UpstreamWatchdog(
       api,
@@ -721,7 +721,7 @@ export default {
     // 输入框上方「后台工作」小面板读的就是这一份：子代理、独立解答与批评、后台命令。
     registerWorkGateway(toolApi, {reasoning, architecture, background});
     const modelSync = registerModelSync(toolApi);
-    const modelSetup = registerModelSetup(toolApi, modelSync); registerOfficialService(toolApi, modelSetup, {work: {access: gatewayAccess, sharedDir: pinkieStateRoot(), isBusy: key => architecture.activityFor(key).parentRunning}});
+    const modelSetup = registerModelSetup(toolApi, modelSync); officialService = registerOfficialService(toolApi, modelSetup, {work: {access: gatewayAccess, sharedDir: pinkieStateRoot(), isBusy: key => architecture.activityFor(key).parentRunning}});
     toolApi.registerTool?.((ctx) => (isMetreTurnLocked(null, ctx) ? null : createModelCapabilityTool(modelSetup, ctx)), {name: 'pinkie_model_capability'});
     registerRichRuntime(toolApi, {cli: resolveGatewayCliEntry()});
     const workbench = registerWorkbench(toolApi);

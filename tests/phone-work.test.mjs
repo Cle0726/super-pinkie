@@ -6,7 +6,7 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {createCards, createCardTool} from '../services/mode-architecture/phone-cards.mjs';
 import {compareWindow, createWatches, createWatchTool, readToasts, toastTexts, windowTexts} from '../services/mode-architecture/watch-changes.mjs';
-import {createStayAwake, isWatchRun, registerPhoneWork} from '../services/mode-architecture/phone-work.mjs';
+import {createStayAwake, isWatchRun, registerPhoneWork, withApprovals} from '../services/mode-architecture/phone-work.mjs';
 import {createRunLedger} from '../services/mode-architecture/run-ledger.mjs';
 import {createWorker} from '../services/mode-architecture/live-worker.mjs';
 
@@ -180,6 +180,17 @@ test('worker probe: picks the open window, not the minimized one, and says why i
   windows.pop(); await assert.rejects(run({op: 'probe', app: 'QQ', title: ''}), /最小化/); await assert.rejects(run({op: 'probe', app: '', title: '别的'}), /没有找到/);
 });
 
+test('approvals raised by the core itself join the cards and are answered to the core', async () => {
+  const asked = [], own = {list: () => ({cards: [{id: 'a'}]}), decide: async params => params};
+  let rows = [{id: 'p1', createdAtMs: 5, expiresAtMs: 9, request: {title: '删除会话', description: '会删掉 3 条', sessionKey: S}}, {id: 'bad'}];
+  const both = withApprovals(own, async (method, params) => { asked.push([method, params]); if (rows === null) throw new Error('down'); return rows; });
+  assert.deepEqual((await both.list()).cards.map(card => [card.id, card.title, card.body, card.action]), [['approval:p1', '删除会话', '会删掉 3 条', '允许'], ['a', undefined, undefined, undefined]]);
+  await both.decide({id: 'approval:p1', decision: 'reject'}); assert.deepEqual(asked.at(-1), ['plugin.approval.resolve', {id: 'p1', decision: 'deny'}]);
+  await both.decide({id: 'approval:p1', decision: 'approve'}); assert.equal(asked.at(-1)[1].decision, 'allow-once');
+  await assert.rejects(both.decide({id: 'approval:p1', decision: 'seen'}), /不对/); assert.equal((await both.decide({id: 'a', decision: 'seen'})).id, 'a');
+  rows = null; assert.deepEqual((await both.list()).cards, [{id: 'a'}], '查不到授权也照样看得到卡片');
+});
+
 test('stay awake: a mark that lapses on Windows, caffeinate on Mac, nothing when not needed', t => {
   const file = path.join(temp(t), 'stay-awake.json'); let on = false;
   const win = createStayAwake({file, platform: 'win32', wanted: () => on, now: () => 1000});
@@ -211,14 +222,14 @@ test('wiring: scopes, one shared state, and tools only where they work', async t
   const fire = (name, ...args) => hooks.filter(([on]) => on === name).forEach(([, fn]) => fn(...args));
   const setup = extra => registerPhoneWork(api, {phone: {status: () => ({enabled}), notify: async () => true}, stateDir: dir, sharedDir: dir, driverRoot: 'x', access: {rpc: async (...args) => { sent.push(args); }}, platform: 'win32', slot, worker: {run: async () => ({}), stop() {}}, ...extra});
   const work = setup(); assert.equal(setup(), work);
-  assert.deepEqual([...methods].map(([name, item]) => [name, item.scope]), [['pinkie.cards.list', 'operator.read'], ['pinkie.cards.decide', 'operator.write']]);
+  assert.deepEqual([...methods].map(([name, item]) => [name, item.scope]), [['pinkie.cards.list', 'operator.read'], ['pinkie.cards.decide', 'operator.approvals']]);
   assert.equal(tools.get('phone_card')({sessionKey: S}), null); enabled = true;
   for (const key of ['agent:metre:main', 'agent:main:subagent:1', '']) assert.equal(tools.get('phone_card')({sessionKey: key}), null, key);
   await tools.get('phone_card')({sessionKey: S}).execute('1', {title: 'a', body: 'b'});
   let reply; const call = (name, params) => methods.get(name).fn({params, respond: (...args) => { reply = args; }});
   await call('pinkie.cards.list'); const [card] = reply[1].cards;
   await call('pinkie.cards.decide', {id: card.id, decision: 'approve'});
-  assert.equal(reply[0], true); assert.deepEqual([sent[0][0], sent[0][1].sessionKey, sent[0][1].idempotencyKey], ['chat.send', S, `pinkie-card:${card.id}`]);
+  assert.equal(reply[0], true); const [first] = sent.filter(([method]) => method === 'chat.send'); assert.deepEqual([first[0], first[1].sessionKey, first[1].idempotencyKey], ['chat.send', S, `pinkie-card:${card.id}`]);
   const asked = {toolName: 'ask_user', toolCallId: 'c1', params: {question: '先做哪个？', options: ['海报', '视频']}};
   fire('after_tool_call', {...asked, isError: true}, {sessionKey: S}); assert.equal(work.cards.asking(S), false);
   fire('after_tool_call', asked, {sessionKey: S}); assert.equal(work.cards.asking(S), true);
