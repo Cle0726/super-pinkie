@@ -47,7 +47,7 @@ function harness(server, initial = {}) {
   const setup = createModelSetup({config, stateDir, fetchImpl: server.fetchImpl});
   const links = [], slot = {};
   const startLink = options => { const link = {options, stopped: false, phones: 0, stop() { link.stopped = true; }}; links.push(link); return link; };
-  const make = () => createOfficialService({config, setup, stateDir, fetchImpl: server.fetchImpl, phoneOptions: {startLink, slot, issueToken: async () => ({token: 'boot', expiresAtMs: 5})}});
+  const make = () => createOfficialService({config, setup, stateDir, fetchImpl: server.fetchImpl, phoneOptions: {startLink, slot, issueToken: async () => ({token: 'boot', expiresAtMs: 5}), makeQr: async text => `qr:${text}`}});
   return {setup, config, stateDir, links, make, service: make(), get cfg() { return cfg; }};
 }
 const own = () => ({
@@ -201,7 +201,7 @@ test('pairing code: only with phone link on, points the phone at this computer; 
   await assert.rejects(h.service.phone.pair(), /手机连接/);
   assert.equal(h.service.phone.screenAllowed(), false);
   h.service.phone.set({enabled: true});
-  const {code, expiresAt} = await h.service.phone.pair();
+  const {code, expiresAt, qr} = await h.service.phone.pair(); assert.equal(qr, `qr:${code}`);
   assert.deepEqual(JSON.parse(Buffer.from(code, 'base64url')), {url: 'wss://api.cle0726.cv', bootstrapToken: 'boot', pinkieHost: 'dev1'});
   assert.equal(expiresAt, 5);
   assert.equal(h.service.phone.screenAllowed(), true);
