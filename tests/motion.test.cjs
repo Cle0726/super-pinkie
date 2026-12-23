@@ -161,8 +161,9 @@ test('mode switching prewarms every local scene and has no old multi-second arti
   assert.doesNotMatch(mode,/runDuration = motion\.reduced\(\) \? 400 : 2400/);
   assert.doesNotMatch(mode,/setTimeout\(preloadTransitions, 3600\)/);
 });
-test('shared motion module is shipped for both app and party',()=>{
+test('app motion and standalone party copy ship the same motion behavior',()=>{
   const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-motion.js'], 'assets': []});
-  assert.match(read('services/party/server.py'), /'\/party-motion\.js': ROOT \/ 'ui\/injections\/laolao-motion\.js'/);
+  assert.match(read('services/party/server.py'), /'\/party-motion\.js': ROOT \/ 'ui\/party\/assets\/party-motion\.js'/);
+  assert.equal(read('ui/party/assets/party-motion.js'),read('ui/injections/laolao-motion.js'));
   const html=read('ui/party/index.html'); assert.ok(html.indexOf('/party-motion.js')<html.indexOf('src="/party.js'));
 });
