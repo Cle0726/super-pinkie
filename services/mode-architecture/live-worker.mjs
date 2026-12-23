@@ -14,6 +14,13 @@ const NAMED = {enter: 'return', esc: 'escape', del: 'delete', win: 'cmd', mod: '
 
 const failed = (code, message) => Object.assign(new Error(message), {code});
 
+// 只有独立程序画得出碧琪自己的鼠标；它跟着这个子进程一起退出。起不来就用内置的，少个指针，活照干。
+async function withPointer(sdk, exe) {
+  if (process.env.PINKIE_LIVE_POINTER !== '1' || !fs.existsSync(exe)) return null;
+  try { return sdk.CuaDriver.connect((await new sdk.EmbeddedCuaDriverHost(exe, 'cv.cle0726.pinkie').start()).socketPath); }
+  catch (error) { process.stderr.write(`[computer] 独立程序没有启动：${String(error?.message || error).slice(0, 300)}\n`); return null; }
+}
+
 async function sdkDriver(require) {
   // 这个包只提供 import 入口，require.resolve 找不到它，只能按目录找。
   const dir = (require.resolve.paths('@trycua/cua-driver') || []).map(base => path.join(base, '@trycua', 'cua-driver')).find(base => fs.existsSync(path.join(base, 'package.json')));
@@ -21,7 +28,7 @@ async function sdkDriver(require) {
   let sdk;
   try { sdk = await import(pathToFileURL(path.join(dir, JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).main)).href); }
   catch { throw failed('NO_DRIVER', '这台电脑缺少画面组件，请更新碧琪。'); }
-  const driver = sdk.CuaDriver.create(undefined);
+  const driver = await withPointer(sdk, path.join(dir, '..', 'pointer', 'cua-driver.exe')) || sdk.CuaDriver.create(undefined);
   const call = async (tool, args) => {
     const result = await driver.callTool(tool, JSON.stringify(args));
     if (result.isError) throw failed(result.errorCode || 'DRIVER', String(result.text || '').slice(0, 300) || `${tool} 没有成功`);
