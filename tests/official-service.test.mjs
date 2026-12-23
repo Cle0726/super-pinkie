@@ -1,0 +1,153 @@
+// 官方服务：账号登录换专用密钥、积分显示、退出；密码和密钥不外露。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createModelSetup} from '../services/mode-architecture/model-setup.mjs';
+import {createOfficialService, registerOfficialService, toPoints, OFFICIAL_BASE} from '../services/mode-architecture/official-service.mjs';
+
+const PASSWORD = 'pass-word-123456';
+const KEY = 'sk-officialkey1234567890';
+
+function relay(overrides = {}) {
+  const tokens = [];
+  const calls = [];
+  const routes = {
+    'POST /api/user/login': body => body.password === PASSWORD
+      ? {body: {success: true, data: {access_token: 'jwt', user: {id: 7, username: 'studio01'}}}}
+      : {body: {success: false, message: 'Username or password is incorrect'}},
+    'GET /api/token/': () => ({body: {success: true, data: {items: tokens}}}),
+    'POST /api/token/': body => { tokens.push({id: 3, name: body.name, status: 1, unlimited_quota: body.unlimited_quota}); return {body: {success: true}}; },
+    'POST /api/token/3/key': () => ({body: {success: true, data: {key: KEY.slice(3)}}}),
+    'GET /v1/models': () => ({body: {data: [{id: 'glm-5.3'}, {id: 'deepseek-v4.1-flash'}, {id: 'brand-new'}]}}),
+    'POST /api/user/auth/logout': () => ({body: {success: true}}),
+    'GET /api/usage/token/': () => ({body: {data: {user_quota: {total_available: 4_999_771}}}}),
+    ...overrides,
+  };
+  const fetchImpl = async (url, init) => {
+    assert.ok(url.startsWith(`${OFFICIAL_BASE}/`), url);
+    const {pathname} = new URL(url);
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    calls.push({route: `${init.method} ${pathname}`, body, headers: init.headers});
+    const route = routes[`${init.method} ${pathname}`]?.(body);
+    if (route instanceof Error) throw route;
+    if (!route) throw new Error(`unexpected ${init.method} ${pathname}`);
+    const status = route.status || 200;
+    return {ok: status < 300, status, text: async () => JSON.stringify(route.body ?? {})};
+  };
+  return {fetchImpl, calls, tokens};
+}
+
+function harness(server, initial = {}) {
+  let cfg = structuredClone(initial);
+  const config = {current: () => cfg, async mutateConfigFile({mutate}) { const draft = structuredClone(cfg); await mutate(draft); cfg = draft; return {nextConfig: draft}; }};
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'official-'));
+  const setup = createModelSetup({config, stateDir, fetchImpl: server.fetchImpl});
+  return {setup, config, stateDir, service: createOfficialService({config, setup, stateDir, fetchImpl: server.fetchImpl}), get cfg() { return cfg; }};
+}
+const own = () => ({
+  models: {providers: {deepseek: {baseUrl: 'https://api.deepseek.com', apiKey: 'sk-own-key-1', models: [{id: 'deepseek-flash'}]}}},
+  agents: {defaults: {model: {primary: 'deepseek/deepseek-flash'}}},
+});
+
+test('login exchanges the password for a key, wires the models and ends the web session', async () => {
+  const server = relay(); const h = harness(server);
+  const result = await h.service.login({username: ' studio01 ', password: PASSWORD});
+  assert.deepEqual({...result}, {loggedIn: true, username: 'studio01', modelCount: 3, isDefault: true, points: 999, expired: false, message: ''});
+  const provider = h.cfg.models.providers.official;
+  assert.equal(provider.baseUrl, `${OFFICIAL_BASE}/v1`); assert.equal(provider.apiKey, KEY);
+  assert.equal(h.cfg.agents.defaults.model.primary, 'official/deepseek-v4.1-flash');
+  const byId = Object.fromEntries(provider.models.map(m => [m.id, m]));
+  assert.equal(byId['glm-5.3'].contextWindow, 1_000_000); assert.deepEqual(byId['glm-5.3'].input, ['text', 'image']);
+  assert.deepEqual(byId['glm-5.3'].compat.supportedReasoningEfforts, ['high']);
+  assert.equal(byId['brand-new'].contextWindow, 128_000); assert.deepEqual(byId['brand-new'].input, ['text']);
+  assert.ok(server.calls.some(c => c.route === 'POST /api/user/auth/logout'));
+  const saved = fs.readdirSync(h.stateDir).map(name => fs.readFileSync(path.join(h.stateDir, name), 'utf8')).join('\n');
+  for (const text of [saved, JSON.stringify(h.cfg), JSON.stringify(result)]) assert.ok(!text.includes(PASSWORD));
+  assert.ok(!saved.includes(KEY) && !JSON.stringify(result).includes(KEY));
+});
+
+test('a working default model of the user is kept, and the login card owns the provider row', async () => {
+  const h = harness(relay(), own());
+  const result = await h.service.login({username: 'studio01', password: PASSWORD});
+  assert.equal(result.isDefault, false);
+  assert.equal(h.cfg.agents.defaults.model.primary, 'deepseek/deepseek-flash');
+  assert.deepEqual(h.setup.list().providers.map(p => p.id), ['deepseek']);
+  assert.ok(!h.setup.presets().presets.some(p => p.id === 'official'));
+});
+
+test('logging in again reuses the same key and does not add a second provider', async () => {
+  const server = relay(); const h = harness(server);
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  assert.equal(server.tokens.length, 1);
+  assert.deepEqual(Object.keys(h.cfg.models.providers), ['official']);
+});
+
+test('only official models usable still counts as set up', async () => {
+  const h = harness(relay());
+  assert.equal(h.setup.list().needsSetup, true);
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  assert.equal(h.setup.list().needsSetup, false);
+});
+
+test('login failures are plain Chinese and leave the config alone', async () => {
+  const cases = [
+    [{}, {username: 'studio01', password: 'nope'}, /账号或密码不对/],
+    [{}, {username: '', password: PASSWORD}, /请填写/],
+    [{'POST /api/user/login': () => new TypeError(`fetch failed ${PASSWORD}`)}, {username: 'studio01', password: PASSWORD}, /连不上官方服务/],
+    [{'POST /api/user/login': () => ({status: 502})}, {username: 'studio01', password: PASSWORD}, /暂时不可用/],
+    [{'POST /api/user/login': () => ({status: 429})}, {username: 'studio01', password: PASSWORD}, /太频繁/],
+    [{'POST /api/user/login': () => ({body: {success: true, data: {require_2fa: true}}})}, {username: 'studio01', password: PASSWORD}, /两步验证/],
+    [{'GET /v1/models': () => ({body: {data: []}})}, {username: 'studio01', password: PASSWORD}, /没有可用的模型/],
+  ];
+  for (const [routes, params, pattern] of cases) {
+    const h = harness(relay(routes), own());
+    await assert.rejects(h.service.login(params), error => pattern.test(error.message) && !error.message.includes(PASSWORD));
+    assert.deepEqual(h.cfg, own());
+  }
+});
+
+test('status reports used up, revoked and unreachable without failing', async () => {
+  for (const [route, check] of [
+    [() => ({body: {data: {user_quota: {total_available: -5}}}}), s => s.points === 0 && !s.expired],
+    [() => ({status: 401}), s => s.expired && /重新登录/.test(s.message)],
+    [() => new TypeError('fetch failed'), s => s.points === null && !s.expired && /读不到积分/.test(s.message)],
+  ]) {
+    const server = relay(); const h = harness(server);
+    await h.service.login({username: 'studio01', password: PASSWORD});
+    const service = createOfficialService({config: h.config, setup: h.setup, stateDir: h.stateDir, fetchImpl: relay({'GET /api/usage/token/': route}).fetchImpl});
+    const status = await service.status();
+    assert.ok(status.loggedIn && check(status), JSON.stringify(status));
+  }
+});
+
+test('logout removes the key and moves the default to another provider, or clears it', async () => {
+  const both = harness(relay(), own());
+  await both.service.login({username: 'studio01', password: PASSWORD});
+  await both.setup.setDefault({model: 'official/glm-5.3'});
+  assert.deepEqual(await both.service.logout(), {loggedIn: false});
+  assert.equal(both.cfg.models.providers.official, undefined);
+  assert.equal(both.cfg.agents.defaults.model.primary, 'deepseek/deepseek-flash');
+  const only = harness(relay());
+  await only.service.login({username: 'studio01', password: PASSWORD});
+  await only.service.logout();
+  assert.equal(only.cfg.agents.defaults.model, undefined);
+  assert.equal(only.setup.list().needsSetup, true);
+  assert.deepEqual(await only.service.status(), {loggedIn: false});
+});
+
+test('points round down and never go below zero', () => {
+  assert.equal(toPoints(5_000_000), 1000); assert.equal(toPoints(4_999), 0); assert.equal(toPoints(-1), 0); assert.equal(toPoints(undefined), 0);
+});
+
+test('gateway methods use the right scopes and hide unexpected error text', async () => {
+  const methods = new Map();
+  const h = harness(relay());
+  registerOfficialService({runtime: {config: h.config, state: {resolveStateDir: () => h.stateDir}}, registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, ...opts})},
+    {...h.setup, list() { throw new Error(`boom ${KEY}`); }}, {fetchImpl: relay().fetchImpl});
+  assert.deepEqual([...methods].map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin']]);
+  let reply; await methods.get('pinkie.official.login').fn({params: {username: 'studio01', password: PASSWORD}, respond: (...args) => { reply = args; }});
+  assert.equal(reply[0], false); assert.equal(reply[2].message, '操作没有完成，请稍后再试。');
+});

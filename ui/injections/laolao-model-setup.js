@@ -438,7 +438,7 @@
     try {
       if (sessionStorage.getItem(FOCUS_FLAG)) {
         sessionStorage.removeItem(FOCUS_FLAG);
-        setTimeout(() => card.scrollIntoView({block: "start", behavior: "smooth"}), 300);
+        setTimeout(() => (document.getElementById("pinkie-official-service") || card).scrollIntoView({block: "start", behavior: "smooth"}), 300);
       }
     } catch {}
     return card;
@@ -452,7 +452,7 @@
     hideGuide();
     const link = document.querySelector('a[href="/settings/general"], a[href$="/settings/general"]');
     if (link) link.click(); else location.assign("/settings/general" + location.hash);
-    setTimeout(() => document.getElementById("pinkie-model-setup")?.scrollIntoView({block: "start", behavior: "smooth"}), 600);
+    setTimeout(() => (document.getElementById("pinkie-official-service") || document.getElementById("pinkie-model-setup"))?.scrollIntoView({block: "start", behavior: "smooth"}), 600);
   }
   function showGuide() {
     if (guide || String(location.pathname).startsWith("/settings")) return;
@@ -460,7 +460,7 @@
     guide = el("div", "pinkie-model-guide", document.body);
     guide.setAttribute("role", "dialog"); guide.setAttribute("aria-label", "先配一个模型");
     el("strong", "pinkie-model-guide__title", guide, "先给碧琪接上一个模型");
-    el("p", "pinkie-model-guide__text", guide, "现在还没有能用的模型。选一家服务商、粘贴密钥，一分钟就好，然后就能开始聊天。");
+    el("p", "pinkie-model-guide__text", guide, "现在还没有能用的模型。登录官方服务，或者接上自己的服务商，就能开始聊天。");
     const row = el("div", "pinkie-model-guide__actions", guide);
     btn("去配置", "pinkie-model-guide__primary", row, openSettings);
     btn("稍后", "pinkie-model-guide__later", row, () => { try { sessionStorage.setItem(DISMISS_FLAG, "1"); } catch {} hideGuide(); });
