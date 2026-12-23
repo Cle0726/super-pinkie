@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawn} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {createCuaComputerTool} from '../services/mode-architecture/computer-tool.mjs';
 import {startWorker} from '../services/mode-architecture/live-screen.mjs';
 
@@ -19,6 +19,26 @@ $script:clicks = 0; $script:active = $false; $f.Controls.AddRange(@($b, $t))
 function Save { [IO.File]::WriteAllText("$Out.tmp", (@{ clicks = $script:clicks; text = $t.Text; active = $script:active } | ConvertTo-Json -Compress)); Move-Item -Force "$Out.tmp" $Out }
 $b.Add_Click({ $script:clicks++; Save }); $t.Add_TextChanged({ Save }); $f.Add_Activated({ $script:active = $true; Save }); $f.Add_Deactivate({ $script:active = $false; Save }); $f.Add_Shown({ Save })
 [void]$f.ShowDialog()`;
+
+const LOOK = `param($Out)
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class Look {
+  delegate bool P(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
+  [DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr h, out uint a);
+  [DllImport("user32.dll")] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rr, B; }
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+  public static string Of(HashSet<int> pids) { var o = new StringBuilder(); EnumWindows((h, l) => { int p; GetWindowThreadProcessId(h, out p); if (pids.Contains(p)) { uint a; GetWindowDisplayAffinity(h, out a); var c = new StringBuilder(200); GetClassName(h, c, 200); R r; GetWindowRect(h, out r); o.AppendFormat("{0} visible={1} affinity={2} {3},{4},{5},{6}; ", c, IsWindowVisible(h), a, r.L, r.T, r.Rr, r.B); } return true; }, IntPtr.Zero); return o.ToString(); }
+}
+'@
+$ids = New-Object 'System.Collections.Generic.HashSet[int]'; Get-Process | Where-Object { $_.ProcessName -like 'cua-*' } | ForEach-Object { [void]$ids.Add($_.Id) }
+'pointer windows: ' + [Look]::Of($ids)
+$s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $s.Width, $s.Height; $g = [Drawing.Graphics]::FromImage($b); $g.CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save($Out, [Drawing.Imaging.ImageFormat]::Jpeg)`;
 
 test('real Windows app: find, read, act in the background, batch, verify', {skip: !root || process.platform !== 'win32', timeout: 100_000}, async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'computer-real-')), script = path.join(dir, 'form.ps1'), forms = [];
@@ -62,7 +82,12 @@ test('real Windows app: find, read, act in the background, batch, verify', {skip
   const pointer = (await driver.run({op: 'tool', tool: 'get_agent_cursor_state', args: {}})).data;
   t.diagnostic(`碧琪的指针 ${JSON.stringify({session: pointer.session, enabled: pointer.enabled, position: pointer.position})}`);
   assert.equal(pointer.session, '碧琪'); assert.equal(pointer.enabled, true);
-  if (process.env.PINKIE_POINTER_SHOT) fs.writeFileSync(process.env.PINKIE_POINTER_SHOT, Buffer.from((await driver.run({op: 'tool', tool: 'get_desktop_state', args: {}})).images[0].data, 'base64'));
+  // 组件自己的截图不拍它的指针，所以用系统的办法拍，再看那个窗口在不在、是不是故意不让拍。
+  if (process.env.PINKIE_POINTER_SHOT) {
+    await act('move_cursor', {...at, x: 150, y: 80}); await new Promise(resolve => setTimeout(resolve, 600));
+    const look = path.join(dir, 'look.ps1'); fs.writeFileSync(look, '\ufeff' + LOOK);
+    t.diagnostic(spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', look, process.env.PINKIE_POINTER_SHOT], {encoding: 'utf8'}).stdout.trim());
+  }
 
   const refused = await computer.execute('1', {action: 'click', arguments: {...at, element_token: 's00000000:1'}});
   assert.equal(refused.isError, true);
