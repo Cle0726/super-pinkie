@@ -1,5 +1,9 @@
 # K5 · Mac 实测证据摘要
 
+> **最新（2026-12-23，Item #10 / #876）：** Mac 本机同等合成种子、同提交的 4 个 `setup.py` 隔离复现补齐了 `openclaw.json` 结构归因：删除 0、新增 1（`/session/reset/mode = "idle"`）、已有值变化 0；当前 main 对照同型。详细证据见第 21 节。2026-12-07 原始哈希与脚本 fail 保留，复现不冒充原始逐 key diff；真机 launchd 未测，K5-3★ 试用／免除待用户确认。
+>
+> 以下原顶栏及第 1–20 节为既有历史记录，全部原文保留。
+
 > **最新：`v2027.1.1`（`aa2924e5`，2026-12-07，[v2027-1-1-evidence]）见第 16 节**；下文第 1–5 节为 `c.3`（2026-11-27）原样记录，第 6–10 节为 `c.4`（`#785`，2026-12-01）原样记录，第 11–15 节为 `c.5`（`b2ac1dbc`，2026-12-02，[mk16-evidence]）原样记录，均未删改。
 
 原始证据（构建/安装/回退日志、快照原文、隔离脚本，共约 788KB）留在本机 `K5-mac-evidence/`，不进仓库。本文件只摘关键数据，结论见 `K5-mac.md`。
@@ -258,3 +262,49 @@ APFS 过渡区说明：`backup-current.sh`/`install-cle.sh`/`restore.sh` 本轮�
 - 聊天/设置/记忆/技能 4 类（共 14 个文件）三阶段逐字节一致；8 项网关 RPC 读出三阶段 MD5 一致；但 `openclaw.json`（对应 4-models、6-connectors 两类）本轮脚本判定升级后/回退后均为 `fail`，且**未归档逐 key diff**——只能证明「语义字段」与「网关实际读出」三阶段一致，以及回退后文件与升级后文件逐字节相同，**不能像 c.4/c.5 那样证明该文件哈希变化只新增了一处无害字段**，如实记为未完全闭环的一项。
 - 真实路径零写入 fail 已排查为宿主活跃服务的正常日志增长，非隔离进程泄漏；C4 只读复核三项（`build-info.json`、`openclaw.json` 元数据、`LaunchAgents` 计数、18789 监听进程）开工收工一致。
 - 仅 K5 第 1 步；未发版、未打 tag、未推用户更新、未分发；K5 第 2、3 步与 K6 等用户点头；真机 launchd、Windows 未测；本轮 `openclaw.json` 逐 key diff 缺口建议下一轮补齐后再归档。
+
+---
+
+## 21. 2026-12-23 · #876 `openclaw.json` 逐 key diff 补证
+
+### 原档与补证时间线
+
+- 原档：[Product #876](https://github.com/Cle0726/super-pinkie/pull/876)，2026-12-07 的 Mac 隔离升级/回退：旧正式版 `v2.5.54`（[ca183547](https://github.com/Cle0726/super-pinkie/commit/ca183547e6ba8b223cf89b6df1b8bc28289e1f8b)）→ 含 `cle-core-v2027.1.1` 的新包（[aa2924e5](https://github.com/Cle0726/super-pinkie/commit/aa2924e5b8e0a6c1da0eb9c5059760afcdc3d0ff)）→ 回退旧包。原隔离根 `/private/tmp/pk-k5-v2027-1-1` 已清理，未归档原 `openclaw.json` 的逐 key diff。
+- 2026-12-23：根据 Mac 本机提供的脱敏 `sandbox-exec` 归因复现结果新增本节；本次文档整理不重新执行 Mac 实测，不以新快照替换原档。
+
+原档 `home/.openclaw/openclaw.json` SHA-256（完整值）：
+
+| 阶段 | 原档 SHA-256 |
+|---|---|
+| before | `e22b80b1817b954d018e3600084a7d8755b2f174604246c44f30688eb5b5f062` |
+| after | `30ad2f14d5a43978887530886a6f62c8db1fb1926067fd6c492e6cb5994d3b8b` |
+| restored | `30ad2f14d5a43978887530886a6f62c8db1fb1926067fd6c492e6cb5994d3b8b` |
+
+原档 `after` 在 `v2027.1.1` 网关启动前采集；`restored` 在该网关启动、探活、停止及 `restore.sh` 后采集。两份文件逐字节一致，证明该次隔离运行及回退之后配置未发生持久改写（不等同逐次文件写入事件的追踪）。原档的结构化语义字段与 8 项 RPC 读出三阶段一致（MD5 `fa524f9671db4d77818f617866be313f`），升级后和回退后两次文件级一致性 fail 实为同一文件分别计入模型／连接器，原记录不改。
+
+### 2026-12-23 Mac 本机归因复现
+
+- 种子与 `tools-mk7/run-k5-mac-isolated.sh` 中 `iso.py seed` 完全一致：隔离 port `65369`，假 provider `k5fake` 含 `k5-model-a` / `k5-model-b`，`mcp.servers` 含 `k5-http` / `k5-local`，隔离 `logging.file`，合成脱敏 token。全部敏感字段已脱敏，0 凭据输出。
+- macOS `sandbox-exec` 的 `deny file-write*` 锁定 `/tmp/openclaw`、`~/.openclaw`、`~/Library/Application Support/SuperPinkie`、`~/Library/LaunchAgents`、`/Applications`、`/Library/LaunchAgents`。
+- 每组先运行正式版 `v2.5.54`（`ca183547e6ba8b223cf89b6df1b8bc28289e1f8b`）的 `services/{context,project-scope,mode-architecture,first-person-renderer}/setup.py` 四个脚本，采集 before；再分别运行 `aa2924e5b8e0a6c1da0eb9c5059760afcdc3d0ff`（原 `v2027.1.1` 产品实测提交）或 [Product main 32a8fef0](https://github.com/Cle0726/super-pinkie/commit/32a8fef0e4ace911fc64f15ded288984db482570)（当日对照提交）的同四个脚本，采集各组 after。不是在真实用户配置上执行。
+
+归一化递归 key 路径 diff（复现 SHA-256 仅保留前 12 位，非原档哈希）：
+
+| 对照组 | before 前 12 位 | after 前 12 位 | only_before（删除） | only_after（新增） | changed（既有值变化） |
+|---|---|---|---|---|---|
+| `v2.5.54 (ca183547)` → `v2027.1.1 (aa2924e5)` | `a03a1238a6d7` | `66642ebac216` | 0 | 1 | 0 |
+| `v2.5.54 (ca183547)` → `main (32a8fef0)` | `cc5960f477c3` | `44eadace7ab9` | 0 | 1 | 0 |
+
+两组唯一新增路径及值：
+
+```diff
++ /session/reset/mode = "idle"
+```
+
+`models`、`agents.defaults.model`、`mcp.servers`、`gateway`、`logging`、`plugins`、`skills` 等已有键和值均零修改、零丢失。Mac 提供的 `git diff ca183547..aa2924e5 -- '*setup.py'` 与同提交复现共同归因至 `services/mode-architecture/setup.py` 新增的架构默认字段（K7 防凌晨 4 点重置会话），结构结果与 c.5、Windows K5-1 `v2027.1.1` 实测一致。
+
+### 结论与诚实边界
+
+- 2026-12-07 原档证实程序语义读出不变、after 与 restored 字节相同；2026-12-23 补证在同提交、同等合成种子和隔离策略下明确归因：升级阶段唯一结构变化为单处 `/session/reset/mode = "idle"`，并非模型、连接器或其他已有字段被改写/删除。两项证据相互补充，补齐 #876 的逐 key 结构归因缺口；不把旧脚本 fail 改写为原始 pass。
+- 原临时隔离根已清理，原随机合成 token 未保留，所以复现 SHA-256 前缀不等于 2026-12-07 的原始文件哈希；这是结构等价复现，不是取回原始 JSON 或重新跑完整升级、网关、回退流程。回退按设计不撤销已写入的 `/session/reset/mode = "idle"`（无害兼容字段），所以原档 restored 与 after 相等而非与 before 相等。
+- 原包的真机 launchd 仍未做，K5-3★ 用户 3 天试用/免除仍待用户确认；本补证不替代真实正式环境/签名/发包验收，未发版、未打 tag、未推用户更新。
