@@ -1,10 +1,11 @@
 // 确认卡：对外发送、提交、付款前，把要做的事发到手机上等用户点头；也用来告诉用户一件要紧的事。
 //
 //   pinkie.cards.list     {}                                   等着的卡片在前，最近处理过的在后
-//   pinkie.cards.decide   {id, decision: approve|reject|seen, body?, note?}
+//   pinkie.cards.decide   {id, decision: approve|reject|seen|answer, body?, note?, picks?}
 //
 // 不占着一轮对话干等：卡片存盘，用户几小时后再点、中间重启过，都会把决定发回原来的对话接着做。
 import crypto from 'node:crypto';
+import {ASK_ANSWER_PREFIX, ASK_ANSWER_PREFIX_METRE} from './ask.mjs';
 import {readJson, writeJson} from './phone-store.mjs';
 
 export const CARD_TOOL = 'phone_card';
@@ -36,30 +37,55 @@ export function createCards({file, send, notify = async () => {}, now = Date.now
     return card;
   }
 
+  // 电脑上弹出的提问卡，手机上也能选。同一个对话只留最新的一问。
+  function ask(record, session, call = '') {
+    if (!session || !record?.question || !(record.options?.length >= 2) || call && read().some(card => card.call === call && card.session === session)) return null;
+    settle(session);
+    const card = {id: crypto.randomUUID(), call, kind: 'ask', title: record.header || '', body: record.question, details: [], editable: false, action: '',
+      options: record.options, multiSelect: record.multiSelect === true, session, at: now(), state: 'waiting'};
+    write([card, ...read()]);
+    Promise.resolve(notify({kind: 'approval', title: '碧琪在等你选', session})).catch(() => {});
+    return card;
+  }
+  const asking = session => read().some(card => card.kind === 'ask' && card.state === 'waiting' && card.session === session);
+  // 用户在电脑上已经答了，或者直接说了别的：手机上那张就不用再选。
+  function settle(session) {
+    if (asking(session)) write(read().map(card => card.kind === 'ask' && card.state === 'waiting' && card.session === session && !busy.has(card.id) ? {...card, state: 'answered', decidedAt: now()} : card));
+  }
+
   const list = () => ({cards: read().sort((a, b) => (b.state === 'waiting') - (a.state === 'waiting') || b.at - a.at)});
 
   async function decide(params = {}) {
     const id = String(params.id || ''), card = read().find(item => item.id === id);
     if (!card) throw plain('这张卡片已经过期了。');
     if (card.state !== 'waiting' || busy.has(id)) throw plain('这张卡片已经处理过了。');
-    const allowed = card.kind === 'notice' ? ['seen'] : ['approve', 'reject'];
+    const allowed = {notice: ['seen'], ask: ['answer']}[card.kind] || ['approve', 'reject'];
     if (!allowed.includes(params.decision)) throw plain('decision 不对');
     const changed = card.editable && params.decision === 'approve' && typeof params.body === 'string' ? text(params.body, 20_000) : '';
     if (card.editable && typeof params.body === 'string' && params.decision === 'approve' && !changed) throw plain('内容不能是空的。');
     const body = changed || card.body, note = text(params.note, 1000);
+    const picks = card.kind === 'ask' ? card.options.map(option => option.label).filter(label => Array.isArray(params.picks) && params.picks.includes(label)) : [];
+    if (card.kind === 'ask' && !picks.length && !note) throw plain('选一个，或者写下你的想法。');
+    if (picks.length > 1 && !card.multiSelect) throw plain('只能选一个。');
     // 上一次点的可能其实已经送到，只是回话丢了；这时改主意不能当没发生过。
     if (card.tried && card.tried !== params.decision) throw plain('刚才点的可能已经送到了，请到对话里看一眼。');
     busy.add(id);
     try {
       if (!card.tried) write(read().map(item => item.id === id ? {...item, tried: params.decision} : item));
       // 先送到再记账：没送到就还是等着的，用户可以再点一次。同一张卡的编号固定，重发不会做两遍。
-      if (card.kind === 'confirm' || note) await send({session: card.session, key: `pinkie-card:${id}`, message: message(card, params.decision, body, note, body !== card.body)});
-      const done = {...card, body, state: params.decision, note, decidedAt: now()};
+      if (card.kind !== 'notice' || note) await send({session: card.session, key: `pinkie-card:${id}`, message: card.kind === 'ask' ? answer(card, picks, note) : message(card, params.decision, body, note, body !== card.body)});
+      const done = {...card, body, state: params.decision, note, ...(card.kind === 'ask' ? {picks} : {}), decidedAt: now()};
       write(read().map(item => item.id === id ? done : item));
       return {card: done};
     } finally { busy.delete(id); }
   }
-  return {create, list, decide};
+  return {create, ask, asking, settle, list, decide};
+}
+
+// 和电脑上点选后发出的那句话一字不差，对话里两边看起来一样，碧琪也按同一套规则接着做。
+function answer(card, picks, note) {
+  return [`${card.session.startsWith('agent:metre:') ? ASK_ANSWER_PREFIX_METRE : ASK_ANSWER_PREFIX}${card.body}`,
+    ...(picks.length ? [`我的选择：${picks.join('、')}`] : []), ...(note ? [`${picks.length ? '补充' : '我的想法'}：${note}`] : [])].join('\n');
 }
 
 function message(card, decision, body, note, edited) {
