@@ -77,6 +77,8 @@ test('camp HUD: name and intimacy level never overlap, stage tag and camp text a
       const group = CASES.filter(c => c.hour === hour);
       const page = await browser.newPage({viewport: {width: group[0].width, height: 900}, reducedMotion: 'reduce'});
       const errors = []; page.on('pageerror', e => errors.push(e.message));
+      // Native motion boot follows Pinkie's app setting, not the OS emulation alone.
+      await page.addInitScript(() => localStorage.setItem('pinkie.motion.reduce.v1', '1'));
       await setBeijingHour(page, hour);
       await page.goto(harness.url);
       await deskReady(page, 'today');

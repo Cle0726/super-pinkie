@@ -88,7 +88,37 @@ const measure = (p) => p.evaluate(() => {
 });
 const setWidth = (p, w) => p.evaluate((w) => { document.querySelector('aside.sidebar').style.width = w + 'px'; }, w);
 
-test(`Metre session row shows the worktree only for live session-owned worktrees; name first, no stub (${engine})`, {timeout: 60_000}, async () => {
+// Resolve the actual installed palette, including the sidebar-specific AA
+// override. High contrast deepens the same binding instead of hard-coding it
+// into the worktree renderer. Use full precision for the contrast threshold.
+const worktreePalette = (p) => p.evaluate(() => {
+  const tag = document.querySelector('[data-session-key="agent:metre:a"] .pk-ml-wt');
+  const probe = document.createElement('span');
+  probe.style.display = 'none';
+  tag.append(probe);
+  const resolve = (token) => {
+    probe.style.color = `var(${token})`;
+    return getComputedStyle(probe).color;
+  };
+  try {
+    return {ink: getComputedStyle(tag).color, sideMuted: resolve('--metre-side-muted'),
+      muted: resolve('--metre-muted'), backgrounds: ['--metre-side', '--metre-side-hover', '--metre-side-active'].map(resolve)};
+  } finally { probe.remove(); }
+});
+function luminance(rgb) {
+  assert.match(rgb, /^rgb\(\d+, \d+, \d+\)$/);
+  const [r, g, b] = rgb.match(/\d+/g).map(Number).map((v) => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrast(a, b) {
+  const x = luminance(a), y = luminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+test(`Metre session row shows the worktree only for live session-owned worktrees; name first, no stub (${engine})`, {timeout: 60_000}, async (t) => {
   const browser = await launch();
   try {
     const p = await open(browser, 'metre', {worktrees: WORKTREES});
@@ -108,10 +138,25 @@ test(`Metre session row shows the worktree only for live session-owned worktrees
     const tip = await p.locator('[data-session-key="agent:metre:a"] .pk-ml-wt').getAttribute('data-pinkie-tooltip');
     assert.equal(tip, '工作树 F:/work/demo/.openclaw/worktrees/login-blue，分支 openclaw/login-blue', '完整的目录和分支在悬停提示里');
 
+    await p.emulateMedia({contrast: 'no-preference'});
     const m = await measure(p);
-    // 短会话名：小字露出来、整段放得下、和会话名一行、用 --metre-muted
+    // 短会话名：小字露出来、整段放得下、和会话名一行、用侧栏 AA 变量
     assert.ok(m.a.shown && !m.a.textClipped && !m.a.nameClipped && m.a.oneLine, `a 行小字完整露出（${JSON.stringify(m.a)}）`);
-    assert.equal(m.a.color, 'rgb(119, 115, 107)', '小字用 --metre-muted');
+    assert.equal(m.a.color, 'rgb(102, 98, 90)', '日间小字用 --metre-side-muted（#66625a），不误用较浅的 --metre-muted');
+    for (const [preference, ink, muted] of [
+      ['no-preference', 'rgb(102, 98, 90)', 'rgb(119, 115, 107)'],
+      ['more', 'rgb(94, 90, 83)', 'rgb(94, 90, 83)'],
+    ]) {
+      await p.emulateMedia({contrast: preference});
+      const palette = await worktreePalette(p);
+      assert.equal(palette.muted, muted, `${preference}: 精确 Metre 弱化色`);
+      assert.equal(palette.sideMuted, ink, `${preference}: 精确侧栏弱化色`);
+      assert.equal(palette.ink, palette.sideMuted, `${preference}: 工作树小字跟随侧栏变量`);
+      const ratios = palette.backgrounds.map((background) => contrast(palette.ink, background));
+      for (const ratio of ratios) assert.ok(ratio >= 4.5, `${preference}: 侧栏底色对比度 ${ratio} ≥ 4.5`);
+      t.diagnostic(`${preference}: ${palette.ink}, normal/hover/active contrast ${ratios.map((r) => r.toFixed(2)).join('/')}`);
+    }
+    await p.emulateMedia({contrast: 'no-preference'});
     // 长会话名：会话名和没有工作树的同名行一样宽（不因小字变短），小字整段不显示
     assert.ok(Math.abs(m.d.nameW - m.f.nameW) < 0.5, `会话名优先：有小字的 d 和没小字的 f 一样宽（${m.d.nameW} / ${m.f.nameW}）`);
     assert.equal(m.d.shown, false, `会话名占满时小字不显示（${JSON.stringify(m.d)}）`);

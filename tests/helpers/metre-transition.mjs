@@ -30,7 +30,42 @@ export async function transitionTrace(page,{kind='play',to='chat',night=false}={
     const sweep=event=>{marks.sweep=now;marks.sweepMs=event.detail.ms;};
     window.addEventListener('pinkie:metre-sweep',sweep);
     let handle;
-    const snapshot=()=>{
+    // The covered 390px day checkpoint is the approved old score before
+    // any notes land. Its opaque paper/fold/score geometry is integer-pixel
+    // deterministic. Only Canvas fillText's platform monospace glyph raster
+    // varies (e.g. Consolas vs the Linux fallback).
+    const entryProof=(canvas,pixels)=>{
+      const bg=[247,246,243,255];
+      const reference=canvas.cloneNode(false);
+      // Inherit the same CSS/font environment, not a detached/about:blank
+      // default. The old wordmark contract is independent of the native code.
+      canvas.parentNode.append(reference);
+      try {
+        const ctx=realContext.call(reference,'2d');
+        ctx.fillStyle='#F7F6F3';
+        ctx.fillRect(0,0,390,540);
+        ctx.font='600 10px ui-monospace, "Cascadia Mono", Consolas, monospace';
+        ctx.textAlign='center';
+        ctx.textBaseline='top';
+        ctx.fillStyle='#DDDAD3';
+        ctx.fillText('METRE',104.5,312);
+        const expected=ctx.getImageData(0,0,390,540).data;
+        let geometryHash=2166136261,geometryInk=0,markInk=0,markMismatch=0;
+        for(let i=0;i<pixels.length;i+=4){
+          const x=(i/4)%390,y=Math.floor(i/4/390);
+          const wordmarkRegion=x>=72&&x<137&&y>=305&&y<332;
+          if(wordmarkRegion){
+            if(expected[i]!==bg[0]||expected[i+1]!==bg[1]||expected[i+2]!==bg[2])markInk++;
+            if(bg.some((_,k)=>pixels[i+k]!==expected[i+k]))markMismatch++;
+          } else if(bg.some((v,k)=>pixels[i+k]!==v))geometryInk++;
+          for(let k=0;k<4;k++)geometryHash=Math.imul(geometryHash^(wordmarkRegion?bg[k]:pixels[i+k]),16777619);
+        }
+        return {geometryHash:(geometryHash>>>0).toString(16),geometryInk,markInk,markMismatch};
+      } finally {
+        reference.remove();
+      }
+    };
+    const snapshot=(proveEntry=false)=>{
       const canvas=handle?.overlay.querySelector('canvas');
       if(!canvas)return null;
       const pixels=realContext.call(canvas,'2d').getImageData(0,0,canvas.width,canvas.height).data;
@@ -41,7 +76,7 @@ export async function transitionTrace(page,{kind='play',to='chat',night=false}={
         if(!pixels[i+3])trans++;
         else if(pixels[i]!==bg[0]||pixels[i+1]!==bg[1]||pixels[i+2]!==bg[2])ink++;
       }
-      return {hash:(hash>>>0).toString(16),trans,ink,topLeft:[...pixels.slice(0,4)],size:[canvas.width,canvas.height]};
+      return {hash:(hash>>>0).toString(16),trans,ink,topLeft:[...pixels.slice(0,4)],size:[canvas.width,canvas.height],...(proveEntry?{proof:entryProof(canvas,pixels)}:{})};
     };
     try {
       handle=kind==='play'?api.play():api.leave(to);
@@ -49,7 +84,7 @@ export async function transitionTrace(page,{kind='play',to='chat',night=false}={
       const el=handle.overlay;
       const children=[...el.children].map(node=>node.tagName);
       const ready=kind==='play'?handle.ready.then(()=>{marks.ready=now;}):null;
-      const covered=handle.covered.then(()=>{marks.covered=now;marks.coveredPixels=snapshot();});
+      const covered=handle.covered.then(()=>{marks.covered=now;marks.coveredPixels=snapshot(kind==='play'&&!night);});
       if(kind==='play')handle.finish().then(()=>{marks.finished=now;});
       else handle.handoff.hold.then(()=>{marks.cue=now;});
       for(let n=0;n<200;n++){
@@ -103,7 +138,17 @@ export async function assertNativeEntryTransition(t, existingPage) {
   assert.ok(r.marks.covered-r.marks.ready>=380 && r.marks.covered-r.marks.ready<=390);
   assert.ok(r.marks.sweep-r.marks.ready>=1250&&r.marks.sweep-r.marks.ready<=1260);
   assert.ok(r.marks.finished-r.marks.sweep>=420&&r.marks.finished-r.marks.sweep<=430);
-  assert.equal(r.marks.coveredPixels.ink,2219,'approved 390px day pixel staff and mark at covered checkpoint');
+  const covered=r.marks.coveredPixels;
+  assert.deepEqual(covered.size,[390,540]);
+  assert.equal(covered.trans,0,'paper is entirely opaque at the covered checkpoint');
+  assert.deepEqual(covered.topLeft,[247,246,243,255]);
+  assert.equal(covered.proof.geometryInk,2035,'exact approved 390px day score, staff and fold pixels without text');
+  assert.equal(covered.proof.geometryHash,'1f2af7d6','entire non-text raster matches the approved old geometry and colors');
+  assert.equal(covered.proof.markMismatch,0,'every wordmark pixel matches the old font/position/color on the same host');
+  assert.ok(covered.proof.markInk>0,'wordmark is present');
+  assert.equal(covered.ink,covered.proof.geometryInk+covered.proof.markInk,'only the same-host wordmark changes the total raster count');
+  const knownCounts=process.platform==='win32'?[2219,2196]:[2219];
+  assert.ok(knownCounts.includes(covered.ink),`known covered pixel counts for ${process.platform} after exact geometry and wordmark parity; got ${covered.ink}`);
   assert.ok(r.samples.some(s=>s.frame?.trans>0),'paper opens/closes across transparent area');
   return r;
 }

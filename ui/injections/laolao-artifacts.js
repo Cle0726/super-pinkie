@@ -36,6 +36,7 @@
     node.onclick = event => { event.stopPropagation(); onClick?.(event); };
     return node;
   };
+  const mountDialog = (mask, box) => { mask.append(box); document.body.append(mask); };
   function toast(text) {
     if (typeof window.__laolaoToast === 'function') { window.__laolaoToast(text); return; }
     window.__laolaoSidebar?.toast?.(text);
@@ -94,8 +95,18 @@
   }
 
   // ---------- small previews ----------
+  // Stable bounded reader identity; the current map is also the gateway generation token.
+  let previewReaders = new Map(), previewSidebar, previewRpc;
+  const resetPreviewReaders = () => { previewReaders = new Map(); };
+  for (const event of ['pinkie:sidebar-gateway-lost', 'pinkie:sidebar-gateway-ready', 'pinkie:gateway-reconnected']) window.addEventListener(event, resetPreviewReaders);
   function readPreview(id, v, signal) {
-    const read = params => rpcOk('pinkie.artifacts.read', {id, ...params}, 30_000);
+    const sidebar = window.__laolaoSidebar, rpc = sidebar?.gwRequest;
+    if (sidebar !== previewSidebar || rpc !== previewRpc) { resetPreviewReaders(); previewSidebar = sidebar; previewRpc = rpc; }
+    const readers = previewReaders;
+    const assertCurrent = value => { if (readers !== previewReaders || window.__laolaoSidebar !== sidebar || sidebar?.gwRequest !== rpc) throw new Error('连接已变化，请重新打开'); return value; };
+    const read = readers.get(id) || (async params => { assertCurrent(); return assertCurrent(await rpcOk('pinkie.artifacts.read', {id, ...params}, 30_000)); });
+    readers.delete(id); readers.set(id, read);
+    if (readers.size > 8) readers.delete(readers.keys().next().value);
     return window.Pinkie?.outputPreview?.readPreview(read, id, v, signal) ??
       read(v ? {v} : {}).catch(error => ({ok:false,error:error.message}));
   }
@@ -106,9 +117,13 @@
     frame.setAttribute('sandbox', scripts ? 'allow-scripts' : '');
     frame.setAttribute('referrerpolicy', 'no-referrer');
     frame.setAttribute('loading', 'lazy');
-    frame.title = title;
-    frame.srcdoc = html;
-    return frame;
+    return Object.assign(frame, {title, srcdoc: html});
+  }
+  function previewImage(preview, className, alt, thumbnail = false) {
+    const img = Object.assign(el('img', className), {alt, ...(thumbnail ? {decoding: 'async'} : {})});
+    img.src = preview.encoding === 'base64' ? `data:${preview.mime};base64,${preview.data}` : `data:${preview.mime};charset=utf-8,${encodeURIComponent(preview.data)}`;
+    if (thumbnail) img.onerror = () => img.remove();
+    return img;
   }
   function fillThumb(host, item) {
     host.replaceChildren(icon(item.kind));
@@ -118,12 +133,7 @@
       const preview = await readPreview(item.id, item.version);
       if (!host.isConnected || !preview?.ok || !preview.data) return;
       if (item.kind === 'image') {
-        const img = el('img', 'pinkie-art-thumb__img');
-        img.alt = '';
-        img.decoding = 'async';
-        img.src = `data:${preview.mime};${preview.encoding === 'base64' ? 'base64,' : 'charset=utf-8,'}${preview.encoding === 'base64' ? preview.data : encodeURIComponent(preview.data)}`;
-        img.onerror = () => img.remove();
-        host.replaceChildren(img);
+        host.replaceChildren(previewImage(preview, 'pinkie-art-thumb__img', '', true));
       } else {
         const frame = htmlFrame(preview.data, {title: item.title + ' 小预览'});
         frame.tabIndex = -1;
@@ -172,13 +182,12 @@
     page.setAttribute('role', 'dialog');
     page.setAttribute('aria-label', '作品库');
     const head = el('header', 'pinkie-art-page__head');
-    const title = el('h2', 'pinkie-art-page__title', '作品');
     const search = el('input', 'pinkie-art-search');
     search.type = 'search'; search.placeholder = '搜索作品';
     search.setAttribute('aria-label', '搜索作品');
     const close = button('关闭作品库', 'pinkie-art-close', closeLibrary, '×');
     if (window.Pinkie?.pageTools) head.append(window.Pinkie.pageTools.back(closeLibrary, '返回上一页'));
-    head.append(title, search, close);
+    head.append(el('h2', 'pinkie-art-page__title', '作品'), search, close);
     const filters = el('div', 'pinkie-art-filters');
     filters.setAttribute('role', 'toolbar');
     const kinds = el('div', 'pinkie-art-kinds');
@@ -285,10 +294,7 @@
     if (preview.unsupported) { fallback(document.documentElement.getAttribute('data-laolao-mode') === 'metre' ? '这类文件在这里还看不了预览。' : '这类文件在碧琪里还看不了预览。'); return; }
     const ext = (item.path.split('.').pop() || '').toLowerCase();
     if (item.kind === 'image') {
-      const img = el('img', 'pinkie-art-view__img');
-      img.alt = item.title;
-      img.src = preview.encoding === 'base64' ? `data:${preview.mime};base64,${preview.data}` : `data:${preview.mime};charset=utf-8,${encodeURIComponent(preview.data)}`;
-      host.append(img);
+      host.append(previewImage(preview, 'pinkie-art-view__img', item.title));
     } else if (item.kind === 'html') {
       host.append(htmlFrame(preview.data, {scripts: true, title: item.title}));
     } else if (window.Pinkie?.outputPreview && (preview.encoding === 'base64' || ['csv','tsv','markdown','md'].includes(ext))) {
@@ -328,7 +334,7 @@
     const body = el('div', 'pinkie-art-view__body'), status = el('p', 'pinkie-art-status');
     status.setAttribute('role', 'status');
     box.append(head, body, status);
-    mask.append(box); document.body.append(mask);
+    mountDialog(mask, box);
     let index = Math.max(0, item.versions.findIndex(entry => entry.v === Number(startAt)));
     if (!startAt) index = item.versions.length - 1;
     const onKey = event => {
@@ -366,7 +372,7 @@
         item = (await rpcOk('pinkie.artifacts.get', {id: item.id})).item;
         index = item.versions.length - 1;
         status.textContent = `已恢复到版本 ${version.v}，存成了新的版本 ${result.v}`;
-        previewCache.clear();
+        resetPreviewReaders();
         paint();
         onChange?.();
       } catch (error) { status.textContent = error.message; restore.disabled = false; }
@@ -374,7 +380,7 @@
     async function doRemove() {
       const ok = await confirmBox('从作品库移除「' + item.title + '」？', '只是从作品库里拿掉，电脑上的文件不会删除。', '移除');
       if (!ok) return;
-      try { await rpcOk('pinkie.artifacts.remove', {id: item.id}); finish(); toast('已从作品库移除，文件还在原处'); onChange?.(); scheduleCards(true); }
+      try { await rpcOk('pinkie.artifacts.remove', {id: item.id}); previewReaders.delete(item.id); finish(); toast('已从作品库移除，文件还在原处'); onChange?.(); scheduleCards(true); }
       catch (error) { status.textContent = error.message; }
     }
     viewer.finish = finish; paint();
@@ -390,12 +396,10 @@
       const done = value => { mask.remove(); document.removeEventListener('keydown', onKey, true); resolve(value); };
       const onKey = event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); done(false); } };
       document.addEventListener('keydown', onKey, true);
-      const cancel = button('取消', 'laolao-modal__button', () => done(false));
       const ok = button(okLabel, 'laolao-modal__button laolao-modal__button--primary', () => done(true));
-      buttons.append(cancel, ok);
+      buttons.append(button('取消', 'laolao-modal__button', () => done(false)), ok);
       box.append(buttons);
-      mask.append(box);
-      document.body.append(mask);
+      mountDialog(mask, box);
       ok.focus();
     });
   }
@@ -535,8 +539,7 @@
       box.append(wrap);
       return wrap;
     };
-    const nameBox = el('div', 'pinkie-ps-static', name);
-    field('名称', nameBox);
+    field('名称', el('div', 'pinkie-ps-static', name));
     const folderRow = el('div', 'pinkie-ps-folder');
     const folderText = el('span', 'pinkie-ps-folder__path', data.folder ? data.folder.replace(/^\/Users\/[^/]+/, '~') : '还没有选文件夹');
     folderText.title = data.folder || '';
@@ -565,10 +568,9 @@
     field('常看资料（最多 20 个，碧琪只看到路径，需要时再去读）', pinWrap);
     const status = el('p', 'pinkie-art-status');
     const buttons = el('div', 'laolao-modal__buttons');
-    const cancel = button('取消', 'laolao-modal__button', () => close());
     const save = el('button', 'laolao-modal__button laolao-modal__button--primary', '保存');
     save.type = 'submit';
-    buttons.append(cancel, save);
+    buttons.append(button('取消', 'laolao-modal__button', () => close()), save);
     box.append(status, buttons);
     const rel = path => data.folder && path.startsWith(data.folder) ? path.slice(data.folder.length).replace(/^[\\/]/, '') : path;
     function paintPins() {
@@ -595,11 +597,10 @@
       results.replaceChildren();
       for (const file of files.filter(file => !pinned.includes(file.path)).slice(0, 8)) {
         const row = el('li', 'pinkie-ps-result');
-        const pick = button('加入常看资料：' + file.rel, 'pinkie-ps-result__btn', () => {
+        row.append(button('加入常看资料：' + file.rel, 'pinkie-ps-result__btn', () => {
           if (pinned.length >= 20) { status.textContent = '常看资料最多 20 个'; return; }
           pinned.push(file.path); paintPins(); void search();
-        }, file.rel);
-        row.append(pick);
+        }, file.rel));
         results.append(row);
       }
     }
@@ -620,8 +621,7 @@
       } catch (error) { status.textContent = error.message; save.disabled = false; }
     };
     paintPins();
-    mask.append(box);
-    document.body.append(mask);
+    mountDialog(mask, box);
     setTimeout(() => area.focus(), 0);
     return {mask, close};
   }
