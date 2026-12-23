@@ -721,7 +721,7 @@ export default {
     // 输入框上方「后台工作」小面板读的就是这一份：子代理、独立解答与批评、后台命令。
     registerWorkGateway(toolApi, {reasoning, architecture, background});
     const modelSync = registerModelSync(toolApi);
-    const trust = registerTrust(toolApi, {file: path.join(pinkieStateRoot(), 'trust.json'), rpc: (...args) => gatewayAccess.rpc(...args), managed: key => Boolean(key) && !key.startsWith('agent:unrestricted:') && !isInternalExecutionSession(key)}); const modelSetup = registerModelSetup(toolApi, modelSync); officialService = registerOfficialService(toolApi, modelSetup, {work: {settled: record => trust.settle(record), trusted: () => trust.full, access: gatewayAccess, sharedDir: pinkieStateRoot(), isBusy: key => architecture.activityFor(key).parentRunning}});
+    const trust = registerTrust(toolApi, {file: path.join(pinkieStateRoot(), 'trust.json'), rpc: (...args) => gatewayAccess.rpc(...args), managed: (key, full) => Boolean(key) && !key.startsWith('agent:unrestricted:') && (!key.startsWith('agent:metre:') || full) && !isInternalExecutionSession(key), lessDefault: process.env.PINKIE_BROWSER_DESK === '1'}); const modelSetup = registerModelSetup(toolApi, modelSync); officialService = registerOfficialService(toolApi, modelSetup, {work: {settled: record => trust.settle(record), trusted: () => trust.full, access: gatewayAccess, sharedDir: pinkieStateRoot(), isBusy: key => architecture.activityFor(key).parentRunning}});
     toolApi.registerTool?.((ctx) => (isMetreTurnLocked(null, ctx) ? null : createModelCapabilityTool(modelSetup, ctx)), {name: 'pinkie_model_capability'});
     registerRichRuntime(toolApi, {cli: resolveGatewayCliEntry()});
     const workbench = registerWorkbench(toolApi);
