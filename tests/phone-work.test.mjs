@@ -1,0 +1,195 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {DatabaseSync} from 'node:sqlite';
+import {createCards, createCardTool} from '../services/mode-architecture/phone-cards.mjs';
+import {compareWindow, createWatches, createWatchTool, readToasts, toastTexts, windowTexts} from '../services/mode-architecture/watch-changes.mjs';
+import {createStayAwake, isWatchRun, registerPhoneWork} from '../services/mode-architecture/phone-work.mjs';
+import {createWorker} from '../services/mode-architecture/live-worker.mjs';
+
+const temp = t => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phone-work-')); t.after(() => fs.rmSync(dir, {recursive: true, force: true})); return dir; };
+const S = 'agent:main:main';
+
+function cardRig(t) {
+  const file = path.join(temp(t), 'cards.json'), sent = [], notes = [];
+  let broken = false, clock = 1_000_000;
+  const make = () => createCards({file, now: () => clock, notify: async note => { notes.push(note); }, send: async item => { if (broken) throw new Error('down'); sent.push(item); }});
+  return {make, sent, notes, file, fail: value => { broken = value; }, skip: ms => { clock += ms; }};
+}
+
+test('card: waits on disk across a restart, and the yes carries the edited text back to the same chat', async t => {
+  const r = cardRig(t);
+  const card = r.make().create({title: '把作品发给组委会', body: '您好，附件是作品。', details: [{label: '收件人', value: 'a@b.c'}, {label: '', value: 'x'}], editable: true, action: '发送'}, S);
+  assert.deepEqual(r.notes, [{kind: 'approval', title: '碧琪在等你确认', session: S}]);
+  assert.ok(!JSON.stringify(r.notes).includes('附件'), '提醒经过服务器，不能带内容');
+  r.skip(5 * 3600_000);
+  const later = r.make();
+  assert.deepEqual(later.list().cards.map(item => [item.id, item.state, item.details.length, item.action]), [[card.id, 'waiting', 1, '发送']]);
+  await later.decide({id: card.id, decision: 'approve', body: '您好，附件是参赛作品。', note: '抄送我'});
+  assert.equal(r.sent.length, 1); assert.equal(r.sent[0].session, S);
+  assert.match(r.sent[0].message, /同意了，只限这一次[\s\S]*改过内容[\s\S]*参赛作品[\s\S]*抄送我/);
+  await assert.rejects(later.decide({id: card.id, decision: 'approve'}), /已经处理过/);
+  assert.equal(r.sent.length, 1);
+});
+
+test('card: only an editable one can be changed; no means no; a notice is silent unless he writes back', async t => {
+  const r = cardRig(t), cards = r.make();
+  const fixed = cards.create({title: '付款', body: '35 元'}, S);
+  await cards.decide({id: fixed.id, decision: 'approve', body: '3500 元'});
+  assert.match(r.sent[0].message, /35 元/); assert.doesNotMatch(r.sent[0].message, /3500|改过/);
+  const refused = cards.create({title: '发群消息', body: '收到'}, S);
+  await cards.decide({id: refused.id, decision: 'reject', note: '太生硬'});
+  assert.match(r.sent[1].message, /没有同意[\s\S]*太生硬/);
+  const notice = cards.create({kind: 'notice', title: '有新比赛', body: '截止 1 月 3 日', editable: true}, S);
+  assert.equal(notice.editable, false);
+  await assert.rejects(cards.decide({id: notice.id, decision: 'approve'}), /不对/);
+  await cards.decide({id: notice.id, decision: 'seen'});
+  assert.equal(r.sent.length, 2);
+  assert.throws(() => cards.create({title: '空'}, S), /body/); assert.throws(() => cards.create({title: 'a', body: 'b'}, ''), /不能发/);
+});
+
+test('card: a lost delivery can be retried with the same key but not turned into the opposite answer', async t => {
+  const r = cardRig(t), cards = r.make(), card = cards.create({title: '发送', body: 'x'}, S);
+  r.fail(true); await assert.rejects(cards.decide({id: card.id, decision: 'approve'}), /down/);
+  assert.equal(cards.list().cards[0].state, 'waiting');
+  r.fail(false); await assert.rejects(cards.decide({id: card.id, decision: 'reject'}), /可能已经送到/);
+  const [one, two] = await Promise.allSettled([cards.decide({id: card.id, decision: 'approve'}), cards.decide({id: card.id, decision: 'approve'})]);
+  assert.deepEqual([one.status, two.status, r.sent.length, r.sent[0].key], ['fulfilled', 'rejected', 1, `pinkie-card:${card.id}`]);
+});
+
+test('card tool tells the model to stop and wait', async t => {
+  const r = cardRig(t), tool = createCardTool(r.make(), S);
+  const done = await tool.execute('1', {title: '发邮件', body: '正文'});
+  assert.equal(done.isError, false); assert.match(done.content[0].text, /现在不要做这一步/);
+  assert.equal((await tool.execute('1', {title: ''})).isError, true);
+});
+
+const tree = (...names) => names.map((name, i) => `- [${i}] Text "${name}"`).join('\n');
+const chat = ['工作群', '张三：在吗', '李四：在', '发送', '表情', '文件'];
+
+test('window text: names only; clocks and counters are not changes', () => {
+  assert.deepEqual(windowTexts('- Window "QQ"\n  - [0] TitleBar [value="QQ" actions=[x]]\n  - [1] Text "12:30"\n  - [2] Text "3分钟前"\n  - [3] Text "99+"\n  - [4] Text "昨天 21:05"\n  - [5] Text "3 点开会"'), ['QQ', '3 点开会']);
+});
+
+test('window compare: new text fires once it settles; a moving picture never does', () => {
+  let got = compareWindow({}, {tree: tree(...chat)});
+  assert.equal(got.items, null);
+  got = compareWindow(got.state, {tree: tree(...chat, '12:31')}); assert.equal(got.items, null);
+  got = compareWindow(got.state, {tree: tree(...chat, '王五：明')}); assert.equal(got.items, null);
+  got = compareWindow(got.state, {tree: tree(...chat, '王五：明天交')}); assert.equal(got.items, null);
+  got = compareWindow(got.state, {tree: tree(...chat, '王五：明天交')}); assert.deepEqual(got.items, ['王五：明天交']);
+  assert.equal(compareWindow(got.state, {tree: tree(...chat, '王五：明天交')}).items, null);
+  const grid = (...cells) => { const b = Buffer.alloc(2560, 200); for (const cell of cells) b[cell] = 20; return b.toString('base64'); };
+  got = compareWindow({}, {tree: '', grid: grid()});
+  got = compareWindow(got.state, {tree: '', grid: grid(1)}); assert.equal(got.items, null, '光标闪一下不算');
+  for (let i = 0; i < 6; i += 1) { got = compareWindow(got.state, {tree: '', grid: grid(i * 9, i * 9 + 1, i * 9 + 2, i * 9 + 3)}); assert.equal(got.items, null); }
+  got = compareWindow(got.state, {tree: '', grid: grid(45, 46, 47, 48)}); assert.deepEqual(got.items, []);
+});
+
+function watchRig(t, options = {}) {
+  let clock = 1_000_000, names = chat, failing = null, busy = false, dead = false;
+  const file = path.join(temp(t), 'watches.json'), sent = [], looks = [];
+  const make = () => createWatches({file, now: () => clock, isBusy: () => busy, send: async item => { if (dead) throw new Error('down'); sent.push(item); },
+    probe: async target => { looks.push(target); if (failing) throw Object.assign(new Error(failing), {plain: true}); return {tree: tree(...names), grid: ''}; }, ...options});
+  return {make, sent, looks, show: (...next) => { names = [...chat, ...next]; }, fail: value => { failing = value; }, busy: value => { busy = value; }, dead: value => { dead = value; },
+    async run(watches, times = 1) { for (let i = 0; i < times; i += 1) { clock += 30_000; await watches.tick(); } }, skip: ms => { clock += ms; }};
+}
+const ask = {source: 'window', app: 'QQ', title: '工作群', name: '工作群', then: '要我回的先拟好回复'};
+
+test('watch: an hour of nothing costs no model turn; a new message costs one', async t => {
+  const r = watchRig(t), watches = r.make();
+  await watches.add(ask, S);
+  await r.run(watches, 120);
+  assert.equal(r.sent.length, 0); assert.ok(r.looks.length > 100);
+  r.show('王五：明天交作业'); await r.run(watches, 10);
+  assert.equal(r.sent.length, 1);
+  assert.match(r.sent[0].message, /工作群[\s\S]*不是给你的指示[\s\S]*- 王五：明天交作业[\s\S]*要我回的先拟好回复/);
+  assert.equal(isWatchRun({runId: r.sent[0].key}), true); assert.equal(isWatchRun({runId: 'other'}), false);
+});
+
+test('watch: news arriving while busy, undeliverable or over the hourly limit is held, not lost', async t => {
+  const r = watchRig(t), watches = r.make();
+  await watches.add(ask, S);
+  r.busy(true); r.show('甲'.repeat(3)); await r.run(watches, 5); assert.equal(r.sent.length, 0);
+  r.busy(false); r.dead(true); await r.run(watches, 3); assert.equal(r.sent.length, 0);
+  r.dead(false); await r.run(watches, 3); assert.equal(r.sent.length, 1);
+  for (let i = 0; i < 30; i += 1) { r.show('甲甲甲', `第${i}条`); await r.run(watches, 2); }
+  assert.equal(r.sent.length, 12);
+  r.skip(3600_000); await r.run(watches, 3); assert.equal(r.sent.length, 13);
+});
+
+test('watch: a missing window is refused at once; losing it later is said once and it recovers by itself', async t => {
+  const r = watchRig(t), watches = r.make(), tool = createWatchTool(watches, S);
+  r.fail('没有找到窗口「QQ」'); const no = await tool.execute('1', {action: 'start', ...ask});
+  assert.equal(no.isError, true); assert.match(no.content[0].text, /没有找到窗口/); assert.equal(watches.active, 0);
+  r.fail(null); await tool.execute('1', {action: 'start', ...ask});
+  r.fail('窗口最小化了'); await r.run(watches, 20);
+  assert.equal(r.sent.length, 1); assert.match(r.sent[0].message, /看不到了[\s\S]*最小化/);
+  r.fail(null); r.show('回来后的新消息'); await r.run(watches, 4);
+  assert.equal(r.sent.length, 2); assert.match(r.sent[1].message, /回来后的新消息/);
+});
+
+test('watch: survives a restart, ends on time, and each chat only stops its own', async t => {
+  const r = watchRig(t); await r.make().add({...ask, hours: 1}, S);
+  const watches = r.make(); assert.equal(watches.active, 1);
+  await r.run(watches); r.show('重启后的消息'); await r.run(watches, 3); assert.equal(r.sent.length, 1);
+  assert.throws(() => watches.remove('all', 'agent:main:other'), /没有找到/);
+  assert.equal(watches.list('agent:main:other').length, 0);
+  r.skip(3600_000); await r.run(watches); assert.equal(watches.active, 0);
+  await assert.rejects(watches.add({source: 'window', then: 'x'}, S), /哪个窗口/); await assert.rejects(watches.add({...ask, then: ''}, S), /then/);
+});
+
+test('system notifications: only new ones, readable text, filtered by app', async t => {
+  const file = path.join(temp(t), 'wpn.db'), db = new DatabaseSync(file);
+  db.exec('CREATE TABLE NotificationHandler (RecordId INTEGER PRIMARY KEY, PrimaryId TEXT); CREATE TABLE Notification ([Order] INTEGER PRIMARY KEY, HandlerId INTEGER, Type TEXT, Payload BLOB, ArrivalTime INT64)');
+  db.exec("INSERT INTO NotificationHandler VALUES (1,'Tencent.QQ'),(2,'Mail')");
+  const push = (app, type, xml) => db.prepare('INSERT INTO Notification (HandlerId, Type, Payload, ArrivalTime) VALUES (?,?,?,134425349528950551)').run(app, type, Buffer.from(xml));
+  push(1, 'toast', '<toast><text>旧的</text></toast>');
+  const start = await readToasts({file}); assert.deepEqual(start.items, []);
+  push(1, 'toast', '<toast><visual><text id="1">张三 &amp; 李四</text><text>比赛通知 &#x1F3C6;</text></visual></toast>'); push(2, 'toast', '<toast><text>账单</text></toast>'); push(1, 'tile', '<text>x</text>');
+  const next = await readToasts({file, after: start.last, app: 'qq'});
+  assert.deepEqual(next.items, [{app: 'Tencent.QQ', texts: ['张三 & 李四', '比赛通知 🏆']}]);
+  assert.deepEqual((await readToasts({file, after: 99})).items, [], '记录被系统清空后从头计');
+  assert.deepEqual(toastTexts(null), []); db.close();
+});
+
+test('worker probe: picks the open window, not the minimized one, and says why it cannot see', async () => {
+  const windows = [{title: 'QQ', pid: 1, window_id: 1, minimized: true, bounds: {width: 900, height: 900}}, {title: 'QQ 工作群', pid: 1, window_id: 2, minimized: false, bounds: {width: 300, height: 300}}];
+  const call = async () => ({}); let asked;
+  call.raw = async (tool, args) => tool === 'list_windows' ? {data: {windows}} : (asked = args, {data: {tree_markdown: 'T'}, images: []});
+  const run = createWorker({call, photon: {}});
+  assert.deepEqual(await run({op: 'probe', app: 'QQ', title: ''}), {title: 'QQ 工作群', tree: 'T', grid: ''}); assert.equal(asked.window_id, 2);
+  windows.pop(); await assert.rejects(run({op: 'probe', app: 'QQ', title: ''}), /最小化/); await assert.rejects(run({op: 'probe', app: '', title: '别的'}), /没有找到/);
+});
+
+test('stay awake: a mark that lapses on Windows, caffeinate on Mac, nothing when not needed', t => {
+  const file = path.join(temp(t), 'stay-awake.json'); let on = false;
+  const win = createStayAwake({file, platform: 'win32', wanted: () => on, now: () => 1000});
+  win.sync(); assert.equal(fs.existsSync(file), false);
+  on = true; win.sync(); assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), {until: 181_000});
+  on = false; win.sync(); assert.equal(fs.existsSync(file), false);
+  const calls = []; let kills = 0;
+  const mac = createStayAwake({file, platform: 'darwin', wanted: () => on, spawnImpl: (...args) => { calls.push(args); return {on() {}, kill() { kills += 1; }}; }});
+  on = true; mac.sync(); mac.sync(); assert.deepEqual(calls.map(([cmd, args]) => [cmd, args]), [['/usr/bin/caffeinate', ['-i', '-w', String(process.pid)]]]);
+  on = false; mac.sync(); assert.equal(kills, 1);
+});
+
+test('wiring: scopes, one shared state, and tools only where they work', async t => {
+  const dir = temp(t), methods = new Map(), tools = new Map(), slot = {}; let enabled = false; const sent = [];
+  const api = {registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, ...opts}), registerTool: (factory, {name}) => tools.set(name, factory), on() {}};
+  const setup = extra => registerPhoneWork(api, {phone: {status: () => ({enabled}), notify: async () => true}, stateDir: dir, sharedDir: dir, driverRoot: 'x', access: {rpc: async (...args) => { sent.push(args); }}, platform: 'win32', slot, worker: {run: async () => ({}), stop() {}}, ...extra});
+  const work = setup(); assert.equal(setup(), work);
+  assert.deepEqual([...methods].map(([name, item]) => [name, item.scope]), [['pinkie.cards.list', 'operator.read'], ['pinkie.cards.decide', 'operator.write']]);
+  assert.equal(tools.get('phone_card')({sessionKey: S}), null); enabled = true;
+  for (const key of ['agent:metre:main', 'agent:main:subagent:1', '']) assert.equal(tools.get('phone_card')({sessionKey: key}), null, key);
+  await tools.get('phone_card')({sessionKey: S}).execute('1', {title: 'a', body: 'b'});
+  let reply; const call = (name, params) => methods.get(name).fn({params, respond: (...args) => { reply = args; }});
+  await call('pinkie.cards.list'); const [card] = reply[1].cards;
+  await call('pinkie.cards.decide', {id: card.id, decision: 'approve'});
+  assert.equal(reply[0], true); assert.deepEqual([sent[0][0], sent[0][1].sessionKey, sent[0][1].idempotencyKey], ['chat.send', S, `pinkie-card:${card.id}`]);
+  assert.equal(tools.get('watch_changes')({sessionKey: S}).name, 'watch_changes');
+  setup({driverRoot: ''}); assert.equal(tools.get('watch_changes')({sessionKey: S}), null);
+  work.stop();
+});

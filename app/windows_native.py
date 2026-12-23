@@ -50,6 +50,8 @@ AWAKE_DEFAULT = True          # coordinator may flip the default (设计-N2.md)
 AWAKE_LEASE_S = 120           # no fresh context from the page for this long -> let it sleep
 AWAKE_CAP_S = 8 * 3600        # never hold the system awake longer than this in one stretch
 AWAKE_CHECK_S = 30
+STAY_AWAKE_FILE = "stay-awake.json"   # written by the gateway while the phone link or a watch is on (phone-work.mjs)
+STAY_MIN_BATTERY = 30         # on battery below this percent, only a running session keeps the system awake
 
 QUICK_HTML = """<!doctype html><html><head><meta charset="utf-8"><style>
 html,body{margin:0;height:100%;background:transparent;font:16px system-ui,'Microsoft YaHei UI'}
@@ -243,6 +245,8 @@ class WindowsNative:
         self._awake_capped = False
         self._awake_timer = None
         self._awake_lock = threading.Lock()
+        self._stay_file = self._settings_file.parent / STAY_AWAKE_FILE if self._settings_file else None
+        self._stopped = False
         # B133: the global hotkey spawns a new thread per press with no lock --
         # two rapid presses could both see self._quick is None and each create a
         # webview.create_window(...), leaking the first window's handle.
@@ -311,6 +315,7 @@ class WindowsNative:
             now = self._clock()
             if [key for key, _ in running] != [key for key, _ in self._running]:
                 self._awake_capped = False
+                self._awake_since = now
             self._running = running
             if running:
                 self._awake_seen = now
@@ -325,8 +330,36 @@ class WindowsNative:
 
     # ---------- N2 keep-awake ----------
     def _awake_wanted(self, now):
-        return bool(self._awake_enabled and self._running and not self._awake_capped
-                    and now - self._awake_seen <= AWAKE_LEASE_S)
+        if not self._awake_enabled:
+            return False
+        running = self._running and not self._awake_capped and now - self._awake_seen <= AWAKE_LEASE_S
+        return bool(running or self._stay_requested())
+
+    def _stay_requested(self):
+        """The user is away and relies on this computer: phone link on, or 碧琪 is watching something.
+
+        The gateway renews the mark every minute, so it lapses by itself when the gateway is gone.
+        """
+        try:
+            until = json.loads(self._stay_file.read_text(encoding="utf-8")).get("until") if self._stay_file else 0
+        except (OSError, ValueError, AttributeError):
+            return False
+        return isinstance(until, (int, float)) and until > time.time() * 1000 and self._battery_ok()
+
+    @staticmethod
+    def _battery_ok():
+        if os.name != "nt":
+            return True
+        import ctypes
+
+        class PowerStatus(ctypes.Structure):
+            _fields_ = [("ac", ctypes.c_ubyte), ("flag", ctypes.c_ubyte), ("percent", ctypes.c_ubyte),
+                        ("saver", ctypes.c_ubyte), ("life", ctypes.c_ulong), ("full", ctypes.c_ulong)]
+
+        status = PowerStatus()
+        if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(status)):
+            return True
+        return status.ac != 0 or status.percent >= STAY_MIN_BATTERY   # percent 255 = no battery
 
     def _update_awake(self, now):
         """Hold or release the system-awake request to match what is running.
@@ -338,7 +371,7 @@ class WindowsNative:
         AWAKE_CAP_S in one stretch, when the user turns it off, and on stop().
         """
         with self._awake_lock:
-            if self._awake_on and now - self._awake_since > AWAKE_CAP_S:
+            if self._awake_on and self._running and now - self._awake_since > AWAKE_CAP_S:
                 self._awake_capped = True
             wanted = self._awake_wanted(now)
             if wanted == self._awake_on:
@@ -347,11 +380,9 @@ class WindowsNative:
             if wanted:
                 self._awake_since = now
         self._post("awake", wanted)
-        if wanted:
-            self._schedule_awake_check()
 
     def _schedule_awake_check(self):
-        if self._thread is None:      # tray not running (tests, non-Windows): nothing to re-check
+        if self._thread is None or self._stopped:   # tray not running (tests, non-Windows): nothing to re-check
             return
         timer = threading.Timer(AWAKE_CHECK_S, self._awake_tick)
         timer.daemon = True
@@ -359,10 +390,8 @@ class WindowsNative:
         timer.start()
 
     def _awake_tick(self):
-        was_on = self._awake_on
         self._update_awake(self._clock())
-        if was_on and self._awake_on:    # still held: keep checking (a fresh hold schedules its own)
-            self._schedule_awake_check()
+        self._schedule_awake_check()
 
     def emit(self, detail):
         window = getattr(self._bridge, "_window", None)
@@ -547,6 +576,7 @@ class WindowsNative:
         self._thread = threading.Thread(target=self._tray_main, args=(ready,), name="pinkie-tray", daemon=True)
         self._thread.start()
         ready.wait(5)
+        self._schedule_awake_check()
 
     def stop(self):
         """Take the tray icon away and end the tray thread (the app is quitting).
@@ -555,6 +585,7 @@ class WindowsNative:
         is gone, until the pointer moves over it -- it looks like 碧琪 is still
         running.
         """
+        self._stopped = True
         timer, self._awake_timer = self._awake_timer, None
         if timer is not None:
             timer.cancel()
