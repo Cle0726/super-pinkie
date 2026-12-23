@@ -1,6 +1,7 @@
 // 手机全链路测试的电脑侧：假账号服务 + 真连接服务 + 真内核 + 碧琪插件 + 真屏幕。
 //
-//   node tools/phone-e2e/stack.mjs --core <内核目录> --work <临时目录> --cert <pem> --key <pem> [--port 8443]
+//   node tools/phone-e2e/stack.mjs --core <内核目录> --work <临时目录> (--cert <pem> --key <pem> [--port 8443] | --plain 8480)
+//   --plain：iOS 模拟器和电脑共用回环地址，不用证书。
 //
 // 就绪后往 <work>/ready.json 写 {}。之后每行标准输入是一条命令，结果写到 <work>/reply.json：
 //   status        pinkie.live.status
@@ -72,8 +73,8 @@ const front = make => {
   });
   return server;
 };
-const plainPort = await listen(front(handler => http.createServer(handler)));
-await listen(front(handler => https.createServer({cert: fs.readFileSync(args.cert), key: fs.readFileSync(args.key)}, handler)), Number(args.port) || 8443, '0.0.0.0');
+const plainPort = await listen(front(handler => http.createServer(handler)), Number(args.plain) || 0);
+if (args.cert) await listen(front(handler => https.createServer({cert: fs.readFileSync(args.cert), key: fs.readFileSync(args.key)}, handler)), Number(args.port) || 8443, '0.0.0.0');
 
 // 内核：和正式版一样免令牌、只绑回环。
 const home = path.join(work, 'home'), state = path.join(home, '.openclaw'), port = await freePort();

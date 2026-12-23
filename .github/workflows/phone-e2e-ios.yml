@@ -1,0 +1,73 @@
+name: Phone end to end iOS
+
+# iOS 模拟器里的碧琪 ↔ 连接服务 ↔ 真内核和碧琪插件，都在同一台 Mac 上：登录、确认卡、看画面、退出。
+on:
+  workflow_dispatch:
+    inputs:
+      ios_ref: {description: cle-core branch or commit with the iOS app, default: feat/pinkie-ios}
+  pull_request:
+    paths: [services/mode-architecture/phone-link*.mjs, tools/phone-e2e/stack.mjs, .github/workflows/phone-e2e-ios.yml]
+
+permissions: {contents: read}
+concurrency: {group: "phone-e2e-ios-${{ github.ref }}", cancel-in-progress: true}
+
+jobs:
+  iphone:
+    runs-on: macos-latest
+    timeout-minutes: 50
+    env:
+      WORK: /tmp/phone-e2e
+      # iOS 端合并前先用它的分支；合并后改回 main。
+      IOS_REF: ${{ inputs.ios_ref || 'feat/pinkie-ios' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Cle0726/cle-core
+          ref: ${{ env.IOS_REF }}
+          path: cle-core
+          sparse-checkout: |
+            apps/ios
+            apps/shared
+      - uses: actions/setup-node@v4
+        with: {node-version: "24.20.0"}
+      - name: Build the app and install the core side by side
+        run: |
+          mkdir -p "$WORK"
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          command -v xcodegen || brew install --quiet xcodegen
+          phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([p['udid'] for k in sorted(d, key=lambda k: [int(n) for n in k.split('iOS-')[-1].split('-')] if 'iOS' in k else [0]) for p in d[k] if 'iOS' in k and p['name'].startswith('iPhone')][-1])")
+          echo "PHONE=$phone" >> "$GITHUB_ENV"
+          xcrun simctl boot "$phone"
+          (cd cle-core/apps/ios/Pinkie && xcodegen generate && xcodebuild build-for-testing -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$phone" -derivedDataPath "$WORK/build" \
+            PINKIE_BASE_URL='http:/$()/127.0.0.1:8480' CODE_SIGNING_ALLOWED=NO > "$WORK/build.log" 2>&1) & build=$!
+          node tools/core/manifest.mjs install --core cle --prefix "$WORK/core"
+          npm install --prefix "$WORK/deps" --no-save --no-package-lock --no-audit --no-fund ws@8.23.0
+          npm install --prefix "$WORK/live" --no-save --no-package-lock --no-audit --no-fund @trycua/cua-driver@0.85.0
+          cp -r "$WORK/live/node_modules/@trycua" "$WORK/live/node_modules/@ubjs" "$WORK/core/node_modules/openclaw/node_modules/"
+          wait $build || { grep -E "error:" "$WORK/build.log" | sort -u | head -60; exit 1; }
+        env: {PINKIE_NPM_REGISTRY: "https://registry.npmjs.org", GH_TOKEN: "${{ github.token }}"}
+      - name: Start the computer and drive the phone
+        run: |
+          mkfifo "$WORK/in"; (sleep 2400 > "$WORK/in") &
+          NODE_PATH="$WORK/deps/node_modules" node tools/phone-e2e/stack.mjs --core "$WORK/core/node_modules/openclaw" --work "$WORK" --plain 8480 < "$WORK/in" > "$WORK/stack.log" 2>&1 &
+          for i in $(seq 1 90); do [ -f "$WORK/ready.json" ] && break; sleep 2; done
+          cat "$WORK/stack.log"; test -f "$WORK/ready.json"
+          for look in light dark; do
+            xcrun simctl ui "$PHONE" appearance $look
+            (cd cle-core/apps/ios/Pinkie && xcodebuild test-without-building -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -derivedDataPath "$WORK/build" \
+              PINKIE_BASE_URL='http:/$()/127.0.0.1:8480' CODE_SIGNING_ALLOWED=NO -only-testing:PinkieUITests -resultBundlePath "$WORK/$look.xcresult" > "$WORK/test-$look.log" 2>&1) && ok=1 || ok=0
+            xcrun xcresulttool export attachments --path "$WORK/$look.xcresult" --output-path "$WORK/shots-$look" || true
+            grep -E "error:|Test Case|没等到" "$WORK/test-$look.log" | tail -20
+            [ $ok = 1 ]
+          done
+      - if: always()
+        run: tail -60 "$WORK/gateway.log" "$WORK/stack.log" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-e2e-ios
+          path: |
+            /tmp/phone-e2e/shots-*
+            /tmp/phone-e2e/*.log
+          if-no-files-found: ignore
