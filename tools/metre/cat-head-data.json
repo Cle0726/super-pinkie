@@ -1,0 +1,21 @@
+{
+  "HEAD": [
+    ".............",
+    "...K.....K...",
+    "...KK...KK...",
+    "...KKK.KKK...",
+    "...KKKKKKK...",
+    "..KKKKKKKKK..",
+    "..KEHKKKHEK..",
+    "..KKKKKKKKK..",
+    "...KKKKKKKKK."
+  ],
+  "PALETTE": {
+    "K": "#0E0E10",
+    "R": "#363948",
+    "E": "#2F9BFF",
+    "H": "#9AD4FF",
+    "S": "#1F3FA8",
+    "G": "#8A8A88"
+  }
+}
