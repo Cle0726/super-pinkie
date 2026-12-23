@@ -13,7 +13,7 @@ concurrency: {group: "phone-e2e-ios-${{ github.ref }}", cancel-in-progress: true
 
 jobs:
   iphone:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 50
     env:
       WORK: /tmp/phone-e2e
