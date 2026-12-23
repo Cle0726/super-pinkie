@@ -1,5 +1,5 @@
 /* 设置里的「官方服务」卡片：用中转站账号登录，不用自己填密钥。
- * 登录后还有「手机连接」：开关、配对二维码、手机能不能看画面。
+ * 登录后还有「手机连接」：开关、手机能不能看画面。同一个账号登录的手机自己就连上。
  * 后端：services/mode-architecture/official-service.mjs（pinkie.official.*、pinkie.phone.*）。
  * 密码只在登录那一次发给本机网关，成功后立刻清空输入框。样式沿用模型服务卡片。 */
 (() => {
@@ -30,7 +30,7 @@
     return window.__laolaoSidebar.gwRequest(`pinkie.${method}`, params, timeout);
   };
   const call = (method, params, timeout) => request(`official.${method}`, params, timeout);
-  const state = {body: null, status: null, data: null, busy: false, phone: null, phoneBox: null, pairing: null};
+  const state = {body: null, status: null, data: null, busy: false, phone: null, phoneBox: null};
 
   function setStatus(text, tone = "") {
     if (!state.status) return;
@@ -124,7 +124,6 @@
   function phoneSwitch(parent, label, on, change) {
     const node = btn("", "pinkie-user-settings__switch", parent, () => run("正在保存…", async () => {
       state.phone = await request("phone.set", change(!on));
-      if (!state.phone.enabled) state.pairing = null;
       renderPhone(); setStatus("");
     }));
     node.setAttribute("role", "switch"); node.setAttribute("aria-label", label); node.setAttribute("aria-checked", String(on));
@@ -135,38 +134,19 @@
     if (!box?.isConnected) return;
     box.replaceChildren();
     if (!phone?.available) return;
-    const online = phone.phones ? `已连上 ${phone.phones} 台手机` : "等手机连接";
+    const online = phone.phones ? `已连上 ${phone.phones} 台手机` : "手机登录同一个账号就能用";
     phoneSwitch(phoneRow("手机连接", phone.enabled ? PHONE_STATE[phone.state] || online : ""), "手机连接", phone.enabled, enabled => ({enabled}));
     if (!phone.enabled) return;
     phoneSwitch(phoneRow("手机上看画面和接管"), "手机上看画面和接管", phone.screen, screen => ({screen}));
-    const actions = phoneRow("配对新手机", state.pairing ? "10 分钟内有效，只能用一次" : "");
-    btn(state.pairing ? "收起" : "显示二维码", `${B} ${B}--small`, actions, () => {
-      if (state.pairing) { state.pairing = null; renderPhone(); return; }
-      void run("正在生成…", async () => {
-        state.pairing = {...await request("phone.pair", {}, 30000), before: state.phone.phones};
-        renderPhone(); setStatus("");
-      });
-    });
-    if (!state.pairing) return;
-    const item = el("div", "pinkie-model-setup__provider", box);
-    item.style.cssText = "display:flex;flex-direction:column;align-items:center;gap:12px";
-    // 底一直是白的，夜间也扫得出来。
-    if (state.pairing.qr) { const image = el("img", "", item); image.style.cssText = "width:220px;max-width:100%;padding:8px;box-sizing:border-box;border-radius:12px;background:#fff"; image.src = state.pairing.qr; image.alt = "配对二维码"; }
-    btn("复制配对码", `${B} ${B}--small`, item, async (event) => {
-      const node = event.currentTarget;
-      try { await navigator.clipboard.writeText(state.pairing.code); node.textContent = "已复制"; } catch { node.textContent = "复制不了，请扫码"; }
-    });
   }
-  // 卡片还在页面上时跟着更新：连上没有、配对好了没有。
+  // 卡片还在页面上时跟着更新：手机连上没有。
   async function followPhone() {
     clearTimeout(state.timer);
     if (!state.phoneBox?.isConnected) return;
     if (!state.busy && document.visibilityState !== "hidden") {
       const next = await request("phone.status").catch(() => null);
       if (next && !state.busy) {
-        const paired = state.pairing && (next.phones > state.pairing.before || Date.now() > state.pairing.expiresAt);
-        if (paired) state.pairing = null;
-        if (paired || JSON.stringify(next) !== JSON.stringify(state.phone)) { state.phone = next; renderPhone(); }
+        if (JSON.stringify(next) !== JSON.stringify(state.phone)) { state.phone = next; renderPhone(); }
       }
     }
     state.timer = setTimeout(followPhone, 4000);
@@ -176,7 +156,7 @@
     if (!state.body) return;
     state.body.replaceChildren();
     if (state.data?.loggedIn && !state.data.expired) { renderAccount(); void followPhone(); }
-    else { state.phone = state.pairing = null; renderLogin(); }
+    else { state.phone = null; renderLogin(); }
     if (state.data?.points === 0) setStatus("积分已用完。", "error");
     else setStatus(state.data?.message || "", state.data?.message ? "error" : "");
   }

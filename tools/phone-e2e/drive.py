@@ -1,4 +1,4 @@
-"""在安卓模拟器里操作碧琪 App：登录 → 配对 → 派活 → 确认卡 → 小窗口 → 大画面接管 → 点按 → 打字 → 交还。
+"""在安卓模拟器里操作碧琪 App：登录就自动连上 → 派活 → 确认卡 → 小窗口 → 大画面接管 → 点按 → 打字 → 交还。
 
   python3 tools/phone-e2e/drive.py <work> <apk>        电脑侧由 stack.mjs 起，屏幕是 $DISPLAY 上的虚拟桌面
 """
@@ -42,7 +42,12 @@ def shot(name):
 def wait(match, what, seconds=60, scroll=False):
     end = time.time() + seconds
     while time.time() < end:
-        found = [n for n in nodes() if re.search(match, label(n))]
+        seen = nodes()
+        stuck = [n for n in seen if label(n) == 'Wait'] if any("isn't responding" in label(n) for n in seen) else []
+        if stuck:
+            tap(stuck[-1])
+            continue
+        found = [n for n in seen if re.search(match, label(n))]
         if found:
             return found[-1]
         if scroll:
@@ -60,30 +65,10 @@ def tap(node, fx=.5, fy=.5):
     time.sleep(.6)
 
 
-def type_long(field, value):
-    # adb 一次打太长会丢掉后面的字：分段打，每段都看一眼框里到哪了，从那里接着打。
-    done = ''
-    for _ in range(len(value) // 20 + 30):
-        adb('shell', 'input', 'text', value[len(done):len(done) + 20])
-        for _ in range(5):
-            time.sleep(.3)
-            now = max((label(n) for n in nodes() if label(n) and value.startswith(label(n))), key=len, default=done)
-            if len(now) > len(done):
-                break
-        done = now
-        if done == value:
-            return
-    shot('failed')
-    raise SystemExit(f'「{field}」没有打完整：{len(done)} / {len(value)}')
-
-
 def fill(field, value):
     # 输入框里的提示文字和框是父子节点，点提示文字就能聚焦。
     tap(wait(f'^{field}$', field, scroll=True))
-    if len(value) <= 30:
-        adb('shell', 'input', 'text', value)
-    else:
-        type_long(field, value)
+    adb('shell', 'input', 'text', value)
     adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
     time.sleep(.5)
 
@@ -119,20 +104,19 @@ def say(words):
     press('发送')
 
 
-code = json.loads((work / 'ready.json').read_text())['code']
 adb('install', '-r', '-g', apk)
 adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0', check=False)
 adb('logcat', '-c', check=False)
+# 模拟器刚开机时系统桌面可能卡住，别让它的提示挡住 App。
+adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1', check=False)
+adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.CLOSE_SYSTEM_DIALOGS', check=False)
 
 launch()
 fill('账号', 'studio'); fill('密码', 'wrong-password'); press('登录')
 wait('账号或密码不对', '密码错误的提示'); shot('0-signin'); print('✓ 密码错误有提示')
 launch()
 fill('账号', 'studio'); fill('密码', 'e2e-password'); press('登录')
-wait('^我的电脑$', '登录成功'); print('✓ 登录')
-wait('^在线$', '电脑在线'); shot('1-computers'); print('✓ 看到电脑在线')
-press('输入配对码'); fill('配对码', code); press('配对', scroll=True)
-wait('^电脑在线$', '进到对话', 90); time.sleep(2); shot('2-home'); print('✓ 配对成功，进到对话')
+wait('^电脑在线$', '登录以后自己连上电脑', 90); time.sleep(2); shot('2-home'); print('✓ 登录就连上了电脑，没有配对这一步')
 
 say('submit my work')
 wait('^等你确认$', '确认卡', 60); shot('3-card-strip'); press('查看')
@@ -165,6 +149,6 @@ time.sleep(3); shot('7-control')
 press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ 交还')
 
 launch()
-wait('^电脑在线$', '重开 App 自动连回', 90); shot('8-reopened'); print('✓ 重开 App 不用再登录和配对')
+wait('^电脑在线$', '重开 App 自动连回', 90); shot('8-reopened'); print('✓ 重开 App 直接就能用')
 press('菜单'); wait('积分$', '积分'); shot('9-menu'); press('退出登录'); wait('^账号$', '退出后回到登录'); print('✓ 退出登录')
 print('全部通过')
