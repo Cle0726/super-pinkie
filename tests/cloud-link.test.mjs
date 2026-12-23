@@ -99,6 +99,17 @@ test('another account can neither see, reach nor remove my computer', async t =>
   assert.equal((await r.api('GET', '/devices')).body.devices[0].online, true);
 });
 
+test('a phone lists its own computers with nothing but its device credential', async t => {
+  const r = await rig(t), pc = await r.device('windows'), ph = await r.device('android'), stranger = await r.device('android', 'bob');
+  await r.computer(pc);
+  const mine = await r.api('GET', '/devices', {link: ph.link_token});
+  assert.equal(mine.body.self, ph.id);
+  assert.deepEqual(mine.body.devices.map(d => [d.id, d.online]).sort(), [[pc.id, true], [ph.id, undefined]].sort());
+  assert.deepEqual((await r.api('GET', '/devices', {link: stranger.link_token})).body.devices.map(d => d.id), [stranger.id]);
+  assert.equal((await r.api('GET', '/devices', {link: 'x'.repeat(43)})).status, 401);
+  assert.ok(!/token|sid/.test(JSON.stringify(mine.body)));
+});
+
 test('bad or missing credentials are refused everywhere', async t => {
   const r = await rig(t), pc = await r.device('windows'), ph = await r.device('android');
   assert.equal((await r.api('GET', '/devices', {user: 'unknown-access-token-000000'})).status, 401);

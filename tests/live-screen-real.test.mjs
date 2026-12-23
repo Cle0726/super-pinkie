@@ -47,7 +47,7 @@ $b.Add_MouseUp({ if ($_.Button -eq 'Right') { $script:rights++ } else { $script:
   await live.input({kind: 'click', ...point(start.box)}, me);
   await live.input({kind: 'text', text: '你好 pinkie'}, me);
   await until(() => state()?.text === '你好 pinkie', `文字不对：${state()?.text}`);
-  await live.input({kind: 'key', keys: 'ctrl+a'}, me);
+  await live.input({kind: 'key', keys: 'shift+home'}, me);
   await live.input({kind: 'key', keys: 'backspace'}, me);
   await until(() => state()?.text === '', `快捷键不对：${state()?.text}`);
   const times = [];
