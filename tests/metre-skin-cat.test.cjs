@@ -137,7 +137,7 @@ test('A4-6: reduced motion shows only the first frame; idle blinks once then hol
 });
 
 // ---------- A4-1 / A4-2 皮肤只在 Metre 下生效、不带粉色 ----------
-test('A4-1/A4-2: every skin rule is scoped to Metre (or to Metre-only classes), with no pink and no glass', () => {
+test('A4-1/A4-2: every skin rule is scoped to Metre (or to Metre-only classes), with no pink and no glass', async t => {
   const css = read(INJ + 'laolao-metre-skin.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = [...css.matchAll(/([^{}@]+)\{[^{}]*\}/g)].map((m) => m[1].trim()).filter((sel) => sel && !/^(?:from|to|\d+%)/.test(sel));
   for (const rule of rules) {
@@ -158,8 +158,27 @@ test('A4-1/A4-2: every skin rule is scoped to Metre (or to Metre-only classes), 
   // 11-23：颜色合并成日间、深色各一段，这里核对的是现在真正生效的那一组（「谱纸」：暖白底、墨色字、钴蓝笔）；
   // PLAN 2.10 最早那组（#FAF9F5 底、#C96442 陶土强调）早被后面的版本盖掉了，合并时随之删掉。
   for (const token of ['#F7F6F3', '#1B1A18', '#77736B', '#E4E2DC', '#2F4BB0', '#151514', '#ECEAE4', '#93A5EE']) assert.ok(css.includes(token), token);
-  const cat = read(INJ + 'laolao-metre-cat.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(cat, /html:not\(\[data-laolao-mode="metre"\]\) \.pk-metre-cat/);
+  const {metrePage} = await import('./helpers/metre-page.mjs');
+  const page = await metrePage(t, () => typeof window.LaolaoMetreCat?.draw === 'function');
+  const guards = await page.evaluate(() => {
+    const root = document.documentElement;
+    const classes = ['pk-metre-cat', 'pk-metre-perch', 'pk-metre-mem', 'pk-metre-pop', 'pk-metre-switch'];
+    const nodes = classes.map(name => {
+      const node = document.createElement('span');
+      node.className = name;
+      document.body.append(node);
+      return node;
+    });
+    const snapshot = () => nodes.map(node => getComputedStyle(node).display);
+    root.setAttribute('data-laolao-mode', 'metre');
+    const shown = snapshot();
+    root.setAttribute('data-laolao-mode', 'chat');
+    const hidden = snapshot();
+    nodes.forEach(node => node.remove());
+    return {shown, hidden};
+  });
+  assert.ok(guards.shown.every(display => display !== 'none'), 'native cat controls can appear in Metre');
+  assert.deepEqual(guards.hidden, Array(5).fill('none'), 'native cat controls remain hidden outside Metre');
   const head = read(INJ + 'laolao-head.fragment.html');
   assert.ok(head.indexOf('laolao-night.css') < head.indexOf('laolao-metre-skin.css'), '皮肤在黑夜模式之后加载');
 });

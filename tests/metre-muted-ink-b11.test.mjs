@@ -24,7 +24,8 @@ const citeCss = styles.flatMap(file => {
     return scope + ' {' + body.trim().replace(/color:\s*/g, 'color: ').replace(/;?$/, ';') + '}';
   });
 }).join('\n');
-const wsCss = read('../ui/injections/laolao-metre-workspace.css');
+import {nativeWorkspaceCss} from './helpers/native-workspace-css.mjs';
+const wsCss = await nativeWorkspaceCss();
 
 // 皮肤里「最后生效的那一组」日间 / 夜间变量（laolao-metre-skin.css 第十段，改颜色只改这两段）。
 function block(head) {
