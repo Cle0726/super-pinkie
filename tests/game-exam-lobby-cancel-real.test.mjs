@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {fileURLToPath} from 'node:url';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
-const injection = name => fileURLToPath(new URL(`../ui/injections/laolao-game-${name}`, import.meta.url));
-
 test('考场：退出选卷弹层留在大厅，焦点回到对应试卷，不开始或放弃考试', async t => {
-  const browser = await playwright().chromium.launch({headless: true});
+  const browser = await playwright()[process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium'].launch({headless: true});
   t.after(() => browser.close());
   for (const theme of ['day', 'night']) for (const width of [390, 820]) await t.test(`${width}px · ${theme}`, async () => {
     const context = await browser.newContext({viewport: {width, height: 900}});
@@ -16,15 +14,22 @@ test('考场：退出选卷弹层留在大厅，焦点回到对应试卷，不�
       const pageErrors = [];
       page.on('pageerror', error => pageErrors.push(error.message));
       await page.route('**/*', route => route.abort());
-      // The production injection registers and renders the view; the desk and backend are isolated.
+      await page.route('http://game-fixture.test/', route => route.fulfill({contentType: 'text/html', body: '<!doctype html>'}));
+      await page.goto('http://game-fixture.test/');
+      // The bundled native game module registers and renders the view; the desk and backend are isolated.
       const night = theme === 'night';
       await page.setContent(`<!doctype html><html data-theme-mode="${night ? 'dark' : 'light'}"
         data-laolao-mode="learning"${night ? ' data-pinkie-night' : ''}><body>
         <main id="pinkie-study-desk" data-theme="${theme}"><section class="view"></section></main>
       </body></html>`);
-      await page.addStyleTag({path: injection('hud.css')});
-      await page.addStyleTag({path: injection('exam.css')});
+
       await page.evaluate(() => {
+        // Keep the synthetic desk host via the native coexistence guard.
+        // This inert marker is not a script request; the game views boot natively.
+        const hostMarker = document.createElement('script');
+        hostMarker.type = 'application/json';
+        hostMarker.setAttribute('src', '/laolao-study-desk.js');
+        document.head.append(hostMarker);
         const views = new Map();
         const pane = {view: 'gameexam'};
         window.unexpectedExamCalls = [];
@@ -33,6 +38,7 @@ test('考场：退出选卷弹层留在大厅，焦点回到对应试卷，不�
           pane: () => pane,
           go: view => { pane.view = view; },
         };
+        window.examFixtureReady = () => views.has(pane.view);
         window.mountExamFixture = async () => {
           const runtime = await views.get(pane.view).mount(document.querySelector('.view'), {});
           // Match the desk's capture-phase contract: unhandled Escape exits the view.
@@ -58,9 +64,7 @@ test('考场：退出选卷弹层留在大厅，焦点回到对应试卷，不�
           },
         };
       });
-      for (const part of ['exam-forms', 'exam-hall', 'exam-review', 'exam']) {
-        await page.addScriptTag({path: injection(part + '.js')});
-      }
+      await bootControlUi(page, () => window.__pinkieGameExam && window.examFixtureReady());
       await page.evaluate(() => window.mountExamFixture());
       const dialog = page.locator('.pke-lobby-modal');
       const dismiss = async (opener, by) => {

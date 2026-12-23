@@ -11,7 +11,14 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 // The classification implementation must come from the installed native bundle,
 // never from the retired injection or an exported source helper.
 let installed, server, browser, context, page;
-test.before(async () => {
+test.before(async (t) => {
+  t.after(async () => {
+    try { await context?.close(); } finally {
+      try { await browser?.close(); } finally {
+        try { await server?.close(); } finally { installed?.cleanup(); }
+      }
+    }
+  });
   const h = await import('./visual/lib/real-harness.mjs');
   installed = h.installRealControlUi({repoRoot: ROOT});
   // Work in an isolated test copy, never mutate the shared install cache.
@@ -24,13 +31,6 @@ test.before(async () => {
   ({context, page} = await h.openRealScenePage(browser, server.origin, 'home-project', 'day', {withHistory: true}));
   await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function');
   assert.equal(await page.locator('script[src*="laolao-tool-kind.js"]').count(), 0, 'native API, not legacy script');
-});
-test.after(async () => {
-  try { await context?.close(); } finally {
-    try { await browser?.close(); } finally {
-      try { await server?.close(); } finally { installed?.cleanup(); }
-    }
-  }
 });
 
 // Run pure API assertions inside the actual browser realm. Expected values stay

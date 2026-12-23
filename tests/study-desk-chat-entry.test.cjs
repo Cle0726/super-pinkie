@@ -22,7 +22,24 @@ for(const engine of ['chromium','webkit']) test(engine+': new learning chats sta
       assert.equal(await page.locator('html').getAttribute('data-pinkie-study-desk'),'chat',shortcut+' belongs to chat');
       assert.equal(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).panes[0].view,storageKey),'board');
     }
-    const unexpected = harness.calls.map(call => call.method).filter(method => !/\.(?:desk\.today|ref\.receipts|state|game\.(?:forms\.list|line|world|awards\.pending))$/.test(method));
+    // Native chat boot reads these exact common shell/chat services; none mounts a desk view.
+    // Do not allow a broad namespace prefix: every unlisted RPC (including lesson, desk,
+    // learning and game calls) must still fail this regression.
+    const normalChatReads = new Set(['pinkie.shell.config.get', 'thread.events.replay',
+      'pinkie.modelSetup.list', 'pinkie.usage.get', 'pinkie.artifacts.list',
+      'pinkie.feedback.status', 'pinkie.thread.events', 'pinkie.guard.metreStatus',
+      'pinkie.deepThink.status', 'pinkie.work.status', 'pinkie.toolTrace.list',
+      'pinkie.session.temp.list', 'sessions.list']);
+    // The native learning rail polls only lesson status for the active session and a
+    // one-item notebook due-count. No lesson mutation or heavy list fetch is allowed.
+    const activeSession = new URL(harness.url).searchParams.get('session');
+    const lightLearningRead = ({method, params}) =>
+      (method === 'pinkie.learning.current' && params?.sessionKey === activeSession
+        && Object.keys(params).length === 1)
+      || (method === 'pinkie.learning.notes.list' && params?.sessionKey === 'agent:learning:notes-library'
+        && params?.limit === 1 && Object.keys(params).length === 2);
+    const unexpected = harness.calls.filter(call => !normalChatReads.has(call.method) && !lightLearningRead(call)
+      && !/\.(?:desk\.today|ref\.receipts|state|game\.(?:forms\.list|line|world|awards\.pending))$/.test(call.method)).map(call => call.method);
     assert.deepEqual(unexpected, [], 'Opening a chat does not start a lesson or load heavy desk views');
     await page.getByRole('textbox',{name:'聊天输入'}).fill('还没发出的内容');
     await page.getByRole('button',{name:'舞台',exact:true}).click({modifiers:['Alt']});

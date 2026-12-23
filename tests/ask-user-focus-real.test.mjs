@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {mountControlStyles} from './helpers/control-ui-native.mjs';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const injection = ext => fileURLToPath(new URL(`../ui/injections/laolao-ask-user.${ext}`, import.meta.url));
@@ -26,7 +27,7 @@ test('820px real ask card: Escape and Later return focus without replying or cha
       <div class="agent-chat__composer-combobox"><textarea rows="3"></textarea></div>
     </form>
   </body></html>`);
-  await page.addStyleTag({content: await controlStyles('.laolao-ask')});
+  await mountControlStyles(page, await controlStyles('.laolao-ask'));
   await page.evaluate(() => {
     const form = document.querySelector('form');
     window.askReplies = [];

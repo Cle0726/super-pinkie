@@ -115,20 +115,29 @@ jobs:
             -framework AppKit -framework AVFoundation -framework Carbon \
             -framework Foundation -framework Speech -framework UserNotifications \
             -framework WebKit
-      - name: Verify self-contained bundle contract
-        run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/self-contained-app.test.cjs tests/native-glass.test.cjs tests/macos-ci-contract.test.cjs
+      # The token exists only in this step; test runners and install scripts never see it.
+      - name: Download C.le. core tarball (SHA-256)
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          CLE_CORE_TOKEN: ${{ secrets.CLE_CORE_TOKEN }}
+        run: |
+          if [[ -n "${CLE_CORE_TOKEN:-}" ]]; then
+            tgz="$(node tools/core/manifest.mjs fetch-cle --cache-dir "$RUNNER_TEMP/core-cache")"
+            echo "PINKIE_CLE_CORE_TARBALL=$tgz" >> "$GITHUB_ENV"
+          fi
       - name: Install WebKit regression dependencies
         run: |
           deps="$RUNNER_TEMP/pinkie-ci-deps"
           version="$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
           npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
-          "$deps/node_modules/.bin/playwright" install webkit
+          "$deps/node_modules/.bin/playwright" install webkit chromium-headless-shell
           echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
+      - name: Verify self-contained bundle contract
+        run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/self-contained-app.test.cjs tests/native-glass.test.cjs tests/macos-ci-contract.test.cjs
       - name: Check native keyboard isolation, WebKit recovery and Chromium handoff
         timeout-minutes: 6
         run: |
           deps="$RUNNER_TEMP/pinkie-ci-deps"
-          "$deps/node_modules/.bin/playwright" install chromium-headless-shell
           mkdir -p "$deps/bin"
           ln -s "$(command -v node)" "$deps/bin/node"
           PINKIE_TEST_MAC_RUNTIME="$deps" node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs --test-concurrency=1 tests/mac-browser-*.test.mjs tests/chat-model-catalog.test.mjs tests/openui-replies.test.mjs

@@ -113,7 +113,7 @@ test('M3 真浏览器：置顶 / 折叠条 / 展开列表 / 跳过去 / 取消�
   // 两条助手消息时间戳相同（假网关种子记录就是这样）：只置顶最后一条，第一条不能跟着变「已置顶」。
   const thread = (offset) => group('user', `msg:user:1000:${offset}`, '把登录页的按钮改成蓝色') + group('assistant', `msg:assistant:2000:${offset + 1}`, '好，我先改按钮颜色')
     + group('assistant', `msg:assistant:2000:${offset + 2}`, '注册页用的是同一个');
-  const page = (mode) => `<!doctype html><html data-laolao-mode="${mode}"><head><meta charset="utf-8"><style>html{--metre-cobalt:#2f4bb0;--metre-chat-small:#6f6c65} .chat-group-footer__meta{display:flex;align-items:center;gap:8px;min-width:0} .chat-group-footer__meta time{min-width:96px;opacity:0} .chat-group:hover .chat-group-footer__meta time{opacity:1}</style><style>${CSS}</style></head><body><div class="chat-main"><div class="chat-workbench"><div class="chat-thread" style="height:300px;overflow:auto">${thread(0)}</div></div></div></body></html>`;
+  const page = (mode) => `<!doctype html><html data-theme-mode="light" data-laolao-mode="${mode}"><head><meta charset="utf-8"><style>html{--metre-cobalt:#2f4bb0;--metre-chat-small:#6f6c65} .chat-group-footer__meta{display:flex;align-items:center;gap:8px;min-width:0} .chat-group-footer__meta time{min-width:96px;opacity:0} .chat-group:hover .chat-group-footer__meta time{opacity:1}</style><style>${CSS}</style></head><body><div class="chat-main"><div class="chat-workbench"><div class="chat-thread" style="height:300px;overflow:auto">${thread(0)}</div></div></div></body></html>`;
   const KEY = 'pinkie.metre.pins:agent:metre:p1';
   try {
     const tab = await browser.newPage();
@@ -180,10 +180,13 @@ test('M3 真浏览器：置顶 / 折叠条 / 展开列表 / 跳过去 / 取消�
     // 这 600ms 是断言「0 次改动」本身的测量窗口，不是抖动来源，写法参考 session-board-idle-real.test.mjs 的 countIdleMutations。
     await waitForDomQuiet(tab, '.chat-thread');
     await waitForDomQuiet(tab, 'body');
+    assert.equal(await tab.evaluate(() => [...document.querySelectorAll('.pk-metre-pin, .pk-metre-pins')].every(node => document.querySelector('.chat-thread').contains(node))), true, '所有置顶按钮和折叠条都在静默测量范围');
     const pkMutations = await tab.evaluate((wait) => new Promise((resolve) => {
       let count = 0;
       const obs = new MutationObserver((records) => { count += records.length; });
-      obs.observe(document.body, {subtree: true, childList: true, attributes: true, characterData: true});
+      // The original standalone pin fixture measured its own chat DOM. The full
+      // native registry now also paints an unrelated Web GPT status panel.
+      obs.observe(document.querySelector('.chat-thread'), {subtree: true, childList: true, attributes: true, characterData: true});
       setTimeout(() => { obs.disconnect(); resolve(count); }, wait);
     }), 600);
     assert.equal(pkMutations, 0, '安静时 0 次改动');
@@ -220,7 +223,7 @@ test('M3 真浏览器：「取消置顶」边框日夜对实际底色 ≥ 3:1（
     + '<button type="button" class="pk-metre-pins__x">取消置顶</button></li></ul></section>';
   const footer = '<div class="chat-group assistant"><div class="chat-group-footer"><div class="chat-group-footer__meta"><span class="chat-sender-name">Metre</span>'
     + '<button type="button" class="pk-metre-pin" aria-pressed="true">已置顶</button></div></div></div>';
-  const page = `<!doctype html><html data-laolao-mode="metre"><head><meta charset="utf-8"><style>${SKIN}</style><style>${CSS}</style></head><body><div class="chat-thread">${bar}${footer}</div></body></html>`;
+  const page = `<!doctype html><html data-theme-mode="light" data-laolao-mode="metre"><head><meta charset="utf-8"><style>${SKIN}</style><style>${CSS}</style></head><body><div class="chat-thread">${bar}${footer}</div></body></html>`;
   // 浏览器里量：边框色和往上第一个不透明的底色都按计算样式取（color-mix 的计算值可能是 color(srgb …)），算 WCAG 对比度。
   const measure = () => {
     const rgb = (s) => {
@@ -246,7 +249,7 @@ test('M3 真浏览器：「取消置顶」边框日夜对实际底色 ≥ 3:1（
     await tab.route('http://127.0.0.1:30121/**', (route) => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
     await tab.goto('http://127.0.0.1:30121/chat');
     for (const night of [false, true]) {
-      await tab.evaluate((n) => { const h = document.documentElement; if (n) h.setAttribute('data-pinkie-night', ''); else h.removeAttribute('data-pinkie-night'); document.getElementById('pk-revert')?.remove(); }, night);
+      await tab.evaluate((n) => { const h = document.documentElement; h.setAttribute('data-theme-mode', n ? 'dark' : 'light'); if (n) h.setAttribute('data-pinkie-night', ''); else h.removeAttribute('data-pinkie-night'); document.getElementById('pk-revert')?.remove(); }, night);
       const theme = night ? '夜' : '日';
       const now = await tab.evaluate(measure);
       t.diagnostic(`${theme} 取消置顶 ${JSON.stringify(now)}`);
@@ -303,7 +306,7 @@ test('M3 真浏览器（mac2 任务 32）：用户消息的「置顶」不被复
   // 原生的几条布局：用户消息整组靠右、页脚行 flex。
   const native = '.chat-group-messages{display:flex;flex-direction:column}.chat-group.user .chat-group-messages{align-items:flex-end}'
     + '.chat-bubble{max-width:560px}.chat-group-footer{display:flex}.chat-group-footer__meta{display:flex;align-items:center;gap:8px}.chat-group{margin:0 0 24px}';
-  const page = `<!doctype html><html data-laolao-mode="metre"><head><meta charset="utf-8"><style>${native}</style><style>${SKIN}</style><style>${ACTIONS}</style><style>${CSS}</style></head>`
+  const page = `<!doctype html><html data-theme-mode="light" data-laolao-mode="metre"><head><meta charset="utf-8"><style>${native}</style><style>${SKIN}</style><style>${ACTIONS}</style><style>${CSS}</style></head>`
     + `<body style="margin:0"><div class="chat-main" style="height:700px"><div class="chat-thread" style="height:600px;overflow-y:auto;width:900px"><div class="chat-thread-inner">${body}</div></div></div></body></html>`;
   const KEY = 'pinkie.metre.pins:agent:metre:p2';
   try {
@@ -359,7 +362,7 @@ test('M3 真浏览器（mac1 任务 63）：键盘按折叠键 / 取消置顶后
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   const group = (id, text) => `<div class="chat-group assistant"><div class="chat-group-messages"><div class="chat-bubble" data-message-id="msg:${id}"><div class="chat-text">${text}</div></div>`
     + `<div class="chat-group-footer"><div class="chat-group-footer__meta"><span class="chat-sender-name">Metre</span></div></div></div></div>`;
-  const page = `<!doctype html><html data-laolao-mode="metre"><head><meta charset="utf-8"><style>${CSS}</style></head><body><textarea></textarea>`
+  const page = `<!doctype html><html data-theme-mode="light" data-laolao-mode="metre"><head><meta charset="utf-8"><style>${CSS}</style></head><body><textarea></textarea>`
     + `<div class="chat-thread">${group('a1', '第一条')}${group('a2', '第二条')}</div></body></html>`;
   const KEY = 'pinkie.metre.pins:agent:metre:p3';
   try {

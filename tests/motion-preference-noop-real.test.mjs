@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 const injection = name => fileURLToPath(new URL(`../ui/injections/laolao-${name}`, import.meta.url));
@@ -26,7 +27,24 @@ test('常用设置重复选中当前动效选项不重复通知', async t => {
           : route.abort());
         await page.goto(url);
         await page.addStyleTag({path: injection('settings-user.css')});
-        await page.addStyleTag({path: injection('crew.css')});
+        // Only the old crew sheet was in this settings fixture. Select its
+        // replacement rules/keyframes from the actual installed native CSS;
+        // do not introduce unrelated full-app layout rules into this fixture.
+        const crewStyles = await page.evaluate(css => {
+          const sheet = new CSSStyleSheet();
+          sheet.replaceSync(css);
+          const select = rules => Array.from(rules).flatMap(rule => {
+            if (rule.selectorText?.includes('.pinkie-crew') || rule.name?.startsWith('pinkie-crew-')) return [rule.cssText];
+            if (rule.cssRules && rule.conditionText) {
+              const children = select(rule.cssRules);
+              return children.length ? [rule.cssText.slice(0, rule.cssText.indexOf('{')) + '{' + children.join('\n') + '}'] : [];
+            }
+            return [];
+          });
+          return select(sheet.cssRules).join('\n');
+        }, await controlStyles('.pinkie-crew__arc', 'pinkie-crew-turn'));
+        assert.ok(crewStyles.includes('pinkie-crew-turn'), 'native crew keyframe remains present');
+        await page.addStyleTag({content: crewStyles});
         await page.addScriptTag({path: injection('dom-watch.js')});
         await page.evaluate(() => {
           window.motionProbe = {notifications: [], media: []};

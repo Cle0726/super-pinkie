@@ -7,6 +7,7 @@ import {word,pdf} from './helpers/delivery-docs.mjs';
 import {fileURLToPath} from 'node:url';
 import {ArtifactStore, registerArtifacts} from '../services/mode-architecture/artifacts.mjs';
 import {FileDeliveryTracker} from '../services/mode-architecture/file-delivery.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const key = 'agent:metre:dashboard:example';
@@ -117,9 +118,12 @@ test('真实浏览器：聊天大图、Word 表格、Markdown 和 PDF 翻页，�
     return {ok:true,sessions:[]};
   });
   await page.goto('http://127.0.0.1:30295/chat?session='+key);
-  await page.evaluate(()=>{window.__laolaoSidebar={mode:'metre',gwRequest:window.readWork};});
-  for(const name of ['artifacts','output-preview','material-preview'])await page.addStyleTag({path:path.join(dir,'laolao-'+name+'.css')});
-  for(const name of ['session-tools','output-preview','artifacts','material-preview'])await page.addScriptTag({path:path.join(dir,'laolao-'+name+'.js')});
+  await page.evaluate(sessionKey=>{
+    window.__laolaoSidebar={mode:'metre',gwRequest:window.readWork};
+    // Native artifact ownership scopes rendering to the active pane's history.
+    document.querySelector('openclaw-chat-pane').state = {sessionKey,chatMessages:[]};
+  },key);
+  await bootControlUi(page, () => window.Pinkie?.outputPreview && window.PinkieArtifacts);
   const cards = page.locator('.pinkie-file-card');
   await page.waitForFunction(()=>document.querySelector('.pinkie-output-stage img')?.naturalWidth===700);
   assert.equal(await cards.count(),4);
@@ -149,12 +153,17 @@ test('真实浏览器：聊天大图、Word 表格、Markdown 和 PDF 翻页，�
   await page.keyboard.press('Escape');
   await page.evaluate(b64=>{
     window.PinkieArtifacts.close();
-    window.pywebview={api:{preview_material:async()=>({ok:true,src:'data:application/octet-stream;base64,'+b64})}};
+    window.materialCalls=[];
+    window.pywebview={api:{preview_material:async payload=>{window.materialCalls.push(payload); return {ok:true,src:'data:application/octet-stream;base64,'+b64};}}};
     const link=document.createElement('a');
     link.href='file:///C:/Users/test/word%20doc.docx'; link.textContent='打开 Word';
     document.querySelector('.chat-bubble').append(link);
   },word().toString('base64'));
   await page.getByText('打开 Word').click();
-  await page.locator('.laolao-material-preview td').waitFor();
+  try { await page.locator('.laolao-material-preview td').waitFor(); }
+  catch (error) {
+    t.diagnostic(JSON.stringify(await page.evaluate(() => ({calls:window.materialCalls,platform:document.documentElement.dataset.pinkiePlatform,panel:document.querySelector('.laolao-material-preview')?.outerHTML.slice(0,1000),material:!!window.Pinkie?.materialPreview,toast:document.querySelector('#laolao-material-preview-toast')?.textContent}))));
+    throw error;
+  }
   assert.deepEqual(errors,[]);
 });

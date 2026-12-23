@@ -25,7 +25,7 @@ const WORKTREES = [
 const ROWS = {a: '会话 a', b: '会话 b', c: '会话 c', d: LONG, e: '会话 e', f: LONG, h: '会话 h'};
 const KEYS = Object.keys(ROWS);
 
-const html = (mode) => `<!doctype html><html data-laolao-mode="${mode}"><head><meta charset="utf-8"><style>
+const html = (mode) => `<!doctype html><html data-theme-mode="light" data-laolao-mode="${mode}"><head><meta charset="utf-8"><style>
   body{margin:0;font:14px sans-serif} aside.sidebar{position:fixed;left:0;top:0;width:238px}
   .session-row-host{display:flex;align-items:center} .sidebar-recent-session__link{display:flex;align-items:center;gap:6px;min-width:0;flex:1}
   .sidebar-recent-session__name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

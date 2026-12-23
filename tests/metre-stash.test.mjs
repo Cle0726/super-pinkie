@@ -9,7 +9,7 @@ import {playwright} from '../tools/study-desk/harness.mjs';
 const inj = (f) => fileURLToPath(new URL('../ui/injections/' + f, import.meta.url));
 const read = (f) => fs.readFileSync(inj(f), 'utf8');
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' && process.env.PINKIE_UI_CHANNEL ? {channel: process.env.PINKIE_UI_CHANNEL} : {})});
 
 const page = (mode) => `<!doctype html><html data-laolao-mode="${mode}"><head><style>
   body{margin:0;font:14px sans-serif} .chat-main{width:900px;margin:300px auto 0}

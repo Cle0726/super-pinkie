@@ -502,8 +502,10 @@ test("真设置页 + 真网关 RPC + 真 MetreLock：锁定拒绝 → 解锁 →
     await page.route("http://metre.test/**", async route => {
       if (!route.request().isNavigationRequest()) return route.fallback();
       navigations.push(new URL(route.request().url()).pathname);
-      // Record actual location.assign requests, keeping the harness mounted.
-      await route.fulfill({status: 204});
+      // Abort each actual navigation after recording it, keeping the fixture mounted.
+      // Chromium can leave a fulfilled 204 navigation pending; requestfailed
+      // waits for its cancellation before changing the history for the next case.
+      await route.abort("aborted");
     });
     await page.exposeFunction("flagGateway", async (method, params) => {
       const result = await invokeGateway(api.methods.get(method), params);
@@ -527,12 +529,12 @@ test("真设置页 + 真网关 RPC + 真 MetreLock：锁定拒绝 → 解锁 →
     assert.equal(lock.isLocked(), false);
     for (const pathname of ["/metre/", "/metre/index.html"]) {
       await page.evaluate(() => history.replaceState({}, "", "/"));
-      await Promise.all([page.waitForResponse("http://metre.test/metre/"), click("enable")]);
+      await Promise.all([page.waitForEvent("requestfailed", r => r.url() === "http://metre.test/metre/" && r.isNavigationRequest()), click("enable")]);
       await waitStatus(ON);
       assert.equal(store.isEnabled(), true);
       assert.equal(JSON.parse(fs.readFileSync(flagFile, "utf8")).enabled, true);
       await page.evaluate(path => history.replaceState({}, "", path), pathname);
-      await Promise.all([page.waitForResponse("http://metre.test/"), click("rollback")]);
+      await Promise.all([page.waitForEvent("requestfailed", r => r.url() === "http://metre.test/" && r.isNavigationRequest()), click("rollback")]);
       await waitStatus("已回退到原版 Metre 界面");
       assert.equal(store.isEnabled(), false);
       assert.equal(JSON.parse(fs.readFileSync(flagFile, "utf8")).enabled, false);

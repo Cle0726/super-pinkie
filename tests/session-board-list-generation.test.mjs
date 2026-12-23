@@ -1,18 +1,18 @@
-import {after, before, test} from 'node:test';
+import {before, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {assertRealPageLoaded, installRealControlUi, launchRealBrowser, openRealScenePage, startRealUiServer} from './visual/lib/real-harness.mjs';
 
 let installed, server, browser;
-before(async () => {
+before(async (t) => {
+  t.after(async () => {
+    try { await browser?.close(); }
+    finally { try { await server?.close(); } finally { installed?.cleanup(); } }
+  });
   installed = installRealControlUi();
   server = await startRealUiServer({controlUiDir: installed.controlUiDir, runDir: installed.runDir, ports: [0]});
   assert.notEqual(server.port, 18789);
   browser = await launchRealBrowser();
 }, {timeout: 240_000});
-after(async () => {
-  try { await browser?.close(); }
-  finally { try { await server?.close(); } finally { installed?.cleanup(); } }
-});
 
 async function fixture(t) {
   // Keep the real app and its synthetic gateway, but do not execute the old

@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -73,7 +73,8 @@ test('反例：贴回旧配色 #979d91 / #7f7a70 必须判不达标', () => {
   assert.ok(r.night < MIN, `旧夜间色应不达标，实得 ${r.night.toFixed(2)}`);
 });
 
-const NATIVE = await controlStyles('#pinkie-study-desk', '.n-search input::placeholder');
+let NATIVE;
+before(async () => { NATIVE = await controlStyles('#pinkie-study-desk', '.n-search input::placeholder'); });
 const WEBKIT_DEFAULT_PH = '#a9a9a9';
 const LIVE_PH = /#pinkie-study-desk(?:\.pk-ink)? \.pinkie-desk-notes \.n-search input::placeholder\s*\{([^}]*)\}/g;
 
