@@ -47,7 +47,7 @@ function harness(server, initial = {}) {
   const setup = createModelSetup({config, stateDir, fetchImpl: server.fetchImpl});
   const links = [], slot = {};
   const startLink = options => { const link = {options, stopped: false, phones: 0, stop() { link.stopped = true; }}; links.push(link); return link; };
-  const make = () => createOfficialService({config, setup, stateDir, fetchImpl: server.fetchImpl, phoneOptions: {startLink, slot}});
+  const make = () => createOfficialService({config, setup, stateDir, fetchImpl: server.fetchImpl, phoneOptions: {startLink, slot, issueToken: async () => ({token: 'boot', expiresAtMs: 5})}});
   return {setup, config, stateDir, links, make, service: make(), get cfg() { return cfg; }};
 }
 const own = () => ({
@@ -151,7 +151,7 @@ test('gateway methods use the right scopes and hide unexpected error text', asyn
   const h = harness(relay());
   registerOfficialService({runtime: {config: h.config, state: {resolveStateDir: () => h.stateDir}}, registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, ...opts})},
     {...h.setup, list() { throw new Error(`boom ${KEY}`); }}, {fetchImpl: relay().fetchImpl});
-  assert.deepEqual([...methods].map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin'], ['pinkie.phone.status', 'operator.read'], ['pinkie.phone.set', 'operator.admin']]);
+  assert.deepEqual([...methods].filter(([name]) => !name.startsWith('pinkie.live.')).map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin'], ['pinkie.phone.status', 'operator.read'], ['pinkie.phone.set', 'operator.admin'], ['pinkie.phone.pair', 'operator.admin']]);
   let reply; await methods.get('pinkie.official.login').fn({params: {username: 'studio01', password: PASSWORD}, respond: (...args) => { reply = args; }});
   assert.equal(reply[0], false); assert.equal(reply[2].message, '操作没有完成，请稍后再试。');
 });
@@ -193,4 +193,19 @@ test('signing in again keeps the switch, signing out stops the link and unregist
   await h.service.logout();
   assert.equal(h.links[1].stopped, true); assert.ok(server.calls.some(c => c.route === 'DELETE /pinkie/v1/self'));
   assert.equal(h.service.phone.status().available, false);
+});
+
+test('pairing code: only with phone link on, points the phone at this computer; screen can be switched off on its own', async () => {
+  const h = harness(relay(withDevices()));
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  await assert.rejects(h.service.phone.pair(), /手机连接/);
+  assert.equal(h.service.phone.screenAllowed(), false);
+  h.service.phone.set({enabled: true});
+  const {code, expiresAt} = await h.service.phone.pair();
+  assert.deepEqual(JSON.parse(Buffer.from(code, 'base64url')), {url: 'wss://api.cle0726.cv', bootstrapToken: 'boot', pinkieHost: 'dev1'});
+  assert.equal(expiresAt, 5);
+  assert.equal(h.service.phone.screenAllowed(), true);
+  assert.deepEqual((({enabled, screen}) => [enabled, screen])(h.service.phone.set({screen: false})), [true, false]);
+  assert.equal(h.service.phone.screenAllowed(), false);
+  assert.throws(() => h.service.phone.set({}), /true 或 false/);
 });

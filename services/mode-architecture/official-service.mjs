@@ -8,8 +8,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {OFFICIAL_ID} from './model-setup.mjs';
 import {createPhoneService} from './phone-service.mjs';
+import {registerLiveScreen} from './live-screen.mjs';
+import {interruptDesk} from './desk.mjs';
+import {isInternalExecutionSession, resolveGatewayCliEntry} from './mode-constants.mjs';
+import {runtimeDist} from './session-titles.mjs';
 
 export const OFFICIAL_BASE = 'https://api.cle0726.cv';
 const TOKEN_NAME = '碧琪';
@@ -174,10 +179,15 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
 export function registerOfficialService(api, setup, options = {}) {
   let stateDir = '';
   try { stateDir = api.runtime.state.resolveStateDir(); } catch {}
-  const service = createOfficialService({config: api.runtime.config, setup, stateDir, ...options});
+  const dist = runtimeDist(resolveGatewayCliEntry());
+  const issueToken = async () => {
+    const sdk = await import(pathToFileURL(path.join(dist, 'plugin-sdk', 'device-bootstrap.js')).href);
+    return sdk.issueDeviceBootstrapToken({profile: sdk.PAIRING_SETUP_BOOTSTRAP_PROFILE});
+  };
+  const service = createOfficialService({config: api.runtime.config, setup, stateDir, phoneOptions: dist ? {issueToken} : {}, ...options});
   for (const [name, scope, run] of [
     ['official.status', 'operator.read', service.status], ['official.login', 'operator.admin', service.login], ['official.logout', 'operator.admin', service.logout],
-    ['phone.status', 'operator.read', service.phone.status], ['phone.set', 'operator.admin', service.phone.set],
+    ['phone.status', 'operator.read', service.phone.status], ['phone.set', 'operator.admin', service.phone.set], ['phone.pair', 'operator.admin', service.phone.pair],
   ]) {
     api.registerGatewayMethod(`pinkie.${name}`, async ({params, respond}) => {
       try { respond(true, await run(params || {})); }
@@ -187,5 +197,12 @@ export function registerOfficialService(api, setup, options = {}) {
   }
   api.on?.('gateway_start', () => { try { service.phone.sync(); } catch { api.logger?.warn?.('[phone] 手机连接没有启动'); } });
   api.on?.('gateway_stop', () => service.phone.stop());
+  registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, interrupt: interruptDesk, ...options.live});
+  // 一两句话的闲聊不打扰，跑了一会儿的活才提醒。
+  api.on?.('agent_end', (event, ctx) => {
+    const session = String(ctx?.sessionKey || '');
+    if (!session || isInternalExecutionSession(session) || !(event?.durationMs >= 20_000)) return;
+    service.phone.notify({kind: event.success ? 'done' : 'failed', title: event.success ? '任务做完了' : '任务没有做完', session}).catch(() => {});
+  });
   return service;
 }
