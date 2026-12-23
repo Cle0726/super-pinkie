@@ -788,10 +788,10 @@ html:is([data-pinkie-night],[data-theme-mode="dark"]) .laolao-compaction-notice[
     });
   }, true);
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
     closePopover();
-    const open = document.querySelector(".laolao-context-viewer[open]");
-    if (open) { open.removeAttribute("open"); open.querySelector("summary")?.focus(); }
+    const open = document.querySelector(".laolao-context-viewer[open]"), owned = open && (open.contains(event.target) || panelOf(open)?.contains(event.target));
+    if (open) { open.removeAttribute("open"); if (owned) { event.preventDefault(); open.querySelector("summary")?.focus({preventScroll: true}); } }
   });
   // Keep the floating panel beside its ring when the window changes size.
   window.addEventListener("resize", () => document.querySelectorAll(".laolao-context-viewer[open]").forEach(placePanel), {passive: true});

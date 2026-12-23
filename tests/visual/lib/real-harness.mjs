@@ -1193,7 +1193,6 @@ export async function waitModelPickerReady(page, {timeout = 10_000} = {}) {
     return JSON.parse(last);
   });
 }
-
 export async function openRealScenePage(browser, origin, sceneId, theme = 'day', opts = {}) {
   const meta = sceneMeta(sceneId);
   if (opts.withHistory) meta.isHome = false;
