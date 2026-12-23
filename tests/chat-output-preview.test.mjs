@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {word,pdf} from './helpers/delivery-docs.mjs';
@@ -9,6 +10,7 @@ import {ArtifactStore, registerArtifacts} from '../services/mode-architecture/ar
 import {FileDeliveryTracker} from '../services/mode-architecture/file-delivery.mjs';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {controlAssets} from '../tools/study-desk/control-assets.mjs';
 
 const key = 'agent:metre:dashboard:example';
 const fixture = t => {
@@ -102,14 +104,47 @@ test('真实浏览器：聊天大图、Word 表格、Markdown 和 PDF 翻页，�
   const errors=[];
   page.on('pageerror',e=>errors.push(String(e)));
   page.on('console',msg=>{if(msg.type()==='error')errors.push(msg.text());});
-  const dir = fileURLToPath(new URL('../ui/injections/',import.meta.url));
+  const {root: controlRoot} = await controlAssets();
+  const productUi = fileURLToPath(new URL('../ui/',import.meta.url));
+  const fixtureHtml = '<!doctype html><html data-pinkie-platform="windows" data-laolao-mode="metre"><meta charset="utf-8"><body><openclaw-chat-pane active><div class="chat-thread-inner"><div class="chat-group user"><time datetime="2024-01-01"></time></div><div class="chat-group assistant"><div class="chat-bubble">已完成</div></div></div></openclaw-chat-pane></body>';
+  // Service worker registration and worker fetches do not reliably traverse
+  // Playwright page routes. Serve the real native and Product resources on an
+  // isolated loopback server instead, including the worker's root precache.
+  const mime = {'.js':'text/javascript','.mjs':'text/javascript','.css':'text/css','.json':'application/json',
+    '.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp',
+    '.woff':'font/woff','.woff2':'font/woff2','.ttf':'font/ttf','.wasm':'application/wasm','.ico':'image/x-icon'};
+  const bootstrapPaths = new Set(['/control-ui-config.json','/__openclaw/control-ui-config.json','/__openclaw__/control-ui-config.json']);
+  const startupRequests = [];
+  const server = http.createServer((req,res)=>{
+    const pathname = new URL(req.url,'http://127.0.0.1').pathname;
+    if (pathname==='/' || pathname==='/chat') {
+      res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}); return res.end(fixtureHtml);
+    }
+    if (bootstrapPaths.has(pathname) || ['/laolao-stats.json','/laolao-quota.json'].includes(pathname)) {
+      const payload = bootstrapPaths.has(pathname)
+        ? {basePath:'',assistantName:'碧琪',assistantAvatar:'/laolao-mode-chat-hd.png',assistantAgentId:'main'}
+        : null;
+      startupRequests.push(pathname);
+      res.writeHead(200,{'Content-Type':'application/json'}); return res.end(JSON.stringify(payload));
+    }
+    // Control UI /assets and public files first; Product-only vendor scripts
+    // remain under injections, with the same /assets/... fallback as the native harness.
+    for (const base of [controlRoot,path.join(productUi,'injections'),productUi,path.join(productUi,'assets')]) {
+      const file = path.resolve(base,'.'+pathname);
+      if (!file.startsWith(path.resolve(base)+path.sep) || !fs.statSync(file,{throwIfNoEntry:false})?.isFile()) continue;
+      if (pathname==='/sw.js') startupRequests.push(pathname);
+      res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream'});
+      return res.end(fs.readFileSync(file));
+    }
+    res.writeHead(404,{'Content-Type':'text/plain'}); res.end('Not Found');
+  });
+  t.after(()=>new Promise(resolve=>{server.closeAllConnections?.(); server.close(resolve);}));
+  await new Promise((resolve,reject)=>{server.once('error',reject); server.listen(0,'127.0.0.1',resolve);});
+  const origin = 'http://127.0.0.1:'+server.address().port;
   await page.route('**/*',route=>{
     const url=new URL(route.request().url());
-    if (url.hostname!=='127.0.0.1') { errors.push(url.hostname); return route.abort(); }
-    if (url.pathname==='/chat') return route.fulfill({contentType:'text/html',body:'<!doctype html><html data-pinkie-platform="windows" data-laolao-mode="metre"><meta charset="utf-8"><body><openclaw-chat-pane active><div class="chat-thread-inner"><div class="chat-group user"><time datetime="2024-01-01"></time></div><div class="chat-group assistant"><div class="chat-bubble">已完成</div></div></div></openclaw-chat-pane></body>'});
-    const file = path.join(dir,url.pathname);
-    if(!file.startsWith(dir)||!fs.existsSync(file))return route.abort();
-    return route.fulfill({path:file,contentType:file.endsWith('js')?'text/javascript':undefined});
+    if (url.origin!==origin) { errors.push(url.hostname); return route.abort(); }
+    return route.continue();
   });
   await page.exposeFunction('readWork',(method,p)=>{
     if(method==='pinkie.artifacts.read')return store.read(p.id,p.v,p.offset);
@@ -117,7 +152,7 @@ test('真实浏览器：聊天大图、Word 表格、Markdown 和 PDF 翻页，�
     if(method==='pinkie.artifacts.list')return store.list(p);
     return {ok:true,sessions:[]};
   });
-  await page.goto('http://127.0.0.1:30295/chat?session='+key);
+  await page.goto(origin+'/chat?session='+key);
   await page.evaluate(sessionKey=>{
     window.__laolaoSidebar={mode:'metre',gwRequest:window.readWork};
     // Native artifact ownership scopes rendering to the active pane's history.
@@ -165,5 +200,6 @@ test('真实浏览器：聊天大图、Word 表格、Markdown 和 PDF 翻页，�
     t.diagnostic(JSON.stringify(await page.evaluate(() => ({calls:window.materialCalls,platform:document.documentElement.dataset.pinkiePlatform,panel:document.querySelector('.laolao-material-preview')?.outerHTML.slice(0,1000),material:!!window.Pinkie?.materialPreview,toast:document.querySelector('#laolao-material-preview-toast')?.textContent}))));
     throw error;
   }
+  t.diagnostic('Native startup routes served: '+[...new Set(startupRequests)].sort().join(', '));
   assert.deepEqual(errors,[]);
 });
