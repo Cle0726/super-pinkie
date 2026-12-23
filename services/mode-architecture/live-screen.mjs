@@ -46,14 +46,14 @@ export function parseInput(params = {}) {
 }
 
 // 懒启动，闲下来就退出；意外退出时把等着的请求都报错，下次再起。
-export function startWorker({root, idleMs = 60_000, timeoutMs = 20_000, forkImpl = fork}) {
+export function startWorker({root, pointer = false, idleMs = 60_000, timeoutMs = 20_000, forkImpl = fork}) {
   let child = null, idle = null, next = 1;
   const waiting = new Map();
   const drop = message => { for (const {reject, timer} of waiting.values()) { clearTimeout(timer); reject(plain(message)); } waiting.clear(); };
   function stop(reason = '画面已停止') { clearTimeout(idle); const old = child; child = null; drop(reason); old?.kill(); }
   function open() {
     const proc = child = forkImpl(path.join(path.dirname(fileURLToPath(import.meta.url)), 'live-worker.mjs'), [], {
-      env: {...process.env, PINKIE_LIVE_ROOT: root, CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_DRIVER_RS_UPDATE_CHECK: 'false'}, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true});
+      env: {...process.env, PINKIE_LIVE_ROOT: root, PINKIE_LIVE_POINTER: pointer ? '1' : '', CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_DRIVER_RS_UPDATE_CHECK: 'false'}, execArgv: [], stdio: ['ignore', 'ignore', pointer ? 'inherit' : 'ignore', 'ipc'], windowsHide: true});
     proc.on('message', ({id, result, error}) => {
       const job = waiting.get(id);
       if (!job) return;

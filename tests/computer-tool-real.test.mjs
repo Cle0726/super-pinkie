@@ -31,7 +31,7 @@ test('real Windows app: find, read, act in the background, batch, verify', {skip
     await until(state, `${title} 没有打开`);
     return state;
   };
-  const driver = startWorker({root, idleMs: 60_000}), computer = createCuaComputerTool({}, undefined, {}, driver);
+  const driver = startWorker({root, pointer: true, idleMs: 60_000}), computer = createCuaComputerTool({}, undefined, {}, driver);
   t.after(() => { driver.stop(); for (const form of forms) form.kill(); });
   const act = async (action, args = {}) => {
     const at = Date.now(), result = await computer.execute('1', {action, arguments: args});

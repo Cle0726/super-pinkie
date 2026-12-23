@@ -23,7 +23,7 @@ export function windowsDriver(slot = globalThis) {
   if (slot[SLOT] !== undefined) return slot[SLOT];
   const dist = runtimeDist(resolveGatewayCliEntry()), root = dist && path.join(dist, '..', 'package.json');
   // 控件编号只在同一个进程里有效，所以留久一点再退出。
-  return slot[SLOT] = root && fs.existsSync(path.join(dist, '..', 'node_modules', '@trycua', 'cua-driver')) ? startWorker({root, idleMs: 15 * 60_000}) : null;
+  return slot[SLOT] = root && fs.existsSync(path.join(dist, '..', 'node_modules', '@trycua', 'cua-driver')) ? startWorker({root, pointer: true, idleMs: 15 * 60_000}) : null;
 }
 // 用户从手机上接管时，正在做的一串动作马上停。
 export const interruptComputer = (slot = globalThis) => slot[SLOT]?.stop('用户接管了电脑，这串动作停在中间。等交还后重新看画面再继续。');
