@@ -65,6 +65,15 @@ jobs:
         with:
           path: ~/Library/Caches/ms-playwright
           key: ms-playwright-webkit-${{ runner.os }}-${{ runner.arch }}-${{ steps.pw.outputs.version }}
+      - name: Download C.le. core tarball (SHA-256)
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          CLE_CORE_TOKEN: ${{ secrets.CLE_CORE_TOKEN }}
+        run: |
+          if [[ -n "${CLE_CORE_TOKEN:-}" ]]; then
+            tgz="$(node tools/core/manifest.mjs fetch-cle --cache-dir "$RUNNER_TEMP/core-cache")"
+            echo "PINKIE_CLE_CORE_TARBALL=$tgz" >> "$GITHUB_ENV"
+          fi
       - name: Install WebKit regression dependencies
         run: |
           deps="$RUNNER_TEMP/pinkie-ci-deps"
