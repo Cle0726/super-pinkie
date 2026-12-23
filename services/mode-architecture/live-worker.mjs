@@ -86,23 +86,49 @@ export function createWorker({call, photon}) {
     try { photon.watermark(picture, arrow, BigInt(Math.min(width - 1, Math.round(x))), BigInt(Math.min(height - 1, Math.round(y)))); } finally { arrow.free(); }
   }
 
-  async function frame({maxEdge, quality, seen, pointer}) {
-    const {data, image} = await call('get_desktop_state', {session: SESSION, max_image_dimension: maxEdge});
-    if (!image) throw failed('NO_IMAGE', '没有拿到屏幕画面，请检查屏幕录制权限。');
-    const png = Buffer.from(image, 'base64');
-    const picture = photon.PhotonImage.new_from_byteslice(png);
+  function encode({pngBase64, maxEdge, quality, seen, pointer, screenWidth, screenHeight, source = 'desktop', recordShot = false}) {
+    const png = Buffer.from(pngBase64, 'base64');
+    const raw = photon.PhotonImage.new_from_byteslice(png);
+    let picture = raw, resized = false;
     try {
-      const width = picture.get_width(), height = picture.get_height();
-      // 点按的坐标按最近一次截图的像素算，cua-driver 会自己换回屏幕像素。
-      shot = {width, height};
-      const across = data.screenshot_original_width || data.screen_width || width, down = data.screenshot_original_height || data.screen_height || height;
-      const spot = pointer && pointer.x >= 0 && pointer.y >= 0 && pointer.x < across && pointer.y < down ? {x: Math.round(pointer.x * width / across), y: Math.round(pointer.y * height / down)} : null;
-      const hash = crypto.createHash('sha1').update(png).update(spot ? `${spot.x},${spot.y}` : '').digest('base64url');
+      let width = raw.get_width(), height = raw.get_height();
+      const origW = screenWidth || width, origH = screenHeight || height;
+      if (maxEdge && Math.max(width, height) > maxEdge && typeof photon.resize === 'function') {
+        const scale = maxEdge / Math.max(width, height);
+        const tw = Math.max(1, Math.round(width * scale)), th = Math.max(1, Math.round(height * scale));
+        picture = photon.resize(raw, tw, th, photon.SamplingFilter?.Triangle ?? 2);
+        resized = true;
+        width = tw; height = th;
+      }
+      if (recordShot) shot = {width, height};
+      const spot = pointer && pointer.x >= 0 && pointer.y >= 0 && pointer.x < origW && pointer.y < origH ? {x: Math.round(pointer.x * width / origW), y: Math.round(pointer.y * height / origH)} : null;
+      const hash = crypto.createHash('sha1').update(source).update(png).update(spot ? `${spot.x},${spot.y}` : '').digest('base64url');
       if (hash === seen) return {same: true, hash};
       if (spot) drawPointer(picture, spot, width, height);
-      return {hash, width, height, screenWidth: data.screenshot_original_width || data.screen_width || width, screenHeight: data.screenshot_original_height || data.screen_height || height,
+      return {hash, width, height, screenWidth: origW, screenHeight: origH, source,
         data: Buffer.from(picture.get_bytes_jpeg(quality)).toString('base64')};
-    } finally { picture.free(); }
+    } finally { if (resized) picture.free(); raw.free(); }
+  }
+
+  async function frame({maxEdge, quality, seen, pointer, window}) {
+    // 碧琪正在后台操作某个被挡住的窗口时，优先抓那个窗口；抓不到就无缝退回主屏幕。
+    if (window?.pid && window?.window_id && call.raw) {
+      try {
+        const got = await call.raw('get_window_state', {session: SESSION, pid: window.pid, window_id: window.window_id, max_image_dimension: maxEdge, max_elements: 1, timeout_ms: 4000});
+        const img = !got?.isError && got?.images?.[0]?.data;
+        if (img) {
+          const bounds = got.data?.window?.bounds || got.data?.bounds;
+          const rel = pointer && bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y) ? {x: pointer.x - bounds.x, y: pointer.y - bounds.y} : null;
+          return encode({pngBase64: img, maxEdge, quality, seen, pointer: rel, screenWidth: bounds?.width, screenHeight: bounds?.height, source: 'window', recordShot: false});
+        }
+      } catch { /* 窗口关了或最小化，退回主屏幕 */ }
+    }
+    const {data, image} = await call('get_desktop_state', {session: SESSION, max_image_dimension: maxEdge});
+    if (!image) throw failed('NO_IMAGE', '没有拿到屏幕画面，请检查屏幕录制权限。');
+    // 点按的坐标按最近一次主屏截图的像素算，cua-driver 会自己换回屏幕像素。
+    return encode({pngBase64: image, maxEdge, quality, seen, pointer,
+      screenWidth: data.screenshot_original_width || data.screen_width,
+      screenHeight: data.screenshot_original_height || data.screen_height, source: 'desktop', recordShot: true});
   }
 
   async function input(step) {
@@ -173,7 +199,7 @@ export function createWorker({call, photon}) {
   let last = Promise.resolve();
   // 问指针在哪不排队：碧琪正连做多步时，手机上也要看着它动。
   const where = async () => { const state = (await call.raw('get_agent_cursor_state', {session: ME})).data; return state?.enabled && state.position || null; };
-  return ({op, ...params}) => op === 'pointer' ? where() : (last = last.catch(() => {}).then(() => ({frame, input, tool, probe}[op])(params)));
+  return ({op, ...params}) => op === 'pointer' ? where() : (last = last.catch(() => {}).then(() => ({frame, encode, input, tool, probe}[op])(params)));
 }
 
 if (process.send && process.env.PINKIE_LIVE_ROOT) {

@@ -222,7 +222,7 @@ test('wiring: scopes, one shared state, and tools only where they work', async t
   const fire = (name, ...args) => hooks.filter(([on]) => on === name).forEach(([, fn]) => fn(...args));
   const setup = extra => registerPhoneWork(api, {phone: {status: () => ({enabled}), notify: async () => true}, stateDir: dir, sharedDir: dir, driverRoot: 'x', access: {rpc: async (...args) => { sent.push(args); }}, platform: 'win32', slot, worker: {run: async () => ({}), stop() {}}, ...extra});
   const work = setup(); assert.equal(setup(), work);
-  assert.deepEqual([...methods].map(([name, item]) => [name, item.scope]), [['pinkie.cards.list', 'operator.read'], ['pinkie.cards.decide', 'operator.approvals']]);
+  assert.deepEqual([...methods].map(([name, item]) => [name, item.scope]), [['pinkie.cards.list', 'operator.read'], ['pinkie.cards.decide', 'operator.approvals'], ['pinkie.briefing.status', 'operator.read'], ['pinkie.briefing.set', 'operator.approvals'], ['pinkie.briefing.run', 'operator.approvals']]);
   assert.equal(tools.get('phone_card')({sessionKey: S}), null); enabled = true;
   for (const key of ['agent:metre:main', 'agent:main:subagent:1', '']) assert.equal(tools.get('phone_card')({sessionKey: key}), null, key);
   await tools.get('phone_card')({sessionKey: S}).execute('1', {title: 'a', body: 'b'});

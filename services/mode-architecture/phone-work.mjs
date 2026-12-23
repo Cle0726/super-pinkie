@@ -3,6 +3,7 @@ import path from 'node:path';
 import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import {ASK_USER_TOOL, normalizeAskParams} from './ask.mjs';
+import {createBriefing, createBriefingTool, BRIEFING_TOOL, isBriefingRun} from './phone-briefing.mjs';
 import {createCards, createCardTool, CARD_TOOL} from './phone-cards.mjs';
 import {createWatches, createWatchTool, WATCH_TOOL} from './watch-changes.mjs';
 import {createRunLedger} from './run-ledger.mjs';
@@ -70,17 +71,26 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, driverRoot, 
       }});
     const awake = createStayAwake({file: path.join(sharedDir, 'stay-awake.json'), platform, wanted: () => phone.status().enabled || watches.active > 0});
     const ledger = createRunLedger({file: path.join(stateDir, 'pinkie-runs.json'), send, entry: key => access.entry(key), log: text => api.logger?.info?.(`[resume] ${text}`)});
-    return {cards, watches, awake, ledger, stop() { watches.stop(); awake.stop(); eyes?.stop(); eyes = null; }};
+    const briefing = createBriefing({file: path.join(stateDir, 'pinkie-briefing.json'), send, notify: event => phone.notify(event), isBusy,
+      snapshot: session => ({waitingCards: cards.list().cards.filter(card => card.state === 'waiting'), watches: watches.list(session)})});
+    return {cards, watches, awake, ledger, briefing, stop() { watches.stop(); awake.stop(); briefing.stop(); eyes?.stop(); eyes = null; }};
   })();
-  const {cards, watches, awake, ledger} = work, shown = withApprovals(cards, (...args) => access.rpc(...args));
+  const {cards, watches, awake, ledger, briefing} = work, shown = withApprovals(cards, (...args) => access.rpc(...args));
   for (const [name, scope, run] of [['list', 'operator.read', shown.list], ['decide', 'operator.approvals', shown.decide]]) {
     api.registerGatewayMethod(`pinkie.cards.${name}`, async ({params, respond}) => {
       try { respond(true, await run(params || {})); }
       catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '没有送到，请再点一次。'}); }
     }, {scope});
   }
+  for (const [name, scope, run] of [['status', 'operator.read', briefing.status], ['set', 'operator.approvals', briefing.set], ['run', 'operator.approvals', briefing.run]]) {
+    api.registerGatewayMethod(`pinkie.briefing.${name}`, async ({params, respond}) => {
+      try { respond(true, await run(params || {})); }
+      catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '早晚报没有处理成功，请重试。'}); }
+    }, {scope});
+  }
   const own = ctx => { const key = String(ctx?.sessionKey || ''); return key && !key.startsWith('agent:metre:') && !isInternalExecutionSession(key) ? key : ''; };
   api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createCardTool(cards, own(ctx), trusted) : null), {name: CARD_TOOL});
+  api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createBriefingTool(briefing, own(ctx)) : null), {name: BRIEFING_TOOL});
   api.registerTool?.(ctx => (own(ctx) && platform === 'win32' ? createWatchTool(watches, own(ctx)) : null), {name: WATCH_TOOL});
   const mine = ctx => { const key = String(ctx?.sessionKey || ''); return key && !isInternalExecutionSession(key) && !/:(?:cron|heartbeat):/.test(key) ? key : ''; };
   api.on?.('before_agent_run', (event, ctx) => { const key = mine(ctx); if (key) ledger.began(key, event?.prompt); }, {priority: -90000});
@@ -90,17 +100,18 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, driverRoot, 
     if (!key || (event?.toolName || event?.name) !== ASK_USER_TOOL || event.error || event.isError || event.result?.isError || isInternalExecutionSession(key) || !phone.status().enabled) return;
     try { cards.ask(normalizeAskParams(event.params), key, String(event.toolCallId || ctx?.toolCallId || '')); } catch { /* 电脑上的提问卡照常在 */ }
   });
-  // 盯变化、子任务汇报、定时任务叫醒的一轮不算用户回答。
+  // 盯变化、早晚报、子任务汇报、定时任务叫醒的一轮不算用户回答。
   api.on?.('before_agent_run', (event, ctx) => {
     const key = mine(ctx);
-    if (key && !isWatchRun({runId: event?.runId || ctx?.runId}) && !/^pinkie-session-wake-/.test(String(event?.runId || ctx?.runId || '')) && !['memory', 'heartbeat', 'cron'].includes(ctx?.trigger)) cards.settle(key);
+    const runId = event?.runId || ctx?.runId;
+    if (key && !isWatchRun({runId}) && !isBriefingRun({runId}) && !/^pinkie-session-wake-/.test(String(runId || '')) && !['memory', 'heartbeat', 'cron'].includes(ctx?.trigger)) cards.settle(key);
   });
   api.on?.('gateway_start', () => {
-    watches.start(); awake.start();
+    watches.start(); awake.start(); briefing.start();
     if (!work.booted) { work.booted = true; if (ledger.boot()) setTimeout(() => { ledger.resume().catch(() => {}); }, RESUME_AFTER_MS).unref?.(); }
   });
   api.on?.('gateway_stop', () => work.stop());
   return work;
 }
-// 盯着东西时一次次醒来不算「任务做完了」，要不要打扰由碧琪用卡片决定。
-export const isWatchRun = event => String(event?.runId || '').startsWith('pinkie-watch:');
+// 盯着东西或早晚报时一次次醒来不算「任务做完了」，要不要打扰由对应模块决定。
+export const isWatchRun = event => String(event?.runId || '').startsWith('pinkie-watch:') || isBriefingRun(event);
