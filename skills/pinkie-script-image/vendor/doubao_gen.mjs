@@ -40,7 +40,8 @@ const refText = REFS.length ? '上传的图片说明：图1是首帧（构图、
 const prompt = `${refText}${desc}。严格以图1为首帧，保持人物/猫的样子、服装、画风和光线完全不变${REFS.length ? '，人物的脸、发型、服装、配饰必须和参考图完全一致' : ''}，镜头运动克制，不要出现任何文字、字幕或水印。不得省略我的所有要求和提示词。${CONFIRM}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const targets = await (await fetch('http://127.0.0.1:9225/json')).json();
+const DOUBAO_PORT = Number(process.env.DOUBAO_CDP_PORT || 9225);
+const targets = await (await fetch(`http://127.0.0.1:${DOUBAO_PORT}/json`)).json();
 const page = targets.find((t) => t.type === 'page' && /doubao-chat\/chat/.test(t.url));
 if (!page) throw new Error('找不到豆包聊天页（先运行 bash 工具/doubao_video.sh，或关掉豆包后让它带 9225 端口重开）');
 const ws = new WebSocket(page.webSocketDebuggerUrl);
@@ -78,11 +79,14 @@ const key = async (k) => {
 };
 
 // 0) 窗口太窄时「视频生成」会被收进「技能」菜单：先把窗口放宽
-try {
-	const {windowId} = await call('Browser.getWindowForTarget');
-	await call('Browser.setWindowBounds', {windowId, bounds: {windowState: 'normal'}});
-	await call('Browser.setWindowBounds', {windowId, bounds: {width: 1600, height: 1000}});
-} catch {}
+// 后台无感模式（PINKIE_BG_HIDDEN=1）跳过 Browser.setWindowBounds，防止把隐藏窗口弹出到用户桌面，只靠视口覆盖放宽布局。
+if (process.env.PINKIE_BG_HIDDEN !== '1') {
+	try {
+		const {windowId} = await call('Browser.getWindowForTarget');
+		await call('Browser.setWindowBounds', {windowId, bounds: {windowState: 'normal'}});
+		await call('Browser.setWindowBounds', {windowId, bounds: {width: 1600, height: 1000}});
+	} catch {}
+}
 // 窗口放宽不一定成功（Browser 域在页面连接上不可用）→ 这次连接里直接把视口放宽，按钮就不会被收进菜单（2026-10-13）
 try { await call('Emulation.setDeviceMetricsOverride', {width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false}); await sleep(800); } catch {}
 // 1) 新对话（侧栏收起时先展开，新对话按钮在侧栏里）；--resume 时回到那个对话
