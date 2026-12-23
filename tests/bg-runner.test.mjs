@@ -119,8 +119,10 @@ test('Doubao and Chrome skill scripts enforce zero-popup defaults and safe opt-i
   assert.match(skillMd, /-Visible|--visible/);
 });
 
-test('background rules document bg-runner while preserving visible in-app browser contract', () => {
+test('automation playbook documents bg-runner while preserving visible in-app browser contract', () => {
+  const auto = read('personas/chat/playbooks/automation.md');
+  assert.match(auto, /bg-runner\.mjs/);
+  assert.match(auto, /app_browser/);
   const rules = read('services/mode-architecture/evidence-rules.mjs');
-  assert.match(rules, /【长时间命令放后台】[\s\S]*bg-runner\.mjs/);
-  assert.match(rules, /app_browser/);
+  assert.match(rules, /【长时间命令放后台】/);
 });
