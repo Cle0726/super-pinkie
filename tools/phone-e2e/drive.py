@@ -108,6 +108,8 @@ def say(words):
 adb('install', '-r', '-g', apk)
 adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0', check=False)
 adb('logcat', '-c', check=False)
+if os.environ.get('NIGHT') == 'true':
+    adb('shell', 'cmd', 'uimode', 'night', 'yes')
 # 模拟器刚开机时系统桌面可能卡住，别让它的提示挡住 App。
 adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1', check=False)
 adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.CLOSE_SYSTEM_DIALOGS', check=False)
@@ -151,5 +153,8 @@ press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ �
 
 launch()
 wait('^电脑在线$', '重开 App 自动连回', 90); shot('8-reopened'); print('✓ 重开 App 直接就能用')
-press('菜单'); wait('积分$', '积分'); shot('9-menu'); press('退出登录'); wait('^账号$', '退出后回到登录'); print('✓ 退出登录')
+press('菜单'); wait('积分$', '积分'); shot('9-menu')
+press('我的电脑'); wait('^(已连接|连接)$', '我的电脑页'); time.sleep(1); shot('10-computers'); press('返回')
+press('电脑在线'); wait('^新对话$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
+press('菜单'); press('退出登录'); wait('^账号$', '退出后回到登录'); print('✓ 退出登录')
 print('全部通过')
