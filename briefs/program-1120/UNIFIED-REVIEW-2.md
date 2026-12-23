@@ -1,10 +1,10 @@
 # 第二次统一验收 · 预审总检查台账（`summary` 组 · K6 以外非保护项收口版）
 
-## 接力卡（最后更新：2026-12-23 01:05Z，Antigravity-Win-2752 @ Windows）
+## 接力卡（最后更新：2026-12-23 05:25Z，Antigravity-Win-2752 @ Windows）
 
 - **核对的双主线基准**：
-  - `Cle0726/super-pinkie` `main`：`cb9607b699e710aed64c97d46f51f0bcea3cb1c2`（含 `#1186`、`#1189`、`#1191`、`#1192`、`#1193`、`#1194`；其中 `#1193` 合入点 `154677c5` 合后 `CI · main` [`51145641325`](https://github.com/Cle0726/super-pinkie/actions/runs/51145641325) **5/5 全绿**、`WebKit · main` [`51145641105`](https://github.com/Cle0726/super-pinkie/actions/runs/51145641105) **绿**、`Code health` [`51145641098`](https://github.com/Cle0726/super-pinkie/actions/runs/51145641098) **绿**；`#1194` 6/6 绿合入 `cb9607b6`）。
-  - `Cle0726/cle-core` `main`：`8dde8605c1cfa8dc7c42221f2f2ebdce0ebb51f6`（含 K8 Wave 1–3b `#1564`–`#1574` 与 K8 真页跨层三源 + 总谱逐键点击联测 `#1575`；`#1574` `a79f0fe6` 合后 CI [`51082595881`](https://github.com/Cle0726/cle-core/actions/runs/51082595881) **6/6 全绿含 C7**、`Main core pack` `51082595789` 绿；`#1575` CI [`51208039751`](https://github.com/Cle0726/cle-core/actions/runs/51208039751) 全绿含 C7）。
+  - `Cle0726/super-pinkie` `main`：`8f32bed83eadd4065aafa3d12e468dd7e8d93c3a`（含 `#1186`、`#1189`、`#1191`–`#1195`；其中 `#1195` 合后 `CI · main` [`51222024198`](https://github.com/Cle0726/super-pinkie/actions/runs/51222024198) **5/5 全绿**、`Code health` [`51222024238`](https://github.com/Cle0726/super-pinkie/actions/runs/51222024238) **绿**；`#1193` `154677c5` `WebKit · main` [`51145641105`](https://github.com/Cle0726/super-pinkie/actions/runs/51145641105) **绿**）。
+  - `Cle0726/cle-core` `main`：`62dab513df59012f01d56a62817aefc8dd6b6217`（含 K8 Wave 1–3b `#1564`–`#1574`、真页跨层联测 `#1575` 及 K8 跨层真虫三连修 `#1576`–`#1578`；`#1576` 合后主线 CI [`51243668898`](https://github.com/Cle0726/cle-core/actions/runs/51243668898) **6/6 全绿含 C7**、`Main core pack` `51243668892` 绿；`#1577` CI [`51244390656`](https://github.com/Cle0726/cle-core/actions/runs/51244390656) **6/6 全绿含 C7**；`#1578` CI [`51250551707`](https://github.com/Cle0726/cle-core/actions/runs/51250551707) 全绿含 C7）。
 - **已核对范围**：`ACCEPTANCE.md` §2.3 全部 8 条总检查项（G1–G6、H1–H7、H3 界面基线、前后对比表、805 文件本地全量门禁与托管 CI、C4 正式环境连续快照、遗留分支与开放 PR 核对、**第二次统一验收新人测验逐字问答**、M0–M5/M7/K0–K8 汇总）；本稿只做只读汇总与预审台账，**绝不代签未闭环的 K6、用户真机 `K8-2★`、Mac `#876` 补证与 `K1-1★` 转私有**。
 - **环境**：Windows 隔离工作树；未占用 18789 端口、未触碰正式 App 与 `~/.openclaw`；未改动 `tests/visual/baseline/`、`tests/visual/real-baseline/`、`tools/release-gate/known-failures.json` 与 `core-manifest.json`。
 
@@ -22,8 +22,8 @@
   - **第二次统一验收「新人测验」**：全新零上下文 AI 仅读 `CLAUDE.md` 与 `docs/ARCHITECTURE.md`（`cb9607b6`），5 道架构/协作题 **5/5 全对**。
 - **还剩什么没做（4 项硬门禁，须完成后再正式改签本报告为「通过」）**：
   1. **K6 Mac 集成线**（严格避让保护中）：`cle-core#1554` / `#1464` / `#1457` / `#623`、`super-pinkie#1167` / `#1132` / `#886` / `#875` 等；另 `tools/work-panel/build-markdown-preview.mjs` 待 Mac Swift 迁移。
-  2. **`K8-2★` + `K8-6` 三家真实登录态 CLI 同头复测**：需在同时具备 **Claude Code / Codex / Antigravity（`agy acp`）** 真实可用登录态的用户机器上，基于 `cle-core/main@8dde8605+` 完成三家真机任务、补丁、审批消费、运行中中断、断线重连及脱敏录包过 `validateJsonlRecording()`（2026-12-23 Windows 本机在 `a79f0fe6` 实测：`codex` 31.2s 断线重连 11/11 + 中断通过但宿主账号报 `systemError`，`claude` 报 `failureClass=auth`，本机未装 `agy` CLI）。
-  3. **Mac 侧 K5 `#876` 补证 & 对比度基线类 PR 拍板**：Mac `v2027.1.1` `#876` 补齐 `openclaw.json` 逐 key diff 归档；以及会改变视觉基线像素的对比度 PR（`#1025`、`#891` / `cle-core#755`）是否允许刷新基线需用户拍板。
+  2. **`K8-2★` + `K8-6` 三家真实登录态 CLI 同头复测**：需在同时具备 **Claude Code / Codex / Antigravity（`agy acp`）** 真实可用登录态的用户机器上，基于 `cle-core/main@62dab513+` 完成三家真机任务、补丁、审批消费、运行中中断、断线重连及脱敏录包过 `validateJsonlRecording()`（2026-12-23 Windows 本机实测：`codex.exe 0.172.0` 经 `#1576` 修复后在线探针 `tool_call=0`、`failure={class:"usage_limit"}`、`rateLimits` 脱敏归一化、31.2s 断线重连 11/11 + 中断通过，且脱敏录包 0 发现；`claude` 报 `failureClass=auth`，本机未装 `agy` CLI）。
+  3. **Mac 侧 K5 `#876` 补证 & 对比度基线类 PR 收口**：Mac `v2027.1.1` `#876` 补齐 `openclaw.json` 逐 key diff 归档；会改变视觉基线像素的对比度 PR（`#1025` 已由总协调者按 H3 裁定保持草稿不改基线，随 K6 收尾与 `#891` / `cle-core#755` 统一做一次经审计的基线刷新）。
   4. **收尾转私有（`K1-1★`）与终审签收**：全计划收尾时经用户明确点头，将 `Cle0726/cle-core` 切回 `PRIVATE` 并复测私有态 `CLE_CORE_TOKEN` 拉包 CI 全绿，最后由 `summary` 组正式改签本报告为「通过」。
 
 ---
@@ -82,7 +82,7 @@
 | `patch/apply-*.mjs` | 34（含调度器） | 36 | **1** | **−33** | 仅余 `patch/apply-computer-v2.mjs`（按设计不进内核） |
 | 测试文件数（Node 门禁 / Python） | 274 / 63 | 673 / 181 | **805 / 197** | **+531 / +134** | 大量真浏览器复发测试纳入主线 |
 | 截图画面数 | 0 | 24 基准 + 24×2 真页 | **24 基准 + 24×2 真页** | **+72** | `baseline/` 24 + `real-baseline/{linux,win32}` 各 24 |
-| 远端未清理旧规划分支 | 49（M1 清单） | 99 | `maint/*`: **7**；`core/*`: **3**（远端总分支 944） | — | M1 旧清单无回潮；收尾阶段建议统一清理已合并历史远端分支 |
+| 远端未清理旧规划分支 | 49（M1 清单） | 99 | `maint/*`: **0**；`core/*`: **0**（双仓共 50 条已归档至 `archive/2026-12/*` 并清理） | **清零** | 2026-12-23 完成双仓归档（`super-pinkie` 10 条 + `cle-core` 40 条），验证 0 残留 |
 
 ---
 
@@ -110,19 +110,21 @@
 | 2026-12-22 19:13Z（Batch 1–3 合完） | `Length=53645, LastWriteTimeUtc=2026-12-03T17:48:56Z` | `NOT_FOUND` | 0 |
 | 2026-12-23 00:36Z（K2-5 `v2027.1.1` 冒烟收工） | `Length=53645, LastWriteTimeUtc=2026-12-03T17:48:56Z` | `NOT_FOUND` | 0 |
 | 2026-12-23 01:00Z（805 文件本地门禁收工） | `Length=53645, LastWriteTimeUtc=2026-12-03T17:48:56Z` | `NOT_FOUND` | 0 |
+| 2026-12-23 05:08Z（`#1576`–`#1578` 收口复核） | `Length=53645, LastWriteTimeUtc=2026-12-03T17:48:56Z` | `NOT_FOUND` | 0 |
 
 ---
 
-## 六、遗留分支与开放 PR 核对（截至 2026-12-23 01:05Z）
+## 六、遗留分支与开放 PR 核对（截至 2026-12-23 05:25Z）
 
-- **`Cle0726/super-pinkie` 仅余 7 张开放 PR**（0 张遗漏非 K6 自主修虫单）：
+- **`Cle0726/super-pinkie` 开放 PR（0 张遗漏非 K6 计划修虫单）**：
   - K6 / 保护线：`#1167`、`#1132`、`#886`、`#875`、`#891`（均严格避让）；
-  - 视觉基线需用户拍板：`#1025`（夜间 Classic 顶栏对比度）；
-  - 历史诊断草稿：`#937`（Windows 签名包最大化诊断）。
-- **`Cle0726/cle-core` 仅余 7 张开放 PR**：
+  - 视觉基线按 H3 裁定延后至 K6 收尾统一刷新：`#1025`（总协调者已留裁定，保持草稿不改基线与 `real-ignore-boxes.mjs`）；
+  - 历史诊断草稿 `#937` 已归档标签 `archive/2026-12/win/k5-signed-max-diagnostic`、关闭 PR 并删除远端分支；
+  - 计划外新增功能单：`#1196`（`feat/silent-bg-runner`，按规矩不介入）。
+- **`Cle0726/cle-core` 仅余 7 张开放 PR（`#1576`–`#1578` 已全部合入删分支）**：
   - K6 / 对比度保护线：`#1554`、`#1464`、`#1457`、`#623`、`#755`（均严格避让）；
   - Dependabot 依赖单：`#1557`（Android）、`#760`（Swift）。
-- **本机协调者工作区**：`F:\tmp\ag-coord-wt`（干净）、`F:\Projects\pinkie-wt\cle-ag-2752`（干净）；本轮创建的临时目录均已随 `finally` 删除。远端残留 `origin/maint/*`（7 条）与 `origin/core/*`（3 条）待最终收尾统一清理。
+- **本机协调者工作区与远端旧规划分支**：`F:\tmp\ag-coord-wt`、`F:\Projects\pinkie-wt\cle-ag-2752` 干净，临时探针目录已清理；双仓远端残留 `maint/*` 与 `core/*` 共 50 条已全部先打 `archive/2026-12/*` 标签归档后删除（双仓当前均为 **`0 / 0`**）。
 
 ---
 
@@ -170,4 +172,4 @@
 | **K5** 正式切换 | **Windows 闭环 + 已发 `v2.5.55`–`v2.5.57`；Mac 留 1 项补证** | Windows `v2027.1.1` 三阶段升级/回退 6 类数据全一致；`K5-6★` `#841` + `#1194` 清理到位 | Mac `#876` 补齐 `openclaw.json` 逐 key diff 归档；`K5-3★` 用户 3 天试用/书面免除记录 |
 | **K6** 界面搬进源码 | **进行中（Codex Mac 保护线）** | 本轮严格避让 `#1554`/`#1167` 等全部 K6 保护单 | K6 Mac 集成合入与像素/热点/棘轮收尾 |
 | **K7** DSH 插件兼容 | **独立验收通过** | `review/K7.md`（5 项 ★ + K7-6 全过，含 `#1178`/`#1179`） | 无 |
-| **K8** Metre 换代 | **代码/契约/真页跨层/脱敏校验全闭环；待用户真机 `K8-2★`** | `cle-core#1564`–`#1575`（`8dde8605`）+ `super-pinkie#1182`–`#1186` 全绿；含 `#1575` 生产三源跨层与总谱逐键真页实跑；两轮非作者独立复审完成 | 用户本机三家真实登录态（Claude Code / Codex / Antigravity `agy`）在 `8dde8605+` 完成 `K8-2★` + `K8-6` 脱敏真录包校验 |
+| **K8** Metre 换代 | **代码/契约/真页跨层/跨层真虫修复/脱敏校验全闭环；待用户真机 `K8-2★`** | `cle-core#1564`–`#1578`（`62dab513`）+ `super-pinkie#1182`–`#1186` 全绿；含 `#1575` 生产三源跨层与总谱逐键实跑、`#1576` 总谱根父动作 + Codex 0.172 协议兼容、`#1577` 三家思考流与终端用量投影、`#1578` 外部错误/计划/ACP 审批展示；两轮非作者独立复审完成 | 用户本机三家真实登录态（Claude Code / Codex / Antigravity `agy`）在 `62dab513+` 完成 `K8-2★` + `K8-6` 脱敏真录包校验 |
