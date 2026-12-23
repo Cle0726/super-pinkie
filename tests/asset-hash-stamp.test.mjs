@@ -44,7 +44,7 @@ function createFixtureRepo(tmpDir) {
     'ui/injections/laolao-theme.css',
     'ui/injections/laolao-sidebar.js',
     'ui/injections/laolao-mode-switcher.js',
-    'ui/injections/laolao-study-desk-drill.css',
+    'ui/injections/laolao-learning-stage.css',
     'ui/injections/laolao-handoff-bootstrap.js',
     'ui/injections/laolao-reasoning-off.svg',
     'ui/assets/laolao-avatar.png',

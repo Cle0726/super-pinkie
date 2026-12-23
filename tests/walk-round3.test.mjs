@@ -1,7 +1,13 @@
 import {metrePage} from './helpers/metre-page.mjs';
 import {test} from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs'; import {playwright} from '../tools/study-desk/harness.mjs';
 const src=n=>fs.readFileSync('ui/injections/'+n,'utf8');
-test('model labels preserve versions, routes and ambiguous dates',async()=>{const b=await playwright().chromium.launch({headless:true,channel:'chrome'});try {const p=await b.newPage();await p.addScriptTag({content:src('laolao-model-name-util.js')});const labels=['Claude Opus 5 5 · aws-quick','Claude 3 5 Haiku 20241022','Claude Opus 4 6 Thinking','Claude Opus 5 5 High','Gemini 2.5','Claude Sonnet 4 5 20250929'];const actual=await p.evaluate(x=>x.map(s=>window.Pinkie.modelNameUtil.normalizeLabel(s)),labels);assert.deepEqual(actual,['Claude Opus 5.5 · aws-quick','Claude 3.5 Haiku','Claude Opus 4.6 Thinking','Claude Opus 5.5 High','Gemini 2.5','Claude Sonnet 4.5']);assert.equal(await p.evaluate(()=>window.Pinkie.modelNameUtil.normalizeLabel('Claude 3 5 Haiku 20241022',true)),'Claude 3.5 Haiku 20241022');}finally{await b.close()}});
+test('model labels preserve versions, routes and ambiguous dates', async t => {
+  const p = await metrePage(t, () => !!window.Pinkie?.modelNameUtil);
+  const labels = ['Claude Opus 5 5 · aws-quick', 'Claude 3 5 Haiku 20241022', 'Claude Opus 4 6 Thinking', 'Claude Opus 5 5 High', 'Gemini 2.5', 'Claude Sonnet 4 5 20250929'];
+  const actual = await p.evaluate(values => values.map(value => window.Pinkie.modelNameUtil.normalizeLabel(value)), labels);
+  assert.deepEqual(actual, ['Claude Opus 5.5 · aws-quick', 'Claude 3.5 Haiku', 'Claude Opus 4.6 Thinking', 'Claude Opus 5.5 High', 'Gemini 2.5', 'Claude Sonnet 4.5']);
+  assert.equal(await p.evaluate(() => window.Pinkie.modelNameUtil.normalizeLabel('Claude 3 5 Haiku 20241022', true)), 'Claude 3.5 Haiku 20241022');
+});
 test('usage localizes visible text and attributes without changing source data', async t => {
   const p = await metrePage(t, () => !!window.Pinkie?.metreUsage);
   await p.evaluate(() => {

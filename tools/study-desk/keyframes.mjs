@@ -19,3 +19,16 @@ export function keyframeBlocks(css) {
   }
   return blocks;
 }
+
+// The built stylesheet contains the complete Control UI. Select just the
+// native Study Desk drill/reward rules, not unrelated pages or animations.
+export function drillStyleRules(css) {
+  const classes = /\.pk-(?:bank|blank|chip|choice|combo|done(?:-[\w-]+)?|drill(?:-[\w-]+)?|enter|eraser-[\w-]+|fade|fly-[\w-]+|hl|jar(?:-[\w-]+)?|margin-line|order-[\w-]+|pair(?:s|-[\w-]+)|press|rate|react(?:-host)?|seal(?:-[\w-]+)?|shake|sheet(?:-[\w-]+)?|sr|stick|streak-[\w-]+|week(?:-cell)?)(?![\w-])/;
+  return [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, selector]) => selector.trim().startsWith('#pinkie-study-desk') && classes.test(selector))
+    .map(match => match[0]).join('\n');
+}
+
+export function drillKeyframes(css) {
+  return keyframeBlocks(css).filter(({name}) => /^(?:pk-drill|pk-reward)-/.test(name));
+}

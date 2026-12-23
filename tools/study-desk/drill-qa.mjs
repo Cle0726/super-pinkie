@@ -1,4 +1,5 @@
-import {keyframeBlocks} from './keyframes.mjs';
+import {drillKeyframes, drillStyleRules} from './keyframes.mjs';
+import {controlStyles} from './control-assets.mjs';
 // 背一背隔离验收：假组卷 + 真实奖励层 / 播放器。不连正在运行的网关，不碰真实学习数据。
 // 用法：node --test tools/study-desk/drill-qa.mjs
 import {test} from 'node:test';
@@ -88,11 +89,12 @@ async function answer(page, mode, verdict) {
   return true;
 }
 
-test('reward source only animates transform and opacity', () => {
-  const dir = path.join(repo, 'ui/injections');
-  const css = fs.readFileSync(path.join(dir, 'laolao-desk-reward.css'), 'utf8') + fs.readFileSync(path.join(dir, 'laolao-study-desk-drill.css'), 'utf8');
-  assert.doesNotMatch(css, /backdrop-filter|#58cc02|owl|feather bold/i);
-  const frames = keyframeBlocks(css.replace(/\/\*[\s\S]*?\*\//g, ''));
+test('reward source only animates transform and opacity', async () => {
+  const css = await controlStyles('.pk-drill', '.pk-sheet', '.pk-done');
+  const rules = drillStyleRules(css);
+  for (const selector of ['.pk-drill', '.pk-sheet', '.pk-done', '.pk-jar']) assert.ok(rules.includes(selector), selector);
+  assert.doesNotMatch(rules, /backdrop-filter|#58cc02|owl|feather bold/i);
+  const frames = drillKeyframes(css);
   assert.ok(frames.length > 0);
   for (const {props} of frames) {
     assert.ok(props.length);

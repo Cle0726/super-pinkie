@@ -25,7 +25,7 @@ try{
   console.log(engine,'page created');
   page.setDefaultTimeout(15000);page.setDefaultNavigationTimeout(20000);
   try{
-   for(const name of ['laolao-mode-switcher.js','laolao-theme.css','laolao-deep-think.js','laolao-learning-reminder.css'])await page.route('**/'+name+'*',route=>route.fulfill({path:path.join(ui,name),contentType:name.endsWith('.js')?'text/javascript':'text/css'}));
+   for(const name of ['laolao-mode-switcher.js','laolao-theme.css','laolao-deep-think.js'])await page.route('**/'+name+'*',route=>route.fulfill({path:path.join(ui,name),contentType:name.endsWith('.js')?'text/javascript':'text/css'}));
    await page.route('**/chat?session=**',async route=>{
     const response=await route.fetch();let html=await response.text();
     if(engine==='webkit')html=html.replace('<openclaw-app></openclaw-app>','<div class="shell shell--chat"><aside class="sidebar sidebar--collapsed" hidden></aside><openclaw-app-topbar></openclaw-app-topbar><main class="agent-chat fixture-chat"><div class="chat-thread"><h2>学习模式对话</h2><p>模式双开保持两边完整功能。</p></div><div class="agent-chat__composer-shell"><div class="agent-chat__input"><textarea placeholder="先生，今天想学点什么？"></textarea><div class="agent-chat__composer-actions"></div></div></div></main></div>');
