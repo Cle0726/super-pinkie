@@ -1,16 +1,92 @@
-/* 会员：本周用量、四档、兑换码 */
-#laolao-user-settings .pinkie-membership { gap: 10px; font-size: 13px; }
+/* 会员：设置里的「用量」、整页四档、输入框上方的提醒。毛玻璃，日夜两套，粉色默认。 */
+#laolao-user-settings .pinkie-membership { display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+#laolao-user-settings .pinkie-membership__head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+#laolao-user-settings .pinkie-membership__name { font-size: 18px; }
+#laolao-user-settings .pinkie-membership__head button { flex: none; border-radius: 999px; }
 #laolao-user-settings .pinkie-membership__line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
 #laolao-user-settings .pinkie-membership__line span { color: var(--pinkie-settings-muted); font-size: 12.5px; }
-#laolao-user-settings .pinkie-membership__bar { height: 6px; border-radius: 999px; overflow: hidden; background: var(--pinkie-settings-border); }
-#laolao-user-settings .pinkie-membership__bar i { display: block; height: 100%; border-radius: inherit; background: var(--pinkie-settings-accent); }
-#laolao-user-settings .pinkie-membership__plans { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-#laolao-user-settings .pinkie-membership__plans li { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--pinkie-settings-border); border-radius: 12px; }
-#laolao-user-settings .pinkie-membership__plans li[aria-current] { border-color: var(--pinkie-settings-accent); box-shadow: inset 0 0 0 1px var(--pinkie-settings-accent); }
-#laolao-user-settings .pinkie-membership__plans strong { font-size: 14.5px; }
-#laolao-user-settings .pinkie-membership__plans :is(span, em) { font-style: normal; font-size: 12px; line-height: 1.5; color: var(--pinkie-settings-muted); }
-#laolao-user-settings .pinkie-membership__plans em { margin-top: auto; padding-top: 4px; font-weight: 600; }
-#laolao-user-settings .pinkie-membership__plans li[aria-current] em { color: var(--pinkie-settings-accent); }
-#laolao-user-settings .pinkie-membership__redeem { display: flex; gap: 8px; align-items: center; }
-#laolao-user-settings .pinkie-membership__redeem button { flex: none; white-space: nowrap; }
-@media (max-width: 720px) { #laolao-user-settings .pinkie-membership__plans { grid-template-columns: 1fr 1fr; } }
+.pinkie-membership__bar { height: 6px; border-radius: 999px; overflow: hidden; background: rgba(29, 24, 27, 0.08); }
+.pinkie-membership__bar i { display: block; height: 100%; border-radius: inherit; background: var(--pinkie-settings-accent, #cf3a7b); }
+
+#pinkie-usage-notice {
+  --m-ink: #1d181b; --m-sheet: rgba(255, 255, 255, 0.86); --m-edge: rgba(255, 255, 255, 0.7);
+}
+html[data-theme-mode="dark"] #pinkie-usage-notice, html[data-pinkie-night] #pinkie-usage-notice {
+  --m-ink: #f6edf1; --m-sheet: rgba(43, 35, 41, 0.92); --m-edge: rgba(255, 255, 255, 0.12);
+}
+
+/* 四档页：照官网的纸面版画样子（米纸、深玫红、衬线字、细双线），日夜两套。 */
+#pinkie-plans {
+  --paper: #fbf8f1; --ink: #2c2321; --soft: #655c55; --rule: #d9cfc1; --rule-2: #b4a08a; --rose: #822744; --rose-ink: #822744; --wash: rgba(130, 39, 68, 0.055); --on-rose: #fbf8f1;
+  --latin: PinkieCormorant, "Cormorant Garamond", Georgia, serif; --song: "Songti SC", "Source Han Serif SC", "Noto Serif CJK SC", "Noto Serif SC", STSong, SimSun, serif;
+  position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center; padding: 24px;
+  background: rgba(70, 40, 48, 0.22); -webkit-backdrop-filter: blur(14px) saturate(110%); backdrop-filter: blur(14px) saturate(110%);
+  color: var(--ink);
+}
+html[data-theme-mode="dark"] #pinkie-plans, html[data-pinkie-night] #pinkie-plans {
+  --paper: #221b1d; --ink: #f2e8e1; --soft: #bfaea6; --rule: #47393b; --rule-2: #6d5a57; --rose: #a8385c; --rose-ink: #eb9ab2; --wash: rgba(235, 154, 178, 0.08); --on-rose: #fff6f2;
+  background: rgba(0, 0, 0, 0.55);
+}
+#pinkie-plans .pinkie-plans__sheet {
+  position: relative; box-sizing: border-box; width: min(1080px, 100%); max-height: 100%; overflow: auto; padding: 36px 40px 30px;
+  display: flex; flex-direction: column; gap: 22px; border: 1px solid var(--rule); border-radius: 18px; background: var(--paper);
+  box-shadow: inset 0 0 0 7px var(--paper), inset 0 0 0 8px var(--rule), 0 30px 80px rgba(60, 20, 34, 0.28);
+}
+#pinkie-plans .pinkie-plans__top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+#pinkie-plans .pinkie-plans__top > div { flex: 1; min-width: 0; }
+#pinkie-plans .pinkie-plans__badge { display: flex; align-items: center; gap: 10px; color: var(--rose-ink); font-size: 12px; letter-spacing: 0.3em; }
+#pinkie-plans .pinkie-plans__badge::before { content: ""; width: 7px; height: 7px; background: currentColor; transform: rotate(45deg); }
+#pinkie-plans .pinkie-plans__badge::after { content: ""; width: 34px; height: 1px; background: var(--rule-2); }
+#pinkie-plans h2 { margin: 6px 0 10px; font: 600 30px/1.4 var(--song); letter-spacing: 0.08em; }
+#pinkie-plans .pinkie-plans__used { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 13px; color: var(--soft); }
+#pinkie-plans .pinkie-plans__used .pinkie-membership__bar { width: 220px; height: 4px; background: var(--rule); border-radius: 0; }
+#pinkie-plans .pinkie-plans__used .pinkie-membership__bar i { background: var(--rose-ink); border-radius: 0; }
+#pinkie-plans button { font: inherit; cursor: pointer; }
+#pinkie-plans .pinkie-plans__close { flex: none; width: 36px; height: 36px; border-radius: 999px; border: 1px solid var(--rule); background: transparent; color: var(--ink); }
+#pinkie-plans .pinkie-plans__grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 3px double var(--rule-2); }
+#pinkie-plans .pinkie-plans__grid > li { position: relative; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 22px 16px 20px; text-align: center; border-left: 1px solid var(--rule); }
+#pinkie-plans .pinkie-plans__grid > li:first-child { border-left: 0; }
+#pinkie-plans .pinkie-plans__grid > li[aria-current] { background: var(--wash); }
+#pinkie-plans .pinkie-plans__seal {
+  position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; display: grid; place-items: center; transform: rotate(-8deg);
+  border: 1.5px solid var(--rose-ink); border-radius: 50%; box-shadow: inset 0 0 0 3px var(--paper), inset 0 0 0 4px var(--rose-ink); color: var(--rose-ink); font: 600 11px var(--song);
+}
+#pinkie-plans .pinkie-plans__name { font: italic 500 40px/1 var(--latin); color: var(--rose-ink); }
+#pinkie-plans .pinkie-plans__grid > li:first-child .pinkie-plans__name { font: 600 28px/40px var(--song); letter-spacing: 0.1em; }
+#pinkie-plans .pinkie-plans__scale { width: 46px; height: 92px; display: flex; align-items: flex-end; border-bottom: 1px solid var(--rule-2); }
+#pinkie-plans .pinkie-plans__scale i { display: block; width: 100%; background: repeating-linear-gradient(180deg, var(--rose-ink) 0 1.5px, transparent 1.5px 4.5px); }
+#pinkie-plans .pinkie-plans__times b { display: block; font: italic 500 34px/1.1 var(--latin); }
+#pinkie-plans .pinkie-plans__times small { display: block; font-size: 12px; color: var(--soft); }
+#pinkie-plans .pinkie-plans__models { list-style: none; margin: 0; padding: 12px 0 4px; width: 100%; border-top: 1px solid var(--rule); display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--soft); }
+#pinkie-plans .pinkie-plans__models li::before { content: ""; display: inline-block; width: 4px; height: 4px; margin: 0 7px 2px 0; background: var(--rule-2); transform: rotate(45deg); }
+#pinkie-plans .pinkie-plans__grid > li > :is(em, button) { margin-top: auto; }
+#pinkie-plans .pinkie-plans__grid em { font: 600 13px var(--song); letter-spacing: 0.2em; padding: 9px 0; color: var(--rose-ink); }
+#pinkie-plans .pinkie-plans__buy { min-height: 38px; padding: 7px 12px; border-radius: 36px; border: 1px solid var(--rule-2); background: transparent; color: var(--ink); font-size: 12px; line-height: 1.45; }
+#pinkie-plans .pinkie-plans__buy:hover { border-color: var(--rose); color: var(--rose-ink); }
+/* 兑换：一张票根，左边打孔虚线。 */
+#pinkie-plans .pinkie-plans__redeem { align-self: center; display: flex; align-items: center; width: min(600px, 100%); box-sizing: border-box; padding: 8px 8px 8px 0; border: 1px solid var(--rule-2); border-radius: 36px; }
+#pinkie-plans .pinkie-plans__ticket { flex: none; align-self: stretch; display: grid; place-items: center; padding: 0 20px; border-right: 1.5px dashed var(--rule-2); font: 600 14px var(--song); letter-spacing: 0.2em; }
+#pinkie-plans .pinkie-plans__redeem input { flex: 1; min-width: 0; height: 40px; padding: 0 16px; border: 0; background: transparent; color: var(--ink); font: inherit; letter-spacing: 0.08em; }
+#pinkie-plans .pinkie-plans__redeem input::placeholder { color: var(--soft); opacity: 0.7; }
+#pinkie-plans .pinkie-plans__redeem:focus-within { outline: 2px solid var(--rose-ink); outline-offset: 2px; }
+#pinkie-plans .pinkie-plans__redeem input:focus { outline: 0; }
+#pinkie-plans .pinkie-plans__redeem button { flex: none; height: 40px; padding: 0 26px; border: 0; border-radius: 36px; background: var(--rose); color: var(--on-rose); font-weight: 600; letter-spacing: 0.15em; }
+#pinkie-plans .pinkie-plans__status { margin: -8px 0 0; text-align: center; font-size: 13px; color: var(--rose-ink); }
+@media (max-width: 900px) {
+  #pinkie-plans .pinkie-plans__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #pinkie-plans .pinkie-plans__grid > li:nth-child(odd) { border-left: 0; }
+  #pinkie-plans .pinkie-plans__grid > li:nth-child(n+3) { border-top: 1px solid var(--rule); }
+}
+@media (max-width: 520px) {
+  #pinkie-plans { padding: 8px; } #pinkie-plans .pinkie-plans__sheet { padding: 24px 18px; }
+  #pinkie-plans .pinkie-plans__grid { grid-template-columns: 1fr; } #pinkie-plans .pinkie-plans__grid > li { border-left: 0; border-top: 1px solid var(--rule); }
+  #pinkie-plans .pinkie-plans__scale { display: none; } #pinkie-plans .pinkie-plans__ticket { display: none; } #pinkie-plans .pinkie-plans__redeem { padding-left: 8px; }
+}
+
+#pinkie-usage-notice {
+  align-self: center; justify-self: center; display: block; margin: 0 auto 8px; padding: 7px 16px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--m-edge); background: var(--m-sheet); color: var(--m-ink); font: inherit; font-size: 12.5px;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: 0 6px 18px rgba(92, 32, 60, 0.12);
+}
+#pinkie-usage-notice[data-full="true"] { color: #b3261e; }
+html[data-theme-mode="dark"] #pinkie-usage-notice[data-full="true"], html[data-pinkie-night] #pinkie-usage-notice[data-full="true"] { color: #ffb4ab; }
