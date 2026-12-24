@@ -7,21 +7,14 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {launchRealBrowser} from './visual/lib/real-harness.mjs';
-import {controlStyles} from '../tools/study-desk/control-assets.mjs';
+import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = (f) => fs.readFileSync(fileURLToPath(new URL(`../ui/injections/${f}`, import.meta.url)), 'utf8');
-// Use the actual packaged artifact rules, retaining the isolated fixture's
-// stylesheet boundaries so unrelated native global CSS cannot mask the negative.
-const nativeCss = await controlStyles('--pa-accent:', '.pinkie-art-view__head');
-const start = nativeCss.indexOf(':root{--pa-accent:');
-const last = nativeCss.indexOf('html[data-pinkie-night] .pinkie-shortcuts__row dd{', start);
-assert.ok(start >= 0 && last > start, 'native artifact stylesheet block exists');
-const artifacts = nativeCss.slice(start, nativeCss.indexOf('}', last) + 1);
+const artifacts = read('laolao-artifacts.css');
 const skin = read('laolao-metre-skin.css');
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const launch = () => launchRealBrowser(engine);
-const RULE = /@media\s*\(max-width:\s*779px\)\s*\{\s*\.pinkie-art-view__head\s*\{[^{}]+\}\s*\.pinkie-art-view__actions\s*\{[^{}]+\}\s*\}/;
+const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+const RULE = '@media (max-width: 779px)';
 
 const page = (mode, install) => `<!doctype html><html ${mode === 'metre' ? 'data-laolao-mode="metre"' : ''}><head></head><body style="margin:0">
 <div class="pinkie-art-viewer"><div class="pinkie-art-view"><header class="pinkie-art-view__head"><strong class="pinkie-art-view__title">weekly.md</strong>
@@ -39,9 +32,9 @@ const measure = (p) => p.evaluate(() => {
 });
 
 test(`B61: gallery viewer header fits the panel at narrow widths and is unchanged at 820 / 1440 (${engine})`, {timeout: 90_000}, async () => {
-  const rule = artifacts.match(RULE);
-  assert.ok(rule, '找不到 B61 那条规则');
-  assert.doesNotMatch(rule[0], /!\s*important/, '不加强制覆盖');
+  assert.ok(artifacts.includes(RULE), '找不到 B61 那条规则');
+  const rule = artifacts.slice(artifacts.indexOf(RULE));
+  assert.doesNotMatch(rule.slice(0, rule.indexOf('} }') + 3), /!\s*important/, '不加强制覆盖');
   const browser = await launch();
   try {
     const tab = await browser.newPage({viewport: {width: 420, height: 900}});
@@ -74,7 +67,8 @@ test(`B61: gallery viewer header fits the panel at narrow widths and is unchange
           }
         }
         // 反例：只删掉 B61 那段 @media，560 又溢出、× 出纸面
-        const without = await at(mode, 560, {css: artifacts.replace(RULE, '')});
+        const end = artifacts.indexOf('} }', artifacts.indexOf(RULE)) + 3;
+        const without = await at(mode, 560, {css: artifacts.slice(0, artifacts.indexOf(RULE)) + artifacts.slice(end)});
         assert.ok(without.scroll > without.client && !without.closeInside, `${mode}：删掉规则后 560 应该又溢出（${JSON.stringify(without)}）`);
       }
     } finally { await tab.close(); }

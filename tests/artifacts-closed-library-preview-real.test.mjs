@@ -30,6 +30,7 @@ test('关闭作品库使尚未返回的卡片预览失效', {timeout: 120_000}, 
           <button type="button" class="topbar-nav-toggle" aria-expanded="false" ${width >= 1000 ? 'hidden' : ''}>导航</button>
           <nav ${width < 1000 ? 'hidden' : ''}><button type="button" aria-label="打开作品库">作品库</button></nav>
         </body></html>`);
+        await page.addStyleTag({path: injection('laolao-artifacts.css')});
         assert.notEqual(new URL(page.url()).port, '18789');
         const pageErrors = [];
         page.on('pageerror', error => pageErrors.push(error.message));
