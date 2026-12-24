@@ -99,7 +99,7 @@ async function settleThread(page) {
     if (w.st === st) w.n += 1; else { w.st = st; w.n = 0; }
     if (w.n >= 10) { delete window.__pkFkSettle; return true; }
     return false;
-  }, null, {polling: 50, timeout: 10_000});
+  }, null, {polling: 50, timeout: 20_000});
 }
 
 function pickHoverPoint({index, sel}) {

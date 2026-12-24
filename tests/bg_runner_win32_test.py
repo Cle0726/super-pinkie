@@ -331,6 +331,31 @@ class BgRunnerUnitTests(unittest.TestCase):
             self.assertEqual(observed["hidden"], "1")
             self.assertEqual(observed["bgDesktop"], "1")
 
+    def test_write_json_atomic_retries_transient_permission_error(self):
+        with tempfile.TemporaryDirectory(prefix="pinkie-bg-atomic-") as tmp:
+            target = Path(tmp) / "state.json"
+            real_replace = os.replace
+            calls = []
+
+            def flaky_replace(src, dst):
+                calls.append((src, dst))
+                if len(calls) < 4:
+                    raise PermissionError(13, "Access is denied", src)
+                return real_replace(src, dst)
+
+            orig_sleep = self.mod.time.sleep
+            self.mod.os.replace = flaky_replace
+            self.mod.time.sleep = lambda _s: None
+            try:
+                self.mod.write_json_atomic(target, {"ok": True, "step": 4})
+            finally:
+                self.mod.os.replace = real_replace
+                self.mod.time.sleep = orig_sleep
+
+            self.assertEqual(len(calls), 4)
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {"ok": True, "step": 4})
+            self.assertEqual(list(Path(tmp).glob("*.tmp")), [])
+
 
 if __name__ == "__main__":
     unittest.main()
