@@ -40,12 +40,13 @@ export function mint(db, plan, count = 1, now = Date.now()) {
   });
 }
 
-export function createMembership({db, request, HttpError, now = Date.now}) {
+export function createMembership({db, request, HttpError, allowed = async () => true, now = Date.now}) {
   prepare(db);
   const claim = db.prepare('UPDATE codes SET used_by = ?, used_at = ? WHERE hash = ? AND used_by IS NULL');
   const release = db.prepare('UPDATE codes SET used_by = NULL, used_at = NULL WHERE hash = ? AND used_by = ?');
   const find = db.prepare('SELECT plan, used_by FROM codes WHERE hash = ?');
   const busy = new Map();   // 同一个人的开通排队，连点两下不会开两份
+  const known = new Map();  // 有过档位的人，到期后照样回到免费档
   let ids = null, tiers = null;
   const down = () => new HttpError(503, 'MEMBERSHIP_DOWN', '会员服务暂时不可用，请稍后再试。');
 
@@ -65,8 +66,9 @@ export function createMembership({db, request, HttpError, now = Date.now}) {
     await planIds();
     const {ok, data} = await request(`/api/subscription/admin/users/${userId}/subscriptions`);
     if (!ok) throw down();
-    return (Array.isArray(data) ? data : []).map(row => row?.subscription ?? row)
-      .filter(row => row?.status === 'active' && row.end_time * 1000 > now())
+    const rows = (Array.isArray(data) ? data : []).map(row => row?.subscription ?? row);
+    known.set(userId, rows.some(row => tiers.get(row?.plan_id)));
+    return rows.filter(row => row?.status === 'active' && row.end_time * 1000 > now())
       .map(row => ({row, plan: tiers.get(row.plan_id)}))
       .filter(item => item.plan)
       .sort((a, b) => rank(b.plan.id) - rank(a.plan.id) || b.row.end_time - a.row.end_time);
@@ -88,7 +90,11 @@ export function createMembership({db, request, HttpError, now = Date.now}) {
   // 没有任何档位的人自动有免费档。
   async function current(userId) {
     let mine = await active(userId);
-    if (!mine.length) { await open(userId, 'free'); mine = await active(userId); }
+    if (!mine.length) {
+      if (!known.get(userId) && !await allowed(userId)) throw new HttpError(403, 'NEED_INVITE', '这个账号没有用邀请码注册，还不能使用。');
+      await open(userId, 'free'); mine = await active(userId);
+    }
+    known.delete(userId);
     if (!mine.length) throw down();
     return mine[0];
   }

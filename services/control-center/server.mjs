@@ -8,6 +8,8 @@ import crypto from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {PLANS, mint, prepare} from '../cloud-link/membership.mjs';
+import {mintInvite, prepareInvites} from '../cloud-link/signup.mjs';
+import {MailError, sendTest} from './mail.mjs';
 import {HttpError, bad, createRelay} from './relay.mjs';
 import {awsPool, createPools, gptPool, workbuddyPool} from './pools.mjs';
 import {createCore, createPlatforms} from './platforms.mjs';
@@ -22,12 +24,13 @@ const text = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
 const newPassword = () => Array.from({length: 14}, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
 
-export function createConsole({db, links, relay, pools, platforms = null, services = async () => ({}), root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
+export function createConsole({db, links, relay, pools, platforms = null, sendMail = sendTest, services = async () => ({}), root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT NOT NULL, until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS acts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS notes (hash TEXT PRIMARY KEY, note TEXT NOT NULL);`);
   prepare(links);
+  prepareInvites(links);
   links.exec('PRAGMA busy_timeout = 5000');
   const hits = new Map();
   function throttle(key, limit) {
@@ -128,6 +131,27 @@ export function createConsole({db, links, relay, pools, platforms = null, servic
     return models;
   }
 
+  const inviteView = row => ({id: codeId(row.hash), tail: row.tail, room: row.room, used: row.used, note: row.note, enabled: row.enabled === 1, createdAt: row.created_at});
+  const inviteRow = x => { const row = links.prepare('SELECT * FROM invites WHERE substr(hash, 1, 16) = ?').get(x); if (!row) throw new HttpError(404, 'NOT_FOUND', '没有这个邀请码。'); return row; };
+  async function signup() {
+    const o = await relay.options(), mail = {host: o.get('SMTPServer') || '', port: Number(o.get('SMTPPort')) || 465, account: o.get('SMTPAccount') || '', from: o.get('SMTPFrom') || ''};
+    return {open: o.get('RegisterEnabled') === 'true' && o.get('EmailVerificationEnabled') === 'true', mailReady: Boolean(mail.host && mail.account), mail};
+  }
+  const mailbox = value => { const address = text(value, 100); if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address)) throw bad('邮箱地址不对。'); return address; };
+  async function setMail(body, name) {
+    const host = text(body.host, 200).toLowerCase(), port = Number(body.port), account = text(body.account, 200), password = String(body.password ?? '');
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || !/[a-z]/.test(host)) throw bad('发信服务器地址不对。');
+    if (![465, 587, 2525].includes(port)) throw bad('端口用 465 或 587。');
+    if (!account || /\s/.test(account)) throw bad('请填写发信账号。');
+    if (!password || password.length > 500 || /[\r\n\0]/.test(password)) throw bad('请填写发信密码。');
+    const from = mailbox(body.from || account), to = mailbox(body.testTo);
+    try { await sendMail({host, port, account, password, from, to}); }
+    catch (error) { throw new HttpError(400, 'MAIL_FAILED', error instanceof MailError ? error.message : '测试邮件没发出去。'); }
+    await relay.setOptions([['EmailProvider', 'smtp'], ['SMTPServer', host], ['SMTPPort', String(port)], ['SMTPSSLEnabled', String(port === 465)], ['SMTPStartTLSEnabled', String(port !== 465)], ['SMTPAccount', account], ['SMTPFrom', from], ['SMTPToken', password]]);
+    act(name, `改发信设置：${host}`);
+    return signup();
+  }
+
   const flag = value => { if (typeof value !== 'boolean') throw bad('enabled 不对。'); return value; };
   const routes = [
     ['GET', 'session', ({name}) => ({user: {name}})],
@@ -179,6 +203,26 @@ export function createConsole({db, links, relay, pools, platforms = null, servic
       act(name, `删掉 1 个没用过的 ${planName(row.plan)} 兑换码`);
       return {ok: true};
     }],
+    ['GET', 'signup', signup],
+    ['PATCH', 'signup', async ({body, name}) => {
+      const open = flag(body.open);
+      if (open && !(await signup()).mailReady) throw new HttpError(409, 'NO_MAIL', '先填好发信设置，用户才能收到验证码。');
+      // 开的时候先开验证再开注册，关的时候反过来：任何时刻都没有不用验证码的注册。
+      const steps = [['EmailVerificationEnabled', 'true'], ['RegisterEnabled', String(open)]];
+      await relay.setOptions(steps);
+      act(name, open ? '开放注册' : '关闭注册');
+      return signup();
+    }],
+    ['PUT', 'signup/mail', ({body, name}) => { throttle('mail-test', 6); return setMail(body, name); }],
+    ['GET', 'invites', () => links.prepare('SELECT * FROM invites ORDER BY created_at DESC, rowid DESC LIMIT 1000').all().map(inviteView)],
+    ['POST', 'invites', ({body, name}) => {
+      const note = text(body.note, 60), room = Number(body.room ?? 1);
+      let code; try { code = mintInvite(links, {room, note}, now()); } catch (error) { throw bad(`${error.message}。`); }
+      act(name, `开邀请码，可用 ${room} 人${note ? `（${note}）` : ''}`);
+      return {code};
+    }],
+    ['PATCH', 'invites/:x', ({x, body, name}) => { const row = inviteRow(x), on = flag(body.enabled); links.prepare('UPDATE invites SET enabled = ? WHERE hash = ?').run(on ? 1 : 0, row.hash); act(name, `${on ? '启用' : '停用'}邀请码 …${row.tail}`); return inviteView({...row, enabled: on ? 1 : 0}); }],
+    ['GET', 'invites/:x/people', ({x}) => links.prepare('SELECT username, at FROM joined WHERE invite = ? ORDER BY at DESC').all(inviteRow(x).hash).map(row => ({username: row.username, at: row.at}))],
     ['GET', 'channels', () => relay.channels()],
     ['PATCH', 'channels/:n', async ({n, body, name}) => {
       const change = {};

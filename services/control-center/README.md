@@ -32,6 +32,11 @@
 - `POST api/codes` `{plan,count,note}` → `{codes:["PINKIE-XXXX-XXXX-XXXX-XXXX"]}`，只显示这一次
 - `DELETE api/codes/:id`，只能删没用过的
 
+## 注册（邮箱 + 邀请码）
+- `GET api/signup` → `{open, mailReady, mail:{host,port,account,from}}`；`PATCH api/signup` `{open}`。没填发信设置时开不了（409 NO_MAIL）
+- `PUT api/signup/mail` `{host,port:465|587,account,password,from?,testTo}` → 同上。会先真的发一封测试邮件到 testTo，发成了才保存；失败返回的 message 直接显示。密码只写不读，每次改都要重填
+- `GET api/invites` → `[{id,tail,room,used,note,enabled,createdAt}]`，tail 是码的后 4 位；`POST` `{room:1-1000,note}` → `{code}`，只显示这一次；`PATCH api/invites/:id` `{enabled}`；`GET api/invites/:id/people` → `[{username,at}]`
+
 ## 模型线路
 - `GET api/channels` → `[{id,name,plans:["free",…],models:[…],enabled,latencyMs,testedAt,used}]`
 - `PATCH api/channels/:id` `{enabled?, plans?, models?}` → 改后的线路。plans 是 `["free","plus","pro","max"]` 的子集（可空），models 至少一个

@@ -17,6 +17,7 @@ async function rig(t, {admin = {token: ADMIN, userId: 1}} = {}) {
     if (at === 'GET /api/user/self') return token === TOKEN ? reply({id: 7, username: 'alice', status: 1}) : reply(null, 401);
     // 管理接口只认管理员，用户自己的令牌不许流到这里。
     if (token !== ADMIN || init.headers['New-Api-User'] !== '1') return reply(null, 401);
+    if (at === 'GET /api/user/') return reply({items: [{id: 1}, {id: 7}], total: 2});
     if (at === 'GET /api/subscription/admin/plans') return reply([...PLANS.map(plan => plan.title), 'pinkie-max-long', 'someone-else'].map((title, i) => ({plan: {id: i + 1, title}})));
     if (at === 'GET /api/subscription/admin/users/7/subscriptions') return reply(subs.map(subscription => ({subscription})));
     if (at === 'POST /api/subscription/admin/users/7/subscriptions') {

@@ -183,6 +183,10 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
     if (!made) throw new HttpError(502, 'RELAY_REFUSED', '线路没有建成，请再试一次。');
     return made;
   }
+  // 注册开关和发信设置都存在中转站里；密码只写不读。
+  async function options() { const rows = await need('GET', '/api/option/'); return new Map((Array.isArray(rows) ? rows : []).map(row => [row.key, String(row.value ?? '')])); }
+  async function setOptions(entries) { for (const [key, value] of entries) await need('PUT', '/api/option/', {key, value}); }
+
   // 没定价的模型会员用不了，建完线路要说出来。
   async function unpriced(models) {
     const {ok, data} = await call('GET', '/api/option/');
@@ -212,7 +216,7 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
       next: items.length > 50 ? some.at(-1).id : null};
   }
 
-  return {call, signIn, plans, members, one, detail, planFor, setPlan, setUser, setEnabled, reset, create, channels, setChannel, createChannel, unpriced, testChannel, logs, usage, byDay, byModel, person};
+  return {call, signIn, plans, members, one, detail, planFor, setPlan, setUser, setEnabled, reset, create, channels, setChannel, createChannel, unpriced, options, setOptions, testChannel, logs, usage, byDay, byModel, person};
 }
 
 // 上游的报错常带整段 JSON 和内部地址，换成人能看懂的一句。

@@ -2,6 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
@@ -9,6 +10,7 @@ import {PLANS, clean} from '../services/cloud-link/membership.mjs';
 import {createRelay, plain, USD} from '../services/control-center/relay.mjs';
 import {createPools, gptPool, maskName, workbuddyPool} from '../services/control-center/pools.mjs';
 import {createCore, createPlatforms} from '../services/control-center/platforms.mjs';
+import {MailError, sendTest} from '../services/control-center/mail.mjs';
 import {createConsole} from '../services/control-center/server.mjs';
 
 const ADMIN = 'admin-token-never-shown', NOW = Date.UTC(2027, 2, 3, 4), S = NOW / 1000;
@@ -18,7 +20,7 @@ function fakeRelay(clock) {
   const users = [{id: 1, username: 'boss', display_name: 'Boss', role: 100, status: 1, group: 'default', quota: 5}, {id: 2, username: 'ann', display_name: '安安', role: 1, status: 1, group: 'default', quota: 7, request_count: 3, last_login_at: S - 9e5}];
   const subs = [], seen = [], channels = [{id: 23, name: '免费', status: 1, group: 'free,plus,pro,max', models: 'hy4-flash,glm', response_time: 900, test_time: S - 60, used_quota: USD, key: 'sk-secret'}, {id: 9, name: '旧线', status: 2, group: 'default', models: 'x', key: 'sk-secret'}];
   const logs = Array.from({length: 130}, (_, i) => ({id: 130 - i, created_at: S - i, type: i === 1 ? 5 : 2, username: 'ann', model_name: 'glm', prompt_tokens: 10, completion_tokens: 5, quota: USD / 100, use_time: 2, content: i === 1 ? 'status 429 {"error":"usage_limit_reached"} http://10.0.0.1/x' : '', ip: '1.2.3.4', other: 'internal'}));
-  const trouble = {};
+  const trouble = {}, options = {ModelRatio: '{"gpt-5":1}', RegisterEnabled: 'false', EmailVerificationEnabled: 'false', SMTPPort: '587'};
   const paged = (rows, q) => { const size = Number(q.get('page_size')), p = Number(q.get('p')); return {page: p, total: rows.length, items: rows.slice((p - 1) * size, p * size)}; };
   const fetchImpl = async (target, init) => {
     const url = new URL(target), at = `${init.method} ${url.pathname}`, q = url.searchParams, body = init.body ? JSON.parse(init.body) : null;
@@ -52,25 +54,26 @@ function fakeRelay(clock) {
       return reply(null);
     }
     if (at === 'POST /api/channel/') { channels.push({id: channels.length + 100, ...body.channel}); return reply(null); }
-    if (at === 'GET /api/option/') return reply([{key: 'ModelRatio', value: '{"gpt-5":1}'}]);
+    if (at === 'GET /api/option/') return reply(Object.entries(options).filter(([key]) => key !== 'SMTPToken').map(([key, value]) => ({key, value})));
+    if (at === 'PUT /api/option/') { options[body.key] = body.value; return reply(null); }
     if (at.startsWith('GET /api/channel/test/')) return trouble.test ? reply(null, false, trouble.test) : reply(null);
     if (at === 'GET /api/log/') return reply(paged(q.get('username') ? logs.filter(row => row.username === q.get('username')) : logs, q));
     return {ok: false, status: 404, text: async () => '{}'};
   };
-  return {fetchImpl, users, subs, seen, channels, trouble};
+  return {fetchImpl, users, subs, seen, channels, trouble, options};
 }
 
-async function rig(t, {pools = [], core = null, extra = []} = {}) {
+async function rig(t, {pools = [], core = null, extra = [], sendMail} = {}) {
   const clock = {now: NOW}, fake = fakeRelay(clock), logged = [], now = () => clock.now, root = fs.mkdtempSync(path.join(os.tmpdir(), 'console-'));
   fs.writeFileSync(path.join(root, 'index.html'), '<title>x</title>'); fs.writeFileSync(path.join(root, '.env'), 'no'); fs.writeFileSync(path.join(root, 'key.pem'), 'no');
   const relay = createRelay({base: 'http://relay', token: ADMIN, fetchImpl: fake.fetchImpl, now});
   const db = new DatabaseSync(':memory:'), links = new DatabaseSync(':memory:');
-  const app = createConsole({db, links, relay, pools: createPools(pools), platforms: core && createPlatforms({core: createCore({base: 'http://core', password: 'core-pass', fetchImpl: core}), db, extra, now}), root, now, log: (...line) => logged.push(line)});
+  const app = createConsole({db, links, relay, pools: createPools(pools), platforms: core && createPlatforms({core: createCore({base: 'http://core', password: 'core-pass', fetchImpl: core}), db, extra, now}), sendMail, root, now, log: (...line) => logged.push(line)});
   const port = await new Promise(done => app.server.listen(0, '127.0.0.1', () => done(app.server.address().port)));
   t.after(async () => { await app.close(); db.close(); links.close(); fs.rmSync(root, {recursive: true, force: true}); });
   let jar = '';
   const raw = (method, route, body, headers = {}) => fetch(`http://127.0.0.1:${port}/console/${route}`, {method, redirect: 'manual', headers: {'X-Pinkie-Console': '1', Cookie: jar, ...(body ? {'Content-Type': 'application/json'} : {}), ...headers}, body: body && JSON.stringify(body)});
-  const call = async (method, route, body, headers) => { const res = await raw(method, `api/${route}`, body, headers), text = await res.text(); assert.doesNotMatch(text, /admin-token|sk-secret|login-token|core-pass|gate-key|up-key|tok-/); return {status: res.status, body: JSON.parse(text), res}; };
+  const call = async (method, route, body, headers) => { const res = await raw(method, `api/${route}`, body, headers), text = await res.text(); assert.doesNotMatch(text, /admin-token|sk-secret|login-token|core-pass|gate-key|up-key|tok-|mail-pass/); return {status: res.status, body: JSON.parse(text), res}; };
   const enter = async () => { const {res, status} = await call('POST', 'session', {username: 'boss', password: 'right'}); assert.equal(status, 200); const set = res.headers.get('set-cookie'); jar = set.split(';')[0]; return set; };
   return {...fake, call, raw, enter, clock, links, logged};
 }
@@ -264,6 +267,41 @@ function fakeCore() {
   return {impl, rows, seen, uploads, compat: () => compat};
 }
 const settle = () => new Promise(done => setTimeout(done, 40));
+
+test('signing up: mail is proven before it is saved, then registration can open; invites are shown once', async t => {
+  const sent = []; let refuse = true;
+  const r = await rig(t, {sendMail: async mail => { if (refuse) throw new MailError('发信账号或密码不对。'); sent.push(mail.to); }}); await r.enter();
+  assert.deepEqual((await r.call('GET', 'signup')).body, {open: false, mailReady: false, mail: {host: '', port: 587, account: '', from: ''}});
+  assert.equal((await r.call('PATCH', 'signup', {open: true})).body.error.code, 'NO_MAIL');
+  const mail = {host: 'smtp.example.com', port: 465, account: 'me@example.com', password: 'mail-pass', testTo: 'you@example.com'};
+  assert.equal((await r.call('PUT', 'signup/mail', mail)).body.error.message, '发信账号或密码不对。'); assert.equal(r.options.SMTPServer, undefined, 'a wrong password changes nothing');
+  assert.equal((await r.call('PUT', 'signup/mail', {...mail, host: '127.0.0.1'})).status, 400);
+  refuse = false;
+  assert.equal((await r.call('PUT', 'signup/mail', mail)).body.mailReady, true); assert.deepEqual(sent, ['you@example.com']); assert.equal(r.options.SMTPToken, 'mail-pass');
+  assert.equal((await r.call('PATCH', 'signup', {open: true})).body.open, true);
+  const {code} = (await r.call('POST', 'invites', {room: 3, note: '同学'})).body; assert.match(code, /^[A-Z0-9]{5}-[A-Z0-9]{5}$/);
+  const [row] = (await r.call('GET', 'invites')).body; assert.deepEqual([row.room, row.used, row.note, row.enabled, row.tail], [3, 0, '同学', true, code.slice(-4)]); assert.ok(!JSON.stringify(row).includes(code));
+  assert.equal((await r.call('PATCH', `invites/${row.id}`, {enabled: false})).body.enabled, false);
+  assert.deepEqual((await r.call('GET', `invites/${row.id}/people`)).body, []);
+  assert.equal((await r.call('POST', 'invites', {room: 0})).status, 400);
+});
+
+test('test mail over a real socket: login is checked and the letter arrives', async t => {
+  const got = [], server = net.createServer(socket => {
+    let data = false; socket.write('220 hi\r\n');
+    socket.on('error', () => {});
+    socket.on('data', chunk => { for (const line of String(chunk).split('\r\n').filter(Boolean)) {
+      if (data) { if (line === '.') { data = false; socket.write('250 ok\r\n'); } else got.push(line); continue; }
+      if (line.startsWith('EHLO')) socket.write('250-hi\r\n250 AUTH PLAIN LOGIN\r\n');
+      else if (line.startsWith('AUTH')) socket.write(Buffer.from(line.split(' ')[2], 'base64').toString() === '\0me\0pw' ? '235 ok\r\n' : '535 no\r\n');
+      else if (line === 'DATA') { data = true; socket.write('354 go\r\n'); } else socket.write('250 ok\r\n');
+    } });
+  });
+  const port = await new Promise(done => server.listen(0, '127.0.0.1', () => done(server.address().port))); t.after(() => server.close());
+  const via = {secure: () => net.connect(port, '127.0.0.1')}, mail = {host: 'x', port: 465, account: 'me', password: 'pw', from: 'a@b.c', to: 'd@e.f'};
+  await sendTest(mail, via); assert.ok(got.includes('To: <d@e.f>'));
+  await assert.rejects(sendTest({...mail, password: 'bad'}, via), /密码不对/);
+});
 
 test('platforms: counts, account rows and quota arrive without anything secret', async t => {
   const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();

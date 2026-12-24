@@ -7,6 +7,7 @@
 //   POST   /events                  电脑发一条提醒（任务完成、等你确认）        ┐ 用 link_token
 //   GET    /events?after=0          手机按序号取提醒                              ┘
 //   GET    /membership             会员档位和这周用量；POST /membership/redeem 用兑换码（见 membership.mjs；都也接受 link_token）
+//   /signup、/password              注册和找回密码，不用登录（见 signup.mjs）；GET /user/reset 是邮件里那条链接的页面
 //   WS     /link/host               电脑常驻连接                                  ┐ 请求头 X-Pinkie-Link: <link_token>
 //   WS     /link/to/{电脑编号}       手机连这台电脑，数据原样转给电脑上的网关      ┘
 //   WS     /  + 请求头 X-Pinkie-Host  同上；手机 App 的网关地址只认域名、不带路径，用请求头指路
@@ -19,6 +20,7 @@ import {createRequire} from 'node:module';
 import {DatabaseSync} from 'node:sqlite';
 import {pathToFileURL} from 'node:url';
 import {createMembership} from './membership.mjs';
+import {createSignup} from './signup.mjs';
 import {OPEN, TEXT, BINARY, CLOSE, MAX_FRAME, encode, decode, safeCode, safeReason} from '../mode-architecture/phone-link-protocol.mjs';
 
 const MAX_BODY = 64 * 1024;
@@ -85,13 +87,14 @@ export function createRelay({base, fetchImpl = globalThis.fetch, now = Date.now}
     return user;
   }
   const forget = userId => { for (const [key, hit] of cache) if (hit.user.id === userId) cache.delete(key); };
-  return {request, identify, forget};
+  return {request, identify, forget, base, fetchImpl};
 }
 
 export function createLinkServer({store, relay, admin = null, WebSocketServer, now = Date.now, perMinute = 120, pingMs = 30_000, log = console.log}) {
   const {s} = store;
-  // 没配管理员令牌就没有会员功能，其他照常。
-  const membership = admin && createMembership({db: store.db, HttpError, now, request: (route, init) => relay.request(admin.token, route, {...init, userId: admin.userId})});
+  // 没配管理员令牌就没有会员和注册，其他照常。
+  const signup = admin && createSignup({db: store.db, base: relay.base, fetchImpl: relay.fetchImpl, admin, HttpError, now, throttle});
+  const membership = admin && createMembership({db: store.db, HttpError, now, allowed: signup.allowed, request: (route, init) => relay.request(admin.token, route, {...init, userId: admin.userId})});
   const hosts = new Map();   // 电脑编号 → {ws, userId, phones: Map<路号, ws>, next}
   const hits = new Map();
   const wss = new WebSocketServer({noServer: true, maxPayload: MAX_FRAME, perMessageDeflate: false});
@@ -179,6 +182,13 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
     const at = `${req.method} ${pathOf(req)}`;
     if (at === 'GET /health') { store.db.prepare('SELECT 1').get(); return {ok: true, hosts: hosts.size}; }
     throttle(`ip:${ipOf(req)}`, perMinute * 4);
+    if (/^(GET|POST) \/(signup|password)(\/|$)/.test(at)) {
+      if (!signup) throw new HttpError(503, 'SIGNUP_CLOSED', '现在还不能注册。');
+      const ip = ipOf(req);
+      if (at === 'GET /signup') return {open: await signup.open()};
+      const step = {'POST /signup/code': signup.sendCode, 'POST /signup': signup.register, 'POST /password/code': signup.sendReset, 'POST /password/reset': signup.reset}[at];
+      if (step) return step(await readBody(req), ip);
+    }
     if (at === 'DELETE /self') { const device = linkDevice(req); forgetDevice(device.user_id, device.id); return {ok: true}; }
     if (at === 'POST /events') {
       const device = linkDevice(req);
@@ -262,6 +272,12 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
 
   const server = http.createServer({requestTimeout: 30_000, headersTimeout: 10_000}, async (req, res) => {
     let status = 200, body;
+    if (signup && req.method === 'GET' && pathOf(req) === '/user/reset') {
+      const html = await signup.page().catch(() => null);
+      res.writeHead(html ? 200 : 500, {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
+        'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"});
+      res.end(html ?? ''); return;
+    }
     try { body = await route(req); }
     catch (error) {
       const known = error instanceof HttpError;
@@ -310,7 +326,7 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
   }, pingMs);
   timer.unref();
   const close = () => new Promise(resolve => { clearInterval(timer); for (const ws of wss.clients) ws.terminate(); server.close(resolve); server.closeAllConnections(); });
-  return {server, close};
+  return {server, close, signup};
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -319,6 +335,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const adminToken = String(process.env.RELAY_ADMIN_TOKEN || '');
   const admin = adminToken ? {token: adminToken, userId: Number(process.env.RELAY_ADMIN_ID) || 1} : null;
   const link = createLinkServer({store, WebSocketServer, admin, relay: createRelay({base: process.env.RELAY_BASE || 'http://10.88.0.1:3000'})});
+  // 界线要在开放注册之前记下来。
+  void link.signup?.lastOpenUser().catch(error => console.log('signup line not set yet:', error?.message));
   link.server.listen(port, '0.0.0.0', () => console.log(`cloud-link on ${port}`));
   for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => link.close().then(() => { store.close(); process.exit(0); }));
 }
