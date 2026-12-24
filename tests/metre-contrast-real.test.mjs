@@ -16,8 +16,9 @@ import {
 // 平时的 Metre 变量（laolao-metre-skin.css 日间 / 夜间两段），高对比关掉时必须原样
 const NORMAL = {
   // side：侧栏日期行 / 时间用的 --metre-side-muted（日间 #66625A，夜间跟 --metre-muted）
-  day: {muted: 'rgb(119, 115, 107)', side: 'rgb(102, 98, 90)', line: 'rgb(228, 226, 220)', strong: 'rgb(211, 208, 200)'},
-  night: {muted: 'rgb(145, 141, 132)', side: 'rgb(145, 141, 132)', line: 'rgb(39, 39, 37)', strong: 'rgb(57, 56, 53)'},
+  // 12-07 21:32 协调者裁定：弱化色日 #77736B → #5E5A53、夜 #918D84 → #A4A097（平时就过 4.5；日间平时和高对比同值）
+  day: {muted: 'rgb(94, 90, 83)', side: 'rgb(102, 98, 90)', line: 'rgb(228, 226, 220)', strong: 'rgb(211, 208, 200)'},
+  night: {muted: 'rgb(164, 160, 151)', side: 'rgb(164, 160, 151)', line: 'rgb(39, 39, 37)', strong: 'rgb(57, 56, 53)'},
 };
 
 // 在页面里：找侧栏和底栏状态带里字色等于弱化色、本身有字的元素，算它对后面第一层不透明底的对比度。
@@ -154,7 +155,12 @@ test('X4 real page: with prefers-contrast: more, Metre muted small text in sideb
       await page.waitForFunction(() => document.getAnimations().filter((a) => a instanceof CSSTransition).every((a) => a.playState !== 'running'), null, {timeout: 5000});
       const more = await page.evaluate(readContrast);
       console.log(`ℹ ${theme} more: tokens ${JSON.stringify(more.tokens)}; ${fmt(more.items)}`);
-      assert.notEqual(more.tokens.muted, NORMAL[theme].muted, `${theme}: 高对比时弱化色没换`);
+      // 12-07 21:32 起日间平时的弱化色已经是 #5E5A53，和高对比同值；日间只要求高对比时不比平时浅，夜间要求提亮。
+      const lumOf = (s) => (s.match(/[\d.]+/g) || []).slice(0, 3).map(Number)
+        .map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+      if (theme === 'day') assert.ok(lumOf(more.tokens.muted) <= lumOf(NORMAL.day.muted), `day: 高对比时弱化色反而变浅（${more.tokens.muted}）`);
+      else assert.ok(lumOf(more.tokens.muted) > lumOf(NORMAL.night.muted), `night: 高对比时弱化色没提亮（${more.tokens.muted}）`);
       assert.equal(more.tokens.side, more.tokens.muted, `${theme}: 高对比时侧栏日期 / 时间的 --metre-side-muted 没跟着弱化色加深（${more.tokens.side} vs ${more.tokens.muted}）`);
       assert.ok(more.items.length >= 1, `${theme}: 侧栏 / 状态带里没找到用弱化色的小字`);
       for (const i of more.items) assert.ok(i.ratio >= 4.5, `${theme}: ${i.el}「${i.text}」只有 ${i.ratio.toFixed(2)}:1 — ${fmt(more.items)}`);
