@@ -368,7 +368,7 @@
   }
 
   const MODEL_GROUP_ORDER = ["GPT", "Codex", "Gemini", "Gemma", "Claude", "Grok",
-    "DeepSeek", "Qwen", "Kimi", "GLM", "MiniMax", "混元", "Mistral", "Llama", "豆包", "Perplexity",
+    "DeepSeek", "Qwen", "Kimi", "GLM", "MiniMax", "混元", "讯飞星火", "Mistral", "Llama", "豆包", "Perplexity",
     "MiMo", "StepFun", "WorkBuddy", "Antigravity", "其他模型"];
   const MODEL_NAME_ORDER = new Intl.Collator("en", {numeric: true, sensitivity: "base"});
   // Availability comes from the gateway catalog, never a client-side list of
@@ -388,6 +388,7 @@
     })[family];
     if (/^(?:qwen|qwq)\d*[-_.]/.test(id)) return "Qwen";
     if (/^(?:hunyuan|hy\d+[a-z]*)(?:[-_.:]|$)/.test(id)) return "混元";
+    if (/^spark(?:[-_.:]|$)|^generalv\d|^4\.0ultra$/.test(id)) return "讯飞星火";
     const service = /^(minimax|doubao|perplexity|tab)(?:[-_.:]|$)/.exec(id)?.[1];
     if (service) return ({minimax: "MiniMax", doubao: "豆包", perplexity: "Perplexity", tab: "Antigravity"})[service];
     if (fullId.startsWith("workbuddy/")) return "WorkBuddy";
@@ -417,24 +418,21 @@
     const fullId = String(id || "").toLowerCase();
     if (doubaoWebName(fullId)) return "doubao";
     const model = fullId.split("/").at(-1);
-    if (/^(?:gemini|gemma|veo)(?:[-_.:]|$)/.test(model)) return "gemini";
-    const brand = /^(claude|codex|grok|groq|deepseek|mistral|minimax|doubao|perplexity)(?:[-_.:]|$)/.exec(model)?.[1];
-    if (brand) return brand;
-    if (/^(?:gpt|o1|o3|o4)(?:[-_.:]|$)/.test(model)) return "openai";
-    if (/^(?:kimi|moonshot)(?:[-_.:]|$)/.test(model)) return "kimi";
+    const word = /^(claude|codex|grok|groq|deepseek|mistral|minimax|doubao|perplexity|gemini|gemma|veo|gpt|o1|o3|o4|kimi|moonshot|space-bunny|glm|zai|llama|ollama|hunyuan|tab)(?:[-_.:]|$)/.exec(model)?.[1];
+    if (word) return ({gemma: "gemini", veo: "gemini", gpt: "openai", o1: "openai", o3: "openai", o4: "openai", moonshot: "kimi",
+      "space-bunny": "workbuddy", glm: "zai", llama: "ollama", tab: "antigravity"})[word] || word;
     if (/^(?:qwen|qwq)\d*(?:[-_.:]|$)/.test(model)) return "alibaba";
+    if (/^hy\d+[a-z]*(?:[-_.:]|$)/.test(model)) return "hunyuan";
     if (/^mimo[-_.]/.test(model)) return "mimo";
     if (/^step[-_.]/.test(model)) return "stepfun";
-    if (/^space-bunny(?:[-_.:]|$)/.test(model)) return "workbuddy";
-    if (/^(?:glm|zai)(?:[-_.:]|$)/.test(model)) return "zai";
-    if (/^(?:llama|ollama)(?:[-_.:]|$)/.test(model)) return "ollama";
-    if (/^(?:hunyuan|hy\d+[a-z]*)(?:[-_.:]|$)/.test(model)) return "hunyuan";
-    if (/^tab(?:[-_.:]|$)/.test(model)) return "antigravity";
-    return "";
+    // 没有图标的牌子：讯飞，以及名单外但名字带版本号的真模型（和 model-sync.mjs 的 VERSIONED_MODEL 同一套）。
+    const versioned = /^[a-z][a-z0-9.]*(?:[-_][a-z0-9.]+)*?[-_][a-z]{0,2}\d+(?:\.\d+)*[a-z]?(?=[-_.:]|$)/.test(model) && !/[-_](?:secondary|internal|fallback)$/.test(model);
+    return versioned || /^spark(?:[-_.:]|$)|^generalv\d|^4\.0ultra$/.test(model) ? "crossmodel" : "";
   }
   function modelBrand(provider, id) {
     const source = String(provider || "").toLowerCase();
-    return idBrand(id) || (String(id || "").toLowerCase().startsWith("workbuddy/") ? "workbuddy" : "")
+    const own = idBrand(id);
+    return (own !== "crossmodel" && own) || (String(id || "").toLowerCase().startsWith("workbuddy/") ? "workbuddy" : "")
       || ({anthropic: "claude", openai: "openai", google: "gemini", xai: "grok",
         deepseek: "deepseek", mistral: "mistral", moonshot: "kimi", alibaba: "alibaba",
         zai: "zai", ollama: "ollama", groq: "groq", minimax: "minimax", doubao: "doubao"})[source] || "crossmodel";
