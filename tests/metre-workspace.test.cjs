@@ -222,6 +222,51 @@ test('S1: Esc with the filter menu open closes only the menu, before the sidebar
   assert.equal(env.api.menuEscape(key({key: 'Escape'})), false, '再按一次交给别人（这时才收抽屉）');
 });
 
+// A comma in :is(), :has() or a quoted attribute is not a new selector.
+function splitTopLevelSelectors(rule) {
+  const selectors = [];
+  let start = 0, parens = 0, brackets = 0, quote = '';
+  for (let i = 0; i < rule.length; i++) {
+    const char = rule[i];
+    if (char === '\\') {
+      i++;
+    } else if (quote) {
+      if (char === quote) quote = '';
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === '[') {
+      brackets++;
+    } else if (char === ']') {
+      brackets--;
+    } else if (!brackets && char === '(') {
+      parens++;
+    } else if (!brackets && char === ')') {
+      parens--;
+    } else if (char === ',' && parens === 0 && brackets === 0) {
+      selectors.push(rule.slice(start, i).trim());
+      start = i + 1;
+    }
+    assert.ok(parens >= 0 && brackets >= 0, 'unbalanced selector list');
+  }
+  assert.ok(!quote && parens === 0 && brackets === 0, 'unbalanced selector list');
+  selectors.push(rule.slice(start).trim());
+  return selectors;
+}
+
+function assertMetreSelectors(rule) {
+  for (const sel of splitTopLevelSelectors(rule)) {
+    assert.ok(sel.startsWith('html[data-laolao-mode="metre"]') || sel.startsWith('html:not([data-laolao-mode="metre"])'), `只对 Metre 生效：${sel}`);
+  }
+}
+
+test('S1: nested selector lists stay intact and an unscoped top-level branch still fails', () => {
+  const scoped = 'html[data-laolao-mode="metre"] .row:not(:has(:is(.running, [data-value="a,b"])))';
+  const other = 'html:not([data-laolao-mode="metre"]) .pk-mw-filter-menu';
+  assert.deepEqual(splitTopLevelSelectors(`${scoped}, ${other}`), [scoped, other]);
+  assert.doesNotThrow(() => assertMetreSelectors(`${scoped}, ${other}`));
+  assert.throws(() => assertMetreSelectors(`${scoped}, .outside`), /只对 Metre 生效：\.outside/);
+});
+
 test('S1: the stylesheet hides only rows (and emptied groups) without the chosen marker, Metre only, no !important', async () => {
   const {nativeWorkspaceCss} = await import('./helpers/native-workspace-css.mjs');
   const css = await nativeWorkspaceCss();
@@ -237,9 +282,7 @@ test('S1: the stylesheet hides only rows (and emptied groups) without the chosen
     }
   }
   for (const rule of flat.split('}').map((r) => r.split('{')[0].trim()).filter(Boolean)) {
-    for (const sel of rule.split(',').map((s) => s.trim())) {
-      assert.ok(sel.startsWith('html[data-laolao-mode="metre"]') || sel.startsWith('html:not([data-laolao-mode="metre"])'), `只对 Metre 生效：${sel}`);
-    }
+    assertMetreSelectors(rule);
   }
 });
 
