@@ -9,19 +9,21 @@ export async function checkNativeRoundtable(){
   const installed=installRealControlUi();
   let baseline, candidate, browser;
   const hasLegacy=fs.existsSync(path.join(REPO_ROOT,'ui/injections/laolao-roundtable-entry.js'));
+  const hasLegacyParty=fs.existsSync(path.join(REPO_ROOT,'ui/injections/laolao-party-entry.js'));
   const reports=[];
   try{
     const controlUiDir=path.join(installed.runDir,'native-roundtable');
     fs.cpSync(installed.controlUiDir,controlUiDir,{recursive:true});
     const index=path.join(controlUiDir,'index.html');
-    fs.writeFileSync(index,fs.readFileSync(index,'utf8').replace(/<script\b[^>]*\bsrc=["'][^"']*laolao-roundtable-entry\.js[^"']*["'][^>]*>\s*<\/script>/gi,''));
+    fs.writeFileSync(index,fs.readFileSync(index,'utf8').replace(/<script\b[^>]*\bsrc=["'][^"']*laolao-(?:party|roundtable)-entry\.js[^"']*["'][^>]*>\s*<\/script>/gi,''));
     fs.rmSync(path.join(controlUiDir,'laolao-roundtable-entry.js'),{force:true});
-    if(hasLegacy)baseline=await startRealUiServer({...installed,ports:[0]});
+    fs.rmSync(path.join(controlUiDir,'laolao-party-entry.js'),{force:true});
+    if(hasLegacy||hasLegacyParty)baseline=await startRealUiServer({...installed,ports:[0]});
     candidate=await startRealUiServer({...installed,controlUiDir,ports:[0]});
     browser=await launchRealBrowser();
     for(const theme of ['day','night']){
       const snaps=[];
-      for(const [kind,server] of (hasLegacy?[['legacy',baseline],['native',candidate]]:[['native',candidate]])){
+      for(const [kind,server] of ((hasLegacy||hasLegacyParty)?[['legacy',baseline],['native',candidate]]:[['native',candidate]])){
         const {context,page,pageErrors}=await openRealScenePage(browser,server.origin,'home-learning',theme,{withHistory:true});
         try{
           const entry=page.locator('#pinkie-roundtable-entry');
@@ -62,10 +64,10 @@ export async function checkNativeRoundtable(){
           });
           if(kind==='native'){
             assert.equal(await page.locator('script[src*="laolao-roundtable-entry.js"]').count(),0);
-            assert.equal(await page.locator('script[src*="laolao-party-entry.js"]').count(),1,'mixed legacy party remains');
+            assert.equal(await page.locator('script[src*="laolao-party-entry.js"]').count(),0,'native party owns its rail entry');
             assert.equal(await page.locator('#pinkie-roundtable-entry-style').count(),1);
             const quiet=await page.evaluate(()=>window.__pinkieQuiet.list().map(x=>x.name));
-            assert.ok(quiet.includes('party-entry'));
+            assert.ok(!quiet.includes('party-entry'),'native party has no legacy polling registration');
             assert.ok(!quiet.includes('roundtable-entry'),'native roundtable has no legacy polling registration');
             // Test both existing-entry mount orders, including the train#625
             // roundtable-before-moon case. Invoke the production mode sync.
@@ -99,18 +101,21 @@ export async function checkNativeRoundtable(){
               window.dispatchEvent(new Event('laolao:modechange'));
             });
             await entry.waitFor({state:'detached'});
+            await page.locator('#pinkie-party-entry').waitFor({state:'detached'});
             await page.evaluate(()=>{
               document.documentElement.setAttribute('data-laolao-mode','learning');
               window.dispatchEvent(new Event('laolao:modechange'));
             });
             await entry.waitFor({state:'visible'});
+            await page.locator('#pinkie-party-entry').waitFor({state:'visible'});
+            assert.equal(await page.locator('#pinkie-party-entry').count(),1);
             assert.equal(await entry.count(),1);
           }
           assert.deepEqual(pageErrors,[]);
         }finally{await context.close()}
       }
       let diff=null;
-      if(hasLegacy){
+      if(hasLegacy||hasLegacyParty){
         diff=comparePng(snaps[1],snaps[0],{channelTolerance:10});
         assert.ok(!diff.dimensionMismatch&&diff.diffPercent<=0.1,theme+' native roundtable diff '+diff.diffPercent+'%');
       }

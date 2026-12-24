@@ -9,37 +9,42 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (f) => fs.readFileSync(path.join(root, 'ui/injections', f), 'utf8');
-const PS = read('laolao-power-settings.css');
+const native = (await controlStyles('--pp-ink:', '.pinkie-power__reset')).replace(/\[data-(theme(?:-mode)?|color-scheme)=dark\]/g, '[data-$1="dark"]');
+const firstPower = native.indexOf('#pinkie-power{--pp-ink:');
+const lastPower = native.indexOf('#pinkie-update-v2{', firstPower);
+assert.ok(firstPower >= 0 && lastPower > firstPower, 'native power settings stylesheet block');
+const PS = native.slice(firstPower, lastPower);
 const NIGHT = read('laolao-night.css');
 const ENTRIES = ['html[data-pinkie-night]', 'html[data-theme-mode="dark"]', 'html[data-theme="dark"]', 'html[data-color-scheme="dark"]'];
-const B80_BLOCK = /\/\* B80 夜：[^\n]*\*\/\n(?:[^\n]+\n)+?\n/;
-const RESET_DAY = '#pinkie-power .pinkie-power__reset { border: 1.5px solid #b0648c;';
-const RESET_DAY_OLD = '#pinkie-power .pinkie-power__reset { border: 1.5px solid var(--pp-line);';
+const nightScope = ':is(html[data-pinkie-night],html[data-theme-mode="dark"],html[data-theme="dark"],html[data-color-scheme="dark"])';
+const firstB80 = PS.indexOf(nightScope + ' #pinkie-power .pinkie-power__close{');
+const entryEnd = PS.indexOf('html[data-pinkie-night][data-pinkie-power-open] #pinkie-power-entry{', firstB80);
+assert.ok(firstB80 >= 0 && entryEnd > firstB80, 'exact B80 corrections in the native sheet');
+const B80_BLOCK = PS.slice(firstB80, PS.indexOf('}', entryEnd) + 1);
+const RESET_DAY = '#pinkie-power .pinkie-power__reset{border:1.5px solid #b0648c;';
+const RESET_DAY_OLD = '#pinkie-power .pinkie-power__reset{border:1.5px solid var(--pp-line);';
 const undoDay = (css) => { assert.ok(css.includes(RESET_DAY), '找到日间重置钮描边'); return css.replace(RESET_DAY, RESET_DAY_OLD); };
 
 test('静态：进阶调节夜间块每条规则都认 4 个入口；B80 新规则不用 !important', () => {
-  const night = PS.slice(PS.indexOf('/* ── 黑夜'), PS.indexOf('/* 右侧工作栏里的入口'));
+  const night = PS.slice(PS.indexOf(nightScope), PS.indexOf('#pinkie-power-entry{display:flex'));
   const rules = [...night.matchAll(/([^{}]+)\{[^}]*\}/g)].filter((m) => !m[1].includes('#pinkie-power-entry'));
   assert.ok(rules.length >= 14, `夜间块规则数 ${rules.length}`);
   for (const [, sel] of rules) for (const e of ENTRIES) assert.ok(sel.includes(e), `${sel.trim().split('\n')[0]} 缺 ${e}`);
-  const block = PS.match(B80_BLOCK);
+  const block = B80_BLOCK;
   assert.ok(block, '找到 B80 夜间块');
-  assert.doesNotMatch(block[0], /!important/);
-  for (const sel of ['__close {', '__close:hover {', '__reset {', '__reset:hover {', '#pinkie-power-entry:hover {', '[data-pinkie-power-open] #pinkie-power-entry {']) {
-    assert.ok(block[0].includes(sel), `B80 块含 ${sel}`);
+  assert.doesNotMatch(block, /!important/);
+  for (const sel of ['__close{', '__close:hover{', '__reset{', '__reset:hover{', '#pinkie-power-entry:hover{', '[data-pinkie-power-open] #pinkie-power-entry{']) {
+    assert.ok(block.includes(sel), `B80 块含 ${sel}`);
   }
 });
 
-async function launch(t) {
-  const {playwright} = await import('../tools/study-desk/harness.mjs');
-  let lib;
-  try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return null; }
-  const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-  try { return await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
-  catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return null; }
+async function launch() {
+  return launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
 }
 
 const isDark = (attrs) => /dark|night/.test(attrs);

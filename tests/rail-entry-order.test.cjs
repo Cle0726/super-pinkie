@@ -11,7 +11,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const read = (name) => fs.readFileSync(path.join(__dirname, '../ui/injections', name), 'utf8');
-const SOURCES = {domWatch: read('laolao-dom-watch.js'), party: read('laolao-party-entry.js')};
+const SOURCES = {domWatch: read('laolao-dom-watch.js')};
 const ORDER = ['pinkie-night-rail-entry', 'pinkie-laser-rail-entry', 'laolao-browser-workspace-entry', 'pinkie-party-entry', 'pinkie-roundtable-entry', 'pinkie-power-entry'];
 
 class Element {
@@ -73,6 +73,6 @@ test('every mount order of the six rail entries gives the same column', () => {
 
 // The legacy roundtable is now retired. Both existing-entry load orders,
 // the train#625 roundtable-before-moon case, the no-placeInRail fallback and
-// duplicate prevention run against the compiled native rail with retained
-// legacy party in roundtable_ui.test.cjs. Keep all 720 shared placement
+// duplicate prevention run against the compiled native rail in
+// roundtable_ui.test.cjs and party-entry.test.cjs. Keep all 720 shared placement
 // permutations here: other legacy consumers still use domWatch.placeInRail.

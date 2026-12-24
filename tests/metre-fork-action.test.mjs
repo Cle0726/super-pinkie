@@ -1,3 +1,5 @@
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {nativeSkinRules,ruleText} from './helpers/native-skin-style.mjs';
 // 11-24 ui2：悬停助手消息时「从这里分出去」键（laolao-session-cards.css：绝对定位在气泡右上角）盖住第一行正文。
 // main 上 1440 / 1024 / 820 × 日夜都有（uireview ui-1124-2035.md 第五节第 3 条）。
 // Metre 的修法（不改静止排版，metre-board 真页面基线不变）：
@@ -38,7 +40,7 @@ const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 // 起不来就跟以前一样让这个测试失败，不改成跳过。
 let sharedBrowserPromise = null;
 function sharedBrowser() {
-  sharedBrowserPromise ??= playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+  sharedBrowserPromise ??= launchRealBrowser(engine, playwright());
   return sharedBrowserPromise;
 }
 const launch = async () => {
@@ -221,7 +223,7 @@ const STEP = '.chat-bubble[data-message-id="msg:assistant:8:0"]';
 const NATIVE_TS = '<style>.chat-group-timestamp { color: #77736B; opacity: .7; } :where(html[data-pinkie-night]) .chat-group-timestamp { color: #918D84; }</style>';
 const STEP_NEW = 'right: 6px; z-index: 1; width: 80px; min-height: 26px; padding: 0; justify-content: center; font-size: 11px; line-height: 1.2; border-radius: 0 0 6px 6px; }';
 const STEP_TAB = / html\[data-laolao-mode="metre"\]:not\(#_m1\):not\(#_m2\) \.chat-group\.assistant\.chat-group--timeline-step > \.chat-group-messages:is\(:hover, :focus-within\) > [^{]*::after \{ background:[^}]*\}/;
-const TS_RULE = / html\[data-laolao-mode="metre"\] \.chat-group:is\(:hover, :focus-within\) \.chat-group-footer \.chat-group-timestamp \{[^}]*\}/;
+const TS_RULE = /html\[data-laolao-mode="metre"\] \.chat-group:is\(:hover, :focus-within\) \.chat-group-footer \.chat-group-timestamp \{[^}]*\}/;
 const stepAndTime = (tab) => tab.evaluate((sel) => {
   const px = (c) => { const cv = document.createElement('canvas'); cv.width = cv.height = 1; const x = cv.getContext('2d'); x.fillStyle = '#000'; x.fillStyle = c; x.fillRect(0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3); };
   const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
@@ -235,7 +237,7 @@ const stepAndTime = (tab) => tab.evaluate((sel) => {
 }, STEP);
 for (const night of [false, true]) {
   test(`Metre（真浏览器，${night ? '夜间' : '日间'}）：工作过程步骤键 11px / 26px 高、右沿 6px、悬停时挂在上面气泡下沿；原生时间戳悬停时 ≥ 4.5:1；反例：去掉规则就不行 (${engine})`, {timeout: 120_000}, async () => {
-    const cards = inj('laolao-session-cards.css'); const skin = inj('laolao-metre-skin.css'); const chat = inj('laolao-metre-chat.css');
+    const cards = inj('laolao-session-cards.css'); const skin = inj('laolao-metre-skin.css'); const chat = (await nativeSkinRules()).filter(rule => rule.selector.includes('.chat-group-timestamp') && rule.selector.includes('data-laolao-mode')).map(ruleText).join('\n');
     assert.ok(skin.includes(STEP_NEW), '找不到工作过程步骤键的字号 / 右沿写法');
     assert.match(skin, STEP_TAB, '找不到工作过程步骤键悬停时的归属底片');
     assert.match(chat, TS_RULE, '找不到 Metre 下原生时间戳的对比度规则');

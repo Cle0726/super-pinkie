@@ -1,45 +1,67 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const vm=require('node:vm');
-const source=fs.readFileSync(require('node:path').join(__dirname,'../ui/injections/laolao-party-entry.js'),'utf8');
-function fixture(){
-  class Element{
-    constructor(tag){this.tag=tag;this.children=[];this.parentElement=null;this.attributes={};}
-    append(...nodes){for(const node of nodes){node.remove();node.parentElement=this;this.children.push(node);}}
-    insertBefore(node,ref){if(!ref)return this.append(node);node.remove();node.parentElement=this;this.children.splice(this.children.indexOf(ref),0,node);}
-    querySelector(selector){return this.children.find(n=>selector.split(',').some(s=>s.trim()===`#${n.id}`))||null;}
-    remove(){if(this.parentElement)this.parentElement.children=this.parentElement.children.filter(n=>n!==this);this.parentElement=null;}
-    setAttribute(k,v){this.attributes[k]=v;}
-  }
-  const root=new Element('html'),head=new Element('head'),sidebar=new Element('section');
-  let rail=new Element('aside'),observer;
-  root.append(head,sidebar,rail);
-  const walk=n=>[n,...n.children.flatMap(walk)];
-  const old=new Element('a');old.id='pinkie-party-entry';sidebar.append(old);
-  const document={head,documentElement:root,currentScript:{src:'http://127.0.0.1:18789/laolao-party-entry.js'},
-    querySelector:selector=>selector==='.chat-workspace-rail'?rail:null,
-    getElementById:id=>walk(root).find(n=>n.id===id),createElement:tag=>new Element(tag)};
-  const native=[],messages=[];
-  vm.runInNewContext(source,{document,location:{href:'http://127.0.0.1:18789/'},URL,
-    window:{__laolaoToast:text=>messages.push(text),webkit:{messageHandlers:{laolaoParty:{postMessage:v=>native.push(v)}}},Pinkie:{domWatch:{poll:fn=>{observer=fn;return{stop(){}};}}}},
-    requestAnimationFrame:fn=>fn(),setInterval:fn=>{observer=fn;return 0;},
-    MutationObserver:class{constructor(fn){observer=fn;}observe(){}}});
-  return{document,sidebar,native,messages,observer,rail:()=>rail,replaceRail(){rail.remove();rail=new Element('aside');root.append(rail);observer();},removeRail(){rail.remove();rail=null;observer();}};
-}
-test('entry moves from old sidebar to right rail with real princess asset',()=>{
-  const f=fixture(),link=f.document.getElementById('pinkie-party-entry');
-  assert.equal(link.parentElement,f.rail());assert.equal(f.sidebar.children.length,0);
-  assert.equal(link.children[0].src,'http://127.0.0.1:18789/laolao-party-avatar-v1.png');
-  assert.equal(link.children[1].textContent,'派对空间');
-  assert.equal(link.tag,'button');assert.equal(link.href,undefined);
-  link.onclick();
-  assert.deepEqual(f.native,[]);
-  assert.deepEqual(f.messages,['这个模式还在开发中，碧琪先陪你在这里聊吧。']);
-});
-test('entry survives rail replacement without duplicates or floating on other pages',()=>{
-  const f=fixture();f.observer();f.observer();assert.equal(f.rail().children.length,1);
-  f.replaceRail();assert.equal(f.rail().children.length,1);
-  assert.equal(f.document.getElementById('pinkie-party-entry').parentElement,f.rail());
-  f.removeRail();assert.equal(f.document.getElementById('pinkie-party-entry'),undefined);
+
+// Exercise the actual compiled skin, native rail mount, and renderer with
+// the official Control UI package. The old source-VM fixture could not
+// exercise the native ref/mode-event lifecycle or the real asset.
+test('entry mounts in the native rail with real princess asset and survives rail replacement', {timeout:180000}, async t=>{
+  const {withNativeRail,ENTRY_ORDER,ENTRY_NOTICE}=await import('./helpers/native-rail-entry-check.mjs');
+  await withNativeRail(async({page,context,pageErrors})=>{
+    const party=page.locator('#pinkie-party-entry');
+    const rail=page.locator('.chat-workspace-rail');
+    const shape=await party.evaluate(el=>({parent:el.parentElement.classList.contains('chat-workspace-rail'),tag:el.tagName,type:el.type,title:el.title,href:el.getAttribute('href'),text:el.textContent,asset:new URL(el.querySelector('img').src).pathname}));
+    assert.deepEqual(shape,{parent:true,tag:'BUTTON',type:'button',title:'派对空间（开发中）',href:null,text:'派对空间',asset:'/laolao-party-avatar-v1.png'});
+    await page.waitForFunction(()=>document.querySelector('#pinkie-party-entry img')?.naturalWidth>0);
+    assert.deepEqual(await rail.evaluate((node,ids)=>[...node.children].map(el=>el.id).filter(id=>ids.includes(id)),ENTRY_ORDER),ENTRY_ORDER);
+    assert.equal(await page.locator('script[src*="laolao-party-entry.js"]').count(),0);
+    assert.equal(await page.locator('#pinkie-party-entry-style').count(),1);
+    assert.ok(!(await page.evaluate(()=>window.__pinkieQuiet.list().map(x=>x.name))).includes('party-entry'));
+    const url=page.url(),composer=page.locator('.agent-chat__composer-combobox textarea:visible,.agent-chat__input textarea:visible').first();
+    const draft='合成草稿，保留不发送';
+    await composer.fill(draft);
+    await page.evaluate(()=>{
+      window.__testPartyNativeCalls=[];
+      Object.defineProperty(window,'webkit',{value:{messageHandlers:{laolaoParty:{postMessage:value=>window.__testPartyNativeCalls.push(value)}}},configurable:true});
+    });
+    const outbound=[];
+    const block=route=>{outbound.push(route.request().url());return route.abort()};
+    await context.route(url=>url.port==='18889'||url.pathname.startsWith('/party/'),block);
+    for(const activate of [()=>party.click(),()=>party.press('Enter')]){
+      await page.evaluate(()=>document.querySelector('.laolao-toast')?.classList.remove('laolao-toast--show'));
+      await activate();
+      await page.getByText(ENTRY_NOTICE,{exact:true}).waitFor({state:'visible'});
+      assert.equal(page.url(),url);
+      assert.equal(context.pages().length,1);
+      assert.equal(await composer.inputValue(),draft);
+    }
+    assert.deepEqual(outbound,[]);
+    assert.deepEqual(await page.evaluate(()=>window.__testPartyNativeCalls),[]);
+    // Move the old entry outside its rail, then trigger the production mode
+    // sync repeatedly. It must remove the old node, not duplicate it.
+    await page.evaluate(()=>{
+      document.body.append(document.querySelector('#pinkie-party-entry'));
+      window.dispatchEvent(new Event('laolao:modechange'));
+      window.dispatchEvent(new Event('laolao:modechange'));
+    });
+    await rail.locator('#pinkie-party-entry').waitFor();
+    assert.equal(await party.count(),1);
+    assert.deepEqual(await rail.evaluate((node,ids)=>[...node.children].map(el=>el.id).filter(id=>ids.includes(id)),ENTRY_ORDER),ENTRY_ORDER);
+    // Native mode sync is also invoked after rail rerender. A replacement
+    // rail receives exactly one entry; without the rail no entry may float.
+    await page.evaluate(()=>{
+      const old=document.querySelector('.chat-workspace-rail');
+      const replacement=old.cloneNode(false);
+      old.replaceWith(replacement);
+      window.dispatchEvent(new Event('laolao:modechange'));
+    });
+    await rail.locator('#pinkie-party-entry').waitFor();
+    assert.equal(await party.count(),1);
+    await page.evaluate(()=>{
+      document.body.append(document.querySelector('#pinkie-party-entry'));
+      document.querySelector('.chat-workspace-rail').remove();
+      window.dispatchEvent(new Event('laolao:modechange'));
+    });
+    await party.waitFor({state:'detached'});
+    assert.deepEqual(pageErrors,[]);
+  });
 });
