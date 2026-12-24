@@ -247,7 +247,7 @@ test('A9 Metre 夜间装到桌面对话框主按钮字对比度 ≥ 4.5:1（uire
   assert.equal(accent.toUpperCase(), '#93A5EE');
   assert.ok(ratio('#FFFFFF', accent) < 4.5, '白字本来就不够，这条测试才有意义');
   // 主按钮字跟 --pk-apps-on-accent 走，默认仍是白字（日间和别的对话框不变）。
-  assert.match(read('laolao-artifacts.css'), /\.pk-apps-dialog\) \.laolao-modal__button--primary \{[^}]*color:var\(--pk-apps-on-accent,#fff\)/);
+  assert.match(nativeAppsCss, /\.pk-apps-dialog\) \.laolao-modal__button--primary \{[^}]*color:var\(--pk-apps-on-accent,\s*#fff\)/);
   // 只在 Metre 夜间、只在 .pk-apps-dialog 里换成面板深色。
   const rule = nativeAppsCss.match(/^html\[data-laolao-mode="metre"\]:is\(\[data-pinkie-night\],\[data-theme="dark"\]\) \.pk-apps-dialog \{ --pk-apps-on-accent:var\(--metre-surface,(#[0-9A-Fa-f]{6})\) \}$/m);
   assert.ok(rule, '夜间对话框要设 --pk-apps-on-accent');
@@ -271,7 +271,7 @@ test('A11 碧琪各模式下装到桌面 / 卸载确认主按钮字对比度 ≥
   assert.ok(day.length >= 5 && night.length >= 5, `读到日间 ${day.length}、夜间 ${night.length} 个强调色`);
   assert.ok(night.some(c => ratio([255, 255, 255], rgb(c)) < 4.5), '白字本来就不够，这条测试才有意义');
   // 主按钮底跟 --pk-apps-accent 走，默认仍是 --pa-accent（别的对话框不变）。
-  assert.match(read('laolao-artifacts.css'), /\.pk-apps-dialog\) \.laolao-modal__button--primary \{ background:var\(--pk-apps-accent,var\(--pa-accent\)\)/);
+  assert.match(nativeAppsCss, /\.pk-apps-dialog\) \.laolao-modal__button--primary \{ background:var\(--pk-apps-accent,\s*var\(--pa-accent\)\)/);
   const css = nativeAppsCss;
   const mix = css.match(/^html:not\(\[data-laolao-mode="metre"\]\):not\(\[data-pinkie-night\]\) \.pk-apps-dialog \{ --pk-apps-accent:color-mix\(in srgb,var\(--pa-accent\) (\d+)%,#000\) \}$/m);
   assert.ok(mix, '日间对话框要压暗主按钮底');
@@ -292,7 +292,7 @@ test('A12 跟进：权限勾选框跟主色、「更新成新版本」是主按�
   assert.match(css, /^\.pk-apps-dialog__perm input \{[^}]*accent-color:var\(--pk-apps-accent,var\(--pa-accent\)\)/m);
   // ② 「更新成新版本」带 pk-apps-update，底 / 字跟对话框主按钮同一套变量；设置卡片里也设了这套变量（日压暗、夜深字、Metre 夜面板色）。
   assert.match(js, /button\('更新成新版本', 'pk-apps-update'/);
-  assert.match(css, /^\.pk-apps-row \.pk-apps-update \{[^}]*background:var\(--pk-apps-accent,var\(--pa-accent\)\);color:var\(--pk-apps-on-accent,#fff\)/m);
+  assert.match(css, /^\.pk-apps-row \.pk-apps-update \{[^}]*background:var\(--pk-apps-accent,\s*var\(--pa-accent\)\);color:var\(--pk-apps-on-accent,\s*#fff\)/m);
   for (const [scope, value] of [
     ['html:not\\(\\[data-laolao-mode="metre"\\]\\):not\\(\\[data-pinkie-night\\]\\)', '--pk-apps-accent:color-mix\\(in srgb,var\\(--pa-accent\\) 85%,#000\\)'],
     ['html\\[data-pinkie-night\\]:not\\(\\[data-laolao-mode="metre"\\]\\)', '--pk-apps-on-accent:#2a2027'],
@@ -328,7 +328,7 @@ test('A14 协调者 22:00：共享对话框按钮有圆角形状（碧琪胶囊 
   assert.match(css, /^html\[data-laolao-mode="metre"\] :where\(\.laolao-modal\) \.laolao-modal__button \{ border-radius:6px \}$/m);
   // ② 作品库移除确认框不在共享皮肤里：基础按钮给跟弹层走的底 / 字，主按钮走 --pk-apps-*（CI 图 d7c99f35 夜间灰底深字 1.94）。
   assert.match(css, /^:where\(\.laolao-modal\) \.laolao-modal__button \{[^}]*background:color-mix\(in srgb,currentColor 7%,transparent\);color:inherit;/m);
-  assert.match(css, /^:where\(\.laolao-modal\) \.laolao-modal__button--primary \{ border-color:transparent;background:var\(--pk-apps-accent,var\(--pa-accent\)\);color:var\(--pk-apps-on-accent,#fff\);/m);
+  assert.match(css, /^:where\(\.laolao-modal\) \.laolao-modal__button--primary \{ border-color:transparent;background:var\(--pk-apps-accent,\s*var\(--pa-accent\)\);color:var\(--pk-apps-on-accent,\s*#fff\);/m);
   // ④ 箭头是 1px 右 / 下边框转 45°画的；减少动态效果那条把它的 transform 清成 none，就成了「⌟」。
   const reduce = theme.match(/@media \(prefers-reduced-motion: reduce\) \{\n  :is\(\.laolao-mode-menu__option,[^{]*\{\n    transition: none !important;\n    transform: none !important;/);
   assert.ok(reduce, '减少动态效果那条还在');
@@ -360,14 +360,15 @@ test('A13 共享皮肤主按钮（项目设置「保存」/ 快捷键一览）�
 test('A15 作品库「从作品库移除」确认框夜间也用实底深色（截图 #163@83b6812a confirm 夜：还是浅底）', () => {
   const root = path.resolve(import.meta.dirname, '..');
   const read = file => fs.readFileSync(path.join(root, 'ui/injections', file), 'utf8');
-  const css = read('laolao-artifacts.css');
+  const css = nativeAppsCss;
   // 确认框的 .pinkie-art-confirm 在遮罩上，弹层本身只有 .laolao-modal.pinkie-tools-modal，所以按「遮罩里的弹层」认。
-  const group = 'html\\[data-pinkie-night\\] \\.laolao-modal:is\\(\\.pinkie-project-settings,\\.pinkie-shortcuts,\\.pk-apps-dialog,\\.pinkie-art-confirm \\*\\)';
-  assert.match(css, new RegExp(`^${group} \\{ background:#2a2027 !important;color:#f3e9ef !important;`, 'm'), '夜间实底那条带上确认框');
-  assert.match(css, new RegExp(`^${group}::before \\{ display:none \\}$`, 'm'), '夜间去掉顶上的白高光');
-  assert.match(css, new RegExp(`^${group} \\.laolao-modal__button:not\\(\\.laolao-modal__button--primary\\) \\{ background:rgba\\(255,235,245,\\.08\\) !important;`, 'm'), '夜间「取消」用浅色描边底');
-  // 白天不动：小确认框照旧是玻璃，不进实底那组。
-  assert.match(css, /^html \.laolao-modal:is\(\.pinkie-project-settings,\.pinkie-shortcuts,\.pk-apps-dialog\) \{ background:#fff8fb !important;/m);
+  // Native port uses three non-matching IDs to retain specificity without
+  // !important. The exact colors and scope are still asserted.
+  const group = 'html\\[data-pinkie-night\\]:not\\(#_pa1\\):not\\(#_pa2\\):not\\(#_pa3\\) \\.laolao-modal:is\\(\\.pinkie-project-settings,\\.pinkie-shortcuts,\\.pk-apps-dialog,\\.pinkie-art-confirm \\*\\)';
+  assert.match(css, new RegExp(`^${group} \\{ background:#2a2027;color:#f3e9ef;`, 'm'), '夜间实底那条带上确认框');
+  assert.match(css, new RegExp(`^${group}(?:::|:)before \\{ display:none \\}$`, 'm'), '夜间去掉顶上的白高光');
+  assert.match(css, new RegExp(`^${group} \\.laolao-modal__button:not\\(\\.laolao-modal__button--primary\\) \\{ background:(?:#ffebf514|rgba\\(255,235,245,\\.08\\));`, 'm'), '夜间「取消」用浅色描边底');
+  assert.match(css, /^html:not\(#_pa1\):not\(#_pa2\):not\(#_pa3\) \.laolao-modal:is\(\.pinkie-project-settings,\.pinkie-shortcuts,\.pk-apps-dialog\) \{ background:#fff8fb;/m);
   assert.match(read('laolao-artifacts.js'), /el\('div', 'laolao-modal-mask pinkie-tools-mask pinkie-art-confirm'\)/);
 });
 
@@ -422,7 +423,7 @@ function fakeDom(source) {
 test('A10 卸载先弹碧琪确认框：取消 / Esc 什么都不动，确认才卸载并提示；卸载键是普通描边键（uireview 01:25Z ① ② ③）', async () => {
   const root = path.resolve(import.meta.dirname, '..');
   // ① 对话框非主按钮也在皮肤那组 :is() 里（主按钮 A9 已管）。
-  assert.match(fs.readFileSync(path.join(root, 'ui/injections/laolao-artifacts.css'), 'utf8'), /:is\([^)]*\.pk-apps-dialog\) \.laolao-modal__button \{/);
+  assert.match(nativeAppsCss, /:is\([^)]*\.pk-apps-dialog\) \.laolao-modal__button \{/);
   const dom = fakeDom(fs.readFileSync(path.join(root, 'ui/injections/laolao-desktop-apps.js'), 'utf8'));
   const flush = () => new Promise(resolve => setImmediate(resolve));
   const click = node => node.onclick({stopPropagation() {}});
