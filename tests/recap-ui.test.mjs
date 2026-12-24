@@ -43,8 +43,9 @@ async function setup(t) {
 
 // 假页面：首页那一列 + 「继续之前的工作」+ 设置弹层的滚动区；假网关记下每次调用。
 // The fixture-supplied theme tokens deliberately remain on its root so the
-// full native skin cannot replace these sentinels; the card must consume them.
-const PAGE = `<!doctype html><html data-theme-mode="light" style="--popover:#fffdfd;--metre-surface:#232321" data-laolao-mode="chat" data-laolao-startup-home="1" data-laolao-startup-ready="1"><head><meta charset="utf-8">
+// glass skin sets --popover with important priority: keep the fixture sentinel
+// authoritative so the card still has to consume the supplied token.
+const PAGE = `<!doctype html><html data-theme-mode="light" style="--popover:#fffdfd !important;--metre-surface:#232321" data-laolao-mode="chat" data-laolao-startup-home="1" data-laolao-startup-ready="1"><head><meta charset="utf-8">
 <style>:root{--text-strong:#1f1d1a;--muted-strong:#6b675f;--accent:#2f4bb0;--metre-line-strong:#393835;--metre-muted:#918D84;--metre-text:#ECEAE4;--metre-cobalt:#93A5EE;--laolao-home-col:min(720px,calc(100% - 48px))}
 body{background:linear-gradient(90deg,#f0a,#0af)} .chat-main{display:flex;flex-direction:column;height:700px}</style>
 </head><body><div class="chat-main"><section class="laolao-startup-home"></section><section class="laolao-startup-home__recent"><h3>继续之前的工作</h3></section></div>
