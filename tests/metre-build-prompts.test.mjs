@@ -1,4 +1,5 @@
-// Exercise a copy of the generator, never the checked-in prompt bank or injection.
+// Exercise a copy of the generator, never the checked-in prompt bank or retired injection.
+// The actual native bank is compared sentence-for-sentence by metre-skin-cat.test.cjs.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -6,7 +7,6 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {pathToFileURL} from 'node:url';
-import {runInNewContext} from 'node:vm';
 
 function fixture(t) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'metre 示例 50% #1-')));
@@ -23,7 +23,7 @@ function fixture(t) {
 }
 
 for (const mode of ['default', 'explicit']) {
-  test(`Metre prompt CLI generates matching JSON and JS in a special path (${mode})`, t => {
+  test(`Metre prompt CLI updates the JSON without recreating retired JS in a special path (${mode})`, t => {
     const {root, script, bank, js} = fixture(t);
     const args = [script];
     if (mode === 'explicit') {
@@ -38,13 +38,11 @@ for (const mode of ['default', 'explicit']) {
     const data = JSON.parse(fs.readFileSync(bank, 'utf8'));
     const sentence = mode === 'explicit' ? '指定‘[[输入]]’。' : '默认‘[[输入]]’。';
     assert.deepEqual(data.categories, [{id: 'demo', zh: '示例', en: 'Demo', note: '', user: [sentence], fable: []}]);
-    const sandbox = {};
-    runInNewContext(fs.readFileSync(js, 'utf8'), sandbox);
-    assert.deepEqual(JSON.parse(JSON.stringify(sandbox.LaolaoMetrePrompts)), data);
+    assert.equal(fs.existsSync(js), false, 'the retired Product injection stays absent');
   });
 }
 
-test('importing the Metre prompt helpers does not regenerate either output', async t => {
+test('importing the Metre prompt helpers does not modify the prompt bank or regenerate the retired injection', async t => {
   const {script, bank, js} = fixture(t);
   const {parseUserText} = await import(pathToFileURL(script).href);
   assert.equal(typeof parseUserText, 'function');
