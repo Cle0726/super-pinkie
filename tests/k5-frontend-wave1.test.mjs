@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
+import {settingsRule, settingsRoot} from './helpers/settings-native-css.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -16,11 +17,12 @@ test('sidebar drawer solid base and auto-hide breakpoints align with 1100px draw
   assert.match(css, /-webkit-backdrop-filter:\s*none;\s*backdrop-filter:\s*none !important;/);
 });
 
-test('user settings model picker wraps brand row and highlights selected model', () => {
-  const css = read('ui/injections/laolao-settings-user.css');
+test('user settings model picker wraps brand row and highlights selected model', async () => {
   const js = read('ui/injections/laolao-settings-user.js');
-  assert.match(css, /\.pinkie-user-settings__brand-row\s*\{[^}]*flex-wrap:\s*wrap;[^}]*overflow:\s*visible;/s);
-  assert.match(css, /\.pinkie-user-settings__model-choice\.is-selected\s*\{/);
+  const rule = await settingsRule(`${settingsRoot} .pinkie-user-settings__brand-row`, 'flex-wrap');
+  assert.equal(rule.decl['flex-wrap'], 'wrap');
+  assert.equal(rule.decl.overflow, 'visible');
+  await settingsRule(`${settingsRoot} .pinkie-user-settings__model-choice.is-selected`);
   assert.match(js, /classList\.toggle\("is-selected",\s*on\)/);
   assert.match(js, /setAttribute\("aria-selected",\s*String\(on\)\)/);
 });
@@ -73,8 +75,10 @@ test('WebKit backdrop-filter prefixes and vh fallbacks before dvh are present', 
   assert.match(native, /#pinkie-study-desk \.pinkie-desk-notes \.n-dialog::backdrop\{[^}]*-webkit-backdrop-filter:\s*blur\(8px\)/);
   assert.match(native, /#pinkie-study-desk \.v-dialog::backdrop\{[^}]*-webkit-backdrop-filter:\s*blur\(8px\)/);
   assert.match(native, /\.laolao-ask\{[^}]*max-height:calc\(100vh - 24px\);max-height:calc\(100dvh - 24px\)/);
+  // Practice is now supplied by the actual selected Core package. Preserve the vh-before-dvh fallback.
+  const practice = await controlStyles('.pinkie-practice-dialog');
+  assert.match(practice, /\.pinkie-practice-dialog\{[^}]*max-height:calc\(100vh[^;]*;max-height:calc\(100dvh[^;}]*/);
   for (const rel of [
-    'ui/injections/laolao-learning-practice.css',
     'ui/injections/laolao-memory.css',
     'ui/injections/laolao-model-picker.css',
   ]) {

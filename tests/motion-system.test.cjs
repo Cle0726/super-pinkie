@@ -5,7 +5,6 @@ const path = require('node:path');
 
 const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
 const css = read('ui/injections/laolao-motion-system.css');
-const modeMenuFx = read('ui/injections/laolao-mode-menu-fx.css');
 const rules = css.replace(/\/\*[\s\S]*?\*\//g, '');
 
 test('motion tokens are defined once and used instead of hard-coded timings', () => {
@@ -37,10 +36,11 @@ test('reduced motion zeroes every token and removes press offsets and entrances'
 });
 
 test('motion system loads after the theme on macOS and Windows with matching versions', async()=>{
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-motion-system.css', 'laolao-mode-menu-fx.css'], 'assets': []});
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-motion-system.css'], 'assets': []});
   await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-theme.css');
   assert.ok(head.indexOf('laolao-motion-system.css') > head.indexOf('pinkie-native-assets'));
-  assert.ok(head.indexOf('laolao-mode-menu-fx.css') > head.indexOf('laolao-motion-system.css'));
+  await (await import('./helpers/native-mode-menu-style.mjs')).assertNativeModeMenuRegistration();
   assert.doesNotMatch(css, /MutationObserver|<script/);
-  assert.doesNotMatch(modeMenuFx, /MutationObserver|<script/);
+  const {controlStyles}=await import('../tools/study-desk/control-assets.mjs');
+  assert.doesNotMatch(await controlStyles('.laolao-mode-button__portrait'), /MutationObserver|<script/);
 });

@@ -223,9 +223,21 @@ test('A4-9: the switch shows only Baton｜Virtuoso; Chinese only in the tooltip 
 const data = JSON.parse(read('briefs/metre-mode-1113/ref/metre-prompts.json'));
 function homeEnv() {
   const env = sandbox();
-  load(['laolao-metre-prompts.js', 'laolao-metre-home.js'], env);
+  // Keep the legacy home behavior fixture anchored to the approved user-sentence
+  // oracle. The separate native-bank test below guards actual shipped data.
+  env.ctx.LaolaoMetrePrompts = JSON.parse(JSON.stringify(data));
+  env.window.LaolaoMetrePrompts = env.ctx.LaolaoMetrePrompts;
+  load(['laolao-metre-home.js'], env);
   return {env, home: env.window.__pinkieMetreHome, bank: env.ctx.LaolaoMetrePrompts};
 }
+
+test('A4-10: native prompt bank matches the approved Product JSON sentence for sentence', async t => {
+  const {metrePage} = await import('./helpers/metre-page.mjs');
+  const page = await metrePage(t, () => Boolean(window.LaolaoMetrePrompts?.categories?.length));
+  const actual = await page.evaluate(() => window.LaolaoMetrePrompts);
+  assert.deepEqual(actual, data);
+  assert.equal(actual.categories.length, 54);
+});
 
 test('A4-10: the bank is the JSON sentence for sentence; every original line the user sent (11-13 and 11-17) is in it', () => {
   const {bank, home} = homeEnv();

@@ -19,12 +19,14 @@ const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 // three took 34.7 / 35.5 / 30.0 s. The other two passed only because their
 // launch has a wider budget; this one was cancelled at 30 s while still
 // waiting for Chrome. The test body itself keeps its 30 s budget.
-let browser, installed, entry;
+let browser, installed, entry, nativeStyles;
 before(async () => {
   installed = installRealControlUi({repoRoot: repo});
   const index = fs.readFileSync(path.join(installed.controlUiDir, 'index.html'), 'utf8');
   entry = index.match(/<script\b[^>]*type=["']module["'][^>]*src=["'](\.?\/assets\/index-[^"']+\.js)["']/)?.[1];
   assert.ok(entry, 'the installed native Control UI module is required');
+  nativeStyles = [...index.matchAll(/<link[^>]*href=["']([^"']*assets\/[^"']+\.css(?:\?[^"']*)?)["']/g)].map(match => match[1]);
+  assert.ok(nativeStyles.length, 'the installed native Control UI stylesheets are required');
   browser = await launchRealBrowser(engine);
   await waitFirstFrame(browser, `tool-images-e2e (${engine})`);
 }, {timeout: 120_000});
@@ -56,7 +58,7 @@ test(`read-image trace displays the correct image, survives restart, and stays s
     .filter(Boolean);
   const fixture = {message, sessionKey, rows: rows.map(row => row.key)};
   const html = `<!doctype html><meta charset="utf-8">
-    <link rel="stylesheet" href="/laolao-theme.css"><link rel="stylesheet" href="/laolao-tool-rows.css"><link rel="stylesheet" href="/laolao-tool-images.css">
+    ${nativeStyles.map(href => `<link rel="stylesheet" href="${href}">`).join("")}
     <style>body{margin:32px;max-width:800px;font-family:sans-serif;background:#faf8fa}.pinkie-process{padding:16px;border:1px solid #ddd;border-radius:12px}.chat-tool-msg-summary{display:flex;align-items:center;min-height:50px}.cle-run{display:flex;align-items:center;min-height:50px}</style>
     <openclaw-chat-pane id="primary"><div class="pinkie-process"><div><button class="cle-run">看了图片</button></div><div id="rows" data-cle-member></div></div></openclaw-chat-pane>
     <openclaw-chat-pane id="other"><div id="foreign-row"><button class="chat-tool-msg-summary">另一个会话的图片</button></div></openclaw-chat-pane>
@@ -82,9 +84,6 @@ test(`read-image trace displays the correct image, survives restart, and stays s
         res.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'application/octet-stream'); res.end(fs.readFileSync(file)); return;
       }
     }
-    if (/^\/laolao-(?:theme|tool-rows|tool-images)\.css$/.test(url.pathname)) {
-      res.setHeader('Content-Type',url.pathname.endsWith('.css')?'text/css':'text/javascript');res.end(fs.readFileSync(path.join(repo,'ui/injections',url.pathname.slice(1))));return;
-    }
     res.statusCode=404;res.end();
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -97,6 +96,7 @@ test(`read-image trace displays the correct image, survives restart, and stays s
     await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function' && typeof window.__pinkieToolImages?.refresh === 'function' && typeof window.__laolaoImageViewer?.open === 'function');
     assert.equal(await page.locator('script[src*="laolao-tool-kind.js"]').count(), 0);
     assert.equal(await page.locator('script[src*="laolao-tool-images.js"]').count(), 0);
+    assert.equal(await page.locator('link[href*="laolao-tool-images.css"]').count(), 0);
     assert.equal(await page.evaluate(() => window.Pinkie.toolImages === window.__pinkieToolImages), true, 'native boot owns the bridge');
     assert.equal(await page.locator('script[src*="laolao-image-viewer.js"]').count(), 0);
     assert.equal(await page.evaluate(() => window.Pinkie.imageViewer === window.__laolaoImageViewer), true, 'native viewer owns the compatibility bridge');

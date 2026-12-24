@@ -243,11 +243,12 @@ test('「立即追加」平时隐藏、只在有停止按钮（运行中）时�
   assert.match(decl(night, 'color').value, /color-mix\(in srgb, var\(--accent\) 75%, #fff\)/, '夜间文字用浅色');
 });
 
-test('窄聊天栏不再按窗口宽度另拆三行，排法交给 laolao-ui-subtraction.css 的 @container pinkiechat (c092fc4b)', () => {
+test('窄聊天栏不再按窗口宽度另拆三行，排法交给 laolao-ui-subtraction.css 的 @container pinkiechat (c092fc4b)', async () => {
   const stray = rules.filter((r) => r.at.some((a) => /^@media\b.*max-width:\s*640px/.test(a))
     && r.selectors.some((s) => s.includes('.agent-chat__input')));
   assert.deepEqual(stray.map((r) => r.selector), [], '旧的 @media (max-width: 640px) 输入框三行排法回来了');
-  assert.match(read('ui/injections/laolao-ui-subtraction.css'), /@container pinkiechat\b/);
+  const {nativeSubtractionRules} = await import('./helpers/native-subtraction-css.mjs');
+  assert.ok((await nativeSubtractionRules()).some(rule => rule.at.some(a => /^@container\s+pinkiechat\b/.test(a)) && rule.selector.includes('.agent-chat__input')), 'native container owns composer arrangement');
 });
 
 /* ── 86d04f2e：雾板变量与两行输入框 ────────────────────────────────────── */

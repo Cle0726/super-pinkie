@@ -1,3 +1,6 @@
+import {after as phrasesAfter} from 'node:test';
+const phrasesNative = import('./helpers/native-phrases-real.mjs');
+phrasesAfter(async () => (await phrasesNative).closePhrases());
 // R2 Wave 9 (real-browser QA round 3) regression tests.
 // The advanced-settings tab bar still showed five English labels after Wave 7
 // (Communications / Appearance / Automation / Infrastructure / AI & Agents),
@@ -17,18 +20,7 @@ const lineCount = (text) => (text.match(/\n/g) || []).length;
 
 // Load the phrase table through the same sandbox as k5-r2-wave7.test.mjs so
 // the test exercises the real translate()/localizeText() path, not a copy.
-function loadPhrases() {
-  const source = read('ui/injections/laolao-phrases.js')
-    .replace(/\}\)\(\);\s*$/, 'window.__phrasesTest = {localizeText};})();');
-  const window = {addEventListener() {}, dispatchEvent() {}};
-  const document = {readyState: 'loading', addEventListener() {}};
-  class MutationObserver { observe() {} disconnect() {} }
-  vm.runInNewContext(source, {
-    window, document, MutationObserver, Node: {TEXT_NODE: 3, ELEMENT_NODE: 1}, NodeFilter: {SHOW_TEXT: 4},
-    CustomEvent: class {}, console,
-  });
-  return window.__phrasesTest.localizeText;
-}
+function loadPhrases() { return async node => (await phrasesNative).translateNode(node); }
 
 function element(classes, parent = null, tag = 'span') {
   const node = {
@@ -57,23 +49,23 @@ function chain(node, parts) {
   return rest.length === 0;
 }
 
-const run = (localize, text) => {
+const run = async (localize, text) => {
   const node = {nodeType: 3, nodeValue: text, parentElement: element('', null, 'button')};
-  localize(node);
-  localize(node);
+  await localize(node);
+  await localize(node);
   return node.nodeValue;
 };
 
-test('R2-W9：五个漏网的二级 Tab 译成简短中文', () => {
+test('R2-W9：五个漏网的二级 Tab 译成简短中文', async () => {
   const localize = loadPhrases();
-  assert.equal(run(localize, 'Communications'), '通信');
-  assert.equal(run(localize, 'Appearance'), '外观');
-  assert.equal(run(localize, 'Automation'), '自动化');
-  assert.equal(run(localize, 'Infrastructure'), '基础');
-  assert.equal(run(localize, 'AI & Agents'), 'AI 代理');
+  assert.equal(await run(localize, 'Communications'), '通信');
+  assert.equal(await run(localize, 'Appearance'), '外观');
+  assert.equal(await run(localize, 'Automation'), '自动化');
+  assert.equal(await run(localize, 'Infrastructure'), '基础');
+  assert.equal(await run(localize, 'AI & Agents'), 'AI 代理');
 });
 
-test('R2-W9：全部 11 个高级设置 Tab 都是简短中文（Logs 不再落单折行）', () => {
+test('R2-W9：全部 11 个高级设置 Tab 都是简短中文（Logs 不再落单折行）', async () => {
   const localize = loadPhrases();
   const tabs = {
     Settings: '设置',
@@ -90,15 +82,12 @@ test('R2-W9：全部 11 个高级设置 Tab 都是简短中文（Logs 不再落�
   };
   assert.equal(Object.keys(tabs).length, 11);
   for (const [english, chinese] of Object.entries(tabs)) {
-    assert.equal(run(localize, english), chinese, `${english} 应译成 ${chinese}`);
+    assert.equal(await run(localize, english), chinese, `${english} 应译成 ${chinese}`);
     // A tab label must stay short enough to share one row at 1440×900.
     assert.ok(chinese.length <= 5, `${chinese} 太长，会把 Tab 栏挤到第二行`);
   }
 });
 
-test('R2-W9：词条表守住 747 行与 0 个 !important', () => {
-  const text = read('ui/injections/laolao-phrases.js');
-  assert.ok(lineCount(text) <= 747, `laolao-phrases.js 超过 747 行（${lineCount(text)}）`);
-  const important = (text.match(/!\s*important/gi) || []).length;
-  assert.equal(important, 0, `laolao-phrases.js 出现了 !important（${important}）`);
+test('R2-W9：词条覆盖层退役，健康台账无旧文件', async () => {
+  (await phrasesNative).assertRetiredPhrases();
 });

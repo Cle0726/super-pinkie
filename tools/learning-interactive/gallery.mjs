@@ -36,7 +36,7 @@ for (let i = 0; i < payloads.length; i++) {
 let dropNext = false, saves = 0, imageAvailable = false;
 const html = `<!doctype html><html data-laolao-mode="learning"><meta charset="utf-8"><title>碧琪 · 独立学习组件验收</title><style>body{margin:0;background:#fcf6fa;color:#503d56;font:14px/1.6 system-ui}main{max-width:850px;margin:auto;padding:20px}h1{font-size:18px}header>p{font-size:12px;color:#87768e}.fixture{margin:34px 0}.agent-chat__composer-actions{display:flex;gap:8px}html[data-pinkie-night] body{background:#1c1724;color:#ead9ee}input,button,textarea,select{font:inherit}*{box-sizing:border-box}</style>
 ${styles.map(href => `<link rel="stylesheet" href="${href}">`).join('')}
-<link rel="stylesheet" href="/ui/laolao-learning-inline.css"><link rel="stylesheet" href="/ui/laolao-learning-practice.css"><link rel="stylesheet" href="/ui/laolao-learning-devices.css"><link rel="stylesheet" href="/ui/laolao-learning-stage.css">
+<link rel="stylesheet" href="/ui/laolao-learning-stage.css">
 <main><header><h1>消息里的学习组件</h1><p>独立测试画廊，连接隔离的学习存储；不是 App 主窗口。</p></header><div class="agent-chat__composer-actions"></div><section id="cards"></section></main>
 <script>window.qaErrors=[];window.__laolaoSidebar={gwRequest:async(method,params)=>{const r=await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({method,params})});if(!r.ok)throw Error('测试网络暂时中断');const data=await r.json();if(data.error)throw Error(data.error);return data;}};</script>
 <script>localStorage.setItem('laolao:active-mode','learning');</script>

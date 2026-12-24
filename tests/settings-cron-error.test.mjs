@@ -66,17 +66,30 @@ const settle = (page) => page.waitForFunction(
   () => document.getAnimations().filter((a) => a instanceof CSSTransition).every((a) => a.playState !== 'running'), null, {timeout: 5000});
 
 // 去掉 data-state / 删规则后立即查 settle()，过渡这一刻可能还没挂上 getAnimations()（下一帧才挂），
-// 固定等 400ms 盖过这段空档。改成条件等待：j2 算出来的颜色连续两帧（raf 轮询）不再变，再确认没有正在跑的过渡。
+// 通过稳定计算色值判断实际终态；仅对应用减弱动效下卡在初始值的极短真实过渡完成收尾，再检查无运行中过渡。
 async function waitLastColorSettled(page, index) {
+  assert.ok(await page.locator('html').evaluate(el => el.hasAttribute('data-pinkie-reduce-motion')), 'fixture uses app reduced-motion');
   await page.waitForFunction((i) => {
     const el = document.querySelectorAll('#pinkie-schedules .pk-job__last')[i];
     if (!el) return false;
+    // This color test samples the final cascade, not transition timing.
+    // Headless WebKit can leave reduced-motion 0.00001s font-weight
+    // transitions at time zero when its rendering clock stops.
+    for (const node of document.querySelectorAll('#pinkie-schedules .pk-job__last')) {
+      getComputedStyle(node).color;
+      for (const animation of node.getAnimations()) {
+        const endTime = animation.effect?.getComputedTiming().endTime;
+        if (document.documentElement.hasAttribute('data-pinkie-reduce-motion')
+          && animation instanceof CSSTransition && animation.playState === 'running'
+          && Number.isFinite(endTime) && endTime >= 0 && endTime <= 1) animation.finish();
+      }
+    }
     const now = getComputedStyle(el).color;
     const w = window.__pkCronColorSettle || (window.__pkCronColorSettle = {});
     if (w.color === now) w.n = (w.n || 0) + 1; else { w.color = now; w.n = 0; }
     if (w.n >= 2) { delete window.__pkCronColorSettle; return true; }
     return false;
-  }, index, {polling: 'raf', timeout: 5000});
+  }, index, {polling: 50, timeout: 5000});
 }
 
 test('16 real page: failed cron job in settings uses danger red (Pinkie / Metre × day / night); ok job does not', async (t) => {
@@ -84,7 +97,7 @@ test('16 real page: failed cron job in settings uses danger red (Pinkie / Metre 
   t.after(async () => { await browser?.close(); await server?.close(); installed?.cleanup(); });
   installed = installRealControlUi({repoRoot: REPO_ROOT});
   server = await startRealUiServer({controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir});
-  browser = await launchRealBrowser();
+  browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
 
   for (const [skin, sceneId, mode] of SCENES) {
     for (const theme of ['day', 'night']) {
@@ -125,7 +138,7 @@ test('16 real page: failed cron job in settings uses danger red (Pinkie / Metre 
             let rules; try { rules = parent.cssRules; } catch { return; }
             for (let i = rules.length - 1; i >= 0; i--) {
               const rule = rules[i];
-              if (typeof rule.selectorText === 'string') { if (/pk-job__last/.test(rule.selectorText)) parent.deleteRule(i); }
+              if (typeof rule.selectorText === 'string') { if (/pk-job__last/.test(rule.selectorText)) { parent.deleteRule(i); n++; } }
               else if (rule.cssRules) dropNative(rule);
             }
           };
@@ -135,7 +148,7 @@ test('16 real page: failed cron job in settings uses danger red (Pinkie / Metre 
           }
           return n;
         });
-        assert.ok(removed >= 1, `${tag}: 页面上的 laolao-rich.css 里没找到 .pk-job__last 规则`);
+        assert.ok(removed >= 1, `${tag}: 实际页面样式中没找到 .pk-job__last 规则`);
         await waitLastColorSettled(page, 1); await settle(page);
         const noCss = (await page.evaluate(readJobs)).jobs[1];
         assert.equal(noCss.last.state, 'error');
