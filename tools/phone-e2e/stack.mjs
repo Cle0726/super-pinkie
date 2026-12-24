@@ -41,7 +41,17 @@ const relayServer = http.createServer(async (req, res) => {
   const chunks = []; for await (const chunk of req) chunks.push(chunk);
   const body = chunks.length ? JSON.parse(Buffer.concat(chunks) || '{}') : {}, at = `${req.method} ${req.url.split('?')[0]}`;
   const reply = (data, status = 200, extra = {}) => { res.writeHead(status, {'Content-Type': 'application/json'}); res.end(JSON.stringify({success: status < 300, data, ...extra})); };
-  if (at === 'POST /api/user/login') return body.username === 'studio' && body.password === PASSWORD ? reply({access_token: 'e2e-account-token-0123456789', user: {id: 1, username: 'studio'}}) : reply(null, 200, {success: false});
+  // 注册和找回密码是假的，一封信都不发：验证码固定 a1B2c3，taken@example.com 当成注册过。
+  const answerAs = (status, data) => { res.writeHead(status, {'Content-Type': 'application/json'}); res.end(JSON.stringify(data)); };
+  const refuse = (status, code, message) => answerAs(status, {error: {code, message}});
+  if (at === 'GET /pinkie/v1/signup') return answerAs(200, {open: true});
+  if (at === 'POST /pinkie/v1/signup/code') return String(body.invite).toUpperCase().includes('PINKIE') ? answerAs(200, {ok: true, wait: 60}) : refuse(400, 'BAD_INVITE', '邀请码不对。');
+  if (at === 'POST /pinkie/v1/signup') {
+    if (body.code !== 'a1B2c3') return refuse(400, 'BAD_CODE', '验证码不对，请再看一下邮件。');
+    return body.email === 'taken@example.com' ? refuse(409, 'EMAIL_TAKEN', '这个邮箱注册过了，直接登录就行。') : answerAs(200, {ok: true, username: 'studio', name: body.name});
+  }
+  if (at === 'POST /pinkie/v1/password/code') return answerAs(200, {ok: true, wait: 60});
+  if (at === 'POST /api/user/login') return ['studio', 'new@example.com'].includes(body.username) && body.password === PASSWORD ? reply({access_token: 'e2e-account-token-0123456789', user: {id: 1, username: 'studio'}}) : reply(null, 200, {success: false});
   if (at === 'POST /api/user/auth/logout') return reply(null);
   if (at === 'GET /v1/models') return reply([{id: 'deepseek-v4.1-flash'}]);
   if (at === 'POST /v1/chat/completions') return await replyAsModel(body, res, answer);
@@ -60,7 +70,8 @@ const link = createLinkServer({store: openStore(':memory:'), WebSocketServer, re
 const linkPort = await listen(link.server);
 
 // 和线上的 nginx 一样分流：/pinkie/ 和带连接凭证的升级请求给连接服务，其余给账号服务。
-const toLink = req => req.url.startsWith('/pinkie/') || req.headers.upgrade && req.headers['x-pinkie-link'];
+const toAccount = req => /^\/pinkie\/v1\/(signup|password)(\/|\?|$)/.test(req.url);
+const toLink = req => !toAccount(req) && req.url.startsWith('/pinkie/') || req.headers.upgrade && req.headers['x-pinkie-link'];
 const front = make => {
   const server = make((req, res) => {
     const up = http.request({host: '127.0.0.1', port: toLink(req) ? linkPort : relayPort, method: req.method, path: req.url, headers: req.headers}, got => { res.writeHead(got.statusCode, got.headers); got.pipe(res); });
