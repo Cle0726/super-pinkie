@@ -108,13 +108,20 @@ html:not([data-laolao-mode="metre"]) .sidebar:not(.sidebar--collapsed) .sidebar-
 html:not([data-laolao-mode="metre"]) .sidebar:not(.sidebar--collapsed) .sidebar-footer-bar .pinkie-connection-status { order: 1; flex: 0 0 100%; }
 html .sidebar:not(.sidebar--collapsed) .sidebar-footer-bar:has(.pinkie-connection-status) .sidebar-footer-icon { flex: 0 0 auto; width: 26px; min-width: 26px; }
 
-/* 账号菜单最上面：名字、档位、本周用量条、重置日期。 */
+/* 账号菜单：短的一小块，贴着头像往上弹；其余功能在「⋯」里。 */
+.pinkie-account-menu { position: fixed; z-index: 10081; display: grid; width: 214px; gap: 2px; padding: 6px; border: 1px solid var(--glass-edge, rgba(58, 20, 40, 0.09)); border-radius: 16px; background: var(--glass-strong, #fffdfd); box-shadow: var(--glass-shadow, 0 12px 32px rgba(58, 20, 40, 0.12)); color: var(--glass-ink, #20161b); backdrop-filter: blur(24px) saturate(160%); -webkit-backdrop-filter: blur(24px) saturate(160%); }
 .pinkie-account__card { display: grid; gap: 4px; padding: 6px 10px 8px; font-size: 12px; line-height: 1.35; }
 .pinkie-account__card strong { overflow: hidden; font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .pinkie-account__card span { color: var(--glass-ink-soft, inherit); font-size: 11.5px; }
 .pinkie-account__card .pinkie-membership__bar { height: 4px; margin: 3px 0 1px; }
 .pinkie-account__card .pinkie-membership__bar[data-tone="warn"] i { background: var(--pinkie-account-warn, #8a5a00); }
 .pinkie-account__card .pinkie-membership__bar[data-tone="danger"] i { background: var(--pinkie-account-danger, #b3261e); }
+.pinkie-account-menu__item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; padding: 6px 10px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: 560 12.5px/1.2 -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; text-align: left; cursor: pointer; }
+.pinkie-account-menu__item:is(:hover, :focus-visible) { outline: none; background: var(--glass-line, rgba(58, 20, 40, 0.07)); }
+.pinkie-account-menu__item svg { width: 16px; height: 16px; flex: 0 0 16px; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; }
+.pinkie-account-menu__divider { height: 1px; margin: 2px 8px; background: var(--glass-line, rgba(58, 20, 40, 0.09)); }
+html[data-laolao-mode="metre"] .pinkie-account-menu { border-color: var(--metre-line, #e3e0da); border-radius: 12px; background: var(--metre-surface, #fff); color: var(--metre-text, #1b1b19); font-family: var(--metre-sans, inherit); }
+html[data-laolao-mode="metre"] .pinkie-account-menu__item:is(:hover, :focus-visible) { background: var(--metre-hover, rgba(0, 0, 0, 0.05)); }
 
 /* 登录 / 注册卡片下面的文字链接 */
 .pinkie-official__links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12.5px; color: var(--pinkie-settings-muted); }

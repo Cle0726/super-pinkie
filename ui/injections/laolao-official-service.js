@@ -256,6 +256,7 @@
 
   const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
   const ICONS = {
+    look: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14.5A7 7 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z"></path></svg>',
     plans: svg('<path d="m12 4 2.3 4.9 5.2.6-3.9 3.6 1.1 5.2-4.7-2.7-4.7 2.7 1.1-5.2-3.9-3.6 5.2-.6Z"></path>'),
     login: svg('<circle cx="12" cy="8.5" r="3.5"></circle><path d="M5.5 19c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"></path>'),
     settings: svg('<circle cx="12" cy="12" r="3"></circle><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"></path>'),
@@ -304,24 +305,35 @@
     const spoken = !info ? label : [info.loggedIn ? `账号，${view.name}` : "登录官方服务", view.line].filter(Boolean).join("，");
     if (button.getAttribute("aria-label") !== spoken) button.setAttribute("aria-label", spoken);
   }
-  // 整条可点：没登录直接去登录，其余打开账号菜单（就是原来「更多工具」那个）。
-  function barClick(button, keyboard) {
-    const info = account();
-    if (info && !info.loggedIn) openLogin(); else Pinkie.accountMenu?.(button, keyboard);
-  }
+  const openSettings = () => {
+    const gear = document.querySelector('.sidebar-footer-bar .sidebar-footer-icon[aria-label="设置"]') || document.querySelector('a[href="/settings/general"], a[href$="/settings/general"]');
+    if (gear) gear.click(); else location.assign("/settings/general" + location.hash);
+  };
+  const iconRow = (className, action, label, onClick) => {
+    const node = btn("", className, null, onClick);
+    node.setAttribute("role", "menuitem");
+    node.dataset.action = action;
+    node.innerHTML = ICONS[action] || "";
+    el("span", "", node, label);
+    return node;
+  };
 
-  let details = false;
-  // 菜单里账号那几行，放在原有项目上面。
-  function menuRows(close, repaint) {
-    const info = account(), head = [];
-    const row = (action, label, onClick) => {
-      const node = btn("", "laolao-footer-overflow__item", null, onClick);
-      node.setAttribute("role", "menuitem"); node.dataset.action = action;
-      node.innerHTML = ICONS[action];
-      el("span", "", node, label);
-      return node;
-    };
-    const leave = (run) => () => { close(); run(); };
+  // ── 账号菜单：点账号条往上弹，只放额度和必要的几项；其余功能都在旁边的「⋯」里。 ──
+  let popup = null;
+  function closeAccountMenu(restore = false) {
+    if (!popup) return;
+    const {node, anchor, abort} = popup;
+    popup = null;
+    abort.abort();
+    node.remove();
+    anchor.setAttribute("aria-expanded", "false");
+    if (restore && anchor.isConnected) anchor.focus({preventScroll: true});
+  }
+  function fillAccountMenu(node) {
+    const focused = node.contains(document.activeElement) ? document.activeElement.dataset.action : "";
+    const info = account(), items = [];
+    const row = (action, label, onClick) => iconRow("pinkie-account-menu__item", action, label, onClick);
+    const leave = (run) => () => { closeAccountMenu(); run(); };
     if (info?.loggedIn) {
       const card = el("div", "pinkie-account__card", null), member = info.member;
       card.setAttribute("role", "none");
@@ -332,32 +344,86 @@
         card.lastChild.dataset.tone = member.usedPercent >= 100 ? "danger" : member.usedPercent >= 80 ? "warn" : "";
         if (member.resetsAt) el("span", "", card, `${dateOf(member.resetsAt)}重置`);
       }
-      head.push(card);
-      if (member) head.push(row("plans", member.plan === "max" ? "查看档位" : "升级套餐", leave(openPlans)));
-    } else if (info) head.push(row("login", "登录", leave(openLogin)));
-    head.push(row("settings", "设置", leave(() => {
-      const gear = document.querySelector('.sidebar-footer-bar .sidebar-footer-icon[aria-label="设置"]') || document.querySelector('a[href="/settings/general"], a[href$="/settings/general"]');
-      if (gear) gear.click(); else location.assign("/settings/general" + location.hash);
-    })));
-    const more = row("connection", "连接详情", () => { details = !details; repaint(); });
-    more.setAttribute("aria-expanded", String(details));
-    head.push(more);
-    if (details) {
-      const shell = document.querySelector("openclaw-app-shell");
-      const latency = window.__laolaoUsage?.link?.latency;
-      const version = shell?.context?.config?.current?.serverVersion || shell?.context?.gateway?.snapshot?.hello?.server?.version || "暂不可用";
-      const cost = document.querySelector(".laolao-usage__chip--cost .laolao-usage__value")?.textContent || "—";
-      for (const text of [`链路延迟：${Number.isFinite(latency) ? `${latency} ms` : "暂不可用"}`, `版本：${version}`, `累计估算：${cost}`]) {
-        const line = el("div", "pinkie-connection-detail", null, text);
-        line.setAttribute("role", "none");
-        head.push(line);
-      }
-      head.push(row("update", "检查更新", leave(() => { if (!window.__pinkieUpdateDialog?.open()) window.__laolaoSidebar?.toast?.("请到设置中的「关于与更新」检查更新"); })));
+      items.push(card);
+      if (member) items.push(row("plans", member.plan === "max" ? "查看档位" : "升级套餐", leave(openPlans)));
+    } else if (info) items.push(row("login", "登录", leave(openLogin)));
+    items.push(row("settings", "设置", leave(openSettings)));
+    const dark = Boolean(window.__pinkieNight?.on);
+    const look = row("look", `外观 · ${dark ? "深色" : "浅色"}`, () => {
+      if (window.__pinkieNight?.toggle) window.__pinkieNight.toggle(look);
+      else document.querySelector(".theme-mode-toggle")?.click();
+    });
+    items.push(look);
+    if (info?.loggedIn) {
+      const line = el("div", "pinkie-account-menu__divider", null);
+      line.setAttribute("role", "separator");
+      items.push(line, row("logout", "退出登录", leave(() => void logout().then(
+        () => window.__laolaoSidebar?.toast?.("已退出登录"),
+        () => window.__laolaoSidebar?.toast?.("没有退出成功，请稍后再试")))));
     }
-    if (info?.loggedIn) head.push(row("logout", "退出登录", leave(() => void logout().then(
-      () => window.__laolaoSidebar?.toast?.("已退出登录"),
-      () => window.__laolaoSidebar?.toast?.("没有退出成功，请稍后再试")))));
-    return head;
+    node.replaceChildren(...items);
+    if (focused) node.querySelector(`[data-action="${focused}"]`)?.focus();
+  }
+  function openAccountMenu(anchor, keyboard) {
+    if (popup) { const same = popup.anchor === anchor; closeAccountMenu(); if (same) return; }
+    const node = el("div", "pinkie-account-menu", null);
+    node.setAttribute("role", "menu");
+    node.setAttribute("aria-label", "账号");
+    fillAccountMenu(node);
+    document.body.append(node);
+    const rect = anchor.getBoundingClientRect();
+    node.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - node.offsetWidth - 8))}px`;
+    node.style.bottom = `${Math.max(8, window.innerHeight - rect.top + 6)}px`;
+    const abort = new AbortController(), signal = abort.signal;
+    popup = {node, anchor, abort};
+    anchor.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", (event) => { if (!node.contains(event.target) && !anchor.contains(event.target)) closeAccountMenu(); }, {capture: true, signal});
+    window.addEventListener("resize", () => closeAccountMenu(), {signal});
+    window.addEventListener("popstate", () => closeAccountMenu(), {signal});
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeAccountMenu(true); return; }
+      if (event.key === "Tab") { closeAccountMenu(); return; }
+      const rows = [...node.querySelectorAll('[role="menuitem"]')], at = rows.indexOf(document.activeElement);
+      const to = {ArrowDown: at + 1, ArrowUp: Math.max(0, at) - 1, Home: 0, End: -1}[event.key];
+      if (to === undefined) return;
+      event.preventDefault();
+      rows.at(to % rows.length)?.focus();
+    }, {capture: true, signal});
+    if (keyboard) node.querySelector('[role="menuitem"]')?.focus();
+  }
+  // 账号数据或昼夜变了，开着的菜单跟着改字。
+  for (const name of ["pinkie:account", "pinkie:night"]) window.addEventListener(name, () => { if (popup) fillAccountMenu(popup.node); });
+
+  // 「⋯」菜单里的连接详情和检查更新（账号菜单不放这些）。
+  function menuRow(close) {
+    const rows = document.createDocumentFragment();
+    let lines = [];
+    const more = iconRow("laolao-footer-overflow__item", "connection", "连接详情", () => {
+      if (lines.length) { lines.forEach((line) => line.remove()); lines = []; }
+      else {
+        const shell = document.querySelector("openclaw-app-shell");
+        const latency = window.__laolaoUsage?.link?.latency;
+        const version = shell?.context?.config?.current?.serverVersion || shell?.context?.gateway?.snapshot?.hello?.server?.version || "暂不可用";
+        const cost = document.querySelector(".laolao-usage__chip--cost .laolao-usage__value")?.textContent || "—";
+        lines = [`链路延迟：${Number.isFinite(latency) ? `${latency} ms` : "暂不可用"}`, `版本：${version}`, `累计估算：${cost}`].map((text) => {
+          const line = el("div", "pinkie-connection-detail", null, text);
+          line.setAttribute("role", "none");
+          return line;
+        });
+        more.after(...lines);
+      }
+      more.setAttribute("aria-expanded", String(lines.length > 0));
+    });
+    more.setAttribute("aria-expanded", "false");
+    rows.append(more);
+    // 装好的 App 里「⋯」自带检查更新，这里只在没有时补上。
+    if (!document.getElementById("pinkie-manual-update")) {
+      rows.append(iconRow("laolao-footer-overflow__item", "update", "检查更新", () => {
+        close?.();
+        if (!window.__pinkieUpdateDialog?.open()) window.__laolaoSidebar?.toast?.("请到设置中的「关于与更新」检查更新");
+      }));
+    }
+    return rows;
   }
 
   function renderUsage() {
@@ -601,6 +667,6 @@
   }
 
   Pinkie.official = Object.freeze({mount, refresh});
-  Pinkie.membership = Object.freeze({current: membership, openPlans, paintBar, barClick, menuRows});
+  Pinkie.membership = Object.freeze({current: membership, openPlans, paintBar, barClick: openAccountMenu, menuRow});
   void watchUsage();
 })();
