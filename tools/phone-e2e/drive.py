@@ -101,7 +101,7 @@ def launch():
 
 
 def say(words):
-    fill('让碧琪做点什么', words)
+    fill('(?:让碧琪做点什么|让 Pinkie 做点什么)', words)
     press('发送')
 
 
@@ -125,6 +125,11 @@ say('submit my work')
 wait('^等你确认$', '确认卡', 60); shot('3-card-strip'); press('查看')
 wait('contest@example.com', '卡片内容'); shot('4-card'); press('发送')
 wait('作品已经发出去了', '点头以后碧琪接着做', 60); shot('5-approved'); print('✓ 确认卡：看到内容，点头，接着做完')
+
+say('pick for me')
+wait('^(碧琪|Pinkie ?)想问你$', '提问卡', 60); shot('5a-question-strip'); press('查看')
+press('视频'); time.sleep(.5); shot('5b-question'); press('发送')
+wait('那就先做视频', '选完以后接着做', 60); print('✓ 提问卡：选一个，接着做')
 
 say('use the computer')
 small = wait('^电脑小窗口$', '小窗口自己出来', 60); time.sleep(1.5); shot('6-mini'); print('✓ 碧琪一动电脑，小窗口就出来')
