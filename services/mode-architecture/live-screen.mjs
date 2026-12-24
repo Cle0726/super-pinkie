@@ -1,0 +1,180 @@
+// 手机上看碧琪操作电脑的画面，并能随时接管、再交还。
+//
+//   pinkie.live.status    {rev?, waitMs?}  画面能不能看、碧琪在不在动电脑、谁接管着；带 rev 时等到有变化才回
+//   pinkie.live.frame     {after?, maxEdge?, quality?, waitMs?}  取一帧 JPEG；画面没变就等，等不到回 unchanged
+//   pinkie.live.control   {action: 'take' | 'release'}
+//   pinkie.live.input     {kind: click | drag | scroll | move | text | key, …}  坐标是 0~1 的比例；只有接管着的设备能用
+//
+// 接管期间碧琪的桌面操作停在原地等，交还后要先重新看画面，不会照着旧画面接着点。
+import {fork} from 'node:child_process';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const SLOT = Symbol.for('pinkie.liveScreen');
+export const DESKTOP_TOOLS = new Set(['computer', 'computer_flow']);
+const LOOKING = new Set(['get_desktop_state', 'get_window_state', 'list_windows', 'list_apps', 'list_tools', 'describe_tool', 'get_screen_size', 'get_cursor_position', 'get_guide', 'verify_state', 'zoom']);
+const HANDED_BACK = '用户刚接管过电脑，现在已经交还。画面可能变了：先重新看一眼屏幕，再决定下一步，不要照着之前的画面继续。';
+const LEFT = '用户接管电脑后离开了，还没有交还。不要继续操作电脑；停下来，告诉用户做到了哪一步。';
+const KEY = /^(?:[a-z0-9]|f(?:[1-9]|1[0-2])|ctrl|shift|alt|win|cmd|enter|tab|esc|space|backspace|delete|left|right|up|down|home|end|pageup|pagedown|[-=[\]\\;',./`])$/;
+
+const plain = message => Object.assign(new Error(message), {plain: true});
+const clamp = (value, low, high, fallback) => (Number.isFinite(value) ? Math.min(high, Math.max(low, Math.round(value))) : fallback);
+
+export function parseInput(params = {}) {
+  const ratio = name => { const value = params[name]; if (typeof value !== 'number' || !(value >= 0 && value <= 1)) throw plain('位置不对'); return value; };
+  switch (params.kind) {
+    case 'click': {
+      const button = params.button ?? 'left';
+      if (!['left', 'right', 'middle'].includes(button)) throw plain('按键不对');
+      return {kind: 'click', x: ratio('x'), y: ratio('y'), button, count: params.count === 2 ? 2 : 1};
+    }
+    case 'move': return {kind: 'move', x: ratio('x'), y: ratio('y')};
+    case 'drag': return {kind: 'drag', x: ratio('x'), y: ratio('y'), x2: ratio('x2'), y2: ratio('y2')};
+    case 'scroll':
+      if (!['up', 'down', 'left', 'right'].includes(params.direction)) throw plain('滚动方向不对');
+      return {kind: 'scroll', x: ratio('x'), y: ratio('y'), direction: params.direction, amount: clamp(params.amount, 1, 20, 3)};
+    case 'text':
+      if (typeof params.text !== 'string' || !params.text || params.text.length > 2000) throw plain('文字是空的或太长');
+      return {kind: 'text', text: params.text};
+    case 'key': {
+      const keys = String(params.keys || '').toLowerCase().split('+').map(key => key.trim());
+      if (keys.length > 4 || !keys.every(key => KEY.test(key))) throw plain('不认识的按键');
+      return {kind: 'key', keys};
+    }
+    default: throw plain('不认识的操作');
+  }
+}
+
+// 懒启动，闲下来就退出；意外退出时把等着的请求都报错，下次再起。
+export function startWorker({root, idleMs = 60_000, timeoutMs = 20_000, forkImpl = fork}) {
+  let child = null, idle = null, next = 1;
+  const waiting = new Map();
+  const drop = message => { for (const {reject, timer} of waiting.values()) { clearTimeout(timer); reject(plain(message)); } waiting.clear(); };
+  function stop(reason = '画面已停止') { clearTimeout(idle); const old = child; child = null; drop(reason); old?.kill(); }
+  function open() {
+    const proc = child = forkImpl(path.join(path.dirname(fileURLToPath(import.meta.url)), 'live-worker.mjs'), [], {
+      env: {...process.env, PINKIE_LIVE_ROOT: root, CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_DRIVER_RS_UPDATE_CHECK: 'false'}, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true});
+    proc.on('message', ({id, result, error}) => {
+      const job = waiting.get(id);
+      if (!job) return;
+      waiting.delete(id); clearTimeout(job.timer);
+      if (error) job.reject(Object.assign(plain(error.message), {code: error.code})); else job.resolve(result);
+    });
+    const gone = () => { if (child === proc) { child = null; drop('画面组件意外退出，请重试。'); } };
+    proc.on('exit', gone); proc.on('error', gone);
+  }
+  function run(job, {timeoutMs: limit = timeoutMs} = {}) {
+    if (!child) open();
+    clearTimeout(idle); idle = setTimeout(() => stop(), idleMs + limit); idle.unref?.();
+    return new Promise((resolve, reject) => {
+      const id = next++;
+      const timer = setTimeout(() => { waiting.delete(id); reject(plain('电脑没有及时响应')); stop(); }, limit);
+      waiting.set(id, {resolve, reject, timer});
+      child.send({id, ...job}, error => { if (error && waiting.delete(id)) { clearTimeout(timer); reject(plain('画面组件没有启动')); } });
+    });
+  }
+  return {run, stop};
+}
+
+export function createLiveScreen({worker, allowed = () => true, interrupt = () => {}, now = Date.now, pollMs = 300, silentMs = 5 * 60_000}) {
+  let rev = 1, control = null, staleAt = 0, working = null, watchers = new Set();
+  const views = new Map();   // 尺寸 → 最近一帧
+  const changed = () => { rev += 1; const list = watchers; watchers = new Set(); for (const wake of list) wake(); };
+  const nextChange = ms => new Promise(resolve => { const done = () => { clearTimeout(timer); watchers.delete(done); resolve(); }; const timer = setTimeout(done, Math.max(0, ms)); watchers.add(done); });
+  const expired = () => control && now() - control.seen > silentMs;
+  const check = () => { if (!allowed()) throw plain('这台电脑没有开放画面，请在电脑上打开「手机连接」。'); };
+  const state = who => ({rev, available: allowed(), working: working && {tool: working.tool, session: working.session, since: working.since},
+    control: control && {mine: control.who === who, name: control.name, since: control.since}});
+
+  async function status(params, {who}) {
+    const until = now() + clamp(params.waitMs, 0, 25_000, 0);
+    while (params.rev === rev && now() < until) await nextChange(until - now());
+    return state(who);
+  }
+
+  async function frame(params, {who}) {
+    check();
+    const maxEdge = clamp(params.maxEdge, 240, 1920, 640), quality = clamp(params.quality, 20, 85, 50), key = `${maxEdge}:${quality}`;
+    const until = now() + clamp(params.waitMs, 0, 10_000, 0);
+    for (;;) {
+      check();
+      if (control?.who === who) control.seen = now();
+      const view = views.get(key) || {hash: '', frame: null, at: 0, busy: null};
+      views.set(key, view);
+      // 几台手机同时看同一个尺寸时共用一次截图。
+      view.busy ||= worker.run({op: 'frame', maxEdge, quality, seen: view.hash}).then(got => {
+        if (!got.same) Object.assign(view, {hash: got.hash, frame: got});
+      }).finally(() => { view.busy = null; });
+      await view.busy;
+      const {hash, data, width, height, screenWidth, screenHeight} = view.frame;
+      if (params.after !== hash) return {id: hash, mime: 'image/jpeg', width, height, screenWidth, screenHeight, data};
+      if (now() >= until) return {id: hash, unchanged: true};
+      await new Promise(resolve => setTimeout(resolve, pollMs));
+    }
+  }
+
+  function setControl(params, {who, name}) {
+    if (params.action === 'take') {
+      check();
+      if (control && control.who !== who && !expired()) throw plain(`「${control.name}」正在接管这台电脑。`);
+      if (control?.who !== who) { control = {who, name, since: now(), seen: now(), used: false}; interrupt(); changed(); }
+    } else if (params.action === 'release') {
+      if (control && control.who !== who) throw plain('电脑不在你手上。');
+      if (control) { staleAt = control.used ? now() : 0; control = null; changed(); }
+    } else throw plain('action 要写 take 或 release');
+    return state(who);
+  }
+
+  async function input(params, {who}) {
+    check();
+    if (control?.who !== who) throw plain('请先接管电脑。');
+    const step = parseInput(params);
+    control.seen = now(); control.used = true;
+    await worker.run({op: 'input', ...step});
+    return {ok: true};
+  }
+
+  // 碧琪要动电脑时先过这里。返回要拦下的理由，或 undefined 放行。
+  async function gate(tool, params = {}, session = '') {
+    if (!DESKTOP_TOOLS.has(tool)) return undefined;
+    let waited = false;
+    while (control) {
+      if (expired()) { control = null; staleAt = 0; changed(); return LEFT; }
+      waited = true;
+      await nextChange(Math.min(30_000, control.seen + silentMs - now() + 1));
+    }
+    const looking = tool === 'computer' && LOOKING.has(String(params.action || ''));
+    const stale = waited || now() - staleAt < 10 * 60_000;
+    staleAt = 0;
+    if (stale && !looking) return HANDED_BACK;
+    working = {tool, session, since: now()};
+    changed();
+    return undefined;
+  }
+  const finished = tool => { if (DESKTOP_TOOLS.has(tool) && working) { working = {...working, ended: now()}; const mine = working; setTimeout(() => { if (working === mine) { working = null; changed(); } }, 4000).unref?.(); } };
+  const reset = () => { views.clear(); if (control) { control = null; changed(); } worker.stop(); };
+  return {status, frame, control: setControl, input, gate, finished, reset};
+}
+
+const identity = client => {
+  const device = client?.connect?.device?.id, info = client?.connect?.client || {};
+  return {who: String(device || client?.connId || 'local'), name: String(info.displayName || info.id || '手机').slice(0, 60)};
+};
+
+export function registerLiveScreen(api, {root, allowed, slot = globalThis, interrupt, worker} = {}) {
+  // 插件会在同一进程里注册多次，接管状态只能有一份。
+  const live = slot[SLOT] ||= createLiveScreen({worker: worker || startWorker({root}), allowed, interrupt});
+  for (const [name, scope, run] of [['status', 'operator.read', live.status], ['frame', 'operator.write', live.frame], ['control', 'operator.write', live.control], ['input', 'operator.write', live.input]]) {
+    api.registerGatewayMethod(`pinkie.live.${name}`, async ({params, client, respond}) => {
+      try { respond(true, await run(params || {}, identity(client))); }
+      catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '画面出错了，请重试。'}); }
+    }, {scope});
+  }
+  api.on?.('before_tool_call', async (event, ctx) => {
+    const reason = await live.gate(String(event?.toolName || ''), event?.params, String(ctx?.sessionKey || ''));
+    return reason ? {block: true, blockReason: reason} : undefined;
+  }, {priority: -90000});
+  api.on?.('after_tool_call', event => { live.finished(String(event?.toolName || '')); });
+  api.on?.('gateway_stop', () => live.reset());
+  return live;
+}

@@ -1,13 +1,25 @@
 // 手机连接：电脑主动连到连接服务并一直挂着，手机的数据经它转进本机网关。
-// 电脑不开放任何端口。每台手机仍要通过网关自己的配对，这里不代替授权。
+// 电脑不开放任何端口。连接服务只放同一个账号登录的设备进来；手机第一次来时说一声 join，
+// 电脑当场发一次性凭证给它，用户不用扫码也不用输配对码。之后每台手机有自己的长期凭证。
 import {OPEN, TEXT, BINARY, CLOSE, encode, decode, safeCode, safeReason} from './phone-link-protocol.mjs';
 
 const MAX_PHONES = 8;
 const MAX_BUFFER = 32 * 1024 * 1024;
+export const JOIN = '{"type":"pinkie.join"}';
+const PHONE_APPS = new Set(['openclaw-android', 'openclaw-ios']);
 
-export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = globalThis.WebSocket, onState = () => {}, minDelayMs = 1000, maxDelayMs = 60_000, pingMs = 30_000, isRevoked = async () => false, random = Math.random}) {
+// 碧琪的网关在本机不设令牌，内核会让自称控制台网页的连接免配对。外面来的连接只认手机 App，
+// 而且必须带设备身份，这样网关一定要求配对。
+export function isPhoneConnect(data) {
+  if (typeof data !== 'string') return false;
+  let frame; try { frame = JSON.parse(data); } catch { return false; }
+  return frame?.type === 'req' && frame.method === 'connect' && PHONE_APPS.has(frame.params?.client?.id) && Boolean(frame.params?.device?.id && frame.params.device.publicKey);
+}
+
+export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = globalThis.WebSocket, onState = () => {}, minDelayMs = 1000, maxDelayMs = 60_000, pingMs = 30_000, isRevoked = async () => false, admit = isPhoneConnect, join, random = Math.random}) {
   let socket = null, timer = null, watchdog = null, stopped = false, attempt = 0;
   const phones = new Map();
+  let joins = [];
 
   const send = (channel, type, payload) => { if (socket?.readyState === 1) socket.send(encode(channel, type, payload)); };
   const closePhone = (channel, code, reason) => {
@@ -23,7 +35,7 @@ export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = glob
     const ip = /^[0-9a-fA-F:.]{2,45}$/.test(String(info.ip || '')) ? String(info.ip) : '0.0.0.0';
     const ws = new WebSocketImpl(gatewayUrl, {headers: {'X-Forwarded-For': ip, 'X-Forwarded-Proto': 'https'}});
     ws.binaryType = 'arraybuffer';
-    const phone = {ws, queue: [], queued: 0};
+    const phone = {ws, queue: [], queued: 0, admitted: false, device: String(info.device || '')};
     phones.set(channel, phone);
     ws.addEventListener('open', () => { for (const item of phone.queue) ws.send(item); phone.queue = null; });
     ws.addEventListener('message', event => {
@@ -49,11 +61,28 @@ export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = glob
     const phone = phones.get(frame.channel);
     if (!phone) return;
     const item = frame.type === TEXT ? frame.payload.toString('utf8') : Uint8Array.from(frame.payload);
+    if (!phone.admitted) {
+      // iOS 的连接库把 JSON 当二进制帧发，一样要先认身份。
+      const first = typeof item === 'string' ? item : frame.payload.toString('utf8');
+      if (join && first === JOIN) return void answerJoin(frame.channel, phone);
+      if (!admit(first)) { closePhone(frame.channel, 4005, 'phone app only'); return send(frame.channel, CLOSE, JSON.stringify({code: 4005, reason: 'phone app only'})); }
+      phone.admitted = true;
+    }
     if (phone.queue) {
       phone.queued += frame.payload.length;
       if (phone.queued > MAX_BUFFER) { closePhone(frame.channel, 4008, 'too slow'); return send(frame.channel, CLOSE, JSON.stringify({code: 4008, reason: 'too slow'})); }
       phone.queue.push(item);
     } else if (phone.ws.readyState === 1) phone.ws.send(item);
+  }
+
+  // 一次性凭证，十分钟内有效，只能换一台手机的授权。
+  async function answerJoin(channel, phone) {
+    const now = Date.now(), bye = (code, reason) => { if (phones.get(channel) !== phone) return; closePhone(channel, code, reason); send(channel, CLOSE, JSON.stringify({code, reason})); };
+    joins = joins.filter(at => now - at < 60_000);
+    if (joins.length >= 10) return bye(4029, 'slow down');
+    joins.push(now);
+    try { const {token} = await join(phone.device); if (phones.get(channel) === phone) send(channel, TEXT, JSON.stringify({type: 'pinkie.join', bootstrapToken: token})); bye(1000, ''); }
+    catch { bye(4006, 'join failed'); }
   }
 
   function connect() {
