@@ -5,7 +5,7 @@
 // data-laolao-footer-secondary、收进「更多工具」，中间那一帧入口是看得见的（本机干净 main 日夜各 4 次：挂上后露 10–20ms）。
 // B22 只等 300ms，慢 runner 偶尔正好量在那一帧里。修法：classic-shell 激活时 .laolao-memory-entry 直接藏，不等标记。
 // 这里确定地复现那一帧（不靠时机）：等已有入口收起后拿掉它，照 ensureEntry() 同步挂一个新的，在同一个任务里、下一帧之前量。
-// 反例写在测试里：把藏规则里的 .laolao-memory-entry 去掉，入口必须重新露出来、设置压到方灯上。
+// 反例写在测试里：把藏规则里的 .laolao-memory-entry 去掉，入口必须重新露出来、把设置挤到方灯边上；再挤一个就压灯。
 import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {
@@ -44,7 +44,8 @@ function footerSnapshot() {
 }
 
 // 照 laolao-memory.js ensureEntry() 同步挂入口，然后立刻量（同一个任务里，classic-shell 的 rAF 还没跑）。
-function remountAndRead() {
+// copies > 1 只给反例用：证明底栏一挤，onLamp 真的量得出压灯。
+function remountAndRead(copies = 1) {
   document.querySelectorAll('.laolao-memory-entry').forEach((n) => n.remove());
   const host = document.querySelector('.sidebar-shell__footer .sidebar-footer-bar') || document.querySelector('.sidebar-shell__footer');
   if (!host) return null;
@@ -54,6 +55,7 @@ function remountAndRead() {
   entry.title = '当前模式的独立长期记忆';
   entry.setAttribute('aria-label', '打开当前模式的独立长期记忆');
   host.append(entry);
+  for (let i = 1; i < copies; i++) host.append(entry.cloneNode(true));
 
   const side = document.querySelector('aside.sidebar');
   const lamp = side?.querySelector('.pinkie-connection-status');
@@ -131,7 +133,13 @@ test('B57 real page: in Metre /cron 1440 the memory entry is hidden in the very 
         const bad = await page.evaluate(remountAndRead);
         console.log(`ℹ day without .laolao-memory-entry in the hide rule: ${JSON.stringify(bad)}`);
         assert.notEqual(bad.memoryDisplay, 'none', '反例没生效：去掉后记忆入口挂上那一帧仍是 display none');
-        assert.notDeepEqual(bad.onLamp, [], '反例没生效：去掉后底栏仍没有按钮压灯');
+        // 账号条换掉旧连接条后，漏一个入口只把设置齿轮推到离方灯 2px（153 对 151），再多挤一个就压上去。
+        const gear = (snap) => snap.items.find((i) => i.id === '设置')?.l;
+        assert.ok(gear(got) - gear(bad) >= 24, `反例没生效：去掉后设置齿轮没被挤向方灯 — ${JSON.stringify(bad)}`);
+        assert.ok(gear(bad) - bad.lamp.r < 8, `反例没生效：设置齿轮离方灯还很远 — ${JSON.stringify(bad)}`);
+        const worse = await page.evaluate(remountAndRead, 2);
+        console.log(`ℹ day with two visible entries: ${JSON.stringify(worse)}`);
+        assert.notDeepEqual(worse.onLamp, [], '反例没生效：底栏挤满后仍量不出有按钮压灯');
       }
     } finally {
       await context.close();
