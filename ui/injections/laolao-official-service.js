@@ -1,5 +1,6 @@
 /* 设置里的「官方服务」卡片：用中转站账号登录，不用自己填密钥。
- * 后端：services/mode-architecture/official-service.mjs（pinkie.official.*）。
+ * 登录后还有「手机连接」：开关、手机能不能看画面。同一个账号登录的手机自己就连上。
+ * 后端：services/mode-architecture/official-service.mjs（pinkie.official.*、pinkie.phone.*）。
  * 密码只在登录那一次发给本机网关，成功后立刻清空输入框。样式沿用模型服务卡片。 */
 (() => {
   "use strict";
@@ -24,11 +25,12 @@
     return /[㐀-鿿]/.test(text) ? text.replace(/^Error:\s*/, "") : "操作没有完成，请稍后再试。";
   };
   const ready = () => typeof window.__laolaoSidebar?.gwRequest === "function";
-  const call = (method, params = {}, timeout = 20000) => {
+  const request = (method, params = {}, timeout = 20000) => {
     if (!ready()) return Promise.reject(new Error("还没连上碧琪，请稍等几秒再试。"));
-    return window.__laolaoSidebar.gwRequest(`pinkie.official.${method}`, params, timeout);
+    return window.__laolaoSidebar.gwRequest(`pinkie.${method}`, params, timeout);
   };
-  const state = {body: null, status: null, data: null, busy: false};
+  const call = (method, params, timeout) => request(`official.${method}`, params, timeout);
+  const state = {body: null, status: null, data: null, busy: false, phone: null, phoneBox: null};
 
   function setStatus(text, tone = "") {
     if (!state.status) return;
@@ -104,13 +106,57 @@
       setStatus("已退出登录。", "success");
       modelsChanged();
     }));
+    state.phoneBox = el("div", "pinkie-model-setup__list", state.body);
+    renderPhone();
+  }
+
+  const PHONE_STATE = {
+    connecting: "正在连接…", offline: "网络断开，正在重连…",
+    removed: "这台电脑已被下线，请退出后重新登录", replaced: "同一个登录在另一台电脑上使用中",
+  };
+  function phoneRow(title, meta) {
+    const head = el("div", "pinkie-model-setup__provider-head", el("div", "pinkie-model-setup__provider", state.phoneBox));
+    const copy = el("div", "pinkie-model-setup__provider-copy", head);
+    el("div", "pinkie-model-setup__provider-title", copy, title);
+    if (meta) el("div", "pinkie-model-setup__provider-meta", copy, meta);
+    return el("div", "pinkie-model-setup__provider-actions", head);
+  }
+  function phoneSwitch(parent, label, on, change) {
+    const node = btn("", "pinkie-user-settings__switch", parent, () => run("正在保存…", async () => {
+      state.phone = await request("phone.set", change(!on));
+      renderPhone(); setStatus("");
+    }));
+    node.setAttribute("role", "switch"); node.setAttribute("aria-label", label); node.setAttribute("aria-checked", String(on));
+    el("span", "pinkie-user-settings__switch-knob", node);
+  }
+  function renderPhone() {
+    const phone = state.phone, box = state.phoneBox;
+    if (!box?.isConnected) return;
+    box.replaceChildren();
+    if (!phone?.available) return;
+    const online = phone.phones ? `已连上 ${phone.phones} 台手机` : "手机登录同一个账号就能用";
+    phoneSwitch(phoneRow("手机连接", phone.enabled ? PHONE_STATE[phone.state] || online : ""), "手机连接", phone.enabled, enabled => ({enabled}));
+    if (!phone.enabled) return;
+    phoneSwitch(phoneRow("手机上看画面和接管"), "手机上看画面和接管", phone.screen, screen => ({screen}));
+  }
+  // 卡片还在页面上时跟着更新：手机连上没有。
+  async function followPhone() {
+    clearTimeout(state.timer);
+    if (!state.phoneBox?.isConnected) return;
+    if (!state.busy && document.visibilityState !== "hidden") {
+      const next = await request("phone.status").catch(() => null);
+      if (next && !state.busy) {
+        if (JSON.stringify(next) !== JSON.stringify(state.phone)) { state.phone = next; renderPhone(); }
+      }
+    }
+    state.timer = setTimeout(followPhone, 4000);
   }
 
   function render() {
     if (!state.body) return;
     state.body.replaceChildren();
-    if (state.data?.loggedIn && !state.data.expired) renderAccount();
-    else renderLogin();
+    if (state.data?.loggedIn && !state.data.expired) { renderAccount(); void followPhone(); }
+    else { state.phone = null; renderLogin(); }
     if (state.data?.points === 0) setStatus("积分已用完。", "error");
     else setStatus(state.data?.message || "", state.data?.message ? "error" : "");
   }

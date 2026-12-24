@@ -1,0 +1,152 @@
+// 实时画面的子进程：截屏、压缩，和把手机的点按送进系统。单独一个进程，原生库出错不会带倒网关。
+//
+// Windows 用 cua-driver 的 SDK；Mac 走 App 自带的 CuaDriver（屏幕录制和辅助功能的授权都在它名下）。
+import crypto from 'node:crypto';
+import {execFile} from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import {createRequire} from 'node:module';
+import {pathToFileURL} from 'node:url';
+
+const DESKTOP = {target: {kind: 'desktop', display_id: 'primary'}, delivery_mode: 'foreground'};
+const SESSION = 'pinkie-live';
+const NAMED = {enter: 'return', esc: 'escape', del: 'delete', win: 'cmd', mod: 'cmd'};
+
+const failed = (code, message) => Object.assign(new Error(message), {code});
+
+async function sdkDriver(require) {
+  // 这个包只提供 import 入口，require.resolve 找不到它，只能按目录找。
+  const dir = (require.resolve.paths('@trycua/cua-driver') || []).map(base => path.join(base, '@trycua', 'cua-driver')).find(base => fs.existsSync(path.join(base, 'package.json')));
+  if (!dir) throw failed('NO_DRIVER', '这台电脑缺少画面组件，请更新碧琪。');
+  let sdk;
+  try { sdk = await import(pathToFileURL(path.join(dir, JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).main)).href); }
+  catch { throw failed('NO_DRIVER', '这台电脑缺少画面组件，请更新碧琪。'); }
+  const driver = sdk.CuaDriver.create(undefined);
+  const call = async (tool, args) => {
+    const result = await driver.callTool(tool, JSON.stringify(args));
+    if (result.isError) throw failed(result.errorCode || 'DRIVER', String(result.text || '').slice(0, 300) || `${tool} 没有成功`);
+    return {data: JSON.parse(result.structuredJson || '{}'), image: result.images?.[0]?.dataBase64};
+  };
+  // 给碧琪用的完整动作：失败也原样带回说明，让它知道下一步怎么改。
+  call.raw = async (tool, args) => {
+    if (tool === 'list_tools' || tool === 'describe_tool') {
+      const listed = JSON.parse(await driver.listToolsJson()), tools = listed.tools || listed;
+      if (tool === 'list_tools') return {text: tools.map(item => `${item.name}: ${String(item.description || '').replace(/\s+/g, ' ').slice(0, 160)}`).join('\n')};
+      const found = tools.find(item => item.name === args.name);
+      return found ? {text: JSON.stringify({name: found.name, description: found.description, inputSchema: found.inputSchema || found.input_schema})} : {text: `没有「${args.name}」这个动作，用 list_tools 看全部。`, isError: true};
+    }
+    const result = await driver.callTool(tool, JSON.stringify(args));
+    return {text: result.text || '', data: JSON.parse(result.structuredJson || 'null'), images: (result.images || []).map(image => ({mimeType: image.mimeType, data: image.dataBase64})), isError: Boolean(result.isError)};
+  };
+  return call;
+}
+
+function cliDriver({binaryPath, socketPath}) {
+  return (tool, args) => new Promise((resolve, reject) => {
+    execFile(binaryPath, ['call', tool, JSON.stringify(args), '--socket', socketPath, '--json'], {maxBuffer: 64 * 1024 * 1024, timeout: 20_000}, (error, stdout, stderr) => {
+      if (error) return reject(failed('DRIVER', String(stderr || error.message).trim().slice(0, 300)));
+      let json; try { json = JSON.parse(stdout); } catch { return reject(failed('DRIVER', '桌面执行器返回的内容读不懂')); }
+      const content = Array.isArray(json.content) ? json.content : [];
+      if (json.isError) return reject(failed('DRIVER', String(content.find(item => item.type === 'text')?.text || '桌面执行器没有完成').slice(0, 300)));
+      const data = json.structuredContent || json;
+      resolve({data, image: content.find(item => item.type === 'image')?.data || data.screenshot_png_b64 || data.screenshot});
+    });
+  });
+}
+
+export function createWorker({call, photon}) {
+  let shot = null;
+
+  async function frame({maxEdge, quality, seen}) {
+    const {data, image} = await call('get_desktop_state', {session: SESSION, max_image_dimension: maxEdge});
+    if (!image) throw failed('NO_IMAGE', '没有拿到屏幕画面，请检查屏幕录制权限。');
+    const png = Buffer.from(image, 'base64');
+    const picture = photon.PhotonImage.new_from_byteslice(png);
+    try {
+      const width = picture.get_width(), height = picture.get_height();
+      // 点按的坐标按最近一次截图的像素算，cua-driver 会自己换回屏幕像素。
+      shot = {width, height};
+      const hash = crypto.createHash('sha1').update(png).digest('base64url');
+      if (hash === seen) return {same: true, hash};
+      return {hash, width, height, screenWidth: data.screenshot_original_width || data.screen_width || width, screenHeight: data.screenshot_original_height || data.screen_height || height,
+        data: Buffer.from(picture.get_bytes_jpeg(quality)).toString('base64')};
+    } finally { picture.free(); }
+  }
+
+  async function input(step) {
+    if (!shot) await frame({maxEdge: 640, quality: 40});
+    const x = value => Math.min(shot.width - 1, Math.round(value * shot.width)), y = value => Math.min(shot.height - 1, Math.round(value * shot.height));
+    const base = {session: SESSION, ...DESKTOP};
+    switch (step.kind) {
+      case 'click': await call('click', {...base, x: x(step.x), y: y(step.y), button: step.button || 'left', count: step.count || 1}); break;
+      case 'move': await call('move_cursor', {session: SESSION, target: DESKTOP.target, x: x(step.x), y: y(step.y)}); break;
+      case 'drag': await call('drag', {...base, from_x: x(step.x), from_y: y(step.y), to_x: x(step.x2), to_y: y(step.y2), duration_ms: 250}); break;
+      case 'scroll': await call('scroll', {...base, x: x(step.x), y: y(step.y), direction: step.direction, amount: step.amount}); break;
+      case 'text': await call('type_text', {...base, text: step.text}); break;
+      case 'key': {
+        const keys = step.keys.map(key => NAMED[key] || key);
+        await (keys.length > 1 ? call('hotkey', {...base, keys}) : call('press_key', {...base, key: keys[0]}));
+        break;
+      }
+      default: throw failed('BAD_INPUT', '不认识的操作');
+    }
+    return {ok: true};
+  }
+
+  // 截图限到长边 1366：看得清，又不会把对话撑满。坐标由 cua-driver 换算，缩小不影响点按。
+  async function tool({tool: name, args}) {
+    const sized = /^get_(?:desktop|window)_state$/.test(name) && args.max_image_dimension === undefined ? {max_image_dimension: 1366, ...args} : args;
+    const result = await call.raw(name, sized);
+    const images = (result.images || []).map(image => {
+      const picture = photon.PhotonImage.new_from_byteslice(Buffer.from(image.data, 'base64'));
+      try { return {mimeType: 'image/jpeg', data: Buffer.from(picture.get_bytes_jpeg(75)).toString('base64')}; } finally { picture.free(); }
+    });
+    return {...result, images};
+  }
+
+  // 盯着窗口用：只要文字和一张很小的灰度图，用来比有没有变化。
+  async function probe({app = '', title = ''}) {
+    if (!call.raw) throw failed('NO_DRIVER', '这台电脑还不能盯窗口。');
+    const wanted = title.toLowerCase(), listed = await call.raw('list_windows', app ? {app} : {});
+    const found = (listed.data?.windows || []).filter(item => item.title && (!wanted || item.title.toLowerCase().includes(wanted)));
+    if (!found.length) throw failed('NO_WINDOW', `没有找到窗口「${title || app}」，可能没打开，或者收到托盘里了。`);
+    const area = item => item.minimized ? -1 : item.bounds.width * item.bounds.height;
+    const target = found.sort((a, b) => area(b) - area(a))[0];
+    if (target.minimized) throw failed('MINIMIZED', `窗口「${target.title}」最小化了，看不到里面。放在别的窗口后面就行。`);
+    const seen = await call.raw('get_window_state', {session: 'pinkie-watch', pid: target.pid, window_id: target.window_id, max_image_dimension: 640, timeout_ms: 4000, max_elements: 1500});
+    if (seen.isError) throw failed('DRIVER', String(seen.text || '').slice(0, 300));
+    return {title: target.title, tree: seen.data?.tree_markdown || '', grid: seen.images?.[0] ? grid(seen.images[0].data) : ''};
+  }
+  function grid(image) {
+    const picture = photon.PhotonImage.new_from_byteslice(Buffer.from(image, 'base64'));
+    let small;
+    try {
+      small = photon.resize(picture, 64, 40, photon.SamplingFilter.Triangle);
+      const pixels = small.get_raw_pixels(), gray = Buffer.alloc(64 * 40);
+      for (let i = 0; i < gray.length; i += 1) gray[i] = Math.round(pixels[i * 4] * 0.3 + pixels[i * 4 + 1] * 0.59 + pixels[i * 4 + 2] * 0.11);
+      return gray.toString('base64');
+    } finally { picture.free(); small?.free(); }
+  }
+
+  // 一次只做一件事：点按用的坐标必须和它前面那张截图对得上。
+  let last = Promise.resolve();
+  return ({op, ...params}) => (last = last.catch(() => {}).then(() => ({frame, input, tool, probe}[op])(params)));
+}
+
+if (process.send && process.env.PINKIE_LIVE_ROOT) {
+  const require = createRequire(process.env.PINKIE_LIVE_ROOT);
+  let ready;
+  const start = async () => {
+    const endpoint = process.env.OPENCLAW_CUA_DRIVER_ENDPOINT;
+    if (process.platform === 'darwin' && !endpoint) throw failed('NO_DRIVER', '桌面执行器还没连上，请稍后再试。');
+    const call = endpoint ? cliDriver(JSON.parse(endpoint)) : await sdkDriver(require);
+    return createWorker({call, photon: require('@silvia-odwyer/photon-node')});
+  };
+  process.on('message', async ({id, ...job}) => {
+    try {
+      const run = await (ready ||= start());
+      process.send({id, result: await run(job)});
+    } catch (error) { process.send({id, error: {code: error?.code || 'FAILED', message: String(error?.message || error).slice(0, 300)}}); }
+  });
+  process.on('disconnect', () => process.exit(0));
+}

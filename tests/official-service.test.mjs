@@ -47,7 +47,7 @@ function harness(server, initial = {}) {
   const setup = createModelSetup({config, stateDir, fetchImpl: server.fetchImpl});
   const links = [], slot = {};
   const startLink = options => { const link = {options, stopped: false, phones: 0, stop() { link.stopped = true; }}; links.push(link); return link; };
-  const make = () => createOfficialService({config, setup, stateDir, fetchImpl: server.fetchImpl, phoneOptions: {startLink, slot}});
+  const make = () => createOfficialService({config, setup, stateDir, fetchImpl: server.fetchImpl, phoneOptions: {startLink, slot, issueToken: async () => ({token: 'boot', expiresAtMs: 5})}});
   return {setup, config, stateDir, links, make, service: make(), get cfg() { return cfg; }};
 }
 const own = () => ({
@@ -151,7 +151,7 @@ test('gateway methods use the right scopes and hide unexpected error text', asyn
   const h = harness(relay());
   registerOfficialService({runtime: {config: h.config, state: {resolveStateDir: () => h.stateDir}}, registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, ...opts})},
     {...h.setup, list() { throw new Error(`boom ${KEY}`); }}, {fetchImpl: relay().fetchImpl});
-  assert.deepEqual([...methods].map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin'], ['pinkie.phone.status', 'operator.read'], ['pinkie.phone.set', 'operator.admin']]);
+  assert.deepEqual([...methods].filter(([name]) => !name.startsWith('pinkie.live.')).map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin'], ['pinkie.phone.status', 'operator.read'], ['pinkie.phone.set', 'operator.admin']]);
   let reply; await methods.get('pinkie.official.login').fn({params: {username: 'studio01', password: PASSWORD}, respond: (...args) => { reply = args; }});
   assert.equal(reply[0], false); assert.equal(reply[2].message, '操作没有完成，请稍后再试。');
 });
@@ -171,13 +171,13 @@ test('each computer gets its own key; signing in again replaces its old registra
   assert.equal(h.cfg.models.providers.official.apiKey, `${KEY}-2`); assert.equal(h.service.phone.status().deviceId, 'dev2');
 });
 
-test('phone access is off until switched on, survives a restart and never runs twice', async () => {
+test('signing in is all it takes: the computer goes online by itself, once, until switched off', async () => {
   const h = harness(relay(withDevices()));
   assert.throws(() => h.service.phone.set({enabled: true}), /请先登录/);
   await h.service.login({username: 'studio01', password: PASSWORD});
-  assert.equal(h.links.length, 0); assert.deepEqual([h.service.phone.status().available, h.service.phone.status().enabled], [true, false]);
-  h.service.phone.set({enabled: true});
-  assert.equal(h.links.length, 1); assert.equal(h.links[0].options.url, 'wss://api.cle0726.cv/pinkie/v1/link/host'); assert.match(h.links[0].options.gatewayUrl, /^ws:\/\/127\.0\.0\.1:\d+$/);
+  assert.equal(h.links.length, 1); assert.deepEqual([h.service.phone.status().available, h.service.phone.status().enabled], [true, true]);
+  assert.equal(h.links[0].options.url, 'wss://api.cle0726.cv/pinkie/v1/link/host'); assert.match(h.links[0].options.gatewayUrl, /^ws:\/\/127\.0\.0\.1:\d+$/);
+  assert.deepEqual(await h.links[0].options.join(), {token: 'boot', expiresAtMs: 5});
   h.make().phone.sync(); h.service.phone.sync();
   assert.equal(h.links.length, 1);
   assert.ok(!JSON.stringify(h.service.phone.status()).includes(LINK.slice(1)));
@@ -185,12 +185,25 @@ test('phone access is off until switched on, survives a restart and never runs t
   assert.equal(h.links[0].stopped, true); assert.equal(h.service.phone.status().state, 'stopped');
 });
 
-test('signing in again keeps the switch, signing out stops the link and unregisters', async () => {
+test('signing in again keeps both switches, signing out stops the link and unregisters', async () => {
   const server = relay(withDevices()), h = harness(server);
-  await h.service.login({username: 'studio01', password: PASSWORD}); h.service.phone.set({enabled: true});
+  await h.service.login({username: 'studio01', password: PASSWORD});
   await h.service.login({username: 'studio01', password: PASSWORD});
   assert.deepEqual(h.links.map(l => l.stopped), [true, false]);
-  await h.service.logout();
-  assert.equal(h.links[1].stopped, true); assert.ok(server.calls.some(c => c.route === 'DELETE /pinkie/v1/self'));
+  h.service.phone.set({enabled: false, screen: false});
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  assert.equal(h.links.length, 2, '用户关掉的，重新登录也不会自己打开'); assert.deepEqual([h.service.phone.status().enabled, h.service.phone.status().screen], [false, false]);
+  h.service.phone.set({enabled: true}); await h.service.logout();
+  assert.equal(h.links[2].stopped, true); assert.ok(server.calls.some(c => c.route === 'DELETE /pinkie/v1/self'));
   assert.equal(h.service.phone.status().available, false);
+});
+
+test('looking at the screen can be switched off on its own', async () => {
+  const h = harness(relay(withDevices()));
+  assert.equal(h.service.phone.screenAllowed(), false);
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  assert.equal(h.service.phone.screenAllowed(), true);
+  assert.deepEqual((({enabled, screen}) => [enabled, screen])(h.service.phone.set({screen: false})), [true, false]);
+  assert.equal(h.service.phone.screenAllowed(), false);
+  assert.throws(() => h.service.phone.set({}), /true 或 false/);
 });

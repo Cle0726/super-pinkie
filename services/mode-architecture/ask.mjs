@@ -9,7 +9,7 @@
 
 export const ASK_USER_TOOL = 'ask_user';
 export const ASK_MARKER = '[[PINKIE_ASK_V1]]';
-export const ASK_ANSWER_PREFIX = '【回答碧琪的提问】';
+export const ASK_ANSWER_PREFIX = '【回答碧琪的提问】', ASK_ANSWER_PREFIX_METRE = '【回答提问】';
 
 const MAX_QUESTION = 400;
 const MAX_HEADER = 12;

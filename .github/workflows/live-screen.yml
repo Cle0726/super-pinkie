@@ -1,0 +1,30 @@
+name: Live screen
+
+# 真的截屏、点鼠标、打字，所以单独放在 GitHub 的 Windows 机器上跑。
+on:
+  pull_request:
+    paths: [services/mode-architecture/live-*.mjs, services/mode-architecture/computer-tool.mjs, tests/live-screen*.mjs, tests/computer-tool*.mjs, tools/live-driver/**, .github/workflows/live-screen.yml]
+
+permissions: {contents: read}
+concurrency: {group: "live-screen-${{ github.ref }}", cancel-in-progress: true}
+
+jobs:
+  real-desktop:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "24.20.0"}
+      - shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/core" && echo '{}' > "$RUNNER_TEMP/core/package.json"
+          node tools/live-driver/install.mjs "$RUNNER_TEMP/core" --with-photon
+      - shell: pwsh
+        env: {PINKIE_LIVE_SHOT: "${{ github.workspace }}\\live.jpg"}
+        run: |
+          $env:PINKIE_LIVE_REAL_ROOT = Join-Path $env:RUNNER_TEMP 'core\package.json'
+          node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs --test-concurrency=1 --test-reporter=spec tests/live-screen-real.test.mjs tests/computer-tool-real.test.mjs
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: live-screen, path: live.jpg, if-no-files-found: ignore}
