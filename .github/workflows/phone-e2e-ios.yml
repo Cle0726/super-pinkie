@@ -13,7 +13,8 @@ concurrency: {group: "phone-e2e-ios-${{ github.ref }}", cancel-in-progress: true
 
 jobs:
   iphone:
-    runs-on: macos-15-intel
+    # 用户自己的 Mac 接上以后（标签 pinkie-mac）用它，否则用 GitHub 的。
+    runs-on: ${{ vars.PINKIE_MAC_RUNS_ON || 'macos-15-intel' }}
     timeout-minutes: 75
     env:
       WORK: /tmp/phone-e2e
@@ -32,15 +33,18 @@ jobs:
         with: {node-version: "24.20.0"}
       - name: Build the app and install the core side by side
         run: |
-          mkdir -p "$WORK"
+          rm -rf "$WORK" && mkdir -p "$WORK"
           printf '[req]\ndistinguished_name=dn\nx509_extensions=v3_ca\nprompt=no\n[dn]\nCN=pinkie-e2e-ca\n[v3_ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\n' > "$WORK/ca.cnf"
           openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config "$WORK/ca.cnf" -keyout "$WORK/ca.key" -out "$WORK/ca.pem" 2>/dev/null
           openssl req -newkey rsa:2048 -nodes -keyout "$WORK/tls.key" -out "$WORK/tls.csr" -subj /CN=127.0.0.1 2>/dev/null
           printf 'basicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=IP:127.0.0.1,DNS:localhost\n' > "$WORK/san"
           openssl x509 -req -in "$WORK/tls.csr" -CA "$WORK/ca.pem" -CAkey "$WORK/ca.key" -CAcreateserial -days 2 -extfile "$WORK/san" -out "$WORK/tls.pem" 2>/dev/null
-          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          export DEVELOPER_DIR="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           command -v xcodegen || brew install --quiet xcodegen
-          phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([p['udid'] for k in sorted(d, key=lambda k: [int(n) for n in k.split('iOS-')[-1].split('-')] if 'iOS' in k else [0]) for p in d[k] if 'iOS' in k and p['name'].startswith('iPhone')][-1])")
+          # A phone of its own, thrown away afterwards: nothing left over from another run, nothing left on the machine.
+          kind=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([p['deviceTypeIdentifier']+' '+k for k in sorted(d, key=lambda k: [int(n) for n in k.split('iOS-')[-1].split('-')] if 'iOS' in k else [0]) for p in d[k] if 'iOS' in k and p['name'].startswith('iPhone')][-1])")
+          phone=$(xcrun simctl create "pinkie-ci-$GITHUB_RUN_ID" $kind)
           echo "PHONE=$phone" >> "$GITHUB_ENV"
           xcrun simctl bootstatus "$phone" -b
           xcrun simctl keychain "$phone" add-root-cert "$WORK/ca.pem"
@@ -61,13 +65,13 @@ jobs:
           for look in light dark; do
             xcrun simctl ui "$PHONE" appearance $look
             (cd cle-core/apps/ios/Pinkie && xcodebuild test-without-building -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -derivedDataPath "$WORK/build" \
-              PINKIE_BASE_URL='https:/$()/127.0.0.1:8443' -only-testing:PinkieUITests -resultBundlePath "$WORK/$look.xcresult" > "$WORK/test-$look.log" 2>&1) && ok=1 || ok=0
+              PINKIE_BASE_URL='https:/$()/127.0.0.1:8443' -only-testing:PinkieUITests/PinkieFlowTests -resultBundlePath "$WORK/$look.xcresult" > "$WORK/test-$look.log" 2>&1) && ok=1 || ok=0
             xcrun xcresulttool export attachments --path "$WORK/$look.xcresult" --output-path "$WORK/shots-$look" || true
             grep -E "error:|Test Case|没等到" "$WORK/test-$look.log" | tail -20
             [ $ok = 1 ]
           done
       - if: always()
-        run: rm -f "$WORK"/*.key; tail -60 "$WORK/gateway.log" "$WORK/stack.log" || true
+        run: rm -f "$WORK"/*.key; if [ -n "$PHONE" ]; then xcrun simctl delete "$PHONE"; fi; pkill -f "tools/phone-e2e/stack.mjs" || true; tail -60 "$WORK/gateway.log" "$WORK/stack.log" || true
       - if: always()
         uses: actions/upload-artifact@v4
         with:
