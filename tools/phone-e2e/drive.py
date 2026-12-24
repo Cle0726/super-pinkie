@@ -161,7 +161,12 @@ press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ �
 
 launch()
 wait('^电脑在线$', '重开 App 自动连回', 90); shot('8-reopened'); print('✓ 重开 App 直接就能用')
-press('菜单'); wait('积分$', '积分'); shot('9-menu')
+# 会员版菜单显示本周用量，老版本显示积分。
+press('菜单'); wait('^本周已用 |^本周用量已用完$|积分$', '菜单里的用量'); shot('9-menu')
+if any(label(n) == '升级' for n in nodes()):
+    press('升级'); wait('^四种档位$', '档位页'); time.sleep(1); shot('12-plans')
+    adb('shell', 'input', 'swipe', '500', '1700', '500', '500', '300'); time.sleep(1); shot('12b-plans-end')
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); press('菜单'); print('✓ 能看四档')
 press('我的电脑'); wait('^(已连接|连接)$', '我的电脑页'); time.sleep(1); shot('10-computers'); press('返回')
 press('电脑在线'); wait('^新对话$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
 press('菜单'); press('退出登录'); wait('^账号$', '退出后回到登录'); print('✓ 退出登录')
