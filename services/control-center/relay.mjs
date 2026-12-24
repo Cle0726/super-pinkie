@@ -4,6 +4,8 @@ import {PLANS, planOfTitle} from '../cloud-link/membership.mjs';
 export const USD = 500_000;   // 中转站的记账单位
 const DAY = 86400_000, CN = 8 * 3600_000;
 const MEMBER = 1, ON = 1, OFF = 2;
+// 停用 = 移到一个没有任何模型的分组。中转站自己的停用要管理员当场再验证一次身份，后台做不了。
+const PAUSED = 'paused';
 
 export class HttpError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
 export const bad = message => new HttpError(400, 'BAD_REQUEST', message);
@@ -69,7 +71,7 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
       id: user.id, username: user.username, displayName: user.display_name || user.username, plan: plan?.id ?? null,
       usedPercent: share >= 100 ? 100 : Math.min(99, Math.ceil(share)), used: cost(used), weekly: plan?.weekly ?? 0,
       resetsAt: ms(best?.next_reset_time), expiresAt: plan && plan.id !== 'free' && ends - now() < 3 * 365 * DAY ? ends : null,
-      enabled: user.status === ON, lastSeenAt: Math.max(ms(user.last_login_at) ?? 0, seen ?? 0) || null, requests: user.request_count ?? 0,
+      enabled: user.status === ON && user.group !== PAUSED, lastSeenAt: Math.max(ms(user.last_login_at) ?? 0, seen ?? 0) || null, requests: user.request_count ?? 0,
     };
   }
 
@@ -119,20 +121,30 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
   }
   async function setPlan(id, plan, long) {
     const {tiers, planId} = await planFor(plan, long);
-    const before = await subscription(id, tiers);
+    const before = await subscription(id, tiers), paused = (await person(id)).group === PAUSED;
     if (before.best?.plan_id === planId && before.rows.length === 1) return;
     // 先开新的再停旧的：中途出错时人还是会员。
     await need('POST', `/api/subscription/admin/users/${id}/subscriptions`, {plan_id: planId});
     for (const row of before.rows) await need('POST', `/api/subscription/admin/user_subscriptions/${row.id}/invalidate`, {});
     // 停旧的会把分组退回去，最后把分组定在新档位上。
-    await setUser(id, {group: plan});
+    await setUser(id, {group: paused ? PAUSED : plan});
   }
   async function setUser(id, change) {
     const user = await person(id);
     await need('PUT', '/api/user/', {id, username: user.username, display_name: user.display_name, group: user.group, quota: user.quota, remark: user.remark ?? '', ...change});
   }
-  const setEnabled = async (id, enabled) => { await person(id); await need('POST', '/api/user/manage', {id, action: enabled ? 'enable' : 'disable'}); };
-  async function reset(id) { await person(id); await need('POST', `/api/subscription/admin/users/${id}/subscriptions/reset`, {}); }
+  async function setEnabled(id, enabled) {
+    if (!enabled) return setUser(id, {group: PAUSED});
+    if ((await person(id)).status !== ON) throw new HttpError(409, 'LOCKED', '这个账号在中转站里被封了，要去那里解封。');
+    const {plan} = await subscription(id, (await plans()).tiers);
+    await setUser(id, {group: plan?.id ?? 'free'});
+  }
+  async function reset(id) {
+    await person(id);
+    const {rows} = await subscription(id, (await plans()).tiers);
+    if (!rows.length) throw new HttpError(409, 'NO_PLAN', '这位会员还没有档位。');
+    for (const row of rows) await need('POST', `/api/subscription/admin/users/${id}/subscriptions/reset`, {plan_id: row.plan_id, advance_reset_time: false});
+  }
 
   async function create({username, displayName, password}) {
     if ((await people()).some(user => user.username.toLowerCase() === username.toLowerCase())) throw new HttpError(409, 'NAME_TAKEN', '这个账号名已经有人用了。');

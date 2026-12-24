@@ -30,7 +30,6 @@ function fakeRelay() {
     if (at === 'GET /api/user/') return reply(paged(users, q));
     if (at === 'POST /api/user/') { users.push({id: users.length + 1, status: 1, group: 'default', quota: 0, ...body}); return reply(null); }
     if (at === 'PUT /api/user/') { Object.assign(users.find(row => row.id === body.id), body); return reply(null); }
-    if (at === 'POST /api/user/manage') { users.find(row => row.id === body.id).status = body.action === 'enable' ? 1 : 2; return reply(null); }
     if ((m = /^GET \/api\/user\/(\d+)$/.exec(at))) { const user = users.find(row => row.id === +m[1]); return user ? reply(user) : reply(null, false); }
     if (at === 'GET /api/subscription/admin/plans') return reply(titles.map((title, i) => ({plan: {id: i + 1, title}})));
     if ((m = /^(\w+) \/api\/subscription\/admin\/users\/(\d+)\/subscriptions$/.exec(at))) {
@@ -40,7 +39,7 @@ function fakeRelay() {
       return reply(null);
     }
     if ((m = /^POST \/api\/subscription\/admin\/user_subscriptions\/(\d+)\/invalidate$/.exec(at))) { if (trouble.invalidate) return reply(null, false, 'busy'); subs[m[1] - 1].status = 'cancelled'; users.find(row => row.id === subs[m[1] - 1].user_id).group = 'default'; return reply(null); }
-    if ((m = /^POST \/api\/subscription\/admin\/users\/(\d+)\/subscriptions\/reset$/.exec(at))) { for (const row of subs) if (row.user_id === +m[1]) row.amount_used = 0; return reply(null); }
+    if ((m = /^POST \/api\/subscription\/admin\/users\/(\d+)\/subscriptions\/reset$/.exec(at))) { if (!body.plan_id) return reply(null, false, 'Invalid parameters'); for (const row of subs) if (row.user_id === +m[1] && row.plan_id === body.plan_id) row.amount_used = 0; return reply(null); }
     if (at === 'GET /api/data/') return reply([{user_id: 2, model_name: 'glm', created_at: S - 3600, count: 4, token_used: 100, quota: USD / 2}, {user_id: 1, model_name: 'gpt', created_at: S - 86400, count: 1, token_used: 9, quota: USD}]);
     if (at === 'GET /api/channel/') return reply(paged(channels, q));
     if (at === 'PUT /api/channel/') { channels.find(row => row.id === body.id).status = body.status; return reply(null); }
@@ -105,7 +104,10 @@ test('a member moves between plans, stays a member throughout, and administrator
   assert.equal((await r.call('POST', 'members/2/reset', {})).body.usedPercent, 0);
   assert.equal((await r.call('PATCH', 'members/2', {plan: 'gold'})).status, 400);
   assert.equal((await r.call('PATCH', 'members/1', {enabled: false})).status, 404);
-  assert.equal((await r.call('PATCH', 'members/2', {enabled: false})).body.enabled, false);
+  assert.equal((await r.call('PATCH', 'members/2', {enabled: false})).body.enabled, false); assert.equal(r.users[1].group, 'paused');
+  ({body} = await r.call('PATCH', 'members/2', {plan: 'plus'}));
+  assert.deepEqual([body.plan, body.enabled, r.users[1].group], ['plus', false, 'paused'], 'a new plan does not wake a paused member');
+  assert.equal((await r.call('PATCH', 'members/2', {enabled: true})).body.enabled, true); assert.equal(r.users[1].group, 'plus');
   r.trouble.invalidate = true;
   assert.equal((await r.call('PATCH', 'members/2', {plan: 'pro'})).status, 502);
   assert.ok((await r.call('GET', 'members/2')).body.plan, 'still a member after a failed change');
@@ -117,10 +119,8 @@ test('a new member gets a password that is shown once and never written down', a
   assert.equal(body.member.plan, 'pro'); assert.match(body.password, /^\w{14}$/);
   assert.equal((await r.call('POST', 'members', {username: 'BOB'})).status, 409);
   assert.equal((await r.call('POST', 'members', {username: 'a b'})).status, 400);
-  const again = (await r.call('POST', 'members/3/password', {})).body.password;
-  assert.notEqual(again, body.password); assert.equal(r.users[2].password, again);
   const acts = JSON.stringify((await r.call('GET', 'logs?kind=admin')).body);
-  assert.match(acts, /新建会员 bob/); assert.ok(!acts.includes(body.password) && !acts.includes(again));
+  assert.match(acts, /新建会员 bob/); assert.ok(!acts.includes(body.password));
 });
 
 test('codes: shown once, listed without the code, deleted only while unused', async t => {

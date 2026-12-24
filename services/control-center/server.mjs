@@ -110,7 +110,6 @@ export function createConsole({db, links, relay, pools, services = async () => (
       return relay.one(n);
     }],
     ['POST', 'members/:n/reset', async ({n, name}) => { const {username} = await relay.person(n); await relay.reset(n); act(name, `重置 ${username} 本周用量`); return relay.one(n); }],
-    ['POST', 'members/:n/password', async ({n, name}) => { const {username} = await relay.person(n), password = newPassword(); await relay.setUser(n, {password}); act(name, `重设 ${username} 的密码`); return {password}; }],
     ['GET', 'codes', codes],
     ['POST', 'codes', ({body, name}) => {
       const note = text(body.note, 60);

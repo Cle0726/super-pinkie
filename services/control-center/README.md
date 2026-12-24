@@ -24,7 +24,8 @@
 - `POST api/members` `{username,displayName,plan,term}` → `{member, password}`，初始密码只在这一次返回
 - `PATCH api/members/:id` `{plan?, term?:"month"|"forever", enabled?, displayName?}` → 新的 member。term 默认一个月，forever = 长期；member.expiresAt 为 null 就是长期（免费档一直是 null）。没有任意日期
 - `POST api/members/:id/reset` → 本周用量清零
-- `POST api/members/:id/password` → `{password}`，重设，只显示一次
+- 停用 = 暂停使用，档位和用量都留着；停用期间也能改档位
+- 没有「重设密码」：中转站要求管理员当场验证身份，中控台做不了，页面上不放这个按钮
 
 ## 兑换码
 - `GET api/codes` → `[{id,plan,createdAt,usedAt,usedBy,note}]`，不含码本身
