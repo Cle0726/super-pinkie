@@ -76,7 +76,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   }
 
   const gatewayPort = () => Number(process.env.OPENCLAW_GATEWAY_PORT) || Number(current().gateway?.port) || 18789;
-  const phone = createPhoneService({readState, writeState, gatewayPort, base, fetchImpl, ...phoneOptions});
+  const phone = createPhoneService({readState, writeState, gatewayPort, base, stateDir, fetchImpl, ...phoneOptions});
 
   // 一台电脑一把密钥，可以单独下线。连接服务不可用时退回共用密钥，登录和聊天不受影响。
   async function registerDevice(auth) {
