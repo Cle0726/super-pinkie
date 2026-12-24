@@ -73,8 +73,10 @@ test('WebKit backdrop-filter prefixes and vh fallbacks before dvh are present', 
   assert.match(native, /#pinkie-study-desk \.pinkie-desk-notes \.n-dialog::backdrop\{[^}]*-webkit-backdrop-filter:\s*blur\(8px\)/);
   assert.match(native, /#pinkie-study-desk \.v-dialog::backdrop\{[^}]*-webkit-backdrop-filter:\s*blur\(8px\)/);
   assert.match(native, /\.laolao-ask\{[^}]*max-height:calc\(100vh - 24px\);max-height:calc\(100dvh - 24px\)/);
+  // Practice is now supplied by the actual selected Core package. Preserve the vh-before-dvh fallback.
+  const practice = await controlStyles('.pinkie-practice-dialog');
+  assert.match(practice, /\.pinkie-practice-dialog\{[^}]*max-height:calc\(100vh[^;]*;max-height:calc\(100dvh[^;}]*/);
   for (const rel of [
-    'ui/injections/laolao-learning-practice.css',
     'ui/injections/laolao-memory.css',
     'ui/injections/laolao-model-picker.css',
   ]) {
