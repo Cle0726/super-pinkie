@@ -978,7 +978,7 @@
     "ui/injections/laolao-model-picker.js": {
       "important": 0,
       "importantIndirect": 2,
-      "lines": 2049,
+      "lines": 2047,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1082,7 +1082,7 @@
     "ui/injections/laolao-official-service.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 193,
+      "lines": 203,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -2139,7 +2139,7 @@
     "tests/mode-architecture.test.mjs": 3294,
     "tests/resume-ui.test.cjs": 1993,
     "ui/injections/laolao-metre-skin.css": 2551,
-    "ui/injections/laolao-model-picker.js": 2049,
+    "ui/injections/laolao-model-picker.js": 2047,
     "ui/injections/laolao-resume.js": 2611,
     "ui/injections/laolao-settings-user.js": 1636,
     "ui/injections/laolao-sidebar.js": 2129,
