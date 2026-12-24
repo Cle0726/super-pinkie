@@ -8,8 +8,15 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {OFFICIAL_ID} from './model-setup.mjs';
 import {createPhoneService} from './phone-service.mjs';
+import {registerLiveScreen} from './live-screen.mjs';
+import {interruptDesk} from './desk.mjs';
+import {interruptComputer, windowsDriver} from './computer-tool.mjs';
+import {isWatchRun, registerPhoneWork} from './phone-work.mjs';
+import {isInternalExecutionSession, resolveGatewayCliEntry} from './mode-constants.mjs';
+import {runtimeDist} from './session-titles.mjs';
 
 export const OFFICIAL_BASE = 'https://api.cle0726.cv';
 const TOKEN_NAME = '碧琪';
@@ -132,7 +139,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
       models: ids.map(id => { const {name, vision, ...meta} = MODEL_META[id] || {}; return {id, name: name || id, vision: vision === true, meta}; }),
       ...(takeDefault ? {defaultModel: ids.includes(DEFAULT_MODEL) ? DEFAULT_MODEL : ids[0]} : {}),
     });
-    writeState({username: String(data.user.username || username), ...(device ? {deviceId: device.deviceId, linkToken: device.linkToken} : {}), phoneLink: Boolean(device && readState().phoneLink)});
+    writeState({username: String(data.user.username || username), ...(device ? {deviceId: device.deviceId, linkToken: device.linkToken} : {}), ...(readState().phoneLink === false ? {phoneLink: false} : {}), ...(readState().phoneScreen === false ? {phoneScreen: false} : {})});
     phone.sync();
     return status();
   }
@@ -171,10 +178,18 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   return {status, login, logout, phone};
 }
 
-export function registerOfficialService(api, setup, options = {}) {
+export function registerOfficialService(api, setup, {work, ...options} = {}) {
   let stateDir = '';
   try { stateDir = api.runtime.state.resolveStateDir(); } catch {}
-  const service = createOfficialService({config: api.runtime.config, setup, stateDir, ...options});
+  const dist = runtimeDist(resolveGatewayCliEntry());
+  const issueToken = async () => {
+    const sdk = await import(pathToFileURL(path.join(dist, 'plugin-sdk', 'device-bootstrap.js')).href);
+    return sdk.issueDeviceBootstrapToken({profile: sdk.PAIRING_SETUP_BOOTSTRAP_PROFILE});
+  };
+  // 全链路测试用本机的假服务；只认回环地址，不能把登录引到别处。
+  const local = String(process.env.PINKIE_OFFICIAL_LOCAL || '');
+  const base = /^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(local) ? local : OFFICIAL_BASE;
+  const service = createOfficialService({config: api.runtime.config, setup, stateDir, base, phoneOptions: dist ? {issueToken} : {}, ...options});
   for (const [name, scope, run] of [
     ['official.status', 'operator.read', service.status], ['official.login', 'operator.admin', service.login], ['official.logout', 'operator.admin', service.logout],
     ['phone.status', 'operator.read', service.phone.status], ['phone.set', 'operator.admin', service.phone.set],
@@ -187,5 +202,15 @@ export function registerOfficialService(api, setup, options = {}) {
   }
   api.on?.('gateway_start', () => { try { service.phone.sync(); } catch { api.logger?.warn?.('[phone] 手机连接没有启动'); } });
   api.on?.('gateway_stop', () => service.phone.stop());
+  registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, pointer: async () => windowsDriver()?.run({op: 'pointer'}, {timeoutMs: 2000}) ?? null, interrupt: () => { interruptDesk(); interruptComputer(); }, ...options.live});
+  const away = work && registerPhoneWork(api, {phone: service.phone, stateDir, driverRoot: windowsDriver() ? path.join(dist, '..', 'package.json') : '', ...work});
+  // 一两句话的闲聊不打扰，跑了一会儿的活才提醒。
+  api.on?.('agent_end', (event, ctx) => {
+    const session = String(ctx?.sessionKey || '');
+    if (!session || isInternalExecutionSession(session) || !(event?.durationMs >= 20_000) || isWatchRun(event) || away?.cards.asking(session)) return;
+    service.phone.notify({kind: event.success ? 'done' : 'failed', title: event.success ? '任务做完了' : '任务没有做完', session}).catch(() => {});
+  });
+  // 在等用户授权：碧琪停在那里，要提醒到手机上。
+  service.askedForApproval = record => { if (!work?.settled?.(record) && record?.state === 'pending' && !isInternalExecutionSession(record.threadId)) service.phone.notify({kind: 'approval', title: '碧琪在等你确认', session: record.threadId}).catch(() => {}); };
   return service;
 }

@@ -22,12 +22,16 @@ const SCENES = {
   wrong: {status: {loggedIn: false}, loginError: '账号或密码不对，或者账号已停用。', act: 'login'},
   account: {status: {loggedIn: false}, login: account, act: 'login'},
   empty: {status: {...account, points: 0}},
+  phoneOff: {status: account, phone: {available: true, enabled: false, screen: true, state: 'stopped', phones: 0}},
+  phoneOn: {status: account, phone: {available: true, enabled: true, screen: true, state: 'online', phones: 1}, full: true},
   expired: {status: {...account, expired: true, points: null, message: '登录已失效，请重新登录。'}},
 };
 const stub = scene => `window.__laolaoSidebar = {gwRequest: async (method) => {
   const scene = ${JSON.stringify(scene)};
   if (method === 'pinkie.official.status') return scene.status;
   if (method === 'pinkie.official.login') { if (scene.loginError) throw new Error(scene.loginError); return scene.login; }
+  if (method === 'pinkie.phone.status' || method === 'pinkie.phone.set') return scene.phone || {available: false};
+  if (method === 'pinkie.trust.status') return {full: Boolean(scene.full)};
   if (method === 'pinkie.modelSetup.presets') return {presets: []};
   if (method === 'pinkie.modelSetup.list') return {needsSetup: false, defaultModel: '', providers: [{id: 'deepseek', label: 'DeepSeek 深度求索', enabled: true, managed: true, modelCount: 2, hasKey: true, keyTail: '••••1234', models: []}]};
   return {};
@@ -41,8 +45,8 @@ const lines = [];
 try {
   for (const [label, theme] of [['day', 'data-theme-mode="light"'], ['night', 'data-theme-mode="dark" data-pinkie-night']]) {
     for (const [scene, data] of Object.entries(SCENES)) {
-      for (const width of scene === 'login' || scene === 'account' ? [1100, 420] : [1100]) {
-        const p = await browser.newPage({viewport: {width, height: 560}});
+      for (const width of ['login', 'account', 'phoneOn'].includes(scene) ? [1100, 420] : [1100]) {
+        const p = await browser.newPage({viewport: {width, height: data.phone ? 820 : 560}});
         p.setDefaultTimeout(8000);
         await p.route('http://127.0.0.1:30131/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page(theme)}));
         await p.goto('http://127.0.0.1:30131/settings/general');
@@ -59,6 +63,7 @@ try {
           const left = await p.evaluate(() => document.querySelector('#pinkie-official-service input[type=password]')?.value || '');
           if (left) throw new Error('密码没有清空');
         }
+        if (data.phone) await p.getByRole('switch', {name: '手机连接'}).waitFor();
         await p.waitForTimeout(250);
         const name = `official-service-${scene}-${width}-${label}`;
         const buf = await p.screenshot({path: path.join(out, `${name}.png`)});

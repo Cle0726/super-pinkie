@@ -118,6 +118,10 @@ if (-not (Test-Path (Join-Path $openclawRoot "openclaw.mjs"))) {
     throw "内置内核运行时不完整：$openclawRoot"
 }
 
+# 手机实时画面用的截屏和输入组件（版本、SHA-512 写死在脚本里）。
+& $node (Join-Path $RepoRoot "tools\live-driver\install.mjs") $openclawRoot --registry $npmRegistry
+if ($LASTEXITCODE -ne 0) { throw "画面组件下载或校验失败" }
+
 $env:OPENCLAW_ROOT = $openclawRoot
 $env:PINKIE_SKIP_APP_BUNDLES = "1"
 & ".\installer\windows\apply-theme.ps1"

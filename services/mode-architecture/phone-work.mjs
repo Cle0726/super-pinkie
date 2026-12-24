@@ -1,0 +1,107 @@
+// 用户不在电脑前时碧琪照样能干活：确认卡、盯着变化、电脑不自动睡眠。
+import path from 'node:path';
+import {spawn} from 'node:child_process';
+import fs from 'node:fs';
+import {ASK_USER_TOOL, normalizeAskParams} from './ask.mjs';
+import {createCards, createCardTool, CARD_TOOL} from './phone-cards.mjs';
+import {createWatches, createWatchTool, WATCH_TOOL} from './watch-changes.mjs';
+import {createRunLedger} from './run-ledger.mjs';
+import {writeJson} from './phone-store.mjs';
+import {startWorker} from './live-screen.mjs';
+import {isInternalExecutionSession} from './mode-constants.mjs';
+
+const SLOT = Symbol.for('pinkie.phoneWork');
+const RESUME_AFTER_MS = 20_000, AWAKE_EVERY_MS = 60_000, AWAKE_FOR_MS = 180_000;
+
+// 手机连接开着或正盯着东西时，电脑不自动睡眠；屏幕照常关。
+// Mac 用系统自带的 caffeinate；Windows 的请求要由 App 发，这里只留一个会过期的记号，网关没了就自动失效。
+export function createStayAwake({file, wanted, platform = process.platform, spawnImpl = spawn, now = Date.now}) {
+  let timer = null, child = null, marked = false;
+  function sync() {
+    const on = wanted();
+    if (platform === 'win32') {
+      try {
+        if (on) { writeJson(file, {until: now() + AWAKE_FOR_MS}); marked = true; }
+        else if (marked) { fs.rmSync(file, {force: true}); marked = false; }
+      } catch { /* 写不了就按系统原来的设置睡眠 */ }
+    } else if (platform === 'darwin') {
+      if (on && !child) { const made = child = spawnImpl('/usr/bin/caffeinate', ['-i', '-w', String(process.pid)], {stdio: 'ignore'}); const gone = () => { if (child === made) child = null; }; made.on('exit', gone); made.on('error', gone); }
+      if (!on && child) { child.kill(); child = null; }
+    }
+  }
+  return {
+    sync,
+    start() { if (timer) return; sync(); timer = setInterval(sync, AWAKE_EVERY_MS); timer.unref?.(); },
+    stop() { clearInterval(timer); timer = null; child?.kill(); child = null; if (marked) { fs.rmSync(file, {force: true}); marked = false; } },
+  };
+}
+
+// 内核和插件自己弹的授权（不经碧琪写卡片）也排进手机的卡片里，点了就直接回给内核。
+const APPROVAL = 'approval:';
+export function withApprovals(cards, rpc) {
+  const waiting = async () => {
+    const rows = await rpc('plugin.approval.list', {}).catch(() => []);
+    return (Array.isArray(rows) ? rows : []).filter(row => row?.id && row.request?.title).map(row => ({id: APPROVAL + row.id, kind: 'confirm', title: String(row.request.title).slice(0, 60),
+      body: String(row.request.description || row.request.title).slice(0, 20_000), details: [], editable: false, action: '允许', session: String(row.request.sessionKey || ''), at: row.createdAtMs || 0, state: 'waiting'}));
+  };
+  return {
+    list: async () => { const {cards: own} = cards.list(); return {cards: [...await waiting(), ...own]}; },
+    decide: async params => {
+      const id = String(params?.id || '');
+      if (!id.startsWith(APPROVAL)) return cards.decide(params);
+      if (!['approve', 'reject'].includes(params.decision)) throw Object.assign(new Error('decision 不对'), {plain: true});
+      await rpc('plugin.approval.resolve', {id: id.slice(APPROVAL.length), decision: params.decision === 'approve' ? 'allow-once' : 'deny'});
+      return {card: {id, state: params.decision}};
+    },
+  };
+}
+
+export function registerPhoneWork(api, {phone, stateDir, sharedDir, driverRoot, access, trusted = () => false, isBusy = () => false, platform = process.platform, slot = globalThis, worker} = {}) {
+  // 插件会在同一进程里注册多次，计时器和卡片只能有一份。
+  const work = slot[SLOT] ||= (() => {
+    const send = ({session, key, message}) => access.rpc('chat.send', {sessionKey: session, message, deliver: false, idempotencyKey: key});
+    let eyes = null;
+    const cards = createCards({file: path.join(stateDir, 'pinkie-cards.json'), send, notify: event => phone.notify(event)});
+    const watches = createWatches({file: path.join(stateDir, 'pinkie-watches.json'), send, isBusy,
+      // 单独一个子进程：碧琪正在连做多步时，看一眼不能排队，更不能超时把它那串动作停掉。
+      probe: async target => {
+        if (!worker && !driverRoot) throw Object.assign(new Error('这台电脑缺少画面组件，盯不了窗口；可以盯系统通知。'), {plain: true});
+        return (eyes ||= worker || startWorker({root: driverRoot, idleMs: 120_000})).run({op: 'probe', ...target});
+      }});
+    const awake = createStayAwake({file: path.join(sharedDir, 'stay-awake.json'), platform, wanted: () => phone.status().enabled || watches.active > 0});
+    const ledger = createRunLedger({file: path.join(stateDir, 'pinkie-runs.json'), send, entry: key => access.entry(key), log: text => api.logger?.info?.(`[resume] ${text}`)});
+    return {cards, watches, awake, ledger, stop() { watches.stop(); awake.stop(); eyes?.stop(); eyes = null; }};
+  })();
+  const {cards, watches, awake, ledger} = work, shown = withApprovals(cards, (...args) => access.rpc(...args));
+  for (const [name, scope, run] of [['list', 'operator.read', shown.list], ['decide', 'operator.approvals', shown.decide]]) {
+    api.registerGatewayMethod(`pinkie.cards.${name}`, async ({params, respond}) => {
+      try { respond(true, await run(params || {})); }
+      catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '没有送到，请再点一次。'}); }
+    }, {scope});
+  }
+  const own = ctx => { const key = String(ctx?.sessionKey || ''); return key && !key.startsWith('agent:metre:') && !isInternalExecutionSession(key) ? key : ''; };
+  const userSession = ctx => { const key = String(ctx?.sessionKey || ''); return key && !isInternalExecutionSession(key) ? key : ''; };
+  api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createCardTool(cards, own(ctx), trusted) : null), {name: CARD_TOOL});
+  api.registerTool?.(ctx => (userSession(ctx) && platform === 'win32' ? createWatchTool(watches, userSession(ctx)) : null), {name: WATCH_TOOL});
+  const mine = ctx => { const key = String(ctx?.sessionKey || ''); return key && !isInternalExecutionSession(key) && !/:(?:cron|heartbeat):/.test(key) ? key : ''; };
+  api.on?.('before_agent_run', (event, ctx) => { const key = mine(ctx); if (key) ledger.began(key, event?.prompt); }, {priority: -90000});
+  api.on?.('agent_end', (_event, ctx) => { const key = mine(ctx); if (key) ledger.ended(key); });
+  api.on?.('after_tool_call', (event, ctx) => {
+    const key = String(ctx?.sessionKey || event?.sessionKey || '');
+    if (!key || (event?.toolName || event?.name) !== ASK_USER_TOOL || event.error || event.isError || event.result?.isError || isInternalExecutionSession(key) || !phone.status().enabled) return;
+    try { cards.ask(normalizeAskParams(event.params), key, String(event.toolCallId || ctx?.toolCallId || '')); } catch { /* 电脑上的提问卡照常在 */ }
+  });
+  // 盯变化、子任务汇报、定时任务叫醒的一轮不算用户回答。
+  api.on?.('before_agent_run', (event, ctx) => {
+    const key = mine(ctx);
+    if (key && !isWatchRun({runId: event?.runId || ctx?.runId}) && !/^pinkie-session-wake-/.test(String(event?.runId || ctx?.runId || '')) && !['memory', 'heartbeat', 'cron'].includes(ctx?.trigger)) cards.settle(key);
+  });
+  api.on?.('gateway_start', () => {
+    watches.start(); awake.start();
+    if (!work.booted) { work.booted = true; if (ledger.boot()) setTimeout(() => { ledger.resume().catch(() => {}); }, RESUME_AFTER_MS).unref?.(); }
+  });
+  api.on?.('gateway_stop', () => work.stop());
+  return work;
+}
+// 盯着东西时一次次醒来不算「任务做完了」，要不要打扰由碧琪用卡片决定。
+export const isWatchRun = event => String(event?.runId || '').startsWith('pinkie-watch:');

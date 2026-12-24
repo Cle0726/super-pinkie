@@ -1,0 +1,94 @@
+name: Phone end to end
+
+# 安卓模拟器里的手机 App ↔ 连接服务 ↔ 真内核和碧琪插件 ↔ 虚拟桌面，从登录走到接管电脑。
+on:
+  pull_request:
+    paths: [services/cloud-link/**, services/mode-architecture/phone-*.mjs, services/mode-architecture/live-*.mjs, services/mode-architecture/watch-changes.mjs, services/mode-architecture/run-ledger.mjs, services/mode-architecture/computer-tool.mjs, services/mode-architecture/official-service.mjs, tools/phone-e2e/**, .github/workflows/phone-e2e.yml]
+  workflow_dispatch:
+    inputs:
+      android_ref: {description: cle-core branch or commit with the Android app, default: main}
+      night: {description: 夜间模式出图, type: boolean, default: false}
+
+permissions: {contents: read}
+concurrency: {group: "phone-e2e-${{ github.ref }}", cancel-in-progress: true}
+
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      WORK: /tmp/phone-e2e
+      NIGHT: ${{ inputs.night || false }}
+      # 安卓端合并前先用它的分支；合并后改回 main。
+      ANDROID_REF: ${{ inputs.android_ref || 'main' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Cle0726/cle-core
+          ref: ${{ env.ANDROID_REF }}
+          path: cle-core
+          sparse-checkout: |
+            apps/android
+            apps/shared
+      - uses: actions/setup-node@v4
+        with: {node-version: "24.20.0"}
+      - uses: actions/setup-java@v5
+        with: {distribution: temurin, java-version: "21"}
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Test certificate, trusted by this debug build only
+        run: |
+          mkdir -p "$WORK" && cd "$WORK"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout ca.key -out ca.pem -subj /CN=pinkie-e2e-ca 2>/dev/null
+          openssl req -newkey rsa:2048 -nodes -keyout tls.key -out tls.csr -subj /CN=pinkie.test 2>/dev/null
+          printf 'subjectAltName=IP:10.0.2.2,DNS:pinkie.test' > san
+          openssl x509 -req -in tls.csr -CA ca.pem -CAkey ca.key -CAcreateserial -days 2 -extfile san -out tls.pem 2>/dev/null
+          res="$GITHUB_WORKSPACE/cle-core/apps/android/app/src/debug/res"
+          mkdir -p "$res/raw" "$res/xml" && cp ca.pem "$res/raw/pinkie_e2e_ca.pem"
+          # 保留正式配置里按域名区分的规则，校验走的路和正式包一样。
+          sed 's#<base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration" />#<base-config cleartextTrafficPermitted="true" tools:ignore="InsecureBaseConfiguration"><trust-anchors><certificates src="system" /><certificates src="@raw/pinkie_e2e_ca" /></trust-anchors></base-config>#' \
+            "$GITHUB_WORKSPACE/cle-core/apps/android/app/src/main/res/xml/network_security_config.xml" > "$res/xml/network_security_config.xml"
+          grep -q pinkie_e2e_ca "$res/xml/network_security_config.xml"
+      - name: Build the app and install the core side by side
+        run: |
+          (cd cle-core/apps/android && chmod +x gradlew && ./gradlew --no-daemon -q :app:assembleThirdPartyDebug -PpinkieBaseUrl=https://10.0.2.2:8443) & build=$!
+          (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox python3-tk >/dev/null) & apt=$!
+          node tools/core/manifest.mjs install --core cle --prefix "$WORK/core"
+          npm install --prefix "$WORK/deps" --no-save --no-package-lock --no-audit --no-fund ws@8.23.0
+          npm install --prefix "$WORK/live" --no-save --no-package-lock --no-audit --no-fund @trycua/cua-driver@0.85.0
+          cp -r "$WORK/live/node_modules/@trycua" "$WORK/live/node_modules/@ubjs" "$WORK/core/node_modules/openclaw/node_modules/"
+          wait $apt; wait $build
+          cp cle-core/apps/android/app/build/outputs/apk/thirdParty/debug/*.apk "$WORK/app.apk"
+        env: {PINKIE_NPM_REGISTRY: "https://registry.npmjs.org", GH_TOKEN: "${{ github.token }}"}
+      - name: Start the computer
+        run: |
+          Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &
+          sleep 2; export DISPLAY=:99
+          openbox >/dev/null 2>&1 &
+          python3 tools/phone-e2e/form.py "$WORK/form.json" > "$WORK/form.log" 2>&1 &
+          mkfifo "$WORK/in"; (sleep infinity > "$WORK/in") &
+          NODE_PATH="$WORK/deps/node_modules" node tools/phone-e2e/stack.mjs --core "$WORK/core/node_modules/openclaw" --work "$WORK" --cert "$WORK/tls.pem" --key "$WORK/tls.key" < "$WORK/in" > "$WORK/stack.log" 2>&1 &
+          for i in $(seq 1 90); do [ -f "$WORK/ready.json" ] && break; sleep 2; done
+          cat "$WORK/stack.log"; test -f "$WORK/ready.json"
+      - name: Allow hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          script: python3 tools/phone-e2e/drive.py "$WORK" "$WORK/app.apk"
+      - if: always()
+        run: rm -f "$WORK"/*.key; tail -60 "$WORK/gateway.log" "$WORK/stack.log" || true
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-e2e
+          path: |
+            /tmp/phone-e2e/shots
+            /tmp/phone-e2e/*.log
+          if-no-files-found: ignore
