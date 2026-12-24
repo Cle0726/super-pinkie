@@ -1,10 +1,8 @@
 import './visual/lib/empty-upstream-env.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {fileURLToPath} from 'node:url';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
-
-const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, import.meta.url));
 
 test('学习台笔记本：取消行内编辑后回焦原笔记，不保存草稿', async t => {
   const browser = await launchRealBrowser();
@@ -23,8 +21,6 @@ test('学习台笔记本：取消行内编辑后回焦原笔记，不保存草�
           <aside class="sidebar"><nav class="sidebar-nav"><div class="nav-section__items"></div></nav></aside>
           <main class="shell shell--chat"><openclaw-chat-pane></openclaw-chat-pane></main>
         </body></html>`);
-        await page.addStyleTag({path: injection('laolao-study-desk.css')});
-        await page.addStyleTag({path: injection('laolao-study-desk-notes.css')});
         page.setDefaultTimeout(8000);
         await page.evaluate(() => {
           const sidebar = window.__laolaoSidebar = {};
@@ -42,8 +38,7 @@ test('学习台笔记本：取消行内编辑后回焦原笔记，不保存草�
             return Promise.resolve({});
           };
         });
-        await page.addScriptTag({path: injection('laolao-study-desk.js')});
-        await page.addScriptTag({path: injection('laolao-study-desk-notes.js')});
+        await bootControlUi(page, () => Boolean(window.Pinkie?.learning?.desk));
         await page.locator('.pinkie-desk-entry[title="回到学习台"]').click();
         await page.setViewportSize({width, height: 820});
         await page.getByRole('button', {name: '笔记本', exact: true}).click();

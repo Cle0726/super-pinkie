@@ -6,9 +6,9 @@ const fs=require('node:fs');
 const path=require('node:path');
 const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
 
-test('the tray is registered and only folds controls while its script marked the page',()=>{
+test('the tray is registered and only folds controls while its script marked the page',async()=>{
   const head=read('ui/injections/laolao-head.fragment.html');
-  assert.match(head,/laolao-composer-tray\.css\?v=/);
+  await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-composer-tray.css');
   assert.match(head,/<script defer src="\/laolao-composer-tray\.js\?v=/);
   const css=read('ui/injections/laolao-composer-tray.css');
   // Every rule that hides an original control is gated on html[data-pinkie-tray="1"].

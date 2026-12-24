@@ -10,13 +10,11 @@ const js = read('ui/roundtable/roundtable.js');
 const css = read('ui/roundtable/roundtable.css');
 const sceneCss = read('ui/roundtable/roundtable-scene.css');
 const server = read('services/roundtable/server.py');
-const entry = read('ui/injections/laolao-roundtable-entry.js');
 
-test('roundtable keeps its independent entry without opening the unfinished workspace', () => {
-  assert.match(entry, /chat-workspace-rail/);
-  assert.match(entry, /这个模式还在开发中，碧琪先陪你在这里聊吧。/);
-  assert.doesNotMatch(entry, /18891|postMessage|link\.href/);
-  assert.doesNotMatch(entry, /mode-option|mode-switcher/);
+test('roundtable keeps its independent native entry, ranked rail and development-only activation', {timeout:180000}, async () => {
+  const {checkNativeRoundtable}=await import('./helpers/native-roundtable-check.mjs');
+  const report=await checkNativeRoundtable();
+  assert.deepEqual(report.map(row=>row.theme),['day','night']);
 });
 
 test('generated visual suite is shipped and actually routed into the UI', () => {

@@ -4,7 +4,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 
-test('connection and fallback chrome use C.le. while stored chat text stays protected',()=>{
+test('connection and fallback chrome use C.le. while stored chat text stays protected',async()=>{
   const phrases=read('ui/injections/laolao-phrases.js');
   const mac=read('installer/macos/apply-theme.sh');
   const windows=read('installer/windows/apply-theme.ps1');
@@ -32,7 +32,8 @@ test('connection and fallback chrome use C.le. while stored chat text stays prot
   assert.match(theme,/data-pinkie-model-startup/);
   assert.match(theme,/laolao-avatar\.png/);
   assert.match(phrases,/isProtectedContent\(node\).*return/s);
-  require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-theme.css','laolao-phrases.js']});
+  require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-phrases.js']});
+  await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-theme.css');
 });
 
 test('every mode has its own readable text palette without replacing the selected artwork',()=>{
@@ -55,7 +56,7 @@ test('every mode has its own readable text palette without replacing the selecte
   assert.match(theme,/\[data-mode="learning"\] \{ --mode-button-ink: #615b9a; \}/);
 });
 
-test('model picker preserves native session actions and reasoning controls',()=>{
+test('model picker preserves native session actions and reasoning controls',async()=>{
   const css=read('ui/injections/laolao-theme.css');
   const picker=css.slice(css.indexOf('/* 碧琪模型匣：'));
   assert.match(picker,/\.chat-controls__model > \.chat-controls__inline-select-menu--combined/);
@@ -70,7 +71,7 @@ test('model picker preserves native session actions and reasoning controls',()=>
   assert.match(picker,/\.chat-controls__picker-actions/);
   assert.match(picker,/not\(:has\(\.chat-controls__reasoning-options--speed button:not\(:disabled\)\)\)/);
   assert.match(picker,/@media \(prefers-reduced-motion: reduce\)/);
-  assert.match(read('ui/injections/laolao-head.fragment.html'),/laolao-theme\.css\?v=@hash/);
+  await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-theme.css');
   assert.match(picker,/not\(\[data-pinkie-models-open="1"\]\) \.chat-controls__model-browser \{ display: none !important; \}/);
   assert.match(picker,/\[data-pinkie-level="4"\] \.chat-controls__reasoning-slider::before/);
   const behavior=read('ui/injections/laolao-model-picker.js');

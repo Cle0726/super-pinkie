@@ -59,22 +59,15 @@ const load = (e, files) => { for (const file of files) vm.runInContext(read(INJ 
 
 const LIGHT_BG = '#F7F6F3', DARK_BG = '#151514';
 
-test('B82: Metre 过场的底色只跟 data-pinkie-night 走，保存浅色 + 系统深色时仍是浅色', async () => {
-  const e = load(env({systemDark: true}), ['laolao-metre-transition.js']);
-  await e.window.PinkieMetreTransition.leave().covered;
-  assert.ok(e.fills.includes(LIGHT_BG), '没有 data-pinkie-night 时应画浅色谱纸');
-  assert.ok(!e.fills.includes(DARK_BG), '不能被系统外观带成深色');
-
-  e.attrs['data-pinkie-night'] = '';   // 页面开着时切到深色：下一次过场当场取色
-  e.fills.length = 0;
-  await e.window.PinkieMetreTransition.leave().covered;
-  assert.ok(e.fills.includes(DARK_BG), '打上 data-pinkie-night 后应画深色谱纸');
-  assert.ok(!e.fills.includes(LIGHT_BG));
+test('B82: Metre 过场的底色只跟 data-pinkie-night 走，保存浅色 + 系统深色时仍是浅色', async t => {
+  const {assertNativeLiveTransitionTheme}=await import('./helpers/metre-transition.mjs');
+  await assertNativeLiveTransitionTheme(t);
 });
 
-test('B82: Metre 启动闪屏不靠 @media (prefers-color-scheme: dark) 上深色，只认 data-pinkie-night / data-theme', () => {
-  const css = read(INJ + 'laolao-metre-brand.css');
-  assert.match(css, /html\[data-laolao-splash-metre\]:is\(\[data-theme="dark"\], \[data-pinkie-night\]\) #laolao-splash \{[^}]*--sp-bg: #131315/,
+test('B82: Metre 原生启动闪屏不靠 @media (prefers-color-scheme: dark) 上深色，只认 data-pinkie-night / data-theme', async () => {
+  const {controlStyles} = await import('../tools/study-desk/control-assets.mjs');
+  const css = await controlStyles('[data-laolao-splash-metre]');
+  assert.match(css, /html\[data-laolao-splash-metre\]:is\(\[data-theme="?dark"?\],\s*\[data-pinkie-night\]\) #laolao-splash\s*\{[^}]*--sp-bg:\s*#131315/,
     '深色闪屏仍由 data-pinkie-night 打开');
   for (const m of css.matchAll(/@media\s*\([^)]*prefers-color-scheme[^)]*\)\s*\{/g)) {
     let depth = 1, i = m.index + m[0].length;
@@ -89,8 +82,13 @@ test('B82: Metre 的脚本和样式都不自己读系统外观（统一由 laola
   for (const file of files) assert.doesNotMatch(read(INJ + file), /prefers-color-scheme/, file);
 });
 
-test('B82: 深浅色一切换，空闲的像素猫当场重画，不等下次眨眼', () => {
-  const e = load(env(), ['laolao-metre-cat-frames.js', 'laolao-metre-cat.js']);
+test('B82: 深浅色一切换，空闲的像素猫当场重画，不等下次眨眼', async t => {
+  const {nativeCatFrames} = await import('./helpers/metre-cat-frames.mjs');
+  const {data} = await nativeCatFrames(t);
+  const fixture = env();
+  fixture.ctx.LaolaoMetreCat = data;
+  fixture.window.LaolaoMetreCat = data;
+  const e = load(fixture, ['laolao-metre-cat.js']);
   assert.ok(e.listeners['pinkie:night']?.length, '猫要听 pinkie:night');
   e.listeners['pinkie:motion-change'][0]();   // 先排上一拍（空闲时是一个长定时器）
   const before = e.timers.length;

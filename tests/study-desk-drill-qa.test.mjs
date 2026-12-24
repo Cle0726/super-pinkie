@@ -1,3 +1,4 @@
+import {drillKeyframes, drillStyleRules, keyframeBlocks} from '../tools/study-desk/keyframes.mjs';
 // tools/study-desk/drill-qa.mjs 的纯逻辑部分：假组卷 / 假后端（drill-fixtures.mjs）与奖励层源码静态检查。
 // drill-qa.mjs 本身一导入就会起浏览器跑录像和截图（只在 Mac 上手动跑），这里不导入它，
 // 只验它依赖的假数据是否自洽、假后端的分支是否如注释所说，以及它那条「只动 transform / opacity」的静态检查。
@@ -5,12 +6,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 import {FIXTURES, MODES, SUMMARIES, drillHandler} from '../tools/study-desk/drill-fixtures.mjs';
 
-const repo = fileURLToPath(new URL('../', import.meta.url));
-const read = rel => fs.readFileSync(path.join(repo, rel), 'utf8');
 
 // 选项类题型：answer 是选项下标。
 const OPTION_MODES = ['choice', 'truefalse', 'word2meaning', 'meaning2word', 'listen'];
@@ -176,36 +174,17 @@ test('假后端：结算按首答统计，finishFails 先失败指定次数再�
   assert.equal(empty.maxCombo, 0);
 });
 
-// 按花括号配对取出每个 @keyframes 的完整块，再列出其中所有被动画的属性名。
-function keyframeBlocks(css) {
-  const blocks = [];
-  const re = /@keyframes\s+([\w-]+)\s*\{/g;
-  let m;
-  while ((m = re.exec(css))) {
-    let depth = 1, i = re.lastIndex;
-    for (; i < css.length && depth > 0; i++) {
-      if (css[i] === '{') depth++;
-      else if (css[i] === '}') depth--;
-    }
-    assert.equal(depth, 0, `@keyframes ${m[1]} 花括号不配对`);
-    const body = css.slice(re.lastIndex, i - 1);
-    const props = [...body.matchAll(/([{;]|^)\s*([-a-z]+)\s*:/g)].map(p => p[2]);
-    blocks.push({name: m[1], props});
-    re.lastIndex = i;
-  }
-  return blocks;
-}
-
 test('关键帧解析器自检：嵌套帧也能取到属性，动画到宽度会被抓出来', () => {
   const blocks = keyframeBlocks('@keyframes a{from{opacity:0}} .x{color:red} @keyframes b{0%{width:0;opacity:1}100%{width:10px}}');
   assert.deepEqual(blocks, [{name: 'a', props: ['opacity']}, {name: 'b', props: ['width', 'opacity', 'width']}]);
   assert.deepEqual(keyframeBlocks('.x{transform:none}'), []);
 });
 
-test('奖励层与背一背的 CSS 关键帧只动 transform 与 opacity', () => {
-  const css = read('ui/injections/laolao-desk-reward.css') + read('ui/injections/laolao-study-desk-drill.css');
-  const blocks = keyframeBlocks(css.replace(/\/\*[\s\S]*?\*\//g, ''));
-  assert.equal(blocks.length, (css.match(/@keyframes/g) || []).length, '每个 @keyframes 都要被解析到');
+test('奖励层与背一背的 CSS 关键帧只动 transform 与 opacity', async () => {
+  const css = await controlStyles('.pk-drill', '.pk-sheet', '.pk-done');
+  const blocks = drillKeyframes(css);
+  assert.equal(blocks.length, (css.match(/@keyframes\s+pk-(?:drill|reward)-/g) || []).length, '每个相关 @keyframes 都要被解析到');
+  for (const name of ['pk-drill-enter', 'pk-drill-fade', 'pk-drill-shake', 'pk-drill-press']) assert.ok(blocks.some(block => block.name === name), name);
   assert.ok(blocks.length > 0, '至少应有一个关键帧，否则这条检查没有意义');
   for (const {name, props} of blocks) {
     assert.ok(props.length > 0, `${name} 没解析出属性`);
@@ -213,18 +192,17 @@ test('奖励层与背一背的 CSS 关键帧只动 transform 与 opacity', () =>
   }
 });
 
-test('奖励层源码不探测设备性能、不用 rAF、不用毛玻璃、不带别家品牌元素', () => {
-  const js = read('ui/injections/laolao-desk-reward.js') + read('ui/injections/laolao-study-desk-drill.js');
-  const css = read('ui/injections/laolao-desk-reward.css') + read('ui/injections/laolao-study-desk-drill.css');
-  assert.doesNotMatch(js, /deviceMemory|hardwareConcurrency|matchMedia\(\s*['"]\(prefers-reduced/);
-  assert.doesNotMatch(js, /requestAnimationFrame/);
+// 动效脚本的设备探测、动画循环和品牌检查在内核 drill-contracts.test.ts。
+test('奖励层样式不用毛玻璃、不带别家品牌元素', async () => {
+  const css = drillStyleRules(await controlStyles('.pk-drill', '.pk-sheet', '.pk-done'));
+  for (const selector of ['.pk-drill', '.pk-sheet', '.pk-done', '.pk-jar']) assert.ok(css.includes(selector), selector);
   assert.doesNotMatch(css, /backdrop-filter/);
-  assert.doesNotMatch(js + css, /#58cc02|owl|feather bold/i);
+  assert.doesNotMatch(css, /#58cc02|owl|feather bold/i);
+  // Reward is retained because its summary geometry is not yet equivalent.
+  const reward = fs.readFileSync(new URL('../ui/injections/laolao-desk-reward.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(reward, /backdrop-filter|#58cc02|owl|feather bold/i);
+  for (const {props} of keyframeBlocks(reward.replace(/\/\*[\s\S]*?\*\//g, ''))) {
+    assert.ok(props.length > 0);
+    for (const prop of props) assert.ok(['transform', 'opacity'].includes(prop));
+  }
 });
-
-// drill-qa.mjs 第 98 行用 /@keyframes[^{]+\{[^{}]*\}/g 取关键帧：真实 CSS 的关键帧都带嵌套的 from{…}/0%{…}，
-// 这个正则在当前两份 CSS 上匹配 0 条（共 4 个 @keyframes），循环一次都不进，检查形同虚设。
-// 按要求不改源码，上面的测试已用配对花括号的解析补上同一条约束。
-// 不带函数体：tools/release-gate/tap.mjs 只把 # SKIP 排除在失败之外，带失败断言的 todo 会输出
-// `not ok … # TODO` 并被发版门禁记成新失败，所以这里只登记，不跑会失败的断言。
-test.todo('drill-qa.mjs 的「只动 transform/opacity」检查对嵌套关键帧一条都匹配不到（待修源码）');

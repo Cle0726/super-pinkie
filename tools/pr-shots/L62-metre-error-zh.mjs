@@ -5,6 +5,8 @@
 // 「gateway timeout」；修复后只显示中文，原文进 console.warn。每处拍 640 × 日 / 夜，共 6 张。
 // shots.jsonl 每行另记 text（界面上实际显示的那句）和 leak（是否还有英文原文 / undefined / [object Object]）。
 // 页面只放原生外壳节点、假网关（只在页面里回）和真的注入文件。不连网关、不碰用户会话。
+import {bootControlUi} from '../../tests/helpers/control-ui-native.mjs';
+import {controlStyles} from '../study-desk/control-assets.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -69,7 +71,7 @@ const SCENES = [
   },
   {
     name: 'L62-allow-card', mode: 'metre', failing: 'exec.approvals.get', raw: 'gateway socket unavailable',
-    css: ['laolao-settings-user.css', 'laolao-metre-allow.css'], js: ['laolao-metre-allow.js'],
+    css: ['laolao-settings-user.css'], js: [], nativeAllow: true,
     body: `<div id="laolao-user-settings"><div class="pinkie-user-settings__scroll"><footer class="pinkie-user-settings__footer"></footer></div></div>`,
     async act(p) {
       await p.waitForFunction(() => /读不到/.test(document.querySelector('.pk-metre-allow__status')?.textContent || ''), null, {timeout: 5000});
@@ -79,7 +81,7 @@ const SCENES = [
   {
     // 解锁框是从别的模式切进 Metre 时弹的，所以页面在「对话」模式
     name: 'L62-lock-dialog', mode: 'chat', failing: 'pinkie.guard.metreUnlock', raw: 'gateway timeout',
-    css: ['laolao-metre-lock.css'], js: ['laolao-metre-lock.js'], body: '',
+    css: [], js: [], nativeLock: true, body: '',
     async act(p) {
       await p.evaluate(() => { void window.__pinkieMetreLock.ensureUnlocked(); });
       await p.waitForSelector('.laolao-metre-lock-dialog__input', {timeout: 5000});
@@ -102,8 +104,23 @@ try {
     const width = 640, height = 420, name = `${scene.name}-${night ? 'night' : 'day'}`;
     const p = await browser.newPage({viewport: {width, height}, colorScheme: night ? 'dark' : 'light', locale: 'zh-CN'});
     try {
+      if (scene.nativeAllow || scene.nativeLock) {
+        await p.route('**/*', route => route.request().isNavigationRequest() && route.request().url() === 'http://allow.test/'
+          ? route.fulfill({contentType: 'text/html', body: '<!doctype html>'})
+          : route.abort());
+        for (const name of ['codicon.css', 'codicon.ttf']) {
+          await p.route('http://allow.test/laolao-vendor-codicons/' + name + '*', route => route.fulfill({
+            path: fileURLToPath(new URL('../../ui/injections/laolao-vendor-codicons/' + name, import.meta.url)),
+          }));
+        }
+        await p.goto('http://allow.test/');
+        await p.evaluate(mode => localStorage.setItem('laolao:active-mode', mode), scene.mode);
+      }
       await p.setContent(shell(scene.mode, night, scene.body));
       await p.addScriptTag({content: stubs(scene.failing, scene.raw)});
+      if (scene.nativeLock) await bootControlUi(p, () => !!window.__pinkieMetreLock?.ensureUnlocked);
+      else if (scene.nativeAllow) await bootControlUi(p, () => !!window.Pinkie?.metreAllow);
+      else await p.addStyleTag({content: await controlStyles('.pk-metre-allow__item')});
       for (const c of scene.css) await p.addStyleTag({content: read(c)});
       for (const j of scene.js) await p.addScriptTag({content: read(j)});
       const text = String(await scene.act(p));

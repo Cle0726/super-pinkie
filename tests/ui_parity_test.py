@@ -446,10 +446,10 @@ class SharedUiBundleTests(unittest.TestCase):
         self.assertIn('tuned("effects.ambientFps", 30)', source)
         rig = (ROOT / 'ui/injections/laolao-buddy-rig.js').read_text()
         self.assertNotIn('data-pinkie-lite', rig)
-        profile = (ROOT / 'ui/injections/laolao-platform-surface.js').read_text()
-        self.assertIn('removeAttribute("data-pinkie-lite"', profile)
-        self.assertNotIn('setAttribute("data-pinkie-lite"', profile)
-        self.assertNotIn('backdrop-filter: none !important', profile)
+        # ui-platform-surface.test.cjs verifies the bundled renderer probe and cached lite markup.
+        head = (ROOT / 'ui/injections/laolao-head.fragment.html').read_text()
+        self.assertNotIn('laolao-platform-surface.js', head)
+        self.assertFalse((ROOT / 'ui/injections/laolao-platform-surface.js').exists())
         launcher = "\n".join(
             p.read_text() for p in sorted((ROOT / 'desktop/macos/pinkie/Sources').glob('Launcher*.swift'))
         )

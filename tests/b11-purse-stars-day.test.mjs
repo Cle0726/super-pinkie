@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {harnessWithGame, deskReady} from '../tools/study-game/game-qa.mjs';
+import {harnessWithGame, deskReady, setBeijingHour} from '../tools/study-game/game-qa.mjs';
 import {playwright, launchWithHarness} from '../tools/study-desk/harness.mjs';
 
 // 顶栏钱袋星星（.pkg-purse 里的 .pkg-glyph[data-kind="stars"]）日间旧色 #D99A1E 在纸色 #FAF6F1 上只有 2.27:1。
@@ -38,7 +38,7 @@ test('B11 顶栏钱袋星星：日间 ≥ 3:1、夜间保持 #F2C14E、舞台形
     for (const view of ['today', 'gamepractice']) for (const width of [1440, 820]) for (const theme of ['day', 'night']) {
       const page = await browser.newPage({viewport: {width, height: 900}, reducedMotion: 'reduce'});
       const errors = []; page.on('pageerror', e => errors.push(e.message));
-      await page.addInitScript(() => { window.__pkBeijingHour = 10; });
+      await setBeijingHour(page, 10);
       await page.goto(harness.url);
       await deskReady(page, view);
       if (theme === 'night') { await page.getByRole('button', {name: '切换日间和夜间'}).click(); await page.locator('#pinkie-study-desk[data-theme="night"]').waitFor(); }

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import vm from 'node:vm';
-import {randomUUID} from 'node:crypto';
+import {fileURLToPath} from 'node:url';
+import {learningPage} from './helpers/learning-native.mjs';
 import {LearningInteractionStore, LearningNotesOrganizer, registerLearningGateway} from '../services/mode-architecture/learning.mjs';
 
 const sessionKey = 'agent:learning:independent-notes';
@@ -44,43 +44,43 @@ test('selection and question-card saves prepare recall questions without rewriti
   const {store, api, organizer} = fixture(t, {fetchImpl: async () => { modelCalls++; return response(lightResult); }});
   const methods = new Map(); const requests = [];
   registerLearningGateway({...api, registerGatewayMethod(name, handler) { methods.set(name, handler); }}, store, {organizer});
-  let toast;
-  const chatGroups = ['[[CLEKK_NOTE_LIGHT_V1]] old request', '[[CLEKK_NOTE_DEEP_V1]] old request', '普通学习问题'].map(textContent => {
-    const node = {textContent};
-    node.classList = {toggle(_name, hidden) { node.hiddenControl = hidden; }};
-    return node;
+  const page = await learningPage(t, async page => {
+    await page.addScriptTag({path: fileURLToPath(new URL('../ui/injections/laolao-selection-actions.js', import.meta.url))});
   });
-  const element = () => ({
-    className: '', dataset: {}, setAttribute() {}, remove() {},
-    classList: {add() {}, remove() {}, toggle() {}},
-  });
-  const document = {
-    readyState: 'loading', addEventListener() {},
-    querySelector(selector) { return selector === '.laolao-learning-toast' ? toast : null; },
-    querySelectorAll(selector) { return selector === '.chat-group.user' ? chatGroups : []; },
-    createElement: element, body: {append(node) { toast = node; }},
-  };
-  const window = {addEventListener() {}, __laolaoSidebar: {gwRequest(method, params) {
+  await page.exposeFunction('saveNote', async (method, params) => {
     requests.push(method);
     assert.ok(methods.has(method), `Unexpected chat or model request: ${method}`);
     return new Promise((resolve, reject) => methods.get(method)({params, respond(ok, value, error) {
       if (ok) resolve(value); else reject(new Error(error.message));
     }}));
-  }}};
-  const source = fs.readFileSync(new URL('../ui/injections/laolao-learning-stage.js', import.meta.url), 'utf8')
-    .replace(/\}\)\(\);\s*$/, 'window.__notesTest = {state, saveSelection, saveCurrentKeyPoint, hideControlMessages};})();');
-  vm.runInNewContext(source, {
-    window, document, location: {href: `http://localhost/chat?session=${sessionKey}`}, URL,
-    crypto: {randomUUID}, setTimeout() { return 1; }, clearTimeout() {}, setInterval() { return 1; },
   });
-  const hooks = window.__notesTest;
-  hooks.hideControlMessages();
-  assert.deepEqual(chatGroups.map(node => node.hiddenControl), [true, true, false]);
-  assert.equal(chatGroups[0].textContent, '[[CLEKK_NOTE_LIGHT_V1]] old request');
-  hooks.state.selectionText = 'put off = 推迟'; hooks.state.selectionLabel = '碧琪回答';
-  await hooks.saveSelection();
-  hooks.state.remote = {current: {topic: '知识点', result: {keyPoint: 'take off = 起飞'}}};
-  await hooks.saveCurrentKeyPoint(element());
+  await page.evaluate(key => {
+    history.replaceState({}, '', '/chat?session=' + key);
+    document.documentElement.dataset.laolaoMode = 'learning';
+    document.body.innerHTML = `<main><div class="chat-thread">
+      <div class="chat-group user">[[CLEKK_NOTE_LIGHT_V1]] old request</div>
+      <div class="chat-group user">[[CLEKK_NOTE_DEEP_V1]] old request</div>
+      <div class="chat-group user">普通学习问题</div>
+      <div class="chat-group assistant"><span class="chat-text">put off = 推迟</span></div></div>
+      <div class="agent-chat__composer-shell"><div class="agent-chat__composer-actions"></div></div></main>`;
+    window.__laolaoSidebar = {gwRequest: async (method, params) => {
+      if (method === 'pinkie.learning.current') return {enabled: true, revision: 1, current: {
+        id: 'activity', kind: 'batch', items: [{id: 'one', question: '短语', topic: '知识点',
+          submission: {answer: 'A'}, result: {correct: true, keyPoint: 'take off = 起飞'}}]}};
+      if (method === 'pinkie.learning.notes.list') return {dueCount: 204};
+      if (!/^(?:pinkie\.learning\.|chat\.|models?\.|pinkie\.models?\.)/.test(method)) return {};
+      return window.saveNote(method, params);
+    }};
+    window.dispatchEvent(new Event('pinkie:session-selected'));
+  }, sessionKey);
+  const groups = page.locator('.chat-group.user');
+  assert.deepEqual(await groups.evaluateAll(nodes => nodes.map(node => node.classList.contains('laolao-learning-control-message'))), [true, true, false]);
+  assert.equal(await groups.first().textContent(), '[[CLEKK_NOTE_LIGHT_V1]] old request');
+  await page.locator('.chat-text').evaluate(node => getSelection().selectAllChildren(node));
+  await page.locator('.laolao-learning-selection-save').click({timeout: 4000});
+  // The full study desk covers the fallback card. Exercise its own DOM handler.
+  await page.getByText('记入笔记', {exact: true}).evaluate(button => button.click(), null, {timeout: 4000});
+  await page.getByText('已记下', {exact: true}).waitFor({state: 'attached', timeout: 4000});
   assert.deepEqual(requests, ['pinkie.learning.notes.save', 'pinkie.learning.notes.save']);
   await store.recall.running;
   const recallCalls = modelCalls; assert.ok(recallCalls >= 1);

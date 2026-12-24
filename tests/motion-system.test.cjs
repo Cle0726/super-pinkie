@@ -36,9 +36,10 @@ test('reduced motion zeroes every token and removes press offsets and entrances'
   assert.match(reduced, /animation: none !important/);
 });
 
-test('motion system loads after the theme on macOS and Windows with matching versions', () => {
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-motion-system.css', 'laolao-mode-menu-fx.css', 'laolao-theme.css'], 'assets': []});
-  assert.ok(head.indexOf('laolao-motion-system.css') > head.indexOf('laolao-theme.css'));
+test('motion system loads after the theme on macOS and Windows with matching versions', async()=>{
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-motion-system.css', 'laolao-mode-menu-fx.css'], 'assets': []});
+  await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-theme.css');
+  assert.ok(head.indexOf('laolao-motion-system.css') > head.indexOf('pinkie-native-assets'));
   assert.ok(head.indexOf('laolao-mode-menu-fx.css') > head.indexOf('laolao-motion-system.css'));
   assert.doesNotMatch(css, /MutationObserver|<script/);
   assert.doesNotMatch(modeMenuFx, /MutationObserver|<script/);

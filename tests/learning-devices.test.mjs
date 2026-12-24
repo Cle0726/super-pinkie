@@ -1,3 +1,4 @@
+import {learningPage} from './helpers/learning-native.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,8 +15,19 @@ const apply = (r, patch) => ({...r, state: saveDeviceState(r, patch)});
 let seq = 0;
 const event = (r, type, values) => apply(r, {events: [{id: 'event-' + ++seq, type, ...(values ? {values} : {})}]});
 
-test('browser and server use exactly the same teaching engine', () => {
-  assert.equal(fs.readFileSync(new URL('../ui/injections/laolao-learning-devices-engine.js', import.meta.url), 'utf8'), fs.readFileSync(new URL('../services/mode-architecture/learning-devices.mjs', import.meta.url), 'utf8'));
+test('browser and server agree on device state after input changes and clock edges', async t => {
+  const page = await learningPage(t);
+  for (const name of Object.keys(DEVICES)) {
+    const device = record(name);
+    const events = name === 'counter161'
+      ? [{type: 'inputs', values: {LOAD_n: 0, DATA: 6}}, {type: 'tick'}, {type: 'inputs', values: {CLR_n: 0}}]
+      : null;
+    const patch = events ? {events: events.map((event, i) => ({...event, id: 'check-' + i}))}
+      : {values: name === 'zener' ? {Vin: 3} : {A: 1, B: 1}};
+    const expected = saveDeviceState(device, patch);
+    const actual = await page.evaluate(({device, patch}) => window.Pinkie.learning.devices.applyPatch(device, patch), {device, patch});
+    assert.deepEqual(actual, expected, name);
+  }
 });
 test('zener model conserves current and distinguishes dropout, knee and over-power', () => {
   const p = {Vin: 12, R: 330, RL: 1000, Vz: 5.1}, r = zenerResult(p);

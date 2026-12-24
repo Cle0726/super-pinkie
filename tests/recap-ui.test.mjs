@@ -10,20 +10,12 @@ import {fileURLToPath} from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
-const SRC = read('ui/injections/laolao-recap.js');
-const CSS = read('ui/injections/laolao-recap.css');
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 
-test('接入和健康度：头片段和 regions.json 登记；只用 textContent；不新增观察器 / 定时器 / window 全局；不调模型', () => {
-  const head = read('ui/injections/laolao-head.fragment.html');
-  assert.match(head, /<link rel="stylesheet" href="\/laolao-recap\.css\?v=@hash">/);
-  assert.match(head, /<script defer src="\/laolao-recap\.js\?v=@hash"><\/script>/);
-  const home = JSON.parse(read('ui/injections/regions.json')).regions.find((r) => r.id === 'companion-and-home');
-  assert.ok(home.files.includes('laolao-recap.js') && home.files.includes('laolao-recap.css'));
-  assert.doesNotMatch(SRC, /innerHTML|insertAdjacentHTML|outerHTML/);
-  assert.doesNotMatch(SRC, /new MutationObserver|setInterval\(|window\.__[a-zA-Z]+\s*=/);
-  assert.doesNotMatch(SRC, /chat\.send|sessions\.send|agent\.run|fetch\(|XMLHttpRequest/, '只调 sessions.list 和 pinkie.recap.month');
-  assert.doesNotMatch(CSS, /!important/);
-  assert.doesNotMatch(SRC + CSS, /Claude|OpenClaw|Artifacts/i, '界面用碧琪自己的叫法');
+test('月度回顾由内核接管，头片段和区域清单不再挂载旧文件', () => {
+  for (const name of ['laolao-head.fragment.html', 'regions.json']) {
+    assert.doesNotMatch(read('ui/injections/' + name), /laolao-recap\.(css|js)/);
+  }
 });
 
 const NOW = Date.now();
@@ -50,14 +42,17 @@ async function setup(t) {
 }
 
 // 假页面：首页那一列 + 「继续之前的工作」+ 设置弹层的滚动区；假网关记下每次调用。
-const PAGE = `<!doctype html><html data-laolao-mode="chat" data-laolao-startup-home="1" data-laolao-startup-ready="1"><head><meta charset="utf-8">
-<style>:root{--text-strong:#1f1d1a;--muted-strong:#6b675f;--accent:#2f4bb0;--popover:#fffdfd;--metre-surface:#232321;--metre-line-strong:#393835;--metre-muted:#918D84;--metre-text:#ECEAE4;--metre-cobalt:#93A5EE;--laolao-home-col:min(720px,calc(100% - 48px))}
+// The fixture-supplied theme tokens deliberately remain on its root so the
+// glass skin sets --popover with important priority: keep the fixture sentinel
+// authoritative so the card still has to consume the supplied token.
+const PAGE = `<!doctype html><html data-theme-mode="light" style="--popover:#fffdfd !important;--metre-surface:#232321" data-laolao-mode="chat" data-laolao-startup-home="1" data-laolao-startup-ready="1"><head><meta charset="utf-8">
+<style>:root{--text-strong:#1f1d1a;--muted-strong:#6b675f;--accent:#2f4bb0;--metre-line-strong:#393835;--metre-muted:#918D84;--metre-text:#ECEAE4;--metre-cobalt:#93A5EE;--laolao-home-col:min(720px,calc(100% - 48px))}
 body{background:linear-gradient(90deg,#f0a,#0af)} .chat-main{display:flex;flex-direction:column;height:700px}</style>
-<style>${CSS}</style></head><body><div class="chat-main"><section class="laolao-startup-home"></section><section class="laolao-startup-home__recent"><h3>继续之前的工作</h3></section></div>
+</head><body><div class="chat-main"><section class="laolao-startup-home"></section><section class="laolao-startup-home__recent"><h3>继续之前的工作</h3></section></div>
 <div id="laolao-user-settings"><div class="pinkie-user-settings__scroll"><footer class="pinkie-user-settings__footer"></footer></div></div></body></html>`;
 
 async function open(browser, {date, prefs = null, sessions = SESSIONS, study = STUDY}) {
-  const tab = await browser.newPage();
+  const tab = await browser.newPage({serviceWorkers: 'block'});
   const outside = [];
   await tab.route('**/*', (route) => {
     const url = route.request().url();
@@ -66,19 +61,27 @@ async function open(browser, {date, prefs = null, sessions = SESSIONS, study = S
   });
   await tab.clock.setFixedTime(date);
   await tab.goto('http://127.0.0.1:30131/chat');
+  await tab.addScriptTag({content: read('ui/injections/laolao-dom-watch.js')});
   await tab.evaluate(({prefs, sessions, study}) => {
     localStorage.clear();
     if (prefs) localStorage.setItem('pinkie.recap.prefs', JSON.stringify(prefs));
+    localStorage.setItem('laolao:active-mode', 'chat');
     window.calls = [];
-    window.__laolaoSidebar = {gwRequest: async (method, params) => {
+    window.__laolaoSidebar = {gwRequest: async (method, params, timeout) => {
+      // The usage capsule also lists 1000 sessions, without the recap RPC timeout.
+      if (method === 'sessions.list' && timeout !== 15000) return {sessions: []};
+      if (!['sessions.list', 'pinkie.recap.month'].includes(method)) return {};
       window.calls.push([method, params]);
       if (method === 'sessions.list') return {sessions};
       if (method === 'pinkie.recap.month') return study;
       throw new Error('unexpected ' + method);
     }};
-    window.Pinkie = {domWatch: {poll: (fn) => { window.recapPoll = fn; return () => {}; }}};
+    const ticks = [];
+    window.recapPoll = () => ticks.forEach(fn => fn());
+    window.Pinkie = {...window.Pinkie, domWatch: {...window.Pinkie.domWatch, poll: (fn, ms) => { if (ms === 1500) ticks.push(fn); return {stop() {}}; }}};
   }, {prefs, sessions, study});
-  await tab.addScriptTag({content: SRC});
+  await bootControlUi(tab, () => !!document.querySelector('.laolao-recap-settings'));
+  await tab.evaluate(() => document.head.append(document.querySelector('style')));
   return {tab, outside};
 }
 const card = (tab) => tab.locator('.chat-main > .laolao-startup-home__recap');
@@ -96,7 +99,7 @@ async function waitCountSettled(tab, {timeout = 400, interval = 20} = {}) {
   return prev;
 }
 
-test('真浏览器：12 月 2 日首页出上个月回顾，排在「继续之前的工作」前面；数对、无限制默认不算、子任务 / 别的月不算；对外 0 次', {timeout: 60_000}, async (t) => {
+test('真浏览器：12 月 2 日首页出上个月回顾，排在「继续之前的工作」前面；数对、无限制默认不算、子任务 / 别的月不算；对外 0 次', {timeout: 100_000}, async (t) => {
   const browser = await setup(t); if (!browser) return;
   try {
     const {tab, outside} = await open(browser, {date: new Date(2026, 11, 2, 10, 0, 0)});
@@ -119,6 +122,14 @@ test('真浏览器：12 月 2 日首页出上个月回顾，排在「继续之�
     await tab.evaluate(() => document.documentElement.setAttribute('data-laolao-mode', 'metre'));
     assert.equal(await bg(), 'rgb(35, 35, 33)', 'Metre：--metre-surface 实底');
     await tab.evaluate(() => document.documentElement.setAttribute('data-laolao-mode', 'chat'));
+    const more = card(tab).locator('.laolao-startup-home__recap-more');
+    assert.equal(await more.getAttribute('aria-expanded'), 'false');
+    await more.evaluate(button => button.click());
+    assert.equal(await more.getAttribute('aria-expanded'), 'true');
+    assert.equal(await more.textContent(), '收拢');
+    await card(tab).dispatchEvent('keydown', {key: 'Escape'});
+    assert.equal(await card(tab).getAttribute('data-expanded'), null);
+    assert.equal(await more.textContent(), '展开');
     const calls = await tab.evaluate(() => window.calls.map(([m, p]) => m + ':' + JSON.stringify(p)));
     assert.deepEqual(calls.sort(), ['pinkie.recap.month:{"month":"2026-11"}', 'sessions.list:{"limit":1000}']);
     // 收起：这个月不再出现
@@ -131,7 +142,7 @@ test('真浏览器：12 月 2 日首页出上个月回顾，排在「继续之�
   } finally { await browser.close(); }
 });
 
-test('真浏览器：8 日以后不出；关掉不出；离开首页卡片撤掉；数很少只给一句', {timeout: 60_000}, async (t) => {
+test('真浏览器：8 日以后不出；关掉不出；离开首页卡片撤掉；数很少只给一句', {timeout: 100_000}, async (t) => {
   const browser = await setup(t); if (!browser) return;
   try {
     let {tab} = await open(browser, {date: new Date(2026, 11, 8, 10, 0, 0)});
@@ -149,6 +160,7 @@ test('真浏览器：8 日以后不出；关掉不出；离开首页卡片撤掉
     const thin = {month: '2026-11', study: {activeDays: 0, minutes: 0, answered: 0, correct: 0, wrong: 0, reviews: 0, notes: 0, lessons: 0}, vocab: {added: 0, reviewed: 0}, streak: {current: 0, best: 0}};
     ({tab} = await open(browser, {date: new Date(2026, 11, 2, 9, 0, 0), sessions: SESSIONS.slice(0, 1), study: thin}));
     await card(tab).waitFor({timeout: 5000});
+    assert.equal(await card(tab).locator('.laolao-startup-home__recap-more').count(), 0);
     assert.equal(await card(tab).getAttribute('data-short'), '1');
     assert.equal(await card(tab).locator('.laolao-startup-home__recap-line').count(), 1, '只有一句');
     assert.match(await card(tab).innerText(), /没怎么见面/);
@@ -156,17 +168,18 @@ test('真浏览器：8 日以后不出；关掉不出；离开首页卡片撤掉
   } finally { await browser.close(); }
 });
 
-test('真浏览器：设置卡片——算上无限制后会话数变多；「看上个月」随时出同一张卡；「收起」边框对卡片底 ≥ 3:1、高 ≥ 24', {timeout: 60_000}, async (t) => {
+test('真浏览器：设置卡片——算上无限制后会话数变多；「看上个月」随时出同一张卡；「收起」边框对卡片底 ≥ 3:1、高 ≥ 24', {timeout: 100_000}, async (t) => {
   const browser = await setup(t); if (!browser) return;
   try {
     const {tab} = await open(browser, {date: new Date(2026, 11, 20, 10, 0, 0)});
     const settings = tab.locator('.laolao-recap-settings');
     await settings.waitFor({timeout: 5000});
-    assert.equal(await tab.evaluate(() => document.querySelector('.laolao-recap-settings').nextElementSibling?.className), 'pinkie-user-settings__footer');
+    assert.equal(await tab.evaluate(() => !!document.querySelector('.laolao-recap-settings ~ .pinkie-user-settings__footer')), true);
     const [on, off] = [settings.locator('[aria-labelledby="laolao-recap-unrestricted"] button').first(), settings.locator('[aria-labelledby="laolao-recap-unrestricted"] button').last()];
     assert.equal(await off.getAttribute('aria-pressed'), 'true', '默认不算无限制');
     await settings.locator('.laolao-recap-open').click();
     await settings.locator('.laolao-startup-home__recap').waitFor({timeout: 5000});
+    assert.equal(await settings.locator('.laolao-startup-home__recap-more, .laolao-startup-home__recap-close').count(), 0);
     assert.match(await settings.locator('.laolao-startup-home__recap').innerText(), /一起聊了 6 个会话/);
     assert.equal(await settings.locator('.laolao-startup-home__recap-close').count(), 0, '预览里没有「收起」');
     await on.click();

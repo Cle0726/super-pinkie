@@ -23,22 +23,23 @@ function modeVars(){
   return out;
 }
 
-function chipRule(){
-  const css=read('ui/injections/laolao-session-tools.css');
-  return [...css.matchAll(/(?:^|\})\s*([^{}\n]*\.pinkie-chip--mode\[data-value="default"\][^{}\n]*)\{([^}]*)\}/gm)]
+function chipRule(css){
+  return [...css.matchAll(/(?:^|\})\s*([^{}\n]*\.pinkie-chip--mode\[data-value="?default"?\][^{}\n]*)\{([^}]*)\}/gm)]
     .find(([, sel, body])=>/color:/.test(body)&&/:not\(\[data-pinkie-night\]\)/.test(sel));
 }
 
-test('default mode chip has its own day colour instead of the inherited currentColor 68%',()=>{
-  const rule=chipRule();
-  assert.ok(rule,'laolao-session-tools.css 应给日间默认态 .pinkie-chip--mode 单独上色');
+test('native default mode chip has its own day colour instead of the inherited currentColor 68%',async()=>{
+  const {controlStyles}=await import('../tools/study-desk/control-assets.mjs');
+  const css=await controlStyles('.pinkie-chip--mode','--pt-quiet:');
+  const rule=chipRule(css);
+  assert.ok(rule,'内核样式应给日间默认态 .pinkie-chip--mode 单独上色');
   const [, sel, body]=rule;
-  assert.match(sel,/:not\(\[data-laolao-mode="metre"\]\)/,'Metre 的 Baton 开关有自己的配色，不要盖');
+  assert.match(sel,/:not\(\[data-laolao-mode="?metre"?\]\)/,'Metre 的 Baton 开关有自己的配色，不要盖');
   assert.match(sel,/:not\(\.pinkie-baton\)/);
   assert.match(sel,/:not\(:hover\)/,'悬停时仍跟随 .pinkie-chip:hover 的 --pt-text');
   assert.match(body,/color:var\(--pt-quiet\)/);
   assert.doesNotMatch(body,/!important/);
-  assert.match(read('ui/injections/laolao-session-tools.css'),/--pt-quiet:var\(--muted-strong,/);
+  assert.match(css,/--pt-quiet:var\(--muted-strong,/);
 });
 
 test('mode chip text reaches 4.5:1 on white and on each mode fog tint; the old recipe did not',()=>{

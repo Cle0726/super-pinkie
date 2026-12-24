@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const asset = name => fileURLToPath(new URL('../ui/injections/' + name, import.meta.url));
 const alpha = '.pinkie-mention [data-path="notes/alpha.txt"]';
@@ -29,7 +30,7 @@ async function open(browser, home) {
       return {};
     }};
   });
-  await page.addStyleTag({path: asset('laolao-session-tools.css')});
+  await page.addStyleTag({content: await controlStyles('.pinkie-mention__item', '.pinkie-mention-tag')});
   // The home script is synchronous, preceding the deferred mention handler.
   if (home) await page.addScriptTag({path: asset('laolao-startup-home.js')});
   await page.addScriptTag({path: asset('laolao-session-tools.js')});

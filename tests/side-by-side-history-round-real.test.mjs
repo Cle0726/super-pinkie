@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {mountControlStyles} from './helpers/control-ui-native.mjs';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, import.meta.url));
 
 test('并排答：上一轮迟到的历史不会覆盖本轮答案', async t => {
+  const css = await controlStyles('.pinkie-sbs__text');
   const browser = await launchRealBrowser();
   t.after(() => browser.close());
   for (const width of [390, 820]) for (const theme of ['day', 'night']) {
@@ -22,7 +25,7 @@ test('并排答：上一轮迟到的历史不会覆盖本轮答案', async t => 
         await page.setContent(`<!doctype html><html data-laolao-mode="chat" data-theme-mode="${theme === 'night' ? 'dark' : 'light'}"><body>
           <openclaw-chat-pane active><div class="chat-thread-inner"></div></openclaw-chat-pane>
         </body></html>`);
-        await page.addStyleTag({path: injection('laolao-side-by-side.css')});
+        await mountControlStyles(page, css);
         await page.evaluate(async () => {
           const parent = new URL(location.href).searchParams.get('session');
           const sidebar = window.__laolaoSidebar = {};

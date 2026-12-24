@@ -48,7 +48,7 @@ async function openBoard(handler, fn) {
   try {
     await page.goto(harness.url);
     await page.locator('#pinkie-study-desk').waitFor();
-    await page.evaluate(() => __pinkieStudyDesk.go('board'));
+    await page.evaluate(() => Pinkie.learning.desk.go('board'));
     await page.locator('.pinkie-desk-board .b-metrics').first().waitFor();
     await page.waitForFunction(() => document.querySelector('.pinkie-desk-board')?.getAttribute('aria-busy') === 'false');
     const board = page.locator('.pinkie-desk-board').first();

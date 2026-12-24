@@ -11,8 +11,8 @@ test('full-page note menus escape cards, fit inside the view, restore focus and 
   const browser = await launchWithHarness(server, () => playwright().chromium.launch({headless:true,channel:'chrome'}));
   try {
     const page = await browser.newPage({viewport:{width:1024,height:700}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
-    await page.goto(server.url);await page.waitForFunction(()=>!!window.__pinkieStudyDesk);
-    await page.evaluate(()=>__pinkieStudyDesk.go('notes',{exam:'pretco-b',subject:'语法',mode:'cards'}));await page.locator('.n-card').first().waitFor();
+    await page.goto(server.url);await page.waitForFunction(()=>!!window.Pinkie.learning.desk);
+    await page.evaluate(()=>Pinkie.learning.desk.go('notes',{exam:'pretco-b',subject:'语法',mode:'cards'}));await page.locator('.n-card').first().waitFor();
     const more=page.locator('.n-card .n-icon').first();await more.click();const menu=page.locator('.n-menu[role=menu]');await menu.waitFor();
     assert.equal(await menu.evaluate(n=>n.parentElement.classList.contains('pinkie-desk-notes')),true);
     const geometry=await menu.evaluate(n=>({menu:n.getBoundingClientRect().toJSON(),root:n.parentElement.getBoundingClientRect().toJSON()}));
@@ -28,12 +28,12 @@ test('full-page note menus escape cards, fit inside the view, restore focus and 
     assert.equal(await page.locator('.n-toc').isVisible(),false);
     assert.equal(await directory.evaluate(n=>n===document.activeElement),true);
     await page.setViewportSize({width:1024,height:700});
-    await more.click();await page.evaluate(()=>__pinkieStudyDesk.go('today'));assert.equal(await page.locator('.n-menu').count(),0);
+    await more.click();await page.evaluate(()=>Pinkie.learning.desk.go('today'));assert.equal(await page.locator('.n-menu').count(),0);
     assert.deepEqual(errors,[]);
   } finally {try {await browser.close();} finally {await server.close();}}
 });
 
 test('learning stage cache keys match across the head fragment and both installers', () => {
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-learning-stage.css', 'laolao-learning-stage.js'], 'assets': []});
+  require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-learning-stage.css'], 'assets': []});
   assert.deepEqual([...fs.readFileSync(path.join(root, 'installer/windows/apply-theme.ps1')).subarray(0, 3)], [0xef, 0xbb, 0xbf]);
 });

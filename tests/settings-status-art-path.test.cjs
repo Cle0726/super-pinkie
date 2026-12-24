@@ -23,12 +23,15 @@ function assertServedFromRoot(template, names) {
   }
 }
 
-test('power settings art loads from the site root, so /settings/ pages do not 404', () => {
-  const source = read('ui/injections/laolao-power-settings.js');
-  assert.doesNotMatch(source, /[`'"]\.\/laolao-pinkie-/);
-  const template = templateOf(source, /const ART = \(name\) => `([^`]+)`/);
-  const names = ['status-done', 'buddy-chat-happy', ...[...source.matchAll(/art: "([^"]+)"/g)].map((m) => m[1])];
-  assertServedFromRoot(template, names);
+test('power settings art loads from the site root, so /settings/ pages do not 404', async () => {
+  const {nativePowerSnapshot}=await import('./helpers/native-power-settings.mjs');
+  const {images}=await nativePowerSnapshot();
+  for (const name of ['status-done','buddy-chat-happy','buddy-chat-sleepy','buddy-chat-rest','buddy-unrestricted-happy']) {
+    const src=`/laolao-pinkie-${name}.png`;
+    assert.ok(images.includes(src),`real dialog did not render ${src}`);
+    assertServedFromRoot(src,['']);
+  }
+  assert.ok(images.every(src=>src.startsWith('/laolao-pinkie-')));
 });
 
 test('update dialog stickers load from the site root, so /settings/ pages do not 404', () => {

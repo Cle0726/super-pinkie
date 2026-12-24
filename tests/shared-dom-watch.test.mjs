@@ -76,9 +76,10 @@ test('M3 domWatch runtime: no eager root observer, native MutationObserver insta
     for (const script of [
       '/laolao-motion-preference.js',
       '/laolao-metre-skin.js',
-      '/laolao-stream-fx.js',
-      '/laolao-reading-view.js',
-      '/laolao-side-layout.js',
+      // Native streaming cursor MutationObserver lifetime and delivery now run
+      // against the compiled Control UI in stream-fx-retirement-real.test.mjs.
+      // Native side layout now has an actual-bundle replacement-host / mutation test
+      // in self-contained-app.test.cjs; this fixture still tests the remaining legacy observers.
     ]) {
       await page.addScriptTag({url: `${server.origin}${script}`});
     }

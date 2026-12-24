@@ -36,7 +36,7 @@ export async function openWk(harness, {width = W, height = H, theme = 'dark', ti
 
 export async function deskLayout(page, layout) {
   if (!layout || layout === 'none') return;
-  await page.evaluate(l => window.__pinkieStudyDesk.setLayout(l), layout);
+  await page.evaluate(l => window.Pinkie.learning.desk.setLayout(l), layout);
   await wait(800);
 }
 
@@ -50,7 +50,7 @@ async function views() {
       await deskReady(page, null);
       await deskLayout(page, opt('layout', 'triple-chat'));
       for (const v of list) {
-        await page.evaluate(v => window.__pinkieStudyDesk.go(v), v); await wait(Number(opt('settle', 2600)));
+        await page.evaluate(v => window.Pinkie.learning.desk.go(v), v); await wait(Number(opt('settle', 2600)));
         const f = path.join(out, `${opt('tag', 'v')}-${v}-${theme}-${opt('layout', 'triple-chat')}.png`); await page.screenshot({path: f}); console.log(f);
       }
       console.log('errors', JSON.stringify(await page.evaluate(() => window.__qaErrors)));
@@ -105,16 +105,17 @@ async function drill() {
           await page.locator('.pk-drill-col .pk-sheet .pk-btn').click(); await wait(700);
         }
         // 听力（demo 题）
-        await page.evaluate(() => { const F = window.__pinkieDrill.fixtures; window.__pinkieDrill.start({demo: true, force: true, items: [structuredClone(F.listen), structuredClone(F.cloze || F.choice)]}); });
+        const {FIXTURES} = await import('../study-desk/drill-fixtures.mjs');
+        await page.evaluate(items => window.Pinkie.learning.desk.go('drill', {demo: true, force: true, items}), [FIXTURES.listen, FIXTURES.cloze || FIXTURES.choice]);
         await page.locator('.pk-drill-hear').waitFor({timeout: 10000}).catch(() => {}); await shot(page, `listen-${key}`);
         // 守关（假卷，guard.answer 打桩）
         await page.evaluate(() => {
           const g = window.__pinkieGame; const raw = g.call.bind(g);
           g.call = (name, p, t) => name === 'guard.answer' ? Promise.resolve({correct: p.answer === 1, answer: 1, combo: p.answer === 1 ? 1 : 0, explain: '"if only" 后面接过去完成时，表示对过去的遗憾。'}) : raw(name, p, t);
-          const pane = window.__pinkieStudyDesk.pane(); pane.state.guardRoute = {node: {name: '虚拟语气', region: 'grammar'}, payload: {attemptId: 'qa', items: [
+          const pane = window.Pinkie.learning.desk.pane(); pane.state.guardRoute = {node: {name: '虚拟语气', region: 'grammar'}, payload: {attemptId: 'qa', items: [
             {itemId: 'g1', point: '虚拟语气', prompt: 'If only I ___ harder when I was at school.', options: ['study', 'had studied', 'would study', 'have studied']},
             {itemId: 'g2', point: '非谓语动词', prompt: '___ from the top of the hill, the town looks beautiful.', options: ['Seeing', 'Seen', 'To see', 'Having seen']}]}};
-          window.__pinkieStudyDesk.go('gameguard');
+          window.Pinkie.learning.desk.go('gameguard');
         });
         await page.locator('.pkb-guard .pk-choice').waitFor({timeout: 10000}); await wait(900); await shot(page, `guard-${key}`);
         await page.locator('.pkb-guard .pk-choice', 0).click(); await page.locator('.pkb-guard .pk-sheet').waitFor({timeout: 8000}).catch(() => {}); await shot(page, `guardfb-${key}`);
@@ -180,7 +181,7 @@ async function keys() {
     await step(page, 'Enter 按下这个按钮', 'Enter'); await wait(1500);
     log.push({label: 'Enter 后离开结算页', ok: before && !(await page.evaluate(() => document.querySelector('.pk-done')?.isConnected))});
     // ── 考试：去考场，Tab 到第一份卷子的按钮，Enter 开考；Tab 走选项，Space 选；填空直接打字；Tab 到交卷，Enter，确认框焦点在「交卷」。
-    await page.evaluate(() => window.__pinkieStudyDesk.go('gameexam')); await wait(2200);
+    await page.evaluate(() => window.Pinkie.learning.desk.go('gameexam')); await wait(2200);
     await tabTo(page, '.pke-prow button'); await shot(page, 'exam-lobby-focus');
     await step(page, 'Enter 开考', 'Enter');
     await page.locator('.pke-hall').waitFor({timeout: 10000}); await wait(900); await step(page, '进考场');

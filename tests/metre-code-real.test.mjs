@@ -125,10 +125,9 @@ test('B-C3 real page: Metre night diff rows and plain code reach 4.5:1 (pixels),
         const removed = await page.evaluate(() => {
           let n = 0;
           for (const sh of document.styleSheets) {
-            if (!/laolao-metre-code\.css/.test(sh.href || '')) continue;
             for (let i = sh.cssRules.length - 1; i >= 0; i--) {
               const s = sh.cssRules[i].selectorText || '';
-              if (s.includes('data-pinkie-night') && s.includes('.cm-code-block')) { sh.deleteRule(i); n++; }
+              if (s.includes('data-pinkie-night') && s.includes('.cm-code-block') && s.includes('#_mc')) { sh.deleteRule(i); n++; }
             }
           }
           return n;

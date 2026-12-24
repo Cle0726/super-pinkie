@@ -1,34 +1,48 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const path = require('node:path');
-const fs = require('node:fs');
 
-const injections = path.join(__dirname, '../ui/injections');
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const modulePath = path.join(injections, 'laolao-game-lecture.js');
-let browser;
+
+let browser, server, installed;
 test.before(async () => {
-  const h = await import('../tools/study-desk/harness.mjs');
-  const executablePath = engine === 'chromium' && process.env.PINKIE_LECTURE_CHROMIUM_PATH || undefined;
-  browser = await h.playwright()[engine].launch({headless: true, ...(executablePath ? {executablePath} : engine === 'chromium' ? {channel: 'chrome'} : {})});
+  const h = await import('./visual/lib/real-harness.mjs');
+  const executablePath = engine === 'chromium' && process.env.PINKIE_LECTURE_CHROMIUM_PATH;
+  if (executablePath) {
+    const {playwright} = await import('../tools/study-desk/harness.mjs');
+    browser = await playwright().chromium.launch({headless: true, executablePath});
+  } else {
+    browser = await h.launchRealBrowser(engine);
+  }
+  installed = h.installRealControlUi({repoRoot: h.REPO_ROOT});
+  server = await h.startRealUiServer({controlUiDir: installed.controlUiDir, repoRoot: h.REPO_ROOT, runDir: installed.runDir});
 });
-test.after(async () => { await browser?.close(); });
+test.after(async () => {
+  await browser?.close();
+  await server?.close();
+  installed?.cleanup();
+});
 
 async function fixture(t, {blockedStorage = false} = {}) {
   const ctx = await browser.newContext({viewport: {width: 320, height: 700}});
   t.after(() => ctx.close());
+  const origin = server.origin;
+  await ctx.route('**/*', r => new URL(r.request().url()).origin === origin ? r.continue() : r.abort());
   if (blockedStorage) await ctx.addInitScript(() => {
     Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('disabled', 'SecurityError'); }});
   });
-  const html = '<!doctype html><meta charset="utf-8"><main id="pinkie-study-desk"><div class="mount" style="width:290px"></div></main>';
-  await ctx.route('**/*', r => r.request().url() === 'http://lecture.test/' ? r.fulfill({contentType: 'text/html', body: html}) : r.abort());
   const page = await ctx.newPage();
-  await page.goto('http://lecture.test/');
+  await page.goto(origin + '/chat?harnessSession=active');
   async function load() {
-    for (const name of ['laolao-game-hud.css', 'laolao-game-lecture.css']) {
-      await page.addStyleTag({content: fs.readFileSync(path.join(injections, name), 'utf8')});
-    }
-    await page.addScriptTag({path: modulePath});
+    await page.waitForFunction(() => window.Pinkie?.studyLecture?.lectureNode !== undefined);
+    await page.evaluate(() => {
+      const desk = document.createElement('main');
+      desk.id = 'pinkie-study-desk';
+      const mount = document.createElement('div');
+      mount.className = 'mount';
+      mount.style.width = '290px';
+      desk.append(mount);
+      document.body.replaceChildren(desk);
+    });
   }
   return {page, load};
 }

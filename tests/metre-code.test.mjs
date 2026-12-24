@@ -10,11 +10,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const read = rel => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 const head = read('../ui/injections/laolao-head.fragment.html');
 const regions = JSON.parse(read('../ui/injections/regions.json'));
-const css = read('../ui/injections/laolao-metre-code.css');
+// Load the exact code/direction rules from the shipped Control UI. Retain the
+// focused fixture so the existing pale hljs and non-Metre controls stay true.
+const nativeCss = await controlStyles('code.language-diff', 'unicode-bidi:plaintext');
+const css = [...nativeCss.matchAll(/[^{}]+\{[^{}]*\}/g)].map(m=>m[0]).filter(rule=>{
+  const [selector,body]=rule.split('{');
+  return /^html\[data-laolao-mode=(?:"metre"|metre)\]/.test(selector.trim()) &&
+    (selector.includes('#_mc') || (selector.includes('.chat-text') && /unicode-bidi:\s*(?:plaintext|isolate)/.test(body)));
+}).join('\n');
 const PORT = 30124;
 // 只带上和代码块、对话区有关的原生 CSS 太难挑，这里用原生 hljs 的那几条（和打包里一样的值）+ 本文件。
 const nativeHljs = '.hljs-addition{color:#7ee787;background:#2ea0431f}.hljs-deletion{color:#ffa198;background:#f851491f}.hljs-meta{color:#c9d1d9}';
@@ -74,20 +82,21 @@ const firstCharSide = (tab, id) => tab.evaluate(id => {
   return (r.left - box.left) < (box.right - r.right) ? 'left' : 'right';
 }, id);
 
-test('loaded after the Metre engine files, owned by the metre region, CSS only, !important only on the night code-block background', () => {
-  const at = name => head.indexOf(`/${name}?v=@hash`);
-  assert.ok(at('laolao-metre-code.css') > at('laolao-metre-engine.js'));
-  const metre = Object.values(regions.regions || regions).find(region => (region.files || []).includes('laolao-metre-engine.js'));
-  assert.ok(metre?.files.includes('laolao-metre-code.css'));
-  // 只有夜间代码块底色那一条能用强制覆盖（要压过 laolao-theme.css 不分日夜的强制浅底），而且只许底色、描边两处。
-  const bare = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.equal((bare.match(/!important/g) || []).length, 2);
-  for (const rule of bare.split('}').filter(r => r.includes('!important'))) {
-    assert.match(rule.split('{')[0], /^\s*html\[data-laolao-mode="metre"\]\[data-pinkie-night\]/);
-    assert.deepEqual([...rule.split('{')[1].matchAll(/([\w-]+)\s*:[^;]*!important/g)].map(m => m[1]), ['background-color', 'border-color']);
-  }
-  for (const rule of css.replace(/\/\*[\s\S]*?\*\//g, '').split('}').map(s => s.trim()).filter(Boolean)) {
-    for (const selector of rule.split('{')[0].split(/,(?![^(]*\))/)) assert.match(selector.trim(), /^html\[data-laolao-mode="metre"\]/, 'every rule is scoped to Metre: ' + selector.trim());
+test('native Metre-only code styling is compiled and uses no forced override', () => {
+  assert.doesNotMatch(head, /laolao-metre-code\.css/);
+  assert.ok(!regions.regions.some(region=>(region.files||[]).includes('laolao-metre-code.css')));
+  // The old two !important declarations were a narrow exception for the old
+  // shared theme. Native rules are stricter: not a single forced override.
+  assert.doesNotMatch(css,/!important/i);
+  assert.match(css,/data-pinkie-night[^{}]*\.cm-code-block[^{}]*\{[^}]*background-color:\s*var\(--metre-surface/);
+  assert.match(css,/code\.language-diff[^{}]*\.hljs-addition/);
+  assert.match(css,/unicode-bidi:plaintext/);
+  assert.match(css,/unicode-bidi:isolate/);
+  assert.equal([...css.matchAll(/unicode-bidi:/g)].length,3);
+  for(const rule of css.split('}').map(s=>s.trim()).filter(Boolean)){
+    for(const selector of rule.split('{')[0].split(/,(?![^(]*\))/)) {
+      assert.match(selector.trim(),/^html\[data-laolao-mode=(?:"metre"|metre)\]/,'every rule is scoped to Metre: '+selector.trim());
+    }
   }
 });
 

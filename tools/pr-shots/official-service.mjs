@@ -1,11 +1,12 @@
 #!/usr/bin/env node
-// 「官方服务」登录卡片截图：真的 settings-user.css / model-setup.css / official-service.js + model-setup.js，网关用桩。
+// 「官方服务」登录卡片截图：真的 settings-user.css / 原生 Core 样式 / official-service.js + model-setup.js，网关用桩。
 // 约定照 tools/pr-shots/minimal.mjs：node <脚本> --out <目录>，写 PNG + <目录>/shots.jsonl。不连网关、不碰用户会话。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
+import {mountControlStyles} from '../../tests/helpers/control-ui-native.mjs';
 import {PLANS} from '../../services/cloud-link/membership.mjs';
 
 const args = process.argv.slice(2);
@@ -13,7 +14,7 @@ const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
 fs.mkdirSync(out, {recursive: true});
 const read = name => fs.readFileSync(fileURLToPath(new URL(`../../ui/injections/${name}`, import.meta.url)), 'utf8');
-const CSS = ['laolao-page-tools.css', 'laolao-settings-user.css', 'laolao-model-setup.css', 'laolao-membership.css'].map(read);
+const CSS = ['laolao-page-tools.css', 'laolao-settings-user.css', 'laolao-membership.css'].map(read);
 const JS = ['laolao-page-tools.js', 'laolao-model-setup.js', 'laolao-official-service.js'].map(read);
 
 const account = {loggedIn: true, username: 'studio01', modelCount: 8, isDefault: true, points: 999, expired: false, message: ''};
@@ -66,7 +67,7 @@ const engine = process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const browser = await playwright()[engine].launch({headless: true, ...(process.env.PINKIE_SHOTS_CHANNEL ? {channel: process.env.PINKIE_SHOTS_CHANNEL} : {})});
 const lines = [];
 try {
-  for (const [label, theme] of [['day', ''], ['night', 'data-theme-mode="dark" data-pinkie-night']]) {
+  for (const [label, theme] of [['day', 'data-theme-mode="light"'], ['night', 'data-theme-mode="dark" data-pinkie-night']]) {
     for (const [scene, data] of Object.entries(SCENES)) {
       for (const width of ['login', 'account', 'phoneOn', 'free', 'plans', 'signupOpen', 'signupCode', 'forgot'].includes(scene) ? [1100, 420] : [1100]) {
         const p = await browser.newPage({viewport: {width, height: data.act === 'plans' || data.act === 'redeem' ? 900 : data.phone || data.status.membership ? 820 : 560}});
@@ -74,6 +75,7 @@ try {
         await p.route('http://127.0.0.1:30131/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: data.composer ? chat(theme) : page(theme)}));
         await p.goto('http://127.0.0.1:30131/settings/general');
         for (const content of CSS) await p.addStyleTag({content});
+        await mountControlStyles(p);
         for (const content of [stub(data), ...JS]) await p.addScriptTag({content});
         if (data.composer) await p.waitForSelector('#pinkie-usage-notice');
         else {

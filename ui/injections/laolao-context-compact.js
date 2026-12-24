@@ -15,24 +15,17 @@
   let usageFetchedAt = 0;
   let usageRequest = null;
   let sessionInfo = null;
-  let glyphLoad;
-  const glyphBase = document.currentScript?.src;
-  function mountCompactionGlyph(icon, phase) {
-    if (window.__pinkieCompactionGlyph) { window.__pinkieCompactionGlyph.mount(icon,phase); return; }
-    glyphLoad ||= new Promise((resolve,reject)=>{const script=document.createElement('script'),rel=window.__pinkieAsset?window.__pinkieAsset('./laolao-compaction-glyph.js'):'./laolao-compaction-glyph.js';script.src=new URL(rel,glyphBase||location.href).href;script.onload=resolve;script.onerror=reject;document.head.append(script);});
-    glyphLoad.then(()=>{if(icon.isConnected)window.__pinkieCompactionGlyph?.mount(icon,icon.closest('.laolao-compaction-notice')?.dataset.phase||phase);}).catch(()=>{});
-  }
   const noticeMotionObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
     for (const entry of entries) {
       entry.target.dataset.onscreen = entry.isIntersecting ? "1" : "0";
       entry.target.dataset.motion = !document.hidden && entry.isIntersecting ? "running" : "paused";
-      window.__pinkieCompactionGlyph?.setVisible(entry.target.querySelector(".laolao-compaction-notice__icon"),entry.target.dataset.motion==="running");
+      window.Pinkie?.compactionGlyph?.setVisible(entry.target.querySelector(".laolao-compaction-notice__icon"),entry.target.dataset.motion==="running");
     }
   }, {threshold: 0}) : null;
   document.addEventListener("visibilitychange", () => {
     document.querySelectorAll(".laolao-compaction-notice").forEach((node) => {
       node.dataset.motion = !document.hidden && node.dataset.onscreen !== "0" ? "running" : "paused";
-      window.__pinkieCompactionGlyph?.setVisible(node.querySelector(".laolao-compaction-notice__icon"),node.dataset.motion==="running");
+      window.Pinkie?.compactionGlyph?.setVisible(node.querySelector(".laolao-compaction-notice__icon"),node.dataset.motion==="running");
     });
   });
 
@@ -466,7 +459,7 @@
     const key = currentSessionKey();
     const state = readCompactionState(key);
     document.querySelectorAll(".laolao-compaction-notice").forEach((node) => {
-      if (!state || node.closest("[data-pinkie-compaction]")?.dataset.pinkieCompaction !== key) { window.__pinkieCompactionGlyph?.park(node.querySelector(".laolao-compaction-notice__icon")); noticeMotionObserver?.unobserve(node); node.remove(); }
+      if (!state || node.closest("[data-pinkie-compaction]")?.dataset.pinkieCompaction !== key) { window.Pinkie?.compactionGlyph?.park(node.querySelector(".laolao-compaction-notice__icon")); noticeMotionObserver?.unobserve(node); node.remove(); }
     });
     if (!state) return;
     // This empty, per-session slot is rendered by the native chat template.
@@ -501,7 +494,8 @@
     const active = state.phase === "active" || state.phase === "retrying";
     const phaseChanged = notice.dataset.phase !== state.phase;
     notice.dataset.phase = state.phase;
-    mountCompactionGlyph(notice.querySelector(".laolao-compaction-notice__icon"),state.phase);
+    // Control UI installs one renderer per document. Until it boots, keep the text fallback.
+    window.Pinkie?.compactionGlyph?.mount(notice.querySelector(".laolao-compaction-notice__icon"), state.phase);
     const copy = notice.querySelector(".laolao-compaction-notice__copy");
     const note = notice.querySelector(".laolao-compaction-notice__note");
     const elapsed = notice.querySelector(".laolao-compaction-notice__elapsed");

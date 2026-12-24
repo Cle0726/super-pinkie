@@ -27,9 +27,9 @@ def branded_browser():
 def apply(root):
     res = root / RES
     ui = REPO / 'ui/injections'
-    for name in ('laolao-context-compact.js', 'laolao-compaction-glyph.js'):
-        for target in (res / 'runtime/openclaw/dist/control-ui' / name, res / 'ui/injections' / name):
-            shutil.copy2(ui / name, target)
+    name = 'laolao-context-compact.js'
+    for target in (res / 'runtime/openclaw/dist/control-ui' / name, res / 'ui/injections' / name):
+        shutil.copy2(ui / name, target)
     for rel in ('runtime/openclaw/dist/control-ui/index.html', 'installer/macos/apply-theme.sh', 'installer/windows/apply-theme.ps1'):
         p = res / rel
         p.write_text(p.read_text().replace('contextcompact9', 'contextcompact10'))

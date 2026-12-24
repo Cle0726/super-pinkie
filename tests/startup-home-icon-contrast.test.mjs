@@ -10,10 +10,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
-const css = ['laolao-theme.css', 'laolao-night.css', 'laolao-startup-home.css'].map(read).join('\n');
-const MAIN = `html .laolao-startup-home__recent .laolao-startup-home__icon { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }`;
+const css = ['laolao-theme.css', 'laolao-night.css'].map(read).join('\n') + '\n' + await controlStyles('.laolao-startup-home__recent', '.laolao-startup-home__icon');
+const MAIN = `html[data-laolao-startup-home="1"] .laolao-startup-home__recent .laolao-startup-home__icon { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }`;
 const MODES = ['chat', 'project', 'thinking', 'learning', 'unrestricted'];
 const BACKDROPS = {day: ['#ffffff', 'rgb(252, 233, 241)', 'rgb(252, 238, 241)'], night: ['#141017']};
 
@@ -26,7 +27,7 @@ test('in a browser: the start page chat glyph shows on its square at 3:1, every 
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' && process.env.PINKIE_UI_CHANNEL !== 'headless-shell' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   try {
     const failedOnMain = [];
