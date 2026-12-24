@@ -3,12 +3,15 @@
 //   pinkie.phone.status   {available, enabled, state, phones, deviceId, linkUrl}
 //   pinkie.phone.set      {enabled?: true|false, screen?: true|false}  screen：手机能不能看画面和接管
 import {startPhoneLink} from './phone-link.mjs';
+import {loadOrCreateIdentity} from './phone-e2e-crypto.mjs';
 
 // 插件会在同一进程里注册多次，连接只能有一条，否则两边互相顶掉。
 const SLOT = Symbol.for('pinkie.phoneLink');
 
-export function createPhoneService({readState, writeState, gatewayPort, base, startLink = startPhoneLink, issueToken, fetchImpl = globalThis.fetch, slot = globalThis}) {
+export function createPhoneService({readState, writeState, gatewayPort, base, stateDir = '', startLink = startPhoneLink, issueToken, fetchImpl = globalThis.fetch, slot = globalThis}) {
   const shared = slot[SLOT] ||= {link: null, state: 'stopped', token: ''};
+  let identity = null;
+  const hostIdentity = () => (identity ||= loadOrCreateIdentity(stateDir));
   const stop = () => { const {link} = shared; Object.assign(shared, {link: null, token: '', state: 'stopped'}); link?.stop(); };
   function sync() {
     const {linkToken = '', phoneLink} = readState();
@@ -17,7 +20,7 @@ export function createPhoneService({readState, writeState, gatewayPort, base, st
     stop();
     shared.token = linkToken;
     shared.link = startLink({
-      join: issueToken, url: `${base.replace(/^http/, 'ws')}/pinkie/v1/link/host`, linkToken, gatewayUrl: `ws://127.0.0.1:${gatewayPort()}`,
+      join: issueToken, identity: hostIdentity(), url: `${base.replace(/^http/, 'ws')}/pinkie/v1/link/host`, linkToken, gatewayUrl: `ws://127.0.0.1:${gatewayPort()}`,
       onState: state => { if (shared.token === linkToken) shared.state = state; },
       isRevoked: async () => (await fetchImpl(`${base}/pinkie/v1/events`, {headers: {'X-Pinkie-Link': linkToken}, signal: AbortSignal.timeout(10_000)})).status === 401,
     });
