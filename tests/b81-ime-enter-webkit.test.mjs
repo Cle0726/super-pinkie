@@ -10,7 +10,10 @@ import {fileURLToPath} from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
-const PREFS = read('ui/injections/laolao-metre-prefs.js');
+import {installRealControlUi} from './visual/lib/real-harness.mjs';
+const installed=installRealControlUi();
+const index=fs.readFileSync(path.join(installed.controlUiDir,'index.html'),'utf8');
+const entry='/'+index.match(/<script\b[^>]*type="module"[^>]*src="([^"]+)"/)[1].replace(/^\.?\//,'');
 const TOOLS = read('ui/injections/laolao-session-tools.js');
 const PICK_GUARD = `(event.key === 'Enter' || event.key === 'Tab') && !event.isComposing && event.keyCode !== 229`;
 const SEND_GUARD = `event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 && !sendingExpanded`;
@@ -18,6 +21,10 @@ const SESSION = 'agent:metre:dashboard:main';
 const OTHER = {key: 'agent:metre:dashboard:s1', title: '周报草稿'};
 
 const HELPER = `
+// The fixture represents the already-mounted, ready native chat pane; use a real div
+// rather than upgrading an incomplete <openclaw-chat-pane> custom element.
+const originalQuery=document.querySelector.bind(document);
+document.querySelector=(sel)=>sel==='openclaw-chat-pane'||sel==='openclaw-chat-pane[active]'?originalQuery('#seat2-host'):originalQuery(sel);
 window.b81 = {sent: 0, hooks: 0, handled: []};
 window.__laolaoSidebar = {mode: 'metre', gwRequest: async (method) => {
   if (method === 'sessions.list') return {sessions: [{key: ${JSON.stringify(OTHER.key)}, label: ${JSON.stringify(OTHER.title)}, updatedAt: 2}]};
@@ -27,7 +34,7 @@ window.__laolaoSidebar = {mode: 'metre', gwRequest: async (method) => {
   return {ok: false, error: 'stub'};
 }};
 document.querySelector('openclaw-chat-pane').state = {sessionKey: ${JSON.stringify(SESSION)}, chatAttachments: [], handleSendChat: async (text) => { window.b81.handled.push(text); }};
-const ta = () => document.querySelector('textarea');
+const ta = () => document.querySelector('#b81-input');
 ta().addEventListener('keydown', (e) => {
   if (e.isComposing || e.keyCode === 229) return;
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); window.b81.sent += 1; }
@@ -69,16 +76,25 @@ const guards = (strip229) => HOOK_FILES.map((f) => {
 const hookScript = (list) => 'const isRunning = () => false;\n' + list.map(({arg, line}) =>
   `document.addEventListener('keydown', (${arg}) => { ${line} window.b81.hooks += 1; }, true);`).join('\n');
 const HOOK = hookScript(guards(false));
-const PAGE = `<!doctype html><html data-laolao-mode="metre"><body><openclaw-chat-pane active><div class="agent-chat__input"><div class="agent-chat__composer-combobox"><textarea></textarea></div></div></openclaw-chat-pane></body></html>`;
+const PAGE = `<!doctype html><html data-laolao-mode="metre"><body><div id="seat2-host" active><div class="agent-chat__input"><div class="agent-chat__composer-combobox"><textarea id="b81-input"></textarea></div></div></div></body></html>`;
 
 async function open(browser, {sendKey, tools = TOOLS, hook = HOOK, stepTimeout = 5000}) {
   const tab = await browser.newPage();
   // 卡住的一步直接报出是哪一步，而不是吃满整条用例的超时、把原始错误吞掉。
   tab.setDefaultTimeout(stepTimeout);
-  await tab.route('http://127.0.0.1:30118/**', (route) => route.fulfill({contentType: 'text/html', body: PAGE}));
+  await tab.route('http://127.0.0.1:30118/**', (route) => {
+    const pathname=new URL(route.request().url()).pathname;
+    if(pathname.startsWith('/assets/')) return route.fulfill({path:path.join(installed.controlUiDir,'assets',path.basename(pathname))});
+    return route.fulfill({contentType:'text/html',body:PAGE});
+  });
   await tab.goto('http://127.0.0.1:30118/chat?session=' + encodeURIComponent(SESSION));
+  await tab.evaluate(()=>sessionStorage.setItem('laolao:startup-home-seen','1'));
   await tab.evaluate((v) => { v ? localStorage.setItem('pinkie.metre.prefs.sendKey', v) : localStorage.removeItem('pinkie.metre.prefs.sendKey'); }, sendKey);
-  for (const content of [HELPER, PREFS, tools, hook]) await tab.addScriptTag({content});
+  for (const content of [HELPER, tools, hook]) await tab.addScriptTag({content});
+  await tab.evaluate(()=>{window.b81.bridge=window.__laolaoSidebar;window.b81.owner=window.PinkieSessionTools;});
+  await tab.addScriptTag({type:'module',url:'http://127.0.0.1:30118'+entry});
+  await tab.waitForFunction(()=>window.__pinkieMetrePrefsNative===true);
+  await tab.evaluate(()=>{window.__laolaoSidebar=window.b81.bridge;if(window.PinkieSessionTools!==window.b81.owner)throw Error('session-tools changed owner');});
   return tab;
 }
 const look = (tab) => tab.evaluate(() => window.b81.look());
@@ -87,7 +103,7 @@ const look = (tab) => tab.evaluate(() => window.b81.look());
 const settle = (tab) => tab.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
 async function mentionThenCompose(tab, order) {
-  const ta = tab.locator('textarea');
+  const ta = tab.locator('#b81-input');
   await ta.click();
   await ta.pressSequentially('@');
   await tab.waitForSelector('.pinkie-mention .pinkie-mention__item', {timeout: 5000});
@@ -118,7 +134,7 @@ before(async () => {
   await warm.close();
   warmMs = Date.now() - t1;
 }, {timeout: 180_000});
-after(async () => { await browser?.close(); });
+after(async () => { await browser?.close(); installed.cleanup(); });
 
 async function withBrowser(t, fn) {
   if (!browser) { t.skip(skipReason || 'no browser'); return; }
@@ -129,7 +145,7 @@ async function withBrowser(t, fn) {
 test('B81 前提：两处 Enter 守卫都还在 laolao-session-tools.js，Metre 拦截也认 isComposing / 229', () => {
   assert.ok(TOOLS.includes(PICK_GUARD), '提及弹层 Enter / Tab 选中的守卫');
   assert.ok(TOOLS.includes(SEND_GUARD), '带提及发送的守卫');
-  assert.match(PREFS, /event\.isComposing \|\| event\.keyCode === 229\) return;/);
+  // Native guard verified by the actual compiled module and both event orders below.
 });
 
 for (const sendKey of ['modifier-enter', '']) {
@@ -144,7 +160,7 @@ for (const sendKey of ['modifier-enter', '']) {
         assert.equal(down.keyCode, 229, tag + '：合成 keydown 的 keyCode 要是 229');
         assert.deepEqual(after, {value: '@周报', sent: 0, handled: 0, hooks: 0, popup: true}, tag + '：上屏这一下不选中、不发送、共用 Enter 钩子不放行、弹层还在');
 
-        const ta = tab.locator('textarea');
+        const ta = tab.locator('#b81-input');
         await ta.press('Enter');
         const picked = await look(tab);
         assert.equal(picked.value, `@「${OTHER.title}」 `, tag + '：上屏后再按 Enter 选中提及项');

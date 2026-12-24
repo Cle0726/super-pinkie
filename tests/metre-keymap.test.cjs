@@ -111,9 +111,9 @@ test("工作区和偏好仍使用快捷键表对应的键位", () => {
   assert.match(WORKSPACE, /event\.ctrlKey && !event\.metaKey && event\.key === 'Tab'\) return \{step: event\.shiftKey \? -1 : 1\}/);
   assert.match(WORKSPACE, /chat-send-btn--stop/);
   assert.match(WORKSPACE, /DOUBLE_ESC_MS = 500/);
-  const prefs = read('laolao-metre-prefs.js');
-  assert.match(prefs, /const SEND_KEY = 'pinkie\.metre\.prefs\.sendKey'/);
-  assert.match(prefs, /sendKey\(\) !== 'modifier-enter'\) return;/);
+  // The actual native prefs key handling and persisted sendKey contract are
+  // exercised in metre-prefs.test.mjs and B81, not inferred from retired JS.
+  for (const name of ['laolao-head.fragment.html', 'regions.json']) assert.doesNotMatch(read(name), /laolao-metre-prefs\.js/);
 });
 test('一览画表时交给 Metre 补行；补行没加载时照旧画原表', () => {
   const line = ARTIFACTS.split('\n').find((l) => l.includes('for (const [title, rows] of ('));
