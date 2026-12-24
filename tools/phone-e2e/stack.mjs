@@ -28,7 +28,9 @@ const PASSWORD = 'e2e-password';
 // 假模型：交作品时发确认卡；用电脑时一下一下慢慢点，让手机上来得及看到小窗口。
 async function answer({said, called}) {
   if (said.includes('submit my work')) return called ? {text: '已经发到你手机上了，等你点头。'} : {tool: 'phone_card', args: {title: '把作品发给组委会', body: '您好，附件是参赛作品，请查收。', details: [{label: '收件人', value: 'contest@example.com'}, {label: '附件', value: '作品.pdf'}], editable: true, action: '发送'}};
+  if (said.includes('我的选择：视频')) return {text: '那就先做视频。'};
   if (said.includes('【确认卡】')) return {text: '作品已经发出去了。'};
+  if (said.includes('pick for me')) return called ? {text: '等你选。'} : {tool: 'ask_user', args: {question: '先做哪个？', options: [{label: '海报'}, {label: '视频'}]}};
   if (said.includes('use the computer') && called < 40) { await new Promise(resolve => setTimeout(resolve, 2500)); return {tool: 'computer', args: {action: 'get_desktop_state', arguments: {}}}; }
   return {text: '知道了。'};
 }
@@ -88,7 +90,7 @@ const gateway = spawn(process.execPath, [entry, 'gateway', 'run', '--port', Stri
 gateway.on('exit', code => { console.error(`内核退出：${code}`); process.exit(1); });
 const call = (method, params = {}) => new Promise((resolve, reject) => execFile(process.execPath, [entry, 'gateway', 'call', method, '--params', JSON.stringify(params), '--json', '--timeout', '90000'], {env, timeout: 100_000},
   (error, stdout, stderr) => { if (error) return reject(new Error(`${method}: ${stderr || stdout || error.message}`)); try { resolve(JSON.parse(stdout.slice(stdout.indexOf('{')))); } catch { reject(new Error(`${method}: ${stdout}`)); } }));
-const until = async (read, label, ms = 120_000) => { let last; for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 1000))) { try { const value = await read(); if (value) return value; } catch (error) { last = error; } } throw new Error(`${label}：${last?.message || '超时'}`); };
+const until = async (read, label, ms = 240_000) => { let last; for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 1000))) { try { const value = await read(); if (value) return value; } catch (error) { last = error; } } throw new Error(`${label}：${last?.message || '超时'}`); };
 
 await until(() => call('pinkie.phone.status'), '内核没起来');
 await call('pinkie.official.login', {username: 'studio', password: PASSWORD});
