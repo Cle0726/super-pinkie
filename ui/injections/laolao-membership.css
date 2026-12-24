@@ -120,7 +120,7 @@ html .sidebar:not(.sidebar--collapsed) .sidebar-footer-bar:has(.pinkie-connectio
 .pinkie-account-menu__item:is(:hover, :focus-visible) { outline: none; background: var(--glass-line, rgba(58, 20, 40, 0.07)); }
 .pinkie-account-menu__item svg { width: 16px; height: 16px; flex: 0 0 16px; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; }
 .pinkie-account-menu__divider { height: 1px; margin: 2px 8px; background: var(--glass-line, rgba(58, 20, 40, 0.09)); }
-html[data-laolao-mode="metre"] .pinkie-account-menu { border-color: var(--metre-line, #e3e0da); border-radius: 12px; background: var(--metre-surface, #fff); color: var(--metre-text, #1b1b19); font-family: var(--metre-sans, inherit); }
+html[data-laolao-mode="metre"] .pinkie-account-menu { --pinkie-settings-accent: var(--metre-accent); border-color: var(--metre-line, #e3e0da); border-radius: 12px; background: var(--metre-surface, #fff); color: var(--metre-text, #1b1b19); font-family: var(--metre-sans, inherit); }
 html[data-laolao-mode="metre"] .pinkie-account-menu__item:is(:hover, :focus-visible) { background: var(--metre-hover, rgba(0, 0, 0, 0.05)); }
 
 /* 登录 / 注册卡片下面的文字链接 */
