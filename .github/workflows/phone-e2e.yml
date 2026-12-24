@@ -6,7 +6,7 @@ on:
     paths: [services/cloud-link/**, services/mode-architecture/phone-*.mjs, services/mode-architecture/live-*.mjs, services/mode-architecture/watch-changes.mjs, services/mode-architecture/run-ledger.mjs, services/mode-architecture/computer-tool.mjs, services/mode-architecture/official-service.mjs, tools/phone-e2e/**, .github/workflows/phone-e2e.yml]
   workflow_dispatch:
     inputs:
-      android_ref: {description: cle-core branch or commit with the Android app, default: feat/pinkie-mobile-ui}
+      android_ref: {description: cle-core branch or commit with the Android app, default: main}
       night: {description: 夜间模式出图, type: boolean, default: false}
 
 permissions: {contents: read}
@@ -20,7 +20,7 @@ jobs:
       WORK: /tmp/phone-e2e
       NIGHT: ${{ inputs.night || false }}
       # 安卓端合并前先用它的分支；合并后改回 main。
-      ANDROID_REF: ${{ inputs.android_ref || 'feat/pinkie-mobile-ui' }}
+      ANDROID_REF: ${{ inputs.android_ref || 'main' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
