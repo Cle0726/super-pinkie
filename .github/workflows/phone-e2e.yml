@@ -81,7 +81,9 @@ jobs:
           target: google_apis
           profile: pixel_6
           disable-animations: true
-          script: python3 tools/phone-e2e/drive.py "$WORK" "$WORK/app.apk"
+          script: |
+            adb logcat -v threadtime > /tmp/phone-e2e/logcat.log 2>&1 &
+            python3 tools/phone-e2e/drive.py "$WORK" "$WORK/app.apk" || { sleep 5; cp -r /tmp/android-runner /tmp/phone-e2e/emu; ls -laR /tmp/phone-e2e/emu; dmesg | tail -40; exit 1; }
       - if: always()
         run: rm -f "$WORK"/*.key; tail -60 "$WORK/gateway.log" "$WORK/stack.log" || true
       - if: always()
@@ -91,4 +93,5 @@ jobs:
           path: |
             /tmp/phone-e2e/shots
             /tmp/phone-e2e/*.log
+            /tmp/phone-e2e/emu
           if-no-files-found: ignore
