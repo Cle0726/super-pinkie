@@ -100,6 +100,19 @@ def launch():
     adb('shell', 'am', 'start', '-W', '-n', HOME)
 
 
+def clip(name, action, seconds=7):
+    '''录一小段手感：按下、回弹、松开。录不成不影响主流程。'''
+    rec = subprocess.Popen(['adb', 'shell', 'screenrecord', '--time-limit', str(seconds), f'/sdcard/{name}.mp4'])
+    time.sleep(1.2)
+    action()
+    rec.wait(timeout=60)
+    adb('pull', f'/sdcard/{name}.mp4', str(shots / f'{name}.mp4'), check=False)
+
+
+def drag(x, y0, y1, ms):
+    adb('shell', 'input', 'swipe', str(x), str(y0), str(x), str(y1), str(ms))
+
+
 def say(words):
     fill('(?:让碧琪做点什么|让 Pinkie 做点什么)', words)
     press('发送')
@@ -115,7 +128,7 @@ adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1', check=False
 adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.CLOSE_SYSTEM_DIALOGS', check=False)
 
 launch()
-fill('账号', 'studio'); fill('密码', 'wrong-password'); press('登录')
+fill('账号', 'studio'); fill('密码', 'wrong-password'); clip('r1-press-and-shake', lambda: press('登录'))
 wait('账号或密码不对', '密码错误的提示'); shot('0-signin'); print('✓ 密码错误有提示')
 launch()
 fill('账号', 'studio'); fill('密码', 'e2e-password'); press('登录')
@@ -162,6 +175,12 @@ press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ �
 launch()
 wait('^电脑在线$', '重开 App 自动连回', 90); shot('8-reopened'); print('✓ 重开 App 直接就能用')
 press('菜单'); wait('积分$', '积分'); shot('9-menu')
+x0, y0, x1, y1 = box(wait('积分$', '积分'))
+cx, cy = (x0 + x1) // 2, y0 - 60
+# 拉一点就松手：弹回去；再拉到底：关掉。
+clip('r2-sheet-spring-back', lambda: (drag(cx, cy, cy + 160, 900), time.sleep(1.5)))
+clip('r3-sheet-pull-close', lambda: drag(cx, cy, cy + 1100, 900))
+press('菜单'); wait('积分$', '积分')
 press('我的电脑'); wait('^(已连接|连接)$', '我的电脑页'); time.sleep(1); shot('10-computers'); press('返回')
 press('电脑在线'); wait('^新对话$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
 press('菜单'); press('退出登录'); wait('^账号$', '退出后回到登录'); print('✓ 退出登录')
