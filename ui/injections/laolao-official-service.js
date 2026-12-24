@@ -30,7 +30,7 @@
     return window.__laolaoSidebar.gwRequest(`pinkie.${method}`, params, timeout);
   };
   const call = (method, params, timeout) => request(`official.${method}`, params, timeout);
-  const state = {body: null, status: null, data: null, busy: false, phone: null, phoneBox: null};
+  const state = {body: null, status: null, data: null, busy: false, phone: null, phoneBox: null, briefing: null};
 
   function setStatus(text, tone = "") {
     if (!state.status) return;
@@ -140,17 +140,27 @@
     phoneSwitch(phoneRow("手机连接", phone.enabled ? PHONE_STATE[phone.state] || online : ""), "手机连接", phone.enabled, enabled => ({enabled}));
     if (!phone.enabled) return;
     phoneSwitch(phoneRow("手机上看画面和接管"), "手机上看画面和接管", phone.screen, screen => ({screen}));
+    if (state.briefing) {
+      const b = state.briefing;
+      const times = b.enabled ? `每天 ${[b.morning, b.evening].filter(Boolean).join(" · ")}` : "";
+      toggle(phoneRow("每日早晚报", times), "每日早晚报", b.enabled, async enabled => { state.briefing = await request("briefing.set", {enabled}); });
+    }
   }
   // 卡片还在页面上时跟着更新：手机连上没有。
   async function followPhone() {
     clearTimeout(state.timer);
     if (!state.phoneBox?.isConnected) return;
     if (!state.busy && document.visibilityState !== "hidden") {
-      const [next, trust] = await Promise.all([request("phone.status").catch(() => null), request("trust.status").catch(() => null)]);
-      if (trust && !state.busy && trust.full !== state.trust?.full) { state.trust = trust; renderPhone(); }
-      if (next && !state.busy) {
-        if (JSON.stringify(next) !== JSON.stringify(state.phone)) { state.phone = next; renderPhone(); }
-      }
+      const [next, trust, briefing] = await Promise.all([
+        request("phone.status").catch(() => null),
+        request("trust.status").catch(() => null),
+        request("briefing.status").catch(() => null),
+      ]);
+      let dirty = false;
+      if (trust && !state.busy && trust.full !== state.trust?.full) { state.trust = trust; dirty = true; }
+      if (briefing && !state.busy && JSON.stringify(briefing) !== JSON.stringify(state.briefing)) { state.briefing = briefing; dirty = true; }
+      if (next && !state.busy && JSON.stringify(next) !== JSON.stringify(state.phone)) { state.phone = next; dirty = true; }
+      if (dirty) renderPhone();
     }
     state.timer = setTimeout(followPhone, 4000);
   }

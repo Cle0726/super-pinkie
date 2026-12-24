@@ -2,6 +2,7 @@
 // 电脑不开放任何端口。连接服务只放同一个账号登录的设备进来；手机第一次来时说一声 join，
 // 电脑当场发一次性凭证给它，用户不用扫码也不用输配对码。之后每台手机有自己的长期凭证。
 import {OPEN, TEXT, BINARY, CLOSE, encode, decode, safeCode, safeReason} from './phone-link-protocol.mjs';
+import {acceptE2EHello, loadOrCreateIdentity, parseE2EHello} from './phone-e2e-crypto.mjs';
 
 const MAX_PHONES = 8;
 const MAX_BUFFER = 32 * 1024 * 1024;
@@ -16,12 +17,16 @@ export function isPhoneConnect(data) {
   return frame?.type === 'req' && frame.method === 'connect' && PHONE_APPS.has(frame.params?.client?.id) && Boolean(frame.params?.device?.id && frame.params.device.publicKey);
 }
 
-export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = globalThis.WebSocket, onState = () => {}, minDelayMs = 1000, maxDelayMs = 60_000, pingMs = 30_000, isRevoked = async () => false, admit = isPhoneConnect, join, random = Math.random}) {
+export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = globalThis.WebSocket, onState = () => {}, minDelayMs = 1000, maxDelayMs = 60_000, pingMs = 30_000, isRevoked = async () => false, admit = isPhoneConnect, join, identity = loadOrCreateIdentity(), random = Math.random}) {
   let socket = null, timer = null, watchdog = null, stopped = false, attempt = 0;
   const phones = new Map();
   let joins = [];
 
   const send = (channel, type, payload) => { if (socket?.readyState === 1) socket.send(encode(channel, type, payload)); };
+  const sendToPhone = (channel, phone, isBinary, payload) => {
+    if (phone.e2e) return send(channel, BINARY, phone.e2e.seal(payload, isBinary));
+    return send(channel, isBinary ? BINARY : TEXT, payload);
+  };
   const closePhone = (channel, code, reason) => {
     const phone = phones.get(channel);
     if (!phone) return;
@@ -29,26 +34,38 @@ export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = glob
     try { phone.ws.close(safeCode(code), safeReason(reason)); } catch {}
   };
 
-  function openPhone(channel, info) {
-    if (phones.size >= MAX_PHONES || phones.has(channel)) return send(channel, CLOSE, JSON.stringify({code: 4003, reason: 'too many phones'}));
+  function attachGateway(channel, phone) {
     // 带上转发标记，网关才会把它当外部设备要求配对；没有这个头，回环连接会被当成本机而免验证。
-    const ip = /^[0-9a-fA-F:.]{2,45}$/.test(String(info.ip || '')) ? String(info.ip) : '0.0.0.0';
-    const ws = new WebSocketImpl(gatewayUrl, {headers: {'X-Forwarded-For': ip, 'X-Forwarded-Proto': 'https'}});
+    const ws = new WebSocketImpl(gatewayUrl, {headers: {'X-Forwarded-For': phone.ip, 'X-Forwarded-Proto': 'https'}});
     ws.binaryType = 'arraybuffer';
-    const phone = {ws, queue: [], queued: 0, admitted: false, device: String(info.device || '')};
-    phones.set(channel, phone);
-    ws.addEventListener('open', () => { for (const item of phone.queue) ws.send(item); phone.queue = null; });
+    phone.ws = ws;
+    phone.queue = [];
+    phone.queued = 0;
+    ws.addEventListener('open', () => {
+      if (phones.get(channel) !== phone || phone.ws !== ws) return;
+      for (const item of phone.queue) ws.send(item);
+      phone.queue = null;
+    });
     ws.addEventListener('message', event => {
-      if (phones.get(channel) !== phone) return;
+      if (phones.get(channel) !== phone || phone.ws !== ws) return;
       if (socket?.bufferedAmount > MAX_BUFFER) { closePhone(channel, 4008, 'too slow'); return send(channel, CLOSE, JSON.stringify({code: 4008, reason: 'too slow'})); }
-      if (typeof event.data === 'string') send(channel, TEXT, event.data); else send(channel, BINARY, Buffer.from(event.data));
+      if (typeof event.data === 'string') sendToPhone(channel, phone, false, event.data);
+      else sendToPhone(channel, phone, true, Buffer.from(event.data));
     });
     ws.addEventListener('close', event => {
-      if (phones.get(channel) !== phone) return;
+      if (phones.get(channel) !== phone || phone.ws !== ws) return;
       phones.delete(channel);
       send(channel, CLOSE, JSON.stringify({code: safeCode(event.code), reason: safeReason(event.reason)}));
     });
     ws.addEventListener('error', () => {});
+  }
+
+  function openPhone(channel, info) {
+    if (phones.size >= MAX_PHONES || phones.has(channel)) return send(channel, CLOSE, JSON.stringify({code: 4003, reason: 'too many phones'}));
+    const ip = /^[0-9a-fA-F:.]{2,45}$/.test(String(info.ip || '')) ? String(info.ip) : '0.0.0.0';
+    const phone = {ws: null, queue: [], queued: 0, admitted: false, device: String(info.device || ''), ip, e2e: null};
+    phones.set(channel, phone);
+    attachGateway(channel, phone);
   }
 
   function onFrame(data) {
@@ -60,16 +77,46 @@ export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = glob
     }
     const phone = phones.get(frame.channel);
     if (!phone) return;
-    const item = frame.type === TEXT ? frame.payload.toString('utf8') : Uint8Array.from(frame.payload);
+    let item;
+    if (phone.e2e) {
+      if (frame.type !== BINARY) { closePhone(frame.channel, 4009, 'bad e2e frame'); return send(frame.channel, CLOSE, JSON.stringify({code: 4009, reason: 'bad e2e frame'})); }
+      try {
+        const opened = phone.e2e.open(frame.payload);
+        item = opened.isBinary ? Uint8Array.from(opened.data) : opened.data;
+      } catch {
+        closePhone(frame.channel, 4009, 'bad e2e frame');
+        return send(frame.channel, CLOSE, JSON.stringify({code: 4009, reason: 'bad e2e frame'}));
+      }
+    } else {
+      item = frame.type === TEXT ? frame.payload.toString('utf8') : Uint8Array.from(frame.payload);
+      if (!phone.admitted) {
+        const hello = parseE2EHello(typeof item === 'string' ? item : frame.payload.toString('utf8'));
+        if (hello) {
+          try {
+            const {ack, session} = acceptE2EHello(hello, identity);
+            const prevWs = phone.ws;
+            phone.ws = null;
+            try { prevWs?.close(1000, ''); } catch {}
+            send(frame.channel, TEXT, JSON.stringify(ack));
+            phone.e2e = session;
+            attachGateway(frame.channel, phone);
+            return;
+          } catch {
+            closePhone(frame.channel, 4009, 'bad e2e hello');
+            return send(frame.channel, CLOSE, JSON.stringify({code: 4009, reason: 'bad e2e hello'}));
+          }
+        }
+      }
+    }
     if (!phone.admitted) {
       // iOS 的连接库把 JSON 当二进制帧发，一样要先认身份。
-      const first = typeof item === 'string' ? item : frame.payload.toString('utf8');
+      const first = typeof item === 'string' ? item : Buffer.from(item).toString('utf8');
       if (join && first === JOIN) return void answerJoin(frame.channel, phone);
       if (!admit(first)) { closePhone(frame.channel, 4005, 'phone app only'); return send(frame.channel, CLOSE, JSON.stringify({code: 4005, reason: 'phone app only'})); }
       phone.admitted = true;
     }
     if (phone.queue) {
-      phone.queued += frame.payload.length;
+      phone.queued += typeof item === 'string' ? Buffer.byteLength(item) : item.byteLength;
       if (phone.queued > MAX_BUFFER) { closePhone(frame.channel, 4008, 'too slow'); return send(frame.channel, CLOSE, JSON.stringify({code: 4008, reason: 'too slow'})); }
       phone.queue.push(item);
     } else if (phone.ws.readyState === 1) phone.ws.send(item);
@@ -81,7 +128,7 @@ export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = glob
     joins = joins.filter(at => now - at < 60_000);
     if (joins.length >= 10) return bye(4029, 'slow down');
     joins.push(now);
-    try { const {token} = await join(phone.device); if (phones.get(channel) === phone) send(channel, TEXT, JSON.stringify({type: 'pinkie.join', bootstrapToken: token})); bye(1000, ''); }
+    try { const {token} = await join(phone.device); if (phones.get(channel) === phone) sendToPhone(channel, phone, false, JSON.stringify({type: 'pinkie.join', bootstrapToken: token})); bye(1000, ''); }
     catch { bye(4006, 'join failed'); }
   }
 

@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {OFFICIAL_ID} from './model-setup.mjs';
+import {appBrowserAvailable, requestAppBrowser} from './app-browser.mjs';
 import {createPhoneService} from './phone-service.mjs';
 import {registerLiveScreen} from './live-screen.mjs';
 import {interruptDesk} from './desk.mjs';
@@ -75,7 +76,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   }
 
   const gatewayPort = () => Number(process.env.OPENCLAW_GATEWAY_PORT) || Number(current().gateway?.port) || 18789;
-  const phone = createPhoneService({readState, writeState, gatewayPort, base, fetchImpl, ...phoneOptions});
+  const phone = createPhoneService({readState, writeState, gatewayPort, base, stateDir, fetchImpl, ...phoneOptions});
 
   // 一台电脑一把密钥，可以单独下线。连接服务不可用时退回共用密钥，登录和聊天不受影响。
   async function registerDevice(auth) {
@@ -178,6 +179,19 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   return {status, login, logout, phone};
 }
 
+// 实时画面一秒要好几帧，App 每次截图都新写一个文件：读完马上删，不然会一直占硬盘。
+export function createBrowserShot({available = appBrowserAvailable, request = requestAppBrowser} = {}) {
+  return async () => {
+    if (!available()) return null;
+    const reply = await request('screenshot', {}, {timeoutMs: 4000}).catch(() => null);
+    const file = reply?.ok && typeof reply.result?.path === 'string' ? reply.result.path : '';
+    if (!file) return null;
+    try { return (await fs.promises.readFile(file)).toString('base64'); }
+    catch { return null; }
+    finally { await fs.promises.rm(file, {force: true}).catch(() => {}); }
+  };
+}
+
 export function registerOfficialService(api, setup, {work, ...options} = {}) {
   let stateDir = '';
   try { stateDir = api.runtime.state.resolveStateDir(); } catch {}
@@ -202,7 +216,7 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
   }
   api.on?.('gateway_start', () => { try { service.phone.sync(); } catch { api.logger?.warn?.('[phone] 手机连接没有启动'); } });
   api.on?.('gateway_stop', () => service.phone.stop());
-  registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, pointer: async () => windowsDriver()?.run({op: 'pointer'}, {timeoutMs: 2000}) ?? null, interrupt: () => { interruptDesk(); interruptComputer(); }, ...options.live});
+  registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, browserShot: createBrowserShot(), pointer: async () => windowsDriver()?.run({op: 'pointer'}, {timeoutMs: 2000}) ?? null, interrupt: () => { interruptDesk(); interruptComputer(); }, ...options.live});
   const away = work && registerPhoneWork(api, {phone: service.phone, stateDir, driverRoot: windowsDriver() ? path.join(dist, '..', 'package.json') : '', ...work});
   // 一两句话的闲聊不打扰，跑了一会儿的活才提醒。
   api.on?.('agent_end', (event, ctx) => {
