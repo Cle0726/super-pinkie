@@ -58,7 +58,7 @@ const own = () => ({
 test('login exchanges the password for a key, wires the models and ends the web session', async () => {
   const server = relay(); const h = harness(server);
   const result = await h.service.login({username: ' studio01 ', password: PASSWORD});
-  assert.deepEqual({...result}, {loggedIn: true, username: 'studio01', modelCount: 3, isDefault: true, points: 999, expired: false, message: ''});
+  assert.deepEqual({...result}, {loggedIn: true, username: 'studio01', modelCount: 3, isDefault: true, points: 999, membership: null, expired: false, message: ''});
   const provider = h.cfg.models.providers.official;
   assert.equal(provider.baseUrl, `${OFFICIAL_BASE}/v1`); assert.equal(provider.apiKey, KEY);
   assert.equal(h.cfg.agents.defaults.model.primary, 'official/deepseek-v4.1-flash');
@@ -150,6 +150,26 @@ test('logout removes the key and moves the default to another provider, or clear
   assert.deepEqual(await only.service.status(), {loggedIn: false});
 });
 
+test('membership replaces points, and a code brings the new plan and its models', async () => {
+  const member = plan => ({plan, name: plan === 'pro' ? 'Pro' : '免费', used_percent: 12, resets_at: 5, expires_at: plan === 'pro' ? 9 : null, plans: [{id: 'free', name: '免费', times: 1, models: []}]});
+  let plan = 'free';
+  const routes = {
+    'POST /pinkie/v1/devices': () => ({body: {key: KEY, link_token: 'link-token', device: {id: '0123456789abcdef'}}}),
+    'GET /pinkie/v1/membership': () => ({body: member(plan)}),
+    'POST /pinkie/v1/membership/redeem': body => (body.code === 'GOOD' ? (plan = 'pro', {body: member(plan)}) : {status: 404, body: {error: {message: '兑换码不对，请检查后再试。'}}}),
+    'GET /v1/models': () => ({body: {data: (plan === 'pro' ? ['hy4-flash', 'gpt-6-luna'] : ['hy4-flash']).map(id => ({id}))}}),
+  };
+  const server = relay(routes), h = harness(server);
+  const before = await h.service.login({username: 'studio01', password: PASSWORD});
+  assert.deepEqual([before.points, before.membership.plan, before.membership.usedPercent, before.modelCount], [null, 'free', 12, 1]);
+  assert.equal(server.calls.find(c => c.route === 'GET /pinkie/v1/membership').headers['X-Pinkie-Link'], 'link-token');
+  await assert.rejects(h.service.redeem({code: 'BAD'}), /兑换码不对/);
+  await assert.rejects(h.service.redeem({code: ' '}), /请填写/);
+  const after = await h.service.redeem({code: 'GOOD'});
+  assert.deepEqual([after.membership.plan, after.membership.expiresAt, after.modelCount], ['pro', 9, 2]);
+  assert.equal(h.cfg.agents.defaults.model.primary, 'official/hy4-flash');
+});
+
 test('points round down and never go below zero', () => {
   assert.equal(toPoints(5_000_000), 1000); assert.equal(toPoints(4_999), 0); assert.equal(toPoints(-1), 0); assert.equal(toPoints(undefined), 0);
 });
@@ -159,7 +179,7 @@ test('gateway methods use the right scopes and hide unexpected error text', asyn
   const h = harness(relay());
   registerOfficialService({runtime: {config: h.config, state: {resolveStateDir: () => h.stateDir}}, registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, ...opts})},
     {...h.setup, list() { throw new Error(`boom ${KEY}`); }}, {fetchImpl: relay().fetchImpl});
-  assert.deepEqual([...methods].filter(([name]) => !name.startsWith('pinkie.live.')).map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin'], ['pinkie.phone.status', 'operator.read'], ['pinkie.phone.set', 'operator.admin']]);
+  assert.deepEqual([...methods].filter(([name]) => !name.startsWith('pinkie.live.')).map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin'], ['pinkie.official.redeem', 'operator.admin'], ['pinkie.phone.status', 'operator.read'], ['pinkie.phone.set', 'operator.admin']]);
   let reply; await methods.get('pinkie.official.login').fn({params: {username: 'studio01', password: PASSWORD}, respond: (...args) => { reply = args; }});
   assert.equal(reply[0], false); assert.equal(reply[2].message, '操作没有完成，请稍后再试。');
 });

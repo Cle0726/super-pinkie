@@ -96,6 +96,7 @@
     const copy = el("div", "pinkie-model-setup__provider-copy", head);
     const title = el("div", "pinkie-model-setup__provider-title", copy, data.username || "已登录");
     if (data.isDefault) el("span", "pinkie-model-setup__badge pinkie-model-setup__badge--default", title, "默认");
+    if (data.membership) el("span", "pinkie-model-setup__badge", title, data.membership.name);
     const points = Number.isFinite(data.points) ? `剩余 ${data.points.toLocaleString("en-US")} 积分` : "";
     el("div", "pinkie-model-setup__provider-meta", copy, [`${data.modelCount || 0} 个模型`, points].filter(Boolean).join(" · "));
     const actions = el("div", "pinkie-model-setup__provider-actions", head);
@@ -106,8 +107,45 @@
       setStatus("已退出登录。", "success");
       modelsChanged();
     }));
+    if (data.membership) renderMembership(data.membership);
     state.phoneBox = el("div", "pinkie-model-setup__list", state.body);
     renderPhone();
+  }
+
+  const dateOf = (ms) => { const d = new Date(ms); return `${d.getMonth() + 1} 月 ${d.getDate()} 日`; };
+  function renderMembership(member) {
+    const box = el("div", "pinkie-model-setup__provider pinkie-membership", state.body);
+    const line = el("div", "pinkie-membership__line", box);
+    el("strong", "", line, `本周已用 ${member.usedPercent}%`);
+    el("span", "", line, [member.resetsAt ? `${dateOf(member.resetsAt)}重置` : "", member.expiresAt ? `${member.name} 到 ${dateOf(member.expiresAt)}` : ""].filter(Boolean).join(" · "));
+    const bar = el("div", "pinkie-membership__bar", box);
+    bar.setAttribute("role", "progressbar"); bar.setAttribute("aria-label", "本周用量");
+    bar.setAttribute("aria-valuemin", "0"); bar.setAttribute("aria-valuemax", "100"); bar.setAttribute("aria-valuenow", String(member.usedPercent));
+    el("i", "", bar).style.width = `${member.usedPercent}%`;
+    const plans = el("ul", "pinkie-membership__plans", box);
+    for (const plan of member.plans) {
+      const item = el("li", "", plans);
+      if (plan.id === member.plan) item.setAttribute("aria-current", "true");
+      el("strong", "", item, plan.name);
+      el("span", "", item, plan.times > 1 ? `每周用量 ${plan.times} 倍` : "每周用量");
+      el("span", "", item, (plan.models || []).join("、"));
+      el("em", "", item, plan.id === member.plan ? "当前" : plan.id === "free" ? "免费" : "未开放购买");
+    }
+    const form = el("form", "pinkie-membership__redeem", box);
+    const input = el("input", "pinkie-model-setup__input", form);
+    input.type = "text"; input.autocomplete = "off"; input.spellcheck = false; input.maxLength = 40;
+    input.placeholder = "兑换码"; input.setAttribute("aria-label", "兑换码");
+    el("button", `${B} ${B}--small`, form, "兑换").type = "submit";
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (!input.value.trim()) { setStatus("请填写兑换码。", "error"); input.focus(); return; }
+      void run("正在兑换…", async () => {
+        state.data = await call("redeem", {code: input.value}, 60000);
+        render();
+        setStatus(`已开通 ${state.data?.membership?.name || "会员"}。`, "success");
+        modelsChanged();
+      });
+    });
   }
 
   const PHONE_STATE = {
@@ -170,7 +208,8 @@
     state.body.replaceChildren();
     if (state.data?.loggedIn && !state.data.expired) { renderAccount(); void followPhone(); }
     else { state.phone = null; renderLogin(); }
-    if (state.data?.points === 0) setStatus("积分已用完。", "error");
+    if (state.data?.membership?.usedPercent >= 100) setStatus("本周用量已用完。", "error");
+    else if (state.data?.points === 0) setStatus("积分已用完。", "error");
     else setStatus(state.data?.message || "", state.data?.message ? "error" : "");
   }
 
