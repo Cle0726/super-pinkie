@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createBrowserShot} from '../services/mode-architecture/official-service.mjs';
 import {createLiveScreen, parseInput, registerLiveScreen, startWorker} from '../services/mode-architecture/live-screen.mjs';
 import {createWorker} from '../services/mode-architecture/live-worker.mjs';
 
@@ -142,4 +146,87 @@ test('phone picture: Pinkie\'s own pointer is drawn in, moves on its own, and is
   const jobs = []; let asked = 0; const live = createLiveScreen({worker: {run: async job => { jobs.push(job); return {hash: String(jobs.length), data: 'x'}; }, stop() {}}, pointer: async () => { asked += 1; return {x: 1, y: 2}; }});
   await live.frame({}, {who: 'p'}); assert.equal(asked, 0); await live.gate('computer', {action: 'click'}, 's'); await live.frame({}, {who: 'p'});
   assert.deepEqual([asked, jobs[0].pointer, jobs[1].pointer], [1, undefined, {x: 1, y: 2}]);
+});
+
+test('background window and in-app browser views follow Pinkie automatically, then switch to primary desktop on takeover', async () => {
+  const jobs = [];
+  const worker = {stop() {}, async run(job) {
+    jobs.push(job);
+    if (job.op === 'encode') return {hash: `b-${jobs.length}`, data: 'jpeg-browser', width: 640, height: 400, screenWidth: 1280, screenHeight: 800, source: job.source};
+    if (job.op === 'frame') return {hash: `${job.window ? 'w' : 'd'}-${jobs.length}`, data: job.window ? 'jpeg-win' : 'jpeg-desk', width: 640, height: 400, screenWidth: 1280, screenHeight: 800, source: job.window ? 'window' : 'desktop'};
+    return {ok: true};
+  }};
+  let browserPng = 'QlJPV1NFUg==';
+  const live = createLiveScreen({worker, browserShot: async () => browserPng});
+
+  // Operating a background window: phone sees that window without bringing it to foreground.
+  await live.gate('computer', {action: 'click', arguments: {pid: 42, window_id: 99, x: 10, y: 20}}, 'agent:main:main');
+  const winFrame = await live.frame({}, phone);
+  assert.equal(winFrame.source, 'window');
+  assert.deepEqual(jobs.at(-1).window, {pid: 42, window_id: 99});
+
+  // Explicitly asking for desktop or taking over always returns the primary desktop for accurate taps.
+  const forced = await live.frame({source: 'desktop'}, phone);
+  assert.equal(forced.source, 'desktop');
+  assert.equal(jobs.at(-1).window, undefined);
+
+  // Operating the built-in browser: phone sees the browser page, and falls back to desktop if unavailable.
+  await live.gate('app_browser', {action: 'open', url: 'https://example.com'}, 'agent:main:main');
+  assert.equal((await live.status({}, phone)).working.source, 'browser');
+  const browserFrame = await live.frame({}, phone);
+  assert.equal(browserFrame.source, 'browser');
+  assert.equal(jobs.at(-1).op, 'encode');
+
+  // Taking over switches live view to primary desktop so touch coordinates stay aligned.
+  live.control({action: 'take'}, phone);
+  const taken = await live.frame({}, phone);
+  assert.equal(taken.source, 'desktop');
+  live.control({action: 'release'}, phone);
+
+  // Missing browser screenshot falls back to primary desktop seamlessly.
+  browserPng = '';
+  await live.gate('app_browser', {action: 'snapshot'}, 'agent:main:main');
+  const fallback = await live.frame({}, phone);
+  assert.equal(fallback.source, 'desktop');
+});
+
+test('worker window frame captures target window, maps pointer into window bounds, and falls back to desktop on failure', async () => {
+  const drawn = [], calls = [];
+  const photon = {
+    watermark: (_pic, _arrow, x, y) => drawn.push([Number(x), Number(y)]),
+    PhotonImage: class { static new_from_byteslice() { return {get_width: () => 500, get_height: () => 400, get_bytes_jpeg: () => Buffer.from('j'), free() {}}; } free() {} },
+  };
+  let winOk = true;
+  const call = async (tool, args) => { calls.push(['call', tool, args]); return {data: {screen_width: 1920, screen_height: 1080}, image: 'REVTSw=='}; };
+  call.raw = async (tool, args) => {
+    calls.push(['raw', tool, args]);
+    if (!winOk) return {isError: true, text: 'window closed'};
+    return {data: {window: {bounds: {x: 100, y: 50, width: 1000, height: 800}}}, images: [{data: 'V0lO'}]};
+  };
+  const run = createWorker({photon, call});
+  const got = await run({op: 'frame', maxEdge: 640, quality: 50, window: {pid: 7, window_id: 8}, pointer: {x: 300, y: 250}});
+  assert.equal(got.source, 'window');
+  assert.deepEqual(drawn, [[100, 100]], '指针坐标从屏幕换算到目标窗口内');
+
+  winOk = false;
+  const fallback = await run({op: 'frame', maxEdge: 640, quality: 50, window: {pid: 7, window_id: 8}});
+  assert.equal(fallback.source, 'desktop', '窗口关了无缝退回主屏幕');
+});
+
+test('内置浏览器的画面读完就删掉截图文件，不占硬盘', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-shot-'));
+  try {
+    let count = 0;
+    const shot = createBrowserShot({available: () => true, request: async action => {
+      assert.equal(action, 'screenshot');
+      const file = path.join(dir, `${++count}.png`);
+      fs.writeFileSync(file, `frame ${count}`);
+      return {ok: true, result: {path: file}};
+    }});
+    assert.equal(Buffer.from(await shot(), 'base64').toString(), 'frame 1');
+    assert.equal(Buffer.from(await shot(), 'base64').toString(), 'frame 2');
+    assert.deepEqual(fs.readdirSync(dir), []);
+    assert.equal(await createBrowserShot({available: () => false, request: () => assert.fail('不该截图')})(), null);
+    assert.equal(await createBrowserShot({available: () => true, request: async () => ({ok: true, result: {path: path.join(dir, 'gone.png')}})})(), null);
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 });

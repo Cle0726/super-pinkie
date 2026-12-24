@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {OFFICIAL_ID} from './model-setup.mjs';
+import {appBrowserAvailable, requestAppBrowser} from './app-browser.mjs';
 import {createPhoneService} from './phone-service.mjs';
 import {registerLiveScreen} from './live-screen.mjs';
 import {interruptDesk} from './desk.mjs';
@@ -21,13 +22,15 @@ import {runtimeDist} from './session-titles.mjs';
 export const OFFICIAL_BASE = 'https://api.cle0726.cv';
 const TOKEN_NAME = '碧琪';
 const STATE_FILE = 'pinkie-official.json';
-const DEFAULT_MODEL = 'deepseek-v4.1-flash';
+// 登录后默认用哪个，按顺序取账号里有的第一个（用户 12-23 定 hy4-flash，手机和电脑一样）。
+const DEFAULT_MODELS = ['hy4-flash', 'deepseek-v4.1-flash'];
 // 中转站记账单位：500000 = 1 美元 = 100 积分。
 const QUOTA_PER_POINT = 5000;
 // 中转站的模型列表不带能力，这里补上；没列到的按 128K、纯文字处理。
 const HIGH_ONLY = {supportsReasoningEffort: true, supportedReasoningEfforts: ['high']};
 const GPT_EFFORTS = {supportsReasoningEffort: true, supportedReasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max']};
 const MODEL_META = Object.freeze({
+  'hy4-flash': {name: 'Hy4 Flash', compat: HIGH_ONLY, contextWindow: 960_000, vision: true},
   'deepseek-v4.1-flash': {name: 'DeepSeek V4.1 Flash', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 262_144, vision: true},
   'glm-5.2': {name: 'GLM 5.2', compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 262_144, vision: true},
   'glm-5.3': {name: 'GLM 5.3', compat: HIGH_ONLY, contextWindow: 1_000_000, vision: true},
@@ -75,7 +78,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   }
 
   const gatewayPort = () => Number(process.env.OPENCLAW_GATEWAY_PORT) || Number(current().gateway?.port) || 18789;
-  const phone = createPhoneService({readState, writeState, gatewayPort, base, fetchImpl, ...phoneOptions});
+  const phone = createPhoneService({readState, writeState, gatewayPort, base, stateDir, fetchImpl, ...phoneOptions});
 
   // 一台电脑一把密钥，可以单独下线。连接服务不可用时退回共用密钥，登录和聊天不受影响。
   async function registerDevice(auth) {
@@ -137,7 +140,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     await setup.save({
       preset: OFFICIAL_ID, ...(provider() ? {providerId: OFFICIAL_ID} : {}), apiKey: key, baseUrl: `${base}/v1`,
       models: ids.map(id => { const {name, vision, ...meta} = MODEL_META[id] || {}; return {id, name: name || id, vision: vision === true, meta}; }),
-      ...(takeDefault ? {defaultModel: ids.includes(DEFAULT_MODEL) ? DEFAULT_MODEL : ids[0]} : {}),
+      ...(takeDefault ? {defaultModel: DEFAULT_MODELS.find(id => ids.includes(id)) || ids[0]} : {}),
     });
     writeState({username: String(data.user.username || username), ...(device ? {deviceId: device.deviceId, linkToken: device.linkToken} : {}), ...(readState().phoneLink === false ? {phoneLink: false} : {}), ...(readState().phoneScreen === false ? {phoneScreen: false} : {})});
     phone.sync();
@@ -178,6 +181,19 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   return {status, login, logout, phone};
 }
 
+// 实时画面一秒要好几帧，App 每次截图都新写一个文件：读完马上删，不然会一直占硬盘。
+export function createBrowserShot({available = appBrowserAvailable, request = requestAppBrowser} = {}) {
+  return async () => {
+    if (!available()) return null;
+    const reply = await request('screenshot', {}, {timeoutMs: 4000}).catch(() => null);
+    const file = reply?.ok && typeof reply.result?.path === 'string' ? reply.result.path : '';
+    if (!file) return null;
+    try { return (await fs.promises.readFile(file)).toString('base64'); }
+    catch { return null; }
+    finally { await fs.promises.rm(file, {force: true}).catch(() => {}); }
+  };
+}
+
 export function registerOfficialService(api, setup, {work, ...options} = {}) {
   let stateDir = '';
   try { stateDir = api.runtime.state.resolveStateDir(); } catch {}
@@ -202,7 +218,7 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
   }
   api.on?.('gateway_start', () => { try { service.phone.sync(); } catch { api.logger?.warn?.('[phone] 手机连接没有启动'); } });
   api.on?.('gateway_stop', () => service.phone.stop());
-  registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, pointer: async () => windowsDriver()?.run({op: 'pointer'}, {timeoutMs: 2000}) ?? null, interrupt: () => { interruptDesk(); interruptComputer(); }, ...options.live});
+  registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, browserShot: createBrowserShot(), pointer: async () => windowsDriver()?.run({op: 'pointer'}, {timeoutMs: 2000}) ?? null, interrupt: () => { interruptDesk(); interruptComputer(); }, ...options.live});
   const away = work && registerPhoneWork(api, {phone: service.phone, stateDir, driverRoot: windowsDriver() ? path.join(dist, '..', 'package.json') : '', ...work});
   // 一两句话的闲聊不打扰，跑了一会儿的活才提醒。
   api.on?.('agent_end', (event, ctx) => {

@@ -4,7 +4,7 @@ name: Phone end to end iOS
 on:
   workflow_dispatch:
     inputs:
-      ios_ref: {description: cle-core branch or commit with the iOS app, default: feat/pinkie-ios}
+      ios_ref: {description: cle-core branch or commit with the iOS app, default: main}
   pull_request:
     paths: [services/mode-architecture/phone-link*.mjs, tools/phone-e2e/stack.mjs, .github/workflows/phone-e2e-ios.yml]
 
@@ -17,8 +17,7 @@ jobs:
     timeout-minutes: 50
     env:
       WORK: /tmp/phone-e2e
-      # iOS 端合并前先用它的分支；合并后改回 main。
-      IOS_REF: ${{ inputs.ios_ref || 'feat/pinkie-ios' }}
+      IOS_REF: ${{ inputs.ios_ref || 'main' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
