@@ -6,6 +6,7 @@
 //   DELETE /self                    这台设备自己退出登录（用 link_token）
 //   POST   /events                  电脑发一条提醒（任务完成、等你确认）        ┐ 用 link_token
 //   GET    /events?after=0          手机按序号取提醒                              ┘
+//   GET    /membership             会员档位和这周用量；POST /membership/redeem 用兑换码（见 membership.mjs；都也接受 link_token）
 //   WS     /link/host               电脑常驻连接                                  ┐ 请求头 X-Pinkie-Link: <link_token>
 //   WS     /link/to/{电脑编号}       手机连这台电脑，数据原样转给电脑上的网关      ┘
 //   WS     /  + 请求头 X-Pinkie-Host  同上；手机 App 的网关地址只认域名、不带路径，用请求头指路
@@ -17,6 +18,7 @@ import crypto from 'node:crypto';
 import {createRequire} from 'node:module';
 import {DatabaseSync} from 'node:sqlite';
 import {pathToFileURL} from 'node:url';
+import {createMembership} from './membership.mjs';
 import {OPEN, TEXT, BINARY, CLOSE, MAX_FRAME, encode, decode, safeCode, safeReason} from '../mode-architecture/phone-link-protocol.mjs';
 
 const MAX_BODY = 64 * 1024;
@@ -59,12 +61,12 @@ export function openStore(file) {
 // 中转站：核对登录令牌，以及用用户自己的令牌开 / 停密钥。
 export function createRelay({base, fetchImpl = globalThis.fetch, now = Date.now}) {
   const cache = new Map();
-  async function request(token, route, {method = 'GET', body} = {}) {
+  async function request(token, route, {method = 'GET', body, userId} = {}) {
     const down = () => new HttpError(503, 'RELAY_DOWN', '账号服务暂时不可用，请稍后再试。');
     let response, json = null;
     try {
       response = await fetchImpl(base + route, {method, redirect: 'error', signal: AbortSignal.timeout(10_000),
-        headers: {Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body ? {'Content-Type': 'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
+        headers: {Authorization: `Bearer ${token}`, Accept: 'application/json', ...(userId ? {'New-Api-User': String(userId)} : {}), ...(body ? {'Content-Type': 'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
       const text = await response.text();
       try { json = JSON.parse(text); } catch {}
     } catch { throw down(); }
@@ -86,8 +88,10 @@ export function createRelay({base, fetchImpl = globalThis.fetch, now = Date.now}
   return {request, identify, forget};
 }
 
-export function createLinkServer({store, relay, WebSocketServer, now = Date.now, perMinute = 120, pingMs = 30_000, log = console.log}) {
+export function createLinkServer({store, relay, admin = null, WebSocketServer, now = Date.now, perMinute = 120, pingMs = 30_000, log = console.log}) {
   const {s} = store;
+  // 没配管理员令牌就没有会员功能，其他照常。
+  const membership = admin && createMembership({db: store.db, HttpError, now, request: (route, init) => relay.request(admin.token, route, {...init, userId: admin.userId})});
   const hosts = new Map();   // 电脑编号 → {ws, userId, phones: Map<路号, ws>, next}
   const hits = new Map();
   const wss = new WebSocketServer({noServer: true, maxPayload: MAX_FRAME, perMessageDeflate: false});
@@ -199,6 +203,15 @@ export function createLinkServer({store, relay, WebSocketServer, now = Date.now,
       throttle(`device:${device.id}`, perMinute);
       return {...mine(device.user_id), self: device.id};
     }
+    if (at === 'GET /membership' || at === 'POST /membership/redeem') {
+      if (!membership) throw new HttpError(503, 'MEMBERSHIP_DOWN', '会员服务还没有开通。');
+      const userId = req.headers['x-pinkie-link'] ? linkDevice(req).user_id : (await relay.identify(/^Bearer ([\w.~+/=-]{20,4096})$/.exec(req.headers.authorization || '')?.[1] ?? '')).id;
+      throttle(`user:${userId}`, perMinute);
+      if (at === 'GET /membership') return membership.status(userId);
+      // 不让人猜码。
+      throttle(`redeem:${userId}`, 5);
+      return membership.redeem(userId, (await readBody(req)).code);
+    }
     const token = /^Bearer ([\w.~+/=-]{20,4096})$/.exec(req.headers.authorization || '')?.[1];
     if (!token) throw new HttpError(401, 'UNAUTHORIZED', '请先登录。');
     const user = await relay.identify(token);
@@ -303,7 +316,9 @@ export function createLinkServer({store, relay, WebSocketServer, now = Date.now,
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const {WebSocketServer} = createRequire(import.meta.url)('ws');
   const store = openStore(process.env.LINK_DB || '/data/link.db'), port = Number(process.env.PORT) || 8790;
-  const link = createLinkServer({store, WebSocketServer, relay: createRelay({base: process.env.RELAY_BASE || 'http://10.88.0.1:3000'})});
+  const adminToken = String(process.env.RELAY_ADMIN_TOKEN || '');
+  const admin = adminToken ? {token: adminToken, userId: Number(process.env.RELAY_ADMIN_ID) || 1} : null;
+  const link = createLinkServer({store, WebSocketServer, admin, relay: createRelay({base: process.env.RELAY_BASE || 'http://10.88.0.1:3000'})});
   link.server.listen(port, '0.0.0.0', () => console.log(`cloud-link on ${port}`));
   for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => link.close().then(() => { store.close(); process.exit(0); }));
 }

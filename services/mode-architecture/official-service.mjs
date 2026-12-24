@@ -1,6 +1,7 @@
 // 官方服务：用中转站账号登录，把专用密钥接成服务商「official」。
 //
-//   pinkie.official.status    登录状态、账号名、剩余积分
+//   pinkie.official.status    登录状态、账号名、会员档位和这周用量
+//   pinkie.official.redeem    用兑换码开通会员，并把新档位的模型接进来
 //   pinkie.official.login     账号密码登录 → 取专用密钥 → 读模型列表 → 写进配置
 //   pinkie.official.logout    从这台电脑移除（默认模型还指着它时换成别的）
 //
@@ -112,6 +113,45 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     return key.startsWith('sk-') ? key : `sk-${key}`;
   }
 
+  async function listModels(key) {
+    const listed = await request('/v1/models', {token: key});
+    return (Array.isArray(listed.json?.data) ? listed.json.data : []).map(row => row?.id).filter(id => typeof id === 'string' && id);
+  }
+
+  async function saveModels(key, ids) {
+    // 用户已经有能用的默认模型就不动它。
+    const before = setup.list();
+    const takeDefault = before.needsSetup || !before.defaultModel || before.defaultModel.startsWith(`${OFFICIAL_ID}/`) && !ids.includes(before.defaultModel.slice(OFFICIAL_ID.length + 1));
+    await setup.save({
+      preset: OFFICIAL_ID, ...(provider() ? {providerId: OFFICIAL_ID} : {}), apiKey: key, baseUrl: `${base}/v1`,
+      models: ids.map(id => { const {name, vision, ...meta} = MODEL_META[id] || {}; return {id, name: name || id, vision: vision === true, meta}; }),
+      ...(takeDefault ? {defaultModel: DEFAULT_MODELS.find(id => ids.includes(id)) || ids[0]} : {}),
+    });
+  }
+
+  // 会员归连接服务管，凭这台电脑的连接凭证就能查。没有凭证或服务没开通时是 null，界面照旧显示积分。
+  const memberOf = body => (body && typeof body.plan === 'string' && Array.isArray(body.plans) ? {
+    plan: body.plan, name: String(body.name || ''), usedPercent: Math.min(100, Math.max(0, Number(body.used_percent) || 0)),
+    resetsAt: Number(body.resets_at) || null, expiresAt: Number(body.expires_at) || null, plans: body.plans,
+  } : null);
+  async function membership() {
+    const {linkToken} = readState();
+    if (!linkToken) return null;
+    const res = await request('/pinkie/v1/membership', {headers: {'X-Pinkie-Link': linkToken}, timeoutMs: 10000}).catch(() => null);
+    return res?.ok ? memberOf(res.json) : null;
+  }
+
+  async function redeem(params = {}) {
+    const code = String(params.code ?? '').trim(), {linkToken} = readState(), entry = provider();
+    if (!code) throw fail('请填写兑换码。');
+    if (!entry?.apiKey || !linkToken) throw fail('请退出后重新登录，再用兑换码。');
+    const res = await request('/pinkie/v1/membership/redeem', {method: 'POST', body: {code: code.slice(0, 80)}, headers: {'X-Pinkie-Link': linkToken}, timeoutMs: 40000});
+    if (!res.ok || !memberOf(res.json)) throw fail(res.json?.error?.message || '会员服务暂时不可用，请稍后再试。');
+    // 已经开通了；模型没更新成也不能说兑换失败。
+    try { const ids = await listModels(entry.apiKey); if (ids.length) await saveModels(entry.apiKey, ids); } catch {}
+    return status();
+  }
+
   async function login(params = {}) {
     const username = String(params.username ?? '').trim();
     const password = String(params.password ?? '');
@@ -128,20 +168,12 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     try {
       device = await registerDevice(auth);
       key = device?.key || await obtainKey(auth);
-      const listed = await request('/v1/models', {token: key});
-      ids = (Array.isArray(listed.json?.data) ? listed.json.data : []).map(row => row?.id).filter(id => typeof id === 'string' && id);
+      ids = await listModels(key);
     } finally {
       await request('/api/user/auth/logout', {...auth, method: 'POST', body: {}, timeoutMs: 5000}).catch(() => {});
     }
     if (!ids.length) throw fail('这个账号还没有可用的模型，请联系管理员。');
-    // 用户已经有能用的默认模型就不动它。
-    const before = setup.list();
-    const takeDefault = before.needsSetup || !before.defaultModel || before.defaultModel.startsWith(`${OFFICIAL_ID}/`) && !ids.includes(before.defaultModel.slice(OFFICIAL_ID.length + 1));
-    await setup.save({
-      preset: OFFICIAL_ID, ...(provider() ? {providerId: OFFICIAL_ID} : {}), apiKey: key, baseUrl: `${base}/v1`,
-      models: ids.map(id => { const {name, vision, ...meta} = MODEL_META[id] || {}; return {id, name: name || id, vision: vision === true, meta}; }),
-      ...(takeDefault ? {defaultModel: DEFAULT_MODELS.find(id => ids.includes(id)) || ids[0]} : {}),
-    });
+    await saveModels(key, ids);
     writeState({username: String(data.user.username || username), ...(device ? {deviceId: device.deviceId, linkToken: device.linkToken} : {}), ...(readState().phoneLink === false ? {phoneLink: false} : {}), ...(readState().phoneScreen === false ? {phoneScreen: false} : {})});
     phone.sync();
     return status();
@@ -151,7 +183,8 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     const entry = provider();
     if (!entry?.apiKey) return {loggedIn: false};
     const out = {loggedIn: true, username: String(readState().username || ''), modelCount: (entry.models || []).length,
-      isDefault: primaryModel().startsWith(`${OFFICIAL_ID}/`), points: null, expired: false, message: ''};
+      isDefault: primaryModel().startsWith(`${OFFICIAL_ID}/`), points: null, membership: null, expired: false, message: ''};
+    const member = membership();
     try {
       const usage = await request('/api/usage/token/', {token: entry.apiKey, timeoutMs: 10000});
       const quota = usage.json?.data?.user_quota?.total_available;
@@ -159,6 +192,9 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
       if (Number.isFinite(quota)) out.points = toPoints(quota);
       else out.message = '暂时读不到积分。';
     } catch { out.message = '暂时读不到积分。'; }
+    out.membership = await member;
+    // 有会员就按每周用量算，不再说积分。
+    if (out.membership) { out.points = null; out.message = ''; }
     return out;
   }
 
@@ -178,7 +214,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     return {loggedIn: false};
   }
 
-  return {status, login, logout, phone};
+  return {status, login, logout, redeem, phone};
 }
 
 // 实时画面一秒要好几帧，App 每次截图都新写一个文件：读完马上删，不然会一直占硬盘。
@@ -207,7 +243,7 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
   const base = /^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(local) ? local : OFFICIAL_BASE;
   const service = createOfficialService({config: api.runtime.config, setup, stateDir, base, phoneOptions: dist ? {issueToken} : {}, ...options});
   for (const [name, scope, run] of [
-    ['official.status', 'operator.read', service.status], ['official.login', 'operator.admin', service.login], ['official.logout', 'operator.admin', service.logout],
+    ['official.status', 'operator.read', service.status], ['official.login', 'operator.admin', service.login], ['official.logout', 'operator.admin', service.logout], ['official.redeem', 'operator.admin', service.redeem],
     ['phone.status', 'operator.read', service.phone.status], ['phone.set', 'operator.admin', service.phone.set],
   ]) {
     api.registerGatewayMethod(`pinkie.${name}`, async ({params, respond}) => {
