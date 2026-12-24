@@ -601,7 +601,7 @@
     "ui/injections/laolao-membership.css": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 16,
+      "lines": 92,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1095,7 +1095,7 @@
     "ui/injections/laolao-official-service.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 242,
+      "lines": 379,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
