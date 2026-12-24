@@ -301,22 +301,59 @@ test('I7 只在 Metre：其他五个模式存了 Ctrl + Enter 也不拦；存了
   assert.deepEqual(odd.lookPressed('send'), ['enter']);
 });
 
-test('I7 前提：碧琪共用的 4 个 Enter 钩子都挂在 document 捕获阶段（window 捕获先于它们），守卫仍以 key !== "Enter" 开头', () => {
-  for (const f of ['laolao-queue-steer.js', 'laolao-resume.js', 'laolao-immersion.js', 'laolao-companion.js']) {
+test('I7 前提：仍在的 3 个 Enter 钩子都挂在 document 捕获阶段（window 捕获先于它们），守卫仍以 key !== "Enter" 开头', () => {
+  for (const f of ['laolao-resume.js', 'laolao-immersion.js', 'laolao-companion.js']) {
     const text = read('ui/injections/' + f);
     assert.match(text, /document\.addEventListener\("keydown", \((?:e|event)\) => \{\n\s+if \((?:e|event)\.key !== "Enter"/, f);
   }
   assert.match(SRC, /window\.addEventListener\('keydown', \(event\) => \{[\s\S]*?event\.stopImmediatePropagation\(\);\n  \}, true\);/);
 });
 
+test('I7 原生 queue-steer：实际 composer 将 Enter 守卫放在发送包装之前', {timeout: 90_000}, async () => {
+  const {withNativeQueuePage} = await import('./helpers/native-queue-followup.mjs');
+  await withNativeQueuePage(async page => {
+    // Actual Metre page, including the unchanged preference and capture hook.
+    // Close the board to exercise the native composer.
+    await page.evaluate(() => window.__pinkieMetreBoard.close());
+    const pane = page.locator('openclaw-chat-pane').first();
+    await pane.evaluate(node => {
+      window.queueKeyProbe = {calls: 0, sends: 0, hooks: 0};
+      const wrapper = node.queueSteer.interceptSend;
+      node.queueSteer.interceptSend = function (send) {
+        window.queueKeyProbe.calls++;
+        return wrapper.call(this, send);
+      };
+      node.state.handleSendChat = async () => { window.queueKeyProbe.sends++; };
+      document.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && !event.shiftKey) window.queueKeyProbe.hooks++;
+      }, true);
+    });
+    const setShortcut = async stored => {
+      await pane.evaluate((node, value) => {
+        if (value === 'modifier-enter') localStorage.setItem('pinkie.metre.prefs.sendKey', value);
+        else localStorage.removeItem('pinkie.metre.prefs.sendKey');
+        node.state.settings = {...node.state.settings, chatSendShortcut: value};
+        node.requestUpdate();
+      }, stored);
+      const ta = pane.locator('.agent-chat__composer-combobox textarea');
+      await ta.fill('第一行');
+      return ta;
+    };
+    const read = () => page.evaluate(() => ({...window.queueKeyProbe, value: document.querySelector('openclaw-chat-pane .agent-chat__composer-combobox textarea').value}));
+    const ta = await setShortcut('modifier-enter');
+    await ta.press('Enter');
+    assert.deepEqual(await read(), {value: '第一行\n', sends: 0, calls: 0, hooks: 0}, 'single Enter never reaches native queue send or document capture');
+    await ta.press('Control+Enter');
+    assert.deepEqual(await page.evaluate(() => window.queueKeyProbe), {sends: 1, calls: 1, hooks: 1});
+    const dflt = await setShortcut('enter');
+    await dflt.press('Enter');
+    assert.deepEqual(await read(), {value: '第一行', sends: 2, calls: 2, hooks: 2}, 'default Enter reaches native queue send once');
+  }, {scene: 'metre-board'});
+});
+
 test('I7 真浏览器：选了 Ctrl + Enter，单按 Enter 在输入框里换行、原生发送和 document 捕获钩子都收不到；Ctrl + Enter 照常发送；默认档照原来', {timeout: 40_000}, async (t) => {
-  const {playwright} = await import('../tools/study-desk/harness.mjs');
-  let lib;
-  try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
-  const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-  let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
-  catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
+  const {launchRealBrowser} = await import('./visual/lib/real-harness.mjs');
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   try {
     const run = async (stored) => {
       const tab = await browser.newPage();

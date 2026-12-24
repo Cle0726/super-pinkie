@@ -116,7 +116,6 @@
         "laolao-composer-tray.js",
         "laolao-composer-shot.js",
         "laolao-context-compact.js",
-        "laolao-queue-steer.js",
         "laolao-deep-think.js",
         "laolao-web-gpt-collab.js"
       ]
