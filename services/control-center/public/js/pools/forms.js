@@ -37,7 +37,8 @@ function importForm(content, view, ctx) {
     if (list.length > 300) { error.textContent = '一次最多 300 个'; return; }
     if (new Blob(list.map((x) => x.content)).size > 4e6) { error.textContent = '合计不能超过 4 MB'; return; }
     submit.disabled = true;
-    const res = await attempt(api.post('platforms/import', { files: list }));
+    // 后端报错时会把文件名打码，几个文件就分不清了：发序号过去，回来再对上本地的名字
+    const res = await attempt(api.post('platforms/import', { files: list.map((x, i) => ({ name: String(i + 1), content: x.content })) }));
     submit.disabled = false;
     if (!res.ok) { error.textContent = res.error.message; return; }
     const { added, failed } = res.data;
@@ -50,7 +51,8 @@ function importForm(content, view, ctx) {
     if (!failed.length) { view().close(); toast(`已导入 ${added.length} 个：${summary}`); return; }
     file.value = ''; chosen.textContent = ''; area.value = '';
     error.textContent = `导入 ${added.length} 个${summary ? `（${summary}）` : ''}，${failed.length} 个没成功`;
-    results.replaceChildren(...failed.map((f) => h('li', null, h('strong', null, f.name), h('span', { class: 'bad' }, f.message))));
+    const failedRows = failed.map((f) => ({ at: parseInt(f.name, 10) - 1, ...f })).sort((a, b) => a.at - b.at);
+    results.replaceChildren(...failedRows.map((f) => h('li', null, h('strong', null, list[f.at]?.name ?? f.name), h('span', { class: 'bad' }, f.message))));
   } },
     h('div', { class: 'pickfile' }, h('button', { type: 'button', class: 'btn', autofocus: true, onclick: () => file.click() }, icon('upload'), '选 JSON 文件'), chosen, file),
     area, error, results,

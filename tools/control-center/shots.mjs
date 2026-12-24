@@ -34,7 +34,7 @@ const SCENES = [
   ['platforms-empty', '#/pools', null, 'empty'],
   ['platforms-error', '#/pools', null, 'error'],
   ['platforms-loading', '#/pools', null, 'slow'],
-  ['import-failed', '#/pools', `${click('[data-key=import]')}; fill(await until('dialog textarea'), JSON.stringify([{type:'codex',email:'new01@example.com',access_token:'x'},{type:'claude',email:'new02@example.com'},{hello:1},{type:'kimi',email:'new03@example.com',refresh_token:'x'}])); $('dialog form').requestSubmit(); await until('dialog .results li')`],
+  ['import-failed', '#/pools', `${click('[data-key=import]')}; const n = Date.now(); fill(await until('dialog textarea'), JSON.stringify([{type:'codex',email:'a' + n + '@example.com',access_token:'x'},{type:'claude',email:'b' + n + '@example.com'},{hello:1},{type:'kimi',email:'c' + n + '@example.com',refresh_token:'x'}])); $('dialog form').requestSubmit(); await until('dialog .results li')`],
   ['custom-new', '#/pools', click('[data-key=custom]')],
   ['accounts', '#/pools/codex'],
   ['accounts-many', '#/pools/gemini'],
