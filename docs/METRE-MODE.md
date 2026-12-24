@@ -119,7 +119,7 @@ Metre 看到的工具说明里不叫「先生」「碧琪」（`ask.mjs` 的 `me
 
 - `laolao-metre-skin.js/.css`：进 Metre 时停用碧琪的装饰样式表，换成素净的版式（对照 Claude 桌面版截图做，见 `briefs/metre-mode-1113/ref/`）；离开时恢复。
 - 像素黑猫（`laolao-metre-cat.js`，帧数据 `laolao-metre-cat-frames.js`，用户点过头的版本）在状态条里随运行状态换动作，旁边是项目记忆的芯片。
-- 空状态引导语 `laolao-metre-home.js` + `laolao-metre-prompts.js`（当前 54 类、590 句；以题库为准），彩蛋数据来自 `pinkie.metre.today`。
+- 空状态引导语保留 `laolao-metre-home.js`，题库由 C.le. 内核原生提供（当前 54 类、590 句；以题库为准），彩蛋数据来自 `pinkie.metre.today`。新增原句由 `tools/metre/build-prompts.mjs` 更新 Product 题库台账，再同步到内核题库；不再生成旧注入文件。
 
 ## 资源关停
 

@@ -92,13 +92,13 @@ test('前端：调度器排在重模块前面，重模块都登记了 suspend / 
   }
   assert.doesNotMatch(head, /<script[^>]*defer[^>]*laolao-quiet\.js/, '调度器同步加载');
   for (const [file, name] of [['laolao-companion.js', 'companion'], ['laolao-cle-stage.js', 'cle-space'],
-    ['laolao-immersion.js', 'immersion'], ['laolao-party-entry.js', 'party-entry'],
+    ['laolao-immersion.js', 'immersion'],
     ['laolao-laser-pointer.js', 'laser']]) {
     assert.match(read(file), new RegExp(`__pinkieQuiet[?.]*\\.?(?:register|interval)\\(['"]${name}`), file);
   }
-  // Native roundtable has no repeating timer to suspend. The actual mixed
-  // package test in roundtable_ui verifies absence from the quiet scheduler,
-  // removal in Metre and a single restored entry after returning.
+  // Native party/roundtable have no repeating timer to suspend. Their real
+  // package tests in party-entry/roundtable_ui verify absence from the quiet
+  // scheduler, removal in Metre and a single restored entry after returning.
   // Native rest is no longer a script tag; rest-native-real.test.mjs verifies
   // its actual quiet registration, suspend/resume and ticking on the installed Control UI.
   // 三维小标不再静态 import three
