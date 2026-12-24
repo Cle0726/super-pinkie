@@ -47,7 +47,7 @@ async function openVocab(handler, fn) {
   try {
     await page.goto(harness.url);
     await page.locator('#pinkie-study-desk').waitFor();
-    await page.evaluate(() => __pinkieStudyDesk.go('vocab'));
+    await page.evaluate(() => Pinkie.learning.desk.go('vocab'));
     const count = page.locator('.pinkie-desk-vocab .v-count').first();
     await count.waitFor();
     await page.waitForFunction(() => { const n = document.querySelector('.pinkie-desk-vocab .v-count'); return n && n.textContent !== '正在打开…'; });

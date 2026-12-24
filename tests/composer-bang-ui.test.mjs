@@ -1,16 +1,15 @@
-// I6 聊天里用 ! 直接跑命令：laolao-composer-bang.js 的 intercept、确认框、命令标签和失败后放回草稿。
+// I6 聊天里用 ! 直接跑命令：内核 composerBang 的 intercept、确认框、命令标签和失败后放回草稿。
 // 假网关只模拟 pinkie.shell.*，判档和执行由 tests/shell-run.test.mjs 覆盖；这里在真浏览器里跑。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {fileURLToPath} from 'node:url';
-import {playwright} from '../tools/study-desk/harness.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
-const inj = (f) => fileURLToPath(new URL('../ui/injections/' + f, import.meta.url));
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+const launch = () => launchRealBrowser(engine);
 const KEY = 'agent:project:dashboard:bang0001';
 
-const PAGE = `<!doctype html><html><body>
+const PAGE = `<!doctype html><html data-laolao-mode="chat"><body>
 <openclaw-chat-pane><div class="agent-chat__composer-combobox"><textarea></textarea></div></openclaw-chat-pane></body></html>`;
 
 // 假网关：shell.run 第一次按 window.plan 回（confirm / started / 抛错），带 confirmed 的一律 started。
@@ -33,11 +32,11 @@ const FAKE = (enabled) => {
 
 async function open(browser, {enabled = true, fix = true} = {}) {
   const page = await browser.newPage({viewport: {width: 900, height: 500}});
-  await page.setContent(PAGE);
+  await page.route('http://pinkie.test/**', route => route.fulfill({contentType: 'text/html', body: PAGE}));
+  await page.goto('http://pinkie.test/');
   await page.evaluate(FAKE, enabled);
   if (fix) {
-    await page.addStyleTag({path: inj('laolao-composer-bang.css')});
-    await page.addScriptTag({path: inj('laolao-composer-bang.js')});
+    await bootControlUi(page, () => !!window.Pinkie?.composerBang);
     await page.waitForFunction(() => window.calls.some(c => c.method === 'pinkie.shell.config.get'));
   }
   return page;
@@ -46,7 +45,7 @@ async function open(browser, {enabled = true, fix = true} = {}) {
 // 模拟 sidebar chat.send 队列：原生已清空输入框，然后调 intercept；记下 reply 和返回值。
 const send = (page, message, plan = 'started') => page.evaluate(async ([key, message, plan]) => {
   window.plan = plan;
-  document.querySelector('textarea').value = '';
+  document.querySelector('openclaw-chat-pane textarea').value = '';
   const req = {type: 'req', id: 'r1', method: 'chat.send', params: {sessionKey: key, message, idempotencyKey: 'run-abc12345'}};
   const replies = [];
   const intercept = window.Pinkie?.composerBang?.intercept;
@@ -58,8 +57,8 @@ const runs = (page) => page.evaluate(() => window.calls.filter(c => c.method ===
 // 会晚于固定 30 ms（本机压满 CPU 时 15 次红 2 次：30 ms 时还是空，再过 14–25 ms 才放回），所以等条件：
 // 等到输入框就是期望的命令；等不到（3 s）就照实返回当时的值，让断言报出实际内容。
 const draft = async (page, expected) => {
-  const box = page.locator('textarea');
-  await page.waitForFunction((want) => document.querySelector('textarea')?.value === want, expected, {timeout: 3_000}).catch(() => {});
+  const box = page.locator('openclaw-chat-pane textarea');
+  await page.waitForFunction((want) => document.querySelector('openclaw-chat-pane textarea')?.value === want, expected, {timeout: 3_000}).catch(() => {});
   return box.inputValue();
 };
 
@@ -71,7 +70,7 @@ test(`composer bang: switch off leaves ! messages for the model (${engine})`, {t
     assert.equal(out.result, false, '开关关着照常发');
     assert.deepEqual(out.replies, []);
     assert.deepEqual(await runs(page), [], '不碰 pinkie.shell.run');
-    await page.locator('textarea').fill('!ls');
+    await page.locator('openclaw-chat-pane textarea').fill('!ls');
     assert.equal(await page.locator('.laolao-composer-bang__tag').count(), 0, '关着不显示「命令」标签');
   } finally { await browser.close(); }
 });
@@ -80,7 +79,7 @@ test(`composer bang: a runnable command replies ok with the send runId and never
   const browser = await launch();
   try {
     const page = await open(browser);
-    await page.locator('textarea').fill('!ls -la');
+    await page.locator('openclaw-chat-pane textarea').fill('!ls -la');
     assert.equal(await page.locator('.laolao-composer-bang__tag').textContent(), '命令');
     const out = await send(page, '!ls -la');
     assert.equal(out.result, true, '已处理，不往下发');
@@ -129,7 +128,7 @@ test(`composer bang: confirmation keeps Tab in the dialog and Escape returns to 
   const browser = await launch();
   try {
     const page = await open(browser);
-    const input = page.locator('textarea');
+    const input = page.locator('openclaw-chat-pane textarea');
     await page.evaluate(() => document.body.append(document.createElement('input')));
     await input.fill('!pwd');
     const pending = send(page, '!pwd', 'confirm');
@@ -175,7 +174,7 @@ test(`composer bang: a refused command shows the reason and restores the draft (
     assert.deepEqual(out.replies, [{ok: false, body: '这条命令在「不允许」名单里'}]);
     assert.equal(await page.locator('.laolao-composer-bang__hint').textContent(), '这条命令在「不允许」名单里');
     assert.equal(await draft(page, '!curl x'), '!curl x');
-    await page.locator('textarea').pressSequentially('y');
+    await page.locator('openclaw-chat-pane textarea').pressSequentially('y');
     assert.equal(await page.locator('.laolao-composer-bang__hint').count(), 0, '一打字提示就收起');
   } finally { await browser.close(); }
 });

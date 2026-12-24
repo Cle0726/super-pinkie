@@ -32,10 +32,20 @@ const capped = blockAt < 0 ? fixed : fixed.slice(0, blockAt) + fixed.slice(block
 
 const MODES = ['chat', 'project', 'thinking', 'learning', 'unrestricted'];
 
-test('B11 #261 #6：样式表顺序和本测试一致，反例确实换回了 main 的写法', () => {
-  const at = (f) => head.indexOf(`/${f}?`);
-  for (const f of FILES) assert.ok(at(f) >= 0, `head 里没有 ${f}`);
-  for (let i = 1; i < FILES.length; i++) assert.ok(at(FILES[i - 1]) < at(FILES[i]), `${FILES[i - 1]} 应在 ${FILES[i]} 前面`);
+test('B11 #261 #6：生产原生样式保留规则，旧布局夹具保留原级联顺序及反例', async () => {
+  // The following six sheets remain an explicit historical fixture, not a
+  // production head; do not require the retired links to be reintroduced.
+  assert.ok(head.includes('/laolao-sidebar.css?'));
+  const {assertNativeSkinRegistration,nativeSkinRules}=await import('./helpers/native-skin-style.mjs');
+  await assertNativeSkinRegistration(...FILES.filter(f=>f!=='laolao-sidebar.css'));
+  const rules=await nativeSkinRules();
+  const width=rules.find(r=>r.selector==='#laolao-project-scope'&&r.decl['max-width']);
+  assert.ok(width,'native default project label width rule');
+  assert.equal(width.decl['max-width'],'100%');
+  const label=rules.find(r=>r.selector.split(',').some(sel=>sel.trim()==='html .agent-chat__input #laolao-project-scope')&&r.decl['font-size']);
+  assert.ok(label,'native project composer label rule');
+  assert.equal(label.decl['font-size'],'11px');
+  assert.equal(label.decl.color,'var(--muted-strong)');
   assert.ok(blockAt >= 0, '没找到改过的 #laolao-project-scope 块');
   assert.match(fixed.slice(blockAt, blockEnd), /font-size: 11px !important; color: var\(--muted-strong\) !important;\n\}$/);
   assert.notEqual(reverted, fixed);

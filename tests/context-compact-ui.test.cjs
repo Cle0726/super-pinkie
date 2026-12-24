@@ -39,9 +39,9 @@ test('context capacity uses real session usage, never a guessed percentage',()=>
 });
 
 test('stream cursor does not create its own animation-frame mutation loop',()=>{
-  const script=read('ui/injections/laolao-stream-fx.js');
+  // The actual cursor identity and absence of idle appends are exercised in
+  // stream-fx-retirement-real.test.mjs against the compiled Control UI.
   const css=read('ui/injections/laolao-theme.css');
-  assert.match(script,/bubble\.lastChild !== existing/);
   assert.doesNotMatch(css,/@keyframes pinkieStreamIn/);
   assert.match(css,/data-pinkie-streaming="true"[\s\S]*animation: none !important/);
 });

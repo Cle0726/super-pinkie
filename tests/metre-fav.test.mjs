@@ -1,4 +1,4 @@
-// 界面线 5 第二批 U4：Metre 引擎菜单「用哪个模型」的收藏星标（laolao-metre-fav.js / .css），真浏览器里跑。
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -19,11 +19,9 @@ async function setup(page, mode, favs) {
   await page.unroute('http://pinkie.test/**');
   await page.route('http://pinkie.test/**', (r) => r.fulfill({contentType: 'text/html', body: `<!doctype html><html data-laolao-mode="${mode}"><head></head><body></body></html>`}));
   await page.goto('http://pinkie.test/');
-  await page.evaluate(([key, list]) => { localStorage.clear(); if (list) localStorage.setItem(key, JSON.stringify(list)); }, [KEY, favs]);
+  await page.evaluate(([key, list]) => { localStorage.clear(); localStorage.setItem("laolao:active-mode", document.documentElement.dataset.laolaoMode); if (list) localStorage.setItem(key, JSON.stringify(list)); }, [KEY, favs]);
   await page.addStyleTag({path: inj('laolao-metre-engine.css')});
-  await page.addStyleTag({path: inj('laolao-metre-fav.css')});
-  await page.addScriptTag({path: inj('laolao-dom-watch.js')});
-  await page.addScriptTag({path: inj('laolao-metre-fav.js')});
+  await bootControlUi(page, () => window.Pinkie?.metre?.fav);
 }
 async function openMenu(page, engineName = 'Claude Code') {
   await page.evaluate(([html]) => {
@@ -123,7 +121,7 @@ test(`Metre fav: native picker gets one "favourite current model" toggle that fe
   try {
     const page = await browser.newPage({viewport: {width: 820, height: 720}});
     await setup(page, 'metre', ['Claude Code/haiku']);
-    await page.evaluate((html) => { document.body.insertAdjacentHTML('beforeend', html); window.picked = 0; document.querySelector('details').addEventListener('toggle', () => { window.picked += 1; }); }, pickerHtml('route-b/gpt-5'));
+    await page.evaluate((html) => { document.body.insertAdjacentHTML('beforeend', html); window.picked = 0; document.querySelector('details.chat-controls__model').addEventListener('toggle', () => { window.picked += 1; }); }, pickerHtml('route-b/gpt-5'));
     const toggle = page.locator('[data-pinkie-picker-surface] > .pk-fav-current');
     await toggle.waitFor({state: 'attached', timeout: 5_000});   // 等观察器给菜单补上「收藏当前模型」键
     assert.equal(await toggle.count(), 1);
@@ -135,7 +133,7 @@ test(`Metre fav: native picker gets one "favourite current model" toggle that fe
     await toggle.click();
     assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
     assert.equal(await toggle.innerText(), '★ 已收藏 GPT-5');
-    assert.equal(await page.evaluate(() => document.querySelector('details').open), true, '点它不关菜单');
+    assert.equal(await page.evaluate(() => document.querySelector('details.chat-controls__model').open), true, '点它不关菜单');
     assert.deepEqual(await page.evaluate((k) => JSON.parse(localStorage.getItem(k)), KEY), ['picker:route-b/gpt-5', 'Claude Code/haiku']);
     assert.deepEqual(await page.evaluate((v) => window.Pinkie.metre.fav.pickerFavs(v), routes), ['route-b/gpt-5']);
     assert.deepEqual(await page.evaluate(() => window.Pinkie.metre.fav.pickerFavs(['route-a/opus'])), [], '目录里没有的路由不返回');
@@ -194,10 +192,6 @@ test(`Metre fav: on the real picker the toggle follows the visible catalog and s
   } finally { await browser.close(); }
 });
 
-test('Metre fav: no new observer, timer or window.__ global; loaded right after the engine script', () => {
-  const js = fs.readFileSync(inj('laolao-metre-fav.js'), 'utf8');
-  assert.doesNotMatch(js, /new MutationObserver|setInterval|window\.__/);
-  assert.match(js, /window\.Pinkie\?\.domWatch\?\.watch/);
-  const head = fs.readFileSync(inj('laolao-head.fragment.html'), 'utf8');
-  assert.match(head, /laolao-metre-engine\.js\?v=@hash"><\/script>\n<link rel="stylesheet" href="\/laolao-metre-fav\.css\?v=@hash">\n<script defer src="\/laolao-metre-fav\.js\?v=@hash"><\/script>/);
+test('Metre fav only boots from the native registry', () => {
+  assert.doesNotMatch(fs.readFileSync(inj('laolao-head.fragment.html'), 'utf8'), /laolao-metre-fav\.(js|css)/);
 });

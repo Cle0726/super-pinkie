@@ -91,10 +91,11 @@ test('a quiz in a new chat records review results only for old notes selected by
   assert.deepEqual(store.read(active).notebookQuizIds, []);
 });
 
-test('new notebook view uses the durable collection across source chats', async () => {
-  const source = fs.readFileSync(new URL('../ui/injections/laolao-study-desk-notes.js', import.meta.url), 'utf8');
-  assert.ok(source.includes("const LIBRARY = 'agent:learning:notes-library'"));
-  // The cross-chat storage/edit/export contract is exercised above against real files.
-  const stage = fs.readFileSync(new URL('../ui/injections/laolao-learning-stage.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(stage, /el\("aside", "laolao-learning-notes"/);
+// study-desk-ui.test.cjs 在真实页面核对 notes.list 的跨会话集合和搜索框。
+test('native notebook opens without creating a second notes drawer', async t => {
+  const {learningPage} = await import('./helpers/learning-native.mjs');
+  const page = await learningPage(t);
+  await page.waitForSelector('#pinkie-study-desk', {state: 'attached', timeout: 5000});
+  await page.evaluate(() => window.Pinkie.learning.notes.open({view: 'review'}));
+  assert.equal(await page.locator('.laolao-learning-notes').count(), 0);
 });

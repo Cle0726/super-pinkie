@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 // B11：项目模式「工作程度」chip 在输入框下面那一行，不在白色输入盒里，底是 .card.chat::after 的雾色
 // （--fog-deep = accent 26% + 白，项目模式约 205,226,227）。--muted-strong #4c7478 在这层雾上只有 3.8，
@@ -21,25 +22,25 @@ function projectVars() {
   return Object.fromEntries([...body.matchAll(/--([a-z-]+):\s*(#[0-9a-f]{6})/gi)].map(([, k, v]) => [k, v]));
 }
 
-function projectChipRule() {
-  const css = read('ui/injections/laolao-session-tools.css');
-  return [...css.matchAll(/(?<=^|\})\s*([^{}\n]*\.pinkie-chip--mode\[data-value="default"\][^{}\n]*)\{([^}]*)\}/gm)]
-    .find(([, sel]) => /^html\[data-laolao-mode="project"\]/.test(sel.trim()));
+function projectChipRule(css) {
+  return [...css.matchAll(/(?<=^|\})\s*([^{}\n]*\.pinkie-chip--mode\[data-value="?default"?\][^{}\n]*)\{([^}]*)\}/gm)]
+    .find(([, sel]) => /^html\[data-laolao-mode="?project"?\]/.test(sel.trim()));
 }
 
-test('project work-level chip has its own day colour rule in laolao-session-tools.css', () => {
-  const rule = projectChipRule();
+test('project work-level chip has its own native day colour rule', async () => {
+  const css = await controlStyles('.pinkie-chip--mode');
+  const rule = projectChipRule(css);
   assert.ok(rule, '项目模式默认态「工作程度」应单独上色');
   const [, sel, body] = rule;
   assert.match(sel, /:not\(\[data-pinkie-night\]\)/, '夜间由 night 配色管，不要盖');
-  assert.match(sel, /:not\(\[data-theme="dark"\]\)/);
+  assert.match(sel, /:not\(\[data-theme="?dark"?\]\)/);
   assert.match(sel, /:not\(\.pinkie-baton\)/);
   assert.match(sel, /:not\(:hover\):not\(:focus-visible\)/, '悬停仍跟 .pinkie-chip:hover');
   assert.match(body, /color:var\(--chat-text,var\(--pt-quiet\)\)/);
   assert.doesNotMatch(body, /!important/);
 });
 
-test('project chip text and caret reach 4.5 / 3 on the fog row; the old --muted-strong recipe did not', () => {
+test('project chip text and caret reach 4.5 / 3 on the fog row; the old --muted-strong recipe did not', async () => {
   const v = projectVars();
   assert.ok(v['chat-text'] && v['muted-strong'] && v.accent, '项目模式变量缺失');
   const fogDeep = mix(hex(v.accent), WHITE, 0.26);
@@ -50,6 +51,6 @@ test('project chip text and caret reach 4.5 / 3 on the fog row; the old --muted-
   }
   const old = ratio(hex(v['muted-strong']), fogDeep);
   assert.ok(old < 4.5, `旧色 ${old.toFixed(2)} 本来就够，测试失去意义`);
-  const css = read('ui/injections/laolao-session-tools.css');
-  assert.match(css, /:where\(html\[data-laolao-mode="project"\]\) \.pinkie-chip--mode \.pinkie-chip__caret \{ opacity:1 \}/, '项目模式箭头不能再叠 .7');
+  const css = await controlStyles('.pinkie-chip__caret');
+  assert.match(css, /:where\(html\[data-laolao-mode="?project"?\]\) \.pinkie-chip--mode \.pinkie-chip__caret\s*\{\s*opacity:\s*1\s*;?\s*\}/, '项目模式箭头不能再叠 .7');
 });

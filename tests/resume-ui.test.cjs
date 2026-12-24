@@ -1028,7 +1028,7 @@ test('an upstream failure restores the real composer without fabricating an inpu
   assert.doesNotMatch(resume,/createElement\(["'](?:textarea|input)["']\)/);
 });
 
-test('composer recovery is frequent but request-deduplicated and voice stays separate',()=>{
+test('composer recovery is frequent but request-deduplicated and voice stays separate',async()=>{
   const resume=read('ui/injections/laolao-resume.js');
   assert.match(resume,/setInterval[\s\S]*1000/);
   assert.match(resume,/if \(recoveryTimer\) return/);
@@ -1038,7 +1038,7 @@ test('composer recovery is frequent but request-deduplicated and voice stays sep
   assert.match(resume,/sameMessageSequence/);
   assert.match(resume,/onForeground\.timer/);
   assert.match(resume,/document\.hidden/);
-  assert.ok(fs.existsSync(path.join(__dirname,'../ui/injections/laolao-live-voice.js')));
+  await (await import('./helpers/live-voice-bundle-check.mjs')).verifyNativeVoiceBundleContract();
 });
 
 test('a recovered gateway with a poisoned 7.1 websocket gets one guarded chat-only reload',()=>{

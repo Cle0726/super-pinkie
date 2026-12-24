@@ -133,7 +133,7 @@ try {
       try {
         opened = await openScene('study-desk', theme, width);
         for (const view of DESK_VIEWS) {
-          await opened.page.evaluate((v) => window.__pinkieStudyDesk.go(v), view);
+          await opened.page.evaluate((v) => window.Pinkie.learning.desk.go(v), view);
           await opened.page.waitForFunction((v) => {
             const root = document.querySelector('#pinkie-study-desk');
             if (!root) return false;

@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {fileURLToPath} from 'node:url';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
-const injection = (name) => fileURLToPath(new URL(`../ui/injections/laolao-game-${name}`, import.meta.url));
-
 test('商店结算动画预览：重播替换旧效果，离开后不再播放', async t => {
-  const browser = await playwright().chromium.launch({headless: true});
+  const browser = await playwright()[process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium'].launch({headless: true});
   t.after(() => browser.close());
   for (const width of [390, 820]) {
     await t.test(`${width}px 商店真视图`, async () => {
@@ -14,12 +12,19 @@ test('商店结算动画预览：重播替换旧效果，离开后不再播放',
       try {
         const page = await context.newPage();
         await page.route('**/*', route => route.abort());
+        await page.route('http://game-fixture.test/', route => route.fulfill({contentType: 'text/html', body: '<!doctype html>'}));
+        await page.goto('http://game-fixture.test/');
         // The production gameshop mount produces the whole view; only the desk shell and
         // the read responses/audio and particle sinks are isolated here.
-        await page.setContent('<main id="pinkie-study-desk"><section id="shop"></section></main>');
-        await page.addStyleTag({path: injection('shop.css')});
-        await page.addStyleTag({path: injection('loadout.css')});
+        await page.setContent('<html data-theme-mode="light" data-laolao-mode="learning"><body><main id="pinkie-study-desk"><section id="shop"></section></main></body></html>');
+
         await page.evaluate(() => {
+          // Keep the synthetic desk host via the native coexistence guard.
+          // This inert marker is not a script request; the game views boot natively.
+          const hostMarker = document.createElement('script');
+          hostMarker.type = 'application/json';
+          hostMarker.setAttribute('src', '/laolao-study-desk.js');
+          document.head.append(hostMarker);
           window.fixture = {views: {}, sounds: [], bursts: [], calls: []};
           const f = window.fixture;
           window.__pinkieStudyDesk = {
@@ -45,8 +50,7 @@ test('商店结算动画预览：重播替换旧效果，离开后不再播放',
             burst(name) { f.bursts.push(name); },
           };
         });
-        await page.addScriptTag({path: injection('loadout.js')});
-        await page.addScriptTag({path: injection('shop.js')});
+        await bootControlUi(page, () => window.__pinkieLoadout && window.__pinkieGameShop && window.fixture.views.gameshop);
         await page.evaluate(() => window.fixture.views.gameshop.mount(document.querySelector('#shop'), {}));
         const ribbon = page.locator('.pks-sku').filter({hasText: '缎带'});
         const popup = page.locator('.pks-sku').filter({hasText: '翻页'});

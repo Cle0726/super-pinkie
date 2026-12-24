@@ -11,7 +11,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const read = (name) => fs.readFileSync(path.join(__dirname, '../ui/injections', name), 'utf8');
-const SOURCES = {domWatch: read('laolao-dom-watch.js'), party: read('laolao-party-entry.js'), roundtable: read('laolao-roundtable-entry.js')};
+const SOURCES = {domWatch: read('laolao-dom-watch.js'), party: read('laolao-party-entry.js')};
 const ORDER = ['pinkie-night-rail-entry', 'pinkie-laser-rail-entry', 'laolao-browser-workspace-entry', 'pinkie-party-entry', 'pinkie-roundtable-entry', 'pinkie-power-entry'];
 
 class Element {
@@ -71,26 +71,8 @@ test('every mount order of the six rail entries gives the same column', () => {
   assert.equal(count, 720);
 });
 
-test('moon mounted after roundtable alone (train#625 cold page) still lands on top', () => {
-  const p = page();
-  p.load('roundtable'); p.mount('pinkie-night-rail-entry'); p.mount('pinkie-power-entry'); p.load('party');
-  p.mount('laolao-browser-workspace-entry'); p.mount('pinkie-laser-rail-entry');
-  assert.deepEqual(p.order(), ['toggle', ...ORDER]);
-});
-
-test('real party / roundtable scripts use the shared order in both load orders', () => {
-  for (const first of ['party', 'roundtable']) {
-    const p = page();
-    p.mount('pinkie-power-entry');
-    p.load(first); p.load(first === 'party' ? 'roundtable' : 'party'); p.mount('pinkie-night-rail-entry');
-    assert.deepEqual(p.order(), ['toggle', 'pinkie-night-rail-entry', 'pinkie-party-entry', 'pinkie-roundtable-entry', 'pinkie-power-entry'], `${first} first`);
-  }
-});
-
-test('without domWatch.placeInRail the old anchors still keep party before roundtable', () => {
-  for (const first of ['party', 'roundtable']) {
-    const p = page({withDomWatch: false});
-    p.load(first); p.load(first === 'party' ? 'roundtable' : 'party');
-    assert.deepEqual(p.order(), ['toggle', 'pinkie-party-entry', 'pinkie-roundtable-entry'], `${first} first`);
-  }
-});
+// The legacy roundtable is now retired. Both existing-entry load orders,
+// the train#625 roundtable-before-moon case, the no-placeInRail fallback and
+// duplicate prevention run against the compiled native rail with retained
+// legacy party in roundtable_ui.test.cjs. Keep all 720 shared placement
+// permutations here: other legacy consumers still use domWatch.placeInRail.

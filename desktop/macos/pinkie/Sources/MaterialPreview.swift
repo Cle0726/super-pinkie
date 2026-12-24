@@ -18,7 +18,7 @@ enum MaterialPreviewModePolicy {
 
 enum MaterialMarkdownDocument {
     static let bundledRenderer: String? = {
-        guard let url = Bundle.main.resourceURL?.appendingPathComponent("SuperPinkie/ui/injections/laolao-markdown-preview.js") else { return nil }
+        guard let url = Bundle.main.resourceURL?.appendingPathComponent("SuperPinkie/runtime/openclaw/dist/control-ui/markdown-preview.iife.js") else { return nil }
         return try? String(contentsOf: url, encoding: .utf8)
     }()
 

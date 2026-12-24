@@ -21,7 +21,7 @@ async function mountGuide(page) {
       ? Promise.resolve({visual}) : request.call(sidebar, method, params, ...args);
     const slot = document.createElement('div');
     document.querySelector('.agent-chat__composer-shell').before(slot);
-    window.__pinkieLearningInline.mount(ref, slot);
+    window.Pinkie.learning.inline.mount(ref, slot);
   }, {...spec, state: {}, revision: 1});
 }
 

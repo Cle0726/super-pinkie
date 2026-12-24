@@ -4,12 +4,11 @@
 // 反例：换回 #b98ea1，日夜都必须 <4.5。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CSS = fs.readFileSync(path.join(root, 'ui/injections/laolao-ask-user.css'), 'utf8');
+// Actual Control UI CSS; the bundle can serialize rgba as eight-digit hex.
+const CSS = (await controlStyles('.laolao-ask__other-input::placeholder'))
+  .replace(/}\s*/g, '}\n').replace(/\s*\{/g, ' {');
 const PH_RULE = /^\.laolao-ask__other-input::placeholder \{([^}]*)\}/m;
 const INPUT_RULE = /^\.laolao-ask__other-input \{([^}]*)\}/m;
 const CARD_RULE = /^\.laolao-ask \{([^}]*)\}/m;
@@ -20,7 +19,9 @@ const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
 const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 const ratio = (x, y) => { const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p); return +((hi + 0.05) / (lo + 0.05)).toFixed(2); };
-const rgba = (s) => s.split(',').map(Number);
+const rgba = (s) => s.startsWith('#')
+  ? [...hex(s), parseInt(s.slice(7, 9), 16) / 255]
+  : s.slice(5, -1).split(',').map(Number);
 const over = ([r, g, b, a], bg) => [r, g, b].map((v, i) => v * a + bg[i] * (1 - a));
 
 function block(re) {
@@ -31,11 +32,11 @@ function block(re) {
 
 // 卡片渐变每个色标、输入框半透明白，依次叠到页面底上；返回输入框可能出现的各个底色（含聚焦白底）。
 function inputBgs(page) {
-  const card = block(CARD_RULE)[1].match(/background:\s*linear-gradient\(([^;]*)\);/);
+  const card = block(CARD_RULE)[1].match(/background:\s*linear-gradient\(([^;]*)\)(?:;|$)/);
   assert.ok(card, '卡片背景是 linear-gradient');
-  const stops = [...card[1].matchAll(/rgba\(([^)]*)\)/g)].map((m) => rgba(m[1]));
+  const stops = [...card[1].matchAll(/rgba\([^)]*\)|#[0-9a-f]{8}/gi)].map((m) => rgba(m[0]));
   assert.ok(stops.length >= 2, '卡片渐变至少两个色标');
-  const input = block(INPUT_RULE)[1].match(/background:\s*rgba\(([^)]*)\)/);
+  const input = block(INPUT_RULE)[1].match(/background:\s*(rgba\([^)]*\)|#[0-9a-f]{8})/);
   assert.ok(input, '输入框背景是 rgba');
   return [...stops.map((s) => over(rgba(input[1]), over(s, page))), [255, 255, 255]];
 }
@@ -49,7 +50,7 @@ function placeholderColor() {
 test('静态：占位字规则在，不用 !important，opacity 为 1', () => {
   const [rule, body] = block(PH_RULE);
   assert.doesNotMatch(rule, /!important/);
-  assert.match(body, /opacity:\s*1\s*;/);
+  assert.match(body, /opacity:\s*1(?:\s*;|\s*$)/);
 });
 
 test('日夜：占位字对输入框各底色（含聚焦白底）都 ≥ 4.5', () => {

@@ -1,6 +1,6 @@
 // fix/metre-board-ensemble-columns：总控台「全部会话」一栏，1440 / 820 × 日 / 夜都能看到——剩余时间从一位数分钟
 // 跳到两位数分钟、再跳到「时 + 分」时，状态列（pk-sb-doing）整体被挤得左右跳几像素，整列不齐（#729 截图、协调者 21:47 PST 那条单）。
-// 根因：ui/injections/laolao-metre-session-board.css 里 .pk-sb-row 是 display:grid，但每一行 <li> 各自是一个独立的 grid 容器；
+// 根因：内核 session-board.css 里 .pk-sb-row 是 display:grid，但每一行 <li> 各自是一个独立的 grid 容器；
 // mode / time 两列原来是 auto 宽（跟内容走），time 文字位数一变，auto 列宽跟着变，title/doing 的 1fr / 1.2fr 分到的剩余空间
 // 也跟着变，于是同一「列」在不同行里的左边界不一样——表格感就碎了。
 // 做法：把 mode 列和 time 列也改成固定宽（配 tabular-nums + 右对齐），剩余空间对所有行恒定，doing 的 left 就不再跳。
@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import {fileURLToPath} from 'node:url';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 import {waitFirstFrame} from './helpers/browser-first-frame.mjs';
 
@@ -52,7 +53,7 @@ function sharedBrowser(t) {
 
 async function render(tab) {
   const rowsHtml = ROWS.map((r) => ui.rowHtml(r, 'metre', NOW)).join('');
-  const body = `<!doctype html><html data-laolao-mode="metre"><head><style>${read('laolao-metre-session-board.css')}</style></head>
+  const body = `<!doctype html><html data-laolao-mode="metre"><head><style>${await controlStyles('.pk-sb-metre', '.pk-sb-panel')}</style></head>
     <body style="margin:0"><div data-metre-board><div class="pk-sb-metre"><ul class="pk-sb-list" data-skin="metre">${rowsHtml}</ul></div></div></body></html>`;
   await tab.setContent(body);
 }
@@ -102,11 +103,17 @@ test('ensemble-columns：总控台「全部会话」一栏，状态列 left 不�
   }
 });
 
-test('ensemble-columns：时间列数字用 tabular-nums 等宽数字、右对齐', () => {
-  const css = read('laolao-metre-session-board.css');
-  const rule = css.match(/\.pk-sb-time\s*\{([^}]*)\}/)[1];
-  assert.match(rule, /font-variant-numeric:\s*tabular-nums/, '要有 tabular-nums，不然同样是两位数不同数字宽度也可能不一样');
-  assert.match(rule, /text-align:\s*right/, '时间列要右对齐，紧贴状态列那一边');
+test('ensemble-columns：时间列数字用 tabular-nums 等宽数字、右对齐', async t => {
+  const browser = sharedBrowser(t); if (!browser) return;
+  const tab = await browser.newPage();
+  try {
+    await render(tab);
+    const style = await tab.locator('.pk-sb-time').first().evaluate(el => {
+      const css = getComputedStyle(el);
+      return [css.fontVariantNumeric, css.textAlign];
+    });
+    assert.deepEqual(style, ['tabular-nums', 'right']);
+  } finally { await tab.close(); }
 });
 
 // 设计 S6 §7：只把三份合成快照交给旧皮的 listHtml，不接数据层。窄的是总谱容器，不是窗口。
@@ -123,7 +130,8 @@ for (const [width, panel] of [[820, 820], [1440, 605]]) {
         <article class="pk-metre-board__card pk-metre-board__card--wide" data-metre-slot="all">
         <div class="pk-metre-board__body"><div class="pk-sb-metre"></div></div>
         </article></div></div></section></body></html>`);
-      for (const css of ['laolao-metre-skin.css', 'laolao-session-board.css', 'laolao-metre-board.css', 'laolao-metre-session-board.css']) {
+      await tab.addStyleTag({content: await controlStyles('.pk-sb-metre', '.pk-sb-panel')});
+      for (const css of ['laolao-metre-skin.css', 'laolao-metre-board.css']) {
         await tab.addStyleTag({content: read(css)});
       }
       const offlineNotice = '网关断了，下面是断线前的样子';

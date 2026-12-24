@@ -13,3 +13,18 @@ test('macOS CI type-checks the same native Swift sources as the macOS build', ()
   assert.ok(buildSources.includes('ChatGPTBackgroundWorker.swift'), 'worker must be part of the actual build');
   for (const source of buildSources) assert.ok(ciSources.includes(source), `macOS CI omits ${source}`);
 });
+
+test('macOS bundle gate runs after verified Core fetch and Chromium dependency setup', () => {
+  const workflow = fs.readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
+  const job = workflow.split('\n  macos-check:\n')[1].split(/\n  [\w-]+:\n/)[0];
+  const fetch = job.indexOf('name: Download C.le. core tarball (SHA-256)');
+  const install = job.indexOf('name: Install WebKit regression dependencies');
+  const verify = job.indexOf('name: Verify self-contained bundle contract');
+  assert.ok(fetch >= 0 && fetch < install && install < verify);
+  const fetchStep = job.slice(fetch, install);
+  assert.match(fetchStep, /node tools\/core\/manifest\.mjs fetch-cle --cache-dir "\$RUNNER_TEMP\/core-cache"/);
+  assert.match(fetchStep, /PINKIE_CLE_CORE_TARBALL=\$tgz/);
+  const installStep = job.slice(install, verify);
+  assert.match(installStep, /playwright" install webkit chromium-headless-shell/);
+  assert.match(installStep, /NODE_PATH=\$deps\/node_modules/);
+});

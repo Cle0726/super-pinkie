@@ -6,35 +6,40 @@ const vm = require('node:vm');
 
 const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
 
-function translate() {
-  const window = {};
-  const document = {body: null, addEventListener() {}, getElementById() { return null; }};
-  class MutationObserver { observe() {} }
-  vm.runInNewContext(read('ui/injections/laolao-biqi-notices.js'), {window, document, MutationObserver, NodeFilter: {}});
-  return window.__pinkieBiqiTranslateNotice;
-}
-
-test('"no auth available" says the model cannot be used, not that it is busy', () => {
-  const say = translate();
-  const account = say('503 auth_unavailable: no auth available');
+test('native model notices distinguish configuration, rate limits and missing models', async t => {
+  const {playwright} = await import('../tools/study-desk/harness.mjs');
+  const {bootControlUi} = await import('./helpers/control-ui-native.mjs');
+  const browser = await playwright().chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.route('http://notice.test/**', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><html data-laolao-mode="chat"><body></body></html>'}));
+  await page.goto('http://notice.test/');
+  await bootControlUi(page, () => typeof window.__pinkieBiqiTranslateNotice === 'function');
+  const errors = ['503 auth_unavailable: no auth available', '429 Too Many Requests', '503 Service Unavailable',
+    'Agent failed before reply: The selected model was not found by the provider. Check the model id or choose a different model.'];
+  const [account, limited, busy, missing] = await page.evaluate(list => list.map(raw => window.__pinkieBiqiTranslateNotice(raw)), errors);
   assert.match(account, /用不了/);
   assert.doesNotMatch(account, /太忙|稍等|稍后/);
-  assert.match(say('429 Too Many Requests'), /排队/);
-  assert.match(say('503 Service Unavailable'), /太忙/);
-  // 11-23 真界面里看到的：模型不存在被说成「没找到要用的文件」，而且和失败卡重复了一条红横幅。
-  const missing = say('Agent failed before reply: The selected model was not found by the provider. Check the model id or choose a different model.');
+  assert.match(limited, /排队/);
+  assert.match(busy, /太忙/);
   assert.match(missing, /找不到这个模型/);
   assert.doesNotMatch(missing, /文件/);
-});
 
-test('the chat error banner hides itself when the chat already shows the failure card', () => {
-  const source = read('ui/injections/laolao-biqi-notices.js');
-  assert.match(source, /callout\[data-pinkie-dup\]\{display:none!important\}/);
-  assert.match(source, /isChatErrorBanner\(box\) && MODEL_FAILURE\.test\(raw\) && chatShowsFailure\(box\)/);
-  const failure = new RegExp(/auth[_ ]?unavailable|no auth available|\b(?:402|429|5\d\d)\b|timeout/i);
-  assert.ok(failure.test('503 auth_unavailable: no auth available'));
-  const banner = new RegExp(/const MODEL_FAILURE = \/(.*)\/i;/.exec(source)[1], 'i');
-  assert.ok(banner.test('Agent failed before reply: The selected model was not found by the provider.'), 'a missing model is a model failure too, so the banner is not repeated');
+  for (const raw of [errors[0], errors[3]]) {
+    await page.evaluate(text => {
+      const pane = document.createElement('openclaw-chat-pane');
+      pane.innerHTML = '<div class="callout danger callout--dismissible"><div class="callout__content"></div></div><div class="chat-thread-inner"></div>';
+      pane.querySelector('.callout__content').textContent = text;
+      document.body.replaceChildren(pane);
+    }, raw);
+    const banner = page.locator('openclaw-chat-pane .callout');
+    await banner.waitFor({state: 'visible', timeout: 3000});
+    await page.locator('.chat-thread-inner').evaluate(thread => {
+      thread.innerHTML = '<div class="chat-group assistant"><div class="chat-bubble"><div class="chat-text">这次回复没能完成：模型那边太忙了。</div></div></div>';
+    });
+    await page.waitForFunction(() => document.querySelector('.callout[data-pinkie-dup]'), null, {timeout: 3000});
+    assert.equal(await banner.isVisible(), false);
+  }
 });
 
 test('the failure card explains the reason and offers a usable model, except when it is just busy', () => {

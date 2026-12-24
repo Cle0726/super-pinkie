@@ -37,19 +37,27 @@ test('a held plan read does not block the next session or overwrite the newer re
   const {page, pageErrors} = await openRealScenePage(browser, server.origin, 'sidebar-expanded', 'day', {initScript:installSyntheticPlans});
   await page.setViewportSize({width:820,height:900});
   await page.evaluate(() => {
-    const api = window.__laolaoSidebar, real = api.gwRequest;
+    const pane = document.querySelector('openclaw-chat-pane');
+    const plan = pane.planController;
+    const client = pane.context.gateway.snapshot.client;
+    // Native plans belong to the mounted chat pane rather than a window bridge.
+    // Distinguish the card's synchronous RPC dispatch from independent status polling.
+    const realRefresh = plan.refresh.bind(plan), realRequest = client.request.bind(client);
     const requests = [], replies = [];
+    let cardDispatch = false;
     window.__syntheticPlans = {requests, replies, host: document.querySelector('.chat-thread-inner')};
-    api.gwRequest = (method, params, timeout) => {
-      // The plan card uses 12s; the status bar and permission poller use 8s.
-      // Queue only the card's requests so their sequence numbers cannot mix.
-      if (method !== 'pinkie.plan.get' || timeout !== 12_000) return real.call(api,method,params,timeout);
+    plan.refresh = (...args) => {
+      cardDispatch = true;
+      try { return realRefresh(...args); } finally { cardDispatch = false; }
+    };
+    client.request = (method, params, ...args) => {
+      if (method !== 'pinkie.plan.get' || !cardDispatch) return realRequest(method, params, ...args);
       requests.push(params.sessionKey);
       return new Promise(resolve => replies.push(title => resolve({plan:{
         title, items:[{id:'one', text:'合成步骤', status:'pending'}], updatedAt:Date.now(),
       }})));
     };
-    window.__pinkiePlan.refresh();
+    plan.refresh();
   });
   const a = 'agent:project:dashboard:harness0001', b = 'agent:project:dashboard:prev01';
   const seen = key => page.evaluate(k => window.__syntheticPlans.requests.filter(x => x === k).length, key);

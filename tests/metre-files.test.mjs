@@ -1,4 +1,4 @@
-// R5 ①：Metre 回答下面「文件」一行（laolao-metre-files.js）+ 工作台的 show / rel / diff（laolao-workbench.js）。
+// R5 ①：Metre 回答下面「文件」一行（内核）+ 工作台的 show / rel / diff（laolao-workbench.js）。
 // 复发防护：
 //   1. 路径只认工具调用参数里的结构化字段（path / file_path / filePath，参数是 JSON 字符串也认），正文里的路径不出签；出错的调用不出签；
 //      同一文件读过又改过算「改动」；每一轮只算自己的调用。
@@ -8,14 +8,14 @@
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import vm from 'node:vm';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {metrePage} from './helpers/metre-page.mjs';
 import util from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = rel => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-const js = read('../ui/injections/laolao-metre-files.js');
-const css = read('../ui/injections/laolao-metre-files.css');
+
 const bench = read('../ui/injections/laolao-workbench.js');
 const domWatch = read('../ui/injections/laolao-dom-watch.js');
 const head = read('../ui/injections/laolao-head.fragment.html');
@@ -42,41 +42,26 @@ const history = [
   {role: 'assistant', content: t('不客气。'), timestamp: 14},
 ];
 
-// ---------- 纯函数：不起浏览器 ----------
-function loadPure() {
-  const ctx = {window: {}, document: {documentElement: {getAttribute: () => 'metre'}, addEventListener() {}, querySelector: () => null, querySelectorAll: () => []},
-    addEventListener() {}, requestAnimationFrame: () => 0, setTimeout, clearTimeout};
-  ctx.window.addEventListener = () => {};
-  vm.runInNewContext(js.replace(/\bwindow\.addEventListener/g, 'addEventListener'), ctx);
-  return ctx.window.Pinkie.metreFiles;
-}
-
-test('loaded after metre-preview, owned by the metre region, no observer / interval / gateway call / !important', () => {
-  const at = name => head.indexOf(`/${name}?v=@hash`);
-  assert.ok(at('laolao-metre-files.css') > at('laolao-metre-preview.js'));
-  assert.ok(at('laolao-metre-files.js') > at('laolao-metre-files.css'));
-  const metre = Object.values(regions.regions || regions).find(region => (region.files || []).includes('laolao-metre-preview.js'));
-  assert.ok(metre?.files.includes('laolao-metre-files.js') && metre.files.includes('laolao-metre-files.css'));
-  assert.doesNotMatch(js, /new MutationObserver|setInterval\(|window\.__\w+\s*=/);
-  assert.doesNotMatch(js, /gwRequest|fetch\(|XMLHttpRequest|WebSocket/, 'reads history only; the workbench does the reading');
-  assert.doesNotMatch(css, /!important/);
+test('文件签脚本和样式只由内核加载', () => {
+  for (const source of [head, JSON.stringify(regions)]) {
+    assert.doesNotMatch(source, /laolao-metre-files\.(js|css)/);
+  }
   assert.match(bench, /show: async \(\) => \{ if \(!wanted\(\)\) return false;/, 'the workbench only comes out where it already may');
 });
 
-test('files come from structured tool-call arguments only: errors, exec commands and prose never chip; read then edit counts as changed', () => {
-  const pure = loadPure();
-  // 结果来自 vm 里的另一个 realm，原型不同；转一道 JSON 再比
-  const api = {filesFor: (...a) => JSON.parse(JSON.stringify(pure.filesFor(...a)))};
-  assert.deepEqual(JSON.parse(JSON.stringify(api.filesFor(history, 11))), [
+test('files come from structured tool-call arguments only: errors, exec commands and prose never chip; read then edit counts as changed', async ctx => {
+  const page = await metrePage(ctx, () => !!window.Pinkie?.metreFileRows);
+  const filesFor = (...args) => page.evaluate(args => window.Pinkie.metreFileRows.filesFor(...args), args);
+  assert.deepEqual(await filesFor(history, 11), [
     {path: '/proj/src/app.js', changed: true},
     {path: '/etc/hosts', changed: false},
     {path: '/proj/README.md', changed: true},
   ]);
-  assert.deepEqual(api.filesFor(history, 13), [], 'the next turn only counts its own calls');
+  assert.deepEqual(await filesFor(history, 13), [], 'the next turn only counts its own calls');
   const win = [{role: 'user', content: t('x'), timestamp: 1}, {role: 'assistant', content: [call('a', 'read', {path: 'F:\\p\\a.txt'})], timestamp: 2}];
-  assert.deepEqual(JSON.parse(JSON.stringify(api.filesFor(win, 1))), [{path: 'F:/p/a.txt', changed: false}], 'Windows paths use / like the workbench');
+  assert.deepEqual(await filesFor(win, 1), [{path: 'F:/p/a.txt', changed: false}], 'Windows paths use / like the workbench');
   const bad = [{role: 'user', content: t('x'), timestamp: 1}, {role: 'assistant', content: [call('a', 'read', '{not json'), call('b', 'read', {path: 'a\nb'}), call('c', 'grep', {path: '/proj'})], timestamp: 2}];
-  assert.deepEqual(api.filesFor(bad, 1), [], 'broken arguments, control characters and directory tools never chip');
+  assert.deepEqual(await filesFor(bad, 1), [], 'broken arguments, control characters and directory tools never chip');
 });
 
 // ---------- 真页面：真的 laolao-workbench.js，网关打桩 ----------
@@ -99,7 +84,7 @@ async function launch(t) {
 const group = index => `<div class="chat-group assistant" id="g${index}"><div class="chat-group-messages">
 <div class="chat-bubble" data-message-id="msg:assistant:${history[index].timestamp}:${index}"><div class="chat-text"><p>${history[index].content[0].text}</p></div></div>
 <div class="chat-group-footer"></div></div></div>`;
-const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><head><link rel="stylesheet" href="/laolao-workbench.css"><style>${css}</style></head><body>
+const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><head><link rel="stylesheet" href="/laolao-workbench.css"></head><body>
 <main class="content content--chat" style="position:fixed;inset:0;overflow:auto"><openclaw-chat-pane active><div class="chat-thread" style="width:640px"><div class="chat-thread-inner">${group(11)}${group(13)}</div></div></openclaw-chat-pane></main></body></html>`;
 async function open(browser, mode, {width = 1280, git = true, statusDelay = 0} = {}) {
   const tab = await browser.newPage({viewport: {width, height: 800}});
@@ -136,7 +121,12 @@ async function open(browser, mode, {width = 1280, git = true, statusDelay = 0} =
   }, [history, git, statusDelay]);
   await tab.addScriptTag({content: domWatch});
   await tab.addScriptTag({content: bench});
-  await tab.addScriptTag({content: js});
+  await tab.evaluate(mode => localStorage.setItem('laolao:active-mode', mode), mode);
+  await bootControlUi(tab, () => !!window.Pinkie?.metreFileRows);
+  await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  if (mode === 'metre') {
+    assert.equal(await tab.locator('.pk-mfile-row').first().evaluate(row => getComputedStyle(row).display), 'flex');
+  }
   return tab;
 }
 const chips = (tab, id) => tab.locator(`#${id} .pk-mfile-chip`).evaluateAll(list => list.map(b => [b.querySelector('.pk-mfile-chip__text').textContent, b.dataset.action, b.title]));
@@ -221,7 +211,7 @@ test('in Metre: one 文件 row per turn; 打开 opens a workbench tab with the b
     assert.equal(await tab.locator('#g13 .pk-mfile-row').count(), 0, 'a turn without file tools gets no row');
     const place = await tab.locator('#g11').evaluate(g => { const row = g.querySelector('.pk-mfile-row'); return [row.parentElement.className, row.previousElementSibling?.className, row.nextElementSibling?.className]; });
     assert.deepEqual(place, ['chat-group-messages', 'chat-bubble', 'chat-group-footer']);
-    await tab.evaluate(() => window.Pinkie.metreFiles.paint());
+    await tab.evaluate(() => window.Pinkie.metreFileRows.paint());
     await tab.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     assert.equal(await tab.locator('#g11 .pk-mfile-row').count(), 1, 'repainting does not duplicate the row');
     // 打开：项目外 → 后端说只读 → 标签只读

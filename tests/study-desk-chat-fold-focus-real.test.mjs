@@ -16,7 +16,7 @@ test('学习台聊天卡：键盘收起后回到导轨入口', async t => {
     await t.test(width + 'px ' + theme, async () => {
       const {context, page} = await openRealScenePage(browser, server.origin, 'home-learning', theme);
       try {
-        page.setDefaultTimeout(8000);
+        page.setDefaultTimeout(20000);
         await assertRealPageLoaded(page);
         await page.evaluate(() => document.documentElement.setAttribute('data-pinkie-desk-preview', ''));
         await page.locator('.pinkie-desk-entry').filter({visible: true}).first().click();

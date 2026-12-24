@@ -11,7 +11,7 @@ async function run(handler, fn) {
     const page = await browser.newPage({viewport: {width: 1000, height: 760}});
     const errors = []; page.on('pageerror', error => errors.push(error.message));
     await page.goto(harness.url); await page.locator('#pinkie-study-desk').waitFor();
-    await page.evaluate(() => __pinkieStudyDesk.go('today'));
+    await page.evaluate(() => Pinkie.learning.desk.go('today'));
     await fn(page, harness);
     assert.deepEqual(errors, []);
   } finally { try { await browser.close(); } finally { await harness.close(); } }
@@ -95,7 +95,7 @@ test('load errors can be retried and closing during a slow request never reopens
 test('the notebook model entry opens the same shared model panel', async () => {
   const notebook = h.createNotebookV2Mock();
   await run(async (method, params) => method.endsWith('builtinModel.status') ? status() : notebook.handler(method, params), async page => {
-    await page.evaluate(() => __pinkieStudyDesk.go('notes', {exam: 'pretco-b', subject: '语法', mode: 'cards'}));
+    await page.evaluate(() => Pinkie.learning.desk.go('notes', {exam: 'pretco-b', subject: '语法', mode: 'cards'}));
     await page.locator('.n-card').first().waitFor();
     await page.getByRole('button', {name: '笔记本更多'}).click();
     await page.getByRole('menuitem', {name: '整理模型'}).click();

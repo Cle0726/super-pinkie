@@ -161,6 +161,7 @@ for (const [skinName, skin] of Object.entries(SKINS)) {
 test(`动作条「并排再答」：挂在那道题的回复下面，旧回复还在，都不要走 discard（${engine}）`, {timeout: 60_000}, async () => {
   const {page, close} = await openPage({mode: 'metre'});
   try {
+    await page.hover("#answer");
     await page.locator('#answer .pinkie-msg-btn--sbs').click();
     await page.locator('.pinkie-sbs[data-phase="running"]').waitFor();
     assert.deepEqual(await callsOf(page, 'pinkie.chat.sideBySide'), [{key: KEY, models: ['p/a', 'p/b'], entryId: 'E-u1'}]);
@@ -177,6 +178,7 @@ test(`动作条「并排再答」：挂在那道题的回复下面，旧回复�
 test(`动作条「并排再答」没记住另一个模型时先让人挑（${engine}）`, {timeout: 60_000}, async () => {
   const {page, close} = await openPage({pair: null});
   try {
+    await page.hover("#answer");
     await page.locator('#answer .pinkie-msg-btn--sbs').click();
     await page.locator('.pinkie-sbs[data-phase="pick"]').waitFor();
     assert.equal(await page.locator('.pinkie-sbs__lead').textContent(), '选两个模型，对这一题各答一份');

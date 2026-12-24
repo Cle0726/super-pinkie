@@ -222,8 +222,9 @@ test('S1: Esc with the filter menu open closes only the menu, before the sidebar
   assert.equal(env.api.menuEscape(key({key: 'Escape'})), false, '再按一次交给别人（这时才收抽屉）');
 });
 
-test('S1: the stylesheet hides only rows (and emptied groups) without the chosen marker, Metre only, no !important', () => {
-  const css = read(CSS);
+test('S1: the stylesheet hides only rows (and emptied groups) without the chosen marker, Metre only, no !important', async () => {
+  const {nativeWorkspaceCss} = await import('./helpers/native-workspace-css.mjs');
+  const css = await nativeWorkspaceCss();
   assert.equal(/!\s*important/i.test(css), false);
   const flat = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ');
   for (const [id, mark] of Object.entries(MARK)) {
@@ -438,9 +439,10 @@ test('K1: wrapping is idempotent and other modes get no extra palette items', as
 });
 
 // ---------- 登记与健康规矩 ----------
-test('workspace files are loaded by the head fragment with ?v=@hash after dom-watch and the session list, and owned by the metre region', () => {
+test('the remaining workspace script is loaded after dom-watch and the session list; the native stylesheet has no legacy registration', () => {
   const head = read('laolao-head.fragment.html');
-  assert.ok(head.includes(`<link rel="stylesheet" href="/${CSS}?v=@hash">`));
+  assert.equal(fs.existsSync(path.join(INJ,CSS)), false);
+  assert.doesNotMatch(head, /laolao-metre-workspace\.css/);
   assert.ok(head.includes(`<script defer src="/${JS}?v=@hash"></script>`));
   const at = head.indexOf(`/${JS}?`);
   for (const dep of ['laolao-dom-watch.js', 'laolao-session-list.js']) {
@@ -449,7 +451,8 @@ test('workspace files are loaded by the head fragment with ?v=@hash after dom-wa
   }
   const regions = JSON.parse(read('regions.json'));
   const metre = (regions.regions || regions).find((r) => r.id === 'metre');
-  for (const f of [JS, CSS]) assert.ok(metre.files.includes(f), `${f} 登记在 metre 区域`);
+  assert.ok(metre.files.includes(JS), `${JS} 登记在 metre 区域`);
+  assert.equal(metre.files.includes(CSS), false);
 });
 
 test('workspace script adds no setInterval, MutationObserver, window.__ global or !important', () => {

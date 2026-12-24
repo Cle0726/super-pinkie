@@ -44,8 +44,8 @@ export async function harnessWithGame(opts = {}) {
 }
 export async function deskReady(page, view = 'today') {
   await page.locator('#pinkie-study-desk').waitFor({timeout: 15000});
-  await page.waitForFunction(() => window.__pinkieStudyDesk, null, {timeout: 15000});
-  if (view) await page.evaluate(v => window.__pinkieStudyDesk.go(v), view);
+  await page.waitForFunction(() => window.Pinkie.learning.desk, null, {timeout: 15000});
+  if (view) await page.evaluate(v => window.Pinkie.learning.desk.go(v), view);
   await wait(300);
   await page.waitForFunction(() => !document.querySelector('#pinkie-study-desk [aria-busy="true"]'), null, {timeout: 15000}).catch(() => {});
   await wait(1600);
@@ -156,7 +156,7 @@ async function shop() {
         r.afterBuy = await page.evaluate(() => ({stars: document.querySelector('[data-game-hud="stars"] b')?.textContent, owned: document.querySelectorAll('.pks-sku[data-owned]').length}));
         r.wallet = service.store.game.read().wallet;
       }
-      await page.evaluate(() => window.__pinkieStudyDesk.go('gamegacha')); await page.locator('.pks-pull').first().waitFor({timeout: 8000});
+      await page.evaluate(() => window.Pinkie.learning.desk.go('gamegacha')); await page.locator('.pks-pull').first().waitFor({timeout: 8000});
       await page.waitForFunction(() => document.querySelector('.pks-ga__alcove')?.dataset.mode !== 'loading', null, {timeout: 12000}); await wait(1200);
       await page.screenshot({path: path.join(out, `gacha-${tag}.png`)});
       r[`gachaMode-${theme}`] = await page.evaluate(() => document.querySelector('.pks-ga__alcove').dataset.mode);
@@ -165,11 +165,11 @@ async function shop() {
       await page.locator('.pks-results').waitFor({timeout: 15000}).catch(() => {}); await wait(1400);
       await page.screenshot({path: path.join(out, `gacha-results-${tag}.png`)});
       await page.locator('.pks-results__ok').click().catch(() => {}); await wait(800);
-      await page.evaluate(() => window.__pinkieStudyDesk.go('gamewardrobe')); await page.locator('.pks-tile').first().waitFor({timeout: 8000}); await wait(900);
+      await page.evaluate(() => window.Pinkie.learning.desk.go('gamewardrobe')); await page.locator('.pks-tile').first().waitFor({timeout: 8000}); await wait(900);
       await page.screenshot({path: path.join(out, `wardrobe-${tag}.png`)});
-      await page.evaluate(() => window.__pinkieStudyDesk.go('gamecodex')); await page.locator('.pks-dex__card').first().waitFor({timeout: 8000}); await wait(700);
+      await page.evaluate(() => window.Pinkie.learning.desk.go('gamecodex')); await page.locator('.pks-dex__card').first().waitFor({timeout: 8000}); await wait(700);
       await page.screenshot({path: path.join(out, `codex-${tag}.png`)});
-      await page.evaluate(() => window.__pinkieStudyDesk.go('today')); await wait(2200);
+      await page.evaluate(() => window.Pinkie.learning.desk.go('today')); await wait(2200);
       await page.screenshot({path: path.join(out, `camp-after-shop-${tag}.png`)});
       await context.close();
     }
@@ -339,4 +339,11 @@ export function seedBank(service, {tags = process.env.QA_BANK_TAGS} = {}) {
   if (!fs.existsSync(audio) && fs.existsSync(liveAudio)) { fs.mkdirSync(path.dirname(audio), {recursive: true}); fs.symlinkSync(liveAudio, audio); }
   game.modules.practice.bank.cache = null;
   return n;
+}
+
+// Use the browser clock so the bundled HUD reads the same time as the test.
+export async function setBeijingHour(page, hour) {
+  const today = new Date(Date.now() + 8 * 3600_000);
+  today.setUTCHours(hour - 8, 0, 0, 0);
+  await page.clock.setFixedTime(today);
 }
