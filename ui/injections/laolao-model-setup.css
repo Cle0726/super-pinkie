@@ -140,22 +140,6 @@
   #laolao-user-settings .pinkie-model-setup__cap-fields { grid-template-columns: 1fr; }
 }
 
-/* 会员：本周用量、四档、兑换码 */
-#laolao-user-settings .pinkie-membership { gap: 10px; font-size: 13px; }
-#laolao-user-settings .pinkie-membership__line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
-#laolao-user-settings .pinkie-membership__line span { color: var(--pinkie-settings-muted); font-size: 12.5px; }
-#laolao-user-settings .pinkie-membership__bar { height: 6px; border-radius: 999px; overflow: hidden; background: var(--pinkie-settings-border); }
-#laolao-user-settings .pinkie-membership__bar i { display: block; height: 100%; border-radius: inherit; background: var(--pinkie-settings-accent); }
-#laolao-user-settings .pinkie-membership__plans { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-#laolao-user-settings .pinkie-membership__plans li { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--pinkie-settings-border); border-radius: 12px; }
-#laolao-user-settings .pinkie-membership__plans li[aria-current] { border-color: var(--pinkie-settings-accent); box-shadow: inset 0 0 0 1px var(--pinkie-settings-accent); }
-#laolao-user-settings .pinkie-membership__plans strong { font-size: 14.5px; }
-#laolao-user-settings .pinkie-membership__plans :is(span, em) { font-style: normal; font-size: 12px; line-height: 1.5; color: var(--pinkie-settings-muted); }
-#laolao-user-settings .pinkie-membership__plans em { margin-top: auto; padding-top: 4px; font-weight: 600; }
-#laolao-user-settings .pinkie-membership__plans li[aria-current] em { color: var(--pinkie-settings-accent); }
-#laolao-user-settings .pinkie-membership__redeem { display: flex; gap: 8px; align-items: center; }
-@media (max-width: 720px) { #laolao-user-settings .pinkie-membership__plans { grid-template-columns: 1fr 1fr; } }
-
 /* 主界面引导（没有可用模型时） */
 .pinkie-model-guide {
   position: fixed; z-index: 60; left: 50%; bottom: 28px; transform: translateX(-50%);
