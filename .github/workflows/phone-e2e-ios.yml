@@ -67,6 +67,9 @@ jobs:
             ok=0
             for try in 1 2; do
               rm -rf "$WORK/$look.xcresult"
+              # A try that stopped half way leaves the app signed in; every try starts from a fresh phone.
+              xcrun simctl uninstall "$PHONE" cv.cle0726.pinkie || true
+              xcrun simctl keychain "$PHONE" reset || true
               (cd cle-core/apps/ios/Pinkie && xcodebuild test-without-building -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -derivedDataPath "$WORK/build" \
                 PINKIE_BASE_URL='https:/$()/127.0.0.1:8443' -only-testing:PinkieUITests/PinkieFlowTests -resultBundlePath "$WORK/$look.xcresult" > "$WORK/test-$look.log" 2>&1) && ok=1 && break
               grep -E "error:|Test Case|没等到" "$WORK/test-$look.log" | tail -20
