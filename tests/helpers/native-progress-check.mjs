@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {installRealControlUi, launchRealBrowser, openRealScenePage, startRealUiServer} from '../visual/lib/real-harness.mjs';
 
-export async function withNativeProgress(run, {scene='home-project',theme='day'}={}) {
+export async function withNativeProgress(run, {scene='home-project',theme='day',engine}={}) {
   const installed=installRealControlUi();
   let server,browser,session;
   try{
@@ -12,7 +12,7 @@ export async function withNativeProgress(run, {scene='home-project',theme='day'}
     const index=path.join(controlUiDir,'index.html');
     fs.writeFileSync(index,fs.readFileSync(index,'utf8').replace(/<script\b[^>]*\bsrc=["'][^"']*laolao-progress\.js[^"']*["'][^>]*>\s*<\/script>/gi,''));
     server=await startRealUiServer({...installed,controlUiDir,ports:[0]});
-    browser=await launchRealBrowser();
+    browser=await launchRealBrowser(engine);
     const initScript=()=>{
       // Old v3 disabled thinking; ensure a v4 migration occurs in the synthetic profile.
       localStorage.setItem('laolao:public-progress:v3','1');

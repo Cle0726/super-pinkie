@@ -167,7 +167,7 @@ test('cle-core 原生已接管（window.__pinkieMetrePrefsNative）：开头就�
   assert.ok(env().card, '没有标记时照常挂（对照）');
 });
 
-test('健康度和接入：不新增观察器 / 定时器 / window.__ 全局；头片段加载、regions.json 登记；不把原生齿轮露回来', () => {
+test('健康度和接入：不新增观察器 / 定时器 / window.__ 全局；头片段加载、regions.json 登记；不把原生齿轮露回来', async () => {
   // 唯一例外是开头那行只读守卫（cle-core 原生接管的标记，本文件不写它）。
   assert.doesNotMatch(SRC.replace(GUARD, ''), /new\s+MutationObserver|setInterval\s*\(|window\.__[A-Za-z]/);
   assert.match(read('ui/injections/laolao-head.fragment.html'), /<script defer src="\/laolao-metre-prefs\.js\?v=@hash"><\/script>/);
@@ -175,7 +175,12 @@ test('健康度和接入：不新增观察器 / 定时器 / window.__ 全局；�
   const list = Array.isArray(regions) ? regions : regions.regions;
   assert.ok(list.find((r) => r.id === 'metre').files.includes('laolao-metre-prefs.js'));
   assert.doesNotMatch(SRC, /chat-settings-popover-wrapper/);
-  assert.match(read('ui/injections/laolao-ui-subtraction.css'), /\.agent-chat__input \.chat-settings-popover-wrapper \{ display: none !important; \}/, '#31 藏齿轮的规则还在');
+  const {exactRules,withSubtractionPage} = await import('./helpers/native-subtraction-css.mjs');
+  await exactRules('.agent-chat__input .chat-settings-popover-wrapper','display','none');
+  await withSubtractionPage(async(page,css)=>{
+    await page.setContent('<html data-laolao-mode="metre"><head><style>'+css+'</style></head><body><div class="agent-chat__input"><div class="chat-settings-popover-wrapper"><button>settings</button></div></div></body></html>');
+    assert.equal(await page.locator('.chat-settings-popover-wrapper').evaluate(node=>getComputedStyle(node).display),'none','#31 actual composer gear stays hidden');
+  });
 });
 
 // ---------- G2 字号 / 行距（只在 Metre，不动原生全局 textScale） ----------
@@ -315,7 +320,9 @@ test('I7 真浏览器：选了 Ctrl + Enter，单按 Enter 在输入框里换行
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  const {launchRealBrowser}=await import('./visual/lib/real-harness.mjs');
+  const channel=process.env.PINKIE_UI_CHANNEL;
+  try { browser = await launchRealBrowser(engine==='chromium' && ['chrome','msedge'].includes(channel) ? channel : engine,lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   try {
     const run = async (stored) => {
