@@ -74,6 +74,17 @@ def fill(field, value):
     time.sleep(.5)
 
 
+def type_in(field, value):
+    # 不按 ESC：注册那几步里它等于返回。
+    tap(wait(f'^{field}$', field))
+    adb('shell', 'input', 'text', value)
+    time.sleep(.5)
+
+
+def has(name):
+    return any(label(n) == name for n in nodes())
+
+
 def press(name, **kw):
     tap(wait(f'^{name}$', f'按钮 {name}', **kw))
 
@@ -108,6 +119,8 @@ def say(words):
 adb('install', '-r', '-g', apk)
 adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0', check=False)
 adb('logcat', '-c', check=False)
+# 自动填充服务弹的“保存密码”会挡住后面的步骤。
+adb('shell', 'settings', 'put', 'secure', 'autofill_service', 'null', check=False)
 if os.environ.get('NIGHT') == 'true':
     adb('shell', 'cmd', 'uimode', 'night', 'yes')
 # 模拟器刚开机时系统桌面可能卡住，别让它的提示挡住 App。
@@ -115,10 +128,49 @@ adb('shell', 'settings', 'put', 'global', 'hide_error_dialogs', '1', check=False
 adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.CLOSE_SYSTEM_DIALOGS', check=False)
 
 launch()
-fill('账号', 'studio'); fill('密码', 'wrong-password'); press('登录')
+ACCOUNT = '账号(?:或邮箱)?'
+fill(ACCOUNT, 'studio'); fill('密码', 'wrong-password'); press('登录')
 wait('账号或密码不对', '密码错误的提示'); shot('0-signin'); print('✓ 密码错误有提示')
-launch()
-fill('账号', 'studio'); fill('密码', 'e2e-password'); press('登录')
+
+
+def key(name, times=1):
+    for _ in range(times):
+        adb('shell', 'input', 'keyevent', name)
+
+
+def empty(field):
+    tap(wait(f'^{field}$', field))
+    key('KEYCODE_MOVE_END')
+    key('KEYCODE_DEL', 24)
+
+
+def to_code_step(email):
+    press('注册'); type_in('邮箱', email); type_in('邀请码', 'PINKIE-TEST'); shot('12-signup-email')
+    press('发验证码'); wait('^验证码$', '填验证码那一步')
+
+
+def sign_up_tour():
+    to_code_step('taken@example.com'); type_in('验证码', 'zzzzzz'); type_in('密码', 'e2e-password'); press('注册并登录')
+    wait('验证码不对', '验证码错的提示'); shot('13-signup-wrong-code')
+    # 键盘弹出来时按钮不能被挡住。
+    adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1', check=False)
+    tap(wait('^名字$', '名字')); time.sleep(2); shot('14-signup-keyboard'); key('KEYCODE_BACK'); time.sleep(1)
+    adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0', check=False)
+    # 切去看邮件时进程被系统收掉，回来还停在这一步，填过的都在。
+    package = HOME.split('/')[0]
+    before = adb('shell', 'pidof', package, check=False)
+    key('KEYCODE_HOME'); time.sleep(2); adb('shell', 'am', 'kill', package); time.sleep(2); launch()
+    wait('^验证码$', '回来还在填验证码那一步', 60); wait('^zzzzzz$', '填过的验证码还在')
+    print('✓ 进程被收掉也不丢' if adb('shell', 'pidof', package, check=False) != before else '✓ 切走再回来没丢（进程这次没被收掉）')
+    empty('验证码'); type_in('验证码', 'a1B2c3'); type_in('密码', 'e2e-password'); press('注册并登录')
+    wait('注册过了', '邮箱已注册的提示'); shot('15-signup-taken')
+    press('忘记密码'); shot('16-forgot'); press('发邮件'); wait('去邮箱里点链接', '发完邮件'); shot('17-forgot-sent')
+    press('返回登录'); empty(ACCOUNT); empty('密码'); print('✓ 注册和找回密码的每一步')
+
+
+if has('注册'):
+    sign_up_tour()
+fill(ACCOUNT, 'studio'); fill('密码', 'e2e-password'); press('登录')
 wait('^电脑在线$', '登录以后自己连上电脑', 90); time.sleep(2); shot('2-home'); print('✓ 登录就连上了电脑，没有配对这一步')
 
 say('submit my work')
@@ -169,5 +221,8 @@ if any(label(n) == '升级' for n in nodes()):
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); press('菜单'); print('✓ 能看四档')
 press('我的电脑'); wait('^(已连接|连接)$', '我的电脑页'); time.sleep(1); shot('10-computers'); press('返回')
 press('电脑在线'); wait('^新对话$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
-press('菜单'); press('退出登录'); wait('^账号$', '退出后回到登录'); print('✓ 退出登录')
+press('菜单'); press('退出登录'); wait(f'^{ACCOUNT}$', '退出后回到登录'); print('✓ 退出登录')
+if has('注册'):
+    to_code_step('new@example.com'); type_in('验证码', 'a1B2c3'); type_in('密码', 'e2e-password'); press('注册并登录')
+    wait('^(电脑在线|正在连接电脑)$', '注册完自动登录', 90); time.sleep(2); shot('18-signup-done'); print('✓ 注册完直接进去')
 print('全部通过')
