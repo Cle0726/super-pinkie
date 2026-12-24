@@ -12,4 +12,5 @@
 #laolao-user-settings .pinkie-membership__plans em { margin-top: auto; padding-top: 4px; font-weight: 600; }
 #laolao-user-settings .pinkie-membership__plans li[aria-current] em { color: var(--pinkie-settings-accent); }
 #laolao-user-settings .pinkie-membership__redeem { display: flex; gap: 8px; align-items: center; }
+#laolao-user-settings .pinkie-membership__redeem button { flex: none; white-space: nowrap; }
 @media (max-width: 720px) { #laolao-user-settings .pinkie-membership__plans { grid-template-columns: 1fr 1fr; } }

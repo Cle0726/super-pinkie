@@ -127,9 +127,9 @@
       const item = el("li", "", plans);
       if (plan.id === member.plan) item.setAttribute("aria-current", "true");
       el("strong", "", item, plan.name);
-      el("span", "", item, plan.times > 1 ? `每周用量 ${plan.times} 倍` : "每周用量");
+      el("span", "", item, `每周用量 ${plan.times} 倍`);
       el("span", "", item, (plan.models || []).join("、"));
-      el("em", "", item, plan.id === member.plan ? "当前" : plan.id === "free" ? "免费" : "未开放购买");
+      el("em", "", item, plan.id === member.plan ? "当前" : plan.id === "free" ? "免费" : "未开放购买，请使用兑换码");
     }
     const form = el("form", "pinkie-membership__redeem", box);
     const input = el("input", "pinkie-model-setup__input", form);
