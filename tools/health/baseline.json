@@ -1,6 +1,6 @@
 {
   "injectionTotals": {
-    "important": 5058,
+    "important": 5008,
     "importantIndirect": 7,
     "mutationObserverRefs": 19,
     "mutationObservers": 28,
@@ -1613,9 +1613,9 @@
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-metre-skin.css": {
-      "important": 2250,
+      "important": 2200,
       "importantIndirect": 0,
-      "lines": 2551,
+      "lines": 2518,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -2616,7 +2616,7 @@
     "ui/injections/laolao-sidebar.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 2129,
+      "lines": 2120,
       "mutationObserverRefs": 1,
       "mutationObservers": 1,
       "observeUnclear": 0,
@@ -3295,11 +3295,11 @@
     "services/mode-architecture/session-lineage.mjs": 1894,
     "tests/mode-architecture.test.mjs": 3294,
     "tests/resume-ui.test.cjs": 1993,
-    "ui/injections/laolao-metre-skin.css": 2551,
+    "ui/injections/laolao-metre-skin.css": 2518,
     "ui/injections/laolao-model-picker.js": 2047,
     "ui/injections/laolao-resume.js": 2611,
     "ui/injections/laolao-settings-user.js": 1636,
-    "ui/injections/laolao-sidebar.js": 2129,
+    "ui/injections/laolao-sidebar.js": 2120,
     "ui/injections/laolao-theme.css": 5387,
     "ui/injections/laolao-workbench.js": 2339
   },

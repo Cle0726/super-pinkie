@@ -190,5 +190,11 @@
     "metric": "lines",
     "value": 596,
     "reason": "K7-2c（feat/k7-2c-mcp-ui）：连接器「其他服务」弹层加「远程服务 / 本地命令」切换，本地命令三个输入（启动命令、参数、环境变量）与提交时的拆分解析（args 按空格拆、env 按行解析 KEY=VALUE），命令为空报「填一下启动命令」；「高级（JSON）」仍优先。功能只能写在这个既有文件里，没有新文件可拆。没有新增 !important、观察器、定时器或 window.__ 全局名（仍为 2 个）。"
+  },
+  {
+    "file": "ui/injections/laolao-classic-shell.js",
+    "metric": "lines",
+    "value": 449,
+    "reason": "账号条（feat/account-bar）：侧栏左下角账号条点开的就是原「更多工具」菜单，菜单要跟打开它的按钮走（位置、展开状态、点外面关闭）并对账号条开一个入口；账号那几行的内容在官方服务模块里。没有新增 !important、观察器、定时器。"
   }
 ]

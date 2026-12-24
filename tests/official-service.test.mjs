@@ -58,7 +58,7 @@ const own = () => ({
 test('login exchanges the password for a key, wires the models and ends the web session', async () => {
   const server = relay(); const h = harness(server);
   const result = await h.service.login({username: ' studio01 ', password: PASSWORD});
-  assert.deepEqual({...result}, {loggedIn: true, username: 'studio01', modelCount: 3, isDefault: true, points: 999, membership: null, expired: false, message: ''});
+  assert.deepEqual({...result}, {loggedIn: true, username: 'studio01', displayName: 'studio01', modelCount: 3, isDefault: true, points: 999, membership: null, expired: false, message: ''});
   const provider = h.cfg.models.providers.official;
   assert.equal(provider.baseUrl, `${OFFICIAL_BASE}/v1`); assert.equal(provider.apiKey, KEY);
   assert.equal(h.cfg.agents.defaults.model.primary, 'official/deepseek-v4.1-flash');
