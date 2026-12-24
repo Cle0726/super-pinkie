@@ -43,28 +43,28 @@ export async function openDrawer(page) {
 const ROWS = 'aside.sidebar #laolao-session-manager .session-row-host[data-session-key]';
 
 // 挑看得见、不是当前会话的行，聚焦它的链接按 Delete；人格行等不响应 Delete 的就换下一行，最多试 5 行。
+// 每次都现挑现聚焦，并确认焦点真在这一行：侧栏会中途重画，先打的标记和焦点都可能已经没了。
 export async function archiveOneRow(page) {
   await page.waitForSelector(`${ROWS} a.sidebar-recent-session__link`, {state: 'attached', timeout: 15_000});
-  const count = await page.evaluate((sel) => {
-    const seen = (n) => { const r = n.getBoundingClientRect(), s = getComputedStyle(n); return n.getClientRects().length > 0 && r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && s.visibility !== 'hidden'; };
-    const active = (n) => n.classList.contains('sidebar-recent-session--active') || !!n.querySelector('.sidebar-recent-session--active');
-    const rows = [...document.querySelectorAll(sel)].filter((n) => !n.classList.contains('pinkie-session-part') && n.querySelector('a.sidebar-recent-session__link') && seen(n));
-    rows.sort((a, b) => Number(active(a)) - Number(active(b)));
-    rows.forEach((n, i) => { n.dataset.b11UndoPick = String(i); });
-    return rows.length;
-  }, ROWS);
-  for (let i = 0; i < Math.min(count, 5); i++) {
-    const key = await page.evaluate((i) => {
-      const row = document.querySelector(`[data-b11-undo-pick="${i}"]`);
-      row?.querySelector('a.sidebar-recent-session__link')?.focus();
-      return row?.dataset.sessionKey || '';
-    }, i);
-    if (!key) continue;
+  const tried = [], lost = [];
+  const end = Date.now() + 30_000;
+  while (tried.length < 5 && Date.now() < end) {
+    const {key, focused} = await page.evaluate(({sel, tried}) => {
+      const seen = (n) => { const r = n.getBoundingClientRect(), s = getComputedStyle(n); return n.getClientRects().length > 0 && r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && s.visibility !== 'hidden'; };
+      const active = (n) => n.classList.contains('sidebar-recent-session--active') || !!n.querySelector('.sidebar-recent-session--active');
+      const rows = [...document.querySelectorAll(sel)].filter((n) => !tried.includes(n.dataset.sessionKey) && !n.classList.contains('pinkie-session-part') && n.querySelector('a.sidebar-recent-session__link') && seen(n));
+      rows.sort((a, b) => Number(active(a)) - Number(active(b)));
+      const link = rows[0]?.querySelector('a.sidebar-recent-session__link');
+      link?.focus();
+      return {key: rows[0]?.dataset.sessionKey || '', focused: Boolean(link) && document.activeElement === link};
+    }, {sel: ROWS, tried});
+    if (!key || !focused) { lost.push(key || '没有行'); await page.waitForTimeout(250); continue; }
     await page.keyboard.press('Delete');
     const shown = await page.waitForSelector('.pinkie-archive-undo', {timeout: 3_000}).then(() => true, () => false);
     if (shown) { await page.waitForTimeout(250); return key; }
+    tried.push(key);
   }
-  throw new Error(`侧栏里没有能按 Delete 归档的会话行（看得见的 ${count} 行）`);
+  throw new Error(`侧栏里没有能按 Delete 归档的会话行（按过 ${tried.length} 行：${tried.join('、')}；没聚焦上 ${lost.length} 次：${[...new Set(lost)].join('、')}）`);
 }
 
 export const measureUndo = (page) => page.evaluate(() => {
