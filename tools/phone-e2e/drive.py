@@ -159,7 +159,7 @@ def sign_up_tour():
     # 切去看邮件时进程被系统收掉，回来还停在这一步，填过的都在。
     package = HOME.split('/')[0]
     before = adb('shell', 'pidof', package, check=False)
-    key('KEYCODE_HOME'); time.sleep(2); adb('shell', 'am', 'kill', package); time.sleep(2); launch()
+    key('KEYCODE_HOME'); time.sleep(2); adb('shell', 'am', 'kill', package); time.sleep(2); adb('shell', 'am', 'start', '-W', '-n', HOME)
     wait('^验证码$', '回来还在填验证码那一步', 60); wait('^zzzzzz$', '填过的验证码还在')
     print('✓ 进程被收掉也不丢' if adb('shell', 'pidof', package, check=False) != before else '✓ 切走再回来没丢（进程这次没被收掉）')
     empty('验证码'); type_in('验证码', 'a1B2c3'); type_in('密码', 'e2e-password'); press('注册并登录')
