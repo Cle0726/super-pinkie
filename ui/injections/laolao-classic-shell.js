@@ -243,7 +243,7 @@
     if (!build) return actionCount + pages.length + (mem?.menuRows ? 1 : 0);
     const account = mem?.menuRows?.(closeFooterMenu, () => { renderFooterMenu(); positionFooterMenu(); });
     const divider = () => { const node = document.createElement("div"); node.className = "laolao-footer-overflow__divider"; node.setAttribute("role", "separator"); return node; };
-    if (account) rows.unshift(...account.head, ...(rows.length ? [divider()] : []));
+    if (account) rows.unshift(...account, ...(rows.length ? [divider()] : []));
     if (pages.length) rows.push(divider());
     for (const page of pages) {
       const label = (page.querySelector(".nav-item__text")?.textContent || page.textContent || "").trim();
@@ -257,7 +257,6 @@
       row.addEventListener("click", () => { closeFooterMenu(); page.click(); });
       rows.push(row);
     }
-    if (account?.foot.length) rows.push(divider(), ...account.foot);
     footerMenu.replaceChildren(...rows);
     return rows.length;
   };
