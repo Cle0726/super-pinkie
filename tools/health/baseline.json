@@ -1,6 +1,6 @@
 {
   "injectionTotals": {
-    "important": 4664,
+    "important": 4670,
     "importantIndirect": 7,
     "mutationObserverRefs": 12,
     "mutationObservers": 21,
@@ -794,9 +794,9 @@
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-metre-skin.css": {
-      "important": 2200,
+      "important": 2177,
       "importantIndirect": 0,
-      "lines": 2518,
+      "lines": 2508,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,

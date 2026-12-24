@@ -296,10 +296,10 @@ html[data-pinkie-night] .pinkie-session-search-mask { --search-bg:#2b2029;--sear
 html .sidebar #laolao-session-manager { padding-bottom:20px;mask-image:linear-gradient(to bottom,#000 calc(100% - 16px),transparent);-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 16px),transparent) }
 /* The runtime sets display:contents inline on tooltip wrappers. */
 html .sidebar .sidebar-footer-bar>openclaw-tooltip:has(.sidebar-status__dot) { display:none !important }
-.pinkie-connection-status { flex:1 1 auto;min-width:0;min-height:38px;display:flex;align-items:center;gap:8px;padding:3px 4px 3px 2px;border:0;border-radius:10px;background:transparent;color:var(--sb-ink);font:inherit;font-size:12px;text-align:left;white-space:nowrap;cursor:pointer }
-.pinkie-connection-status:hover,.pinkie-connection-status[aria-expanded="true"] { background:var(--sb-hover) }
+.pinkie-connection-status { min-width:0;min-height:28px;display:inline-flex;align-items:center;gap:5px;padding:0 3px;border:0;border-radius:6px;background:transparent;color:var(--sb-ink);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer }
+.pinkie-connection-status:hover { background:var(--sb-hover) }
 .pinkie-connection-status:focus-visible { outline:2px solid var(--accent,#d9508d);outline-offset:1px }
-.pinkie-connection-status__dot { position:absolute;right:-1px;bottom:-1px;width:7px;height:7px;border:2px solid var(--pinkie-account-ring,#fff);border-radius:50%;background:#2a7350 }
+.pinkie-connection-status__dot { width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#34a866 }
 .pinkie-connection-status[data-state="slow"] .pinkie-connection-status__dot { background:var(--sb-status-waiting) }
 .pinkie-connection-status[data-state="offline"] .pinkie-connection-status__dot { background:var(--sb-status-error) }
 .pinkie-connection-detail { padding:6px 12px;color:inherit;opacity:.75;font-size:12px;white-space:nowrap }
