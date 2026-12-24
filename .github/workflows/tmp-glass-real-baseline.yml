@@ -1,6 +1,6 @@
 # TEMPORARY (cle-core#1614, frosted glass): capture the real-page baselines for a core that
 # has the glass sheet, into tests/visual/real-baseline/<platform>-glass/. The released core
-# keeps using the unsuffixed sets. Deleted in the baseline commit.
+# keeps using the unsuffixed sets. Deleted in the baseline commit. (rerun: wallpaper url fix)
 name: tmp glass real baseline capture
 
 on:
