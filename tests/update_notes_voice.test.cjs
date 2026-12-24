@@ -14,14 +14,14 @@ test.after(async () => { await browser?.close(); });
 
 async function open(extra, width = 900) {
   if (!page) {
-    browser = await playwright.chromium.launch({headless:true, channel:'chrome'});
+    browser = await (await import('./visual/lib/real-harness.mjs')).launchRealBrowser('chromium',playwright);
     page = await browser.newPage({viewport:{width, height:820}});
   }
   // setContent 不换 window，弹窗脚本的单例守卫和闭包状态会留下来；先导航到空白页拿一个干净的 window。
   await page.goto('about:blank');
   await page.setViewportSize({width, height:820});
   await page.setContent(`<!doctype html><html data-pinkie-platform="windows" data-laolao-mode="chat" ${extra||''}><head></head><body></body></html>`);
-  await page.addStyleTag({path:path.join(ui,'laolao-update-dialog.css')});
+  await (await import('./helpers/update-dialog-native-style.mjs')).mountNativeUpdateStyle(page);
   await page.addScriptTag({path:path.join(ui,'laolao-update-dialog.js')});
   await page.evaluate(() => { window.pywebview={api:{check_for_updates:async()=>({}),prepare_update:async()=>({}),apply_update:async()=>({})}}; });
   return page;

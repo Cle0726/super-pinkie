@@ -8,6 +8,16 @@ const vm = require('node:vm');
 const ROOT = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const INJ = 'ui/injections/';
+async function nativeCat(t, vectors = false) {
+  const {nativeCatFrames} = await import('./helpers/metre-cat-frames.mjs');
+  return nativeCatFrames(t,{drawVectors:vectors});
+}
+async function catSandbox(t) {
+  const {data} = await nativeCat(t);
+  const env = sandbox({LaolaoMetreCat:data});
+  env.window.LaolaoMetreCat = data;
+  return load(['laolao-metre-cat.js'],env);
+}
 
 function sandbox(extra = {}) {
   const listeners = {};
@@ -45,18 +55,27 @@ function load(files, env = sandbox()) {
 }
 
 // ---------- A4-4 黑猫是用户点头的那一版 ----------
-test('A4-4: the shipped frames are byte-identical to the approved preview file; the menu head is drawn from them', () => {
-  const shipped = fs.readFileSync(path.join(ROOT, INJ, 'laolao-metre-cat-frames.js'));
-  const approved = fs.readFileSync(path.join(ROOT, 'briefs/metre-mode-1113/ref/metre-cat.js'));
-  assert.ok(shipped.equals(approved), 'laolao-metre-cat-frames.js 必须和 ref/metre-cat.js 逐字节相同');
-  const cat = require(path.join(ROOT, INJ, 'laolao-metre-cat-frames.js'));
+test('A4-4: the compiled frames and every draw operation match the approved preview; the menu head is drawn from them', async t => {
+  const {data:cat,vectors} = await nativeCat(t,true);
+  const {draw,...approved} = require(path.join(ROOT,'briefs/metre-mode-1113/ref/metre-cat.js'));
+  assert.deepEqual(cat,approved,'全部帧数据逐字一致，旧预览文件独立作验收原件');
+  const expected = [];
+  for (const dark of [false,true]) for (const def of [...Object.values(approved.STATES),...Object.values(approved.ACTS)]) for (const frame of def.frames) {
+    const rects = [];
+    const ctx = {fillStyle:'',fillRect(...args) {rects.push([this.fillStyle,...args]);}};
+    draw(ctx,frame,2,{dark,x:3,y:4});
+    expected.push(rects);
+  }
+  assert.equal(vectors.length,140,'70 帧 × 日夜');
+  assert.deepEqual(vectors,expected,'逐帧每一格颜色、坐标与描边均相同');
   assert.equal(Object.keys(cat.STATES).length, 16);
   const svg = read('ui/assets/laolao-mode-metre.svg');
   const pixels = cat.HEAD.join('').replace(/\./g, '').length;
   assert.equal((svg.match(/<rect /g) || []).length, pixels, '菜单猫头的每个像素都来自 HEAD');
   for (const color of new Set(cat.HEAD.join('').replace(/\./g, ''))) assert.ok(svg.includes(cat.PALETTE[color]));
   const head = read(INJ + 'laolao-head.fragment.html');
-  assert.ok(head.indexOf('laolao-metre-cat-frames.js') < head.indexOf('laolao-metre-cat.js?'), '帧数据先于控制器加载');
+  assert.doesNotMatch(head,/laolao-metre-cat-frames\.js/,'帧数据由已验证的原生入口提供');
+  assert.match(head,/laolao-metre-cat\.js\?/,'控制器仍读取同一个全局契约');
   for (const file of ['laolao-mode-switcher.js', 'laolao-classic-shell.js']) {
     assert.match(read(INJ + file), /asset\("\/laolao-mode-metre\.svg"\)/, file);
   }
@@ -65,8 +84,8 @@ test('A4-4: the shipped frames are byte-identical to the approved preview file; 
 });
 
 // ---------- A4-5 16 个状态都能被对应的事件触发 ----------
-test('A4-5: every one of the 16 states is reached by its event', () => {
-  const env = load(['laolao-metre-cat-frames.js', 'laolao-metre-cat.js']);
+test('A4-5: every one of the 16 states is reached by its event', async t => {
+  const env = await catSandbox(t);
   const {stateFor, SLEEP_AFTER_MS} = env.window.__pinkieMetreCat;
   const now = 10_000_000;
   const work = (tool, toolName = '') => ({kind: 'plain', live: {active: true, state: 'working', tool, toolName}});
@@ -99,8 +118,8 @@ test('A4-5: every one of the 16 states is reached by its event', () => {
 });
 
 // ---------- A4-6 不可见不重绘、减少动效只画第一帧 ----------
-test('A4-6: reduced motion shows only the first frame; idle blinks once then holds; hidden pages stop the timer', () => {
-  const env = load(['laolao-metre-cat-frames.js', 'laolao-metre-cat.js']);
+test('A4-6: reduced motion shows only the first frame; idle blinks once then holds; hidden pages stop the timer', async t => {
+  const env = await catSandbox(t);
   const {frameIndex} = env.window.__pinkieMetreCat;
   for (const [name, def] of Object.entries(env.ctx.LaolaoMetreCat.STATES)) {
     for (let tick = 0; tick < 40; tick++) assert.equal(frameIndex(name, def, tick, true, null), 0, name);
@@ -118,7 +137,7 @@ test('A4-6: reduced motion shows only the first frame; idle blinks once then hol
 });
 
 // ---------- A4-1 / A4-2 皮肤只在 Metre 下生效、不带粉色 ----------
-test('A4-1/A4-2: every skin rule is scoped to Metre (or to Metre-only classes), with no pink and no glass', () => {
+test('A4-1/A4-2: every skin rule is scoped to Metre (or to Metre-only classes), with no pink and no glass', async t => {
   const css = read(INJ + 'laolao-metre-skin.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = [...css.matchAll(/([^{}@]+)\{[^{}]*\}/g)].map((m) => m[1].trim()).filter((sel) => sel && !/^(?:from|to|\d+%)/.test(sel));
   for (const rule of rules) {
@@ -139,10 +158,30 @@ test('A4-1/A4-2: every skin rule is scoped to Metre (or to Metre-only classes), 
   // 11-23：颜色合并成日间、深色各一段，这里核对的是现在真正生效的那一组（「谱纸」：暖白底、墨色字、钴蓝笔）；
   // PLAN 2.10 最早那组（#FAF9F5 底、#C96442 陶土强调）早被后面的版本盖掉了，合并时随之删掉。
   for (const token of ['#F7F6F3', '#1B1A18', '#77736B', '#E4E2DC', '#2F4BB0', '#151514', '#ECEAE4', '#93A5EE']) assert.ok(css.includes(token), token);
-  const cat = read(INJ + 'laolao-metre-cat.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(cat, /html:not\(\[data-laolao-mode="metre"\]\) \.pk-metre-cat/);
+  const {metrePage} = await import('./helpers/metre-page.mjs');
+  const page = await metrePage(t, () => typeof window.LaolaoMetreCat?.draw === 'function');
+  const guards = await page.evaluate(() => {
+    const root = document.documentElement;
+    const classes = ['pk-metre-cat', 'pk-metre-perch', 'pk-metre-mem', 'pk-metre-pop', 'pk-metre-switch'];
+    const nodes = classes.map(name => {
+      const node = document.createElement('span');
+      node.className = name;
+      document.body.append(node);
+      return node;
+    });
+    const snapshot = () => nodes.map(node => getComputedStyle(node).display);
+    root.setAttribute('data-laolao-mode', 'metre');
+    const shown = snapshot();
+    root.setAttribute('data-laolao-mode', 'chat');
+    const hidden = snapshot();
+    nodes.forEach(node => node.remove());
+    return {shown, hidden};
+  });
+  assert.ok(guards.shown.every(display => display !== 'none'), 'native cat controls can appear in Metre');
+  assert.deepEqual(guards.hidden, Array(5).fill('none'), 'native cat controls remain hidden outside Metre');
   const head = read(INJ + 'laolao-head.fragment.html');
-  assert.ok(head.indexOf('laolao-night.css') < head.indexOf('laolao-metre-skin.css'), '皮肤在黑夜模式之后加载');
+  assert.ok(!head.includes('laolao-night.css') && !head.includes('laolao-metre-skin.css'), 'native skin loads without duplicate legacy styles');
+  await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-night.css','laolao-metre-skin.css');
 });
 
 test('A4-1: the ambient canvas stops drawing in Metre (not just hidden); Metre status words carry no 碧琪', () => {
@@ -184,9 +223,21 @@ test('A4-9: the switch shows only Baton｜Virtuoso; Chinese only in the tooltip 
 const data = JSON.parse(read('briefs/metre-mode-1113/ref/metre-prompts.json'));
 function homeEnv() {
   const env = sandbox();
-  load(['laolao-metre-prompts.js', 'laolao-metre-home.js'], env);
+  // Keep the legacy home behavior fixture anchored to the approved user-sentence
+  // oracle. The separate native-bank test below guards actual shipped data.
+  env.ctx.LaolaoMetrePrompts = JSON.parse(JSON.stringify(data));
+  env.window.LaolaoMetrePrompts = env.ctx.LaolaoMetrePrompts;
+  load(['laolao-metre-home.js'], env);
   return {env, home: env.window.__pinkieMetreHome, bank: env.ctx.LaolaoMetrePrompts};
 }
+
+test('A4-10: native prompt bank matches the approved Product JSON sentence for sentence', async t => {
+  const {metrePage} = await import('./helpers/metre-page.mjs');
+  const page = await metrePage(t, () => Boolean(window.LaolaoMetrePrompts?.categories?.length));
+  const actual = await page.evaluate(() => window.LaolaoMetrePrompts);
+  assert.deepEqual(actual, data);
+  assert.equal(actual.categories.length, 54);
+});
 
 test('A4-10: the bank is the JSON sentence for sentence; every original line the user sent (11-13 and 11-17) is in it', () => {
   const {bank, home} = homeEnv();
@@ -351,157 +402,43 @@ test('Metre entry is a text-only button; the board skeleton has all slots, place
   assert.match(skin, /aside\.sidebar::after \{ content: none !important/, '侧栏那条亮线去掉了');
 });
 
-// ---------- 11-15 对话页的像素背景：只在 Metre 对话页有，只用一个半拍的 setTimeout，减少动态效果时不走 ----------
-test('Metre backdrop: exists only in Metre chat pages, steps on a half-beat timeout, stops for reduced motion, gone outside Metre', () => {
+test('Metre 背景脚本由内核加载，产品保留背景层叠规则', () => {
+  for (const file of ['laolao-head.fragment.html', 'regions.json']) {
+    assert.doesNotMatch(read(INJ + file), /laolao-metre-backdrop\.js/);
+  }
   const head = read(INJ + 'laolao-head.fragment.html');
-  assert.match(head, /laolao-metre-backdrop\.js/);
   assert.match(head, /laolao-metre-backdrop\.css/);
-  const src = read(INJ + 'laolao-metre-backdrop.js');
-  assert.doesNotMatch(src, /setInterval/, '不留常驻动画：只有一个按格子走的 setTimeout');
-  // 11-16 夜：点击的波纹跟屏幕刷新走（rAF），只在点击后的那一段里排、画完就停；rAF 只出现在点击那一段
-  assert.equal((src.match(/requestAnimationFrame\(/g) || []).length, 1, 'rAF 只有一处');
-  assert.match(src, /function nextRipple\(\) \{\n    rippleTimer = setTimeout\(rippleTick, [^\n]+\n    if \(!document\.hidden && typeof requestAnimationFrame === 'function'\) rippleRaf = requestAnimationFrame\(rippleTick\)/, 'rAF 只给点击的波纹用，另有保底定时器');
-  assert.match(src, /if \(ripples\.length && canvas\) nextRipple\(\);/, '波纹画完就停');
   const css = read(INJ + 'laolao-metre-backdrop.css').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.doesNotMatch(css.replace(/pinkie/gi, ''), /gradient|box-shadow|filter|#e94f91|pink/i, '不发光、不用渐变、不用碧琪的色');
-
-  const env = sandbox();
-  const {ctx, attrs, timers, document} = env;
-  const removeAttr = (name) => { delete attrs[name]; };
-  document.documentElement.removeAttribute = removeAttr;
-  document.documentElement.style = {setProperty() {}, removeProperty() {}};
-  let canvas = null;
-  const g2d = new Proxy({}, {get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; }});
-  const rect = (left, width) => ({left, right: left + width, top: 44, width, height: 856});
-  const main = {getBoundingClientRect: () => rect(280, 1160)};
-  const input = {getBoundingClientRect: () => rect(476, 768)};
-  document.body = {prepend: (node) => { canvas = node; }};
-  document.querySelector = (sel) => (sel.includes('main.content') ? main : sel === '.agent-chat__input' ? input : null);
-  document.createElement = () => ({style: {}, setAttribute() {}, remove() { canvas = null; }, getContext: () => g2d, width: 0, height: 0});
-  ctx.MutationObserver = class { observe() {} disconnect() {} };
-  ctx.ResizeObserver = class { observe() {} unobserve() {} };
-  ctx.getComputedStyle = () => ({getPropertyValue: () => ''});
-  load(['laolao-metre-backdrop.js'], env);
-  const api = env.window.__pinkieMetreBackdrop;
-  assert.ok(api.mounted && canvas, 'Metre 对话页上有画布');
-  assert.ok('data-pk-metre-backdrop' in attrs);
-  assert.equal(api.running, false, 'idle chat has no half-beat timer');
-  // 11-23（用户点头改了批 6）：空闲时一拍一步地呼吸，落在拍子格子上
-  assert.equal(api.breathing, true, '空闲时呼吸');
-  assert.ok(timers.at(-1).ms > 0 && timers.at(-1).ms <= 60_000 / 72, '呼吸一拍一步');
-  api.preview(['run']);
-  api.sync();
-  assert.equal(timers.at(-1).ms, 60_000 / 72 / 2, '每半拍（♩=72）走一格');
-  timers.at(-1).fn();
-  assert.equal(api.step, 1);
-
-  attrs['data-pinkie-reduce-motion'] = '';
-  api.sync();
-  assert.equal(api.running, false, '减少动态效果：只画一帧，不走');
-  assert.equal(api.breathing, false, '减少动态效果：也不呼吸');
-  assert.equal(api.tap(600, 700), false, '减少动态效果：点击不起波纹');
-  delete attrs['data-pinkie-reduce-motion'];
-
-  attrs['data-laolao-mode'] = 'chat';
-  api.sync();
-  assert.equal(api.mounted, false, '不在 Metre：画布拿掉');
-  assert.equal(canvas, null);
-  assert.ok(!('data-pk-metre-backdrop' in attrs));
 });
 
 // ---------- 11-15 第六版：切换进 Metre 的「预备拍」过场、首页速度记号、看板亮在点阵上 ----------
-test('Metre v6: count-in transition is wired into the switcher, declines under reduced motion, never leaves a resident loop', () => {
+test('Metre v6: count-in transition is wired into the switcher, declines under reduced motion, never leaves a resident loop', async t => {
   const head = read(INJ + 'laolao-head.fragment.html');
-  assert.match(head, /laolao-metre-transition\.js/);
+  assert.doesNotMatch(head, /laolao-metre-transition\.js/);
   const switcher = read(INJ + 'laolao-mode-switcher.js');
   assert.match(switcher, /if \(mode\.plain\) \{[\s\S]{0,700}PinkieMetreTransition\?\.play/, 'Metre 走自己的过场');
-  const src = read(INJ + 'laolao-metre-transition.js');
-  assert.match(src, /if \(reduced\(\)\) return null;/, '减少动态效果时不放过场');
-  assert.doesNotMatch(src.replace(/\/\*[\s\S]*?\*\//g, ''), /setInterval|WebGL|\.png|\.webp/, '只用 canvas 点阵，不用图片、不留常驻计时器');
-  assert.match(src, /const LOGO = \[/, '过场里有像素 M（当谱号）');
-  assert.doesNotMatch(src, /LaolaoMetreCat/, '小猫去掉了（用户 11-23）');
-  assert.match(src, /overlay\.remove\(\)/);
+  const {transitionPage,assertNativeReducedTransition,assertNativeEntryTransition}=await import('./helpers/metre-transition.mjs');
+  const page=await transitionPage(t);
+  await assertNativeReducedTransition(t,page);
+  await assertNativeEntryTransition(t,page);
 });
 
 test('Metre v6 home: tempo mark above the prompt, board art drawn on the backdrop, cobalt accent', () => {
   const home = read(INJ + 'laolao-metre-home.js');
   assert.match(home, /pk-metre-tempo/);
   assert.match(home, /pk-metre-prompt__head/);
-  const backdrop = read(INJ + 'laolao-metre-backdrop.js');
   assert.match(read(INJ + 'laolao-metre-board.js'), /pk-metre-quick__art/, '看板卡片的图在看板自己里画（背景不再画）');
-  assert.match(backdrop, /data-laolao-startup-home/);
   const skin = read(INJ + 'laolao-metre-skin.css');
   const v6 = skin.slice(skin.indexOf('第六版「总谱」'));
   assert.match(v6, /--metre-accent: #2F4BB0;/);
   assert.match(v6, /\.pk-metre-quick__card:hover \{[\s\S]{0,200}background: transparent !important;/, '看板卡片没有卡片底');
 });
 
-// ---------- 11-16 第十二稿：点哪里都是「一个音落进水里」（RIPPLE-DETAIL-PLAN-1116 §A‴） ----------
-test('Metre backdrop v12: a tap anywhere drops a note into the backdrop — a 3D ripple where you click, notes jump out, objects ride the floor, nothing is left behind', () => {
-  const head = read(INJ + 'laolao-head.fragment.html');
-  assert.match(head, /laolao-metre-backdrop\.js\?v=@hash/);
-  const ctx = {console, Math, Date};
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  vm.runInContext(read(INJ + 'laolao-metre-backdrop.js'), ctx);
-  const S = ctx.__pinkieMetreScene;
-  const cols = 360, rows = 120, band = 66;
-  const sc = S.buildScene({cols, rows, band, dark: true, home: true, lamps: ['run', 'done']});
-  const {floorY} = sc.anchors;
-  // 静的一层分两份：拿掉东西的 base 和完整的 buf；东西各成一组
-  assert.ok(sc.groups.length > 4, '谱台、椅子、指挥台各记成一组');
-  let diff = 0; for (let i = 0; i < sc.buf.length; i++) if (sc.buf[i] !== sc.base[i]) { diff++; assert.ok(sc.obj[i], 'buf 和 base 只在东西上不同'); }
-  assert.ok(diff > 0);
-  const still = new Uint32Array(cols * rows); S.compose(sc, 0, false, [], 0, still);
-  // 点在地板中段：落点起一圈水波，地板的像素被顶起来
-  const rp = S.makeRipples(sc, 150, floorY + 30, 0);
-  assert.equal(rp.length, 1);
-  const mid = new Uint32Array(cols * rows); const top = S.compose(sc, 0, false, rp, rp[0].t0 + 120, mid);
-  let changed = 0, far = 0;
-  for (let i = 0; i < mid.length; i++) if (mid[i] !== still[i]) { changed++; if (Math.floor(i / cols) < floorY - 40) far++; }
-  assert.ok(changed > 200, '地面在动');
-  assert.equal(far, 0, '刚起波时只有落点附近在动');
-  assert.ok(top >= 0 && top < rows);
-  // 结束之后和没点过一模一样（不留残影）
-  const after = new Uint32Array(cols * rows); S.compose(sc, 0, false, rp, rp[0].t0 + S.RIPPLE_MS + 1, after);
-  assert.deepEqual(Array.from(after), Array.from(still));
-  // 点在上面的空处：波就在点的地方（不是只有下面的地板有反应），还有音符
-  const air = S.makeRipples(sc, 150, 12, 0)[0];
-  assert.ok(air.air, '地板以上的点击是地板以上的水波');
-  const up = new Uint32Array(cols * rows); S.compose(sc, 0, false, [air], air.t0 + 300, up);
-  let near = 0; for (let y = 0; y < 40; y++) for (let x = 110; x <= 190; x++) if (up[y * cols + x] !== still[y * cols + x]) near++;
-  assert.ok(near > 100, '点的地方荡开一圈');
-  assert.ok(S.SPRITES.noteEighth && S.SPRITES.noteHead, '音符和符头是像素精灵');
-  // 点在谱台上：波从它脚下起
-  const stand = sc.groups.find((g) => g && g.kind === 'stand' && g.foot < rows);
-  const hit = S.makeRipples(sc, stand.cx, stand.y0 + 3, 0)[0];
-  assert.equal(hit.group, stand.id);
-});
 
-test('Metre 11-16 night: the plane above the floor is a sheet of staff paper a note dents; the cat has more pixels and its own idle moves, and pricks its ears at a tap', () => {
-  const ctx = {console, Math, Date};
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  vm.runInContext(read(INJ + 'laolao-metre-backdrop.js'), ctx);
-  const S = ctx.__pinkieMetreScene;
-  const cols = 360, rows = 160, band = 66;
-  const sc = S.buildScene({cols, rows, band, dark: true, home: true, lamps: ['run']});
-  const still = new Uint32Array(cols * rows); S.compose(sc, 0, false, [], 0, still);
-  const air = S.makeRipples(sc, 150, 30, 0)[0];
-  // 压下去的那一刻：谱纸显出来，坑在点的地方，地平线以下不动
-  const dent = new Uint32Array(cols * rows); S.compose(sc, 0, false, [air], air.t0 + 100, dent);
-  let near = 0, below = 0;
-  for (let i = 0; i < dent.length; i++) if (dent[i] !== still[i]) { const y = Math.floor(i / cols), x = i % cols; if (y >= sc.anchors.floorY) below++; else if (Math.hypot(x - 150, y - 30) < 60) near++; }
-  assert.ok(near > 300, '谱纸和坑就在点的地方');
-  assert.equal(below, 0, '竖直面在墙和地板的交线截断');
-  // 同一个时刻画两遍完全一样；结束后不留残影
-  const again = new Uint32Array(cols * rows); S.compose(sc, 0, false, [air], air.t0 + 100, again);
-  assert.deepEqual(Array.from(again), Array.from(dent));
-  const after = new Uint32Array(cols * rows); S.compose(sc, 0, false, [air], air.t0 + S.RIPPLE_MS + 1, after);
-  assert.deepEqual(Array.from(after), Array.from(still));
-  assert.match(read(INJ + 'laolao-metre-backdrop.js'), /dispatchEvent\(new CustomEvent\('pinkie:metre-tap'/, '点背景时告诉猫');
+test('Metre cat reacts to backdrop taps and nods on the beat', async t => {
   // 猫：多一档毛的冷光，几段自己的小动作帧，都是 16×16、最高 8 帧每秒
-  const cat = require(path.join(ROOT, INJ, 'laolao-metre-cat-frames.js'));
+  const {data:cat} = await nativeCat(t);
   assert.ok(cat.PALETTE.R, '毛的冷光一档');
   assert.ok(cat.STATES.idle.frames[0].join('').includes('R'));
   for (const name of ['nod', 'groom', 'swish', 'perk']) {
@@ -513,65 +450,6 @@ test('Metre 11-16 night: the plane above the floor is a sheet of staff paper a n
   const source = read(INJ + 'laolao-metre-cat.js');
   assert.match(source, /addEventListener\('pinkie:metre-tap', onTap\)/, '背景被点时竖耳朵');
   assert.match(source, /name: 'nod', own: true/);
-});
-
-// ---------- 11-16 夜（二）：空中点一下，声音落到地板上接着荡开；谱线跟着波走，不留一块不动的谱纸 ----------
-test('Metre 11-16 night 2: a tap above the floor also ripples the floor below (stands ride it, lamps flash), and the staff paper travels with the ring', () => {
-  const ctx = {console, Math, Date};
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  vm.runInContext(read(INJ + 'laolao-metre-backdrop.js'), ctx);
-  const S = ctx.__pinkieMetreScene;
-  const cols = 580, rows = 239, band = 126;
-  const sc = S.buildScene({cols, rows, band, dark: true, home: true, lamps: ['run', 'done']});
-  const {floorY} = sc.anchors;
-  const still = new Uint32Array(cols * rows); S.compose(sc, 0, false, [], 0, still);
-  const rs = S.makeRipples(sc, 250, 90, 0);
-  assert.equal(rs.length, 2, '竖直面一个 + 落到地板上的回声一个');
-  const [air, echo] = rs;
-  assert.ok(air.air && echo.echo && !echo.air, '回声是地板上的波');
-  assert.ok(echo.t0 > air.t0 && echo.t0 - air.t0 <= 360, '涟漪走到墙脚（最晚 360ms）才落到地板上');
-  const rowsChanged = (buf, y0, y1) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = 0; x < cols; x++) if (buf[y * cols + x] !== still[y * cols + x]) n++; return n; };
-  const early = new Uint32Array(cols * rows); S.compose(sc, 0, false, rs, air.t0 + 100, early);
-  assert.equal(rowsChanged(early, floorY, rows), 0, '还没落地时地板不动');
-  const late = new Uint32Array(cols * rows); S.compose(sc, 0, false, rs, echo.t0 + 600, late);
-  assert.ok(rowsChanged(late, floorY, rows) > 300, '落地后地板荡开');
-  // 回声没有自己的符头和音符：只看地板以上，单独画回声和什么都不点一样
-  const only = new Uint32Array(cols * rows); S.compose(sc, 0, false, [echo], echo.t0 + 200, only);
-  const objTop = Math.min(...sc.groups.filter(Boolean).map((g) => g.y0));
-  assert.equal(rowsChanged(only, 0, objTop - 6), 0, '回声不在空中画东西（谱台跟着地板起伏，它们以上不动）');
-  // 谱纸跟着波走：涟漪走完以后不留一块不动的谱纸
-  const tail = new Uint32Array(cols * rows); S.compose(sc, 0, false, [air], air.t0 + 1150, tail);
-  // （音符还在往上飘，只看落点下面那半圈）
-  assert.ok(rowsChanged(tail, 110, floorY) < 40, '涟漪走完，谱纸也隐回去');
-  const mid = new Uint32Array(cols * rows); S.compose(sc, 0, false, [air], air.t0 + 500, mid);
-  assert.ok(rowsChanged(mid, 110, floorY) > 200, '涟漪走的时候，谱纸跟着亮');
-  const after = new Uint32Array(cols * rows); S.compose(sc, 0, false, rs, echo.t0 + S.RIPPLE_MS + 1, after);
-  assert.deepEqual(Array.from(after), Array.from(still), '都走完了不留残影');
-});
-
-// ---------- 11-16 夜（三）：点在下面几排谱台附近，最近的那个谱台灯亮一拍（一开始那版的交互，加回来） ----------
-test('Metre 11-16 night 3: a tap near a stand lights its lamp for a beat, alongside the ripple', () => {
-  const ctx = {console, Math, Date};
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  vm.runInContext(read(INJ + 'laolao-metre-backdrop.js'), ctx);
-  const S = ctx.__pinkieMetreScene;
-  const opts = {cols: 580, rows: 239, band: 126, dark: true, home: true, lamps: ['run', 'done']};
-  const sc = S.buildScene(opts);
-  const off = sc.anchors.slots.findIndex((sl) => sl.state === 'off' && sl.depth === 1);
-  const sl = sc.anchors.slots[off];
-  assert.equal(S.nearestSlot(sc, sl.cx + 2, sl.base - 20), off, '点在谱台上 / 旁边：找到它');
-  assert.equal(S.nearestSlot(sc, sl.cx, 5), -1, '上面空处离谱台远：不亮');
-  const lit = S.buildScene({...opts, flash: off});
-  assert.equal(lit.anchors.slots[off].state, 'tap', '不亮的灯亮成 tap 色');
-  let near = 0, far = 0;
-  for (let i = 0; i < sc.buf.length; i++) if (sc.buf[i] !== lit.buf[i]) { const x = i % opts.cols; if (Math.abs(x - sl.cx) < 40) near++; else far++; }
-  assert.ok(near > 40, '灯和光晕亮起来');
-  assert.equal(far, 0, '只有那一个谱台');
-  const src = read(INJ + 'laolao-metre-backdrop.js');
-  assert.match(src, /const slot = nearestSlot\(scene, x, y\);/, '运行时点击会找最近的谱台');
-  assert.match(src, /if \(ripples\.length && canvas\) \{ flashTimer = setTimeout\(off, 120\); return; \}/, '波纹走完再熄灯');
 });
 
 test('Metre guide sentence is read-only: clicking it does not put it into the composer', () => {
@@ -651,7 +529,7 @@ test('idle CPU: the cat wakes only when a frame changes and slows its idle acts 
 });
 
 // ---------- 11-23 在现有设计上打磨：颜色只留一套、总谱字体统一、首页画带让开输入框、全页一个拍子 ----------
-test('Metre 11-23 polish: one day and one night colour block, the score board speaks one type voice, the home band clears the composer, one shared beat', () => {
+test('Metre 11-23 polish: one day and one night colour block, the score board speaks one type voice, the home band clears the composer, one shared beat', async t => {
   const skin = read(INJ + 'laolao-metre-skin.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const roots = [...skin.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /--metre-bg\s*:/.test(m[2])).map((m) => m[1].trim());
   assert.equal(roots.length, 2, '只有日间、深色两段在定 --metre-bg');
@@ -665,59 +543,13 @@ test('Metre 11-23 polish: one day and one night colour block, the score board sp
   assert.doesNotMatch(board, /\.pk-mb-score__part strong \{[^}]*ellipsis/, '声部标题不截断');
   assert.match(board, /\.pk-mb-score__line\.is-empty \{ position: absolute;/, '没有说明文字的行不留空白，按钮浮在右边');
   assert.match(read(INJ + 'laolao-metre-board-data.js'), /if \(!bits\.length\) line\.classList\.add\('is-empty'\);/);
-  const backdrop = read(INJ + 'laolao-metre-backdrop.js');
-  assert.match(backdrop, /window\.innerHeight - Math\.max\(col\.bottom, under\?\.bottom \|\| 0\) - 16/, '首页画带不高过输入框下沿');
-  assert.match(backdrop, /timer = setTimeout\(tick, live \? STEP - \(Date\.now\(\) % STEP\) : BEAT - \(Date\.now\(\) % BEAT\)\);/, '背景的摆锤和呼吸落在全页共用的拍子格子上');
   assert.match(read(INJ + 'laolao-metre-cat.js'), /idleAct\.name === 'nod' \? Math\.floor\(\(Date\.now\(\) % BEAT_MS\) \/ BEAT_MS \* def\.frames\.length\)/, '猫点头跟同一个钟');
-  assert.match(read(INJ + 'laolao-metre-brand.js'), /\(Date\.now\(\) % \(BEAT \* 2\)\) \/ \(BEAT \* 2\)/, '标志页的摆跟同一个钟');
-  // 首页地平线以上退一档，但谱台本身不退：buf 和 base 仍然只在东西上不同
-  const ctx = {console, Math, Date};
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  vm.runInContext(backdrop, ctx);
-  const S = ctx.__pinkieMetreScene;
-  for (const dark of [true, false]) {
-    const home = S.buildScene({cols: 360, rows: 160, band: 66, dark, home: true, lamps: ['run']});
-    const chat = S.buildScene({cols: 360, rows: 160, band: 66, dark, home: false, lamps: ['run']});
-    assert.ok(home.upDim > 0 && !chat.upDim, '只有首页退');
-    for (let i = 0; i < home.buf.length; i++) if (home.buf[i] !== home.base[i]) assert.ok(home.obj[i], 'buf 和 base 只在东西上不同');
-  }
+  const {assertNativeBrandBeat} = await import('./helpers/metre-brand.mjs');
+  await assertNativeBrandBeat(t);
 });
 
 // ---------- 11-23 动画：灯换状态的过渡、空闲呼吸、总谱滑入滑出和刷新过渡、弹层淡入、关键词那排点 ----------
-test('Metre 11-23 motion: lamps blink and dim on a change, the stage breathes when idle, the board slides and its refresh moves, popovers rise, keyword dots light up; reduced motion has none', () => {
-  const src = read(INJ + 'laolao-metre-backdrop.js');
-  assert.match(src, /const LAMP_SEQ = \{run: \[/, '灯换状态有过渡');
-  assert.match(src, /if \(previewLamps \|\| reduced\(\)\) \{ realLamps = real; lampAnims\.clear\(\); return real; \}/, '预览和减少动效时直接换');
-  assert.match(src, /UNWATCHED_MS = 60_000/, '一分钟没人碰就不呼吸');
-  assert.match(src, /const breathing = \(\) => !still\(\) && Date\.now\(\) - lastInput < UNWATCHED_MS;/);
-  const ctx = {console, Math, Date};
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  vm.runInContext(src, ctx);
-  const S = ctx.__pinkieMetreScene;
-  for (const dark of [true, false]) {
-    const opts = {cols: 580, rows: 239, band: 126, dark, home: true};
-    const at = (lamp) => S.buildScene({...opts, lamps: [lamp]});
-    const [run, dim1, dim2, done] = ['run', 'dim1', 'dim2', 'done'].map(at);
-    const diff = (a, b) => a.buf.reduce((n, v, i) => n + (v !== b.buf[i]), 0);
-    assert.ok(diff(run, dim1) > 0 && diff(dim1, dim2) > 0 && diff(dim2, done) > 0, '在奏 → 做完中间有两档');
-    // 呼吸：只动舞台口的天幕，不动谱台、指挥台；不呼吸时和原来一模一样
-    const still = new Uint32Array(opts.cols * opts.rows); S.compose(run, 0, false, [], 0, still);
-    run.breath = 3;
-    const deep = new Uint32Array(opts.cols * opts.rows); S.compose(run, 0, false, [], 0, deep);
-    const {sky} = run.anchors;
-    let inside = 0;
-    for (let i = 0; i < deep.length; i++) if (deep[i] !== still[i]) {
-      const x = i % opts.cols, y = Math.floor(i / opts.cols);
-      assert.ok(x >= sky.x0 && x <= sky.x1 && y >= sky.y0 && y < sky.y1 && !run.obj[i], '只在天幕里');
-      inside++;
-    }
-    assert.ok(inside > 200, '天幕在呼吸');
-    run.breath = 0;
-    const back = new Uint32Array(opts.cols * opts.rows); S.compose(run, 0, false, [], 0, back);
-    assert.deepEqual(Array.from(back), Array.from(still));
-  }
+test('Metre board slides and refreshes', () => {
   const skin = read(INJ + 'laolao-metre-skin.css');
   for (const name of ['pk-metre-board-in', 'pk-metre-board-out', 'pk-metre-new', 'pk-metre-grow', 'pk-metre-slide', 'pk-metre-pop-in', 'pk-metre-dots']) assert.match(skin, new RegExp(`@keyframes ${name} \\{`), name);
   assert.match(skin, /\[data-metre-pop\] \{[^}]*animation: pk-metre-pop-in 208ms/, '弹层 ¼ 拍淡入');
@@ -738,17 +570,10 @@ test('Metre 11-23 motion: lamps blink and dim on a change, the stage breathes wh
 });
 
 // ---------- 11-23 整页进场 / 换页（用户：「整页的进场和换页动画，像 Son Daven」） ----------
-test('Metre 11-24 page moments: the count-in lifts the baton and lands the score on the downbeat; a session switch turns the page; home lights and the melodic prompt are called directly; a low band keeps only a staff; reduced motion has none', () => {
-  const transition = read(INJ + 'laolao-metre-transition.js');
-  assert.doesNotMatch(transition, /LaolaoMetreCat/, '小猫去掉了（用户 11-23）');
-  assert.match(transition, /const COVER = 380, OPEN = 420, B = 250, FIRST = 450, HOLD = 1250;/, '第 1 版「音符跳动」的时间线，总长约 1.67 秒');
-  assert.match(transition, /if \(!alive\) return;\n      window\.dispatchEvent\(new CustomEvent\('pinkie:metre-sweep'/, '翻开时告诉页面');
-  assert.match(read(INJ + 'laolao-head.fragment.html'), /<script defer src="\/laolao-metre-stagefx\.js\?v=@hash"><\/script>/);
-  const fx = read(INJ + 'laolao-metre-stagefx.js');
-  assert.doesNotMatch(fx.replace(/\/\*[\s\S]*?\*\//g, ''), /setInterval|MutationObserver|window\.__/, '不加定时器循环、观察器、全局名');
-  assert.match(fx, /while \(stopTurn === stop && metre\(\) && !reduced\(\) && \(t = \(performance\.now\(\) - t0\) \* 580 \/ 320\) < 580\)/, '翻谱 320ms 并允许中断');
-  assert.match(fx, /src\.dataset\.podX/, '指挥台位置读 backdrop 的锚点');
-  for (const f of ['turn', 'lights', 'melody']) assert.match(fx, new RegExp('function ' + f + '\\([^)]*\\) \\{[\\s\\S]{0,240}reduced\\(\\)'), f + '：减少动效时不做');
+test('Metre 11-24 page moments: the count-in lifts the baton and lands the score on the downbeat; a session switch turns the page; home lights and the melodic prompt are called directly; a low band keeps only a staff; reduced motion has none', async t => {
+  const {assertNativeEntryTransition}=await import('./helpers/metre-transition.mjs');
+  await assertNativeEntryTransition(t);
+  assert.doesNotMatch(read(INJ + 'laolao-head.fragment.html'), /laolao-metre-stagefx\.js/);
   const home = read(INJ + 'laolao-metre-home.js');
   assert.match(home, /window\.addEventListener\('pinkie:metre-sweep', \(\) => enter\(false\)\);/);
   assert.match(home, /window\.addEventListener\('pinkie:session-selected', onSwitch\);/);
@@ -756,10 +581,6 @@ test('Metre 11-24 page moments: the count-in lifts the baton and lands the score
   assert.match(home, /window\.PinkieMetreStage\?\.lights\(\)/);
   assert.match(home, /window\.PinkieMetreStage\?\.melody\(line\)/);
   assert.doesNotMatch(home, /setInterval|requestAnimationFrame|new MutationObserver|'pk-metre-sweep'/);
-  const backdrop = read(INJ + 'laolao-metre-backdrop.js');
-  assert.match(backdrop, /Math\.max\(144, window\.innerHeight/, '首页画带最矮 144px');
-  assert.match(backdrop, /const lowBand = home && bandCss < 180;/, '矮于 180px 只留五线谱');
-  assert.match(backdrop, /canvas\.dataset\.podX = String\(scene\.anchors\.podX\);/);
   const skin = read(INJ + 'laolao-metre-skin.css');
   assert.doesNotMatch(skin, /pk-metre-bars|pk-metre-sweep/, '竖条显出和指挥线让给翻谱');
   assert.match(skin, /\[data-metre-band-low\] canvas\.pk-metre-backdrop \{ visibility: hidden; \}/);

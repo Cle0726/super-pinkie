@@ -10,6 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
+import {bootControlUi} from '../../tests/helpers/control-ui-native.mjs';
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
@@ -20,7 +21,6 @@ const read = (name) => fs.readFileSync(fileURLToPath(new URL('../../ui/injection
 const skin = read('laolao-metre-skin.css');
 const css = read('laolao-metre-engine.css');
 const js = read('laolao-metre-engine.js');
-const upstreamJs = read('laolao-metre-engine-upstream.js');
 
 const page = (night) => `<!doctype html><html data-laolao-mode="metre"${night ? ' data-pinkie-night' : ''} lang="zh-CN"><head>
 <style>${skin}</style><style>${css}</style>
@@ -62,7 +62,11 @@ try {
       await tab.goto(ORIGIN + '/chat?session=agent%3Ametre%3Ashots762');
       await tab.evaluate(mockGateway);
       await tab.addScriptTag({content: js});
-      await tab.addScriptTag({content: upstreamJs});
+      await tab.evaluate(() => localStorage.setItem('laolao:active-mode', 'metre'));
+      await bootControlUi(tab, () => typeof window.Pinkie?.metreEngineUpstream?.modelLabel === 'function');
+      // Match Product overlay order: retained skin/engine CSS follows the native bundle.
+      await tab.addStyleTag({content: `${skin}\n${css}`});
+      await tab.evaluate(() => document.documentElement.setAttribute('data-laolao-mode', 'metre'));
       const chip = tab.locator('.agent-chat__composer-controls > .pk-eng-chip').first();
       await chip.waitFor({timeout: 15_000});
       const shot = async (state) => {

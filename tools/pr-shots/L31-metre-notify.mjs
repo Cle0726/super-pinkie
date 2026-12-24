@@ -8,7 +8,7 @@
 //   notify-read     打开那个会话以后：unread 被原有的已读逻辑清掉，圈消失
 //   notify-classic  对照：项目模式（long-conversation，1440 × 日夜）同样的事件，新文件不记未读、不改样式
 // Metre 1440 每格另测一次「页面看不见」（document.hidden 临时置真）：标题前缀、系统通知（页面里的 Notification 桩）、回来后标题恢复。
-// 注入对照：每格把 laolao-metre-notify.css 停用再量一次那一行的计算样式；项目模式前后必须完全相同、Metre 必须不同。
+// 注入对照：每格只停用内核未读圆圈样式再量一次那一行的计算样式；项目模式前后必须完全相同、Metre 必须不同。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -68,12 +68,12 @@ const fireDone = (page, key, runId) => page.evaluate(({key, runId, text}) => {
   fire('chat', {sessionKey: key, runId, state: 'final', message: {role: 'assistant', content: [{type: 'text', text}]}});
 }, {key, runId, text: TEXT});
 const waitUnread = (page, key, want) => page.waitForFunction(({key, want}) => {
-  const row = [...document.querySelectorAll('.session-row-host[data-session-key]')].find((n) => n.dataset.sessionKey === key);
+  const row = [...document.querySelectorAll('.session-row-host[data-session-key]')].find((n) => n.dataset.sessionKey === key && n.offsetWidth > 0);
   return Boolean(row) && row.classList.contains('pk-ml-unread') === want;
 }, {key, want}, {timeout: 15_000}).then(() => true, () => false);
 // 那一行（行、左边记号、会话名、会话名前的伪元素）的计算样式
 const rowStyle = (page, key) => page.evaluate((key) => {
-  const row = [...document.querySelectorAll('.session-row-host[data-session-key]')].find((n) => n.dataset.sessionKey === key);
+  const row = [...document.querySelectorAll('.session-row-host[data-session-key]')].find((n) => n.dataset.sessionKey === key && n.offsetWidth > 0);
   if (!row) return null;
   const pick = (n, pseudo) => { if (!n) return null; const s = getComputedStyle(n, pseudo); return [s.boxShadow, s.backgroundColor, s.fontWeight, s.color, s.content, s.width, s.height, s.display]; };
   const dot = row.querySelector(':scope > .pk-ml-dot'), name = row.querySelector('.sidebar-recent-session__name');
@@ -82,12 +82,26 @@ const rowStyle = (page, key) => page.evaluate((key) => {
     visible: r.width > 0 && r.right > 0 && r.left < window.innerWidth};
 }, key);
 const withoutMine = async (page, key) => {
-  const found = await page.evaluate(() => { const l = document.querySelector('link[href*="laolao-metre-notify.css"]'); if (l) l.disabled = true; return Boolean(l); });
-  await page.waitForTimeout(100);
-  const style = await rowStyle(page, key);
-  await page.evaluate(() => { const l = document.querySelector('link[href*="laolao-metre-notify.css"]'); if (l) l.disabled = false; });
-  await page.waitForTimeout(100);
-  return {found, style};
+  const rule = await page.evaluateHandle(() => {
+    for (const sheet of document.styleSheets) {
+      if (sheet.href && new URL(sheet.href).origin !== location.origin) continue;
+      for (const rule of sheet.cssRules) {
+        const selector = rule.selectorText || '';
+        if (selector.includes('.pk-ml-unread') && selector.includes('.pk-ml-dot') &&
+            selector.includes('idle') && rule.style.boxShadow) return rule;
+      }
+    }
+    throw Error('未找到内核未读圆圈样式');
+  });
+  const shadow = await rule.evaluate(rule => rule.style.removeProperty('box-shadow'));
+  try {
+    await page.waitForTimeout(100);
+    return {found: true, style: await rowStyle(page, key)};
+  } finally {
+    await rule.evaluate((rule, shadow) => rule.style.boxShadow = shadow, shadow);
+    await rule.dispose();
+    await page.waitForTimeout(100);
+  }
 };
 const patches = (page) => page.evaluate(() => window.__l31Patches || []);
 

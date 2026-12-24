@@ -321,7 +321,6 @@ test('current runtime keeps the classic single-chat shell instead of the upstrea
   const css = read('ui/injections/laolao-classic-shell.css');
   const js = read('ui/injections/laolao-classic-shell.js');
   const sideCss = read('ui/injections/laolao-side-layout.css');
-  const sideJs = read('ui/injections/laolao-side-layout.js');
   const mac = read('installer/macos/apply-theme.sh');
   const windows = read('installer/windows/apply-theme.ps1');
   assert.match(css, /--oc-assistant-reserve-right: 0px/);
@@ -355,8 +354,6 @@ test('current runtime keeps the classic single-chat shell instead of the upstrea
   assert.match(js, /isFallbackRail/);
   assert.match(js, /laolaoFallbackRail/);
   assert.match(js, /#pinkie-party-entry, :scope > #pinkie-roundtable-entry/);
-  assert.match(sideJs, /nav-section--more/);
-  assert.match(sideJs, /requestAnimationFrame/);
   assert.match(js, /chat-workspace-rail--collapsed/);
   assert.match(js, /碧琪设置/);
   assert.match(js, /laolao-classic-account-avatar/);
@@ -364,7 +361,13 @@ test('current runtime keeps the classic single-chat shell instead of the upstrea
   assert.match(js, /learning: "今天想学点什么？"/);
   assert.match(css, /data-pinkie-native-glass="1"/);
   assert.match(css, /\.laolao-splash, \.laolao-mode-transition/);
-  require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-classic-shell.css','laolao-classic-shell.js','laolao-side-layout.css','laolao-side-layout.js','laolao-memory.css','laolao-memory.js']});
+  require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-classic-shell.css','laolao-classic-shell.js','laolao-side-layout.css','laolao-memory.css','laolao-memory.js']});
+});
+
+test('native sidebar More repairs duplicate legacy buttons and a replaced host in actual bundle', {timeout:120000}, async () => {
+  const {checkNativeSideLayout}=await import('./helpers/native-side-layout-check.mjs');
+  const result=await checkNativeSideLayout();
+  assert.deepEqual(result.map(row=>row.theme),['day','night']);
 });
 
 test('bundle keeps user state external and first launch uses bundled executables', () => {

@@ -120,7 +120,7 @@ test('B22 real page: in Metre the laser entry stays hidden on /cron and nothing 
         // 反例：把隐藏规则换回原来的选择器，激光笔按钮必须重新露出来（被「侧栏交互图标」那条压过）。
         const swapped = await page.evaluate(({nu, old}) => {
           for (const sh of document.styleSheets) {
-            if (!/laolao-metre-skin\.css/.test(sh.href || '')) continue;
+            if (!sh.ownerNode?.matches?.('style[data-cle-skin="metre"]')) continue;
             for (let i = 0; i < sh.cssRules.length; i++) {
               const r = sh.cssRules[i];
               // 只认隐藏规则本身：同时带激光笔入口和新选择器（皮肤里更早还有别的规则也列了 #pinkie-power-entry）。

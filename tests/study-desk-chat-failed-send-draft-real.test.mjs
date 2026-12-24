@@ -29,7 +29,7 @@ test('学习台：发送失败只恢复未碰过的草稿，不覆盖等待期�
             });
             return original(method, ...args);
           };
-          window.__pinkieStudyDesk.go('deskchat');
+          window.Pinkie.learning.desk.go('deskchat');
         });
         const chat = page.locator('#pinkie-desk-chat');
         const field = chat.getByRole('textbox', {name: '学习台聊天输入'});

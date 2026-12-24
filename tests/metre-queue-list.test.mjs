@@ -1,18 +1,28 @@
-// 11-24 第 5 轮追加：Metre 的待发送一条（laolao-metre-queue.js）和侧栏会话列表的整理（laolao-metre-list.js），真浏览器里跑。
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {nativeSkinRules,selectorKey} from './helpers/native-skin-style.mjs';
+import {metreNativeRules,metreRuleText} from './helpers/metre-native-style-subsets.mjs';
+// 11-24 第 5 轮追加：Metre 的待发送一条（内核）和侧栏会话列表的整理（laolao-metre-list.js），真浏览器里跑。
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const inj = (f) => fileURLToPath(new URL('../ui/injections/' + f, import.meta.url));
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+const launch = () => launchRealBrowser(engine, playwright());
 let browserPromise;
 const getBrowser = () => browserPromise || (browserPromise = launch());
 after(async () => { if (browserPromise) await (await browserPromise).close(); });
 
-const PAGE = `<!doctype html><html data-laolao-mode="metre"><head><style>
+async function queuePage(page) {
+  await page.route('http://queue.test/**', route => route.fulfill({contentType:'text/html', body: PAGE}));
+  await page.goto('http://queue.test/');
+  await page.evaluate(() => localStorage.setItem('laolao:active-mode', 'metre'));
+}
+
+const PAGE = `<!doctype html><html data-laolao-mode="metre"><head><meta charset="utf-8"><style>
   body{margin:0;font:14px sans-serif} .chat-main{width:900px;margin:40px auto}
   .agent-chat__composer-combobox{width:780px;margin:0 auto;padding:12px 46px;box-sizing:border-box;border:1px solid #ccc}
   textarea{width:100%;padding:0;border:0;font:16px sans-serif}
@@ -27,7 +37,7 @@ test(`Metre queue: one 30px line on the composer’s top edge; expanded rows are
   const context = await browser.newContext({viewport: {width: 1200, height: 700}});
   try {
     const page = await context.newPage();
-    await page.setContent(PAGE);
+    await queuePage(page);
     await page.evaluate(() => {
       const pane = document.querySelector('openclaw-chat-pane'), log = window.log = [];
       pane.state = {sessionKey: 'agent:metre:main', chatQueue: ['第一条：把发版说明里第三节的截图换成新的，顺便检查所有链接是不是都还能打开', '第二条', '第三条', '第四条', '第五条', '第六条']
@@ -37,7 +47,7 @@ test(`Metre queue: one 30px line on the composer’s top edge; expanded rows are
       window.__laolaoQueueSteer = {steerQueued: (p, id) => { log.push('steer:' + id); return Promise.resolve(); }};
     });
     await page.addStyleTag({path: inj('laolao-metre-skin.css')});
-    await page.addScriptTag({path: inj('laolao-metre-queue.js')});
+    await bootControlUi(page, () => !!window.PinkieMetreQueue);
     await page.evaluate(() => window.PinkieMetreQueue.render());
     const box = (sel) => page.locator(sel).first().boundingBox();
     const bar = await box('.pk-mq__bar'), comp = await box('.agent-chat__composer-combobox'), mq = await box('.pk-mq');
@@ -71,14 +81,21 @@ test(`Metre queue: the native big card never shows — 0 ms and 300 ms after the
   const context = await browser.newContext({viewport: {width: 1200, height: 700}});
   try {
     const page = await context.newPage();
-    await page.setContent(PAGE);
+    await queuePage(page);
     await page.evaluate(() => {
       document.querySelector('.chat-queue').remove();
       document.querySelector('openclaw-chat-pane').state = {sessionKey: 'agent:metre:main', chatQueue: [], requestUpdate() {}};
     });
     await page.addStyleTag({path: inj('laolao-metre-skin.css')});
-    await page.addStyleTag({path: inj('laolao-metre-display.css')});
-    await page.addScriptTag({path: inj('laolao-metre-queue.js')});
+    await bootControlUi(page, () => !!window.PinkieMetreQueue);
+    // Keep the original insertion signal in this isolated fixture. Load only
+    // the packaged animation rule and its keyframes, not retired Product CSS.
+    const nativeRules = await metreNativeRules();
+    const animation = nativeRules.filter(rule => rule.selector && selectorKey(rule.selector) === 'html[data-laolao-mode=metre] :is(.chat-queue,.chat-queue__item)' && rule.text.includes('pk-mq-born'));
+    const keyframes = nativeRules.filter(rule => rule.keyframe === 'pk-mq-born');
+    assert.equal(animation.length, 1, 'native queue insertion animation is present');
+    assert.equal(keyframes.length, 1, 'native queue insertion keyframes are present');
+    await page.addStyleTag({content: [...animation, ...keyframes].map(metreRuleText).join('\n')});
     const item = (id, text) => `<div class="chat-queue__item" data-pinkie-queue-id="${id}" style="height:72px"><div class="chat-queue__text">${text}</div></div>`;
     const h0 = await page.evaluate((html) => {
       const pane = document.querySelector('openclaw-chat-pane');
@@ -203,13 +220,13 @@ test(`Metre keeps the native 6px scrollbar (sidebar list is not squeezed by a 15
   } finally { await context.close(); }
 });
 
-test('wiring: only Metre calls the list decorator; both scripts are in the head and owned by a region; no timers or observers', () => {
+test('wiring: only Metre calls the list decorator; queue is native and the list remains in its region; no timers or observers', async () => {
   const read = (f) => fs.readFileSync(inj(f), 'utf8');
   const sessionList = read('laolao-session-list.js');
   assert.match(sessionList, /if \(api\.mode === 'metre'\) window\.PinkieMetreList\?\.decorate\(groups, \[\.\.\.rows, \.\.\.\(cached\?\.dispatched \|\| \[\]\)\], api\);/);
   assert.equal((sessionList.match(/window\.PinkieMetreList\?\.decorate\s*\(/g) || []).length, 1, 'the Metre branch is the only decorator call');
   const head = read('laolao-head.fragment.html');
-  for (const f of ['laolao-metre-queue.js', 'laolao-metre-list.js']) {
+  for (const f of ['laolao-metre-list.js']) {
     assert.match(head, new RegExp(`<script defer src="/${f.replace('.', '\\.')}\\?v=@hash"></script>`));
     assert.ok(read('regions.json').includes(`"${f}"`));
     const src = read(f).replace(/\/\*[\s\S]*?\*\//g, '');
@@ -219,6 +236,9 @@ test('wiring: only Metre calls the list decorator; both scripts are in the head 
   assert.match(skin, /\.chat-queue > \.chat-queue__title \{ display: none !important; \}/, '原生标题从第一帧起就藏，不等 .pk-mq');
   assert.match(skin, /\.chat-queue > \.chat-queue__list \{ position: absolute; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; \}/, '原生大卡片从第一帧起不占位');
   assert.doesNotMatch(skin, /\.chat-queue:has\(> \.pk-mq\)/, '不再靠 :has(.pk-mq) 才藏');
-  assert.match(read('laolao-metre-queue.js'), /animationName === 'pk-mq-born'/, '排队区插进来的那一帧就画那一条');
-  assert.ok(read('laolao-metre-display.css').includes('html[data-laolao-mode="metre"] :is(.chat-queue, .chat-queue__item) { animation: pk-mq-born 1ms; }'), '插进来那一帧的空动画只在 Metre');
+  for (const f of ['laolao-head.fragment.html', 'regions.json']) assert.doesNotMatch(read(f), /laolao-metre-queue\.js/);
+  const rules = await nativeSkinRules();
+  const animation = rules.filter(rule => selectorKey(rule.selector) === 'html[data-laolao-mode=metre] :is(.chat-queue,.chat-queue__item)' && Object.values(rule.decl).some(value => value.includes('pk-mq-born')));
+  assert.equal(animation.length, 1, '插进来那一帧的空动画只有一条');
+  assert.ok(Object.values(animation[0].decl).some(value => /(?:1ms|0\.001s)/.test(value)), '插进来那一帧的空动画只在 Metre');
 });

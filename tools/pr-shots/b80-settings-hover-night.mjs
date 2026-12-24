@@ -2,7 +2,7 @@
 // B80（进阶调节弹层夜间悬停对比度）的 PR 截图脚本，约定照 tools/pr-shots/minimal.mjs：
 // node <脚本> --out <目录>，写 PNG + 追加 <目录>/shots.jsonl，另写 report.json（量到的前景 / 底色 / 对比度）。
 // 真页面 settings 场景，1440×900 / 820×1180 × 日 / 夜 × 改后 / 改前。
-// 改前：同页停用 laolao-power-settings.css，换成按 tests/b80-settings-hover-night.test.mjs 反例同一套替换还原的旧写法。
+// 改前：同页从实际 CSSOM 撤回 B80 六条夜间规则和日间重置描边，不停用内核整张样式表。
 // 每格 window.__pinkiePower.open() 后量关闭钮静止 / 悬停文字、重置钮边框 / 文字，悬停关闭钮后拍整页。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,15 +15,6 @@ const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
 fs.mkdirSync(out, {recursive: true});
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
-const read = (f) => fs.readFileSync(path.join(repoRoot, 'ui/injections', f), 'utf8');
-
-const PS = read('laolao-power-settings.css');
-const RESET_DAY = '#pinkie-power .pinkie-power__reset { border: 1.5px solid #b0648c;';
-if (!PS.includes(RESET_DAY)) throw new Error('日间重置钮描边没有命中，脚本与 CSS 不同步');
-const PS_OLD = PS.replace(/\/\* B80 夜：[^\n]*\*\/\n(?:[^\n]+\n)+?\n/, '')
-  .replace(RESET_DAY, '#pinkie-power .pinkie-power__reset { border: 1.5px solid var(--pp-line);');
-if (PS_OLD === PS) throw new Error('改前替换没有命中，脚本与 CSS 不同步');
-
 const MEASURE = ([sel, kind]) => {
   const parse = (s) => { const m = /rgba?\(([^)]+)\)/.exec(s || ''); if (!m) return null; const v = m[1].split(/[\s,/]+/).filter(Boolean).map(Number); return {r: v[0], g: v[1], b: v[2], a: v.length > 3 ? v[3] : 1}; };
   const over = (t, u) => ({r: t.r * t.a + u.r * (1 - t.a), g: t.g * t.a + u.g * (1 - t.a), b: t.b * t.a + u.b * (1 - t.a), a: 1});
@@ -64,15 +55,49 @@ const report = [];
 const lines = [];
 
 async function swapToOld(page) {
-  await page.evaluate((ps) => {
-    for (const link of document.querySelectorAll('link[rel="stylesheet"]')) {
-      if (/laolao-power-settings\.css/.test(link.getAttribute('href') || '')) link.disabled = true;
+  // Remove the precise B80 rules from the installed CSSOM, including a
+  // second legacy copy if present. Adding a lower-specificity old sheet
+  // would leave native positives active and invalidate the screenshot.
+  const counts = await page.evaluate(() => {
+    const key = selector => selector.replace(/["']/g, '').replace(/\s+/g, '');
+    const night = ':is(html[data-pinkie-night],html[data-theme-mode=dark],html[data-theme=dark],html[data-color-scheme=dark])';
+    const selectors = [
+      night + '#pinkie-power.pinkie-power__close',
+      night + '#pinkie-power.pinkie-power__close:hover',
+      night + '#pinkie-power.pinkie-power__reset',
+      night + '#pinkie-power.pinkie-power__reset:hover',
+      'html[data-pinkie-night]#pinkie-power-entry:hover',
+      'html[data-pinkie-night][data-pinkie-power-open]#pinkie-power-entry',
+    ];
+    const hits = Array(selectors.length + 1).fill(0);
+    const visit = owner => {
+      for (let index = owner.cssRules.length - 1; index >= 0; index--) {
+        const rule = owner.cssRules[index];
+        if (rule.selectorText && rule.style) {
+          const normalized = key(rule.selectorText);
+          if (normalized === '#pinkie-power.pinkie-power__reset' && rule.style.border) {
+            rule.style.setProperty('border', '1.5px solid var(--pp-line)');
+            hits[selectors.length]++;
+            continue;
+          }
+          // The night reset rule that sets background/color predates B80.
+          // Only remove the later border-color rules.
+          const hit = selectors.indexOf(normalized);
+          if (hit >= 0 && (hit !== 2 && hit !== 3 || rule.style.borderColor)) {
+            owner.deleteRule(index);
+            hits[hit]++;
+          }
+        } else if (rule.cssRules) visit(rule);
+      }
+    };
+    for (const sheet of document.styleSheets) {
+      try { visit(sheet); } catch (error) {
+        if (error.name !== 'SecurityError') throw error;
+      }
     }
-    const style = document.createElement('style');
-    style.id = 'b80-before';
-    style.textContent = ps;
-    document.head.appendChild(style);
-  }, PS_OLD);
+    return hits;
+  });
+  if (counts.some(count => count === 0)) throw new Error('B80 改前规则未完整匹配：' + JSON.stringify(counts));
   await page.waitForTimeout(200);
 }
 

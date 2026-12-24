@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -30,45 +31,8 @@ const countLines = text => {
   return total;
 };
 
-test('P1-N4 学习台「切换模式」按钮直接点 .laolao-mode-switcher 本身（不是它的子 button）', () => {
-  const js = read('ui/injections/laolao-study-desk.js');
-  assert.match(js, /document\.querySelector\('\.laolao-mode-switcher, \.laolao-mode-button'\)\?\.click\(\)/,
-    '星标按钮应直接匹配 button.laolao-mode-switcher（或其别名 .laolao-mode-button）');
-  assert.doesNotMatch(js, /document\.querySelector\('\.laolao-mode-switcher button, \.laolao-mode-button'\)/,
-    '旧选择器 `.laolao-mode-switcher button` 取到 null，点星标打不开菜单，不能回退');
-});
-
-test('P1-N4 夜间「营地 / 手账」选中胶囊改用玫红夜间高亮，不再是刺眼白底', () => {
-  const css = read('ui/injections/laolao-game-hud.css');
-  const nightPill = css.split('\n').find(line => line.startsWith('#pinkie-study-desk[data-theme="night"] .pkg-seg button[aria-selected="true"]'));
-  assert.ok(nightPill, '找不到夜间选中胶囊规则');
-  assert.match(nightPill, /background:rgba\(240,103,159,\.24\)/);
-  assert.match(nightPill, /color:#F59AC2/);
-  assert.match(nightPill, /box-shadow:inset 0 0 0 1px rgba\(240,103,159,\.45\)/);
-  assert.doesNotMatch(nightPill, /background:var\(--pkg-ink\);color:#1C1620/,
-    '夜间不能再沿用白底黑字（与营地暗色不搭）');
-});
-
-test('P2-N1 1280×720 紧凑：小书缩小 + 营地/右栏间距收紧，且只在 max-height:760px 内生效', () => {
-  const css = read('ui/injections/laolao-game-hud.css');
-  // 默认版式（1440×900 视觉基线）保持原值。
-  const baseBook = css.split('\n').find(line => line.startsWith('#pinkie-study-desk .pkg-entry__book{'));
-  assert.ok(baseBook, '找不到 .pkg-entry__book 基础规则');
-  assert.match(baseBook, /top:10px;right:12px;width:30px;height:40px/, '1440×900 默认小书尺寸不能改');
-  // 紧凑规则必须放在 max-height:760px 的媒体查询里。
-  const mediaStart = css.indexOf('@media (max-height:760px)');
-  assert.ok(mediaStart !== -1, '缺少 @media (max-height:760px) 紧凑规则');
-  const mediaBlock = css.slice(mediaStart);
-  assert.match(mediaBlock, /#pinkie-study-desk \.pkg-entry__book\{top:6px;right:8px;width:22px;height:28px\}/,
-    '紧凑下小书要缩到 22×28 并贴到右上角，避免压住「地图」');
-  assert.match(mediaBlock, /#pinkie-study-desk \.view\.pkg-camp\{gap:12px;padding-block:14px 16px\}/,
-    '紧凑下营地纵向间距收紧，给右栏今日列表腾高度');
-  assert.match(mediaBlock, /#pinkie-study-desk \.pkg-camp__body\{gap:16px\}/);
-  assert.match(mediaBlock, /#pinkie-study-desk \.pkg-side\{gap:10px\}/);
-  // 紧凑规则里不许改横向 padding（否则会把 ≤640 卡片档的左右 padding 覆盖掉）。
-  assert.doesNotMatch(mediaBlock, /\.view\.pkg-camp\{[^}]*padding:14px 22px/, '紧凑规则不要用横向 padding，交给容器查询');
-});
-
+// 学习台星标直接点击模式按钮的行为由 study-desk-ui.test.cjs 在浏览器验证。
+// 营地日夜配色和 720p 紧凑布局现由内核 study-game-modes.test.ts 覆盖。
 test('视觉基线是 1280×800（不是 1440×900），本波只动非基线的夜间配色与 max-height 布局', () => {
   const png = fs.readFileSync(path.join(ROOT, 'tests/visual/baseline/study-desk-day.png'));
   // PNG IHDR：宽高在 16..24 字节，大端 uint32。
@@ -80,18 +44,18 @@ test('视觉基线是 1280×800（不是 1440×900），本波只动非基线的
   assert.ok(height > 760, '紧凑规则阈值必须低于基线高度，否则会改到基线像素');
 });
 
-test('P1-N4 夜间空心星描边提到 #6F617D，实心星不变', () => {
-  const css = read('ui/injections/laolao-desk-kit.css');
-  const hollowNight = css.split('\n').find(line => line.includes('.pk-star:not([data-s])') && line.includes('--ss:#6F617D'));
-  assert.ok(hollowNight, '缺少夜间空心星 --ss:#6F617D 规则');
-  assert.match(hollowNight, /:is\(#pinkie-study-desk\[data-theme="night"\],html\[data-pinkie-night\]\) \.pk-ink/);
-  // 实心 / 半颗 / 金色星的描边来源不变。
-  const base = css.split('\n').find(line => line.startsWith('.pk-star{'));
-  assert.match(base, /--ss:var\(--pk-rule-2\)/, '基础空心星仍走 --pk-rule-2');
+test('P1-N4 夜间空心星描边提到 #6F617D，实心星不变', async () => {
+  const css = await controlStyles('.pk-star:not([data-s])', '.pk-star[data-s=half]');
+  const rule = /:is\(#pinkie-study-desk\[data-theme=["']?night["']?\],html\[data-theme-mode=["']?dark["']?\]\) \.pk-ink \.pk-star:not\(\[data-s\]\)[^{]*\{([^}]*)\}/.exec(css);
+  assert.ok(rule, '缺少原生夜间空心星规则');
+  assert.match(rule[1], /--ss:\s*#6f617d\b/i);
+  const base = /(?:^|})\.pk-star\{([^}]*)\}/.exec(css);
+  assert.ok(base, '基础原生星规则缺失');
+  assert.match(base[1], /--ss:\s*var\(--pk-rule-2\)/);
   for (const state of ['half', 'full', 'gold']) {
-    const line = css.split('\n').find(l => l.startsWith(`.pk-star[data-s="${state}"]{`));
-    assert.ok(line, `找不到 .pk-star[data-s="${state}"] 规则`);
-    assert.doesNotMatch(line, /#6F617D/, `${state} 星的描边不能被夜间空心星规则改掉`);
+    const item = new RegExp('\\.pk-star\\[data-s=["\']?' + state + '["\']?\\]\\{([^}]*)\\}').exec(css);
+    assert.ok(item, `找不到原生 .pk-star[data-s="${state}"] 规则`);
+    assert.doesNotMatch(item[1], /#6f617d/i);
   }
 });
 
@@ -134,11 +98,8 @@ test('P2-N8 白板缩放提示按平台显示 ⌘ / Ctrl', () => {
   assert.doesNotMatch(js, /' · Ctrl \+ 滚轮缩放'/, '不能再硬编码 Ctrl');
 });
 
-test('本波 7 个注入文件的行数与 !important 计数与基线/例外一致（棘轮）', () => {
+test('本波剩余注入文件的行数与 !important 计数与基线/例外一致（棘轮）', () => {
   const files = [
-    'ui/injections/laolao-study-desk.js',
-    'ui/injections/laolao-game-hud.css',
-    'ui/injections/laolao-desk-kit.css',
     'ui/injections/laolao-desk-reward.css',
     'ui/injections/laolao-workbench.css',
     'ui/injections/laolao-metre-engine.css',
