@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {metreNativeRules, metreRuleText} from './helpers/metre-native-style-subsets.mjs';
 
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'webkit';
 let browser;
@@ -28,10 +29,27 @@ async function fixture(t, width = 1440, reducedMotion) {
     localStorage.setItem('laolao:active-mode', 'metre');
   });
   const file = name => fileURLToPath(new URL('../ui/injections/laolao-metre-' + name, import.meta.url));
-  for (const js of ['board.js', 'prompts.js', 'home.js']) await page.addScriptTag({path: file(js)});
-  // Product still owns the board and home; the real Control UI now supplies their stage effects.
-  await bootControlUi(page, () => !!window.PinkieMetreStage && !!window.Pinkie?.metreInteraction && document.documentElement.hasAttribute('data-pinkie-metre-interaction-native'));
-  for (const css of ['board.css', 'keys.css', 'skin.css', 'chat.css']) await page.addStyleTag({path: file(css)});
+  await page.addScriptTag({path: file('board.js')});
+  // Publish the real native prompt catalogue and stage effects before loading
+  // the retained Product home. The isolated fixture still exercises that
+  // legacy owner's synchronous interactions, so dispose the real native home
+  // and release its configurable ownership slot rather than faking a bridge.
+  await bootControlUi(page, () => !!window.PinkieMetreStage && !!window.Pinkie?.metreInteraction && !!window.LaolaoMetrePrompts?.categories?.length && typeof window.__pinkieMetreHome?.destroy === 'function' && document.documentElement.hasAttribute('data-pinkie-metre-interaction-native'));
+  assert.equal(await page.evaluate(() => {
+    window.__pinkieMetreHome.destroy();
+    return Reflect.deleteProperty(window, '__pinkieMetreHome');
+  }), true, 'release the disposed native home before mounting Product home');
+  await page.addScriptTag({path: file('home.js')});
+  assert.equal(await page.evaluate(() => typeof window.__pinkieMetreHome?.pickPrompt === 'function' && typeof window.__pinkieMetreHome?.destroy !== 'function'), true, 'the retained Product home owns the fixture');
+  for (const css of ['board.css', 'keys.css', 'skin.css']) await page.addStyleTag({path: file(css)});
+  // Preserve the original final Metre chat layer using the packaged CSSOM,
+  // not a second copy of the whole compiled stylesheet or the retired file.
+  const chat = (await metreNativeRules()).filter(rule => rule.keyframe === 'pk-metre-pin-flash' ||
+    /\[data-laolao-mode=["']?metre["']?\]/.test(rule.selector || '') &&
+    (/--metre-chat-small\s*:/.test(rule.text) ||
+      /\.(?:slash-menu|chat-reply-pill|chat-reply-preview|chat-new-messages|chat-timeline-overflow|msg-meta|chat-group-timestamp|code-block-|pinkie-outline|chat-attachment-|pk-metre-pin|chat-split-view__pane)/.test(rule.selector)));
+  assert.ok(chat.some(rule => /--metre-chat-small\s*:/.test(rule.text)), 'native Metre chat style coverage');
+  await page.addStyleTag({content: chat.map(metreRuleText).join('\n')});
   await page.waitForSelector('.pk-metre-prompt__next', {state: 'attached'});
   return page;
 }

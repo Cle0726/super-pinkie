@@ -62,7 +62,6 @@ test('学习台开发中入口：点击、键盘和分屏均不跳转；不挂�
       timer = setTimeout(() => el.classList.remove('laolao-toast--show'), 2600);
     };
   });
-  await page.addStyleTag({path: injection('laolao-study-desk.css')});
   await bootControlUi(page, () => !!document.querySelector('.pinkie-desk-entry') && !!window.Pinkie?.learning?.reminder && !!window.Pinkie?.learning?.library);
 
   const initialUrl = page.url();

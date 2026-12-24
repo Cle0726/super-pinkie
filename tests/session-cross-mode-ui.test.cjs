@@ -145,24 +145,73 @@ test('one day/night switch on the chat page, two different controls no longer sh
   }
 });
 
-// 碧琪的线条图标 (laolao-icons.js): one shared set, every caller keeps its old icon as the fallback.
-test('the icon set is one module, loaded before its callers, and every entry falls back to what it drew before', () => {
-  const window = {};
-  vm.runInNewContext(source('laolao-icons.js'), {window});
-  const icons = window.PinkieIcons;
-  assert.deepEqual(plain(icons.names), ['new-session', 'temp', 'search', 'works', 'moon', 'sun', 'wand', 'globe', 'more']);
-  for (const name of icons.names) {
-    const svg = icons.markup(name);
-    assert.ok(svg.startsWith(`<svg class="pinkie-ic" data-pinkie-ic="${name}" viewBox="0 0 24 24" aria-hidden="true">`) && svg.endsWith('</svg>'), name);
-    assert.equal(/<img|href=|url\(|<script/i.test(svg), false, `${name} is plain inline line art`);
-    assert.equal((svg.match(/<(g|svg)\b/g) || []).length, (svg.match(/<\/(g|svg)>/g) || []).length, `${name} is balanced`);
+// Native replacement for the shared nine-icon registry. Verify actual compiled
+// code and the cold installed page, not a copy of the discontinued script.
+test('the native icon set is one module, ready for its callers, and every entry keeps the original fallback', async () => {
+  const {installRealControlUi, startRealUiServer, launchRealBrowser, openRealScenePage} = await import('./visual/lib/real-harness.mjs');
+  const {createHash} = require('node:crypto');
+  const installed = installRealControlUi();
+  const server = await startRealUiServer({...installed, ports: [0]});
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
+  const {page, context, pageErrors, failedRequests} = await openRealScenePage(browser, server.origin, 'sidebar-expanded', 'day');
+  try {
+    const icons = await page.evaluate(() => {
+      const api = window.PinkieIcons;
+      return {
+        names: [...api.names],
+        frozen: Object.isFrozen(api) && Object.isFrozen(api.names),
+        markups: Object.fromEntries(api.names.map(name => [name, api.markup(name)])),
+        nodes: Object.fromEntries(api.names.map(name => [name, api.node(name)?.outerHTML])),
+        unknownMarkup: api.markup('nope'),
+        unknownNode: api.node('nope') === null,
+        nodeSource: api.node.toString(),
+        markupName: api.markup.name,
+      };
+    });
+    assert.deepEqual(icons.names, ['new-session', 'temp', 'search', 'works', 'moon', 'sun', 'wand', 'globe', 'more']);
+    assert.ok(icons.frozen);
+    // SHA-256 hashes of the original nine markup strings at Product 61d4dc60.
+    const hashes = [
+      'dcd9a1bf4e7105847431597d79c0272ec6e800f776d656c475b9352d186eb3dc',
+      '4bcc5047cfd6635644178c1a8de26ae45ace6a9ff04fd6b13ace42841514ee05',
+      'be24cbe3641ad4daac21170b0ec95c25e32df8d516c5500dea1426e21dec88aa',
+      'd34f1fc2733571a8f3a190d941bbec06b2657978639ac47150a310b7d77f4b53',
+      '2c6dd93b36e0b000e103f89dd445acb82b72ba553e5ec8c95ffec3992414f233',
+      '60a2e17e633be772a688775d60957dc163e070d545aa8044057f854abaa86cf3',
+      'b3e15995cf4deb0df9a6985a96cf5340e5d6c95351070102b763bee099c9322f',
+      '250d8c36041c7e5071d82c000f68e5b5ad2827f4b1be9cd8f448bf46f4983ade',
+      '09f8116cd11f06d7cb34c9913470f0a3908f7e0ee33c616d0f2da5e0651dcbc9',
+    ];
+    for (const [index, name] of icons.names.entries()) {
+      const svg = icons.markups[name];
+      assert.ok(svg.startsWith(`<svg class="pinkie-ic" data-pinkie-ic="${name}" viewBox="0 0 24 24" aria-hidden="true">`) && svg.endsWith('</svg>'), name);
+      assert.equal(/<img|href=|url\(|<script/i.test(svg), false, `${name} is plain inline line art`);
+      assert.equal((svg.match(/<(g|svg)\b/g) || []).length, (svg.match(/<\/(g|svg)>/g) || []).length, `${name} is balanced`);
+      assert.equal(createHash('sha256').update(svg).digest('hex'), hashes[index], `${name}: original SVG bytes`);
+      assert.ok(icons.nodes[name]?.includes(`data-pinkie-ic="${name}"`), `${name}: real SVG node`);
+    }
+    assert.equal(icons.unknownMarkup, '');
+    assert.equal(icons.unknownNode, true);
+    // Exercise the actual compiled node method in a realm without document.
+    // Supply its actual markup function binding from the byte-checked registry,
+    // rather than reimplementing the function/guard under test.
+    assert.match(icons.markupName, /^[A-Za-z_$][\w$]*$/);
+    assert.equal(vm.runInNewContext('(' + icons.nodeSource + ')("search")', {
+      [icons.markupName]: name => icons.markups[name] || '',
+    }), null, 'no document: nothing to build, callers fall back');
+    assert.equal(await page.locator('script[src*="laolao-icons.js"]').count(), 0);
+    assert.ok(await page.locator('.sidebar-new-session > .pinkie-new-session-ic[data-pinkie-ic="new-session"]').count(), 'native registry available to cold new-session consumer');
+    assert.ok(await page.locator('.pinkie-sidebar-entry--search [data-pinkie-ic="search"]').count(), 'cold search uses native icon');
+    assert.ok(await page.locator('.pinkie-sidebar-entry--artifacts [data-pinkie-ic="works"]').count(), 'cold works uses native icon');
+    assert.deepEqual(pageErrors, []);
+    assert.deepEqual(failedRequests, []);
+  } finally {
+    await context.close();
+    await browser.close();
+    await server.close();
+    installed.cleanup();
   }
-  assert.equal(icons.markup('nope'), '');
-  assert.equal(icons.node('search'), null, 'no document: nothing to build, callers fall back');
-  const head = source('laolao-head.fragment.html');
-  const at = name => head.indexOf('/' + name);
-  assert.ok(at('laolao-icons.js') > 0 && at('laolao-icons.js') < at('laolao-session-list.js'), 'before the first script that asks for an icon');
-  assert.equal(/<script defer src="\/laolao-icons\.js/.test(head), false, 'synchronous, like the session list that uses it');
+  assert.doesNotMatch(source('laolao-head.fragment.html'), /laolao-icons\.js/);
   has(source('laolao-session-list.js'), "window.PinkieIcons?.node('search')||entryIcon(");
   has(source('laolao-session-list.js'), "window.PinkieIcons?.node('works')||entryIcon(");
   has(source('laolao-session-list.js'), "newSession.prepend(art);", 'the native plus is Lit-owned: it is hidden by CSS, never replaced');

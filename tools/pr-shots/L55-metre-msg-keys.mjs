@@ -5,7 +5,7 @@
 // 每格（Metre：1440 / 820 × 日夜；对照：项目模式 long-conversation，1440 × 日夜）拍：
 //   msg-keys  助手消息底部只剩一个复制键（T3 #5）；用户消息的「复制」「编辑」点得到、时间戳排在它们左边（T3 #6）
 //   msg-edit  点「编辑」后改了重发的编辑框在对话栏里、「发送」看得见（T3 #6，820 宽时改前出界）
-// 注入对照：每一格都把 laolao-metre-display.css 临时停用再量一次。
+// 原生对照：在真实页面 CSSOM 临时停用原 Metre display 的 T3#5/#6 六条规则，再量同一页面。
 //   项目模式两次必须完全相同（本次改动对其他模式不起作用）；Metre 两次必须不同（改动确实生效）。结果写在 report.json / shots.jsonl。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,18 +62,45 @@ const editState = (page) => page.evaluate(() => {
   return {l: Math.round(b.left), r: Math.round(b.right), w: Math.round(b.width), thL: Math.round(t.left), thR: Math.round(t.right),
     minWidth: getComputedStyle(box).minWidth, sendVisible: Boolean(s && s.width > 0 && s.right <= innerWidth && s.left >= 0)};
 });
-const toggleMine = (page, off) => page.evaluate((o) => {
-  const l = document.querySelector('link[href*="laolao-metre-display.css"]');
-  if (l) l.disabled = o;
-  return Boolean(l);
-}, off);
+// Only suspend the six original T3 selectors, not the full bundled stylesheet.
+// The other mode is an important control: it must be unaffected.
+const suspendMine = (page) => page.evaluateHandle(() => {
+  const key = value => value.replace(/["']/g, '').replace(/\s*([=,()>+~])\s*/g, '$1').replace(/\s+/g, ' ').trim();
+  const selectors = new Set([
+    'html[data-laolao-mode="metre"] .chat-group.assistant .chat-group-footer-actions:has(.pinkie-msg-row) > openclaw-tooltip > .chat-copy-btn',
+    'html[data-laolao-mode="metre"] .chat-group.user:has(.pinkie-msg-row) .chat-group-footer',
+    'html[data-laolao-mode="metre"] .chat-group.user .chat-bubble > .pinkie-msg-row',
+    'html[data-laolao-mode="metre"] .chat-group.user:has(.chat-bubble[data-pinkie-editing]) .chat-group-messages',
+    'html[data-laolao-mode="metre"] .chat-group.user .chat-bubble[data-pinkie-editing]',
+    'html[data-laolao-mode="metre"] .chat-group.user .chat-bubble[data-pinkie-editing] .pinkie-msg-edit',
+  ].map(key));
+  const matches = [];
+  const seen = new Set();
+  const visit = rules => {
+    for (const rule of rules) {
+      if (rule.selectorText && rule.style && selectors.has(key(rule.selectorText))) {
+        seen.add(key(rule.selectorText));
+        matches.push({rule, text: rule.style.cssText});
+      } else if (rule.cssRules) visit(rule.cssRules);
+    }
+  };
+  for (const sheet of document.styleSheets) {
+    try { visit(sheet.cssRules); } catch { /* unrelated cross-origin font sheets */ }
+  }
+  if (seen.size !== selectors.size || matches.length !== selectors.size) throw new Error(`期望六条原生 Metre T3 规则，实际 ${matches.length} / ${seen.size}`);
+  for (const {rule} of matches) rule.style.cssText = '';
+  return matches;
+});
 const without = async (page, measure) => {
-  const found = await toggleMine(page, true);
-  await page.waitForTimeout(150);
-  const style = await measure(page);
-  await toggleMine(page, false);
-  await page.waitForTimeout(150);
-  return {found, style};
+  const removed = await suspendMine(page);
+  try {
+    await page.waitForTimeout(150);
+    return {found: true, style: await measure(page)};
+  } finally {
+    await removed.evaluate(items => { for (const {rule, text} of items) rule.style.cssText = text; });
+    await removed.dispose();
+    await page.waitForTimeout(150);
+  }
 };
 
 async function cell(sceneId, theme, width) {

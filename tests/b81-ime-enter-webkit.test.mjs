@@ -1,16 +1,19 @@
 // B81（#426 补测）：macOS 中文输入法组字时按 Enter 上屏，@ 提及弹层不能被这一下选中，也不能把消息发出去。
 // Safari / WebKit 的顺序是 compositionend 先到、随后的 keydown 是 isComposing=false + keyCode 229；
 // Chromium 是 keydown 先到、isComposing=true。Playwright 没有 IME 接口，这里在真浏览器里按两种顺序派发合成事件，
-// 加载真的 laolao-metre-prefs.js 和 laolao-session-tools.js，原生发送按 chat-page 快照的规则建模（组字或 229 不发）。
+// 加载正式包原生 Metre 偏好和 laolao-session-tools.js；下方另以实际原生 composer 验证 Queue Steer IME 及负对照。
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {installRealControlUi, startRealUiServer, openRealScenePage, launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
-const PREFS = read('ui/injections/laolao-metre-prefs.js');
+const installed=installRealControlUi();
+const index=fs.readFileSync(path.join(installed.controlUiDir,'index.html'),'utf8');
+const entry='/'+index.match(/<script\b[^>]*type="module"[^>]*src="([^"]+)"/)[1].replace(/^\.?\//,'');
 const TOOLS = read('ui/injections/laolao-session-tools.js');
 const PICK_GUARD = `(event.key === 'Enter' || event.key === 'Tab') && !event.isComposing && event.keyCode !== 229`;
 const SEND_GUARD = `event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 && !sendingExpanded`;
@@ -18,6 +21,10 @@ const SESSION = 'agent:metre:dashboard:main';
 const OTHER = {key: 'agent:metre:dashboard:s1', title: '周报草稿'};
 
 const HELPER = `
+// The fixture represents the already-mounted, ready native chat pane; use a real div
+// rather than upgrading an incomplete <openclaw-chat-pane> custom element.
+const originalQuery=document.querySelector.bind(document);
+document.querySelector=(sel)=>sel==='openclaw-chat-pane'||sel==='openclaw-chat-pane[active]'?originalQuery('#seat2-host'):originalQuery(sel);
 window.b81 = {sent: 0, hooks: 0, handled: []};
 window.__laolaoSidebar = {mode: 'metre', gwRequest: async (method) => {
   if (method === 'sessions.list') return {sessions: [{key: ${JSON.stringify(OTHER.key)}, label: ${JSON.stringify(OTHER.title)}, updatedAt: 2}]};
@@ -27,7 +34,7 @@ window.__laolaoSidebar = {mode: 'metre', gwRequest: async (method) => {
   return {ok: false, error: 'stub'};
 }};
 document.querySelector('openclaw-chat-pane').state = {sessionKey: ${JSON.stringify(SESSION)}, chatAttachments: [], handleSendChat: async (text) => { window.b81.handled.push(text); }};
-const ta = () => document.querySelector('textarea');
+const ta = () => document.querySelector('#b81-input');
 ta().addEventListener('keydown', (e) => {
   if (e.isComposing || e.keyCode === 229) return;
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); window.b81.sent += 1; }
@@ -57,9 +64,9 @@ window.b81.commit = (order, data) => {
 window.b81.look = () => ({value: ta().value, sent: window.b81.sent, hooks: window.b81.hooks, handled: window.b81.handled.length,
   popup: Boolean(document.querySelector('.pinkie-mention .pinkie-mention__item'))});
 `;
-// 碧琪共用 Enter 钩子（queue-steer / resume / immersion / companion）：从真文件里取守卫行原样装进页面，挂在 session-tools 之后，
+// 尚留在 Product 的三个 Enter 钩子（resume / immersion / companion）仍取原始守卫，挂在 session-tools 之后；原生 Queue Steer 单独覆盖。
 // 守卫放行一次就 hooks + 1。修复前它们只看 isComposing，WebKit 上屏那一下（isComposing=false、229）会被当成发送。
-const HOOK_FILES = ['laolao-queue-steer.js', 'laolao-resume.js', 'laolao-immersion.js', 'laolao-companion.js'];
+const HOOK_FILES = ['laolao-resume.js', 'laolao-immersion.js', 'laolao-companion.js'];
 const HOOK_RE = /document\.addEventListener\("keydown", \((e|event)\) => \{\n\s+(if \(\1\.key !== "Enter"[^\n]*\) return;)\n/;
 const guards = (strip229) => HOOK_FILES.map((f) => {
   const m = read('ui/injections/' + f).match(HOOK_RE);
@@ -69,16 +76,27 @@ const guards = (strip229) => HOOK_FILES.map((f) => {
 const hookScript = (list) => 'const isRunning = () => false;\n' + list.map(({arg, line}) =>
   `document.addEventListener('keydown', (${arg}) => { ${line} window.b81.hooks += 1; }, true);`).join('\n');
 const HOOK = hookScript(guards(false));
-const PAGE = `<!doctype html><html data-laolao-mode="metre"><body><openclaw-chat-pane active><div class="agent-chat__input"><div class="agent-chat__composer-combobox"><textarea></textarea></div></div></openclaw-chat-pane></body></html>`;
+const PAGE = `<!doctype html><html data-laolao-mode="metre"><body><div id="seat2-host" active><div class="agent-chat__input"><div class="agent-chat__composer-combobox"><textarea id="b81-input"></textarea></div></div></div></body></html>`;
 
 async function open(browser, {sendKey, tools = TOOLS, hook = HOOK, stepTimeout = 5000}) {
   const tab = await browser.newPage();
   // 卡住的一步直接报出是哪一步，而不是吃满整条用例的超时、把原始错误吞掉。
   tab.setDefaultTimeout(stepTimeout);
-  await tab.route('http://127.0.0.1:30118/**', (route) => route.fulfill({contentType: 'text/html', body: PAGE}));
+  await tab.route('**/*', route => route.abort());
+  await tab.routeWebSocket('**/*', socket => socket.close());
+  await tab.route('http://127.0.0.1:30118/**', (route) => {
+    const pathname=new URL(route.request().url()).pathname;
+    if(pathname.startsWith('/assets/')) return route.fulfill({path:path.join(installed.controlUiDir,'assets',path.basename(pathname))});
+    return route.fulfill({contentType:'text/html',body:PAGE});
+  });
   await tab.goto('http://127.0.0.1:30118/chat?session=' + encodeURIComponent(SESSION));
+  await tab.evaluate(()=>sessionStorage.setItem('laolao:startup-home-seen','1'));
   await tab.evaluate((v) => { v ? localStorage.setItem('pinkie.metre.prefs.sendKey', v) : localStorage.removeItem('pinkie.metre.prefs.sendKey'); }, sendKey);
-  for (const content of [HELPER, PREFS, tools, hook]) await tab.addScriptTag({content});
+  for (const content of [HELPER, tools, hook]) await tab.addScriptTag({content});
+  await tab.evaluate(()=>{window.b81.bridge=window.__laolaoSidebar;window.b81.owner=window.PinkieSessionTools;});
+  await tab.addScriptTag({type:'module',url:'http://127.0.0.1:30118'+entry});
+  await tab.waitForFunction(()=>window.__pinkieMetrePrefsNative===true);
+  await tab.evaluate(()=>{window.__laolaoSidebar=window.b81.bridge;if(window.PinkieSessionTools!==window.b81.owner)throw Error('session-tools changed owner');});
   return tab;
 }
 const look = (tab) => tab.evaluate(() => window.b81.look());
@@ -87,7 +105,7 @@ const look = (tab) => tab.evaluate(() => window.b81.look());
 const settle = (tab) => tab.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
 async function mentionThenCompose(tab, order) {
-  const ta = tab.locator('textarea');
+  const ta = tab.locator('#b81-input');
   await ta.click();
   await ta.pressSequentially('@');
   await tab.waitForSelector('.pinkie-mention .pinkie-mention__item', {timeout: 5000});
@@ -107,7 +125,8 @@ before(async () => {
   let lib;
   try { lib = playwright(); } catch { skipReason = 'Playwright is not installed here'; return; }
   const t0 = Date.now();
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  const channel = process.env.PINKIE_UI_CHANNEL;
+  try { browser = await launchRealBrowser(engine === 'chromium' && ['chrome','msedge'].includes(channel) ? channel : engine, lib); }
   catch (error) { skipReason = 'no browser: ' + error.message.split('\n')[0]; return; }
   launchMs = Date.now() - t0;
   // 第一张页面（渲染进程、首次 goto / 注入脚本 / 首次键盘输入）在 CI 上也要冷启动十几秒：
@@ -118,7 +137,7 @@ before(async () => {
   await warm.close();
   warmMs = Date.now() - t1;
 }, {timeout: 180_000});
-after(async () => { await browser?.close(); });
+after(async () => { await browser?.close(); installed.cleanup(); });
 
 async function withBrowser(t, fn) {
   if (!browser) { t.skip(skipReason || 'no browser'); return; }
@@ -129,7 +148,7 @@ async function withBrowser(t, fn) {
 test('B81 前提：两处 Enter 守卫都还在 laolao-session-tools.js，Metre 拦截也认 isComposing / 229', () => {
   assert.ok(TOOLS.includes(PICK_GUARD), '提及弹层 Enter / Tab 选中的守卫');
   assert.ok(TOOLS.includes(SEND_GUARD), '带提及发送的守卫');
-  assert.match(PREFS, /event\.isComposing \|\| event\.keyCode === 229\) return;/);
+  // Native guard verified by the actual compiled module and both event orders below.
 });
 
 for (const sendKey of ['modifier-enter', '']) {
@@ -144,7 +163,7 @@ for (const sendKey of ['modifier-enter', '']) {
         assert.equal(down.keyCode, 229, tag + '：合成 keydown 的 keyCode 要是 229');
         assert.deepEqual(after, {value: '@周报', sent: 0, handled: 0, hooks: 0, popup: true}, tag + '：上屏这一下不选中、不发送、共用 Enter 钩子不放行、弹层还在');
 
-        const ta = tab.locator('textarea');
+        const ta = tab.locator('#b81-input');
         await ta.press('Enter');
         const picked = await look(tab);
         assert.equal(picked.value, `@「${OTHER.title}」 `, tag + '：上屏后再按 Enter 选中提及项');
@@ -175,11 +194,11 @@ for (const sendKey of ['modifier-enter', '']) {
   });
 }
 
-test('B81 前提：四个共用 Enter 钩子的守卫行都认 keyCode 229（同一行，不加行）', () => {
+test('B81 前提：三个保留的 Enter 钩子的守卫行都认 keyCode 229（同一行，不加行）', () => {
   for (const {f, arg, line} of guards(false)) assert.ok(line.includes(`${arg}.isComposing || ${arg}.keyCode === 229`), f + '：' + line);
 });
 
-test('B81 反例：去掉四个共用 Enter 钩子守卫里的 229，WebKit 顺序上屏那一下就会被当成发送 Enter（Chromium 顺序靠 isComposing 仍拦得住）', {timeout: 60_000}, async (t) => {
+test('B81 反例：去掉三个保留的 Enter 钩子守卫里的 229，WebKit 顺序上屏那一下就会被当成发送 Enter（Chromium 顺序靠 isComposing 仍拦得住）', {timeout: 60_000}, async (t) => {
   const stripped = guards(true);
   for (const {f, line} of stripped) assert.ok(!line.includes('229'), f);
   await withBrowser(t, async (browser, engine) => {
@@ -204,4 +223,115 @@ test('B81 反例：去掉 session-tools 的 isComposing / 229 守卫，组字上
       await tab.close();
     }
   });
+});
+
+// The fourth IME contract now lives in the bundled native composer keydown
+// and Queue Steer interception path, not another document-level hook.
+// Mutate only the exact shipped composer guard in a temporary installation,
+// never the Product source or a recreated guard in the test.
+test('B81 原生 Queue Steer 真页：两种 IME 顺序不触发追加；去掉 229 的反例只在 WebKit 顺序误追加', {timeout: 120_000}, async t => {
+  assert.ok(browser, skipReason || 'real browser unavailable');
+  const installed = installRealControlUi();
+  let server;
+  try {
+    // installRealControlUi may return a shared cached bundle. Only mutate a
+    // private, dereferenced copy owned by this run.
+    const control = path.join(installed.runDir, 'native-ime-guard-control-ui');
+    fs.cpSync(installed.controlUiDir, control, {recursive:true, dereference:true});
+    assert.ok(fs.realpathSync(control).startsWith(fs.realpathSync(installed.runDir)+path.sep),'private control UI copy');
+    assert.notEqual(fs.realpathSync(control),fs.realpathSync(installed.controlUiDir),'never mutate the installed cache');
+    const index = path.join(control, 'index.html');
+    assert.doesNotMatch(fs.readFileSync(index,'utf8'), /laolao-queue-steer\.js/,'retired injection must not load');
+    assert.equal(fs.existsSync(path.join(control,'laolao-queue-steer.js')),false,'retired injection is absent from the installed UI');
+    const assets=path.join(control,'assets');
+    const pattern=/(composerComposing\|\|([\w$]+)\.isComposing)\|\|\2\.keyCode===229(?=\)return)/g;
+    const candidates=fs.readdirSync(assets).filter(name=>/^chat-page-.*\.js$/.test(name)).map(name=>path.join(assets,name)).filter(file=>[...fs.readFileSync(file,'utf8').matchAll(pattern)].length);
+    assert.equal(candidates.length,1,'唯一的真实 composer IME 守卫模块');
+    const file=candidates[0], original=fs.readFileSync(file,'utf8');
+    assert.ok(fs.realpathSync(file).startsWith(fs.realpathSync(control)+path.sep),'mutated asset must belong to the private copy');
+    assert.equal([...original.matchAll(pattern)].length,1,'唯一的 composer IME 229 守卫');
+    const broken=original.replace(pattern,'$1');
+    assert.notEqual(broken,original,'精确反例确已移除原生 composer 229 守卫');
+    server=await startRealUiServer({...installed,controlUiDir:control,ports:[0]});
+    const isolated={async newContext(options){
+      const context=await browser.newContext(options);
+      await context.route('**/*',route=>{
+        const url=new URL(route.request().url());
+        return url.origin===server.origin||['data:','blob:','about:'].includes(url.protocol)?route.continue():route.abort();
+      });
+      await context.routeWebSocket('**/*',socket=>socket.close());
+      return context;
+    }};
+    for(const negative of [false,true]) {
+      fs.writeFileSync(file,negative?broken:original);
+      for(const order of ['webkit','chromium']) {
+        const {page,context,pageErrors,failedRequests}=await openRealScenePage(isolated,server.origin,'long-conversation','day');
+        try {
+          const setup=await page.evaluate(()=>{
+            const pane=document.querySelector('openclaw-chat-pane'),st=pane.state;
+            const calls=window.b81Native={calls:[],next:0};
+            window.__fake.state.activeRuns.add('ime-test-run');
+            window.__fake.setTransport({autoCompleteNormal:false});
+            st.connected=true;st.chatRunId='ime-test-run';st.chatStream='synthetic running';st.chatSending=false;st.chatQueue=[];
+            st.handleSendChat=async function(){
+              const text=st.chatMessage,id='ime-'+(++calls.next);
+              calls.calls.push(['send',text]);
+              st.chatQueue=[...st.chatQueue,{id,text,sessionKey:st.sessionKey,sendAttempts:0}];
+              st.handleChatDraftChange('');pane.requestUpdate();
+            };
+            st.steerQueuedChatMessage=async function(id){
+              calls.calls.push(['steer',id]);
+              st.chatQueue=st.chatQueue.map(row=>row.id===id?{...row,kind:'steered',pendingRunId:st.chatRunId}:row);
+              pane.requestUpdate();return {status:'accepted'};
+            };
+            st.handleAbortChat=async()=>{calls.calls.push(['abort']);};
+            st.retryQueuedChatMessage=async()=>{calls.calls.push(['retry']);};
+            window.__laolaoQueueRecovery={pruneDelivered:async()=>[]};
+            pane.requestUpdate();
+            return {legacy:!!window.__laolaoQueueSteer,key:st.sessionKey};
+          });
+          assert.equal(setup.legacy,false,'原生队列所有者，旧注入不存在');
+          const input=page.locator('openclaw-chat-pane .agent-chat__composer-combobox textarea').first();
+          await input.fill('');
+          const before=await page.evaluate(()=>window.b81Native.calls.length);
+          assert.equal(before,0);
+          const commit=await input.evaluate((el,order)=>{
+            el.focus();
+            el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:''}));
+            el.value='合成中文草稿';
+            el.setSelectionRange(el.value.length,el.value.length);
+            el.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true,inputType:'insertCompositionText',data:el.value}));
+            const end=()=>el.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:el.value}));
+            const down=new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,cancelable:true,composed:true,isComposing:order==='chromium',keyCode:229});
+            if(down.keyCode!==229)Object.defineProperty(down,'keyCode',{get:()=>229});
+            if(order==='webkit'){end();el.dispatchEvent(down);}else{el.dispatchEvent(down);end();}
+            return {keyCode:down.keyCode,isComposing:down.isComposing};
+          },order);
+          assert.equal(commit.keyCode,229);
+          assert.equal(commit.isComposing,order==='chromium');
+          const leaked=negative&&order==='webkit';
+          if(leaked)await page.waitForFunction(()=>window.b81Native.calls.some(row=>row[0]==='steer'));
+          else await settle(page);
+          const got=await page.evaluate(()=>({calls:window.b81Native.calls,queue:document.querySelector('openclaw-chat-pane').state.chatQueue.map(row=>[row.id,row.kind]),draft:document.querySelector('openclaw-chat-pane textarea').value,run:document.querySelector('openclaw-chat-pane').state.chatRunId}));
+          t.diagnostic(JSON.stringify({negative,order,commit,got}));
+          if(leaked){
+            assert.deepEqual(got.calls,[['send','合成中文草稿'],['steer','ime-1']],'移除 229 的反例必须触发错误追加');
+            assert.deepEqual(got.queue,[['ime-1','steered']]);
+          }else{
+            assert.deepEqual(got.calls,[],'IME 上屏不提交，也不触发追加');
+            assert.deepEqual(got.queue,[]);
+            assert.equal(got.draft,'合成中文草稿');
+            await input.press('Enter');
+            await page.waitForFunction(()=>window.b81Native.calls.some(row=>row[0]==='steer'));
+            const ordinary=await page.evaluate(()=>window.b81Native.calls);
+            assert.deepEqual(ordinary,[['send','合成中文草稿'],['steer','ime-1']],'普通 Enter 恰好追加一次，验证测试确实经过原生链');
+          }
+          assert.equal(got.run,'ime-test-run','保持同一运行，不中断');
+          assert.deepEqual(pageErrors,[]);assert.deepEqual(failedRequests,[]);
+        }finally{await context.close();}
+      }
+    }
+  } finally {
+    try{await server?.close();}finally{installed.cleanup();}
+  }
 });

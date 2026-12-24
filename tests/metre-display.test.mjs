@@ -4,12 +4,23 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const inj = (f) => fileURLToPath(new URL('../ui/injections/' + f, import.meta.url));
 const read = (f) => fs.readFileSync(inj(f), 'utf8');
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+const launch = () => launchRealBrowser(engine);
+// The isolated fixture deliberately loads just the native Metre display rules.
+// Keep the surrounding historical upstream styles as the counterfactual.
+const native = (await controlStyles('pk-mq-born')).replace(/\[data-laolao-mode=metre\]/g, '[data-laolao-mode="metre"]');
+const start = native.indexOf('html[data-laolao-mode="metre"] .chat-group.assistant .chat-text table{');
+const endSelector = 'html[data-laolao-mode="metre"] .chat-group.user .chat-bubble[data-pinkie-editing] .pinkie-msg-edit{';
+const last = native.indexOf(endSelector, start);
+assert.ok(start >= 0 && last > start, 'native Metre display slice exists');
+const viewerRules = native.match(/html\[data-laolao-mode="metre"\](?::is\([^{}]+\))? \.laolao-image-viewer(?:__[\w-]+)?(?::[\w-]+)?\{[^{}]+\}/g);
+assert.ok(viewerRules?.length >= 5, 'native Metre viewer moved into its own stylesheet');
+const displayCss = native.slice(start, native.indexOf('}', last) + 1) + viewerRules.join('');
 const svg = (w, h) => 'data:image/svg+xml;base64,' + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#3b5bdb"/></svg>`).toString('base64');
 
 // 原生 control-ui（openclaw 2026.7.1-2）里决定这几处样子的原样规则，加上看图器在 laolao-theme.css 里的遮罩色。
@@ -22,7 +33,7 @@ const NATIVE = `
   .laolao-image-viewer{position:fixed;inset:0;background:rgba(54,23,42,.42)}
   :root{--metre-text:#1F1E1D;--metre-bg:#F7F6F3;--metre-surface:#FFFFFF;--metre-line:#E4E2DC;--metre-line-strong:#C9C6BE;--metre-muted:#6B6860;--metre-hover:#EFEDE8;--metre-cobalt:#2F4BD8;--metre-sans:sans-serif}`;
 const cells = (tag) => Array.from({length: 12}, (_, i) => `<${tag}>${tag === 'th' ? '列' + (i + 1) + '很宽的表头' : '内容 ' + (i + 1) + ' 一段比较长的单元格文字'}</${tag}>`).join('');
-const page = (mode) => `<!doctype html><html${mode ? ` data-laolao-mode="${mode}"` : ''}><head><style>${NATIVE}\n${read('laolao-metre-display.css')}</style></head><body>
+const page = (mode) => `<!doctype html><html${mode ? ` data-laolao-mode="${mode}"` : ''}><head><style>${NATIVE}\n${displayCss}</style></head><body>
 <div class="chat-thread"><div class="chat-group assistant"><div class="chat-text"><table><thead><tr>${cells('th')}</tr></thead><tbody><tr>${cells('td')}</tr></tbody></table></div></div>
 <div class="chat-message-images"><img class="chat-message-image" id="normal" alt="附件图片" src="${svg(1280, 720)}"></div><div class="chat-message-images"><img class="chat-message-image" id="tall" alt="附件图片" src="${svg(600, 8000)}"></div><div class="chat-message-images"><img class="chat-message-image" id="wide" alt="附件图片" src="${svg(4000, 400)}"></div><div class="chat-message-images"><img class="chat-message-image" id="broken" alt="附件图片" src="data:image/png;base64,AAAA"></div></div>
 <div class="laolao-image-viewer" id="viewer"></div></body></html>`;
@@ -64,7 +75,7 @@ test(`Metre basic display: wide tables scroll, long / wide / broken images keep 
 const DELIVERY = '.chat-bubble .chat-assistant-attachments:has(> .laolao-delivery-card){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:10px;width:100%;min-width:0}.laolao-delivery-card{display:block;min-height:120px;border:1px solid #ccc}';
 const cardsPage = (mode) => `<!doctype html><html${mode ? ` data-laolao-mode="${mode}"` : ''}><head><style>${NATIVE}
 ${DELIVERY}
-${read('laolao-metre-display.css')}</style></head><body>
+${displayCss}</style></head><body>
 <div class="chat-thread"><div class="chat-bubble"><div class="chat-assistant-attachments"><div class="laolao-delivery-card" id="c1">报告.pdf</div><div class="laolao-delivery-card" id="c2">录音.mp3</div></div></div></div></body></html>`;
 async function cardRows(browser, mode, width) {
   const p = await browser.newPage({viewport: {width, height: 700}});
@@ -88,7 +99,7 @@ test(`Metre attachment cards: one per row in a narrow window, unchanged when wid
 
 // T3#5：原生「复制为 Markdown」包在 openclaw-tooltip 里，碧琪按键行在的时候 Metre 下要藏掉（改前两个复制键并排）。
 // 只加载 laolao-metre-display.css 本身以验证它只作用于 Metre、不波及其他模式（通用规则在 laolao-message-actions.css 另测）。
-const copyPage = (mode) => `<!doctype html><html${mode ? ` data-laolao-mode="${mode}"` : ''}><head><style>${NATIVE}\n${read('laolao-metre-display.css')}</style></head><body>
+const copyPage = (mode) => `<!doctype html><html${mode ? ` data-laolao-mode="${mode}"` : ''}><head><style>${NATIVE}\n${displayCss}</style></head><body>
 <div class="chat-thread"><div class="chat-group assistant"><div class="chat-group-messages"><div class="chat-group-footer"><div class="chat-group-footer-actions">
 <openclaw-tooltip style="display:contents"><button class="btn btn--xs chat-copy-btn" id="native">复制为 Markdown</button></openclaw-tooltip>
 <div class="pinkie-msg-row pinkie-msg-row--assistant"><button class="pinkie-msg-btn" id="ours">复制</button></div>
@@ -115,7 +126,7 @@ test(`Metre message footer: one copy key, native Markdown copy hidden when ours 
 // 下面仿真页面：皮肤那条定位规则 + 原生页脚（时间戳靠右，opacity .72 自成一层，所以盖在按键上）。改后：两个键中心点得到自己，时间戳在按键行左边。
 const SKIN_ROW = 'html[data-laolao-mode="metre"] .chat-group.user .chat-bubble{position:relative}html[data-laolao-mode="metre"] .chat-group.user .pinkie-msg-row{position:absolute;right:0;top:100%;margin-top:4px}';
 const ROW_CSS = '.chat-group{display:flex;flex-direction:column;align-items:flex-end;width:756px}.chat-group-messages{display:flex;flex-direction:column;align-items:flex-end;width:100%}.chat-bubble{padding:10px 14px;border:1px solid #ccc}.pinkie-msg-row{display:flex;gap:2px}.pinkie-msg-btn{width:26px;height:26px;padding:0;border:0}.chat-group-footer{display:flex;justify-content:flex-end;align-items:center;gap:8px;width:514px;height:24px}.chat-group-timestamp{font-size:11px;white-space:nowrap;opacity:.72}';
-const userRowPage = (mode) => `<!doctype html><html data-laolao-mode="${mode}"><head><style>${ROW_CSS}\n${SKIN_ROW}\n${read('laolao-metre-display.css')}</style></head><body>
+const userRowPage = (mode) => `<!doctype html><html data-laolao-mode="${mode}"><head><style>${ROW_CSS}\n${SKIN_ROW}\n${displayCss}</style></head><body>
 <div class="chat-thread" style="padding:40px"><div class="chat-group user"><div class="chat-group-messages"><div class="chat-bubble">把第三节的截图换掉<div class="pinkie-msg-row pinkie-msg-row--user"><button class="pinkie-msg-btn" id="cp">复</button><button class="pinkie-msg-btn" id="ed">编</button></div></div>
 <div class="chat-group-footer"><div class="chat-group-footer__meta"><time class="chat-group-timestamp" id="ts">2026年11月24日 3:19</time></div></div></div></div></div></body></html>`;
 
@@ -143,7 +154,7 @@ test(`Metre user message: copy / edit keys are clickable, the timestamp sits to 
 
 // T3#6：编辑框在 820 宽时出界（碧琪 .pinkie-msg-edit 固定 min-width: min(520px, 70vw)，Metre 对话栏 752 宽、消息列 max 68%）。
 const EDIT_CSS = '.chat-thread{width:752px;margin-left:34px}.chat-group{display:flex;justify-content:flex-end;width:100%}.chat-group-messages{width:100%;max-width:min(900px,68%);display:flex;flex-direction:column;align-items:flex-end}.chat-bubble{max-width:min(85%,600px);padding:9px 16px;border:1px solid #ccc}.pinkie-msg-edit{margin-top:8px;display:flex;flex-direction:column;gap:8px;min-width:min(520px,70vw)}.pinkie-msg-edit textarea{width:100%;box-sizing:border-box}.chat-bubble[data-pinkie-editing] > :not(.pinkie-msg-edit){display:none}';
-const editPage = (mode) => `<!doctype html><html data-laolao-mode="${mode}"><head><style>body{margin:0}${EDIT_CSS}\n${read('laolao-metre-display.css')}</style></head><body>
+const editPage = (mode) => `<!doctype html><html data-laolao-mode="${mode}"><head><style>body{margin:0}${EDIT_CSS}\n${displayCss}</style></head><body>
 <div class="chat-thread" id="th"><div class="chat-group user"><div class="chat-group-messages"><div class="chat-bubble" data-pinkie-editing="1"><span>原文</span>
 <div class="pinkie-msg-edit" id="box"><textarea>再把链接都检查一遍</textarea><div><button id="send">发送</button></div></div></div></div></div></div></body></html>`;
 
@@ -165,11 +176,11 @@ test(`Metre edit-and-resend box stays inside the thread at 820 and keeps a usabl
   } finally { await browser.close(); }
 });
 
-test('wiring: laolao-metre-display.css is in the head after the Metre keys and backstage, owned by the Metre region, Metre-only, and adds no !important', () => {
+test('wiring: native Metre display rules loaded in the packaged bundle, Metre-only, and add no !important', () => {
   const head = read('laolao-head.fragment.html');
-  assert.match(head, /<link rel="stylesheet" href="\/laolao-metre-keys\.css\?v=@hash">\n<script defer src="\/laolao-metre-backstage\.js\?v=@hash"><\/script>\n<link rel="stylesheet" href="\/laolao-metre-display\.css\?v=@hash">\n/);
-  assert.ok(/"id": "metre"[\s\S]*?"laolao-metre-display\.css"/.test(read('regions.json')), 'registered in the Metre region');
-  const all = read('laolao-metre-display.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  assert.doesNotMatch(head, /laolao-metre-display\.css/, 'retired stylesheet not registered twice');
+  assert.doesNotMatch(read('regions.json'), /laolao-metre-display\.css/, 'retired stylesheet removed from region ownership');
+  const all = displayCss.replace(/\/\*[\s\S]*?\*\//g, '');
   assert.ok(!all.includes('!important'));
   // 关键帧不是选择器规则：先剥出来，只许动 opacity（16:10 打回第 2 条的 pk-mq-born 只是插进来那一帧的信号）
   const frames = [...all.matchAll(/@keyframes ([\w-]+)\s*\{((?:[^{}]*\{[^}]*\})*)\s*\}/g)];

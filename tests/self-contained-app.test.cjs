@@ -317,7 +317,7 @@ test('startup splash controller is mounted once and tolerates the current app sh
   require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-splash.js']});
 });
 
-test('current runtime keeps the classic single-chat shell instead of the upstream control console', () => {
+test('current runtime keeps the classic single-chat shell instead of the upstream control console', async () => {
   const css = read('ui/injections/laolao-classic-shell.css');
   const js = read('ui/injections/laolao-classic-shell.js');
   const sideCss = read('ui/injections/laolao-side-layout.css');
@@ -343,11 +343,7 @@ test('current runtime keeps the classic single-chat shell instead of the upstrea
   assert.match(sideCss, /laolao-usage__chip\[data-fit-hidden\]/);
   assert.match(sideCss, /chat-pane__header \*/);
   assert.match(sideCss, /data-usage-key="runtime"/);
-  const usageJs = read('ui/injections/laolao-usage-stats.js');
-  assert.match(usageJs, /el\.dataset\.usageKey = def\.key/);
-  assert.match(usageJs, /FIT_HIDE_ORDER = \["cacheRead", "output", "input", "runtime"\]/);
-  assert.match(usageJs, /wrap\.scrollWidth > wrap\.clientWidth/);
-  assert.match(usageJs, /new ResizeObserver\(queueFit\)/);
+  await (await import('./helpers/native-usage-check.mjs')).checkNativeUsageFit();
   assert.doesNotMatch(js, /document\.body\.append\(rail\)/);
   assert.doesNotMatch(js, /laolao-classic-workspace-rail/);
   assert.match(js, /const nativeRail = rails\.find/);

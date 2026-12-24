@@ -42,8 +42,13 @@ const verifyMacWindowsHashParity = (macDir, winDir) => {
   }
 };
 
-test('Windows and macOS compute identical content hashes for every asset and catch any stale Windows file', () => {
-  require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-mode-menu-fx.css'], 'assets': []});
+test('Windows and macOS compute identical content hashes for every asset and catch any stale Windows file', async () => {
+  await (await import('./helpers/native-mode-menu-style.mjs')).assertNativeModeMenuRegistration();
+  const {controlAssets,controlStyleText}=await import('../tools/study-desk/control-assets.mjs');
+  const control=await controlAssets();
+  let nativeCss, nativeBytes;
+  for(const href of control.styles){const bytes=await controlStyleText(href);if(bytes.includes('laolao-mode-fx-halo-breathe')){nativeCss=href.replace(/^\.\//,'').replace(/^\//,'');nativeBytes=bytes;break;}}
+  assert.ok(nativeCss&&nativeBytes);
   const source = read('build-win.ps1');
   assert.ok(source.indexOf('bundle.py') > source.indexOf('clean_ui.py'));
   assert.ok(source.indexOf('stamp.mjs') > source.indexOf('clean_ui.py'));
@@ -60,7 +65,6 @@ test('Windows and macOS compute identical content hashes for every asset and cat
       'ui/injections/laolao-night.js',
       'ui/injections/laolao-night.css',
       'ui/injections/laolao-theme.css',
-      'ui/injections/laolao-mode-menu-fx.css',
       'ui/injections/laolao-sidebar.js',
       'ui/injections/laolao-handoff-bootstrap.js',
       'ui/injections/laolao-reasoning-off.svg',
@@ -77,7 +81,6 @@ test('Windows and macOS compute identical content hashes for every asset and cat
         '<script src="/laolao-night.js?v=@hash"></script>',
         '<!-- pinkie-native-assets -->',
         '<link rel="stylesheet" href="/laolao-theme.css?v=@hash">',
-        '<link rel="stylesheet" href="/laolao-mode-menu-fx.css?v=@hash">',
         '<script defer src="/laolao-sidebar.js?v=@hash"></script>',
         '<link rel="stylesheet" href="/laolao-night.css?v=@hash">',
         '',
@@ -93,11 +96,12 @@ test('Windows and macOS compute identical content hashes for every asset and cat
     const stampMjs = path.join(root, 'tools/assets/stamp.mjs');
     for (const [uiDir, manifestOut] of [[macUi, macManifest], [winUi, winManifest]]) {
       fs.mkdirSync(path.join(uiDir, 'assets'), { recursive: true });
+      fs.writeFileSync(path.join(uiDir, nativeCss),nativeBytes,'utf8');
       fs.writeFileSync(path.join(uiDir, 'assets/index-Bvtt7vVx.js'), 'export const app = 1;\n', 'utf8');
       fs.writeFileSync(path.join(uiDir, 'assets/chat-page-DrPkxqJK.js'), 'export const chat = 1;\n', 'utf8');
       fs.writeFileSync(
         path.join(uiDir, 'index.html'),
-        '<!doctype html><html><head><script type="module" src="/assets/index-Bvtt7vVx.js?v=@hash&pinkie-surface=6&pinkie-browser=3&pinkie-learning=8"></script></head><body><openclaw-app></openclaw-app></body></html>\n',
+        '<!doctype html><html><head><link rel="stylesheet" href="/'+nativeCss+'?v=@hash"><script type="module" src="/assets/index-Bvtt7vVx.js?v=@hash&pinkie-surface=6&pinkie-browser=3&pinkie-learning=8"></script></head><body><openclaw-app></openclaw-app></body></html>\n',
         'utf8'
       );
       execFileSync(pythonBin, [bundlePy, 'install', '--root', fixtureRoot, '--control-ui', uiDir, '--output', manifestOut], { stdio: 'pipe' });
@@ -105,7 +109,12 @@ test('Windows and macOS compute identical content hashes for every asset and cat
     }
     const macHead = stampedAssetHashes(fs.readFileSync(path.join(macUi, 'laolao-head.fragment.html'), 'utf8'));
     const winHead = stampedAssetHashes(fs.readFileSync(path.join(winUi, 'laolao-head.fragment.html'), 'utf8'));
-    assert.equal(macHead.size, 6);
+    assert.equal(macHead.size,5);
+    const nativeHash=crypto.createHash('sha256').update(nativeBytes).digest('hex').slice(0,10);
+    const macIndex=stampedAssetHashes(fs.readFileSync(path.join(macUi,'index.html'),'utf8'));
+    const winIndex=stampedAssetHashes(fs.readFileSync(path.join(winUi,'index.html'),'utf8'));
+    assert.equal(macIndex.get(nativeCss),nativeHash);
+    assert.equal(winIndex.get(nativeCss),nativeHash);
     assert.deepEqual([...winHead.entries()], [...macHead.entries()]);
     execFileSync(pythonBin, [bundlePy, 'compare', macManifest, winManifest], { stdio: 'pipe' });
 

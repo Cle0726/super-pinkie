@@ -8,12 +8,13 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('phrases chrome sanitizer replaces openclaw.json subtitle and openclaw-slack-router leak', () => {
-  const js = read('ui/injections/laolao-phrases.js');
-  assert.match(js, /\(\?:编辑\|Edit\)\\s\*openclaw\\\.json/);
-  assert.match(js, /编辑本地高级配置文件/);
-  assert.match(js, /openclaw-slack-router/);
-  assert.match(js, /cle-slack-router/);
+test('phrases chrome sanitizer replaces openclaw.json subtitle and openclaw-slack-router leak', async () => {
+  const {translateCases, closePhrases} = await import('./helpers/native-phrases-real.mjs');
+  try {
+    const inputs = ['编辑 openclaw.json', 'Edit openclaw.json', 'openclaw-slack-router'];
+    const results = await translateCases(inputs.map(value => ({value, html:'<div class="cfg-field__help"></div>'})));
+    assert.deepEqual(results.map(result=>result.text), ['编辑本地高级配置文件。', '编辑本地高级配置文件。', 'cle-slack-router']);
+  } finally { await closePhrases(); }
 });
 
 test('3-column markdown tables reserve 108px minimum cell width with break-word to avoid narrow word splitting', () => {

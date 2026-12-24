@@ -5,22 +5,15 @@
 // 纯静态：从 CSS 读夜间变量逐层叠色，不需要浏览器。反例：边框 alpha 写回 .5 → 内侧必须 < 3。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {settingsRule, settingsRoot, settingsNightSelector} from './helpers/settings-native-css.mjs';
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CSS = fs.readFileSync(path.join(root, 'ui/injections/laolao-settings-user.css'), 'utf8');
-
-const nightBlock = (css) => {
-  const m = css.match(/html\[data-pinkie-night\] #laolao-user-settings,[^{]*\{([^}]*)\}/);
-  assert.ok(m, '找到夜间变量块（data-pinkie-night 入口）');
-  return m[1];
-};
+const SHARED = ['choice', 'brand', 'model-button', 'button', 'text-button', 'advanced-link'];
+const hoverRule = await settingsRule(SHARED.map(name => `${settingsRoot} .pinkie-user-settings__${name}:hover`).join(', '), 'background');
+const nightBlock = (await settingsRule(settingsNightSelector(''), '--pinkie-settings-hover-border')).decl;
 const cssVar = (block, name) => {
-  const m = block.match(new RegExp(`--pinkie-settings-${name}:\\s*([^;]+);`));
-  assert.ok(m, `夜间块有 --pinkie-settings-${name}`);
-  return m[1].trim();
+  const key = `--pinkie-settings-${name}`;
+  assert.ok(Object.hasOwn(block, key), `夜间块有 ${key}`);
+  return block[key];
 };
 const parse = (s) => {
   if (s.startsWith('#')) { const h = s.slice(1); return {r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16), a: 1}; }
@@ -34,8 +27,7 @@ const ratio = (x, y) => { const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p
 // 夜间页面底：纯黑和 settings-shared-hover-night 用的 #1e1b20 两种都量，取较差的。
 const PAGES = [{r: 0, g: 0, b: 0, a: 1}, parse('#1e1b20')];
 
-const measure = (css) => {
-  const block = nightBlock(css);
+const measure = (block) => {
   const edge = parse(cssVar(block, 'hover-border'));
   const cardLayer = parse(cssVar(block, 'card'));
   const hoverLayer = parse(cssVar(block, 'hover'));
@@ -50,21 +42,23 @@ const measure = (css) => {
 };
 
 test('共享 :hover 规则用的是 hover-border / hover 变量（量的就是实际生效的那两个值）', () => {
-  const rule = CSS.match(/#laolao-user-settings \.pinkie-user-settings__choice:hover,[\s\S]*?\{([^}]*)\}/);
-  assert.ok(rule, '找到共享 :hover 规则');
-  assert.match(rule[1], /border-color:\s*var\(--pinkie-settings-hover-border\)/);
-  assert.match(rule[1], /background:\s*var\(--pinkie-settings-hover\)/);
+  assert.equal(hoverRule.decl['border-color'], 'var(--pinkie-settings-hover-border)');
+  assert.equal(hoverRule.decl.background, 'var(--pinkie-settings-hover)');
 });
 
 test('夜间共享 hover 边框对卡片、对 hover 底都 ≥ 3:1', () => {
-  const r = measure(CSS);
+  const r = measure(nightBlock);
   assert.ok(r.outside >= 3, `对卡片 ${r.outside}:1（${r.edge}）`);
   assert.ok(r.inside >= 3, `对 hover 底 ${r.inside}:1（${r.edge}）`);
 });
 
 test('反例：夜间边框 alpha 写回 .5 → 对 hover 底 < 3:1', () => {
-  const bad = CSS.replace(/(--pinkie-settings-hover-border:\s*rgba\(255, 154, 196, )\.\d+\)/, '$1.5)');
-  assert.notEqual(bad, CSS, '反例确实改到了夜间边框');
+  const key = '--pinkie-settings-hover-border';
+  const edge = parse(nightBlock[key]);
+  assert.deepEqual([edge.r, edge.g, edge.b], [255, 154, 196], '原夜边框 RGB 保持不变');
+  assert.equal(edge.a, 0.62, '原夜边框 alpha');
+  const bad = {...nightBlock, [key]: `rgba(${edge.r}, ${edge.g}, ${edge.b}, .5)`};
+  assert.notEqual(bad[key], nightBlock[key], '反例确实改到了夜间边框');
   const r = measure(bad);
   assert.ok(r.inside < 3, `反例下对 hover 底应 < 3，实际 ${r.inside}`);
 });

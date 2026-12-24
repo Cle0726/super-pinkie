@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import vm from 'node:vm';
+import {withNativeDesktopApps, mountNativeDesktopAppsCard} from './helpers/native-desktop-apps.mjs';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
+import {findSkinRules, selectorKey} from './helpers/native-skin-style.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 // Query rules shipped in the actual Control UI bundle, not retired injection CSS.
 // Normalize only minifier spelling/whitespace; keep selectors and declarations intact.
@@ -16,6 +18,57 @@ const nativeAppsCss = (await controlStyles('.pk-apps-dialog', '.pk-apps-update')
   .replace(/\s*\}/g, ' }\n')
   .replace(/(@media \(max-width:780px\) \{ )\s*/g, '$1')
   .replace(/\}\n\s*\}/g, '} }');
+
+// Compare exact selector/property pairs in the shipped CSSOM. Only normalize
+// insignificant punctuation whitespace; don't match another selector or a media variant.
+const cssValue = value => value.replace(/\s*,\s*/g, ',').replace(/\(\s*/g, '(').replace(/\s*\)/g, ')').trim();
+async function exactNativeRule(selector, property) {
+  const rules = (await findSkinRules(selector, {property})).filter(rule =>
+    selectorKey(rule.selector) === selectorKey(selector) && rule.at.length === 0);
+  assert.equal(rules.length, 1, `exact native rule ${selector} ${property}`);
+  assert.equal(rules[0].important.includes(property), false, `${selector} ${property} must not be important`);
+  return rules[0];
+}
+async function nativeValue(selector, property) {
+  return cssValue((await exactNativeRule(selector, property)).decl[property]);
+}
+
+// CSSOM iteration expands var()-based shorthands into unresolved longhands.
+// Read just the two actual background shorthands directly, preserving their
+// variable/fallback contract rather than relying on declaration order or text.
+const appUpdateSelector = '.pk-apps-row .pk-apps-update';
+const modalPrimarySelector = ':where(.laolao-modal) .laolao-modal__button--primary';
+let backgrounds;
+function nativeBackgrounds() {
+  backgrounds ??= (async () => {
+    const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
+    try {
+      const page = await browser.newPage();
+      await page.route('**/*', route => route.abort());
+      return await page.evaluate(css => {
+        const sheet = new CSSStyleSheet();
+        sheet.replaceSync(css);
+        return [...sheet.cssRules].filter(rule => rule.selectorText && rule.style).map(rule => ({
+          selector: rule.selectorText,
+          background: rule.style.getPropertyValue('background'),
+          important: rule.style.getPropertyPriority('background'),
+        })).filter(rule => rule.background);
+      }, await controlStyles());
+    } finally { await browser.close(); }
+  })();
+  return backgrounds;
+}
+async function nativeBackground(selector) {
+  const rules = (await nativeBackgrounds()).filter(rule => selectorKey(rule.selector) === selectorKey(selector));
+  assert.equal(rules.length, 1, `exact native background ${selector}`);
+  assert.equal(rules[0].important, '', `${selector} background must not be important`);
+  return cssValue(rules[0].background);
+}
+const metreNightDialog = 'html[data-laolao-mode="metre"]:is([data-pinkie-night],[data-theme="dark"]) .pk-apps-dialog';
+const dayDialog = 'html:not([data-laolao-mode="metre"]):not([data-pinkie-night]) .pk-apps-dialog';
+const nightDialog = 'html[data-pinkie-night]:not([data-laolao-mode="metre"]) .pk-apps-dialog';
+const appsAccent = 'var(--pk-apps-accent,var(--pa-accent))';
+const appsOnAccent = 'var(--pk-apps-on-accent,#fff)';
 
 import {ArtifactStore} from '../services/mode-architecture/artifacts.mjs';
 import {DesktopApps, OFFLINE_CSP, appIdFor, icnsFromPng, icoFromPng, registerDesktopApps, safeAppName, withOfflinePolicy}
@@ -233,7 +286,7 @@ test('A7 图标：PNG 包成 ICO / ICNS 文件头正确；不是 PNG 的拒收',
   assert.equal(apps.list().apps.length, 0, '图标不对时什么都不装');
 });
 
-test('A9 Metre 夜间装到桌面对话框主按钮字对比度 ≥ 4.5:1（uireview 02:13Z 打回：白字压 #93A5EE 只有 2.37:1）', () => {
+test('A9 Metre 夜间装到桌面对话框主按钮字对比度 ≥ 4.5:1（uireview 02:13Z 打回：白字压 #93A5EE 只有 2.37:1）', async () => {
   const root = path.resolve(import.meta.dirname, '..');
   const read = file => fs.readFileSync(path.join(root, 'ui/injections', file), 'utf8');
   const skin = read('laolao-metre-skin.css');
@@ -249,13 +302,14 @@ test('A9 Metre 夜间装到桌面对话框主按钮字对比度 ≥ 4.5:1（uire
   // 主按钮字跟 --pk-apps-on-accent 走，默认仍是白字（日间和别的对话框不变）。
   assert.match(read('laolao-artifacts.css'), /\.pk-apps-dialog\) \.laolao-modal__button--primary \{[^}]*color:var\(--pk-apps-on-accent,#fff\)/);
   // 只在 Metre 夜间、只在 .pk-apps-dialog 里换成面板深色。
-  const rule = nativeAppsCss.match(/^html\[data-laolao-mode="metre"\]:is\(\[data-pinkie-night\],\[data-theme="dark"\]\) \.pk-apps-dialog \{ --pk-apps-on-accent:var\(--metre-surface,(#[0-9A-Fa-f]{6})\) \}$/m);
-  assert.ok(rule, '夜间对话框要设 --pk-apps-on-accent');
-  assert.equal(rule[1].toLowerCase(), surface.toLowerCase());
+  const rule = await nativeValue(metreNightDialog, '--pk-apps-on-accent');
+  const fallback = rule.match(/^var\(--metre-surface,(#[0-9A-Fa-f]{6})\)$/);
+  assert.ok(fallback, '夜间对话框要设 --pk-apps-on-accent');
+  assert.equal(fallback[1].toLowerCase(), surface.toLowerCase());
   assert.ok(ratio(surface, accent) >= 4.5, `夜间主按钮 ${surface} / ${accent} = ${ratio(surface, accent).toFixed(2)}`);
 });
 
-test('A11 碧琪各模式下装到桌面 / 卸载确认主按钮字对比度 ≥ 4.5:1（CI 截图 7ec74580：项目模式白字压青绿 日 3.78 / 夜 2.03）', () => {
+test('A11 碧琪各模式下装到桌面 / 卸载确认主按钮字对比度 ≥ 4.5:1（CI 截图 7ec74580：项目模式白字压青绿 日 3.78 / 夜 2.03）', async () => {
   const root = path.resolve(import.meta.dirname, '..');
   const read = file => fs.readFileSync(path.join(root, 'ui/injections', file), 'utf8');
   const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -272,10 +326,9 @@ test('A11 碧琪各模式下装到桌面 / 卸载确认主按钮字对比度 ≥
   assert.ok(night.some(c => ratio([255, 255, 255], rgb(c)) < 4.5), '白字本来就不够，这条测试才有意义');
   // 主按钮底跟 --pk-apps-accent 走，默认仍是 --pa-accent（别的对话框不变）。
   assert.match(read('laolao-artifacts.css'), /\.pk-apps-dialog\) \.laolao-modal__button--primary \{ background:var\(--pk-apps-accent,var\(--pa-accent\)\)/);
-  const css = nativeAppsCss;
-  const mix = css.match(/^html:not\(\[data-laolao-mode="metre"\]\):not\(\[data-pinkie-night\]\) \.pk-apps-dialog \{ --pk-apps-accent:color-mix\(in srgb,var\(--pa-accent\) (\d+)%,#000\) \}$/m);
+  const mix = (await nativeValue(dayDialog, '--pk-apps-accent')).match(/^color-mix\(in srgb,var\(--pa-accent\) (\d+)%,#000\)$/);
   assert.ok(mix, '日间对话框要压暗主按钮底');
-  const ink = css.match(/^html\[data-pinkie-night\]:not\(\[data-laolao-mode="metre"\]\) \.pk-apps-dialog \{ --pk-apps-on-accent:(#[0-9a-fA-F]{6}) \}$/m);
+  const ink = (await nativeValue(nightDialog, '--pk-apps-on-accent')).match(/^(#[0-9a-fA-F]{6})$/);
   assert.ok(ink, '夜间对话框主按钮要换深色字');
   for (const c of day) {
     const bg = rgb(c).map(v => (v * Number(mix[1])) / 100);
@@ -284,26 +337,33 @@ test('A11 碧琪各模式下装到桌面 / 卸载确认主按钮字对比度 ≥
   for (const c of night) assert.ok(ratio(rgb(ink[1]), rgb(c)) >= 4.5, `夜间 ${ink[1]} / ${c} = ${ratio(rgb(ink[1]), rgb(c)).toFixed(2)}`);
 });
 
-test('A12 跟进：权限勾选框跟主色、「更新成新版本」是主按钮（同一套对比度变量）、应用行说明栏占满不挤断', () => {
+test('A12 跟进：权限勾选框跟主色、「更新成新版本」是主按钮（同一套对比度变量）、应用行说明栏占满不挤断', async () => {
   const root = path.resolve(import.meta.dirname, '..');
   const read = file => fs.readFileSync(path.join(root, 'ui/injections', file), 'utf8');
-  const css = nativeAppsCss, js = read('laolao-desktop-apps.js');
+  const css = nativeAppsCss;
   // ① 勾选框 accent-color 跟主按钮底色同一个变量。
-  assert.match(css, /^\.pk-apps-dialog__perm input \{[^}]*accent-color:var\(--pk-apps-accent,var\(--pa-accent\)\)/m);
+  assert.equal(await nativeValue('.pk-apps-dialog__perm input', 'accent-color'), appsAccent);
   // ② 「更新成新版本」带 pk-apps-update，底 / 字跟对话框主按钮同一套变量；设置卡片里也设了这套变量（日压暗、夜深字、Metre 夜面板色）。
-  assert.match(js, /button\('更新成新版本', 'pk-apps-update'/);
-  assert.match(css, /^\.pk-apps-row \.pk-apps-update \{[^}]*background:var\(--pk-apps-accent,var\(--pa-accent\)\);color:var\(--pk-apps-on-accent,#fff\)/m);
-  for (const [scope, value] of [
-    ['html:not\\(\\[data-laolao-mode="metre"\\]\\):not\\(\\[data-pinkie-night\\]\\)', '--pk-apps-accent:color-mix\\(in srgb,var\\(--pa-accent\\) 85%,#000\\)'],
-    ['html\\[data-pinkie-night\\]:not\\(\\[data-laolao-mode="metre"\\]\\)', '--pk-apps-on-accent:#2a2027'],
-    ['html\\[data-laolao-mode="metre"\\]:is\\(\\[data-pinkie-night\\],\\[data-theme="dark"\\]\\)', '--pk-apps-on-accent:var\\(--metre-surface,#232321\\)'],
+  await withNativeDesktopApps(async page => {
+    await mountNativeDesktopAppsCard(page);
+    const update = page.locator('#settings .pk-apps-row').getByRole('button', {name:'更新成新版本',exact:true});
+    await update.waitFor();
+    assert.equal(await update.count(),1);
+    assert.ok(await update.evaluate(button=>button.classList.contains('pk-apps-update')));
+    assert.equal(await update.evaluate(button=>button.classList.contains('pinkie-art-btn')),false,
+      'Metre 描边规则不能覆盖主更新键');
+  },{latest:3});
+  assert.equal(await nativeBackground(appUpdateSelector), appsAccent);
+  assert.equal(await nativeValue(appUpdateSelector, 'color'), appsOnAccent);
+  for (const [dialog, property, value] of [
+    [dayDialog, '--pk-apps-accent', 'color-mix(in srgb,var(--pa-accent) 85%,#000)'],
+    [nightDialog, '--pk-apps-on-accent', '#2a2027'],
+    [metreNightDialog, '--pk-apps-on-accent', 'var(--metre-surface,#232321)'],
   ]) {
-    const dialog = new RegExp(`^${scope} \\.pk-apps-dialog \\{ ${value} \\}$`, 'm'), card = new RegExp(`^${scope} \\.pk-apps-card \\{ ${value} \\}$`, 'm');
-    assert.match(css, dialog, '对话框那条还在');
-    assert.match(css, card, '设置卡片用同一个值（A11 量过的对比度）');
+    assert.equal(await nativeValue(dialog, property), cssValue(value), '对话框那条还在');
+    assert.equal(await nativeValue(dialog.replace('.pk-apps-dialog', '.pk-apps-card'), property), cssValue(value), '设置卡片用同一个值（A11 量过的对比度）');
   }
   // Metre 皮肤用 !important 把 .pinkie-art-btn 全压成透明描边：主按钮不挂这个类，自己带尺寸；本文件不加 !important。
-  assert.doesNotMatch(js, /'pinkie-art-btn[^']*pk-apps-update/);
   assert.match(css, /^\.pk-apps-row \.pk-apps-update \{ height:28px;/m);
   // The old standalone stylesheet contained no !important. Check the same app-owned
   // rules in the combined native sheet; unrelated legacy-compatible selectors may use it.
@@ -319,7 +379,7 @@ test('A12 跟进：权限勾选框跟主色、「更新成新版本」是主按�
   assert.match(css, new RegExp(`@media \\(max-width:780px\\) \\{ ${rowSel} \\{ grid-template-columns:1fr \\} \\}`));
 });
 
-test('A14 协调者 22:00：共享对话框按钮有圆角形状（碧琪胶囊 / Metre 6px）；减少动态效果时模式切换的「v」箭头仍是转过的（不再显示成「⌟」）', () => {
+test('A14 协调者 22:00：共享对话框按钮有圆角形状（碧琪胶囊 / Metre 6px）；减少动态效果时模式切换的「v」箭头仍是转过的（不再显示成「⌟」）', async () => {
   const root = path.resolve(import.meta.dirname, '..');
   const read = file => fs.readFileSync(path.join(root, 'ui/injections', file), 'utf8');
   const css = nativeAppsCss, theme = read('laolao-theme.css');
@@ -328,7 +388,11 @@ test('A14 协调者 22:00：共享对话框按钮有圆角形状（碧琪胶囊 
   assert.match(css, /^html\[data-laolao-mode="metre"\] :where\(\.laolao-modal\) \.laolao-modal__button \{ border-radius:6px \}$/m);
   // ② 作品库移除确认框不在共享皮肤里：基础按钮给跟弹层走的底 / 字，主按钮走 --pk-apps-*（CI 图 d7c99f35 夜间灰底深字 1.94）。
   assert.match(css, /^:where\(\.laolao-modal\) \.laolao-modal__button \{[^}]*background:color-mix\(in srgb,currentColor 7%,transparent\);color:inherit;/m);
-  assert.match(css, /^:where\(\.laolao-modal\) \.laolao-modal__button--primary \{ border-color:transparent;background:var\(--pk-apps-accent,var\(--pa-accent\)\);color:var\(--pk-apps-on-accent,#fff\);/m);
+  for (const side of ['top', 'right', 'bottom', 'left']) {
+    assert.equal(await nativeValue(modalPrimarySelector, `border-${side}-color`), 'transparent');
+  }
+  assert.equal(await nativeBackground(modalPrimarySelector), appsAccent);
+  assert.equal(await nativeValue(modalPrimarySelector, 'color'), appsOnAccent);
   // ④ 箭头是 1px 右 / 下边框转 45°画的；减少动态效果那条把它的 transform 清成 none，就成了「⌟」。
   const reduce = theme.match(/@media \(prefers-reduced-motion: reduce\) \{\n  :is\(\.laolao-mode-menu__option,[^{]*\{\n    transition: none !important;\n    transform: none !important;/);
   assert.ok(reduce, '减少动态效果那条还在');
@@ -371,105 +435,54 @@ test('A15 作品库「从作品库移除」确认框夜间也用实底深色（�
   assert.match(read('laolao-artifacts.js'), /el\('div', 'laolao-modal-mask pinkie-tools-mask pinkie-art-confirm'\)/);
 });
 
-// A10 用：最小假 DOM，只够 laolao-desktop-apps.js 的设置卡片和弹层（单个类选择器、append / remove、onclick）。
-function fakeDom(source) {
-  const hasClass = (node, name) => String(node.className || '').split(/\s+/).includes(name);
-  const detach = n => { if (n.parentNode) { const list = n.parentNode.children; list.splice(list.indexOf(n), 1); n.parentNode = null; } };
-  let body = null;
-  const make = tag => ({
-    tagName: String(tag).toUpperCase(), className: '', children: [], parentNode: null, attrs: {}, ownText: '', value: '',
-    get textContent() { return this.ownText + this.children.map(c => c.textContent).join(''); },
-    set textContent(text) { for (const c of [...this.children]) detach(c); this.ownText = String(text); },
-    setAttribute(name, value) { this.attrs[name] = String(value); },
-    getAttribute(name) { return this.attrs[name] ?? null; },
-    append(...nodes) { for (const n of nodes) { detach(n); n.parentNode = this; this.children.push(n); } },
-    insertBefore(n, ref) { detach(n); n.parentNode = this; const i = this.children.indexOf(ref); this.children.splice(i < 0 ? this.children.length : i, 0, n); return n; },
-    before(n) { this.parentNode.insertBefore(n, this); },
-    remove() { detach(this); },
-    replaceChildren(...nodes) { for (const c of [...this.children]) detach(c); this.ownText = ''; this.append(...nodes); },
-    get firstChild() { return this.children[0] ?? null; },
-    get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === body; },
-    focus() {}, select() {},
-    querySelectorAll(sel) {
-      const out = [];
-      if (!/^\.[\w-]+$/.test(sel)) return out;
-      const walk = n => { for (const c of n.children) { if (hasClass(c, sel.slice(1))) out.push(c); walk(c); } };
-      walk(this);
-      return out;
-    },
-    querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; },
-  });
-  body = make('body');
-  const keys = new Set(), listeners = {}, calls = {native: [], rpc: []}, toasts = [];
-  const state = {native: {ok: true}};
-  const document = {readyState: 'complete', body, createElement: make, querySelector: sel => body.querySelector(sel),
-    addEventListener(type, fn) { if (type === 'keydown') keys.add(fn); }, removeEventListener(type, fn) { keys.delete(fn); }};
-  const window = {
-    addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
-    webkit: {messageHandlers: {pinkieNative: {}}},
-    pinkieNative: async message => { calls.native.push(JSON.stringify(message)); return state.native; },
-    __laolaoToast: text => toasts.push(text),
-    __laolaoSidebar: {gwRequest: async method => {
-      calls.rpc.push(method);
-      return method === 'pinkie.apps.list' ? {apps: [{id: 'a1', name: '单词小游戏', version: 2, latest: 2}]} : {ok: true, removed: true};
-    }},
-  };
-  vm.runInNewContext(source, {window, document, navigator: {platform: 'Win32'}});
-  const emit = (type, detail) => (listeners[type] || []).forEach(fn => fn({detail}));
-  return {body, make, hasClass, keys, calls, toasts, state, emit};
-}
-
 test('A10 卸载先弹碧琪确认框：取消 / Esc 什么都不动，确认才卸载并提示；卸载键是普通描边键（uireview 01:25Z ① ② ③）', async () => {
   const root = path.resolve(import.meta.dirname, '..');
   // ① 对话框非主按钮也在皮肤那组 :is() 里（主按钮 A9 已管）。
   assert.match(fs.readFileSync(path.join(root, 'ui/injections/laolao-artifacts.css'), 'utf8'), /:is\([^)]*\.pk-apps-dialog\) \.laolao-modal__button \{/);
-  const dom = fakeDom(fs.readFileSync(path.join(root, 'ui/injections/laolao-desktop-apps.js'), 'utf8'));
-  const flush = () => new Promise(resolve => setImmediate(resolve));
-  const click = node => node.onclick({stopPropagation() {}});
-  const scroll = dom.make('div');
-  dom.body.append(scroll);
-  dom.emit('pinkie:settings-ready', scroll);
-  await flush();
-  const row = () => scroll.querySelector('.pk-apps-row');
-  const confirmBox = () => dom.body.querySelector('.pinkie-art-confirm')?.querySelector('.laolao-modal') ?? null;
-  const pick = primary => confirmBox().querySelectorAll('.laolao-modal__button').find(b => dom.hasClass(b, 'laolao-modal__button--primary') === primary);
-  const uninstallBtn = row().querySelector('.pk-apps-uninstall');
-  assert.equal(uninstallBtn.className, 'pinkie-art-btn pk-apps-uninstall', '② 卸载键跟「打开」一样是普通描边键，不是 --quiet');
+  await withNativeDesktopApps(async page => {
+    await mountNativeDesktopAppsCard(page);
+    const row=page.locator('#settings .pk-apps-row');
+    const uninstallBtn=row.locator('.pk-apps-uninstall');
+    const confirmBox=page.locator('.pinkie-art-confirm .laolao-modal');
+    const pick=primary=>confirmBox.locator(primary?'.laolao-modal__button.laolao-modal__button--primary':'.laolao-modal__button:not(.laolao-modal__button--primary)');
+    const state=()=>page.evaluate(()=>({native:window.fixtureApp.native,rpc:window.fixtureApp.rpc,toasts:window.fixtureApp.toasts,keys:window.fixtureApp.keys.size}));
+    assert.equal(await uninstallBtn.getAttribute('class'),'pinkie-art-btn pk-apps-uninstall','② 卸载键跟「打开」一样是普通描边键，不是 --quiet');
 
-  click(uninstallBtn); await flush();
-  assert.ok(confirmBox(), '③ 点卸载先弹确认框');
-  assert.ok(dom.hasClass(confirmBox(), 'pk-apps-dialog'), '确认框跟装到桌面对话框同一套碧琪皮肤');
-  assert.equal(confirmBox().getAttribute('role'), 'alertdialog');
-  assert.match(confirmBox().textContent, /卸载「单词小游戏」？/);
-  assert.equal(dom.calls.native.length, 0, '确认前不碰原生端');
-  click(pick(false)); await flush();
-  assert.equal(confirmBox(), null, '取消关掉');
-  assert.equal(dom.calls.native.length, 0);
-  assert.ok(row(), '取消后行还在');
-  assert.equal(dom.toasts.length, 0);
+    await uninstallBtn.click(); await confirmBox.waitFor();
+    assert.equal(await confirmBox.count(),1,'③ 点卸载先弹确认框');
+    assert.ok(await confirmBox.evaluate(box=>box.classList.contains('pk-apps-dialog')),'确认框跟装到桌面对话框同一套碧琪皮肤');
+    assert.equal(await confirmBox.getAttribute('role'),'alertdialog');
+    assert.match(await confirmBox.textContent(),/卸载「单词小游戏」？/);
+    assert.equal((await state()).native.length,0,'确认前不碰原生端');
+    await pick(false).click(); await confirmBox.waitFor({state:'detached'});
+    assert.equal(await confirmBox.count(),0,'取消关掉');
+    assert.equal((await state()).native.length,0);
+    assert.equal(await row.count(),1,'取消后行还在');
+    assert.equal((await state()).toasts.length,0);
 
-  click(uninstallBtn); await flush();
-  for (const fn of [...dom.keys]) fn({key: 'Escape', preventDefault() {}, stopPropagation() {}});
-  await flush();
-  assert.equal(confirmBox(), null, 'Esc 关掉');
-  assert.equal(dom.calls.native.length, 0);
-  assert.equal(dom.keys.size, 0, '键盘监听收走了');
+    await uninstallBtn.click(); await confirmBox.waitFor();
+    await page.keyboard.press('Escape'); await confirmBox.waitFor({state:'detached'});
+    assert.equal(await confirmBox.count(),0,'Esc 关掉');
+    assert.equal((await state()).native.length,0);
+    assert.equal((await state()).keys,0,'键盘监听收走了');
 
-  dom.state.native = {ok: false, error: '入口删不掉'};
-  click(uninstallBtn); await flush();
-  click(pick(true)); await flush();
-  assert.ok(row(), '原生端失败时行留着');
-  assert.equal(dom.toasts.at(-1), '没卸载干净：入口删不掉');
-  assert.ok(!dom.calls.rpc.includes('pinkie.apps.remove'), '入口没删掉就不删副本');
+    await page.evaluate(()=>window.fixtureApp.result={ok:false,error:'入口删不掉'});
+    await uninstallBtn.click(); await confirmBox.waitFor(); await pick(true).click();
+    await page.waitForFunction(()=>window.fixtureApp.toasts.length===1);
+    assert.equal(await row.count(),1,'原生端失败时行留着');
+    assert.equal((await state()).toasts.at(-1),'没卸载干净：入口删不掉');
+    assert.ok(!(await state()).rpc.includes('pinkie.apps.remove'),'入口没删掉就不删副本');
 
-  dom.state.native = {ok: true};
-  click(uninstallBtn); await flush();
-  click(pick(true)); await flush();
-  assert.equal(dom.calls.native.at(-1), JSON.stringify({type: 'uninstallApp', appId: 'a1'}));
-  assert.ok(dom.calls.rpc.includes('pinkie.apps.remove'));
-  assert.equal(row(), null, '确认后行没了');
-  assert.equal(confirmBox(), null);
-  assert.equal(dom.toasts.at(-1), '「单词小游戏」卸载了，图标也删了');
+    await page.evaluate(()=>window.fixtureApp.result={ok:true});
+    await uninstallBtn.click(); await confirmBox.waitFor(); await pick(true).click();
+    await row.waitFor({state:'detached'});
+    const final=await state();
+    assert.deepEqual(final.native.at(-1),{type:'uninstallApp',appId:'a1'});
+    assert.ok(final.rpc.includes('pinkie.apps.remove'));
+    assert.equal(await row.count(),0,'确认后行没了');
+    assert.equal(await confirmBox.count(),0);
+    assert.equal(final.toasts.at(-1),'「单词小游戏」卸载了，图标也删了');
+  });
 });
 
 test('A8 网关方法：pinkie.apps.* 都在，出错回 {ok:false} 不抛', async () => {

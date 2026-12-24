@@ -12,9 +12,10 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const inj = (name) => fs.readFileSync(path.join(root, 'ui', 'injections', name), 'utf8');
 const strip = (css) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 const skin = inj('laolao-metre-skin.css');
-const rich = strip(inj('laolao-rich.css'));
+
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 const bundled = await controlStyles('.pk-plan__label');
+const rich = strip(bundled).replace(/\s*\{/g, ' {');
 const planCss = (bundled.match(/html\[data-laolao-mode="?metre"?\][^{}]* \.pk-plan(?:__[a-z]+)?\s*\{[^}]+\}/g) || [])
   .join('\n').replace(/\s*\{/g, ' {').replaceAll('[data-laolao-mode=metre]', '[data-laolao-mode="metre"]')
   .replaceAll('[data-theme=dark]', '[data-theme="dark"]').replace(/,\s*\[data-theme=/g, ', [data-theme=');

@@ -106,12 +106,17 @@ test('4b49bbc6：851–1100 宽给外壳的「0 + 正文」两列，双开 / 停
   }
 });
 
-test('4b49bbc6：双开时分工条和输入框同宽；侧栏 ≤ 250 宽黑卡收成 M 方块、全屏键收进「更多工具」；抽屉右边有线', () => {
-  const composer = read('laolao-ui-subtraction.css').match(/width: (min\(100% - 18px, \d+px\)) !important;/);
-  assert.ok(composer, '前提：laolao-ui-subtraction.css 里双开时输入框宽 min(100% - 18px, Npx)');
+test('4b49bbc6：双开时分工条和输入框同宽；侧栏 ≤ 250 宽黑卡收成 M 方块、全屏键收进「更多工具」；抽屉右边有线', async () => {
+  const {nativeSubtractionRules} = await import('./helpers/native-subtraction-css.mjs');
+  const splitKeys=['workspace-split','workspace-dock','browser-workspace'];
+  const composer = (await nativeSubtractionRules()).find(rule =>
+    rule.selector.endsWith('.agent-chat__composer-shell') && splitKeys.every(key => rule.selector.includes('data-laolao-'+key)) && /^min\(/.test(rule.decl.width||''));
+  assert.ok(composer, 'native split composer width min(100% - 18px, Npx)');
+  const normalizedWidth = value => value.replace(/\s/g,'').replace(/min\((\d+px),(100%-18px)\)/,'min($2,$1)');
+
   const crew = find('.pinkie-crew').filter((h) => ['workspace-split', 'workspace-dock', 'browser-workspace'].every((k) => h.part.includes(`[data-laolao-${k}="1"]`)));
   assert.ok(crew.length, '要有双开 / 停靠 / 浏览器在旁时的 .pinkie-crew 规则');
-  assert.equal(bare(lastWith(crew, 'width')?.decl.width), composer[1], '分工条宽度跟输入框一样');
+  assert.equal(normalizedWidth(bare(lastWith(crew, 'width')?.decl.width)), normalizedWidth(composer.decl.width), '分工条宽度跟输入框一样');
 
   const side = lastWith(find('aside.sidebar:not(.sidebar--collapsed)', {top: true}), 'container');
   assert.ok(side, '侧栏要是 metre-side 容器');

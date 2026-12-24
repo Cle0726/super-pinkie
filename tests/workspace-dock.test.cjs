@@ -107,19 +107,34 @@ test('docked companion route carries an explicit no-splash marker', () => {
   assert.match(splash, /if \(docked\)[\s\S]{0,700}(?:splash\.remove\(\)|leave\(false\)|is-leaving)/);
 });
 
-test('split keeps the menu as an overlay and leaves real workspace controls visible', () => {
-  const theme = read('ui/injections/laolao-ui-subtraction.css');
+test('split keeps the menu as an overlay and leaves real workspace controls visible', async () => {
+  const {nativeSubtractionRules,selectorParts,withSubtractionPage} = await import('./helpers/native-subtraction-css.mjs');
   const launcher = readLauncher();
-  assert.match(theme, /data-laolao-workspace-split/);
-  assert.match(theme, /data-laolao-workspace-dock/);
-  assert.match(theme, /grid-template-columns: minmax\(0, 1fr\) !important/);
-  assert.match(theme, /\.sidebar \{[\s\S]*display: flex !important/);
-  assert.match(theme, /\.sidebar \{[\s\S]*position: absolute !important/);
-  assert.match(theme, /\.sidebar \{[\s\S]*z-index: 80 !important/);
-  assert.match(theme, /\.sidebar\.sidebar--collapsed \{[\s\S]*display: none !important/);
-  assert.match(theme, /\.shell-nav-backdrop \{[\s\S]*display: none !important[\s\S]*pointer-events: none !important/);
-  assert.match(theme, /\.chat-workbench > \.chat-workspace-rail[\s\S]*display: flex !important/);
-  assert.match(theme, /--laolao-window-rail-reserve: 44px !important/);
+  const scoped = (await nativeSubtractionRules()).filter(rule => ['workspace-split','workspace-dock','browser-workspace'].every(key => rule.selector.includes('data-laolao-'+key)));
+  const requireRule = (suffix, declarations) => assert.ok(scoped.some(rule =>
+    selectorParts(rule.selector).some(part => part.endsWith(suffix)) && Object.entries(declarations).every(([key,value]) => rule.decl[key] === value)), suffix+' '+JSON.stringify(declarations));
+  assert.ok(scoped.some(rule => selectorParts(rule.selector).some(part=>part.endsWith('.shell.shell--chat')) && /^minmax\(0(?:px)?,\s*1fr\)$/.test(rule.decl['grid-template-columns']||'')), 'one-column split grid');
+  requireRule(' .sidebar', {display:'flex',position:'absolute','z-index':'80'});
+  requireRule(' .sidebar.sidebar--collapsed',{display:'none'});
+  requireRule(' .shell-nav-backdrop',{display:'none','pointer-events':'none'});
+  requireRule('.chat-workbench > .chat-workspace-rail',{display:'flex'});
+  assert.ok(scoped.some(rule => rule.decl['--laolao-window-rail-reserve']==='44px'));
+  await withSubtractionPage(async(page,css)=>{
+    for(const mode of ['workspace-split','workspace-dock','browser-workspace']){
+      await page.setContent(`<!doctype html><html data-theme="light" data-laolao-mode="chat" data-laolao-classic-shell="1" data-laolao-${mode}="1"><head><style>${css}</style></head><body><div class="shell shell--chat shell--nav-drawer-open"><header class="topbar"></header><div class="shell-nav"><aside class="sidebar"><button>menu</button></aside><div class="shell-nav-backdrop"></div></div><main class="content"><div class="chat-workbench"><div class="chat-workbench__main"></div><aside class="chat-workspace-rail"><button>rail</button></aside></div></main></div></body></html>`);
+      const state=await page.evaluate(()=>{
+        const css=selector=>getComputedStyle(document.querySelector(selector));
+        const columns=css('.shell').gridTemplateColumns.split(' ').map(parseFloat);
+        const shell=document.querySelector('.shell');
+        const contentWidth=shell.clientWidth-parseFloat(css('.shell').paddingLeft)-parseFloat(css('.shell').paddingRight);
+        if(columns.length!==1 || Math.abs(columns[0]-contentWidth)>1)throw Error('split must occupy its full single content track: '+columns+' vs '+contentWidth);
+        const open={columns:columns.length,wrapper:css('.shell-nav').position,sidebar:css('.sidebar').display,stack:css('.shell-nav').zIndex,backdrop:css('.shell-nav-backdrop').display,pointer:css('.shell-nav-backdrop').pointerEvents,rail:css('.chat-workspace-rail').display,reserve:css('html').getPropertyValue('--laolao-window-rail-reserve').trim()};
+        document.querySelector('.sidebar').classList.add('sidebar--collapsed');
+        return {...open,collapsed:css('.sidebar').display};
+      });
+      assert.deepEqual(state,{columns:1,wrapper:'absolute',sidebar:'flex',stack:'80',backdrop:'none',pointer:'none',rail:'flex',reserve:'44px',collapsed:'none'},mode+' effective overlay/one-column/rail contract');
+    }
+  });
   // Split state is persisted through one helper so set/clear cannot drift:
   // keep(key, on) writes '1' or removes the key.
   assert.match(launcher, /const keep=\(key,on\)=>on\?sessionStorage\.setItem\(key,'1'\):sessionStorage\.removeItem\(key\)/);

@@ -1,7 +1,6 @@
 import './visual/lib/empty-upstream-env.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {fileURLToPath} from 'node:url';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
@@ -25,7 +24,7 @@ test('设置月度回顾按当前开关显示，不接纳旧预览回包', async
         await page.setContent(`<!doctype html><html data-theme-mode="${theme === 'night' ? 'dark' : 'light'}"><body>
           <main id="laolao-user-settings"><div class="pinkie-user-settings__scroll"></div></main>
         </body></html>`);
-        await page.addStyleTag({path: fileURLToPath(new URL('../ui/injections/laolao-settings-user.css', import.meta.url))});
+        // bootControlUi mounts the actual native settings owner styles below.
         await page.evaluate(() => {
           const sidebar = window.__laolaoSidebar = {};
           const now = new Date(), updatedAt = new Date(now.getFullYear(), now.getMonth() - 1, 15).getTime();

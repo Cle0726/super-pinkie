@@ -13,8 +13,9 @@ textarea{padding:16px;border-radius:15px;border:1px solid #fff;background:#fff9f
 <div class="controls"><button class="sidebar-new-session">＋ 新会话</button><button class="agent-chat__suggestion">一起想个好点子</button><button class="chat-settings-chip">聊天设置</button><button class="chat-send-btn">发送消息</button><button class="chat-send-btn chat-send-btn--laolao-dictation is-recording">正在录音</button><button class="chat-send-btn" disabled>暂不可发送</button><textarea aria-label="输入测试" placeholder="验证选择、输入、复制不受影响"></textarea></div>
 <section class="sidebar" aria-label="会话条目验收"><button class="sidebar-recent-session">普通会话条目</button><button class="sidebar-recent-session sidebar-recent-session--active">当前选中会话</button></section>
 <aside class="chat-workspace-rail chat-workspace-rail--collapsed"></aside></div>
-<script src="/ui/injections/laolao-motion.js"></script><script src="/ui/injections/laolao-mode-switcher.js"></script><script src="/ui/injections/laolao-party-entry.js"></script>
-<!-- Production copies entry script and art into one directory; this fixture
-     serves the repository layout, so only its preview URL needs adjustment. -->
-<script>document.querySelector('#pinkie-party-entry img').src='/ui/assets/laolao-party-avatar-v1.png';</script>
+<script src="/ui/injections/laolao-motion.js"></script><script src="/ui/injections/laolao-mode-switcher.js"></script>
+<!-- Standalone controls demo only: the party button now belongs to the native
+     workspace rail. Its actual asset, styling and behavior are exercised by
+     tests/party-entry.test.cjs and tests/roundtable_ui.test.cjs against an
+     installed official Control UI, not a hand-built imitation here. -->
 </body></html>

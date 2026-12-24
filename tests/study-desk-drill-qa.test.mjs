@@ -5,7 +5,6 @@ import {drillKeyframes, drillStyleRules, keyframeBlocks} from '../tools/study-de
 // 不起浏览器、不联网、不碰 18789 与用户目录。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 import {FIXTURES, MODES, SUMMARIES, drillHandler} from '../tools/study-desk/drill-fixtures.mjs';
 
@@ -198,10 +197,13 @@ test('奖励层样式不用毛玻璃、不带别家品牌元素', async () => {
   for (const selector of ['.pk-drill', '.pk-sheet', '.pk-done', '.pk-jar']) assert.ok(css.includes(selector), selector);
   assert.doesNotMatch(css, /backdrop-filter/);
   assert.doesNotMatch(css, /#58cc02|owl|feather bold/i);
-  // Reward is retained because its summary geometry is not yet equivalent.
-  const reward = fs.readFileSync(new URL('../ui/injections/laolao-desk-reward.css', import.meta.url), 'utf8');
-  assert.doesNotMatch(reward, /backdrop-filter|#58cc02|owl|feather bold/i);
-  for (const {props} of keyframeBlocks(reward.replace(/\/\*[\s\S]*?\*\//g, ''))) {
+  // The retired reward stylesheet's contract now belongs to these native
+  // rules in the actual Control UI bundle. Check that every reward family is
+  // present, and retain the no-brand/no-glass and only-transform/opacity gates.
+  for (const selector of ['.pk-sheet-host', '.pk-combo', '.pk-fly-layer', '.pk-seal', '.pk-week-cell', '.pk-stick', '.pk-jar', '.pk-done', '.pk-drill-nib']) {
+    assert.ok(css.includes(selector), `missing native reward rule ${selector}`);
+  }
+  for (const {props} of drillKeyframes(await controlStyles('.pk-drill', '.pk-sheet', '.pk-done'))) {
     assert.ok(props.length > 0);
     for (const prop of props) assert.ok(['transform', 'opacity'].includes(prop));
   }

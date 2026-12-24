@@ -1,11 +1,45 @@
 import assert from 'node:assert/strict';
 import {after, before, describe, test} from 'node:test';
 import {fileURLToPath} from 'node:url';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 import {
   installRealControlUi, launchRealBrowser, openRealScenePage, REPO_ROOT, startRealUiServer,
 } from './visual/lib/real-harness.mjs';
 
 const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, import.meta.url));
+
+// Keep the isolated legacy-script fixtures and their original geometry.
+// Use only the eight actual page-tools rules from the compiled Core sheet,
+// preserving media conditions and CSSOM declarations (not global UI styles).
+async function mountPageToolsStyles(page) {
+  const selectors = [
+    '.pinkie-page-mark', 'button.pinkie-page-back', '.pinkie-page-back .pinkie-page-mark',
+    'button.pinkie-page-back:hover', 'button.pinkie-page-back:focus-visible',
+    'main.content .content-header:has(> .pinkie-page-back--route)',
+    '.pinkie-page-back--route + div', 'button.pinkie-page-back:active',
+  ];
+  const css = await controlStyles(...selectors.slice(0, 5));
+  const result = await page.evaluate(({css, selectors}) => {
+    const key = selector => selector.replace(/\s*([>+])\s*/g, '$1');
+    const wanted = new Set(selectors.map(key));
+    const found = [];
+    const select = rules => [...rules].flatMap(rule => {
+      if (rule.selectorText && wanted.has(key(rule.selectorText))) {
+        found.push(key(rule.selectorText));
+        return [rule.cssText];
+      }
+      if (!rule.cssRules) return [];
+      const nested = select(rule.cssRules);
+      return nested.length ? [rule.cssText.slice(0, rule.cssText.indexOf('{')) + '{' + nested.join('\n') + '}'] : [];
+    });
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    return {text: select(sheet.cssRules).join('\n'), found, wanted: [...wanted]};
+  }, {css, selectors});
+  assert.deepEqual(result.found.sort(),result.wanted.sort(),'all eight native page-tools rules exactly once');
+  await page.addStyleTag({content:result.text});
+}
+
 const CORE_SETTINGS_ICON_SELECTOR = [
   '#laolao-user-settings .pinkie-user-settings__card',
   ':not(#pinkie-model-setup):not(#pinkie-schedules):not(#pinkie-connectors):not(#pinkie-feedback-card)',
@@ -32,7 +66,7 @@ describe('子页面返回与演示工具设置（隔离真实 UI）', () => {
       server = await startRealUiServer({
         controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir, ports: [0],
       });
-      browser = await launchRealBrowser();
+      browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
     } catch (error) {
       await cleanup();
       throw error;
@@ -96,7 +130,7 @@ describe('子页面返回与演示工具设置（隔离真实 UI）', () => {
     page.on('pageerror', error => pageErrors.push(error.message));
     await page.route('**/*', route => route.abort());
     await page.setContent('<!doctype html><html data-theme-mode="light"><body><div id="laolao-user-settings"></div></body></html>');
-    await page.addStyleTag({path: injection('laolao-page-tools.css')});
+    await mountPageToolsStyles(page);
     await page.addScriptTag({path: injection('laolao-page-tools.js')});
     await page.evaluate(names => {
       const root = document.getElementById('laolao-user-settings');
@@ -128,7 +162,7 @@ describe('子页面返回与演示工具设置（隔离真实 UI）', () => {
       : route.abort());
     await page.goto(url);
     await page.setContent('<!doctype html><html data-theme-mode="light"><body></body></html>');
-    await page.addStyleTag({path: injection('laolao-page-tools.css')});
+    await mountPageToolsStyles(page);
     await page.addScriptTag({path: injection('laolao-page-tools.js')});
     await page.addScriptTag({path: injection('laolao-laser-pointer.js')});
     await page.waitForFunction(() => !!window.__laolaoLaser);
