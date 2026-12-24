@@ -80,8 +80,9 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, driverRoot, 
     }, {scope});
   }
   const own = ctx => { const key = String(ctx?.sessionKey || ''); return key && !key.startsWith('agent:metre:') && !isInternalExecutionSession(key) ? key : ''; };
+  const userSession = ctx => { const key = String(ctx?.sessionKey || ''); return key && !isInternalExecutionSession(key) ? key : ''; };
   api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createCardTool(cards, own(ctx), trusted) : null), {name: CARD_TOOL});
-  api.registerTool?.(ctx => (own(ctx) && platform === 'win32' ? createWatchTool(watches, own(ctx)) : null), {name: WATCH_TOOL});
+  api.registerTool?.(ctx => (userSession(ctx) && platform === 'win32' ? createWatchTool(watches, userSession(ctx)) : null), {name: WATCH_TOOL});
   const mine = ctx => { const key = String(ctx?.sessionKey || ''); return key && !isInternalExecutionSession(key) && !/:(?:cron|heartbeat):/.test(key) ? key : ''; };
   api.on?.('before_agent_run', (event, ctx) => { const key = mine(ctx); if (key) ledger.began(key, event?.prompt); }, {priority: -90000});
   api.on?.('agent_end', (_event, ctx) => { const key = mine(ctx); if (key) ledger.ended(key); });
