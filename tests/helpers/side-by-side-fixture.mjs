@@ -1,3 +1,4 @@
+import {controlStyles} from '../../tools/study-desk/control-assets.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,7 +10,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const ORIGIN = 'http://127.0.0.1:30117';
 export const KEY = 'agent:main:test-a5';
 export const UUID = '0f1e2d3c-4b5a-4968-8776-a5a5a5a5a5a5';
-export const CSS = ['laolao-theme.css', 'laolao-message-actions.css', 'laolao-composer-tray.css', 'laolao-side-by-side.css'];
+export const CSS = ['laolao-theme.css', 'laolao-message-actions.css', 'laolao-composer-tray.css'];
 export const ORDER = ['laolao-message-actions.js', 'laolao-composer-tray.js', 'laolao-side-by-side.js'];
 const FILES = new Set([...CSS, ...ORDER]);
 
@@ -103,6 +104,7 @@ function fakeBoot({mode, pair, key, uuid}) {
 function pageHtml({mode, night, pair, scripts}) {
   const config = JSON.stringify({mode, pair, key: KEY, uuid: UUID}).replace(/</g, '\\u003c');
   return `<!doctype html><html${mode ? ` data-laolao-mode="${mode}"` : ''}${night ? ' data-pinkie-night' : ''}><head><meta charset="utf-8">
+<link rel="stylesheet" href="/control.css">
 ${CSS.map(name => `<link rel="stylesheet" href="/${name}">`).join('\n')}
 <style>body{margin:24px;font-family:sans-serif}openclaw-chat-pane{display:block}</style></head><body>
 <openclaw-chat-pane id="pane">
@@ -134,10 +136,12 @@ function source(name, mutate) {
 export async function openFixturePage(browser, {mode = '', night = false, pair = ['p/a', 'p/b'], width = 1440, height = 900, mutate = {}, scripts = ORDER} = {}) {
   const context = await browser.newContext({viewport: {width, height}});
   const page = await context.newPage();
+  const nativeCss = await controlStyles('.pinkie-sbs-toggle');
   await page.route(ORIGIN + '/**', route => {
     const url = new URL(route.request().url());
     const name = url.pathname.slice(1);
     if (url.pathname === '/') return route.fulfill({contentType: 'text/html; charset=utf-8', body: pageHtml({mode, night, pair, scripts})});
+    if (name === 'control.css') return route.fulfill({contentType: 'text/css', body: nativeCss});
     if (FILES.has(name)) {
       return route.fulfill({contentType: name.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8', body: source(name, mutate)});
     }

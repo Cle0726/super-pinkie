@@ -51,7 +51,7 @@ test('reader zoom keeps the scrolled location through a slow redraw, repeated zo
   await page.locator('.pinkie-reader__zoom').filter({hasText: '120%'}).waitFor();
   release();
   await content.waitFor();
-  await page.waitForFunction(() => window.__pinkieLibrary.state.book.progress?.zoom === 1.2);
+  await page.waitForFunction(() => window.Pinkie.learning.library.state.book.progress?.zoom === 1.2);
   assert.ok(Math.abs(await ratio() - before) < 0.01);
   assert.ok(writes.slice(start).every(item => Math.abs(item.scroll - before) < 0.01));
   await page.reload();

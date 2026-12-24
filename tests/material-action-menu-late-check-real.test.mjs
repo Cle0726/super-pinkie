@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, import.meta.url));
 
@@ -12,6 +13,7 @@ function fixture() {
 }
 
 test('material actions belong to the latest click, not the last path check to resolve', {timeout: 120_000}, async t => {
+  const css = await controlStyles('.laolao-material-menu');
   const browser = await launchRealBrowser();
   t.after(() => browser.close());
   for (const width of [390, 820]) for (const theme of ['day', 'night']) await t.test(width + ' ' + theme, async () => {
@@ -34,7 +36,19 @@ test('material actions belong to the latest click, not the last path check to re
         <textarea class="agent-chat__input" aria-label="聊天输入"></textarea>
       </body></html>`);
       await page.evaluate(fixture);
-      await page.addStyleTag({path: injection('laolao-material-preview.css')});
+      // Preserve the focused fixture: take the actual menu rules from shipped CSSOM.
+      const menuCss = await page.evaluate(css => {
+        const sheet = new CSSStyleSheet(); sheet.replaceSync(css);
+        const take = rules => [...rules].flatMap(rule => {
+          if (rule.selectorText?.includes('.laolao-material-menu')) return [rule.cssText];
+          if (!rule.cssRules) return [];
+          const nested = take(rule.cssRules);
+          return nested.length ? [rule.cssText.slice(0, rule.cssText.indexOf('{')) + '{' + nested.join('\n') + '}'] : [];
+        });
+        return take(sheet.cssRules).join('\n');
+      }, css);
+      assert.ok(menuCss.includes('laolao-material-menu--error'));
+      await page.addStyleTag({content: menuCss});
       await page.addScriptTag({path: injection('laolao-material-preview.js')});
       const targets = ['before', 'after'].map(file => page.locator('code').getByText('/Users/pinkie-fixture/class/' + file + '.txt', {exact: true}));
       const menu = page.locator('.laolao-material-menu[role="menu"]');

@@ -39,8 +39,6 @@ const WIRING = [
   ['history.maxChars', 'laolao-resume.js', /const HISTORY_MAX_CHARS = (\d+);/, /tuned\("history\.maxChars", HISTORY_MAX_CHARS\)/],
   ['process.maxCards', 'laolao-process-card.js', /const MAX_CARDS = (\d+);/, /tuned\("process\.maxCards", MAX_CARDS\)/],
   ['process.maxText', 'laolao-process-card.js', /const MAX_TEXT = (\d+);/, /tuned\("process\.maxText", MAX_TEXT\)/],
-  ['warmup.idleRoutes', 'laolao-page-warmup.js', /const MAX_IDLE_ROUTES = (\d+);/, /tuned\("warmup\.idleRoutes", MAX_IDLE_ROUTES\)/],
-  ['warmup.maxRoutes', 'laolao-page-warmup.js', /const MAX_WARMED_ROUTES = (\d+);/, /tuned\("warmup\.maxRoutes", MAX_WARMED_ROUTES\)/],
 ];
 
 test('a fresh profile stores nothing and every value is the script\'s own constant', () => {
@@ -59,6 +57,8 @@ test('a fresh profile stores nothing and every value is the script\'s own consta
 
 test('DEFAULTS equal the constants each script used before 进阶调节, and each script reads its key', () => {
   const {T} = loadTuning();
+  assert.equal(T.DEFAULTS["warmup.idleRoutes"], 3);
+  assert.equal(T.DEFAULTS["warmup.maxRoutes"], 8);
   for (const [key, file, constant, wiring] of WIRING) {
     const source = read(`ui/injections/${file}`);
     const value = Number(constant.exec(source)?.[1]);
@@ -79,7 +79,7 @@ test('DEFAULTS equal the constants each script used before 进阶调节, and eac
   assert.match(laser, /Math\.round\(MAX_POINTS \* inkScale\(\)\)/);
   assert.match(laser, /Math\.round\(MAX_STROKE_POINTS \* inkScale\(\)\)/);
   assert.match(laser, /pixelRatio\(2\.5\) : Math\.min\(window\.devicePixelRatio \|\| 1, 2\.5\)/);
-  for (const file of ['laolao-buddy-rig.js', 'laolao-compaction-glyph.js', 'laolao-cle-space.js']) {
+  for (const file of ['laolao-buddy-rig.js', 'laolao-cle-space.js']) {
     assert.match(read(`ui/injections/${file}`), /PinkieTuning\.pixelRatio\(2\) : Math\.min\(2, window\.devicePixelRatio \|\| 1\)/, file);
   }
   const card = read('ui/injections/laolao-process-card.js');
@@ -145,69 +145,57 @@ test('stored config is validated, versioned and followed across windows', () => 
   assert.equal(events.at(-1).type, 'pinkie:tuning-change');
 });
 
-test('nothing decides by hardware: no GPU, memory, core or OS-flag reads', () => {
-  for (const file of ['laolao-tuning.js', 'laolao-power-settings.js']) {
-    const source = read(`ui/injections/${file}`);
-    assert.doesNotMatch(source, /hardwareConcurrency|deviceMemory|navigator\.gpu|WEBGL_debug_renderer_info|getBattery|prefers-reduced-motion|matchMedia/, file);
-  }
+test('nothing decides by hardware: no GPU, memory, core or OS-flag reads', async () => {
+  const source=read('ui/injections/laolao-tuning.js');
+  assert.doesNotMatch(source,/hardwareConcurrency|deviceMemory|navigator\.gpu|WEBGL_debug_renderer_info|getBattery|prefers-reduced-motion|matchMedia/);
+  const {nativePowerSnapshot}=await import('./helpers/native-power-settings.mjs');
+  assert.deepEqual((await nativePowerSnapshot()).reads,[],'actual native dialog build/open must not probe hardware');
 });
 
-test('the config loads early and synchronously; the page loads with the settings page', () => {
+test('the config loads early and synchronously; the native page takes the retired dialog slot', async () => {
   const head = read('ui/injections/laolao-head.fragment.html');
   const scripts = [...head.matchAll(/<script[^>]*src="\/([^"?]+)/g)].map((m) => m[1]);
   // Metre's skin switch and quiet scheduler must also run before the first frame.
   assert.deepEqual(scripts.slice(0, 6), ['laolao-night.js', 'laolao-dom-watch.js', 'laolao-motion-preference.js',
     'laolao-metre-skin.js', 'laolao-quiet.js', 'laolao-tuning.js']);
   assert.doesNotMatch(head.split('laolao-tuning.js')[0], /defer/);
-  const power = scripts.indexOf('laolao-power-settings.js');
-  assert.ok(power > 0 && power < scripts.indexOf('laolao-settings-user.js'));
-  assert.match(head, /laolao-power-settings\.css/);
+  assert.ok(!scripts.includes('laolao-power-settings.js'),'retired dialog script must not be loaded');
+  assert.ok(scripts.includes('laolao-settings-user.js'),'retained settings page remains registered');
+  assert.match(head,/laolao-power-settings\.css/);
+  const {nativePowerSnapshot}=await import('./helpers/native-power-settings.mjs');
+  assert.deepEqual((await nativePowerSnapshot()).levelIds,['saver','standard','max']);
 });
 
-test('the page is easy to find and owns no second motion switch', () => {
-  const page0 = read('ui/injections/laolao-power-settings.js');
-  assert.match(page0, /querySelector\(".chat-workspace-rail"\)/, 'entry lives in the workspace rail');
-  assert.match(page0, /getElementById\("pinkie-roundtable-entry"\)/, 'right under 灵感圆桌');
-  assert.match(page0, /(?:setInterval|domWatch\?\.poll)\(mountRail, 1500\)/, 'polled like the other rail entries, no subtree observer');
-  assert.doesNotMatch(page0, /new MutationObserver/);
+test('the page is easy to find and owns no second motion switch', async () => {
+  const {nativePowerSnapshot}=await import('./helpers/native-power-settings.mjs');
+  const power=await nativePowerSnapshot();
+  assert.equal(power.railOwner,true,'entry lives in the workspace rail');
+  assert.equal(power.railFollowsRoundtable,true,'right under 灵感圆桌');
+  assert.deepEqual(power.polls,[1500],'one native 1500ms rail poll registration');
+  assert.deepEqual(power.observers,[],'power mount does not start a raw subtree observer');
+  assert.equal(power.reattached,true,'native rail recovers after the rail is replaced');
   assert.match(read('ui/injections/laolao-companion.js'), /item\("power", "进阶调节", \(\) => window\.__pinkiePower\.open\(\)/);
-  const page = read('ui/injections/laolao-power-settings.js');
-  assert.match(page, /window\.__pinkieMotion\?\.set\(value\)/, 'motion goes through the one existing switch');
-  assert.doesNotMatch(page, /pinkie\.motion\.reduce\.v1/, 'and never writes its storage directly');
-  assert.match(page, /BUDDY_PREF_KEY = "pinkie-buddy-prefs-v1"/, '氛围 shares the 小碧琪 menu preference');
+  assert.equal(power.motionChanged,true,'motion goes through the existing switch');
+  assert.deepEqual(power.motionCalls,[power.motionValue],'actual first choice invokes exactly the existing motion setter');
+  assert.deepEqual(power.directMotionWrites,[],'dialog never bypasses the motion setter to write storage');
+  assert.equal(power.ambientSaved,true,'氛围 shares the 小碧琪 menu preference');
   for (const name of ['buddy-chat-sleepy', 'buddy-chat-rest', 'buddy-unrestricted-happy', 'buddy-chat-happy']) {
     assert.ok(fs.existsSync(path.join(__dirname, '..', `ui/assets/laolao-pinkie-${name}.png`)), name);
   }
-  // Every numeric row on the page maps to a real key.
-  const keys = [...page.matchAll(/\{key: "([\w.]+)"/g)].map((m) => m[1]).sort();
-  const {T} = loadTuning();
-  assert.deepEqual(keys, Object.keys(T.DEFAULTS).sort());
+  const keys=power.groups.filter(r=>r.key).map(r=>r.key).sort();
+  const {T}=loadTuning();
+  assert.deepEqual(keys,Object.keys(T.DEFAULTS).sort());
 });
 
-test('K6 native ownership: the page bows out before touching the DOM, window or timers', () => {
-  const vm = require('node:vm');
-  const source = read('ui/injections/laolao-power-settings.js');
-  assert.match(source, /\(\(\)\s*=>\s*\{\s*["']use strict["'];\s*(?:\/\/[^\n]*\n\s*)*if \(window\.__pinkiePowerNative\) return;/,
-    'the native guard is the first statement after "use strict"');
-  const touched = [];
-  const spy = (label, target, allowed = new Set()) => new Proxy(target, {
-    get(t, key, r) { if (!allowed.has(key)) touched.push(`${label} get ${String(key)}`); return Reflect.get(t, key, r); },
-    set(t, key, value, r) { touched.push(`${label} set ${String(key)}`); return Reflect.set(t, key, value, r); },
-    has(t, key) { if (!allowed.has(key)) touched.push(`${label} has ${String(key)}`); return Reflect.has(t, key); },
-    defineProperty(t, key, desc) { touched.push(`${label} define ${String(key)}`); return Reflect.defineProperty(t, key, desc); },
-    deleteProperty(t, key) { touched.push(`${label} delete ${String(key)}`); return Reflect.deleteProperty(t, key); },
-    ownKeys(t) { touched.push(`${label} ownKeys`); return Reflect.ownKeys(t); },
-    getOwnPropertyDescriptor(t, key) { if (!allowed.has(key)) touched.push(`${label} descriptor ${String(key)}`); return Reflect.getOwnPropertyDescriptor(t, key); },
-  });
-  const timers = [];
-  const trap = (name) => (...args) => { timers.push(name); return 0; };
-  vm.runInNewContext(source, {
-    window: spy('window', {__pinkiePowerNative: true}, new Set(['__pinkiePowerNative'])),
-    document: spy('document', {}),
-    setInterval: trap('setInterval'),
-    setTimeout: trap('setTimeout'),
-    requestAnimationFrame: trap('requestAnimationFrame'),
-  });
-  assert.deepEqual(touched, [], 'no document/window access beyond the guard');
-  assert.deepEqual(timers, [], 'no timers started');
+test('K6 native ownership: an existing dialog owner is not overwritten and no duplicate UI is created', async () => {
+  const {launchRealBrowser,nativePowerPage}=await import('./helpers/native-power-settings.mjs');
+  const browser=await launchRealBrowser();
+  try{
+    const {context,page,pageErrors}=await nativePowerPage(browser,{priorOwner:true});
+    try{
+      await page.waitForTimeout(1600); // One native rail poll interval must also defer to the existing owner.
+      assert.deepEqual(await page.evaluate(()=>({same:window.__pinkiePower===window[Symbol.for('test.power.owner')],entry:!!document.getElementById('pinkie-power-entry'),dialog:!!document.getElementById('pinkie-power'),polls:window[Symbol.for('test.power.probes')].polls,observers:window[Symbol.for('test.power.probes')].observers})),{same:true,entry:false,dialog:false,polls:[],observers:[]});
+      assert.deepEqual(pageErrors,[]);
+    }finally{await context.close();}
+  }finally{await browser.close();}
 });

@@ -267,7 +267,7 @@ export function registerPrFlow(api, options = {}) {
   return flow;
 }
 
-// T3 #22（L34）：Metre 引擎台右侧「改动」面板的「提交 / 开 PR」后端。界面在 ui/injections/laolao-metre-ship.js，测试在 tests/metre-engines-ship.test.mjs。
+// T3 #22（L34）：Metre 引擎台右侧「改动」面板的「提交 / 开 PR」后端。界面在 cle-core ui/src/lib/metre-ship，测试在 tests/metre-engines-ship.test.mjs。
 // 规矩：
 //   - 只在 Metre 会话、只在这个会话交给外部引擎做过（有引擎对话）以后；文件夹就是引擎在里面动手的那个：
 //     对话开在新工作树里就用工作树，不然用会话绑的项目文件夹（没绑就是 Metre 的草稿文件夹）。

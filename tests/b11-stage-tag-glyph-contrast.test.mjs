@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {harnessWithGame, deskReady} from '../tools/study-game/game-qa.mjs';
+import {harnessWithGame, deskReady, setBeijingHour} from '../tools/study-game/game-qa.mjs';
 import {playwright, launchWithHarness} from '../tools/study-desk/harness.mjs';
 
 // 舞台昼夜跟北京时间（.pkg-stage[data-time]），学习台主题跟按钮（#pinkie-study-desk[data-theme]），两者独立：
@@ -48,7 +48,7 @@ test('B11 舞台形态牌里的星星 / 封印 / 碎片图标：按舞台昼夜�
       const page = await browser.newPage({viewport: {width: 1440, height: 900}, reducedMotion: 'reduce'});
       try {
         const errors = []; page.on('pageerror', e => errors.push(e.message));
-        await page.addInitScript(h => { window.__pkBeijingHour = h; }, hour);
+        await setBeijingHour(page, hour);
         await page.goto(harness.url);
         await deskReady(page, 'today');
 

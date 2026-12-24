@@ -20,7 +20,7 @@ async function openLab(page) {
       }
       return request.call(sidebar, method, params, ...args);
     };
-    await window.__pinkieLearningPractice.open(sessionKey);
+    await window.Pinkie.learning.practice.open(sessionKey);
   }, {...spec, state: createExploreState(spec), revision: 1});
   await page.getByRole('button', {name: 'JK 触发器', exact: true}).click();
   await page.locator('.pinkie-learning-inline').scrollIntoViewIfNeeded();

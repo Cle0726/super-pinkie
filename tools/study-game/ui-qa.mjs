@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
+import {controlAssets} from '../study-desk/control-assets.mjs';
 import {startHarness} from '../study-desk/harness.mjs';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -15,8 +16,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
 export function launch({headed = args.includes('--headed'), video = null, width = 1440, height = 900} = {}) {
   const req = createRequire(import.meta.url);
-  const root = '/Applications/超級碧琪.app/Contents/Resources/SuperPinkie/runtime/openclaw/node_modules';
-  let pw; try { pw = req('playwright'); } catch { pw = req(root + '/playwright-core'); }
+  let pw; try { pw = req('playwright'); } catch { pw = req('playwright-core'); }
   // --engine=webkit（或 QA_ENGINE=webkit）：用 Playwright WebKit，最接近 App 的 WKWebView。
   const engine = opt('engine') || process.env.QA_ENGINE || 'chromium';
   if (engine === 'webkit') return pw.webkit.launch({headless: !headed});
@@ -56,7 +56,7 @@ async function demo() {
       await page.evaluate(() => { const fx = window.__pinkieGameFx, c = window.__pinkieGameDemo.center(); fx.kinds.forEach((k, i) => fx.burst(k, {x: c.x + (i % 6 - 2.5) * 90, y: c.y + (Math.floor(i / 6) - 1.5) * 90}, {power: .9})); });
       await wait(380); const f1 = path.join(out, `demo-particles-${tag}.png`); await page.screenshot({path: f1}); shots.push(f1);
       for (const preset of ['spell', 'curtain', 'stamp']) {
-        const dur = await page.evaluate(p => { window.__pinkieGameFx.cinematic(p, {text: '碧琪大招！', sub: '演示', particle: 'stars'}); return ({spell: 1.9, curtain: 2, stamp: 1.4})[p] * (window.__pinkieGameFx.settings().cine === 'short' ? .62 : 1); }, preset);
+        const dur = await page.evaluate(p => { window.__pinkieGameFx.cinematic(p, {text: '碧琪大招！', sub: '演示', particle: 'stars'}); return window.__pinkieGameFx.presetTiming[p] * (window.__pinkieGameFx.settings().cine === 'short' ? .62 : 1); }, preset);
         await wait(dur * 1000 * .55); const f = path.join(out, `demo-cine-${preset}-${tag}.png`); await page.screenshot({path: f}); shots.push(f);
         await page.waitForFunction(() => !window.__pinkieGameFx.stats().cine, null, {timeout: 6000});
       }
@@ -65,7 +65,11 @@ async function demo() {
     // 1440 白天电影级：9 种过场每种一张中段截图
     const {page, context} = await openPage(browser, harness, {width: 1440, height: 900, tier: 'cinematic', query: '&game-demo'});
     await demoReady(page);
-    const timing = {burst: 1.5, slash: 1.35, spell: 1.9, curtain: 2, ink: 1.9, warp: 1.8, rain: 1.8, stamp: 1.4, beam: 1.7};
+    const timing = await page.evaluate(() => {
+      const fx = window.__pinkieGameFx;
+      const scale = fx.settings().cine === 'short' ? .62 : 1;
+      return Object.fromEntries(fx.presets.map(id => [id, fx.presetTiming[id] * scale]));
+    });
     for (const [preset, d] of Object.entries(timing)) for (const at of [.3, .6]) {
       await page.evaluate(p => { window.__pinkieGameFx.cinematic(p, {text: '碧琪大招！', sub: window.__pinkieGameFx.presetLabel[p], particle: 'stars'}); return 0; }, preset);
       await wait(d * 1000 * at); const f = path.join(out, `cine-${preset}-${Math.round(at * 100)}.png`); await page.screenshot({path: f}); shots.push(f);
@@ -107,7 +111,12 @@ async function idle() {
     res = await page.evaluate(async () => {
       const fx = window.__pinkieGameFx, sleep = ms => new Promise(r => setTimeout(r, ms));
       await fx.burst('confetti', {x: 600, y: 400});
-      await sleep(3200); // confetti 最长 2.4 s
+      // 慢帧率下粒子模拟时钟比墙钟走得慢，等粒子寿命结束再测空闲帧。
+      const deadline = performance.now() + 20000;
+      while (fx.stats().alive) {
+        if (performance.now() >= deadline) throw Error('粒子在 20 秒后仍未结束');
+        await sleep(50);
+      }
       const s0 = fx.stats(), raf0 = window.__rafCalls; await sleep(3000); const s1 = fx.stats(), raf1 = window.__rafCalls;
       return {afterBurst: {rafActive: s0.rafActive, fxFramesDuringIdle: s1.frames - s0.frames, globalRafDuringIdle: raf1 - raf0}, contexts: s1.contexts};
     });
@@ -115,7 +124,10 @@ async function idle() {
     await page.evaluate(() => window.__pinkieGameFx.burst('snow', {x: 600, y: 300}, {count: 200}));
     await wait(200);
     const hiddenPage = await context.newPage(); await hiddenPage.goto('about:blank'); await hiddenPage.bringToFront();
-    await page.evaluate(() => Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}) || document.dispatchEvent(new Event('visibilitychange')));
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', {configurable: true, get: () => true});
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
     await wait(600);
     res.hidden = await page.evaluate(async () => { const a = window.__pinkieGameFx.stats().frames; await new Promise(r => setTimeout(r, 1000)); const s = window.__pinkieGameFx.stats(); return {rafActive: s.rafActive, framesWhileHidden: s.frames - a}; });
     await context.close();
@@ -127,8 +139,9 @@ async function idle() {
 async function settingsPage() {
   const http = await import('node:http');
   const inj = path.join(repo, 'ui/injections');
-  const html = `<!doctype html><html data-theme-mode="light"><meta charset="utf-8"><link rel="stylesheet" href="/laolao-settings-user.css"><link rel="stylesheet" href="/laolao-game-fx.css"><body style="margin:0;background:#f6eee6"><div class="config-view-toggle"></div><script defer src="/laolao-settings-user.js"></script><script defer src="/laolao-game-fx.js"></script></body></html>`;
-  const server = http.createServer((req, res) => { const name = decodeURIComponent(new URL(req.url, 'http://x').pathname).slice(1); if (!name) { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(html); return; } const f = path.join(inj, name); if (!name.includes('..') && fs.existsSync(f)) { res.setHeader('Content-Type', name.endsWith('.css') ? 'text/css' : 'text/javascript'); res.end(fs.readFileSync(f)); } else { res.writeHead(404); res.end(); } });
+  const {root, entry, styles} = await controlAssets();
+  const html = `<!doctype html><html data-theme-mode="light"><meta charset="utf-8"><link rel="stylesheet" href="/laolao-settings-user.css">${styles.map(href => `<link rel="stylesheet" href="${href}">`).join('')}<body style="margin:0;background:#f6eee6"><div class="config-view-toggle"></div><script defer src="/laolao-settings-user.js"></script><script type="module" src="${entry}"></script></body></html>`;
+  const server = http.createServer((req, res) => { const name = decodeURIComponent(new URL(req.url, 'http://x').pathname).slice(1); if (!name) { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(html); return; } const f = path.join(name.startsWith('assets/') ? root : inj, name); if (!name.includes('..') && fs.existsSync(f)) { res.setHeader('Content-Type', name.endsWith('.css') ? 'text/css' : 'text/javascript'); res.end(fs.readFileSync(f)); } else { res.writeHead(404); res.end(); } });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const browser = await launch(); const result = {};
   try {

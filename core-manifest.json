@@ -2,11 +2,11 @@
   "default": "cle",
   "node": "24.20.0",
   "cle": {
-    "version": "2027.1.1",
-    "tag": "cle-core-v2027.1.1",
+    "version": "2027.1.4",
+    "tag": "cle-core-v2027.1.4",
     "repo": "Cle0726/cle-core",
-    "asset": "cle-core-v2027.1.1.tgz",
-    "url": "https://github.com/Cle0726/cle-core/releases/download/cle-core-v2027.1.1/cle-core-v2027.1.1.tgz",
-    "sha256": "d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b"
+    "asset": "cle-core-v2027.1.4.tgz",
+    "url": "https://github.com/Cle0726/cle-core/releases/download/cle-core-v2027.1.4/cle-core-v2027.1.4.tgz",
+    "sha256": "f2d19a11c487b9a835fdb858d9df0864308694aafbd80ce965fffa674f86273f"
   }
 }

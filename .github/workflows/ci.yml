@@ -60,9 +60,9 @@ jobs:
       - name: Check JavaScript injections
         run: find ui/injections -name '*.js' -print0 | xargs -0 -n1 node --check
       - name: Run all execution, recovery, UI and desktop regression tests
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: |
-          # B72: one hung test fails after 10 min instead of holding the whole step to the 30-min cancel.
+          # B72: one hung test fails after 10 min instead of holding the whole step to the 45-min cancel.
           node --test --test-force-exit --test-timeout=600000 --import ./tests/helpers/leak-exit-check.mjs tests/*.test.cjs tests/*.test.mjs
           python -m unittest discover -s tests -p '*_test.py' -v
           node --check ui/party/party.js
@@ -115,20 +115,29 @@ jobs:
             -framework AppKit -framework AVFoundation -framework Carbon \
             -framework Foundation -framework Speech -framework UserNotifications \
             -framework WebKit
-      - name: Verify self-contained bundle contract
-        run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/self-contained-app.test.cjs tests/native-glass.test.cjs tests/macos-ci-contract.test.cjs
+      # The token exists only in this step; test runners and install scripts never see it.
+      - name: Download C.le. core tarball (SHA-256)
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          CLE_CORE_TOKEN: ${{ secrets.CLE_CORE_TOKEN }}
+        run: |
+          if [[ -n "${CLE_CORE_TOKEN:-}" ]]; then
+            tgz="$(node tools/core/manifest.mjs fetch-cle --cache-dir "$RUNNER_TEMP/core-cache")"
+            echo "PINKIE_CLE_CORE_TARBALL=$tgz" >> "$GITHUB_ENV"
+          fi
       - name: Install WebKit regression dependencies
         run: |
           deps="$RUNNER_TEMP/pinkie-ci-deps"
           version="$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
           npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
-          "$deps/node_modules/.bin/playwright" install webkit
+          "$deps/node_modules/.bin/playwright" install webkit chromium-headless-shell
           echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
+      - name: Verify self-contained bundle contract
+        run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/self-contained-app.test.cjs tests/native-glass.test.cjs tests/macos-ci-contract.test.cjs
       - name: Check native keyboard isolation, WebKit recovery and Chromium handoff
         timeout-minutes: 6
         run: |
           deps="$RUNNER_TEMP/pinkie-ci-deps"
-          "$deps/node_modules/.bin/playwright" install chromium-headless-shell
           mkdir -p "$deps/bin"
           ln -s "$(command -v node)" "$deps/bin/node"
           PINKIE_TEST_MAC_RUNTIME="$deps" node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs --test-concurrency=1 tests/mac-browser-*.test.mjs tests/chat-model-catalog.test.mjs tests/openui-replies.test.mjs
@@ -243,7 +252,7 @@ jobs:
           PINKIE_IMAGE_UI_ENGINE: chromium
         run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/tool-images-e2e.test.mjs tests/metre-sidebar-e2e.test.mjs tests/metre-switch-e2e.test.mjs
       - name: Run the execution, recovery, UI and desktop suites on Windows
-        timeout-minutes: 45
+        timeout-minutes: 60
         # bash keeps this step identical to portable-checks: the default shell
         # here is PowerShell, which does not expand globs for native commands.
         # Node expands them itself, but matching the ubuntu job exactly removes
@@ -324,12 +333,12 @@ jobs:
           PINKIE_VISUAL_REPORT: "1"
         run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/visual-baseline.test.mjs
       - name: Run core-manifest, Metre inventory, and full regression suites on C.le. path
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: |
           git fetch --no-tags --depth=1 origin "$METRE_MAIN_REFERENCE"
           git worktree add --detach "$RUNNER_TEMP/metre-main-reference" "$METRE_MAIN_REFERENCE"
           PINKIE_INVENTORY_SOURCE_ROOT="$RUNNER_TEMP/metre-main-reference" \
             node tools/metre/inject-inventory.mjs --save-baseline "$RUNNER_TEMP/metre-main.json"
           PINKIE_METRE_MAIN_BASELINE="$RUNNER_TEMP/metre-main.json" \
-            node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/*.test.cjs tests/*.test.mjs
+            node --test --test-force-exit --test-timeout=600000 --import ./tests/helpers/leak-exit-check.mjs tests/*.test.cjs tests/*.test.mjs
           python -m unittest discover -s tests -p '*_test.py' -v

@@ -32,8 +32,8 @@ test('notes exports never use another exam’s loaded manuscript or cards during
     };
   });
   await page.goto(server.url);
-  await page.waitForFunction(() => !!window.__pinkieStudyDesk);
-  await page.evaluate(() => window.__pinkieStudyDesk.go('notes', {exam: 'A', subject: '语法'}));
+  await page.waitForFunction(() => !!window.Pinkie.learning.desk);
+  await page.evaluate(() => window.Pinkie.learning.desk.go('notes', {exam: 'A', subject: '语法'}));
   const save = async name => {
     await page.getByRole('button', {name: '笔记本更多'}).click();
     await page.getByRole('menuitem', {name}).click();

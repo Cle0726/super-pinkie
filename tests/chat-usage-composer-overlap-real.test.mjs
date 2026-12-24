@@ -2,7 +2,7 @@
 // composer 上方「本会话 输入 X · 输出 Y · 缓存命中 Z%」胶囊（.pk-chat-usage-total）和右边模型选择器
 // （.chat-composer-model-control）视觉重叠，「缓存命中」百分号被模型图标挡住。
 // 根因：composer 网格给列 9（项目文件夹）/10（模型）/11（深度思考）/12（容量圈）都在 laolao-theme.css
-// 写了显式 grid-column，胶囊是 laolao-chat-usage.js 后插进去的新节点，没有列号，落进左侧自动列、
+// 写了显式 grid-column，胶囊是用量组件后插进去的新节点，没有列号，落进左侧自动列、
 // 把本该 0px 的列撑宽，视觉上盖进了列 10。
 // 用真实安装的 OpenClaw Control UI + 碧琪注入、820 宽 long-conversation 场景，注入和
 // tools/pr-shots/769-chat-usage.mjs 同一份带 usage 字段的历史，量两个真实矩形：
@@ -65,7 +65,27 @@ async function measureAt(t, theme) {
     await page.waitForFunction(() => document.querySelectorAll('.pk-chat-usage-line').length >= 2, null, {timeout: 10_000}).catch(() => {});
     await page.waitForFunction(() => Boolean(document.querySelector('.pk-chat-usage-total')), null, {timeout: 10_000}).catch(() => {});
     await page.waitForTimeout(300);
-    return await page.evaluate(MEASURE);
+    const lines = await page.locator('.pk-chat-usage-line').allTextContents();
+    assert.deepEqual(lines, ['输入 12.3k · 输出 845 · 缓存读 9.1k (43%) · 缓存写 0', '输入 4.2k · 输出 980']);
+    const rects = await page.evaluate(MEASURE);
+    assert.equal(rects.chip?.text, '本会话 输入 16.5k · 输出 1.8k · 缓存命中 36%');
+    const nav = page.locator('aside.sidebar .pk-chat-usage-nav');
+    assert.equal(await nav.count(), 1);
+    assert.equal(await nav.locator('span').textContent(), '用量');
+    assert.equal(await nav.locator('svg.pinkie-ic[aria-hidden="true"][viewBox="0 0 24 24"] path[d]').count(), 1);
+    // A sidebar redraw must restore the entry before the fallback poll.
+    const restored = await nav.evaluate(async button => {
+      const parent = button.parentElement;
+      button.remove();
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      return parent.querySelectorAll('.pk-chat-usage-nav').length;
+    });
+    assert.equal(restored, 1);
+    await page.evaluate(() => window.Pinkie.chatUsage.paint());
+    assert.equal(await nav.count(), 1);
+    await page.locator('.pk-chat-usage-total').click();
+    await page.waitForURL(url => url.pathname.endsWith('/usage'), {timeout: 3000});
+    return rects;
   } finally {
     await context.close();
   }
@@ -80,7 +100,7 @@ for (const theme of ['day', 'night']) {
     assert.ok(r.modelCtl, '应已画出 .chat-composer-model-control 模型选择器');
     assert.ok(
       r.chip.right <= r.modelCtl.x,
-      `合计胶囊（右边缘 ${r.chip.right}）不能越过模型选择器左边缘（${r.modelCtl.x}），820 宽下two者相交会把「缓存命中 Z%」挡住`,
+      `合计胶囊（右边缘 ${r.chip.right}）不能越过模型选择器左边缘（${r.modelCtl.x}），820 宽下两者相交会把「缓存命中 Z%」挡住`,
     );
     assert.ok(
       r.chip.scrollWidth <= r.chip.clientWidth + 1,

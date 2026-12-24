@@ -233,7 +233,7 @@ describe('真浏览器（server / browser 全文件复用一次）', () => {
           const read = last.locator('.pk-mread');
           assert.equal(await read.getAttribute('aria-label'), '朗读');
           await read.click();
-          // 点了朗读键，laolao-metre-read.js 同步把它设成 aria-pressed="true"（正在念）。
+          // 点了朗读键，内核朗读模块 同步把它设成 aria-pressed="true"（正在念）。
           await page.waitForFunction(() => [...document.querySelectorAll('.chat-group.assistant')].pop()?.querySelector('.pk-mread')?.getAttribute('aria-pressed') === 'true', null, {timeout: 5_000});
           await page.mouse.move(2, 2);
           // 等悬停态退掉且 .chat-group-footer 内按键 / 时间戳的透明度过渡放完，再读「过渡完的样子」。
@@ -267,8 +267,7 @@ describe('真浏览器（server / browser 全文件复用一次）', () => {
           await settle(page, ['.chat-group-footer'], 'before counter-example 3');
 
           // 反例 3：删掉念时保持按键行的规则，鼠标移开后必须跳位（左边三键 / 时间戳消失）
-          // 这三条规则可能同时在碧琪注入的 laolao-metre-cite.css 和 cle-core 自带样式（cle-core#510 迁入 ui/src/styles/metre-cite.css）里，
-          // 只删一边另一边仍生效（train #625 反例没生效），所以在所有读得到的样式表里删（含分组规则，倒序），按样式表计数：每份都应正好 3 条。
+          // 在全部可读样式表里倒序删除这三条规则（含分组），防止重复规则掩盖反例。每份应正好 3 条。
           const perSheet = await page.evaluate(() => {
             const SEL = ':has(.pk-mread[aria-pressed="true"])';
             const strip = (owner, rules) => {

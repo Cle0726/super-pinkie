@@ -194,7 +194,7 @@
               stage = 'workbench';
               await window.__pinkieWorkbench?.flushContext?.(key);
               if((abortVersions.get(key)||0)!==version)throw new Error('发送已取消');
-              // I6：! 开头的命令在这里交给网关 pinkie.shell.run，不再往下发给模型（laolao-composer-bang.js）。
+              // I6：! 开头的命令在这里交给网关 pinkie.shell.run，不再往下发给模型（内核 composerBang）。
               const bang = await window.Pinkie?.composerBang?.intercept?.(key, request, (ok, body) => respond(request.id, ok, body));
               if (bang === true) return;
               if (bang === 'rewrite') data = JSON.stringify(request);

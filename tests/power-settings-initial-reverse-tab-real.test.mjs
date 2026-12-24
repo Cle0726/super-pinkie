@@ -1,33 +1,15 @@
 import './visual/lib/empty-upstream-env.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {fileURLToPath} from 'node:url';
-import {launchRealBrowser} from './visual/lib/real-harness.mjs';
-
-const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, import.meta.url));
+import {launchRealBrowser,nativePowerPage} from './helpers/native-power-settings.mjs';
 
 test('进阶调节第一次反向 Tab 不落到背景，关闭仍回工作区入口', {timeout: 180_000}, async t => {
   const browser = await launchRealBrowser();
   t.after(() => browser.close());
   for (const theme of ['day', 'night']) for (const width of [390, 820]) await t.test(`${width}px · ${theme}`, async () => {
-    const context = await browser.newContext({viewport: {width, height: 820}, colorScheme: theme === 'night' ? 'dark' : 'light'});
+    const {context,page,pageErrors}=await nativePowerPage(browser,{width,theme});
     try {
-      const page = await context.newPage();
       page.setDefaultTimeout(7000);
-      const pageErrors = [];
-      page.on('pageerror', error => pageErrors.push(error.message));
-      const url = 'https://power-settings-fixture.invalid/';
-      await page.route('**/*', route => route.request().isNavigationRequest() && route.request().url() === url
-        ? route.fulfill({contentType: 'text/html', body: '<!doctype html>'})
-        : route.abort());
-      await page.goto(url);
-      await page.setContent(`<!doctype html><html data-theme-mode="${theme === 'night' ? 'dark' : 'light'}"><body>
-        <button type="button">背景控件</button>
-        <aside class="chat-workspace-rail"></aside>
-      </body></html>`);
-      await page.addStyleTag({path: injection('laolao-power-settings.css')});
-      await page.addScriptTag({path: injection('laolao-tuning.js')});
-      await page.addScriptTag({path: injection('laolao-power-settings.js')});
       const entry = page.locator('#pinkie-power-entry');
       const dialog = page.getByRole('dialog', {name: '电脑够快，就别省着啦', exact: true});
       const close = dialog.getByRole('button', {name: '关闭进阶调节', exact: true});

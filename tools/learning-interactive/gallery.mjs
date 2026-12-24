@@ -8,6 +8,8 @@ import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
 import {LearningInteractionStore} from '../../services/mode-architecture/learning.mjs';
 import {drainThen, readCapped} from '../../services/mode-architecture/engines-upstream.mjs';
+import {controlAssets} from '../study-desk/control-assets.mjs';
+const {root: controlRoot, entry, styles} = await controlAssets();
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const out = process.env.PINKIE_QA_OUTPUT || path.join(os.tmpdir(), 'pinkie-learning-acceptance'); fs.mkdirSync(out, {recursive: true});
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-inline-gallery-'));
@@ -31,19 +33,39 @@ for (let i = 0; i < payloads.length; i++) {
   if (visual.kind === 'memory_lab') visual = await store.visuals.run(key, {id: visual.id, revision: visual.revision});
   refs.push({v: 1, sessionKey: key, id: visual.id, kind: visual.kind, title: visual.title});
 }
-let dropNext = false, saves = 0;
+let dropNext = false, saves = 0, imageAvailable = false;
 const html = `<!doctype html><html data-laolao-mode="learning"><meta charset="utf-8"><title>碧琪 · 独立学习组件验收</title><style>body{margin:0;background:#fcf6fa;color:#503d56;font:14px/1.6 system-ui}main{max-width:850px;margin:auto;padding:20px}h1{font-size:18px}header>p{font-size:12px;color:#87768e}.fixture{margin:34px 0}.agent-chat__composer-actions{display:flex;gap:8px}html[data-pinkie-night] body{background:#1c1724;color:#ead9ee}input,button,textarea,select{font:inherit}*{box-sizing:border-box}</style>
+${styles.map(href => `<link rel="stylesheet" href="${href}">`).join('')}
 <link rel="stylesheet" href="/ui/laolao-learning-inline.css"><link rel="stylesheet" href="/ui/laolao-learning-practice.css"><link rel="stylesheet" href="/ui/laolao-learning-devices.css"><link rel="stylesheet" href="/ui/laolao-learning-stage.css">
 <main><header><h1>消息里的学习组件</h1><p>独立测试画廊，连接隔离的学习存储；不是 App 主窗口。</p></header><div class="agent-chat__composer-actions"></div><section id="cards"></section></main>
 <script>window.qaErrors=[];window.__laolaoSidebar={gwRequest:async(method,params)=>{const r=await fetch('/rpc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({method,params})});if(!r.ok)throw Error('测试网络暂时中断');const data=await r.json();if(data.error)throw Error(data.error);return data;}};</script>
-<script src="/ui/laolao-learning-devices.js"></script><script src="/ui/laolao-learning-practice.js"></script><script src="/ui/laolao-learning-inline.js"></script><script src="/ui/laolao-learning-stage.js"></script>
-<script>window.refs=${JSON.stringify(refs)};for(const ref of refs){const host=document.createElement('article');host.className='fixture';host.id='fixture-'+ref.kind+(ref.kind==='device_lab'?'-'+refs.indexOf(ref):'');document.querySelector('#cards').append(host);__pinkieLearningInline.mount(ref,host);}</script>`;
+<script>localStorage.setItem('laolao:active-mode','learning');</script>
+<script type="module" src="${entry}"></script>
+<script type="module">window.refs=${JSON.stringify(refs)};for(const ref of refs){const host=document.createElement('article');host.className='fixture';host.id='fixture-'+ref.kind+(ref.kind==='device_lab'?'-'+refs.indexOf(ref):'');document.querySelector('#cards').append(host);window.Pinkie.learning.inline.mount(ref,host);}</script>`;
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://local');
+  if (u.pathname === '/sw.js') {
+    res.setHeader('Content-Type', 'text/javascript');
+    return res.end(fs.readFileSync(path.join(controlRoot, 'sw.js')));
+  }
+  if (u.pathname.startsWith('/assets/')) {
+    const file = path.join(controlRoot, 'assets', path.basename(u.pathname));
+    if (!fs.statSync(file, {throwIfNoEntry: false})?.isFile()) {
+      res.writeHead(404);
+      return res.end();
+    }
+    const types = {'.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2', '.svg': 'image/svg+xml'};
+    res.setHeader('Content-Type', types[path.extname(file)] || 'application/octet-stream');
+    return res.end(fs.readFileSync(file));
+  }
   if (u.pathname.startsWith('/ui/')) {
     const name = path.basename(u.pathname), file = path.join(process.env.PINKIE_GALLERY_UI_ROOT || path.join(repo, 'ui/injections'), name);
     if (!name.startsWith('laolao-learning-') || !fs.existsSync(file)) return drainThen(req, res, () => { res.writeHead(404); res.end(); });
     res.setHeader('Content-Type', name.endsWith('.css') ? 'text/css' : 'text/javascript'); return res.end(fs.readFileSync(file));
+  }
+  if (u.pathname === '/missing.svg' && imageAvailable) {
+    res.setHeader('Content-Type', 'image/svg+xml');
+    return res.end('<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#a14778"/></svg>');
   }
   if (u.pathname === '/reference.svg') { res.setHeader('Content-Type', 'image/svg+xml'); return res.end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 150"><rect width="200" height="150" fill="#fff8fc"/><path d="M25 110V35H70V25H120V35H175V110Z" fill="none" stroke="#a14778" stroke-width="3"/><path d="M120 35V70H110V90H130V70H120V110" fill="none" stroke="#a14778" stroke-width="3"/><text x="72" y="65" fill="#654668" font-size="14">R1 · R2</text></svg>'); }
   if (u.pathname === '/qa/drop-next') { dropNext = true; return drainThen(req, res, () => res.end('ready')); }
@@ -84,9 +106,10 @@ else {
       }
 
       const browser = await browserType.launch(name === 'chromium' ? {channel: 'chrome', headless: true} : {headless: true});
+      imageAvailable = false;
       const evidence = report.engines[name] = {checks: [], errors: [],expectedFaults:[]};let reloadWithPending=false;
       try {
-        const page = await browser.newPage({viewport: {width: 1100, height: 900}}); page.on('pageerror',e=>{const text=String(e);if(reloadWithPending && /Fetch API cannot load http.*127\.0\.0\.1.*rpc due to access control checks/.test(text))evidence.expectedFaults.push('WebKit cancelled an in-flight same-origin request during intentional reload');else evidence.errors.push(text);}); await page.goto(url); await page.waitForFunction(() => window.__pinkieLearningInline?.stats().loaded > 0);
+        const page = await browser.newPage({viewport: {width: 1100, height: 900}}); page.on('pageerror',e=>{const text=String(e);if(reloadWithPending && /Fetch API cannot load http.*127\.0\.0\.1.*rpc due to access control checks/.test(text))evidence.expectedFaults.push('WebKit cancelled an in-flight same-origin request during intentional reload');else evidence.errors.push(text);}); await page.goto(url); await page.waitForFunction(() => window.Pinkie?.learning?.inline?.stats().loaded > 0);
         await page.waitForFunction(() => !document.querySelector('.laolao-learning-toggle') && document.querySelector('.laolao-learning-notebook-button'));
         assert.equal(await page.locator('.laolao-learning-tools').count(), 0); evidence.checks.push('无需互动开关或工具胶囊，笔记入口保留');
         const zener = page.locator('#fixture-device_lab-0'); await zener.locator('.pld-root').waitFor();
@@ -111,7 +134,7 @@ else {
         await page.waitForFunction(()=>document.querySelector('#fixture-device_lab-3 .pinkie-il-status')?.textContent==='已保存');assert.equal(store.visuals.get(key,refs[3].id).state.q,4);reloadWithPending=false;evidence.checks.push('保存已生效但响应丢失后，刷新恢复本地队列且不重复计数');
         const guide = page.locator('#fixture-illustrated_guide'); await guide.scrollIntoViewIfNeeded(); await guide.locator('.pld-guide').waitFor(); await guide.getByRole('button', {name: '放大：串联分压示意图', exact: true}).click(); await page.locator('dialog[open]').waitFor(); await page.getByRole('button', {name: '关闭', exact: true}).click();
         await guide.getByRole('button', {name: '竖版', exact: true}).click(); const ratio = await guide.locator('.pld-size-preview').evaluate(e => e.getBoundingClientRect().width / e.getBoundingClientRect().height); assert.ok(Math.abs(ratio - .75) < .01); evidence.checks.push('图文并排、点击放大、对比表与横竖真实比例可用');
-        await guide.getByText('图片暂时未载入',{exact:true}).waitFor();await page.route('**/missing.svg',route=>route.fulfill({status:200,contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#a14778"/></svg>'}));await guide.getByRole('button',{name:'重试图片',exact:true}).click();await page.waitForFunction(()=>document.querySelector('img[alt="失败恢复测试插图"]')?.naturalWidth>0);evidence.checks.push('图片失败保留说明，手动重试能恢复真实图片');
+        await guide.getByText('图片暂时未载入',{exact:true}).waitFor();imageAvailable = true;await guide.getByRole('button',{name:'重试图片',exact:true}).click();await page.waitForFunction(()=>document.querySelector('img[alt="失败恢复测试插图"]')?.naturalWidth>0);evidence.checks.push('图片失败保留说明，手动重试能恢复真实图片');
         const memory = page.locator('#fixture-memory_lab'); await memory.scrollIntoViewIfNeeded(); await memory.locator('.pld-memory').waitFor(); for (let i = 0; i < 4; i++) await memory.getByRole('button', {name: '下一步', exact: true}).click();
         await page.waitForFunction(() => document.querySelector('#fixture-memory_lab .pld-pointer-list')?.textContent.includes('pp → p')); await page.waitForFunction(() => document.querySelectorAll('#fixture-memory_lab .pld-memory-arrows>path').length > 0); evidence.checks.push('真实 C 轨迹显示数组格、二级指针箭头与逐步观察');
         for (const [theme, width] of [['light', 1100], ['dark', 1100], ['narrow', 360]]) {
