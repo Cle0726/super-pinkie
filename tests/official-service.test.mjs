@@ -170,6 +170,35 @@ test('membership replaces points, and a code brings the new plan and its models'
   assert.equal(h.cfg.agents.defaults.model.primary, 'official/hy4-flash');
 });
 
+test('signing up asks for a code, then signs in with the email; errors come back with their codes', async () => {
+  const server = relay({
+    'GET /pinkie/v1/signup': () => ({body: {open: true}}),
+    'POST /pinkie/v1/signup/code': body => (body.invite === 'ABCDE-12345' ? {body: {ok: true, wait: 60}} : {status: 400, body: {error: {code: 'BAD_INVITE', message: '邀请码不对。'}}}),
+    'POST /pinkie/v1/signup': body => (body.code === 'A1B2C3' ? {body: {ok: true, username: 'u1', name: body.name}} : {status: 409, body: {error: {code: 'EMAIL_TAKEN', message: '这个邮箱注册过了，直接登录。'}}}),
+    'POST /pinkie/v1/password/code': () => ({body: {ok: true, wait: 60}}),
+  });
+  const h = harness(server);
+  assert.deepEqual(await h.service.signupStatus(), {open: true});
+  assert.equal((await h.service.signupCode({email: ' New@Mail.com ', invite: 'nope'})).error.code, 'BAD_INVITE');
+  assert.equal((await h.service.signupCode({email: 'new@mail.com', invite: 'ABCDE-12345'})).wait, 60);
+  const taken = await h.service.signup({email: 'new@mail.com', invite: 'ABCDE-12345', code: 'ZZZZZZ', password: PASSWORD, name: '小林'});
+  assert.equal(taken.error.code, 'EMAIL_TAKEN'); assert.ok(!server.calls.some(c => c.route === 'POST /api/user/login'));
+  const done = await h.service.signup({email: ' New@Mail.com ', invite: 'ABCDE-12345', code: 'A1B2C3', password: PASSWORD, name: '小林'});
+  assert.equal(done.loggedIn, true);
+  assert.deepEqual(server.calls.find(c => c.route === 'POST /api/user/login').body, {username: 'new@mail.com', password: PASSWORD});
+  assert.equal((await h.service.passwordCode({email: 'new@mail.com'})).ok, true);
+});
+
+test('an account without an invite shows the backend sentence instead of a plan', async () => {
+  const server = relay({
+    'POST /pinkie/v1/devices': () => ({body: {key: KEY, link_token: 'link-token', device: {id: '0123456789abcdef'}}}),
+    'GET /pinkie/v1/membership': () => ({status: 403, body: {error: {code: 'NEED_INVITE', message: '这个账号不是用邀请码注册的。'}}}),
+  });
+  const h = harness(server);
+  const result = await h.service.login({username: 'studio01', password: PASSWORD});
+  assert.deepEqual([result.membership, result.points, result.message], [null, null, '这个账号不是用邀请码注册的。']);
+});
+
 test('points round down and never go below zero', () => {
   assert.equal(toPoints(5_000_000), 1000); assert.equal(toPoints(4_999), 0); assert.equal(toPoints(-1), 0); assert.equal(toPoints(undefined), 0);
 });
@@ -179,7 +208,7 @@ test('gateway methods use the right scopes and hide unexpected error text', asyn
   const h = harness(relay());
   registerOfficialService({runtime: {config: h.config, state: {resolveStateDir: () => h.stateDir}}, registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, ...opts})},
     {...h.setup, list() { throw new Error(`boom ${KEY}`); }}, {fetchImpl: relay().fetchImpl});
-  assert.deepEqual([...methods].filter(([name]) => !name.startsWith('pinkie.live.')).map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin'], ['pinkie.official.redeem', 'operator.admin'], ['pinkie.phone.status', 'operator.read'], ['pinkie.phone.set', 'operator.admin']]);
+  assert.deepEqual([...methods].filter(([name]) => !name.startsWith('pinkie.live.')).map(([name, m]) => [name, m.scope]), [['pinkie.official.status', 'operator.read'], ['pinkie.official.login', 'operator.admin'], ['pinkie.official.logout', 'operator.admin'], ['pinkie.official.redeem', 'operator.admin'], ['pinkie.official.signupStatus', 'operator.read'], ['pinkie.official.signupCode', 'operator.admin'], ['pinkie.official.signup', 'operator.admin'], ['pinkie.official.passwordCode', 'operator.admin'], ['pinkie.phone.status', 'operator.read'], ['pinkie.phone.set', 'operator.admin']]);
   let reply; await methods.get('pinkie.official.login').fn({params: {username: 'studio01', password: PASSWORD}, respond: (...args) => { reply = args; }});
   assert.equal(reply[0], false); assert.equal(reply[2].message, '操作没有完成，请稍后再试。');
 });

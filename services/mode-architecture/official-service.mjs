@@ -4,6 +4,8 @@
 //   pinkie.official.redeem    用兑换码开通会员，并把新档位的模型接进来
 //   pinkie.official.login     账号密码登录 → 取专用密钥 → 读模型列表 → 写进配置
 //   pinkie.official.logout    从这台电脑移除（默认模型还指着它时换成别的）
+//   pinkie.official.signupStatus / signupCode / signup / passwordCode
+//                             邮箱 + 邀请码注册（成功后直接登录）、发重设密码邮件
 //
 // 密码只用来换密钥：不落盘、不写日志、不进错误信息。密钥和其他服务商一样只存在 models.providers.official.apiKey。
 import fs from 'node:fs';
@@ -138,6 +140,8 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     const {linkToken} = readState();
     if (!linkToken) return null;
     const res = await request('/pinkie/v1/membership', {headers: {'X-Pinkie-Link': linkToken}, timeoutMs: 10000}).catch(() => null);
+    // 不是用邀请码注册的账号开不了档位：把后端那句话带给账号卡。
+    if (res?.status === 403 && res.json?.error?.code === 'NEED_INVITE') return {needInvite: String(res.json.error.message || '')};
     return res?.ok ? memberOf(res.json) : null;
   }
 
@@ -179,6 +183,25 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     return status();
   }
 
+  // 注册和找回密码不用登录。失败时把后端的错误码和那句话原样带回界面（界面按错误码引导）。
+  async function signupApi(route, body) {
+    const res = await request(`/pinkie/v1${route}`, body === undefined ? {} : {method: 'POST', body});
+    if (res.ok && res.json) return res.json;
+    return {error: {code: String(res.json?.error?.code || ''), message: String(res.json?.error?.message || '官方服务暂时不可用，请稍后再试。')}};
+  }
+  const emailOf = value => String(value ?? '').trim().toLowerCase().slice(0, 50);
+  const inviteOf = value => String(value ?? '').trim().slice(0, 40);
+  const signupStatus = async () => ({open: (await signupApi('/signup')).open === true});
+  const signupCode = ({email, invite} = {}) => signupApi('/signup/code', {email: emailOf(email), invite: inviteOf(invite)});
+  const passwordCode = ({email} = {}) => signupApi('/password/code', {email: emailOf(email)});
+  async function signup({email, code, password, name, invite} = {}) {
+    const made = await signupApi('/signup', {email: emailOf(email), code: String(code ?? '').trim().slice(0, 12), password: String(password ?? ''), name: String(name ?? '').trim().slice(0, 20), invite: inviteOf(invite)});
+    if (made.error) return made;
+    // 账号已经建好了；万一登录没成，让用户去登录，别再注册一次。
+    try { return await login({username: emailOf(email), password}); }
+    catch { return {error: {code: 'LOGIN_AFTER_SIGNUP', message: '注册好了，请用邮箱和密码登录。'}}; }
+  }
+
   async function status() {
     const entry = provider();
     if (!entry?.apiKey) return {loggedIn: false};
@@ -193,6 +216,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
       else out.message = '暂时读不到积分。';
     } catch { out.message = '暂时读不到积分。'; }
     out.membership = await member;
+    if (out.membership && 'needInvite' in out.membership) { out.message = out.membership.needInvite; out.membership = null; out.points = null; return out; }
     // 有会员就按每周用量算，不再说积分。
     if (out.membership) { out.points = null; out.message = ''; }
     return out;
@@ -214,7 +238,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     return {loggedIn: false};
   }
 
-  return {status, login, logout, redeem, phone};
+  return {status, login, logout, redeem, signupStatus, signupCode, signup, passwordCode, phone};
 }
 
 // 实时画面一秒要好几帧，App 每次截图都新写一个文件：读完马上删，不然会一直占硬盘。
@@ -244,6 +268,7 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
   const service = createOfficialService({config: api.runtime.config, setup, stateDir, base, phoneOptions: dist ? {issueToken} : {}, ...options});
   for (const [name, scope, run] of [
     ['official.status', 'operator.read', service.status], ['official.login', 'operator.admin', service.login], ['official.logout', 'operator.admin', service.logout], ['official.redeem', 'operator.admin', service.redeem],
+    ['official.signupStatus', 'operator.read', service.signupStatus], ['official.signupCode', 'operator.admin', service.signupCode], ['official.signup', 'operator.admin', service.signup], ['official.passwordCode', 'operator.admin', service.passwordCode],
     ['phone.status', 'operator.read', service.phone.status], ['phone.set', 'operator.admin', service.phone.set],
   ]) {
     api.registerGatewayMethod(`pinkie.${name}`, async ({params, respond}) => {
