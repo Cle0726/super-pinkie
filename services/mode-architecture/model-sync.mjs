@@ -11,7 +11,11 @@ const MEDIA_ID = /(?:^|[-_/])(?:image|imagine|video|veo|audio|tts|speech|embeddi
 const NON_CHAT_VISION_ID = /imagine|image|video|veo-|embed|tts|whisper|speech|audio|transcri|rerank|moderation|search/i;
 // 从 ID 认出它是哪个模型（和 ui/injections/laolao-model-picker.js 的 idBrand 同一套规则，测试守着两边一致）。
 // 认不出名字的上游模型（比如 auto、copilot-search-a、memory4-dream）不自动加进模型列表：11-16 用户「当找不到模型名时就不要显示出来了」。
-const KNOWN_MODEL = /^(?:(?:gemini|gemma|veo|claude|codex|gpt|o1|o3|o4|grok|groq|deepseek|mistral|kimi|moonshot|glm|zai|llama|ollama|minimax|doubao|perplexity|hunyuan|space-bunny|tab)|(?:qwen|qwq)\d*|hy\d+[a-z]*)(?:[-_.:]|$)|^(?:mimo|step)[-_.]/i;
+const KNOWN_MODEL = /^(?:(?:gemini|gemma|veo|claude|codex|gpt|o1|o3|o4|grok|groq|deepseek|mistral|kimi|moonshot|glm|zai|llama|ollama|minimax|doubao|perplexity|hunyuan|spark|space-bunny|tab)|(?:qwen|qwq)\d*|hy\d+[a-z]*)(?:[-_.:]|$)|^(?:mimo|step)[-_.]|^generalv\d|^4\.0ultra$/i;
+// 名单里没有的牌子，只要名字带版本号（typhoon-v2.5、phi-4、yi-34b）就是个真模型，照样收，归在「其他模型」。
+// 12-23 用户加了讯飞 Spark，因为不在名单里被悄悄跳过。没有版本号的（auto、smart、copilot-search-a）和上游的备用线路仍然不收。
+const VERSIONED_MODEL = /^[a-z][a-z0-9.]*(?:[-_][a-z0-9.]+)*?[-_][a-z]{0,2}\d+(?:\.\d+)*[a-z]?(?=[-_.:]|$)/i;
+const BACKUP_ROUTE = /[-_](?:secondary|internal|fallback)$/i;
 const DOUBAO_WEB = /^doubao-web\/(auto|expert|fast|think)$/i;
 export function doubaoWebName(id, configuredName) {
   const match = DOUBAO_WEB.exec(String(id || ''));
@@ -24,7 +28,8 @@ export function doubaoWebName(id, configuredName) {
 }
 export function recognizedModelId(id) {
   const value = String(id || '');
-  return DOUBAO_WEB.test(value) || KNOWN_MODEL.test(value.split('/').at(-1));
+  const model = value.split('/').at(-1);
+  return DOUBAO_WEB.test(value) || KNOWN_MODEL.test(model) || VERSIONED_MODEL.test(model) && !BACKUP_ROUTE.test(model);
 }
 const EFFORT_SUFFIX = /-(?:extra-low|non-reasoning|reasoning|thinking|tiered|adaptive|xhigh|high|medium|low)$/i;
 const VERIFIED_GPT6 = /^(?:gpt-6-(?:astra|sol|luna)|gpt-6\.1-sol)$/;
@@ -70,7 +75,7 @@ function modelName(id) {
   const parts = id.split('/');
   const model = parts.pop();
   const words = {gpt: 'GPT', glm: 'GLM', deepseek: 'DeepSeek', minimax: 'MiniMax',
-    kimi: 'Kimi', qwen: 'Qwen', zai: 'Z.AI', workbuddy: 'WorkBuddy'};
+    kimi: 'Kimi', qwen: 'Qwen', zai: 'Z.AI', workbuddy: 'WorkBuddy', spark: '讯飞星火'};
   const label = joinVersionDigits(model.split(/[-_]/)).map((part) => words[part.toLowerCase()]
     || (/^hy\d/i.test(part) ? part.toUpperCase()
       : part ? part[0].toUpperCase() + part.slice(1) : part)).join(' ').replace(/^GPT (?=\d)/, 'GPT-');
