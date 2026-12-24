@@ -123,7 +123,133 @@
     el("i", "", bar).style.width = `${Math.min(100, member.usedPercent)}%`;
   }
 
+  // ── 侧栏左下角的账号条，和账号菜单里账号那几行。数据一变就通知重画，不另外轮询。 ──
+  function announce() { window.dispatchEvent(new CustomEvent("pinkie:account")); }
+  // 还没问到状态时是 null：账号条只显示连接状态，不编账号信息。
+  function account() {
+    const data = state.data;
+    if (!data) return null;
+    return {loggedIn: Boolean(data.loggedIn), expired: Boolean(data.expired), name: String(data.displayName || data.username || ""), member: membership()};
+  }
+  function openLogin() {
+    const link = document.querySelector('a[href="/settings/general"], a[href$="/settings/general"]');
+    if (link) link.click(); else location.assign("/settings/general" + location.hash);
+    setTimeout(() => document.getElementById("pinkie-official-service")?.scrollIntoView({block: "start", behavior: "smooth"}), 600);
+  }
+  async function logout() {
+    state.data = await call("logout", {}, 30000);
+    modelsChanged();
+    if (state.body?.isConnected) render(); else renderUsage();
+  }
+
+  const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+  const ICONS = {
+    plans: svg('<path d="m12 4 2.3 4.9 5.2.6-3.9 3.6 1.1 5.2-4.7-2.7-4.7 2.7 1.1-5.2-3.9-3.6 5.2-.6Z"></path>'),
+    login: svg('<circle cx="12" cy="8.5" r="3.5"></circle><path d="M5.5 19c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"></path>'),
+    settings: svg('<circle cx="12" cy="12" r="3"></circle><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"></path>'),
+    connection: svg('<path d="M5 19v-4M12 19V9M19 19V5"></path>'),
+    update: svg('<path d="M20 12a8 8 0 1 1-2.5-5.8M19 3v4h-4"></path>'),
+    logout: svg('<path d="M10 4H5v16h5M16 8l4 4-4 4M20 12H9"></path>'),
+  };
+
+  // 账号条：头像（右下角是连接状态点）、名字、档位和本周用量。
+  function barView(info, label, connection) {
+    const trouble = connection === "online" ? "" : label;
+    if (!info) return {name: label, line: "", tone: "", initial: ""};
+    if (!info.loggedIn) return {name: "登录", line: trouble, tone: "", initial: ""};
+    const name = info.name || "已登录", initial = (Array.from(name.trim())[0] || "").toUpperCase(), member = info.member;
+    const view = {name, initial, line: trouble, tone: ""};
+    if (trouble) return view;
+    if (info.expired) return {...view, line: "请重新登录", tone: "warn"};
+    if (!member) return {...view, line: label};
+    if (member.usedPercent >= 100) return {...view, line: usageText(member), tone: "danger"};
+    return {...view, line: `${member.name} · ${usageText(member)}`, tone: member.usedPercent >= 80 ? "warn" : ""};
+  }
+  function paintBar(button, label, connection) {
+    if (!button.querySelector(".pinkie-account__avatar")) {
+      button.replaceChildren();
+      button.setAttribute("aria-haspopup", "menu");
+      button.setAttribute("aria-expanded", "false");
+      const avatar = el("span", "pinkie-account__avatar", button);
+      avatar.setAttribute("aria-hidden", "true");
+      el("span", "pinkie-account__face", avatar);
+      el("span", "pinkie-connection-status__dot", avatar);
+      const text = el("span", "pinkie-account__text", button);
+      el("span", "pinkie-connection-status__label", text);
+      el("span", "pinkie-account__line", text);
+    }
+    const info = account(), view = barView(info, label, connection);
+    const set = (selector, value) => { const node = button.querySelector(selector); if (node.textContent !== value) node.textContent = value; return node; };
+    set(".pinkie-connection-status__label", view.name);
+    const line = set(".pinkie-account__line", view.line);
+    line.hidden = !view.line;
+    if (line.dataset.tone !== view.tone) line.dataset.tone = view.tone;
+    const face = button.querySelector(".pinkie-account__face");
+    if (face.dataset.initial !== view.initial || !face.firstChild) {
+      face.dataset.initial = view.initial;
+      if (view.initial) face.textContent = view.initial; else face.innerHTML = ICONS.login;
+    }
+    const spoken = !info ? label : [info.loggedIn ? `账号，${view.name}` : "登录官方服务", view.line].filter(Boolean).join("，");
+    if (button.getAttribute("aria-label") !== spoken) button.setAttribute("aria-label", spoken);
+  }
+  // 整条可点：没登录直接去登录，其余打开账号菜单（就是原来「更多工具」那个）。
+  function barClick(button, keyboard) {
+    const info = account();
+    if (info && !info.loggedIn) openLogin(); else Pinkie.accountMenu?.(button, keyboard);
+  }
+
+  let details = false;
+  // 菜单里账号那几行。head 放最上面，foot 放最下面。
+  function menuRows(close, repaint) {
+    const info = account(), head = [], foot = [];
+    const row = (action, label, onClick) => {
+      const node = btn("", "laolao-footer-overflow__item", null, onClick);
+      node.setAttribute("role", "menuitem"); node.dataset.action = action;
+      node.innerHTML = ICONS[action];
+      el("span", "", node, label);
+      return node;
+    };
+    const leave = (run) => () => { close(); run(); };
+    if (info?.loggedIn) {
+      const card = el("div", "pinkie-account__card", null), member = info.member;
+      card.setAttribute("role", "none");
+      el("strong", "", card, info.name || "已登录");
+      if (member) {
+        el("span", "", card, `${member.name} · ${usageText(member)}`);
+        usageBar(card, member);
+        card.lastChild.dataset.tone = member.usedPercent >= 100 ? "danger" : member.usedPercent >= 80 ? "warn" : "";
+        if (member.resetsAt) el("span", "", card, `${dateOf(member.resetsAt)}重置`);
+      }
+      head.push(card);
+      if (member) head.push(row("plans", member.plan === "max" ? "查看档位" : "升级套餐", leave(openPlans)));
+      foot.push(row("logout", "退出登录", leave(() => void logout().then(
+        () => window.__laolaoSidebar?.toast?.("已退出登录"),
+        () => window.__laolaoSidebar?.toast?.("没有退出成功，请稍后再试")))));
+    } else if (info) head.push(row("login", "登录", leave(openLogin)));
+    head.push(row("settings", "设置", leave(() => {
+      const gear = document.querySelector('.sidebar-footer-bar .sidebar-footer-icon[aria-label="设置"]') || document.querySelector('a[href="/settings/general"], a[href$="/settings/general"]');
+      if (gear) gear.click(); else location.assign("/settings/general" + location.hash);
+    })));
+    const more = row("connection", "连接详情", () => { details = !details; repaint(); });
+    more.setAttribute("aria-expanded", String(details));
+    head.push(more);
+    if (details) {
+      const shell = document.querySelector("openclaw-app-shell");
+      const latency = window.__laolaoUsage?.link?.latency;
+      const version = shell?.context?.config?.current?.serverVersion || shell?.context?.gateway?.snapshot?.hello?.server?.version || "暂不可用";
+      const cost = document.querySelector(".laolao-usage__chip--cost .laolao-usage__value")?.textContent || "—";
+      for (const text of [`链路延迟：${Number.isFinite(latency) ? `${latency} ms` : "暂不可用"}`, `版本：${version}`, `累计估算：${cost}`]) {
+        const line = el("div", "pinkie-connection-detail", null, text);
+        line.setAttribute("role", "none");
+        head.push(line);
+      }
+      head.push(row("update", "检查更新", leave(() => { if (!window.__pinkieUpdateDialog?.open()) window.__laolaoSidebar?.toast?.("请到设置中的「关于与更新」检查更新"); })));
+    }
+    return {head, foot};
+  }
+
   function renderUsage() {
+    announce();
     const card = state.usage;
     if (!card) return;
     const member = membership();
@@ -362,18 +488,7 @@
     return card;
   }
 
-  function menuRow(onClose) {
-    const member = membership();
-    if (!member) return null;
-    const row = document.createElement("button"); row.type = "button"; row.className = "laolao-footer-overflow__item";
-    row.setAttribute("role", "menuitem"); row.dataset.action = "membership";
-    row.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.3 4.9 5.2.6-3.9 3.6 1.1 5.2-4.7-2.7-4.7 2.7 1.1-5.2-3.9-3.6 5.2-.6Z"></path></svg><span></span>';
-    row.querySelector("span").textContent = `会员：${member.name}`;
-    row.addEventListener("click", () => { onClose?.(); openPlans(); });
-    return row;
-  }
-
   Pinkie.official = Object.freeze({mount, refresh});
-  Pinkie.membership = Object.freeze({current: membership, openPlans, menuRow});
+  Pinkie.membership = Object.freeze({current: membership, openPlans, paintBar, barClick, menuRows});
   void watchUsage();
 })();

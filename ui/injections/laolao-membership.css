@@ -90,3 +90,25 @@ html[data-theme-mode="dark"] #pinkie-plans, html[data-pinkie-night] #pinkie-plan
 }
 #pinkie-usage-notice[data-full="true"] { color: #b3261e; }
 html[data-theme-mode="dark"] #pinkie-usage-notice[data-full="true"], html[data-pinkie-night] #pinkie-usage-notice[data-full="true"] { color: #ffb4ab; }
+
+/* ── 侧栏左下角的账号条：圆头像（深莓底）+ 名字 + 档位用量；右边图标不挤。 ── */
+.pinkie-account__avatar { position: relative; flex: 0 0 28px; width: 28px; height: 28px; }
+.pinkie-account__face { display: grid; place-items: center; width: 28px; height: 28px; overflow: hidden; border-radius: 50%; background: var(--glass-own, #4a1d33); color: var(--glass-on-own, #fbf3f6); font-size: 12.5px; font-weight: 650; line-height: 1; }
+.pinkie-account__face svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+.pinkie-account__text { display: grid; min-width: 0; line-height: 1.3; }
+.pinkie-connection-status__label { overflow: hidden; font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.pinkie-account__line { overflow: hidden; color: var(--glass-ink-soft, var(--sb-ink)); font-size: 11px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.pinkie-account__line[data-tone="warn"] { color: var(--pinkie-account-warn, #8a5a00); }
+.pinkie-account__line[data-tone="danger"] { color: var(--pinkie-account-danger, #b3261e); }
+html[data-pinkie-night], html[data-theme-mode="dark"] { --pinkie-account-warn: #e8b45a; --pinkie-account-danger: #ff8a80; }
+html[data-pinkie-night] .pinkie-connection-status__dot, html[data-theme-mode="dark"] .pinkie-connection-status__dot { --pinkie-account-ring: #1c1719; }
+html .sidebar .sidebar-footer-bar:has(.pinkie-connection-status) .sidebar-footer-bar__spacer { display: none; }
+html .sidebar:not(.sidebar--collapsed) .sidebar-footer-bar:has(.pinkie-connection-status) .sidebar-footer-icon { flex: 0 0 auto; width: 26px; min-width: 26px; }
+
+/* 账号菜单最上面：名字、档位、本周用量条、重置日期。 */
+.pinkie-account__card { display: grid; gap: 4px; padding: 6px 10px 8px; font-size: 12px; line-height: 1.35; }
+.pinkie-account__card strong { overflow: hidden; font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.pinkie-account__card span { color: var(--glass-ink-soft, inherit); font-size: 11.5px; }
+.pinkie-account__card .pinkie-membership__bar { height: 4px; margin: 3px 0 1px; }
+.pinkie-account__card .pinkie-membership__bar[data-tone="warn"] i { background: var(--pinkie-account-warn, #8a5a00); }
+.pinkie-account__card .pinkie-membership__bar[data-tone="danger"] i { background: var(--pinkie-account-danger, #b3261e); }

@@ -97,7 +97,6 @@
       key: "fullscreen",
       selectors: "#pinkie-window-fullscreen",
       label: (node) => node.getAttribute("aria-label")?.replace(/\s*\([^)]*\)\s*$/, "") || "全屏显示",
-      icon: '<path d="M8.5 4.5h-4v4M15.5 4.5h4v4M8.5 19.5h-4v-4M15.5 19.5h4v-4"></path>',
     },
     {
       key: "theme",
@@ -147,7 +146,8 @@
     },
   ];
 
-  let footerMenu = null, footerMenuButton = null;
+  let footerMenu = null, footerMenuButton = null, footerAnchor = null; // 菜单贴着打开它的按钮：账号条或「更多工具」
+  const menuAnchor = () => (footerAnchor?.isConnected ? footerAnchor : footerMenuButton);
 
   const footerItemFor = (node) => {
     if (!node) return null;
@@ -163,12 +163,13 @@
   const composingKey = (event) => event.isComposing || event.keyCode === 229;
   const closeFooterMenu = (restoreFocus = false) => {
     if (!footerMenu || footerMenu.hidden) return;
-    footerMenu.hidden = true; footerMenu.removeAttribute("tabindex"); footerMenuButton?.setAttribute("aria-expanded", "false");
-    if (restoreFocus && footerMenuButton?.isConnected) footerMenuButton.focus({ preventScroll: true });
+    const anchor = menuAnchor();
+    footerMenu.hidden = true; footerMenu.removeAttribute("tabindex"); anchor?.setAttribute("aria-expanded", "false");
+    if (restoreFocus && anchor?.isConnected) anchor.focus({ preventScroll: true });
   };
   const openFooterMenu = (edge) => {
     if (footerMenu.hidden && renderFooterMenu()) {
-      footerMenu.hidden = false; footerMenuButton.setAttribute("aria-expanded", "true");
+      footerMenu.hidden = false; menuAnchor()?.setAttribute("aria-expanded", "true");
       document.querySelectorAll(".pinkie-sidebar-tooltip").forEach(node => node.remove()); positionFooterMenu(); footerMenu.scrollTop = 0;
     }
     if (!footerMenu.hidden && edge !== undefined) (menuItems().at(edge) || Object.assign(footerMenu, {tabIndex: -1})).focus();
@@ -187,8 +188,9 @@
   };
 
   const positionFooterMenu = () => {
-    if (!footerMenu || !footerMenuButton || footerMenu.hidden) return;
-    const {left, top} = footerMenuButton.getBoundingClientRect(), width = 190, bottom = Math.max(8, window.innerHeight - top + 8);
+    const anchor = menuAnchor();
+    if (!footerMenu || !anchor || footerMenu.hidden) return;
+    const {left, top} = anchor.getBoundingClientRect(), width = 190, bottom = Math.max(8, window.innerHeight - top + 8);
     footerMenu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - width - 8))}px`;
     footerMenu.style.bottom = `${bottom}px`; footerMenu.style.maxHeight = `${Math.max(140, window.innerHeight - bottom - 12)}px`;
   };
@@ -238,11 +240,11 @@
     const pages = [home, ...(moreSection?.querySelectorAll(".nav-section__items a[href], .nav-section__items .nav-item") || [])]
       .filter((node, index, list) => node && list.indexOf(node) === index);
     const mem = window.Pinkie?.membership;
-    if (!build) return actionCount + pages.length + (mem?.current?.() ? 1 : 0);
-    const mRow = mem?.menuRow?.(closeFooterMenu); if (mRow) rows.unshift(mRow);
-    if (pages.length) {
-      const divider = document.createElement("div"); divider.className = "laolao-footer-overflow__divider";
-      divider.setAttribute("role", "separator"); rows.push(divider); }
+    if (!build) return actionCount + pages.length + (mem?.menuRows ? 1 : 0);
+    const account = mem?.menuRows?.(closeFooterMenu, () => { renderFooterMenu(); positionFooterMenu(); });
+    const divider = () => { const node = document.createElement("div"); node.className = "laolao-footer-overflow__divider"; node.setAttribute("role", "separator"); return node; };
+    if (account) rows.unshift(...account.head, ...(rows.length ? [divider()] : []));
+    if (pages.length) rows.push(divider());
     for (const page of pages) {
       const label = (page.querySelector(".nav-item__text")?.textContent || page.textContent || "").trim();
       if (!label || /^(?:实例|节点|梦境)$/.test(label)) continue; // S11
@@ -255,6 +257,7 @@
       row.addEventListener("click", () => { closeFooterMenu(); page.click(); });
       rows.push(row);
     }
+    if (account?.foot.length) rows.push(divider(), ...account.foot);
     footerMenu.replaceChildren(...rows);
     return rows.length;
   };
@@ -276,7 +279,7 @@
       footerMenuButton.addEventListener("click", (event) => {
         event.preventDefault(); event.stopPropagation();
         const keyboard = event.detail === 0 && document.activeElement === footerMenuButton && activeMode() !== "metre";
-        if (footerMenu.hidden) openFooterMenu(keyboard ? 0 : undefined); else closeFooterMenu();
+        if (footerMenu.hidden) { footerAnchor = footerMenuButton; openFooterMenu(keyboard ? 0 : undefined); } else closeFooterMenu();
       });
       footerMenuButton.addEventListener("keydown", handleFooterKeys);
       host.append(footerMenuButton);
@@ -284,6 +287,15 @@
     const hidden = renderFooterMenu(false) === 0; if (footerMenuButton.hidden !== hidden) footerMenuButton.hidden = hidden;
     positionFooterMenu();
   };
+
+  // 账号条点开的也是这个菜单。
+  (window.Pinkie ||= {}).accountMenu = (anchor, keyboard = false) => {
+    ensureFooterMenu();
+    if (footerMenu?.hidden === false) { const same = menuAnchor() === anchor; closeFooterMenu(); if (same) return; }
+    footerAnchor = anchor;
+    if (footerMenu) openFooterMenu(keyboard && activeMode() !== "metre" ? 0 : undefined);
+  };
+  window.addEventListener("pinkie:account", () => { if (footerMenu?.hidden === false) { renderFooterMenu(); positionFooterMenu(); } });
 
   // 输入框提示按模式换成碧琪的口吻；不带「先生」「老板」之类的称呼（用户想被怎么叫由人设按 USER.md 决定）。
   const COMPOSER_HINTS = {
@@ -410,7 +422,7 @@
   window.addEventListener("resize", positionFooterMenu);
   document.addEventListener?.("pointerdown", (event) => {
     if (footerMenu?.hidden) return;
-    if (footerMenu?.contains(event.target) || footerMenuButton?.contains(event.target)) return;
+    if (footerMenu?.contains(event.target) || footerMenuButton?.contains(event.target) || footerAnchor?.contains(event.target)) return;
     closeFooterMenu();
   }, true);
   document.addEventListener?.("keydown", (event) => {

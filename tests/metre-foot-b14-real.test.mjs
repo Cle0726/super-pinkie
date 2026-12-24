@@ -37,14 +37,13 @@ function readFoot() {
   const x = lum(ink), y = lum(bg);
   return {
     cardMid: cr.top + cr.height / 2, lampMid: lr.top + lr.height / 2, lampH: lr.height,
-    lampRightOfCard: lr.left >= cr.right, arrowShown: ar.width > 0 && ar.height > 0,
+    barAboveCard: lr.bottom <= cr.top + 1, arrowShown: ar.width > 0 && ar.height > 0,
     fill: getComputedStyle(arrow).backgroundColor, cardBg: getComputedStyle(card).backgroundColor, opacity: op,
     ratio: (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05),
   };
 }
 
-// 两处新声明（删反例时按它找）：方灯 top 26px、◇ background #8496E6
-const LAMP_SEL = 'aside.sidebar:not(.sidebar--collapsed) .pinkie-connection-status';
+// 删反例时按它找：◇ background #8496E6
 const ARROW_SEL = 'aside.sidebar:not(.sidebar--collapsed) .laolao-mode-switcher.laolao-mode-button--plain .laolao-mode-button__arrow';
 
 // 改了规则后，等 CSS 过渡全部停下再量（和 metre-contrast-real 的 transitionsSettled 同一个条件）。
@@ -73,7 +72,7 @@ const layoutStable = (page, selector) => page.evaluate((sel) => new Promise((res
   requestAnimationFrame(tick);
 }), selector);
 
-test('B14 real page: Metre footer light is vertically centred on the mode card and the ◇ reads at ≥ 4.5:1 on the card, day and night; reverting the two declarations breaks both in day', async (t) => {
+test('B14 real page: Metre footer account bar sits above the mode card and the ◇ reads at ≥ 4.5:1 on the card, day and night; reverting the ◇ declaration breaks it in day', async (t) => {
   let installed; let server; let browser;
   t.after(async () => { await browser?.close(); await server?.close(); installed?.cleanup(); });
   installed = installRealControlUi({repoRoot: REPO_ROOT});
@@ -92,29 +91,26 @@ test('B14 real page: Metre footer light is vertically centred on the mode card a
       assert.equal(m.missing, undefined, `${theme}: 页面上没有 ${m.missing}`);
       console.log(`ℹ ${theme}: ${JSON.stringify(m)}`);
       assert.ok(m.arrowShown, `${theme}: ◇ 没显示`);
-      assert.ok(m.lampRightOfCard, `${theme}: 方灯压到卡上了`);
-      assert.ok(Math.abs(m.lampMid - m.cardMid) <= 2, `${theme}: 方灯中心 y${m.lampMid} 和卡中心 y${m.cardMid} 差 ${(m.lampMid - m.cardMid).toFixed(1)}px`);
+      assert.ok(m.barAboveCard, `${theme}: 账号条压到卡上了`);
       assert.ok(m.ratio >= 4.5, `${theme}: ◇ ${m.fill} 在卡 ${m.cardBg} 上只有 ${m.ratio.toFixed(2)}:1`);
 
       if (theme === 'day') {
-        // 反例：把两处新声明删掉（方灯回到 top 16px、◇ 回到 --metre-muted），日间两条都要不过
-        const removed = await page.evaluate(([lampSel, arrowSel]) => {
+        // 反例：把 ◇ 的新声明删掉（回到 --metre-muted），日间对比度要不过
+        const removed = await page.evaluate(([arrowSel]) => {
           let n = 0;
           for (const sh of document.styleSheets) {
             let rules; try { rules = sh.cssRules; } catch { continue; }
             for (const r of rules) {
               const s = r.selectorText || '';
-              if (s.endsWith(lampSel) && r.style.getPropertyValue('top') === '26px') { r.style.setProperty('top', '16px', 'important'); n++; }
               if (s.endsWith(arrowSel) && /#8496e6|rgb\(132, ?150, ?230\)/i.test(r.style.getPropertyValue('background-color'))) { r.style.removeProperty('background'); r.style.removeProperty('background-color'); n++; }
             }
           }
           return n;
-        }, [LAMP_SEL, ARROW_SEL]);
-        assert.equal(removed, 2, `反例：页面上没找到那两处新声明（找到 ${removed} 处）`);
+        }, [ARROW_SEL]);
+        assert.equal(removed, 1, `反例：页面上没找到那处新声明（找到 ${removed} 处）`);
         await transitionsSettled(page);   // 改 CSSOM 规则本身是同步的，只有过渡需要等；没有过渡时立即返回
         const bad = await page.evaluate(readFoot);
         console.log(`ℹ day without the fix: ${JSON.stringify(bad)}`);
-        assert.ok(Math.abs(bad.lampMid - bad.cardMid) >= 6, `反例没生效：方灯回到 top 16px 后仍和卡中心对齐（差 ${(bad.lampMid - bad.cardMid).toFixed(1)}px）`);
         assert.ok(bad.ratio < 4.5, `反例没生效：◇ 回到 --metre-muted 后仍 ≥ 4.5:1（${bad.ratio.toFixed(2)}）`);
       }
     } finally {

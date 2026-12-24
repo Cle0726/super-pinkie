@@ -174,7 +174,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     }
     if (!ids.length) throw fail('这个账号还没有可用的模型，请联系管理员。');
     await saveModels(key, ids);
-    writeState({username: String(data.user.username || username), ...(device ? {deviceId: device.deviceId, linkToken: device.linkToken} : {}), ...(readState().phoneLink === false ? {phoneLink: false} : {}), ...(readState().phoneScreen === false ? {phoneScreen: false} : {})});
+    writeState({username: String(data.user.username || username), displayName: String(data.user.display_name || '').trim().slice(0, 40), ...(device ? {deviceId: device.deviceId, linkToken: device.linkToken} : {}), ...(readState().phoneLink === false ? {phoneLink: false} : {}), ...(readState().phoneScreen === false ? {phoneScreen: false} : {})});
     phone.sync();
     return status();
   }
@@ -182,7 +182,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   async function status() {
     const entry = provider();
     if (!entry?.apiKey) return {loggedIn: false};
-    const out = {loggedIn: true, username: String(readState().username || ''), modelCount: (entry.models || []).length,
+    const out = {loggedIn: true, username: String(readState().username || ''), displayName: String(readState().displayName || readState().username || ''), modelCount: (entry.models || []).length,
       isDefault: primaryModel().startsWith(`${OFFICIAL_ID}/`), points: null, membership: null, expired: false, message: ''};
     const member = membership();
     try {
