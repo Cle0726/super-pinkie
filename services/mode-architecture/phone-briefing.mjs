@@ -64,18 +64,26 @@ export function createBriefing({file, send, notify = async () => {}, snapshot = 
   }
 
   function buildPrompt(slot, state) {
-    const info = snapshot(state.session) || {};
+    const info = snapshot(state.session, slot) || {};
     const waiting = Array.isArray(info.waitingCards) ? info.waitingCards : [];
     const watches = Array.isArray(info.watches) ? info.watches : [];
+    const classes = info.classes && typeof info.classes === 'object' ? info.classes : null;
     const label = slot === 'evening' ? '晚报' : '早报';
     const lines = [
       `【每日${label}】现在是用户设定的${label}时间，请给他写一份简短、好扫读的${label}（几条要点即可，不写客套话）。`,
       waiting.length ? `当前等你确认/回答的卡片（${waiting.length} 条）：${waiting.slice(0, 8).map(c => `「${c.title || c.body?.slice(0, 20) || '待处理'}」`).join('、')}` : '当前没有待处理的确认卡或提问卡。',
       watches.length ? `正在后台盯着的事情（${watches.length} 项）：${watches.slice(0, 8).map(w => `${w.name}（已触发 ${w.wakes || 0} 次）`).join('、')}` : '当前没有在后台盯着的项目。',
-      slot === 'evening'
-        ? '请汇总：1) 今天做完和推进了什么；2) 还有哪些需要用户拍板或明天接着做。'
-        : '请汇总：1) 昨晚到今早有没有新动态或待确认项；2) 今天最值得先处理的事。',
     ];
+    if (classes) {
+      const list = Array.isArray(classes.lessons) ? classes.lessons : [];
+      lines.push(list.length
+        ? `${classes.label}的课（${list.length} 节）：${list.slice(0, 10).map(l => `${l.start || '时间待定'} ${l.name}${l.room ? `（${l.room}）` : ''}`).join('、')}`
+        : `${classes.label}没有课。`);
+    }
+    const classNote = classes?.lessons?.length ? (slot === 'evening' ? '（顺带提醒明天的课和第一节教室）' : '（顺带带上今天的课和第一节教室）') : '';
+    lines.push(slot === 'evening'
+      ? `请汇总：1) 今天做完和推进了什么；2) 还有哪些需要用户拍板或明天接着做${classNote}。`
+      : `请汇总：1) 昨晚到今早有没有新动态或待确认项；2) 今天最值得先处理的事${classNote}。`);
     return lines.join('\n');
   }
 
