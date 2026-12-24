@@ -143,7 +143,6 @@
         "laolao-message-actions.js",
         "laolao-checkpoint.css",
         "laolao-checkpoint.js",
-        "laolao-artifacts.css",
         "laolao-artifacts.js",
         "laolao-desktop-apps.js",
         "laolao-phrases.js",
@@ -181,7 +180,6 @@
       "files": [
         "laolao-page-tools.css", "laolao-page-tools.js", "laolao-settings-user.css",
         "laolao-settings-user.js",
-        "laolao-power-settings.css",
         "laolao-model-setup.js", "laolao-official-service.js",
         "laolao-memory.css",
         "laolao-memory.js",
@@ -214,8 +212,6 @@
         "laolao-metre-keys.css",
         "laolao-metre-backstage.js",
         "laolao-metre-list.js",
-        "laolao-metre-display.css",
-        "laolao-metre-chat.css",
         "laolao-metre-perm.css",
         "laolao-metre-perm.js"
       ]
