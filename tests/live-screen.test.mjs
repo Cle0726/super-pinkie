@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {createBrowserShot} from '../services/mode-architecture/official-service.mjs';
 import {createLiveScreen, parseInput, registerLiveScreen, startWorker} from '../services/mode-architecture/live-screen.mjs';
 import {createWorker} from '../services/mode-architecture/live-worker.mjs';
 
@@ -207,4 +211,22 @@ test('worker window frame captures target window, maps pointer into window bound
   winOk = false;
   const fallback = await run({op: 'frame', maxEdge: 640, quality: 50, window: {pid: 7, window_id: 8}});
   assert.equal(fallback.source, 'desktop', '窗口关了无缝退回主屏幕');
+});
+
+test('内置浏览器的画面读完就删掉截图文件，不占硬盘', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-shot-'));
+  try {
+    let count = 0;
+    const shot = createBrowserShot({available: () => true, request: async action => {
+      assert.equal(action, 'screenshot');
+      const file = path.join(dir, `${++count}.png`);
+      fs.writeFileSync(file, `frame ${count}`);
+      return {ok: true, result: {path: file}};
+    }});
+    assert.equal(Buffer.from(await shot(), 'base64').toString(), 'frame 1');
+    assert.equal(Buffer.from(await shot(), 'base64').toString(), 'frame 2');
+    assert.deepEqual(fs.readdirSync(dir), []);
+    assert.equal(await createBrowserShot({available: () => false, request: () => assert.fail('不该截图')})(), null);
+    assert.equal(await createBrowserShot({available: () => true, request: async () => ({ok: true, result: {path: path.join(dir, 'gone.png')}})})(), null);
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
 });
