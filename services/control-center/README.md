@@ -44,6 +44,24 @@
 - `POST api/pools/:pool/accounts/:id/refresh`
 - `POST api/pools/:pool/login` → `{url,userCode?,loginId}`；`GET api/pools/:pool/login/:loginId` → `{state:"waiting"|"done"|"failed",message}`。不支持的号池返回 501
 
+## 平台（新，替代「号池」；旧 `pools` 接口在新页面上线后删）
+平台分两种：`kind: "account"` 里面是账号；`kind: "custom"` 是自定义兼容平台，里面是钥匙和模型。按钮照 `can` 和 `flow` 显示，没有的能力不显示。
+- `GET api/platforms` → `{message, platforms:[…]}`。`message` 不空 = 平台内核没回应（老平台照样有）。
+  账号平台：`{id,name,kind:"account",flow:"web"|"device"|null,can:{toggle,refresh,remove,edit,models},locked,message,ready,cooling,expired,off,total,windows:[{name,usedPercent,resetsAt}]}`。windows = 整个平台每个额度窗口的平均用量
+  自定义平台：同上再加 `{baseUrl,enabled,keys:数量,models:[{name,alias}]}`
+- `GET api/platforms/:id/accounts` → `{accounts:[{id,name,plan,enabled,state:"ready"|"cooling"|"expired"|"off",quota:[{name,usedPercent,resetsAt}],resumesAt,checkedAt,checking,message,priority,note,group,tags:[],success,failed,addedAt}]}`。额度在后面慢慢补，`checking` 为 true 时隔几秒再取一次；success / failed 可能是 null
+- `PATCH api/platforms/:id/accounts` `{ids:[…], enabled?, group?, tags?, priority?, note?, proxyUrl?}` → `{done:[id], failed:[{id,message}]}`。一次最多 500 个；`can.edit` 为 false 的平台只能改 enabled / group / tags；代理只写不读
+- `POST api/platforms/:id/accounts/refresh` `{ids}`、`POST api/platforms/:id/accounts/remove` `{ids}` → 同上
+- `GET api/platforms/:id/models` → `{models:[…]}`
+- `GET api/platforms/:id/aliases` → `[{name,alias,keep}]`；`PUT` `{aliases:[…]}` 整组替换，keep = 原名也保留
+- `POST api/platforms/:id/unlock` `{password}`：`locked` 为 true 时（目前只有 workbuddy）
+- 加账号：`POST api/platforms/:id/login` `{}` → `{loginId,url,userCode,flow}`；`GET api/platforms/:id/login/:loginId` → `{state:"waiting"|"done"|"failed",message}`，3 秒一问。
+  flow = device：显示 userCode，打开 url 填它。flow = web：打开 url 登录，最后浏览器会停在打不开的 localhost 页面，把整条地址贴回来 → `POST api/platforms/:id/login/:loginId/callback` `{url}`（workbuddy 不用贴，返回 501）
+- 批量导入：`POST api/platforms/import` `{files:[{name,content}]}`（最多 300 个，合计 4 MB，平台自动认）→ `{added:[{id,platform,name}], failed:[{name,message}]}`
+- 自定义平台：`POST api/platforms/custom` `{name,baseUrl,keys:[…],models:["m"|{name,alias}]}`；`PATCH api/platforms/:id` 同字段可选，加 enabled；`DELETE api/platforms/:id`。钥匙只写不读
+- 调度：`GET` / `PATCH api/platforms/settings` `{strategy:"turns"|"first"}`（轮流 / 用完一个再换）
+- 从平台建线路：`POST api/channels` `{platform,name,models:[…],plans:[…]}` → `{channel, unpriced:[…]}`。unpriced 里的模型还没定价，会员用不了，要显示出来
+
 ## 记录
 - `GET api/logs?before=<id>&member=<id>&kind=request|admin` → `{items:[{id,at,member,model,tokensIn,tokensOut,cost,seconds,ok,message}],next}`。kind=admin 是管理操作：`{id,at,who,what}`。每页 50 条
 
