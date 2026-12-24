@@ -1012,15 +1012,10 @@ test('a truly backgrounded non-split chat stays untouched',async()=>{
   assert.equal(await h.window.__laolaoRecoverCurrentChat('background',{manual:true}),false);
 });
 
-test('an upstream failure restores the real composer without fabricating an input box',()=>{
-  const phrases=read('ui/injections/laolao-phrases.js');
+test('an upstream failure restores the real composer without fabricating an input box',async()=>{
   const resume=read('ui/injections/laolao-resume.js');
-  assert.match(phrases,/pinkie:run-failed/);
-  assert.match(phrases,/hasTerminalReplyAfter/);
-  assert.match(phrases,/notifyUnrecoveredFailure/);
-  assert.match(phrases,/pinkie:run-recovered/);
   assert.match(resume,/clearWatchdogStatus/);
-  assert.match(phrases,/session file changed while embedded prompt lock was released/);
+  await (await import('./helpers/native-phrases-resume-check.mjs')).assertFailureFence();
   assert.match(resume,/addEventListener\("pinkie:run-failed"/);
   assert.doesNotMatch(resume,/onRunFailure[\s\S]{0,500}clearVisualBusyState\(\)/);
   assert.match(resume,/sessions\.list/);
@@ -1133,17 +1128,8 @@ test('history recovery fences stale websocket results to the active session and 
   assert.match(resume,/__laolaoHistoryTestHooks/);
 });
 
-test('internal watchdog, tier controller and gateway-restart turns stay in the transcript but are hidden from the chat UI',()=>{
-  const phrases=read('ui/injections/laolao-phrases.js');
-  assert.match(phrases,/Your previous turn was interrupted by a gateway restart/);
-  assert.match(phrases,/internal=raw===watchdogSentinel \|\| raw===restartRecoveryNotice/);
-  assert.match(phrases,/raw\?\.startsWith\(watchdogControlPrefix\)/);
-  assert.match(phrases,/raw\?\.startsWith\(tierControlPrefix\)/);
-  assert.match(phrases,/bubble\.hidden=true/);
-  assert.match(phrases,/bubble\.style\.setProperty\('display','none','important'\)/);
-  assert.match(phrases,/hiddenCount===bubbles\.length/);
-  assert.match(phrases,/hideInternalRecoveryTurns\(current\);/);
-  assert.doesNotMatch(phrases,/ACTIVE_UNRESTRICTED_RULESET_LOADED/);
+test('internal watchdog, tier controller and gateway-restart turns stay in the transcript but are hidden from the chat UI',async()=>{
+  await (await import('./helpers/native-phrases-resume-check.mjs')).assertHiddenControls();
 });
 
 test('recovery requests a bounded newest window and never remounts archived history',async()=>{
@@ -1991,3 +1977,5 @@ test('a downward wheel or momentum at the bottom does not lock reading mode', ()
   h.dispatch('touchmove', at({type: 'touchmove'}));
   assert.equal(h.left.state.chatFollowLocked, true, 'touch away from bottom');
 });
+
+require('node:test').after(async()=>{await (await import('./helpers/native-phrases-real.mjs')).closePhrases()});

@@ -1,7 +1,6 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
-const vm=require('node:vm');
 const path=require('node:path');
 const read=name=>fs.readFileSync(path.join(__dirname,'..',name),'utf8');
 
@@ -47,46 +46,43 @@ test('work stream presentation enables thinking by default while keeping duplica
   // tool-images-e2e.test.mjs against the compiled native bundle.
 });
 
-function textFixture(value,{role='assistant',kind='reply',quoted=false,sentinel=true}={}){
-  const attrs=new Map(sentinel?[['data-message-text','The agent run failed before producing a reply.']]:[]);
-  const bubble={getAttribute:k=>attrs.get(k),setAttribute:(k,v)=>attrs.set(k,v)};
-  const text={textContent:value};
-  const parent={hasAttribute:()=>false,closest:selector=>{
-    if(selector==='.chat-group.assistant')return role==='assistant'?{}:null;
-    if(selector==='.chat-text')return kind==='reply'?text:null;
-    if(selector==='.chat-bubble')return bubble;
-    if(selector.startsWith('pre, code, blockquote'))return quoted?{}:null;
-    if(selector.startsWith('pre, code,'))return kind==='reply'||kind==='tool'?{}:null;
-    if(selector.startsWith('.chat-group.assistant .chat-sender-name'))return kind==='name'&&role==='assistant'?{}:null;
-    return null;
-  }};
-  const source=read('ui/injections/laolao-phrases.js');
-  const {localizeText}=vm.runInNewContext(source.slice(0,source.indexOf('  const localizeTree ='))+'return {localizeText};})();',{Node:{TEXT_NODE:3}});
-  const node={nodeType:3,parentElement:parent,nodeValue:value};localizeText(node);
-  return {node,attrs,localizeText};
+const sentinel='The agent run failed before producing a reply.';
+const failureNotice='这次模型调用失败，碧琪暂时没能完成回复。';
+const phraseHelper=()=>import('./helpers/native-phrases-real.mjs');
+
+function textFixture(value,{role='assistant',kind='reply',quoted=false,sentinel:stored=true}={}){
+  const leaf=kind==='name'?'<span class="chat-sender-name"></span>':kind==='tool'?'<pre class="chat-tool-card__detail"></pre>':quoted?'<div class="chat-text"><blockquote></blockquote></div>':'<div class="chat-text"></div>';
+  return {value,html:`<div class="chat-group ${role}"><div class="chat-bubble" ${stored?'data-message-text="'+sentinel+'"':''}>${leaf}</div></div>`};
 }
-test('reserved runtime failure gets a Chinese system label without changing stored text',()=>{
-  const raw='The agent run failed before producing a reply.';
-  const f=textFixture(raw);assert.equal(f.node.nodeValue,'这次模型调用失败，碧琪暂时没能完成回复。');
-  assert.equal(f.attrs.get('data-pinkie-runtime-error'),'true');assert.equal(f.attrs.get('data-message-text'),raw);
-  f.localizeText(f.node);assert.equal(f.node.nodeValue,'这次模型调用失败，碧琪暂时没能完成回复。');
+test('reserved runtime failure gets a Chinese system label without changing stored text',async()=>{
+  const {translateCases}=await phraseHelper();
+  const [f]=await translateCases([textFixture(sentinel)]);
+  assert.equal(f.text,failureNotice);
+  assert.equal(f.bubbleAttrs['data-pinkie-runtime-error'],'true');
+  assert.equal(f.bubbleAttrs['data-message-text'],sentinel);
 });
-test('a recovered runtime failure card is hidden after a later real assistant reply',()=>{
-  const phrases=read('ui/injections/laolao-phrases.js');
-  assert.match(phrases,/assistantGroups\.slice\(index\+1\)/);
-  assert.match(phrases,/data(?:set)?\.pinkieRecoveredError|dataset\.pinkieRecoveredError/);
-  assert.doesNotMatch(phrases,/pinkieRecoveredErrorGroup/);
+test('a recovered runtime failure card is hidden after a later real assistant reply',async()=>{
+  const {withNativePhrases}=await phraseHelper();
+  const result=await withNativePhrases(page=>page.evaluate(()=>{
+    const api=window.Pinkie.phrases,host=document.createElement('section');host.className='native-phrases-recovery-fixture';
+    const group=value=>{const g=document.createElement('div');g.className='chat-group assistant';const b=document.createElement('div');b.className='chat-bubble';b.setAttribute('data-message-text',value);const t=document.createElement('div');t.className='chat-text';t.textContent=value;b.append(t);g.append(b);host.append(g);api.localizeAddedSubtree(g);return [g,b];};
+    document.querySelector('openclaw-chat-pane .chat-thread-inner').append(host);
+    const [g,b]=group('The agent run failed before producing a reply.');
+    try{api.syncFailureCards();const before={hidden:b.hidden,marker:b.getAttribute('data-pinkie-runtime-error')};
+      group('合成完成');api.syncFailureCards();
+      return {before,hidden:b.hidden,display:getComputedStyle(b).display,recovered:b.getAttribute('data-pinkie-recovered-error'),groupUnhidden:!g.hasAttribute('data-pinkie-recovered-error-group')};
+    }finally{host.remove();}
+  }));
+  assert.deepEqual(result,{before:{hidden:false,marker:'true'},hidden:true,display:'none',recovered:'true',groupUnhidden:true});
 });
-test('UI localization leaves user messages, quotes, technical prose and tool output untouched',()=>{
-  for(const [value,options] of [
-    ['The agent run failed before producing a reply.',{role:'user'}],
-    ['The agent run failed before producing a reply.',{quoted:true}],
-    ['The agent run failed before producing a reply.',{sentinel:false}],
-    ['我将检查 tesseract 和 Vision，识别图片文字。',{}],
-    ['助手',{}],['Loading…',{kind:'tool'}],
-  ])assert.equal(textFixture(value,options).node.nodeValue,value);
-  assert.equal(textFixture('助手',{kind:'name'}).node.nodeValue,'碧琪');
-  assert.equal(textFixture('助手',{kind:'name',role:'user'}).node.nodeValue,'助手');
+test('UI localization leaves user messages, quotes, technical prose and tool output untouched',async()=>{
+  const {translateCases}=await phraseHelper();
+  const cases=[
+    [sentinel,{role:'user'}],[sentinel,{quoted:true}],[sentinel,{sentinel:false}],
+    ['我将检查 tesseract 和 Vision，识别图片文字。',{}],['助手',{}],['Loading…',{kind:'tool'}],
+  ];
+  const results=await translateCases([...cases.map(([value,opts])=>textFixture(value,opts)),textFixture('助手',{kind:'name'}),textFixture('助手',{kind:'name',role:'user'})]);
+  assert.deepEqual(results.map(row=>row.text),[...cases.map(([value])=>value),'碧琪','助手']);
 });
 
 test('room stream closes on switch, rejects old epochs and old HTTP snapshots',()=>{
@@ -107,12 +103,19 @@ test('OpenClaw tap drops reasoning and carries actual assistant/tool events',asy
   assert.equal(publicEvent({stream:'tool',data:{name:'read',toolCallId:'t',phase:'start'}}).data.name,'read');
 });
 
-test('tool labels retain actual paths and commands instead of fabricated progress',()=>{
-  const src=read('ui/injections/laolao-phrases.js');
-  assert.doesNotMatch(src,/detail\.textContent = (?:detailPhrase|cardDetailPhrase)/);
-  // Localized in place on Lit's text node; the label shows only the Chinese name
-  // (ui-audit-1112 C), and an already-localized label is left alone on re-render.
-  assert.match(src,/if\(Object\.values\(toolLabels\)\.includes\(core\)\)return null;\s*return toolLabelFor\(core\);/);
-  assert.doesNotMatch(src,/`\$\{label\} · \$\{core\}`/);
-  assert.doesNotMatch(src,/toolLabel\.textContent\s*=/);
+test('tool labels retain actual paths and commands instead of fabricated progress',async()=>{
+  const {withNativePhrases}=await phraseHelper();
+  const actual=await withNativePhrases(page=>page.evaluate(()=>{
+    const api=window.Pinkie.phrases;
+    const host=document.createElement('div');host.className='chat-group tool chat-group--activity';
+    const summary=document.createElement('button');summary.className='chat-tool-msg-summary';
+    const name=document.createElement('span');name.className='chat-tool-msg-summary__label';
+    const detail=document.createElement('span');detail.className='chat-tool-msg-summary__names';
+    const marker=document.createComment('Lit binding'),nameNode=document.createTextNode('exec'),detailNode=document.createTextNode('git status --short /fixture/a.txt');
+    name.append(marker,nameNode);detail.append(detailNode);summary.append(name,detail);host.append(summary);
+    api.localizeAddedSubtree(host);api.localizeAddedSubtree(host);
+    return {label:nameNode.nodeValue,detail:detailNode.nodeValue,identity:name.firstChild===marker&&name.lastChild===nameNode&&detail.firstChild===detailNode};
+  }));
+  assert.deepEqual(actual,{label:'执行命令',detail:'git status --short /fixture/a.txt',identity:true});
 });
+require('node:test').after(async()=>{await (await phraseHelper()).closePhrases()});

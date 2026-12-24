@@ -9,17 +9,16 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CSS = fs.readFileSync(path.join(root, 'ui/injections/laolao-settings-user.css'), 'utf8');
+import {settingsRule, cssValue} from './helpers/settings-native-css.mjs';
 const THEME = fs.readFileSync(path.join(root, 'ui/injections/laolao-theme.css'), 'utf8');
 const DAY = 'html:not([data-pinkie-night], [data-theme-mode="dark"], [data-theme="dark"], [data-color-scheme="dark"]) main.content:has(.config-view-toggle)';
 const DAY_SEG = DAY.replace(':has(.config-view-toggle)', '');
-const TITLE_RULE = new RegExp(`^${esc(DAY)} \\.content-header \\.page-title \\{([^}]*)\\}`, 'm');
-const SEG_RULE = new RegExp(`^${esc(DAY_SEG)} \\.config-view-toggle \\.qs-segmented__btn:not\\(\\.qs-segmented__btn--active, :hover, :focus-visible\\) \\{([^}]*)\\}`, 'm');
+const titleRule = await settingsRule(`${DAY} .content-header .page-title`, 'color');
+const segRule = await settingsRule(`${DAY_SEG} .config-view-toggle .qs-segmented__btn:not(.qs-segmented__btn--active, :hover, :focus-visible)`, 'color');
 // 白底 = 标题背后实测；分段键底取比 WebKit 真页面实测最深（project 1440 #eeeaec、820 #f2f0ea）更深的保守值 #e8e2e5。
 const WHITE = [255, 255, 255], SEG_BG = [0xe8, 0xe2, 0xe5];
 const MODES = ['base', 'chat', 'project', 'thinking', 'learning', 'unrestricted'];
 
-function esc(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
 const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
@@ -34,7 +33,7 @@ function vars(mode) {
 
 // 把规则里的 color 值按模式变量算成 rgb（只认本文件用到的两种写法）。
 function resolve(decl, v) {
-  const mixed = decl.match(/color:\s*color-mix\(in srgb, var\((--[\w-]+)\) (\d+)%, var\((--[\w-]+)\)\)/);
+  const mixed = decl.match(/color:\s*color-mix\(in srgb,\s*var\((--[\w-]+)\) (\d+)%,\s*var\((--[\w-]+)\)\)/);
   if (mixed) return mix(hex(v[mixed[1]]), hex(v[mixed[3]]), +mixed[2] / 100);
   const plain = decl.match(/color:\s*var\((--[\w-]+)\)/);
   assert.ok(plain, `无法解析 ${decl}`);
@@ -49,14 +48,11 @@ function measure(titleDecl, segDecl) {
 }
 
 test('静态：两条日间规则都在，不用 !important，避开夜间四种入口', () => {
-  const t = CSS.match(TITLE_RULE), s = CSS.match(SEG_RULE);
-  assert.ok(t, '找到日间 .page-title 规则');
-  assert.ok(s, '找到日间未选中 .qs-segmented__btn 规则');
-  for (const m of [t, s]) assert.doesNotMatch(m[0], /!important/);
+  for (const rule of [titleRule, segRule]) assert.equal(rule.important.includes('color'), false);
 });
 
 test('各模式日间：标题对白底、未选中分段键对浅底都 ≥ 4.5', () => {
-  const rows = measure(CSS.match(TITLE_RULE)[1], CSS.match(SEG_RULE)[1]);
+  const rows = measure('color: ' + cssValue(titleRule.decl.color), 'color: ' + cssValue(segRule.decl.color));
   for (const r of rows) {
     assert.ok(r.title >= 4.5, `${r.mode} 标题 ${r.title}`);
     assert.ok(r.seg >= 4.5, `${r.mode} 分段键 ${r.seg}`);

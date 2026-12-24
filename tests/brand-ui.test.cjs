@@ -5,34 +5,37 @@ const path=require('node:path');
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 
 test('connection and fallback chrome use C.le. while stored chat text stays protected',async()=>{
-  const phrases=read('ui/injections/laolao-phrases.js');
-  const mac=read('installer/macos/apply-theme.sh');
-  const windows=read('installer/windows/apply-theme.ps1');
-  assert.match(phrases,/网关仪表盘.*C.le. 本地工作台/);
-  assert.match(phrases,/OPENCLAW_GATEWAY_TOKEN.*C.le. 访问令牌/);
-  assert.match(phrases,/OPENCLAW_GATEWAY_TOKEN\(\?:.*可选/);
-  assert.match(phrases,/更新凭据后再次点击 Connect。.*填好后再次点击“连接”/);
-  assert.match(phrases,/pinkieAskClekk/);
-  assert.match(phrases,/homeAssistantLabel/);
-  assert.match(phrases,/shell-chrome-controls__custodian/);
-  assert.match(phrases,/shell-chrome-controls__home/);
-  assert.doesNotMatch(phrases,/askAssistantLabel=.*Home/);
-  assert.match(phrases,/问问碧琪/);
-  assert.match(phrases,/碧琪正在把新模型请进派对/);
-  assert.match(phrases,/watchBrandTitle/);
-  assert.match(phrases,/(?:MutationObserver|domWatch\?\.createObserver)\(\(\) => syncBrandTitle\(\)\)/);
-  for(const label of ['Delete message','Open in canvas','Copy as markdown']){
-    assert.match(phrases,new RegExp(`\\["${label.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&')}"`));
-  }
-  assert.match(phrases,/exactPhrases\.get\(value\)/);
-  assert.match(phrases,/core==='You'&&parent\.closest\('\.chat-group\.user'\)\)return '你'/);
-  assert.doesNotMatch(phrases,/sender\.textContent\s*=/);
+  const {translateCases,withNativePhrases,closePhrases}=await import('./helpers/native-phrases-real.mjs');
+  try{
+    const rows=[
+      ['网关仪表盘','C.le. 本地工作台','<span></span>'],
+      ['更新凭据后再次点击 Connect。','填好后再次点击“连接”。','<span></span>'],
+      ['Delete message','删除消息','<span></span>'],
+      ['Open in canvas','在画布中打开','<span></span>'],
+      ['Copy as markdown','复制为 Markdown','<span></span>'],
+      ['You','你','<div class="chat-group user"><span class="chat-sender-name"></span></div>'],
+      ['You','You','<div class="chat-group user"><div class="chat-text"></div></div>'],
+      ['Delete message','Delete message','<div class="chat-text"></div>'],
+      ['正在启动模型… 42秒','碧琪正在把新模型请进派对… 42秒','<span></span>'],
+    ];
+    const localized=await translateCases(rows.map(([value,,html])=>({value,html})));
+    assert.deepEqual(localized.map(r=>r.text),rows.map(r=>r[1]));
+    assert.equal(localized[8].attrs['data-pinkie-model-startup'],'true');
+    const state=await withNativePhrases(async page=>{
+      await page.evaluate(()=>{
+        const app=document.querySelector('openclaw-app'),root=document.createElement('div');root.id='phrase-brand-probe';
+        root.innerHTML='<input placeholder="OPENCLAW_GATEWAY_TOKEN"><input placeholder="OPENCLAW_GATEWAY_TOKEN(可选)"><button class="shell-chrome-controls__custodian" title="Ask OpenClaw"></button><button class="shell-chrome-controls__home" title="Ask OpenClaw" aria-label="Home 智能体"></button>';
+        app.append(root);
+        const title=document.createElement('title');title.textContent='OpenClaw';document.querySelector('title').replaceWith(title);
+      });
+      await page.waitForFunction(()=>document.title==='C.le.'&&document.querySelector('#phrase-brand-probe button')?.dataset.pinkieAskClekk==='true');
+      return page.evaluate(()=>{const root=document.querySelector('#phrase-brand-probe'),inputs=[...root.querySelectorAll('input')],buttons=[...root.querySelectorAll('button')];const result={placeholders:inputs.map(i=>i.placeholder),ask:buttons[0].getAttribute('aria-label'),home:buttons[1].dataset.pinkieAskClekk||null,title:document.title,watch:document.head.dataset.pinkieBrandTitleWatch};root.remove();return result});
+    });
+    assert.deepEqual(state,{placeholders:['C.le. 访问令牌（可选）','C.le. 访问令牌（可选）'],ask:'问问碧琪',home:null,title:'C.le.',watch:'1'});
+  }finally{await closePhrases();}
   const theme=read('ui/injections/laolao-theme.css');
-  assert.match(theme,/data-pinkie-ask-clekk/);
-  assert.match(theme,/data-pinkie-model-startup/);
-  assert.match(theme,/laolao-avatar\.png/);
-  assert.match(phrases,/isProtectedContent\(node\).*return/s);
-  require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-phrases.js']});
+  for(const pattern of [/data-pinkie-ask-clekk/,/data-pinkie-model-startup/,/laolao-avatar\.png/]) assert.match(theme,pattern);
+  require('./fixtures/shared-ui.cjs').sharedUi();
   await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-theme.css');
 });
 

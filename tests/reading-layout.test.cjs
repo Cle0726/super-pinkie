@@ -53,7 +53,17 @@ test("composer hint speaks in each mode's voice", () => {
   assert.match(shell, /\|\| "给碧琪发消息"/);
 });
 
-test("phrase localizer skips whitespace-only text nodes before any lookup", () => {
-  const phrases = read("laolao-phrases.js");
-  assert.match(phrases, /if \(node\.nodeType !== Node\.TEXT_NODE\) return;\n\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(!node\.nodeValue \|\| !node\.nodeValue\.trim\(\)\) return;/);
+test("phrase localizer skips whitespace-only text nodes before any lookup", async () => {
+  const {withNativePhrases}=await import('./helpers/native-phrases-real.mjs');
+  const actual=await withNativePhrases(page=>page.evaluate(()=>{
+    const root=document.createElement('span'), whitespace=document.createTextNode(' \n\t '), comment=document.createComment('Lit marker');
+    root.append(comment,whitespace);
+    // No closest lookup may occur for whitespace: the original guard runs before all scope lookups.
+    root.closest=()=>{throw Error('whitespace unexpectedly reached lookup')};
+    window.Pinkie.phrases.localizeAddedSubtree(whitespace);
+    return {text:whitespace.nodeValue,identity:root.firstChild===comment&&root.lastChild===whitespace};
+  }));
+  assert.deepEqual(actual,{text:' \n\t ',identity:true});
 });
+
+require('node:test').after(async()=>{await (await import('./helpers/native-phrases-real.mjs')).closePhrases()});

@@ -8,13 +8,14 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {nativeSettingsCss, settingsRule, settingsRoot, cssValue} from './helpers/settings-native-css.mjs';
 
 const read = (f) => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + f, import.meta.url)), 'utf8');
-const css = read('laolao-settings-user.css');
+const {css} = await nativeSettingsCss();
 const skin = read('laolao-metre-skin.css');
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+const launch = () => launchRealBrowser(engine);
 
 const parse = (s) => { const m = String(s).match(/[\d.]+/g).map(Number); return {r: m[0], g: m[1], b: m[2], a: m.length > 3 ? m[3] : 1}; };
 const over = (top, under) => ({r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1});
@@ -46,7 +47,7 @@ const measure = (p) => p.evaluate(() => {
 });
 
 test(`B32: settings on/off choice buttons get the B25 ≥3:1 edge in day and night; selected / hover / brand / Metre unchanged; removing it brings the faint edge back (${engine})`, {timeout: 90_000}, async () => {
-  assert.match(css, /\.pinkie-user-settings__choice \{ border-color: var\(--pinkie-settings-button-edge, var\(--pinkie-settings-border\)\); \}/, '__choice 的描边规则不在');
+  assert.equal(cssValue((await settingsRule(`${settingsRoot} .pinkie-user-settings__choice`, 'border-color')).decl['border-color']), 'var(--pinkie-settings-button-edge,var(--pinkie-settings-border))');
   const browser = await launch();
   try {
     const p = await browser.newPage({viewport: {width: 600, height: 300}});
@@ -66,9 +67,13 @@ test(`B32: settings on/off choice buttons get the B25 ≥3:1 edge in day and nig
 
       // 反例：删掉 __choice 那条里的 border-color，描边退回共享的淡色，对卡片 < 3:1
       await p.mouse.move(0, 0);
-      await p.evaluate(() => {
-        for (const sh of document.styleSheets) for (const r of sh.cssRules) if (r.selectorText === '#laolao-user-settings .pinkie-user-settings__choice') r.style.removeProperty('border-color');
-      });
+      const removed = await p.evaluate(selector => {
+        const rules = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules]).filter(rule => rule.selectorText === selector);
+        if (rules.length !== 1 || !rules[0].style.getPropertyValue('border-color')) return 0;
+        rules[0].style.removeProperty('border-color');
+        return 1;
+      }, (await settingsRule(`${settingsRoot} .pinkie-user-settings__choice`, 'border-color')).selector);
+      assert.equal(removed, 1, 'exact native border-color negative control');
       const back = await measure(p);
       assert.notEqual(back.off, want, `${name} 反例没生效：删掉后描边仍是新颜色`);
       assert.ok(ratio(over(parse(back.off), card), card) < 3, `${name} 反例：退回的淡色描边应 < 3:1`);
