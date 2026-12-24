@@ -145,8 +145,6 @@
         "laolao-checkpoint.js",
         "laolao-artifacts.css",
         "laolao-artifacts.js",
-        "laolao-desktop-apps.js",
-        "laolao-phrases.js",
         "laolao-link-viewer.js",
         "laolao-resume.js",
         "laolao-thread-events.js",
@@ -179,7 +177,7 @@
         ".laolao-update-dialog"
       ],
       "files": [
-        "laolao-page-tools.css", "laolao-page-tools.js", "laolao-settings-user.css",
+        "laolao-page-tools.css", "laolao-page-tools.js",
         "laolao-settings-user.js",
         "laolao-power-settings.css",
         "laolao-model-setup.js", "laolao-membership.css", "laolao-official-service.js",

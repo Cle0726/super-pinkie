@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {withNativeDesktopApps} from './helpers/native-desktop-apps.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const INJ = path.join(ROOT, 'ui/injections');
@@ -60,49 +61,81 @@ test('pngOf 反例：像素也读不出时 reject，不回空图', async () => {
   await assert.rejects(pngOf(brokenCanvas(4, 4, {readFails: true})), /getImageData/);
 });
 
-// 只取 drawIcon 这一个函数，在主上下文里跑（动态 import 用默认加载器，FileReader 用 Node 的 Blob 补）
-const APPS = read('ui/injections/laolao-desktop-apps.js');
-function drawIconFrom(source, canvas) {
-  const start = source.indexOf('async function drawIcon(name) {');
-  const endMark = "    } catch { return ''; }\n  }";
-  assert.ok(start >= 0, '找到 drawIcon');
-  const fn = source.slice(start, source.indexOf(endMark, start) + endMark.length);
-  class FileReader {
-    readAsDataURL(blob) {
-      blob.arrayBuffer().then(buf => { this.result = 'data:' + blob.type + ';base64,' + Buffer.from(buf).toString('base64'); this.onload(); }, e => { this.error = e; this.onerror(); });
-    }
-  }
-  const document = {createElement: () => canvas, baseURI: pathToFileURL(INJ + '/').href};
-  const COLORS = ['#F26BA8'];
-  return new Function('document', 'window', 'FileReader', 'COLORS', `return (${fn});`)(document, {}, FileReader, COLORS);
-}
+// Exercise drawIcon through the packaged native desktop-app controller's
+// actual viewer/install flow, intercepting only its canvas encoder and
+// synthetic gateway. No application can be installed on the host.
 const ICON_RE = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/;
+async function nativeIcon(canvasCase, inspect) {
+  await withNativeDesktopApps(async page => {
+    await page.evaluate(canvasCase => {
+      const qa=window.fixtureApp;qa.canvasCase=canvasCase;qa.fallbackCalls=0;
+      const getContext=HTMLCanvasElement.prototype.getContext;
+      const toDataURL=HTMLCanvasElement.prototype.toDataURL;
+      const toBlob=HTMLCanvasElement.prototype.toBlob;
+      const iconCanvas=canvas=>canvas.width===256&&canvas.height===256;
+      HTMLCanvasElement.prototype.toDataURL=function(...args){
+        if(!iconCanvas(this))return toDataURL.apply(this,args);
+        return canvasCase==='good'?'data:image/png;base64,iVBORw0KGgo=':'data:,';
+      };
+      HTMLCanvasElement.prototype.toBlob=function(cb,...args){
+        if(!iconCanvas(this))return toBlob.call(this,cb,...args);
+        qa.fallbackCalls++;
+        cb(null);
+      };
+      HTMLCanvasElement.prototype.getContext=function(...args){
+        const ctx=getContext.apply(this,args);
+        if(iconCanvas(this)&&ctx&&args[0]==='2d'){
+          ctx.getImageData=()=>{
+            if(canvasCase==='readFails')throw Error('getImageData');
+            const data=new Uint8ClampedArray(256*256*4);
+            for(let i=0;i<data.length;i++)data[i]=(i*37+(i>>2))&255;
+            return{data};
+          };
+        }
+        return ctx;
+      };
+      const actions=document.querySelector('#actions');
+      window.dispatchEvent(new CustomEvent('pinkie:art-viewer',{detail:{item:{id:'fixture-art',kind:'html',name:'单词小游戏'},actions}}));
+    },canvasCase);
+    await page.locator('#actions .pk-apps-install').click();
+    await page.locator('.pinkie-art-confirm .pk-apps-dialog').getByRole('button',{name:'装到桌面',exact:true}).click();
+    await page.waitForFunction(()=>window.fixtureApp.icons.length===1);
+    const result=await page.evaluate(()=>{
+      const canvas=document.createElement('canvas');canvas.width=canvas.height=256;
+      // The old direct-encoder-only path on this exact failing canvas.
+      return {icon:window.fixtureApp.icons[0],fallbackCalls:window.fixtureApp.fallbackCalls,withoutFallback:canvas.toDataURL('image/png')};
+    });
+    await inspect(result);
+  });
+}
 
 test('drawIcon：WebKit 回 data:, 时改走 pngOf，得到网关 decodeIcon 认得的 256×256 PNG', async () => {
-  const canvas = brokenCanvas(256, 256);
-  const url = await drawIconFrom(APPS, canvas)('单词小游戏');
-  const match = ICON_RE.exec(url);
-  assert.ok(match, '形如 data:image/png;base64,…');
-  const bytes = Buffer.from(match[1], 'base64');
-  assert.ok(bytes.length <= 512 * 1024, '不超 APP_LIMITS.iconBytes');
-  const png = decodePng(bytes);
-  assert.deepEqual([png.w, png.h], [256, 256]);
-  assert.deepEqual([...png.px], [...canvas.px]);
+  await nativeIcon('broken', ({icon,fallbackCalls})=>{
+    const match=ICON_RE.exec(icon);
+    assert.ok(match,'形如 data:image/png;base64,…');
+    assert.ok(fallbackCalls>0,'编码失败时确实走退路');
+    const bytes=Buffer.from(match[1],'base64');
+    assert.ok(bytes.length<=512*1024,'不超 APP_LIMITS.iconBytes');
+    const png=decodePng(bytes);
+    assert.deepEqual([png.w,png.h],[256,256]);
+    assert.deepEqual([...png.px],[...pixels(256,256)]);
+  });
 });
 
 test('drawIcon：toDataURL 正常时原样返回，不去加载图表模块', async () => {
-  const good = 'data:image/png;base64,iVBORw0KGgo=';
-  const canvas = {...brokenCanvas(256, 256), toDataURL: () => good, toBlob: () => assert.fail('不该走退路')};
-  assert.equal(await drawIconFrom(APPS, canvas)('A'), good);
+  await nativeIcon('good',({icon,fallbackCalls})=>{
+    assert.equal(icon,'data:image/png;base64,iVBORw0KGgo=');
+    assert.equal(fallbackCalls,0,'正常编码不走退路');
+  });
 });
 
 test('drawIcon 反例：退路也失败时回空串；换回直接 toDataURL 的旧写法会把 data:, 交给网关', async () => {
-  assert.equal(await drawIconFrom(APPS, brokenCanvas(256, 256, {readFails: true}))('A'), '');
-  const old = APPS.replace(/const url = canvas\.toDataURL\('image\/png'\);[\s\S]*?readAsDataURL\(blob\); \}\);\n/, "return canvas.toDataURL('image/png');\n");
-  assert.notEqual(old, APPS, '旧写法替换成功');
-  const url = await drawIconFrom(old, brokenCanvas(256, 256))('A');
-  assert.equal(url, 'data:,');
-  assert.equal(ICON_RE.test(url), false, '旧写法网关 decodeIcon 认不得，图标会丢');
+  await nativeIcon('readFails',({icon,withoutFallback,fallbackCalls})=>{
+    assert.equal(icon,'');
+    assert.ok(fallbackCalls>0,'像素读取失败的反例真的尝试了退路');
+    assert.equal(withoutFallback,'data:,');
+    assert.equal(ICON_RE.test(withoutFallback),false,'旧写法网关 decodeIcon 认不得，图标会丢');
+  });
 });
 
 // 白板导出依赖真 DOM（SVG → Image → canvas），这里静态卡住：只许走 pngOf，不许再直接 toBlob / toDataURL

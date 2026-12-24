@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
+import {settingsRule, settingsRoot} from './helpers/settings-native-css.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -16,11 +17,12 @@ test('sidebar drawer solid base and auto-hide breakpoints align with 1100px draw
   assert.match(css, /-webkit-backdrop-filter:\s*none;\s*backdrop-filter:\s*none !important;/);
 });
 
-test('user settings model picker wraps brand row and highlights selected model', () => {
-  const css = read('ui/injections/laolao-settings-user.css');
+test('user settings model picker wraps brand row and highlights selected model', async () => {
   const js = read('ui/injections/laolao-settings-user.js');
-  assert.match(css, /\.pinkie-user-settings__brand-row\s*\{[^}]*flex-wrap:\s*wrap;[^}]*overflow:\s*visible;/s);
-  assert.match(css, /\.pinkie-user-settings__model-choice\.is-selected\s*\{/);
+  const rule = await settingsRule(`${settingsRoot} .pinkie-user-settings__brand-row`, 'flex-wrap');
+  assert.equal(rule.decl['flex-wrap'], 'wrap');
+  assert.equal(rule.decl.overflow, 'visible');
+  await settingsRule(`${settingsRoot} .pinkie-user-settings__model-choice.is-selected`);
   assert.match(js, /classList\.toggle\("is-selected",\s*on\)/);
   assert.match(js, /setAttribute\("aria-selected",\s*String\(on\)\)/);
 });

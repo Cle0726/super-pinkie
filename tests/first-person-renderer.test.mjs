@@ -78,17 +78,22 @@ test('first-person rendering keeps code, links, 我们 and idioms, and both copi
   assert.equal(rules(embedded), rules(shared));
 });
 
-test('Metre keeps plain UI localization when switching modes', () => {
-  const phrases = fs.readFileSync(new URL('../ui/injections/laolao-phrases.js', import.meta.url), 'utf8');
-  assert.match(phrases, /const isMetreMode=\(\)=>globalThis\.document\?\.documentElement\?\.getAttribute\?\.\('data-laolao-mode'\)==='metre'/);
-  // Metre keeps plain UI localization ("New messages" → "有新消息"); only changes that would show 碧琪 are dropped.
-  assert.match(phrases, /const blockedInMetre=value=>isMetreMode\(\)&&pinkieWording\.test/);
-  assert.match(phrases, /if\(blockedInMetre\(value\)\|\|node\.nodeValue===value\)return;/);
-  assert.doesNotMatch(phrases, /if \(!node\.nodeValue \|\| !node\.nodeValue\.trim\(\)\) return;\n\s*if \(isMetreMode\(\)\) return;/);
-  assert.match(phrases, /setLocalizedAttribute\(element,'title','问问碧琪'\)/);
-  assert.match(phrases, /translatedNodes/);
-  assert.match(phrases, /translatedAttributes/);
-  assert.match(phrases, /laolao:modechange/);
+test('Metre keeps plain UI localization when switching modes', async () => {
+  const {withNativePhrases,closePhrases}=await import('./helpers/native-phrases-real.mjs');
+  try { const result=await withNativePhrases(page=>page.evaluate(()=>{
+    const api=window.Pinkie.phrases,root=document.documentElement,previous=root.getAttribute('data-laolao-mode');
+    const host=document.createElement('section');
+    const text=document.createTextNode('Settings'),status=document.createTextNode('Thinking');
+    const plain=document.createElement('span'),progress=document.createElement('span'),ask=document.createElement('button');
+    plain.append(text);progress.className='chat-activity-group__summary';progress.append(status);
+    ask.setAttribute('title','Ask OpenClaw');ask.setAttribute('aria-label','Ask OpenClaw');host.append(plain,progress,ask);
+    document.querySelector('openclaw-app').append(host);
+    const mode=value=>{root.setAttribute('data-laolao-mode',value);window.dispatchEvent(new CustomEvent('laolao:modechange'));api.localizeAddedSubtree(host);return [text.nodeValue,status.nodeValue,ask.title,ask.getAttribute('aria-label')];};
+    try{return {chat:mode('chat'),metre:mode('metre'),back:mode('chat'),identity:plain.firstChild===text&&progress.firstChild===status};}
+    finally{host.remove();if(previous===null)root.removeAttribute('data-laolao-mode');else root.setAttribute('data-laolao-mode',previous);}
+  }));
+  assert.deepEqual(result,{chat:['设置','碧琪在转着卷卷鬃毛想呀想…','问问碧琪','问问碧琪'],metre:['设置','Thinking','Ask C.le.','Ask C.le.'],back:['设置','碧琪在转着卷卷鬃毛想呀想…','问问碧琪','问问碧琪'],identity:true});}
+  finally{await closePhrases();}
 });
 
 test('first-person rendering leaves alone what 碧琪 is not saying about herself, and does not repeat the name in one sentence', async () => {

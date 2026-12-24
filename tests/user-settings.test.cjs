@@ -76,9 +76,11 @@ test('settings use the native config RPC and do not destructively edit Lit-owned
   assert.match(source, /网关可能可以从本机以外连接，但还没有设置访问验证/);
 });
 
-test('settings page is loaded by the head fragment and both installers with one cache key', () => {
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-settings-user.css', 'laolao-settings-user.js'], 'assets': []});
-
+test('settings page is loaded by the head fragment and both installers with one cache key', async () => {
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-settings-user.js'], 'assets': []});
+  assert.equal(head.includes('/laolao-settings-user.css?'), false, 'native CSS is not registered twice');
+  const {settingsRule, settingsRoot} = await import('./helpers/settings-native-css.mjs');
+  assert.ok((await settingsRule(settingsRoot, '--pinkie-settings-card')).decl['--pinkie-settings-card']);
 });
 
 test('thinking and speed buttons use schema-valid paths and preserve custom thinking tiers', () => {

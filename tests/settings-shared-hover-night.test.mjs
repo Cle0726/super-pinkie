@@ -4,35 +4,24 @@
 // 反例：hover 底换回 #fff0f7 → 夜间必须 <4.5；暗色块去掉 data-pinkie-night 入口 → 只有夜标记时弹层仍是日间底。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {nativeSettingsCss, settingsRule, settingsRoot, settingsNightSelector, replaceOwnedRule} from './helpers/settings-native-css.mjs';
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CSS = fs.readFileSync(path.join(root, 'ui/injections/laolao-settings-user.css'), 'utf8');
+const {css: CSS} = await nativeSettingsCss();
 const SHARED = ['choice', 'brand', 'model-button', 'button', 'text-button', 'advanced-link'];
+const hoverRule = await settingsRule(SHARED.map(name => `${settingsRoot} .pinkie-user-settings__${name}:hover`).join(', '), 'background');
+const darkRule = await settingsRule(settingsNightSelector(''), '--pinkie-settings-ink');
 
 test('静态：共享 hover 和主按钮 / 文字按钮 / 自定义说明不再写死浅色，暗色块认 data-pinkie-night', () => {
-  const hover = CSS.match(/[^{}]*__choice:hover[^{}]*\{([^}]*)\}/);
-  assert.ok(hover, '找到共享 hover 规则');
-  assert.match(hover[1], /background:\s*var\(--pinkie-settings-hover\)/);
-  assert.doesNotMatch(hover[1], /#fff0f7/i);
-  const dark = CSS.match(/([^{}]*)\{[^}]*--pinkie-settings-ink:\s*#f6e5ee[^}]*\}/);
-  assert.ok(dark, '找到暗色变量块');
-  assert.match(dark[1], /html\[data-pinkie-night\] #laolao-user-settings/);
+  assert.equal(hoverRule.decl.background, 'var(--pinkie-settings-hover)');
+  assert.doesNotMatch(hoverRule.text, /#fff0f7/i);
+  assert.equal(darkRule.decl['--pinkie-settings-ink'], '#f6e5ee');
+  assert.ok(darkRule.selector.includes(`html[data-pinkie-night] ${settingsRoot}`));
   for (const name of ['hover', 'hover-border', 'link', 'primary-bg', 'primary-ink', 'custom-ink']) {
-    assert.match(dark[0], new RegExp(`--pinkie-settings-${name}:`), `暗色块给了 --pinkie-settings-${name}`);
+    assert.ok(Object.hasOwn(darkRule.decl, `--pinkie-settings-${name}`), `暗色块给了 --pinkie-settings-${name}`);
   }
 });
-
-async function launch(t) {
-  const {playwright} = await import('../tools/study-desk/harness.mjs');
-  let lib;
-  try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return null; }
-  const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-  try { return await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
-  catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return null; }
-}
+const launch = () => launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
 
 const page = (css, attrs) => `<!doctype html><html ${attrs}><head><meta charset="utf-8">
 <style>${css}</style><style>html #laolao-user-settings [data-k]{transition:none}body{margin:0;background:${/dark|night/.test(attrs) ? '#1e1b20' : '#ffffff'}}
@@ -88,7 +77,7 @@ const THEMES = {
 const worst = (rows) => rows.reduce((a, b) => (b.ratio < a.ratio ? b : a));
 
 test('真浏览器：日 / 夜 / 只有夜标记 × 6 个共享键 + 主按钮 + 看上个月 + 自定义说明，静止和 hover 都 ≥ 4.5:1', {timeout: 60_000}, async (t) => {
-  const browser = await launch(t); if (!browser) return;
+  const browser = await launch();
   try {
     for (const [theme, attrs] of Object.entries(THEMES)) {
       const {rows, hoverVar} = await measure(browser, CSS, attrs);
@@ -100,9 +89,9 @@ test('真浏览器：日 / 夜 / 只有夜标记 × 6 个共享键 + 主按钮 +
 });
 
 test('真浏览器反例：hover 底写回 #fff0f7 → 夜间 <4.5；暗色块去掉 data-pinkie-night 入口 → 只有夜标记时仍是日间底', {timeout: 60_000}, async (t) => {
-  const browser = await launch(t); if (!browser) return;
+  const browser = await launch();
   try {
-    const hardcoded = CSS.replace('background: var(--pinkie-settings-hover);', 'background: #fff0f7;');
+    const hardcoded = replaceOwnedRule(CSS, hoverRule, hoverRule.text.replace('background: var(--pinkie-settings-hover);', 'background: #fff0f7;'));
     assert.notEqual(hardcoded, CSS, '反例确实改到了 hover 底');
     const night = (await measure(browser, hardcoded, THEMES.night)).rows.filter((r) => r.state === 'hover' && SHARED.includes(r.k));
     t.diagnostic(`写死 #fff0f7 夜间 hover ${JSON.stringify(worst(night))}`);
@@ -110,7 +99,7 @@ test('真浏览器反例：hover 底写回 #fff0f7 → 夜间 <4.5；暗色块�
     const day = (await measure(browser, hardcoded, THEMES.day)).rows;
     assert.ok(day.every((r) => r.ratio >= 4.5), '反例只坏夜间，日间照样过');
 
-    const noFlag = CSS.replace('html[data-pinkie-night] #laolao-user-settings, ', '');
+    const noFlag = replaceOwnedRule(CSS, darkRule, darkRule.text.replace(`html[data-pinkie-night] ${settingsRoot}, `, ''));
     assert.notEqual(noFlag, CSS, '反例确实去掉了夜标记入口');
     const {hoverVar} = await measure(browser, noFlag, THEMES['night-flag-only']);
     t.diagnostic(`去掉夜标记入口后 hover 底 ${hoverVar}`);

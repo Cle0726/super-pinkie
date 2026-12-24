@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
 import {mountControlStyles} from '../../tests/helpers/control-ui-native.mjs';
+import {settingsUserStyles} from '../../tests/helpers/settings-user-style.mjs';
 import {PLANS} from '../../services/cloud-link/membership.mjs';
 
 const args = process.argv.slice(2);
@@ -14,7 +15,7 @@ const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
 fs.mkdirSync(out, {recursive: true});
 const read = name => fs.readFileSync(fileURLToPath(new URL(`../../ui/injections/${name}`, import.meta.url)), 'utf8');
-const CSS = ['laolao-page-tools.css', 'laolao-settings-user.css', 'laolao-membership.css'].map(read);
+const CSS = ['laolao-page-tools.css', 'laolao-membership.css'].map(read);
 const JS = ['laolao-page-tools.js', 'laolao-model-setup.js', 'laolao-official-service.js'].map(read);
 
 const account = {loggedIn: true, username: 'studio01', modelCount: 8, isDefault: true, points: 999, expired: false, message: ''};
@@ -65,7 +66,10 @@ try {
         p.setDefaultTimeout(8000);
         await p.route('http://127.0.0.1:30131/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: data.composer ? chat(theme) : page(theme)}));
         await p.goto('http://127.0.0.1:30131/settings/general');
-        for (const content of CSS) await p.addStyleTag({content});
+        for (const [index, content] of CSS.entries()) {
+          if (index === CSS.length - 1) await p.addStyleTag({content: await settingsUserStyles(p)});
+          await p.addStyleTag({content});
+        }
         await mountControlStyles(p);
         for (const content of [stub(data), ...JS]) await p.addScriptTag({content});
         if (data.composer) await p.waitForSelector('#pinkie-usage-notice');

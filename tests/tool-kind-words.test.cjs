@@ -25,7 +25,7 @@ test.before(async (t) => {
   const controlUiDir = path.join(installed.runDir, 'native-tool-kind-control-ui');
   fs.cpSync(installed.controlUiDir, controlUiDir, {recursive: true});
   const index = path.join(controlUiDir, 'index.html');
-  fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace(/<script\b[^>]*\bsrc=["'][^"']*laolao-tool-kind\.js[^"']*["'][^>]*>\s*<\/script>/gi, ''));
+  fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace(/<script\b[^>]*\bsrc=["'][^"']*laolao-(?:tool-kind|phrases)\.js[^"']*["'][^>]*>\s*<\/script>/gi, ''));
   server = await h.startRealUiServer({...installed, controlUiDir, repoRoot: ROOT, ports: [0]});
   browser = await h.launchRealBrowser();
   ({context, page} = await h.openRealScenePage(browser, server.origin, 'home-project', 'day', {withHistory: true}));
@@ -199,7 +199,7 @@ test('A3-4: the four word tables cover the same categories', async () => {
   assert.equal(DONE_WORD.view(1, 'shot.png'), '看了 shot.png');
 });
 
-test('the stage knows the new tools and head keeps only the actual consumers', () => {
+test('the stage knows the new tools and head keeps only the actual consumers', async () => {
   const stage = read('ui/injections/laolao-cle-stage.js');
   assert.match(stage, /pinkie_sessions: 'manage'/);
   assert.match(stage, /pinkie_models: 'models'/);
@@ -210,11 +210,14 @@ test('the stage knows the new tools and head keeps only the actual consumers', (
   assert.ok(at('laolao-tool-stream.js') > 0);
   assert.ok(at('laolao-run-status.js') > 0);
   assert.ok(at('laolao-cle-stage.js') > 0);
-  const phrases = read('ui/injections/laolao-phrases.js');
-  assert.match(phrases, /pinkie_sessions:'整理会话'/);
-  assert.match(phrases, /pinkie_models:'看可用模型'/);
-  assert.match(phrases, /metre_memory:'项目记忆'/);
-  assert.match(phrases, /image:'看图片',image_generate:'生成图片'/);
+  await page.waitForFunction(()=>window.Pinkie?.phrases);
+  assert.equal(await page.locator('script[src*="laolao-phrases.js"]').count(),0);
+  const labels=await page.evaluate(()=>({...window.__pinkieToolLabels}));
+  assert.equal(labels.pinkie_sessions,'整理会话');
+  assert.equal(labels.pinkie_models,'看可用模型');
+  assert.equal(labels.metre_memory,'项目记忆');
+  assert.equal(labels.image,'看图片');
+  assert.equal(labels.image_generate,'生成图片');
 });
 
 test('run status follows Metre sessions too and words a working run by its kind', () => {

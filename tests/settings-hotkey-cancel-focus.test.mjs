@@ -1,20 +1,17 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {test} from 'node:test';
-import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {nativeSettingsCss} from './helpers/settings-native-css.mjs';
 
 const read = (name) => fs.readFileSync(new URL('../ui/injections/' + name, import.meta.url), 'utf8');
 const source = read('laolao-settings-user.js');
-const css = read('laolao-settings-user.css');
+const {css} = await nativeSettingsCss();
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
 const origin = 'https://settings-test.invalid/settings/general';
 
 test('cancelling quick-question shortcut recording returns keyboard focus without saving', {timeout: 60_000}, async () => {
-  const browser = await playwright()[engine].launch({
-    headless: true,
-    ...(engine === 'chromium' ? (executablePath ? {executablePath} : {channel: 'chrome'}) : {}),
-  });
+  const browser = await launchRealBrowser(engine);
   try {
     for (const [width, dpr] of [[320, 2], [390, 1.25], [760, 1.5], [1366, 1]]) {
       for (const theme of ['light', 'dark']) {
