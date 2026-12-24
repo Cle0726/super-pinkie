@@ -9,10 +9,17 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 
 const DESKTOP = {target: {kind: 'desktop', display_id: 'primary'}, delivery_mode: 'foreground'};
-const SESSION = 'pinkie-live';
+const SESSION = 'pinkie-live', ME = '碧琪', SESSIONLESS = new Set(['list_tools', 'describe_tool', 'list_sessions']);
 const NAMED = {enter: 'return', esc: 'escape', del: 'delete', win: 'cmd', mod: 'cmd'};
 
 const failed = (code, message) => Object.assign(new Error(message), {code});
+
+// 只有独立程序画得出碧琪自己的鼠标；它跟着这个子进程一起退出。起不来就用内置的，少个指针，活照干。
+async function withPointer(sdk, exe) {
+  if (process.env.PINKIE_LIVE_POINTER !== '1' || !fs.existsSync(exe)) return null;
+  try { return sdk.CuaDriver.connect((await new sdk.EmbeddedCuaDriverHost(exe, 'cv.cle0726.pinkie').start()).socketPath); }
+  catch (error) { process.stderr.write(`[computer] 独立程序没有启动：${String(error?.message || error).slice(0, 300)}\n`); return null; }
+}
 
 async function sdkDriver(require) {
   // 这个包只提供 import 入口，require.resolve 找不到它，只能按目录找。
@@ -21,7 +28,7 @@ async function sdkDriver(require) {
   let sdk;
   try { sdk = await import(pathToFileURL(path.join(dir, JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).main)).href); }
   catch { throw failed('NO_DRIVER', '这台电脑缺少画面组件，请更新碧琪。'); }
-  const driver = sdk.CuaDriver.create(undefined);
+  const driver = await withPointer(sdk, path.join(dir, '..', 'pointer', 'cua-driver.exe')) || sdk.CuaDriver.create(undefined);
   const call = async (tool, args) => {
     const result = await driver.callTool(tool, JSON.stringify(args));
     if (result.isError) throw failed(result.errorCode || 'DRIVER', String(result.text || '').slice(0, 300) || `${tool} 没有成功`);
@@ -54,10 +61,32 @@ function cliDriver({binaryPath, socketPath}) {
   });
 }
 
+// 粉色箭头，白边，尖角在左上角：[高度, 像素]。
+const ARROW = [[0, 0], [0, 17], [4.6, 13.2], [12.4, 12.4]];
+export function arrowPixels(size = 20) {
+  const scale = size / 20, pixels = new Uint8Array(size * size * 4);
+  const edge = (x, y) => { let inside = false, near = Infinity; ARROW.forEach(([ax, ay], i) => {
+    const [bx, by] = ARROW[(i + 1) % ARROW.length], dx = bx - ax, dy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+    near = Math.min(near, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+    if ((ay > y) !== (by > y) && x < (by - ay ? (y - ay) * dx / dy + ax : ax)) inside = !inside;
+  }); return inside ? near : -near; };
+  for (let row = 0; row < size; row += 1) for (let col = 0; col < size; col += 1) {
+    const depth = edge((col + .5) / scale - 1.5, (row + .5) / scale - 1.5);
+    if (depth > -1.5) pixels.set(depth > 0 ? [232, 62, 128, 255] : [255, 255, 255, 255], (row * size + col) * 4);
+  }
+  return pixels;
+}
+
 export function createWorker({call, photon}) {
   let shot = null;
 
-  async function frame({maxEdge, quality, seen}) {
+  // 组件自己的截图里没有碧琪的鼠标，手机上要看得见就在这里补画。
+  function drawPointer(picture, {x, y}, width, height) {
+    const size = Math.max(14, Math.round(width / 48)), arrow = new photon.PhotonImage(arrowPixels(size), size, size);
+    try { photon.watermark(picture, arrow, BigInt(Math.min(width - 1, Math.round(x))), BigInt(Math.min(height - 1, Math.round(y)))); } finally { arrow.free(); }
+  }
+
+  async function frame({maxEdge, quality, seen, pointer}) {
     const {data, image} = await call('get_desktop_state', {session: SESSION, max_image_dimension: maxEdge});
     if (!image) throw failed('NO_IMAGE', '没有拿到屏幕画面，请检查屏幕录制权限。');
     const png = Buffer.from(image, 'base64');
@@ -66,8 +95,11 @@ export function createWorker({call, photon}) {
       const width = picture.get_width(), height = picture.get_height();
       // 点按的坐标按最近一次截图的像素算，cua-driver 会自己换回屏幕像素。
       shot = {width, height};
-      const hash = crypto.createHash('sha1').update(png).digest('base64url');
+      const across = data.screenshot_original_width || data.screen_width || width, down = data.screenshot_original_height || data.screen_height || height;
+      const spot = pointer && pointer.x >= 0 && pointer.y >= 0 && pointer.x < across && pointer.y < down ? {x: Math.round(pointer.x * width / across), y: Math.round(pointer.y * height / down)} : null;
+      const hash = crypto.createHash('sha1').update(png).update(spot ? `${spot.x},${spot.y}` : '').digest('base64url');
       if (hash === seen) return {same: true, hash};
+      if (spot) drawPointer(picture, spot, width, height);
       return {hash, width, height, screenWidth: data.screenshot_original_width || data.screen_width || width, screenHeight: data.screenshot_original_height || data.screen_height || height,
         data: Buffer.from(picture.get_bytes_jpeg(quality)).toString('base64')};
     } finally { picture.free(); }
@@ -94,7 +126,16 @@ export function createWorker({call, photon}) {
   }
 
   // 截图限到长边 1366：看得清，又不会把对话撑满。坐标由 cua-driver 换算，缩小不影响点按。
-  async function tool({tool: name, args}) {
+  // 碧琪自己的鼠标：屏幕上另画一个带名牌的指针，用户的鼠标照常归用户用。画不出来不影响干活。
+  let pointer;
+  const showPointer = () => (pointer ||= (async () => {
+    await call.raw('set_agent_cursor_enabled', {session: ME, enabled: true});
+    await call.raw('set_agent_cursor_motion', {session: ME, glide_duration_ms: 220, idle_hide_ms: 6000, effects: {ripple: 'on', glow: 'on'}});
+  })().catch(() => {}));
+
+  async function tool({tool: name, args: given}) {
+    const args = SESSIONLESS.has(name) || given.session !== undefined ? given : {session: ME, ...given};
+    if (args.session === ME) await showPointer();
     const sized = /^get_(?:desktop|window)_state$/.test(name) && args.max_image_dimension === undefined ? {max_image_dimension: 1366, ...args} : args;
     const result = await call.raw(name, sized);
     const images = (result.images || []).map(image => {
@@ -130,7 +171,9 @@ export function createWorker({call, photon}) {
 
   // 一次只做一件事：点按用的坐标必须和它前面那张截图对得上。
   let last = Promise.resolve();
-  return ({op, ...params}) => (last = last.catch(() => {}).then(() => ({frame, input, tool, probe}[op])(params)));
+  // 问指针在哪不排队：碧琪正连做多步时，手机上也要看着它动。
+  const where = async () => { const state = (await call.raw('get_agent_cursor_state', {session: ME})).data; return state?.enabled && state.position || null; };
+  return ({op, ...params}) => op === 'pointer' ? where() : (last = last.catch(() => {}).then(() => ({frame, input, tool, probe}[op])(params)));
 }
 
 if (process.send && process.env.PINKIE_LIVE_ROOT) {

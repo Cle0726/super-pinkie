@@ -46,14 +46,14 @@ export function parseInput(params = {}) {
 }
 
 // 懒启动，闲下来就退出；意外退出时把等着的请求都报错，下次再起。
-export function startWorker({root, idleMs = 60_000, timeoutMs = 20_000, forkImpl = fork}) {
+export function startWorker({root, pointer = false, idleMs = 60_000, timeoutMs = 20_000, forkImpl = fork}) {
   let child = null, idle = null, next = 1;
   const waiting = new Map();
   const drop = message => { for (const {reject, timer} of waiting.values()) { clearTimeout(timer); reject(plain(message)); } waiting.clear(); };
   function stop(reason = '画面已停止') { clearTimeout(idle); const old = child; child = null; drop(reason); old?.kill(); }
   function open() {
     const proc = child = forkImpl(path.join(path.dirname(fileURLToPath(import.meta.url)), 'live-worker.mjs'), [], {
-      env: {...process.env, PINKIE_LIVE_ROOT: root, CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_DRIVER_RS_UPDATE_CHECK: 'false'}, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true});
+      env: {...process.env, PINKIE_LIVE_ROOT: root, PINKIE_LIVE_POINTER: pointer ? '1' : '', CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_DRIVER_RS_UPDATE_CHECK: 'false'}, execArgv: [], stdio: ['ignore', 'ignore', pointer ? 'inherit' : 'ignore', 'ipc'], windowsHide: true});
     proc.on('message', ({id, result, error}) => {
       const job = waiting.get(id);
       if (!job) return;
@@ -76,7 +76,7 @@ export function startWorker({root, idleMs = 60_000, timeoutMs = 20_000, forkImpl
   return {run, stop};
 }
 
-export function createLiveScreen({worker, allowed = () => true, interrupt = () => {}, now = Date.now, pollMs = 300, silentMs = 5 * 60_000}) {
+export function createLiveScreen({worker, pointer = async () => null, allowed = () => true, interrupt = () => {}, now = Date.now, pollMs = 300, silentMs = 5 * 60_000}) {
   let rev = 1, control = null, staleAt = 0, working = null, watchers = new Set();
   const views = new Map();   // 尺寸 → 最近一帧
   const changed = () => { rev += 1; const list = watchers; watchers = new Set(); for (const wake of list) wake(); };
@@ -102,7 +102,7 @@ export function createLiveScreen({worker, allowed = () => true, interrupt = () =
       const view = views.get(key) || {hash: '', frame: null, at: 0, busy: null};
       views.set(key, view);
       // 几台手机同时看同一个尺寸时共用一次截图。
-      view.busy ||= worker.run({op: 'frame', maxEdge, quality, seen: view.hash}).then(got => {
+      view.busy ||= (working && !working.ended ? pointer().catch(() => null) : Promise.resolve(null)).then(spot => worker.run({op: 'frame', maxEdge, quality, seen: view.hash, ...(spot ? {pointer: spot} : {})})).then(got => {
         if (!got.same) Object.assign(view, {hash: got.hash, frame: got});
       }).finally(() => { view.busy = null; });
       await view.busy;
@@ -161,9 +161,9 @@ const identity = client => {
   return {who: String(device || client?.connId || 'local'), name: String(info.displayName || info.id || '手机').slice(0, 60)};
 };
 
-export function registerLiveScreen(api, {root, allowed, slot = globalThis, interrupt, worker} = {}) {
+export function registerLiveScreen(api, {root, pointer, allowed, slot = globalThis, interrupt, worker} = {}) {
   // 插件会在同一进程里注册多次，接管状态只能有一份。
-  const live = slot[SLOT] ||= createLiveScreen({worker: worker || startWorker({root}), allowed, interrupt});
+  const live = slot[SLOT] ||= createLiveScreen({worker: worker || startWorker({root}), pointer, allowed, interrupt});
   for (const [name, scope, run] of [['status', 'operator.read', live.status], ['frame', 'operator.write', live.frame], ['control', 'operator.write', live.control], ['input', 'operator.write', live.input]]) {
     api.registerGatewayMethod(`pinkie.live.${name}`, async ({params, client, respond}) => {
       try { respond(true, await run(params || {}, identity(client))); }

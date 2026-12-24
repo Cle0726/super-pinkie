@@ -131,3 +131,15 @@ test('registered once per process, with per-method scopes and the client identit
   assert.equal(reply[1].control.name, '小米');
   assert.ok(hooks.includes('before_tool_call'));
 });
+
+test('phone picture: Pinkie\'s own pointer is drawn in, moves on its own, and is asked for only while she works', async () => {
+  const drawn = [], photon = {watermark: (_picture, _arrow, x, y) => drawn.push([Number(x), Number(y)]), PhotonImage: class { static new_from_byteslice() { return {get_width: () => 640, get_height: () => 400, get_bytes_jpeg: () => Buffer.from('j'), free() {}}; } free() {} }};
+  const call = async () => ({data: {screen_width: 1280, screen_height: 800}, image: 'AA=='}); call.raw = async () => ({data: {enabled: true, position: {x: 3, y: 4}}});
+  const run = createWorker({photon, call}), at = pointer => run({op: 'frame', maxEdge: 640, quality: 50, pointer});
+  const plain = await at(undefined), here = await at({x: 200, y: 100}), moved = await at({x: 300, y: 100});
+  assert.deepEqual(drawn, [[100, 50], [150, 50]]); assert.equal(new Set([plain.hash, here.hash, moved.hash]).size, 3, '画面没变、指针动了也算新的一帧');
+  assert.equal((await at({x: 5000, y: 1})).hash, plain.hash, '指针在别的屏幕上就不画'); assert.deepEqual(await run({op: 'pointer'}), {x: 3, y: 4});
+  const jobs = []; let asked = 0; const live = createLiveScreen({worker: {run: async job => { jobs.push(job); return {hash: String(jobs.length), data: 'x'}; }, stop() {}}, pointer: async () => { asked += 1; return {x: 1, y: 2}; }});
+  await live.frame({}, {who: 'p'}); assert.equal(asked, 0); await live.gate('computer', {action: 'click'}, 's'); await live.frame({}, {who: 'p'});
+  assert.deepEqual([asked, jobs[0].pointer, jobs[1].pointer], [1, undefined, {x: 1, y: 2}]);
+});

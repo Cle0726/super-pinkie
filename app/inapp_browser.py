@@ -928,7 +928,7 @@ class BrowserManager:
         process = self.host_process
         if process and process.poll() is None:
             try:
-                process.wait(3)
+                process.wait(9)  # the browser is writing its logins to disk
             except subprocess.TimeoutExpired:
                 process.kill()
         self.vpn.shutdown()
