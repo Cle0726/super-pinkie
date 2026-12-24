@@ -75,7 +75,7 @@ async function rig(t, {pools = [], core = null, extra = [], sendMail} = {}) {
   const raw = (method, route, body, headers = {}) => fetch(`http://127.0.0.1:${port}/console/${route}`, {method, redirect: 'manual', headers: {'X-Pinkie-Console': '1', Cookie: jar, ...(body ? {'Content-Type': 'application/json'} : {}), ...headers}, body: body && JSON.stringify(body)});
   const call = async (method, route, body, headers) => { const res = await raw(method, `api/${route}`, body, headers), text = await res.text(); assert.doesNotMatch(text, /admin-token|sk-secret|login-token|core-pass|gate-key|up-key|tok-|mail-pass/); return {status: res.status, body: JSON.parse(text), res}; };
   const enter = async () => { const {res, status} = await call('POST', 'session', {username: 'boss', password: 'right'}); assert.equal(status, 200); const set = res.headers.get('set-cookie'); jar = set.split(';')[0]; return set; };
-  return {...fake, call, raw, enter, clock, links, logged};
+  return {...fake, call, raw, enter, clock, links, logged, root};
 }
 
 test('only an administrator gets in, and the session is the console\'s own', async t => {
@@ -380,6 +380,17 @@ test('pages: only known file types inside the folder', async t => {
   assert.equal((await r.raw('GET', '', null, {'If-None-Match': home.headers.get('etag')})).status, 304);
   for (const bad of ['.env', 'key.pem', '..%2f..%2fpackage.json', '%', 'nothing.js']) assert.equal((await r.raw('GET', bad)).status, 404, bad);
   assert.equal(r.logged.length, 0);
+});
+
+test('pages: an update changes the address of every script, so nobody keeps an old one', async t => {
+  const r = await rig(t); fs.mkdirSync(path.join(r.root, 'js')); const js = path.join(r.root, 'js', 'main.js');
+  fs.writeFileSync(js, 'one'); fs.writeFileSync(path.join(r.root, 'index.html'), '<script src="js/main.js"></script>');
+  const address = async () => /src="(v-[0-9a-f]{12}\/js\/main\.js)"/.exec(await (await r.raw('GET', '')).text())[1];
+  const before = await address(), served = await r.raw('GET', before);
+  assert.deepEqual([served.status, await served.text(), served.headers.get('cache-control')], [200, 'one', 'private, no-cache']);
+  fs.writeFileSync(js, 'two'); const after = await address();
+  assert.notEqual(after, before); assert.equal(await (await r.raw('GET', after)).text(), 'two');
+  for (const bad of ['v-000000000000/.env', 'v-000000000000/..%2f..%2fpackage.json']) assert.equal((await r.raw('GET', bad)).status, 404, bad);
 });
 
 test('words for people', () => {

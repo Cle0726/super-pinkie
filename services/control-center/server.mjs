@@ -285,14 +285,22 @@ export function createConsole({db, links, relay, pools, platforms = null, sendMa
     throw new HttpError(404, 'NOT_FOUND', '没有这个接口。');
   }
 
+  async function assetVersion() {
+    const names = (await fs.readdir(root, {recursive: true, withFileTypes: true})).filter(item => item.isFile()).map(item => path.join(item.parentPath, item.name)).sort();
+    return sha256(Buffer.concat(await Promise.all(names.map(name => fs.readFile(name))))).slice(0, 12);
+  }
+
   async function page(req, res, url) {
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'BAD_METHOD', '不支持。');
     let wanted; try { wanted = decodeURIComponent(url.pathname.slice(BASE.length)); } catch { throw new HttpError(404, 'NOT_FOUND', '没有这个页面。'); }
+    // 脚本和样式的地址带内容版本：更新以后马上换新地址，不会拿到浏览器或 CDN 里存着的旧文件。
+    wanted = wanted.replace(/^v-[0-9a-f]{12}\//, '');
     const file = path.resolve(root, wanted || 'index.html'), type = TYPES[path.extname(file).toLowerCase()];
     if (!file.startsWith(path.resolve(root) + path.sep) || !type || wanted.split('/').some(part => part.startsWith('.'))) throw new HttpError(404, 'NOT_FOUND', '没有这个页面。');
     let data; try { data = await fs.readFile(file); } catch { throw new HttpError(404, 'NOT_FOUND', '没有这个页面。'); }
+    if (file === path.resolve(root, 'index.html')) data = Buffer.from(data.toString('utf8').replace(/((?:src|href)=")(?=(?:js|css)\/)/g, `$1v-${await assetVersion()}/`));
     const etag = `"${sha256(data).slice(0, 32)}"`;
-    res.writeHead(req.headers['if-none-match'] === etag ? 304 : 200, {...HEADERS, 'Content-Type': type, 'Cache-Control': 'no-cache', ETag: etag});
+    res.writeHead(req.headers['if-none-match'] === etag ? 304 : 200, {...HEADERS, 'Content-Type': type, 'Cache-Control': 'private, no-cache', ETag: etag});
     res.end(req.method === 'HEAD' || req.headers['if-none-match'] === etag ? undefined : data);
   }
 
