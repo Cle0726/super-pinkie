@@ -198,8 +198,7 @@ html:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-group.assistant 
 html:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-group.assistant .chat-text > :first-child { margin-top: 0 !important; }
 html:not([data-laolao-plain-composer]):not([data-r2-off]) .chat-group.assistant .chat-text > :last-child { margin-bottom: 0 !important; }
 
-/* 雾板下层那张「模糊壁纸」改用预先缩小、模糊好的小图（2–4 KB，按模式各一张），不再对整张大图实时 blur(22px)：
-   实时模糊在窗口或侧栏改变大小时要整块重画，收起侧栏那一帧会因此多卡几十到上百毫秒。看起来一样。 */
+/* 雾板下层的模糊壁纸用预先做好的小图（各模式一张），不做实时 blur（改窗口 / 收侧栏会卡）。 */
 :root { --laolao-wallpaper-soft: url("./laolao-wallpaper-soft.jpg"); }
 html[data-laolao-mode="project"] { --laolao-wallpaper-soft: url("./laolao-wallpaper-soft-project.jpg"); }
 html[data-laolao-mode="thinking"] { --laolao-wallpaper-soft: url("./laolao-wallpaper-soft-thinking.jpg"); }
@@ -209,6 +208,7 @@ html:not([data-laolao-plain-composer]) .card.chat::before {
   background: var(--laolao-wallpaper-soft) center / cover fixed !important;
   filter: none !important;
 }
+html:not([data-laolao-mode="metre"]):not(#_w1):not(#_w2) .shell::before { background: var(--laolao-wallpaper-soft) center / cover fixed; } /* 毛玻璃内核画在整窗上；变量里的相对地址按用它的样式表解析，这里再写一次才找得到图 */
 
 /* 消息里的小按钮（复制、删除、展开…）不做毛玻璃：每个按钮各算一次背景模糊，滚动时几十个一起算，
    24px 的按钮上根本看不出模糊，去掉后样子不变。 */

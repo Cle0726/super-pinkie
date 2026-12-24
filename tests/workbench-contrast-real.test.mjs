@@ -17,7 +17,8 @@ const OLD_RECIPE = `
 .pk-wb-act.is-active .codicon.codicon { color: var(--wb-accent) !important; }
 .pk-wb-project__tag.pk-wb-project__tag { color: var(--wb-cle) !important; }
 .pk-wb-open-project.pk-wb-open-project { color: inherit !important; border-color: var(--wb-line) !important; }
-.pk-workspace-header__views button:not([aria-selected="true"]) { color: var(--muted) !important; }
+/* 旧配方直接用主题当时的浅次要字色；写死它，主题把 --muted 调深以后反例照样量得出不合格。 */
+.pk-workspace-header__views button:not([aria-selected="true"]) { color: #a36b82 !important; }
 .pk-wb-mark.pk-wb-mark { background: linear-gradient(110deg, var(--accent, #ff7aa2), var(--cle-accent, #62b4ff)) color-mix(in srgb, var(--wb-accent, #ff7aa2) 55%, var(--wb-text, #efe5ea)) !important; }
 `;
 const OLD_STATUS = `
