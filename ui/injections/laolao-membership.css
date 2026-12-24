@@ -103,6 +103,9 @@ html[data-theme-mode="dark"] #pinkie-usage-notice[data-full="true"], html[data-p
 html[data-pinkie-night], html[data-theme-mode="dark"] { --pinkie-account-warn: #e8b45a; --pinkie-account-danger: #ff8a80; }
 html[data-pinkie-night] .pinkie-connection-status__dot, html[data-theme-mode="dark"] .pinkie-connection-status__dot { --pinkie-account-ring: #1c1719; }
 html .sidebar .sidebar-footer-bar:has(.pinkie-connection-status) .sidebar-footer-bar__spacer { display: none; }
+/* 账号条单独占底下一整行（第二行字放得下），图标在它上面一行。Metre 有自己的两行排法。 */
+html:not([data-laolao-mode="metre"]) .sidebar:not(.sidebar--collapsed) .sidebar-footer-bar:has(.pinkie-connection-status) { flex-wrap: wrap; justify-content: flex-end; row-gap: 2px; }
+html:not([data-laolao-mode="metre"]) .sidebar:not(.sidebar--collapsed) .sidebar-footer-bar .pinkie-connection-status { order: 1; flex: 0 0 100%; }
 html .sidebar:not(.sidebar--collapsed) .sidebar-footer-bar:has(.pinkie-connection-status) .sidebar-footer-icon { flex: 0 0 auto; width: 26px; min-width: 26px; }
 
 /* 账号菜单最上面：名字、档位、本周用量条、重置日期。 */
