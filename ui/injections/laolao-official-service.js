@@ -59,34 +59,146 @@
     }
   }
 
-  function renderLogin() {
-    const form = el("form", "pinkie-model-setup__wizard", state.body);
-    const field = (label, type, autocomplete, value = "") => {
-      const wrap = el("label", "pinkie-model-setup__field", form);
-      el("span", "", wrap, label);
-      const input = el("input", "pinkie-model-setup__input", wrap);
-      input.type = type; input.autocomplete = autocomplete; input.spellcheck = false; input.value = value;
-      return input;
+  // ── 登录、注册（邮箱 + 邀请码，两步）、忘记密码 ──
+  const draft = {email: "", invite: "", wait: 0};
+  let view = "login", signupOpen = null;
+
+  function loginField(form, label, type, autocomplete, value = "") {
+    const wrap = el("label", "pinkie-model-setup__field", form);
+    el("span", "", wrap, label);
+    const input = el("input", "pinkie-model-setup__input", wrap);
+    input.type = type; input.autocomplete = autocomplete; input.spellcheck = false; input.autocapitalize = "none"; input.value = value;
+    return input;
+  }
+  // 换一屏：先画，再放提示（画的时候会按账号状态清掉提示）。
+  function go(next, note = "", tone = "") {
+    view = next;
+    render();
+    if (note) setStatus(note, tone);
+    [...state.body.querySelectorAll("input")].find((input) => !input.value)?.focus({preventScroll: true});
+  }
+  const links = (parent, list) => {
+    const row = el("div", "pinkie-official__links", parent);
+    for (const [label, onClick] of list) btn(label, "pinkie-user-settings__text-button", row, onClick);
+    return row;
+  };
+  function form(onSubmit, submitLabel) {
+    const node = el("form", "pinkie-model-setup__wizard", state.body);
+    node.noValidate = true;
+    const submit = el("button", `${B} ${B}--primary`, null, submitLabel);
+    submit.type = "submit";
+    node.addEventListener("submit", (event) => { event.preventDefault(); onSubmit(node); });
+    return {node, done: (extra) => { const actions = el("div", "pinkie-user-settings__actions", node); if (extra) actions.appendChild(extra); actions.appendChild(submit); return actions; }};
+  }
+  // 要填的没填就指出来。
+  function filled(fields) {
+    const missing = fields.find(([input]) => !input.value.trim());
+    if (!missing) return true;
+    setStatus(`请填写${missing[1]}。`, "error");
+    missing[0].focus();
+    return false;
+  }
+  // 重发按后端给的秒数倒计时。
+  function countdown(button, label, seconds) {
+    const until = Date.now() + seconds * 1000;
+    const tick = () => {
+      if (!button.isConnected) return;
+      const left = Math.ceil((until - Date.now()) / 1000);
+      button.disabled = left > 0;
+      button.textContent = left > 0 ? `${label}（${left}）` : label;
+      if (left > 0) setTimeout(tick, 500);
     };
-    const username = field("账号", "text", "username", state.data?.username || "");
-    const password = field("密码", "password", "current-password");
-    const actions = el("div", "pinkie-user-settings__actions", form);
-    el("button", `${B} ${B}--primary`, actions, "登录").type = "submit";
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      if (!username.value.trim() || !password.value) {
-        setStatus("请填写账号和密码。", "error");
-        (username.value.trim() ? password : username).focus();
-        return;
-      }
+    tick();
+  }
+  async function signedIn(data) {
+    state.data = data;
+    view = "login";
+    render();
+    if (!data.expired && !data.message) setStatus("已登录。", "success");
+    modelsChanged();
+  }
+
+  function renderLogin() {
+    if (view === "signup") return renderSignup();
+    if (view === "code") return renderCode();
+    if (view === "forgot") return renderForgot();
+    const {node, done} = form(() => {
+      if (!filled([[username, "账号或邮箱"], [password, "密码"]])) return;
       void run("正在登录…", async () => {
-        try { state.data = await call("login", {username: username.value, password: password.value}, 60000); }
+        try { await signedIn(await call("login", {username: username.value, password: password.value}, 60000)); }
         finally { password.value = ""; }
-        render();
-        if (!state.data?.expired) setStatus("已登录。", "success");
-        modelsChanged();
       });
-    });
+    }, "登录");
+    const username = loginField(node, "账号或邮箱", "text", "username", draft.email || state.data?.username || "");
+    const password = loginField(node, "密码", "password", "current-password");
+    done();
+    const row = links(node, [["忘记密码", () => { draft.email = username.value.includes("@") ? username.value.trim() : draft.email; go("forgot"); }]]);
+    const offer = () => { if (signupOpen && row.isConnected) btn("注册", "pinkie-user-settings__text-button", row, () => go("signup")); };
+    if (signupOpen !== null) offer();
+    else void call("signupStatus").then((reply) => { signupOpen = reply.open === true; offer(); }).catch(() => {});
+  }
+
+  // 发验证码。第一步和第二步的「重新发送」都走这里。
+  async function sendCode(next) {
+    const reply = await call("signupCode", {email: draft.email, invite: draft.invite}, 30000);
+    if (reply.error) {
+      if (reply.error.code === "SIGNUP_CLOSED") { signupOpen = false; go("login", reply.error.message, "error"); }
+      else setStatus(reply.error.message, "error");
+      return;
+    }
+    draft.wait = Date.now() + (Number(reply.wait) || 60) * 1000;
+    next();
+  }
+  function renderSignup() {
+    const {node, done} = form(() => {
+      if (!filled([[email, "邮箱"], [invite, "邀请码"]])) return;
+      draft.email = email.value.trim(); draft.invite = invite.value.trim();
+      void run("正在发送…", () => sendCode(() => go("code", `验证码发到了 ${draft.email}`, "success")));
+    }, "发验证码");
+    const email = loginField(node, "邮箱", "email", "email", draft.email);
+    const invite = loginField(node, "邀请码", "text", "off", draft.invite);
+    done();
+    links(node, [["已有账号，去登录", () => go("login")]]);
+  }
+  function renderCode() {
+    const {node, done} = form(() => {
+      if (!filled([[code, "验证码"], [password, "密码"]])) return;
+      if (password.value.length < 8) { setStatus("密码至少 8 位。", "error"); password.focus(); return; }
+      void run("正在注册…", async () => {
+        const reply = await call("signup", {email: draft.email, invite: draft.invite, code: code.value.trim(), name: name.value.trim(), password: password.value}, 60000);
+        if (!reply.error) { draft.invite = ""; password.value = ""; await signedIn(reply); return; }
+        if (reply.error.code === "EMAIL_TAKEN" || reply.error.code === "LOGIN_AFTER_SIGNUP") go("login", reply.error.message, reply.error.code === "EMAIL_TAKEN" ? "error" : "success");
+        else setStatus(reply.error.message, "error");
+      });
+    }, "注册");
+    // 验证码里有字母，不限制输入方式
+    const code = loginField(node, "验证码", "text", "one-time-code");
+    const name = loginField(node, "名字", "text", "nickname");
+    name.maxLength = 20;
+    const password = loginField(node, "密码", "password", "new-password");
+    password.placeholder = "8 位以上"; password.maxLength = 64;
+    const again = btn("重新发送", B, null, () => void run("正在发送…", () => sendCode(() => go("code", `验证码发到了 ${draft.email}`, "success"))));
+    done(again);
+    countdown(again, "重新发送", Math.max(0, Math.ceil((draft.wait - Date.now()) / 1000)));
+    links(node, [["改邮箱", () => go("signup")]]);
+    const lost = el("div", "pinkie-official__links", node);
+    el("span", "", lost, "没收到？这个邮箱可能注册过");
+    btn("去登录", "pinkie-user-settings__text-button", lost, () => go("login"));
+  }
+  function renderForgot() {
+    const {node, done} = form(() => {
+      if (!filled([[email, "邮箱"]])) return;
+      draft.email = email.value.trim();
+      void run("正在发送…", async () => {
+        const reply = await call("passwordCode", {email: draft.email}, 30000);
+        if (reply.error) { setStatus(reply.error.message, "error"); return; }
+        setStatus("去邮箱里点链接", "success");
+        countdown(node.querySelector('button[type="submit"]'), "再发一次", Number(reply.wait) || 60);
+      });
+    }, "发送邮件");
+    const email = loginField(node, "邮箱", "email", "email", draft.email);
+    done();
+    links(node, [["返回登录", () => go("login")]]);
   }
 
   function renderAccount() {
