@@ -7,7 +7,7 @@ import fs from 'node:fs';
 
 const read = (p) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const theme = read('ui/injections/laolao-theme.css');
-const fx = read('ui/injections/laolao-mode-menu-fx.css');
+import {dayInkRules} from './helpers/native-mode-menu-style.mjs';
 
 const MODES = ['chat', 'project', 'thinking', 'learning', 'unrestricted'];
 const GLASS = '#fcecf3';
@@ -23,29 +23,27 @@ function baseInk(mode) {
   assert.ok(m, `laolao-theme.css 里没找到 ${mode} 的 --mode-button-ink`);
   return m[1];
 }
-function dayInk(css, mode) {
-  const m = css.match(new RegExp(`^${esc(DAY)}\\[data-mode="${mode}"\\] \\{ --mode-button-ink: (#[0-9a-f]{6}); \\}`, 'm'));
-  return m ? m[1] : baseInk(mode);
+function dayInk(rules,mode) {
+  return rules.find(rule=>rule.selector===DAY+'[data-mode="'+mode+'"]')?.decl['--mode-button-ink'] || baseInk(mode);
 }
-const failing = (css) => MODES.filter((mode) => ratio(dayInk(css, mode), GLASS) < 4.5);
-
-test('日间每个模式名在菜单玻璃底上 ≥4.5:1', () => {
-  for (const mode of MODES) {
-    const ink = dayInk(fx, mode), r = ratio(ink, GLASS);
-    assert.ok(r >= 4.5, `${mode} ${ink} 对 ${GLASS} 只有 ${r.toFixed(2)}`);
+const failing=rules=>MODES.filter(mode=>ratio(dayInk(rules,mode),GLASS)<4.5);
+test('日间每个模式名在菜单玻璃底上 ≥4.5:1', async () => {
+  const rules=await dayInkRules();
+  for(const mode of MODES){
+    const ink=dayInk(rules,mode),r=ratio(ink,GLASS);
+    assert.ok(r>=4.5,mode+' '+ink+' 对 '+GLASS+' 只有 '+r.toFixed(2));
   }
 });
-
-test('反例：去掉日间覆盖（main 原样）唠嗑 / 项目 / 思考就不够', () => {
-  const stripped = fx.split('\n').filter((line) => !line.startsWith(DAY)).join('\n');
-  assert.deepEqual(failing(stripped), ['chat', 'project', 'thinking']);
+test('反例：去掉日间覆盖（main 原样）唠嗑 / 项目 / 思考就不够', async () => {
+  const rules=await dayInkRules();
+  const stripped=rules.filter(rule=>!rule.selector.startsWith(DAY));
+  assert.deepEqual(failing(stripped),['chat','project','thinking']);
 });
-
-test('覆盖只落在日间、非 Metre，且只改变量不加 !important', () => {
-  const lines = fx.split('\n').filter((line) => line.includes('--mode-button-ink'));
-  assert.equal(lines.length, 3);
-  for (const line of lines) {
-    assert.ok(line.startsWith(DAY), line);
-    assert.doesNotMatch(line, /!important/);
+test('覆盖只落在日间、非 Metre，且只改变量不加 !important', async () => {
+  const rules=await dayInkRules();
+  assert.equal(rules.length,3);
+  for(const rule of rules){
+    assert.ok(rule.selector.startsWith(DAY),rule.selector);
+    assert.ok(!rule.important.includes('--mode-button-ink'));
   }
 });

@@ -85,7 +85,6 @@
         "laolao-mode-switcher.js",
         "laolao-mode-transition-fx.css",
         "laolao-mode-transition-fx.js",
-        "laolao-mode-menu-fx.css",
         "laolao-party-entry.js"
       ]
     },
@@ -162,7 +161,6 @@
         "laolao-cle-ink.js",
         "laolao-cle-kit.js",
         "laolao-cle-steps.js",
-        "laolao-usage-stats.js",
         "laolao-skill-install.css",
         "laolao-skill-install.js",
         "laolao-side-by-side.js"
@@ -179,7 +177,7 @@
         ".laolao-update-dialog"
       ],
       "files": [
-        "laolao-page-tools.css", "laolao-page-tools.js", "laolao-settings-user.css",
+        "laolao-page-tools.js", "laolao-settings-user.css",
         "laolao-settings-user.js",
         "laolao-power-settings.css",
         "laolao-model-setup.js", "laolao-membership.css", "laolao-official-service.js",

@@ -14,7 +14,7 @@ const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
 fs.mkdirSync(out, {recursive: true});
 const read = name => fs.readFileSync(fileURLToPath(new URL(`../../ui/injections/${name}`, import.meta.url)), 'utf8');
-const CSS = ['laolao-page-tools.css', 'laolao-settings-user.css', 'laolao-membership.css'].map(read);
+const CSS = ['laolao-settings-user.css', 'laolao-membership.css'].map(read);
 const JS = ['laolao-page-tools.js', 'laolao-model-setup.js', 'laolao-official-service.js'].map(read);
 
 const account = {loggedIn: true, username: 'studio01', modelCount: 8, isDefault: true, points: 999, expired: false, message: ''};
