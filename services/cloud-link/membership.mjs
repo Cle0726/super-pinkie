@@ -17,6 +17,8 @@ export const PLANS = Object.freeze([
   {id: 'max', name: 'Max', title: 'pinkie-max', weekly: 100, times: 100, models: ['Pro 全部', 'GPT-6.3 Astra', 'AWS Smart']},
 ]);
 const rank = id => PLANS.findIndex(plan => plan.id === id);
+// 中控台可以把人设成长期会员：同一档，套餐名多一个 -long。
+export const planOfTitle = title => PLANS.find(plan => title === plan.title || title === `${plan.title}-long`) ?? null;
 
 export function prepare(db) {
   db.exec('CREATE TABLE IF NOT EXISTS codes (hash TEXT PRIMARY KEY, plan TEXT NOT NULL, created_at INTEGER NOT NULL, used_by INTEGER, used_at INTEGER)');
@@ -44,7 +46,7 @@ export function createMembership({db, request, HttpError, now = Date.now}) {
   const release = db.prepare('UPDATE codes SET used_by = NULL, used_at = NULL WHERE hash = ? AND used_by = ?');
   const find = db.prepare('SELECT plan, used_by FROM codes WHERE hash = ?');
   const busy = new Map();   // 同一个人的开通排队，连点两下不会开两份
-  let ids = null;
+  let ids = null, tiers = null;
   const down = () => new HttpError(503, 'MEMBERSHIP_DOWN', '会员服务暂时不可用，请稍后再试。');
 
   // 中转站里各套餐的编号。
@@ -55,15 +57,17 @@ export function createMembership({db, request, HttpError, now = Date.now}) {
     const found = new Map(data.map(row => row?.plan ?? row).map(plan => [plan?.title, plan?.id]));
     const next = new Map(PLANS.map(plan => [plan.id, found.get(plan.title)]));
     if ([...next.values()].some(id => !Number.isSafeInteger(id))) throw down();
+    tiers = new Map([...found].map(([title, id]) => [id, planOfTitle(title)]));
     return (ids = next);
   }
 
   async function active(userId) {
-    const map = await planIds(), {ok, data} = await request(`/api/subscription/admin/users/${userId}/subscriptions`);
+    await planIds();
+    const {ok, data} = await request(`/api/subscription/admin/users/${userId}/subscriptions`);
     if (!ok) throw down();
     return (Array.isArray(data) ? data : []).map(row => row?.subscription ?? row)
       .filter(row => row?.status === 'active' && row.end_time * 1000 > now())
-      .map(row => ({row, plan: PLANS.find(plan => map.get(plan.id) === row.plan_id)}))
+      .map(row => ({row, plan: tiers.get(row.plan_id)}))
       .filter(item => item.plan)
       .sort((a, b) => rank(b.plan.id) - rank(a.plan.id) || b.row.end_time - a.row.end_time);
   }

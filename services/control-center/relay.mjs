@@ -1,0 +1,187 @@
+// 中控台背后的中转站：会员、模型线路、用量都从它的管理接口拿。管理员令牌只在这里用，不进日志，不出这个进程。
+import {PLANS, planOfTitle} from '../cloud-link/membership.mjs';
+
+export const USD = 500_000;   // 中转站的记账单位
+const DAY = 86400_000, CN = 8 * 3600_000;
+const MEMBER = 1, ON = 1, OFF = 2;
+
+export class HttpError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
+export const bad = message => new HttpError(400, 'BAD_REQUEST', message);
+const missing = what => new HttpError(404, 'NOT_FOUND', `没有这个${what}。`);
+
+export const dayOf = ms => new Date(ms + CN).toISOString().slice(5, 10);
+const cost = quota => Math.round((Number(quota) || 0) / USD * 10_000) / 10_000;
+const ms = seconds => (Number(seconds) > 0 ? Number(seconds) * 1000 : null);
+
+export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fetch, now = Date.now}) {
+  async function call(method, route, body, {auth = token, userId = adminId, timeout = 15_000} = {}) {
+    let response, json = null;
+    try {
+      response = await fetchImpl(base + route, {method, redirect: 'error', signal: AbortSignal.timeout(timeout),
+        headers: {Accept: 'application/json', ...(auth ? {Authorization: `Bearer ${auth}`, 'New-Api-User': String(userId)} : {}), ...(body ? {'Content-Type': 'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
+      try { json = JSON.parse(await response.text()); } catch {}
+    } catch { throw new HttpError(503, 'RELAY_DOWN', '中转站没有回应，请稍后再试。'); }
+    return {status: response.status, ok: response.ok && json !== null && json.success !== false, data: json?.data, message: String(json?.message ?? '')};
+  }
+  async function need(method, route, body, options) {
+    const result = await call(method, route, body, options);
+    if (!result.ok) throw new HttpError(502, 'RELAY_REFUSED', result.message.slice(0, 200) || '中转站没有接受这次操作。');
+    return result.data;
+  }
+  async function pages(route) {
+    const all = [];
+    for (let page = 1; page <= 50; page++) {
+      const data = await need('GET', `${route}?p=${page}&page_size=100`), items = data?.items ?? [];
+      all.push(...items);
+      if (!items.length || all.length >= data.total) break;
+    }
+    return all;
+  }
+
+  // 只有管理员能进。登录成功后马上退掉中转站那边的登录，中控台用自己的会话。
+  async function signIn(username, password) {
+    const {ok, status, data} = await call('POST', '/api/user/login', {username, password}, {auth: null});
+    if (status === 429) throw new HttpError(429, 'RATE_LIMITED', '尝试太频繁，请稍后再试。');
+    if (!ok) throw new HttpError(401, 'BAD_LOGIN', '账号或密码不对。');
+    if (data?.require_2fa) throw new HttpError(403, 'TWO_FACTOR', '这个账号开了两步验证，暂时不能在这里登录。');
+    const user = data?.user ?? {};
+    if (data?.access_token && user.id) await call('POST', '/api/user/auth/logout', {}, {auth: data.access_token, userId: user.id, timeout: 5000}).catch(() => {});
+    if (!Number.isSafeInteger(user.id) || !(user.role >= 10) || user.status !== ON) throw new HttpError(403, 'NOT_ADMIN', '这个账号不是管理员。');
+    return {id: user.id, name: String(user.display_name || user.username || username)};
+  }
+
+  async function plans() {
+    const rows = (await need('GET', '/api/subscription/admin/plans') ?? []).map(row => row?.plan ?? row);
+    const by = new Map(rows.map(row => [row.title, row]));
+    return {tiers: new Map(rows.map(row => [row.id, planOfTitle(row.title)]).filter(([, plan]) => plan)), idOf: (plan, long) => by.get(`pinkie-${plan}${long && plan !== 'free' ? '-long' : ''}`)?.id};
+  }
+  async function subscription(userId, tiers) {
+    const rows = (await need('GET', `/api/subscription/admin/users/${userId}/subscriptions`) ?? []).map(row => row?.subscription ?? row)
+      .filter(row => row?.status === 'active' && row.end_time * 1000 > now() && tiers.has(row.plan_id));
+    const rank = row => PLANS.indexOf(tiers.get(row.plan_id));
+    rows.sort((a, b) => rank(b) - rank(a) || b.end_time - a.end_time);
+    return {rows, best: rows[0] ?? null, plan: rows[0] ? tiers.get(rows[0].plan_id) : null};
+  }
+  function member(user, {best, plan}, seen) {
+    const used = best?.amount_used ?? 0, total = best?.amount_total ?? 0, share = total > 0 ? used / total * 100 : 0;
+    const ends = ms(best?.end_time);
+    return {
+      id: user.id, username: user.username, displayName: user.display_name || user.username, plan: plan?.id ?? null,
+      usedPercent: share >= 100 ? 100 : Math.min(99, Math.ceil(share)), used: cost(used), weekly: plan?.weekly ?? 0,
+      resetsAt: ms(best?.next_reset_time), expiresAt: plan && plan.id !== 'free' && ends - now() < 3 * 365 * DAY ? ends : null,
+      enabled: user.status === ON, lastSeenAt: Math.max(ms(user.last_login_at) ?? 0, seen ?? 0) || null, requests: user.request_count ?? 0,
+    };
+  }
+
+  const usage = async days => await need('GET', `/api/data/?start_timestamp=${Math.floor((now() - days * DAY) / 1000)}&end_timestamp=${Math.floor(now() / 1000) + 3600}`) ?? [];
+  function byDay(rows, days = 7) {
+    const table = new Map(Array.from({length: days}, (_, i) => [dayOf(now() - (days - 1 - i) * DAY), {requests: 0, tokens: 0, quota: 0}]));
+    for (const row of rows) {
+      const day = table.get(dayOf(row.created_at * 1000));
+      if (day) { day.requests += row.count; day.tokens += row.token_used; day.quota += row.quota; }
+    }
+    return [...table].map(([day, {quota, ...rest}]) => ({day, ...rest, cost: cost(quota)}));
+  }
+  function byModel(rows) {
+    const table = new Map();
+    for (const row of rows) { const item = table.get(row.model_name) ?? {requests: 0, quota: 0}; item.requests += row.count; item.quota += row.quota; table.set(row.model_name, item); }
+    return [...table].map(([model, item]) => ({model, requests: item.requests, cost: cost(item.quota)})).sort((a, b) => b.cost - a.cost || b.requests - a.requests);
+  }
+
+  const people = async () => (await pages('/api/user/')).filter(user => user.role === MEMBER && !user.DeletedAt);
+  async function person(id) {
+    const {ok, data} = await call('GET', `/api/user/${id}`);
+    // 管理员账号不在中控台里改，免得把自己关在门外。
+    if (!ok || data?.role !== MEMBER || data.DeletedAt) throw missing('会员');
+    return data;
+  }
+  const lastUse = rows => { const seen = new Map(); for (const row of rows) seen.set(row.user_id, Math.max(seen.get(row.user_id) ?? 0, row.created_at * 1000)); return seen; };
+
+  async function members() {
+    const [users, {tiers}, rows] = await Promise.all([people(), plans(), usage(7)]), seen = lastUse(rows), out = [];
+    for (let i = 0; i < users.length; i += 10) out.push(...await Promise.all(users.slice(i, i + 10).map(async user => member(user, await subscription(user.id, tiers), seen.get(user.id)))));
+    return out;
+  }
+  async function one(id) {
+    const [user, {tiers}] = await Promise.all([person(id), plans()]);
+    return member(user, await subscription(id, tiers));
+  }
+  async function detail(id) {
+    const [base, rows] = await Promise.all([one(id), usage(30)]), mine = rows.filter(row => row.user_id === id);
+    return {...base, lastSeenAt: Math.max(base.lastSeenAt ?? 0, lastUse(mine).get(id) ?? 0) || null, usage: byDay(mine, 30).map(({tokens, ...day}) => day), models: byModel(mine)};
+  }
+
+  async function planFor(plan, long) {
+    if (!PLANS.some(item => item.id === plan)) throw bad('档位不对。');
+    const {tiers, idOf} = await plans(), planId = idOf(plan, long);
+    if (!planId) throw new HttpError(503, 'PLANS_MISSING', '会员套餐还没有建好。');
+    return {tiers, planId};
+  }
+  async function setPlan(id, plan, long) {
+    const {tiers, planId} = await planFor(plan, long);
+    const before = await subscription(id, tiers);
+    if (before.best?.plan_id === planId && before.rows.length === 1) return;
+    // 先开新的再停旧的：中途出错时人还是会员。
+    await need('POST', `/api/subscription/admin/users/${id}/subscriptions`, {plan_id: planId});
+    for (const row of before.rows) await need('POST', `/api/subscription/admin/user_subscriptions/${row.id}/invalidate`, {});
+    // 停旧的会把分组退回去，最后把分组定在新档位上。
+    await setUser(id, {group: plan});
+  }
+  async function setUser(id, change) {
+    const user = await person(id);
+    await need('PUT', '/api/user/', {id, username: user.username, display_name: user.display_name, group: user.group, quota: user.quota, remark: user.remark ?? '', ...change});
+  }
+  const setEnabled = async (id, enabled) => { await person(id); await need('POST', '/api/user/manage', {id, action: enabled ? 'enable' : 'disable'}); };
+  async function reset(id) { await person(id); await need('POST', `/api/subscription/admin/users/${id}/subscriptions/reset`, {}); }
+
+  async function create({username, displayName, password}) {
+    if ((await people()).some(user => user.username.toLowerCase() === username.toLowerCase())) throw new HttpError(409, 'NAME_TAKEN', '这个账号名已经有人用了。');
+    await need('POST', '/api/user/', {username, password, display_name: displayName, role: MEMBER});
+    const made = (await people()).find(user => user.username === username);
+    if (!made) throw new HttpError(502, 'RELAY_REFUSED', '账号没有建成，请再试一次。');
+    return made.id;
+  }
+
+  const channelView = row => ({
+    id: row.id, name: row.name, plans: String(row.group || '').split(',').filter(group => PLANS.some(plan => plan.id === group)), models: String(row.models || '').split(',').filter(Boolean),
+    enabled: row.status === ON, latencyMs: row.response_time || null, testedAt: ms(row.test_time), used: cost(row.used_quota),
+  });
+  const channels = async () => (await pages('/api/channel/')).map(channelView);
+  async function setChannel(id, enabled) {
+    if (!(await channels()).some(row => row.id === id)) throw missing('线路');
+    await need('PUT', '/api/channel/', {id, status: enabled ? ON : OFF});
+    return (await channels()).find(row => row.id === id);
+  }
+  async function testChannel(id, model) {
+    const row = (await channels()).find(item => item.id === id);
+    if (!row) throw missing('线路');
+    if (model && !row.models.includes(model)) throw bad('这条线路没有这个模型。');
+    const started = now(), {ok, message} = await call('GET', `/api/channel/test/${id}?stream=true${model ? `&model=${encodeURIComponent(model)}` : ''}`, null, {timeout: 60_000});
+    return {ok, latencyMs: now() - started, message: ok ? '' : plain(message)};
+  }
+
+  async function logs({before, member: userId}) {
+    // 中转站按页翻，页面按编号翻：从最新一页往后找，到比 before 小的为止。
+    const name = userId ? (await person(userId)).username : '', items = [];
+    for (let page = 1; page <= 40 && items.length <= 50; page++) {
+      const data = await need('GET', `/api/log/?p=${page}&page_size=100${name ? `&username=${encodeURIComponent(name)}` : ''}`), rows = data?.items ?? [];
+      for (const row of rows) if ((row.type === 2 || row.type === 5) && (!before || row.id < before)) items.push(row);
+      if (rows.length < 100) break;
+    }
+    const some = items.slice(0, 50);
+    return {items: some.map(row => ({id: row.id, at: row.created_at * 1000, member: row.username, model: row.model_name, tokensIn: row.prompt_tokens, tokensOut: row.completion_tokens, cost: cost(row.quota), seconds: row.use_time, ok: row.type === 2, message: row.type === 5 ? plain(row.content) : ''})),
+      next: items.length > 50 ? some.at(-1).id : null};
+  }
+
+  return {call, signIn, plans, members, one, detail, planFor, setPlan, setUser, setEnabled, reset, create, channels, setChannel, testChannel, logs, usage, byDay, byModel, person};
+}
+
+// 上游的报错常带整段 JSON 和内部地址，换成人能看懂的一句。
+export function plain(message) {
+  const text = String(message || '');
+  if (/usage.?limit|quota|insufficient|额度/i.test(text)) return '上游额度用完了。';
+  if (/cooling down|429|rate.?limit/i.test(text)) return '上游限流，正在冷却。';
+  if (/invalid_grant|sign in again|401|unauthori/i.test(text)) return '上游登录已失效，需要重新登录。';
+  if (/timeout|deadline|do request failed|connection|refused/i.test(text)) return '连不上上游。';
+  return text.replace(/https?:\/\/\S+/g, '').replace(/\s+/g, ' ').trim().slice(0, 160) || '没有成功。';
+}

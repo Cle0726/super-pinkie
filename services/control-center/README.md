@@ -1,0 +1,52 @@
+# Super Pinkie 中控台：页面和后端的约定
+
+地址 `https://api.cle0726.cv/console/`，只给管理员用。代码在 super-pinkie 的 `services/control-center/`：
+- 页面（设计会话）：`public/**`，纯静态 HTML / CSS / ES 模块，不用打包工具，不引外网资源。资源路径用相对路径。
+- 后端（协调者）：其余全部文件。
+
+接口都在相对路径 `api/` 下，JSON。失败时状态码 ≥ 400，返回 `{"error":{"code","message"}}`，message 是能直接显示的中文。401 = 没登录，回登录页。写操作带请求头 `X-Pinkie-Console: 1`。时间都是毫秒时间戳，null = 没有。
+
+## 登录
+- `GET api/session` → `{user:{name}}` 或 401
+- `POST api/session` `{username,password}` → 同上
+- `DELETE api/session`
+
+## 总览
+- `GET api/overview` →
+  `{members:{total,active7d,byPlan:{free,plus,pro,max}}, today:{requests,tokens,cost}, week:[{day:"12-24",requests,tokens,cost}], models:[{model,requests,cost}], alerts:[{level:"warn"|"bad",text,page}]}`
+  `cost` 是美元数。alerts 例：「GPT 号池额度用完」「AWS 登录失效」，page 是要跳去的页面 id。
+
+## 会员（最重要）
+- 档位固定四档：free 免费 / plus Plus / pro Pro / max Max。每周一重置，周额度 1 / 8 / 30 / 100 美元。
+- `GET api/plans` → `[{id,name,weekly,models:[…]}]`
+- `GET api/members` → `[{id,username,displayName,plan,usedPercent,used,weekly,resetsAt,expiresAt,enabled,lastSeenAt,requests}]`，plan 可能是 null（还没开通）
+- `GET api/members/:id` → 同上再加 `usage:[{day,requests,cost}]`、`models:[{model,requests,cost}]`、`devices:[{name,kind:"phone"|"desktop",addedAt}]`
+- `POST api/members` `{username,displayName,plan,term}` → `{member, password}`，初始密码只在这一次返回
+- `PATCH api/members/:id` `{plan?, term?:"month"|"forever", enabled?, displayName?}` → 新的 member。term 默认一个月，forever = 长期；member.expiresAt 为 null 就是长期（免费档一直是 null）。没有任意日期
+- `POST api/members/:id/reset` → 本周用量清零
+- `POST api/members/:id/password` → `{password}`，重设，只显示一次
+
+## 兑换码
+- `GET api/codes` → `[{id,plan,createdAt,usedAt,usedBy,note}]`，不含码本身
+- `POST api/codes` `{plan,count,note}` → `{codes:["PINKIE-XXXX-XXXX-XXXX-XXXX"]}`，只显示这一次
+- `DELETE api/codes/:id`，只能删没用过的
+
+## 模型线路
+- `GET api/channels` → `[{id,name,plans:["free",…],models:[…],enabled,latencyMs,testedAt,used}]`
+- `PATCH api/channels/:id` `{enabled}`
+- `POST api/channels/:id/test` `{model}` → `{ok,latencyMs,message}`
+
+## 号池（来自 C.le.控制台 的能力）
+- `GET api/pools` → `[{id:"gpt"|"workbuddy"|"aws",name,canLogin,canToggle,locked,message?,accounts:[{id,name,plan,enabled,state:"ready"|"cooling"|"expired"|"off",quota:[{name:"5 小时"|"每周"|"积分",usedPercent,resetsAt}],resumesAt,checkedAt,message}]}]`
+- locked = true 时先让管理员输一次面板密码：`POST api/pools/:pool/unlock` `{password}`（目前只有 workbuddy，服务重启后要再输）
+- `PATCH api/pools/:pool/accounts/:id` `{enabled}`
+- `POST api/pools/:pool/accounts/:id/refresh`
+- `POST api/pools/:pool/login` → `{url,userCode?,loginId}`；`GET api/pools/:pool/login/:loginId` → `{state:"waiting"|"done"|"failed",message}`。不支持的号池返回 501
+
+## 记录
+- `GET api/logs?before=<id>&member=<id>&kind=request|admin` → `{items:[{id,at,member,model,tokensIn,tokensOut,cost,seconds,ok,message}],next}`。kind=admin 是管理操作：`{id,at,who,what}`。每页 50 条
+
+## 服务
+- `GET api/services` → `[{id,name,ok,since,detail}]`、`{disk,memory}` 合在 `{services:[…],host:{diskPercent,memoryPercent},backupAt}`
+
+字段要改先在这里改，再告诉对方。

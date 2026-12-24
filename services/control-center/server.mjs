@@ -1,0 +1,245 @@
+// Super Pinkie 中控台：会员、兑换码、模型线路、号池、记录、服务。接口约定见同目录 README.md。
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import {statfs} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {PLANS, mint, prepare} from '../cloud-link/membership.mjs';
+import {HttpError, bad, createRelay} from './relay.mjs';
+import {awsPool, createPools, gptPool, workbuddyPool} from './pools.mjs';
+
+const BASE = '/console/', SESSION_MS = 12 * 3600_000, COOKIE = 'pinkie_console';
+const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon'};
+const HEADERS = {'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cross-Origin-Opener-Policy': 'same-origin',
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};
+const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
+const planName = id => PLANS.find(plan => plan.id === id)?.name ?? id;
+const text = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '');
+const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+const newPassword = () => Array.from({length: 14}, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
+
+export function createConsole({db, links, relay, pools, services = async () => ({}), root = fileURLToPath(new URL('./public/', import.meta.url)), now = Date.now, log = console.log}) {
+  db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
+    CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT NOT NULL, until INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS acts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS notes (hash TEXT PRIMARY KEY, note TEXT NOT NULL);`);
+  prepare(links);
+  links.exec('PRAGMA busy_timeout = 5000');
+  const hits = new Map();
+  function throttle(key, limit) {
+    const minute = Math.floor(now() / 60_000), hit = hits.get(key);
+    if (hits.size > 5000) hits.clear();
+    if (hit?.minute === minute) { if (++hit.count > limit) throw new HttpError(429, 'RATE_LIMITED', '请求太频繁，请稍后再试。'); }
+    else hits.set(key, {minute, count: 1});
+  }
+  const cookieOf = req => new RegExp(`(?:^|; )${COOKIE}=([\\w-]{43})(?:;|$)`).exec(req.headers.cookie || '')?.[1];
+  const cookie = (value, seconds) => `${COOKIE}=${value}; Path=${BASE}; HttpOnly; Secure; SameSite=Strict; Max-Age=${seconds}`;
+  function who(req) {
+    const token = cookieOf(req), row = token && db.prepare('SELECT name, until FROM sessions WHERE hash = ?').get(sha256(token));
+    if (!row || row.until <= now()) throw new HttpError(401, 'UNAUTHORIZED', '请先登录。');
+    return row.name;
+  }
+  const act = (name, what) => { db.prepare('INSERT INTO acts (at, who, what) VALUES (?, ?, ?)').run(now(), name, what); };
+
+  async function readBody(req) {
+    if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) throw new HttpError(415, 'BAD_TYPE', '只接受 JSON。');
+    const chunks = []; let size = 0;
+    for await (const chunk of req) { size += chunk.length; if (size > 32_768) throw new HttpError(413, 'TOO_LARGE', '内容太大。'); chunks.push(chunk); }
+    let body; try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw bad('JSON 格式不对。'); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad('JSON 格式不对。');
+    return body;
+  }
+
+  async function overview() {
+    const [members, rows, all] = await Promise.all([relay.members(), relay.usage(7), pools.all()]), week = relay.byDay(rows), today = week.at(-1);
+    const byPlan = Object.fromEntries(PLANS.map(plan => [plan.id, members.filter(member => member.plan === plan.id).length])), alerts = [];
+    for (const pool of all) {
+      const on = pool.accounts.filter(account => account.enabled);
+      if (pool.locked || !pool.accounts.length) continue;
+      if (!on.some(account => account.state === 'ready')) alerts.push({level: 'bad', text: on.length && on.every(account => account.state === 'expired') ? `${pool.name} 号池登录全部失效` : `${pool.name} 号池没有可用的账号`, page: 'pools'});
+      else if (on.some(account => account.state === 'expired')) alerts.push({level: 'warn', text: `${pool.name} 有 ${on.filter(account => account.state === 'expired').length} 个账号要重新登录`, page: 'pools'});
+    }
+    const full = members.filter(member => member.enabled && member.usedPercent >= 100), bare = members.filter(member => member.enabled && !member.plan);
+    if (full.length) alerts.push({level: 'warn', text: `${full.length} 位会员本周用量已用完`, page: 'members'});
+    if (bare.length) alerts.push({level: 'warn', text: `${bare.length} 位会员还没有档位`, page: 'members'});
+    return {members: {total: members.length, active7d: members.filter(member => member.lastSeenAt > now() - 7 * 86400_000).length, byPlan}, today: {requests: today.requests, tokens: today.tokens, cost: today.cost}, week, models: relay.byModel(rows).slice(0, 8), alerts};
+  }
+
+  function devices(userId) {
+    try { return links.prepare('SELECT name, platform, created_at FROM devices WHERE user_id = ? ORDER BY created_at DESC').all(userId).map(row => ({name: row.name, kind: ['android', 'ios'].includes(row.platform) ? 'phone' : 'desktop', addedAt: row.created_at})); }
+    catch { return []; }
+  }
+  const codeId = hash => hash.slice(0, 16);
+  async function codes() {
+    const notes = new Map(db.prepare('SELECT hash, note FROM notes').all().map(row => [row.hash, row.note]));
+    const rows = links.prepare('SELECT hash, plan, created_at, used_by, used_at FROM codes ORDER BY created_at DESC, rowid DESC LIMIT 1000').all();
+    const names = rows.some(row => row.used_by !== null) ? new Map((await relay.members()).map(member => [member.id, member.username])) : new Map();
+    return rows.map(row => ({id: codeId(row.hash), plan: row.plan, createdAt: row.created_at, usedAt: row.used_at, usedBy: row.used_by === null ? null : names.get(row.used_by) ?? `#${row.used_by}`, note: notes.get(row.hash) ?? ''}));
+  }
+
+  const flag = value => { if (typeof value !== 'boolean') throw bad('enabled 不对。'); return value; };
+  const routes = [
+    ['GET', 'session', ({name}) => ({user: {name}})],
+    ['GET', 'overview', overview],
+    ['GET', 'plans', () => PLANS.map(({id, name, weekly, models}) => ({id, name, weekly, models}))],
+    ['GET', 'members', () => relay.members()],
+    ['GET', 'members/:n', async ({n}) => ({...await relay.detail(n), devices: devices(n)})],
+    ['POST', 'members', async ({body, name}) => {
+      const username = text(body.username, 40), displayName = text(body.displayName, 40) || username, plan = String(body.plan ?? 'free');
+      if (!/^[A-Za-z0-9_.-]{3,20}$/.test(username)) throw bad('账号名用 3 到 20 个字母、数字、点、横线或下划线。');
+      // 套餐没建好就先不建账号，免得留下半个会员。
+      await relay.planFor(plan, body.term === 'forever');
+      const password = newPassword(), id = await relay.create({username, displayName, password});
+      act(name, `新建会员 ${username}`);
+      await relay.setPlan(id, plan, body.term === 'forever');
+      act(name, `${username} 设为 ${planName(plan)}`);
+      return {member: await relay.one(id), password};
+    }],
+    ['PATCH', 'members/:n', async ({n, body, name}) => {
+      const {username} = await relay.person(n);
+      if (body.displayName !== undefined) { const shown = text(body.displayName, 40); if (!shown) throw bad('名字不能空。'); await relay.setUser(n, {display_name: shown}); act(name, `${username} 改名为 ${shown}`); }
+      if (body.plan !== undefined || body.term !== undefined) {
+        const plan = body.plan ?? (await relay.one(n)).plan ?? 'free';
+        await relay.setPlan(n, plan, body.term === 'forever');
+        act(name, `${username} 设为 ${planName(plan)}${plan !== 'free' && body.term === 'forever' ? '（长期）' : ''}`);
+      }
+      if (body.enabled !== undefined) { await relay.setEnabled(n, flag(body.enabled)); act(name, `${body.enabled ? '启用' : '停用'} ${username}`); }
+      return relay.one(n);
+    }],
+    ['POST', 'members/:n/reset', async ({n, name}) => { const {username} = await relay.person(n); await relay.reset(n); act(name, `重置 ${username} 本周用量`); return relay.one(n); }],
+    ['POST', 'members/:n/password', async ({n, name}) => { const {username} = await relay.person(n), password = newPassword(); await relay.setUser(n, {password}); act(name, `重设 ${username} 的密码`); return {password}; }],
+    ['GET', 'codes', codes],
+    ['POST', 'codes', ({body, name}) => {
+      const note = text(body.note, 60);
+      let made; try { made = mint(links, String(body.plan ?? ''), Number(body.count ?? 1), now()); } catch (error) { throw bad(`${error.message}。`); }
+      if (note) for (const code of made) db.prepare('INSERT OR REPLACE INTO notes (hash, note) VALUES (?, ?)').run(sha256(code.replace(/^PINKIE-|-/g, '')), note);
+      act(name, `开 ${made.length} 个 ${planName(body.plan)} 兑换码${note ? `（${note}）` : ''}`);
+      return {codes: made};
+    }],
+    ['DELETE', 'codes/:x', ({x, name}) => {
+      const row = links.prepare('SELECT hash, plan, used_by FROM codes WHERE substr(hash, 1, 16) = ?').get(x);
+      if (!row) throw new HttpError(404, 'NOT_FOUND', '没有这个兑换码。');
+      if (row.used_by !== null || links.prepare('DELETE FROM codes WHERE hash = ? AND used_by IS NULL').run(row.hash).changes !== 1) throw new HttpError(409, 'USED_CODE', '用过的兑换码不能删。');
+      db.prepare('DELETE FROM notes WHERE hash = ?').run(row.hash);
+      act(name, `删掉 1 个没用过的 ${planName(row.plan)} 兑换码`);
+      return {ok: true};
+    }],
+    ['GET', 'channels', () => relay.channels()],
+    ['PATCH', 'channels/:n', async ({n, body, name}) => { const row = await relay.setChannel(n, flag(body.enabled)); act(name, `${body.enabled ? '启用' : '停用'}线路 ${row.name}`); return row; }],
+    ['POST', 'channels/:n/test', ({n, body}) => relay.testChannel(n, text(body.model, 100))],
+    ['GET', 'pools', () => pools.all()],
+    ['POST', 'pools/:p/unlock', async ({p, body}) => { await pools.unlock(p, String(body.password ?? '')); return {ok: true}; }],
+    ['PATCH', 'pools/:p/accounts/:a', async ({p, a, body, name}) => { const row = await pools.setEnabled(p, a, flag(body.enabled)); act(name, `${body.enabled ? '启用' : '停用'} ${p} 账号 ${row.name}`); return row; }],
+    ['POST', 'pools/:p/accounts/:a/refresh', ({p, a}) => pools.refresh(p, a)],
+    ['POST', 'pools/:p/login', ({p}) => pools.login(p)],
+    ['GET', 'pools/:p/login/:a', ({p, a}) => pools.loginState(p, a)],
+    ['GET', 'logs', ({query}) => {
+      const before = Number(query.get('before')) || 0, member = Number(query.get('member')) || 0;
+      if (query.get('kind') !== 'admin') return relay.logs({before, member});
+      const rows = db.prepare('SELECT id, at, who, what FROM acts WHERE ? = 0 OR id < ? ORDER BY id DESC LIMIT 51').all(before, before);
+      return {items: rows.slice(0, 50), next: rows.length > 50 ? rows[49].id : null};
+    }],
+    ['GET', 'services', services],
+  ].map(([method, shape, run]) => ({method, run, pattern: new RegExp(`^${shape.replace(/:n/g, '(?<n>[1-9]\\d{0,9})').replace(/:x/g, '(?<x>[0-9a-f]{16})').replace(/:p/g, '(?<p>[a-z]{1,20})').replace(/:a/g, '(?<a>[\\w.@-]{1,120})')}$`)}));
+
+  async function api(req, res, url) {
+    const at = url.pathname.slice(`${BASE}api/`.length), ip = String(req.headers['x-real-ip'] || req.socket.remoteAddress || '');
+    throttle(`ip:${ip}`, 600);
+    if (req.method !== 'GET' && req.headers['x-pinkie-console'] !== '1') throw new HttpError(403, 'FORBIDDEN', '请从中控台页面操作。');
+    if (at === 'session' && req.method === 'POST') {
+      throttle(`login:${ip}`, 8);
+      const body = await readBody(req), username = text(body.username, 100), password = String(body.password ?? '');
+      if (!username || !password) throw bad('请填写账号和密码。');
+      const user = await relay.signIn(username, password), token = crypto.randomBytes(32).toString('base64url');
+      db.prepare('DELETE FROM sessions WHERE until <= ?').run(now());
+      db.prepare('INSERT INTO sessions (hash, name, until) VALUES (?, ?, ?)').run(sha256(token), user.name, now() + SESSION_MS);
+      act(user.name, '登录中控台');
+      res.setHeader('Set-Cookie', cookie(token, SESSION_MS / 1000));
+      return {user: {name: user.name}};
+    }
+    if (at === 'session' && req.method === 'DELETE') {
+      db.prepare('DELETE FROM sessions WHERE hash = ?').run(sha256(cookieOf(req) ?? ''));
+      res.setHeader('Set-Cookie', cookie('', 0));
+      return {ok: true};
+    }
+    const name = who(req);
+    for (const {method, pattern, run} of routes) {
+      const found = method === req.method && pattern.exec(at);
+      if (!found) continue;
+      const {n, ...params} = found.groups ?? {};
+      return run({...params, ...(n ? {n: Number(n)} : {}), name, query: url.searchParams, body: req.method === 'GET' || req.method === 'DELETE' ? {} : await readBody(req)});
+    }
+    throw new HttpError(404, 'NOT_FOUND', '没有这个接口。');
+  }
+
+  async function page(req, res, url) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'BAD_METHOD', '不支持。');
+    let wanted; try { wanted = decodeURIComponent(url.pathname.slice(BASE.length)); } catch { throw new HttpError(404, 'NOT_FOUND', '没有这个页面。'); }
+    const file = path.resolve(root, wanted || 'index.html'), type = TYPES[path.extname(file).toLowerCase()];
+    if (!file.startsWith(path.resolve(root) + path.sep) || !type || wanted.split('/').some(part => part.startsWith('.'))) throw new HttpError(404, 'NOT_FOUND', '没有这个页面。');
+    let data; try { data = await fs.readFile(file); } catch { throw new HttpError(404, 'NOT_FOUND', '没有这个页面。'); }
+    const etag = `"${sha256(data).slice(0, 32)}"`;
+    res.writeHead(req.headers['if-none-match'] === etag ? 304 : 200, {...HEADERS, 'Content-Type': type, 'Cache-Control': 'no-cache', ETag: etag});
+    res.end(req.method === 'HEAD' || req.headers['if-none-match'] === etag ? undefined : data);
+  }
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://local');
+      if (url.pathname === '/health') { db.prepare('SELECT 1').get(); res.end('ok'); return; }
+      if (url.pathname === BASE.slice(0, -1)) { res.writeHead(308, {Location: BASE}); res.end(); return; }
+      if (!url.pathname.startsWith(BASE)) throw new HttpError(404, 'NOT_FOUND', '没有这个页面。');
+      if (!url.pathname.startsWith(`${BASE}api/`)) return await page(req, res, url);
+      const body = JSON.stringify(await api(req, res, url));
+      res.writeHead(200, {...HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
+      res.end(body);
+    } catch (error) {
+      const known = error instanceof HttpError;
+      if (!known) log('console error', error?.name, error?.message);
+      if (res.headersSent) { res.destroy(); return; }
+      res.writeHead(known ? error.status : 500, {...HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
+      res.end(JSON.stringify({error: {code: known ? error.code : 'INTERNAL', message: known ? error.message : '出了点问题，请稍后再试。'}}));
+    }
+  });
+  server.requestTimeout = 90_000;
+  return {server, close: () => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); })};
+}
+
+// 服务是否活着，就看它答不答话。
+export function serviceProbe({targets, backupDir, dataDir, fetchImpl = globalThis.fetch, now = Date.now}) {
+  const since = new Map();
+  return async () => {
+    const services = await Promise.all(targets.map(async ({id, name, url}) => {
+      const started = now(); let ok = false, detail = '没有回应';
+      try { const res = await fetchImpl(url, {signal: AbortSignal.timeout(8000)}); ok = res.status < 500; detail = ok ? `${now() - started} 毫秒` : `出错（${res.status}）`; } catch {}
+      const before = since.get(id);
+      if (before?.ok !== ok) since.set(id, {ok, at: now()});
+      return {id, name, ok, since: since.get(id).at, detail};
+    }));
+    const disk = await statfs(dataDir).catch(() => null), meminfo = await fs.readFile('/proc/meminfo', 'utf8').catch(() => '');
+    const free = Number(/MemAvailable:\s+(\d+)/.exec(meminfo)?.[1]) * 1024 || os.freemem();
+    let backupAt = null;
+    for (const name of await fs.readdir(backupDir).catch(() => [])) backupAt = Math.max(backupAt ?? 0, (await fs.stat(path.join(backupDir, name)).catch(() => ({mtimeMs: 0}))).mtimeMs);
+    return {services, host: {diskPercent: disk ? Math.round((1 - disk.bavail / disk.blocks) * 100) : null, memoryPercent: Math.round((1 - free / os.totalmem()) * 100)}, backupAt: backupAt ? Math.round(backupAt) : null};
+  };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const env = process.env, token = String(env.RELAY_ADMIN_TOKEN || ''), base = env.RELAY_BASE || 'http://10.88.0.1:3000', hub = env.HUB_BASE || 'http://10.88.0.1:8788';
+  if (!token) { console.error('缺少 RELAY_ADMIN_TOKEN'); process.exit(2); }
+  const relay = createRelay({base, token, adminId: Number(env.RELAY_ADMIN_ID) || 1}), dataDir = env.CONSOLE_DATA || '/data';
+  const app = createConsole({
+    relay, db: new DatabaseSync(path.join(dataDir, 'console.db')), links: new DatabaseSync(env.LINK_DB || '/link/link.db'),
+    pools: createPools([gptPool({dir: env.GPT_AUTHS || '/gpt'}), workbuddyPool({base: hub}), awsPool({relay})]),
+    services: serviceProbe({dataDir, backupDir: env.BACKUPS || '/backups', targets: [
+      {id: 'relay', name: '中转站', url: `${base}/api/status`}, {id: 'link', name: '手机连接', url: env.LINK_URL || 'https://api.cle0726.cv/pinkie/v1/health'},
+      {id: 'gpt', name: 'GPT 号池', url: env.GPT_URL || 'http://10.88.0.1:8317/'}, {id: 'workbuddy', name: 'WorkBuddy 号池', url: `${hub}/health`},
+      {id: 'aws', name: 'AWS 桥', url: env.AWS_URL || 'http://10.88.0.1:18765/v1/models'}, {id: 'site', name: '官网', url: env.SITE_URL || 'https://cle0726.cv/'}]}),
+  });
+  const port = Number(env.PORT) || 8791;
+  app.server.listen(port, () => console.log(`console on ${port}`));
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => app.close().then(() => process.exit(0)));
+}
