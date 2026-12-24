@@ -1,10 +1,10 @@
 /* 中控台是每天用的工具：中性底、密、好扫读。色值照「莓与瓷」：深莓是你按的主按钮，亮粉只给焦点、开关、链接。 */
 :root{
   color-scheme:light;
-  --bg:#f7f4f4; --surface:#fff; --tint:#f5f1f2; --line:#3a142817; --control:#948890;
-  --text:#20161b; --muted:#6e6167;
-  --primary:#4a1d33; --on-primary:#fff7fa; --accent:#c22566;
-  --ok:#2a7350; --warn:#8a5a00; --bad:#b3261e; --info:#4a5f86; --off:#ddd5d9;
+  --bg:#eae4e3; --surface:#f5f1ef; --tint:#e3dbda; --line:#3a142817; --control:#85787f;
+  --text:#2b2025; --muted:#62555b;
+  --primary:#4a1d33; --on-primary:#fff7fa; --accent:#b01f5b;
+  --ok:#235f42; --warn:#734a00; --bad:#a3211a; --info:#40547a; --off:#cfc5c6;
   --scrim:#180a1247; --shadow:0 1px 2px #3a14280d,0 12px 32px #3a142817;
   --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
   --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
