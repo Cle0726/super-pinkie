@@ -1,0 +1,97 @@
+// 会员：假中转站记套餐，兑换码和档位规则走真接口。
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {createLinkServer, createRelay, openStore} from '../services/cloud-link/server.mjs';
+import {mint, PLANS} from '../services/cloud-link/membership.mjs';
+
+const {WebSocketServer} = createRequire(import.meta.url)('ws');
+const TOKEN = 'alice-access-token-0123456789', ADMIN = 'admin-access-token-0123456789';
+const START = Date.UTC(2027, 2, 1, 4);
+
+async function rig(t, {admin = {token: ADMIN, userId: 1}} = {}) {
+  const subs = [], clock = {now: START}, trouble = {bind: ''};
+  const fetchImpl = async (url, init) => {
+    const at = `${init.method} ${new URL(url).pathname}`, token = init.headers.Authorization.slice(7);
+    const reply = (data, status = 200) => ({ok: status < 300, status, text: async () => JSON.stringify({success: status < 300, data})});
+    if (at === 'GET /api/user/self') return token === TOKEN ? reply({id: 7, username: 'alice', status: 1}) : reply(null, 401);
+    // 管理接口只认管理员，用户自己的令牌不许流到这里。
+    if (token !== ADMIN || init.headers['New-Api-User'] !== '1') return reply(null, 401);
+    if (at === 'GET /api/subscription/admin/plans') return reply(PLANS.map((plan, i) => ({plan: {id: i + 1, title: plan.title}})));
+    if (at === 'GET /api/subscription/admin/users/7/subscriptions') return reply(subs.map(subscription => ({subscription})));
+    if (at === 'POST /api/subscription/admin/users/7/subscriptions') {
+      if (trouble.bind === 'refuse') return reply(null, 400);
+      const plan = JSON.parse(init.body).plan_id, seconds = Math.floor(clock.now / 1000);
+      subs.push({plan_id: plan, status: 'active', amount_total: 1000, amount_used: 0, end_time: seconds + (plan === 1 ? 3650 : 30) * 86400, next_reset_time: seconds + 7 * 86400});
+      if (trouble.bind === 'silent') throw new Error('timeout');
+      return reply(null);
+    }
+    return reply(null, 404);
+  };
+  const store = openStore(':memory:');
+  const link = createLinkServer({store, WebSocketServer, admin, now: () => clock.now, relay: createRelay({base: 'http://relay', fetchImpl, now: () => clock.now}), log: () => {}});
+  const port = await new Promise(r => link.server.listen(0, '127.0.0.1', () => r(link.server.address().port)));
+  t.after(async () => { await link.close(); store.close(); });
+  const call = async (method, path, body, token = TOKEN) => {
+    const res = await fetch(`http://127.0.0.1:${port}/pinkie/v1${path}`, {method, headers: {Authorization: `Bearer ${token}`, ...(body ? {'Content-Type': 'application/json'} : {})}, body: body && JSON.stringify(body)});
+    return {status: res.status, body: await res.json()};
+  };
+  return {call, subs, store, clock, trouble, redeem: code => call('POST', '/membership/redeem', {code})};
+}
+
+test('everyone starts on the free plan, once', async t => {
+  const r = await rig(t);
+  const [a, b] = await Promise.all([r.call('GET', '/membership'), r.call('GET', '/membership')]);
+  assert.equal(r.subs.length, 1);
+  assert.deepEqual([a.body.plan, a.body.used_percent, a.body.expires_at, a.body.for_sale, a.body.plans.length], ['free', 0, null, false, 4]);
+  assert.equal(b.body.plan, 'free');
+  r.subs[0].amount_used = 1;
+  assert.equal((await r.call('GET', '/membership')).body.used_percent, 1);
+  r.subs[0].amount_used = 999;
+  assert.equal((await r.call('GET', '/membership')).body.used_percent, 99);
+  assert.ok(!JSON.stringify(a.body).includes('weekly'), '价格不外传');
+});
+
+test('a code opens its plan once, however it is typed', async t => {
+  const r = await rig(t), [code, other] = mint(r.store.db, 'pro', 2);
+  assert.match(code, /^PINKIE(-[A-Z2-9]{4}){4}$/);
+  const done = await r.redeem(` ${code.toLowerCase().replaceAll('-', ' ')} `);
+  assert.deepEqual([done.status, done.body.plan, done.body.expires_at], [200, 'pro', START + 30 * 86_400_000]);
+  assert.equal((await r.redeem(code)).body.error.code, 'USED_CODE');
+  const again = await r.redeem(other);
+  assert.deepEqual([again.status, again.body.error.message], [409, '你现在是 Pro，到 3 月 31 日。到期后再兑换。']);
+  assert.equal(r.subs.filter(row => row.plan_id === 3).length, 1);
+  // 到期后回到免费档，没用掉的码还能用。
+  r.clock.now += 31 * 86_400_000;
+  assert.equal((await r.call('GET', '/membership')).body.plan, 'free');
+  assert.equal((await r.redeem(other)).body.plan, 'pro');
+});
+
+test('two taps at the same moment spend one code', async t => {
+  const r = await rig(t), [code] = mint(r.store.db, 'plus');
+  const both = await Promise.all([r.redeem(code), r.redeem(code)]);
+  assert.deepEqual(both.map(x => x.status).sort(), [200, 409]);
+  assert.equal(r.subs.filter(row => row.plan_id === 2).length, 1);
+});
+
+test('a code is not lost when the relay refuses, nor given back when it only fell silent', async t => {
+  const r = await rig(t), [code] = mint(r.store.db, 'plus');
+  await r.call('GET', '/membership');
+  r.trouble.bind = 'refuse';
+  assert.equal((await r.redeem(code)).status, 503);
+  r.trouble.bind = 'silent';
+  assert.equal((await r.redeem(code)).body.plan, 'plus');
+  r.trouble.bind = '';
+  assert.equal((await r.redeem(code)).body.error.code, 'USED_CODE');
+});
+
+test('guessing, strangers and a service without an administrator', async t => {
+  const r = await rig(t);
+  for (let i = 0; i < 5; i++) assert.equal((await r.redeem('PINKIE-AAAA-BBBB-CCCC-DDDD')).status, 404);
+  assert.equal((await r.redeem('PINKIE-AAAA-BBBB-CCCC-DDDD')).status, 429);
+  assert.equal((await r.call('GET', '/membership', undefined, 'nobody-0123456789-0123456789')).status, 401);
+  assert.throws(() => mint(r.store.db, 'free'));
+  const off = await rig(t, {admin: null});
+  assert.equal((await off.call('GET', '/membership')).status, 503);
+  assert.equal((await off.call('GET', '/me')).status, 200);
+});

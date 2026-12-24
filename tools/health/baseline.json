@@ -533,6 +533,19 @@
       "windowGlobals": 2,
       "windowGlobalsIndirect": 0
     },
+    "ui/injections/laolao-membership.css": {
+      "important": 0,
+      "importantIndirect": 0,
+      "lines": 92,
+      "mutationObserverRefs": 0,
+      "mutationObservers": 0,
+      "observeUnclear": 0,
+      "setIntervalRefs": 0,
+      "setIntervals": 0,
+      "subtreeObserverCalls": 0,
+      "windowGlobals": 0,
+      "windowGlobalsIndirect": 0
+    },
     "ui/injections/laolao-memory.css": {
       "important": 24,
       "importantIndirect": 0,
@@ -978,7 +991,7 @@
     "ui/injections/laolao-official-service.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 203,
+      "lines": 379,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
