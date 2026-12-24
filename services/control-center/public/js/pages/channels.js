@@ -3,7 +3,6 @@ import { api } from '../api.js';
 import { h, icon, load, empty, toast, confirm, attempt, toggle, modal, planName, PLAN_NAMES } from '../ui.js';
 import { measure } from '../measure.js';
 import { ago, money } from '../fmt.js';
-import { can } from '../pools/model.js';
 import { channelForm } from '../pools/forms.js';
 
 const SCALE = 5000;
@@ -152,9 +151,9 @@ export function channels(host, { alive }) {
   host.append(head, body);
   let reload;
   // 平台能建线路时才有「新线路」
-  api.get('pools').then((platforms) => {
-    if (!alive() || !platforms.some((p) => can(p, 'channel') && !p.locked)) return;
-    head.append(h('button', { type: 'button', class: 'btn solid', onclick: () => channelForm(platforms, null, { reload: () => reload(true) }) }, icon('plus'), '新线路'));
+  api.get('platforms').then(({ platforms }) => {
+    if (!alive() || !platforms.some((p) => p.can.models && !p.locked)) return;
+    head.append(h('button', { type: 'button', class: 'btn solid', 'data-key': 'new', onclick: () => channelForm(platforms, null, { reload: () => reload(true) }) }, icon('plus'), '新线路'));
   }).catch(() => {});
   // 周额度只是表头的参考，取不到就不写
   reload = load(body, () => Promise.all([api.get('channels'), api.get('plans').catch(() => [])]), ([data, plans]) => {

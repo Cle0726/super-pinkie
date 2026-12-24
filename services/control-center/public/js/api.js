@@ -8,6 +8,8 @@ export const whenUnauthorized = (fn) => { onUnauthorized = fn; };
 async function call(method, path, body) {
   const headers = { accept: 'application/json' };
   if (method !== 'GET') headers['X-Pinkie-Console'] = '1';
+  // 后端要求写操作都带 JSON，没内容的也带一个空的
+  if (body === undefined && method !== 'GET' && method !== 'DELETE') body = {};
   if (body !== undefined) headers['content-type'] = 'application/json';
   let res;
   try {
@@ -29,5 +31,6 @@ export const api = {
   get: (path) => call('GET', path),
   post: (path, body) => call('POST', path, body),
   patch: (path, body) => call('PATCH', path, body),
+  put: (path, body) => call('PUT', path, body),
   del: (path) => call('DELETE', path),
 };

@@ -1,53 +1,70 @@
-// 平台设置：调度策略、模型映射、代理。后端给了哪块显示哪块。
+// 账号平台的模型映射；自定义平台的地址、钥匙数、模型。
 import { api } from '../api.js';
-import { h, icon, load, toast, attempt } from '../ui.js';
+import { h, icon, load, toast, attempt, confirm, toggle } from '../ui.js';
 import { base } from './model.js';
 
-export function settingsView(host, platform, ctx) {
-  const path = `${base(platform)}/settings`;
+const panel = (title, ...body) => h('section', { class: 'panel' }, h('h2', null, title), h('div', null, body));
 
-  const render = (data) => {
-    const panel = (title, ...body) => h('section', { class: 'panel' }, h('h2', null, title), h('div', null, body));
+export function aliasView(host, platform, ctx) {
+  const path = `${base(platform)}/aliases`;
 
-    const strategy = data.strategies?.length && h('select', { 'aria-label': '调度策略' }, data.strategies.map((s) => h('option', { value: s.id }, s.name)));
-    if (strategy) strategy.value = data.strategy;
-
+  const render = ([saved, models]) => {
     const rows = h('div');
-    const addRow = (m = { from: '', to: '' }) => {
-      const from = h('input', { value: m.from, 'aria-label': '请求的模型', placeholder: '请求的模型', spellcheck: 'false' });
-      const to = h('input', { value: m.to, 'aria-label': '实际用的模型', placeholder: '实际用的模型', spellcheck: 'false', list: 'platform-models' });
-      const row = h('div', { class: 'map-row' }, from, h('span', { 'aria-hidden': 'true' }, '→'), to,
+    const addRow = (m = { name: '', alias: '', keep: true }) => {
+      const name = h('input', { value: m.name, 'aria-label': '实际模型', placeholder: '实际模型', spellcheck: 'false', list: 'platform-models' });
+      const alias = h('input', { value: m.alias, 'aria-label': '对外叫法', placeholder: '对外叫法', spellcheck: 'false' });
+      const keep = h('input', { type: 'checkbox', checked: m.keep });
+      const row = h('div', { class: 'map-row' }, name, h('span', { 'aria-hidden': 'true' }, '→'), alias,
+        h('label', { class: 'keep' }, keep, '原名也保留'),
         h('button', { type: 'button', class: 'icon-btn', 'aria-label': '删掉这一行', onclick: () => row.remove() }, icon('close')));
+      row.read = () => ({ name: name.value.trim(), alias: alias.value.trim(), keep: keep.checked });
       rows.append(row);
-      return from;
+      return name;
     };
-    data.mapping?.forEach(addRow);
-
-    const proxy = data.proxies && h('select', { 'aria-label': '默认代理' }, h('option', { value: '' }, '直连'), data.proxies.map((p) => h('option', { value: p.id }, p.name)));
-    if (proxy) proxy.value = data.proxyId || '';
-
+    saved.forEach(addRow);
     const submit = h('button', { type: 'submit', class: 'btn solid' }, '保存');
     return h('form', { class: 'settings', onsubmit: async (e) => {
       e.preventDefault();
-      const next = {};
-      if (strategy) next.strategy = strategy.value;
-      if (data.mapping) {
-        next.mapping = [...rows.children].map((r) => { const [a, b] = r.querySelectorAll('input'); return { from: a.value.trim(), to: b.value.trim() }; }).filter((m) => m.from && m.to);
-      }
-      if (proxy) next.proxyId = proxy.value || null;
+      const aliases = [...rows.children].map((r) => r.read()).filter((m) => m.name || m.alias);
+      if (aliases.some((m) => !m.name || !m.alias)) { toast('两边都要填', { bad: true }); return; }
       submit.disabled = true;
-      const res = await attempt(api.patch(path, next));
+      const res = await attempt(api.put(path, { aliases }));
       submit.disabled = false;
-      if (res.ok) toast('已保存');
+      if (!res.ok) return;
+      rows.replaceChildren();
+      res.data.forEach(addRow);
+      toast('已保存');
     } },
-      strategy && panel('调度策略', strategy),
-      data.mapping && panel('模型映射', rows, h('button', { type: 'button', class: 'btn small', onclick: () => addRow().focus() }, icon('plus'), '加一行'),
-        h('datalist', { id: 'platform-models' }, (platform.models || []).map((m) => h('option', { value: m })))),
-      proxy && panel('代理', proxy),
+      panel('模型映射', rows, h('button', { type: 'button', class: 'btn small', onclick: () => addRow().focus() }, icon('plus'), '加一行'),
+        h('datalist', { id: 'platform-models' }, models.map((m) => h('option', { value: m })))),
       h('div', null, submit),
     );
   };
 
-  load(host, () => api.get(path), render, ctx.alive);
-  return { refresh: () => {} };
+  load(host, () => Promise.all([api.get(path), api.get(`${base(platform)}/models`).then((x) => x.models).catch(() => [])]), render, ctx.alive);
+  return { update: () => {} };
+}
+
+export function customView(host, initial, ctx) {
+  const paint = (p) => {
+    const flip = toggle(p.enabled, `启用 ${p.name}`, async (next) => {
+      if (!next && !(await confirm({ title: `停用 ${p.name}？`, detail: '停用后走它的线路会不通', action: '停用' }))) return false;
+      const res = await attempt(api.patch(base(p), { enabled: next }));
+      if (!res.ok) return false;
+      toast(next ? '已启用' : '已停用');
+      ctx.reload();
+      return true;
+    });
+    host.replaceChildren(h('div', { class: 'settings' },
+      h('section', { class: 'panel' }, h('dl', { class: 'kv' },
+        h('dt', null, '地址'), h('dd', { class: 'mono' }, p.baseUrl),
+        h('dt', null, '钥匙'), h('dd', null, `${p.keys} 把`),
+        h('dt', null, '启用'), h('dd', null, flip))),
+      h('section', { class: 'panel' }, h('table', { class: 'table' },
+        h('thead', null, h('tr', null, h('th', { scope: 'col' }, '模型'), h('th', { scope: 'col' }, '对外叫法'))),
+        h('tbody', null, p.models.map((m) => h('tr', null, h('td', { class: 'mono' }, m.name), h('td', { class: 'mono' }, m.alias === m.name ? '' : m.alias)))))),
+    ));
+  };
+  paint(initial);
+  return { update: paint };
 }

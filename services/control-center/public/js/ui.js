@@ -44,6 +44,7 @@ const ICONS = {
   desktop: 'M3 5h18v11H3zM9 20h6m-3-4v4',
   trash: 'M5 7h14M10 7V4h4v3m-7 0 1 13h8l1-13',
   link: 'M5 19c6 0 8-14 14-14M5 5h4v4H5zM15 15h4v4h-4z',
+  upload: 'M12 16V4m-5 5 5-5 5 5M5 20h14',
 };
 export const icon = (name) => s('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' }, s('path', { d: ICONS[name] }));
 

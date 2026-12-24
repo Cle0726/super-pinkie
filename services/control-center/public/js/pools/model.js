@@ -1,4 +1,4 @@
-// 平台和账号的共用算法。页面只按后端给的能力显示按钮，没给就不显示。
+// 平台和账号的共用算法。按钮照后端给的 can 和 flow 显示，没有的能力不显示。
 import { api } from '../api.js';
 import { h } from '../ui.js';
 import { measure, elapsed } from '../measure.js';
@@ -9,16 +9,11 @@ const HOUR = 3600e3;
 export const STATES = { ready: '可用', cooling: '冷却中', expired: '登录失效', off: '已停用' };
 export const stateOf = (a) => (a.enabled ? a.state : 'off');
 
-// 老后端只给 canLogin / canToggle
-export function can(platform, what) {
-  if (platform.caps) return platform.caps.includes(what);
-  if (what === 'toggle') return platform.canToggle !== false;
-  if (what === 'web') return !!platform.canLogin;
-  return what === 'refresh';
-}
-
-export const base = (platform) => `pools/${encodeURIComponent(platform.id)}`;
-export const loadPlatforms = () => api.get('pools');
+export const base = (platform) => `platforms/${encodeURIComponent(platform.id)}`;
+export const isCustom = (p) => p.kind === 'custom';
+// 内核管着的账号平台（老号池的 can.edit 是 false）
+export const isCore = (p) => !isCustom(p) && p.can.edit;
+export const canAdd = (p) => !isCustom(p) && !!(p.flow || isCore(p));
 
 export const counts = (accounts) => {
   const n = { all: accounts.length, ready: 0, cooling: 0, expired: 0, off: 0 };
@@ -29,36 +24,18 @@ export const counts = (accounts) => {
 // 剩余 = 最紧的那个额度
 export const remaining = (a) => (a.quota?.length ? Math.max(0, 100 - Math.max(...a.quota.map((q) => q.usedPercent))) : null);
 
-// 平台级额度：每个窗口里还能用的账号平均用了多少，最早什么时候重置
-export function platformWindows(accounts) {
-  const map = new Map();
-  for (const a of accounts) {
-    if (!a.enabled || a.state === 'expired') continue;
-    for (const q of a.quota || []) {
-      const w = map.get(q.name) || { name: q.name, sum: 0, n: 0, resetsAt: null };
-      w.sum += q.usedPercent; w.n++;
-      if (q.resetsAt && (!w.resetsAt || q.resetsAt < w.resetsAt)) w.resetsAt = q.resetsAt;
-      map.set(q.name, w);
-    }
-  }
-  return [...map.values()].slice(0, 2).map((w) => ({ name: w.name, usedPercent: w.sum / w.n, resetsAt: w.resetsAt }));
-}
-
 // 要处理的事，level 越小越急
-export function todos(platform) {
+export function todos(p) {
+  if (p.locked) return [{ level: 1, tone: 'warn', text: '已上锁' }];
   const list = [];
-  if (platform.locked) return [{ level: 1, tone: 'warn', text: '已上锁' }];
-  if (platform.error) list.push({ level: 0, tone: 'bad', text: platform.error });
-  const n = counts(platform.accounts);
-  if (n.all && !n.ready) list.push({ level: 0, tone: 'bad', text: '没有可用账号' });
-  if (n.expired) list.push({ level: 1, tone: 'bad', text: `${n.expired} 个要重新登录` });
-  if (platformWindows(platform.accounts).some((w) => w.usedPercent >= 80)) list.push({ level: 2, tone: 'warn', text: '额度快用完' });
+  if (p.message) list.push({ level: 0, tone: 'bad', text: p.message });
+  if (isCustom(p)) return p.enabled ? list : [...list, { level: 8, tone: 'faint', text: '已停用' }];
+  if (p.total > p.off && !p.ready) list.push({ level: 0, tone: 'bad', text: '没有可用账号' });
+  if (p.expired) list.push({ level: 1, tone: 'bad', text: `${p.expired} 个要重新登录` });
+  if (p.windows.some((w) => w.usedPercent >= 80)) list.push({ level: 2, tone: 'warn', text: '额度快用完' });
   return list;
 }
-export const urgency = (platform) => {
-  const t = todos(platform);
-  return t.length ? Math.min(...t.map((x) => x.level)) : 9;
-};
+export const urgency = (p) => Math.min(9, ...todos(p).map((x) => x.level));
 
 // 额度窗口的长度（画时间指针用）；积分之类没有窗口
 const spanOf = (name) => {
@@ -78,3 +55,5 @@ export function windows(quota, { reset = true } = {}) {
     );
   }));
 }
+
+export const platforms = () => api.get('platforms');
