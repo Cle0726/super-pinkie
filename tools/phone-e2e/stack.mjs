@@ -46,6 +46,13 @@ const relayServer = http.createServer(async (req, res) => {
   if (at === 'GET /v1/models') return reply([{id: 'deepseek-v4.1-flash'}]);
   if (at === 'POST /v1/chat/completions') return await replyAsModel(body, res, answer);
   if (at === 'GET /api/usage/token/') return reply({user_quota: {total_available: 5_000_000}});
+  // 会员用的订阅接口（管理员身份）：这个账号是 Plus，本周用了 86%，手机上能看到快用完的提示。
+  if (req.headers.authorization === 'Bearer e2e-admin-token') {
+    const day = 86_400, now = Math.floor(Date.now() / 1000);
+    if (at === 'GET /api/subscription/admin/plans') return reply(['free', 'plus', 'pro', 'max'].map((name, i) => ({plan: {id: i + 1, title: `pinkie-${name}`}})));
+    if (at === 'GET /api/subscription/admin/users/1/subscriptions') return reply([{subscription: {plan_id: 2, status: 'active', end_time: now + 30 * day, next_reset_time: now + 3 * day, amount_total: 100, amount_used: 86}}]);
+    return reply(null, 404);
+  }
   if (req.headers.authorization !== 'Bearer e2e-account-token-0123456789') return reply(null, 401);
   if (at === 'GET /api/user/self') return reply({id: 1, username: 'studio', status: 1});
   if (at === 'GET /api/user/sessions') return reply([{sid: 's', current: true}]);
@@ -56,7 +63,7 @@ const relayServer = http.createServer(async (req, res) => {
   reply(null, 404);
 });
 const relayPort = await listen(relayServer);
-const link = createLinkServer({store: openStore(':memory:'), WebSocketServer, relay: createRelay({base: `http://127.0.0.1:${relayPort}`})});
+const link = createLinkServer({store: openStore(':memory:'), WebSocketServer, admin: {token: 'e2e-admin-token', userId: 99}, relay: createRelay({base: `http://127.0.0.1:${relayPort}`})});
 const linkPort = await listen(link.server);
 
 // 和线上的 nginx 一样分流：/pinkie/ 和带连接凭证的升级请求给连接服务，其余给账号服务。
