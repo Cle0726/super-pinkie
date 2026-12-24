@@ -362,7 +362,18 @@
     return card;
   }
 
+  function menuRow(onClose) {
+    const member = membership();
+    if (!member) return null;
+    const row = document.createElement("button"); row.type = "button"; row.className = "laolao-footer-overflow__item";
+    row.setAttribute("role", "menuitem"); row.dataset.action = "membership";
+    row.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.3 4.9 5.2.6-3.9 3.6 1.1 5.2-4.7-2.7-4.7 2.7 1.1-5.2-3.9-3.6 5.2-.6Z"></path></svg><span></span>';
+    row.querySelector("span").textContent = `会员：${member.name}`;
+    row.addEventListener("click", () => { onClose?.(); openPlans(); });
+    return row;
+  }
+
   Pinkie.official = Object.freeze({mount, refresh});
-  Pinkie.membership = Object.freeze({current: membership, openPlans});
+  Pinkie.membership = Object.freeze({current: membership, openPlans, menuRow});
   void watchUsage();
 })();

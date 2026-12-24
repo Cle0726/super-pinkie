@@ -227,8 +227,7 @@
       });
       rows.push(row);
     }
-    // 概览 and the 更多 pages left the top of the sidebar (Claude App keeps
-    // nothing above 新会话); they live here now so every page stays reachable.
+    // 概览 and the 更多 pages moved here (Claude App keeps nothing above 新会话).
     const nav = document.querySelector("aside.sidebar .sidebar-nav");
     const moreSection = nav?.querySelector(":scope > .nav-section.nav-section--more");
     if (moreSection?.classList.contains("nav-section--collapsed") && !moreSection.dataset.laolaoOpened) {
@@ -238,22 +237,12 @@
     const home = document.querySelector('aside.sidebar .sidebar-nav a.nav-item[href$="/overview"]') || document.querySelector("aside.sidebar .nav-item--home");
     const pages = [home, ...(moreSection?.querySelectorAll(".nav-section__items a[href], .nav-section__items .nav-item") || [])]
       .filter((node, index, list) => node && list.indexOf(node) === index);
-    // 会员档位：账号菜单里直接看到自己是哪一档。
-    const member = window.Pinkie?.membership?.current?.();
-    if (member) actionCount++;
-    if (!build) return actionCount + pages.length;
-    if (member) {
-      const row = document.createElement("button"); row.type = "button"; row.className = "laolao-footer-overflow__item";
-      row.setAttribute("role", "menuitem"); row.dataset.action = "membership";
-      row.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.3 4.9 5.2.6-3.9 3.6 1.1 5.2-4.7-2.7-4.7 2.7 1.1-5.2-3.9-3.6 5.2-.6Z"></path></svg><span></span>';
-      row.querySelector("span").textContent = `会员：${member.name}`;
-      row.addEventListener("click", () => { closeFooterMenu(); window.Pinkie.membership.openPlans(); });
-      rows.unshift(row);
-    }
+    const mem = window.Pinkie?.membership;
+    if (!build) return actionCount + pages.length + (mem?.current?.() ? 1 : 0);
+    const mRow = mem?.menuRow?.(closeFooterMenu); if (mRow) rows.unshift(mRow);
     if (pages.length) {
       const divider = document.createElement("div"); divider.className = "laolao-footer-overflow__divider";
-      divider.setAttribute("role", "separator"); rows.push(divider);
-    }
+      divider.setAttribute("role", "separator"); rows.push(divider); }
     for (const page of pages) {
       const label = (page.querySelector(".nav-item__text")?.textContent || page.textContent || "").trim();
       if (!label || /^(?:实例|节点|梦境)$/.test(label)) continue; // S11
