@@ -98,9 +98,19 @@ async function run(browser, scene) {
     assert.equal(await page.evaluate(() => __fake.log.filter(v => v.method==='pinkie.deepThink.arm').length),0,
       'a follow-up must not arm a new tier on the old run');
 
-    await page.evaluate(() => {
+    // Both the legacy and native queue controller own this button. Exercise
+    // the public interaction, not the retired legacy controller global.
+    const followUpMode = page.locator('openclaw-chat-pane .laolao-followup-mode-btn');
+    await followUpMode.waitFor({state:'visible'});
+    assert.equal(await followUpMode.getAttribute('data-pinkie-followup-mode'),'steer');
+    assert.equal(await followUpMode.getAttribute('aria-pressed'),'false');
+    await followUpMode.click();
+    await wait(page, () => {
       const pane = document.querySelector('openclaw-chat-pane');
-      window.__laolaoQueueSteer.setFollowUpMode(pane,'queue');
+      const toggle = pane?.querySelector('.laolao-followup-mode-btn');
+      return pane?.dataset.pinkieFollowupMode === 'queue'
+        && toggle?.dataset.pinkieFollowupMode === 'queue'
+        && toggle?.getAttribute('aria-pressed') === 'true';
     });
     await input.fill('先排队再点立即追加');
     await input.press('Enter');

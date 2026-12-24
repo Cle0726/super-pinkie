@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {installRealControlUi, startRealUiServer, openRealScenePage, launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -57,9 +58,10 @@ window.b81.commit = (order, data) => {
 window.b81.look = () => ({value: ta().value, sent: window.b81.sent, hooks: window.b81.hooks, handled: window.b81.handled.length,
   popup: Boolean(document.querySelector('.pinkie-mention .pinkie-mention__item'))});
 `;
-// 碧琪共用 Enter 钩子（queue-steer / resume / immersion / companion）：从真文件里取守卫行原样装进页面，挂在 session-tools 之后，
+// 尚留在 Product 的三个 Enter 钩子（resume / immersion / companion）仍取原始守卫；
+// Queue Steer 已迁入原生 composer 的实际发送链，在下方的成包真页测试里覆盖。
 // 守卫放行一次就 hooks + 1。修复前它们只看 isComposing，WebKit 上屏那一下（isComposing=false、229）会被当成发送。
-const HOOK_FILES = ['laolao-queue-steer.js', 'laolao-resume.js', 'laolao-immersion.js', 'laolao-companion.js'];
+const HOOK_FILES = ['laolao-resume.js', 'laolao-immersion.js', 'laolao-companion.js'];
 const HOOK_RE = /document\.addEventListener\("keydown", \((e|event)\) => \{\n\s+(if \(\1\.key !== "Enter"[^\n]*\) return;)\n/;
 const guards = (strip229) => HOOK_FILES.map((f) => {
   const m = read('ui/injections/' + f).match(HOOK_RE);
@@ -107,7 +109,7 @@ before(async () => {
   let lib;
   try { lib = playwright(); } catch { skipReason = 'Playwright is not installed here'; return; }
   const t0 = Date.now();
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await launchRealBrowser(engine === 'chromium' && process.env.PINKIE_UI_CHANNEL ? process.env.PINKIE_UI_CHANNEL : engine, lib); }
   catch (error) { skipReason = 'no browser: ' + error.message.split('\n')[0]; return; }
   launchMs = Date.now() - t0;
   // 第一张页面（渲染进程、首次 goto / 注入脚本 / 首次键盘输入）在 CI 上也要冷启动十几秒：
@@ -175,11 +177,11 @@ for (const sendKey of ['modifier-enter', '']) {
   });
 }
 
-test('B81 前提：四个共用 Enter 钩子的守卫行都认 keyCode 229（同一行，不加行）', () => {
+test('B81 前提：三个保留注入的 Enter 钩子守卫行都认 keyCode 229（同一行，不加行）', () => {
   for (const {f, arg, line} of guards(false)) assert.ok(line.includes(`${arg}.isComposing || ${arg}.keyCode === 229`), f + '：' + line);
 });
 
-test('B81 反例：去掉四个共用 Enter 钩子守卫里的 229，WebKit 顺序上屏那一下就会被当成发送 Enter（Chromium 顺序靠 isComposing 仍拦得住）', {timeout: 60_000}, async (t) => {
+test('B81 反例：去掉三个保留的 Enter 钩子守卫里的 229，WebKit 顺序上屏那一下就会被当成发送 Enter（Chromium 顺序靠 isComposing 仍拦得住）', {timeout: 60_000}, async (t) => {
   const stripped = guards(true);
   for (const {f, line} of stripped) assert.ok(!line.includes('229'), f);
   await withBrowser(t, async (browser, engine) => {
@@ -204,4 +206,115 @@ test('B81 反例：去掉 session-tools 的 isComposing / 229 守卫，组字上
       await tab.close();
     }
   });
+});
+
+// The fourth IME contract now lives in the bundled native composer keydown
+// and Queue Steer interception path, not another document-level hook.
+// Mutate only the exact shipped composer guard in a temporary installation,
+// never the Product source or a recreated guard in the test.
+test('B81 原生 Queue Steer 真页：两种 IME 顺序不触发追加；去掉 229 的反例只在 WebKit 顺序误追加', {timeout: 120_000}, async t => {
+  assert.ok(browser, skipReason || 'real browser unavailable');
+  const installed = installRealControlUi();
+  let server;
+  try {
+    // installRealControlUi may return a shared cached bundle. Only mutate a
+    // private, dereferenced copy owned by this run.
+    const control = path.join(installed.runDir, 'native-ime-guard-control-ui');
+    fs.cpSync(installed.controlUiDir, control, {recursive:true, dereference:true});
+    assert.ok(fs.realpathSync(control).startsWith(fs.realpathSync(installed.runDir)+path.sep),'private control UI copy');
+    assert.notEqual(fs.realpathSync(control),fs.realpathSync(installed.controlUiDir),'never mutate the installed cache');
+    const index = path.join(control, 'index.html');
+    assert.doesNotMatch(fs.readFileSync(index,'utf8'), /laolao-queue-steer\.js/,'retired injection must not load');
+    assert.equal(fs.existsSync(path.join(control,'laolao-queue-steer.js')),false,'retired injection is absent from the installed UI');
+    const assets=path.join(control,'assets');
+    const pattern=/(composerComposing\|\|([\w$]+)\.isComposing)\|\|\2\.keyCode===229(?=\)return)/g;
+    const candidates=fs.readdirSync(assets).filter(name=>/^chat-page-.*\.js$/.test(name)).map(name=>path.join(assets,name)).filter(file=>[...fs.readFileSync(file,'utf8').matchAll(pattern)].length);
+    assert.equal(candidates.length,1,'唯一的真实 composer IME 守卫模块');
+    const file=candidates[0], original=fs.readFileSync(file,'utf8');
+    assert.ok(fs.realpathSync(file).startsWith(fs.realpathSync(control)+path.sep),'mutated asset must belong to the private copy');
+    assert.equal([...original.matchAll(pattern)].length,1,'唯一的 composer IME 229 守卫');
+    const broken=original.replace(pattern,'$1');
+    assert.notEqual(broken,original,'精确反例确已移除原生 composer 229 守卫');
+    server=await startRealUiServer({...installed,controlUiDir:control,ports:[0]});
+    const isolated={async newContext(options){
+      const context=await browser.newContext(options);
+      await context.route('**/*',route=>{
+        const url=new URL(route.request().url());
+        return url.origin===server.origin||['data:','blob:','about:'].includes(url.protocol)?route.continue():route.abort();
+      });
+      await context.routeWebSocket('**/*',socket=>socket.close());
+      return context;
+    }};
+    for(const negative of [false,true]) {
+      fs.writeFileSync(file,negative?broken:original);
+      for(const order of ['webkit','chromium']) {
+        const {page,context,pageErrors,failedRequests}=await openRealScenePage(isolated,server.origin,'long-conversation','day');
+        try {
+          const setup=await page.evaluate(()=>{
+            const pane=document.querySelector('openclaw-chat-pane'),st=pane.state;
+            const calls=window.b81Native={calls:[],next:0};
+            window.__fake.state.activeRuns.add('ime-test-run');
+            window.__fake.setTransport({autoCompleteNormal:false});
+            st.connected=true;st.chatRunId='ime-test-run';st.chatStream='synthetic running';st.chatSending=false;st.chatQueue=[];
+            st.handleSendChat=async function(){
+              const text=st.chatMessage,id='ime-'+(++calls.next);
+              calls.calls.push(['send',text]);
+              st.chatQueue=[...st.chatQueue,{id,text,sessionKey:st.sessionKey,sendAttempts:0}];
+              st.handleChatDraftChange('');pane.requestUpdate();
+            };
+            st.steerQueuedChatMessage=async function(id){
+              calls.calls.push(['steer',id]);
+              st.chatQueue=st.chatQueue.map(row=>row.id===id?{...row,kind:'steered',pendingRunId:st.chatRunId}:row);
+              pane.requestUpdate();return {status:'accepted'};
+            };
+            st.handleAbortChat=async()=>{calls.calls.push(['abort']);};
+            st.retryQueuedChatMessage=async()=>{calls.calls.push(['retry']);};
+            window.__laolaoQueueRecovery={pruneDelivered:async()=>[]};
+            pane.requestUpdate();
+            return {legacy:!!window.__laolaoQueueSteer,key:st.sessionKey};
+          });
+          assert.equal(setup.legacy,false,'原生队列所有者，旧注入不存在');
+          const input=page.locator('openclaw-chat-pane .agent-chat__composer-combobox textarea').first();
+          await input.fill('');
+          const before=await page.evaluate(()=>window.b81Native.calls.length);
+          assert.equal(before,0);
+          const commit=await input.evaluate((el,order)=>{
+            el.focus();
+            el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:''}));
+            el.value='合成中文草稿';
+            el.setSelectionRange(el.value.length,el.value.length);
+            el.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true,inputType:'insertCompositionText',data:el.value}));
+            const end=()=>el.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:el.value}));
+            const down=new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,cancelable:true,composed:true,isComposing:order==='chromium',keyCode:229});
+            if(down.keyCode!==229)Object.defineProperty(down,'keyCode',{get:()=>229});
+            if(order==='webkit'){end();el.dispatchEvent(down);}else{el.dispatchEvent(down);end();}
+            return {keyCode:down.keyCode,isComposing:down.isComposing};
+          },order);
+          assert.equal(commit.keyCode,229);
+          assert.equal(commit.isComposing,order==='chromium');
+          const leaked=negative&&order==='webkit';
+          if(leaked)await page.waitForFunction(()=>window.b81Native.calls.some(row=>row[0]==='steer'));
+          else await settle(page);
+          const got=await page.evaluate(()=>({calls:window.b81Native.calls,queue:document.querySelector('openclaw-chat-pane').state.chatQueue.map(row=>[row.id,row.kind]),draft:document.querySelector('openclaw-chat-pane textarea').value,run:document.querySelector('openclaw-chat-pane').state.chatRunId}));
+          t.diagnostic(JSON.stringify({negative,order,commit,got}));
+          if(leaked){
+            assert.deepEqual(got.calls,[['send','合成中文草稿'],['steer','ime-1']],'移除 229 的反例必须触发错误追加');
+            assert.deepEqual(got.queue,[['ime-1','steered']]);
+          }else{
+            assert.deepEqual(got.calls,[],'IME 上屏不提交，也不触发追加');
+            assert.deepEqual(got.queue,[]);
+            assert.equal(got.draft,'合成中文草稿');
+            await input.press('Enter');
+            await page.waitForFunction(()=>window.b81Native.calls.some(row=>row[0]==='steer'));
+            const ordinary=await page.evaluate(()=>window.b81Native.calls);
+            assert.deepEqual(ordinary,[['send','合成中文草稿'],['steer','ime-1']],'普通 Enter 恰好追加一次，验证测试确实经过原生链');
+          }
+          assert.equal(got.run,'ime-test-run','保持同一运行，不中断');
+          assert.deepEqual(pageErrors,[]);assert.deepEqual(failedRequests,[]);
+        }finally{await context.close();}
+      }
+    }
+  } finally {
+    try{await server?.close();}finally{installed.cleanup();}
+  }
 });
