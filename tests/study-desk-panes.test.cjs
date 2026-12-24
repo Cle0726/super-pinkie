@@ -58,7 +58,7 @@ async function run(fn,{custom=handler()}={}){
  await page.goto(new URL('/__blank',server.url).href);
  await page.evaluate(()=>{localStorage.clear();sessionStorage.clear();});await context.clearCookies();await page.setViewportSize({width:1440,height:900});
  useHandler(server,custom);errors.length=0;
- await page.goto(server.url);await page.waitForFunction(()=>!!window.Pinkie.learning.desk);
+ await page.goto(server.url);await page.waitForFunction(()=>Boolean(window.Pinkie?.learning?.desk));
  await page.evaluate(()=>Pinkie.learning.desk.go('today'));await page.locator('.desk-page .view').first().waitFor();
  await fn(page,server);assert.deepEqual(errors,[]);
 }
@@ -77,7 +77,7 @@ test('one page at a time: the chat card docks on the right, old multi-card works
   await page.evaluate(()=>{Pinkie.learning.desk.split.open();Pinkie.learning.desk.split.open();});assert.equal(await page.evaluate(()=>Pinkie.learning.desk.cards().filter(c=>c.view==='deskchat').length),1,'only one chat card');
   // 旧的多卡工作区：载入时只留最上面那张学习页 + 对话卡。
   await page.evaluate(()=>{const k=Object.keys(localStorage).find(k=>k.startsWith('pinkie-desk-pages:'));localStorage.setItem(k,JSON.stringify({focus:2,tiled:false,panes:[{view:'today',z:1,rect:{x:0,y:0,w:.3,h:1}},{view:'vocab',z:4,rect:{x:.3,y:0,w:.3,h:1}},{view:'board',z:2},{view:'deskchat',z:3},{view:'notes',z:1}]}));});
-  await page.reload();await page.waitForFunction(()=>!!window.Pinkie.learning.desk);await page.evaluate(()=>Pinkie.learning.desk.go('vocab'));
+  await page.reload();await page.waitForFunction(()=>Boolean(window.Pinkie?.learning?.desk));await page.evaluate(()=>Pinkie.learning.desk.go('vocab'));
   assert.deepEqual(await page.evaluate(()=>Pinkie.learning.desk.cards().map(c=>c.view)),['vocab','deskchat'],'migrated to the top study page plus the chat card');
  });
 });
@@ -126,7 +126,7 @@ test('paper remains visible when a background WebView suspends its first animati
   let context;
   try{
    context=await browser.newContext({viewport:{width:840,height:1050}});
-   const p=await context.newPage();await p.goto(server.url);await p.waitForFunction(()=>!!window.Pinkie.learning.desk.conversation,{},{polling:100});
+   const p=await context.newPage();await p.goto(server.url);await p.waitForFunction(()=>Boolean(window.Pinkie?.learning?.desk?.conversation),{},{polling:100});
    await p.evaluate(()=>{Pinkie.learning.desk.go('deskchat');for(const a of document.querySelector('.view').getAnimations()){a.pause();a.currentTime=0;}});
    const paper=await p.locator('.view').evaluate(n=>({opacity:getComputedStyle(n).opacity,bounds:n.getBoundingClientRect().toJSON(),bookZ:getComputedStyle(n.closest('.desk-content')).zIndex}));
    assert.equal(paper.opacity,'1',engine+' must not depend on a running animation to show the paper');assert.ok(paper.bounds.width>600&&paper.bounds.height>900);assert.equal(paper.bookZ,'1');
