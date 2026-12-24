@@ -111,11 +111,16 @@ try {
   if (!done.text.includes('【完全授权】')) throw new Error('没有告诉模型已经完全授权');
   if ((await call('pinkie.cards.list')).cards.some(item => item.state === 'waiting' && item.kind === 'confirm')) throw new Error('完全授权还在要确认'); step('完全授权：不发确认卡，直接做完');
 
+  const today = new Date();
+  const ymd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const wd = today.getDay() === 0 ? 7 : today.getDay();
+  const savedTable = await call('pinkie.timetable.set', {timetable: {school: '测试大学', semesterStart: ymd, totalWeeks: 16, firstDay: 1, slots: [{number: 1, start: '08:00', end: '09:40'}], courses: [{id: 'c1', name: '高等数学', teacher: '张伟', room: '教三-201', day: wd, from: 1, to: 1, weeks: [1]}]}});
+  if (savedTable.courseCount !== 1) throw new Error('课表没有同步落盘');
   const briefStatus = await call('pinkie.briefing.set', {enabled: true, morning: '08:30', evening: '21:00'});
   if (!briefStatus.enabled) throw new Error('早晚报开关没有生效');
   await call('pinkie.briefing.run', {slot: 'morning'});
-  await until(() => heard('【每日早报】'), '早报送进对话');
-  await until(() => notes.some(note => note.kind === 'briefing'), '早报提醒发出'); step('每日早晚报：开关落盘，早报入对话且提醒不带内容');
+  await until(() => heard('【每日早报】') && heard('教三-201'), '早报送进对话并带上今天的课');
+  await until(() => notes.some(note => note.kind === 'briefing'), '早报提醒发出'); step('课表同步与每日早晚报：开关和课表落盘，早报带上今天教室且提醒不带内容');
   console.log('全部通过');
 } finally { stop(); server.closeAllConnections(); server.close(); toasts.close(); }
 function assertFile(label, file) { if (process.platform === 'win32' && !fs.existsSync(file)) throw new Error(`没有${label}`); }
