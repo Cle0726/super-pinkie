@@ -1,5 +1,6 @@
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {nativeSkinRules,selectorKey} from './helpers/native-skin-style.mjs';
+import {metreNativeRules,metreRuleText} from './helpers/metre-native-style-subsets.mjs';
 // 11-24 第 5 轮追加：Metre 的待发送一条（内核）和侧栏会话列表的整理（laolao-metre-list.js），真浏览器里跑。
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
@@ -87,6 +88,14 @@ test(`Metre queue: the native big card never shows — 0 ms and 300 ms after the
     });
     await page.addStyleTag({path: inj('laolao-metre-skin.css')});
     await bootControlUi(page, () => !!window.PinkieMetreQueue);
+    // Keep the original insertion signal in this isolated fixture. Load only
+    // the packaged animation rule and its keyframes, not retired Product CSS.
+    const nativeRules = await metreNativeRules();
+    const animation = nativeRules.filter(rule => rule.selector && selectorKey(rule.selector) === 'html[data-laolao-mode=metre] :is(.chat-queue,.chat-queue__item)' && rule.text.includes('pk-mq-born'));
+    const keyframes = nativeRules.filter(rule => rule.keyframe === 'pk-mq-born');
+    assert.equal(animation.length, 1, 'native queue insertion animation is present');
+    assert.equal(keyframes.length, 1, 'native queue insertion keyframes are present');
+    await page.addStyleTag({content: [...animation, ...keyframes].map(metreRuleText).join('\n')});
     const item = (id, text) => `<div class="chat-queue__item" data-pinkie-queue-id="${id}" style="height:72px"><div class="chat-queue__text">${text}</div></div>`;
     const h0 = await page.evaluate((html) => {
       const pane = document.querySelector('openclaw-chat-pane');
