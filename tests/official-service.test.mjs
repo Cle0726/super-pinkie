@@ -72,6 +72,14 @@ test('login exchanges the password for a key, wires the models and ends the web 
   assert.ok(!saved.includes(KEY) && !JSON.stringify(result).includes(KEY));
 });
 
+test('a new sign-in starts on hy4-flash when the account has it', async () => {
+  const h = harness(relay({'GET /v1/models': () => ({body: {data: [{id: 'deepseek-v4.1-flash'}, {id: 'glm-5.3'}, {id: 'hy4-flash'}]}})}));
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  assert.equal(h.cfg.agents.defaults.model.primary, 'official/hy4-flash');
+  const model = h.cfg.models.providers.official.models.find(m => m.id === 'hy4-flash');
+  assert.equal(model.contextWindow, 960_000); assert.deepEqual(model.input, ['text', 'image']);
+});
+
 test('a working default model of the user is kept, and the login card owns the provider row', async () => {
   const h = harness(relay(), own());
   const result = await h.service.login({username: 'studio01', password: PASSWORD});
