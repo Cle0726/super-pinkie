@@ -170,6 +170,8 @@ def sign_up_tour():
 
 if has('注册'):
     sign_up_tour()
+else:
+    launch()  # 没有注册入口的版本，重开一次清掉刚才填错的
 fill(ACCOUNT, 'studio'); fill('密码', 'e2e-password'); press('登录')
 wait('^电脑在线$', '登录以后自己连上电脑', 90); time.sleep(2); shot('2-home'); print('✓ 登录就连上了电脑，没有配对这一步')
 
