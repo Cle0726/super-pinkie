@@ -226,9 +226,6 @@
       "rootSelectors": [
         ".laolao-workbench"
       ],
-      "allowedCrossRegionCss": [
-        "laolao-study-desk.css"
-      ],
       "files": [
         "laolao-workbench.css",
         "laolao-workbench.js",
@@ -243,7 +240,6 @@
         ".laolao-study-desk"
       ],
       "files": [
-        "laolao-study-desk.css",
         "laolao-desk-reward.css",
         "laolao-learning-stage.css",
         "laolao-learning-library.css",
@@ -278,7 +274,6 @@
         ".laolao-splash"
       ],
       "allowedCrossRegionCss": [
-        "laolao-study-desk.css",
         "laolao-workbench.css"
       ],
       "files": [
@@ -286,7 +281,6 @@
         "laolao-companion.js",
         "laolao-buddy-rig.js",
         "laolao-immersion.js",
-        "laolao-startup-home.css",
         "laolao-startup-home.js",
         "laolao-splash.css",
         "laolao-splash.js",
