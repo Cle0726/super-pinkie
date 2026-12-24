@@ -1,8 +1,10 @@
-// 线路：上面是分级表（哪一档走哪条线路，点一下就改），下面是每条线路。快慢画在同一把尺上（满格 5 秒）。
+// 线路：上面是分级表（哪一档走哪条线路，点一下就改），下面是每条线路。延迟条满格 5 秒。
 import { api } from '../api.js';
 import { h, icon, load, empty, toast, confirm, attempt, toggle, modal, planName, PLAN_NAMES } from '../ui.js';
 import { measure } from '../measure.js';
 import { ago, money } from '../fmt.js';
+import { can } from '../pools/model.js';
+import { channelForm } from '../pools/forms.js';
 
 const SCALE = 5000;
 const TIERS = Object.keys(PLAN_NAMES);
@@ -11,7 +13,7 @@ const path = (ch) => `channels/${encodeURIComponent(ch.id)}`;
 
 export function channels(host, { alive }) {
   const body = h('div', { class: 'routing' });
-  const board = h('section', { class: 'card tiers' });
+  const board = h('section', { class: 'panel tiers' });
   const cards = new Map(); // 线路编号 → 重画那张卡
   let list = [];
   let weekly = {}; // 档位 → 周额度（美元）
@@ -41,15 +43,14 @@ export function channels(host, { alive }) {
   function paintBoard() {
     const served = (tier) => list.filter((ch) => ch.enabled && ch.plans.includes(tier));
     board.replaceChildren(
-      h('h2', null, '分级'),
       h('table', { class: 'tier-table' },
-        h('thead', null, h('tr', null, h('th', { scope: 'col' }, '线路'), TIERS.map((t) => h('th', { scope: 'col', class: `plan-${t}` }, planName(t), weekly[t] ? h('small', null, `$${weekly[t]}/周`) : null)))),
+        h('thead', null, h('tr', null, h('th', { scope: 'col' }, '线路'), TIERS.map((t) => h('th', { scope: 'col' }, planName(t), weekly[t] ? h('small', null, `$${weekly[t]}/周`) : null)))),
         h('tbody', null, list.map((ch) => h('tr', { class: ch.enabled ? '' : 'closed' },
           h('th', { scope: 'row' }, h('span', { title: ch.name }, ch.name), !ch.enabled && h('small', null, '已关闭')),
           TIERS.map((t) => {
             const on = ch.plans.includes(t);
             return h('td', null, h('button', {
-              type: 'button', class: `cell plan-${t}`, 'aria-pressed': String(on), 'aria-label': `${tierName(t)}走 ${ch.name}`,
+              type: 'button', class: 'cell', 'aria-pressed': String(on), 'aria-label': `${tierName(t)}走 ${ch.name}`,
               'data-key': `${ch.id}-${t}`, onclick: () => flip(ch, t),
             }, h('i', { 'aria-hidden': 'true' })));
           }),
@@ -114,7 +115,7 @@ export function channels(host, { alive }) {
       node.replaceChildren(
         h('div', { class: 'route-head' },
           h('h2', null, ch.name),
-          h('span', { class: 'stamp', hidden: ch.enabled }, '关闭'),
+          h('span', { class: 'badge', hidden: ch.enabled }, '关闭'),
           toggle(ch.enabled, `打开 ${ch.name}`, async (next) => {
             if (!next) {
               const lost = stranded(ch, ch.plans);
@@ -128,7 +129,6 @@ export function channels(host, { alive }) {
           }),
         ),
         h('ul', { class: 'route-models', 'aria-label': '模型' }, ch.models.map((x) => h('li', null, x))),
-        h('button', { type: 'button', class: 'btn small quiet route-edit', 'aria-label': `改 ${ch.name} 的模型`, onclick: () => editModels(ch) }, '改模型'),
         h('div', { class: 'route-speed' },
           h('p', null,
             h('strong', { class: failure ? 'bad' : '' }, failure || (known ? `${(ch.latencyMs / 1000).toFixed(2)} 秒` : '没测过')),
@@ -137,6 +137,7 @@ export function channels(host, { alive }) {
           speed,
         ),
         h('div', { class: 'route-foot' },
+          h('button', { type: 'button', class: 'btn small quiet route-edit', 'aria-label': `改 ${ch.name} 的模型`, onclick: () => editModels(ch) }, '改模型'),
           h('span', null, '累计 ', h('b', null, money(ch.used))),
           h('div', { class: 'route-test' }, ch.models.length > 1 ? model : '', test),
         ),
@@ -147,9 +148,16 @@ export function channels(host, { alive }) {
     return node;
   };
 
-  host.append(h('div', { class: 'page-head' }, h('h1', null, '线路')), body);
+  const head = h('div', { class: 'page-head' }, h('h1', null, '线路'));
+  host.append(head, body);
+  let reload;
+  // 平台能建线路时才有「新线路」
+  api.get('pools').then((platforms) => {
+    if (!alive() || !platforms.some((p) => can(p, 'channel') && !p.locked)) return;
+    head.append(h('button', { type: 'button', class: 'btn solid', onclick: () => channelForm(platforms, null, { reload: () => reload(true) }) }, icon('plus'), '新线路'));
+  }).catch(() => {});
   // 周额度只是表头的参考，取不到就不写
-  load(body, () => Promise.all([api.get('channels'), api.get('plans').catch(() => [])]), ([data, plans]) => {
+  reload = load(body, () => Promise.all([api.get('channels'), api.get('plans').catch(() => [])]), ([data, plans]) => {
     list = data;
     weekly = Object.fromEntries(plans.map((x) => [x.id, x.weekly]));
     cards.clear();

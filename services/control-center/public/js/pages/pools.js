@@ -1,193 +1,140 @@
-// 号池：每个账号是一瓶墨水，瓶里剩多少就是额度还剩多少。点瓶子看细节。
+// 账号管理台：平台总览（要处理的排最前）→ 平台里的账号表 / 设置。
+import { h, icon, load, empty, attempt, loading } from '../ui.js';
 import { api } from '../api.js';
-import { h, s, icon, load, empty, toast, confirm, attempt, modal, loading } from '../ui.js';
-import { measure, elapsed } from '../measure.js';
-import { ago, until, stamp } from '../fmt.js';
+import { can, base, loadPlatforms, counts, platformWindows, todos, urgency, windows } from '../pools/model.js';
+import { accountsView } from '../pools/accounts.js';
+import { addAccount, customForm, channelForm } from '../pools/forms.js';
+import { settingsView } from '../pools/settings.js';
 
-const HOUR = 3600e3;
-// 额度窗口的长度（画时间指针用）；积分之类没有窗口
-const spanOf = (name) => {
-  if (name === '每周') return 7 * 24 * HOUR;
-  const m = /^(\d+) (小时|天)$/.exec(name);
-  return m ? Number(m[1]) * (m[2] === '天' ? 24 : 1) * HOUR : null;
-};
-const STATES = { ready: '可用', cooling: '冷却中', expired: '登录失效', off: '已停用' };
-const FILTERS = [['all', '全部'], ['ready', '可用'], ['cooling', '冷却中'], ['expired', '登录失效'], ['off', '已停用']];
-const stateOf = (a) => (a.enabled ? a.state : 'off');
-// 剩余 = 最紧的那个额度
-const remaining = (a) => (a.quota?.length ? Math.max(0, 100 - Math.max(...a.quota.map((q) => q.usedPercent))) : null);
+export function pools(host, { alive, arg, query }) {
+  let platforms = [];
+  let id = arg;
+  let tab = query.get('tab') || '';
+  let view = null; // 当前子视图 { refresh, dispose }
+  let text = '';
+  const head = h('div', { class: 'page-head' });
+  const body = h('div');
+  host.append(head, body);
 
-const BODY = 'M22 20h20v7q0 3 5 5 9 4 9 13v24q0 7-7 7H15q-7 0-7-7V45q0-9 9-13 5-2 5-5Z';
-let clipSeq = 0;
-function bottle(a) {
-  const state = stateOf(a);
-  const left = remaining(a);
-  const id = `bottle-${++clipSeq}`;
-  // 瓶身从 y=32 到 y=76
-  // 查不到额度的画一瓶淡墨
-  const level = left ?? 100;
-  const top = 76 - 44 * (level / 100);
-  return s('svg', { viewBox: '0 0 64 82', class: `inkwell ${state}${left === null ? ' unknown' : state === 'ready' && left <= 20 ? ' low' : ''}`, 'aria-hidden': 'true' },
-    s('clipPath', { id }, s('path', { d: BODY })),
-    s('path', { d: BODY, class: 'glass' }),
-    state !== 'expired' && level > 0 && s('g', { 'clip-path': `url(#${id})` },
-      s('rect', { x: '0', y: String(top), width: '64', height: String(82 - top), class: 'liquid' }),
-      s('line', { x1: '0', x2: '64', y1: String(top), y2: String(top), class: 'surface' })),
-    s('path', { d: BODY, class: 'outline' }),
-    s('path', { d: 'M18 42q-4 3-4 9v14', class: 'glint' }),
-    s('rect', { x: '19', y: '14', width: '26', height: '7', rx: '2', class: 'lip' }),
-    state === 'off' && s('path', { d: 'M24 14l1.5-10h13L40 14Z', class: 'cork' }),
-    state === 'expired' && s('path', { d: 'M40 30l-9 14 7 6-10 13 4 13', class: 'crack' }),
-    state === 'cooling' && s('g', { class: 'frost' }, s('circle', { cx: '47', cy: '26', r: '12' }), s('path', { d: 'M47 19v7l5 3' })),
-  );
-}
+  const find = () => platforms.find((p) => p.id === id);
+  const reload = () => run(true);
+  const ctx = { alive, reload, platforms: () => platforms };
 
-const caption = (a) => {
-  const state = stateOf(a);
-  if (state === 'cooling') return a.resumesAt ? `${until(a.resumesAt)}恢复` : '冷却中';
-  if (state !== 'ready') return STATES[state];
-  const left = remaining(a);
-  return left === null ? '可用' : `剩 ${Math.round(left)}%`;
-};
+  // ---------- 总览 ----------
+  const overviewRow = (p) => {
+    const n = counts(p.accounts);
+    const cell = (label, value, cls = '') => h('span', { class: `n ${cls}${value ? '' : ' zero'}`, 'data-label': label }, p.locked ? '—' : String(value));
+    return h('li', null, h('a', { class: 'prow', href: `#/pools/${encodeURIComponent(p.id)}` },
+      h('span', { class: 'pname' }, h('strong', { class: 'clip', title: p.name }, p.name), h('small', null, p.locked ? '' : `${n.all} 个账号`)),
+      cell('可用', n.ready), cell('冷却', n.cooling), cell('失效', n.expired, 'expired'), cell('停用', n.off),
+      windows(platformWindows(p.accounts), { reset: false }),
+      h('span', { class: 'todo' }, todos(p).map((t) => h('span', { class: t.tone }, t.text))),
+    ));
+  };
 
-export function pools(host, { alive }) {
-  const body = h('div', { class: 'pools' });
-  const filters = {};
-  let reload;
-
-  function detail(pool, account) {
-    const content = h('div');
-    modal({ title: account.name, className: 'account', body: content });
-    const path = `pools/${encodeURIComponent(pool.id)}/accounts/${encodeURIComponent(account.id)}`;
-    const set = (next) => {
-      Object.assign(account, next);
-      paint();
-      paintPool(pool);
+  function paintOverview() {
+    const list = h('ul');
+    const paintList = () => {
+      const shown = platforms
+        .filter((p) => !text || p.name.toLowerCase().includes(text))
+        .sort((a, b) => urgency(a) - urgency(b) || b.accounts.length - a.accounts.length);
+      list.replaceChildren(...(shown.length ? shown.map(overviewRow) : [h('li', null, empty('没有找到'))]));
     };
-    function paint() {
-      const state = stateOf(account);
-      const refresh = h('button', { type: 'button', class: 'btn', 'data-key': 'refresh', onclick: async () => {
-        refresh.disabled = true;
-        const res = await attempt(api.post(`${path}/refresh`));
-        if (res.ok) { set(res.data); toast('额度已更新'); } else refresh.disabled = false;
-        content.querySelector('[data-key="refresh"]')?.focus();
-      } }, icon('refresh'), '刷新额度');
-      const flip = pool.canToggle !== false && h('button', { type: 'button', class: `btn ${account.enabled ? 'danger' : 'solid'}`, 'data-key': 'flip', onclick: async () => {
-        const next = !account.enabled;
-        if (!next && !(await confirm({ title: `停用 ${account.name}？`, detail: '停用后不再从这个账号取额度', action: '停用' }))) return;
-        const res = await attempt(api.patch(path, { enabled: next }));
-        if (res.ok) { set(res.data); toast(next ? '已启用' : '已停用'); content.querySelector('[data-key="flip"]')?.focus(); }
-      } }, account.enabled ? '停用' : '启用');
-
-      content.replaceChildren(...[
-        h('div', { class: 'account-top' }, bottle(account),
-          h('div', null,
-            h('p', { class: `account-state ${state}` }, STATES[state]),
-            h('p', { class: 'faint' }, [pool.name, account.plan].filter(Boolean).join(' · ')),
-            account.message && h('p', null, account.message),
-            state === 'cooling' && account.resumesAt && h('p', null, `${stamp(account.resumesAt)} 恢复`),
-          ),
-        ),
-        account.quota?.length
-          ? h('ul', { class: 'quotas' }, account.quota.map((q) => h('li', null,
-            h('p', null, h('span', null, q.name), h('strong', null, `${Math.round(q.usedPercent)}%`), h('small', null, q.resetsAt ? `${until(q.resetsAt)}重置` : '')),
-            measure(q.usedPercent, { pace: spanOf(q.name) && q.resetsAt ? elapsed(q.resetsAt, spanOf(q.name)) : null, label: `${q.name}额度已用` }))))
-          : h('p', { class: 'faint' }, '没有额度数据'),
-        h('p', { class: 'faint checked' }, account.checkedAt ? `${ago(account.checkedAt)}查过` : '还没查过'),
-        h('div', { class: 'actions' }, flip, refresh),
-      ].filter(Boolean));
-    }
-    paint();
+    const search = h('input', { type: 'search', placeholder: '找平台  /', 'aria-label': '按名字找平台', value: text, autocomplete: 'off', 'data-search': true });
+    search.addEventListener('input', () => { text = search.value.trim().toLowerCase(); paintList(); });
+    search.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); list.querySelector('a')?.click(); } });
+    const focused = head.contains(document.activeElement) && document.activeElement.matches('[data-search]');
+    head.replaceChildren(...[
+      h('h1', null, '账号'),
+      platforms.length > 0 && h('div', { class: 'search' }, icon('search'), search),
+      platforms.some((p) => can(p, 'custom')) && h('button', { type: 'button', class: 'btn', onclick: () => customForm(null, ctx) }, icon('plus'), '自定义平台'),
+    ].filter(Boolean));
+    if (focused) search.focus();
+    if (!platforms.length) { body.replaceChildren(empty('还没有平台')); return; }
+    paintList();
+    body.replaceChildren(h('div', { class: 'panel platforms' },
+      h('div', { class: 'prow head', 'aria-hidden': 'true' }, ['平台', '可用', '冷却', '失效', '停用', '额度已用', '待处理'].map((t, i) => h('span', { class: i && i < 5 ? 'n' : '' }, t))),
+      list,
+    ));
   }
 
-  function addAccount(pool) {
-    const content = h('div', null, loading());
-    let timer = null, open = true;
-    const view = modal({ title: `添加 ${pool.name} 账号`, body: content, onClose: () => { open = false; clearTimeout(timer); } });
-    const fail = (message) => content.replaceChildren(h('p', { class: 'form-error', role: 'alert' }, message), h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => view.close() }, '关闭')));
-    const base = `pools/${encodeURIComponent(pool.id)}/login`;
-    (async () => {
-      let start;
-      try { start = await api.post(base); }
-      catch (error) { fail(error.message); return; }
-      const safe = /^https?:\/\//i.test(start.url);
-      content.replaceChildren(
-        ...[
-          start.userCode && h('p', { class: 'user-code' }, start.userCode),
-          safe
-            ? h('a', { class: 'btn solid wide', href: start.url, target: '_blank', rel: 'noopener noreferrer' }, '打开登录页', icon('next'))
-            : h('p', { class: 'login-url' }, start.url),
-          h('p', { class: 'faint waiting', role: 'status' }, '等待登录完成…'),
-        ].filter(Boolean),
-      );
-      const poll = async () => {
-        if (!open) return;
-        try {
-          const res = await api.get(`${base}/${encodeURIComponent(start.loginId)}`);
-          if (!open) return;
-          if (res.state === 'done') { view.close(); toast(res.message || '已添加'); reload(true); return; }
-          if (res.state === 'failed') { fail(res.message || '登录失败'); return; }
-        } catch (error) {
-          if (error.status && error.status < 500) { fail(error.message); return; }
-        }
-        timer = setTimeout(poll, 3000);
-      };
-      timer = setTimeout(poll, 3000);
-    })();
-  }
-
-  function unlockForm(pool) {
-    const password = h('input', { type: 'password', autocomplete: 'off', required: true, 'aria-label': `${pool.name} 面板密码`, placeholder: '面板密码', 'data-key': 'unlock' });
+  // ---------- 单个平台 ----------
+  function unlockForm(p) {
+    const password = h('input', { type: 'password', autocomplete: 'off', required: true, autofocus: true, 'aria-label': `${p.name} 面板密码`, placeholder: '面板密码' });
     const submit = h('button', { type: 'submit', class: 'btn solid' }, '解锁');
-    return h('form', { class: 'unlock', onsubmit: async (e) => {
+    return h('form', { class: 'state', onsubmit: async (e) => {
       e.preventDefault();
       submit.disabled = true;
-      const res = await attempt(api.post(`pools/${encodeURIComponent(pool.id)}/unlock`, { password: password.value }));
-      if (res.ok) reload(true);
+      const res = await attempt(api.post(`${base(p)}/unlock`, { password: password.value }));
+      if (res.ok) { view = null; await reload(); }
       else { submit.disabled = false; password.select(); }
-    } }, password, submit);
+    } }, h('p', null, '已上锁'), h('div', { class: 'selects' }, password, submit));
   }
 
-  function paintPool(pool) {
-    const node = body.querySelector(`[data-pool="${CSS.escape(pool.id)}"]`);
-    if (!node) return;
-    const filter = filters[pool.id] || 'all';
-    const counts = { all: pool.accounts.length, ready: 0, cooling: 0, expired: 0, off: 0 };
-    pool.accounts.forEach((a) => counts[stateOf(a)]++);
-    const shown = pool.accounts.filter((a) => filter === 'all' || stateOf(a) === filter);
-    const hadFocus = node.contains(document.activeElement) ? document.activeElement.getAttribute('data-key') : null;
-    // 正在输密码时后台刷新不重画
-    if (hadFocus === 'unlock' && pool.locked) return;
-
-    node.replaceChildren(
-      ...[
-        h('header', null,
-          h('h2', null, pool.name),
-          h('p', { class: 'tally' }, pool.locked ? h('span', { class: 'stamp' }, '已上锁') : [h('strong', null, String(counts.ready)), h('span', null, ` / ${counts.all} 可用`)]),
-          pool.canLogin && !pool.locked && h('button', { type: 'button', class: 'btn small', onclick: () => addAccount(pool) }, icon('plus'), '添加账号'),
-        ),
-        pool.accounts.length > 0 && h('div', { class: 'chips', role: 'group', 'aria-label': `${pool.name} 筛选` }, FILTERS.filter(([id]) => id === 'all' || counts[id]).map(([id, name]) => h('button', {
-          type: 'button', class: 'chip', 'aria-pressed': String(filter === id), 'data-key': `f-${id}`,
-          onclick: () => { filters[pool.id] = id; paintPool(pool); },
-        }, name, h('b', null, String(counts[id]))))),
-        pool.accounts.length
-          ? h('ul', { class: 'shelf' }, shown.map((a) => h('li', null, h('button', {
-            type: 'button', class: `bottle ${stateOf(a)}`, 'data-key': a.id,
-            'aria-label': `${a.name}，${STATES[stateOf(a)]}，${caption(a)}`, title: a.name,
-            onclick: () => detail(pool, a),
-          }, bottle(a), h('span', { class: 'bottle-name' }, a.name.split('@')[0]), h('span', { class: 'bottle-note' }, caption(a))))))
-          : pool.locked ? unlockForm(pool) : empty(pool.message || '这个号池还没有账号'),
-      ].filter(Boolean),
-    );
-    if (hadFocus) node.querySelector(`[data-key="${CSS.escape(hadFocus)}"]`)?.focus();
+  function paintPlatform() {
+    const p = find();
+    const back = h('a', { class: 'icon-btn', href: '#/pools', 'aria-label': '返回全部平台', title: '返回' }, icon('back'));
+    if (!p) {
+      head.replaceChildren(h('div', { class: 'crumb' }, back, h('h1', null, '账号')));
+      body.replaceChildren(empty('没有这个平台'));
+      return;
+    }
+    if (view && view.id === p.id && view.tab === tab) { view.refresh(p); paintHead(p, back); return; }
+    view?.dispose?.();
+    view = null;
+    paintHead(p, back);
+    if (p.locked) { body.replaceChildren(unlockForm(p)); return; }
+    const tabs = can(p, 'settings') && h('nav', { class: 'tabs', 'aria-label': p.name }, [['', '账号'], ['settings', '设置']].map(([t, name]) => h('a', { href: `#/pools/${encodeURIComponent(p.id)}${t ? `?tab=${t}` : ''}`, 'aria-current': tab === t ? 'page' : null }, name)));
+    const content = h('div');
+    body.replaceChildren(...[tabs, content].filter(Boolean));
+    view = tab === 'settings' && tabs ? settingsView(content, p, ctx) : accountsView(content, p, ctx);
+    Object.assign(view, { id: p.id, tab });
   }
 
-  host.append(h('div', { class: 'page-head' }, h('h1', null, '号池')), body);
-  reload = load(body, () => api.get('pools'), (data) => {
-    if (!data.length) return empty('还没有号池');
-    queueMicrotask(() => data.forEach(paintPool));
-    return data.map((p) => h('section', { class: 'card pool', 'data-pool': p.id }));
+  function paintHead(p, back) {
+    const keep = head.contains(document.activeElement) ? document.activeElement.getAttribute('data-key') : null;
+    const search = view?.search;
+    const searching = search && document.activeElement === search.querySelector('input');
+    head.replaceChildren(...[
+      h('div', { class: 'crumb' }, back, h('h1', null, p.name)),
+      !p.locked && tab !== 'settings' && search,
+      !p.locked && p.custom && can(p, 'custom') && h('button', { type: 'button', class: 'btn', 'data-key': 'edit', onclick: () => customForm(p, ctx) }, '编辑平台'),
+      !p.locked && can(p, 'channel') && h('button', { type: 'button', class: 'btn', 'data-key': 'channel', onclick: () => channelForm(platforms, p, ctx) }, icon('link'), '建线路'),
+      !p.locked && ['web', 'device', 'paste', 'import'].some((m) => can(p, m)) && h('button', { type: 'button', class: 'btn solid', 'data-key': 'add', onclick: () => addAccount(p, ctx) }, icon('plus'), '添加账号'),
+    ].filter(Boolean));
+    if (keep) head.querySelector(`[data-key="${keep}"]`)?.focus();
+    if (searching) search.querySelector('input').focus();
+  }
+
+  function paint() {
+    if (id) paintPlatform();
+    else { view?.dispose?.(); view = null; paintOverview(); }
+    // 子视图建好后标题栏才拿得到搜索框
+    if (id && view?.search && !head.contains(view.search)) paintPlatform();
+  }
+
+  const run = load(body, loadPlatforms, (data) => {
+    platforms = data;
+    queueMicrotask(paint);
+    // 静默刷新时保留现在的内容，马上由 paint 接手
+    return view ? [...body.childNodes] : loading();
   }, alive);
-  const timer = setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open]') && !body.querySelector('.unlock :focus')) reload(true); }, 60e3);
-  return { dispose: () => clearInterval(timer) };
+
+  const busy = () => document.querySelector('dialog[open]') || body.querySelector('input:not([type=checkbox]):focus, textarea:focus, select:focus') || tab === 'settings';
+  const timer = setInterval(() => { if (!document.hidden && !busy()) run(true); }, 60e3);
+  const onKey = (e) => {
+    if (e.key !== '/' || e.target.closest?.('input, textarea, select, dialog')) return;
+    const input = head.querySelector('input[type=search]');
+    if (input) { e.preventDefault(); input.focus(); }
+  };
+  document.addEventListener('keydown', onKey);
+
+  return {
+    update: (next, q) => {
+      const changed = next !== id || (q.get('tab') || '') !== tab;
+      id = next; tab = q.get('tab') || '';
+      if (changed) { paint(); window.scrollTo(0, 0); }
+    },
+    dispose: () => { clearInterval(timer); document.removeEventListener('keydown', onKey); view?.dispose?.(); },
+  };
 }

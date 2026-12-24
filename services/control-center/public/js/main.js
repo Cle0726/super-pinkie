@@ -14,7 +14,7 @@ const PAGES = [
   ['members', '会员', members],
   ['codes', '兑换码', codes],
   ['channels', '线路', channels],
-  ['pools', '号池', pools],
+  ['pools', '账号', pools],
   ['logs', '记录', logs],
   ['services', '服务', services],
 ];
@@ -54,7 +54,7 @@ function themeButton() {
 }
 
 function buildShell() {
-  const links = PAGES.map(([id, label]) => h('a', { class: 'ribbon', href: `#/${id}`, 'data-page': id }, h('span', null, label)));
+  const links = PAGES.map(([id, label], i) => h('a', { class: 'nav', href: `#/${id}`, 'data-page': id, 'aria-keyshortcuts': String(i + 1) }, label, h('kbd', { 'aria-hidden': 'true' }, String(i + 1))));
   const main = h('main', { id: 'page', tabindex: '-1' });
   const logout = h('button', { type: 'button', class: 'icon-btn', 'aria-label': `退出 ${user.name}`, title: `退出 ${user.name}`, onclick: async () => {
     if (!(await confirm({ title: '退出登录', action: '退出' }))) return;
@@ -62,14 +62,23 @@ function buildShell() {
   } }, icon('out'));
   app.replaceChildren(
     h('a', { class: 'skip', href: '#page', onclick: (e) => { e.preventDefault(); main.focus(); } }, '跳到内容'),
-    h('header', { class: 'masthead' },
-      h('a', { class: 'brand', href: '#/overview' }, h('img', { src: 'assets/mark.svg', alt: '', width: '34', height: '37' }), h('span', { class: 'brand-en' }, 'Super ', h('em', null, 'Pinkie')), h('span', { class: 'brand-zh' }, '中控台')),
-      h('nav', { 'aria-label': '页面' }, links),
-      h('div', { class: 'tools' }, themeButton(), logout),
+    h('div', { class: 'shell' },
+      h('header', { class: 'side' },
+        h('a', { class: 'brand', href: '#/overview' }, h('img', { src: 'assets/mark.svg', alt: '' }), '中控台'),
+        h('nav', { 'aria-label': '页面' }, links),
+        h('div', { class: 'tools' }, themeButton(), logout),
+      ),
+      main,
     ),
-    main,
   );
   return { main, links };
+}
+
+// 数字键直接换页
+function shortcuts(e) {
+  if (!user || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('input, textarea, select, dialog')) return;
+  const page = PAGES[Number(e.key) - 1];
+  if (page) location.hash = `#/${page[0]}`;
 }
 
 function route() {
@@ -105,6 +114,7 @@ function showLogin() {
 async function start() {
   whenUnauthorized(() => { if (user) { user = null; showLogin(); toast('登录过期了，请重新登录', { bad: true }); } });
   window.addEventListener('hashchange', route);
+  document.addEventListener('keydown', shortcuts);
   try {
     user = (await api.get('session')).user;
     route();

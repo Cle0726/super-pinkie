@@ -43,6 +43,7 @@ const ICONS = {
   phone: 'M8 3h8q1 0 1 1v16q0 1-1 1H8q-1 0-1-1V4q0-1 1-1Zm3 15h2',
   desktop: 'M3 5h18v11H3zM9 20h6m-3-4v4',
   trash: 'M5 7h14M10 7V4h4v3m-7 0 1 13h8l1-13',
+  link: 'M5 19c6 0 8-14 14-14M5 5h4v4H5zM15 15h4v4h-4z',
 };
 export const icon = (name) => s('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' }, s('path', { d: ICONS[name] }));
 
@@ -171,9 +172,9 @@ export function segmented(options, value, label, onPick) {
   return box;
 }
 
-export const loading = () => h('div', { class: 'state loading', role: 'status' }, h('span', { class: 'seal spin', 'aria-hidden': 'true' }), h('span', null, '正在翻账'));
-export const empty = (text, action) => h('div', { class: 'state' }, h('span', { class: 'art art-book', 'aria-hidden': 'true' }), h('p', null, text), action);
-export const failed = (error, retry) => h('div', { class: 'state bad', role: 'alert' }, h('span', { class: 'art art-letter', 'aria-hidden': 'true' }), h('p', null, error.message), h('button', { type: 'button', class: 'btn', onclick: retry }, icon('refresh'), '重试'));
+export const loading = () => h('div', { class: 'state loading', role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('span', null, '加载中'));
+export const empty = (text, action) => h('div', { class: 'state' }, h('p', null, text), action);
+export const failed = (error, retry) => h('div', { class: 'state bad', role: 'alert' }, h('p', null, error.message), h('button', { type: 'button', class: 'btn', onclick: retry }, icon('refresh'), '重试'));
 
 // 加载 → 内容 / 出错。返回 reload。
 export function load(host, fetcher, render, alive) {

@@ -86,23 +86,57 @@ const channels = [
 
 const account = (id, name, plan, state, quota, extra = {}) => ({ id, name, plan, enabled: state !== 'off', state, quota, resumesAt: null, checkedAt: now - Math.floor(rnd() * 40) * 60e3, message: '', ...extra });
 const q = (name, usedPercent, inHours) => ({ name, usedPercent, resetsAt: inHours === null ? null : now + inHours * HOUR });
+
+const proxies = [{ id: 'us1', name: '美国 01' }, { id: 'us2', name: '美国 02' }, { id: 'us3', name: '美国静态住宅' }];
+const ALL = ['toggle', 'refresh', 'delete', 'group', 'tags', 'priority', 'proxy', 'web', 'device', 'paste', 'import', 'settings', 'channel', 'custom'];
+const caps = (...drop) => ALL.filter((c) => !drop.includes(c));
+
+// 一批假账号。kind: 'window' = 5 小时 + 每周；'credit' = 积分
+function crowd(prefix, n, { kind = 'window', plans = ['plus', 'pro'], bad = 0.04, cold = 0.12, off = 0.05, groups = [], tags = [] } = {}) {
+  return Array.from({ length: n }, (_, i) => {
+    const r = rnd();
+    const state = r < bad ? 'expired' : r < bad + cold ? 'cooling' : r < bad + cold + off ? 'off' : 'ready';
+    const used = state === 'cooling' ? 100 : Math.round(rnd() * 72);
+    const quota = state === 'expired' ? [] : kind === 'credit' ? [q('积分', used, null)] : [q('5 小时', used, 0.3 + rnd() * 4.5), q('每周', Math.round(rnd() * 90), 5 + rnd() * 150)];
+    const message = state === 'expired' ? '上游登录已失效，需要重新登录。' : state === 'cooling' ? '429 上游限流，正在冷却。' : '';
+    return account(`${prefix}-${i + 1}`, `${prefix}***${String(i + 1).padStart(3, '0')}@example.com`, pick(plans), state, quota, {
+      resumesAt: state === 'cooling' ? now + (0.2 + rnd() * 4) * HOUR : null,
+      message, lastError: message ? { message, at: now - Math.floor(rnd() * 90) * 60e3 } : null,
+      group: groups.length ? pick(groups) : '', tags: tags.length && rnd() < 0.3 ? [pick(tags)] : [],
+      priority: Math.floor(rnd() * 4) * 10, proxyId: rnd() < 0.4 ? pick(proxies).id : null,
+    });
+  });
+}
+const platform = (id, name, accounts, models, extra = {}) => ({ id, name, caps: ALL.filter((c) => c !== 'custom'), accounts, models, proxies, groups: [...new Set(accounts.map((a) => a.group).filter(Boolean))], ...extra });
+
 const pools = [
-  { id: 'gpt', name: 'GPT', canLogin: false, canToggle: true, accounts: [
-    account('codex-a', 'stu***@outlook.com', 'team', 'ready', [q('5 小时', 22, 3.1), q('每周', 41, 90)]),
-    account('codex-b', 'stu***@outlook.com', 'plus', 'cooling', [q('5 小时', 100, 1.4), q('每周', 68, 62)], { resumesAt: now + 1.4 * HOUR }),
-    account('codex-c', 'cut***@studio.example', 'plus', 'cooling', [q('5 小时', 34, 4), q('每周', 100, 38)], { resumesAt: now + 38 * HOUR }),
-    account('codex-d', 'pin***@icloud.com', 'pro', 'ready', [q('5 小时', 64, 2.2), q('每周', 23, 120)]),
-    account('codex-e', 'nig***@gmail.com', 'plus', 'expired', [], { message: '登录已失效，需要重新登录。' }),
-    account('codex-f', 'spa***@studio.example', 'plus', 'off', [], { checkedAt: null }),
-  ] },
-  { id: 'workbuddy', name: 'WorkBuddy', canLogin: true, canToggle: true, accounts: Array.from({ length: 36 }, (_, i) => {
-    const cooling = i % 7 === 3, expired = i === 29, off = i === 17;
-    const used = i % 11 === 5 ? 91 : i % 17 === 11 ? 100 : Math.round(rnd() * 88);
-    return account(`wb-${i + 1}`, `wor***${String(i + 1).padStart(2, '0')}`, i < 12 ? '国内版' : '国际版', off ? 'off' : expired ? 'expired' : cooling || used === 100 ? 'cooling' : 'ready',
-      expired ? [] : [q('积分', used, null)], cooling ? { resumesAt: now + (0.2 + rnd() * 3) * HOUR, message: '上游限流，正在冷却。' } : used === 100 ? { message: '上游额度用完了。' } : expired ? { message: '上游登录已失效，需要重新登录。' } : {});
-  }) },
-  { id: 'aws', name: 'AWS', canLogin: false, canToggle: false, accounts: [account('aws', 'Amazon Quick', null, 'ready', [])] },
+  platform('codex', 'Codex', crowd('codex', 42, { plans: ['plus', 'pro', 'team'], groups: ['主力', '备用'], tags: ['剪辑组', '寒假班'] }), ['gpt-6.3-astra', 'gpt-6.2-sol']),
+  platform('workbuddy', 'WorkBuddy', crowd('wb', 318, { kind: 'credit', plans: ['国内版', '国际版'], bad: 0.02, groups: ['国内', '国际'], tags: ['签到', '试用'] }), ['glm-5.3', 'kimi-k3', 'deepseek-v4-pro', 'deepseek-v4.1-flash']),
+  platform('claude', 'Claude', crowd('claude', 9, { plans: ['Pro', 'Max'], bad: 0, cold: 0.3 }), ['claude-sonnet-5-6', 'claude-opus-5-6']),
+  // 老后端的样子：没有 caps，只能看和刷新
+  { id: 'aws', name: 'AWS Quick', canLogin: false, canToggle: false, accounts: [account('aws', 'Amazon Quick', null, 'ready', [])] },
+  platform('antigravity', 'Antigravity', crowd('agy', 14, { bad: 0.2 }), ['gemini-4-neon']),
+  platform('gemini', 'Gemini CLI', crowd('gemini', 22, {}), ['gemini-4-neon', 'gemini-3.5-flash']),
+  platform('cursor', 'Cursor', crowd('cursor', 11, { kind: 'credit' }), ['cursor-auto']),
+  platform('copilot', 'GitHub Copilot', crowd('copilot', 6, { kind: 'credit', bad: 0, cold: 0 }), ['gpt-6.2-sol']),
+  platform('kiro', 'Kiro', crowd('kiro', 17, { kind: 'credit' }), ['claude-sonnet-5-6']),
+  platform('qoder', 'Qoder', crowd('qoder', 8, { kind: 'credit', bad: 1 }), ['qoder-auto']),
+  platform('trae', 'Trae', crowd('trae', 13, { kind: 'credit', bad: 0, cold: 1 }), ['trae-max']),
+  platform('codebuddy', 'CodeBuddy', crowd('cb', 25, { kind: 'credit' }), ['hunyuan-4']),
+  platform('grok', 'Grok', crowd('grok', 19, {}), ['grok-5']),
+  platform('cline', 'Cline', crowd('cline', 4, { kind: 'credit', bad: 0 }), ['cline-auto']),
+  platform('zai', 'Zai', crowd('zai', 7, { kind: 'credit' }), ['glm-5.3']),
+  platform('doubao', '豆包', crowd('doubao', 3, { kind: 'credit', bad: 0 }), ['doubao-2.0-pro']),
+  platform('xiaohuanxiong', '小浣熊', crowd('xhx', 5, { kind: 'credit' }), ['sensenova-7']),
+  platform('kuku', '库库 AI', [], ['ernie-6']),
+  platform('jimeng', '即梦', crowd('jm', 6, { kind: 'credit' }), ['seedream-5']),
+  platform('custom-1', '某某中转（自定义兼容接口）', [account('key', '钥匙 1', null, 'ready', [])], ['qwen4-max', 'qwen4-coder'], { caps: caps('web', 'device', 'proxy', 'group'), custom: { baseUrl: 'https://relay.example.com/v1' } }),
 ];
+const settings = new Map();
+const settingsOf = (p) => {
+  if (!settings.has(p.id)) settings.set(p.id, { strategy: 'quota', strategies: [{ id: 'quota', name: '剩余额度多的优先' }, { id: 'round', name: '轮流' }, { id: 'priority', name: '按优先级' }, { id: 'fill', name: '用完一个再换下一个' }], mapping: [{ from: 'gpt-6-mini', to: p.models?.[0] || '' }], proxyId: null, proxies });
+  return settings.get(p.id);
+};
 
 const failures = ['上游超时', '上游额度用完了。', '上游限流，正在冷却。'];
 const logs = Array.from({ length: 160 }, (_, i) => {
@@ -125,7 +159,7 @@ const overview = () => {
     members: { total: members.length, active7d: members.filter((m) => m.lastSeenAt > now - 7 * DAY).length, byPlan },
     today: week[6], week, models: modelUse().sort((a, b) => b.cost - a.cost),
     alerts: [
-      { level: 'warn', text: 'GPT 有 1 个账号要重新登录', page: 'pools' },
+      { level: 'bad', text: 'Qoder 没有可用账号', page: 'pools' },
       { level: 'warn', text: '2 位会员本周用量已用完', page: 'members' },
       { level: 'warn', text: '2 位会员还没有档位', page: 'members' },
     ],
@@ -202,6 +236,10 @@ function api(method, path, query, body) {
     codes.splice(i, 1); return [200, { ok: true }];
   }
   if (a === 'channels') {
+    if (!b && method === 'POST') {
+      const ch = { id: channels.length + 1, name: body.name, plans: body.plans, models: body.models, enabled: true, latencyMs: null, testedAt: null, used: 0 };
+      channels.push(ch); record(`新建线路 ${ch.name}`); return [200, ch];
+    }
     if (!b) return [200, empty ? [] : channels];
     const ch = channels.find((x) => x.id === Number(b));
     if (!ch) return fail(404, '没有这个线路。');
@@ -219,24 +257,57 @@ function api(method, path, query, body) {
     const view = (p) => (p.id === 'workbuddy' && locked
       ? { ...p, locked: true, accounts: [], message: '先输入 WorkBuddy 号池的面板密码。' }
       : { ...p, locked: false, accounts: empty ? [] : p.accounts });
-    if (!b) return [200, pools.map(view)];
+    if (!b) {
+      if (method === 'POST') {
+        const p = platform(`custom-${pools.length}`, body.name, [account('key', '钥匙 1', null, 'ready', [])], body.models, { caps: caps('web', 'device', 'proxy', 'group'), custom: { baseUrl: body.baseUrl } });
+        pools.push(p); record(`新建平台 ${p.name}`); return [200, p];
+      }
+      return [200, pools.map(view)];
+    }
     const pool = pools.find((p) => p.id === b);
-    if (!pool) return fail(404, '没有这个号池。');
+    if (!pool) return fail(404, '没有这个平台。');
     if (c === 'unlock') {
       if (body.password !== 'panel') return fail(403, '面板密码不对。');
       locked = false; return [200, { ok: true }];
     }
     if (c === 'login') {
-      if (!pool.canLogin) return fail(501, '这个号池还不能在这里登录。');
-      if (method === 'POST') { const id = 'l' + Date.now(); logins.set(id, Date.now()); return [200, { url: 'https://login.example.com/device', loginId: id }]; }
+      if (method === 'POST') { const id = 'l' + Date.now(); logins.set(id, Date.now()); return [200, { url: 'https://login.example.com/device', loginId: id, ...(body.method === 'device' ? { userCode: 'PINK-7Q2M' } : {}) }]; }
       return [200, Date.now() - logins.get(d) > 8000 ? { state: 'done', message: '' } : { state: 'waiting', message: '' }];
+    }
+    if (c === 'settings') {
+      const value = settingsOf(pool);
+      if (method === 'PATCH') Object.assign(value, body);
+      return [200, value];
+    }
+    if (!c) {
+      if (method === 'DELETE') { pools.splice(pools.indexOf(pool), 1); return [200, { ok: true }]; }
+      Object.assign(pool, { name: body.name, models: body.models, custom: { baseUrl: body.baseUrl } }); return [200, pool];
+    }
+    if (c === 'accounts' && !d && method === 'POST') {
+      const lines = String(body.text || '').split('\n').map((x) => x.trim()).filter(Boolean);
+      const failed = lines.map((x, i) => (x.length < 8 ? { line: i + 1, message: '认不出这个凭证' } : null)).filter(Boolean);
+      const added = lines.length - failed.length;
+      for (let i = 0; i < added; i++) pool.accounts.unshift(account(`new-${Date.now()}-${i}`, `new***${i + 1}@example.com`, 'plus', 'ready', []));
+      return [200, { added, failed }];
+    }
+    const change = (acc, patch) => {
+      Object.assign(acc, patch);
+      if (patch.enabled !== undefined) acc.state = patch.enabled ? (acc.resumesAt ? 'cooling' : 'ready') : 'off';
+      return acc;
+    };
+    if (c === 'accounts' && d === 'batch') {
+      const picked = pool.accounts.filter((x) => body.ids.includes(x.id));
+      if (body.action === 'delete') { pool.accounts = pool.accounts.filter((x) => !body.ids.includes(x.id)); return [200, { removed: body.ids }]; }
+      const failed = body.action === 'refresh' ? picked.filter((x) => x.state === 'expired').map((x) => ({ id: x.id, message: '上游登录已失效' })) : [];
+      const out = picked.map((x) => change(x, body.action === 'enable' ? { enabled: true } : body.action === 'disable' ? { enabled: false } : body.action === 'group' ? { group: body.group } : { checkedAt: Date.now() }));
+      record(`批量${{ enable: '启用', disable: '停用', group: '分组', refresh: '刷新' }[body.action]} ${pool.name} ${out.length} 个账号`);
+      return [200, { accounts: out, failed }];
     }
     const acc = pool.accounts.find((x) => x.id === d);
     if (!acc) return fail(404, '没有这个账号。');
     if (e === 'refresh') { acc.checkedAt = Date.now(); return [200, acc]; }
-    if (!pool.canToggle) return fail(501, '这个号池还不能在这里登录。');
-    acc.enabled = body.enabled; acc.state = body.enabled ? (acc.resumesAt ? 'cooling' : 'ready') : 'off';
-    record(`${acc.enabled ? '启用' : '停用'} ${pool.id} 账号 ${acc.name}`); return [200, acc];
+    if (method === 'DELETE') { pool.accounts = pool.accounts.filter((x) => x !== acc); return [200, { ok: true }]; }
+    record(`改 ${pool.name} 账号 ${acc.name}`); return [200, change(acc, body)];
   }
   if (a === 'logs') {
     let list = empty ? [] : query.get('kind') === 'admin' ? admin : logs;

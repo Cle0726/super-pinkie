@@ -1,4 +1,4 @@
-// 兑换码：一张张票券。开票两下：「开兑换码」→「开票」。
+// 兑换码表。开两下：「开兑换码」→「生成」。
 import { api } from '../api.js';
 import { h, icon, load, empty, toast, confirm, attempt, modal, segmented, secretOnce, loading, planName, PLAN_NAMES } from '../ui.js';
 import { date, stamp } from '../fmt.js';
@@ -18,7 +18,7 @@ export function codes(host, { alive }) {
     const amount = h('input', { type: 'number', min: '1', max: '200', value: '1', required: true, inputmode: 'numeric', 'aria-label': '张数', class: 'amount' });
     const note = h('input', { maxlength: '60', autocomplete: 'off' });
     const error = h('p', { class: 'form-error', role: 'alert' });
-    const submit = h('button', { type: 'submit', class: 'btn solid', autofocus: true }, '开票');
+    const submit = h('button', { type: 'submit', class: 'btn solid', autofocus: true }, '生成');
     const form = h('form', { onsubmit: async (e) => {
       e.preventDefault();
       error.textContent = '';
@@ -54,17 +54,12 @@ export function codes(host, { alive }) {
     paint();
   };
 
-  const ticket = (c) => h('li', { class: `ticket plan-${c.plan}${c.usedAt ? ' used' : ''}` },
-    h('div', { class: 'ticket-main' },
-      h('strong', null, planName(c.plan)),
-      h('span', { class: 'ticket-note', title: c.note }, c.note || ' '),
-      h('small', null, `${stamp(c.createdAt)} 开出`),
-    ),
-    h('div', { class: 'ticket-stub' },
-      c.usedAt
-        ? [h('span', { class: 'stamp' }, '已用'), h('span', { class: 'ticket-user', title: c.usedBy }, c.usedBy || '—'), h('small', null, stamp(c.usedAt))]
-        : h('button', { type: 'button', class: 'btn small quiet', 'aria-label': `作废 ${planName(c.plan)} 兑换码`, onclick: () => remove(c) }, icon('trash'), '作废'),
-    ),
+  const row = (c) => h('tr', { class: c.usedAt ? 'used' : '' },
+    h('td', null, h('span', { class: 'plan' }, planName(c.plan))),
+    h('td', { class: 'note-cell' }, h('span', { class: 'clip', title: c.note }, c.note)),
+    h('td', { class: 'num faint' }, stamp(c.createdAt)),
+    h('td', { class: 'by' }, c.usedAt ? `${c.usedBy || '—'} · ${stamp(c.usedAt)}` : ''),
+    h('td', { class: 'num' }, c.usedAt ? h('span', { class: 'badge' }, '已用') : h('button', { type: 'button', class: 'btn small quiet', 'aria-label': `作废 ${planName(c.plan)} 兑换码`, onclick: () => remove(c) }, icon('trash'), '作废')),
   );
 
   function paint() {
@@ -74,7 +69,9 @@ export function codes(host, { alive }) {
     }, name, h('b', null, String(list.filter(test).length)))));
     const shown = list.filter(FILTERS.find((f) => f[0] === filter)[2]).sort((a, b) => b.createdAt - a.createdAt);
     body.replaceChildren(shown.length
-      ? h('ul', { class: 'tickets' }, shown.map(ticket))
+      ? h('div', { class: 'ledger' }, h('table', { class: 'table codes' },
+        h('thead', null, h('tr', null, ['档位', '备注', '开出', '使用人', ''].map((t, i) => h('th', { scope: 'col', class: i === 2 ? 'num' : '' }, t)))),
+        h('tbody', null, shown.map(row))))
       : empty(list.length ? '这一类没有' : '还没开过兑换码', h('button', { type: 'button', class: 'btn solid', onclick: create }, '开兑换码')));
   }
 

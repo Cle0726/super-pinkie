@@ -26,8 +26,8 @@ const SORTS = {
 const monogram = (m) => h('span', { class: `monogram plan-${m.plan || 'none'}`, 'aria-hidden': 'true' }, [...m.displayName][0]?.toUpperCase() || '?');
 
 const stamps = (m) => [
-  !m.enabled && h('span', { class: 'stamp' }, '停用'),
-  isExpired(m) && h('span', { class: 'stamp' }, '过期'),
+  !m.enabled && h('span', { class: 'badge' }, '停用'),
+  isExpired(m) && h('span', { class: 'badge bad' }, '过期'),
 ];
 
 const expiryText = (m) => {
@@ -170,7 +170,6 @@ function detailDrawer(id, { apply, onClose, alive }) {
     nameInput.addEventListener('change', () => { const v = nameInput.value.trim(); if (v && v !== m.displayName) patch({ displayName: v }, '名字已改'); else nameInput.value = m.displayName; });
     body.replaceChildren(...[
       h('div', { class: 'pass' },
-        h('span', { class: 'seal', 'aria-hidden': 'true' }),
         nameInput,
         h('p', { class: 'handle' }, m.username),
         h('div', { class: 'stamps' }, stamps(m)),
@@ -194,7 +193,7 @@ function detailDrawer(id, { apply, onClose, alive }) {
       ),
       h('section', null, h('h3', null, `近 ${m.usage?.length || 30} 天`), m.usage?.some((u) => u.requests) ? usageBars(m.usage) : h('p', { class: 'faint' }, '没有用过')),
       m.models?.length > 0 && h('section', null, h('h3', null, '模型'),
-        h('ul', { class: 'plain' }, m.models.map((x) => h('li', { class: 'leader' }, h('span', null, x.model), h('i', { 'aria-hidden': 'true' }), h('small', null, `${int(x.requests)} 次`), h('strong', null, money(x.cost))))),
+        h('ul', { class: 'plain' }, m.models.map((x) => h('li', null, h('span', null, x.model), h('small', null, `${int(x.requests)} 次`), h('strong', null, money(x.cost))))),
       ),
       h('section', null, h('h3', null, '设备'),
         m.devices?.length

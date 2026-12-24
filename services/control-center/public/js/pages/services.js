@@ -1,4 +1,4 @@
-// 服务：每一项一枚火漆点，机器的盘和内存用同一把尺。
+// 服务：坏的排前面。
 import { api } from '../api.js';
 import { h, load, empty } from '../ui.js';
 import { measure } from '../measure.js';
@@ -18,24 +18,25 @@ function render({ services: list, host, backupAt }) {
   const down = list.filter((x) => !x.ok);
   const stale = !backupAt || Date.now() - backupAt > 36 * 3600e3;
   return [
-    h('section', { class: 'card service-list' },
+    h('section', { class: 'panel service-list' },
       list.length
         ? [
           h('h2', { class: down.length ? 'bad' : '' }, down.length ? `${down.length} 项异常` : '全部正常'),
           // 坏的排前面
-          h('ul', null, list.slice().sort((a, b) => a.ok - b.ok).map((x) => h('li', { class: x.ok ? 'up' : 'down' },
-            h('i', { class: 'wax', 'aria-hidden': 'true' }),
+          h('ul', null, list.slice().sort((a, b) => a.ok - b.ok).map((x) => h('li', null,
             h('div', null, h('strong', null, x.name), x.detail && h('small', null, x.detail)),
-            h('span', null, x.ok ? '正常' : '异常', x.since ? ` ${lasted(x.since)}` : ''),
+            h('span', { class: `state-dot ${x.ok ? 'ready' : 'expired'}` }, x.ok ? '正常' : '异常', x.since ? ` ${lasted(x.since)}` : ''),
           ))),
         ]
         : empty('没有服务'),
     ),
-    h('section', { class: 'card machine' },
+    h('section', { class: 'panel machine' },
       h('h2', null, '服务器'),
-      gauge('硬盘', host.diskPercent),
-      gauge('内存', host.memoryPercent),
-      h('div', { class: `backup${stale ? ' bad' : ''}` }, h('span', null, '上次备份'), h('strong', null, backupAt ? ago(backupAt) : '没有备份'), backupAt && h('small', null, stamp(backupAt))),
+      h('div', null,
+        gauge('硬盘', host.diskPercent),
+        gauge('内存', host.memoryPercent),
+        h('p', { class: `backup${stale ? ' bad' : ''}` }, h('span', null, '上次备份'), h('strong', null, backupAt ? ago(backupAt) : '没有备份'), backupAt && h('small', null, stamp(backupAt))),
+      ),
     ),
   ];
 }

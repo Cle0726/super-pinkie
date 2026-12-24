@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 const [out = 'shots', ...only] = process.argv.slice(2);
 const base = process.env.CONSOLE_URL || 'http://127.0.0.1:4178/console/';
 const browser = process.env.CHROME || ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/chromium'].find(existsSync);
-const profile = await mkdtemp(join(tmpdir(), 'console-shots-'));
+const profile = await mkdtemp(join(process.env.SHOTS_TMP || tmpdir(), 'console-shots-'));
 const proc = spawn(browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--hide-scrollbars', '--disable-extensions', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const wsUrl = await new Promise((resolve, reject) => {
   let buf = '';
@@ -41,30 +41,38 @@ const goto = async (url) => { await cdp('Page.navigate', { url: 'about:blank' })
 
 const click = (sel) => `document.querySelector(${JSON.stringify(sel)}).click()`;
 // [名字, 路由, 打开后要做的动作, 数据模式, 是否已登录, WorkBuddy 是否锁着]
+const key = (sel, k) => `document.querySelector(${JSON.stringify(sel)}).dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(k)},bubbles:true}))`;
 const SCENES = [
   ['login', '', null, 'ok', false],
   ['overview', '#/overview'],
   ['members', '#/members'],
   ['member', '#/members/103'],
   ['member-new', '#/members', click('.page-head .btn.solid')],
-  ['members-confirm', '#/members', click('.entry .row-actions .btn:not(:disabled)')],
   ['codes', '#/codes'],
-  ['codes-new', '#/codes', `${click('.page-head .btn.solid')}; setTimeout(() => document.querySelector('dialog form').requestSubmit(), 100)`],
-  ['member-plan', '#/members', click('.entry [role=radio]:nth-child(3)')],
   ['channels', '#/channels'],
-  ['channels-models', '#/channels', click('.route-edit')],
-  ['pools-locked', '#/pools', null, 'ok', true, true],
-  ['pools', '#/pools'],
-  ['pools-account', '#/pools', click('.bottle')],
+  ['channels-new', '#/channels', click('.page-head .btn.solid')],
+  ['platforms', '#/pools'],
+  ['platforms-locked', '#/pools', null, 'ok', true, true],
+  ['platforms-empty', '#/pools', null, 'empty'],
+  ['platforms-error', '#/pools', null, 'error'],
+  ['platforms-loading', '#/pools', null, 'slow'],
+  ['platforms-custom', '#/pools', click('.page-head .btn:not(.solid)')],
+  ['accounts', '#/pools/codex'],
+  ['accounts-many', '#/pools/workbuddy'],
+  ['accounts-selected', '#/pools/codex', `[1,2,4].forEach(i=>document.querySelectorAll('.accounts li input')[i].click())`],
+  ['accounts-detail', '#/pools/codex', click('.accounts li .arow')],
+  ['accounts-old', '#/pools/aws'],
+  ['accounts-none', '#/pools/kuku'],
+  ['accounts-locked', '#/pools/workbuddy', null, 'ok', true, true],
+  ['add-web', '#/pools/codex', click('[data-key=add]')],
+  ['add-device', '#/pools/codex', `${click('[data-key=add]')}; setTimeout(()=>${click('dialog [data-id=device]')},100)`],
+  ['add-import', '#/pools/codex', `${click('[data-key=add]')}; setTimeout(()=>${click('dialog [data-id=import]')},100)`],
+  ['add-channel', '#/pools/codex', click('[data-key=channel]')],
+  ['settings', '#/pools/codex?tab=settings'],
   ['logs', '#/logs'],
-  ['logs-admin', '#/logs?kind=admin'],
-  ['codes-used', '#/codes', click('[data-filter="used"]')],
   ['services', '#/services'],
-  ['members-empty', '#/members', null, 'empty'],
-  ['members-error', '#/members', null, 'error'],
-  ['overview-loading', '#/overview', null, 'slow'],
 ];
-const SIZES = { wide: [1440, 900, 1], narrow: [390, 844, 2] };
+const SIZES = { wide: [1440, 900, 1], mid: [1024, 768, 1], narrow: [390, 844, 2] };
 
 await mkdir(out, { recursive: true });
 for (const [name, route, action, mode = 'ok', signedIn = true, locked = false] of SCENES) {
@@ -80,9 +88,11 @@ for (const [name, route, action, mode = 'ok', signedIn = true, locked = false] o
       await goto(base + route);
       if (action) { await evaluate(action); await sleep(900); }
       const overflow = await evaluate('document.documentElement.scrollWidth - innerWidth');
+      const clipped = await evaluate(`[...document.querySelectorAll('.btn,.chip,.nav,.badge,.state-dot,.segmented button')].filter(e=>e.offsetParent&&e.scrollWidth>e.clientWidth+1).map(e=>e.textContent).slice(0,3).join('|')`);
+      if (clipped) problems.push(`${name} ${size} ${theme}: 挤字 ${clipped}`);
       if (overflow > 0) problems.push(`${name} ${size} ${theme}: 横向溢出 ${overflow}px`);
       // 有弹窗就按屏幕截，否则整页
-      const full = await evaluate(`document.querySelector('dialog[open]') ? 0 : Math.min(document.documentElement.scrollHeight, 2600)`);
+      const full = await evaluate(`document.querySelector('dialog[open]') ? 0 : Math.min(document.documentElement.scrollHeight, 1600)`);
       if (full > height) await cdp('Emulation.setDeviceMetricsOverride', { width, height: full, deviceScaleFactor: scale, mobile: size === 'narrow' });
       await sleep(250);
       const { data } = await cdp('Page.captureScreenshot', { format: 'png' });

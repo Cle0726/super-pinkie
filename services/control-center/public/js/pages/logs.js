@@ -33,7 +33,7 @@ export function logs(host, { alive, query }) {
 
   function table(rows) {
     const head = kind === 'admin' ? ['时间', '操作人', '操作'] : ['时间', '会员', '模型', '输入', '输出', '费用', '耗时', '结果'];
-    return h('table', { class: `log ${kind}` }, h('thead', null, h('tr', null, head.map((t, i) => h('th', { scope: 'col', class: kind === 'request' && i >= 3 && i <= 6 ? 'num' : '' }, t)))), rows);
+    return h('table', { class: `table log ${kind}` }, h('thead', null, h('tr', null, head.map((t, i) => h('th', { scope: 'col', class: kind === 'request' && i >= 3 && i <= 6 ? 'num' : '' }, t)))), rows);
   }
 
   function show() {
