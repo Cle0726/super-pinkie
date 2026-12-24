@@ -269,7 +269,7 @@ test('platforms: counts, account rows and quota arrive without anything secret',
   const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();
   await r.call('GET', 'platforms'); await settle();
   const {platforms} = (await r.call('GET', 'platforms')).body, gpt = platforms.find(item => item.id === 'codex'), claude = platforms.find(item => item.id === 'claude');
-  assert.deepEqual([gpt.total, gpt.ready, gpt.cooling, gpt.expired, gpt.flow], [2, 0, 1, 1, 'web']); assert.equal(claude.expired, 1);
+  assert.deepEqual([gpt.total, gpt.ready, gpt.cooling, gpt.expired, gpt.flow], [2, 0, 1, 1, 'web']); assert.deepEqual(gpt.windows, [{name: '5 小时', resetsAt: NOW + 60_000, usedPercent: 100}, {name: '每周', resetsAt: NOW + 9000_000, usedPercent: 40}]); assert.equal(claude.expired, 1);
   const {accounts: [a, b]} = (await r.call('GET', 'platforms/codex/accounts')).body;
   assert.deepEqual([a.name, a.state, a.plan, a.resumesAt, a.priority, a.success, a.quota.map(item => item.name)], ['som***@mail.com', 'cooling', 'plus', NOW + 60_000, 3, 9, ['5 小时', '每周']]);
   assert.equal(b.state, 'expired'); assert.ok(!JSON.stringify([a, b]).includes('someone'));

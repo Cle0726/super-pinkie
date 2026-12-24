@@ -47,7 +47,7 @@
 ## 平台（新，替代「号池」；旧 `pools` 接口在新页面上线后删）
 平台分两种：`kind: "account"` 里面是账号；`kind: "custom"` 是自定义兼容平台，里面是钥匙和模型。按钮照 `can` 和 `flow` 显示，没有的能力不显示。
 - `GET api/platforms` → `{message, platforms:[…]}`。`message` 不空 = 平台内核没回应（老平台照样有）。
-  账号平台：`{id,name,kind:"account",flow:"web"|"device"|null,can:{toggle,refresh,remove,edit,models},locked,message,ready,cooling,expired,off,total}`
+  账号平台：`{id,name,kind:"account",flow:"web"|"device"|null,can:{toggle,refresh,remove,edit,models},locked,message,ready,cooling,expired,off,total,windows:[{name,usedPercent,resetsAt}]}`。windows = 整个平台每个额度窗口的平均用量
   自定义平台：同上再加 `{baseUrl,enabled,keys:数量,models:[{name,alias}]}`
 - `GET api/platforms/:id/accounts` → `{accounts:[{id,name,plan,enabled,state:"ready"|"cooling"|"expired"|"off",quota:[{name,usedPercent,resetsAt}],resumesAt,checkedAt,checking,message,priority,note,group,tags:[],success,failed,addedAt}]}`。额度在后面慢慢补，`checking` 为 true 时隔几秒再取一次；success / failed 可能是 null
 - `PATCH api/platforms/:id/accounts` `{ids:[…], enabled?, group?, tags?, priority?, note?, proxyUrl?}` → `{done:[id], failed:[{id,message}]}`。一次最多 500 个；`can.edit` 为 false 的平台只能改 enabled / group / tags；代理只写不读

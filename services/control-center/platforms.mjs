@@ -107,7 +107,18 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
   // 几百个号不等额度：先把手上的给出去，过期的在后面慢慢补。
   const lookLater = (platform, rows) => { const stale = rows.filter(row => !row.disabled && !(now() - (seen.get(quotaKey(platform, row))?.at ?? 0) < FRESH)); if (known(platform).quota && stale.length) void each(stale, row => look(platform, row)); };
   const marksOf = platform => new Map(db.prepare('SELECT account, grp, tags FROM account_marks WHERE platform = ?').all(platform).map(row => [row.account, row]));
-  const tally = accounts => { const counts = {ready: 0, cooling: 0, expired: 0, off: 0}; for (const item of accounts) counts[item.state]++; return {...counts, total: accounts.length}; };
+  // 平台额度：还能登录的账号，每个窗口平均用了多少、最早什么时候重置。
+  function windowsOf(accounts) {
+    const by = new Map();
+    for (const item of accounts) if (item.enabled && item.state !== 'expired') for (const {name, usedPercent, resetsAt} of item.quota) {
+      const row = by.get(name) ?? {name, sum: 0, count: 0, resetsAt: null};
+      row.sum += usedPercent; row.count++;
+      if (resetsAt && (!row.resetsAt || resetsAt < row.resetsAt)) row.resetsAt = resetsAt;
+      by.set(name, row);
+    }
+    return [...by.values()].map(({sum, count, ...row}) => ({...row, usedPercent: Math.round(sum / count)}));
+  }
+  const tally = accounts => { const counts = {ready: 0, cooling: 0, expired: 0, off: 0}; for (const item of accounts) counts[item.state]++; return {...counts, total: accounts.length, windows: windowsOf(accounts)}; };
   const blank = {group: '', tags: [], priority: 0, note: '', success: null, failed: null, addedAt: null, checking: false};
   const legacyRows = async pool => { const marks = marksOf(pool.id); return (await pool.list()).map(row => ({...blank, ...row, group: marks.get(row.id)?.grp ?? '', tags: JSON.parse(marks.get(row.id)?.tags ?? '[]')})); };
   const can = platform => (legacy(platform) ? {toggle: Boolean(legacy(platform).setEnabled), refresh: Boolean(legacy(platform).refresh), remove: false, edit: false, models: false} : {toggle: true, refresh: true, remove: true, edit: true, models: true});
@@ -122,7 +133,7 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
     try {
       const [rows, custom] = await Promise.all([files(), compat()]), groups = Map.groupBy(rows, typeOf), ids = [...new Set([...PLATFORMS.map(item => item.id), ...groups.keys()])];
       core_ = ids.map(id => { const mine = groups.get(id) ?? [], marks = marksOf(id); lookLater(id, mine); return {id, name: known(id).name, kind: 'account', flow: known(id).login ? known(id).flow : null, can: can(id), locked: false, message: '', ...tally(mine.map(row => account(id, row, marks)))}; });
-      core_.push(...custom.map(item => ({...customView(item), flow: null, can: {toggle: true, refresh: false, remove: true, edit: true, models: true}, locked: false, message: '', ready: item.disabled ? 0 : 1, cooling: 0, expired: 0, off: item.disabled ? 1 : 0, total: 1})));
+      core_.push(...custom.map(item => ({...customView(item), flow: null, can: {toggle: true, refresh: false, remove: true, edit: true, models: true}, locked: false, message: '', ready: item.disabled ? 0 : 1, cooling: 0, expired: 0, off: item.disabled ? 1 : 0, total: 1, windows: []})));
     } catch (error) { message = error instanceof HttpError ? error.message : '平台内核没有回应。'; }
     return {platforms: [...core_, ...await old], message};
   }
