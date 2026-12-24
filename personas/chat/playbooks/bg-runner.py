@@ -318,9 +318,18 @@ def terminate_pid(pid: int) -> bool:
 def write_json_atomic(target: Path, payload: Dict[str, Any]) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     tmp = target.parent / f".{target.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+    delays = (0.02, 0.04, 0.06, 0.08, 0.1, 0.15, 0.2)
     try:
         tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        os.replace(str(tmp), str(target))
+        for attempt in range(len(delays) + 1):
+            try:
+                os.replace(str(tmp), str(target))
+                return
+            except OSError as exc:
+                transient = isinstance(exc, PermissionError) or getattr(exc, "winerror", None) in (5, 32)
+                if not transient or attempt >= len(delays):
+                    raise
+                time.sleep(delays[attempt])
     finally:
         try:
             if tmp.exists():
