@@ -456,11 +456,12 @@ test('explicit upstream effort metadata is honored without replacing a custom ca
 test('upstream IDs whose model name cannot be recognised are not added; the picker hides the same ones', async () => {
   const fs = await import('node:fs');
   const doubao = ['doubao-web/auto', 'doubao-web/expert', 'doubao-web/fast', 'doubao-web/think'];
-  const named = ['gpt-6-sol', 'claude-cli/claude-opus-4-8', 'workbuddy/glm-5.3', 'workbuddy/hy4flash-free', 'gemini-3.6-flash-high', 'o4-mini', 'qwen3-coder-next', 'kimi-k3.1', 'mimo-v2.6-pro', 'step-5-preview', 'workbuddy/space-bunny', 'tab_flash_lite_preview', 'grok-4.7', 'deepseek-v4-pro', 'minimax-m3', 'codex-auto-review', ...doubao];
-  const unnamed = ['workbuddy/auto', 'auto', 'github-copilot/copilot-search-a', 'memory4-dream', 'github-copilot/mai-code-1-flash-secondary', 'future-model', 'x'];
+  const named = ['gpt-6-sol', 'claude-cli/claude-opus-4-8', 'workbuddy/glm-5.3', 'workbuddy/hy4flash-free', 'gemini-3.6-flash-high', 'o4-mini', 'qwen3-coder-next', 'kimi-k3.1', 'mimo-v2.6-pro', 'step-5-preview', 'workbuddy/space-bunny', 'tab_flash_lite_preview', 'grok-4.7', 'deepseek-v4-pro', 'minimax-m3', 'codex-auto-review', 'spark-x2.6', 'spark-lite', 'generalv3.5', '4.0Ultra', 'typhoon-v2.5-30b-a3b-instruct', 'phi-4', 'vendor/subq-savant-1.4:free', ...doubao];
+  const unnamed = ['workbuddy/auto', 'auto', 'github-copilot/copilot-search-a', 'memory4-dream', 'github-copilot/mai-code-1-flash-secondary', 'future-model', 'x', 'smart', 'openai', 'plugsky-lite', 'workbuddy/default-model'];
   for (const id of named) assert.ok(recognizedModelId(id), id);
   for (const id of unnamed) assert.ok(!recognizedModelId(id), id);
   assert.deepEqual(newModelEntries([], [...named.slice(0, 3), ...unnamed]).map((entry) => entry.id), named.slice(0, 3));
+  assert.equal(newModelEntries([], ['spark-x2.6'])[0].name, '讯飞星火 X2.6');
   const config = {models: {providers: {fixture: {baseUrl: 'https://example.invalid/v1', apiKey: 'fixture', models: [{id: 'memory4-dream', name: 'Memory4 Dream'}]}}}};
   const api = {runtime: {config: {current: () => config, mutateConfigFile: async ({mutate}) => mutate(config)}}};
   const upstream = ['gpt-6-sol', 'auto', 'copilot-search-a', 'memory4-dream', ...doubao, 'doubao-web/image', 'doubao-web/video'];
