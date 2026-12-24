@@ -48,20 +48,9 @@ jobs:
           npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
           npx --prefix "$deps" playwright install --with-deps chromium
           echo "NODE_PATH=$deps/node_modules" >> "$GITHUB_ENV"
-      - name: Capture the glass baselines (3x repeat, 0 px jitter required)
+      - name: Verify the committed glass set and the workbench contrast test against the glass core
         shell: bash
-        run: |
-          set +e
-          env -u CI -u GITHUB_ACTIONS PINKIE_VISUAL_UPDATE=1 PINKIE_VISUAL_REPEAT=3 PINKIE_VISUAL_REPORT=1 \
-            node --test --test-reporter=tap tests/visual-real-baseline.test.mjs 2>&1 | tee capture.tap
-          echo "capture exit=${PIPESTATUS[0]}"
-          git status --porcelain tests/visual/real-baseline
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: tmp-glass-baseline-${{ matrix.os }}
-          path: |
-            tests/visual/real-baseline
-            tests/visual/diff-real
-            capture.tap
-          if-no-files-found: warn
+        env:
+          PINKIE_VISUAL_REPEAT: "3"
+          PINKIE_VISUAL_REPORT: "1"
+        run: node --test --test-reporter=tap tests/visual-real-baseline.test.mjs tests/workbench-contrast-real.test.mjs 2>&1 | tail -n 200; exit "${PIPESTATUS[0]}"
