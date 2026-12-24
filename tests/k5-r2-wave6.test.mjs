@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
+import {findSkinRules, selectorKey} from './helpers/native-skin-style.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -59,12 +60,17 @@ test('P1-N4 夜间空心星描边提到 #6F617D，实心星不变', async () => 
   }
 });
 
-test('P2-N1 夜间未来周格 opacity 提到 .68，白天仍是 .4', () => {
-  const css = read('ui/injections/laolao-desk-reward.css');
-  const day = css.split('\n').find(line => line === '#pinkie-study-desk .pk-week-cell[data-state="future"]{opacity:.4}');
-  assert.ok(day, '白天未来周格 opacity 应保持 .4');
-  const night = css.split('\n').find(line => line === '#pinkie-study-desk[data-theme="night"] .pk-week-cell[data-state="future"]{opacity:.68}');
-  assert.ok(night, '缺少夜间未来周格 opacity:.68 规则');
+test('P2-N1 夜间未来周格 opacity 提到 .68，白天仍是 .4', async () => {
+  for (const [selector, opacity] of [
+    ['#pinkie-study-desk .pk-week-cell[data-state="future"]', '0.4'],
+    ['#pinkie-study-desk[data-theme="night"] .pk-week-cell[data-state="future"]', '0.68'],
+  ]) {
+    const rules = (await findSkinRules(selector, {property: 'opacity'})).filter(rule =>
+      selectorKey(rule.selector) === selectorKey(selector) && rule.at.length === 0);
+    assert.equal(rules.length, 1, `缺少原生未来周格规则 ${selector}`);
+    assert.equal(rules[0].decl.opacity, opacity);
+    assert.equal(rules[0].important.includes('opacity'), false);
+  }
 });
 
 test('P1-N5 工作台分屏：项目路径限宽、模型选择器保留可读最小宽度，不再挤成「H」', () => {
@@ -99,8 +105,10 @@ test('P2-N8 白板缩放提示按平台显示 ⌘ / Ctrl', () => {
 });
 
 test('本波剩余注入文件的行数与 !important 计数与基线/例外一致（棘轮）', () => {
+  const retired = 'ui/injections/laolao-desk-reward.css';
+  assert.equal(fs.existsSync(path.join(ROOT, retired)), false, '奖励层旧表已由内核接管');
+  assert.equal(Object.hasOwn(baseline.injections, retired), false, '已退役的旧表不再占用棘轮基线');
   const files = [
-    'ui/injections/laolao-desk-reward.css',
     'ui/injections/laolao-workbench.css',
     'ui/injections/laolao-metre-engine.css',
     'ui/injections/laolao-whiteboard.js',
