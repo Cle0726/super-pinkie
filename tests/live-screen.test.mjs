@@ -1,0 +1,145 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createLiveScreen, parseInput, registerLiveScreen, startWorker} from '../services/mode-architecture/live-screen.mjs';
+import {createWorker} from '../services/mode-architecture/live-worker.mjs';
+
+const phone = {who: 'phone-1', name: '我的手机'}, other = {who: 'phone-2', name: '平板'};
+function rig(options = {}) {
+  let screen = 'a', clock = 0;
+  const jobs = [];
+  const worker = {stop() {}, async run(job) {
+    jobs.push(job);
+    if (job.op !== 'frame') return {ok: true};
+    return job.seen === screen ? {same: true, hash: screen} : {hash: screen, data: 'jpeg-' + screen, width: 640, height: 400, screenWidth: 2560, screenHeight: 1600};
+  }};
+  const live = createLiveScreen({worker, pollMs: 5, now: () => Date.now() + clock, ...options});
+  return {live, jobs, show: next => { screen = next; }, skip: ms => { clock += ms; }};
+}
+
+test('frame: first frame, unchanged, then the next one as soon as the screen changes', async () => {
+  const {live, show} = rig();
+  const first = await live.frame({}, phone);
+  assert.equal(first.data, 'jpeg-a');
+  assert.deepEqual(await live.frame({after: first.id}, phone), {id: 'a', unchanged: true});
+  const waiting = live.frame({after: first.id, waitMs: 2000}, phone);
+  setTimeout(() => show('b'), 20);
+  assert.equal((await waiting).data, 'jpeg-b');
+});
+
+test('frame: two phones share one capture; a late phone still gets the picture', async () => {
+  const {live, jobs} = rig();
+  const [one, two] = await Promise.all([live.frame({}, phone), live.frame({}, other)]);
+  assert.equal(jobs.length, 1);
+  assert.equal(one.data, two.data);
+  assert.equal((await live.frame({}, {who: 'late', name: ''})).data, 'jpeg-a');
+});
+
+test('input needs control, and only one device holds it', async () => {
+  const {live, jobs} = rig();
+  await assert.rejects(live.input({kind: 'click', x: 0.5, y: 0.5}, phone), /先接管/);
+  assert.equal(live.control({action: 'take'}, phone).control.mine, true);
+  assert.throws(() => live.control({action: 'take'}, other), /我的手机/);
+  assert.throws(() => live.control({action: 'release'}, other), /不在你手上/);
+  await assert.rejects(live.input({kind: 'click', x: 0.5, y: 0.5}, other), /先接管/);
+  await live.input({kind: 'click', x: 0.5, y: 0.25}, phone);
+  assert.deepEqual(jobs, [{op: 'input', kind: 'click', x: 0.5, y: 0.25, button: 'left', count: 1}]);
+});
+
+test('takeover interrupts the running steps, holds the next one, and asks for a fresh look after hand-back', async () => {
+  let interrupted = 0;
+  const {live} = rig({interrupt: () => { interrupted += 1; }});
+  assert.equal(await live.gate('computer_flow', {}, 's'), undefined);
+  live.control({action: 'take'}, phone);
+  assert.equal(interrupted, 1);
+  let settled = false;
+  const held = live.gate('computer_flow', {}, 's').then(reason => { settled = true; return reason; });
+  await new Promise(resolve => setTimeout(resolve, 30));
+  assert.equal(settled, false);
+  assert.equal(await live.gate('read', {}, 's'), undefined, '不动电脑的工具不受影响');
+  live.control({action: 'release'}, phone);
+  assert.match(await held, /已经交还/);
+  assert.equal(await live.gate('computer_flow', {}, 's'), undefined, '只提醒一次');
+});
+
+test('hand-back between two steps is still noticed; looking at the screen is allowed at once', async () => {
+  const {live} = rig();
+  const visit = async () => { live.control({action: 'take'}, phone); await live.input({kind: 'text', text: 'x'}, phone); live.control({action: 'release'}, phone); };
+  await visit();
+  assert.match(await live.gate('computer', {action: 'click'}), /已经交还/);
+  await visit();
+  assert.equal(await live.gate('computer', {action: 'get_desktop_state'}), undefined);
+  assert.equal(await live.gate('computer', {action: 'click'}), undefined);
+});
+
+test('a phone that vanishes while in control does not hand the computer back silently', async () => {
+  const {live, skip} = rig({silentMs: 1000});
+  live.control({action: 'take'}, phone);
+  skip(1500);
+  assert.match(await live.gate('computer_flow'), /离开了/);
+  assert.equal((await live.status({}, other)).control, null);
+});
+
+test('status waits for a change and tells the phone when the computer is being used', async () => {
+  const {live} = rig();
+  const {rev} = await live.status({}, phone);
+  const waiting = live.status({rev, waitMs: 2000}, phone);
+  await live.gate('computer_flow', {}, 'agent:main:main');
+  assert.deepEqual((({tool, session}) => ({tool, session}))((await waiting).working), {tool: 'computer_flow', session: 'agent:main:main'});
+});
+
+test('switched off: no picture, no takeover', async () => {
+  const {live} = rig({allowed: () => false});
+  await assert.rejects(live.frame({}, phone), /没有开放/);
+  assert.throws(() => live.control({action: 'take'}, phone), /没有开放/);
+});
+
+test('input is validated before it reaches the computer', () => {
+  assert.deepEqual(parseInput({kind: 'key', keys: 'Ctrl+C'}), {kind: 'key', keys: ['ctrl', 'c']});
+  assert.deepEqual(parseInput({kind: 'scroll', x: 0, y: 1, direction: 'down', amount: 999}).amount, 20);
+  for (const bad of [{kind: 'click', x: 1.2, y: 0}, {kind: 'click', x: NaN, y: 0}, {kind: 'key', keys: 'ctrl+banana'}, {kind: 'key', keys: ''}, {kind: 'text', text: ''}, {kind: 'text', text: 'a'.repeat(2001)}, {kind: 'scroll', x: 0, y: 0, direction: 'in'}, {kind: 'exec'}]) assert.throws(() => parseInput(bad), {plain: true});
+});
+
+test('worker: taps use the pixels of the last capture, one job at a time', async () => {
+  const calls = [];
+  const photon = {PhotonImage: {new_from_byteslice: () => ({get_width: () => 640, get_height: () => 400, get_bytes_jpeg: () => Buffer.from('j'), free() {}})}};
+  const run = createWorker({photon, call: async (tool, args) => { calls.push([tool, args]); return {data: {screen_width: 2560, screen_height: 1600}, image: Buffer.from('png').toString('base64')}; }});
+  const got = await run({op: 'frame', maxEdge: 640, quality: 50});
+  assert.deepEqual([got.width, got.screenWidth], [640, 2560]);
+  assert.deepEqual(await run({op: 'frame', maxEdge: 640, quality: 50, seen: got.hash}), {same: true, hash: got.hash});
+  await run({op: 'input', kind: 'click', x: 0.5, y: 1, button: 'right', count: 1});
+  assert.deepEqual((({x, y, button}) => [x, y, button])(calls.at(-1)[1]), [320, 399, 'right']);
+  await run({op: 'input', kind: 'key', keys: ['ctrl', 's']});
+  assert.equal(calls.at(-1)[0], 'hotkey');
+  await run({op: 'input', kind: 'key', keys: ['enter']});
+  assert.deepEqual([calls.at(-1)[0], calls.at(-1)[1].key], ['press_key', 'return']);
+});
+
+test('worker process: missing driver is a clear message, not a hang', {skip: process.platform === 'darwin'}, async () => {
+  const worker = startWorker({root: new URL('./live-screen.test.mjs', import.meta.url).href});
+  try { await assert.rejects(worker.run({op: 'frame', maxEdge: 320, quality: 40}), /缺少画面组件/); } finally { worker.stop(); }
+});
+
+test('registered once per process, with per-method scopes and the client identity', async () => {
+  const slot = {}, methods = new Map(), hooks = [];
+  const api = {registerGatewayMethod: (name, handler, options) => methods.set(name, {handler, ...options}), on: name => hooks.push(name)};
+  const {live} = rig();
+  slot[Symbol.for('pinkie.liveScreen')] = live;
+  assert.equal(registerLiveScreen(api, {slot}), registerLiveScreen(api, {slot}));
+  assert.equal(methods.get('pinkie.live.input').scope, 'operator.write');
+  let reply;
+  await methods.get('pinkie.live.control').handler({params: {action: 'take'}, client: {connect: {device: {id: 'd1'}, client: {displayName: '小米'}}}, respond: (...args) => { reply = args; }});
+  assert.equal(reply[1].control.name, '小米');
+  assert.ok(hooks.includes('before_tool_call'));
+});
+
+test('phone picture: Pinkie\'s own pointer is drawn in, moves on its own, and is asked for only while she works', async () => {
+  const drawn = [], photon = {watermark: (_picture, _arrow, x, y) => drawn.push([Number(x), Number(y)]), PhotonImage: class { static new_from_byteslice() { return {get_width: () => 640, get_height: () => 400, get_bytes_jpeg: () => Buffer.from('j'), free() {}}; } free() {} }};
+  const call = async () => ({data: {screen_width: 1280, screen_height: 800}, image: 'AA=='}); call.raw = async () => ({data: {enabled: true, position: {x: 3, y: 4}}});
+  const run = createWorker({photon, call}), at = pointer => run({op: 'frame', maxEdge: 640, quality: 50, pointer});
+  const plain = await at(undefined), here = await at({x: 200, y: 100}), moved = await at({x: 300, y: 100});
+  assert.deepEqual(drawn, [[100, 50], [150, 50]]); assert.equal(new Set([plain.hash, here.hash, moved.hash]).size, 3, '画面没变、指针动了也算新的一帧');
+  assert.equal((await at({x: 5000, y: 1})).hash, plain.hash, '指针在别的屏幕上就不画'); assert.deepEqual(await run({op: 'pointer'}), {x: 3, y: 4});
+  const jobs = []; let asked = 0; const live = createLiveScreen({worker: {run: async job => { jobs.push(job); return {hash: String(jobs.length), data: 'x'}; }, stop() {}}, pointer: async () => { asked += 1; return {x: 1, y: 2}; }});
+  await live.frame({}, {who: 'p'}); assert.equal(asked, 0); await live.gate('computer', {action: 'click'}, 's'); await live.frame({}, {who: 'p'});
+  assert.deepEqual([asked, jobs[0].pointer, jobs[1].pointer], [1, undefined, {x: 1, y: 2}]);
+});

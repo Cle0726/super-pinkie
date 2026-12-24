@@ -229,6 +229,36 @@ class WindowsNativeTests(unittest.TestCase):
         again = WindowsNative(FakeBridge(), self.settings)
         self.assertFalse(again._awake_enabled)
 
+    def _stay(self, until_ms):
+        (self.settings.parent / windows_native.STAY_AWAKE_FILE).write_text(json.dumps({"until": until_ms}), encoding="utf-8")
+
+    def test_phone_link_keeps_awake_past_the_cap_until_the_mark_lapses(self):
+        posted, clock = self._awake_rig()
+        self.native._awake_tick()
+        self.assertEqual(self._awake(posted), [])
+        self._stay((time.time() + 60) * 1000)
+        with mock.patch.object(WindowsNative, "_battery_ok", return_value=True):
+            self.native._awake_tick()
+            clock[0] += windows_native.AWAKE_CAP_S * 3
+            self.native._awake_tick()
+            self.assertEqual(self._awake(posted), [True])
+            self._stay((time.time() - 1) * 1000)              # gateway gone: nobody renews the mark
+            self.native._awake_tick()
+        self.assertEqual(self._awake(posted), [True, False])
+
+    def test_phone_link_mark_yields_to_low_battery_the_switch_and_junk(self):
+        posted, _ = self._awake_rig()
+        self._stay((time.time() + 60) * 1000)
+        with mock.patch.object(WindowsNative, "_battery_ok", return_value=False):
+            self.native._awake_tick()
+        self._stay("soon")
+        self.native._awake_tick()
+        (self.settings.parent / windows_native.STAY_AWAKE_FILE).write_text("[1", encoding="utf-8")
+        self.native._awake_tick()
+        self._stay((time.time() + 60) * 1000)
+        self.native.handle({"type": "setAwake", "enabled": False})
+        self.assertEqual(self._awake(posted), [])
+
     def test_awake_default_and_bad_setting(self):
         self.assertIs(self.native._awake_enabled, windows_native.AWAKE_DEFAULT)
         self.settings.write_text(json.dumps({"awake": "yes"}), encoding="utf-8")

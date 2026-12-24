@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {createRequire} from 'node:module';
 import {createLinkServer, createRelay, openStore} from '../services/cloud-link/server.mjs';
-import {startPhoneLink} from '../services/mode-architecture/phone-link.mjs';
+import {isPhoneConnect, JOIN, startPhoneLink} from '../services/mode-architecture/phone-link.mjs';
 import {OPEN, TEXT, encode, decode, safeCode, safeReason} from '../services/mode-architecture/phone-link-protocol.mjs';
 
 const {WebSocketServer, WebSocket} = createRequire(import.meta.url)('ws');
@@ -51,7 +51,7 @@ async function rig(t, options = {}) {
   const device = async (platform, user = 'alice') => { const r = await api('POST', '/devices', {user, body: {name: `${user} ${platform}`, platform, version: '1'}}); assert.equal(r.status, 200, JSON.stringify(r.body)); return {id: r.body.device.id, ...r.body}; };
   const computer = async (dev, extra = {}) => {
     const states = [];
-    const l = startPhoneLink({url: `ws://127.0.0.1:${port}/pinkie/v1/link/host`, linkToken: dev.link_token, gatewayUrl: `ws://127.0.0.1:${gatewayPort}`, onState: s => states.push(s), minDelayMs: 20, maxDelayMs: 50, ...extra});
+    const l = startPhoneLink({url: `ws://127.0.0.1:${port}/pinkie/v1/link/host`, linkToken: dev.link_token, gatewayUrl: `ws://127.0.0.1:${gatewayPort}`, onState: s => states.push(s), minDelayMs: 20, maxDelayMs: 50, admit: () => true, ...extra});
     links.push(l); await until(() => states.includes('online'), 'computer online');
     return Object.assign(l, {states});
   };
@@ -88,6 +88,22 @@ test('the gateway always sees a forwarded client, never a local one', async t =>
   assert.equal(r.seen[0]['x-pinkie-link'], undefined);
 });
 
+test('only the phone app gets through: nothing can pose as the local console to skip pairing', async t => {
+  const r = await rig(t), pc = await r.device('windows'), ph = await r.device('android');
+  await r.computer(pc, {admit: isPhoneConnect});
+  const connect = (id, device = {id: 'd', publicKey: 'k'}) => JSON.stringify({type: 'req', id: '1', method: 'connect', params: {client: {id}, device}});
+  const app = await r.phone(ph, pc.id);
+  app.send(connect('openclaw-android')); app.send('later frames are not inspected');
+  await until(() => app.inbox.length === 3, 'phone app admitted');
+  const apple = await r.phone(ph, pc.id); apple.send(Buffer.from(connect('openclaw-ios'))); await until(() => apple.inbox.length === 2, 'the iOS app sends its JSON as binary frames');
+  for (const first of [connect('openclaw-control-ui'), connect('gateway-client'), connect('cli'), connect('openclaw-android', null), '{"type":"req","method":"health"}', 'nonsense', Buffer.from(connect('openclaw-control-ui')), Buffer.from('nonsense')]) {
+    const ws = await r.phone(ph, pc.id);
+    ws.send(first);
+    assert.equal((await ws.closed).code, 4005);
+    assert.ok(ws.inbox.length <= 1, 'the gateway never answered it');
+  }
+});
+
 test('another account can neither see, reach nor remove my computer', async t => {
   const r = await rig(t), pc = await r.device('windows'), evil = await r.device('android', 'bob');
   await r.computer(pc);
@@ -97,6 +113,17 @@ test('another account can neither see, reach nor remove my computer', async t =>
   await r.api('POST', '/events', {link: pc.link_token, body: {kind: 'done', title: '私事'}});
   assert.deepEqual((await r.api('GET', '/events', {link: evil.link_token})).body.events, []);
   assert.equal((await r.api('GET', '/devices')).body.devices[0].online, true);
+});
+
+test('a phone lists its own computers with nothing but its device credential', async t => {
+  const r = await rig(t), pc = await r.device('windows'), ph = await r.device('android'), stranger = await r.device('android', 'bob');
+  await r.computer(pc);
+  const mine = await r.api('GET', '/devices', {link: ph.link_token});
+  assert.equal(mine.body.self, ph.id);
+  assert.deepEqual(mine.body.devices.map(d => [d.id, d.online]).sort(), [[pc.id, true], [ph.id, undefined]].sort());
+  assert.deepEqual((await r.api('GET', '/devices', {link: stranger.link_token})).body.devices.map(d => d.id), [stranger.id]);
+  assert.equal((await r.api('GET', '/devices', {link: 'x'.repeat(43)})).status, 401);
+  assert.ok(!/token|sid/.test(JSON.stringify(mine.body)));
 });
 
 test('bad or missing credentials are refused everywhere', async t => {
@@ -201,4 +228,26 @@ test('frames and close codes', () => {
   assert.equal(decode(Buffer.from([0, 0, 0, 1, 9])), null); assert.equal(decode(Buffer.alloc(3)), null); assert.equal(OPEN, 1);
   assert.equal(safeCode(1000), 1000); assert.equal(safeCode(4321), 4321); assert.equal(safeCode(1006), 1011); assert.equal(safeCode(undefined), 1011);
   assert.ok(Buffer.byteLength(safeReason('好'.repeat(100))) <= 123);
+});
+
+test('a phone on the same account joins without any code; another account cannot even reach the computer', async t => {
+  const r = await rig(t), pc = await r.device('windows'), ph = await r.device('android'), asked = [];
+  await r.computer(pc, {admit: isPhoneConnect, join: async device => { asked.push(device); return {token: 'one-time'}; }});
+  const a = await r.phone(ph, pc.id, true); a.send(JOIN);
+  assert.equal((await a.closed).code, 1000);
+  assert.deepEqual(JSON.parse(a.inbox.at(-1)), {type: 'pinkie.join', bootstrapToken: 'one-time'}); assert.deepEqual(asked, [ph.id]);
+  const other = await r.device('android', TOKENS.bob);
+  await assert.rejects(r.phone(other, pc.id), {status: 404}); assert.equal(asked.length, 1);
+  // 说过 join 的那条连接不能接着当网关用；冒充控制台照样被断开。
+  const b = await r.phone(ph, pc.id); b.send('{"type":"req","id":"1","method":"connect","params":{"client":{"id":"openclaw-control-ui"}}}');
+  assert.equal((await b.closed).code, 4005);
+});
+
+test('joining is refused when switched off, broken, or asked for too often', async t => {
+  const r = await rig(t), pc = await r.device('windows'), ph = await r.device('android');
+  const broken = await r.computer(pc, {admit: isPhoneConnect, join: async () => { throw new Error('x'); }});
+  const a = await r.phone(ph, pc.id); a.send(JOIN); assert.equal((await a.closed).code, 4006); broken.stop();
+  let given = 0; await r.computer(pc, {admit: isPhoneConnect, join: async () => ({token: `t${given += 1}`})});
+  const codes = []; for (let i = 0; i < 11; i += 1) { const ws = await r.phone(ph, pc.id); ws.send(JOIN); codes.push((await ws.closed).code); }
+  assert.deepEqual([codes.filter(code => code === 1000).length, codes.at(-1), given], [10, 4029, 10]);
 });
