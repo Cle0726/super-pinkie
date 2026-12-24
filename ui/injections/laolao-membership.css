@@ -92,6 +92,10 @@ html[data-theme-mode="dark"] #pinkie-plans, html[data-pinkie-night] #pinkie-plan
 html[data-theme-mode="dark"] #pinkie-usage-notice[data-full="true"], html[data-pinkie-night] #pinkie-usage-notice[data-full="true"] { color: #ffb4ab; }
 
 /* ── 侧栏左下角的账号条：圆头像（深莓底）+ 名字 + 档位用量；右边图标不挤。 ── */
+html .sidebar .pinkie-connection-status { flex: 1 1 auto; min-width: 0; min-height: 38px; display: flex; align-items: center; gap: 8px; padding: 3px 4px 3px 2px; border-radius: 10px; text-align: left; }
+html .sidebar .pinkie-connection-status[aria-expanded="true"] { background: var(--sb-hover); }
+html .sidebar .pinkie-connection-status .pinkie-connection-status__dot { position: absolute; right: -1px; bottom: -1px; width: 7px; height: 7px; border: 2px solid var(--pinkie-account-ring, #fff); box-sizing: content-box; }
+html .sidebar .pinkie-connection-status[data-state="online"] .pinkie-connection-status__dot { background: #2a7350; }
 .pinkie-account__avatar { position: relative; flex: 0 0 28px; width: 28px; height: 28px; }
 .pinkie-account__face { display: grid; place-items: center; width: 28px; height: 28px; overflow: hidden; border-radius: 50%; background: var(--glass-own, #4a1d33); color: var(--glass-on-own, #fbf3f6); font-size: 12.5px; font-weight: 650; line-height: 1; }
 .pinkie-account__face svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
@@ -126,3 +130,14 @@ html[data-laolao-mode="metre"] .pinkie-account-menu__item:is(:hover, :focus-visi
 /* 登录 / 注册卡片下面的文字链接 */
 .pinkie-official__links { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12.5px; color: var(--pinkie-settings-muted); }
 #laolao-user-settings .pinkie-official__links .pinkie-user-settings__text-button, #pinkie-native-user-settings .pinkie-official__links .pinkie-user-settings__text-button { min-height: 28px; padding: 2px 10px; }
+
+/* 账号条（替换原来的连接小灯）：底栏两行，上面一整行账号（头像、名字、档位和本周用量），下面还是 Metre 卡、设置和更多。
+   开工作台时只剩头像，排在设置左边。 */
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not([data-pk-wb-compact="1"]) aside.sidebar:not(.sidebar--collapsed) .sidebar-shell__footer { height: 100px !important; min-height: 100px !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not([data-pk-wb-compact="1"]) aside.sidebar:not(.sidebar--collapsed) .sidebar-footer-bar { flex-wrap: wrap !important; align-content: space-between !important; padding: 4px 2px 18px 0 !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4):not([data-pk-wb-compact="1"]) aside.sidebar:not(.sidebar--collapsed) .pinkie-connection-status { position: static !important; order: -1; flex: 0 0 100% !important; width: 100% !important; height: 42px !important; margin: 0 !important; padding: 2px 10px 2px 12px !important; justify-content: flex-start !important; pointer-events: auto !important; font-family: var(--metre-sans) !important; color: var(--metre-text, inherit) !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4)[data-pk-wb-compact="1"] aside.sidebar:not(.sidebar--collapsed) .pinkie-connection-status { flex: 0 0 auto !important; width: 28px !important; min-height: 28px !important; padding: 0 !important; justify-content: center !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4)[data-pk-wb-compact="1"] aside.sidebar .pinkie-account__text { display: none !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2) .pinkie-account__face { background: var(--metre-text, #1b1b19) !important; color: var(--metre-side, #fff) !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) aside.sidebar .pinkie-connection-status__label { display: block !important; }
+html[data-laolao-mode="metre"]:not(#_m1):not(#_m2):not(#_m3):not(#_m4) aside.sidebar .pinkie-connection-status__dot { --pinkie-account-ring: var(--metre-side); width: 7px !important; height: 7px !important; margin: 0 !important; border-radius: 50% !important; outline: 0 !important; }

@@ -124,7 +124,7 @@ test('设置页（Metre）：能力卡说明折行，不用省略号', () => {
 // 两份样式一起加载，量卡的真实宽度，算上悬停投影，不能碰到底栏的全屏键（x155）。
 // 连接状态现在在账号条上，账号条单独占卡上面一行（不再是卡旁边的小灯）。
 test(`侧栏（Metre，真浏览器）：模式切换卡真实宽度 + 投影不碰全屏键，账号条单独一行 (${engine})`, {timeout: 30_000}, async () => {
-  const css = inj('laolao-metre-skin.css');
+  const css = inj('laolao-membership.css');
   assert.match(css, /aside\.sidebar:not\(\.sidebar--collapsed\) \.pinkie-connection-status \{ position: static !important; order: -1; flex: 0 0 100% !important;/, '找不到账号条单独一行的规则');
   const browser = await launch();
   try {
@@ -137,7 +137,7 @@ test(`侧栏（Metre，真浏览器）：模式切换卡真实宽度 + 投影不
     ].join('');
     await tab.route('http://127.0.0.1:30118/**', (route) => route.fulfill({contentType: 'text/html', body: page}));
     await tab.goto('http://127.0.0.1:30118/');
-    for (const name of ['laolao-classic-shell.css', 'laolao-metre-skin.css']) await tab.addStyleTag({path: path.join(root, 'ui', 'injections', name)});
+    for (const name of ['laolao-classic-shell.css', 'laolao-metre-skin.css', 'laolao-membership.css']) await tab.addStyleTag({path: path.join(root, 'ui', 'injections', name)});
     const width = await tab.evaluate(() => document.querySelector('.laolao-mode-switcher').getBoundingClientRect().width);
     const cardRight = 16 + width + 4;   // 卡在 aside x16 起；悬停投影 4px
     assert.ok(cardRight <= 155, `卡真实宽 ${width}px，含投影到 x${cardRight}，碰到了全屏键（x155）`);
