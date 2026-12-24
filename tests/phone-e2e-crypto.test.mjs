@@ -170,13 +170,9 @@ test('e2e tunnel over cloud-link hides join tokens, chat text, and binary payloa
   const {idPk, session: sJoin} = hJoin.finish(JSON.parse(ackMsg.data));
   assert.equal(idPk, identity.idPk);
   wsJoin.send(sJoin.seal(JOIN, false));
-  const encReplies = await until(() => {
-    const bins = wsJoin.inbox.filter(m => m.binary);
-    return bins.length >= 1 ? bins : null;
-  }, 'encrypted join reply');
-  const decryptedJoin = encReplies.map(m => sJoin.open(m.data).data);
-  assert.ok(decryptedJoin.some(d => typeof d === 'string' && d.includes('super-secret-bootstrap-token-999')));
   assert.equal((await wsJoin.closed).code, 1000);
+  const decryptedJoin = wsJoin.inbox.filter(m => m.binary).map(m => sJoin.open(m.data).data);
+  assert.ok(decryptedJoin.some(d => typeof d === 'string' && d.includes('super-secret-bootstrap-token-999')));
 
   // 2) Encrypted connect + chat + large binary frame + close code survival.
   const wsChat = await openPhoneWs();
