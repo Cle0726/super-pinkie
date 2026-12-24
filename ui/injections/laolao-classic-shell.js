@@ -238,7 +238,18 @@
     const home = document.querySelector('aside.sidebar .sidebar-nav a.nav-item[href$="/overview"]') || document.querySelector("aside.sidebar .nav-item--home");
     const pages = [home, ...(moreSection?.querySelectorAll(".nav-section__items a[href], .nav-section__items .nav-item") || [])]
       .filter((node, index, list) => node && list.indexOf(node) === index);
+    // 会员档位：账号菜单里直接看到自己是哪一档。
+    const member = window.Pinkie?.membership?.current?.();
+    if (member) actionCount++;
     if (!build) return actionCount + pages.length;
+    if (member) {
+      const row = document.createElement("button"); row.type = "button"; row.className = "laolao-footer-overflow__item";
+      row.setAttribute("role", "menuitem"); row.dataset.action = "membership";
+      row.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.3 4.9 5.2.6-3.9 3.6 1.1 5.2-4.7-2.7-4.7 2.7 1.1-5.2-3.9-3.6 5.2-.6Z"></path></svg><span></span>';
+      row.querySelector("span").textContent = `会员：${member.name}`;
+      row.addEventListener("click", () => { closeFooterMenu(); window.Pinkie.membership.openPlans(); });
+      rows.unshift(row);
+    }
     if (pages.length) {
       const divider = document.createElement("div"); divider.className = "laolao-footer-overflow__divider";
       divider.setAttribute("role", "separator"); rows.push(divider);
