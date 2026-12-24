@@ -14,6 +14,7 @@ import readline from 'node:readline';
 import {createRequire} from 'node:module';
 import {execFile, spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {crc32, deflateSync} from 'node:zlib';
 import {replyAsModel} from './fake-model.mjs';
 import {createLinkServer, createRelay, openStore} from '../../services/cloud-link/server.mjs';
 
@@ -33,6 +34,17 @@ async function answer({said, called}) {
   if (said.includes('pick for me')) return called ? {text: '等你选。'} : {tool: 'ask_user', args: {question: '先做哪个？', options: [{label: '海报'}, {label: '视频'}]}};
   if (said.includes('use the computer') && called < 40) { await new Promise(resolve => setTimeout(resolve, 2500)); return {tool: 'computer', args: {action: 'get_desktop_state', arguments: {}}}; }
   return {text: '知道了。'};
+}
+
+// 一张假桌面：深色底上一个窗口，里面一个黄按钮和一个输入框。
+function fakeDesktop(width, height) {
+  const rows = Buffer.alloc(height * (width * 3 + 1));
+  const paint = (x, y, w, h, color) => { for (let row = y; row < y + h; row += 1) for (let col = x; col < x + w; col += 1) rows.set(color, row * (width * 3 + 1) + 1 + col * 3); };
+  paint(0, 0, width, height, [28, 32, 40]); paint(120, 100, 660, 420, [222, 222, 222]); paint(120, 100, 660, 36, [120, 140, 170]);
+  paint(170, 190, 560, 90, [250, 210, 20]); paint(170, 330, 560, 70, [255, 255, 255]);
+  const chunk = (type, data) => { const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8); out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4); return out; };
+  const head = Buffer.alloc(13); head.writeUInt32BE(width, 0); head.writeUInt32BE(height, 4); head.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]).toString('base64');
 }
 
 // 账号服务：只实现登录要用到的几个接口。
@@ -102,6 +114,12 @@ fs.mkdirSync(path.join(work, 'pinkie'), {recursive: true}); fs.mkdirSync(state, 
 fs.writeFileSync(path.join(state, 'openclaw.json'), JSON.stringify({gateway: {mode: 'local', bind: 'loopback', port, auth: {mode: 'none'}}}));
 const env = {...process.env, HOME: home, OPENCLAW_STATE_DIR: state, OPENCLAW_CONFIG_PATH: path.join(state, 'openclaw.json'), OPENCLAW_GATEWAY_PORT: String(port), OPENCLAW_NO_AUTO_UPDATE: '1',
   PINKIE_STATE_ROOT: path.join(work, 'pinkie'), PINKIE_OPENCLAW_ENTRY: entry, PINKIE_MANAGED_GATEWAY: '1', PINKIE_OFFICIAL_LOCAL: `http://127.0.0.1:${plainPort}`};
+// CI 的 Mac 给不了屏幕录制权限，用一个只会交一张假桌面的执行器顶上，手机上才有画面可看。
+if (process.platform === 'darwin') {
+  const driver = path.join(work, 'fake-driver.mjs');
+  fs.writeFileSync(driver, `#!${process.execPath}\nprocess.stdout.write(${JSON.stringify(JSON.stringify({content: [{type: 'image', data: fakeDesktop(1280, 800)}], structuredContent: {screen_width: 1280, screen_height: 800}}))});\n`, {mode: 0o755});
+  env.OPENCLAW_CUA_DRIVER_ENDPOINT = JSON.stringify({binaryPath: driver, socketPath: path.join(work, 'fake-driver.sock')});
+}
 const installed = spawnSync('python3', [path.join(repo, 'services/mode-architecture/setup.py')], {env, encoding: 'utf8'});
 if (installed.status !== 0) throw new Error(`插件没装上：${installed.stderr}`);
 const gateway = spawn(process.execPath, [entry, 'gateway', 'run', '--port', String(port), '--bind', 'loopback', '--auth', 'none', '--allow-unconfigured'], {env, stdio: ['ignore', fs.openSync(path.join(work, 'gateway.log'), 'w'), 'inherit']});
