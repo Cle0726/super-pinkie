@@ -311,9 +311,9 @@
   }
 
   let details = false;
-  // 菜单里账号那几行。head 放最上面，foot 放最下面。
+  // 菜单里账号那几行，放在原有项目上面。
   function menuRows(close, repaint) {
-    const info = account(), head = [], foot = [];
+    const info = account(), head = [];
     const row = (action, label, onClick) => {
       const node = btn("", "laolao-footer-overflow__item", null, onClick);
       node.setAttribute("role", "menuitem"); node.dataset.action = action;
@@ -334,9 +334,6 @@
       }
       head.push(card);
       if (member) head.push(row("plans", member.plan === "max" ? "查看档位" : "升级套餐", leave(openPlans)));
-      foot.push(row("logout", "退出登录", leave(() => void logout().then(
-        () => window.__laolaoSidebar?.toast?.("已退出登录"),
-        () => window.__laolaoSidebar?.toast?.("没有退出成功，请稍后再试")))));
     } else if (info) head.push(row("login", "登录", leave(openLogin)));
     head.push(row("settings", "设置", leave(() => {
       const gear = document.querySelector('.sidebar-footer-bar .sidebar-footer-icon[aria-label="设置"]') || document.querySelector('a[href="/settings/general"], a[href$="/settings/general"]');
@@ -357,7 +354,10 @@
       }
       head.push(row("update", "检查更新", leave(() => { if (!window.__pinkieUpdateDialog?.open()) window.__laolaoSidebar?.toast?.("请到设置中的「关于与更新」检查更新"); })));
     }
-    return {head, foot};
+    if (info?.loggedIn) head.push(row("logout", "退出登录", leave(() => void logout().then(
+      () => window.__laolaoSidebar?.toast?.("已退出登录"),
+      () => window.__laolaoSidebar?.toast?.("没有退出成功，请稍后再试")))));
+    return head;
   }
 
   function renderUsage() {
