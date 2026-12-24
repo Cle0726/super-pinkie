@@ -31,6 +31,7 @@ const stub = scene => `window.__laolaoSidebar = {gwRequest: async (method) => {
   if (method === 'pinkie.official.login') { if (scene.loginError) throw new Error(scene.loginError); return scene.login; }
   if (method === 'pinkie.phone.status' || method === 'pinkie.phone.set') return scene.phone || {available: false};
   if (method === 'pinkie.trust.status') return {full: Boolean(scene.full)};
+  if (method === 'pinkie.briefing.status') return {enabled: Boolean(scene.full), morning: '08:30', evening: '21:30'};
   if (method === 'pinkie.modelSetup.presets') return {presets: []};
   if (method === 'pinkie.modelSetup.list') return {needsSetup: false, defaultModel: '', providers: [{id: 'deepseek', label: 'DeepSeek 深度求索', enabled: true, managed: true, modelCount: 2, hasKey: true, keyTail: '••••1234', models: []}]};
   return {};
