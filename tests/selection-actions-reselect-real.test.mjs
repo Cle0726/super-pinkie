@@ -20,7 +20,7 @@ test('820px real chat: Escape hides the current selection actions; a fresh same-
   t.after(() => ui.cleanup());
   const server = await startRealUiServer({controlUiDir: ui.controlUiDir, repoRoot: REPO_ROOT, runDir: ui.runDir});
   t.after(() => server.close());
-  const browser = await launchRealBrowser();
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   t.after(() => browser.close());
   const {context, page, pageErrors} = await openRealScenePage(browser, server.origin, 'long-conversation', 'day', {initScript, deviceScaleFactor: 1.25});
   t.after(() => context.close());
@@ -51,6 +51,8 @@ test('820px real chat: Escape hides the current selection actions; a fresh same-
 
   await select(4);
   await toolbar.waitFor();
+  assert.equal(await page.evaluate(() => window.Pinkie.selectionActions.isLegacyActive()), false);
+  assert.equal(await toolbar.getByRole('button', {name: '问碧琪'}).count(), 1);
   await page.keyboard.press('Escape');
   await toolbar.waitFor({state: 'hidden'});
   const afterEscape = await selectedText();
@@ -73,5 +75,26 @@ test('820px real chat: Escape hides the current selection actions; a fresh same-
     afterEscape: '合成选区', shownOnResize: false, collapsed: '',
     shownWhenEmpty: false, shownAfterReselect: true, sameText: '合成选区',
   });
+  await page.evaluate(() => {
+    const sidebar = window.__laolaoSidebar;
+    const request = sidebar.gwRequest;
+    const calls = [];
+    window.selectionAskSyntheticCalls = calls;
+    const intercept = (method, params, ...args) => {
+      if (method === 'pinkie.companion.ask' && params.kind === 'explain') {
+        calls.push({method, kind: params.kind, text: params.text});
+        return Promise.resolve({text: '合成解释，仅测试'});
+      }
+      return request.call(sidebar, method, params, ...args);
+    };
+    sidebar.gwRequest = intercept;
+    if (sidebar.gwRequest !== intercept) throw new Error('fake gateway hook not installed');
+  });
+  await toolbar.getByRole('button', {name: '问碧琪'}).click();
+  await page.waitForFunction(() => window.selectionAskSyntheticCalls.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.selectionAskSyntheticCalls), [
+    {method: 'pinkie.companion.ask', kind: 'explain', text: '合成选区：'},
+  ]);
+  await page.getByText('合成解释，仅测试', {exact: true}).waitFor();
   assert.deepEqual(pageErrors, []);
 });
