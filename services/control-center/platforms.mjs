@@ -39,6 +39,12 @@ export const PLATFORMS = [
   {id: 'vertex', name: 'Vertex', login: null},
 ];
 
+// 官方钥匙：内核里每家一张表，一行一把钥匙；没有地址，模型不填就是全部。整家停用 = 每把都排除 *（内核自己的管理页也这么做）。
+const MAKERS = [
+  {maker: 'claude', id: 'custom-claude', name: 'Claude 官方', route: 'claude-api-key'},
+  {maker: 'gemini', id: 'custom-gemini', name: 'Gemini 官方', route: 'gemini-api-key'},
+];
+
 async function each(items, run) {
   const out = new Array(items.length); let next = 0;
   await Promise.all(Array.from({length: Math.min(WIDE, items.length)}, async () => { while (next < items.length) { const i = next++; out[i] = await run(items[i]); } }));
@@ -75,6 +81,31 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
   const isCustom = id => id.startsWith('custom-');
   async function customOf(id) { const list = await compat(), index = list.findIndex(item => customId(item) === id); if (index < 0) throw missing('平台'); return {list, index, item: list[index]}; }
   const customView = item => ({id: customId(item), name: item.name, kind: 'custom', baseUrl: item['base-url'], enabled: !item.disabled, keys: (item['api-key-entries'] ?? []).length, models: (item.models ?? []).map(model => ({name: model.name, alias: model.alias || model.name}))});
+
+  // ── 官方钥匙 ──
+  const madeBy = id => MAKERS.find(item => item.id === id);
+  const madeRows = async made => (await core('GET', made.route))[made.route] ?? [];
+  const isOff = row => (row['excluded-models'] ?? []).includes('*');
+  const madeView = (made, rows) => ({id: made.id, name: made.name, kind: 'custom', maker: made.maker, baseUrl: '', enabled: !rows.every(isOff), keys: rows.length, models: (rows.find(row => row.models?.length)?.models ?? []).map(model => ({name: model.name, alias: model.alias || model.name}))});
+  const madeAll = async () => (await Promise.all(MAKERS.map(async made => { const rows = await madeRows(made); return rows.length ? madeView(made, rows) : null; }))).filter(Boolean);
+  async function madeOf(id) { const made = madeBy(id), rows = await madeRows(made); if (!rows.length) throw missing('平台'); return {made, rows}; }
+  async function madeSave(made, rows) { await core('PUT', made.route, rows.map(({'auth-index': _, ...row}) => row)); return madeView(made, rows); }
+  function madeRowsOf(rows, {keys, models, enabled}) {
+    const old = new Map(rows.map(row => [row['api-key'], row])), shared = {...(rows[0]?.models?.length ? {models: rows[0].models} : {}), ...(rows.length && rows.every(isOff) ? {'excluded-models': ['*']} : {})};
+    return (keys ?? [...old.keys()]).map(key => {
+      const row = {...(old.get(key) ?? {'api-key': key, ...shared})};
+      if (models) row.models = models;
+      if (enabled !== undefined) row['excluded-models'] = [...(row['excluded-models'] ?? []).filter(item => item !== '*'), ...(enabled ? [] : ['*'])];
+      return row;
+    });
+  }
+  const madeBody = body => ({keys: body.keys === undefined ? undefined : keysOf(body.keys), models: body.models === undefined ? undefined : modelsOf(body.models, 0), enabled: body.enabled === undefined ? undefined : flag(body.enabled)});
+  // 已经有这家就把新钥匙加进去，不顶掉原来的。
+  async function madeCreate(body) {
+    const made = MAKERS.find(item => item.maker === body.maker); if (!made) throw bad('平台不对。');
+    const rows = await madeRows(made), {keys, models} = madeBody({keys: body.keys ?? [], models: body.models});
+    return madeSave(made, madeRowsOf(rows, {keys: [...new Set([...rows.map(row => row['api-key']), ...keys])], models: models?.length ? models : undefined}));
+  }
 
   // ── 状态 ──
   const quotaKey = (platform, row) => `${platform}:${row.name}`;
@@ -131,9 +162,9 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
     }));
     let core_ = [], message = '';
     try {
-      const [rows, custom] = await Promise.all([files(), compat()]), groups = Map.groupBy(rows, typeOf), ids = [...new Set([...PLATFORMS.map(item => item.id), ...groups.keys()])];
+      const [rows, custom, made] = await Promise.all([files(), compat(), madeAll()]), groups = Map.groupBy(rows, typeOf), ids = [...new Set([...PLATFORMS.map(item => item.id), ...groups.keys()])];
       core_ = ids.map(id => { const mine = groups.get(id) ?? [], marks = marksOf(id); lookLater(id, mine); return {id, name: known(id).name, kind: 'account', flow: known(id).login ? known(id).flow : null, can: can(id), locked: false, message: '', ...tally(mine.map(row => account(id, row, marks)))}; });
-      core_.push(...custom.map(item => ({...customView(item), flow: null, can: {toggle: true, refresh: false, remove: true, edit: true, models: true}, locked: false, message: '', ready: item.disabled ? 0 : 1, cooling: 0, expired: 0, off: item.disabled ? 1 : 0, total: 1, windows: []})));
+      core_.push(...[...made, ...custom.map(customView)].map(item => ({...item, flow: null, can: {toggle: true, refresh: false, remove: true, edit: true, models: true}, locked: false, message: '', ready: item.enabled ? 1 : 0, cooling: 0, expired: 0, off: item.enabled ? 0 : 1, total: 1, windows: []})));
     } catch (error) { message = error instanceof HttpError ? error.message : '平台内核没有回应。'; }
     return {platforms: [...core_, ...await old], message};
   }
@@ -198,6 +229,10 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
     return batch(platform, ids, async (row, id) => { await core('DELETE', `auth-files?name=${encodeURIComponent(row.name)}`); db.prepare('DELETE FROM account_marks WHERE platform = ? AND account = ?').run(platform, id); seen.delete(quotaKey(platform, row)); });
   }
   async function models(platform, limit = 12) {
+    if (madeBy(platform)) {
+      const {made, rows} = await madeOf(platform), own = madeView(made, rows).models.map(model => model.alias);
+      return own.length ? own : ((await core('GET', `model-definitions/${made.maker}`)).models ?? []).map(model => model.id).filter(Boolean);
+    }
     if (isCustom(platform)) return customView((await customOf(platform)).item).models.map(model => model.alias);
     if (legacy(platform)) throw unsupported();
     const rows = (await files()).filter(row => typeOf(row) === platform && !row.disabled).slice(0, limit);
@@ -255,19 +290,23 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
   }
 
   // ── 自定义平台 ──
+  const flag = value => { if (typeof value !== 'boolean') throw bad('enabled 不对。'); return value; };
+  const keysOf = value => { const keys = Array.isArray(value) ? [...new Set(value.map(key => clean(key, 500)).filter(Boolean))] : []; if (!keys.length || keys.length > 500) throw bad('至少要一把钥匙。'); return keys; };
+  const modelsOf = (value, least = 1) => {
+    if (!Array.isArray(value) || value.length < least || value.length > 300) throw bad('至少要一个模型。');
+    return value.map(model => { const name = clean(typeof model === 'string' ? model : model?.name, 120), alias = clean(model?.alias, 120) || name; if (!name || /,/.test(alias)) throw bad('模型名不对。'); return {name, alias}; });
+  };
   function customBody(body, old) {
     const next = {...old};
     if (body.name !== undefined || !old) { next.name = clean(body.name, 40); if (!/^[\p{L}\p{N}][\p{L}\p{N} _.-]*$/u.test(next.name)) throw bad('平台名不对。'); }
     if (body.baseUrl !== undefined || !old) { let url; try { url = new URL(String(body.baseUrl)); } catch { throw bad('地址不对。'); } if (url.protocol !== 'https:' || url.username || url.password) throw bad('地址要用 https 开头。'); next['base-url'] = url.href.replace(/\/$/, ''); }
-    if (body.keys !== undefined || !old) { if (!Array.isArray(body.keys)) throw bad('至少要一把钥匙。'); const keys = [...new Set(body.keys.map(key => clean(key, 500)).filter(Boolean))]; if (!keys.length || keys.length > 500) throw bad('至少要一把钥匙。'); next['api-key-entries'] = keys.map(key => ({'api-key': key})); }
-    if (body.models !== undefined || !old) {
-      if (!Array.isArray(body.models) || !body.models.length || body.models.length > 300) throw bad('至少要一个模型。');
-      next.models = body.models.map(model => { const name = clean(typeof model === 'string' ? model : model?.name, 120), alias = clean(model?.alias, 120) || name; if (!name || /,/.test(alias)) throw bad('模型名不对。'); return {name, alias}; });
-    }
-    if (body.enabled !== undefined) { if (typeof body.enabled !== 'boolean') throw bad('enabled 不对。'); next.disabled = !body.enabled; }
+    if (body.keys !== undefined || !old) { next['api-key-entries'] = keysOf(body.keys).map(key => ({'api-key': key})); }
+    if (body.models !== undefined || !old) next.models = modelsOf(body.models);
+    if (body.enabled !== undefined) next.disabled = !flag(body.enabled);
     return next;
   }
   async function customCreate(body) {
+    if (body.maker !== undefined) return madeCreate(body);
     const item = customBody(body), list = await compat();
     if (list.some(row => row.name === item.name)) throw new HttpError(409, 'NAME_TAKEN', '已经有同名的平台了。');
     await core('PUT', 'openai-compatibility', [...list, item].map(bare));
@@ -275,12 +314,13 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
   }
   const bare = ({'auth-index': _, 'api-key-entries': keys, ...item}) => ({...item, 'api-key-entries': (keys ?? []).map(({'auth-index': __, ...key}) => key)});
   async function customEdit(id, body) {
+    if (madeBy(id)) { const {made, rows} = await madeOf(id); return madeSave(made, madeRowsOf(rows, madeBody(body))); }
     const {list, index, item} = await customOf(id), next = customBody(body, item);
     if (list.some((row, i) => i !== index && row.name === next.name)) throw new HttpError(409, 'NAME_TAKEN', '已经有同名的平台了。');
     await core('PUT', 'openai-compatibility', list.map((row, i) => bare(i === index ? next : row)));
     return customView(next);
   }
-  async function customRemove(id) { const {item} = await customOf(id); await core('DELETE', `openai-compatibility?name=${encodeURIComponent(item.name)}`); return {name: item.name}; }
+  async function customRemove(id) { if (madeBy(id)) { const {made} = await madeOf(id); await core('PUT', made.route, []); return {name: made.name}; } const {item} = await customOf(id); await core('DELETE', `openai-compatibility?name=${encodeURIComponent(item.name)}`); return {name: item.name}; }
 
   // ── 设置 ──
   const STRATEGY = {turns: 'round-robin', first: 'fill-first'};
@@ -297,7 +337,7 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
   }
   // 只给建线路用，绝不返回给页面。
   async function gatewayKey() { const key = (await core('GET', 'api-keys'))['api-keys']?.[0]; if (!key) throw new HttpError(503, 'NO_KEY', '平台内核还没有给中转站的钥匙。'); return key; }
-  const nameOf = async id => (isCustom(id) ? (await customOf(id)).item.name : legacy(id)?.name ?? known(id).name);
+  const nameOf = async id => madeBy(id)?.name ?? (isCustom(id) ? (await customOf(id)).item.name : legacy(id)?.name ?? known(id).name);
 
   return {all, accounts, edit, refresh, remove, models, login, loginState, loginBack, importFiles, customCreate, customEdit, customRemove, settings, setSettings, aliases, setAliases, gatewayKey, nameOf, legacy};
 }

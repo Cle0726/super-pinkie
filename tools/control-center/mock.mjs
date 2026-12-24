@@ -134,6 +134,7 @@ const catalog = {
   codex: ['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.2-sol-preview', 'gpt-6.1-terra', 'gpt-6-luna'], claude: ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5'],
   gemini: ['gemini-4-neon', 'gemini-3.5-flash'], antigravity: ['gemini-4-neon'], xai: ['grok-5'], kimi: ['kimi-k3'], meta: ['llama-5'], devin: ['devin-2'],
 };
+const made = { 'claude-api-key': [{ 'api-key': 'mock-a' }, { 'api-key': 'mock-b' }], 'gemini-api-key': [] };
 let compat = [
   { name: '某某中转（自定义兼容接口）', 'base-url': 'https://relay.example.com/v1', 'api-key-entries': [{ 'api-key': 'mock-1' }, { 'api-key': 'mock-2' }], models: [{ name: 'qwen4-max', alias: 'qwen4-max' }, { name: 'qwen4-coder-next', alias: 'qwen-coder' }] },
 ];
@@ -167,6 +168,11 @@ async function coreFetch(target, init) {
   if (at === 'GET openai-compatibility') return jsonReply({ 'openai-compatibility': mode === 'empty' ? [] : compat });
   if (at === 'PUT openai-compatibility') { compat = body; return jsonReply({}); }
   if (at === 'DELETE openai-compatibility') { compat = compat.filter((c) => c.name !== q.get('name')); return jsonReply({}); }
+  const table = /^(GET|PUT) ((?:claude|gemini)-api-key)$/.exec(at);
+  if (table?.[1] === 'GET') return jsonReply({ [table[2]]: mode === 'empty' ? [] : made[table[2]] });
+  if (table) { made[table[2]] = body; return jsonReply({}); }
+  const maker = /^GET model-definitions\/(\w+)$/.exec(at)?.[1];
+  if (maker) return jsonReply({ channel: maker, models: (catalog[maker] ?? []).map((id) => ({ id })) });
   if (at === 'GET routing/strategy') return jsonReply({ strategy });
   if (at === 'PUT routing/strategy') { strategy = body.value; return jsonReply({}); }
   if (at === 'GET oauth-model-alias') return jsonReply({ 'oauth-model-alias': aliasTable });

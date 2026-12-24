@@ -57,10 +57,10 @@ export function customView(host, initial, ctx) {
     });
     host.replaceChildren(h('div', { class: 'settings' },
       h('section', { class: 'panel' }, h('dl', { class: 'kv' },
-        h('dt', null, '地址'), h('dd', { class: 'mono' }, p.baseUrl),
+        p.baseUrl && h('dt', null, '地址'), p.baseUrl && h('dd', { class: 'mono' }, p.baseUrl),
         h('dt', null, '钥匙'), h('dd', null, `${p.keys} 把`),
         h('dt', null, '启用'), h('dd', null, flip))),
-      h('section', { class: 'panel' }, h('table', { class: 'table' },
+      p.models.length > 0 && h('section', { class: 'panel' }, h('table', { class: 'table' },
         h('thead', null, h('tr', null, h('th', { scope: 'col' }, '模型'), h('th', { scope: 'col' }, '对外叫法'))),
         h('tbody', null, p.models.map((m) => h('tr', null, h('td', { class: 'mono' }, m.name), h('td', { class: 'mono' }, m.alias === m.name ? '' : m.alias)))))),
     ));

@@ -66,6 +66,10 @@ await step('自定义平台：新建、停用、启用、改、建线路、删',
   await tap('[data-key=edit]'); await submit('dialog form'); await wait(600);
   await tap('[data-key=channel]'); await until('dialog .checks input[value="plus"]'); await byText('dialog .btn', '全选'); $('dialog .checks input[value="pro"]').click(); await submit('dialog form'); await wait(600); await byText('dialog .btn', '知道了');
   await tap('[data-key=edit]'); await byText('dialog .btn', '删除'); await tap(${ok}); await wait(800); await until('.platforms')`);
+await step('官方钥匙：加进已有的、停用、启用', `
+  await tap('[data-key=custom]'); await tap('dialog .methods [data-id=claude]'); fill($$('dialog textarea')[0], 'key-three'); await submit('dialog form');
+  await until('.settings .switch'); if (!/3 把/.test($('.settings').textContent)) throw new Error('钥匙没加进去');
+  await tap('.settings .switch'); await tap(${ok}); await wait(600); await tap('.settings .switch[aria-checked=false]'); await wait(600)`);
 
 await page('#/pools/codex');
 await step('账号表：批量停用、启用、刷新（有失败）', `await until('.accounts li .arow'); [0,1,2].forEach((i) => $$('.accounts li input')[i].click()); await tap('.bulk [data-key=停用]'); await tap(${ok}); await wait(900); await tap('.bulk [data-key=启用]'); await wait(900); await tap('.bulk [data-key=刷新]'); await until('dialog .results li')`);

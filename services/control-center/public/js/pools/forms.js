@@ -157,28 +157,42 @@ export function addAccount(platform, ctx) {
   show(methods[0][0]);
 }
 
-// ---------- 自定义兼容平台 ----------
+// ---------- 官方钥匙和自定义兼容平台 ----------
+const MAKERS = [['', '兼容接口'], ['claude', 'Claude 官方'], ['gemini', 'Gemini 官方']];
+
 export function customForm(platform, ctx) {
+  let maker = platform?.maker || '';
   const name = h('input', { required: true, maxlength: '40', value: platform?.name || '', autocomplete: 'off', autofocus: true });
   const url = h('input', { type: 'url', required: true, value: platform?.baseUrl || '', placeholder: 'https://', autocomplete: 'off', spellcheck: 'false' });
   // 钥匙只写不读：改的时候留空就是不换
   const keys = h('textarea', { rows: '3', class: 'masked', required: !platform, spellcheck: 'false', autocapitalize: 'none', autocomplete: 'off', placeholder: platform ? '一行一把，不改就留空' : '一行一把' });
-  const models = h('textarea', { rows: '6', required: true, spellcheck: 'false', autocapitalize: 'none', placeholder: '一行一个，改叫法写 原名=叫法' });
+  const models = h('textarea', { rows: '6', spellcheck: 'false', autocapitalize: 'none' });
   models.value = (platform?.models || []).map((m) => (m.alias === m.name ? m.name : `${m.name}=${m.alias}`)).join('\n');
   const error = h('p', { class: 'form-error', role: 'alert' });
   const submit = h('button', { type: 'submit', class: 'btn solid' }, '保存');
+  const nameField = field('名称', name), urlField = field('地址', url);
+  // 官方的不用填名字和地址，模型不填就是全部
+  const setMaker = (next) => {
+    maker = next;
+    for (const [row, input] of [[nameField, name], [urlField, url]]) { row.hidden = !!maker; input.disabled = !!maker; }
+    models.required = !maker;
+    models.placeholder = maker ? '不填就是全部，改叫法写 原名=叫法' : '一行一个，改叫法写 原名=叫法';
+  };
+  const kinds = !platform && segmented(MAKERS, maker, '类型', setMaker);
+  if (kinds) kinds.classList.add('methods');
+  setMaker(maker);
   let view;
   view = modal({
-    title: platform ? `编辑 ${platform.name}` : '自定义平台',
-    body: h('form', { onsubmit: async (e) => {
+    title: platform ? `编辑 ${platform.name}` : '添加钥匙',
+    body: [kinds, h('form', { onsubmit: async (e) => {
       e.preventDefault();
       const list = lines(models.value).map((line) => {
         const at = line.indexOf('=');
         return at < 0 ? line : { name: line.slice(0, at).trim(), alias: line.slice(at + 1).trim() };
       });
-      if (!list.length) { error.textContent = '至少一个模型'; return; }
+      if (!list.length && !maker) { error.textContent = '至少一个模型'; return; }
       submit.disabled = true;
-      const data = { name: name.value.trim(), baseUrl: url.value.trim(), models: list, ...(keys.value.trim() ? { keys: lines(keys.value) } : {}) };
+      const data = { ...(maker ? {} : { name: name.value.trim(), baseUrl: url.value.trim() }), ...(maker && !platform ? { maker } : {}), models: list, ...(keys.value.trim() ? { keys: lines(keys.value) } : {}) };
       const res = await attempt(platform ? api.patch(base(platform), data) : api.post('platforms/custom', data));
       submit.disabled = false;
       if (!res.ok) { error.textContent = res.error.message; return; }
@@ -188,7 +202,7 @@ export function customForm(platform, ctx) {
       // 改了名字，编号跟着变
       if (res.data.id && res.data.id !== platform?.id) location.hash = `#/pools/${encodeURIComponent(res.data.id)}`;
     } },
-      field('名称', name), field('地址', url), field('钥匙', keys, true), field('模型', models, true), error,
+      nameField, urlField, field('钥匙', keys, true), field('模型', models, true), error,
       h('div', { class: 'actions' },
         platform && h('button', { type: 'button', class: 'btn danger', onclick: async () => {
           if (!(await confirm({ title: `删除 ${platform.name}？`, detail: '用它的线路会停掉', action: '删除' }))) return;
@@ -198,7 +212,7 @@ export function customForm(platform, ctx) {
           location.hash = '#/pools';
           ctx.reload();
         } }, icon('trash'), '删除'),
-        cancelButton(() => view), submit)),
+        cancelButton(() => view), submit))],
   });
 }
 

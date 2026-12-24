@@ -233,7 +233,7 @@ function fakeCore() {
     {name: 'codex-a.json', provider: 'codex', auth_index: 'i1', email: 'someone@mail.com', id_token: {chatgpt_account_id: 'acc'}, disabled: false, priority: 3, success: 9, failed: 1, access_token: 'tok-never'},
     {name: 'codex-b.json', provider: 'codex', auth_index: 'i2', email: 'other@mail.com', disabled: false},
     {name: 'claude-c.json', provider: 'claude', auth_index: 'i3', email: 'third@mail.com', requires_sign_in: true, status_message: 'token expired tok-x'}];
-  let compat = [], strategy = 'round-robin', alias = {}, login = 'wait';
+  let compat = [], made = {'claude-api-key': [], 'gemini-api-key': []}, strategy = 'round-robin', alias = {}, login = 'wait';
   const seen = [], uploads = [];
   const impl = async (target, init) => {
     const url = new URL(target), at = `${init.method} ${url.pathname.replace('/v0/management/', '')}`, q = url.searchParams, body = init.body ? JSON.parse(init.body) : null;
@@ -252,6 +252,10 @@ function fakeCore() {
     if (at === 'GET openai-compatibility') return reply({'openai-compatibility': compat.map(item => ({...item, 'auth-index': 'x'}))});
     if (at === 'PUT openai-compatibility') { compat = body; return reply({}); }
     if (at === 'DELETE openai-compatibility') { compat = compat.filter(item => item.name !== q.get('name')); return reply({}); }
+    const table = /^(GET|PUT) ((?:claude|gemini)-api-key)$/.exec(at);
+    if (table?.[1] === 'GET') return reply({[table[2]]: made[table[2]].map(item => ({...item, 'auth-index': 'x'}))});
+    if (table) { made[table[2]] = body; return reply({}); }
+    if (at === 'GET model-definitions/claude') return reply({channel: 'claude', models: [{id: 'claude-a'}, {id: 'claude-b'}]});
     if (at === 'GET routing/strategy') return reply({strategy});
     if (at === 'PUT routing/strategy') { strategy = body.value; return reply({}); }
     if (at === 'GET oauth-model-alias') return reply({'oauth-model-alias': alias});
@@ -264,7 +268,7 @@ function fakeCore() {
     if (at === 'GET api-keys') return reply({'api-keys': ['gate-key']});
     return reply({}, 404);
   };
-  return {impl, rows, seen, uploads, compat: () => compat};
+  return {impl, rows, seen, uploads, compat: () => compat, made: () => made};
 }
 const settle = () => new Promise(done => setTimeout(done, 40));
 
@@ -362,6 +366,29 @@ test('platforms: own compatible platform, settings, and a line for chosen plans'
   assert.equal((await r.call('POST', 'channels', {platform: 'codex', name: 'GPT 线', models: ['other'], plans: ['pro']})).status, 400);
   const line = (await r.call('POST', 'channels', {platform: 'codex', name: 'GPT 线', models: ['gpt-5', 'gpt-new'], plans: ['max', 'pro']})).body;
   assert.deepEqual([line.channel.plans, line.unpriced], [['pro', 'max'], ['gpt-new']]); assert.equal(r.channels.at(-1).key, 'gate-key');
+});
+
+test('platforms: official Claude keys are added up, switched off together and never read back', async t => {
+  const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();
+  const listed = async () => (await r.call('GET', 'platforms')).body.platforms.filter(row => row.kind === 'custom');
+  assert.deepEqual(await listed(), []);
+  assert.equal((await r.call('POST', 'platforms/custom', {maker: 'other', keys: ['k-1']})).status, 400);
+  assert.equal((await r.call('POST', 'platforms/custom', {maker: 'claude', keys: []})).status, 400);
+  const made = (await r.call('POST', 'platforms/custom', {maker: 'claude', keys: ['k-1']})).body;
+  assert.deepEqual([made.name, made.maker, made.keys, made.models, made.enabled], ['Claude 官方', 'claude', 1, [], true]);
+  assert.deepEqual((await r.call('GET', `platforms/${made.id}/models`)).body.models, ['claude-a', 'claude-b'], 'no models of its own means all of them');
+  core.made()['claude-api-key'][0]['proxy-url'] = 'http://p';
+  await r.call('PATCH', `platforms/${made.id}`, {enabled: false});
+  const more = (await r.call('POST', 'platforms/custom', {maker: 'claude', keys: ['k-2', 'k-1'], models: [{name: 'claude-a', alias: 'a'}]})).body;
+  assert.deepEqual([more.keys, more.enabled, more.models], [2, false, [{name: 'claude-a', alias: 'a'}]]);
+  const rows = core.made()['claude-api-key'];
+  assert.deepEqual(rows.map(row => [row['api-key'], row['proxy-url'], row['excluded-models'], 'auth-index' in row]), [['k-1', 'http://p', ['*'], false], ['k-2', undefined, ['*'], false]]);
+  await r.call('PATCH', `platforms/${made.id}`, {enabled: true, keys: ['k-2'], models: []});
+  assert.deepEqual(core.made()['claude-api-key'], [{'api-key': 'k-2', models: [], 'excluded-models': []}]);
+  assert.deepEqual((await listed()).map(row => [row.id, row.ready, row.keys]), [[made.id, 1, 1]]);
+  assert.ok(!JSON.stringify([made, more, await listed()]).includes('k-1'));
+  assert.equal((await r.call('DELETE', `platforms/${made.id}`)).status, 200);
+  assert.deepEqual([core.made()['claude-api-key'], (await r.call('PATCH', `platforms/${made.id}`, {enabled: true})).status], [[], 404]);
 });
 
 test('platforms: older pools sit in the same list and a silent core is said out loud', async t => {

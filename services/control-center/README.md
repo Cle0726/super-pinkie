@@ -50,7 +50,7 @@
 - `POST api/pools/:pool/login` → `{url,userCode?,loginId}`；`GET api/pools/:pool/login/:loginId` → `{state:"waiting"|"done"|"failed",message}`。不支持的号池返回 501
 
 ## 平台（新，替代「号池」；旧 `pools` 接口在新页面上线后删）
-平台分两种：`kind: "account"` 里面是账号；`kind: "custom"` 是自定义兼容平台，里面是钥匙和模型。按钮照 `can` 和 `flow` 显示，没有的能力不显示。
+平台分两种：`kind: "account"` 里面是账号；`kind: "custom"` 里面是钥匙和模型：自定义兼容平台，或带 `maker`（`claude` / `gemini`）的官方钥匙，官方的没有地址，`models` 空就是全部。按钮照 `can` 和 `flow` 显示，没有的能力不显示。
 - `GET api/platforms` → `{message, platforms:[…]}`。`message` 不空 = 平台内核没回应（老平台照样有）。
   账号平台：`{id,name,kind:"account",flow:"web"|"device"|null,can:{toggle,refresh,remove,edit,models},locked,message,ready,cooling,expired,off,total,windows:[{name,usedPercent,resetsAt}]}`。windows = 整个平台每个额度窗口的平均用量
   自定义平台：同上再加 `{baseUrl,enabled,keys:数量,models:[{name,alias}]}`
