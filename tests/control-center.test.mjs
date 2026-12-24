@@ -8,6 +8,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {PLANS, clean} from '../services/cloud-link/membership.mjs';
 import {createRelay, plain, USD} from '../services/control-center/relay.mjs';
 import {createPools, gptPool, maskName, workbuddyPool} from '../services/control-center/pools.mjs';
+import {createCore, createPlatforms} from '../services/control-center/platforms.mjs';
 import {createConsole} from '../services/control-center/server.mjs';
 
 const ADMIN = 'admin-token-never-shown', NOW = Date.UTC(2027, 2, 3, 4), S = NOW / 1000;
@@ -50,6 +51,8 @@ function fakeRelay(clock) {
       if (body.models) ch.models = body.models;
       return reply(null);
     }
+    if (at === 'POST /api/channel/') { channels.push({id: channels.length + 100, ...body.channel}); return reply(null); }
+    if (at === 'GET /api/option/') return reply([{key: 'ModelRatio', value: '{"gpt-5":1}'}]);
     if (at.startsWith('GET /api/channel/test/')) return trouble.test ? reply(null, false, trouble.test) : reply(null);
     if (at === 'GET /api/log/') return reply(paged(q.get('username') ? logs.filter(row => row.username === q.get('username')) : logs, q));
     return {ok: false, status: 404, text: async () => '{}'};
@@ -57,17 +60,17 @@ function fakeRelay(clock) {
   return {fetchImpl, users, subs, seen, channels, trouble};
 }
 
-async function rig(t, {pools = []} = {}) {
+async function rig(t, {pools = [], core = null, extra = []} = {}) {
   const clock = {now: NOW}, fake = fakeRelay(clock), logged = [], now = () => clock.now, root = fs.mkdtempSync(path.join(os.tmpdir(), 'console-'));
   fs.writeFileSync(path.join(root, 'index.html'), '<title>x</title>'); fs.writeFileSync(path.join(root, '.env'), 'no'); fs.writeFileSync(path.join(root, 'key.pem'), 'no');
   const relay = createRelay({base: 'http://relay', token: ADMIN, fetchImpl: fake.fetchImpl, now});
   const db = new DatabaseSync(':memory:'), links = new DatabaseSync(':memory:');
-  const app = createConsole({db, links, relay, pools: createPools(pools), root, now, log: (...line) => logged.push(line)});
+  const app = createConsole({db, links, relay, pools: createPools(pools), platforms: core && createPlatforms({core: createCore({base: 'http://core', password: 'core-pass', fetchImpl: core}), db, extra, now}), root, now, log: (...line) => logged.push(line)});
   const port = await new Promise(done => app.server.listen(0, '127.0.0.1', () => done(app.server.address().port)));
   t.after(async () => { await app.close(); db.close(); links.close(); fs.rmSync(root, {recursive: true, force: true}); });
   let jar = '';
   const raw = (method, route, body, headers = {}) => fetch(`http://127.0.0.1:${port}/console/${route}`, {method, redirect: 'manual', headers: {'X-Pinkie-Console': '1', Cookie: jar, ...(body ? {'Content-Type': 'application/json'} : {}), ...headers}, body: body && JSON.stringify(body)});
-  const call = async (method, route, body, headers) => { const res = await raw(method, `api/${route}`, body, headers), text = await res.text(); assert.doesNotMatch(text, /admin-token|sk-secret|login-token/); return {status: res.status, body: JSON.parse(text), res}; };
+  const call = async (method, route, body, headers) => { const res = await raw(method, `api/${route}`, body, headers), text = await res.text(); assert.doesNotMatch(text, /admin-token|sk-secret|login-token|core-pass|gate-key|up-key|tok-/); return {status: res.status, body: JSON.parse(text), res}; };
   const enter = async () => { const {res, status} = await call('POST', 'session', {username: 'boss', password: 'right'}); assert.equal(status, 200); const set = res.headers.get('set-cookie'); jar = set.split(';')[0]; return set; };
   return {...fake, call, raw, enter, clock, links, logged};
 }
@@ -220,6 +223,117 @@ test('WorkBuddy pool asks for its password once and never repeats it', async t =
   assert.equal((await r.call('PATCH', 'pools/workbuddy/accounts/u-1', {enabled: false})).body.state, 'off');
   assert.deepEqual((await r.call('POST', 'pools/workbuddy/login', {})).body, {url: 'https://example.com/go', loginId: 'st-1'});
   assert.equal((await r.call('GET', 'pools/workbuddy/login/st-1')).body.state, 'waiting');
+});
+
+function fakeCore() {
+  const rows = [
+    {name: 'codex-a.json', provider: 'codex', auth_index: 'i1', email: 'someone@mail.com', id_token: {chatgpt_account_id: 'acc'}, disabled: false, priority: 3, success: 9, failed: 1, access_token: 'tok-never'},
+    {name: 'codex-b.json', provider: 'codex', auth_index: 'i2', email: 'other@mail.com', disabled: false},
+    {name: 'claude-c.json', provider: 'claude', auth_index: 'i3', email: 'third@mail.com', requires_sign_in: true, status_message: 'token expired tok-x'}];
+  let compat = [], strategy = 'round-robin', alias = {}, login = 'wait';
+  const seen = [], uploads = [];
+  const impl = async (target, init) => {
+    const url = new URL(target), at = `${init.method} ${url.pathname.replace('/v0/management/', '')}`, q = url.searchParams, body = init.body ? JSON.parse(init.body) : null;
+    const reply = (data, status = 200) => ({ok: status < 300, status, json: async () => data});
+    if (init.headers.Authorization !== 'Bearer core-pass') return reply({}, 401);
+    if (init.method !== 'GET' && at !== 'POST api-call') seen.push([at, body, q.toString()]);
+    const row = rows.find(item => item.name === (body?.name ?? q.get('name')));
+    if (at === 'GET auth-files') return reply({files: rows});
+    if (at === 'POST api-call') return reply(body.auth_index === 'i1' ? {status_code: 200, body: JSON.stringify({plan_type: 'plus', rate_limit: {primary_window: {used_percent: 100, limit_window_seconds: 18000, reset_at: S + 60}, secondary_window: {used_percent: 40, limit_window_seconds: 604800, reset_at: S + 9000}}})} : {status_code: 401, body: '{}'});
+    if (at === 'PATCH auth-files/status') { row.disabled = body.disabled; return reply({}); }
+    if (at === 'PATCH auth-files/fields') { Object.assign(row, body); return reply({}); }
+    if (at === 'POST auth-files/refresh') return reply({error: 'invalid_grant'}, 500);
+    if (at === 'DELETE auth-files') { rows.splice(rows.indexOf(row), 1); return reply({}); }
+    if (at === 'POST auth-files') { uploads.push(q.get('name')); rows.push({name: q.get('name'), provider: body.type, email: body.email}); return reply({}); }
+    if (at === 'GET auth-files/models') return reply({models: [{id: 'gpt-5'}, {id: 'gpt-new'}]});
+    if (at === 'GET openai-compatibility') return reply({'openai-compatibility': compat.map(item => ({...item, 'auth-index': 'x'}))});
+    if (at === 'PUT openai-compatibility') { compat = body; return reply({}); }
+    if (at === 'DELETE openai-compatibility') { compat = compat.filter(item => item.name !== q.get('name')); return reply({}); }
+    if (at === 'GET routing/strategy') return reply({strategy});
+    if (at === 'PUT routing/strategy') { strategy = body.value; return reply({}); }
+    if (at === 'GET oauth-model-alias') return reply({'oauth-model-alias': alias});
+    if (at === 'PATCH oauth-model-alias') { alias = {[body.channel]: body.aliases}; return reply({}); }
+    if (at === 'DELETE oauth-model-alias') { alias = {}; return reply({}); }
+    if (at === 'GET codex-auth-url') return reply({url: 'https://auth.example/go', state: 'state-1'});
+    if (at === 'GET xai-auth-url') return reply({url: 'https://x.example/device', state: 'state-2', user_code: 'AB-12', flow: 'device'});
+    if (at === 'POST oauth-callback') { login = 'ok'; return reply({status: 'ok'}); }
+    if (at === 'GET get-auth-status') return reply({status: login});
+    if (at === 'GET api-keys') return reply({'api-keys': ['gate-key']});
+    return reply({}, 404);
+  };
+  return {impl, rows, seen, uploads, compat: () => compat};
+}
+const settle = () => new Promise(done => setTimeout(done, 40));
+
+test('platforms: counts, account rows and quota arrive without anything secret', async t => {
+  const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();
+  await r.call('GET', 'platforms'); await settle();
+  const {platforms} = (await r.call('GET', 'platforms')).body, gpt = platforms.find(item => item.id === 'codex'), claude = platforms.find(item => item.id === 'claude');
+  assert.deepEqual([gpt.total, gpt.ready, gpt.cooling, gpt.expired, gpt.flow], [2, 0, 1, 1, 'web']); assert.equal(claude.expired, 1);
+  const {accounts: [a, b]} = (await r.call('GET', 'platforms/codex/accounts')).body;
+  assert.deepEqual([a.name, a.state, a.plan, a.resumesAt, a.priority, a.success, a.quota.map(item => item.name)], ['som***@mail.com', 'cooling', 'plus', NOW + 60_000, 3, 9, ['5 小时', '每周']]);
+  assert.equal(b.state, 'expired'); assert.ok(!JSON.stringify([a, b]).includes('someone'));
+  assert.ok((await r.call('GET', 'overview')).body.alerts.some(item => item.text === 'GPT 没有可用的账号'));
+  assert.equal((await r.call('GET', 'platforms/nothing/accounts')).status, 404);
+});
+
+test('platforms: many accounts at once, and each failure is named', async t => {
+  const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();
+  const {accounts} = (await r.call('GET', 'platforms/codex/accounts')).body, ids = accounts.map(row => row.id);
+  let {body} = await r.call('PATCH', 'platforms/codex/accounts', {ids: [...ids, 'gone'], enabled: false, group: '主力', tags: ['a', 'a', 'b'], priority: 5});
+  assert.deepEqual([body.done.length, body.failed.map(row => row.id)], [2, ['gone']]);
+  const after = (await r.call('GET', 'platforms/codex/accounts')).body.accounts[0];
+  assert.deepEqual([after.state, after.group, after.tags, after.priority], ['off', '主力', ['a', 'b'], 5]);
+  assert.equal((await r.call('PATCH', 'platforms/codex/accounts', {ids, proxyUrl: 'file:///x'})).status, 400);
+  assert.equal((await r.call('PATCH', 'platforms/codex/accounts', {ids: [], enabled: true})).status, 400);
+  ({body} = await r.call('POST', 'platforms/codex/accounts/remove', {ids: [ids[1]]}));
+  assert.deepEqual([body.done.length, core.rows.length], [1, 2]);
+  const claude = (await r.call('GET', 'platforms/claude/accounts')).body.accounts[0];
+  assert.equal((await r.call('POST', 'platforms/codex/accounts/remove', {ids: [claude.id]})).body.failed.length, 1, 'an id from another platform is not touched');
+  assert.equal((await r.call('GET', 'logs?kind=admin')).body.items[0].what, '删除 GPT 1 个账号');
+});
+
+test('platforms: signing in by web, by device code, and by file', async t => {
+  const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();
+  const web = (await r.call('POST', 'platforms/codex/login', {})).body;
+  assert.deepEqual([web.flow, web.url, web.userCode], ['web', 'https://auth.example/go', null]); assert.ok(!JSON.stringify(web).includes('state-1'));
+  assert.equal((await r.call('GET', `platforms/codex/login/${web.loginId}`)).body.state, 'waiting');
+  assert.equal((await r.call('POST', `platforms/codex/login/${web.loginId}/callback`, {url: 'http://localhost:1455/cb?code=1&state=other'})).status, 400);
+  assert.equal((await r.call('POST', `platforms/xai/login/${web.loginId}/callback`, {url: 'http://localhost:1455/cb?code=1&state=state-1'})).status, 410);
+  assert.equal((await r.call('POST', `platforms/codex/login/${web.loginId}/callback`, {url: 'http://localhost:1455/cb?code=1&state=state-1'})).status, 200);
+  assert.equal((await r.call('GET', `platforms/codex/login/${web.loginId}`)).body.state, 'done');
+  assert.equal((await r.call('POST', 'platforms/xai/login', {})).body.userCode, 'AB-12');
+  assert.equal((await r.call('POST', 'platforms/gemini/login', {})).status, 501);
+  const file = (name, value) => ({name, content: JSON.stringify(value)});
+  const {body} = await r.call('POST', 'platforms/import', {files: [file('a.json', {type: 'kimi', email: 'new@mail.com', access_token: 'tok-1'}), file('b.json', {type: 'kimi', email: 'new@mail.com', access_token: 'tok-1'}), file('c.json', {type: '../x', token: 'tok-1'}), {name: 'd.json', content: '{'}]});
+  assert.deepEqual([body.added.map(row => row.platform), body.failed.length, core.uploads], [['kimi'], 3, ['kimi-new@mail.com.json']]);
+});
+
+test('platforms: own compatible platform, settings, and a line for chosen plans', async t => {
+  const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();
+  assert.equal((await r.call('POST', 'platforms/custom', {name: 'X', baseUrl: 'http://x', keys: ['up-key'], models: ['m']})).status, 400);
+  const made = (await r.call('POST', 'platforms/custom', {name: '我的平台', baseUrl: 'https://up.example/v1/', keys: ['up-key', 'up-key'], models: ['m', {name: 'n', alias: 'nn'}]})).body;
+  assert.deepEqual([made.baseUrl, made.keys, made.models.at(-1).alias], ['https://up.example/v1', 1, 'nn']);
+  assert.equal((await r.call('POST', 'platforms/custom', {name: '我的平台', baseUrl: 'https://up.example', keys: ['up-key'], models: ['m']})).status, 409);
+  await r.call('PATCH', `platforms/${made.id}`, {enabled: false});
+  assert.deepEqual([core.compat()[0].disabled, core.compat()[0]['api-key-entries'], 'auth-index' in core.compat()[0]], [true, [{'api-key': 'up-key'}], false], 'keys survive an edit that does not mention them');
+  assert.equal((await r.call('DELETE', `platforms/${made.id}`)).status, 200); assert.equal(core.compat().length, 0);
+  assert.equal((await r.call('PATCH', 'platforms/settings', {strategy: 'first'})).body.strategy, 'first');
+  assert.equal((await r.call('PATCH', 'platforms/settings', {strategy: 'constructor'})).status, 400);
+  assert.deepEqual((await r.call('PUT', 'platforms/codex/aliases', {aliases: [{name: 'gpt-5', alias: 'smart'}]})).body, [{name: 'gpt-5', alias: 'smart', keep: true}]);
+  assert.equal((await r.call('POST', 'channels', {platform: 'codex', name: 'GPT 线', models: ['other'], plans: ['pro']})).status, 400);
+  const line = (await r.call('POST', 'channels', {platform: 'codex', name: 'GPT 线', models: ['gpt-5', 'gpt-new'], plans: ['max', 'pro']})).body;
+  assert.deepEqual([line.channel.plans, line.unpriced], [['pro', 'max'], ['gpt-new']]); assert.equal(r.channels.at(-1).key, 'gate-key');
+});
+
+test('platforms: older pools sit in the same list and a silent core is said out loud', async t => {
+  const pool = {id: 'aws', name: 'AWS', list: async () => [{id: 'aws', name: 'Q', enabled: true, state: 'ready', quota: []}], refresh: async () => {}};
+  const r = await rig(t, {core: async () => { throw new Error('down'); }, extra: [pool]}); await r.enter();
+  const {body} = await r.call('GET', 'platforms');
+  assert.deepEqual([body.message, body.platforms.map(row => [row.id, row.ready])], ['平台内核没有回应。', [['aws', 1]]]);
+  assert.equal((await r.call('PATCH', 'platforms/aws/accounts', {ids: ['aws'], enabled: false})).status, 501);
+  assert.equal((await r.call('PATCH', 'platforms/aws/accounts', {ids: ['aws'], group: 'g'})).body.done.length, 1);
+  assert.equal((await r.call('GET', 'overview')).status, 200);
 });
 
 test('pages: only known file types inside the folder', async t => {

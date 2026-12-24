@@ -10,6 +10,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {PLANS, mint, prepare} from '../cloud-link/membership.mjs';
 import {HttpError, bad, createRelay} from './relay.mjs';
 import {awsPool, createPools, gptPool, workbuddyPool} from './pools.mjs';
+import {createCore, createPlatforms} from './platforms.mjs';
 
 const BASE = '/console/', SESSION_MS = 12 * 3600_000, COOKIE = 'pinkie_console';
 const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon'};
@@ -21,7 +22,7 @@ const text = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
 const newPassword = () => Array.from({length: 14}, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
 
-export function createConsole({db, links, relay, pools, services = async () => ({}), root = fileURLToPath(new URL('./public/', import.meta.url)), now = Date.now, log = console.log}) {
+export function createConsole({db, links, relay, pools, platforms = null, services = async () => ({}), root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT NOT NULL, until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS acts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL);
@@ -44,19 +45,27 @@ export function createConsole({db, links, relay, pools, services = async () => (
   }
   const act = (name, what) => { db.prepare('INSERT INTO acts (at, who, what) VALUES (?, ?, ?)').run(now(), name, what); };
 
-  async function readBody(req) {
+  async function readBody(req, limit = 32_768) {
     if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) throw new HttpError(415, 'BAD_TYPE', '只接受 JSON。');
     const chunks = []; let size = 0;
-    for await (const chunk of req) { size += chunk.length; if (size > 32_768) throw new HttpError(413, 'TOO_LARGE', '内容太大。'); chunks.push(chunk); }
+    for await (const chunk of req) { size += chunk.length; if (size > limit) throw new HttpError(413, 'TOO_LARGE', '内容太大。'); chunks.push(chunk); }
     let body; try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw bad('JSON 格式不对。'); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad('JSON 格式不对。');
     return body;
   }
 
   async function overview() {
-    const [members, rows, all] = await Promise.all([relay.members(), relay.usage(7), pools.all()]), week = relay.byDay(rows), today = week.at(-1);
+    const [members, rows, all] = await Promise.all([relay.members(), relay.usage(7), platforms ? platforms.all().then(state => { if (state.message) throw new HttpError(503, 'CORE_DOWN', state.message); return state.platforms; }).catch(error => ({message: error.message})) : pools.all()]), week = relay.byDay(rows), today = week.at(-1);
     const byPlan = Object.fromEntries(PLANS.map(plan => [plan.id, members.filter(member => member.plan === plan.id).length])), alerts = [];
-    for (const pool of all) {
+    if (platforms) {
+      if (!Array.isArray(all)) alerts.push({level: 'bad', text: all.message || '平台内核没有回应。', page: 'pools'});
+      else for (const item of all) {
+        const on = item.total - item.off;
+        if (item.kind === 'custom' || item.locked || !item.total) continue;
+        if (!item.ready) alerts.push({level: 'bad', text: on && item.expired === on ? `${item.name} 登录全部失效` : `${item.name} 没有可用的账号`, page: 'pools'});
+        else if (item.expired) alerts.push({level: 'warn', text: `${item.name} 有 ${item.expired} 个账号要重新登录`, page: 'pools'});
+      }
+    } else for (const pool of all) {
       const on = pool.accounts.filter(account => account.enabled);
       if (pool.locked || !pool.accounts.length) continue;
       if (!on.some(account => account.state === 'ready')) alerts.push({level: 'bad', text: on.length && on.every(account => account.state === 'expired') ? `${pool.name} 号池登录全部失效` : `${pool.name} 号池没有可用的账号`, page: 'pools'});
@@ -78,6 +87,45 @@ export function createConsole({db, links, relay, pools, services = async () => (
     const rows = links.prepare('SELECT hash, plan, created_at, used_by, used_at FROM codes ORDER BY created_at DESC, rowid DESC LIMIT 1000').all();
     const names = rows.some(row => row.used_by !== null) ? new Map((await relay.members()).map(member => [member.id, member.username])) : new Map();
     return rows.map(row => ({id: codeId(row.hash), plan: row.plan, createdAt: row.created_at, usedAt: row.used_at, usedBy: row.used_by === null ? null : names.get(row.used_by) ?? `#${row.used_by}`, note: notes.get(row.hash) ?? ''}));
+  }
+
+  const said = (name, platform, verb, {done, failed}) => { if (done.length) act(name, `${verb} ${platform} ${done.length} 个账号${failed.length ? `，${failed.length} 个没成功` : ''}`); };
+  const platformRoutes = () => [
+    ['GET', 'platforms', () => platforms.all()],
+    ['GET', 'platforms/settings', () => platforms.settings()],
+    ['PATCH', 'platforms/settings', async ({body, name}) => { const next = await platforms.setSettings(body); act(name, `调度方式改为${next.strategy === 'turns' ? '轮流' : '用完一个再换'}`); return next; }],
+    ['POST', 'platforms/import', async ({body, name}) => { const out = await platforms.importFiles(body.files); if (out.added.length) act(name, `导入 ${out.added.length} 个账号`); return out; }, 4_194_304],
+    ['POST', 'platforms/custom', async ({body, name}) => { const made = await platforms.customCreate(body); act(name, `加平台 ${made.name}`); return made; }, 524_288],
+    ['PATCH', 'platforms/:q', async ({q, body, name}) => { const next = await platforms.customEdit(q, body); act(name, `改平台 ${next.name}`); return next; }, 524_288],
+    ['DELETE', 'platforms/:q', async ({q, name}) => { const gone = await platforms.customRemove(q); act(name, `删平台 ${gone.name}`); return {ok: true}; }],
+    ['GET', 'platforms/:q/accounts', async ({q}) => ({accounts: await platforms.accounts(q)})],
+    ['PATCH', 'platforms/:q/accounts', async ({q, body, name}) => { const out = await platforms.edit(q, body); said(name, await platforms.nameOf(q), body.enabled === undefined ? '修改' : body.enabled ? '启用' : '停用', out); return out; }],
+    ['POST', 'platforms/:q/accounts/refresh', ({q, body}) => platforms.refresh(q, body.ids)],
+    ['POST', 'platforms/:q/accounts/remove', async ({q, body, name}) => { const out = await platforms.remove(q, body.ids); said(name, await platforms.nameOf(q), '删除', out); return out; }],
+    ['GET', 'platforms/:q/models', async ({q}) => ({models: await platforms.models(q)})],
+    ['GET', 'platforms/:q/aliases', ({q}) => platforms.aliases(q)],
+    ['PUT', 'platforms/:q/aliases', async ({q, body, name}) => { const next = await platforms.setAliases(q, body.aliases); act(name, `改 ${await platforms.nameOf(q)} 的模型映射`); return next; }],
+    ['POST', 'platforms/:q/unlock', async ({q, body}) => { const pool = platforms.legacy(q); if (!pool?.unlock) throw new HttpError(501, 'NOT_SUPPORTED', '这个平台不用密码。'); await pool.unlock(String(body.password ?? '')); return {ok: true}; }],
+    ['POST', 'platforms/:q/login', ({q}) => platforms.login(q)],
+    ['GET', 'platforms/:q/login/:a', ({q, a}) => platforms.loginState(q, a)],
+    ['POST', 'platforms/:q/login/:a/callback', ({q, a, body}) => platforms.loginBack(q, a, body.url)],
+    ['POST', 'channels', async ({body, name}) => {
+      const platform = String(body.platform ?? ''), title = text(body.name, 60), models = modelList(body.models), tiers = planList(body.plans);
+      if (!title) throw bad('给线路起个名字。');
+      if (platforms.legacy(platform)) throw new HttpError(501, 'NOT_SUPPORTED', '这个平台的线路不能在这里建。');
+      const offered = new Set(await platforms.models(platform)), strange = models.filter(model => !offered.has(model));
+      if (strange.length) throw bad(`这个平台没有 ${strange.slice(0, 3).join('、')}。`);
+      const row = await relay.createChannel({name: title, models, plans: tiers, base: gateway, key: await platforms.gatewayKey()});
+      act(name, `建线路 ${title}：${tiers.length ? tiers.map(planName).join('、') : '未分级'}，${models.length} 个模型`);
+      return {channel: row, unpriced: await relay.unpriced(models)};
+    }],
+  ];
+  function planList(list) { if (!Array.isArray(list) || list.some(id => !PLANS.some(plan => plan.id === id))) throw bad('档位不对。'); return PLANS.map(plan => plan.id).filter(id => list.includes(id)); }
+  function modelList(list) {
+    if (!Array.isArray(list)) throw bad('模型列表不对。');
+    const models = [...new Set(list.map(item => (typeof item === 'string' ? item.trim() : '')).filter(Boolean))];
+    if (!models.length || models.length > 200 || models.some(item => item.length > 120 || /[\u0000-\u001f\u007f,]/.test(item))) throw bad('模型名不对，至少留一个。');
+    return models;
   }
 
   const flag = value => { if (typeof value !== 'boolean') throw bad('enabled 不对。'); return value; };
@@ -135,16 +183,8 @@ export function createConsole({db, links, relay, pools, services = async () => (
     ['PATCH', 'channels/:n', async ({n, body, name}) => {
       const change = {};
       if (body.enabled !== undefined) change.enabled = flag(body.enabled);
-      if (body.plans !== undefined) {
-        if (!Array.isArray(body.plans) || body.plans.some(id => !PLANS.some(plan => plan.id === id))) throw bad('档位不对。');
-        change.plans = PLANS.map(plan => plan.id).filter(id => body.plans.includes(id));
-      }
-      if (body.models !== undefined) {
-        if (!Array.isArray(body.models)) throw bad('模型列表不对。');
-        const models = [...new Set(body.models.map(item => (typeof item === 'string' ? item.trim() : '')).filter(Boolean))];
-        if (!models.length || models.length > 200 || models.some(item => item.length > 120 || /[\u0000-\u001f\u007f,]/.test(item))) throw bad('模型名不对，至少留一个。');
-        change.models = models;
-      }
+      if (body.plans !== undefined) change.plans = planList(body.plans);
+      if (body.models !== undefined) change.models = modelList(body.models);
       if (!Object.keys(change).length) throw bad('没有要改的内容。');
       const row = await relay.setChannel(n, change);
       const notes = [];
@@ -155,6 +195,7 @@ export function createConsole({db, links, relay, pools, services = async () => (
       return row;
     }],
     ['POST', 'channels/:n/test', ({n, body}) => relay.testChannel(n, text(body.model, 100))],
+    ...(platforms ? platformRoutes() : []),
     ['GET', 'pools', () => pools.all()],
     ['POST', 'pools/:p/unlock', async ({p, body}) => { await pools.unlock(p, String(body.password ?? '')); return {ok: true}; }],
     ['PATCH', 'pools/:p/accounts/:a', async ({p, a, body, name}) => { const row = await pools.setEnabled(p, a, flag(body.enabled)); act(name, `${body.enabled ? '启用' : '停用'} ${p} 账号 ${row.name}`); return row; }],
@@ -168,7 +209,7 @@ export function createConsole({db, links, relay, pools, services = async () => (
       return {items: rows.slice(0, 50), next: rows.length > 50 ? rows[49].id : null};
     }],
     ['GET', 'services', services],
-  ].map(([method, shape, run]) => ({method, run, pattern: new RegExp(`^${shape.replace(/:n/g, '(?<n>[1-9]\\d{0,9})').replace(/:x/g, '(?<x>[0-9a-f]{16})').replace(/:p/g, '(?<p>[a-z]{1,20})').replace(/:a/g, '(?<a>[\\w.@-]{1,120})')}$`)}));
+  ].map(([method, shape, run, limit]) => ({method, run, limit, pattern: new RegExp(`^${shape.replace(/:n/g, '(?<n>[1-9]\\d{0,9})').replace(/:x/g, '(?<x>[0-9a-f]{16})').replace(/:p/g, '(?<p>[a-z]{1,20})').replace(/:q/g, '(?<q>[a-z][a-z0-9-]{0,39})').replace(/:a/g, '(?<a>[\\w.@-]{1,120})')}$`)}));
 
   async function api(req, res, url) {
     const at = url.pathname.slice(`${BASE}api/`.length), ip = String(req.headers['x-real-ip'] || req.socket.remoteAddress || '');
@@ -191,11 +232,11 @@ export function createConsole({db, links, relay, pools, services = async () => (
       return {ok: true};
     }
     const name = who(req);
-    for (const {method, pattern, run} of routes) {
+    for (const {method, pattern, run, limit} of routes) {
       const found = method === req.method && pattern.exec(at);
       if (!found) continue;
       const {n, ...params} = found.groups ?? {};
-      return run({...params, ...(n ? {n: Number(n)} : {}), name, query: url.searchParams, body: req.method === 'GET' || req.method === 'DELETE' ? {} : await readBody(req)});
+      return run({...params, ...(n ? {n: Number(n)} : {}), name, query: url.searchParams, body: req.method === 'GET' || req.method === 'DELETE' ? {} : await readBody(req, limit)});
     }
     throw new HttpError(404, 'NOT_FOUND', '没有这个接口。');
   }
@@ -256,12 +297,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const env = process.env, token = String(env.RELAY_ADMIN_TOKEN || ''), base = env.RELAY_BASE || 'http://10.88.0.1:3000', hub = env.HUB_BASE || 'http://10.88.0.1:8788';
   if (!token) { console.error('缺少 RELAY_ADMIN_TOKEN'); process.exit(2); }
   const relay = createRelay({base, token, adminId: Number(env.RELAY_ADMIN_ID) || 1}), dataDir = env.CONSOLE_DATA || '/data';
+  const db = new DatabaseSync(path.join(dataDir, 'console.db')), hubPool = workbuddyPool({base: hub}), aws = awsPool({relay}), coreBase = env.CORE_BASE || 'http://10.88.0.1:8317';
   const app = createConsole({
-    relay, db: new DatabaseSync(path.join(dataDir, 'console.db')), links: new DatabaseSync(env.LINK_DB || '/link/link.db'),
-    pools: createPools([gptPool({dir: env.GPT_AUTHS || '/gpt'}), workbuddyPool({base: hub}), awsPool({relay})]),
+    relay, db, gateway: coreBase, platforms: env.CORE_PASSWORD ? createPlatforms({core: createCore({base: coreBase, password: env.CORE_PASSWORD}), db, extra: [hubPool, aws]}) : null, links: new DatabaseSync(env.LINK_DB || '/link/link.db'),
+    pools: createPools([gptPool({dir: env.GPT_AUTHS || '/gpt'}), hubPool, aws]),
     services: serviceProbe({dataDir, backupDir: env.BACKUPS || '/backups', targets: [
       {id: 'relay', name: '中转站', url: `${base}/api/status`}, {id: 'link', name: '手机连接', url: env.LINK_URL || 'https://api.cle0726.cv/pinkie/v1/health'},
-      {id: 'gpt', name: 'GPT 号池', url: env.GPT_URL || 'http://10.88.0.1:8317/'}, {id: 'workbuddy', name: 'WorkBuddy 号池', url: `${hub}/health`},
+      {id: 'gpt', name: '平台内核', url: env.GPT_URL || 'http://10.88.0.1:8317/'}, {id: 'workbuddy', name: 'WorkBuddy 号池', url: `${hub}/health`},
       {id: 'aws', name: 'AWS 桥', url: env.AWS_URL || 'http://10.88.0.1:18765/v1/models'}, {id: 'site', name: '官网', url: env.SITE_URL || 'https://cle0726.cv/'}]}),
   });
   const port = Number(env.PORT) || 8791;

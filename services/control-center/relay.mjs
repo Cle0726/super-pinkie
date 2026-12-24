@@ -175,6 +175,22 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
     await need('PUT', '/api/channel/', patch);
     return (await channels()).find(row => row.id === id);
   }
+  // 中转站把钥匙收下后不会再给出来；这里也只经手一次。
+  async function createChannel({name, models, plans: tiers, base: baseUrl, key}) {
+    const before = new Set((await pages('/api/channel/')).map(row => row.id));
+    await need('POST', '/api/channel/', {mode: 'single', channel: {type: 1, name, key, base_url: baseUrl, models: models.join(','), group: tiers.length ? tiers.join(',') : UNASSIGNED, status: ON, auto_ban: 1}});
+    const made = (await channels()).filter(row => !before.has(row.id) && row.name === name).at(-1);
+    if (!made) throw new HttpError(502, 'RELAY_REFUSED', '线路没有建成，请再试一次。');
+    return made;
+  }
+  // 没定价的模型会员用不了，建完线路要说出来。
+  async function unpriced(models) {
+    const {ok, data} = await call('GET', '/api/option/');
+    if (!ok || !Array.isArray(data)) return [];
+    const priced = new Set();
+    for (const key of ['ModelRatio', 'ModelPrice']) try { for (const model of Object.keys(JSON.parse(data.find(row => row.key === key)?.value || '{}'))) priced.add(model); } catch {}
+    return models.filter(model => !priced.has(model));
+  }
   async function testChannel(id, model) {
     const row = (await channels()).find(item => item.id === id);
     if (!row) throw missing('线路');
@@ -196,7 +212,7 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
       next: items.length > 50 ? some.at(-1).id : null};
   }
 
-  return {call, signIn, plans, members, one, detail, planFor, setPlan, setUser, setEnabled, reset, create, channels, setChannel, testChannel, logs, usage, byDay, byModel, person};
+  return {call, signIn, plans, members, one, detail, planFor, setPlan, setUser, setEnabled, reset, create, channels, setChannel, createChannel, unpriced, testChannel, logs, usage, byDay, byModel, person};
 }
 
 // 上游的报错常带整段 JSON 和内部地址，换成人能看懂的一句。
