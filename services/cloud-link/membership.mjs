@@ -1,0 +1,137 @@
+// 会员：四档，每周一重置的用量，不能花钱买，只能用兑换码换。用量和到期由中转站（new-api 的套餐）记，这里只管档位和兑换码。
+//
+//   GET  /membership          现在哪一档、这周用了多少、什么时候重置和到期，以及四档各有什么
+//   POST /membership/redeem   {code} 用兑换码开通
+//
+// 开兑换码（在容器里）：node services/cloud-link/membership.mjs mint plus 5
+import crypto from 'node:crypto';
+import {pathToFileURL} from 'node:url';
+
+const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
+
+// weekly 是中转站价格下的美元；title 与中转站里的套餐同名，用它对上。
+export const PLANS = Object.freeze([
+  {id: 'free', name: '免费', title: 'pinkie-free', weekly: 1, times: 1, models: ['Hy4 Flash', 'DeepSeek V4.1 Flash', 'GLM 5.3 Flash', 'MiniMax M3']},
+  {id: 'plus', name: 'Plus', title: 'pinkie-plus', weekly: 8, times: 8, models: ['免费档全部', 'GLM 5.3', 'Kimi K3', 'DeepSeek V4 Pro', 'GPT-6 Luna']},
+  {id: 'pro', name: 'Pro', title: 'pinkie-pro', weekly: 30, times: 30, models: ['Plus 全部', 'GPT-6 Sol', 'GPT-6.1 Terra', 'GPT-6.2 Sol']},
+  {id: 'max', name: 'Max', title: 'pinkie-max', weekly: 100, times: 100, models: ['Pro 全部', 'GPT-6.3 Astra', 'AWS Smart']},
+]);
+const rank = id => PLANS.findIndex(plan => plan.id === id);
+
+export function prepare(db) {
+  db.exec('CREATE TABLE IF NOT EXISTS codes (hash TEXT PRIMARY KEY, plan TEXT NOT NULL, created_at INTEGER NOT NULL, used_by INTEGER, used_at INTEGER)');
+}
+
+// 去掉容易看错的 0 O 1 I L。
+const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const clean = code => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^PINKIE/, '');
+
+export function mint(db, plan, count = 1, now = Date.now()) {
+  if (rank(plan) < 1) throw new Error('档位只能是 plus、pro、max');
+  if (!Number.isSafeInteger(count) || count < 1 || count > 200) throw new Error('一次 1 到 200 个');
+  prepare(db);
+  const add = db.prepare('INSERT INTO codes (hash, plan, created_at) VALUES (?, ?, ?)');
+  return Array.from({length: count}, () => {
+    const body = Array.from({length: 16}, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
+    add.run(sha256(body), plan, now);
+    return `PINKIE-${body.match(/.{4}/g).join('-')}`;
+  });
+}
+
+export function createMembership({db, request, HttpError, now = Date.now}) {
+  prepare(db);
+  const claim = db.prepare('UPDATE codes SET used_by = ?, used_at = ? WHERE hash = ? AND used_by IS NULL');
+  const release = db.prepare('UPDATE codes SET used_by = NULL, used_at = NULL WHERE hash = ? AND used_by = ?');
+  const find = db.prepare('SELECT plan, used_by FROM codes WHERE hash = ?');
+  const busy = new Map();   // 同一个人的开通排队，连点两下不会开两份
+  let ids = null;
+  const down = () => new HttpError(503, 'MEMBERSHIP_DOWN', '会员服务暂时不可用，请稍后再试。');
+
+  // 中转站里各套餐的编号。
+  async function planIds() {
+    if (ids) return ids;
+    const {ok, data} = await request('/api/subscription/admin/plans');
+    if (!ok || !Array.isArray(data)) throw down();
+    const found = new Map(data.map(row => row?.plan ?? row).map(plan => [plan?.title, plan?.id]));
+    const next = new Map(PLANS.map(plan => [plan.id, found.get(plan.title)]));
+    if ([...next.values()].some(id => !Number.isSafeInteger(id))) throw down();
+    return (ids = next);
+  }
+
+  async function active(userId) {
+    const map = await planIds(), {ok, data} = await request(`/api/subscription/admin/users/${userId}/subscriptions`);
+    if (!ok) throw down();
+    return (Array.isArray(data) ? data : []).map(row => row?.subscription ?? row)
+      .filter(row => row?.status === 'active' && row.end_time * 1000 > now())
+      .map(row => ({row, plan: PLANS.find(plan => map.get(plan.id) === row.plan_id)}))
+      .filter(item => item.plan)
+      .sort((a, b) => rank(b.plan.id) - rank(a.plan.id) || b.row.end_time - a.row.end_time);
+  }
+
+  async function open(userId, plan) {
+    const {ok} = await request(`/api/subscription/admin/users/${userId}/subscriptions`, {method: 'POST', body: {plan_id: (await planIds()).get(plan)}});
+    if (!ok) throw down();
+  }
+
+  async function inTurn(userId, work) {
+    const before = busy.get(userId) ?? Promise.resolve();
+    const mine = before.catch(() => {}).then(work);
+    busy.set(userId, mine);
+    try { return await mine; }
+    finally { if (busy.get(userId) === mine) busy.delete(userId); }
+  }
+
+  // 没有任何档位的人自动有免费档。
+  async function current(userId) {
+    let mine = await active(userId);
+    if (!mine.length) { await open(userId, 'free'); mine = await active(userId); }
+    if (!mine.length) throw down();
+    return mine[0];
+  }
+
+  function shape({plan, row}) {
+    const used = row.amount_total > 0 ? Math.min(100, Math.max(0, row.amount_used / row.amount_total * 100)) : 0;
+    return {
+      plan: plan.id, name: plan.name,
+      // 用了一点也算 1%，用完之前不说 100%。
+      used_percent: used >= 100 ? 100 : Math.min(99, Math.ceil(used)),
+      resets_at: row.next_reset_time > 0 ? row.next_reset_time * 1000 : null,
+      expires_at: plan.id === 'free' ? null : row.end_time * 1000,
+      for_sale: false,
+      plans: PLANS.map(({id, name, times, models}) => ({id, name, times, models})),
+    };
+  }
+
+  const status = userId => inTurn(userId, async () => shape(await current(userId)));
+
+  const redeem = (userId, code) => inTurn(userId, async () => {
+    const body = clean(code), hash = sha256(body), found = body.length === 16 ? find.get(hash) : null;
+    if (!found) throw new HttpError(404, 'BAD_CODE', '兑换码不对，请检查后再试。');
+    if (found.used_by !== null) throw new HttpError(409, 'USED_CODE', '这个兑换码已经用过了。');
+    const held = await current(userId);
+    if (rank(held.plan.id) >= rank(found.plan)) {
+      const day = new Date(held.row.end_time * 1000 + 8 * 3600_000);
+      throw new HttpError(409, 'ALREADY_MEMBER', `你现在是 ${held.plan.name}，到 ${day.getUTCMonth() + 1} 月 ${day.getUTCDate()} 日。到期后再兑换。`);
+    }
+    if (claim.run(userId, now(), hash).changes !== 1) throw new HttpError(409, 'USED_CODE', '这个兑换码已经用过了。');
+    try { await open(userId, found.plan); }
+    catch (error) {
+      // 没应答不等于没开通：确认没开成才把码还回去。
+      const after = await active(userId).catch(() => null);
+      if (after?.[0]?.plan.id !== found.plan) { if (after) release.run(hash, userId); throw error; }
+    }
+    return shape(await current(userId));
+  });
+
+  return {status, redeem};
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [, , action, plan, count = '1'] = process.argv;
+  if (action !== 'mint') { console.error('用法：node membership.mjs mint plus|pro|max 数量'); process.exit(2); }
+  const {DatabaseSync} = await import('node:sqlite');
+  const db = new DatabaseSync(process.env.LINK_DB || '/data/link.db');
+  db.exec('PRAGMA busy_timeout = 5000');
+  for (const code of mint(db, plan, Number(count))) console.log(code);
+  db.close();
+}
