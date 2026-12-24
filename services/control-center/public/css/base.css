@@ -161,7 +161,7 @@ dialog.drawer{margin:0 0 0 auto;width:min(440px,100%);max-width:100%;height:100d
   .brand{padding:0 4px;height:30px}
   .tools{grid-column:2;grid-row:1;margin:0}
   .side nav{grid-column:1/-1;flex-direction:row;overflow-x:auto;scrollbar-width:none;padding-bottom:6px}
-  .nav{flex:1 0 auto;justify-content:center;height:30px;padding:0 9px}
+  .nav{flex:1 0 auto;justify-content:center;height:30px;padding:0 7px}
   .nav kbd{display:none}
   .page{padding:12px 12px 90px}
 }

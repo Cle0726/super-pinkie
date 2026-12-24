@@ -102,6 +102,25 @@
   .codes td:last-child{grid-column:3;grid-row:1/span 2;align-self:center}
 }
 
+/* ---------- 注册 ---------- */
+.signup{display:grid;gap:12px;max-width:760px;align-content:start}
+.open-row,.mail-row{display:flex;align-items:center;gap:12px;padding:10px 14px}
+.open-row strong{margin-right:auto;font-weight:600}
+.mail-row{border-top:1px solid var(--line)}
+.mail-row>span:first-child{color:var(--muted)}
+.mail-row .clip{flex:1}
+.mail-new{border-top:1px solid var(--line);padding:12px 14px 14px}
+.mail-new h2{margin-bottom:10px}
+.mail .field{grid-template-columns:96px minmax(0,1fr)}
+.invites tbody tr{cursor:pointer}
+.invites .note-cell{width:100%;max-width:0}
+.invites tr.used td{color:var(--muted)}
+.invites td:first-child{white-space:nowrap}
+@media(max-width:520px){
+  .invites th,.invites td{padding-inline:8px}
+  .invites .when,.invites th:nth-child(4){display:none}
+}
+
 /* ---------- 线路 ---------- */
 .routing{display:grid;gap:12px}
 .tiers{overflow:hidden}

@@ -29,6 +29,11 @@ const SCENES = [
   ['member', '#/members/103'],
   ['codes', '#/codes'],
   ['channels', '#/channels'],
+  ['signup-new', '#/signup'],
+  ['signup-mail-fail', '#/signup', `await until('.mail'); const [, account, password, , to] = $$('.mail input'); fill(account, 'pinkie@example.com'); fill(password, 'wrong-code'); fill(to, 'me@example.com'); $('.mail').requestSubmit(); await until('.mail .form-error:not(:empty)')`],
+  ['signup-ready', '#/signup', null, 'ok', true, false, true],
+  ['signup-people', '#/signup', click('.invites tbody tr:last-child'), 'ok', true, false, true],
+  ['signup-code', '#/signup', `${click('.page-head .btn.solid')}; (await until('dialog form')).requestSubmit(); await until('dialog.secret')`, 'ok', true, false, true],
   ['platforms', '#/pools'],
   ['platforms-coredown', '#/pools', null, 'coredown'],
   ['platforms-empty', '#/pools', null, 'empty'],
@@ -56,11 +61,11 @@ const SCENES = [
 const SIZES = { wide: [1440, 900, 1], mid: [1024, 768, 1], narrow: [390, 844, 2] };
 
 await mkdir(out, { recursive: true });
-for (const [name, route, action, mode = 'ok', signedIn = true, locked = false] of SCENES) {
+for (const [name, route, action, mode = 'ok', signedIn = true, locked = false, mail = false] of SCENES) {
   if (only.length && !only.includes(name)) continue;
   for (const [size, [width, height, scale]] of Object.entries(SIZES)) {
     for (const theme of ['day', 'night']) {
-      await mock(`mode=ok&locked=${locked ? 1 : 0}`);
+      await mock(`mode=ok&locked=${locked ? 1 : 0}&mail=${mail ? 1 : 0}`);
       await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: scale, mobile: size === 'narrow' });
       await cdp('Network.clearBrowserCookies');
       if (signedIn) await signIn(); else await goto(base);

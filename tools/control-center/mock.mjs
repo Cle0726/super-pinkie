@@ -2,11 +2,14 @@
 // 只给开发、点验和截图用，没有任何真账号。
 //   node tools/control-center/mock.mjs [端口]      打开 http://127.0.0.1:4178/console/
 // 账号 admin / pinkie；WorkBuddy 面板密码 panel。
-// 看各种状态：/__mock?mode=ok|empty|error|slow|coredown ，/__mock?locked=1|0
+// 看各种状态：/__mock?mode=ok|empty|error|slow|coredown ，/__mock?locked=1|0 ，/__mock?mail=1|0（发信设置填没填）
+// 发信测试：密码里带 wrong 就失败。
 import http from 'node:http';
 import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { PLANS, mint, prepare } from '../../services/cloud-link/membership.mjs';
+import { mintInvite } from '../../services/cloud-link/signup.mjs';
+import { MailError } from '../../services/control-center/mail.mjs';
 import { createRelay, USD } from '../../services/control-center/relay.mjs';
 import { awsPool, createPools, workbuddyPool } from '../../services/control-center/pools.mjs';
 import { createCore, createPlatforms } from '../../services/control-center/platforms.mjs';
@@ -26,6 +29,9 @@ const jsonReply = (data, status = 200) => ({ ok: status < 300, status, json: asy
 const short = (text) => createHash('sha256').update(text).digest('hex').slice(0, 16);
 
 // ---------- 假中转站 ----------
+const options = new Map();
+const mailOptions = [['SMTPServer', 'smtp.qq.com'], ['SMTPPort', '465'], ['SMTPAccount', 'pinkie@example.com'], ['SMTPFrom', 'pinkie@example.com']];
+const sendMail = async ({ password }) => { await new Promise((r) => setTimeout(r, 600)); if (password.includes('wrong')) throw new MailError('发信账号或密码不对。很多邮箱要用单独的授权码。'); };
 const people = [
   ['ke', '柯'], ['linxiaoyu', '林小雨'], ['chenmo', '陈默'], ['wangzihan', '王子涵'], ['zhaoyiyi', '赵依依'], ['sunkai', '孙凯'], ['zhouyu', '周瑜'],
   ['wuting', '吴婷'], ['zhengshuang', '郑爽朗'], ['liubei', '刘备'], ['amber', 'Amber'], ['xiaomei', '小美'], ['dawei', '大伟'], ['ouyang-nana', '欧阳娜娜'],
@@ -93,7 +99,8 @@ async function relayFetch(target, init) {
   if (at === 'GET /api/channel/') return paged(empty ? [] : relayChannels);
   if (at === 'PUT /api/channel/') { Object.assign(relayChannels.find((c) => c.id === body.id), body); return reply(null); }
   if (at === 'POST /api/channel/') { relayChannels.push({ id: relayChannels.length + 1, response_time: 0, test_time: 0, used_quota: 0, ...body.channel }); return reply(null); }
-  if (at === 'GET /api/option/') return reply([{ key: 'ModelRatio', value: JSON.stringify(PRICED) }]);
+  if (at === 'GET /api/option/') return reply([{ key: 'ModelRatio', value: JSON.stringify(PRICED) }, ...[...options].map(([key, value]) => ({ key, value }))]);
+  if (at === 'PUT /api/option/') { options.set(body.key, body.value); return reply(null); }
   if ((m = /^GET \/api\/channel\/test\/(\d+)$/.exec(at))) { await new Promise((r) => setTimeout(r, 300 + rnd() * 900)); return +m[1] === 5 ? reply(null, false, 'do request failed: connection refused') : reply(null); }
   if (at === 'GET /api/log/') return paged(empty ? [] : q.get('username') ? logRows.filter((r) => r.username === q.get('username')) : logRows);
   return { ok: false, status: 404, text: async () => '{}' };
@@ -215,7 +222,7 @@ const services = async () => (mode === 'empty' ? { services: [], host: { diskPer
   host: { diskPercent: 71, memoryPercent: 58 },
   backupAt: now - 9 * HOUR,
 });
-const app = createConsole({ db, links, relay, pools: createPools([hub, aws]), platforms, services, log: (...line) => console.log(...line) });
+const app = createConsole({ db, links, relay, pools: createPools([hub, aws]), platforms, sendMail, services, log: (...line) => console.log(...line) });
 
 // 分组和标签存在中控台自己的库里
 const mark = db.prepare('INSERT OR REPLACE INTO account_marks (platform, account, grp, tags) VALUES (?, ?, ?, ?)');
@@ -226,6 +233,13 @@ links.prepare('SELECT hash, created_at FROM codes ORDER BY created_at DESC').all
   if (i % 3 === 2) links.prepare('UPDATE codes SET used_by = ?, used_at = ? WHERE hash = ?').run(101 + i, code.created_at + HOUR, code.hash);
   const note = ['剪辑组', '', '寒假班', '合作方赠送', ''][i % 5];
   if (note) db.prepare('INSERT OR REPLACE INTO notes (hash, note) VALUES (?, ?)').run(code.hash, note);
+});
+// 几个邀请码，带用过的人
+[[5, '剪辑组', ['linxiaoyu', 'chenmo', 'wangzihan']], [1, '给小林', ['zhaoyiyi']], [20, '寒假班', ['sunkai', 'zhouyu']], [3, '', []]].forEach(([room, note, names], i) => {
+  mintInvite(links, { room, note }, now - (4 - i) * 3 * DAY);
+  const row = links.prepare('SELECT hash FROM invites ORDER BY rowid DESC LIMIT 1').get();
+  links.prepare('UPDATE invites SET used = ? WHERE hash = ?').run(names.length, row.hash);
+  names.forEach((name, k) => links.prepare('INSERT OR REPLACE INTO joined (username, invite, at) VALUES (?, ?, ?)').run(name, row.hash, now - (k + 1) * 7 * HOUR));
 });
 ['开 5 个 Pro 兑换码（寒假班）', '停用 dawei', '重置 wangzihan 本周用量', '新建会员 newbie01', '停用线路 备用 Gemini'].forEach((what, i) => db.prepare('INSERT INTO acts (at, who, what) VALUES (?, ?, ?)').run(now - (5 - i) * 5 * HOUR, '柯', what));
 
@@ -238,6 +252,10 @@ http.createServer(async (req, res) => {
   const send = (status, body) => { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(body)); };
   if (url.pathname === '/__mock') {
     mode = url.searchParams.get('mode') || mode;
+    if (url.searchParams.has('mail')) {
+      options.clear();
+      if (url.searchParams.get('mail') === '1') mailOptions.forEach(([k, v]) => options.set(k, v));
+    }
     if (url.searchParams.has('locked')) {
       if (url.searchParams.get('locked') === '1') panel = `locked-${Date.now()}`;
       else await hub.unlock('panel');

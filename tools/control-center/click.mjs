@@ -47,6 +47,11 @@ await page('#/logs');
 await step('记录：更早、操作、按会员', `await tap('.more'); await tap('.segmented [data-id=admin]'); await tap('.segmented [data-id=request]'); await change(await until('.toolbar select'), '101')`);
 await page('#/services');
 await step('服务', `await until('.service-list li')`);
+await mock('mail=0');
+await page('#/signup');
+await step('注册：发信失败原样显示、填对保存', `await until('.mail'); const [host, account, password, from, to] = $$('.mail input'); fill(account, 'pinkie@example.com'); fill(password, 'wrong-code'); fill(to, 'me@example.com'); await submit('.mail'); await wait(900); if (!$('.mail .form-error').textContent.includes('授权码')) throw new Error('失败原因没显示'); fill(password, 'good-code'); await submit('.mail'); await wait(900); await until('.mail-row')`);
+await step('注册：开、关、改发信设置', `await tap('.open-row .switch'); await tap('.open-row .switch[aria-checked=true]'); await tap('[data-key=mail]'); await until('dialog .mail')`);
+await step('注册：邀请码新建、停用、启用、看谁用了', `await tap('.page-head .btn.solid'); await submit('dialog form'); await tap('dialog.secret .actions .btn.quiet'); await tap('.invites tbody .switch'); await tap('.invites tbody .switch[aria-checked=false]'); await tap('.invites tbody tr td.mono'); await until('dialog .plain li, dialog .state')`);
 await page('#/channels');
 await step('线路：分级、开关、测试、改模型', `await tap('.cell[aria-pressed=false]'); await tap('.route .switch'); await tap(${ok}); await wait(400); await tap('.route .switch[aria-checked=false]'); await tap('.route-test .btn'); await wait(1500); await tap('.route-edit'); await submit('dialog form')`);
 await step('线路：从平台新建', `await tap('[data-key=new]'); await change($('dialog select'), 'gemini'); await until('dialog .checks input[value="gemini-4-neon"]'); await byText('dialog .btn', '全选'); $('dialog .checks input[value="max"]').click(); await submit('dialog form'); await wait(800); if (!$('dialog .warn-line')) throw new Error('没显示未定价')`);
@@ -87,7 +92,7 @@ await page('#/overview');
 await step('退出', `await tap('.tools .icon-btn:last-child'); await tap(${ok}); await until('.login-card')`);
 
 // 故意做错的那几下，和上锁前的那几个请求
-const expected = (c) => (c.status === 401 && c.path === 'session') || (c.status === 400 && /callback$/.test(c.path)) || (c.status === 403 && /unlock$/.test(c.path)) || (c.status === 409 && /workbuddy/.test(c.path)) || (c.status === 503 && c.path === 'platforms/settings');
+const expected = (c) => (c.status === 401 && c.path === 'session') || (c.status === 400 && /callback$|signup\/mail$/.test(c.path)) || (c.status === 403 && /unlock$/.test(c.path)) || (c.status === 409 && /workbuddy/.test(c.path)) || (c.status === 503 && c.path === 'platforms/settings');
 const bad = calls.filter((c) => c.status >= 400 && !expected(c));
 const shape = (p) => p.split('?')[0].replace(/\/(\d+|[0-9a-f]{16}|custom-[0-9a-f]+)(?=\/|$)/g, '/:id').replace(/\/login\/[^/]+/, '/login/:login').replace(/^(platforms)\/(?!settings|import|custom)[^/]+/, '$1/:platform');
 console.log('\n打到的接口：\n' + [...new Set(calls.map((c) => `${c.method} ${shape(c.path)}`))].sort().join('\n'));

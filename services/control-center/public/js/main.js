@@ -3,6 +3,7 @@ import { h, icon, toast, attempt, confirm } from './ui.js';
 import { overview } from './pages/overview.js';
 import { members } from './pages/members.js';
 import { codes } from './pages/codes.js';
+import { signup } from './pages/signup.js';
 import { channels } from './pages/channels.js';
 import { pools } from './pages/pools.js';
 import { logs } from './pages/logs.js';
@@ -13,6 +14,7 @@ const PAGES = [
   ['overview', '总览', overview],
   ['members', '会员', members],
   ['codes', '兑换码', codes],
+  ['signup', '注册', signup],
   ['channels', '线路', channels],
   ['pools', '账号', pools],
   ['logs', '记录', logs],
