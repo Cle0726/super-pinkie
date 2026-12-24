@@ -2,14 +2,13 @@
 // B11 走查 #6（tools/pr-shots/b11-infinite-walkthrough.md:29）作品库选中键字色 + 「再看更多」边框的 PR 截图脚本。
 // 约定照 tools/pr-shots/minimal.mjs：node <脚本> --out <目录>，写 PNG + <目录>/shots.jsonl，另写 report.json。
 // 真页面 settings / home-unrestricted × 1440 / 820 × 日夜 × 改后 / 改前。
-// 改前：同页覆盖内核作品库两条规则（保留其他原生样式），换成与 tests/b11-artifacts-chip-more.test.mjs 反例同一套替换还原的旧写法（82% / --pa-line）。
+// 改前：同页停用 laolao-artifacts.css，换成与 tests/b11-artifacts-chip-more.test.mjs 反例同一套替换还原的旧写法（82% / --pa-line）。
 // 作品库数据照 tests/project-artifacts-header.test.mjs 接 gwRequest；list 返回非空 cursor，「再看更多」才显示。
 // report 记：选中键（「全部」）文字对自身底、「再看更多」边框对外侧 / 内侧取较差的对比度。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {controlStyles} from '../study-desk/control-assets.mjs';
 import * as H from '../../tests/visual/lib/real-harness.mjs';
 
 const args = process.argv.slice(2);
@@ -18,17 +17,10 @@ const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PI
 fs.mkdirSync(out, {recursive: true});
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
-const native = await controlStyles('.pinkie-art-chip[aria-pressed', '.pinkie-art-more');
-const CHIP_ON = /\.pinkie-art-chip\[aria-pressed=(?:true|"true")\]\s*\{[^}]*\}/;
-const MORE = /\.pinkie-art-more\s*\{[^}]*\}/;
-const chip = native.match(CHIP_ON)?.[0];
-const more = native.match(MORE)?.[0];
-if (!chip || !more) throw new Error('内核未找到两条作品库规则');
-const CSS = chip + '\n' + more;
+const CSS = fs.readFileSync(path.join(repoRoot, 'ui/injections/laolao-artifacts.css'), 'utf8');
 const CSS_OLD = CSS
-  .replace(CHIP_ON, (r) => r.replace('var(--pa-accent) 60%', 'var(--pa-accent) 82%'))
-  .replace(MORE, (r) => r.replace('border:1px solid var(--pa-edge)', 'border:1px solid var(--pa-line)'));
-
+  .replace(/\.pinkie-art-chip\[aria-pressed="true"\] \{[^}]*\}/, (r) => r.replace('var(--pa-accent) 60%', 'var(--pa-accent) 82%'))
+  .replace(/\.pinkie-art-more \{[^}]*\}/, (r) => r.replace('border:1px solid var(--pa-edge)', 'border:1px solid var(--pa-line)'));
 if (CSS_OLD === CSS) throw new Error('改前替换没有命中，脚本与 CSS 不同步');
 
 const initScript = () => {
@@ -125,11 +117,6 @@ async function cell(scene, theme, width) {
     await page.setViewportSize({width, height: HEIGHT});
     await page.waitForFunction(() => window.__laolaoSidebar?.gwRequest?.__art === true, null, {timeout: 15_000});
     await page.evaluate(() => window.PinkieArtifacts.open());
-    await page.evaluate(() => {
-      for (const link of document.querySelectorAll('link[rel="stylesheet"]')) {
-        if (/laolao-artifacts\.css/.test(link.getAttribute('href') || '')) link.disabled = true;
-      }
-    });
     await page.waitForSelector('.pinkie-art-page .pinkie-art-more:not([hidden])', {timeout: 10_000});
     await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, {timeout: 10_000});
     await page.evaluate(() => document.activeElement?.blur());

@@ -2,8 +2,10 @@
 // 复发点：.pinkie-art-chip[aria-pressed="true"] 字色 color-mix(accent 82%, text) 压在 14% accent 底上，日间只有 3.99；
 //         .pinkie-art-more 边框用 var(--pa-line)（.12 透明），对卡片底只有约 1.22。
 // 要求：选中键文字 ≥4.5，「再看更多」边框对外侧和内侧都 ≥3；日 / 夜 × 1440 / 820 × settings / home-unrestricted。
-// 反例：同页覆盖内核作品库两条规则（保留其他原生样式），换回 82% 与 pa-line 的旧写法，必须跌破阈值。
+// 反例：同页停用 laolao-artifacts.css，换回 82% 与 pa-line 的旧写法，必须跌破阈值。
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test, {after, before, describe} from 'node:test';
 import {
   REPO_ROOT,
@@ -13,16 +15,11 @@ import {
   openRealScenePage,
   startRealUiServer,
 } from './visual/lib/real-harness.mjs';
-import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
-const native = await controlStyles('.pinkie-art-chip[aria-pressed', '.pinkie-art-more');
-const CHIP_ON = /\.pinkie-art-chip\[aria-pressed=(?:true|"true")\]\s*\{[^}]*\}/;
-const MORE = /\.pinkie-art-more\s*\{[^}]*\}/;
-const chip = native.match(CHIP_ON)?.[0];
-const more = native.match(MORE)?.[0];
-if (!chip || !more) throw new Error('内核未找到两条作品库规则');
-const CSS = chip + '\n' + more;
+const CSS = fs.readFileSync(path.join(REPO_ROOT, 'ui/injections/laolao-artifacts.css'), 'utf8');
+const CHIP_ON = /\.pinkie-art-chip\[aria-pressed="true"\] \{[^}]*\}/;
+const MORE = /\.pinkie-art-more \{[^}]*\}/;
 const CSS_OLD = CSS
   .replace(CHIP_ON, (r) => r.replace('var(--pa-accent) 60%', 'var(--pa-accent) 82%'))
   .replace(MORE, (r) => r.replace('border:1px solid var(--pa-edge)', 'border:1px solid var(--pa-line)'));
@@ -163,11 +160,6 @@ describe('真浏览器（server / browser 全文件复用一次）', () => {
           await assertRealPageLoaded(page);
           await page.waitForFunction(() => window.__laolaoSidebar?.gwRequest?.__art === true, null, {timeout: 15_000});
           await page.evaluate(() => window.PinkieArtifacts.open());
-          await page.evaluate(() => {
-            for (const link of document.querySelectorAll('link[rel="stylesheet"]')) {
-              if (/laolao-artifacts\.css/.test(link.getAttribute('href') || '')) link.disabled = true;
-            }
-          });
           for (const width of WIDTHS) {
             const where = `${scene}/${theme}/${width}`;
             await settleAt(page, width);
