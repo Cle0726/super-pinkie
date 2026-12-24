@@ -43,7 +43,7 @@ export function channels(host, { alive }) {
     board.replaceChildren(
       h('h2', null, '分级'),
       h('table', { class: 'tier-table' },
-        h('thead', null, h('tr', null, h('th', { scope: 'col' }, '线路'), TIERS.map((t) => h('th', { scope: 'col', class: `plan-${t}` }, planName(t), weekly[t] ? h('small', null, `$${weekly[t]} / 周`) : null)))),
+        h('thead', null, h('tr', null, h('th', { scope: 'col' }, '线路'), TIERS.map((t) => h('th', { scope: 'col', class: `plan-${t}` }, planName(t), weekly[t] ? h('small', null, `$${weekly[t]}/周`) : null)))),
         h('tbody', null, list.map((ch) => h('tr', { class: ch.enabled ? '' : 'closed' },
           h('th', { scope: 'row' }, h('span', { title: ch.name }, ch.name), !ch.enabled && h('small', null, '已关闭')),
           TIERS.map((t) => {

@@ -10,7 +10,8 @@
   --amber:#8a5410; --amber-ink:#b7791f; --bad:#a0182f; --good:#3f6b4a;
   --p-free:#b9a891; --p-plus:#5e8797; --p-pro:#b0792f; --p-max:#822744;
   --shadow:0 12px 34px #73462514,0 2px 5px #73462512;
-  --art-blend:multiply; --art-filter:brightness(1.04);
+  --ticket-shadow:0 3px 8px #73462512;
+  --art-filter:none;
   --display:Cormorant,"Times New Roman",serif;
   --song:"Songti SC",STSong,"Noto Serif CJK SC",SimSun,serif;
   --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
@@ -24,7 +25,8 @@
   --amber:#e8b364; --amber-ink:#d99a45; --bad:#ff8f8f; --good:#93c7a0;
   --p-free:#857866; --p-plus:#7fb0c2; --p-pro:#d9a052; --p-max:#e593a8;
   --shadow:0 14px 36px #0006;
-  --art-blend:normal; --art-filter:brightness(.84) sepia(.12);
+  --ticket-shadow:0 2px 6px #00000038;
+  --art-filter:brightness(.88) saturate(.95);
 }
 
 *{box-sizing:border-box}
@@ -40,24 +42,24 @@ img{max-width:100%}
 [hidden]{display:none!important}
 :focus-visible{outline:2px solid var(--wine);outline-offset:3px}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.skip{position:absolute;left:8px;top:-60px;z-index:20;background:var(--sheet);padding:8px 14px;border:1px solid var(--line)}
+.skip{position:absolute;left:8px;top:-60px;z-index:150;background:var(--sheet);padding:8px 14px;border:1px solid var(--line)}
 .skip:focus{top:8px}
 .icon{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .faint{color:var(--muted)}
 .bad{color:var(--bad)}
 
 /* ---------- 报头和丝带书签 ---------- */
-.masthead{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:auto 1fr auto;align-items:start;gap:20px;padding:0 max(24px,3.4vw);height:70px;background:var(--paper);border-bottom:4px double var(--gilt)}
+.masthead{position:sticky;top:0;z-index:100;isolation:isolate;display:grid;grid-template-columns:auto 1fr auto;align-items:start;gap:20px;padding:0 max(24px,3.4vw);height:70px;background:var(--paper);border-bottom:4px double var(--gilt)}
 .brand{display:flex;align-items:center;gap:10px;height:66px;white-space:nowrap}
 .brand img{width:34px;height:37px}
 .brand-en{font:500 27px/1 var(--display);letter-spacing:-.02em}
 .brand-en em{color:var(--wine)}
 .brand-zh{font:600 15px var(--song);letter-spacing:.2em;border-left:1px solid var(--line);padding-left:11px;margin-left:1px}
 .masthead nav{display:flex;justify-content:center;gap:6px;align-self:start;min-width:0}
-.ribbon{position:relative;display:flex;justify-content:center;align-items:flex-end;width:68px;height:56px;padding-bottom:13px;font:600 15px var(--song);letter-spacing:.08em;color:var(--muted);white-space:nowrap;transition:height .28s cubic-bezier(.2,.8,.2,1),color .2s}
+.ribbon{position:relative;isolation:isolate;z-index:1;display:flex;justify-content:center;align-items:flex-end;width:68px;height:56px;padding-bottom:13px;font:600 15px var(--song);letter-spacing:.08em;color:var(--muted);white-space:nowrap;transition:height .28s cubic-bezier(.2,.8,.2,1),color .2s}
 .ribbon:before{content:"";position:absolute;inset:0;z-index:-1;background:var(--wash);clip-path:polygon(0 0,100% 0,100% 100%,50% calc(100% - 9px),0 100%)}
 .ribbon:hover{height:62px;color:var(--wine)}
-.ribbon[aria-current]{height:84px;color:var(--on-wine)}
+.ribbon[aria-current]{z-index:2;height:84px;color:var(--on-wine)}
 .ribbon[aria-current]:before{background:linear-gradient(90deg,#0000,#ffffff26 30%,#0000 55%),var(--wine)}
 .ribbon[aria-current]:after{content:"";position:absolute;left:5px;right:5px;top:0;bottom:12px;border-inline:1px solid color-mix(in srgb,var(--on-wine) 38%,transparent)}
 .ribbon:focus-visible{outline-offset:-4px}
@@ -140,8 +142,7 @@ input:focus-visible,select:focus-visible{outline-offset:0}
 .leader>dd,.leader>strong{font-variant-numeric:tabular-nums lining-nums;white-space:nowrap}
 
 /* ---------- 版画 ---------- */
-.art{display:block;width:min(260px,70%);aspect-ratio:2;background:url(../assets/engravings.webp) 0 0/200% 200%;mix-blend-mode:var(--art-blend);filter:var(--art-filter)}
-[data-theme=night] .art{outline:3px double var(--gilt);outline-offset:3px;border-radius:4px;background-color:#fbf8f1}
+.art{display:block;width:min(260px,70%);aspect-ratio:2;background:url(../assets/engravings.webp) 0 0/200% 200%;filter:var(--art-filter)}
 .art-letter{background-position:0 0}.art-globe{background-position:100% 0}.art-scale{background-position:0 100%}.art-book{background-position:100% 100%}
 
 /* ---------- 加载 / 空 / 出错 ---------- */
@@ -169,7 +170,7 @@ dialog.drawer[open]{animation:slide .28s cubic-bezier(.2,.8,.2,1)}
 @keyframes slide{from{translate:40px 0;opacity:0}}
 .drawer .sheet-head h2{font-size:14px;color:var(--muted);letter-spacing:.3em}
 
-.toasts{position:fixed;z-index:30;left:50%;translate:-50% 0;bottom:max(20px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;width:max-content;max-width:calc(100% - 24px)}
+.toasts{position:fixed;z-index:200;left:50%;translate:-50% 0;bottom:max(20px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:8px;width:max-content;max-width:calc(100% - 24px)}
 .toast{display:flex;align-items:center;gap:18px;padding:10px 20px;border-radius:40px;background:var(--ink);color:var(--paper);box-shadow:var(--shadow);animation:rise .2s}
 .toast.bad{background:var(--bad)}
 
@@ -183,10 +184,11 @@ dialog.drawer[open]{animation:slide .28s cubic-bezier(.2,.8,.2,1)}
   .brand{height:56px}
   .brand-zh{display:block;font-size:13px}
   .tools{height:56px}
-  .masthead nav{grid-column:1/-1;grid-row:2;justify-content:flex-start;gap:4px;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:0 14px;height:46px}
-  .ribbon{flex:1 0 50px;width:auto;height:36px;padding-bottom:10px;font-size:13px}
+  .masthead nav{grid-column:1/-1;grid-row:2;justify-content:flex-start;gap:3px;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:0 10px;height:46px}
+  .ribbon{flex:1 0 auto;width:auto;min-width:0;height:36px;padding:0 5px 10px;font-size:13px;letter-spacing:0}
   .ribbon:hover{height:36px}
-  .ribbon[aria-current]{height:45px;padding-bottom:14px}
+  .ribbon[aria-current]{height:46px;padding-bottom:13px}
+  .ribbon[aria-current]:after{display:none}
   .page{width:calc(100% - 24px);padding:22px 0 90px}
   .page-head h1{font-size:27px}
   .card{padding:22px 18px}
