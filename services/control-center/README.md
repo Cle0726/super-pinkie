@@ -22,7 +22,7 @@
 - `GET api/members` → `[{id,username,displayName,plan,usedPercent,used,weekly,resetsAt,expiresAt,enabled,lastSeenAt,requests}]`，plan 可能是 null（还没开通）
 - `GET api/members/:id` → 同上再加 `usage:[{day,requests,cost}]`、`models:[{model,requests,cost}]`、`devices:[{name,kind:"phone"|"desktop",addedAt}]`
 - `POST api/members` `{username,displayName,plan,term}` → `{member, password}`，初始密码只在这一次返回
-- `PATCH api/members/:id` `{plan?, term?:"month"|"forever", enabled?, displayName?}` → 新的 member。term 默认一个月，forever = 长期；member.expiresAt 为 null 就是长期（免费档一直是 null）。没有任意日期
+- `PATCH api/members/:id` `{plan?, term?:"month"|"forever", enabled?, displayName?}` → 新的 member。term 默认一个月，forever = 长期；member.expiresAt 为 null 就是长期（免费档一直是 null）。带 term 时同档同期也会重开一期（用于「续一个月」）。没有任意日期
 - `POST api/members/:id/reset` → 本周用量清零
 - 停用 = 暂停使用，档位和用量都留着；停用期间也能改档位
 - 没有「重设密码」：中转站要求管理员当场验证身份，中控台做不了，页面上不放这个按钮
@@ -34,7 +34,7 @@
 
 ## 模型线路
 - `GET api/channels` → `[{id,name,plans:["free",…],models:[…],enabled,latencyMs,testedAt,used}]`
-- `PATCH api/channels/:id` `{enabled}`
+- `PATCH api/channels/:id` `{enabled?, plans?, models?}` → 改后的线路。plans 是 `["free","plus","pro","max"]` 的子集（可空），models 至少一个
 - `POST api/channels/:id/test` `{model}` → `{ok,latencyMs,message}`
 
 ## 号池（来自 C.le.控制台 的能力）

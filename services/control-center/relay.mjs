@@ -5,7 +5,8 @@ export const USD = 500_000;   // 中转站的记账单位
 const DAY = 86400_000, CN = 8 * 3600_000;
 const MEMBER = 1, ON = 1, OFF = 2;
 // 停用 = 移到一个没有任何模型的分组。中转站自己的停用要管理员当场再验证一次身份，后台做不了。
-const PAUSED = 'paused';
+const PAUSED = 'paused', UNASSIGNED = 'none';
+const PLAN_IDS = PLANS.map(plan => plan.id);
 
 export class HttpError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
 export const bad = message => new HttpError(400, 'BAD_REQUEST', message);
@@ -119,10 +120,10 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
     if (!planId) throw new HttpError(503, 'PLANS_MISSING', '会员套餐还没有建好。');
     return {tiers, planId};
   }
-  async function setPlan(id, plan, long) {
+  async function setPlan(id, plan, long, {renew = false} = {}) {
     const {tiers, planId} = await planFor(plan, long);
     const before = await subscription(id, tiers), paused = (await person(id)).group === PAUSED;
-    if (before.best?.plan_id === planId && before.rows.length === 1) return;
+    if (!renew && before.best?.plan_id === planId && before.rows.length === 1) return;
     // 先开新的再停旧的：中途出错时人还是会员。
     await need('POST', `/api/subscription/admin/users/${id}/subscriptions`, {plan_id: planId});
     for (const row of before.rows) await need('POST', `/api/subscription/admin/user_subscriptions/${row.id}/invalidate`, {});
@@ -155,13 +156,23 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
   }
 
   const channelView = row => ({
-    id: row.id, name: row.name, plans: String(row.group || '').split(',').filter(group => PLANS.some(plan => plan.id === group)), models: String(row.models || '').split(',').filter(Boolean),
+    id: row.id, name: row.name, plans: String(row.group || '').split(',').map(group => group.trim()).filter(group => PLAN_IDS.includes(group)), models: String(row.models || '').split(',').map(item => item.trim()).filter(Boolean),
     enabled: row.status === ON, latencyMs: row.response_time || null, testedAt: ms(row.test_time), used: cost(row.used_quota),
   });
   const channels = async () => (await pages('/api/channel/')).map(channelView);
-  async function setChannel(id, enabled) {
-    if (!(await channels()).some(row => row.id === id)) throw missing('线路');
-    await need('PUT', '/api/channel/', {id, status: enabled ? ON : OFF});
+  async function setChannel(id, {enabled, plans: nextPlans, models} = {}) {
+    const raw = (await pages('/api/channel/')).find(row => row.id === id);
+    if (!raw) throw missing('线路');
+    const patch = {id};
+    if (enabled !== undefined) patch.status = enabled ? ON : OFF;
+    if (nextPlans !== undefined) {
+      const keep = String(raw.group || '').split(',').map(group => group.trim()).filter(group => group && group !== UNASSIGNED && !PLAN_IDS.includes(group));
+      const merged = [...keep, ...PLAN_IDS.filter(plan => nextPlans.includes(plan))];
+      // new-api 的 PUT 会忽略空 group；没有其他分组时写到无人使用的占位分组，确保四个档位都能清空。
+      patch.group = merged.length ? merged.join(',') : UNASSIGNED;
+    }
+    if (models !== undefined) patch.models = models.join(',');
+    await need('PUT', '/api/channel/', patch);
     return (await channels()).find(row => row.id === id);
   }
   async function testChannel(id, model) {

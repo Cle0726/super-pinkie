@@ -90,6 +90,7 @@ export function createConsole({db, links, relay, pools, services = async () => (
     ['POST', 'members', async ({body, name}) => {
       const username = text(body.username, 40), displayName = text(body.displayName, 40) || username, plan = String(body.plan ?? 'free');
       if (!/^[A-Za-z0-9_.-]{3,20}$/.test(username)) throw bad('账号名用 3 到 20 个字母、数字、点、横线或下划线。');
+      if (body.term !== undefined && body.term !== 'month' && body.term !== 'forever') throw bad('时长只能是 month 或 forever。');
       // 套餐没建好就先不建账号，免得留下半个会员。
       await relay.planFor(plan, body.term === 'forever');
       const password = newPassword(), id = await relay.create({username, displayName, password});
@@ -102,9 +103,13 @@ export function createConsole({db, links, relay, pools, services = async () => (
       const {username} = await relay.person(n);
       if (body.displayName !== undefined) { const shown = text(body.displayName, 40); if (!shown) throw bad('名字不能空。'); await relay.setUser(n, {display_name: shown}); act(name, `${username} 改名为 ${shown}`); }
       if (body.plan !== undefined || body.term !== undefined) {
+        if (body.term !== undefined && body.term !== 'month' && body.term !== 'forever') throw bad('时长只能是 month 或 forever。');
         const plan = body.plan ?? (await relay.one(n)).plan ?? 'free';
-        await relay.setPlan(n, plan, body.term === 'forever');
-        act(name, `${username} 设为 ${planName(plan)}${plan !== 'free' && body.term === 'forever' ? '（长期）' : ''}`);
+        const long = body.term === 'forever';
+        await relay.setPlan(n, plan, long, {renew: body.term !== undefined});
+        act(name, body.plan === undefined && body.term === 'month' && plan !== 'free'
+          ? `${username} 续一个月（${planName(plan)}）`
+          : `${username} 设为 ${planName(plan)}${plan !== 'free' && long ? '（长期）' : ''}`);
       }
       if (body.enabled !== undefined) { await relay.setEnabled(n, flag(body.enabled)); act(name, `${body.enabled ? '启用' : '停用'} ${username}`); }
       return relay.one(n);
@@ -127,7 +132,28 @@ export function createConsole({db, links, relay, pools, services = async () => (
       return {ok: true};
     }],
     ['GET', 'channels', () => relay.channels()],
-    ['PATCH', 'channels/:n', async ({n, body, name}) => { const row = await relay.setChannel(n, flag(body.enabled)); act(name, `${body.enabled ? '启用' : '停用'}线路 ${row.name}`); return row; }],
+    ['PATCH', 'channels/:n', async ({n, body, name}) => {
+      const change = {};
+      if (body.enabled !== undefined) change.enabled = flag(body.enabled);
+      if (body.plans !== undefined) {
+        if (!Array.isArray(body.plans) || body.plans.some(id => !PLANS.some(plan => plan.id === id))) throw bad('档位不对。');
+        change.plans = PLANS.map(plan => plan.id).filter(id => body.plans.includes(id));
+      }
+      if (body.models !== undefined) {
+        if (!Array.isArray(body.models)) throw bad('模型列表不对。');
+        const models = [...new Set(body.models.map(item => (typeof item === 'string' ? item.trim() : '')).filter(Boolean))];
+        if (!models.length || models.length > 200 || models.some(item => item.length > 120 || /[\u0000-\u001f\u007f,]/.test(item))) throw bad('模型名不对，至少留一个。');
+        change.models = models;
+      }
+      if (!Object.keys(change).length) throw bad('没有要改的内容。');
+      const row = await relay.setChannel(n, change);
+      const notes = [];
+      if (change.enabled !== undefined) notes.push(change.enabled ? '启用' : '停用');
+      if (change.plans !== undefined) notes.push(`分级→${change.plans.length ? change.plans.map(planName).join('、') : '无'}`);
+      if (change.models !== undefined) notes.push(`模型(${change.models.length})`);
+      act(name, `改线路 ${row.name}：${notes.join('，')}`);
+      return row;
+    }],
     ['POST', 'channels/:n/test', ({n, body}) => relay.testChannel(n, text(body.model, 100))],
     ['GET', 'pools', () => pools.all()],
     ['POST', 'pools/:p/unlock', async ({p, body}) => { await pools.unlock(p, String(body.password ?? '')); return {ok: true}; }],

@@ -13,7 +13,7 @@ import {createConsole} from '../services/control-center/server.mjs';
 const ADMIN = 'admin-token-never-shown', NOW = Date.UTC(2027, 2, 3, 4), S = NOW / 1000;
 const titles = PLANS.flatMap(plan => (plan.id === 'free' ? [plan.title] : [plan.title, `${plan.title}-long`]));
 
-function fakeRelay() {
+function fakeRelay(clock) {
   const users = [{id: 1, username: 'boss', display_name: 'Boss', role: 100, status: 1, group: 'default', quota: 5}, {id: 2, username: 'ann', display_name: '安安', role: 1, status: 1, group: 'default', quota: 7, request_count: 3, last_login_at: S - 9e5}];
   const subs = [], seen = [], channels = [{id: 23, name: '免费', status: 1, group: 'free,plus,pro,max', models: 'hy4-flash,glm', response_time: 900, test_time: S - 60, used_quota: USD, key: 'sk-secret'}, {id: 9, name: '旧线', status: 2, group: 'default', models: 'x', key: 'sk-secret'}];
   const logs = Array.from({length: 130}, (_, i) => ({id: 130 - i, created_at: S - i, type: i === 1 ? 5 : 2, username: 'ann', model_name: 'glm', prompt_tokens: 10, completion_tokens: 5, quota: USD / 100, use_time: 2, content: i === 1 ? 'status 429 {"error":"usage_limit_reached"} http://10.0.0.1/x' : '', ip: '1.2.3.4', other: 'internal'}));
@@ -35,14 +35,21 @@ function fakeRelay() {
     if ((m = /^(\w+) \/api\/subscription\/admin\/users\/(\d+)\/subscriptions$/.exec(at))) {
       if (m[1] === 'GET') return reply(subs.filter(row => row.user_id === +m[2]).map(subscription => ({subscription})));
       const title = titles[body.plan_id - 1], plan = PLANS.find(item => title.startsWith(item.title));
-      subs.push({id: subs.length + 1, user_id: +m[2], plan_id: body.plan_id, status: 'active', amount_total: plan.weekly * USD, amount_used: 0, end_time: S + (title.endsWith('-long') || plan.id === 'free' ? 3650 : 30) * 86400, next_reset_time: S + 86400});
+      const nowSec = Math.floor(clock.now / 1000);
+      subs.push({id: subs.length + 1, user_id: +m[2], plan_id: body.plan_id, status: 'active', amount_total: plan.weekly * USD, amount_used: 0, end_time: nowSec + (title.endsWith('-long') || plan.id === 'free' ? 3650 : 30) * 86400, next_reset_time: nowSec + 86400});
       return reply(null);
     }
     if ((m = /^POST \/api\/subscription\/admin\/user_subscriptions\/(\d+)\/invalidate$/.exec(at))) { if (trouble.invalidate) return reply(null, false, 'busy'); subs[m[1] - 1].status = 'cancelled'; users.find(row => row.id === subs[m[1] - 1].user_id).group = 'default'; return reply(null); }
     if ((m = /^POST \/api\/subscription\/admin\/users\/(\d+)\/subscriptions\/reset$/.exec(at))) { if (!body.plan_id) return reply(null, false, 'Invalid parameters'); for (const row of subs) if (row.user_id === +m[1] && row.plan_id === body.plan_id) row.amount_used = 0; return reply(null); }
     if (at === 'GET /api/data/') return reply([{user_id: 2, model_name: 'glm', created_at: S - 3600, count: 4, token_used: 100, quota: USD / 2}, {user_id: 1, model_name: 'gpt', created_at: S - 86400, count: 1, token_used: 9, quota: USD}]);
     if (at === 'GET /api/channel/') return reply(paged(channels, q));
-    if (at === 'PUT /api/channel/') { channels.find(row => row.id === body.id).status = body.status; return reply(null); }
+    if (at === 'PUT /api/channel/') {
+      const ch = channels.find(row => row.id === body.id);
+      if (body.status) ch.status = body.status;
+      if (body.group) ch.group = body.group;
+      if (body.models) ch.models = body.models;
+      return reply(null);
+    }
     if (at.startsWith('GET /api/channel/test/')) return trouble.test ? reply(null, false, trouble.test) : reply(null);
     if (at === 'GET /api/log/') return reply(paged(q.get('username') ? logs.filter(row => row.username === q.get('username')) : logs, q));
     return {ok: false, status: 404, text: async () => '{}'};
@@ -51,7 +58,7 @@ function fakeRelay() {
 }
 
 async function rig(t, {pools = []} = {}) {
-  const fake = fakeRelay(), clock = {now: NOW}, logged = [], now = () => clock.now, root = fs.mkdtempSync(path.join(os.tmpdir(), 'console-'));
+  const clock = {now: NOW}, fake = fakeRelay(clock), logged = [], now = () => clock.now, root = fs.mkdtempSync(path.join(os.tmpdir(), 'console-'));
   fs.writeFileSync(path.join(root, 'index.html'), '<title>x</title>'); fs.writeFileSync(path.join(root, '.env'), 'no'); fs.writeFileSync(path.join(root, 'key.pem'), 'no');
   const relay = createRelay({base: 'http://relay', token: ADMIN, fetchImpl: fake.fetchImpl, now});
   const db = new DatabaseSync(':memory:'), links = new DatabaseSync(':memory:');
@@ -96,6 +103,12 @@ test('a member moves between plans, stays a member throughout, and administrator
   assert.deepEqual((await r.call('GET', 'members')).body.map(row => [row.username, row.plan]), [['ann', null]]);
   let {body} = await r.call('PATCH', 'members/2', {plan: 'plus'});
   assert.equal(body.plan, 'plus'); assert.equal(body.weekly, 8); assert.ok(body.expiresAt > NOW); assert.equal(r.users[1].group, 'plus');
+  const firstExpiry = body.expiresAt;
+  r.clock.now += 3600_000;
+  ({body} = await r.call('PATCH', 'members/2', {term: 'month'}));
+  assert.equal(body.plan, 'plus'); assert.ok(body.expiresAt > firstExpiry, 'renewing the same plan and term opens a fresh period');
+  assert.equal(r.subs.filter(row => row.status === 'active').length, 1);
+  assert.equal((await r.call('PATCH', 'members/2', {term: 'year'})).status, 400);
   ({body} = await r.call('PATCH', 'members/2', {plan: 'max', term: 'forever'}));
   assert.equal(body.plan, 'max'); assert.equal(body.expiresAt, null);
   assert.equal(r.subs.filter(row => row.status === 'active').length, 1); assert.equal(r.users[1].group, 'max'); assert.equal(r.users[1].quota, 7);
@@ -145,6 +158,18 @@ test('lines, overview and logs carry no keys or addresses', async t => {
   assert.deepEqual([line.plans.length, line.used, line.enabled, old.plans.length, old.enabled], [4, 1, true, 0, false]);
   assert.equal((await r.call('PATCH', 'channels/23', {enabled: false})).body.enabled, false);
   assert.equal((await r.call('PATCH', 'channels/23', {enabled: 'yes'})).status, 400);
+  assert.equal((await r.call('PATCH', 'channels/23', {})).status, 400);
+  assert.deepEqual((await r.call('PATCH', 'channels/23', {plans: ['pro', 'plus', 'pro']})).body.plans, ['plus', 'pro']);
+  assert.deepEqual((await r.call('PATCH', 'channels/23', {plans: []})).body.plans, []);
+  assert.equal(r.channels[0].group, 'none', 'clearing all plans uses a non-empty placeholder so new-api updates it');
+  assert.deepEqual((await r.call('PATCH', 'channels/9', {plans: ['max']})).body.plans, ['max']);
+  assert.equal(r.channels[1].group, 'default,max', 'non-plan groups on legacy channels are preserved');
+  assert.deepEqual((await r.call('PATCH', 'channels/9', {plans: []})).body.plans, []);
+  assert.equal(r.channels[1].group, 'default');
+  assert.equal((await r.call('PATCH', 'channels/23', {plans: ['gold']})).status, 400);
+  assert.deepEqual((await r.call('PATCH', 'channels/23', {models: ['hy4-flash', 'glm', 'hy4-flash']})).body.models, ['hy4-flash', 'glm']);
+  assert.equal((await r.call('PATCH', 'channels/23', {models: []})).status, 400);
+  assert.equal((await r.call('PATCH', 'channels/23', {models: ['bad,name']})).status, 400);
   r.trouble.test = 'bad response status code 401 http://10.88.0.1:1';
   assert.deepEqual((({ok, message}) => ({ok, message}))((await r.call('POST', 'channels/23/test', {model: 'glm'})).body), {ok: false, message: '上游登录已失效，需要重新登录。'});
   assert.equal((await r.call('POST', 'channels/23/test', {model: 'other'})).status, 400);
