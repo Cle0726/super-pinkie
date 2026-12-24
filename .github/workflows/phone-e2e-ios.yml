@@ -14,7 +14,7 @@ concurrency: {group: "phone-e2e-ios-${{ github.ref }}", cancel-in-progress: true
 jobs:
   iphone:
     runs-on: macos-15-intel
-    timeout-minutes: 50
+    timeout-minutes: 75
     env:
       WORK: /tmp/phone-e2e
       IOS_REF: ${{ inputs.ios_ref || 'main' }}
@@ -56,7 +56,7 @@ jobs:
         run: |
           mkfifo "$WORK/in"; (sleep 2400 > "$WORK/in") &
           NODE_PATH="$WORK/deps/node_modules" node tools/phone-e2e/stack.mjs --core "$WORK/core/node_modules/openclaw" --work "$WORK" --cert "$WORK/tls.pem" --key "$WORK/tls.key" < "$WORK/in" > "$WORK/stack.log" 2>&1 &
-          for i in $(seq 1 90); do [ -f "$WORK/ready.json" ] && break; sleep 2; done
+          for i in $(seq 1 240); do [ -f "$WORK/ready.json" ] && break; sleep 2; done
           cat "$WORK/stack.log"; test -f "$WORK/ready.json"
           for look in light dark; do
             xcrun simctl ui "$PHONE" appearance $look

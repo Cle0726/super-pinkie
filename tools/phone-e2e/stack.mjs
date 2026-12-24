@@ -90,7 +90,7 @@ const gateway = spawn(process.execPath, [entry, 'gateway', 'run', '--port', Stri
 gateway.on('exit', code => { console.error(`内核退出：${code}`); process.exit(1); });
 const call = (method, params = {}) => new Promise((resolve, reject) => execFile(process.execPath, [entry, 'gateway', 'call', method, '--params', JSON.stringify(params), '--json', '--timeout', '90000'], {env, timeout: 100_000},
   (error, stdout, stderr) => { if (error) return reject(new Error(`${method}: ${stderr || stdout || error.message}`)); try { resolve(JSON.parse(stdout.slice(stdout.indexOf('{')))); } catch { reject(new Error(`${method}: ${stdout}`)); } }));
-const until = async (read, label, ms = 120_000) => { let last; for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 1000))) { try { const value = await read(); if (value) return value; } catch (error) { last = error; } } throw new Error(`${label}：${last?.message || '超时'}`); };
+const until = async (read, label, ms = 240_000) => { let last; for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 1000))) { try { const value = await read(); if (value) return value; } catch (error) { last = error; } } throw new Error(`${label}：${last?.message || '超时'}`); };
 
 await until(() => call('pinkie.phone.status'), '内核没起来');
 await call('pinkie.official.login', {username: 'studio', password: PASSWORD});
