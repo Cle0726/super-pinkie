@@ -1,6 +1,6 @@
 {
   "injectionTotals": {
-    "important": 4734,
+    "important": 4585,
     "importantIndirect": 7,
     "mutationObserverRefs": 13,
     "mutationObservers": 21,
@@ -2002,19 +2002,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-ui-subtraction.css": {
-      "important": 149,
-      "importantIndirect": 0,
-      "lines": 448,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-update-dialog.js": {
       "important": 0,
       "importantIndirect": 0,
@@ -2135,7 +2122,7 @@
     "ui/injections/regions.json": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 309,
+      "lines": 307,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
