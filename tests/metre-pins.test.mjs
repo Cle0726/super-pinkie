@@ -1,3 +1,5 @@
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {metrePinsCss,metrePinsRules} from './helpers/metre-native-style-subsets.mjs';
 // 「以后」S 级 M3（ui2，11-25）：Metre 置顶消息。
 // 原生有「N pinned」折叠条但没有置顶入口，存储按消息序号、在模块里缓存，外面写不进去；所以 Metre 自己按消息 id 存一份。
 import {test} from 'node:test';
@@ -11,7 +13,7 @@ import {fileURLToPath} from 'node:url';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 
-const CSS = read('ui/injections/laolao-metre-chat.css');
+const CSS = await metrePinsCss();
 
 // 没有可观察的 transitionend 落点时，等两帧（双 rAF）让当次点击/重画触发的同步、微任务刷完，
 // 代替固定的小额死等；写法和 tests/metre-pr-real.test.mjs 的 settle() 一致。
@@ -92,13 +94,13 @@ test('M3 消息置顶由内核加载', () => {
   }
 });
 
-test('M3 样式只在 Metre：新规则都以 html[data-laolao-mode="metre"] 开头，不加 !important', () => {
-  const block = CSS.slice(CSS.indexOf('/* M3 置顶消息'));
-  assert.ok(block.length > 100, '找到 M3 段');
-  assert.doesNotMatch(block, /!important/);
-  const rules = block.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => /^[^\s@}]/.test(l) && !/^(from|to)\b/.test(l));
+test('M3 样式只在 Metre：新规则都以 html[data-laolao-mode="metre"] 开头，不加 !important', async () => {
+  const rules = await metrePinsRules();
   assert.ok(rules.length >= 10, '数到了规则行');
-  for (const line of rules) assert.match(line, /^html\[data-laolao-mode="metre"\]/, line);
+  for (const rule of rules) {
+    assert.equal(rule.important.length, 0, rule.selector);
+    assert.match(rule.selector, /^html\[data-laolao-mode="metre"\]/, rule.selector);
+  }
 });
 
 test('M3 真浏览器：置顶 / 折叠条 / 展开列表 / 跳过去 / 取消置顶；分页后序号变了还对得上；安静时不反复重画；其他模式不出现', {timeout: 40_000}, async (t) => {
@@ -107,7 +109,7 @@ test('M3 真浏览器：置顶 / 折叠条 / 展开列表 / 跳过去 / 取消�
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await launchRealBrowser(engine, lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   const group = (role, id, text) => `<div class="chat-group ${role}"><div class="chat-group-messages"><div class="chat-bubble" data-message-id="${id}"><div class="chat-text">${text}</div></div><div class="chat-group-footer"><div class="chat-group-footer__meta"><span class="chat-sender-name">${role}</span><time>10:00</time></div></div></div></div>`;
   // 两条助手消息时间戳相同（假网关种子记录就是这样）：只置顶最后一条，第一条不能跟着变「已置顶」。
@@ -215,7 +217,7 @@ test('M3 真浏览器：「取消置顶」边框日夜对实际底色 ≥ 3:1（
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await launchRealBrowser(engine, lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   const SKIN = read('ui/injections/laolao-metre-skin.css');
   const bar = '<section class="pk-metre-pins"><button type="button" class="pk-metre-pins__toggle" aria-expanded="true">已置顶 1 条</button>'
@@ -293,7 +295,7 @@ test('M3 真浏览器（mac2 任务 32）：用户消息的「置顶」不被复
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await launchRealBrowser(engine, lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   const SKIN = read('ui/injections/laolao-metre-skin.css'), ACTIONS = read('ui/injections/laolao-message-actions.css');
   const DOMWATCH = read('ui/injections/laolao-dom-watch.js'), PERF = read('ui/injections/laolao-perf.js');
@@ -358,7 +360,7 @@ test('M3 真浏览器（mac1 任务 63）：键盘按折叠键 / 取消置顶后
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await launchRealBrowser(engine, lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   const group = (id, text) => `<div class="chat-group assistant"><div class="chat-group-messages"><div class="chat-bubble" data-message-id="msg:${id}"><div class="chat-text">${text}</div></div>`
     + `<div class="chat-group-footer"><div class="chat-group-footer__meta"><span class="chat-sender-name">Metre</span></div></div></div></div>`;

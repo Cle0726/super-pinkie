@@ -85,8 +85,7 @@
         "laolao-mode-switcher.js",
         "laolao-mode-transition-fx.css",
         "laolao-mode-transition-fx.js",
-        "laolao-mode-menu-fx.css",
-        "laolao-party-entry.js"
+        "laolao-mode-menu-fx.css"
       ]
     },
     {
@@ -181,7 +180,6 @@
       "files": [
         "laolao-page-tools.css", "laolao-page-tools.js", "laolao-settings-user.css",
         "laolao-settings-user.js",
-        "laolao-power-settings.css",
         "laolao-model-setup.js", "laolao-membership.css", "laolao-official-service.js",
         "laolao-memory.css",
         "laolao-memory.js",
@@ -209,13 +207,10 @@
         "laolao-metre-cat.js",
         "laolao-metre-home.js",
         "laolao-metre-workspace.js",
-        "laolao-metre-prompts.js",
         "laolao-metre-prefs.js",
         "laolao-metre-keys.css",
         "laolao-metre-backstage.js",
         "laolao-metre-list.js",
-        "laolao-metre-display.css",
-        "laolao-metre-chat.css",
         "laolao-metre-perm.css",
         "laolao-metre-perm.js"
       ]
@@ -246,11 +241,7 @@
         "laolao-study-desk.css",
         "laolao-desk-reward.css",
         "laolao-learning-stage.css",
-        "laolao-learning-library.css",
-        "laolao-learning-inline.css",
-        "laolao-learning-practice.css",
-        "laolao-learning-explore.css",
-        "laolao-learning-devices.css"
+        "laolao-learning-library.css"
       ]
     },
     {

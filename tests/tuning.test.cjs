@@ -161,7 +161,10 @@ test('the config loads early and synchronously; the native page takes the retire
   assert.doesNotMatch(head.split('laolao-tuning.js')[0], /defer/);
   assert.ok(!scripts.includes('laolao-power-settings.js'),'retired dialog script must not be loaded');
   assert.ok(scripts.includes('laolao-settings-user.js'),'retained settings page remains registered');
-  assert.match(head,/laolao-power-settings\.css/);
+  assert.doesNotMatch(head,/laolao-power-settings\.css/, 'retired stylesheet is not registered twice');
+  assert.doesNotMatch(read('ui/injections/regions.json'),/laolao-power-settings\.css/);
+  const {controlStyles}=await import('../tools/study-desk/control-assets.mjs');
+  await controlStyles('#pinkie-power','.pinkie-power__close','.pinkie-power__reset','#pinkie-power-entry');
   const {nativePowerSnapshot}=await import('./helpers/native-power-settings.mjs');
   assert.deepEqual((await nativePowerSnapshot()).levelIds,['saver','standard','max']);
 });
