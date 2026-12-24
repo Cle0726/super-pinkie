@@ -56,7 +56,7 @@ export function withApprovals(cards, rpc) {
   };
 }
 
-export function registerPhoneWork(api, {phone, stateDir, sharedDir, driverRoot, access, isBusy = () => false, platform = process.platform, slot = globalThis, worker} = {}) {
+export function registerPhoneWork(api, {phone, stateDir, sharedDir, driverRoot, access, trusted = () => false, isBusy = () => false, platform = process.platform, slot = globalThis, worker} = {}) {
   // 插件会在同一进程里注册多次，计时器和卡片只能有一份。
   const work = slot[SLOT] ||= (() => {
     const send = ({session, key, message}) => access.rpc('chat.send', {sessionKey: session, message, deliver: false, idempotencyKey: key});
@@ -81,7 +81,7 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, driverRoot, 
   }
   const own = ctx => { const key = String(ctx?.sessionKey || ''); return key && !key.startsWith('agent:metre:') && !isInternalExecutionSession(key) ? key : ''; };
   const userSession = ctx => { const key = String(ctx?.sessionKey || ''); return key && !isInternalExecutionSession(key) ? key : ''; };
-  api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createCardTool(cards, own(ctx)) : null), {name: CARD_TOOL});
+  api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createCardTool(cards, own(ctx), trusted) : null), {name: CARD_TOOL});
   api.registerTool?.(ctx => (userSession(ctx) && platform === 'win32' ? createWatchTool(watches, userSession(ctx)) : null), {name: WATCH_TOOL});
   const mine = ctx => { const key = String(ctx?.sessionKey || ''); return key && !isInternalExecutionSession(key) && !/:(?:cron|heartbeat):/.test(key) ? key : ''; };
   api.on?.('before_agent_run', (event, ctx) => { const key = mine(ctx); if (key) ledger.began(key, event?.prompt); }, {priority: -90000});

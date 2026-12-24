@@ -202,7 +202,7 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
   }
   api.on?.('gateway_start', () => { try { service.phone.sync(); } catch { api.logger?.warn?.('[phone] 手机连接没有启动'); } });
   api.on?.('gateway_stop', () => service.phone.stop());
-  registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, interrupt: () => { interruptDesk(); interruptComputer(); }, ...options.live});
+  registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, pointer: async () => windowsDriver()?.run({op: 'pointer'}, {timeoutMs: 2000}) ?? null, interrupt: () => { interruptDesk(); interruptComputer(); }, ...options.live});
   const away = work && registerPhoneWork(api, {phone: service.phone, stateDir, driverRoot: windowsDriver() ? path.join(dist, '..', 'package.json') : '', ...work});
   // 一两句话的闲聊不打扰，跑了一会儿的活才提醒。
   api.on?.('agent_end', (event, ctx) => {
@@ -211,6 +211,6 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
     service.phone.notify({kind: event.success ? 'done' : 'failed', title: event.success ? '任务做完了' : '任务没有做完', session}).catch(() => {});
   });
   // 在等用户授权：碧琪停在那里，要提醒到手机上。
-  service.askedForApproval = record => { if (record?.state === 'pending' && !isInternalExecutionSession(record.threadId)) service.phone.notify({kind: 'approval', title: '碧琪在等你确认', session: record.threadId}).catch(() => {}); };
+  service.askedForApproval = record => { if (!work?.settled?.(record) && record?.state === 'pending' && !isInternalExecutionSession(record.threadId)) service.phone.notify({kind: 'approval', title: '碧琪在等你确认', session: record.threadId}).catch(() => {}); };
   return service;
 }

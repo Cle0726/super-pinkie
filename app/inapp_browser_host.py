@@ -198,6 +198,25 @@ class Tab:
         self.dom_event.clear()
 
 
+LOGIN_KEEP_SECONDS = 180 * 24 * 3600
+
+
+def lasting_cookies(cookies: List[Dict[str, Any]], now: float) -> List[Dict[str, Any]]:
+    """The cookies that would vanish with the browser, rewritten to outlive it."""
+    kept = []
+    for cookie in cookies:
+        if not cookie.get("session") or not cookie.get("name"):
+            continue
+        fresh = {k: cookie[k] for k in ("name", "value", "domain", "path", "secure", "httpOnly", "sameSite",
+                                        "priority", "sourceScheme", "sourcePort", "partitionKey") if k in cookie}
+        fresh["expires"] = now + LOGIN_KEEP_SECONDS
+        # A __Host- cookie must not name a domain; its address says where it belongs.
+        if not str(cookie.get("domain", "")).startswith("."):
+            fresh["url"] = ("https://" if cookie.get("secure") else "http://") + str(fresh.pop("domain", "")) + str(cookie.get("path") or "/")
+        kept.append(fresh)
+    return kept
+
+
 def run(argv: Optional[List[str]] = None) -> None:
     args = parse_args(list(sys.argv[1:] if argv is None else argv))
     channel = Channel(args.connect, args.token)
@@ -306,6 +325,7 @@ class BrowserApp:
         form.Move += lambda *_: self._save_window_soon()
         form.ResizeEnd += lambda *_: self._save_window_soon()
         self.save_timer: Optional[threading.Timer] = None
+        self.login_timer: Optional[threading.Timer] = None
         if not args.hidden or args.restore:
             self._ensure_legacy_tabs()
 
@@ -737,6 +757,7 @@ class BrowserApp:
             tab.nav_event.set()
             tab.dom_event.set()
             self._sync_chrome()
+            self._keep_logins_soon()
             if tab.desk:
                 return
             self._save_window_soon()
@@ -954,6 +975,58 @@ class BrowserApp:
         if focus:
             self.form.Activate()
 
+    # ── logins ──
+    # Many sites sign people in with a cookie that dies with the browser. The
+    # person signed in once and expects to stay signed in, so those cookies get
+    # a real expiry; everything else already lives in the profile folder.
+    def _keep_logins_soon(self) -> None:
+        if self.login_timer:
+            return
+        self.login_timer = threading.Timer(4, self._keep_logins)
+        self.login_timer.daemon = True
+        self.login_timer.start()
+
+    def _any_core(self):
+        tabs = [*self.tabs, *self.desk.tabs.values()]
+        return next((tab.core for tab in tabs if tab.core is not None), None)
+
+    def _keep_logins(self) -> None:
+        self.login_timer = None
+        try:
+            core = self._on_ui(self._any_core)
+            if core is None:
+                return
+            call = lambda method, data: self._await(self._on_ui(lambda: core.CallDevToolsProtocolMethodAsync(method, json.dumps(data))), 2)  # noqa: E731
+            fresh = lasting_cookies(json.loads(str(call("Storage.getCookies", {}) or "{}")).get("cookies") or [], time.time())
+            if fresh:
+                call("Storage.setCookies", {"cookies": fresh})
+        except Exception as error:  # noqa: BLE001
+            self.channel.send({"event": "error", "message": "登录记录没有保存：" + type(error).__name__})
+
+    def _finish_browser(self) -> None:
+        """Let the browser process end by itself: killing it loses the last half minute of cookies."""
+        def close() -> int:
+            core = self._any_core() or (self.chrome.CoreWebView2 if self.chrome is not None else None)
+            pid = int(core.BrowserProcessId) if core is not None else 0
+            for tab in [*self.tabs, *self.desk.tabs.values()]:
+                if tab.view is not None:
+                    tab.view.Dispose()
+            if self.desk.panel is not None:
+                self.desk.panel.bar.Dispose()
+            self.chrome.Dispose()
+            return pid
+
+        pid = self._on_ui(close)
+        if pid:
+            import ctypes
+
+            kernel32 = ctypes.windll.kernel32
+            kernel32.OpenProcess.restype = ctypes.c_void_p
+            handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE
+            if handle:
+                kernel32.WaitForSingleObject(ctypes.c_void_p(handle), 4000)
+                kernel32.CloseHandle(ctypes.c_void_p(handle))
+
     def _hide(self) -> None:
         self._save_window()
         for tab in self.tabs:
@@ -1000,6 +1073,8 @@ class BrowserApp:
             try:
                 self.desk.stop()
                 self._on_ui(self._save_window)
+                self._keep_logins()
+                self._finish_browser()
             except Exception:  # noqa: BLE001
                 pass
             os._exit(0)
