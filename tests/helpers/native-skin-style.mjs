@@ -9,7 +9,7 @@ let snapshot;
 export function nativeSkinRules() {
   snapshot ??= (async () => {
     const css=await controlStyles();
-    const browser=await launchRealBrowser();
+    const browser=await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
     try {
       const page=await browser.newPage();
       await page.route('**/*',route=>route.abort());
