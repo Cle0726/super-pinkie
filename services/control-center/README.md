@@ -109,3 +109,8 @@
 
 和服务器上的 `wb-hub` 分工：`wb-hub` 照旧管它现有的号。插件内核是另一套登录，**同一批 WorkBuddy 号不要两边都放**（刷新令牌可能互相顶掉，没验过）。
 停用：`podman rm -f cpa-extra`，去掉环境变量。内存上限 256 MB；硬盘约为主内核镜像加两个动态库，没量过。
+
+## 仅自用的平台（Cursor、Qoder）
+平台行带 `selfUse: true`：线路不能挂会员档位。后端在写线路的最底层拦（`self-use.mjs`：`cursor/` 模型、路由到它的、地址是 Qoder 容器的），返回 400「这个平台只能自己用，不能给会员。」；新线路放在中转站的 `default` 分组。
+- 导入导出认 `{type:"cursor", access_token, refresh_token, email?}`；带非官方接口地址的不收。
+- Qoder 的 `flow` 是 `token`：打开官网令牌页，把访问令牌从 `POST api/platforms/qoder/login/:loginId/callback` `{url: 令牌}` 交回来，只写不读。没有账号文件，不能导入导出。中控台配了 `QODER_PROXY_KEY` 才出现。

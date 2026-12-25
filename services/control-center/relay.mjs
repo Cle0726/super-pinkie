@@ -1,5 +1,6 @@
 // 中控台背后的中转站：会员、模型线路、用量都从它的管理接口拿。管理员令牌只在这里用，不进日志，不出这个进程。
 import {PLANS, planOfTitle} from '../cloud-link/membership.mjs';
+import {keepOut} from './self-use.mjs';
 
 export const USD = 500_000;   // 中转站的记账单位
 const DAY = 86400_000, CN = 8 * 3600_000;
@@ -54,7 +55,7 @@ export const dayOf = ms => new Date(ms + CN).toISOString().slice(5, 10);
 const cost = quota => Math.round((Number(quota) || 0) / USD * 10_000) / 10_000;
 const ms = seconds => (Number(seconds) > 0 ? Number(seconds) * 1000 : null);
 
-export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fetch, now = Date.now}) {
+export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fetch, now = Date.now, own = []}) {
   async function call(method, route, body, {auth = token, userId = adminId, timeout = 15_000} = {}) {
     let response, json = null;
     try {
@@ -228,15 +229,21 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
       patch.group = merged.length ? merged.join(',') : UNASSIGNED;
     }
     if (models !== undefined) patch.models = models.join(',');
+    if (nextPlans !== undefined || models !== undefined || mapping !== undefined || enabled) {
+      const was = channelView(raw);
+      keepOut({models: models ?? was.models, mapping: mapping ?? was.mapping, base: raw.base_url, plans: nextPlans ?? was.plans, own});
+    }
     if (Object.keys(patch).length > 1) await need('PUT', '/api/channel/', patch);
     // 启停是单独的接口：中转站不接受在改线路时带 status。
     if (enabled !== undefined && (raw.status === ON) !== enabled) await need('POST', `/api/channel/${id}/status`, {status: enabled ? ON : OFF});
     return (await channels()).find(row => row.id === id);
   }
   // 中转站把钥匙收下后不会再给出来；这里也只经手一次。
-  async function createChannel({name, models, plans: tiers, base: baseUrl, key}) {
+  // selfUse：只给管理员自己（中转站的 default 分组，会员都在自己档位的分组里）。
+  async function createChannel({name, models, plans: tiers, base: baseUrl, key, selfUse = false}) {
+    keepOut({models, base: baseUrl, plans: tiers, own});
     const before = new Set((await pages('/api/channel/')).map(row => row.id));
-    await need('POST', '/api/channel/', {mode: 'single', channel: {type: 1, name, key, base_url: baseUrl, models: models.join(','), group: tiers.length ? tiers.join(',') : UNASSIGNED, status: ON, auto_ban: 1}});
+    await need('POST', '/api/channel/', {mode: 'single', channel: {type: 1, name, key, base_url: baseUrl, models: models.join(','), group: tiers.length ? tiers.join(',') : selfUse ? 'default' : UNASSIGNED, status: ON, auto_ban: 1}});
     const made = (await channels()).filter(row => !before.has(row.id) && row.name === name).at(-1);
     if (!made) throw new HttpError(502, 'RELAY_REFUSED', '线路没有建成，请再试一次。');
     return made;

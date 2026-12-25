@@ -15,6 +15,7 @@ import {awsPool, createPools, gptPool, workbuddyPool} from './pools.mjs';
 import {createCore, createPlatforms} from './platforms.mjs';
 import {createRelayPlatforms} from './relay-platforms.mjs';
 import {createSettings} from './settings.mjs';
+import {qoderPool} from './qoder.mjs';
 
 const BASE = '/console/', SESSION_MS = 12 * 3600_000, COOKIE = 'pinkie_console';
 const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon'};
@@ -122,10 +123,11 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     ['POST', 'channels', async ({body, name}) => {
       const platform = String(body.platform ?? ''), title = text(body.name, 60), models = modelList(body.models), tiers = planList(body.plans);
       if (!title) throw bad('给线路起个名字。');
-      if (platforms.legacy(platform)) throw new HttpError(501, 'NOT_SUPPORTED', '这个平台的线路不能在这里建。');
+      const pool = platforms.legacy(platform);
+      if (pool && !pool.models) throw new HttpError(501, 'NOT_SUPPORTED', '这个平台的线路不能在这里建。');
       const offered = new Set(await platforms.models(platform)), strange = models.filter(model => !offered.has(model));
       if (strange.length) throw bad(`这个平台没有 ${strange.slice(0, 3).join('、')}。`);
-      const row = await relay.createChannel({name: title, models, plans: tiers, base: platforms.gateway?.(platform) ?? gateway, key: await platforms.gatewayKey(platform)});
+      const row = await relay.createChannel({name: title, models, plans: tiers, base: pool?.gateway ?? platforms.gateway?.(platform) ?? gateway, key: pool?.key ?? await platforms.gatewayKey(platform), selfUse: Boolean(pool?.selfUse ?? platforms.selfUse?.(platform))});
       act(name, `建线路 ${title}：${tiers.length ? tiers.map(planName).join('、') : '未分级'}，${models.length} 个模型`);
       // 新线路也要带上总提示词。
       await settings.syncAll(row.id);
@@ -381,8 +383,8 @@ export function serviceProbe({targets, backupDir, dataDir, fetchImpl = globalThi
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const env = process.env, token = String(env.RELAY_ADMIN_TOKEN || ''), base = env.RELAY_BASE || 'http://10.88.0.1:3000', hub = env.HUB_BASE || 'http://10.88.0.1:8788';
   if (!token) { console.error('缺少 RELAY_ADMIN_TOKEN'); process.exit(2); }
-  const relay = createRelay({base, token, adminId: Number(env.RELAY_ADMIN_ID) || 1}), dataDir = env.CONSOLE_DATA || '/data';
-  const db = new DatabaseSync(path.join(dataDir, 'console.db')), hubPool = workbuddyPool({base: hub}), aws = awsPool({relay}), coreBase = env.CORE_BASE || 'http://10.88.0.1:8317';
+  const qoderBase = env.QODER_BASE || 'http://10.88.0.1:8320', relay = createRelay({base, token, adminId: Number(env.RELAY_ADMIN_ID) || 1, own: [qoderBase]}), dataDir = env.CONSOLE_DATA || '/data';
+  const db = new DatabaseSync(path.join(dataDir, 'console.db')), hubPool = workbuddyPool({base: hub}), aws = awsPool({relay}), qoder = env.QODER_PROXY_KEY ? qoderPool({file: env.QODER_TOKEN_FILE || '/qoder/token', base: qoderBase, key: env.QODER_PROXY_KEY}) : null, coreBase = env.CORE_BASE || 'http://10.88.0.1:8317';
   const core = env.CORE_PASSWORD ? createCore({base: coreBase, password: env.CORE_PASSWORD}) : null;
   const linkHealth = env.LINK_URL || 'https://api.cle0726.cv/pinkie/v1/health';
   let linkSeen = {at: 0, ready: false};
@@ -394,7 +396,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     return linkSeen.ready;
   };
   // 第二个内核（CodeBuddy、Kiro）没配就当没有
-  const extraBase = env.EXTRA_CORE_BASE || 'http://10.88.0.1:8318', main = core ? createPlatforms({core, db, extra: [hubPool, aws]}) : null;
+  const extraBase = env.EXTRA_CORE_BASE || 'http://10.88.0.1:8318', main = core ? createPlatforms({core, db, extra: [hubPool, aws, ...(qoder ? [qoder] : [])]}) : null;
   const platforms = main && env.EXTRA_CORE_PASSWORD ? createRelayPlatforms({main, core: createCore({base: extraBase, password: env.EXTRA_CORE_PASSWORD}), db, gateway: extraBase}) : main;
   const app = createConsole({
     linkReady,

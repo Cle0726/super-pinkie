@@ -21,3 +21,5 @@ plugins:
       auto_checkin_enabled: false
     kiro:
       enabled: true
+    cursor:
+      enabled: true
