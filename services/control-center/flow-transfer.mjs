@@ -17,6 +17,7 @@ function isFlowLikeObject(obj) {
   const type = String(obj.type ?? obj.platform ?? '').toLowerCase();
   if (type === 'flow' || type === 'google-flow' || type === 'flow2api') return true;
   if (type) return false;
+  if (typeof obj.google_cookies === 'string' && obj.google_cookies.trim().length >= 16) return true;
   if (typeof obj.st === 'string' && obj.st.trim().length >= 16) return true;
   if (typeof obj.session_token === 'string' && (obj.project_id || obj.credits !== undefined || obj.userPaygateTier || obj.tier)) return true;
   if (typeof obj.cookie === 'string' && /__secure-next-auth\.session-token/i.test(obj.cookie)) return true;
@@ -27,16 +28,16 @@ function toRecord(item) {
   if (typeof item === 'string') {
     try {
       const cred = parseFlowCredentialInput(item);
-      return {owner: cred.email || '', uid: cred.email || (cred.st || cred.at).slice(0, 16), data: cred};
+      return {owner: cred.email || '', uid: cred.email || (cred.googleCookies || cred.st || cred.at).slice(0, 16), data: cred};
     } catch (e) { return {error: e instanceof HttpError ? e.message : '认不出这条 Flow 凭据。'}; }
   }
   if (!isObject(item)) return {error: '认不出这条记录。'};
   if (item.type && !['flow', 'google-flow', 'flow2api'].includes(String(item.type).toLowerCase())) return {error: '这不是 Google Flow 账号。'};
   try {
     const cred = parseFlowCredentialInput(JSON.stringify(item));
-    return {owner: cred.email || str(item.remark) || str(item.name), uid: cred.email || (cred.st || cred.at).slice(0, 16), data: cred};
+    return {owner: cred.email || str(item.remark) || str(item.name), uid: cred.email || (cred.googleCookies || cred.st || cred.at).slice(0, 16), data: cred};
   } catch (e) {
-    return {error: e instanceof HttpError ? e.message : '缺少 Google Flow Session Token (ST) 或 Access Token。'};
+    return {error: e instanceof HttpError ? e.message : '缺少 Google Flow Cookie / Session Token 或 Access Token。'};
   }
 }
 
@@ -80,7 +81,7 @@ function split(file) {
   }
   if (Array.isArray(value)) {
     if (value.length && value.every(c => isObject(c) && 'name' in c && 'value' in c)) {
-      const hasFlowCookie = value.some(c => /__secure-next-auth\.session-token/i.test(String(c.name ?? '')) && /labs\.google|flow\.google/i.test(String(c.domain ?? '')));
+      const hasFlowCookie = value.some(c => /__secure-next-auth\.session-token|__secure-1psid|sapisid/i.test(String(c.name ?? '')) && /labs\.google|flow\.google/i.test(String(c.domain ?? '')));
       return hasFlowCookie ? {mine: [text], rest: null} : {mine: [], rest: file};
     }
     const mine = value.filter(isFlowLikeObject), left = value.filter(x => !isFlowLikeObject(x));

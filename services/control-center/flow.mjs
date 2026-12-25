@@ -10,13 +10,16 @@ import {maskName} from './pools.mjs';
 import {parseDomainCookies} from './muse-dot.mjs';
 
 const LOGIN_TTL = 10 * 60_000;
-const FLOW_WEB_ORIGIN = 'https://labs.google';
-const FLOW_ENTRY_URL = 'https://labs.google/fx/tools/flow';
+const FLOW_WEB_ORIGIN = 'https://flow.google.com';
+const FLOW_ENTRY_URL = 'https://flow.google.com/';
+const FLOW_LEGACY_ORIGIN = 'https://labs.google';
 const FLOW_SESSION_URL = 'https://labs.google/fx/api/auth/session';
 const FLOW_PROJECT_URL = 'https://labs.google/fx/api/trpc/project.createProject';
 const FLOW_API_ORIGIN = 'https://aisandbox-pa.googleapis.com';
-const FLOW_DOMAINS = ['labs.google', 'flow.google', 'flow.google.com', 'google.com'];
+const FLOW_DOMAINS = ['flow.google.com', 'labs.google', 'flow.google', 'google.com', 'accounts.google.com'];
 const FLOW_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36';
+const GOOGLE_AUTH_COOKIES = ['sid', 'hsid', 'ssid', 'apisid', 'sapisid', '__secure-1psid', '__secure-3psid', '__secure-1papisid', '__secure-3papisid', '__secure-1psidts', '__secure-3psidts'];
+const hasGoogleSessionCookie = header => Boolean(cookieValue(header, GOOGLE_AUTH_COOKIES));
 
 export const FLOW_MODEL_CATALOG = Object.freeze([
   {id: 'flow-imagen-4', kind: 'image', upstream: 'IMAGEN_3_5', name: 'Imagen 4（画质均衡）'},
@@ -90,36 +93,42 @@ export function extractFlowSessionToken(raw) {
 
 export function parseFlowCredentialInput(raw) {
   const s = String(raw ?? '').trim();
-  if (!s) throw bad('请粘贴 Google Flow 登录后的 Cookie、Session Token (ST) 或 Access Token。');
+  if (!s) throw bad('请粘贴 flow.google.com 登录后的 Cookie（Header / Cookie-Editor JSON / Netscape）、flow2api JSON 或 Access Token。');
   if (s.startsWith('{')) {
     try {
       const obj = JSON.parse(s);
       if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+        const rawGoogle = typeof obj.google_cookies === 'string' ? obj.google_cookies.trim()
+          : typeof obj.googleCookies === 'string' ? obj.googleCookies.trim()
+            : typeof obj.cookie === 'string' ? obj.cookie.trim()
+              : typeof obj.cookie_header === 'string' ? obj.cookie_header.trim() : '';
+        const googleCookies = rawGoogle ? (() => { try { const c = parseDomainCookies(rawGoogle, FLOW_DOMAINS, 'Google Flow'); return hasGoogleSessionCookie(c) ? c : null; } catch { return null; } })() : null;
         const st = typeof obj.st === 'string' ? obj.st.trim()
           : typeof obj.session_token === 'string' ? obj.session_token.trim()
             : typeof obj.sessionToken === 'string' ? obj.sessionToken.trim()
-              : typeof obj.cookie === 'string' ? extractFlowSessionToken(obj.cookie) : null;
+              : rawGoogle ? extractFlowSessionToken(rawGoogle) : null;
         const at = typeof obj.at === 'string' ? obj.at.trim()
           : typeof obj.access_token === 'string' ? obj.access_token.trim()
             : typeof obj.accessToken === 'string' ? obj.accessToken.trim() : null;
         const email = typeof obj.email === 'string' && obj.email.includes('@') ? obj.email.trim().toLowerCase() : null;
         const projectId = typeof obj.project_id === 'string' ? obj.project_id.trim()
           : typeof obj.projectId === 'string' ? obj.projectId.trim() : null;
-        if (st || at) return {st: st || null, at: at || null, email, projectId: projectId || null};
+        if (googleCookies || st || at) return {googleCookies: googleCookies || null, st: st || null, at: at || null, email, projectId: projectId || null};
       }
     } catch {}
   }
   const bare = s.replace(/^bearer\s+/i, '').trim();
-  if (/^ya29\.[A-Za-z0-9._-]{20,}$/.test(bare)) return {st: null, at: bare, email: null, projectId: null};
+  if (/^ya29\.[A-Za-z0-9._-]{20,}$/.test(bare)) return {googleCookies: null, st: null, at: bare, email: null, projectId: null};
   if (s.includes('\t') || s.startsWith('[') || s.includes('=')) {
     const cookie = parseDomainCookies(s, FLOW_DOMAINS, 'Google Flow');
     const st = extractFlowSessionToken(cookie);
-    if (!st) throw bad('Cookie 里缺少 __Secure-next-auth.session-token，请先登录 labs.google/fx/tools/flow 再复制。');
-    return {st, at: null, email: null, projectId: null};
+    if (hasGoogleSessionCookie(cookie)) return {googleCookies: cookie, st: st || null, at: null, email: null, projectId: null};
+    if (st) return {googleCookies: null, st, at: null, email: null, projectId: null};
+    throw bad('Cookie 里缺少 Google 登录态（SID / __Secure-1PSID / __Secure-3PSID），请先登录 flow.google.com 再复制完整 Cookie。');
   }
   const st = extractFlowSessionToken(s);
-  if (st) return {st, at: null, email: null, projectId: null};
-  throw bad('无法识别 Google Flow 凭据，请粘贴完整 Cookie、ST 或 ya29... Access Token。');
+  if (st) return {googleCookies: null, st, at: null, email: null, projectId: null};
+  throw bad('无法识别 Google Flow 凭据，请粘贴 flow.google.com 完整 Cookie、flow2api JSON 或 ya29... Token。');
 }
 
 export function parseFlowCredits(payload) {
@@ -205,18 +214,91 @@ export function createFlowPool({
     created_at INTEGER NOT NULL
   );`);
 
+  // ── 2026 新版 flow.google.com batchexecute RPC（对齐 TheSmallHanCat/flow2api）──
+  function parseBatchExecutePayload(text, rpcId) {
+    for (const line of String(text ?? '').split(/\r?\n/)) {
+      const s = line.trim();
+      if (!s.startsWith('[')) continue;
+      let frame; try { frame = JSON.parse(s); } catch { continue; }
+      if (!Array.isArray(frame)) continue;
+      for (const item of frame) {
+        if (!Array.isArray(item) || item.length < 3) continue;
+        if (item[0] === 'wrb.fr' && item[1] === rpcId && typeof item[2] === 'string') {
+          try { return JSON.parse(item[2]); } catch { return null; }
+        }
+      }
+    }
+    return null;
+  }
+
+  async function callFlowFrontendRpc(googleCookies, rpcId, argument, projectId = null) {
+    const sourcePath = projectId ? `/project/${projectId}` : '/projects';
+    const pageRes = await fetchImpl(`${FLOW_WEB_ORIGIN}${sourcePath}`, {
+      method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(15_000),
+      headers: {Cookie: googleCookies, Accept: 'text/html,application/xhtml+xml', 'User-Agent': FLOW_UA},
+    });
+    if (pageRes.status >= 300 && pageRes.status < 400 && /accounts\.google\.com/i.test(pageRes.headers.get('location') || '')) {
+      return {expired: true, message: 'Google Flow Cookie 未登录或已失效，请重新登录 flow.google.com 复制完整 Cookie。'};
+    }
+    const html = await pageRes.text().catch(() => '');
+    const bl = /boq_labs-ai-sandbox-frontend_[A-Za-z0-9_.-]+/.exec(html)?.[0];
+    const sid = /"FdrFJe"\s*:\s*"(-?[0-9]+)"/.exec(html)?.[1];
+    let atTok = '';
+    const atM = /"SNlM0e"\s*:\s*"((?:\\.|[^"\\])+)"/.exec(html);
+    if (atM) { try { atTok = JSON.parse(`"${atM[1]}"`); } catch { atTok = atM[1]; } }
+    const emailM = /"oPEP7c"\s*:\s*"([^"@]+@[^"]+)"/.exec(html);
+    const email = emailM?.[1] ? emailM[1].trim().toLowerCase() : null;
+    if (!bl || !sid || !atTok) {
+      return {expired: true, message: '无法获取 flow.google.com 登录态（缺少 SNlM0e），请确认已登录并复制完整 Google Cookie。'};
+    }
+    const reqid = crypto.randomInt(10_000, 90_000);
+    const url = `${FLOW_WEB_ORIGIN}/_/AiSandboxAngularFrontend/data/batchexecute?rpcids=${encodeURIComponent(rpcId)}&source-path=${encodeURIComponent(sourcePath)}&bl=${encodeURIComponent(bl)}&f.sid=${encodeURIComponent(sid)}&hl=en&_reqid=${reqid}&rt=c`;
+    const fReq = JSON.stringify([[[rpcId, JSON.stringify(argument), null, 'generic']]]);
+    const doPost = async xsrf => {
+      const form = new URLSearchParams({'f.req': fReq, ...(xsrf ? {at: xsrf} : {})});
+      const r = await fetchImpl(url, {
+        method: 'POST', signal: AbortSignal.timeout(20_000),
+        headers: {
+          Cookie: googleCookies, Accept: '*/*', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
+          Origin: FLOW_WEB_ORIGIN, Referer: `${FLOW_WEB_ORIGIN}/`, 'x-same-domain': '1', 'User-Agent': FLOW_UA,
+        },
+        body: form.toString(),
+      });
+      return {status: r.status, text: await r.text().catch(() => '')};
+    };
+    let resp = await doPost(atTok);
+    const xsrfM = /\["xsrf"\s*,\s*"((?:\\.|[^"\\])*)"/.exec(resp.text);
+    if (xsrfM) {
+      let nextAt = xsrfM[1]; try { nextAt = JSON.parse(`"${xsrfM[1]}"`); } catch {}
+      resp = await doPost(nextAt);
+    }
+    if (resp.status === 401 || resp.status === 403) return {expired: true, message: 'Google Flow Cookie 鉴权被拒，请重新登录。'};
+    return {expired: false, email, payload: parseBatchExecutePayload(resp.text, rpcId)};
+  }
+
+  async function fetchCreditsFrontend(googleCookies) {
+    const r = await callFlowFrontendRpc(googleCookies, 'nzlxg', []);
+    if (r.expired) return r;
+    const vals = Array.isArray(r.payload) ? r.payload : [];
+    const credits = vals.find(v => typeof v === 'number' && Number.isFinite(v));
+    if (credits === undefined) return {expired: false, email: r.email, plan: 'AI Pro', tier: 'PAYGATE_TIER_ONE', credits: null, quota: [], blocked: false};
+    const parsed = parseFlowCredits({credits, userPaygateTier: credits > 0 ? 'PAYGATE_TIER_ONE' : 'PAYGATE_TIER_NOT_PAID'});
+    return {expired: false, email: r.email, ...parsed};
+  }
+
   async function exchangeSession(st) {
     const res = await fetchImpl(FLOW_SESSION_URL, {
       method: 'GET', signal: AbortSignal.timeout(15_000),
       headers: {
         Cookie: `__Secure-next-auth.session-token=${st}`,
-        Accept: 'application/json', Origin: FLOW_WEB_ORIGIN, Referer: `${FLOW_ENTRY_URL}`, 'User-Agent': FLOW_UA,
+        Accept: 'application/json', Origin: FLOW_LEGACY_ORIGIN, Referer: `${FLOW_LEGACY_ORIGIN}/fx/tools/flow`, 'User-Agent': FLOW_UA,
       },
     });
+    if (res.status === 410) return {expired: true, message: 'Google 已下线旧版 labs.google/fx 会话接口（410），请直接打开 flow.google.com 登录后复制完整 Google Cookie（含 SID / __Secure-1PSID）。'};
     if (res.status === 401 || res.status === 403) return {expired: true, message: 'Google Flow Session Token 已过期，请重新登录复制。'};
     const json = await res.json().catch(() => null);
     const at = String(json?.access_token ?? json?.accessToken ?? '').trim();
-    if (!res.ok || !at) return {expired: true, message: 'Google Flow 会话未登录或已失效，请重新获取 Session Token。'};
+    if (!res.ok || !at) return {expired: true, message: 'Google Flow 会话未登录或已失效，请重新获取完整 Cookie。'};
     const exp = Date.parse(String(json?.expires ?? ''));
     return {
       expired: false, at,
@@ -237,8 +319,16 @@ export function createFlowPool({
   }
 
   async function verifyAndBuildCreds(inputCreds) {
-    let {st, at, email, projectId} = inputCreds;
+    let {googleCookies, st, at, email, projectId} = inputCreds;
     let expiresAtMs = null;
+    if (googleCookies && !at) {
+      const fr = await fetchCreditsFrontend(googleCookies);
+      if (fr.expired) throw bad(fr.message);
+      email = email || fr.email;
+      const id = email || crypto.createHash('sha256').update(googleCookies).digest('hex').slice(0, 16);
+      const name = email || `Flow-${id.slice(-4)}`;
+      return {id, name, projectId: projectId || '', creds: {googleCookies, st: st || null, at: 'flow-frontend-cookie', email, projectId: projectId || null, expiresAtMs: null}, ...fr};
+    }
     if (st && !at) {
       const ex = await exchangeSession(st);
       if (ex.expired) throw bad(ex.message);
@@ -254,7 +344,7 @@ export function createFlowPool({
     if (credRes.expired) throw bad(credRes.message);
     const id = email || crypto.createHash('sha256').update(st || at).digest('hex').slice(0, 16);
     const name = email || `Flow-${id.slice(-4)}`;
-    return {id, name, projectId: projectId || '', creds: {st: st || null, at, email, projectId: projectId || null, expiresAtMs}, ...credRes};
+    return {id, name, projectId: projectId || '', creds: {googleCookies: googleCookies || null, st: st || null, at, email, projectId: projectId || null, expiresAtMs}, ...credRes};
   }
 
   function upsertAccount(info) {
@@ -291,12 +381,18 @@ export function createFlowPool({
       db.prepare('UPDATE flow_accounts SET project_id = ? WHERE id = ?').run(creds.projectId, row.id);
       return creds.projectId;
     }
+    if (creds.googleCookies) {
+      const r = await callFlowFrontendRpc(creds.googleCookies, 'jHPbke', ['projects/*', [null, [`Pinkie-${new Date(now()).toISOString().slice(0, 10)}`]], [null, 22]]).catch(() => null);
+      const flat = JSON.stringify(r?.payload ?? '');
+      const pid = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(flat)?.[0] || '';
+      if (pid) { db.prepare('UPDATE flow_accounts SET project_id = ? WHERE id = ?').run(pid, row.id); return pid; }
+    }
     if (!creds.st) return crypto.randomUUID();
     const res = await fetchImpl(FLOW_PROJECT_URL, {
       method: 'POST', signal: AbortSignal.timeout(15_000),
       headers: {
         Cookie: `__Secure-next-auth.session-token=${creds.st}`,
-        'Content-Type': 'application/json', Accept: 'application/json', Origin: FLOW_WEB_ORIGIN, Referer: FLOW_ENTRY_URL, 'User-Agent': FLOW_UA,
+        'Content-Type': 'application/json', Accept: 'application/json', Origin: FLOW_LEGACY_ORIGIN, Referer: `${FLOW_LEGACY_ORIGIN}/fx/tools/flow`, 'User-Agent': FLOW_UA,
       },
       body: JSON.stringify({json: {projectTitle: `Pinkie-${new Date(now()).toISOString().slice(0, 10)}`, toolName: 'PINHOLE'}}),
     }).catch(() => null);
@@ -330,10 +426,12 @@ export function createFlowPool({
     const creds = await ensureFreshToken(row);
     const at = now();
     if (!creds) {
-      db.prepare("UPDATE flow_accounts SET state = 'expired', message = 'Flow 登录已过期，请重新导入 ST/Cookie。', checked_at = ? WHERE id = ?").run(at, id);
+      db.prepare("UPDATE flow_accounts SET state = 'expired', message = 'Flow 登录已过期，请重新导入 Cookie。', checked_at = ? WHERE id = ?").run(at, id);
       return rowView(db.prepare('SELECT * FROM flow_accounts WHERE id = ?').get(id));
     }
-    let q = await fetchCredits(creds.at);
+    let q = creds.googleCookies && (!creds.at || creds.at === 'flow-frontend-cookie')
+      ? await fetchCreditsFrontend(creds.googleCookies)
+      : await fetchCredits(creds.at);
     if (q.expired && creds.st) {
       const ex = await exchangeSession(creds.st).catch(() => null);
       if (ex && !ex.expired) {
@@ -399,7 +497,8 @@ export function createFlowPool({
       let creds = {}; try { creds = JSON.parse(crypt.decrypt(r.creds_cipher) || '{}'); } catch {}
       return {
         type: 'flow', id: r.id, email: creds.email || (r.name.includes('@') ? r.name : ''),
-        st: creds.st || undefined, access_token: creds.at || undefined,
+        google_cookies: creds.googleCookies || undefined,
+        st: creds.st || undefined, access_token: creds.at && creds.at !== 'flow-frontend-cookie' ? creds.at : undefined,
         project_id: r.project_id || creds.projectId || undefined,
         plan: r.plan || undefined, tier: r.tier || undefined, credits: r.credits,
       };

@@ -165,16 +165,16 @@ export async function exportAccounts(body, what) {
 // ---------- 单个平台添加账号（支持代理登录、完整回调格式、关闭时取消会话） ----------
 function callbackHint(platform, flow) {
   if (flow === 'token') {
-    if (platform.id === 'doubao') return ['粘贴豆包 Cookie（支持 Header / JSON / Netscape）', 'sessionid=...; sid_tt=...'];
-    if (platform.id === 'muse') return ['粘贴 Muse (muse.ai) Cookie（支持 Header / JSON / Netscape）', '从 muse.ai 复制完整 Cookie'];
-    if (platform.id === 'dot') return ['粘贴 OpenAI Access Token、auth.json 或 ChatGPT Cookie', 'eyJ... 或 Cookie Header'];
-    if (platform.id === 'cue') return ['粘贴 Cue 回调地址、cue_session_id 或 Cookie', 'cuedev://... 或 cue_session_id=...'];
-    if (platform.id === 'hark') return ['粘贴 Hark (app.hark.com) Cookie（支持 Header / JSON / Netscape）', '从 app.hark.com 复制完整 Cookie'];
-    if (platform.id === 'flow') return ['粘贴 Google Flow Cookie（含 __Secure-next-auth.session-token）、ST 或 flow2api JSON', '__Secure-next-auth.session-token=... 或 {"st":"..."}'];
+    if (platform.id === 'doubao') return ['先点上方打开豆包网页版登录，再粘贴 Cookie（Header / Cookie-Editor JSON / Netscape）', 'sessionid=...; sid_tt=...'];
+    if (platform.id === 'muse') return ['先点上方打开 Muse 登录，再粘贴完整 Cookie（Header / JSON / Netscape）', '从 muse.ai 复制完整 Cookie'];
+    if (platform.id === 'dot') return ['粘贴 OpenAI Access Token、auth.json、dot_oauth.json 或 ChatGPT Cookie', 'eyJ... 或 JSON / Cookie'];
+    if (platform.id === 'cue') return ['粘贴 Cue 回调地址、cue_session_id 或 cue.im Cookie', 'cuedev://... 或 cue_session_id=...'];
+    if (platform.id === 'hark') return ['先点上方打开 Hark 登录，再粘贴完整 Cookie（Header / JSON / Netscape）', '从 app.hark.com 复制完整 Cookie'];
+    if (platform.id === 'flow') return ['先点上方打开 flow.google.com 登录，再粘贴完整 Google Cookie、flow2api JSON 或 ya29... Token', 'SID=...; __Secure-1PSID=... 或 {"google_cookies":"..."}'];
     return ['访问令牌', '粘贴访问令牌'];
   }
-  if (platform.id === 'dot') return ['把登录后的回调地址或 Access Token 贴回来', 'http://localhost:1455/auth/callback?code=…'];
-  if (platform.id === 'cue') return ['把登录后的回调地址（cuedev://…）或 Token 贴回来', 'cuedev://login?token=… 或 cue_session_id'];
+  if (platform.id === 'dot') return ['把登录后的回调地址、Access Token 或 dot_oauth.json 贴回来', 'http://localhost:1455/auth/callback?code=…'];
+  if (platform.id === 'cue') return ['把登录后的回调地址（cuedev://…）、Token 或 cue.im Cookie 贴回来', 'cuedev://login?token=… 或 cue_session_id / Cookie'];
   if (platform.id === 'claude') return ['把登录后的回调地址或 code#state 贴回来', 'http://localhost… 或 code#state'];
   if (platform.id === 'xai') return ['把回调地址或页面显示的授权码贴回来', 'http://localhost… 或授权码'];
   return ['把登录后的整条地址贴回来', 'http://localhost…'];
@@ -304,7 +304,7 @@ export function addAccount(platform, ctx) {
     let back = null;
     if (start.flow !== 'device' && platform.id !== 'workbuddy') {
       const [label, placeholder] = callbackHint(platform, start.flow);
-      const isCookie = ['doubao', 'muse', 'dot', 'cue', 'hark', 'flow'].includes(platform.id) && start.flow === 'token';
+      const isCookie = (['doubao', 'muse', 'dot', 'cue', 'hark', 'flow'].includes(platform.id) && start.flow === 'token') || platform.id === 'cue';
       const address = isCookie
         ? h('textarea', { required: true, rows: '3', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'none', placeholder, 'data-key': 'address' })
         : h('input', { required: true, type: start.flow === 'token' ? 'password' : 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'none', placeholder, 'data-key': 'address' });

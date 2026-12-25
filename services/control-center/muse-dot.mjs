@@ -268,7 +268,7 @@ export function createMusePool({db, secret = 'muse-secret', fetchImpl = globalTh
 
   return {
     id: 'muse', name: 'Muse · Meta', flow: 'token',
-    realms: [['cookie', 'Cookie 导入']],
+    realms: [['web', '网页登录']],
     list, setEnabled, refresh, remove, login, loginState, loginBack, loginCancel,
     ...(gateway && proxyKey ? {models: async () => ['muse-spark'], gateway, key: proxyKey} : {}),
   };

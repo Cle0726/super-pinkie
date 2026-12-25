@@ -418,17 +418,17 @@ export function createDoubaoPool({db, secret = 'doubao-pool-secret', fetchImpl =
     if (db.prepare('DELETE FROM doubao_accounts WHERE id = ?').run(id).changes !== 1) throw new HttpError(404, 'NOT_FOUND', '没有这个豆包账号。');
   }
 
-  // ── 登录流程：qr（扫码）/ sms（手机验证码）/ cookie（Cookie 导入）──
+  // ── 登录流程：web（网页登录/Cookie）/ qr（扫码）/ sms（手机验证码）──
   const purgeLogins = () => { for (const [k, v] of logins) if (v.until < now()) logins.delete(k); };
 
-  async function login(realm = 'qr') {
+  async function login(realm = 'web') {
     purgeLogins();
-    const mode = ['qr', 'sms', 'cookie'].includes(realm) ? realm : 'qr';
+    const mode = realm === 'cookie' ? 'web' : ['web', 'qr', 'sms'].includes(realm) ? realm : 'web';
     const loginId = crypto.randomBytes(16).toString('hex');
 
-    if (mode === 'cookie') {
-      logins.set(loginId, {mode: 'cookie', done: false, until: now() + LOGIN_TTL});
-      return {loginId, flow: 'token', url: `${WEB_ORIGIN}/`, userCode: null};
+    if (mode === 'web') {
+      logins.set(loginId, {mode: 'web', done: false, until: now() + LOGIN_TTL});
+      return {loginId, flow: 'token', url: `${WEB_ORIGIN}/chat/`, userCode: null};
     }
 
     if (mode === 'sms') {
@@ -436,24 +436,33 @@ export function createDoubaoPool({db, secret = 'doubao-pool-secret', fetchImpl =
       return {loginId, flow: 'sms', url: '', userCode: null};
     }
 
-    // 默认扫码：先试移动端 passport，再兜底网页版
+    // 扫码：先访问 www.doubao.com 拿 ttwid，优先用网页端 aid=497858（与 check_qrconnect 完全一致），再兜底移动端
+    const cookieMap = new Map();
+    const home = await fetchImpl(`${WEB_ORIGIN}/`, {method: 'GET', headers: {'User-Agent': CHROME_UA, Accept: 'text/html'}, signal: AbortSignal.timeout(8_000)}).catch(() => null);
+    if (home) collectSetCookies(home.headers, '.doubao.com', cookieMap);
+    const seedCookie = mapToHeader(cookieMap);
     const endpoints = [
-      [`${API_ORIGIN}/passport/mobile/get_qrcode/?aid=${AID}&service=https%3A%2F%2Fwww.doubao.com&next=https%3A%2F%2Fwww.doubao.com`, XIAODOU_UA],
       [`${WEB_ORIGIN}/passport/web/get_qrcode/?aid=${WEB_AID}&service=https%3A%2F%2Fwww.doubao.com&next=https%3A%2F%2Fwww.doubao.com&account_sdk_source=web`, CHROME_UA],
+      [`${API_ORIGIN}/passport/mobile/get_qrcode/?aid=${AID}&service=https%3A%2F%2Fwww.doubao.com&next=https%3A%2F%2Fwww.doubao.com`, XIAODOU_UA],
     ];
     let lastErr = '获取豆包登录二维码失败。';
     for (const [url, ua] of endpoints) {
       try {
-        const res = await fetchImpl(url, {method: 'GET', headers: {'User-Agent': ua, Accept: 'application/json', Referer: `${WEB_ORIGIN}/`}, signal: AbortSignal.timeout(12_000)});
+        const res = await fetchImpl(url, {
+          method: 'GET',
+          headers: {'User-Agent': ua, Accept: 'application/json', Origin: WEB_ORIGIN, Referer: `${WEB_ORIGIN}/`, ...(seedCookie ? {Cookie: seedCookie} : {})},
+          signal: AbortSignal.timeout(12_000),
+        });
+        collectSetCookies(res.headers, '.doubao.com', cookieMap);
         const json = await res.json().catch(() => null);
         const data = json?.data ?? {};
         const token = String(data.token ?? '').trim(), qr = String(data.qrcode ?? '').trim();
         if (Number(data.error_code) === 0 && token && qr) {
           const qrDataUrl = qr.startsWith('data:image/') ? qr : `data:image/png;base64,${qr}`;
-          logins.set(loginId, {mode: 'qr', token, done: false, until: now() + LOGIN_TTL});
+          logins.set(loginId, {mode: 'qr', token, cookies: cookieMap, done: false, until: now() + LOGIN_TTL});
           return {loginId, flow: 'qr', url: '', qrDataUrl, userCode: null};
         }
-        if (data.description) lastErr = `${data.description} (${data.error_code})`;
+        if (data.description) lastErr = `${data.description} (${data.error_code})${Number(data.error_code) === 2156 ? '——服务器 IP 触发风控，请切到「网页登录」打开官网后粘贴 Cookie' : ''}`;
       } catch (e) { lastErr = `请求豆包二维码失败：${e.message}`; }
     }
     throw new HttpError(502, 'LOGIN_FAILED', lastErr);
@@ -466,14 +475,20 @@ export function createDoubaoPool({db, secret = 'doubao-pool-secret', fetchImpl =
     if (sess.mode !== 'qr') return {state: 'waiting', message: ''};
 
     const url = `${WEB_ORIGIN}/passport/web/check_qrconnect/?aid=${WEB_AID}&token=${encodeURIComponent(sess.token)}&service=https%3A%2F%2Fwww.doubao.com&next=https%3A%2F%2Fwww.doubao.com&account_sdk_source=web`;
-    const res = await fetchImpl(url, {method: 'GET', redirect: 'manual', headers: {'User-Agent': CHROME_UA, Accept: 'application/json', Referer: `${WEB_ORIGIN}/`}, signal: AbortSignal.timeout(12_000)});
-    const cookieMap = new Map();
+    const cookieMap = new Map(sess.cookies || []);
+    const seedCookie = mapToHeader(cookieMap);
+    const res = await fetchImpl(url, {
+      method: 'GET', redirect: 'manual',
+      headers: {'User-Agent': CHROME_UA, Accept: 'application/json', Origin: WEB_ORIGIN, Referer: `${WEB_ORIGIN}/`, ...(seedCookie ? {Cookie: seedCookie} : {})},
+      signal: AbortSignal.timeout(12_000),
+    });
     collectSetCookies(res.headers, '.doubao.com', cookieMap);
     const json = await res.json().catch(() => null);
     const data = json?.data ?? {};
     if (Number(data.error_code ?? 0) !== 0) {
       logins.delete(loginId);
-      return {state: 'failed', message: `${data.description || '扫码验证失败'} (${data.error_code})`};
+      const hint = Number(data.error_code) === 2156 ? '（服务器 IP 触发风控，请改用「网页登录」）' : '';
+      return {state: 'failed', message: `${data.description || '扫码验证失败'} (${data.error_code})${hint}`};
     }
     const raw = String(data.status ?? '').trim().toLowerCase();
     if (raw === '1' || raw === 'new') return {state: 'waiting', message: '请使用手机抖音 / 豆包 / 小豆 App 扫码'};
@@ -508,7 +523,7 @@ export function createDoubaoPool({db, secret = 'doubao-pool-secret', fetchImpl =
     const sess = logins.get(loginId);
     if (!sess || sess.until < now()) throw new HttpError(410, 'LOGIN_GONE', '登录超时，请重新开始。');
 
-    if (sess.mode === 'cookie') {
+    if (sess.mode === 'web' || sess.mode === 'cookie') {
       const header = parseCookieInput(input);
       const info = await saveVerifiedCookie(header);
       sess.done = true;
@@ -832,8 +847,8 @@ export function createDoubaoPool({db, secret = 'doubao-pool-secret', fetchImpl =
 
   return {
     id: 'doubao', name: '豆包（小豆）',
-    realms: [['qr', '扫码登录'], ['sms', '手机验证码'], ['cookie', 'Cookie 导入']],
-    flow: 'qr',
+    realms: [['web', '网页登录'], ['qr', '扫码登录'], ['sms', '手机验证码']],
+    flow: 'token',
     list, setEnabled, refresh, remove, login, loginState, loginBack, loginCancel, chatOpenAI, generateImageOpenAI, generateVideoOpenAI,
     ...(gateway && proxyKey ? {models: async () => [...DOUBAO_MODELS], gateway, key: proxyKey} : {}),
   };

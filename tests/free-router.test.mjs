@@ -781,9 +781,9 @@ test('google flow: web Cookie/ST login, credits & tier, selectable image/video m
     },
   });
 
-  // 2. 网页 Cookie 登录 + 积分展示
+  // 2. 网页 Cookie 登录 + 积分展示（新版 flow.google.com 地址）
   const fl = await flow.login('web');
-  assert.equal(fl.url, 'https://labs.google/fx/tools/flow');
+  assert.equal(fl.url, 'https://flow.google.com/');
   await flow.loginBack(fl.loginId, '__Secure-next-auth.session-token=st-flow-1-0000000000000000');
   assert.equal((await flow.loginState(fl.loginId)).state, 'done');
   const [fAcc] = await flow.list();
@@ -868,4 +868,36 @@ test('google flow: web Cookie/ST login, credits & tier, selectable image/video m
     body: JSON.stringify({model: 'flow-veo-3.1-fast', stream: true, messages: [{role: 'user', content: 'sunset'}]}),
   }).then(r => r.text());
   assert.ok(sseFlow.includes('https://flow-content.google.test/veo31.mp4') && sseFlow.includes('data: [DONE]'));
+
+  // 4. 2026 flow.google.com batchexecute RPC（Google Cookie -> SNlM0e -> nzlxg 实时积分 + xsrf 自动重试）
+  let xsrfRetried = false;
+  const flow2026 = createFlowPool({
+    db: new DatabaseSync(':memory:'),
+    secret: 'flow-2026',
+    fetchImpl: async (url, init = {}) => {
+      const u = String(url);
+      if (u.startsWith('https://flow.google.com/projects')) {
+        return new Response('<html>boq_labs-ai-sandbox-frontend_20261224.01_p0 "FdrFJe":"-987654321" "SNlM0e":"init-xsrf-tok" "oPEP7c":"modern2026@gmail.com"</html>', {status: 200});
+      }
+      if (u.includes('/_/AiSandboxAngularFrontend/data/batchexecute') && u.includes('rpcids=nzlxg')) {
+        const body = String(init.body || '');
+        if (!xsrfRetried && body.includes('init-xsrf-tok')) {
+          xsrfRetried = true;
+          return new Response(')]}\'\n[["xsrf","fresh-xsrf-tok"]]', {status: 200});
+        }
+        assert.match(body, /fresh-xsrf-tok/);
+        return new Response(')]}\'\n[["wrb.fr","nzlxg","[1450]",null,null,null,"generic"]]', {status: 200});
+      }
+      return new Response('not found', {status: 404});
+    },
+  });
+  const s26 = await flow2026.login('web');
+  await flow2026.loginBack(s26.loginId, 'SID=abc1234567890; __Secure-1PSID=xyz9876543210; SAPISID=sapi12345');
+  assert.equal(xsrfRetried, true);
+  const acc26 = await flow2026.list();
+  assert.equal(acc26.length, 1);
+  assert.equal(acc26[0].plan, 'AI Pro');
+  assert.equal(acc26[0].quota[0].left, 1450);
+  const exp26 = await flow2026.exportRecords();
+  assert.ok(exp26[0].google_cookies.includes('__Secure-1PSID=xyz9876543210'));
 });

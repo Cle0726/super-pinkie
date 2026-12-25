@@ -709,7 +709,7 @@ export function createHarkPool({db, secret = 'hark-secret', fetchImpl = globalTh
     for (const [k, v] of logins) if (v.until < now()) logins.delete(k);
     const loginId = crypto.randomBytes(16).toString('hex');
     logins.set(loginId, {done: false, until: now() + LOGIN_TTL});
-    return {loginId, flow: 'token', url: `${HARK_ORIGIN}/`, userCode: null};
+    return {loginId, flow: 'token', url: `${HARK_ORIGIN}/login`, userCode: null};
   }
   async function loginState(loginId) {
     const sess = logins.get(loginId);
@@ -796,6 +796,7 @@ export function createHarkPool({db, secret = 'hark-secret', fetchImpl = globalTh
 
   return {
     id: 'hark', name: 'Hark', flow: 'token',
+    realms: [['web', '网页登录']],
     list, setEnabled, refresh, remove, login, loginState, loginBack, loginCancel, chatOpenAI,
     ...(gateway && proxyKey ? {models: async () => [...HARK_MODELS], gateway, key: proxyKey} : {}),
   };
