@@ -38,11 +38,25 @@ async function routeControlAssets(page, root, origin) {
 
 // Inline styles need absolute asset URLs when the fixture origin is opaque or
 // differs from the stylesheet's directory. Preserve data and fragment URLs.
+let cachedCodiconCss;
+function readCodiconCss() {
+  if (cachedCodiconCss === undefined) {
+    cachedCodiconCss = fs.readFileSync(path.join(productUi, 'injections/laolao-vendor-codicons/codicon.css'), 'utf8');
+  }
+  return cachedCodiconCss;
+}
+
 function resolveStyleUrls(content, url) {
   const absolute = value => /^(?:[a-z]+:|#)/i.test(value) ? value : new URL(value, url).href;
   return content
-    .replace(/url\((["']?)([^"'()]+)\1\)/gi, (_, quote, value) => 'url("' + absolute(value) + '")')
-    .replace(/(@import\s*)(["'])([^"']+)\2/gi, (_, prefix, quote, value) => prefix + '"' + absolute(value) + '"');
+    .replace(/@import\s*(["'])([^"']+)\1\s*;/gi, (_, quote, value) => {
+      const target = new URL(value, url);
+      if (target.pathname === '/laolao-vendor-codicons/codicon.css') {
+        return resolveStyleUrls(readCodiconCss(), target);
+      }
+      return '@import "' + target.href + '";';
+    })
+    .replace(/url\((["']?)([^"'()]+)\1\)/gi, (_, quote, value) => 'url("' + absolute(value) + '")');
 }
 
 // Mount the actual bundled styles without booting native JS, for fixtures
