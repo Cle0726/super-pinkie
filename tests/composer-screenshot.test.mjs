@@ -59,7 +59,10 @@ test('I5 真浏览器：工具箱「添加」里有拍照 / 照片 / 文件 / �
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  // Match the real-page harness when explicitly selecting pinned Chromium:
+  // channel: 'chromium' launches the full browser rather than its headless shell.
+  const channel = process.env.PINKIE_UI_CHANNEL || 'msedge';
+  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' && channel !== 'chromium' ? {channel} : {})}); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   t.after(() => browser.close());
 
@@ -183,5 +186,94 @@ test('I5 真浏览器：工具箱「添加」里有拍照 / 照片 / 文件 / �
     const tab = await open(opts);
     assert.deepEqual(await names(tab), ['拍照', '照片', '文件'], JSON.stringify(opts) + '：不出截图');
     await tab.close();
+  }
+});
+
+// The old tray and shot owner may coexist while Core takes over. Keep a real
+// installed-page guard that exercises the user-visible entry and the original
+// photo-input delivery path, regardless of which implementation owns the tray.
+// No real screen is accessed: getDisplayMedia supplies a deterministic canvas.
+test('I5 installed Control UI: one screenshot menu entry delivers one PNG and releases its stream', {timeout: 180_000}, async () => {
+  await import('./visual/lib/empty-upstream-env.mjs');
+  const {
+    installRealControlUi, startRealUiServer, launchRealBrowser, openRealScenePage,
+  } = await import('./visual/lib/real-harness.mjs');
+  const installed = installRealControlUi();
+  let browser, server, scene;
+  try {
+    server = await startRealUiServer({...installed, ports: [0]});
+    browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
+    for (const theme of ['day', 'night']) {
+      scene = await openRealScenePage(browser, server.origin, 'sidebar-expanded', theme, {
+        initScript: () => {
+          const captured = {calls: 0, streams: [], files: [], changes: 0};
+          window.__i5InstalledCapture = captured;
+          document.addEventListener('change', event => {
+            const target = event.target;
+            if (!target?.matches?.('.agent-chat__photo-input')) return;
+            captured.changes++;
+            captured.files.push(...Array.from(target.files || [], f => ({name: f.name, type: f.type, size: f.size})));
+          }, true);
+          if (!navigator.mediaDevices) Object.defineProperty(navigator, 'mediaDevices', {value: {}, configurable: true});
+          Object.defineProperty(navigator.mediaDevices, 'getDisplayMedia', {
+            configurable: true,
+            value: async () => {
+              captured.calls++;
+              const canvas = document.createElement('canvas');
+              canvas.width = 320; canvas.height = 200;
+              const ctx = canvas.getContext('2d');
+              ctx.fillStyle = '#2f4bb0'; ctx.fillRect(0, 0, 320, 200);
+              const stream = canvas.captureStream(5);
+              captured.streams.push(stream);
+              const tick = () => {
+                ctx.fillRect(0, 0, 1, 1);
+                if (stream.active) requestAnimationFrame(tick);
+              };
+              tick();
+              return stream;
+            },
+          });
+        },
+      });
+      const {page, context, pageErrors, failedRequests} = scene;
+      try {
+        const launcher = page.locator('.pinkie-tray-btn:visible').first();
+        await launcher.click();
+        const menu = page.locator('.pinkie-tray');
+        const entry = menu.getByRole('menuitem', {name: '截图', exact: true});
+        await entry.waitFor({state: 'visible'});
+        assert.equal(await entry.count(), 1, theme + ': exactly one screenshot entry');
+        const attachmentKeys = await menu.locator('.pinkie-tray__row[data-key^="attach-"]').evaluateAll(rows => rows.map(row => row.dataset.key));
+        assert.deepEqual(attachmentKeys, ['attach-0', 'attach-1', 'attach-2', 'attach-shot'], theme + ': native attachment order');
+        await entry.click();
+        await page.waitForFunction(() => {
+          const p = window.__i5InstalledCapture;
+          return p.files.length > 0 && p.streams.every(s => s.getTracks().every(t => t.readyState === 'ended'));
+        }, null, {timeout: 10_000});
+        const result = await page.evaluate(() => {
+          const p = window.__i5InstalledCapture;
+          return {calls: p.calls, files: p.files, changes: p.changes, live: p.streams.flatMap(s => s.getTracks()).filter(t => t.readyState === 'live').length};
+        });
+        assert.equal(result.calls, 1, theme + ': one capture request');
+        assert.equal(result.changes, 1, theme + ': one actual photo-input change event');
+        assert.equal(result.files.length, 1, theme + ': one attachment');
+        assert.equal(result.files[0].type, 'image/png');
+        assert.match(result.files[0].name, /^截图 \d{4}-\d{2}-\d{2} \d{2}\.\d{2}\.\d{2}\.png$/);
+        assert.ok(result.files[0].size > 100);
+        assert.equal(result.live, 0, theme + ': all synthetic screen tracks stopped');
+        assert.equal(await menu.count(), 0, theme + ': menu closed after capture');
+        assert.deepEqual(pageErrors, [], theme + ': no page errors');
+        assert.deepEqual(failedRequests, [], theme + ': no failed requests');
+      } finally {
+        await context.close();
+        scene = null;
+      }
+    }
+  } finally {
+    try { await scene?.context.close(); }
+    finally {
+      try { await browser?.close(); }
+      finally { try { await server?.close(); } finally { installed.cleanup(); } }
+    }
   }
 });
