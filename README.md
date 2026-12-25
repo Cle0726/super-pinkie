@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/screenshots/app-icon.png" width="144" alt="Super Pinkie 图标">
+  <img src="ui/assets/PinkieAppIcon.png" width="144" alt="Super Pinkie 图标">
 </p>
 
 <h1 align="center">Super Pinkie</h1>
