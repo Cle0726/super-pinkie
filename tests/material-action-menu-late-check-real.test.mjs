@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {fileURLToPath} from 'node:url';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
-const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, import.meta.url));
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 
 function fixture() {
   // Do not open a real document. Hold the synthetic native check replies until released by the test.
@@ -14,10 +13,10 @@ function fixture() {
 
 test('material actions belong to the latest click, not the last path check to resolve', {timeout: 120_000}, async t => {
   const css = await controlStyles('.laolao-material-menu');
-  const browser = await launchRealBrowser();
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   t.after(() => browser.close());
   for (const width of [390, 820]) for (const theme of ['day', 'night']) await t.test(width + ' ' + theme, async () => {
-    const context = await browser.newContext({viewport: {width, height: 840}, colorScheme: theme === 'night' ? 'dark' : 'light'});
+    const context = await browser.newContext({viewport: {width, height: 840}, colorScheme: theme === 'night' ? 'dark' : 'light', serviceWorkers: 'block'});
     try {
       const page = await context.newPage();
       page.setDefaultTimeout(7000);
@@ -49,7 +48,7 @@ test('material actions belong to the latest click, not the last path check to re
       }, css);
       assert.ok(menuCss.includes('laolao-material-menu--error'));
       await page.addStyleTag({content: menuCss});
-      await page.addScriptTag({path: injection('laolao-material-preview.js')});
+      await bootControlUi(page, () => !!window.Pinkie?.materialPreview);
       const targets = ['before', 'after'].map(file => page.locator('code').getByText('/Users/pinkie-fixture/class/' + file + '.txt', {exact: true}));
       const menu = page.locator('.laolao-material-menu[role="menu"]');
       const error = page.locator('.laolao-material-menu--error');
