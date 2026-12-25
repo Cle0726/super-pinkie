@@ -64,6 +64,10 @@ for(const engine of ['chromium','webkit']) test(engine+': new learning chats sta
     assert.equal(heldBootReads.size,2);
     assert.ok(pendingRpc.size>=2,'Both delayed initial reads are still pending');
     releaseBootReads();
+    // Quiet is only a sample: a poll timer can still fire between it and the reload, and
+    // WebKit then reports the cancelled fetch as a CORS pageerror. Park every later fetch of
+    // the outgoing document first; the reload installs a fresh window.fetch.
+    await page.evaluate(()=>{window.fetch=()=>new Promise(()=>{});});
     await waitForRpcQuiet();
     assert.equal(pendingRpc.size,0,'No old-document fetch remains when reloading');
     await page.reload();await page.locator('#pinkie-study-desk').waitFor({state:'attached'});
