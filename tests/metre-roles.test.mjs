@@ -1082,9 +1082,25 @@ test('R1-26 / R1-28 ★ / R1-29 ★ / R1-30 / X5 汇报检查、主 MD 字数、
 
 // This regression snapshot is pinned to main before Roles, not the historical
 // R0 artifact. Historical comparison is reported separately during acceptance.
-test('five legacy mode snapshots match the pinned main regression baseline', async () => {
+test('five legacy mode snapshots match the pinned main regression baseline', async t => {
   const baseline = process.env.PINKIE_METRE_MAIN_BASELINE || 'briefs/metre-roles-1118/main-inject-baseline.json';
-  const res = await verifyBaseline(path.resolve(baseline));
+  // 基线取自改名前的固定提交。只把 App 名那一处换成新名再逐字比，别的改动照样红。
+  const sha = value => crypto.createHash('sha256').update(value, 'utf8').digest('hex');
+  const expected = JSON.parse(fs.readFileSync(path.resolve(baseline), 'utf8'));
+  assert.equal(sha(JSON.stringify(expected.modes)), expected.overallSha256, '基线文件自身的校验不对');
+  for (const entry of [...Object.values(expected.modes), expected.metre].filter(Boolean)) {
+    for (const sample of entry.samples) {
+      const text = sample.text.replaceAll('碧琪的家（超級碧琪 App）', '碧琪的家（Super Pinkie App）');
+      if (text !== sample.text) Object.assign(sample, {text, sha256: sha(text)});
+    }
+  }
+  expected.overallSha256 = sha(JSON.stringify(expected.modes));
+  if (expected.metre) expected.metreSha256 = sha(JSON.stringify(expected.metre));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'metre-renamed-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const renamed = path.join(dir, 'baseline.json');
+  fs.writeFileSync(renamed, JSON.stringify(expected));
+  const res = await verifyBaseline(renamed);
   assert.equal(res.ok, true, `老模式基线被意外改动：${res.diffs.join('; ')}`);
 });
 
