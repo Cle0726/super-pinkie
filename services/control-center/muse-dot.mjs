@@ -390,17 +390,25 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
   }
 
   async function saveCreds(creds) {
-    const q = await fetchWhamQuota(creds);
+    let cur = creds;
+    let q = await fetchWhamQuota(cur);
+    if (q.expired && cur.refreshToken) {
+      try {
+        cur = {...cur, ...(await exchangeToken({grant_type: 'refresh_token', refresh_token: cur.refreshToken}))};
+        q = await fetchWhamQuota(cur);
+      } catch {}
+    }
     if (q.expired) throw bad(q.message);
-    const baseId = creds.userId || creds.email || crypto.createHash('sha256').update(creds.accessToken).digest('hex').slice(0, 16);
-    const id = creds.accountId ? `${baseId}:${creds.accountId}` : baseId;
-    const name = creds.email || `Dot-${id.slice(-4)}`;
+    const baseId = cur.userId || cur.email || crypto.createHash('sha256').update(cur.accessToken).digest('hex').slice(0, 16);
+    const id = cur.accountId ? `${baseId}:${cur.accountId}` : baseId;
+    const name = cur.email || `Dot-${id.slice(-4)}`;
     const at = now();
+    if (cur.accountId) db.prepare('DELETE FROM dot_accounts WHERE id = ? AND account_id = ?').run(baseId, cur.accountId);
     db.prepare(`INSERT INTO dot_accounts (id, name, account_id, creds_cipher, enabled, state, plan, quota_json, message, checked_at, created_at)
       VALUES (?, ?, ?, ?, 1, ?, ?, ?, '', ?, ?)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name, account_id=excluded.account_id, creds_cipher=excluded.creds_cipher,
         state=excluded.state, plan=excluded.plan, quota_json=excluded.quota_json, message='', checked_at=excluded.checked_at`)
-      .run(id, name, creds.accountId || '', crypt.encrypt(JSON.stringify(creds)), q.blocked ? 'cooling' : 'ready', q.plan ?? '', JSON.stringify(q.quota), at, at);
+      .run(id, name, cur.accountId || '', crypt.encrypt(JSON.stringify(cur)), q.blocked ? 'cooling' : 'ready', q.plan ?? '', JSON.stringify(q.quota), at, at);
     return {id, name};
   }
 
