@@ -437,13 +437,20 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
     let route = item.login, provider = item.oauthProvider ?? platform, version = item.version;
     if (platform === 'kimi' && realm === 'intl') { route = 'kimi-ai-auth-url'; provider = 'kimi-ai'; }
     let reply, usedVersion = version ?? 'v0';
-    if (proxyUrl) {
-      // 带登录代理走 v8 POST /oauth/auth-url（内核拒绝把 proxy_url 放 query 里）
-      const v8Provider = provider === 'anthropic' ? 'claude' : provider;
-      reply = await core('POST', 'oauth/auth-url', {provider: v8Provider, proxy_url: proxyUrl, ...(WEBUI_PROVIDERS.has(v8Provider) ? {is_webui: true} : {})}, {version: 'v8'});
-      usedVersion = 'v8';
-    } else {
-      reply = await core('GET', route, undefined, version ? {version} : undefined);
+    try {
+      if (proxyUrl) {
+        // 带登录代理走 v8 POST /oauth/auth-url（内核拒绝把 proxy_url 放 query 里）
+        const v8Provider = provider === 'anthropic' ? 'claude' : provider;
+        reply = await core('POST', 'oauth/auth-url', {provider: v8Provider, proxy_url: proxyUrl, ...(WEBUI_PROVIDERS.has(v8Provider) ? {is_webui: true} : {})}, {version: 'v8'});
+        usedVersion = 'v8';
+      } else {
+        reply = await core('GET', route, undefined, version ? {version} : undefined);
+      }
+    } catch (err) {
+      if (platform === 'google-ultra' && /provider is disabled|client-id/i.test(String(err?.message || ''))) {
+        throw new HttpError(400, 'PROVIDER_DISABLED', '当前代理内核未启用 Google Ultra OAuth；如需用 Google 生图/视频或 Gemini，请直接登录「Google Flow」或「Antigravity」。');
+      }
+      throw err;
     }
     const url = String(reply.url ?? '');
     if (!/^https:\/\//.test(url) || !reply.state) throw new HttpError(502, 'LOGIN_FAILED', '没能开始登录，请再试一次。');

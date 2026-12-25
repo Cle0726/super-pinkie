@@ -841,7 +841,7 @@ export function createDoubaoPool({db, secret = 'doubao-pool-secret', fetchImpl =
 
   return {
     id: 'doubao', name: '豆包（小豆）',
-    realms: [['web', '网页登录'], ['qr', '扫码登录'], ['sms', '手机验证码']],
+    realms: [['qr', '扫码登录'], ['sms', '手机验证码'], ['web', '网页 / Cookie 导入']],
     flow: 'token',
     list, setEnabled, refresh, remove, login, loginState, loginBack, loginCancel, chatOpenAI, generateImageOpenAI, generateVideoOpenAI,
     ...(gateway && proxyKey ? {models: async () => [...DOUBAO_MODELS], gateway, key: proxyKey} : {}),

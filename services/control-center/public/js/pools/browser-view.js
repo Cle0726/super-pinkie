@@ -83,6 +83,7 @@ export function mountLoginBrowser({ platform, loginId, url, mode, proxyUrl, onDo
     canvas.focus();
   };
   const sendBtn = h('button', { type: 'button', class: 'btn small', onclick: sendQuickText }, '发送到输入框');
+  const enterBtn = h('button', { type: 'button', class: 'btn small quiet', title: '向页面发送回车键', onclick: () => { sendInput({ type: 'key', key: 'Enter' }); canvas.focus(); } }, '回车');
   quickInput.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter') { ev.preventDefault(); sendQuickText(); }
   });
@@ -110,10 +111,14 @@ export function mountLoginBrowser({ platform, loginId, url, mode, proxyUrl, onDo
     const img = new Image();
     img.onload = () => {
       if (closed || pendingDraw !== b64) return;
+      ctx2d.clearRect(0, 0, canvas.width, canvas.height);
       ctx2d.drawImage(img, 0, 0, canvas.width, canvas.height);
     };
     img.src = `data:image/jpeg;base64,${b64}`;
   };
+
+  ctx2d.fillStyle = '#18181b';
+  ctx2d.fillRect(0, 0, canvas.width, canvas.height);
 
   root.append(
     h('div', { class: 'rb-bar' },
@@ -122,7 +127,7 @@ export function mountLoginBrowser({ platform, loginId, url, mode, proxyUrl, onDo
       h('div', { class: 'rb-acts' }, captureBtn, closeBtn),
     ),
     h('div', { class: 'rb-stage' }, canvas),
-    h('div', { class: 'rb-type' }, quickInput, sendBtn),
+    h('div', { class: 'rb-type' }, quickInput, sendBtn, enterBtn),
     statusEl,
     errEl,
   );

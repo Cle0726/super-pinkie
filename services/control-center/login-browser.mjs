@@ -351,6 +351,12 @@ export function createLoginBrowser({platforms, chromePath = '', spawnImpl = spaw
         await cdp.send('Page.stopScreencast', {}, prev).catch(() => {});
       }
       await cdp.send('Page.startScreencast', {format: 'jpeg', quality: 72, maxWidth: VIEW_W, maxHeight: VIEW_H, everyNthFrame: 1}, sessionId).catch(() => {});
+      void cdp.send('Page.captureScreenshot', {format: 'jpeg', quality: 75}, sessionId).then(r => {
+        if (r?.data && !sess.closed && sessionId === sess.activeSessionId) {
+          sess.lastFrame = r.data;
+          broadcast(sess, 'frame', {data: r.data});
+        }
+      }).catch(() => {});
       const info = sess.pages.get(sessionId);
       if (info?.url) {
         sess.currentUrl = info.url;
@@ -361,7 +367,7 @@ export function createLoginBrowser({platforms, chromePath = '', spawnImpl = spaw
 
     const initPageSession = async (sessionId, targetInfo) => {
       sess.pages.set(sessionId, {targetId: targetInfo.targetId, url: targetInfo.url || '', title: targetInfo.title || ''});
-      await cdp.send('Emulation.setDeviceMetricsOverride', {width: VIEW_W, height: VIEW_H, deviceScaleFactor: 1, mobile: false}, sessionId).catch(() => {});
+      await cdp.send('Emulation.setDeviceMetricsOverride', {width: VIEW_W, height: VIEW_H, screenWidth: VIEW_W, screenHeight: VIEW_H, deviceScaleFactor: 1, mobile: false}, sessionId).catch(() => {});
       const ver = await cdp.send('Browser.getVersion').catch(() => ({}));
       const cleanUa = String(ver.userAgent || 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36').replace(/HeadlessChrome\//g, 'Chrome/');
       await cdp.send('Network.setUserAgentOverride', {userAgent: cleanUa, acceptLanguage: 'zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7', platform: 'Linux x86_64'}, sessionId).catch(() => {});
@@ -446,13 +452,18 @@ export function createLoginBrowser({platforms, chromePath = '', spawnImpl = spaw
         if (sess.mode === 'cookie') setTimeout(() => { void checkCookies(false); }, 500);
         return;
       }
-      if (method === 'Page.frameNavigated' && !params?.frame?.parentId) {
-        const navUrl = params.frame.url || '';
+      if ((method === 'Page.frameNavigated' && !params?.frame?.parentId) || method === 'Page.navigatedWithinDocument') {
+        const navUrl = method === 'Page.navigatedWithinDocument' ? (params?.url || '') : (params?.frame?.url || '');
         const info = sess.pages.get(sessionId);
-        if (info) info.url = navUrl;
-        if (sessionId === sess.activeSessionId) {
+        if (info && navUrl) info.url = navUrl;
+        if (sessionId === sess.activeSessionId && navUrl) {
           sess.currentUrl = navUrl;
           broadcast(sess, 'meta', {url: navUrl, title: sess.currentTitle});
+          if (/doubao-region-ban/i.test(navUrl)) {
+            broadcast(sess, 'status', {text: '豆包网页版拦截了海外服务器 IP：请点右上角退出并切回「扫码登录」，或填写国内代理后再用内置浏览器。'});
+          } else if (/^chrome-error:\/\//i.test(navUrl)) {
+            broadcast(sess, 'status', {text: '服务器内置浏览器未能连上该登录页，请点「退出内置浏览器」填写代理重试，或点「外部打开登录页」用本地浏览器登录。'});
+          }
         }
         if (isOAuthCallbackUrl(navUrl, sess.platform)) {
           void completeCapture(navUrl, false);

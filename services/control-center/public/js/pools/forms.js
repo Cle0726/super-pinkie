@@ -464,15 +464,15 @@ export function addAccount(platform, ctx) {
       }
     }
 
-    // 遇地区/风控拦截时，可填代理重新发起 OAuth（仅内核 OAuth 平台）
+    // 遇地区/风控拦截时，可填代理给内核 OAuth 或内置登录浏览器使用
     let proxyOpt = null;
-    if (isCore(platform) && start.flow !== 'token') {
+    if ((isCore(platform) && start.flow !== 'token') || (supportsAutoLogin && serverBrowserReady)) {
       const proxyInput = h('input', { value: proxyValue, placeholder: 'socks5://127.0.0.1:1080 或 http://…', autocomplete: 'off', spellcheck: 'false', 'aria-label': '登录代理地址' });
       proxyOpt = h('details', { class: 'proxy-opt', open: Boolean(proxyValue) },
-        h('summary', null, proxyValue ? '已使用登录代理（点击修改）' : '遇地区/风控拦住了？用代理登录'),
+        h('summary', null, proxyValue ? '已使用登录代理（点击修改）' : '遇地区/风控拦住了？填代理给内置浏览器 / 登录使用'),
         h('div', { class: 'inline' },
           proxyInput,
-          h('button', { type: 'button', class: 'btn small', onclick: () => { proxyValue = proxyInput.value.trim(); stop(); signIn(method, proxyValue); } }, '重新获取'),
+          h('button', { type: 'button', class: 'btn small', onclick: () => { proxyValue = proxyInput.value.trim(); stop(); signIn(method, proxyValue); } }, '应用代理'),
         ),
       );
     }
