@@ -84,6 +84,7 @@
 | `app/windows_update_guard.py` | 发布元数据解析、Ed25519 更新签名校验与防护告警辅助 |
 | `app/windows_updater.py` | `WindowsUpdater` 自更新器与 `UpdateHealthReporter` 更新后健康上报 |
 | `app/windows_elevated.py` | `ElevatedProcess`、`start_elevated`、`hidden_process_kwargs` 及原生圆角/缩放/毛玻璃窗口控制 |
+| `app/windows_zoom.py` | 按屏幕真实尺寸和 Windows 缩放自动放大整页；Ctrl 加减 / 0 / 滚轮手动调并记住 |
 | `app/windows_runtime.py` | `BundledRuntime` 内置运行时布局与 `DesktopControlNode` 桌面控制节点管理 |
 | `app/windows_gateway.py` | `GatewaySupervisor` 网关监管与 `LocalServices` 本地配套服务管理 |
 | `app/windows_bridge.py` | `NativeBridge` 桌面桥接与附件/通知辅助函数 |

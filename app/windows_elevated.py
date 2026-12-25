@@ -172,7 +172,8 @@ def place_startup_window(window, monitor):
     area = startup_work_area(monitor)
     # pywebview has already scaled both Size and MinimumSize. Passing the
     # virtual-desktop origin as create_window(x,y) would scale it a second time.
-    bounds = startup_bounds(area, native.Width, native.Height)
+    zoom = max(1.0, getattr(window, "_pinkie_zoom", 1.0))
+    bounds = startup_bounds(area, round(native.Width * zoom), round(native.Height * zoom))
     minimum = native.MinimumSize
     if minimum.Width > area[2] or minimum.Height > area[3]:
         native.MinimumSize = Size(min(minimum.Width, area[2]), min(minimum.Height, area[3]))
@@ -221,7 +222,7 @@ def configure_native_corners(window):
         rect = Rect()
         if not user.GetClientRect(handle, ctypes.byref(rect)):
             raise ctypes.WinError(ctypes.get_last_error())
-        geometry = native_corner_geometry(rect.right, rect.bottom, user.GetDpiForWindow(handle) or 96,
+        geometry = native_corner_geometry(rect.right, rect.bottom, (user.GetDpiForWindow(handle) or 96) * getattr(window, "_pinkie_zoom", 1.0),
                                           bool(user.IsZoomed(handle)))
         if last == [geometry]:
             return
