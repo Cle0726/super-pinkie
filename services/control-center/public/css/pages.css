@@ -180,6 +180,9 @@ a.prow:focus-visible{outline-offset:-2px}
 .windows{display:grid;gap:4px;min-width:0}
 .win{display:grid;grid-template-columns:48px minmax(30px,1fr) 34px;align-items:center;gap:6px;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .win b{font-weight:400;text-align:right;color:var(--text)}
+.win em{grid-column:2/-1;font-style:normal;font-size:11px;line-height:1.3;white-space:normal}
+.windows .win+.win{margin-top:6px}
+.windows .unknown{font-size:12px}
 .todo{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12.5px;min-width:0}
 .todo .bad{font-weight:600}
 @media(max-width:1180px){.platforms{--cols:minmax(130px,1fr) 44px 44px 44px 44px minmax(130px,1fr) minmax(110px,1fr)}.prow{gap:8px}}
@@ -209,9 +212,11 @@ li>.arow:focus-visible{outline-offset:-2px}
 .aname small{font-size:11.5px;color:var(--muted)}
 .astate{display:grid;font-size:12.5px;line-height:1.35}
 .astate small{color:var(--muted);font-size:11.5px;white-space:nowrap}
-.accounts .win{grid-template-columns:48px minmax(30px,1fr) 34px 68px}
-.accounts .win em{font-style:normal;font-size:11px}
+.accounts .win{grid-template-columns:48px minmax(30px,1fr) 44px}
 .aprio{font-variant-numeric:tabular-nums}
+.accounts.no-priority.has-checkin{--cols:28px minmax(160px,1.2fr) 108px minmax(180px,1.3fr) 104px minmax(100px,1fr)}
+.asign{display:grid;font-size:12.5px;line-height:1.35;min-width:0}
+.asign small{color:var(--muted);font-size:11.5px;white-space:nowrap}
 .aerr{font-size:12px;color:var(--muted);min-width:0}
 .aerr .bad{color:var(--bad)}
 .bulk{display:flex;align-items:center;flex-wrap:wrap;gap:6px;position:sticky;bottom:12px;z-index:3;margin-top:8px;padding:8px 12px;background:var(--surface);border:1px solid var(--control);border-radius:8px;box-shadow:var(--shadow)}
@@ -223,10 +228,14 @@ li>.arow:focus-visible{outline-offset:-2px}
   .accounts,.accounts.no-priority{--cols:24px minmax(150px,1.2fr) 108px minmax(170px,1.3fr) minmax(100px,.8fr)}
   .arow>.aprio{display:none}
   .arow{gap:10px}
-  .accounts .win{grid-template-columns:44px minmax(24px,1fr) 34px 60px}
+  .accounts .win{grid-template-columns:44px minmax(24px,1fr) 44px}
+  .accounts.no-priority.has-checkin{--cols:24px minmax(130px,1.1fr) 92px minmax(160px,1.3fr) 96px minmax(80px,.8fr)}
 }
 @media(max-width:700px){
   .accounts .arow{grid-template-columns:28px minmax(0,1fr) auto;grid-template-areas:"check name state" ". win win" ". err err";gap:4px 8px;contain-intrinsic-size:auto 96px}
+  .accounts.has-checkin .arow{grid-template-areas:"check name state" ". win win" ". sign sign" ". err err"}
+  .arow>.asign{grid-area:sign;display:flex;gap:8px;align-items:baseline}
+  .arow.head>.asign{display:none}
   .arow>.acheck{grid-area:check}.arow>.aname{grid-area:name}.arow>.astate{grid-area:state;text-align:right;justify-items:end}.arow>.windows{grid-area:win}.arow>.aerr{grid-area:err}
   .arow>.aerr:empty{display:none}
   .arow.head{display:flex;gap:8px;position:static}

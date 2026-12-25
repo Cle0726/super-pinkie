@@ -9,6 +9,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {PLANS, clean} from '../services/cloud-link/membership.mjs';
 import {createRelay, plain, USD} from '../services/control-center/relay.mjs';
 import {createPools, gptPool, maskName, workbuddyPool} from '../services/control-center/pools.mjs';
+import {withWorkbuddy} from '../services/control-center/workbuddy-transfer.mjs';
 import {createCore, createPlatforms} from '../services/control-center/platforms.mjs';
 import {MailError, sendTest} from '../services/control-center/mail.mjs';
 import {createConsole} from '../services/control-center/server.mjs';
@@ -211,26 +212,109 @@ test('GPT pool: quota, states, switching off, and names are masked', async t => 
   assert.equal((await r.call('GET', 'pools/none/login/x')).status, 404);
 });
 
-test('WorkBuddy pool asks for its password once and never repeats it', async t => {
-  const rows = [{uid: 'u-1', nickname: '13812345678', realm: 'cn', enabled: true, credits: {used: 30, size: 100, updated_at: S}}];
-  const fetchImpl = async (target, init) => {
+function fakeHub({patched = true} = {}) {
+  const rows = [{uid: 'u-1', nickname: '13812345678', realm: 'cn', enabled: true, credits: {used: 30, size: 100, updated_at: S}, ...(patched ? {autoCheckin: true, checkin: {at: S - 60, ok: false, msg: '401 token expired', day: 'x', tries: 1}} : {lastCheckin: '2026-12-25 09:00:00'})}];
+  const hub = {rows, logins: 0, password: 'pw', session: '', posts: []};
+  hub.fetch = async (target, init) => {
     const {pathname} = new URL(target), reply = (body, status = 200) => ({ok: status < 300, status, json: async () => body}), body = init.body ? JSON.parse(init.body) : {};
-    if (pathname === '/panel/login') return body.password === 'pw' ? reply({token: 'panel-session'}) : reply({}, 401);
-    if (init.headers['X-Panel-Token'] !== 'panel-session') return reply({}, 401);
-    if (pathname === '/accounts/set') rows[0].enabled = body.enabled;
+    if (pathname === '/panel/login') { hub.logins++; if (body.password !== hub.password) return reply({}, 401); hub.session = `panel-${hub.logins}`; return reply({token: hub.session}); }
+    if (!hub.session || init.headers['X-Panel-Token'] !== hub.session) return reply({}, 401);
+    if (init.method === 'POST') hub.posts.push([pathname, body]);
+    if (pathname === '/accounts/set') Object.assign(rows[0], 'enabled' in body ? {enabled: body.enabled} : {autoCheckin: body.autoCheckin});
+    if (pathname === '/accounts/checkin') return reply({results: rows.filter(row => row.uid === body.uid).map(row => (hub.broken ? {uid: row.uid, ok: false, error: 'HTTP 500'} : {uid: row.uid, ok: true, msg: 'ok'}))});
     if (pathname === '/accounts/login/start') return reply({state: 'st-1', url: 'https://example.com/go'});
     if (pathname === '/accounts/login/poll') return reply({status: 'pending'});
     return reply({accounts: rows});
   };
-  const r = await rig(t, {pools: [workbuddyPool({base: 'http://hub', fetchImpl, now: () => NOW})]}); await r.enter();
-  assert.equal((await r.call('GET', 'pools')).body[0].locked, true);
-  assert.equal((await r.call('POST', 'pools/workbuddy/unlock', {password: 'no'})).status, 403);
-  assert.equal((await r.call('POST', 'pools/workbuddy/unlock', {password: 'pw'})).status, 200);
+  return hub;
+}
+
+test('WorkBuddy pool signs itself in, signs in again after a 401, and never asks the page for a password', async t => {
+  const hub = fakeHub(); let secret = 'wrong', clock = NOW;
+  const r = await rig(t, {pools: [workbuddyPool({base: 'http://hub', password: async () => secret, fetchImpl: hub.fetch, now: () => clock})]}); await r.enter();
+  assert.match((await r.call('GET', 'pools')).body[0].message, /口令不对/);
+  await r.call('GET', 'pools');
+  assert.equal(hub.logins, 1, 'a wrong password is not retried in a loop');
+  secret = 'pw';
   const [pool] = (await r.call('GET', 'pools')).body;
-  assert.deepEqual([pool.locked, pool.accounts[0].name, pool.accounts[0].quota[0].usedPercent], [false, '138***', 30]);
+  assert.deepEqual([pool.accounts[0].name, pool.accounts[0].quota[0].usedPercent, pool.accounts[0].checkin.ok, pool.accounts[0].checkin.auto], ['138***', 30, false, true]);
+  assert.equal(hub.logins, 2, 'one login shared by parallel calls');
+  hub.session = 'restarted';
   assert.equal((await r.call('PATCH', 'pools/workbuddy/accounts/u-1', {enabled: false})).body.state, 'off');
+  assert.equal(hub.logins, 3);
+  assert.equal((await r.call('POST', 'pools/workbuddy/unlock', {password: 'pw'})).status, 404);
   assert.deepEqual((await r.call('POST', 'pools/workbuddy/login', {})).body, {url: 'https://example.com/go', loginId: 'st-1'});
   assert.equal((await r.call('GET', 'pools/workbuddy/login/st-1')).body.state, 'waiting');
+});
+
+test('WorkBuddy check-in: sign by hand, switch it per account, and leave an unpatched hub alone', async () => {
+  const hub = fakeHub(), pool = workbuddyPool({base: 'http://hub', password: async () => 'pw', fetchImpl: hub.fetch, now: () => NOW});
+  await pool.checkin('u-1');
+  await assert.rejects(pool.checkin('nobody'), {code: 'NOT_FOUND'});
+  hub.broken = true;
+  await assert.rejects(pool.checkin('u-1'), {code: 'CHECKIN_FAILED'});
+  assert.equal((await pool.setAutoCheckin('u-1', false)).checkin.auto, false);
+  assert.equal(hub.rows[0].enabled, true);
+  const old = fakeHub({patched: false}), plain = workbuddyPool({base: 'http://hub', password: async () => 'pw', fetchImpl: old.fetch});
+  const [row] = await plain.list();
+  assert.deepEqual(row.checkin, {auto: null, at: Date.parse('2026-12-25T09:00:00+08:00'), ok: null, message: ''});
+  await assert.rejects(plain.setAutoCheckin('u-1', false), {code: 'NOT_SUPPORTED'});
+  assert.deepEqual(old.posts, [], 'an old hub would read the switch as "disable this account"');
+});
+
+test('WorkBuddy import previews, skips what is there, and export goes back into the desktop console', async () => {
+  const have = new Map([['old', {uid: 'old', accessToken: 'tok-old-000000000000', realm: 'cn', nickname: '13800000000'}]]), sent = [];
+  const pool = {
+    list: async () => [...have.keys()].map(id => ({id})),
+    importRecords: async (records, overwrite) => records.map(row => { sent.push(row); const old = have.has(row.uid); if (old && !overwrite) return {uid: row.uid, state: 'skipped'}; have.set(row.uid, row); return {uid: row.uid, state: old ? 'updated' : 'added'}; }),
+    exportRecords: async ids => [...have.values()].filter(row => !ids || ids.includes(row.uid)),
+  };
+  const others = [], rest = {
+    previewImport: async files => { others.push(...files); return {items: []}; },
+    importFiles: async () => ({added: [], skipped: [], failed: []}),
+    exportAccounts: async () => { throw Object.assign(new Error('none'), {code: 'NOT_FOUND'}); },
+  };
+  const both = withWorkbuddy(rest, pool, {now: () => NOW}), jwt = `eyJh.${Buffer.from(JSON.stringify({sub: 'from-token'})).toString('base64url')}.sig`;
+  const file = (value, name = 'a.json') => ({name, content: typeof value === 'string' ? value : JSON.stringify(value)});
+  const list = [
+    file({format: 'cle-workbuddy-accounts', schemaVersion: 1, accounts: [{uid: 'n1', nickname: 'name', access_token: 'tok-new-000000000001', refresh_token: 'tok-ref-000000000001', domain: 'www.workbuddy.ai'}, {uid: 'old', access_token: 'tok-new-000000000002'}]}),
+    file({auth: {accessToken: `n2+${jwt}`, refreshToken: 'tok-ref-000000000002', domain: 'copilot.tencent.com'}, account: {uid: 'n2'}}),
+    file(`${jwt}\nphone----password----tok`, 'lines.txt'),
+    file([{uid: 'bad1', access_token: 'tok-new-000000000003', domain: 'evil.example.com'}, {uid: 'bad2', access_token: 'tok with spaces and\nnewline'}, {type: 'codex', access_token: 'tok-new-000000000004'}]),
+  ];
+  const {items} = await both.previewImport(list, 'workbuddy');
+  assert.deepEqual(items.map(item => item.state), ['new', 'exists', 'new', 'new', 'bad', 'bad', 'bad', 'bad']);
+  assert.ok(!JSON.stringify(items).includes('tok-'));
+  const out = await both.importFiles(list, {platform: 'workbuddy'});
+  assert.deepEqual([out.added.map(row => row.id), out.skipped.length, out.failed.length], [['n1', 'n2', 'from-token'], 1, 4]);
+  assert.deepEqual([sent[0].realm, sent[1].realm, sent[1].accessToken === jwt], ['intl', 'cn', true]);
+  const exported = await both.exportAccounts({platform: 'workbuddy', ids: ['n1']});
+  assert.deepEqual([exported.data.format, exported.data.accounts[0].access_token, exported.count], ['cle-workbuddy-accounts', 'tok-new-000000000001', 1]);
+  assert.equal((await both.previewImport([file(exported.data)])).items[0].state, 'exists');
+  // 总的导入框：迁移包里只挑走 workbuddy 分区
+  const bundle = {schema: 'cle-console.account-transfer', version: 1, platforms: {workbuddy: {exported_data: [{uid: 'n3', access_token: 'tok-new-000000000005'}]}, codex: {exported_data: [{email: 'x@y.z'}]}}};
+  assert.deepEqual((await both.previewImport([file(bundle)])).items.map(item => item.platform), ['workbuddy']);
+  assert.deepEqual(Object.keys(JSON.parse(others.at(-1).content).platforms), ['codex']);
+  const all = await both.exportAccounts({});
+  assert.equal(all.data.platforms.workbuddy.account_count, have.size);
+});
+
+test('WorkBuddy shows what is left and when it comes back, and asks for stale credits itself', async () => {
+  const hub = fakeHub(), at = ms => new Date(ms + 8 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+  hub.rows[0].credits = {size: 300, used: 250, remain: 50, updated_at: 0, packages: [
+    {size: 200, remain: 0, cycleEnd: at(NOW + 3600_000)}, {size: 100, remain: 50, cycleEnd: null, endsAt: at(NOW + 7200_000)}]};
+  const pool = workbuddyPool({base: 'http://hub', password: async () => 'pw', fetchImpl: hub.fetch, now: () => NOW});
+  const [row] = await pool.list();
+  assert.deepEqual(row.quota.map(item => [item.name, item.left, item.total, item.resetsAt, item.endsAt]), [['套餐', 0, 200, NOW + 3600_000, undefined], ['积分包', 50, 100, null, NOW + 7200_000]]);
+  assert.deepEqual([row.state, row.checking], ['ready', true]);
+  await settle();
+  assert.deepEqual(hub.posts.filter(([path]) => path === '/accounts/credits').map(([, body]) => body), [{uid: 'u-1'}]);
+  await pool.list();
+  await settle();
+  assert.equal(hub.posts.filter(([path]) => path === '/accounts/credits').length, 1, 'not asked again within ten minutes');
+  hub.rows[0].credits.packages[1].remain = 0;
+  const [empty] = await pool.list();
+  assert.deepEqual([empty.state, empty.resumesAt], ['cooling', NOW + 3600_000]);
 });
 
 function fakeCore() {

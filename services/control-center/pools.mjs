@@ -59,42 +59,123 @@ export function gptPool({dir, fetchImpl = globalThis.fetch, now = Date.now}) {
   };
 }
 
-export function workbuddyPool({base, fetchImpl = globalThis.fetch, now = Date.now}) {
-  let session = '';
-  async function call(method, route, body) {
-    let response, json = null;
+// 号池的面板口令放在服务器上（环境变量或文件），由中控台自己登录，掉线自动重登；页面上不再问。
+export function workbuddyPool({base, password = async () => '', fetchImpl = globalThis.fetch, now = Date.now}) {
+  let session = '', signing = null, refused = {password: '', until: 0};
+  async function send(method, route, body) {
     try {
-      response = await fetchImpl(base + route, {method, redirect: 'error', signal: AbortSignal.timeout(30_000), headers: {'X-Panel-Token': session, ...(body ? {'Content-Type': 'application/json'} : {})}, body: body && JSON.stringify(body)});
-      json = await response.json().catch(() => null);
+      const response = await fetchImpl(base + route, {method, redirect: 'error', signal: AbortSignal.timeout(30_000), headers: {'X-Panel-Token': session, ...(body ? {'Content-Type': 'application/json'} : {})}, body: body && JSON.stringify(body)});
+      return {ok: response.ok, status: response.status, json: await response.json().catch(() => null)};
     } catch { throw new HttpError(503, 'POOL_DOWN', 'WorkBuddy 号池没有回应。'); }
-    if (response.status === 401 && route !== '/panel/login') { session = ''; throw new HttpError(409, 'POOL_LOCKED', '先输入 WorkBuddy 号池的面板密码。'); }
-    return {ok: response.ok, status: response.status, json};
   }
-  const view = row => {
-    const credits = row.credits, until = row.cooldownFor ? now() + row.cooldownFor * 1000 : null, dead = row.expiresAt && row.expiresAt * 1000 < now() && !row.hasRefreshToken;
+  const stale = () => new HttpError(501, 'NOT_SUPPORTED', '号池还没更新。');
+  const wrongKey = () => new HttpError(502, 'POOL_KEY', 'WorkBuddy 号池口令不对。');
+  async function signIn() {
+    const secret = String(await Promise.resolve(password()).catch(() => '') ?? '').trim();
+    if (!secret) throw new HttpError(503, 'POOL_NO_KEY', 'WorkBuddy 号池口令还没放好。');
+    // 号池对登录限速；同一个错口令不连着试，换了口令马上试。
+    if (secret === refused.password && now() < refused.until) throw wrongKey();
+    const {ok, status, json} = await send('POST', '/panel/login', {password: secret});
+    if (!ok || !json?.token) { refused = {password: secret, until: now() + (status === 429 ? 60_000 : 5 * 60_000)}; throw wrongKey(); }
+    session = json.token;
+  }
+  const sign = () => (signing ??= signIn().finally(() => { signing = null; }));
+  async function call(method, route, body) {
+    if (!session) await sign();
+    const used = session;
+    let reply = await send(method, route, body);
+    if (reply.status === 401) {
+      if (session === used) session = '';
+      if (!session) await sign();
+      reply = await send(method, route, body);
+      if (reply.status === 401) throw wrongKey();
+    }
+    return reply;
+  }
+  // 号池没打补丁时只有一个“上次签到”的时间（容器时区是东八区），成没成不知道。
+  const checkinOf = row => {
+    const seen = row.checkin, text = typeof row.lastCheckin === 'string' ? Date.parse(`${row.lastCheckin.replace(' ', 'T')}+08:00`) : NaN;
     return {
-      id: row.uid, name: maskName(row.nickname), plan: row.realm === 'cn' ? '国内版' : '国际版', enabled: row.enabled, state: !row.enabled ? 'off' : dead ? 'expired' : row.inCooldown ? 'cooling' : 'ready',
-      quota: credits?.size > 0 ? [{name: '积分', usedPercent: Math.min(100, Math.round(credits.used / credits.size * 100)), resetsAt: null}] : [],
-      resumesAt: until, checkedAt: credits?.updated_at ? Math.round(credits.updated_at * 1000) : null, message: row.lastError ? plain(row.lastError) : '',
+      auto: typeof row.autoCheckin === 'boolean' ? row.autoCheckin : null,
+      at: seen?.at ? Math.round(seen.at * 1000) : Number.isFinite(text) ? text : null,
+      ok: seen ? Boolean(seen.ok) : null,
+      message: seen && !seen.ok ? plain(seen.msg) : '',
+    };
+  };
+  // 号池给的时间是东八区的字符串
+  const stampOf = text => { const at = typeof text === 'string' ? Date.parse(`${text.replace(' ', 'T')}+08:00`) : NaN; return Number.isFinite(at) ? at : null; };
+  // 按周期重置的套餐和一次性的积分包分开写
+  function windowsOf(credits) {
+    if (!(credits?.size > 0)) return [];
+    const packs = Array.isArray(credits.packages) ? credits.packages.filter(item => item.size > 0) : [];
+    const one = (name, list, extra) => {
+      const total = list.reduce((sum, item) => sum + item.size, 0), left = list.reduce((sum, item) => sum + Math.max(0, item.remain), 0);
+      return {name, usedPercent: Math.min(100, Math.max(0, Math.round((total - left) / total * 100))), left: Math.round(left), total: Math.round(total), resetsAt: null, ...extra};
+    };
+    const earliest = (list, key) => { const all = list.map(item => stampOf(item[key])).filter(at => at && at > now()); return all.length ? Math.min(...all) : null; };
+    const cyclic = packs.filter(item => item.cycleEnd), other = packs.filter(item => !item.cycleEnd);
+    if (!packs.length) return [one('积分', [{size: credits.size, remain: credits.remain ?? credits.size - credits.used}])];
+    return [...(cyclic.length ? [one('套餐', cyclic, {resetsAt: earliest(cyclic, 'cycleEnd')})] : []), ...(other.length ? [one(cyclic.length ? '积分包' : '积分', other, {endsAt: earliest(other, 'endsAt')})] : [])];
+  }
+  // 号池不会自己查额度：超过半小时的在后面一个个补，失败的十分钟后再试。
+  const asked = new Map();
+  let filling = false;
+  function fill(rows) {
+    const stale = rows.filter(row => row.enabled && !(now() - (row.credits?.updated_at ?? 0) * 1000 < 30 * 60_000) && !(now() - (asked.get(row.uid) ?? 0) < 10 * 60_000));
+    if (filling || !stale.length) return new Set();
+    filling = true;
+    for (const row of stale) asked.set(row.uid, now());
+    void (async () => { for (const row of stale) await call('POST', '/accounts/credits', {uid: row.uid}).catch(() => {}); })().finally(() => { filling = false; });
+    return new Set(stale.map(row => row.uid));
+  }
+  const view = (row, pending) => {
+    const credits = row.credits, until = row.cooldownFor ? now() + row.cooldownFor * 1000 : null, dead = row.expiresAt && row.expiresAt * 1000 < now() && !row.hasRefreshToken;
+    const quota = windowsOf(credits), empty = quota.length > 0 && quota.every(item => item.usedPercent >= 100);
+    return {
+      id: row.uid, name: maskName(row.nickname), plan: row.realm === 'cn' ? '国内版' : '国际版', enabled: row.enabled, state: !row.enabled ? 'off' : dead ? 'expired' : row.inCooldown || empty ? 'cooling' : 'ready',
+      quota, checking: Boolean(pending?.has(row.uid)),
+      resumesAt: empty ? quota.map(item => item.resetsAt).filter(Boolean).sort((a, b) => a - b)[0] ?? null : until, checkedAt: credits?.updated_at ? Math.round(credits.updated_at * 1000) : null, message: row.lastError ? plain(row.lastError) : '', checkin: checkinOf(row),
     };
   };
   async function list() {
-    const [intl, cn] = await Promise.all(['intl', 'cn'].map(realm => call('GET', `/accounts?realm=${realm}`)));
-    const rows = new Map([...(intl.json?.accounts ?? []), ...(cn.json?.accounts ?? [])].map(row => [row.uid, row]));
-    return [...rows.values()].map(view);
+    const replies = await Promise.all(['intl', 'cn'].map(realm => call('GET', `/accounts?realm=${realm}`)));
+    if (replies.some(reply => !reply.ok || !Array.isArray(reply.json?.accounts))) throw new HttpError(502, 'POOL_DOWN', 'WorkBuddy 号池没有回应。');
+    const rows = new Map(replies.flatMap(reply => reply.json.accounts).map(row => [row.uid, row]));
+    const all = [...rows.values()], pending = fill(all);
+    return all.map(row => view(row, pending));
   }
   const after = async id => (await list()).find(row => row.id === id) ?? Promise.reject(missing());
   return {
     id: 'workbuddy', name: 'WorkBuddy', list,
-    async unlock(password) {
-      const {ok, status, json} = await call('POST', '/panel/login', {password});
-      if (!ok || !json?.token) throw new HttpError(status === 429 ? 429 : 403, 'BAD_PASSWORD', status === 429 ? '尝试太频繁，请稍后再试。' : '面板密码不对。');
-      session = json.token;
-    },
     async setEnabled(id, enabled) { await after(id); await call('POST', '/accounts/set', {uid: id, enabled}); return after(id); },
+    async setAutoCheckin(id, on) {
+      // 没打补丁的号池收到这个请求会把账号停用，所以先看它认不认识这个开关。
+      if ((await after(id)).checkin.auto === null) throw new HttpError(501, 'NOT_SUPPORTED', '号池还没更新，开关用不了。');
+      await call('POST', '/accounts/set', {uid: id, autoCheckin: on});
+      return after(id);
+    },
+    async checkin(id) {
+      const {ok, json} = await call('POST', '/accounts/checkin', {uid: id}), result = json?.results?.[0];
+      if (ok && Array.isArray(json?.results) && !result) throw missing();
+      if (!ok || !result?.ok) throw new HttpError(502, 'CHECKIN_FAILED', `没签成：${plain(result?.error || result?.msg)}`);
+    },
     async refresh(id) { await after(id); await call('POST', '/accounts/refresh', {uid: id}); await call('GET', '/accounts/credits'); return after(id); },
-    async login() {
-      const {ok, json} = await call('POST', '/accounts/login/start', {}), url = json?.url ?? json?.authUrl ?? json?.auth_url ?? json?.login_url;
+    realms: [['cn', '国内版'], ['intl', '国际版']],
+    async importRecords(records, overwrite) {
+      const {ok, status, json} = await call('POST', '/accounts/import', {accounts: records, overwrite});
+      if (status === 404) throw stale();
+      if (!ok || !Array.isArray(json?.results)) throw new HttpError(502, 'IMPORT_FAILED', '号池没收下。');
+      return json.results;
+    },
+    async exportRecords(ids) {
+      const {ok, status, json} = await call('POST', '/accounts/export', ids ? {uids: ids} : {});
+      if (status === 404) throw stale();
+      if (!ok || !Array.isArray(json?.accounts)) throw new HttpError(502, 'EXPORT_FAILED', '号池没给出账号。');
+      return json.accounts;
+    },
+    async login(realm) {
+      if (realm !== undefined && !['cn', 'intl'].includes(realm)) throw new HttpError(400, 'BAD_REQUEST', 'realm 不对。');
+      const {ok, json} = await call('POST', '/accounts/login/start', realm ? {realm} : {}), url = json?.url ?? json?.authUrl ?? json?.auth_url ?? json?.login_url;
       if (!ok || !json?.state || !/^https:\/\//.test(url ?? '')) throw new HttpError(502, 'LOGIN_FAILED', '没能开始登录，请再试一次。');
       return {url, loginId: json.state};
     },
@@ -127,10 +208,9 @@ export function createPools(list) {
   return {
     all: () => Promise.all(list.map(async pool => {
       const base = {id: pool.id, name: pool.name, canLogin: Boolean(pool.login), canToggle: Boolean(pool.setEnabled)};
-      try { return {...base, locked: false, accounts: await pool.list()}; }
-      catch (error) { return {...base, locked: error.code === 'POOL_LOCKED', accounts: [], message: error instanceof HttpError ? error.message : '号池没有回应。'}; }
+      try { return {...base, accounts: await pool.list()}; }
+      catch (error) { return {...base, accounts: [], message: error instanceof HttpError ? error.message : '号池没有回应。'}; }
     })),
-    unlock: (id, password) => ability(id, 'unlock').unlock(password),
     setEnabled: (id, account, enabled) => ability(id, 'setEnabled').setEnabled(account, enabled),
     refresh: (id, account) => get(id).refresh(account),
     login: id => ability(id, 'login').login(),

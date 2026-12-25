@@ -20,6 +20,8 @@ export const stamp = (t) => {
   const d = new Date(t);
   return d.toDateString() === new Date().toDateString() ? clock(t) : `${d.getMonth() + 1}-${pad(d.getDate())} ${clock(t)}`;
 };
+// 恢复时间总带日期
+export const when = (t) => { const d = new Date(t); return `${d.getMonth() + 1}-${pad(d.getDate())} ${clock(t)}`; };
 // 过去的时间：刚刚 / 5 分钟前
 export const ago = (t) => {
   if (!t) return '从未';

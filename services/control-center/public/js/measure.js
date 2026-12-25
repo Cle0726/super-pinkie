@@ -10,13 +10,14 @@ export function elapsed(resetsAt, span = WEEK) {
   return Math.min(1, Math.max(0, 1 - (resetsAt - Date.now()) / span));
 }
 
-export function measure(percent, { pace = null, label = '已用', off = false } = {}) {
+// left = 画剩下的量；颜色仍按用掉多少算
+export function measure(percent, { pace = null, label = '已用', off = false, left = false } = {}) {
   const p = Math.min(100, Math.max(0, Math.round(Number(percent) || 0)));
   const node = h('div', {
     class: `measure ${off ? 'none' : level(p)}`,
-    role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(p), 'aria-label': label,
-    'aria-valuetext': off ? '无' : `${p}%`,
-  }, h('i', { class: 'ink', style: { '--v': `${off ? 0 : p}%` } }));
-  if (!off && pace !== null) node.append(h('b', { class: 'needle', style: { '--at': `${(pace * 100).toFixed(1)}%` }, title: `时间过了 ${Math.round(pace * 100)}%` }));
+    role: 'meter', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(left ? 100 - p : p), 'aria-label': label,
+    'aria-valuetext': off ? '无' : `${left ? 100 - p : p}%`,
+  }, h('i', { class: 'ink', style: { '--v': `${off ? 0 : left ? 100 - p : p}%` } }));
+  if (!off && pace !== null) node.append(h('b', { class: 'needle', style: { '--at': `${((left ? 1 - pace : pace) * 100).toFixed(1)}%` }, title: `时间过了 ${Math.round(pace * 100)}%` }));
   return node;
 }

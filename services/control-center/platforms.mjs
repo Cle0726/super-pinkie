@@ -201,22 +201,23 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
     }
     return [...by.values()].map(({sum, count, ...row}) => ({...row, usedPercent: Math.round(sum / count)}));
   }
-  const tally = accounts => { const counts = {ready: 0, cooling: 0, expired: 0, off: 0}; for (const item of accounts) counts[item.state]++; return {...counts, total: accounts.length, windows: windowsOf(accounts)}; };
+  const tally = accounts => { const counts = {ready: 0, cooling: 0, expired: 0, off: 0}; for (const item of accounts) counts[item.state]++; const checkinFailed = accounts.filter(item => item.checkin?.ok === false && item.checkin.at > now() - 86_400_000).length;
+    return {...counts, total: accounts.length, windows: windowsOf(accounts), ...(checkinFailed ? {checkinFailed} : {})}; };
   const blank = {group: '', tags: [], priority: 0, note: '', success: null, failed: null, addedAt: null, checking: false};
   const legacyRows = async pool => { const marks = marksOf(pool.id); return (await pool.list()).map(row => ({...blank, ...row, group: marks.get(row.id)?.grp ?? '', tags: JSON.parse(marks.get(row.id)?.tags ?? '[]')})); };
-  const can = platform => (legacy(platform) ? {toggle: Boolean(legacy(platform).setEnabled), refresh: Boolean(legacy(platform).refresh), remove: Boolean(legacy(platform).remove), edit: false, models: Boolean(legacy(platform).models)} : {toggle: true, refresh: true, remove: true, edit: true, models: true});
+  const can = platform => (legacy(platform) ? {toggle: Boolean(legacy(platform).setEnabled), refresh: Boolean(legacy(platform).refresh), remove: Boolean(legacy(platform).remove), edit: false, models: Boolean(legacy(platform).models), ...(legacy(platform).checkin ? {checkin: true} : {}), ...(legacy(platform).importRecords ? {import: true, export: true} : {})} : {toggle: true, refresh: true, remove: true, edit: true, models: true});
 
   async function all() {
     const old = Promise.all(extra.map(async pool => {
-      const row = {id: pool.id, name: pool.name, kind: 'account', flow: pool.login ? pool.flow ?? 'web' : null, ...(pool.selfUse ? {selfUse: true} : {}), can: can(pool.id), locked: false, message: ''};
+      const row = {id: pool.id, name: pool.name, kind: 'account', flow: pool.login ? pool.flow ?? 'web' : null, ...(pool.selfUse ? {selfUse: true} : {}), ...(pool.realms ? {realms: pool.realms} : {}), can: can(pool.id), message: ''};
       try { return {...row, ...tally(await legacyRows(pool))}; }
-      catch (error) { return {...row, ...tally([]), locked: error.code === 'POOL_LOCKED', message: error instanceof HttpError ? error.message : '没有回应。'}; }
+      catch (error) { return {...row, ...tally([]), message: error instanceof HttpError ? error.message : '没有回应。'}; }
     }));
     let core_ = [], message = '';
     try {
       const [rows, custom, made] = await Promise.all([files(), compat(), madeAll()]), groups = Map.groupBy(rows, typeOf), ids = [...new Set([...catalog.map(item => item.id), ...groups.keys()])];
-      core_ = ids.map(id => { const mine = groups.get(id) ?? [], marks = marksOf(id); lookLater(id, mine); return {id, name: known(id).name, kind: 'account', flow: known(id).login ? known(id).flow : null, can: can(id), locked: false, message: '', ...tally(mine.map(row => account(id, row, marks)))}; });
-      core_.push(...[...made, ...custom.map(customView)].map(item => ({...item, flow: null, can: {toggle: true, refresh: false, remove: true, edit: true, models: true}, locked: false, message: '', ready: item.enabled ? 1 : 0, cooling: 0, expired: 0, off: item.enabled ? 0 : 1, total: 1, windows: []})));
+      core_ = ids.map(id => { const mine = groups.get(id) ?? [], marks = marksOf(id); lookLater(id, mine); return {id, name: known(id).name, kind: 'account', flow: known(id).login ? known(id).flow : null, can: can(id), message: '', ...tally(mine.map(row => account(id, row, marks)))}; });
+      core_.push(...[...made, ...custom.map(customView)].map(item => ({...item, flow: null, can: {toggle: true, refresh: false, remove: true, edit: true, models: true}, message: '', ready: item.enabled ? 1 : 0, cooling: 0, expired: 0, off: item.enabled ? 0 : 1, total: 1, windows: []})));
     } catch (error) { message = error instanceof HttpError ? error.message : '平台内核没有回应。'; }
     return {platforms: [...core_, ...await old], message};
   }
@@ -237,7 +238,7 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
   }
   async function batchLegacy(pool, ids, run) {
     const done = [], failed = [];
-    for (const id of pick(ids)) try { await run(id); done.push(id); } catch (error) { if (error.code === 'POOL_LOCKED') throw error; failed.push({id, message: error instanceof HttpError ? error.message : '没有成功。'}); }
+    for (const id of pick(ids)) try { await run(id); done.push(id); } catch (error) { if (['POOL_KEY', 'POOL_NO_KEY', 'POOL_DOWN'].includes(error.code)) throw error; failed.push({id, message: error instanceof HttpError ? error.message : '没有成功。'}); }
     return {done, failed};
   }
   function mark(platform, id, {group, tags}) {
@@ -252,6 +253,7 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
     if (body.priority !== undefined) { if (!Number.isInteger(body.priority) || Math.abs(body.priority) > 1000) throw bad('优先级要是 -1000 到 1000 的整数。'); fields.priority = body.priority; }
     if (body.note !== undefined) fields.note = clean(body.note, 200);
     if (body.proxyUrl !== undefined) { const url = clean(body.proxyUrl, 300); if (url && !/^(https?|socks5h?):\/\/[^\s]+$/i.test(url)) throw bad('代理地址不对。'); fields.proxy_url = url; }
+    if (body.autoCheckin !== undefined) { if (typeof body.autoCheckin !== 'boolean') throw bad('autoCheckin 不对。'); change.autoCheckin = body.autoCheckin; }
     if (!Object.keys(change).length && !Object.keys(fields).length) throw bad('没有要改的内容。');
     return {change, fields};
   }
@@ -259,13 +261,19 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
     const {change, fields} = changeOf(body), marks = change.group !== undefined || change.tags !== undefined, pool = legacy(platform);
     if (pool) {
       if (Object.keys(fields).length || (change.enabled !== undefined && !pool.setEnabled)) throw unsupported();
-      return batchLegacy(pool, body.ids, async id => { if (change.enabled !== undefined) await pool.setEnabled(id, change.enabled); if (marks) mark(platform, id, change); });
+      return batchLegacy(pool, body.ids, async id => { if (change.enabled !== undefined) await pool.setEnabled(id, change.enabled); if (change.autoCheckin !== undefined) await pool.setAutoCheckin(id, change.autoCheckin); if (marks) mark(platform, id, change); });
     }
+    if (change.autoCheckin !== undefined) throw unsupported();
     return batch(platform, body.ids, async (row, id) => {
       if (change.enabled !== undefined) await core('PATCH', 'auth-files/status', {name: row.name, auth_index: row.auth_index, disabled: !change.enabled});
       if (Object.keys(fields).length) await core('PATCH', 'auth-files/fields', {name: row.name, ...fields});
       if (marks) mark(platform, id, change);
     });
+  }
+  async function checkin(platform, ids) {
+    const pool = legacy(platform);
+    if (!pool?.checkin) throw unsupported();
+    return batchLegacy(pool, ids, id => pool.checkin(id));
   }
   async function refresh(platform, ids) {
     const pool = legacy(platform);
@@ -294,9 +302,9 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
   }
 
   // ── 加账号 ──
-  async function login(platform) {
+  async function login(platform, realm) {
     const pool = legacy(platform);
-    if (pool) { if (!pool.login) throw unsupported(); const made = await pool.login(); return {flow: 'web', userCode: null, ...made}; }
+    if (pool) { if (!pool.login) throw unsupported(); const made = await pool.login(realm); return {flow: 'web', userCode: null, ...made}; }
     const item = known(platform);
     if (!item.login) throw unsupported();
     const reply = await core('GET', item.login, undefined, item.version ? {version: item.version} : undefined), url = String(reply.url ?? '');
@@ -377,5 +385,5 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
   // 老号池和自定义平台没有账号文件可导出
   const exportAccounts = body => { const platform = body.platform === undefined ? undefined : String(body.platform); if (platform && (legacy(platform) || isCustom(platform))) throw unsupported(); return transfer.exportAccounts({platform, ids: body.ids}); };
 
-  return {all, accounts, edit, refresh, remove, models, login, loginState, loginBack, previewImport: transfer.preview, importFiles: transfer.importFiles, exportAccounts, customCreate, customEdit, customRemove, settings, setSettings, aliases, setAliases, gatewayKey, nameOf, legacy};
+  return {all, accounts, edit, checkin, refresh, remove, models, login, loginState, loginBack, previewImport: transfer.preview, importFiles: transfer.importFiles, exportAccounts, customCreate, customEdit, customRemove, settings, setSettings, aliases, setAliases, gatewayKey, nameOf, legacy};
 }

@@ -2,7 +2,7 @@
 import { api } from '../api.js';
 import { h } from '../ui.js';
 import { measure, elapsed } from '../measure.js';
-import { until } from '../fmt.js';
+import { until, when, int } from '../fmt.js';
 
 const HOUR = 3600e3;
 
@@ -13,6 +13,7 @@ export const base = (platform) => `platforms/${encodeURIComponent(platform.id)}`
 export const isCustom = (p) => p.kind === 'custom';
 // 内核管着的账号平台（老号池的 can.edit 是 false）
 export const isCore = (p) => !isCustom(p) && p.can.edit;
+export const canExport = (p) => !isCustom(p) && !!(p.can.edit || p.can.export);
 export const canAdd = (p) => !isCustom(p) && !!(p.flow || isCore(p));
 
 export const counts = (accounts) => {
@@ -26,12 +27,12 @@ export const remaining = (a) => (a.quota?.length ? Math.max(0, 100 - Math.max(..
 
 // 要处理的事，level 越小越急
 export function todos(p) {
-  if (p.locked) return [{ level: 1, tone: 'warn', text: '已上锁' }];
   const list = [];
   if (p.message) list.push({ level: 0, tone: 'bad', text: p.message });
   if (isCustom(p)) return p.enabled ? list : [...list, { level: 8, tone: 'faint', text: '已停用' }];
   if (p.total > p.off && !p.ready) list.push({ level: 0, tone: 'bad', text: '没有可用账号' });
   if (p.expired) list.push({ level: 1, tone: 'bad', text: `${p.expired} 个要重新登录` });
+  if (p.checkinFailed) list.push({ level: 3, tone: 'warn', text: `${p.checkinFailed} 个签到失败` });
   if (p.windows.some((w) => w.usedPercent >= 80)) list.push({ level: 2, tone: 'warn', text: '额度快用完' });
   return list;
 }
@@ -44,14 +45,18 @@ const spanOf = (name) => {
   return m ? Number(m[1]) * (m[2] === '天' ? 24 : 1) * HOUR : null;
 };
 
-export function windows(quota, { reset = true } = {}) {
+// 还剩多少、什么时候恢复。查不到就写查不到，不当成 0。
+export const recovery = (t) => `${when(t)} · ${until(t)}`;
+export function windows(quota) {
+  if (!quota.length) return h('div', { class: 'windows' }, h('span', { class: 'faint unknown' }, '查不到'));
   return h('div', { class: 'windows' }, quota.map((q) => {
     const span = spanOf(q.name);
+    const left = Math.max(0, 100 - Math.round(q.usedPercent));
     return h('div', { class: 'win' },
       h('span', { class: 'clip' }, q.name),
-      measure(q.usedPercent, { pace: span && q.resetsAt ? elapsed(q.resetsAt, span) : null, label: `${q.name}额度已用` }),
-      h('b', null, `${Math.round(q.usedPercent)}%`),
-      reset && h('em', { title: q.resetsAt ? new Date(q.resetsAt).toLocaleString('zh-CN') : '' }, q.resetsAt ? until(q.resetsAt).replace(/ (\d+) 分后$/, '后') : ''),
+      measure(q.usedPercent, { left: true, pace: span && q.resetsAt ? elapsed(q.resetsAt, span) : null, label: `${q.name}还剩` }),
+      h('b', { title: q.total ? `${int(q.left)} / ${int(q.total)}` : '' }, q.total ? int(q.left) : `${left}%`),
+      h('em', null, q.resetsAt ? recovery(q.resetsAt) : q.endsAt ? `${when(q.endsAt)} 到期` : '恢复时间查不到'),
     );
   }));
 }

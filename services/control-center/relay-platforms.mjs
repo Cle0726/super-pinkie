@@ -140,7 +140,7 @@ export function createRelayPlatforms({main, core, db, gateway, now = Date.now}) 
     const [first, second] = await Promise.all([main.all(), mine.all()]);
     const zero = {ready: 0, cooling: 0, expired: 0, off: 0, total: 0, windows: []};
     const extra = second.message
-      ? EXTRA.map(({id, name}) => ({id, name, kind: 'account', flow: null, can: {toggle: false, refresh: false, remove: false, edit: false, models: false}, locked: false, message: second.message, ...zero}))
+      ? EXTRA.map(({id, name}) => ({id, name, kind: 'account', flow: null, can: {toggle: false, refresh: false, remove: false, edit: false, models: false}, message: second.message, ...zero}))
       : second.platforms.filter(row => IDS.has(row.id)).map(row => ({...row, ...(EXTRA.find(item => item.id === row.id).selfUse ? {selfUse: true} : {}), can: {...row.can, aliases: false}}));
     const at = first.platforms.findIndex(row => row.kind === 'custom'), end = at < 0 ? first.platforms.length : at;
     return {...first, platforms: [...first.platforms.slice(0, end), ...extra, ...first.platforms.slice(end)]};
@@ -260,7 +260,7 @@ export function createRelayPlatforms({main, core, db, gateway, now = Date.now}) 
   const picked = id => (IDS.has(id) ? mine : main);
   return {
     ...main, all, previewImport, importFiles, exportAccounts,
-    accounts: route('accounts'), edit: route('edit'), refresh: route('refresh'), remove: route('remove'), models: route('models'),
+    accounts: route('accounts'), edit: route('edit'), checkin: route('checkin'), refresh: route('refresh'), remove: route('remove'), models: route('models'),
     login: route('login'), loginState: route('loginState'), nameOf: route('nameOf'),
     loginBack: (platform, ...rest) => (IDS.has(platform) ? none() : main.loginBack(platform, ...rest)),
     aliases: platform => (IDS.has(platform) ? none() : main.aliases(platform)),
