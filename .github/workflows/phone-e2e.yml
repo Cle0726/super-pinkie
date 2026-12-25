@@ -7,6 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       android_ref: {description: cle-core branch or commit with the Android app, default: main}
+      core_run: {description: 用这次 cle-core 运行打的内核包，不填就用发布版（填了就要求回复边写边显示）, default: ''}
       night: {description: 夜间模式出图, type: boolean, default: false}
 
 permissions: {contents: read}
@@ -19,6 +20,8 @@ jobs:
     env:
       WORK: /tmp/phone-e2e
       NIGHT: ${{ inputs.night || false }}
+      CORE_RUN: ${{ inputs.core_run }}
+      LIVE_REPLY: ${{ inputs.core_run != '' }}
       # 安卓端合并前先用它的分支；合并后改回 main。
       ANDROID_REF: ${{ inputs.android_ref || 'main' }}
     steps:
@@ -53,7 +56,13 @@ jobs:
         run: |
           (cd cle-core/apps/android && chmod +x gradlew && ./gradlew --no-daemon -q :app:assembleThirdPartyDebug -PpinkieBaseUrl=https://10.0.2.2:8443) & build=$!
           (sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox python3-tk >/dev/null) & apt=$!
-          node tools/core/manifest.mjs install --core cle --prefix "$WORK/core"
+          if [[ "$CORE_RUN" =~ ^[0-9]+$ ]]; then
+            gh run download "$CORE_RUN" -R Cle0726/cle-core -p 'cle-core-pack*' -D "$WORK/pack"
+            node --input-type=module -e "import {installLockedTarball} from './tools/core/locked-install.mjs'; import {spawnSync} from 'node:child_process'; const [tarball, prefixDir, coreVersion] = process.argv.slice(1); installLockedTarball({tarball, prefixDir, coreVersion, registry: process.env.PINKIE_NPM_REGISTRY, runNpm: args => { if (spawnSync('npm', args, {stdio: 'inherit'}).status) throw new Error('npm'); }});" \
+              "$(find "$WORK/pack" -name '*.tgz' | head -1)" "$WORK/core" "$(tar -xzOf "$(find "$WORK/pack" -name '*.tgz' | head -1)" package/package.json | node -p "JSON.parse(require('fs').readFileSync(0)).version")"
+          else
+            node tools/core/manifest.mjs install --core cle --prefix "$WORK/core"
+          fi
           npm install --prefix "$WORK/deps" --no-save --no-package-lock --no-audit --no-fund ws@8.23.0
           npm install --prefix "$WORK/live" --no-save --no-package-lock --no-audit --no-fund @trycua/cua-driver@0.85.0
           cp -r "$WORK/live/node_modules/@trycua" "$WORK/live/node_modules/@ubjs" "$WORK/core/node_modules/openclaw/node_modules/"
