@@ -48,6 +48,11 @@ const PLATFORM = realBaselinePlatform();
 // picked from the Control UI under test, so both are compared strictly.
 const GLASS_SUFFIX = '-glass';
 const GLASS_MARKER = '--glass-radius-sheet';
+// 五个模式各自的气泡色和白天雾色（cle-core#1685）。已发布内核还没有，两种内核要同时能比，
+// 所以变了样的场景单放一套，没变的沿用 -glass。发布内核带上它以后并回 -glass、删掉这一套。
+const MODES_SUFFIX = '-modes';
+const MODES_MARKER = '--glass-reply';
+const MODES_DIRS = BASELINE_PLATFORMS.map((platform) => `${platform}${MODES_SUFFIX}`);
 const BASELINE_DIRS = Object.freeze(BASELINE_PLATFORMS.flatMap((p) => [p, `${p}${GLASS_SUFFIX}`]));
 
 function assetsInclude(controlUiDir, marker) {
@@ -129,11 +134,20 @@ test('real-page visual baseline inventory covers all 12 scenes x 2 themes (24 PN
       : [];
     assert.deepEqual(extra, [], `unexpected files in tests/visual/real-baseline/${platform}/: ${extra.join(', ')}`);
   }
+  for (const platform of MODES_DIRS) {
+    const files = fs.readdirSync(path.join(REAL_BASELINE_ROOT, platform)).sort();
+    assert.deepEqual(files, fs.readdirSync(path.join(REAL_BASELINE_ROOT, MODES_DIRS[0])).sort(), `${platform}/ must hold the same scenes on every platform`);
+    assert.deepEqual(files.filter((f) => !expected.includes(f.replace(/\.png$/, ''))), [], `unexpected files in ${platform}/`);
+    for (const file of files) {
+      const {width, height} = decodePng(fs.readFileSync(path.join(REAL_BASELINE_ROOT, platform, file)));
+      assert.deepEqual([width, height], [VIEWPORT.width, VIEWPORT.height], `${platform}/${file} size mismatch`);
+    }
+  }
   assert.deepEqual(missing, [], `missing real-page visual baselines in tests/visual/real-baseline/: ${missing.join(', ')}`);
   const stray = fs.existsSync(REAL_BASELINE_ROOT)
-    ? fs.readdirSync(REAL_BASELINE_ROOT).filter((f) => !BASELINE_DIRS.includes(f))
+    ? fs.readdirSync(REAL_BASELINE_ROOT).filter((f) => ![...BASELINE_DIRS, ...MODES_DIRS].includes(f))
     : [];
-  assert.deepEqual(stray, [], `tests/visual/real-baseline/ may only contain ${BASELINE_DIRS.join(', ')}: ${stray.join(', ')}`);
+  assert.deepEqual(stray, [], `tests/visual/real-baseline/ may only contain ${[...BASELINE_DIRS, ...MODES_DIRS].join(', ')}: ${stray.join(', ')}`);
 });
 
 test('real-page visual scenes render deterministically on real Control UI and stay within 0.1% diff', {
@@ -155,6 +169,7 @@ test('real-page visual scenes render deterministically on real Control UI and st
   const envPanel = assetsInclude(installed.controlUiDir, ENV_PANEL_MARKER);
   const dirName = assetsInclude(installed.controlUiDir, GLASS_MARKER) ? `${PLATFORM}${GLASS_SUFFIX}` : PLATFORM;
   const baselineDir = path.join(REAL_BASELINE_ROOT, dirName);
+  const modesDir = assetsInclude(installed.controlUiDir, MODES_MARKER) ? path.join(REAL_BASELINE_ROOT, `${PLATFORM}${MODES_SUFFIX}`) : null;
   server = await startRealUiServer({controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir});
   browser = await launchRealBrowser();
   // Fonts still loading after settle used to consume the screenshot's own 30s
@@ -163,7 +178,7 @@ test('real-page visual scenes render deterministically on real Control UI and st
   const summary = [];
 
   if (UPDATE_MODE) {
-    fs.mkdirSync(baselineDir, {recursive: true});
+    fs.mkdirSync(modesDir || baselineDir, {recursive: true});
   }
 
   for (const scene of VISUAL_SCENES) {
@@ -195,9 +210,11 @@ test('real-page visual scenes render deterministically on real Control UI and st
           );
         }
 
-        const baselinePath = path.join(baselineDir, `${name}.png`);
+        const modesPath = modesDir && path.join(modesDir, `${name}.png`);
+        const baselinePath = modesPath && fs.existsSync(modesPath) ? modesPath : path.join(baselineDir, `${name}.png`);
         if (UPDATE_MODE) {
-          fs.writeFileSync(baselinePath, captures[0].png);
+          const same = modesPath && comparePng(captures[0].png, fs.readFileSync(path.join(baselineDir, `${name}.png`)), {channelTolerance: 0}).diffPixels === 0;
+          if (!same) fs.writeFileSync(modesPath || baselinePath, captures[0].png);
           summary.push({name, status: 'updated', bytes: captures[0].png.length});
           return;
         }

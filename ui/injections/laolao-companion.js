@@ -1063,9 +1063,9 @@
 
   /* ── 氛围画布 ─────────────────────────────────────────────────────────── */
   const ambient = (() => {
-    let canvas = null, ctx = null, raf = 0, last = 0, flow = 1, w = 0, h = 0, currentMode = "", parts = [], t0 = performance.now();
+    let canvas = null, ctx = null, raf = 0, last = 0, flow = 1, w = 0, h = 0, currentMode = "", parts = [], day = false, ratio = 1, t0 = performance.now();
     let layer = null, sizer = null;   // layer：不动的部分（学习的光束、项目的网格）只画一次，每帧贴上去；sizer：盯聊天卡片尺寸的唯一 ResizeObserver，重建画布前先断开旧的
-    const rnd = (a, b) => a + Math.random() * (b - a);
+    const rnd = (a, b) => a + Math.random() * (b - a), isDay = () => !document.documentElement.hasAttribute("data-pinkie-night");   // 白天浅底看不见夜里那套近白光点，换深一点的同色系；夜间数值不动
     /* 柔光点预先画成小贴图，每帧只贴图、调透明度，不再每个点每帧新建渐变 */
     const sprites = new Map();
     const glow = (key, inner, outer, size = 64) => {
@@ -1083,7 +1083,7 @@
       if (m === "unrestricted") for (let i = 0; i < 3; i++) parts.push({ph: rnd(0, 6.28), sp: rnd(.05, .12), hue: [330, 270, 190][i]});
     };
     const bakeLayer = (d) => {
-      layer = null;
+      layer = null; ratio = d; day = isDay();
       const m = currentMode;
       if (m !== "learning" && m !== "project") return;
       layer = document.createElement("canvas");
@@ -1091,14 +1091,14 @@
       layer.width = Math.round((w + pad) * d); layer.height = Math.round(h * d);
       const x = layer.getContext("2d"); x.setTransform(d, 0, 0, d, 0, 0);
       if (m === "learning") {
-        // 三道斜光按满透明度画好，每帧用整体透明度做呼吸
+        const sun = day ? "250,186,84" : "255,222,170";   // 三道斜光按满透明度画好，每帧用整体透明度做呼吸
         x.translate(w * .08, -h * .05); x.rotate(.52);
         for (let i = 0; i < 3; i++) {
           const bx = i * w * .16, bw = w * (.09 + i * .03), g = x.createLinearGradient(bx, 0, bx + bw, 0), a = 1 - i * .22;
-          g.addColorStop(0, "rgba(255,222,170,0)"); g.addColorStop(.5, `rgba(255,222,170,${a})`); g.addColorStop(1, "rgba(255,222,170,0)"); x.fillStyle = g; x.fillRect(bx, 0, bw, h * 1.6);
+          g.addColorStop(0, `rgba(${sun},0)`); g.addColorStop(.5, `rgba(${sun},${a})`); g.addColorStop(1, `rgba(${sun},0)`); x.fillStyle = g; x.fillRect(bx, 0, bw, h * 1.6);
         }
       } else {
-        const grid = 36; x.strokeStyle = "rgba(63,143,146,.07)"; x.lineWidth = 1; x.beginPath();
+        const grid = 36; x.strokeStyle = day ? "rgba(42,140,134,.15)" : "rgba(63,143,146,.07)"; x.lineWidth = 1; x.beginPath();
         for (let gx = 0; gx < w + pad; gx += grid) { x.moveTo(gx, 0); x.lineTo(gx, h); }
         for (let gy = 0; gy < h; gy += grid) { x.moveTo(0, gy); x.lineTo(w + pad, gy); }
         x.stroke();
@@ -1137,28 +1137,28 @@
         if (d > radius || d < 1) return;
         const k = (1 - d / radius) * force * dt / d; p.x += dx * k; p.y += dy * k;
       };
-      ctx.clearRect(0, 0, w, h); ctx.globalAlpha = 1;
+      if (day !== isDay()) bakeLayer(ratio);   ctx.clearRect(0, 0, w, h); ctx.globalAlpha = 1;
       if (m === "chat") {
         for (const p of parts) {
           p.y -= p.v * dt; p.sway += dt * .8; repel(p, 140, 90); if (p.y < -40) { p.y = h + 30; p.x = rnd(0, w); }
           const x = p.x + Math.sin(p.sway) * 10;
-          ctx.globalAlpha = .22; ctx.fillStyle = `hsl(${p.hue} 80% 75%)`; ctx.beginPath(); ctx.ellipse(x, p.y, p.r * .82, p.r, 0, 0, 6.29); ctx.fill();
-          ctx.globalAlpha = .16; ctx.strokeStyle = `hsl(${p.hue} 40% 55%)`; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, p.y + p.r); ctx.quadraticCurveTo(x + 4, p.y + p.r + 12, x - 2, p.y + p.r + 24); ctx.stroke();
+          ctx.globalAlpha = day ? .72 : .22; ctx.fillStyle = `hsl(${p.hue} 80% 75%)`; ctx.beginPath(); const size = day ? p.r * 1.3 : p.r; ctx.ellipse(x, p.y, size * .82, size, 0, 0, 6.29); ctx.fill();
+          ctx.globalAlpha = day ? .55 : .16; ctx.strokeStyle = `hsl(${p.hue} 40% 55%)`; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, p.y + size); ctx.quadraticCurveTo(x + 4, p.y + size + 12, x - 2, p.y + size + 24); ctx.stroke();
         }
       } else if (m === "thinking") {
-        const dot = glow("thinking", "rgba(255,250,255,1)", "rgba(200,170,240,0)");
+        const dot = day ? glow("thinking-day", "rgba(145,90,190,1)", "rgba(165,120,215,0)") : glow("thinking", "rgba(255,250,255,1)", "rgba(200,170,240,0)");
         for (const p of parts) {
           p.x += p.vx * dt; p.y += p.vy * dt; p.ph += dt; repel(p); if (p.y < -10) { p.y = h + 10; p.x = rnd(0, w); }
-          const r = p.r * 4;
-          ctx.globalAlpha = Math.min(1, .38 + .14 * Math.sin(p.ph)); ctx.drawImage(dot, p.x - r, p.y - r, r * 2, r * 2);
+          const r = p.r * (day ? 6 : 4);
+          ctx.globalAlpha = Math.min(1, (day ? .52 : .38) + .14 * Math.sin(p.ph)); ctx.drawImage(dot, p.x - r, p.y - r, r * 2, r * 2);
         }
       } else if (m === "learning") {
         const breathe = .5 + .5 * Math.sin(t * .35);
-        if (layer) { ctx.globalAlpha = .07 + .03 * breathe; ctx.drawImage(layer, 0, 0, w, h); }
-        const dot = glow("learning", "rgba(255,236,190,1)", "rgba(255,226,170,0)");
+        if (layer) { ctx.globalAlpha = day ? .3 + .08 * breathe : .07 + .03 * breathe; ctx.drawImage(layer, 0, 0, w, h); }
+        const dot = day ? glow("learning-day", "rgba(226,146,40,1)", "rgba(240,176,80,0)") : glow("learning", "rgba(255,236,190,1)", "rgba(255,226,170,0)");
         for (const p of parts) {
           p.x += p.vx * dt; p.y += p.vy * dt + Math.sin(p.ph) * .08; p.ph += dt * .6; repel(p, 100, 45); if (p.x > w * .85) { p.x = rnd(-20, w * .2); p.y = rnd(0, h); }
-          const r = p.r * 3;
+          const r = p.r * (day ? 4 : 3);
           ctx.globalAlpha = Math.max(0, .35 + .25 * Math.sin(p.ph * 1.7)); ctx.drawImage(dot, p.x - r, p.y - r, r * 2, r * 2);
         }
       } else if (m === "project") {
