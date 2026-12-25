@@ -98,8 +98,8 @@ export function createBriefing({file, send, notify = async () => {}, snapshot = 
       fresh.sent[slot] = date;
       write(fresh);
     }
-    // 提醒经中转发出，不带具体内容。
-    Promise.resolve(notify({kind: 'briefing', title: slot === 'evening' ? '晚报到了' : '早报到了', session: state.session})).catch(() => {});
+    // 提醒经中转发出，不带具体内容。连接服务只收 done / approval / failed 三种，早晚报按「做完了」发。
+    Promise.resolve(notify({kind: 'done', title: slot === 'evening' ? '晚报到了' : '早报到了', session: state.session})).catch(() => {});
     return {ok: true, slot, date, session: state.session};
   }
 
