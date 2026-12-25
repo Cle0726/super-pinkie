@@ -43,7 +43,8 @@ for (const reason of ['unknown method', 'unsupported']) {
       await pending;
     }, {KEY, action, reason});
     await page.locator('.pinkie-tray-btn').click();
-    assert.equal(await page.locator(tray).isDisabled(), true);
+    // 内核用不了并排答时，工具箱里不留一条点不动的。
+    assert.equal(await page.locator(tray).count(), 0);
     assert.equal(await page.locator('.pinkie-sbs-toggle').isDisabled(), true);
     assert.equal(await page.locator('.pinkie-sbs-models').count(), 0);
     assert.deepEqual(await page.evaluate(async ({KEY, action}) => {
