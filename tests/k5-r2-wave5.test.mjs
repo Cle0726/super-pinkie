@@ -11,6 +11,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
+import {messageActionRules, messageActionRule} from './helpers/native-message-actions-style.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -18,29 +19,36 @@ const require = createRequire(import.meta.url);
 const {createDocument} = require('./fixtures/mini-dom.cjs');
 
 // ---------------------------------------------------------------- 1. message actions
-const CSS = read('ui/injections/laolao-message-actions.css');
-const ruleBody = (selector) => {
-  const at = CSS.indexOf(selector + ' {');
-  assert.ok(at >= 0, `laolao-message-actions.css 里找不到 ${selector}`);
-  return CSS.slice(at, CSS.indexOf('}', at));
-};
+const compact = value => value.replace(/\s/g, '');
 
-test('R2-P1：消息菜单和反馈输入框用不透明底色，不再透出下面的代码和表格', () => {
-  assert.match(ruleBody('.pinkie-msg-menu'), /background:var\(--pk-solid,#fffafc\)/);
-  const inputs = ruleBody('.pinkie-msg-edit__input,.pinkie-msg-feedback__input');
-  assert.match(inputs, /background:var\(--pk-solid,#fff\)/);
-  assert.doesNotMatch(inputs, /background:var\(--bg/);
-  // Night mode keeps a readable solid too, so the two popovers never sit on glass.
-  assert.match(CSS, /html\[data-pinkie-night\] :is\(\.pinkie-msg-edit__input,\.pinkie-msg-feedback__input\)\{background:#1f1723;color:#f3e9ef\}/);
-  // The fix must not smuggle in a new !important (baseline stays at one).
-  assert.equal((CSS.match(/!\s*important/gi) || []).length, 1);
+test('R2-P1：消息菜单和反馈输入框用不透明底色，不再透出下面的代码和表格', async () => {
+  assert.equal(compact((await messageActionRule('.pinkie-msg-menu')).background), 'var(--pk-solid,#fffafc)');
+  const inputs = await messageActionRule('.pinkie-msg-edit__input,.pinkie-msg-feedback__input');
+  assert.equal(compact(inputs.background), 'var(--pk-solid,#fff)');
+  assert.doesNotMatch(inputs.background, /var\(--bg/);
+  const night = await messageActionRule('html[data-pinkie-night] :is(.pinkie-msg-edit__input,.pinkie-msg-feedback__input)');
+  assert.equal(night.background, 'rgb(31, 23, 35)');
+  assert.equal(night.color, 'rgb(243, 233, 239)');
+  // The one pre-existing opacity exception must not multiply in the native action rules.
+  const actionRules = await messageActionRules();
+  assert.equal(actionRules.reduce((sum, rule) => sum + rule.important.length, 0), 1);
 });
 
-test('R2-P1：cle-core c.5 把原生复制按钮包进 openclaw-tooltip 后，助手的重复复制按钮仍被收起', () => {
-  const rule = ruleBody('.chat-group.assistant .chat-group-footer-actions:has(.pinkie-msg-row) > :is(.chat-copy-btn,openclaw-tooltip:has(.chat-copy-btn))');
-  assert.match(rule, /display:none/);
+test('R2-P1：cle-core c.5 把原生复制按钮包进 openclaw-tooltip 后，助手的重复复制按钮仍被收起', async () => {
+  const rule = await messageActionRule('.chat-group.assistant .chat-group-footer-actions:has(.pinkie-msg-row) > :is(.chat-copy-btn,openclaw-tooltip:has(.chat-copy-btn))');
+  assert.equal(rule.display, 'none');
   // The bare direct-child rule alone would leave the wrapped button visible.
-  assert.doesNotMatch(CSS, /> \.chat-copy-btn \{/);
+  assert.ok(!(await messageActionRules()).some(rule => />\s*\.chat-copy-btn$/.test(rule.selector)));
+  const {launchRealBrowser} = await import('./visual/lib/real-harness.mjs');
+  const {messageActionStyleText} = await import('./helpers/native-message-actions-style.mjs');
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
+  try {
+    const page = await browser.newPage();
+    await page.setContent('<div class="chat-group assistant"><div class="chat-group-footer-actions"><div class="pinkie-msg-row"></div><button id="direct" class="chat-copy-btn">复制</button><openclaw-tooltip><span><button id="nested" class="chat-copy-btn">复制</button></span></openclaw-tooltip></div><div class="chat-bubble"><button id="body" class="chat-copy-btn">复制</button></div></div>');
+    await page.addStyleTag({content: await messageActionStyleText()});
+    assert.deepEqual(await page.evaluate(() => ['direct','nested','body'].map(id => getComputedStyle(document.getElementById(id)).display === 'none')), [true,true,false]);
+  } finally {await browser.close();}
+
 });
 
 // ---------------------------------------------------------------- 2. composer tray
