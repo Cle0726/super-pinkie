@@ -10,11 +10,16 @@ test('the tray is registered and only folds controls while its script marked the
   const head=read('ui/injections/laolao-head.fragment.html');
   await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-composer-tray.css');
   assert.match(head,/<script defer src="\/laolao-composer-tray\.js\?v=/);
-  const css=read('ui/injections/laolao-composer-tray.css');
-  // Every rule that hides an original control is gated on html[data-pinkie-tray="1"].
-  for(const rule of css.matchAll(/([^{}]+)\{\s*display:\s*none !important;/g)){
-    if(rule[1].includes('#laolao-project-scope'))continue;
-    assert.match(rule[1],/html\[data-pinkie-tray="1"\]/,rule[1]);
+  const {nativeTrayRules, nativeTrayStyleText} = await import('./helpers/native-composer-tray-style.mjs');
+  const css=await nativeTrayStyleText();
+  // Every rule that hides an original control, whether important or not,
+  // must be gated on html[data-pinkie-tray="1"].
+  const hidden = (await nativeTrayRules()).filter(rule => rule.display === 'none');
+  assert.ok(hidden.some(rule => rule.selector.includes('.agent-chat__attach-menu')));
+  assert.ok(hidden.some(rule => rule.selector.includes('.pinkie-composer-chips')));
+  for (const rule of hidden) {
+    if (rule.selector.includes('#laolao-project-scope') || rule.selector.includes('data-laolao-plain-composer') && rule.selector.endsWith('.pinkie-tray-btn')) continue;
+    assert.match(rule.selector,/html\[data-pinkie-tray="1"\]/,rule.selector);
   }
   // Only controls in their default state fold away; a non-default one stays visible.
   assert.match(css,/\.laolao-research-btn:not\(\.is-on\)/);
@@ -45,7 +50,7 @@ test('mode-only chips: 工作程度 in project mode, 想法取向 in ideas mode,
   assert.match(tools,/toast\([\w$]+\([\w$]+,`web`,([\w$]+)\)\?\1\?`这个会话可以联网了`:`这个会话不再联网搜索`:[\w$]+\)/);
   // The unbound-folder label is only noise outside project mode.
   assert.match(read('ui/injections/laolao-sidebar.js'),/label\.dataset\.bound=binding\?'true':'false'/);
-  assert.match(read('ui/injections/laolao-composer-tray.css'),/html:not\(\[data-laolao-mode="project"\]\) #laolao-project-scope\[data-bound="false"\]/);
+  assert.match(await (await import('./helpers/native-composer-tray-style.mjs')).nativeTrayStyleText(),/html:not\(\[data-laolao-mode="project"\]\) #laolao-project-scope\[data-bound="false"\]/);
 });
 
 test('home binds the composer to a blank new session instead of borrowing the last one',()=>{

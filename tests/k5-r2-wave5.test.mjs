@@ -112,7 +112,7 @@ test('P1-N3：工具箱「添加」把上游英文附件名换成简短中文，
   assert.match(js, /ATTACH_LABEL\[text\(option\)\.toLowerCase\(\)\] \|\| text\(option\)/);
 });
 
-test('P1-N3：欢迎页居中输入框上方放不下整托盘时，仍完整显示每一项（不被切掉底部的拆分视图）', () => {
+test('P1-N3：欢迎页居中输入框上方放不下整托盘时，仍完整显示每一项（不被切掉底部的拆分视图）', async () => {
   const {menu} = trayHarness({innerWidth: 1440, innerHeight: 900, anchorTop: 427, menuHeight: 455});
   assert.ok(menu, '工具箱没有打开');
   // Above the anchor there is only 427 - 8 - 8 = 411px, but the whole viewport has
@@ -123,8 +123,8 @@ test('P1-N3：欢迎页居中输入框上方放不下整托盘时，仍完整显
   assert.ok(top >= 8, `top ${top} 跑到视口上方`);
   assert.ok(top + 455 <= 900 - 8, `top ${top} 让托盘底边超出视口`);
   // Scrolling is still available for genuinely tall menus.
-  const css = read('ui/injections/laolao-composer-tray.css');
-  assert.match(css, /\.pinkie-tray \{[\s\S]*overflow: auto;/);
+  const {nativeTrayRule} = await import('./helpers/native-composer-tray-style.mjs');
+  assert.equal((await nativeTrayRule('.pinkie-tray')).overflow, 'auto');
 });
 
 // ---------------------------------------------------------------- 3. process card
