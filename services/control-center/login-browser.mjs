@@ -219,7 +219,11 @@ export function createLoginBrowser({platforms, chromePath = '', spawnImpl = spaw
     if (reason && !sess.done) broadcast(sess, 'closed', {reason});
     for (const res of sess.streams) { try { res.end(); } catch {} }
     sess.streams.clear();
+    try { await sess.cdp?.send('Browser.close', {}, undefined, 1500); } catch {}
     try { sess.cdp?.close(); } catch {}
+    if (sess.proc?.pid && process.platform !== 'win32') {
+      try { process.kill(-sess.proc.pid, 'SIGKILL'); } catch {}
+    }
     try { sess.proc?.kill('SIGKILL'); } catch {}
     if (sess.tmpDir) fs.rm(sess.tmpDir, {recursive: true, force: true}).catch(() => {});
   }
@@ -270,7 +274,11 @@ export function createLoginBrowser({platforms, chromePath = '', spawnImpl = spaw
       'about:blank',
     ];
 
-    const proc = spawnImpl(bin, args, {stdio: ['ignore', 'ignore', 'pipe']});
+    const proc = spawnImpl(bin, args, {stdio: ['ignore', 'ignore', 'pipe'], detached: process.platform !== 'win32'});
+    const killTree = () => {
+      if (proc?.pid && process.platform !== 'win32') { try { process.kill(-proc.pid, 'SIGKILL'); } catch {} }
+      try { proc.kill('SIGKILL'); } catch {}
+    };
     const wsUrl = await new Promise((res, rej) => {
       let stderrBuf = '';
       const t = setTimeout(() => rej(new Error('内置浏览器启动超时')), 15_000);
@@ -282,13 +290,13 @@ export function createLoginBrowser({platforms, chromePath = '', spawnImpl = spaw
       proc.once('error', err => { clearTimeout(t); rej(err); });
       proc.once('exit', code => { clearTimeout(t); rej(new Error(`内置浏览器提前退出 (code ${code})`)); });
     }).catch(async err => {
-      try { proc.kill('SIGKILL'); } catch {}
+      killTree();
       await fs.rm(tmpDir, {recursive: true, force: true}).catch(() => {});
       throw new HttpError(502, 'BROWSER_LAUNCH', err.message || '内置浏览器启动失败');
     });
 
     const ws = await openWs(wsUrl, wsFactory).catch(async err => {
-      try { proc.kill('SIGKILL'); } catch {}
+      killTree();
       await fs.rm(tmpDir, {recursive: true, force: true}).catch(() => {});
       throw new HttpError(502, 'BROWSER_WS', err.message || '内置浏览器连接失败');
     });
@@ -426,6 +434,16 @@ export function createLoginBrowser({platforms, chromePath = '', spawnImpl = spaw
         } else {
           void cdp.send('Fetch.continueRequest', {requestId: params.requestId}, sessionId).catch(() => {});
         }
+        return;
+      }
+      if (method === 'Page.loadEventFired' && sessionId === sess.activeSessionId) {
+        void cdp.send('Page.captureScreenshot', {format: 'jpeg', quality: 75}, sessionId).then(r => {
+          if (r?.data && !sess.closed && sessionId === sess.activeSessionId) {
+            sess.lastFrame = r.data;
+            broadcast(sess, 'frame', {data: r.data});
+          }
+        }).catch(() => {});
+        if (sess.mode === 'cookie') setTimeout(() => { void checkCookies(false); }, 500);
         return;
       }
       if (method === 'Page.frameNavigated' && !params?.frame?.parentId) {
