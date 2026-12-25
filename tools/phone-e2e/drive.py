@@ -228,7 +228,7 @@ with open(work / 'in', 'w') as pipe:
     pipe.write('outage 40\n')
 wait('^正在连接电脑$', '断开以后看得出来在连', 40); shot('7c-outage')
 until(lambda: (work / 'reply.json').exists(), '服务器恢复', 90); back = time.time()
-wait('^电脑在线$', '服务器恢复后手机自己连回电脑', 120); print(f'✓ 服务器恢复后 {time.time() - back:.0f} 秒手机自己连回')
+wait('^电脑在线$', '服务器恢复后 40 秒内手机自己连回电脑', 40); print(f'✓ 服务器恢复后 {time.time() - back:.0f} 秒手机自己连回')
 wait('最后一句', '断线前的对话还在', 30); shot('7d-back')
 say('are you back'); wait('我回来了', '连回以后接着能用', 60); print('✓ 连回以后接着能用')
 
