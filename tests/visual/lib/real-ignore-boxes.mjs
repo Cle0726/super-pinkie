@@ -12,8 +12,15 @@ export const REAL_IGNORE_BOXES = Object.freeze({
   ]),
 });
 
-export function ignoreBoxesFor(sceneId) {
-  return Object.hasOwn(REAL_IGNORE_BOXES, sceneId) ? REAL_IGNORE_BOXES[sceneId] : [];
+// 基线已带对话页右上角的「环境」键（cle-core#1675）；还没有它的已发布内核只忽略按钮这一块（实测 x=1216..1265 y=52..79，四周各放 8px）。
+// 被测内核一有这个键就自动恢复全图严格比较。
+export const ENV_PANEL_MARKER = 'pk-env-toggle';
+const ENV_PANEL_BOX = Object.freeze({x0: 1208, y0: 44, x1: 1273, y1: 87, reason: 'cle-core#1675 环境键，被测内核还没有'});
+const ENV_PANEL_SCENES = Object.freeze(['long-conversation', 'model-picker', 'sidebar-collapsed', 'sidebar-expanded']);
+
+export function ignoreBoxesFor(sceneId, {envPanel = true} = {}) {
+  const boxes = Object.hasOwn(REAL_IGNORE_BOXES, sceneId) ? REAL_IGNORE_BOXES[sceneId] : [];
+  return !envPanel && ENV_PANEL_SCENES.includes(sceneId) ? [...boxes, ENV_PANEL_BOX] : boxes;
 }
 
 // actual / baseline 是 decodePng 的结果；尺寸不同返回 null（交给 comparePng 报尺寸不符）。
