@@ -1,6 +1,6 @@
 import test, {before, after} from 'node:test';
 import assert from 'node:assert/strict';
-import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {KEY, ORDER, openFixturePage, until, startFromComposer, finishBoth} from './helpers/side-by-side-fixture.mjs';
 
 // A5 并排答的真页面测试：假页面见 tests/helpers/side-by-side-fixture.mjs（和 pr-shots 脚本共用）。
@@ -22,7 +22,7 @@ const MUTATE = {
 
 let browser;
 before(async () => {
-  browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+  browser = await launchRealBrowser(engine);
 }, {timeout: 120_000});
 after(async () => { await browser?.close(); });
 

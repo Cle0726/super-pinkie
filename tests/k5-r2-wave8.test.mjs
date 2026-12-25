@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {messageActionRules, messageActionRule} from './helpers/native-message-actions-style.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -36,26 +37,24 @@ const ruleBody = (css, selector) => {
 };
 
 // ---------------------------------------------------------------- 1. message actions
-const MESSAGE_ACTIONS = read('ui/injections/laolao-message-actions.css');
-
-test('W8-1：<openclaw-tooltip> 里的原生 .chat-copy-btn 也被收起（后代选择器，不再只认子节点）', () => {
+test('W8-1：<openclaw-tooltip> 里的原生 .chat-copy-btn 也被收起（后代选择器，不再只认子节点）', async () => {
   const descendant = '.chat-group.assistant .chat-group-footer-actions:has(.pinkie-msg-row) :is(.chat-copy-btn,openclaw-tooltip:has(.chat-copy-btn))';
-  const rule = ruleBody(MESSAGE_ACTIONS, descendant);
-  assert.match(rule, /display:none/, 'tooltip 内层的原生复制按钮必须被隐藏');
-  // 选择器里不能再带 `>`，否则 display:contents 的 tooltip 会放行内层按钮。
-  assert.doesNotMatch(descendant, />/, '必须用后代选择器');
-  // 仍只在操作栏内部生效，不碰正文代码块里的复制按钮。
-  assert.match(descendant, /^\.chat-group\.assistant \.chat-group-footer-actions:has\(\.pinkie-msg-row\) /,
+  const rule = await messageActionRule(descendant);
+  assert.equal(rule.display, 'none', 'tooltip 内层的原生复制按钮必须被隐藏');
+  assert.doesNotMatch(rule.selector, />/, '必须用后代选择器');
+  assert.match(rule.selector, /^\.chat-group\.assistant \.chat-group-footer-actions:has\(\.pinkie-msg-row\) /,
     '作用域必须锁在 .chat-group-footer-actions 内');
-  assert.doesNotMatch(rule, /\.chat-bubble|\.chat-text|pre|code/, '不能误伤正文代码块');
+  assert.doesNotMatch(rule.selector, /\.chat-bubble|\.chat-text|pre|code/, '不能误伤正文代码块');
 });
 
-test('W8-1：子选择器规则保留（Wave 5 行为不回归）且 !important 计数不超基线', () => {
+test('W8-1：子选择器规则保留（Wave 5 行为不回归）且 !important 计数不超基线', async () => {
   const direct = '.chat-group.assistant .chat-group-footer-actions:has(.pinkie-msg-row) > :is(.chat-copy-btn,openclaw-tooltip:has(.chat-copy-btn))';
-  assert.match(ruleBody(MESSAGE_ACTIONS, direct), /display:none/, 'Wave 5 的直接子节点规则不能删');
-  assert.ok(countImportant(MESSAGE_ACTIONS) <= allowed('ui/injections/laolao-message-actions.css', 'important'),
-    `!important 超过基线：${countImportant(MESSAGE_ACTIONS)}`);
-  assert.ok(countLines(MESSAGE_ACTIONS) <= 58, `laolao-message-actions.css 超过 58 行：${countLines(MESSAGE_ACTIONS)}`);
+  assert.equal((await messageActionRule(direct)).display, 'none', 'Wave 5 的直接子节点规则不能删');
+  const actionRules = await messageActionRules();
+  assert.ok(actionRules.reduce((sum, rule) => sum + rule.important.length, 0) <= 1);
+  // The former 58-line Product budget is now zero; no second stylesheet or ratchet entry.
+  assert.equal(fs.existsSync(path.join(ROOT, 'ui/injections/laolao-message-actions.css')), false);
+  assert.equal(Object.hasOwn(baseline.injections, 'ui/injections/laolao-message-actions.css'), false);
 });
 
 // ---------------------------------------------------------------- 2. metre engine menu

@@ -56,9 +56,7 @@
         "laolao-sidebar.css",
         "laolao-sidebar.js",
         "laolao-sidebar-surface.css",
-        "laolao-session-list.js",
-        "laolao-session-board.js",
-        "laolao-session-board-data.js"
+        "laolao-session-list.js"
       ]
     },
     {
@@ -120,7 +118,6 @@
         "laolao-tool-stream.css",
         "laolao-tool-stream.js",
         "vendor/openui/lang-core.js",
-        "laolao-message-actions.css",
         "laolao-message-actions.js",
         "laolao-checkpoint.css",
         "laolao-checkpoint.js",
