@@ -5,68 +5,82 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+
 
 const ROOT = path.join(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
-function load(sessions) {
-  const sent = [];
-  let poll = null;
-  const listeners = {};
-  const window = {
-    pywebview: {api: {pinkieNative: (message) => { sent.push(message); return {ok: true}; }}},
-    __laolaoSidebar: {mode: 'chat', gwRequest: async (method) => (method === 'sessions.list' ? {sessions: sessions()} : {})},
-    Pinkie: {domWatch: {poll(fn) { poll = fn; }}},
-    addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
-    dispatchEvent() {},
-    location: {pathname: '/chat', search: '', hash: ''},
-    localStorage: {getItem: () => null, setItem() {}},
-  };
-  const document = {
-    hidden: false, title: '碧琪', readyState: 'complete',
-    addEventListener() {}, querySelector: () => null, querySelectorAll: () => [],
-    hasFocus: () => true, createElement: () => ({style: {}, setAttribute() {}, append() {}}),
-  };
-  const context = vm.createContext({
-    window, document, console, Date, JSON, Map, Set, Promise, URL, URLSearchParams,
-    setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
-    localStorage: window.localStorage, location: window.location, CustomEvent: class {},
-  });
-  window.window = window;
-  vm.runInContext(read('ui/injections/laolao-native.js'), context, {filename: 'laolao-native.js'});
-  const contexts = () => sent.filter((m) => m.type === 'context');
-  const tick = async () => { await poll(); await new Promise((r) => setImmediate(r)); };
-  return {contexts, tick, hasPoll: () => typeof poll === 'function'};
+// Load the actual packaged native UI. Capture only the native bridge's
+// calls to the isolated shell, and drive its real 3 s startup / 15 s lease.
+async function load(t, sessions) {
+  const {launchRealBrowser} = await import('./visual/lib/real-harness.mjs');
+  const {bootControlUi} = await import('./helpers/control-ui-native.mjs');
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(String(error)));
+  await page.route('http://awake.test/chat', route => route.fulfill({
+    contentType: 'text/html', body: '<!doctype html><html><body></body></html>',
+  }));
+  await page.goto('http://awake.test/chat');
+  await page.clock.install({time: new Date('2026-01-01T00:00:00Z')});
+  await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+  await page.evaluate(rows => {
+    window.awakeFixture = {rows, sent: []};
+    window.pywebview = {api: {pinkieNative(message) {
+      window.awakeFixture.sent.push(message); return {ok: true};
+    }}};
+    window.__laolaoSidebar = {mode: 'chat', gwRequest: async method =>
+      method === 'sessions.list' ? {sessions: window.awakeFixture.rows} : {}};
+  }, sessions);
+  await bootControlUi(page, () => !!window.__pinkieNativeBridge);
+  const tick = async ms => { await page.clock.fastForward(ms); };
+  const contexts = () => page.evaluate(() => window.awakeFixture.sent.filter(m => m.type === 'context'));
+  const running = value => page.evaluate(value => {window.awakeFixture.rows[0].hasActiveRun = value;}, value);
+  return {page, tick, contexts, running, errors};
 }
 
-test('while a session runs, every poll resends context (heartbeat for the shell lease)', async () => {
-  const page = load(() => [{key: 'agent:main:a', label: '甲', hasActiveRun: true}]);
-  assert.ok(page.hasPoll());
-  await page.tick();
-  await page.tick();
-  await page.tick();
-  assert.equal(page.contexts().length, 3);
-  assert.deepEqual(JSON.parse(JSON.stringify(page.contexts()[2].running)), [{key: 'agent:main:a', title: '甲'}]);
+test('while a session runs, every poll resends context (heartbeat for the shell lease)', async t => {
+  const page = await load(t, [{key: 'agent:main:a', label: '甲', hasActiveRun: true}]);
+  await page.tick(3000); await page.tick(15000); await page.tick(15000);
+  const messages = await page.contexts();
+  assert.equal(messages.length, 3);
+  assert.deepEqual(messages[2].running, [{key: 'agent:main:a', title: '甲'}]);
+  assert.deepEqual(page.errors, []);
 });
 
-test('counter-case: nothing running and nothing changed -> sent once, then quiet', async () => {
-  const page = load(() => [{key: 'agent:main:a', label: '甲', status: 'done'}]);
-  await page.tick();
-  await page.tick();
-  await page.tick();
-  assert.equal(page.contexts().length, 1);
-  assert.equal(page.contexts()[0].running.length, 0);
+test('counter-case: nothing running and nothing changed -> sent once, then quiet', async t => {
+  const page = await load(t, [{key: 'agent:main:a', label: '甲', status: 'done'}]);
+  await page.tick(3000); await page.tick(15000); await page.tick(15000);
+  const messages = await page.contexts();
+  assert.equal(messages.length, 1);
+  assert.deepEqual(messages[0].running, []);
+  assert.deepEqual(page.errors, []);
 });
 
-test('the run ending is reported once, then the page goes quiet again', async () => {
-  let busy = true;
-  const page = load(() => [{key: 'agent:main:a', label: '甲', hasActiveRun: busy}]);
-  await page.tick();
-  busy = false;
-  await page.tick();
-  await page.tick();
-  assert.deepEqual(page.contexts().map((m) => m.running.length), [1, 0]);
+test('the run ending is reported once, then the page goes quiet again', async t => {
+  const page = await load(t, [{key: 'agent:main:a', label: '甲', hasActiveRun: true}]);
+  await page.tick(3000); await page.running(false); await page.tick(15000); await page.tick(15000);
+  assert.deepEqual((await page.contexts()).map(m => m.running.length), [1, 0]);
+  assert.deepEqual(page.errors, []);
+});
+
+test('the native bridge records diagnostic notifications but never posts a second OS notification', async t => {
+  const {page, errors} = await load(t, []);
+  const out = await page.evaluate(async () => {
+    window.__pinkieNotifyTest = {forceBackground: true};
+    window.__pinkieNotifyLog = [];
+    await window.__pinkieNativeBridge.onChat({
+      state: 'error', sessionKey: 'agent:main:a', runId: 'failed-test-run', errorMessage: 'fixture error',
+    });
+    return {
+      diagnostic: window.__pinkieNotifyLog.map(({id, kind}) => ({id, kind})),
+      system: window.awakeFixture.sent.filter(message => message.type === 'notify'),
+    };
+  });
+  assert.deepEqual(out, {diagnostic: [{id: 'failed-test-run', kind: 'error'}], system: []});
+  assert.deepEqual(errors, []);
 });
 
 test('both shells keep the system (not the display) awake under the same rules', () => {

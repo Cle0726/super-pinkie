@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {workbenchStyle} from '../tools/study-desk/workbench-style.mjs';
 import test from 'node:test';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 test('工作台文件树：深层文件名和徽标不被缩进挤出侧栏', {timeout: 30_000}, async (t) => {
-  const css = await readFile(new URL('../ui/injections/laolao-workbench.css', import.meta.url), 'utf8');
-  const browser = await launchRealBrowser();
+  const css = await workbenchStyle();
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.route('**/*', route => route.abort());

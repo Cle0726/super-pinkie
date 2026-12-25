@@ -195,9 +195,9 @@ test('system notifications follow the one switch in 通知与快捷 (pinkie.pref
   assert.equal(quiet.notifications.length, 0, '等我回答时 off');
 });
 
-test('only one channel sends system notifications: laolao-native no longer posts its own', () => {
-  const native = read('ui/injections/laolao-native.js');
-  assert.doesNotMatch(native, /pinkieNative\(message, 10_000\)/);
+// native-awake.test.cjs exercises an eligible notification on the installed
+// native bridge and checks the diagnostic was logged without sending to the OS.
+test('settings does not expose a second system-notification switch', () => {
   const settings = read('ui/injections/laolao-settings-user.js');
   assert.doesNotMatch(settings, /\["system", "系统通知"\]/, 'no second system-notification switch');
   assert.match(settings, /系统通知在「通知与快捷」里开关/);

@@ -1,6 +1,7 @@
-// Retained Product foreground dialog with the real compiled Core CSS, served
+// Native updater foreground/background and real compiled Core CSS, served
 // on a local synthetic fixture. No external URLs, updater or desktop host.
 import fs from 'node:fs';
+import {fileURLToPath} from 'node:url';
 import http from 'node:http';
 import path from 'node:path';
 import {controlAssets} from '../../tools/study-desk/control-assets.mjs';
@@ -31,4 +32,13 @@ export async function mountNativeUpdateStyle(page) {
   // The exact stylesheet, not a hand-written rule or a source-level surrogate.
   if(!await page.evaluate(()=>[...document.styleSheets].some(s=>{try{return [...s.cssRules].some(r=>r.selectorText==='#pinkie-update-v2')}catch{return false}})))throw Error('compiled update stylesheet missing');
   return origin;
+}
+
+// Mount the shipped foreground and background modules, not a second dialog
+// implementation. The enclosing server only serves local fixture assets.
+export async function bootNativeUpdater(page) {
+  const {entry}=await controlAssets();
+  await page.addScriptTag({path:fileURLToPath(new URL('../../ui/injections/laolao-dom-watch.js',import.meta.url))});
+  await page.addScriptTag({type:'module',url:new URL(entry, new URL('/', page.url())).href});
+  await page.waitForFunction(()=>typeof window.Pinkie?.updates?.run==='function' && typeof window.__pinkieUpdateDialog?.open==='function');
 }

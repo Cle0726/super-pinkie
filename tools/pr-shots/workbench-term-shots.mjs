@@ -6,6 +6,7 @@
 //   title   会话 A 的终端面板：「本会话终端 · <文件夹名>」+「打开终端」
 //   switch  A 开过终端后切到同文件夹的会话 B：B 没有自己的终端，面板又回到「打开终端」
 // report.json / shots.jsonl 另记标题、按钮文字对所在底的对比度，按钮是否出卡片 / 面板（重叠），文字是否被截断。
+import {workbenchStyle} from '../study-desk/workbench-style.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -29,7 +30,7 @@ const THEME = {
   night: '--bg:#18121b;--bg-elevated:#2a2030;--text:#efe5ea;--muted:#a898a3;--accent:#ff7aa2;--cle-accent:#62b4ff;--border:#3a2f3f',
 };
 const page = theme => `<!doctype html><html data-laolao-mode="project"${theme === 'night' ? ' data-pinkie-night' : ''} style="${THEME[theme]}"><head>
-<link rel="stylesheet" href="/laolao-workbench.css"><style>body{margin:0;background:var(--bg);color:var(--text);font-family:sans-serif}</style></head><body>
+<link rel="stylesheet" href="/native-workbench-fixture.css"><style>body{margin:0;background:var(--bg);color:var(--text);font-family:sans-serif}</style></head><body>
 <main class="content content--chat" style="position:fixed;inset:0;overflow:auto"><openclaw-chat-pane active><div class="chat-thread"><p style="padding:16px">碧琪对话</p></div></openclaw-chat-pane></main></body></html>`;
 
 const measure = p => p.evaluate(() => {
@@ -67,6 +68,7 @@ async function open(browser, theme, width) {
   p.setDefaultTimeout(10_000);
   await p.route(`${ORIGIN}/**`, route => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/native-workbench-fixture.css') return workbenchStyle().then(body => route.fulfill({contentType: 'text/css', body}));
     if (url.pathname === '/chat') return route.fulfill({contentType: 'text/html; charset=utf-8', body: page(theme)});
     const file = inj(url.pathname.slice(1));
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return route.fulfill({status: 404, body: ''});

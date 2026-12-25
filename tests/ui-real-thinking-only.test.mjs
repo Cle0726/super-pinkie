@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const read = (name) => readFileSync(new URL(`../ui/injections/${name}`, import.meta.url), 'utf8');
 
@@ -26,11 +27,11 @@ test('the real model-thinking presentation remains installed', () => {
   assert.doesNotMatch(styles, /background-color: #17151b|\u274f|SFMono-Regular|repeating-linear-gradient/);
 });
 
-test('a closed card with recorded thinking stays visible', () => {
+test('a closed card with recorded thinking stays visible', async () => {
   const card = read('laolao-process-card.js');
-  const stage = read('laolao-cle-stage.css');
+  const stage = await controlStyles('.cle-status');
   assert.match(card, /dataset\.pinkieHasThinking = "1"/);
-  assert.match(stage, /:not\(\[data-pinkie-has-thinking="1"\]\)/);
+  assert.match(stage, /\.pinkie-process:not\(\[data-live="1"\]\)[^{}]*:not\(\[data-pinkie-has-thinking="1"\]\)\s*\{[^{}]*display:\s*none/);
 });
 
 test('a summary-only history card gets an injection-owned thinking slot', () => {
