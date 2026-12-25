@@ -38,7 +38,7 @@ import {
   startRealUiServer,
 } from './visual/lib/real-harness.mjs';
 import {comparePng, decodePng} from './visual/lib/png-diff.mjs';
-import {ignoreBoxesFor, maskIgnoredBoxes} from './visual/lib/real-ignore-boxes.mjs';
+import {ENV_PANEL_MARKER, ignoreBoxesFor, maskIgnoredBoxes} from './visual/lib/real-ignore-boxes.mjs';
 
 const REAL_BASELINE_ROOT = path.join(REPO_ROOT, 'tests/visual/real-baseline');
 const BASELINE_PLATFORMS = Object.freeze(['linux', 'win32']);
@@ -50,9 +50,9 @@ const GLASS_SUFFIX = '-glass';
 const GLASS_MARKER = '--glass-radius-sheet';
 const BASELINE_DIRS = Object.freeze(BASELINE_PLATFORMS.flatMap((p) => [p, `${p}${GLASS_SUFFIX}`]));
 
-function usesGlass(controlUiDir) {
+function assetsInclude(controlUiDir, marker) {
   const assets = path.join(controlUiDir, 'assets');
-  return fs.readdirSync(assets).some((f) => /\.(css|js)$/.test(f) && fs.readFileSync(path.join(assets, f), 'utf8').includes(GLASS_MARKER));
+  return fs.readdirSync(assets).some((f) => /\.(css|js)$/.test(f) && fs.readFileSync(path.join(assets, f), 'utf8').includes(marker));
 }
 const REAL_DIFF_DIR = path.join(REPO_ROOT, 'tests/visual/diff-real');
 const MAX_DIFF_PERCENT = 0.1;
@@ -152,7 +152,8 @@ test('real-page visual scenes render deterministically on real Control UI and st
       finally { installed.cleanup(); }
     }
   });
-  const dirName = usesGlass(installed.controlUiDir) ? `${PLATFORM}${GLASS_SUFFIX}` : PLATFORM;
+  const envPanel = assetsInclude(installed.controlUiDir, ENV_PANEL_MARKER);
+  const dirName = assetsInclude(installed.controlUiDir, GLASS_MARKER) ? `${PLATFORM}${GLASS_SUFFIX}` : PLATFORM;
   const baselineDir = path.join(REAL_BASELINE_ROOT, dirName);
   server = await startRealUiServer({controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir});
   browser = await launchRealBrowser();
@@ -206,8 +207,8 @@ test('real-page visual scenes render deterministically on real Control UI and st
           assert.fail(`missing real baseline file: tests/visual/real-baseline/${dirName}/${name}.png (capture written to tests/visual/diff-real/)`);
         }
         const baselineBuf = fs.readFileSync(baselinePath);
-        // 临时忽略框（只有 cle-core#578 的 long-conversation 工具行，见 real-ignore-boxes.mjs）
-        const boxes = ignoreBoxesFor(scene.id);
+        // 临时忽略框（见 real-ignore-boxes.mjs）
+        const boxes = ignoreBoxesFor(scene.id, {envPanel});
         const compared = boxes.length ? maskIgnoredBoxes(captures[0].decoded, decodePng(baselineBuf), boxes) ?? captures[0].png : captures[0].png;
         const diff = comparePng(compared, baselineBuf, {channelTolerance: 0});
         summary.push({name, diffPixels: diff.diffPixels, diffPercent: Number(diff.diffPercent.toFixed(4)), ignoredBoxes: boxes.length});

@@ -31,6 +31,16 @@ test('临时忽略框只登记 long-conversation，且写明 cle-core#578、框�
   }
 });
 
+test('环境键忽略框：只给还没有这个键的内核、只在四个对话场景、只有按钮那一块', () => {
+  const extra = (id, opts) => ignoreBoxesFor(id, opts).filter((box) => /cle-core#1675/.test(box.reason));
+  const ids = [...new Set(allBaselineNames().map((name) => name.replace(/-(day|night)$/, '')))];
+  assert.deepEqual(ids.filter((id) => extra(id, {envPanel: false}).length).sort(), ['long-conversation', 'model-picker', 'sidebar-collapsed', 'sidebar-expanded']);
+  for (const id of ids) assert.deepEqual(extra(id, {envPanel: true}), [], `${id}：内核有环境键时要全图严格比`);
+  const [box] = extra('model-picker', {envPanel: false});
+  // CI job 160019636582 实测差异框 x=1216..1265 y=52..79
+  assert.deepEqual([box.x0, box.y0, box.x1, box.y1], [1208, 44, 1273, 87]);
+});
+
 test('框内差异被盖掉、框外差异照算，截图原图不被改', () => {
   const width = 10, height = 6;
   const base = solid(width, height, [255, 255, 255, 255]);
