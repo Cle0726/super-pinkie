@@ -392,7 +392,8 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
   async function saveCreds(creds) {
     const q = await fetchWhamQuota(creds);
     if (q.expired) throw bad(q.message);
-    const id = creds.userId || creds.email || crypto.createHash('sha256').update(creds.accessToken).digest('hex').slice(0, 16);
+    const baseId = creds.userId || creds.email || crypto.createHash('sha256').update(creds.accessToken).digest('hex').slice(0, 16);
+    const id = creds.accountId ? `${baseId}:${creds.accountId}` : baseId;
     const name = creds.email || `Dot-${id.slice(-4)}`;
     const at = now();
     db.prepare(`INSERT INTO dot_accounts (id, name, account_id, creds_cipher, enabled, state, plan, quota_json, message, checked_at, created_at)
@@ -481,9 +482,20 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
     } else if (input.startsWith('{')) {
       try {
         const obj = JSON.parse(input), tok = obj?.tokens ?? obj;
-        if (tok?.access_token) {
-          const claims = parseDotClaims(tok.access_token, tok.id_token);
-          creds = {accessToken: tok.access_token, refreshToken: tok.refresh_token || null, idToken: tok.id_token || null, ...claims};
+        const accessToken = tok?.access_token || tok?.accessToken;
+        if (accessToken) {
+          const idToken = tok.id_token || tok.idToken || null;
+          const claims = parseDotClaims(accessToken, idToken);
+          creds = {
+            accessToken,
+            refreshToken: tok.refresh_token || tok.refreshToken || null,
+            idToken,
+            email: tok.email || claims.email,
+            accountId: tok.account_id || tok.accountId || claims.accountId,
+            planType: tok.plan_type || tok.planType || claims.planType,
+            userId: tok.user_id || tok.userId || claims.userId,
+            expiresAtMs: Number(tok.expires_at_ms || tok.expiresAtMs) || claims.expiresAtMs,
+          };
         }
       } catch {}
     }

@@ -18,7 +18,9 @@ export function loginView({ themeButton, onDone }) {
       submit.disabled = false;
     }
   } },
-    h('h1', null, h('img', { src: 'assets/mark.svg', alt: '' }), 'Super Pinkie 中控台'),
+    h('span', { class: 'seal', 'aria-hidden': 'true' }),
+    h('h1', null, h('span', null, 'Super'), h('em', null, 'Pinkie')),
+    h('p', { class: 'login-sub' }, '中控台'),
     h('label', { class: 'field' }, h('span', null, '账号'), username),
     h('label', { class: 'field' }, h('span', null, '密码'), password),
     error, submit,
@@ -26,6 +28,8 @@ export function loginView({ themeButton, onDone }) {
   queueMicrotask(() => username.focus());
   return h('div', { class: 'login' },
     h('div', { class: 'login-tools' }, themeButton()),
+    h('div', { class: 'login-art' }, h('img', { src: 'assets/pinkie.webp', alt: '' })),
     h('main', null, form),
+    h('div', { class: 'login-street', 'aria-hidden': 'true' }),
   );
 }

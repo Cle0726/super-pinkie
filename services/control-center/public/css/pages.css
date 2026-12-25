@@ -1,32 +1,94 @@
-/* ---------- 登录 ---------- */
-.login{min-height:100dvh;display:grid;place-items:center;padding:24px 16px;position:relative}
-.login-tools{position:absolute;top:12px;right:12px}
-.login-card{width:min(340px,100%);padding:24px;background:var(--surface);border:1px solid var(--line);border-radius:10px}
-.login-card h1{display:flex;align-items:center;gap:10px;margin-bottom:18px}
-.login-card h1 img{width:24px;height:26px}
-.login-card .field{grid-template-columns:40px minmax(0,1fr)}
+/* ---------- 登录（原版账簿插画首页） ---------- */
+.login{min-height:100dvh;display:grid;grid-template-columns:1.1fr 1fr;grid-template-rows:1fr auto;align-items:center;position:relative;overflow:hidden;background:var(--paper)}
+.login-tools{position:absolute;top:14px;right:16px;z-index:10}
+.login-art{display:flex;justify-content:flex-end;padding:40px 0 0 6vw}
+.login-art img{width:min(100%,460px);max-height:70dvh;object-fit:contain;filter:var(--art-filter)}
+[data-theme=night] .login-art img{filter:brightness(.9) contrast(1.03)}
+.login main{display:flex;justify-content:center;padding:40px 24px 0}
+.login-card{position:relative;isolation:isolate;width:min(380px,100%);padding:58px 38px 34px;background:var(--sheet);border:1px solid var(--line);box-shadow:var(--shadow);text-align:center}
+.login-card:before{content:"";position:absolute;inset:9px;border:4px double var(--gilt);pointer-events:none;z-index:-1}
+.login-card .seal{position:absolute;left:50%;top:-44px;translate:-50% 0;width:88px;z-index:2}
+.login-card h1{font:500 58px/.95 var(--display);letter-spacing:-.04em}
+.login-card h1 em{color:var(--wine);margin-left:.18em}
+.login-card h1 span{margin-right:.02em}
+.login-sub{font:600 16px var(--song);letter-spacing:.6em;text-indent:.6em;margin:10px 0 26px;color:var(--muted)}
+.login-card .field{text-align:left;grid-template-columns:56px minmax(0,1fr)}
+.login-card .field>span:first-child{font:600 14px var(--song);letter-spacing:.12em;color:var(--ink)}
+.login-card .btn.solid{height:40px;border-radius:40px;margin-top:4px}
+.login-street{grid-column:1/-1;justify-self:center;height:min(22vw,240px);aspect-ratio:3;max-width:100%;background:url(../assets/bakery.webp) center bottom/contain no-repeat;filter:var(--art-filter)}
+[data-theme=night] .login-street{filter:brightness(.84) saturate(.94)}
+@media(max-width:820px){
+  .login{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr auto;align-items:start}
+  .login-art{justify-content:center;padding:56px 24px 0}
+  .login-art img{width:auto;height:min(30dvh,260px)}
+  .login main{padding:58px 20px 24px}
+  .login-street{height:auto;width:100%}
+}
 
-/* ---------- 总览 ---------- */
-.overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
-.stats{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.stats div{background:var(--surface);padding:10px 14px;min-width:0}
-.stats dt{color:var(--muted);font-size:12px}
-.stats dd{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap}
-.alerts{grid-column:1/-1}
-.alerts li+li{border-top:1px solid var(--line)}
-.alerts a,.alerts p{display:flex;align-items:center;gap:10px;padding:8px 14px}
-.alerts a:hover{background:var(--tint)}
-.alerts span{flex:1;min-width:0}
-.alerts i{width:7px;height:7px;border-radius:50%;background:var(--warn);flex:none}
-.alerts .bad i{background:var(--bad)}
-.alerts .calm i{background:var(--ok)}
-.alerts .bad{color:inherit}
-.week{display:flex;align-items:flex-end;gap:8px;height:170px;padding:14px 14px 8px}
-.week li{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;height:100%;min-width:0;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
-.week i{width:100%;max-width:44px;height:var(--v);min-height:2px;border-radius:3px 3px 0 0;background:var(--control);opacity:.55}
-.week li:last-child i{opacity:1}
-.week li:last-child{color:var(--text);font-weight:600}
-.share{width:90px}
+/* ---------- 总览（原版账簿首页） ---------- */
+.overview{display:grid;grid-template-columns:minmax(260px,.72fr) minmax(0,1.6fr);grid-template-rows:repeat(3,auto) 1fr;gap:22px;align-items:start}
+.today{grid-row:1/span 4;padding:6px 8px 0 0}
+.dateline{display:flex;align-items:center;gap:16px;border-bottom:4px double var(--gilt);padding-bottom:12px}
+.dateline strong{font:500 100px/.82 var(--display);font-variant-numeric:lining-nums;letter-spacing:-.04em}
+.dateline span{font:600 16px/1.8 var(--song);letter-spacing:.2em}
+.spend{padding:20px 0 12px}
+.spend span{display:block;font:600 14px var(--song);letter-spacing:.24em;color:var(--muted)}
+.spend strong{display:block;font:500 clamp(48px,5.2vw,76px)/1.1 var(--display);font-variant-numeric:lining-nums;color:var(--wine);letter-spacing:-.02em;overflow-wrap:anywhere}
+.today .leaders .leader{padding:8px 0}
+.today .leaders dd{font-size:17px;font-weight:600}
+.today .art{margin:34px auto 0;width:min(100%,280px)}
+@media(max-width:760px){.today .art{display:none}}
+
+.notes{display:flex;flex-wrap:wrap;gap:12px;align-content:start}
+.note{display:flex;align-items:center;gap:12px;flex:1 1 220px;min-height:54px;padding:12px 16px 12px 14px;background:var(--sheet);border:1px solid var(--line);box-shadow:var(--shadow);font-weight:600}
+.note b{width:10px;height:10px;rotate:45deg;background:var(--amber-ink);flex:none}
+.note.bad{color:var(--ink)}
+.note.bad b{background:var(--bad)}
+.note.calm b{background:var(--good)}
+.note span{flex:1}
+a.note{transition:translate .2s,border-color .2s}
+a.note:hover{translate:0 -2px;border-color:var(--wine)}
+
+.overview .card h2{font:600 16px var(--song);letter-spacing:.14em;margin-bottom:14px}
+.week{display:block;width:100%;height:auto;overflow:visible}
+.week rect{stroke:var(--wine);stroke-width:1.2}
+.week .today rect{fill:var(--wine)}
+.week .hatch-line{stroke:var(--wine);stroke-width:2.4;opacity:.55}
+.week .cap{stroke:var(--wine);stroke-width:2.4}
+.week .ground{stroke:var(--gilt);stroke-width:1}
+.week text{text-anchor:middle;fill:var(--muted);font:13px var(--sans);font-variant-numeric:tabular-nums}
+.week .value{fill:var(--ink);font:600 20px var(--display);font-variant-numeric:lining-nums}
+.week .today .day{fill:var(--wine);font-weight:700}
+
+.strata{display:flex;gap:3px;height:26px;margin-bottom:12px;padding:3px;border:1px solid var(--control)}
+.strata i{flex-basis:0;min-width:4px;background:var(--p)}
+.roll li a{display:flex;align-items:center;gap:11px;padding:8px 4px;border-bottom:1px solid var(--line)}
+.roll li:last-child a{border:0}
+.roll li a:hover{color:var(--wine)}
+.roll li span{flex:1}
+.roll li strong{font:600 22px/1 var(--display);font-variant-numeric:lining-nums}
+.dot{width:10px;height:10px;background:var(--p);flex:none;rotate:45deg}
+.menu{grid-column:2}
+.menu li+li{margin-top:12px}
+.menu .leader strong{font-weight:600}
+.thin{display:flex;align-items:center;gap:10px;margin-top:3px}
+.thin i{height:3px;background:var(--wine);opacity:.75}
+.thin span{font-size:12px;color:var(--muted);white-space:nowrap}
+@media(min-width:1180px){
+  .overview{grid-template-columns:minmax(250px,.7fr) minmax(0,1.5fr) minmax(220px,.75fr);grid-template-rows:auto auto 1fr}
+  .today{grid-row:1/span 3}
+  .notes{grid-column:2/-1}
+  .chart{grid-column:2}
+  .roll{grid-column:3}
+  .menu{grid-column:2/-1}
+}
+@media(max-width:760px){
+  .overview{grid-template-columns:minmax(0,1fr);grid-template-rows:none}
+  .today{grid-row:auto}
+  .menu{grid-column:auto}
+  .dateline strong{font-size:76px}
+  .week .value{font-size:26px}.week text{font-size:18px}
+}
 
 /* ---------- 会员 ---------- */
 .toolbar{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px}
