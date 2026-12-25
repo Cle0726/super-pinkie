@@ -95,3 +95,8 @@
 
 提示词和回复长度上限写在中转站线路的 `setting.system_prompt` 和 `param_override.operations`（`description` 是 `pinkie:prompt` / `pinkie:cap`），别人写的不动。
 `pending` 不空 = 这一项要连接服务（cloud-link）认得才起作用，它的 `/health` 里要有 `features:["console-settings"]`。
+
+## 仅自用的平台（Cursor、Qoder）
+平台行带 `selfUse: true`：线路不能挂会员档位。后端在写线路的最底层拦（`self-use.mjs`：`cursor/` 模型、路由到它的、地址是 Qoder 容器的），返回 400「这个平台只能自己用，不能给会员。」；新线路放在中转站的 `default` 分组。
+- 导入导出认 `{type:"cursor", access_token, refresh_token, email?}`；带非官方接口地址的不收。
+- Qoder 的 `flow` 是 `token`：打开官网令牌页，把访问令牌从 `POST api/platforms/qoder/login/:loginId/callback` `{url: 令牌}` 交回来，只写不读。没有账号文件，不能导入导出。中控台配了 `QODER_PROXY_KEY` 才出现。

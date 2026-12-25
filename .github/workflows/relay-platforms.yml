@@ -1,0 +1,43 @@
+name: relay-platforms
+on:
+  pull_request:
+    paths: ['services/relay-platforms/**', 'services/qoder-proxy/**', 'services/control-center/**', 'tests/relay-*', 'tests/qoder-proxy*', '.github/workflows/relay-platforms.yml']
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            services/relay-platforms
+            services/qoder-proxy
+            services/control-center
+            services/cloud-link
+            tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 中控台这一侧的测试
+        run: node --test tests/relay-platforms.test.mjs tests/relay-self-use.test.mjs
+      - name: 编插件（带它们自己的测试，含假上游流式）
+        run: docker build -f services/relay-platforms/Dockerfile -t relay-platforms .
+      - name: 真起一次，用假账号走导入和列表
+        run: node tests/relay-platforms-image.mjs
+  qoder:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            services/qoder-proxy
+            tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: docker build -f services/qoder-proxy/Dockerfile -t qoder-proxy .
+      - name: 真起一次，官方命令行换成假的
+        run: node tests/qoder-proxy-image.mjs

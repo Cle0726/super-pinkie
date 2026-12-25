@@ -114,13 +114,13 @@ export function createCore({base, password, fetchImpl = globalThis.fetch}) {
   };
 }
 
-export function createPlatforms({core, db, extra = [], now = Date.now}) {
+export function createPlatforms({core, db, extra = [], now = Date.now, catalog = PLATFORMS}) {
   db.exec(`CREATE TABLE IF NOT EXISTS account_marks (platform TEXT NOT NULL, account TEXT NOT NULL, grp TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (platform, account));`);
   const seen = new Map(), asking = new Set(), logins = new Map();
   const files = async () => (await core('GET', 'auth-files')).files ?? [];
   const typeOf = row => String(row.provider || row.type || '').toLowerCase();
   const idOf = row => hash(row.name);
-  const known = id => PLATFORMS.find(item => item.id === id) ?? {id, name: id, login: null};
+  const known = id => catalog.find(item => item.id === id) ?? {id, name: id, login: null};
   const legacy = id => extra.find(pool => pool.id === id);
 
   // ── 自定义兼容平台：内核配置里的一组地址 + 钥匙 + 模型 ──
@@ -204,17 +204,17 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
   const tally = accounts => { const counts = {ready: 0, cooling: 0, expired: 0, off: 0}; for (const item of accounts) counts[item.state]++; return {...counts, total: accounts.length, windows: windowsOf(accounts)}; };
   const blank = {group: '', tags: [], priority: 0, note: '', success: null, failed: null, addedAt: null, checking: false};
   const legacyRows = async pool => { const marks = marksOf(pool.id); return (await pool.list()).map(row => ({...blank, ...row, group: marks.get(row.id)?.grp ?? '', tags: JSON.parse(marks.get(row.id)?.tags ?? '[]')})); };
-  const can = platform => (legacy(platform) ? {toggle: Boolean(legacy(platform).setEnabled), refresh: Boolean(legacy(platform).refresh), remove: false, edit: false, models: false} : {toggle: true, refresh: true, remove: true, edit: true, models: true});
+  const can = platform => (legacy(platform) ? {toggle: Boolean(legacy(platform).setEnabled), refresh: Boolean(legacy(platform).refresh), remove: Boolean(legacy(platform).remove), edit: false, models: Boolean(legacy(platform).models)} : {toggle: true, refresh: true, remove: true, edit: true, models: true});
 
   async function all() {
     const old = Promise.all(extra.map(async pool => {
-      const row = {id: pool.id, name: pool.name, kind: 'account', flow: pool.login ? 'web' : null, can: can(pool.id), locked: false, message: ''};
+      const row = {id: pool.id, name: pool.name, kind: 'account', flow: pool.login ? pool.flow ?? 'web' : null, ...(pool.selfUse ? {selfUse: true} : {}), can: can(pool.id), locked: false, message: ''};
       try { return {...row, ...tally(await legacyRows(pool))}; }
       catch (error) { return {...row, ...tally([]), locked: error.code === 'POOL_LOCKED', message: error instanceof HttpError ? error.message : '没有回应。'}; }
     }));
     let core_ = [], message = '';
     try {
-      const [rows, custom, made] = await Promise.all([files(), compat(), madeAll()]), groups = Map.groupBy(rows, typeOf), ids = [...new Set([...PLATFORMS.map(item => item.id), ...groups.keys()])];
+      const [rows, custom, made] = await Promise.all([files(), compat(), madeAll()]), groups = Map.groupBy(rows, typeOf), ids = [...new Set([...catalog.map(item => item.id), ...groups.keys()])];
       core_ = ids.map(id => { const mine = groups.get(id) ?? [], marks = marksOf(id); lookLater(id, mine); return {id, name: known(id).name, kind: 'account', flow: known(id).login ? known(id).flow : null, can: can(id), locked: false, message: '', ...tally(mine.map(row => account(id, row, marks)))}; });
       core_.push(...[...made, ...custom.map(customView)].map(item => ({...item, flow: null, can: {toggle: true, refresh: false, remove: true, edit: true, models: true}, locked: false, message: '', ready: item.enabled ? 1 : 0, cooling: 0, expired: 0, off: item.enabled ? 0 : 1, total: 1, windows: []})));
     } catch (error) { message = error instanceof HttpError ? error.message : '平台内核没有回应。'; }
@@ -223,7 +223,7 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
   async function accounts(platform) {
     if (legacy(platform)) return legacyRows(legacy(platform));
     const rows = (await files()).filter(row => typeOf(row) === platform), marks = marksOf(platform);
-    if (!rows.length && !PLATFORMS.some(item => item.id === platform)) throw missing('平台');
+    if (!rows.length && !catalog.some(item => item.id === platform)) throw missing('平台');
     lookLater(platform, rows);
     return rows.map(row => account(platform, row, marks));
   }
@@ -277,7 +277,8 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
     });
   }
   async function remove(platform, ids) {
-    if (legacy(platform)) throw unsupported();
+    const pool = legacy(platform);
+    if (pool) { if (!pool.remove) throw unsupported(); const done = []; for (const id of [ids].flat()) { await pool.remove(id); done.push(id); } return {done, failed: []}; }
     return batch(platform, ids, async (row, id) => { await core('DELETE', `auth-files?name=${encodeURIComponent(row.name)}`); db.prepare('DELETE FROM account_marks WHERE platform = ? AND account = ?').run(platform, id); seen.delete(quotaKey(platform, row)); });
   }
   async function models(platform, limit = 12) {
@@ -286,7 +287,7 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
       return own.length ? own : ((await core('GET', `model-definitions/${made.maker}`)).models ?? []).map(model => model.id).filter(Boolean);
     }
     if (isCustom(platform)) return customView((await customOf(platform)).item).models.map(model => model.alias);
-    if (legacy(platform)) throw unsupported();
+    if (legacy(platform)) { if (!legacy(platform).models) throw unsupported(); return legacy(platform).models(); }
     const rows = (await files()).filter(row => typeOf(row) === platform && !row.disabled).slice(0, limit);
     const lists = await each(rows, async row => (await core('GET', `auth-files/models?name=${encodeURIComponent(row.name)}`)).models ?? []);
     return [...new Set(lists.flat().map(model => model.id).filter(Boolean))].sort();
@@ -315,7 +316,7 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
   }
   // 登录完浏览器会跳到打不开的 localhost 页面，把那条地址贴回来就行。
   async function loginBack(platform, id, address) {
-    if (legacy(platform)) throw unsupported();
+    if (legacy(platform)) { if (!legacy(platform).loginBack) throw unsupported(); return legacy(platform).loginBack(id, address); }
     const row = loginOf(platform, id); let url; try { url = new URL(String(address).trim()); } catch { throw bad('把登录后浏览器地址栏里的整条地址贴进来。'); }
     if (url.searchParams.get('state') !== row.state || !(url.searchParams.get('code') || url.searchParams.get('error'))) throw bad('这条地址不是这次登录的。');
     await core('POST', 'oauth-callback', {redirect_url: url.href, state: row.state});

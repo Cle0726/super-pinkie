@@ -113,7 +113,7 @@ export async function exportAccounts(body, what) {
 // ---------- 单个平台添加账号 ----------
 export function addAccount(platform, ctx) {
   if (!canAdd(platform)) return;
-  const methods = [platform.flow && ['login', platform.flow === 'device' ? '设备码' : '网页登录'], isCore(platform) && ['import', '导入']].filter(Boolean);
+  const methods = [platform.flow && ['login', platform.flow === 'device' ? '设备码' : platform.flow === 'token' ? '访问令牌' : '网页登录'], isCore(platform) && ['import', '导入']].filter(Boolean);
   const content = h('div');
   let timer = null, turn = 0;
   const stop = () => { turn++; clearTimeout(timer); };
@@ -154,7 +154,7 @@ export function addAccount(platform, ctx) {
     // 网页登录最后停在一个打不开的 localhost 页面，把整条地址贴回来。WorkBuddy 不用。
     let back = null;
     if (start.flow !== 'device' && platform.id !== 'workbuddy') {
-      const address = h('input', { required: true, autocomplete: 'off', spellcheck: 'false', autocapitalize: 'none', placeholder: 'http://localhost…', 'data-key': 'address' });
+      const address = h('input', { required: true, type: start.flow === 'token' ? 'password' : 'text', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'none', placeholder: start.flow === 'token' ? '' : 'http://localhost…', 'data-key': 'address' });
       const error = h('p', { class: 'form-error', role: 'alert' });
       const submit = h('button', { type: 'submit', class: 'btn solid' }, '提交');
       waiting.hidden = true;
@@ -174,14 +174,14 @@ export function addAccount(platform, ctx) {
           else error.textContent = failure.message;
         }
       } },
-        h('label', null, h('span', null, '把登录后的整条地址贴回来'), address),
+        h('label', null, h('span', null, start.flow === 'token' ? '访问令牌' : '把登录后的整条地址贴回来'), address),
         error,
         h('div', { class: 'actions' }, cancelButton(() => view), submit));
     }
     content.replaceChildren(...[
       start.userCode && h('p', { class: 'user-code' }, start.userCode),
       safe
-        ? h('a', { class: `btn wide${back ? '' : ' solid'}`, href: start.url, target: '_blank', rel: 'noopener noreferrer' }, '打开登录页', icon('next'))
+        ? h('a', { class: `btn wide${back ? '' : ' solid'}`, href: start.url, target: '_blank', rel: 'noopener noreferrer' }, start.flow === 'token' ? '打开官网令牌页' : '打开登录页', icon('next'))
         : h('p', { class: 'login-url' }, start.url),
       back,
       waiting,
@@ -300,6 +300,7 @@ export function channelForm(platforms, initial, ctx) {
 
   async function fill() {
     const mine = ++turn;
+    paintTiers();
     name.value = platform.name;
     picked.clear(); offered = []; filter.value = ''; error.textContent = '';
     models.replaceChildren(loading());
@@ -316,6 +317,8 @@ export function channelForm(platforms, initial, ctx) {
       models.replaceChildren(h('p', { class: 'bad' }, failure.message));
     }
   }
+  const tierField = h('div', { class: 'field' }, h('span', null, '会员档位'), tiers), own = h('span', { class: 'badge' }, '仅自用');
+  const paintTiers = () => { if (platform.selfUse) tiers.querySelectorAll('input').forEach((box) => { box.checked = false; }); tierField.replaceChildren(h('span', null, '会员档位'), platform.selfUse ? h('div', null, own) : tiers); };
   source.addEventListener('change', () => { platform = usable.find((p) => p.id === source.value); fill(); });
 
   let view;
@@ -341,7 +344,7 @@ export function channelForm(platforms, initial, ctx) {
     field('平台', source),
     field('名称', name),
     h('div', { class: 'field top' }, h('span', null, '模型'), h('div', null, h('div', { class: 'inline' }, filter, all), models, tally)),
-    h('div', { class: 'field' }, h('span', null, '会员档位'), tiers),
+    tierField,
     error,
     h('div', { class: 'actions' }, cancelButton(() => view), submit));
   view = modal({ title: '新线路', body: form });

@@ -28,7 +28,7 @@ export function pools(host, { alive, arg, query }) {
     const custom = isCustom(p);
     const cell = (label, value, cls = '') => h('span', { class: `n ${cls}${value ? '' : ' zero'}`, 'data-label': label }, p.locked || custom ? '' : String(value));
     return h('li', null, h('a', { class: 'prow', href: `#/pools/${encodeURIComponent(p.id)}` },
-      h('span', { class: 'pname' }, h('strong', { class: 'clip', title: p.name }, p.name), h('small', null, p.locked ? '' : custom ? `${p.keys} 把钥匙 · ${p.models.length ? `${p.models.length} 个模型` : '全部模型'}` : `${p.total} 个账号`)),
+      h('span', { class: 'pname' }, h('strong', { class: 'clip', title: p.name }, p.name, p.selfUse && h('span', { class: 'badge' }, '仅自用')), h('small', null, p.locked ? '' : custom ? `${p.keys} 把钥匙 · ${p.models.length ? `${p.models.length} 个模型` : '全部模型'}` : `${p.total} 个账号`)),
       cell('可用', p.ready), cell('冷却', p.cooling), cell('失效', p.expired, 'expired'), cell('停用', p.off),
       windows(p.windows, { reset: false }),
       h('span', { class: 'todo' }, todos(p).map((t) => h('span', { class: t.tone }, t.text))),
@@ -100,7 +100,7 @@ export function pools(host, { alive, arg, query }) {
     if (view && view.id === p.id && view.tab === tab && !p.locked) { view.update(p); paintHead(p, back); return; }
     drop();
     if (p.locked) { paintHead(p, back); body.replaceChildren(unlockForm(p)); return; }
-    const tabs = isCore(p) && h('nav', { class: 'tabs', 'aria-label': p.name }, [['', '账号'], ['aliases', '模型映射']].map(([t, name]) => h('a', { href: `#/pools/${encodeURIComponent(p.id)}${t ? `?tab=${t}` : ''}`, 'aria-current': tab === t ? 'page' : null }, name)));
+    const tabs = isCore(p) && p.can.aliases !== false && h('nav', { class: 'tabs', 'aria-label': p.name }, [['', '账号'], ['aliases', '模型映射']].map(([t, name]) => h('a', { href: `#/pools/${encodeURIComponent(p.id)}${t ? `?tab=${t}` : ''}`, 'aria-current': tab === t ? 'page' : null }, name)));
     const content = h('div');
     body.replaceChildren(...[p.message && h('p', { class: 'notice', role: 'alert' }, p.message), tabs, content].filter(Boolean));
     view = isCustom(p) ? customView(content, p, ctx) : tab === 'aliases' && tabs ? aliasView(content, p, ctx) : accountsView(content, p, ctx);

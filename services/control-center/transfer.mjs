@@ -24,9 +24,9 @@ const SECRETS = ['access_token', 'refresh_token', 'private_key', 'token', 'api_k
 const EXPIRED = '1970-01-01T00:00:00Z';
 // 账号文件可能是别人给的：里面的代理一律不要，接口地址只认官方的，免得对话和令牌被转去别处。
 const URL_FIELDS = ['base_url', 'token_endpoint', 'token_uri', 'auth_uri', 'api_base_url'];
-const OFFICIAL = {codex: ['openai.com', 'chatgpt.com'], claude: ['anthropic.com', 'claude.ai', 'claude.com'], antigravity: ['googleapis.com', 'google.com'], xai: ['x.ai', 'grok.com'], copilot: ['github.com', 'githubcopilot.com'], vertex: ['googleapis.com', 'google.com'], kimi: ['kimi.com', 'moonshot.cn', 'moonshot.ai'], 'kimi-ai': ['kimi.com', 'kimi.ai', 'moonshot.cn', 'moonshot.ai'], meta: ['meta.ai', 'meta.com', 'facebook.com'], devin: ['devin.ai', 'cognition.ai', 'windsurf.com', 'codeium.com']};
+const OFFICIAL = {cursor: ['cursor.com', 'cursor.sh'], codex: ['openai.com', 'chatgpt.com'], claude: ['anthropic.com', 'claude.ai', 'claude.com'], antigravity: ['googleapis.com', 'google.com'], xai: ['x.ai', 'grok.com'], copilot: ['github.com', 'githubcopilot.com'], vertex: ['googleapis.com', 'google.com'], kimi: ['kimi.com', 'moonshot.cn', 'moonshot.ai'], 'kimi-ai': ['kimi.com', 'kimi.ai', 'moonshot.cn', 'moonshot.ai'], meta: ['meta.ai', 'meta.com', 'facebook.com'], devin: ['devin.ai', 'cognition.ai', 'windsurf.com', 'codeium.com']};
 const official = (platform, value) => { try { const url = new URL(value); return url.protocol === 'https:' && !url.username && !url.port && OFFICIAL[platform].some(host => url.hostname === host || url.hostname.endsWith(`.${host}`)); } catch { return false; } };
-const foreign = (platform, object, depth = 0) => depth < 4 && Object.entries(object).some(([key, value]) => (isObject(value) ? foreign(platform, value, depth + 1) : URL_FIELDS.includes(key) && value !== '' && value != null && !official(platform, value)));
+export const foreign = (platform, object, depth = 0) => depth < 4 && Object.entries(object).some(([key, value]) => (isObject(value) ? foreign(platform, value, depth + 1) : URL_FIELDS.includes(key) && value !== '' && value != null && !official(platform, value)));
 
 const hash = (value, size = 16) => crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, size);
 const text = (value, max = 200) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '');
