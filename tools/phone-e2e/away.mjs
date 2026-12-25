@@ -120,7 +120,7 @@ try {
   if (!briefStatus.enabled) throw new Error('早晚报开关没有生效');
   await call('pinkie.briefing.run', {slot: 'morning'});
   await until(() => heard('【每日早报】') && heard('教三-201'), '早报送进对话并带上今天的课');
-  await until(() => notes.some(note => note.kind === 'briefing'), '早报提醒发出'); step('课表同步与每日早晚报：开关和课表落盘，早报带上今天教室且提醒不带内容');
+  await until(() => notes.some(note => note.kind === 'done' && note.title === '早报到了'), '早报提醒发出'); step('课表同步与每日早晚报：开关和课表落盘，早报带上今天教室且提醒不带内容');
   console.log('全部通过');
 } finally { stop(); server.closeAllConnections(); server.close(); toasts.close(); }
 function assertFile(label, file) { if (process.platform === 'win32' && !fs.existsSync(file)) throw new Error(`没有${label}`); }
