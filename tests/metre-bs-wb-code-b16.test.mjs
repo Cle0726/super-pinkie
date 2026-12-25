@@ -4,15 +4,14 @@
 // 修法在 laolao-metre-keys.css：这两个属性同时在时带子 display: none。不加强制覆盖。
 // 真浏览器里只加载 laolao-metre-keys.css，量带子的计算样式；对照组：窄窗「对话」页、宽窗两栏、没开工作台、别的模式。
 // 反例：页面上删掉这条新规则，代码页的带子又显示出来。
+import {metreKeysCss} from './helpers/metre-native-style-subsets.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import {fileURLToPath} from 'node:url';
-import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
-const css = fs.readFileSync(fileURLToPath(new URL('../ui/injections/laolao-metre-keys.css', import.meta.url)), 'utf8');
+const css = await metreKeysCss();
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+const launch = () => launchRealBrowser(engine);
 const RULE = '[data-pk-wb-narrow="1"][data-pk-wb-view="code"] .pk-metre-backstage:not([hidden])';
 
 test(`B16: Metre backstage band hides on the narrow workbench code page only; deleting the rule brings it back (${engine})`, {timeout: 60_000}, async () => {

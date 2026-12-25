@@ -5,14 +5,16 @@
 // 修法在 laolao-metre-backstage.js fillPop()：「引擎」那格没有布局框（被样式藏起）就收起弹层。
 // 真浏览器加载真 laolao-metre-keys.css + laolao-metre-backstage.js，页面搭法照 tests/metre-chat-narrow-b28.test.mjs。
 // 对照：窄窗「对话」页带子在，弹层照常开着；反例：去掉这次的判断，弹层又留在页面里。
+import {metreKeysCss} from './helpers/metre-native-style-subsets.mjs';
 import {after, test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 const read = (name) => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
-const CSS = read('laolao-metre-keys.css');
+const CSS = await metreKeysCss();
 const SRC = read('laolao-metre-backstage.js');
 const FIX = '!band.getClientRects().length || ';
 
@@ -22,7 +24,7 @@ async function sharedBrowser(t) {
     let lib;
     try { lib = playwright(); } catch { return {skip: 'Playwright is not installed here'}; }
     const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-    try { return {browser: await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})})}; }
+    try { return {browser: await launchRealBrowser(engine, lib)}; }
     catch (error) { return {skip: 'no browser: ' + error.message.split('\n')[0]}; }
   })();
   const got = await shared;
