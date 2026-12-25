@@ -11,7 +11,7 @@ const missing = what => new HttpError(404, 'NOT_FOUND', `没有这个${what}。`
 const unsupported = () => new HttpError(501, 'NOT_SUPPORTED', '这个平台不支持这个操作。');
 const clean = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '');
 const percent = value => Math.min(100, Math.max(0, Math.round(Number(value) || 0)));
-const windowName = seconds => (seconds >= 6 * 86400 ? '每周' : seconds >= 86400 ? `${Math.round(seconds / 86400)} 天` : `${Math.max(1, Math.round((seconds || 18_000) / 3600))} 小时`);
+const windowName = seconds => (seconds >= 27 * 86400 ? '每月' : seconds >= 6 * 86400 ? '每周' : seconds >= 86400 ? `${Math.round(seconds / 86400)} 天` : `${Math.max(1, Math.round((seconds || 18_000) / 3600))} 小时`);
 
 // 能查额度的平台：怎么问、怎么读。令牌由内核代填（$TOKEN$），这里看不到。
 const CODEX_QUOTA = {
@@ -27,12 +27,43 @@ const CLAUDE_QUOTA = {
   read: body => ({plan: null, blocked: false, quota: [['5 小时', body.five_hour], ['每周', body.seven_day]].filter(([, item]) => item).map(([name, item]) => ({name, usedPercent: percent(item.utilization), resetsAt: time(item.resets_at)}))}),
 };
 
+// Kimi：每个窗口给用量和上限；没有每周上限的套餐另给一个本月比例。国际版账号在另一个域名。
+const KIMI_UNIT = {SECOND: 1, MINUTE: 60, HOUR: 3600, DAY: 86400, WEEK: 604800};
+const kimiSeconds = item => Number(item.window?.duration ?? item.duration) * (KIMI_UNIT[String(item.window?.timeUnit ?? item.timeUnit ?? 'MINUTE').toUpperCase().replace(/^TIME_UNIT_|S$/g, '')] ?? 60);
+const KIMI_QUOTA = {
+  dead: [401],
+  ask: row => ({url: `https://api.kimi.${/kimi-ai|kimi\.ai/i.test(`${row.provider} ${row.name}`) ? 'ai' : 'com'}/coding/v1/usages`, header: {Authorization: 'Bearer $TOKEN$', Accept: 'application/json'}}),
+  read: (body, now) => {
+    const row = (name, item) => {
+      const limit = Number(item?.limit), used = item?.used != null ? Number(item.used) : limit - Number(item?.remaining), left = Number(item?.reset_in ?? item?.resetIn ?? item?.ttl);
+      return limit > 0 && Number.isFinite(used) ? {name, usedPercent: percent(used / limit * 100), resetsAt: time(item.reset_at ?? item.resetAt ?? item.reset_time ?? item.resetTime) ?? (left > 0 ? now + left * 1000 : null)} : null;
+    };
+    const month = body.usages?.limit_month_total, limits = Array.isArray(body.limits) ? body.limits : [];
+    return {plan: null, blocked: false, quota: [...limits.map(item => row(windowName(kimiSeconds(item)), item.detail ?? item)), row('每周', body.usage),
+      month?.used_ratio != null ? row('每月', {used: Number(month.used_ratio) * 100, limit: 100, reset_time: month.reset_time}) : null].filter(Boolean)};
+  },
+};
+// Grok：每周用量和每月额度是两个接口。没给用量就不写，不当成 0。
+const GROK_HEADER = {Authorization: 'Bearer $TOKEN$', Accept: '*/*', 'x-xai-token-auth': 'xai-grok-cli', 'x-grok-client-version': '1.0.70'};
+const cents = value => (value == null ? NaN : Number(typeof value === 'object' ? value.val : value));
+const GROK_QUOTA = {
+  dead: [401],
+  ask: () => ['?format=credits', ''].map(query => ({url: `https://cli-chat-proxy.grok.com/v1/billing${query}`, header: GROK_HEADER})),
+  read: body => {
+    const c = body.config ?? {}, period = c.currentPeriod ?? c.current_period, used = c.creditUsagePercent ?? c.credit_usage_percent, end = c.billingPeriodEnd ?? c.billing_period_end;
+    const limit = cents(c.monthlyLimit ?? c.monthly_limit), spent = cents(c.used), quota = [];
+    if (used != null && Number.isFinite(Number(used))) quota.push({name: /monthly/i.test(period?.type ?? '') ? '每月' : '每周', usedPercent: percent(used), resetsAt: time(period?.end ?? end)});
+    if (limit > 0 && Number.isFinite(spent)) quota.push({name: '每月', usedPercent: percent(spent / limit * 100), resetsAt: time(end)});
+    return {plan: null, blocked: false, quota};
+  },
+};
+
 export const PLATFORMS = [
   {id: 'codex', name: 'GPT', login: 'codex-auth-url', flow: 'web', quota: CODEX_QUOTA},
   {id: 'claude', name: 'Claude', login: 'anthropic-auth-url', flow: 'web', quota: CLAUDE_QUOTA},
   {id: 'antigravity', name: 'Antigravity', login: 'antigravity-auth-url', flow: 'web'},
-  {id: 'xai', name: 'Grok', login: 'xai-auth-url', flow: 'device'},
-  {id: 'kimi', name: 'Kimi', login: 'kimi-auth-url', flow: 'device'},
+  {id: 'xai', name: 'Grok', login: 'xai-auth-url', flow: 'device', quota: GROK_QUOTA},
+  {id: 'kimi', name: 'Kimi', login: 'kimi-auth-url', flow: 'device', quota: KIMI_QUOTA},
   {id: 'meta', name: 'Meta', login: 'meta-auth-url', flow: 'device'},
   {id: 'devin', name: 'Devin', login: 'devin-auth-url', flow: 'web'},
   {id: 'gemini', name: 'Gemini', login: null},
@@ -127,11 +158,13 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
     if (!rule || asking.has(key)) return;
     asking.add(key);
     try {
-      const {url, header} = rule.ask(row), reply = await core('POST', 'api-call', {auth_index: row.auth_index, method: 'GET', url, header}), at = now();
-      if (reply.status_code === 401 || reply.status_code === 403) { seen.set(key, {at, quota: [], dead: true}); return; }
-      let body = null; try { body = JSON.parse(reply.body); } catch {}
-      if (reply.status_code !== 200 || !body) { seen.set(key, {...seen.get(key), at, dead: false, message: '额度没查到。'}); return; }
-      seen.set(key, {at, dead: false, message: '', ...rule.read(body, at)});
+      const replies = await Promise.all([rule.ask(row)].flat().map(({url, header}) => core('POST', 'api-call', {auth_index: row.auth_index, method: 'GET', url, header}))), at = now();
+      if (replies.every(reply => (rule.dead ?? [401, 403]).includes(reply.status_code))) { seen.set(key, {at, quota: [], dead: true}); return; }
+      const read = replies.flatMap(reply => { try { const body = reply.status_code === 200 ? JSON.parse(reply.body) : null; return body ? [rule.read(body, at)] : []; } catch { return []; } });
+      if (!read.length) { seen.set(key, {...seen.get(key), at, dead: false, message: '额度没查到。'}); return; }
+      // 两个接口给了同一个窗口时，留先问到的那个。
+      const quota = read.flatMap(item => item.quota).filter((item, i, all) => all.findIndex(other => other.name === item.name) === i);
+      seen.set(key, {at, dead: false, message: '', ...read[0], quota});
     } catch { seen.set(key, {...seen.get(key), at: now(), message: '额度没查到。'}); }
     finally { asking.delete(key); }
   }

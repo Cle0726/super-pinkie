@@ -319,6 +319,27 @@ test('platforms: counts, account rows and quota arrive without anything secret',
   assert.equal((await r.call('GET', 'platforms/nothing/accounts')).status, 404);
 });
 
+test('platforms: Grok and Kimi quota, and what is not known is not shown as zero', async t => {
+  const core = fakeCore(), answers = new Map(), iso = seconds => new Date(NOW + seconds * 1000).toISOString();
+  core.rows.push(...['k1', 'k2', 'x1', 'x2', 'x3'].map(id => ({name: `${id === 'k2' ? 'kimi-ai-' : ''}${id}.json`, provider: id[0] === 'k' ? 'kimi' : 'xai', auth_index: id, email: `${id}@mail.com`, disabled: false})));
+  const asked = [], r = await rig(t, {core: async (target, init) => {
+    const body = init.body ? JSON.parse(init.body) : null, set = answers.get(body?.auth_index);
+    if (!target.endsWith('/api-call') || !set) return core.impl(target, init);
+    asked.push([body.auth_index, body.url]);
+    const [status, out] = set[body.url.includes('credits') || set.length === 1 ? 0 : 1];
+    return {ok: true, status: 200, json: async () => ({status_code: status, body: JSON.stringify(out)})};
+  }}); await r.enter();
+  answers.set('k1', [[200, {usage: {limit: '200', remaining: '150', resetTime: iso(9000)}, limits: [{window: {duration: 300, timeUnit: 'TIME_UNIT_MINUTE'}, detail: {used: '100', limit: '100', reset_in: 60}}]}]]);
+  answers.set('k2', [[200, {usages: {limit_month_total: {used_ratio: 0.25, reset_time: iso(500)}}}]]);
+  answers.set('x1', [[200, {config: {currentPeriod: {type: 'USAGE_PERIOD_TYPE_WEEKLY', end: iso(700)}, creditUsagePercent: 41.6}}], [200, {config: {monthlyLimit: {val: 2000}, used: {val: 500}, billingPeriodEnd: iso(800)}}]]);
+  answers.set('x2', [[200, {config: {currentPeriod: {type: 'USAGE_PERIOD_TYPE_WEEKLY', end: iso(700)}}}], [403, {}]]);
+  answers.set('x3', [[401, {}], [401, {}]]);
+  const rows = async id => { await r.call('GET', `platforms/${id}/accounts`); await settle(); return (await r.call('GET', `platforms/${id}/accounts`)).body.accounts.map(row => [row.state, ...row.quota.map(item => [item.name, item.usedPercent, item.resetsAt - NOW])]); };
+  assert.deepEqual(await rows('kimi'), [['cooling', ['5 小时', 100, 60_000], ['每周', 25, 9000_000]], ['ready', ['每月', 25, 500_000]]]);
+  assert.deepEqual(await rows('xai'), [['ready', ['每周', 42, 700_000], ['每月', 25, 800_000]], ['ready'], ['expired']]);
+  assert.deepEqual(asked.filter(([id]) => id[0] === 'k').map(([, url]) => new URL(url).host), ['api.kimi.com', 'api.kimi.ai']);
+});
+
 test('platforms: many accounts at once, and each failure is named', async t => {
   const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();
   const {accounts} = (await r.call('GET', 'platforms/codex/accounts')).body, ids = accounts.map(row => row.id);

@@ -154,7 +154,9 @@ async function coreFetch(target, init) {
     const who = rows.find((r) => r.auth_index === body.auth_index);
     if (!who || who.state === 'expired') return jsonReply({ status_code: 401, body: '{}' });
     const soon = Math.floor((now + who.hours * HOUR) / 1000), later = Math.floor((now + who.days * DAY) / 1000);
-    const out = who.provider === 'claude'
+    const out = who.provider === 'kimi' ? { usage: { used: String(who.week), limit: '100', resetTime: new Date(later * 1000).toISOString() }, limits: [{ window: { duration: 300, timeUnit: 'TIME_UNIT_MINUTE' }, detail: { used: String(who.used), limit: '100', resetTime: new Date(soon * 1000).toISOString() } }] }
+      : who.provider === 'xai' ? { config: body.url.includes('credits') ? { currentPeriod: { type: 'USAGE_PERIOD_TYPE_WEEKLY', end: new Date(later * 1000).toISOString() }, creditUsagePercent: who.week } : { monthlyLimit: { val: 0 }, used: { val: 0 } } }
+      : who.provider === 'claude'
       ? { five_hour: { utilization: who.used, resets_at: new Date(soon * 1000).toISOString() }, seven_day: { utilization: who.week, resets_at: new Date(later * 1000).toISOString() } }
       : { plan_type: who.priority ? 'pro' : 'plus', rate_limit: { primary_window: { used_percent: who.used, limit_window_seconds: 18000, reset_at: soon }, secondary_window: { used_percent: who.week, limit_window_seconds: 604800, reset_at: later } } };
     return jsonReply({ status_code: 200, body: JSON.stringify(out) });
