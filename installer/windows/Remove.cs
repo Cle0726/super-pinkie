@@ -23,7 +23,7 @@ class Remove {
                 return 0;
             }
             if (args.Length != 1 || args[0] != "--remove") return 1;
-            if (MessageBox.Show("卸载 " + root + "  中的 Super Pinkie？\n聊天记录和个人设置将保留。\n请先退出碧琪。",
+            if (MessageBox.Show("卸载 " + root + " 中的 Super Pinkie？\n聊天记录和个人设置将保留。\n请先退出碧琪。",
                 Integration.Product, MessageBoxButtons.OKCancel, MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2) != DialogResult.OK) return 0;
             Integration.CheckParents(root);

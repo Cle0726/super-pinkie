@@ -3,7 +3,9 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 import windows_rename  # noqa: E402
@@ -49,6 +51,20 @@ class RenameShortcutsTest(unittest.TestCase):
         self.link("超級碧琪")
         self.assertEqual(self.rename(), 0)
         self.assertEqual(self.names(), ["Super Pinkie", "超級碧琪"])
+
+
+class UserFoldersTest(unittest.TestCase):
+    def test_a_folder_windows_cannot_name_is_skipped(self):
+        def lookup(_, csidl, *__):
+            if csidl == 1:
+                raise OSError("path not found")
+            return "menu"
+
+        package = types.ModuleType("win32com.shell")
+        package.shell = types.SimpleNamespace(SHGetFolderPath=lookup)
+        package.shellcon = types.SimpleNamespace(CSIDL_DESKTOPDIRECTORY=1, CSIDL_PROGRAMS=2)
+        with mock.patch.dict(sys.modules, {"win32com": types.ModuleType("win32com"), "win32com.shell": package}):
+            self.assertEqual(windows_rename._user_folders(), [Path("menu")])
 
 
 class DismissOldCardTest(unittest.TestCase):

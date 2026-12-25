@@ -28,8 +28,13 @@ def _read_link(path):
 def _user_folders():
     from win32com.shell import shell, shellcon
 
-    return [Path(shell.SHGetFolderPath(0, csidl, None, 0))
-            for csidl in (shellcon.CSIDL_DESKTOPDIRECTORY, shellcon.CSIDL_PROGRAMS)]
+    folders = []
+    for csidl in (shellcon.CSIDL_DESKTOPDIRECTORY, shellcon.CSIDL_PROGRAMS):
+        try:
+            folders.append(Path(shell.SHGetFolderPath(0, csidl, None, 0)))
+        except Exception:  # noqa: BLE001 -- a missing folder must not skip the other one
+            continue
+    return folders
 
 
 def _key(path):
