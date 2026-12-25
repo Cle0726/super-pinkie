@@ -37,7 +37,8 @@
       find: input => input.querySelector('.laolao-research-btn'),
       state: node => ({kind: 'switch', on: node.classList.contains('is-on')})},
     {key: 'sidebyside', group: 'session', icon: ICON.sbs, name: '并排答', get hint() { return root.getAttribute('data-laolao-mode') === 'metre' ? '下一拍两个模型对着写' : '下一句用两个模型同时答'; },
-      find: input => input.querySelector('.pinkie-sbs-toggle'), state: node => ({kind: 'switch', on: node.getAttribute('aria-pressed') === 'true'})},
+      // 内核用不了时整行不出现，接好了自己回来。
+      find: input => window.Pinkie?.sideBySide?.supported?.() === false ? null : input.querySelector('.pinkie-sbs-toggle'), state: node => ({kind: 'switch', on: node.getAttribute('aria-pressed') === 'true'})},
     {key: 'webgpt', group: 'session', icon: ICON.webgpt, name: '网页 GPT 协作', hint: '借你登录的网页 GPT 一起做',
       find: input => input.querySelector('.laolao-web-gpt-collab'),
       state: node => ({kind: 'switch', on: node.classList.contains('is-active')}),
