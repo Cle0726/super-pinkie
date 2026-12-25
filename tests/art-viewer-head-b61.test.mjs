@@ -1,5 +1,5 @@
 // B61（backlog，uireview #281 03:08Z 记）：窗口 560 宽时作品库查看器头部比纸面宽（scrollWidth 590 > clientWidth 494），
-// 文件名缩成 0、× 被挤出纸面右边。头部（laolao-artifacts.js openViewer）是一行不换行的 flex：文件名、版本条、操作键都 nowrap。
+// 文件名缩成 0、× 被挤出纸面右边。头部（原生 openViewer）是一行不换行的 flex：文件名、版本条、操作键都 nowrap。
 // 修法在 laolao-artifacts.css 末尾：窗口窄于 780 时头部换行，操作键另起一行靠右。820 / 1440 不变。
 // 真浏览器里加载真的 laolao-artifacts.css + laolao-metre-skin.css，照 openViewer 的结构搭头部，量 scroll / client、× 和文件名。
 // 反例：页面上删掉这条新规则，560 又溢出。另量带「装到桌面」（laolao-desktop-apps.js 插在最前）时 780 / 820 不换行也放得下。

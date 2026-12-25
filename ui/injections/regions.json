@@ -25,7 +25,6 @@
         "laolao-theme.css",
         "laolao-classic-shell.js",
         "laolao-redesign.css",
-        "laolao-laser-pointer.js",
         "laolao-vendor-gsap.min.js",
         "vendor/lucide/icons.js",
         "vendor/study-desk-before.js",
@@ -111,16 +110,12 @@
         "laolao-tool-stream.js",
         "vendor/openui/lang-core.js",
         "laolao-message-actions.js",
-        "laolao-checkpoint.css",
-        "laolao-checkpoint.js",
         "laolao-artifacts.css",
-        "laolao-artifacts.js",
         "laolao-phrases.js",
         "laolao-resume.js",
         "laolao-run-status.css",
         "laolao-run-status.js",
         "laolao-run-notify.js",
-        "laolao-ask-user.js",
         "laolao-cle-stage.js",
         "laolao-cle-classic.js",
         "laolao-cle-forms.js",
@@ -192,8 +187,7 @@
         ".laolao-study-desk"
       ],
       "files": [
-        "laolao-study-desk.css",
-        "laolao-learning-library.css"
+        "laolao-study-desk.css"
       ]
     },
     {
@@ -226,7 +220,6 @@
         "laolao-companion.css",
         "laolao-companion.js",
         "laolao-buddy-rig.js",
-        "laolao-immersion.js",
         "laolao-startup-home.js",
         "laolao-splash.js",
         "laolao-splash-fx.js"
