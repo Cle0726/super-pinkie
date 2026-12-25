@@ -187,7 +187,9 @@ test('retired prefs file is absent, native gear suppression, legacy CSS scope an
  assert.match(tools,/\.el\(`div`,`pinkie-mention__empty`/);
  assert.match(tools,/\(([\w$]+)\.key===`Enter`\|\|\1\.key===`Tab`\)\&\&!\1\.isComposing\&\&\1\.keyCode!==229[^}]+?\.stopImmediatePropagation\(\),[\w$]+\.panel\.hidden\|\|[\w$]+\([\w$]+\.active\)/);
  assert.match(tools,/([\w$]+)=([\w$]+)=>\{let [\w$]+=[\w$]+\(\2\);if\(![\w$]+\)return;[^}]+?\2\.key===`ArrowDown`[\s\S]+?\2\.key===`Enter`\|\|\2\.key===`Tab`[\s\S]+?\.addEventListener\(`keydown`,\1,!0\)/);
- for(const f of ['laolao-resume.js','laolao-immersion.js','laolao-companion.js']){
+ const {nativeImmersionCode,nativeImmersionGuard}=await import('./helpers/native-immersion-fixture.mjs');
+ assert.ok(nativeImmersionGuard(await nativeImmersionCode()));
+ for(const f of ['laolao-resume.js','laolao-companion.js']){
    assert.match(read('ui/injections/'+f),/document\.addEventListener\("keydown", \((?:e|event)\) => \{\n\s+if \((?:e|event)\.key !== "Enter"/,f);
  }
 });
