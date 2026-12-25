@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {fileURLToPath} from 'node:url';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {aliasNativeSessionPanes, bootNativeSessionTools} from './helpers/native-session-tools-fixture.mjs';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 import {mountControlStyles} from './helpers/control-ui-native.mjs';
 
-const asset = name => fileURLToPath(new URL('../ui/injections/' + name, import.meta.url));
 const alpha = '.pinkie-mention [data-path="notes/alpha.txt"]';
 const beta = '.pinkie-mention [data-path="notes/beta.txt"]';
 
@@ -36,9 +34,9 @@ async function open(browser, home) {
     }};
   });
   await mountControlStyles(page, await controlStyles('.pinkie-mention__item', '.pinkie-mention-tag'));
-  // The home script is synchronous, preceding the deferred mention handler.
-  if (home) await page.addScriptTag({path: asset('laolao-startup-home.js')});
-  await bootNativeSessionTools(page);
+  // Boot both actual native owners, with a fresh home only for its ordering case.
+  await bootNativeSessionTools(page, {startupHome: home});
+  if (home) await page.waitForFunction(() => window.__laolaoStartupHome?.active === true);
   await page.evaluate(() => {
     // Like the later side-by-side handler, this sees Enter before document capture.
     window.addEventListener('keydown', e => {

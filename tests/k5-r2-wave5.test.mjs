@@ -52,87 +52,53 @@ test('R2-P1：cle-core c.5 把原生复制按钮包进 openclaw-tooltip 后，�
 });
 
 // ---------------------------------------------------------------- 2. composer tray
-function trayHarness({innerWidth = 1440, innerHeight = 900, anchorTop = 427, menuHeight = 455} = {}) {
-  const document = createDocument();
-  const documentElement = document.documentElement;
-  const proto = Object.getPrototypeOf(document.createElement('div'));
-  if (!proto.contains) proto.contains = function (node) { for (let n = node; n; n = n.parentElement) if (n === this) return true; return false; };
-  const listeners = new Map();
-  const intervals = [];
-  const window = {
-    innerWidth, innerHeight, visualViewport: null,
-    addEventListener(name, handler) { listeners.set(name, handler); },
-    clearInterval() {}, setInterval(handler) { intervals.push(handler); return intervals.length; },
-  };
-  vm.runInNewContext(read('ui/injections/laolao-composer-tray.js'), {
-    window, document, MouseEvent: class { constructor(type, init) { this.type = type; this.init = init; } },
-    console,
-  });
-
-  const input = document.createElement('div');
-  input.className = 'agent-chat__input';
-  const actions = document.createElement('div');
-  actions.className = 'agent-chat__composer-actions';
-  input.append(actions);
-  const popover = document.createElement('div');
-  popover.className = 'agent-chat__attach-menu-popover';
-  const option = (label) => {
-    const button = document.createElement('button');
-    button.className = 'agent-chat__attach-menu-option';
-    button.textContent = label;
-    popover.append(button);
-    return button;
-  };
-  option('Take photo');
-  option('Photo');
-  option('File');
-  input.append(popover);
-  document.body.append(input);
-
-  window.__pinkieComposerTray.mount();
-  const button = actions.querySelector('.pinkie-tray-btn');
-  assert.ok(button, '工具箱按钮没有挂上');
-  button.getBoundingClientRect = () => ({left: 200, top: anchorTop, right: 240, bottom: anchorTop + 28, width: 40, height: 28});
-  // The fixed menu is appended to <body>; measure it as the welcome-screen tray.
-  const appended = [];
-  const append = document.body.append.bind(document.body);
-  document.body.append = (...nodes) => { appended.push(...nodes); return append(...nodes); };
-  const fakeMenuBox = {left: 200, top: 0, width: 300, height: menuHeight, right: 500, bottom: menuHeight};
-  const createElement = document.createElement.bind(document);
-  document.createElement = (tag) => {
-    const node = createElement(tag);
-    if (tag === 'div') node.getBoundingClientRect = () => fakeMenuBox;
-    return node;
-  };
-  button.dispatch('click', {detail: 1});
-  const menu = appended.find((node) => node.classList?.contains('pinkie-tray'));
-  return {document, documentElement, window, menu, listeners, intervals};
+async function trayHarness({innerWidth = 1440, innerHeight = 900, anchorTop = 427, menuHeight = 455} = {}) {
+  const {launchRealBrowser}=await import('./visual/lib/real-harness.mjs');
+  const {bootNativeComposerTray}=await import('./helpers/native-composer-tray-fixture.mjs');
+  const browser=await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
+  try {
+    const page=await browser.newPage({viewport:{width:innerWidth,height:innerHeight}});
+    const origin='http://composer-wave5-fixture.test';
+    await page.route('**/*',route=>route.request().url()===origin+'/'?route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><html><head><meta charset="utf-8"></head><body><div class="agent-chat__input"><div class="agent-chat__composer-actions"></div><div class="agent-chat__attach-menu-popover">'+['Take photo','Photo','File','照片'].map(label=>'<button class="agent-chat__attach-menu-option">'+label+'</button>').join('')+'</div></div></body></html>'}):route.abort());
+    await page.goto(origin+'/');
+    await bootNativeComposerTray(page);
+    // Exercise the packaged geometry function with the same original fixture
+    // geometry. The fixed menu reports its desired height even after placement.
+    await page.evaluate(({anchorTop,menuHeight})=>{
+      const trigger=document.querySelector('.pinkie-tray-btn');if(!trigger)throw Error('工具箱按钮没有挂上');
+      trigger.getBoundingClientRect=()=>new DOMRect(200,anchorTop,40,28);
+      const original=Object.getOwnPropertyDescriptor(HTMLElement.prototype,'offsetHeight').get;
+      Object.defineProperty(HTMLElement.prototype,'offsetHeight',{configurable:true,get(){return this.classList.contains('pinkie-tray')?menuHeight:original.call(this)}});
+    },{anchorTop,menuHeight});
+    await page.locator('.pinkie-tray-btn').click();
+    const menu=page.locator('.pinkie-tray');
+    await menu.waitFor();
+    return {menu,page,close:()=>browser.close()};
+  } catch(e){await browser.close();throw e;}
 }
 
-test('P1-N3：工具箱「添加」把上游英文附件名换成简短中文，已中文的原样保留', () => {
-  const {menu} = trayHarness();
-  assert.ok(menu, '工具箱没有打开');
-  const names = menu.querySelectorAll('.pinkie-tray__tiles .pinkie-tray__name').map((node) => node.textContent);
-  assert.deepEqual(names, ['拍照', '图片', '文件']);
-
-  const js = read('ui/injections/laolao-composer-tray.js');
-  assert.match(js, /ATTACH_LABEL = \{'take photo': '拍照', photo: '图片', file: '文件'\}/);
-  assert.match(js, /ATTACH_LABEL\[text\(option\)\.toLowerCase\(\)\] \|\| text\(option\)/);
+test('P1-N3：工具箱「添加」把上游英文附件名换成简短中文，已中文的原样保留', async t => {
+  const h=await trayHarness();t.after(()=>h.close());
+  assert.ok(await h.menu.count(), '工具箱没有打开');
+  const names=await h.menu.locator('.pinkie-tray__tiles .pinkie-tray__name').allTextContents();
+  assert.deepEqual(names,['拍照','图片','文件','照片']);
+  const {nativeComposerCode}=await import('./helpers/native-composer-tray-fixture.mjs');
+  const {tray}=await nativeComposerCode();
+  assert.match(tray,/\{"take photo":`拍照`,photo:`图片`,file:`文件`\}/);
+  assert.match(tray,/\[[^\]]+\.toLowerCase\(\)\]\|\|[\w$]+\([^)]*\)/);
 });
 
-test('P1-N3：欢迎页居中输入框上方放不下整托盘时，仍完整显示每一项（不被切掉底部的拆分视图）', async () => {
-  const {menu} = trayHarness({innerWidth: 1440, innerHeight: 900, anchorTop: 427, menuHeight: 455});
-  assert.ok(menu, '工具箱没有打开');
-  // Above the anchor there is only 427 - 8 - 8 = 411px, but the whole viewport has
-  // 900 - 16 = 884px. The menu must keep every row and be clamped into the viewport.
-  const maxHeight = Number.parseFloat(menu.style.maxHeight);
-  assert.ok(maxHeight >= 455, `maxHeight ${maxHeight} 会把托盘切掉`);
-  const top = Number.parseFloat(menu.style.top);
-  assert.ok(top >= 8, `top ${top} 跑到视口上方`);
-  assert.ok(top + 455 <= 900 - 8, `top ${top} 让托盘底边超出视口`);
-  // Scrolling is still available for genuinely tall menus.
-  const {nativeTrayRule} = await import('./helpers/native-composer-tray-style.mjs');
-  assert.equal((await nativeTrayRule('.pinkie-tray')).overflow, 'auto');
+test('P1-N3：欢迎页居中输入框上方放不下整托盘时，仍完整显示每一项（不被切掉底部的拆分视图）', async t => {
+  const h=await trayHarness({innerWidth:1440,innerHeight:900,anchorTop:427,menuHeight:455});
+  t.after(()=>h.close());
+  const {menu}=h;
+  assert.ok(await menu.count(), '工具箱没有打开');
+  const {maxHeight,top}=await menu.evaluate(e=>({maxHeight:parseFloat(e.style.maxHeight),top:parseFloat(e.style.top)}));
+  assert.ok(maxHeight>=455,`maxHeight ${maxHeight} 会把托盘切掉`);
+  assert.ok(top>=8,`top ${top} 跑到视口上方`);
+  assert.ok(top+455<=900-8,`top ${top} 让托盘底边超出视口`);
+  const {nativeTrayRule}=await import('./helpers/native-composer-tray-style.mjs');
+  assert.equal((await nativeTrayRule('.pinkie-tray')).overflow,'auto');
 });
 
 // ---------------------------------------------------------------- 3. process card
