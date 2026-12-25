@@ -210,6 +210,15 @@ def _load_desktop_part(name):
 _load_desktop_part("windows_update_guard")
 
 
+def configure_page_zoom(window, monitor=None):
+    """Make the page as large as the display needs, times the size the user chose."""
+    try:
+        import windows_zoom as zoom
+    except ImportError:  # imported as app.windows_desktop (tests)
+        from app import windows_zoom as zoom
+    zoom.configure_text_size(window, state_root() / "text-size.json", append_log, monitor)
+
+
 def app_version(resource_root):
     try:
         return (Path(resource_root) / "VERSION").read_text(encoding="utf-8-sig").strip() or "0.0.0"
@@ -1038,6 +1047,10 @@ def run_desktop(resource_root, prepare, update_health_token=None):
     def before_show():
         # This event runs synchronously on WinForms' GUI thread. Do not call
         # evaluate_js or marshal back to the same thread from here.
+        try:
+            configure_page_zoom(window, monitor)  # first: the window's size follows it
+        except Exception as error:
+            append_log("launcher", f"text size setup failed: {error}")
         try:
             place_startup_window(window, monitor)
         except Exception as error:

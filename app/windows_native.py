@@ -278,6 +278,15 @@ class WindowsNative:
             pass
 
     # ---------- page → native ----------
+    def set_text_size(self, percent):
+        """Settings page: the user's own size, in percent of what fits this display."""
+        window = getattr(self._bridge, "_window", None)
+        page = getattr(window, "_pinkie_page_zoom", None)
+        if page is None or isinstance(percent, bool) or not isinstance(percent, (int, float)) or not 50 <= percent <= 200:
+            return {"ok": False}
+        page.choose_soon(percent / 100)
+        return {"ok": True}
+
     def handle(self, message):
         message = message if isinstance(message, dict) else {}
         kind = str(message.get("type", ""))
@@ -296,6 +305,8 @@ class WindowsNative:
             self._save_settings()
             self._post("menubar")
             return {"ok": True}
+        if kind == "setTextSize":
+            return self.set_text_size(message.get("percent"))
         if kind == "setHotkey":
             return self.set_hotkey(message.get("accelerator"))
         if kind in ("installApp", "uninstallApp", "openApp"):
