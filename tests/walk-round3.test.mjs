@@ -1,10 +1,6 @@
-import {mountControlStyles} from './helpers/control-ui-native.mjs';
-import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {nativeSkillsPage, populateSkills, localSkill} from './helpers/native-skills-page.mjs';
 import {metrePage} from './helpers/metre-page.mjs';
-import {test} from 'node:test'; import assert from 'node:assert/strict'; import fs from 'node:fs';
-const src=n=>fs.readFileSync('ui/injections/'+n,'utf8');
-const engine=process.env.PINKIE_IMAGE_UI_ENGINE||'chromium';
-const launch=()=>launchRealBrowser(engine);
+import {test} from 'node:test'; import assert from 'node:assert/strict';
 test('model labels preserve versions, routes and ambiguous dates', async t => {
   const p = await metrePage(t, () => !!window.Pinkie?.modelNameUtil);
   const labels = ['Claude Opus 5 5 · aws-quick', 'Claude 3 5 Haiku 20241022', 'Claude Opus 4 6 Thinking', 'Claude Opus 5 5 High', 'Gemini 2.5', 'Claude Sonnet 4 5 20250929'];
@@ -37,5 +33,21 @@ test('usage localizes visible text and attributes without changing source data',
   assert.match(await usage.innerText(), /0 词元/);
   assert.equal(await usage.locator('.usage-timeline-note').isVisible(), false);
 });
-test('skills agent options stay distinct and default is localized',async()=>{const b=await launch();try{const p=await b.newPage();await p.setContent(`<html data-laolao-mode="metre"><body><openclaw-skills-page><div class="content-header"><div class="page-sub">技能和 API 密钥。</div></div><select><option value="main">main (default)</option><option value="metre-a">Metre</option><option value="metre-b">Metre</option></select></openclaw-skills-page></body></html>`);await mountControlStyles(p);await p.addScriptTag({content:src('laolao-skill-install.js')});assert.deepEqual(await p.locator('option').allTextContents(),['main （默认）','Metre · metre-a','Metre · metre-b']);assert.equal(await p.locator('.page-sub').isVisible(),false);}finally{await b.close()}});
-test('a local skill without a ClawHub report is labeled 本地技能 instead of 不可用',async()=>{const b=await launch();try{const p=await b.newPage();await p.setContent(`<html data-laolao-mode="metre"><body><openclaw-skills-page><div class="content-header"><div class="page-sub">技能和 API 密钥。</div></div><span class="skill-badge">Unavailable</span><span class="skill-status">Unavailable</span></openclaw-skills-page></body></html>`);await p.addScriptTag({content:src('laolao-skill-install.js')});await p.waitForFunction(()=>document.querySelector('.skill-badge')?.textContent==='本地技能',null,{timeout:4000});assert.deepEqual(await p.locator('.skill-badge, .skill-status').allTextContents(),['本地技能','本地技能']);}finally{await b.close()}});
+
+test('skills agent options stay distinct and default is localized', async t => {
+  const page = await nativeSkillsPage(t, 'metre');
+  await populateSkills(page, {agents:[{id:'main'}, {id:'metre-a', name:'Metre'}, {id:'metre-b', name:'Metre'}]});
+  assert.deepEqual((await page.locator('select[name=skills-agent] option').allTextContents()).map(label => label.trim()), ['main （默认）','Metre · metre-a','Metre · metre-b']);
+  assert.equal(await page.locator('openclaw-skills-page .page-sub').isVisible(), false);
+});
+
+test('a local skill without a ClawHub report is labeled 本地技能 instead of 不可用', async t => {
+  const page = await nativeSkillsPage(t, 'metre');
+  const entry = {...localSkill('local-no-report'), clawhub:{status:'linked', valid:true, slug:'local-no-report', installedVersion:'1.0', registry:'fixture'}};
+  await populateSkills(page, {agents:[{id:'main'}], skills:[entry]});
+  const row = page.locator('openclaw-skills-page .list-item').filter({hasText:'local-no-report'});
+  assert.equal((await row.locator('.chip').innerText()).trim(), '本地技能');
+  await row.getByRole('button', {name:'local-no-report'}).click();
+  const detail = page.locator('openclaw-skills-page dialog[open] .callout .chip').first();
+  assert.equal((await detail.innerText()).trim(), '本地技能');
+});
