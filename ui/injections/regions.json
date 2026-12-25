@@ -104,7 +104,6 @@
         "laolao-process-card.css",
         "laolao-process-card.js",
         "laolao-tool-rows.css",
-        "laolao-tool-stream.js",
         "vendor/openui/lang-core.js",
         "laolao-message-actions.js",
         "laolao-phrases.js",
