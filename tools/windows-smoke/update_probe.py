@@ -93,6 +93,29 @@ def app_shown(samples):
     return bool(samples) and any(name in title for title in samples[-1]["titles"] for name in APP_TITLES)
 
 
+# Runs inside the isolated profile, so it sees the same Desktop as the App.
+SHORTCUT = r"""
+import sys, pythoncom
+from pathlib import Path
+from win32com.shell import shell, shellcon
+desktop = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_DESKTOPDIRECTORY, None, 0))
+if len(sys.argv) > 1:
+    link = pythoncom.CoCreateInstance(shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IShellLink)
+    link.SetPath(sys.argv[1])
+    link.QueryInterface(pythoncom.IID_IPersistFile).Save(str(desktop / "超級碧琪.lnk"), True)
+print(desktop)
+print("\n".join(sorted(p.name for p in desktop.glob("*.lnk"))))
+"""
+
+
+def desktop_shortcuts(env, create=None):
+    """(Desktop folder, shortcut names); optionally first add the old-named one."""
+    result = subprocess.run([sys.executable, "-X", "utf8", "-c", SHORTCUT, *([str(create)] if create else [])],
+                            env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    lines = result.stdout.splitlines()
+    return (lines[0], [name for name in lines[1:] if name]) if lines else ("", [result.stderr[-300:]])
+
+
 def visibility_gaps(samples, limit=GAP_LIMIT):
     """Stretches (start, end, seconds) longer than ``limit`` with no App window.
 
@@ -277,6 +300,7 @@ def main():
         summary["problems"].append("old version never became ready")
     time.sleep(10)  # let the window finish loading, like a user reading the update dialog
 
+    summary["shortcuts_before"] = desktop_shortcuts(env, create=exe)
     caller = work / "caller.py"; caller.write_text(CALLER, encoding="utf-8")
     result_file = work / "caller-result.json"
     watch = VisibilityWatch(out / f"update-{args.case}-shots")
@@ -321,6 +345,14 @@ def main():
         while time.monotonic() < until and not app_shown(watch.samples):
             time.sleep(1)
         summary["app_window_seconds"] = round(time.monotonic() - clicked, 1) if app_shown(watch.samples) else None
+    if helper_started and args.expect == "landed":
+        time.sleep(5)  # the new App renames old shortcuts in the background
+        watch._shot(time.monotonic() - watch.started_at, "after-update")
+        summary["shortcuts_after"] = desktop_shortcuts(env)
+        # Only builds that title their window Super Pinkie rename shortcuts.
+        if summary["app_window_seconds"] and "Super Pinkie" in "".join(watch.samples[-1]["titles"]):
+            if summary["shortcuts_after"][1] != ["Super Pinkie.lnk"]:
+                summary["problems"].append(f"desktop shortcuts: {summary['shortcuts_after'][1]}")
     watch.stop()
     visibility = watch.report()
     summary["visibility"] = {key: value for key, value in visibility.items() if key != "samples"}
