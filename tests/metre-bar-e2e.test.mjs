@@ -1,12 +1,13 @@
+import {metreKeysCss} from './helpers/metre-native-style-subsets.mjs';
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 const read = (name) => fs.readFileSync(new URL(`../ui/injections/${name}`, import.meta.url), 'utf8');
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 let browser;
-before(async () => { browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})}); });
+before(async () => { browser = await launchRealBrowser(engine); });
 after(async () => { await browser?.close(); });
 
 async function scene() {
@@ -68,7 +69,9 @@ test('composer controls keep a fixed single row with a shrinkable model', async 
   const page = await browser.newPage({viewport: {width: 1280, height: 800}});
   try {
     await page.setContent(`<html data-laolao-mode="metre"><body><div class="chat-main"><div class="agent-chat__input" style="width:550px"><div class="agent-chat__composer-combobox"><textarea></textarea></div><div class="agent-chat__composer-controls"><span class="pinkie-baton"><button class="pinkie-baton__seg" data-short="A" aria-checked="true">Baton</button><button class="pinkie-baton__seg" data-short="B">Virtuoso</button></span><button class="pk-eng-chip"><span class="pk-eng-chip__name">Metre</span></button><div class="chat-composer-model-control chat-controls__model"><button class="chat-controls__inline-select-trigger"><span class="chat-controls__inline-select-label pinkie-trigger-label"><span class="pinkie-external-model-name">a-very-long-model-name-that-must-shrink-to-fit-the-available-width</span></span></button></div><button class="pinkie-effort-trigger">Prestissimo</button><details class="laolao-context-viewer"><summary>13%</summary></details><button class="pk-metre-backstage"><i></i></button><span class="pk-perm-chips"><button class="pk-eng-chip pk-perm-chip">...</button></span></div></div></div></body></html>`);
-    for (const name of ['laolao-theme.css', 'laolao-metre-skin.css', 'laolao-metre-engine.css', 'laolao-metre-keys.css', 'laolao-metre-perm.css']) await page.addStyleTag({content: read(name)});
+    for (const name of ['laolao-theme.css', 'laolao-metre-skin.css', 'laolao-metre-engine.css']) await page.addStyleTag({content: read(name)});
+    await page.addStyleTag({content: await metreKeysCss()});
+    await page.addStyleTag({content: read('laolao-metre-perm.css')});
     const measure = () => page.evaluate(() => ['.pinkie-baton', '.pk-eng-chip:not(.pk-perm-chip)', '.chat-composer-model-control', '.pinkie-effort-trigger', '.laolao-context-viewer', '.pk-metre-backstage', '.pk-perm-chips'].map((selector) => {const r = document.querySelector(selector).getBoundingClientRect(); return {x: r.x, y: r.y, w: r.width};}));
     for (const [width, composer] of [[1440, 850], [1280, 550], [820, 500]]) {
       await page.setViewportSize({width, height: 800});

@@ -1,8 +1,10 @@
+import {metreKeysCss} from './helpers/metre-native-style-subsets.mjs';
 import {after, test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 // B28（uireview #218 记，main 已有）：1440 开着工作台时 Metre 聊天栏只有约 340px 宽——
 // 1. 后台带短档也放不下，四格定宽 flex: none，最右「排队」被带子右沿截掉。→ 紧档：格子可缩、省略号，「排队」不缩。
@@ -18,7 +20,7 @@ async function sharedBrowser(t) {
     let lib;
     try { lib = playwright(); } catch { return {skip: 'Playwright is not installed here'}; }
     const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-    try { return {browser: await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})})}; }
+    try { return {browser: await launchRealBrowser(engine, lib)}; }
     catch (error) { return {skip: 'no browser: ' + error.message.split('\n')[0]}; }
   })();
   const got = await shared;
@@ -32,7 +34,7 @@ test('B28: a narrow composer retains full queue and engine information in the po
   const page = await browser.newPage({viewport: {width: 1440, height: 800}});
   try {
     await page.setContent('<html data-laolao-mode="metre"><body><div class="chat-main"><section class="agent-chat__input" style="position:fixed;left:1076px;top:640px;width:340px"><div class="agent-chat__composer-controls"></div></section></div><openclaw-chat-pane></openclaw-chat-pane></body></html>');
-    await page.addStyleTag({content: read('laolao-metre-keys.css')});
+    await page.addStyleTag({content: await metreKeysCss()});
     await page.evaluate(() => {
       document.querySelector('openclaw-chat-pane').state = {sessionKey: 'agent:metre:test', chatQueue: [1, 2, 3]};
       window.__pinkieRunStatus = {state: {key: 'agent:metre:test', status: {active: false}, conn: {online: true}}, refresh: async () => {}};
