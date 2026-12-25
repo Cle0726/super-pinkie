@@ -7,6 +7,8 @@
 // 用真实安装的 OpenClaw Control UI + 碧琪注入、820 宽 long-conversation 场景，注入和
 // tools/pr-shots/769-chat-usage.mjs 同一份带 usage 字段的历史，量两个真实矩形：
 // 正例：胶囊右边缘 <= 模型选择器左边缘（不相交）；胶囊文字没被自身 overflow:hidden 截（scrollWidth <= clientWidth）。
+// 12-24：cle-core#1671 起合计挪进圆环点开的「上下文」面板，不再占输入框一行。两种内核都认：
+// 旧位置照旧量不重叠；新位置先点开圆环，量它在面板里、看得见、文字没被截。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -35,7 +37,7 @@ const initScript = new Function(`window.__fakeSeedHistory = ${JSON.stringify(HIS
 
 const MEASURE = () => {
   const rect = (sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return {x: r.x, right: r.right, w: r.width, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth, text: el.textContent.trim()}; };
-  return {chip: rect('.pk-chat-usage-total'), modelCtl: rect('.chat-composer-model-control')};
+  return {chip: rect('.pk-chat-usage-total'), modelCtl: rect('.chat-composer-model-control'), panel: rect('.laolao-context-viewer__popover')};
 };
 
 let ctx = null;
@@ -67,7 +69,13 @@ async function measureAt(t, theme) {
     await page.waitForTimeout(300);
     const lines = await page.locator('.pk-chat-usage-line').allTextContents();
     assert.deepEqual(lines, ['输入 12.3k · 输出 845 · 缓存读 9.1k (43%) · 缓存写 0', '输入 4.2k · 输出 980']);
-    const rects = await page.evaluate(MEASURE);
+    const inPanel = await page.evaluate(() => Boolean(document.querySelector('.laolao-context-viewer__popover .pk-chat-usage-total')));
+    if (inPanel) {
+      assert.equal(await page.locator('.pk-chat-usage-total').isVisible(), false, '面板没点开时合计不该露在输入区');
+      await page.locator('.laolao-context-viewer > summary').click();
+      await page.locator('.pk-chat-usage-total').waitFor({state: 'visible', timeout: 5000});
+    }
+    const rects = {...await page.evaluate(MEASURE), inPanel};
     assert.equal(rects.chip?.text, '本会话 输入 16.5k · 输出 1.8k · 缓存命中 36%');
     const nav = page.locator('aside.sidebar .pk-chat-usage-nav');
     assert.equal(await nav.count(), 1);
@@ -92,13 +100,15 @@ async function measureAt(t, theme) {
 }
 
 for (const theme of ['day', 'night']) {
-  test(`碧琪模式 820 宽（${theme}）：本会话用量合计和模型选择器不重叠、文字没被截`, async (t) => {
+  test(`碧琪模式 820 宽（${theme}）：本会话用量合计不挡模型选择器、文字没被截`, async (t) => {
     const r = await measureAt(t, theme);
     if (!r) return;
     t.diagnostic(JSON.stringify(r));
     assert.ok(r.chip, '应已画出 .pk-chat-usage-total 合计胶囊');
     assert.ok(r.modelCtl, '应已画出 .chat-composer-model-control 模型选择器');
-    assert.ok(
+    if (r.inPanel) {
+      assert.ok(r.chip.w > 0 && r.chip.x >= r.panel.x && r.chip.right <= r.panel.right, `合计要整行落在上下文面板里：${JSON.stringify(r)}`);
+    } else assert.ok(
       r.chip.right <= r.modelCtl.x,
       `合计胶囊（右边缘 ${r.chip.right}）不能越过模型选择器左边缘（${r.modelCtl.x}），820 宽下两者相交会把「缓存命中 Z%」挡住`,
     );
