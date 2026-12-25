@@ -2,7 +2,7 @@
 // B21·M6「回到这一轮之前」截图。约定照 tools/pr-shots/minimal.mjs：node <脚本> --out <目录>，写 PNG + <目录>/shots.jsonl，另写 report.json。
 // 真页面 long-conversation（项目模式）× 日 / 夜 × 1440 / 820 × 4 个场景：有键的对话、在跑时灰键、确认框带冲突一组、回退之后。
 // 假网关：fake-gateway.js 赋 window.WebSocket 时接住它，pinkie.checkpoint.* 答成两轮动过文件的记录；回退后 chat.history 只回第 1 轮。
-// 注入文件还没登记进 head.fragment 时，页面打开后补挂 laolao-checkpoint.js / .css。
+// 原生 Control UI 的实际检查点渲染；不再加载旧注入源码。
 // PINKIE_VISUAL_ENGINE=webkit 走 WebKit（本机 page.screenshot 回 0 字节，改用 wkshotBuffer）。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -44,7 +44,7 @@ const PREVIEW = {ok: true, turn: 2, running: false, text: HISTORY[2].content[0].
   auditIncomplete: [3]};
 const RESTORE = {ok: true, turn: 2, restored: 3, skipped: ['docs/setup.md'], unrecoverable: PREVIEW.unrecoverable};
 
-const initScript = new Function(`window.__fakeSeedHistory = ${JSON.stringify(HISTORY)};
+const initScript = new Function(`Object.defineProperty(window, "__fakeSeedHistory", {configurable: true, get: () => ${JSON.stringify(HISTORY)}, set() {}});
 const LIST = ${JSON.stringify(LIST)}, PREVIEW = ${JSON.stringify(PREVIEW)}, RESTORE = ${JSON.stringify(RESTORE)};
 const AFTER = ${JSON.stringify(HISTORY.slice(0, 2))};
 const answers = {
@@ -71,8 +71,6 @@ const patch = (Cls) => {
 let cur = window.WebSocket;
 Object.defineProperty(window, 'WebSocket', {configurable: true, enumerable: false, get: () => cur, set: (v) => { patch(v); cur = v; }});`);
 
-const JS = fs.readFileSync(path.join(repoRoot, 'ui/injections/laolao-checkpoint.js'), 'utf8');
-const CSS = fs.readFileSync(path.join(repoRoot, 'ui/injections/laolao-checkpoint.css'), 'utf8');
 const HEIGHT = 900;
 const engine = H.resolveRealEngine();
 const installed = H.installRealControlUi({repoRoot});
@@ -91,18 +89,17 @@ const rec = (name, width, buf, extra) => lines.push({name, file: `${name}.png`, 
   bytes: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex'), ...head, ...extra});
 
 async function mount(page, running) {
-  await page.evaluate(({JS, CSS, running}) => {
+  await page.evaluate(running => {
     window.__ckptRunning = running;
-    if (!document.querySelector('link[href*="laolao-checkpoint.css"], style[data-ckpt-shots]')) {
-      const style = document.createElement('style'); style.dataset.ckptShots = '1'; style.textContent = CSS; document.head.append(style);
-    }
-    if (!window.Pinkie?.checkpoint) { const s = document.createElement('script'); s.textContent = JS; document.head.append(s); }
     const pane = document.querySelector('openclaw-chat-pane');
     if (running && pane?.state) pane.state.chatRunId = 'shots-run';
-    const key = new URL(location.href).searchParams.get('session') || pane?.state?.sessionKey || '';
-    window.Pinkie.checkpoint.refresh(pane, key);
-  }, {JS, CSS, running});
-  await page.waitForFunction(() => document.querySelectorAll('.pinkie-ckpt').length === 2, {timeout: 10_000});
+    // Native chat-pane syncs checkpoints on render. The existing owner in a
+    // pre-retirement comparison build may still be the Product bridge.
+    const key = pane?.state?.sessionKey || '';
+    if (window.Pinkie?.checkpoint?.refresh) window.Pinkie.checkpoint.refresh(pane,key);
+    pane.requestUpdate();
+  }, running);
+  await page.waitForFunction(() => document.querySelectorAll('.pinkie-ckpt').length === 2, null, {timeout: 10_000});
   await page.waitForTimeout(200);
 }
 
@@ -117,7 +114,9 @@ function measure() {
   const box = (e) => { if (!e) return null; const r = e.getBoundingClientRect(); return {x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height)}; };
   const ckpts = [...document.querySelectorAll('.pinkie-ckpt')].map((n) => {
     const group = n.closest('.chat-group');
-    const bubble = group?.querySelector(`.chat-bubble[data-message-id="${CSS.escape(n.dataset.messageId || '')}"]`);
+    const bubble = n.dataset.messageId
+      ? group?.querySelector(`.chat-bubble[data-message-id="${CSS.escape(n.dataset.messageId)}"]`)
+      : [...(group?.querySelectorAll('.chat-bubble[data-message-id]') || [])].at(-1);
     const texts = group ? [...group.querySelectorAll('.chat-text')] : [];
     const k = n.getBoundingClientRect();
     const overText = (k) => texts.flatMap((t) => [...t.querySelectorAll('*'), t]).reduce((sum, el) => {
@@ -165,9 +164,9 @@ const SCENES = {
 };
 
 try {
-  for (const theme of ['day', 'night']) {
-    for (const width of [1440, 820]) {
-      for (const [scene, run] of Object.entries(SCENES)) {
+  for (const theme of ['day', 'night'].filter(value=>!opt('--theme',null)||value===opt('--theme',null))) {
+    for (const width of [1440, 820].filter(value=>!opt('--width',null)||String(value)===opt('--width',null))) {
+      for (const [scene, run] of Object.entries(SCENES).filter(([value])=>!opt('--scene',null)||value===opt('--scene',null))) {
         const {context, page, pageErrors} = await H.openRealScenePage(browser, server.origin, 'long-conversation', theme, {initScript});
         try {
           await page.setViewportSize({width, height: HEIGHT});

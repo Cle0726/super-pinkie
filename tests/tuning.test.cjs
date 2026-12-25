@@ -55,7 +55,7 @@ test('a fresh profile stores nothing and every value is the script\'s own consta
   assert.deepEqual(Object.keys(T.PRESETS.standard), [], 'the standard level is empty');
 });
 
-test('DEFAULTS equal the constants each script used before 进阶调节, and each script reads its key', () => {
+test('DEFAULTS equal the constants each script used before 进阶调节, and each script reads its key', {timeout:60000}, async () => {
   const {T} = loadTuning();
   assert.equal(T.DEFAULTS["warmup.idleRoutes"], 3);
   assert.equal(T.DEFAULTS["warmup.maxRoutes"], 8);
@@ -72,13 +72,29 @@ test('DEFAULTS equal the constants each script used before 进阶调节, and eac
   assert.equal(T.DEFAULTS['effects.particles'], 1);
   for (const n of [4, 16, 7, 26, 34]) assert.match(companion, new RegExp(`density\\((?:send \\? 4 : 16|${n})\\)`));
   assert.match(companion, /pick === "standard" \? \(soft \? 1 : Math\.min\(1\.5, devicePixelRatio \|\| 1\)\)/, 'standard keeps the ambient resolution rule');
-  const laser = read('ui/injections/laolao-laser-pointer.js');
   assert.equal(T.DEFAULTS['ink.scale'], 1);
-  assert.match(laser, /const MAX_POINTS = 480;/);
-  assert.match(laser, /const MAX_STROKE_POINTS = 1200;/);
-  assert.match(laser, /Math\.round\(MAX_POINTS \* inkScale\(\)\)/);
-  assert.match(laser, /Math\.round\(MAX_STROKE_POINTS \* inkScale\(\)\)/);
-  assert.match(laser, /pixelRatio\(2\.5\) : Math\.min\(window\.devicePixelRatio \|\| 1, 2\.5\)/);
+  // Exercise both actual native sample caps and per-canvas DPR, rather than
+  // checking implementation spelling in the legacy IIFE.
+  const {withNativeLaser} = await import('./helpers/native-laser-fixture.mjs');
+  await withNativeLaser(async page => {
+    const result = await page.evaluate(() => {
+      const l = window.__laolaoLaser, tuning = window.PinkieTuning;
+      const emit = (event,x=0) => window.dispatchEvent(new PointerEvent(event,{clientX:x,clientY:100,button:0}));
+      const results = [];
+      for (const scale of [1,0.5,2]) {
+        tuning.set('ink.scale',scale);
+        l.off(); l.setTool('laser');l.on();
+        for(let i=0;i<1000;i++)emit('pointermove',i*2);
+        const trail=l.trailPoints();
+        l.setTool('pen'); emit('pointerdown');
+        for(let i=1;i<2600;i++)emit('pointermove',i*2);
+        emit('pointerup');
+        results.push({trail,stroke:l.strokePoints().at(-1)});
+      }
+      return {results,ratio:document.getElementById('pinkie-laser-canvas').width/innerWidth};
+    });
+    assert.deepEqual(result,{results:[{trail:480,stroke:1200},{trail:240,stroke:600},{trail:960,stroke:2400}],ratio:2.5});
+  });
   for (const file of ['laolao-buddy-rig.js', 'laolao-cle-space.js']) {
     assert.match(read(`ui/injections/${file}`), /PinkieTuning\.pixelRatio\(2\) : Math\.min\(2, window\.devicePixelRatio \|\| 1\)/, file);
   }

@@ -258,7 +258,20 @@ test('the native icon set is one module, ready for its callers, and every entry 
     assert.deepEqual(fallback.pageErrors,[]);assert.deepEqual(fallback.failedRequests,[]);
   }finally{await fallback.context.close();}
   has(source('laolao-sidebar.js'), "else if (button.textContent !== icon) button.textContent = icon;");
-  has(source('laolao-laser-pointer.js'), "window.PinkieIcons?.markup('wand') || svgWrap(TOOLS.laser.icon)");
+  assert.equal(await page.locator('script[src*="laolao-laser-pointer.js"]').count(),0);
+  await page.locator('#pinkie-laser-rail-entry svg').waitFor({state:'attached'});
+  assert.equal(await page.locator('#pinkie-laser-rail-entry svg').evaluate(node=>node.outerHTML),await page.evaluate(()=>window.PinkieIcons.node('wand').outerHTML));
+  // Native imports its registry instead of falling back based on script order.
+  const noGlobal = await openRealScenePage(browser,server.origin,'sidebar-expanded','day',{
+    initScript:()=>{Object.defineProperty(window,'PinkieIcons',{value:undefined,configurable:true})}
+  });
+  try{
+    assert.equal(await noGlobal.page.evaluate(()=>window.PinkieIcons),undefined);
+    const icon=noGlobal.page.locator('#pinkie-laser-rail-entry svg');
+    await icon.waitFor({state:'attached'});
+    assert.equal(await icon.getAttribute('data-pinkie-ic'),'wand');
+    assert.deepEqual(noGlobal.pageErrors,[]);assert.deepEqual(noGlobal.failedRequests,[]);
+  }finally{await noGlobal.context.close();}
   // The native launcher imports the icon registry directly, so no script-order fallback is needed.
   assert.equal(await page.locator('script[src*="laolao-link-viewer.js"]').count(), 0);
   assert.equal(await page.locator('#laolao-browser-workspace-entry svg').evaluate(node => node.outerHTML), await page.evaluate(() => window.PinkieIcons.node('globe').outerHTML));

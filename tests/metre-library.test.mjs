@@ -7,17 +7,38 @@ import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = rel => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-const artifacts = read('../ui/injections/laolao-artifacts.js');
 const domWatch = read('../ui/injections/laolao-dom-watch.js');
 const head = read('../ui/injections/laolao-head.fragment.html');
 const PORT = 30133;
 const TYPES = {js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', json: 'application/json', ttf: 'font/ttf', svg: 'image/svg+xml', png: 'image/png'};
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-test('the viewer publishes its version and actions for the native library', () => {
+test('the viewer publishes its version and actions for the native library', {timeout:60_000}, async t => {
   assert.doesNotMatch(head, /laolao-metre-library\.(css|js)/);
-  assert.match(artifacts, /dispatchEvent\(new CustomEvent\('pinkie:art-viewer', \{detail: \{item, actions\}\}\)\)/, 'the viewer still hands out {item, actions}');
-  assert.match(artifacts, /label\.textContent = `版本 \$\{index \+ 1\} \/ \$\{item\.versions\.length\}`/, 'and still writes 版本 N / M, which the key reads');
+  const browser = await launch(t); if (!browser) return;
+  const tab = await open(browser, 'metre');
+  try {
+    await tab.evaluate(() => {
+      const old = window.__laolaoSidebar.gwRequest;
+      const item = {id:'version-fixture',path:'/proj/notes.md',kind:'doc',title:'notes.md',exists:true,total:2,size:4,
+        versions:[{v:1,snapshot:true,size:4},{v:2,snapshot:true,size:4}]};
+      window.__laolaoSidebar.gwRequest = async (method, params) => {
+        if (method==='pinkie.artifacts.get') return {ok:true,item};
+        if (method==='pinkie.artifacts.read') return {ok:true,mime:'text/plain',encoding:'utf8',data:'notes'};
+        return old(method,params);
+      };
+      window.viewerEvent = null;
+      window.addEventListener('pinkie:art-viewer', event => {
+        window.viewerEvent = {id:event.detail.item.id,actions:event.detail.actions};
+      });
+      void window.PinkieArtifacts.openViewer(item.id,{v:1});
+    });
+    await tab.waitForFunction(()=>!!window.viewerEvent);
+    assert.deepEqual(await tab.evaluate(()=>({id:window.viewerEvent.id,
+      actions:window.viewerEvent.actions===document.querySelector('.pinkie-art-view__actions'),
+      label:document.querySelector('.pinkie-art-versions__label')?.textContent})),
+      {id:'version-fixture',actions:true,label:'版本 1 / 2'},'native viewer publishes {item,actions} and version label');
+  } finally { await tab.close(); }
 });
 
 let sharedBrowser;
@@ -81,7 +102,7 @@ async function open(browser, mode, {width = 1280} = {}) {
 const viewer = (tab, item, label = '版本 1 / 1') => tab.evaluate(([item, label]) => {
   document.querySelector('.pinkie-art-viewer')?.remove();
   const mask = document.createElement('div'); mask.className = 'pinkie-art-viewer';
-  mask.style.cssText = 'position:fixed;inset:0;z-index:2147481000;display:flex;align-items:center;justify-content:center';   // 同 laolao-artifacts.css 里真查看器的叠放
+  mask.style.cssText = 'position:fixed;inset:0;z-index:2147481000;display:flex;align-items:center;justify-content:center';   // 同 原生真查看器的叠放
   mask.innerHTML = `<section class="pinkie-art-view"><header><span class="pinkie-art-versions__label">${label}</span><div class="pinkie-art-view__actions"><button class="pinkie-art-btn">打开</button></div></header></section>`;
   document.body.append(mask);
   // 和真查看器一样：点遮罩本身关闭；Esc 挂在 document 捕获阶段关闭
