@@ -65,6 +65,12 @@
 - 导入（`transfer.mjs`，只给账号平台和 Claude 官方钥匙）：`files:[{name,content}]` 最多 300 个文件、合计 4 MB、500 个账号。认桌面 C.le.控制台 的导出（单平台数组、账号迁移包、sub2api、CPA）、`~/.codex/auth.json`、`~/.claude/.credentials.json`、`~/.grok/auth.json`、Copilot `apps.json`、谷歌服务账号 JSON、内核账号文件，以及一行一个的令牌。账号行里的密码一类字段丢掉不传
   - `POST api/platforms/import/preview` `{files}` → `{items:[{platform,platformName,name,file,state:"new"|"exists"|"bad",message}]}`，什么都不写
   - `POST api/platforms/import` `{files, overwrite?}` → `{added:[{id,platform,name,updated?,message?}], skipped:[{platform,name}], failed:[{name,file,message}]}`。已有的默认跳过；覆盖时保留原来的优先级、备注、代理、停用状态
+- 给新平台接导入导出时照这几条：
+  - 账号平台的 id 只用小写字母、数字、`-`。账号文件是一个 JSON 对象，`type` = 平台 id，至少带 `access_token`、`refresh_token`、`private_key`、`token`、`api_key`（非空字符串）或 `service_account`（对象）之一；有邮箱就放 `email`，文件名是 `<平台id>-<邮箱>.json`
+  - 内核收得下的平台：把 id 加进 `transfer.mjs` 的 `ACCEPTED`，就能导入、去重、导出。桌面版里名字不一样的写进 `FROM_DESKTOP` / `TO_DESKTOP`，桌面版字段不一样的在 `walk`（认）和 `portable`（导出）里各加一段
+  - 只有长期令牌、要内核换新的平台，加进 `record` 里算 `stale` 的那张单子
+  - 不经内核管账号文件的平台（自己有服务的）现在不走这套：`preview` 标 `bad`，导出返回 501。要接的话先在这里写清接口再做
+  - 同时补 `NAMES`（预览里显示的名字），从「服务器上没有」的说明里去掉
 - 导出：`POST api/platforms/export` `{platform?, ids?}` → `{name,count,failed,data}`。给 platform 时 data 是账号数组；不给是桌面版「账号迁移包」。文件里有登录信息（代理地址不带），服务器上不落文件，记一条操作记录
 - 自定义平台：`POST api/platforms/custom` `{name,baseUrl,keys:[…],models:["m"|{name,alias}]}`；`PATCH api/platforms/:id` 同字段可选，加 enabled；`DELETE api/platforms/:id`。钥匙只写不读
 - 调度：`GET` / `PATCH api/platforms/settings` `{strategy:"turns"|"first"}`（轮流 / 用完一个再换）
