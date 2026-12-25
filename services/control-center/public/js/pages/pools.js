@@ -26,9 +26,9 @@ export function pools(host, { alive, arg, query }) {
   // ---------- 总览 ----------
   const overviewRow = (p) => {
     const custom = isCustom(p);
-    const cell = (label, value, cls = '') => h('span', { class: `n ${cls}${value ? '' : ' zero'}`, 'data-label': label }, p.locked || custom ? '' : String(value));
+    const cell = (label, value, cls = '') => h('span', { class: `n ${cls}${value ? '' : ' zero'}`, 'data-label': label }, custom ? '' : String(value));
     return h('li', null, h('a', { class: 'prow', href: `#/pools/${encodeURIComponent(p.id)}` },
-      h('span', { class: 'pname' }, h('strong', { class: 'clip', title: p.name }, p.name, p.selfUse && h('span', { class: 'badge' }, '仅自用')), h('small', null, p.locked ? '' : custom ? `${p.keys} 把钥匙 · ${p.models.length ? `${p.models.length} 个模型` : '全部模型'}` : `${p.total} 个账号`)),
+      h('span', { class: 'pname' }, h('strong', { class: 'clip', title: p.name }, p.name, p.selfUse && h('span', { class: 'badge' }, '仅自用')), h('small', null, custom ? `${p.keys} 把钥匙 · ${p.models.length ? `${p.models.length} 个模型` : '全部模型'}` : `${p.total} 个账号`)),
       cell('可用', p.ready), cell('冷却', p.cooling), cell('失效', p.expired, 'expired'), cell('停用', p.off),
       windows(p.windows, { reset: false }),
       h('span', { class: 'todo' }, todos(p).map((t) => h('span', { class: t.tone }, t.text))),
@@ -74,18 +74,6 @@ export function pools(host, { alive, arg, query }) {
   }
 
   // ---------- 单个平台 ----------
-  function unlockForm(p) {
-    const password = h('input', { type: 'password', autocomplete: 'off', required: true, autofocus: true, 'aria-label': `${p.name} 面板密码`, placeholder: '面板密码' });
-    const submit = h('button', { type: 'submit', class: 'btn solid' }, '解锁');
-    return h('form', { class: 'state', onsubmit: async (e) => {
-      e.preventDefault();
-      submit.disabled = true;
-      const res = await attempt(api.post(`${base(p)}/unlock`, { password: password.value }));
-      if (res.ok) { view = null; await run(); }
-      else { submit.disabled = false; password.select(); }
-    } }, h('p', null, '已上锁'), h('div', { class: 'selects' }, password, submit));
-  }
-
   function drop() { view?.dispose?.(); view = null; }
 
   function paintPlatform() {
@@ -97,12 +85,11 @@ export function pools(host, { alive, arg, query }) {
       body.replaceChildren(message ? failed(new Error(message), () => run()) : empty('没有这个平台'));
       return;
     }
-    if (view && view.id === p.id && view.tab === tab && !p.locked) { view.update(p); paintHead(p, back); return; }
+    if (view && view.id === p.id && view.tab === tab) { view.update(p); paintHead(p, back); return; }
     drop();
-    if (p.locked) { paintHead(p, back); body.replaceChildren(unlockForm(p)); return; }
     const tabs = isCore(p) && p.can.aliases !== false && h('nav', { class: 'tabs', 'aria-label': p.name }, [['', '账号'], ['aliases', '模型映射']].map(([t, name]) => h('a', { href: `#/pools/${encodeURIComponent(p.id)}${t ? `?tab=${t}` : ''}`, 'aria-current': tab === t ? 'page' : null }, name)));
     const content = h('div');
-    body.replaceChildren(...[p.message && h('p', { class: 'notice', role: 'alert' }, p.message), tabs, content].filter(Boolean));
+    body.replaceChildren(...[p.message && (isCustom(p) || p.total > 0) && h('p', { class: 'notice', role: 'alert' }, p.message), tabs, content].filter(Boolean));
     view = isCustom(p) ? customView(content, p, ctx) : tab === 'aliases' && tabs ? aliasView(content, p, ctx) : accountsView(content, p, ctx);
     Object.assign(view, { id: p.id, tab });
     paintHead(p, back);
@@ -115,10 +102,10 @@ export function pools(host, { alive, arg, query }) {
     head.replaceChildren(...[
       h('div', { class: 'crumb' }, back, h('h1', null, p.name)),
       search,
-      !p.locked && isCustom(p) && h('button', { type: 'button', class: 'btn', 'data-key': 'edit', onclick: () => customForm(p, ctx) }, '编辑'),
-      !p.locked && p.can.models && h('button', { type: 'button', class: 'btn', 'data-key': 'channel', onclick: () => channelForm(platforms, p, ctx) }, icon('link'), '建线路'),
+      isCustom(p) && h('button', { type: 'button', class: 'btn', 'data-key': 'edit', onclick: () => customForm(p, ctx) }, '编辑'),
+      p.can.models && h('button', { type: 'button', class: 'btn', 'data-key': 'channel', onclick: () => channelForm(platforms, p, ctx) }, icon('link'), '建线路'),
       isCore(p) && p.total > 0 && h('button', { type: 'button', class: 'btn', 'data-key': 'export', onclick: () => exportAccounts({ platform: p.id }, ` ${p.name} 的全部账号`) }, icon('download'), '导出'),
-      !p.locked && canAdd(p) && h('button', { type: 'button', class: 'btn solid', 'data-key': 'add', onclick: () => addAccount(p, ctx) }, icon('plus'), '添加账号'),
+      canAdd(p) && h('button', { type: 'button', class: 'btn solid', 'data-key': 'add', onclick: () => addAccount(p, ctx) }, icon('plus'), '添加账号'),
     ].filter(Boolean));
     if (keep) head.querySelector(`[data-key="${keep}"]`)?.focus();
     if (searching) search.querySelector('input').focus();

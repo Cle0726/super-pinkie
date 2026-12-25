@@ -212,7 +212,7 @@ export function channels(host, { alive }) {
   let reload;
   // 平台能建线路时才有「新线路」
   api.get('platforms').then(({ platforms }) => {
-    if (!alive() || !platforms.some((p) => p.can.models && !p.locked)) return;
+    if (!alive() || !platforms.some((p) => p.can.models)) return;
     head.append(h('button', { type: 'button', class: 'btn solid', 'data-key': 'new', onclick: () => channelForm(platforms, null, { reload: () => reload(true) }) }, icon('plus'), '新线路'));
   }).catch(() => {});
   // 周额度只是表头的参考，取不到就不写

@@ -263,7 +263,7 @@ export function customForm(platform, ctx) {
 
 // ---------- 从平台建线路并指定给哪几档会员 ----------
 export function channelForm(platforms, initial, ctx) {
-  const usable = platforms.filter((p) => p.can.models && !p.locked);
+  const usable = platforms.filter((p) => p.can.models);
   if (!usable.length) return;
   let platform = initial && usable.includes(initial) ? initial : usable[0];
   let turn = 0;

@@ -26,12 +26,12 @@ export const remaining = (a) => (a.quota?.length ? Math.max(0, 100 - Math.max(..
 
 // 要处理的事，level 越小越急
 export function todos(p) {
-  if (p.locked) return [{ level: 1, tone: 'warn', text: '已上锁' }];
   const list = [];
   if (p.message) list.push({ level: 0, tone: 'bad', text: p.message });
   if (isCustom(p)) return p.enabled ? list : [...list, { level: 8, tone: 'faint', text: '已停用' }];
   if (p.total > p.off && !p.ready) list.push({ level: 0, tone: 'bad', text: '没有可用账号' });
   if (p.expired) list.push({ level: 1, tone: 'bad', text: `${p.expired} 个要重新登录` });
+  if (p.checkinFailed) list.push({ level: 3, tone: 'warn', text: `${p.checkinFailed} 个签到失败` });
   if (p.windows.some((w) => w.usedPercent >= 80)) list.push({ level: 2, tone: 'warn', text: '额度快用完' });
   return list;
 }

@@ -1,8 +1,8 @@
 // 中控台本地假环境：后端是真的（createConsole / createPlatforms，同一张路由表），上游全是假的。
 // 只给开发、点验和截图用，没有任何真账号。
 //   node tools/control-center/mock.mjs [端口]      打开 http://127.0.0.1:4178/console/
-// 账号 admin / pinkie；WorkBuddy 面板密码 panel。
-// 看各种状态：/__mock?mode=ok|empty|error|slow|coredown ，/__mock?locked=1|0 ，/__mock?mail=1|0（发信设置填没填）
+// 账号 admin / pinkie。
+// 看各种状态：/__mock?mode=ok|empty|error|slow|coredown ，/__mock?locked=1|0（号池口令对不上） ，/__mock?mail=1|0（发信设置填没填）
 // 发信测试：密码里带 wrong 就失败。
 import http from 'node:http';
 import { createHash } from 'node:crypto';
@@ -218,18 +218,21 @@ async function coreFetch(target, init) {
 }
 
 // ---------- 假 WorkBuddy 号池 ----------
-let panel = 'none'; // 换掉它 = 重新上锁
+let panel = 'none', hubSecret = 'panel'; // 号池口令对不上时整个号池显示报错
 const buddies = Array.from({ length: 36 }, (_, i) => ({
   uid: `wb-${i + 1}`, nickname: `${13800000000 + i * 371234}`, realm: i < 12 ? 'cn' : 'intl', enabled: i !== 17, inCooldown: i % 7 === 3, cooldownFor: i % 7 === 3 ? Math.round(rnd() * 9000) : 0,
   lastError: i % 7 === 3 ? '429 rate limit' : '', expiresAt: i === 29 ? S - 100 : S + 86400 * 20, hasRefreshToken: i !== 29,
   credits: { used: i % 11 === 5 ? 91 : Math.round(rnd() * 70), size: 100, updated_at: S - Math.floor(rnd() * 2000) },
+  autoCheckin: i !== 17 && i % 13 !== 6,
+  checkin: i % 13 === 8 ? null : { at: S - 3600 * (i % 9 === 4 ? 2 : 9), ok: i % 9 !== 4, msg: i % 9 === 4 ? 'HTTP 500' : 'ok' },
 }));
 async function hubFetch(target, init) {
   const url = new URL(target), at = `${init.method} ${url.pathname}`, body = init.body ? JSON.parse(init.body) : {};
-  if (at === 'POST /panel/login') { if (body.password !== 'panel') return jsonReply({}, 401); panel = `panel-${Date.now()}`; return jsonReply({ token: panel }); }
+  if (at === 'POST /panel/login') { if (body.password !== hubSecret) return jsonReply({}, 401); panel = `panel-${Date.now()}`; return jsonReply({ token: panel }); }
   if (init.headers['X-Panel-Token'] !== panel) return jsonReply({}, 401);
   if (url.pathname === '/accounts') return jsonReply({ accounts: mode === 'empty' ? [] : buddies.filter((b) => b.realm === url.searchParams.get('realm')) });
-  if (at === 'POST /accounts/set') { buddies.find((b) => b.uid === body.uid).enabled = body.enabled; return jsonReply({}); }
+  if (at === 'POST /accounts/set') { Object.assign(buddies.find((b) => b.uid === body.uid), 'enabled' in body ? { enabled: body.enabled } : { autoCheckin: body.autoCheckin }); return jsonReply({}); }
+  if (at === 'POST /accounts/checkin') { const one = buddies.find((b) => b.uid === body.uid), ok = one.uid !== 'wb-5'; one.checkin = { at: Math.floor(Date.now() / 1000), ok, msg: ok ? 'ok' : 'HTTP 500' }; return jsonReply({ results: [{ uid: one.uid, ...(ok ? { ok, msg: 'ok' } : { ok, error: 'HTTP 500' }) }] }); }
   if (url.pathname === '/accounts/login/start') { logins.set('wb', { at: Date.now() }); return jsonReply({ state: 'wb', url: 'https://auth.example.com/workbuddy' }); }
   if (url.pathname === '/accounts/login/poll') return jsonReply({ status: Date.now() - logins.get('wb').at > 8000 ? 'ok' : 'pending' });
   return jsonReply({});
@@ -238,7 +241,7 @@ async function hubFetch(target, init) {
 // ---------- 真后端 ----------
 const relay = createRelay({ base: 'http://relay', token: ADMIN, fetchImpl: relayFetch });
 const db = new DatabaseSync(':memory:'), links = new DatabaseSync(':memory:');
-const hub = workbuddyPool({ base: 'http://hub', fetchImpl: hubFetch }), aws = awsPool({ relay });
+const hub = workbuddyPool({ base: 'http://hub', password: async () => 'panel', fetchImpl: hubFetch }), aws = awsPool({ relay });
 const core = createCore({ base: 'http://core', password: 'mock-core', fetchImpl: coreFetch });
 // 第二个内核（CodeBuddy、Kiro）：几个假账号
 const extraFiles = { 'workbuddy-a.json': { type: 'workbuddy', site: 'workbuddy', uid: 'a', display_name: '13800001111' }, 'workbuddy-b.json': { type: 'workbuddy', site: 'workbuddy', uid: 'b', display_name: '13900002222' }, 'workbuddy-c.json': { type: 'workbuddy', site: 'workbuddy-ai', uid: 'c', display_name: 'pinkie@example.com' }, 'cursor-a.json': { type: 'cursor', email: 'pinkie@example.com' }, 'kiro-a.json': { type: 'kiro', email: 'builder@example.com' }, 'kiro-b.json': { type: 'kiro', email: 'second@example.com', disabled: true } };
@@ -306,8 +309,8 @@ http.createServer(async (req, res) => {
       if (url.searchParams.get('mail') === '1') mailOptions.forEach(([k, v]) => options.set(k, v));
     }
     if (url.searchParams.has('locked')) {
+      hubSecret = url.searchParams.get('locked') === '1' ? `changed-${Date.now()}` : 'panel';
       if (url.searchParams.get('locked') === '1') panel = `locked-${Date.now()}`;
-      else await hub.unlock('panel');
     }
     return send(200, { mode });
   }

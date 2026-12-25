@@ -43,8 +43,8 @@
 - `POST api/channels/:id/test` `{model}` → `{ok,latencyMs,message}`
 
 ## 号池（来自 C.le.控制台 的能力）
-- `GET api/pools` → `[{id:"gpt"|"workbuddy"|"aws",name,canLogin,canToggle,locked,message?,accounts:[{id,name,plan,enabled,state:"ready"|"cooling"|"expired"|"off",quota:[{name:"5 小时"|"每周"|"积分",usedPercent,resetsAt}],resumesAt,checkedAt,message}]}]`
-- locked = true 时先让管理员输一次面板密码：`POST api/pools/:pool/unlock` `{password}`（目前只有 workbuddy，服务重启后要再输）
+- `GET api/pools` → `[{id:"gpt"|"workbuddy"|"aws",name,canLogin,canToggle,message?,accounts:[{id,name,plan,enabled,state:"ready"|"cooling"|"expired"|"off",quota:[{name:"5 小时"|"每周"|"积分",usedPercent,resetsAt}],resumesAt,checkedAt,message}]}]`
+- WorkBuddy 号池的面板口令由中控台自己读、自己登录（见下面「WorkBuddy 号池」），页面上不问
 - `PATCH api/pools/:pool/accounts/:id` `{enabled}`
 - `POST api/pools/:pool/accounts/:id/refresh`
 - `POST api/pools/:pool/login` → `{url,userCode?,loginId}`；`GET api/pools/:pool/login/:loginId` → `{state:"waiting"|"done"|"failed",message}`。不支持的号池返回 501
@@ -52,14 +52,14 @@
 ## 平台（新，替代「号池」；旧 `pools` 接口在新页面上线后删）
 平台分两种：`kind: "account"` 里面是账号；`kind: "custom"` 里面是钥匙和模型：自定义兼容平台，或带 `maker`（`claude` / `gemini`）的官方钥匙，官方的没有地址，`models` 空就是全部。按钮照 `can` 和 `flow` 显示，没有的能力不显示。
 - `GET api/platforms` → `{message, platforms:[…]}`。`message` 不空 = 平台内核没回应（老平台照样有）。
-  账号平台：`{id,name,kind:"account",flow:"web"|"device"|null,can:{toggle,refresh,remove,edit,models},locked,message,ready,cooling,expired,off,total,windows:[{name,usedPercent,resetsAt}]}`。windows = 整个平台每个额度窗口的平均用量
+  账号平台：`{id,name,kind:"account",flow:"web"|"device"|null,can:{toggle,refresh,remove,edit,models,checkin?},message,checkinFailed?,ready,cooling,expired,off,total,windows:[{name,usedPercent,resetsAt}]}`。windows = 整个平台每个额度窗口的平均用量
   自定义平台：同上再加 `{baseUrl,enabled,keys:数量,models:[{name,alias}]}`
 - `GET api/platforms/:id/accounts` → `{accounts:[{id,name,plan,enabled,state:"ready"|"cooling"|"expired"|"off",quota:[{name,usedPercent,resetsAt}],resumesAt,checkedAt,checking,message,priority,note,group,tags:[],success,failed,addedAt}]}`。额度在后面慢慢补，`checking` 为 true 时隔几秒再取一次；success / failed 可能是 null
 - `PATCH api/platforms/:id/accounts` `{ids:[…], enabled?, group?, tags?, priority?, note?, proxyUrl?}` → `{done:[id], failed:[{id,message}]}`。一次最多 500 个；`can.edit` 为 false 的平台只能改 enabled / group / tags；代理只写不读
 - `POST api/platforms/:id/accounts/refresh` `{ids}`、`POST api/platforms/:id/accounts/remove` `{ids}` → 同上
 - `GET api/platforms/:id/models` → `{models:[…]}`
 - `GET api/platforms/:id/aliases` → `[{name,alias,keep}]`；`PUT` `{aliases:[…]}` 整组替换，keep = 原名也保留
-- `POST api/platforms/:id/unlock` `{password}`：`locked` 为 true 时（目前只有 workbuddy）
+- 签到（目前只有 workbuddy）：`POST api/platforms/:id/accounts/checkin` `{ids}` → `{done,failed}`；账号带 `checkin:{auto:bool|null,at,ok:bool|null,message}`，`PATCH …/accounts` `{ids,autoCheckin}` 开关。auto = null 表示号池还没打补丁
 - 加账号：`POST api/platforms/:id/login` `{}` → `{loginId,url,userCode,flow}`；`GET api/platforms/:id/login/:loginId` → `{state:"waiting"|"done"|"failed",message}`，3 秒一问。
   flow = device：显示 userCode，打开 url 填它。flow = web：打开 url 登录，最后浏览器会停在打不开的 localhost 页面，把整条地址贴回来 → `POST api/platforms/:id/login/:loginId/callback` `{url}`（workbuddy 不用贴，返回 501）
 - 导入（`transfer.mjs`，只给账号平台和 Claude 官方钥匙）：`files:[{name,content}]` 最多 300 个文件、合计 4 MB、500 个账号。认桌面 C.le.控制台 的导出（单平台数组、账号迁移包、sub2api、CPA）、`~/.codex/auth.json`、`~/.claude/.credentials.json`、`~/.grok/auth.json`、Copilot `apps.json`、谷歌服务账号 JSON、内核账号文件，以及一行一个的令牌。账号行里的密码一类字段丢掉不传
@@ -114,3 +114,8 @@
 平台行带 `selfUse: true`：线路不能挂会员档位。后端在写线路的最底层拦（`self-use.mjs`：`cursor/` 模型、路由到它的、地址是 Qoder 容器的），返回 400「这个平台只能自己用，不能给会员。」；新线路放在中转站的 `default` 分组。
 - 导入导出认 `{type:"cursor", access_token, refresh_token, email?}`；带非官方接口地址的不收。
 - Qoder 的 `flow` 是 `token`：打开官网令牌页，把访问令牌从 `POST api/platforms/qoder/login/:loginId/callback` `{url: 令牌}` 交回来，只写不读。没有账号文件，不能导入导出。中控台配了 `QODER_PROXY_KEY` 才出现。
+
+## WorkBuddy 号池
+
+面板口令放在服务器上：环境变量 `HUB_PASSWORD`，或文件 `HUB_PASSWORD_FILE`（默认数据目录下的 `hub-password`）。
+每次登录时读，掉线（401）自动重登一次；口令不对 5 分钟内不再试同一个。上线步骤见 `services/wb-hub/README.md`。

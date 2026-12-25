@@ -1,6 +1,6 @@
 // 一个平台的账号表：搜索、筛选、排序、多选批量、单个详情。几百行也直接画，屏幕外的行不排版。
 import { api } from '../api.js';
-import { h, icon, empty, failed, loading, toast, confirm, attempt, modal } from '../ui.js';
+import { h, icon, empty, failed, loading, toast, confirm, attempt, modal, toggle } from '../ui.js';
 import { ago, stamp, until, int, date } from '../fmt.js';
 import { STATES, stateOf, base, counts, remaining, windows, canAdd } from './model.js';
 import { addAccount, exportAccounts } from './forms.js';
@@ -16,6 +16,15 @@ const SORTS = {
   priority: ['优先级', (a, b) => (b.priority ?? 0) - (a.priority ?? 0) || byName(a, b)],
 };
 const BATCH = 500; // 后端一次最多收这么多
+// 签到一格：成没成、什么时候。号池没打补丁时只知道时间。
+const signed = (c) => {
+  if (!c) return null;
+  const when = c.at ? stamp(c.at) : '';
+  if (c.ok === false) return ['失败', 'bad', when];
+  if (c.auto === false) return ['已关', 'faint', when];
+  if (!when) return ['还没签', 'faint', ''];
+  return c.ok ? ['已签', '', when] : ['上次', 'faint', when];
+};
 // 切走再回来，筛选还在
 const memory = new Map();
 
@@ -101,6 +110,8 @@ export function accountsView(host, initial, ctx) {
   }
   const change = (ids, body, done) => act('patch', '', ids, body, done);
   const refresh = (ids) => act('post', '/refresh', ids, {}, ids.length > 1 ? `已刷新 ${ids.length} 个` : '已刷新');
+  const checkin = (ids) => act('post', '/checkin', ids, {}, ids.length > 1 ? `已签到 ${ids.length} 个` : '已签到');
+  const switchable = () => platform.can.checkin && accounts.some((a) => a.checkin && a.checkin.auto !== null);
   async function remove(ids) {
     const name = ids.length === 1 ? account(ids[0]).name : `${ids.length} 个账号`;
     if (!(await confirm({ title: `删除 ${name}？`, detail: '删除后要重新添加', action: '删除' }))) return false;
@@ -133,6 +144,9 @@ export function accountsView(host, initial, ctx) {
         if (await confirm({ title: `停用 ${selected.size} 个账号？`, action: '停用' })) await change(ids(), { enabled: false }, `已停用 ${selected.size} 个`);
       }),
       platform.can.refresh && button('刷新', () => refresh(ids())),
+      platform.can.checkin && button('签到', () => checkin(ids())),
+      switchable() && button('开自动签到', () => change(ids(), { autoCheckin: true }, '已打开')),
+      switchable() && button('关自动签到', () => change(ids(), { autoCheckin: false }, '已关掉')),
       button('分组', () => askDialog(`${selected.size} 个账号的分组`, '分组名', '', (v) => change(ids(), { group: v }, '已分组'))),
       button('标签', () => askDialog(`${selected.size} 个账号的标签`, '标签，空格分开', '', (v) => change(ids(), { tags: splitTags(v) }, '标签已改'))),
       platform.can.edit && button('导出', () => exportAccounts({ platform: platform.id, ids: ids() }, ` ${selected.size} 个账号`)),
@@ -151,6 +165,7 @@ export function accountsView(host, initial, ctx) {
 
   function cells(a) {
     const s = stateOf(a);
+    const sign = platform.can.checkin && signed(a.checkin);
     return [
       check(selected.has(a.id), `选中 ${a.name}`, (on) => { if (on) selected.add(a.id); else selected.delete(a.id); paintSelection(); }),
       h('span', { class: 'aname' }, h('strong', { class: 'clip', title: a.name }, a.name), h('small', { class: 'clip', title: a.note || '' }, [a.plan, a.group, ...a.tags, a.note].filter(Boolean).join(' · '))),
@@ -158,6 +173,7 @@ export function accountsView(host, initial, ctx) {
         h('small', null, a.checking ? '查询中' : s === 'cooling' && a.resumesAt ? `${until(a.resumesAt)}恢复` : a.checkedAt ? `${ago(a.checkedAt)}查过` : '')),
       a.quota.length ? windows(a.quota) : h('div', { class: 'windows' }),
       platform.can.edit && h('span', { class: 'aprio', title: '优先级' }, a.priority || ''),
+      platform.can.checkin && h('span', { class: 'asign', title: a.checkin?.message || '' }, sign && [h('span', { class: sign[1] }, sign[0]), h('small', null, sign[2])]),
       h('span', { class: 'aerr clip', title: a.message }, a.message && h('span', { class: s === 'expired' ? 'bad' : '' }, a.message)),
     ];
   }
@@ -204,6 +220,7 @@ export function accountsView(host, initial, ctx) {
       groups.length > 0 && pick('分组', 'group', groups.map((g) => [g, g]), '全部分组'),
       tags.length > 0 && pick('标签', 'tag', tags.map((g) => [g, g]), '全部标签'),
       pick('排序', 'sort', Object.entries(SORTS).filter(([k]) => k !== 'priority' || platform.can.edit).map(([k, [t]]) => [k, t])),
+      platform.can.checkin && accounts.length > 0 && h('button', { type: 'button', class: 'btn small', 'data-key': 'checkin-all', onclick: async (e) => { e.currentTarget.disabled = true; await checkin(accounts.map((a) => a.id)); } }, '全部签到'),
     ].filter(Boolean));
   }
 
@@ -222,12 +239,13 @@ export function accountsView(host, initial, ctx) {
       host.replaceChildren(h('div', { class: 'panel' }, empty(platform.message || '还没有账号', canAdd(platform) && h('button', { type: 'button', class: 'btn solid', onclick: () => addAccount(platform, ctx) }, '添加账号'))));
       return;
     }
-    table.className = `accounts panel${platform.can.edit ? '' : ' no-priority'}`;
+    table.className = `accounts panel${platform.can.edit ? '' : ' no-priority'}${platform.can.checkin ? ' has-checkin' : ''}`;
     listHead.replaceChildren(...[
       check(false, '全选当前列表', (on) => { shown.forEach((a) => (on ? selected.add(a.id) : selected.delete(a.id))); paintSelection(); }),
       h('span', { class: 'head-label' }, '全选'),
       h('span', null, '账号'), h('span', null, '状态'), h('span', null, '额度已用'),
       platform.can.edit && h('span', { class: 'aprio' }, '优先级'),
+      platform.can.checkin && h('span', { class: 'asign' }, '签到'),
       h('span', null, '最近错误'),
     ].filter(Boolean));
     list.replaceChildren(...shown.map(row));
@@ -311,6 +329,8 @@ export function accountsView(host, initial, ctx) {
         h('p', null, h('span', { class: `state-dot ${s}` }, STATES[s]), a.plan && h('span', { class: 'faint' }, ` · ${a.plan}`)),
         h('dl', { class: 'kv' }, [
           s === 'cooling' && a.resumesAt && ['恢复', stamp(a.resumesAt)],
+          a.checkin && ['上次签到', h('span', { class: a.checkin.ok === false ? 'bad' : '' }, a.checkin.at ? `${stamp(a.checkin.at)}${a.checkin.ok === null ? '' : a.checkin.ok ? ' 成功' : ` ${a.checkin.message}`}` : '还没签')],
+          a.checkin && a.checkin.auto !== null && ['自动签到', toggle(a.checkin.auto, '自动签到', (on) => change([a.id], { autoCheckin: on }, on ? '已打开' : '已关掉'))],
           a.message && ['最近错误', h('span', { class: s === 'expired' ? 'bad' : '' }, a.message)],
           ['上次检查', a.checking ? '查询中' : a.checkedAt ? ago(a.checkedAt) : '从未'],
           a.success !== null && ['请求', `成功 ${int(a.success)} · 失败 ${int(a.failed)}`],
@@ -322,6 +342,7 @@ export function accountsView(host, initial, ctx) {
           platform.can.remove && h('button', { type: 'button', class: 'btn danger', 'data-key': 'delete', onclick: () => remove([a.id]) }, icon('trash'), '删除'),
           platform.can.edit && h('button', { type: 'button', class: 'btn', 'data-key': 'export', onclick: () => exportAccounts({ platform: platform.id, ids: [a.id] }, ` ${a.name}`) }, icon('download'), '导出'),
           s === 'expired' && platform.flow && h('button', { type: 'button', class: 'btn', 'data-key': 'relogin', onclick: () => { view.close(); addAccount(platform, ctx); } }, '重新登录'),
+          platform.can.checkin && h('button', { type: 'button', class: 'btn', 'data-key': 'checkin', onclick: async (e) => { e.currentTarget.disabled = true; await checkin([a.id]); draw(); } }, '签到'),
           platform.can.refresh && h('button', { type: 'button', class: 'btn', 'data-key': 'refresh', onclick: async (e) => { e.currentTarget.disabled = true; await refresh([a.id]); draw(); } }, icon('refresh'), '刷新'),
           platform.can.toggle && h('button', { type: 'button', class: `btn ${a.enabled ? '' : 'solid'}`, 'data-key': 'flip', onclick: async () => {
             if (a.enabled && !(await confirm({ title: `停用 ${a.name}？`, detail: '停用后不再从这个账号取额度', action: '停用' }))) return;
