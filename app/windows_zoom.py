@@ -147,6 +147,11 @@ class PageZoom:
         except OSError as error:
             self.log("launcher", f"text size not saved: {error}")
 
+    def choose_soon(self, scale):
+        """From any thread: the page's calls do not arrive on the window's own."""
+        from System import Action
+        self.native.BeginInvoke(Action(lambda: self.choose(scale)))
+
     def changed(self, *_):
         # Our own changes arrive here too; what is left is Ctrl+wheel. Setting the
         # same value from the host makes it stay after the page navigates.

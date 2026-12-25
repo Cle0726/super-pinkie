@@ -109,6 +109,18 @@ class TextSizeTest(unittest.TestCase):
         window.native.LocationChanged.fire(None, None)
         self.assertAlmostEqual(window.native.webview.ZoomFactor, 1.1, 3)
 
+    def test_settings_page_sets_it_and_nonsense_is_refused(self):
+        from app.windows_native import WindowsNative
+        sizes = []
+        bridge = SimpleNamespace(_window=SimpleNamespace(_pinkie_page_zoom=SimpleNamespace(choose_soon=sizes.append)))
+        native = WindowsNative(bridge)
+        self.assertEqual(native.handle({"type": "setTextSize", "percent": 125}), {"ok": True})
+        for wrong in (None, True, "125", 0, 900):
+            self.assertEqual(native.handle({"type": "setTextSize", "percent": wrong}), {"ok": False})
+        bridge._window = None
+        self.assertEqual(native.handle({"type": "setTextSize", "percent": 110}), {"ok": False})
+        self.assertEqual(sizes, [1.25])
+
     def test_unreadable_display_and_broken_file_fall_back_to_normal(self):
         self.path.parent.mkdir()
         self.path.write_text("{", encoding="utf-8")
