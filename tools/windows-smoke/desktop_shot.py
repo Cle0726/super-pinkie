@@ -41,7 +41,7 @@ def capture(pid, prefix, verify=False, maximize=False):
         pass
     windows = []
     def find(hwnd, _):
-        if (win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd) == '超級碧琪'
+        if (win32gui.IsWindowVisible(hwnd) and win32gui.GetWindowText(hwnd) == 'Super Pinkie'
                 and win32process.GetWindowThreadProcessId(hwnd)[1] in family):
             windows.append(hwnd)
     win32gui.EnumWindows(find, None)

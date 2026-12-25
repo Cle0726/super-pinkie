@@ -214,7 +214,7 @@ echo "DID_CHANGE=${{DID_CHANGE:-unset}}"
 
         self.assertEqual(result.returncode, 0, result.stderr)
         content = self.index_file.read_text(encoding="utf-8")
-        self.assertIn("<title>超級碧琪</title>", content)
+        self.assertIn("<title>Super Pinkie</title>", content)
         self.assertNotIn("Old Title", content)
 
     def test_sets_did_change_when_bundle_py_changes_the_manifest_hash(self):

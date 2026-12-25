@@ -348,6 +348,15 @@ sed \
   -e "s/@VERSION@/$VERSION/g" \
   "$SCRIPT_DIR/Info.plist.in" > "$CONTENTS/Info.plist"
 
+# Shown as Super Pinkie while the bundle stays 超級碧琪.app (the updater finds it
+# by path). macOS only uses a localized name when the Info.plist name still
+# matches the file name, so the new name lives in InfoPlist.strings.
+for lproj in en zh-Hans zh-Hant; do
+  mkdir -p "$CONTENTS/Resources/$lproj.lproj"
+  printf '"CFBundleDisplayName" = "Super Pinkie";\n"CFBundleName" = "Super Pinkie";\n' \
+    > "$CONTENTS/Resources/$lproj.lproj/InfoPlist.strings"
+done
+
 run_with_isolated_home "$PYTHON_DRIVER" "$REPO_ROOT/tools/macos-package/check_runtime.py" \
   --resource-root "$CONTENTS/Resources/SuperPinkie" --node "$RUNTIME_ROOT/bin/node" \
   --metre-roles-snapshot "$OUTPUT_ROOT/macos-metre-roles-runtime.json"
