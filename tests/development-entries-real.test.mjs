@@ -12,7 +12,7 @@ test('学习台开发中入口：点击、键盘和分屏均不跳转；不挂�
   const headFragment = fs.readFileSync(injection('laolao-head.fragment.html'), 'utf8');
   assert.doesNotMatch(headFragment, /<(?:script|link)\b[^>]*laolao-learning-reminder/i);
 
-  const browser = await launchRealBrowser();
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   t.after(() => browser.close());
   const context = await browser.newContext({viewport: {width: 1280, height: 800}});
   t.after(() => context.close());

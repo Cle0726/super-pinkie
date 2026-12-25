@@ -447,7 +447,7 @@ browserCase('followUpMode toggles between steer and queue while busy and resets 
   assert.equal(sendBtn.classList.contains('chat-send-btn--queue'), false);
 });
 
-test('steering layer delegates only to native queue actions, never a parallel chat.send',async()=>{
+test('classic immediate follow-up aborts the old run and retries exactly the chosen queue item after terminal',async()=>{
   const {withNativeQueueSteer}=await nativeUi;
   await withNativeQueueSteer(async page=>{
     const proof=await page.evaluate(()=>{
@@ -457,26 +457,46 @@ test('steering layer delegates only to native queue actions, never a parallel ch
       window.__fake.state.activeRuns.add('synthetic-active');
       window.__fake.setTransport({autoCompleteNormal:false});
       st.connected=true;st.chatRunId='synthetic-active';st.chatStream='synthetic running';
-      st.chatQueue=[{id:'q-native',text:'synthetic queued draft',sessionKey:st.sessionKey}];
-      st.steerQueuedChatMessage=async function(id){calls.push(['steer',id,this===st]);st.chatQueue=st.chatQueue.map(item=>item.id===id?{...item,kind:'steered',pendingRunId:st.chatRunId}:item);pane.requestUpdate();return {status:'accepted'};};
-      st.handleAbortChat=async()=>{calls.push(['abort']);};
-      st.retryQueuedChatMessage=async()=>{calls.push(['retry']);};
+      const chosen={id:'q-native',text:'synthetic queued draft',sessionKey:st.sessionKey,attachments:[{id:'synthetic-attachment',type:'image',dataUrl:'data:image/png;base64,eA=='}]};
+      const other={id:'q-other',text:'other queued draft',sessionKey:st.sessionKey};
+      st.chatQueue=[other,chosen];
+      window.__queueNativeChosen=chosen;
+      window.__queueNativeOther=other;
+      st.steerQueuedChatMessage=async function(id){calls.push(['steer',id,this===st]);return {status:'accepted'};};
+      st.handleAbortChat=async function(options){calls.push(['abort',this===st,options?.preserveDraft,st.chatRunId,st.chatQueue[0]===chosen]);};
+      st.retryQueuedChatMessage=async function(id){
+        const item=st.chatQueue.find(entry=>entry.id===id);
+        calls.push(['retry',id,this===st,st.chatRunId,!!st.chatStream,item===chosen,item?.sessionKey===st.sessionKey,item?.attachments===chosen.attachments]);
+        st.chatQueue=st.chatQueue.filter(entry=>entry!==item);
+        pane.requestUpdate();
+      };
       window.__laolaoQueueRecovery={pruneDelivered:async()=>[]};
       pane.requestUpdate();
       return {legacy:!!window.__laolaoQueueSteer};
     });
     assert.equal(proof.legacy,false);
-    const row=page.locator('.chat-queue__item').first();
+    const row=page.locator('.chat-queue__item').filter({hasText:'synthetic queued draft'});
+    const otherRow=page.locator('.chat-queue__item').filter({hasText:'other queued draft'});
     await row.waitFor({timeout:5000});
-    // Preserve the actual Lit-owned message label and its binding markers.
-    const originalBinding=await row.evaluate(el=>{const label=el.querySelector('.chat-queue__text');const nodes=[...label.childNodes];window.__queueNativeBinding={label,nodes};return {text:label.textContent,markers:nodes.filter(n=>n.nodeType===8).length};});
+    // Retain the Lit binding check. The selected row is intentionally hidden while
+    // it interrupts the run; its unaffected sibling must retain its own binding.
+    const originalBinding=await row.evaluate(el=>{const label=el.querySelector('.chat-queue__text');return {text:label.textContent,markers:[...label.childNodes].filter(n=>n.nodeType===8).length};});
     assert.match(originalBinding.text,/synthetic queued draft/);
     assert.ok(originalBinding.markers>0,'real Lit binding must be present');
+    const siblingBinding=await otherRow.evaluate(el=>{const label=el.querySelector('.chat-queue__text');const nodes=[...label.childNodes];window.__queueNativeBinding={label,nodes};return {text:label.textContent,markers:nodes.filter(n=>n.nodeType===8).length};});
+    assert.ok(siblingBinding.markers>0,'other Lit binding must be present');
     await row.locator('.chat-queue__steer').click({timeout:5000});
     await page.waitForFunction(()=>window.__queueNativeCalls.length>0,null,{timeout:5000});
     const result=await page.evaluate(()=>({calls:window.__queueNativeCalls,run:document.querySelector('openclaw-chat-pane').state.chatRunId,parallel:window.__fake.log.slice(window.__queueNativeLogStart).filter(e=>['steer-request','normal-send','chat-send-error'].includes(e.kind)).length}));
-    assert.deepEqual(result,{calls:[['steer','q-native',true]],run:'synthetic-active',parallel:0});
+    // #468/#1669: immediate follow-up cancels the original turn, not a same-run steer.
+    assert.deepEqual(result,{calls:[['abort',true,true,'synthetic-active',true]],run:'synthetic-active',parallel:0});
+    await row.waitFor({state:'detached'});
+    await page.evaluate(()=>{const pane=document.querySelector('openclaw-chat-pane'),st=pane.state;st.chatRunId=null;st.chatStream=null;st.chatSending=false;window.__fake.state.activeRuns.delete('synthetic-active');pane.requestUpdate();});
+    await page.waitForFunction(()=>window.__queueNativeCalls.some(call=>call[0]==='retry'),null,{timeout:5000});
+    await page.waitForFunction(()=>document.querySelector('openclaw-chat-pane').queueSteer.diagnostics().pendingInterrupts===0,null,{timeout:5000});
+    const final=await page.evaluate(()=>{const st=document.querySelector('openclaw-chat-pane').state;return {calls:window.__queueNativeCalls,queue:st.chatQueue.map(item=>item.id),otherRetained:st.chatQueue[0]===window.__queueNativeOther,parallel:window.__fake.log.slice(window.__queueNativeLogStart).filter(e=>['steer-request','normal-send','chat-send-error'].includes(e.kind)).length};});
+    assert.deepEqual(final,{calls:[['abort',true,true,'synthetic-active',true],['retry','q-native',true,null,false,true,true,true]],queue:['q-other'],otherRetained:true,parallel:0});
     const binding=await page.evaluate(()=>{const {label,nodes}=window.__queueNativeBinding;return {connected:label.isConnected,retained:nodes.every(n=>n.parentNode===label),text:label.textContent};});
-    assert.deepEqual(binding,{connected:true,retained:true,text:originalBinding.text});
+    assert.deepEqual(binding,{connected:true,retained:true,text:siblingBinding.text});
   });
 });
