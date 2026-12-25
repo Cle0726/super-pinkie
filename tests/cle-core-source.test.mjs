@@ -11,7 +11,7 @@ function fixture(t) {
   t.after(() => fs.rmSync(repoRoot, {recursive: true, force: true}));
   const cacheDir = path.join(repoRoot, 'cache');
   fs.mkdirSync(cacheDir);
-  const version = '2027.1.5';
+  const version = '2027.1.6';
   const asset = `cle-core-v${version}.tgz`;
   const payload = Buffer.from('synthetic official archive identity fixture');
   const digest = crypto.createHash('sha256').update(payload).digest('hex');
