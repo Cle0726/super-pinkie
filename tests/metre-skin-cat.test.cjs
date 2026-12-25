@@ -430,14 +430,31 @@ test('Metre entry is a text-only button; the board skeleton has all slots, place
   assert.match(skin, /aside\.sidebar::after \{ content: none !important/, '侧栏那条亮线去掉了');
 });
 
-test('Metre 背景脚本由内核加载，产品保留背景层叠规则', () => {
+test('Metre 背景与背景层叠规则由原生内核加载', async () => {
   for (const file of ['laolao-head.fragment.html', 'regions.json']) {
-    assert.doesNotMatch(read(INJ + file), /laolao-metre-backdrop\.js/);
+    assert.doesNotMatch(read(INJ + file), /laolao-metre-backdrop\.(js|css)/);
   }
-  const head = read(INJ + 'laolao-head.fragment.html');
-  assert.match(head, /laolao-metre-backdrop\.css/);
-  const css = read(INJ + 'laolao-metre-backdrop.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  // Inspect precisely the packaged backdrop owner, preserving the adjoining
+  // skin's unrelated rules. The native palette and layers must still be plain.
+  const {metreNativeRules} = await import('./helpers/metre-native-style-subsets.mjs');
+  const rules = await metreNativeRules();
+  const start = rules.findIndex(r => r.selector === 'html:not([data-laolao-mode="metre"]) .pk-metre-backdrop');
+  const end = rules.findIndex((r,i) => i>start && r.selector?.includes('[data-pk-metre-backdrop]') &&
+    r.selector.endsWith(':is(aside.sidebar, .sidebar-shell, .shell-nav, .topbar, .dashboard-header)') &&
+    /background:\s*var\(--metre-bg\)/.test(r.text));
+  assert.ok(start>=0 && end>start,'原生背景层叠样式的边界');
+  const owner=rules.slice(start,end+1);
+  const css=owner.map(r=>r.text).join('\n');
   assert.doesNotMatch(css.replace(/pinkie/gi, ''), /gradient|box-shadow|filter|#e94f91|pink/i, '不发光、不用渐变、不用碧琪的色');
+  assert.equal(owner[0].decl.display,'none','非 Metre 不画背景');
+  const day=owner.find(r=>r.selector==='.pk-metre-backdrop')?.decl;
+  assert.deepEqual([day?.position,day?.['z-index'],day?.['pointer-events'],day?.['image-rendering']],['fixed','-1','none','pixelated']);
+  const palette=r=>Object.fromEntries(Object.entries(r).filter(([k])=>k.startsWith('--bd-')));
+  assert.deepEqual(palette(day),{'--bd-off':'#e7e5df','--bd-line':'#dddad3','--bd-note':'#9c988f','--bd-past':'#d2cfc7','--bd-ink':'#4a4741','--bd-accent':'#2f4bb0'});
+  const night=owner.find(r=>r.selector?.includes('[data-pinkie-night] .pk-metre-backdrop'))?.decl;
+  assert.deepEqual(palette(night),{'--bd-off':'#22221f','--bd-line':'#2d2c29','--bd-note':'#5e5b54','--bd-past':'#363531','--bd-ink':'#a9a59b','--bd-accent':'#8496e6'});
+  assert.ok(owner.some(r=>r.decl?.['--pk-metre-backdrop-solid-bg']==='var(--metre-bg)'),'侧栏和控件保留谱纸实底');
+  assert.ok(owner.some(r=>r.selector?.includes('.chat-thread') && r.decl?.['--metre-bg']==='transparent' && r.decl?.['background-image']==='none'),'对话区表面让出点阵');
 });
 
 // ---------- 11-15 第六版：切换进 Metre 的「预备拍」过场、首页速度记号、看板亮在点阵上 ----------
