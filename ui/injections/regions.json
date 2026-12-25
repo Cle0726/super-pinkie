@@ -69,9 +69,7 @@
         ".laolao-mode-menu"
       ],
       "files": [
-        "laolao-mode-switcher.js",
-        "laolao-mode-transition-fx.css",
-        "laolao-mode-transition-fx.js"
+        "laolao-mode-switcher.js"
       ]
     },
     {
@@ -117,7 +115,6 @@
         "laolao-process-card.css",
         "laolao-process-card.js",
         "laolao-tool-rows.css",
-        "laolao-tool-stream.css",
         "laolao-tool-stream.js",
         "vendor/openui/lang-core.js",
         "laolao-message-actions.css",
