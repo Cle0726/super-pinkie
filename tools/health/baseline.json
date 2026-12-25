@@ -367,7 +367,7 @@
     "ui/injections/laolao-head.fragment.html": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 85,
+      "lines": 84,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1352,19 +1352,6 @@
       "windowGlobals": 1,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-tuning.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 169,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-web-gpt-collab.js": {
       "important": 4,
       "importantIndirect": 0,
@@ -1420,7 +1407,7 @@
     "ui/injections/regions.json": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 256,
+      "lines": 255,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
