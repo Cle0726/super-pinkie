@@ -2,10 +2,19 @@ import {metreKeysCss} from './helpers/metre-native-style-subsets.mjs';
 import {after, before, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {openBackstageHarness,openBackstagePage} from './helpers/metre-native-backstage.mjs';
+import {waitFirstFrame} from './helpers/browser-first-frame.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
-let harness;
-before(async()=>{harness=await openBackstageHarness();},{timeout:120_000});
-after(async()=>{await harness?.close();});
+let browser, harness;
+before(async () => {
+  browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
+  await waitFirstFrame(browser, 'metre-backstage-sync');
+  harness = await openBackstageHarness({browser});
+}, {timeout: 120_000});
+after(async () => {
+  try { await harness?.close(); }
+  finally { await browser?.close(); }
+});
 const redraw=page=>page.evaluate(()=>window.dispatchEvent(new CustomEvent('pinkie:run-view',{detail:{}})));
 const titles=page=>page.evaluate(()=>[...document.querySelectorAll('.pk-bs__pop .pk-bs__seg')].map(n=>n.title).join(' '));
 const hasSync=page=>page.evaluate(()=>Boolean(document.querySelector('.pk-bs__pop .pk-bs__sync')));

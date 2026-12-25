@@ -106,7 +106,20 @@ test('the undo bar this skins is still the one archiveWithUndo shows (hover 归�
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.setContent('<html data-laolao-mode="metre"><body><div id="groups"><div class="session-row-host" data-session-key="agent:metre:a"><a class="sidebar-recent-session__link"><span class="sidebar-recent-session__name">甲</span></a><span class="session-row-aside"><span class="laolao-row-actions"></span></span></div></div></body></html>');
-  await bootControlUi(page, () => typeof window.PinkieMetreList?.decorate === 'function');
+  await bootControlUi(page, () => typeof window.PinkieMetreList?.decorate === 'function', {inlineStyles: true});
+  // Avoid the stylesheet link-load event failure seen on CI.
+  // Verify that the real native stylesheet was still applied, not skipped.
+  assert.equal(await page.evaluate(() => {
+    const hasUndoRule = rules => [...rules].some(rule => {
+      if (rule instanceof CSSStyleRule) {
+        return rule.selectorText.includes('.pinkie-archive-undo')
+          && rule.style.getPropertyValue('background').trim() === 'var(--metre-surface)';
+      }
+      return rule.cssRules && hasUndoRule(rule.cssRules);
+    });
+    return [...document.styleSheets].some(sheet =>
+      sheet.ownerNode instanceof HTMLStyleElement && hasUndoRule(sheet.cssRules));
+  }), true, 'the compiled Metre undo stylesheet is mounted inline');
   assert.deepEqual(await page.evaluate(() => {
     const calls = [];
     const groups = document.querySelector('#groups');
