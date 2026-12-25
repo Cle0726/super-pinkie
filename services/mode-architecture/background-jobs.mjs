@@ -47,6 +47,8 @@ export function wakeMessage(job) {
 const WAIT_ACTIONS = new Set(['poll', 'log', 'list']);
 const WAIT_SEGMENT = /^\s*(?:sleep\s+\d|ps\b|pgrep\b|ls\b|du\b|tail\b|wc\b|stat\b|grep\b|cat\s+\S*\.(?:log|txt)\b|echo\b|true\b)/;
 const MAX_BLOCKED_WAITS = 4;
+// 拦一次就够：提醒过还要 poll，说明手上真没别的事了。再拦只会让它一遍遍重问，每问一次都要重带整段上下文
+// （11 月真实记录里这种白问占了全部调用的 7%），不如让它踏实等一次。log / ps / sleep 立刻就返回，照旧拦。
 
 export function rememberKinds(sessionKey = '', kinds = []) {
   const shared = globalThis[STATE] ||= {jobs: new Map(), timer: null};
@@ -132,21 +134,25 @@ export class BackgroundJobs {
     const shared = this.shared;
     shared.waitStreak ||= new Map();
     shared.idleSinceStart ||= new Map();
+    shared.waitNudged ||= new Set();
     const running = this.runningFor(sessionKey);
     const name = String(event.toolName || '').toLowerCase();
     const waiting = waitingCall(name, event.params || {});
     if (!waiting) shared.idleSinceStart.delete(sessionKey);
-    if (!running.length || !waiting) { shared.waitStreak.delete(sessionKey); return null; }
+    if (!running.length || !waiting) { shared.waitStreak.delete(sessionKey); shared.waitNudged.delete(sessionKey); return null; }
     const startedJob = shared.idleSinceStart.get(sessionKey);
     if (startedJob && running.some((job) => job.id === startedJob)) {
       shared.idleSinceStart.delete(sessionKey);
       shared.waitStreak.set(sessionKey, 1);
+      shared.waitNudged.add(sessionKey);
       return {block: true, blockReason: waitNudge(running, shared.kinds?.get(sessionKey) || [], this.now())};
     }
     shared.idleSinceStart.delete(sessionKey);
     const streak = (shared.waitStreak.get(sessionKey) || 0) + 1;
     shared.waitStreak.set(sessionKey, streak);
     if (streak < 2 || streak > MAX_BLOCKED_WAITS + 1) return null;
+    if (shared.waitNudged.has(sessionKey) && name === 'process' && event.params?.action === 'poll') return null;
+    shared.waitNudged.add(sessionKey);
     return {block: true, blockReason: waitNudge(running, shared.kinds?.get(sessionKey) || [], this.now())};
   }
 
