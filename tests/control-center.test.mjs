@@ -299,6 +299,24 @@ test('WorkBuddy import previews, skips what is there, and export goes back into 
   assert.equal(all.data.platforms.workbuddy.account_count, have.size);
 });
 
+test('WorkBuddy shows what is left and when it comes back, and asks for stale credits itself', async () => {
+  const hub = fakeHub(), at = ms => new Date(ms + 8 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+  hub.rows[0].credits = {size: 300, used: 250, remain: 50, updated_at: 0, packages: [
+    {size: 200, remain: 0, cycleEnd: at(NOW + 3600_000)}, {size: 100, remain: 50, cycleEnd: null, endsAt: at(NOW + 7200_000)}]};
+  const pool = workbuddyPool({base: 'http://hub', password: async () => 'pw', fetchImpl: hub.fetch, now: () => NOW});
+  const [row] = await pool.list();
+  assert.deepEqual(row.quota.map(item => [item.name, item.left, item.total, item.resetsAt, item.endsAt]), [['套餐', 0, 200, NOW + 3600_000, undefined], ['积分包', 50, 100, null, NOW + 7200_000]]);
+  assert.deepEqual([row.state, row.checking], ['ready', true]);
+  await settle();
+  assert.deepEqual(hub.posts.filter(([path]) => path === '/accounts/credits').map(([, body]) => body), [{uid: 'u-1'}]);
+  await pool.list();
+  await settle();
+  assert.equal(hub.posts.filter(([path]) => path === '/accounts/credits').length, 1, 'not asked again within ten minutes');
+  hub.rows[0].credits.packages[1].remain = 0;
+  const [empty] = await pool.list();
+  assert.deepEqual([empty.state, empty.resumesAt], ['cooling', NOW + 3600_000]);
+});
+
 function fakeCore() {
   const rows = [
     {name: 'codex-a.json', provider: 'codex', auth_index: 'i1', email: 'someone@mail.com', id_token: {chatgpt_account_id: 'acc'}, disabled: false, priority: 3, success: 9, failed: 1, access_token: 'tok-never'},

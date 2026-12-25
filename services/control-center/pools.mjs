@@ -102,19 +102,47 @@ export function workbuddyPool({base, password = async () => '', fetchImpl = glob
       message: seen && !seen.ok ? plain(seen.msg) : '',
     };
   };
-  const view = row => {
+  // 号池给的时间是东八区的字符串
+  const stampOf = text => { const at = typeof text === 'string' ? Date.parse(`${text.replace(' ', 'T')}+08:00`) : NaN; return Number.isFinite(at) ? at : null; };
+  // 按周期重置的套餐和一次性的积分包分开写
+  function windowsOf(credits) {
+    if (!(credits?.size > 0)) return [];
+    const packs = Array.isArray(credits.packages) ? credits.packages.filter(item => item.size > 0) : [];
+    const one = (name, list, extra) => {
+      const total = list.reduce((sum, item) => sum + item.size, 0), left = list.reduce((sum, item) => sum + Math.max(0, item.remain), 0);
+      return {name, usedPercent: Math.min(100, Math.max(0, Math.round((total - left) / total * 100))), left: Math.round(left), total: Math.round(total), resetsAt: null, ...extra};
+    };
+    const earliest = (list, key) => { const all = list.map(item => stampOf(item[key])).filter(at => at && at > now()); return all.length ? Math.min(...all) : null; };
+    const cyclic = packs.filter(item => item.cycleEnd), other = packs.filter(item => !item.cycleEnd);
+    if (!packs.length) return [one('积分', [{size: credits.size, remain: credits.remain ?? credits.size - credits.used}])];
+    return [...(cyclic.length ? [one('套餐', cyclic, {resetsAt: earliest(cyclic, 'cycleEnd')})] : []), ...(other.length ? [one(cyclic.length ? '积分包' : '积分', other, {endsAt: earliest(other, 'endsAt')})] : [])];
+  }
+  // 号池不会自己查额度：超过半小时的在后面一个个补，失败的十分钟后再试。
+  const asked = new Map();
+  let filling = false;
+  function fill(rows) {
+    const stale = rows.filter(row => row.enabled && !(now() - (row.credits?.updated_at ?? 0) * 1000 < 30 * 60_000) && !(now() - (asked.get(row.uid) ?? 0) < 10 * 60_000));
+    if (filling || !stale.length) return new Set();
+    filling = true;
+    for (const row of stale) asked.set(row.uid, now());
+    void (async () => { for (const row of stale) await call('POST', '/accounts/credits', {uid: row.uid}).catch(() => {}); })().finally(() => { filling = false; });
+    return new Set(stale.map(row => row.uid));
+  }
+  const view = (row, pending) => {
     const credits = row.credits, until = row.cooldownFor ? now() + row.cooldownFor * 1000 : null, dead = row.expiresAt && row.expiresAt * 1000 < now() && !row.hasRefreshToken;
+    const quota = windowsOf(credits), empty = quota.length > 0 && quota.every(item => item.usedPercent >= 100);
     return {
-      id: row.uid, name: maskName(row.nickname), plan: row.realm === 'cn' ? '国内版' : '国际版', enabled: row.enabled, state: !row.enabled ? 'off' : dead ? 'expired' : row.inCooldown ? 'cooling' : 'ready',
-      quota: credits?.size > 0 ? [{name: '积分', usedPercent: Math.min(100, Math.round(credits.used / credits.size * 100)), resetsAt: null}] : [],
-      resumesAt: until, checkedAt: credits?.updated_at ? Math.round(credits.updated_at * 1000) : null, message: row.lastError ? plain(row.lastError) : '', checkin: checkinOf(row),
+      id: row.uid, name: maskName(row.nickname), plan: row.realm === 'cn' ? '国内版' : '国际版', enabled: row.enabled, state: !row.enabled ? 'off' : dead ? 'expired' : row.inCooldown || empty ? 'cooling' : 'ready',
+      quota, checking: Boolean(pending?.has(row.uid)),
+      resumesAt: empty ? quota.map(item => item.resetsAt).filter(Boolean).sort((a, b) => a - b)[0] ?? null : until, checkedAt: credits?.updated_at ? Math.round(credits.updated_at * 1000) : null, message: row.lastError ? plain(row.lastError) : '', checkin: checkinOf(row),
     };
   };
   async function list() {
     const replies = await Promise.all(['intl', 'cn'].map(realm => call('GET', `/accounts?realm=${realm}`)));
     if (replies.some(reply => !reply.ok || !Array.isArray(reply.json?.accounts))) throw new HttpError(502, 'POOL_DOWN', 'WorkBuddy 号池没有回应。');
     const rows = new Map(replies.flatMap(reply => reply.json.accounts).map(row => [row.uid, row]));
-    return [...rows.values()].map(view);
+    const all = [...rows.values()], pending = fill(all);
+    return all.map(row => view(row, pending));
   }
   const after = async id => (await list()).find(row => row.id === id) ?? Promise.reject(missing());
   return {

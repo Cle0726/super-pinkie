@@ -30,7 +30,7 @@ export function pools(host, { alive, arg, query }) {
     return h('li', null, h('a', { class: 'prow', href: `#/pools/${encodeURIComponent(p.id)}` },
       h('span', { class: 'pname' }, h('strong', { class: 'clip', title: p.name }, p.name, p.selfUse && h('span', { class: 'badge' }, '仅自用')), h('small', null, custom ? `${p.keys} 把钥匙 · ${p.models.length ? `${p.models.length} 个模型` : '全部模型'}` : `${p.total} 个账号`)),
       cell('可用', p.ready), cell('冷却', p.cooling), cell('失效', p.expired, 'expired'), cell('停用', p.off),
-      windows(p.windows, { reset: false }),
+      custom || !p.total ? h('div', { class: 'windows' }) : windows(p.windows),
       h('span', { class: 'todo' }, todos(p).map((t) => h('span', { class: t.tone }, t.text))),
     ));
   };
@@ -68,7 +68,7 @@ export function pools(host, { alive, arg, query }) {
     if (!platforms.length) { body.replaceChildren(...[notice, empty('还没有平台')].filter(Boolean)); return; }
     paintList();
     body.replaceChildren(...[notice, h('div', { class: 'panel platforms' },
-      h('div', { class: 'prow head', 'aria-hidden': 'true' }, ['平台', '可用', '冷却', '失效', '停用', '额度已用', '待处理'].map((t, i) => h('span', { class: i && i < 5 ? 'n' : '' }, t))),
+      h('div', { class: 'prow head', 'aria-hidden': 'true' }, ['平台', '可用', '冷却', '失效', '停用', '剩余 · 恢复', '待处理'].map((t, i) => h('span', { class: i && i < 5 ? 'n' : '' }, t))),
       list,
     )].filter(Boolean));
   }

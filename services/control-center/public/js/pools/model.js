@@ -2,7 +2,7 @@
 import { api } from '../api.js';
 import { h } from '../ui.js';
 import { measure, elapsed } from '../measure.js';
-import { until } from '../fmt.js';
+import { until, when, int } from '../fmt.js';
 
 const HOUR = 3600e3;
 
@@ -45,14 +45,18 @@ const spanOf = (name) => {
   return m ? Number(m[1]) * (m[2] === '天' ? 24 : 1) * HOUR : null;
 };
 
-export function windows(quota, { reset = true } = {}) {
+// 还剩多少、什么时候恢复。查不到就写查不到，不当成 0。
+export const recovery = (t) => `${when(t)} · ${until(t)}`;
+export function windows(quota) {
+  if (!quota.length) return h('div', { class: 'windows' }, h('span', { class: 'faint unknown' }, '查不到'));
   return h('div', { class: 'windows' }, quota.map((q) => {
     const span = spanOf(q.name);
+    const left = Math.max(0, 100 - Math.round(q.usedPercent));
     return h('div', { class: 'win' },
       h('span', { class: 'clip' }, q.name),
-      measure(q.usedPercent, { pace: span && q.resetsAt ? elapsed(q.resetsAt, span) : null, label: `${q.name}额度已用` }),
-      h('b', null, `${Math.round(q.usedPercent)}%`),
-      reset && h('em', { title: q.resetsAt ? new Date(q.resetsAt).toLocaleString('zh-CN') : '' }, q.resetsAt ? until(q.resetsAt).replace(/ (\d+) 分后$/, '后') : ''),
+      measure(q.usedPercent, { left: true, pace: span && q.resetsAt ? elapsed(q.resetsAt, span) : null, label: `${q.name}还剩` }),
+      h('b', { title: q.total ? `${int(q.left)} / ${int(q.total)}` : '' }, q.total ? int(q.left) : `${left}%`),
+      h('em', null, q.resetsAt ? recovery(q.resetsAt) : q.endsAt ? `${when(q.endsAt)} 到期` : '恢复时间查不到'),
     );
   }));
 }

@@ -1,8 +1,8 @@
 // 一个平台的账号表：搜索、筛选、排序、多选批量、单个详情。几百行也直接画，屏幕外的行不排版。
 import { api } from '../api.js';
 import { h, icon, empty, failed, loading, toast, confirm, attempt, modal, toggle } from '../ui.js';
-import { ago, stamp, until, int, date } from '../fmt.js';
-import { STATES, stateOf, base, counts, remaining, windows, canAdd, canExport } from './model.js';
+import { ago, stamp, until, when, int, date } from '../fmt.js';
+import { STATES, stateOf, base, counts, remaining, windows, recovery, canAdd, canExport } from './model.js';
 import { addAccount, exportAccounts } from './forms.js';
 
 const FILTERS = [['all', '全部'], ['ready', '可用'], ['cooling', '冷却中'], ['expired', '登录失效'], ['off', '已停用']];
@@ -12,9 +12,17 @@ const SORTS = {
   state: ['按状态', (a, b) => RANK[stateOf(a)] - RANK[stateOf(b)] || byName(a, b)],
   name: ['按名称', byName],
   left: ['剩余最少', (a, b) => (remaining(a) ?? 101) - (remaining(b) ?? 101) || byName(a, b)],
-  reset: ['最早恢复', (a, b) => (a.resumesAt || Infinity) - (b.resumesAt || Infinity) || byName(a, b)],
+  reset: ['最早恢复', (a, b) => { const [x, y] = [recoversAt(a), recoversAt(b)]; return x[0] - y[0] || (x[1] === y[1] ? byName(a, b) : x[1] < y[1] ? -1 : 1); }],
   priority: ['优先级', (a, b) => (b.priority ?? 0) - (a.priority ?? 0) || byName(a, b)],
 };
+// 最早恢复：用完 / 冷却的按几点回来排最前，能用的按下次重置，查不到的靠后
+const recoversAt = (a) => {
+  const s = stateOf(a);
+  if (s === 'cooling') return [0, a.resumesAt || Infinity];
+  if (s === 'ready') return [1, Math.min(Infinity, ...a.quota.map((q) => q.resetsAt || Infinity))];
+  return [s === 'expired' ? 2 : 3, 0];
+};
+const usedUp = (a) => stateOf(a) === 'cooling' && a.quota.some((q) => q.usedPercent >= 100);
 const BATCH = 500; // 后端一次最多收这么多
 // 签到一格：成没成、什么时候。号池没打补丁时只知道时间。
 const signed = (c) => {
@@ -31,7 +39,7 @@ const memory = new Map();
 export function accountsView(host, initial, ctx) {
   let platform = initial;
   let accounts = [];
-  const state = memory.get(platform.id) || { status: 'all', group: '', tag: '', sort: 'state', text: '' };
+  const state = memory.get(platform.id) || { status: 'all', group: '', tag: '', sort: 'reset', text: '' };
   memory.set(platform.id, state);
   const selected = new Set();
   let shown = [];
@@ -169,9 +177,9 @@ export function accountsView(host, initial, ctx) {
     return [
       check(selected.has(a.id), `选中 ${a.name}`, (on) => { if (on) selected.add(a.id); else selected.delete(a.id); paintSelection(); }),
       h('span', { class: 'aname' }, h('strong', { class: 'clip', title: a.name }, a.name), h('small', { class: 'clip', title: a.note || '' }, [a.plan, a.group, ...a.tags, a.note].filter(Boolean).join(' · '))),
-      h('span', { class: 'astate' }, h('span', { class: `state-dot ${s}` }, STATES[s]),
-        h('small', null, a.checking ? '查询中' : s === 'cooling' && a.resumesAt ? `${until(a.resumesAt)}恢复` : a.checkedAt ? `${ago(a.checkedAt)}查过` : '')),
-      a.quota.length ? windows(a.quota) : h('div', { class: 'windows' }),
+      h('span', { class: 'astate' }, h('span', { class: `state-dot ${s}` }, usedUp(a) ? '已用完' : STATES[s]),
+        s === 'cooling' && a.resumesAt ? [h('small', null, `${when(a.resumesAt)} 恢复`), h('small', null, until(a.resumesAt))] : h('small', null, a.checking ? '查询中' : s === 'cooling' ? '恢复时间查不到' : a.checkedAt ? `${ago(a.checkedAt)}查过` : '')),
+      a.checking && !a.quota.length ? h('div', { class: 'windows' }) : windows(a.quota),
       platform.can.edit && h('span', { class: 'aprio', title: '优先级' }, a.priority || ''),
       platform.can.checkin && h('span', { class: 'asign', title: a.checkin?.message || '' }, sign && [h('span', { class: sign[1] }, sign[0]), h('small', null, sign[2])]),
       h('span', { class: 'aerr clip', title: a.message }, a.message && h('span', { class: s === 'expired' ? 'bad' : '' }, a.message)),
@@ -243,7 +251,7 @@ export function accountsView(host, initial, ctx) {
     listHead.replaceChildren(...[
       check(false, '全选当前列表', (on) => { shown.forEach((a) => (on ? selected.add(a.id) : selected.delete(a.id))); paintSelection(); }),
       h('span', { class: 'head-label' }, '全选'),
-      h('span', null, '账号'), h('span', null, '状态'), h('span', null, '额度已用'),
+      h('span', null, '账号'), h('span', null, '状态'), h('span', null, '剩余 · 恢复'),
       platform.can.edit && h('span', { class: 'aprio' }, '优先级'),
       platform.can.checkin && h('span', { class: 'asign' }, '签到'),
       h('span', null, '最近错误'),
@@ -328,7 +336,7 @@ export function accountsView(host, initial, ctx) {
       content.replaceChildren(...[
         h('p', null, h('span', { class: `state-dot ${s}` }, STATES[s]), a.plan && h('span', { class: 'faint' }, ` · ${a.plan}`)),
         h('dl', { class: 'kv' }, [
-          s === 'cooling' && a.resumesAt && ['恢复', stamp(a.resumesAt)],
+          s === 'cooling' && ['恢复', a.resumesAt ? recovery(a.resumesAt) : '查不到'],
           a.checkin && ['上次签到', h('span', { class: a.checkin.ok === false ? 'bad' : '' }, a.checkin.at ? `${stamp(a.checkin.at)}${a.checkin.ok === null ? '' : a.checkin.ok ? ' 成功' : ` ${a.checkin.message}`}` : '还没签')],
           a.checkin && a.checkin.auto !== null && ['自动签到', toggle(a.checkin.auto, '自动签到', (on) => change([a.id], { autoCheckin: on }, on ? '已打开' : '已关掉'))],
           a.message && ['最近错误', h('span', { class: s === 'expired' ? 'bad' : '' }, a.message)],
@@ -336,7 +344,7 @@ export function accountsView(host, initial, ctx) {
           a.success !== null && ['请求', `成功 ${int(a.success)} · 失败 ${int(a.failed)}`],
           a.addedAt && ['添加于', date(a.addedAt)],
         ].filter(Boolean).flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v)])),
-        a.quota.length > 0 && h('section', null, h('h3', null, '额度'), windows(a.quota)),
+        h('section', null, h('h3', null, '剩余'), windows(a.quota)),
         h('section', null, field('分组', group), field('标签', tags), priority && field('优先级', priority), note && field('备注', note), proxyRow),
         h('div', { class: 'actions' },
           platform.can.remove && h('button', { type: 'button', class: 'btn danger', 'data-key': 'delete', onclick: () => remove([a.id]) }, icon('trash'), '删除'),

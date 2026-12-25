@@ -90,7 +90,19 @@
                      return {"ok": True, "code": 10001, "msg": body.get("msg") or "already checked in"}
                  return {"ok": False, "error": body.get("msg") or ("HTTP %d" % exc.code)}
              except Exception:
-@@ -532,6 +560,8 @@
+@@ -423,7 +451,10 @@
+             tot_remain += remain
+             tot_used += used
+             tot_size += size
+-            packages.append({"name": pkg_name, "remain": remain, "used": used, "size": size})
++            cyclic = a.get("CycleCapacitySize", 0) > 0
++            packages.append({"name": pkg_name, "remain": remain, "used": used, "size": size,
++                             "cycleEnd": a.get("CycleEndTime") if cyclic else None,
++                             "endsAt": a.get("PackageEndTime") or a.get("DeductionEndTime")})
+         self.credits = {
+             "remain": tot_remain,
+             "used": tot_used,
+@@ -532,6 +563,8 @@
                      account.credits = existing.credits
                  if not account.last_checkin and existing.last_checkin:
                      account.last_checkin = existing.last_checkin
@@ -99,7 +111,7 @@
                  self.accounts[self.accounts.index(existing)] = account
              else:
                  self.accounts.append(account)
-@@ -554,6 +584,44 @@
+@@ -554,6 +587,44 @@
          account.save(self.dir)
          return account.public()
  
@@ -144,7 +156,7 @@
      def set_all_enabled(self, enabled, realm=None):
          with self._lock:
              for account in self.accounts:
-@@ -685,7 +753,7 @@
+@@ -685,7 +756,7 @@
          })
          self.add(account)
          if realm in ("cn", "intl"):
@@ -153,7 +165,7 @@
              except Exception: pass
          with self._lock: self.logins.pop(state, None)
          return {"status": "ok", "account": account.public()}
-@@ -727,7 +795,7 @@
+@@ -727,7 +798,7 @@
          })
          self.add(account)
          if detected_realm in ("cn", "intl"):

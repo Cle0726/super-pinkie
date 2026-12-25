@@ -220,10 +220,17 @@ async function coreFetch(target, init) {
 
 // ---------- 假 WorkBuddy 号池 ----------
 let panel = 'none', hubSecret = 'panel'; // 号池口令对不上时整个号池显示报错
+const cst = (seconds) => new Date((seconds + 8 * 3600) * 1000).toISOString().slice(0, 19).replace('T', ' ');
+// 大多数号有按周期重置的套餐，有的另有积分包，有的号池没给明细
+function buddyCredits(i, used) {
+  const packages = i % 9 === 7 ? [] : [{ size: 100, remain: 100 - used, cycleEnd: cst(S + 3600 * (5 + i * 7)) },
+    ...(i % 5 === 1 ? [{ size: 500, remain: i === 4 ? 0 : 320, cycleEnd: null, endsAt: cst(S + 86400 * 12) }] : [])];
+  return { used, size: 100, remain: 100 - used, packages, updated_at: S - Math.floor(rnd() * 1500) };
+}
 const buddies = Array.from({ length: 36 }, (_, i) => ({
   uid: `wb-${i + 1}`, nickname: `${13800000000 + i * 371234}`, realm: i < 12 ? 'cn' : 'intl', enabled: i !== 17, inCooldown: i % 7 === 3, cooldownFor: i % 7 === 3 ? Math.round(rnd() * 9000) : 0,
   lastError: i % 7 === 3 ? '429 rate limit' : '', expiresAt: i === 29 ? S - 100 : S + 86400 * 20, hasRefreshToken: i !== 29,
-  credits: { used: i % 11 === 5 ? 91 : Math.round(rnd() * 70), size: 100, updated_at: S - Math.floor(rnd() * 2000) },
+  credits: buddyCredits(i, i === 4 ? 100 : i % 11 === 5 ? 91 : Math.round(rnd() * 70)),
   autoCheckin: i !== 17 && i % 13 !== 6,
   checkin: i % 13 === 8 ? null : { at: S - 3600 * (i % 9 === 4 ? 2 : 9), ok: i % 9 !== 4, msg: i % 9 === 4 ? 'HTTP 500' : 'ok' },
 }));
