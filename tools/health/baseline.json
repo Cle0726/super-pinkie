@@ -1,16 +1,16 @@
 {
   "injectionTotals": {
-    "important": 4080,
+    "important": 3865,
     "importantIndirect": 7,
     "mutationObserverRefs": 10,
-    "mutationObservers": 19,
+    "mutationObservers": 18,
     "observeUnclear": 3,
     "setIntervalRefs": 5,
-    "setIntervals": 19,
+    "setIntervals": 17,
     "subtreeObserverCalls": 0,
-    "windowGlobals": 54,
+    "windowGlobals": 48,
     "windowGlobalsIndirect": 1,
-    "windowGlobalsPerFileSum": 57
+    "windowGlobalsPerFileSum": 51
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -24,45 +24,6 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-artifacts.css": {
-      "important": 17,
-      "importantIndirect": 0,
-      "lines": 132,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-artifacts.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 718,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 1,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-ask-user.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 276,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 1,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-body.fragment.html": {
@@ -89,45 +50,6 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-checkpoint.css": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 31,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-checkpoint.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 247,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-classic-shell.css": {
-      "important": 56,
-      "importantIndirect": 0,
-      "lines": 505,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-classic-shell.js": {
@@ -286,19 +208,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-composer-tray.css": {
-      "important": 8,
-      "importantIndirect": 0,
-      "lines": 153,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-composer-tray.js": {
       "important": 0,
       "importantIndirect": 0,
@@ -367,59 +276,7 @@
     "ui/injections/laolao-head.fragment.html": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 84,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-immersion.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 182,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 1,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-laser-pointer.js": {
-      "important": 6,
-      "importantIndirect": 0,
-      "lines": 846,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-learning-library.css": {
-      "important": 55,
-      "importantIndirect": 0,
-      "lines": 153,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-learning-stage.css": {
-      "important": 17,
-      "importantIndirect": 0,
-      "lines": 1065,
+      "lines": 63,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -433,19 +290,6 @@
       "important": 0,
       "importantIndirect": 0,
       "lines": 92,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-message-actions.css": {
-      "important": 1,
-      "importantIndirect": 0,
-      "lines": 58,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -611,32 +455,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-mode-transition-fx.css": {
-      "important": 5,
-      "importantIndirect": 0,
-      "lines": 307,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-mode-transition-fx.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 1246,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-model-picker.css": {
       "important": 145,
       "importantIndirect": 0,
@@ -732,19 +550,6 @@
       "important": 0,
       "importantIndirect": 0,
       "lines": 379,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-page-tools.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 128,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1079,19 +884,6 @@
       "windowGlobals": 14,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-run-notify.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 315,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 2,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-run-status.css": {
       "important": 1,
       "importantIndirect": 0,
@@ -1116,32 +908,6 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-session-board-data.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 657,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-session-board.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 299,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-session-list.js": {
@@ -1222,32 +988,6 @@
       "windowGlobals": 3,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-skill-install.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 290,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-splash-fx.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 548,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-splash.js": {
       "important": 0,
       "importantIndirect": 0,
@@ -1313,19 +1053,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-tool-stream.css": {
-      "important": 50,
-      "importantIndirect": 0,
-      "lines": 261,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-tool-stream.js": {
       "important": 0,
       "importantIndirect": 0,
@@ -1337,19 +1064,6 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-tuning.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 169,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-web-gpt-collab.js": {
@@ -1407,7 +1121,7 @@
     "ui/injections/regions.json": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 254,
+      "lines": 231,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
