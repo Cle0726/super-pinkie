@@ -509,3 +509,7 @@ a.chip[aria-current=page]{background:var(--surface);border-color:var(--line);col
 }
 /* 九个导航项在手机上排得下 */
 @media(max-width:420px){.side nav{gap:0}.nav{padding:0 5px}}
+.ext-banner{margin-bottom:12px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--gilt,var(--line)) 65%,transparent);border-radius:8px;background:var(--tint)}
+.ext-banner-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px}
+.ext-banner-head strong{font-size:12.5px;line-height:1.4}
+.ext-auto{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}

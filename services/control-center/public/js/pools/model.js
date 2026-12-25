@@ -58,7 +58,7 @@ export function windows(quota, checking = false) {
       h('span', { class: 'clip' }, q.name),
       measure(q.usedPercent, { left: true, pace: span && q.resetsAt ? elapsed(q.resetsAt, span) : null, label: `${q.name}还剩` }),
       h('b', { title: q.total ? `${int(q.left)} / ${int(q.total)}` : '' }, q.total ? int(q.left) : `${left}%`),
-      h('em', null, q.resetsAt ? recovery(q.resetsAt) : q.endsAt ? `${when(q.endsAt)} 到期` : '恢复时间查不到'),
+      h('em', null, q.resetsAt ? recovery(q.resetsAt) : q.endsAt ? `${when(q.endsAt)} 到期` : q.note ? q.note : q.total ? '可用余额' : '恢复时间查不到'),
     );
   }));
 }

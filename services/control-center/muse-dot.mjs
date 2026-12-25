@@ -1,10 +1,13 @@
 // 叠号（multi-agent-account-manager）里的 Muse · Meta 与 ChatGPT · Dot 原生协议池：
-// - Muse（protocol_muse.rs）：Cookie 登录校验（/api/auth/check）+ Next-Action 实时额度（自动发现 fetchSubscriptionAction）
-// - Dot（protocol_dot.rs）：OpenAI OAuth PKCE S256 登录 / Access Token / ChatGPT Cookie 导入 + /backend-api/wham/usage 真实额度 + /tbo 房间对话桥
+// - Muse（protocol_muse.rs）：Cookie 登录校验 + Next-Action 实时额度 + Noise_XX 原生对话/生图/生视频桥（muse-bridge.mjs）
+// - Dot（protocol_dot.rs）：OpenAI OAuth PKCE S256 / Access Token / Cookie + /tbo/primary 独立状态 + /wham/usage 独立桶 + /tbo 对话桥
 // 所有 Cookie 与 OAuth 令牌均经 AES-256-GCM 加密存 SQLite，明文不出进程、不进日志、不回传接口。
 import crypto from 'node:crypto';
 import {HttpError, bad} from './relay.mjs';
 import {maskName} from './pools.mjs';
+import {MUSE_MODELS, createMuseBridge} from './muse-bridge.mjs';
+
+export {MUSE_MODELS};
 
 const LOGIN_TTL = 10 * 60_000;
 const MUSE_ORIGIN = 'https://muse.ai';
@@ -124,10 +127,10 @@ function mapMuseSubNode(node) {
   const rawReset = Number(u.resetsAt ?? u.resets_at);
   const resetsAt = Number.isFinite(rawReset) && rawReset > 1e9 ? (rawReset > 1e11 ? Math.round(rawReset) : Math.round(rawReset * 1000)) : null;
   const quota = [];
-  if (usedPercent !== null) quota.push({name: stateStr === 'UNLIMITED' ? '无限' : '套餐', usedPercent, resetsAt});
+  if (usedPercent !== null) quota.push({name: stateStr === 'UNLIMITED' ? '无限' : '套餐', usedPercent, resetsAt, ...(stateStr === 'UNLIMITED' ? {note: '无限额度'} : {})});
   const topTot = Number(s.topupTotal ?? s.topup_total), topBal = Number(s.topupBalance ?? s.topup_balance);
   if (Number.isFinite(topTot) && topTot > 0 && Number.isFinite(topBal)) {
-    quota.push({name: '额外额度', usedPercent: Math.min(100, Math.max(0, Math.round((topTot - topBal) / topTot * 100))), left: Math.round(topBal), total: Math.round(topTot), resetsAt: null});
+    quota.push({name: '额外额度', usedPercent: Math.min(100, Math.max(0, Math.round((topTot - topBal) / topTot * 100))), left: Math.round(topBal), total: Math.round(topTot), resetsAt: null, note: '额外余额'});
   }
   return {plan, quota, blocked: qStatus === 'DEPLETED' || (quota.length > 0 && quota.every(q => q.usedPercent >= 100))};
 }
@@ -155,9 +158,11 @@ export function parseMuseSubscriptionBody(body) {
   return null;
 }
 
-export function createMusePool({db, secret = 'muse-secret', fetchImpl = globalThis.fetch, now = Date.now, gateway = null, proxyKey = null}) {
+export function createMusePool({db, secret = 'muse-secret', fetchImpl = globalThis.fetch, wsFactory, now = Date.now, gateway = null, proxyKey = null}) {
   const crypt = makeCrypto(secret);
+  const bridge = createMuseBridge({fetchImpl, ...(wsFactory ? {wsFactory} : {}), now});
   let cachedActionId = DEFAULT_MUSE_ACTION;
+  let rr = 0;
   const logins = new Map();
   db.exec(`CREATE TABLE IF NOT EXISTS muse_accounts (
     id TEXT PRIMARY KEY,
@@ -212,9 +217,11 @@ export function createMusePool({db, secret = 'muse-secret', fetchImpl = globalTh
 
   const rowView = r => {
     let quota = []; try { quota = JSON.parse(r.quota_json || '[]'); } catch {}
+    const state = r.enabled !== 1 ? 'off' : r.state || 'ready';
+    const resumesAt = state === 'cooling' ? (quota.find(q => q.usedPercent >= 100 && q.resetsAt)?.resetsAt ?? quota.find(q => q.resetsAt)?.resetsAt ?? null) : null;
     return {
       id: r.id, name: maskName(r.name || `Muse-${r.id.slice(-4)}`), plan: r.plan || null, enabled: r.enabled === 1,
-      state: r.enabled !== 1 ? 'off' : r.state || 'ready', quota, resumesAt: null, checkedAt: r.checked_at || null,
+      state, quota, resumesAt, checkedAt: r.checked_at || null,
       message: r.message || '', addedAt: r.created_at || null,
     };
   };
@@ -266,11 +273,81 @@ export function createMusePool({db, secret = 'muse-secret', fetchImpl = globalTh
   }
   async function loginCancel(loginId) { logins.delete(loginId); return {ok: true}; }
 
+  async function runMuseAcrossPool(prompt, expectMedia = null) {
+    const accounts = db.prepare("SELECT * FROM muse_accounts WHERE enabled = 1 AND state != 'expired' ORDER BY CASE state WHEN 'ready' THEN 0 ELSE 1 END, created_at DESC").all();
+    if (!accounts.length) throw new HttpError(503, 'NO_MUSE', '没有可用的 Muse 账号。');
+    let lastErr = null;
+    for (let i = 0; i < accounts.length; i++) {
+      const acc = accounts[(rr++) % accounts.length];
+      const cookie = crypt.decrypt(acc.cookie_cipher);
+      if (!cookie) continue;
+      try {
+        return await bridge.runTurn(cookie, prompt, {expectMedia});
+      } catch (e) {
+        lastErr = e;
+        if (e instanceof HttpError && e.status === 401) {
+          db.prepare("UPDATE muse_accounts SET state = 'expired', message = ? WHERE id = ?").run(e.message, acc.id);
+        }
+      }
+    }
+    throw lastErr instanceof HttpError ? lastErr : new HttpError(502, 'MUSE_FAILED', lastErr?.message || '所有 Muse 账号均调用失败。');
+  }
+
+  async function chatOpenAI(body) {
+    const prompt = (Array.isArray(body?.messages) ? body.messages : []).map(m => {
+      const c = typeof m?.content === 'string' ? m.content
+        : Array.isArray(m?.content) ? m.content.filter(p => p?.type === 'text').map(p => p.text).join('\n') : '';
+      return c.trim();
+    }).filter(Boolean).join('\n\n');
+    if (!prompt) throw bad('消息内容不能为空。');
+    const model = String(body?.model || MUSE_MODELS[0]);
+    const expectMedia = /video/i.test(model) ? 'video' : /image/i.test(model) ? 'image' : null;
+    const finalPrompt = expectMedia === 'video' ? `请生成一段视频：${prompt}` : expectMedia === 'image' ? `请生成一张图片：${prompt}` : prompt;
+    const out = await runMuseAcrossPool(finalPrompt, expectMedia);
+    const mediaLines = out.media.map(m => (m.kind === 'video' ? `[点击查看生成视频](${m.url})` : `![Muse Image](${m.url})`));
+    const content = [out.text, ...mediaLines].filter(Boolean).join('\n\n') || 'Muse 未返回内容。';
+    return {
+      id: `chatcmpl-muse-${crypto.randomBytes(8).toString('hex')}`,
+      object: 'chat.completion', created: Math.floor(now() / 1000), model,
+      choices: [{index: 0, message: {role: 'assistant', content}, finish_reason: 'stop'}],
+      usage: {prompt_tokens: prompt.length, completion_tokens: content.length, total_tokens: prompt.length + content.length},
+    };
+  }
+
+  async function generateImageOpenAI(body) {
+    const prompt = String(body?.prompt ?? '').trim();
+    if (!prompt) throw bad('prompt 不能为空。');
+    const out = await runMuseAcrossPool(`请生成一张图片：${prompt}`, 'image');
+    const imgs = out.media.filter(m => m.kind === 'image');
+    if (!imgs.length) throw new HttpError(502, 'MUSE_NO_IMAGE', out.text || 'Muse 未返回图片结果。');
+    const wantB64 = String(body?.response_format || '').toLowerCase() === 'b64_json';
+    return {
+      created: Math.floor(now() / 1000),
+      data: imgs.map(m => (wantB64 && m.b64 ? {b64_json: m.b64, revised_prompt: prompt} : {url: m.url, revised_prompt: prompt})),
+    };
+  }
+
+  async function generateVideoOpenAI(body) {
+    const prompt = String(body?.prompt ?? '').trim();
+    if (!prompt) throw bad('prompt 不能为空。');
+    const out = await runMuseAcrossPool(`请生成一段视频：${prompt}`, 'video');
+    const vids = out.media.filter(m => m.kind === 'video');
+    if (!vids.length) throw new HttpError(502, 'MUSE_NO_VIDEO', out.text || 'Muse 未返回视频结果。');
+    return {
+      id: `muse-vid-${crypto.randomBytes(6).toString('hex')}`,
+      object: 'video.generation', created: Math.floor(now() / 1000),
+      model: String(body?.model || 'muse-video'),
+      status: 'completed',
+      data: vids.map(m => ({url: m.url, mime_type: m.mime || 'video/mp4'})),
+    };
+  }
+
   return {
     id: 'muse', name: 'Muse · Meta', flow: 'token',
     realms: [['web', '网页登录']],
     list, setEnabled, refresh, remove, login, loginState, loginBack, loginCancel,
-    ...(gateway && proxyKey ? {models: async () => ['muse-spark'], gateway, key: proxyKey} : {}),
+    chatOpenAI, generateImageOpenAI, generateVideoOpenAI,
+    ...(gateway && proxyKey ? {models: async () => [...MUSE_MODELS], gateway, key: proxyKey} : {}),
   };
 }
 
@@ -310,26 +387,88 @@ export function buildDotAuthorizeUrl(codeChallenge, state, redirectUri = DOT_RED
   return u.href;
 }
 
-export function parseDotWhamUsage(val, fallbackPlan) {
-  if (!val || typeof val !== 'object') return {plan: fallbackPlan ?? null, quota: [], blocked: false};
-  const plan = String(val.plan_type ?? val.planType ?? fallbackPlan ?? '').trim() || null;
-  const rl = val.rate_limit ?? val.rateLimit ?? {};
+export function parseDotWhamUsage(val, fallbackPlan, {now = Date.now, tbo = null} = {}) {
+  const plan = String(val?.plan_type ?? val?.planType ?? fallbackPlan ?? '').trim() || null;
   const toWin = (w, fallbackName) => {
     if (!w || typeof w !== 'object') return null;
     const pct = Number(w.used_percent ?? w.usedPercent);
     if (!Number.isFinite(pct)) return null;
     const secs = Number(w.limit_window_seconds ?? w.limitWindowSeconds);
-    const name = secs >= 5 * 86400 ? '每周' : secs > 0 ? `${Math.max(1, Math.round(secs / 3600))} 小时` : fallbackName;
+    const name = secs > 0 && secs <= 21_600 ? '5 小时'
+      : secs > 21_600 && secs <= 90_000 ? '今日'
+      : secs > 90_000 && secs <= 691_200 ? '每周'
+      : secs > 691_200 ? '每月'
+      : fallbackName;
+    const resetAfter = Number(w.reset_after_seconds ?? w.resetAfterSeconds);
     const resetRaw = Number(w.reset_at ?? w.resetAt);
-    const resetsAt = Number.isFinite(resetRaw) && resetRaw > 0 ? (resetRaw > 1e12 ? resetRaw : resetRaw * 1000) : null;
+    const resetsAt = Number.isFinite(resetRaw) && resetRaw > 0 ? (resetRaw > 1e12 ? resetRaw : resetRaw * 1000)
+      : Number.isFinite(resetAfter) && resetAfter > 0 ? now() + Math.round(resetAfter * 1000)
+      : null;
     return {name, usedPercent: Math.min(100, Math.max(0, Math.round(pct))), resetsAt};
   };
+
+  // Credits 解析（对齐 protocol_dot.rs）：有 Credits 或无限时不应判为已用完
+  const creditsObj = val?.credits && typeof val.credits === 'object' ? val.credits : null;
+  const unlimited = creditsObj?.unlimited === true;
+  const hasCredits = creditsObj?.has_credits === true;
+  const balNum = Number(creditsObj?.balance);
+  const creditsRow = unlimited
+    ? {name: 'Credits', usedPercent: 0, resetsAt: null, note: '无限额度'}
+    : (Number.isFinite(balNum) && balNum > 0) || hasCredits
+      ? {name: 'Credits', usedPercent: 0, resetsAt: null, note: Number.isFinite(balNum) && balNum > 0 ? `余额 ${balNum}` : '可用'}
+      : null;
+
+  // 1) 优先查找 OpenAI 下发的 Dot 独立桶（additional_rate_limits 中匹配 aeon / dot / orbit）
+  const extraList = Array.isArray(val?.additional_rate_limits) ? val.additional_rate_limits : [];
+  const extraDot = extraList.find(entry => {
+    if (!entry || typeof entry !== 'object') return false;
+    const s = `${entry.limit_name ?? ''} ${entry.metered_feature ?? ''}`.toLowerCase();
+    return s.includes('aeon') || s.includes('dot') || s.includes('orbit');
+  });
+  const extraRl = extraDot?.rate_limit && typeof extraDot.rate_limit === 'object' ? extraDot.rate_limit : null;
+
+  if (extraRl) {
+    const quota = [
+      toWin(extraRl.primary_window ?? extraRl.primaryWindow, '5 小时'),
+      toWin(extraRl.secondary_window ?? extraRl.secondaryWindow, '每周'),
+      creditsRow,
+    ].filter(Boolean);
+    const spendReached = val?.spend_control?.reached === true;
+    const hit = extraRl.limit_reached === true || extraRl.allowed === false || spendReached || quota.some(q => q.name !== 'Credits' && q.usedPercent >= 100);
+    const blocked = hit && !unlimited && !hasCredits;
+    const resumesAt = blocked ? (quota.find(q => q.usedPercent >= 100 && q.resetsAt)?.resetsAt ?? quota.find(q => q.resetsAt)?.resetsAt ?? null) : null;
+    return {plan, quota, blocked, resumesAt, message: ''};
+  }
+
+  // 2) 没有独立 aeon/dot/orbit 桶时，绝不把 Codex 的周限额（wham/usage.rate_limit）误判成 Dot 额度：
+  //    OpenAI 官方机制下，直接与 Dot 对话独立于 Codex/共享算力限额；以 /backend-api/tbo/primary 实际状态为准。
+  if (tbo && typeof tbo === 'object') {
+    if (tbo.available) {
+      const quota = [
+        {name: 'Dot 对话', usedPercent: 0, resetsAt: null, note: tbo.note || '独立可用（不占 Codex 额度）'},
+        creditsRow,
+      ].filter(Boolean);
+      return {plan, quota, blocked: false, resumesAt: null, message: ''};
+    }
+    const topRl = val?.rate_limit ?? val?.rateLimit ?? {};
+    const topWins = [toWin(topRl.primary_window ?? topRl.primaryWindow, '5 小时'), toWin(topRl.secondary_window ?? topRl.secondaryWindow, '每周')].filter(Boolean);
+    const resumesAt = topWins.find(q => q.usedPercent >= 100 && q.resetsAt)?.resetsAt ?? null;
+    return {plan, quota: [creditsRow].filter(Boolean), blocked: true, resumesAt, message: tbo.reason || 'Dot 暂不可用。'};
+  }
+
+  // 3) 无 tbo 上下文时的兼容解析（如离线单测）
+  if (!val || typeof val !== 'object') return {plan, quota: [], blocked: false, resumesAt: null, message: ''};
+  const rl = val.rate_limit ?? val.rateLimit ?? {};
   const quota = [
     toWin(rl.primary_window ?? rl.primaryWindow, '5 小时'),
     toWin(rl.secondary_window ?? rl.secondaryWindow, '每周'),
+    creditsRow,
   ].filter(Boolean);
-  const blocked = rl.limit_reached === true || rl.allowed === false || quota.some(q => q.usedPercent >= 100);
-  return {plan, quota, blocked};
+  const spendReached = val?.spend_control?.reached === true;
+  const hit = rl.limit_reached === true || rl.allowed === false || spendReached || quota.some(q => q.name !== 'Credits' && q.usedPercent >= 100);
+  const blocked = hit && !unlimited && !hasCredits;
+  const resumesAt = blocked ? (quota.find(q => q.usedPercent >= 100 && q.resetsAt)?.resetsAt ?? quota.find(q => q.resetsAt)?.resetsAt ?? null) : null;
+  return {plan, quota, blocked, resumesAt, message: ''};
 }
 
 export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis.fetch, now = Date.now, gateway = null, proxyKey = null}) {
@@ -378,15 +517,40 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
     };
   }
 
-  async function fetchWhamQuota(creds) {
-    const res = await fetchImpl(DOT_WHAM_USAGE_URL, {
-      method: 'GET', signal: AbortSignal.timeout(15_000),
-      headers: dotHeaders(creds.accessToken, creds.accountId, {'oai-app-brand': 'codex', 'x-openai-codex-pricing-chooser': '1'}),
-    }).catch(() => null);
-    if (!res) return {expired: false, plan: creds.planType, quota: [], blocked: false};
+  async function probeDotTbo(creds) {
+    const hdr = dotHeaders(creds.accessToken, creds.accountId, {'x-openai-product-sku': 'aeon'});
+    const res = await fetchImpl(`${DOT_BACKEND_API}/tbo/primary`, {method: 'GET', signal: AbortSignal.timeout(12_000), headers: hdr}).catch(() => null);
+    if (!res) return null;
     if (res.status === 401) return {expired: true, message: 'Dot 登录已过期，请重新登录。'};
-    if (!res.ok) return {expired: false, plan: creds.planType, quota: [], blocked: false};
-    return {expired: false, ...parseDotWhamUsage(await res.json().catch(() => null), creds.planType)};
+    if (res.status === 403) return {available: false, reason: '当前账号暂未开通 Dot 权限或需要 Plus / Team / Pro 订阅。'};
+    if (res.ok) {
+      const j = await res.json().catch(() => null);
+      const sel = j?.selection, prof = j?.profile;
+      if (prof?.is_admin_paused) return {available: false, reason: '该 Dot 已被管理员暂停。'};
+      if (sel?.available === false) return {available: false, reason: '当前 Dot 暂不可用。'};
+      if (prof?.status === 'disabled' || prof?.status === 'deleting') return {available: false, reason: `Dot 状态异常（${prof.status}）。`};
+      return {available: true, note: '独立可用（不占 Codex 额度）'};
+    }
+    if (res.status === 404) {
+      const listRes = await fetchImpl(`${DOT_BACKEND_API}/tbo?limit=5&include_room_preview=false`, {method: 'GET', signal: AbortSignal.timeout(12_000), headers: hdr}).catch(() => null);
+      if (listRes?.status === 401) return {expired: true, message: 'Dot 登录已过期，请重新登录。'};
+      if (listRes?.status === 403) return {available: false, reason: '当前账号暂未开通 Dot 权限。'};
+      if (listRes?.ok) return {available: true, note: '独立可用（首次对话自动建 Dot）'};
+    }
+    return null;
+  }
+
+  async function fetchWhamQuota(creds) {
+    const [whamRes, tbo] = await Promise.all([
+      fetchImpl(DOT_WHAM_USAGE_URL, {
+        method: 'GET', signal: AbortSignal.timeout(15_000),
+        headers: dotHeaders(creds.accessToken, creds.accountId, {'oai-app-brand': 'chatgpt'}),
+      }).catch(() => null),
+      probeDotTbo(creds),
+    ]);
+    if (tbo?.expired || whamRes?.status === 401) return {expired: true, message: 'Dot 登录已过期，请重新登录。'};
+    const whamJson = whamRes?.ok ? await whamRes.json().catch(() => null) : null;
+    return {expired: false, ...parseDotWhamUsage(whamJson, creds.planType, {now, tbo})};
   }
 
   async function saveCreds(creds) {
@@ -405,10 +569,10 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
     const at = now();
     if (cur.accountId) db.prepare('DELETE FROM dot_accounts WHERE id = ? AND account_id = ?').run(baseId, cur.accountId);
     db.prepare(`INSERT INTO dot_accounts (id, name, account_id, creds_cipher, enabled, state, plan, quota_json, message, checked_at, created_at)
-      VALUES (?, ?, ?, ?, 1, ?, ?, ?, '', ?, ?)
+      VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET name=excluded.name, account_id=excluded.account_id, creds_cipher=excluded.creds_cipher,
-        state=excluded.state, plan=excluded.plan, quota_json=excluded.quota_json, message='', checked_at=excluded.checked_at`)
-      .run(id, name, cur.accountId || '', crypt.encrypt(JSON.stringify(cur)), q.blocked ? 'cooling' : 'ready', q.plan ?? '', JSON.stringify(q.quota), at, at);
+        state=excluded.state, plan=excluded.plan, quota_json=excluded.quota_json, message=excluded.message, checked_at=excluded.checked_at`)
+      .run(id, name, cur.accountId || '', crypt.encrypt(JSON.stringify(cur)), q.blocked ? 'cooling' : 'ready', q.plan ?? '', JSON.stringify(q.quota), q.message || '', at, at);
     return {id, name};
   }
 
@@ -426,9 +590,13 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
 
   const rowView = r => {
     let quota = []; try { quota = JSON.parse(r.quota_json || '[]'); } catch {}
+    const state = r.enabled !== 1 ? 'off' : r.state || 'ready';
+    const resumesAt = state === 'cooling'
+      ? (quota.find(q => q.usedPercent >= 100 && q.resetsAt)?.resetsAt ?? quota.find(q => q.resetsAt)?.resetsAt ?? null)
+      : null;
     return {
       id: r.id, name: maskName(r.name || `Dot-${r.id.slice(-4)}`), plan: r.plan || null, enabled: r.enabled === 1,
-      state: r.enabled !== 1 ? 'off' : r.state || 'ready', quota, resumesAt: null, checkedAt: r.checked_at || null,
+      state, quota, resumesAt, checkedAt: r.checked_at || null,
       message: r.message || '', addedAt: r.created_at || null,
     };
   };
@@ -447,7 +615,7 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
     if (!creds) { db.prepare("UPDATE dot_accounts SET state = 'expired', message = '凭据损坏，请重新登录。', checked_at = ? WHERE id = ?").run(at, id); return rowView(db.prepare('SELECT * FROM dot_accounts WHERE id = ?').get(id)); }
     const q = await fetchWhamQuota(creds);
     if (q.expired) db.prepare("UPDATE dot_accounts SET state = 'expired', message = ?, checked_at = ? WHERE id = ?").run(q.message, at, id);
-    else db.prepare("UPDATE dot_accounts SET state = ?, plan = ?, quota_json = ?, message = '', checked_at = ? WHERE id = ?").run(q.blocked ? 'cooling' : 'ready', q.plan ?? '', JSON.stringify(q.quota), at, id);
+    else db.prepare('UPDATE dot_accounts SET state = ?, plan = ?, quota_json = ?, message = ?, checked_at = ? WHERE id = ?').run(q.blocked ? 'cooling' : 'ready', q.plan ?? '', JSON.stringify(q.quota), q.message || '', at, id);
     return rowView(db.prepare('SELECT * FROM dot_accounts WHERE id = ?').get(id));
   }
   async function remove(id) {
@@ -548,7 +716,7 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
 
   // Dot /tbo + /messaging/rooms 对话桥（与 protocol_dot.rs 对齐：支持自动建/唤醒 profile、raw_messages、generation.status 等待）
   async function chatOpenAI(body) {
-    const accounts = db.prepare("SELECT * FROM dot_accounts WHERE enabled = 1 AND state != 'expired'").all();
+    const accounts = db.prepare("SELECT * FROM dot_accounts WHERE enabled = 1 AND state != 'expired' ORDER BY CASE state WHEN 'ready' THEN 0 ELSE 1 END, created_at DESC").all();
     if (!accounts.length) throw new HttpError(503, 'NO_DOT', '没有可用的 Dot 账号。');
     const prompt = (Array.isArray(body?.messages) ? body.messages : []).map(m => {
       const content = typeof m?.content === 'string' ? m.content

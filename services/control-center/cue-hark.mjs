@@ -18,7 +18,7 @@ const HARK_ORIGIN = 'https://app.hark.com';
 const HARK_API_BASE = 'https://app.hark.com/api';
 const HARK_DOMAINS = ['app.hark.com', 'hark.com'];
 
-export const CUE_MODELS = Object.freeze(['cue-manus', 'cue-agent']);
+export const CUE_MODELS = Object.freeze(['cue-manus', 'cue-agent', 'cue-image', 'cue-video']);
 export const HARK_MODELS = Object.freeze(['hark-agent']);
 
 function makeCrypto(secret, fallback) {
@@ -415,30 +415,40 @@ export function createCuePool({db, secret = 'cue-secret', fetchImpl = globalThis
     return uid;
   }
 
-  async function chatOpenAI(body) {
+  async function runCueTurn(prompt, {expectMedia = null} = {}) {
     const rows = db.prepare("SELECT * FROM cue_accounts WHERE enabled = 1 AND state != 'expired' ORDER BY created_at DESC").all();
     if (!rows.length) throw new HttpError(503, 'NO_ACCOUNT', '没有可用的 Cue 账号。');
     const row = rows[rr++ % rows.length];
     const cred = JSON.parse(crypt.decrypt(row.cred_cipher) || '{}');
-    const prompt = flattenMessages(body?.messages);
-    const model = String(body?.model || 'cue-manus');
     const sessionUid = await resolveSessionUid(cred);
     const qs = new URLSearchParams({EIO: '4', transport: 'websocket', locale: 'zh-CN', tz: 'Asia/Shanghai', clientType: 'web', 'x-product-name': 'manus-agents', branch: '', maxSessionSubscriptions: '16', sessionViewUpdates: '1'});
     const ws = await wsFactory(`${CUE_WS_URL}?${qs}`, {Cookie: cred.cookie, Origin: CUE_WEB_ORIGIN, 'User-Agent': CUE_UA});
 
-    const reply = await new Promise((resolve, reject) => {
+    return await new Promise((resolve, reject) => {
       const msgId = genId22(), sendAt = now();
-      const streams = new Map(), order = [], seenDeltas = new Set();
+      const streams = new Map(), order = [], seenDeltas = new Set(), media = [], seenMedia = new Set();
       let phase = 'open', userAcked = false, seenRunning = false, settled = false, done = false;
-      const timer = setTimeout(() => finish(new HttpError(504, 'UPSTREAM_TIMEOUT', 'Cue 等待回复超时。')), 75_000);
-      const finish = (err, text) => {
+      const timer = setTimeout(() => finish(new HttpError(504, 'UPSTREAM_TIMEOUT', 'Cue 等待回复超时。')), expectMedia === 'video' ? 140_000 : 75_000);
+      const finish = (err, out) => {
         if (done) return;
         done = true; clearTimeout(timer);
         try { ws.close?.(); } catch {}
-        err ? reject(err) : resolve(text);
+        err ? reject(err) : resolve(out);
       };
       const send = txt => { try { ws.send(txt); } catch (e) { finish(new HttpError(502, 'UPSTREAM_ERROR', `Cue 发送失败：${e.message}`)); } };
       const combined = () => order.map(id => (streams.get(id) || '').trim()).filter(Boolean).join('\n\n');
+      const collectAtts = ev => {
+        if (!Array.isArray(ev?.attachments)) return;
+        for (const a of ev.attachments) {
+          const url = String(a?.url || a?.downloadUrl || a?.download_url || a?.fileUrl || a?.file_url || '').trim();
+          if (!/^https?:\/\//i.test(url) || seenMedia.has(url)) continue;
+          seenMedia.add(url);
+          const mime = String(a?.mimeType || a?.mime_type || a?.contentType || '').toLowerCase();
+          const name = String(a?.filename || a?.name || '').toLowerCase();
+          const kind = mime.startsWith('video/') || /\.(?:mp4|webm|mov|m4v)(?:$|\?)/i.test(url + name) ? 'video' : 'image';
+          media.push({kind, url});
+        }
+      };
       const handleEvent = ev => {
         if (!ev || typeof ev !== 'object') return;
         const t = ev.type;
@@ -451,6 +461,7 @@ export function createCuePool({db, secret = 'cue-secret', fetchImpl = globalThis
           return;
         }
         if (!userAcked) return;
+        collectAtts(ev);
         if (t === 'chatDelta' && (ev.sender || 'assistant') === 'assistant') {
           if (ev.id && seenDeltas.has(ev.id)) return;
           if (ev.id) seenDeltas.add(ev.id);
@@ -462,19 +473,21 @@ export function createCuePool({db, secret = 'cue-secret', fetchImpl = globalThis
           streams.set(tid, (streams.get(tid) || '') + chunk);
         } else if (t === 'chat' && ev.sender === 'assistant' && !ev.noRender && !ev.userCanceled && !ev.fromSnapshot) {
           const content = extractCueEventText(ev);
-          if (!content) return;
+          if (!content && !media.length) return;
           seenRunning = true; settled = false;
-          const id = String(ev.id || '_default');
-          if (!streams.has(id)) order.push(id);
-          streams.set(id, content);
+          if (content) {
+            const id = String(ev.id || '_default');
+            if (!streams.has(id)) order.push(id);
+            streams.set(id, content);
+          }
         } else if (t === 'statusUpdate' && !ev.fromSnapshot) {
           const st = String(ev.agentStatus || '');
           if (['running', 'thinking', 'working', 'pending'].includes(st)) { seenRunning = true; settled = false; }
           else if (st === 'error') finish(new HttpError(502, 'UPSTREAM_ERROR', String(ev.description || 'Cue 任务运行出错。')));
-          else if (st === 'stopped' && (seenRunning || userAcked || streams.size)) {
+          else if (st === 'stopped' && (seenRunning || userAcked || streams.size || media.length)) {
             settled = true;
-            const out = combined();
-            if (out) finish(null, out);
+            const text = combined();
+            if (text || media.length) finish(null, {text, media});
           }
         }
       };
@@ -506,31 +519,64 @@ export function createCuePool({db, secret = 'cue-secret', fetchImpl = globalThis
           if (payload.type === 'event') handleEvent(payload.event);
         }
       };
+      const onClose = () => {
+        const text = combined();
+        text || media.length ? finish(null, {text, media}) : finish(new HttpError(502, 'UPSTREAM_ERROR', settled ? 'Cue 未返回有效回复。' : 'Cue 连接提前关闭。'));
+      };
       if (typeof ws.on === 'function') {
         ws.on('message', onMsg);
         ws.on('error', e => finish(new HttpError(502, 'UPSTREAM_ERROR', `Cue WS 错误：${e?.message || e}`)));
-        ws.on('close', () => { const out = combined(); out ? finish(null, out) : finish(new HttpError(502, 'UPSTREAM_ERROR', settled ? 'Cue 未返回有效回复。' : 'Cue 连接提前关闭。')); });
+        ws.on('close', onClose);
       } else {
         ws.addEventListener('message', onMsg);
         ws.addEventListener('error', () => finish(new HttpError(502, 'UPSTREAM_ERROR', 'Cue WS 连接失败。')));
-        ws.addEventListener('close', () => { const out = combined(); out ? finish(null, out) : finish(new HttpError(502, 'UPSTREAM_ERROR', 'Cue 未返回有效回复。')); });
+        ws.addEventListener('close', onClose);
       }
     });
+  }
 
+  async function chatOpenAI(body) {
+    const prompt = flattenMessages(body?.messages);
+    const model = String(body?.model || 'cue-manus');
+    const expectMedia = model === 'cue-video' ? 'video' : model === 'cue-image' ? 'image' : null;
+    const finalPrompt = model === 'cue-video' ? `请直接生成一段视频：${prompt}` : model === 'cue-image' ? `请直接生成一张图片：${prompt}` : prompt;
+    const {text, media} = await runCueTurn(finalPrompt, {expectMedia});
+    const mediaMd = media.map((m, i) => m.kind === 'video' ? `[Cue 视频${media.length > 1 ? ` ${i + 1}` : ''}](${m.url})` : `![Cue 图片${media.length > 1 ? ` ${i + 1}` : ''}](${m.url})`).join('\n\n');
+    const reply = [text, mediaMd].filter(Boolean).join('\n\n');
     return {
       id: `chatcmpl-cue-${crypto.randomBytes(8).toString('hex')}`,
       object: 'chat.completion',
       created: Math.floor(now() / 1000),
       model,
       choices: [{index: 0, message: {role: 'assistant', content: reply}, finish_reason: 'stop'}],
+      ...(media.length ? {media} : {}),
       usage: {prompt_tokens: prompt.length, completion_tokens: reply.length, total_tokens: prompt.length + reply.length},
     };
+  }
+
+  async function generateImageOpenAI(body) {
+    const prompt = String(body?.prompt ?? '').trim();
+    if (!prompt) throw bad('prompt 不能为空。');
+    const {text, media} = await runCueTurn(`请直接生成一张图片：${prompt}`, {expectMedia: 'image'});
+    const imgs = media.filter(m => m.kind !== 'video');
+    if (!imgs.length) throw new HttpError(502, 'CUE_NO_IMAGE', text ? `Cue 未返回图片：${text.slice(0, 120)}` : 'Cue 未返回图片。');
+    return {created: Math.floor(now() / 1000), data: imgs.map(m => ({url: m.url, revised_prompt: prompt}))};
+  }
+
+  async function generateVideoOpenAI(body) {
+    const prompt = String(body?.prompt ?? '').trim();
+    if (!prompt) throw bad('prompt 不能为空。');
+    const {text, media} = await runCueTurn(`请直接生成一段视频：${prompt}`, {expectMedia: 'video'});
+    const vids = media.filter(m => m.kind === 'video');
+    if (!vids.length) throw new HttpError(502, 'CUE_NO_VIDEO', text ? `Cue 未返回视频：${text.slice(0, 120)}` : 'Cue 未返回视频。');
+    return {id: `vid-cue-${crypto.randomBytes(8).toString('hex')}`, object: 'video.generation', created: Math.floor(now() / 1000), model: String(body?.model || 'cue-video'), status: 'completed', url: vids[0].url, data: vids.map(v => ({url: v.url, revised_prompt: prompt}))};
   }
 
   return {
     id: 'cue', name: 'Cue · Manus', flow: 'web',
     realms: [['web', '网页登录'], ['token', 'Token / Cookie']],
-    list, setEnabled, refresh, remove, login, loginState, loginBack, loginCancel, chatOpenAI,
+    list, setEnabled, refresh, remove, login, loginState, loginBack, loginCancel,
+    chatOpenAI, generateImageOpenAI, generateVideoOpenAI,
     ...(gateway && proxyKey ? {models: async () => [...CUE_MODELS], gateway, key: proxyKey} : {}),
   };
 }

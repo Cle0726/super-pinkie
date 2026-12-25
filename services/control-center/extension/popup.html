@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>碧琪登录助手</title>
+<style>
+  body{margin:0;width:300px;padding:14px;background:#fbf8f1;color:#2c2321;font:13px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+  h1{margin:0 0 8px;font-size:15px;color:#822744;display:flex;align-items:center;justify-content:space-between}
+  small{font-size:11px;color:#655c55;font-weight:400}
+  ul{list-style:none;margin:8px 0 12px;padding:0;border:1px solid #d9cfc1;border-radius:8px;background:#fffdf7;overflow:hidden}
+  li{display:flex;align-items:center;justify-content:space-between;padding:7px 10px;border-bottom:1px solid #efe7db}
+  li:last-child{border:0}
+  .ok{color:#3f6b4a;font-weight:600;font-size:12px}
+  .no{color:#8f7f6e;font-size:12px}
+  .btn{display:inline-flex;align-items:center;justify-content:center;width:100%;height:34px;border:0;border-radius:20px;background:#822744;color:#fbf8f1;font-weight:600;cursor:pointer}
+  .btn:hover{background:#641531}
+  .mini{padding:3px 9px;border:1px solid #d9cfc1;border-radius:12px;background:#fff;color:#2c2321;font-size:11.5px;cursor:pointer}
+  .mini:hover{border-color:#822744;color:#822744}
+  p{margin:0 0 8px;color:#655c55;font-size:12px}
+</style>
+</head>
+<body>
+<h1>碧琪登录助手 <small>v1.0</small></h1>
+<p>已检测到当前浏览器登录态（点右侧直接去中控台一键导入）：</p>
+<ul id="list"><li>检测中…</li></ul>
+<button class="btn" id="open">打开 Super Pinkie 中控台</button>
+<script src="popup.js"></script>
+</body>
+</html>

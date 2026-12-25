@@ -6,8 +6,9 @@ import {createFreeRouter} from '../services/free-router/router.mjs';
 import {createFreeRouterServer} from '../services/free-router/server.mjs';
 import {createFreeRouterClient} from '../services/control-center/free-router-client.mjs';
 import {createDoubaoPool, parseCookieInput, parseDoubaoQuota, xorMixEncode, normalizeSmsMobile, collectXiaodouMedia, DOUBAO_MODELS} from '../services/control-center/doubao.mjs';
-import {createMusePool, createDotPool, extractMuseActionId, parseMuseSubscriptionBody, parseDotWhamUsage} from '../services/control-center/muse-dot.mjs';
-import {createCuePool, createHarkPool, extractCueCallbackToken, parseCueQuota, parseHarkBillingSummary, applyHarkFrame} from '../services/control-center/cue-hark.mjs';
+import {createMusePool, createDotPool, extractMuseActionId, parseMuseSubscriptionBody, parseDotWhamUsage, MUSE_MODELS} from '../services/control-center/muse-dot.mjs';
+import {createNoiseXXState, pbWriter, pbDecode} from '../services/control-center/muse-bridge.mjs';
+import {createCuePool, createHarkPool, extractCueCallbackToken, parseCueQuota, parseHarkBillingSummary, applyHarkFrame, CUE_MODELS} from '../services/control-center/cue-hark.mjs';
 import {createFlowPool, parseFlowCredits, extractFlowSessionToken, FLOW_MODELS} from '../services/control-center/flow.mjs';
 import {withFlow} from '../services/control-center/flow-transfer.mjs';
 import {createRelay, USD} from '../services/control-center/relay.mjs';
@@ -285,7 +286,7 @@ test('muse & dot: Cookie/OAuth PKCE login, Next-Action action-id auto-discovery,
     fetchImpl: async (url, init = {}) => {
       const u = new URL(url);
       if (u.pathname === '/oauth/token') return jsonRes({access_token: jwt, refresh_token: 'secret-dot-rt', expires_in: 3600});
-      if (u.pathname === '/backend-api/wham/usage') return jsonRes({plan_type: 'plus', rate_limit: {primary_window: {used_percent: 12, limit_window_seconds: 18000, reset_at: 1800000000}}});
+      if (u.pathname === '/backend-api/wham/usage') return jsonRes({plan_type: 'plus', additional_rate_limits: [{limit_name: 'aeon', rate_limit: {primary_window: {used_percent: 12, limit_window_seconds: 18000, reset_at: 1800000000}}}]});
       if (u.pathname === '/backend-api/tbo') return jsonRes({items: [{id: 'p-1', is_primary: true, messaging_room_id: 'room-1'}]});
       if (u.pathname === '/backend-api/messaging/rooms/room-1/messages' && init.method === 'POST') return jsonRes({id: 'msg-1'});
       if (u.pathname === '/backend-api/messaging/rooms/room-1/messages' && init.method === 'GET') return jsonRes({items: [{author: {role: 'assistant'}, content: {text: '来自 Dot 的回复'}}]});
@@ -900,4 +901,249 @@ test('google flow: web Cookie/ST login, credits & tier, selectable image/video m
   assert.equal(acc26[0].quota[0].left, 1450);
   const exp26 = await flow2026.exportRecords();
   assert.ok(exp26[0].google_cookies.includes('__Secure-1PSID=xyz9876543210'));
+});
+
+test('Muse Noise_XX video/image/chat bridge, Dot quota separation from Codex, Cue media & extension.zip', async t => {
+  const db = new DatabaseSync(':memory:'), links = new DatabaseSync(':memory:');
+  t.after(() => { db.close(); links.close(); });
+
+  // 1. Noise_XX_25519_AESGCM_SHA256 真加密握手（发起端 <-> 响应端）+ 双向加解密
+  const initHs = createNoiseXXState('initiator');
+  const respHs = createNoiseXXState('responder');
+  const m1 = initHs.writeMsg1(Buffer.from('hello'));
+  assert.equal(respHs.readMsg1(m1).toString('utf8'), 'hello');
+  const m2 = respHs.writeMsg2(Buffer.from('world'));
+  assert.equal(initHs.readMsg2(m2).toString('utf8'), 'world');
+  const m3 = initHs.writeMsg3(Buffer.from('done'));
+  assert.equal(respHs.readMsg3(m3).toString('utf8'), 'done');
+  const initTr = initHs.intoTransport(), respTr = respHs.intoTransport();
+  assert.equal(respTr.decrypt(initTr.encrypt(Buffer.from('muse-ping'))).toString('utf8'), 'muse-ping');
+  assert.equal(initTr.decrypt(respTr.encrypt(Buffer.from('muse-pong'))).toString('utf8'), 'muse-pong');
+
+  // 2. Muse 全链路桥（lease -> token -> Noise WS -> /chat/stream + /fs/raw/ 视频与图片回读）
+  const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+  const fakeMp4 = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x6d, 0x70, 0x34, 0x32]);
+  const makeFakeMuseWs = async () => {
+    const srvHs = createNoiseXXState('responder');
+    let srvTr = null, hsStep = 0;
+    const inbox = [], waiters = [];
+    const push = b => (waiters.length ? waiters.shift()(b) : inbox.push(b));
+    const sendDaemonFrame = (sid, status, bodyBuf, end = true) => {
+      const rf = pbWriter().uint(1, status).bytes(3, bodyBuf).bool(4, end).finish();
+      const sf = pbWriter().uint(1, sid).bytes(3, rf).finish();
+      const sr = pbWriter().bytes(1, sf).finish();
+      const nf = pbWriter().uint(1, 99).uint(2, 0).uint(3, 1).bytes(4, sr).finish();
+      push(srvTr.encrypt(nf));
+    };
+    return {
+      sendBinary(bin) {
+        if (hsStep === 0) {
+          hsStep = 1;
+          srvHs.readMsg1(bin);
+          push(srvHs.writeMsg2());
+          return;
+        }
+        if (hsStep === 1) {
+          hsStep = 2;
+          srvHs.readMsg3(bin);
+          srvTr = srvHs.intoTransport();
+          return;
+        }
+        const plain = srvTr.decrypt(bin);
+        const nf = pbDecode(plain);
+        const srBytes = nf.find(f => f.field === 4)?.bytes;
+        const sfBytes = pbDecode(srBytes).find(f => f.field === 2)?.bytes;
+        const sf = pbDecode(sfBytes);
+        const sid = sf.find(f => f.field === 1)?.int ?? 0;
+        const app = pbDecode(sf.find(f => f.field === 2)?.bytes);
+        const reqPath = app.find(f => f.field === 2)?.bytes?.toString('utf8') || '';
+        const reqBody = app.find(f => f.field === 4)?.bytes?.toString('utf8') || '';
+        if (reqPath === '/chat/subscribe') {
+          sendDaemonFrame(sid, 200, Buffer.alloc(0), false);
+        } else if (reqPath === '/chat/stream') {
+          const isVid = reqBody.includes('视频');
+          const isImg = reqBody.includes('图片');
+          const ev = isVid
+            ? {event: 'message_complete', payload: {text: '视频已生成', media_paths: ['sandbox://workspace/out/demo.mp4'], status: 'done'}}
+            : isImg
+              ? {event: 'message_complete', payload: {text: '图片已生成', media_paths: ['sandbox://workspace/out/pic.png'], status: 'done'}}
+              : {event: 'message_complete', payload: {text: '来自 Muse Spark 的回复', status: 'done'}};
+          sendDaemonFrame(1, 200, Buffer.from(`data: ${JSON.stringify(ev)}\n`), false);
+          sendDaemonFrame(sid, 200, Buffer.alloc(0), true);
+        } else if (reqPath.startsWith('/fs/raw/')) {
+          sendDaemonFrame(sid, 200, reqPath.endsWith('.mp4') ? fakeMp4 : fakePng, true);
+        }
+      },
+      nextBinary: () => (inbox.length ? Promise.resolve(inbox.shift()) : new Promise(r => waiters.push(r))),
+      close: () => {},
+    };
+  };
+
+  const muse = createMusePool({
+    db, secret: 'm-sec', gateway: 'http://10.88.0.1:8791/muse', proxyKey: 'muse-pk',
+    wsFactory: makeFakeMuseWs,
+    fetchImpl: async url => {
+      const u = String(url);
+      if (u.includes('/api/auth/check')) return jsonRes({ok: true, userId: 'mu-1', email: 'muse@meta.test'});
+      if (u.includes('/api/hatch/vm/wake')) return jsonRes({ok: true});
+      if (u.includes('/api/hatch/lease-vm')) return jsonRes({status: 'assigned', vmId: 'vm-1', vmName: 'vm-1', gatewayUrl: 'wss://hatch.metaaivm.com/v1/noise'});
+      if (u.includes('/api/hatch/token')) return jsonRes({token: 'ht-1', notary_token: 'nt-1'});
+      return new Response('0:{"subscription":{"subscriptionType":"PAID","usage":{"state":"UNLIMITED","percentUsed":0}}}\n', {status: 200});
+    },
+  });
+  const ml = await muse.login();
+  await muse.loginBack(ml.loginId, '__Secure-authjs.session-token=secret-muse-sess');
+  assert.deepEqual(await muse.models(), [...MUSE_MODELS]);
+
+  // 3. Dot 额度与 Codex 彻底分离：
+  //    a) additional_rate_limits 含 aeon/dot/orbit 时必须使用 Dot 独立桶并填写真实 resumesAt
+  const dotBucketParsed = parseDotWhamUsage({
+    plan_type: 'team',
+    rate_limit: {allowed: false, limit_reached: true, secondary_window: {used_percent: 100, limit_window_seconds: 604800, reset_at: 1800000000}},
+    additional_rate_limits: [{
+      limit_name: 'Aeon Orbit',
+      metered_feature: 'aeon',
+      rate_limit: {allowed: true, limit_reached: false, primary_window: {used_percent: 25, limit_window_seconds: 18000, reset_at: 1800010000}},
+    }],
+  }, 'team');
+  assert.equal(dotBucketParsed.blocked, false);
+  assert.equal(dotBucketParsed.quota[0].usedPercent, 25);
+
+  const dotExhausted = parseDotWhamUsage({
+    plan_type: 'team',
+    additional_rate_limits: [{
+      limit_name: 'dot_limit',
+      rate_limit: {allowed: false, limit_reached: true, secondary_window: {used_percent: 100, limit_window_seconds: 604800, reset_at: 1800050000}},
+    }],
+  }, 'team');
+  assert.equal(dotExhausted.blocked, true);
+  assert.equal(dotExhausted.resumesAt, 1800050000 * 1000);
+
+  //    b) 没有独立桶、Codex 周限额为 100%，但 /tbo/primary 返回 available=true -> Dot 仍为 ready，绝不把 Codex 0% 当 Dot 冷却
+  const dotHeadersSeen = [];
+  const dotJwt2 = `eyJh.${Buffer.from(JSON.stringify({email: 'dotonly@gmail.test', exp: Math.floor(Date.now() / 1000) + 3600, 'https://api.openai.com/auth': {chatgpt_account_id: 'acc-dot-1', chatgpt_plan_type: 'team', chatgpt_user_id: 'u-dot-1'}})).toString('base64url')}.sig`;
+  const dotPool = createDotPool({
+    db, secret: 'dot-s2',
+    fetchImpl: async (url, init = {}) => {
+      const u = new URL(url);
+      if (u.pathname.includes('/wham/usage')) {
+        dotHeadersSeen.push(init.headers);
+        return jsonRes({
+          plan_type: 'team',
+          rate_limit: {allowed: false, limit_reached: true, primary_window: {used_percent: 0, limit_window_seconds: 18000, reset_at: 1800010000}, secondary_window: {used_percent: 100, limit_window_seconds: 604800, reset_at: 1800090000}},
+          additional_rate_limits: null,
+          credits: {has_credits: false, unlimited: false, balance: null},
+        });
+      }
+      if (u.pathname === '/backend-api/tbo/primary') {
+        return jsonRes({selection: {available: true, aeon_id: 'aeon-1'}, profile: {id: 'aeon-1', status: 'active', is_paused: false, is_admin_paused: false}});
+      }
+      return jsonRes({}, 404);
+    },
+  });
+  const dl = await dotPool.login('token');
+  await dotPool.loginBack(dl.loginId, dotJwt2);
+  const [dotAcc] = await dotPool.list();
+  assert.equal(dotAcc.state, 'ready', 'Codex weekly cap must NOT mark active Dot account as cooling');
+  assert.equal(dotAcc.quota[0].name, 'Dot 对话');
+  assert.equal(dotAcc.quota[0].usedPercent, 0);
+  assert.equal(dotHeadersSeen[0]['oai-app-brand'], 'chatgpt', 'must not send codex brand header');
+
+  // 4. Cue 图片与视频附件桥 + HTTP /muse/v1/* + /cue/v1/* + /console/api/extension.zip
+  const cueMedia = createCuePool({
+    db, secret: 'cm-s', gateway: 'http://10.88.0.1:8791/cue', proxyKey: 'cue-pk',
+    wsFactory: async () => {
+      const h = new Map();
+      const emit = (ev, d) => (h.get(ev) || []).forEach(fn => fn(d));
+      return {
+        on: (ev, fn) => { if (!h.has(ev)) h.set(ev, []); h.get(ev).push(fn); if (ev === 'message') queueMicrotask(() => emit('message', '0{}')); },
+        send: raw => {
+          if (raw.startsWith('40')) queueMicrotask(() => emit('message', '40{}'));
+          else if (raw.startsWith('42')) {
+            const [, p] = JSON.parse(raw.slice(2));
+            if (p.type === 'user_message') queueMicrotask(() => {
+              const isVid = String(p.content || '').includes('视频');
+              const att = isVid
+                ? [{url: 'https://cdn.manus.test/out.mp4', mimeType: 'video/mp4'}]
+                : [{url: 'https://cdn.manus.test/out.png', mimeType: 'image/png'}];
+              emit('message', `42${JSON.stringify(['message', {type: 'event', sessionId: 's1', event: {type: 'chat', sender: 'user', id: p.id}}])}`);
+              emit('message', `42${JSON.stringify(['message', {type: 'event', sessionId: 's1', event: {type: 'chat', sender: 'assistant', id: 'a1', content: '已完成', attachments: att}}])}`);
+              emit('message', `42${JSON.stringify(['message', {type: 'event', sessionId: 's1', event: {type: 'statusUpdate', agentStatus: 'stopped'}}])}`);
+            });
+          }
+        },
+        close: () => {},
+      };
+    },
+    fetchImpl: async url => {
+      if (url.includes('UserInfo')) return jsonRes({userId: 'cm1', email: 'cm@manus.test'});
+      if (url.includes('GetAvailableCredits')) return jsonRes({totalCredits: 500, refreshCredits: 100, maxRefreshCredits: 200});
+      return jsonRes({agents: [{uid: 'a1', sessionUid: 's1', isManus: true}]});
+    },
+  });
+  const cl = await cueMedia.login('token');
+  await cueMedia.loginBack(cl.loginId, 'cue-media-token-123456789');
+  assert.deepEqual(await cueMedia.models(), [...CUE_MODELS]);
+
+  const relay = createRelay({
+    base: 'http://relay', token: 'adm',
+    fetchImpl: async url => url.includes('/api/user/login') ? jsonRes({success: true, data: {user: {id: 1, username: 'admin', display_name: 'Boss', role: 100, status: 1}}}) : jsonRes({success: true, data: []}),
+  });
+  const core = createCore({base: 'http://core', password: 'p', fetchImpl: async () => jsonRes({files: []})});
+  const app = createConsole({
+    db, links, relay, core, pools: createPools([]),
+    platforms: createPlatforms({core, db, extra: [muse, dotPool, cueMedia]}),
+    muse, museProxyKey: 'muse-pk', cue: cueMedia, cueProxyKey: 'cue-pk', log: () => {},
+  });
+  const port = await new Promise(r => app.server.listen(0, '127.0.0.1', () => r(app.server.address().port)));
+  t.after(() => app.close());
+
+  // /muse/v1/* chat + image + video
+  const museModels = await fetch(`http://127.0.0.1:${port}/muse/v1/models`, {headers: {Authorization: 'Bearer muse-pk'}}).then(r => r.json());
+  assert.deepEqual(museModels.data.map(m => m.id), ['muse-spark', 'muse-image', 'muse-video']);
+  const museChat = await fetch(`http://127.0.0.1:${port}/muse/v1/chat/completions`, {
+    method: 'POST', headers: {Authorization: 'Bearer muse-pk', 'Content-Type': 'application/json'},
+    body: JSON.stringify({model: 'muse-spark', messages: [{role: 'user', content: '你好'}]}),
+  }).then(r => r.json());
+  assert.equal(museChat.choices[0].message.content, '来自 Muse Spark 的回复');
+  const museImg = await fetch(`http://127.0.0.1:${port}/muse/v1/images/generations`, {
+    method: 'POST', headers: {Authorization: 'Bearer muse-pk', 'Content-Type': 'application/json'},
+    body: JSON.stringify({model: 'muse-image', prompt: '画一只猫', response_format: 'b64_json'}),
+  }).then(r => r.json());
+  assert.deepEqual(Buffer.from(museImg.data[0].b64_json, 'base64'), fakePng);
+  const museVid = await fetch(`http://127.0.0.1:${port}/muse/v1/videos/generations`, {
+    method: 'POST', headers: {Authorization: 'Bearer muse-pk', 'Content-Type': 'application/json'},
+    body: JSON.stringify({model: 'muse-video', prompt: '海浪视频'}),
+  }).then(r => r.json());
+  assert.ok(museVid.data[0].url.startsWith('data:video/mp4;base64,'));
+
+  // /cue/v1/images/generations & videos/generations
+  const cueImg = await fetch(`http://127.0.0.1:${port}/cue/v1/images/generations`, {
+    method: 'POST', headers: {Authorization: 'Bearer cue-pk', 'Content-Type': 'application/json'},
+    body: JSON.stringify({model: 'cue-image', prompt: '画山'}),
+  }).then(r => r.json());
+  assert.equal(cueImg.data[0].url, 'https://cdn.manus.test/out.png');
+  const cueVid = await fetch(`http://127.0.0.1:${port}/cue/v1/videos/generations`, {
+    method: 'POST', headers: {Authorization: 'Bearer cue-pk', 'Content-Type': 'application/json'},
+    body: JSON.stringify({model: 'cue-video', prompt: '生成海浪视频'}),
+  }).then(r => r.json());
+  assert.equal(cueVid.data[0].url, 'https://cdn.manus.test/out.mp4');
+
+  // /console/api/extension.zip：未登录 401，登录后返回合法 ZIP 包含插件核心文件
+  const unauthZip = await fetch(`http://127.0.0.1:${port}/console/api/extension.zip`);
+  assert.equal(unauthZip.status, 401);
+  const loginRes = await fetch(`http://127.0.0.1:${port}/console/api/session`, {
+    method: 'POST', headers: {'Content-Type': 'application/json', 'X-Pinkie-Console': '1'},
+    body: JSON.stringify({username: 'admin', password: 'pw'}),
+  });
+  const cookie = loginRes.headers.get('set-cookie').split(';')[0];
+  const zipRes = await fetch(`http://127.0.0.1:${port}/console/api/extension.zip`, {headers: {Cookie: cookie}});
+  assert.equal(zipRes.status, 200);
+  assert.equal(zipRes.headers.get('content-type'), 'application/zip');
+  const zipBuf = Buffer.from(await zipRes.arrayBuffer());
+  assert.deepEqual(zipBuf.subarray(0, 4), Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+  const zipStr = zipBuf.toString('latin1');
+  assert.ok(zipStr.includes('pinkie-login-helper/manifest.json'));
+  assert.ok(zipStr.includes('pinkie-login-helper/background.js'));
+  assert.ok(zipStr.includes('pinkie-login-helper/content.js'));
 });

@@ -18,11 +18,12 @@ import {createRelayPlatforms} from './relay-platforms.mjs';
 import {createSettings} from './settings.mjs';
 import {qoderPool} from './qoder.mjs';
 import {createDoubaoPool, DOUBAO_MODELS} from './doubao.mjs';
-import {createMusePool, createDotPool, DOT_MODELS} from './muse-dot.mjs';
+import {createMusePool, createDotPool, MUSE_MODELS, DOT_MODELS} from './muse-dot.mjs';
 import {createCuePool, createHarkPool, CUE_MODELS, HARK_MODELS} from './cue-hark.mjs';
 import {createFlowPool, FLOW_MODELS} from './flow.mjs';
 import {withFlow} from './flow-transfer.mjs';
 import {createFreeRouterClient} from './free-router-client.mjs';
+import {buildZip} from './zip.mjs';
 
 const BASE = '/console/', SESSION_MS = 12 * 3600_000, COOKIE = 'pinkie_console';
 const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon'};
@@ -34,7 +35,7 @@ const text = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
 const newPassword = () => Array.from({length: 14}, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
 
-export function createConsole({db, links, relay, pools, platforms = null, core = null, freeRouter = null, doubao = null, doubaoProxyKey = '', dot = null, dotProxyKey = '', cue = null, cueProxyKey = '', hark = null, harkProxyKey = '', flow = null, flowProxyKey = '', sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
+export function createConsole({db, links, relay, pools, platforms = null, core = null, freeRouter = null, doubao = null, doubaoProxyKey = '', muse = null, museProxyKey = '', dot = null, dotProxyKey = '', cue = null, cueProxyKey = '', hark = null, harkProxyKey = '', flow = null, flowProxyKey = '', sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT NOT NULL, until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS acts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL);
@@ -424,11 +425,24 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
 
   const nativeBridges = [
     doubao && doubaoProxyKey && {prefix: '/doubao/v1/', owner: 'doubao', models: DOUBAO_MODELS, pool: doubao, key: doubaoProxyKey},
+    muse && museProxyKey && {prefix: '/muse/v1/', owner: 'muse', models: MUSE_MODELS, pool: muse, key: museProxyKey},
     dot && dotProxyKey && {prefix: '/dot/v1/', owner: 'dot', models: DOT_MODELS, pool: dot, key: dotProxyKey},
     cue && cueProxyKey && {prefix: '/cue/v1/', owner: 'cue', models: CUE_MODELS, pool: cue, key: cueProxyKey},
     hark && harkProxyKey && {prefix: '/hark/v1/', owner: 'hark', models: HARK_MODELS, pool: hark, key: harkProxyKey},
     flow && flowProxyKey && {prefix: '/flow/v1/', owner: 'flow', models: FLOW_MODELS, pool: flow, key: flowProxyKey},
   ].filter(Boolean);
+
+  let extZipCache = null;
+  async function extensionZip() {
+    if (extZipCache) return extZipCache;
+    const extDir = fileURLToPath(new URL('./extension/', import.meta.url));
+    const names = (await fs.readdir(extDir)).filter(n => !n.startsWith('.')).sort();
+    const entries = await Promise.all(names.map(async name => ({
+      name: `pinkie-login-helper/${name}`,
+      data: await fs.readFile(path.join(extDir, name)),
+    })));
+    return (extZipCache = buildZip(entries));
+  }
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -480,6 +494,13 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       }
       if (url.pathname === BASE.slice(0, -1)) { res.writeHead(308, {Location: BASE}); res.end(); return; }
       if (!url.pathname.startsWith(BASE)) throw new HttpError(404, 'NOT_FOUND', '没有这个页面。');
+      if (url.pathname === `${BASE}api/extension.zip` && req.method === 'GET') {
+        who(req);
+        const zip = await extensionZip();
+        res.writeHead(200, {...HEADERS, 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment; filename="pinkie-login-helper.zip"', 'Cache-Control': 'no-store'});
+        res.end(zip);
+        return;
+      }
       if (!url.pathname.startsWith(`${BASE}api/`)) return await page(req, res, url);
       const body = JSON.stringify(await api(req, res, url));
       res.writeHead(200, {...HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
@@ -535,7 +556,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const doubao = createDoubaoPool({db, secret: env.DOUBAO_SECRET || token, gateway: doubaoProxyKey ? (env.DOUBAO_GATEWAY || `http://10.88.0.1:${port}/doubao`) : null, proxyKey: doubaoProxyKey || null});
   const dotProxyKey = String(env.DOT_PROXY_KEY || '').trim();
   const dot = createDotPool({db, secret: env.DOT_SECRET || token, gateway: dotProxyKey ? (env.DOT_GATEWAY || `http://10.88.0.1:${port}/dot`) : null, proxyKey: dotProxyKey || null});
-  const muse = createMusePool({db, secret: env.MUSE_SECRET || token, gateway: env.MUSE_PROXY_BASE || null, proxyKey: env.MUSE_PROXY_KEY || null});
+  const museProxyKey = String(env.MUSE_PROXY_KEY || '').trim();
+  const muse = createMusePool({db, secret: env.MUSE_SECRET || token, gateway: museProxyKey ? (env.MUSE_PROXY_BASE || `http://10.88.0.1:${port}/muse`) : null, proxyKey: museProxyKey || null});
   const cueProxyKey = String(env.CUE_PROXY_KEY || '').trim();
   const cue = createCuePool({db, secret: env.CUE_SECRET || token, gateway: cueProxyKey ? (env.CUE_GATEWAY || `http://10.88.0.1:${port}/cue`) : null, proxyKey: cueProxyKey || null});
   const harkProxyKey = String(env.HARK_PROXY_KEY || '').trim();
@@ -554,7 +576,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const every = main && env.EXTRA_CORE_PASSWORD ? createRelayPlatforms({main, core: createCore({base: extraBase, password: env.EXTRA_CORE_PASSWORD}), db, gateway: extraBase}) : main;
   const platforms = every && withFlow(withWorkbuddy(every, hubPool), flow);
   const app = createConsole({
-    linkReady, freeRouter, doubao, doubaoProxyKey, dot, dotProxyKey, cue, cueProxyKey, hark, harkProxyKey, flow, flowProxyKey,
+    linkReady, freeRouter, doubao, doubaoProxyKey, muse, museProxyKey, dot, dotProxyKey, cue, cueProxyKey, hark, harkProxyKey, flow, flowProxyKey,
     relay, db, core, gateway: coreBase, platforms, links: new DatabaseSync(env.LINK_DB || '/link/link.db'),
     pools: createPools([gptPool({dir: env.GPT_AUTHS || '/gpt'}), hubPool, aws]),
     services: serviceProbe({dataDir, backupDir: env.BACKUPS || '/backups', targets: [

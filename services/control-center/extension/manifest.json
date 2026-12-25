@@ -1,0 +1,53 @@
+{
+  "manifest_version": 3,
+  "name": "碧琪登录助手 (Super Pinkie)",
+  "version": "1.0.0",
+  "description": "配合 Super Pinkie 中控台：全平台一键登录自动导入（Google Flow、豆包、Muse、ChatGPT Dot、Cue、Hark、Codex、Claude、Gemini 等），免手动复制 Cookie 和回调地址。",
+  "permissions": [
+    "cookies",
+    "tabs",
+    "webNavigation"
+  ],
+  "host_permissions": [
+    "https://api.cle0726.cv/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "https://flow.google.com/*",
+    "https://labs.google/*",
+    "https://*.google.com/*",
+    "https://*.doubao.com/*",
+    "https://doubao.com/*",
+    "https://*.muse.ai/*",
+    "https://muse.ai/*",
+    "https://*.metaaivm.com/*",
+    "https://*.meta.ai/*",
+    "https://*.meta.com/*",
+    "https://*.facebook.com/*",
+    "https://*.cue.im/*",
+    "https://cue.im/*",
+    "https://*.manus.im/*",
+    "https://*.hark.com/*",
+    "https://*.chatgpt.com/*",
+    "https://chatgpt.com/*",
+    "https://*.openai.com/*",
+    "https://*.cursor.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://api.cle0726.cv/console/*",
+        "http://127.0.0.1:*/console/*",
+        "http://localhost:*/console/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "碧琪登录助手"
+  }
+}
