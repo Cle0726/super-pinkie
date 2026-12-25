@@ -12,7 +12,6 @@ const {test} = require('node:test');
 const {FakeElement, createDocument} = require('./fixtures/mini-dom.cjs');
 
 const source = fs.readFileSync(path.join(__dirname, '../ui/injections/laolao-session-list.js'), 'utf8');
-const cardsSource = fs.readFileSync(path.join(__dirname, '../ui/injections/laolao-session-cards.js'), 'utf8');
 const between = (from, to) => {
   const start = source.indexOf(from);
   const end = source.indexOf(to, start);
@@ -116,9 +115,20 @@ test('after the native section is rebuilt the shortcuts come back above the list
 
 /* ── 搜索命中的定位（0a746650 / 03dc495b）──────────────────────────── */
 
-const cardsWindow = {};
-vm.runInNewContext(cardsSource, {window: cardsWindow});
 
+// The retained sidebar VM is synchronous; obtain the mapping from the installed
+// native API for exactly the history/IDs that it will pass, not a copied algorithm.
+async function nativeForkMapping(t,messages,history){
+  const {nativeCardPage,nativeCardCall}=await import('./helpers/native-session-cards.mjs');
+  const {page}=await nativeCardPage(t);
+  const mapped=new Map();
+  for(const message of messages)mapped.set(message.dataset.messageId,await nativeCardCall(page,'forkEntryId',message.dataset.messageId,history));
+  return (id,actualHistory)=>{
+    assert.deepEqual(JSON.parse(JSON.stringify(actualHistory)),history);
+    assert.ok(mapped.has(id),'native API evaluated every queried id');
+    return mapped.get(id);
+  };
+}
 const message = (id, text) => {
   const node = {dataset: {messageId: id, messageText: text}, scrolled: 0, classes: new Set()};
   node.scrollIntoView = () => { node.scrolled += 1; };
@@ -127,7 +137,7 @@ const message = (id, text) => {
 };
 
 // 只取 scrollToSearchHit 本体来跑：会话已经切过去，聊天面板里是给定的消息；计时器由测试手动推进。
-function searchHit(result, {messages = [], history = []} = {}) {
+function searchHit(result, {messages = [], history = [], forkEntryId} = {}) {
   const timers = [], toasts = [];
   const pane = {active: true, state: {sessionKey: result.key, chatMessages: history},
     querySelectorAll: selector => (selector === '[data-message-id]' ? messages : []),
@@ -138,7 +148,7 @@ function searchHit(result, {messages = [], history = []} = {}) {
     URL,
     document: {querySelectorAll: selector => (selector === 'openclaw-chat-pane' ? [pane] : []),
       querySelector: selector => (selector === 'openclaw-chat-pane' ? pane : null)},
-    window: cardsWindow,
+    window: {PinkieSessionCards: forkEntryId ? {forkEntryId} : undefined},
     setTimeout: (callback, ms) => { timers.push({callback, ms}); return timers.length; },
   };
   const run = vm.runInNewContext(`(() => { ${between('function scrollToSearchHit(api, result) {', '\n  function openSearch(')} return scrollToSearchHit; })()`, context);
@@ -146,12 +156,12 @@ function searchHit(result, {messages = [], history = []} = {}) {
   return {timers, toasts, tick() { const next = timers.shift(); next?.callback(); return Boolean(next); }};
 }
 
-test('a search excerpt with … ends and different spacing still finds its message (0a746650)', () => {
+test('a search excerpt with … ends and different spacing still finds its message (0a746650)', {timeout:90000}, async t => {
   // 原生消息 ID 和搜索返回的条目 ID 对不上，只能靠摘录找；摘录首尾带「…」、空白也和渲染的不一样。
   const other = message('msg:native-1', '别的话');
   const hit = message('msg:native-2', '今天我们 把 侧栏的\n\n搜索修好 了');
   const h = searchHit({key: 'agent:main:dashboard:s', entryId: 'entry-42', snippet: '…把  侧栏的\n搜索修好…'},
-    {messages: [other, hit]});
+    {messages: [other, hit], forkEntryId: await nativeForkMapping(t,[other,hit],[])});
   assert.ok(h.tick(), '打开会话后去找命中的消息');
   assert.equal(hit.scrolled, 1, '滚到摘录所在的那条消息');
   assert.ok(hit.classes.has('pinkie-search-hit'), '命中的消息亮一下');
@@ -170,14 +180,14 @@ test('a title-only search result opens the session without hunting for a message
   assert.deepEqual(h.toasts, []);
 });
 
-test('a rendered message id that differs from the history entry id is matched through forkEntryId (03dc495b)', () => {
+test('a rendered message id that differs from the history entry id is matched through forkEntryId (03dc495b)', {timeout:90000}, async t => {
   // 原生渲染器给消息编的是「msg:角色:时间戳:序号」，搜索返回的是历史条目 ID；没有摘录可兜底。
   const history = [{role: 'user', timestamp: 400, __openclaw: {id: 'entry-6'}},
     {role: 'assistant', timestamp: 456, __openclaw: {id: 'entry-7'}}];
   const question = message('msg:user:400:0', '问题');
   const answer = message('msg:assistant:456:1', '回答');
   const h = searchHit({key: 'agent:main:dashboard:f', entryId: 'entry-7', snippet: ''},
-    {messages: [question, answer], history});
+    {messages: [question, answer], history, forkEntryId: await nativeForkMapping(t,[question,answer],history)});
   assert.ok(h.tick());
   assert.equal(answer.scrolled, 1, '经条目 ID 对上号，滚到那条回答');
   assert.equal(question.scrolled, 0);

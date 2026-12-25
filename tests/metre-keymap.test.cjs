@@ -14,7 +14,6 @@ const ROOT = path.join(__dirname, '..');
 const INJ = path.join(ROOT, 'ui/injections');
 const read = (file) => fs.readFileSync(path.join(INJ, file), 'utf8');
 const ARTIFACTS = read('laolao-artifacts.js');
-const WORKSPACE = read('laolao-metre-workspace.js');
 const MODES = ['chat', 'project', 'thinking', 'learning', 'unrestricted', 'metre'];
 const OTHER_MODES = MODES.filter((m) => m !== 'metre');
 const plain = (v) => JSON.parse(JSON.stringify(v));
@@ -106,14 +105,23 @@ for (const mac of [false, true]) test('内核快捷键、输入保护与一览�
   assert.deepEqual(row(result.modified, '换行'), ['输入框', '换行', mac ? 'Enter · ⇧Enter' : 'Enter · Shift+Enter']);
 });
 
-test("工作区和偏好仍使用快捷键表对应的键位", () => {
-  assert.match(WORKSPACE, /\/\^Digit\[1-9\]\$\/\.test\(event\.code/);
-  assert.match(WORKSPACE, /event\.ctrlKey && !event\.metaKey && event\.key === 'Tab'\) return \{step: event\.shiftKey \? -1 : 1\}/);
-  assert.match(WORKSPACE, /chat-send-btn--stop/);
-  assert.match(WORKSPACE, /DOUBLE_ESC_MS = 500/);
-  // The actual native prefs key handling and persisted sendKey contract are
-  // exercised in metre-prefs.test.mjs and B81, not inferred from retired JS.
-  for (const name of ['laolao-head.fragment.html', 'regions.json']) assert.doesNotMatch(read(name), /laolao-metre-prefs\.js/);
+test('工作区和偏好仍使用快捷键表对应的键位', async t => {
+  const {metrePage}=await import('./helpers/metre-page.mjs');
+  const page=await metrePage(t,()=>!!window.Pinkie?.metreWorkspace,()=>{
+    Object.defineProperty(navigator,'platform',{value:'Win32'});
+    document.body.innerHTML='<aside class="sidebar"><div class="laolao-session-controls"></div><div id="laolao-session-manager"><div class="session-row-host sidebar-recent-session--active"><a class="sidebar-recent-session__link">1</a></div><div class="session-row-host"><a class="sidebar-recent-session__link">2</a></div></div></aside><div class="agent-chat__input"><textarea></textarea></div>';
+  });
+  const r=await page.evaluate(()=>{
+    const api=window.Pinkie.metreWorkspace,links=[...document.querySelectorAll('.sidebar-recent-session__link')],clicks=[0,0],box=document.querySelector('.agent-chat__input textarea');links.forEach((l,i)=>l.onclick=()=>clicks[i]++);
+    function press(init,target=null,stamp=1000){const e=new KeyboardEvent('keydown',{cancelable:true,...init});Object.defineProperty(e,'target',{value:target});Object.defineProperty(e,'timeStamp',{value:stamp});return [api.handleKey(e),e.defaultPrevented];}
+    const digit=press({key:'2',code:'Digit2',ctrlKey:true}),next=press({key:'Tab',ctrlKey:true}),previous=press({key:'Tab',ctrlKey:true,shiftKey:true});
+    const stop=document.createElement('button');stop.className='chat-send-btn--stop';stop.textContent='stop';let stops=0;stop.onclick=()=>stops++;box.parentNode.append(stop);const stopped=press({key:'Escape'});stop.remove();
+    box.value='draft';const first=press({key:'Escape'},box,2000),at501=press({key:'Escape'},box,2501),still=box.value,at500=press({key:'Escape'},box,3001),cleared=box.value;
+    return {digit,next,previous,clicks,stopped,stops,first,at501,still,at500,cleared};
+  });
+  assert.deepEqual(r,{digit:['jump',true],next:['jump',true],previous:['jump',true],clicks:[0,3],stopped:['stop',true],stops:1,first:[false,false],at501:[false,false],still:'draft',at500:['clear',true],cleared:''});
+  // Persisted send-key and IME behavior remain protected in metre-prefs/B81.
+  for (const name of ['laolao-head.fragment.html','regions.json']) assert.doesNotMatch(read(name),/laolao-metre-prefs\.js/);
 });
 test('一览画表时交给 Metre 补行；补行没加载时照旧画原表', () => {
   const line = ARTIFACTS.split('\n').find((l) => l.includes('for (const [title, rows] of ('));

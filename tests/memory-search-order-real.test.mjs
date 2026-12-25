@@ -6,13 +6,13 @@ import {assertRealPageLoaded, installRealControlUi, launchRealBrowser, openRealS
 // Exercise the installed drawer. Only list replies are held, so the order is deterministic
 // without sleeping, contacting a model, saving a memory, or replacing any DOM handlers.
 async function holdLists(page) {
-  await page.waitForFunction(() => window.__laolaoSidebar?.gwRequest && document.querySelector('.laolao-memory-entry'));
+  await page.waitForFunction(() => document.querySelector('openclaw-app-sidebar')?.gatewayClient?.request && document.querySelector('.laolao-memory-entry'));
   await page.evaluate(() => {
-    const sidebar = window.__laolaoSidebar, original = sidebar.gwRequest;
+    const client = document.querySelector('openclaw-app-sidebar').gatewayClient, original = client.request;
     window.testMemoryLists = [];
-    sidebar.gwRequest = (method, ...args) => method === 'pinkie.memory.list'
+    client.request = (method, ...args) => method === 'pinkie.memory.list'
       ? new Promise((resolve, reject) => window.testMemoryLists.push({query: args[0].query, resolve, reject}))
-      : original.call(sidebar, method, ...args);
+      : original.call(client, method, ...args);
   });
 }
 
@@ -44,7 +44,7 @@ test('长期记忆：旧查询结果、错误与上次打开的请求不覆盖�
     try { await browser?.close(); } finally { try { await server?.close(); } finally { installed.cleanup(); } }
   });
   server = await startRealUiServer({controlUiDir: installed.controlUiDir, runDir: installed.runDir, ports: [0]});
-  browser = await launchRealBrowser();
+  browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   for (const width of [390, 820]) for (const theme of ['day', 'night']) {
     await t.test(width + ' ' + theme, async () => {
       const {page, context} = await openRealScenePage(browser, server.origin, 'home-project', theme);

@@ -130,7 +130,7 @@ test(`Metre session list: on hover a long title makes room for the row keys and 
   const context = await browser.newContext({viewport: {width: 1200, height: 700}});
   try {
     const page = await context.newPage();
-    await page.setContent(PAGE);
+    await queuePage(page);
     await page.addStyleTag({content: `.sidebar-recent-session__link{min-width:0;flex:auto;display:flex;align-items:center;gap:8px;text-decoration:none}
       .sidebar-recent-session__name{text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:auto;overflow:hidden}
       .session-row-aside{flex:none;display:grid;place-items:center end}`});
@@ -140,7 +140,7 @@ test(`Metre session list: on hover a long title makes room for the row keys and 
       document.querySelector('.laolao-managed-groups').innerHTML = `<div class="laolao-group"><div class="laolao-group__list"><div class="pinkie-session-date">今天</div>
         <div class="sidebar-recent-session session-row-host" data-session-key="agent:metre:a"><a class="sidebar-recent-session__link"><span class="sidebar-recent-session__name">把登录页和注册页的主按钮统一改成钴蓝色并补测试</span></a><span class="session-row-aside"><span class="laolao-row-actions"><button aria-label="管理会话">⋯</button></span></span></div></div></div>`;
     });
-    await page.addScriptTag({path: inj('laolao-metre-list.js')});
+    await bootControlUi(page, () => typeof window.PinkieMetreList?.decorate === 'function');
     await page.evaluate(() => window.PinkieMetreList.decorate(document.querySelector('.laolao-managed-groups'), [{key: 'agent:metre:a', updatedAt: Date.now() - 3 * 60_000}], {state: {pins: []}}));
     await page.hover('.sidebar-recent-session');
     const r = await page.evaluate(() => {
@@ -163,7 +163,7 @@ test(`Metre session list: one layer of date groups, status marks from backend st
   const context = await browser.newContext({viewport: {width: 1200, height: 700}});
   try {
     const page = await context.newPage();
-    await page.setContent(PAGE);
+    await queuePage(page);
     await page.evaluate(() => {
       window.PinkieSessionList = {sessionStatus: (s) => s.phase || '', beginRename: (k) => window.log.push('rename:' + k)};
       window.log = [];
@@ -172,7 +172,7 @@ test(`Metre session list: one layer of date groups, status marks from backend st
         <div class="laolao-group__list"><div class="pinkie-session-date">今天</div>
         ${['a', 'b', 'c', 'd'].map((k) => `<div class="sidebar-recent-session session-row-host" data-session-key="agent:metre:${k}"><a class="sidebar-recent-session__link"><span class="sidebar-recent-session__name">${k}</span></a><span class="session-row-aside"><span class="laolao-row-actions"><button>⋯</button></span></span></div>`).join('')}</div></div>`;
     });
-    await page.addScriptTag({path: inj('laolao-metre-list.js')});
+    await bootControlUi(page, () => typeof window.PinkieMetreList?.decorate === 'function');
     const now = Date.now();
     await page.evaluate((now) => {
       const rows = [{key: 'agent:metre:a', phase: 'running', updatedAt: now - 20_000}, {key: 'agent:metre:b', phase: 'waiting', updatedAt: now - 3 * 60_000},
@@ -185,7 +185,8 @@ test(`Metre session list: one layer of date groups, status marks from backend st
     assert.ok(await page.locator('.laolao-group').evaluate((g) => g.classList.contains('pk-ml-flat')), '只留一层分组：「最近」的标题行藏掉');
     assert.equal(await page.locator('.pinkie-session-date > .pinkie-recent-menu').count(), 1, '「⋯」挪到分组行的右侧');
     const acts = page.locator('.session-row-host').first().locator('.pk-ml-act');
-    assert.deepEqual(await acts.evaluateAll((n) => n.map((x) => x.getAttribute('aria-label'))), ['置顶', '重命名', '归档']);
+    assert.deepEqual(await acts.evaluateAll((n) => n.map((x) => x.getAttribute('aria-label'))), ['置顶会话：a', '重命名会话：a', '归档会话：a']);
+    assert.deepEqual(await acts.evaluateAll((n) => n.map((x) => x.dataset.pinkieTooltip)), ['置顶', '重命名', '归档']);
     for (const i of [0, 1, 2]) await acts.nth(i).click({force: true});
     assert.deepEqual(await page.evaluate(() => window.log), ['pin:agent:metre:a', 'rename:agent:metre:a', 'archive:agent:metre:a']);
     assert.equal(await page.evaluate(() => window.PinkieMetreList.relTime(new Date(2026, 10, 23, 17, 11).getTime(), new Date(2026, 10, 23, 19, 0).getTime())), '17:11');
@@ -221,18 +222,38 @@ test(`Metre keeps the native 6px scrollbar (sidebar list is not squeezed by a 15
   } finally { await context.close(); }
 });
 
-test('wiring: only Metre calls the list decorator; queue is native and the list remains in its region; no timers or observers', async () => {
+test('wiring: only Metre calls the native list decorator; retired files are absent and decoration adds no timers or observers', async () => {
   const read = (f) => fs.readFileSync(inj(f), 'utf8');
   const sessionList = read('laolao-session-list.js');
   assert.match(sessionList, /if \(api\.mode === 'metre'\) window\.PinkieMetreList\?\.decorate\(groups, \[\.\.\.rows, \.\.\.\(cached\?\.dispatched \|\| \[\]\)\], api\);/);
   assert.equal((sessionList.match(/window\.PinkieMetreList\?\.decorate\s*\(/g) || []).length, 1, 'the Metre branch is the only decorator call');
   const head = read('laolao-head.fragment.html');
-  for (const f of ['laolao-metre-list.js']) {
-    assert.match(head, new RegExp(`<script defer src="/${f.replace('.', '\\.')}\\?v=@hash"></script>`));
-    assert.ok(read('regions.json').includes(`"${f}"`));
-    const src = read(f).replace(/\/\*[\s\S]*?\*\//g, '');
-    assert.doesNotMatch(src, /setInterval|MutationObserver|window\.__\w+\s*=/, f + '：不加循环定时器、观察器、全局名');
-  }
+  for (const text of [head, read('regions.json')]) assert.doesNotMatch(text, /laolao-metre-list\.js/);
+  const browser = await getBrowser();
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await queuePage(page);
+    await bootControlUi(page, () => typeof window.PinkieMetreList?.decorate === 'function');
+    const result = await page.evaluate(() => {
+      const api = window.PinkieMetreList;
+      const groups = document.createElement('div');
+      groups.innerHTML = '<div class="session-row-host" data-session-key="x"><a class="sidebar-recent-session__link"><span class="sidebar-recent-session__name">x</span></a><span class="session-row-aside"><span class="laolao-row-actions"></span></span></div>';
+      const oldMark = window.Pinkie?.metrePeek?.mark;
+      const previousGlobals = new Set(Object.getOwnPropertyNames(window));
+      const original = { interval: window.setInterval, observer: window.MutationObserver };
+      const counts = { intervals: 0, observers: 0 };
+      window.setInterval = (...args) => { counts.intervals++; return original.interval(...args); };
+      window.MutationObserver = class extends original.observer { constructor(...args) { super(...args); counts.observers++; } };
+      try { api.decorate(groups, [{key:'x',updatedAt:Date.now()}], {}); }
+      finally { window.setInterval = original.interval; window.MutationObserver = original.observer; }
+      return { ...counts, frozen: Object.isFrozen(api), methods: Object.keys(api).sort(),
+        rendered: groups.querySelectorAll('.pk-ml-dot').length,
+        newGlobals: Object.getOwnPropertyNames(window).filter(name => name.startsWith('__') && !previousGlobals.has(name)),
+        keptPeek: oldMark === window.Pinkie?.metrePeek?.mark };
+    });
+    assert.deepEqual(result, {intervals:0, observers:0, frozen:true, methods:['decorate','refresh','relTime'], rendered:1, newGlobals:[], keptPeek:true});
+  } finally { await context.close(); }
   const skin = read('laolao-metre-skin.css');
   assert.match(skin, /\.chat-queue > \.chat-queue__title \{ display: none !important; \}/, '原生标题从第一帧起就藏，不等 .pk-mq');
   assert.match(skin, /\.chat-queue > \.chat-queue__list \{ position: absolute; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; \}/, '原生大卡片从第一帧起不占位');
