@@ -1,6 +1,6 @@
 {
   "injectionTotals": {
-    "important": 4093,
+    "important": 4020,
     "importantIndirect": 7,
     "mutationObserverRefs": 10,
     "mutationObservers": 19,
@@ -108,19 +108,6 @@
       "important": 0,
       "importantIndirect": 0,
       "lines": 247,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-classic-shell.css": {
-      "important": 56,
-      "importantIndirect": 0,
-      "lines": 505,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -367,7 +354,7 @@
     "ui/injections/laolao-head.fragment.html": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 85,
+      "lines": 82,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -420,19 +407,6 @@
       "important": 55,
       "importantIndirect": 0,
       "lines": 153,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-learning-stage.css": {
-      "important": 17,
-      "importantIndirect": 0,
-      "lines": 1065,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1235,19 +1209,6 @@
       "windowGlobals": 3,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-skill-install.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 290,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-splash-fx.js": {
       "important": 0,
       "importantIndirect": 0,
@@ -1420,7 +1381,7 @@
     "ui/injections/regions.json": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 256,
+      "lines": 252,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,

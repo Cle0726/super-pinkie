@@ -62,7 +62,6 @@ test('motion and splash wrap wallpaper and splash assets via __pinkieAsset', () 
 
 test('WebKit backdrop-filter prefixes and vh fallbacks before dvh are present', async () => {
   for (const rel of [
-    'ui/injections/laolao-learning-stage.css',
     'ui/injections/laolao-companion.css',
   ]) {
     const css = read(rel);
@@ -71,6 +70,7 @@ test('WebKit backdrop-filter prefixes and vh fallbacks before dvh are present', 
   // Notes/vocabulary styles are native now. Keep the same prefix guarantee
   // on their exact dialog backdrops in the real packaged UI.
   const native = await controlStyles('.pinkie-desk-notes .n-dialog::backdrop', '.v-dialog::backdrop', '#pinkie-update-v2');
+  assert.match(native, /\.laolao-learning-[^{},]+\{[^}]*-webkit-backdrop-filter:\s*blur\(18px\)/);
   assert.match(native, /#pinkie-update-v2\{[^}]*-webkit-backdrop-filter:/);
   assert.match(native, /#pinkie-study-desk \.pinkie-desk-notes \.n-dialog::backdrop\{[^}]*-webkit-backdrop-filter:\s*blur\(8px\)/);
   assert.match(native, /#pinkie-study-desk \.v-dialog::backdrop\{[^}]*-webkit-backdrop-filter:\s*blur\(8px\)/);

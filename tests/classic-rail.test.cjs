@@ -142,7 +142,7 @@ test('creates one data-marked fallback only when no native workspace rail exists
 test('rail styling targets the direct native workbench child and marks fallback-only rules', async () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   const side = await (await import('./helpers/native-side-layout-css.mjs')).nativeSideLayoutCss();
-  const classic = read('ui/injections/laolao-classic-shell.css');
+  const classic = await (await import('./helpers/native-classic-shell-css.mjs')).nativeClassicShellCss();
   const {nativeSubtractionRules,selectorKey} = await import('./helpers/native-subtraction-css.mjs');
   const subtraction = await nativeSubtractionRules();
 
