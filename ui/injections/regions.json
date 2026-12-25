@@ -31,8 +31,6 @@
         "laolao-classic-shell.css",
         "laolao-classic-shell.js",
         "laolao-redesign.css",
-        "laolao-perf.js",
-        "laolao-divider.css",
         "laolao-laser-pointer.js",
         "laolao-vendor-gsap.min.js",
         "vendor/lucide/icons.js",
@@ -163,7 +161,6 @@
       "files": [
         "laolao-page-tools.js", "laolao-settings-user.js",
         "laolao-membership.css", "laolao-official-service.js",
-        "laolao-material-preview.js",
         "laolao-update-dialog.js"
       ]
     },
