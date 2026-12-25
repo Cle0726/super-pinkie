@@ -39,7 +39,7 @@ function fixture() {
   const render = vm.runInNewContext("() => {" + source.slice(start, end) + "}", {
     document: {documentElement: root, createElement: element, querySelector: key => key === '.chat-main' ? main : null},
     root, mode: () => selected, clock: () => 0, random: () => 0, greetingCache: {},
-    requestFestival() {}, todayFestival: () => null, greeting: mode => '合成问候 ' + mode,
+    liveLine: () => '', greeting: mode => '合成问候 ' + mode,
   });
   return mode => {
     selected = mode;

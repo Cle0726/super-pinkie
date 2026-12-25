@@ -140,7 +140,7 @@ async function settingsPage() {
   const http = await import('node:http');
   const inj = path.join(repo, 'ui/injections');
   const {root, entry, styles} = await controlAssets();
-  const html = `<!doctype html><html data-theme-mode="light"><meta charset="utf-8"><link rel="stylesheet" href="/laolao-settings-user.css">${styles.map(href => `<link rel="stylesheet" href="${href}">`).join('')}<body style="margin:0;background:#f6eee6"><div class="config-view-toggle"></div><script defer src="/laolao-settings-user.js"></script><script type="module" src="${entry}"></script></body></html>`;
+  const html = `<!doctype html><html data-theme-mode="light"><meta charset="utf-8">${styles.map(href => `<link rel="stylesheet" href="${href}">`).join('')}<body style="margin:0;background:#f6eee6"><div class="config-view-toggle"></div><script defer src="/laolao-settings-user.js"></script><script type="module" src="${entry}"></script></body></html>`;
   const server = http.createServer((req, res) => { const name = decodeURIComponent(new URL(req.url, 'http://x').pathname).slice(1); if (!name) { res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(html); return; } const f = path.join(name.startsWith('assets/') ? root : inj, name); if (!name.includes('..') && fs.existsSync(f)) { res.setHeader('Content-Type', name.endsWith('.css') ? 'text/css' : 'text/javascript'); res.end(fs.readFileSync(f)); } else { res.writeHead(404); res.end(); } });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   const browser = await launch(); const result = {};

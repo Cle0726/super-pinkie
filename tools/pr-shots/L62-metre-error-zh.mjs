@@ -71,7 +71,7 @@ const SCENES = [
   },
   {
     name: 'L62-allow-card', mode: 'metre', failing: 'exec.approvals.get', raw: 'gateway socket unavailable',
-    css: ['laolao-settings-user.css'], js: [], nativeAllow: true,
+    css: [], js: [], nativeAllow: true,
     body: `<div id="laolao-user-settings"><div class="pinkie-user-settings__scroll"><footer class="pinkie-user-settings__footer"></footer></div></div>`,
     async act(p) {
       await p.waitForFunction(() => /读不到/.test(document.querySelector('.pk-metre-allow__status')?.textContent || ''), null, {timeout: 5000});

@@ -98,14 +98,14 @@ test('Lane C-2 (QA-3 P1-1)：反复调用 buildModelChoices 不翻倍品牌按�
 });
 
 // ---------------------------------------------------------------- 3. QA-3 P1-2: [hidden] on settings rows
-test('Lane C-3 (QA-3 P1-2)：.pinkie-user-settings__row[hidden] 以更高优先级隐藏，零新增 !important', () => {
-  const css = read('ui/injections/laolao-settings-user.css');
-  const ruleLine = css.split('\n').find((line) => line.includes('.pinkie-user-settings__row[hidden]'));
-  assert.ok(ruleLine, 'missing #laolao-user-settings .pinkie-user-settings__row[hidden] rule');
-  assert.match(ruleLine, /#laolao-user-settings \.pinkie-user-settings__row\[hidden\][^{]*\{\s*display:\s*none;\s*\}/);
-  assert.doesNotMatch(ruleLine, /!important/i, 'must not use !important for [hidden]');
-  const totalImportant = (css.match(/!\s*important\b/gi) || []).length;
-  assert.ok(totalImportant <= 11, `laolao-settings-user.css !important grew: ${totalImportant}`);
+test('Lane C-3 (QA-3 P1-2)：.pinkie-user-settings__row[hidden] 以更高优先级隐藏，零新增 !important', async () => {
+  const {nativeSettingsCss, settingsRule, settingsRoot} = await import('./helpers/settings-native-css.mjs');
+  const rule = await settingsRule(`${settingsRoot} .pinkie-user-settings__custom-style[hidden], ${settingsRoot} .pinkie-user-settings__row[hidden]`, 'display');
+  assert.equal(rule.decl.display, 'none', 'native row hidden');
+  assert.deepEqual(rule.important, [], 'must not use !important for [hidden]');
+  const {rules} = await nativeSettingsCss();
+  const totalImportant = rules.reduce((sum, entry) => sum + entry.important.length, 0);
+  assert.ok(totalImportant <= 11, `native settings CSS !important grew: ${totalImportant}`);
 });
 
 // ---------------------------------------------------------------- 4. QA-2 P1-1: laolao:modechange restores Metre chip

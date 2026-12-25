@@ -3,12 +3,13 @@ import {test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {settingsUserStyles} from './helpers/settings-user-style.mjs';
 
 const injection = name => fileURLToPath(new URL(`../ui/injections/laolao-${name}`, import.meta.url));
 const url = 'http://motion.test/settings/general';
 
 test('常用设置重复选中当前动效选项不重复通知', async t => {
-  const browser = await launchRealBrowser();
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   t.after(() => browser.close());
   for (const width of [390, 820]) {
     await t.test(`${width}px 常用设置`, async () => {
@@ -26,7 +27,7 @@ test('常用设置重复选中当前动效选项不重复通知', async t => {
             <div class="pinkie-crew"><div class="pinkie-crew__one pinkie-crew__one--running"><i class="pinkie-crew__arc"></i></div></div>`})
           : route.abort());
         await page.goto(url);
-        await page.addStyleTag({path: injection('settings-user.css')});
+        await page.addStyleTag({content: await settingsUserStyles(page)});
         // Only the old crew sheet was in this settings fixture. Select its
         // replacement rules/keyframes from the actual installed native CSS;
         // do not introduce unrelated full-app layout rules into this fixture.

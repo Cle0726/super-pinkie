@@ -13,12 +13,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const inj = (name) => fs.readFileSync(path.join(root, 'ui', 'injections', name), 'utf8');
+// Pull the compiled native card/fork selectors only. The isolated fork fixture
+// deliberately loads the Metre workaround separately so its negative control
+// (removing that workaround) remains a real negative.
+async function nativeCardCss() {
+  const css=await controlStyles('.pinkie-fork-action','.pinkie-session-card__button');
+  const rules=[...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([,selector])=>
+    (/pinkie-fork-action|pinkie-session-card__button|\.chat-group\.assistant \.chat-bubble\[data-message-id\]/.test(selector))
+    && !/data-laolao-mode=["']?metre|#_m[123]/.test(selector));
+  assert.ok(rules.length>=10,'compiled card/fork CSS required');
+  return rules.map(([,selector,body])=>selector.trim()+' { '+body+' }').join('\n');
+}
 const RULE = /^html\[data-laolao-mode="metre"\][^\n{]*\.chat-group\.assistant > \.chat-group-messages \{ position: relative; \}[^\n]*\n/m;
 
-test('Metre：分叉键挪到页脚行的规则只在 Metre 下生效，不用 !important、不嵌套 :has()、不再用正文浮动占位', () => {
+test('Metre：分叉键挪到页脚行的规则只在 Metre 下生效，不用 !important、不嵌套 :has()、不再用正文浮动占位', async () => {
   const css = inj('laolao-metre-skin.css');
   const rule = css.match(RULE);
   assert.ok(rule, '找不到 Metre 下把分叉键挪到页脚行的规则');
@@ -31,8 +43,9 @@ test('Metre：分叉键挪到页脚行的规则只在 Metre 下生效，不用 !
   assert.doesNotMatch(css, /pinkie-fork-action\) > \.chat-text::before/, '正文开头的浮动占位会改静止排版，不能再用');
   // 非 Metre 的键改挂回答下方操作栏（fork-btn-no-overlap）；Metre 下 session-cards.js 仍把键留在气泡里，session-cards.css 的页脚规则只认页脚里的键，碰不到 Metre。
   assert.match(inj('laolao-session-cards.js'), /getAttribute\('data-laolao-mode'\) === 'metre'/, 'Metre 下键必须留在气泡里');
-  for (const line of inj('laolao-session-cards.css').split('\n').filter((l) => /chat-group-footer/.test(l))) for (const sel of line.split('{')[0].split(',').filter((s) => /chat-group-footer/.test(s))) assert.match(sel, /\.chat-group-footer \.pinkie-fork-action/, '共用 session-cards.css 只许给页脚里的键写样式');
-  assert.doesNotMatch(inj('laolao-session-cards.css'), /\.chat-group-footer\s*\{|\.chat-group-footer-actions/, '共用 session-cards.css 不改页脚行本身，Metre 的 padding-right 排法不受影响');
+  const cards=await nativeCardCss();
+  for (const line of cards.split('\n').filter((l) => /chat-group-footer/.test(l))) for (const sel of line.split('{')[0].split(',').filter((s) => /chat-group-footer/.test(s))) assert.match(sel, /\.chat-group-footer \.pinkie-fork-action/, '内核共用卡片样式只许给页脚里的键写样式');
+  assert.doesNotMatch(cards, /\.chat-group-footer\s*\{|\.chat-group-footer-actions/, '内核共用卡片样式不改页脚行本身，Metre 的 padding-right 排法不受影响');
 });
 
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
@@ -85,7 +98,7 @@ const FOOTER = '<div class="chat-group-footer" style="display:flex;align-items:c
 const bubble = (id, html, key = true, cls = '') => `<div class="chat-bubble${cls}" style="width:fit-content;max-width:100%" data-message-id="${id}"><div class="chat-text">${html}</div>${key ? KEY : ''}</div>`;
 const group = (w, inner, attr = '') => `<div class="chat-group assistant"${attr} style="display:flex;margin-bottom:16px"><div class="chat-group-messages" style="width:${w}px">${inner}${FOOTER}</div></div>`;
 const page = (mode, night, w) => [
-  `<!doctype html><html data-laolao-mode="${mode}"${night ? ' data-pinkie-night="1"' : ''}><head><style>.chat-bubble { position: relative; } .chat-text :where(pre) { overflow: auto; }</style></head>`,
+  `<!doctype html><html data-laolao-mode="${mode}"${night ? ' data-pinkie-night="1"' : ''}><head><meta charset="UTF-8"><style>.chat-bubble { position: relative; } .chat-text :where(pre) { overflow: auto; }</style></head>`,
   '<body style="margin:0;font:15px/1.7 sans-serif"><div class="chat-thread">',
   ...BODIES.map(([, html], i) => group(w, bubble(`msg:assistant:${i}:0`, html))),
   // 工作过程块（真页面「碧琪的工作过程」）：步骤气泡后面接工具行，没有页脚。它不能比 main 多占高，否则后面各组都会下移。
@@ -153,7 +166,7 @@ async function measure(tab) {
 const WIDTHS = [752, 560, 400];
 for (const night of [false, true]) {
   test(`Metre（真浏览器，${night ? '夜间' : '日间'}）：分叉键在页脚行不压正文、不压原生键、鼠标移过去不丢；静止排版和 main 一致；反例：去掉规则就压 (${engine})`, {timeout: 120_000}, async () => {
-    const cards = inj('laolao-session-cards.css'); const skin = inj('laolao-metre-skin.css');
+    const cards = await nativeCardCss(); const skin = inj('laolao-metre-skin.css');
     assert.ok(RULE.test(skin), '找不到页脚行规则');
     const mainSkin = skin.replace(RULE, '');
     const browser = await launch();
@@ -162,6 +175,9 @@ for (const night of [false, true]) {
       const open = async (mode, css, w) => {
         await tab.route('http://127.0.0.1:30119/**', (route) => route.fulfill({contentType: 'text/html; charset=utf-8', body: page(mode, night, w)}));
         await tab.goto('http://127.0.0.1:30119/');
+        // Real Control UI declares UTF-8 itself. WebKit can ignore the
+        // route.fulfill charset and decode the bare fixture as windows-1252.
+        assert.deepEqual(await tab.evaluate(() => [document.characterSet, document.querySelector('.pinkie-fork-action').textContent]), ['UTF-8', '从这里分出去']);
         for (const c of css) await tab.addStyleTag({content: c});
         await tab.unroute('http://127.0.0.1:30119/**');
         await tab.mouse.move(1, 1);
@@ -237,7 +253,7 @@ const stepAndTime = (tab) => tab.evaluate((sel) => {
 }, STEP);
 for (const night of [false, true]) {
   test(`Metre（真浏览器，${night ? '夜间' : '日间'}）：工作过程步骤键 11px / 26px 高、右沿 6px、悬停时挂在上面气泡下沿；原生时间戳悬停时 ≥ 4.5:1；反例：去掉规则就不行 (${engine})`, {timeout: 120_000}, async () => {
-    const cards = inj('laolao-session-cards.css'); const skin = inj('laolao-metre-skin.css'); const chat = (await nativeSkinRules()).filter(rule => rule.selector.includes('.chat-group-timestamp') && rule.selector.includes('data-laolao-mode')).map(ruleText).join('\n');
+    const cards = await nativeCardCss(); const skin = inj('laolao-metre-skin.css'); const chat = (await nativeSkinRules()).filter(rule => rule.selector.includes('.chat-group-timestamp') && rule.selector.includes('data-laolao-mode')).map(ruleText).join('\n');
     assert.ok(skin.includes(STEP_NEW), '找不到工作过程步骤键的字号 / 右沿写法');
     assert.match(skin, STEP_TAB, '找不到工作过程步骤键悬停时的归属底片');
     assert.match(chat, TS_RULE, '找不到 Metre 下原生时间戳的对比度规则');
@@ -247,6 +263,9 @@ for (const night of [false, true]) {
       const open = async (mode, css) => {
         await tab.route('http://127.0.0.1:30119/**', (route) => route.fulfill({contentType: 'text/html; charset=utf-8', body: page(mode, night, WIDTHS[0]).replace('</head>', `${NATIVE_TS}</head>`)}));
         await tab.goto('http://127.0.0.1:30119/');
+        // Real Control UI declares UTF-8 itself. WebKit can ignore the
+        // route.fulfill charset and decode the bare fixture as windows-1252.
+        assert.deepEqual(await tab.evaluate(() => [document.characterSet, document.querySelector('.pinkie-fork-action').textContent]), ['UTF-8', '从这里分出去']);
         for (const c of css) await tab.addStyleTag({content: c});
         await tab.unroute('http://127.0.0.1:30119/**');
         await tab.mouse.move(1, 1);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {learningPage} from './helpers/learning-native.mjs';
 import {LearningInteractionStore, calculateReviewSchedule, createLearningActivityTool, detectSimilarNotes, learningPrompt, registerLearningGateway, validateOrganizationOperations} from '../services/mode-architecture/learning.mjs';
 
 function fixture(t) {
@@ -169,9 +170,28 @@ test('gateway methods are admin-scoped and ordinary learning chat stays normal u
   assert.equal(learningPrompt(store, 'agent:project:prompt'), '');
 });
 
-test('the native stage uses the shared selection toolbar for assistant messages', () => {
-  const selection = fs.readFileSync(new URL('../ui/injections/laolao-selection-actions.js', import.meta.url), 'utf8');
-  assert.match(selection, /\.chat-group\.assistant/);
+test('the native stage uses the shared selection toolbar for assistant messages', async t => {
+  const page = await learningPage(t);
+  await page.evaluate(() => {
+    document.body.innerHTML = '<main><div class="chat-thread">'
+      + '<div class="chat-group assistant"><span class="chat-text">assistant note</span></div>'
+      + '<div class="chat-group user"><span class="chat-text">user question</span></div>'
+      + '</div></main>';
+    window.dispatchEvent(new Event('pinkie:session-selected'));
+  });
+  const toolbar = page.getByRole('toolbar', {name: '选中文字的操作'});
+  const save = toolbar.locator('.laolao-learning-selection-save');
+  const select = async role => {
+    await page.locator(`.chat-group.${role} .chat-text`).evaluate(node => getSelection().selectAllChildren(node));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+  };
+  await select('assistant');
+  await save.waitFor({state: 'visible', timeout: 4000});
+  assert.equal(await page.evaluate(() => getSelection().toString()), 'assistant note');
+  assert.equal(await toolbar.count(), 1);
+  await select('user');
+  assert.equal(await page.evaluate(() => getSelection().toString()), 'user question');
+  assert.equal(await save.isVisible(), false);
 });
 
 test('note saves strip title decorations, preserve the body, and keep an immutable original', t => {

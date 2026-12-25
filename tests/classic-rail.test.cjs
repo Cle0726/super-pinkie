@@ -139,22 +139,23 @@ test('creates one data-marked fallback only when no native workspace rail exists
   assert.equal(fallback.children[0].className, 'laolao-classic-rail__toggle');
 });
 
-test('rail styling targets the direct native workbench child and marks fallback-only rules', () => {
+test('rail styling targets the direct native workbench child and marks fallback-only rules', async () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   const side = read('ui/injections/laolao-side-layout.css');
   const classic = read('ui/injections/laolao-classic-shell.css');
-  const subtraction = read('ui/injections/laolao-ui-subtraction.css');
+  const {nativeSubtractionRules,selectorKey} = await import('./helpers/native-subtraction-css.mjs');
+  const subtraction = await nativeSubtractionRules();
 
   assert.match(side, /\.chat-workbench > \.chat-workspace-rail \{/);
   assert.match(side, /\.chat-workbench > \.chat-workspace-rail:not\(\.chat-workspace-rail--collapsed\)/);
   assert.match(side, /data-laolao-fallback-rail="1"/);
   assert.match(classic, /\.chat-workspace-rail\[data-laolao-fallback-rail="1"\]/);
-  assert.match(subtraction, /\.chat-workspace-rail\[data-laolao-fallback-rail="1"\]/);
+  assert.ok(subtraction.some(rule => selectorKey(rule.selector).includes('.chat-workspace-rail[data-laolao-fallback-rail=1]')), 'native fallback-only rail rules');
   assert.match(side, /\.chat-workspace-rail\.chat-workspace-rail--collapsed \{[\s\S]*border-radius: 18px !important;/);
   assert.match(side, /#pinkie-roundtable-entry,[\s\S]*#pinkie-party-entry[\s\S]*min-height: 58px !important;/);
   assert.match(side, /writing-mode: horizontal-tb !important;/);
   assert.doesNotMatch(source, /laolao-classic-workspace-rail/);
   assert.doesNotMatch(side, /laolao-classic-workspace-rail/);
   assert.doesNotMatch(classic, /laolao-classic-workspace-rail/);
-  assert.doesNotMatch(subtraction, /laolao-classic-workspace-rail/);
+  assert.ok(subtraction.every(rule => !rule.selector.includes('laolao-classic-workspace-rail')));
 });

@@ -20,6 +20,7 @@ import {FROZEN_TIME_MS, THEMES, VIEWPORT, VISUAL_SCENES} from './harness.mjs';
 import {ensureCleCoreControlUi, resolveCleCoreTarball} from './cle-core-source.mjs';
 import {noteRequestFailure} from './socket-diag.mjs';
 import {installStartupHomeRandom} from './startup-home-random.mjs';
+import {verifyRealPageEntries} from './real-entry-proof.mjs';
 
 export {FROZEN_TIME_MS, THEMES, VIEWPORT, VISUAL_SCENES};
 export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -1117,37 +1118,8 @@ export async function settleRealPage(page, theme, {lockPerfClock = false} = {}) 
   }, {dark: isNight, lockClock: lockPerfClock}).then(async () => (await import('./still-buddy.mjs')).redrawStillBuddy(page));
 }
 
-export async function assertRealPageLoaded(page) {
-  const proof = await page.evaluate(() => {
-    const resources = performance.getEntriesByType('resource').map((r) => r.name);
-    const hasOpenClawIndex = resources.some((name) => /\/assets\/index-[^/?#]+\.js/i.test(name));
-    const hasOpenClawChatPage = resources.some((name) => /\/assets\/chat-page-[^/?#]+\.js/i.test(name));
-    const laolaoTags = document.querySelectorAll('script[src*="laolao-"], link[href*="laolao-"]').length;
-    const onSettingsRoute = String(location.pathname || '').startsWith('/settings');
-    return {
-      definedApp: Boolean(customElements.get('openclaw-app')),
-      hasAppEl: Boolean(document.querySelector('openclaw-app')),
-      hasChatPane: Boolean(document.querySelector('openclaw-chat-pane')),
-      onSettingsRoute,
-      hasFakeSkeleton: Boolean(document.querySelector('#m5-sidebar, .m5-shell, .m5-stage')),
-      hasOpenClawIndex,
-      hasOpenClawChatPage,
-      laolaoTags,
-    };
-  });
-  if (!proof.definedApp || !proof.hasAppEl || (!proof.hasChatPane && !proof.onSettingsRoute)) {
-    throw new Error(`Real OpenClaw Control UI did not mount: ${JSON.stringify(proof)}`);
-  }
-  if (proof.hasFakeSkeleton) {
-    throw new Error(`Detected forbidden handwritten skeleton DOM: ${JSON.stringify(proof)}`);
-  }
-  if (!proof.hasOpenClawIndex || !proof.hasOpenClawChatPage) {
-    throw new Error(`Real OpenClaw runtime chunks were not loaded: ${JSON.stringify(proof)}`);
-  }
-  if (proof.laolaoTags < 100) {
-    throw new Error(`Expected >= 100 Pinkie UI injection tags, got ${proof.laolaoTags}`);
-  }
-  return proof;
+export function assertRealPageLoaded(page) {
+  return verifyRealPageEntries(page, REPO_ROOT);
 }
 
 // The model picker fills its list from an async catalog (laolao-model-picker.js
