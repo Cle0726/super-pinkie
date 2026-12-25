@@ -50,8 +50,8 @@ function mailForm(mail, onSaved) {
     error, h('div', { class: 'actions' }, submit));
 }
 
-function createInvite(onDone) {
-  const room = h('input', { type: 'number', min: '1', max: '1000', value: '1', required: true, inputmode: 'numeric', class: 'amount', autofocus: true });
+function createInvite(onDone, size) {
+  const room = h('input', { type: 'number', min: '1', max: '1000', value: String(size), required: true, inputmode: 'numeric', class: 'amount', autofocus: true });
   const note = h('input', { maxlength: '60', autocomplete: 'off' });
   const error = h('p', { class: 'form-error', role: 'alert' });
   const submit = h('button', { type: 'submit', class: 'btn solid' }, '生成');
@@ -100,8 +100,10 @@ export function signup(host, { alive }) {
   let info = null;
   let invites = [];
   let reload;
+  let size = 1;
+  api.get('settings').then(({ groups }) => { size = groups.flatMap((g) => g.items).find((x) => x.id === 'invite.room')?.value ?? 1; }).catch(() => {});
   const head = h('div', { class: 'page-head' }, h('h1', null, '注册'),
-    h('button', { type: 'button', class: 'btn solid', onclick: () => createInvite(() => reload(true)) }, icon('plus'), '新邀请码'));
+    h('button', { type: 'button', class: 'btn solid', onclick: () => createInvite(() => reload(true), size) }, icon('plus'), '新邀请码'));
   host.append(head, body);
 
   // ---------- 开关和发信设置 ----------

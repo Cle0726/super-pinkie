@@ -12,6 +12,44 @@ export class HttpError extends Error { constructor(status, code, message) { supe
 export const bad = message => new HttpError(400, 'BAD_REQUEST', message);
 const missing = what => new HttpError(404, 'NOT_FOUND', `没有这个${what}。`);
 
+// 线路上归中控台管的两样：回复长度上限和预设提示词。写在中转站的参数覆盖里，用 description 认出是我们的，别人写的原样留着。
+const CAP = 'pinkie:cap', PROMPT = 'pinkie:prompt';
+const object = value => { try { const out = JSON.parse(value || '{}'); return out && typeof out === 'object' && !Array.isArray(out) ? out : null; } catch { return null; } };
+const absent = path => ({path, mode: 'prefix', value: '', invert: true, pass_missing_key: true});
+const onPath = value => ({path: 'request_path', mode: 'prefix', value});
+const capOps = limit => [
+  ...['max_tokens', 'max_completion_tokens', 'max_output_tokens'].map(path => ({path, mode: 'set', value: limit, description: CAP, conditions: [{path, mode: 'gt', value: limit}]})),
+  {path: 'max_tokens', mode: 'set', value: limit, description: CAP, logic: 'AND', conditions: [onPath('/v1/chat/'), absent('max_tokens'), absent('max_completion_tokens')]},
+  {path: 'max_output_tokens', mode: 'set', value: limit, description: CAP, logic: 'AND', conditions: [onPath('/v1/responses'), absent('max_output_tokens')]},
+];
+// 聊天接口的提示词由中转站的 system_prompt 加；Responses 接口它不加，这里补上。
+const promptOps = text => [
+  {path: 'instructions', mode: 'prepend', value: `${text}\n`, description: PROMPT, logic: 'AND', conditions: [onPath('/v1/responses'), {path: 'instructions', mode: 'prefix', value: ''}]},
+  {path: 'instructions', mode: 'set', value: text, description: PROMPT, logic: 'AND', conditions: [onPath('/v1/responses'), absent('instructions')]},
+];
+export function capOf(row) {
+  const ops = object(row.param_override)?.operations;
+  return (Array.isArray(ops) ? ops.find(op => op?.description === CAP) : null)?.value ?? null;
+}
+// maxOutput / prompt 不给 = 不动；null / '' = 去掉。
+export function linePatch(row, {maxOutput, prompt}) {
+  const patch = {};
+  if (maxOutput === undefined && prompt === undefined) return patch;
+  const override = object(row.param_override), setting = object(row.setting);
+  if (!override || !setting) throw new HttpError(409, 'UNREADABLE', '这条线路有手写的高级设置，读不懂，没有改。');
+  let ops = Array.isArray(override.operations) ? override.operations : [];
+  if (maxOutput !== undefined) ops = [...ops.filter(op => op?.description !== CAP), ...(maxOutput ? capOps(maxOutput) : [])];
+  if (prompt !== undefined) {
+    ops = [...ops.filter(op => op?.description !== PROMPT), ...(prompt && row.type === 1 ? promptOps(prompt) : [])];
+    delete setting.system_prompt; delete setting.system_prompt_override;
+    if (prompt) Object.assign(setting, {system_prompt: prompt, system_prompt_override: true});
+    patch.setting = Object.keys(setting).length ? JSON.stringify(setting) : '';
+  }
+  if (ops.length) override.operations = ops; else delete override.operations;
+  patch.param_override = Object.keys(override).length ? JSON.stringify(override) : '';
+  return patch;
+}
+
 export const dayOf = ms => new Date(ms + CN).toISOString().slice(5, 10);
 const cost = quota => Math.round((Number(quota) || 0) / USD * 10_000) / 10_000;
 const ms = seconds => (Number(seconds) > 0 ? Number(seconds) * 1000 : null);
@@ -56,7 +94,17 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
   async function plans() {
     const rows = (await need('GET', '/api/subscription/admin/plans') ?? []).map(row => row?.plan ?? row);
     const by = new Map(rows.map(row => [row.title, row]));
-    return {tiers: new Map(rows.map(row => [row.id, planOfTitle(row.title)]).filter(([, plan]) => plan)), idOf: (plan, long) => by.get(`pinkie-${plan}${long && plan !== 'free' ? '-long' : ''}`)?.id};
+    return {
+      tiers: new Map(rows.map(row => [row.id, planOfTitle(row.title)]).filter(([, plan]) => plan)), idOf: (plan, long) => by.get(`pinkie-${plan}${long && plan !== 'free' ? '-long' : ''}`)?.id,
+      weekly: Object.fromEntries(PLANS.map(plan => [plan.id, Number(by.get(plan.title)?.total_amount) > 0 ? cost(by.get(plan.title).total_amount) : plan.weekly])),
+    };
+  }
+  // 改一档的周额度（长期版一起改）。已经开通的订阅不受影响，要重开一期才换成新额度。
+  async function setWeekly(tier, usd) {
+    const rows = (await need('GET', '/api/subscription/admin/plans') ?? []).map(row => row?.plan ?? row);
+    const mine = rows.filter(row => planOfTitle(row.title)?.id === tier);
+    if (!mine.length) throw new HttpError(503, 'PLANS_MISSING', '会员套餐还没有建好。');
+    for (const plan of mine) await need('PUT', `/api/subscription/admin/plans/${plan.id}`, {plan: {...plan, total_amount: Math.round(usd * USD)}});
   }
   async function subscription(userId, tiers) {
     const rows = (await need('GET', `/api/subscription/admin/users/${userId}/subscriptions`) ?? []).map(row => row?.subscription ?? row)
@@ -70,7 +118,7 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
     const ends = ms(best?.end_time);
     return {
       id: user.id, username: user.username, displayName: user.display_name || user.username, plan: plan?.id ?? null,
-      usedPercent: share >= 100 ? 100 : Math.min(99, Math.ceil(share)), used: cost(used), weekly: plan?.weekly ?? 0,
+      usedPercent: share >= 100 ? 100 : Math.min(99, Math.ceil(share)), used: cost(used), weekly: cost(total),
       resetsAt: ms(best?.next_reset_time), expiresAt: plan && plan.id !== 'free' && ends - now() < 3 * 365 * DAY ? ends : null,
       enabled: user.status === ON && user.group !== PAUSED, lastSeenAt: Math.max(ms(user.last_login_at) ?? 0, seen ?? 0) || null, requests: user.request_count ?? 0,
     };
@@ -158,13 +206,21 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
   const channelView = row => ({
     id: row.id, name: row.name, plans: String(row.group || '').split(',').map(group => group.trim()).filter(group => PLAN_IDS.includes(group)), models: String(row.models || '').split(',').map(item => item.trim()).filter(Boolean),
     enabled: row.status === ON, latencyMs: row.response_time || null, testedAt: ms(row.test_time), used: cost(row.used_quota),
+    priority: Number(row.priority) || 0, weight: Number(row.weight) || 0, maxOutput: capOf(row),
+    mapping: Object.entries(object(row.model_mapping) ?? {}).map(([from, to]) => ({from, to: String(to)})),
   });
-  const channels = async () => (await pages('/api/channel/')).map(channelView);
-  async function setChannel(id, {enabled, plans: nextPlans, models} = {}) {
-    const raw = (await pages('/api/channel/')).find(row => row.id === id);
+  const rawChannels = () => pages('/api/channel/');
+  const channels = async () => (await rawChannels()).map(channelView);
+  async function rawChannel(id) {
+    const raw = (await rawChannels()).find(row => row.id === id);
     if (!raw) throw missing('线路');
-    const patch = {id};
-    if (enabled !== undefined) patch.status = enabled ? ON : OFF;
+    return raw;
+  }
+  async function setChannel(id, {enabled, plans: nextPlans, models, priority, weight, mapping, maxOutput, prompt} = {}) {
+    const raw = await rawChannel(id), patch = {id, ...linePatch(raw, {maxOutput, prompt})};
+    if (priority !== undefined) patch.priority = priority;
+    if (weight !== undefined) patch.weight = weight;
+    if (mapping !== undefined) patch.model_mapping = mapping.length ? JSON.stringify(Object.fromEntries(mapping.map(row => [row.from, row.to]))) : '';
     if (nextPlans !== undefined) {
       const keep = String(raw.group || '').split(',').map(group => group.trim()).filter(group => group && group !== UNASSIGNED && !PLAN_IDS.includes(group));
       const merged = [...keep, ...PLAN_IDS.filter(plan => nextPlans.includes(plan))];
@@ -172,7 +228,9 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
       patch.group = merged.length ? merged.join(',') : UNASSIGNED;
     }
     if (models !== undefined) patch.models = models.join(',');
-    await need('PUT', '/api/channel/', patch);
+    if (Object.keys(patch).length > 1) await need('PUT', '/api/channel/', patch);
+    // 启停是单独的接口：中转站不接受在改线路时带 status。
+    if (enabled !== undefined && (raw.status === ON) !== enabled) await need('POST', `/api/channel/${id}/status`, {status: enabled ? ON : OFF});
     return (await channels()).find(row => row.id === id);
   }
   // 中转站把钥匙收下后不会再给出来；这里也只经手一次。
@@ -216,7 +274,7 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
       next: items.length > 50 ? some.at(-1).id : null};
   }
 
-  return {call, signIn, plans, members, one, detail, planFor, setPlan, setUser, setEnabled, reset, create, channels, setChannel, createChannel, unpriced, options, setOptions, testChannel, logs, usage, byDay, byModel, person};
+  return {call, signIn, plans, setWeekly, members, one, detail, planFor, setPlan, setUser, setEnabled, reset, create, rawChannels, channels, setChannel, createChannel, unpriced, options, setOptions, testChannel, logs, usage, byDay, byModel, person};
 }
 
 // 上游的报错常带整段 JSON 和内部地址，换成人能看懂的一句。

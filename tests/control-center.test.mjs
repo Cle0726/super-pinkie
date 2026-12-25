@@ -18,9 +18,10 @@ const titles = PLANS.flatMap(plan => (plan.id === 'free' ? [plan.title] : [plan.
 
 function fakeRelay(clock) {
   const users = [{id: 1, username: 'boss', display_name: 'Boss', role: 100, status: 1, group: 'default', quota: 5}, {id: 2, username: 'ann', display_name: '安安', role: 1, status: 1, group: 'default', quota: 7, request_count: 3, last_login_at: S - 9e5}];
-  const subs = [], seen = [], channels = [{id: 23, name: '免费', status: 1, group: 'free,plus,pro,max', models: 'hy4-flash,glm', response_time: 900, test_time: S - 60, used_quota: USD, key: 'sk-secret'}, {id: 9, name: '旧线', status: 2, group: 'default', models: 'x', key: 'sk-secret'}];
+  const subs = [], seen = [], channels = [{id: 23, type: 1, name: '免费', status: 1, group: 'free,plus,pro,max', models: 'hy4-flash,glm', response_time: 900, test_time: S - 60, used_quota: USD, key: 'sk-secret'}, {id: 9, type: 1, name: '旧线', status: 2, group: 'default', models: 'x', key: 'sk-secret'}];
   const logs = Array.from({length: 130}, (_, i) => ({id: 130 - i, created_at: S - i, type: i === 1 ? 5 : 2, username: 'ann', model_name: 'glm', prompt_tokens: 10, completion_tokens: 5, quota: USD / 100, use_time: 2, content: i === 1 ? 'status 429 {"error":"usage_limit_reached"} http://10.0.0.1/x' : '', ip: '1.2.3.4', other: 'internal'}));
-  const trouble = {}, options = {ModelRatio: '{"gpt-5":1}', RegisterEnabled: 'false', EmailVerificationEnabled: 'false', SMTPPort: '587'};
+  const trouble = {}, options = {ModelRatio: '{"gpt-5":1}', RegisterEnabled: 'false', EmailVerificationEnabled: 'false', SMTPPort: '587', RetryTimes: '10', ModelRequestRateLimitGroup: '{}', CompletionRatio: '{}', CompletionRatioMeta: '{}', ModelPrice: '{}'};
+  const planRows = titles.map((title, i) => ({id: i + 1, title, sort_order: i, total_amount: PLANS.find(item => title.startsWith(item.title)).weekly * USD}));
   const paged = (rows, q) => { const size = Number(q.get('page_size')), p = Number(q.get('p')); return {page: p, total: rows.length, items: rows.slice((p - 1) * size, p * size)}; };
   const fetchImpl = async (target, init) => {
     const url = new URL(target), at = `${init.method} ${url.pathname}`, q = url.searchParams, body = init.body ? JSON.parse(init.body) : null;
@@ -34,33 +35,36 @@ function fakeRelay(clock) {
     if (at === 'POST /api/user/') { users.push({id: users.length + 1, status: 1, group: 'default', quota: 0, ...body}); return reply(null); }
     if (at === 'PUT /api/user/') { Object.assign(users.find(row => row.id === body.id), body); return reply(null); }
     if ((m = /^GET \/api\/user\/(\d+)$/.exec(at))) { const user = users.find(row => row.id === +m[1]); return user ? reply(user) : reply(null, false); }
-    if (at === 'GET /api/subscription/admin/plans') return reply(titles.map((title, i) => ({plan: {id: i + 1, title}})));
+    if (at === 'GET /api/subscription/admin/plans') return reply(planRows.map(plan => ({plan: {...plan}})));
+    if ((m = /^PUT \/api\/subscription\/admin\/plans\/(\d+)$/.exec(at))) { Object.assign(planRows[m[1] - 1], body.plan); return reply(null); }
     if ((m = /^(\w+) \/api\/subscription\/admin\/users\/(\d+)\/subscriptions$/.exec(at))) {
       if (m[1] === 'GET') return reply(subs.filter(row => row.user_id === +m[2]).map(subscription => ({subscription})));
-      const title = titles[body.plan_id - 1], plan = PLANS.find(item => title.startsWith(item.title));
+      const title = titles[body.plan_id - 1], plan = PLANS.find(item => title.startsWith(item.title)), total = planRows[body.plan_id - 1].total_amount;
       const nowSec = Math.floor(clock.now / 1000);
-      subs.push({id: subs.length + 1, user_id: +m[2], plan_id: body.plan_id, status: 'active', amount_total: plan.weekly * USD, amount_used: 0, end_time: nowSec + (title.endsWith('-long') || plan.id === 'free' ? 3650 : 30) * 86400, next_reset_time: nowSec + 86400});
+      subs.push({id: subs.length + 1, user_id: +m[2], plan_id: body.plan_id, status: 'active', amount_total: total, amount_used: 0, end_time: nowSec + (title.endsWith('-long') || plan.id === 'free' ? 3650 : 30) * 86400, next_reset_time: nowSec + 86400});
       return reply(null);
     }
     if ((m = /^POST \/api\/subscription\/admin\/user_subscriptions\/(\d+)\/invalidate$/.exec(at))) { if (trouble.invalidate) return reply(null, false, 'busy'); subs[m[1] - 1].status = 'cancelled'; users.find(row => row.id === subs[m[1] - 1].user_id).group = 'default'; return reply(null); }
     if ((m = /^POST \/api\/subscription\/admin\/users\/(\d+)\/subscriptions\/reset$/.exec(at))) { if (!body.plan_id) return reply(null, false, 'Invalid parameters'); for (const row of subs) if (row.user_id === +m[1] && row.plan_id === body.plan_id) row.amount_used = 0; return reply(null); }
     if (at === 'GET /api/data/') return reply([{user_id: 2, model_name: 'glm', created_at: S - 3600, count: 4, token_used: 100, quota: USD / 2}, {user_id: 1, model_name: 'gpt', created_at: S - 86400, count: 1, token_used: 9, quota: USD}]);
     if (at === 'GET /api/channel/') return reply(paged(channels, q));
+    // 和真中转站一样：改线路时带 status 直接拒绝，启停走单独接口。
     if (at === 'PUT /api/channel/') {
+      if ('status' in body) return reply(null, false, 'Invalid parameters');
       const ch = channels.find(row => row.id === body.id);
-      if (body.status) ch.status = body.status;
-      if (body.group) ch.group = body.group;
-      if (body.models) ch.models = body.models;
+      for (const key of ['group', 'models']) if (body[key]) ch[key] = body[key];
+      for (const key of ['priority', 'weight', 'setting', 'param_override', 'model_mapping']) if (body[key] !== undefined) ch[key] = body[key];
       return reply(null);
     }
+    if ((m = /^POST \/api\/channel\/(\d+)\/status$/.exec(at))) { channels.find(row => row.id === +m[1]).status = body.status; return reply(true); }
     if (at === 'POST /api/channel/') { channels.push({id: channels.length + 100, ...body.channel}); return reply(null); }
     if (at === 'GET /api/option/') return reply(Object.entries(options).filter(([key]) => key !== 'SMTPToken').map(([key, value]) => ({key, value})));
-    if (at === 'PUT /api/option/') { options[body.key] = body.value; return reply(null); }
+    if (at === 'PUT /api/option/') { if (trouble.stuck !== body.key) options[body.key] = body.value; return reply(null); }
     if (at.startsWith('GET /api/channel/test/')) return trouble.test ? reply(null, false, trouble.test) : reply(null);
     if (at === 'GET /api/log/') return reply(paged(q.get('username') ? logs.filter(row => row.username === q.get('username')) : logs, q));
     return {ok: false, status: 404, text: async () => '{}'};
   };
-  return {fetchImpl, users, subs, seen, channels, trouble, options};
+  return {fetchImpl, users, subs, seen, channels, trouble, options, planRows};
 }
 
 async function rig(t, {pools = [], core = null, extra = [], sendMail} = {}) {
@@ -68,7 +72,8 @@ async function rig(t, {pools = [], core = null, extra = [], sendMail} = {}) {
   fs.writeFileSync(path.join(root, 'index.html'), '<title>x</title>'); fs.writeFileSync(path.join(root, '.env'), 'no'); fs.writeFileSync(path.join(root, 'key.pem'), 'no');
   const relay = createRelay({base: 'http://relay', token: ADMIN, fetchImpl: fake.fetchImpl, now});
   const db = new DatabaseSync(':memory:'), links = new DatabaseSync(':memory:');
-  const app = createConsole({db, links, relay, pools: createPools(pools), platforms: core && createPlatforms({core: createCore({base: 'http://core', password: 'core-pass', fetchImpl: core}), db, extra, now}), sendMail, root, now, log: (...line) => logged.push(line)});
+  const coreCall = core && createCore({base: 'http://core', password: 'core-pass', fetchImpl: core});
+  const app = createConsole({db, links, relay, pools: createPools(pools), core: coreCall, platforms: coreCall && createPlatforms({core: coreCall, db, extra, now}), sendMail, root, now, log: (...line) => logged.push(line)});
   const port = await new Promise(done => app.server.listen(0, '127.0.0.1', () => done(app.server.address().port)));
   t.after(async () => { await app.close(); db.close(); links.close(); fs.rmSync(root, {recursive: true, force: true}); });
   let jar = '';
@@ -234,9 +239,9 @@ function fakeCore() {
     {name: 'codex-b.json', provider: 'codex', auth_index: 'i2', email: 'other@mail.com', disabled: false},
     {name: 'claude-c.json', provider: 'claude', auth_index: 'i3', email: 'third@mail.com', requires_sign_in: true, status_message: 'token expired tok-x'}];
   let compat = [], made = {'claude-api-key': [], 'gemini-api-key': []}, strategy = 'round-robin', alias = {}, login = 'wait';
-  const seen = [], uploads = [];
+  const seen = [], uploads = [], knobs = {'request-retry': 0, 'max-retry-credentials': 0, 'max-retry-interval': 30, 'quota-exceeded/switch-project': true, 'quota-exceeded/switch-preview-model': true};
   const impl = async (target, init) => {
-    const url = new URL(target), at = `${init.method} ${url.pathname.replace('/v0/management/', '')}`, q = url.searchParams, body = init.body ? JSON.parse(init.body) : null;
+    const url = new URL(target), at = `${init.method} ${url.pathname.replace('/v0/management/', '').replace('/v8/management/', 'v8:')}`, q = url.searchParams, body = init.body ? JSON.parse(init.body) : null;
     const reply = (data, status = 200) => ({ok: status < 300, status, json: async () => data});
     if (init.headers.Authorization !== 'Bearer core-pass') return reply({}, 401);
     if (init.method !== 'GET' && at !== 'POST api-call') seen.push([at, body, q.toString()]);
@@ -256,6 +261,9 @@ function fakeCore() {
     if (table?.[1] === 'GET') return reply({[table[2]]: made[table[2]].map(item => ({...item, 'auth-index': 'x'}))});
     if (table) { made[table[2]] = body; return reply({}); }
     if (at === 'GET model-definitions/claude') return reply({channel: 'claude', models: [{id: 'claude-a'}, {id: 'claude-b'}]});
+    const knob = /^(GET|PUT) (.+)$/.exec(at);
+    if (knob && knob[2] in knobs) { if (knob[1] === 'PUT') { knobs[knob[2]] = body.value; return reply({}); } return reply({[knob[2].split('/').pop()]: knobs[knob[2]]}); }
+    if (at === 'GET v8:oauth/auth-url') return reply({url: 'https://github.com/login/device', state: 'st-copilot', user_code: 'ABCD-1234'});
     if (at === 'GET routing/strategy') return reply({strategy});
     if (at === 'PUT routing/strategy') { strategy = body.value; return reply({}); }
     if (at === 'GET oauth-model-alias') return reply({'oauth-model-alias': alias});
@@ -420,6 +428,121 @@ test('platforms: older pools sit in the same list and a silent core is said out 
   assert.equal((await r.call('PATCH', 'platforms/aws/accounts', {ids: ['aws'], enabled: false})).status, 501);
   assert.equal((await r.call('PATCH', 'platforms/aws/accounts', {ids: ['aws'], group: 'g'})).body.done.length, 1);
   assert.equal((await r.call('GET', 'overview')).status, 200);
+});
+
+test('line status goes through its own endpoint and line settings reach the relay without touching other overrides', async t => {
+  const r = await rig(t); await r.enter();
+  assert.equal((await r.call('PATCH', 'channels/23', {enabled: false})).body.enabled, false);
+  assert.equal(r.channels[0].status, 2);
+  r.channels[0].param_override = '{"safety_identifier":"keep-me"}';
+  r.channels[0].setting = '{"proxy":""}';
+  let {body} = await r.call('PATCH', 'channels/23', {priority: 5, weight: 0, maxOutput: 4000, mapping: [{from: 'glm', to: 'glm-5.3'}]});
+  assert.deepEqual([body.priority, body.weight, body.maxOutput, body.mapping], [5, 0, 4000, [{from: 'glm', to: 'glm-5.3'}]]);
+  const override = JSON.parse(r.channels[0].param_override);
+  assert.equal(override.safety_identifier, 'keep-me');
+  assert.ok(override.operations.length >= 3 && override.operations.every(op => op.description === 'pinkie:cap'));
+  assert.equal(r.channels[0].model_mapping, '{"glm":"glm-5.3"}');
+  ({body} = await r.call('PATCH', 'channels/23', {maxOutput: null, mapping: []}));
+  assert.deepEqual([body.maxOutput, body.mapping], [null, []]);
+  assert.equal(r.channels[0].param_override, '{"safety_identifier":"keep-me"}');
+  for (const bad of [{priority: 2000}, {weight: -1}, {maxOutput: 3}, {mapping: [{from: 'none', to: 'x'}]}, {mapping: [{from: 'glm', to: 'a,b'}]}]) assert.equal((await r.call('PATCH', 'channels/23', bad)).status, 400, JSON.stringify(bad));
+});
+
+test('settings show value, range and default, and only claim success after reading back', async t => {
+  const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();
+  const all = async () => Object.fromEntries((await r.call('GET', 'settings')).body.groups.flatMap(group => group.items).map(item => [item.id, item]));
+  let items = await all();
+  assert.deepEqual([items['retry.times'].value, items['retry.times'].def, items['retry.times'].min, items['retry.times'].max], [10, 0, 0, 20]);
+  assert.equal(items['limit.free.total'].value, null);
+  assert.equal(items['rotate.wait'].value, 30);
+  assert.equal((await r.call('PATCH', 'settings', {id: 'retry.times', value: 3})).body.value, 3);
+  assert.equal(r.options.RetryTimes, '3');
+  assert.equal((await r.call('PATCH', 'settings', {id: 'rotate.retry', value: 2})).body.value, 2);
+  assert.equal((await r.call('PATCH', 'settings', {id: 'rotate.strategy', value: 'fill-first'})).body.value, 'fill-first');
+  assert.equal((await r.call('PATCH', 'settings', {id: 'limit.pro.success', value: 50})).body.value, 50);
+  assert.deepEqual(JSON.parse(r.options.ModelRequestRateLimitGroup), {pro: [0, 50]});
+  assert.equal((await r.call('PATCH', 'settings', {id: 'limit.pro.success', value: null})).body.value, null);
+  assert.equal(r.options.ModelRequestRateLimitGroup, '{}');
+  for (const [id, value] of [['retry.times', 99], ['retry.times', 1.5], ['retry.times', '3'], ['limit.on', 'yes'], ['rotate.strategy', 'random'], ['retry.codes', 'abc'], ['limit.success', 0]]) assert.equal((await r.call('PATCH', 'settings', {id, value})).status, 400, `${id}=${value}`);
+  assert.equal((await r.call('PATCH', 'settings', {id: 'nope', value: 1})).status, 404);
+  r.trouble.stuck = 'RetryTimes';
+  assert.equal((await r.call('PATCH', 'settings', {id: 'retry.times', value: 7})).body.error.code, 'NOT_APPLIED');
+  items = await all();
+  assert.equal(items['code.plan'].value, 'plus');
+  await r.call('PATCH', 'settings', {id: 'alert.percent', value: 60});
+  await r.call('PATCH', 'members/2', {plan: 'plus'});
+  r.subs.at(-1).amount_used = 8 * USD * 0.7;
+  assert.ok((await r.call('GET', 'overview')).body.alerts.some(item => item.text === '1 位会员本周用量超过 60%'));
+});
+
+test('tiers: weekly quota changes both plans; only long and free members are moved early', async t => {
+  const r = await rig(t); await r.enter();
+  await r.call('PATCH', 'members/2', {plan: 'pro', term: 'forever'});
+  const {body} = await r.call('PATCH', 'tiers/pro', {weekly: 45.5});
+  assert.deepEqual([body.weekly, body.times, body.stale, body.staleTimed], [45.5, 46, 1, 0]);
+  assert.deepEqual(r.planRows.filter(plan => plan.title.startsWith('pinkie-pro')).map(plan => plan.total_amount), [45.5 * USD, 45.5 * USD]);
+  assert.equal((await r.call('GET', 'plans')).body.find(plan => plan.id === 'pro').weekly, 45.5);
+  assert.deepEqual((await r.call('POST', 'tiers/pro/apply', {})).body, {done: 1, skipped: 0});
+  assert.equal((await r.call('GET', 'members/2')).body.weekly, 45.5);
+  await r.call('PATCH', 'members/2', {plan: 'plus', term: 'month'});
+  await r.call('PATCH', 'tiers/plus', {weekly: 10});
+  assert.deepEqual((await r.call('POST', 'tiers/plus/apply', {})).body, {done: 0, skipped: 1});
+  assert.deepEqual((await r.call('PATCH', 'tiers/plus', {models: ['甲', '甲', '乙']})).body.models, ['甲', '乙']);
+  assert.deepEqual((await r.call('PATCH', 'tiers/plus', {models: null, weekly: null})).body.models, PLANS[1].models);
+  assert.equal((await r.call('PATCH', 'tiers/plus', {weekly: 0})).status, 400);
+  assert.equal((await r.call('PATCH', 'tiers/gold', {weekly: 1})).status, 404);
+});
+
+test('prices are per million, can be put back, and tiered ones are read only', async t => {
+  const r = await rig(t); await r.enter();
+  r.options.ModelRatio = '{"glm":0.5}'; r.options['billing_setting.billing_mode'] = '{"hy4-flash":"tiered_expr"}';
+  let list = (await r.call('GET', 'prices')).body;
+  assert.deepEqual(list.map(row => [row.model, row.mode, row.input, row.output]), [['glm', 'ratio', 1, 1], ['hy4-flash', 'tiered', null, null]]);
+  const row = (await r.call('PATCH', 'prices', {model: 'glm', input: 3, output: 12})).body;
+  assert.deepEqual([row.input, row.output, row.edited], [3, 12, true]);
+  assert.deepEqual([JSON.parse(r.options.ModelRatio).glm, JSON.parse(r.options.CompletionRatio).glm], [1.5, 4]);
+  const back = (await r.call('PATCH', 'prices', {model: 'glm', restore: true})).body;
+  assert.deepEqual([back.input, back.output, back.edited], [1, 1, false]);
+  assert.equal((await r.call('PATCH', 'prices', {model: 'hy4-flash', input: 1, output: 1})).status, 409);
+  assert.equal((await r.call('PATCH', 'prices', {model: 'glm', input: 0, output: 1})).status, 400);
+  assert.equal((await r.call('PATCH', 'prices', {model: 'nope', input: 1, output: 1})).status, 404);
+});
+
+test('the preset prompt goes on member lines only, a line can have its own, and turning it off takes it back', async t => {
+  const r = await rig(t); await r.enter();
+  assert.equal((await r.call('PUT', 'prompt', {enabled: true, text: ' '})).status, 400);
+  r.channels[1].setting = '{"system_prompt":"手写的"}';
+  let {body} = await r.call('PUT', 'prompt', {enabled: true, text: '回答用简体中文。'});
+  assert.deepEqual([body.lines, body.applied, body.failed], [1, 1, []]);
+  assert.deepEqual(JSON.parse(r.channels[0].setting), {system_prompt: '回答用简体中文。', system_prompt_override: true});
+  assert.ok(JSON.parse(r.channels[0].param_override).operations.every(op => op.description === 'pinkie:prompt'));
+  assert.equal(r.channels[1].setting, '{"system_prompt":"手写的"}');
+  await r.call('PATCH', 'channels/23', {prompt: '这条单独的'});
+  assert.equal(JSON.parse(r.channels[0].setting).system_prompt, '这条单独的');
+  await r.call('PATCH', 'channels/23', {prompt: null});
+  assert.equal(JSON.parse(r.channels[0].setting).system_prompt, '回答用简体中文。');
+  await r.call('PUT', 'prompt', {enabled: false, text: '回答用简体中文。'});
+  assert.equal(r.channels[0].setting, '');
+  assert.equal(r.channels[0].param_override, '');
+  assert.equal(r.channels[1].setting, '{"system_prompt":"手写的"}');
+});
+
+test('payment methods are stored for members and bad pictures are refused', async t => {
+  const r = await rig(t); await r.enter();
+  const method = {name: '支付宝', account: '测试账号', note: '', qr: 'data:image/png;base64,iVBORw0KGgo='};
+  assert.equal((await r.call('PUT', 'payment', {enabled: true, methods: []})).status, 400);
+  assert.equal((await r.call('PUT', 'payment', {enabled: true, methods: [{name: '支付宝'}]})).status, 400);
+  assert.equal((await r.call('PUT', 'payment', {enabled: true, methods: [{...method, qr: 'https://x/y.png'}]})).status, 400);
+  assert.deepEqual((await r.call('PUT', 'payment', {enabled: true, methods: [method]})).body, {enabled: true, methods: [method]});
+  assert.equal(r.links.prepare("SELECT count(*) AS n FROM shared WHERE name = 'payment'").get().n, 1);
+});
+
+test('platforms: Copilot signs in by device code through the v8 route', async t => {
+  const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();
+  const {platforms} = (await r.call('GET', 'platforms')).body;
+  assert.equal(platforms.find(item => item.id === 'copilot').flow, 'device');
+  const {body} = await r.call('POST', 'platforms/copilot/login', {});
+  assert.deepEqual([body.flow, body.userCode, body.url], ['device', 'ABCD-1234', 'https://github.com/login/device']);
 });
 
 test('pages: only known file types inside the folder', async t => {

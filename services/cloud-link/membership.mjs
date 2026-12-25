@@ -22,6 +22,16 @@ export const planOfTitle = title => PLANS.find(plan => title === plan.title || t
 
 export function prepare(db) {
   db.exec('CREATE TABLE IF NOT EXISTS codes (hash TEXT PRIMARY KEY, plan TEXT NOT NULL, created_at INTEGER NOT NULL, used_by INTEGER, used_at INTEGER)');
+  db.exec('CREATE TABLE IF NOT EXISTS shared (name TEXT PRIMARY KEY, value TEXT NOT NULL)');
+}
+
+// 中控台改、这里读的设置：free.auto（新账号自动开免费档）、tier.models（各档显示的模型）、payment（收款方式）。
+export function readShared(db, name, fallback) {
+  const row = db.prepare('SELECT value FROM shared WHERE name = ?').get(name);
+  try { return row ? JSON.parse(row.value) : fallback; } catch { return fallback; }
+}
+export function writeShared(db, name, value) {
+  db.prepare('INSERT OR REPLACE INTO shared (name, value) VALUES (?, ?)').run(name, JSON.stringify(value));
 }
 
 // 去掉容易看错的 0 O 1 I L。
@@ -47,15 +57,27 @@ export function createMembership({db, request, HttpError, allowed = async () => 
   const find = db.prepare('SELECT plan, used_by FROM codes WHERE hash = ?');
   const busy = new Map();   // 同一个人的开通排队，连点两下不会开两份
   const known = new Map();  // 有过档位的人，到期后照样回到免费档
-  let ids = null, tiers = null;
+  let ids = null, tiers = null, quota = null;
   const down = () => new HttpError(503, 'MEMBERSHIP_DOWN', '会员服务暂时不可用，请稍后再试。');
 
-  // 中转站里各套餐的编号。
-  async function planIds() {
-    if (ids) return ids;
+  // 中转站里各套餐的编号和周额度。额度在中控台里能改，所以隔半分钟重读一次。
+  async function planRows() {
     const {ok, data} = await request('/api/subscription/admin/plans');
     if (!ok || !Array.isArray(data)) throw down();
-    const found = new Map(data.map(row => row?.plan ?? row).map(plan => [plan?.title, plan?.id]));
+    const rows = data.map(row => row?.plan ?? row);
+    quota = {at: now(), of: new Map(rows.map(plan => [plan?.title, Number(plan?.total_amount) || 0]))};
+    return rows;
+  }
+  // 倍数 = 这一档的周额度 ÷ 免费档的。读不到就用表里写的。
+  async function times() {
+    if (!quota || now() - quota.at > 30_000) await planRows().catch(() => {});
+    const free = quota?.of.get(PLANS[0].title);
+    return plan => { const own = quota?.of.get(plan.title); return free > 0 && own > 0 ? Math.max(1, Math.round(own / free)) : plan.times; };
+  }
+
+  async function planIds() {
+    if (ids) return ids;
+    const found = new Map((await planRows()).map(plan => [plan?.title, plan?.id]));
     const next = new Map(PLANS.map(plan => [plan.id, found.get(plan.title)]));
     if ([...next.values()].some(id => !Number.isSafeInteger(id))) throw down();
     tiers = new Map([...found].map(([title, id]) => [id, planOfTitle(title)]));
@@ -87,11 +109,12 @@ export function createMembership({db, request, HttpError, allowed = async () => 
     finally { if (busy.get(userId) === mine) busy.delete(userId); }
   }
 
-  // 没有任何档位的人自动有免费档。
+  // 没有任何档位的人自动有免费档（中控台关掉后，新账号要用兑换码开通；开通过的人到期照样回免费档）。
   async function current(userId) {
     let mine = await active(userId);
     if (!mine.length) {
       if (!known.get(userId) && !await allowed(userId)) throw new HttpError(403, 'NEED_INVITE', '这个账号没有用邀请码注册，还不能使用。');
+      if (!known.get(userId) && readShared(db, 'free.auto', true) === false) throw new HttpError(403, 'NO_PLAN', '还没有开通会员，请用兑换码开通。');
       await open(userId, 'free'); mine = await active(userId);
     }
     known.delete(userId);
@@ -99,7 +122,8 @@ export function createMembership({db, request, HttpError, allowed = async () => 
     return mine[0];
   }
 
-  function shape({plan, row}) {
+  async function shape({plan, row}) {
+    const multiple = await times(), shown = readShared(db, 'tier.models', {}), pay = readShared(db, 'payment', null);
     const used = row.amount_total > 0 ? Math.min(100, Math.max(0, row.amount_used / row.amount_total * 100)) : 0;
     return {
       plan: plan.id, name: plan.name,
@@ -108,7 +132,8 @@ export function createMembership({db, request, HttpError, allowed = async () => 
       resets_at: row.next_reset_time > 0 ? row.next_reset_time * 1000 : null,
       expires_at: plan.id === 'free' ? null : row.end_time * 1000,
       for_sale: false,
-      plans: PLANS.map(({id, name, times, models}) => ({id, name, times, models})),
+      plans: PLANS.map(item => ({id: item.id, name: item.name, times: multiple(item), models: shown[item.id] ?? item.models})),
+      ...(pay?.enabled && pay.methods?.length ? {payment: pay.methods.map(({name, account, note, qr}) => ({name, account, note, qr}))} : {}),
     };
   }
 
@@ -118,8 +143,9 @@ export function createMembership({db, request, HttpError, allowed = async () => 
     const body = clean(code), hash = sha256(body), found = body.length === 16 ? find.get(hash) : null;
     if (!found) throw new HttpError(404, 'BAD_CODE', '兑换码不对，请检查后再试。');
     if (found.used_by !== null) throw new HttpError(409, 'USED_CODE', '这个兑换码已经用过了。');
-    const held = await current(userId);
-    if (rank(held.plan.id) >= rank(found.plan)) {
+    // 免费档关着时，新账号手上没有任何档位，兑换码就是第一个。
+    const held = await current(userId).catch(error => { if (error.code === 'NO_PLAN') return null; throw error; });
+    if (held && rank(held.plan.id) >= rank(found.plan)) {
       const day = new Date(held.row.end_time * 1000 + 8 * 3600_000);
       throw new HttpError(409, 'ALREADY_MEMBER', `你现在是 ${held.plan.name}，到 ${day.getUTCMonth() + 1} 月 ${day.getUTCDate()} 日。到期后再兑换。`);
     }

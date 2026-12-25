@@ -13,9 +13,12 @@ export function codes(host, { alive }) {
   const body = h('div');
   let reload;
 
+  let defaults = { 'code.plan': 'plus', 'code.count': 1 };
+  api.get('settings').then(({ groups }) => { for (const item of groups.flatMap((g) => g.items)) if (item.id in defaults) defaults[item.id] = item.value; }).catch(() => {});
+
   const create = () => {
-    let plan = 'plus';
-    const amount = h('input', { type: 'number', min: '1', max: '200', value: '1', required: true, inputmode: 'numeric', 'aria-label': '张数', class: 'amount' });
+    let plan = defaults['code.plan'];
+    const amount = h('input', { type: 'number', min: '1', max: '200', value: String(defaults['code.count']), required: true, inputmode: 'numeric', 'aria-label': '张数', class: 'amount' });
     const note = h('input', { maxlength: '60', autocomplete: 'off' });
     const error = h('p', { class: 'form-error', role: 'alert' });
     const submit = h('button', { type: 'submit', class: 'btn solid', autofocus: true }, '生成');

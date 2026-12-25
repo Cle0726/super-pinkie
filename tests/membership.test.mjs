@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {createLinkServer, createRelay, openStore} from '../services/cloud-link/server.mjs';
-import {mint, PLANS} from '../services/cloud-link/membership.mjs';
+import {mint, PLANS, writeShared} from '../services/cloud-link/membership.mjs';
 
 const {WebSocketServer} = createRequire(import.meta.url)('ws');
 const TOKEN = 'alice-access-token-0123456789', ADMIN = 'admin-access-token-0123456789';
@@ -84,6 +84,22 @@ test('a code is not lost when the relay refuses, nor given back when it only fel
   assert.equal((await r.redeem(code)).body.plan, 'plus');
   r.trouble.bind = '';
   assert.equal((await r.redeem(code)).body.error.code, 'USED_CODE');
+});
+
+test('what the console changes shows up: free tier off, models listed, multiples and payment', async t => {
+  const r = await rig(t), [code] = mint(r.store.db, 'plus');
+  writeShared(r.store.db, 'free.auto', false);
+  const closed = await r.call('GET', '/membership');
+  assert.deepEqual([closed.status, closed.body.error.code, r.subs.length], [403, 'NO_PLAN', 0]);
+  writeShared(r.store.db, 'tier.models', {plus: ['新模型']});
+  writeShared(r.store.db, 'payment', {enabled: true, methods: [{name: '支付宝', account: 'a', note: '', qr: ''}]});
+  const opened = (await r.redeem(code)).body;
+  assert.equal(opened.plan, 'plus');
+  assert.deepEqual(opened.plans.find(plan => plan.id === 'plus').models, ['新模型']);
+  assert.equal(opened.payment[0].name, '支付宝');
+  // 开通过的人到期后照样回免费档。
+  r.clock.now += 31 * 86_400_000;
+  assert.equal((await r.call('GET', '/membership')).body.plan, 'free');
 });
 
 test('guessing, strangers and a service without an administrator', async t => {

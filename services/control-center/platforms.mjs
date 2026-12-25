@@ -66,6 +66,8 @@ export const PLATFORMS = [
   {id: 'kimi', name: 'Kimi', login: 'kimi-auth-url', flow: 'device', quota: KIMI_QUOTA},
   {id: 'meta', name: 'Meta', login: 'meta-auth-url', flow: 'device'},
   {id: 'devin', name: 'Devin', login: 'devin-auth-url', flow: 'web'},
+  // Copilot 只在内核的 v8 接口上。
+  {id: 'copilot', name: 'Copilot', login: 'oauth/auth-url?provider=copilot', flow: 'device', version: 'v8'},
   {id: 'gemini', name: 'Gemini', login: null},
   {id: 'vertex', name: 'Vertex', login: null},
 ];
@@ -83,11 +85,11 @@ async function each(items, run) {
 }
 
 export function createCore({base, password, fetchImpl = globalThis.fetch}) {
-  return async function call(method, route, body, {raw = false, timeout = 30_000} = {}) {
+  return async function call(method, route, body, {raw = false, timeout = 30_000, version = 'v0'} = {}) {
     if (!password) throw new HttpError(503, 'CORE_OFF', '平台内核的管理接口没有打开。');
     let response, json = null;
     try {
-      response = await fetchImpl(`${base}/v0/management/${route}`, {method, redirect: 'error', signal: AbortSignal.timeout(timeout),
+      response = await fetchImpl(`${base}/${version}/management/${route}`, {method, redirect: 'error', signal: AbortSignal.timeout(timeout),
         headers: {Authorization: `Bearer ${password}`, ...(body !== undefined ? {'Content-Type': 'application/json'} : {})}, body: body === undefined ? undefined : raw ? body : JSON.stringify(body)});
       json = await response.json().catch(() => null);
     } catch { throw new HttpError(503, 'CORE_DOWN', '平台内核没有回应。'); }
@@ -279,7 +281,7 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
     if (pool) { if (!pool.login) throw unsupported(); const made = await pool.login(); return {flow: 'web', userCode: null, ...made}; }
     const item = known(platform);
     if (!item.login) throw unsupported();
-    const reply = await core('GET', item.login), url = String(reply.url ?? '');
+    const reply = await core('GET', item.login, undefined, item.version ? {version: item.version} : undefined), url = String(reply.url ?? '');
     if (!/^https:\/\//.test(url) || !reply.state) throw new HttpError(502, 'LOGIN_FAILED', '没能开始登录，请再试一次。');
     for (const [id, row] of logins) if (row.until < now()) logins.delete(id);
     const id = hash(`${reply.state}:${crypto.randomUUID()}`, 32);

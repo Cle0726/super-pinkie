@@ -8,6 +8,7 @@ import { channels } from './pages/channels.js';
 import { pools } from './pages/pools.js';
 import { logs } from './pages/logs.js';
 import { services } from './pages/services.js';
+import { params } from './pages/params.js';
 import { loginView } from './pages/login.js';
 
 const PAGES = [
@@ -17,6 +18,7 @@ const PAGES = [
   ['signup', '注册', signup],
   ['channels', '线路', channels],
   ['pools', '账号', pools],
+  ['params', '参数', params],
   ['logs', '记录', logs],
   ['services', '服务', services],
 ];

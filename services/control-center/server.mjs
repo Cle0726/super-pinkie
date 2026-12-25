@@ -13,6 +13,7 @@ import {MailError, sendTest} from './mail.mjs';
 import {HttpError, bad, createRelay} from './relay.mjs';
 import {awsPool, createPools, gptPool, workbuddyPool} from './pools.mjs';
 import {createCore, createPlatforms} from './platforms.mjs';
+import {createSettings} from './settings.mjs';
 
 const BASE = '/console/', SESSION_MS = 12 * 3600_000, COOKIE = 'pinkie_console';
 const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon'};
@@ -24,7 +25,7 @@ const text = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
 const newPassword = () => Array.from({length: 14}, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
 
-export function createConsole({db, links, relay, pools, platforms = null, sendMail = sendTest, services = async () => ({}), root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
+export function createConsole({db, links, relay, pools, platforms = null, core = null, sendMail = sendTest, services = async () => ({}), root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT NOT NULL, until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS acts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL);
@@ -32,6 +33,7 @@ export function createConsole({db, links, relay, pools, platforms = null, sendMa
   prepare(links);
   prepareInvites(links);
   links.exec('PRAGMA busy_timeout = 5000');
+  const settings = createSettings({relay, core, db, links});
   const hits = new Map();
   function throttle(key, limit) {
     const minute = Math.floor(now() / 60_000), hit = hits.get(key);
@@ -75,7 +77,9 @@ export function createConsole({db, links, relay, pools, platforms = null, sendMa
       else if (on.some(account => account.state === 'expired')) alerts.push({level: 'warn', text: `${pool.name} 有 ${on.filter(account => account.state === 'expired').length} 个账号要重新登录`, page: 'pools'});
     }
     const full = members.filter(member => member.enabled && member.usedPercent >= 100), bare = members.filter(member => member.enabled && !member.plan);
+    const line = settings.valueById('alert.percent'), near = members.filter(member => member.enabled && member.usedPercent >= line && member.usedPercent < 100);
     if (full.length) alerts.push({level: 'warn', text: `${full.length} 位会员本周用量已用完`, page: 'members'});
+    if (near.length) alerts.push({level: 'warn', text: `${near.length} 位会员本周用量超过 ${line}%`, page: 'members'});
     if (bare.length) alerts.push({level: 'warn', text: `${bare.length} 位会员还没有档位`, page: 'members'});
     return {members: {total: members.length, active7d: members.filter(member => member.lastSeenAt > now() - 7 * 86400_000).length, byPlan}, today: {requests: today.requests, tokens: today.tokens, cost: today.cost}, week, models: relay.byModel(rows).slice(0, 8), alerts};
   }
@@ -120,7 +124,9 @@ export function createConsole({db, links, relay, pools, platforms = null, sendMa
       if (strange.length) throw bad(`这个平台没有 ${strange.slice(0, 3).join('、')}。`);
       const row = await relay.createChannel({name: title, models, plans: tiers, base: gateway, key: await platforms.gatewayKey()});
       act(name, `建线路 ${title}：${tiers.length ? tiers.map(planName).join('、') : '未分级'}，${models.length} 个模型`);
-      return {channel: row, unpriced: await relay.unpriced(models)};
+      // 新线路也要带上总提示词。
+      await settings.syncAll(row.id);
+      return {channel: settings.lineExtra(row), unpriced: await relay.unpriced(models)};
     }],
   ];
   function planList(list) { if (!Array.isArray(list) || list.some(id => !PLANS.some(plan => plan.id === id))) throw bad('档位不对。'); return PLANS.map(plan => plan.id).filter(id => list.includes(id)); }
@@ -156,7 +162,18 @@ export function createConsole({db, links, relay, pools, platforms = null, sendMa
   const routes = [
     ['GET', 'session', ({name}) => ({user: {name}})],
     ['GET', 'overview', overview],
-    ['GET', 'plans', () => PLANS.map(({id, name, weekly, models}) => ({id, name, weekly, models}))],
+    ['GET', 'plans', async () => { const {weekly} = await relay.plans(); return PLANS.map(({id, name, models}) => ({id, name, weekly: weekly[id], models})); }],
+    ['GET', 'settings', () => settings.read()],
+    ['PATCH', 'settings', async ({body, name}) => { const item = await settings.write(body.id, body.value); act(name, `设置 ${item.label} → ${item.value === null ? '跟全局' : item.value === true ? '开' : item.value === false ? '关' : item.value}`); return item; }],
+    ['GET', 'tiers', () => settings.tiers()],
+    ['PATCH', 'tiers/:t', async ({t, body, name}) => { const tier = await settings.setTier(t, body); act(name, `改${planName(t)}档：${[body.weekly !== undefined ? `周额度 $${tier.weekly}` : '', body.models !== undefined ? '可用模型说明' : ''].filter(Boolean).join('、')}`); return tier; }],
+    ['POST', 'tiers/:t/apply', async ({t, name}) => { const out = await settings.applyTier(t); if (out.done) act(name, `${out.done} 位${planName(t)}会员换成新额度`); return out; }],
+    ['GET', 'prices', () => settings.prices()],
+    ['PATCH', 'prices', async ({body, name}) => { const row = await settings.setPrice({...body, model: text(body.model, 120)}); act(name, `${body.restore ? '恢复' : '改'} ${row.model} 价格`); return row; }],
+    ['GET', 'prompt', () => settings.prompt()],
+    ['PUT', 'prompt', async ({body, name}) => { const out = await settings.setPrompt(body); act(name, out.enabled ? `打开预设提示词（${out.applied}/${out.lines} 条线路）` : '关闭预设提示词'); return out; }, 65_536],
+    ['GET', 'payment', () => settings.payment()],
+    ['PUT', 'payment', ({body, name}) => { const out = settings.setPayment(body); act(name, `改收款方式（${out.enabled ? '开' : '关'}，${out.methods.length} 种）`); return out; }, 2_200_000],
     ['GET', 'members', () => relay.members()],
     ['GET', 'members/:n', async ({n}) => ({...await relay.detail(n), devices: devices(n)})],
     ['POST', 'members', async ({body, name}) => {
@@ -223,20 +240,33 @@ export function createConsole({db, links, relay, pools, platforms = null, sendMa
     }],
     ['PATCH', 'invites/:x', ({x, body, name}) => { const row = inviteRow(x), on = flag(body.enabled); links.prepare('UPDATE invites SET enabled = ? WHERE hash = ?').run(on ? 1 : 0, row.hash); act(name, `${on ? '启用' : '停用'}邀请码 …${row.tail}`); return inviteView({...row, enabled: on ? 1 : 0}); }],
     ['GET', 'invites/:x/people', ({x}) => links.prepare('SELECT username, at FROM joined WHERE invite = ? ORDER BY at DESC').all(inviteRow(x).hash).map(row => ({username: row.username, at: row.at}))],
-    ['GET', 'channels', () => relay.channels()],
+    ['GET', 'channels', async () => (await relay.channels()).map(settings.lineExtra)],
     ['PATCH', 'channels/:n', async ({n, body, name}) => {
       const change = {};
       if (body.enabled !== undefined) change.enabled = flag(body.enabled);
       if (body.plans !== undefined) change.plans = planList(body.plans);
       if (body.models !== undefined) change.models = modelList(body.models);
-      if (!Object.keys(change).length) throw bad('没有要改的内容。');
-      const row = await relay.setChannel(n, change);
+      const {savePrompt, ...extra} = await settings.line(n, {...body, models: change.models});
+      Object.assign(change, extra);
+      if (!Object.keys(change).length && savePrompt === undefined) throw bad('没有要改的内容。');
+      let row = await relay.setChannel(n, change);
+      if (savePrompt !== undefined) settings.savePrompt(n, savePrompt);
+      // 换了档位或提示词，线路上带的那份跟着换。
+      if (savePrompt !== undefined || change.plans !== undefined) {
+        const [failed] = await settings.syncAll(n);
+        if (failed) throw new HttpError(502, 'NOT_APPLIED', `提示词没写进去：${failed.message}`);
+        row = (await relay.channels()).find(item => item.id === n);
+      }
       const notes = [];
+      if (change.priority !== undefined || change.weight !== undefined) notes.push(`优先级 ${row.priority} 权重 ${row.weight}`);
+      if (change.maxOutput !== undefined) notes.push(change.maxOutput ? `回复最长 ${change.maxOutput}` : '回复长度不限');
+      if (change.mapping !== undefined) notes.push(`模型路由(${change.mapping.length})`);
+      if (savePrompt !== undefined) notes.push(savePrompt === null ? '提示词跟全局' : '单独的提示词');
       if (change.enabled !== undefined) notes.push(change.enabled ? '启用' : '停用');
       if (change.plans !== undefined) notes.push(`分级→${change.plans.length ? change.plans.map(planName).join('、') : '无'}`);
       if (change.models !== undefined) notes.push(`模型(${change.models.length})`);
       act(name, `改线路 ${row.name}：${notes.join('，')}`);
-      return row;
+      return settings.lineExtra(row);
     }],
     ['POST', 'channels/:n/test', ({n, body}) => relay.testChannel(n, text(body.model, 100))],
     ...(platforms ? platformRoutes() : []),
@@ -253,7 +283,7 @@ export function createConsole({db, links, relay, pools, platforms = null, sendMa
       return {items: rows.slice(0, 50), next: rows.length > 50 ? rows[49].id : null};
     }],
     ['GET', 'services', services],
-  ].map(([method, shape, run, limit]) => ({method, run, limit, pattern: new RegExp(`^${shape.replace(/:n/g, '(?<n>[1-9]\\d{0,9})').replace(/:x/g, '(?<x>[0-9a-f]{16})').replace(/:p/g, '(?<p>[a-z]{1,20})').replace(/:q/g, '(?<q>[a-z][a-z0-9-]{0,39})').replace(/:a/g, '(?<a>[\\w.@-]{1,120})')}$`)}));
+  ].map(([method, shape, run, limit]) => ({method, run, limit, pattern: new RegExp(`^${shape.replace(/:n/g, '(?<n>[1-9]\\d{0,9})').replace(/:x/g, '(?<x>[0-9a-f]{16})').replace(/:t/g, '(?<t>free|plus|pro|max)').replace(/:p/g, '(?<p>[a-z]{1,20})').replace(/:q/g, '(?<q>[a-z][a-z0-9-]{0,39})').replace(/:a/g, '(?<a>[\\w.@-]{1,120})')}$`)}));
 
   async function api(req, res, url) {
     const at = url.pathname.slice(`${BASE}api/`.length), ip = String(req.headers['x-real-ip'] || req.socket.remoteAddress || '');
@@ -350,8 +380,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!token) { console.error('缺少 RELAY_ADMIN_TOKEN'); process.exit(2); }
   const relay = createRelay({base, token, adminId: Number(env.RELAY_ADMIN_ID) || 1}), dataDir = env.CONSOLE_DATA || '/data';
   const db = new DatabaseSync(path.join(dataDir, 'console.db')), hubPool = workbuddyPool({base: hub}), aws = awsPool({relay}), coreBase = env.CORE_BASE || 'http://10.88.0.1:8317';
+  const core = env.CORE_PASSWORD ? createCore({base: coreBase, password: env.CORE_PASSWORD}) : null;
   const app = createConsole({
-    relay, db, gateway: coreBase, platforms: env.CORE_PASSWORD ? createPlatforms({core: createCore({base: coreBase, password: env.CORE_PASSWORD}), db, extra: [hubPool, aws]}) : null, links: new DatabaseSync(env.LINK_DB || '/link/link.db'),
+    relay, db, core, gateway: coreBase, platforms: core ? createPlatforms({core, db, extra: [hubPool, aws]}) : null, links: new DatabaseSync(env.LINK_DB || '/link/link.db'),
     pools: createPools([gptPool({dir: env.GPT_AUTHS || '/gpt'}), hubPool, aws]),
     services: serviceProbe({dataDir, backupDir: env.BACKUPS || '/backups', targets: [
       {id: 'relay', name: '中转站', url: `${base}/api/status`}, {id: 'link', name: '手机连接', url: env.LINK_URL || 'https://api.cle0726.cv/pinkie/v1/health'},

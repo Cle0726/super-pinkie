@@ -81,6 +81,65 @@ export function channels(host, { alive }) {
     });
   }
 
+  // ---------- 这条线路自己的参数 ----------
+  function editParams(ch) {
+    const num = (value, min, max, label) => { const el = h('input', { type: 'number', min: String(min), max: String(max), class: 'amount', inputmode: 'numeric', 'aria-label': label }); el.value = value ?? ''; return el; };
+    const priority = num(ch.priority, -1000, 1000, '优先级');
+    const weight = num(ch.weight, 0, 1000, '权重');
+    const cap = num(ch.maxOutput, 16, 1000000, '回复长度上限');
+    cap.placeholder = '不限';
+    const rows = h('div');
+    const addRow = (m = { from: ch.models[0], to: '' }) => {
+      const from = h('select', { 'aria-label': '会员叫的模型' }, ch.models.map((x) => h('option', { value: x }, x)));
+      from.value = m.from;
+      const to = h('input', { 'aria-label': '实际发给上游的模型', spellcheck: 'false', autocapitalize: 'none' });
+      to.value = m.to;
+      const row = h('div', { class: 'map-row' }, from, h('span', { 'aria-hidden': 'true' }, '→'), to, h('span'),
+        h('button', { type: 'button', class: 'icon-btn', 'aria-label': '删掉这一行', onclick: () => row.remove() }, icon('close')));
+      row.read = () => ({ from: from.value, to: to.value.trim() });
+      rows.append(row);
+    };
+    ch.mapping.forEach(addRow);
+    const own = h('textarea', { rows: '4', maxlength: '8000', 'aria-label': '这条线路单独的提示词', placeholder: '留空用总的预设提示词' });
+    own.value = ch.prompt ?? '';
+    const error = h('p', { class: 'form-error', role: 'alert' });
+    const submit = h('button', { type: 'submit', class: 'btn solid' }, '保存');
+    const field = (label, range, el) => h('label', { class: 'field' }, h('span', null, label, h('small', { class: 'faint' }, ` ${range}`)), el);
+    const m = modal({
+      title: `${ch.name} 的参数`,
+      className: 'line-set',
+      body: h('form', { onsubmit: async (e) => {
+        e.preventDefault();
+        error.textContent = '';
+        const whole = (el) => Number(el.value || 0);
+        const change = {
+          priority: whole(priority), weight: whole(weight),
+          maxOutput: cap.value.trim() ? Number(cap.value) : null,
+          mapping: [...rows.children].map((r) => r.read()).filter((r) => r.to),
+          prompt: own.value.trim() ? own.value : null,
+        };
+        submit.disabled = true;
+        try {
+          const next = await api.patch(path(ch), change);
+          Object.assign(ch, next);
+          cards.get(ch.id)?.();
+          m.close();
+          toast('已生效');
+        } catch (failure) {
+          error.textContent = failure.message;
+          submit.disabled = false;
+        }
+      } },
+        field('优先级', '大的先用', priority),
+        field('权重', '同级按比例分', weight),
+        field('回复最长', '字元', cap),
+        h('div', { class: 'field top' }, h('span', null, '模型路由'), h('div', null, rows, h('button', { type: 'button', class: 'btn small', onclick: () => addRow() }, icon('plus'), '加一条'))),
+        h('div', { class: 'field top' }, h('span', null, '单独提示词'), own),
+        error,
+        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => m.close() }, '取消'), submit)),
+    });
+  }
+
   // ---------- 单条线路 ----------
   const card = (ch) => {
     const node = h('li', { class: 'route' });
@@ -137,6 +196,7 @@ export function channels(host, { alive }) {
         ),
         h('div', { class: 'route-foot' },
           h('button', { type: 'button', class: 'btn small quiet route-edit', 'aria-label': `改 ${ch.name} 的模型`, onclick: () => editModels(ch) }, '改模型'),
+          h('button', { type: 'button', class: 'btn small quiet route-params', 'aria-label': `改 ${ch.name} 的参数`, onclick: () => editParams(ch) }, '参数'),
           h('span', null, '累计 ', h('b', null, money(ch.used))),
           h('div', { class: 'route-test' }, ch.models.length > 1 ? model : '', test),
         ),
