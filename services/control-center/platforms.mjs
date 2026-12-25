@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import {HttpError, bad, plain} from './relay.mjs';
 import {maskName} from './pools.mjs';
+import {createTransfer} from './transfer.mjs';
 
 const FRESH = 5 * 60_000, LOGIN_MS = 15 * 60_000, WIDE = 6;
 const hash = (value, size = 16) => crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, size);
@@ -320,26 +321,6 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
     await core('POST', 'oauth-callback', {redirect_url: url.href, state: row.state});
     return {ok: true};
   }
-  async function importFiles(list) {
-    if (!Array.isArray(list) || !list.length || list.length > 300) throw bad('一次导入 1 到 300 个账号文件。');
-    const added = [], failed = [], taken = new Set((await files()).map(row => row.name));
-    await each(list, async file => {
-      const shown = clean(file?.name, 80) || '未命名';
-      try {
-        let data; try { data = JSON.parse(String(file?.content ?? '')); } catch { throw bad('不是 JSON 文件。'); }
-        const type = clean(data?.type, 30).toLowerCase();
-        if (!data || typeof data !== 'object' || Array.isArray(data) || !/^[a-z][a-z0-9-]*$/.test(type)) throw bad('认不出是哪个平台的账号。');
-        if (!['access_token', 'refresh_token', 'private_key', 'service_account', 'token', 'api_key'].some(key => data[key])) throw bad('文件里没有登录信息。');
-        const owner = clean(data.email, 100) || hash(JSON.stringify(data), 12), base = `${type}-${owner.replace(/[^\w.@+-]/g, '_')}`, name = `${base}.json`;
-        if (taken.has(name)) throw new HttpError(409, 'EXISTS', '这个账号已经在里面了。');
-        taken.add(name);
-        await core('POST', `auth-files?name=${encodeURIComponent(name)}`, JSON.stringify(data), {raw: true});
-        added.push({id: hash(name), platform: type, name: maskName(owner)});
-      } catch (error) { failed.push({name: maskName(shown), message: error instanceof HttpError ? error.message : '没有导入。'}); }
-    });
-    return {added, failed};
-  }
-
   // ── 自定义平台 ──
   const flag = value => { if (typeof value !== 'boolean') throw bad('enabled 不对。'); return value; };
   const keysOf = value => { const keys = Array.isArray(value) ? [...new Set(value.map(key => clean(key, 500)).filter(Boolean))] : []; if (!keys.length || keys.length > 500) throw bad('至少要一把钥匙。'); return keys; };
@@ -390,5 +371,10 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
   async function gatewayKey() { const key = (await core('GET', 'api-keys'))['api-keys']?.[0]; if (!key) throw new HttpError(503, 'NO_KEY', '平台内核还没有给中转站的钥匙。'); return key; }
   const nameOf = async id => madeBy(id)?.name ?? (isCustom(id) ? (await customOf(id)).item.name : legacy(id)?.name ?? known(id).name);
 
-  return {all, accounts, edit, refresh, remove, models, login, loginState, loginBack, importFiles, customCreate, customEdit, customRemove, settings, setSettings, aliases, setAliases, gatewayKey, nameOf, legacy};
+  const transfer = createTransfer({core, files, typeOf, idOf, now, nameOf: id => madeBy(id)?.name ?? known(id).name,
+    claudeKeys: async () => (await madeRows(MAKERS[0])).map(row => row['api-key']), addClaudeKeys: keys => madeCreate({maker: 'claude', keys})});
+  // 老号池和自定义平台没有账号文件可导出
+  const exportAccounts = body => { const platform = body.platform === undefined ? undefined : String(body.platform); if (platform && (legacy(platform) || isCustom(platform))) throw unsupported(); return transfer.exportAccounts({platform, ids: body.ids}); };
+
+  return {all, accounts, edit, refresh, remove, models, login, loginState, loginBack, previewImport: transfer.preview, importFiles: transfer.importFiles, exportAccounts, customCreate, customEdit, customRemove, settings, setSettings, aliases, setAliases, gatewayKey, nameOf, legacy};
 }

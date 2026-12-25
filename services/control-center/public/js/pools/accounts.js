@@ -3,7 +3,7 @@ import { api } from '../api.js';
 import { h, icon, empty, failed, loading, toast, confirm, attempt, modal } from '../ui.js';
 import { ago, stamp, until, int, date } from '../fmt.js';
 import { STATES, stateOf, base, counts, remaining, windows, canAdd } from './model.js';
-import { addAccount } from './forms.js';
+import { addAccount, exportAccounts } from './forms.js';
 
 const FILTERS = [['all', '全部'], ['ready', '可用'], ['cooling', '冷却中'], ['expired', '登录失效'], ['off', '已停用']];
 const RANK = { expired: 0, cooling: 1, ready: 2, off: 3 };
@@ -135,6 +135,7 @@ export function accountsView(host, initial, ctx) {
       platform.can.refresh && button('刷新', () => refresh(ids())),
       button('分组', () => askDialog(`${selected.size} 个账号的分组`, '分组名', '', (v) => change(ids(), { group: v }, '已分组'))),
       button('标签', () => askDialog(`${selected.size} 个账号的标签`, '标签，空格分开', '', (v) => change(ids(), { tags: splitTags(v) }, '标签已改'))),
+      platform.can.edit && button('导出', () => exportAccounts({ platform: platform.id, ids: ids() }, ` ${selected.size} 个账号`)),
       platform.can.remove && button('删除', () => remove(ids()), 'danger'),
       button('取消选择', () => { selected.clear(); paintSelection(); }, 'quiet'),
     ].filter(Boolean));
@@ -319,6 +320,7 @@ export function accountsView(host, initial, ctx) {
         h('section', null, field('分组', group), field('标签', tags), priority && field('优先级', priority), note && field('备注', note), proxyRow),
         h('div', { class: 'actions' },
           platform.can.remove && h('button', { type: 'button', class: 'btn danger', 'data-key': 'delete', onclick: () => remove([a.id]) }, icon('trash'), '删除'),
+          platform.can.edit && h('button', { type: 'button', class: 'btn', 'data-key': 'export', onclick: () => exportAccounts({ platform: platform.id, ids: [a.id] }, ` ${a.name}`) }, icon('download'), '导出'),
           s === 'expired' && platform.flow && h('button', { type: 'button', class: 'btn', 'data-key': 'relogin', onclick: () => { view.close(); addAccount(platform, ctx); } }, '重新登录'),
           platform.can.refresh && h('button', { type: 'button', class: 'btn', 'data-key': 'refresh', onclick: async (e) => { e.currentTarget.disabled = true; await refresh([a.id]); draw(); } }, icon('refresh'), '刷新'),
           platform.can.toggle && h('button', { type: 'button', class: `btn ${a.enabled ? '' : 'solid'}`, 'data-key': 'flip', onclick: async () => {

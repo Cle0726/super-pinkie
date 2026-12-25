@@ -3,7 +3,7 @@ import { h, icon, load, empty, failed, attempt, loading, toast, segmented } from
 import { api } from '../api.js';
 import { base, isCustom, isCore, canAdd, todos, urgency, windows, platforms as fetchPlatforms } from '../pools/model.js';
 import { accountsView } from '../pools/accounts.js';
-import { addAccount, importAccounts, customForm, channelForm } from '../pools/forms.js';
+import { addAccount, importAccounts, exportAccounts, customForm, channelForm } from '../pools/forms.js';
 import { aliasView, customView } from '../pools/settings.js';
 
 export function pools(host, { alive, arg, query }) {
@@ -60,6 +60,7 @@ export function pools(host, { alive, arg, query }) {
       pick,
       platforms.length > 0 && h('div', { class: 'search' }, icon('search'), search),
       !message && h('button', { type: 'button', class: 'btn', 'data-key': 'custom', onclick: () => customForm(null, ctx) }, icon('plus'), '添加钥匙'),
+      !message && platforms.some((p) => isCore(p) && p.total) && h('button', { type: 'button', class: 'btn', 'data-key': 'export', onclick: () => exportAccounts({}, '全部账号') }, icon('download'), '导出'),
       !message && h('button', { type: 'button', class: 'btn solid', 'data-key': 'import', onclick: () => importAccounts(ctx) }, icon('upload'), '导入'),
     ].filter(Boolean));
     if (focused) search.focus();
@@ -116,6 +117,7 @@ export function pools(host, { alive, arg, query }) {
       search,
       !p.locked && isCustom(p) && h('button', { type: 'button', class: 'btn', 'data-key': 'edit', onclick: () => customForm(p, ctx) }, '编辑'),
       !p.locked && p.can.models && h('button', { type: 'button', class: 'btn', 'data-key': 'channel', onclick: () => channelForm(platforms, p, ctx) }, icon('link'), '建线路'),
+      isCore(p) && p.total > 0 && h('button', { type: 'button', class: 'btn', 'data-key': 'export', onclick: () => exportAccounts({ platform: p.id }, ` ${p.name} 的全部账号`) }, icon('download'), '导出'),
       !p.locked && canAdd(p) && h('button', { type: 'button', class: 'btn solid', 'data-key': 'add', onclick: () => addAccount(p, ctx) }, icon('plus'), '添加账号'),
     ].filter(Boolean));
     if (keep) head.querySelector(`[data-key="${keep}"]`)?.focus();

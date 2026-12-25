@@ -62,7 +62,10 @@
 - `POST api/platforms/:id/unlock` `{password}`：`locked` 为 true 时（目前只有 workbuddy）
 - 加账号：`POST api/platforms/:id/login` `{}` → `{loginId,url,userCode,flow}`；`GET api/platforms/:id/login/:loginId` → `{state:"waiting"|"done"|"failed",message}`，3 秒一问。
   flow = device：显示 userCode，打开 url 填它。flow = web：打开 url 登录，最后浏览器会停在打不开的 localhost 页面，把整条地址贴回来 → `POST api/platforms/:id/login/:loginId/callback` `{url}`（workbuddy 不用贴，返回 501）
-- 批量导入：`POST api/platforms/import` `{files:[{name,content}]}`（最多 300 个，合计 4 MB，平台自动认）→ `{added:[{id,platform,name}], failed:[{name,message}]}`
+- 导入（`transfer.mjs`，只给账号平台和 Claude 官方钥匙）：`files:[{name,content}]` 最多 300 个文件、合计 4 MB、500 个账号。认桌面 C.le.控制台 的导出（单平台数组、账号迁移包、sub2api、CPA）、`~/.codex/auth.json`、`~/.claude/.credentials.json`、`~/.grok/auth.json`、Copilot `apps.json`、谷歌服务账号 JSON、内核账号文件，以及一行一个的令牌。账号行里的密码一类字段丢掉不传
+  - `POST api/platforms/import/preview` `{files}` → `{items:[{platform,platformName,name,file,state:"new"|"exists"|"bad",message}]}`，什么都不写
+  - `POST api/platforms/import` `{files, overwrite?}` → `{added:[{id,platform,name,updated?,message?}], skipped:[{platform,name}], failed:[{name,file,message}]}`。已有的默认跳过；覆盖时保留原来的优先级、备注、代理、停用状态
+- 导出：`POST api/platforms/export` `{platform?, ids?}` → `{name,count,failed,data}`。给 platform 时 data 是账号数组；不给是桌面版「账号迁移包」。文件里有登录信息（代理地址不带），服务器上不落文件，记一条操作记录
 - 自定义平台：`POST api/platforms/custom` `{name,baseUrl,keys:[…],models:["m"|{name,alias}]}`；`PATCH api/platforms/:id` 同字段可选，加 enabled；`DELETE api/platforms/:id`。钥匙只写不读
 - 调度：`GET` / `PATCH api/platforms/settings` `{strategy:"turns"|"first"}`（轮流 / 用完一个再换）
 - 从平台建线路：`POST api/channels` `{platform,name,models:[…],plans:[…]}` → `{channel, unpriced:[…]}`。unpriced 里的模型还没定价，会员用不了，要显示出来

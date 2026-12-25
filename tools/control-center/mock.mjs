@@ -178,6 +178,7 @@ async function coreFetch(target, init) {
   if (at === 'PATCH auth-files/fields') { const { name: _, ...fields } = body; Object.assign(row, fields); return jsonReply({}); }
   if (at === 'POST auth-files/refresh') return row.state === 'expired' ? jsonReply({ error: 'invalid_grant' }, 500) : jsonReply({});
   if (at === 'DELETE auth-files') { rows = rows.filter((r) => r !== row); return jsonReply({}); }
+  if (at === 'GET auth-files/download') return jsonReply({ type: row.provider, email: row.email, access_token: 'mock-access', refresh_token: 'mock-refresh' });
   if (at === 'POST auth-files') { const name = q.get('name'); rows.push({ name, provider: body.type, auth_index: name, email: body.email, disabled: false, state: 'ready', used: 3, week: 8, hours: 3, days: 5 }); return jsonReply({}); }
   if (at === 'GET auth-files/models') return jsonReply({ models: (catalog[row?.provider] ?? []).map((id) => ({ id })) });
   if (at === 'GET openai-compatibility') return jsonReply({ 'openai-compatibility': mode === 'empty' ? [] : compat });

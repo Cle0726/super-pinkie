@@ -239,7 +239,7 @@ function fakeCore() {
     {name: 'codex-b.json', provider: 'codex', auth_index: 'i2', email: 'other@mail.com', disabled: false},
     {name: 'claude-c.json', provider: 'claude', auth_index: 'i3', email: 'third@mail.com', requires_sign_in: true, status_message: 'token expired tok-x'}];
   let compat = [], made = {'claude-api-key': [], 'gemini-api-key': []}, strategy = 'round-robin', alias = {}, login = 'wait';
-  const seen = [], uploads = [], knobs = {'request-retry': 0, 'max-retry-credentials': 0, 'max-retry-interval': 30, 'quota-exceeded/switch-project': true, 'quota-exceeded/switch-preview-model': true};
+  const disk = new Map(), seen = [], uploads = [], knobs = {'request-retry': 0, 'max-retry-credentials': 0, 'max-retry-interval': 30, 'quota-exceeded/switch-project': true, 'quota-exceeded/switch-preview-model': true};
   const impl = async (target, init) => {
     const url = new URL(target), at = `${init.method} ${url.pathname.replace('/v0/management/', '').replace('/v8/management/', 'v8:')}`, q = url.searchParams, body = init.body ? JSON.parse(init.body) : null;
     const reply = (data, status = 200) => ({ok: status < 300, status, json: async () => data});
@@ -252,7 +252,8 @@ function fakeCore() {
     if (at === 'PATCH auth-files/fields') { Object.assign(row, body); return reply({}); }
     if (at === 'POST auth-files/refresh') return reply({error: 'invalid_grant'}, 500);
     if (at === 'DELETE auth-files') { rows.splice(rows.indexOf(row), 1); return reply({}); }
-    if (at === 'POST auth-files') { uploads.push(q.get('name')); rows.push({name: q.get('name'), provider: body.type, email: body.email}); return reply({}); }
+    if (at === 'POST auth-files') { uploads.push(q.get('name')); disk.set(q.get('name'), body); if (!rows.some(item => item.name === q.get('name'))) rows.push({name: q.get('name'), provider: body.type, email: body.email, auth_index: q.get('name'), disabled: body.disabled === true}); return reply({}); }
+    if (at === 'GET auth-files/download') return reply(disk.get(q.get('name')) ?? {type: row.provider, email: row.email, access_token: `tok-${row.auth_index}`, refresh_token: 'tok-r', proxy_url: 'http://u:tok-proxy@h:1'});
     if (at === 'GET auth-files/models') return reply({models: [{id: 'gpt-5'}, {id: 'gpt-new'}]});
     if (at === 'GET openai-compatibility') return reply({'openai-compatibility': compat.map(item => ({...item, 'auth-index': 'x'}))});
     if (at === 'PUT openai-compatibility') { compat = body; return reply({}); }
@@ -276,7 +277,7 @@ function fakeCore() {
     if (at === 'GET api-keys') return reply({'api-keys': ['gate-key']});
     return reply({}, 404);
   };
-  return {impl, rows, seen, uploads, compat: () => compat, made: () => made};
+  return {impl, disk, rows, seen, uploads, compat: () => compat, made: () => made};
 }
 const settle = () => new Promise(done => setTimeout(done, 40));
 
@@ -377,7 +378,7 @@ test('platforms: signing in by web, by device code, and by file', async t => {
   assert.equal((await r.call('POST', 'platforms/gemini/login', {})).status, 501);
   const file = (name, value) => ({name, content: JSON.stringify(value)});
   const {body} = await r.call('POST', 'platforms/import', {files: [file('a.json', {type: 'kimi', email: 'new@mail.com', access_token: 'tok-1'}), file('b.json', {type: 'kimi', email: 'new@mail.com', access_token: 'tok-1'}), file('c.json', {type: '../x', token: 'tok-1'}), {name: 'd.json', content: '{'}]});
-  assert.deepEqual([body.added.map(row => row.platform), body.failed.length, core.uploads], [['kimi'], 3, ['kimi-new@mail.com.json']]);
+  assert.deepEqual([body.added.map(row => row.platform), body.skipped.length, body.failed.length, core.uploads], [['kimi'], 1, 2, ['kimi-new@mail.com.json']]);
 });
 
 test('platforms: own compatible platform, settings, and a line for chosen plans', async t => {
@@ -570,6 +571,86 @@ test('platforms: Copilot signs in by device code through the v8 route', async t 
   assert.equal(platforms.find(item => item.id === 'copilot').flow, 'device');
   const {body} = await r.call('POST', 'platforms/copilot/login', {});
   assert.deepEqual([body.flow, body.userCode, body.url], ['device', 'ABCD-1234', 'https://github.com/login/device']);
+});
+
+const jwt = claims => `tok-h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.tok-s`;
+const asFile = (name, value) => ({name, content: typeof value === 'string' ? value : JSON.stringify(value)});
+
+test('transfer: every shape the desktop console and local clients write is recognised', async t => {
+  const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();
+  const id = jwt({email: 'jwt@mail.com', 'https://api.openai.com/auth': {chatgpt_account_id: 'w1'}});
+  const files = [
+    asFile('codex-cle.json', [{type: 'codex', id_token: id, access_token: 'tok-a', refresh_token: 'tok-r', account_id: 'w1', email: 'cle@mail.com', account_password: 'tok-pw'}]),
+    asFile('auth.json', {OPENAI_API_KEY: null, tokens: {id_token: id, access_token: 'tok-b', refresh_token: 'tok-r'}}),
+    asFile('sub2api.json', {type: 'sub2api-data', version: 1, accounts: [{name: 'n', platform: 'openai', type: 'oauth', credentials: {access_token: 'tok-c', refresh_token: 'tok-r', email: 'sub@mail.com'}}]}),
+    asFile('.credentials.json', {claudeAiOauth: {accessToken: 'tok-d', refreshToken: 'tok-r4', expiresAt: NOW}}),
+    asFile('claude.json', [{email: 'cl@mail.com', auth_mode: 'oauth', claude_credentials_raw: {claudeAiOauth: {accessToken: 'tok-e', refreshToken: 'tok-r'}}}]),
+    asFile('ag.json', [{email: 'ag@mail.com', refresh_token: '1//tok-f'}]),
+    asFile('apps.json', {'github.com:Iv1.x': {user: 'gh-user', oauth_token: 'gho_tok-g'}}),
+    asFile('grok.json', {'https://auth.x.ai::client': {key: 'tok-h', refresh_token: 'tok-r', email: 'gk@mail.com'}}),
+    asFile('sa.json', {type: 'service_account', project_id: 'p1', client_email: 'sa@p1.iam', private_key: 'tok-key'}),
+    asFile('bundle.json', {schema: 'cle-console.account-transfer', version: 1, platforms: {'github-copilot': {account_count: 1, exported_data: [{id: '1', github_login: 'copi', github_id: 5, github_access_token: 'tok-i', copilot_token: 'tok-j', created_at: 1, last_used: 1}]}, cursor: {account_count: 1, exported_data: [{email: 'c@mail.com', access_token: 'tok-k'}]}, codex: {account_count: 0, exported_data: []}}}),
+    asFile('gemini.json', [{email: 'g@mail.com', access_token: 'tok-l', selected_auth_type: 'oauth-personal'}]),
+    asFile('粘贴 1', '1//tok-m\nsk-ant-api03-tok-n'),
+    asFile('wb.json', {format: 'cle-workbuddy-accounts', schemaVersion: 1, accounts: [{email: 'w@mail.com', access_token: 'tok-o'}]}),
+    asFile('broken.json', '{'),
+  ];
+  const {body} = await r.call('POST', 'platforms/import/preview', {files});
+  assert.deepEqual(body.items.map(item => `${item.platform ?? '-'}:${item.state}`), [
+    'codex:new', 'codex:new', 'codex:new', 'claude:new', 'claude:new', 'antigravity:new', 'copilot:new', 'xai:new', 'vertex:new',
+    'copilot:new', 'cursor:bad', 'gemini:bad', 'antigravity:new', 'custom-claude:new', 'workbuddy:bad', '-:bad']);
+  assert.equal(core.uploads.length, 0, 'previewing writes nothing');
+  const out = (await r.call('POST', 'platforms/import', {files})).body;
+  assert.deepEqual([out.added.length, out.skipped.length, out.failed.length], [12, 0, 4]);
+  const stored = [...core.disk.values()];
+  assert.ok(!JSON.stringify(stored).includes('tok-pw'), 'passwords are never passed on');
+  assert.deepEqual(stored.filter(file => file.type === 'copilot').map(file => file.refresh_token).sort(), ['gho_tok-g', 'tok-i']);
+  assert.equal(stored.find(file => file.type === 'vertex').service_account.private_key, 'tok-key');
+  assert.equal(stored.find(file => file.email === 'cl@mail.com').refresh_token, 'tok-r');
+});
+
+test('transfer: known accounts are skipped, or replaced when asked, keeping their settings', async t => {
+  const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();
+  core.disk.set('codex-a.json', {type: 'codex', email: 'someone@mail.com', access_token: 'tok-old', priority: 3, note: '主号', proxy_url: 'http://tok-proxy:1'});
+  const files = [asFile('a.json', {type: 'codex', email: 'someone@mail.com', account_id: 'acc', access_token: 'tok-new'})];
+  assert.equal((await r.call('POST', 'platforms/import/preview', {files})).body.items[0].state, 'exists');
+  assert.deepEqual([(await r.call('POST', 'platforms/import', {files})).body.skipped.length, core.uploads.length], [1, 0]);
+  const out = (await r.call('POST', 'platforms/import', {files, overwrite: true})).body;
+  assert.deepEqual([out.added[0].updated, core.uploads], [true, ['codex-a.json']]);
+  const now = core.disk.get('codex-a.json');
+  assert.deepEqual([now.access_token, now.priority, now.note, now.proxy_url], ['tok-new', 3, '主号', 'http://tok-proxy:1']);
+});
+
+test('transfer: hostile or oversized imports are refused', async t => {
+  const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();
+  for (const files of [[], 'x', [asFile('a', Array.from({length: 501}, (_, i) => ({type: 'kimi', access_token: `tok-${i}`})))]]) assert.equal((await r.call('POST', 'platforms/import/preview', {files})).status, 400);
+  const out = (await r.call('POST', 'platforms/import', {files: [asFile('a', {type: 'kimi', access_token: {deep: 1}}), asFile('b', 'null'), asFile('c', {type: '../x', token: 'tok'})]})).body;
+  assert.deepEqual([out.added.length, out.failed.length, core.uploads.length], [0, 3, 0]);
+});
+
+test('transfer: export needs a session, is noted without secrets, and imports again', async t => {
+  const core = fakeCore(), r = await rig(t, {core: core.impl});
+  assert.equal((await r.raw('POST', 'api/platforms/export', {platform: 'codex'})).status, 401);
+  await r.enter();
+  assert.equal((await r.raw('POST', 'api/platforms/export', {platform: 'codex'}, {'X-Pinkie-Console': ''})).status, 403);
+  const take = async body => { const res = await r.raw('POST', 'api/platforms/export', body); assert.equal(res.status, 200); assert.equal(res.headers.get('cache-control'), 'no-store'); return res.json(); };
+  const one = await take({platform: 'codex'});
+  assert.deepEqual([one.count, one.data.length, one.data[0].type, 'proxy_url' in one.data[0]], [2, 2, 'codex', false]);
+  assert.match(one.name, /^pinkie-codex-\d{8}-\d{4}\.json$/);
+  const listed = (await r.call('GET', 'platforms/codex/accounts')).body.accounts;
+  assert.equal((await take({platform: 'codex', ids: [listed[1].id]})).data.length, 1);
+  const all = await take({});
+  assert.deepEqual([all.data.schema, all.data.version, Object.keys(all.data.platforms).sort(), all.data.platforms.claude_manager.account_count], ['cle-console.account-transfer', 1, ['claude_manager', 'codex'], 1]);
+  assert.equal(all.data.platforms.claude_manager.exported_data[0].claude_credentials_raw.claudeAiOauth.accessToken, 'tok-i3');
+  const log = (await r.call('GET', 'logs?kind=admin')).body.items.map(item => item.what);
+  assert.ok(log.includes('导出 3 个账号')); assert.doesNotMatch(JSON.stringify([log, r.logged]), /tok-/);
+  // 拿导出的文件灌进一个空内核：一个不少
+  const fresh = fakeCore(), second = await rig(t, {core: fresh.impl}); await second.enter();
+  fresh.rows.length = 0;
+  const back = (await second.call('POST', 'platforms/import', {files: [asFile(all.name, all.data)]})).body;
+  assert.deepEqual([back.added.length, back.failed.length], [3, 0]);
+  assert.deepEqual([...fresh.disk.values()].map(file => file.access_token).sort(), ['tok-i1', 'tok-i2', 'tok-i3']);
+  assert.equal((await r.call('POST', 'platforms/export', {platform: 'custom-claude'})).status, 501);
 });
 
 test('pages: only known file types inside the folder', async t => {
