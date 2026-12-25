@@ -1550,7 +1550,7 @@
     "ui/injections/laolao-startup-home.js": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 666,
+      "lines": 652,
       "mutationObserverRefs": 0,
       "mutationObservers": 1,
       "observeUnclear": 0,

@@ -40,7 +40,7 @@ async function fixture(t,mode='project'){
     window.__laolaoSidebar={
       mode,
       gwRequest(method,params){
-        if(method==='pinkie.metre.today')return Promise.resolve({});
+        if(method==='pinkie.home.lines')return Promise.resolve({lines:[]});
         if(method==='chat.history'&&params.sessionKey===blank)return Promise.resolve({messages:[]});
         if(method==='sessions.list'&&params.agentId===mode){
           if(params.includeLastMessage)return new Promise(resolve=>{window.controls.draft=()=>resolve({sessions:[{label:'新会话',key:blank,updatedAt:400}]});});

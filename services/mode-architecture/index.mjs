@@ -24,7 +24,7 @@ import {registerToolTrace} from './tool-trace.mjs';
 import {registerMetreMemory} from './metre-memory.mjs';
 import {registerMetrePlanMode} from './metre-plan-mode.mjs'; import {registerMetreWebFlag} from './metre-web-flag.mjs';
 import {registerMetreBoard} from './metre-board.mjs';
-import {registerQuietMode} from './quiet-mode.mjs';
+import {registerQuietMode} from './quiet-mode.mjs'; import {registerHomeLines} from './home-lines.mjs';
 import {registerArtifacts} from './artifacts.mjs';
 import {registerDesktopApps} from './desktop-apps.mjs';
 import {registerProjectSettings} from './project-settings.mjs';
@@ -681,6 +681,7 @@ export default {
     // Metre 总控台的数据（PLAN 2.12，批 5）：pinkie.metre.board 一次返回九个区块要的东西，pinkie.metre.resume 是「接着做」。
     registerMetreBoard(toolApi, {root: path.join(pinkieStateRoot(), 'metre-board'), lineage: sessionLineage, plans: planStore, modelHealth, lock: metreLock, threadEvents});
     // Metre 批 6（PLAN 2.13 后端）：Metre 是当前模式、别的模式没在跑时，心跳、学习提醒、学习资料的排队轮询都停；渠道看设置。
+    registerHomeLines(toolApi, {config: pluginConfig, memory, health: modelHealth, lock: getActiveMetreLock, file: path.join(pinkieStateRoot(), 'home-lines.json')});
     const quietMode = registerQuietMode(toolApi, {root: pinkieStateRoot(), nudge: prompt => Boolean(nudgeKindFromPrompt(prompt))});
     quietMode.register('learning-materials', {pause: () => globalThis.__pinkieMaterialsJobs?.pause?.(), resume: () => globalThis.__pinkieMaterialsJobs?.resume?.()});
     // 状态词「创建」和读图小框（PLAN 2.8、2.9）：写入前查路径、记下工具读过的图片

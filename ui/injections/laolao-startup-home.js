@@ -43,32 +43,16 @@
     return hour >= 5 && hour < 11 ? 'morning' : hour < 13 && hour >= 11 ? 'noon'
       : hour >= 13 && hour < 18 ? 'afternoon' : hour >= 18 && hour < 23 ? 'evening' : 'night';
   };
-  // 节日 / 放假当天：每个模式一句节日问候，{f} 换成节日名。当天第一次打开就是它，之后它被选中的机会是普通问候的 3 倍。
-  const festivalLines = Object.freeze({
-    chat: '今天是{f}，忙完这一段，留一点时间给自己和身边的人',
-    project: '今天是{f}，活儿挑最要紧的做，剩下的留给明天',
-    thinking: '今天是{f}，节日里冒出来的念头，也值得好好记下',
-    learning: '今天是{f}，学一会儿，就去好好过节吧',
-    unrestricted: '今天是{f}，想聊什么都行，碧琪陪你过',
-  });
-  const FESTIVAL_WEIGHT = 3;
-  const greeting = (mode, date = new Date(), random = Math.random, cache = new Map(), festival = null) => {
+  const greeting = (mode, date = new Date(), random = Math.random, cache = new Map()) => {
     const selected = Object.hasOwn(lines, mode) ? mode : 'chat';
-    const bucket = timeBucket(date), name = festival?.name || '';
-    const key = `${selected}:${bucket}:${name}`;
+    const bucket = timeBucket(date), key = `${selected}:${bucket}`;
     if (!cache.has(key)) {
       const choices = lines[selected][bucket];
-      const special = name ? festivalLines[selected].replace('{f}', name) : '';
-      if (special && festival.first) cache.set(key, special);
-      else {
-        const total = choices.length + (special ? FESTIVAL_WEIGHT : 0);
-        const roll = Math.max(0, Math.min(total - 0.001, random() * total));
-        cache.set(key, roll >= choices.length ? special : choices[Math.floor(roll)]);
-      }
+      cache.set(key, choices[Math.floor(Math.max(0, Math.min(choices.length - 0.001, random() * choices.length)))]);
     }
     return cache.get(key);
   };
-  window.PinkieStartupHomeData = Object.freeze({lines, festivalLines, timeBucket, greeting});
+  window.PinkieStartupHomeData = Object.freeze({lines, timeBucket, greeting});
   if (window.__laolaoStartupHome) return;
 
   const root = document.documentElement;
@@ -144,34 +128,36 @@
       }).catch(() => { recent.set(selected, []); const at = document.activeElement, held = recentFocus.get(at); if (held?.list === at && held.mode === selected) recentFocus.delete(at); })
       .finally(() => loadingRecent.delete(selected));
   };
-  // 今天的节日（pinkie.metre.today：纯计算、不联网）。按日期记在本机，下次打开不用等网关。
+  // 现写的句子（pinkie.home.lines：登录了官方服务才有，按记忆、手上的事和节日写）。上次写成过，这次就先空着等它，
+  // 最多 6 秒；等不到或没登录才用上面的普通句子。普通句子已经出来了就不在眼前换，下次打开首页再用写好的。
   const dayOf = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-  const FESTIVAL_KEY = 'laolao:startup-home-festival';
-  let festivalDay = null, loadingFestival = false;
-  try { festivalDay = JSON.parse(localStorage.getItem(FESTIVAL_KEY) || 'null'); } catch { festivalDay = null; }
-  const todayFestival = () => {
-    const day = dayOf(clock());
-    if (!festivalDay || festivalDay.day !== day || !festivalDay.name) return null;
-    return {name: festivalDay.name, first: !festivalDay.greeted};
-  };
-  const markFestivalGreeted = () => {
-    if (!festivalDay || festivalDay.greeted) return;
-    festivalDay = {...festivalDay, greeted: true};
-    try { localStorage.setItem(FESTIVAL_KEY, JSON.stringify(festivalDay)); } catch { /* 只影响「当天第一句」 */ }
-  };
-  const requestFestival = () => {
-    const day = dayOf(clock());
-    if ((festivalDay && festivalDay.day === day) || loadingFestival || typeof window.__laolaoSidebar?.gwRequest !== 'function') return;
-    loadingFestival = true;
-    window.__laolaoSidebar.gwRequest('pinkie.metre.today', {date: day})
-      .then(result => {
-        const list = result?.festivals || [];
-        const pick = list.find(item => item.kind === 'big' || item.kind === 'term') || list[0];
-        festivalDay = {day, name: pick?.name || result?.holiday || '', greeted: false};
-        try { localStorage.setItem(FESTIVAL_KEY, JSON.stringify(festivalDay)); } catch { /* 下次再问 */ }
-        if (festivalDay.name) schedule();
-      }).catch(() => { /* 没数据就照常问候 */ })
-      .finally(() => { loadingFestival = false; });
+  const LIVE_KEY = 'laolao:startup-home-live', LIVE_WAIT = 6000;
+  const live = new Map();
+  let lastLive = null;
+  try { lastLive = localStorage.getItem(LIVE_KEY); } catch { /* 当作没写成过 */ }
+  const liveLine = (selected, opening) => {
+    if (selected === 'metre') return '';
+    const date = clock(), key = `${dayOf(date)}:${selected}:${timeBucket(date)}`;
+    let slot = live.get(key);
+    if (!slot) {
+      live.set(key, slot = {text: lastLive === null ? '' : null, asked: false});
+      if (slot.text === null) setTimeout(() => { if (slot.text === null) { slot.text = ''; schedule(); } }, LIVE_WAIT);
+    }
+    if (opening && !slot.text && slot.late) slot.text = slot.late;
+    if (!slot.asked && recent.has(selected) && typeof window.__laolaoSidebar?.gwRequest === 'function') {
+      slot.asked = true;
+      window.__laolaoSidebar.gwRequest('pinkie.home.lines', {mode: selected, date: dayOf(date), hour: date.getHours(),
+        recent: recent.get(selected).map(item => ({title: item.title, when: when(item.at)}))}, 30_000)
+        .then(result => {
+          const written = (Array.isArray(result?.lines) ? result.lines : []).filter(line => typeof line === 'string' && line);
+          const fresh = written.filter(line => line !== lastLive);
+          const pick = (fresh.length ? fresh : written)[Math.floor(random() * (fresh.length || written.length))] || '';
+          try { if (pick) localStorage.setItem(LIVE_KEY, pick); else localStorage.removeItem(LIVE_KEY); } catch { /* 只影响下次等不等 */ }
+          lastLive = pick || null;
+          if (slot.text === null) { slot.text = pick; schedule(); } else slot.late = pick;
+        }).catch(() => { if (slot.text === null) { slot.text = ''; schedule(); } });
+    }
+    return slot.text;
   };
   const when = at => {
     if (!at) return '';
@@ -350,6 +336,7 @@
     const main = document.querySelector('.chat-main');
     if (!main) return;
     let home = main.querySelector('.laolao-startup-home');
+    const opening = !home;
     if (!home) {
       home = document.createElement('section');
       home.className = 'laolao-startup-home';
@@ -365,10 +352,9 @@
     const homeLabel = root.getAttribute('data-laolao-mode') === 'metre' ? '首页' : '碧琪的首页';
     if (home.getAttribute('aria-label') !== homeLabel) home.setAttribute('aria-label', homeLabel);
     const selected = mode(), text = home.querySelector('h2');
-    requestFestival();
-    const festival = selected === 'metre' ? null : todayFestival();
-    const line = greeting(selected, clock(), random, greetingCache, festival);
-    if (festival && line.startsWith(`今天是${festival.name}`)) markFestivalGreeted();
+    const written = liveLine(selected, opening);
+    // 等的时候放一个不换行空格，占住这一行的高度。
+    const line = written === null ? '\u00a0' : written || greeting(selected, clock(), random, greetingCache);
     if (text.textContent !== line) text.textContent = line;
     let list = Array.from(main.children).find(node => node.classList?.contains('laolao-startup-home__recent'));
     if (!list) {
