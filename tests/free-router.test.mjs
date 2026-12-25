@@ -1038,6 +1038,26 @@ test('Muse Noise_XX video/image/chat bridge, Dot quota separation from Codex, Cu
       if (u.pathname === '/backend-api/tbo/primary') {
         return jsonRes({selection: {available: true, aeon_id: 'aeon-1'}, profile: {id: 'aeon-1', status: 'active', is_paused: false, is_admin_paused: false}});
       }
+      if (u.pathname === '/backend-api/tbo') {
+        return jsonRes({items: [{id: 'aeon-1', is_primary: true, status: 'active', messaging_room_id: 'room-live'}]});
+      }
+      if (u.pathname === '/backend-api/messaging/rooms/room-live') {
+        return jsonRes({members: [{aeon_id: 'aeon-1', account_user_id: 'calpico-member-deadbeef'}], latest_messages: [{id: 'm-old'}]});
+      }
+      if (u.pathname === '/backend-api/messaging/rooms/room-live/messages' && init.method === 'POST') {
+        return jsonRes({id: 'm-sent'});
+      }
+      if (u.pathname === '/backend-api/messaging/rooms/room-live/messages' && init.method === 'GET') {
+        if (!u.searchParams.get('after')) {
+          return jsonRes({items: [{id: 'm-old', role: 'user', account_user_id: 'calpico-member-deadbeef', content: {text: '旧消息'}}]});
+        }
+        // 真实 OpenAI Dot 线上结构：role='user'、account_user_id='calpico-member-...'、message_metadata.turn_trigger='chatgpt_messaging'
+        return jsonRes({items: [
+          {id: 'm-cron', role: 'user', account_user_id: 'calpico-member-deadbeef', message_metadata: {turn_trigger: 'automation_cron_scheduled'}, content: {text: '定时巡检通知'}},
+          {id: 'm-sent', role: 'user', account_user_id: 'user-human', message_metadata: {dot_owner_locale: 'en-US'}, content: {text: 'hi'}},
+          {id: 'm-reply', role: 'user', account_user_id: 'calpico-member-deadbeef', message_metadata: {turn_trigger: 'chatgpt_messaging'}, content: {text: '真实Dot回复OK'}},
+        ]});
+      }
       return jsonRes({}, 404);
     },
   });
@@ -1048,6 +1068,8 @@ test('Muse Noise_XX video/image/chat bridge, Dot quota separation from Codex, Cu
   assert.equal(dotAcc.quota[0].name, 'Dot 对话');
   assert.equal(dotAcc.quota[0].usedPercent, 0);
   assert.equal(dotHeadersSeen[0]['oai-app-brand'], 'chatgpt', 'must not send codex brand header');
+  const dotLiveReply = await dotPool.chatOpenAI({model: 'dot-agent', messages: [{role: 'user', content: 'hi'}]});
+  assert.equal(dotLiveReply.choices[0].message.content, '真实Dot回复OK', 'must match real calpico-member Dot reply and skip cron/prior messages');
 
   // 4. Cue 图片与视频附件桥 + HTTP /muse/v1/* + /cue/v1/* + /console/api/extension.zip
   const cueMedia = createCuePool({

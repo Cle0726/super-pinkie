@@ -757,7 +757,18 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
       if (!roomId) continue;
 
       const baselineIds = new Set();
-      const preRes = await fetchImpl(`${DOT_BACKEND_API}/messaging/rooms/${encodeURIComponent(roomId)}/messages?limit=20`, {method: 'GET', headers: hdr, signal: AbortSignal.timeout(10_000)}).catch(() => null);
+      const dotMemberIds = new Set();
+      const [roomRes, preRes] = await Promise.all([
+        fetchImpl(`${DOT_BACKEND_API}/messaging/rooms/${encodeURIComponent(roomId)}`, {method: 'GET', headers: hdr, signal: AbortSignal.timeout(10_000)}).catch(() => null),
+        fetchImpl(`${DOT_BACKEND_API}/messaging/rooms/${encodeURIComponent(roomId)}/messages?limit=30`, {method: 'GET', headers: hdr, signal: AbortSignal.timeout(10_000)}).catch(() => null),
+      ]);
+      if (roomRes?.ok) {
+        const rinfo = await roomRes.json().catch(() => null);
+        for (const m of Array.isArray(rinfo?.members) ? rinfo.members : []) {
+          if (m?.aeon_id && m?.account_user_id) dotMemberIds.add(String(m.account_user_id));
+        }
+        for (const m of Array.isArray(rinfo?.latest_messages) ? rinfo.latest_messages : []) if (m?.id) baselineIds.add(String(m.id));
+      }
       if (preRes?.ok) {
         const pre = await preRes.json().catch(() => null);
         for (const item of Array.isArray(pre?.items) ? pre.items : []) if (item?.id) baselineIds.add(String(item.id));
@@ -768,10 +779,18 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
         method: 'POST', headers: hdr, signal: AbortSignal.timeout(20_000),
         body: JSON.stringify({content: {text: prompt}, request_id: reqId, idempotency_token: reqId, timezone_offset_min: -480}),
       }).catch(() => null);
+      if (sendRes?.status === 429) {
+        db.prepare("UPDATE dot_accounts SET state = 'cooling', message = 'Dot 请求过于频繁（429）', checked_at = ? WHERE id = ?").run(now(), acc.id);
+        continue;
+      }
       if (!sendRes?.ok) continue;
       const sent = await sendRes.json().catch(() => null);
       const sentId = sent?.id ? String(sent.id) : null;
-      const after = sentId ? `?after=${encodeURIComponent(sentId)}&limit=30` : '?limit=20';
+      const after = sentId ? `?after=${encodeURIComponent(sentId)}&limit=30` : '?limit=30';
+      const tsOf = item => {
+        const t = Date.parse(item?.created_at || item?.createdAt || '');
+        return Number.isFinite(t) ? t : 0;
+      };
 
       let lastText = '';
       for (let step = 0; step < 50; step++) {
@@ -779,17 +798,31 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
         let poll = pollRes?.ok ? await pollRes.json().catch(() => null) : null;
         let items = Array.isArray(poll?.items) ? poll.items : [];
         if (!items.length && sentId) {
-          pollRes = await fetchImpl(`${DOT_BACKEND_API}/messaging/rooms/${encodeURIComponent(roomId)}/messages?limit=20`, {method: 'GET', headers: hdr, signal: AbortSignal.timeout(15_000)}).catch(() => null);
+          pollRes = await fetchImpl(`${DOT_BACKEND_API}/messaging/rooms/${encodeURIComponent(roomId)}/messages?limit=30`, {method: 'GET', headers: hdr, signal: AbortSignal.timeout(15_000)}).catch(() => null);
           poll = pollRes?.ok ? await pollRes.json().catch(() => null) : null;
           items = Array.isArray(poll?.items) ? poll.items : [];
         }
+        if (items.length >= 2 && tsOf(items[0]) > 0 && tsOf(items[items.length - 1]) > 0 && tsOf(items[0]) > tsOf(items[items.length - 1])) {
+          items = [...items].reverse();
+        }
+        const sentIdx = sentId ? items.findIndex(x => String(x?.id || '') === sentId) : -1;
+        const scan = sentIdx >= 0 ? items.slice(sentIdx + 1) : items;
         let inProgress = false;
         const parts = [];
-        for (const m of items) {
+        for (const m of scan) {
           if (!m || m.deleted_at) continue;
           const mid = m.id ? String(m.id) : '';
-          if ((sentId && mid === sentId) || (mid && baselineIds.has(mid)) || m.request_id === reqId) continue;
-          const isReply = Array.isArray(m.raw_messages) || m.role === 'assistant' || m.author?.role === 'assistant' || Boolean(m.sender_aeon_id || m.aeon_id || m.sender_type === 'aeon');
+          if ((sentId && mid === sentId) || (sentIdx < 0 && mid && baselineIds.has(mid)) || m.request_id === reqId) continue;
+          const trigger = String(m.message_metadata?.turn_trigger || '').toLowerCase();
+          if (trigger && trigger !== 'chatgpt_messaging') continue;
+          const uid = String(m.account_user_id || '');
+          const isDotMember = Boolean(uid && (dotMemberIds.has(uid) || uid.startsWith('calpico-member-')));
+          const isReply = Array.isArray(m.raw_messages)
+            || m.role === 'assistant'
+            || m.author?.role === 'assistant'
+            || Boolean(m.sender_aeon_id || m.aeon_id || m.sender_type === 'aeon')
+            || isDotMember
+            || trigger === 'chatgpt_messaging';
           if (!isReply) continue;
           if (activeGen.has(String(m.generation?.status || '').toLowerCase())) inProgress = true;
           const t = extractDotMsgText(m);
