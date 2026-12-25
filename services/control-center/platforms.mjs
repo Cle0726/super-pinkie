@@ -114,13 +114,13 @@ export function createCore({base, password, fetchImpl = globalThis.fetch}) {
   };
 }
 
-export function createPlatforms({core, db, extra = [], now = Date.now}) {
+export function createPlatforms({core, db, extra = [], now = Date.now, catalog = PLATFORMS}) {
   db.exec(`CREATE TABLE IF NOT EXISTS account_marks (platform TEXT NOT NULL, account TEXT NOT NULL, grp TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (platform, account));`);
   const seen = new Map(), asking = new Set(), logins = new Map();
   const files = async () => (await core('GET', 'auth-files')).files ?? [];
   const typeOf = row => String(row.provider || row.type || '').toLowerCase();
   const idOf = row => hash(row.name);
-  const known = id => PLATFORMS.find(item => item.id === id) ?? {id, name: id, login: null};
+  const known = id => catalog.find(item => item.id === id) ?? {id, name: id, login: null};
   const legacy = id => extra.find(pool => pool.id === id);
 
   // ── 自定义兼容平台：内核配置里的一组地址 + 钥匙 + 模型 ──
@@ -214,7 +214,7 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
     }));
     let core_ = [], message = '';
     try {
-      const [rows, custom, made] = await Promise.all([files(), compat(), madeAll()]), groups = Map.groupBy(rows, typeOf), ids = [...new Set([...PLATFORMS.map(item => item.id), ...groups.keys()])];
+      const [rows, custom, made] = await Promise.all([files(), compat(), madeAll()]), groups = Map.groupBy(rows, typeOf), ids = [...new Set([...catalog.map(item => item.id), ...groups.keys()])];
       core_ = ids.map(id => { const mine = groups.get(id) ?? [], marks = marksOf(id); lookLater(id, mine); return {id, name: known(id).name, kind: 'account', flow: known(id).login ? known(id).flow : null, can: can(id), locked: false, message: '', ...tally(mine.map(row => account(id, row, marks)))}; });
       core_.push(...[...made, ...custom.map(customView)].map(item => ({...item, flow: null, can: {toggle: true, refresh: false, remove: true, edit: true, models: true}, locked: false, message: '', ready: item.enabled ? 1 : 0, cooling: 0, expired: 0, off: item.enabled ? 0 : 1, total: 1, windows: []})));
     } catch (error) { message = error instanceof HttpError ? error.message : '平台内核没有回应。'; }
@@ -223,7 +223,7 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
   async function accounts(platform) {
     if (legacy(platform)) return legacyRows(legacy(platform));
     const rows = (await files()).filter(row => typeOf(row) === platform), marks = marksOf(platform);
-    if (!rows.length && !PLATFORMS.some(item => item.id === platform)) throw missing('平台');
+    if (!rows.length && !catalog.some(item => item.id === platform)) throw missing('平台');
     lookLater(platform, rows);
     return rows.map(row => account(platform, row, marks));
   }

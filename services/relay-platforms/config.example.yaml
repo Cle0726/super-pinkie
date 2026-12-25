@@ -1,0 +1,23 @@
+# 第二个平台内核的配置。部署时复制到服务器，填两个随机串（不进仓库）。
+host: ""
+port: 8318
+auth-dir: /data/auths
+api-keys:
+  - "换成随机串-给中转站线路用"
+remote-management:
+  allow-remote: true          # 中控台从另一个容器来
+  secret-key: "换成随机串-给中控台用"
+  disable-control-panel: true # 不下载网页面板
+debug: false
+logging-to-file: false
+request-log: false
+usage-statistics-enabled: false
+plugins:
+  enabled: true
+  dir: plugins
+  configs:
+    cpa-workbuddy:
+      enabled: true
+      auto_checkin_enabled: false
+    kiro:
+      enabled: true

@@ -1,0 +1,27 @@
+name: relay-platforms
+on:
+  pull_request:
+    paths: ['services/relay-platforms/**', 'services/control-center/**', 'tests/relay-platforms*', '.github/workflows/relay-platforms.yml']
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            services/relay-platforms
+            services/control-center
+            services/cloud-link
+            tests
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: 中控台这一侧的测试
+        run: node --test tests/relay-platforms.test.mjs
+      - name: 编插件（带它们自己的测试，含假上游流式）
+        run: docker build -f services/relay-platforms/Dockerfile -t relay-platforms .
+      - name: 真起一次，用假账号走导入和列表
+        run: node tests/relay-platforms-image.mjs

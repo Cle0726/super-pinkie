@@ -13,6 +13,7 @@ import {MailError, sendTest} from './mail.mjs';
 import {HttpError, bad, createRelay} from './relay.mjs';
 import {awsPool, createPools, gptPool, workbuddyPool} from './pools.mjs';
 import {createCore, createPlatforms} from './platforms.mjs';
+import {createRelayPlatforms} from './relay-platforms.mjs';
 import {createSettings} from './settings.mjs';
 
 const BASE = '/console/', SESSION_MS = 12 * 3600_000, COOKIE = 'pinkie_console';
@@ -124,7 +125,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       if (platforms.legacy(platform)) throw new HttpError(501, 'NOT_SUPPORTED', '这个平台的线路不能在这里建。');
       const offered = new Set(await platforms.models(platform)), strange = models.filter(model => !offered.has(model));
       if (strange.length) throw bad(`这个平台没有 ${strange.slice(0, 3).join('、')}。`);
-      const row = await relay.createChannel({name: title, models, plans: tiers, base: gateway, key: await platforms.gatewayKey()});
+      const row = await relay.createChannel({name: title, models, plans: tiers, base: platforms.gateway?.(platform) ?? gateway, key: await platforms.gatewayKey(platform)});
       act(name, `建线路 ${title}：${tiers.length ? tiers.map(planName).join('、') : '未分级'}，${models.length} 个模型`);
       // 新线路也要带上总提示词。
       await settings.syncAll(row.id);
@@ -392,9 +393,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     return linkSeen.ready;
   };
+  // 第二个内核（CodeBuddy、Kiro）没配就当没有
+  const extraBase = env.EXTRA_CORE_BASE || 'http://10.88.0.1:8318', main = core ? createPlatforms({core, db, extra: [hubPool, aws]}) : null;
+  const platforms = main && env.EXTRA_CORE_PASSWORD ? createRelayPlatforms({main, core: createCore({base: extraBase, password: env.EXTRA_CORE_PASSWORD}), db, gateway: extraBase}) : main;
   const app = createConsole({
     linkReady,
-    relay, db, core, gateway: coreBase, platforms: core ? createPlatforms({core, db, extra: [hubPool, aws]}) : null, links: new DatabaseSync(env.LINK_DB || '/link/link.db'),
+    relay, db, core, gateway: coreBase, platforms, links: new DatabaseSync(env.LINK_DB || '/link/link.db'),
     pools: createPools([gptPool({dir: env.GPT_AUTHS || '/gpt'}), hubPool, aws]),
     services: serviceProbe({dataDir, backupDir: env.BACKUPS || '/backups', targets: [
       {id: 'relay', name: '中转站', url: `${base}/api/status`}, {id: 'link', name: '手机连接', url: linkHealth},
