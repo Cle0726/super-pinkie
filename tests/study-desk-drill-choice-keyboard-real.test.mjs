@@ -16,7 +16,7 @@ test('学习台背一背：焦点在选项时 Enter 和空格选答案，不提�
     await t.test(width + 'px ' + theme, async () => {
       const {context, page} = await openRealScenePage(browser, server.origin, 'home-learning', theme);
       try {
-        page.setDefaultTimeout(8000);
+        page.setDefaultTimeout(20_000);   // 这条查的是按键，不是速度；Windows CI 忙时打开学习台那一下就能超过 8 秒
         await assertRealPageLoaded(page);
         await page.evaluate(() => {
           document.documentElement.setAttribute('data-pinkie-desk-preview', '');
