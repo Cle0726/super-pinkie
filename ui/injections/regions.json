@@ -136,6 +136,7 @@
         "laolao-checkpoint.js",
         "laolao-artifacts.css",
         "laolao-artifacts.js",
+        "laolao-phrases.js",
         "laolao-link-viewer.js",
         "laolao-resume.js",
         "laolao-run-status.css",
@@ -206,6 +207,9 @@
       "rootSelectors": [
         ".laolao-workbench"
       ],
+      "allowedCrossRegionCss": [
+        "laolao-study-desk.css"
+      ],
       "files": [
         "laolao-workbench.css",
         "laolao-workbench.js",
@@ -220,6 +224,7 @@
         ".laolao-study-desk"
       ],
       "files": [
+        "laolao-study-desk.css",
         "laolao-learning-stage.css",
         "laolao-learning-library.css"
       ]
@@ -249,6 +254,7 @@
         ".laolao-splash"
       ],
       "allowedCrossRegionCss": [
+        "laolao-study-desk.css",
         "laolao-workbench.css"
       ],
       "files": [

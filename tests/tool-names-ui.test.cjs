@@ -86,18 +86,15 @@ test('the status line shows the search words, and a quiz shows its stem instead 
   assert.notEqual(argText('learning_activity', {action: 'present', kind: 'batch'}).text, 'present');
 });
 
-test('tool labels are Chinese only and cover 碧琪 own tools', async () => {
-  const {phraseLabels,translateCases}=await import('./helpers/native-phrases-real.mjs');
-  const labels=await phraseLabels();
+test('tool labels are Chinese only and cover 碧琪 own tools', () => {
+  const phrases = read('ui/injections/laolao-phrases.js');
+  const table = /const toolLabels=(\{[\s\S]*?\});/.exec(phrases)[1];
+  const labels = vm.runInNewContext(`(${table})`);
   const own = [...read('services/mode-architecture/index.mjs').matchAll(/registerTool\?\.\([^\n]*\{name: '([a-z_]+)'\}/g)].map((m) => m[1]);
   assert.ok(own.length >= 5);
   for (const name of [...own, 'pinkie_session_start', 'learning_activity', 'workbench_read', 'code_edit', 'run_tests', 'plan_update', 'web_gpt_activity']) {
     assert.ok(labels[name], `中文名 for ${name}`);
     assert.doesNotMatch(labels[name], /[a-z]{3,}_/i);
   }
-  const names=Object.keys(labels).filter(name=>name!=='ask_user');
-  const results=await translateCases(names.map(value=>({value,html:'<span class="chat-tool-msg-summary__label"></span>'})));
-  assert.deepEqual(results.map(row=>row.text),names.map(name=>labels[name]),'English tool name is not appended to the label');
+  assert.doesNotMatch(phrases, /`\$\{label\} · \$\{core\}`/, 'English tool name is not appended to the label');
 });
-
-require('node:test').after(async()=>{await (await import('./helpers/native-phrases-real.mjs')).closePhrases()});

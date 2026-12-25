@@ -80,7 +80,7 @@ try{
    assert.equal(await h.value(TEXT_KEY),'l');assert.equal(await h.value(LEAD_KEY),'loose');
    assert.deepEqual(await h.selected('text'),['l']);assert.deepEqual(await h.selected('leading'),['loose']);
    await h.click('text','m');await h.click('leading','normal');assert.equal((await h.metrics()).fs,'');assert.equal((await h.metrics()).lh,'');assert.equal(await h.value(TEXT_KEY),null);assert.equal(await h.value(LEAD_KEY),null);
-   assert.deepEqual(await h.labels('send'),['Enter','Ctrl + Enter']);assert.deepEqual(await h.selected('send'),['enter']);assert.equal(await h.card.locator('.pinkie-user-settings__hint').filter({hasText:/Enter/}).count(),0);await h.click('send','modifier-enter');assert.equal(await h.value(SEND_KEY),'modifier-enter');assert.deepEqual(await h.selected('send'),['modifier-enter']);
+   assert.deepEqual(await h.labels('send'),['Enter',(await h.page.evaluate(()=>/Mac|iPhone|iPad/.test(navigator.platform))?'⌘':'Ctrl')+' + Enter']);assert.deepEqual(await h.selected('send'),['enter']);assert.equal(await h.card.locator('.pinkie-user-settings__hint').filter({hasText:/Enter/}).count(),0);await h.click('send','modifier-enter');assert.equal(await h.value(SEND_KEY),'modifier-enter');assert.deepEqual(await h.selected('send'),['modifier-enter']);
    await h.click('send','enter');assert.equal(await h.value(SEND_KEY),null);assert.deepEqual(await h.selected('send'),['enter']);
    assert.equal((await h.metrics()).applied.length,1,'appearance/send-key must not write global settings');
    await h.page.evaluate(()=>{const target=document.querySelector('.pinkie-user-settings__scroll');for(let i=0;i<3;i++)window.dispatchEvent(new CustomEvent('pinkie:settings-ready',{detail:target}));});

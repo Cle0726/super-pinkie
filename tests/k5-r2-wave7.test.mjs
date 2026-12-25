@@ -1,6 +1,3 @@
-import {after as phrasesAfter} from 'node:test';
-const phrasesNative = import('./helpers/native-phrases-real.mjs');
-phrasesAfter(async () => (await phrasesNative).closePhrases());
 // R2 Wave 7 (real-browser QA round 2) regression tests.
 // Each test pins one polish fix and is written to fail on the old code:
 //   1. phrases: advanced-settings tabs, context-usage popover labels, "Copied!"
@@ -21,7 +18,18 @@ const require = createRequire(import.meta.url);
 const {createDocument} = require('./fixtures/mini-dom.cjs');
 
 // ---------------------------------------------------------------- 1. phrases
-function loadPhrases() { return async node => (await phrasesNative).translateNode(node); }
+function loadPhrases() {
+  const source = read('ui/injections/laolao-phrases.js')
+    .replace(/\}\)\(\);\s*$/, 'window.__phrasesTest = {localizeText};})();');
+  const window = {addEventListener() {}, dispatchEvent() {}};
+  const document = {readyState: 'loading', addEventListener() {}};
+  class MutationObserver { observe() {} disconnect() {} }
+  vm.runInNewContext(source, {
+    window, document, MutationObserver, Node: {TEXT_NODE: 3, ELEMENT_NODE: 1}, NodeFilter: {SHOW_TEXT: 4},
+    CustomEvent: class {}, console,
+  });
+  return window.__phrasesTest.localizeText;
+}
 const textNode = (nodeValue, parentElement) => ({nodeType: 3, nodeValue, parentElement});
 function element(classes, parent = null, tag = 'span') {
   const node = {
@@ -50,34 +58,34 @@ function chain(node, parts) {
   return rest.length === 0;
 }
 
-test('R2-W7：高级设置 Tab、上下文用量浮层和「Copied!」都译成中文', async () => {
+test('R2-W7：高级设置 Tab、上下文用量浮层和「Copied!」都译成中文', () => {
   const localize = loadPhrases();
-  const run = async (text, parent = element('', null, 'div')) => {
-    const node = textNode(text, parent); await localize(node); await localize(node); return node.nodeValue;
+  const run = (text, parent = element('', null, 'div')) => {
+    const node = textNode(text, parent); localize(node); localize(node); return node.nodeValue;
   };
-  assert.equal(await run('General'), '常规');
-  assert.equal(await run('Channels'), '频道');
-  assert.equal(await run('Debug'), '调试');
-  assert.equal(await run('Logs'), '日志');
-  assert.equal(await run('Copied!'), '已复制');
-  assert.equal(await run('Context window'), '上下文窗口');
-  assert.equal(await run('Latest run tokens'), '本轮用量');
-  assert.equal(await run('Cost by Type'), '分类费用');
-  assert.equal(await run('Cache read'), '缓存读取');
-  assert.equal(await run('Cache write'), '缓存写入');
-  assert.equal(await run('Provider:'), '服务商：');
-  assert.equal(await run('Model:'), '模型：');
+  assert.equal(run('General'), '常规');
+  assert.equal(run('Channels'), '频道');
+  assert.equal(run('Debug'), '调试');
+  assert.equal(run('Logs'), '日志');
+  assert.equal(run('Copied!'), '已复制');
+  assert.equal(run('Context window'), '上下文窗口');
+  assert.equal(run('Latest run tokens'), '本轮用量');
+  assert.equal(run('Cost by Type'), '分类费用');
+  assert.equal(run('Cache read'), '缓存读取');
+  assert.equal(run('Cache write'), '缓存写入');
+  assert.equal(run('Provider:'), '服务商：');
+  assert.equal(run('Model:'), '模型：');
 });
 
-test('R2-W7：Input/Output 只在上下文用量浮层里译，普通文字保持原样', async () => {
+test('R2-W7：Input/Output 只在上下文用量浮层里译，普通文字保持原样', () => {
   const localize = loadPhrases();
-  const run = async (text, parent) => { const node = textNode(text, parent); await localize(node); return node.nodeValue; };
+  const run = (text, parent) => { const node = textNode(text, parent); localize(node); return node.nodeValue; };
   const popover = element('context-usage__popover', null, 'div');
-  assert.equal(await run('Input', popover), '输入');
-  assert.equal(await run('Output', popover), '输出');
+  assert.equal(run('Input', popover), '输入');
+  assert.equal(run('Output', popover), '输出');
   const plain = element('', null, 'div');
-  assert.equal(await run('Input', plain), 'Input');
-  assert.equal(await run('Output', plain), 'Output');
+  assert.equal(run('Input', plain), 'Input');
+  assert.equal(run('Output', plain), 'Output');
 });
 
 // ---------------------------------------------------------------- 2. side-by-side support gate
@@ -167,13 +175,13 @@ test('R2-W7：动作条把 hasSbs 写进签名；不支持时不渲染并排按�
 });
 
 // ---------------------------------------------------------------- 4. css night rules + caps
-test('R2-W7：转场补层有夜间进度条/标题规则，且剩余三个文件守住行数与 !important 上限', async () => {
-  (await phrasesNative).assertRetiredPhrases();
+test('R2-W7：转场补层有夜间进度条/标题规则，且四个文件守住行数与 !important 上限', () => {
   const css = read('ui/injections/laolao-mode-transition-fx.css');
   assert.match(css, /html\[data-pinkie-night\] \.laolao-mode-transition--fx \.laolao-mode-transition__progress \{[^}]*background: rgba\(28, 22, 34, \.78\)/);
   assert.match(css, /html\[data-pinkie-night\] \.laolao-mode-transition--fx \.laolao-mode-transition__title \{[^}]*color: #fff0f6/);
 
   const files = {
+    'ui/injections/laolao-phrases.js': {max: 747, important: 0},
     'ui/injections/laolao-message-actions.js': {max: 507, important: 0},
     'ui/injections/laolao-mode-transition-fx.css': {max: 307, important: 5},
     'ui/injections/laolao-side-by-side.js': {max: 469, important: 0},

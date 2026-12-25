@@ -7,7 +7,6 @@ import http from 'node:http';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../../../tools/study-desk/harness.mjs';
-import {controlStyles} from '../../../tools/study-desk/control-assets.mjs';
 
 export const REPO_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 export const VIEWPORT = Object.freeze({width: 1280, height: 800});
@@ -51,57 +50,6 @@ const MIME = {
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
 };
-
-// The synthetic M5 fixture is not a native app; retain just the native desk
-// selectors at the legacy cascade slot instead of applying full app CSS.
-// Serialize this function so the inline script's escapes remain valid.
-function loadNativeStudyDesk() {
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.media = 'not all';
-  link.href = '/__native-study-desk-source.css';
-  function deskRules(rules) {
-    const out = [];
-    for (const rule of rules) {
-      if (typeof rule.selectorText === 'string') {
-        // CSSOM normalizes selectors but commas inside :is() and
-        // attribute strings are not top-level selector delimiters.
-        const list = [];
-        let part = '', depth = 0, quote = '', escaped = false;
-        for (const c of rule.selectorText) {
-          if (escaped) { part += c; escaped = false; continue; }
-          if (c === '\\') { part += c; escaped = true; continue; }
-          if (quote) { part += c; if (c === quote) quote = ''; continue; }
-          if (c === '"' || c === "'") { part += c; quote = c; continue; }
-          if (c === '(' || c === '[') depth++;
-          if (c === ')' || c === ']') depth--;
-          if (c === ',' && !depth) { list.push(part.trim()); part = ''; continue; }
-          part += c;
-        }
-        list.push(part.trim());
-        const desk = list.filter(selector => /^(?:#pinkie-study-desk\b|html\[data-pinkie-(?:study-desk|desk-entry)\b|\.pinkie-desk-entry(?:\b|__|--))/.test(selector));
-        if (desk.length === list.length) out.push(rule.cssText);
-        else if (desk.length) out.push(desk.join(',')+'{'+rule.style.cssText+'}');
-      } else if (/^@(?:-webkit-)?keyframes (?:psd-|desk-ask-)/.test(rule.cssText)) {
-        out.push(rule.cssText);
-      } else if (rule.cssRules) {
-        const children = deskRules(rule.cssRules);
-        if (children) out.push(rule.cssText.slice(0, rule.cssText.indexOf('{'))+'{'+children+'}');
-      }
-    }
-    return out.join('\n');
-  }
-  link.addEventListener('load', () => {
-    const css = deskRules(link.sheet.cssRules);
-    if (!css.includes('#pinkie-study-desk')) throw Error('Missing native Study Desk CSS');
-    const style = document.createElement('style');
-    style.dataset.m5NativeStudyDesk = '';
-    style.textContent = css;
-    link.replaceWith(style);
-  }, {once:true});
-  link.addEventListener('error', () => { throw Error('Could not load native Study Desk CSS'); }, {once:true});
-  document.currentScript.after(link);
-}
 
 const MODE_META = {
   chat: {
@@ -316,7 +264,7 @@ function renderSceneBody(sceneId, mode, theme = 'day') {
     <link rel="stylesheet" href="/laolao-sidebar-surface.css" />
     <link rel="stylesheet" href="/laolao-composer-tray.css" />
     <link rel="stylesheet" href="/laolao-process-card.css" />
-    <script>(${loadNativeStudyDesk.toString()})();</script>
+    <link rel="stylesheet" href="/laolao-study-desk.css" />
     <link rel="stylesheet" href="/laolao-metre-skin.css" />
     <link rel="stylesheet" href="/laolao-metre-board.css" />
     <link rel="stylesheet" href="/laolao-night.css" />
@@ -609,15 +557,8 @@ function renderSceneBody(sceneId, mode, theme = 'day') {
 }
 
 export async function startVisualServer({port = 0} = {}) {
-  const nativeStudyDesk = await controlStyles('#pinkie-study-desk', '.pinkie-desk-entry');
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
-    if (url.pathname === '/__native-study-desk-source.css') {
-      res.setHeader('Content-Type', 'text/css; charset=utf-8');
-      res.setHeader('Cache-Control', 'no-store');
-      res.end(nativeStudyDesk);
-      return;
-    }
     if (url.pathname === '/__fake-gateway.js') {
       res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
       res.end(fs.readFileSync(path.join(REPO_ROOT, 'scripts/chat-ui-harness/fake-gateway.js')));
@@ -710,7 +651,6 @@ export async function openScenePage(browser, origin, sceneId, theme) {
   const pageErrors = [];
   page.on('pageerror', (err) => pageErrors.push(String(err)));
   await page.goto(`${origin}/scene?id=${encodeURIComponent(sceneId)}&theme=${isNight ? 'night' : 'day'}`, {waitUntil: 'networkidle'});
-  await page.locator('style[data-m5-native-study-desk]').waitFor({state: 'attached'});
   await page.evaluate(async (dark) => {
     document.documentElement.toggleAttribute('data-pinkie-night', dark);
     document.documentElement.setAttribute('data-theme-mode', dark ? 'dark' : 'light');
