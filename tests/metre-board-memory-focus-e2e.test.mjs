@@ -1,15 +1,16 @@
 // K8-4 §3.2：只用合成行和真实渲染器。没有悬停也能从搜索框逐个 Tab 到行内按钮；不激活任何操作。
+import {metreKeysCss} from './helpers/metre-native-style-subsets.mjs';
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
-import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 const file = (name) => fileURLToPath(new URL('../ui/injections/laolao-metre-' + name, import.meta.url));
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 const url = 'https://fixture.invalid/chat?session=agent:metre:memory-focus';
 const buttons = '.pk-mb-memory__acts > button';
 let browser;
-before(async () => { browser = await playwright()[engine].launch({headless: true}); });
+before(async () => { browser = await launchRealBrowser(engine); });
 after(async () => { await browser?.close(); });
 
 async function openMemory(tab) {
@@ -18,7 +19,8 @@ async function openMemory(tab) {
       <body style="margin:0"><div class="shell"><aside class="shell-nav" style="width:260px"></aside></div></body></html>`})
     : route.abort());
   await tab.goto(url);
-  for (const name of ['board.css', 'skin.css', 'keys.css']) await tab.addStyleTag({path: file(name)});
+  for (const name of ['board.css', 'skin.css']) await tab.addStyleTag({path: file(name)});
+  await tab.addStyleTag({content: await metreKeysCss()});
   await tab.evaluate(() => {
     window.unexpected = [];
     document.addEventListener('click', () => window.unexpected.push('click'), true);

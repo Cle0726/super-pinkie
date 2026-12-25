@@ -8,8 +8,7 @@
     "laolao-redesign.css",
     "laolao-motion-system.css",
     "laolao-icons.css",
-    "laolao-metre-skin.css",
-    "laolao-metre-backdrop.css"
+    "laolao-metre-skin.css"
   ],
   "regions": [
     {
@@ -168,8 +167,6 @@
       "files": [
         "laolao-page-tools.js", "laolao-settings-user.js",
         "laolao-membership.css", "laolao-official-service.js",
-        "laolao-memory.css",
-        "laolao-memory.js",
         "laolao-material-preview.js",
         "laolao-update-dialog.js"
       ]
@@ -185,18 +182,14 @@
       "files": [
         "laolao-metre-skin.css",
         "laolao-metre-skin.js",
-        "laolao-metre-backdrop.css",
         "laolao-metre-board.css",
         "laolao-metre-board.js",
         "laolao-metre-board-data.js",
         "laolao-metre-engine.css",
         "laolao-metre-engine.js",
-        "laolao-metre-cat.js",
         "laolao-metre-home.js",
         "laolao-metre-workspace.js",
-        "laolao-metre-keys.css",
         "laolao-metre-backstage.js",
-        "laolao-metre-list.js",
         "laolao-metre-perm.css",
         "laolao-metre-perm.js"
       ]
