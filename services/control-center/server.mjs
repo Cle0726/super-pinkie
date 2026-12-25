@@ -469,15 +469,23 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
           return;
         }
         if (sub === 'chat/completions' && req.method === 'POST') {
-          const reqBody = await readBody(req, 524_288);
+          const reqBody = await readBody(req, 12_582_912);
           const out = await bridge.pool.chatOpenAI(reqBody);
           if (reqBody?.stream === true) {
-            const content = String(out?.choices?.[0]?.message?.content ?? '');
+            const msg = out?.choices?.[0]?.message || {};
+            const content = typeof msg.content === 'string' ? msg.content : '';
+            const reasoning = typeof msg.reasoning_content === 'string' ? msg.reasoning_content : '';
+            const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+            const finishReason = out?.choices?.[0]?.finish_reason || (toolCalls.length ? 'tool_calls' : 'stop');
             const base = {id: out.id, object: 'chat.completion.chunk', created: out.created, model: out.model};
             res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive'});
             res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {role: 'assistant', content: ''}, finish_reason: null}]})}\n\n`);
+            if (reasoning) res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {reasoning_content: reasoning}, finish_reason: null}]})}\n\n`);
             if (content) res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {content}, finish_reason: null}]})}\n\n`);
-            res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {}, finish_reason: 'stop'}], ...(reqBody.stream_options?.include_usage && out.usage ? {usage: out.usage} : {})})}\n\n`);
+            if (toolCalls.length) {
+              res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {tool_calls: toolCalls.map((tc, index) => ({index, id: tc.id, type: tc.type || 'function', function: {name: tc.function?.name || '', arguments: tc.function?.arguments || '{}'}}))}, finish_reason: null}]})}\n\n`);
+            }
+            res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {}, finish_reason: finishReason}], ...(reqBody.stream_options?.include_usage && out.usage ? {usage: out.usage} : {})})}\n\n`);
             res.end('data: [DONE]\n\n');
             return;
           }
@@ -486,13 +494,13 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
           return;
         }
         if (sub === 'images/generations' && req.method === 'POST' && bridge.pool.generateImageOpenAI) {
-          const out = await bridge.pool.generateImageOpenAI(await readBody(req, 524_288));
+          const out = await bridge.pool.generateImageOpenAI(await readBody(req, 12_582_912));
           res.writeHead(200, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
           res.end(JSON.stringify(out));
           return;
         }
         if ((sub === 'videos/generations' || sub === 'video/generations') && req.method === 'POST' && bridge.pool.generateVideoOpenAI) {
-          const out = await bridge.pool.generateVideoOpenAI(await readBody(req, 524_288));
+          const out = await bridge.pool.generateVideoOpenAI(await readBody(req, 12_582_912));
           res.writeHead(200, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
           res.end(JSON.stringify(out));
           return;

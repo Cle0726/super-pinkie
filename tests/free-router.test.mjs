@@ -6,7 +6,8 @@ import {createFreeRouter} from '../services/free-router/router.mjs';
 import {createFreeRouterServer} from '../services/free-router/server.mjs';
 import {createFreeRouterClient} from '../services/control-center/free-router-client.mjs';
 import {createDoubaoPool, parseCookieInput, parseDoubaoQuota, xorMixEncode, normalizeSmsMobile, collectXiaodouMedia, DOUBAO_MODELS} from '../services/control-center/doubao.mjs';
-import {createMusePool, createDotPool, extractMuseActionId, parseMuseSubscriptionBody, parseDotWhamUsage, MUSE_MODELS} from '../services/control-center/muse-dot.mjs';
+import {createMusePool, createDotPool, extractMuseActionId, parseMuseSubscriptionBody, parseDotWhamUsage, MUSE_MODELS, DOT_MODELS} from '../services/control-center/muse-dot.mjs';
+import {normalizeDotDynamicTools, resolveDotWireModel} from '../services/control-center/dot-asb.mjs';
 import {createNoiseXXState, pbWriter, pbDecode} from '../services/control-center/muse-bridge.mjs';
 import {createCuePool, createHarkPool, extractCueCallbackToken, parseCueQuota, parseHarkBillingSummary, applyHarkFrame, CUE_MODELS} from '../services/control-center/cue-hark.mjs';
 import {createFlowPool, parseFlowCredits, extractFlowSessionToken, FLOW_MODELS} from '../services/control-center/flow.mjs';
@@ -1297,4 +1298,126 @@ test('server-side built-in login browser: CDP OAuth auto-capture, Cookie auto-ca
   assert.ok(captured[1].payload.includes('__Secure-1PSID'));
   await new Promise(r => setTimeout(r, 450));
   assert.ok(killed >= 2);
+});
+
+test('Dot Cloud ASB: multi-model selection, native dynamicTools (local__ aliasing), parked-turn RespondServerRequest, SSE tool_calls, vision input, and gpt-image-2', async t => {
+  assert.equal(resolveDotWireModel('dot/gpt-6.3-astra'), 'gpt-6.3-astra');
+  const norm = normalizeDotDynamicTools([
+    {type: 'function', function: {name: 'exec_command', description: 'Run cmd', parameters: {type: 'object', properties: {cmd: {type: 'string'}}}}},
+    {type: 'function', function: {name: 'get_weather', description: 'Weather', parameters: {type: 'object', properties: {city: {type: 'string'}}}}},
+  ], {type: 'function', function: {name: 'exec_command'}});
+  assert.equal(norm.dynamicTools[0].function.name, 'local__exec_command', 'shadowed cloud tool must be aliased');
+  assert.equal(norm.dynamicTools[1].function.name, 'get_weather');
+  assert.ok(norm.toolHint.includes('local__exec_command'));
+
+  const db = new DatabaseSync(':memory:'), links = new DatabaseSync(':memory:');
+  t.after(() => { db.close(); links.close(); });
+
+  const prewarms = [], addInputs = [], toolResponses = [];
+  let attachStep = 0;
+  const ndjsonStream = lines => new Response(new ReadableStream({
+    start(ctrl) {
+      for (const l of lines) ctrl.enqueue(new TextEncoder().encode(JSON.stringify(l) + '\n'));
+      ctrl.close();
+    },
+  }), {status: 200, headers: {'content-type': 'application/x-ndjson'}});
+
+  const dotJwt = `eyJh.${Buffer.from(JSON.stringify({email: 'asb@oai.test', exp: Math.floor(Date.now() / 1000) + 3600, 'https://api.openai.com/auth': {chatgpt_account_id: 'acc-asb', chatgpt_plan_type: 'team', chatgpt_user_id: 'u-asb'}})).toString('base64url')}.sig`;
+  const dot = createDotPool({
+    db, secret: 'dot-asb-sec', gateway: 'http://10.88.0.1:8791/dot', proxyKey: 'dot-pk', toolSettleMs: 10,
+    fetchImpl: async (url, init = {}) => {
+      const u = new URL(url);
+      if (u.pathname.includes('/wham/usage')) return jsonRes({plan_type: 'team', rate_limit: {allowed: true, secondary_window: {used_percent: 20, limit_window_seconds: 604800, reset_at: 1800090000}}});
+      if (u.pathname === '/backend-api/tbo/primary') return jsonRes({selection: {available: true}, profile: {id: 'ae1', status: 'active'}});
+      if (u.pathname === '/backend-api/codex/images/generations') {
+        return jsonRes({created: 1700000000, data: [{url: 'https://cdn.oai.test/dot-img.png'}]});
+      }
+      if (u.hostname === 'codex-cloud-backend.chatgpt.com' && u.pathname === '/grpc') {
+        const body = JSON.parse(init.body || '{}');
+        if (body.method.endsWith('/Prewarm')) {
+          prewarms.push(body.request);
+          return jsonRes({thread: {id: 'th-asb-1'}, model: body.request.model});
+        }
+        if (body.method.endsWith('/Attach')) {
+          attachStep++;
+          if (attachStep === 1) {
+            return ndjsonStream([
+              {result: {notification: {turnStarted: {params: {turn: {id: 'turn-1'}}}}}},
+              {result: {notification: {itemReasoningSummaryTextDelta: {params: {turnId: 'turn-1', delta: '先查天气再执行'}}}}},
+              {result: {serverRequest: {itemToolCall: {id: {string: 'sreq-1'}, params: {turnId: 'turn-1', callId: 'call_wx_1', tool: 'local__exec_command', arguments: {cmd: 'echo hi'}}}}}},
+            ]);
+          }
+          return ndjsonStream([
+            {result: {notification: {itemAgentMessageDelta: {params: {turnId: 'turn-1', delta: '执行完成：hi'}}}}},
+            {result: {notification: {threadTokenUsageUpdated: {params: {turnId: 'turn-1', tokenUsage: {last: {inputTokens: 120, outputTokens: 15, totalTokens: 135}}}}}}},
+            {result: {notification: {turnCompleted: {params: {turn: {id: 'turn-1', status: 'TURN_STATUS_COMPLETED'}}}}}},
+          ]);
+        }
+        if (body.method.endsWith('/AddUserMessage')) {
+          addInputs.push(body.request);
+          return jsonRes({turn: {id: 'turn-1'}});
+        }
+        if (body.method.endsWith('/RespondServerRequest')) {
+          toolResponses.push(body.request);
+          return jsonRes({});
+        }
+      }
+      return jsonRes({}, 404);
+    },
+  });
+  const dl = await dot.login('token');
+  await dot.loginBack(dl.loginId, dotJwt);
+  const [dRow] = await dot.list();
+  assert.equal(dRow.state, 'ready');
+  assert.equal(dRow.quota[0].name, 'Dot 对话');
+  assert.equal(dRow.quota[1].name, 'ASB 选模每周');
+  assert.ok(DOT_MODELS.includes('dot/gpt-6.3-astra') && DOT_MODELS.includes('dot/gpt-image-2'));
+
+  const relay = createRelay({base: 'http://relay', token: 'adm', fetchImpl: async () => jsonRes({success: true, data: []})});
+  const core = createCore({base: 'http://core', password: 'p', fetchImpl: async () => jsonRes({files: []})});
+  const app = createConsole({db, links, relay, core, pools: createPools([]), platforms: createPlatforms({core, db, extra: [dot]}), dot, dotProxyKey: 'dot-pk', log: () => {}});
+  const port = await new Promise(r => app.server.listen(0, '127.0.0.1', () => r(app.server.address().port)));
+  t.after(() => app.close());
+
+  // 1. 第一轮：选模型 dot/gpt-6.3-astra + effort=ultra + 图片输入 + tools -> SSE 返回还原后的 tool_calls & reasoning_content
+  const sse1 = await fetch(`http://127.0.0.1:${port}/dot/v1/chat/completions`, {
+    method: 'POST', headers: {Authorization: 'Bearer dot-pk', 'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      model: 'dot/gpt-6.3-astra', reasoning_effort: 'ultra', service_tier: 'fast', stream: true,
+      messages: [{role: 'user', content: [{type: 'text', text: '看图并运行命令'}, {type: 'image_url', image_url: {url: 'data:image/png;base64,AAAA'}}]}],
+      tools: [{type: 'function', function: {name: 'exec_command', description: 'run', parameters: {type: 'object', properties: {cmd: {type: 'string'}}}}}],
+    }),
+  }).then(r => r.text());
+  assert.equal(prewarms[0].model, 'gpt-6.3-astra');
+  assert.equal(prewarms[0].serviceTier.string, 'fast');
+  assert.equal(prewarms[0].dynamicTools.values[0].function.name, 'local__exec_command');
+  assert.equal(addInputs[0].effort, 'ultra');
+  assert.deepEqual(addInputs[0].input.values[1], {image: {image: {url: 'data:image/png;base64,AAAA'}}});
+  assert.ok(sse1.includes('"reasoning_content":"先查天气再执行"'));
+  assert.ok(sse1.includes('"name":"exec_command"') && sse1.includes('"finish_reason":"tool_calls"'));
+
+  // 2. 第二轮：回传 role=tool 结果 -> 原地续跑 parked thread (RespondServerRequest) -> 返回最终回答与真实 usage
+  const r2 = await fetch(`http://127.0.0.1:${port}/dot/v1/chat/completions`, {
+    method: 'POST', headers: {Authorization: 'Bearer dot-pk', 'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      model: 'dot/gpt-6.3-astra',
+      messages: [
+        {role: 'user', content: '运行命令'},
+        {role: 'assistant', content: null, tool_calls: [{id: 'call_wx_1', type: 'function', function: {name: 'exec_command', arguments: '{"cmd":"echo hi"}'}}]},
+        {role: 'tool', tool_call_id: 'call_wx_1', content: 'hi'},
+      ],
+    }),
+  }).then(r => r.json());
+  assert.equal(prewarms.length, 1, 'second turn must resume parked cloud thread without re-prewarming');
+  assert.equal(toolResponses.length, 1);
+  assert.equal(toolResponses[0].requestId, 'sreq-1');
+  assert.equal(r2.choices[0].message.content, '执行完成：hi');
+  assert.equal(r2.usage.total_tokens, 135);
+
+  // 3. 原生生图 /dot/v1/images/generations
+  const img = await fetch(`http://127.0.0.1:${port}/dot/v1/images/generations`, {
+    method: 'POST', headers: {Authorization: 'Bearer dot-pk', 'Content-Type': 'application/json'},
+    body: JSON.stringify({model: 'dot/gpt-image-2', prompt: 'red dot'}),
+  }).then(r => r.json());
+  assert.equal(img.data[0].url, 'https://cdn.oai.test/dot-img.png');
 });

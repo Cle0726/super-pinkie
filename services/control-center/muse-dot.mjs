@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import {HttpError, bad} from './relay.mjs';
 import {maskName} from './pools.mjs';
 import {MUSE_MODELS, createMuseBridge} from './muse-bridge.mjs';
+import {DOT_ASB_MODELS, DOT_IMAGE_MODEL, createDotAsbBridge, isDotImageModel} from './dot-asb.mjs';
 
 export {MUSE_MODELS};
 
@@ -21,7 +22,7 @@ const DOT_SESSION_URL = 'https://chatgpt.com/api/auth/session';
 const DOT_WHAM_USAGE_URL = 'https://chatgpt.com/backend-api/wham/usage';
 const DOT_DESKTOP_UA = 'Codex Desktop/26.1123.101703 (Mac OS; arm64)';
 
-export const DOT_MODELS = Object.freeze(['dot-agent']);
+export const DOT_MODELS = Object.freeze(['dot-agent', ...DOT_ASB_MODELS, DOT_IMAGE_MODEL]);
 
 function makeCrypto(secret) {
   const key = crypto.createHash('sha256').update(String(secret || 'muse-dot-secret')).digest();
@@ -441,19 +442,24 @@ export function parseDotWhamUsage(val, fallbackPlan, {now = Date.now, tbo = null
   }
 
   // 2) 没有独立 aeon/dot/orbit 桶时，绝不把 Codex 的周限额（wham/usage.rate_limit）误判成 Dot 额度：
-  //    OpenAI 官方机制下，直接与 Dot 对话独立于 Codex/共享算力限额；以 /backend-api/tbo/primary 实际状态为准。
+  //    OpenAI 官方机制下，直接与 Dot 对话独立于 Codex/共享算力限额；以 /backend-api/tbo/primary 实际状态为准，
+  //    同时把 ASB 多模型/工具共享池（wham/usage.rate_limit）作为次要进度条展示，便于区分两套额度。
   if (tbo && typeof tbo === 'object') {
+    const topRl = val?.rate_limit ?? val?.rateLimit ?? {};
+    const asbSec = toWin(topRl.secondary_window ?? topRl.secondaryWindow, '每周');
+    const asbPri = toWin(topRl.primary_window ?? topRl.primaryWindow, '5 小时');
+    const asbWin = asbSec ? {...asbSec, name: `ASB 选模${asbSec.name}`}
+      : asbPri ? {...asbPri, name: `ASB 选模${asbPri.name}`} : null;
     if (tbo.available) {
       const quota = [
         {name: 'Dot 对话', usedPercent: 0, resetsAt: null, note: tbo.note || '独立可用（不占 Codex 额度）'},
+        asbWin,
         creditsRow,
       ].filter(Boolean);
       return {plan, quota, blocked: false, resumesAt: null, message: ''};
     }
-    const topRl = val?.rate_limit ?? val?.rateLimit ?? {};
-    const topWins = [toWin(topRl.primary_window ?? topRl.primaryWindow, '5 小时'), toWin(topRl.secondary_window ?? topRl.secondaryWindow, '每周')].filter(Boolean);
-    const resumesAt = topWins.find(q => q.usedPercent >= 100 && q.resetsAt)?.resetsAt ?? null;
-    return {plan, quota: [creditsRow].filter(Boolean), blocked: true, resumesAt, message: tbo.reason || 'Dot 暂不可用。'};
+    const resumesAt = [asbSec, asbPri].find(q => q?.usedPercent >= 100 && q.resetsAt)?.resetsAt ?? null;
+    return {plan, quota: [asbWin, creditsRow].filter(Boolean), blocked: true, resumesAt, message: tbo.reason || 'Dot 暂不可用。'};
   }
 
   // 3) 无 tbo 上下文时的兼容解析（如离线单测）
@@ -471,8 +477,9 @@ export function parseDotWhamUsage(val, fallbackPlan, {now = Date.now, tbo = null
   return {plan, quota, blocked, resumesAt, message: ''};
 }
 
-export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis.fetch, now = Date.now, gateway = null, proxyKey = null}) {
+export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis.fetch, now = Date.now, gateway = null, proxyKey = null, toolSettleMs = 200}) {
   const crypt = makeCrypto(secret);
+  const asb = createDotAsbBridge({fetchImpl, now, toolSettleMs});
   const deviceId = crypto.randomUUID();
   const logins = new Map();
   let rr = 0;
@@ -714,8 +721,91 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
     return '';
   };
 
-  // Dot /tbo + /messaging/rooms 对话桥（与 protocol_dot.rs 对齐：支持自动建/唤醒 profile、raw_messages、generation.status 等待）
+  // Dot 对话 / 多模型选型 / 原生动态工具调用 / 生图统一入口：
+  // - dot/gpt-image-2：走 /backend-api/codex/images/generations 生图（同时支持 /images/generations）
+  // - 指定 ASB 模型（dot/gpt-6.3-astra 等）或带 tools / tool_call 续跑：走 Dot Cloud ASB 原生多模型 + dynamicTools
+  // - dot-agent（无工具，或全部账号 ASB 额度耗尽时回退）：走 Calpico /tbo + /messaging/rooms（不占 Codex 共享额度）
+  async function generateImageOpenAI(body) {
+    const accounts = db.prepare("SELECT * FROM dot_accounts WHERE enabled = 1 AND state != 'expired' ORDER BY CASE state WHEN 'ready' THEN 0 ELSE 1 END, created_at DESC").all();
+    if (!accounts.length) throw new HttpError(503, 'NO_DOT', '没有可用的 Dot 账号。');
+    let lastErr = null;
+    for (let i = 0; i < accounts.length; i++) {
+      const acc = accounts[(rr++) % accounts.length];
+      const creds = await ensureFreshCreds(acc);
+      if (!creds) continue;
+      try {
+        return await asb.generateImageWithCreds(creds, body);
+      } catch (e) {
+        lastErr = e;
+        if (e?.status === 401) db.prepare("UPDATE dot_accounts SET state = 'expired', message = '登录已过期。' WHERE id = ?").run(acc.id);
+      }
+    }
+    throw lastErr instanceof HttpError ? lastErr : new HttpError(502, 'DOT_IMAGE_FAILED', lastErr?.message || 'Dot 生图失败。');
+  }
+
+  async function runAsbAcrossAccounts(body) {
+    const accounts = db.prepare("SELECT * FROM dot_accounts WHERE enabled = 1 AND state != 'expired' ORDER BY CASE state WHEN 'ready' THEN 0 ELSE 1 END, created_at DESC").all();
+    if (!accounts.length) throw new HttpError(503, 'NO_DOT', '没有可用的 Dot 账号。');
+    // 若客户端回传 tool 结果，优先精准路由回挂起该工具线程的原账号
+    const parkedId = asb.findParkedAccountId(body?.messages);
+    const ordered = parkedId
+      ? [...accounts.filter(a => a.id === parkedId), ...accounts.filter(a => a.id !== parkedId)]
+      : accounts.map((_, idx) => accounts[(rr + idx) % accounts.length]);
+    if (!parkedId) rr = (rr + 1) % accounts.length;
+
+    let lastErr = null;
+    for (const acc of ordered) {
+      const creds = await ensureFreshCreds(acc);
+      if (!creds) continue;
+      try {
+        return await asb.runTurnWithCreds(creds, acc.id, body);
+      } catch (e) {
+        lastErr = e;
+        if (e?.status === 401) {
+          db.prepare("UPDATE dot_accounts SET state = 'expired', message = '登录已过期。' WHERE id = ?").run(acc.id);
+          continue;
+        }
+        if (e?.retryableAccount || e?.status === 429) continue;
+        throw e;
+      }
+    }
+    throw lastErr instanceof HttpError ? lastErr : new HttpError(502, 'DOT_ASB_FAILED', lastErr?.message || '所有 Dot 账号均无法完成该模型调用。');
+  }
+
   async function chatOpenAI(body) {
+    const reqModel = String(body?.model || 'dot-agent').trim();
+    if (isDotImageModel(reqModel)) {
+      const prompt = (Array.isArray(body?.messages) ? body.messages : []).map(m => (
+        typeof m?.content === 'string' ? m.content
+          : Array.isArray(m?.content) ? m.content.filter(p => p?.type === 'text' || p?.type === 'input_text').map(p => p.text).join('\n') : ''
+      )).filter(Boolean).join('\n').trim();
+      const out = await generateImageOpenAI({prompt, n: 1});
+      const first = out?.data?.[0];
+      const imgUrl = first?.url || (first?.b64_json ? `data:image/png;base64,${first.b64_json}` : '');
+      const content = imgUrl ? `![Dot Image](${imgUrl})` : '未返回图片。';
+      return {
+        id: `chatcmpl-dot-${crypto.randomBytes(8).toString('hex')}`,
+        object: 'chat.completion', created: Math.floor(now() / 1000), model: reqModel,
+        choices: [{index: 0, message: {role: 'assistant', content}, finish_reason: 'stop'}],
+        usage: {prompt_tokens: prompt.length, completion_tokens: content.length, total_tokens: prompt.length + content.length},
+      };
+    }
+
+    const wantsTools = (Array.isArray(body?.tools) && body.tools.length > 0 && body?.tool_choice !== 'none')
+      || (Array.isArray(body?.messages) && body.messages.some(m => m?.role === 'tool' || (Array.isArray(m?.tool_calls) && m.tool_calls.length > 0)));
+    const hasImages = Array.isArray(body?.messages) && body.messages.some(m => (
+      Array.isArray(m?.content) && m.content.some(p => p?.type === 'image_url' || p?.type === 'input_image')
+    ));
+    const isExplicitAsbModel = reqModel !== 'dot-agent';
+    if (isExplicitAsbModel || wantsTools || hasImages) {
+      try {
+        return await runAsbAcrossAccounts(body);
+      } catch (e) {
+        // 明确点名选模型（如 dot/gpt-6.3-astra）或传了 tools 时，不偷偷降级，把真实额度/原因报清；dot-agent 仅传图遇到限额时平滑回退到文字对话
+        if (isExplicitAsbModel || wantsTools) throw e;
+      }
+    }
+
     const accounts = db.prepare("SELECT * FROM dot_accounts WHERE enabled = 1 AND state != 'expired' ORDER BY CASE state WHEN 'ready' THEN 0 ELSE 1 END, created_at DESC").all();
     if (!accounts.length) throw new HttpError(503, 'NO_DOT', '没有可用的 Dot 账号。');
     const prompt = (Array.isArray(body?.messages) ? body.messages : []).map(m => {
@@ -857,7 +947,7 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
   return {
     id: 'dot', name: 'ChatGPT · Dot', flow: 'web',
     realms: [['oauth', '网页登录'], ['token', 'Token / Cookie']],
-    list, setEnabled, refresh, remove, login, loginState, loginBack, loginCancel, chatOpenAI,
+    list, setEnabled, refresh, remove, login, loginState, loginBack, loginCancel, chatOpenAI, generateImageOpenAI,
     ...(gateway && proxyKey ? {models: async () => [...DOT_MODELS], gateway, key: proxyKey} : {}),
   };
 }
