@@ -175,15 +175,19 @@ test('R2-W7：动作条把 hasSbs 写进签名；不支持时不渲染并排按�
 });
 
 // ---------------------------------------------------------------- 4. css night rules + caps
-test('R2-W7：转场补层有夜间进度条/标题规则，且四个文件守住行数与 !important 上限', () => {
-  const css = read('ui/injections/laolao-mode-transition-fx.css');
-  assert.match(css, /html\[data-pinkie-night\] \.laolao-mode-transition--fx \.laolao-mode-transition__progress \{[^}]*background: rgba\(28, 22, 34, \.78\)/);
-  assert.match(css, /html\[data-pinkie-night\] \.laolao-mode-transition--fx \.laolao-mode-transition__title \{[^}]*color: #fff0f6/);
+test('R2-W7：原生转场补层保持夜间进度条/标题规则，且旧注入守住行数与 !important 上限', async () => {
+  const {findSkinRules}=await import('./helpers/native-skin-style.mjs');
+  const night=rules=>rules.filter(rule=>rule.selector.includes('[data-pinkie-night]'));
+  const progress=night(await findSkinRules('.laolao-mode-transition--fx .laolao-mode-transition__progress'));
+  const titles=night(await findSkinRules('.laolao-mode-transition--fx .laolao-mode-transition__title'));
+  const compact=text=>String(text).replace(/\s/g,'').replace(/,\./g,',0.');
+  assert.ok(progress.some(rule=>compact(rule.decl['background-color']||rule.decl.background)==='rgba(28,22,34,0.78)'), 'night progress has original exact rgba');
+  assert.ok(titles.some(rule=>['#fff0f6','rgb(255,240,246)'].includes(compact(rule.decl.color))), 'night title retains exact color');
+  assert.equal(fs.existsSync(path.join(ROOT,'ui/injections/laolao-mode-transition-fx.css')),false,'retired stylesheet contributes zero lines or !important');
 
   const files = {
     'ui/injections/laolao-phrases.js': {max: 747, important: 0},
     'ui/injections/laolao-message-actions.js': {max: 507, important: 0},
-    'ui/injections/laolao-mode-transition-fx.css': {max: 307, important: 5},
     'ui/injections/laolao-side-by-side.js': {max: 469, important: 0},
   };
   for (const [rel, cap] of Object.entries(files)) {
