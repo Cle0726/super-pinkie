@@ -22,5 +22,9 @@ def clicked():
 
 button = tk.Button(root, text='press me', font=('', 24), bg='gold', command=clicked); button.pack(fill='x', padx=40, pady=40, ipady=20)
 box = tk.Entry(root, textvariable=text, font=('', 24)); box.pack(fill='x', padx=40, ipady=10)
-# 窗口排好的时间不固定，每次摆放都重新记位置。
-text.trace_add('write', save); button.bind('<Configure>', save); box.bind('<Configure>', save); root.after(800, save); root.mainloop()
+# 窗口什么时候排好、被窗口管理器挪到哪都说不准（慢机器上 800 毫秒还没出来，位置记成 0,0），所以每秒重新记一次。
+def keep():
+    save(); root.after(1000, keep)
+
+
+text.trace_add('write', save); button.bind('<Configure>', save); box.bind('<Configure>', save); root.after(800, keep); root.mainloop()
