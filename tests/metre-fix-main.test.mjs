@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const inj = (name) => fs.readFileSync(path.join(root, 'ui', 'injections', name), 'utf8');
@@ -86,7 +86,7 @@ test('Metre 措辞：原生设置页在改写范围里；不靠点击补找，�
 
 // 真浏览器：先装脚本、后出设置页根节点（等同直接打开 /settings/general 或在设置页刷新），英文链接也要换掉；离开 Metre 换回。
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+const launch = () => launchRealBrowser(engine);
 test(`Metre 措辞（真浏览器）：设置页根节点晚于脚本出现时，Configure → 也换成中文 (${engine})`, {timeout: 30_000}, async () => {
   const browser = await launch();
   try {
@@ -137,7 +137,8 @@ test(`侧栏（Metre，真浏览器）：模式切换卡真实宽度 + 投影不
     ].join('');
     await tab.route('http://127.0.0.1:30118/**', (route) => route.fulfill({contentType: 'text/html', body: page}));
     await tab.goto('http://127.0.0.1:30118/');
-    for (const name of ['laolao-classic-shell.css', 'laolao-metre-skin.css', 'laolao-membership.css']) await tab.addStyleTag({path: path.join(root, 'ui', 'injections', name)});
+    await tab.addStyleTag({content: await (await import('./helpers/native-classic-shell-css.mjs')).nativeClassicShellCss()});
+    for (const name of ['laolao-metre-skin.css', 'laolao-membership.css']) await tab.addStyleTag({path: path.join(root, 'ui', 'injections', name)});
     const width = await tab.evaluate(() => document.querySelector('.laolao-mode-switcher').getBoundingClientRect().width);
     const cardRight = 16 + width + 4;   // 卡在 aside x16 起；悬停投影 4px
     assert.ok(cardRight <= 155, `卡真实宽 ${width}px，含投影到 x${cardRight}，碰到了全屏键（x155）`);

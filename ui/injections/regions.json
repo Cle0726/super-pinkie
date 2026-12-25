@@ -3,7 +3,6 @@
   "description": "SuperPinkie Control UI injection region ownership registry (M3-1). Every file in laolao-head.fragment.html belongs to a region or common.",
   "commonCrossCuttingCss": [
     "laolao-theme.css",
-    "laolao-classic-shell.css",
     "laolao-night.css",
     "laolao-redesign.css",
     "laolao-motion-system.css",
@@ -25,7 +24,6 @@
         "laolao-quiet.js",
         "laolao-tuning.js",
         "laolao-theme.css",
-        "laolao-classic-shell.css",
         "laolao-classic-shell.js",
         "laolao-redesign.css",
         "laolao-laser-pointer.js",
@@ -136,7 +134,6 @@
         "laolao-cle-ink.js",
         "laolao-cle-kit.js",
         "laolao-cle-steps.js",
-        "laolao-skill-install.js",
         "laolao-side-by-side.js"
       ]
     },
@@ -199,7 +196,6 @@
       ],
       "files": [
         "laolao-study-desk.css",
-        "laolao-learning-stage.css",
         "laolao-learning-library.css"
       ]
     },
