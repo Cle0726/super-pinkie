@@ -134,18 +134,16 @@ test('cold startup and handoff retain their safety gates while splash FX stays o
   assert.match(splash,/await splashFx\.finish\(\);[\s\S]{0,80}if \(!fxEntered\) motion\.enter\(\);[\s\S]{0,40}splash\.remove\(\)[\s\S]{0,160}laolao:splash-cleared/);
   assert.match(splash,/splash\.classList\.add\('is-leaving'\)[\s\S]{0,120}splash\.remove\(\)[\s\S]{0,160}laolao:splash-cleared/);
 });
-test('startup cannot force success on timeout; animation survives while error recovery stays available',()=>{
+test('startup cannot force success on timeout; animation survives while error recovery stays available',async()=>{
   const splash=read('ui/injections/laolao-splash.js'),mode=read('ui/injections/laolao-mode-switcher.js');
   assert.doesNotMatch(splash,/setTimeout\(completeHandoff/);assert.match(splash,/重新连接/);assert.match(splash,/leave\(false\)/);
   assert.doesNotMatch(splash+mode,/\.style\.width\s*=/);assert.match(mode,/motion\.stable/);
-  for(const css of ['ui/injections/laolao-theme.css','ui/injections/laolao-splash.css']){
-    const source=read(css);assert.match(source,/transform: scaleX\(\.08\)/);
-    const progress=css.endsWith('laolao-splash.css')
-      ? source.match(/\.laolao-splash__progress-fill \{([\s\S]*?)\n\}/)?.[1]
-      : source.match(/\.laolao-mode-transition__fill \{([\s\S]*?)\n\}/)?.[1];
-    assert.ok(progress, `missing progress fill rule in ${css}`);
-    assert.doesNotMatch(progress,/transition: width/);
-  }
+  const source=read('ui/injections/laolao-theme.css');
+  assert.match(source,/transform: scaleX\(\.08\)/);
+  const progress=source.match(/\.laolao-mode-transition__fill \{([\s\S]*?)\n\}/)?.[1];
+  assert.ok(progress, 'missing mode transition progress fill');
+  assert.doesNotMatch(progress,/transition: width/);
+  await (await import('./helpers/native-splash-style.mjs')).checkSplashPaint();
 });
 test('mode switching prewarms every local scene and has no old multi-second artificial gate',()=>{
   const mode=read('ui/injections/laolao-mode-switcher.js');

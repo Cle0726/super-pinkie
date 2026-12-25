@@ -1,3 +1,4 @@
+import {withNativeWhiteboard} from './helpers/native-whiteboard.mjs';
 // K5 Round-2 Wave-6 复发防护：Round 2 真浏览器 QA 里逐条确认过的前端缺陷。
 // 1. 学习台左上角星标「切换模式」按钮的选择器：模式切换器本身就是 button.laolao-mode-switcher，
 //    不是它的子 button，旧选择器永远取到 null，点星标打不开模式菜单。
@@ -13,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
+import {workbenchRules} from '../tools/study-desk/workbench-style.mjs';
 import {findSkinRules, selectorKey} from './helpers/native-skin-style.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -73,18 +75,14 @@ test('P2-N1 夜间未来周格 opacity 提到 .68，白天仍是 .4', async () =
   }
 });
 
-test('P1-N5 工作台分屏：项目路径限宽、模型选择器保留可读最小宽度，不再挤成「H」', () => {
-  const css = read('ui/injections/laolao-workbench.css');
-  const model = css.split('\n').find(line => line === 'html[data-pinkie-wb="on"] .chat-composer-model-control { max-width: 150px; min-width: 76px; }');
-  assert.ok(model, '开着工作台时模型选择器要保留 min-width:76px，模型名才不会缩成一个字母');
-  const scope = css.split('\n').find(line => line.includes('html[data-pinkie-wb="on"][data-laolao-mode="project"] #laolao-project-scope'));
-  assert.ok(scope, '缺少项目模式下 #laolao-project-scope 限宽规则');
-  assert.match(scope, /max-width: 84px/);
-  assert.match(scope, /overflow: hidden/);
-  assert.match(scope, /text-overflow: ellipsis/);
-  assert.match(scope, /white-space: nowrap/);
-  // 限制项目路径不应依赖新增 !important。
-  assert.doesNotMatch(scope, /!important/, '项目路径限宽不要用 !important');
+test('P1-N5 工作台分屏：项目路径限宽、模型选择器保留可读最小宽度，不再挤成「H」', async () => {
+  const base = 'html[data-pinkie-wb="on"]';
+  const [model] = await workbenchRules(base + ' .chat-composer-model-control');
+  assert.equal(model.decl['max-width'], '150px');
+  assert.equal(model.decl['min-width'], '76px');
+  const [scope] = await workbenchRules(base + '[data-laolao-mode="project"] #laolao-project-scope');
+  for(const [key,value] of Object.entries({'max-width':'84px',overflow:'hidden','text-overflow':'ellipsis','white-space':'nowrap'})) assert.equal(scope.decl[key],value,key);
+  assert.doesNotMatch(scope.body,/!important/);
 });
 
 test('P2-N5 Metre 引擎菜单滚动区补 padding-bottom，最后一项不再被底部渐变裁半', () => {
@@ -94,24 +92,27 @@ test('P2-N5 Metre 引擎菜单滚动区补 padding-bottom，最后一项不再�
   assert.match(body, /padding-bottom: 10px;/, '滚动区底部要留 10px，最后一项才有呼吸空间');
 });
 
-test('P2-N8 白板缩放提示按平台显示 ⌘ / Ctrl', () => {
-  const js = read('ui/injections/laolao-whiteboard.js');
-  const hint = js.split('\n').find(line => line.includes('const hint = () =>'));
-  assert.ok(hint, '找不到白板 hint() 定义');
-  assert.match(hint, /const zoomKey = \/Mac\|iPhone\|iPad\/i\.test\(navigator\.platform \|\| navigator\.userAgent \|\| ''\) \? '⌘' : 'Ctrl';/,
-    '应按 navigator.platform / userAgent 判断 macOS 并选 ⌘');
-  assert.match(hint, /' · ' \+ zoomKey \+ ' \+ 滚轮缩放'/);
-  assert.doesNotMatch(js, /' · Ctrl \+ 滚轮缩放'/, '不能再硬编码 Ctrl');
+test('P2-N8 白板缩放提示按平台显示 ⌘ / Ctrl', async () => {
+  for (const [platform, key] of [['MacIntel','⌘'],['Linux x86_64','Ctrl']]) {
+    await withNativeWhiteboard(async page => {
+      const hint=await page.locator('.pk-whiteboard__status').innerText();
+      assert.ok(hint.endsWith(' · '+key+' + 滚轮缩放'), platform+': '+hint);
+    },platform);
+  }
 });
 
 test('本波剩余注入文件的行数与 !important 计数与基线/例外一致（棘轮）', () => {
   const retired = 'ui/injections/laolao-desk-reward.css';
   assert.equal(fs.existsSync(path.join(ROOT, retired)), false, '奖励层旧表已由内核接管');
   assert.equal(Object.hasOwn(baseline.injections, retired), false, '已退役的旧表不再占用棘轮基线');
+  const board = 'ui/injections/laolao-whiteboard.js';
+  assert.equal(fs.existsSync(path.join(ROOT, board)), false);
+  assert.equal(Object.hasOwn(baseline.injections, board), false);
+  const workbench = 'ui/injections/laolao-workbench.css';
+  assert.equal(fs.existsSync(path.join(ROOT, workbench)), false);
+  assert.equal(Object.hasOwn(baseline.injections, workbench), false);
   const files = [
-    'ui/injections/laolao-workbench.css',
     'ui/injections/laolao-metre-engine.css',
-    'ui/injections/laolao-whiteboard.js',
   ];
   for (const file of files) {
     const base = baseline.injections[file];

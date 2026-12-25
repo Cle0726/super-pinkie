@@ -1,3 +1,4 @@
+import {workbenchStyle} from '../tools/study-desk/workbench-style.mjs';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +7,6 @@ import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = rel => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-const bench = read('../ui/injections/laolao-workbench.js');
 const artifacts = read('../ui/injections/laolao-artifacts.js');
 const domWatch = read('../ui/injections/laolao-dom-watch.js');
 const head = read('../ui/injections/laolao-head.fragment.html');
@@ -40,12 +40,13 @@ async function launch(t) {
   if (b.why) { t.skip(b.why); return null; }
   return b;
 }
-const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><head><link rel="stylesheet" href="/laolao-workbench.css"></head><body>
+const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><head><link rel="stylesheet" href="/native-workbench-fixture.css"></head><body>
 <main class="content content--chat" style="position:fixed;inset:0;overflow:auto"><openclaw-chat-pane active></openclaw-chat-pane></main></body></html>`;
 async function open(browser, mode, {width = 1280} = {}) {
   const tab = await browser.newPage({viewport: {width, height: 800}});
   await tab.route(`http://127.0.0.1:${PORT}/**`, route => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/native-workbench-fixture.css') return workbenchStyle().then(body => route.fulfill({contentType: 'text/css', body}));
     if (url.pathname === '/chat') return route.fulfill({contentType: 'text/html; charset=utf-8', body: page(mode)});
     const file = fileURLToPath(new URL('../ui/injections' + url.pathname, import.meta.url));
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return route.fulfill({status: 404, body: ''});
@@ -73,7 +74,6 @@ async function open(browser, mode, {width = 1280} = {}) {
     }};
   }, PNG);
   await tab.addScriptTag({content: domWatch});
-  await tab.addScriptTag({content: bench});
   await bootControlUi(tab, () => window.Pinkie?.metreLibrary);
   return tab;
 }

@@ -1,4 +1,4 @@
-// R2 每个聊天会话一个终端（briefs/program-1120/设计-R2.md 第六节）：真的 laolao-workbench.js + laolao-workbench-term.js 在浏览器里接线。
+// R2 每个聊天会话一个终端（briefs/program-1120/设计-R2.md 第六节）：由真实内核工作台、终端模块在浏览器里接线。
 // WebKit 默认，PINKIE_IMAGE_UI_ENGINE=chromium 对照；本机没有浏览器时跳过（CI 跑）。
 // 假网关记录 terminal.* 调用。终端组件换成一个只做「恢复 / 新开 / 按键」的假 openclaw-terminal-panel，
 // 行为照 ui/runtime 里原生的 restoreSessions：PANEL_KEY 里的 id 先 terminal.list 对一遍再 attach，一个都没接上就 terminal.open。
@@ -8,6 +8,8 @@
 //   3. terminal.list 里没有的 id 恢复时丢掉，面板显示「打开终端」，不 attach、不自动开。
 //   4. 模型侧没有路径调到 terminal.input：假网关收到的 input 只有面板按键和开终端后那一行 cd。
 // 第 9 个会话的 LRU 在 tests/workbench-term-wire.test.mjs 用假网关测，这里不开 9 个。
+import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {workbenchStyle} from '../tools/study-desk/workbench-style.mjs';
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,8 +17,6 @@ import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = rel => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-const bench = read('../ui/injections/laolao-workbench.js');
-const term = read('../ui/injections/laolao-workbench-term.js');
 const domWatch = read('../ui/injections/laolao-dom-watch.js');
 const ORIGIN = 'http://127.0.0.1:30147';
 const ROOT = '/work/my proj';
@@ -42,7 +42,7 @@ async function launch(t) {
   return b;
 }
 
-const html = `<!doctype html><html data-laolao-mode="project"><head><link rel="stylesheet" href="/laolao-workbench.css"></head><body>
+const html = `<!doctype html><html data-laolao-mode="project"><head><link rel="stylesheet" href="/native-workbench-fixture.css"></head><body>
 <main class="content content--chat" style="position:fixed;inset:0;overflow:auto"><openclaw-chat-pane active><div class="chat-thread"></div></openclaw-chat-pane></main></body></html>`;
 
 async function open(browser) {
@@ -50,6 +50,7 @@ async function open(browser) {
   tab.setDefaultTimeout(10_000);
   await tab.route(`${ORIGIN}/**`, route => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/native-workbench-fixture.css') return workbenchStyle().then(body => route.fulfill({contentType: 'text/css', body}));
     if (url.pathname === '/chat') return route.fulfill({contentType: 'text/html; charset=utf-8', body: html});
     const file = fileURLToPath(new URL('../ui/injections' + url.pathname, import.meta.url));
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return route.fulfill({status: 404, body: ''});
@@ -100,8 +101,7 @@ async function open(browser) {
     });
   }, ROOT);
   await tab.addScriptTag({content: domWatch});
-  await tab.addScriptTag({content: term});
-  await tab.addScriptTag({content: bench});
+  await bootControlUi(tab, () => Boolean(window.__pinkieWorkbench && window.Pinkie?.workbench?.term));
   assert.equal(await tab.evaluate(() => window.__pinkieWorkbench.show()), true, 'the workbench comes out');
   await tab.evaluate(() => window.__pinkieWorkbench.togglePanel('terminal', true));
   return tab;

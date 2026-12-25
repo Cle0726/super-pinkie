@@ -1,15 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const CSS = readFileSync(join(ROOT, 'ui/injections/laolao-cle-stage.css'), 'utf8');
-
-const DAY_SEL = 'html:not(#p1):not(#p2):not(#p3) {';
-const NIGHT_SEL = 'html[data-pinkie-night]:not(#p1):not(#p2):not(#p3) {';
-const FAIL_SEL = '.cle-status[data-kind="fail"]:not([data-kind="done"]):not([data-kind="stopped"]) b {';
+import {mountControlStyles} from './helpers/control-ui-native.mjs';
+import {playwright} from '../tools/study-desk/harness.mjs';
 
 // main@007aa7a8 before B11·T6: the reverse case these checks must reject.
 const MAIN = `
@@ -39,13 +31,6 @@ const BGS = {
   day: ['#ffffff', '#fff7fb', '#fdeef5'],
   night: ['#140f17', '#241b29', '#2a2030'],
 };
-
-const block = (css, sel) => {
-  const at = css.indexOf(sel);
-  assert.ok(at >= 0, `missing rule ${sel}`);
-  return css.slice(at + sel.length, css.indexOf('}', at));
-};
-const decls = text => Object.fromEntries([...text.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(m => [m[1], m[2].trim()]));
 
 const parse = value => {
   const hex = /^#([0-9a-f]{6})$/i.exec(value);
@@ -77,11 +62,28 @@ const worst = (theme, base, peak = base) => Math.min(...BGS[theme].map(bgRgb).fl
   return Array.from({ length: 21 }, (_, k) => ratio(a.map((v, i) => v + (b[i] - v) * k / 20), bg));
 }));
 
-const measure = css => {
+// Resolve the shipped stylesheet's actual cascade on the product markup. The
+// historical negative control runs through exactly the same DOM and contrast math.
+async function measure(t, negativeControl) {
+  const browser = await playwright()[process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium'].launch({headless: true});
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent('<div class="pinkie-process" data-cle-run><div class="cle-status" data-kind="fail"><b>失败</b></div></div>');
+  if (negativeControl) await page.addStyleTag({content: negativeControl});
+  else await mountControlStyles(page);
   const out = [];
-  const fail = decls(block(css, FAIL_SEL));
-  for (const [theme, sel] of [['day', DAY_SEL], ['night', NIGHT_SEL]]) {
-    const vars = theme === 'day' ? decls(block(css, DAY_SEL)) : { ...decls(block(css, DAY_SEL)), ...decls(block(css, NIGHT_SEL)) };
+  for (const theme of ['day', 'night']) {
+    const {vars, fail} = await page.evaluate(theme => {
+      const html = document.documentElement;
+      html.dataset.themeMode = theme === 'night' ? 'dark' : 'light';
+      html.toggleAttribute('data-pinkie-night', theme === 'night');
+      const values = (el, names) => Object.fromEntries(names.map(name =>
+        [name, getComputedStyle(el).getPropertyValue(name).trim()]));
+      return {
+        vars: values(html, ['--cle-fg','--cle-mute','--cle-accent','--cle-cmd','--cle-sweep','--cle-sweep-verb','--cle-sweep-cmd']),
+        fail: values(document.querySelector('.cle-status b'), ['--cle-sweep', '--cle-sweep-base']),
+      };
+    }, theme);
     const c = name => resolve(vars, `var(${name})`);
     const failVars = { ...vars, ...fail };
     out.push(
@@ -100,14 +102,14 @@ const measure = css => {
   return out;
 };
 
-const below = css => measure(css).filter(([, r]) => r < 4.5).map(([k, r]) => `${k} ${r.toFixed(2)}`);
+const below = rows => rows.filter(([, r]) => r < 4.5).map(([k, r]) => `${k} ${r.toFixed(2)}`);
 
-test('cle-status title row text reaches 4.5:1 by day and night, sweep included', () => {
-  assert.deepEqual(below(CSS), []);
+test('cle-status title row text reaches 4.5:1 by day and night, sweep included', async t => {
+  assert.deepEqual(below(await measure(t)), []);
 });
 
-test('reverse case: main@007aa7a8 colours are rejected', () => {
-  const bad = below(MAIN);
+test('reverse case: main@007aa7a8 colours are rejected', async t => {
+  const bad = below(await measure(t, MAIN));
   for (const k of ['day span', 'day i', 'day b running sweep', 'day b done (run)', 'day b fail sweep', 'day mono em running sweep', 'night span', 'night i', 'night b running sweep', 'night mono em running sweep']) {
     assert.ok(bad.some(line => line.startsWith(`${k} `)), `${k} should fail on main, got ${bad.join('; ')}`);
   }

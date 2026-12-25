@@ -27,7 +27,6 @@
         "laolao-quiet.js",
         "laolao-tuning.js",
         "laolao-icons.css",
-        "laolao-native.js",
         "laolao-theme.css",
         "laolao-classic-shell.css",
         "laolao-classic-shell.js",
@@ -56,13 +55,11 @@
         ".laolao-sidebar"
       ],
       "allowedCrossRegionCss": [
-        "laolao-workbench.css"
       ],
       "files": [
         "laolao-sidebar.css",
         "laolao-sidebar.js",
         "laolao-sidebar-surface.css",
-        "laolao-side-layout.css",
         "laolao-session-list.js",
         "laolao-session-cards.js",
         "laolao-session-tools.js",
@@ -91,7 +88,6 @@
         ".chat-controls__inline-select-menu"
       ],
       "allowedCrossRegionCss": [
-        "laolao-workbench.css"
       ],
       "files": [
         "laolao-model-picker.css",
@@ -143,14 +139,12 @@
         "laolao-run-status.js",
         "laolao-run-notify.js",
         "laolao-ask-user.js",
-        "laolao-cle-stage.css",
         "laolao-cle-stage.js",
         "laolao-cle-classic.js",
         "laolao-cle-forms.js",
         "laolao-cle-ink.js",
         "laolao-cle-kit.js",
         "laolao-cle-steps.js",
-        "laolao-skill-install.css",
         "laolao-skill-install.js",
         "laolao-side-by-side.js"
       ]
@@ -170,8 +164,7 @@
         "laolao-membership.css", "laolao-official-service.js",
         "laolao-memory.css",
         "laolao-memory.js",
-        "laolao-material-preview.js",
-        "laolao-update-dialog.js"
+        "laolao-material-preview.js"
       ]
     },
     {
@@ -211,7 +204,6 @@
         "laolao-study-desk.css"
       ],
       "files": [
-        "laolao-workbench.css",
         "laolao-workbench.js",
         "laolao-workbench-term.js"
       ]
@@ -254,8 +246,7 @@
         ".laolao-splash"
       ],
       "allowedCrossRegionCss": [
-        "laolao-study-desk.css",
-        "laolao-workbench.css"
+        "laolao-study-desk.css"
       ],
       "files": [
         "laolao-companion.css",
@@ -263,7 +254,6 @@
         "laolao-buddy-rig.js",
         "laolao-immersion.js",
         "laolao-startup-home.js",
-        "laolao-splash.css",
         "laolao-splash.js",
         "laolao-splash-fx.js"
       ]
@@ -276,8 +266,6 @@
         ".pk-whiteboard-entry"
       ],
       "files": [
-        "laolao-whiteboard.css",
-        "laolao-whiteboard.js"
       ]
     }
   ]
