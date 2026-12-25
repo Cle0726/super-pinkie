@@ -268,8 +268,11 @@ jobs:
         # the shared budget running out. Each half now gets its own clock.
         # if: always() keeps the old behavior: both suites still run even if
         # the other fails (the node step failing must not skip this one).
+        # 12-24: on some runners every PowerShell start takes 22 s instead of 1 s
+        # (runs 51689989167 and 51701271521: all green, then cut off at 10 min;
+        # a normal runner needs 4). 20 leaves room for a slow runner.
         if: always()
-        timeout-minutes: 10
+        timeout-minutes: 20
         shell: bash
         env:
           # PYTHONUTF8 pins the interpreter to UTF-8 mode: the test suites were
