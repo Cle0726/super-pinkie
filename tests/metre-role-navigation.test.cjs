@@ -56,13 +56,12 @@ test('a Metre sidebar child displays its role name and opens the correct key', (
   assert.equal(old.kids[0].dataset.pinkieTooltip, '旧任务（在项目模式，点了切过去）');
 });
 
-test('only a pending Metre role draft has explicit adopt and discard buttons', () => {
-  const source = read('laolao-session-cards.js');
-  const actions = vm.runInNewContext(part(source, 'function proposalState(', 'const request =') + '\ncardActions');
-  const plain = value => JSON.parse(JSON.stringify(value));
-  assert.deepEqual(plain(actions({kind: 'metre-role-draft', state: 'pending'})), [['adopt', '采用'], ['reject', '不要']]);
-  assert.deepEqual(plain(actions({kind: 'metre-role-draft', state: 'adopted'})), []);
-  assert.deepEqual(plain(actions({kind: 'metre-role-draft', state: 'rejected'})), []);
-  assert.deepEqual(plain(actions({kind: 'proposal', state: 'pending', initiation: 'offer', expiresAt: 100}, 1)),
-    [['start', '开新会话'], ['here', '就在这里做']]);
+test('only a pending Metre role draft has explicit adopt and discard buttons', {timeout:90000}, async t => {
+  const {nativeCardPage,nativeCardCall}=await import('./helpers/native-session-cards.mjs');
+  const {page}=await nativeCardPage(t);
+  const actions=(...args)=>nativeCardCall(page,'cardActions',...args);
+  assert.deepEqual(await actions({kind:'metre-role-draft',state:'pending'}),[['adopt','采用'],['reject','不要']]);
+  assert.deepEqual(await actions({kind:'metre-role-draft',state:'adopted'}),[]);
+  assert.deepEqual(await actions({kind:'metre-role-draft',state:'rejected'}),[]);
+  assert.deepEqual(await actions({kind:'proposal',state:'pending',initiation:'offer',expiresAt:100},1),[['start','开新会话'],['here','就在这里做']]);
 });

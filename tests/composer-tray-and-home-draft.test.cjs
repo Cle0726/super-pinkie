@@ -27,22 +27,22 @@ test('the tray is registered and only folds controls while its script marked the
   assert.match(js,/option\.click\(\)/);
 });
 
-test('mode-only chips: 工作程度 in project mode, 想法取向 in ideas mode, kept outside the tray',()=>{
-  const tools=read('ui/injections/laolao-session-tools.js');
-  assert.match(tools,/project: \{\s*field: 'pace'/);
-  assert.match(tools,/thinking: \{\s*field: 'lens'/);
-  for(const value of ['fast','strict','diverge','converge','critic'])assert.match(tools,new RegExp(`value: '${value}'`));
-  assert.match(tools,/controls\.append\(mode\)/);
-  // A prefs answer without a field must not flip the web switch the wrong way.
-  assert.match(tools,/normalPrefs = got => \(\{style: 'default', web: true, \.\.\.got, web: got\.web !== false\}\)/);
-  // A failed read is never cached or painted as the session's real settings: the chips are disabled and re-read.
-  assert.match(tools,/const unread = \{style: 'default', web: true, unread: true\}/);
-  assert.match(tools,/if \(prefs\.unread\) for \(const chip of \[style, web\]\)/);
-  // Toasts say what the backend stored, not what was clicked.
-  assert.match(tools,/toast\(confirmed\(fresh, option\.field, next\) \? nextTurn\(option\.toast\[next\]\) : notSaved\)/);
-  // A choice made while a reply is running applies from the next message; the toast says so.
-  assert.match(tools,/runningNow\(\) \? text \+ '（这一轮已经在回了，从下一条消息开始）'/);
-  assert.match(tools,/!confirmed\(fresh, 'web', want\) \? notSaved/);
+test('mode-only chips: 工作程度 in project mode, 想法取向 in ideas mode, kept outside the tray',async()=>{
+  const {nativeSessionToolsCode}=await import('./helpers/native-session-tools-fixture.mjs');
+  const tools=await nativeSessionToolsCode();
+  assert.match(tools,/project:\{field:`pace`/);
+  assert.match(tools,/thinking:\{field:`lens`/);
+  for(const value of ['fast','strict','diverge','converge','critic'])assert.ok(tools.includes('value:`'+value+'`'),value);
+  // The mode chip remains a direct child of composer controls, not inside the shared chip host.
+  assert.match(tools,/let ([\w$]+)=[\w$]+\.unread\?null:[^;]+,([\w$]+)=([\w$]+)\.querySelector\(`:scope > \.pinkie-chip--mode`\);\1\?\2\?\2\.replaceWith\(\1\):\3\.append\(\1\):\2\?\.remove\(\)/);
+  // A missing web field defaults true, and failed reads are marked unread then retried.
+  assert.match(tools,/([\w$]+)=>\(\{style:`default`,\.\.\.\1,web:\1\.web!==!1\}\)/);
+  assert.match(tools,/\{style:`default`,web:!0,unread:!0\}/);
+  assert.match(tools,/unread\)\{[^;]+;for\(let ([\w$]+) of\[[^\]]+\]\)[^}]*?\1\.disabled=!0[^}]*?还没读到这个会话的设置，会自动重试/);
+  // Confirm the stored field before announcing a successful change; in-run messages get next-turn copy.
+  assert.match(tools,/toast\([\w$]+\([\w$]+,([\w$]+)\.field,([\w$]+)\)\?[\w$]+\(\1\.toast\[\2\]\):[\w$]+\)/);
+  assert.match(tools,/([\w$]+)=>[\w$]+\(\)\?`\$\{\1\}（这一轮已经在回了，从下一条消息开始）`:\1/);
+  assert.match(tools,/toast\([\w$]+\([\w$]+,`web`,([\w$]+)\)\?\1\?`这个会话可以联网了`:`这个会话不再联网搜索`:[\w$]+\)/);
   // The unbound-folder label is only noise outside project mode.
   assert.match(read('ui/injections/laolao-sidebar.js'),/label\.dataset\.bound=binding\?'true':'false'/);
   assert.match(read('ui/injections/laolao-composer-tray.css'),/html:not\(\[data-laolao-mode="project"\]\) #laolao-project-scope\[data-bound="false"\]/);

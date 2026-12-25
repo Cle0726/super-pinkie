@@ -1,7 +1,7 @@
 // B81（#426 补测）：macOS 中文输入法组字时按 Enter 上屏，@ 提及弹层不能被这一下选中，也不能把消息发出去。
 // Safari / WebKit 的顺序是 compositionend 先到、随后的 keydown 是 isComposing=false + keyCode 229；
 // Chromium 是 keydown 先到、isComposing=true。Playwright 没有 IME 接口，这里在真浏览器里按两种顺序派发合成事件，
-// 加载正式包原生 Metre 偏好和 laolao-session-tools.js；下方另以实际原生 composer 验证 Queue Steer IME 及负对照。
+// 加载正式包原生 Metre 偏好和 Session Tools；下方另以实际原生 composer 验证 Queue Steer IME 及负对照。
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -14,9 +14,17 @@ const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const installed=installRealControlUi();
 const index=fs.readFileSync(path.join(installed.controlUiDir,'index.html'),'utf8');
 const entry='/'+index.match(/<script\b[^>]*type="module"[^>]*src="([^"]+)"/)[1].replace(/^\.?\//,'');
-const TOOLS = read('ui/injections/laolao-session-tools.js');
-const PICK_GUARD = `(event.key === 'Enter' || event.key === 'Tab') && !event.isComposing && event.keyCode !== 229`;
-const SEND_GUARD = `event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229 && !sendingExpanded`;
+const TOOLS = fs.readFileSync(path.join(installed.controlUiDir,entry.slice(1)),'utf8');
+// Exact shipped minified guard patterns; the mutation is restricted to the
+// mention controller's takeMentionKey and sendWithMentions boundary.
+const PICK_GUARD = /\(\(([\w$]+)\.key===`Enter`\|\|\1\.key===`Tab`\)\&\&!\1\.isComposing\&\&\1\.keyCode!==229\)\{if\(([\w$]+)\.panel\.hidden\?/g;
+const SEND_GUARD = /let ([\w$]+)=([\w$]+)\.isComposing\|\|\2\.keyCode===229;if\(([\w$]+)\&\&\3\.items\.length\)/g;
+function mutateTools(){
+  assert.equal([...TOOLS.matchAll(PICK_GUARD)].length,1);
+  assert.equal([...TOOLS.matchAll(SEND_GUARD)].length,1);
+  const broken=TOOLS.replace(PICK_GUARD,'(($1.key===`Enter`||$1.key===`Tab`)){if($2.panel.hidden?').replace(SEND_GUARD,'let $1=!1;if($3&&$3.items.length)');
+  assert.notEqual(broken,TOOLS);return broken;
+}
 const SESSION = 'agent:metre:dashboard:main';
 const OTHER = {key: 'agent:metre:dashboard:s1', title: '周报草稿'};
 
@@ -86,17 +94,18 @@ async function open(browser, {sendKey, tools = TOOLS, hook = HOOK, stepTimeout =
   await tab.routeWebSocket('**/*', socket => socket.close());
   await tab.route('http://127.0.0.1:30118/**', (route) => {
     const pathname=new URL(route.request().url()).pathname;
+    if(pathname===entry)return route.fulfill({contentType:'text/javascript',body:tools});
     if(pathname.startsWith('/assets/')) return route.fulfill({path:path.join(installed.controlUiDir,'assets',path.basename(pathname))});
     return route.fulfill({contentType:'text/html',body:PAGE});
   });
   await tab.goto('http://127.0.0.1:30118/chat?session=' + encodeURIComponent(SESSION));
   await tab.evaluate(()=>sessionStorage.setItem('laolao:startup-home-seen','1'));
   await tab.evaluate((v) => { v ? localStorage.setItem('pinkie.metre.prefs.sendKey', v) : localStorage.removeItem('pinkie.metre.prefs.sendKey'); }, sendKey);
-  for (const content of [HELPER, tools, hook]) await tab.addScriptTag({content});
-  await tab.evaluate(()=>{window.b81.bridge=window.__laolaoSidebar;window.b81.owner=window.PinkieSessionTools;});
+  for (const content of [HELPER, hook]) await tab.addScriptTag({content});
+  await tab.evaluate(()=>{window.b81.bridge=window.__laolaoSidebar;});
   await tab.addScriptTag({type:'module',url:'http://127.0.0.1:30118'+entry});
-  await tab.waitForFunction(()=>window.__pinkieMetrePrefsNative===true);
-  await tab.evaluate(()=>{window.__laolaoSidebar=window.b81.bridge;if(window.PinkieSessionTools!==window.b81.owner)throw Error('session-tools changed owner');});
+  await tab.waitForFunction(()=>window.__pinkieMetrePrefsNative===true&&typeof window.PinkieSessionTools?.expandMentions==='function');
+  await tab.evaluate(()=>{window.__laolaoSidebar=window.b81.bridge;});
   return tab;
 }
 const look = (tab) => tab.evaluate(() => window.b81.look());
@@ -145,9 +154,9 @@ async function withBrowser(t, fn) {
   await fn(browser, engine);
 }
 
-test('B81 前提：两处 Enter 守卫都还在 laolao-session-tools.js，Metre 拦截也认 isComposing / 229', () => {
-  assert.ok(TOOLS.includes(PICK_GUARD), '提及弹层 Enter / Tab 选中的守卫');
-  assert.ok(TOOLS.includes(SEND_GUARD), '带提及发送的守卫');
+test('B81 前提：两处 Enter 守卫都在编译后的原生 Session Tools，Metre 拦截也认 isComposing / 229', () => {
+  assert.equal([...TOOLS.matchAll(PICK_GUARD)].length,1,'提及弹层 Enter / Tab 选中的守卫');
+  assert.equal([...TOOLS.matchAll(SEND_GUARD)].length,1,'带提及发送的守卫');
   // Native guard verified by the actual compiled module and both event orders below.
 });
 
@@ -213,8 +222,7 @@ test('B81 反例：去掉三个保留的 Enter 钩子守卫里的 229，WebKit �
 });
 
 test('B81 反例：去掉 session-tools 的 isComposing / 229 守卫，组字上屏的 Enter 就会误选中提及项（两种顺序都抓得住）', {timeout: 60_000}, async (t) => {
-  const broken = TOOLS.replace(PICK_GUARD, `(event.key === 'Enter' || event.key === 'Tab')`).replace(SEND_GUARD, `event.key === 'Enter' && !event.shiftKey && !sendingExpanded`);
-  assert.notEqual(broken, TOOLS);
+  const broken=mutateTools();
   await withBrowser(t, async (browser, engine) => {
     for (const order of ['webkit', 'chromium']) {
       const tab = await open(browser, {sendKey: 'modifier-enter', tools: broken});

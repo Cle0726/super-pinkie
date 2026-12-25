@@ -3,6 +3,7 @@ import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {openBackstageHarness,openBackstagePage} from './helpers/metre-native-backstage.mjs';
 
 const read = (name) => fs.readFileSync(new URL(`../ui/injections/${name}`, import.meta.url), 'utf8');
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
@@ -48,22 +49,20 @@ test('more menu opens permissions and invokes the existing star action', async (
   } finally { await page.close(); }
 });
 
-test('status popup exposes all four states and sync reloads history', async () => {
-  const page = await scene();
-  page.setDefaultTimeout(4000);
-  try {
-    await page.clock.install({time: new Date('2026-01-01T00:00:00Z')});
-    await page.addScriptTag({content: read('laolao-metre-backstage.js')});
-    await page.evaluate(() => { window.testActive = true; window.dispatchEvent(new Event('pinkie:run-view')); });
-    await page.clock.runFor(3100);
-    await page.clock.resume();
+test('status popup exposes all four states and sync reloads history',{timeout:90_000},async()=>{
+  const harness=await openBackstageHarness({browser});
+  let context;
+  try{
+    const native=await openBackstagePage(harness);const page=native.page;context=native.context;
+    await page.evaluate(()=>{backstageFixture.active=true;window.dispatchEvent(new Event('pinkie:run-view'));});
     await page.locator('.pk-metre-backstage').click();
-    assert.equal(await page.locator('.pk-bs__pop [data-seg]').count(), 4);
-    await page.evaluate(() => { window.finishOnRefresh = true; });
+    assert.equal(await page.locator('.pk-bs__pop [data-seg]').count(),4);
+    await page.locator('.pk-bs__sync').waitFor({timeout:5000});
+    await page.evaluate(()=>{backstageFixture.calls.length=0;backstageFixture.finishOnRefresh=true;});
     await page.locator('.pk-bs__sync').click();
-    await page.waitForFunction(() => window.testCalls.includes('chat.history'));
-    assert.equal(await page.evaluate(() => window.testActive), false);
-  } finally { await page.close(); }
+    await page.waitForFunction(()=>backstageFixture.calls.includes('chat.history'));
+    assert.equal(await page.evaluate(()=>backstageFixture.active),false);
+  }finally{try{await context?.close();}finally{await harness.close();}}
 });
 test('composer controls keep a fixed single row with a shrinkable model', async () => {
   const page = await browser.newPage({viewport: {width: 1280, height: 800}});
