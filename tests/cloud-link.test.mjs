@@ -178,6 +178,17 @@ test('the computer reconnects by itself and a newer connection replaces the old 
   await until(async () => !(await r.api('GET', '/devices')).body.devices[0].online);
 });
 
+test('however long the service is away, the computer tries again within 15 seconds', async t => {
+  const waits = [], real = globalThis.setTimeout;
+  t.after(() => { globalThis.setTimeout = real; });
+  // 每次都连不上；等待时间只记下来，不真等。
+  class Refused extends EventTarget { readyState = 3; constructor() { super(); queueMicrotask(() => this.dispatchEvent(Object.assign(new Event('close'), {code: 1006}))); } close() {} }
+  const enough = new Promise(resolve => { globalThis.setTimeout = (run, ms) => { waits.push(ms); if (waits.length < 12) queueMicrotask(run); else resolve(); return {unref() {}}; }; });
+  const l = startPhoneLink({url: 'ws://x', linkToken: 'x', gatewayUrl: 'ws://x', WebSocketImpl: Refused, identity: {}, random: () => 1});
+  await enough; l.stop();
+  assert.equal(waits[0], 1000); assert.equal(Math.max(...waits), 15_000);
+});
+
 test('a silent dead line is noticed and reconnected', async t => {
   const silent = new WebSocketServer({port: 0, host: '127.0.0.1'}); let connections = 0;
   silent.on('connection', () => { connections++; });

@@ -17,7 +17,7 @@ export function isPhoneConnect(data) {
   return frame?.type === 'req' && frame.method === 'connect' && PHONE_APPS.has(frame.params?.client?.id) && Boolean(frame.params?.device?.id && frame.params.device.publicKey);
 }
 
-export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = globalThis.WebSocket, onState = () => {}, minDelayMs = 1000, maxDelayMs = 60_000, pingMs = 30_000, isRevoked = async () => false, admit = isPhoneConnect, join, identity = loadOrCreateIdentity(), random = Math.random}) {
+export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = globalThis.WebSocket, onState = () => {}, minDelayMs = 1000, maxDelayMs = 15_000, pingMs = 30_000, isRevoked = async () => false, admit = isPhoneConnect, join, identity = loadOrCreateIdentity(), random = Math.random}) {
   let socket = null, timer = null, watchdog = null, stopped = false, attempt = 0;
   const phones = new Map();
   let joins = [];
@@ -168,6 +168,7 @@ export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = glob
       // 离线期间被下线的话，连接只会被拒绝，看不出原因，要另外问一次。
       if (!opened && await isRevoked().catch(() => false)) return stopped || end('removed');
       if (stopped) return;
+      // 最长隔 15 秒：手机那边最多隔 8 秒就试，电脑隔久了服务器好了手机还得干等。
       const delay = Math.min(maxDelayMs, minDelayMs * 2 ** Math.min(attempt++, 10));
       timer = setTimeout(connect, delay / 2 + random() * delay / 2);
       timer.unref?.();
