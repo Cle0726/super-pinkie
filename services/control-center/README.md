@@ -74,3 +74,15 @@
 - `GET api/services` → `[{id,name,ok,since,detail}]`、`{disk,memory}` 合在 `{services:[…],host:{diskPercent,memoryPercent},backupAt}`
 
 字段要改先在这里改，再告诉对方。
+
+## 参数（`#/params` 页）
+保存后后端回读一遍，读到的和写的一样才算生效；不一样返回 502 `NOT_APPLIED`。
+- `GET api/settings` → `{groups:[{id,name,error,items:[{id,label,type:"bool"|"int"|"num"|"text"|"choice",value,def,min,max,unit,choices,nullable,tier,pending}]}]}`；`PATCH api/settings` `{id,value}`（`nullable` 的给 null = 跟全局）
+- `GET api/tiers`；`PATCH api/tiers/:id` `{weekly?, models?}`（null = 默认）；`POST api/tiers/:id/apply`：长期和免费会员重开一期换新额度 → `{done,skipped}`
+- `GET api/prices` → 每百万 token 美元价；`PATCH` `{model,input,output}` 或 `{model,restore:true}`。分时价、按次价只读
+- `GET` / `PUT api/prompt` `{enabled,text}`：总预设提示词，写进会员线路
+- `GET` / `PUT api/payment` `{enabled,methods:[{name,account,note,qr}]}`
+- 线路多了 `priority, weight, mapping:[{from,to}], maxOutput, prompt`，`PATCH api/channels/:id` 都能改
+
+提示词和回复长度上限写在中转站线路的 `setting.system_prompt` 和 `param_override.operations`（`description` 是 `pinkie:prompt` / `pinkie:cap`），别人写的不动。
+`pending` 不空 = 这一项要连接服务（cloud-link）认得才起作用，它的 `/health` 里要有 `features:["console-settings"]`。
