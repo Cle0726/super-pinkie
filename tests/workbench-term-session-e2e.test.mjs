@@ -8,6 +8,7 @@
 //   3. terminal.list 里没有的 id 恢复时丢掉，面板显示「打开终端」，不 attach、不自动开。
 //   4. 模型侧没有路径调到 terminal.input：假网关收到的 input 只有面板按键和开终端后那一行 cd。
 // 第 9 个会话的 LRU 在 tests/workbench-term-wire.test.mjs 用假网关测，这里不开 9 个。
+import {workbenchStyle} from '../tools/study-desk/workbench-style.mjs';
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -42,7 +43,7 @@ async function launch(t) {
   return b;
 }
 
-const html = `<!doctype html><html data-laolao-mode="project"><head><link rel="stylesheet" href="/laolao-workbench.css"></head><body>
+const html = `<!doctype html><html data-laolao-mode="project"><head><link rel="stylesheet" href="/native-workbench-fixture.css"></head><body>
 <main class="content content--chat" style="position:fixed;inset:0;overflow:auto"><openclaw-chat-pane active><div class="chat-thread"></div></openclaw-chat-pane></main></body></html>`;
 
 async function open(browser) {
@@ -50,6 +51,7 @@ async function open(browser) {
   tab.setDefaultTimeout(10_000);
   await tab.route(`${ORIGIN}/**`, route => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/native-workbench-fixture.css') return workbenchStyle().then(body => route.fulfill({contentType: 'text/css', body}));
     if (url.pathname === '/chat') return route.fulfill({contentType: 'text/html; charset=utf-8', body: html});
     const file = fileURLToPath(new URL('../ui/injections' + url.pathname, import.meta.url));
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return route.fulfill({status: 404, body: ''});

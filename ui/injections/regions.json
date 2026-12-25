@@ -27,7 +27,6 @@
         "laolao-quiet.js",
         "laolao-tuning.js",
         "laolao-icons.css",
-        "laolao-native.js",
         "laolao-theme.css",
         "laolao-classic-shell.css",
         "laolao-classic-shell.js",
@@ -56,7 +55,6 @@
         ".laolao-sidebar"
       ],
       "allowedCrossRegionCss": [
-        "laolao-workbench.css"
       ],
       "files": [
         "laolao-sidebar.css",
@@ -91,7 +89,6 @@
         ".chat-controls__inline-select-menu"
       ],
       "allowedCrossRegionCss": [
-        "laolao-workbench.css"
       ],
       "files": [
         "laolao-model-picker.css",
@@ -150,7 +147,6 @@
         "laolao-cle-ink.js",
         "laolao-cle-kit.js",
         "laolao-cle-steps.js",
-        "laolao-skill-install.css",
         "laolao-skill-install.js",
         "laolao-side-by-side.js"
       ]
@@ -211,7 +207,6 @@
         "laolao-study-desk.css"
       ],
       "files": [
-        "laolao-workbench.css",
         "laolao-workbench.js",
         "laolao-workbench-term.js"
       ]
@@ -254,8 +249,7 @@
         ".laolao-splash"
       ],
       "allowedCrossRegionCss": [
-        "laolao-study-desk.css",
-        "laolao-workbench.css"
+        "laolao-study-desk.css"
       ],
       "files": [
         "laolao-companion.css",
@@ -276,7 +270,6 @@
         ".pk-whiteboard-entry"
       ],
       "files": [
-        "laolao-whiteboard.css",
         "laolao-whiteboard.js"
       ]
     }

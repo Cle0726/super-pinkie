@@ -5,6 +5,7 @@
 //   2. 点「打开」在真实工作台里开标签，只读标记照后端 pinkie.fs.read 的 readOnly；点「改动」进差异视图（没有 git 时退回开标签）。
 //   3. 工作台不在（窗口 < 600）时不硬挤出来，行里说一句为什么。
 //   4. 离开 Metre 整行拿掉；其他模式一个字不动（反例）。
+import {workbenchStyle} from '../tools/study-desk/workbench-style.mjs';
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -84,12 +85,13 @@ async function launch(t) {
 const group = index => `<div class="chat-group assistant" id="g${index}"><div class="chat-group-messages">
 <div class="chat-bubble" data-message-id="msg:assistant:${history[index].timestamp}:${index}"><div class="chat-text"><p>${history[index].content[0].text}</p></div></div>
 <div class="chat-group-footer"></div></div></div>`;
-const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><head><link rel="stylesheet" href="/laolao-workbench.css"></head><body>
+const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><head><link rel="stylesheet" href="/native-workbench-fixture.css"></head><body>
 <main class="content content--chat" style="position:fixed;inset:0;overflow:auto"><openclaw-chat-pane active><div class="chat-thread" style="width:640px"><div class="chat-thread-inner">${group(11)}${group(13)}</div></div></openclaw-chat-pane></main></body></html>`;
 async function open(browser, mode, {width = 1280, git = true, statusDelay = 0} = {}) {
   const tab = await browser.newPage({viewport: {width, height: 800}});
   const answer = route => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/native-workbench-fixture.css') return workbenchStyle().then(body => route.fulfill({contentType: 'text/css', body}));
     if (url.pathname === '/chat') return route.fulfill({contentType: 'text/html; charset=utf-8', body: page(mode)});
     // 工作台从页面目录取 Monaco 和自己的样式（BASE = 页面目录）；照真包一样从 ui/injections 给。以前一律 404，文本标签变成「编辑器加载失败」，CI 上这几条一直是红的。
     const file = fileURLToPath(new URL('../ui/injections' + url.pathname, import.meta.url));

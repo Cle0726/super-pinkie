@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
+import {workbenchRules} from '../tools/study-desk/workbench-style.mjs';
 import {findSkinRules, selectorKey} from './helpers/native-skin-style.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -73,18 +74,14 @@ test('P2-N1 夜间未来周格 opacity 提到 .68，白天仍是 .4', async () =
   }
 });
 
-test('P1-N5 工作台分屏：项目路径限宽、模型选择器保留可读最小宽度，不再挤成「H」', () => {
-  const css = read('ui/injections/laolao-workbench.css');
-  const model = css.split('\n').find(line => line === 'html[data-pinkie-wb="on"] .chat-composer-model-control { max-width: 150px; min-width: 76px; }');
-  assert.ok(model, '开着工作台时模型选择器要保留 min-width:76px，模型名才不会缩成一个字母');
-  const scope = css.split('\n').find(line => line.includes('html[data-pinkie-wb="on"][data-laolao-mode="project"] #laolao-project-scope'));
-  assert.ok(scope, '缺少项目模式下 #laolao-project-scope 限宽规则');
-  assert.match(scope, /max-width: 84px/);
-  assert.match(scope, /overflow: hidden/);
-  assert.match(scope, /text-overflow: ellipsis/);
-  assert.match(scope, /white-space: nowrap/);
-  // 限制项目路径不应依赖新增 !important。
-  assert.doesNotMatch(scope, /!important/, '项目路径限宽不要用 !important');
+test('P1-N5 工作台分屏：项目路径限宽、模型选择器保留可读最小宽度，不再挤成「H」', async () => {
+  const base = 'html[data-pinkie-wb="on"]';
+  const [model] = await workbenchRules(base + ' .chat-composer-model-control');
+  assert.equal(model.decl['max-width'], '150px');
+  assert.equal(model.decl['min-width'], '76px');
+  const [scope] = await workbenchRules(base + '[data-laolao-mode="project"] #laolao-project-scope');
+  for(const [key,value] of Object.entries({'max-width':'84px',overflow:'hidden','text-overflow':'ellipsis','white-space':'nowrap'})) assert.equal(scope.decl[key],value,key);
+  assert.doesNotMatch(scope.body,/!important/);
 });
 
 test('P2-N5 Metre 引擎菜单滚动区补 padding-bottom，最后一项不再被底部渐变裁半', () => {
@@ -109,7 +106,6 @@ test('本波剩余注入文件的行数与 !important 计数与基线/例外一�
   assert.equal(fs.existsSync(path.join(ROOT, retired)), false, '奖励层旧表已由内核接管');
   assert.equal(Object.hasOwn(baseline.injections, retired), false, '已退役的旧表不再占用棘轮基线');
   const files = [
-    'ui/injections/laolao-workbench.css',
     'ui/injections/laolao-metre-engine.css',
     'ui/injections/laolao-whiteboard.js',
   ];

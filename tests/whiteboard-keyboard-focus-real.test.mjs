@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
+import {mountControlStyles} from './helpers/control-ui-native.mjs';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
-const asset = ext => fileURLToPath(new URL('../ui/injections/laolao-whiteboard.' + ext, import.meta.url));
+const whiteboard = fileURLToPath(new URL('../ui/injections/laolao-whiteboard.js', import.meta.url));
 
 test('whiteboard editing shortcuts leave IME candidate confirmation and cancellation alone', async () => {
-  const browser = await launchRealBrowser();
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   try {
     for (const width of [390, 820]) for (const night of [false, true]) {
       const page = await browser.newPage({viewport: {width, height: 840}, colorScheme: night ? 'dark' : 'light'});
@@ -18,8 +19,8 @@ test('whiteboard editing shortcuts leave IME candidate confirmation and cancella
           document.documentElement.toggleAttribute('data-pinkie-night', dark);
           window.__laolaoSidebar = {gwRequest: async () => ({ok: true, items: [], applied: []})};
         }, night);
-        await page.addStyleTag({path: asset('css')});
-        await page.addScriptTag({path: asset('js')});
+        await mountControlStyles(page);
+        await page.addScriptTag({path: whiteboard});
         await page.locator('.pk-whiteboard-entry').focus();
         await page.keyboard.press('Enter');
         const canvas = page.locator('.pk-whiteboard__svg'), editor = page.locator('.pk-whiteboard__edit');

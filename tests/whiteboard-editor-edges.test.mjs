@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
+import {mountControlStyles} from './helpers/control-ui-native.mjs';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
-const asset = ext => fileURLToPath(new URL('../ui/injections/laolao-whiteboard.' + ext, import.meta.url));
+const whiteboard = fileURLToPath(new URL('../ui/injections/laolao-whiteboard.js', import.meta.url));
 
 test('whiteboard editors stay on the canvas without moving the underlying item', async () => {
-  const browser = await launchRealBrowser();
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   try {
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
     await page.route('**/*', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><body></body>'}));
@@ -15,8 +16,8 @@ test('whiteboard editors stay on the canvas without moving the underlying item',
     await page.evaluate(() => {
       window.__laolaoSidebar = {gwRequest: async () => ({ok: true, items: [], applied: []})};
     });
-    await page.addStyleTag({path: asset('css')});
-    await page.addScriptTag({path: asset('js')});
+    await mountControlStyles(page);
+    await page.addScriptTag({path: whiteboard});
     await page.locator('.pk-whiteboard-entry').click();
     const canvas = page.locator('.pk-whiteboard__svg');
     const editor = page.locator('.pk-whiteboard__edit');

@@ -84,41 +84,28 @@ test('W8-2：Metre 样式不新增 !important，行数不超 321', () => {
 });
 
 // ---------------------------------------------------------------- 3. workbench composer
-const WORKBENCH = read('ui/injections/laolao-workbench.css');
+import {workbenchRules} from '../tools/study-desk/workbench-style.mjs';
 
-test('W8-3：分屏时模型名标签放宽，模型名不再被挤成「H」', () => {
-  const label = ruleBody(WORKBENCH, 'html[data-pinkie-wb="on"] .chat-composer-model-control .chat-controls__inline-select-label');
-  assert.match(label, /max-width: 120px/, '模型名标签最大宽放宽到 120px');
-  assert.doesNotMatch(label, /max-width: 104px/, '旧的 104px 上限不够用');
-  // 模型控件本身保留 Wave 6 的 150px / 76px（Wave 6 测试会逐字比对这一行）。
-  const control = ruleBody(WORKBENCH, 'html[data-pinkie-wb="on"] .chat-composer-model-control');
-  assert.match(control, /max-width: 150px/, '模型控件最大宽保持 150px');
-  assert.match(control, /min-width: 76px/, '模型控件最小宽保持 76px');
-  // 项目模式（Round 3 出问题的正是分屏 344px 对话栏）单独放宽到 175px / 112px。
-  const project = ruleBody(WORKBENCH, 'html[data-pinkie-wb="on"][data-laolao-mode="project"] .chat-composer-model-control');
-  assert.match(project, /max-width: 175px/, '项目模式模型控件最大宽 175px');
-  assert.match(project, /min-width: 112px/, '项目模式模型控件最小宽 112px，模型列不再只剩 59px');
-  assert.doesNotMatch(project, /!important/, '不要用 !important');
+test('W8-3：分屏模型控件、项目模式最小宽与紧凑图标保持原生契约', async () => {
+  const base = 'html[data-pinkie-wb="on"]';
+  for (const [selector, expected] of [
+    [base + ' .chat-composer-model-control .chat-controls__inline-select-label', {'max-width':'120px'}],
+    [base + ' .chat-composer-model-control', {'max-width':'150px', 'min-width':'76px'}],
+    [base + '[data-laolao-mode="project"] .chat-composer-model-control', {'max-width':'175px','min-width':'112px'}],
+    [base + ' .agent-chat__input :is(.pinkie-tray-btn > span, .pinkie-chip--mode:not(.pinkie-baton) > span)', {display:'none'}],
+    [base + ' .agent-chat__input :is(.pinkie-tray-btn, .pinkie-chip--mode:not(.pinkie-baton))', {'padding-inline':'6px'}],
+  ]) {
+    const rules = await workbenchRules(selector);
+    assert.equal(rules.length, 1, selector);
+    for (const [prop, value] of Object.entries(expected)) assert.equal(rules[0].decl[prop], value, selector + ' ' + prop);
+    assert.doesNotMatch(rules[0].body, /!important/);
+  }
+  // Do not hide the Metre Baton via an extra unrestricted rule.
+  assert.deepEqual(await workbenchRules(base + ' .agent-chat__input :is(.pinkie-tray-btn > span, .pinkie-chip--mode > span)'), []);
 });
 
-test('W8-3：工作台开启时「工具」/「工作程度」收成图标，Metre 的 .pinkie-baton 不受影响', () => {
-  const hide = ruleBody(WORKBENCH, 'html[data-pinkie-wb="on"] .agent-chat__input :is(.pinkie-tray-btn > span, .pinkie-chip--mode:not(.pinkie-baton) > span)');
-  assert.match(hide, /display: none/, '文字要收起，只留图标');
-  assert.match(hide, /:not\(\.pinkie-baton\)/, '模式按钮必须排除 .pinkie-baton');
-  const pad = ruleBody(WORKBENCH, 'html[data-pinkie-wb="on"] .agent-chat__input :is(.pinkie-tray-btn, .pinkie-chip--mode:not(.pinkie-baton))');
-  assert.match(pad, /padding-inline: 6px/, '图标态左右内边距收到 6px');
-  // 紧凑规则里不能出现裸 .pinkie-chip--mode（会连 Metre 的 Baton 一起藏）。
-  const compactLine = WORKBENCH.split('\n').find(line => line.includes('.pinkie-chip--mode:not(.pinkie-baton) > span'));
-  assert.ok(compactLine, '缺少紧凑图标规则');
-  assert.doesNotMatch(compactLine, /\.pinkie-chip--mode > span/, '不能把 .pinkie-baton 的文字也藏掉');
-  // 不新增 !important。
-  assert.doesNotMatch(hide, /!important/);
-  assert.doesNotMatch(pad, /!important/);
-});
-
-test('W8-3：workbench 行数与 !important 计数不超过棘轮上限', () => {
-  assert.ok(countLines(WORKBENCH) <= allowed('ui/injections/laolao-workbench.css', 'lines'),
-    `laolao-workbench.css 超过 ${allowed('ui/injections/laolao-workbench.css', 'lines')} 行：${countLines(WORKBENCH)}`);
-  assert.ok(countImportant(WORKBENCH) <= allowed('ui/injections/laolao-workbench.css', 'important'),
-    `laolao-workbench.css 的 !important 超过 ${allowed('ui/injections/laolao-workbench.css', 'important')}：${countImportant(WORKBENCH)}`);
+test('W8-3：工作台样式由内核接管，旧文件和棘轮条目均不存在', () => {
+  const file = 'ui/injections/laolao-workbench.css';
+  assert.equal(fs.existsSync(path.join(ROOT,file)), false);
+  assert.equal(Object.hasOwn(baseline.injections,file), false);
 });
