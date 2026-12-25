@@ -5,6 +5,7 @@
 //
 // 就绪后往 <work>/ready.json 写 {}。之后每行标准输入是一条命令，结果写到 <work>/reply.json：
 //   status        pinkie.live.status
+//   outage <秒>   服务器维护：先断开所有连接、谁都连不上，再有一小段只回 502，然后恢复
 import fs from 'node:fs';
 import http from 'node:http';
 import https from 'node:https';
@@ -31,6 +32,8 @@ async function answer({said, called}) {
   if (said.includes('submit my work')) return called ? {text: '已经发到你手机上了，等你点头。'} : {tool: 'phone_card', args: {title: '把作品发给组委会', body: '您好，附件是参赛作品，请查收。', details: [{label: '收件人', value: 'contest@example.com'}, {label: '附件', value: '作品.pdf'}], editable: true, action: '发送'}};
   if (said.includes('我的选择：视频')) return {text: '那就先做视频。'};
   if (said.includes('【确认卡】')) return {text: '作品已经发出去了。'};
+  if (said.includes('tell me slowly')) return {pieces: ['开头一句。', '第二句。', '第三句。', '第四句。', '第五句。', '第六句。', '第七句。', '最后一句。'], everyMs: 2500};
+  if (said.includes('are you back')) return {text: '我回来了。'};
   if (said.includes('pick for me')) return called ? {text: '等你选。'} : {tool: 'ask_user', args: {question: '先做哪个？', options: [{label: '海报'}, {label: '视频'}]}};
   if (said.includes('use the computer') && called < 40) { await new Promise(resolve => setTimeout(resolve, 2500)); return {tool: 'computer', args: {action: 'get_desktop_state', arguments: {}}}; }
   return {text: '知道了。'};
@@ -91,12 +94,18 @@ const linkPort = await listen(link.server);
 // 和线上的 nginx 一样分流：/pinkie/ 和带连接凭证的升级请求给连接服务，其余给账号服务。
 const toAccount = req => /^\/pinkie\/v1\/(signup|password)(\/|\?|$)/.test(req.url);
 const toLink = req => !toAccount(req) && req.url.startsWith('/pinkie/') || req.headers.upgrade && req.headers['x-pinkie-link'];
+// 维护时的样子：down 是机器关着，starting 是 nginx 起来了、后面的服务还没起来。
+let service = 'up';
+const open = new Set();
 const front = make => {
   const server = make((req, res) => {
+    if (service !== 'up') { req.resume(); return res.writeHead(502).end(); }
     const up = http.request({host: '127.0.0.1', port: toLink(req) ? linkPort : relayPort, method: req.method, path: req.url, headers: req.headers}, got => { res.writeHead(got.statusCode, got.headers); got.pipe(res); });
     up.on('error', () => res.destroy()); req.pipe(up);
   });
+  server.on('connection', socket => { if (service === 'down') return socket.destroy(); open.add(socket); socket.on('close', () => open.delete(socket)); });
   server.on('upgrade', (req, socket, head) => {
+    if (service !== 'up') return socket.end('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
     const up = net.connect(linkPort, '127.0.0.1', () => {
       const lines = []; for (let i = 0; i < req.rawHeaders.length; i += 2) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
       up.write(`${req.method} ${req.url} HTTP/1.1\r\n${lines.join('\r\n')}\r\n\r\n`); up.write(head); up.pipe(socket); socket.pipe(up);
@@ -149,7 +158,11 @@ for await (const line of readline.createInterface({input: process.stdin})) {
   let reply;
   try {
     if (line === 'status') reply = await call('pinkie.live.status');
-    else reply = {error: 'unknown'};
+    else if (/^outage \d+$/.test(line)) {
+      const pause = seconds => new Promise(resolve => setTimeout(resolve, seconds * 1000));
+      service = 'down'; for (const socket of open) socket.destroy();
+      await pause(Number(line.split(' ')[1])); service = 'starting'; await pause(10); service = 'up'; reply = {ok: true};
+    } else reply = {error: 'unknown'};
   } catch (error) { reply = {error: String(error.message).slice(0, 500)}; }
   fs.writeFileSync(path.join(work, 'reply.tmp'), JSON.stringify(reply)); fs.renameSync(path.join(work, 'reply.tmp'), path.join(work, 'reply.json'));
 }
