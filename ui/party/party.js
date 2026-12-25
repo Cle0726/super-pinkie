@@ -273,7 +273,7 @@
   async function boot(){
     try{
       const data=await api('/api/bootstrap');state.token=data.token;state.agents=data.agents;state.rooms=data.rooms;
-      if(!data.roomManagement||data.partyExperience!==3){progress(entranceProgress,'派对组件已更新，请退出并重新打开「超級碧琪」完成切换。');return;}
+      if(!data.roomManagement||data.partyExperience!==3){progress(entranceProgress,'派对组件已更新，请退出并重新打开 Super Pinkie 完成切换。');return;}
       if(/^https?:\/\//.test(data.gatewayURL||'')){$('back-app').href=data.gatewayURL;$('splash-back').href=data.gatewayURL;}
       progress(35,'伙伴名单到啦，碧琪核对一下座位。');
       await Promise.all([entranceArt,criticalArt]);

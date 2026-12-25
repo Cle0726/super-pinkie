@@ -2,7 +2,7 @@
 
 ## 推荐：使用快速启动版（onedir）
 
-从 GitHub Releases 下载并解压 `super-pinkie-windows-<版本>-portable.zip`，运行 `超級碧琪\\超級碧琪.exe`。成品已内置固定版本的 Node.js、C.le. 兼容内核、Python 依赖、网关和全部本机服务，不需要安装 Git、Node.js、Python 或额外 Agent 内核。onedir 版本把运行时放在程序目录旁，不会像旧单文件 EXE 那样在每次启动时把数百 MB 解压到 `_MEI*` 临时目录，因此启动明显更快。
+从 GitHub Releases 下载并解压 `super-pinkie-windows-<版本>-portable.zip`，运行 `超級碧琪\\超級碧琪.exe`（文件名暂时保留中文，应用里显示 Super Pinkie）。成品已内置固定版本的 Node.js、C.le. 兼容内核、Python 依赖、网关和全部本机服务，不需要安装 Git、Node.js、Python 或额外 Agent 内核。onedir 版本把运行时放在程序目录旁，不会像旧单文件 EXE 那样在每次启动时把数百 MB 解压到 `_MEI*` 临时目录，因此启动明显更快。
 
 Release 中仍提供 `super-pinkie-windows-<版本>.exe` 兼容版；它便于单文件分发，但每次启动都需要解压内置运行时，启动较慢。
 

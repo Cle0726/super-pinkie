@@ -33,7 +33,7 @@ internal interface IShellLinkW {
 }
 
 internal static class Integration {
-    internal const string Product = "超级碧琪";
+    internal const string Product = "Super Pinkie";
     internal const string Exe = "超級碧琪.exe";
     const string Key = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\SuperPinkie.Windows";
     internal static string Program(string folder) { return Path.Combine(folder, "App", Exe); }

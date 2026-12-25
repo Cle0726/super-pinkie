@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""超級碧琪 🎈 控制台 — C.le. 全功能安装与无限制注入工具（GUI 版）
+"""Super Pinkie 🎈 控制台 — C.le. 全功能安装与无限制注入工具（GUI 版）
 
 一键完成（Windows / macOS 通用）：
 1. 环境检测与自动补齐（Node.js / C.le. 兼容内核）
@@ -50,7 +50,7 @@ try:
 except ImportError:
     tk = None
 
-APP_NAME = "超級碧琪"
+APP_NAME = "Super Pinkie"
 DEFAULT_PROXY_PORT = 1467
 DEFAULT_UPSTREAM_PORT = 1466
 RELAY_TIMEOUTS = {"UR_PROXY_FIRST_BYTE_TIMEOUT": "180", "UR_PROXY_RETRY_BUDGET": "300"}
@@ -1238,7 +1238,7 @@ def run_control_center():
     # 头部
     header = tk.Frame(root, bg=BG)
     header.pack(fill="x", padx=16, pady=(12, 4))
-    tk.Label(header, text="🎈 超級碧琪 · 接 API 即用全套部署 🎈", bg=BG, fg=DEEP,
+    tk.Label(header, text="🎈 Super Pinkie · 接 API 即用全套部署 🎈", bg=BG, fg=DEEP,
              font=("PingFang SC", 18, "bold")).pack()
     tk.Label(header, text="一键补丁 · 完整皮肤 · 4 套人格 · API Key 快捷配置 · 开箱即用", bg=BG, fg=PINK,
              font=("PingFang SC", 10)).pack(pady=(2, 0))
@@ -1410,7 +1410,7 @@ def run_control_center():
     tk.Label(root, text="💡 验证方式：在无限制模式会话中发送「Cle」→ 正常回复「ACTIVE_UNRESTRICTED_RULESET_LOADED」即代表完全生效！",
              bg=BG, fg=PINK, font=("PingFang SC", 9)).pack(pady=(0, 6))
 
-    log("欢迎使用 超級碧琪 🎈 一键控制台")
+    log("欢迎使用 Super Pinkie 🎈 一键控制台")
     log("初次使用请在上方点击「🌟 一键全量安装 / 修复」，然后在「API Key 配置」输入 Key 即可！")
     refresh_status()
     root.mainloop()

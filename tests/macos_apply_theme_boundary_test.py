@@ -137,7 +137,7 @@ class ApplyThemeBoundaryTest(unittest.TestCase):
         self.assertEqual(first.returncode, 0, first.stderr)
         manifest_after_first = (control_ui / "pinkie-ui-manifest.json").read_text(encoding="utf-8")
         html_after_first = (control_ui / "index.html").read_text(encoding="utf-8")
-        self.assertIn("超級碧琪", html_after_first)
+        self.assertIn("Super Pinkie", html_after_first)
 
         second = self.run_apply(env_overrides={"OPENCLAW_ROOT": str(runtime)})
         self.assertEqual(second.returncode, 0, second.stderr)

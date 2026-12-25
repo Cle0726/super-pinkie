@@ -64,7 +64,7 @@ class HelperVisibilityTest(unittest.TestCase):
         self.assertIn("$window.Add_Loaded({ Show-Foreground $window })", PROGRESS_WINDOW_PS)
         self.assertIn("ShowWindow($handle, 1)", PROGRESS_WINDOW_PS)
         self.assertIn("SetForegroundWindow", PROGRESS_WINDOW_PS)
-        self.assertIn("$_.MainWindowTitle -eq '超級碧琪'", PROGRESS_WINDOW_PS)
+        self.assertIn("@('Super Pinkie', '超級碧琪') -contains $_.MainWindowTitle", PROGRESS_WINDOW_PS)
         self.assertIn("$data.state -eq 'problem'", PROGRESS_WINDOW_PS)
         self.assertIn("$script:ownerId = [int]$data.owner", PROGRESS_WINDOW_PS)
 
@@ -364,7 +364,7 @@ class ProbeVisibilityTest(unittest.TestCase):
 
     def test_gaps_over_three_seconds_are_found(self):
         samples = [{"t": t, "titles": titles} for t, titles in (
-            (0, ["超級碧琪"]), (1, []), (2, []), (3, ["超級碧琪更新"]),   # 2 s: fine
+            (0, ["超級碧琪"]), (1, []), (2, []), (3, ["Super Pinkie 更新"]),   # 2 s: fine
             (4, []), (5, []), (6, []), (7, []), (8, []), (9, ["超級碧琪"]),  # 5 s: a gap
             (10, []), (11, []), (12, []), (13, []), (14, []))]               # still open at the end
         self.assertEqual(probe.visibility_gaps(samples), [(4, 9, 5), (10, 14, 4)])
@@ -411,8 +411,8 @@ class ProbeVisibilityTest(unittest.TestCase):
         self.assertIn('summary["note_wait_seconds"] = wait_for_note(state / "updates/last-failure.json")', source)
 
     def test_watch_samples_screenshots_and_spots_the_failure_window(self):
-        frames = iter([[], [{"hwnd": 1, "title": "超級碧琪更新"}],
-                       [{"hwnd": 2, "title": "超級碧琪更新 · 没有装上"}]])
+        frames = iter([[], [{"hwnd": 1, "title": "Super Pinkie 更新"}],
+                       [{"hwnd": 2, "title": "Super Pinkie 更新 · 没有装上"}]])
         saved = []
         image = mock.Mock(); image.save.side_effect = lambda path: saved.append(Path(path).name)
         with tempfile.TemporaryDirectory() as folder:
@@ -423,7 +423,7 @@ class ProbeVisibilityTest(unittest.TestCase):
         self.assertEqual(watch.failure_window["hwnd"], 2)
         self.assertEqual(len(saved), 3)  # first tick + two new windows
         self.assertTrue(all(re.match(r"\d{4}\.\ds-(tick|new-window)\.png", name) for name in saved))
-        self.assertIn("超級碧琪更新 · 没有装上", watch.report()["titles_seen"])
+        self.assertIn("Super Pinkie 更新 · 没有装上", watch.report()["titles_seen"])
 
 
 class PinkieLookTest(unittest.TestCase):
@@ -442,10 +442,10 @@ class PinkieLookTest(unittest.TestCase):
             self.assertIn(needed, xaml)
 
     def test_progress_and_failure_windows_use_the_card_and_the_art(self):
-        self.assertIn("New-PinkieWindow '超級碧琪更新' $heading", PROGRESS_WINDOW_PS)
+        self.assertIn("New-PinkieWindow 'Super Pinkie 更新' $heading", PROGRESS_WINDOW_PS)
         self.assertIn("Set-PinkieArt $mascot 'working'", PROGRESS_WINDOW_PS)
         for helper in (WindowsUpdater._directory_helper_source(), WindowsUpdater._helper_source()):
-            self.assertIn("New-PinkieWindow '超級碧琪更新 · 没有装上'", helper)
+            self.assertIn("New-PinkieWindow 'Super Pinkie 更新 · 没有装上'", helper)
             self.assertIn("$script:PinkieArtDir = Join-Path $UpdateRoot 'art'", helper)
             self.assertIn("'oops'", helper)
 

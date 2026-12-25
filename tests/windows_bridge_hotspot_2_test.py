@@ -184,7 +184,7 @@ class RunNotifyFieldsDamagedPayloadTests(unittest.TestCase):
     def test_a_non_dict_payload_falls_back_to_all_defaults(self):
         for payload in (["title"], "not a dict", 42):
             with self.subTest(payload=payload):
-                self.assertEqual(("超級碧琪", "", ""), run_notify_fields(payload))
+                self.assertEqual(("Super Pinkie", "", ""), run_notify_fields(payload))
 
     def test_non_string_field_values_are_stringified_not_rejected(self):
         title, body, session_key = run_notify_fields(

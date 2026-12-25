@@ -94,7 +94,7 @@ def main():
         version, size, longest, sha = verify_release(args.portable, saved)
         generated = tmp / "Build.cs"
         generated.write_text(f'''[assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
-[assembly:System.Reflection.AssemblyProduct("超级碧琪")]
+[assembly:System.Reflection.AssemblyProduct("Super Pinkie")]
 [assembly:System.Reflection.AssemblyVersion("{version}.0")]
 internal static class Build {{
     internal const string Version = "{version}", Hash = "{sha}";
@@ -109,7 +109,7 @@ internal static class Build {{
             raise FileExistsError(target)
         compile_exe(tmp / name, [generated, HERE / "Integration.cs", HERE / "Setup.cs"],
                     {"Portable": args.portable.resolve(), "Remove": remove, "Wizard": HERE / "Wizard.xaml",
-                     "Buddy": ROOT / "ui/assets/laolao-pinkie-buddy-chat-happy.png"}, ui=True, test=args.test_build)
+                     "Logo": ROOT / "ui/assets/PinkieAppIcon.png"}, ui=True, test=args.test_build)
         (tmp / name).replace(target)
         print(target, digest(target))
 

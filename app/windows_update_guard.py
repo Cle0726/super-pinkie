@@ -453,7 +453,7 @@ def show_guard_dialog(title, body, is_critical=False):
     try:
         import ctypes
         flags = (0x10 if is_critical else 0x30) | 0x10000 | 0x40000
-        ctypes.windll.user32.MessageBoxW(None, message, "超級碧琪", flags)
+        ctypes.windll.user32.MessageBoxW(None, message, "Super Pinkie", flags)
     except Exception:
         pass
 

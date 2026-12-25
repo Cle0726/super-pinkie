@@ -18,7 +18,7 @@ exec >>"$LOG_FILE" 2>&1
 
 notify() {
   local message="$1"
-  /usr/bin/osascript -e "display notification \"${message//\"/\\\"}\" with title \"超級碧琪\"" >/dev/null 2>&1 || true
+  /usr/bin/osascript -e "display notification \"${message//\"/\\\"}\" with title \"Super Pinkie\"" >/dev/null 2>&1 || true
 }
 
 # The progress card is a second process started by the App before it exits.

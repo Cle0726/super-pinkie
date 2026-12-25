@@ -29,7 +29,7 @@ class ShowUpdateInProgressBoundaryTests(unittest.TestCase):
         args = library.user32.MessageBoxW.call_args.args
         self.assertIsNone(args[0])
         self.assertIn('2.5.51', args[1])
-        self.assertEqual(args[2], '超級碧琪')
+        self.assertEqual(args[2], 'Super Pinkie')
         self.assertEqual(args[3], 0x40)
 
     def test_log_is_written_with_the_version_regardless_of_message_box_outcome(self):

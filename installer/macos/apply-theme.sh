@@ -83,7 +83,7 @@ apply_ui_skin() {
   fi
 
   # Branding changes here contain no inline-script edits.
-  perl -0pi -e 's{<title>[^<]*</title>}{<title>超級碧琪</title>}' "$index_file"
+  perl -0pi -e 's{<title>[^<]*</title>}{<title>Super Pinkie</title>}' "$index_file"
 }
 
 apply_bundle_icon() {

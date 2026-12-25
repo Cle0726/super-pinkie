@@ -63,7 +63,8 @@ Path(result).write_text(json.dumps(outcome, ensure_ascii=False), encoding="utf-8
 '''
 
 
-APP_TITLE = "超級碧琪"
+# Old releases title their window 超級碧琪, new ones Super Pinkie.
+APP_TITLES = ("超級碧琪", "Super Pinkie")
 FAILURE_TITLE = "没有装上"
 GAP_LIMIT = 3.0
 
@@ -78,7 +79,7 @@ def visible_windows():
         if not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd):
             return True
         title = win32gui.GetWindowText(hwnd)
-        if APP_TITLE in title:
+        if any(name in title for name in APP_TITLES):
             left, top, right, bottom = win32gui.GetWindowRect(hwnd)
             if right - left > 40 and bottom - top > 40:
                 found.append({"hwnd": hwnd, "title": title})
@@ -86,6 +87,33 @@ def visible_windows():
 
     win32gui.EnumWindows(collect, None)
     return found
+
+
+def app_shown(samples):
+    return bool(samples) and any(name in title for title in samples[-1]["titles"] for name in APP_TITLES)
+
+
+# Runs inside the isolated profile, so it sees the same Desktop as the App.
+SHORTCUT = r"""
+import sys, pythoncom
+from pathlib import Path
+from win32com.shell import shell, shellcon
+desktop = Path(shell.SHGetFolderPath(0, shellcon.CSIDL_DESKTOPDIRECTORY, None, 0))
+if len(sys.argv) > 1:
+    link = pythoncom.CoCreateInstance(shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IShellLink)
+    link.SetPath(sys.argv[1])
+    link.QueryInterface(pythoncom.IID_IPersistFile).Save(str(desktop / "超級碧琪.lnk"), True)
+print(desktop)
+print("\n".join(sorted(p.name for p in desktop.glob("*.lnk"))))
+"""
+
+
+def desktop_shortcuts(env, create=None):
+    """(Desktop folder, shortcut names); optionally first add the old-named one."""
+    result = subprocess.run([sys.executable, "-X", "utf8", "-c", SHORTCUT, *([str(create)] if create else [])],
+                            env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+    lines = result.stdout.splitlines()
+    return (lines[0], [name for name in lines[1:] if name]) if lines else ("", [result.stderr[-300:]])
 
 
 def visibility_gaps(samples, limit=GAP_LIMIT):
@@ -255,6 +283,10 @@ def main():
         str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "system32/WindowsPowerShell/v1.0/Modules"),
     ])
     state = Path(env["LOCALAPPDATA"]) / "SuperPinkie"
+    # A real profile has these; Windows refuses to name folders that are missing.
+    # (The Start Menu follows USERPROFILE here, not the APPDATA variable.)
+    for folder in ("Desktop", "AppData/Roaming/Microsoft/Windows/Start Menu/Programs"):
+        (Path(env["USERPROFILE"]) / folder).mkdir(parents=True, exist_ok=True)
     if args.expect == "failure-window":
         # Read by launch_replacer(): the replacer then fails its rollback on
         # purpose, which is the only way to reach the failure window on CI.
@@ -272,6 +304,7 @@ def main():
         summary["problems"].append("old version never became ready")
     time.sleep(10)  # let the window finish loading, like a user reading the update dialog
 
+    summary["shortcuts_before"] = desktop_shortcuts(env, create=exe)
     caller = work / "caller.py"; caller.write_text(CALLER, encoding="utf-8")
     result_file = work / "caller-result.json"
     watch = VisibilityWatch(out / f"update-{args.case}-shots")
@@ -313,10 +346,17 @@ def main():
     if helper_started and args.expect != "failure-window":
         # Watch until the new (or restored) App window is on screen.
         until = time.monotonic() + 120
-        while time.monotonic() < until and APP_TITLE not in (watch.samples[-1]["titles"] if watch.samples else []):
+        while time.monotonic() < until and not app_shown(watch.samples):
             time.sleep(1)
-        summary["app_window_seconds"] = (round(time.monotonic() - clicked, 1)
-                                         if watch.samples and APP_TITLE in watch.samples[-1]["titles"] else None)
+        summary["app_window_seconds"] = round(time.monotonic() - clicked, 1) if app_shown(watch.samples) else None
+    if helper_started and args.expect == "landed":
+        time.sleep(5)  # the new App renames old shortcuts in the background
+        watch._shot(time.monotonic() - watch.started_at, "after-update")
+        summary["shortcuts_after"] = desktop_shortcuts(env)
+        # Only builds that title their window Super Pinkie rename shortcuts.
+        if summary["app_window_seconds"] and "Super Pinkie" in "".join(watch.samples[-1]["titles"]):
+            if summary["shortcuts_after"][1] != ["Super Pinkie.lnk"]:
+                summary["problems"].append(f"desktop shortcuts: {summary['shortcuts_after'][1]}")
     watch.stop()
     visibility = watch.report()
     summary["visibility"] = {key: value for key, value in visibility.items() if key != "samples"}

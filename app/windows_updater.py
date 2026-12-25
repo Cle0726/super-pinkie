@@ -996,8 +996,9 @@ try {
     Expand-Archive -LiteralPath $Payload -DestinationPath $stage -Force
   }
   Write-UpdateLog ('unpacked in ' + [int]((Get-Date) - $unpackStarted).TotalSeconds + ' s')
-  $newDir = Join-Path $stage '超級碧琪'
-  if (-not (Test-Path -LiteralPath (Join-Path $newDir '超級碧琪.exe'))) { throw 'portable package layout is invalid' }
+  $found = @(foreach ($f in '超級碧琪', 'Super Pinkie') { foreach ($n in '超級碧琪.exe', 'Super Pinkie.exe') { if (Test-Path -LiteralPath "$stage\$f\$n" -PathType Leaf) { "$f\$n" } } })[0]
+  if (-not $found) { throw 'portable package layout is invalid' }  # either spelling, so files can be renamed later
+  $newDir = Split-Path -Parent "$stage\$found"; $newExe = "$TargetDir\$(Split-Path -Leaf $found)"  # rollback keeps $TargetExe
   Set-UpdateProgress 4 '正在替换文件'
   Stop-InstallProcesses $TargetDir
   Stop-VerifiedGateway
@@ -1009,11 +1010,11 @@ try {
   # This rename used to have no retry at all: one file of the fresh unpack
   # still open in the virus scanner failed the whole update and rolled back.
   Invoke-WithRetry { Move-Folder $newDir $TargetDir } 'unpacked new version' $SwapSeconds
-  if (-not (Test-Path -LiteralPath $TargetExe -PathType Leaf)) { throw 'new version is missing after the swap' }
+  if (-not (Test-Path -LiteralPath $newExe -PathType Leaf)) { throw 'new version is missing after the swap' }
   Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
   Remove-Item -LiteralPath $StartedMarker -Force -ErrorAction SilentlyContinue
   Set-UpdateProgress 5 '正在启动新版本'
-  $launched = Start-AsUser $TargetExe $Token
+  $launched = Start-AsUser $newExe $Token
   if (-not $launched) { throw 'new version did not start' }
   $startDeadline = (Get-Date).AddSeconds($StartSeconds)
   $readyDeadline = (Get-Date).AddSeconds($ReadySeconds)
@@ -1040,7 +1041,7 @@ try {
     if ($started -and (Get-Date) -ge $readyDeadline) { break }
     Start-Sleep -Milliseconds 500
   }
-  if ($ready -and (Test-Path -LiteralPath $TargetExe)) {
+  if ($ready -and (Test-Path -LiteralPath $newExe)) {
     Confirm-NewInstallGateway
     Set-UpdateProgress 5 '新版已经打开' 'done'
     Remove-Item -LiteralPath $Backup -Recurse -Force -ErrorAction SilentlyContinue
@@ -1238,7 +1239,7 @@ Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
                 append_log("updater", f"portable update refused: {self.executable} sits at a drive or share root")
                 return {"started": False, "elevate": False,
                         "message": "碧琪直接放在了盘根（" + str(self.executable.parent) + "），没法自动换新版。"
-                                   "请把碧琪整个移进一个文件夹（比如 " + str(self.executable.parent) + "超級碧琪），再打开更新。"}
+                                   "请把碧琪整个移进一个文件夹（比如 " + str(self.executable.parent) + "Super Pinkie），再打开更新。"}
             token = uuid.uuid4().hex
             update_root = state_root() / "updates"
             health_root = update_root / "health"

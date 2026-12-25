@@ -17,7 +17,7 @@ const APP_BROWSER_PLACE = process.env.PINKIE_BROWSER_DESK === '1' ? [
 ].join('') : appBrowserPlace();
 
 export const APP_GUIDE_RULES = `
-碧琪的家（超級碧琪 App）里有这些本事，用得上就用，用户问起就准确指路：
+碧琪的家（Super Pinkie App）里有这些本事，用得上就用，用户问起就准确指路：
 碧琪自己就能用的：
 - 要让对方亲眼看到网页、本地服务、视频或本机文件 → app_browser：open 打开网页，serve 起本地服务并打开，show_file 预览本机文件，snapshot/click/type 操作页面，screenshot 自己看效果。${APP_BROWSER_PLACE}
 - 交付成品文件 → 回复末尾单独一行 MEDIA:/绝对路径，聊天里会变成能预览、保存到下载、在访达中显示的文件卡。

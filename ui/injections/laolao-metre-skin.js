@@ -191,7 +191,7 @@
   const ATTRS = ['title', 'aria-label', 'placeholder', 'alt', 'data-pinkie-tooltip'];
   // 先处理说的是别的模式或产品本身的句子（碧琪就是那些模式，去掉称呼即可），最后才把助手的称呼换成 Metre。
   const RULES = [
-    [/超[級级]碧琪/g, 'Metre'],
+    [/Super Pinkie|超[級级]碧琪/g, 'Metre'],
     [/碧琪的常用设置/g, '常用设置'],
     [/碧琪工作台/g, '工作台'], [/碧琪的链接预览/g, '链接预览'],
     [/碧琪的?回收站/g, '回收站'],
@@ -207,7 +207,7 @@
   const LINKS = {'Configure →': '设置 →', 'Manage →': '管理 →', 'Browse →': '浏览 →', 'Connect →': '连接 →'};
   const word = (text) => {
     if (text && Object.hasOwn(LINKS, text.trim())) return text.replace(text.trim(), LINKS[text.trim()]);   // 11-24 ui2 缺陷 5：原生设置页写死的英文链接键
-    if (!text || !/碧琪|\bmetre模式/.test(text)) return text;
+    if (!text || !/Super Pinkie|碧琪|\bmetre模式/.test(text)) return text;
     let out = text;
     for (const [pattern, to] of RULES) out = out.replace(pattern, to);
     return out.replace(/她/g, '它');
@@ -274,7 +274,7 @@
   }
   // 窗口 / 标签页标题：Metre 里叫 Metre（保留跑完提示的 ✓ ! ? 前缀）。
   let titleObserver = null;
-  const titleWord = (title) => title.replace(/超[級级]碧琪|碧琪/g, 'Metre');
+  const titleWord = (title) => title.replace(/Super Pinkie|超[級级]碧琪|碧琪/g, 'Metre');
   function fixTitle() { const next = titleWord(document.title); if (next !== document.title) document.title = next; }
   function titleOn() {
     fixTitle();
@@ -283,7 +283,7 @@
   }
   function titleOff() {
     titleObserver?.disconnect(); titleObserver = null;
-    if (/Metre$/.test(document.title)) document.title = document.title.replace(/Metre$/, '超級碧琪');
+    if (/Metre$/.test(document.title)) document.title = document.title.replace(/Metre$/, 'Super Pinkie');
   }
   const sync = () => (isMetre() ? attach() : detach());
   new MutationObserver(sync).observe(root, {attributes: true, attributeFilter: ['data-laolao-mode']});

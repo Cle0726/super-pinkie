@@ -56,7 +56,7 @@ final class NativeDictationController {
                     }
                 }
             default:
-                completion(false, "请在“系统设置 → 隐私与安全性”里允许超級碧琪使用麦克风。")
+                completion(false, "请在“系统设置 → 隐私与安全性”里允许 Super Pinkie 使用麦克风。")
             }
         }
 
@@ -67,14 +67,14 @@ final class NativeDictationController {
             SFSpeechRecognizer.requestAuthorization { status in
                 DispatchQueue.main.async {
                     guard status == .authorized else {
-                        completion(false, "请在“系统设置 → 隐私与安全性”里允许超級碧琪使用语音识别。")
+                        completion(false, "请在“系统设置 → 隐私与安全性”里允许 Super Pinkie 使用语音识别。")
                         return
                     }
                     continueWithMicrophone()
                 }
             }
         default:
-            completion(false, "请在“系统设置 → 隐私与安全性”里允许超級碧琪使用语音识别。")
+            completion(false, "请在“系统设置 → 隐私与安全性”里允许 Super Pinkie 使用语音识别。")
         }
     }
 
@@ -229,7 +229,7 @@ final class NativeLiveSpeechController: NSObject, AVAudioPlayerDelegate {
 /// this private endpoint directly as the `computer` tool; no extra node pairing
 /// or second gateway transport is required.
 final class DesktopControlService {
-    private static let displayName = "超級碧琪桌面控制"
+    private static let displayName = "Super Pinkie 桌面控制"
     private static let driverBundleIdentifier = "com.trycua.driver"
     private static let hostBundleIdentifier = "com.cle0726.super-pinkie"
 
@@ -842,7 +842,7 @@ final class UpdateProgressController: NSObject, NSApplicationDelegate {
             backing: .buffered,
             defer: false
         )
-        panel.title = "超級碧琪更新"
+        panel.title = "Super Pinkie 更新"
         panel.level = .floating
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false

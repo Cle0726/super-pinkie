@@ -463,7 +463,7 @@ function createLongTermMemoryTool(memory, context = {}) {
 
 export default {
   id: 'pinkie-mode-architecture',
-  name: `${process.platform === 'win32' ? '超級碧琪' : 'C.le.'} 执行控制层`,
+  name: `${process.platform === 'win32' ? 'Super Pinkie' : 'C.le.'} 执行控制层`,
   register(api) {
     // 版本标记：看日志就知道网关 / agent runtime 各自加载的是哪一版插件（热重启后是否真的换上了新代码）。
     globalThis.__pinkieModeArchitectureLoads = (globalThis.__pinkieModeArchitectureLoads || 0) + 1;
