@@ -168,8 +168,6 @@
       "files": [
         "laolao-page-tools.js", "laolao-settings-user.js",
         "laolao-membership.css", "laolao-official-service.js",
-        "laolao-memory.css",
-        "laolao-memory.js",
         "laolao-material-preview.js",
         "laolao-update-dialog.js"
       ]
@@ -191,7 +189,6 @@
         "laolao-metre-board-data.js",
         "laolao-metre-engine.css",
         "laolao-metre-engine.js",
-        "laolao-metre-cat.js",
         "laolao-metre-home.js",
         "laolao-metre-workspace.js",
         "laolao-metre-backstage.js",

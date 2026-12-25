@@ -12,11 +12,9 @@ async function nativeCat(t, vectors = false) {
   const {nativeCatFrames} = await import('./helpers/metre-cat-frames.mjs');
   return nativeCatFrames(t,{drawVectors:vectors});
 }
-async function catSandbox(t) {
-  const {data} = await nativeCat(t);
-  const env = sandbox({LaolaoMetreCat:data});
-  env.window.LaolaoMetreCat = data;
-  return load(['laolao-metre-cat.js'],env);
+async function catPage(t) {
+  const {nativeCatController} = await import('./helpers/metre-native-cat.mjs');
+  return nativeCatController(t);
 }
 
 function sandbox(extra = {}) {
@@ -75,7 +73,7 @@ test('A4-4: the compiled frames and every draw operation match the approved prev
   for (const color of new Set(cat.HEAD.join('').replace(/\./g, ''))) assert.ok(svg.includes(cat.PALETTE[color]));
   const head = read(INJ + 'laolao-head.fragment.html');
   assert.doesNotMatch(head,/laolao-metre-cat-frames\.js/,'帧数据由已验证的原生入口提供');
-  assert.match(head,/laolao-metre-cat\.js\?/,'控制器仍读取同一个全局契约');
+  assert.doesNotMatch(head,/laolao-metre-cat\.js\?/,'真实原生控制器独占同一个全局契约');
   for (const file of ['laolao-mode-switcher.js', 'laolao-classic-shell.js']) {
     assert.match(read(INJ + file), /asset\("\/laolao-mode-metre\.svg"\)/, file);
   }
@@ -85,8 +83,8 @@ test('A4-4: the compiled frames and every draw operation match the approved prev
 
 // ---------- A4-5 16 个状态都能被对应的事件触发 ----------
 test('A4-5: every one of the 16 states is reached by its event', async t => {
-  const env = await catSandbox(t);
-  const {stateFor, SLEEP_AFTER_MS} = env.window.__pinkieMetreCat;
+  const page = await catPage(t);
+  const SLEEP_AFTER_MS = await page.evaluate(() => __pinkieMetreCat.SLEEP_AFTER_MS);
   const now = 10_000_000;
   const work = (tool, toolName = '') => ({kind: 'plain', live: {active: true, state: 'working', tool, toolName}});
   const cases = {
@@ -107,33 +105,63 @@ test('A4-5: every one of the 16 states is reached by its event', async t => {
     error: [{kind: 'stopped', live: {}, ended: {outcome: 'error'}}],
     stopped: [{kind: 'stopped', live: {}, ended: {outcome: 'stopped'}}],
   };
-  const cat = env.ctx.LaolaoMetreCat;
-  assert.deepEqual(Object.keys(cases).sort(), Object.keys(cat.STATES).sort());
-  for (const [state, [detail, at = now, idleSince = now]] of Object.entries(cases)) {
-    assert.equal(stateFor(detail, at, idleSince), state, state);
-  }
-  // 工具刚报错：短暂炸毛
-  assert.equal(stateFor({kind: 'plain', live: {active: true, state: 'thinking', toolError: now - 500}}, now), 'error');
-  assert.equal(stateFor({kind: 'offline', live: {active: true}}, now), 'stopped');
+  const actual = await page.evaluate(({cases,now}) => {
+    const {stateFor} = window.__pinkieMetreCat;
+    return {
+      states:Object.keys(window.LaolaoMetreCat.STATES),
+      reached:Object.fromEntries(Object.entries(cases).map(([state,[detail,at=now,idleSince=now]]) => [state,stateFor(detail,at,idleSince)])),
+      error:stateFor({kind:'plain',live:{active:true,state:'thinking',toolError:now-500}},now),
+      offline:stateFor({kind:'offline',live:{active:true}},now),
+    };
+  },{cases,now});
+  assert.deepEqual(Object.keys(cases).sort(),actual.states.sort());
+  for (const state of Object.keys(cases)) assert.equal(actual.reached[state],state,state);
+  assert.equal(actual.error,'error');
+  assert.equal(actual.offline,'stopped');
 });
 
 // ---------- A4-6 不可见不重绘、减少动效只画第一帧 ----------
 test('A4-6: reduced motion shows only the first frame; idle blinks once then holds; hidden pages stop the timer', async t => {
-  const env = await catSandbox(t);
-  const {frameIndex} = env.window.__pinkieMetreCat;
-  for (const [name, def] of Object.entries(env.ctx.LaolaoMetreCat.STATES)) {
-    for (let tick = 0; tick < 40; tick++) assert.equal(frameIndex(name, def, tick, true, null), 0, name);
-    assert.ok(def.fps <= 8, `${name} 最高 8 帧每秒`);
+  const page = await catPage(t);
+  const actual = await page.evaluate(() => {
+    const {frameIndex} = window.__pinkieMetreCat;
+    const {STATES} = window.LaolaoMetreCat;
+    const checks = Object.entries(STATES).map(([name,def]) => ({
+      name,fps:def.fps,frames:Array.from({length:40},(_,tick)=>frameIndex(name,def,tick,true,null)),
+    }));
+    const idle = STATES.idle;
+    const before = frameIndex('idle',idle,50,false,null);
+    const blink = new Set(Array.from({length:8},(_,i)=>frameIndex('idle',idle,10+i,false,10))).size;
+    const after = frameIndex('idle',idle,74,false,10);
+    const {draws} = catProbe;
+    document.documentElement.setAttribute('data-pinkie-reduce-motion','');
+    window.dispatchEvent(new Event('pinkie:motion-change'));
+    catProbe.fire();
+    const reducedPending = catProbe.pending?.delay ?? null;
+    document.documentElement.removeAttribute('data-pinkie-reduce-motion');
+    window.dispatchEvent(new Event('pinkie:motion-change'));
+    catProbe.fire();
+    catProbe.hidden=true;
+    document.dispatchEvent(new Event('visibilitychange'));
+    const hiddenPending = catProbe.pending?.delay ?? null;
+    const hiddenDraws = catProbe.draws;
+    window.dispatchEvent(new Event('pinkie:night'));
+    window.dispatchEvent(new Event('pinkie:motion-change'));
+    return {checks,before,blink,after,draws,reducedPending,hiddenPending,hiddenDraws,afterHiddenDraws:catProbe.draws,
+      afterHiddenPending:catProbe.pending?.delay ?? null,rafDraws:catProbe.rafDraws,otherContexts:catProbe.otherContexts};
+  });
+  for (const {name,fps,frames} of actual.checks) {
+    assert.ok(frames.every(i=>i===0),name);assert.ok(fps<=8,name+' 最高 8 帧每秒');
   }
-  const idle = env.ctx.LaolaoMetreCat.STATES.idle;
-  assert.equal(frameIndex('idle', idle, 50, false, null), 0, '没在眨眼时停在第一帧');
-  const blink = new Set(Array.from({length: 8}, (_, i) => frameIndex('idle', idle, 10 + i, false, 10)));
-  assert.ok(blink.size > 1, '眨眼那一段在动');
-  assert.equal(frameIndex('idle', idle, 10 + 64, false, 10), 0, '眨完回到第一帧');
-  const source = read(INJ + 'laolao-metre-cat.js');
-  assert.match(source, /if \(document\.hidden \|\| !isMetre\(\)/, '页面不可见时不画');
-  assert.match(source, /visibilitychange', \(\) => \{ if \(document\.hidden\) halt\(\)/);
-  assert.doesNotMatch(source, /requestAnimationFrame|gsap|webgl/i, '不用 rAF 空转、GSAP、WebGL');
+  assert.equal(actual.before,0,'没在眨眼时停在第一帧');
+  assert.ok(actual.blink>1,'眨眼那一段在动');
+  assert.equal(actual.after,0,'眨完回到第一帧');
+  assert.equal(actual.reducedPending,null,'减少动效不留播放定时器');
+  assert.equal(actual.hiddenPending,null,'页面不可见时取消计时器');
+  assert.equal(actual.afterHiddenPending,null,'不可见的换色、换动效不安排重画');
+  assert.equal(actual.hiddenDraws,actual.afterHiddenDraws,'不可见时不绘画');
+  assert.equal(actual.rafDraws,0,'像素猫不用 rAF 空转');
+  assert.deepEqual(actual.otherContexts,[],'像素猫只用 2D，不用 WebGL');
 });
 
 // ---------- A4-1 / A4-2 皮肤只在 Metre 下生效、不带粉色 ----------
@@ -447,9 +475,19 @@ test('Metre cat reacts to backdrop taps and nods on the beat', async t => {
     for (const f of def.frames) assert.ok(f.length === 16 && f.every((r) => r.length === 16), name);
   }
   assert.equal(Math.round(cat.ACTS.nod.frames.length / cat.ACTS.nod.fps * 1000), Math.round(60000 / 72), '点头一拍 = ♩=72');
-  const source = read(INJ + 'laolao-metre-cat.js');
-  assert.match(source, /addEventListener\('pinkie:metre-tap', onTap\)/, '背景被点时竖耳朵');
-  assert.match(source, /name: 'nod', own: true/);
+  const page = await catPage(t);
+  const observed = await page.evaluate(() => {
+    window.dispatchEvent(new Event('pinkie:metre-tap'));
+    const scheduled=catProbe.pending?.delay;
+    catProbe.fire();
+    const canvas=document.querySelector('.pk-metre-perch canvas'), actual=[...canvas.getContext('2d').getImageData(0,0,32,32).data];
+    const expected=document.createElement('canvas');expected.width=32;expected.height=32;
+    const ctx=expected.getContext('2d'), def=LaolaoMetreCat.ACTS.perk;
+    LaolaoMetreCat.draw(ctx,def.frames[Math.floor(def.fps/8)],2,{dark:false});
+    return {scheduled,actual,expected:[...ctx.getImageData(0,0,32,32).data]};
+  });
+  assert.equal(observed.scheduled,0,'背景被点时立即竖耳朵');
+  assert.deepEqual(observed.actual,observed.expected,'点背景后得到批准的 perk 帧');
 });
 
 test('Metre guide sentence is read-only: clicking it does not put it into the composer', () => {
@@ -517,15 +555,59 @@ test('Metre on a festival day: the festival egg opens the day and comes up more 
   assert.notEqual(home.shouldEgg({shownToday: plain.shown, eggsCount: 0, candidates: normal, random: () => 0.99}), true, '平常日子第一句不强制出彩蛋');
 });
 
-test('idle CPU: the cat wakes only when a frame changes and slows its idle acts when nobody is at the keys', () => {
-  const src = read('ui/injections/laolao-metre-cat.js');
-  // 1 fps sleep must not tick eight times a second
-  assert.match(src, /stride = Math\.max\(1, Math\.floor\(8 \/ Math\.min\(8, playing\?\.fps \|\| 8\)\)\)/);
-  assert.match(src, /timer = setTimeout\(loop, TICK_MS \* stride\)/);
-  assert.match(src, /tick \+= stride;/);
-  assert.match(src, /ACT_GAP_UNWATCHED = \[20_000, 20_000\]/);
-  assert.match(src, /now - Math\.max\(lastInput, idleSince\) < LIVELY_MS \? ACT_GAP : ACT_GAP_UNWATCHED/);
-  assert.match(src, /\['pointerdown', 'pointermove', 'keydown', 'wheel'\]\) window\.addEventListener\(type, noticeInput/);
+test('idle CPU: the cat wakes only when a frame changes and slows its idle acts when nobody is at the keys', async t => {
+  const page=await catPage(t);
+  const observed=await page.evaluate(() => {
+    const p=catProbe;
+    p.time += 601000;
+    p.fire(false);
+    const sleep={state:__pinkieMetreCat.state,delay:p.pending?.delay};
+    const time=p.time;
+    p.fire();
+    return {sleep,elapsed:p.time-time,delay:p.pending?.delay};
+  });
+  // 1 fps sleep must not tick eight times a second.
+  assert.deepEqual(observed,{sleep:{state:'sleep',delay:1000},elapsed:1000,delay:1000});
+  const idle=await catPage(t);
+  const gap=await idle.evaluate(()=>{
+    const p=catProbe;
+    p.time+=61000;
+    p.fire(false);
+    const start=p.time,target=start+33000; // 20s + fixed .65 × 20s
+    // Advance only the actual callback's chosen delays. Both intervening
+    // blinks must finish without shifting the next idle-act deadline.
+    for(let i=0;i<100 && p.time<target;i++)p.fire();
+    const canvas=document.querySelector('.pk-metre-perch canvas'), actual=[...canvas.getContext('2d').getImageData(0,0,32,32).data];
+    const expected=document.createElement('canvas');expected.width=32;expected.height=32;
+    const ctx=expected.getContext('2d'), def=LaolaoMetreCat.ACTS.nod;
+    const index=Math.floor((p.time%(60000/72))/(60000/72)*def.frames.length);
+    LaolaoMetreCat.draw(ctx,def.frames[index],2,{dark:false});
+    return {elapsed:p.time-start,actual,expected:[...ctx.getImageData(0,0,32,32).data]};
+  });
+  assert.equal(gap.elapsed,33000,'无人时两次小动作隔 20~40s，固定随机量 .65 得 33s');
+  assert.deepEqual(gap.actual,gap.expected,'33s 后实际再开始点头');
+  await idle.context().browser().close();
+  for (const event of ['pointerdown','pointermove','keydown','wheel']) {
+    const active=await catPage(t);
+    const after=await active.evaluate(type=>{
+      const p=catProbe;
+      p.time+=61000;
+      p.fire(false);
+      const start=p.time;
+      // The first unwatched nod finishes, as does the following blink.
+      // A scheduled wait >5 s proves the cat is between idle acts.
+      for(let i=0;i<100 && (p.pending?.delay||0)<=5000;i++) p.fire();
+      const before=p.pending?.delay;
+      window.dispatchEvent(new Event(type));
+      const kick=p.pending?.delay;
+      p.fire();
+      return {start,before,kick,next:p.pending?.delay};
+    },event);
+    assert.ok(after.before>5000,event+' 无人在键盘时拉长等待');
+    assert.equal(after.kick,0,event+' 回来时立即重新排拍');
+    assert.ok(after.next<=3950,event+' 回到 2~5s 小动作间隔');
+    await active.context().browser().close();
+  }
 });
 
 // ---------- 11-23 在现有设计上打磨：颜色只留一套、总谱字体统一、首页画带让开输入框、全页一个拍子 ----------
@@ -543,7 +625,23 @@ test('Metre 11-23 polish: one day and one night colour block, the score board sp
   assert.doesNotMatch(board, /\.pk-mb-score__part strong \{[^}]*ellipsis/, '声部标题不截断');
   assert.match(board, /\.pk-mb-score__line\.is-empty \{ position: absolute;/, '没有说明文字的行不留空白，按钮浮在右边');
   assert.match(read(INJ + 'laolao-metre-board-data.js'), /if \(!bits\.length\) line\.classList\.add\('is-empty'\);/);
-  assert.match(read(INJ + 'laolao-metre-cat.js'), /idleAct\.name === 'nod' \? Math\.floor\(\(Date\.now\(\) % BEAT_MS\) \/ BEAT_MS \* def\.frames\.length\)/, '猫点头跟同一个钟');
+  const cat=await catPage(t);
+  const frames=await cat.evaluate(()=>{
+    const p=catProbe;
+    const expected=document.createElement('canvas');expected.width=32;expected.height=32;
+    const ctx=expected.getContext('2d'), def=LaolaoMetreCat.ACTS.nod;
+    const sampled=[];
+    for(let i=0;i<6;i++) {
+      p.fire();
+      const c=document.querySelector('.pk-metre-perch canvas');
+      const index=Math.floor((p.time%(60000/72))/(60000/72)*def.frames.length);
+      ctx.clearRect(0,0,32,32);
+      LaolaoMetreCat.draw(ctx,def.frames[index],2,{dark:false});
+      sampled.push({actual:[...c.getContext('2d').getImageData(0,0,32,32).data],expected:[...ctx.getImageData(0,0,32,32).data]});
+    }
+    return sampled;
+  });
+  for(const {actual,expected} of frames) assert.deepEqual(actual,expected,'猫点头跟同一个钟');
   const {assertNativeBrandBeat} = await import('./helpers/metre-brand.mjs');
   await assertNativeBrandBeat(t);
 });
