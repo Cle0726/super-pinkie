@@ -44,7 +44,7 @@ function harness({bound = true, repo = true, auth = 0, pr = PR, mergeConflict = 
 
 test('前提：只在 Metre 会话；没绑文件夹 / 不是仓库 / 没装 gh / gh 没登录 → ready:false + 一句话（令牌被抹掉）', async () => {
   const {flow} = harness();
-  await assert.rejects(flow.status({sessionKey: 'agent:project:w'}), /只在 Metre/);
+  await assert.rejects(flow.status({sessionKey: 'agent:main:w'}), /只在 Metre/);
   assert.match((await harness({bound: false}).flow.status({sessionKey: KEY})).why, /绑一个项目文件夹/);
   assert.match((await harness({repo: false}).flow.status({sessionKey: KEY})).why, /不是 git 仓库/);
   assert.match((await harness({auth: 127}).flow.status({sessionKey: KEY})).why, /没装 gh/);
@@ -140,7 +140,7 @@ test('网关方法：五个都挂上；出错时回 respond(false) 且消息里�
   const api = {registerGatewayMethod: (name, fn, opts) => methods.set(name, {fn, opts})};
   const h = harness({auth: 1});
   registerPrFlow(api, {flow: h.flow});
-  assert.deepEqual([...methods.keys()].sort(), ['pinkie.pr.followUp', 'pinkie.pr.merge', 'pinkie.pr.review', 'pinkie.pr.status', 'pinkie.pr.stop']);
+  assert.deepEqual([...methods.keys()].sort(), ['pinkie.pr.followUp', 'pinkie.pr.markReady', 'pinkie.pr.merge', 'pinkie.pr.review', 'pinkie.pr.status', 'pinkie.pr.stop']);
   assert.equal(methods.get('pinkie.pr.merge').opts.scope, 'operator.admin');
   let got = null;
   await methods.get('pinkie.pr.review').fn({params: {sessionKey: KEY, number: 7}, respond: (...a) => { got = a; }});
@@ -203,4 +203,14 @@ test('registerPrFlow 没注入 ask / fix 时用引擎台适配器；审查走到
   assert.equal(got[0], true, JSON.stringify(got[2]));
   assert.deepEqual(got[1].findings.map((x) => [x.severity, x.file, x.line]), [['high', 'x.js', 2]]);
   assert.equal(f.started[0].plan, true);
+});
+
+test('环境面板：项目会话能看 PR、标记就绪，合并仍只在 Metre', async () => {
+  const calls = [];
+  const run = async (cmd, args) => { calls.push([cmd, ...args].join(' ')); return {code: 0, stdout: 'null', stderr: ''}; };
+  const flow = new PrFlow({scope: () => ({bound: true, root: '/repo'}), run});
+  assert.equal((await flow.status({sessionKey: 'agent:project:w'})).ready, true);
+  assert.deepEqual(await flow.markReady({sessionKey: 'agent:project:w', number: 7}), {number: 7});
+  assert.ok(calls.includes('gh pr ready 7'));
+  await assert.rejects(flow.merge({sessionKey: 'agent:project:w', number: 7}), /只在 Metre/);
 });
