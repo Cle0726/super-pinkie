@@ -4,29 +4,21 @@
 // mode / time 两列原来是 auto 宽（跟内容走），time 文字位数一变，auto 列宽跟着变，title/doing 的 1fr / 1.2fr 分到的剩余空间
 // 也跟着变，于是同一「列」在不同行里的左边界不一样——表格感就碎了。
 // 做法：把 mode 列和 time 列也改成固定宽（配 tabular-nums + 右对齐），剩余空间对所有行恒定，doing 的 left 就不再跳。
-// 这里只量布局（computed layout），不碰真实网关 / sessions.list；数据直接走 laolao-session-board.js 导出的纯函数 rowHtml，
-// 和 session-board-skin.test.mjs 一样用 node:vm 起一份幕后 Pinkie.sessionBoardUi，但渲染和测量在真浏览器里做。
+// 这里只量布局（computed layout），不碰真实网关 / sessions.list；合成快照交给已安装内核的原生 Controller。
+// 和 session-board-skin.test.mjs 一样直接读取原生 Lit 渲染器实际产生的 DOM。
 import {after, before, test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import vm from 'node:vm';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {renderNativeBoard} from './helpers/native-session-board-ui.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {fileURLToPath} from 'node:url';
-import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 import {waitFirstFrame} from './helpers/browser-first-frame.mjs';
 
 const file = (name) => fileURLToPath(new URL('../ui/injections/' + name, import.meta.url));
 const read = (name) => fs.readFileSync(file(name), 'utf8');
 
-function loadSessionBoardUi() {
-  const SOURCE = read('laolao-session-board.js');
-  const noop = () => {};
-  const window = {addEventListener: noop, Pinkie: {}};
-  const document = {readyState: 'complete', documentElement: {getAttribute: () => 'metre'}, addEventListener: noop, querySelector: () => null};
-  vm.runInNewContext(SOURCE, {window, document, Promise, Date, Math, Number, String, Object, JSON});
-  return window.Pinkie.sessionBoardUi;
-}
-const ui = loadSessionBoardUi();
 const NOW = Date.UTC(2026, 10, 30, 10, 0, 0);
 // 标题、在做什么、模式标签三处文案长度全部统一，唯一变化的只有「已用时长」的位数：1 位分钟 / 2 位分钟 / 时+分。
 const row = (n, sinceMin) => ({
@@ -41,7 +33,7 @@ before(async () => {
   let lib;
   try { lib = playwright(); } catch { why = 'Playwright is not installed here'; return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await launchRealBrowser(engine,lib); }
   catch (error) { why = 'no browser: ' + error.message.split('\n')[0]; return; }
   await waitFirstFrame(browser, 'metre-board-ensemble-columns');
 }, {timeout: 120_000});
@@ -51,11 +43,18 @@ function sharedBrowser(t) {
   return browser;
 }
 
+async function boot(tab) {
+  await tab.route('**/*',route=>route.abort());
+  await bootControlUi(tab,()=>!!customElements.get('openclaw-app-sidebar'));
+  await tab.addScriptTag({content:'window.nativeBoardRender = '+renderNativeBoard.toString()});
+}
 async function render(tab) {
-  const rowsHtml = ROWS.map((r) => ui.rowHtml(r, 'metre', NOW)).join('');
-  const body = `<!doctype html><html data-laolao-mode="metre"><head><style>${await controlStyles('.pk-sb-metre', '.pk-sb-panel')}</style></head>
-    <body style="margin:0"><div data-metre-board><div class="pk-sb-metre"><ul class="pk-sb-list" data-skin="metre">${rowsHtml}</ul></div></div></body></html>`;
-  await tab.setContent(body);
+  await tab.setContent('<!doctype html><html data-laolao-mode="metre"><body style="margin:0"><div data-metre-board><div class="pk-sb-metre"></div></div></body></html>');
+  await boot(tab);
+  await tab.evaluate(({rows,now})=>{
+    document.documentElement.setAttribute('data-laolao-mode','metre');
+    document.querySelector('.pk-sb-metre').innerHTML=window.nativeBoardRender({rows},'metre',now).html;
+  },{rows:ROWS,now:NOW});
 }
 
 async function measure(tab) {
@@ -116,7 +115,7 @@ test('ensemble-columns：时间列数字用 tabular-nums 等宽数字、右对�
   } finally { await tab.close(); }
 });
 
-// 设计 S6 §7：只把三份合成快照交给旧皮的 listHtml，不接数据层。窄的是总谱容器，不是窗口。
+// 设计 S6 §7：只把三份合成快照交给原生渲染器，不接数据层。窄的是总谱容器，不是窗口。
 for (const [width, panel] of [[820, 820], [1440, 605]]) {
   test(`ensemble-columns：断线与恢复后，各行状态仍看得见、读得出（总谱 ${panel}px）`, {timeout: 60_000}, async (t) => {
     const browser = sharedBrowser(t); if (!browser) return;
@@ -130,10 +129,15 @@ for (const [width, panel] of [[820, 820], [1440, 605]]) {
         <article class="pk-metre-board__card pk-metre-board__card--wide" data-metre-slot="all">
         <div class="pk-metre-board__body"><div class="pk-sb-metre"></div></div>
         </article></div></div></section></body></html>`);
-      await tab.addStyleTag({content: await controlStyles('.pk-sb-metre', '.pk-sb-panel')});
+      await boot(tab);
+      await tab.evaluate(()=>document.documentElement.setAttribute('data-laolao-mode','metre'));
       for (const css of ['laolao-metre-skin.css', 'laolao-metre-board.css']) {
         await tab.addStyleTag({content: read(css)});
       }
+      // WebKit can still be on the first transparent animation frame when
+      // the fixture's board styles are inserted. Measure the actual settled
+      // board; visibility, geometry, overflow and ARIA checks below are unchanged.
+      await tab.waitForFunction(()=>Number(getComputedStyle(document.querySelector('.pk-metre-board')).opacity)===1);
       const offlineNotice = '网关断了，下面是断线前的样子';
       const active = {...row(1, 5), title: '同名会话', doing: '正在整理'};
       const queued = {...row(2, 45), title: active.title, state: 'queued', doing: '在跑'};
@@ -151,10 +155,9 @@ for (const [width, panel] of [[820, 820], [1440, 605]]) {
         for (const [phase, rows, expected] of snapshots) {
           const offline = phase === '断线';
           const scope = `${panel}px ${night ? '夜' : '日'} ${phase}`;
-          const html = ui.listHtml({rows, recent, offline}, 'metre', NOW, 'metre');
-          const rendered = await tab.evaluate(({html, offlineNotice}) => {
+          const rendered = await tab.evaluate(({rows,recent,offline,now,offlineNotice}) => {
             const list = document.querySelector('.pk-sb-metre');
-            list.innerHTML = html;
+            list.innerHTML = window.nativeBoardRender({rows,recent,offline},'metre',now,'metre').html;
             const visible = (el) => {
               const box = el.getBoundingClientRect();
               if (!el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}) || !box.width || !box.height) return null;
@@ -169,7 +172,7 @@ for (const [width, panel] of [[820, 820], [1440, 605]]) {
               labels: [...list.querySelectorAll('.pk-sb-doing')].map(visible),
               secondLine: list.querySelector('.pk-sb-doing').getBoundingClientRect().top >= list.querySelector('.pk-sb-time').getBoundingClientRect().bottom,
             };
-          }, {html, offlineNotice});
+          }, {rows,recent,offline,now:NOW,offlineNotice});
           const notice = offline ? [offlineNotice] : [];
           const items = [...rows, ...recent];
           assert.deepEqual(rendered.notice, notice, scope + ' 断线提示');

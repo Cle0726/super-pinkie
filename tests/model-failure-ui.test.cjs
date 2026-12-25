@@ -9,7 +9,7 @@ const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
 test('native model notices distinguish configuration, rate limits and missing models', async t => {
   const {playwright} = await import('../tools/study-desk/harness.mjs');
   const {bootControlUi} = await import('./helpers/control-ui-native.mjs');
-  const browser = await playwright().chromium.launch();
+  const browser = await playwright()[process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium'].launch();
   t.after(() => browser.close());
   const page = await browser.newPage();
   await page.route('http://notice.test/**', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><html data-laolao-mode="chat"><body></body></html>'}));
@@ -42,7 +42,7 @@ test('native model notices distinguish configuration, rate limits and missing mo
   }
 });
 
-test('the failure card explains the reason and offers a usable model, except when it is just busy', () => {
+test('the failure card explains the reason and offers a usable model, except when it is just busy', async () => {
   const source = read('ui/injections/laolao-message-actions.js');
   const say = vm.runInNewContext(`(${/const FAILURE_SAY = (\{[\s\S]*?\n  \});/.exec(source)[1]})`);
   assert.match(say.account('Gemini 3.8 Flash'), /「Gemini 3\.8 Flash」现在用不了：.*没有可用的账号.*不会好/);
@@ -56,7 +56,10 @@ test('the failure card explains the reason and offers a usable model, except whe
   assert.match(source, /failure\.kind !== 'busy'/);
   assert.match(source, /'sessions\.patch', \{key, \.\.\.\(agentId \? \{agentId\} : \{\}\), model\}/);
   assert.match(source, /'pinkie\.chat\.regenerate', \{entryId: userId, model\}/);
-  assert.match(read('ui/injections/laolao-message-actions.css'), /\.chat-bubble\[data-pinkie-fail\] > \.chat-text \{ display:none \}/);
+  const {nativeSkinRules, selectorKey} = await import('./helpers/native-skin-style.mjs');
+  const rules = (await nativeSkinRules()).filter(rule => selectorKey(rule.selector) === selectorKey('.chat-bubble[data-pinkie-fail] > .chat-text'));
+  assert.equal(rules.length, 1);
+  assert.equal(rules[0].decl.display, 'none');
 });
 
 test('the plugin answers pinkie.model.failure and ships model-health.mjs', () => {
