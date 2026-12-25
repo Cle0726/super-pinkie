@@ -9,6 +9,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {PLANS, clean} from '../services/cloud-link/membership.mjs';
 import {createRelay, plain, USD} from '../services/control-center/relay.mjs';
 import {createPools, gptPool, maskName, workbuddyPool} from '../services/control-center/pools.mjs';
+import {withWorkbuddy} from '../services/control-center/workbuddy-transfer.mjs';
 import {createCore, createPlatforms} from '../services/control-center/platforms.mjs';
 import {MailError, sendTest} from '../services/control-center/mail.mjs';
 import {createConsole} from '../services/control-center/server.mjs';
@@ -259,6 +260,43 @@ test('WorkBuddy check-in: sign by hand, switch it per account, and leave an unpa
   assert.deepEqual(row.checkin, {auto: null, at: Date.parse('2026-12-25T09:00:00+08:00'), ok: null, message: ''});
   await assert.rejects(plain.setAutoCheckin('u-1', false), {code: 'NOT_SUPPORTED'});
   assert.deepEqual(old.posts, [], 'an old hub would read the switch as "disable this account"');
+});
+
+test('WorkBuddy import previews, skips what is there, and export goes back into the desktop console', async () => {
+  const have = new Map([['old', {uid: 'old', accessToken: 'tok-old-000000000000', realm: 'cn', nickname: '13800000000'}]]), sent = [];
+  const pool = {
+    list: async () => [...have.keys()].map(id => ({id})),
+    importRecords: async (records, overwrite) => records.map(row => { sent.push(row); const old = have.has(row.uid); if (old && !overwrite) return {uid: row.uid, state: 'skipped'}; have.set(row.uid, row); return {uid: row.uid, state: old ? 'updated' : 'added'}; }),
+    exportRecords: async ids => [...have.values()].filter(row => !ids || ids.includes(row.uid)),
+  };
+  const others = [], rest = {
+    previewImport: async files => { others.push(...files); return {items: []}; },
+    importFiles: async () => ({added: [], skipped: [], failed: []}),
+    exportAccounts: async () => { throw Object.assign(new Error('none'), {code: 'NOT_FOUND'}); },
+  };
+  const both = withWorkbuddy(rest, pool, {now: () => NOW}), jwt = `eyJh.${Buffer.from(JSON.stringify({sub: 'from-token'})).toString('base64url')}.sig`;
+  const file = (value, name = 'a.json') => ({name, content: typeof value === 'string' ? value : JSON.stringify(value)});
+  const list = [
+    file({format: 'cle-workbuddy-accounts', schemaVersion: 1, accounts: [{uid: 'n1', nickname: 'name', access_token: 'tok-new-000000000001', refresh_token: 'tok-ref-000000000001', domain: 'www.workbuddy.ai'}, {uid: 'old', access_token: 'tok-new-000000000002'}]}),
+    file({auth: {accessToken: `n2+${jwt}`, refreshToken: 'tok-ref-000000000002', domain: 'copilot.tencent.com'}, account: {uid: 'n2'}}),
+    file(`${jwt}\nphone----password----tok`, 'lines.txt'),
+    file([{uid: 'bad1', access_token: 'tok-new-000000000003', domain: 'evil.example.com'}, {uid: 'bad2', access_token: 'tok with spaces and\nnewline'}, {type: 'codex', access_token: 'tok-new-000000000004'}]),
+  ];
+  const {items} = await both.previewImport(list, 'workbuddy');
+  assert.deepEqual(items.map(item => item.state), ['new', 'exists', 'new', 'new', 'bad', 'bad', 'bad', 'bad']);
+  assert.ok(!JSON.stringify(items).includes('tok-'));
+  const out = await both.importFiles(list, {platform: 'workbuddy'});
+  assert.deepEqual([out.added.map(row => row.id), out.skipped.length, out.failed.length], [['n1', 'n2', 'from-token'], 1, 4]);
+  assert.deepEqual([sent[0].realm, sent[1].realm, sent[1].accessToken === jwt], ['intl', 'cn', true]);
+  const exported = await both.exportAccounts({platform: 'workbuddy', ids: ['n1']});
+  assert.deepEqual([exported.data.format, exported.data.accounts[0].access_token, exported.count], ['cle-workbuddy-accounts', 'tok-new-000000000001', 1]);
+  assert.equal((await both.previewImport([file(exported.data)])).items[0].state, 'exists');
+  // 总的导入框：迁移包里只挑走 workbuddy 分区
+  const bundle = {schema: 'cle-console.account-transfer', version: 1, platforms: {workbuddy: {exported_data: [{uid: 'n3', access_token: 'tok-new-000000000005'}]}, codex: {exported_data: [{email: 'x@y.z'}]}}};
+  assert.deepEqual((await both.previewImport([file(bundle)])).items.map(item => item.platform), ['workbuddy']);
+  assert.deepEqual(Object.keys(JSON.parse(others.at(-1).content).platforms), ['codex']);
+  const all = await both.exportAccounts({});
+  assert.equal(all.data.platforms.workbuddy.account_count, have.size);
 });
 
 function fakeCore() {

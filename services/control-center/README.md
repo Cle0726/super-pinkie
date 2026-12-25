@@ -119,3 +119,5 @@
 
 面板口令放在服务器上：环境变量 `HUB_PASSWORD`，或文件 `HUB_PASSWORD_FILE`（默认数据目录下的 `hub-password`）。
 每次登录时读，掉线（401）自动重登一次；口令不对 5 分钟内不再试同一个。上线步骤见 `services/wb-hub/README.md`。
+
+导入导出走 `workbuddy-transfer.mjs`（要号池打过补丁）：在 WorkBuddy 页面里导入时什么都按 WorkBuddy 认；总导入框只挑走迁移包的 `workbuddy` 分区和 WorkBuddy 备份。导出是桌面控制台的 `cle-workbuddy-accounts` 格式。同一批号不要同时放进 CodeBuddy。

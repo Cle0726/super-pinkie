@@ -12,6 +12,7 @@ import { mintInvite } from '../../services/cloud-link/signup.mjs';
 import { MailError } from '../../services/control-center/mail.mjs';
 import { createRelay, USD } from '../../services/control-center/relay.mjs';
 import { awsPool, createPools, workbuddyPool } from '../../services/control-center/pools.mjs';
+import { withWorkbuddy } from '../../services/control-center/workbuddy-transfer.mjs';
 import { createCore, createPlatforms } from '../../services/control-center/platforms.mjs';
 import { createConsole } from '../../services/control-center/server.mjs';
 import { mkdtempSync } from 'node:fs';
@@ -233,6 +234,13 @@ async function hubFetch(target, init) {
   if (url.pathname === '/accounts') return jsonReply({ accounts: mode === 'empty' ? [] : buddies.filter((b) => b.realm === url.searchParams.get('realm')) });
   if (at === 'POST /accounts/set') { Object.assign(buddies.find((b) => b.uid === body.uid), 'enabled' in body ? { enabled: body.enabled } : { autoCheckin: body.autoCheckin }); return jsonReply({}); }
   if (at === 'POST /accounts/checkin') { const one = buddies.find((b) => b.uid === body.uid), ok = one.uid !== 'wb-5'; one.checkin = { at: Math.floor(Date.now() / 1000), ok, msg: ok ? 'ok' : 'HTTP 500' }; return jsonReply({ results: [{ uid: one.uid, ...(ok ? { ok, msg: 'ok' } : { ok, error: 'HTTP 500' }) }] }); }
+  if (at === 'POST /accounts/import') return jsonReply({ results: body.accounts.map((one) => {
+    const old = buddies.find((b) => b.uid === one.uid);
+    if (old && !body.overwrite) return { uid: one.uid, state: 'skipped' };
+    if (!old) buddies.push({ uid: one.uid, nickname: one.nickname || one.uid, realm: one.realm || 'cn', enabled: true, hasRefreshToken: Boolean(one.refreshToken), expiresAt: S + 86400 * 20, autoCheckin: true, checkin: null });
+    return { uid: one.uid, state: old ? 'updated' : 'added' };
+  }) });
+  if (at === 'POST /accounts/export') return jsonReply({ accounts: buddies.filter((b) => !body.uids || body.uids.includes(b.uid)).map((b) => ({ uid: b.uid, nickname: b.nickname, realm: b.realm, accessToken: 'mock-access', refreshToken: 'mock-refresh' })) });
   if (url.pathname === '/accounts/login/start') { logins.set('wb', { at: Date.now() }); return jsonReply({ state: 'wb', url: 'https://auth.example.com/workbuddy' }); }
   if (url.pathname === '/accounts/login/poll') return jsonReply({ status: Date.now() - logins.get('wb').at > 8000 ? 'ok' : 'pending' });
   return jsonReply({});
@@ -261,7 +269,7 @@ async function extraFetch(target, init) {
 // Qoder：令牌写在临时目录
 const qoder = qoderPool({ file: join(mkdtempSync(join(tmpdir(), 'mock-qoder-')), 'token'), base: 'http://qoder', key: 'mock', fetchImpl: async (url) => jsonReply(url.endsWith('/models') ? { data: ['auto', 'ultimate', 'performance'].map((id) => ({ id })) } : { choices: [{ message: { content: 'hi' } }] }) });
 const extraCore = createCore({ base: 'http://extra', password: 'mock-extra', fetchImpl: extraFetch });
-const platforms = createRelayPlatforms({ main: createPlatforms({ core, db, extra: [hub, aws, qoder] }), core: extraCore, db, gateway: 'http://extra' });
+const platforms = withWorkbuddy(createRelayPlatforms({ main: createPlatforms({ core, db, extra: [hub, aws, qoder] }), core: extraCore, db, gateway: 'http://extra' }), hub);
 const services = async () => (mode === 'empty' ? { services: [], host: { diskPercent: null, memoryPercent: 0 }, backupAt: null } : {
   services: [
     { id: 'relay', name: '中转站', ok: true, since: now - 12 * DAY, detail: '42 毫秒' },

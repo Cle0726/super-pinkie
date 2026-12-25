@@ -13,6 +13,7 @@ export const base = (platform) => `platforms/${encodeURIComponent(platform.id)}`
 export const isCustom = (p) => p.kind === 'custom';
 // 内核管着的账号平台（老号池的 can.edit 是 false）
 export const isCore = (p) => !isCustom(p) && p.can.edit;
+export const canExport = (p) => !isCustom(p) && !!(p.can.edit || p.can.export);
 export const canAdd = (p) => !isCustom(p) && !!(p.flow || isCore(p));
 
 export const counts = (accounts) => {

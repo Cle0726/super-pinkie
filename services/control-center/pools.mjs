@@ -68,6 +68,7 @@ export function workbuddyPool({base, password = async () => '', fetchImpl = glob
       return {ok: response.ok, status: response.status, json: await response.json().catch(() => null)};
     } catch { throw new HttpError(503, 'POOL_DOWN', 'WorkBuddy 号池没有回应。'); }
   }
+  const stale = () => new HttpError(501, 'NOT_SUPPORTED', '号池还没更新。');
   const wrongKey = () => new HttpError(502, 'POOL_KEY', 'WorkBuddy 号池口令不对。');
   async function signIn() {
     const secret = String(await Promise.resolve(password()).catch(() => '') ?? '').trim();
@@ -131,8 +132,22 @@ export function workbuddyPool({base, password = async () => '', fetchImpl = glob
       if (!ok || !result?.ok) throw new HttpError(502, 'CHECKIN_FAILED', `没签成：${plain(result?.error || result?.msg)}`);
     },
     async refresh(id) { await after(id); await call('POST', '/accounts/refresh', {uid: id}); await call('GET', '/accounts/credits'); return after(id); },
-    async login() {
-      const {ok, json} = await call('POST', '/accounts/login/start', {}), url = json?.url ?? json?.authUrl ?? json?.auth_url ?? json?.login_url;
+    realms: [['cn', '国内版'], ['intl', '国际版']],
+    async importRecords(records, overwrite) {
+      const {ok, status, json} = await call('POST', '/accounts/import', {accounts: records, overwrite});
+      if (status === 404) throw stale();
+      if (!ok || !Array.isArray(json?.results)) throw new HttpError(502, 'IMPORT_FAILED', '号池没收下。');
+      return json.results;
+    },
+    async exportRecords(ids) {
+      const {ok, status, json} = await call('POST', '/accounts/export', ids ? {uids: ids} : {});
+      if (status === 404) throw stale();
+      if (!ok || !Array.isArray(json?.accounts)) throw new HttpError(502, 'EXPORT_FAILED', '号池没给出账号。');
+      return json.accounts;
+    },
+    async login(realm) {
+      if (realm !== undefined && !['cn', 'intl'].includes(realm)) throw new HttpError(400, 'BAD_REQUEST', 'realm 不对。');
+      const {ok, json} = await call('POST', '/accounts/login/start', realm ? {realm} : {}), url = json?.url ?? json?.authUrl ?? json?.auth_url ?? json?.login_url;
       if (!ok || !json?.state || !/^https:\/\//.test(url ?? '')) throw new HttpError(502, 'LOGIN_FAILED', '没能开始登录，请再试一次。');
       return {url, loginId: json.state};
     },

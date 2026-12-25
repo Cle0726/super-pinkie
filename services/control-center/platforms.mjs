@@ -205,11 +205,11 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
     return {...counts, total: accounts.length, windows: windowsOf(accounts), ...(checkinFailed ? {checkinFailed} : {})}; };
   const blank = {group: '', tags: [], priority: 0, note: '', success: null, failed: null, addedAt: null, checking: false};
   const legacyRows = async pool => { const marks = marksOf(pool.id); return (await pool.list()).map(row => ({...blank, ...row, group: marks.get(row.id)?.grp ?? '', tags: JSON.parse(marks.get(row.id)?.tags ?? '[]')})); };
-  const can = platform => (legacy(platform) ? {toggle: Boolean(legacy(platform).setEnabled), refresh: Boolean(legacy(platform).refresh), remove: Boolean(legacy(platform).remove), edit: false, models: Boolean(legacy(platform).models), ...(legacy(platform).checkin ? {checkin: true} : {})} : {toggle: true, refresh: true, remove: true, edit: true, models: true});
+  const can = platform => (legacy(platform) ? {toggle: Boolean(legacy(platform).setEnabled), refresh: Boolean(legacy(platform).refresh), remove: Boolean(legacy(platform).remove), edit: false, models: Boolean(legacy(platform).models), ...(legacy(platform).checkin ? {checkin: true} : {}), ...(legacy(platform).importRecords ? {import: true, export: true} : {})} : {toggle: true, refresh: true, remove: true, edit: true, models: true});
 
   async function all() {
     const old = Promise.all(extra.map(async pool => {
-      const row = {id: pool.id, name: pool.name, kind: 'account', flow: pool.login ? pool.flow ?? 'web' : null, ...(pool.selfUse ? {selfUse: true} : {}), can: can(pool.id), message: ''};
+      const row = {id: pool.id, name: pool.name, kind: 'account', flow: pool.login ? pool.flow ?? 'web' : null, ...(pool.selfUse ? {selfUse: true} : {}), ...(pool.realms ? {realms: pool.realms} : {}), can: can(pool.id), message: ''};
       try { return {...row, ...tally(await legacyRows(pool))}; }
       catch (error) { return {...row, ...tally([]), message: error instanceof HttpError ? error.message : '没有回应。'}; }
     }));
@@ -302,9 +302,9 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
   }
 
   // ── 加账号 ──
-  async function login(platform) {
+  async function login(platform, realm) {
     const pool = legacy(platform);
-    if (pool) { if (!pool.login) throw unsupported(); const made = await pool.login(); return {flow: 'web', userCode: null, ...made}; }
+    if (pool) { if (!pool.login) throw unsupported(); const made = await pool.login(realm); return {flow: 'web', userCode: null, ...made}; }
     const item = known(platform);
     if (!item.login) throw unsupported();
     const reply = await core('GET', item.login, undefined, item.version ? {version: item.version} : undefined), url = String(reply.url ?? '');

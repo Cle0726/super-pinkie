@@ -12,6 +12,7 @@ import {mintInvite, prepareInvites} from '../cloud-link/signup.mjs';
 import {MailError, sendTest} from './mail.mjs';
 import {HttpError, bad, createRelay} from './relay.mjs';
 import {awsPool, createPools, gptPool, workbuddyPool} from './pools.mjs';
+import {withWorkbuddy} from './workbuddy-transfer.mjs';
 import {createCore, createPlatforms} from './platforms.mjs';
 import {createRelayPlatforms} from './relay-platforms.mjs';
 import {createSettings} from './settings.mjs';
@@ -103,8 +104,8 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     ['GET', 'platforms', () => platforms.all()],
     ['GET', 'platforms/settings', () => platforms.settings()],
     ['PATCH', 'platforms/settings', async ({body, name}) => { const next = await platforms.setSettings(body); act(name, `调度方式改为${next.strategy === 'turns' ? '轮流' : '用完一个再换'}`); return next; }],
-    ['POST', 'platforms/import/preview', ({body}) => platforms.previewImport(body.files), 4_194_304],
-    ['POST', 'platforms/import', async ({body, name}) => { const out = await platforms.importFiles(body.files, {overwrite: body.overwrite === true}), updated = out.added.filter(row => row.updated).length; if (out.added.length) act(name, `导入 ${out.added.length} 个账号${updated ? `，覆盖 ${updated} 个` : ''}`); return out; }, 4_194_304],
+    ['POST', 'platforms/import/preview', ({body}) => platforms.previewImport(body.files, body.platform), 4_194_304],
+    ['POST', 'platforms/import', async ({body, name}) => { const out = await platforms.importFiles(body.files, {overwrite: body.overwrite === true, platform: body.platform}), updated = out.added.filter(row => row.updated).length; if (out.added.length) act(name, `导入 ${out.added.length} 个账号${updated ? `，覆盖 ${updated} 个` : ''}`); return out; }, 4_194_304],
     ['POST', 'platforms/export', async ({body, name}) => { const out = await platforms.exportAccounts(body); act(name, `导出 ${out.count} 个账号`); return out; }],
     ['POST', 'platforms/custom', async ({body, name}) => { const made = await platforms.customCreate(body); act(name, `加平台 ${made.name}`); return made; }, 524_288],
     ['PATCH', 'platforms/:q', async ({q, body, name}) => { const next = await platforms.customEdit(q, body); act(name, `改平台 ${next.name}`); return next; }, 524_288],
@@ -117,7 +118,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     ['GET', 'platforms/:q/aliases', ({q}) => platforms.aliases(q)],
     ['PUT', 'platforms/:q/aliases', async ({q, body, name}) => { const next = await platforms.setAliases(q, body.aliases); act(name, `改 ${await platforms.nameOf(q)} 的模型映射`); return next; }],
     ['POST', 'platforms/:q/accounts/checkin', async ({q, body, name}) => { const out = await platforms.checkin(q, body.ids); said(name, await platforms.nameOf(q), '签到', out); return out; }],
-    ['POST', 'platforms/:q/login', ({q}) => platforms.login(q)],
+    ['POST', 'platforms/:q/login', ({q, body}) => platforms.login(q, body.realm)],
     ['GET', 'platforms/:q/login/:a', ({q, a}) => platforms.loginState(q, a)],
     ['POST', 'platforms/:q/login/:a/callback', ({q, a, body}) => platforms.loginBack(q, a, body.url)],
     ['POST', 'channels', async ({body, name}) => {
@@ -396,7 +397,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   };
   // 第二个内核（CodeBuddy、Kiro）没配就当没有
   const extraBase = env.EXTRA_CORE_BASE || 'http://10.88.0.1:8318', main = core ? createPlatforms({core, db, extra: [hubPool, aws, ...(qoder ? [qoder] : [])]}) : null;
-  const platforms = main && env.EXTRA_CORE_PASSWORD ? createRelayPlatforms({main, core: createCore({base: extraBase, password: env.EXTRA_CORE_PASSWORD}), db, gateway: extraBase}) : main;
+  const every = main && env.EXTRA_CORE_PASSWORD ? createRelayPlatforms({main, core: createCore({base: extraBase, password: env.EXTRA_CORE_PASSWORD}), db, gateway: extraBase}) : main;
+  const platforms = every && withWorkbuddy(every, hubPool);
   const app = createConsole({
     linkReady,
     relay, db, core, gateway: coreBase, platforms, links: new DatabaseSync(env.LINK_DB || '/link/link.db'),

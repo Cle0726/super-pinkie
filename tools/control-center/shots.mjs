@@ -60,6 +60,8 @@ const SCENES = [
   ['accounts-workbuddy', '#/pools/workbuddy'],
   ['workbuddy-detail', '#/pools/workbuddy', `await until('${rows}'); [...$$('${rows}')].find((r) => r.textContent.includes('失败'))?.click(); await wait(400)`],
   ['workbuddy-selected', '#/pools/workbuddy', `await until('${rows}'); [0,1].forEach((i) => $$('.accounts li input')[i].click())`],
+  ['workbuddy-add', '#/pools/workbuddy', `${click('[data-key=add]')}; await until('dialog a.btn'); await wait(300)`],
+  ['workbuddy-import', '#/pools/workbuddy', `${click('[data-key=add]')}; await wait(200); ${click('dialog .methods [data-id=import]')}; fill(await until('dialog textarea'), JSON.stringify([{uid:'shot-new',nickname:'13700001234',access_token:'shot-access-token-0001'},{uid:'wb-1',nickname:'13800000000',access_token:'shot-access-token-0002'},{uid:'x',access_token:'shot-access-token-0003',domain:'evil.example.com'}])); $('dialog form').requestSubmit(); await until('dialog .results.preview li')`],
   ['workbuddy-nokey', '#/pools/workbuddy', null, 'ok', true, true],
   ['custom-view', '#/pools', `${click('.platforms a.prow[href*=custom-]:not([href*=claude])')}`],
   ['add-paste-back', '#/pools/codex', `${click('[data-key=add]')}; const a = await until('dialog .back input'); fill(a, 'http://localhost:1455/auth/callback?code=abc&state=wrong'); $('dialog .back').requestSubmit(); await wait(600)`],

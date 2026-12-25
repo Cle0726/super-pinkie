@@ -15,7 +15,7 @@ function pasted(text) {
 const WILL = { new: ['新的', 'ok'], exists: ['已有', 'faint'], bad: ['不能导入', 'bad'] };
 const item = (title, sub, tag, tone) => h('li', null, h('strong', null, title, sub && h('small', { class: 'faint' }, ` ${sub}`)), h('span', { class: tone }, tag));
 
-function importForm(content, view, ctx) {
+function importForm(content, view, ctx, target) {
   const file = h('input', { type: 'file', accept: '.json,.txt,application/json,text/plain', multiple: true, hidden: true });
   const chosen = h('span', { class: 'faint clip' });
   const area = h('textarea', { rows: '6', spellcheck: 'false', autocapitalize: 'none', autocomplete: 'off', 'aria-label': '贴 JSON 或令牌', placeholder: '贴 JSON 或令牌，一行一个' });
@@ -34,7 +34,7 @@ function importForm(content, view, ctx) {
     // 后端会把文件名打码：发序号过去，回来再对上本地的名字
     const files = list.map((x, i) => ({ name: String(i + 1), content: x.content }));
     const named = (row) => ({ ...row, source: list[Number(row.file) - 1]?.name ?? '' });
-    const res = await attempt(api.post('platforms/import/preview', { files }));
+    const res = await attempt(api.post('platforms/import/preview', { files, platform: target }));
     submit.disabled = false;
     if (!res.ok) { error.textContent = res.error.message; return; }
     review(files, res.data.items.map(named), named);
@@ -56,7 +56,7 @@ function importForm(content, view, ctx) {
     overwrite.addEventListener('change', paint);
     go.addEventListener('click', async () => {
       go.disabled = true;
-      const res = await attempt(api.post('platforms/import', { files, overwrite: overwrite.checked }));
+      const res = await attempt(api.post('platforms/import', { files, overwrite: overwrite.checked, platform: target }));
       if (!res.ok) { failure.textContent = res.error.message; paint(); return; }
       done(res.data, named);
     });
@@ -113,24 +113,26 @@ export async function exportAccounts(body, what) {
 // ---------- 单个平台添加账号 ----------
 export function addAccount(platform, ctx) {
   if (!canAdd(platform)) return;
-  const methods = [platform.flow && ['login', platform.flow === 'device' ? '设备码' : platform.flow === 'token' ? '访问令牌' : '网页登录'], isCore(platform) && ['import', '导入']].filter(Boolean);
+  // 分国内版 / 国际版的平台，两个版本各是一个登录入口
+  const signIns = platform.realms ?? (platform.flow ? [['login', platform.flow === 'device' ? '设备码' : platform.flow === 'token' ? '访问令牌' : '网页登录']] : []);
+  const methods = [...signIns, (isCore(platform) || platform.can.import) && ['import', '导入']].filter(Boolean);
   const content = h('div');
   let timer = null, turn = 0;
   const stop = () => { turn++; clearTimeout(timer); };
   let view;
 
-  async function signIn() {
+  async function signIn(method) {
     const mine = turn;
     content.replaceChildren(loading());
     const fail = (message) => {
       stop();
       content.replaceChildren(
         h('p', { class: 'form-error', role: 'alert' }, message),
-        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => show('login') }, icon('refresh'), '重试')),
+        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: () => show(method) }, icon('refresh'), '重试')),
       );
     };
     let start;
-    try { start = await api.post(`${base(platform)}/login`, {}); }
+    try { start = await api.post(`${base(platform)}/login`, platform.realms ? { realm: method } : {}); }
     catch (error) { if (mine === turn) fail(error.message); return; }
     if (mine !== turn) return;
     const route = `${base(platform)}/login/${encodeURIComponent(start.loginId)}`;
@@ -192,8 +194,8 @@ export function addAccount(platform, ctx) {
 
   const show = (method) => {
     stop();
-    if (method === 'login') signIn();
-    else importForm(content, () => view, ctx);
+    if (method !== 'import') signIn(method);
+    else importForm(content, () => view, ctx, platform.can.import ? platform.id : undefined);
   };
 
   const tabs = methods.length > 1 && segmented(methods, methods[0][0], '添加方式', (m) => show(m));
