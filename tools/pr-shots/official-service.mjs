@@ -35,10 +35,19 @@ const SCENES = {
   phoneOff: {status: account, phone: {available: true, enabled: false, screen: true, state: 'stopped', phones: 0}},
   phoneOn: {status: account, phone: {available: true, enabled: true, screen: true, state: 'online', phones: 1}, full: true},
   expired: {status: {...account, expired: true, points: null, message: '登录已失效，请重新登录。'}},
+  signupOpen: {status: {loggedIn: false}, signupOpen: true},
+  signupEmail: {status: {loggedIn: false}, signupOpen: true, act: 'signup', stop: 'email'},
+  signupCode: {status: {loggedIn: false}, signupOpen: true, act: 'signup', stop: 'code'},
+  signupTaken: {status: {loggedIn: false}, signupOpen: true, act: 'signup', stop: 'taken'},
+  forgot: {status: {loggedIn: false}, signupOpen: true, act: 'forgot'},
+  needInvite: {status: {...account, points: null, message: '这个账号不是用邀请码注册的，联系管理员开通。'}},
 };
 const stub = scene => `window.__laolaoSidebar = {gwRequest: async (method) => {
   const scene = ${JSON.stringify(scene)};
   if (method === 'pinkie.official.status') return scene.status;
+  if (method === 'pinkie.official.signupStatus') return {open: Boolean(scene.signupOpen)};
+  if (method === 'pinkie.official.signupCode' || method === 'pinkie.official.passwordCode') return {ok: true, wait: 60};
+  if (method === 'pinkie.official.signup') return {error: {code: 'EMAIL_TAKEN', message: '这个邮箱注册过了，直接登录。'}};
   if (method === 'pinkie.official.login') { if (scene.loginError) throw new Error(scene.loginError); return scene.login; }
   if (method === 'pinkie.official.redeem') { if (scene.redeemError) throw new Error(scene.redeemError); return scene.redeem; }
   if (method === 'pinkie.phone.status' || method === 'pinkie.phone.set') return scene.phone || {available: false};
@@ -60,7 +69,7 @@ const lines = [];
 try {
   for (const [label, theme] of [['day', 'data-theme-mode="light"'], ['night', 'data-theme-mode="dark" data-pinkie-night']]) {
     for (const [scene, data] of Object.entries(SCENES)) {
-      for (const width of ['login', 'account', 'phoneOn', 'free', 'plans'].includes(scene) ? [1100, 420] : [1100]) {
+      for (const width of ['login', 'account', 'phoneOn', 'free', 'plans', 'signupOpen', 'signupCode', 'forgot'].includes(scene) ? [1100, 420] : [1100]) {
         const p = await browser.newPage({viewport: {width, height: data.act === 'plans' || data.act === 'redeem' ? 900 : data.phone || data.status.membership ? 820 : 560}});
         p.setDefaultTimeout(8000);
         await p.route('http://127.0.0.1:30131/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: data.composer ? chat(theme) : page(theme)}));
@@ -84,6 +93,27 @@ try {
           await p.waitForFunction(() => { const s = document.querySelector('#pinkie-official-service .pinkie-model-setup__status'); return !s.hidden && s.dataset.tone; });
           const left = await p.evaluate(() => document.querySelector('#pinkie-official-service input[type=password]')?.value || '');
           if (left) throw new Error('密码没有清空');
+        }
+        if (data.act === 'signup') {
+          await p.getByRole('button', {name: '注册', exact: true}).click();
+          await p.getByLabel('邮箱').fill('lin@example.com');
+          await p.getByLabel('邀请码').fill('ABCDE-12345');
+          if (data.stop !== 'email') {
+            await p.getByRole('button', {name: '发验证码'}).click();
+            await p.getByLabel('验证码').waitFor();
+          }
+          if (data.stop === 'taken') {
+            await p.getByLabel('验证码').fill('A1B2C3');
+            await p.getByLabel('密码').fill('not-a-real-password');
+            await p.getByRole('button', {name: '注册', exact: true}).click();
+            await p.getByLabel('账号或邮箱').waitFor();
+          }
+        }
+        if (data.act === 'forgot') {
+          await p.getByRole('button', {name: '忘记密码'}).click();
+          await p.getByLabel('邮箱').fill('lin@example.com');
+          await p.getByRole('button', {name: '发送邮件'}).click();
+          await p.getByText('去邮箱里点链接').waitFor();
         }
         if (data.act === 'redeem') {
           await p.getByLabel('兑换码').fill('PINKIE-ABCD-EFGH-JKMN-PQRS');
