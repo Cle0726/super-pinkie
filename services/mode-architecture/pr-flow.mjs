@@ -14,9 +14,11 @@ import os from 'node:os';
 import path from 'node:path';
 
 const METRE = /^agent:metre:/;
+// 「环境」面板在这几个模式里看当前分支的 PR、点「标记为就绪」；审查 / 跟进 / 合并仍然只在 Metre。
+const PANEL = /^agent:(?:metre|project|learning|unrestricted):/;
 const TOKEN = /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b/g;
 const SEVERITY = ['high', 'medium', 'low'];
-const PR_FIELDS = 'number,title,url,state,isDraft,headRefName,headRefOid,baseRefName,mergeable,reviewDecision,statusCheckRollup';
+const PR_FIELDS = 'number,title,url,state,isDraft,headRefName,headRefOid,baseRefName,mergeable,reviewDecision,statusCheckRollup,additions,deletions';
 
 export const redact = (text) => String(text ?? '').replace(TOKEN, '[已隐去]');
 const fail = (message, code = 'INVALID_REQUEST') => Object.assign(new Error(message), {code});
@@ -75,9 +77,9 @@ export class PrFlow {
     this.progress = new Map(); // sessionKey → {step, phase, detail, at}
   }
 
-  where(params = {}) {
+  where(params = {}, allowed = METRE) {
     const key = String(params.sessionKey || '');
-    if (!METRE.test(key)) throw fail('PR 一条龙只在 Metre 的会话里用');
+    if (!allowed.test(key)) throw fail('PR 一条龙只在 Metre 的会话里用');
     const scope = this.scopeOf(params);
     if (!scope?.bound) return {key, scope, why: '先给这个会话绑一个项目文件夹（git 仓库）。'};
     return {key, scope, why: ''};
@@ -90,8 +92,8 @@ export class PrFlow {
     try { return JSON.parse(r.stdout || 'null'); } catch { throw fail('gh 返回的内容读不懂（可能被截断了），稍后再试一次。'); }
   }
 
-  async ready(params) {
-    const {key, scope, why} = this.where(params);
+  async ready(params, allowed) {
+    const {key, scope, why} = this.where(params, allowed);
     if (why) return {key, scope, ready: false, why};
     if ((await this.sh(this.git, ['rev-parse', '--is-inside-work-tree'], scope.root)).code !== 0) return {key, scope, ready: false, why: '这个文件夹不是 git 仓库。'};
     const auth = await this.sh(this.gh, ['auth', 'status'], scope.root);
@@ -100,8 +102,16 @@ export class PrFlow {
     return {key, scope, ready: true, why: ''};
   }
 
+  async markReady(params) {
+    const r = await this.ready(params, PANEL); if (!r.ready) throw fail(r.why);
+    const n = num(params.number);
+    const done = await this.sh(this.gh, ['pr', 'ready', String(n)], r.scope.root);
+    if (done.code !== 0) throw fail(redact(done.stderr).trim().slice(0, 300) || 'gh 没成功');
+    return {number: n};
+  }
+
   async status(params) {
-    const r = await this.ready(params);
+    const r = await this.ready(params, PANEL);
     if (!r.ready) return {ready: false, why: r.why, progress: this.progress.get(r.key) || null};
     const cwd = r.scope.root;
     const view = await this.sh(this.gh, ['pr', 'view', '--json', PR_FIELDS], cwd);
@@ -264,6 +274,7 @@ export function registerPrFlow(api, options = {}) {
   method('pinkie.pr.followUp', 'operator.admin', (p) => flow.followUp(p));
   method('pinkie.pr.merge', 'operator.admin', (p) => flow.merge(p));
   method('pinkie.pr.stop', 'operator.admin', (p) => flow.stop(p));
+  method('pinkie.pr.markReady', 'operator.admin', (p) => flow.markReady(p));
   return flow;
 }
 
