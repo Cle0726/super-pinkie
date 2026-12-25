@@ -124,7 +124,6 @@
         "laolao-message-actions.js",
         "laolao-checkpoint.css",
         "laolao-checkpoint.js",
-        "laolao-artifacts.css",
         "laolao-artifacts.js",
         "laolao-phrases.js",
         "laolao-resume.js",
@@ -153,7 +152,7 @@
         ".laolao-update-dialog"
       ],
       "files": [
-        "laolao-page-tools.js", "laolao-settings-user.js",
+        "laolao-settings-user.js",
         "laolao-membership.css", "laolao-official-service.js"
       ]
     },
@@ -238,8 +237,7 @@
         "laolao-buddy-rig.js",
         "laolao-immersion.js",
         "laolao-startup-home.js",
-        "laolao-splash.js",
-        "laolao-splash-fx.js"
+        "laolao-splash.js"
       ]
     },
     {

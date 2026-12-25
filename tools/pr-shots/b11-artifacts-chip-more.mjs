@@ -2,7 +2,7 @@
 // B11 走查 #6（tools/pr-shots/b11-infinite-walkthrough.md:29）作品库选中键字色 + 「再看更多」边框的 PR 截图脚本。
 // 约定照 tools/pr-shots/minimal.mjs：node <脚本> --out <目录>，写 PNG + <目录>/shots.jsonl，另写 report.json。
 // 真页面 settings / home-unrestricted × 1440 / 820 × 日夜 × 改后 / 改前。
-// 改前：同页停用 laolao-artifacts.css，换成与 tests/b11-artifacts-chip-more.test.mjs 反例同一套替换还原的旧写法（82% / --pa-line）。
+// 改前：同页只覆盖编译后的原生两条规则（82% / --pa-line），其余原生样式保持。
 // 作品库数据照 tests/project-artifacts-header.test.mjs 接 gwRequest；list 返回非空 cursor，「再看更多」才显示。
 // report 记：选中键（「全部」）文字对自身底、「再看更多」边框对外侧 / 内侧取较差的对比度。
 import fs from 'node:fs';
@@ -17,11 +17,8 @@ const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PI
 fs.mkdirSync(out, {recursive: true});
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
-const CSS = fs.readFileSync(path.join(repoRoot, 'ui/injections/laolao-artifacts.css'), 'utf8');
-const CSS_OLD = CSS
-  .replace(/\.pinkie-art-chip\[aria-pressed="true"\] \{[^}]*\}/, (r) => r.replace('var(--pa-accent) 60%', 'var(--pa-accent) 82%'))
-  .replace(/\.pinkie-art-more \{[^}]*\}/, (r) => r.replace('border:1px solid var(--pa-edge)', 'border:1px solid var(--pa-line)'));
-if (CSS_OLD === CSS) throw new Error('改前替换没有命中，脚本与 CSS 不同步');
+import {artifactContrastRules} from '../../tests/helpers/native-artifact-styles.mjs';
+const {old: CSS_OLD} = await artifactContrastRules();
 
 const initScript = () => {
   const item = {id: 'a1b2', kind: 'doc', title: '单词表.txt', path: 'C:/work/单词表.txt', mode: 'project', sessionKey: '',
@@ -83,9 +80,6 @@ function measure() {
 
 async function swapToOld(page) {
   await page.evaluate((text) => {
-    for (const link of document.querySelectorAll('link[rel="stylesheet"]')) {
-      if (/laolao-artifacts\.css/.test(link.getAttribute('href') || '')) link.disabled = true;
-    }
     const style = document.createElement('style');
     style.id = 'b11-art-before';
     style.textContent = text;
