@@ -15,12 +15,14 @@ import {
 // M5's synthetic page reads these five real legacy files from disk. Keeping
 // them is intentional; production's installed entry no longer loads them.
 // Remaining disk-only sources stay until their direct readers are migrated.
-// This explicit physical-deletion list is finalized during integration.
+// The explicit physical-deletion list records the unified retirement result;
+// do not infer it from disk so accidental deletion or resurrection still fails.
 const FIXTURE_CSS = ['theme','sidebar-surface','composer-tray','metre-skin','night']
   .map(name => 'laolao-' + name + '.css');
-const DISK_ONLY_CSS = ['redesign','workbench']
+const DISK_ONLY_CSS = ['redesign']
   .map(name => 'laolao-' + name + '.css');
-const RETIRED_CSS = ['platform-surface','ui-subtraction'].map(name => 'laolao-' + name + '.css');
+const RETIRED_CSS = ['workbench','platform-surface','ui-subtraction']
+  .map(name => 'laolao-' + name + '.css');
 const RETAINED_CSS = [...FIXTURE_CSS,...DISK_ONLY_CSS];
 const NINE = new Set([...RETAINED_CSS, ...RETIRED_CSS]);
 const nameOf = url => {
