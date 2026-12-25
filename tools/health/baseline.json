@@ -1,6 +1,6 @@
 {
   "injectionTotals": {
-    "important": 4093,
+    "important": 4076,
     "importantIndirect": 7,
     "mutationObserverRefs": 10,
     "mutationObservers": 19,
@@ -17,19 +17,6 @@
       "important": 0,
       "importantIndirect": 0,
       "lines": 27,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-artifacts.css": {
-      "important": 17,
-      "importantIndirect": 0,
-      "lines": 132,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -367,7 +354,7 @@
     "ui/injections/laolao-head.fragment.html": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 85,
+      "lines": 82,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -745,19 +732,6 @@
       "important": 0,
       "importantIndirect": 0,
       "lines": 379,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-page-tools.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 128,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1248,19 +1222,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-splash-fx.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 548,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-splash.js": {
       "important": 0,
       "importantIndirect": 0,
@@ -1420,7 +1381,7 @@
     "ui/injections/regions.json": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 256,
+      "lines": 254,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
