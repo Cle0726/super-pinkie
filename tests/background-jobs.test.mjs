@@ -173,6 +173,7 @@ test('a second wait in a row on a running job is turned into the while-waiting l
     assert.equal(blocked?.block, true);
     assert.match(blocked.blockReason, /「python3 render\.py」（已跑约 60 秒）还在后台跑/);
     assert.match(blocked.blockReason, /抽帧/, 'video list');
+    assert.equal(jobs.beforeTool(poll, ctx), null, 'told once: the next poll really waits');
     assert.equal(jobs.beforeTool({toolName: 'exec', params: {command: 'ps aux | grep render.py | grep -v grep'}}, ctx)?.block, true, 'ps is waiting too');
     assert.equal(jobs.beforeTool({toolName: 'exec', params: {command: 'sleep 20'}}, ctx)?.block, true);
     assert.equal(jobs.beforeTool({toolName: 'write', params: {path: 'cover.html'}}, ctx), null, 'real work');
@@ -203,7 +204,8 @@ test('waiting right after a job goes to the background is turned into the while-
     assert.equal(first?.block, true, 'no work since the start: blocked');
     assert.match(first.blockReason, /「python3 render_video\.py」.*还在后台跑/);
     assert.match(first.blockReason, /抽帧/);
-    assert.equal(jobs.beforeTool(poll, ctx)?.block, true, 'still nothing done: second wait in a row is blocked as before');
+    assert.equal(jobs.beforeTool(poll, ctx), null, 'told once: it may wait now');
+    assert.equal(jobs.beforeTool({toolName: 'process', params: {action: 'log', sessionId: 'vivid-orbit'}}, ctx)?.block, true, 'a look that returns at once is still blocked');
     assert.equal(jobs.beforeTool({toolName: 'write', params: {path: 'cover.html'}}, ctx), null, 'real work');
     assert.equal(jobs.beforeTool(poll, ctx), null, 'a wait after doing something is fine');
 
