@@ -109,7 +109,7 @@ internal static class Build {{
             raise FileExistsError(target)
         compile_exe(tmp / name, [generated, HERE / "Integration.cs", HERE / "Setup.cs"],
                     {"Portable": args.portable.resolve(), "Remove": remove, "Wizard": HERE / "Wizard.xaml",
-                     "Buddy": ROOT / "ui/assets/laolao-pinkie-buddy-chat-happy.png"}, ui=True, test=args.test_build)
+                     "Logo": ROOT / "docs/screenshots/app-icon.png"}, ui=True, test=args.test_build)
         (tmp / name).replace(target)
         print(target, digest(target))
 

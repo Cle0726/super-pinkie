@@ -996,19 +996,9 @@ try {
     Expand-Archive -LiteralPath $Payload -DestinationPath $stage -Force
   }
   Write-UpdateLog ('unpacked in ' + [int]((Get-Date) - $unpackStarted).TotalSeconds + ' s')
-  # Both package spellings are accepted so a later release can rename the
-  # folder and exe to Super Pinkie without stranding this version.
-  $newDir = $null; $newExeName = $null
-  foreach ($folder in @('超級碧琪', 'Super Pinkie')) {
-    foreach ($name in @((Split-Path -Leaf $TargetExe), '超級碧琪.exe', 'Super Pinkie.exe')) {
-      if (-not $newDir -and (Test-Path -LiteralPath (Join-Path $stage (Join-Path $folder $name)) -PathType Leaf)) {
-        $newDir = Join-Path $stage $folder; $newExeName = $name
-      }
-    }
-  }
-  if (-not $newDir) { throw 'portable package layout is invalid' }
-  # Rollback keeps using $TargetExe (the previous exe); $newExe is what starts.
-  $newExe = Join-Path $TargetDir $newExeName
+  $found = @(foreach ($f in '超級碧琪', 'Super Pinkie') { foreach ($n in '超級碧琪.exe', 'Super Pinkie.exe') { if (Test-Path -LiteralPath "$stage\$f\$n" -PathType Leaf) { "$f\$n" } } })[0]
+  if (-not $found) { throw 'portable package layout is invalid' }  # either spelling, so files can be renamed later
+  $newDir = Split-Path -Parent "$stage\$found"; $newExe = "$TargetDir\$(Split-Path -Leaf $found)"  # rollback keeps $TargetExe
   Set-UpdateProgress 4 '正在替换文件'
   Stop-InstallProcesses $TargetDir
   Stop-VerifiedGateway

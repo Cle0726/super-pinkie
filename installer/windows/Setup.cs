@@ -145,13 +145,13 @@ internal sealed class Wizard {
         if (quick.Length + 5 + Build.Longest >= 260)
             quick = Path.Combine(local, "Apps", "SuperPinkie");
         using (var stream = Payload.Resource("Wizard")) win = (Window)XamlReader.Load(stream);
-        using (var stream = Payload.Resource("Buddy")) {
+        using (var stream = Payload.Resource("Logo")) {
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
             image.StreamSource = stream;
             image.EndInit();
-            El<Image>("Buddy").Source = image;
+            El<Image>("Logo").Source = image;
         }
         Text("Version", "版本 " + Build.Version);
         El<Border>("Drag").MouseLeftButtonDown += delegate { win.DragMove(); };
@@ -183,13 +183,13 @@ internal sealed class Wizard {
 
     void Options(bool advanced, string path) {
         custom = advanced;
-        Text("Heading", custom ? "自定义安装" : "欢迎安装 Super Pinkie");
-        Text("Intro", custom ? "选择安装盘，也可以浏览文件夹指定位置。" : "不需要手动解压，安装完成就能打开碧琪。");
+        Text("Heading", custom ? "自定义安装" : "安装 Super Pinkie");
+        Text("Intro", custom ? "选择安装盘，也可以浏览文件夹指定位置。" : "无需解压，安装完成后即可使用。");
         El<StackPanel>("Options").Visibility = Visibility.Visible;
         El<StackPanel>("Work").Visibility = Visibility.Collapsed;
         El<Button>("Browse").Visibility = El<StackPanel>("Drives").Visibility =
             custom ? Visibility.Visible : Visibility.Collapsed;
-        Primary.Content = custom ? "开始安装" : "快速安装";
+        Primary.Content = custom ? "开始安装" : "安装";
         Secondary.Content = custom ? "返回" : "自定义安装";
         Choose(path);
     }
@@ -212,8 +212,8 @@ internal sealed class Wizard {
                 var button = new Button {
                     Width = 110, Height = 36, Margin = new Thickness(0, 0, 8, 0),
                     Content = d.Name[0] + " 盘" + (selected ? "  ✓" : ""),
-                    Background = (Brush)new BrushConverter().ConvertFromString(selected ? "#FFE1EC" : "#F6F3F5"),
-                    Foreground = (Brush)new BrushConverter().ConvertFromString(selected ? "#AC1956" : "#655767")
+                    Background = (Brush)new BrushConverter().ConvertFromString(selected ? "#E4E4E7" : "#F7F7F8"),
+                    Foreground = (Brush)new BrushConverter().ConvertFromString(selected ? "#1D1D1F" : "#6E6E73")
                 };
                 string next = d.Name == Path.GetPathRoot(quick) ? quick : Path.Combine(d.Name, "SuperPinkie");
                 button.Click += delegate { Choose(next); };
@@ -260,7 +260,7 @@ internal sealed class Wizard {
                 win.Dispatcher.Invoke(new Action(() => Progress(p, s, d)))));
             complete = true;
             Text("Heading", "Super Pinkie 已安装");
-            Text("Intro", "准备好了，现在就可以打开碧琪。");
+            Text("Intro", "现在可以打开使用。");
             Progress(100, "安装完成", linked ? target : "未能创建快捷方式。安装位置：" + target);
             Primary.Content = "立即打开";
             Secondary.Content = "完成";
