@@ -51,12 +51,8 @@ test('the exit charges toward the camera and bursts a hole instead of sliding si
   assert.match(source, /ready\.catch\(\(\) => cleanup\(\{restore: true\}\)\)/);
 });
 
-test('first paint stays CSS-only: blurred art that focuses by itself and letters split before paint', () => {
-  const css = read('ui/injections/laolao-splash.css');
-  assert.match(css, /@media \(prefers-reduced-motion: no-preference\) \{\s*\.laolao-splash:not\(\.is-mode-progress\)::after \{[\s\S]*?filter: blur\(18px\)[\s\S]*?animation: laolao-splash-focus 900ms[^;]*700ms both/);
-  assert.match(css, /\.laolao-splash\.laolao-splash--fx \{ background: transparent; \}/);
-  assert.match(css, /\.laolao-splash--fx \.laolao-splash__progress-fill \{[\s\S]*?transform: none !important/);
-  assert.doesNotMatch(css, /is-art-ready/);
+test('first paint stays CSS-only: blurred art that focuses by itself and letters split before paint', async () => {
+  await (await import('./helpers/native-splash-style.mjs')).checkSplashPaint();
 
   const bootstrap = read('ui/injections/laolao-handoff-bootstrap.js');
   assert.match(bootstrap, /prefers-reduced-motion: reduce/);

@@ -6,12 +6,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {withNativeWhiteboard} from './helpers/native-whiteboard.mjs';
 import {withNativeDesktopApps} from './helpers/native-desktop-apps.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const INJ = path.join(ROOT, 'ui/injections');
+const chart = path.join(ROOT, 'ui/roundtable/assets/laolao-rich-chart.js');
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const {pngOf} = await import(pathToFileURL(path.join(INJ, 'laolao-rich-chart.js')).href);
+const {pngOf} = await import(pathToFileURL(chart).href);
 
 function pixels(w, h) {
   const px = new Uint8ClampedArray(w * h * 4);
@@ -142,19 +143,56 @@ test('drawIcon 反例：退路也失败时回空串；换回直接 toDataURL 的
 const guarded = src => !/canvas\.(toBlob|toDataURL)\(/.test(src) && /import\(new URL\(\(window\.__pinkieAsset \|\| \(p => p\)\)\('\.\/laolao-rich-chart\.js'\), document\.baseURI\)\.href\)\)\.pngOf\(canvas\)/.test(src);
 
 test('白板 exportPng 走 pngOf；圆桌页能取到 /laolao-rich-chart.js', () => {
-  const wb = read('ui/injections/laolao-whiteboard.js');
+  const wb = read('ui/roundtable/assets/whiteboard.js');
   assert.ok(guarded(wb));
   const server = read('services/roundtable/server.py');
   assert.match(server, /'\/laolao-rich-chart\.js': ROOT\/'ui\/roundtable\/assets\/laolao-rich-chart\.js'/);
   assert.ok(guarded(read('ui/roundtable/assets/whiteboard.js')));
-  assert.equal(read('ui/roundtable/assets/laolao-rich-chart.js'), read('ui/injections/laolao-rich-chart.js'));
+  assert.equal(fs.existsSync(path.join(ROOT, 'ui/injections/laolao-rich-chart.js')), false, '主应用不再携带独立圆桌的图表编码器');
   assert.match(server, /img-src 'self' data:; style-src 'self'; script-src 'self'/, "CSP script-src 'self' 允许同源模块");
 });
 
 test('白板反例：换回只走 toBlob 的旧写法时静态检查变红', () => {
-  const wb = read('ui/injections/laolao-whiteboard.js');
+  const wb = read('ui/roundtable/assets/whiteboard.js');
   const old = wb.replace(/const blob = await \(await import\([^\n]*\.pngOf\(canvas\);/,
     "const blob = await new Promise((resolve, reject) => canvas.toBlob(v => (v ? resolve(v) : reject(new Error('没导出来'))), 'image/png'));");
   assert.notEqual(old, wb, '旧写法替换成功');
   assert.equal(guarded(old), false);
+});
+
+test('原生白板导出：外壳无旧图表模块，编码两退后仍输出无损 PNG，像素亦不可读则不下载', async () => {
+  await withNativeWhiteboard(async page => {
+    for (const broken of [false,true]) {
+      const result = await page.evaluate(async broken => {
+        const proto=HTMLCanvasElement.prototype, ctx=CanvasRenderingContext2D.prototype;
+        const saved=[proto.toBlob,proto.toDataURL,ctx.getImageData,HTMLAnchorElement.prototype.click];
+        const calls=[],downloads=[];
+        try {
+          proto.toBlob=function(cb){calls.push('blob');cb(null);};
+          proto.toDataURL=function(){calls.push('url');return 'data:,';};
+          ctx.getImageData=function(x,y,w,h){
+            calls.push('pixels'); if(broken) throw Error('fixture cannot read pixels');
+            const data=new Uint8ClampedArray(w*h*4);
+            for(let i=0;i<data.length;i++)data[i]=(i*37+(i>>2))&255;
+            return {data};
+          };
+          HTMLAnchorElement.prototype.click=function(){downloads.push(this.download);};
+          const blob=await window.Pinkie.whiteboard.exportPng();
+          return {calls,downloads,type:blob?.type||null,
+            bytes:blob?Array.from(new Uint8Array(await blob.arrayBuffer())):null,
+            status:document.querySelector('.pk-whiteboard__status').textContent};
+        } finally { [proto.toBlob,proto.toDataURL,ctx.getImageData,HTMLAnchorElement.prototype.click]=saved; }
+      },broken);
+      assert.deepEqual(result.calls,['blob','url','pixels']);
+      if(broken){
+        assert.equal(result.bytes,null);assert.deepEqual(result.downloads,[]);assert.match(result.status,/导出没成功/);
+      }else{
+        assert.equal(result.type,'image/png');assert.equal(result.downloads.length,1);
+        assert.match(result.downloads[0],/^白板-\d{8}-\d{4}\.png$/);
+        const png=decodePng(Buffer.from(result.bytes));
+        assert.ok(png.w>0&&png.h>0);
+        assert.deepEqual(Buffer.from(png.px),Buffer.from(pixels(png.w,png.h)));
+      }
+    }
+  });
 });

@@ -25,13 +25,11 @@ test("the native session list can never show up next to ours", () => {
   assert.match(inj("laolao-session-list.js"), /document\.documentElement\.setAttribute\('data-laolao-sessions-managed','1'\);/);
 });
 
-test("entry splash: the hole reveals the App at night, and the takeover never refocuses from blurry", () => {
+test("entry splash: the hole reveals the App at night, and the takeover never refocuses from blurry", async () => {
   const night = inj("laolao-night.css");
   assert.match(night, /\.laolao-splash\.laolao-splash--fx \{ background-color: transparent !important; \}/);
   assert.match(night, /\.laolao-splash\.is-fx-leaving \.laolao-splash__gl \{ filter: brightness\(\.38\)/);
-  const css = inj("laolao-splash.css");
-  assert.match(css, /\.laolao-splash\.laolao-splash--fx::after \{ opacity: 0; transition: opacity 220ms linear; \}/);
-  assert.doesNotMatch(css, /\.laolao-splash--fx::after \{ animation: none/);
+  await (await import('./helpers/native-splash-style.mjs')).checkSplashPaint();
   const fx = inj("laolao-splash-fx.js");
   assert.match(fx, /const m = \/blur\\\(\(\[\\d\.\]\+\)px\\\)\/\.exec\(filter\);/);
   assert.match(fx, /offset = focus >= \.995 \? OPENING : focus > 0 \? 300 \+ 850 \* unsmooth\(focus\) : 0;/);

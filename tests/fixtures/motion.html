@@ -1,7 +1,8 @@
-<!doctype html><html lang="zh-CN" data-laolao-mode="chat"><head><meta charset="utf-8"><base href="/ui/assets/">
+<!doctype html><html lang="zh-CN" data-laolao-mode="chat"><head><meta charset="utf-8"><base href="/">
 <title>碧琪动画验收</title>
-<link rel="stylesheet" href="/ui/injections/laolao-theme.css"><link rel="stylesheet" href="/ui/injections/laolao-splash.css">
-<script src="/ui/injections/laolao-motion.js"></script>
+<!-- Serve via node tests/fixtures/serve-motion.mjs: native CSS is linked before first paint. -->
+<!-- installed-core-styles --><link rel="stylesheet" href="/laolao-theme.css">
+<script src="/laolao-motion.js"></script>
 <style>body{font:14px -apple-system,sans-serif}.shell{padding:30px}.sidebar-brand__identity{min-height:64px}.content{padding:40px}.agent-chat__welcome{padding:30px}.agent-chat__welcome img{width:120px;height:120px}.agent-chat__input{padding:20px;border:1px solid #fff8;border-radius:24px}textarea{width:70%;height:70px}#qa{position:fixed;bottom:0;background:#fff9;font:11px monospace;max-height:150px;overflow:auto;z-index:1}</style>
 </head><body>
 <section id="laolao-splash" class="laolao-splash"><div class="laolao-splash__content"><p class="laolao-splash__eyebrow">碧琪的小屋</p><h1 class="laolao-splash__title">准备好了吗？</h1><div class="laolao-splash__progress-shell" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="8"><div id="laolao-splash-fill" class="laolao-splash__progress-fill"></div><span id="laolao-splash-message" class="laolao-splash__message"></span><span id="laolao-splash-percentage" class="laolao-splash__percentage">8%</span></div></div></section>
@@ -38,5 +39,5 @@
   addEventListener('error',event=>report.errors.push(event.message));sample();
 })();
 </script>
-<script src="/ui/injections/laolao-handoff-bootstrap.js"></script><script src="/ui/injections/laolao-mode-switcher.js"></script><script src="/ui/injections/laolao-splash.js"></script>
+<script src="/laolao-handoff-bootstrap.js"></script><script src="/laolao-mode-switcher.js"></script><script src="/laolao-splash.js"></script>
 </body></html>

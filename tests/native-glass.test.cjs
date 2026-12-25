@@ -38,8 +38,9 @@ test('live UI updates avoid redundant root styles and forced synchronous layout'
 });
 
 test('installer cache-busts the native glass assets',async()=>{
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-sidebar.css', 'laolao-sidebar.js', 'laolao-session-list.js', 'laolao-deep-think.js', 'laolao-web-gpt-collab.js', 'laolao-splash.css', 'laolao-splash.js', 'laolao-mode-switcher.js', 'laolao-classic-shell.css', 'laolao-classic-shell.js', 'laolao-side-layout.css'], 'assets': []});
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-sidebar.css', 'laolao-sidebar.js', 'laolao-session-list.js', 'laolao-deep-think.js', 'laolao-web-gpt-collab.js', 'laolao-splash.js', 'laolao-mode-switcher.js', 'laolao-classic-shell.css', 'laolao-classic-shell.js'], 'assets': []});
   await (await import('./helpers/native-memory-fixture.mjs')).assertNativeMemoryRegistration(head);
+  assert.doesNotMatch(head, /laolao-splash\.css/);
   assert.doesNotMatch(head, /laolao-usage-stats\.js/, 'usage capsule now comes from compiled Core');
   await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-theme.css');
   const installer=read('installer/macos/apply-theme.sh');
@@ -50,7 +51,7 @@ test('installer cache-busts the native glass assets',async()=>{
 
 test('installer replaces stale side layout script with a single real native entry', {timeout:120000}, async () => {
   const {checkNativeSideLayoutUpgrade}=await import('./helpers/native-side-layout-check.mjs');
-  checkNativeSideLayoutUpgrade();
+  await checkNativeSideLayoutUpgrade();
 });
 
 test('assistant replies get a subtle readable surface without slowing streams',()=>{
@@ -63,20 +64,25 @@ test('assistant replies get a subtle readable surface without slowing streams',(
   assert.match(css,/chat-group\.user \.chat-bubble:not\(\.chat-bubble--tool-shell\)[\s\S]*linear-gradient/);
 });
 
-test('chat layout keeps both rails out of the message column',()=>{
-  const css=read('ui/injections/laolao-side-layout.css');
-  assert.match(css,/grid-template-columns: minmax\(0, 1fr\) var\(--laolao-window-rail-reserve\)/);
-  assert.match(css,/chat-workbench > \.chat-workspace-rail \{[\s\S]*position: relative !important/);
-  assert.match(css,/chat-workbench > \.chat-workspace-rail \{[\s\S]*grid-column: 2 !important/);
-  assert.match(css,/@media \(max-width: 1120px\)[\s\S]*display: grid !important[\s\S]*display: flex !important/);
-  assert.match(css,/not\(\.chat-workspace-rail--collapsed\) \{[\s\S]*position: absolute !important;[\s\S]*grid-column: 1 \/ -1 !important;[\s\S]*contain: layout paint style;/);
-  const expandedRail=css.match(/chat-workbench > \.chat-workspace-rail:not\(\.chat-workspace-rail--collapsed\) \{([\s\S]*?)\}/)?.[1]||'';
-  assert.match(expandedRail,/backdrop-filter: none !important/);
-  assert.doesNotMatch(expandedRail,/blur\(/);
-  assert.match(css,/chat-workspace-rail--collapsed \{[\s\S]*align-self: center !important;[\s\S]*height: auto !important;[\s\S]*max-height: calc\(100% - 24px\) !important;/);
-  assert.match(css,/chat-workspace-rail--collapsed > :is\([\s\S]*#pinkie-roundtable-entry,[\s\S]*#pinkie-party-entry[\s\S]*min-height: 58px !important;[\s\S]*margin: 2px auto !important;/);
-  assert.match(css,/not\(\.chat-workspace-rail--collapsed\) > :is\([\s\S]*#pinkie-roundtable-entry,[\s\S]*#pinkie-party-entry[\s\S]*display: none !important;/);
+test('chat layout keeps both rails out of the message column',async()=>{
+  const css = await (await import('./helpers/native-side-layout-css.mjs')).nativeSideLayoutCss();
+  const rule = selector => {
+    const found=css.match(new RegExp(selector+'\\{([^}]*)\\}'));
+    assert.ok(found,selector);
+    return found[1];
+  };
+  const work=rule('body \\.chat-workbench'), rail=rule('body \\.chat-workbench>\\.chat-workspace-rail');
+  assert.match(work,/grid-template-columns:minmax\(0,1fr\) var\(--laolao-window-rail-reserve\)/);
+  assert.match(rail,/position:relative/); assert.match(rail,/grid-column:2(?:;|$)/);
+  assert.match(css,/@media\(max-width:1120px\)\{[^}]+display:grid[^}]*\}[^}]+display:flex/);
+  const expanded=rule('body \\.chat-workbench>\\.chat-workspace-rail:not\\(\\.chat-workspace-rail--collapsed\\)');
+  for(const pattern of [/position:absolute/,/grid-column:1\s*\/\s*-1/,/contain:layout paint style/,/backdrop-filter:none/]) assert.match(expanded,pattern);
+  assert.doesNotMatch(expanded,/blur\(/);
+  const collapsed=rule('body \\.chat-workbench>\\.chat-workspace-rail\\.chat-workspace-rail--collapsed');
+  for(const pattern of [/align-self:center/,/height:auto/,/max-height:calc\(100% - 24px\)/]) assert.match(collapsed,pattern);
+  assert.match(css,/chat-workspace-rail--collapsed>:is\(#pinkie-roundtable-entry,#pinkie-party-entry[^)]*\)\{[^}]*min-height:58px;[^}]*margin:2px auto/);
+  assert.match(css,/not\(\.chat-workspace-rail--collapsed\)>:is\(#pinkie-roundtable-entry,#pinkie-party-entry[^)]*\)\{display:none/);
   assert.doesNotMatch(css,/:has\(/);
-  assert.match(css,/chat-bubble :is\(p, li, blockquote, a\)[\s\S]*overflow-wrap: anywhere/);
-  assert.doesNotMatch(css,/padding-right: var\(--laolao-window-rail-reserve\)/);
+  assert.match(css,/chat-bubble :is\(p,li,blockquote,a\)\{[^}]*overflow-wrap:anywhere/);
+  assert.doesNotMatch(css,/padding-right:\s*var\(--laolao-window-rail-reserve\)/);
 });

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {nativeSideLayoutCss} from './native-side-layout-css.mjs';
 import {REPO_ROOT, installRealControlUi, launchRealBrowser, openRealScenePage, startRealUiServer} from '../visual/lib/real-harness.mjs';
 import {comparePng} from '../visual/lib/png-diff.mjs';
 
@@ -89,7 +89,7 @@ export async function checkNativeSideLayout(){
   }finally{try{await browser?.close()}finally{try{await baseline?.close();await candidate?.close()}finally{installed.cleanup()}}}
 }
 
-export function checkNativeSideLayoutUpgrade(){
+export async function checkNativeSideLayoutUpgrade(){
   const installed=installRealControlUi();
   try {
     const staged=path.join(installed.runDir,'dirty-side-layout'), control=path.join(staged,'dist','control-ui');
@@ -110,8 +110,8 @@ export function checkNativeSideLayoutUpgrade(){
     const source=fs.readFileSync(path.join(control,native[1]),'utf8');
     assert.match(source,/nav-section--more/);
     assert.match(source,/requestAnimationFrame/);
-    const css=fs.readFileSync(path.join(control,'laolao-side-layout.css'));
-    assert.doesNotMatch(css.toString(),/stale side layout CSS/);
-    assert.ok(updated.includes('/laolao-side-layout.css?v='+createHash('sha256').update(css).digest('hex').slice(0,10)));
+    assert.equal(fs.existsSync(path.join(control,'laolao-side-layout.css')),false,'stale CSS removed');
+    assert.doesNotMatch(updated,/laolao-side-layout\.css/);
+    assert.match(await nativeSideLayoutCss(),/grid-template-columns:minmax\(0,1fr\) var\(--laolao-window-rail-reserve\)/);
   }finally{installed.cleanup()}
 }
