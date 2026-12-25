@@ -1,4 +1,4 @@
-const test = require('node:test');
+const {test,before,after} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -86,15 +86,26 @@ test('the status line shows the search words, and a quiz shows its stem instead 
   assert.notEqual(argText('learning_activity', {action: 'present', kind: 'batch'}).text, 'present');
 });
 
-test('tool labels are Chinese only and cover 碧琪 own tools', () => {
-  const phrases = read('ui/injections/laolao-phrases.js');
-  const table = /const toolLabels=(\{[\s\S]*?\});/.exec(phrases)[1];
-  const labels = vm.runInNewContext(`(${table})`);
-  const own = [...read('services/mode-architecture/index.mjs').matchAll(/registerTool\?\.\([^\n]*\{name: '([a-z_]+)'\}/g)].map((m) => m[1]);
-  assert.ok(own.length >= 5);
-  for (const name of [...own, 'pinkie_session_start', 'learning_activity', 'workbench_read', 'code_edit', 'run_tests', 'plan_update', 'web_gpt_activity']) {
-    assert.ok(labels[name], `中文名 for ${name}`);
-    assert.doesNotMatch(labels[name], /[a-z]{3,}_/i);
-  }
-  assert.doesNotMatch(phrases, /`\$\{label\} · \$\{core\}`/, 'English tool name is not appended to the label');
+let browser,openNativePhrases,localizeSamples;
+before(async()=>{
+  const {launchRealBrowser}=await import('./visual/lib/real-harness.mjs');
+  ({openNativePhrases,localizeSamples}=await import('./helpers/native-phrases.mjs'));
+  browser=await launchRealBrowser();
+});
+after(async()=>browser?.close());
+test('tool labels are Chinese only and cover 碧琪 own tools', async () => {
+    const page=await openNativePhrases(browser);
+    try {
+      const labels=await page.evaluate(()=>window.__pinkieToolLabels);
+      const own=[...read('services/mode-architecture/index.mjs').matchAll(/registerTool\?\.\([^\n]*\{name: '([a-z_]+)'\}/g)].map(m=>m[1]);
+      assert.ok(own.length>=5);
+      const names=[...new Set([...own,'pinkie_session_start','learning_activity','workbench_read','code_edit','run_tests','plan_update','web_gpt_activity'])];
+      for(const name of names){
+        assert.ok(labels[name],`中文名 for ${name}`);
+        assert.doesNotMatch(labels[name],/[a-z]{3,}_/i);
+      }
+      const chain=[['div','chat-group tool'],['button','chat-tool-msg-summary'],['span','chat-tool-msg-summary__label']];
+      const actual=await localizeSamples(page,names.map(value=>({value,chain})));
+      assert.deepEqual(actual,names.map(name=>labels[name]),'English tool name is not appended to the native rendered label');
+    }finally{await page.close();}
 });
