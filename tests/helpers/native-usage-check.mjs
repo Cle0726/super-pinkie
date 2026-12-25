@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
-import {fileURLToPath} from 'node:url';
+import {nativeSideLayoutCss} from './native-side-layout-css.mjs';
 import {bootControlUi} from './control-ui-native.mjs';
 import {launchRealBrowser} from '../visual/lib/real-harness.mjs';
 
-const sideCss = fileURLToPath(new URL('../../ui/injections/laolao-side-layout.css', import.meta.url));
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 
 async function withNativeUsage(check) {
@@ -44,7 +43,7 @@ async function withNativeUsage(check) {
         return bounds.apply(this, args);
       };
     });
-    await page.addStyleTag({path: sideCss});
+    await page.addStyleTag({content: await nativeSideLayoutCss()});
     await bootControlUi(page, () => !!window.__laolaoUsage);
     await page.waitForFunction(() => window.__laolaoUsage?.view?.input === 100, null, {timeout: 10000});
     assert.equal(await page.locator('script[src*="laolao-usage-stats.js"]').count(), 0, 'compiled Core, not legacy usage script, owns the fixture');

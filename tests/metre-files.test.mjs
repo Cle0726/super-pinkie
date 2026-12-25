@@ -1,10 +1,11 @@
-// R5 ①：Metre 回答下面「文件」一行（内核）+ 工作台的 show / rel / diff（laolao-workbench.js）。
+// R5 ①：Metre 回答下面「文件」一行（内核）+ 工作台的 show / rel / diff（真实打包内核）。
 // 复发防护：
 //   1. 路径只认工具调用参数里的结构化字段（path / file_path / filePath，参数是 JSON 字符串也认），正文里的路径不出签；出错的调用不出签；
 //      同一文件读过又改过算「改动」；每一轮只算自己的调用。
 //   2. 点「打开」在真实工作台里开标签，只读标记照后端 pinkie.fs.read 的 readOnly；点「改动」进差异视图（没有 git 时退回开标签）。
 //   3. 工作台不在（窗口 < 600）时不硬挤出来，行里说一句为什么。
 //   4. 离开 Metre 整行拿掉；其他模式一个字不动（反例）。
+import {workbenchStyle} from '../tools/study-desk/workbench-style.mjs';
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,7 +17,6 @@ import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = rel => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
-const bench = read('../ui/injections/laolao-workbench.js');
 const domWatch = read('../ui/injections/laolao-dom-watch.js');
 const head = read('../ui/injections/laolao-head.fragment.html');
 const regions = JSON.parse(read('../ui/injections/regions.json'));
@@ -46,7 +46,39 @@ test('文件签脚本和样式只由内核加载', () => {
   for (const source of [head, JSON.stringify(regions)]) {
     assert.doesNotMatch(source, /laolao-metre-files\.(js|css)/);
   }
-  assert.match(bench, /show: async \(\) => \{ if \(!wanted\(\)\) return false;/, 'the workbench only comes out where it already may');
+});
+
+// Exercise every exclusion in the shipped workbench, not the spelling of its guard.
+test('native workbench rejects an ineligible workspace before it opens', async t => {
+  const browser = await launch(t); if (!browser) return;
+  const tab = await open(browser, 'metre');
+  try {
+    const excluded = await tab.evaluate(async () => {
+      const root = document.documentElement;
+      const current = location.href;
+      const results = {};
+      for (const key of ['laolaoWorkspaceSplit', 'laolaoWorkspaceDock', 'laolaoBrowserWorkspace']) {
+        root.dataset[key] = '1';
+        results[key] = await window.__pinkieWorkbench.show();
+        delete root.dataset[key];
+      }
+      root.dataset.laolaoMode = 'chat';
+      results.mode = await window.__pinkieWorkbench.show();
+      root.dataset.laolaoMode = 'metre';
+      history.replaceState(null, '', '/settings' + location.search);
+      results.route = await window.__pinkieWorkbench.show();
+      history.replaceState(null, '', '/chat?session=agent%3Achat%3Atest');
+      results.session = await window.__pinkieWorkbench.show();
+      history.replaceState(null, '', current);
+      const main = document.querySelector('main.content.content--chat');
+      main.classList.remove('content--chat');
+      results.host = await window.__pinkieWorkbench.show();
+      main.classList.add('content--chat');
+      return results;
+    });
+    assert.deepEqual(excluded, {laolaoWorkspaceSplit: false, laolaoWorkspaceDock: false, laolaoBrowserWorkspace: false, mode: false, route: false, session: false, host: false});
+    assert.equal(await tab.evaluate(() => window.__pinkieWorkbench.show()), true, 'eligible chat still opens after restoring the host');
+  } finally { await tab.close(); }
 });
 
 test('files come from structured tool-call arguments only: errors, exec commands and prose never chip; read then edit counts as changed', async ctx => {
@@ -64,16 +96,18 @@ test('files come from structured tool-call arguments only: errors, exec commands
   assert.deepEqual(await filesFor(bad, 1), [], 'broken arguments, control characters and directory tools never chip');
 });
 
-// ---------- 真页面：真的 laolao-workbench.js，网关打桩 ----------
+// ---------- 真页面：打包原生工作台，网关打桩 ----------
 let sharedBrowser;
 after(async () => { const b = await sharedBrowser; await b?.close?.(); });
 async function start() {
   let lib;
   try { lib = playwright(); } catch { return {why: 'Playwright is not installed here'}; }
-  for (const options of [{}, {channel: 'chrome'}, {channel: 'msedge'}]) {
-    try { return await lib.chromium.launch({headless: true, ...options}); } catch {}
+  const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
+  const tries = engine === 'chromium' ? [{}, {channel: 'chrome'}, {channel: 'msedge'}] : [{}];
+  for (const options of tries) {
+    try { return await lib[engine].launch({headless: true, ...options}); } catch {}
   }
-  return {why: 'no Chromium browser here'};
+  return {why: `no ${engine} browser here`};
 }
 async function launch(t) {
   sharedBrowser ??= start();
@@ -84,12 +118,13 @@ async function launch(t) {
 const group = index => `<div class="chat-group assistant" id="g${index}"><div class="chat-group-messages">
 <div class="chat-bubble" data-message-id="msg:assistant:${history[index].timestamp}:${index}"><div class="chat-text"><p>${history[index].content[0].text}</p></div></div>
 <div class="chat-group-footer"></div></div></div>`;
-const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><head><link rel="stylesheet" href="/laolao-workbench.css"></head><body>
+const page = mode => `<!doctype html><html data-laolao-mode="${mode}"><head><link rel="stylesheet" href="/native-workbench-fixture.css"></head><body>
 <main class="content content--chat" style="position:fixed;inset:0;overflow:auto"><openclaw-chat-pane active><div class="chat-thread" style="width:640px"><div class="chat-thread-inner">${group(11)}${group(13)}</div></div></openclaw-chat-pane></main></body></html>`;
 async function open(browser, mode, {width = 1280, git = true, statusDelay = 0} = {}) {
   const tab = await browser.newPage({viewport: {width, height: 800}});
   const answer = route => {
     const url = new URL(route.request().url());
+    if (url.pathname === '/native-workbench-fixture.css') return workbenchStyle().then(body => route.fulfill({contentType: 'text/css', body}));
     if (url.pathname === '/chat') return route.fulfill({contentType: 'text/html; charset=utf-8', body: page(mode)});
     // 工作台从页面目录取 Monaco 和自己的样式（BASE = 页面目录）；照真包一样从 ui/injections 给。以前一律 404，文本标签变成「编辑器加载失败」，CI 上这几条一直是红的。
     const file = fileURLToPath(new URL('../ui/injections' + url.pathname, import.meta.url));
@@ -120,7 +155,6 @@ async function open(browser, mode, {width = 1280, git = true, statusDelay = 0} =
     }};
   }, [history, git, statusDelay]);
   await tab.addScriptTag({content: domWatch});
-  await tab.addScriptTag({content: bench});
   await tab.evaluate(mode => localStorage.setItem('laolao:active-mode', mode), mode);
   await bootControlUi(tab, () => !!window.Pinkie?.metreFileRows);
   await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -271,6 +305,7 @@ test('without git the 改动 chip opens the file; under 600px the workbench stay
   } finally { await tab.close(); }
   tab = await open(browser, 'metre', {width: 560});
   try {
+    assert.equal(await tab.evaluate(() => window.__pinkieWorkbench.show()), false, 'the real core declines a workbench below its minimum width');
     await tab.locator('#g11 .pk-mfile-chip').first().click({timeout: 5000});
     await tab.locator('#g11 .pk-mfile-row__note').waitFor({timeout: 5000});
     assert.match(await tab.locator('#g11 .pk-mfile-row__note').textContent(), /工作台现在打不开/);

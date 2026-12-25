@@ -13,14 +13,14 @@ test('presentation toolbox is deployed by both installers at the same version', 
 
 });
 
-test('toolbox remains in the global sidebar and is available through more tools', () => {
+test('toolbox remains in the global sidebar and is available through more tools', async () => {
   // The launcher is global: it mounts into the sidebar footer icon bar so it
   // is reachable from every mode, and it reuses the native footer icon look.
   assert.match(source, /querySelector\('\.sidebar-shell__footer'\)/);
   assert.match(source, /sidebar-footer-actions/);
   assert.match(source, /sidebar-brand__icon sidebar-footer-icon/);
   // The per-mode workspace rail must no longer carry or babysit this entry.
-  const css = read('ui/injections/laolao-side-layout.css');
+  const css = await (await import('./helpers/native-side-layout-css.mjs')).nativeSideLayoutCss();
   assert.doesNotMatch(css, /#pinkie-laser-entry/);
   const shell = read('ui/injections/laolao-classic-shell.js');
   assert.match(shell, /#pinkie-laser-entry/);

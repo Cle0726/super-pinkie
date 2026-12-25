@@ -316,8 +316,9 @@ test('QA-3 P2-4: sidebar theme tooltip updates after toggle and hides on click, 
 
 // ---------- 5. QA-2 [P2-3] Workbench badge does not clip viewport top edge ----------
 
-test('QA-2 P2-3: .pk-wb-badge never uses negative top offsets that clip the top viewport edge', () => {
-  const css = read('ui/injections/laolao-workbench.css');
+test('QA-2 P2-3: .pk-wb-badge never uses negative top offsets that clip the top viewport edge', async () => {
+  const {workbenchStyle} = await import('../tools/study-desk/workbench-style.mjs');
+  const css = await workbenchStyle();
   const rules = [...css.matchAll(/\.pk-wb-badge\s*\{([^}]*)\}/g)];
   assert.ok(rules.length >= 1);
   for (const [, body] of rules) {

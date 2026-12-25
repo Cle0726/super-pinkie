@@ -47,13 +47,14 @@ test('23a2fa6e：运行状态和深度思考共用内核的 composer dock', () =
 /* ── b8d1a9e9 作者的 C.le. 签名 ───────────────────────────────────────── */
 
 test('b8d1a9e9：C.le. 原生签名先于保留的状态行脚本，旧几何脚本已退役', async t => {
-  assert.ok(head.includes('<link rel="stylesheet" href="/laolao-cle-stage.css?v=@hash">\n'), 'cle-stage.css 要在 head 里');
+  assert.doesNotMatch(head, /laolao-cle-stage\.css/);
+  assert.equal(fs.existsSync(inj('laolao-cle-stage.css')), false, '不再打包旧状态行样式');
   assert.doesNotMatch(head, /laolao-cle-signature\.js/);
   assert.equal(fs.existsSync(inj('laolao-cle-signature.js')), false, '不再打包旧几何脚本');
   assert.ok(head.includes('<script type="module" src="/laolao-cle-stage.js?v=@hash"></script>\n'), '保留的 cle-stage.js 仍是 module 脚本');
   assert.match(read('laolao-cle-stage.js'), /window\.CleSignature/);
   assert.ok(head.indexOf(SLOT) < at('laolao-cle-stage.js'), '内核入口必须排在 cle-stage.js 前面');
-  const browser = await playwright().chromium.launch({headless: true});
+  const browser = await playwright()[process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium'].launch({headless: true});
   t.after(() => browser.close());
   const page = await browser.newPage();
   const url = 'http://signature-head-fixture.invalid/';
@@ -71,8 +72,10 @@ test('b8d1a9e9：C.le. 原生签名先于保留的状态行脚本，旧几何脚
   assert.deepEqual(await page.evaluate(() => {
     const host = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     document.body.append(host);
+    const muteInk = getComputedStyle(document.documentElement).getPropertyValue('--cle-mute').trim();
     const paths = window.CleSignature.outline(host);
     const result = {
+      nativeStageStyles: Boolean(muteInk),
       sameOwner: window.CleSignature === window.Pinkie.cleSignature,
       outline: typeof window.CleSignature.outline,
       strokes: paths.length,
@@ -80,7 +83,7 @@ test('b8d1a9e9：C.le. 原生签名先于保留的状态行脚本，旧几何脚
     };
     host.remove();
     return result;
-  }), {sameOwner: true, outline: 'function', strokes: 4, remaining: 0});
+  }), {nativeStageStyles: true, sameOwner: true, outline: 'function', strokes: 4, remaining: 0});
 });
 
 /* ── c092fc4b Mac / Windows 共用一份 head ─────────────────────────────── */
