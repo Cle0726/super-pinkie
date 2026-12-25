@@ -158,11 +158,13 @@ async function waitForSystemTheme(page, dark, action) {
   let timer;
   try {
     // Arm before changing the page; only acknowledged actions start the budget.
+    // The page's own clock keeps the budget: on a loaded CI machine the answer can
+    // take seconds to come back although the page settled in milliseconds. The
+    // guard here only catches a page that stopped answering.
     await action();
-    const deadline = performance.now() + timeout;
-    const expired = new Promise((resolve) => { timer = setTimeout(resolve, timeout, false); });
+    const expired = new Promise((resolve) => { timer = setTimeout(resolve, timeout * 6, false); });
     const matched = await Promise.race([expired, latch.evaluate((box, ms) => box.wait(ms), timeout)]);
-    if (!matched || performance.now() >= deadline) {
+    if (!matched) {
       throw new Error('B82: system ' + (dark ? 'dark' : 'light') + ' did not converge within ' + timeout + 'ms');
     }
   } finally {
