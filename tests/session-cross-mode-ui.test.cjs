@@ -218,7 +218,9 @@ test('the native icon set is one module, ready for its callers, and every entry 
   has(source('laolao-session-tools.js'), "window.PinkieIcons?.markup('temp') || '<svg");
   has(source('laolao-sidebar.js'), "else if (button.textContent !== icon) button.textContent = icon;");
   has(source('laolao-laser-pointer.js'), "window.PinkieIcons?.markup('wand') || svgWrap(TOOLS.laser.icon)");
-  has(source('laolao-link-viewer.js'), 'window.PinkieIcons?.markup("globe") || \'<svg');
+  // The native launcher imports the icon registry directly, so no script-order fallback is needed.
+  assert.equal(await page.locator('script[src*="laolao-link-viewer.js"]').count(), 0);
+  assert.equal(await page.locator('#laolao-browser-workspace-entry svg').evaluate(node => node.outerHTML), await page.evaluate(() => window.PinkieIcons.node('globe').outerHTML));
   has(source('laolao-classic-shell.js'), 'window.PinkieIcons?.markup("more") || \'<svg');
   const css = source('laolao-icons.css');
   has(css, 'html .sidebar .sidebar-new-session:has(> .pinkie-new-session-ic) > .sidebar-new-session__icon { display: none !important; }');

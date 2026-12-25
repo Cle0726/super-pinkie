@@ -1,16 +1,16 @@
 {
   "injectionTotals": {
-    "important": 4441,
+    "important": 4437,
     "importantIndirect": 7,
     "mutationObserverRefs": 12,
     "mutationObservers": 20,
     "observeUnclear": 3,
     "setIntervalRefs": 5,
-    "setIntervals": 23,
+    "setIntervals": 21,
     "subtreeObserverCalls": 0,
-    "windowGlobals": 66,
+    "windowGlobals": 65,
     "windowGlobalsIndirect": 1,
-    "windowGlobalsPerFileSum": 69
+    "windowGlobalsPerFileSum": 68
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -351,19 +351,6 @@
       "windowGlobals": 1,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-desensitize.js": {
-      "important": 3,
-      "importantIndirect": 0,
-      "lines": 350,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 1,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-divider.css": {
       "important": 17,
       "importantIndirect": 0,
@@ -406,7 +393,7 @@
     "ui/injections/laolao-head.fragment.html": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 108,
+      "lines": 106,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -477,19 +464,6 @@
       "observeUnclear": 0,
       "setIntervalRefs": 0,
       "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-link-viewer.js": {
-      "important": 1,
-      "importantIndirect": 0,
-      "lines": 378,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 1,
       "subtreeObserverCalls": 0,
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
@@ -1745,7 +1719,7 @@
     "ui/injections/regions.json": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 284,
+      "lines": 282,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,

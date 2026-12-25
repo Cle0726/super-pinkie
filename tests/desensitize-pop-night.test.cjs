@@ -3,32 +3,19 @@
 // 而且夜间规则只改了浮窗本身，输入框 / 下拉 / 按钮还是日间的浅色细线。这里用假 DOM 跑真文件，拿到注入的 CSS 文本查规则。
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-
-const source = fs.readFileSync(path.join(__dirname, '../ui/injections/laolao-desensitize.js'), 'utf8');
+const {openFixture} = require('./helpers/native-desensitize.cjs');
 const N = ':is(html[data-theme-mode="dark"],html[data-pinkie-night])';
-
-function injectedCss(src) {
-  const el = (tag) => ({tagName: tag.toUpperCase(), id: '', textContent: '', innerHTML: '', className: '', style: {}, children: [],
-    classList: {add() {}, remove() {}}, addEventListener() {}, appendChild(n) { this.children.push(n); return n; },
-    insertBefore(n) { this.children.push(n); return n; }, querySelector() { return null; }, remove() {}});
-  const head = el('head');
-  const document = {
-    head, body: el('body'),
-    documentElement: {getAttribute: (k) => (k === 'data-laolao-mode' ? 'unrestricted' : null)},
-    getElementById: () => null, querySelector: () => null, querySelectorAll: () => [],
-    createElement: el, addEventListener() {},
-  };
-  vm.runInNewContext(src, {
-    window: {addEventListener() {}, dispatchEvent() {}}, document, localStorage: {getItem: () => null, setItem() {}},
-    URLSearchParams, requestAnimationFrame: (cb) => { cb(); return 1; }, setTimeout: () => 1, setInterval: () => 1, clearInterval() {},
-  });
-  const style = head.children.find((n) => n.id === 'laolao-desensitize-css');
-  assert.ok(style, '应注入 #laolao-desensitize-css');
-  return style.textContent;
-}
+let source;
+test.before(async () => {
+  const browser = await (await import('../tools/study-desk/harness.mjs')).playwright().chromium.launch({headless: true});
+  try {
+    const {page, errors} = await openFixture(browser);
+    source = await page.locator('#laolao-desensitize-css').textContent();
+    assert.ok(source, '原生运行时必须挂载脱敏样式');
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); }
+});
+const injectedCss = css => css;
 
 // 夜间规则必须同时认两种夜间标记，并覆盖浮窗内会看不清的每一类元素
 const NIGHT_TARGETS = ['#laolao-desensitize-pop', '.ds-head__title', ':is(.ds-select,.ds-input)', '.ds-input::placeholder', '.ds-status', '.ds-run', '.ds-apply'];
