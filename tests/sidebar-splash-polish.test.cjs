@@ -57,14 +57,32 @@ test("fog layer uses pre-blurred small wallpapers instead of a live blur, and in
   }
 });
 
-test("demo tool settings: values never clip, clean type, filled tracks, colours as a labelled row", () => {
-  const js = inj("laolao-laser-pointer.js");
-  assert.match(js, /#pinkie-laser-settings \.laser-row\{display:grid;grid-template-columns:60px minmax\(0,1fr\) 46px;/);
-  assert.match(js, /#pinkie-laser-settings input\[type="range"\]\{--p:50%;width:100%;min-width:0;/);
-  assert.match(js, /#pinkie-laser-settings\{[^}]*overflow-x:hidden;/);
-  assert.doesNotMatch(js.slice(js.indexOf("#pinkie-laser-settings{"), js.indexOf("@keyframes laser-settings-in")), /letter-spacing/);
-  assert.match(js, /input\.style\.setProperty\('--p', `\$\{\(\(Number\(input\.value\) - min\) \/ \(max - min\)\) \* 100\}%`\)/);
-  assert.match(js, /colorLabel\.textContent = '颜色';/);
+test("demo tool settings: values never clip, clean type, filled tracks, colours as a labelled row", {timeout:60000}, async () => {
+  const {withNativeLaser} = await import('./helpers/native-laser-fixture.mjs');
+  await withNativeLaser(async page => {
+    await page.locator('#pinkie-laser-entry').dispatchEvent('contextmenu');
+    await page.locator('#pinkie-laser-settings').waitFor();
+    const state = await page.evaluate(() => {
+      const flatten = rules => [...rules].flatMap(r => r.cssRules ? [r,...flatten(r.cssRules)] : [r]);
+      const rules = [...document.styleSheets].flatMap(sheet=>{try{return flatten(sheet.cssRules)}catch{return []}}).filter(r => r.selectorText?.includes('#pinkie-laser-settings'));
+      const grid = rules.find(r => r.selectorText?.includes('#pinkie-laser-settings .laser-row') && r.style.gridTemplateColumns.includes('60px'));
+      const rangeRule = rules.find(r => r.selectorText?.includes('#pinkie-laser-settings input') && r.style.getPropertyValue('--p'));
+      const panel = document.querySelector('#pinkie-laser-settings');
+      const range = panel.querySelector('input[type="range"]');
+      const track = () => range.style.getPropertyValue('--p');
+      range.value = range.max; range.dispatchEvent(new Event('input',{bubbles:true})); const max = track();
+      range.value = range.min; range.dispatchEvent(new Event('input',{bubbles:true})); const min = track();
+      return {
+        grid: grid?.style.gridTemplateColumns, rangeDefault: rangeRule?.style.getPropertyValue('--p').trim(),
+        rangeWidth: rangeRule?.style.width, minWidth: rangeRule?.style.minWidth,
+        overflow: getComputedStyle(panel).overflowX,
+        letterSpacing: rules.map(r => r.style.letterSpacing).filter(Boolean),
+        max,min,colorLabel:panel.querySelector('.laser-row--colors label').textContent,
+        clipped: [...panel.querySelectorAll('output')].some(e=>e.getBoundingClientRect().right>panel.getBoundingClientRect().right),
+      };
+    });
+    assert.deepEqual(state,{grid:'60px minmax(0px, 1fr) 46px',rangeDefault:'50%',rangeWidth:'100%',minWidth:'0px',overflow:'hidden',letterSpacing:[],max:'100%',min:'0%',colorLabel:'颜色',clipped:false});
+  });
   assert.match(inj("laolao-night.css"), /#pinkie-laser-settings \.laser-row output \{ background: rgba\(255, 255, 255, \.08\) !important;/);
 });
 

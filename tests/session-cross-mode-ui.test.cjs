@@ -263,8 +263,43 @@ test('the native icon set is one module, ready for its callers, and every entry 
   assert.equal(await page.locator('script[src*="laolao-link-viewer.js"]').count(), 0);
   assert.equal(await page.locator('#laolao-browser-workspace-entry svg').evaluate(node => node.outerHTML), await page.evaluate(() => window.PinkieIcons.node('globe').outerHTML));
   has(source('laolao-classic-shell.js'), 'window.PinkieIcons?.markup("more") || \'<svg');
-  const css = source('laolao-icons.css');
-  has(css, 'html .sidebar .sidebar-new-session:has(> .pinkie-new-session-ic) > .sidebar-new-session__icon { display: none !important; }');
-  has(css, 'html .sidebar.sidebar--collapsed .sidebar-new-session:not(.sidebar-new-session--worktree) > .pinkie-new-session-ic { display: inline-flex !important; }', 'the collapsed rail still shows the icon');
-  has(css, 'html[data-pinkie-reduce-motion] .pinkie-ic * { animation: none !important; transition: none !important; }');
+  // The production page now gets these rules exclusively from the compiled Core.
+  assert.equal(await page.locator('link[href*="laolao-icons.css"]').count(), 0);
+  const iconRules = await page.evaluate(() => {
+    const rules = Array.from(document.styleSheets).flatMap(sheet => {
+      try { return Array.from(sheet.cssRules); } catch { return []; }
+    });
+    const exact = selector => rules.find(rule => rule.selectorText === selector)?.style;
+    const declaration = (selector, prop) => {
+      const style = exact(selector);
+      return [style?.getPropertyValue(prop), style?.getPropertyPriority(prop)];
+    };
+    return [
+      declaration('html .sidebar .sidebar-new-session:has(> .pinkie-new-session-ic) > .sidebar-new-session__icon', 'display'),
+      declaration('html .sidebar.sidebar--collapsed .sidebar-new-session:not(.sidebar-new-session--worktree) > .pinkie-new-session-ic', 'display'),
+      declaration('html[data-pinkie-reduce-motion] .pinkie-ic *', 'animation-name'),
+      declaration('html[data-pinkie-reduce-motion] .pinkie-ic *', 'transition'),
+    ];
+  });
+  assert.deepEqual(iconRules, [
+    ['none', 'important'], ['inline-flex', 'important'], ['none', 'important'], ['none', 'important'],
+  ], 'native CSS keeps hide-plus, folded balloon and reduced-motion precedence');
+  const motion = await page.evaluate(() => {
+    document.documentElement.setAttribute('data-pinkie-reduce-motion', '');
+    const button = document.createElement('button');
+    button.innerHTML = window.PinkieIcons.markup('new-session');
+    document.body.append(button);
+    try {
+      const path = button.querySelector('.pk-plus');
+      path.style.animation = 'pinkie-ic-pop 1s infinite';
+      path.style.transition = 'transform 1s';
+      button.querySelector('svg').style.transform = 'rotate(30deg)';
+      return [
+        getComputedStyle(path).animationName,
+        getComputedStyle(path).transitionProperty,
+        getComputedStyle(button.querySelector('svg')).transform,
+      ];
+    } finally { button.remove(); }
+  });
+  assert.deepEqual(motion, ['none', 'none', 'none'], 'app reduced motion overrides inline icon animation and rotation');
 });
