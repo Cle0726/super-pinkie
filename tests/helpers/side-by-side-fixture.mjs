@@ -10,7 +10,7 @@ const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 export const ORIGIN = 'http://127.0.0.1:30117';
 export const KEY = 'agent:main:test-a5';
 export const UUID = '0f1e2d3c-4b5a-4968-8776-a5a5a5a5a5a5';
-export const CSS = ['laolao-theme.css', 'laolao-composer-tray.css'];
+export const CSS = ['laolao-theme.css'];
 export const ORDER = ['laolao-message-actions.js', 'laolao-composer-tray.js', 'laolao-side-by-side.js'];
 const FILES = new Set([...CSS, ...ORDER]);
 
@@ -136,7 +136,7 @@ function source(name, mutate) {
 export async function openFixturePage(browser, {mode = '', night = false, pair = ['p/a', 'p/b'], width = 1440, height = 900, mutate = {}, scripts = ORDER} = {}) {
   const context = await browser.newContext({viewport: {width, height}});
   const page = await context.newPage();
-  const nativeCss = await controlStyles('.pinkie-sbs-toggle', '.pinkie-msg-row', '.pinkie-msg-menu');
+  const nativeCss = await controlStyles('.pinkie-sbs-toggle', '.pinkie-msg-row', '.pinkie-msg-menu', '.pinkie-tray-btn');
   await page.route(ORIGIN + '/**', route => {
     const url = new URL(route.request().url());
     const name = url.pathname.slice(1);
