@@ -28,7 +28,8 @@ test('workspace files expose user-clicked actions and preview all supported mate
     await h.reply(i, {ok: true});
     const menu = h.page.locator('.laolao-material-menu[role=menu]');
     await menu.waitFor();
-    assert.deepEqual(await menu.locator('[role=menuitem]').allTextContents(), ['预览','保存到下载','在访达中显示']);
+    const revealLabel = process.platform === 'win32' ? '在文件夹中显示' : '在访达中显示';
+    assert.deepEqual(await menu.locator('[role=menuitem]').allTextContents(), ['预览','保存到下载',revealLabel]);
     await h.page.keyboard.press('Escape');
   }
   await h.page.locator('.chat-workspace-rail__file').first().locator('[aria-label=Delete]').press('Enter');
