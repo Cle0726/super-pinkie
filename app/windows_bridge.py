@@ -53,6 +53,7 @@ if "_PINKIE_DESKTOP_PART" not in globals():
     def configure_native_corners(*args, **kwargs): return _desktop().configure_native_corners(*args, **kwargs)
     def configure_native_glass(*args, **kwargs): return _desktop().configure_native_glass(*args, **kwargs)
     def follow_native_resize(*args, **kwargs): return _desktop().follow_native_resize(*args, **kwargs)
+    def configure_page_zoom(*args, **kwargs): return _desktop().configure_page_zoom(*args, **kwargs)
     def gateway_ui_url(*args, **kwargs): return _desktop().gateway_ui_url(*args, **kwargs)
     def hidden_process_kwargs(*args, **kwargs): return _desktop().hidden_process_kwargs(*args, **kwargs)
     def state_root(*args, **kwargs): return _desktop().state_root(*args, **kwargs)
@@ -868,7 +869,7 @@ class NativeBridge(InAppBrowserBridge):
         # so it needs the same DWM glass treatment. Without it WebView2 paints
         # an opaque rectangle where the primary window shows the desktop.
         def dress(*_):
-            for label, configure in (("glass", configure_native_glass), ("corners", configure_native_corners)):
+            for label, configure in (("text size", configure_page_zoom), ("glass", configure_native_glass), ("corners", configure_native_corners)):
                 try:
                     configure(dock)
                 except Exception as error:
