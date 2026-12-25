@@ -5,17 +5,20 @@ import crypto from 'node:crypto';
 import {HttpError, bad} from './relay.mjs';
 import {maskName} from './pools.mjs';
 import {createPlatforms} from './platforms.mjs';
+import {foreign} from './transfer.mjs';
 
 export const EXTRA = [
   {id: 'codebuddy', name: 'CodeBuddy', login: 'workbuddy-auth-url', flow: 'device'},
   {id: 'codebuddy-ai', name: 'CodeBuddy 国际', login: 'workbuddy-ai-auth-url', flow: 'device'},
   {id: 'kiro', name: 'Kiro', login: 'kiro-auth-url', flow: 'device'},
+  // 插件作者声明不得共享或转售，所以只给管理员自己用。
+  {id: 'cursor', name: 'Cursor', login: 'cursor-auth-url', flow: 'device', selfUse: true},
 ];
 const IDS = new Set(EXTRA.map(item => item.id));
 const PANEL = 'plugins/cpa-workbuddy/transfer';
 const BUNDLE = 'cle-console.account-transfer';
 // 桌面控制台「账号迁移包」里的分区名 → 这边的平台。桌面版的 codebuddy 是国际版，codebuddy_cn 和 workbuddy 是国内版。
-const SECTIONS = {kiro: 'kiro', workbuddy: 'codebuddy', codebuddy_cn: 'codebuddy', codebuddy: 'codebuddy-ai', 'codebuddy-ai': 'codebuddy-ai'};
+const SECTIONS = {kiro: 'kiro', cursor: 'cursor', workbuddy: 'codebuddy', codebuddy_cn: 'codebuddy', codebuddy: 'codebuddy-ai', 'codebuddy-ai': 'codebuddy-ai'};
 const CN = ['copilot.tencent.com', 'workbuddy.cn', 'www.workbuddy.cn', 'codebuddy.cn', 'www.codebuddy.cn'];
 const AI = ['workbuddy.ai', 'www.workbuddy.ai', 'codebuddy.ai', 'www.codebuddy.ai'];
 
@@ -32,7 +35,7 @@ function classify(item, hint) {
   if (!isObject(item)) return hint ?? null;
   if (hint) return hint;
   const type = String(item.type ?? '').toLowerCase();
-  if (type === 'kiro') return 'kiro';
+  if (type === 'kiro' || type === 'cursor') return type;
   if (type === 'workbuddy') return item.site === 'workbuddy-ai' || AI.includes(domainOf(item)) ? 'codebuddy-ai' : 'codebuddy';
   if (type) return null;
   const domain = domainOf(item);
@@ -90,6 +93,19 @@ function kiroFile(item) {
   return {data: tidy({type: 'kiro', accessToken, refreshToken, clientId, clientSecret, authMethod: method, region, idcRegion, profileArn: pick('profileArn', 'profile_arn'), expiresAt: new Date(at ?? 0).toISOString(), email: pick('email')})};
 }
 
+// 插件要两枚令牌都在；文件名和插件登录时起的一样，登录和导入同一个号不会变成两个。
+function cursorFile(item) {
+  if (foreign('cursor', item)) return {error: '文件里的接口地址不是官方的，没有收。'};
+  const access = str(item.access_token) ?? str(item.accessToken), refresh = str(item.refresh_token) ?? str(item.refreshToken);
+  if (!access || !refresh) return {error: '文件里没有登录信息。'};
+  let claims = {}; try { claims = JSON.parse(Buffer.from(access.split('.')[1], 'base64url').toString('utf8')) ?? {}; } catch {}
+  const account = (typeof claims.sub === 'number' ? String(claims.sub) : str(claims.sub)) ?? str(item.account_id);
+  if (!account) return {error: '令牌里没有账号编号，请重新登录。'};
+  return {file: `cursor-${crypto.createHash('sha256').update(account.trim()).digest('hex').slice(0, 16)}.json`,
+    data: tidy({type: 'cursor', access_token: access, refresh_token: refresh, account_id: account, email: str(item.email), expires_at: new Date(millis(claims.exp ?? item.expires_at) ?? 0).toISOString()})};
+}
+const FILES = {kiro: kiroFile, cursor: cursorFile};
+
 export function createRelayPlatforms({main, core, db, gateway, now = Date.now}) {
   const known = new Map();
   const download = name => core('GET', `auth-files/download?name=${encodeURIComponent(name)}`);
@@ -125,13 +141,13 @@ export function createRelayPlatforms({main, core, db, gateway, now = Date.now}) 
     const zero = {ready: 0, cooling: 0, expired: 0, off: 0, total: 0, windows: []};
     const extra = second.message
       ? EXTRA.map(({id, name}) => ({id, name, kind: 'account', flow: null, can: {toggle: false, refresh: false, remove: false, edit: false, models: false}, locked: false, message: second.message, ...zero}))
-      : second.platforms.filter(row => IDS.has(row.id)).map(row => ({...row, can: {...row.can, aliases: false}}));
+      : second.platforms.filter(row => IDS.has(row.id)).map(row => ({...row, ...(EXTRA.find(item => item.id === row.id).selfUse ? {selfUse: true} : {}), can: {...row.can, aliases: false}}));
     const at = first.platforms.findIndex(row => row.kind === 'custom'), end = at < 0 ? first.platforms.length : at;
     return {...first, platforms: [...first.platforms.slice(0, end), ...extra, ...first.platforms.slice(end)]};
   }
 
   // ── 导入导出 ──
-  const exists = async () => Promise.all((await rows()).map(async row => ({row, platform: typeOf(row), info: IDS.has(typeOf(row)) && typeOf(row) !== 'kiro' ? await about(row) : null})));
+  const exists = async () => Promise.all((await rows()).map(async row => ({row, platform: typeOf(row), info: IDS.has(typeOf(row)) && !FILES[typeOf(row)] ? await about(row) : null})));
   async function plan(list) {
     if (!Array.isArray(list) || !list.length || list.length > 300) throw bad('一次导入 1 到 300 个账号文件。');
     const parts = list.map(split), ours = parts.flatMap(part => part.ours), rest = parts.map(part => part.rest).filter(Boolean);
@@ -141,13 +157,17 @@ export function createRelayPlatforms({main, core, db, gateway, now = Date.now}) 
     if (ours.some(entry => entry.platform === 'kiro')) await Promise.all(have.filter(entry => entry.platform === 'kiro').map(async ({row}) => { const file = await download(row.name).catch(() => null); if (file?.refreshToken) kiroTokens.set(file.refreshToken, row.name); }));
     for (const entry of ours) {
       const item = isObject(entry.item) ? entry.item : {};
-      const made = entry.platform === 'kiro' ? kiroFile(item) : transferRecord(entry.platform, item);
-      Object.assign(entry, made);
+      const made = FILES[entry.platform] ? FILES[entry.platform](item) : transferRecord(entry.platform, item);
+      const {file: fixed, ...rest_} = made;
+      Object.assign(entry, rest_);
       const owner = str(item.email) ?? str(item.nickname);
       entry.shown = owner ? maskName(owner) : '令牌账号';
       if (entry.error) { entry.state = 'bad'; continue; }
       let key, old;
-      if (entry.platform === 'kiro') {
+      if (fixed) {
+        key = fixed; entry.name = fixed;
+        old = have.find(found => found.row.name === fixed)?.row.name;
+      } else if (entry.platform === 'kiro') {
         key = `kiro:${entry.data.refreshToken ?? entry.data.accessToken}`;
         old = kiroTokens.get(entry.data.refreshToken);
         // 没见过的账号起个固定名字：同一份文件导两次不会变成两个账号
@@ -212,8 +232,8 @@ export function createRelayPlatforms({main, core, db, gateway, now = Date.now}) 
       for (const record of reply.accounts ?? []) put(id, record);
       failed += some.length - (reply.accounts ?? []).length;
     }
-    for (const row of chosen.filter(item => typeOf(item) === 'kiro')) {
-      try { const {proxy_url: _, ...data} = await download(row.name); put('kiro', {...data, type: 'kiro'}); }
+    for (const row of chosen.filter(item => FILES[typeOf(item)])) {
+      try { const {proxy_url: _, ...data} = await download(row.name); put(typeOf(row), {...data, type: typeOf(row)}); }
       catch { failed++; }
     }
     return {sections, count, failed};
@@ -232,7 +252,7 @@ export function createRelayPlatforms({main, core, db, gateway, now = Date.now}) 
     const stamp = new Date(now()).toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 13);
     if (platform) return {name: `pinkie-${platform}-${stamp}.json`, count: ours.count, failed: ours.failed, data: ours.sections[platform]};
     const data = base?.data ?? {schema: BUNDLE, version: 1, exported_at: new Date(now()).toISOString(), summary: {platform_count: 0, account_count: 0}, platforms: {}};
-    for (const [id, list] of Object.entries(ours.sections)) data.platforms[{codebuddy: 'codebuddy_cn', 'codebuddy-ai': 'codebuddy', kiro: 'kiro'}[id]] = {account_count: list.length, exported_data: list};
+    for (const [id, list] of Object.entries(ours.sections)) data.platforms[{codebuddy: 'codebuddy_cn', 'codebuddy-ai': 'codebuddy', kiro: 'kiro', cursor: 'cursor'}[id]] = {account_count: list.length, exported_data: list};
     data.summary = {platform_count: Object.keys(data.platforms).length, account_count: (base?.count ?? 0) + ours.count};
     return {name: `pinkie-accounts-${stamp}.json`, count: data.summary.account_count, failed: (base?.failed ?? 0) + ours.failed, data};
   }
@@ -247,6 +267,7 @@ export function createRelayPlatforms({main, core, db, gateway, now = Date.now}) 
     setAliases: (platform, list) => (IDS.has(platform) ? none() : main.setAliases(platform, list)),
     async setSettings(body) { const next = await main.setSettings(body); await mine.setSettings(body).catch(() => {}); return next; },
     // 建线路时用哪个内核的地址和钥匙
+    selfUse: platform => Boolean(EXTRA.find(item => item.id === platform)?.selfUse),
     gatewayKey: platform => picked(platform).gatewayKey(),
     gateway: platform => (IDS.has(platform) ? gateway : undefined),
   };

@@ -1,6 +1,6 @@
-# 第二个平台内核：CodeBuddy / WorkBuddy、Kiro
+# 第二个平台内核：CodeBuddy / WorkBuddy、Kiro、Cursor
 
-主内核（在跑的 `cpa`）不动。这里另起一个同版本的内核，装两个开源插件，中控台用同一套管理接口连它。
+主内核（在跑的 `cpa`）不动。这里另起一个同版本的内核，装三个开源插件，中控台用同一套管理接口连它。
 
 ## 来源和许可
 | 部件 | 固定版本 | 许可 |
@@ -8,8 +8,9 @@
 | [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 官方镜像 | v8.1.37 | MIT |
 | [ygq-future/cpa-workbuddy](https://github.com/ygq-future/cpa-workbuddy) | `586028d4a4b7eb9bf9757e48bf9a41694b7e6b55` | MIT |
 | [xiaokui-dev/cliproxyapi-kiro-plugin](https://github.com/xiaokui-dev/cliproxyapi-kiro-plugin) | `f7b60a605c3613c18e4011b922f93b5bad70522c` | MIT |
+| [kilolonion/cursor-cpa-plugin](https://github.com/kilolonion/cursor-cpa-plugin) | `388690742290b45004a21fca9abfddee4361d8f7` | MIT |
 
-两份许可证原文打进镜像的 `/CLIProxyAPI/licenses/`。开源许可允许商用，但**不代表平台允许把订阅账号转给别人用**：
+三份许可证原文打进镜像的 `/CLIProxyAPI/licenses/`。开源许可允许商用，但**不代表平台允许把订阅账号转给别人用**：
 给会员供货有被封号的风险。
 
 ## 审过什么
@@ -17,6 +18,9 @@
 - 写死的外联地址只有各平台官方域名（copilot.tencent.com、workbuddy.ai、*.amazonaws.com、*.kiro.dev），账号里带的域名有白名单。
 - 没有执行外部命令、下载代码、解码隐藏串；日志两处，不含令牌。WorkBuddy 插件会写自己的配置、用量和调度状态文件。
 - 插件是进程内动态库，能读这个内核里的所有账号——所以单独一个内核，不和 GPT / Claude 的账号放一起。
+- Cursor 插件：登录、续期、写文件、管理接口逐行读过，协议转换只扫描。只连 cursor.com、api2.cursor.sh；Cursor 想读本机文件一律拒绝，只会往容器里写生成的图片。它对 Cursor 报的客户端类型是官方命令行。
+
+**Cursor 只能管理员自己用**：作者声明不得用于共享或转售账号。`self-use.mjs` 不许 `cursor/` 模型进任何会员档位（新建、改模型、改路由都拦），新线路放在中转站的 `default` 分组。
 升级提交时要重新看差异。
 
 ## 部署（还没做过）

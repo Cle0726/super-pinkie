@@ -14,6 +14,10 @@ import { createRelay, USD } from '../../services/control-center/relay.mjs';
 import { awsPool, createPools, workbuddyPool } from '../../services/control-center/pools.mjs';
 import { createCore, createPlatforms } from '../../services/control-center/platforms.mjs';
 import { createConsole } from '../../services/control-center/server.mjs';
+import { mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { qoderPool } from '../../services/control-center/qoder.mjs';
 import { createRelayPlatforms } from '../../services/control-center/relay-platforms.mjs';
 
 const HOUR = 3600e3, DAY = 24 * HOUR, ADMIN = 'mock-admin-token';
@@ -237,13 +241,13 @@ const db = new DatabaseSync(':memory:'), links = new DatabaseSync(':memory:');
 const hub = workbuddyPool({ base: 'http://hub', fetchImpl: hubFetch }), aws = awsPool({ relay });
 const core = createCore({ base: 'http://core', password: 'mock-core', fetchImpl: coreFetch });
 // 第二个内核（CodeBuddy、Kiro）：几个假账号
-const extraFiles = { 'workbuddy-a.json': { type: 'workbuddy', site: 'workbuddy', uid: 'a', display_name: '13800001111' }, 'workbuddy-b.json': { type: 'workbuddy', site: 'workbuddy', uid: 'b', display_name: '13900002222' }, 'workbuddy-c.json': { type: 'workbuddy', site: 'workbuddy-ai', uid: 'c', display_name: 'pinkie@example.com' }, 'kiro-a.json': { type: 'kiro', email: 'builder@example.com' }, 'kiro-b.json': { type: 'kiro', email: 'second@example.com', disabled: true } };
+const extraFiles = { 'workbuddy-a.json': { type: 'workbuddy', site: 'workbuddy', uid: 'a', display_name: '13800001111' }, 'workbuddy-b.json': { type: 'workbuddy', site: 'workbuddy', uid: 'b', display_name: '13900002222' }, 'workbuddy-c.json': { type: 'workbuddy', site: 'workbuddy-ai', uid: 'c', display_name: 'pinkie@example.com' }, 'cursor-a.json': { type: 'cursor', email: 'pinkie@example.com' }, 'kiro-a.json': { type: 'kiro', email: 'builder@example.com' }, 'kiro-b.json': { type: 'kiro', email: 'second@example.com', disabled: true } };
 async function extraFetch(target, init) {
   if (mode === 'coredown') throw new Error('down');
   const url = new URL(target), route = url.pathname.replace('/v0/management/', ''), name = url.searchParams.get('name');
   if (route === 'auth-files' && init.method === 'GET') return jsonReply({ files: mode === 'empty' ? [] : Object.entries(extraFiles).map(([file, data]) => ({ name: file, provider: data.type, auth_index: file, email: data.email, disabled: Boolean(data.disabled) })) });
   if (route === 'auth-files/download') return jsonReply(extraFiles[name] ?? {});
-  if (route === 'auth-files/models') return jsonReply({ models: (name?.startsWith('kiro') ? ['claude-sonnet-4.5', 'claude-haiku-4.5'] : ['wb/hy3', 'wb/deepseek-v4']).map((id) => ({ id })) });
+  if (route === 'auth-files/models') return jsonReply({ models: (name?.startsWith('cursor') ? ['cursor/auto', 'cursor/composer-2-5'] : name?.startsWith('kiro') ? ['claude-sonnet-4.5', 'claude-haiku-4.5'] : ['wb/hy3', 'wb/deepseek-v4']).map((id) => ({ id })) });
   if (route.endsWith('-auth-url')) return jsonReply({ status: 'ok', url: `https://auth.example.com/${route}`, state: 'state-extra' });
   if (route === 'get-auth-status') return jsonReply({ status: 'wait' });
   if (route === 'openai-compatibility') return jsonReply({ 'openai-compatibility': [] });
@@ -251,8 +255,10 @@ async function extraFetch(target, init) {
   if (route === 'api-keys') return jsonReply({ 'api-keys': ['mock-extra-key'] });
   return jsonReply({});
 }
+// Qoder：令牌写在临时目录
+const qoder = qoderPool({ file: join(mkdtempSync(join(tmpdir(), 'mock-qoder-')), 'token'), base: 'http://qoder', key: 'mock', fetchImpl: async (url) => jsonReply(url.endsWith('/models') ? { data: ['auto', 'ultimate', 'performance'].map((id) => ({ id })) } : { choices: [{ message: { content: 'hi' } }] }) });
 const extraCore = createCore({ base: 'http://extra', password: 'mock-extra', fetchImpl: extraFetch });
-const platforms = createRelayPlatforms({ main: createPlatforms({ core, db, extra: [hub, aws] }), core: extraCore, db, gateway: 'http://extra' });
+const platforms = createRelayPlatforms({ main: createPlatforms({ core, db, extra: [hub, aws, qoder] }), core: extraCore, db, gateway: 'http://extra' });
 const services = async () => (mode === 'empty' ? { services: [], host: { diskPercent: null, memoryPercent: 0 }, backupAt: null } : {
   services: [
     { id: 'relay', name: '中转站', ok: true, since: now - 12 * DAY, detail: '42 毫秒' },
