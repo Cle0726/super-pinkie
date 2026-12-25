@@ -8,8 +8,7 @@
     "laolao-redesign.css",
     "laolao-motion-system.css",
     "laolao-icons.css",
-    "laolao-metre-skin.css",
-    "laolao-metre-backdrop.css"
+    "laolao-metre-skin.css"
   ],
   "regions": [
     {
@@ -183,7 +182,6 @@
       "files": [
         "laolao-metre-skin.css",
         "laolao-metre-skin.js",
-        "laolao-metre-backdrop.css",
         "laolao-metre-board.css",
         "laolao-metre-board.js",
         "laolao-metre-board-data.js",
