@@ -32,8 +32,6 @@
         "laolao-classic-shell.css",
         "laolao-classic-shell.js",
         "laolao-redesign.css",
-        "laolao-perf.js",
-        "laolao-divider.css",
         "laolao-desensitize.js",
         "laolao-laser-pointer.js",
         "laolao-vendor-gsap.min.js",
@@ -170,7 +168,6 @@
         "laolao-membership.css", "laolao-official-service.js",
         "laolao-memory.css",
         "laolao-memory.js",
-        "laolao-material-preview.js",
         "laolao-update-dialog.js"
       ]
     },

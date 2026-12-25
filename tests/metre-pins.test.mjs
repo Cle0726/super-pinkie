@@ -288,8 +288,8 @@ test('M3 真浏览器：「取消置顶」边框日夜对实际底色 ≥ 3:1（
 // mac2 任务 32（14:12Z，#102@6b389e4b）挡合并的两条：
 // 1. 用户消息悬停时，皮肤把「复制 / 编辑」行（.pinkie-msg-row--user）绝对定位在气泡右下，正好盖住页脚行末尾的「置顶」，鼠标点不到；
 // 2. 列表里点一条跳不到：smooth scrollIntoView 滚到一半，laolao-perf.js 的 IntersectionObserver 回调 restoreNow 把 scrollTop 写回锚点。
-// 这里装上真皮肤、消息操作样式和 laolao-perf.js：鼠标（不 force）点用户消息的「置顶」；跳转后那条在对话视口里。
-test('M3 真浏览器（mac2 任务 32）：用户消息的「置顶」不被复制 / 编辑行盖住；装着 laolao-perf.js 时列表跳转落在视口里', {timeout: 60_000}, async (t) => {
+// 这里装上真皮肤、消息操作样式和原生 viewport：鼠标（不 force）点用户消息的「置顶」；跳转后那条在对话视口里。
+test('M3 真浏览器（mac2 任务 32）：用户消息的「置顶」不被复制 / 编辑行盖住；原生 viewport 接管后列表跳转落在视口里', {timeout: 60_000}, async (t) => {
   const {playwright} = await import('../tools/study-desk/harness.mjs');
   let lib;
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
@@ -298,7 +298,7 @@ test('M3 真浏览器（mac2 任务 32）：用户消息的「置顶」不被复
   try { browser = await launchRealBrowser(engine, lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   const SKIN = read('ui/injections/laolao-metre-skin.css'), ACTIONS = read('ui/injections/laolao-message-actions.css');
-  const DOMWATCH = read('ui/injections/laolao-dom-watch.js'), PERF = read('ui/injections/laolao-perf.js');
+  const DOMWATCH = read('ui/injections/laolao-dom-watch.js');
   const filler = '这一段只是占位，让对话够长、要滚很远才到目标。'.repeat(6);
   const userRow = '<div class="pinkie-msg-row pinkie-msg-row--user"><button type="button" class="pinkie-msg-btn" style="width:26px;height:26px">复</button><button type="button" class="pinkie-msg-btn" style="width:26px;height:26px">编</button></div>';
   const group = (role, i, text) => `<div class="chat-group ${role}"><div class="chat-group-messages"><div class="chat-bubble" data-message-id="msg:${role}:${1000 + i}:${i}"><div class="chat-text">${text}</div>${role === 'user' ? userRow : ''}</div>`
@@ -317,10 +317,10 @@ test('M3 真浏览器（mac2 任务 32）：用户消息的「置顶」不被复
     await tab.goto('http://127.0.0.1:30123/chat?session=agent%3Ametre%3Ap2');
     await tab.evaluate(() => localStorage.clear());
     await tab.addScriptTag({content: DOMWATCH});
-    await tab.addScriptTag({content: PERF});
     await bootPins(tab);
     await tab.locator('.pk-metre-pin').first().waitFor({state: 'attached', timeout: 5000});
-    assert.equal(await tab.evaluate(() => window.__laolaoPerf), true, '前提：laolao-perf.js 装上了');
+    assert.equal(await tab.evaluate(() => window.__laolaoPerf), true, '前提：内核原生 viewport 已安装');
+    assert.ok((await tab.evaluate(() => window.__pinkieChatViewport.inspect())).some(row => row.native === false && row.mountedRows === 40), '原生 viewport 正在管理这 40 条消息');
 
     // 1. 用户消息：悬停后「置顶」中心点上最上面的元素是它自己，鼠标点得到（不 force）。
     const user = tab.locator('.chat-group.user').first();
