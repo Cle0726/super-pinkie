@@ -6,7 +6,7 @@ import path from 'node:path';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const STAGE = readFileSync(path.join(ROOT, 'ui/injections/laolao-learning-stage.css'), 'utf8');
+let STAGE;
 const NIGHT = readFileSync(path.join(ROOT, 'ui/injections/laolao-night.css'), 'utf8');
 const MIN = 4.5;
 
@@ -40,9 +40,9 @@ function prop(body, name) {
 }
 
 function measure(stage, night) {
-  const dayVars = block(stage, '\\.laolao-learning-notes');
-  const daySearch = block(stage, '\\.laolao-learning-notes__search');
-  const dayPh = rgb(prop(block(stage, '\\.laolao-learning-notes__search::placeholder'), 'color'));
+  const dayVars = lastMatch(stage, /(?:^|[}])\.laolao-learning-notes\s*\{([^}]*--notes-paper:[^}]+)\}/g)[1];
+  const daySearch = lastMatch(stage, /(?:^|[}])\.laolao-learning-notes__search\s*\{([^}]+)\}/g)[1];
+  const dayPh = rgb(prop(lastMatch(stage, /(?:^|[}])\.laolao-learning-notes__search::placeholder\s*\{([^}]+)\}/g)[1], 'color'));
   const dayBgs = [prop(daySearch, 'background'), prop(dayVars, '--notes-paper'), prop(dayVars, '--notes-card')].map(rgb);
 
   const N = 'html\\[data-pinkie-night\\]:not\\(#_n\\) ';
@@ -74,7 +74,7 @@ test('反例：贴回旧配色 #979d91 / #7f7a70 必须判不达标', () => {
 });
 
 let NATIVE;
-before(async () => { NATIVE = await controlStyles('#pinkie-study-desk', '.n-search input::placeholder'); });
+before(async () => { STAGE = await controlStyles('.laolao-learning-notes__search::placeholder'); NATIVE = await controlStyles('#pinkie-study-desk', '.n-search input::placeholder'); });
 const WEBKIT_DEFAULT_PH = '#a9a9a9';
 const LIVE_PH = /#pinkie-study-desk(?:\.pk-ink)? \.pinkie-desk-notes \.n-search input::placeholder\s*\{([^}]*)\}/g;
 

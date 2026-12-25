@@ -259,7 +259,7 @@ function renderSceneBody(sceneId, mode, theme = 'day') {
     <script src="/laolao-night.js"></script>
     <script src="/laolao-dom-watch.js"></script>
     <link rel="stylesheet" href="/laolao-theme.css" />
-    <link rel="stylesheet" href="/laolao-classic-shell.css" />
+    <link rel="stylesheet" href="/__native-classic-shell.css" />
     <link rel="stylesheet" href="/laolao-sidebar.css" />
     <link rel="stylesheet" href="/laolao-sidebar-surface.css" />
     <link rel="stylesheet" href="/laolao-composer-tray.css" />
@@ -557,8 +557,15 @@ function renderSceneBody(sceneId, mode, theme = 'day') {
 }
 
 export async function startVisualServer({port = 0} = {}) {
+  const {nativeClassicShellCss} = await import('../../helpers/native-classic-shell-css.mjs');
+  const classic = await nativeClassicShellCss();
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname === '/__native-classic-shell.css') {
+      res.writeHead(200, {'Content-Type':'text/css; charset=utf-8'});
+      res.end(classic);
+      return;
+    }
     if (url.pathname === '/__fake-gateway.js') {
       res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
       res.end(fs.readFileSync(path.join(REPO_ROOT, 'scripts/chat-ui-harness/fake-gateway.js')));

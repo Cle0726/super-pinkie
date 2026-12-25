@@ -32,10 +32,10 @@ test('native sidebar autohide preserves 1100px threshold, card linger and actual
   }
 });
 
-test('classic shell excludes collapsed sidebar from 258px grid track and clamps footer overflow menu height', () => {
-  const css = read('ui/injections/laolao-classic-shell.css');
+test('classic shell excludes collapsed sidebar from 258px grid track and clamps footer overflow menu height', async () => {
+  const css = await (await import('./helpers/native-classic-shell-css.mjs')).nativeClassicShellCss();
   const js = read('ui/injections/laolao-classic-shell.js');
-  assert.match(css, /\.shell\.shell--chat:not\(:has\(> \.shell-nav \.sidebar\.sidebar--collapsed\)\)/);
+  assert.match(css, /\.shell\.shell--chat:not\(:has\(>\.shell-nav \.sidebar\.sidebar--collapsed\)\)/);
   assert.match(css, /\.laolao-footer-overflow\s*\{[^}]*max-height:\s*calc\(100vh - 24px\);[^}]*overflow-y:\s*auto;/s);
   assert.match(js, /footerMenu\.style\.maxHeight\s*=\s*`\$\{Math\.max\(140,\s*window\.innerHeight - bottom - 12\)\}px`/);
   assert.match(js, /laolao:modechange.*setTimeout\(ensureComposerBrand,\s*250\)/);
