@@ -5,10 +5,11 @@ import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const read = (name) => readFileSync(new URL(`../ui/injections/${name}`, import.meta.url), 'utf8');
 
-test('ordinary assistant prose is never folded into a fake 思路 row', () => {
+test('ordinary assistant prose is never folded into a fake 思路 row', async () => {
   const stage = read('laolao-cle-stage.js');
   const styles = read('laolao-tool-rows.css');
-  for (const source of [stage, styles]) {
+  const nativeStyles = await controlStyles('.pinkie-process', '.chat-group--timeline-step');
+  for (const source of [stage, styles, nativeStyles]) {
     assert.doesNotMatch(source, /shapePlans|openPlans|PLAN_MIN|PLAN_TAIL|cle-plan|data-cle-plan/);
   }
   assert.doesNotMatch(stage, /<b>思路<\/b>/);
