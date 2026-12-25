@@ -23,25 +23,30 @@ function modeVars(){
   return out;
 }
 
-function percentRule(){
-  const source=read('ui/injections/laolao-context-compact.js');
-  const rules=[...source.matchAll(/([^{}]*\.laolao-context-viewer__percent)\{([^}]*)\}/g)];
+async function percentRule(){
+  // The locked official Core owns this styling. Inspect its actual compiled
+  // entry stylesheet, not a copy of the retired injection or a mock colour.
+  const {controlStyles}=await import('../tools/study-desk/control-assets.mjs');
+  const source=await controlStyles('.laolao-context-viewer__percent');
+  const rules=[...source.matchAll(/([^{}]*\.laolao-context-viewer__percent)\s*\{([^}]*)\}/g)];
   return rules.find(([, sel, body])=>/color:/.test(body)&&/:not\(\[data-pinkie-night\]\)/.test(sel));
 }
 
-test('context percent has its own day colour instead of the composer fog-muted',()=>{
-  const rule=percentRule();
-  assert.ok(rule,'laolao-context-compact.js 应给日间 .laolao-context-viewer__percent 单独上色');
+test('locked native context percent has its own day colour instead of the composer fog-muted',async()=>{
+  const rule=await percentRule();
+  assert.ok(rule,'锁定内核应给日间 .laolao-context-viewer__percent 单独上色');
   const [, sel, body]=rule;
-  assert.match(sel,/:not\(\[data-laolao-mode="metre"\]\)/,'metre 有自己的 --metre-muted，不要盖');
+  assert.match(sel,/:not\(\[data-laolao-mode=["\']?metre["\']?\]\)/,'metre 有自己的 --metre-muted，不要盖');
   assert.match(sel,/:not\(\[open\]\)/);
   assert.match(sel,/:not\(:hover\)/,'悬停 / 展开时仍跟随 summary 的 --fog-ink');
   assert.doesNotMatch(body,/!important/);
   assert.doesNotMatch(body,/fog-muted/);
 });
 
-test('context percent reaches 4.5:1 on white and on each mode fog tint',()=>{
-  const [, , body]=percentRule();
+test('locked native context percent reaches 4.5:1 on white and on each mode fog tint',async()=>{
+  const rule=await percentRule();
+  assert.ok(rule,'native day contrast rule must exist');
+  const [, , body]=rule;
   const m=body.match(/color:color-mix\(in srgb,var\(--muted\) (\d+)%,var\(--text-strong\)\)/);
   assert.ok(m,`颜色应为 --muted 与 --text-strong 的混色，实际：${body}`);
   const p=Number(m[1])/100;
