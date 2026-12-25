@@ -283,6 +283,10 @@ def main():
         str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "system32/WindowsPowerShell/v1.0/Modules"),
     ])
     state = Path(env["LOCALAPPDATA"]) / "SuperPinkie"
+    # A real profile has these; Windows refuses to name folders that are missing.
+    # (The Start Menu follows USERPROFILE here, not the APPDATA variable.)
+    for folder in ("Desktop", "AppData/Roaming/Microsoft/Windows/Start Menu/Programs"):
+        (Path(env["USERPROFILE"]) / folder).mkdir(parents=True, exist_ok=True)
     if args.expect == "failure-window":
         # Read by launch_replacer(): the replacer then fails its rollback on
         # purpose, which is the only way to reach the failure window on CI.
