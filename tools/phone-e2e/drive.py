@@ -1,4 +1,4 @@
-"""在安卓模拟器里操作碧琪 App：登录就自动连上 → 派活 → 确认卡 → 小窗口 → 大画面接管 → 点按 → 打字 → 交还。
+"""在安卓模拟器里操作碧琪 App：登录就自动连上 → 派活 → 确认卡 → 小窗口 → 大画面接管 → 点按 → 打字 → 交还 → 边写边显示 → 服务器维护后自己连回。
 
   python3 tools/phone-e2e/drive.py <work> <apk>        电脑侧由 stack.mjs 起，屏幕是 $DISPLAY 上的虚拟桌面
 """
@@ -212,6 +212,25 @@ fill('在电脑上打字', 'hello-from-phone'); press('打到电脑上')
 until(lambda: pc_state().get('text') == 'hello-from-phone', '手机打的字出现在电脑上'); print('✓ 手机打字到了电脑')
 time.sleep(3); shot('7-control')
 press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ 交还')
+
+# 回复边写边显示：最后一句还没出来时，前面的已经在屏幕上。发布的内核带上这个改动以前只报告，不算失败。
+say('tell me slowly')
+first = label(wait('开头一句', '慢慢说的回复', 60)); shot('7a-writing')
+live = '最后一句' not in first
+wait('最后一句', '慢慢说的回复说完', 60); shot('7b-written')
+print('✓ 回复边写边显示' if live else '· 回复是写完才一次出来的（内核还没带边写边显示）')
+if not live and os.environ.get('LIVE_REPLY') == 'true':
+    raise SystemExit('回复没有边写边显示')
+
+# 服务器维护：断 40 秒，再有 10 秒只回 502。手机不碰，自己连回来，之前的对话还在，接着能用。
+(work / 'reply.json').unlink(missing_ok=True)
+with open(work / 'in', 'w') as pipe:
+    pipe.write('outage 40\n')
+wait('^正在连接电脑$', '断开以后看得出来在连', 40); shot('7c-outage')
+until(lambda: (work / 'reply.json').exists(), '服务器恢复', 90); back = time.time()
+wait('^电脑在线$', '服务器恢复后 40 秒内手机自己连回电脑', 40); print(f'✓ 服务器恢复后 {time.time() - back:.0f} 秒手机自己连回')
+wait('最后一句', '断线前的对话还在', 30); shot('7d-back')
+say('are you back'); wait('我回来了', '连回以后接着能用', 60); print('✓ 连回以后接着能用')
 
 launch()
 wait('^电脑在线$', '重开 App 自动连回', 90); shot('8-reopened'); print('✓ 重开 App 直接就能用')

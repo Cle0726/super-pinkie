@@ -121,7 +121,7 @@ test('apply-theme.sh 在全部运行时补丁之后才用 bundle.py 装最终皮
   const lastSkin = calls.findLastIndex((c) => isSkinInstall(c, controlUi));
   assert.ok(lastSkin >= 0, 'apply-theme.sh 没有对 $OPENCLAW_ROOT/dist/control-ui 跑 bundle.py install');
   assert.ok(lastSkin > lastPatch, `最终皮肤（第 ${lastSkin} 次调用）早于最后一个补丁（第 ${lastPatch} 次调用），补丁重写的入口会盖掉皮肤`);
-  assert.equal(title, '超級碧琪', '装皮肤后入口标题应改成 超級碧琪');
+  assert.equal(title, 'Super Pinkie', '装皮肤后入口标题应改成 Super Pinkie');
 });
 
 test('isSkinInstall：Windows 斜杠混用的路径能认出，不相关的调用不误判', () => {

@@ -33,7 +33,7 @@ struct LauncherMain {
     private static func makeMenu(_ delegate: AppDelegate) -> NSMenu {
         let menu = NSMenu()
         let appItem = NSMenuItem()
-        let appMenu = NSMenu(title: "超級碧琪")
+        let appMenu = NSMenu(title: "Super Pinkie")
         let updateItem = appMenu.addItem(
             withTitle: "检查并安装更新…",
             action: #selector(AppDelegate.checkForUpdates(_:)),
@@ -65,7 +65,7 @@ struct LauncherMain {
         )
         fullScreenItem.keyEquivalentModifierMask = [.command, .control]
         fullScreenItem.target = delegate
-        appMenu.addItem(withTitle: "退出 超級碧琪", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "退出 Super Pinkie", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         menu.addItem(appItem)
 
@@ -868,7 +868,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
                 return
             }
         }
-        webView?.loadHTMLString("<html lang=\"zh-CN\"><body style=\"display:grid;place-items:center;height:100%;margin:0;background:#efcbd3;color:#76465f;font:14px -apple-system\">超級碧琪正在准备</body></html>", baseURL: nil)
+        webView?.loadHTMLString("<html lang=\"zh-CN\"><body style=\"display:grid;place-items:center;height:100%;margin:0;background:#efcbd3;color:#76465f;font:14px -apple-system\">Super Pinkie 正在准备</body></html>", baseURL: nil)
     }
 
     private func startBundledServices() {
@@ -927,7 +927,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     private func showGatewayRecoveryFailure() {
         let alert = NSAlert()
-        alert.messageText = "超級碧琪的网关还在恢复中"
+        alert.messageText = "Super Pinkie 的网关还在恢复中"
         alert.informativeText = Gateway.lastError ?? "网关正在完成上一轮工作，请稍后再试。详细信息保存在 ~/Library/Application Support/SuperPinkie/logs/gateway.log。"
         alert.alertStyle = .warning
         alert.runModal()

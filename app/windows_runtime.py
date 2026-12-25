@@ -117,7 +117,7 @@ class DesktopControlNode:
     here only costs desktop control, never chat.
     """
 
-    DISPLAY_NAME = "超級碧琪桌面控制"
+    DISPLAY_NAME = "Super Pinkie 桌面控制"
 
     def __init__(self, runtime):
         self.runtime = runtime

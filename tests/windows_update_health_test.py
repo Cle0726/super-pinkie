@@ -260,7 +260,7 @@ class NewHelperTest(unittest.TestCase):
         portable = WindowsUpdater._directory_helper_source()
         put_back = portable.index("'previous version folder' $SwapSeconds")
         self.assertLess(put_back, portable.index("Remove-Item -LiteralPath $failed -Recurse -Force"))
-        self.assertLess(portable.index("if ($ready -and (Test-Path -LiteralPath $TargetExe))"),
+        self.assertLess(portable.index("if ($ready -and (Test-Path -LiteralPath $newExe))"),
                         portable.index("Remove-Item -LiteralPath $Backup -Recurse -Force"))
         self.assertIn("请不要点击桌面上的图标", portable)
         self.assertNotIn("新版本已经打开，正在完成首次启动", portable)
