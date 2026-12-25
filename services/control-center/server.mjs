@@ -23,6 +23,7 @@ import {createCuePool, createHarkPool, CUE_MODELS, HARK_MODELS} from './cue-hark
 import {createFlowPool, FLOW_MODELS} from './flow.mjs';
 import {withFlow} from './flow-transfer.mjs';
 import {createFreeRouterClient} from './free-router-client.mjs';
+import {createMediaBridge, MEDIA_MODELS} from './media-bridge.mjs';
 import {buildZip} from './zip.mjs';
 import {createLoginBrowser} from './login-browser.mjs';
 
@@ -36,7 +37,7 @@ const text = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
 const newPassword = () => Array.from({length: 14}, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
 
-export function createConsole({db, links, relay, pools, platforms = null, core = null, freeRouter = null, doubao = null, doubaoProxyKey = '', muse = null, museProxyKey = '', dot = null, dotProxyKey = '', cue = null, cueProxyKey = '', hark = null, harkProxyKey = '', flow = null, flowProxyKey = '', loginBrowser = null, sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
+export function createConsole({db, links, relay, pools, platforms = null, core = null, freeRouter = null, doubao = null, doubaoProxyKey = '', muse = null, museProxyKey = '', dot = null, dotProxyKey = '', cue = null, cueProxyKey = '', hark = null, harkProxyKey = '', flow = null, flowProxyKey = '', media = null, mediaProxyKey = '', loginBrowser = null, sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
   const browser = loginBrowser ?? (platforms ? createLoginBrowser({platforms, now}) : null);
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT NOT NULL, until INTEGER NOT NULL);
@@ -437,6 +438,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     cue && cueProxyKey && {prefix: '/cue/v1/', owner: 'cue', models: CUE_MODELS, pool: cue, key: cueProxyKey},
     hark && harkProxyKey && {prefix: '/hark/v1/', owner: 'hark', models: HARK_MODELS, pool: hark, key: harkProxyKey},
     flow && flowProxyKey && {prefix: '/flow/v1/', owner: 'flow', models: FLOW_MODELS, pool: flow, key: flowProxyKey},
+    media && mediaProxyKey && {prefix: '/media/v1/', owner: 'media', models: MEDIA_MODELS, pool: media, key: mediaProxyKey},
   ].filter(Boolean);
 
   let extZipCache = null;
@@ -476,12 +478,13 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
             const content = typeof msg.content === 'string' ? msg.content : '';
             const reasoning = typeof msg.reasoning_content === 'string' ? msg.reasoning_content : '';
             const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+            const images = Array.isArray(msg.images) ? msg.images : [];
             const finishReason = out?.choices?.[0]?.finish_reason || (toolCalls.length ? 'tool_calls' : 'stop');
             const base = {id: out.id, object: 'chat.completion.chunk', created: out.created, model: out.model};
             res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive'});
             res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {role: 'assistant', content: ''}, finish_reason: null}]})}\n\n`);
             if (reasoning) res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {reasoning_content: reasoning}, finish_reason: null}]})}\n\n`);
-            if (content) res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {content}, finish_reason: null}]})}\n\n`);
+            if (content || images.length) res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {...(content ? {content} : {}), ...(images.length ? {images} : {})}, finish_reason: null}]})}\n\n`);
             if (toolCalls.length) {
               res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {tool_calls: toolCalls.map((tc, index) => ({index, id: tc.id, type: tc.type || 'function', function: {name: tc.function?.name || '', arguments: tc.function?.arguments || '{}'}}))}, finish_reason: null}]})}\n\n`);
             }
@@ -495,6 +498,20 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
         }
         if (sub === 'images/generations' && req.method === 'POST' && bridge.pool.generateImageOpenAI) {
           const out = await bridge.pool.generateImageOpenAI(await readBody(req, 12_582_912));
+          res.writeHead(200, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
+          res.end(JSON.stringify(out));
+          return;
+        }
+        if (sub === 'images/edits' && req.method === 'POST' && bridge.pool.editImageOpenAI) {
+          const ct = String(req.headers['content-type'] || '');
+          let out;
+          if (/^application\/json\b/i.test(ct)) {
+            out = await bridge.pool.editImageOpenAI({jsonBody: await readBody(req, 12_582_912), contentType: ct});
+          } else {
+            const chunks = []; let size = 0;
+            for await (const chunk of req) { size += chunk.length; if (size > 25_165_824) throw new HttpError(413, 'TOO_LARGE', '图片太大。'); chunks.push(chunk); }
+            out = await bridge.pool.editImageOpenAI({buffer: Buffer.concat(chunks), contentType: ct});
+          }
           res.writeHead(200, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
           res.end(JSON.stringify(out));
           return;
@@ -597,12 +614,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     upstreamKey: env.FLOW_UPSTREAM_KEY || null,
   });
   const freeRouter = env.FREE_ROUTER_KEY ? createFreeRouterClient({base: env.FREE_ROUTER_BASE || 'http://10.88.0.1:8322', key: env.FREE_ROUTER_KEY, adminKey: env.FREE_ROUTER_ADMIN_KEY || env.FREE_ROUTER_KEY}) : null;
+  const mediaProxyKey = String(env.MEDIA_PROXY_KEY || '').trim();
+  const media = mediaProxyKey ? createMediaBridge({coreBase, corePassword: env.CORE_PASSWORD || '', cpaKey: env.CORE_API_KEY || ''}) : null;
   // 第二个内核（CodeBuddy、Kiro）没配就当没有
   const extraBase = env.EXTRA_CORE_BASE || 'http://10.88.0.1:8318', main = core ? createPlatforms({core, db, extra: [hubPool, aws, doubao, muse, dot, cue, hark, flow, ...(qoder ? [qoder] : [])]}) : null;
   const every = main && env.EXTRA_CORE_PASSWORD ? createRelayPlatforms({main, core: createCore({base: extraBase, password: env.EXTRA_CORE_PASSWORD}), db, gateway: extraBase}) : main;
   const platforms = every && withFlow(withWorkbuddy(every, hubPool), flow);
   const app = createConsole({
-    linkReady, freeRouter, doubao, doubaoProxyKey, muse, museProxyKey, dot, dotProxyKey, cue, cueProxyKey, hark, harkProxyKey, flow, flowProxyKey,
+    linkReady, freeRouter, doubao, doubaoProxyKey, muse, museProxyKey, dot, dotProxyKey, cue, cueProxyKey, hark, harkProxyKey, flow, flowProxyKey, media, mediaProxyKey,
     relay, db, core, gateway: coreBase, platforms, links: new DatabaseSync(env.LINK_DB || '/link/link.db'),
     pools: createPools([gptPool({dir: env.GPT_AUTHS || '/gpt'}), hubPool, aws]),
     services: serviceProbe({dataDir, backupDir: env.BACKUPS || '/backups', targets: [
