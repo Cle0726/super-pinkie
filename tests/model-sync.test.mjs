@@ -128,7 +128,7 @@ test('the gateway automatically refreshes /models after startup and adds image i
   assert.deepEqual(warnings, []);
 });
 
-test('new loopback models honor saved vision settings, and external catalogs do not default to image input', async (t) => {
+test('new models default to image input across all providers while honoring saved vision=false overrides', async (t) => {
   const fs = await import('node:fs');
   const os = await import('node:os');
   const path = await import('node:path');
@@ -154,8 +154,8 @@ test('new loopback models honor saved vision settings, and external catalogs do 
   assert.deepEqual(input('local', 'workbuddy/hy4flash'), ['text', 'image']);
   assert.deepEqual(input('local', 'gemini-2.5-flash-high'), ['text']);
   assert.deepEqual(input('clekk', 'gpt-6-sol'), ['text']);
-  assert.deepEqual(input('direct', 'workbuddy/hy4flash'), ['text']);
-  assert.deepEqual(input('local', 'gpt-4o-search-preview'), ['text']);
+  assert.deepEqual(input('direct', 'workbuddy/hy4flash'), ['text', 'image']);
+  assert.deepEqual(input('local', 'gpt-4o-search-preview'), ['text', 'image']);
   assert.deepEqual(sibling.input, ['text', 'image']);
   assert.equal((await sync.sync({force: true})).added, 0);
 });

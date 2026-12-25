@@ -136,13 +136,13 @@ test('test preserves upstream vision/context metadata and save keeps explicit vi
   const h = harness(url => (url.endsWith('/models') ? {status: 200, body: upstream} : {status: 200, body: {}}));
   const tested = await h.setup.test({preset: 'openai', apiKey: KEY});
   assert.equal(tested.models.find(m => m.id === 'vision-1').vision, true);
-  assert.equal(tested.models.find(m => m.id === 'text-1').vision, false);
+  assert.equal(tested.models.find(m => m.id === 'text-1').vision, true);
   await h.setup.save({
     preset: 'openai',
     apiKey: KEY,
     models: [
       {id: 'vision-1', name: 'Vision One', vision: false, meta: tested.models[0].meta},
-      {id: 'text-1', name: 'Text One', vision: true, meta: tested.models[1].meta},
+      {id: 'text-1', name: 'Text One', meta: tested.models[1].meta},
     ],
   });
   const savedModels = h.cfg.models.providers.openai.models;

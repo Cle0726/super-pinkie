@@ -346,7 +346,7 @@
       for (const model of all) {
         if (!visionState.has(model.id)) {
           const prev = existingById.get(model.id);
-          visionState.set(model.id, prev ? Boolean(prev.vision) : Boolean(model.vision));
+          visionState.set(model.id, prev ? Boolean(prev.vision) : model.vision !== false);
         }
       }
       let filter = null;
@@ -374,7 +374,7 @@
         const manual = el("input", "pinkie-model-setup__input", pick); manual.placeholder = "列表里没有？手动填模型名，回车添加";
         manual.addEventListener("keydown", (event) => {
           if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 || !manual.value.trim()) return;
-          all.push({id: manual.value.trim(), name: manual.value.trim(), vision: false}); renderPick({...res, models: all}); });
+          all.push({id: manual.value.trim(), name: manual.value.trim(), vision: true}); renderPick({...res, models: all}); });
       }
       filter?.addEventListener("input", () => { const q = filter.value.trim().toLowerCase(); for (const r of rows) r.rowEl.hidden = q && !r.check.value.toLowerCase().includes(q); });
       const defRow = el("label", "pinkie-model-setup__field", pick);

@@ -413,24 +413,19 @@ def _disabled_vision_overrides(state_dir: Path) -> set[str]:
 
 
 def _mark_models_multimodal(data: dict, disabled_vision: set[str] | None = None) -> int:
-    """经本机代理的聊天模型一律标成能看图, 返回改了几个。
+    """所有服务商的模型默认标成能看图（支持视觉），返回改了几个。
 
-    以前每个模型能不能看图要手写 input: ["text","image"]; 漏写的(例如 hy4flash)
-    网关就把图转给看图工具, 主模型自己看不到。现在默认都能看; 真看不了的,
-    本机代理(proxy/mm-retry-proxy.py)认出上游的报错并记住, 带图的请求改给看过图的
-    模型。用户明确关掉的模型（disabled_vision）不再自动补回。直连外网的 provider 没有这层兜底, 保持原样。"""
+    用户明确在设置或工具里关掉的模型（disabled_vision）不再自动补回。"""
     changed = 0
     blocked = disabled_vision or set()
     providers = (data.get("models") or {}).get("providers") or {}
     for provider_id, provider in providers.items() if isinstance(providers, dict) else []:
-        if not isinstance(provider, dict) or not _loopback_base_url(provider.get("baseUrl")):
+        if not isinstance(provider, dict):
             continue
         for entry in provider.get("models") or []:
             if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
                 continue
             if f"{provider_id}/{entry['id']}" in blocked:
-                continue
-            if NON_CHAT_MODEL.search(entry["id"]):
                 continue
             current = entry.get("input")
             if isinstance(current, list) and "image" in current:

@@ -100,12 +100,12 @@ class ModeArchitectureSetupTests(unittest.TestCase):
             ]},
             "deepseek": {"baseUrl": "https://api.deepseek.com/v1", "models": [{"id": "deepseek-chat", "input": ["text"]}]},
         }}}
-        self.assertEqual(setup._mark_models_multimodal(data), 2)
+        self.assertEqual(setup._mark_models_multimodal(data), 4)
         inputs = {m["id"]: m.get("input") for m in data["models"]["providers"]["mm"]["models"]}
         self.assertEqual(inputs, {"workbuddy/hy4flash": ["text", "image"], "grok-4.6": ["text", "image"],
-                                  "plain": ["text", "image"], "grok-imagine-image": ["text"]})
-        # 直连外网的没有本机代理兜底, 不动
-        self.assertEqual(data["models"]["providers"]["deepseek"]["models"][0]["input"], ["text"])
+                                  "plain": ["text", "image"], "grok-imagine-image": ["text", "image"]})
+        # 外网直连 provider 默认也标成支持视觉（用户手动关掉的除外）
+        self.assertEqual(data["models"]["providers"]["deepseek"]["models"][0]["input"], ["text", "image"])
         self.assertEqual(setup._mark_models_multimodal(data), 0)
 
     def test_metre_stock_templates_become_empty_placeholders(self):

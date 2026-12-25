@@ -161,7 +161,7 @@ export function newModelEntries(current, ids, {verifiedGpt6 = false, verifiedWor
     const workBuddy = verifiedWorkBuddy && id.startsWith('workbuddy/');
     return {
       id, name: modelName(id), reasoning: true,
-      input: verified ? ['text', 'image'] : ['text'], contextWindow: 128000, contextTokens: 128000, ...contextFields,
+      input: ['text', 'image'], contextWindow: 128000, contextTokens: 128000, ...contextFields,
       ...(verified ? {compat: {supportedReasoningEfforts: [...GPT6_EFFORTS]}} : workBuddy ? {compat: workBuddyThinkingCompat()} : {}),
     };
   });
@@ -268,10 +268,9 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
       const additions = newModelEntries(provider.models || [], ids, {explicitId, verifiedGpt6, verifiedWorkBuddy, contextWindows}).map(entry => {
         if (name === 'mm') entry.compat = {supportsPromptCacheKey: true, ...entry.compat};
         const vision = capOverrides[`${name}/${entry.id}`]?.vision;
-        // Discovery runs after setup.py, so new loopback models need the same
-        // default immediately. A saved toggle wins, even over a sibling clone.
+        // 默认所有新发现模型均支持视觉（能看图片），仅用户显式关闭（vision: false）时按关闭处理。
         if (typeof vision === 'boolean') entry.input = withVisionInput(entry.input, vision);
-        else if (loopback && !NON_CHAT_VISION_ID.test(entry.id)) entry.input = withVisionInput(entry.input, true);
+        else entry.input = withVisionInput(entry.input, true);
         const efforts = declaredEfforts.get(entry.id);
         return efforts ? {...entry, reasoning: true, compat: {...entry.compat, supportsReasoningEffort: true, supportedReasoningEfforts: efforts}} : entry;
       });

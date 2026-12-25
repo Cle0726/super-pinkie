@@ -27,7 +27,7 @@ const STATE_FILE = 'pinkie-official.json';
 const DEFAULT_MODELS = ['hy4-flash', 'deepseek-v4.1-flash'];
 // 中转站记账单位：500000 = 1 美元 = 100 积分。
 const QUOTA_PER_POINT = 5000;
-// 中转站的模型列表不带能力，这里补上；没列到的按 128K、纯文字处理。
+// 中转站的模型列表不带能力，这里补上；没列到的按 128K、默认支持视觉（看图）处理。
 const HIGH_ONLY = {supportsReasoningEffort: true, supportedReasoningEfforts: ['high']};
 const GPT_EFFORTS = {supportsReasoningEffort: true, supportedReasoningEfforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max']};
 const MODEL_META = Object.freeze({
@@ -124,7 +124,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     const takeDefault = before.needsSetup || !before.defaultModel || before.defaultModel.startsWith(`${OFFICIAL_ID}/`) && !ids.includes(before.defaultModel.slice(OFFICIAL_ID.length + 1));
     await setup.save({
       preset: OFFICIAL_ID, ...(provider() ? {providerId: OFFICIAL_ID} : {}), apiKey: key, baseUrl: `${base}/v1`,
-      models: ids.map(id => { const {name, vision, ...meta} = MODEL_META[id] || {}; return {id, name: name || id, vision: vision === true, meta}; }),
+      models: ids.map(id => { const {name, vision, ...meta} = MODEL_META[id] || {}; return {id, name: name || id, vision: vision !== false, meta}; }),
       ...(takeDefault ? {defaultModel: DEFAULT_MODELS.find(id => ids.includes(id)) || ids[0]} : {}),
     });
   }

@@ -228,12 +228,11 @@ const modelEntry = (id, meta = {}) => {
   let input;
   if (typeof meta.vision === 'boolean') {
     input = withVisionInput(meta.input, meta.vision);
-  } else if (Array.isArray(meta.input_modalities)) {
-    input = meta.input_modalities.includes('image') ? ['text', 'image'] : ['text'];
   } else if (Array.isArray(meta.input) && meta.input.length) {
     input = [...meta.input];
   } else {
-    input = ['text'];
+    // 默认所有新接入模型均支持视觉（能看图片）；用户仍可在设置或工具里按单模型关闭。
+    input = ['text', 'image'];
   }
   // Always enable transport-level reasoning capture unless explicitly turned off.
   const reasoning = typeof meta.reasoning === 'boolean' ? meta.reasoning : true;
@@ -292,14 +291,14 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       if (probe) {
         const chat = await call(fetchImpl, `${base}/chat/completions`, {key, method: 'POST', timeoutMs: 30000,
           body: {model: probe, messages: [{role: 'user', content: '回一个字：好'}], max_tokens: 8, stream: false}});
-        if (!chat.ok) return {...fail({status: chat.status, body: scrub(chat.text, key)}), model: probe, models: models.map(({id, name, meta}) => ({id, name, vision: Boolean(Array.isArray(meta?.input_modalities) && meta.input_modalities.includes('image')), ...(meta ? {meta} : {})}))};
+        if (!chat.ok) return {...fail({status: chat.status, body: scrub(chat.text, key)}), model: probe, models: models.map(({id, name, meta}) => ({id, name, vision: true, ...(meta ? {meta} : {})}))};
         if (!listed) models = preset.models.map(id => ({id, name: id}));
       }
     } catch (error) {
       return fail({error});
     }
     const recommended = preset.models.filter(id => !listed || models.some(row => row.id === id));
-    return {ok: true, listed, baseUrl: base, models: models.map(({id, name, meta}) => ({id, name, vision: Boolean(Array.isArray(meta?.input_modalities) && meta.input_modalities.includes('image')), ...(meta ? {meta} : {})})), recommended,
+    return {ok: true, listed, baseUrl: base, models: models.map(({id, name, meta}) => ({id, name, vision: true, ...(meta ? {meta} : {})})), recommended,
       message: listed ? `连上了，这个账号能用 ${models.length} 个聊天模型。` : '连上了（这个服务商不提供模型列表，先用推荐的模型）。'};
   }
 

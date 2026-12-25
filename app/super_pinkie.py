@@ -883,7 +883,7 @@ def repair_provider_models(log, config_path=None):
             model = provider.pop("model")
             models = provider.setdefault("models", [])
             if isinstance(model, str) and model and not any(isinstance(item, dict) and item.get("id") == model for item in models):
-                models.append({"id": model, "name": model, "reasoning": True})
+                models.append({"id": model, "name": model, "reasoning": True, "input": ["text", "image"]})
             repaired.append(name)
         if not repaired:
             return False
@@ -934,7 +934,7 @@ def update_api_config(provider_name, api_key, base_url, model_name, log):
     if model_name:
         models = prov_data.setdefault("models", [])
         if not any(isinstance(item, dict) and item.get("id") == model_name for item in models):
-            models.append({"id": model_name, "name": model_name, "reasoning": True, **({"compat": {"supportsPromptCacheKey": True}} if provider_name == "mm" else {})})
+            models.append({"id": model_name, "name": model_name, "reasoning": True, "input": ["text", "image"], **({"compat": {"supportsPromptCacheKey": True}} if provider_name == "mm" else {})})
         defaults = cfg.setdefault("agents", {}).setdefault("defaults", {})
         current = defaults.get("model") if isinstance(defaults.get("model"), dict) else {}
         defaults["model"] = {**current, "primary": f"{provider_name}/{model_name}"}
