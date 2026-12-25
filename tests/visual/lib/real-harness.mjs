@@ -1115,7 +1115,7 @@ export async function settleRealPage(page, theme, {lockPerfClock = false} = {}) 
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     blurAll();
     await new Promise((r) => requestAnimationFrame(r));
-  }, {dark: isNight, lockClock: lockPerfClock});
+  }, {dark: isNight, lockClock: lockPerfClock}).then(async () => (await import('./still-buddy.mjs')).redrawStillBuddy(page));
 }
 
 export function assertRealPageLoaded(page) {

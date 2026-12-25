@@ -59,34 +59,146 @@
     }
   }
 
-  function renderLogin() {
-    const form = el("form", "pinkie-model-setup__wizard", state.body);
-    const field = (label, type, autocomplete, value = "") => {
-      const wrap = el("label", "pinkie-model-setup__field", form);
-      el("span", "", wrap, label);
-      const input = el("input", "pinkie-model-setup__input", wrap);
-      input.type = type; input.autocomplete = autocomplete; input.spellcheck = false; input.value = value;
-      return input;
+  // ── 登录、注册（邮箱 + 邀请码，两步）、忘记密码 ──
+  const draft = {email: "", invite: "", wait: 0};
+  let view = "login", signupOpen = null;
+
+  function loginField(form, label, type, autocomplete, value = "") {
+    const wrap = el("label", "pinkie-model-setup__field", form);
+    el("span", "", wrap, label);
+    const input = el("input", "pinkie-model-setup__input", wrap);
+    input.type = type; input.autocomplete = autocomplete; input.spellcheck = false; input.autocapitalize = "none"; input.value = value;
+    return input;
+  }
+  // 换一屏：先画，再放提示（画的时候会按账号状态清掉提示）。
+  function go(next, note = "", tone = "") {
+    view = next;
+    render();
+    if (note) setStatus(note, tone);
+    [...state.body.querySelectorAll("input")].find((input) => !input.value)?.focus({preventScroll: true});
+  }
+  const links = (parent, list) => {
+    const row = el("div", "pinkie-official__links", parent);
+    for (const [label, onClick] of list) btn(label, "pinkie-user-settings__text-button", row, onClick);
+    return row;
+  };
+  function form(onSubmit, submitLabel) {
+    const node = el("form", "pinkie-model-setup__wizard", state.body);
+    node.noValidate = true;
+    const submit = el("button", `${B} ${B}--primary`, null, submitLabel);
+    submit.type = "submit";
+    node.addEventListener("submit", (event) => { event.preventDefault(); onSubmit(node); });
+    return {node, done: (extra) => { const actions = el("div", "pinkie-user-settings__actions", node); if (extra) actions.appendChild(extra); actions.appendChild(submit); return actions; }};
+  }
+  // 要填的没填就指出来。
+  function filled(fields) {
+    const missing = fields.find(([input]) => !input.value.trim());
+    if (!missing) return true;
+    setStatus(`请填写${missing[1]}。`, "error");
+    missing[0].focus();
+    return false;
+  }
+  // 重发按后端给的秒数倒计时。
+  function countdown(button, label, seconds) {
+    const until = Date.now() + seconds * 1000;
+    const tick = () => {
+      if (!button.isConnected) return;
+      const left = Math.ceil((until - Date.now()) / 1000);
+      button.disabled = left > 0;
+      button.textContent = left > 0 ? `${label}（${left}）` : label;
+      if (left > 0) setTimeout(tick, 500);
     };
-    const username = field("账号", "text", "username", state.data?.username || "");
-    const password = field("密码", "password", "current-password");
-    const actions = el("div", "pinkie-user-settings__actions", form);
-    el("button", `${B} ${B}--primary`, actions, "登录").type = "submit";
-    form.addEventListener("submit", (event) => {
-      event.preventDefault();
-      if (!username.value.trim() || !password.value) {
-        setStatus("请填写账号和密码。", "error");
-        (username.value.trim() ? password : username).focus();
-        return;
-      }
+    tick();
+  }
+  async function signedIn(data) {
+    state.data = data;
+    view = "login";
+    render();
+    if (!data.expired && !data.message) setStatus("已登录。", "success");
+    modelsChanged();
+  }
+
+  function renderLogin() {
+    if (view === "signup") return renderSignup();
+    if (view === "code") return renderCode();
+    if (view === "forgot") return renderForgot();
+    const {node, done} = form(() => {
+      if (!filled([[username, "账号或邮箱"], [password, "密码"]])) return;
       void run("正在登录…", async () => {
-        try { state.data = await call("login", {username: username.value, password: password.value}, 60000); }
+        try { await signedIn(await call("login", {username: username.value, password: password.value}, 60000)); }
         finally { password.value = ""; }
-        render();
-        if (!state.data?.expired) setStatus("已登录。", "success");
-        modelsChanged();
       });
-    });
+    }, "登录");
+    const username = loginField(node, "账号或邮箱", "text", "username", draft.email || state.data?.username || "");
+    const password = loginField(node, "密码", "password", "current-password");
+    done();
+    const row = links(node, [["忘记密码", () => { draft.email = username.value.includes("@") ? username.value.trim() : draft.email; go("forgot"); }]]);
+    const offer = () => { if (signupOpen && row.isConnected) btn("注册", "pinkie-user-settings__text-button", row, () => go("signup")); };
+    if (signupOpen !== null) offer();
+    else void call("signupStatus").then((reply) => { signupOpen = reply.open === true; offer(); }).catch(() => {});
+  }
+
+  // 发验证码。第一步和第二步的「重新发送」都走这里。
+  async function sendCode(next) {
+    const reply = await call("signupCode", {email: draft.email, invite: draft.invite}, 30000);
+    if (reply.error) {
+      if (reply.error.code === "SIGNUP_CLOSED") { signupOpen = false; go("login", reply.error.message, "error"); }
+      else setStatus(reply.error.message, "error");
+      return;
+    }
+    draft.wait = Date.now() + (Number(reply.wait) || 60) * 1000;
+    next();
+  }
+  function renderSignup() {
+    const {node, done} = form(() => {
+      if (!filled([[email, "邮箱"], [invite, "邀请码"]])) return;
+      draft.email = email.value.trim(); draft.invite = invite.value.trim();
+      void run("正在发送…", () => sendCode(() => go("code", `验证码发到了 ${draft.email}`, "success")));
+    }, "发验证码");
+    const email = loginField(node, "邮箱", "email", "email", draft.email);
+    const invite = loginField(node, "邀请码", "text", "off", draft.invite);
+    done();
+    links(node, [["已有账号，去登录", () => go("login")]]);
+  }
+  function renderCode() {
+    const {node, done} = form(() => {
+      if (!filled([[code, "验证码"], [password, "密码"]])) return;
+      if (password.value.length < 8) { setStatus("密码至少 8 位。", "error"); password.focus(); return; }
+      void run("正在注册…", async () => {
+        const reply = await call("signup", {email: draft.email, invite: draft.invite, code: code.value.trim(), name: name.value.trim(), password: password.value}, 60000);
+        if (!reply.error) { draft.invite = ""; password.value = ""; await signedIn(reply); return; }
+        if (reply.error.code === "EMAIL_TAKEN" || reply.error.code === "LOGIN_AFTER_SIGNUP") go("login", reply.error.message, reply.error.code === "EMAIL_TAKEN" ? "error" : "success");
+        else setStatus(reply.error.message, "error");
+      });
+    }, "注册");
+    // 验证码里有字母，不限制输入方式
+    const code = loginField(node, "验证码", "text", "one-time-code");
+    const name = loginField(node, "名字", "text", "nickname");
+    name.maxLength = 20;
+    const password = loginField(node, "密码", "password", "new-password");
+    password.placeholder = "8 位以上"; password.maxLength = 64;
+    const again = btn("重新发送", B, null, () => void run("正在发送…", () => sendCode(() => go("code", `验证码发到了 ${draft.email}`, "success"))));
+    done(again);
+    countdown(again, "重新发送", Math.max(0, Math.ceil((draft.wait - Date.now()) / 1000)));
+    links(node, [["改邮箱", () => go("signup")]]);
+    const lost = el("div", "pinkie-official__links", node);
+    el("span", "", lost, "没收到？这个邮箱可能注册过");
+    btn("去登录", "pinkie-user-settings__text-button", lost, () => go("login"));
+  }
+  function renderForgot() {
+    const {node, done} = form(() => {
+      if (!filled([[email, "邮箱"]])) return;
+      draft.email = email.value.trim();
+      void run("正在发送…", async () => {
+        const reply = await call("passwordCode", {email: draft.email}, 30000);
+        if (reply.error) { setStatus(reply.error.message, "error"); return; }
+        setStatus("去邮箱里点链接", "success");
+        countdown(node.querySelector('button[type="submit"]'), "再发一次", Number(reply.wait) || 60);
+      });
+    }, "发送邮件");
+    const email = loginField(node, "邮箱", "email", "email", draft.email);
+    done();
+    links(node, [["返回登录", () => go("login")]]);
   }
 
   function renderAccount() {
@@ -123,7 +235,199 @@
     el("i", "", bar).style.width = `${Math.min(100, member.usedPercent)}%`;
   }
 
+  // ── 侧栏左下角的账号条，和账号菜单里账号那几行。数据一变就通知重画，不另外轮询。 ──
+  function announce() { window.dispatchEvent(new CustomEvent("pinkie:account")); }
+  // 还没问到状态时是 null：账号条只显示连接状态，不编账号信息。
+  function account() {
+    const data = state.data;
+    if (!data) return null;
+    return {loggedIn: Boolean(data.loggedIn), expired: Boolean(data.expired), name: String(data.displayName || data.username || ""), member: membership()};
+  }
+  function openLogin() {
+    const link = document.querySelector('a[href="/settings/general"], a[href$="/settings/general"]');
+    if (link) link.click(); else location.assign("/settings/general" + location.hash);
+    setTimeout(() => document.getElementById("pinkie-official-service")?.scrollIntoView({block: "start", behavior: "smooth"}), 600);
+  }
+  async function logout() {
+    state.data = await call("logout", {}, 30000);
+    modelsChanged();
+    if (state.body?.isConnected) render(); else renderUsage();
+  }
+
+  const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+  const ICONS = {
+    look: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 14.5A7 7 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z"></path></svg>',
+    plans: svg('<path d="m12 4 2.3 4.9 5.2.6-3.9 3.6 1.1 5.2-4.7-2.7-4.7 2.7 1.1-5.2-3.9-3.6 5.2-.6Z"></path>'),
+    login: svg('<circle cx="12" cy="8.5" r="3.5"></circle><path d="M5.5 19c.8-3.4 3.4-5 6.5-5s5.7 1.6 6.5 5"></path>'),
+    settings: svg('<circle cx="12" cy="12" r="3"></circle><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"></path>'),
+    connection: svg('<path d="M5 19v-4M12 19V9M19 19V5"></path>'),
+    update: svg('<path d="M20 12a8 8 0 1 1-2.5-5.8M19 3v4h-4"></path>'),
+    logout: svg('<path d="M10 4H5v16h5M16 8l4 4-4 4M20 12H9"></path>'),
+  };
+
+  // 账号条：头像（右下角是连接状态点）、名字、档位和本周用量。
+  function barView(info, label, connection) {
+    const trouble = connection === "online" ? "" : label;
+    if (!info) return {name: label, line: "", tone: "", initial: ""};
+    if (!info.loggedIn) return {name: "登录", line: trouble, tone: "", initial: ""};
+    const name = info.name || "已登录", initial = (Array.from(name.trim())[0] || "").toUpperCase(), member = info.member;
+    const view = {name, initial, line: trouble, tone: ""};
+    if (trouble) return view;
+    if (info.expired) return {...view, line: "请重新登录", tone: "warn"};
+    if (!member) return {...view, line: label};
+    if (member.usedPercent >= 100) return {...view, line: usageText(member), tone: "danger"};
+    return {...view, line: `${member.name} · ${usageText(member)}`, tone: member.usedPercent >= 80 ? "warn" : ""};
+  }
+  function paintBar(button, label, connection) {
+    if (!button.querySelector(".pinkie-account__avatar")) {
+      button.replaceChildren();
+      button.setAttribute("aria-haspopup", "menu");
+      button.setAttribute("aria-expanded", "false");
+      const avatar = el("span", "pinkie-account__avatar", button);
+      avatar.setAttribute("aria-hidden", "true");
+      el("span", "pinkie-account__face", avatar);
+      el("span", "pinkie-connection-status__dot", avatar);
+      const text = el("span", "pinkie-account__text", button);
+      el("span", "pinkie-connection-status__label", text);
+      el("span", "pinkie-account__line", text);
+    }
+    const info = account(), view = barView(info, label, connection);
+    const set = (selector, value) => { const node = button.querySelector(selector); if (node.textContent !== value) node.textContent = value; return node; };
+    set(".pinkie-connection-status__label", view.name);
+    const line = set(".pinkie-account__line", view.line);
+    line.hidden = !view.line;
+    if (line.dataset.tone !== view.tone) line.dataset.tone = view.tone;
+    const face = button.querySelector(".pinkie-account__face");
+    if (face.dataset.initial !== view.initial || !face.firstChild) {
+      face.dataset.initial = view.initial;
+      if (view.initial) face.textContent = view.initial; else face.innerHTML = ICONS.login;
+    }
+    const spoken = !info ? label : [info.loggedIn ? `账号，${view.name}` : "登录官方服务", view.line].filter(Boolean).join("，");
+    if (button.getAttribute("aria-label") !== spoken) button.setAttribute("aria-label", spoken);
+  }
+  const openSettings = () => {
+    const gear = document.querySelector('.sidebar-footer-bar .sidebar-footer-icon[aria-label="设置"]') || document.querySelector('a[href="/settings/general"], a[href$="/settings/general"]');
+    if (gear) gear.click(); else location.assign("/settings/general" + location.hash);
+  };
+  const iconRow = (className, action, label, onClick) => {
+    const node = btn("", className, null, onClick);
+    node.setAttribute("role", "menuitem");
+    node.dataset.action = action;
+    node.innerHTML = ICONS[action] || "";
+    el("span", "", node, label);
+    return node;
+  };
+
+  // ── 账号菜单：点账号条往上弹，只放额度和必要的几项；其余功能都在旁边的「⋯」里。 ──
+  let popup = null;
+  function closeAccountMenu(restore = false) {
+    if (!popup) return;
+    const {node, anchor, abort} = popup;
+    popup = null;
+    abort.abort();
+    node.remove();
+    anchor.setAttribute("aria-expanded", "false");
+    if (restore && anchor.isConnected) anchor.focus({preventScroll: true});
+  }
+  function fillAccountMenu(node) {
+    const focused = node.contains(document.activeElement) ? document.activeElement.dataset.action : "";
+    const info = account(), items = [];
+    const row = (action, label, onClick) => iconRow("pinkie-account-menu__item", action, label, onClick);
+    const leave = (run) => () => { closeAccountMenu(); run(); };
+    if (info?.loggedIn) {
+      const card = el("div", "pinkie-account__card", null), member = info.member;
+      card.setAttribute("role", "none");
+      el("strong", "", card, info.name || "已登录");
+      if (member) {
+        el("span", "", card, `${member.name} · ${usageText(member)}`);
+        usageBar(card, member);
+        card.lastChild.dataset.tone = member.usedPercent >= 100 ? "danger" : member.usedPercent >= 80 ? "warn" : "";
+        if (member.resetsAt) el("span", "", card, `${dateOf(member.resetsAt)}重置`);
+      }
+      items.push(card);
+      if (member) items.push(row("plans", member.plan === "max" ? "查看档位" : "升级套餐", leave(openPlans)));
+    } else if (info) items.push(row("login", "登录", leave(openLogin)));
+    items.push(row("settings", "设置", leave(openSettings)));
+    const dark = Boolean(window.__pinkieNight?.on);
+    const look = row("look", `外观 · ${dark ? "深色" : "浅色"}`, () => {
+      if (window.__pinkieNight?.toggle) window.__pinkieNight.toggle(look);
+      else document.querySelector(".theme-mode-toggle")?.click();
+    });
+    items.push(look);
+    if (info?.loggedIn) {
+      const line = el("div", "pinkie-account-menu__divider", null);
+      line.setAttribute("role", "separator");
+      items.push(line, row("logout", "退出登录", leave(() => void logout().then(
+        () => window.__laolaoSidebar?.toast?.("已退出登录"),
+        () => window.__laolaoSidebar?.toast?.("没有退出成功，请稍后再试")))));
+    }
+    node.replaceChildren(...items);
+    if (focused) node.querySelector(`[data-action="${focused}"]`)?.focus();
+  }
+  function openAccountMenu(anchor, keyboard) {
+    if (popup) { const same = popup.anchor === anchor; closeAccountMenu(); if (same) return; }
+    const node = el("div", "pinkie-account-menu", null);
+    node.setAttribute("role", "menu");
+    node.setAttribute("aria-label", "账号");
+    fillAccountMenu(node);
+    document.body.append(node);
+    const rect = anchor.getBoundingClientRect();
+    node.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - node.offsetWidth - 8))}px`;
+    node.style.bottom = `${Math.max(8, window.innerHeight - rect.top + 6)}px`;
+    const abort = new AbortController(), signal = abort.signal;
+    popup = {node, anchor, abort};
+    anchor.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", (event) => { if (!node.contains(event.target) && !anchor.contains(event.target)) closeAccountMenu(); }, {capture: true, signal});
+    window.addEventListener("resize", () => closeAccountMenu(), {signal});
+    window.addEventListener("popstate", () => closeAccountMenu(), {signal});
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeAccountMenu(true); return; }
+      if (event.key === "Tab") { closeAccountMenu(); return; }
+      const rows = [...node.querySelectorAll('[role="menuitem"]')], at = rows.indexOf(document.activeElement);
+      const to = {ArrowDown: at + 1, ArrowUp: Math.max(0, at) - 1, Home: 0, End: -1}[event.key];
+      if (to === undefined) return;
+      event.preventDefault();
+      rows.at(to % rows.length)?.focus();
+    }, {capture: true, signal});
+    if (keyboard) node.querySelector('[role="menuitem"]')?.focus();
+  }
+  // 账号数据或昼夜变了，开着的菜单跟着改字。
+  for (const name of ["pinkie:account", "pinkie:night"]) window.addEventListener(name, () => { if (popup) fillAccountMenu(popup.node); });
+
+  // 「⋯」菜单里的连接详情和检查更新（账号菜单不放这些）。
+  function menuRow(close) {
+    const rows = document.createDocumentFragment();
+    let lines = [];
+    const more = iconRow("laolao-footer-overflow__item", "connection", "连接详情", () => {
+      if (lines.length) { lines.forEach((line) => line.remove()); lines = []; }
+      else {
+        const shell = document.querySelector("openclaw-app-shell");
+        const latency = window.__laolaoUsage?.link?.latency;
+        const version = shell?.context?.config?.current?.serverVersion || shell?.context?.gateway?.snapshot?.hello?.server?.version || "暂不可用";
+        const cost = document.querySelector(".laolao-usage__chip--cost .laolao-usage__value")?.textContent || "—";
+        lines = [`链路延迟：${Number.isFinite(latency) ? `${latency} ms` : "暂不可用"}`, `版本：${version}`, `累计估算：${cost}`].map((text) => {
+          const line = el("div", "pinkie-connection-detail", null, text);
+          line.setAttribute("role", "none");
+          return line;
+        });
+        more.after(...lines);
+      }
+      more.setAttribute("aria-expanded", String(lines.length > 0));
+    });
+    more.setAttribute("aria-expanded", "false");
+    rows.append(more);
+    // 装好的 App 里「⋯」自带检查更新，这里只在没有时补上。
+    if (!document.getElementById("pinkie-manual-update")) {
+      rows.append(iconRow("laolao-footer-overflow__item", "update", "检查更新", () => {
+        close?.();
+        if (!window.__pinkieUpdateDialog?.open()) window.__laolaoSidebar?.toast?.("请到设置中的「关于与更新」检查更新");
+      }));
+    }
+    return rows;
+  }
+
   function renderUsage() {
+    announce();
     const card = state.usage;
     if (!card) return;
     const member = membership();
@@ -362,18 +666,7 @@
     return card;
   }
 
-  function menuRow(onClose) {
-    const member = membership();
-    if (!member) return null;
-    const row = document.createElement("button"); row.type = "button"; row.className = "laolao-footer-overflow__item";
-    row.setAttribute("role", "menuitem"); row.dataset.action = "membership";
-    row.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.3 4.9 5.2.6-3.9 3.6 1.1 5.2-4.7-2.7-4.7 2.7 1.1-5.2-3.9-3.6 5.2-.6Z"></path></svg><span></span>';
-    row.querySelector("span").textContent = `会员：${member.name}`;
-    row.addEventListener("click", () => { onClose?.(); openPlans(); });
-    return row;
-  }
-
   Pinkie.official = Object.freeze({mount, refresh});
-  Pinkie.membership = Object.freeze({current: membership, openPlans, menuRow});
+  Pinkie.membership = Object.freeze({current: membership, openPlans, paintBar, barClick: openAccountMenu, menuRow});
   void watchUsage();
 })();

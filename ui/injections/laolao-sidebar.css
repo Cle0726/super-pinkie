@@ -505,5 +505,5 @@ html[data-pinkie-night] .pinkie-archive-undo{background:#2b2029;color:#f7eaf0}ht
 .pinkie-sidebar-tooltip{position:fixed;z-index:100002;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:hidden;box-sizing:border-box;padding:6px 9px;border-radius:7px;background:#493841;color:#fff;font-size:12px;line-height:1.35;overflow-wrap:anywhere;pointer-events:none;box-shadow:0 3px 14px rgba(25,15,20,.18)}
 html[data-pinkie-night] .pinkie-sidebar-tooltip{background:#f5e9ef;color:#382a32}
 /* Collapsed rail: the connection status keeps only its dot. */
-.sidebar--collapsed .pinkie-connection-status{justify-content:center;padding-inline:0!important;min-width:0!important}
-.sidebar--collapsed .pinkie-connection-status>:not(.pinkie-connection-status__dot){display:none!important}
+.sidebar--collapsed .pinkie-connection-status{justify-content:center;flex:0 0 auto;padding-inline:0!important;min-width:0!important}
+.sidebar--collapsed .pinkie-connection-status>.pinkie-account__text{display:none!important}
