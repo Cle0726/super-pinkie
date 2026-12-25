@@ -95,3 +95,17 @@
 
 提示词和回复长度上限写在中转站线路的 `setting.system_prompt` 和 `param_override.operations`（`description` 是 `pinkie:prompt` / `pinkie:cap`），别人写的不动。
 `pending` 不空 = 这一项要连接服务（cloud-link）认得才起作用，它的 `/health` 里要有 `features:["console-settings"]`。
+
+## 插件内核（第二个内核，可共用）
+主内核没有的平台装成 CLIProxyAPI 插件，放在另起的 `cpa-extra` 容器里。编译、固定提交、起停和配置见 `services/relay-platforms/`（`Dockerfile`、`config.example.yaml`、`README.md`）。
+
+加一个插件改这几处：
+1. `services/relay-platforms/Dockerfile`：加一段按提交拉取、测试、`-buildmode=c-shared` 编成 `<插件id>.so`，许可证拷进 `/out/licenses/`。
+2. `config.example.yaml` 的 `plugins.configs.<插件id>`；来源和许可记进那里的 `README.md`。
+3. `relay-platforms.mjs` 的 `EXTRA` 加 `{id, name, login: '<provider>-auth-url', flow}`。账号列表、启停、登录、建线路自动可用。
+4. 导入导出要在 `relay-platforms.mjs` 里认字段（`classify`、`SECTIONS`、导出分支）；只收官方域名、代理一律丢掉，并写拒收测试。
+
+中控台靠环境变量 `EXTRA_CORE_PASSWORD`（和插件内核的 secret-key 一样）、`EXTRA_CORE_BASE`（默认 `http://10.88.0.1:8318`）连它；不设就当没有。
+
+和服务器上的 `wb-hub` 分工：`wb-hub` 照旧管它现有的号。插件内核是另一套登录，**同一批 WorkBuddy 号不要两边都放**（刷新令牌可能互相顶掉，没验过）。
+停用：`podman rm -f cpa-extra`，去掉环境变量。内存上限 256 MB；硬盘约为主内核镜像加两个动态库，没量过。
