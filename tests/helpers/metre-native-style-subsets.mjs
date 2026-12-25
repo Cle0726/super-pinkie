@@ -19,7 +19,7 @@ export function metreNativeRules() {
         const visit = (rules, at = []) => {
           for (const rule of rules) {
             if (rule.selectorText && rule.style) {
-              out.push({selector: rule.selectorText, text: rule.cssText, at, important: Array.from(rule.style).filter(key => rule.style.getPropertyPriority(key) === 'important')});
+              out.push({selector: rule.selectorText, text: rule.cssText, at, decl: Object.fromEntries(Array.from(rule.style, key => [key, rule.style.getPropertyValue(key).trim()])), important: Array.from(rule.style).filter(key => rule.style.getPropertyPriority(key) === 'important')});
             } else if (rule.name && rule.cssText.startsWith('@keyframes')) {
               out.push({keyframe:rule.name,text:rule.cssText,at});
             } else if (rule.cssRules) {
@@ -50,3 +50,28 @@ export function metrePinsCss() {
   })();
   return pins;
 }
+
+// metre-keys.css is one contiguous owner in the packaged CSSOM: from the
+// Metre key palette to the final overlay hide rule. Keep the original rule
+// order, nested media rules and keyframes. Do not import unrelated native
+// styles into isolated legacy-owner fixtures, where that would hide a
+// counterexample or change the layout under test.
+let keysRules;
+export function metreKeysRules() {
+  keysRules ??= metreNativeRules().then(rules => {
+    const start = rules.findIndex(rule => Object.hasOwn(rule.decl || {}, '--mk-ink'));
+    assert.ok(start >= 0, 'native Metre key palette is missing');
+    const end = rules.findIndex((rule, i) => i > start &&
+      /data-metre-board=["']?overlay/.test(rule.selector || '') &&
+      rule.selector.includes('.pk-metre-cat--full') &&
+      rule.decl?.visibility === 'hidden');
+    assert.ok(end > start, 'native Metre overlay hide rule is missing');
+    const picked = rules.slice(start, end + 1);
+    assert.equal(rules.filter(rule => Object.hasOwn(rule.decl || {}, '--mk-ink')).length, 1);
+    assert.equal(picked.filter(rule => rule.keyframe === 'pk-mk-beat').length, 1);
+    assert.ok(picked.some(rule => rule.selector?.includes('.pk-bs__pop') && rule.decl?.position === 'fixed'));
+    return picked;
+  });
+  return keysRules;
+}
+export const metreKeysCss = () => metreKeysRules().then(rules => rules.map(metreRuleText).join('\n'));

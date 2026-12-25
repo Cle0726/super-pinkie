@@ -5,7 +5,8 @@ import {playwright} from '../tools/study-desk/harness.mjs';
 import {waitFirstFrame} from './helpers/browser-first-frame.mjs';
 
 const script = fileURLToPath(new URL('../ui/injections/laolao-session-list.js', import.meta.url));
-const metreList = fileURLToPath(new URL('../ui/injections/laolao-metre-list.js', import.meta.url));
+import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 
 // One browser for the file, started outside every test's 30 s budget. On a
@@ -17,7 +18,7 @@ const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 // (own localStorage), so the tests stay independent.
 let browser;
 before(async () => {
-  browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+  browser = await launchRealBrowser(engine, playwright());
   await waitFirstFrame(browser, `metre-sidebar-e2e (${engine})`);
 }, {timeout: 120_000});
 after(async () => { await browser?.close(); });
@@ -138,7 +139,14 @@ test(`Metre dispatched sessions sit under their parent session; only a lost pare
     await tab.route('http://127.0.0.1:30113/**', route => route.fulfill({contentType: 'text/html', body: '<section id="sidebar"></section>'}));
     await tab.goto('http://127.0.0.1:30113/');
     await tab.addScriptTag({path: script});
-    await tab.addScriptTag({path: metreList});
+    await bootControlUi(tab, () => typeof window.PinkieMetreList?.decorate === 'function');
+    // This is the original unstyled, isolated <section> logic fixture, not a
+    // Control UI sidebar shell. bootControlUi also mounts the whole compiled CSS
+    // which overlays the synthetic fold button with the trailing menu; preserve
+    // the fixture's original CSS-free geometry while executing the native JS.
+    await tab.evaluate(() => {
+      for (const sheet of document.querySelectorAll('link[rel="stylesheet"], style')) sheet.remove();
+    });
     const parent = 'agent:metre:parent', done = 'agent:project:pinkie-child:done', live = 'agent:learning:pinkie-child:live';
     const lost = 'agent:ideas:pinkie-child:lost';
     await tab.evaluate(({parent, done, live, lost}) => {

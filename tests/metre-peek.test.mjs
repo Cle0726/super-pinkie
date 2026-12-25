@@ -1,3 +1,4 @@
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 import {test} from 'node:test';
@@ -15,7 +16,7 @@ const ROWS = [
 ];
 
 test('Metre 会话列表与内核悬停卡片共用行数据，重画后仍能键盘操作', async t => {
-  const browser = await playwright().chromium.launch();
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium', playwright());
   t.after(() => browser.close());
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
@@ -24,8 +25,7 @@ test('Metre 会话列表与内核悬停卡片共用行数据，重画后仍能�
     '<!doctype html><html data-laolao-mode="metre"><body><aside class="sidebar" style="position:fixed;left:0;top:0;width:238px;height:600px"><div class="laolao-managed-groups"></div></aside></body></html>'}));
   await page.goto('http://pinkie.test/');
   await page.evaluate(() => localStorage.setItem('laolao:active-mode', 'metre'));
-  await page.addScriptTag({path: path.join(root, 'ui/injections/laolao-metre-list.js')});
-  await bootControlUi(page, () => window.Pinkie?.metrePeek);
+  await bootControlUi(page, () => window.Pinkie?.metrePeek && typeof window.PinkieMetreList?.decorate === 'function');
   await page.addStyleTag({path: path.join(root, 'ui/injections/laolao-metre-skin.css')});
   const draw = () => page.evaluate(rows => {
     const groups = document.querySelector('.laolao-managed-groups');
