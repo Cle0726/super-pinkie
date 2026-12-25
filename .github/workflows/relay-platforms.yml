@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: 24
       - name: 中控台这一侧的测试
-        run: node --test tests/relay-platforms.test.mjs tests/relay-self-use.test.mjs
+        run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/relay-platforms.test.mjs tests/relay-self-use.test.mjs
       - name: 编插件（带它们自己的测试，含假上游流式）
         run: docker build -f services/relay-platforms/Dockerfile -t relay-platforms .
       - name: 真起一次，用假账号走导入和列表
