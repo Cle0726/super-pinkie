@@ -1,18 +1,15 @@
+import {nativeBoardPage,nativeBoardTest} from './helpers/native-session-board-data.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createRequire} from 'node:module';
 import fs from 'node:fs';
-import {bootControlUi} from './helpers/control-ui-native.mjs';
-import {launchRealBrowser} from './visual/lib/real-harness.mjs';
-const require = createRequire(import.meta.url);
-const board = require('../ui/injections/laolao-session-board-data.js');
 
 test('侧栏时间统一排在模式标签之后', {timeout:60000}, async (t) => {
-  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
-  t.after(() => browser.close());
-  const page = await browser.newPage();
-  await page.setContent('<html data-laolao-mode="metre"><body><div id="groups"></div></body></html>');
-  await bootControlUi(page, () => typeof window.PinkieMetreList?.decorate === 'function');
+  const page = await nativeBoardPage(t);
+  await page.waitForFunction(()=>typeof window.PinkieMetreList?.decorate==='function');
+  await page.evaluate(()=>{
+    document.documentElement.setAttribute('data-laolao-mode','metre');
+    const groups=document.createElement('div');groups.id='groups';document.body.append(groups);
+  });
   for (const alreadyHasTime of [true, false]) {
     const classes = await page.evaluate((hasTime) => {
       const groups = document.querySelector('#groups');
@@ -23,7 +20,8 @@ test('侧栏时间统一排在模式标签之后', {timeout:60000}, async (t) =>
     assert.deepEqual(classes, ['pinkie-session-part__mode', 'pinkie-session-time', 'laolao-row-actions']);
   }
 });
-test('总谱隐藏内部提示并翻译失败消息', () => {
+nativeBoardTest('总谱隐藏内部提示并翻译失败消息', () => {
+  const board = window.Pinkie.enginesSync.sessionBoard;
   assert.equal(board.describeRow({lastMessagePreview:'[System] Your previous turn was interrupted'}), '');
   assert.equal(board.describeRow({lastMessagePreview:'Agent failed before reply: All models failed'}), '模型回复失败，请稍后重试');
   assert.equal(board.describeRow({lastMessagePreview:'普通消息'}), '普通消息');

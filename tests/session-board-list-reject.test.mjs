@@ -1,33 +1,8 @@
 // L93：看板后台读列表（看门狗、节流后的 requestList、网关重连 onReady）在 sessions.list 失败时
 // 不能漏成 unhandledRejection；读不到就留着上一份列表。
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import vm from 'node:vm';
-import {fileURLToPath} from 'node:url';
+import {nativeBoardTest} from './helpers/native-session-board-data.mjs';
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-function load() {
-  const previous = Object.prototype.hasOwnProperty.call(globalThis, 'window') ? globalThis.window : Symbol.for('none');
-  const prevModule = Object.prototype.hasOwnProperty.call(globalThis, 'module') ? globalThis.module : Symbol.for('none');
-  const window = Object.assign(new EventTarget(), {Pinkie: {}});
-  const module = {exports: {}};
-  globalThis.window = window;
-  globalThis.module = module;
-  try {
-    vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-session-board-data.js'), 'utf8'), {
-      filename: 'laolao-session-board-data.js',
-    });
-    return module.exports;
-  } finally {
-    if (previous === Symbol.for('none')) delete globalThis.window;
-    else globalThis.window = previous;
-    if (prevModule === Symbol.for('none')) delete globalThis.module;
-    else globalThis.module = prevModule;
-  }
-}
+function load() { return window.Pinkie.enginesSync.sessionBoard; }
 
 function clock(start = 1_000_000) {
   let now = start;
@@ -48,13 +23,14 @@ function clock(start = 1_000_000) {
   };
 }
 
-const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); };
+async function settle() { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); }
+const test = (name, run) => nativeBoardTest(name, run, [load, clock, settle]);
 
 test('sessions.list 失败时，看门狗 / 节流读列表 / 重连都不漏 unhandledRejection，旧列表保留', async (t) => {
   const leaked = [];
-  const onLeak = (reason) => leaked.push(reason);
-  process.on('unhandledRejection', onLeak);
-  t.after(() => process.off('unhandledRejection', onLeak));
+  const onLeak = (event) => leaked.push(event.reason);
+  window.addEventListener('unhandledrejection', onLeak);
+  t.after(() => window.removeEventListener('unhandledrejection', onLeak));
 
   const api = load();
   const clk = clock();

@@ -1,9 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-let harnessModule;
+let harnessModule, launchRealBrowser;
+const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'webkit';
 const controlUIRoots = [process.env.PINKIE_CONTROL_UI_ROOT, '/Applications/超級碧琪.app/Contents/Resources/SuperPinkie/runtime/openclaw/dist/control-ui', require('node:path').resolve(__dirname, '../../sandbox/try/dist/control-ui')].filter(Boolean);
 const needsControlUI = controlUIRoots.some(root => require('node:fs').existsSync(require('node:path').join(root, 'index.html'))) ? {} : {skip: '没有构建好的 control-ui'};
-test.before(async () => { harnessModule = await import('../tools/study-desk/harness.mjs'); });
+test.before(async () => {
+  harnessModule = await import('../tools/study-desk/harness.mjs');
+  ({launchRealBrowser} = await import('./visual/lib/real-harness.mjs'));
+});
 
 // Border contrast against what is actually painted behind it: translucent borders and
 // backgrounds are composited up the ancestor chain, onto white when nothing is opaque.
@@ -31,7 +35,7 @@ test('bookshelf search box and primary buttons keep a ≥3:1 border in day and n
     if (method === 'pinkie.learning.game.state') throw Error('unknown method: ' + method);
     return service.handler(method, params);
   }});
-  const browser = await harnessModule.launchWithHarness(harness, () => harnessModule.playwright().webkit.launch({headless: true}));
+  const browser = await harnessModule.launchWithHarness(harness, () => launchRealBrowser(engine, harnessModule.playwright()));
   try {
     const page = await browser.newPage({viewport: {width: 1440, height: 900}});
     const errors = [];
@@ -40,6 +44,8 @@ test('bookshelf search box and primary buttons keep a ≥3:1 border in day and n
     await page.locator('#pinkie-study-desk').waitFor();
     await page.getByRole('button', {name: '书架', exact: true}).click({modifiers: ['Alt']});
     await page.locator('.pinkie-library:not([hidden]) .pinkie-library__search').waitFor();
+    assert.equal(await page.locator('link[href*="laolao-learning-library.css"]').count(), 0);
+    assert.ok(await page.locator('link[href*="assets/"][href$=".css"]').count() > 0, 'packaged native styles are mounted');
     const low = [];
     for (const theme of ['day', 'night']) {
       if (theme === 'night') await page.getByRole('button', {name: '切换日间和夜间'}).click();
@@ -73,7 +79,7 @@ test('embedded shelf: return from reading, refresh progress and dismiss one laye
       ok ? resolve(data) : reject(new Error(error.message))}));
   }});
   t.after(() => harness.close());
-  const browser = await harnessModule.playwright().webkit.launch({headless: true});
+  const browser = await launchRealBrowser(engine, harnessModule.playwright());
   t.after(() => browser.close());
   const page = await browser.newPage({viewport: {width: 820, height: 840}, reducedMotion: 'reduce'});
   const button = name => page.getByRole('button', {name, exact: true});
@@ -118,7 +124,7 @@ test('embedded shelf: return from reading, refresh progress and dismiss one laye
 });
 
 test('PDF fit width uses the full reading area without widening prose or disabling zoom', async t => {
-  const browser = await harnessModule.playwright().webkit.launch({headless: true});
+  const browser = await launchRealBrowser(engine, harnessModule.playwright());
   t.after(() => browser.close());
   const page = await browser.newPage({viewport: {width: 1366, height: 850}});
   await page.setContent('<section class="pinkie-reader"><div class="pinkie-reader__body"><article class="pinkie-reader__content">正文</article></div></section>');

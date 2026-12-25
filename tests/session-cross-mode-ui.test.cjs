@@ -258,13 +258,61 @@ test('the native icon set is one module, ready for its callers, and every entry 
     assert.deepEqual(fallback.pageErrors,[]);assert.deepEqual(fallback.failedRequests,[]);
   }finally{await fallback.context.close();}
   has(source('laolao-sidebar.js'), "else if (button.textContent !== icon) button.textContent = icon;");
-  has(source('laolao-laser-pointer.js'), "window.PinkieIcons?.markup('wand') || svgWrap(TOOLS.laser.icon)");
+  assert.equal(await page.locator('script[src*="laolao-laser-pointer.js"]').count(),0);
+  await page.locator('#pinkie-laser-rail-entry svg').waitFor({state:'attached'});
+  assert.equal(await page.locator('#pinkie-laser-rail-entry svg').evaluate(node=>node.outerHTML),await page.evaluate(()=>window.PinkieIcons.node('wand').outerHTML));
+  // Native imports its registry instead of falling back based on script order.
+  const noGlobal = await openRealScenePage(browser,server.origin,'sidebar-expanded','day',{
+    initScript:()=>{Object.defineProperty(window,'PinkieIcons',{value:undefined,configurable:true})}
+  });
+  try{
+    assert.equal(await noGlobal.page.evaluate(()=>window.PinkieIcons),undefined);
+    const icon=noGlobal.page.locator('#pinkie-laser-rail-entry svg');
+    await icon.waitFor({state:'attached'});
+    assert.equal(await icon.getAttribute('data-pinkie-ic'),'wand');
+    assert.deepEqual(noGlobal.pageErrors,[]);assert.deepEqual(noGlobal.failedRequests,[]);
+  }finally{await noGlobal.context.close();}
   // The native launcher imports the icon registry directly, so no script-order fallback is needed.
   assert.equal(await page.locator('script[src*="laolao-link-viewer.js"]').count(), 0);
   assert.equal(await page.locator('#laolao-browser-workspace-entry svg').evaluate(node => node.outerHTML), await page.evaluate(() => window.PinkieIcons.node('globe').outerHTML));
   has(source('laolao-classic-shell.js'), 'window.PinkieIcons?.markup("more") || \'<svg');
-  const css = source('laolao-icons.css');
-  has(css, 'html .sidebar .sidebar-new-session:has(> .pinkie-new-session-ic) > .sidebar-new-session__icon { display: none !important; }');
-  has(css, 'html .sidebar.sidebar--collapsed .sidebar-new-session:not(.sidebar-new-session--worktree) > .pinkie-new-session-ic { display: inline-flex !important; }', 'the collapsed rail still shows the icon');
-  has(css, 'html[data-pinkie-reduce-motion] .pinkie-ic * { animation: none !important; transition: none !important; }');
+  // The production page now gets these rules exclusively from the compiled Core.
+  assert.equal(await page.locator('link[href*="laolao-icons.css"]').count(), 0);
+  const iconRules = await page.evaluate(() => {
+    const rules = Array.from(document.styleSheets).flatMap(sheet => {
+      try { return Array.from(sheet.cssRules); } catch { return []; }
+    });
+    const exact = selector => rules.find(rule => rule.selectorText === selector)?.style;
+    const declaration = (selector, prop) => {
+      const style = exact(selector);
+      return [style?.getPropertyValue(prop), style?.getPropertyPriority(prop)];
+    };
+    return [
+      declaration('html .sidebar .sidebar-new-session:has(> .pinkie-new-session-ic) > .sidebar-new-session__icon', 'display'),
+      declaration('html .sidebar.sidebar--collapsed .sidebar-new-session:not(.sidebar-new-session--worktree) > .pinkie-new-session-ic', 'display'),
+      declaration('html[data-pinkie-reduce-motion] .pinkie-ic *', 'animation-name'),
+      declaration('html[data-pinkie-reduce-motion] .pinkie-ic *', 'transition'),
+    ];
+  });
+  assert.deepEqual(iconRules, [
+    ['none', 'important'], ['inline-flex', 'important'], ['none', 'important'], ['none', 'important'],
+  ], 'native CSS keeps hide-plus, folded balloon and reduced-motion precedence');
+  const motion = await page.evaluate(() => {
+    document.documentElement.setAttribute('data-pinkie-reduce-motion', '');
+    const button = document.createElement('button');
+    button.innerHTML = window.PinkieIcons.markup('new-session');
+    document.body.append(button);
+    try {
+      const path = button.querySelector('.pk-plus');
+      path.style.animation = 'pinkie-ic-pop 1s infinite';
+      path.style.transition = 'transform 1s';
+      button.querySelector('svg').style.transform = 'rotate(30deg)';
+      return [
+        getComputedStyle(path).animationName,
+        getComputedStyle(path).transitionProperty,
+        getComputedStyle(button.querySelector('svg')).transform,
+      ];
+    } finally { button.remove(); }
+  });
+  assert.deepEqual(motion, ['none', 'none', 'none'], 'app reduced motion overrides inline icon animation and rotation');
 });
