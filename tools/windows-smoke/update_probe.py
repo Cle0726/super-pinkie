@@ -63,7 +63,8 @@ Path(result).write_text(json.dumps(outcome, ensure_ascii=False), encoding="utf-8
 '''
 
 
-APP_TITLE = "超級碧琪"
+# Old releases title their window 超級碧琪, new ones Super Pinkie.
+APP_TITLES = ("超級碧琪", "Super Pinkie")
 FAILURE_TITLE = "没有装上"
 GAP_LIMIT = 3.0
 
@@ -78,7 +79,7 @@ def visible_windows():
         if not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd):
             return True
         title = win32gui.GetWindowText(hwnd)
-        if APP_TITLE in title:
+        if any(name in title for name in APP_TITLES):
             left, top, right, bottom = win32gui.GetWindowRect(hwnd)
             if right - left > 40 and bottom - top > 40:
                 found.append({"hwnd": hwnd, "title": title})
@@ -86,6 +87,10 @@ def visible_windows():
 
     win32gui.EnumWindows(collect, None)
     return found
+
+
+def app_shown(samples):
+    return bool(samples) and any(name in title for title in samples[-1]["titles"] for name in APP_TITLES)
 
 
 def visibility_gaps(samples, limit=GAP_LIMIT):
@@ -313,10 +318,9 @@ def main():
     if helper_started and args.expect != "failure-window":
         # Watch until the new (or restored) App window is on screen.
         until = time.monotonic() + 120
-        while time.monotonic() < until and APP_TITLE not in (watch.samples[-1]["titles"] if watch.samples else []):
+        while time.monotonic() < until and not app_shown(watch.samples):
             time.sleep(1)
-        summary["app_window_seconds"] = (round(time.monotonic() - clicked, 1)
-                                         if watch.samples and APP_TITLE in watch.samples[-1]["titles"] else None)
+        summary["app_window_seconds"] = round(time.monotonic() - clicked, 1) if app_shown(watch.samples) else None
     watch.stop()
     visibility = watch.report()
     summary["visibility"] = {key: value for key, value in visibility.items() if key != "samples"}

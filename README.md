@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/screenshots/app-icon.png" width="144" alt="超級碧琪图标">
+  <img src="docs/screenshots/app-icon.png" width="144" alt="Super Pinkie 图标">
 </p>
 
-<h1 align="center">超級碧琪 · Super Pinkie</h1>
+<h1 align="center">Super Pinkie</h1>
 
 <p align="center">
   <strong>基于 C.le. 内核构建的原生桌面 AI 工作室</strong><br>
@@ -20,16 +20,16 @@
 
 ---
 
-**超級碧琪（Super Pinkie）** 是一款面向日常对话、软件工程、方案推演与学习辅导的原生桌面 AI 应用。应用以自研 **C.le.** 内核驱动，封装为独立的 Windows（WebView2）与 macOS（WKWebView）无边框桌面客户端——开箱内置完整运行时与本机服务，无需单独配置 Node.js 或 Python，双击即可使用。
+**Super Pinkie** 是一款面向日常对话、软件工程、方案推演与学习辅导的原生桌面 AI 应用。应用以自研 **C.le.** 内核驱动，封装为独立的 Windows（WebView2）与 macOS（WKWebView）无边框桌面客户端——开箱内置完整运行时与本机服务，无需单独配置 Node.js 或 Python，双击即可使用。
 
 <table>
   <tr>
     <td width="50%">
-      <img src="docs/screenshots/mode-chat-day.jpg" alt="超級碧琪日间界面">
+      <img src="docs/screenshots/mode-chat-day.jpg" alt="Super Pinkie 日间界面">
       <p align="center"><sub>日间主题 · 通透毛玻璃工作区、侧栏作品库与模型控制栏</sub></p>
     </td>
     <td width="50%">
-      <img src="docs/screenshots/mode-thinking-night.jpg" alt="超級碧琪夜间界面">
+      <img src="docs/screenshots/mode-thinking-night.jpg" alt="Super Pinkie 夜间界面">
       <p align="center"><sub>夜间主题 · 低眩光深色界面、多档思考与灵感白板</sub></p>
     </td>
   </tr>

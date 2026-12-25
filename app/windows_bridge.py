@@ -152,7 +152,7 @@ def _image_dimensions(path: Path, suffix: str):
 def run_notify_fields(payload):
     """Clamp a run-notify payload from the page to (title, body, sessionKey)."""
     data = payload if isinstance(payload, dict) else {}
-    title = str(data.get("title") or "").strip()[:80] or "超級碧琪"
+    title = str(data.get("title") or "").strip()[:80] or "Super Pinkie"
     body = str(data.get("body") or "").strip()[:200]
     session_key = str(data.get("sessionKey") or "").strip()[:300]
     return title, body, session_key
@@ -612,7 +612,7 @@ class NativeBridge(InAppBrowserBridge):
                 icon.Icon = Icon.ExtractAssociatedIcon(_sys.executable)
             except Exception:
                 icon.Icon = SystemIcons.Application
-            icon.Text = "超級碧琪"
+            icon.Text = "Super Pinkie"
             icon.BalloonTipClicked += lambda *_: self._open_run_session()
             icon.BalloonTipClosed += lambda *_: setattr(icon, "Visible", False)
             self._run_notify_icon = icon
@@ -963,7 +963,7 @@ class NativeBridge(InAppBrowserBridge):
                 owner,
                 "碧琪装在一个需要管理员权限才能改动的文件夹里，普通方式换不了新版。\n\n"
                 "点「是」后 Windows 会询问一次管理员权限，然后自动换好并重新打开碧琪。",
-                "超級碧琪更新", 0x4 | 0x20 | 0x40000)  # MB_YESNO | MB_ICONQUESTION | MB_TOPMOST
+                "Super Pinkie 更新", 0x4 | 0x20 | 0x40000)  # MB_YESNO | MB_ICONQUESTION | MB_TOPMOST
             return answer == 6  # IDYES
         except Exception as error:
             append_log("updater", f"elevation prompt failed: {error}")

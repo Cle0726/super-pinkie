@@ -27,8 +27,9 @@ import webbrowser
 
 try:
     import release_notes
+    import windows_rename
 except ImportError:  # imported as app.windows_desktop (tests, no app/ on sys.path)
-    from app import release_notes
+    from app import release_notes, windows_rename
 
 
 DEFAULT_GATEWAY_PORT = 18789
@@ -784,12 +785,12 @@ def show_update_in_progress(version):
     append_log("launcher", f"start refused: update to {version} in progress")
     try:
         import ctypes
-        ctypes.windll.user32.MessageBoxW(None, message, "超級碧琪", 0x40)
+        ctypes.windll.user32.MessageBoxW(None, message, "Super Pinkie", 0x40)
     except Exception:
         pass
 
 
-STARTUP_FALLBACK_HTML = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>超級碧琪正在准备</title>
+STARTUP_FALLBACK_HTML = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>Super Pinkie 正在准备</title>
 <style>
 html,body{margin:0;height:100%;background:#efcbd3;color:#6e3a57;font-family:"Microsoft YaHei UI","Microsoft YaHei",system-ui,sans-serif}
 body{display:grid;place-items:center}
@@ -808,7 +809,7 @@ button{flex:1 1 120px;padding:8px 14px;border-radius:17px;border:1.2px solid #e9
 button.primary{background:#c25b8a;border-color:#c25b8a;color:#fff;font-weight:600}
 #result{margin-top:10px;min-height:1em;color:#c2410c;font-size:12.5px}
 </style></head><body><main class="card">
-<span class="chip">超級碧琪</span>
+<span class="chip">Super Pinkie</span>
 <h1 id="title" data-pinkie-startup-drag>碧琪正在打开</h1>
 <p id="line" data-pinkie-startup-drag>正在启动本机服务，第一次打开大约要一两分钟。请不要关掉这个窗口。</p>
 <div class="bar" data-pinkie-startup-drag><i></i></div>
@@ -905,6 +906,15 @@ def watch_failed_file_navigation(window, log=None, limit=3):
     return completed
 
 
+def rename_old_shortcuts():
+    try:
+        changed = windows_rename.rename_shortcuts(sys.executable)
+        if changed:
+            append_log("launcher", f"renamed {changed} old shortcut(s) to Super Pinkie")
+    except Exception as error:  # noqa: BLE001 -- cosmetic, never blocks startup
+        append_log("launcher", f"shortcut rename skipped: {type(error).__name__}")
+
+
 def run_desktop(resource_root, prepare, update_health_token=None):
     monitor = startup_monitor()
     import webview
@@ -982,7 +992,7 @@ def run_desktop(resource_root, prepare, update_health_token=None):
     os.environ["WEBVIEW2_DEFAULT_BACKGROUND_COLOR"] = "00000000"
     startup_timing("window create" + (" (gateway already warm)" if initial_html is None and initial_url != loading else ""))
     window = webview.create_window(
-        "超級碧琪", None if initial_html else initial_url, html=initial_html, js_api=bridge, width=1280, height=800,
+        "Super Pinkie", None if initial_html else initial_url, html=initial_html, js_api=bridge, width=1280, height=800,
         min_size=(760, 500), resizable=True, frameless=True, easy_drag=False,
         shadow=False, background_color="#000000", transparent=True,
     )
@@ -997,6 +1007,12 @@ def run_desktop(resource_root, prepare, update_health_token=None):
         # Old replacers only wait 120 s, so this still happens before setup
         # and the cold gateway. It just no longer happens before a window exists.
         updater.health_reporter.start()
+    if update_health_token:
+        threading.Thread(target=windows_rename.dismiss_old_progress_card,
+                         args=(update_health_token, state_root() / "updates"),
+                         name="pinkie-old-progress-card", daemon=True).start()
+    if getattr(sys, "frozen", False):
+        threading.Thread(target=rename_old_shortcuts, name="pinkie-rename-shortcuts", daemon=True).start()
     services = LocalServices(runtime)
     page_loads = []
     computer = DesktopControlNode(runtime)

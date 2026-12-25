@@ -29,7 +29,7 @@ internal static class Payload {
 
     internal static void Check(string root, bool space = true) {
         if (!String.IsNullOrEmpty(Integration.Installed()))
-            throw new IOException("已安装超级碧琪。请从应用内更新，或先在 Windows 设置中卸载旧版。");
+            throw new IOException("已安装 Super Pinkie。请从应用内更新，或先在 Windows 设置中卸载旧版。");
         if (root != Path.GetFullPath(root) || root.StartsWith(@"\\") || Path.GetFileName(root) != "SuperPinkie"
             || new DriveInfo(Path.GetPathRoot(root)).DriveType != DriveType.Fixed)
             throw new IOException("请选择本机硬盘上的安装位置。");
@@ -172,7 +172,7 @@ internal sealed class Wizard {
         };
         El<Button>("Browse").Click += delegate {
             using (var dlg = new System.Windows.Forms.FolderBrowserDialog()) {
-                dlg.Description = "选择要存放超级碧琪的文件夹，程序将自动创建 SuperPinkie 子目录。";
+                dlg.Description = "选择要存放 Super Pinkie 的文件夹，程序将自动创建 SuperPinkie 子目录。";
                 dlg.SelectedPath = Path.GetDirectoryName(target);
                 if (dlg.ShowDialog() == System.Windows.Forms.DialogResult.OK)
                     Choose(Path.Combine(dlg.SelectedPath, "SuperPinkie"));
@@ -183,7 +183,7 @@ internal sealed class Wizard {
 
     void Options(bool advanced, string path) {
         custom = advanced;
-        Text("Heading", custom ? "自定义安装" : "欢迎安装超级碧琪");
+        Text("Heading", custom ? "自定义安装" : "欢迎安装 Super Pinkie");
         Text("Intro", custom ? "选择安装盘，也可以浏览文件夹指定位置。" : "不需要手动解压，安装完成就能打开碧琪。");
         El<StackPanel>("Options").Visibility = Visibility.Visible;
         El<StackPanel>("Work").Visibility = Visibility.Collapsed;
@@ -250,7 +250,7 @@ internal sealed class Wizard {
         bool shortcut = El<CheckBox>("Shortcut").IsChecked == true;
         El<StackPanel>("Options").Visibility = Visibility.Collapsed;
         El<StackPanel>("Work").Visibility = Visibility.Visible;
-        Text("Heading", "正在安装超级碧琪");
+        Text("Heading", "正在安装 Super Pinkie");
         Text("Intro", "可以最小化窗口，安装会在后台继续。");
         Primary.Content = "最小化";
         Secondary.Content = "取消安装";
@@ -259,7 +259,7 @@ internal sealed class Wizard {
             bool linked = await Task.Run(() => Payload.Install(target, shortcut, active.Token, (p, s, d) =>
                 win.Dispatcher.Invoke(new Action(() => Progress(p, s, d)))));
             complete = true;
-            Text("Heading", "超级碧琪已安装");
+            Text("Heading", "Super Pinkie 已安装");
             Text("Intro", "准备好了，现在就可以打开碧琪。");
             Progress(100, "安装完成", linked ? target : "未能创建快捷方式。安装位置：" + target);
             Primary.Content = "立即打开";

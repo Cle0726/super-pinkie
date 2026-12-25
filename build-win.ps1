@@ -226,9 +226,28 @@ $runtimeInfo | ConvertTo-Json | Set-Content (Join-Path $runtimeStage "runtime-ma
 # No --uac-admin: the App and every installed work start as the signed-in user.
 # The only step that needs admin rights (swapping in an update when the install
 # folder is not writable, and its repair) asks for UAC on demand itself.
+# 包里的文件名保留 超級碧琪（旧版更新程序只认它）；任务管理器和托盘通知里显示的名字走版本资源。
+$versionParts = ((Get-Content -LiteralPath (Join-Path $RepoRoot 'VERSION') -Raw).Trim().Split('.') + @('0', '0', '0', '0'))[0..3] -join ', '
+$versionText = (Get-Content -LiteralPath (Join-Path $RepoRoot 'VERSION') -Raw).Trim()
+$versionFile = Join-Path $runtimeStage 'version-info.txt'
+@"
+VSVersionInfo(
+  ffi=FixedFileInfo(filevers=($versionParts), prodvers=($versionParts)),
+  kids=[
+    StringFileInfo([StringTable('040904B0', [
+      StringStruct('CompanyName', 'Super Pinkie'),
+      StringStruct('FileDescription', 'Super Pinkie'),
+      StringStruct('ProductName', 'Super Pinkie'),
+      StringStruct('FileVersion', '$versionText'),
+      StringStruct('ProductVersion', '$versionText')])]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ])
+"@ | Set-Content -LiteralPath $versionFile -Encoding UTF8
+
 $pyInstallerCommonArgs = @(
     "--noconfirm", "--clean", "--windowed",
     "--name", "超級碧琪",
+    "--version-file", $versionFile,
     "--icon", "ui\assets\favicon.ico",
     "--paths", "app",
     "--hidden-import", "webview.platforms.edgechromium",

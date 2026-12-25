@@ -269,7 +269,7 @@ test('native startup uses the bundled opaque mascot video instead of exposing th
   assert.doesNotMatch(loading, /location\.replace\(`http:\/\/127\.0\.0\.1:\$\{gatewayPort\}\/`\)/);
   assert.match(loading, /background: #efcbd3/);
   assert.doesNotMatch(loading, /background:\s*transparent/);
-  assert.doesNotMatch(loading, /<main\b|超級碧琪正在准备<\/p>/);
+  assert.doesNotMatch(loading, /<main\b|Super Pinkie 正在准备<\/p>/);
   assert.match(launcher, /let remaining = 6\.1 - Date\(\)\.timeIntervalSince\(started\)/);
   // The native page starts with an opaque HTML video/poster, then the WKWebView
   // keeps a clear backing layer so the user's desktop glass remains visible.

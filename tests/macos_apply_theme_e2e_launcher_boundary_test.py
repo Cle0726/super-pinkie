@@ -195,7 +195,7 @@ class ApplyThemeDidChangeE2ETest(unittest.TestCase):
     def test_ui_skin_change_propagates_did_change_and_idempotent_rerun_skips_tail(self):
         run1 = self._run_full_script()
         self.assertEqual(run1.returncode, 0, run1.stderr)
-        self.assertIn("<title>超級碧琪</title>", (self.control_ui / "index.html").read_text(encoding="utf-8"))
+        self.assertIn("<title>Super Pinkie</title>", (self.control_ui / "index.html").read_text(encoding="utf-8"))
         self.assertTrue(any("stamp.mjs" in line for line in _read_lines(self.logs["node"])))
         self._assert_did_change_tail_ran('{"skin": "v1"}\n')
 
