@@ -284,8 +284,12 @@ test('B81 原生 Queue Steer 真页：两种 IME 顺序不触发追加；去掉 
               st.chatQueue=st.chatQueue.map(row=>row.id===id?{...row,kind:'steered',pendingRunId:st.chatRunId}:row);
               pane.requestUpdate();return {status:'accepted'};
             };
-            st.handleAbortChat=async()=>{calls.calls.push(['abort']);};
-            st.retryQueuedChatMessage=async()=>{calls.calls.push(['retry']);};
+            st.handleAbortChat=async function(options){calls.calls.push(['abort',this===st,options?.preserveDraft,st.chatRunId]);};
+            st.retryQueuedChatMessage=async function(id){
+              const item=st.chatQueue.find(row=>row.id===id);
+              calls.calls.push(['retry',id,this===st,st.chatRunId,item?.text,item?.sessionKey===st.sessionKey]);
+              st.chatQueue=st.chatQueue.filter(row=>row!==item);pane.requestUpdate();
+            };
             window.__laolaoQueueRecovery={pruneDelivered:async()=>[]};
             pane.requestUpdate();
             return {legacy:!!window.__laolaoQueueSteer,key:st.sessionKey};
@@ -310,23 +314,32 @@ test('B81 原生 Queue Steer 真页：两种 IME 顺序不触发追加；去掉 
           assert.equal(commit.keyCode,229);
           assert.equal(commit.isComposing,order==='chromium');
           const leaked=negative&&order==='webkit';
-          if(leaked)await page.waitForFunction(()=>window.b81Native.calls.some(row=>row[0]==='steer'));
-          else await settle(page);
-          const got=await page.evaluate(()=>({calls:window.b81Native.calls,queue:document.querySelector('openclaw-chat-pane').state.chatQueue.map(row=>[row.id,row.kind]),draft:document.querySelector('openclaw-chat-pane textarea').value,run:document.querySelector('openclaw-chat-pane').state.chatRunId}));
-          t.diagnostic(JSON.stringify({negative,order,commit,got}));
-          if(leaked){
-            assert.deepEqual(got.calls,[['send','合成中文草稿'],['steer','ime-1']],'移除 229 的反例必须触发错误追加');
-            assert.deepEqual(got.queue,[['ime-1','steered']]);
-          }else{
+          const readNative=()=>page.evaluate(()=>({calls:window.b81Native.calls,queue:document.querySelector('openclaw-chat-pane').state.chatQueue.map(row=>[row.id,row.kind]),draft:document.querySelector('openclaw-chat-pane textarea').value,run:document.querySelector('openclaw-chat-pane').state.chatRunId}));
+          if(!leaked){
+            await settle(page);
+            const got=await readNative();
+            t.diagnostic(JSON.stringify({negative,order,commit,got}));
             assert.deepEqual(got.calls,[],'IME 上屏不提交，也不触发追加');
             assert.deepEqual(got.queue,[]);
             assert.equal(got.draft,'合成中文草稿');
+            assert.equal(got.run,'ime-test-run','有效 IME 守卫不得中断旧轮');
             await input.press('Enter');
-            await page.waitForFunction(()=>window.b81Native.calls.some(row=>row[0]==='steer'));
-            const ordinary=await page.evaluate(()=>window.b81Native.calls);
-            assert.deepEqual(ordinary,[['send','合成中文草稿'],['steer','ime-1']],'普通 Enter 恰好追加一次，验证测试确实经过原生链');
           }
-          assert.equal(got.run,'ime-test-run','保持同一运行，不中断');
+          // #468/#1669: an ordinary Enter (or the deliberately broken IME
+          // guard) must enqueue once and interrupt, not steer into the old run.
+          await page.waitForFunction(()=>window.b81Native.calls.some(row=>row[0]==='abort'));
+          const interrupted=await readNative();
+          t.diagnostic(JSON.stringify({negative,order,commit,interrupted}));
+          assert.deepEqual(interrupted.calls,[['send','合成中文草稿'],['abort',true,true,'ime-test-run']],leaked?'移除 229 的反例必须触发错误追加':'普通 Enter 恰好追加一次，验证经过原生链');
+          assert.deepEqual(interrupted.queue,[['ime-1',undefined]]);
+          assert.equal(interrupted.run,'ime-test-run','旧轮尚未终态时不得重发');
+          await page.evaluate(()=>{const pane=document.querySelector('openclaw-chat-pane'),st=pane.state;st.chatRunId=null;st.chatStream=null;st.chatSending=false;window.__fake.state.activeRuns.delete('ime-test-run');pane.requestUpdate();});
+          await page.waitForFunction(()=>window.b81Native.calls.some(row=>row[0]==='retry'));
+          await page.waitForFunction(()=>document.querySelector('openclaw-chat-pane').queueSteer.diagnostics().pendingInterrupts===0);
+          const sent=await readNative();
+          assert.deepEqual(sent.calls,[['send','合成中文草稿'],['abort',true,true,'ime-test-run'],['retry','ime-1',true,null,'合成中文草稿',true]]);
+          assert.deepEqual(sent.queue,[]);
+          assert.equal(sent.run,null);
           assert.deepEqual(pageErrors,[]);assert.deepEqual(failedRequests,[]);
         }finally{await context.close();}
       }

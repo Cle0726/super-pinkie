@@ -27,7 +27,7 @@ test.before(async (t) => {
   const index = path.join(controlUiDir, 'index.html');
   fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace(/<script\b[^>]*\bsrc=["'][^"']*laolao-(?:tool-kind|phrases)\.js[^"']*["'][^>]*>\s*<\/script>/gi, ''));
   server = await h.startRealUiServer({...installed, controlUiDir, repoRoot: ROOT, ports: [0]});
-  browser = await h.launchRealBrowser();
+  browser = await h.launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   ({context, page} = await h.openRealScenePage(browser, server.origin, 'home-project', 'day', {withHistory: true}));
   await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function');
   assert.equal(await page.locator('script[src*="laolao-tool-kind.js"]').count(), 0, 'native API, not legacy script');

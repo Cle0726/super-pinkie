@@ -5,7 +5,7 @@ import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 test('设置月度回顾按当前开关显示，不接纳旧预览回包', async t => {
-  const browser = await launchRealBrowser();
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   t.after(() => browser.close());
   for (const width of [390, 820]) for (const theme of ['day', 'night']) {
     await t.test(width + 'px ' + theme, async () => {
