@@ -22,7 +22,6 @@
         "laolao-motion.js",
         "laolao-motion-system.css",
         "laolao-quiet.js",
-        "laolao-tuning.js",
         "laolao-theme.css",
         "laolao-classic-shell.js",
         "laolao-redesign.css",
@@ -46,8 +45,7 @@
         ".sidebar-footer-bar",
         ".laolao-sidebar"
       ],
-      "allowedCrossRegionCss": [
-      ],
+      "allowedCrossRegionCss": [],
       "files": [
         "laolao-sidebar.css",
         "laolao-sidebar.js",
@@ -75,8 +73,7 @@
         ".chat-controls__model",
         ".chat-controls__inline-select-menu"
       ],
-      "allowedCrossRegionCss": [
-      ],
+      "allowedCrossRegionCss": [],
       "files": [
         "laolao-model-picker.css",
         "laolao-model-picker.js"
@@ -138,15 +135,19 @@
       "id": "settings",
       "name": "设置页、记忆、权限、模型配置与更新弹窗",
       "rootSelectors": [
-        ".pinkie-page-back", ".pinkie-page-mark", ".laolao-settings-user",
+        ".pinkie-page-back",
+        ".pinkie-page-mark",
+        ".laolao-settings-user",
         ".laolao-power-settings",
         ".laolao-model-setup",
         ".laolao-feedback",
         ".laolao-update-dialog"
       ],
       "files": [
-        "laolao-page-tools.js", "laolao-settings-user.js",
-        "laolao-membership.css", "laolao-official-service.js"
+        "laolao-page-tools.js",
+        "laolao-settings-user.js",
+        "laolao-membership.css",
+        "laolao-official-service.js"
       ]
     },
     {
@@ -209,8 +210,7 @@
         ".laolao-game-stage",
         ".laolao-game-practice"
       ],
-      "files": [
-      ]
+      "files": []
     },
     {
       "id": "companion-and-home",
@@ -240,8 +240,7 @@
         ".pk-whiteboard",
         ".pk-whiteboard-entry"
       ],
-      "files": [
-      ]
+      "files": []
     }
   ]
 }
