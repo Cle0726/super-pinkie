@@ -14,6 +14,7 @@ import readline from 'node:readline';
 import {createRequire} from 'node:module';
 import {execFile, spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {crc32, deflateSync} from 'node:zlib';
 import {replyAsModel} from './fake-model.mjs';
 import {createLinkServer, createRelay, openStore} from '../../services/cloud-link/server.mjs';
 
@@ -35,17 +36,45 @@ async function answer({said, called}) {
   return {text: '知道了。'};
 }
 
+// 一张假桌面：深色底上一个窗口，里面一个黄按钮和一个输入框。
+function fakeDesktop(width, height) {
+  const rows = Buffer.alloc(height * (width * 3 + 1));
+  const paint = (x, y, w, h, color) => { for (let row = y; row < y + h; row += 1) for (let col = x; col < x + w; col += 1) rows.set(color, row * (width * 3 + 1) + 1 + col * 3); };
+  paint(0, 0, width, height, [28, 32, 40]); paint(120, 100, 660, 420, [222, 222, 222]); paint(120, 100, 660, 36, [120, 140, 170]);
+  paint(170, 190, 560, 90, [250, 210, 20]); paint(170, 330, 560, 70, [255, 255, 255]);
+  const chunk = (type, data) => { const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8); out.writeUInt32BE(data.length, 0); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4); return out; };
+  const head = Buffer.alloc(13); head.writeUInt32BE(width, 0); head.writeUInt32BE(height, 4); head.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]).toString('base64');
+}
+
 // 账号服务：只实现登录要用到的几个接口。
 const accounts = {tokens: [], next: 1};
 const relayServer = http.createServer(async (req, res) => {
   const chunks = []; for await (const chunk of req) chunks.push(chunk);
   const body = chunks.length ? JSON.parse(Buffer.concat(chunks) || '{}') : {}, at = `${req.method} ${req.url.split('?')[0]}`;
   const reply = (data, status = 200, extra = {}) => { res.writeHead(status, {'Content-Type': 'application/json'}); res.end(JSON.stringify({success: status < 300, data, ...extra})); };
-  if (at === 'POST /api/user/login') return body.username === 'studio' && body.password === PASSWORD ? reply({access_token: 'e2e-account-token-0123456789', user: {id: 1, username: 'studio'}}) : reply(null, 200, {success: false});
+  // 注册和找回密码是假的，一封信都不发：验证码固定 a1B2c3，taken@example.com 当成注册过。
+  const answerAs = (status, data) => { res.writeHead(status, {'Content-Type': 'application/json'}); res.end(JSON.stringify(data)); };
+  const refuse = (status, code, message) => answerAs(status, {error: {code, message}});
+  if (at === 'GET /pinkie/v1/signup') return answerAs(200, {open: true});
+  if (at === 'POST /pinkie/v1/signup/code') return String(body.invite).toUpperCase().includes('PINKIE') ? answerAs(200, {ok: true, wait: 60}) : refuse(400, 'BAD_INVITE', '邀请码不对。');
+  if (at === 'POST /pinkie/v1/signup') {
+    if (body.code !== 'a1B2c3') return refuse(400, 'BAD_CODE', '验证码不对，请再看一下邮件。');
+    return body.email === 'taken@example.com' ? refuse(409, 'EMAIL_TAKEN', '这个邮箱注册过了，直接登录就行。') : answerAs(200, {ok: true, username: 'studio', name: body.name});
+  }
+  if (at === 'POST /pinkie/v1/password/code') return answerAs(200, {ok: true, wait: 60});
+  if (at === 'POST /api/user/login') return ['studio', 'new@example.com'].includes(body.username) && body.password === PASSWORD ? reply({access_token: 'e2e-account-token-0123456789', user: {id: 1, username: 'studio'}}) : reply(null, 200, {success: false});
   if (at === 'POST /api/user/auth/logout') return reply(null);
   if (at === 'GET /v1/models') return reply([{id: 'deepseek-v4.1-flash'}]);
   if (at === 'POST /v1/chat/completions') return await replyAsModel(body, res, answer);
   if (at === 'GET /api/usage/token/') return reply({user_quota: {total_available: 5_000_000}});
+  // 会员用的订阅接口（管理员身份）：这个账号是 Plus，本周用了 86%，手机上能看到快用完的提示。
+  if (req.headers.authorization === 'Bearer e2e-admin-token') {
+    const day = 86_400, now = Math.floor(Date.now() / 1000);
+    if (at === 'GET /api/subscription/admin/plans') return reply(['free', 'plus', 'pro', 'max'].map((name, i) => ({plan: {id: i + 1, title: `pinkie-${name}`}})));
+    if (at === 'GET /api/subscription/admin/users/1/subscriptions') return reply([{subscription: {plan_id: 2, status: 'active', end_time: now + 30 * day, next_reset_time: now + 3 * day, amount_total: 100, amount_used: 86}}]);
+    return reply(null, 404);
+  }
   if (req.headers.authorization !== 'Bearer e2e-account-token-0123456789') return reply(null, 401);
   if (at === 'GET /api/user/self') return reply({id: 1, username: 'studio', status: 1});
   if (at === 'GET /api/user/sessions') return reply([{sid: 's', current: true}]);
@@ -56,11 +85,12 @@ const relayServer = http.createServer(async (req, res) => {
   reply(null, 404);
 });
 const relayPort = await listen(relayServer);
-const link = createLinkServer({store: openStore(':memory:'), WebSocketServer, relay: createRelay({base: `http://127.0.0.1:${relayPort}`})});
+const link = createLinkServer({store: openStore(':memory:'), WebSocketServer, admin: {token: 'e2e-admin-token', userId: 99}, relay: createRelay({base: `http://127.0.0.1:${relayPort}`})});
 const linkPort = await listen(link.server);
 
 // 和线上的 nginx 一样分流：/pinkie/ 和带连接凭证的升级请求给连接服务，其余给账号服务。
-const toLink = req => req.url.startsWith('/pinkie/') || req.headers.upgrade && req.headers['x-pinkie-link'];
+const toAccount = req => /^\/pinkie\/v1\/(signup|password)(\/|\?|$)/.test(req.url);
+const toLink = req => !toAccount(req) && req.url.startsWith('/pinkie/') || req.headers.upgrade && req.headers['x-pinkie-link'];
 const front = make => {
   const server = make((req, res) => {
     const up = http.request({host: '127.0.0.1', port: toLink(req) ? linkPort : relayPort, method: req.method, path: req.url, headers: req.headers}, got => { res.writeHead(got.statusCode, got.headers); got.pipe(res); });
@@ -84,6 +114,12 @@ fs.mkdirSync(path.join(work, 'pinkie'), {recursive: true}); fs.mkdirSync(state, 
 fs.writeFileSync(path.join(state, 'openclaw.json'), JSON.stringify({gateway: {mode: 'local', bind: 'loopback', port, auth: {mode: 'none'}}}));
 const env = {...process.env, HOME: home, OPENCLAW_STATE_DIR: state, OPENCLAW_CONFIG_PATH: path.join(state, 'openclaw.json'), OPENCLAW_GATEWAY_PORT: String(port), OPENCLAW_NO_AUTO_UPDATE: '1',
   PINKIE_STATE_ROOT: path.join(work, 'pinkie'), PINKIE_OPENCLAW_ENTRY: entry, PINKIE_MANAGED_GATEWAY: '1', PINKIE_OFFICIAL_LOCAL: `http://127.0.0.1:${plainPort}`};
+// CI 的 Mac 给不了屏幕录制权限，用一个只会交一张假桌面的执行器顶上，手机上才有画面可看。
+if (process.platform === 'darwin') {
+  const driver = path.join(work, 'fake-driver.mjs');
+  fs.writeFileSync(driver, `#!${process.execPath}\nprocess.stdout.write(${JSON.stringify(JSON.stringify({content: [{type: 'image', data: fakeDesktop(1280, 800)}], structuredContent: {screen_width: 1280, screen_height: 800}}))});\n`, {mode: 0o755});
+  env.OPENCLAW_CUA_DRIVER_ENDPOINT = JSON.stringify({binaryPath: driver, socketPath: path.join(work, 'fake-driver.sock')});
+}
 const installed = spawnSync('python3', [path.join(repo, 'services/mode-architecture/setup.py')], {env, encoding: 'utf8'});
 if (installed.status !== 0) throw new Error(`插件没装上：${installed.stderr}`);
 const gateway = spawn(process.execPath, [entry, 'gateway', 'run', '--port', String(port), '--bind', 'loopback', '--auth', 'none', '--allow-unconfigured'], {env, stdio: ['ignore', fs.openSync(path.join(work, 'gateway.log'), 'w'), 'inherit']});
