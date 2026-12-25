@@ -132,7 +132,7 @@ export function channels(host, { alive }) {
       } },
         field('优先级', '大的先用', priority),
         field('权重', '同级按比例分', weight),
-        field('回复最长', '字元', cap),
+        field('回复最长', 'token', cap),
         h('div', { class: 'field top' }, h('span', null, '模型路由'), h('div', null, rows, h('button', { type: 'button', class: 'btn small', onclick: () => addRow() }, icon('plus'), '加一条'))),
         h('div', { class: 'field top' }, h('span', null, '单独提示词'), own),
         error,

@@ -59,6 +59,15 @@ const SCENES = [
   ['aliases', '#/pools/codex?tab=aliases', `await until('.map-row')`],
   ['logs', '#/logs'],
   ['services', '#/services'],
+  ['params-member', '#/params'],
+  ['params-price', '#/params/price'],
+  ['params-limit', '#/params/limit'],
+  ['params-retry', '#/params/retry'],
+  ['params-rotate', '#/params/rotate'],
+  ['params-prompt', '#/params/prompt'],
+  ['params-pay', '#/params/pay', `${click('[data-key=add-pay]')}; fill($('.pay-method input'), '支付宝')`],
+  ['params-codes', '#/params/codes'],
+  ['channel-params', '#/channels', `${click('.route-params')}; await until('dialog form'); (await until('dialog .field.top .btn.small')).click()`],
 ];
 const SIZES = { wide: [1440, 900, 1], mid: [1024, 768, 1], narrow: [390, 844, 2] };
 

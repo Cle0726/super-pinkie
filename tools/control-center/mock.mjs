@@ -42,6 +42,7 @@ const people = [
 ];
 const users = [{ id: 1, username: 'admin', display_name: '柯', role: 100, status: 1, group: 'default', quota: 0 }];
 const titles = PLANS.flatMap((p) => (p.id === 'free' ? [p.title] : [p.title, `${p.title}-long`]));
+const planRows = titles.map((title, i) => ({ id: i + 1, title, total_amount: PLANS.find((p) => title.startsWith(p.title)).weekly * USD }));
 const subs = [];
 people.forEach(([username, display_name], i) => {
   const plan = i >= 36 ? null : i === 0 ? PLANS[3] : pick([PLANS[0], PLANS[0], PLANS[1], PLANS[1], PLANS[1], PLANS[2], PLANS[2], PLANS[3]]);
@@ -60,7 +61,7 @@ const relayChannels = [
   [3, 'WorkBuddy 国际', 'plus,pro,max', 'glm-5.3,kimi-k3,deepseek-v4-pro', 1, 610, 0, 41.2],
   [4, '免费线路', 'free,plus,pro,max', 'hy4-flash,deepseek-v4.1-flash', 1, 3900, 2, 3.7],
   [5, '备用 Gemini 线路（只在 GPT 号池全部冷却时打开）', 'pro,max', 'gemini-4-neon', 2, 0, null, 0],
-].map(([id, name, group, models, status, response_time, h, used]) => ({ id, name, group, models, status, response_time, test_time: h === null ? 0 : S - h * 3600 - 240, used_quota: Math.round(used * USD), key: 'mock' }));
+].map(([id, name, group, models, status, response_time, h, used]) => ({ id, name, group, models, status, response_time, test_time: h === null ? 0 : S - h * 3600 - 240, used_quota: Math.round(used * USD), key: 'mock', type: 1, priority: id === 1 ? 10 : 0, weight: 10 }));
 const PRICED = Object.fromEntries(['gpt-6.3-astra', 'gpt-6.2-sol', 'gpt-6.1-terra', 'glm-5.3', 'kimi-k3', 'deepseek-v4-pro', 'deepseek-v4.1-flash', 'hy4-flash', 'aws-smart', 'gemini-4-neon', 'claude-sonnet-5-6', 'claude-opus-5-6', 'qwen4-max'].map((m) => [m, 1]));
 
 const MODELS = [['deepseek-v4.1-flash', 214, 0.9], ['gpt-6.3-astra', 38, 3.1], ['gpt-6.2-sol', 27, 2.2], ['hy4-flash', 190, 0.1], ['kimi-k3', 14, 0.4], ['aws-smart', 4, 1.2]];
@@ -75,6 +76,16 @@ const logRows = Array.from({ length: 160 }, (_, i) => {
   return { id: 1000 - i, created_at: S - i * 420 - Math.floor(rnd() * 60), type: ok ? 2 : 5, username: pick(people.slice(0, 30))[0], model_name: pick(MODELS)[0], prompt_tokens: Math.round(800 + rnd() * 90000), completion_tokens: ok ? Math.round(rnd() * 6000) : 0, quota: ok ? Math.round(rnd() * 0.4 * USD) : 0, use_time: Math.round(1 + rnd() * 40), content: ok ? '' : pick(failures) };
 });
 
+// 中转站里能调的那些选项
+const knobOptions = new Map(Object.entries({
+  RetryTimes: '10', AutomaticDisableChannelEnabled: 'false', AutomaticDisableStatusCodes: '401', ChannelDisableThreshold: '5', AutomaticEnableChannelEnabled: 'false',
+  ModelRequestRateLimitEnabled: 'false', ModelRequestRateLimitDurationMinutes: '1', ModelRequestRateLimitCount: '0', ModelRequestRateLimitSuccessCount: '1000', ModelRequestRateLimitGroup: '{"free":[20,10]}',
+  'monitor_setting.auto_test_channel_enabled': 'false', 'monitor_setting.auto_test_channel_minutes': '10', 'channel_affinity_setting.enabled': 'true', 'channel_affinity_setting.default_ttl_seconds': '3600',
+  ModelRatio: JSON.stringify({ ...PRICED, 'gpt-6.3-astra': 2.5, 'gpt-6.2-sol': 1, 'kimi-k3': 0.5 }), CompletionRatio: JSON.stringify({ 'kimi-k3': 4, 'glm-5.3': 4 }),
+  CompletionRatioMeta: JSON.stringify({ 'gpt-6.3-astra': { ratio: 4, locked: true } }), 'billing_setting.billing_mode': JSON.stringify({ 'deepseek-v4.1-flash': 'tiered_expr' }), ModelPrice: '{}',
+}));
+const knobs = { 'request-retry': 0, 'max-retry-credentials': 0, 'max-retry-interval': 30, 'quota-exceeded/switch-project': true, 'quota-exceeded/switch-preview-model': false };
+
 async function relayFetch(target, init) {
   const url = new URL(target), at = `${init.method} ${url.pathname}`, q = url.searchParams, body = init.body ? JSON.parse(init.body) : null;
   const reply = (data, ok = true, message = '') => ({ ok: true, status: 200, text: async () => JSON.stringify({ success: ok, data, message }) });
@@ -86,21 +97,23 @@ async function relayFetch(target, init) {
   if (at === 'POST /api/user/') { users.push({ id: 200 + users.length, status: 1, group: 'default', quota: 0, request_count: 0, ...body }); return reply(null); }
   if (at === 'PUT /api/user/') { Object.assign(users.find((u) => u.id === body.id), body); return reply(null); }
   if ((m = /^GET \/api\/user\/(\d+)$/.exec(at))) { const user = users.find((u) => u.id === +m[1]); return user ? reply(user) : reply(null, false); }
-  if (at === 'GET /api/subscription/admin/plans') return reply(titles.map((title, i) => ({ plan: { id: i + 1, title } })));
+  if (at === 'GET /api/subscription/admin/plans') return reply(planRows.map((plan) => ({ plan: { ...plan } })));
+  if ((m = /^PUT \/api\/subscription\/admin\/plans\/(\d+)$/.exec(at))) { Object.assign(planRows[m[1] - 1], body.plan); return reply(null); }
   if ((m = /^(\w+) \/api\/subscription\/admin\/users\/(\d+)\/subscriptions$/.exec(at))) {
     if (m[1] === 'GET') return reply(subs.filter((s) => s.user_id === +m[2]).map((subscription) => ({ subscription })));
     const title = titles[body.plan_id - 1], plan = PLANS.find((p) => title.startsWith(p.title));
-    subs.push({ id: subs.length + 1, user_id: +m[2], plan_id: body.plan_id, status: 'active', amount_total: plan.weekly * USD, amount_used: 0, end_time: S + (title.endsWith('-long') || plan.id === 'free' ? 3650 : 30) * 86400, next_reset_time: resetsAt });
+    subs.push({ id: subs.length + 1, user_id: +m[2], plan_id: body.plan_id, status: 'active', amount_total: planRows[body.plan_id - 1].total_amount, amount_used: 0, end_time: S + (title.endsWith('-long') || plan.id === 'free' ? 3650 : 30) * 86400, next_reset_time: resetsAt });
     return reply(null);
   }
   if ((m = /^POST \/api\/subscription\/admin\/user_subscriptions\/(\d+)\/invalidate$/.exec(at))) { subs[m[1] - 1].status = 'cancelled'; return reply(null); }
   if ((m = /^POST \/api\/subscription\/admin\/users\/(\d+)\/subscriptions\/reset$/.exec(at))) { for (const s of subs) if (s.user_id === +m[1] && s.plan_id === body.plan_id) s.amount_used = 0; return reply(null); }
   if (at === 'GET /api/data/') return reply(empty ? [] : dataRows.filter((r) => r.created_at >= Number(q.get('start_timestamp'))));
   if (at === 'GET /api/channel/') return paged(empty ? [] : relayChannels);
-  if (at === 'PUT /api/channel/') { Object.assign(relayChannels.find((c) => c.id === body.id), body); return reply(null); }
+  if (at === 'PUT /api/channel/') { if ('status' in body) return reply(null, false, 'Invalid parameters'); Object.assign(relayChannels.find((c) => c.id === body.id), body); return reply(null); }
+  if ((m = /^POST \/api\/channel\/(\d+)\/status$/.exec(at))) { relayChannels.find((c) => c.id === +m[1]).status = body.status; return reply(true); }
   if (at === 'POST /api/channel/') { relayChannels.push({ id: relayChannels.length + 1, response_time: 0, test_time: 0, used_quota: 0, ...body.channel }); return reply(null); }
-  if (at === 'GET /api/option/') return reply([{ key: 'ModelRatio', value: JSON.stringify(PRICED) }, ...[...options].map(([key, value]) => ({ key, value }))]);
-  if (at === 'PUT /api/option/') { options.set(body.key, body.value); return reply(null); }
+  if (at === 'GET /api/option/') return reply([...knobOptions, ...options].map(([key, value]) => ({ key, value })));
+  if (at === 'PUT /api/option/') { (knobOptions.has(body.key) ? knobOptions : options).set(body.key, body.value); return reply(null); }
   if ((m = /^GET \/api\/channel\/test\/(\d+)$/.exec(at))) { await new Promise((r) => setTimeout(r, 300 + rnd() * 900)); return +m[1] === 5 ? reply(null, false, 'do request failed: connection refused') : reply(null); }
   if (at === 'GET /api/log/') return paged(empty ? [] : q.get('username') ? logRows.filter((r) => r.username === q.get('username')) : logRows);
   return { ok: false, status: 404, text: async () => '{}' };
@@ -146,7 +159,7 @@ const LOGIN_URLS = { 'codex-auth-url': 'web', 'anthropic-auth-url': 'web', 'anti
 
 async function coreFetch(target, init) {
   if (mode === 'coredown') throw new Error('down');
-  const url = new URL(target), at = `${init.method} ${url.pathname.replace('/v0/management/', '')}`, q = url.searchParams;
+  const url = new URL(target), at = `${init.method} ${url.pathname.replace('/v0/management/', '').replace('/v8/management/', 'v8:')}`, q = url.searchParams;
   const body = init.body ? JSON.parse(init.body) : null;
   const row = rows.find((r) => r.name === (body?.name ?? q.get('name')));
   if (at === 'GET auth-files') return jsonReply({ files: mode === 'empty' ? [] : rows });
@@ -175,6 +188,9 @@ async function coreFetch(target, init) {
   if (table) { made[table[2]] = body; return jsonReply({}); }
   const maker = /^GET model-definitions\/(\w+)$/.exec(at)?.[1];
   if (maker) return jsonReply({ channel: maker, models: (catalog[maker] ?? []).map((id) => ({ id })) });
+  const knob = /^(GET|PUT) (.+)$/.exec(at);
+  if (knob && knob[2] in knobs) { if (knob[1] === 'PUT') { knobs[knob[2]] = body.value; return jsonReply({}); } return jsonReply({ [knob[2].split('/').pop()]: knobs[knob[2]] }); }
+  if (at === 'GET v8:oauth/auth-url') { const state = `state-${++loginSeq}`; logins.set(state, { device: true, at: Date.now(), back: false }); return jsonReply({ url: 'https://auth.example.com/copilot', state, user_code: 'PINK-7Q2M' }); }
   if (at === 'GET routing/strategy') return jsonReply({ strategy });
   if (at === 'PUT routing/strategy') { strategy = body.value; return jsonReply({}); }
   if (at === 'GET oauth-model-alias') return jsonReply({ 'oauth-model-alias': aliasTable });
@@ -217,7 +233,8 @@ async function hubFetch(target, init) {
 const relay = createRelay({ base: 'http://relay', token: ADMIN, fetchImpl: relayFetch });
 const db = new DatabaseSync(':memory:'), links = new DatabaseSync(':memory:');
 const hub = workbuddyPool({ base: 'http://hub', fetchImpl: hubFetch }), aws = awsPool({ relay });
-const platforms = createPlatforms({ core: createCore({ base: 'http://core', password: 'mock-core', fetchImpl: coreFetch }), db, extra: [hub, aws] });
+const core = createCore({ base: 'http://core', password: 'mock-core', fetchImpl: coreFetch });
+const platforms = createPlatforms({ core, db, extra: [hub, aws] });
 const services = async () => (mode === 'empty' ? { services: [], host: { diskPercent: null, memoryPercent: 0 }, backupAt: null } : {
   services: [
     { id: 'relay', name: '中转站', ok: true, since: now - 12 * DAY, detail: '42 毫秒' },
@@ -230,7 +247,7 @@ const services = async () => (mode === 'empty' ? { services: [], host: { diskPer
   host: { diskPercent: 71, memoryPercent: 58 },
   backupAt: now - 9 * HOUR,
 });
-const app = createConsole({ db, links, relay, pools: createPools([hub, aws]), platforms, sendMail, services, log: (...line) => console.log(...line) });
+const app = createConsole({ core, db, links, relay, pools: createPools([hub, aws]), platforms, sendMail, services, log: (...line) => console.log(...line) });
 
 // 分组和标签存在中控台自己的库里
 const mark = db.prepare('INSERT OR REPLACE INTO account_marks (platform, account, grp, tags) VALUES (?, ?, ?, ?)');

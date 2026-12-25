@@ -25,7 +25,7 @@ const text = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
 const newPassword = () => Array.from({length: 14}, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
 
-export function createConsole({db, links, relay, pools, platforms = null, core = null, sendMail = sendTest, services = async () => ({}), root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
+export function createConsole({db, links, relay, pools, platforms = null, core = null, sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT NOT NULL, until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS acts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL);
@@ -33,7 +33,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
   prepare(links);
   prepareInvites(links);
   links.exec('PRAGMA busy_timeout = 5000');
-  const settings = createSettings({relay, core, db, links});
+  const settings = createSettings({relay, core, db, links, linkReady});
   const hits = new Map();
   function throttle(key, limit) {
     const minute = Math.floor(now() / 60_000), hit = hits.get(key);
@@ -173,7 +173,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     ['GET', 'prompt', () => settings.prompt()],
     ['PUT', 'prompt', async ({body, name}) => { const out = await settings.setPrompt(body); act(name, out.enabled ? `打开预设提示词（${out.applied}/${out.lines} 条线路）` : '关闭预设提示词'); return out; }, 65_536],
     ['GET', 'payment', () => settings.payment()],
-    ['PUT', 'payment', ({body, name}) => { const out = settings.setPayment(body); act(name, `改收款方式（${out.enabled ? '开' : '关'}，${out.methods.length} 种）`); return out; }, 2_200_000],
+    ['PUT', 'payment', async ({body, name}) => { const out = await settings.setPayment(body); act(name, `改收款方式（${out.enabled ? '开' : '关'}，${out.methods.length} 种）`); return out; }, 2_200_000],
     ['GET', 'members', () => relay.members()],
     ['GET', 'members/:n', async ({n}) => ({...await relay.detail(n), devices: devices(n)})],
     ['POST', 'members', async ({body, name}) => {
@@ -381,11 +381,21 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const relay = createRelay({base, token, adminId: Number(env.RELAY_ADMIN_ID) || 1}), dataDir = env.CONSOLE_DATA || '/data';
   const db = new DatabaseSync(path.join(dataDir, 'console.db')), hubPool = workbuddyPool({base: hub}), aws = awsPool({relay}), coreBase = env.CORE_BASE || 'http://10.88.0.1:8317';
   const core = env.CORE_PASSWORD ? createCore({base: coreBase, password: env.CORE_PASSWORD}) : null;
+  const linkHealth = env.LINK_URL || 'https://api.cle0726.cv/pinkie/v1/health';
+  let linkSeen = {at: 0, ready: false};
+  const linkReady = async () => {
+    if (Date.now() - linkSeen.at > 30_000) {
+      const body = await fetch(linkHealth, {signal: AbortSignal.timeout(8000)}).then(res => res.json()).catch(() => null);
+      linkSeen = {at: Date.now(), ready: Array.isArray(body?.features) && body.features.includes('console-settings')};
+    }
+    return linkSeen.ready;
+  };
   const app = createConsole({
+    linkReady,
     relay, db, core, gateway: coreBase, platforms: core ? createPlatforms({core, db, extra: [hubPool, aws]}) : null, links: new DatabaseSync(env.LINK_DB || '/link/link.db'),
     pools: createPools([gptPool({dir: env.GPT_AUTHS || '/gpt'}), hubPool, aws]),
     services: serviceProbe({dataDir, backupDir: env.BACKUPS || '/backups', targets: [
-      {id: 'relay', name: '中转站', url: `${base}/api/status`}, {id: 'link', name: '手机连接', url: env.LINK_URL || 'https://api.cle0726.cv/pinkie/v1/health'},
+      {id: 'relay', name: '中转站', url: `${base}/api/status`}, {id: 'link', name: '手机连接', url: linkHealth},
       {id: 'gpt', name: '平台内核', url: env.GPT_URL || 'http://10.88.0.1:8317/'}, {id: 'workbuddy', name: 'WorkBuddy 号池', url: `${hub}/health`},
       {id: 'aws', name: 'AWS 桥', url: env.AWS_URL || 'http://10.88.0.1:18765/v1/models'}, {id: 'site', name: '官网', url: env.SITE_URL || 'https://cle0726.cv/'}]}),
   });

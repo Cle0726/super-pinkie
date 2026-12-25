@@ -67,13 +67,13 @@ function fakeRelay(clock) {
   return {fetchImpl, users, subs, seen, channels, trouble, options, planRows};
 }
 
-async function rig(t, {pools = [], core = null, extra = [], sendMail} = {}) {
+async function rig(t, {pools = [], core = null, extra = [], sendMail, linkReady} = {}) {
   const clock = {now: NOW}, fake = fakeRelay(clock), logged = [], now = () => clock.now, root = fs.mkdtempSync(path.join(os.tmpdir(), 'console-'));
   fs.writeFileSync(path.join(root, 'index.html'), '<title>x</title>'); fs.writeFileSync(path.join(root, '.env'), 'no'); fs.writeFileSync(path.join(root, 'key.pem'), 'no');
   const relay = createRelay({base: 'http://relay', token: ADMIN, fetchImpl: fake.fetchImpl, now});
   const db = new DatabaseSync(':memory:'), links = new DatabaseSync(':memory:');
   const coreCall = core && createCore({base: 'http://core', password: 'core-pass', fetchImpl: core});
-  const app = createConsole({db, links, relay, pools: createPools(pools), core: coreCall, platforms: coreCall && createPlatforms({core: coreCall, db, extra, now}), sendMail, root, now, log: (...line) => logged.push(line)});
+  const app = createConsole({db, links, relay, pools: createPools(pools), linkReady, core: coreCall, platforms: coreCall && createPlatforms({core: coreCall, db, extra, now}), sendMail, root, now, log: (...line) => logged.push(line)});
   const port = await new Promise(done => app.server.listen(0, '127.0.0.1', () => done(app.server.address().port)));
   t.after(async () => { await app.close(); db.close(); links.close(); fs.rmSync(root, {recursive: true, force: true}); });
   let jar = '';
@@ -533,8 +533,18 @@ test('payment methods are stored for members and bad pictures are refused', asyn
   assert.equal((await r.call('PUT', 'payment', {enabled: true, methods: []})).status, 400);
   assert.equal((await r.call('PUT', 'payment', {enabled: true, methods: [{name: '支付宝'}]})).status, 400);
   assert.equal((await r.call('PUT', 'payment', {enabled: true, methods: [{...method, qr: 'https://x/y.png'}]})).status, 400);
-  assert.deepEqual((await r.call('PUT', 'payment', {enabled: true, methods: [method]})).body, {enabled: true, methods: [method]});
+  assert.deepEqual((await r.call('PUT', 'payment', {enabled: true, methods: [method]})).body, {enabled: true, methods: [method], pending: ''});
   assert.equal(r.links.prepare("SELECT count(*) AS n FROM shared WHERE name = 'payment'").get().n, 1);
+});
+
+test('until the link service is updated, the shared settings say they do not work yet', async t => {
+  const r = await rig(t, {linkReady: async () => false}); await r.enter();
+  const items = (await r.call('GET', 'settings')).body.groups.flatMap(group => group.items);
+  assert.equal(items.find(item => item.id === 'free.auto').pending, '连接服务更新后才起作用');
+  assert.equal(items.find(item => item.id === 'retry.times').pending, undefined);
+  assert.equal((await r.call('PATCH', 'settings', {id: 'free.auto', value: false})).body.pending, '连接服务更新后才起作用');
+  assert.equal((await r.call('GET', 'payment')).body.pending, '连接服务更新后才起作用');
+  assert.equal((await r.call('GET', 'tiers')).body[0].pending, '连接服务更新后才起作用');
 });
 
 test('platforms: Copilot signs in by device code through the v8 route', async t => {

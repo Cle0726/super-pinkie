@@ -362,4 +362,10 @@ a.chip[aria-current=page]{background:var(--surface);border-color:var(--line);col
   .table.prices tr th{grid-column:1/-1;padding:0;border:0}
   .table.prices td{padding:0;border:0}
   .table.prices input.amount{width:100%}
+  .table.prices td[data-label]::before{content:attr(data-label);display:block;font-size:12px;color:var(--muted)}
+  .table.prices td.num{align-self:end}
+  .page-params .toolbar .chips{gap:0}
+  .page-params .toolbar .chip{padding:0 7px}
 }
+/* 九个导航项在手机上排得下 */
+@media(max-width:420px){.side nav{gap:0}.nav{padding:0 5px}}

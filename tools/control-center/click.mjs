@@ -88,6 +88,25 @@ await step('WorkBuddy 网页登录（不用贴）', `await tap('[data-key=add]')
 await page('#/pools/aws');
 await step('AWS：刷新、分组', `await tap('.accounts li .arow'); await tap('[data-key=refresh]'); await change(await until('[data-key=group]'), '桥')`);
 
+await page('#/params');
+await step('参数：改提醒线', `await change(await until('.setting[data-id="alert.percent"] input'), '70'); await until('.setting[data-id="alert.percent"] .saved')`);
+await step('参数：免费档开关', `await tap('.setting[data-id="free.auto"] .switch'); await until('.setting[data-id="free.auto"] .saved'); await tap('.setting[data-id="free.auto"] .switch')`);
+await step('参数：周额度和模型', `await until('.tier-card:nth-of-type(3) input'); await change($$('.tier-card input[type=number]')[2], '33'); await wait(900); await byText('.tier-card:nth-of-type(4) .btn', '保存模型'); await until('.stale .btn'); await tap('.stale .btn'); await tap(${ok}); await wait(900)`);
+await page('#/params/price');
+await step('参数：改价', `await change(await until('.table.prices input'), '3'); await until('.table.prices .saved')`);
+await page('#/params/limit');
+await step('参数：分档限流', `await tap('.setting[data-id="limit.on"] .switch'); await change($$('.tier-limit input')[2], '30'); await wait(500)`);
+await page('#/params/retry');
+await step('参数：重试、默认', `await change(await until('.setting[data-id="retry.times"] input'), '4'); await until('.setting[data-id="retry.times"] .saved'); await tap('.setting[data-id="retry.times"] .btn.quiet')`);
+await page('#/params/rotate');
+await step('参数：轮转', `const el = await until('.setting[data-id="rotate.strategy"] select'); el.value = 'fill-first'; el.dispatchEvent(new Event('change')); await until('.setting[data-id="rotate.strategy"] .saved')`);
+await page('#/params/prompt');
+await step('参数：预设提示词', `await tap('.params .switch'); fill($('.params textarea'), '回答用简体中文。'); await submit('.params form'); await until('.params .saved')`);
+await page('#/params/pay');
+await step('参数：收款方式', `await tap('[data-key=add-pay]'); const [name, account] = $$('.pay-method input'); fill(name, '支付宝'); fill(account, '测试账号'); await tap('.params .switch'); await submit('.params form'); await until('.params .saved')`);
+await page('#/channels');
+await step('线路：启停', `await tap('.route .switch'); await tap(${ok}); await wait(600); await tap('.route .switch'); await wait(600)`);
+await step('线路：参数', `await tap('.route-params'); await change(await until('dialog input[aria-label="回复长度上限"]'), '2000'); await submit('dialog form'); await gone('dialog[open]')`);
 await mock('mode=coredown');
 await page('#/pools');
 await step('内核没回应', `await until('.notice'); await until('.platforms')`);

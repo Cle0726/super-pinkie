@@ -52,7 +52,9 @@ const coreKey = item => item.key ?? item.core;
 
 const down = error => (error instanceof HttpError ? error.message : '没有回应。');
 
-export function createSettings({relay, core = null, db, links}) {
+const PENDING = '连接服务更新后才起作用';
+
+export function createSettings({relay, core = null, db, links, linkReady = async () => true}) {
   db.exec('CREATE TABLE IF NOT EXISTS kv (name TEXT PRIMARY KEY, value TEXT NOT NULL)');
   const get = (name, fallback) => { const row = db.prepare('SELECT value FROM kv WHERE name = ?').get(name); try { return row ? JSON.parse(row.value) : fallback; } catch { return fallback; } };
   const set = (name, value) => { if (value === undefined || value === null) db.prepare('DELETE FROM kv WHERE name = ?').run(name); else db.prepare('INSERT OR REPLACE INTO kv (name, value) VALUES (?, ?)').run(name, JSON.stringify(value)); };
@@ -87,12 +89,16 @@ export function createSettings({relay, core = null, db, links}) {
   const shown = (item, value) => ({id: item.id, label: item.label, type: item.type, value: value ?? null, def: item.def,
     ...(item.min !== undefined ? {min: item.min} : {}), ...(item.max !== undefined ? {max: item.max} : {}), ...(item.unit ? {unit: item.unit} : {}), ...(item.choices ? {choices: item.choices} : {}), ...(item.nullable ? {nullable: true, tier: item.tier} : {})});
 
+  // 和连接服务共用的那几项，连接服务没更新时存了也不起作用，要照实说。
+  const pending = async () => (await linkReady().catch(() => false) ? '' : PENDING);
+  const marked = async item => (ITEMS.get(item.id).shared ? {...item, pending: await pending()} : item);
   async function read() {
     const from = await sources();
-    return {groups: GROUPS.map(group => {
+    return {groups: await Promise.all(GROUPS.map(async group => {
       const error = group.items.some(item => item.core) ? from.coreError : group.items.some(item => item.opt || item.tier) ? from.optionsError : '';
-      return {id: group.id, name: group.name, error, items: group.items.map(item => shown(item, valueOf(item, from))).filter(item => !error || item.value !== null)};
-    })};
+      const items = group.items.map(item => shown(item, valueOf(item, from))).filter(item => !error || item.value !== null);
+      return {id: group.id, name: group.name, error, items: await Promise.all(items.map(marked))};
+    }))};
   }
   const valueById = id => valueOf(ITEMS.get(id), {options: null, core: new Map()});
 
@@ -127,17 +133,17 @@ export function createSettings({relay, core = null, db, links}) {
     else set(item.id, value);
     const from = await sources([item]), after = valueOf(item, from);
     if (after === undefined || JSON.stringify(after) !== JSON.stringify(value)) throw new HttpError(502, 'NOT_APPLIED', `没有生效${from.optionsError || from.coreError ? `：${from.optionsError || from.coreError}` : '。'}`);
-    return shown(item, after);
+    return marked(shown(item, after));
   }
 
   // ── 会员档位 ──
   const tierModels = () => readShared(links, 'tier.models', {});
   async function tiers() {
-    const [{weekly}, channels, members] = await Promise.all([relay.plans(), relay.channels(), relay.members()]), custom = tierModels(), free = weekly[TIERS[0]];
+    const [{weekly}, channels, members, waiting] = await Promise.all([relay.plans(), relay.channels(), relay.members(), pending()]), custom = tierModels(), free = weekly[TIERS[0]];
     return PLANS.map(plan => {
       const mine = members.filter(member => member.enabled && member.plan === plan.id);
       return {id: plan.id, name: plan.name, weekly: weekly[plan.id], defaultWeekly: plan.weekly, times: free > 0 ? Math.max(1, Math.round(weekly[plan.id] / free)) : plan.times,
-        models: custom[plan.id] ?? plan.models, defaultModels: plan.models,
+        models: custom[plan.id] ?? plan.models, defaultModels: plan.models, pending: waiting,
         lineModels: [...new Set(channels.filter(channel => channel.enabled && channel.plans.includes(plan.id)).flatMap(channel => channel.models))].sort(),
         members: mine.length, stale: mine.filter(member => member.weekly !== weekly[plan.id]).length, staleTimed: mine.filter(member => member.weekly !== weekly[plan.id] && member.expiresAt !== null).length};
     });
@@ -285,7 +291,8 @@ export function createSettings({relay, core = null, db, links}) {
 
   // ── 收款方式 ──
   const emptyPay = {enabled: false, methods: []};
-  const payment = () => readShared(links, 'payment', emptyPay);
+  const storedPay = () => readShared(links, 'payment', emptyPay);
+  const payment = async () => ({...storedPay(), pending: await pending()});
   function setPayment({enabled, methods}) {
     if (typeof enabled !== 'boolean' || !Array.isArray(methods) || methods.length > 4) throw bad('收款方式最多 4 种。');
     const clean = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '');

@@ -180,7 +180,8 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
   const pathOf = req => new URL(req.url, 'http://local').pathname.replace(/^\/pinkie\/v1(?=\/)/, '');
   async function route(req) {
     const at = `${req.method} ${pathOf(req)}`;
-    if (at === 'GET /health') { store.db.prepare('SELECT 1').get(); return {ok: true, hosts: hosts.size}; }
+    // features：中控台靠它知道这里认不认它改的会员设置。
+    if (at === 'GET /health') { store.db.prepare('SELECT 1').get(); return {ok: true, hosts: hosts.size, ...(membership ? {features: ['console-settings']} : {})}; }
     throttle(`ip:${ipOf(req)}`, perMinute * 4);
     if (/^(GET|POST) \/(signup|password)(\/|$)/.test(at)) {
       if (!signup) throw new HttpError(503, 'SIGNUP_CLOSED', '现在还不能注册。');

@@ -50,7 +50,7 @@ function control(item, mark) {
 }
 function row(item) {
   const mark = h('span', { class: 'mark' });
-  return h('div', { class: 'setting', 'data-id': item.id }, h('div', { class: 'setting-name' }, h('span', null, item.label), h('small', null, range(item))), mark, control(item, mark));
+  return h('div', { class: 'setting', 'data-id': item.id }, h('div', { class: 'setting-name' }, h('span', null, item.label), h('small', null, range(item)), item.pending && h('small', { class: 'bad' }, item.pending)), mark, control(item, mark));
 }
 const groupOf = (data, id) => data.groups.find((g) => g.id === id) || { items: [], error: '' };
 const group = (data, id, title) => {
@@ -101,6 +101,7 @@ function tierCard(tier, reload) {
             if (res.ok) { toast(`换了 ${res.data.done} 位`); reload(true); }
           } }, `换 ${due} 位`) : h('span')),
         h('div', { class: 'field top' }, h('span', null, '会员页写的模型'), models),
+        tier.pending && h('p', { class: 'bad hint' }, tier.pending),
         h('div', { class: 'actions spread' },
           h('button', { type: 'button', class: 'btn small', onclick: () => save({ models: models.value.split('\n').map((x) => x.trim()).filter(Boolean) }) }, '保存模型'),
           h('button', { type: 'button', class: 'btn small quiet', hidden: String(tier.models) === String(tier.defaultModels), onclick: () => save({ models: null }) }, '默认')),
@@ -141,7 +142,7 @@ function priceRow(item) {
       h('th', { scope: 'row' }, h('span', { class: 'mono' }, item.model), h('small', null, item.plans.length ? item.plans.map((p) => (p === 'free' ? '免费' : planName(p))).join(' ') : '只有自己的线路')),
       ...(fixed
         ? [h('td', { colspan: '2', class: 'faint' }, item.mode === 'tiered' ? '分时价' : '按次价')]
-        : [h('td', null, input), h('td', null, output)]),
+        : [h('td', { 'data-label': '输入' }, input), h('td', { 'data-label': '输出' }, output)]),
       h('td', { class: 'num' }, saved ? done() : item.mode === 'unpriced' ? h('span', { class: 'bad' }, '没定价') : h('button', { type: 'button', class: 'btn small quiet', hidden: !item.edited, onclick: () => send({ restore: true }) }, '改回原价')),
     );
   }
@@ -149,7 +150,7 @@ function priceRow(item) {
   return node;
 }
 const priceTable = (list) => (list.length
-  ? h('section', { class: 'panel' }, h('h2', null, '每百万字元价格（美元）'), h('table', { class: 'table prices' },
+  ? h('section', { class: 'panel' }, h('h2', null, '每百万 token 价格（美元）'), h('table', { class: 'table prices' },
     h('thead', null, h('tr', null, ['模型', '输入', '输出', ''].map((t) => h('th', { scope: 'col' }, t)))),
     h('tbody', null, list.map(priceRow))))
   : empty('线路上还没有模型'));
@@ -222,7 +223,7 @@ function payPanel(state) {
       Object.assign(state, res.data);
       paint(true);
     } },
-      h('div', { class: 'setting' }, h('div', { class: 'setting-name' }, h('span', null, '给会员显示'), h('small', null, '默认关 · 碧琪会员页下个版本才显示')), h('span'), flip),
+      h('div', { class: 'setting' }, h('div', { class: 'setting-name' }, h('span', null, '给会员显示'), h('small', null, '默认关 · 碧琪会员页下个版本才显示'), state.pending && h('small', { class: 'bad' }, state.pending)), h('span'), flip),
       list,
       h('div', { class: 'actions spread' },
         h('button', { type: 'button', class: 'btn small', 'data-key': 'add-pay', onclick: () => { if (methods.length >= 4) return toast('最多 4 种', { bad: true }); methods.push({ name: '', account: '', note: '', qr: '' }); draw(); } }, icon('plus'), '加一种'),
