@@ -1,10 +1,8 @@
 // 碧琪口吻的更新说明：摘要 + 「听碧琪一件件说」展开，白天/夜间/窄窗口都要摆得下。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const path = require('node:path');
 let playwright;
 try { playwright = require(process.env.PINKIE_PLAYWRIGHT_PATH || 'playwright'); } catch {}
-const ui = path.join(__dirname, '../ui/injections');
 const info = {available:true, version:'2.5.48', summary:'碧琪给自己来了一次大扫除。',
   details:['第一件','第二件','第三件<img src=x onerror=alert(1)>','第四件']};
 
@@ -14,7 +12,7 @@ test.after(async () => { await browser?.close(); });
 
 async function open(extra, width = 900) {
   if (!page) {
-    browser = await (await import('./visual/lib/real-harness.mjs')).launchRealBrowser('chromium',playwright);
+    browser = await (await import('./visual/lib/real-harness.mjs')).launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium',playwright);
     page = await browser.newPage({viewport:{width, height:820}});
   }
   // setContent 不换 window，弹窗脚本的单例守卫和闭包状态会留下来；先导航到空白页拿一个干净的 window。
@@ -22,7 +20,7 @@ async function open(extra, width = 900) {
   await page.setViewportSize({width, height:820});
   await page.setContent(`<!doctype html><html data-pinkie-platform="windows" data-laolao-mode="chat" ${extra||''}><head></head><body></body></html>`);
   await (await import('./helpers/update-dialog-native-style.mjs')).mountNativeUpdateStyle(page);
-  await page.addScriptTag({path:path.join(ui,'laolao-update-dialog.js')});
+  await (await import('./helpers/update-dialog-native-style.mjs')).bootNativeUpdater(page);
   await page.evaluate(() => { window.pywebview={api:{check_for_updates:async()=>({}),prepare_update:async()=>({}),apply_update:async()=>({})}}; });
   return page;
 }

@@ -1,159 +1,94 @@
-// P6 U3（重复代码合一，不改行为）：会话卡片两种按钮的 click 行为锁。
-// renderManageCard（pinkie.session.manage.confirm）和 appendDecisionActions（pinkie.session.card.act）
-// 各手写了一遍同样的 busy / errors / 刷新流程，只差 RPC 名和回包怎么换卡片：
-//   manage   只在 result?.card 存在时用 result.card 换；
-//   decision 总是用 result 本身换。
-// 合成一个之前先钉住：请求参数、busy 防连点、paint 次数、出错文案、切走会话后不写回。
-// 直接取 ui/injections/laolao-session-cards.js 里 cardButton … appendDecisionActions 的真实源码来跑，
-// 合并前后这个文件里的用例都应该是绿的。
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const nodeTest = require('node:test');
-// Every case is pure in-memory; a hang means a lost guard, so fail fast instead of stalling the step.
-const test = (name, fn) => nodeTest.test(name, {timeout: 5_000}, fn);
-
-const source = fs.readFileSync(path.join(__dirname, '../ui/injections/laolao-session-cards.js'), 'utf8');
-const between = (from, to) => {
-  const start = source.indexOf(from);
-  const end = source.indexOf(to, start);
-  assert.ok(start >= 0 && end > start, `找不到 ${from} … ${to}`);
-  return source.slice(start, end);
-};
-
-class Node {
-  constructor(tag, className = '', text = '') { this.tagName = tag.toUpperCase(); this.className = className; this.textContent = text; this.children = []; this.dataset = {}; this.attrs = {}; this.disabled = false; this.onclick = null; }
-  append(...nodes) { this.children.push(...nodes); }
-  setAttribute(name, value) { this.attrs[name] = value; }
+// Native renderer and actual gateway request contract. A bare acknowledgement
+// must no longer replace a card blindly: authoritative confirmation is required.
+const assert=require('node:assert/strict');
+const {test}=require('node:test');
+const proposal={id:'p',kind:'proposal',state:'pending',title:'合成提案',summary:'合成',initiation:'own_initiative'};
+const manage={id:'m',kind:'manage',state:'pending',actionName:'改名',action:'rename',target:'agent:project:other',targetTitle:'旧名',title:'新名'};
+const cardError='没有收到有效的卡片确认，请刷新后再试。';
+const frames=page=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+async function open(t,card){
+  const {nativeCardPage}=await import('./helpers/native-session-cards.mjs');
+  const h=await nativeCardPage(t,{cards:[card,{id:'other',kind:'report',title:'另一张卡片',text:'不可覆盖',childKey:'agent:project:other-card'}]});
+  h.box=h.card(card.id);h.primary=h.box.locator('.pinkie-session-card__primary');h.secondary=h.box.locator('.pinkie-session-card__secondary');
+  h.actionCalls=()=>h.page.evaluate(()=>window.cardProbe.calls.filter(x=>/card\.act$|manage\.confirm$/.test(x[0])));
+  h.respond=payload=>h.page.evaluate(payload=>window.cardProbe.pending.shift().resolve(payload),payload);
+  return h;
 }
-const walk = (node, out = []) => { for (const c of node.children) { out.push(c); walk(c, out); } return out; };
-const buttons = (node) => walk(node).filter((n) => n.tagName === 'BUTTON');
-const errorTexts = (node) => walk(node).filter((n) => n.className === 'pinkie-session-card__error').map((n) => n.textContent);
-
-function load() {
-  const log = [];
-  const pending = [];
-  const busy = new Set();
-  const errors = new Map();
-  const context = {
-    el: (tag, className = '', text = '') => new Node(tag, className, text),
-    link: () => new Node('a'),
-    proposalState: () => 'pending',
-    cardActions: (card) => card.actions,
-    manageSummary: () => '改名',
-    manageLabels: {},
-    paint: () => log.push('paint'),
-    request: (method, params, timeout) => {
-      // params is built inside the vm (another realm); copy it so strict deepEqual compares values only.
-      log.push(['request', method, JSON.parse(JSON.stringify(params)), timeout]);
-      return new Promise((resolve, reject) => pending.push({resolve, reject}));
-    },
-    busy, errors,
-    window: {PinkieSessionList: {invalidate: () => log.push('invalidate')}},
-  };
-  const code = `(() => { let selected = '', data = null;\n${between('  function cardButton(', '\n  function renderMetreRoleDraft(')}\n` +
-    `return {renderManageCard, appendDecisionActions, set(s, d) { selected = s; data = d; }, get data() { return data; }}; })()`;
-  const api = vm.runInNewContext(code, context, {filename: 'laolao-session-cards.js'});
-  return {api, log, pending, busy, errors};
-}
-
-const tick = () => new Promise((r) => setImmediate(r));
-const card = (extra = {}) => ({id: 'c1', actions: [['run', '确认改名'], ['dismiss', '不用了']], ...extra});
-
-function manage(env, key = 'k1') { return env.api.renderManageCard(card({kind: 'manage', target: 't'}), key); }
-function decision(env, key = 'k1') { const actions = new Node('div'); env.api.appendDecisionActions(actions, card({actions: [['start', '开始'], ['dismiss', '不用了']]}), key); return actions; }
-
-for (const [kind, render, method, action] of [
-  ['manage', manage, 'pinkie.session.manage.confirm', 'run'],
-  ['decision', decision, 'pinkie.session.card.act', 'start'],
-]) {
-  test(`${kind}：点主键发 ${method}，先 busy + paint，回来后清 busy、刷新列表、再 paint`, async () => {
-    const env = load();
-    const old = {id: 'c1', v: 'old'}, other = {id: 'c2'};
-    env.api.set('k1', {cards: [old, other]});
-    const [primary, secondary] = buttons(render(env));
-    assert.equal(primary.className, 'pinkie-session-card__button pinkie-session-card__primary');
-    assert.equal(secondary.className, 'pinkie-session-card__button pinkie-session-card__secondary');
-    assert.equal(primary.disabled, false);
-    const clicked = primary.onclick();
-    assert.deepEqual(env.log, ['paint', ['request', method, {key: 'k1', id: 'c1', action}, 45_000]]);
-    assert.ok(env.busy.has('c1'));
-    // 请求还没回来时再点（任一个键）都不发第二个请求。不 await：防连点要是丢了，第二个请求
-    // 永远不回，await 会把用例挂住，而这里要的是红。
-    secondary.onclick(); primary.onclick();
-    await tick();
-    assert.equal(env.log.filter((e) => e[0] === 'request').length, 1, '请求途中再点不能再发请求');
-    const fresh = {id: 'c1', v: 'new'};
-    env.pending[0].resolve(kind === 'manage' ? {card: fresh} : fresh);
-    await clicked;
-    assert.deepEqual(env.log.slice(2), ['invalidate', 'paint']);
-    assert.equal(env.busy.size, 0);
-    assert.deepEqual(env.api.data.cards, [fresh, other]);
-    // busy 时重画出来的键是禁用的。
-    env.busy.add('c1');
-    assert.ok(buttons(render(env)).every((b) => b.disabled));
+for(const [card,method,action,terminal] of [[manage,'pinkie.session.manage.confirm','run','done'],[proposal,'pinkie.session.card.act','start','started']]){
+  test(card.kind+'：发准参数，busy 禁用两键且防连点，严格终态替换',{timeout:90000},async t=>{
+    const h=await open(t,card);
+    assert.equal(await h.primary.isDisabled(),false);
+    const before=await h.box.elementHandle();
+    const untouched=await h.card('other').elementHandle();
+    await h.primary.click();
+    assert.equal(await before.evaluate(el=>el.isConnected),false,'first repaint enters busy state');
+    await h.page.waitForFunction(()=>window.cardProbe.pending.length===1);
+    assert.deepEqual(await h.actionCalls(),[[method,{key:h.key,id:card.id,action},45000]]);
+    assert.equal(await h.primary.isDisabled(),true);assert.equal(await h.secondary.isDisabled(),true);
+    await h.box.evaluate(el=>{for(const b of el.querySelectorAll('button')){if(b.className.includes('__primary')||b.className.includes('__secondary'))b.click()}});
+    assert.equal((await h.actionCalls()).length,1);
+    const busyCard=await h.box.elementHandle();
+    const fresh={...card,state:terminal};
+    await h.respond(card.kind==='manage'?{card:fresh}:fresh);
+    await h.page.waitForFunction(({id,terminal})=>document.querySelector('[data-session-card="'+id+'"]')?.dataset.state===terminal,{id:card.id,terminal});
+    assert.equal(await busyCard.evaluate(el=>el.isConnected),false,'second repaint shows receipt');
+    assert.equal(await untouched.evaluate(el=>el===document.querySelector('[data-session-card=other]')),true,'unrelated card stays mounted');
+    assert.equal(await h.card('other').locator('.pinkie-session-card__body').innerText(),'不可覆盖');
+    assert.equal(await h.primary.count(),0);assert.equal(await h.secondary.count(),0);
+    assert.equal(await h.page.evaluate(()=>window.cardProbe.invalidations),1,'successful receipt invalidates the list once');
   });
-
-  test(`${kind}：出错时记文案（没有 message 用兜底），清 busy，下次重画带出错误`, async () => {
-    for (const [error, text] of [[new Error('网关断了'), '网关断了'], [new Error(''), '这次没有完成，请再试一次']]) {
-      const env = load();
-      env.api.set('k1', {cards: [{id: 'c1'}]});
-      const clicked = buttons(render(env))[0].onclick();
-      env.pending[0].reject(error);
-      await clicked;
-      assert.equal(env.errors.get('c1'), text);
-      assert.equal(env.busy.size, 0);
-      assert.deepEqual(env.log.slice(2), ['paint'], '出错不刷新列表');
-      assert.deepEqual(errorTexts(render(env)), [text]);
-      // 再点一次先把旧错误清掉。
-      buttons(render(env))[0].onclick();
-      assert.equal(env.errors.has('c1'), false);
+  test(card.kind+'：失败保留卡片、显示错误和兜底，重试清除错误',{timeout:90000},async t=>{
+    const h=await open(t,card);
+    for(const [message,text] of [['网关断了','网关断了'],['','这次没有完成，请再试一次']]){
+      await h.primary.click();
+      const before=await h.page.evaluate(()=>window.cardProbe.calls.length);
+      await h.page.evaluate(msg=>window.cardProbe.pending.shift().reject(new Error(msg)),message);
+      await h.box.getByText(text,{exact:true}).waitFor({state:'visible'});
+      assert.equal(await h.box.getAttribute('data-state'),'pending');assert.equal(await h.primary.isDisabled(),false);
+      assert.equal(await h.page.evaluate(()=>window.cardProbe.invalidations),0,'failed action cannot invalidate list');
+      assert.equal(await h.page.evaluate(n=>window.cardProbe.calls.slice(n).length,before),0,'failed action cannot request list or repaint another session');
+    }
+    await h.primary.click();assert.equal(await h.box.locator('.pinkie-session-card__error').count(),0);
+    await h.respond(card.kind==='manage'?{card:{...card,state:terminal}}:{...card,state:terminal});
+  });
+  test(card.kind+'：切会话后旧按钮和迟到回包均不能写新会话',{timeout:90000},async t=>{
+    const h=await open(t,card);
+    for(const outcome of ['resolve','reject']){
+      const old=await h.primary.elementHandle();
+      await h.primary.click();
+      const callsBefore=(await h.actionCalls()).length;
+      const select=key=>h.page.evaluate(key=>{const url=new URL(location.href);url.searchParams.set('session',key);history.replaceState(null,'',url);window.dispatchEvent(new Event('pinkie:session-selected'))},key);
+      await select('agent:project:other');
+      await h.box.waitFor({state:'detached'});
+      await old.evaluate(el=>el.click());
+      assert.equal((await h.actionCalls()).length,callsBefore);
+      if(outcome==='resolve')await h.respond(card.kind==='manage'?{card:{...card,state:terminal}}:{...card,state:terminal});
+      else await h.page.evaluate(()=>window.cardProbe.pending.shift().reject(new Error('stale failure')));
+      await frames(h.page);
+      assert.equal(await h.box.count(),0);assert.equal(await h.page.locator('.pinkie-session-card__error').count(),0);
+      await select(h.key);
+      await h.box.waitFor({state:'attached'});
+      assert.equal(await h.box.getAttribute('data-state'),'pending');
+      assert.equal(await h.primary.isDisabled(),false,'stale response must not leave busy state');
     }
   });
-
-  test(`${kind}：不是当前会话不发请求；请求途中切走会话，回来后不写卡片、不记错、不重画`, async () => {
-    const env = load();
-    env.api.set('k2', {cards: [{id: 'c1'}]});
-    await buttons(render(env, 'k1'))[0].onclick();
-    assert.deepEqual(env.log, []);
-    for (const outcome of ['resolve', 'reject']) {
-      const run = load();
-      const before = {id: 'c1', v: 'old'};
-      run.api.set('k1', {cards: [before]});
-      const clicked = buttons(render(run))[0].onclick();
-      run.api.set('k2', run.api.data);
-      if (outcome === 'resolve') run.pending[0].resolve(kind === 'manage' ? {card: {id: 'c1', v: 'new'}} : {id: 'c1', v: 'new'});
-      else run.pending[0].reject(new Error('x'));
-      await clicked;
-      assert.deepEqual(run.api.data.cards, [before], outcome);
-      assert.equal(run.errors.size, 0, outcome);
-      assert.equal(run.busy.size, 0, outcome);
-      assert.deepEqual(run.log.filter((e) => e === 'paint'), ['paint'], `${outcome}：只有点下去那一次 paint`);
-      assert.equal(run.log.includes('invalidate'), outcome === 'resolve', outcome);
+  test(card.kind+'：裸 ACK 必须经同会话权威唯一终态确认，畸形/重复/外卡/未终态均拒绝',{timeout:90000},async t=>{
+    const h=await open(t,card);
+    for(const [payload,snapshot] of [[{ok:true},[card]],[{ok:true},[{...card,id:'foreign',state:terminal}]],[{ok:true},[{...card,state:terminal},{...card,state:terminal}]],[{ok:true,card:{...card,id:'foreign',state:terminal}},[{...card,state:terminal}]]]){
+      await h.primary.click();
+      const before=await h.page.evaluate(()=>window.cardProbe.calls.length);
+      await h.page.evaluate(snapshot=>{window.cardProbe.cards=snapshot},snapshot);
+      await h.respond(payload);
+      await h.box.getByText(cardError,{exact:true}).waitFor({state:'visible'});
+      assert.equal(await h.box.getAttribute('data-state'),'pending');
+      assert.equal(await h.primary.isDisabled(),false);
+      const calls=await h.page.evaluate(n=>window.cardProbe.calls.slice(n),before);
+      if(Object.keys(payload).length===1)assert.deepEqual(calls,[[card.kind==='manage'?'pinkie.session.manage.cards':'pinkie.session.cards',{key:h.key},null]]);
+      else assert.deepEqual(calls,[],'malformed modern receipt must not downgrade to bare ack');
     }
+    await h.primary.click();
+    await h.page.evaluate(card=>{window.cardProbe.cards=[card]}, {...card,state:terminal});
+    await h.respond({ok:true});
+    await h.page.waitForFunction(({id,terminal})=>document.querySelector('[data-session-card="'+id+'"]')?.dataset.state===terminal,{id:card.id,terminal});
   });
 }
-
-test('两种卡片换卡片的规则不同：manage 回包没有 card 就不换，decision 总是用回包本身换', async () => {
-  const env = load();
-  const old = {id: 'c1', v: 'old'};
-  env.api.set('k1', {cards: [old]});
-  let clicked = buttons(manage(env))[0].onclick();
-  env.pending[0].resolve({ok: true});
-  await clicked;
-  assert.deepEqual(env.api.data.cards, [old]);
-  assert.equal(env.api.data.cards[0], old);
-  clicked = buttons(decision(env))[0].onclick();
-  env.pending[1].resolve({ok: true});
-  await clicked;
-  assert.deepEqual(env.api.data.cards, [{ok: true}]);
-  // data 为空时两种都不写、不报错。
-  env.api.set('k1', null);
-  clicked = buttons(decision(env))[0].onclick();
-  env.pending[2].resolve({id: 'c1'});
-  await clicked;
-  assert.equal(env.api.data, null);
-  assert.equal(env.errors.size, 0);
-  await tick();
-});

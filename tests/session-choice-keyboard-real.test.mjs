@@ -1,9 +1,8 @@
 // Real keyboard events, isolated composer. A selection or a preferences write is a test failure.
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {after, before, test} from 'node:test';
 import {playwright} from '../tools/study-desk/harness.mjs';
-const source = readFileSync(new URL('../ui/injections/laolao-session-tools.js', import.meta.url), 'utf8');
+import {aliasNativeSessionPanes, bootNativeSessionTools} from './helpers/native-session-tools-fixture.mjs';
 const chip = '.pinkie-chip--mode', menu = '.pinkie-style-menu', option = menu + ' [role="menuitemradio"]';
 let browser;
 before(async () => {
@@ -12,28 +11,36 @@ before(async () => {
 after(async () => { await browser?.close(); });
 
 async function fixture(t, mode = 'project') {
-  const page = await browser.newPage();
+  const page = await browser.newPage({serviceWorkers:'block'});
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/*', route => {
     if (route.request().isNavigationRequest() && new URL(route.request().url()).origin === 'https://test.invalid') {
-      return route.fulfill({contentType: 'text/html', body: '<openclaw-chat-pane active><div class="agent-chat__composer-controls"></div></openclaw-chat-pane><button id="outside">After</button>'});
+      return route.fulfill({contentType: 'text/html', body: '<div data-test-pane active><div class="agent-chat__composer-controls"></div></div><button id="outside">After</button>'});
     }
-    errors.push('unexpected request'); return route.abort();
+    errors.push('unexpected request: ' + new URL(route.request().url()).pathname); return route.abort();
   });
   t.after(async () => {
     try { assert.deepEqual(errors, []); assert.deepEqual(await page.evaluate(() => window.calls), []); }
     finally { await page.close(); }
   });
   await page.goto('https://test.invalid/?session=agent:' + mode + ':dashboard:choice');
+  await aliasNativeSessionPanes(page);
   await page.evaluate(current => {
     document.documentElement.dataset.laolaoMode = current;
+    localStorage.setItem('laolao:active-mode', current);
+    localStorage.setItem('laolao.workspaceMode.v1', current);
+    document.querySelector('openclaw-chat-pane').state = {sessionKey: new URL(location.href).searchParams.get('session')};
     window.calls = [];
     window.__laolaoSidebar = {mode: current, async gwRequest(method) {
-      // Delayed startup cleanup may read the (empty) temporary session list on slower engines.
+      // Full packaged boot may make these read-only initial queries. Keep
+      // every selection or write (including any prefs.set) a strict failure.
       if (method === 'pinkie.session.temp.list') return {ok: true, keys: []};
-      if (method !== 'pinkie.session.prefs.get') window.calls.push(method);
+      const reads = ['pinkie.session.prefs.get','pinkie.shell.config.get','pinkie.feedback.status',
+        'thread.events.replay','pinkie.modelSetup.list','pinkie.usage.get','pinkie.session.cards',
+        'sessions.list','pinkie.session.lineage','pinkie.session.manage.cards','pinkie.artifacts.list','pinkie.guard.metreStatus','pinkie.toolTrace.list'];
+      if (!reads.includes(method)) window.calls.push(method);
       return {ok: true, web: false, pace: 'fast'};
     }};
     document.addEventListener('click', e => {
@@ -42,7 +49,8 @@ async function fixture(t, mode = 'project') {
       }
     }, true);
   }, mode);
-  await page.addScriptTag({content: source});
+  await bootNativeSessionTools(page);
+  await page.evaluate(() => window.PinkieSessionTools.paintChips(true));
   await page.locator(chip).waitFor();
   return {page, opener: page.locator(chip), list: page.locator(menu), items: page.locator(option),
     press: key => page.keyboard.press(key),

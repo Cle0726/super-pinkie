@@ -180,11 +180,13 @@ test('retired prefs file is absent, native gear suppression, legacy CSS scope an
    assert.equal(f,'laolao-metre-skin.css',f);
    for(const line of source.split('\n').filter(l=>/--metre-chat-(fs|lh)/.test(l)))assert.match(line,/^html\[data-laolao-mode="metre"\]/);
  }
- const tools=read('ui/injections/laolao-session-tools.js');
- assert.match(tools,/const panel = el\('div', 'pinkie-mention'\);[\s\S]*?document\.body\.append\(panel\);/);
- assert.match(tools,/el\('div', 'pinkie-mention__item'\)/);
- assert.match(tools,/el\('div', 'pinkie-mention__empty'/);
- assert.match(tools,/document\.addEventListener\('keydown', event => \{[\s\S]*?event\.key === 'Enter' \|\| event\.key === 'Tab'[\s\S]*?pick\(mentionUi\.active\)[\s\S]*?\}, true\);/);
+ const {nativeSessionToolsCode}=await import('./helpers/native-session-tools-fixture.mjs');
+ const tools=await nativeSessionToolsCode();
+ assert.match(tools,/let ([\w$]+)=[\w$]+\.el\(`div`,`pinkie-mention`\);[^;]+?\1\.hidden=!0,[\w$]+\.body\.append\(\1\)/);
+ assert.match(tools,/\.el\(`div`,`pinkie-mention__item`\)/);
+ assert.match(tools,/\.el\(`div`,`pinkie-mention__empty`/);
+ assert.match(tools,/\(([\w$]+)\.key===`Enter`\|\|\1\.key===`Tab`\)\&\&!\1\.isComposing\&\&\1\.keyCode!==229[^}]+?\.stopImmediatePropagation\(\),[\w$]+\.panel\.hidden\|\|[\w$]+\([\w$]+\.active\)/);
+ assert.match(tools,/([\w$]+)=([\w$]+)=>\{let [\w$]+=[\w$]+\(\2\);if\(![\w$]+\)return;[^}]+?\2\.key===`ArrowDown`[\s\S]+?\2\.key===`Enter`\|\|\2\.key===`Tab`[\s\S]+?\.addEventListener\(`keydown`,\1,!0\)/);
  for(const f of ['laolao-resume.js','laolao-immersion.js','laolao-companion.js']){
    assert.match(read('ui/injections/'+f),/document\.addEventListener\("keydown", \((?:e|event)\) => \{\n\s+if \((?:e|event)\.key !== "Enter"/,f);
  }

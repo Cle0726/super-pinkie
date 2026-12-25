@@ -5,59 +5,10 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 
 const ROOT = path.join(__dirname, '..');
 const INJ = 'ui/injections/';
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
-
-function fakeCtx(fills) {
-  const props = {};
-  return new Proxy({}, {
-    get(_, key) {
-      if (key in props) return props[key];
-      if (key === 'fillRect') return () => fills.push(props.fillStyle);
-      if (key === 'createLinearGradient') return () => ({addColorStop() {}});
-      return () => {};
-    },
-    set(_, key, value) { props[key] = value; return true; },
-  });
-}
-
-function env({attrs = {}, systemDark = false} = {}) {
-  const listeners = {}, timers = [], fills = [];
-  const root = {
-    getAttribute: (name) => attrs[name] ?? null, hasAttribute: (name) => name in attrs,
-    setAttribute: (name, value) => { attrs[name] = String(value); }, dataset: {},
-  };
-  const element = (tag) => ({
-    tag, style: {}, setAttribute() {}, append() {}, remove() {},
-    getContext: tag === 'canvas' ? () => fakeCtx(fills) : undefined,
-  });
-  const window = {
-    addEventListener: (name, fn) => (listeners[name] ??= []).push(fn), dispatchEvent() {},
-    matchMedia: (query) => ({matches: systemDark && /prefers-color-scheme:\s*dark/.test(query)}),
-    innerWidth: 1440, innerHeight: 820, devicePixelRatio: 1,
-  };
-  const document = {
-    documentElement: root, hidden: false, readyState: 'complete', body: {append() {}},
-    addEventListener: (name, fn) => (listeners['doc:' + name] ??= []).push(fn),
-    querySelector: () => null, querySelectorAll: () => [], createElement: element,
-  };
-  let clock = 0;
-  const ctx = {
-    window, document, console, Date, Math, JSON, Map, Set, WeakMap, Promise, Error, Object, Event: class {}, CustomEvent: class {},
-    performance: {now: () => (clock += 100)},
-    requestAnimationFrame: (fn) => { Promise.resolve().then(() => fn(0)); return 1; },
-    setTimeout: (fn, ms) => { timers.push({fn, ms}); return timers.length; }, clearTimeout() {}, setInterval: () => 0,
-  };
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  return {ctx, window, attrs, timers, listeners, fills};
-}
-const load = (e, files) => { for (const file of files) vm.runInContext(read(INJ + file), e.ctx, {filename: file}); return e; };
-
-const LIGHT_BG = '#F7F6F3', DARK_BG = '#151514';
 
 test('B82: Metre 过场的底色只跟 data-pinkie-night 走，保存浅色 + 系统深色时仍是浅色', async t => {
   const {assertNativeLiveTransitionTheme}=await import('./helpers/metre-transition.mjs');
@@ -83,16 +34,22 @@ test('B82: Metre 的脚本和样式都不自己读系统外观（统一由 laola
 });
 
 test('B82: 深浅色一切换，空闲的像素猫当场重画，不等下次眨眼', async t => {
-  const {nativeCatFrames} = await import('./helpers/metre-cat-frames.mjs');
-  const {data} = await nativeCatFrames(t);
-  const fixture = env();
-  fixture.ctx.LaolaoMetreCat = data;
-  fixture.window.LaolaoMetreCat = data;
-  const e = load(fixture, ['laolao-metre-cat.js']);
-  assert.ok(e.listeners['pinkie:night']?.length, '猫要听 pinkie:night');
-  e.listeners['pinkie:motion-change'][0]();   // 先排上一拍（空闲时是一个长定时器）
-  const before = e.timers.length;
-  for (const fn of e.listeners['pinkie:night']) fn({detail: true});
-  const fresh = e.timers.slice(before);
-  assert.ok(fresh.some((t) => t.ms === 0), '切换后要撤掉长定时器、立刻重画');
+  const {nativeCatController} = await import('./helpers/metre-native-cat.mjs');
+  const page=await nativeCatController(t);
+  const state=await page.evaluate(()=>{
+    const p=catProbe, before=p.draws, oldDelay=p.pending?.delay;
+    document.documentElement.setAttribute('data-pinkie-night','');
+    window.dispatchEvent(new Event('pinkie:night'));
+    const fresh=p.pending?.delay;
+    p.fire();
+    const canvas=document.querySelector('.pk-metre-perch canvas'), actual=[...canvas.getContext('2d').getImageData(0,0,32,32).data];
+    const expected=document.createElement('canvas');expected.width=32;expected.height=32;
+    const ctx=expected.getContext('2d');
+    LaolaoMetreCat.draw(ctx,LaolaoMetreCat.STATES.idle.frames[0],2,{dark:true});
+    return {before,draws:p.draws,oldDelay,fresh,actual,expected:[...ctx.getImageData(0,0,32,32).data]};
+  });
+  assert.ok(state.oldDelay>1000,'切换前空闲猫有长定时器');
+  assert.equal(state.fresh,0,'切换后要撤掉长定时器、立刻重画');
+  assert.ok(state.draws>state.before,'切换后实际重画');
+  assert.deepEqual(state.actual,state.expected,'立即画深色的批准帧');
 });

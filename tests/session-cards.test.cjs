@@ -19,7 +19,7 @@ before(async (t) => {
   installed = installRealControlUi();
   server = await startRealUiServer({controlUiDir: installed.controlUiDir, runDir: installed.runDir, ports: [0]});
   assert.notEqual(server.port, 18789);
-  browser = await launchRealBrowser();
+  browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   const nativeOnly = {
     async newContext(options) {
       const ctx = await browser.newContext(options);

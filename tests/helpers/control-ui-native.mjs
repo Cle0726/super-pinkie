@@ -38,17 +38,31 @@ async function routeControlAssets(page, root, origin) {
 
 // Inline styles need absolute asset URLs when the fixture origin is opaque or
 // differs from the stylesheet's directory. Preserve data and fragment URLs.
-function resolveStyleUrls(content, url) {
+let cachedCodiconCss;
+function readCodiconCss() {
+  if (cachedCodiconCss === undefined) {
+    cachedCodiconCss = fs.readFileSync(path.join(productUi, 'injections/laolao-vendor-codicons/codicon.css'), 'utf8');
+  }
+  return cachedCodiconCss;
+}
+
+function resolveStyleUrls(content, url, {inlineCodicon = false} = {}) {
   const absolute = value => /^(?:[a-z]+:|#)/i.test(value) ? value : new URL(value, url).href;
   return content
-    .replace(/url\((["']?)([^"'()]+)\1\)/gi, (_, quote, value) => 'url("' + absolute(value) + '")')
-    .replace(/(@import\s*)(["'])([^"']+)\2/gi, (_, prefix, quote, value) => prefix + '"' + absolute(value) + '"');
+    .replace(/@import\s*(["'])([^"']+)\1\s*;/gi, (_, quote, value) => {
+      const target = new URL(value, url);
+      if (inlineCodicon && target.pathname === '/laolao-vendor-codicons/codicon.css') {
+        return resolveStyleUrls(readCodiconCss(), target, {inlineCodicon: false});
+      }
+      return '@import "' + target.href + '";';
+    })
+    .replace(/url\((["']?)([^"'()]+)\1\)/gi, (_, quote, value) => 'url("' + absolute(value) + '")');
 }
 
 // Mount the actual bundled styles without booting native JS, for fixtures
 // that deliberately isolate a component. Optional text supports CSS negative
 // controls without changing asset routing or weakening their assertions.
-export async function mountControlStyles(page, css) {
+export async function mountControlStyles(page, css, {inlineStyles = false} = {}) {
   const {root, styles} = await controlAssets();
   const origin = new URL(page.url()).origin;
   const assetOrigin = origin === 'null' ? fixtureOrigin : origin;
@@ -61,8 +75,8 @@ export async function mountControlStyles(page, css) {
     const url = new URL(href, assetOrigin);
     // WebKit truncates large intercepted CSS. Inline the same source and
     // keep both imported CSS and relative assets rooted at their original URL.
-    if (origin === 'null' || page.context().browser()?.browserType().name() === 'webkit') {
-      await page.addStyleTag({content: resolveStyleUrls(await controlStyleText(href), url)});
+    if (inlineStyles || origin === 'null' || page.context().browser()?.browserType().name() === 'webkit') {
+      await page.addStyleTag({content: resolveStyleUrls(await controlStyleText(href), url, {inlineCodicon: inlineStyles})});
     } else {
       await page.addStyleTag({url: url.href});
     }
@@ -70,7 +84,7 @@ export async function mountControlStyles(page, css) {
 }
 
 // Keep the fixture DOM and localStorage, but run the actual bundled boot registry.
-export async function bootControlUi(page, ready) {
+export async function bootControlUi(page, ready, {inlineStyles = false} = {}) {
   const {entry} = await controlAssets();
   if (new URL(page.url()).origin === 'null') {
     // Static about:blank fixtures need a document origin for the native boot
@@ -80,7 +94,9 @@ export async function bootControlUi(page, ready) {
     await page.route(url, route => route.fulfill({contentType: 'text/html; charset=utf-8', body}), {times: 1});
     await page.goto(url);
   }
-  await mountControlStyles(page);
+  // An explicit fixture can inline the same compiled stylesheet to avoid
+  // depending on a link-load event after the about:blank origin transition.
+  await mountControlStyles(page, undefined, {inlineStyles});
   if (!await page.evaluate(() => !!window.Pinkie?.domWatch)) await page.addScriptTag({path: path.join(productUi, 'injections/laolao-dom-watch.js')});
   await page.addScriptTag({type: 'module', url: new URL(entry, page.url()).href});
   await page.waitForFunction(ready, null, {timeout: 5000});

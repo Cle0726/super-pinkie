@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {after, before, describe, test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {
   installRealControlUi, launchRealBrowser, openRealScenePage, REPO_ROOT, startRealUiServer,
 } from './visual/lib/real-harness.mjs';
@@ -149,8 +150,8 @@ describe('子页面返回与演示工具设置（隔离真实 UI）', () => {
   });
 
   test('激光笔：靠边打开、缩窗、滚到底部后仍可选色和关闭', {timeout: 60000}, async t => {
-    // Isolate production page-tools + laser-pointer injections from cle-core native laser boot.
-    const context = await browser.newContext({viewport: {width: 1280, height: 800}});
+    // Run the actual Core boot registry on the isolated settings fixture.
+    const context = await browser.newContext({viewport: {width: 1280, height: 800}, serviceWorkers: 'block'});
     t.after(() => context.close());
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
@@ -162,10 +163,7 @@ describe('子页面返回与演示工具设置（隔离真实 UI）', () => {
       : route.abort());
     await page.goto(url);
     await page.setContent('<!doctype html><html data-theme-mode="light"><body></body></html>');
-    await mountPageToolsStyles(page);
-    await page.addScriptTag({path: injection('laolao-page-tools.js')});
-    await page.addScriptTag({path: injection('laolao-laser-pointer.js')});
-    await page.waitForFunction(() => !!window.__laolaoLaser);
+    await bootControlUi(page, () => !!window.__pinkieLaserNative && !!window.__laolaoLaser);
     await page.evaluate(() => {
       const anchor = document.createElement('button');
       anchor.style.cssText = 'position:fixed;right:0;top:45%;width:20px;height:20px';

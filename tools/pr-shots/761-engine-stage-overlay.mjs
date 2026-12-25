@@ -77,12 +77,9 @@ try {
       await page.evaluate(() => window.__pinkieMetreBoard?.close?.());
       await page.locator('.pk-eng-stage').waitFor({timeout: 15_000});
       await page.waitForFunction(() => document.documentElement.dataset.pkEngineTitle, null, {timeout: 10_000});
-      // 运行条默认 1 秒一拍才第一次画：手动催一次。第一次 render() 里 pinkie:run-view 先派发，
-      // 这时 .pk-run__body 还没建好（build() 在 dispatch 之后才跑），猫脚本的 mount() 接不到芯片；
-      // 第二次 render() 时 bar 已经在，mount() 成功挂上芯片，但这一轮记忆条数在第一次就已经取过
-      // （laolao-metre-cat.js 的 d.key !== memoryFor 这条门槛已经关上），芯片还是空的。
-      // 照 laolao-metre-cat.js 自己监听的 pinkie:gateway-event（metre_memory 工具用完）补一次真实触发，
-      // 这条路径不看门槛、直接重新读条数，芯片才画上数字——和真实「引擎用过记忆工具」时同一条路径。
+      // 运行条先发布 run-view 再挂载本体；补发一次，让原生猫的记忆控制器重新绑定当前
+      // .pk-run__body。随后走真实的 metre_memory 工具结果事件，刷新合成网关里的 stats，
+      // 仍验证「引擎用过记忆工具」时的显示行为，不直接写芯片文本。
       await page.evaluate(() => window.__pinkieRunStatus?.render?.(true));
       await page.evaluate(() => window.__pinkieRunStatus?.render?.(true));
       await page.evaluate(() => window.dispatchEvent(new CustomEvent('pinkie:gateway-event', {detail: {payload: {stream: 'tool', data: {phase: 'result', name: 'metre_memory'}}}})));

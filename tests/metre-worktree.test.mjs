@@ -5,13 +5,14 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const inj = (f) => fileURLToPath(new URL('../ui/injections/' + f, import.meta.url));
 const read = (f) => fs.readFileSync(inj(f), 'utf8');
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+const launch = () => launchRealBrowser(engine, playwright());
 
 const LONG = '一个很长很长的会话标题用来看省略号先省哪一段'.repeat(2);
 const WORKTREES = [
@@ -46,8 +47,7 @@ async function open(browser, mode, reply) {
       window.calls.push([method, params]); return reply === 'fail' ? Promise.reject(new Error('x')) : Promise.resolve(reply); }};
     window.PinkieSessionList = {sessionStatus: () => ''};
   }, reply);
-  await p.addScriptTag({path: inj('laolao-metre-list.js')});
-  await bootControlUi(p, () => !!customElements.get('openclaw-app-sidebar'));
+  await bootControlUi(p, () => !!customElements.get('openclaw-app-sidebar') && typeof window.PinkieMetreList?.decorate === 'function');
   await p.evaluate(async () => {
     const sidebar = document.createElement('openclaw-app-sidebar');
     sidebar.hidden = true;
@@ -227,7 +227,8 @@ test(`Metre worktree tags: gateway error shows nothing; other modes never call o
 
 test('侧栏列表通过内核接口标注工作树，不重复注入脚本或样式', () => {
   for (const name of ['laolao-head.fragment.html', 'regions.json']) {
-    assert.doesNotMatch(read(name), /laolao-metre-worktree\.(?:js|css)/);
+    assert.doesNotMatch(read(name), /laolao-metre-worktree\.(?:js|css)|laolao-metre-list\.js/);
   }
-  assert.match(read('laolao-metre-list.js'), /window\.PinkieMetreWorktree\?\.mark\(groups\);/);
+  // The real decorator + real worktree API contract is exercised above: the tag appears
+  // only after decorate(), and worktrees.list is called exactly once.
 });

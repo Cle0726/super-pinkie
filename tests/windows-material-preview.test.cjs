@@ -1,40 +1,22 @@
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
 const {test} = require('node:test');
-
-const source = fs.readFileSync(path.join(__dirname, '../ui/injections/laolao-material-preview.js'), 'utf8');
-const start = source.indexOf('const requestSidebarPreview = ');
-const end = source.indexOf('const runFileAction = ', start);
-assert.ok(start >= 0 && end > start);
-
-function create(platform, nativePreview) {
-  const posted = [];
-  const events = new Map();
-  const window = {
-    pywebview: nativePreview ? {api:{preview_material(){}}} : undefined,
-    webkit:{messageHandlers:{laolaoBrowserWorkspace:{postMessage:p=>posted.push(p)}}},
-    addEventListener:(name, fn)=>events.set(name, fn),
-    removeEventListener:name=>events.delete(name),
-    setTimeout, clearTimeout,
-  };
-  const document = {documentElement:{dataset:{pinkiePlatform:platform}}};
-  const request = vm.runInNewContext(`(() => {const sidebarPreviews = new Map(); ${source.slice(start,end)} return requestSidebarPreview;})()`, {window,document,Map,Promise,Error});
-  return {request,posted,events};
-}
-
-test('Windows retains the validated local-material viewer when the browser bridge exists', async () => {
-  const h = create('windows', true);
-  assert.equal(await h.request({path:'C:/Users/test/report.txt'}), false);
-  assert.equal(h.posted.length, 0, 'local file paths are not sent to the external web browser');
-  assert.match(source, /else openPreview\(rail, target\)/, 'false returns to the existing native material preview');
+test('Windows retains the validated local-material viewer when the browser bridge exists', async t => {
+  const {materialBrowser, materialFixture} = await import('./helpers/material-preview-native.mjs');
+  const browser = await materialBrowser(t);
+  const h = await materialFixture(browser, '<article class="markdown"><a href="file:///C:/Users/test/report.txt">Report</a></article>', {platform: 'windows', transport: 'windows', browserBridge: true});
+  t.after(() => h.context.close());
+  await h.page.locator('a').click(); await h.wait(1);
+  assert.deepEqual((await h.requests()).map(({action, path}) => [action, path]), [['open', 'C:/Users/test/report.txt']], 'local file paths are not sent to the external web browser');
+  await h.reply(0, {ok: true, url: 'data:text/plain,fixture'});
+  await h.page.locator('.laolao-material-preview').waitFor();
 });
-
-test('the Mac native-browser acknowledgement path is unchanged', async () => {
-  const h = create('macos', false);
-  const result = h.request({path:'/Users/test/report.txt'});
-  assert.equal(h.posted[0].action, 'show-file');
-  h.events.get('laolao:browser-show-file')({detail:{path:'/Users/test/report.txt',ok:true}});
-  assert.equal(await result, true);
+test('the Mac native-browser acknowledgement path is unchanged', async t => {
+  const {materialBrowser, materialFixture} = await import('./helpers/material-preview-native.mjs');
+  const browser = await materialBrowser(t);
+  const h = await materialFixture(browser, '<article class="markdown"><a href="/Users/test/report.txt">Report</a></article>', {browserBridge: true});
+  t.after(() => h.context.close());
+  await h.page.locator('a').click(); await h.wait(1);
+  assert.deepEqual((await h.requests()).map(({action, path}) => [action, path]), [['show-file', '/Users/test/report.txt']]);
+  await h.ack('/Users/test/report.txt', true);
+  assert.equal(await h.page.locator('.laolao-material-preview').count(), 0);
 });
