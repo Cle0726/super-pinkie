@@ -125,7 +125,7 @@ export function createRelayPlatforms({main, core, db, gateway, now = Date.now}) 
     const zero = {ready: 0, cooling: 0, expired: 0, off: 0, total: 0, windows: []};
     const extra = second.message
       ? EXTRA.map(({id, name}) => ({id, name, kind: 'account', flow: null, can: {toggle: false, refresh: false, remove: false, edit: false, models: false}, locked: false, message: second.message, ...zero}))
-      : second.platforms.filter(row => IDS.has(row.id));
+      : second.platforms.filter(row => IDS.has(row.id)).map(row => ({...row, can: {...row.can, aliases: false}}));
     const at = first.platforms.findIndex(row => row.kind === 'custom'), end = at < 0 ? first.platforms.length : at;
     return {...first, platforms: [...first.platforms.slice(0, end), ...extra, ...first.platforms.slice(end)]};
   }

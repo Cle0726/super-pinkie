@@ -52,6 +52,7 @@ test('CodeBuddy and Kiro sit next to the old platforms, split by site, without a
   assert.equal(message, '');
   assert.deepEqual(['codex', 'codebuddy', 'codebuddy-ai', 'kiro'].map(id => platforms.filter(row => row.id === id).map(row => row.total)), [[1], [1], [1], [1]]);
   assert.equal(platforms.filter(row => row.id === 'claude').length, 1);
+  assert.equal(platforms.find(row => row.id === 'kiro').can.aliases, false, '这几个平台没有模型映射页');
   const [account] = await r.platforms.accounts('codebuddy');
   assert.equal(account.state, 'ready');
   assert.doesNotMatch(JSON.stringify(await r.platforms.accounts('codebuddy')), /tok-/);

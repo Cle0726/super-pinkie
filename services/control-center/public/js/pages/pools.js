@@ -100,7 +100,7 @@ export function pools(host, { alive, arg, query }) {
     if (view && view.id === p.id && view.tab === tab && !p.locked) { view.update(p); paintHead(p, back); return; }
     drop();
     if (p.locked) { paintHead(p, back); body.replaceChildren(unlockForm(p)); return; }
-    const tabs = isCore(p) && h('nav', { class: 'tabs', 'aria-label': p.name }, [['', '账号'], ['aliases', '模型映射']].map(([t, name]) => h('a', { href: `#/pools/${encodeURIComponent(p.id)}${t ? `?tab=${t}` : ''}`, 'aria-current': tab === t ? 'page' : null }, name)));
+    const tabs = isCore(p) && p.can.aliases !== false && h('nav', { class: 'tabs', 'aria-label': p.name }, [['', '账号'], ['aliases', '模型映射']].map(([t, name]) => h('a', { href: `#/pools/${encodeURIComponent(p.id)}${t ? `?tab=${t}` : ''}`, 'aria-current': tab === t ? 'page' : null }, name)));
     const content = h('div');
     body.replaceChildren(...[p.message && h('p', { class: 'notice', role: 'alert' }, p.message), tabs, content].filter(Boolean));
     view = isCustom(p) ? customView(content, p, ctx) : tab === 'aliases' && tabs ? aliasView(content, p, ctx) : accountsView(content, p, ctx);
