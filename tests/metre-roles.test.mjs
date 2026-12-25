@@ -1091,7 +1091,8 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
   for (const entry of [...Object.values(expected.modes), expected.metre].filter(Boolean)) {
     for (const sample of entry.samples) {
       const text = sample.text.replaceAll('碧琪的家（超級碧琪 App）', '碧琪的家（Super Pinkie App）');
-      if (text !== sample.text) Object.assign(sample, {text, sha256: sha(text)});
+      const longer = text.length - sample.text.length;
+      Object.assign(sample, {pluginChars: sample.pluginChars + longer, total: sample.total + longer, sha256: sha(text), text});
     }
   }
   expected.overallSha256 = sha(JSON.stringify(expected.modes));
