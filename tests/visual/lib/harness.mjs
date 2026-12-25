@@ -262,7 +262,7 @@ function renderSceneBody(sceneId, mode, theme = 'day') {
     <link rel="stylesheet" href="/laolao-classic-shell.css" />
     <link rel="stylesheet" href="/laolao-sidebar.css" />
     <link rel="stylesheet" href="/laolao-sidebar-surface.css" />
-    <link rel="stylesheet" href="/laolao-composer-tray.css" />
+    <link rel="stylesheet" href="/__native-composer-tray.css" />
     <link rel="stylesheet" href="/laolao-process-card.css" />
     <link rel="stylesheet" href="/laolao-study-desk.css" />
     <link rel="stylesheet" href="/laolao-metre-skin.css" />
@@ -557,11 +557,18 @@ function renderSceneBody(sceneId, mode, theme = 'day') {
 }
 
 export async function startVisualServer({port = 0} = {}) {
+  const {nativeTrayStyleText} = await import('../../helpers/native-composer-tray-style.mjs');
+  const nativeTrayCss = await nativeTrayStyleText();
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (url.pathname === '/__fake-gateway.js') {
       res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
       res.end(fs.readFileSync(path.join(REPO_ROOT, 'scripts/chat-ui-harness/fake-gateway.js')));
+      return;
+    }
+    if (url.pathname === '/__native-composer-tray.css') {
+      res.setHeader('Content-Type', 'text/css; charset=utf-8');
+      res.end(nativeTrayCss);
       return;
     }
     if (url.pathname === '/scene') {

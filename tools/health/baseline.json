@@ -1,6 +1,6 @@
 {
   "injectionTotals": {
-    "important": 4093,
+    "important": 4085,
     "importantIndirect": 7,
     "mutationObserverRefs": 10,
     "mutationObservers": 19,
@@ -277,19 +277,6 @@
       "important": 0,
       "importantIndirect": 0,
       "lines": 117,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-composer-tray.css": {
-      "important": 8,
-      "importantIndirect": 0,
-      "lines": 153,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1420,7 +1407,7 @@
     "ui/injections/regions.json": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 256,
+      "lines": 255,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,

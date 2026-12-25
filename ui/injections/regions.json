@@ -96,7 +96,6 @@
         ".laolao-composer-tray"
       ],
       "files": [
-        "laolao-composer-tray.css",
         "laolao-composer-tray.js",
         "laolao-composer-shot.js",
         "laolao-context-compact.js",
