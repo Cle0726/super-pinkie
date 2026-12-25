@@ -444,12 +444,22 @@
     window.Pinkie?.outputPreview?.mountCard(card, item, version, name.onclick, readPreview);
     return card;
   }
+  const sameFile = value => {
+    let file = String(value || '').trim();
+    if (file.startsWith('file://')) { try { file = decodeURIComponent(new URL(file).pathname); } catch { return file; } }
+    file = file.replace(/\\/g, '/').replace(/^\/(?=[a-z]:\/)/i, '');
+    return /^[a-z]:\//i.test(file) ? file.toLowerCase() : file;
+  };
+  // 一个文件只画一次：下面有预览卡的，气泡里那份附件（附件条、大图）藏掉，卡没了就放回来。
+  const markCarded = (thread, carded) => {
+    for (const node of thread?.querySelectorAll('[data-pk-attachment-path]') || []) node.toggleAttribute('data-pk-carded', carded.has(node));
+  };
   function paintCards() {
     const p = pane();
     const thread = p?.querySelector('.chat-thread-inner') || p?.querySelector('.chat-thread');
     const history = p?.state?.chatMessages, helpers = window.__pinkieMessageActions;
     const stale = thread ? [...thread.querySelectorAll(':scope > .pinkie-file-cards')] : [...document.querySelectorAll('.pinkie-file-cards')];
-    if (!thread || cardData.key !== currentKey()) { stale.forEach(node => node.remove()); return; }
+    if (!thread || cardData.key !== currentKey()) { stale.forEach(node => node.remove()); markCarded(thread, new Set()); return; }
     const groups = [...thread.children].filter(node => node.classList?.contains('chat-group'));
     // Turns: each user group with its timestamp, then the last assistant group before the next user group.
     const turns = [];
@@ -483,10 +493,14 @@
         placements.set(turn.reply, list);
       }
     }
-    const keep = new Set();
+    const keep = new Set(), carded = new Set();
     for (const [reply, entries] of placements) {
       window.Pinkie?.outputPreview?.mountExisting(reply, entries, openViewer, readPreview);
       if (!entries.size) continue;
+      const files = new Set([...entries.values()].map(({item}) => sameFile(item.path)));
+      for (let i = groups.indexOf(reply); i >= 0 && !groups[i].classList.contains('user'); i--)
+        for (const node of groups[i].querySelectorAll('[data-pk-attachment-path]'))
+          if (files.has(sameFile(node.getAttribute('data-pk-attachment-path')))) carded.add(node);
       const signature = JSON.stringify([...entries.values()].map(({item, version}) => [item.id, version.v, item.exists, item.total]));
       let host = reply.nextElementSibling?.classList?.contains('pinkie-file-cards') ? reply.nextElementSibling : null;
       if (!host || host.dataset.signature !== signature) {
@@ -502,6 +516,7 @@
       keep.add(host);
     }
     for (const node of thread.querySelectorAll(':scope > .pinkie-file-cards')) if (!keep.has(node)) node.remove();
+    markCarded(thread, carded);
   }
   let cardsFrame = 0;
   function scheduleCards(force = false) {

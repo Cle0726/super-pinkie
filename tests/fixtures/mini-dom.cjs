@@ -173,6 +173,8 @@ class FakeElement {
     this._notify({type: 'childList', target: this, addedNodes: [], removedNodes: [node]});
   }
   remove() { this.parentElement?.removeChild(this); this.isConnected = false; }
+  get nextElementSibling() { const all = this.parentElement?.children || []; return all[all.indexOf(this) + 1] || null; }
+  after(node) { const next = this.nextElementSibling; if (next) this.parentElement.insertBefore(node, next); else this.parentElement.append(node); }
   replaceChildren(...nodes) {
     const removed = [...this.children];
     for (const child of removed) {
