@@ -79,12 +79,25 @@ test("composer hint speaks in each mode's voice", () => {
 });
 
 test("phrase localizer skips whitespace-only text nodes before any lookup", async () => {
-  // While the legacy owner is shipped, pin the original early lookup guard too.
-  const legacy=read("laolao-phrases.js");
-  assert.match(legacy,/if \(node\.nodeType !== Node\.TEXT_NODE\) return;\n\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(!node\.nodeValue \|\| !node\.nodeValue\.trim\(\)\) return;/);
   const page=await openNativePhrases(browser);
   try {
     const spaces=[""," ","\n  \t"];
     assert.deepEqual(await localizeSamples(page,spaces.map(value=>({value,chain:[["div","cfg-field__help"]]}))),spaces);
+    // Localizing the single whitespace text node must return before any
+    // selector lookup on its parent, rather than only rewriting it to itself.
+    assert.deepEqual(await page.evaluate(values=>{
+      const element=document.createElement("div");
+      let lookups=0;
+      const closest=element.closest.bind(element);
+      element.closest=(...args)=>{lookups++;return closest(...args);};
+      return values.map(value=>{
+        const node=document.createTextNode(value);
+        element.append(node);
+        const before=lookups;
+        window.Pinkie.phrases.localizeAddedSubtree(node);
+        const next={value:node.nodeValue,lookups:lookups-before};
+        node.remove();return next;
+      });
+    },spaces),spaces.map(value=>({value,lookups:0})));
   }finally{await page.close();}
 });

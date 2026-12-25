@@ -1,4 +1,6 @@
-import test from 'node:test';
+import test, {before,after} from 'node:test';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {openNativePhrases,localizeSamples} from './helpers/native-phrases.mjs';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,12 +10,15 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-test('phrases chrome sanitizer replaces openclaw.json subtitle and openclaw-slack-router leak', () => {
-  const js = read('ui/injections/laolao-phrases.js');
-  assert.match(js, /\(\?:编辑\|Edit\)\\s\*openclaw\\\.json/);
-  assert.match(js, /编辑本地高级配置文件/);
-  assert.match(js, /openclaw-slack-router/);
-  assert.match(js, /cle-slack-router/);
+let phraseBrowser,phrasePage;
+before(async()=>{phraseBrowser=await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE||'chromium');phrasePage=await openNativePhrases(phraseBrowser);});
+after(async()=>{await phrasePage?.close();await phraseBrowser?.close();});
+
+test('phrases chrome sanitizer replaces openclaw.json subtitle and openclaw-slack-router leak', async () => {
+  const inputs=['编辑 openclaw.json','Edit openclaw.json','openclaw-slack-router'];
+  const expected=['编辑本地高级配置文件。','编辑本地高级配置文件。','cle-slack-router'];
+  assert.deepEqual(await localizeSamples(phrasePage,inputs.map(value=>({value,chain:[['div','cfg-field__help']]}))),expected);
+  assert.deepEqual(await localizeSamples(phrasePage,inputs.map(value=>({value,chain:[['div','chat-bubble'],['div','chat-text'],['code','']]}))),inputs);
 });
 
 test('3-column markdown tables reserve 108px minimum cell width with break-word to avoid narrow word splitting', () => {

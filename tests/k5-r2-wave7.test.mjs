@@ -3,7 +3,7 @@
 //   1. phrases: advanced-settings tabs, context-usage popover labels, "Copied!"
 //   2. side-by-side: supported() gate flips on "unknown method" and message-actions honours it
 //   3. mode-transition fx: night-mode progress/title rules, no new !important, line caps
-import test from 'node:test';
+import test, {before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,74 +18,46 @@ const require = createRequire(import.meta.url);
 const {createDocument} = require('./fixtures/mini-dom.cjs');
 
 // ---------------------------------------------------------------- 1. phrases
-function loadPhrases() {
-  const source = read('ui/injections/laolao-phrases.js')
-    .replace(/\}\)\(\);\s*$/, 'window.__phrasesTest = {localizeText};})();');
-  const window = {addEventListener() {}, dispatchEvent() {}};
-  const document = {readyState: 'loading', addEventListener() {}};
-  class MutationObserver { observe() {} disconnect() {} }
-  vm.runInNewContext(source, {
-    window, document, MutationObserver, Node: {TEXT_NODE: 3, ELEMENT_NODE: 1}, NodeFilter: {SHOW_TEXT: 4},
-    CustomEvent: class {}, console,
-  });
-  return window.__phrasesTest.localizeText;
-}
-const textNode = (nodeValue, parentElement) => ({nodeType: 3, nodeValue, parentElement});
-function element(classes, parent = null, tag = 'span') {
-  const node = {
-    tagName: tag.toUpperCase(), classes: new Set(classes.split(/\s+/).filter(Boolean)), parentElement: parent,
-    dataset: {}, setAttribute() {}, getAttribute() { return null; },
-    matches(selector) { return selector.split(',').some((alt) => chain(node, alt.trim().split(/\s+/))); },
-    closest(selector) {
-      for (let current = node; current; current = current.parentElement) if (current.matches(selector)) return current;
-      return null;
-    },
-  };
-  return node;
-}
-function compound(node, part) {
-  const match = /^([a-z-]*)((?:\.[\w-]+)*)$/i.exec(part);
-  if (!match) return false;
-  if (match[1] && node.tagName !== match[1].toUpperCase()) return false;
-  return match[2].split('.').filter(Boolean).every((name) => node.classes.has(name));
-}
-function chain(node, parts) {
-  if (!compound(node, parts.at(-1))) return false;
-  let rest = parts.slice(0, -1);
-  for (let ancestor = node.parentElement; rest.length && ancestor; ancestor = ancestor.parentElement) {
-    if (compound(ancestor, rest.at(-1))) rest = rest.slice(0, -1);
-  }
-  return rest.length === 0;
-}
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {openNativePhrases,localizeSamples} from './helpers/native-phrases.mjs';
+let browser,phrasePage;
+before(async()=>{browser=await launchRealBrowser(); phrasePage=await openNativePhrases(browser);});
+after(async()=>{await phrasePage?.close();await browser?.close();});
 
-test('R2-W7：高级设置 Tab、上下文用量浮层和「Copied!」都译成中文', () => {
-  const localize = loadPhrases();
-  const run = (text, parent = element('', null, 'div')) => {
-    const node = textNode(text, parent); localize(node); localize(node); return node.nodeValue;
-  };
-  assert.equal(run('General'), '常规');
-  assert.equal(run('Channels'), '频道');
-  assert.equal(run('Debug'), '调试');
-  assert.equal(run('Logs'), '日志');
-  assert.equal(run('Copied!'), '已复制');
-  assert.equal(run('Context window'), '上下文窗口');
-  assert.equal(run('Latest run tokens'), '本轮用量');
-  assert.equal(run('Cost by Type'), '分类费用');
-  assert.equal(run('Cache read'), '缓存读取');
-  assert.equal(run('Cache write'), '缓存写入');
-  assert.equal(run('Provider:'), '服务商：');
-  assert.equal(run('Model:'), '模型：');
+// Describe the original selector fixture and materialize it as real DOM in the compiled UI.
+const textNode = (nodeValue, parentElement) => ({nodeValue, parentElement});
+const element = (classes, parentElement = null, tagName = 'span') => ({classes,parentElement,tagName});
+function sample(node) {
+  const chain=[];
+  for(let el=node.parentElement;el;el=el.parentElement)chain.unshift([el.tagName,el.classes]);
+  return {value:node.nodeValue,chain};
+}
+async function localize(node) {return (await localizeSamples(phrasePage,[sample(node)]))[0];}
+
+test('R2-W7：高级设置 Tab、上下文用量浮层和「Copied!」都译成中文', async () => {
+  const run = (text, parent = element('', null, 'div')) => localize(textNode(text,parent));
+  assert.equal(await run('General'), '常规');
+  assert.equal(await run('Channels'), '频道');
+  assert.equal(await run('Debug'), '调试');
+  assert.equal(await run('Logs'), '日志');
+  assert.equal(await run('Copied!'), '已复制');
+  assert.equal(await run('Context window'), '上下文窗口');
+  assert.equal(await run('Latest run tokens'), '本轮用量');
+  assert.equal(await run('Cost by Type'), '分类费用');
+  assert.equal(await run('Cache read'), '缓存读取');
+  assert.equal(await run('Cache write'), '缓存写入');
+  assert.equal(await run('Provider:'), '服务商：');
+  assert.equal(await run('Model:'), '模型：');
 });
 
-test('R2-W7：Input/Output 只在上下文用量浮层里译，普通文字保持原样', () => {
-  const localize = loadPhrases();
-  const run = (text, parent) => { const node = textNode(text, parent); localize(node); return node.nodeValue; };
+test('R2-W7：Input/Output 只在上下文用量浮层里译，普通文字保持原样', async () => {
+  const run = (text, parent) => localize(textNode(text,parent));
   const popover = element('context-usage__popover', null, 'div');
-  assert.equal(run('Input', popover), '输入');
-  assert.equal(run('Output', popover), '输出');
+  assert.equal(await run('Input', popover), '输入');
+  assert.equal(await run('Output', popover), '输出');
   const plain = element('', null, 'div');
-  assert.equal(run('Input', plain), 'Input');
-  assert.equal(run('Output', plain), 'Output');
+  assert.equal(await run('Input', plain), 'Input');
+  assert.equal(await run('Output', plain), 'Output');
 });
 
 // ---------------------------------------------------------------- 2. side-by-side support gate
@@ -185,8 +157,8 @@ test('R2-W7：原生转场补层保持夜间进度条/标题规则，且旧注�
   assert.ok(titles.some(rule=>['#fff0f6','rgb(255,240,246)'].includes(compact(rule.decl.color))), 'night title retains exact color');
   assert.equal(fs.existsSync(path.join(ROOT,'ui/injections/laolao-mode-transition-fx.css')),false,'retired stylesheet contributes zero lines or !important');
 
+  assert.ok(!fs.existsSync(path.join(ROOT,'ui/injections/laolao-phrases.js')), 'retired injection contributes zero lines and !important');
   const files = {
-    'ui/injections/laolao-phrases.js': {max: 747, important: 0},
     'ui/injections/laolao-message-actions.js': {max: 507, important: 0},
     'ui/injections/laolao-side-by-side.js': {max: 469, important: 0},
   };

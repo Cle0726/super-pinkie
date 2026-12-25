@@ -107,7 +107,6 @@
         "laolao-tool-stream.js",
         "vendor/openui/lang-core.js",
         "laolao-message-actions.js",
-        "laolao-phrases.js",
         "laolao-resume.js",
         "laolao-run-status.css",
         "laolao-run-status.js",

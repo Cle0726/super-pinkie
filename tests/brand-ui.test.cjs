@@ -1,38 +1,52 @@
-const test=require('node:test');
+const {test,before,after}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const read=file=>fs.readFileSync(path.join(__dirname,'..',file),'utf8');
 
+let phraseBrowser,phrasePage,localizeSamples;
+before(async()=>{
+  const {launchRealBrowser}=await import('./visual/lib/real-harness.mjs');
+  const helpers=await import('./helpers/native-phrases.mjs');
+  phraseBrowser=await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE||'chromium');
+  phrasePage=await helpers.openNativePhrases(phraseBrowser);
+  localizeSamples=helpers.localizeSamples;
+});
+after(async()=>{await phrasePage?.close();await phraseBrowser?.close();});
+
 test('connection and fallback chrome use C.le. while stored chat text stays protected',async()=>{
-  const phrases=read('ui/injections/laolao-phrases.js');
-  const mac=read('installer/macos/apply-theme.sh');
-  const windows=read('installer/windows/apply-theme.ps1');
-  assert.match(phrases,/网关仪表盘.*C.le. 本地工作台/);
-  assert.match(phrases,/OPENCLAW_GATEWAY_TOKEN.*C.le. 访问令牌/);
-  assert.match(phrases,/OPENCLAW_GATEWAY_TOKEN\(\?:.*可选/);
-  assert.match(phrases,/更新凭据后再次点击 Connect。.*填好后再次点击“连接”/);
-  assert.match(phrases,/pinkieAskClekk/);
-  assert.match(phrases,/homeAssistantLabel/);
-  assert.match(phrases,/shell-chrome-controls__custodian/);
-  assert.match(phrases,/shell-chrome-controls__home/);
-  assert.doesNotMatch(phrases,/askAssistantLabel=.*Home/);
-  assert.match(phrases,/问问碧琪/);
-  assert.match(phrases,/碧琪正在把新模型请进派对/);
-  assert.match(phrases,/watchBrandTitle/);
-  assert.match(phrases,/(?:MutationObserver|domWatch\?\.createObserver)\(\(\) => syncBrandTitle\(\)\)/);
-  for(const label of ['Delete message','Open in canvas','Copy as markdown']){
-    assert.match(phrases,new RegExp(`\\["${label.replace(/[.*+?^${}()|[\\]\\\\]/g,'\\\\$&')}"`));
-  }
-  assert.match(phrases,/exactPhrases\.get\(value\)/);
-  assert.match(phrases,/core==='You'&&parent\.closest\('\.chat-group\.user'\)\)return '你'/);
-  assert.doesNotMatch(phrases,/sender\.textContent\s*=/);
+  const input=['网关仪表盘','更新凭据后再次点击 Connect。','Delete message','Open in canvas','Copy as markdown'];
+  const expected=['C.le. 本地工作台','填好后再次点击“连接”。','删除消息','在画布中打开','复制为 Markdown'];
+  assert.deepEqual(await localizeSamples(phrasePage,input.map(value=>({value,chain:[['span','']]}))),expected);
+  assert.deepEqual(await localizeSamples(phrasePage,input.map(value=>({value,chain:[['div','chat-bubble'],['div','chat-text'],['span','']]}))),input);
+  assert.deepEqual(await localizeSamples(phrasePage,[
+    {value:'You',chain:[['div','chat-group user'],['span','chat-sender-name']]},
+    {value:'You',chain:[['div','chat-group user'],['div','chat-bubble'],['div','chat-text']]},
+  ]),['你','You']);
+  const got=await phrasePage.evaluate(()=>{
+    const root=document.createElement('div'); document.body.append(root);
+    try {
+      root.innerHTML='<input placeholder="OPENCLAW_GATEWAY_TOKEN"><input placeholder="OPENCLAW_GATEWAY_TOKEN（可选）"><input placeholder="OPENCLAW_GATEWAY_TOKEN(可选)"><button aria-label="Ask OpenClaw"></button><button class="shell-chrome-controls__custodian" aria-label="Help"></button><button class="shell-chrome-controls__home" aria-label="Home"></button><button aria-label="Home agent"></button><span role="status">正在启动模型… 5秒</span>';
+      window.Pinkie.phrases.localizeAddedSubtree(root);
+      return {
+        placeholders:[...root.querySelectorAll('input')].map(e=>e.placeholder),
+        buttons:[...root.querySelectorAll('button')].map(e=>[e.getAttribute('aria-label'),e.dataset.pinkieAskClekk??null]),
+        startup:root.querySelector('span').textContent,marker:root.querySelector('span').dataset.pinkieModelStartup
+      };
+    }finally{root.remove();}
+  });
+  assert.deepEqual(got.placeholders,Array(3).fill('C.le. 访问令牌（可选）'));
+  assert.deepEqual(got.buttons,[['问问碧琪','true'],['问问碧琪','true'],['Home',null],['Home agent',null]]);
+  assert.equal(got.startup,'碧琪正在把新模型请进派对… 5秒');
+  assert.equal(got.marker,'true');
+  await phrasePage.evaluate(()=>{document.title='OpenClaw Dashboard';});
+  await phrasePage.waitForFunction(()=>document.title==='C.le. Dashboard');
+  // Retained protected theme still consumes both native projection markers.
   const theme=read('ui/injections/laolao-theme.css');
   assert.match(theme,/data-pinkie-ask-clekk/);
   assert.match(theme,/data-pinkie-model-startup/);
   assert.match(theme,/laolao-avatar\.png/);
-  assert.match(phrases,/isProtectedContent\(node\).*return/s);
-  require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-phrases.js']});
+  assert.equal(fs.existsSync(path.join(__dirname,'../ui/injections/laolao-phrases.js')),false);
   await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-theme.css');
 });
 
