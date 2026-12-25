@@ -1,4 +1,4 @@
-// Real installed Control UI + retained Product cat controller. The approved
+// Real installed Control UI + native cat controller. The approved
 // preview is only the independent expected-pixel oracle; never loaded online.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,7 +16,7 @@ function expectedPixels(dark,state) {
   return [...pixels];
 }
 
-test('real Metre legacy cat consumes the native frame bridge and renders exact approved first-frame pixels in day/night',{timeout:120_000}, async t => {
+test('real Metre native cat consumes the native frame bridge and renders exact approved first-frame pixels in day/night',{timeout:120_000}, async t => {
   let installed,server,browser;
   t.after(async()=>{await browser?.close();await server?.close();installed?.cleanup();});
   installed=installRealControlUi();
@@ -47,7 +47,7 @@ test('real Metre legacy cat consumes the native frame bridge and renders exact a
       const actual=await handle.jsonValue();
       await handle.dispose();
       assert.ok(approved.STATES[actual.state],`known actual animation state: ${actual.state}`);
-      assert.deepEqual(actual.pixels,expectedPixels(theme==='night',actual.state),`${theme}/${actual.state} exact legacy consumer pixel output`);
+      assert.deepEqual(actual.pixels,expectedPixels(theme==='night',actual.state),`${theme}/${actual.state} exact native consumer pixel output`);
     } finally {await context.close();}
   }
 });

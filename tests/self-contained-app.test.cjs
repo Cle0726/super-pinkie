@@ -357,7 +357,8 @@ test('current runtime keeps the classic single-chat shell instead of the upstrea
   assert.match(js, /learning: "今天想学点什么？"/);
   assert.match(css, /data-pinkie-native-glass="1"/);
   assert.match(css, /\.laolao-splash, \.laolao-mode-transition/);
-  require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-classic-shell.css','laolao-classic-shell.js','laolao-side-layout.css','laolao-memory.css','laolao-memory.js']});
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-classic-shell.css','laolao-classic-shell.js','laolao-side-layout.css']});
+  await (await import('./helpers/native-memory-fixture.mjs')).assertNativeMemoryRegistration(head);
 });
 
 test('native sidebar More repairs duplicate legacy buttons and a replaced host in actual bundle', {timeout:120000}, async () => {

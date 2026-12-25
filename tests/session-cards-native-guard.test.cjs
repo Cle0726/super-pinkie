@@ -1,49 +1,27 @@
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const {test} = require('node:test');
-
-const source = fs.readFileSync(path.join(__dirname, '../ui/injections/laolao-session-cards.js'), 'utf8');
-
-function boot(readyState, starter) {
-  const window = new EventTarget();
-  const document = Object.assign(new EventTarget(), {readyState});
-  const counts = {observers: 0, frames: 0};
-  window.Pinkie = {domWatch: {createObserver: () => ({watch() { counts.observers++; }})}};
-  if (starter) window.__pinkieStartSessionCards = starter;
-  vm.runInNewContext(source, {
-    window, document, MutationObserver: class {},
-    requestAnimationFrame() { return ++counts.frames; },
-  });
-  assert.equal(typeof window.PinkieSessionCards.forkEntryId, 'function');
-  return {window, document, counts};
-}
-
-test('native first starts one owner without legacy observers or frames', () => {
-  let starts = 0;
-  const {counts, window} = boot('interactive', () => { starts++; return true; });
-  window.dispatchEvent(new Event('resize'));
-  assert.equal(starts, 1);
-  assert.deepEqual(counts, {observers: 0, frames: 0});
+const assert=require('node:assert/strict');
+const {test}=require('node:test');
+// After the pinned native Core cutover there is no renderer for a version
+// that has no native starter. That historic fallback was the retired script,
+// not a current supported owner. Test the actual native singleton instead;
+// old bare gateway acknowledgements remain covered in session-card-buttons.
+test('standalone native cards install one owner without an injection and repeated start is idempotent',{timeout:90000},async t=>{
+  const {nativeCardPage}=await import('./helpers/native-session-cards.mjs');
+  const {page,card}=await nativeCardPage(t,{cards:[{id:'p',kind:'proposal',state:'pending',title:'合成提案',summary:'核验',initiation:'offer'}]});
+  const owner=await page.evaluateHandle(()=>window.__pinkieStartSessionCards);
+  assert.equal(await page.evaluate(()=>window.__pinkieStartSessionCards()),true);
+  assert.equal(await page.evaluate(()=>window.__pinkieStartSessionCards()),true);
+  await page.evaluate(()=>window.dispatchEvent(new Event('resize')));
+  assert.equal(await owner.evaluate(fn=>fn===window.__pinkieStartSessionCards),true);
+  assert.equal(await card('p').count(),1);
+  await card('p').locator('.pinkie-session-card__primary').click();
+  assert.equal(await page.evaluate(()=>window.cardProbe.pending.length),1);
 });
 
-test('deferred legacy first waits for the module boot and hands off only once', () => {
-  const {counts, document, window} = boot('interactive');
-  let starts = 0;
-  window.__pinkieStartSessionCards = () => { starts++; return true; };
-  document.dispatchEvent(new Event('DOMContentLoaded'));
-  window.dispatchEvent(new Event('load'));
-  assert.equal(starts, 1);
-  assert.deepEqual(counts, {observers: 0, frames: 0});
-});
-
-test('old core and declined handoff both retain legacy rendering', () => {
-  for (const starter of [undefined, () => false]) {
-    const {counts, document, window} = boot('interactive', starter);
-    document.dispatchEvent(new Event('DOMContentLoaded'));
-    window.dispatchEvent(new Event('load'));
-    assert.deepEqual(counts, {observers: 1, frames: 1});
-  }
-  assert.deepEqual(boot('complete').counts, {observers: 1, frames: 1});
+test('an already installed declining owner is not overwritten or doubled by compiled native boot',{timeout:90000},async t=>{
+  const {nativeCardPage}=await import('./helpers/native-session-cards.mjs');
+  const {page,card}=await nativeCardPage(t,{declinedOwner:true,cards:[{id:'p',kind:'proposal',state:'pending',title:'合成提案',summary:'核验',initiation:'offer'}]});
+  assert.equal(await page.evaluate(()=>window.__pinkieStartSessionCards===window.cardOwnerSentinel&&window.__pinkieStartSessionCards()===false),true);
+  await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve,300)));
+  assert.equal(await card('p').count(),0,'declined explicit owner must not start a second renderer');
+  assert.deepEqual(await page.evaluate(()=>window.cardProbe.calls),[]);
 });

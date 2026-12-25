@@ -11,14 +11,21 @@ const source = name => fs.readFileSync(path.join(__dirname, '../ui/injections', 
 const has = (text, piece, message) => assert.ok(text.includes(piece), message || piece);
 const plain = value => JSON.parse(JSON.stringify(value));
 
-test('a link to a session in another mode goes through the mode switcher, same-mode links stay with the sidebar', () => {
-  const cards = source('laolao-session-cards.js');
-  has(cards, "if (agentOf(key) !== agentOf(currentKey())) window.dispatchEvent(new CustomEvent('pinkie:open-session-in-mode', {detail: {sessionKey: key}}));");
-  has(cards, 'else window.__laolaoSidebar?.navigateSession(key);');
-  has(cards, "card.modeName ? card.modeName + ' · ' : ''", 'the card names the other mode');
-  has(cards, "if (!card.consult) actions.append(link(card.childKey, card.modeName ? '去' + card.modeName + '打开 ›' : '打开子会话 ›'));", 'an archived consult offers nothing to open');
-  has(cards, "(fromMode ? '来自' + fromMode + '：' : '来自：') + data.parentTitle", 'a child that came from another mode says which');
-  has(source('laolao-sidebar.js'), 'if(modeForSession(key)!==stateMode)return;', 'the sidebar itself still refuses other modes');
+test('a link to a session in another mode goes through the mode switcher, same-mode links stay with the sidebar',{timeout:90000},async t=>{
+  const {nativeCardPage}=await import('./helpers/native-session-cards.mjs');
+  const report={kind:'report',title:'合成报告',text:'核验正文'};
+  const {page,card}=await nativeCardPage(t,{cards:[
+    {...report,id:'cross',childKey:'agent:learning:pinkie-child:test',modeName:'学习模式'},
+    {...report,id:'same',childKey:'agent:project:pinkie-child:test'},
+    {...report,id:'consult',childKey:'agent:learning:pinkie-child:archived',consult:true,modeName:'学习模式'},
+  ],parent:{parentKey:'agent:learning:parent',parentTitle:'合成来源'}});
+  assert.match(await card('cross').locator('.pinkie-session-card__title').innerText(),/^学习模式 · /);
+  assert.equal(await card('consult').locator('a').count(),0,'consult is archived and offers no link');
+  assert.equal(await page.locator('.pinkie-session-parent').innerText(),'来自学习模式：合成来源');
+  await card('cross').getByRole('link',{name:'去学习模式打开 ›'}).click();
+  await card('same').getByRole('link',{name:'打开子会话 ›'}).click();
+  assert.deepEqual(await page.evaluate(()=>window.cardProbe.navigations),[['cross','agent:learning:pinkie-child:test'],['same','agent:project:pinkie-child:test']]);
+  has(source('laolao-sidebar.js'),'if(modeForSession(key)!==stateMode)return;','the sidebar itself still refuses other modes');
 });
 
 test('the mode switcher carries the exact requested key through the normal switch', () => {
@@ -83,12 +90,29 @@ test('crew native A/B: pure counts, mode wording, five cap, rendered controls an
   }
 });
 
-test('crew balloons draw only from the family already fetched by session cards', async () => {
-  const cards = source('laolao-session-cards.js');
-  has(cards, 'window.PinkieCrew?.render(composer, data.family, key);');
-  has(cards, 'window.PinkieCrew?.clear();');
-  has(cards, "status: reported.has(childKey) ? 'done' : 'running'", 'a child in another mode is done once its report card exists');
-  has(cards, "!child.cross && !/:subagent:/i.test(childKey) && rows.has(childKey)", 'personas and archived children are not balloons');
+test('crew balloons draw only from the family already fetched by session cards',{timeout:90000}, async t=>{
+  const {nativeCardPage}=await import('./helpers/native-session-cards.mjs');
+  const key='agent:project:dashboard:harness0001';
+  const {page}=await nativeCardPage(t,{
+    cards:[{kind:'report',id:'report',title:'合成报告',text:'完成',childKey:'agent:learning:away'}],
+    family:{sessions:[{key:'local',label:'本地'},{key:'cross',label:'外地'},{key:'agent:project:subagent:persona',label:'角色'}],
+      lineage:{children:{local:{parentKey:key,title:'本地'},cross:{parentKey:key,cross:true},archived:{parentKey:key},'agent:project:subagent:persona':{parentKey:key}},
+        away:{'agent:learning:away':{parentKey:key,title:'他地',mode:'learning'},'agent:thinking:running':{parentKey:key,title:'进行',mode:'ideas'}},
+        states:{local:{phase:'waiting'}}}}
+  });
+  const crew=page.locator('.pinkie-crew');
+  await crew.waitFor();
+  // Rendered status is derived from the same card/lineage list: an existing report
+  // makes the away child done, missing/archived rows and personas are excluded.
+  const states=await crew.locator('button').evaluateAll(nodes=>nodes.map(n=>[n.dataset.pinkieTooltip,n.getAttribute('aria-label')]));
+  assert.equal(states.length,3);
+  assert.ok(states.some(row=>row.join(' ').includes('本地')));
+  assert.ok(states.some(row=>row.join(' ').includes('他地')));
+  assert.ok(states.some(row=>row.join(' ').includes('进行')));
+  assert.ok(!states.some(row=>/角色|外地|archived/.test(row.join(' '))));
+  assert.match(await crew.innerText(),/1\/3/);
+  await page.evaluate(()=>{const url=new URL(location.href);url.searchParams.set('session','agent:project:subagent:empty');history.replaceState(null,'',url);window.dispatchEvent(new Event('pinkie:session-selected'))});
+  await crew.waitFor({state:'detached'});
   const {controlStyles} = await import('../tools/study-desk/control-assets.mjs');
   const css = await controlStyles('.pinkie-crew');
   assert.match(css, /html\[data-pinkie-reduce-motion\] \.pinkie-crew,\s*html\[data-pinkie-reduce-motion\] \.pinkie-crew \*\s*\{[^{}]*animation:\s*none(?:\s*!important)?(?:;|\})/);
@@ -127,7 +151,8 @@ test('explicit cross-mode navigation resolves a child outside the listed page, a
 
 test('the changed scripts are served under new cache names', async () => {
   const head = source('laolao-head.fragment.html');
-  for (const name of ['laolao-session-list.js?v=@hash', 'laolao-session-cards.js?v=@hash', 'laolao-mode-switcher.js?v=@hash']) has(head, name);
+  for (const name of ['laolao-session-list.js?v=@hash', 'laolao-mode-switcher.js?v=@hash']) has(head, name);
+  assert.ok(!head.includes('laolao-session-cards.js?v=@hash'),'native owner has no separate injection cache key');
   await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-sidebar-surface.css');
 });
 
@@ -215,7 +240,23 @@ test('the native icon set is one module, ready for its callers, and every entry 
   has(source('laolao-session-list.js'), "window.PinkieIcons?.node('search')||entryIcon(");
   has(source('laolao-session-list.js'), "window.PinkieIcons?.node('works')||entryIcon(");
   has(source('laolao-session-list.js'), "newSession.prepend(art);", 'the native plus is Lit-owned: it is hidden by CSS, never replaced');
-  has(source('laolao-session-tools.js'), "window.PinkieIcons?.markup('temp') || '<svg");
+  // Native Session Tools consumes the registry icon, and also has an
+  // independent SVG fallback. The shipped registry is intentionally immutable:
+  // use a second clean context where the owner slot is absent at boot, not a
+  // mutation of the original registry.
+  assert.equal(await page.locator('.pinkie-temp-entry [data-pinkie-ic="temp"]').count(),1);
+  const fallback=await openRealScenePage(browser,server.origin,'sidebar-expanded','day',{
+    initScript:()=>{Object.defineProperty(window,'PinkieIcons',{value:undefined,configurable:true})}
+  });
+  try{
+    assert.equal(await fallback.page.evaluate(()=>window.PinkieIcons),undefined);
+    const temp=fallback.page.locator('.pinkie-temp-entry');
+    await temp.waitFor({state:'attached'});
+    assert.equal(await temp.locator('svg').count(),1);
+    assert.equal(await temp.locator('svg').getAttribute('stroke-dasharray'),'2.6 2.6');
+    assert.equal(await temp.locator('circle').getAttribute('r'),'8');
+    assert.deepEqual(fallback.pageErrors,[]);assert.deepEqual(fallback.failedRequests,[]);
+  }finally{await fallback.context.close();}
   has(source('laolao-sidebar.js'), "else if (button.textContent !== icon) button.textContent = icon;");
   has(source('laolao-laser-pointer.js'), "window.PinkieIcons?.markup('wand') || svgWrap(TOOLS.laser.icon)");
   // The native launcher imports the icon registry directly, so no script-order fallback is needed.

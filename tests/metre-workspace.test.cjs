@@ -1,225 +1,112 @@
-// 第六批（m5 线）· S1 会话筛选、K2 Esc 停住 / 连按清空、K3 会话快捷键 —— 契约测试，不起浏览器。
-// 加载真实的 ui/injections/laolao-metre-workspace.js 到 vm 沙盒，用最小的假 DOM 断言：
-// 按下去碰了哪个原生部件（停止键、会话行链接、输入框），<html> 上挂了什么，样式表靠什么藏行。
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
+// S1/K1/K2/K3: exercise the shipped Core boot through its real DOM and
+// public Pinkie.metreWorkspace API, rather than the retired injection VM.
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const INJ=path.join(__dirname,'../ui/injections');
+const read=name=>fs.readFileSync(path.join(INJ,name),'utf8');
+const MARK={running:'.pinkie-session-status--running',waiting:'.pinkie-session-status--waiting',error:'.pinkie-session-status--error',unread:'.pinkie-session-unread'};
 
-const ROOT = path.join(__dirname, '..');
-const INJ = path.join(ROOT, 'ui/injections');
-const JS = 'laolao-metre-workspace.js';
-const CSS = 'laolao-metre-workspace.css';
-const read = (file) => fs.readFileSync(path.join(INJ, file), 'utf8');
-
-const LINK = 'a.sidebar-recent-session__link';
-const MARK = {
-  running: '.pinkie-session-status--running',
-  waiting: '.pinkie-session-status--waiting',
-  error: '.pinkie-session-status--error',
-  unread: '.pinkie-session-unread',
-};
-
-class FakeEl {
-  constructor(tag) {
-    this.tagName = String(tag).toUpperCase();
-    this.children = [];
-    this.attrs = {};
-    this.dataset = {};
-    this.style = {};
-    this.listeners = {};
-    this.className = '';
-    this.textContent = '';
-    this.parentElement = null;
-    this.clicks = 0;
-    this.focused = false;
-  }
-  get classList() {
-    const self = this;
-    const list = () => self.className.split(/\s+/).filter(Boolean);
-    return {
-      contains: (c) => list().includes(c),
-      add: (...c) => { self.className = [...new Set([...list(), ...c])].join(' '); },
-      remove: (...c) => { self.className = list().filter((x) => !c.includes(x)).join(' '); },
-    };
-  }
-  append(...nodes) { for (const n of nodes) { n.parentElement = this; this.children.push(n); } }
-  remove() { const p = this.parentElement; if (p) p.children = p.children.filter((c) => c !== this); this.parentElement = null; }
-  setAttribute(k, v) { this.attrs[k] = String(v); }
-  getAttribute(k) { return this.attrs[k] ?? null; }
-  hasAttribute(k) { return k in this.attrs; }
-  addEventListener(t, fn) { (this.listeners[t] ??= []).push(fn); }
-  click() { this.clicks += 1; for (const fn of this.listeners.click || []) fn({}); }
-  focus() { this.focused = true; }
-  contains(n) { for (let x = n; x; x = x.parentElement) if (x === this) return true; return false; }
-  getBoundingClientRect() { return {left: 12, bottom: 40, width: 200, height: 28}; }
-  getClientRects() { return [1]; }
-  matches(sel) {
-    if (sel.startsWith('.')) return sel.slice(1).split('.').every((c) => this.classList.contains(c));
-    const attr = /^\[([\w-]+)="([^"]*)"\]$/.exec(sel);
-    if (attr) return this.getAttribute(attr[1]) === attr[2];
-    return this.tagName === sel.toUpperCase();
-  }
-  all() { return this.children.flatMap((c) => [c, ...c.all()]); }
-  querySelector(sel) { return this.all().find((n) => n.matches(sel)) || null; }
-  querySelectorAll(sel) { return this.all().filter((n) => n.matches(sel)); }
+// The fixture stays on a loopback-routed synthetic document; no real chat,
+// gateway or stop command is sent. Use actual DOM visibility and events.
+async function workspacePage(t,{mode='metre',platform='Win32'}={}){
+  const {metrePage}=await import('./helpers/metre-page.mjs');
+  const page=await metrePage(t,()=>!!window.Pinkie?.metreWorkspace,({mode,platform})=>{
+    Object.defineProperty(navigator,'platform',{value:platform});
+    document.documentElement.dataset.laolaoMode=mode;
+    localStorage.setItem('laolao:active-mode',mode);
+    document.body.innerHTML='<aside class="sidebar"><div class="laolao-session-controls"></div><div id="laolao-session-manager"></div></aside><div class="agent-chat__input"></div>';
+  },{mode,platform});
+  await page.evaluate(mode=>{document.documentElement.dataset.laolaoMode=mode;window.Pinkie.metreWorkspace.ensure();},mode);
+  return page;
 }
 
-function fakeRow({active = false, marks = [], part = false, visible = true} = {}) {
-  const link = {clicks: 0, click() { this.clicks += 1; }};
-  const cls = ['sidebar-recent-session', 'session-row-host'];
-  if (active) cls.push('sidebar-recent-session--active');
-  if (part) cls.push('pinkie-session-part');
-  return {
-    link,
-    classList: {contains: (c) => cls.includes(c)},
-    querySelector: (sel) => (sel === LINK ? link : marks.includes(sel) ? {} : null),
-    getClientRects: () => (visible ? [1] : []),
-  };
-}
-
-function sandbox({mode = 'metre', platform = 'Win32'} = {}) {
-  const attrs = {'data-laolao-mode': mode};
-  const documentElement = {
-    getAttribute: (k) => attrs[k] ?? null,
-    hasAttribute: (k) => k in attrs,
-    setAttribute: (k, v) => { attrs[k] = String(v); },
-    removeAttribute: (k) => { delete attrs[k]; },
-  };
-  const controls = new FakeEl('div');
-  controls.className = 'laolao-session-controls';
-  const body = new FakeEl('body');
-  const env = {attrs, controls, body, rows: [], layers: [], stop: null, textarea: null, now: 1_000_000, docListeners: {}, winListeners: {}, winCapture: {},
-    palette: null, targets: {}, store: new Map()};
-  const document = {
-    documentElement,
-    body,
-    createElement: (tag) => new FakeEl(tag),
-    addEventListener: (t, fn) => (env.docListeners[t] ??= []).push(fn),
-    removeEventListener: () => {},
-    get activeElement() { return null; },
-    querySelector(sel) {
-      if (sel === 'aside.sidebar .laolao-session-controls') return env.controls;
-      if (sel === 'aside.sidebar .pk-metre-nav--filter') return env.controls.querySelector('.pk-metre-nav--filter');
-      if (sel === '.agent-chat__input .chat-send-btn--stop') return env.stop;
-      if (sel === '.agent-chat__input textarea') return env.textarea;
-      if (sel === 'openclaw-command-palette') return env.palette;
-      return null;
-    },
-    querySelectorAll(sel) {
-      if (sel === '#laolao-session-manager .session-row-host') return env.rows;
-      if (sel.includes('.slash-menu')) return env.layers;
-      if (sel === '.agent-chat__input textarea') return env.textarea ? [env.textarea] : [];
-      if (sel === '.pk-metre-nav--filter') return env.controls.querySelectorAll('.pk-metre-nav--filter');
-      return env.targets[sel] || [];
-    },
-  };
-  const window = {
-    navigator: {platform},
-    addEventListener: (t, fn, opt) => { (env.winListeners[t] ??= []).push(fn); if (opt === true || opt?.capture) (env.winCapture[t] ??= []).push(fn); },
-    localStorage: {getItem: (k) => env.store.get(k) ?? null, setItem: (k, v) => env.store.set(k, String(v))},
-  };
-  const ctx = {
-    window, document, console, JSON, Object, Number, String, Boolean, Array, Set, Map,
-    Date: {now: () => env.now},
-    Event: class { constructor(type, init) { this.type = type; this.bubbles = Boolean(init?.bubbles); } },
-    setTimeout: (fn) => { fn(); return 1; },
-  };
-  ctx.globalThis = ctx;
-  vm.createContext(ctx);
-  vm.runInContext(read(JS), ctx, {filename: JS});
-  env.api = window.Pinkie.metreWorkspace;
-  env.window = window;
-  return env;
-}
-
-function key(init) {
-  return {
-    key: '', code: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false,
-    isComposing: false, keyCode: 0, target: null, defaultPrevented: false,
-    preventDefault() { this.defaultPrevented = true; },
-    ...init,
-  };
-}
-
-// ---------- S1 会话筛选 ----------
-test('S1: in Metre a 「筛选」 entry joins the sidebar controls as a pk-metre-nav button and survives a second ensure()', () => {
-  const env = sandbox();
-  const btns = env.controls.querySelectorAll('.pk-metre-nav--filter');
-  assert.equal(btns.length, 1);
-  const btn = btns[0];
-  assert.ok(btn.classList.contains('pk-metre-nav'), '带 pk-metre-nav：会话列表重画时和「总谱」一样被留住');
-  assert.ok(btn.classList.contains('pinkie-sidebar-entry'));
-  assert.equal(btn.getAttribute('aria-haspopup'), 'menu');
-  assert.equal(btn.getAttribute('aria-pressed'), 'false');
-  assert.equal(btn.querySelector('span').textContent, '筛选');
-  env.api.ensure();
-  assert.equal(env.controls.querySelectorAll('.pk-metre-nav--filter').length, 1, '不会重复加');
+test('S1 native filter: singleton, markers/counts, menu keyboard/focus, other modes',async t=>{
+  const page=await workspacePage(t);
+  const result=await page.evaluate(()=>{
+    const api=window.Pinkie.metreWorkspace,root=document.documentElement,host=document.querySelector('#laolao-session-manager');
+    const btn=document.querySelector('.pk-metre-nav--filter');
+    const attr=()=>({className:btn.className,hasPopup:btn.getAttribute('aria-haspopup'),pressed:btn.getAttribute('aria-pressed'),label:btn.querySelector('span').textContent});
+    const initial=attr();api.ensure();const count=document.querySelectorAll('.pk-metre-nav--filter').length;
+    const row=(marks=[],part=false)=>{const el=document.createElement('div');el.className='session-row-host'+(part?' pinkie-session-part':'');el.innerHTML='<a class="sidebar-recent-session__link">session</a>'+marks.map(mark=>`<span class="pinkie-session-${mark}"></span>`).join('');host.append(el);};
+    row(['status--running']);row(['status--waiting','unread']);row(['unread']);row([]);row(['status--running'],true);
+    const counts=api.counts(),set=api.setFilter('unread'),selected=attr(),mark=root.getAttribute('data-pk-mw-filter');const invalid=api.setFilter('bogus'),invalidAttr=root.hasAttribute('data-pk-mw-filter');
+    host.querySelectorAll('.session-row-host').forEach(e=>e.remove());row(['status--error']);row();
+    let reachedDocument=false; const listen=()=>{reachedDocument=true};document.addEventListener('keydown',listen,true);
+    const closed=api.menuEscape(new KeyboardEvent('keydown',{key:'Escape',cancelable:true}));btn.click();const menu=document.querySelector('.pk-mw-filter-menu'),items=[...menu.querySelectorAll('.pk-mw-filter-menu__item')];
+    const opened={role:menu.getAttribute('role'),expanded:btn.getAttribute('aria-expanded'),labels:items.map(i=>i.querySelector('.pk-mw-filter-menu__label').textContent),counts:items.map(i=>i.querySelector('.pk-mw-filter-menu__count').textContent),roles:items.map(i=>i.getAttribute('role'))};
+    items[4].click();const picked={filter:root.getAttribute('data-pk-mw-filter'),menu:!!document.querySelector('.pk-mw-filter-menu'),expanded:btn.getAttribute('aria-expanded'),focused:document.activeElement===btn};
+    btn.click();const ev=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});document.activeElement.dispatchEvent(ev);const escaped={prevented:ev.defaultPrevented,reachedDocument,menu:!!document.querySelector('.pk-mw-filter-menu'),focused:document.activeElement===btn};document.removeEventListener('keydown',listen,true);
+    const second=api.menuEscape(new KeyboardEvent('keydown',{key:'Escape',cancelable:true}));
+    root.dataset.laolaoMode='project';btn.remove();api.ensure();const other={buttons:document.querySelectorAll('.pk-metre-nav--filter').length,set:api.setFilter('running'),attr:root.hasAttribute('data-pk-mw-filter')};
+    return {initial,count,counts,set,selected,mark,invalid,invalidAttr,opened,picked,closed,escaped,second,other};
+  });
+  assert.match(result.initial.className,/\bpk-metre-nav\b/);assert.match(result.initial.className,/\bpinkie-sidebar-entry\b/);
+  assert.deepEqual({...result.initial,className:undefined},{className:undefined,hasPopup:'menu',pressed:'false',label:'筛选'});assert.equal(result.count,1);
+  assert.deepEqual(result.counts,{'':4,running:1,waiting:1,error:0,unread:2});assert.equal(result.set,'unread');assert.equal(result.mark,'unread');assert.equal(result.selected.pressed,'true');assert.equal(result.selected.label,'筛选 · 未读');assert.equal(result.invalid,'');assert.equal(result.invalidAttr,false);
+  assert.deepEqual(result.opened,{role:'menu',expanded:'true',labels:['全部会话','在跑','等你回复','未读','上一轮出错'],counts:['2','0','0','0','1'],roles:Array(5).fill('menuitemradio')});
+  assert.deepEqual(result.picked,{filter:'error',menu:false,expanded:'false',focused:true});assert.equal(result.closed,false);assert.deepEqual(result.escaped,{prevented:true,reachedDocument:false,menu:false,focused:true});assert.equal(result.second,false);assert.deepEqual(result.other,{buttons:0,set:'',attr:false});
 });
 
-test('S1: other modes get no filter button and never keep a filter attribute', () => {
-  const env = sandbox({mode: 'project'});
-  assert.equal(env.controls.querySelectorAll('.pk-metre-nav--filter').length, 0);
-  assert.equal(env.api.setFilter('running'), '');
-  assert.equal('data-pk-mw-filter' in env.attrs, false);
+test('K2 native Esc: stop, default/IME/layer/mode guards and precise 500ms clear',async t=>{
+  const page=await workspacePage(t);
+  const r=await page.evaluate(()=>{
+    const api=window.Pinkie.metreWorkspace,root=document.documentElement,input=document.querySelector('.agent-chat__input');let clicks=0,events=[];
+    const stop=document.createElement('button');stop.className='chat-send-btn--stop';stop.textContent='stop';stop.onclick=()=>clicks++;input.append(stop);
+    function press(options={},target=null,stamp=1000,prevent=false){const e=new KeyboardEvent('keydown',{key:'Escape',code:'Escape',cancelable:true,...options});Object.defineProperty(e,'timeStamp',{value:stamp});Object.defineProperty(e,'target',{value:target});if(prevent)e.preventDefault();return [api.handleKey(e),e.defaultPrevented];}
+    const stopping=press();const layer=document.createElement('div');layer.setAttribute('role','dialog');layer.textContent='dialog';document.body.append(layer);const layered=press();layer.remove();const prevented=press({},null,1000,true),composing=press({isComposing:true});stop.disabled=true;const disabled=press();root.dataset.laolaoMode='chat';stop.disabled=false;const other=press();root.dataset.laolaoMode='metre';stop.remove();
+    const box=document.createElement('textarea');box.value='草稿一句';box.addEventListener('input',e=>events.push(e.type));input.append(box);
+    const first=press({},box,2000),slow=press({},box,2800),slowValue=box.value,rapid=press({},box,3100),cleared=box.value;box.value='x';const after=press({},box,3200);
+    return {stopping,layered,prevented,composing,disabled,other,clicks,first,slow,slowValue,rapid,cleared,events,after};
+  });
+  assert.deepEqual(r,{stopping:['stop',true],layered:[false,false],prevented:[false,true],composing:[false,false],disabled:[false,false],other:[false,false],clicks:1,first:[false,false],slow:[false,false],slowValue:'草稿一句',rapid:['clear',true],cleared:'',events:['input'],after:[false,false]});
 });
 
-test('S1: choosing a filter marks <html>, relabels the button; counts come from the markers the session list already drew', () => {
-  const env = sandbox();
-  env.rows = [
-    fakeRow({marks: [MARK.running]}),
-    fakeRow({marks: [MARK.waiting, MARK.unread]}),
-    fakeRow({marks: [MARK.unread]}),
-    fakeRow({marks: []}),
-    fakeRow({marks: [MARK.running], part: true}), // 派发到别的模式的子会话行不算
-  ];
-  assert.deepEqual({...env.api.counts()}, {'': 4, running: 1, waiting: 1, error: 0, unread: 2});
-  assert.equal(env.api.setFilter('unread'), 'unread');
-  assert.equal(env.attrs['data-pk-mw-filter'], 'unread');
-  const btn = env.controls.querySelector('.pk-metre-nav--filter');
-  assert.equal(btn.getAttribute('aria-pressed'), 'true');
-  assert.equal(btn.querySelector('span').textContent, '筛选 · 未读');
-  assert.equal(env.api.setFilter('bogus'), '', '不认识的值回到全部');
-  assert.equal('data-pk-mw-filter' in env.attrs, false);
+for(const mac of [false,true])test('K3 native session shortcut navigation, guards, visibility and filtering '+(mac?'Mac':'Windows'),async t=>{
+  const page=await workspacePage(t,{platform:mac?'MacIntel':'Win32'});
+  const r=await page.evaluate(mac=>{
+    const api=window.Pinkie.metreWorkspace,host=document.querySelector('#laolao-session-manager'),root=document.documentElement;let rows=[];
+    function set(defs){host.querySelectorAll('.session-row-host').forEach(e=>e.remove());rows=defs.map((def,i)=>{const row=document.createElement('div');row.className='session-row-host'+(def.active?' sidebar-recent-session--active':'');row.style.display=def.hidden?'none':'block';const l=document.createElement('a');l.className='sidebar-recent-session__link';l.textContent='session '+i;row.append(l);if(def.unread){const mark=document.createElement('span');mark.className='pinkie-session-unread';row.append(mark);}const record={clicks:0};l.onclick=()=>record.clicks++;host.append(row);return record;});}
+    const press=(options,target=null)=>{const e=new KeyboardEvent('keydown',{cancelable:true,...options});Object.defineProperty(e,'target',{value:target});return [api.handleKey(e),e.defaultPrevented];};
+    const nav=mac?{metaKey:true}:{ctrlKey:true};const wrong=mac?{ctrlKey:true}:{metaKey:true};
+    set([{active:true},{},{hidden:true},{}]);const jump=press({key:'2',code:'Digit2',...nav}),skip=press({key:'3',code:'Digit3',...nav}),missing=press({key:'9',code:'Digit9',...nav}),wrongMod=press({key:'1',code:'Digit1',...wrong}),alt=press({key:'1',code:'Digit1',...nav,altKey:true}),jumps=rows.map(r=>r.clicks);
+    set([{},{active:true},{}]);const next=press({key:'Tab',ctrlKey:true}),prev=press({key:'Tab',ctrlKey:true,shiftKey:true}),walk=rows.map(r=>r.clicks);set([{},{active:true}]);press({key:'Tab',ctrlKey:true});const wrap=rows.map(r=>r.clicks);
+    set([{active:true},{},{unread:true},{unread:true}]);api.setFilter('unread');press({key:'1',code:'Digit1',...nav});press({key:'Tab',ctrlKey:true});const filtered=rows.map(r=>r.clicks);api.setFilter('');
+    const editor=document.createElement('div');editor.className='monaco-editor';const code=press({key:'2',code:'Digit2',...nav},editor);root.dataset.laolaoMode='learning';const other=press({key:'2',code:'Digit2',...nav});const after=rows.map(r=>r.clicks);
+    return {jump,skip,missing,wrongMod,alt,jumps,next,prev,walk,wrap,filtered,code,other,after};
+  },mac);
+  assert.deepEqual(r,{jump:['jump',true],skip:['jump',true],missing:[false,true],wrongMod:[false,false],alt:[false,false],jumps:[0,1,0,1],next:['jump',true],prev:['jump',true],walk:[1,0,1],wrap:[1,0],filtered:[0,0,2,0],code:[false,false],other:[false,false],after:[0,0,2,0]});
 });
 
-test('S1: the menu lists 全部 / 在跑 / 等你回复 / 未读 / 上一轮出错 with counts; picking one sets it and closes', () => {
-  const env = sandbox();
-  env.rows = [fakeRow({marks: [MARK.error]}), fakeRow()];
-  const btn = env.controls.querySelector('.pk-metre-nav--filter');
-  btn.click();
-  const menu = env.body.querySelector('.pk-mw-filter-menu');
-  assert.ok(menu, '点了出菜单');
-  assert.equal(menu.getAttribute('role'), 'menu');
-  assert.equal(btn.getAttribute('aria-expanded'), 'true');
-  const items = menu.querySelectorAll('.pk-mw-filter-menu__item');
-  assert.deepEqual(items.map((i) => i.querySelector('.pk-mw-filter-menu__label').textContent), ['全部会话', '在跑', '等你回复', '未读', '上一轮出错']);
-  assert.deepEqual(items.map((i) => i.querySelector('.pk-mw-filter-menu__count').textContent), ['2', '0', '0', '0', '1']);
-  assert.ok(items.every((i) => i.getAttribute('role') === 'menuitemradio'));
-  items[4].click();
-  assert.equal(env.attrs['data-pk-mw-filter'], 'error');
-  assert.equal(env.body.querySelector('.pk-mw-filter-menu'), null, '选完收起');
-  assert.equal(btn.getAttribute('aria-expanded'), 'false');
-  assert.ok(btn.focused, '焦点回到按键');
-});
-
-test('S1: Esc with the filter menu open closes only the menu, before the sidebar drawer hears it (1024 / 820 drawer)', () => {
-  const env = sandbox();
-  const btn = env.controls.querySelector('.pk-metre-nav--filter');
-  // 侧栏在 document 捕获阶段一听到 Esc 就收抽屉；本文件必须挂在 window 捕获阶段，才能先拦下来。
-  assert.ok((env.winCapture.keydown || []).includes(env.api.menuEscape), 'Esc 处理挂在 window 的捕获阶段');
-  assert.equal(env.api.menuEscape(key({key: 'Escape'})), false, '菜单没开时不拦 Esc');
-  btn.click();
-  assert.ok(env.body.querySelector('.pk-mw-filter-menu'));
-  let stopped = false;
-  const ev = key({key: 'Escape', stopPropagation() { stopped = true; }});
-  assert.equal(env.api.menuEscape(ev), true);
-  assert.ok(stopped, '停止传播：抽屉听不到这一下');
-  assert.equal(ev.defaultPrevented, true);
-  assert.equal(env.body.querySelector('.pk-mw-filter-menu'), null, '菜单关了');
-  assert.ok(btn.focused, '焦点回到筛选键');
-  assert.equal(env.api.menuEscape(key({key: 'Escape'})), false, '再按一次交给别人（这时才收抽屉）');
+test('K1 native palette actions: search/route pass-through, availability, drafts, recent ordering, idempotence and mode guard',async t=>{
+  const page=await workspacePage(t);
+  const r=await page.evaluate(async()=>{
+    const api=window.Pinkie.metreWorkspace,root=document.documentElement,controls=document.querySelector('.laolao-session-controls'),input=document.querySelector('.agent-chat__input');
+    // Actual native wrapper targets an existing palette's API. Give it a
+    // synthetic stand-in with inert search/navigation, not a real RPC.
+    const palette={};const lookup=document.querySelector.bind(document);document.querySelector=selector=>selector==='openclaw-command-palette'?palette:lookup(selector);let searched=[],routes=[];
+    for(const sel of ['.pk-metre-nav--board','.pk-wb-reopen','details.chat-controls__model','details.chat-controls__model-picker','.agent-chat__input textarea'])document.querySelectorAll(sel).forEach(e=>e.remove());
+    // Native boot normally publishes SessionTools; explicitly model the old
+    // negative fixture with no export capability, not an unavailable UI call.
+    Object.defineProperty(window,'PinkieSessionTools',{value:undefined,configurable:true});
+    Object.defineProperty(window,'__pinkieSessionTools',{value:undefined,configurable:true});
+    palette.open=true;palette.sessionItems=[];palette.activeIndex=3;palette.searchSessions=async function(q){searched.push(q);this.sessionItems=[{id:'session-a',action:'session:agent:metre:a',label:'会话 A'}];};palette.onNavigate=route=>routes.push(route);
+    api.ensurePalette();const original=palette.searchSessions;api.ensurePalette();const idempotent=original===palette.searchSessions;
+    await palette.searchSessions('');const absent=palette.sessionItems.map(i=>i.id);
+    const disabled=document.createElement('button');disabled.className='pk-wb-reopen';disabled.disabled=true;controls.append(disabled);await palette.searchSessions('');const disabledAbsent=!palette.sessionItems.some(i=>i.id==='pinkie-mw-workbench');
+    let boardClicks=0;const board=document.createElement('button');board.className='pk-metre-nav--board';board.onclick=()=>boardClicks++;controls.append(board);
+    const split=document.createElement('button');split.setAttribute('aria-label','分屏工作区：在右侧打开另一个模式');controls.append(split);
+    await palette.searchSessions('');const items=palette.sessionItems.map(i=>({label:i.label,action:i.action,category:i.category})),active=palette.activeIndex;
+    await palette.searchSessions('总谱');const searchedBoard=palette.sessionItems.map(i=>i.label);
+    const box=document.createElement('textarea');let events=[];box.addEventListener('input',e=>events.push(e.type));input.style.cssText='position:fixed;display:block;visibility:visible;top:200px;left:200px;width:200px;height:80px';box.style.cssText='display:block;visibility:visible;width:180px;height:60px';input.append(box);
+    palette.onNavigate('pinkie-mw:board');palette.onNavigate('pinkie-mw:btw');const btw={value:box.value,events:[...events],focused:document.activeElement===box};palette.onNavigate('pinkie-mw:goal');const goal=box.value;palette.onNavigate('sessions');const invalid=api.runAction('nope');
+    localStorage.removeItem('pinkie.metre.palette.recent.v1');palette.onNavigate('pinkie-mw:split');await palette.searchSessions('');const recent=palette.sessionItems.slice(0,2).map(i=>[i.id,i.description]);
+    root.dataset.laolaoMode='thinking';await palette.searchSessions('');const other=palette.sessionItems.map(i=>i.label),otherAction=api.runAction('board');document.querySelector=lookup;
+    return {absent,disabledAbsent,items,active,searched,searchedBoard,boardClicks,btw,goal,routes,invalid,recent,idempotent,other,otherAction};
+  });
+  for(const id of ['pinkie-mw-board','pinkie-mw-workbench','pinkie-mw-model','pinkie-mw-btw','pinkie-mw-export'])assert.ok(!r.absent.includes(id),id);
+  assert.ok(r.disabledAbsent);assert.deepEqual(r.items.slice(0,3).map(i=>i.label),['打开总谱','分屏：在右侧打开另一个模式','会话筛选']);assert.equal(r.items.at(-1).label,'会话 A');assert.equal(r.active,0);assert.ok(r.items.slice(0,3).every(i=>i.action.startsWith('nav:pinkie-mw:')&&i.category==='navigation'));assert.deepEqual(r.searched.slice(0,4),['','','','总谱']);assert.deepEqual(r.searchedBoard,['打开总谱','会话 A']);assert.equal(r.boardClicks,1);assert.deepEqual(r.btw,{value:'/btw ',events:['input'],focused:true});assert.equal(r.goal,'/goal ');assert.deepEqual(r.routes,['sessions']);assert.equal(r.invalid,false);assert.deepEqual(r.recent,[['pinkie-mw-split','最近用过'],['pinkie-mw-board','Metre']]);assert.equal(r.idempotent,true);assert.deepEqual(r.other,['会话 A']);assert.equal(r.otherAction,false);
 });
 
 // A comma in :is(), :has() or a quoted attribute is not a new selector.
@@ -286,223 +173,29 @@ test('S1: the stylesheet hides only rows (and emptied groups) without the chosen
   }
 });
 
-// ---------- K2 Esc ----------
-test('K2: Esc while a turn runs clicks the native stop button (native sends chat.abort)', () => {
-  const env = sandbox();
-  env.stop = {disabled: false, clicks: 0, click() { this.clicks += 1; }, getClientRects: () => [1]};
-  const ev = key({key: 'Escape', code: 'Escape'});
-  assert.equal(env.api.handleKey(ev), 'stop');
-  assert.equal(env.stop.clicks, 1);
-  assert.equal(ev.defaultPrevented, true);
+
+// Native ownership replaces both registrations; no stale file path survives.
+test('Metre workspace script and stylesheet are natively owned',()=>{
+  for(const ext of ['js','css']){const f='laolao-metre-workspace.'+ext;assert.equal(fs.existsSync(path.join(INJ,f)),false);assert.ok(!read('laolao-head.fragment.html').includes(f));const regions=JSON.parse(read('regions.json'));assert.ok(!(regions.regions||regions).find(r=>r.id==='metre').files.includes(f));}
 });
 
-test('K2: Esc leaves the stop button alone when something else owns Esc, when already handled, or outside Metre', () => {
-  const env = sandbox();
-  env.stop = {disabled: false, clicks: 0, click() { this.clicks += 1; }, getClientRects: () => [1]};
-  env.layers = [{getClientRects: () => [1]}]; // 斜杠菜单 / 引用回复 / 旁问结果 / 弹层开着
-  assert.equal(env.api.handleKey(key({key: 'Escape'})), false);
-  env.layers = [];
-  assert.equal(env.api.handleKey(key({key: 'Escape', defaultPrevented: true})), false, '原生已处理的不再管');
-  assert.equal(env.api.handleKey(key({key: 'Escape', isComposing: true})), false, '输入法选字时不管');
-  env.stop.disabled = true;
-  assert.equal(env.api.handleKey(key({key: 'Escape'})), false);
-  assert.equal(env.stop.clicks, 0);
-  const other = sandbox({mode: 'chat'});
-  other.stop = {disabled: false, clicks: 0, click() { this.clicks += 1; }, getClientRects: () => [1]};
-  assert.equal(other.api.handleKey(key({key: 'Escape'})), false);
-  assert.equal(other.stop.clicks, 0, '其他模式逐字不变');
+test('workspace cold boot outside Metre is inert',async t=>{
+  const page=await workspacePage(t,{mode:'project'});
+  assert.deepEqual(await page.evaluate(()=>({buttons:document.querySelectorAll('.pk-metre-nav--filter').length,set:window.Pinkie.metreWorkspace.setFilter('running'),attr:document.documentElement.hasAttribute('data-pk-mw-filter')})),{buttons:0,set:'',attr:false});
 });
 
-test('K2: two Esc within 0.5 s in a non-empty composer clear it (input event fired); slower presses do not', () => {
-  const env = sandbox();
-  const box = {value: '草稿一句', events: [], dispatchEvent(e) { this.events.push(e.type); }};
-  env.textarea = box;
-  assert.equal(env.api.handleKey(key({key: 'Escape', target: box})), false);
-  env.now += 800;
-  assert.equal(env.api.handleKey(key({key: 'Escape', target: box})), false, '隔太久不算连按');
-  assert.equal(box.value, '草稿一句');
-  env.now += 300;
-  const ev = key({key: 'Escape', target: box});
-  assert.equal(env.api.handleKey(ev), 'clear');
-  assert.equal(box.value, '');
-  assert.deepEqual(box.events, ['input'], '让原生知道草稿变了');
-  assert.equal(ev.defaultPrevented, true);
-  box.value = 'x';
-  env.now += 100;
-  assert.equal(env.api.handleKey(key({key: 'Escape', target: box})), false, '清完重新计数');
-});
-
-// ---------- K3 会话快捷键 ----------
-test('K3: Ctrl+1…9 opens the Nth visible session row by clicking its own link (Windows uses Ctrl)', () => {
-  const env = sandbox();
-  env.rows = [fakeRow({active: true}), fakeRow(), fakeRow({visible: false}), fakeRow()];
-  const ev = key({key: '2', code: 'Digit2', ctrlKey: true});
-  assert.equal(env.api.handleKey(ev), 'jump');
-  assert.equal(env.rows[1].link.clicks, 1);
-  assert.equal(ev.defaultPrevented, true);
-  assert.equal(env.api.handleKey(key({key: '3', code: 'Digit3', ctrlKey: true})), 'jump');
-  assert.equal(env.rows[3].link.clicks, 1, '跳过看不见的行');
-  assert.equal(env.api.handleKey(key({key: '9', code: 'Digit9', ctrlKey: true})), false, '没有第 9 个');
-  assert.equal(env.api.handleKey(key({key: '1', code: 'Digit1', metaKey: true})), false, 'Windows 上 ⌘ 不算');
-  assert.equal(env.api.handleKey(key({key: '1', code: 'Digit1', ctrlKey: true, altKey: true})), false);
-});
-
-test('K3: on macOS the modifier is ⌘', () => {
-  const env = sandbox({platform: 'MacIntel'});
-  env.rows = [fakeRow(), fakeRow()];
-  assert.equal(env.api.handleKey(key({key: '2', code: 'Digit2', metaKey: true})), 'jump');
-  assert.equal(env.rows[1].link.clicks, 1);
-  assert.equal(env.api.handleKey(key({key: '1', code: 'Digit1', ctrlKey: true})), false);
-});
-
-test('K3: Ctrl+Tab / Ctrl+Shift+Tab walk next / previous from the active row and wrap', () => {
-  const env = sandbox();
-  env.rows = [fakeRow(), fakeRow({active: true}), fakeRow()];
-  assert.equal(env.api.handleKey(key({key: 'Tab', ctrlKey: true})), 'jump');
-  assert.equal(env.rows[2].link.clicks, 1);
-  assert.equal(env.api.handleKey(key({key: 'Tab', ctrlKey: true, shiftKey: true})), 'jump');
-  assert.equal(env.rows[0].link.clicks, 1);
-  const wrap = sandbox();
-  wrap.rows = [fakeRow(), fakeRow({active: true})];
-  wrap.api.handleKey(key({key: 'Tab', ctrlKey: true}));
-  assert.equal(wrap.rows[0].link.clicks, 1, '到底回到第一个');
-});
-
-test('K3: with a filter on, shortcuts only walk the rows the filter shows', () => {
-  const env = sandbox();
-  env.rows = [fakeRow({active: true}), fakeRow(), fakeRow({marks: [MARK.unread]}), fakeRow({marks: [MARK.unread]})];
-  env.api.setFilter('unread');
-  env.api.handleKey(key({key: '1', code: 'Digit1', ctrlKey: true}));
-  assert.equal(env.rows[2].link.clicks, 1);
-  env.api.handleKey(key({key: 'Tab', ctrlKey: true}));
-  assert.equal(env.rows[2].link.clicks, 2, '当前行不在筛选里时从第一个开始');
-});
-
-test('K3: shortcuts stay out of the code editor and other modes', () => {
-  const env = sandbox();
-  env.rows = [fakeRow(), fakeRow()];
-  const inEditor = {closest: (sel) => (sel.includes('.monaco-editor') ? {} : null)};
-  assert.equal(env.api.handleKey(key({key: '2', code: 'Digit2', ctrlKey: true, target: inEditor})), false);
-  const other = sandbox({mode: 'learning'});
-  other.rows = [fakeRow(), fakeRow()];
-  assert.equal(other.api.handleKey(key({key: '2', code: 'Digit2', ctrlKey: true})), false);
-  assert.equal(other.rows[1].link.clicks, 0);
-});
-
-// ---------- K1 命令面板补动作 ----------
-const SPLIT = '[aria-label="分屏工作区：在右侧打开另一个模式"]';
-const btn = () => ({disabled: false, clicks: 0, click() { this.clicks += 1; }});
-function withPalette(env) {
-  // 原生 openclaw-command-palette 的最小样子：searchSessions 写 sessionItems，onNavigate 收 nav: 后面的部分。
-  const native = {routes: [], searched: []};
-  env.palette = {
-    open: true, sessionItems: [], activeIndex: 3,
-    async searchSessions(q) { native.searched.push(q); this.sessionItems = [{id: 'session-a', action: 'session:agent:metre:a', label: '会话 A'}]; },
-    onNavigate: (route) => native.routes.push(route),
-  };
-  env.api.ensurePalette();
-  return native;
-}
-
-test('K1: typing in the native palette puts Metre actions first, ahead of the native session hits, and keeps those hits', async () => {
-  const env = sandbox();
-  env.targets['.pk-metre-nav--board'] = [btn()];
-  env.targets[SPLIT] = [btn()];
-  const native = withPalette(env);
-  await env.palette.searchSessions('');
-  assert.deepEqual(native.searched, [''], '原生搜索照样跑');
-  const labels = [...env.palette.sessionItems.map((i) => i.label)];
-  assert.deepEqual(labels.slice(0, 3), ['打开总谱', '分屏：在右侧打开另一个模式', '会话筛选']);
-  assert.equal(labels.at(-1), '会话 A', '原生的会话结果留在后面');
-  assert.equal(env.palette.activeIndex, 0);
-  assert.ok(env.palette.sessionItems.slice(0, 3).every((i) => i.action.startsWith('nav:pinkie-mw:') && i.category === 'navigation'));
-  await env.palette.searchSessions('总谱');
-  assert.deepEqual([...env.palette.sessionItems.map((i) => i.label)], ['打开总谱', '会话 A'], '按关键词过滤');
-});
-
-test('K1: an action whose button is not on the page is not listed (nothing unwired appears)', async () => {
-  const env = sandbox();
-  withPalette(env);
-  await env.palette.searchSessions('');
-  const ids = env.palette.sessionItems.map((i) => i.id);
-  assert.ok(!ids.includes('pinkie-mw-board') && !ids.includes('pinkie-mw-workbench') && !ids.includes('pinkie-mw-model'));
-  assert.ok(!ids.includes('pinkie-mw-btw'), '没有输入框就不列旁问');
-  assert.ok(!ids.includes('pinkie-mw-export'), '没有导出功能就不列导出');
-  env.targets['.pk-wb-reopen'] = [{disabled: true, click() {}}];
-  await env.palette.searchSessions('');
-  assert.ok(!env.palette.sessionItems.some((i) => i.id === 'pinkie-mw-workbench'), '按键是禁用的也不列');
-});
-
-test('K1: choosing an action runs it through onNavigate (click the real button / prefill a slash command); other routes go native', async () => {
-  const env = sandbox();
-  const board = btn();
-  env.targets['.pk-metre-nav--board'] = [board];
-  const box = {value: '', events: [], focused: false, dispatchEvent(e) { this.events.push(e.type); }, focus() { this.focused = true; }};
-  env.textarea = box;
-  const native = withPalette(env);
-  env.palette.onNavigate('pinkie-mw:board');
-  assert.equal(board.clicks, 1, '点的是侧栏上真的「总谱」键');
-  env.palette.onNavigate('pinkie-mw:btw');
-  assert.equal(box.value, '/btw ', '原生 /btw 放进输入框，由用户补完再发');
-  assert.deepEqual(box.events, ['input']);
-  assert.ok(box.focused);
-  env.palette.onNavigate('pinkie-mw:goal');
-  assert.equal(box.value, '/goal ');
-  env.palette.onNavigate('sessions');
-  assert.deepEqual(native.routes, ['sessions'], '原生导航不受影响');
-  assert.equal(env.api.runAction('nope'), false);
-});
-
-test('K1: recently used actions move to the front and say 最近用过', async () => {
-  const env = sandbox();
-  env.targets['.pk-metre-nav--board'] = [btn()];
-  env.targets[SPLIT] = [btn()];
-  withPalette(env);
-  env.palette.onNavigate('pinkie-mw:split');
-  await env.palette.searchSessions('');
-  const first = env.palette.sessionItems[0];
-  assert.equal(first.id, 'pinkie-mw-split');
-  assert.equal(first.description, '最近用过');
-  assert.equal(env.palette.sessionItems[1].description, 'Metre');
-});
-
-test('K1: wrapping is idempotent and other modes get no extra palette items', async () => {
-  const env = sandbox();
-  env.targets['.pk-metre-nav--board'] = [btn()];
-  withPalette(env);
-  const once = env.palette.searchSessions;
-  env.api.ensurePalette();
-  assert.equal(env.palette.searchSessions, once, '不重复包');
-  const other = sandbox({mode: 'thinking'});
-  other.targets['.pk-metre-nav--board'] = [btn()];
-  withPalette(other);
-  await other.palette.searchSessions('');
-  assert.deepEqual([...other.palette.sessionItems.map((i) => i.label)], ['会话 A'], '其他模式逐字不变');
-  assert.equal(other.api.runAction('board'), false);
-});
-
-// ---------- 登记与健康规矩 ----------
-test('the remaining workspace script is loaded after dom-watch and the session list; the native stylesheet has no legacy registration', () => {
-  const head = read('laolao-head.fragment.html');
-  assert.equal(fs.existsSync(path.join(INJ,CSS)), false);
-  assert.doesNotMatch(head, /laolao-metre-workspace\.css/);
-  assert.ok(head.includes(`<script defer src="/${JS}?v=@hash"></script>`));
-  const at = head.indexOf(`/${JS}?`);
-  for (const dep of ['laolao-dom-watch.js', 'laolao-session-list.js']) {
-    const d = head.indexOf(`/${dep}?`);
-    assert.ok(d >= 0 && d < at, `${dep} 要先于 ${JS} 加载`);
-  }
-  const regions = JSON.parse(read('regions.json'));
-  const metre = (regions.regions || regions).find((r) => r.id === 'metre');
-  assert.ok(metre.files.includes(JS), `${JS} 登记在 metre 区域`);
-  assert.equal(metre.files.includes(CSS), false);
-});
-
-test('workspace script adds no setInterval, MutationObserver, window.__ global or !important', () => {
-  const src = read(JS);
-  assert.equal(/\bsetInterval\s*\(/.test(src), false);
-  assert.equal(/\bnew\s+MutationObserver\b/.test(src), false);
-  assert.equal(/window\.__[\w$]+\s*=(?!=)/.test(src), false);
-  assert.equal(/!\s*important/i.test(src), false);
-  assert.ok(src.split('\n').length < 1500);
+test('native workspace attaches/detaches without a private interval, observer or uncontracted global',async t=>{
+  const page=await workspacePage(t);
+  const r=await page.evaluate(()=>{
+    const api=window.Pinkie.metreWorkspace,originalInterval=window.setInterval,OriginalObserver=window.MutationObserver;
+    api.detach();const before=Object.getOwnPropertyNames(window).filter(k=>k.startsWith('__')).sort();const watch=window.Pinkie.domWatch,originalPoll=watch.poll,timersBefore=watch.stats().timerCount;let sharedDepth=0;const counts={privateIntervals:0,sharedIntervals:0,polls:0,observers:0};
+    // The approved Product domWatch poll owns its one interval. Distinguish
+    // this shared timer from any direct interval by the native workspace.
+    watch.poll=function(...args){counts.polls++;sharedDepth++;try{return originalPoll.apply(this,args);}finally{sharedDepth--;}};
+    window.setInterval=(...args)=>{counts[sharedDepth?'sharedIntervals':'privateIntervals']++;return originalInterval.apply(window,args)};
+    window.MutationObserver=class extends OriginalObserver{constructor(...args){counts.observers++;super(...args)}};
+    try{api.attach();api.attach();api.detach();const after=Object.getOwnPropertyNames(window).filter(k=>k.startsWith('__')).sort();return {...counts,timerDelta:watch.stats().timerCount-timersBefore,frozen:Object.isFrozen(api),newGlobals:after.filter(k=>!before.includes(k))};}
+    finally{watch.poll=originalPoll;window.setInterval=originalInterval;window.MutationObserver=OriginalObserver;api.attach();}
+  });
+  assert.deepEqual(r,{privateIntervals:0,sharedIntervals:1,polls:1,observers:0,timerDelta:0,frozen:true,newGlobals:[]});
 });
