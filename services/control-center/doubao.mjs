@@ -436,11 +436,7 @@ export function createDoubaoPool({db, secret = 'doubao-pool-secret', fetchImpl =
       return {loginId, flow: 'sms', url: '', userCode: null};
     }
 
-    // 扫码：先访问 www.doubao.com 拿 ttwid，优先用网页端 aid=497858（与 check_qrconnect 完全一致），再兜底移动端
-    const cookieMap = new Map();
-    const home = await fetchImpl(`${WEB_ORIGIN}/`, {method: 'GET', headers: {'User-Agent': CHROME_UA, Accept: 'text/html'}, signal: AbortSignal.timeout(8_000)}).catch(() => null);
-    if (home) collectSetCookies(home.headers, '.doubao.com', cookieMap);
-    const seedCookie = mapToHeader(cookieMap);
+    // 扫码：优先用网页端 aid=497858（与 check_qrconnect 完全一致），不带 Origin 以免触发 2035 非法请求
     const endpoints = [
       [`${WEB_ORIGIN}/passport/web/get_qrcode/?aid=${WEB_AID}&service=https%3A%2F%2Fwww.doubao.com&next=https%3A%2F%2Fwww.doubao.com&account_sdk_source=web`, CHROME_UA],
       [`${API_ORIGIN}/passport/mobile/get_qrcode/?aid=${AID}&service=https%3A%2F%2Fwww.doubao.com&next=https%3A%2F%2Fwww.doubao.com`, XIAODOU_UA],
@@ -450,16 +446,15 @@ export function createDoubaoPool({db, secret = 'doubao-pool-secret', fetchImpl =
       try {
         const res = await fetchImpl(url, {
           method: 'GET',
-          headers: {'User-Agent': ua, Accept: 'application/json', Origin: WEB_ORIGIN, Referer: `${WEB_ORIGIN}/`, ...(seedCookie ? {Cookie: seedCookie} : {})},
+          headers: {'User-Agent': ua, Accept: 'application/json', Referer: `${WEB_ORIGIN}/`},
           signal: AbortSignal.timeout(12_000),
         });
-        collectSetCookies(res.headers, '.doubao.com', cookieMap);
         const json = await res.json().catch(() => null);
         const data = json?.data ?? {};
         const token = String(data.token ?? '').trim(), qr = String(data.qrcode ?? '').trim();
         if (Number(data.error_code) === 0 && token && qr) {
           const qrDataUrl = qr.startsWith('data:image/') ? qr : `data:image/png;base64,${qr}`;
-          logins.set(loginId, {mode: 'qr', token, cookies: cookieMap, done: false, until: now() + LOGIN_TTL});
+          logins.set(loginId, {mode: 'qr', token, done: false, until: now() + LOGIN_TTL});
           return {loginId, flow: 'qr', url: '', qrDataUrl, userCode: null};
         }
         if (data.description) lastErr = `${data.description} (${data.error_code})${Number(data.error_code) === 2156 ? '——服务器 IP 触发风控，请切到「网页登录」打开官网后粘贴 Cookie' : ''}`;
@@ -475,11 +470,10 @@ export function createDoubaoPool({db, secret = 'doubao-pool-secret', fetchImpl =
     if (sess.mode !== 'qr') return {state: 'waiting', message: ''};
 
     const url = `${WEB_ORIGIN}/passport/web/check_qrconnect/?aid=${WEB_AID}&token=${encodeURIComponent(sess.token)}&service=https%3A%2F%2Fwww.doubao.com&next=https%3A%2F%2Fwww.doubao.com&account_sdk_source=web`;
-    const cookieMap = new Map(sess.cookies || []);
-    const seedCookie = mapToHeader(cookieMap);
+    const cookieMap = new Map();
     const res = await fetchImpl(url, {
       method: 'GET', redirect: 'manual',
-      headers: {'User-Agent': CHROME_UA, Accept: 'application/json', Origin: WEB_ORIGIN, Referer: `${WEB_ORIGIN}/`, ...(seedCookie ? {Cookie: seedCookie} : {})},
+      headers: {'User-Agent': CHROME_UA, Accept: 'application/json', Referer: `${WEB_ORIGIN}/`},
       signal: AbortSignal.timeout(12_000),
     });
     collectSetCookies(res.headers, '.doubao.com', cookieMap);
