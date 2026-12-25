@@ -1087,12 +1087,9 @@ test('watchdog disconnects stay visible until the gateway has resynced',()=>{
   assert.match(theme,/animation: none;/);
 });
 
-test('tool details stay user-controlled so a remount cannot repeatedly expand the chat',()=>{
-  const tools=read('ui/injections/laolao-tool-stream.js');
-  assert.doesNotMatch(tools,/summary\.click\(\)/);
-  assert.match(tools,/const lastGroup = groups\.length \? groups\[groups\.length - 1\] : null/);
-  assert.match(tools,/if \(!isOpen\(lastGroup\)\) return/);
-  assert.doesNotMatch(tools,/for \(const group of groups\)/);
+test('tool details stay user-controlled so a remount cannot repeatedly expand the chat', {timeout:60_000}, async t => {
+  const {assertNativeToolStreamSafety} = await import('./helpers/native-tool-stream-fixture.mjs');
+  await assertNativeToolStreamSafety(t);
 });
 
 test('history projection rebuilds are surfaced and retried with bounded backoff',()=>{

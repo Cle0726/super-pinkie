@@ -42,10 +42,10 @@ test('native command and model setup styles support data-pinkie-night', async ()
   }
 });
 
-// Exercise the retained tool-stream writer with the actual compiled CSS owner.
+// Exercise the packaged native tool-stream writer with the actual compiled CSS owner.
 // The ordinary native chat timeline no longer emits the old activity-group
 // layout for every turn; mount that compatible disclosure on the real page.
-test('native tool-stream CSS styles the legacy activity writer in both themes without reopening a folded group', {timeout: 180_000}, async t => {
+test('native tool-stream styles its independent activity writer in both themes without reopening a folded group', {timeout: 180_000}, async t => {
   const H = await import('./visual/lib/real-harness.mjs');
   let installed, server, browser;
   t.after(async () => { try { await browser?.close(); } finally { try { await server?.close(); } finally { installed?.cleanup(); } } });
@@ -58,6 +58,7 @@ test('native tool-stream CSS styles the legacy activity writer in both themes wi
     try {
       await H.assertRealPageLoaded(page);
       assert.equal(await page.locator('link[href*="laolao-tool-stream.css"]').count(), 0);
+      assert.equal(await page.locator('script[src*="laolao-tool-stream.js"]').count(), 0);
       await page.evaluate(async () => {
         window.__fakeRunStatus = {active: true, phase: 'working', review: {phase: 'idle'}, continuations: {tier: 0, integrity: 0}, missing: []};
         await window.__fake.scenario('running-refresh', {tools: 6, gap: 10, userText: '检查持续工具流', uiRunId: 'tool-css-owner-run'});
@@ -79,7 +80,7 @@ test('native tool-stream CSS styles the legacy activity writer in both themes wi
       });
       const host = page.locator('#tool-owner-fixture');
       const summary = host.locator('.chat-activity-group__summary');
-      await page.waitForTimeout(180); // the retained refresh debounce is 80ms
+      await page.waitForTimeout(180); // the native compatibility refresh debounce is 80ms
       assert.equal(await summary.getAttribute('aria-expanded'), 'false');
       assert.equal(await host.locator('.laolao-tool-stream-footer').count(), 0);
       await summary.click();
@@ -113,6 +114,8 @@ test('native tool-stream CSS styles the legacy activity writer in both themes wi
       await page.evaluate(() => window.__laolaoToolStream.refresh());
       await page.waitForTimeout(180);
       assert.equal(await summary.getAttribute('aria-expanded'), 'false');
+      assert.equal(await host.locator('.laolao-tool-stream-footer').count(), 0);
+      assert.equal(await host.locator('.laolao-tool-dot').count(), 0);
       assert.deepEqual(scene.pageErrors, []);
       assert.deepEqual(scene.failedRequests, []);
     } finally { await scene.context.close(); }
