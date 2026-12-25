@@ -1,7 +1,7 @@
 // K4：用户看得到的内核名字是「C.le.」，不再是「CLE Kk」；关于页署名「C.le. 内核 <版本>」。
 // 界面上不再出现 OpenClaw 或「第三方许可」弹窗，统一纯 C.le. 品牌。
 // 技术名字（openclaw 包名、~/.openclaw、CLE_KK_* 环境变量、cle-kk 状态目录）不在这里检查，也不许改。
-const test = require('node:test');
+const {test,before,after} = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,7 +16,6 @@ const USER_VISIBLE = [
   'app/windows_bridge.py',
   'desktop/macos/pinkie/Sources/MaterialPreview.swift',
   'desktop/macos/THIRD_PARTY_NOTICES.md',
-  'ui/injections/laolao-phrases.js',
   'ui/injections/laolao-settings-user.js',
   'ui/party/party.js',
   'services/party/server.py',
@@ -82,14 +81,35 @@ test('K4：用户可见处不再出现「CLE Kk」', () => {
   }
 });
 
-test('K4：界面把上游名字和旧名字都换成 C.le.，并仍认得旧名字', () => {
-  const phrases = read('ui/injections/laolao-phrases.js');
-  for (const [from, to] of [['网关仪表盘', 'C.le. 本地工作台'], ['Gateway 令牌', 'C.le. 访问令牌']]) {
-    assert.ok(phrases.includes(`["${from}", "${to}"]`), `缺少界面文字 ${from} → ${to}`);
-  }
-  assert.match(phrases, /document\.title=document\.title\.replace\(\/OpenClaw\/g,'C\.le\.'\)/);
-  // 「问问 …」按钮：上游写 OpenClaw，旧版写 CLE Kk，新版写 C.le.，都要识别成碧琪的入口。
-  assert.equal(phrases.split('(?:OpenClaw|CLE\\s*Kk|C\\.le\\.)').length - 1, 2);
+let phraseBrowser, phrasePage, localizeSamples;
+before(async()=>{
+  const {launchRealBrowser}=await import('./visual/lib/real-harness.mjs');
+  const helpers=await import('./helpers/native-phrases.mjs');
+  phraseBrowser=await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE||'chromium');
+  phrasePage=await helpers.openNativePhrases(phraseBrowser);
+  localizeSamples=helpers.localizeSamples;
+});
+after(async()=>{await phrasePage?.close();await phraseBrowser?.close();});
+
+test('K4：界面把上游名字和旧名字都换成 C.le.，并仍认得旧名字', async () => {
+  const inputs=['网关仪表盘','Gateway 令牌','Ask OpenClaw','问问 CLE Kk','Ask C.le.'];
+  assert.deepEqual(await localizeSamples(phrasePage,inputs.map(value=>({value,chain:[['span','']]}))),
+    ['C.le. 本地工作台','C.le. 访问令牌','问问碧琪','问问碧琪','问问碧琪']);
+  const buttons=await phrasePage.evaluate(()=>{
+    const root=document.createElement('div');document.body.append(root);
+    try{
+      const controls=['Ask OpenClaw','问问 CLE Kk','Ask C.le.'].map(value=>{
+        const b=document.createElement('button');b.setAttribute('aria-label',value);root.append(b);return b;
+      });
+      window.Pinkie.phrases.localizeAddedSubtree(root);
+      return controls.map(b=>[b.getAttribute('aria-label'),b.title,b.dataset.pinkieAskClekk]);
+    }finally{root.remove();}
+  });
+  assert.deepEqual(buttons,Array(3).fill(['问问碧琪','问问碧琪','true']));
+  await phrasePage.evaluate(()=>{document.title='OpenClaw Dashboard';});
+  await phrasePage.waitForFunction(()=>document.title==='C.le. Dashboard');
+  // All visible runtime labels are branded; technical/stored strings are separate.
+  assert.equal(await phrasePage.evaluate(()=>document.body.innerText.includes('CLE Kk')),false);
   assert.match(read('ui/party/party.js'), /openclaw:'C\.le\.'/);
 });
 
@@ -167,7 +187,7 @@ test('K4：技术名字不带点', () => {
 });
 
 // K5-5: ui/runtime/ 与 patch/apply-brand-text.mjs 已迁入 cle-core 源码，仓库不再保留上游构建分块。
-test('K4：仓库已清理 ui/runtime 历史分块，品牌文案由 cle-core 源码与 laolao-phrases 维护', () => {
+test('K4：仓库已清理 ui/runtime 历史分块，品牌文案由 cle-core 原生维护', () => {
   assert.equal(fs.existsSync(path.join(root, 'ui/runtime')), false);
 });
 

@@ -12,118 +12,84 @@ const read = (rel) => fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
 // which stops new replies from being committed and scrolled into view until
 // the app is reopened. These tests pin both the fix and the self-heal.
 
-/** Minimal element with enough selector support for laolao-phrases. */
-function element(classes, parent = null, tag = 'span') {
-  const node = {
-    tagName: tag.toUpperCase(), classes: new Set(classes.split(/\s+/).filter(Boolean)), parentElement: parent,
-    dataset: {}, setAttribute() {}, getAttribute() { return null; },
-    matches(selector) { return selector.split(',').some((alt) => matchChain(node, alt.trim().split(/\s+/))); },
-    closest(selector) {
-      for (let current = node; current; current = current.parentElement) if (current.matches(selector)) return current;
-      return null;
-    },
-  };
-  return node;
-}
-function matchCompound(node, compound) {
-  const match = /^([a-z]*)((?:\.[\w-]+)*)$/i.exec(compound);
-  if (!match) return false;
-  if (match[1] && node.tagName !== match[1].toUpperCase()) return false;
-  return match[2].split('.').filter(Boolean).every((name) => node.classes.has(name));
-}
-function matchChain(node, parts) {
-  if (!matchCompound(node, parts.at(-1))) return false;
-  let rest = parts.slice(0, -1);
-  for (let ancestor = node.parentElement; rest.length && ancestor; ancestor = ancestor.parentElement) {
-    if (matchCompound(ancestor, rest.at(-1))) rest = rest.slice(0, -1);
-  }
-  return rest.length === 0;
-}
-const textNode = (nodeValue, parentElement) => ({nodeType: 3, nodeValue, parentElement});
+let browser,phrasePage,localizeSamples,localizeBindings;
+test.before(async()=>{
+  const {launchRealBrowser}=await import('./visual/lib/real-harness.mjs');
+  const helper=await import('./helpers/native-phrases.mjs');localizeSamples=helper.localizeSamples;localizeBindings=helper.localizeBindings;
+  browser=await launchRealBrowser();phrasePage=await helper.openNativePhrases(browser);
+});
+test.after(async()=>{await phrasePage?.close();await browser?.close();});
 
-function loadPhrases() {
-  const source = read('ui/injections/laolao-phrases.js')
-    .replace(/\}\)\(\);\s*$/, 'window.__phrasesTest = {localizeText};})();');
-  const window = {addEventListener() {}, dispatchEvent() {}};
-  const document = {readyState: 'loading', addEventListener() {}};
-  class MutationObserver { observe() {} disconnect() {} }
-  vm.runInNewContext(source, {
-    window, document, MutationObserver, Node: {TEXT_NODE: 3, ELEMENT_NODE: 1}, NodeFilter: {SHOW_TEXT: 4},
-    CustomEvent: class {}, console,
-  });
-  return window.__phrasesTest;
+// Describe the original selector fixture and materialize it as real DOM in the compiled UI.
+const textNode = (nodeValue, parentElement) => ({nodeValue, parentElement});
+const element = (classes, parentElement = null, tagName = 'span') => ({classes,parentElement,tagName});
+function sample(node) {
+  const chain=[];
+  for(let el=node.parentElement;el;el=el.parentElement)chain.unshift([el.tagName,el.classes]);
+  return {value:node.nodeValue,chain};
 }
+async function localize(node) {return (await localizeSamples(phrasePage,[sample(node)]))[0];}
 
-test('phrases localizes Lit-owned chat labels only through their text node values', () => {
-  const source = read('ui/injections/laolao-phrases.js');
-  assert.doesNotMatch(source, /(?:textContent|innerHTML|innerText)\s*=[^=]/);
-  assert.doesNotMatch(source, /replaceChildren\(/);
-
-  const {localizeText} = loadPhrases();
-  const run = (node) => { localizeText(node); localizeText(node); return node.nodeValue; };
+test('phrases localizes Lit-owned chat labels only through their text node values', async () => {
+  const run = localize;
 
   // `Activity: ${count} tool${plural}` keeps its live count node.
   const group = element('chat-group tool chat-group--activity', null, 'div');
   const label = element('chat-activity-group__label', element('chat-activity-group__summary', group, 'button'));
-  assert.deepEqual(['Activity: ', '4', ' tool', 's'].map((value) => run(textNode(value, label))),
-    ['工具进度 · ', '4', ' 项', '']);
+  assert.deepEqual(await localizeBindings(phrasePage,sample(textNode('',label)).chain,['Activity: ', '4', ' tool', 's'],1,'5'),
+    {first:['工具进度 · ', '4', ' 项', ''],updated:['工具进度 · ', '5', ' 项', '']});
 
   const summary = element('chat-tool-msg-summary__label', element('chat-tool-msg-summary', group, 'button'));
-  assert.equal(run(textNode('exec', summary)), '执行命令');
-  assert.equal(run(textNode('Web Search', summary)), '搜索网页');
-  assert.equal(run(textNode('learning_activity', summary)), '学习小练习');
-  assert.equal(run(textNode('Tool output', summary)), '工具结果');
+  assert.equal(await run(textNode('exec', summary)), '执行命令');
+  assert.equal(await run(textNode('Web Search', summary)), '搜索网页');
+  assert.equal(await run(textNode('learning_activity', summary)), '学习小练习');
+  assert.equal(await run(textNode('Tool output', summary)), '工具结果');
 
   const footer = element('chat-group-footer', group, 'div');
-  assert.equal(run(textNode('Activity', element('chat-sender-name', footer))), '碧琪的行动小记录');
+  assert.equal(await run(textNode('Activity', element('chat-sender-name', footer))), '碧琪的行动小记录');
   const toolGroup = element('chat-group tool', null, 'div');
-  assert.equal(run(textNode('Tool', element('chat-sender-name', toolGroup))), '工具');
+  assert.equal(await run(textNode('Tool', element('chat-sender-name', toolGroup))), '工具');
 
   const userGroup = element('chat-group user', null, 'div');
-  assert.equal(run(textNode('You', element('chat-sender-name', userGroup))), '你');
+  assert.equal(await run(textNode('You', element('chat-sender-name', userGroup))), '你');
   // A user's own message that says "You" is content, not chrome.
-  assert.equal(run(textNode('You', element('chat-text', element('chat-bubble', userGroup, 'div'), 'div'))), 'You');
-  assert.equal(run(textNode('New messages', element('chat-new-messages', null, 'button'))), '有新消息');
-  assert.equal(run(textNode('New messages', element('chat-text', element('chat-bubble', userGroup, 'div'), 'div'))), 'New messages');
+  assert.equal(await run(textNode('You', element('chat-text', element('chat-bubble', userGroup, 'div'), 'div'))), 'You');
+  assert.equal(await run(textNode('New messages', element('chat-new-messages', null, 'button'))), '有新消息');
+  assert.equal(await run(textNode('New messages', element('chat-text', element('chat-bubble', userGroup, 'div'), 'div'))), 'New messages');
 
   // The native queue uses the same comment-delimited Lit text bindings as
   // activity labels. Its count, actions and error need Chinese text without
   // replacing the parent element or deleting those markers.
   const queue = element('chat-queue', null, 'div');
   const title = element('chat-queue__title', queue, 'div');
-  assert.deepEqual(['Queued (', '2', ')'].map((value) => run(textNode(value, title))),
-    ['待发送（', '2', '）']);
+  assert.deepEqual(await localizeBindings(phrasePage,sample(textNode('',title)).chain,['Queued (', '2', ')'],1,'3'),
+    {first:['待发送（', '2', '）'],updated:['待发送（', '3', '）']});
   // Newer bundles put the count in one binding instead of three; that still
   // has to stay a node-value-only localization.
-  assert.equal(run(textNode('Queued (12)', title)), '待发送（12）');
+  assert.equal(await run(textNode('Queued (12)', title)), '待发送（12）');
   const badge = element('chat-queue__badge', queue, 'span');
-  assert.equal(run(textNode('Steered', badge)), '正在确认追加');
+  assert.equal(await run(textNode('Steered', badge)), '正在确认追加');
   const steer = element('chat-queue__steer', queue, 'button');
-  assert.equal(run(textNode('Steer', element('', steer))), '立即追加');
+  assert.equal(await run(textNode('Steer', element('', steer))), '立即追加');
   const retry = element('chat-queue__retry', queue, 'button');
-  assert.equal(run(textNode('Retry', element('', retry))), '重试');
+  assert.equal(await run(textNode('Retry', element('', retry))), '重试');
   const error = element('chat-queue__error', queue, 'div');
-  assert.equal(run(textNode('Steer failed before it reached the run; try again.', error)),
+  assert.equal(await run(textNode('Steer failed before it reached the run; try again.', error)),
     '追加没有送达，这轮结束后发送。');
 });
 
-test('short progress phrases are limited to status surfaces, not setting labels', () => {
-  const {localizeText} = loadPhrases();
-  const run = (value, parent) => {
-    const node = textNode(value, parent);
-    localizeText(node);
-    return node.nodeValue;
-  };
+test('short progress phrases are limited to status surfaces, not setting labels', async () => {
+  const run = (value,parent) => localize(textNode(value,parent));
   const setting = element('qs-row__label', element('qs-card qs-card--model', null, 'div'));
   const progress = element('chat-activity-group__summary', element('chat-activity-group', null, 'div'), 'button');
   const retry = element('laolao-deep-think-status__retry', element('laolao-deep-think-status', null, 'div'), 'button');
 
-  assert.equal(run('Thinking', setting), 'Thinking');
-  assert.equal(run('Running', setting), 'Running');
-  assert.equal(run('Retry', setting), 'Retry');
-  assert.equal(run('Thinking', progress), '碧琪在转着卷卷鬃毛想呀想…');
-  assert.equal(run('Running', progress), '碧琪正在忙活中…');
-  assert.equal(run('Retry', retry), '再试一次');
+  assert.equal(await run('Thinking', setting), 'Thinking');
+  assert.equal(await run('Running', setting), 'Running');
+  assert.equal(await run('Retry', setting), 'Retry');
+  assert.equal(await run('Thinking', progress), '碧琪在转着卷卷鬃毛想呀想…');
+  assert.equal(await run('Running', progress), '碧琪正在忙活中…');
+  assert.equal(await run('Retry', retry), '再试一次');
 });
 
 function loadResumeGuard() {

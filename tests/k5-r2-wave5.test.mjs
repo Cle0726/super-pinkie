@@ -4,7 +4,7 @@
 //   2. composer tray: English attach labels, welcome-screen clipping
 //   3. process card: thinking label stuck on 正在思考 after the reply finished
 //   4. phrases: OPENCLAW_* / `openclaw mcp` env leaks, MCP page code still protected in chat
-import test from 'node:test';
+import test, {before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -214,68 +214,42 @@ test('P1-3：思考还在逐字播放时结束，不抢跑；播完并停留后�
 });
 
 // ---------------------------------------------------------------- 4. phrases
-function loadPhrases() {
-  const source = read('ui/injections/laolao-phrases.js')
-    .replace(/\}\)\(\);\s*$/, 'window.__phrasesTest = {localizeText};})();');
-  const window = {addEventListener() {}, dispatchEvent() {}};
-  const document = {readyState: 'loading', addEventListener() {}};
-  class MutationObserver { observe() {} disconnect() {} }
-  vm.runInNewContext(source, {
-    window, document, MutationObserver, Node: {TEXT_NODE: 3, ELEMENT_NODE: 1}, NodeFilter: {SHOW_TEXT: 4},
-    CustomEvent: class {}, console,
-  });
-  return window.__phrasesTest.localizeText;
-}
-const textNode = (nodeValue, parentElement) => ({nodeType: 3, nodeValue, parentElement});
-function element(classes, parent = null, tag = 'span') {
-  const node = {
-    tagName: tag.toUpperCase(), classes: new Set(classes.split(/\s+/).filter(Boolean)), parentElement: parent,
-    dataset: {}, setAttribute() {}, getAttribute() { return null; },
-    matches(selector) { return selector.split(',').some((alt) => chain(node, alt.trim().split(/\s+/))); },
-    closest(selector) {
-      for (let current = node; current; current = current.parentElement) if (current.matches(selector)) return current;
-      return null;
-    },
-  };
-  return node;
-}
-function compound(node, part) {
-  const match = /^([a-z-]*)((?:\.[\w-]+)*)$/i.exec(part);
-  if (!match) return false;
-  if (match[1] && node.tagName !== match[1].toUpperCase()) return false;
-  return match[2].split('.').filter(Boolean).every((name) => node.classes.has(name));
-}
-function chain(node, parts) {
-  if (!compound(node, parts.at(-1))) return false;
-  let rest = parts.slice(0, -1);
-  for (let ancestor = node.parentElement; rest.length && ancestor; ancestor = ancestor.parentElement) {
-    if (compound(ancestor, rest.at(-1))) rest = rest.slice(0, -1);
-  }
-  return rest.length === 0;
-}
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {openNativePhrases,localizeSamples} from './helpers/native-phrases.mjs';
+let browser,phrasePage;
+before(async()=>{browser=await launchRealBrowser(); phrasePage=await openNativePhrases(browser);});
+after(async()=>{await phrasePage?.close();await browser?.close();});
 
-test('P1-2：泄漏的 OPENCLAW_ 环境变量和 `openclaw mcp` 命令换成 CLE 品牌，已中文原样', () => {
-  const localize = loadPhrases();
-  const run = (text) => { const node = textNode(text, element('', null, 'div')); localize(node); localize(node); return node.nodeValue; };
-  assert.equal(run('OPENCLAW_DISCORD_TOKEN'), 'CLE_DISCORD_TOKEN');
-  assert.equal(run('set OPENCLAW_STATE_DIR=/tmp/x'), 'set CLE_STATE_DIR=/tmp/x');
-  assert.equal(run('openclaw mcp status --verbose'), 'cle mcp status --verbose');
-  assert.equal(run('openclaw mcp login <name>'), 'cle mcp login <name>');
-  assert.equal(run('已经全是中文'), '已经全是中文');
+// Describe the original selector fixture and materialize it as real DOM in the compiled UI.
+const textNode = (nodeValue, parentElement) => ({nodeValue, parentElement});
+const element = (classes, parentElement = null, tagName = 'span') => ({classes,parentElement,tagName});
+function sample(node) {
+  const chain=[];
+  for(let el=node.parentElement;el;el=el.parentElement)chain.unshift([el.tagName,el.classes]);
+  return {value:node.nodeValue,chain};
+}
+async function localize(node) {return (await localizeSamples(phrasePage,[sample(node)]))[0];}
+
+test('P1-2：泄漏的 OPENCLAW_ 环境变量和 `openclaw mcp` 命令换成 CLE 品牌，已中文原样', async () => {
+  const run = (text) => localize(textNode(text, element('', null, 'div')));
+  assert.equal(await run('OPENCLAW_DISCORD_TOKEN'), 'CLE_DISCORD_TOKEN');
+  assert.equal(await run('set OPENCLAW_STATE_DIR=/tmp/x'), 'set CLE_STATE_DIR=/tmp/x');
+  assert.equal(await run('openclaw mcp status --verbose'), 'cle mcp status --verbose');
+  assert.equal(await run('openclaw mcp login <name>'), 'cle mcp login <name>');
+  assert.equal(await run('已经全是中文'), '已经全是中文');
 });
 
-test('P2-4：MCP 设置页里的命令 code 能本地化；聊天里的 code / pre 仍然 100% 保护', () => {
-  const localize = loadPhrases();
-  const run = (node) => { localize(node); localize(node); return node.nodeValue; };
+test('P2-4：MCP 设置页里的命令 code 能本地化；聊天里的 code / pre 仍然 100% 保护', async () => {
+  const run = localize;
   const mcpCode = element('', element('mcp-command-card', element('mcp-page', null, 'div'), 'div'), 'code');
-  assert.equal(run(textNode('openclaw mcp status --verbose', mcpCode)), 'cle mcp status --verbose');
+  assert.equal(await run(textNode('openclaw mcp status --verbose', mcpCode)), 'cle mcp status --verbose');
 
   // Chat bubbles keep every code block untouched, even the same command text.
   const chatCode = element('', element('chat-text', element('chat-bubble', element('chat-group assistant', null, 'div'), 'div'), 'div'), 'code');
-  assert.equal(run(textNode('openclaw mcp status --verbose', chatCode)), 'openclaw mcp status --verbose');
+  assert.equal(await run(textNode('openclaw mcp status --verbose', chatCode)), 'openclaw mcp status --verbose');
   const chatPreCode = element('', element('pre', element('chat-text', element('chat-bubble', null, 'div'), 'div'), 'div'), 'code');
-  assert.equal(run(textNode('OPENCLAW_STATE_DIR=/tmp/x', chatPreCode)), 'OPENCLAW_STATE_DIR=/tmp/x');
+  assert.equal(await run(textNode('OPENCLAW_STATE_DIR=/tmp/x', chatPreCode)), 'OPENCLAW_STATE_DIR=/tmp/x');
   // Even a stray code node inside the MCP page but under chat text stays protected.
   const mcpChatCode = element('', element('chat-text', element('mcp-page', null, 'div'), 'div'), 'code');
-  assert.equal(run(textNode('OPENCLAW_DISCORD_TOKEN', mcpChatCode)), 'OPENCLAW_DISCORD_TOKEN');
+  assert.equal(await run(textNode('OPENCLAW_DISCORD_TOKEN', mcpChatCode)), 'OPENCLAW_DISCORD_TOKEN');
 });
