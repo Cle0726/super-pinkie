@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       ios_ref: {description: cle-core branch or commit with the iOS app, default: main}
+      record: {description: record PinkieFeelTests (what moves under a finger) instead of the walk-through, type: boolean, default: false}
   pull_request:
     paths: [services/mode-architecture/phone-link*.mjs, tools/phone-e2e/stack.mjs, .github/workflows/phone-e2e-ios.yml]
 
@@ -57,11 +58,24 @@ jobs:
           wait $build || { grep -E "error:" "$WORK/build.log" | sort -u | head -60; exit 1; }
         env: {PINKIE_NPM_REGISTRY: "https://registry.npmjs.org", GH_TOKEN: "${{ github.token }}"}
       - name: Start the computer and drive the phone
+        env: {RECORD: "${{ inputs.record }}"}
         run: |
           mkfifo "$WORK/in"; (sleep 2400 > "$WORK/in") &
           NODE_PATH="$WORK/deps/node_modules" node tools/phone-e2e/stack.mjs --core "$WORK/core/node_modules/openclaw" --work "$WORK" --cert "$WORK/tls.pem" --key "$WORK/tls.key" < "$WORK/in" > "$WORK/stack.log" 2>&1 &
           for i in $(seq 1 240); do [ -f "$WORK/ready.json" ] && break; sleep 2; done
           cat "$WORK/stack.log"; test -f "$WORK/ready.json"
+          if [ "$RECORD" = true ]; then
+            xcrun simctl io "$PHONE" recordVideo --codec=h264 --force "$WORK/feel.mp4" > "$WORK/record.log" 2>&1 & recorder=$!
+            for i in $(seq 1 60); do grep -q "Recording started" "$WORK/record.log" && break; sleep 0.5; done
+            python3 -c 'import time; print(f"{time.time():.3f}")' > "$WORK/record-start.txt"
+            ok=0
+            (cd cle-core/apps/ios/Pinkie && xcodebuild test-without-building -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -derivedDataPath "$WORK/build" \
+              PINKIE_BASE_URL='https:/$()/127.0.0.1:8443' -only-testing:PinkieUITests/PinkieFeelTests > "$WORK/test-feel.log" 2>&1) && ok=1
+            kill -INT $recorder; wait $recorder || true
+            grep -E "PINKIE-MARK|error:|Test Case" "$WORK/test-feel.log" | tail -40
+            [ $ok = 1 ]
+            exit 0
+          fi
           for look in light dark; do
             xcrun simctl ui "$PHONE" appearance $look
             ok=0
@@ -87,4 +101,6 @@ jobs:
           path: |
             /tmp/phone-e2e/shots-*
             /tmp/phone-e2e/*.log
+            /tmp/phone-e2e/feel.mp4
+            /tmp/phone-e2e/record-start.txt
           if-no-files-found: ignore
