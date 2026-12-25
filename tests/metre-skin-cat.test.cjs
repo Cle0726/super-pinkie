@@ -588,20 +588,27 @@ test('Metre 11-24 page moments: the count-in lifts the baton and lands the score
   assert.match(skin, /@media \(prefers-reduced-motion: reduce\) \{\n  [^\n]*\[data-metre-enter\] :is\(\.pk-metre-prompt__head, \.agent-chat__input, \.agent-chat__composer-controls\) \{ animation: none !important; \}/);
 });
 
-test('Metre 11-24 keys and backstage: one key language with every state in day and night, and a backstage band fed only by existing events and methods', () => {
+test('Metre 11-24 keys and backstage: one key language with every state in day and night, and a backstage band fed only by existing events and methods', async () => {
   const head = read(INJ + 'laolao-head.fragment.html');
-  assert.match(head, /<link rel="stylesheet" href="\/laolao-metre-keys\.css\?v=@hash">\n<script defer src="\/laolao-metre-backstage\.js\?v=@hash"><\/script>/);
-  const keys = read(INJ + 'laolao-metre-keys.css');
-  for (const state of [':hover:not(:disabled)', ':active:not(:disabled)', ':focus-visible', ':is(:disabled, [aria-disabled="true"])', '[aria-busy="true"]']) assert.ok(keys.includes(state), '按键状态：' + state);
-  assert.match(keys, /animation: pk-mk-beat 833ms steps\(1, end\) infinite;/, '运行中的拍子线按 ♩=72');
-  assert.match(keys, /@media \(prefers-reduced-motion: reduce\)/); assert.match(keys, /\[data-pinkie-reduce-motion\]/);
-  assert.match(keys, /:is\(\[data-theme="dark"\], \[data-pinkie-night\]\) \{ --mk-wait: /, '日夜两套');
-  assert.doesNotMatch(keys, /!important/);
-  for (const rule of keys.replace(/\/\*[\s\S]*?\*\//g, '').match(/[^{}]+\{/g)) {
-    const sel = rule.slice(0, -1).trim();
-    if (!sel || sel.startsWith('@') || /^(\d+%|from|to)$/.test(sel)) continue;
-    assert.ok(/html\[data-laolao-mode="metre"\]/.test(sel) || sel === '.pk-metre-backstage', '只在 Metre 下：' + sel);
+  assert.doesNotMatch(head, /<link[^>]+laolao-metre-keys\.css/);
+  assert.match(head, /<script defer src="\/laolao-metre-backstage\.js\?v=@hash"><\/script>/);
+  const {metreKeysRules} = await import('./helpers/metre-native-style-subsets.mjs');
+  const rules = await metreKeysRules();
+  const selectors = rules.map(rule => rule.selector || '');
+  for (const state of [':hover:not(:disabled)', ':active:not(:disabled)', ':focus-visible', ':is(:disabled, [aria-disabled="true"])', '[aria-busy="true"]']) assert.ok(selectors.some(sel => sel.includes(state)), '按键状态：' + state);
+  const beat = rules.filter(rule => rule.decl?.['animation-name'] === 'pk-mk-beat');
+  assert.ok(beat.length > 0, '运行中的拍子线按 ♩=72');
+  for (const {decl} of beat) {
+    const duration = decl['animation-duration'];
+    assert.equal(duration.endsWith('ms') ? Number.parseFloat(duration) : 1000 * Number.parseFloat(duration), 833);
+    assert.match(decl['animation-timing-function'], /^steps\(1(?:, end)?\)$/);
+    assert.equal(decl['animation-iteration-count'], 'infinite');
   }
+  assert.ok(rules.some(rule => rule.at.some(at => at === '@media (prefers-reduced-motion: reduce)')));
+  assert.ok(selectors.some(sel => sel.includes('[data-pinkie-reduce-motion]')));
+  assert.ok(rules.some(rule => rule.selector?.includes(':is([data-theme="dark"], [data-pinkie-night])') && rule.decl?.['--mk-wait']), '日夜两套');
+  assert.ok(rules.every(rule => !rule.important?.length), '不加强制覆盖');
+  for (const sel of selectors.filter(Boolean)) assert.ok(/html\[data-laolao-mode="metre"\]/.test(sel) || sel === '.pk-metre-backstage', '只在 Metre 下：' + sel);
   const band = read(INJ + 'laolao-metre-backstage.js');
   const code = band.replace(/\/\*[\s\S]*?\*\//g, '');
   assert.doesNotMatch(code, /setInterval|MutationObserver|window\.__\w+\s*=[^=]/, '不加定时器、观察器、全局名');
@@ -611,20 +618,23 @@ test('Metre 11-24 keys and backstage: one key language with every state in day a
   assert.match(code, /reloadHistory|chat\.history/, '同步 = 重拉 chat.history');
   assert.match(code, /if \(!isMetre\(\)\) \{ if \(band\) band\.hidden = true; root\.removeAttribute\('data-metre-bs'\); closePop\(\); return; \}/, '只在 Metre 出现');
   assert.match(code, /controls\.append\(band\)/, 'status is inside the composer');
-  assert.doesNotMatch(keys, /\[data-metre-bs\] \.agent-chat__composer-shell \{ margin-bottom: 24px; \}/, 'the second-row reservation is removed');
+  assert.ok(!rules.some(rule => rule.selector?.includes('[data-metre-bs] .agent-chat__composer-shell') && rule.decl?.['margin-bottom'] === '24px'), 'the second-row reservation is removed');
   assert.match(code, /view\.cells\.map\(chip\)/, 'all four details remain available');
   assert.ok(code.includes("short: `引擎 ${voices.length}` + (bits.length ? ' · ' + (n('fail') && n('wait') ? bits.join(' · ') : bits[0]) : ''), pop: true"), '声部多了收成总数加要紧的：失败、等你同时有就两个数都留（18:06 预审第 1 条，19:50 改成字、不用符号，11-24 21:30 写全「1 失败 · 1 等你」），否则留最要紧的一项（16:10 打回第 4 条），点开看明细');
-  assert.match(keys, /\.pk-bs__seg > span \{ min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 16px; \}/, '格子放不下时省略号，不挤出格子；行高装得下中文字头');
-  assert.match(keys, /\.shell:not\(\.shell--nav-drawer-open\) > \.shell-nav-backdrop \{ display: none; \}/, '收着的导航遮罩不占位置');
-  assert.match(keys, /\[data-metre-board="overlay"\] :is\(\.agent-chat__input, \.pk-run, \.pk-metre-cat--full\) \{ visibility: hidden; \}/, '浮层总谱打开时输入框让位');
+  const seg = rules.find(rule => rule.selector?.endsWith('.pk-bs__seg > span'))?.decl;
+  assert.deepEqual(seg, {'min-width':'0px','overflow-x':'hidden','overflow-y':'hidden','text-overflow':'ellipsis','line-height':'16px'}, '格子放不下时省略号，不挤出格子；行高装得下中文字头');
+  assert.ok(rules.some(rule => rule.selector?.endsWith('.shell:not(.shell--nav-drawer-open) > .shell-nav-backdrop') && rule.decl?.display === 'none'), '收着的导航遮罩不占位置');
+  assert.ok(rules.some(rule => rule.selector?.endsWith('[data-metre-board="overlay"] :is(.agent-chat__input, .pk-run, .pk-metre-cat--full)') && rule.decl?.visibility === 'hidden'), '浮层总谱打开时输入框让位');
   assert.match(read(INJ + 'laolao-metre-board.js'), /page\.style\.bottom = 'var\(--metre-bs-room, 0px\)';/);
   // 第 5 条：日夜每一格字对底 ≥ 4.5:1、色块对底 ≥ 3:1
   const lum = (hex) => { const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
   const ratio = (x, y) => { const [hi, lo] = [lum(x), lum(y)].sort((m, n) => n - m); return (hi + 0.05) / (lo + 0.05); };
-  for (const block of [/html\[data-laolao-mode="metre"\] \{\n  --bs-chip[^}]*\}/, /:is\(\[data-theme="dark"\], \[data-pinkie-night\]\) \{\n  --bs-chip[^}]*\}/]) {
-    const css = keys.match(block)[0], v = (name) => css.match(new RegExp('--bs-' + name + ': (#[0-9A-F]{6})'))[1];
+  const palettes = rules.filter(rule => rule.decl?.['--bs-chip']);
+  assert.equal(palettes.length, 2, '日夜两份状态色板');
+  for (const {decl} of palettes) {
+    const v = name => {const value = decl['--bs-' + name]; assert.match(value, /^#[0-9a-f]{6}$/i, name); return value;};
     for (const t of ['ink', 'muted', 'run-t', 'wait-t', 'fail-t']) assert.ok(ratio(v(t), v('chip')) >= 4.5, t + ' 字对底 ≥ 4.5:1');
     for (const q of ['run', 'wait', 'fail', 'ok', 'off']) assert.ok(ratio(v(q), v('chip')) >= 3, q + ' 色块对底 ≥ 3:1');
   }
-  assert.match(keys, /\.pk-metre-backstage:not\(\[hidden\]\) \{[^}]*display: inline-flex;/);
+  assert.ok(rules.some(rule => rule.selector?.endsWith('.pk-metre-backstage:not([hidden])') && rule.decl?.display === 'inline-flex'));
 });

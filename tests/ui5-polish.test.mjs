@@ -2,29 +2,25 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import fs from 'node:fs';
-import vm from 'node:vm';
+import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 const require = createRequire(import.meta.url);
 const board = require('../ui/injections/laolao-session-board-data.js');
 
-test('侧栏时间统一排在模式标签之后', () => {
-  const src = fs.readFileSync('ui/injections/laolao-metre-list.js', 'utf8');
-  const create = (tag) => ({tag, className:'', dataset:{}, setAttribute() {}});
-  const document = {createElement:create, addEventListener() {}, documentElement:{getAttribute:() => ''}};
-  const window = {addEventListener() {}, PinkieSessionList:{sessionStatus:() => ''}};
-  vm.runInNewContext(src, {window, document, Date, Map, Boolean, String, Number});
+test('侧栏时间统一排在模式标签之后', {timeout:60000}, async (t) => {
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent('<html data-laolao-mode="metre"><body><div id="groups"></div></body></html>');
+  await bootControlUi(page, () => typeof window.PinkieMetreList?.decorate === 'function');
   for (const alreadyHasTime of [true, false]) {
-    const mode = create('span'); mode.className = 'pinkie-session-part__mode';
-    const time = create('time'); time.className = 'pinkie-session-time';
-    const actions = create('span'); actions.className = 'laolao-row-actions';
-    const aside = {children:alreadyHasTime ? [mode, time, actions] : [mode, actions],
-      querySelector(selector) { return this.children.find(x => selector.endsWith('.' + x.className)) || null; },
-      insertBefore(item, before) { this.children = this.children.filter(x => x !== item); this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, item); },
-      prepend(item) { this.children.unshift(item); }};
-    const row = {dataset:{sessionKey:'x'}, classList:{toggle() {}, contains:() => true}, prepend() {},
-      querySelector(selector) { return selector.includes('sidebar-recent-session__link') ? {} : selector.includes('session-row-aside') ? aside : null; }};
-    const groups = {querySelectorAll(selector) { return selector.includes('session-row-host') ? [row] : []; }};
-    window.PinkieMetreList.decorate(groups, [{key:'x', updatedAt:Date.now()}], {});
-    assert.deepEqual(aside.children.map(x => x.className), ['pinkie-session-part__mode', 'pinkie-session-time', 'laolao-row-actions']);
+    const classes = await page.evaluate((hasTime) => {
+      const groups = document.querySelector('#groups');
+      groups.innerHTML = `<div class="session-row-host pinkie-session-part" data-session-key="x"><a class="sidebar-recent-session__link"></a><span class="session-row-aside"><span class="pinkie-session-part__mode"></span>${hasTime ? '<time class="pinkie-session-time"></time>' : ''}<span class="laolao-row-actions"></span></span></div>`;
+      window.PinkieMetreList.decorate(groups, [{key:'x',updatedAt:Date.now()}], {});
+      return [...groups.querySelector('.session-row-aside').children].map(x => x.className);
+    }, alreadyHasTime);
+    assert.deepEqual(classes, ['pinkie-session-part__mode', 'pinkie-session-time', 'laolao-row-actions']);
   }
 });
 test('总谱隐藏内部提示并翻译失败消息', () => {

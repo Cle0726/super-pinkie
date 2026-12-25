@@ -1,3 +1,4 @@
+import {bootControlUi} from './helpers/control-ui-native.mjs';
 // Metre archive undo regression on the built Control UI + Product overlay.
 // Archive/undo requests are handled by the isolated fake gateway; no real data.
 import {test} from 'node:test';
@@ -48,7 +49,7 @@ test('Metre undo toast has native day/night colors and keyboard focus after remo
   t.after(async () => { await browser?.close(); await server?.close(); installed?.cleanup(); });
   installed = installRealControlUi({repoRoot: REPO_ROOT});
   server = await startRealUiServer({controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir});
-  browser = await launchRealBrowser();
+  browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   for (const scene of ['metre-board', 'sidebar-expanded']) {
     for (const theme of ['day','night']) {
       const {context, page} = await openRealScenePage(browser, server.origin, scene, theme);
@@ -95,12 +96,24 @@ test('Metre undo toast has native day/night colors and keyboard focus after remo
   }
 });
 
-// Both retained legacy entry points must still reach the archive toast.
+// Native hover and retained Delete entry points must both reach the archive toast.
 const read = f => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + f, import.meta.url)), 'utf8');
-test('the undo bar this skins is still the one archiveWithUndo shows (hover 归档 and Delete in the Metre sidebar)', () => {
+test('the undo bar this skins is still the one archiveWithUndo shows (hover 归档 and Delete in the Metre sidebar)', {timeout:60_000}, async t => {
   const sidebar = read('laolao-sidebar.js');
   assert.match(sidebar, /bar\.className='pinkie-archive-undo'/);
   assert.match(sidebar, /async function archiveWithUndo\(key\)\{try\{await archiveSession\(key,\{undo:true\}\);/);
-  assert.match(read('laolao-metre-list.js'), /mini\('归档', '⌫', \(\) => api\.archiveWithUndo\?\.\(s\.key\)\)/);
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  await page.setContent('<html data-laolao-mode="metre"><body><div id="groups"><div class="session-row-host" data-session-key="agent:metre:a"><a class="sidebar-recent-session__link"><span class="sidebar-recent-session__name">甲</span></a><span class="session-row-aside"><span class="laolao-row-actions"></span></span></div></div></body></html>');
+  await bootControlUi(page, () => typeof window.PinkieMetreList?.decorate === 'function');
+  assert.deepEqual(await page.evaluate(() => {
+    const calls = [];
+    const groups = document.querySelector('#groups');
+    window.PinkieMetreList.decorate(groups, [{key:'agent:metre:a', updatedAt: Date.now()}], {archiveWithUndo:key=>calls.push(key)});
+    const archive = groups.querySelector('[data-pinkie-tooltip="归档"]');
+    archive.click();
+    return {calls, glyph: archive.textContent, accessibleName: archive.getAttribute('aria-label')};
+  }), {calls:['agent:metre:a'], glyph:'⌫', accessibleName:'归档会话：甲'});
   assert.match(read('laolao-session-list.js'), /event\.key==='Delete'[^\n]*\n\s*event\.preventDefault\(\);void current\.api\.archiveWithUndo\(row\.dataset\.sessionKey\);/);
 });

@@ -1,8 +1,10 @@
+import {metreKeysCss} from './helpers/metre-native-style-subsets.mjs';
 import {after, before, test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {waitFirstFrame} from './helpers/browser-first-frame.mjs';
 
 // 11-24 验收打回第 3 条：后台带写「网关 连着」，同一时刻总谱顶上却是「连接断了，正在重连」。两边要读同一份连接状态，
@@ -20,7 +22,7 @@ before(async () => {
   let lib;
   try { lib = playwright(); } catch { why = 'Playwright is not installed here'; return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await launchRealBrowser(engine, lib); }
   catch (error) { why = 'no browser: ' + error.message.split('\n')[0]; return; }
   await waitFirstFrame(browser, `metre-backstage-sync (${engine})`);
 }, {timeout: 120_000});
@@ -47,7 +49,7 @@ test('the backstage band and the score read one connection state, so neither say
   const context = await browser.newContext({viewport: {width: 1024, height: 720}});
   try {
     const tab = await context.newPage(); sw.lap('L29:newPage');
-    const body = `<!doctype html><html data-laolao-mode="metre"><head><style>${read('laolao-metre-board.css')}\n${read('laolao-metre-keys.css')}</style></head>
+    const body = `<!doctype html><html data-laolao-mode="metre"><head><style>${read('laolao-metre-board.css')}\n${await metreKeysCss()}</style></head>
       <body><main class="content" style="position:fixed;inset:0"></main><div class="chat-main"><section class="agent-chat__input" style="position:fixed;left:100px;top:560px;width:780px;height:92px"><div class="agent-chat__composer-controls"></div></section></div></body></html>`;
     await tab.route('http://127.0.0.1:30118/**', (route) => route.fulfill({contentType: 'text/html', body})); sw.lap('L32:route');
     await tab.goto('http://127.0.0.1:30118/chat?session=agent%3Ametre%3Atest'); sw.lap('L33:goto');
@@ -107,7 +109,7 @@ test('the band calls out an unsynced round in both directions after 3 seconds, a
   const context = await browser.newContext({viewport: {width: 1024, height: 720}});
   try {
     const tab = await context.newPage(); sw.lap('L91:newPage');
-    const body = `<!doctype html><html data-laolao-mode="metre"><head><style>${read('laolao-metre-keys.css')}</style></head>
+    const body = `<!doctype html><html data-laolao-mode="metre"><head><style>${await metreKeysCss()}</style></head>
       <body><main class="content" style="position:fixed;inset:0"></main><div class="chat-main"><section class="agent-chat__input" style="position:fixed;left:100px;top:560px;width:780px;height:92px"><div class="agent-chat__composer-controls"></div></section></div></body></html>`;
     await tab.route('http://127.0.0.1:30119/**', (route) => route.fulfill({contentType: 'text/html', body})); sw.lap('L94:route');
     await tab.goto('http://127.0.0.1:30119/chat?session=agent%3Ametre%3Atest'); sw.lap('L95:goto');
@@ -165,7 +167,7 @@ test('the short tier of the band still says what failed or waits, and which side
   const context = await browser.newContext({viewport: {width: 820, height: 720}});
   try {
     const tab = await context.newPage();
-    const body = `<!doctype html><html data-laolao-mode="metre"><head><style>${read('laolao-metre-keys.css')}</style></head>
+    const body = `<!doctype html><html data-laolao-mode="metre"><head><style>${await metreKeysCss()}</style></head>
       <body><main class="content" style="position:fixed;inset:0"></main><div class="chat-main"><section class="agent-chat__input" style="position:fixed;left:40px;top:560px;width:300px;height:92px"><div class="agent-chat__composer-controls"></div></section></div></body></html>`;
     await tab.route('http://127.0.0.1:30120/**', (route) => route.fulfill({contentType: 'text/html', body}));
     await tab.goto('http://127.0.0.1:30120/chat?session=agent%3Ametre%3Atest');
@@ -206,7 +208,7 @@ test('backstage summary button names the current status without exposing voice d
   const page = await browser.newPage({viewport: {width: 820, height: 720}});
   try {
     await page.setContent('<html data-laolao-mode="metre"><body><openclaw-chat-pane></openclaw-chat-pane><div class="chat-main"><div class="agent-chat__composer-controls"></div></div></body></html>');
-    await page.addStyleTag({content: read('laolao-metre-keys.css')});
+    await page.addStyleTag({content: await metreKeysCss()});
     await page.evaluate(() => { window.__pinkieRunStatus = {state: {conn: {online: true}, status: {active: false}}}; });
     await page.addScriptTag({content: read('laolao-metre-backstage.js')});
     const band = page.locator('.pk-metre-backstage');
@@ -235,7 +237,7 @@ test('the status stays in the composer and reserves no second-row space', {timeo
   const page = await browser.newPage({viewport: {width: 820, height: 720}});
   try {
     await page.setContent('<html data-laolao-mode="metre"><body><openclaw-app><div class="chat-main"><div class="agent-chat__composer-shell"><div class="agent-chat__input"><div class="agent-chat__composer-controls"></div></div></div></div></openclaw-app><div id="drawer" style="position:fixed;inset:0;z-index:100;display:none;background:#000"></div></body></html>');
-    await page.addStyleTag({content: read('laolao-metre-keys.css')});
+    await page.addStyleTag({content: await metreKeysCss()});
     await page.evaluate(() => { window.__pinkieRunStatus = {state: {conn: {online: true}, status: {active: false}}, refresh: async () => {}}; window.__laolaoSidebar = {gwRequest: async () => ({enabled: false})}; });
     await page.addScriptTag({content: read('laolao-metre-backstage.js')});
     await page.evaluate(() => window.dispatchEvent(new Event('pinkie:run-view')));
@@ -251,7 +253,7 @@ test('context ring and all status dots have sufficient day and night contrast', 
   const page = await browser.newPage();
   try {
     await page.setContent('<html data-laolao-mode="metre"><head><style>html{--metre-muted:#77736B}html[data-pinkie-night]{--metre-muted:#918D84}</style></head><body><details class="laolao-context-viewer"><summary><svg><circle class="laolao-context-viewer__track"/></svg><span style="color:var(--metre-muted)">-</span></summary></details><button class="pk-metre-backstage"><i></i></button></body></html>');
-    await page.addStyleTag({content: read('laolao-metre-keys.css')});
+    await page.addStyleTag({content: await metreKeysCss()});
     const lum = (rgb) => { const v = rgb.match(/\d+/g).slice(0, 3).map((n) => +n / 255).map((c) => c <= .03928 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
     const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + .05) / (y + .05); };
     for (const night of [false, true]) {
