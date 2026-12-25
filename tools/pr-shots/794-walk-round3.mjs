@@ -25,7 +25,7 @@ const lines = [], report = [];
 
 // 技能页 routeData 夹具：每个技能挂在 ClawHub 上（clawhub.status='linked'），但网关不给安全报告
 // （skills.securityVerdicts 走假网关默认 {}，clawhubVerdicts 为空）→ 上游渲染成黄色「Unavailable」，
-// 由 laolao-skill-install.js 翻成「本地技能」——这正是 P1 ② 要拍的那一屏。
+// 由原生技能页呈现为「本地技能」——这正是 P1 ② 要拍的那一屏。
 const skillFixture = () => {
   const item = (name, description) => ({
     name, description, skillKey: name, source: 'openclaw-workspace',

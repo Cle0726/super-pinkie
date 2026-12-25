@@ -319,7 +319,7 @@ test('startup splash controller is mounted once and tolerates the current app sh
 });
 
 test('current runtime keeps the classic single-chat shell instead of the upstream control console', async () => {
-  const css = read('ui/injections/laolao-classic-shell.css');
+  const css = await (await import('./helpers/native-classic-shell-css.mjs')).nativeClassicShellCss();
   const js = read('ui/injections/laolao-classic-shell.js');
   const sideCss = await (await import('./helpers/native-side-layout-css.mjs')).nativeSideLayoutCss();
   const mac = read('installer/macos/apply-theme.sh');
@@ -327,10 +327,10 @@ test('current runtime keeps the classic single-chat shell instead of the upstrea
   assert.match(css, /--oc-assistant-reserve-right: 0px/);
   assert.match(css, /openclaw-assistant-panel/);
   assert.match(css, /\.chat-pane__header-trailing/);
-  assert.match(css, /\.chat-workspace-rail\[data-laolao-fallback-rail="1"\] \{[\s\S]*?top: 0;/);
-  assert.match(css, /\.chat-workspace-rail\[data-laolao-fallback-rail="1"\]::after \{[\s\S]*?top: 45px;/);
-  assert.match(css, /\.nav-section--collapsed > \.nav-section__items \{[\s\S]*?display: none !important;/);
-  assert.match(css, /\.chat-workspace-rail\[data-laolao-fallback-rail="1"\]:not\(\.chat-workspace-rail--collapsed\) \{[\s\S]*?width: min\(300px, 34vw\);/);
+  assert.match(css, /\.chat-workspace-rail\[data-laolao-fallback-rail="1"\]\{[^}]*top:0[;}]/);
+  assert.match(css, /\.chat-workspace-rail\[data-laolao-fallback-rail="1"\]::?after\{[^}]*top:45px[;}]/);
+  assert.match(css, /\.nav-section--collapsed>\.nav-section__items\{[^}]*display:none[;}]/);
+  assert.match(css, /\.chat-workspace-rail\[data-laolao-fallback-rail="1"\]:not\(\.chat-workspace-rail--collapsed\)\{[^}]*width:min\(300px,34vw\)[;}]/);
   assert.match(js, /laolao-classic-breadcrumb/);
   assert.match(js, /laolao-classic-more/);
   assert.doesNotMatch(js, /document\.createElement\("button"\)[\s\S]{0,240}laolao-classic-more/);
@@ -357,8 +357,8 @@ test('current runtime keeps the classic single-chat shell instead of the upstrea
   assert.match(js, /给碧琪发消息/);
   assert.match(js, /learning: "今天想学点什么？"/);
   assert.match(css, /data-pinkie-native-glass="1"/);
-  assert.match(css, /\.laolao-splash, \.laolao-mode-transition/);
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-classic-shell.css','laolao-classic-shell.js']});
+  assert.match(css, /\.laolao-splash,\.laolao-mode-transition/);
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-classic-shell.js']});
   // The integrated cutover owns both surfaces in Core: the sideCss checks above
   // read its actual compiled rail rules, while memory verifies native registration.
   assert.doesNotMatch(head, /laolao-side-layout\.css\?/);

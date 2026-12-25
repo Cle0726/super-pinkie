@@ -82,19 +82,66 @@ test('网关方法：pinkie.quiet.set / status / prefs', async () => {
   assert.equal((await rpc('pinkie.quiet.set', {quiet: false})).quiet, false);
 });
 
-test('前端：调度器排在重模块前面，重模块都登记了 suspend / resume', () => {
+test('前端：调度器排在重模块前面，重模块都登记了 suspend / resume', {timeout:180000}, async () => {
   const read = name => fs.readFileSync(new URL('../ui/injections/' + name, import.meta.url), 'utf8');
   const head = read('laolao-head.fragment.html');
   const at = name => head.indexOf(name);
   assert.ok(at('laolao-quiet.js') > 0);
-  for (const name of ['laolao-companion.js', 'laolao-buddy-rig.js', 'laolao-immersion.js', 'laolao-cle-stage.js', 'laolao-laser-pointer.js']) {
+  for (const name of ['laolao-companion.js', 'laolao-buddy-rig.js', 'laolao-cle-stage.js']) {
     assert.ok(at('laolao-quiet.js') < at(name), name);
   }
   assert.doesNotMatch(head, /<script[^>]*defer[^>]*laolao-quiet\.js/, '调度器同步加载');
-  for (const [file, name] of [['laolao-companion.js', 'companion'], ['laolao-cle-stage.js', 'cle-space'],
-    ['laolao-immersion.js', 'immersion'],
-    ['laolao-laser-pointer.js', 'laser']]) {
+  for (const [file, name] of [['laolao-companion.js', 'companion'], ['laolao-cle-stage.js', 'cle-space']]) {
     assert.match(read(file), new RegExp(`__pinkieQuiet[?.]*\\.?(?:register|interval)\\(['"]${name}`), file);
+  }
+  assert.doesNotMatch(head,/laolao-(?:laser-pointer|immersion)\.js/);
+  // Native modules must register their real suspension hooks, not merely
+  // contain the name in the hashed JavaScript. Capture registration while
+  // forwarding it into the shipped scheduler, as rest-native-real does.
+  const {installRealControlUi,startRealUiServer,launchRealBrowser,openRealScenePage}=await import('./visual/lib/real-harness.mjs');
+  const installed=installRealControlUi();
+  let server,browser,scene;
+  try {
+    server=await startRealUiServer({...installed,ports:[0]});
+    browser=await launchRealBrowser();
+    scene=await openRealScenePage(browser,server.origin,'long-conversation','day',{
+      initScript:()=>{
+        let quiet;
+        const hooks=new Map();
+        window[Symbol.for('test.native-heavy-hooks')]=hooks;
+        Object.defineProperty(window,'__pinkieQuiet',{
+          configurable:true,get:()=>quiet,set(value){
+            if(!value){quiet=value;return;}
+            quiet=Object.create(value);
+            Object.defineProperty(quiet,'register',{value(name,owner){
+              if(['laser','immersion'].includes(name))hooks.set(name,owner);
+              return value.register(name,owner);
+            }});
+          }
+        });
+      }
+    });
+    const {page,pageErrors,failedRequests}=scene;
+    await page.waitForFunction(()=>window[Symbol.for('test.native-heavy-hooks')].size===2);
+    const contract=await page.evaluate(()=>{
+      const hooks=window[Symbol.for('test.native-heavy-hooks')], quiet=window.__pinkieQuiet;
+      const laser=window.__laolaoLaser, immersion=window.__pinkieImmersion;
+      const entries=[...hooks].map(([name,h])=>[name,typeof h.suspend,typeof h.resume,quiet.list().some(x=>x.name===name)]);
+      laser.on();
+      const started=laser.active();
+      hooks.get('laser').suspend();
+      const stopped=!laser.active()&&!document.getElementById('pinkie-laser-canvas')&&!document.getElementById('pinkie-laser-entry');
+      hooks.get('laser').resume();
+      const restored=!!document.getElementById('pinkie-laser-entry');
+      hooks.get('immersion').suspend();const disposed=immersion.energy===0&&immersion.pointer===null;
+      hooks.get('immersion').resume();
+      return {entries,started,stopped,restored,disposed,legacy:document.querySelectorAll('script[src*="laolao-laser-pointer.js"],script[src*="laolao-immersion.js"]').length};
+    });
+    assert.deepEqual(contract.entries.sort(),[['immersion','function','function',true],['laser','function','function',true]]);
+    assert.deepEqual([contract.started,contract.stopped,contract.restored,contract.disposed,contract.legacy],[true,true,true,true,0]);
+    assert.deepEqual(pageErrors,[]);assert.deepEqual(failedRequests,[]);
+  }finally{
+    await scene?.context.close();await browser?.close();await server?.close();installed.cleanup();
   }
   // Native party/roundtable have no repeating timer to suspend. Their real
   // package tests in party-entry/roundtable_ui verify absence from the quiet

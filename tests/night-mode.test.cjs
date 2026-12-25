@@ -135,16 +135,47 @@ test('switching dark to system still updates native preference when both resolve
 });
 
 test('companion, redesign, immersion and the 25 companion poses ship on both platforms', async()=>{
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-companion.css', 'laolao-companion.js', 'laolao-immersion.js', 'laolao-night.js'], 'assets': []});
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-companion.css', 'laolao-companion.js', 'laolao-night.js'], 'assets': []});
+  assert.doesNotMatch(head,/laolao-immersion\.js/);
+  assert.equal(fs.existsSync(path.join(root,'ui/injections/laolao-immersion.js')),false);
+  // The retained companion reads recent pointer coordinates and energy,
+  // and requests sparkle marks from the compatible immersion owner.
+  const companion=read('ui/injections/laolao-companion.js');
+  assert.match(companion,/__pinkieImmersion\?\.floatMark/);
+  assert.match(companion,/imm\?\.pointer && now - imm\.pointer\.t < 1500/);
+  await (await import('./helpers/native-immersion-fixture.mjs')).withNativeImmersion(async page=>{
+    assert.deepEqual(await page.evaluate(()=>['sheen','floatMark','flyAway','fixBold'].map(key=>typeof window.__pinkieImmersion[key])),['function','function','function','function']);
+    const bridge=await page.evaluate(async()=>{
+      const card=document.querySelector('.card.chat');
+      card.style.cssText='width:500px;height:300px';
+      const r=card.getBoundingClientRect();
+      card.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,clientX:r.left+50,clientY:r.top+40,pointerType:'mouse'}));
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      const p=window.__pinkieImmersion.pointer;
+      window.__pinkieImmersion.floatMark(r.left+50,r.top+40,'sparkle');
+      return {coords:[p?.x,p?.y],recent:Number.isFinite(p?.t)&&performance.now()-p.t<1500,sparkles:document.querySelectorAll('.r3-mark--sparkle').length};
+    });
+    assert.deepEqual(bridge,{coords:[50,40],recent:true,sparkles:1});
+    await page.waitForFunction(()=>!document.querySelector('.r3-mark--sparkle'));
+  });
   await (await import('./helpers/native-skin-style.mjs')).assertNativeSkinRegistration('laolao-night.css','laolao-redesign.css');
   for (const mode of ['chat','project','thinking','learning','unrestricted'])
     for (const state of ['rest','typing','working','happy','sleepy'])
       require('./fixtures/shared-ui.cjs').sharedUi({assets:[`laolao-pinkie-buddy-${mode}-${state}.png`]});
 });
 
-test('Pinkie steps aside while a composer popover is open, and typing adds no effects', () => {
+test('Pinkie steps aside while a composer popover is open, and typing adds no effects', {timeout:60000}, async () => {
   const css = read('ui/injections/laolao-companion.css');
   assert.match(css, /\.agent-chat__composer-shell:has\(details\[open\], \.chat-settings-popover--open\) > \.pinkie-buddy/);
-  const js = read('ui/injections/laolao-immersion.js');
-  assert.doesNotMatch(js, /r3-mote|r3-tap|r3-light/);
+  const {withNativeImmersion,nativeImmersionCode}=await import('./helpers/native-immersion-fixture.mjs');
+  assert.doesNotMatch(await nativeImmersionCode(),/r3-mote|r3-tap|r3-light/);
+  await withNativeImmersion(async page=>{
+    const data=await page.evaluate(()=>{
+      const ta=document.querySelector('textarea');
+      ta.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:'字'}));
+      return {energy:window.__pinkieImmersion.energy,extras:document.querySelectorAll('.r3-mote,.r3-tap,.r3-light,.r3-ghost,.r3-mark').length};
+    });
+    assert.ok(data.energy>0&&data.energy<=1,'typing still feeds only ambient energy');
+    assert.equal(data.extras,0,'no typing effects are mounted');
+  });
 });

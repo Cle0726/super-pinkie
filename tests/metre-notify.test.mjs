@@ -1,6 +1,6 @@
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import {controlAssets} from '../tools/study-desk/control-assets.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
 
@@ -31,7 +31,11 @@ async function run(t, options = {}) {
     return frame;
   });
   const frame = await policy.asElement().contentFrame();
-  await frame.addScriptTag({content: fs.readFileSync(new URL('../ui/injections/laolao-run-notify.js', import.meta.url), 'utf8')});
+  const {entry} = await controlAssets();
+  // Load the same compiled native entry in the policy iframe. Keep its event
+  // target separate from the Metre fixture, exactly as the old test did.
+  await frame.addScriptTag({type: 'module', url: new URL(entry, page.url()).href});
+  await frame.waitForFunction(() => window.__pinkieRunNotify?.[Symbol.for('cle-core.run-notify.native')] === true);
   await page.evaluate(({options, policy}) => {
     const shared = policy.contentWindow.__pinkieRunNotify;
     document.title = 'Metre';

@@ -5,7 +5,6 @@ const path = require('node:path');
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
 const css = read('ui/injections/laolao-metre-skin.css');
-const ask = read('ui/injections/laolao-ask-user.js');
 const tray = read('ui/injections/laolao-composer-tray.js');
 const companion = read('ui/injections/laolao-companion.js');
 const run = read('ui/injections/laolao-run-status.js');
@@ -36,24 +35,49 @@ test('Metre sidebar head uses the real native DOM hooks: dock trigger, toggle an
   assert.match(fix, /\[data-pinkie-sidebar-peek="1"\] \.pk-run,\n[^{]*:has\(\.shell--nav-drawer-open\) \.pk-run \{ z-index: 0 !important; \}/);
 });
 
-test('Metre has no Pinkie ask card, answer prefix or selection action', () => {
-  assert.match(ask, /\?\s*"【回答提问】" : "【回答碧琪的提问】"/);
-  assert.match(ask, /metre \? "需要你的选择" : "碧琪想问你"/);
-  assert.match(ask, /metre \? \[who\] : \[face, who\]/);
+test('Metre has no Pinkie ask card, answer prefix or selection action', {timeout:120000}, async t => {
+  const {openNativeAsk}=await import('./helpers/native-ask-fixture.mjs');
+  const h=await openNativeAsk({mode:'metre'});t.after(()=>h.close());
+  const {page}=h;
+  await h.sendEvent({id:'metre-ui',question:'选一个？',options:[{label:'甲'},{label:'乙'}]});
+  const card=page.locator('.laolao-ask');
+  await card.waitFor();
+  assert.equal(await card.locator('.laolao-ask__who').textContent(),'需要你的选择');
+  assert.equal(await card.locator('.laolao-ask__face').count(),0);
+  assert.equal(await card.getAttribute('aria-label'),'需要你的选择');
+  await card.getByRole('button',{name:/甲/}).click();
+  await page.waitForFunction(()=>window.__fake.log.some(x=>x.kind==='normal-send'));
+  assert.deepEqual(await page.evaluate(()=>window.__fake.log.filter(x=>x.kind==='normal-send').map(x=>x.message)),['【回答提问】选一个？\n我的选择：甲']);
   assert.match(companion, /data-laolao-mode"\) !== "metre"[\s\S]{0,120}!desk/);
   assert.match(css, /\.pinkie-buddy-ask \{ display: none !important; \}/);
+  assert.deepEqual(h.pageErrors,[]);assert.deepEqual(h.failedRequests,[]);
 });
 
-test('ask card and tray use visual viewport bounds instead of forced offscreen sizes', () => {
-  for (const source of [ask, tray]) {
-    assert.match(source, /window\.visualViewport/);
-    assert.match(source, /const above = Math\.max\(0,/);
-    assert.match(source, /const below = Math\.max\(0,/);
-    assert.match(source, /const available = Math\.max\(0,/);
+test('ask card and tray use visual viewport bounds instead of forced offscreen sizes', {timeout:120000}, async t => {
+  const {openNativeAsk}=await import('./helpers/native-ask-fixture.mjs');
+  const h=await openNativeAsk();t.after(()=>h.close());
+  const {page}=h;
+  await h.sendEvent({id:'bounds',question:'选一个？',multiSelect:true,options:[{label:'甲'},{label:'乙'},{label:'丙'},{label:'丁'}]});
+  const card=page.locator('.laolao-ask');await card.waitFor();
+  // Both short viewport geometries: require the actual maximum to equal the
+  // chosen side of the composer, not just a viewport-size cap.
+  for(const height of [480,300]){
+    await page.setViewportSize({width:820,height});
+    await page.waitForFunction(()=>{
+      const n=document.querySelector('.laolao-ask'),a=document.querySelector('.agent-chat__input');
+      if(!n||!a)return false;
+      const v=visualViewport,r=n.getBoundingClientRect(),ar=a.getBoundingClientRect();
+      const available=n.dataset.side==='down'?Math.max(0,v.offsetTop+v.height-ar.bottom-22):Math.max(0,ar.top-v.offsetTop-22);
+      return r.x>=v.offsetLeft+11&&r.right<=v.offsetLeft+v.width-11&&r.y>=v.offsetTop+11&&r.bottom<=v.offsetTop+v.height-11&&Math.abs(parseFloat(n.style.maxHeight)-Math.floor(available))<=1;
+    },null,{timeout:5000});
   }
-  assert.match(ask, /card\.style\.maxHeight = `\$\{Math\.floor\(available\)\}px`/);
+  assert.match(tray, /window\.visualViewport/);
+  assert.match(tray, /const above = Math\.max\(0,/);
+  assert.match(tray, /const below = Math\.max\(0,/);
+  assert.match(tray, /const available = Math\.max\(0,/);
   assert.match(tray, /menu\.style\.maxHeight = Math\.floor\(available\) \+ 'px'/);
   assert.doesNotMatch(tray, /Math\.max\(160, Math\.round/);
+  assert.deepEqual(h.pageErrors,[]);assert.deepEqual(h.failedRequests,[]);
 });
 
 test('chat clearance follows the real composer and run status height', () => {

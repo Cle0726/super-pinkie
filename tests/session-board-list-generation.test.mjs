@@ -24,9 +24,6 @@ async function fixture(t) {
       await ctx.route('**/*', route => {
         const url = new URL(route.request().url());
         if (url.origin !== server.origin) return route.abort();
-        if (url.pathname.endsWith('/laolao-session-board-data.js')) {
-          return route.fulfill({contentType: 'text/javascript', body: '/* deliberately excluded: native session board data */'});
-        }
         return route.continue();
       });
       return ctx;
@@ -38,6 +35,7 @@ async function fixture(t) {
     finally { await context.close(); }
   });
   await assertRealPageLoaded(page);
+  assert.equal(await page.locator('script[src*="laolao-session-board-data.js"]').count(),0,'native data owner; no legacy script');
   await page.waitForFunction(() => typeof window.Pinkie?.sessionBoard?.handleReady === 'function' && typeof window.__laolaoSidebar?.gwRequest === 'function');
   return page;
 }

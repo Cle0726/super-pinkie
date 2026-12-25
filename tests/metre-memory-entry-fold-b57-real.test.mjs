@@ -78,13 +78,13 @@ function remountAndRead(copies = 1) {
   };
 }
 
-// 反例：把 classic-shell.css 藏规则里的 .laolao-memory-entry 去掉（回到只认 data-laolao-footer-secondary）。
+// 反例：把实际加载的原生经典壳藏规则里的 .laolao-memory-entry 去掉（回到只认 data-laolao-footer-secondary）。
 function dropMemoryFromHideRule() {
   for (const sh of document.styleSheets) {
-    if (!/laolao-classic-shell\.css/.test(sh.href || '')) continue;
+    if (!/\/assets\/index-[^/]+\.css(?:\?|$)/.test(sh.href || '')) continue;
     for (const r of sh.cssRules) {
       const sel = r.selectorText || '';
-      if (!sel.includes('.laolao-memory-entry') || !sel.includes('data-laolao-footer-secondary')) continue;
+      if (!sel.includes('laolao-classic-shell.css') || !sel.includes('.laolao-memory-entry') || !sel.includes('data-laolao-footer-secondary')) continue;
       r.selectorText = sel.replace(/,\s*\.laolao-memory-entry/, '');
       return r.selectorText.includes('.laolao-memory-entry') ? -1 : 1;
     }
@@ -96,7 +96,7 @@ function dropMemoryFromHideRule() {
 // 这个文件目前只有一条测试，但把冷启动挪到测试计时之外，不受单条测试超时预算影响。
 let browser = null, why = '';
 before(async () => {
-  try { browser = await launchRealBrowser(); }
+  try { browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium'); }
   catch (error) { why = 'no browser: ' + error.message.split('\n')[0]; return; }
   await waitFirstFrame(browser, 'metre-memory-entry-fold-b57-real');
 }, {timeout: 120_000});
