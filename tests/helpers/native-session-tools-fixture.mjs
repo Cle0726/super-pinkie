@@ -20,7 +20,7 @@ export async function aliasNativeSessionPanes(page) {
   });
 }
 
-export async function bootNativeSessionTools(page) {
+export async function bootNativeSessionTools(page, {startupHome = false} = {}) {
   const {root, entry} = await controlAssets();
   const origin = new URL(page.url()).origin;
   await page.route(origin + '/assets/**', route => route.fulfill({
@@ -40,10 +40,11 @@ export async function bootNativeSessionTools(page) {
     ]) await page.route(origin + '/' + file + '*', route => route.fulfill({path:path.join(assets,file)}));
   }
   await page.routeWebSocket('**/*', socket => socket.close());
-  await page.evaluate(() => {
+  await page.evaluate(startupHome => {
     window.testSessionToolsBridge = window.__laolaoSidebar;
-    sessionStorage.setItem('laolao:startup-home-seen', '1');
-  });
+    if(startupHome) sessionStorage.removeItem('laolao:startup-home-seen');
+    else sessionStorage.setItem('laolao:startup-home-seen', '1');
+  }, startupHome);
   await page.addScriptTag({type: 'module', url: new URL(entry, origin).href});
   await page.waitForFunction(() => typeof window.PinkieSessionTools?.expandMentions === 'function');
   await page.evaluate(() => { window.__laolaoSidebar = window.testSessionToolsBridge; });

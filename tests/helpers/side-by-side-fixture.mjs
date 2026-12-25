@@ -133,8 +133,8 @@ function source(name, mutate) {
   return body;
 }
 
-export async function openFixturePage(browser, {mode = '', night = false, pair = ['p/a', 'p/b'], width = 1440, height = 900, mutate = {}, scripts = ORDER} = {}) {
-  const context = await browser.newContext({viewport: {width, height}});
+export async function openFixturePage(browser, {mode = '', night = false, pair = ['p/a', 'p/b'], width = 1440, height = 900, mutate = {}, scripts = ORDER, nativeBoot = false} = {}) {
+  const context = await browser.newContext({viewport: {width, height}, ...(nativeBoot ? {serviceWorkers: 'block'} : {})});
   const page = await context.newPage();
   const nativeCss = await controlStyles('.pinkie-sbs-toggle', '.pinkie-msg-row', '.pinkie-msg-menu', '.pinkie-tray-btn');
   await page.route(ORIGIN + '/**', route => {

@@ -53,19 +53,24 @@ test('mode-only chips: 工作程度 in project mode, 想法取向 in ideas mode,
   assert.match(await (await import('./helpers/native-composer-tray-style.mjs')).nativeTrayStyleText(),/html:not\(\[data-laolao-mode="project"\]\) #laolao-project-scope\[data-bound="false"\]/);
 });
 
-test('home binds the composer to a blank new session instead of borrowing the last one',()=>{
-  const home=read('ui/injections/laolao-startup-home.js');
+test('home binds the composer to a blank new session instead of borrowing the last one',async()=>{
+  const {controlAssets}=await import('../tools/study-desk/control-assets.mjs');
+  const {root,entry}=await controlAssets();
+  const source=fs.readFileSync(path.join(root,entry.replace(/^\//,'')),'utf8');
+  const marker=source.indexOf('quiet:!0,stay:!0');
+  assert.ok(marker>0,'native draft preparation is present');
+  const home=source.slice(marker-20000,marker+22000);
   // Prepared quietly and without navigating; the home page decides when to switch.
-  assert.match(home,/api\.createSession\(\{quiet: true, stay: true\}\)/);
+  assert.match(home,/\.createSession\(\{quiet:!0,stay:!0\}\)/);
   // An existing blank session is reused only after its history proves it has no messages.
-  assert.match(home,/chat\.history', \{sessionKey: item\.key, limit: 1\}/);
+  assert.match(home,/`chat\.history`,\{sessionKey:([\w$]+)\.key,limit:1\}[\s\S]{0,200}length===0\)return \1\.key/);
   // Sending from a ready draft neither creates nor navigates again.
-  assert.match(home,/if \(useDraft\) \{ \/\*/);
+  assert.match(home,/let ([\w$]+)=!!\([^;]*\);\1&&[^;]+;[\s\S]{0,1600}if\(!\1\)\{if\([\w$]+\)[\w$]+\(\)\.then/);
   // The fallback path carries the model and thinking level seen on the home page.
-  assert.match(home,/async function carrySettings\(from, to, selected\)/);
-  assert.match(home,/patch\.thinkingLevel = row\.thinkingLevel/);
+  assert.match(home,/`sessions\.list`,\{agentId:[\w$]+,limit:1e3\}[\s\S]{0,600}`sessions\.patch`,\{key:/);
+  assert.match(home,/([\w$]+)\?\.thinkingLevel&&\(([\w$]+)\.thinkingLevel=\1\.thinkingLevel\)/);
   // The draft is neither a recent item nor a sidebar row before its first message.
-  assert.match(home,/item\.key !== draft\?\.key/);
+  assert.match(home,/\.filter\(([\w$]+)=>!!\1\.title&&\1\.key!==[\w$]+\?\.key\)/);
   const list=read('ui/injections/laolao-session-list.js');
   assert.match(list,/s\.key !== homeDraft/);
   const sidebar=read('ui/injections/laolao-sidebar.js');
