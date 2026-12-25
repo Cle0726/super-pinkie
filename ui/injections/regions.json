@@ -110,7 +110,6 @@
         "laolao-tool-stream.js",
         "vendor/openui/lang-core.js",
         "laolao-message-actions.js",
-        "laolao-artifacts.css",
         "laolao-phrases.js",
         "laolao-resume.js",
         "laolao-run-status.css",
@@ -138,7 +137,6 @@
         ".laolao-update-dialog"
       ],
       "files": [
-        "laolao-page-tools.js",
         "laolao-settings-user.js",
         "laolao-membership.css",
         "laolao-official-service.js"
@@ -221,8 +219,7 @@
         "laolao-companion.js",
         "laolao-buddy-rig.js",
         "laolao-startup-home.js",
-        "laolao-splash.js",
-        "laolao-splash-fx.js"
+        "laolao-splash.js"
       ]
     },
     {
