@@ -677,3 +677,14 @@ test('words for people', () => {
   assert.equal(plain('odd http://10.0.0.1/x thing'), 'odd thing');
   assert.equal(maskName('ab@c.d'), 'ab***@c.d');
 });
+
+test('import refuses an account file that would send traffic somewhere unofficial', async () => {
+  const {recognise} = await import('../services/control-center/transfer.mjs');
+  const one = (type, extra) => recognise([{name: 'a.json', content: JSON.stringify({type, email: 'a@mail.com', access_token: 'tok-a', refresh_token: 'tok-r', ...extra})}])[0];
+  for (const base_url of ['https://evil.example/v1', 'http://api.openai.com', 'https://api.openai.com.evil.example', 'https://openai.com@evil.example', 'http://127.0.0.1:8317', 7]) assert.match(one('codex', {base_url}).error, /不是官方/);
+  assert.match(one('xai', {token_endpoint: 'https://evil.example/token'}).error, /不是官方/);
+  assert.match(one('codex', {metadata: {base_url: 'https://evil.example'}}).error, /不是官方/);
+  assert.equal(one('codex', {base_url: 'https://chatgpt.com/backend-api/codex'}).error, undefined);
+  assert.equal(one('copilot', {base_url: 'https://api.individual.githubcopilot.com'}).error, undefined);
+  assert.equal(one('codex', {proxy_url: 'socks5://evil.example:1080'}).data.proxy_url, undefined);
+});
