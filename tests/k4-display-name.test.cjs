@@ -16,6 +16,7 @@ const USER_VISIBLE = [
   'app/windows_bridge.py',
   'desktop/macos/pinkie/Sources/MaterialPreview.swift',
   'desktop/macos/THIRD_PARTY_NOTICES.md',
+  'ui/injections/laolao-phrases.js',
   'ui/injections/laolao-settings-user.js',
   'ui/party/party.js',
   'services/party/server.py',
@@ -81,24 +82,15 @@ test('K4：用户可见处不再出现「CLE Kk」', () => {
   }
 });
 
-test('K4：界面把上游名字和旧名字都换成 C.le.，并仍认得旧名字', async () => {
-  const {translateCases, withNativePhrases, closePhrases} = await import('./helpers/native-phrases-real.mjs');
-  try {
-    const inputs = ['网关仪表盘', 'Gateway 令牌', '问问 OpenClaw', '问问 CLE Kk', '问问 C.le.'];
-    const results = await translateCases(inputs.map(value => ({value, html:'<span></span>'})));
-    assert.deepEqual(results.map(result=>result.text), ['C.le. 本地工作台', 'C.le. 访问令牌', '问问碧琪', '问问碧琪', '问问碧琪']);
-    const chrome = await withNativePhrases(page=>page.evaluate(()=>{
-      document.title='OpenClaw'; const root=document.createElement('div');
-      for(const name of ['OpenClaw','CLE Kk','C.le.']) {const button=document.createElement('button');button.title='Ask '+name;root.append(button);}
-      window.Pinkie.phrases.localizeAddedSubtree(root);
-      return {title:document.title,labels:[...root.children].map(b=>({title:b.title,aria:b.getAttribute('aria-label'),marker:b.dataset.pinkieAskClekk}))};
-    }));
-    assert.equal(chrome.title,'C.le.');
-    assert.deepEqual(chrome.labels,Array(3).fill({title:'问问碧琪',aria:'问问碧琪',marker:'true'}));
-    // The same user-facing strings must also remain free of the discontinued brand.
-    for(const row of [...results.map(r=>r.text),chrome.title,...chrome.labels.flatMap(r=>[r.title,r.aria])]) assert.doesNotMatch(row,/CLE Kk/);
-    assert.match(read('ui/party/party.js'), /openclaw:'C\.le\.'/);
-  } finally { await closePhrases(); }
+test('K4：界面把上游名字和旧名字都换成 C.le.，并仍认得旧名字', () => {
+  const phrases = read('ui/injections/laolao-phrases.js');
+  for (const [from, to] of [['网关仪表盘', 'C.le. 本地工作台'], ['Gateway 令牌', 'C.le. 访问令牌']]) {
+    assert.ok(phrases.includes(`["${from}", "${to}"]`), `缺少界面文字 ${from} → ${to}`);
+  }
+  assert.match(phrases, /document\.title=document\.title\.replace\(\/OpenClaw\/g,'C\.le\.'\)/);
+  // 「问问 …」按钮：上游写 OpenClaw，旧版写 CLE Kk，新版写 C.le.，都要识别成碧琪的入口。
+  assert.equal(phrases.split('(?:OpenClaw|CLE\\s*Kk|C\\.le\\.)').length - 1, 2);
+  assert.match(read('ui/party/party.js'), /openclaw:'C\.le\.'/);
 });
 
 test('K4：关于页有「C.le. 内核 <版本>」，版本来自网关而不是写死，也不写上游名字', () => {

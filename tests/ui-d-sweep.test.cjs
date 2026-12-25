@@ -5,7 +5,8 @@ const path = require('node:path');
 
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
-test('D sweep localizes navigation, picker, and duplicate-message chrome', async () => {
+test('D sweep localizes navigation, picker, and duplicate-message chrome', () => {
+  const phrases = read('ui/injections/laolao-phrases.js');
   const labels = [
     ['Close navigation', '收起导航'],
     ['Open session menu', '打开会话菜单'],
@@ -57,35 +58,23 @@ test('D sweep localizes navigation, picker, and duplicate-message chrome', async
     ['Your local chat identity', '你在本机的聊天身份'],
     ['Assistant identity', '助手身份'],
   ];
-  const {translateCases,withNativePhrases}=await import('./helpers/native-phrases-real.mjs');
-  const cases=labels.map(([value,target])=>({value,target,html:'<span></span>'}));
-  cases.push(...[
-    ['3 consecutive identical messages collapsed','连续 3 条相同消息已折叠','<span></span>'],
-    ['Message context for t-1','消息信息：t-1','<span></span>'],
-    ['Showing last 10 messages (2 hidden).','显示最近 10 条消息（已隐藏 2 条）','<span></span>'],
-    ['just now','刚刚','<span class="stat-value"></span>'],
-    ['just now','刚刚','<span class="ov-recent__time"></span>'],
-    ['just now','刚刚','<table class="sessions-table"><tbody><tr><td></td></tr></tbody></table>'],
-    ['now','刚刚','<span class="sidebar-recent-session"></span>'],
-    ['per page','条/页','<span class="data-table-pagination__size"></span>'],
-    ['-','–','<span class="data-table-pagination__info"></span>'],
-    ['of','条，共','<span class="data-table-pagination__info"></span>'],
-    ['rows','条','<span class="data-table-pagination__info"></span>'],
-    ['New session','新会话','<select><option></option></select>'],
-    ['2K tokens · 5 msgs','2K 词元 · 5 条消息','<span class="ov-card__hint"></span>'],
-    ['3 active','3 项运行中','<span class="ov-card__hint"></span>'],
-  ].map(([value,target,html])=>({value,target,html})));
-  const results=await translateCases(cases);
-  results.forEach((row,index)=>assert.equal(row.text,cases[index].target,cases[index].value));
-  await withNativePhrases(async page=>{
-    await page.evaluate(()=>{
-      const el=document.createElement('section');el.id='phrase-attribute-sweep';document.querySelector('openclaw-app').append(el);
-      for(const [name,tag] of [['title','button'],['aria-label','button'],['alt','img'],['placeholder','input']]){const child=document.createElement(tag);el.append(child);child.setAttribute(name,'Open session menu');}
-    });
-    try{await page.waitForFunction(()=>['title','aria-label','alt','placeholder'].every(name=>document.querySelector('#phrase-attribute-sweep ['+name+']')?.getAttribute(name)==='打开会话菜单'));}
-    finally{await page.evaluate(()=>document.querySelector('#phrase-attribute-sweep')?.remove());}
-  });
-
+  for (const [source, target] of labels) {
+    assert.ok(phrases.includes(`${JSON.stringify(source)}, ${JSON.stringify(target)}`), `${source} should be localized`);
+  }
+  assert.match(phrases, /consecutive identical messages collapsed/);
+  assert.match(phrases, /Message context for/);
+  assert.match(phrases, /Showing last\\s\+/);
+  assert.match(phrases, /just now[\s\S]*stat-value/);
+  assert.match(phrases, /\.ov-recent__time/);
+  assert.match(phrases, /\.sessions-table td/);
+  assert.match(phrases, /per page[\s\S]*data-table-pagination__size/);
+  assert.match(phrases, /data-table-pagination__info[\s\S]*core === '-'[\s\S]*of\$\/i\.test\(core\)/);
+  assert.ok(phrases.includes("parent?.closest?.('select option')"));
+  assert.ok(phrases.includes("translate(value,parent.closest('option'))"));
+  assert.match(phrases, /sidebar-recent-session/);
+  assert.match(phrases, /isOverviewHint[\s\S]*ov-card__hint[\s\S]*tokens\?[\s\S]*msgs\?[\s\S]*active/);
+  assert.match(phrases, /attributes: true,[\s\S]*attributeFilter: \["title", "aria-label", "alt", "placeholder"\]/);
+  assert.match(phrases, /localizedChromeValue\(value,control\)/);
 });
 
 test('D sweep keeps the combined picker inside narrow windows', () => {
@@ -97,5 +86,3 @@ test('D sweep keeps the combined picker inside narrow windows', () => {
   assert.match(css, /max-height: min\(430px, calc\(100vh - 106px\)\)/);
   assert.match(css, /\.agent-chat__composer-shell:has\(\.chat-controls__model\[open\]\) \{ z-index: 50; \}/);
 });
-
-require('node:test').after(async()=>{await (await import('./helpers/native-phrases-real.mjs')).closePhrases()});

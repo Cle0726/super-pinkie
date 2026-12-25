@@ -198,37 +198,156 @@ test('Lane C-4 (QA-2 P1-1)：切回 Metre 时 laolao:modechange 立即重绘 Met
 });
 
 // ---------------------------------------------------------------- 5. QA-3 P1-3 & C.le.. in laolao-phrases.js
-test('Lane C-5 (QA-3 P1-3)：清除 /settings/infrastructure 6 处泄漏、/nodes & /debug 显示泄漏及 C.le.. 双句点', async () => {
-  const {translateCases,withNativePhrases,closePhrases}=await import('./helpers/native-phrases-real.mjs');
-  try {
-    const rows=[
-      ['hosted /__openclaw__/canvas and /__openclaw__/a2ui documents do not need it.','hosted /__cle__/canvas and /__cle__/a2ui documents do not need it.'],
-      ['Optional URL prefix where the Control UI is served (e.g. /openclaw).','Optional URL prefix where the Control UI is served (e.g. /cle).'],
-      ['OPENCLAW_HANDSHAKE_TIMEOUT_MS still takes precedence.','CLE_HANDSHAKE_TIMEOUT_MS still takes precedence.'],
-      ['flagged by `openclaw security audit`.','flagged by `cle security audit`.'],
-      ['openclaw security audit --deep','cle security audit --deep','<span class="mono"></span>'],
-      ['Optional Tailscale Service name for Serve mode, such as "svc:openclaw". When set, OpenClaw passes it.','Optional Tailscale Service name for Serve mode, such as "svc:cle". When set, C.le. passes it.'],
-      ['party-openclaw','party-cle','<select><option value="party-openclaw"></option></select>'],
-      ['C.le. (party-openclaw)','C.le. (party-cle)','<div class="list-title"></div>'],
-      ['OpenClaw Default','C.le. Default','<span></span>'],
-      ['{"runtime": "OpenClaw Default", "agentId": "party-openclaw"}','{"runtime": "C.le. Default", "agentId": "party-cle"}','<openclaw-debug-page><pre class="code-block"></pre></openclaw-debug-page>'],
-      ['{"agentId": "party-openclaw"}','{"agentId": "party-openclaw"}','<openclaw-debug-page><textarea></textarea></openclaw-debug-page>'],
-      ['Explicit overrides merged into runtime process environment for OpenClaw. Use this for deterministic config.','Explicit overrides merged into runtime process environment for C.le. Use this for deterministic config.'],
-      ['force-agent-consult routes through OpenClaw.','force-agent-consult routes through C.le.'],
-      ['/Users/Admin/.openclaw/openclaw.json','/Users/Admin/.openclaw/openclaw.json'],
-      ['/opt/node_modules/openclaw/dist','/opt/node_modules/openclaw/dist'],
-      ['/__openclaw__/canvas party-openclaw OpenClaw Default openclaw security audit','/__openclaw__/canvas party-openclaw OpenClaw Default openclaw security audit','<div class="chat-bubble"><div class="chat-text"><code></code></div></div>'],
-    ];
-    const results=await translateCases(rows.map(([value,,html])=>({value,html:html||'<div class="cfg-field__help"></div>'})));
-    for(let i=0;i<rows.length;i++)assert.equal(results[i].text,rows[i][1],rows[i][0]);
-    assert.equal(results[6].attrs.value,'party-openclaw','option value must NOT be mutated');
-    assert.ok(!results[11].text.includes('C.le..'));assert.ok(!results[12].text.includes('C.le..'));
-    const placeholders=await withNativePhrases(page=>page.evaluate(()=>{
-      const form=document.createElement('div');form.className='cfg-form';
-      for(const value of ['/openclaw','svc:openclaw','Managed by OpenClaw.']) {const input=document.createElement('input');input.className='cfg-input';input.placeholder=value;form.append(input);}
-      window.Pinkie.phrases.localizeAddedSubtree(form);window.Pinkie.phrases.localizeAddedSubtree(form);
-      return [...form.children].map(input=>input.placeholder);
-    }));
-    assert.deepEqual(placeholders,['/cle','svc:cle','Managed by C.le.']);
-  }finally{await closePhrases();}
+function loadPhrases() {
+  const source = read('ui/injections/laolao-phrases.js')
+    .replace(/\}\)\(\);\s*$/, 'window.__phrasesTest = {localizeText, syncBrandChrome};})();');
+  const win = {addEventListener() {}, dispatchEvent() {}};
+  const doc = {
+    readyState: 'loading', title: 'C.le.',
+    addEventListener() {},
+    documentElement: {getAttribute: () => 'chat'},
+  };
+  class MutationObserver { observe() {} disconnect() {} }
+  vm.runInNewContext(source, {
+    window: win, document: doc, MutationObserver,
+    Node: {TEXT_NODE: 3, ELEMENT_NODE: 1}, NodeFilter: {SHOW_TEXT: 4},
+    CustomEvent: class {}, console,
+  });
+  return win.__phrasesTest;
+}
+const textNode = (nodeValue, parentElement) => ({nodeType: 3, nodeValue, parentElement});
+function el(classes, parent = null, tag = 'span', attrs = {}) {
+  const map = new Map(Object.entries(attrs));
+  const node = {
+    nodeType: 1,
+    tagName: tag.toUpperCase(),
+    classes: new Set(classes.split(/\s+/).filter(Boolean)),
+    parentElement: parent,
+    children: [],
+    dataset: {},
+    hasAttribute: (k) => map.has(k),
+    getAttribute: (k) => (map.has(k) ? map.get(k) : null),
+    setAttribute: (k, v) => map.set(k, String(v)),
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (n) => {
+        for (const c of n.children) {
+          if (c.matches(sel)) out.push(c);
+          walk(c);
+        }
+      };
+      walk(node);
+      return out;
+    },
+    matches(selector) { return selector.split(',').some((alt) => matchChain(node, alt.trim().split(/\s+/))); },
+    closest(selector) {
+      for (let cur = node; cur; cur = cur.parentElement) if (cur.matches(selector)) return cur;
+      return null;
+    },
+  };
+  if (parent) parent.children.push(node);
+  return node;
+}
+function matchSimple(node, part) {
+  const m = /^([a-z-]*)((?:\.[\w-]+)*)((?:\[[^\]]+\])*)$/i.exec(part);
+  if (!m) return false;
+  if (m[1] && node.tagName !== m[1].toUpperCase()) return false;
+  if (!m[2].split('.').filter(Boolean).every((c) => node.classes.has(c))) return false;
+  for (const attr of m[3].matchAll(/\[([^\]=]+)(?:=['"]?([^'"\]]+)['"]?)?\]/g)) {
+    if (!node.hasAttribute(attr[1])) return false;
+    if (attr[2] !== undefined && node.getAttribute(attr[1]) !== attr[2]) return false;
+  }
+  return true;
+}
+function matchChain(node, parts) {
+  if (!matchSimple(node, parts.at(-1))) return false;
+  let rest = parts.slice(0, -1);
+  for (let anc = node.parentElement; rest.length && anc; anc = anc.parentElement) {
+    if (matchSimple(anc, rest.at(-1))) rest = rest.slice(0, -1);
+  }
+  return rest.length === 0;
+}
+
+test('Lane C-5 (QA-3 P1-3)：清除 /settings/infrastructure 6 处泄漏、/nodes & /debug 显示泄漏及 C.le.. 双句点', () => {
+  const {localizeText, syncBrandChrome} = loadPhrases();
+  const runText = (text, parent = el('cfg-field__help', null, 'div')) => {
+    const node = textNode(text, parent);
+    localizeText(node);
+    localizeText(node); // idempotent
+    return node.nodeValue;
+  };
+
+  // 6 /settings/infrastructure leaks
+  assert.equal(
+    runText('hosted /__openclaw__/canvas and /__openclaw__/a2ui documents do not need it.'),
+    'hosted /__cle__/canvas and /__cle__/a2ui documents do not need it.',
+  );
+  assert.equal(
+    runText('Optional URL prefix where the Control UI is served (e.g. /openclaw).'),
+    'Optional URL prefix where the Control UI is served (e.g. /cle).',
+  );
+  assert.equal(
+    runText('OPENCLAW_HANDSHAKE_TIMEOUT_MS still takes precedence.'),
+    'CLE_HANDSHAKE_TIMEOUT_MS still takes precedence.',
+  );
+  assert.equal(
+    runText('flagged by `openclaw security audit`.'),
+    'flagged by `cle security audit`.',
+  );
+  assert.equal(
+    runText('openclaw security audit --deep', el('mono', null, 'span')),
+    'cle security audit --deep',
+  );
+  assert.equal(
+    runText('Optional Tailscale Service name for Serve mode, such as "svc:openclaw". When set, OpenClaw passes it.'),
+    'Optional Tailscale Service name for Serve mode, such as "svc:cle". When set, C.le. passes it.',
+  );
+
+  // Input placeholder /openclaw and svc:openclaw scrubbed via syncBrandChrome
+  const form = el('cfg-form', null, 'div');
+  const basePathInput = el('cfg-input', form, 'input', {placeholder: '/openclaw'});
+  const svcInput = el('cfg-input', form, 'input', {placeholder: 'svc:openclaw'});
+  const periodInput = el('cfg-input', form, 'input', {placeholder: 'Managed by OpenClaw.'});
+  syncBrandChrome(form);
+  assert.equal(basePathInput.getAttribute('placeholder'), '/cle');
+  assert.equal(svcInput.getAttribute('placeholder'), 'svc:cle');
+  assert.equal(periodInput.getAttribute('placeholder'), 'Managed by C.le.');
+
+  // /nodes & /debug visible display leaks (option value untouched!)
+  const select = el('', null, 'select');
+  const option = el('', select, 'option', {value: 'party-openclaw'});
+  assert.equal(runText('party-openclaw', option), 'party-cle');
+  assert.equal(option.getAttribute('value'), 'party-openclaw', '<option value> must NOT be mutated');
+  assert.equal(runText('C.le. (party-openclaw)', el('list-title', null, 'div')), 'C.le. (party-cle)');
+  assert.equal(runText('OpenClaw Default', el('', null, 'span')), 'C.le. Default');
+
+  const debugPage = el('', null, 'openclaw-debug-page');
+  const debugPre = el('code-block', debugPage, 'pre');
+  assert.equal(
+    runText('{"runtime": "OpenClaw Default", "agentId": "party-openclaw"}', debugPre),
+    '{"runtime": "C.le. Default", "agentId": "party-cle"}',
+  );
+  // Debug manual RPC textarea stays 100% protected!
+  const debugTextarea = el('', debugPage, 'textarea');
+  assert.equal(
+    runText('{"agentId": "party-openclaw"}', debugTextarea),
+    '{"agentId": "party-openclaw"}',
+  );
+
+  // C.le.. double-period fix
+  const help1 = runText('Explicit overrides merged into runtime process environment for OpenClaw. Use this for deterministic config.');
+  assert.equal(help1, 'Explicit overrides merged into runtime process environment for C.le. Use this for deterministic config.');
+  assert.ok(!help1.includes('C.le..'));
+  const help2 = runText('force-agent-consult routes through OpenClaw.');
+  assert.equal(help2, 'force-agent-consult routes through C.le.');
+  assert.ok(!help2.includes('C.le..'));
+
+  // Filesystem paths containing openclaw must NOT be mangled by /openclaw rule
+  assert.equal(runText('/Users/Admin/.openclaw/openclaw.json'), '/Users/Admin/.openclaw/openclaw.json');
+  assert.equal(runText('/opt/node_modules/openclaw/dist'), '/opt/node_modules/openclaw/dist');
+
+  // Chat bubbles <code> / <pre> stay 100% protected
+  const chatCode = el('', el('chat-text', el('chat-bubble', null, 'div'), 'div'), 'code');
+  assert.equal(runText('/__openclaw__/canvas party-openclaw OpenClaw Default openclaw security audit', chatCode),
+    '/__openclaw__/canvas party-openclaw OpenClaw Default openclaw security audit');
 });
