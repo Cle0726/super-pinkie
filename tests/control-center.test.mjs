@@ -547,6 +547,23 @@ test('until the link service is updated, the shared settings say they do not wor
   assert.equal((await r.call('GET', 'tiers')).body[0].pending, '连接服务更新后才起作用');
 });
 
+test('platforms: Copilot quota is asked with the GitHub token, which never comes back out', async t => {
+  const core = fakeCore(), asked = [];
+  core.rows.push({name: 'copilot-a.json', provider: 'copilot', auth_index: 'p1', email: 'dev@mail.com', disabled: false});
+  const r = await rig(t, {core: async (target, init) => {
+    if (target.includes('auth-files/download')) return {ok: true, status: 200, json: async () => ({type: 'copilot', access_token: 'tok-short', refresh_token: 'tok-github'})};
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (!target.endsWith('/api-call') || body?.auth_index !== 'p1') return core.impl(target, init);
+    asked.push(body.header.Authorization);
+    return {ok: true, status: 200, json: async () => ({status_code: 200, body: JSON.stringify({copilot_plan: 'individual', quota_reset_date: '2027-04-01', quota_snapshots: {premium_interactions: {entitlement: 300, percent_remaining: 75}, chat: {unlimited: true}, completions: {entitlement: 0}}})})};
+  }}); await r.enter();
+  await r.call('GET', 'platforms/copilot/accounts'); await settle();
+  const {body} = await r.call('GET', 'platforms/copilot/accounts'), [row] = body.accounts;
+  assert.deepEqual([row.state, row.plan, row.quota.map(item => [item.name, item.usedPercent])], ['ready', 'individual', [['高级请求', 25]]]);
+  assert.equal(asked[0], 'token tok-github');
+  assert.ok(!JSON.stringify(body).includes('tok-'));
+});
+
 test('platforms: Copilot signs in by device code through the v8 route', async t => {
   const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();
   const {platforms} = (await r.call('GET', 'platforms')).body;

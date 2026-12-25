@@ -58,6 +58,20 @@ const GROK_QUOTA = {
   },
 };
 
+// Copilot 的额度要拿 GitHub 令牌问；内核代填的是它自己的短令牌，所以从账号文件取来用一次。
+// 令牌只发给 GitHub，不进返回值和日志。免费版没有这种额度，读不到就不写。
+const COPILOT_WINDOWS = [['premium_interactions', '高级请求'], ['chat', '对话'], ['completions', '补全']];
+const COPILOT_QUOTA = {
+  dead: [401],
+  secret: file => file?.refresh_token,
+  ask: (row, token) => ({url: 'https://api.github.com/copilot_internal/user', header: {Authorization: `token ${token}`, Accept: 'application/json'}}),
+  read: body => ({plan: typeof body.copilot_plan === 'string' ? body.copilot_plan : null, blocked: false, quota: COPILOT_WINDOWS.flatMap(([key, name]) => {
+    const item = body.quota_snapshots?.[key];
+    if (!item || item.unlimited === true || !(Number(item.entitlement) > 0) || !Number.isFinite(Number(item.percent_remaining))) return [];
+    return [{name, usedPercent: percent(100 - Number(item.percent_remaining)), resetsAt: time(body.quota_reset_date)}];
+  })}),
+};
+
 export const PLATFORMS = [
   {id: 'codex', name: 'GPT', login: 'codex-auth-url', flow: 'web', quota: CODEX_QUOTA},
   {id: 'claude', name: 'Claude', login: 'anthropic-auth-url', flow: 'web', quota: CLAUDE_QUOTA},
@@ -67,7 +81,7 @@ export const PLATFORMS = [
   {id: 'meta', name: 'Meta', login: 'meta-auth-url', flow: 'device'},
   {id: 'devin', name: 'Devin', login: 'devin-auth-url', flow: 'web'},
   // Copilot 只在内核的 v8 接口上。
-  {id: 'copilot', name: 'Copilot', login: 'oauth/auth-url?provider=copilot', flow: 'device', version: 'v8'},
+  {id: 'copilot', name: 'Copilot', login: 'oauth/auth-url?provider=copilot', flow: 'device', version: 'v8', quota: COPILOT_QUOTA},
   {id: 'gemini', name: 'Gemini', login: null},
   {id: 'vertex', name: 'Vertex', login: null},
 ];
@@ -160,7 +174,9 @@ export function createPlatforms({core, db, extra = [], now = Date.now}) {
     if (!rule || asking.has(key)) return;
     asking.add(key);
     try {
-      const replies = await Promise.all([rule.ask(row)].flat().map(({url, header}) => core('POST', 'api-call', {auth_index: row.auth_index, method: 'GET', url, header}))), at = now();
+      const secret = rule.secret && rule.secret(await core('GET', `auth-files/download?name=${encodeURIComponent(row.name)}`));
+      if (rule.secret && !secret) throw new Error('no token');
+      const replies = await Promise.all([rule.ask(row, secret)].flat().map(({url, header}) => core('POST', 'api-call', {auth_index: row.auth_index, method: 'GET', url, header}))), at = now();
       if (replies.every(reply => (rule.dead ?? [401, 403]).includes(reply.status_code))) { seen.set(key, {at, quota: [], dead: true}); return; }
       const read = replies.flatMap(reply => { try { const body = reply.status_code === 200 ? JSON.parse(reply.body) : null; return body ? [rule.read(body, at)] : []; } catch { return []; } });
       if (!read.length) { seen.set(key, {...seen.get(key), at, dead: false, message: '额度没查到。'}); return; }
