@@ -8,7 +8,6 @@ const root = path.join(__dirname, '..');
 const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
 const script = read('ui/injections/laolao-process-card.js');
 const css = read('ui/injections/laolao-process-card.css');
-const toolStream = read('ui/injections/laolao-tool-stream.js');
 
 test('the process card script only fills the renderer slots from live gateway events', () => {
   assert.match(script, /pinkie:gateway-event/);
@@ -25,9 +24,13 @@ test('the process card script only fills the renderer slots from live gateway ev
   assert.match(script, /function migrateThinking/);
   assert.match(script, /publishRunState\(key, true\)/);
   assert.match(script, /slot\.dataset\.state === "oops"/);
-  assert.match(toolStream, /window\.__pinkieActiveChatRuns/);
   assert.doesNotMatch(script, /\.innerHTML\s*=/);
   assert.doesNotMatch(script, /request\("chat\.send"/);
+});
+
+test('native tool stream consumes the session-scoped process run state before fallback signals', {timeout: 60_000}, async t => {
+  const {assertNativeToolStreamRunRegistry} = await import('./helpers/native-tool-stream-fixture.mjs');
+  await assertNativeToolStreamRunRegistry(t);
 });
 
 test('the card matches the original bubbles and respects reduced motion', () => {
