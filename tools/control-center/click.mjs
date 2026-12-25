@@ -58,7 +58,9 @@ await step('线路：从平台新建', `await tap('[data-key=new]'); await chang
 
 await page('#/pools');
 await step('总览：调度方式', `await tap('.strategy [data-id=first]'); await tap('.strategy [data-id=turns]')`);
-await step('总览：导入（有失败）', `await tap('[data-key=import]'); fill(await until('dialog textarea'), JSON.stringify([{type:'codex',email:'click01@example.com',access_token:'x'},{type:'claude',email:'click02@example.com'}])); await submit('dialog form'); await until('dialog .results li')`);
+await step('总览：导入预览、返回、导入（有失败）', `await tap('[data-key=import]'); fill(await until('dialog textarea'), JSON.stringify([{type:'codex',email:'click01@example.com',access_token:'x'},{type:'claude',email:'click02@example.com'}])); await submit('dialog form'); await until('dialog .results.preview li'); await byText('dialog .btn', '返回'); await submit('dialog form'); await byText('dialog .btn', '导入 1 个'); await byText('dialog .btn', '知道了')`);
+await step('总览：导入已有的，勾覆盖', `await tap('[data-key=import]'); fill(await until('dialog textarea'), JSON.stringify({type:'codex',email:'click01@example.com',access_token:'y'})); await submit('dialog form'); (await until('dialog .overwrite input')).click(); await byText('dialog .btn', '导入 1 个'); await gone('dialog[open]')`);
+await step('总览：全部导出', `await tap('[data-key=export]'); await tap(${ok}); await wait(900)`);
 await step('自定义平台：新建、停用、启用、改、建线路、删', `
   await tap('[data-key=custom]'); const f = () => $$('dialog input:not([type=file]):not([type=checkbox]), dialog textarea');
   fill(f()[0], '点验平台'); fill(f()[1], 'https://up.example.com/v1'); fill(f()[2], 'key-one\\nkey-two'); fill(f()[3], 'qwen4-max\\nqwen4-plus=plus'); await submit('dialog form');
@@ -73,6 +75,7 @@ await step('官方钥匙：加进已有的、停用、启用', `
 
 await page('#/pools/codex');
 await step('账号表：批量停用、启用、刷新（有失败）', `await until('.accounts li .arow'); [0,1,2].forEach((i) => $$('.accounts li input')[i].click()); await tap('.bulk [data-key=停用]'); await tap(${ok}); await wait(900); await tap('.bulk [data-key=启用]'); await wait(900); await tap('.bulk [data-key=刷新]'); await until('dialog .results li')`);
+await step('导出：整个平台、选中、单个', `await tap('.page-head [data-key=export]'); await tap(${ok}); await wait(900); await until('.accounts li .arow'); $$('.accounts li input')[3].click(); await tap('.bulk [data-key=导出]'); await tap(${ok}); await wait(900); await tap('.bulk [data-key=取消选择]'); await tap('.accounts li .arow[aria-label*="可用"]'); await tap('dialog.drawer [data-key=export]'); await tap(${ok}); await wait(900)`);
 await step('账号表：批量分组、标签、删除', `await until('.accounts li .arow'); $$('.accounts li input')[5].click(); $$('.accounts li input')[6].click(); await tap('.bulk [data-key=分组]'); fill($('dialog input'), '点验组'); await submit('dialog form'); await wait(900); await tap('.bulk [data-key=标签]'); fill($('dialog input'), 'a b'); await submit('dialog form'); await wait(900); await tap('.bulk [data-key=删除]'); await tap(${ok}); await wait(900)`);
 await step('账号详情：改分组、标签、优先级、备注、代理', `await tap('.accounts li .arow[aria-label*="可用"]'); await change(await until('[data-key=group]'), '主力'); await change(await until('[data-key=tags]'), '试 验'); await change(await until('[data-key=priority]'), '7'); await change(await until('[data-key=note]'), '点验备注'); fill(await until('[data-key=proxy]'), 'socks5://127.0.0.1:1080'); $('[data-key=proxy]').closest('form').requestSubmit(); await wait(900); await tap('[data-key=proxy-clear]'); await wait(900)`);
 await step('账号详情：刷新、停用、启用、删除', `await tap('.accounts li .arow[aria-label*="可用"]'); await tap('[data-key=refresh]'); await wait(900); await tap('[data-key=flip]'); await tap(${ok}); await wait(900); await tap('[data-key=flip]'); await wait(900); await tap('[data-key=delete]'); await tap(${ok}); await wait(900)`);

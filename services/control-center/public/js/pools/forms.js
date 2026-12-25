@@ -7,62 +7,107 @@ const cancelButton = (view) => h('button', { type: 'button', class: 'btn quiet',
 const field = (label, control, top) => h('label', { class: `field${top ? ' top' : ''}` }, h('span', null, label), control);
 const lines = (value) => [...new Set(value.split('\n').map((x) => x.trim()).filter(Boolean))];
 
-// ---------- 批量导入：选文件或贴 JSON，平台自动认 ----------
+// ---------- 批量导入：选文件或贴 JSON / 令牌，平台自动认；先预览，再导入 ----------
 function pasted(text) {
   const raw = text.trim();
-  if (!raw) return [];
-  const each = (list) => list.map((x, i) => ({ name: `粘贴 ${i + 1}`, content: JSON.stringify(x) }));
-  try {
-    const data = JSON.parse(raw);
-    return Array.isArray(data) ? each(data) : [{ name: '粘贴 1', content: raw }];
-  } catch { /* 可能是一行一个 */ }
-  try { return each(lines(raw).map((x) => JSON.parse(x))); } catch { return [{ name: '粘贴 1', content: raw }]; }
+  return raw ? [{ name: '粘贴', content: raw }] : [];
 }
+const WILL = { new: ['新的', 'ok'], exists: ['已有', 'faint'], bad: ['不能导入', 'bad'] };
+const item = (title, sub, tag, tone) => h('li', null, h('strong', null, title, sub && h('small', { class: 'faint' }, ` ${sub}`)), h('span', { class: tone }, tag));
 
 function importForm(content, view, ctx) {
-  const file = h('input', { type: 'file', accept: '.json,application/json', multiple: true, hidden: true });
+  const file = h('input', { type: 'file', accept: '.json,.txt,application/json,text/plain', multiple: true, hidden: true });
   const chosen = h('span', { class: 'faint clip' });
-  const area = h('textarea', { rows: '6', spellcheck: 'false', autocapitalize: 'none', autocomplete: 'off', 'aria-label': '贴 JSON', placeholder: '贴 JSON' });
+  const area = h('textarea', { rows: '6', spellcheck: 'false', autocapitalize: 'none', autocomplete: 'off', 'aria-label': '贴 JSON 或令牌', placeholder: '贴 JSON 或令牌，一行一个' });
   const error = h('p', { class: 'form-error', role: 'alert' });
-  const results = h('ul', { class: 'results' });
-  const submit = h('button', { type: 'submit', class: 'btn solid' }, '导入');
+  const submit = h('button', { type: 'submit', class: 'btn solid' }, '预览');
   file.addEventListener('change', () => { chosen.textContent = file.files.length ? `已选 ${file.files.length} 个文件` : ''; });
 
-  content.replaceChildren(h('form', { onsubmit: async (e) => {
+  const form = h('form', { onsubmit: async (e) => {
     e.preventDefault();
     error.textContent = '';
-    results.replaceChildren();
     const list = [...await Promise.all([...file.files].map(async (f) => ({ name: f.name, content: await f.text() }))), ...pasted(area.value)];
     if (!list.length) { error.textContent = '先选文件或贴 JSON'; return; }
-    if (list.length > 300) { error.textContent = '一次最多 300 个'; return; }
+    if (list.length > 300) { error.textContent = '一次最多 300 个文件'; return; }
     if (new Blob(list.map((x) => x.content)).size > 4e6) { error.textContent = '合计不能超过 4 MB'; return; }
     submit.disabled = true;
-    // 后端报错时会把文件名打码，几个文件就分不清了：发序号过去，回来再对上本地的名字
-    const res = await attempt(api.post('platforms/import', { files: list.map((x, i) => ({ name: String(i + 1), content: x.content })) }));
+    // 后端会把文件名打码：发序号过去，回来再对上本地的名字
+    const files = list.map((x, i) => ({ name: String(i + 1), content: x.content }));
+    const named = (row) => ({ ...row, source: list[Number(row.file) - 1]?.name ?? '' });
+    const res = await attempt(api.post('platforms/import/preview', { files }));
     submit.disabled = false;
     if (!res.ok) { error.textContent = res.error.message; return; }
-    const { added, failed } = res.data;
-    // 平台是自动认的，说清进了哪里
-    const names = new Map(ctx.platforms().map((p) => [p.id, p.name]));
-    const where = new Map();
-    for (const a of added) where.set(a.platform, (where.get(a.platform) || 0) + 1);
-    const summary = [...where].map(([id, n]) => `${names.get(id) || id} ${n}`).join(' · ');
-    if (added.length) ctx.reload();
-    if (!failed.length) { view().close(); toast(`已导入 ${added.length} 个：${summary}`); return; }
-    file.value = ''; chosen.textContent = ''; area.value = '';
-    error.textContent = `导入 ${added.length} 个${summary ? `（${summary}）` : ''}，${failed.length} 个没成功`;
-    const failedRows = failed.map((f) => ({ at: parseInt(f.name, 10) - 1, ...f })).sort((a, b) => a.at - b.at);
-    results.replaceChildren(...failedRows.map((f) => h('li', null, h('strong', null, list[f.at]?.name ?? f.name), h('span', { class: 'bad' }, f.message))));
+    review(files, res.data.items.map(named), named);
   } },
-    h('div', { class: 'pickfile' }, h('button', { type: 'button', class: 'btn', autofocus: true, onclick: () => file.click() }, icon('upload'), '选 JSON 文件'), chosen, file),
-    area, error, results,
-    h('div', { class: 'actions' }, cancelButton(view), submit)));
+    h('div', { class: 'pickfile' }, h('button', { type: 'button', class: 'btn', autofocus: true, onclick: () => file.click() }, icon('upload'), '选文件'), chosen, file),
+    area, error,
+    h('div', { class: 'actions' }, cancelButton(view), submit));
+
+  function review(files, items, named) {
+    const fresh = items.filter((x) => x.state === 'new').length;
+    const known = items.filter((x) => x.state === 'exists').length;
+    const overwrite = h('input', { type: 'checkbox' });
+    const go = h('button', { type: 'button', class: 'btn solid' });
+    const failure = h('p', { class: 'form-error', role: 'alert' });
+    // 文件里自己重复的、已经有的钥匙，覆盖也没意义
+    const replaceable = items.filter((x) => x.state === 'exists' && !x.message && x.platform !== 'custom-claude').length;
+    const total = () => fresh + (overwrite.checked ? replaceable : 0);
+    const paint = () => { go.textContent = `导入 ${total()} 个`; go.disabled = !total(); };
+    overwrite.addEventListener('change', paint);
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      const res = await attempt(api.post('platforms/import', { files, overwrite: overwrite.checked }));
+      if (!res.ok) { failure.textContent = res.error.message; paint(); return; }
+      done(res.data, named);
+    });
+    paint();
+    content.replaceChildren(
+      h('p', { role: 'status' }, [`新的 ${fresh}`, known && `已有 ${known}`, items.length - fresh - known && `不能导入 ${items.length - fresh - known}`].filter(Boolean).join(' · ')),
+      h('ul', { class: 'results preview' }, items.map((x) => {
+        const [tag, tone] = WILL[x.state];
+        return item(x.state === 'bad' ? x.source : x.name, x.platformName, x.message || tag, tone);
+      })),
+      ...[replaceable > 0 && h('label', { class: 'overwrite' }, overwrite, '覆盖已有')].filter(Boolean),
+      failure,
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => { content.replaceChildren(form); } }, '返回'), go));
+    content.querySelector('.actions .btn')?.focus();
+  }
+
+  function done({ added, skipped, failed }, named) {
+    if (added.length) ctx.reload();
+    const names = new Map(ctx.platforms().map((p) => [p.id, p.name]));
+    const platform = (id) => names.get(id) || id || '';
+    const summary = [`成功 ${added.length}`, skipped.length && `跳过 ${skipped.length}`, failed.length && `失败 ${failed.length}`].filter(Boolean).join(' · ');
+    if (!failed.length && !added.some((x) => x.message)) { view().close(); toast(summary); return; }
+    content.replaceChildren(
+      h('p', { role: 'status' }, summary),
+      h('ul', { class: 'results' },
+        failed.map((x) => item(named(x).source || x.name, '', x.message, 'bad')),
+        added.map((x) => item(x.name, platform(x.platform), x.message || (x.updated ? '已覆盖' : '已导入'), x.message ? 'bad' : 'ok')),
+        skipped.map((x) => item(x.name, platform(x.platform), '已跳过', 'faint'))),
+      h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn solid', autofocus: true, onclick: () => view().close() }, '知道了')));
+    content.querySelector('.actions .btn').focus();
+  }
+
+  content.replaceChildren(form);
 }
 
 export function importAccounts(ctx) {
   const content = h('div');
   const view = modal({ title: '导入账号', body: content });
   importForm(content, () => view, ctx);
+}
+
+// ---------- 导出：文件里有登录信息，点之前说清楚 ----------
+export async function exportAccounts(body, what) {
+  if (!(await confirm({ title: `导出${what}？`, detail: '文件里有登录信息，别发给别人', action: '导出' }))) return;
+  const res = await attempt(api.post('platforms/export', body));
+  if (!res.ok) return;
+  const { name, count, failed, data } = res.data;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+  h('a', { href: url, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10e3);
+  toast(failed ? `导出 ${count} 个，${failed} 个没读到` : `已导出 ${count} 个`, { bad: failed > 0 });
 }
 
 // ---------- 单个平台添加账号 ----------
