@@ -1,16 +1,15 @@
 // Isolated browser keyboard coverage; release only existing fake read replies, never select a session.
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
 import {after, before, test} from 'node:test';
 import {playwright} from '../tools/study-desk/harness.mjs';
-const source=readFileSync(new URL('../ui/injections/laolao-startup-home.js',import.meta.url),'utf8');
+import {bootNativeSessionTools} from './helpers/native-session-tools-fixture.mjs';
 const recent='.laolao-startup-home__recent', item=recent+' .laolao-startup-home__item';
 let browser;
 before(async ()=>{browser=await playwright()[process.env.PINKIE_IMAGE_UI_ENGINE||'chromium'].launch({headless:true});},{timeout:120_000});
 after(async ()=>{await browser?.close();});
 
-async function fixture(t,mode='project'){
-  const p=await browser.newPage({viewport:{width:820,height:700}}), errors=[];
+async function fixture(t,mode='project',{styled=false}={}){
+  const p=await browser.newPage({viewport:{width:820,height:700},serviceWorkers:'block'}), errors=[];
   p.setDefaultTimeout(6000);
   p.on('pageerror',e=>errors.push(e.message));
   await p.route('**/*',route=>{
@@ -29,7 +28,7 @@ async function fixture(t,mode='project'){
     const key=s=>`agent:${mode}:dashboard:${s}`;
     const rows=[{key:key('one'),label:'Alpha',updatedAt:300},{key:key('two'),label:'Beta',updatedAt:200}];
     let reads=0;
-    window.effects=[];
+    window.effects=[]; window.bootReads=[];
     window.WebSocket=class {constructor(){throw Error('unexpected socket');}};
     window.controls={
       refill(kind='same'){
@@ -49,7 +48,23 @@ async function fixture(t,mode='project'){
         if(method==='sessions.list'&&params.agentId==='thinking'&&params.includeDerivedTitles){
           return Promise.resolve({sessions:[{key:'agent:thinking:dashboard:other',label:'Alpha',updatedAt:300}]});
         }
-        window.effects.push(method);return Promise.reject(Error('Unexpected fixture request'));
+        // Full compiled registry starts these independently owned read-only
+        // projections. Respond only to their exact harmless fixture requests;
+        // startup draft/recent reads above and all activations/writes stay guarded.
+        const emptyRead=['pinkie.shell.config.get','pinkie.feedback.status','pinkie.modelSetup.list','pinkie.usage.get','pinkie.guard.metreStatus','pinkie.session.temp.list'];
+        const fixtureKey=value=>typeof value==='string'&&/^agent:(project|metre|thinking):dashboard:(blank|different|other)$/.test(value);
+        if ((emptyRead.includes(method)&&Object.keys(params||{}).length===0) ||
+            (method==='thread.events.replay'&&fixtureKey(params.threadId)) ||
+            (method==='pinkie.artifacts.list'&&params.mode==='all'&&params.limit===200&&fixtureKey(params.sessionKey)) ||
+            (method==='sessions.list'&&params.limit===1000&&Object.keys(params).length===1) ||
+            (['pinkie.metre.today','pinkie.toolTrace.list'].includes(method)&&fixtureKey(params.sessionKey)) ||
+            (method==='pinkie.engines.session'&&fixtureKey(params.sessionKey)) ||
+            (method==='pinkie.engines.sessions'&&mode==='metre'&&Object.keys(params||{}).length===0) ||
+            (method==='pinkie.quiet.set'&&mode==='metre'&&params.quiet===true&&Object.keys(params).length===1)) {
+          window.bootReads.push([method,params]);
+          return Promise.resolve(method==='sessions.list'||method==='pinkie.engines.sessions'?{sessions:[]}:method==='pinkie.session.temp.list'?{ok:true,keys:[]}:{ok:true});
+        }
+        window.effects.push([method,params]);return Promise.reject(Error('Unexpected fixture request'));
       },
       createSession(){window.effects.push('createSession');return Promise.reject(Error('Unexpected write'));},
       navigateSession(){window.effects.push('navigateSession');},
@@ -58,10 +73,21 @@ async function fixture(t,mode='project'){
       if(e.target.closest('.laolao-startup-home__item')){window.effects.push('activation');e.preventDefault();e.stopImmediatePropagation();}
     },true);
   },{mode,blank});
-  await p.addScriptTag({content:source});
+  await bootNativeSessionTools(p,{startupHome:true}); // Script-only fixture: match the original keyboard test, not the styled production Metre home.
   await p.waitForFunction(()=>typeof window.controls.draft==='function');
-  await p.locator(item).first().focus();
-  assert.equal(await p.evaluate(()=>document.activeElement.title),'Alpha');
+  if(mode==='metre') {
+    // The native JS boot mounts its actual Metre skin, unlike the original
+    // script-only fixture. Prove the real skin hides this redundant list,
+    // then disable only its stylesheet for an equal-conditions JS test.
+    const skin=p.locator('style[data-cle-skin="metre"]');
+    assert.equal(await skin.count(),1);
+    assert.equal(await p.locator(recent).evaluate(el=>getComputedStyle(el).display),'none');
+    if(!styled) await skin.evaluate(el=>{el.sheet.disabled=true;});
+  }
+  if(!styled) {
+    await p.locator(item).first().focus();
+    assert.equal(await p.evaluate(()=>document.activeElement.title),'Alpha');
+  }
   const settle=async (kind='same')=>{
     await p.evaluate(value=>window.controls.refill(value),kind);
     const n=kind==='empty'?0:2;
@@ -204,4 +230,16 @@ test('Metre retains its existing startup behavior',async t=>{
   await h.settle();
   assert.equal((await h.focus()).title,'');
   assert.equal(await h.p.locator(recent).getAttribute('tabindex'),null);
+});
+
+test('Metre production skin keeps the redundant recent list hidden and unfocusable',async t=>{
+  const h=await fixture(t,'metre',{styled:true});
+  await h.p.locator(item).first().focus();
+  assert.notEqual((await h.focus()).title,'Alpha');
+  await h.pending();
+  assert.equal((await h.focus()).region,false);
+  await h.settle();
+  assert.equal(await h.p.locator(recent).evaluate(el=>getComputedStyle(el).display),'none');
+  assert.equal(await h.p.locator(recent).getAttribute('tabindex'),null);
+  assert.equal((await h.focus()).title,'');
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, {after, before} from 'node:test';
-import {fileURLToPath} from 'node:url';
+import {bootNativeSessionTools, aliasNativeSessionPanes} from './helpers/native-session-tools-fixture.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 import {KEY, openFixturePage, until} from './helpers/side-by-side-fixture.mjs';
 
@@ -156,7 +156,7 @@ for (const scenario of ['拒绝', '能力撤回', '断线', '空回执', '无活
 
 for (const scenario of ['普通', '不支持', '重放前撤回', '迟拒绝', '受理', '受理前改稿']) {
   test(`首页与并排答交接：${scenario}（${engine}）`, {timeout: 30_000}, async t => {
-    const {page, close} = await openFixturePage(browser, {scripts: [], mode: 'chat'});
+    const {page, close} = await openFixturePage(browser, {scripts: [], mode: 'chat', nativeBoot: true});
     t.after(close);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -185,15 +185,37 @@ for (const scenario of ['普通', '不支持', '重放前撤回', '迟拒绝', '
       };
       if (scenario === '重放前撤回') pane.updateComplete = new Promise(resolve => { window.__test.finish = resolve; });
     }, {action, scenario});
-    await page.addScriptTag({path: fileURLToPath(new URL('../ui/injections/laolao-startup-home.js', import.meta.url))});
-    await page.addScriptTag({url: '/laolao-side-by-side.js'});
+    // Keep the same fake native pane and gateway; use the compiled startup and SBS owners.
+    await page.evaluate(() => {
+      const original=document.querySelector('#pane'), pane=document.createElement('div');
+      pane.id=original.id; pane.className=original.className; pane.dataset.testPane='1';
+      for(const key of ['active','state','handleChatDraftChange','requestUpdate','updateComplete'])pane[key]=original[key];
+      pane.append(...original.childNodes); original.replaceWith(pane);
+      delete window.Pinkie.domWatch; // use compiled DOM Watch with the compiled owners
+      // Reserve the still-shipped deferred SBS script's slot so native yields.
+      // Execute its actual bytes after startup boot, preserving original order.
+      const pending=document.createElement('script');pending.id='pending-sbs';
+      pending.type='application/json';pending.src='/laolao-side-by-side.js';document.head.append(pending);
+    });
+    await aliasNativeSessionPanes(page);
+    page.setDefaultTimeout(7000);
+    await bootNativeSessionTools(page,{startupHome:true});
+    await page.addScriptTag({url:'/laolao-side-by-side.js'});
+    await page.locator('#pending-sbs').evaluate(el=>el.remove());
     await until(page, () => window.__laolaoStartupHome.status().draft?.state === 'ready');
     const input = page.locator('#pane textarea');
     await input.fill(draft);
     if (scenario === '不支持') {
       await until(page, () => document.querySelector('.pinkie-sbs-toggle')?.disabled);
     } else {
-      if (scenario !== '普通') await page.locator('.pinkie-sbs-toggle').click();
+      if (scenario !== '普通') {
+        // Full native startup also boots the composer tray, which folds an
+        // inactive SBS button. Its actual row forwards to the retained toggle.
+        await page.locator('.pinkie-tray-btn').click();
+        await page.locator(tray).click();
+        await page.keyboard.press('Escape');
+        await until(page,()=>document.querySelector('.pinkie-sbs-toggle')?.getAttribute('aria-pressed')==='true');
+      }
       await input.press('Enter');
       if (scenario === '重放前撤回') {
         await page.evaluate(async () => {
