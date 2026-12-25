@@ -67,7 +67,10 @@ async function measureAt(t, theme) {
     await page.waitForTimeout(300);
     const lines = await page.locator('.pk-chat-usage-line').allTextContents();
     assert.deepEqual(lines, ['输入 12.3k · 输出 845 · 缓存读 9.1k (43%) · 缓存写 0', '输入 4.2k · 输出 980']);
-    const rects = await page.evaluate(MEASURE);
+    // 新内核把合计放进右边圆环的面板里（输入框不再多一行）：先点开圆环再量。
+    const inPanel = await page.locator('.laolao-context-viewer__popover .pk-chat-usage-total').count() > 0;
+    if (inPanel) await page.locator('.laolao-context-viewer > summary').first().click();
+    const rects = {...await page.evaluate(MEASURE), inPanel};
     assert.equal(rects.chip?.text, '本会话 输入 16.5k · 输出 1.8k · 缓存命中 36%');
     const nav = page.locator('aside.sidebar .pk-chat-usage-nav');
     assert.equal(await nav.count(), 1);
@@ -99,7 +102,7 @@ for (const theme of ['day', 'night']) {
     assert.ok(r.chip, '应已画出 .pk-chat-usage-total 合计胶囊');
     assert.ok(r.modelCtl, '应已画出 .chat-composer-model-control 模型选择器');
     assert.ok(
-      r.chip.right <= r.modelCtl.x,
+      r.inPanel || r.chip.right <= r.modelCtl.x,
       `合计胶囊（右边缘 ${r.chip.right}）不能越过模型选择器左边缘（${r.modelCtl.x}），820 宽下两者相交会把「缓存命中 Z%」挡住`,
     );
     assert.ok(
