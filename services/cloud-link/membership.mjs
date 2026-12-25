@@ -89,6 +89,8 @@ export function createMembership({db, request, HttpError, allowed = async () => 
     const {ok, data} = await request(`/api/subscription/admin/users/${userId}/subscriptions`);
     if (!ok) throw down();
     const rows = (Array.isArray(data) ? data : []).map(row => row?.subscription ?? row);
+    // 档位表只在第一次读；之后才建的套餐（比如新的长期版）编号不认识，重读一次。
+    if (rows.some(row => !tiers.has(row?.plan_id))) { ids = null; await planIds(); }
     known.set(userId, rows.some(row => tiers.get(row?.plan_id)));
     return rows.filter(row => row?.status === 'active' && row.end_time * 1000 > now())
       .map(row => ({row, plan: tiers.get(row.plan_id)}))
