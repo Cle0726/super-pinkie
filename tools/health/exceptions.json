@@ -76,5 +76,29 @@
     "metric": "lines",
     "value": 695,
     "reason": "同上（fix/engine-chat-stage-overlay）：composer() 再加 2 行 —— 引擎台开着时（data-pk-engine=\"on\"）优先取 .pk-eng-input 作锚点，原生输入框这时只是 visibility:hidden、量出来的还是旧位置，运行条和里面挂的记忆芯片（「• 3」）跟着它才会漂走。没有新全局名、定时器或观察器。"
+  },
+  {
+    "file": "ui/injections/laolao-membership.css",
+    "metric": "important",
+    "value": 29,
+    "reason": "账号条的 Metre 排法：旧的连接灯样式已随 K6 搬进内核（skin-metre.css，全是 !important），注入这边只能用同样的强制覆盖压过它；原来写在 laolao-metre-skin.css 的旧规则同时删掉 73 处，注入总数是减少的。内核自带账号条样式后删掉这一条。"
+  },
+  {
+    "file": "ui/injections/laolao-head.fragment.html",
+    "metric": "lines",
+    "value": 122,
+    "reason": "laolao-membership.css 从来没登记加载，档位页和账号条在正式版里没有样式，只能在这里登记（1 行）。"
+  },
+  {
+    "file": "ui/injections/laolao-membership.css",
+    "metric": "lines",
+    "value": 143,
+    "reason": "侧栏账号条和账号菜单的样式，没有新文件可放；没有新增观察器或定时器。"
+  },
+  {
+    "file": "ui/injections/laolao-official-service.js",
+    "metric": "lines",
+    "value": 672,
+    "reason": "账号条、短账号菜单、邮箱加邀请码注册和忘记密码；没有新增观察器或定时器。"
   }
 ]

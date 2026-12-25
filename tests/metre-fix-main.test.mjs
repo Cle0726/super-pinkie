@@ -119,13 +119,13 @@ test('设置页（Metre）：能力卡说明折行，不用省略号', () => {
   assert.match(inj('laolao-metre-skin.css'), /html\[data-laolao-mode="metre"\][^{]*#laolao-user-settings \.pk-cap__recipe-copy small \{ white-space: normal; overflow: visible; text-overflow: clip;/);
 });
 
-// ---- 缺陷 7：模式切换卡不压住连接灯 ----
+// ---- 缺陷 7：模式切换卡不压住底栏的东西 ----
 // 真浏览器：经典壳的 .sidebar-brand__identity > .laolao-mode-switcher 带 min-width: 126px，会盖过 Metre 的 width。
-// 两份样式一起加载，量卡的真实宽度，算上悬停投影，灯要在卡右边、又不碰底栏的全屏键（x155）。
-test(`侧栏（Metre，真浏览器）：模式切换卡真实宽度 + 投影在连接灯左边，灯不碰全屏键 (${engine})`, {timeout: 30_000}, async () => {
-  const css = inj('laolao-metre-skin.css');
-  const lamp = css.match(/aside\.sidebar:not\(\.sidebar--collapsed\) \.pinkie-connection-status \{ left: (\d+)px !important; top: 26px/);   // B14：灯和黑卡竖直居中（top 16 → 26）；只认这一条，别的 top 是更早被覆盖掉的旧规则
-  assert.ok(lamp, '找不到连接灯位置的规则');
+// 两份样式一起加载，量卡的真实宽度，算上悬停投影，不能碰到底栏的全屏键（x155）。
+// 连接状态现在在账号条上，账号条单独占卡上面一行（不再是卡旁边的小灯）。
+test(`侧栏（Metre，真浏览器）：模式切换卡真实宽度 + 投影不碰全屏键，账号条单独一行 (${engine})`, {timeout: 30_000}, async () => {
+  const css = inj('laolao-membership.css');
+  assert.match(css, /aside\.sidebar:not\(\.sidebar--collapsed\) \.pinkie-connection-status \{ position: static !important; order: -1; flex: 0 0 100% !important;/, '找不到账号条单独一行的规则');
   const browser = await launch();
   try {
     const tab = await browser.newPage({viewport: {width: 1024, height: 768}});
@@ -137,11 +137,9 @@ test(`侧栏（Metre，真浏览器）：模式切换卡真实宽度 + 投影在
     ].join('');
     await tab.route('http://127.0.0.1:30118/**', (route) => route.fulfill({contentType: 'text/html', body: page}));
     await tab.goto('http://127.0.0.1:30118/');
-    for (const name of ['laolao-classic-shell.css', 'laolao-metre-skin.css']) await tab.addStyleTag({path: path.join(root, 'ui', 'injections', name)});
+    for (const name of ['laolao-classic-shell.css', 'laolao-metre-skin.css', 'laolao-membership.css']) await tab.addStyleTag({path: path.join(root, 'ui', 'injections', name)});
     const width = await tab.evaluate(() => document.querySelector('.laolao-mode-switcher').getBoundingClientRect().width);
     const cardRight = 16 + width + 4;   // 卡在 aside x16 起；悬停投影 4px
-    const lampLeft = 12 + Number(lamp[1]);   // 灯在底栏坐标系，底栏 x12
-    assert.ok(lampLeft >= cardRight, `卡真实宽 ${width}px，灯 x${lampLeft} 压在卡（含投影到 x${cardRight}）上`);
-    assert.ok(lampLeft + 10 <= 155, `灯 x${lampLeft}..${lampLeft + 10} 碰到了全屏键（x155）`);
+    assert.ok(cardRight <= 155, `卡真实宽 ${width}px，含投影到 x${cardRight}，碰到了全屏键（x155）`);
   } finally { await browser.close(); }
 });
