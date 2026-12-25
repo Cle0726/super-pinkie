@@ -96,7 +96,7 @@ async function probe(t, scene, theme, {alsoDropFix = false} = {}) {
   });
   try {
     await page.setViewportSize({width: 1440, height: 900});
-    await page.evaluate(() => window.__pinkieMetreBoard?.close?.()).catch(() => {});
+    // 总谱关掉后「环境」键出现，后台任务收进环境面板、输入框胶囊故意藏起；保留总谱开着才能在 Metre 里测到胶囊和弹窗遮罩的层级。
     await page.waitForFunction(() => { const p = document.getElementById('pinkie-work-panel'); if (!p || p.hidden) return false; const r = p.getBoundingClientRect(); return r.width > 0 && r.height > 0; }, null, {timeout: 20_000});
     await page.evaluate(() => window.PinkieArtifacts?.openShortcuts?.());
     await page.waitForSelector('.laolao-modal-mask .pinkie-shortcuts', {timeout: 10_000});
