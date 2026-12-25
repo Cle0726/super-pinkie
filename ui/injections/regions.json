@@ -7,7 +7,6 @@
     "laolao-night.css",
     "laolao-redesign.css",
     "laolao-motion-system.css",
-    "laolao-icons.css",
     "laolao-metre-skin.css"
   ],
   "regions": [
@@ -25,7 +24,6 @@
         "laolao-motion-system.css",
         "laolao-quiet.js",
         "laolao-tuning.js",
-        "laolao-icons.css",
         "laolao-theme.css",
         "laolao-classic-shell.css",
         "laolao-classic-shell.js",
