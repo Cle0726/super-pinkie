@@ -46,13 +46,13 @@ function readCodiconCss() {
   return cachedCodiconCss;
 }
 
-function resolveStyleUrls(content, url) {
+function resolveStyleUrls(content, url, {inlineCodicon = false} = {}) {
   const absolute = value => /^(?:[a-z]+:|#)/i.test(value) ? value : new URL(value, url).href;
   return content
     .replace(/@import\s*(["'])([^"']+)\1\s*;/gi, (_, quote, value) => {
       const target = new URL(value, url);
-      if (target.pathname === '/laolao-vendor-codicons/codicon.css') {
-        return resolveStyleUrls(readCodiconCss(), target);
+      if (inlineCodicon && target.pathname === '/laolao-vendor-codicons/codicon.css') {
+        return resolveStyleUrls(readCodiconCss(), target, {inlineCodicon: false});
       }
       return '@import "' + target.href + '";';
     })
@@ -76,7 +76,7 @@ export async function mountControlStyles(page, css, {inlineStyles = false} = {})
     // WebKit truncates large intercepted CSS. Inline the same source and
     // keep both imported CSS and relative assets rooted at their original URL.
     if (inlineStyles || origin === 'null' || page.context().browser()?.browserType().name() === 'webkit') {
-      await page.addStyleTag({content: resolveStyleUrls(await controlStyleText(href), url)});
+      await page.addStyleTag({content: resolveStyleUrls(await controlStyleText(href), url, {inlineCodicon: inlineStyles})});
     } else {
       await page.addStyleTag({url: url.href});
     }
