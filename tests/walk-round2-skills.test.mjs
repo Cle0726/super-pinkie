@@ -1,14 +1,15 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {mountControlStyles} from './helpers/control-ui-native.mjs';
 
 test('skills native copy and registry are fixed in every mode, including rerenders', async () => {
- const browser = await playwright().chromium.launch({headless:true, channel:'chrome'});
+ const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
  try {
   const page = await browser.newPage();
   await page.setContent(`<html data-laolao-mode="project"><body><openclaw-skills-page><section class="pk-skill-install">从 GitHub 安装</section><section class="card"><div class="row"><div class="card-sub">Installed skills and their status.</div></div><div class="agent-tabs"><button>All</button><button>Ready</button><button>Needs Setup</button><button>Disabled</button></div><select><option>unrestricted (default)</option></select><input name="skills-filter" placeholder="Filter installed skills"><div class="filters"><span class="muted">12<!--lit--> shown</span></div><div id="registry"><div>ClawHub</div><input name="clawhub-search" placeholder="Search ClawHub skills…"><div>Search and install skills from the registry</div></div><div>Not connected to gateway.</div><div title="OpenClaw skill" aria-label="ClawHub">OpenClaw</div></section></openclaw-skills-page></body></html>`);
-  await page.addStyleTag({content:fs.readFileSync('ui/injections/laolao-skill-install.css','utf8')});
+  await mountControlStyles(page);
   await page.evaluate(() => { window.Pinkie = {domWatch: {poll: (fn, ms) => setInterval(fn, ms)}}; });
   await page.addScriptTag({content:fs.readFileSync('ui/injections/laolao-skill-install.js','utf8')});
   for (const mode of ['project','metre','chat']) {

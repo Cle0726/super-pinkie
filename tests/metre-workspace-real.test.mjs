@@ -133,7 +133,7 @@ after(async () => {
   }
 });
 function browserForFile() {
-  sharedBrowser ??= launchRealBrowser();
+  sharedBrowser ??= launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   return sharedBrowser;
 }
 function installForFile() {
@@ -242,7 +242,7 @@ test('M5 b6 real page: Metre 会话筛选——鼠标选项不收抽屉、按下
               assert.equal(k3.filter, k0.filter, '未读时再打开菜单，图标不变');
               assert.equal(k3.label, k2.label, '未读时再打开菜单，文字不变');
               await page.keyboard.press('Escape');
-              // 等菜单节点被删掉（laolao-metre-workspace.js 的 closeMenu 同步 remove）；等不到不在这里报错，交给下面原有断言。
+              // 等菜单节点被删掉（原生 metre workspace 的 closeMenu 同步 remove）；等不到不在这里报错，交给下面原有断言。
               await page.waitForFunction(() => !document.querySelector('.pk-mw-filter-menu'), null, {timeout: 3_000}).catch(() => {});
               assert.equal(await page.evaluate(() => Boolean(document.querySelector('.pk-mw-filter-menu'))), false, 'Esc 关菜单');
               assert.equal((await page.evaluate(keys)).label, k2.label, '关菜单后文字不变');

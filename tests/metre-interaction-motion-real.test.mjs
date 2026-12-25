@@ -1,13 +1,13 @@
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
-import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
-import {metreNativeRules, metreRuleText} from './helpers/metre-native-style-subsets.mjs';
+import {metreNativeRules, metreRuleText, metreKeysCss} from './helpers/metre-native-style-subsets.mjs';
 
-const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'webkit';
+const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 let browser;
-before(async () => { browser = await playwright()[engine].launch({headless: true}); });
+before(async () => { browser = await launchRealBrowser(engine); });
 after(async () => { await browser?.close(); });
 
 async function fixture(t, width = 1440, reducedMotion) {
@@ -41,7 +41,9 @@ async function fixture(t, width = 1440, reducedMotion) {
   }), true, 'release the disposed native home before mounting Product home');
   await page.addScriptTag({path: file('home.js')});
   assert.equal(await page.evaluate(() => typeof window.__pinkieMetreHome?.pickPrompt === 'function' && typeof window.__pinkieMetreHome?.destroy !== 'function'), true, 'the retained Product home owns the fixture');
-  for (const css of ['board.css', 'keys.css', 'skin.css']) await page.addStyleTag({path: file(css)});
+  await page.addStyleTag({path: file('board.css')});
+  await page.addStyleTag({content: await metreKeysCss()});
+  await page.addStyleTag({path: file('skin.css')});
   // Preserve the original final Metre chat layer using the packaged CSSOM,
   // not a second copy of the whole compiled stylesheet or the retired file.
   const chat = (await metreNativeRules()).filter(rule => rule.keyframe === 'pk-metre-pin-flash' ||

@@ -1,8 +1,11 @@
+import {metreKeysCss} from './helpers/metre-native-style-subsets.mjs';
 import {after, test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {openBackstageHarness,openBackstagePage} from './helpers/metre-native-backstage.mjs';
 
 // B28（uireview #218 记，main 已有）：1440 开着工作台时 Metre 聊天栏只有约 340px 宽——
 // 1. 后台带短档也放不下，四格定宽 flex: none，最右「排队」被带子右沿截掉。→ 紧档：格子可缩、省略号，「排队」不缩。
@@ -18,7 +21,7 @@ async function sharedBrowser(t) {
     let lib;
     try { lib = playwright(); } catch { return {skip: 'Playwright is not installed here'}; }
     const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-    try { return {browser: await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})})}; }
+    try { return {browser: await launchRealBrowser(engine, lib)}; }
     catch (error) { return {skip: 'no browser: ' + error.message.split('\n')[0]}; }
   })();
   const got = await shared;
@@ -29,22 +32,24 @@ after(async () => { const got = await shared; if (got?.browser) await got.browse
 
 test('B28: a narrow composer retains full queue and engine information in the popup', {timeout: 60_000}, async (t) => {
   const browser = await sharedBrowser(t); if (!browser) return;
-  const page = await browser.newPage({viewport: {width: 1440, height: 800}});
+  const harness=await openBackstageHarness({browser});
+  let context;
   try {
-    await page.setContent('<html data-laolao-mode="metre"><body><div class="chat-main"><section class="agent-chat__input" style="position:fixed;left:1076px;top:640px;width:340px"><div class="agent-chat__composer-controls"></div></section></div><openclaw-chat-pane></openclaw-chat-pane></body></html>');
-    await page.addStyleTag({content: read('laolao-metre-keys.css')});
-    await page.evaluate(() => {
-      document.querySelector('openclaw-chat-pane').state = {sessionKey: 'agent:metre:test', chatQueue: [1, 2, 3]};
-      window.__pinkieRunStatus = {state: {key: 'agent:metre:test', status: {active: false}, conn: {online: true}}, refresh: async () => {}};
-      window.__laolaoSidebar = {gwRequest: async () => ({enabled: true})};
-      window.__pinkieMetreBoardData = {data: {sessions: [{external: true, engineName: 'Codex', state: 'fail'}, {external: true, engineName: 'Kiro', state: 'wait'}]}};
+    const native=await openBackstagePage(harness,{width:1440,height:800});
+    const page=native.page;context=native.context;
+    await page.evaluate(()=>{
+      const input=document.querySelector('.agent-chat__input');
+      Object.assign(input.style,{position:'fixed',left:'1076px',top:'640px',width:'340px'});
+      document.querySelector('openclaw-chat-pane').state.chatQueue=[1,2,3].map(i=>({id:'q'+i,text:'queued',message:'queued'}));
+      backstageFixture.engines={enabled:true};
+      window.__pinkieMetreBoardData={data:{sessions:[{external:true,engineName:'Codex',state:'fail'},{external:true,engineName:'Kiro',state:'wait'}]}};
+      window.dispatchEvent(new Event('pinkie:session-selected'));
     });
-    await page.addScriptTag({content: read('laolao-metre-backstage.js')});
     await page.evaluate(() => window.dispatchEvent(new Event('pinkie:run-view')));
-    await page.click('.pk-metre-backstage');
-    const r = await page.locator('.pk-bs__pop').evaluate((pop) => { const b = pop.getBoundingClientRect(); return {left: b.left, right: b.right, width: innerWidth, queue: pop.querySelector('[data-seg="queue"]').textContent, engine: pop.querySelector('[data-seg="eng"]').textContent}; });
-    assert.ok(r.left >= 0 && r.right <= r.width, JSON.stringify(r)); assert.equal(r.queue, '\u6392\u961f 3'); assert.match(r.engine, /1 \u5931\u8d25/); assert.match(r.engine, /1 \u7b49\u4f60/);
-  } finally { await page.close(); }
+    await page.locator('.pk-metre-backstage').click();
+    const r=await page.locator('.pk-bs__pop').evaluate(pop=>{const b=pop.getBoundingClientRect();return {left:b.left,right:b.right,width:innerWidth,queue:pop.querySelector('[data-seg="queue"]').textContent,engine:pop.querySelector('[data-seg="eng"]').textContent};});
+    assert.ok(r.left>=0&&r.right<=r.width,JSON.stringify(r));assert.equal(r.queue,'排队 3');assert.match(r.engine,/1 失败/);assert.match(r.engine,/1 等你/);
+  }finally{try{await context?.close();}finally{await harness.close();}}
 });
 
 test('B28: the tools and send keys stay inside the input box when the control row under it wraps to two lines', {timeout: 60_000}, async (t) => {

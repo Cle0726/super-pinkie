@@ -1,15 +1,31 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {workbenchStyle} from '../tools/study-desk/workbench-style.mjs';
 import test from 'node:test';
+import {fileURLToPath} from 'node:url';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 test('工作台文件树：深层文件名和徽标不被缩进挤出侧栏', {timeout: 30_000}, async (t) => {
-  const css = await readFile(new URL('../ui/injections/laolao-workbench.css', import.meta.url), 'utf8');
-  const browser = await launchRealBrowser();
+  const css = await workbenchStyle();
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   t.after(() => browser.close());
   const page = await browser.newPage();
-  await page.route('**/*', route => route.abort());
-  await page.setContent('<main></main>');
+  // WebKit waits for stylesheet imports. Serve the same shipped codicons as
+  // the native workbench, rather than aborting its import from about:blank.
+  const origin = 'https://workbench-tree-fixture.invalid';
+  const vendor = new URL('../ui/injections/laolao-vendor-codicons/', import.meta.url);
+  await page.route('**/*', route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: '<main></main>'});
+    if (url.pathname === '/laolao-vendor-codicons/codicon.css') {
+      return route.fulfill({path: fileURLToPath(new URL('codicon.css', vendor))});
+    }
+    if (url.pathname === '/laolao-vendor-codicons/codicon.ttf') {
+      return route.fulfill({path: fileURLToPath(new URL('codicon.ttf', vendor))});
+    }
+    return route.abort();
+  });
+  await page.goto(origin);
   await page.addStyleTag({content: css});
   for (const width of [170, 220, 280, 400]) {
     const sample = await page.evaluate((width) => {

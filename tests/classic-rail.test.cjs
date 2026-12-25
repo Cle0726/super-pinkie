@@ -141,19 +141,19 @@ test('creates one data-marked fallback only when no native workspace rail exists
 
 test('rail styling targets the direct native workbench child and marks fallback-only rules', async () => {
   const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
-  const side = read('ui/injections/laolao-side-layout.css');
+  const side = await (await import('./helpers/native-side-layout-css.mjs')).nativeSideLayoutCss();
   const classic = read('ui/injections/laolao-classic-shell.css');
   const {nativeSubtractionRules,selectorKey} = await import('./helpers/native-subtraction-css.mjs');
   const subtraction = await nativeSubtractionRules();
 
-  assert.match(side, /\.chat-workbench > \.chat-workspace-rail \{/);
-  assert.match(side, /\.chat-workbench > \.chat-workspace-rail:not\(\.chat-workspace-rail--collapsed\)/);
+  assert.match(side, /\.chat-workbench>\.chat-workspace-rail\{/);
+  assert.match(side, /\.chat-workbench>\.chat-workspace-rail:not\(\.chat-workspace-rail--collapsed\)/);
   assert.match(side, /data-laolao-fallback-rail="1"/);
   assert.match(classic, /\.chat-workspace-rail\[data-laolao-fallback-rail="1"\]/);
   assert.ok(subtraction.some(rule => selectorKey(rule.selector).includes('.chat-workspace-rail[data-laolao-fallback-rail=1]')), 'native fallback-only rail rules');
-  assert.match(side, /\.chat-workspace-rail\.chat-workspace-rail--collapsed \{[\s\S]*border-radius: 18px !important;/);
-  assert.match(side, /#pinkie-roundtable-entry,[\s\S]*#pinkie-party-entry[\s\S]*min-height: 58px !important;/);
-  assert.match(side, /writing-mode: horizontal-tb !important;/);
+  assert.match(side, /\.chat-workspace-rail\.chat-workspace-rail--collapsed\{[\s\S]*border-radius:18px/);
+  assert.match(side, /#pinkie-roundtable-entry,[\s\S]*#pinkie-party-entry[\s\S]*min-height:58px/);
+  assert.match(side, /writing-mode:horizontal-tb/);
   assert.doesNotMatch(source, /laolao-classic-workspace-rail/);
   assert.doesNotMatch(side, /laolao-classic-workspace-rail/);
   assert.doesNotMatch(classic, /laolao-classic-workspace-rail/);

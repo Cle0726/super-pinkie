@@ -298,12 +298,13 @@ test('native startup uses the bundled opaque mascot video instead of exposing th
   assert.match(updater, /apply_ui_skin "\$bundled_ui"/);
 });
 
-test('the web stage keeps the original 来啦～老弟 entrance after the native movie', () => {
+test('the web stage keeps the original 来啦～老弟 entrance after the native movie', async () => {
   const body = read('ui/injections/laolao-body.fragment.html');
-  const splash = read('ui/injections/laolao-splash.css');
+  const {controlStyles} = await import('../tools/study-desk/control-assets.mjs');
+  const splash = await controlStyles('.laolao-splash');
   assert.match(body, /class="laolao-splash__title">来啦～老弟/);
   assert.doesNotMatch(body, /laolao-splash__video|laolao-splash\.mp4/);
-  assert.match(splash, /url\("\.\/laolao-splash\.png"\)/);
+  assert.match(splash, /\.laolao-splash\s*\{[^}]*url\(["']?\/laolao-splash\.png["']?\)/);
 });
 
 test('startup splash controller is mounted once and tolerates the current app shell', () => {
@@ -320,7 +321,7 @@ test('startup splash controller is mounted once and tolerates the current app sh
 test('current runtime keeps the classic single-chat shell instead of the upstream control console', async () => {
   const css = read('ui/injections/laolao-classic-shell.css');
   const js = read('ui/injections/laolao-classic-shell.js');
-  const sideCss = read('ui/injections/laolao-side-layout.css');
+  const sideCss = await (await import('./helpers/native-side-layout-css.mjs')).nativeSideLayoutCss();
   const mac = read('installer/macos/apply-theme.sh');
   const windows = read('installer/windows/apply-theme.ps1');
   assert.match(css, /--oc-assistant-reserve-right: 0px/);
@@ -333,16 +334,16 @@ test('current runtime keeps the classic single-chat shell instead of the upstrea
   assert.match(js, /laolao-classic-breadcrumb/);
   assert.match(js, /laolao-classic-more/);
   assert.doesNotMatch(js, /document\.createElement\("button"\)[\s\S]{0,240}laolao-classic-more/);
-  assert.match(sideCss, /\.chat-workbench > \.chat-workspace-rail \{/);
-  assert.match(sideCss, /right: 0 !important/);
-  assert.match(sideCss, /grid-template-columns: minmax\(0, 1fr\) var\(--laolao-window-rail-reserve\) !important/);
-  assert.match(sideCss, /position: relative !important/);
-  assert.match(sideCss, /grid-column: 2 !important/);
-  assert.match(sideCss, /@media \(max-width: 1120px\)[\s\S]*display: none !important/);
-  assert.match(sideCss, /container-name: clekk-chat-header/);
+  assert.match(sideCss, /\.chat-workbench>\.chat-workspace-rail\{/);
+  assert.match(sideCss, /chat-workspace-rail:not\(\.chat-workspace-rail--collapsed\)\{[^}]*inset:0 0 0 auto/, 'expanded rail is flush right');
+  assert.match(sideCss, /grid-template-columns:minmax\(0,1fr\) var\(--laolao-window-rail-reserve\)/);
+  assert.match(sideCss, /position:relative/);
+  assert.match(sideCss, /grid-column:2/);
+  assert.match(sideCss, /@media\(max-width:1120px\)[\s\S]*display:none/);
+  assert.match(sideCss, /container-name:clekk-chat-header/);
   assert.match(sideCss, /laolao-usage__chip\[data-fit-hidden\]/);
   assert.match(sideCss, /chat-pane__header \*/);
-  assert.match(sideCss, /data-usage-key="runtime"/);
+  assert.match(sideCss, /data-usage-key="?runtime"?/);
   await (await import('./helpers/native-usage-check.mjs')).checkNativeUsageFit();
   assert.doesNotMatch(js, /document\.body\.append\(rail\)/);
   assert.doesNotMatch(js, /laolao-classic-workspace-rail/);
@@ -357,7 +358,11 @@ test('current runtime keeps the classic single-chat shell instead of the upstrea
   assert.match(js, /learning: "今天想学点什么？"/);
   assert.match(css, /data-pinkie-native-glass="1"/);
   assert.match(css, /\.laolao-splash, \.laolao-mode-transition/);
-  require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-classic-shell.css','laolao-classic-shell.js','laolao-side-layout.css','laolao-memory.css','laolao-memory.js']});
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-classic-shell.css','laolao-classic-shell.js']});
+  // The integrated cutover owns both surfaces in Core: the sideCss checks above
+  // read its actual compiled rail rules, while memory verifies native registration.
+  assert.doesNotMatch(head, /laolao-side-layout\.css\?/);
+  await (await import('./helpers/native-memory-fixture.mjs')).assertNativeMemoryRegistration(head);
 });
 
 test('native sidebar More repairs duplicate legacy buttons and a replaced host in actual bundle', {timeout:120000}, async () => {

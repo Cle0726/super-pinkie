@@ -1,9 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {fileURLToPath} from 'node:url';
-import {launchRealBrowser} from './visual/lib/real-harness.mjs';
-
-const asset = ext => fileURLToPath(new URL('../ui/injections/laolao-memory.' + ext, import.meta.url));
+import {memoryFixture} from './helpers/native-memory-fixture.mjs';
 
 // Scrolling must reveal the actual control, not a list card painted over the same coordinates.
 async function checkHit(control, label, scroll = false) {
@@ -17,20 +14,8 @@ async function checkHit(control, label, scroll = false) {
 }
 
 test('记忆匣：短窗口保存与取消可点，收起后长列表和页脚仍可达', async t => {
-  const browser = await launchRealBrowser();
-  t.after(() => browser.close());
-  const page = await browser.newPage({offline: true, reducedMotion: 'reduce'});
-  await page.setContent('<!doctype html><style>*{box-sizing:border-box}body{margin:0}</style>');
-  await page.addStyleTag({path: asset('css')});
-  await page.addScriptTag({path: asset('js')});
-  await page.evaluate(() => {
-    const records = Array.from({length: 24}, (_, i) => ({id: String(i), text: '测试记忆 ' + i}));
-    window.__laolaoSidebar = {gwRequest: async method => {
-      if (method !== 'pinkie.memory.list') throw new Error('仅允许读取测试夹具');
-      return {records};
-    }};
-    window.__clekkMemoryUI.open();
-  });
+  const records = Array.from({length: 24}, (_, i) => ({id: String(i), text: '测试记忆 '+i}));
+  const page = await memoryFixture(t, records);
 
   const edit = page.locator('.laolao-memory-card__actions button:first-child');
   const save = page.locator('.laolao-memory-editor__actions .laolao-memory-button--primary');

@@ -2,22 +2,27 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {aliasNativeSessionPanes, bootNativeSessionTools} from './helpers/native-session-tools-fixture.mjs';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
+import {mountControlStyles} from './helpers/control-ui-native.mjs';
 
 const asset = name => fileURLToPath(new URL('../ui/injections/' + name, import.meta.url));
 const alpha = '.pinkie-mention [data-path="notes/alpha.txt"]';
 const beta = '.pinkie-mention [data-path="notes/beta.txt"]';
 
 async function open(browser, home) {
-  const page = await browser.newPage();
+  const page = await browser.newPage({serviceWorkers:'block'});
   await page.route('**/*', route => route.fulfill({contentType: 'text/html', body: `
     <!doctype html><html data-laolao-mode="project"><body style="padding-top:300px">
-    <openclaw-chat-pane active><div class="agent-chat__input">
+    <div data-test-pane active><div class="agent-chat__input">
       <div class="agent-chat__composer-combobox"><textarea></textarea><button>next</button></div>
-    </div></openclaw-chat-pane></body></html>`}));
+    </div></div></body></html>`}));
   await page.goto('http://127.0.0.1:30136/chat?session=agent:project:dashboard:a');
+  await aliasNativeSessionPanes(page);
   await page.evaluate(() => {
     const qa = window.qa = {requests: [], sends: []};
+    localStorage.setItem('laolao:active-mode','project');
+    localStorage.setItem('laolao.workspaceMode.v1','project');
     const pane = document.querySelector('openclaw-chat-pane');
     pane.state = {sessionKey: new URL(location.href).searchParams.get('session'),
       handleSendChat: () => qa.sends.push('mentions')};
@@ -30,17 +35,17 @@ async function open(browser, home) {
       return {};
     }};
   });
-  await page.addStyleTag({content: await controlStyles('.pinkie-mention__item', '.pinkie-mention-tag')});
+  await mountControlStyles(page, await controlStyles('.pinkie-mention__item', '.pinkie-mention-tag'));
   // The home script is synchronous, preceding the deferred mention handler.
   if (home) await page.addScriptTag({path: asset('laolao-startup-home.js')});
-  await page.addScriptTag({path: asset('laolao-session-tools.js')});
+  await bootNativeSessionTools(page);
   await page.evaluate(() => {
     // Like the later side-by-side handler, this sees Enter before document capture.
     window.addEventListener('keydown', e => {
       if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
       window.qa.sends.push('window');
     }, true);
-    document.querySelector('textarea').onkeydown = e => {
+    document.querySelector('[data-test-pane] textarea').onkeydown = e => {
       if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
       e.preventDefault();
       window.qa.sends.push('native');
@@ -60,7 +65,7 @@ test('项目输入框 @ 文件：候选只属于发起查询的输入、光标�
   const check = (name, run, home = false) => t.test(name, async () => {
     const page = await open(browser, home);
     try {
-      const input = page.locator('textarea');
+      const input = page.locator('[data-test-pane] textarea');
       await run(page, input);
       assert.deepEqual(await page.evaluate(() => window.qa.sends), []);
     } finally { await page.close(); }
@@ -87,7 +92,7 @@ test('项目输入框 @ 文件：候选只属于发起查询的输入、光标�
     await input.press('Enter');
     assert.deepEqual(await page.evaluate(() => window.qa.sends), []);
     await input.press('Tab');
-    assert.ok(await page.locator('button').evaluate(b => b === document.activeElement));
+    assert.ok(await page.locator('[data-test-pane] button').evaluate(b => b === document.activeElement));
     await release(page, 0);
     assert.equal(await page.locator('.pinkie-mention').count(), 0);
     assert.equal(await input.inputValue(), '@bet');
@@ -127,7 +132,7 @@ test('项目输入框 @ 文件：候选只属于发起查询的输入、光标�
     await input.fill('@beta');
     await release(page, 1);
     await page.locator(beta).evaluate(option => {
-      document.querySelector('textarea').value = '@alph';
+      document.querySelector('[data-test-pane] textarea').value = '@alph';
       option.dispatchEvent(new PointerEvent('pointerdown'));
     });
     assert.equal(await input.inputValue(), '@alph');
@@ -183,7 +188,7 @@ test('项目输入框 @ 文件：候选只属于发起查询的输入、光标�
     await b.fill('@beta');
     // A's actual sendWithMentions continuation dispatches its own input event.
     await page.evaluate(() => window.qa.finish());
-    await page.waitForFunction(() => document.querySelector('textarea').value === '');
+    await page.waitForFunction(() => document.querySelector('[data-test-pane] textarea').value === '');
     await b.press('Enter');
     assert.deepEqual(await page.evaluate(() => window.qa.sends), []);
     assert.equal(await b.inputValue(), '@beta');

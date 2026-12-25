@@ -47,7 +47,8 @@ test('FX falls back to the old transition when it cannot animate', () => {
 });
 
 test('fragments and both installers carry the same splash and FX revisions', () => {
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-mode-transition-fx.js', 'laolao-mode-transition-fx.css', 'laolao-splash-fx.js', 'laolao-splash.js', 'laolao-splash.css'], 'assets': ['laolao-splash-mask.png', 'laolao-splash-plate.webp', 'laolao-splash-plate-soft.png', 'laolao-splash-char-soft.png']});
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-mode-transition-fx.js', 'laolao-mode-transition-fx.css', 'laolao-splash-fx.js', 'laolao-splash.js'], 'assets': ['laolao-splash-mask.png', 'laolao-splash-plate.webp', 'laolao-splash-plate-soft.png', 'laolao-splash-char-soft.png']});
+  assert.doesNotMatch(head, /laolao-splash\.css/);
   assert.ok(head.indexOf('laolao-mode-transition-fx.css') > head.indexOf('laolao-motion-system.css'));
   assert.ok(head.indexOf('laolao-mode-transition-fx.js') < head.indexOf('laolao-mode-switcher.js'));
   assert.ok(head.indexOf('laolao-splash-fx.js') < head.indexOf('laolao-splash.js'));

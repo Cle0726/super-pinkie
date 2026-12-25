@@ -12,7 +12,6 @@ const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'ui/injections/laolao-workbench.js'), 'utf8');
-const css = fs.readFileSync(path.join(root, 'ui/injections/laolao-workbench.css'), 'utf8');
 const slice = (start, end) => { const i = source.indexOf(start); assert.ok(i >= 0, `源码里找不到 ${start}`); const j = source.indexOf(end, i); assert.ok(j > i, `源码里找不到 ${end}`); return source.slice(i, j); };
 const overflowFn = slice('  function updateTabsOverflow() {', '  tabsList.addEventListener(');
 const renderFn = slice('  function renderTabs() {', '  function renderCrumbs() {');
@@ -93,15 +92,19 @@ test('B30 反例：换回整串标签，文件名和说明又挤在同一个 spa
   assert.deepEqual(spans(ctx.tabsList.children[0]), [{cls: 'pk-wb-tab__label', text: 'README.md（上次提交 ↔ 现在）'}]);
 });
 
-test('B30 CSS：文件名不缩，比较说明先缩、带省略号', () => {
-  // 820 下只开一个差异标签时，标签不能比标签栏还宽（否则一个标签就算溢出，比较说明被淡出盖住、省略号不出）
-  assert.match(css, /\.pk-wb-tab\.is-diff \{ box-sizing: border-box; max-width: min\(260px, 100%\); \}/);
-  assert.match(css, /\.pk-wb-tab\.is-diff \.pk-wb-tab__label \{[^}]*flex: none/);
-  assert.match(css, /\.pk-wb-tab__vs \{[^}]*min-width: 0[^}]*text-overflow: ellipsis/);
-  assert.match(css, /\.pk-wb-tabs__list\.is-clip-start \{ --pk-fs: 28px; \}/);
-  assert.match(css, /\.pk-wb-tabs__list\.is-clip-end \{ --pk-fe: 28px; \}/);
-  assert.match(css, /\.pk-wb-tabs__list\.is-clip-start, \.pk-wb-tabs__list\.is-clip-end \{[^}]*(?<!-webkit-)mask-image: linear-gradient\(to right, transparent, #000 var\(--pk-fs, 0px\), #000 calc\(100% - var\(--pk-fe, 0px\)\), transparent\)/);
-  assert.match(css, /\.pk-wb-tabs__more\[hidden\] \{ display: none; \}/);
+test('B30 CSS：文件名不缩，比较说明先缩、带省略号', async () => {
+  const {workbenchRules} = await import('../tools/study-desk/workbench-style.mjs');
+  const prop = async (sel,key) => (await workbenchRules(sel)).findLast(r=>Object.hasOwn(r.decl,key))?.decl[key];
+  assert.equal(await prop('.pk-wb-tab.is-diff','box-sizing'),'border-box');
+  assert.match(await prop('.pk-wb-tab.is-diff','max-width'),/^min\(260px,\s*100%\)$/);
+  assert.equal(await prop('.pk-wb-tab.is-diff .pk-wb-tab__label','flex'),'none');
+  assert.equal(await prop('.pk-wb-tab__vs','min-width'),'0');
+  assert.equal(await prop('.pk-wb-tab__vs','text-overflow'),'ellipsis');
+  assert.equal(await prop('.pk-wb-tabs__list.is-clip-start','--pk-fs'),'28px');
+  assert.equal(await prop('.pk-wb-tabs__list.is-clip-end','--pk-fe'),'28px');
+  const mask = await prop('.pk-wb-tabs__list.is-clip-start, .pk-wb-tabs__list.is-clip-end','mask-image');
+  assert.match(mask.replace(/\s+/g,''),/^linear-gradient\((?:toright|90deg),transparent,#000var\(--pk-fs,0px\),#000calc\(100%-var\(--pk-fe,0px\)\),transparent\)$/);
+  assert.equal(await prop('.pk-wb-tabs__more[hidden]','display'),'none');
 });
 
 function overflowState(scrollWidth, clientWidth, scrollLeft, transform) {
