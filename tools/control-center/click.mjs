@@ -53,14 +53,14 @@ await step('注册：发信失败原样显示、填对保存', `await until('.ma
 await step('注册：开、关、改发信设置', `await tap('.open-row .switch'); await tap('.open-row .switch[aria-checked=true]'); await tap('[data-key=mail]'); await until('dialog .mail')`);
 await step('注册：邀请码新建、停用、启用、看谁用了', `await tap('.page-head .btn.solid'); await submit('dialog form'); await tap('dialog.secret .actions .btn.quiet'); await tap('.invites tbody .switch'); await tap('.invites tbody .switch[aria-checked=false]'); await tap('.invites tbody tr td.mono'); await until('dialog .plain li, dialog .state')`);
 await page('#/channels');
-await step('线路：分级、开关、测试、改模型', `await tap('.cell[aria-pressed=false]'); await tap('.route .switch'); await tap(${ok}); await wait(400); await tap('.route .switch[aria-checked=false]'); await tap('.route-test .btn'); await wait(1500); await tap('.route-edit'); await submit('dialog form')`);
-await step('线路：从平台新建', `await tap('[data-key=new]'); await change($('dialog select'), 'gemini'); await until('dialog .checks input[value="gemini-4-neon"]'); await byText('dialog .btn', '全选'); $('dialog .checks input[value="max"]').click(); await submit('dialog form'); await wait(800); if (!$('dialog .warn-line')) throw new Error('没显示未定价')`);
+await step('线路：分级、列/行全选、开关、测试、改模型', `await tap('.cell[aria-pressed=false]'); await tap('[data-col=dev]'); await tap(${ok}); await wait(400); await tap('[data-col=dev]'); await wait(400); await tap('.row-all'); await wait(400); await tap('.route .switch'); await tap(${ok}); await wait(400); await tap('.route .switch[aria-checked=false]'); await tap('.route-test .btn'); await wait(1500); await tap('.route-edit'); await submit('dialog form')`);
+await step('线路：从平台新建', `await tap('[data-key=new]'); await change($('dialog select'), 'gemini'); await until('dialog .checks input[value="gemini-4-neon"]'); await byText('dialog .btn', '全选'); if (!$('dialog .checks input[value="dev"]').checked) throw new Error('开发者档应默认勾选'); $('dialog .checks input[value="max"]').click(); await submit('dialog form'); await wait(800); if (!$('dialog .warn-line')) throw new Error('没显示未定价')`);
 
 await page('#/pools');
-await step('总览：调度方式', `await tap('.strategy [data-id=first]'); await tap('.strategy [data-id=turns]')`);
+await step('总览：调度方式与扩展插件商店', `await tap('.strategy [data-id=first]'); await tap('.strategy [data-id=turns]'); await tap('[data-key=plugins]'); await until('dialog .plugin-item'); await tap('dialog .plugin-item .btn.solid'); await wait(600)`);
 await step('总览：导入预览、返回、导入（有失败）', `await tap('[data-key=import]'); fill(await until('dialog textarea'), JSON.stringify([{type:'codex',email:'click01@example.com',access_token:'x'},{type:'claude',email:'click02@example.com'}])); await submit('dialog form'); await until('dialog .results.preview li'); await byText('dialog .btn', '返回'); await submit('dialog form'); await byText('dialog .btn', '导入 1 个'); await byText('dialog .btn', '知道了')`);
 await step('总览：导入已有的，勾覆盖', `await tap('[data-key=import]'); fill(await until('dialog textarea'), JSON.stringify({type:'codex',email:'click01@example.com',access_token:'y'})); await submit('dialog form'); (await until('dialog .overwrite input')).click(); await byText('dialog .btn', '导入 1 个'); await gone('dialog[open]')`);
-await step('总览：全部导出', `await tap('[data-key=export]'); await tap(${ok}); await wait(900)`);
+await step('总览：全部导出（切换导出格式）', `await tap('[data-key=export]'); (await until('dialog input[name=export-format][value=sub2api]')).click(); await tap(${ok}); await wait(900)`);
 await step('自定义平台：新建、停用、启用、改、建线路、删', `
   await tap('[data-key=custom]'); const f = () => $$('dialog input:not([type=file]):not([type=checkbox]), dialog textarea');
   fill(f()[0], '点验平台'); fill(f()[1], 'https://up.example.com/v1'); fill(f()[2], 'key-one\\nkey-two'); fill(f()[3], 'qwen4-max\\nqwen4-plus=plus'); await submit('dialog form');
@@ -91,6 +91,20 @@ await step('WorkBuddy 导入（预览、覆盖）和导出', `await tap('[data-k
 await step('WorkBuddy 网页登录（不用贴）', `await tap('[data-key=add]'); await tap('dialog .methods [data-id=intl]'); await until('dialog a.btn'); if ($('dialog .back')) throw new Error('不该有贴回地址'); await wait(10000); await gone('dialog[open]')`);
 await page('#/pools/aws');
 await step('AWS：刷新、分组', `await tap('.accounts li .arow'); await tap('[data-key=refresh]'); await change(await until('[data-key=group]'), '桥')`);
+await page('#/pools/free-router');
+await step('免费聚合（1+2）：发现、探活、切模型表、填 Key、一键同步线路', `await until('.fr-cockpit'); await tap('[data-key=fr-discover]'); await wait(500); await tap('[data-key=fr-probe]'); await wait(500); await tap('[data-key="key-cerebras"]'); fill(await until('dialog textarea'), 'demo-cerebras-key-99'); await submit('dialog form'); await wait(500); await tap('[data-key=fr-sync]'); await wait(600); await tap('.fr-cockpit .segmented [data-id=models]'); await until('.fr-models tbody tr')`);
+await page('#/pools/doubao');
+await step('豆包（小豆）：扫码、短信验证码与 Cookie 登录界面', `await until('.accounts li .arow'); await tap('[data-key=add]'); await until('dialog .qr-login-img'); await tap('dialog .methods [data-id=sms]'); await until('dialog .sms-form input[type=tel]'); await tap('dialog .methods [data-id=cookie]'); fill(await until('dialog textarea'), 'sessionid=demo-cookie-999'); await submit('dialog .back'); await gone('dialog[open]')`);
+await page('#/pools/flow');
+await step('Google Flow：账号列表、网页登录/Token/导入 与 导出', `await until('.accounts li .arow'); await tap('[data-key=add]'); await until('dialog a.btn'); await tap('dialog .methods [data-id=token]'); await until('dialog textarea'); await tap('dialog .methods [data-id=import]'); fill(await until('dialog textarea'), JSON.stringify([{email:'click-flow@gmail.com',st:'__Secure-next-auth.session-token-click-01'}])); await submit('dialog form'); await until('dialog .results.preview li'); await byText('dialog .btn', '导入 1 个'); await gone('dialog[open]'); await tap('.page-head [data-key=export]'); await tap(${ok}); await wait(700)`);
+await page('#/pools/dot');
+await step('ChatGPT · Dot：列表、OAuth 登录与 Token/auth.json 登录', `await until('.accounts li .arow'); await tap('[data-key=add]'); await until('dialog a.btn'); await tap('dialog .methods [data-id=token]'); await until('dialog textarea')`);
+await page('#/pools/cue');
+await step('Cue · Manus：列表、桌面回调与 Token 登录', `await until('.accounts li .arow'); await tap('[data-key=add]'); await until('dialog a.btn'); await tap('dialog .methods [data-id=token]'); await until('dialog textarea')`);
+await page('#/pools/hark');
+await step('Hark：列表与详情刷新', `await tap('.accounts li .arow'); await tap('[data-key=refresh]'); await wait(500)`);
+await page('#/pools/muse');
+await step('Muse · Meta：列表与详情刷新', `await tap('.accounts li .arow'); await tap('[data-key=refresh]'); await wait(500)`);
 
 await page('#/params');
 await step('参数：改提醒线', `await change(await until('.setting[data-id="alert.percent"] input'), '70'); await until('.setting[data-id="alert.percent"] .saved')`);
@@ -121,7 +135,7 @@ await step('退出', `await tap('.tools .icon-btn:last-child'); await tap(${ok})
 // 故意做错的那几下
 const expected = (c) => (c.status === 401 && c.path === 'session') || (c.status === 400 && /callback$|signup\/mail$/.test(c.path)) || (c.status === 503 && c.path === 'platforms/settings');
 const bad = calls.filter((c) => c.status >= 400 && !expected(c));
-const shape = (p) => p.split('?')[0].replace(/\/(\d+|[0-9a-f]{16}|custom-[0-9a-f]+)(?=\/|$)/g, '/:id').replace(/\/login\/[^/]+/, '/login/:login').replace(/^(platforms)\/(?!settings|import|custom)[^/]+/, '$1/:platform');
+const shape = (p) => p.split('?')[0].replace(/\/(\d+|[0-9a-f]{16}|custom-[0-9a-f]+)(?=\/|$)/g, '/:id').replace(/\/login\/[^/]+/, '/login/:login').replace(/^(platforms)\/(?!settings|import|export|custom)[^/]+/, '$1/:platform');
 console.log('\n打到的接口：\n' + [...new Set(calls.map((c) => `${c.method} ${shape(c.path)}`))].sort().join('\n'));
 console.log(`\n请求 ${calls.length} 个，意外的错误 ${bad.length} 个，脚本异常 ${errors.length} 个，没点成 ${failures.length} 步`);
 for (const c of bad) console.log('  ', c.status, c.method, c.path);

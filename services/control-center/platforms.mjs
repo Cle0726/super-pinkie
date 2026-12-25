@@ -1,96 +1,45 @@
 // 平台和账号：和桌面 C.le.控制台 用同一套代理内核（CLIProxyAPI）的管理接口，不直接碰登录文件。
+// 支持全部原生平台、动态发现已装插件、官方插件商店一键装、最新上游额度查询与全流程登录修复。
 // 登录凭证、钥匙、管理口令都不出这个进程：不进返回值，不进日志。
 import crypto from 'node:crypto';
 import {HttpError, bad, plain} from './relay.mjs';
 import {maskName} from './pools.mjs';
-import {createTransfer} from './transfer.mjs';
+import {createTransfer, EXPORT_FORMATS} from './transfer.mjs';
+import {QUOTA_FETCHERS, fetchGenericPluginQuota} from './quota.mjs';
 
-const FRESH = 5 * 60_000, LOGIN_MS = 15 * 60_000, WIDE = 6;
+const FRESH = 5 * 60_000, LOGIN_MS = 15 * 60_000, PLUGIN_TTL = 30_000, WIDE = 6;
 const hash = (value, size = 16) => crypto.createHash('sha256').update(String(value)).digest('hex').slice(0, size);
-const time = value => { const at = typeof value === 'number' ? value * 1000 : Date.parse(value ?? ''); return Number.isFinite(at) && at > 0 ? at : null; };
+const time = value => { const at = typeof value === 'number' ? (value > 1e12 ? value : value * 1000) : Date.parse(value ?? ''); return Number.isFinite(at) && at > 0 ? at : null; };
 const missing = what => new HttpError(404, 'NOT_FOUND', `没有这个${what}。`);
 const unsupported = () => new HttpError(501, 'NOT_SUPPORTED', '这个平台不支持这个操作。');
 const clean = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '');
-const percent = value => Math.min(100, Math.max(0, Math.round(Number(value) || 0)));
-const windowName = seconds => (seconds >= 27 * 86400 ? '每月' : seconds >= 6 * 86400 ? '每周' : seconds >= 86400 ? `${Math.round(seconds / 86400)} 天` : `${Math.max(1, Math.round((seconds || 18_000) / 3600))} 小时`);
 
-// 能查额度的平台：怎么问、怎么读。令牌由内核代填（$TOKEN$），这里看不到。
-const CODEX_QUOTA = {
-  ask: row => ({url: 'https://chatgpt.com/backend-api/wham/usage', header: {Authorization: 'Bearer $TOKEN$', Accept: 'application/json', ...(row.id_token?.chatgpt_account_id ? {'ChatGPT-Account-Id': row.id_token.chatgpt_account_id} : {})}}),
-  read: (body, now) => {
-    const limit = body.rate_limit ?? {};
-    return {plan: body.plan_type ?? null, blocked: limit.limit_reached === true, quota: [limit.primary_window, limit.secondary_window].filter(Boolean).map(item => ({
-      name: windowName(item.limit_window_seconds), usedPercent: percent(item.used_percent), resetsAt: item.reset_at ? item.reset_at * 1000 : item.reset_after_seconds ? now + item.reset_after_seconds * 1000 : null}))};
-  },
-};
-const CLAUDE_QUOTA = {
-  ask: () => ({url: 'https://api.anthropic.com/api/oauth/usage', header: {Authorization: 'Bearer $TOKEN$', Accept: 'application/json', 'anthropic-beta': 'oauth-2025-04-20'}}),
-  read: body => ({plan: null, blocked: false, quota: [['5 小时', body.five_hour], ['每周', body.seven_day]].filter(([, item]) => item).map(([name, item]) => ({name, usedPercent: percent(item.utilization), resetsAt: time(item.resets_at)}))}),
-};
-
-// Kimi：每个窗口给用量和上限；没有每周上限的套餐另给一个本月比例。国际版账号在另一个域名。
-const KIMI_UNIT = {SECOND: 1, MINUTE: 60, HOUR: 3600, DAY: 86400, WEEK: 604800};
-const kimiSeconds = item => Number(item.window?.duration ?? item.duration) * (KIMI_UNIT[String(item.window?.timeUnit ?? item.timeUnit ?? 'MINUTE').toUpperCase().replace(/^TIME_UNIT_|S$/g, '')] ?? 60);
-const KIMI_QUOTA = {
-  dead: [401],
-  ask: row => ({url: `https://api.kimi.${/kimi-ai|kimi\.ai/i.test(`${row.provider} ${row.name}`) ? 'ai' : 'com'}/coding/v1/usages`, header: {Authorization: 'Bearer $TOKEN$', Accept: 'application/json'}}),
-  read: (body, now) => {
-    const row = (name, item) => {
-      const limit = Number(item?.limit), used = item?.used != null ? Number(item.used) : limit - Number(item?.remaining), left = Number(item?.reset_in ?? item?.resetIn ?? item?.ttl);
-      return limit > 0 && Number.isFinite(used) ? {name, usedPercent: percent(used / limit * 100), resetsAt: time(item.reset_at ?? item.resetAt ?? item.reset_time ?? item.resetTime) ?? (left > 0 ? now + left * 1000 : null)} : null;
-    };
-    const month = body.usages?.limit_month_total, limits = Array.isArray(body.limits) ? body.limits : [];
-    return {plan: null, blocked: false, quota: [...limits.map(item => row(windowName(kimiSeconds(item)), item.detail ?? item)), row('每周', body.usage),
-      month?.used_ratio != null ? row('每月', {used: Number(month.used_ratio) * 100, limit: 100, reset_time: month.reset_time}) : null].filter(Boolean)};
-  },
-};
-// Grok：每周用量和每月额度是两个接口。没给用量就不写，不当成 0。
-const GROK_HEADER = {Authorization: 'Bearer $TOKEN$', Accept: '*/*', 'x-xai-token-auth': 'xai-grok-cli', 'x-grok-client-version': '1.0.70'};
-const cents = value => (value == null ? NaN : Number(typeof value === 'object' ? value.val : value));
-const GROK_QUOTA = {
-  dead: [401],
-  ask: () => ['?format=credits', ''].map(query => ({url: `https://cli-chat-proxy.grok.com/v1/billing${query}`, header: GROK_HEADER})),
-  read: body => {
-    const c = body.config ?? {}, period = c.currentPeriod ?? c.current_period, used = c.creditUsagePercent ?? c.credit_usage_percent, end = c.billingPeriodEnd ?? c.billing_period_end;
-    const limit = cents(c.monthlyLimit ?? c.monthly_limit), spent = cents(c.used), quota = [];
-    if (used != null && Number.isFinite(Number(used))) quota.push({name: /monthly/i.test(period?.type ?? '') ? '每月' : '每周', usedPercent: percent(used), resetsAt: time(period?.end ?? end)});
-    if (limit > 0 && Number.isFinite(spent)) quota.push({name: '每月', usedPercent: percent(spent / limit * 100), resetsAt: time(end)});
-    return {plan: null, blocked: false, quota};
-  },
-};
-
-// Copilot 的额度要拿 GitHub 令牌问；内核代填的是它自己的短令牌，所以从账号文件取来用一次。
-// 令牌只发给 GitHub，不进返回值和日志。免费版没有这种额度，读不到就不写。
-const COPILOT_WINDOWS = [['premium_interactions', '高级请求'], ['chat', '对话'], ['completions', '补全']];
-const COPILOT_QUOTA = {
-  dead: [401],
-  secret: file => file?.refresh_token,
-  ask: (row, token) => ({url: 'https://api.github.com/copilot_internal/user', header: {Authorization: `token ${token}`, Accept: 'application/json'}}),
-  read: body => ({plan: typeof body.copilot_plan === 'string' ? body.copilot_plan : null, blocked: false, quota: COPILOT_WINDOWS.flatMap(([key, name]) => {
-    const item = body.quota_snapshots?.[key];
-    if (!item || item.unlimited === true || !(Number(item.entitlement) > 0) || !Number.isFinite(Number(item.percent_remaining))) return [];
-    return [{name, usedPercent: percent(100 - Number(item.percent_remaining)), resetsAt: time(body.quota_reset_date)}];
-  })}),
-};
+const XAI_CALLBACK_URL = 'http://127.0.0.1:56121/callback';
+const WEBUI_PROVIDERS = new Set(['codex', 'claude', 'anthropic', 'antigravity', 'google-ultra', 'xai', 'devin']);
+const PROXY_RE = /^(https?|socks5h?):\/\/[^\s]+$/i;
 
 export const PLATFORMS = [
-  {id: 'codex', name: 'GPT', login: 'codex-auth-url', flow: 'web', quota: CODEX_QUOTA},
-  {id: 'claude', name: 'Claude', login: 'anthropic-auth-url', flow: 'web', quota: CLAUDE_QUOTA},
-  {id: 'antigravity', name: 'Antigravity', login: 'antigravity-auth-url', flow: 'web'},
-  {id: 'xai', name: 'Grok', login: 'xai-auth-url', flow: 'device', quota: GROK_QUOTA},
-  {id: 'kimi', name: 'Kimi', login: 'kimi-auth-url', flow: 'device', quota: KIMI_QUOTA},
-  {id: 'meta', name: 'Meta', login: 'meta-auth-url', flow: 'device'},
-  {id: 'devin', name: 'Devin', login: 'devin-auth-url', flow: 'web'},
+  {id: 'codex', name: 'GPT', login: 'codex-auth-url', oauthProvider: 'codex', flow: 'web'},
+  {id: 'claude', name: 'Claude', login: 'anthropic-auth-url', oauthProvider: 'anthropic', flow: 'web'},
+  {id: 'antigravity', name: 'Antigravity', login: 'antigravity-auth-url', oauthProvider: 'antigravity', flow: 'web'},
+  {id: 'google-ultra', name: 'Google Ultra', login: 'oauth/auth-url?provider=google-ultra&is_webui=true', oauthProvider: 'google-ultra', flow: 'web', version: 'v8'},
+  {id: 'xai', name: 'Grok', login: 'xai-auth-url', oauthProvider: 'xai', flow: 'device'},
+  {id: 'kimi', name: 'Kimi', login: 'kimi-auth-url', oauthProvider: 'kimi', flow: 'device', realms: [['cn', '国内版 (kimi.com)'], ['intl', '国际版 (kimi.ai)']]},
+  {id: 'meta', name: 'Meta', login: 'meta-auth-url', oauthProvider: 'meta', flow: 'device'},
+  {id: 'devin', name: 'Devin', login: 'devin-auth-url', oauthProvider: 'devin', flow: 'web'},
   // Copilot 只在内核的 v8 接口上。
-  {id: 'copilot', name: 'Copilot', login: 'oauth/auth-url?provider=copilot', flow: 'device', version: 'v8', quota: COPILOT_QUOTA},
+  {id: 'copilot', name: 'Copilot', login: 'oauth/auth-url?provider=copilot', oauthProvider: 'copilot', flow: 'device', version: 'v8'},
   {id: 'gemini', name: 'Gemini', login: null},
   {id: 'vertex', name: 'Vertex', login: null},
 ];
 
-// 官方钥匙：内核里每家一张表，一行一把钥匙；没有地址，模型不填就是全部。整家停用 = 每把都排除 *（内核自己的管理页也这么做）。
-const MAKERS = [
+// 官方钥匙：内核里每家一张表，一行一把钥匙；没有地址，模型不填就是全部。整家停用 = 每把都排除 *。
+export const MAKERS = [
   {maker: 'claude', id: 'custom-claude', name: 'Claude 官方', route: 'claude-api-key'},
   {maker: 'gemini', id: 'custom-gemini', name: 'Gemini 官方', route: 'gemini-api-key'},
+  {maker: 'codex', id: 'custom-codex', name: 'OpenAI 官方', route: 'codex-api-key'},
+  {maker: 'xai', id: 'custom-xai', name: 'xAI 官方', route: 'xai-api-key'},
+  {maker: 'vertex', id: 'custom-vertex', name: 'Vertex 官方', route: 'vertex-api-key'},
 ];
 
 async function each(items, run) {
@@ -114,14 +63,161 @@ export function createCore({base, password, fetchImpl = globalThis.fetch}) {
   };
 }
 
+// 解析用户贴回来的 OAuth 回调：兼容完整 URL、# 片段参数、Claude 的 code#state、以及 Grok 页面显示的短 code。
+export function parseCallbackInput(platform, rawInput, expectedState) {
+  const input = String(rawInput ?? '').trim();
+  if (!input) throw bad('把登录后浏览器地址栏里的整条地址贴进来。');
+  // 1. Claude console.anthropic.com/oauth/code/callback 常给 <code>#<state>
+  if (!/^https?:\/\//i.test(input) && input.includes('#') && !input.includes('?')) {
+    const hashAt = input.indexOf('#');
+    const left = input.slice(0, hashAt).trim(), right = input.slice(hashAt + 1).trim();
+    if (left && right === expectedState && !/\s/.test(left)) {
+      return {code: left, state: right, redirect_url: `http://localhost:54545/callback?code=${encodeURIComponent(left)}&state=${encodeURIComponent(right)}`};
+    }
+    if (left && right && right !== expectedState && !/\s/.test(left) && !/\s/.test(right)) {
+      throw bad('这条地址不是这次登录的。');
+    }
+  }
+  // 2. Grok/xAI 有时只在页面展示 code 或 ?code=...
+  if (platform === 'xai' && !/^https?:\/\//i.test(input)) {
+    const params = /(^|[&#?])(code|state|error)=/i.test(input) ? new URLSearchParams(input.replace(/^[^?#]*[?#]/, '')) : null;
+    if (params) {
+      const state = (params.get('state') || expectedState || '').trim();
+      const code = (params.get('code') || '').trim();
+      const error = (params.get('error') || params.get('error_description') || '').trim();
+      if (state !== expectedState || (!code && !error)) throw bad('这条地址不是这次登录的。');
+      const u = new URL(XAI_CALLBACK_URL);
+      u.searchParams.set('state', state);
+      if (code) u.searchParams.set('code', code);
+      if (error) u.searchParams.set('error', error);
+      return {code: code || undefined, error: error || undefined, state, redirect_url: u.href};
+    }
+    const matched = /\bcode\s*[:=]\s*([^\s&]+)/i.exec(input)?.[1] ?? input;
+    if (matched && !/\s/.test(matched) && matched.length >= 4) {
+      const u = new URL(XAI_CALLBACK_URL);
+      u.searchParams.set('code', matched);
+      u.searchParams.set('state', expectedState);
+      return {code: matched, state: expectedState, redirect_url: u.href};
+    }
+  }
+  // 3. 标准 http(s) 回调地址（支持 query 或 hash 里的 code/state，以及 ?code=xxx#state）
+  let url;
+  try { url = new URL(input); } catch { throw bad('把登录后浏览器地址栏里的整条地址贴进来。'); }
+  if (!['http:', 'https:'].includes(url.protocol)) throw bad('把登录后浏览器地址栏里的整条地址贴进来。');
+  const q = url.searchParams;
+  const hashRaw = url.hash ? url.hash.slice(1) : '';
+  const h = hashRaw.includes('=') ? new URLSearchParams(hashRaw) : null;
+  const rawCode = q.get('code') ?? h?.get('code') ?? '';
+  const code = rawCode.includes('#') ? rawCode.split('#')[0] : rawCode;
+  const state = q.get('state') ?? h?.get('state') ?? (rawCode.includes('#') ? rawCode.split('#')[1] : (!h && hashRaw === expectedState ? hashRaw : ''));
+  const error = q.get('error') ?? q.get('error_description') ?? h?.get('error') ?? '';
+  if (state !== expectedState || (!code && !error)) throw bad('这条地址不是这次登录的。');
+  const cleanUrl = new URL(url.href);
+  cleanUrl.hash = '';
+  if (!cleanUrl.searchParams.get('state')) cleanUrl.searchParams.set('state', state);
+  if (code && cleanUrl.searchParams.get('code') !== code) cleanUrl.searchParams.set('code', code);
+  return {code: code || undefined, error: error || undefined, state, redirect_url: cleanUrl.href};
+}
+
 export function createPlatforms({core, db, extra = [], now = Date.now, catalog = PLATFORMS}) {
   db.exec(`CREATE TABLE IF NOT EXISTS account_marks (platform TEXT NOT NULL, account TEXT NOT NULL, grp TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', PRIMARY KEY (platform, account));`);
   const seen = new Map(), asking = new Set(), logins = new Map();
+  let pluginCache = {at: 0, list: []};
+
   const files = async () => (await core('GET', 'auth-files')).files ?? [];
+  const download = name => core('GET', `auth-files/download?name=${encodeURIComponent(name)}`);
   const typeOf = row => String(row.provider || row.type || '').toLowerCase();
   const idOf = row => hash(row.name);
-  const known = id => catalog.find(item => item.id === id) ?? {id, name: id, login: null};
   const legacy = id => extra.find(pool => pool.id === id);
+
+  // ── 动态发现已安装的 CLIProxyAPI v8 插件（支持 OAuth 登录与统一额度查询）──
+  async function installedPlugins(force = false) {
+    if (!force && now() - pluginCache.at < PLUGIN_TTL) return pluginCache.list;
+    try {
+      const reply = await core('GET', 'plugins', undefined, {version: 'v8', timeout: 8000});
+      const list = Array.isArray(reply?.plugins) ? reply.plugins : [];
+      pluginCache = {at: now(), list};
+      return list;
+    } catch {
+      pluginCache = {at: now(), list: []};
+      return [];
+    }
+  }
+  function dynamicCatalog(plugins) {
+    const knownIds = new Set(catalog.map(item => item.id));
+    const discovered = [];
+    for (const plugin of plugins) {
+      if (!plugin?.registered || plugin.effective_enabled === false || plugin.enabled === false) continue;
+      const providers = Array.isArray(plugin.oauth_providers) && plugin.oauth_providers.length
+        ? plugin.oauth_providers
+        : plugin.oauth_provider ? [plugin.oauth_provider] : [];
+      for (const rawId of providers) {
+        const id = clean(rawId, 40).toLowerCase();
+        if (!id || knownIds.has(id) || discovered.some(item => item.id === id)) continue;
+        const entry = Array.isArray(plugin.oauth_provider_entries) ? plugin.oauth_provider_entries.find(e => String(e?.identifier ?? '').toLowerCase() === id) : null;
+        const label = clean(entry?.name || plugin.metadata?.name || plugin.name || id, 40) || id;
+        discovered.push({
+          id, name: label, pluginId: plugin.id, supportsQuota: Boolean(plugin.supports_quota),
+          login: `oauth/auth-url?provider=${encodeURIComponent(id)}`, oauthProvider: id, flow: 'web', version: 'v8', dynamic: true,
+        });
+      }
+    }
+    return discovered;
+  }
+  const quotaPluginIdOf = (platform, row, plugins) => {
+    const direct = clean(row?.quota_plugin_id ?? row?.quotaPluginId ?? '', 80);
+    if (direct) return direct;
+    const match = plugins.find(p => p?.registered && p.supports_quota && (
+      String(p.quota_provider ?? '').toLowerCase() === platform
+      || String(p.id ?? '').toLowerCase() === platform
+      || String(p.oauth_provider ?? '').toLowerCase() === platform
+      || (Array.isArray(p.oauth_providers) && p.oauth_providers.some(id => String(id).toLowerCase() === platform))
+    ));
+    return match?.id ?? null;
+  };
+  const catalogEntry = (id, plugins = pluginCache.list) => catalog.find(item => item.id === id) ?? dynamicCatalog(plugins).find(item => item.id === id) ?? {id, name: id, login: null};
+
+  // ── 插件商店（CLIProxyAPI v8 内置官方 GitHub 插件源，247+ 开源插件）──
+  async function pluginStore({refresh = false} = {}) {
+    const [installed, store] = await Promise.all([
+      installedPlugins(true),
+      core('GET', `plugins/store${refresh ? '?refresh=true' : ''}`, undefined, {version: 'v8', timeout: 25_000}).catch(error => {
+        if (error.status === 404) return null;
+        throw error;
+      }),
+    ]);
+    if (!store) throw new HttpError(501, 'NOT_SUPPORTED', '当前内核版本还没有插件商店（需要 CLIProxyAPI v8）。');
+    const items = (Array.isArray(store.plugins) ? store.plugins : []).map(item => ({
+      id: clean(item.id, 80), storeId: clean(item.store_id || item.id, 120),
+      sourceId: clean(item.source_id || '', 60), sourceName: clean(item.source_name || '', 60),
+      name: clean(item.name || item.id, 80), description: clean(item.description || '', 260),
+      author: clean(item.author || '', 60), version: clean(item.version || '', 40),
+      license: clean(item.license || '', 40), repository: /^https:\/\/github\.com\//i.test(item.repository ?? item.homepage ?? '') ? (item.repository ?? item.homepage) : '',
+      providers: Array.isArray(item.providers) ? item.providers.map(p => clean(p, 40)).filter(Boolean).slice(0, 8) : [],
+      tags: Array.isArray(item.tags) ? item.tags.map(tag => clean(tag, 30)).filter(Boolean).slice(0, 6) : [],
+      installed: Boolean(item.installed), installedVersion: clean(item.installed_version || '', 40),
+      enabled: Boolean(item.enabled), effectiveEnabled: Boolean(item.effective_enabled),
+      updateAvailable: Boolean(item.update_available),
+    }));
+    return {pluginsEnabled: Boolean(store.plugins_enabled), installedCount: installed.length, plugins: items};
+  }
+  async function installPlugin({id, sourceId, version} = {}) {
+    const pluginId = clean(id, 80);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(pluginId)) throw bad('插件编号不对。');
+    const body = {};
+    if (sourceId) body.source_id = clean(sourceId, 60);
+    if (version) body.version = clean(version, 40);
+    const reply = await core('POST', `plugins/store/${encodeURIComponent(pluginId)}/install`, body, {version: 'v8', timeout: 60_000});
+    pluginCache.at = 0;
+    return {id: pluginId, version: clean(reply?.version || version || '', 40), restartRequired: Boolean(reply?.restart_required)};
+  }
+  async function removePlugin(id) {
+    const pluginId = clean(id, 80);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(pluginId)) throw bad('插件编号不对。');
+    const reply = await core('DELETE', `plugins/${encodeURIComponent(pluginId)}`, undefined, {version: 'v8', timeout: 30_000});
+    pluginCache.at = 0;
+    return {id: pluginId, restartRequired: Boolean(reply?.restart_required)};
+  }
 
   // ── 自定义兼容平台：内核配置里的一组地址 + 钥匙 + 模型 ──
   const compat = async () => (await core('GET', 'openai-compatibility'))['openai-compatibility'] ?? [];
@@ -130,9 +226,12 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
   async function customOf(id) { const list = await compat(), index = list.findIndex(item => customId(item) === id); if (index < 0) throw missing('平台'); return {list, index, item: list[index]}; }
   const customView = item => ({id: customId(item), name: item.name, kind: 'custom', baseUrl: item['base-url'], enabled: !item.disabled, keys: (item['api-key-entries'] ?? []).length, models: (item.models ?? []).map(model => ({name: model.name, alias: model.alias || model.name}))});
 
-  // ── 官方钥匙 ──
+  // ── 官方钥匙（全部 5 家：Claude / Gemini / OpenAI / xAI / Vertex）──
   const madeBy = id => MAKERS.find(item => item.id === id);
-  const madeRows = async made => (await core('GET', made.route))[made.route] ?? [];
+  const madeRows = async made => {
+    try { return (await core('GET', made.route))[made.route] ?? []; }
+    catch (error) { if (error.status === 404) return []; throw error; }
+  };
   const isOff = row => (row['excluded-models'] ?? []).includes('*');
   const madeView = (made, rows) => ({id: made.id, name: made.name, kind: 'custom', maker: made.maker, baseUrl: '', enabled: !rows.every(isOff), keys: rows.length, models: (rows.find(row => row.models?.length)?.models ?? []).map(model => ({name: model.name, alias: model.alias || model.name}))});
   const madeAll = async () => (await Promise.all(MAKERS.map(async made => { const rows = await madeRows(made); return rows.length ? madeView(made, rows) : null; }))).filter(Boolean);
@@ -148,15 +247,15 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
     });
   }
   const madeBody = body => ({keys: body.keys === undefined ? undefined : keysOf(body.keys), models: body.models === undefined ? undefined : modelsOf(body.models, 0), enabled: body.enabled === undefined ? undefined : flag(body.enabled)});
-  // 已经有这家就把新钥匙加进去，不顶掉原来的。
   async function madeCreate(body) {
     const made = MAKERS.find(item => item.maker === body.maker); if (!made) throw bad('平台不对。');
     const rows = await madeRows(made), {keys, models} = madeBody({keys: body.keys ?? [], models: body.models});
     return madeSave(made, madeRowsOf(rows, {keys: [...new Set([...rows.map(row => row['api-key']), ...keys])], models: models?.length ? models : undefined}));
   }
 
-  // ── 状态 ──
+  // ── 状态与最新额度引擎 ──
   const quotaKey = (platform, row) => `${platform}:${row.name}`;
+  const hasQuotaEngine = (platform, row) => Boolean(QUOTA_FETCHERS[platform] || quotaPluginIdOf(platform, row, pluginCache.list));
   function account(platform, row, marks) {
     const look = seen.get(quotaKey(platform, row)), mark = marks.get(idOf(row)), retry = time(row.next_retry_after), text = String(row.status_message || row.refresh_error?.message || '');
     const full = (look?.quota ?? []).filter(item => item.usedPercent >= 100 && (!item.resetsAt || item.resetsAt > now()));
@@ -171,26 +270,29 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
     };
   }
   async function look(platform, row) {
-    const rule = known(platform).quota, key = quotaKey(platform, row);
-    if (!rule || asking.has(key)) return;
+    const fetcher = QUOTA_FETCHERS[platform];
+    const pluginId = !fetcher ? quotaPluginIdOf(platform, row, pluginCache.list) : null;
+    const key = quotaKey(platform, row);
+    if ((!fetcher && !pluginId) || asking.has(key)) return;
     asking.add(key);
     try {
-      const secret = rule.secret && rule.secret(await core('GET', `auth-files/download?name=${encodeURIComponent(row.name)}`));
-      if (rule.secret && !secret) throw new Error('no token');
-      const replies = await Promise.all([rule.ask(row, secret)].flat().map(({url, header}) => core('POST', 'api-call', {auth_index: row.auth_index, method: 'GET', url, header}))), at = now();
-      if (replies.every(reply => (rule.dead ?? [401, 403]).includes(reply.status_code))) { seen.set(key, {at, quota: [], dead: true}); return; }
-      const read = replies.flatMap(reply => { try { const body = reply.status_code === 200 ? JSON.parse(reply.body) : null; return body ? [rule.read(body, at)] : []; } catch { return []; } });
-      if (!read.length) { seen.set(key, {...seen.get(key), at, dead: false, message: '额度没查到。'}); return; }
-      // 两个接口给了同一个窗口时，留先问到的那个。
-      const quota = read.flatMap(item => item.quota).filter((item, i, all) => all.findIndex(other => other.name === item.name) === i);
-      seen.set(key, {at, dead: false, message: '', ...read[0], quota});
+      const at = now();
+      const result = fetcher
+        ? await fetcher({core, row, download, now: at})
+        : await fetchGenericPluginQuota({core, row, pluginId});
+      if (!result) { seen.set(key, {...seen.get(key), at, dead: false, message: '额度没查到。'}); return; }
+      if (result.dead) { seen.set(key, {at, quota: [], dead: true}); return; }
+      seen.set(key, {at, dead: false, message: '', plan: result.plan ?? null, blocked: Boolean(result.blocked), quota: result.quota ?? []});
     } catch { seen.set(key, {...seen.get(key), at: now(), message: '额度没查到。'}); }
     finally { asking.delete(key); }
   }
-  // 几百个号不等额度：先把手上的给出去，过期的在后面慢慢补。
-  const lookLater = (platform, rows) => { const stale = rows.filter(row => !row.disabled && !(now() - (seen.get(quotaKey(platform, row))?.at ?? 0) < FRESH)); if (known(platform).quota && stale.length) void each(stale, row => look(platform, row)); };
+  // 几百个号不等额度：总览页先采样抽查前一批快速出额度条，进平台详情页再补齐全部。
+  const lookLater = (platform, rows, limit = Infinity) => {
+    const stale = rows.filter(row => !row.disabled && hasQuotaEngine(platform, row) && !(now() - (seen.get(quotaKey(platform, row))?.at ?? 0) < FRESH)).slice(0, limit);
+    if (!stale.length) return null;
+    return each(stale, row => look(platform, row));
+  };
   const marksOf = platform => new Map(db.prepare('SELECT account, grp, tags FROM account_marks WHERE platform = ?').all(platform).map(row => [row.account, row]));
-  // 平台额度：还能登录的账号，每个窗口平均用了多少、最早什么时候重置。
   function windowsOf(accounts) {
     const by = new Map();
     for (const item of accounts) if (item.enabled && item.state !== 'expired') for (const {name, usedPercent, resetsAt} of item.quota) {
@@ -210,22 +312,42 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
   async function all() {
     const old = Promise.all(extra.map(async pool => {
       const row = {id: pool.id, name: pool.name, kind: 'account', flow: pool.login ? pool.flow ?? 'web' : null, ...(pool.selfUse ? {selfUse: true} : {}), ...(pool.realms ? {realms: pool.realms} : {}), can: can(pool.id), message: ''};
-      try { return {...row, ...tally(await legacyRows(pool))}; }
-      catch (error) { return {...row, ...tally([]), message: error instanceof HttpError ? error.message : '没有回应。'}; }
+      try {
+        const list = await legacyRows(pool);
+        return {...row, ...tally(list), ...(list.some(a => a.checking) ? {checking: true} : {})};
+      } catch (error) { return {...row, ...tally([]), message: error instanceof HttpError ? error.message : '没有回应。'}; }
     }));
     let core_ = [], message = '';
     try {
-      const [rows, custom, made] = await Promise.all([files(), compat(), madeAll()]), groups = Map.groupBy(rows, typeOf), ids = [...new Set([...catalog.map(item => item.id), ...groups.keys()])];
-      core_ = ids.map(id => { const mine = groups.get(id) ?? [], marks = marksOf(id); lookLater(id, mine); return {id, name: known(id).name, kind: 'account', flow: known(id).login ? known(id).flow : null, can: can(id), message: '', ...tally(mine.map(row => account(id, row, marks)))}; });
+      const [rows, custom, made, plugins] = await Promise.all([files(), compat(), madeAll(), installedPlugins()]);
+      const dyn = dynamicCatalog(plugins);
+      const groups = Map.groupBy(rows, typeOf);
+      const ids = [...new Set([...catalog.map(item => item.id), ...dyn.map(item => item.id), ...groups.keys()])];
+      // 触发后台额度查询并给快响应一个极短窗口（120ms），本地/快上游首屏就能出额度条，慢的标 checking 由前端自动补刷
+      const pending = ids.map(id => lookLater(id, groups.get(id) ?? [], 16)).filter(Boolean);
+      if (pending.length) await Promise.race([Promise.allSettled(pending), new Promise(r => setTimeout(r, 120))]);
+      core_ = ids.map(id => {
+        const mine = groups.get(id) ?? [], marks = marksOf(id), meta = catalogEntry(id, plugins);
+        const checking = mine.some(row => asking.has(quotaKey(id, row)));
+        return {
+          id, name: meta.name, kind: 'account', flow: meta.login ? meta.flow : null,
+          ...(meta.realms ? {realms: meta.realms} : {}),
+          ...(meta.dynamic ? {plugin: true} : {}),
+          ...(checking ? {checking: true} : {}),
+          can: can(id), message: '', ...tally(mine.map(row => account(id, row, marks))),
+        };
+      });
       core_.push(...[...made, ...custom.map(customView)].map(item => ({...item, flow: null, can: {toggle: true, refresh: false, remove: true, edit: true, models: true}, message: '', ready: item.enabled ? 1 : 0, cooling: 0, expired: 0, off: item.enabled ? 0 : 1, total: 1, windows: []})));
     } catch (error) { message = error instanceof HttpError ? error.message : '平台内核没有回应。'; }
     return {platforms: [...core_, ...await old], message};
   }
   async function accounts(platform) {
     if (legacy(platform)) return legacyRows(legacy(platform));
-    const rows = (await files()).filter(row => typeOf(row) === platform), marks = marksOf(platform);
-    if (!rows.length && !catalog.some(item => item.id === platform)) throw missing('平台');
-    lookLater(platform, rows);
+    const [allRows, plugins] = await Promise.all([files(), installedPlugins()]);
+    const rows = allRows.filter(row => typeOf(row) === platform), marks = marksOf(platform);
+    if (!rows.length && !catalog.some(item => item.id === platform) && !dynamicCatalog(plugins).some(item => item.id === platform)) throw missing('平台');
+    const pending = lookLater(platform, rows);
+    if (pending) await Promise.race([pending, new Promise(r => setTimeout(r, 120))]);
     return rows.map(row => account(platform, row, marks));
   }
 
@@ -252,7 +374,7 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
     if (body.tags !== undefined) { if (!Array.isArray(body.tags) || body.tags.length > 20) throw bad('标签不对。'); change.tags = [...new Set(body.tags.map(tag => clean(tag, 20)).filter(Boolean))]; }
     if (body.priority !== undefined) { if (!Number.isInteger(body.priority) || Math.abs(body.priority) > 1000) throw bad('优先级要是 -1000 到 1000 的整数。'); fields.priority = body.priority; }
     if (body.note !== undefined) fields.note = clean(body.note, 200);
-    if (body.proxyUrl !== undefined) { const url = clean(body.proxyUrl, 300); if (url && !/^(https?|socks5h?):\/\/[^\s]+$/i.test(url)) throw bad('代理地址不对。'); fields.proxy_url = url; }
+    if (body.proxyUrl !== undefined) { const url = clean(body.proxyUrl, 300); if (url && !PROXY_RE.test(url)) throw bad('代理地址不对。'); fields.proxy_url = url; }
     if (body.autoCheckin !== undefined) { if (typeof body.autoCheckin !== 'boolean') throw bad('autoCheckin 不对。'); change.autoCheckin = body.autoCheckin; }
     if (!Object.keys(change).length && !Object.keys(fields).length) throw bad('没有要改的内容。');
     return {change, fields};
@@ -279,7 +401,7 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
     const pool = legacy(platform);
     if (pool) { if (!pool.refresh) throw unsupported(); return batchLegacy(pool, ids, id => pool.refresh(id)); }
     return batch(platform, ids, async row => {
-      if (known(platform).quota) { await look(platform, row); if (seen.get(quotaKey(platform, row))?.dead === false) return; }
+      if (hasQuotaEngine(platform, row)) { await look(platform, row); if (seen.get(quotaKey(platform, row))?.dead === false) return; }
       await core('POST', 'auth-files/refresh', {name: row.name, auth_index: row.auth_index}, {timeout: 60_000});
       await look(platform, row);
     });
@@ -301,35 +423,70 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
     return [...new Set(lists.flat().map(model => model.id).filter(Boolean))].sort();
   }
 
-  // ── 加账号 ──
-  async function login(platform, realm) {
+  // ── 加账号（支持代理登录、Kimi 国内/国际、动态流类型、完整回调解析、错误明细与取消会话）──
+  async function login(platform, options) {
+    const realm = typeof options === 'string' ? options : options?.realm;
+    const proxyUrl = typeof options === 'object' && options?.proxyUrl ? clean(options.proxyUrl, 300) : '';
+    if (proxyUrl && !PROXY_RE.test(proxyUrl)) throw bad('代理地址要用 http://、https:// 或 socks5:// 开头。');
     const pool = legacy(platform);
     if (pool) { if (!pool.login) throw unsupported(); const made = await pool.login(realm); return {flow: 'web', userCode: null, ...made}; }
-    const item = known(platform);
+    const plugins = await installedPlugins();
+    const item = catalogEntry(platform, plugins);
     if (!item.login) throw unsupported();
-    const reply = await core('GET', item.login, undefined, item.version ? {version: item.version} : undefined), url = String(reply.url ?? '');
+    // Kimi 支持国内版 (kimi.com) 与国际版 (kimi.ai)
+    let route = item.login, provider = item.oauthProvider ?? platform, version = item.version;
+    if (platform === 'kimi' && realm === 'intl') { route = 'kimi-ai-auth-url'; provider = 'kimi-ai'; }
+    let reply, usedVersion = version ?? 'v0';
+    if (proxyUrl) {
+      // 带登录代理走 v8 POST /oauth/auth-url（内核拒绝把 proxy_url 放 query 里）
+      const v8Provider = provider === 'anthropic' ? 'claude' : provider;
+      reply = await core('POST', 'oauth/auth-url', {provider: v8Provider, proxy_url: proxyUrl, ...(WEBUI_PROVIDERS.has(v8Provider) ? {is_webui: true} : {})}, {version: 'v8'});
+      usedVersion = 'v8';
+    } else {
+      reply = await core('GET', route, undefined, version ? {version} : undefined);
+    }
+    const url = String(reply.url ?? '');
     if (!/^https:\/\//.test(url) || !reply.state) throw new HttpError(502, 'LOGIN_FAILED', '没能开始登录，请再试一次。');
     for (const [id, row] of logins) if (row.until < now()) logins.delete(id);
+    const userCode = reply.user_code ?? reply.userCode ?? null;
+    const replyFlow = String(reply.flow ?? '').toLowerCase();
+    const flow = replyFlow === 'device' || userCode ? 'device' : replyFlow === 'browser' || replyFlow === 'web' ? 'web' : item.flow;
     const id = hash(`${reply.state}:${crypto.randomUUID()}`, 32);
-    logins.set(id, {platform, state: reply.state, until: now() + LOGIN_MS});
-    return {loginId: id, url, userCode: reply.user_code ?? reply.userCode ?? null, flow: item.flow};
+    logins.set(id, {platform, provider, state: reply.state, version: usedVersion, until: now() + LOGIN_MS});
+    return {loginId: id, url, userCode, flow};
   }
   const loginOf = (platform, id) => { const row = logins.get(id); if (!row || row.platform !== platform || row.until < now()) throw new HttpError(410, 'LOGIN_GONE', '登录超时，请重新开始。'); return row; };
   async function loginState(platform, id) {
     if (legacy(platform)) { if (!legacy(platform).loginState) throw unsupported(); return legacy(platform).loginState(id); }
-    const reply = await core('GET', `get-auth-status?state=${encodeURIComponent(loginOf(platform, id).state)}`);
+    const row = loginOf(platform, id);
+    const route = row.version === 'v8' ? `oauth/status?state=${encodeURIComponent(row.state)}` : `get-auth-status?state=${encodeURIComponent(row.state)}`;
+    const reply = await core('GET', route, undefined, row.version === 'v8' ? {version: 'v8'} : undefined);
     if (reply.status === 'wait') return {state: 'waiting', message: ''};
     logins.delete(id);
-    return reply.status === 'ok' ? {state: 'done', message: ''} : {state: 'failed', message: /expired|unknown/i.test(reply.error ?? '') ? '登录超时，请重新开始。' : '登录没有成功，请再试一次。'};
+    if (reply.status === 'ok') return {state: 'done', message: ''};
+    const err = String(reply.error ?? '');
+    return {state: 'failed', message: /expired|unknown/i.test(err) ? '登录超时，请重新开始。' : err ? `登录失败：${plain(err)}` : '登录没有成功，请再试一次。'};
   }
-  // 登录完浏览器会跳到打不开的 localhost 页面，把那条地址贴回来就行。
   async function loginBack(platform, id, address) {
     if (legacy(platform)) { if (!legacy(platform).loginBack) throw unsupported(); return legacy(platform).loginBack(id, address); }
-    const row = loginOf(platform, id); let url; try { url = new URL(String(address).trim()); } catch { throw bad('把登录后浏览器地址栏里的整条地址贴进来。'); }
-    if (url.searchParams.get('state') !== row.state || !(url.searchParams.get('code') || url.searchParams.get('error'))) throw bad('这条地址不是这次登录的。');
-    await core('POST', 'oauth-callback', {redirect_url: url.href, state: row.state});
+    const row = loginOf(platform, id);
+    const parsed = parseCallbackInput(platform, address, row.state);
+    const payload = {provider: row.provider, redirect_url: parsed.redirect_url, state: row.state, ...(parsed.code ? {code: parsed.code} : {}), ...(parsed.error ? {error: parsed.error} : {})};
+    if (row.version === 'v8') await core('POST', 'oauth/callback', payload, {version: 'v8'});
+    else await core('POST', 'oauth-callback', payload);
     return {ok: true};
   }
+  async function loginCancel(platform, id) {
+    const pool = legacy(platform);
+    if (pool) return pool.loginCancel ? pool.loginCancel(id) : {ok: true};
+    const row = logins.get(id);
+    if (!row || row.platform !== platform) return {ok: true};
+    logins.delete(id);
+    const route = row.version === 'v8' ? `oauth/session?state=${encodeURIComponent(row.state)}` : `oauth-session?state=${encodeURIComponent(row.state)}`;
+    await core('DELETE', route, undefined, row.version === 'v8' ? {version: 'v8', timeout: 5000} : {timeout: 5000}).catch(() => {});
+    return {ok: true};
+  }
+
   // ── 自定义平台 ──
   const flag = value => { if (typeof value !== 'boolean') throw bad('enabled 不对。'); return value; };
   const keysOf = value => { const keys = Array.isArray(value) ? [...new Set(value.map(key => clean(key, 500)).filter(Boolean))] : []; if (!keys.length || keys.length > 500) throw bad('至少要一把钥匙。'); return keys; };
@@ -376,14 +533,32 @@ export function createPlatforms({core, db, extra = [], now = Date.now, catalog =
     else if ((await aliases(platform)).length) await core('DELETE', `oauth-model-alias?channel=${encodeURIComponent(platform)}`);
     return aliases(platform);
   }
-  // 只给建线路用，绝不返回给页面。
   async function gatewayKey() { const key = (await core('GET', 'api-keys'))['api-keys']?.[0]; if (!key) throw new HttpError(503, 'NO_KEY', '平台内核还没有给中转站的钥匙。'); return key; }
-  const nameOf = async id => madeBy(id)?.name ?? (isCustom(id) ? (await customOf(id)).item.name : legacy(id)?.name ?? known(id).name);
+  const nameOf = async id => madeBy(id)?.name ?? (isCustom(id) ? (await customOf(id)).item.name : legacy(id)?.name ?? catalogEntry(id).name);
 
-  const transfer = createTransfer({core, files, typeOf, idOf, now, nameOf: id => madeBy(id)?.name ?? known(id).name,
-    claudeKeys: async () => (await madeRows(MAKERS[0])).map(row => row['api-key']), addClaudeKeys: keys => madeCreate({maker: 'claude', keys})});
-  // 老号池和自定义平台没有账号文件可导出
-  const exportAccounts = body => { const platform = body.platform === undefined ? undefined : String(body.platform); if (platform && (legacy(platform) || isCustom(platform))) throw unsupported(); return transfer.exportAccounts({platform, ids: body.ids}); };
+  const transfer = createTransfer({
+    core, files, typeOf, idOf, now,
+    nameOf: id => madeBy(id)?.name ?? catalogEntry(id).name,
+    extraAccepted: async () => new Set(dynamicCatalog(await installedPlugins()).map(item => item.id)),
+    claudeKeys: async () => (await madeRows(MAKERS[0])).map(row => row['api-key']),
+    addClaudeKeys: keys => madeCreate({maker: 'claude', keys}),
+  });
+  const collectExport = body => {
+    const platform = body.platform === undefined ? undefined : String(body.platform);
+    if (platform && (legacy(platform) || isCustom(platform))) throw unsupported();
+    return transfer.collectExport({platform, ids: body.ids});
+  };
+  const exportAccounts = body => {
+    const platform = body.platform === undefined ? undefined : String(body.platform);
+    if (platform && (legacy(platform) || isCustom(platform))) throw unsupported();
+    return transfer.exportAccounts({platform, ids: body.ids, format: body.format ?? 'portable'});
+  };
 
-  return {all, accounts, edit, checkin, refresh, remove, models, login, loginState, loginBack, previewImport: transfer.preview, importFiles: transfer.importFiles, exportAccounts, customCreate, customEdit, customRemove, settings, setSettings, aliases, setAliases, gatewayKey, nameOf, legacy};
+  return {
+    all, accounts, edit, checkin, refresh, remove, models,
+    login, loginState, loginBack, loginCancel,
+    previewImport: transfer.preview, importFiles: transfer.importFiles, collectExport, exportAccounts, exportFormats: () => EXPORT_FORMATS,
+    pluginStore, installPlugin, removePlugin,
+    customCreate, customEdit, customRemove, settings, setSettings, aliases, setAliases, gatewayKey, nameOf, legacy,
+  };
 }

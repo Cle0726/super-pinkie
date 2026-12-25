@@ -1,10 +1,11 @@
 // 账号管理台：平台总览（要处理的排最前）→ 平台里的账号表 / 模型映射；自定义平台看地址和模型。
 import { h, icon, load, empty, failed, attempt, loading, toast, segmented } from '../ui.js';
 import { api } from '../api.js';
-import { base, isCustom, isCore, canAdd, canExport, todos, urgency, windows, platforms as fetchPlatforms } from '../pools/model.js';
+import { base, isCustom, isFreeRouter, isCore, canAdd, canExport, todos, urgency, windows, platforms as fetchPlatforms } from '../pools/model.js';
 import { accountsView } from '../pools/accounts.js';
-import { addAccount, importAccounts, exportAccounts, customForm, channelForm } from '../pools/forms.js';
+import { addAccount, importAccounts, exportAccounts, customForm, channelForm, pluginStoreDialog } from '../pools/forms.js';
 import { aliasView, customView } from '../pools/settings.js';
+import { freeRouterView } from '../pools/free-router.js';
 
 export function pools(host, { alive, arg, query }) {
   let platforms = [];
@@ -25,12 +26,15 @@ export function pools(host, { alive, arg, query }) {
 
   // ---------- 总览 ----------
   const overviewRow = (p) => {
-    const custom = isCustom(p);
-    const cell = (label, value, cls = '') => h('span', { class: `n ${cls}${value ? '' : ' zero'}`, 'data-label': label }, custom ? '' : String(value));
+    const custom = isCustom(p), free = isFreeRouter(p);
+    const cell = (label, value, cls = '') => h('span', { class: `n ${cls}${value ? '' : ' zero'}`, 'data-label': label }, custom || free ? '' : String(value));
+    const sub = custom ? `${p.keys} 把钥匙 · ${p.models.length ? `${p.models.length} 个模型` : '全部模型'}`
+      : free ? `官方 ${p.byokProviders || 0} 家 · 免 Key ${p.keylessProviders || 0} 家 · ${p.total} 个模型`
+      : `${p.total} 个账号`;
     return h('li', null, h('a', { class: 'prow', href: `#/pools/${encodeURIComponent(p.id)}` },
-      h('span', { class: 'pname' }, h('strong', { class: 'clip', title: p.name }, p.name, p.selfUse && h('span', { class: 'badge' }, '仅自用')), h('small', null, custom ? `${p.keys} 把钥匙 · ${p.models.length ? `${p.models.length} 个模型` : '全部模型'}` : `${p.total} 个账号`)),
+      h('span', { class: 'pname' }, h('strong', { class: 'clip', title: p.name }, p.name, p.selfUse && h('span', { class: 'badge' }, '仅自用'), free && h('span', { class: 'badge' }, '1+2')), h('small', null, sub)),
       cell('可用', p.ready), cell('冷却', p.cooling), cell('失效', p.expired, 'expired'), cell('停用', p.off),
-      custom || !p.total ? h('div', { class: 'windows' }) : windows(p.windows),
+      custom || free || !p.total ? h('div', { class: 'windows' }) : windows(p.windows, p.checking),
       h('span', { class: 'todo' }, todos(p).map((t) => h('span', { class: t.tone }, t.text))),
     ));
   };
@@ -59,6 +63,7 @@ export function pools(host, { alive, arg, query }) {
       h('h1', null, '账号'),
       pick,
       platforms.length > 0 && h('div', { class: 'search' }, icon('search'), search),
+      !message && h('button', { type: 'button', class: 'btn', 'data-key': 'plugins', onclick: () => pluginStoreDialog(ctx) }, icon('plug'), '扩展插件'),
       !message && h('button', { type: 'button', class: 'btn', 'data-key': 'custom', onclick: () => customForm(null, ctx) }, icon('plus'), '添加钥匙'),
       !message && platforms.some((p) => canExport(p) && p.total) && h('button', { type: 'button', class: 'btn', 'data-key': 'export', onclick: () => exportAccounts({}, '全部账号') }, icon('download'), '导出'),
       !message && h('button', { type: 'button', class: 'btn solid', 'data-key': 'import', onclick: () => importAccounts(ctx) }, icon('upload'), '导入'),
@@ -90,7 +95,7 @@ export function pools(host, { alive, arg, query }) {
     const tabs = isCore(p) && p.can.aliases !== false && h('nav', { class: 'tabs', 'aria-label': p.name }, [['', '账号'], ['aliases', '模型映射']].map(([t, name]) => h('a', { href: `#/pools/${encodeURIComponent(p.id)}${t ? `?tab=${t}` : ''}`, 'aria-current': tab === t ? 'page' : null }, name)));
     const content = h('div');
     body.replaceChildren(...[p.message && (isCustom(p) || p.total > 0) && h('p', { class: 'notice', role: 'alert' }, p.message), tabs, content].filter(Boolean));
-    view = isCustom(p) ? customView(content, p, ctx) : tab === 'aliases' && tabs ? aliasView(content, p, ctx) : accountsView(content, p, ctx);
+    view = isFreeRouter(p) ? freeRouterView(content, p, ctx) : isCustom(p) ? customView(content, p, ctx) : tab === 'aliases' && tabs ? aliasView(content, p, ctx) : accountsView(content, p, ctx);
     Object.assign(view, { id: p.id, tab });
     paintHead(p, back);
   }
@@ -124,13 +129,18 @@ export function pools(host, { alive, arg, query }) {
     platforms = data.platforms;
     message = data.message;
     strategy = data.strategy;
+    clearTimeout(soon);
+    // 还有平台在后台查额度：2.5 秒自动补刷一次直到全部填出进度条
+    if (!id && platforms.some((p) => p.checking)) {
+      soon = setTimeout(() => { if (!id && !document.querySelector('dialog[open]')) run(true); }, 2500);
+    }
     queueMicrotask(paint);
     // 静默刷新时保留现在的内容，马上由 paint 接手
     return view ? [...body.childNodes] : loading();
   }, alive);
 
-  // 额度是后面慢慢补的，头一次进总览过几秒再取一次
-  soon = setTimeout(() => { if (!id && !document.querySelector('dialog[open]')) run(true); }, 5000);
+  // 兜底：若 4 秒后还有空额度再补刷一次
+  soon = setTimeout(() => { if (!id && !document.querySelector('dialog[open]')) run(true); }, 4000);
   const busy = () => document.querySelector('dialog[open]') || body.querySelector('input:not([type=checkbox]):focus, textarea:focus, select:focus') || tab;
   const timer = setInterval(() => { if (!document.hidden && !busy()) run(true); }, 60e3);
   const onKey = (e) => {

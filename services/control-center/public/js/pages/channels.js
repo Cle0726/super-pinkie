@@ -39,21 +39,87 @@ export function channels(host, { alive }) {
     board.querySelector(`[data-key="${ch.id}-${tier}"]`)?.focus();
   }
 
+  async function flipRow(ch) {
+    const allOn = TIERS.every((t) => ch.plans.includes(t));
+    const next = allOn ? [] : [...TIERS];
+    if (allOn) {
+      const lost = stranded(ch, ch.plans);
+      if (lost.length && !(await confirm({ title: `清空 ${ch.name} 的全部分级？`, detail: `${lost.map(tierName).join('、')}会没有可用线路`, action: '仍然清空' }))) return;
+    }
+    if (!(await save(ch, { plans: next }))) return;
+    toast(allOn ? `已清空 ${ch.name} 的全部分级` : `已为 ${ch.name} 全选全部档位`);
+    board.querySelector(`[data-row="${ch.id}"]`)?.focus();
+  }
+
+  const assignable = () => list.filter((ch) => !ch.selfUse);
+
+  async function flipColumn(tier) {
+    const targets = assignable();
+    const checked = targets.filter((ch) => ch.plans.includes(tier)).length;
+    const next = !(targets.length > 0 && checked === targets.length);
+    if (!next && list.some((ch) => ch.enabled && ch.plans.includes(tier))) {
+      if (!(await confirm({ title: `清空${tierName(tier)}的全部线路？`, detail: `${tierName(tier)}将暂时没有可用线路`, action: '仍然清空' }))) return;
+    }
+    const res = await attempt(api.post('channels/plans', { tier, enabled: next }));
+    if (!res.ok) return;
+    for (const fresh of res.data.channels) {
+      const old = list.find((item) => item.id === fresh.id);
+      if (old) Object.assign(old, fresh);
+    }
+    paintBoard();
+    for (const id of res.data.updated) cards.get(id)?.();
+    const skipped = res.data.skipped?.length ? `，跳过 ${res.data.skipped.length} 条仅自用线路` : '';
+    toast(res.data.updated.length ? `${next ? '已全选' : '已清空'}${tierName(tier)}（${res.data.updated.length} 条线路${skipped}）` : `${tierName(tier)}没有需要改动的线路${skipped}`);
+    board.querySelector(`[data-col="${tier}"]`)?.focus();
+  }
+
+  const triState = (count, total) => (!total || count === 0 ? 'false' : count === total ? 'true' : 'mixed');
+
   function paintBoard() {
     const served = (tier) => list.filter((ch) => ch.enabled && ch.plans.includes(tier));
     board.replaceChildren(
       h('table', { class: 'tier-table' },
-        h('thead', null, h('tr', null, h('th', { scope: 'col' }, '线路'), TIERS.map((t) => h('th', { scope: 'col' }, planName(t), weekly[t] ? h('small', null, `$${weekly[t]}/周`) : null)))),
-        h('tbody', null, list.map((ch) => h('tr', { class: ch.enabled ? '' : 'closed' },
-          h('th', { scope: 'row' }, h('span', { title: ch.name }, ch.name), !ch.enabled && h('small', null, '已关闭')),
+        h('thead', null, h('tr', null,
+          h('th', { scope: 'col' }, h('span', { class: 'tier-corner' }, '线路', h('small', null, '可按行/列全选'))),
           TIERS.map((t) => {
-            const on = ch.plans.includes(t);
-            return h('td', null, h('button', {
-              type: 'button', class: 'cell', 'aria-pressed': String(on), 'aria-label': `${tierName(t)}走 ${ch.name}`,
-              'data-key': `${ch.id}-${t}`, onclick: () => flip(ch, t),
-            }, h('i', { 'aria-hidden': 'true' })));
+            const targets = assignable();
+            const count = targets.filter((ch) => ch.plans.includes(t)).length;
+            const state = triState(count, targets.length);
+            return h('th', { scope: 'col' },
+              h('div', { class: 'tier-th' },
+                h('span', null, planName(t)),
+                weekly[t] ? h('small', null, `$${weekly[t]}/周`) : null,
+                h('button', {
+                  type: 'button', class: 'cell col-all', 'aria-pressed': state,
+                  'aria-label': `${state === 'true' ? '取消全选' : '全选'}${tierName(t)}全部线路`,
+                  title: `${state === 'true' ? '清空' : '全选'}${tierName(t)}`,
+                  'data-col': t, onclick: () => flipColumn(t),
+                }, h('i', { 'aria-hidden': 'true' })),
+              ),
+            );
           }),
-        ))),
+        )),
+        h('tbody', null, list.map((ch) => {
+          const rowState = triState(ch.plans.length, TIERS.length);
+          return h('tr', { class: ch.enabled ? '' : 'closed' },
+            h('th', { scope: 'row' }, h('div', { class: 'tier-row-head' },
+              h('button', {
+                type: 'button', class: 'cell row-all', 'aria-pressed': rowState,
+                'aria-label': `${rowState === 'true' ? '清空' : '全选'} ${ch.name} 全部档位`,
+                title: `${rowState === 'true' ? '清空' : '全选'}这一行`,
+                'data-row': ch.id, onclick: () => flipRow(ch),
+              }, h('i', { 'aria-hidden': 'true' })),
+              h('span', { class: 'tier-row-name' }, h('span', { title: ch.name }, ch.name), !ch.enabled && h('small', null, '已关闭')),
+            )),
+            TIERS.map((t) => {
+              const on = ch.plans.includes(t);
+              return h('td', null, h('button', {
+                type: 'button', class: 'cell', 'aria-pressed': String(on), 'aria-label': `${tierName(t)}走 ${ch.name}`,
+                'data-key': `${ch.id}-${t}`, onclick: () => flip(ch, t),
+              }, h('i', { 'aria-hidden': 'true' })));
+            }),
+          );
+        })),
         h('tfoot', null, h('tr', null, h('th', { scope: 'row' }, '能用的模型'), TIERS.map((t) => {
           const models = [...new Set(served(t).flatMap((ch) => ch.models))];
           return h('td', { class: models.length ? '' : 'bad', title: models.join('\n') }, models.length ? String(models.length) : '没有');

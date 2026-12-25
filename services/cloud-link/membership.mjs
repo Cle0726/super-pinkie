@@ -9,12 +9,13 @@ import {pathToFileURL} from 'node:url';
 
 const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
 
-// weekly 是中转站价格下的美元；title 与中转站里的套餐同名，用它对上。
+// weekly 是中转站价格下的美元；title 与中转站里的套餐同名，用它对上。optional 表示未在中转站建好时不阻断基础四档，也不在普通用户卡片上展示。
 export const PLANS = Object.freeze([
   {id: 'free', name: '免费', title: 'pinkie-free', weekly: 1, times: 1, models: ['Hy4 Flash', 'DeepSeek V4.1 Flash', 'GLM 5.3 Flash', 'MiniMax M3']},
   {id: 'plus', name: 'Plus', title: 'pinkie-plus', weekly: 8, times: 8, models: ['免费档全部', 'GLM 5.3', 'Kimi K3', 'DeepSeek V4 Pro', 'GPT-6 Luna']},
   {id: 'pro', name: 'Pro', title: 'pinkie-pro', weekly: 30, times: 30, models: ['Plus 全部', 'GPT-6 Sol', 'GPT-6.1 Terra', 'GPT-6.2 Sol']},
   {id: 'max', name: 'Max', title: 'pinkie-max', weekly: 100, times: 100, models: ['Pro 全部', 'GPT-6.3 Astra', 'AWS Smart']},
+  {id: 'dev', name: '开发者', title: 'pinkie-dev', weekly: 500, times: 500, models: ['Max 全部', '全平台全部模型'], optional: true},
 ]);
 const rank = id => PLANS.findIndex(plan => plan.id === id);
 // 中控台可以把人设成长期会员：同一档，套餐名多一个 -long。
@@ -39,7 +40,7 @@ const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const clean = code => String(code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^PINKIE/, '');
 
 export function mint(db, plan, count = 1, now = Date.now()) {
-  if (rank(plan) < 1) throw new Error('档位只能是 plus、pro、max');
+  if (rank(plan) < 1) throw new Error('档位只能是 plus、pro、max、dev');
   if (!Number.isSafeInteger(count) || count < 1 || count > 200) throw new Error('一次 1 到 200 个');
   prepare(db);
   const add = db.prepare('INSERT INTO codes (hash, plan, created_at) VALUES (?, ?, ?)');
@@ -78,8 +79,12 @@ export function createMembership({db, request, HttpError, allowed = async () => 
   async function planIds() {
     if (ids) return ids;
     const found = new Map((await planRows()).map(plan => [plan?.title, plan?.id]));
-    const next = new Map(PLANS.map(plan => [plan.id, found.get(plan.title)]));
-    if ([...next.values()].some(id => !Number.isSafeInteger(id))) throw down();
+    const next = new Map();
+    for (const plan of PLANS) {
+      const id = found.get(plan.title);
+      if (Number.isSafeInteger(id)) next.set(plan.id, id);
+      else if (!plan.optional) throw down();
+    }
     tiers = new Map([...found].map(([title, id]) => [id, planOfTitle(title)]));
     return (ids = next);
   }
@@ -99,7 +104,10 @@ export function createMembership({db, request, HttpError, allowed = async () => 
   }
 
   async function open(userId, plan) {
-    const {ok} = await request(`/api/subscription/admin/users/${userId}/subscriptions`, {method: 'POST', body: {plan_id: (await planIds()).get(plan)}});
+    let planId = (await planIds()).get(plan);
+    if (!Number.isSafeInteger(planId)) { ids = null; planId = (await planIds()).get(plan); }
+    if (!Number.isSafeInteger(planId)) throw down();
+    const {ok} = await request(`/api/subscription/admin/users/${userId}/subscriptions`, {method: 'POST', body: {plan_id: planId}});
     if (!ok) throw down();
   }
 
@@ -134,7 +142,7 @@ export function createMembership({db, request, HttpError, allowed = async () => 
       resets_at: row.next_reset_time > 0 ? row.next_reset_time * 1000 : null,
       expires_at: plan.id === 'free' ? null : row.end_time * 1000,
       for_sale: false,
-      plans: PLANS.map(item => ({id: item.id, name: item.name, times: multiple(item), models: shown[item.id] ?? item.models})),
+      plans: PLANS.filter(item => !item.optional || item.id === plan.id).map(item => ({id: item.id, name: item.name, times: multiple(item), models: shown[item.id] ?? item.models})),
       ...(pay?.enabled && pay.methods?.length ? {payment: pay.methods.map(({name, account, note, qr}) => ({name, account, note, qr}))} : {}),
     };
   }
@@ -166,7 +174,7 @@ export function createMembership({db, request, HttpError, allowed = async () => 
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [, , action, plan, count = '1'] = process.argv;
-  if (action !== 'mint') { console.error('用法：node membership.mjs mint plus|pro|max 数量'); process.exit(2); }
+  if (action !== 'mint') { console.error('用法：node membership.mjs mint plus|pro|max|dev 数量'); process.exit(2); }
   const {DatabaseSync} = await import('node:sqlite');
   const db = new DatabaseSync(process.env.LINK_DB || '/data/link.db');
   db.exec('PRAGMA busy_timeout = 5000');

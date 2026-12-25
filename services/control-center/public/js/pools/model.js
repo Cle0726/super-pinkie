@@ -11,10 +11,11 @@ export const stateOf = (a) => (a.enabled ? a.state : 'off');
 
 export const base = (platform) => `platforms/${encodeURIComponent(platform.id)}`;
 export const isCustom = (p) => p.kind === 'custom';
+export const isFreeRouter = (p) => p.kind === 'free-router';
 // 内核管着的账号平台（老号池的 can.edit 是 false）
-export const isCore = (p) => !isCustom(p) && p.can.edit;
-export const canExport = (p) => !isCustom(p) && !!(p.can.edit || p.can.export);
-export const canAdd = (p) => !isCustom(p) && !!(p.flow || isCore(p));
+export const isCore = (p) => !isCustom(p) && !isFreeRouter(p) && p.can.edit;
+export const canExport = (p) => !isCustom(p) && !isFreeRouter(p) && !!(p.can.edit || p.can.export);
+export const canAdd = (p) => !isCustom(p) && !isFreeRouter(p) && !!(p.flow || isCore(p));
 
 export const counts = (accounts) => {
   const n = { all: accounts.length, ready: 0, cooling: 0, expired: 0, off: 0 };
@@ -29,6 +30,7 @@ export const remaining = (a) => (a.quota?.length ? Math.max(0, 100 - Math.max(..
 export function todos(p) {
   const list = [];
   if (p.message) list.push({ level: 0, tone: 'bad', text: p.message });
+  if (isFreeRouter(p)) return p.total ? list : [...list, { level: 3, tone: 'warn', text: '暂无免费模型' }];
   if (isCustom(p)) return p.enabled ? list : [...list, { level: 8, tone: 'faint', text: '已停用' }];
   if (p.total > p.off && !p.ready) list.push({ level: 0, tone: 'bad', text: '没有可用账号' });
   if (p.expired) list.push({ level: 1, tone: 'bad', text: `${p.expired} 个要重新登录` });
@@ -45,10 +47,10 @@ const spanOf = (name) => {
   return m ? Number(m[1]) * (m[2] === '天' ? 24 : 1) * HOUR : null;
 };
 
-// 还剩多少、什么时候恢复。查不到就写查不到，不当成 0。
+// 还剩多少、什么时候恢复。正在查显示查询中，真查不到再写查不到，绝不当成 0。
 export const recovery = (t) => `${when(t)} · ${until(t)}`;
-export function windows(quota) {
-  if (!quota.length) return h('div', { class: 'windows' }, h('span', { class: 'faint unknown' }, '查不到'));
+export function windows(quota, checking = false) {
+  if (!quota.length) return h('div', { class: 'windows' }, h('span', { class: 'faint unknown' }, checking ? '查询中…' : '查不到'));
   return h('div', { class: 'windows' }, quota.map((q) => {
     const span = spanOf(q.name);
     const left = Math.max(0, 100 - Math.round(q.usedPercent));

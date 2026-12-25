@@ -123,9 +123,23 @@ test('a plan made after the service started is still recognised', async t => {
 
 test('a long-term plan set in the console counts as its tier', async t => {
   const r = await rig(t), seconds = START / 1000;
-  r.subs.push({plan_id: 5, status: 'active', amount_total: 1000, amount_used: 10, end_time: seconds + 3650 * 86400, next_reset_time: seconds + 86400});
-  r.subs.push({plan_id: 6, status: 'active', amount_total: 1000, amount_used: 0, end_time: seconds + 86400, next_reset_time: 0});
+  r.subs.push({plan_id: r.titles.indexOf('pinkie-max-long') + 1, status: 'active', amount_total: 1000, amount_used: 10, end_time: seconds + 3650 * 86400, next_reset_time: seconds + 86400});
+  r.subs.push({plan_id: r.titles.indexOf('someone-else') + 1, status: 'active', amount_total: 1000, amount_used: 0, end_time: seconds + 86400, next_reset_time: 0});
   const {body} = await r.call('GET', '/membership');
   assert.equal(body.plan, 'max');
   assert.equal(r.subs.length, 2);
+});
+
+test('dev tier works when present and missing pinkie-dev never breaks the core 4 tiers', async t => {
+  const r = await rig(t);
+  // 模拟中转站里还没有建 pinkie-dev：基础四档照常可用，且不外露开发者档卡片
+  r.titles.splice(r.titles.indexOf('pinkie-dev'), 1);
+  const free = await r.call('GET', '/membership');
+  assert.deepEqual([free.status, free.body.plan, free.body.plans.length], [200, 'free', 4]);
+  const [devCode] = mint(r.store.db, 'dev');
+  assert.equal((await r.redeem(devCode)).status, 503);
+  // 补建 pinkie-dev 后，同一个码立即可以兑换成功，且持有人能看到开发者档
+  r.titles.push('pinkie-dev');
+  const opened = await r.redeem(devCode);
+  assert.deepEqual([opened.status, opened.body.plan, opened.body.plans.some(item => item.id === 'dev')], [200, 'dev', true]);
 });

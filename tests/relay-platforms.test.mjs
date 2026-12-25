@@ -33,6 +33,11 @@ function fake(files = {}, {key = 'gate-key'} = {}) {
       return reply({imported: body.indexes.length, skipped: 0, duplicated: 0});
     }
     if (at === 'POST plugins/cpa-workbuddy/transfer/export') return reply({accounts: body.auth_indexes.map(index => { const file = disk.get(index); return {access_token: file.access_token, refresh_token: file.refresh_token, uid: file.uid, domain: file.domain}; })});
+    if (at === 'POST plugins/cpa-workbuddy/credits') return reply({accounts: [...disk].filter(([, f]) => f.type === 'workbuddy').map(([n]) => ({auth_index: n, quota: {plan_total: 100, plan_remain: 65, resets_at: '2027-04-01T00:00:00Z'}}))});
+    if (at === 'POST plugins/cpa-workbuddy/checkin') return reply({results: [{outcome: 'ok', message: 'ok'}]});
+    if (at === 'GET kiro-usage') return reply({credentials: [{auth_index: q.get('auth') || 'kiro-1.json', usage: {subscriptionInfo: {subscriptionTitle: 'Free'}, usageBreakdownList: [{displayName: 'Credit', usageLimit: 50, currentUsage: 15, nextDateReset: '2027-04-01T00:00:00Z'}]}} ]});
+    if (at === 'POST api-call' && body?.url?.includes('GetCurrentPeriodUsage')) return reply({status_code: 200, body: JSON.stringify({membershipType: 'pro', billingCycleEnd: '2027-04-01T00:00:00Z', planUsage: {totalPercentUsed: 20, limit: 500, remaining: 400}})});
+    if (at === 'POST oauth-callback') { state.login = 'ok'; return reply({status: 'ok'}); }
     return reply({error: 'no'}, 404);
   };
   return {impl, disk, seen, state, core: createCore({base: 'http://c', password: 'p', fetchImpl: impl})};
@@ -131,4 +136,54 @@ test('with the second core down the old platforms keep working and these say why
   assert.match(platforms.find(row => row.id === 'kiro').message, /没有回应/);
   assert.equal(platforms.find(row => row.id === 'codex').total, 1);
   assert.equal((await r.platforms.exportAccounts({})).count, 1);
+});
+
+test('community Kiro/Cursor/CodeBuddy formats (kiro.rs, state.vscdb, Any2API, CSV, token line) and multi-format export', async () => {
+  const r = rig();
+  const jwt = `eyJh.${Buffer.from(JSON.stringify({sub: 'auth0|u9'})).toString('base64url')}.sig`;
+  const files = [
+    file('kiro-rs.json', [{email: 'rs@x.com', refreshToken: 'aor_tok_rs_123456', clientId: 'cid-1', clientSecret: 'csec-1', authMethod: 'IdC', authRegion: 'us-east-1', apiRegion: 'us-west-2'}]),
+    file('any2api.json', {providers: {kiroAccounts: [{email: 'a2a@x.com', refreshToken: 'aor_tok_a2a_123456'}]}}),
+    {name: 'kiro-lines.txt', content: 'aor_tok_line_1234567890abcdef\n'},
+    file('vscdb.json', {'cursorAuth/accessToken': jwt, 'cursorAuth/refreshToken': 'tok-cur-r', 'cursorAuth/cachedEmail': 'cur@x.com'}),
+    {name: 'wb.csv', content: 'platform,uid,email,access_token,refresh_token,domain\ncodebuddy,wb99,wb@x.com,tok-wb99,tok-wb99r,copilot.tencent.com\n'},
+  ];
+  const prev = await r.platforms.previewImport(files);
+  assert.deepEqual(prev.items.map(i => `${i.platform}:${i.state}`), ['kiro:new', 'kiro:new', 'kiro:new', 'cursor:new', 'codebuddy:new']);
+  const imported = await r.platforms.importFiles(files);
+  assert.deepEqual([imported.added.length, imported.failed.length], [5, 0]);
+  const kiroRs = [...r.b.disk.values()].find(item => item.email === 'rs@x.com');
+  assert.deepEqual([kiroRs.region, kiroRs.idcRegion, kiroRs.authMethod], ['us-west-2', 'us-east-1', 'IdC']);
+
+  // 多格式导出（sub2api / csv / jsonl / tokens）
+  const sub = await r.platforms.exportAccounts({platform: 'kiro', format: 'sub2api'});
+  assert.deepEqual([sub.format, sub.count, sub.data.type], ['sub2api', 3, 'sub2api-data']);
+  const csv = await r.platforms.exportAccounts({format: 'csv'});
+  assert.equal(csv.count, 5);
+  assert.match(csv.text, /^platform,email,/);
+});
+
+test('CodeBuddy, Kiro, and Cursor quotas, CodeBuddy checkin, and plugin loginBack', async () => {
+  const r = rig({}, {
+    'workbuddy-1.json': buddy('1'),
+    'kiro-1.json': {type: 'kiro', refreshToken: 'tok-k'},
+    'cursor-1.json': {type: 'cursor', access_token: 'tok-ca', refresh_token: 'tok-cr', account_id: 'u1'},
+  });
+  await r.platforms.accounts('codebuddy');
+  await r.platforms.accounts('kiro');
+  await r.platforms.accounts('cursor');
+  await new Promise(done => setTimeout(done, 40));
+  const [cb] = await r.platforms.accounts('codebuddy');
+  const [kr] = await r.platforms.accounts('kiro');
+  const [cu] = await r.platforms.accounts('cursor');
+  assert.equal(cb.quota[0].usedPercent, 35);
+  assert.deepEqual([kr.plan, kr.quota[0].usedPercent, kr.quota[0].left], ['Free', 30, 35]);
+  assert.deepEqual([cu.plan, cu.quota[0].usedPercent, cu.quota[0].left], ['pro', 20, 400]);
+
+  const signed = await r.platforms.checkin('codebuddy', [cb.id]);
+  assert.deepEqual([signed.done.length, signed.failed.length], [1, 0]);
+
+  const started = await r.platforms.login('kiro');
+  assert.equal((await r.platforms.loginBack('kiro', started.loginId, 'http://localhost:8080/cb?code=k1&state=st-kiro-auth-url')).ok, true);
+  assert.equal((await r.platforms.loginState('kiro', started.loginId)).state, 'done');
 });

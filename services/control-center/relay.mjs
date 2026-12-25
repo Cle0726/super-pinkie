@@ -1,6 +1,6 @@
 // 中控台背后的中转站：会员、模型线路、用量都从它的管理接口拿。管理员令牌只在这里用，不进日志，不出这个进程。
 import {PLANS, planOfTitle} from '../cloud-link/membership.mjs';
-import {keepOut} from './self-use.mjs';
+import {isSelfUse, keepOut} from './self-use.mjs';
 
 export const USD = 500_000;   // 中转站的记账单位
 const DAY = 86400_000, CN = 8 * 3600_000;
@@ -104,7 +104,7 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
   async function setWeekly(tier, usd) {
     const rows = (await need('GET', '/api/subscription/admin/plans') ?? []).map(row => row?.plan ?? row);
     const mine = rows.filter(row => planOfTitle(row.title)?.id === tier);
-    if (!mine.length) throw new HttpError(503, 'PLANS_MISSING', '会员套餐还没有建好。');
+    if (!mine.length) throw new HttpError(503, 'PLANS_MISSING', tier === 'dev' ? '开发者档套餐还没有建好（需在中转站新建 pinkie-dev 套餐）。' : '会员套餐还没有建好。');
     for (const plan of mine) await need('PUT', `/api/subscription/admin/plans/${plan.id}`, {plan: {...plan, total_amount: Math.round(usd * USD)}});
   }
   async function subscription(userId, tiers) {
@@ -204,12 +204,17 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
     return made.id;
   }
 
-  const channelView = row => ({
-    id: row.id, name: row.name, plans: String(row.group || '').split(',').map(group => group.trim()).filter(group => PLAN_IDS.includes(group)), models: String(row.models || '').split(',').map(item => item.trim()).filter(Boolean),
-    enabled: row.status === ON, latencyMs: row.response_time || null, testedAt: ms(row.test_time), used: cost(row.used_quota),
-    priority: Number(row.priority) || 0, weight: Number(row.weight) || 0, maxOutput: capOf(row),
-    mapping: Object.entries(object(row.model_mapping) ?? {}).map(([from, to]) => ({from, to: String(to)})),
-  });
+  const channelView = row => {
+    const models = String(row.models || '').split(',').map(item => item.trim()).filter(Boolean);
+    const mapping = Object.entries(object(row.model_mapping) ?? {}).map(([from, to]) => ({from, to: String(to)}));
+    const selfUse = isSelfUse({models, mapping, base: row.base_url, own});
+    return {
+      id: row.id, name: row.name, plans: String(row.group || '').split(',').map(group => group.trim()).filter(group => PLAN_IDS.includes(group)), models,
+      enabled: row.status === ON, latencyMs: row.response_time || null, testedAt: ms(row.test_time), used: cost(row.used_quota),
+      priority: Number(row.priority) || 0, weight: Number(row.weight) || 0, maxOutput: capOf(row), mapping,
+      ...(selfUse ? {selfUse: true} : {}),
+    };
+  };
   const rawChannels = () => pages('/api/channel/');
   const channels = async () => (await rawChannels()).map(channelView);
   async function rawChannel(id) {
@@ -237,6 +242,31 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
     // 启停是单独的接口：中转站不接受在改线路时带 status。
     if (enabled !== undefined && (raw.status === ON) !== enabled) await need('POST', `/api/channel/${id}/status`, {status: enabled ? ON : OFF});
     return (await channels()).find(row => row.id === id);
+  }
+  async function bulkChannelPlans({tier, enabled, ids}) {
+    if (!PLAN_IDS.includes(tier)) throw bad('档位不对。');
+    if (typeof enabled !== 'boolean') throw bad('enabled 不对。');
+    let idSet = null;
+    if (ids !== undefined) {
+      if (!Array.isArray(ids) || !ids.length || ids.length > 500 || ids.some(id => !Number.isSafeInteger(id) || id <= 0)) throw bad('线路列表不对。');
+      idSet = new Set(ids);
+    }
+    const allRaw = await rawChannels(), targets = idSet ? allRaw.filter(row => idSet.has(row.id)) : allRaw;
+    const updated = [], skipped = [];
+    for (const raw of targets) {
+      const was = channelView(raw);
+      const nextPlans = PLAN_IDS.filter(plan => (plan === tier ? enabled : was.plans.includes(plan)));
+      if (nextPlans.join(',') === was.plans.join(',')) continue;
+      if (enabled) {
+        try { keepOut({models: was.models, mapping: was.mapping, base: raw.base_url, plans: nextPlans, own}); }
+        catch { skipped.push({id: raw.id, name: raw.name, reason: '仅自用'}); continue; }
+      }
+      const keep = String(raw.group || '').split(',').map(group => group.trim()).filter(group => group && group !== UNASSIGNED && !PLAN_IDS.includes(group));
+      const merged = [...keep, ...nextPlans];
+      await need('PUT', '/api/channel/', {id: raw.id, group: merged.length ? merged.join(',') : UNASSIGNED});
+      updated.push(raw.id);
+    }
+    return {channels: await channels(), updated, skipped};
   }
   // 中转站把钥匙收下后不会再给出来；这里也只经手一次。
   // selfUse：只给管理员自己（中转站的 default 分组，会员都在自己档位的分组里）。
@@ -281,7 +311,7 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
       next: items.length > 50 ? some.at(-1).id : null};
   }
 
-  return {call, signIn, plans, setWeekly, members, one, detail, planFor, setPlan, setUser, setEnabled, reset, create, rawChannels, channels, setChannel, createChannel, unpriced, options, setOptions, testChannel, logs, usage, byDay, byModel, person};
+  return {call, signIn, plans, setWeekly, members, one, detail, planFor, setPlan, setUser, setEnabled, reset, create, rawChannels, channels, setChannel, bulkChannelPlans, createChannel, unpriced, options, setOptions, testChannel, logs, usage, byDay, byModel, person};
 }
 
 // 上游的报错常带整段 JSON 和内部地址，换成人能看懂的一句。

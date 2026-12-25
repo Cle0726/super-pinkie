@@ -5,7 +5,7 @@
 ## 来源和许可
 | 部件 | 固定版本 | 许可 |
 |---|---|---|
-| [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 官方镜像 | v8.1.37 | MIT |
+| [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) 官方镜像 | v8.1.38 | MIT |
 | [ygq-future/cpa-workbuddy](https://github.com/ygq-future/cpa-workbuddy) | `586028d4a4b7eb9bf9757e48bf9a41694b7e6b55` | MIT |
 | [xiaokui-dev/cliproxyapi-kiro-plugin](https://github.com/xiaokui-dev/cliproxyapi-kiro-plugin) | `f7b60a605c3613c18e4011b922f93b5bad70522c` | MIT |
 | [kilolonion/cursor-cpa-plugin](https://github.com/kilolonion/cursor-cpa-plugin) | `388690742290b45004a21fca9abfddee4361d8f7` | MIT |

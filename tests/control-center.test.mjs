@@ -11,6 +11,7 @@ import {createRelay, plain, USD} from '../services/control-center/relay.mjs';
 import {createPools, gptPool, maskName, workbuddyPool} from '../services/control-center/pools.mjs';
 import {withWorkbuddy} from '../services/control-center/workbuddy-transfer.mjs';
 import {createCore, createPlatforms} from '../services/control-center/platforms.mjs';
+import {normalizePluginQuotaPayload} from '../services/control-center/quota.mjs';
 import {MailError, sendTest} from '../services/control-center/mail.mjs';
 import {createConsole} from '../services/control-center/server.mjs';
 
@@ -342,10 +343,11 @@ function fakeCore() {
     if (at === 'GET openai-compatibility') return reply({'openai-compatibility': compat.map(item => ({...item, 'auth-index': 'x'}))});
     if (at === 'PUT openai-compatibility') { compat = body; return reply({}); }
     if (at === 'DELETE openai-compatibility') { compat = compat.filter(item => item.name !== q.get('name')); return reply({}); }
-    const table = /^(GET|PUT) ((?:claude|gemini)-api-key)$/.exec(at);
-    if (table?.[1] === 'GET') return reply({[table[2]]: made[table[2]].map(item => ({...item, 'auth-index': 'x'}))});
+    const table = /^(GET|PUT) ((?:claude|gemini|codex|xai|vertex)-api-key)$/.exec(at);
+    if (table?.[1] === 'GET') return reply({[table[2]]: (made[table[2]] ?? []).map(item => ({...item, 'auth-index': 'x'}))});
     if (table) { made[table[2]] = body; return reply({}); }
     if (at === 'GET model-definitions/claude') return reply({channel: 'claude', models: [{id: 'claude-a'}, {id: 'claude-b'}]});
+    if (at.startsWith('GET model-definitions/')) return reply({channel: at.split('/').pop(), models: [{id: `${at.split('/').pop()}-m1`}]});
     const knob = /^(GET|PUT) (.+)$/.exec(at);
     if (knob && knob[2] in knobs) { if (knob[1] === 'PUT') { knobs[knob[2]] = body.value; return reply({}); } return reply({[knob[2].split('/').pop()]: knobs[knob[2]]}); }
     if (at === 'GET v8:oauth/auth-url') return reply({url: 'https://github.com/login/device', state: 'st-copilot', user_code: 'ABCD-1234'});
@@ -771,4 +773,267 @@ test('import refuses an account file that would send traffic somewhere unofficia
   assert.equal(one('codex', {base_url: 'https://chatgpt.com/backend-api/codex'}).error, undefined);
   assert.equal(one('copilot', {base_url: 'https://api.individual.githubcopilot.com'}).error, undefined);
   assert.equal(one('codex', {proxy_url: 'socks5://evil.example:1080'}).data.proxy_url, undefined);
+});
+
+test('transfer: community formats (CSV, JSONL, Base64, separated tokens, sk-ant-ort, typeless sub2api, CC-Switch, Any2API, Kimi CLI, Meta DCA)', async t => {
+  const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();
+  const b64 = Buffer.from(JSON.stringify({type: 'kimi', email: 'b64@mail.com', access_token: 'tok-b64'})).toString('base64');
+  const files = [
+    asFile('lines.txt', [
+      'user1@mail.com----tok-pw-drop----rt_codex_tok-1',
+      'sk-ant-ort01-tok-oauth-refresh-123456',
+      'sk-ant-api03-tok-apikey-123456',
+    ].join('\n')),
+    asFile('accounts.csv', 'email,platform,access_token,refresh_token,password\ncsv@mail.com,codex,tok-csv-a,tok-csv-r,tok-pw-csv\n'),
+    asFile('batch.jsonl', `${JSON.stringify({type: 'kimi', email: 'jl1@mail.com', access_token: 'tok-jl1'})}\n${JSON.stringify({type: 'devin', email: 'jl2@mail.com', access_token: 'tok-jl2'})}`),
+    asFile('encoded.txt', b64),
+    asFile('any-auto.json', {proxies: [], accounts: [{name: 'sub@mail.com', platform: 'openai', credentials: {access_token: 'tok-sub-a', refresh_token: 'tok-sub-r'}}]}),
+    asFile('ccswitch.json', {env: {ANTHROPIC_AUTH_TOKEN: 'sk-ant-api03-tok-ccswitch'}}),
+    asFile('any2api.json', {providers: {chatgptConfig: {accessToken: 'tok-a2a', refreshToken: 'tok-a2ar', email: 'a2a@mail.com'}}}),
+    asFile('meta.json', {type: 'meta', email: 'm@mail.com', dca_token: 'tok-dca'}),
+  ];
+  const {body: prev} = await r.call('POST', 'platforms/import/preview', {files});
+  assert.deepEqual(prev.items.map(item => `${item.platform}:${item.state}`), [
+    'codex:new', 'claude:new', 'custom-claude:new', 'codex:new', 'kimi:new', 'devin:new', 'kimi:new', 'codex:new', 'custom-claude:new', 'codex:new', 'meta:new',
+  ]);
+  assert.ok(prev.items.every(item => typeof item.format === 'string' && item.format.length > 0), 'preview includes detected format badge');
+  const {body: out} = await r.call('POST', 'platforms/import', {files});
+  assert.deepEqual([out.added.length, out.failed.length], [11, 0]);
+  const stored = [...core.disk.values()];
+  assert.ok(!JSON.stringify(stored).includes('tok-pw'), 'passwords from CSV and delimited token lines are stripped');
+  const claudeOAuth = stored.find(item => item.type === 'claude');
+  assert.equal(claudeOAuth.refresh_token, 'sk-ant-ort01-tok-oauth-refresh-123456', 'sk-ant-ort goes to claude OAuth refresh_token, NOT custom-claude API key');
+  assert.equal(core.made()['claude-api-key'].length, 2, 'only sk-ant-api03 keys go to claude-api-key');
+});
+
+test('transfer: all 7 export formats work and round-trip cleanly without secrets in logs', async t => {
+  const core = fakeCore(), r = await rig(t, {core: core.impl}); await r.enter();
+  const {formats} = (await r.call('GET', 'platforms/export-formats')).body;
+  assert.deepEqual(formats.map(f => f.id), ['portable', 'cpa', 'sub2api', 'client', 'jsonl', 'csv', 'tokens']);
+  const take = async body => { const res = await r.raw('POST', 'api/platforms/export', body); assert.equal(res.status, 200); return res.json(); };
+  for (const format of ['cpa', 'sub2api', 'client', 'jsonl', 'csv', 'tokens']) {
+    const out = await take({format});
+    assert.equal(out.format, format);
+    assert.equal(out.count, 3);
+    if (format === 'jsonl') assert.equal(out.text.trim().split('\n').length, 3);
+    if (format === 'csv') assert.match(out.text, /^platform,email,/);
+    if (format === 'tokens') assert.equal(out.text.trim().split('\n').length, 3);
+    if (format === 'sub2api') assert.equal(out.data.type, 'sub2api-data');
+    if (format === 'cpa') assert.equal(out.data.length, 3);
+    // 可逆格式导入到空内核能还原
+    if (['cpa', 'sub2api', 'jsonl', 'csv'].includes(format)) {
+      const fresh = fakeCore(), second = await rig(t, {core: fresh.impl}); await second.enter();
+      fresh.rows.length = 0;
+      const content = out.text ?? JSON.stringify(out.data);
+      const back = (await second.call('POST', 'platforms/import', {files: [{name: out.name, content}]})).body;
+      assert.deepEqual([format, back.added.length, back.failed.length], [format, 3, 0]);
+    }
+  }
+  const log = (await r.call('GET', 'logs?kind=admin')).body.items.map(item => item.what);
+  assert.ok(log.some(item => item.includes('（sub2api）')));
+  assert.doesNotMatch(JSON.stringify([log, r.logged]), /tok-/);
+});
+
+test('quota: Antigravity, Google Ultra, Claude UA/profile, Codex UA, Copilot free tier, Devin, and Meta', async t => {
+  const core = fakeCore(), seenHeaders = new Map();
+  core.rows.length = 0;
+  core.rows.push(
+    {name: 'ag-1.json', provider: 'antigravity', auth_index: 'ag1', email: 'ag1@mail.com', disabled: false},
+    {name: 'ag-2.json', provider: 'antigravity', auth_index: 'ag2', email: 'ag2@mail.com', disabled: false},
+    {name: 'gu-1.json', provider: 'google-ultra', auth_index: 'gu1', email: 'gu1@mail.com', disabled: false},
+    {name: 'cl-1.json', provider: 'claude', auth_index: 'cl1', email: 'cl1@mail.com', disabled: false},
+    {name: 'cx-1.json', provider: 'codex', auth_index: 'cx1', email: 'cx1@mail.com', disabled: false},
+    {name: 'cp-1.json', provider: 'copilot', auth_index: 'cp1', email: 'cp1@mail.com', disabled: false},
+    {name: 'dv-1.json', provider: 'devin', auth_index: 'dv1', email: 'dv1@mail.com', disabled: false},
+    {name: 'mt-1.json', provider: 'meta', auth_index: 'mt1', email: 'mt1@mail.com', disabled: false},
+  );
+  const iso = sec => new Date(NOW + sec * 1000).toISOString();
+  const r = await rig(t, {core: async (target, init) => {
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (target.includes('auth-files/download')) {
+      const name = new URL(target).searchParams.get('name');
+      if (name === 'cp-1.json') return {ok: true, status: 200, json: async () => ({type: 'copilot', refresh_token: 'tok-gh'})};
+      if (name.startsWith('ag-')) return {ok: true, status: 200, json: async () => ({type: 'antigravity', project_id: 'proj-1'})};
+      if (name === 'mt-1.json') return {ok: true, status: 200, json: async () => ({type: 'meta', dca_token: 'dca:tok-meta'})};
+      return {ok: true, status: 200, json: async () => ({type: 'x'})};
+    }
+    if (!target.endsWith('/api-call')) return core.impl(target, init);
+    seenHeaders.set(body.auth_index, body.header);
+    if (body.auth_index === 'ag1' && body.url.includes('retrieveUserQuotaSummary')) return {ok: true, status: 200, json: async () => ({status_code: 200, body: JSON.stringify({quotaGroups: [{groupName: 'Gemini Pro', buckets: [{remainingFraction: 0.7, resetTime: iso(600)}]}]})})};
+    if (body.auth_index === 'ag2' && body.url.includes('fetchAvailableModels')) return {ok: true, status: 200, json: async () => ({status_code: 200, body: JSON.stringify({models: {'claude-sonnet': {quotaInfo: {remainingFraction: 0.25, resetTime: iso(900)}}}})})};
+    if (body.auth_index === 'ag2') return {ok: true, status: 200, json: async () => ({status_code: 404, body: '{}'})};
+    if (body.auth_index === 'gu1') return {ok: true, status: 200, json: async () => ({status_code: 200, body: JSON.stringify({remainingPercentage: 60, resetTime: iso(1200)})})};
+    if (body.auth_index === 'cl1' && body.url.includes('/usage')) return {ok: true, status: 200, json: async () => ({status_code: 200, body: JSON.stringify({five_hour: {utilization: 30, resets_at: iso(300)}, seven_day_sonnet: {utilization: 20, resets_at: iso(800)}})})};
+    if (body.auth_index === 'cl1' && body.url.includes('/profile')) return {ok: true, status: 200, json: async () => ({status_code: 200, body: JSON.stringify({organization: {rate_limit_tier: 'default_claude_max_20x'}, account: {has_claude_max: true}})})};
+    if (body.auth_index === 'cx1') return {ok: true, status: 200, json: async () => ({status_code: 200, body: JSON.stringify({planType: 'pro', rateLimit: {primaryWindow: {usedPercent: 15, limitWindowSeconds: 18000, resetAt: S + 500}}, additionalRateLimits: [{limitName: 'Codex Spark', rateLimit: {primaryWindow: {usedPercent: 45, resetAt: S + 600}}}]})})};
+    if (body.auth_index === 'cp1') return {ok: true, status: 200, json: async () => ({status_code: 200, body: JSON.stringify({copilot_plan: 'free', quota_reset_date_utc: iso(1500), limited_user_quotas: {chat: 40, completions: 1500}, monthly_quotas: {chat: 50, completions: 2000}})})};
+    if (body.auth_index === 'dv1') return {ok: true, status: 200, json: async () => ({status_code: 200, body: JSON.stringify({userStatus: {planStatus: {planInfo: {planName: 'Team'}, availablePromptCredits: 120, monthlyPromptCredits: 400, nextResetTime: iso(1800)}}})})};
+    if (body.auth_index === 'mt1') return {ok: true, status: 200, json: async () => ({status_code: 200, body: JSON.stringify({is_subs_active: true, subs_tier_name: 'Meta Pro', subs_usage: {window: {used_percent: 20, window_duration_mins: 300, resets_at: iso(400)}, weekly: {used_percent: 35, resets_at: iso(1400)}}})})};
+    return {ok: true, status: 200, json: async () => ({status_code: 404, body: '{}'})};
+  }}); await r.enter();
+  const pull = async id => { await r.call('GET', `platforms/${id}/accounts`); await settle(); return (await r.call('GET', `platforms/${id}/accounts`)).body.accounts; };
+  const [ag1, ag2] = await pull('antigravity');
+  assert.deepEqual([ag1.quota[0].usedPercent, ag2.quota[0].usedPercent], [30, 75]);
+  const [gu1] = await pull('google-ultra');
+  assert.deepEqual([gu1.plan, gu1.quota[0].usedPercent], ['AI Ultra', 40]);
+  const [cl1] = await pull('claude');
+  assert.deepEqual([cl1.plan, cl1.quota.map(q => q.usedPercent)], ['Max 20x', [30, 20]]);
+  assert.match(seenHeaders.get('cl1')['User-Agent'], /^claude-cli\//);
+  const [cx1] = await pull('codex');
+  assert.deepEqual([cx1.plan, cx1.quota.map(q => q.usedPercent)], ['pro', [15, 45]]);
+  assert.match(seenHeaders.get('cx1')['User-Agent'], /^codex-tui\//);
+  const [cp1] = await pull('copilot');
+  assert.deepEqual([cp1.plan, cp1.quota.map(q => [q.name, q.usedPercent])], ['free', [['对话', 20], ['补全', 25]]]);
+  const [dv1] = await pull('devin');
+  assert.deepEqual([dv1.plan, dv1.quota[0].usedPercent, dv1.quota[0].left], ['Team', 70, 120]);
+  const [mt1] = await pull('meta');
+  assert.deepEqual([mt1.plan, mt1.quota.map(q => q.usedPercent)], ['Meta Pro', [20, 35]]);
+});
+
+test('login: Claude code#state, xAI raw code, proxyUrl via v8, Kimi intl, google-ultra, real error and cancel', async t => {
+  const core = fakeCore(), seen = [];
+  let statusReply = {status: 'wait'};
+  const r = await rig(t, {core: async (target, init) => {
+    const url = new URL(target), at = `${init.method} ${url.pathname.replace('/v0/management/', '').replace('/v8/management/', 'v8:')}`;
+    const body = init.body ? JSON.parse(init.body) : null;
+    seen.push([at, body, url.searchParams.toString()]);
+    const reply = (data, status = 200) => ({ok: status < 300, status, json: async () => data});
+    if (at === 'GET anthropic-auth-url') return reply({url: 'https://claude.ai/oauth', state: 'st-claude'});
+    if (at === 'GET xai-auth-url') return reply({url: 'https://accounts.x.ai/authorize', state: 'st-xai', flow: 'browser'});
+    if (at === 'GET kimi-ai-auth-url') return reply({url: 'https://kimi.ai/device', state: 'st-kimi-ai', user_code: 'KM-99'});
+    if (at === 'GET v8:oauth/auth-url' && url.searchParams.get('provider') === 'google-ultra') return reply({url: 'https://accounts.google.com/o/oauth2', state: 'st-ultra', flow: 'browser'});
+    if (at === 'POST v8:oauth/auth-url') return reply({url: 'https://auth.openai.com/proxied', state: 'st-proxy', flow: 'browser'});
+    if (at === 'POST oauth-callback' || at === 'POST v8:oauth/callback') return reply({status: 'ok'});
+    if (at === 'GET get-auth-status' || at === 'GET v8:oauth/status') return reply(statusReply);
+    if (at === 'DELETE oauth-session' || at === 'DELETE v8:oauth/session') return reply({status: 'ok'});
+    return core.impl(target, init);
+  }}); await r.enter();
+
+  // Claude code#state 回调 + provider
+  const cl = (await r.call('POST', 'platforms/claude/login', {})).body;
+  assert.equal((await r.call('POST', `platforms/claude/login/${cl.loginId}/callback`, {url: 'my-code-123#st-claude'})).status, 200);
+  const clCb = seen.find(([at]) => at === 'POST oauth-callback');
+  assert.deepEqual([clCb[1].provider, clCb[1].code, clCb[1].state], ['anthropic', 'my-code-123', 'st-claude']);
+
+  // xAI 纯 code 回调 + 真实报错展示
+  const xa = (await r.call('POST', 'platforms/xai/login', {})).body;
+  assert.equal(xa.flow, 'web');
+  assert.equal((await r.call('POST', `platforms/xai/login/${xa.loginId}/callback`, {url: 'raw-xai-code-999'})).status, 200);
+  statusReply = {status: 'error', error: 'status 401 invalid_grant'};
+  assert.match((await r.call('GET', `platforms/xai/login/${xa.loginId}`)).body.message, /重新登录/);
+
+  // proxyUrl 走 v8 POST + 校验协议 + 取消会话
+  assert.equal((await r.call('POST', 'platforms/codex/login', {proxyUrl: 'file:///etc/passwd'})).status, 400);
+  const px = (await r.call('POST', 'platforms/codex/login', {proxyUrl: 'socks5://127.0.0.1:1080'})).body;
+  assert.equal(px.url, 'https://auth.openai.com/proxied');
+  assert.equal((await r.call('DELETE', `platforms/codex/login/${px.loginId}`)).status, 200);
+  assert.ok(seen.some(([at, , q]) => at === 'DELETE v8:oauth/session' && q.includes('st-proxy')));
+  assert.equal((await r.call('GET', `platforms/codex/login/${px.loginId}`)).status, 410);
+
+  // Kimi 国际版 + Google AI Ultra
+  const km = (await r.call('POST', 'platforms/kimi/login', {realm: 'intl'})).body;
+  assert.deepEqual([km.flow, km.userCode], ['device', 'KM-99']);
+  const gu = (await r.call('POST', 'platforms/google-ultra/login', {})).body;
+  assert.equal(gu.flow, 'web');
+});
+
+test('platforms: all 5 official makers and GitHub plugin store discovery/install/remove', async t => {
+  const core = fakeCore();
+  const plugins = [{id: 'cpa-qwen', name: 'Qwen 插件', description: '通义千问', version: '1.0.0', providers: ['qwen'], oauth_providers: ['qwen'], registered: true, enabled: true, effective_enabled: true, license: 'MIT', repository: 'https://github.com/example/qwen', installed: false}];
+  const r = await rig(t, {core: async (target, init) => {
+    const url = new URL(target), at = `${init.method} ${url.pathname.replace('/v0/management/', '').replace('/v8/management/', 'v8:')}`;
+    const reply = (data, status = 200) => ({ok: status < 300, status, json: async () => data});
+    if (at === 'GET v8:plugins') return reply({plugins: plugins.filter(p => p.installed)});
+    if (at === 'GET v8:plugins/store') return reply({plugins_enabled: true, plugins});
+    if (at === 'POST v8:plugins/store/cpa-qwen/install') { plugins[0].installed = true; return reply({status: 'ok', version: '1.0.0'}); }
+    if (at === 'DELETE v8:plugins/cpa-qwen') { plugins[0].installed = false; return reply({status: 'ok'}); }
+    return core.impl(target, init);
+  }}); await r.enter();
+
+  // OpenAI / xAI / Vertex 官方钥匙
+  for (const maker of ['codex', 'xai', 'vertex']) {
+    const made = (await r.call('POST', 'platforms/custom', {maker, keys: [`k-${maker}`]})).body;
+    assert.equal(made.maker, maker);
+    assert.equal((await r.call('GET', `platforms/${made.id}/models`)).body.models[0], `${maker}-m1`);
+    assert.equal((await r.call('DELETE', `platforms/${made.id}`)).status, 200);
+  }
+
+  // 插件商店列出、安装（动态出现在平台列表）、卸载
+  const before = (await r.call('GET', 'plugins')).body;
+  assert.deepEqual([before.plugins.length, before.plugins[0].installed], [1, false]);
+  assert.equal((await r.call('POST', 'plugins/install', {id: 'cpa-qwen'})).status, 200);
+  assert.ok((await r.call('GET', 'platforms')).body.platforms.some(p => p.id === 'qwen' && p.plugin === true));
+  assert.equal((await r.call('DELETE', 'plugins/cpa-qwen')).status, 200);
+  assert.equal((await r.call('GET', 'plugins')).body.plugins[0].installed, false);
+});
+
+test('channels: dev tier and bulk column select-all skip self-use channels', async t => {
+  const r = await rig(t); await r.enter();
+  // 加一条仅自用（cursor/auto）线路，确保批量全选开发者档会自动跳过它
+  r.channels.push({id: 77, type: 1, name: 'Cursor 自用', status: 1, group: 'default', models: 'cursor/auto', key: 'sk-secret'});
+  const bulkOn = (await r.call('POST', 'channels/plans', {tier: 'dev', enabled: true})).body;
+  assert.deepEqual(bulkOn.updated.sort((a, b) => a - b), [9, 23]);
+  assert.deepEqual(bulkOn.skipped.map(s => s.id), [77]);
+  assert.ok(bulkOn.channels.find(c => c.id === 23).plans.includes('dev'));
+  assert.deepEqual(bulkOn.channels.find(c => c.id === 77).plans, []);
+  const bulkOff = (await r.call('POST', 'channels/plans', {tier: 'dev', enabled: false})).body;
+  assert.deepEqual(bulkOff.updated.sort((a, b) => a - b), [9, 23]);
+  assert.ok(!bulkOff.channels.find(c => c.id === 23).plans.includes('dev'));
+  assert.equal((await r.call('POST', 'channels/plans', {tier: 'gold', enabled: true})).status, 400);
+});
+
+test('quota: Gemini CLI loadCodeAssist+retrieveUserQuota, Codex downloaded account_id, Cursor web usage fallback, and multi-shape plugin quota', async t => {
+  const core = fakeCore(), seenHeaders = [];
+  core.rows.push(
+    {name: 'gemini-cli-1.json', provider: 'gemini', auth_index: 'gem1', email: 'g@gmail.com', disabled: false},
+    {name: 'codex-team.json', provider: 'codex', auth_index: 'cxTeam', email: 'team@oai.com', disabled: false},
+    {name: 'cursor-web.json', provider: 'cursor', auth_index: 'curWeb', email: 'c@cursor.com', disabled: false},
+  );
+  const r = await rig(t, {core: async (target, init) => {
+    const url = new URL(target);
+    const body = init.body ? JSON.parse(init.body) : null;
+    if (url.pathname.endsWith('/auth-files/download')) {
+      const n = url.searchParams.get('name');
+      if (n === 'codex-team.json') return {ok: true, status: 200, json: async () => ({account_id: 'org-acc-777', access_token: 't'})};
+      if (n === 'cursor-web.json') return {ok: true, status: 200, json: async () => ({account_id: 'auth0|user_999', access_token: 't'})};
+      if (n === 'gemini-cli-1.json') return {ok: true, status: 200, json: async () => ({type: 'gemini'})};
+    }
+    if (url.pathname.endsWith('/api-call')) {
+      seenHeaders.push([body.auth_index, body.url, body.header]);
+      if (body.auth_index === 'gem1' && body.url.includes('loadCodeAssist')) {
+        return {ok: true, status: 200, json: async () => ({status_code: 200, body: JSON.stringify({cloudaicompanionProject: 'proj-g1', currentTier: {name: 'Google AI Pro'}})})};
+      }
+      if (body.auth_index === 'gem1' && body.url.includes('retrieveUserQuota')) {
+        return {ok: true, status: 200, json: async () => ({status_code: 200, body: JSON.stringify({buckets: [{modelId: 'gemini-2.5-pro', remainingFraction: 0.6, resetTime: new Date(NOW + 3600_000).toISOString()}, {modelId: 'gemini-2.5-flash', remainingFraction: 0.9, resetTime: new Date(NOW + 7200_000).toISOString()}]})})};
+      }
+      if (body.auth_index === 'cxTeam') {
+        return {ok: true, status: 200, json: async () => ({status_code: 200, body: JSON.stringify({plan_type: 'team', rate_limit: {primary_window: {used_percent: 35, limit_window_seconds: 18000, reset_at: S + 3600}}})})};
+      }
+      if (body.auth_index === 'curWeb' && body.url.includes('GetCurrentPeriodUsage')) {
+        return {ok: true, status: 200, json: async () => ({status_code: 404, body: '{}'})};
+      }
+      if (body.auth_index === 'curWeb' && body.url.includes('cursor.com/api/usage')) {
+        return {ok: true, status: 200, json: async () => ({status_code: 200, body: JSON.stringify({'gpt-4': {numRequests: 120, maxRequestUsage: 500}, startOfMonth: new Date(NOW - 5 * 86400_000).toISOString()})})};
+      }
+    }
+    return core.impl(target, init);
+  }}); await r.enter();
+
+  const {platforms} = (await r.call('GET', 'platforms')).body;
+  const gemPlat = platforms.find(p => p.id === 'gemini');
+  assert.deepEqual(gemPlat.windows.map(w => [w.name, w.usedPercent]), [['Pro', 40], ['Flash', 10]], 'Gemini CLI quotas populate right on first overview load');
+  const {accounts: [gemAcc]} = (await r.call('GET', 'platforms/gemini/accounts')).body;
+  assert.equal(gemAcc.plan, 'Google AI Pro');
+
+  const cxCall = seenHeaders.find(([id]) => id === 'cxTeam');
+  assert.equal(cxCall[2]['ChatGPT-Account-Id'], 'org-acc-777', 'Codex downloads missing account_id for ChatGPT-Account-Id header');
+
+  const {accounts: [curAcc]} = (await r.call('GET', 'platforms/cursor/accounts')).body;
+  assert.deepEqual([curAcc.quota[0].name, curAcc.quota[0].usedPercent, curAcc.quota[0].left, curAcc.quota[0].total], ['快速请求', 24, 380, 500]);
+
+  // 通用插件额度解析支持 buckets[]、windows[]、usage 三种社区形态
+  assert.equal(normalizePluginQuotaPayload({buckets: [{name: '每日', remainingFraction: 0.75}]}).quota[0].usedPercent, 25);
+  assert.equal(normalizePluginQuotaPayload({windows: [{label: '月额', remainingPercent: 80}]}).quota[0].usedPercent, 20);
+  const uq = normalizePluginQuotaPayload({plan: 'Pro', usage: {used: 30, limit: 100}});
+  assert.deepEqual([uq.plan, uq.quota[0].usedPercent, uq.quota[0].left], ['Pro', 30, 70]);
 });

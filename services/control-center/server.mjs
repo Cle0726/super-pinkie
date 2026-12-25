@@ -17,6 +17,12 @@ import {createCore, createPlatforms} from './platforms.mjs';
 import {createRelayPlatforms} from './relay-platforms.mjs';
 import {createSettings} from './settings.mjs';
 import {qoderPool} from './qoder.mjs';
+import {createDoubaoPool, DOUBAO_MODELS} from './doubao.mjs';
+import {createMusePool, createDotPool, DOT_MODELS} from './muse-dot.mjs';
+import {createCuePool, createHarkPool, CUE_MODELS, HARK_MODELS} from './cue-hark.mjs';
+import {createFlowPool, FLOW_MODELS} from './flow.mjs';
+import {withFlow} from './flow-transfer.mjs';
+import {createFreeRouterClient} from './free-router-client.mjs';
 
 const BASE = '/console/', SESSION_MS = 12 * 3600_000, COOKIE = 'pinkie_console';
 const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon'};
@@ -28,7 +34,7 @@ const text = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
 const newPassword = () => Array.from({length: 14}, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
 
-export function createConsole({db, links, relay, pools, platforms = null, core = null, sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
+export function createConsole({db, links, relay, pools, platforms = null, core = null, freeRouter = null, doubao = null, doubaoProxyKey = '', dot = null, dotProxyKey = '', cue = null, cueProxyKey = '', hark = null, harkProxyKey = '', flow = null, flowProxyKey = '', sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT NOT NULL, until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS acts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL);
@@ -99,14 +105,75 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     return rows.map(row => ({id: codeId(row.hash), plan: row.plan, createdAt: row.created_at, usedAt: row.used_at, usedBy: row.used_by === null ? null : names.get(row.used_by) ?? `#${row.used_by}`, note: notes.get(row.hash) ?? ''}));
   }
 
+  const freeRouterPlatformRow = async () => {
+    if (!freeRouter) return null;
+    try {
+      const st = await freeRouter.state();
+      const s = st.summary;
+      return {
+        id: 'free-router', name: '免费聚合', kind: 'free-router', flow: null,
+        can: {toggle: false, refresh: false, remove: false, edit: false, models: true},
+        message: '', ready: s.byokProviders + s.keylessProviders, cooling: 0, expired: 0, off: 0,
+        total: s.totalModels, byokProviders: s.byokProviders, keylessProviders: s.keylessProviders,
+        keylessEnabled: st.settings.keylessEnabled, totalKeys: s.totalKeys, windows: [],
+      };
+    } catch (error) {
+      return {
+        id: 'free-router', name: '免费聚合', kind: 'free-router', flow: null,
+        can: {toggle: false, refresh: false, remove: false, edit: false, models: false},
+        message: error instanceof HttpError ? error.message : '免费聚合网关没有回应。',
+        ready: 0, cooling: 0, expired: 0, off: 0, total: 0, windows: [],
+      };
+    }
+  };
+  const syncFreeRouterChannel = async (name, chosenPlans) => {
+    if (!freeRouter) throw new HttpError(501, 'NOT_SUPPORTED', '还没有开启免费聚合网关。');
+    const models = (await freeRouter.models()).slice(0, 200);
+    if (!models.length) throw bad('当前还没有可用的免费模型，先开启免 Key 通道或填一把免费 Key。');
+    const all = await relay.channels();
+    const existing = all.find(c => c.name === '免费聚合');
+    let row, created = false;
+    if (existing) {
+      const change = {models, ...(chosenPlans ? {plans: planList(chosenPlans)} : {})};
+      row = await relay.setChannel(existing.id, change);
+      await settings.syncAll(row.id);
+      act(name, `同步免费聚合线路（${models.length} 个模型）`);
+    } else {
+      const tiers = chosenPlans ? planList(chosenPlans) : PLANS.map(p => p.id);
+      row = await relay.createChannel({name: '免费聚合', models, plans: tiers, base: freeRouter.gateway, key: freeRouter.key});
+      await settings.syncAll(row.id);
+      created = true;
+      act(name, `新建免费聚合线路（${models.length} 个模型）`);
+    }
+    return {channel: settings.lineExtra(row), unpriced: await relay.unpriced(models), created};
+  };
+
   const said = (name, platform, verb, {done, failed}) => { if (done.length) act(name, `${verb} ${platform} ${done.length} 个账号${failed.length ? `，${failed.length} 个没成功` : ''}`); };
   const platformRoutes = () => [
-    ['GET', 'platforms', () => platforms.all()],
+    ['GET', 'platforms', async () => {
+      const state = await platforms.all();
+      const fr = await freeRouterPlatformRow();
+      return fr ? {...state, platforms: [fr, ...state.platforms]} : state;
+    }],
+    ...(freeRouter ? [
+      ['GET', 'free-router', () => freeRouter.state()],
+      ['PATCH', 'free-router/settings', async ({body, name}) => { const next = await freeRouter.updateSettings(body); act(name, `改免费聚合设置（免 Key ${next.keylessEnabled ? '开' : '关'}）`); return next; }],
+      ['PATCH', 'free-router/providers/:q', async ({q, body, name}) => { const next = await freeRouter.updateProvider(q, body); act(name, `${next.enabled ? '启用' : '停用'}免费源 ${next.name}`); return next; }],
+      ['POST', 'free-router/providers/:q/keys', async ({q, body, name}) => { const out = await freeRouter.addKeys(q, body.keys); if (out.added?.length) act(name, `添加免费源 ${q} ${out.added.length} 把 Key`); return out; }],
+      ['DELETE', 'free-router/providers/:q/keys/:x', async ({q, x, name}) => { const out = await freeRouter.removeKey(q, x); act(name, `删除免费源 ${q} 1 把 Key`); return out; }],
+      ['POST', 'free-router/discover', async ({body, name}) => { const out = await freeRouter.discover(body.provider); act(name, `刷新免费模型目录（${out.models} 个）`); return out; }],
+      ['POST', 'free-router/probe', ({body}) => freeRouter.probe(body.provider)],
+      ['POST', 'free-router/sync-channel', ({body, name}) => syncFreeRouterChannel(name, body.plans)],
+    ] : []),
     ['GET', 'platforms/settings', () => platforms.settings()],
     ['PATCH', 'platforms/settings', async ({body, name}) => { const next = await platforms.setSettings(body); act(name, `调度方式改为${next.strategy === 'turns' ? '轮流' : '用完一个再换'}`); return next; }],
     ['POST', 'platforms/import/preview', ({body}) => platforms.previewImport(body.files, body.platform), 4_194_304],
     ['POST', 'platforms/import', async ({body, name}) => { const out = await platforms.importFiles(body.files, {overwrite: body.overwrite === true, platform: body.platform}), updated = out.added.filter(row => row.updated).length; if (out.added.length) act(name, `导入 ${out.added.length} 个账号${updated ? `，覆盖 ${updated} 个` : ''}`); return out; }, 4_194_304],
-    ['POST', 'platforms/export', async ({body, name}) => { const out = await platforms.exportAccounts(body); act(name, `导出 ${out.count} 个账号`); return out; }],
+    ['GET', 'platforms/export-formats', () => ({formats: platforms.exportFormats ? platforms.exportFormats() : []})],
+    ['POST', 'platforms/export', async ({body, name}) => { const out = await platforms.exportAccounts(body); const fmt = body.format && body.format !== 'portable' ? `（${body.format}）` : ''; act(name, `导出 ${out.count} 个账号${fmt}`); return out; }],
+    ['GET', 'plugins', ({query}) => platforms.pluginStore ? platforms.pluginStore({refresh: query.get('refresh') === '1', target: query.get('target') || 'main'}) : {plugins: [], message: '当前环境不支持插件商店。'}],
+    ['POST', 'plugins/install', async ({body, name}) => { if (!platforms.installPlugin) throw new HttpError(501, 'NOT_SUPPORTED', '当前环境不支持安装插件。'); const out = await platforms.installPlugin(body); act(name, `安装插件 ${out.id}`); return out; }],
+    ['DELETE', 'plugins/:id', async ({id, query, name}) => { if (!platforms.removePlugin) throw new HttpError(501, 'NOT_SUPPORTED', '当前环境不支持卸载插件。'); const out = await platforms.removePlugin(id, query.get('target') || 'main'); act(name, `卸载插件 ${out.id}`); return out; }],
     ['POST', 'platforms/custom', async ({body, name}) => { const made = await platforms.customCreate(body); act(name, `加平台 ${made.name}`); return made; }, 524_288],
     ['PATCH', 'platforms/:q', async ({q, body, name}) => { const next = await platforms.customEdit(q, body); act(name, `改平台 ${next.name}`); return next; }, 524_288],
     ['DELETE', 'platforms/:q', async ({q, name}) => { const gone = await platforms.customRemove(q); act(name, `删平台 ${gone.name}`); return {ok: true}; }],
@@ -114,16 +181,25 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     ['PATCH', 'platforms/:q/accounts', async ({q, body, name}) => { const out = await platforms.edit(q, body); said(name, await platforms.nameOf(q), body.enabled !== undefined ? (body.enabled ? '启用' : '停用') : body.autoCheckin !== undefined ? (body.autoCheckin ? '打开自动签到' : '关掉自动签到') : '修改', out); return out; }],
     ['POST', 'platforms/:q/accounts/refresh', ({q, body}) => platforms.refresh(q, body.ids)],
     ['POST', 'platforms/:q/accounts/remove', async ({q, body, name}) => { const out = await platforms.remove(q, body.ids); said(name, await platforms.nameOf(q), '删除', out); return out; }],
-    ['GET', 'platforms/:q/models', async ({q}) => ({models: await platforms.models(q)})],
+    ['GET', 'platforms/:q/models', async ({q}) => ({models: q === 'free-router' && freeRouter ? await freeRouter.models() : await platforms.models(q)})],
     ['GET', 'platforms/:q/aliases', ({q}) => platforms.aliases(q)],
     ['PUT', 'platforms/:q/aliases', async ({q, body, name}) => { const next = await platforms.setAliases(q, body.aliases); act(name, `改 ${await platforms.nameOf(q)} 的模型映射`); return next; }],
     ['POST', 'platforms/:q/accounts/checkin', async ({q, body, name}) => { const out = await platforms.checkin(q, body.ids); said(name, await platforms.nameOf(q), '签到', out); return out; }],
-    ['POST', 'platforms/:q/login', ({q, body}) => platforms.login(q, body.realm)],
+    ['POST', 'platforms/:q/login', ({q, body}) => platforms.login(q, {realm: body.realm, proxyUrl: body.proxyUrl})],
     ['GET', 'platforms/:q/login/:a', ({q, a}) => platforms.loginState(q, a)],
-    ['POST', 'platforms/:q/login/:a/callback', ({q, a, body}) => platforms.loginBack(q, a, body.url)],
+    ['DELETE', 'platforms/:q/login/:a', ({q, a}) => (platforms.loginCancel ? platforms.loginCancel(q, a) : {ok: true})],
+    ['POST', 'platforms/:q/login/:a/callback', ({q, a, body}) => platforms.loginBack(q, a, body.action ? body : body.url)],
     ['POST', 'channels', async ({body, name}) => {
       const platform = String(body.platform ?? ''), title = text(body.name, 60), models = modelList(body.models), tiers = planList(body.plans);
       if (!title) throw bad('给线路起个名字。');
+      if (platform === 'free-router' && freeRouter) {
+        const offered = new Set(await freeRouter.models()), strange = models.filter(model => !offered.has(model));
+        if (strange.length) throw bad(`免费聚合里没有 ${strange.slice(0, 3).join('、')}。`);
+        const row = await relay.createChannel({name: title, models, plans: tiers, base: freeRouter.gateway, key: freeRouter.key});
+        act(name, `建线路 ${title}：${tiers.length ? tiers.map(planName).join('、') : '未分级'}，${models.length} 个模型`);
+        await settings.syncAll(row.id);
+        return {channel: settings.lineExtra(row), unpriced: await relay.unpriced(models)};
+      }
       const pool = platforms.legacy(platform);
       if (pool && !pool.models) throw new HttpError(501, 'NOT_SUPPORTED', '这个平台的线路不能在这里建。');
       const offered = new Set(await platforms.models(platform)), strange = models.filter(model => !offered.has(model));
@@ -247,6 +323,13 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     ['PATCH', 'invites/:x', ({x, body, name}) => { const row = inviteRow(x), on = flag(body.enabled); links.prepare('UPDATE invites SET enabled = ? WHERE hash = ?').run(on ? 1 : 0, row.hash); act(name, `${on ? '启用' : '停用'}邀请码 …${row.tail}`); return inviteView({...row, enabled: on ? 1 : 0}); }],
     ['GET', 'invites/:x/people', ({x}) => links.prepare('SELECT username, at FROM joined WHERE invite = ? ORDER BY at DESC').all(inviteRow(x).hash).map(row => ({username: row.username, at: row.at}))],
     ['GET', 'channels', async () => (await relay.channels()).map(settings.lineExtra)],
+    ['POST', 'channels/plans', async ({body, name}) => {
+      const tier = String(body.tier ?? ''), enabled = flag(body.enabled);
+      const out = await relay.bulkChannelPlans({tier, enabled, ids: body.ids});
+      for (const id of out.updated) await settings.syncAll(id);
+      if (out.updated.length) act(name, `${enabled ? '全选' : '清空'}${planName(tier)}档（${out.updated.length} 条线路）`);
+      return {channels: (await relay.channels()).map(settings.lineExtra), updated: out.updated, skipped: out.skipped};
+    }],
     ['PATCH', 'channels/:n', async ({n, body, name}) => {
       const change = {};
       if (body.enabled !== undefined) change.enabled = flag(body.enabled);
@@ -288,7 +371,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       return {items: rows.slice(0, 50), next: rows.length > 50 ? rows[49].id : null};
     }],
     ['GET', 'services', services],
-  ].map(([method, shape, run, limit]) => ({method, run, limit, pattern: new RegExp(`^${shape.replace(/:n/g, '(?<n>[1-9]\\d{0,9})').replace(/:x/g, '(?<x>[0-9a-f]{16})').replace(/:t/g, '(?<t>free|plus|pro|max)').replace(/:p/g, '(?<p>[a-z]{1,20})').replace(/:q/g, '(?<q>[a-z][a-z0-9-]{0,39})').replace(/:a/g, '(?<a>[\\w.@-]{1,120})')}$`)}));
+  ].map(([method, shape, run, limit]) => ({method, run, limit, pattern: new RegExp(`^${shape.replace(/:n/g, '(?<n>[1-9]\\d{0,9})').replace(/:x/g, '(?<x>[0-9a-f]{16})').replace(/:t/g, `(?<t>${PLANS.map(plan => plan.id).join('|')})`).replace(/:p/g, '(?<p>[a-z]{1,20})').replace(/:q/g, '(?<q>[a-z][a-z0-9-]{0,39})').replace(/:id/g, '(?<id>[A-Za-z0-9][A-Za-z0-9._-]{0,79})').replace(/:a/g, '(?<a>[\\w.@-]{1,120})')}$`)}));
 
   async function api(req, res, url) {
     const at = url.pathname.slice(`${BASE}api/`.length), ip = String(req.headers['x-real-ip'] || req.socket.remoteAddress || '');
@@ -339,10 +422,62 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     res.end(req.method === 'HEAD' || req.headers['if-none-match'] === etag ? undefined : data);
   }
 
+  const nativeBridges = [
+    doubao && doubaoProxyKey && {prefix: '/doubao/v1/', owner: 'doubao', models: DOUBAO_MODELS, pool: doubao, key: doubaoProxyKey},
+    dot && dotProxyKey && {prefix: '/dot/v1/', owner: 'dot', models: DOT_MODELS, pool: dot, key: dotProxyKey},
+    cue && cueProxyKey && {prefix: '/cue/v1/', owner: 'cue', models: CUE_MODELS, pool: cue, key: cueProxyKey},
+    hark && harkProxyKey && {prefix: '/hark/v1/', owner: 'hark', models: HARK_MODELS, pool: hark, key: harkProxyKey},
+    flow && flowProxyKey && {prefix: '/flow/v1/', owner: 'flow', models: FLOW_MODELS, pool: flow, key: flowProxyKey},
+  ].filter(Boolean);
+
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://local');
       if (url.pathname === '/health') { db.prepare('SELECT 1').get(); res.end('ok'); return; }
+      // 原生协议号池内部 OpenAI 兼容桥（豆包 / Dot / Cue / Hark，仅配对应 *_PROXY_KEY 时开放；兼容非流式与 stream: true SSE）
+      const bridge = nativeBridges.find(b => url.pathname.startsWith(b.prefix));
+      if (bridge) {
+        const rawAuth = String(req.headers.authorization || '');
+        const auth = /^Bearer\s+/i.test(rawAuth) ? rawAuth.replace(/^Bearer\s+/i, '').trim() : String(req.headers['x-api-key'] || '').trim();
+        const x = Buffer.from(auth), y = Buffer.from(bridge.key);
+        if (x.length !== y.length || !crypto.timingSafeEqual(x, y)) throw new HttpError(401, 'UNAUTHORIZED', '口令不对。');
+        const sub = url.pathname.slice(bridge.prefix.length);
+        if (sub === 'models' && req.method === 'GET') {
+          res.writeHead(200, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
+          res.end(JSON.stringify({object: 'list', data: bridge.models.map(id => ({id, object: 'model', owned_by: bridge.owner}))}));
+          return;
+        }
+        if (sub === 'chat/completions' && req.method === 'POST') {
+          const reqBody = await readBody(req, 524_288);
+          const out = await bridge.pool.chatOpenAI(reqBody);
+          if (reqBody?.stream === true) {
+            const content = String(out?.choices?.[0]?.message?.content ?? '');
+            const base = {id: out.id, object: 'chat.completion.chunk', created: out.created, model: out.model};
+            res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive'});
+            res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {role: 'assistant', content: ''}, finish_reason: null}]})}\n\n`);
+            if (content) res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {content}, finish_reason: null}]})}\n\n`);
+            res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {}, finish_reason: 'stop'}], ...(reqBody.stream_options?.include_usage && out.usage ? {usage: out.usage} : {})})}\n\n`);
+            res.end('data: [DONE]\n\n');
+            return;
+          }
+          res.writeHead(200, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
+          res.end(JSON.stringify(out));
+          return;
+        }
+        if (sub === 'images/generations' && req.method === 'POST' && bridge.pool.generateImageOpenAI) {
+          const out = await bridge.pool.generateImageOpenAI(await readBody(req, 524_288));
+          res.writeHead(200, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
+          res.end(JSON.stringify(out));
+          return;
+        }
+        if ((sub === 'videos/generations' || sub === 'video/generations') && req.method === 'POST' && bridge.pool.generateVideoOpenAI) {
+          const out = await bridge.pool.generateVideoOpenAI(await readBody(req, 524_288));
+          res.writeHead(200, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
+          res.end(JSON.stringify(out));
+          return;
+        }
+        throw new HttpError(404, 'NOT_FOUND', '没有这个接口。');
+      }
       if (url.pathname === BASE.slice(0, -1)) { res.writeHead(308, {Location: BASE}); res.end(); return; }
       if (!url.pathname.startsWith(BASE)) throw new HttpError(404, 'NOT_FOUND', '没有这个页面。');
       if (!url.pathname.startsWith(`${BASE}api/`)) return await page(req, res, url);
@@ -357,7 +492,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       res.end(JSON.stringify({error: {code: known ? error.code : 'INTERNAL', message: known ? error.message : '出了点问题，请稍后再试。'}}));
     }
   });
-  server.requestTimeout = 90_000;
+  server.requestTimeout = 180_000;
   return {server, close: () => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); })};
 }
 
@@ -395,20 +530,39 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     return linkSeen.ready;
   };
+  const port = Number(env.PORT) || 8791;
+  const doubaoProxyKey = String(env.DOUBAO_PROXY_KEY || '').trim();
+  const doubao = createDoubaoPool({db, secret: env.DOUBAO_SECRET || token, gateway: doubaoProxyKey ? (env.DOUBAO_GATEWAY || `http://10.88.0.1:${port}/doubao`) : null, proxyKey: doubaoProxyKey || null});
+  const dotProxyKey = String(env.DOT_PROXY_KEY || '').trim();
+  const dot = createDotPool({db, secret: env.DOT_SECRET || token, gateway: dotProxyKey ? (env.DOT_GATEWAY || `http://10.88.0.1:${port}/dot`) : null, proxyKey: dotProxyKey || null});
+  const muse = createMusePool({db, secret: env.MUSE_SECRET || token, gateway: env.MUSE_PROXY_BASE || null, proxyKey: env.MUSE_PROXY_KEY || null});
+  const cueProxyKey = String(env.CUE_PROXY_KEY || '').trim();
+  const cue = createCuePool({db, secret: env.CUE_SECRET || token, gateway: cueProxyKey ? (env.CUE_GATEWAY || `http://10.88.0.1:${port}/cue`) : null, proxyKey: cueProxyKey || null});
+  const harkProxyKey = String(env.HARK_PROXY_KEY || '').trim();
+  const hark = createHarkPool({db, secret: env.HARK_SECRET || token, gateway: harkProxyKey ? (env.HARK_GATEWAY || `http://10.88.0.1:${port}/hark`) : null, proxyKey: harkProxyKey || null});
+  const flowProxyKey = String(env.FLOW_PROXY_KEY || '').trim();
+  const flow = createFlowPool({
+    db, secret: env.FLOW_SECRET || token,
+    gateway: flowProxyKey ? (env.FLOW_GATEWAY || `http://10.88.0.1:${port}/flow`) : null,
+    proxyKey: flowProxyKey || null,
+    upstreamBase: env.FLOW_UPSTREAM_BASE || null,
+    upstreamKey: env.FLOW_UPSTREAM_KEY || null,
+  });
+  const freeRouter = env.FREE_ROUTER_KEY ? createFreeRouterClient({base: env.FREE_ROUTER_BASE || 'http://10.88.0.1:8322', key: env.FREE_ROUTER_KEY, adminKey: env.FREE_ROUTER_ADMIN_KEY || env.FREE_ROUTER_KEY}) : null;
   // 第二个内核（CodeBuddy、Kiro）没配就当没有
-  const extraBase = env.EXTRA_CORE_BASE || 'http://10.88.0.1:8318', main = core ? createPlatforms({core, db, extra: [hubPool, aws, ...(qoder ? [qoder] : [])]}) : null;
+  const extraBase = env.EXTRA_CORE_BASE || 'http://10.88.0.1:8318', main = core ? createPlatforms({core, db, extra: [hubPool, aws, doubao, muse, dot, cue, hark, flow, ...(qoder ? [qoder] : [])]}) : null;
   const every = main && env.EXTRA_CORE_PASSWORD ? createRelayPlatforms({main, core: createCore({base: extraBase, password: env.EXTRA_CORE_PASSWORD}), db, gateway: extraBase}) : main;
-  const platforms = every && withWorkbuddy(every, hubPool);
+  const platforms = every && withFlow(withWorkbuddy(every, hubPool), flow);
   const app = createConsole({
-    linkReady,
+    linkReady, freeRouter, doubao, doubaoProxyKey, dot, dotProxyKey, cue, cueProxyKey, hark, harkProxyKey, flow, flowProxyKey,
     relay, db, core, gateway: coreBase, platforms, links: new DatabaseSync(env.LINK_DB || '/link/link.db'),
     pools: createPools([gptPool({dir: env.GPT_AUTHS || '/gpt'}), hubPool, aws]),
     services: serviceProbe({dataDir, backupDir: env.BACKUPS || '/backups', targets: [
       {id: 'relay', name: '中转站', url: `${base}/api/status`}, {id: 'link', name: '手机连接', url: linkHealth},
       {id: 'gpt', name: '平台内核', url: env.GPT_URL || 'http://10.88.0.1:8317/'}, {id: 'workbuddy', name: 'WorkBuddy 号池', url: `${hub}/health`},
+      ...(freeRouter ? [{id: 'free-router', name: '免费聚合网关', url: `${freeRouter.gateway.replace(/\/$/, '')}/health`}] : []),
       {id: 'aws', name: 'AWS 桥', url: env.AWS_URL || 'http://10.88.0.1:18765/v1/models'}, {id: 'site', name: '官网', url: env.SITE_URL || 'https://cle0726.cv/'}]}),
   });
-  const port = Number(env.PORT) || 8791;
   app.server.listen(port, () => console.log(`console on ${port}`));
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => app.close().then(() => process.exit(0)));
 }

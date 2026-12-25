@@ -22,6 +22,6 @@ RUN mkdir -p /out/licenses \
  && go build -trimpath -ldflags="-s -w" -buildmode=c-shared -o /out/cursor.so . \
  && cat LICENSE THIRD_PARTY_NOTICES.md DISCLAIMER.md > /out/licenses/cursor-cpa-plugin.LICENSE
 
-FROM docker.io/eceasy/cli-proxy-api:v8.1.37
+FROM docker.io/eceasy/cli-proxy-api:v8.1.38
 COPY --from=plugins /out/cpa-workbuddy.so /out/kiro.so /out/cursor.so /CLIProxyAPI/plugins/linux/amd64/
 COPY --from=plugins /out/licenses /CLIProxyAPI/licenses

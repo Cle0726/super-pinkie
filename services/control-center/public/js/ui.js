@@ -46,10 +46,11 @@ const ICONS = {
   link: 'M5 19c6 0 8-14 14-14M5 5h4v4H5zM15 15h4v4h-4z',
   upload: 'M12 16V4m-5 5 5-5 5 5M5 20h14',
   download: 'M12 4v12m-5-5 5 5 5-5M5 20h14',
+  plug: 'M9 3v5m6-5v5M7 8h10v3a5 5 0 0 1-10 0V8Zm5 8v5',
 };
 export const icon = (name) => s('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' }, s('path', { d: ICONS[name] }));
 
-export const PLAN_NAMES = { free: '免费', plus: 'Plus', pro: 'Pro', max: 'Max' };
+export const PLAN_NAMES = { free: '免费', plus: 'Plus', pro: 'Pro', max: 'Max', dev: '开发者' };
 export const planName = (p) => (p ? PLAN_NAMES[p] || p : '未开通');
 export const planTag = (p) => h('span', { class: `plan plan-${p || 'none'}` }, planName(p));
 
