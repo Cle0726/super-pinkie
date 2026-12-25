@@ -2,9 +2,10 @@ import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {aliasNativeSessionPanes, bootNativeSessionTools} from './helpers/native-session-tools-fixture.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {waitFirstFrame} from './helpers/browser-first-frame.mjs';
 
-const script = fileURLToPath(new URL('../ui/injections/laolao-session-tools.js', import.meta.url));
 const skin = fileURLToPath(new URL('../ui/injections/laolao-metre-skin.css', import.meta.url));
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 
@@ -12,7 +13,7 @@ const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 // metre-sidebar-e2e / tool-images-e2e (see tests/helpers/browser-first-frame.mjs).
 let browser;
 before(async () => {
-  browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+  browser = await launchRealBrowser(engine, playwright());
   await waitFirstFrame(browser, `metre-switch-e2e (${engine})`);
 }, {timeout: 120_000});
 after(async () => { await browser?.close(); });
@@ -22,11 +23,14 @@ test(`Metre saves the active composer’s strategy before a message can send (${
   try {
     page.setDefaultTimeout(12_000);
     await page.route('http://127.0.0.1:30114/**', route => route.fulfill({
-      contentType: 'text/html; charset=utf-8', body: '<html data-laolao-mode="metre"><body><openclaw-chat-pane active><div class="agent-chat__composer-combobox"><textarea></textarea></div><div class="agent-chat__composer-controls"><button class="chat-send-btn">发送</button></div></openclaw-chat-pane></body></html>',
+      contentType: 'text/html; charset=utf-8', body: '<html data-laolao-mode="metre"><body><div data-test-pane active><div class="agent-chat__composer-combobox"><textarea></textarea></div><div class="agent-chat__composer-controls"><button class="chat-send-btn">发送</button></div></div></body></html>',
     }));
     const composerKey = 'agent:metre:dashboard:active';
     await page.goto('http://127.0.0.1:30114/chat?session=agent:metre:dashboard:old');
+    await aliasNativeSessionPanes(page);
     await page.evaluate(key => {
+      localStorage.setItem('laolao:active-mode','metre');
+      localStorage.setItem('laolao.workspaceMode.v1','metre');
       document.querySelector('openclaw-chat-pane').state = {sessionKey: key};
       const qa = window.qa = {saved: 'dispatch', sends: [], requests: [], confirm: null};
       window.__laolaoSidebar = {gwRequest: async (method, params) => {
@@ -42,7 +46,8 @@ test(`Metre saves the active composer’s strategy before a message can send (${
       document.querySelector('.chat-send-btn').onclick = send;
       document.querySelector('textarea').onkeydown = event => { if (event.key === 'Enter') send(); };
     }, composerKey);
-    await page.addScriptTag({path: script});
+    await bootNativeSessionTools(page);
+    await page.evaluate(() => window.PinkieSessionTools.paintChips(true));
     await page.addStyleTag({path: skin});
     const solo = page.getByRole('radio', {name: 'Virtuoso'});
     await page.setViewportSize({width: 1440, height: 800});

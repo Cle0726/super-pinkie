@@ -63,8 +63,6 @@
         "laolao-sidebar-surface.css",
         "laolao-side-layout.css",
         "laolao-session-list.js",
-        "laolao-session-cards.js",
-        "laolao-session-tools.js",
         "laolao-session-board.js",
         "laolao-session-board-data.js"
       ]
@@ -188,8 +186,6 @@
         "laolao-metre-engine.css",
         "laolao-metre-engine.js",
         "laolao-metre-home.js",
-        "laolao-metre-workspace.js",
-        "laolao-metre-backstage.js",
         "laolao-metre-perm.css",
         "laolao-metre-perm.js"
       ]

@@ -236,15 +236,19 @@ test('A4-1: the ambient canvas stops drawing in Metre (not just hidden); Metre s
 });
 
 // ---------- A4-9 Baton / Virtuoso ----------
-test('A4-9: the switch shows only Baton｜Virtuoso; Chinese only in the tooltip and the i; toast is English', () => {
-  const source = read(INJ + 'laolao-session-tools.js');
-  const block = source.slice(source.indexOf('const BATON = ['), source.indexOf('function modeChip'));
-  assert.match(block, /label: 'Baton', tip: '指挥棒/);
-  assert.match(block, /label: 'Virtuoso', tip: '独奏/);
-  assert.match(block, /dataset\.pinkieTooltip = item\.tip/);
-  assert.match(block, /pinkie-baton__info/);
-  assert.match(block, /item\.label \+ ' · next turn' : item\.label/);
-  assert.doesNotMatch(block, /nextTurn\(/);
+test('A4-9: the switch shows only Baton｜Virtuoso; Chinese only in the tooltip and the i; toast is English', async () => {
+  const {nativeSessionToolsCode}=await import('./helpers/native-session-tools-fixture.mjs');
+  const source=await nativeSessionToolsCode();
+  const start=source.indexOf('aria-label`,`Baton / Virtuoso`');
+  const end=source.indexOf('aria-haspopup`,`menu`',start);
+  assert.ok(start>=0&&end>start,'native Baton render boundary');
+  const block=source.slice(start,end);
+  assert.match(source,/label:`Baton`,tip:`指挥棒/);
+  assert.match(source,/label:`Virtuoso`,tip:`独奏/);
+  assert.match(block,/dataset\.pinkieTooltip=[\w$]+\.tip/);
+  assert.match(block,/pinkie-baton__info/);
+  assert.match(block,/\.toast\([\w$]+\([\w$]+,`dispatch`,([\w$]+)\.value\)\?[\w$]+\(\)\?`\$\{\1\.label\} · next turn`:\1\.label:[\w$]+\)/);
+  assert.doesNotMatch(block,/这一轮已经在回了/);
 });
 
 // ---------- A4-10 引导语题库和换句 ----------
@@ -703,10 +707,10 @@ test('Metre 11-24 page moments: the count-in lifts the baton and lands the score
   assert.match(skin, /@media \(prefers-reduced-motion: reduce\) \{\n  [^\n]*\[data-metre-enter\] :is\(\.pk-metre-prompt__head, \.agent-chat__input, \.agent-chat__composer-controls\) \{ animation: none !important; \}/);
 });
 
-test('Metre 11-24 keys and backstage: one key language with every state in day and night, and a backstage band fed only by existing events and methods', async () => {
+test('Metre 11-24 keys and backstage: one key language with every state in day and night, and a backstage band fed only by existing events and methods', async t => {
   const head = read(INJ + 'laolao-head.fragment.html');
   assert.doesNotMatch(head, /<link[^>]+laolao-metre-keys\.css/);
-  assert.match(head, /<script defer src="\/laolao-metre-backstage\.js\?v=@hash"><\/script>/);
+  assert.doesNotMatch(head, /<script[^>]+laolao-metre-backstage\.js/);
   const {metreKeysRules} = await import('./helpers/metre-native-style-subsets.mjs');
   const rules = await metreKeysRules();
   const selectors = rules.map(rule => rule.selector || '');
@@ -724,18 +728,12 @@ test('Metre 11-24 keys and backstage: one key language with every state in day a
   assert.ok(rules.some(rule => rule.selector?.includes(':is([data-theme="dark"], [data-pinkie-night])') && rule.decl?.['--mk-wait']), '日夜两套');
   assert.ok(rules.every(rule => !rule.important?.length), '不加强制覆盖');
   for (const sel of selectors.filter(Boolean)) assert.ok(/html\[data-laolao-mode="metre"\]/.test(sel) || sel === '.pk-metre-backstage', '只在 Metre 下：' + sel);
-  const band = read(INJ + 'laolao-metre-backstage.js');
-  const code = band.replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.doesNotMatch(code, /setInterval|MutationObserver|window\.__\w+\s*=[^=]/, '不加定时器、观察器、全局名');
-  assert.match(code, /window\.addEventListener\('pinkie:run-view', render\);/, '刷新挂在 run-status 已有的节拍上');
-  assert.match(code, /UNSYNC_MS = 3000/, '两边不一致超过 3 秒才算不同步');
-  assert.match(code, /rpc\('pinkie\.engines\.status'/); assert.match(code, /__pinkieMetreBoardData\?\.data/); assert.match(code, /__pinkieRunStatus\?\.refresh/);
-  assert.match(code, /reloadHistory|chat\.history/, '同步 = 重拉 chat.history');
-  assert.match(code, /if \(!isMetre\(\)\) \{ if \(band\) band\.hidden = true; root\.removeAttribute\('data-metre-bs'\); closePop\(\); return; \}/, '只在 Metre 出现');
-  assert.match(code, /controls\.append\(band\)/, 'status is inside the composer');
+  const {assertNativeBackstageContract}=await import('./helpers/metre-native-backstage.mjs');
+  await assertNativeBackstageContract(t);
   assert.ok(!rules.some(rule => rule.selector?.includes('[data-metre-bs] .agent-chat__composer-shell') && rule.decl?.['margin-bottom'] === '24px'), 'the second-row reservation is removed');
-  assert.match(code, /view\.cells\.map\(chip\)/, 'all four details remain available');
-  assert.ok(code.includes("short: `引擎 ${voices.length}` + (bits.length ? ' · ' + (n('fail') && n('wait') ? bits.join(' · ') : bits[0]) : ''), pop: true"), '声部多了收成总数加要紧的：失败、等你同时有就两个数都留（18:06 预审第 1 条，19:50 改成字、不用符号，11-24 21:30 写全「1 失败 · 1 等你」），否则留最要紧的一项（16:10 打回第 4 条），点开看明细');
+  // The active pane's engine RPC, board bridge, resync chat.history and
+  // both 3s/2s alignment windows are exercised by metre-backstage-sync and
+  // metre-bar-e2e on the actual installed native owner.
   const seg = rules.find(rule => rule.selector?.endsWith('.pk-bs__seg > span'))?.decl;
   assert.deepEqual(seg, {'min-width':'0px','overflow-x':'hidden','overflow-y':'hidden','text-overflow':'ellipsis','line-height':'16px'}, '格子放不下时省略号，不挤出格子；行高装得下中文字头');
   assert.ok(rules.some(rule => rule.selector?.endsWith('.shell:not(.shell--nav-drawer-open) > .shell-nav-backdrop') && rule.decl?.display === 'none'), '收着的导航遮罩不占位置');

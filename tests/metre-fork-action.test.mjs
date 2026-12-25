@@ -30,7 +30,7 @@ async function nativeCardCss() {
 }
 const RULE = /^html\[data-laolao-mode="metre"\][^\n{]*\.chat-group\.assistant > \.chat-group-messages \{ position: relative; \}[^\n]*\n/m;
 
-test('Metre：分叉键挪到页脚行的规则只在 Metre 下生效，不用 !important、不嵌套 :has()、不再用正文浮动占位', async () => {
+test('Metre：分叉键挪到页脚行的规则只在 Metre 下生效，不用 !important、不嵌套 :has()、不再用正文浮动占位', {timeout:90000}, async t => {
   const css = inj('laolao-metre-skin.css');
   const rule = css.match(RULE);
   assert.ok(rule, '找不到 Metre 下把分叉键挪到页脚行的规则');
@@ -42,7 +42,11 @@ test('Metre：分叉键挪到页脚行的规则只在 Metre 下生效，不用 !
   assert.doesNotMatch(rule[0], /:has\([^)]*:has\(/, ':has() 不能嵌套，浏览器会把整条规则丢掉');
   assert.doesNotMatch(css, /pinkie-fork-action\) > \.chat-text::before/, '正文开头的浮动占位会改静止排版，不能再用');
   // 非 Metre 的键改挂回答下方操作栏（fork-btn-no-overlap）；Metre 下 session-cards.js 仍把键留在气泡里，session-cards.css 的页脚规则只认页脚里的键，碰不到 Metre。
-  assert.match(inj('laolao-session-cards.js'), /getAttribute\('data-laolao-mode'\) === 'metre'/, 'Metre 下键必须留在气泡里');
+  const {nativeCardPage}=await import('./helpers/native-session-cards.mjs');
+  const {page}=await nativeCardPage(t,{scene:'metre-board'});
+  const button=page.locator('.chat-bubble > .pinkie-fork-action').first();
+  await button.waitFor({state:'attached'});
+  assert.ok(await button.evaluate(el=>el.parentElement.matches('.chat-bubble')&&document.documentElement.dataset.laolaoMode==='metre'),'Metre 下键必须留在气泡里');
   const cards=await nativeCardCss();
   for (const line of cards.split('\n').filter((l) => /chat-group-footer/.test(l))) for (const sel of line.split('{')[0].split(',').filter((s) => /chat-group-footer/.test(s))) assert.match(sel, /\.chat-group-footer \.pinkie-fork-action/, '内核共用卡片样式只许给页脚里的键写样式');
   assert.doesNotMatch(cards, /\.chat-group-footer\s*\{|\.chat-group-footer-actions/, '内核共用卡片样式不改页脚行本身，Metre 的 padding-right 排法不受影响');
