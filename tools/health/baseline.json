@@ -1,6 +1,6 @@
 {
   "injectionTotals": {
-    "important": 4093,
+    "important": 4038,
     "importantIndirect": 7,
     "mutationObserverRefs": 10,
     "mutationObservers": 19,
@@ -367,7 +367,7 @@
     "ui/injections/laolao-head.fragment.html": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 85,
+      "lines": 82,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -616,32 +616,6 @@
       "importantIndirect": 0,
       "lines": 1245,
       "mutationObserverRefs": 1,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-mode-transition-fx.css": {
-      "important": 5,
-      "importantIndirect": 0,
-      "lines": 307,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-mode-transition-fx.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 1246,
-      "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
       "setIntervalRefs": 0,
@@ -1326,19 +1300,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-tool-stream.css": {
-      "important": 50,
-      "importantIndirect": 0,
-      "lines": 261,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-tool-stream.js": {
       "important": 0,
       "importantIndirect": 0,
@@ -1420,7 +1381,7 @@
     "ui/injections/regions.json": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 256,
+      "lines": 253,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,

@@ -27,12 +27,12 @@ test('user settings model picker wraps brand row and highlights selected model',
   assert.match(js, /setAttribute\("aria-selected",\s*String\(on\)\)/);
 });
 
-test('mode transition fx guards webgl context loss and hidden-window covered deadlock', () => {
-  const js = read('ui/injections/laolao-mode-transition-fx.js');
-  assert.match(js, /if \(s\?\.lost\)\s*\{\s*cleanup\(\);\s*return;\s*\}/);
-  assert.match(js, /addEventListener\('visibilitychange',\s*onVisibility\)/);
-  assert.match(js, /removeEventListener\('visibilitychange',\s*onVisibility\)/);
-  assert.match(js, /coveredTimer\s*=\s*root\.setTimeout\(resolveCovered,/);
+test('mode transition fx guards webgl context loss and hidden-window covered deadlock', {timeout:120_000}, async t => {
+  const {nativeFxPage,transitionGuard}=await import('./helpers/native-mode-transition.mjs');
+  const page=await nativeFxPage(t);
+  for(const kind of ['contextloss','hidden','coverage-timeout']){
+    assert.deepEqual(await transitionGuard(page,kind),{result:'rejected',removed:true,count:0,listenerBefore:1,listenerAfter:0,coverCancelled:true},kind+' releases the switcher fallback and resident overlay');
+  }
 });
 
 test('side-by-side status polling latches unsupported on unknown method', () => {
