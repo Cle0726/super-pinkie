@@ -1,16 +1,16 @@
 {
   "injectionTotals": {
-    "important": 4093,
+    "important": 4032,
     "importantIndirect": 7,
     "mutationObserverRefs": 10,
-    "mutationObservers": 19,
+    "mutationObservers": 18,
     "observeUnclear": 3,
     "setIntervalRefs": 5,
-    "setIntervals": 19,
+    "setIntervals": 17,
     "subtreeObserverCalls": 0,
-    "windowGlobals": 54,
+    "windowGlobals": 50,
     "windowGlobalsIndirect": 1,
-    "windowGlobalsPerFileSum": 57
+    "windowGlobalsPerFileSum": 53
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -39,32 +39,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-artifacts.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 718,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 1,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-ask-user.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 276,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 1,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-body.fragment.html": {
       "important": 0,
       "importantIndirect": 0,
@@ -89,32 +63,6 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-checkpoint.css": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 31,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-checkpoint.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 247,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-classic-shell.css": {
@@ -367,7 +315,7 @@
     "ui/injections/laolao-head.fragment.html": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 85,
+      "lines": 78,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -381,45 +329,6 @@
       "important": 13,
       "importantIndirect": 0,
       "lines": 94,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-immersion.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 182,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 1,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-laser-pointer.js": {
-      "important": 6,
-      "importantIndirect": 0,
-      "lines": 846,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-learning-library.css": {
-      "important": 55,
-      "importantIndirect": 0,
-      "lines": 153,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -1420,7 +1329,7 @@
     "ui/injections/regions.json": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 256,
+      "lines": 249,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
