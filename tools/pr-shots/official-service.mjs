@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// 「官方服务」登录卡片截图：真的 settings-user.css / 原生 Core 样式 / official-service.js + model-setup.js，网关用桩。
+// 「官方服务」登录卡片截图：原生 Core 常用设置样式 / official-service.js + 原生 model setup，网关用桩。
 // 约定照 tools/pr-shots/minimal.mjs：node <脚本> --out <目录>，写 PNG + <目录>/shots.jsonl。不连网关、不碰用户会话。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
-import {mountControlStyles} from '../../tests/helpers/control-ui-native.mjs';
+import {bootControlUi, mountControlStyles} from '../../tests/helpers/control-ui-native.mjs';
+import {settingsUserStyles} from '../../tests/helpers/settings-user-style.mjs';
 import {PLANS} from '../../services/cloud-link/membership.mjs';
 
 const args = process.argv.slice(2);
@@ -14,8 +15,8 @@ const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
 fs.mkdirSync(out, {recursive: true});
 const read = name => fs.readFileSync(fileURLToPath(new URL(`../../ui/injections/${name}`, import.meta.url)), 'utf8');
-const CSS = ['laolao-page-tools.css', 'laolao-settings-user.css', 'laolao-membership.css'].map(read);
-const JS = ['laolao-page-tools.js', 'laolao-model-setup.js', 'laolao-official-service.js'].map(read);
+const MEMBERSHIP_CSS = read('laolao-membership.css');
+const JS = ['laolao-page-tools.js', 'laolao-official-service.js'].map(read);
 
 const account = {loggedIn: true, username: 'studio01', modelCount: 8, isDefault: true, points: 999, expired: false, message: ''};
 const plans = PLANS.map(({id, name, times, models}) => ({id, name, times, models}));
@@ -63,22 +64,34 @@ const page = theme => `<!doctype html><html ${theme}><head><meta charset="utf-8"
 const chat = theme => `<!doctype html><html ${theme}><head><meta charset="utf-8"></head><body style="margin:0;min-height:100vh;display:flex;flex-direction:column;justify-content:flex-end;background:${theme ? '#1b141a' : '#fcf0f3'}">
   <div style="max-width:720px;width:100%;margin:0 auto;padding:0 16px 24px;box-sizing:border-box"><div class="agent-chat__input" style="height:56px;border-radius:28px;background:${theme ? '#2b2329' : '#fff'}"></div></div></body></html>`;
 
-const engine = process.env.PINKIE_SHOTS_ENGINE || 'chromium';
+const engine = process.env.PINKIE_SHOTS_ENGINE || process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 const browser = await playwright()[engine].launch({headless: true, ...(process.env.PINKIE_SHOTS_CHANNEL ? {channel: process.env.PINKIE_SHOTS_CHANNEL} : {})});
 const lines = [];
 try {
   for (const [label, theme] of [['day', 'data-theme-mode="light"'], ['night', 'data-theme-mode="dark" data-pinkie-night']]) {
     for (const [scene, data] of Object.entries(SCENES)) {
       for (const width of ['login', 'account', 'phoneOn', 'free', 'plans', 'signupOpen', 'signupCode', 'forgot'].includes(scene) ? [1100, 420] : [1100]) {
-        const p = await browser.newPage({viewport: {width, height: data.act === 'plans' || data.act === 'redeem' ? 900 : data.phone || data.status.membership ? 820 : 560}});
+        const p = await browser.newPage({serviceWorkers: 'block', viewport: {width, height: data.act === 'plans' || data.act === 'redeem' ? 900 : data.phone || data.status.membership ? 820 : 560}});
+        const pageErrors = [];
+        p.on('pageerror', error => pageErrors.push(error.message));
         p.setDefaultTimeout(8000);
+        await p.route('**/*', route => route.abort());
         await p.route('http://127.0.0.1:30131/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: data.composer ? chat(theme) : page(theme)}));
-        await p.goto('http://127.0.0.1:30131/settings/general');
-        for (const content of CSS) await p.addStyleTag({content});
-        await mountControlStyles(p);
-        for (const content of [stub(data), ...JS]) await p.addScriptTag({content});
-        if (data.composer) await p.waitForSelector('#pinkie-usage-notice');
-        else {
+        // A single-segment settings fixture keeps native relative asset URLs rooted at /assets/.
+        await p.goto('http://127.0.0.1:30131/settings');
+        // Keep settings-owner rules before Product membership overrides, then
+        // boot the real Core bundle exactly as in the native model setup fixture.
+        await p.addStyleTag({content: await settingsUserStyles(p)});
+        await p.addStyleTag({content: MEMBERSHIP_CSS});
+        if (data.composer) {
+          // Notification-only fixture has no model-setup surface; do not boot
+          // the unrelated app mode registry. Preserve its original isolated CSS.
+          await mountControlStyles(p);
+          for (const content of [stub(data), ...JS]) await p.addScriptTag({content});
+          await p.waitForSelector('#pinkie-usage-notice');
+        } else {
+          for (const content of [stub(data), ...JS]) await p.addScriptTag({content});
+          await bootControlUi(p, () => typeof window.__pinkieModelSetup?.mount === 'function');
           await p.evaluate(() => { const host = document.getElementById('host'); window.Pinkie.official.mount(host); window.__pinkieModelSetup.mount(host); });
           await p.waitForSelector('#pinkie-official-service button');
         }
@@ -123,6 +136,7 @@ try {
         if (data.phone) await p.getByRole('switch', {name: '手机连接'}).waitFor();
         await p.evaluate(() => document.fonts.ready);
         await p.waitForTimeout(250);
+        if (pageErrors.length) throw new Error(`official-service ${scene}/${width}/${label}: ${pageErrors.join('; ')}`);
         const name = `official-service-${scene}-${width}-${label}`;
         const buf = await p.screenshot({path: path.join(out, `${name}.png`)});
         await p.close();

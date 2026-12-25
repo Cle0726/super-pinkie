@@ -6,7 +6,6 @@
     "laolao-classic-shell.css",
     "laolao-night.css",
     "laolao-redesign.css",
-    "laolao-ui-subtraction.css",
     "laolao-motion-system.css",
     "laolao-icons.css",
     "laolao-metre-skin.css",
@@ -28,12 +27,10 @@
         "laolao-quiet.js",
         "laolao-tuning.js",
         "laolao-icons.css",
-        "laolao-icons.js",
         "laolao-native.js",
         "laolao-theme.css",
         "laolao-classic-shell.css",
         "laolao-classic-shell.js",
-        "laolao-ui-subtraction.css",
         "laolao-redesign.css",
         "laolao-perf.js",
         "laolao-divider.css",
@@ -67,7 +64,6 @@
         "laolao-sidebar-surface.css",
         "laolao-side-layout.css",
         "laolao-session-list.js",
-        "laolao-session-cards.css",
         "laolao-session-cards.js",
         "laolao-session-tools.js",
         "laolao-session-board.js",
@@ -84,8 +80,7 @@
       "files": [
         "laolao-mode-switcher.js",
         "laolao-mode-transition-fx.css",
-        "laolao-mode-transition-fx.js",
-        "laolao-mode-menu-fx.css"
+        "laolao-mode-transition-fx.js"
       ]
     },
     {
@@ -115,7 +110,6 @@
         "laolao-composer-tray.js",
         "laolao-composer-shot.js",
         "laolao-context-compact.js",
-        "laolao-queue-steer.js",
         "laolao-deep-think.js",
         "laolao-web-gpt-collab.js"
       ]
@@ -135,21 +129,16 @@
         "laolao-tool-rows.css",
         "laolao-tool-stream.css",
         "laolao-tool-stream.js",
-        "laolao-tool-images.css",
-        "laolao-rich.css", "laolao-rich.js",
-        "laolao-openui.css", "laolao-openui.js", "vendor/openui/lang-core.js",
+        "vendor/openui/lang-core.js",
         "laolao-message-actions.css",
         "laolao-message-actions.js",
         "laolao-checkpoint.css",
         "laolao-checkpoint.js",
         "laolao-artifacts.css",
         "laolao-artifacts.js",
-        "laolao-desktop-apps.js",
         "laolao-phrases.js",
         "laolao-link-viewer.js",
         "laolao-resume.js",
-        "laolao-thread-events.js",
-        "laolao-selection-actions.js",
         "laolao-run-status.css",
         "laolao-run-status.js",
         "laolao-run-notify.js",
@@ -161,7 +150,6 @@
         "laolao-cle-ink.js",
         "laolao-cle-kit.js",
         "laolao-cle-steps.js",
-        "laolao-usage-stats.js",
         "laolao-skill-install.css",
         "laolao-skill-install.js",
         "laolao-side-by-side.js"
@@ -178,9 +166,8 @@
         ".laolao-update-dialog"
       ],
       "files": [
-        "laolao-page-tools.css", "laolao-page-tools.js", "laolao-settings-user.css",
-        "laolao-settings-user.js",
-        "laolao-model-setup.js", "laolao-membership.css", "laolao-official-service.js",
+        "laolao-page-tools.js", "laolao-settings-user.js",
+        "laolao-membership.css", "laolao-official-service.js",
         "laolao-memory.css",
         "laolao-memory.js",
         "laolao-material-preview.js",
@@ -207,7 +194,6 @@
         "laolao-metre-cat.js",
         "laolao-metre-home.js",
         "laolao-metre-workspace.js",
-        "laolao-metre-prefs.js",
         "laolao-metre-keys.css",
         "laolao-metre-backstage.js",
         "laolao-metre-list.js",
@@ -239,7 +225,6 @@
       ],
       "files": [
         "laolao-study-desk.css",
-        "laolao-desk-reward.css",
         "laolao-learning-stage.css",
         "laolao-learning-library.css"
       ]
@@ -277,7 +262,6 @@
         "laolao-companion.js",
         "laolao-buddy-rig.js",
         "laolao-immersion.js",
-        "laolao-startup-home.css",
         "laolao-startup-home.js",
         "laolao-splash.css",
         "laolao-splash.js",

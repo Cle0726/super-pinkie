@@ -1,7 +1,7 @@
 // K8-1 30-second disconnect/reconnect end-to-end test (briefs/cle-core-1120/METRE-NEXT.md K8-1).
 // Covers real backend (thread-events, thread-lifecycle, pending-requests, session-replacement,
-// thread-runtime, metre-board) + real frontend (laolao-thread-events.js, laolao-metre-board.js,
-// laolao-metre-board-data.js) over an isolated loopback mock gateway (port 0, never 18789).
+// thread-runtime, metre-board) + the installed C.le. thread-events boot and
+// the real Metre board consumers (laolao-metre-board.js, laolao-metre-board-data.js) over an isolated loopback mock gateway (port 0, never 18789).
 //
 // Asserts:
 //   1. Real >= 30s wall-clock disconnect and reconnect without losing cursor or crashing.
@@ -9,15 +9,13 @@
 //   3. All events emitted during the 30s outage are replayed via afterSequence delta (and snapshot when evicted).
 //   4. All three session_replaced causes (compaction, midnight_rollover, new_session) render frontend
 //      explanations matching the backend events 1-to-1, with no brand words added.
-//   5. Real browser (Playwright) verification follows the repository's browser test pattern (skips cleanly
-//      only when Playwright is unavailable locally; runs on CI).
+//   5. The real packaged module wins ownership without any legacy thread-events asset.
 import {after, before, test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import vm from 'node:vm';
 import {fileURLToPath} from 'node:url';
 import {createThreadEventStore} from '../services/mode-architecture/thread-events.mjs';
 import {createThreadLifecycleTracker} from '../services/mode-architecture/thread-lifecycle.mjs';
@@ -26,11 +24,14 @@ import {registerThreadRuntime} from '../services/mode-architecture/thread-runtim
 import {registerMetreBoard} from '../services/mode-architecture/metre-board.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 import {waitFirstFrame} from './helpers/browser-first-frame.mjs';
+import {installRealControlUi, openRealScenePage, startRealUiServer} from './visual/lib/real-harness.mjs';
 
 const REPO = fileURLToPath(new URL('../', import.meta.url));
 const injPath = (name) => path.join(REPO, 'ui/injections', name);
 const readInj = (name) => fs.readFileSync(injPath(name), 'utf8');
 
+let installed;
+let nativeEntry;
 const PARENT = 'agent:metre:k8-reconnect-30s';
 const WORKER = 'agent:project:pinkie-child:k8-worker';
 const DISCONNECT_MS = 30_000;
@@ -182,9 +183,14 @@ async function createIsolatedBackend(t, {maxItems = 128, replayMode = 'plugin-on
   // Loopback HTTP mock gateway server (/rpc and /chat for browser tests).
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
+    if (req.method === 'GET' && url.pathname.startsWith('/assets/')) {
+      const target = path.join(installed.controlUiDir, 'assets', path.basename(url.pathname));
+      const type = target.endsWith('.css') ? 'text/css' : 'text/javascript';
+      if (fs.existsSync(target)) {res.writeHead(200, {'content-type': type}); res.end(fs.readFileSync(target)); return;}
+    }
     if (req.method === 'GET' && url.pathname === '/chat') {
       res.writeHead(200, {'content-type': 'text/html; charset=utf-8'});
-      res.end(`<!doctype html><html data-laolao-mode="metre"><head><meta charset="utf-8"></head><body style="margin:0">
+      res.end(`<!doctype html><html data-laolao-mode="metre"><head><meta charset="utf-8"><script type="module" src="${nativeEntry}"></script></head><body style="margin:0">
 <div class="shell" style="display:flex;height:100vh"><aside class="sidebar shell-nav" style="width:260px;flex:none"><div class="laolao-session-controls"></div></aside>
 <main style="flex:1;display:flex;flex-direction:column"><div class="chat-thread" style="flex:1"><div data-pinkie-compaction="${PARENT}"></div></div><div class="agent-chat__input" style="height:90px"></div></main></div></body></html>`);
       return;
@@ -287,423 +293,6 @@ async function createIsolatedBackend(t, {maxItems = 128, replayMode = 'plugin-on
   };
 }
 
-// ---------------------------------------------------------------------------------------------
-// Minimal real-DOM harness for running real ui/injections/*.js in Node without Playwright.
-// ---------------------------------------------------------------------------------------------
-function createDomHarness({sessionKey, origin}) {
-  const timers = new Set();
-  const winListeners = new Map();
-  const docListeners = new Map();
-
-  class FakeClassList {
-    constructor(el) { this.el = el; this.set = new Set(); }
-    _sync(str) { this.set = new Set(String(str || '').trim().split(/\s+/).filter(Boolean)); }
-    add(...names) { for (const n of names) if (n) this.set.add(n); }
-    remove(...names) { for (const n of names) this.set.delete(n); }
-    toggle(name, force) {
-      const on = force === undefined ? !this.set.has(name) : Boolean(force);
-      if (on) this.set.add(name); else this.set.delete(name);
-      return on;
-    }
-    contains(name) { return this.set.has(name); }
-    toString() { return [...this.set].join(' '); }
-  }
-
-  class FakeElement {
-    constructor(tagName) {
-      this.nodeType = 1;
-      this.tagName = String(tagName || 'div').toUpperCase();
-      this.attributes = new Map();
-      this.dataset = new Proxy({}, {
-        get: (_, prop) => this.attributes.get('data-' + String(prop).replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())),
-        set: (_, prop, val) => {
-          this.attributes.set('data-' + String(prop).replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()), String(val));
-          return true;
-        },
-        deleteProperty: (_, prop) => {
-          this.attributes.delete('data-' + String(prop).replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()));
-          return true;
-        },
-      });
-      this.classList = new FakeClassList(this);
-      this.style = {setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; }};
-      this.children = [];
-      this.parentElement = null;
-      this.hidden = false;
-      this.disabled = false;
-      this._text = '';
-      this._html = '';
-      this._listeners = new Map();
-      this.scrollTop = 0;
-      this.offsetTop = 0;
-      this.offsetHeight = 24;
-    }
-    get id() { return this.attributes.get('id') || ''; }
-    set id(v) { this.attributes.set('id', String(v)); }
-    contains(element) {
-      for (let n = element; n; n = n.parentElement) if (n === this) return true;
-      return false;
-    }
-    get className() { return this.classList.toString(); }
-    set className(v) { this.classList._sync(v); }
-    get isConnected() {
-      let cur = this;
-      while (cur) { if (cur === document.documentElement) return true; cur = cur.parentElement; }
-      return false;
-    }
-    get textContent() {
-      if (this.children.length) return this.children.map((c) => c.textContent).join('');
-      if (this._html) return this._html.replace(/<[^>]+>/g, '');
-      return this._text;
-    }
-    set textContent(v) {
-      this.children = [];
-      this._html = '';
-      this._text = String(v ?? '');
-    }
-    get innerHTML() { return this._html; }
-    set innerHTML(html) {
-      this.children = [];
-      this._text = '';
-      this._html = String(html ?? '');
-      // Parse simple nested elements needed by laolao-metre-board.js / data.js / thread-events.js.
-      parseSimpleHtmlInto(this, this._html);
-    }
-    setAttribute(name, value) {
-      const k = String(name);
-      const v = String(value);
-      this.attributes.set(k, v);
-      if (k === 'class') this.classList._sync(v);
-      notifyAttrObservers(this, k);
-    }
-    getAttribute(name) { return this.attributes.has(name) ? this.attributes.get(name) : null; }
-    hasAttribute(name) { return this.attributes.has(name); }
-    removeAttribute(name) { this.attributes.delete(name); notifyAttrObservers(this, name); }
-    append(...nodes) {
-      for (const n of nodes) {
-        if (typeof n === 'string') { this._text += n; continue; }
-        if (!n) continue;
-        if (n.parentElement) n.remove();
-        n.parentElement = this;
-        this.children.push(n);
-      }
-    }
-    prepend(...nodes) {
-      for (const n of [...nodes].reverse()) {
-        if (!n || typeof n === 'string') continue;
-        if (n.parentElement) n.remove();
-        n.parentElement = this;
-        this.children.unshift(n);
-      }
-    }
-    replaceChildren(...nodes) {
-      for (const c of this.children) c.parentElement = null;
-      this.children = [];
-      this._html = '';
-      this._text = '';
-      this.append(...nodes);
-    }
-    replaceWith(next) {
-      if (!this.parentElement) return;
-      const siblings = this.parentElement.children;
-      const idx = siblings.indexOf(this);
-      if (idx >= 0) {
-        if (next.parentElement) next.remove();
-        next.parentElement = this.parentElement;
-        siblings[idx] = next;
-        this.parentElement = null;
-      }
-    }
-    remove() {
-      if (!this.parentElement) return;
-      const siblings = this.parentElement.children;
-      const idx = siblings.indexOf(this);
-      if (idx >= 0) siblings.splice(idx, 1);
-      this.parentElement = null;
-    }
-    get lastChild() { return this.children.at(-1) || null; }
-    addEventListener(type, fn) {
-      if (!this._listeners.has(type)) this._listeners.set(type, []);
-      this._listeners.get(type).push(fn);
-    }
-    removeEventListener(type, fn) {
-      const list = this._listeners.get(type);
-      if (!list) return;
-      const idx = list.indexOf(fn);
-      if (idx >= 0) list.splice(idx, 1);
-    }
-    getBoundingClientRect() { return {left: 0, right: 260, top: 0, bottom: 900, width: 260, height: 900}; }
-    focus() {}
-    matches(selector) { return matchesSelector(this, selector); }
-    closest(selector) {
-      let cur = this;
-      while (cur) { if (matchesSelector(cur, selector)) return cur; cur = cur.parentElement; }
-      return null;
-    }
-    querySelectorAll(selector) {
-      const out = [];
-      const walk = (node) => {
-        for (const child of node.children) {
-          if (matchesSelector(child, selector)) out.push(child);
-          walk(child);
-        }
-      };
-      walk(this);
-      return out;
-    }
-    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
-  }
-
-  function parseSimpleHtmlInto(parent, html) {
-    // Lightweight parser for tag structure created by metre-board & thread-events (nested tags + attributes + text).
-    const stack = [parent];
-    const tokenRe = /<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)([^>]*)>|([^<]+)/g;
-    const voidTags = new Set(['br', 'hr', 'img', 'input', 'meta', 'link', 'path', 'circle', 'rect']);
-    let m;
-    while ((m = tokenRe.exec(html)) !== null) {
-      const cur = stack.at(-1);
-      if (m[1]) {
-        const closing = m[1].toUpperCase();
-        for (let i = stack.length - 1; i > 0; i -= 1) {
-          if (stack[i].tagName === closing) { stack.length = i; break; }
-        }
-      } else if (m[2]) {
-        const tag = m[2];
-        const attrs = m[3] || '';
-        const selfClosing = /\/\s*$/.test(attrs) || voidTags.has(tag.toLowerCase());
-        const el = new FakeElement(tag);
-        const attrRe = /([a-zA-Z0-9_:-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'))?/g;
-        let am;
-        while ((am = attrRe.exec(attrs)) !== null) {
-          const name = am[1];
-          if (name === '/') continue;
-          const val = am[2] ?? am[3] ?? '';
-          if (name === 'class') el.classList._sync(val);
-          else el.attributes.set(name, val);
-        }
-        el.parentElement = cur;
-        cur.children.push(el);
-        if (!selfClosing) stack.push(el);
-      } else if (m[4]) {
-        const text = m[4];
-        if (cur === parent && cur.children.length === 0) cur._text += text;
-        else if (cur !== parent) cur._text += text;
-      }
-    }
-  }
-
-  function matchesSimple(el, part) {
-    let rest = part.trim();
-    if (!rest) return false;
-    const tagMatch = /^([a-zA-Z][a-zA-Z0-9-]*)/.exec(rest);
-    if (tagMatch) {
-      if (el.tagName !== tagMatch[1].toUpperCase()) return false;
-      rest = rest.slice(tagMatch[0].length);
-    }
-    const tokenRe = /#([a-zA-Z0-9_-]+)|\.([a-zA-Z0-9_-]+)|\[([a-zA-Z0-9_-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/g;
-    let m;
-    let consumed = 0;
-    while ((m = tokenRe.exec(rest)) !== null) {
-      consumed += m[0].length;
-      if (m[1]) { if (el.id !== m[1]) return false; }
-      else if (m[2]) { if (!el.classList.contains(m[2])) return false; }
-      else if (m[3]) {
-        const attrVal = el.getAttribute(m[3]);
-        if (attrVal === null) return false;
-        const expected = m[4] ?? m[5] ?? m[6];
-        if (expected !== undefined && attrVal !== expected) return false;
-      }
-    }
-    return consumed === rest.length;
-  }
-
-  function matchesChain(el, selector) {
-    const parts = selector.trim().split(/\s+/).filter(Boolean);
-    if (!parts.length) return false;
-    if (!matchesSimple(el, parts.at(-1))) return false;
-    let cur = el.parentElement;
-    for (let i = parts.length - 2; i >= 0; i -= 1) {
-      while (cur && !matchesSimple(cur, parts[i])) cur = cur.parentElement;
-      if (!cur) return false;
-      cur = cur.parentElement;
-    }
-    return true;
-  }
-
-  function matchesSelector(el, selector) {
-    return String(selector || '').split(',').some((s) => matchesChain(el, s));
-  }
-
-  const observers = [];
-  function notifyAttrObservers(target, attrName) {
-    for (const obs of observers) {
-      if (obs.target === target && (!obs.filter || obs.filter.includes(attrName))) {
-        queueMicrotask(() => obs.cb([{type: 'attributes', target, attributeName: attrName}]));
-      }
-    }
-  }
-  class FakeMutationObserver {
-    constructor(cb) { this.cb = cb; }
-    observe(target, opts = {}) {
-      this.target = target;
-      this.filter = Array.isArray(opts.attributeFilter) ? opts.attributeFilter : null;
-      observers.push(this);
-    }
-    disconnect() {
-      const idx = observers.indexOf(this);
-      if (idx >= 0) observers.splice(idx, 1);
-    }
-  }
-
-  class FakeEvent {
-    constructor(type, init = {}) {
-      this.type = type;
-      this.detail = init.detail;
-    }
-  }
-
-  const documentElement = new FakeElement('html');
-  documentElement.setAttribute('data-laolao-mode', 'metre');
-  const body = new FakeElement('body');
-  documentElement.append(body);
-  const shell = new FakeElement('div');
-  shell.className = 'shell';
-  const sidebar = new FakeElement('aside');
-  sidebar.className = 'sidebar shell-nav';
-  const controls = new FakeElement('div');
-  controls.className = 'laolao-session-controls';
-  sidebar.append(controls);
-  const main = new FakeElement('main');
-  const threadEl = new FakeElement('div');
-  threadEl.className = 'chat-thread';
-  const compactionSlot = new FakeElement('div');
-  compactionSlot.setAttribute('data-pinkie-compaction', sessionKey);
-  threadEl.append(compactionSlot);
-  main.append(threadEl);
-  shell.append(sidebar, main);
-  body.append(shell);
-
-  const document = {
-    readyState: 'complete',
-    documentElement,
-    body,
-    activeElement: null,
-    createElement: (tag) => new FakeElement(tag),
-    getElementById: (id) => documentElement.querySelector(`#${id}`),
-    querySelector: (sel) => documentElement.querySelector(sel),
-    querySelectorAll: (sel) => documentElement.querySelectorAll(sel),
-    addEventListener(type, fn) {
-      if (!docListeners.has(type)) docListeners.set(type, []);
-      docListeners.get(type).push(fn);
-    },
-    dispatchEvent(ev) {
-      for (const fn of [...(docListeners.get(ev.type) || [])]) fn(ev);
-      return true;
-    },
-  };
-
-  const conn = {online: true, attempt: 0};
-  const trackedSetTimeout = (fn, ms, ...args) => {
-    const id = setTimeout(() => { timers.delete(id); fn(...args); }, ms, ...args);
-    timers.add(id);
-    return id;
-  };
-  const trackedClearTimeout = (id) => { timers.delete(id); clearTimeout(id); };
-
-  const location = {href: `${origin}/chat?session=${encodeURIComponent(sessionKey)}`, search: `?session=${encodeURIComponent(sessionKey)}`};
-  const window = {
-    innerWidth: 1440,
-    innerHeight: 900,
-    location,
-    document,
-    Element: FakeElement,
-    Event: FakeEvent,
-    CustomEvent: FakeEvent,
-    MutationObserver: FakeMutationObserver,
-    matchMedia: () => ({matches: true}),
-    localStorage: {getItem: () => null, setItem() {}, removeItem() {}},
-    setTimeout: trackedSetTimeout,
-    clearTimeout: trackedClearTimeout,
-    addEventListener(type, fn) {
-      if (!winListeners.has(type)) winListeners.set(type, []);
-      winListeners.get(type).push(fn);
-    },
-    removeEventListener(type, fn) {
-      const list = winListeners.get(type);
-      if (!list) return;
-      const idx = list.indexOf(fn);
-      if (idx >= 0) list.splice(idx, 1);
-    },
-    dispatchEvent(ev) {
-      for (const fn of [...(winListeners.get(ev.type) || [])]) fn(ev);
-      return true;
-    },
-    __pinkieRunStatus: {get state() { return {key: sessionKey, status: {active: false}, conn: {...conn}}; }},
-    __laolaoSidebar: {
-      navigateSession() {},
-      toast() {},
-      gwRequest: async (method, params) => {
-        const resp = await fetch(`${origin}/rpc`, {
-          method: 'POST',
-          headers: {'content-type': 'application/json'},
-          body: JSON.stringify({method, params}),
-        });
-        const bodyJson = await resp.json();
-        if (!resp.ok || !bodyJson.ok) {
-          throw new Error(bodyJson?.error?.message || `rpc ${method} failed (${resp.status})`);
-        }
-        return bodyJson.payload;
-      },
-    },
-  };
-
-  const sandbox = {
-    window,
-    globalThis: window,
-    document,
-    location,
-    URL,
-    URLSearchParams,
-    Event: FakeEvent,
-    CustomEvent: FakeEvent,
-    Element: FakeElement,
-    MutationObserver: FakeMutationObserver,
-    localStorage: window.localStorage,
-    setTimeout: trackedSetTimeout,
-    clearTimeout: trackedClearTimeout,
-    queueMicrotask,
-    Promise,
-    Date,
-    Math,
-    Number,
-    String,
-    Object,
-    Array,
-    Map,
-    Set,
-    JSON,
-    RegExp,
-    Error,
-    TypeError,
-    console,
-  };
-  vm.createContext(sandbox);
-
-  const loadInjection = (filename) => {
-    const filePath = injPath(filename);
-    assert.ok(fs.existsSync(filePath), `missing injection file: ui/injections/${filename}`);
-    vm.runInContext(fs.readFileSync(filePath, 'utf8'), sandbox, {filename: filePath});
-  };
-
-  const cleanup = () => {
-    for (const id of timers) clearTimeout(id);
-    timers.clear();
-    observers.length = 0;
-  };
-
-  return {window, document, conn, loadInjection, cleanup};
-}
-
 function assertContiguousMatch(frontendEvents, backendEvents, label) {
   const plainFront = JSON.parse(JSON.stringify(frontendEvents));
   const plainBack = JSON.parse(JSON.stringify(backendEvents));
@@ -737,304 +326,36 @@ function assertReplacementNoticesMatch(renderedNotices, backendReplacements, lab
 }
 
 // =============================================================================================
-// Test 1: Full 30-second disconnect & reconnect e2e (Node + real backend + real frontend)
-// =============================================================================================
-test('K8-1 e2e: >=30s disconnect & reconnect preserves contiguous sequences, replays all offline events, and matches all 3 session_replaced notices 1-to-1', {timeout: 90_000}, async (t) => {
-  const backend = await createIsolatedBackend(t, {replayMode: 'plugin-only'});
-  const dom = createDomHarness({sessionKey: PARENT, origin: backend.origin});
-  t.after(dom.cleanup);
-
-  // Wire live gateway frames from mock gateway to real frontend CustomEvent bus.
-  backend.setLiveListener((frame) => {
-    dom.window.dispatchEvent(new dom.window.CustomEvent('pinkie:gateway-event', {detail: frame}));
-  });
-
-  // Load real frontend injection scripts in the exact head order.
-  dom.loadInjection('laolao-thread-events.js');
-  dom.loadInjection('laolao-metre-board.js');
-  dom.loadInjection('laolao-metre-board-data.js');
-
-  assert.ok(dom.window.Pinkie?.threadEvents, 'real laolao-thread-events.js must expose window.Pinkie.threadEvents');
-
-  // Open real Metre board and wait for initial live data.
-  dom.window.__pinkieMetreBoard.open();
-  await waitFor(
-    () => dom.document.getElementById('pk-metre-board-pending')?.dataset.metreState === 'live'
-      && dom.window.Pinkie.threadEvents.getState(PARENT).synchronized === true,
-    {label: 'initial live board and thread-events sync'},
-  );
-
-  // Phase 1 (Online): emit real backend lifecycle + pending_request events before disconnect.
-  backend.fire('before_agent_run', {}, {sessionKey: PARENT});
-  backend.fire('after_tool_call', {toolName: 'ask_user', toolCallId: 'q-pre', params: {question: '断线前确认？'}}, {sessionKey: PARENT});
-  backend.fire('message_received', {content: '好的'}, {sessionKey: PARENT});
-
-  const preBackend = backend.events.replayAfter(PARENT, undefined).events;
-  assert.equal(preBackend.length, 3, 'pre-disconnect should have 3 events (ask pending, waiting, ask resolved)');
-  await waitFor(
-    () => dom.window.Pinkie.threadEvents.getState(PARENT).events.length === preBackend.length,
-    {label: 'pre-disconnect live events delivered to frontend'},
-  );
-  const cursorBeforeDisconnect = dom.window.Pinkie.threadEvents.getState(PARENT).cursor;
-  assert.equal(cursorBeforeDisconnect, preBackend.at(-1).sequence);
-  assertContiguousMatch(dom.window.Pinkie.threadEvents.getState(PARENT).events, preBackend, 'pre-disconnect');
-
-  // Phase 2: Disconnect for a REAL >= 30 seconds wall-clock duration!
-  const offlineStart = performance.now();
-  backend.disconnect();
-  dom.conn.online = false;
-  dom.window.dispatchEvent(new dom.window.Event('pinkie:sidebar-gateway-lost'));
-  dom.window.dispatchEvent(new dom.window.CustomEvent('pinkie:run-view', {detail: {}}));
-
-  await waitFor(() => dom.window.__pinkieMetreBoardData.stale === true, {label: 'board enters stale state'});
-  const offlineNotice = dom.document.querySelector('#pk-metre-board .pk-metre-board__notice')?.textContent || '';
-  assert.match(offlineNotice, /断线/, 'board notice must indicate disconnected state');
-  const offlineBoardText = dom.document.getElementById('pk-metre-board')?.textContent || '';
-  assert.match(offlineBoardText, /断线前在奏/, 'running worker row must render as 断线前在奏 while offline');
-  assert.equal((await backend.callRegistered('pinkie.thread.events', {threadId: PARENT})).ok, false, 'backend must fail closed while disconnected');
-
-  // Emit backend events across the 30-second offline window (live frames are dropped while gateway is down!).
-  // t + 4s: past frontend's 3s retry probe
-  await sleep(4_000);
-  assert.equal(dom.window.__pinkieMetreBoardData.stale, true, 'must remain stale after 3s retry probe while offline');
-  backend.fire('before_agent_run', {}, {sessionKey: PARENT});
-  backend.fire('after_tool_call', {toolName: 'ask_user', toolCallId: 'q-off', params: {question: '断线中提问？'}}, {sessionKey: PARENT});
-
-  // t + 10s: Case 1 — compaction (plus duplicate compaction notification to verify dedupe!)
-  await sleep(6_000);
-  backend.fire('after_compaction', {
-    previousSessionId: 'rec-0',
-    sessionId: 'rec-1',
-    compactedCount: 14,
-    messageCount: 24,
-  }, {sessionKey: PARENT, sessionId: 'rec-1'});
-  backend.fire('session_end', {
-    reason: 'compaction',
-    sessionId: 'rec-0',
-    nextSessionId: 'rec-1',
-    sessionKey: PARENT,
-    nextSessionKey: PARENT,
-  }, {sessionKey: PARENT, sessionId: 'rec-0'});
-
-  // t + 17s: Case 2 — midnight rollover (4am daily reset)
-  await sleep(7_000);
-  backend.fire('session_end', {
-    reason: 'daily',
-    sessionId: 'rec-1',
-    nextSessionId: 'rec-2',
-    sessionKey: PARENT,
-    nextSessionKey: PARENT,
-  }, {sessionKey: PARENT, sessionId: 'rec-1'});
-
-  // t + 24s: past frontend's 20s watchdog retry; Case 3 — user started new session
-  await sleep(7_000);
-  assert.equal(dom.window.__pinkieMetreBoardData.stale, true, 'must remain stale after 20s watchdog retry while offline');
-  backend.fire('session_end', {
-    reason: 'new',
-    sessionId: 'rec-2',
-    nextSessionId: 'rec-3',
-    sessionKey: PARENT,
-    nextSessionKey: PARENT,
-  }, {sessionKey: PARENT, sessionId: 'rec-2'});
-  backend.fire('message_received', {content: '断线期间已答'}, {sessionKey: PARENT});
-  backend.fire('agent_end', {success: false, error: 'interrupted by user'}, {sessionKey: PARENT});
-
-  // Verify frontend has NOT received offline events while disconnected.
-  assert.equal(dom.window.Pinkie.threadEvents.getState(PARENT).cursor, cursorBeforeDisconnect, 'frontend cursor must not advance while offline');
-
-  // Hold disconnect until a FULL 30 seconds have genuinely elapsed.
-  const remainingMs = DISCONNECT_MS + 100 - (performance.now() - offlineStart);
-  if (remainingMs > 0) await sleep(remainingMs);
-  const offlineElapsedMs = performance.now() - offlineStart;
-  assert.ok(offlineElapsedMs >= DISCONNECT_MS, `disconnect duration must be >= 30000ms, got ${Math.round(offlineElapsedMs)}ms`);
-
-  // Phase 3: Reconnect after >= 30s and verify full replay + 1-to-1 consistency.
-  const callsBeforeReconnect = backend.rpcCalls.length;
-  backend.reconnect();
-  dom.conn.online = true;
-  dom.window.dispatchEvent(new dom.window.Event('pinkie:sidebar-gateway-ready'));
-  dom.window.dispatchEvent(new dom.window.CustomEvent('pinkie:run-view', {detail: {}}));
-
-  const backendAfterOffline = backend.events.replayAfter(PARENT, undefined).events;
-  const backendReplacements = backendAfterOffline.filter((e) => e.kind === 'session_replaced');
-  assert.deepEqual(
-    backendReplacements.map((e) => e.payload),
-    [
-      {reason: 'compaction', previousSessionKey: 'rec-0', newSessionKey: 'rec-1'},
-      {reason: 'midnight_rollover', previousSessionKey: 'rec-1', newSessionKey: 'rec-2'},
-      {reason: 'new_session', previousSessionKey: 'rec-2', newSessionKey: 'rec-3'},
-    ],
-    'backend must contain all 3 deduplicated session_replaced events',
-  );
-
-  await waitFor(() => {
-    const st = dom.window.Pinkie.threadEvents.getState(PARENT);
-    return st.synchronized === true
-      && st.events.length === backendAfterOffline.length
-      && dom.window.__pinkieMetreBoardData.stale === false
-      && dom.document.querySelectorAll('#pk-metre-board-timeline li[data-event-kind="session_replaced"]').length === backendReplacements.length;
-  }, {timeoutMs: 10_000, label: 'reconnect replay & board recovery'});
-
-  // Verify reconnect replay used the exact pre-disconnect afterSequence cursor (delta mode).
-  const reconnectReplayCalls = backend.rpcCalls
-    .slice(callsBeforeReconnect)
-    .filter((c) => !c.down && (c.method === 'pinkie.thread.events' || c.method === 'thread.events.replay'));
-  assert.ok(
-    reconnectReplayCalls.some((c) => c.params?.threadId === PARENT && c.params?.afterSequence === cursorBeforeDisconnect),
-    `expected reconnect replay with afterSequence=${cursorBeforeDisconnect}, got ${JSON.stringify(reconnectReplayCalls)}`,
-  );
-  const frontendState = dom.window.Pinkie.threadEvents.getState(PARENT);
-  assert.equal(frontendState.lastMode, 'delta', 'in-window 30s reconnect must replay delta events');
-  assert.equal(frontendState.cursor, backendAfterOffline.at(-1).sequence);
-  assertContiguousMatch(frontendState.events, backendAfterOffline, 'post-30s-reconnect');
-
-  // Verify chat notices match backend session_replaced events 1-to-1.
-  const chatNotices = dom.document.querySelectorAll('.pk-thread-notice[data-replace-reason]').map((node) => ({
-    seq: node.dataset.threadSeq,
-    reason: node.dataset.replaceReason,
-    prevSession: node.dataset.prevSession,
-    newSession: node.dataset.newSession,
-    text: node.textContent,
-  }));
-  assertReplacementNoticesMatch(chatNotices, backendReplacements, 'chat-notices');
-
-  // Verify Metre board timeline rows match backend session_replaced events 1-to-1.
-  const boardNotices = dom.document
-    .querySelectorAll('#pk-metre-board-timeline li[data-event-kind="session_replaced"]')
-    .map((node) => ({
-      seq: node.dataset.threadSeq,
-      reason: node.dataset.replaceReason,
-      prevSession: node.dataset.prevSession,
-      newSession: node.dataset.newSession,
-      text: node.textContent,
-    }));
-  assertReplacementNoticesMatch(boardNotices, backendReplacements, 'metre-board-timeline');
-
-  // Phase 4: Post-reconnect live continuity — a new replacement event advances sequence contiguously.
-  backend.fire('session_end', {
-    reason: 'reset',
-    sessionId: 'rec-3',
-    nextSessionId: 'rec-4',
-    sessionKey: PARENT,
-    nextSessionKey: PARENT,
-  }, {sessionKey: PARENT, sessionId: 'rec-3'});
-  const backendFinal = backend.events.replayAfter(PARENT, undefined).events;
-  await waitFor(
-    () => dom.window.Pinkie.threadEvents.getState(PARENT).events.length === backendFinal.length,
-    {label: 'post-reconnect live event'},
-  );
-  assertContiguousMatch(dom.window.Pinkie.threadEvents.getState(PARENT).events, backendFinal, 'post-reconnect-live');
-  const finalChatNotices = dom.document.querySelectorAll('.pk-thread-notice[data-replace-reason]').map((node) => ({
-    seq: node.dataset.threadSeq,
-    reason: node.dataset.replaceReason,
-    prevSession: node.dataset.prevSession,
-    newSession: node.dataset.newSession,
-    text: node.textContent,
-  }));
-  assertReplacementNoticesMatch(
-    finalChatNotices,
-    backendFinal.filter((e) => e.kind === 'session_replaced'),
-    'post-reconnect-chat-notices',
-  );
-});
-
-// =============================================================================================
-// Test 2: C.le.#44 native thread.events.replay + evicted-cursor snapshot fallback
-// =============================================================================================
-test('K8-1 e2e: prefers C.le. thread.events.replay when available and falls back to snapshot when cursor is evicted', {timeout: 30_000}, async (t) => {
-  const backend = await createIsolatedBackend(t, {maxItems: 4, replayMode: 'native-cle'});
-  const dom = createDomHarness({sessionKey: PARENT, origin: backend.origin});
-  t.after(dom.cleanup);
-
-  backend.setLiveListener((frame) => {
-    dom.window.dispatchEvent(new dom.window.CustomEvent('pinkie:gateway-event', {detail: frame}));
-  });
-
-  dom.loadInjection('laolao-thread-events.js');
-  await waitFor(
-    () => dom.window.Pinkie.threadEvents.getState(PARENT).synchronized === true,
-    {label: 'initial native-cle sync'},
-  );
-
-  // Emit 1 event online -> cursor = 1.
-  backend.fire('after_compaction', {previousSessionId: 'ev-0', sessionId: 'ev-1'}, {sessionKey: PARENT, sessionId: 'ev-1'});
-  await waitFor(() => dom.window.Pinkie.threadEvents.getState(PARENT).cursor === 1, {label: 'cursor=1'});
-
-  // Go offline and overflow maxItems=4 so cursor=1 is evicted (prunedUpTo >= 2).
-  backend.disconnect();
-  dom.conn.online = false;
-  dom.window.dispatchEvent(new dom.window.Event('pinkie:sidebar-gateway-lost'));
-  backend.fire('session_end', {reason: 'daily', sessionId: 'ev-1', nextSessionId: 'ev-2', sessionKey: PARENT}, {sessionKey: PARENT});
-  backend.fire('session_end', {reason: 'new', sessionId: 'ev-2', nextSessionId: 'ev-3', sessionKey: PARENT}, {sessionKey: PARENT});
-  backend.fire('after_compaction', {previousSessionId: 'ev-3', sessionId: 'ev-4'}, {sessionKey: PARENT, sessionId: 'ev-4'});
-  backend.fire('session_end', {reason: 'daily', sessionId: 'ev-4', nextSessionId: 'ev-5', sessionKey: PARENT}, {sessionKey: PARENT});
-  backend.fire('session_end', {reason: 'new', sessionId: 'ev-5', nextSessionId: 'ev-6', sessionKey: PARENT}, {sessionKey: PARENT});
-
-  // Reconnect -> backend must return snapshot mode, frontend must reconcile cleanly.
-  backend.reconnect();
-  dom.conn.online = true;
-  dom.window.dispatchEvent(new dom.window.Event('pinkie:sidebar-gateway-ready'));
-
-  const retained = backend.events.replayAfter(PARENT, undefined).events;
-  assert.equal(retained.length, 4, 'retention cap maxItems=4 must evict oldest events');
-
-  await waitFor(() => {
-    const st = dom.window.Pinkie.threadEvents.getState(PARENT);
-    return st.synchronized === true && st.cursor === retained.at(-1).sequence;
-  }, {label: 'evicted cursor snapshot recovery'});
-
-  const st = dom.window.Pinkie.threadEvents.getState(PARENT);
-  assert.equal(st.lastMode, 'snapshot', 'evicted cursor must trigger snapshot reconciliation');
-  assertContiguousMatch(st.events, retained, 'evicted-snapshot');
-  assert.ok(
-    backend.rpcCalls.some((c) => !c.down && c.method === 'thread.events.replay'),
-    'must use C.le.#44 native thread.events.replay when supported by gateway',
-  );
-  assert.equal(
-    backend.rpcCalls.filter((c) => c.method === 'pinkie.thread.events').length,
-    0,
-    'must not fall back to pinkie.thread.events when native thread.events.replay succeeds',
-  );
-
-  const notices = dom.document.querySelectorAll('.pk-thread-notice[data-replace-reason]').map((node) => ({
-    seq: node.dataset.threadSeq,
-    reason: node.dataset.replaceReason,
-    prevSession: node.dataset.prevSession,
-    newSession: node.dataset.newSession,
-    text: node.textContent,
-  }));
-  assertReplacementNoticesMatch(notices, retained, 'evicted-snapshot-notices');
-});
-
-// =============================================================================================
 // Test 3: Installer & UI registration contract
 // =============================================================================================
-test('K8-1 contract: session-replacement.mjs is bundled in both installers and laolao-thread-events.js is registered in head + regions', () => {
+test('K8-1 contract: both installers retain session-replacement.mjs, only the native bundle owns thread-events', () => {
   for (const rel of ['services/mode-architecture/setup.py', 'installer/macos/apply-theme.sh']) {
     const text = fs.readFileSync(path.join(REPO, rel), 'utf8');
     assert.ok(text.includes('session-replacement.mjs'), `${rel} must include session-replacement.mjs`);
   }
   const head = readInj('laolao-head.fragment.html');
-  assert.match(head, /<script\s+defer\s+src="\/laolao-thread-events\.js\?v=@hash"><\/script>/, 'laolao-head.fragment.html must load laolao-thread-events.js with ?v=@hash');
-  assert.ok(
-    head.indexOf('laolao-thread-events.js') < head.indexOf('laolao-metre-board-data.js'),
-    'laolao-thread-events.js must load before laolao-metre-board-data.js',
-  );
+  assert.doesNotMatch(head, /laolao-thread-events\.js/);
+  assert.match(head, /laolao-metre-board-data\.js\?v=@hash/);
   const regions = JSON.parse(readInj('regions.json'));
-  const allFiles = regions.regions.flatMap((r) => r.files || []);
-  assert.ok(allFiles.includes('laolao-thread-events.js'), 'regions.json must register laolao-thread-events.js');
+  assert.ok(!regions.regions.flatMap(r => r.files || []).includes('laolao-thread-events.js'));
+  assert.equal(fs.existsSync(injPath('laolao-thread-events.js')), false);
+  assert.equal(fs.existsSync(path.join(installed.controlUiDir, 'laolao-thread-events.js')), false);
+  assert.ok(nativeEntry, 'the actual installed native module is registered');
 });
 
 // =============================================================================================
-// Test 4: Real headless browser (Playwright) 30-second reconnect e2e
-// Follows tests/metre-backstage-sync.test.mjs & tests/metre-trim-copy.test.mjs launch pattern:
-// skips cleanly when Playwright is not installed locally; runs in Chromium/Edge/WebKit on CI.
+// All behavior cases exercise the actual native entry in a real browser. A
+// missing package/browser is a setup error, not an apparent passing test.
 // =============================================================================================
 let browser = null;
-let browserWhy = '';
 before(async () => {
-  let lib;
-  try { lib = playwright(); } catch { browserWhy = 'Playwright is not installed here'; return; }
+  installed = installRealControlUi();
+  const index = fs.readFileSync(path.join(installed.controlUiDir, 'index.html'), 'utf8');
+  const module = index.match(/<script\b[^>]*type="module"[^>]*src="([^"]+)"/);
+  assert.ok(module, 'C.le. built UI must provide a native module');
+  assert.match(module[1], /^(?:\.\/|\/)assets\/index-[a-z0-9_-]+\.js$/i);
+  nativeEntry = '/' + module[1].replace(/^\.?\//, '');
+  const lib = playwright();
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   const channel = engine === 'chromium'
     ? (process.env.PINKIE_UI_CHANNEL || (process.platform === 'win32' ? 'msedge' : ''))
@@ -1042,23 +363,17 @@ before(async () => {
   try {
     browser = await lib[engine].launch({headless: true, ...(channel ? {channel} : {})});
   } catch (error) {
-    if (engine === 'chromium' && channel) {
-      try { browser = await lib[engine].launch({headless: true}); }
-      catch (fallbackErr) { browserWhy = 'no browser: ' + fallbackErr.message.split('\n')[0]; return; }
-    } else {
-      browserWhy = 'no browser: ' + error.message.split('\n')[0];
-      return;
-    }
+    if (engine !== 'chromium' || !channel) throw error;
+    browser = await lib[engine].launch({headless: true});
   }
-  await waitFirstFrame(browser, `thread-reconnect-30s-e2e (${engine})`);
+  await waitFirstFrame(browser, `thread-reconnect-30s-e2e (${process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium'})`);
 }, {timeout: 120_000});
 
-after(async () => { await browser?.close(); });
+after(async () => { try { await browser?.close(); } finally { installed?.cleanup(); } });
 
 test('K8-1 real browser e2e: >=30s disconnect & reconnect renders contiguous replayed events and all 3 session_replaced notices with zero page errors', {timeout: 120_000}, async (t) => {
-  if (!browser) { t.skip(browserWhy || 'no browser'); return; }
   const backend = await createIsolatedBackend(t, {replayMode: 'plugin-only'});
-  const context = await browser.newContext({viewport: {width: 1440, height: 900}});
+  const context = await browser.newContext({viewport: {width: 1440, height: 900}, serviceWorkers: 'block'});
   const pageErrors = [];
   try {
     const tab = await context.newPage();
@@ -1087,10 +402,12 @@ test('K8-1 real browser e2e: >=30s disconnect & reconnect renders contiguous rep
       };
     }, {origin: backend.origin, parent: PARENT});
 
-    for (const js of ['laolao-thread-events.js', 'laolao-metre-board.js', 'laolao-metre-board-data.js']) {
+    for (const js of ['laolao-metre-board.js', 'laolao-metre-board-data.js']) {
       await tab.addScriptTag({path: injPath(js)});
     }
 
+    assert.equal(await tab.locator('script[src*="laolao-thread-events.js"]').count(), 0);
+    assert.equal(await tab.evaluate(() => typeof window.Pinkie?.threadEvents?.dispose), 'function', 'only the native thread-events bridge implements dispose');
     // Forward live online thread.event frames into the real page.
     backend.setLiveListener((frame) => {
       void tab.evaluate((detail) => {
@@ -1189,5 +506,263 @@ test('K8-1 real browser e2e: >=30s disconnect & reconnect renders contiguous rep
     assert.deepEqual(pageErrors, [], `unexpected browser page errors: ${pageErrors.join('; ')}`);
   } finally {
     await context.close();
+  }
+});
+
+test('K8-1 same-pack native browser: prefers native replay RPC, then evicted cursor snapshot with every retained notice', {timeout:120_000}, async (t) => {
+  const backend = await createIsolatedBackend(t, {maxItems:4,replayMode:'native-cle'});
+  const context = await browser.newContext({serviceWorkers:'block'});
+  const page = await context.newPage();
+  t.after(() => context.close());
+  const errors = [];
+  page.on('pageerror', error => errors.push(String(error?.message || error)));
+  await page.addInitScript(({parent}) => {
+    window.__conn = {online:true};
+    window.__pinkieRunStatus = {get state() {return {key:parent,status:{active:false},conn:{...window.__conn}}}};
+    window.__laolaoSidebar = {gwRequest:async (method,params)=>{
+      const response=await fetch('/rpc',{method:'POST', headers:{'content-type':'application/json'},body:JSON.stringify({method,params})});
+      const data=await response.json();
+      if(!response.ok||!data.ok) throw new Error(data?.error?.message ?? ('rpc '+method));
+      return data.payload;
+    }};
+  }, {parent:PARENT});
+  await page.goto(`${backend.origin}/chat?session=${encodeURIComponent(PARENT)}`);
+  assert.equal(await page.locator('script[src*="laolao-thread-events.js"]').count(), 0);
+  assert.equal(await page.evaluate(() => typeof window.Pinkie?.threadEvents?.dispose), 'function');
+  backend.setLiveListener(frame=>void page.evaluate(detail=>window.dispatchEvent(new CustomEvent('pinkie:gateway-event',{detail})),frame).catch(()=>{}));
+  await page.waitForFunction(k=>window.Pinkie.threadEvents.getState(k).synchronized===true,PARENT,{timeout:15_000});
+  backend.fire('after_compaction',{previousSessionId:'ev-0',sessionId:'ev-1'},{sessionKey:PARENT,sessionId:'ev-1'});
+  await page.waitForFunction(k=>window.Pinkie.threadEvents.getState(k).cursor===1,PARENT,{timeout:15_000});
+  backend.disconnect();
+  await page.evaluate(()=>{window.__conn.online=false;window.dispatchEvent(new Event('pinkie:sidebar-gateway-lost'));});
+  backend.fire('session_end',{reason:'daily',sessionId:'ev-1',nextSessionId:'ev-2',sessionKey:PARENT},{sessionKey:PARENT});
+  backend.fire('session_end',{reason:'new',sessionId:'ev-2',nextSessionId:'ev-3',sessionKey:PARENT},{sessionKey:PARENT});
+  backend.fire('after_compaction',{previousSessionId:'ev-3',sessionId:'ev-4'},{sessionKey:PARENT,sessionId:'ev-4'});
+  backend.fire('session_end',{reason:'daily',sessionId:'ev-4',nextSessionId:'ev-5',sessionKey:PARENT},{sessionKey:PARENT});
+  backend.fire('session_end',{reason:'new',sessionId:'ev-5',nextSessionId:'ev-6',sessionKey:PARENT},{sessionKey:PARENT});
+  backend.reconnect();
+  await page.evaluate(()=>{window.__conn.online=true;window.dispatchEvent(new Event('pinkie:sidebar-gateway-ready'));});
+  const retained=backend.events.replayAfter(PARENT,undefined).events;
+  assert.equal(retained.length,4);
+  await page.waitForFunction(([key,cursor])=>{const s=window.Pinkie.threadEvents.getState(key);return s.synchronized===true&&s.cursor===cursor;},[PARENT,retained.at(-1).sequence],{timeout:15_000});
+  const state=await page.evaluate(k=>window.Pinkie.threadEvents.getState(k),PARENT);
+  assert.equal(state.lastMode,'snapshot');
+  assertContiguousMatch(state.events,retained,'native-evicted-snapshot');
+  assert.ok(backend.rpcCalls.some(c=>!c.down&&c.method==='thread.events.replay'));
+  assert.equal(backend.rpcCalls.filter(c=>c.method==='pinkie.thread.events').length,0);
+  const notices=await page.evaluate(()=>[...document.querySelectorAll('.pk-thread-notice[data-replace-reason]')].map(n=>({seq:n.dataset.threadSeq,reason:n.dataset.replaceReason,prevSession:n.dataset.prevSession,newSession:n.dataset.newSession,text:n.textContent})));
+  assertReplacementNoticesMatch(notices,retained,'native-evicted-snapshot-notices');
+  assert.deepEqual(errors,[]);
+});
+
+test('K8-1 full native browser: >=30s disconnect & reconnect preserves contiguous sequences, replays all offline events, and matches all 3 session_replaced notices 1-to-1', {timeout: 90_000}, async (t) => {
+  const backend = await createIsolatedBackend(t, {replayMode: 'plugin-only'});
+  const context = await browser.newContext({serviceWorkers:'block'});
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const pageErrors = [];
+  page.on('pageerror', err=>pageErrors.push(String(err?.message||err)));
+  await page.addInitScript(({parent})=>{
+    window.__conn={online:true};
+    window.__pinkieRunStatus={get state(){return {key:parent,status:{active:false},conn:{...window.__conn}};}};
+    window.__laolaoSidebar={navigateSession(){},toast(){},gwRequest:async(method,params)=>{
+      const resp=await fetch('/rpc',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({method,params})});
+      const data=await resp.json();
+      if(!resp.ok||!data.ok) throw new Error(data?.error?.message||('rpc '+method));
+      return data.payload;
+    }};
+  },{parent:PARENT});
+  await page.goto(`${backend.origin}/chat?session=${encodeURIComponent(PARENT)}`);
+  for (const css of ['laolao-metre-board.css','laolao-metre-skin.css']) await page.addStyleTag({path:injPath(css)});
+  for (const js of ['laolao-metre-board.js','laolao-metre-board-data.js']) await page.addScriptTag({path:injPath(js)});
+  assert.equal(await page.locator('script[src*="laolao-thread-events.js"]').count(),0);
+  assert.equal(await page.evaluate(()=>typeof window.Pinkie?.threadEvents?.dispose),'function');
+  backend.setLiveListener(frame=>void page.evaluate(detail=>window.dispatchEvent(new CustomEvent('pinkie:gateway-event',{detail})),frame).catch(()=>{}));
+  const state = () => page.evaluate(k=>window.Pinkie.threadEvents.getState(k),PARENT);
+  const stale = () => page.evaluate(()=>window.__pinkieMetreBoardData?.stale);
+  const noticeRows = selector => page.evaluate(sel=>[...document.querySelectorAll(sel)].map(node=>({
+    seq:node.dataset.threadSeq,reason:node.dataset.replaceReason,prevSession:node.dataset.prevSession,
+    newSession:node.dataset.newSession,text:node.textContent,
+  })),selector);
+  const setOnline=online=>page.evaluate(value=>{
+    window.__conn.online=value;
+    window.dispatchEvent(new Event(value?'pinkie:sidebar-gateway-ready':'pinkie:sidebar-gateway-lost'));
+    window.dispatchEvent(new CustomEvent('pinkie:run-view',{detail:{}}));
+  },online);
+  await page.evaluate(()=>window.__pinkieMetreBoard.open());
+  await page.waitForFunction(k=>document.getElementById('pk-metre-board-pending')?.dataset.metreState==='live'&&window.Pinkie.threadEvents.getState(k).synchronized===true,PARENT,{timeout:15_000});
+
+  // Phase 1 (Online): emit real backend lifecycle + pending_request events before disconnect.
+  backend.fire('before_agent_run', {}, {sessionKey: PARENT});
+  backend.fire('after_tool_call', {toolName: 'ask_user', toolCallId: 'q-pre', params: {question: '断线前确认？'}}, {sessionKey: PARENT});
+  backend.fire('message_received', {content: '好的'}, {sessionKey: PARENT});
+
+  const preBackend = backend.events.replayAfter(PARENT, undefined).events;
+  assert.equal(preBackend.length, 3, 'pre-disconnect should have 3 events (ask pending, waiting, ask resolved)');
+  await waitFor(
+    async () => (await state()).events.length === preBackend.length,
+    {label: 'pre-disconnect live events delivered to frontend'},
+  );
+  const cursorBeforeDisconnect = (await state()).cursor;
+  assert.equal(cursorBeforeDisconnect, preBackend.at(-1).sequence);
+  assertContiguousMatch((await state()).events, preBackend, 'pre-disconnect');
+
+  // Phase 2: Disconnect for a REAL >= 30 seconds wall-clock duration!
+  const offlineStart = performance.now();
+  backend.disconnect();
+  await setOnline(false);
+
+  await waitFor(async () => (await stale()) === true, {label: 'board enters stale state'});
+  const offlineNotice = await page.locator('#pk-metre-board .pk-metre-board__notice').textContent() || '';
+  assert.match(offlineNotice, /断线/, 'board notice must indicate disconnected state');
+  const offlineBoardText = await page.locator('#pk-metre-board').textContent() || '';
+  assert.match(offlineBoardText, /断线前在奏/, 'running worker row must render as 断线前在奏 while offline');
+  assert.equal((await backend.callRegistered('pinkie.thread.events', {threadId: PARENT})).ok, false, 'backend must fail closed while disconnected');
+
+  // Emit backend events across the 30-second offline window (live frames are dropped while gateway is down!).
+  // t + 4s: past frontend's 3s retry probe
+  await sleep(4_000);
+  assert.equal((await stale()), true, 'must remain stale after 3s retry probe while offline');
+  backend.fire('before_agent_run', {}, {sessionKey: PARENT});
+  backend.fire('after_tool_call', {toolName: 'ask_user', toolCallId: 'q-off', params: {question: '断线中提问？'}}, {sessionKey: PARENT});
+
+  // t + 10s: Case 1 — compaction (plus duplicate compaction notification to verify dedupe!)
+  await sleep(6_000);
+  backend.fire('after_compaction', {
+    previousSessionId: 'rec-0',
+    sessionId: 'rec-1',
+    compactedCount: 14,
+    messageCount: 24,
+  }, {sessionKey: PARENT, sessionId: 'rec-1'});
+  backend.fire('session_end', {
+    reason: 'compaction',
+    sessionId: 'rec-0',
+    nextSessionId: 'rec-1',
+    sessionKey: PARENT,
+    nextSessionKey: PARENT,
+  }, {sessionKey: PARENT, sessionId: 'rec-0'});
+
+  // t + 17s: Case 2 — midnight rollover (4am daily reset)
+  await sleep(7_000);
+  backend.fire('session_end', {
+    reason: 'daily',
+    sessionId: 'rec-1',
+    nextSessionId: 'rec-2',
+    sessionKey: PARENT,
+    nextSessionKey: PARENT,
+  }, {sessionKey: PARENT, sessionId: 'rec-1'});
+
+  // t + 24s: past frontend's 20s watchdog retry; Case 3 — user started new session
+  await sleep(7_000);
+  assert.equal((await stale()), true, 'must remain stale after 20s watchdog retry while offline');
+  backend.fire('session_end', {
+    reason: 'new',
+    sessionId: 'rec-2',
+    nextSessionId: 'rec-3',
+    sessionKey: PARENT,
+    nextSessionKey: PARENT,
+  }, {sessionKey: PARENT, sessionId: 'rec-2'});
+  backend.fire('message_received', {content: '断线期间已答'}, {sessionKey: PARENT});
+  backend.fire('agent_end', {success: false, error: 'interrupted by user'}, {sessionKey: PARENT});
+
+  // Verify frontend has NOT received offline events while disconnected.
+  assert.equal((await state()).cursor, cursorBeforeDisconnect, 'frontend cursor must not advance while offline');
+
+  // Hold disconnect until a FULL 30 seconds have genuinely elapsed.
+  const remainingMs = DISCONNECT_MS + 100 - (performance.now() - offlineStart);
+  if (remainingMs > 0) await sleep(remainingMs);
+  const offlineElapsedMs = performance.now() - offlineStart;
+  assert.ok(offlineElapsedMs >= DISCONNECT_MS, `disconnect duration must be >= 30000ms, got ${Math.round(offlineElapsedMs)}ms`);
+
+  // Phase 3: Reconnect after >= 30s and verify full replay + 1-to-1 consistency.
+  const callsBeforeReconnect = backend.rpcCalls.length;
+  backend.reconnect();
+  await setOnline(true);
+
+  const backendAfterOffline = backend.events.replayAfter(PARENT, undefined).events;
+  const backendReplacements = backendAfterOffline.filter((e) => e.kind === 'session_replaced');
+  assert.deepEqual(
+    backendReplacements.map((e) => e.payload),
+    [
+      {reason: 'compaction', previousSessionKey: 'rec-0', newSessionKey: 'rec-1'},
+      {reason: 'midnight_rollover', previousSessionKey: 'rec-1', newSessionKey: 'rec-2'},
+      {reason: 'new_session', previousSessionKey: 'rec-2', newSessionKey: 'rec-3'},
+    ],
+    'backend must contain all 3 deduplicated session_replaced events',
+  );
+
+  await waitFor(async () => {
+    const st = (await state());
+    return st.synchronized === true
+      && st.events.length === backendAfterOffline.length
+      && (await stale()) === false
+      && (await page.locator('#pk-metre-board-timeline li[data-event-kind="session_replaced"]').count()) === backendReplacements.length;
+  }, {timeoutMs: 10_000, label: 'reconnect replay & board recovery'});
+
+  // Verify reconnect replay used the exact pre-disconnect afterSequence cursor (delta mode).
+  const reconnectReplayCalls = backend.rpcCalls
+    .slice(callsBeforeReconnect)
+    .filter((c) => !c.down && (c.method === 'pinkie.thread.events' || c.method === 'thread.events.replay'));
+  assert.ok(
+    reconnectReplayCalls.some((c) => c.params?.threadId === PARENT && c.params?.afterSequence === cursorBeforeDisconnect),
+    `expected reconnect replay with afterSequence=${cursorBeforeDisconnect}, got ${JSON.stringify(reconnectReplayCalls)}`,
+  );
+  const frontendState = (await state());
+  assert.equal(frontendState.lastMode, 'delta', 'in-window 30s reconnect must replay delta events');
+  assert.equal(frontendState.cursor, backendAfterOffline.at(-1).sequence);
+  assertContiguousMatch(frontendState.events, backendAfterOffline, 'post-30s-reconnect');
+
+  // Verify chat notices match backend session_replaced events 1-to-1.
+  const chatNotices = await noticeRows('.pk-thread-notice[data-replace-reason]');
+  assertReplacementNoticesMatch(chatNotices, backendReplacements, 'chat-notices');
+
+  // Verify Metre board timeline rows match backend session_replaced events 1-to-1.
+  const boardNotices = await noticeRows('#pk-metre-board-timeline li[data-event-kind="session_replaced"]');
+  assertReplacementNoticesMatch(boardNotices, backendReplacements, 'metre-board-timeline');
+
+  // Phase 4: Post-reconnect live continuity — a new replacement event advances sequence contiguously.
+  backend.fire('session_end', {
+    reason: 'reset',
+    sessionId: 'rec-3',
+    nextSessionId: 'rec-4',
+    sessionKey: PARENT,
+    nextSessionKey: PARENT,
+  }, {sessionKey: PARENT, sessionId: 'rec-3'});
+  const backendFinal = backend.events.replayAfter(PARENT, undefined).events;
+  await waitFor(
+    async () => (await state()).events.length === backendFinal.length,
+    {label: 'post-reconnect live event'},
+  );
+  assertContiguousMatch((await state()).events, backendFinal, 'post-reconnect-live');
+  const finalChatNotices = await noticeRows('.pk-thread-notice[data-replace-reason]');
+  assertReplacementNoticesMatch(
+    finalChatNotices,
+    backendFinal.filter((e) => e.kind === 'session_replaced'),
+    'post-reconnect-chat-notices',
+  );
+  assert.deepEqual(pageErrors,[]);
+});
+
+
+test('K8-1 installed Product boots native thread-events before Metre board opens', {timeout: 120_000}, async () => {
+  const server = await startRealUiServer({...installed, ports: [0]});
+  try {
+    const {context, page, pageErrors, failedRequests} = await openRealScenePage(browser, server.origin, 'metre-board', 'day');
+    try {
+      assert.equal(await page.locator('script[src*="laolao-thread-events.js"]').count(), 0);
+      const state = await page.evaluate(() => ({
+        owner: typeof window.Pinkie?.threadEvents?.dispose,
+        table: typeof window.Pinkie?.threadEvents?.timelineEntries,
+        board: typeof window.__pinkieMetreBoard?.open,
+        data: typeof window.__pinkieMetreBoardData,
+      }));
+      assert.deepEqual(state, {owner: 'function', table: 'function', board: 'function', data: 'object'});
+      assert.deepEqual(pageErrors, []);
+      assert.deepEqual(failedRequests, []);
+    } finally {
+      await context.close();
+    }
+  } finally {
+    await server.close();
   }
 });

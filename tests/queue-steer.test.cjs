@@ -2,68 +2,45 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
+const nativeUi = import('./helpers/native-queue-steer-real.mjs');
+test.after(async () => (await nativeUi).closeQueueSteerUi());
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Test the actual native class instantiated by the deployed chat pane.
 function loadQueueSteer(options = {}) {
+  const owner = document.querySelector('openclaw-chat-pane').queueSteer.controller;
   const recoveryCalls = [];
   const notices = [];
-  const window = {
-    setTimeout(callback, delay) {
-      // Fallback's draft-restoration timer is not relevant to these native
-      // delegation tests; avoid leaving a half-second test timer behind.
-      if (delay === 500) {
-        if (options.flushFallback) callback();
-        return 0;
-      }
-      return setTimeout(callback, delay);
-    },
-    clearTimeout,
-    addEventListener() {}, dispatchEvent() {},
-    __laolaoToast(message) { notices.push(message); },
-    __laolaoQueueRecovery: {
+  const api = new owner.constructor({
+    notify: message => notices.push(message),
+    onQueueRecovery: {
       async recover(...args) { recoveryCalls.push(args); return true; },
       ...(options.pruneDelivered ? {pruneDelivered: options.pruneDelivered} : {}),
     },
+  });
+  const listeners = {
+    click: [event => api.handleClick(event)],
+    keydown: [event => api.handleKeydown(event)],
   };
-  const listeners = {};
-  const document = {
-    readyState: 'loading',
-    addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
-    querySelector() { return null; },
-    querySelectorAll() { return options.panes || []; },
-    createElement(tag) {
-      return {
-        tagName: tag.toUpperCase(),
-        dataset: {},
-        attributes: {},
-        classList: {
-          set: new Set(),
-          contains(name) { return this.set.has(name); },
-          toggle(name, force) {
-            const on = force === undefined ? !this.set.has(name) : Boolean(force);
-            if (on) this.set.add(name); else this.set.delete(name);
-            return on;
-          },
-        },
-        setAttribute(k, v) { this.attributes[k] = String(v); },
-        getAttribute(k) { return this.attributes[k] || null; },
-        addEventListener(type, fn) { (this._on ||= {})[type] = fn; },
+  if (options.panes) {
+    const query = document.querySelectorAll;
+    const sync = api.syncQueueControls.bind(api);
+    api.syncQueueControls = () => {
+      document.querySelectorAll = function(selector) {
+        return selector === 'openclaw-chat-pane' ? options.panes : query.call(this, selector);
       };
-    },
-  };
-  class CustomEvent { constructor(type, options) { this.type = type; this.detail = options?.detail; } }
-  vm.runInNewContext(read('ui/injections/laolao-queue-steer.js'), {
-    window, document, CustomEvent, Event, WeakMap, Set, Array, Object, String, Date, Promise,
-    console,
-  }, {filename: 'laolao-queue-steer.js'});
-  return {api: window.__laolaoQueueSteer, recoveryCalls, notices, listeners, document};
+      try { return sync(); } finally { document.querySelectorAll = query; }
+    };
+  }
+  return {api,recoveryCalls,notices,listeners,document};
 }
 
 function queuePane(queue, {runId = 'run-live'} = {}) {
   const pane = {
+    dataset: {},
+    querySelectorAll() { return []; },
     requestUpdate() {},
     querySelector() { return null; },
     state: {
@@ -77,7 +54,34 @@ function queuePane(queue, {runId = 'run-live'} = {}) {
   return pane;
 }
 
-test('default busy steering resolves the native queue method from pane.state', async () => {
+// Browser-side assertions cover the original fixture conditions; the actual
+// controller is taken from the installed native pane, never copied.
+function browserAssert() {
+  const same = (a,b) => Object.is(a,b) || (
+    a !== null && b !== null && typeof a === 'object' && typeof b === 'object' &&
+    Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length &&
+    Object.keys(a).every(k => Object.hasOwn(b,k) && same(a[k],b[k]))
+  );
+  const fail = (message,actual,expected) => { throw new Error((message||'assertion')+'; actual='+String(actual)+' expected='+String(expected)); };
+  return {
+    equal(a,b,m) {if(!Object.is(a,b))fail(m,a,b);},
+    deepEqual(a,b,m) {if(!same(a,b))fail(m,JSON.stringify(a),JSON.stringify(b));},
+    ok(value,m) {if(!value)fail(m,value,true);},
+    match(value,re,m) {if(!re.test(value))fail(m,value,re);},
+  };
+}
+function browserCase(name,fn) {
+  test(name,async()=>{
+    const {withNativeQueueSteer}=await nativeUi;
+    await withNativeQueueSteer(async page=>{
+      await page.evaluate(({load,make,assertions,body})=>{
+        const run=Function('return async function() { const loadQueueSteer = '+load+'; const queuePane = '+make+'; const assert = ('+assertions+')(); const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms)); await ('+body+')(); }')();
+        return run();
+      },{load:loadQueueSteer.toString(),make:queuePane.toString(),assertions:browserAssert.toString(),body:fn.toString()});
+    });
+  });
+}
+browserCase('default busy steering resolves the native queue method from pane.state', async () => {
   const {api, recoveryCalls} = loadQueueSteer();
   const pane = queuePane([{id: 'q1', text: '改成用 X 方法'}]);
   const calls = [];
@@ -98,7 +102,7 @@ test('default busy steering resolves the native queue method from pane.state', a
   assert.deepEqual(recoveryCalls, []);
 });
 
-test('a race-lost steer retains an unconfirmed card without automatically resending', async () => {
+browserCase('a race-lost steer retains an unconfirmed card without automatically resending', async () => {
   const {api, recoveryCalls, notices} = loadQueueSteer();
   const pane = queuePane([{id: 'q2', text: '这条不能丢'}]);
   pane.state.steerQueuedChatMessage = async function() {
@@ -120,42 +124,50 @@ test('a race-lost steer retains an unconfirmed card without automatically resend
   assert.deepEqual(notices, ['追加的送达状态还未确认，原文已保留，请勿重复发送。']);
 });
 
-test('a newly created native busy queue item is steered once, while a missing run stays queued', async (t) => {
-  t.mock.timers.enable({apis: ['setTimeout']});
-  const {api, recoveryCalls, notices} = loadQueueSteer();
-  const pane = queuePane([]);
-  const calls = [];
-  pane.state.steerQueuedChatMessage = async function(id) {
-    calls.push(id);
-    this.chatQueue = this.chatQueue.map((item) => item.id === id
-      ? {...item, kind: 'steered', pendingRunId: this.chatRunId}
-      : item);
-  };
-  api.scheduleDefaultSteer(pane, '刚输入的追加消息');
-  setTimeout(() => { pane.state.chatQueue = [{id: 'q3', text: '刚输入的追加消息'}]; }, 0);
-  // 首次观察早于入队，必须由重试命中；不要依赖实时时钟或事件循环负载。
-  t.mock.timers.tick(1);
-  assert.equal(pane.state.chatQueue[0].id, 'q3');
-  assert.deepEqual(calls, []);
-  t.mock.timers.tick(69); // 保留原先 70 ms 的断言边界。
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls, ['q3']);
-  assert.equal(pane.state.chatQueue[0].kind, 'steered');
-
-  // 走完剩余观察窗口，确认没有迟到的重复转发。
-  t.mock.timers.tick(750);
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls, ['q3']);
-
-  pane.state.chatRunId = null;
-  pane.state.chatQueue = [{id: 'q4', text: '没有跟踪 run 也别丢'}];
-  assert.equal((await api.steerQueued(pane, 'q4', {automatic: true})).state, 'queued');
-  assert.deepEqual(calls, ['q3']);
-  assert.deepEqual(recoveryCalls, [[pane, 'no-tracked-run']]);
-  assert.ok(notices.includes('这轮结束后发送。'));
+test('a newly created native busy queue item is steered once, while a missing run stays queued', async () => {
+  const {withNativeQueueSteer,closeQueueSteerUi}=await nativeUi;
+  try {
+    await withNativeQueueSteer(async page=>{
+      await page.clock.install({time:new Date('2026-01-01T00:00:00Z')});
+      await page.clock.pauseAt(new Date('2026-01-01T00:00:01Z'));
+      await page.evaluate(()=>{
+        const owner=document.querySelector('openclaw-chat-pane').queueSteer.controller;
+        const recoveryCalls=[],notices=[],calls=[];
+        const api=new owner.constructor({notify:m=>notices.push(m),onQueueRecovery:{async recover(pane,reason){recoveryCalls.push({owner:pane===window.__queueTiming.pane,reason});return true;}}});
+        const pane={isConnected:true,dataset:{},requestUpdate(){},querySelector(){return null;},querySelectorAll(){return [];},state:{chatRunId:'run-live',chatSending:false,chatQueue:[],connected:true,requestUpdate(){}}};
+        pane.state.steerQueuedChatMessage=async function(id){
+          calls.push(id);
+          this.chatQueue=this.chatQueue.map(item=>item.id===id?{...item,kind:'steered',pendingRunId:this.chatRunId}:item);
+        };
+        window.__queueTiming={api,pane,calls,recoveryCalls,notices};
+        api.scheduleDefaultSteer(pane,'刚输入的追加消息');
+        setTimeout(()=>{pane.state.chatQueue=[{id:'q3',text:'刚输入的追加消息'}];},0);
+      });
+      await page.clock.runFor(1);
+      const get=()=>page.evaluate(()=>({id:window.__queueTiming.pane.state.chatQueue[0].id,kind:window.__queueTiming.pane.state.chatQueue[0].kind,calls:window.__queueTiming.calls}));
+      assert.deepEqual(await get(),{id:'q3',kind:undefined,calls:[]});
+      await page.clock.runFor(69);
+      assert.deepEqual(await get(),{id:'q3',kind:'steered',calls:['q3']});
+      await page.clock.runFor(750);
+      assert.deepEqual(await get(),{id:'q3',kind:'steered',calls:['q3']});
+      const result=await page.evaluate(async()=>{
+        const {api,pane,calls,recoveryCalls,notices}=window.__queueTiming;
+        pane.state.chatRunId=null;pane.state.chatQueue=[{id:'q4',text:'没有跟踪 run 也别丢'}];
+        const outcome=await api.steerQueued(pane,'q4',{automatic:true});
+        return {outcome,calls,recoveryCalls,notices};
+      });
+      assert.deepEqual(result.outcome,{state:'queued'});
+      assert.deepEqual(result.calls,['q3']);
+      assert.deepEqual(result.recoveryCalls,[{owner:true,reason:'no-tracked-run'}]);
+      assert.ok(result.notices.includes('这轮结束后发送。'));
+    });
+  } finally {
+    // The deterministic browser clock is scoped to this fixture only.
+    await closeQueueSteerUi();
+  }
 });
 
-test('a failed fallback keeps one recoverable card instead of duplicating text into the composer', async () => {
+browserCase('a failed fallback keeps one recoverable card instead of duplicating text into the composer', async () => {
   const {api, notices} = loadQueueSteer({flushFallback: true});
   const pane = queuePane([{id: 'q5', text: '原文不能丢'}], {runId: null});
   pane.state.connected = false;
@@ -163,6 +175,7 @@ test('a failed fallback keeps one recoverable card instead of duplicating text i
   pane.querySelector = (selector) => selector.includes('textarea') ? input : null;
 
   assert.equal((await api.steerQueued(pane, 'q5', {automatic: true})).state, 'queued');
+  await sleep(510);
   assert.equal(input.value, '');
   assert.equal(input.inputEvents || 0, 0);
   assert.equal(pane.state.chatQueue[0].text, '原文不能丢');
@@ -171,12 +184,13 @@ test('a failed fallback keeps one recoverable card instead of duplicating text i
   input.value = '先生正在写的新内容';
   pane.state.chatQueue = [{id: 'q6', text: '保留在卡片里的旧内容'}];
   assert.equal((await api.steerQueued(pane, 'q6', {automatic: true})).state, 'queued');
+  await sleep(510);
   assert.equal(input.value, '先生正在写的新内容');
   assert.equal(pane.state.chatQueue[0].text, '保留在卡片里的旧内容');
   assert.ok(notices.includes('暂时没能确认送达，原文已保留在消息卡片里。'));
 });
 
-test('a durable steer receipt removes its card while the original run is still active', async () => {
+browserCase('a durable steer receipt removes its card while the original run is still active', async () => {
   const pane = queuePane([{id: 'ack', text: '追加内容'}]);
   let sends = 0, prunes = 0;
   const {api, notices} = loadQueueSteer({pruneDelivered: async (owner) => {
@@ -196,7 +210,7 @@ test('a durable steer receipt removes its card while the original run is still a
   assert.ok(notices.includes('已追加到当前任务。'));
 });
 
-test('an accepted native result never recreates a card that native already removed', async () => {
+browserCase('an accepted native result never recreates a card that native already removed', async () => {
   const {api, recoveryCalls} = loadQueueSteer();
   const pane = queuePane([{id: 'already', text: '已送达'}]);
   pane.state.steerQueuedChatMessage = async function() {
@@ -208,7 +222,7 @@ test('an accepted native result never recreates a card that native already remov
   assert.deepEqual(recoveryCalls, []);
 });
 
-test('double invocation shares one native steer and cannot requeue an accepted item', async () => {
+browserCase('double invocation shares one native steer and cannot requeue an accepted item', async () => {
   const {api} = loadQueueSteer();
   const pane = queuePane([{id: 'once', text: '只追加一次'}]);
   let calls = 0, accept;
@@ -227,14 +241,14 @@ test('double invocation shares one native steer and cannot requeue an accepted i
   assert.equal(pane.state.chatQueue[0].kind, 'steered');
 });
 
-test('an uncertain receipt cannot be converted into an automatic retry', () => {
+browserCase('an uncertain receipt cannot be converted into an automatic retry', () => {
   const {api} = loadQueueSteer();
   const pane = queuePane([{id: 'unknown', text: '不要重复', sendState: 'unconfirmed'}]);
   assert.equal(api.makeQueuedAgain(pane, 'unknown'), null);
   assert.equal(pane.state.chatQueue[0].sendState, 'unconfirmed');
 });
 
-test('a late steer acknowledgement cannot recreate its card in a different session', async () => {
+browserCase('a late steer acknowledgement cannot recreate its card in a different session', async () => {
   const {api} = loadQueueSteer();
   const pane = queuePane([{id: 'old', text: '旧会话消息'}]);
   pane.state.sessionKey = 'old-session';
@@ -248,7 +262,7 @@ test('a late steer acknowledgement cannot recreate its card in a different sessi
   assert.deepEqual(pane.state.chatQueue.map((item) => item.id), ['new']);
 });
 
-test('an accepted receipt with a retained card cannot requeue the instruction', async () => {
+browserCase('an accepted receipt with a retained card cannot requeue the instruction', async () => {
   const {api, recoveryCalls} = loadQueueSteer();
   const pane = queuePane([{id: 'accepted', text: '已接受但尚未落盘'}]);
   pane.state.steerQueuedChatMessage = async () => ({status: 'accepted'});
@@ -258,7 +272,7 @@ test('an accepted receipt with a retained card cannot requeue the instruction', 
   assert.deepEqual(recoveryCalls, []);
 });
 
-test('native outbox submissions retain their identity and sending state after a void return', async () => {
+browserCase('native outbox submissions retain their identity and sending state after a void return', async () => {
   const {api, recoveryCalls} = loadQueueSteer();
   const pane = queuePane([{id: 'outbox', text: '原生发件箱'}]);
   pane.state.steerQueuedChatMessage = async function() {
@@ -271,7 +285,7 @@ test('native outbox submissions retain their identity and sending state after a 
   assert.deepEqual(recoveryCalls, []);
 });
 
-test('a thrown timeout with the card still present is held without a second send', async () => {
+browserCase('a thrown timeout with the card still present is held without a second send', async () => {
   const {api, recoveryCalls} = loadQueueSteer();
   const pane = queuePane([{id: 'timeout', text: '超时不代表未送达'}]);
   pane.state.steerQueuedChatMessage = async () => { throw new Error('timeout'); };
@@ -281,7 +295,7 @@ test('a thrown timeout with the card still present is held without a second send
   assert.deepEqual(recoveryCalls, []);
 });
 
-test('a stale queue item belonging to another session is never steered', async () => {
+browserCase('a stale queue item belonging to another session is never steered', async () => {
   const {api} = loadQueueSteer();
   const pane = queuePane([{id: 'foreign', text: '旧会话', sessionKey: 'other'}]);
   pane.state.sessionKey = 'current';
@@ -291,7 +305,7 @@ test('a stale queue item belonging to another session is never steered', async (
   assert.equal(calls, 0);
 });
 
-test('a native submission already in progress is not steered a second time', async () => {
+browserCase('a native submission already in progress is not steered a second time', async () => {
   const {api, recoveryCalls} = loadQueueSteer();
   const pane = queuePane([{id:'in-progress',text:'已提交',queueMode:'steer',sendRunId:'native-run',sendState:'submitting'}]);
   let calls = 0;
@@ -302,7 +316,7 @@ test('a native submission already in progress is not steered a second time', asy
   assert.deepEqual(recoveryCalls, []);
 });
 
-test('a busy native queue item with only a reserved run id is steered once', async () => {
+browserCase('a busy native queue item with only a reserved run id is steered once', async () => {
   for (const mode of ['learning', 'unrestricted', 'metre']) { // metre：hy4flash-free 走查里第二句一直挂在排队里
     const {api} = loadQueueSteer();
     const sessionKey = `agent:${mode}:test`;
@@ -318,20 +332,22 @@ test('a busy native queue item with only a reserved run id is steered once', asy
   }
 });
 
-test('queue presentation follows the native stable item ID instead of a filtered array index', () => {
+browserCase('queue presentation follows the native stable item ID instead of a filtered array index', () => {
   const pane = queuePane([
     {id:'submitting', text:'处理中', sendState:'submitting'},
     {id:'waiting', text:'待发送'},
   ]);
-  const row = {dataset:{}, getAttribute(name){return name==='data-chat-queue-item'?'waiting':null;},querySelector(){return null;}};
-  pane.querySelectorAll = () => [row];
+  const row = document.createElement('div');
+  row.className = 'chat-queue__item';
+  row.setAttribute('data-chat-queue-item','waiting');
+  pane.querySelectorAll = selector => selector === '.chat-queue__item' ? [row] : [];
   const {api} = loadQueueSteer({panes:[pane]});
   api.syncQueueControls();
   assert.equal(row.dataset.pinkieQueueId, 'waiting');
   assert.equal(row.dataset.pinkieQueueLabel, '结束后发送');
 });
 
-test('clicking .chat-queue__steer in Pinkie unrestricted delegates with prune and disconnect protection', async () => {
+browserCase('clicking .chat-queue__steer in Pinkie unrestricted delegates with prune and disconnect protection', async () => {
   const pane = queuePane([{id: 'q-manual', text: '排队转立即追加', sessionKey: 'agent:unrestricted:test', sendRunId: 'reserved-manual', sendAttempts: 0}]);
   pane.state.sessionKey = 'agent:unrestricted:test';
   let prunes = 0, steerCalls = 0;
@@ -378,7 +394,7 @@ test('clicking .chat-queue__steer in Pinkie unrestricted delegates with prune an
   assert.ok(notices.includes('已追加到当前任务。'));
 });
 
-test('followUpMode toggles between steer and queue while busy and resets when idle', async () => {
+browserCase('followUpMode toggles between steer and queue while busy and resets when idle', async () => {
   const pane = queuePane([], {runId: 'run-live'});
   pane.dataset = {};
   pane.state.sessionKey = 'agent:learning:test';
@@ -431,12 +447,56 @@ test('followUpMode toggles between steer and queue while busy and resets when id
   assert.equal(sendBtn.classList.contains('chat-send-btn--queue'), false);
 });
 
-test('steering layer delegates only to native queue actions, never a parallel chat.send', () => {
-  const source = read('ui/injections/laolao-queue-steer.js');
-  assert.match(source, /nativeQueueMethod\(pane, "steerQueuedChatMessage"\)/);
-  assert.match(source, /await steer\(id\)/);
-  assert.doesNotMatch(source, /\.chat\.send\s*\(/);
-  assert.doesNotMatch(source, /textContent\s*=/);
-  assert.doesNotMatch(source, /innerHTML\s*=/);
-  assert.doesNotMatch(source, /replaceChildren\s*\(/);
+test('classic immediate follow-up aborts the old run and retries exactly the chosen queue item after terminal',async()=>{
+  const {withNativeQueueSteer}=await nativeUi;
+  await withNativeQueueSteer(async page=>{
+    const proof=await page.evaluate(()=>{
+      const pane=document.querySelector('openclaw-chat-pane'),st=pane.state;
+      const calls=window.__queueNativeCalls=[];
+      window.__queueNativeLogStart=window.__fake.log.length;
+      window.__fake.state.activeRuns.add('synthetic-active');
+      window.__fake.setTransport({autoCompleteNormal:false});
+      st.connected=true;st.chatRunId='synthetic-active';st.chatStream='synthetic running';
+      const chosen={id:'q-native',text:'synthetic queued draft',sessionKey:st.sessionKey,attachments:[{id:'synthetic-attachment',type:'image',dataUrl:'data:image/png;base64,eA=='}]};
+      const other={id:'q-other',text:'other queued draft',sessionKey:st.sessionKey};
+      st.chatQueue=[other,chosen];
+      window.__queueNativeChosen=chosen;
+      window.__queueNativeOther=other;
+      st.steerQueuedChatMessage=async function(id){calls.push(['steer',id,this===st]);return {status:'accepted'};};
+      st.handleAbortChat=async function(options){calls.push(['abort',this===st,options?.preserveDraft,st.chatRunId,st.chatQueue[0]===chosen]);};
+      st.retryQueuedChatMessage=async function(id){
+        const item=st.chatQueue.find(entry=>entry.id===id);
+        calls.push(['retry',id,this===st,st.chatRunId,!!st.chatStream,item===chosen,item?.sessionKey===st.sessionKey,item?.attachments===chosen.attachments]);
+        st.chatQueue=st.chatQueue.filter(entry=>entry!==item);
+        pane.requestUpdate();
+      };
+      window.__laolaoQueueRecovery={pruneDelivered:async()=>[]};
+      pane.requestUpdate();
+      return {legacy:!!window.__laolaoQueueSteer};
+    });
+    assert.equal(proof.legacy,false);
+    const row=page.locator('.chat-queue__item').filter({hasText:'synthetic queued draft'});
+    const otherRow=page.locator('.chat-queue__item').filter({hasText:'other queued draft'});
+    await row.waitFor({timeout:5000});
+    // Retain the Lit binding check. The selected row is intentionally hidden while
+    // it interrupts the run; its unaffected sibling must retain its own binding.
+    const originalBinding=await row.evaluate(el=>{const label=el.querySelector('.chat-queue__text');return {text:label.textContent,markers:[...label.childNodes].filter(n=>n.nodeType===8).length};});
+    assert.match(originalBinding.text,/synthetic queued draft/);
+    assert.ok(originalBinding.markers>0,'real Lit binding must be present');
+    const siblingBinding=await otherRow.evaluate(el=>{const label=el.querySelector('.chat-queue__text');const nodes=[...label.childNodes];window.__queueNativeBinding={label,nodes};return {text:label.textContent,markers:nodes.filter(n=>n.nodeType===8).length};});
+    assert.ok(siblingBinding.markers>0,'other Lit binding must be present');
+    await row.locator('.chat-queue__steer').click({timeout:5000});
+    await page.waitForFunction(()=>window.__queueNativeCalls.length>0,null,{timeout:5000});
+    const result=await page.evaluate(()=>({calls:window.__queueNativeCalls,run:document.querySelector('openclaw-chat-pane').state.chatRunId,parallel:window.__fake.log.slice(window.__queueNativeLogStart).filter(e=>['steer-request','normal-send','chat-send-error'].includes(e.kind)).length}));
+    // #468/#1669: immediate follow-up cancels the original turn, not a same-run steer.
+    assert.deepEqual(result,{calls:[['abort',true,true,'synthetic-active',true]],run:'synthetic-active',parallel:0});
+    await row.waitFor({state:'detached'});
+    await page.evaluate(()=>{const pane=document.querySelector('openclaw-chat-pane'),st=pane.state;st.chatRunId=null;st.chatStream=null;st.chatSending=false;window.__fake.state.activeRuns.delete('synthetic-active');pane.requestUpdate();});
+    await page.waitForFunction(()=>window.__queueNativeCalls.some(call=>call[0]==='retry'),null,{timeout:5000});
+    await page.waitForFunction(()=>document.querySelector('openclaw-chat-pane').queueSteer.diagnostics().pendingInterrupts===0,null,{timeout:5000});
+    const final=await page.evaluate(()=>{const st=document.querySelector('openclaw-chat-pane').state;return {calls:window.__queueNativeCalls,queue:st.chatQueue.map(item=>item.id),otherRetained:st.chatQueue[0]===window.__queueNativeOther,parallel:window.__fake.log.slice(window.__queueNativeLogStart).filter(e=>['steer-request','normal-send','chat-send-error'].includes(e.kind)).length};});
+    assert.deepEqual(final,{calls:[['abort',true,true,'synthetic-active',true],['retry','q-native',true,null,false,true,true,true]],queue:['q-other'],otherRetained:true,parallel:0});
+    const binding=await page.evaluate(()=>{const {label,nodes}=window.__queueNativeBinding;return {connected:label.isConnected,retained:nodes.every(n=>n.parentNode===label),text:label.textContent};});
+    assert.deepEqual(binding,{connected:true,retained:true,text:siblingBinding.text});
+  });
 });

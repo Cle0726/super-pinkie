@@ -18,9 +18,9 @@ import {
 // This explicit physical-deletion list is finalized during integration.
 const FIXTURE_CSS = ['theme','sidebar-surface','composer-tray','metre-skin','night']
   .map(name => 'laolao-' + name + '.css');
-const DISK_ONLY_CSS = ['ui-subtraction','redesign','workbench']
+const DISK_ONLY_CSS = ['redesign','workbench']
   .map(name => 'laolao-' + name + '.css');
-const RETIRED_CSS = ['platform-surface'].map(name => 'laolao-' + name + '.css');
+const RETIRED_CSS = ['platform-surface','ui-subtraction'].map(name => 'laolao-' + name + '.css');
 const RETAINED_CSS = [...FIXTURE_CSS,...DISK_ONLY_CSS];
 const NINE = new Set([...RETAINED_CSS, ...RETIRED_CSS]);
 const nameOf = url => {
@@ -63,13 +63,13 @@ test('installed native Control UI does not request retired skin links in sampled
     server = await startRealUiServer({
       controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir,
     });
-    browser = await launchRealBrowser();
+    browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
     // Observe requests before page creation/navigation, not only the final DOM
     // or successful resource timing entries; this catches attempted dynamic
     // loads too. The real harness still supplies the isolated synthetic gateway.
     for (const [scene, theme] of [
       ['home-chat','day'], ['home-project','night'], ['settings','day'], ['metre-board','night'],
-    ]) await t.test(`${scene}/${theme}`, async () => {
+    ]) await t.test(`${scene}/${theme}`, async sceneTest => {
       const requested = [];
       const observed = {
         async newContext(options) {
@@ -85,13 +85,25 @@ test('installed native Control UI does not request retired skin links in sampled
         observed, server.origin, scene, theme, {lockPerfClock:true, timezoneId:'UTC'},
       );
       try {
-        await assertRealPageLoaded(page);
+        const proof = await assertRealPageLoaded(page);
+        assert.deepEqual(proof.missingEntries, []);
+        sceneTest.diagnostic(`retained injection tags: ${proof.laolaoTags}; missing declared entries: ${proof.missingEntries.length}`);
         assert.deepEqual(await page.evaluate(names => [...document.querySelectorAll('link[href]')]
           .map(link => new URL(link.href).pathname.split('/').at(-1))
           .filter(name => names.includes(name)), [...NINE]), []);
         assert.deepEqual(requested, [], 'no removed skin request in this sampled path');
         assert.deepEqual(pageErrors, []);
         assert.deepEqual(failedRequests, []);
+        if (scene === 'home-chat' && theme === 'day') {
+          const removed = await page.evaluate(() => {
+            const tags = [...document.querySelectorAll('script[src]')]
+              .filter(node => new URL(node.src).pathname === '/laolao-dom-watch.js');
+            tags.forEach(node => node.remove());
+            return tags.length;
+          });
+          assert.equal(removed, 1, 'negative removes one genuine retained declaration');
+          await assert.rejects(() => assertRealPageLoaded(page), /Missing declared Pinkie UI entries: \/laolao-dom-watch\.js(?:,|$)/);
+        }
       } finally { await context.close(); }
     });
   } finally {

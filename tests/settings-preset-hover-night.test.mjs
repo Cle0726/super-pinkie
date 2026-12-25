@@ -4,33 +4,21 @@
 // 反例：删掉夜间 __preset:hover 变体 → 夜间必须 <3；日间 hover 边框保持原值不动。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {nativeSettingsCss, settingsRule, settingsRoot, settingsNightSelector, settingsNightFlags, replaceOwnedRule} from './helpers/settings-native-css.mjs';
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CSS = fs.readFileSync(path.join(root, 'ui/injections/laolao-settings-user.css'), 'utf8');
-const DAY_RULE = '#laolao-user-settings .pinkie-user-settings__preset:hover { border-color: rgba(217, 81, 141, .62); }';
-const NIGHT_RULE = /(?:^|\n)((?:html\[[^\n]*\]\s*#laolao-user-settings \.pinkie-user-settings__preset:hover,?\s*)+)\{[^}]*\}[^\n]*/;
+const {css: CSS} = await nativeSettingsCss();
+const suffix = ' .pinkie-user-settings__preset:hover';
+const dayRule = await settingsRule(settingsRoot + suffix, 'border-color');
+const nightRule = await settingsRule(settingsNightSelector(suffix), 'border-color');
 
 test('静态：日间 hover 规则原样保留；夜间 __preset:hover 变体两种入口都在，不用 !important', () => {
-  assert.ok(CSS.includes(DAY_RULE), '日间 __preset:hover 原样未动');
-  const m = CSS.match(NIGHT_RULE);
-  assert.ok(m, '找到夜间 __preset:hover 变体');
-  for (const entry of ['html[data-pinkie-night]', 'html[data-theme-mode="dark"]', 'html[data-theme="dark"]', 'html[data-color-scheme="dark"]']) {
-    assert.ok(m[1].includes(entry), `夜间变体认 ${entry}`);
-  }
-  assert.doesNotMatch(m[0], /!important/);
+  assert.equal(dayRule.decl['border-color'], 'rgba(217, 81, 141, 0.62)', '日间 __preset:hover 原样未动');
+  for (const entry of settingsNightFlags) assert.ok(nightRule.selector.includes(entry), `夜间变体认 ${entry}`);
+  assert.equal(nightRule.decl['border-color'], 'var(--pinkie-settings-accent)');
+  assert.deepEqual(nightRule.important, []);
 });
-
-async function launch(t) {
-  const {playwright} = await import('../tools/study-desk/harness.mjs');
-  let lib;
-  try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return null; }
-  const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-  try { return await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
-  catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return null; }
-}
+const launch = () => launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
 
 const page = (css, attrs) => `<!doctype html><html ${attrs}><head><meta charset="utf-8">
 <style>${css}</style><style>#laolao-user-settings [data-k]{transition:none}body{margin:0;background:${/dark|night/.test(attrs) ? '#1e1b20' : '#ffffff'}}
@@ -74,7 +62,7 @@ const THEMES = {
 const NIGHTS = ['night', 'night-flag-only'];
 
 test('真浏览器：夜 / 只有夜标记下 __preset:hover 边框对卡片和键底都 ≥ 3:1；日间边框仍是原值', {timeout: 60_000}, async (t) => {
-  const browser = await launch(t); if (!browser) return;
+  const browser = await launch();
   try {
     for (const [theme, attrs] of Object.entries(THEMES)) {
       const r = await hovered(browser, CSS, attrs);
@@ -86,11 +74,11 @@ test('真浏览器：夜 / 只有夜标记下 __preset:hover 边框对卡片和�
 });
 
 test('真浏览器反例：删掉夜间 __preset:hover 变体 → 夜间 <3:1', {timeout: 60_000}, async (t) => {
-  const browser = await launch(t); if (!browser) return;
+  const browser = await launch();
   try {
-    const stripped = CSS.replace(NIGHT_RULE, '\n');
+    const stripped = replaceOwnedRule(CSS, nightRule, '\n');
     assert.notEqual(stripped, CSS, '反例确实删掉了夜间变体');
-    assert.ok(stripped.includes(DAY_RULE), '反例保留日间规则');
+    assert.ok(stripped.includes(dayRule.text), '反例保留日间规则');
     for (const theme of NIGHTS) {
       const r = await hovered(browser, stripped, THEMES[theme]);
       t.diagnostic(`删掉夜间变体 ${theme} ${JSON.stringify(r)}`);

@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {learningPage} from './helpers/learning-native.mjs';
 import {LearningInteractionStore, LearningNotesOrganizer, registerLearningGateway} from '../services/mode-architecture/learning.mjs';
 
@@ -44,9 +43,7 @@ test('selection and question-card saves prepare recall questions without rewriti
   const {store, api, organizer} = fixture(t, {fetchImpl: async () => { modelCalls++; return response(lightResult); }});
   const methods = new Map(); const requests = [];
   registerLearningGateway({...api, registerGatewayMethod(name, handler) { methods.set(name, handler); }}, store, {organizer});
-  const page = await learningPage(t, async page => {
-    await page.addScriptTag({path: fileURLToPath(new URL('../ui/injections/laolao-selection-actions.js', import.meta.url))});
-  });
+  const page = await learningPage(t);
   await page.exposeFunction('saveNote', async (method, params) => {
     requests.push(method);
     assert.ok(methods.has(method), `Unexpected chat or model request: ${method}`);

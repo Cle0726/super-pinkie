@@ -1,6 +1,4 @@
-// 回复里的 ```chart 图表（laolao-rich.js → 按需加载的 laolao-rich-chart.js / .css）。
-// 前提：Chart.js 打包在 ui/injections/laolao-vendor-chart.js；页面上只放 laolao-dom-watch.js、laolao-rich.css、laolao-rich.js，
-//       图表模块和样式表由 rich.js 第一次遇到图表时自己走 http 加载（不是 addScriptTag 塞进去）。
+// Replies render through the actual packaged native Control UI boot registry.
 // 正例：格式对的画成图；「数据表」切到表格再切回；「复制图片」放进剪贴板的是实底 + 标题 + 图的 PNG，剪贴板用不了就存成文件；
 //       配色跟着日夜和模式走（Metre 用自己的强调色），切模式、切日夜会重画。
 //       「数据表」「复制图片」键的边：日夜、Metre 和非 Metre、普通和按下，对键底和图卡底都 ≥ 3:1（反例换回 --pk-faint 要红）。
@@ -11,12 +9,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {bootControlUi, mountControlStyles} from './helpers/control-ui-native.mjs';
+import {controlAssets, controlStyles} from '../tools/study-desk/control-assets.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const inj = (name) => fs.readFileSync(path.join(root, 'ui', 'injections', name), 'utf8');
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+const launch = () => launchRealBrowser(engine);
 const ORIGIN = 'http://127.0.0.1:30131';
 
 // L111（内核 job 提速）：原来 5 条测试各自 launch() 一次浏览器，现在整个文件只起一个（after 先注册，before 里起）。
@@ -48,28 +48,50 @@ const BAD = [
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const msg = (src) => `<div class="chat-group assistant"><div class="chat-group-messages"><div class="chat-bubble"><div class="chat-text"><p>看图：</p><pre><code class="language-chart">${esc(src)}</code></pre><p>完。</p></div></div></div></div>`;
 // skin：Metre 时加载真 Metre 皮肤（不靠 var() 兜底色，兜底只有日间值）；皮肤的夜间块认 data-theme=dark，一起带上
-const page = (sources, {mode = 'chat', night = false, skin = false} = {}) => `<!doctype html><html data-laolao-mode="${mode}"${night ? ' data-pinkie-night="1"' : ''}${night && skin ? ' data-theme="dark"' : ''}><head>`
+const page = (sources, {mode = 'chat', night = false, skin = false} = {}) => `<!doctype html><html data-laolao-mode="${mode}" data-theme-mode="${night?'dark':'light'}"${night ? ' data-pinkie-night="1"' : ''}${night && skin ? ' data-theme="dark"' : ''}><head><meta charset="utf-8">`
   + (skin && mode === 'metre' ? '<link rel="stylesheet" href="/laolao-metre-skin.css">' : '')
-  + '<link rel="stylesheet" href="/laolao-rich.css"><style>.chat-text :where(table) { display: block; width: 100%; }</style></head>'   // 原生 index.css 同一条<body style="margin:0;width:760px;font:15px/1.7 sans-serif">'
+  + '</head><body style="margin:0;width:760px;font:15px/1.7 sans-serif">'
   + `<div class="chat-thread"><div class="chat-thread-inner">${sources.map(msg).join('')}</div></div>`
-  + '<script src="/laolao-dom-watch.js"></script><script src="/laolao-rich.js"></script></body></html>';
+  + '</body></html>';
 
 async function open(browser, sources, opts = {}, mutateModule = null) {
-  const tab = await browser.newPage({viewport: {width: 800, height: 900}});
-  await tab.emulateMedia({reducedMotion: 'reduce'});
+  const tab = await browser.newPage({viewport: {width: 800, height: 900}, serviceWorkers:'block'});
+  await tab.context().routeWebSocket('**/*', ws => ws.close());
+  await tab.emulateMedia({reducedMotion: 'reduce', colorScheme: opts.night ? 'dark' : 'light'});
   const errors = [];
   tab.on('pageerror', (e) => errors.push(String(e)));
   await tab.route(ORIGIN + '/**', (route) => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/chat') return route.fulfill({contentType: 'text/html; charset=utf-8', body: page(sources, opts)});
+    if (url.pathname === '/chat') return route.fulfill({contentType: 'text/html; charset=utf-8', body: Buffer.from(page(sources, opts), 'utf8')});
     const name = url.pathname.slice(1);
     if (!/^laolao-[\w.-]+\.(js|css)$/.test(name)) return route.fulfill({status: 404, body: ''});
-    let body = inj(name);
-    if (name === 'laolao-rich-chart.js' && mutateModule) body = mutateModule(body);
-    if (name === 'laolao-rich-chart.css' && opts.mutateCss) body = opts.mutateCss(body);
+    let body;
+    try { body = inj(name); } catch { return route.fulfill({status:404}); }
     return route.fulfill({contentType: (name.endsWith('.css') ? 'text/css' : 'text/javascript') + '; charset=utf-8', body});
   });
   await tab.goto(ORIGIN + '/chat');
+  await tab.evaluate(mode => {
+    localStorage.setItem('laolao:active-mode', mode);
+    localStorage.setItem('pinkie.motion.reduce.v1', '1');
+  }, opts.mode || 'chat');
+  if (mutateModule) {
+    // Register the entry interception inside addScriptTag (after bootControlUi's
+    // asset routing) so the negative control alters the actual loaded bundle.
+    const {root, entry} = await controlAssets();
+    const route = new URL(entry, ORIGIN).href;
+    const content = mutateModule(fs.readFileSync(path.join(root,entry),'utf8'));
+    const addScriptTag = tab.addScriptTag.bind(tab);
+    tab.addScriptTag = async options => {
+      if (options.url === route) {
+        await tab.route(route, request => request.fulfill({contentType:'text/javascript', body:content}), {times:1});
+      }
+      return addScriptTag(options);
+    };
+  }
+  await bootControlUi(tab, () => typeof window.__laolaoRichApi?.scan === 'function');
+  if (opts.mutateCss) await mountControlStyles(tab, opts.mutateCss(await controlStyles('.pk-chart__key')));
+  await tab.evaluate(() => { window.__laolaoRichApi.scan(); });
+  assert.equal(await tab.locator('script[src*="/laolao-rich.js"],link[href*="/laolao-rich-chart.css"]').count(),0);
   try {
     await tab.waitForFunction((n) => document.querySelectorAll('.pk-rich--chart').length === n
       && [...document.querySelectorAll('.pk-rich--chart')].every((b) => b.querySelector('canvas') || b.classList.contains('is-error')), sources.length, {timeout: 15000});
@@ -112,6 +134,10 @@ test('图表：格式对的画成图，「数据表」来回切，原代码块�
     const first = tab.locator('.pk-rich--chart').first();
     await first.locator('.pk-chart__key', {hasText: '数据表'}).click();
     await tab.evaluate(() => window.__laolaoRichApi.scan());   // 直接跑一次扫描，确认数据表不会被「点表头排序」接管，不靠固定等待
+    // Reduced application motion still leaves a real .01ms visibility transition
+    // in WebKit. Wait for the actual hidden computed state, then retain the
+    // exact original visibility and layout assertions.
+    await tab.waitForFunction(() => getComputedStyle(document.querySelector('.pk-rich--chart canvas')).visibility === 'hidden', null, {timeout:5000});
     const t = await first.evaluate((b) => ({
       sort: b.querySelector('table').hasAttribute('data-pk-sort'), align: [...b.querySelectorAll('thead th')].map((c) => getComputedStyle(c).textAlign),
       on: b.querySelector('.pk-chart').classList.contains('is-table'), pressed: b.querySelector('.pk-chart__key').getAttribute('aria-pressed'),
@@ -132,6 +158,7 @@ test('图表：格式对的画成图，「数据表」来回切，原代码块�
     const second = await tab.locator('.pk-rich--chart').nth(1).evaluate((b) => (b.querySelector('.pk-chart__key').click(), [...b.querySelectorAll('tbody tr')].map((r) => [...r.cells].map((c) => c.textContent))));
     assert.deepEqual(second[1], ['二', '2', '—'], '缺的数显示「—」');
     await first.locator('.pk-chart__key', {hasText: '数据表'}).click();
+    await tab.waitForFunction(() => getComputedStyle(document.querySelector('.pk-rich--chart canvas')).visibility === 'visible', null, {timeout:5000});
     assert.equal(await first.evaluate((b) => getComputedStyle(b.querySelector('canvas')).visibility), 'visible', '再点切回图');
 
     await first.hover();
@@ -256,7 +283,7 @@ test('图表：配色跟着日夜和模式走（Metre 用自己的强调色）�
       await tab.close();
     }
     const {tab, errors} = await open(browser, [JSON.stringify(GOOD)], {mode: 'chat'});
-    await tab.evaluate(() => document.documentElement.setAttribute('data-laolao-mode', 'metre'));
+    await tab.evaluate(() => { localStorage.setItem('laolao:active-mode', 'metre'); document.documentElement.setAttribute('data-laolao-mode', 'metre'); });
     await tab.waitForFunction(() => document.querySelector('.pk-rich--chart')?.__pkChart?.data.datasets[0].borderColor.toUpperCase() === '#2F4BB0', null, {timeout: 8000});
     await tab.evaluate(() => document.documentElement.setAttribute('data-pinkie-night', '1'));
     await tab.waitForFunction(() => document.querySelector('.pk-rich--chart')?.__pkChart?.data.datasets[0].borderColor.toUpperCase() === '#93A5EE', null, {timeout: 8000});
@@ -276,9 +303,17 @@ test('图表：格式不对一律不画，原代码块露出来、说清哪里�
 
     // 反例：把 normalize 换成不检查、直接拿去画
     const lax = (src) => {
-      const head = 'export function normalize(spec) {';
-      assert.ok(src.includes(head), '反例：找得到 normalize');
-      return src.replace(head, head + "\n  return {type: String(spec.type || 'bar'), series: spec.series || [{name: '', data: spec.data || []}], labels: (spec.labels || []).map(String), title: '', unit: '', stacked: false, horizontal: false};");
+      // Anchor to the validator's unique range of error messages instead of a
+      // minifier-generated function/argument name (which changes every build).
+      const validator = [...src.matchAll(/function\s+[\w$]+\(([\w$]+)\)\{/g)].filter(m => {
+        const body = src.slice(m.index + m[0].length, m.index + m[0].length + 1900);
+        return body.startsWith('if(') && /^if\([^;]+内容不是一个/.test(body) &&
+          body.includes('没有 labels') && body.includes('不是数字的值');
+      });
+      assert.equal(validator.length, 1, '负对照必须命中实际原生图表校验器');
+      const [{0: head, 1: spec, index}] = validator;
+      const insertAt = index + head.length;
+      return src.slice(0, insertAt) + `return {type: String(${spec}.type || 'bar'), series: ${spec}.series || [{name: '', data: ${spec}.data || []}], labels: (${spec}.labels || []).map(String), title: '', unit: '', stacked: false, horizontal: false};` + src.slice(insertAt);
     };
     const counter = await open(browser, BAD.map((b) => b[1]), {}, lax);
     const problems = await badProblems(counter.tab);
@@ -330,7 +365,17 @@ test('图表：「数据表」「复制图片」键的边日夜、Metre 和非 M
     const cases = [{mode: 'chat'}, {mode: 'chat', night: true}, {mode: 'metre', skin: true}, {mode: 'metre', night: true, skin: true}];
     for (const opts of cases) assert.deepEqual(await measure(opts), [], JSON.stringify(opts));
     // 反例：普通态的边换回 --pk-faint，四种里都要挑出来
-    const faint = (css) => css.replace('box-shadow: inset 0 0 0 1px var(--pk-mute)', 'box-shadow: inset 0 0 0 1px var(--pk-faint)');
+    const faint = css => {
+      let count = 0;
+      const altered = css.replace(/([^{}]*\.pk-chart__key[^{}]*)\{([^{}]*)\}/g, (whole, sel, body) => {
+        const changed = body.replace(/box-shadow:\s*inset 0 0 0 1px var\(--pk-mute(?:,\s*var\(--muted\))?\)/g, () => {
+          count++; return 'box-shadow:inset 0 0 0 1px var(--pk-faint)';
+        });
+        return sel + '{' + changed + '}';
+      });
+      assert.ok(count, '负对照必须修改真实图表按键的边框');
+      return altered;
+    };
     for (const opts of cases) {
       const bad = await measure({...opts, mutateCss: faint});
       assert.ok(bad.length >= 1, `${JSON.stringify(opts)} 反例没红`);

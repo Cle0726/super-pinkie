@@ -4,14 +4,12 @@
 // 反例：换回旧色，卡片底与 soft 底都必须 <4.5。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {settingsRoot, settingsRule} from './helpers/settings-native-css.mjs';
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CSS = fs.readFileSync(path.join(root, 'ui/injections/laolao-settings-user.css'), 'utf8');
-const BASE_RULE = /^#laolao-user-settings \.pinkie-user-settings__status \{([^}]*)\}/m;
-const stateRule = (s) => new RegExp(`^#laolao-user-settings \\.pinkie-user-settings__status\\[data-state="${s}"\\] \\{([^}]*)\\}`, 'm');
+const baseRule = await settingsRule(`${settingsRoot} .pinkie-user-settings__status`, 'color');
+const busyRule = await settingsRule(`${settingsRoot} .pinkie-user-settings__status[data-state="busy"]`, 'color');
+const errorRule = await settingsRule(`${settingsRoot} .pinkie-user-settings__status[data-state="error"]`, 'color');
+const dayVars = (await settingsRule(settingsRoot, '--pinkie-settings-card')).decl;
 const WHITE = [255, 255, 255];
 
 const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -21,34 +19,35 @@ const ratio = (x, y) => { const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p
 
 // 日间变量取文件里第一次出现（:16-17 日间块；夜间块在后面）；半透明底按白底合成。
 function dayBg(name) {
-  const m = CSS.match(new RegExp(`--pinkie-settings-${name}:\\s*(#[0-9a-f]{6}|rgba\\(([^)]*)\\))`, 'i'));
-  assert.ok(m, `找到 --pinkie-settings-${name}`);
-  if (!m[2]) return hex(m[1]);
-  const [r, g, b, a] = m[2].split(',').map(Number);
+  const value = dayVars[`--pinkie-settings-${name}`];
+  assert.ok(value, `找到 --pinkie-settings-${name}`);
+  if (/^#[0-9a-f]{6}$/i.test(value)) return hex(value);
+  const m = value.match(/^rgba\(([^)]*)\)$/);
+  assert.ok(m, `parse --pinkie-settings-${name}`);
+  const [r, g, b, a] = m[1].split(',').map(Number);
   return [r, g, b].map((v, i) => v * a + WHITE[i] * (1 - a));
 }
 const BGS = {white: WHITE, card: dayBg('card'), soft: dayBg('soft'), hover: dayBg('hover')};
-
-function colorOf(re) {
-  const m = CSS.match(re);
-  assert.ok(m, `找到规则 ${re}`);
-  const c = m[1].match(/color:\s*(#[0-9a-f]{6})/i);
-  assert.ok(c, `规则里有十六进制 color：${m[0]}`);
-  return {rule: m[0], color: c[1]};
+function colorOf(rule) {
+  const color = rule.decl.color;
+  const rgb = color.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
+  assert.ok(rgb, `native opaque sRGB color ${rule.selector}: ${color}`);
+  return rgb.slice(1).map(Number);
 }
 
 test('静态：默认 / busy / error 三条状态字规则都在，不用 !important', () => {
-  for (const re of [BASE_RULE, stateRule('busy'), stateRule('error')]) {
-    assert.doesNotMatch(colorOf(re).rule, /!important/);
+  for (const rule of [baseRule, busyRule, errorRule]) {
+    colorOf(rule);
+    assert.equal(rule.important.includes('color'), false);
   }
 });
 
 test('日间：默认、busy、error 状态字对白 / 卡片 / soft / hover 底都 ≥ 4.5', () => {
-  for (const [label, re] of [['默认', BASE_RULE], ['busy', stateRule('busy')], ['error', stateRule('error')]]) {
-    const {color} = colorOf(re);
+  for (const [label, rule] of [['默认', baseRule], ['busy', busyRule], ['error', errorRule]]) {
+    const color = colorOf(rule);
     for (const [bg, rgb] of Object.entries(BGS)) {
-      const r = ratio(hex(color), rgb);
-      assert.ok(r >= 4.5, `${label} ${color} 对 ${bg} 仅 ${r}`);
+      const r = ratio(color, rgb);
+      assert.ok(r >= 4.5, `${label} ${rule.decl.color} 对 ${bg} 仅 ${r}`);
     }
   }
 });

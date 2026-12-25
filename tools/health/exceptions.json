@@ -84,12 +84,6 @@
     "reason": "账号条的 Metre 排法：旧的连接灯样式已随 K6 搬进内核（skin-metre.css，全是 !important），注入这边只能用同样的强制覆盖压过它；原来写在 laolao-metre-skin.css 的旧规则同时删掉 73 处，注入总数是减少的。内核自带账号条样式后删掉这一条。"
   },
   {
-    "file": "ui/injections/laolao-head.fragment.html",
-    "metric": "lines",
-    "value": 122,
-    "reason": "laolao-membership.css 从来没登记加载，档位页和账号条在正式版里没有样式，只能在这里登记（1 行）。"
-  },
-  {
     "file": "ui/injections/laolao-membership.css",
     "metric": "lines",
     "value": 143,

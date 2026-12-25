@@ -41,9 +41,9 @@ test('classic shell excludes collapsed sidebar from 258px grid track and clamps 
   assert.match(js, /laolao:modechange.*setTimeout\(ensureComposerBrand,\s*250\)/);
 });
 
-test('mode menu hides stray dropdown arrow on unselected options', () => {
-  const css = read('ui/injections/laolao-mode-menu-fx.css');
-  assert.match(css, /\.laolao-mode-menu__option\[aria-checked="false"\]\s+\.laolao-mode-button__arrow\s*\{\s*display:\s*none;\s*\}/);
+test('mode menu hides stray dropdown arrow on unselected options', async () => {
+  const {rules}=await (await import('./helpers/native-mode-menu-style.mjs')).nativeModeMenuStyle();
+  assert.ok(rules.some(r=>r.selector.includes('.laolao-mode-menu__option[aria-checked="false"] .laolao-mode-button__arrow')&&r.decl.display==='none'));
 });
 
 test('metre prompt binds hanging punctuation to previous character to prevent leading orphan comma', () => {

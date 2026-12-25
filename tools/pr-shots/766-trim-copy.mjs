@@ -5,12 +5,13 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
+import {settingsUserStyles} from '../../tests/helpers/settings-user-style.mjs';
 
 const args = process.argv.slice(2), at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
 fs.mkdirSync(out, {recursive: true});
 const read = name => fs.readFileSync(fileURLToPath(new URL('../../ui/injections/' + name, import.meta.url)), 'utf8');
-const css = ['laolao-metre-skin.css', 'laolao-metre-engine.css', 'laolao-metre-board.css', 'laolao-settings-user.css'].map(read).map(s => `<style>${s}</style>`).join('');
+const css = ['laolao-metre-skin.css', 'laolao-metre-engine.css', 'laolao-metre-board.css'].map(read).map(s => `<style>${s}</style>`).join('');
 const engineJs = read('laolao-metre-engine.js'), boardJs = read('laolao-metre-board.js');
 const html = night => `<!doctype html><html data-laolao-mode="metre"${night ? ' data-pinkie-night' : ''} lang="zh-CN"><head><meta charset="utf-8">${css}
 <style>body{margin:0;background:var(--bg,#f5f4f1);color:var(--text,#222)} .shell{display:flex;height:100vh}.sidebar{width:200px;flex:none}.chat-main{position:relative;flex:1;display:flex;flex-direction:column;justify-content:flex-end}.chat-thread{flex:1}.agent-chat__composer-controls{display:flex;gap:4px;padding:12px}#laolao-user-settings.shot-settings{position:fixed;top:80px;bottom:auto;left:50%;transform:translateX(-50%);width:min(620px,85vw)}.shot-settings[hidden]{display:none}</style></head><body>
@@ -51,6 +52,7 @@ try {
       const tab = await context.newPage();
       await tab.route(origin + '/**', route => route.fulfill({contentType: 'text/html', body: html(night)}));
       await tab.goto(origin + '/chat?session=agent%3Ametre%3Ashots766');
+      await tab.addStyleTag({content: await settingsUserStyles(tab)});
       await tab.evaluate(mock);
       await tab.addScriptTag({content: engineJs});
       if (state === 'menu') {

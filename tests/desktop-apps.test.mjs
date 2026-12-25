@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import vm from 'node:vm';
+import {withNativeDesktopApps, mountNativeDesktopAppsCard} from './helpers/native-desktop-apps.mjs';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 import {findSkinRules, selectorKey} from './helpers/native-skin-style.mjs';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
@@ -340,11 +340,19 @@ test('A11 碧琪各模式下装到桌面 / 卸载确认主按钮字对比度 ≥
 test('A12 跟进：权限勾选框跟主色、「更新成新版本」是主按钮（同一套对比度变量）、应用行说明栏占满不挤断', async () => {
   const root = path.resolve(import.meta.dirname, '..');
   const read = file => fs.readFileSync(path.join(root, 'ui/injections', file), 'utf8');
-  const css = nativeAppsCss, js = read('laolao-desktop-apps.js');
+  const css = nativeAppsCss;
   // ① 勾选框 accent-color 跟主按钮底色同一个变量。
   assert.equal(await nativeValue('.pk-apps-dialog__perm input', 'accent-color'), appsAccent);
   // ② 「更新成新版本」带 pk-apps-update，底 / 字跟对话框主按钮同一套变量；设置卡片里也设了这套变量（日压暗、夜深字、Metre 夜面板色）。
-  assert.match(js, /button\('更新成新版本', 'pk-apps-update'/);
+  await withNativeDesktopApps(async page => {
+    await mountNativeDesktopAppsCard(page);
+    const update = page.locator('#settings .pk-apps-row').getByRole('button', {name:'更新成新版本',exact:true});
+    await update.waitFor();
+    assert.equal(await update.count(),1);
+    assert.ok(await update.evaluate(button=>button.classList.contains('pk-apps-update')));
+    assert.equal(await update.evaluate(button=>button.classList.contains('pinkie-art-btn')),false,
+      'Metre 描边规则不能覆盖主更新键');
+  },{latest:3});
   assert.equal(await nativeBackground(appUpdateSelector), appsAccent);
   assert.equal(await nativeValue(appUpdateSelector, 'color'), appsOnAccent);
   for (const [dialog, property, value] of [
@@ -356,7 +364,6 @@ test('A12 跟进：权限勾选框跟主色、「更新成新版本」是主按�
     assert.equal(await nativeValue(dialog.replace('.pk-apps-dialog', '.pk-apps-card'), property), cssValue(value), '设置卡片用同一个值（A11 量过的对比度）');
   }
   // Metre 皮肤用 !important 把 .pinkie-art-btn 全压成透明描边：主按钮不挂这个类，自己带尺寸；本文件不加 !important。
-  assert.doesNotMatch(js, /'pinkie-art-btn[^']*pk-apps-update/);
   assert.match(css, /^\.pk-apps-row \.pk-apps-update \{ height:28px;/m);
   // The old standalone stylesheet contained no !important. Check the same app-owned
   // rules in the combined native sheet; unrelated legacy-compatible selectors may use it.
@@ -428,105 +435,54 @@ test('A15 作品库「从作品库移除」确认框夜间也用实底深色（�
   assert.match(read('laolao-artifacts.js'), /el\('div', 'laolao-modal-mask pinkie-tools-mask pinkie-art-confirm'\)/);
 });
 
-// A10 用：最小假 DOM，只够 laolao-desktop-apps.js 的设置卡片和弹层（单个类选择器、append / remove、onclick）。
-function fakeDom(source) {
-  const hasClass = (node, name) => String(node.className || '').split(/\s+/).includes(name);
-  const detach = n => { if (n.parentNode) { const list = n.parentNode.children; list.splice(list.indexOf(n), 1); n.parentNode = null; } };
-  let body = null;
-  const make = tag => ({
-    tagName: String(tag).toUpperCase(), className: '', children: [], parentNode: null, attrs: {}, ownText: '', value: '',
-    get textContent() { return this.ownText + this.children.map(c => c.textContent).join(''); },
-    set textContent(text) { for (const c of [...this.children]) detach(c); this.ownText = String(text); },
-    setAttribute(name, value) { this.attrs[name] = String(value); },
-    getAttribute(name) { return this.attrs[name] ?? null; },
-    append(...nodes) { for (const n of nodes) { detach(n); n.parentNode = this; this.children.push(n); } },
-    insertBefore(n, ref) { detach(n); n.parentNode = this; const i = this.children.indexOf(ref); this.children.splice(i < 0 ? this.children.length : i, 0, n); return n; },
-    before(n) { this.parentNode.insertBefore(n, this); },
-    remove() { detach(this); },
-    replaceChildren(...nodes) { for (const c of [...this.children]) detach(c); this.ownText = ''; this.append(...nodes); },
-    get firstChild() { return this.children[0] ?? null; },
-    get isConnected() { let n = this; while (n.parentNode) n = n.parentNode; return n === body; },
-    focus() {}, select() {},
-    querySelectorAll(sel) {
-      const out = [];
-      if (!/^\.[\w-]+$/.test(sel)) return out;
-      const walk = n => { for (const c of n.children) { if (hasClass(c, sel.slice(1))) out.push(c); walk(c); } };
-      walk(this);
-      return out;
-    },
-    querySelector(sel) { return this.querySelectorAll(sel)[0] ?? null; },
-  });
-  body = make('body');
-  const keys = new Set(), listeners = {}, calls = {native: [], rpc: []}, toasts = [];
-  const state = {native: {ok: true}};
-  const document = {readyState: 'complete', body, createElement: make, querySelector: sel => body.querySelector(sel),
-    addEventListener(type, fn) { if (type === 'keydown') keys.add(fn); }, removeEventListener(type, fn) { keys.delete(fn); }};
-  const window = {
-    addEventListener(type, fn) { (listeners[type] ||= []).push(fn); },
-    webkit: {messageHandlers: {pinkieNative: {}}},
-    pinkieNative: async message => { calls.native.push(JSON.stringify(message)); return state.native; },
-    __laolaoToast: text => toasts.push(text),
-    __laolaoSidebar: {gwRequest: async method => {
-      calls.rpc.push(method);
-      return method === 'pinkie.apps.list' ? {apps: [{id: 'a1', name: '单词小游戏', version: 2, latest: 2}]} : {ok: true, removed: true};
-    }},
-  };
-  vm.runInNewContext(source, {window, document, navigator: {platform: 'Win32'}});
-  const emit = (type, detail) => (listeners[type] || []).forEach(fn => fn({detail}));
-  return {body, make, hasClass, keys, calls, toasts, state, emit};
-}
-
 test('A10 卸载先弹碧琪确认框：取消 / Esc 什么都不动，确认才卸载并提示；卸载键是普通描边键（uireview 01:25Z ① ② ③）', async () => {
   const root = path.resolve(import.meta.dirname, '..');
   // ① 对话框非主按钮也在皮肤那组 :is() 里（主按钮 A9 已管）。
   assert.match(fs.readFileSync(path.join(root, 'ui/injections/laolao-artifacts.css'), 'utf8'), /:is\([^)]*\.pk-apps-dialog\) \.laolao-modal__button \{/);
-  const dom = fakeDom(fs.readFileSync(path.join(root, 'ui/injections/laolao-desktop-apps.js'), 'utf8'));
-  const flush = () => new Promise(resolve => setImmediate(resolve));
-  const click = node => node.onclick({stopPropagation() {}});
-  const scroll = dom.make('div');
-  dom.body.append(scroll);
-  dom.emit('pinkie:settings-ready', scroll);
-  await flush();
-  const row = () => scroll.querySelector('.pk-apps-row');
-  const confirmBox = () => dom.body.querySelector('.pinkie-art-confirm')?.querySelector('.laolao-modal') ?? null;
-  const pick = primary => confirmBox().querySelectorAll('.laolao-modal__button').find(b => dom.hasClass(b, 'laolao-modal__button--primary') === primary);
-  const uninstallBtn = row().querySelector('.pk-apps-uninstall');
-  assert.equal(uninstallBtn.className, 'pinkie-art-btn pk-apps-uninstall', '② 卸载键跟「打开」一样是普通描边键，不是 --quiet');
+  await withNativeDesktopApps(async page => {
+    await mountNativeDesktopAppsCard(page);
+    const row=page.locator('#settings .pk-apps-row');
+    const uninstallBtn=row.locator('.pk-apps-uninstall');
+    const confirmBox=page.locator('.pinkie-art-confirm .laolao-modal');
+    const pick=primary=>confirmBox.locator(primary?'.laolao-modal__button.laolao-modal__button--primary':'.laolao-modal__button:not(.laolao-modal__button--primary)');
+    const state=()=>page.evaluate(()=>({native:window.fixtureApp.native,rpc:window.fixtureApp.rpc,toasts:window.fixtureApp.toasts,keys:window.fixtureApp.keys.size}));
+    assert.equal(await uninstallBtn.getAttribute('class'),'pinkie-art-btn pk-apps-uninstall','② 卸载键跟「打开」一样是普通描边键，不是 --quiet');
 
-  click(uninstallBtn); await flush();
-  assert.ok(confirmBox(), '③ 点卸载先弹确认框');
-  assert.ok(dom.hasClass(confirmBox(), 'pk-apps-dialog'), '确认框跟装到桌面对话框同一套碧琪皮肤');
-  assert.equal(confirmBox().getAttribute('role'), 'alertdialog');
-  assert.match(confirmBox().textContent, /卸载「单词小游戏」？/);
-  assert.equal(dom.calls.native.length, 0, '确认前不碰原生端');
-  click(pick(false)); await flush();
-  assert.equal(confirmBox(), null, '取消关掉');
-  assert.equal(dom.calls.native.length, 0);
-  assert.ok(row(), '取消后行还在');
-  assert.equal(dom.toasts.length, 0);
+    await uninstallBtn.click(); await confirmBox.waitFor();
+    assert.equal(await confirmBox.count(),1,'③ 点卸载先弹确认框');
+    assert.ok(await confirmBox.evaluate(box=>box.classList.contains('pk-apps-dialog')),'确认框跟装到桌面对话框同一套碧琪皮肤');
+    assert.equal(await confirmBox.getAttribute('role'),'alertdialog');
+    assert.match(await confirmBox.textContent(),/卸载「单词小游戏」？/);
+    assert.equal((await state()).native.length,0,'确认前不碰原生端');
+    await pick(false).click(); await confirmBox.waitFor({state:'detached'});
+    assert.equal(await confirmBox.count(),0,'取消关掉');
+    assert.equal((await state()).native.length,0);
+    assert.equal(await row.count(),1,'取消后行还在');
+    assert.equal((await state()).toasts.length,0);
 
-  click(uninstallBtn); await flush();
-  for (const fn of [...dom.keys]) fn({key: 'Escape', preventDefault() {}, stopPropagation() {}});
-  await flush();
-  assert.equal(confirmBox(), null, 'Esc 关掉');
-  assert.equal(dom.calls.native.length, 0);
-  assert.equal(dom.keys.size, 0, '键盘监听收走了');
+    await uninstallBtn.click(); await confirmBox.waitFor();
+    await page.keyboard.press('Escape'); await confirmBox.waitFor({state:'detached'});
+    assert.equal(await confirmBox.count(),0,'Esc 关掉');
+    assert.equal((await state()).native.length,0);
+    assert.equal((await state()).keys,0,'键盘监听收走了');
 
-  dom.state.native = {ok: false, error: '入口删不掉'};
-  click(uninstallBtn); await flush();
-  click(pick(true)); await flush();
-  assert.ok(row(), '原生端失败时行留着');
-  assert.equal(dom.toasts.at(-1), '没卸载干净：入口删不掉');
-  assert.ok(!dom.calls.rpc.includes('pinkie.apps.remove'), '入口没删掉就不删副本');
+    await page.evaluate(()=>window.fixtureApp.result={ok:false,error:'入口删不掉'});
+    await uninstallBtn.click(); await confirmBox.waitFor(); await pick(true).click();
+    await page.waitForFunction(()=>window.fixtureApp.toasts.length===1);
+    assert.equal(await row.count(),1,'原生端失败时行留着');
+    assert.equal((await state()).toasts.at(-1),'没卸载干净：入口删不掉');
+    assert.ok(!(await state()).rpc.includes('pinkie.apps.remove'),'入口没删掉就不删副本');
 
-  dom.state.native = {ok: true};
-  click(uninstallBtn); await flush();
-  click(pick(true)); await flush();
-  assert.equal(dom.calls.native.at(-1), JSON.stringify({type: 'uninstallApp', appId: 'a1'}));
-  assert.ok(dom.calls.rpc.includes('pinkie.apps.remove'));
-  assert.equal(row(), null, '确认后行没了');
-  assert.equal(confirmBox(), null);
-  assert.equal(dom.toasts.at(-1), '「单词小游戏」卸载了，图标也删了');
+    await page.evaluate(()=>window.fixtureApp.result={ok:true});
+    await uninstallBtn.click(); await confirmBox.waitFor(); await pick(true).click();
+    await row.waitFor({state:'detached'});
+    const final=await state();
+    assert.deepEqual(final.native.at(-1),{type:'uninstallApp',appId:'a1'});
+    assert.ok(final.rpc.includes('pinkie.apps.remove'));
+    assert.equal(await row.count(),0,'确认后行没了');
+    assert.equal(await confirmBox.count(),0);
+    assert.equal(final.toasts.at(-1),'「单词小游戏」卸载了，图标也删了');
+  });
 });
 
 test('A8 网关方法：pinkie.apps.* 都在，出错回 {ok:false} 不抛', async () => {

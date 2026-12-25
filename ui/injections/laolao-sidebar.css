@@ -18,7 +18,7 @@ html[data-pinkie-sidebar-auto="1"]:is([data-laolao-mode="chat"], [data-laolao-mo
 html .sidebar-nav a:is([href$="/instances"], [href$="/nodes"], [href$="/dreaming"], [href$="/dreams"]) { display: none !important; }
 #laolao-project-scope { padding:8px 14px 0; font-size:10px; line-height:1.5; color:#966b84; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; user-select:none; }
 #laolao-project-scope[data-error="true"] { color:#b46362; }
-
+@media (max-width: 1100px) { html:not([data-laolao-plain-composer]):not([data-r2-off]) .shell--nav-drawer-open > .shell-nav .sidebar { --glass:var(--glass-solid, var(--pk-solid)); } }
 /* 隐藏原生置顶按钮，避免与本插件的置顶分组重复（原生 ⋯ 菜单保留） */
 .session-action--pin { display: none; }
 
