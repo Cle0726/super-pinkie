@@ -908,7 +908,7 @@ def watch_failed_file_navigation(window, log=None, limit=3):
 
 def rename_old_shortcuts():
     try:
-        changed = windows_rename.rename_shortcuts(sys.executable)
+        changed = windows_rename.rename_shortcuts(sys.executable, log=lambda text: append_log("launcher", text))
         if changed:
             append_log("launcher", f"renamed {changed} old shortcut(s) to Super Pinkie")
     except Exception as error:  # noqa: BLE001 -- cosmetic, never blocks startup

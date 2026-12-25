@@ -41,7 +41,7 @@ def _key(path):
     return os.path.normcase(os.path.normpath(str(path)))
 
 
-def rename_shortcuts(exe, folders=None, read_link=None):
+def rename_shortcuts(exe, folders=None, read_link=None, log=lambda message: None):
     """Rename this install's old-named shortcuts, leaving one per folder.
 
     Only links that carry an old product name, have no arguments and point at
@@ -71,8 +71,8 @@ def rename_shortcuts(exe, folders=None, read_link=None):
                 else:
                     continue  # another install already owns the new name
                 changed += 1
-            except Exception:  # noqa: BLE001 -- a locked link must not stop the App
-                continue
+            except Exception as error:  # noqa: BLE001 -- a locked link must not stop the App
+                log(f"shortcut {link.name} left as is: {type(error).__name__}")
     return changed
 
 

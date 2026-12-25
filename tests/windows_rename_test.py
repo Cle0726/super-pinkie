@@ -32,6 +32,16 @@ class RenameShortcutsTest(unittest.TestCase):
     def names(self):
         return sorted(p.stem for p in self.desktop.glob("*.lnk"))
 
+    def test_an_unreadable_link_is_logged_without_any_path(self):
+        self.link("超級碧琪")
+        lines = []
+
+        def broken(_):
+            raise ModuleNotFoundError(f"No module named x in {self.root}")
+
+        self.assertEqual(windows_rename.rename_shortcuts(self.exe, [self.desktop], broken, lines.append), 0)
+        self.assertEqual(lines, ["shortcut 超級碧琪.lnk left as is: ModuleNotFoundError"])
+
     def test_old_names_become_one_new_shortcut(self):
         self.link("超级碧琪")
         self.link("超級碧琪.exe - 快捷方式")
@@ -51,6 +61,14 @@ class RenameShortcutsTest(unittest.TestCase):
         self.link("超級碧琪")
         self.assertEqual(self.rename(), 0)
         self.assertEqual(self.names(), ["Super Pinkie", "超級碧琪"])
+
+
+class PackagingTest(unittest.TestCase):
+    def test_the_packaged_app_can_read_a_shortcut(self):
+        # GetPath returns file times; pywin32 imports win32timezone for them at
+        # run time, which PyInstaller cannot see.
+        build = (Path(__file__).resolve().parents[1] / "build-win.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn('"--hidden-import", "win32timezone"', build)
 
 
 class UserFoldersTest(unittest.TestCase):
