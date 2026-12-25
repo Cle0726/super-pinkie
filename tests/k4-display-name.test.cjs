@@ -62,7 +62,7 @@ test('L83：mode-architecture 改用户可见名字时，内部技术名一个�
   assert.match(index, /\bCleKkSupervisor\b/, '代码标识符不改');
   // Windows 包检查 index.mjs 里不能写死「C.le. 执行控制层」（build-win.ps1 / windows-self-contained），平台分支要保留。
   assert.doesNotMatch(index, /C\.le\. 执行控制层/);
-  assert.match(index, /process\.platform === 'win32' \? '超級碧琪' : 'C\.le\.'\} 执行控制层`/);
+  assert.match(index, /process\.platform === 'win32' \? 'Super Pinkie' : 'C\.le\.'\} 执行控制层`/);
   const setup = read('services/mode-architecture/setup.py');
   assert.match(setup, /plugin_id = "pinkie-mode-architecture"/);
 });

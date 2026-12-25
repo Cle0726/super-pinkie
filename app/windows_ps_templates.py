@@ -124,7 +124,7 @@ function New-PinkieWindow([string]$Title, [string]$Body) {
       </Grid>
       <StackPanel Grid.Column="1" Margin="16,2,0,0">
         <Border HorizontalAlignment="Left" CornerRadius="9" Background="#FFF7CADC" Padding="10,2,10,3">
-          <TextBlock Text="超級碧琪 · 更新" FontSize="11" Foreground="#FFA24B76"/>
+          <TextBlock Text="Super Pinkie · 更新" FontSize="11" Foreground="#FFA24B76"/>
         </Border>
         <TextBlock x:Name="Heading" Margin="0,9,0,0" FontSize="19" FontWeight="Bold" Foreground="#FF6E3A57" TextWrapping="Wrap"/>
         <TextBlock x:Name="Line" Margin="0,6,0,0" FontSize="13" Foreground="#FF8A5A72" TextWrapping="Wrap" LineHeight="20"/>
@@ -175,7 +175,7 @@ Add-Type -AssemblyName PresentationFramework
 $heading = if ($Version) { "碧琪正在换上 $Version" } else { '碧琪正在换上新版' }
 $hintText = '窗口会关上一到两分钟。请不要点击桌面上的碧琪，也不要关机。换好后会自己打开，记忆和设置不会丢。'
 try {
-  $window = New-PinkieWindow '超級碧琪更新' $heading
+  $window = New-PinkieWindow 'Super Pinkie 更新' $heading
   $mascot = $window.FindName('Mascot'); $line = $window.FindName('Line'); $track = $window.FindName('Track')
   $fill = $window.FindName('Fill'); $clock = $window.FindName('Clock'); $stepsRow = $window.FindName('Steps')
   $window.FindName('Hint').Text = $hintText
@@ -191,7 +191,7 @@ try {
   # The designed window failed to build (an old .NET, a broken font cache):
   # a plain window still beats none.
   $window = New-Object Windows.Window
-  $window.Title = '超級碧琪更新'; $window.Width = 400; $window.SizeToContent = 'Height'
+  $window.Title = 'Super Pinkie 更新'; $window.Width = 400; $window.SizeToContent = 'Height'
   $window.WindowStartupLocation = 'CenterScreen'; $window.Topmost = $true; $window.ResizeMode = 'NoResize'
   $panel = New-Object Windows.Controls.StackPanel; $panel.Margin = '22,18,22,18'
   $title = New-Object Windows.Controls.TextBlock; $title.FontSize = 15; $title.FontWeight = 'SemiBold'; $title.Text = $heading
@@ -269,7 +269,7 @@ $timer.Add_Tick({
   if (-not $ownerAlive) {
     if (-not $script:ownerGoneAt) { $script:ownerGoneAt = Get-Date; $line.Text = '马上就好，正在打开碧琪…' }
     $appShown = $false
-    try { $appShown = [bool](Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq '超級碧琪' } | Select-Object -First 1) } catch {}
+    try { $appShown = [bool](Get-Process -ErrorAction SilentlyContinue | Where-Object { @('Super Pinkie', '超級碧琪') -contains $_.MainWindowTitle } | Select-Object -First 1) } catch {}
     if ($appShown -and -not $script:closeAt) { $script:closeAt = (Get-Date).AddSeconds(2) }
     if (((Get-Date) - $script:ownerGoneAt).TotalSeconds -gt 90) { $window.Close() }
   }
@@ -299,7 +299,7 @@ REPAIR_PS = r'''param(
   [Parameter(Mandatory=$true)][string]$LogPath
 )
 $ErrorActionPreference = 'Stop'
-try { $Host.UI.RawUI.WindowTitle = '超級碧琪 · 管理员修复' } catch {}
+try { $Host.UI.RawUI.WindowTitle = 'Super Pinkie · 管理员修复' } catch {}
 function Write-RepairLog([string]$Message) {
   try { Add-Content -LiteralPath $LogPath -Encoding UTF8 -Value "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] admin repair: $Message" } catch {}
 }
@@ -313,7 +313,7 @@ function Stop-Owned([string]$Root) {
   }
 }
 try {
-  Write-Host '正在用管理员权限修复超級碧琪，大约一分钟，请不要关闭这个窗口……'
+  Write-Host '正在用管理员权限修复 Super Pinkie，大约一分钟，请不要关闭这个窗口……'
   Write-RepairLog "started (mode $Mode, target $Target)"
   $source = $null
   foreach ($candidate in @($Backup, $Failed)) {
@@ -344,7 +344,7 @@ try {
   Write-RepairLog "failed: $($_.Exception.Message)"
   try {
     Add-Type -AssemblyName PresentationFramework
-    [void][System.Windows.MessageBox]::Show("管理员修复也没有完成：$($_.Exception.Message)`n`n可以重新下载便携版，解压到原来的位置，记忆和设置不受影响。`n`n详细记录：$LogPath", '超級碧琪更新', 'OK', 'Warning')
+    [void][System.Windows.MessageBox]::Show("管理员修复也没有完成：$($_.Exception.Message)`n`n可以重新下载便携版，解压到原来的位置，记忆和设置不受影响。`n`n详细记录：$LogPath", 'Super Pinkie 更新', 'OK', 'Warning')
   } catch {}
 }
 Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
@@ -429,7 +429,7 @@ function Show-UpdateProblem([string]$Text) {
   try {
     Add-Type -AssemblyName PresentationFramework
     try {
-      $script:problemWindow = New-PinkieWindow '超級碧琪更新 · 没有装上' '这次更新没有装好'
+      $script:problemWindow = New-PinkieWindow 'Super Pinkie 更新 · 没有装上' '这次更新没有装好'
       $script:problemWindow.Width = 600  # room for the three buttons on one row
       $body = $script:problemWindow.FindName('Line')
       $script:problemResult = $script:problemWindow.FindName('Result')
@@ -441,7 +441,7 @@ function Show-UpdateProblem([string]$Text) {
     } catch {
       Write-UpdateLog "designed problem window unavailable, using a plain one: $($_.Exception.Message)"
       $script:problemWindow = New-Object Windows.Window
-      $script:problemWindow.Title = '超級碧琪更新 · 没有装上'; $script:problemWindow.Width = 480; $script:problemWindow.SizeToContent = 'Height'
+      $script:problemWindow.Title = 'Super Pinkie 更新 · 没有装上'; $script:problemWindow.Width = 480; $script:problemWindow.SizeToContent = 'Height'
       $script:problemWindow.WindowStartupLocation = 'CenterScreen'; $script:problemWindow.Topmost = $true; $script:problemWindow.ResizeMode = 'NoResize'
       $panel = New-Object Windows.Controls.StackPanel; $panel.Margin = '22,18,22,18'
       $heading = New-Object Windows.Controls.TextBlock; $heading.FontSize = 15; $heading.FontWeight = 'SemiBold'; $heading.Text = '这次更新没有装好'
@@ -485,7 +485,7 @@ function Show-UpdateProblem([string]$Text) {
   } catch {
     Write-UpdateLog "could not show update problem window: $($_.Exception.Message)"
     Set-UpdateProgress 5 '没有装上' 'problem'
-    try { [void][System.Windows.MessageBox]::Show($Text, '超級碧琪更新', 'OK', 'Warning') } catch {}
+    try { [void][System.Windows.MessageBox]::Show($Text, 'Super Pinkie 更新', 'OK', 'Warning') } catch {}
   }
 }
 function Remove-UnusedRepairScript {

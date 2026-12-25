@@ -331,7 +331,7 @@ def normalize_index(html, root, files, control=None, stamped=None):
         html = re.sub(r'(<body\b[^>]*>)', lambda m: m[1] + '\n' + body, html, count=1, flags=re.I)
     handoff = version_tag('<script src="/laolao-handoff-bootstrap.js?v=@hash"></script>', data_map, hashes)
     html = re.sub(r'\s*(?=<openclaw-app\b)', lambda m: '\n    ' + handoff + '\n    ', html, count=1)
-    html = re.sub(r'<title>[^<]*</title>', '<title>超級碧琪</title>', html, count=1)
+    html = re.sub(r'<title>[^<]*</title>', '<title>Super Pinkie</title>', html, count=1)
     if inline_scripts(html) != original_inline:
         raise ValueError('shared UI installation changed an inline script')
     return html

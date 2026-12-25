@@ -369,10 +369,10 @@ class RunNotifyBridgeTests(unittest.TestCase):
 
     def test_payload_is_clamped_and_defaults_to_the_app_name(self):
         title, body, key = windows_desktop.run_notify_fields({"title": "  ", "body": "长" * 500, "sessionKey": "k" * 400})
-        self.assertEqual(title, "超級碧琪")
+        self.assertEqual(title, "Super Pinkie")
         self.assertEqual(len(body), 200)
         self.assertEqual(len(key), 300)
-        self.assertEqual(windows_desktop.run_notify_fields(None), ("超級碧琪", "", ""))
+        self.assertEqual(windows_desktop.run_notify_fields(None), ("Super Pinkie", "", ""))
 
     def test_internal_helpers_stay_private_for_pywebview(self):
         # pywebview exports every public attribute to the page; the tray icon must not leak.

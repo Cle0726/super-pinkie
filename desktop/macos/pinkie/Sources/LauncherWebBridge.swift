@@ -204,13 +204,13 @@ extension AppDelegate {
                 DispatchQueue.main.async { self?.reportNotifyPermission() }
             }
         default:
-            let title = String((body["title"] as? String ?? "超级碧琪").prefix(80))
+            let title = String((body["title"] as? String ?? "Super Pinkie").prefix(80))
             let text = String((body["body"] as? String ?? "").prefix(200))
             let sessionKey = String((body["sessionKey"] as? String ?? "").prefix(300))
             center.getNotificationSettings { settings in
                 guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
                 let content = UNMutableNotificationContent()
-                content.title = title.isEmpty ? "超级碧琪" : title
+                content.title = title.isEmpty ? "Super Pinkie" : title
                 content.body = text
                 content.sound = .default
                 content.userInfo = ["sessionKey": sessionKey]
