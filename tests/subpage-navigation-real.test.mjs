@@ -1,13 +1,11 @@
 import assert from 'node:assert/strict';
 import {after, before, describe, test} from 'node:test';
-import {fileURLToPath} from 'node:url';
 import {controlStyles} from '../tools/study-desk/control-assets.mjs';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {
   installRealControlUi, launchRealBrowser, openRealScenePage, REPO_ROOT, startRealUiServer,
 } from './visual/lib/real-harness.mjs';
 
-const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, import.meta.url));
 
 // Keep the isolated legacy-script fixtures and their original geometry.
 // Use only the eight actual page-tools rules from the compiled Core sheet,
@@ -132,7 +130,7 @@ describe('子页面返回与演示工具设置（隔离真实 UI）', () => {
     await page.route('**/*', route => route.abort());
     await page.setContent('<!doctype html><html data-theme-mode="light"><body><div id="laolao-user-settings"></div></body></html>');
     await mountPageToolsStyles(page);
-    await page.addScriptTag({path: injection('laolao-page-tools.js')});
+    await bootControlUi(page, () => typeof window.Pinkie?.pageTools?.putIcon === 'function');
     await page.evaluate(names => {
       const root = document.getElementById('laolao-user-settings');
       for (const name of names) {

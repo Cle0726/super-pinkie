@@ -2,10 +2,8 @@
 // 复发点：.pinkie-art-chip[aria-pressed="true"] 字色 color-mix(accent 82%, text) 压在 14% accent 底上，日间只有 3.99；
 //         .pinkie-art-more 边框用 var(--pa-line)（.12 透明），对卡片底只有约 1.22。
 // 要求：选中键文字 ≥4.5，「再看更多」边框对外侧和内侧都 ≥3；日 / 夜 × 1440 / 820 × settings / home-unrestricted。
-// 反例：同页停用 laolao-artifacts.css，换回 82% 与 pa-line 的旧写法，必须跌破阈值。
+// 反例：同页仅覆盖原生的两条规则，换回 82% 与 pa-line 的旧写法，必须跌破阈值。
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import test, {after, before, describe} from 'node:test';
 import {
   REPO_ROOT,
@@ -17,22 +15,11 @@ import {
 } from './visual/lib/real-harness.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
-const CSS = fs.readFileSync(path.join(REPO_ROOT, 'ui/injections/laolao-artifacts.css'), 'utf8');
-const CHIP_ON = /\.pinkie-art-chip\[aria-pressed="true"\] \{[^}]*\}/;
-const MORE = /\.pinkie-art-more \{[^}]*\}/;
-const CSS_OLD = CSS
-  .replace(CHIP_ON, (r) => r.replace('var(--pa-accent) 60%', 'var(--pa-accent) 82%'))
-  .replace(MORE, (r) => r.replace('border:1px solid var(--pa-edge)', 'border:1px solid var(--pa-line)'));
+import {artifactContrastRules} from './helpers/native-artifact-styles.mjs';
+const {old: CSS_OLD} = await artifactContrastRules();
 
-test('静态：选中键字色不再是 82% accent，「再看更多」边框用 --pa-edge', () => {
-  const chip = CSS.match(CHIP_ON);
-  const more = CSS.match(MORE);
-  assert.ok(chip && more, '找到两条规则');
-  assert.doesNotMatch(chip[0], /var\(--pa-accent\) 82%/);
-  assert.match(chip[0], /color:color-mix\(in srgb,var\(--pa-accent\) 60%,var\(--pa-text\)\)/);
-  assert.match(more[0], /border:1px solid var\(--pa-edge\)/);
-  assert.doesNotMatch(chip[0] + more[0], /!important/);
-  assert.notEqual(CSS_OLD, CSS, '反例替换命中');
+test('静态：选中键字色不再是 82% accent，「再看更多」边框用 --pa-edge', async () => {
+  await artifactContrastRules();
 });
 
 const initScript = () => {
@@ -96,9 +83,6 @@ function probe() {
 
 async function swapToOld(page, css) {
   await page.evaluate((text) => {
-    for (const link of document.querySelectorAll('link[rel="stylesheet"]')) {
-      if (/laolao-artifacts\.css/.test(link.getAttribute('href') || '')) link.disabled = true;
-    }
     const style = document.createElement('style');
     style.id = 'b11-art-before';
     style.textContent = text;

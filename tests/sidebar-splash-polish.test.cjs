@@ -30,9 +30,8 @@ test("entry splash: the hole reveals the App at night, and the takeover never re
   assert.match(night, /\.laolao-splash\.laolao-splash--fx \{ background-color: transparent !important; \}/);
   assert.match(night, /\.laolao-splash\.is-fx-leaving \.laolao-splash__gl \{ filter: brightness\(\.38\)/);
   await (await import('./helpers/native-splash-style.mjs')).checkSplashPaint();
-  const fx = inj("laolao-splash-fx.js");
-  assert.match(fx, /const m = \/blur\\\(\(\[\\d\.\]\+\)px\\\)\/\.exec\(filter\);/);
-  assert.match(fx, /offset = focus >= \.995 \? OPENING : focus > 0 \? 300 \+ 850 \* unsmooth\(focus\) : 0;/);
+  const result = await (await import('./helpers/native-splash-fx.mjs')).checkNativeSplashFx();
+  assert.ok(Math.abs(result.first.uBlurBg[0] - .5) < .01, 'native FX starts at CSS focus in progress');
 });
 
 test("finished entrance animations do not hold their last frame (keeps long threads cheap to resize)", () => {
