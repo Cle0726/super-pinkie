@@ -10,7 +10,9 @@ test('Pinkie board: the overflow button reveals cached running sessions and fold
   const server = await startRealUiServer({controlUiDir: installed.controlUiDir, runDir: installed.runDir, ports: [0]});
   t.after(async () => { await server.close(); installed.cleanup(); });
   for (const theme of ['day', 'night']) for (const width of [390, 820]) await t.test(theme + ' ' + width, async st => {
-    const {context, page} = await openRealScenePage(browser, server.origin, 'sidebar-expanded', theme, {
+    // Mount at the actual test viewport so the responsive shell boots in drawer mode.
+    const narrow = {newContext: options => browser.newContext({...options, viewport: {width, height: 900}})};
+    const {context, page} = await openRealScenePage(narrow, server.origin, 'sidebar-expanded', theme, {
       initScript: () => {
         const sessions = Array.from({length: 16}, (_, i) => ({
           key: 'agent:main:overflow-' + i, sessionId: 'overflow-' + i, label: 'Overflow ' + i,
@@ -22,12 +24,23 @@ test('Pinkie board: the overflow button reveals cached running sessions and fold
       },
     });
     try {
-      await page.setViewportSize({width, height: 900});
-      if (await page.locator('.pk-sb-pill[data-native]').count()) { st.skip('native core owns this board'); return; }
+      assert.equal(await page.locator('.pk-sb-pill[data-native]').count(),1,'native core owns this board');
       const menuSelector = 'button.topbar-nav-toggle';
       const entrySelector = 'aside.sidebar .pk-sb-pill';
       const menu = page.locator(menuSelector);
-      await menu.press('Enter');
+      // Establish the open state through the actual menu, rather than blindly toggling it.
+      await menu.waitFor({state: 'visible'});
+      await page.evaluate(() => document.querySelector('openclaw-app-shell')?.updateComplete);
+      if ((await menu.getAttribute('aria-expanded')) !== 'true') await menu.press('Enter');
+      await page.waitForFunction(({menuSelector, entrySelector}) => {
+        const toggle = document.querySelector(menuSelector);
+        const entry = document.querySelector(entrySelector);
+        const rect = entry?.getBoundingClientRect();
+        return toggle?.getAttribute('aria-expanded') === 'true'
+          && Boolean(document.querySelector('.shell--nav-drawer-open'))
+          && rect && rect.width > 0 && rect.height > 0
+          && rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+      }, {menuSelector, entrySelector});
       const entry = page.locator(entrySelector);
       await entry.click({timeout: 5000});
       const panel = page.locator('.pk-sb-panel');
@@ -35,7 +48,7 @@ test('Pinkie board: the overflow button reveals cached running sessions and fold
       const fold = panel.locator('[data-sb-fold]');
       await fold.waitFor();
       assert.equal(await rows.count(), 12);
-      assert.equal(await fold.textContent(), '还有 4 个在跑');
+      assert.equal((await fold.textContent()).trim(), '还有 4 个在跑');
       await fold.press('Enter');
       assert.equal(await rows.count(), 16, 'all four previously folded rows must actually render');
       assert.deepEqual(new Set(await rows.evaluateAll(items => items.map(el => el.dataset.sbKey))),

@@ -1,37 +1,7 @@
 // 多会话并行看板数据层（设计 S6 第一步）：不画界面，纯函数和假时钟即可测。
-import test from 'node:test';
-import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import vm from 'node:vm';
-import {fileURLToPath} from 'node:url';
+import {nativeBoardTest} from './helpers/native-session-board-data.mjs';
 
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-
-function load() {
-  // 在当前上下文里跑，避免 vm 沙箱里的字符串/对象对 deepEqual 失败。
-  // 工厂和纯函数在 module.exports；window.Pinkie.sessionBoard 是现成实例。
-  const previous = Object.prototype.hasOwnProperty.call(globalThis, 'window') ? globalThis.window : Symbol.for('none');
-  const prevModule = Object.prototype.hasOwnProperty.call(globalThis, 'module') ? globalThis.module : Symbol.for('none');
-  const window = Object.assign(new EventTarget(), {Pinkie: {}});
-  const module = {exports: {}};
-  globalThis.window = window;
-  globalThis.module = module;
-  try {
-    vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-session-board-data.js'), 'utf8'), {
-      filename: 'laolao-session-board-data.js',
-    });
-    const api = module.exports;
-    api.instance = window.Pinkie.sessionBoard;
-    api.window = window;
-    return api;
-  } finally {
-    if (previous === Symbol.for('none')) delete globalThis.window;
-    else globalThis.window = previous;
-    if (prevModule === Symbol.for('none')) delete globalThis.module;
-    else globalThis.module = prevModule;
-  }
-}
+function load() { return window.Pinkie.enginesSync.sessionBoard; }
 
 function clock(start = 1_000_000) {
   let now = start;
@@ -104,6 +74,8 @@ function setup(t, sessions = []) {
   const gateway = (event, payload) => fire('pinkie:gateway-event', {event, payload});
   return {api, clk, gw, board, fire, gateway};
 }
+
+const test = (name, run) => nativeBoardTest(name, run, [load, clock, row, mockGw, setup]);
 
 test('五条「在做什么」规则；「等你」压过工具名', () => {
   const {describeRow} = load();
@@ -337,25 +309,7 @@ test('标题与模式标签；点行跳转；展开一行才读花费', async (t
 });
 
 test('window.Pinkie.sessionBoard 是现成实例；就绪时发 pinkie:session-board-ready；subscribe 在变化时回调', async (t) => {
-  const seen = [];
-  const window = Object.assign(new EventTarget(), {Pinkie: {}});
-  const module = {exports: {}};
-  window.addEventListener('pinkie:session-board-ready', (ev) => seen.push(ev.type));
-  const previous = Object.prototype.hasOwnProperty.call(globalThis, 'window') ? globalThis.window : Symbol.for('none');
-  const prevModule = Object.prototype.hasOwnProperty.call(globalThis, 'module') ? globalThis.module : Symbol.for('none');
-  globalThis.window = window;
-  globalThis.module = module;
-  try {
-    vm.runInThisContext(fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-session-board-data.js'), 'utf8'), {
-      filename: 'laolao-session-board-data.js',
-    });
-  } finally {
-    if (previous === Symbol.for('none')) delete globalThis.window;
-    else globalThis.window = previous;
-    if (prevModule === Symbol.for('none')) delete globalThis.module;
-    else globalThis.module = prevModule;
-  }
-  assert.deepEqual(seen, ['pinkie:session-board-ready']);
+  assert.deepEqual(window.boardReadyEvents, ['pinkie:session-board-ready']);
   const board = window.Pinkie.sessionBoard;
   assert.equal(typeof board.start, 'function');
   assert.equal(typeof board.stop, 'function');
@@ -364,7 +318,7 @@ test('window.Pinkie.sessionBoard 是现成实例；就绪时发 pinkie:session-b
   assert.equal(typeof board.open, 'function');
   assert.equal(typeof board.usage, 'function');
   assert.equal(typeof board.createSessionBoard, 'undefined');
-  assert.equal(typeof module.exports.createSessionBoard, 'function');
+  assert.equal(typeof window.Pinkie.enginesSync.sessionBoard.createSessionBoard, 'function');
   const view = board.view();
   assert.deepEqual(Object.keys(view).sort(), ['more', 'offline', 'recent', 'rows', 'running'].sort());
 
