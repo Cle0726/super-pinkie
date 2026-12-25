@@ -1,11 +1,17 @@
-const test = require("node:test");
+const {test,before,after} = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 
 const read = (name) => fs.readFileSync(path.join(__dirname, "..", "ui", "injections", name), "utf8");
 const css = read("laolao-redesign.css");
-const immersion = read("laolao-immersion.js");
+let browser,openNativePhrases,localizeSamples;
+before(async()=>{
+  const {launchRealBrowser}=await import("./visual/lib/real-harness.mjs");
+  ({openNativePhrases,localizeSamples}=await import("./helpers/native-phrases.mjs"));
+  browser=await launchRealBrowser();
+});
+after(async()=>browser?.close());
 
 test("chat column follows the window width with a cap, and the composer matches it", () => {
   assert.match(css, /--r4-col:\s*min\(2200px, calc\(100% - 152px\)\)/);
@@ -27,13 +33,32 @@ test("decorative layers cannot be selected; message text still can", () => {
   assert.match(block, /\.chat-thread :is\(\.chat-text, \.chat-text \*, pre, code, table, input, textarea, \[contenteditable="true"\]\) \{\s*-webkit-user-select: text !important;/);
 });
 
-test("bold fixer turns **x** next to CJK punctuation into <strong>, leaves code alone", () => {
-  const re = new RegExp(immersion.match(/const BOLD = \/(.+)\/g;/)[1], "g");
-  const fix = (s) => s.replace(re, "<b>$1</b>");
-  assert.equal(fix("咱们运用**【斜线断句法】**：不要"), "咱们运用<b>【斜线断句法】</b>：不要");
-  assert.equal(fix("**a** 和 **b**"), "<b>a</b> 和 <b>b</b>");
-  assert.equal(fix("2 ** 3 ** 4"), "2 ** 3 ** 4");
-  assert.match(immersion, /closest\("code, pre, textarea, a"\)/);
+test("bold fixer turns **x** next to CJK punctuation into <strong>, leaves code alone", async () => {
+  const page=await openNativePhrases(browser);
+  try {
+    await page.waitForFunction(()=>typeof window.__pinkieImmersion?.fixBold==="function");
+    const result=await page.evaluate(()=>{
+      const box=document.createElement("div");
+      document.body.append(box);
+      const values=["咱们运用**【斜线断句法】**：不要","**a** 和 **b**","2 ** 3 ** 4"];
+      const actual=values.map(value=>{
+        box.textContent=value;
+        window.__pinkieImmersion.fixBold(box);
+        return box.innerHTML;
+      });
+      box.innerHTML='<code>**code**</code><pre>**pre**</pre><textarea>**field**</textarea><a>**link**</a>';
+      window.__pinkieImmersion.fixBold(box);
+      actual.push(box.innerHTML);
+      box.remove();
+      return actual;
+    });
+    assert.deepEqual(result,[
+      "咱们运用<strong>【斜线断句法】</strong>：不要",
+      "<strong>a</strong> 和 <strong>b</strong>",
+      "2 ** 3 ** 4",
+      '<code>**code**</code><pre>**pre**</pre><textarea>**field**</textarea><a>**link**</a>',
+    ]);
+  }finally{await page.close();}
 });
 
 test("continuous effects stay cheap: hidden glow paused, no animated blur, sheen moves by transform", () => {
@@ -53,7 +78,13 @@ test("composer hint speaks in each mode's voice", () => {
   assert.match(shell, /\|\| "给碧琪发消息"/);
 });
 
-test("phrase localizer skips whitespace-only text nodes before any lookup", () => {
-  const phrases = read("laolao-phrases.js");
-  assert.match(phrases, /if \(node\.nodeType !== Node\.TEXT_NODE\) return;\n\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(!node\.nodeValue \|\| !node\.nodeValue\.trim\(\)\) return;/);
+test("phrase localizer skips whitespace-only text nodes before any lookup", async () => {
+  // While the legacy owner is shipped, pin the original early lookup guard too.
+  const legacy=read("laolao-phrases.js");
+  assert.match(legacy,/if \(node\.nodeType !== Node\.TEXT_NODE\) return;\n\s*\/\/[^\n]*\n\s*\/\/[^\n]*\n\s*if \(!node\.nodeValue \|\| !node\.nodeValue\.trim\(\)\) return;/);
+  const page=await openNativePhrases(browser);
+  try {
+    const spaces=[""," ","\n  \t"];
+    assert.deepEqual(await localizeSamples(page,spaces.map(value=>({value,chain:[["div","cfg-field__help"]]}))),spaces);
+  }finally{await page.close();}
 });

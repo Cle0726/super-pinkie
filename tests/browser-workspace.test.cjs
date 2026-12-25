@@ -64,23 +64,60 @@ test('browser workspace supports navigation, popup links and drag resizing', () 
   assert.match(source, /body\["action"\] as\? String == "chatgpt-control"/);
 });
 
-test('every mode gets the same sidebar browser launcher and chat links use it', () => {
-  const source = read('ui/injections/laolao-link-viewer.js');
-  assert.match(source, /laolao-browser-workspace-entry/);
-  assert.match(source, /messageHandlers\?\.laolaoBrowserWorkspace/);
-  assert.match(source, /bridge\.postMessage\(\{ action: "open", url \}\)/);
-  assert.match(source, /setInterval\(mountBrowserLauncher, 1500\)/);
-  assert.match(source, /flex:0 0 28px;width:28px;height:28px/);
-  // 11-12: the shared line-icon set draws the globe; the launcher's own svg stays as the fallback.
-  assert.match(source, /button\.innerHTML = window\.PinkieIcons\?\.markup\("globe"\) \|\| '<svg[\s\S]*?<\/svg>';/);
-  assert.doesNotMatch(source, /<span>网页资料<\/span>/);
-  assert.doesNotMatch(source, /learning.*laolao-browser-workspace-entry/i);
-
-  const mac = read('installer/macos/apply-theme.sh');
-  const windows = read('installer/windows/apply-theme.ps1');
-  require('./fixtures/shared-ui.cjs').sharedUi({entries:['laolao-link-viewer.js']});
-  assert.match(mac, /laolaoBrowserWorkspace/);
-
+test('every mode gets the same sidebar browser launcher and chat links use it', {timeout:120_000}, async t => {
+  const {installRealControlUi,startRealUiServer,launchRealBrowser,openRealScenePage,assertRealPageLoaded}=await import('./visual/lib/real-harness.mjs');
+  const ui=installRealControlUi();let server,browser;
+  t.after(async()=>{try{await browser?.close();}finally{try{await server?.close();}finally{ui.cleanup();}}});
+  server=await startRealUiServer({...ui,ports:[0]});
+  assert.notEqual(server.port,18789);
+  browser=await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE||'chromium');
+  for (const scene of ['home-chat','home-project','home-thinking','home-learning','home-unrestricted','long-conversation']) {
+    const {context,page,pageErrors,failedRequests}=await openRealScenePage(browser,server.origin,scene,'day',{initScript:scene==='long-conversation'?()=>{
+      let history=window.__fakeSeedHistory;
+      Object.defineProperty(window,'__fakeSeedHistory',{configurable:true,get:()=>[...(history||[]),{role:'assistant',stopReason:'stop',timestamp:Date.now()-1000,content:[{type:'text',text:'[隔离浏览器链接]('+location.origin+'/browser-fixture)'}]}],set:value=>{history=value;}});
+    }:undefined});
+    try {
+      await assertRealPageLoaded(page);
+      assert.equal(await page.locator('script[src*="laolao-link-viewer.js"]').count(),0);
+      const launcher=page.locator('#laolao-browser-workspace-entry');
+      await launcher.waitFor({state:'visible'});
+      const check=async()=>assert.deepEqual(await launcher.evaluate(b=>({count:document.querySelectorAll('#laolao-browser-workspace-entry').length,rail:b.parentElement.matches('.chat-workspace-rail'),width:b.getBoundingClientRect().width,height:b.getBoundingClientRect().height,icon:b.querySelector('svg')?.outerHTML,expected:window.PinkieIcons.node('globe').outerHTML,label:b.getAttribute('aria-label'),text:b.textContent.trim()})),{count:1,rail:true,width:28,height:28,icon:await page.evaluate(()=>window.PinkieIcons.node('globe').outerHTML),expected:await page.evaluate(()=>window.PinkieIcons.node('globe').outerHTML),label:'打开浏览器',text:''},scene);
+      await check();
+      await page.evaluate(()=>{
+        window.__browserFixtureCalls=[];
+        Object.defineProperty(window,'webkit',{configurable:true,value:{messageHandlers:{laolaoBrowserWorkspace:{postMessage:message=>window.__browserFixtureCalls.push(message)}}}});
+      });
+      await launcher.evaluate(button=>button.click());
+      assert.deepEqual(await page.evaluate(()=>window.__browserFixtureCalls),[{action:'open'}]);
+      if(scene==='long-conversation'){
+        // Native rerender, not the retired 1500ms polling injection, must replace/re-anchor the launcher on both rails.
+        const toggle=page.locator('.chat-workspace-rail__collapse-toggle');
+        await toggle.evaluate(button=>button.click());
+        await page.waitForFunction(()=>document.querySelector('.chat-workspace-rail:not(.chat-workspace-rail--collapsed)'));
+        await page.evaluate(()=>document.documentElement.dataset.laolaoBrowserWorkspace='1');
+        await check();
+        await toggle.evaluate(button=>button.click());
+        await page.waitForFunction(()=>document.querySelector('.chat-workspace-rail--collapsed'));
+        await check();
+        const url=server.origin+'/browser-fixture';
+        const link=page.getByRole('link',{name:'隔离浏览器链接',exact:true});
+        await link.evaluate(el=>el.click());
+        assert.deepEqual(await page.evaluate(()=>window.__browserFixtureCalls),[{action:'open'},{action:'open',url}]);
+        await page.evaluate(()=>{
+          delete window.webkit;
+          document.documentElement.dataset.pinkiePlatform='windows';
+          window.__browserFixtureCalls=[];
+          Object.defineProperty(window,'pywebview',{configurable:true,value:{api:{browser_workspace:message=>window.__browserFixtureCalls.push(message)}}});
+        });
+        await launcher.evaluate(button=>button.click());
+        await link.evaluate(el=>el.click());
+        assert.deepEqual(await page.evaluate(()=>window.__browserFixtureCalls),[{action:'open',url:''},{action:'open',url}]);
+      }
+      assert.deepEqual(pageErrors,[]);assert.deepEqual(failedRequests,[]);
+    } finally {await context.close();}
+  }
+  const mac=read('installer/macos/apply-theme.sh');
+  assert.match(mac,/laolaoBrowserWorkspace/);
 });
 
 test('browser width remains bounded through full-screen, drag and ordinary-window sizes', {skip: process.platform !== 'darwin'}, () => {
@@ -164,9 +201,7 @@ test('the sidebar globe, link clicks and accelerator share the floating desk on 
   const mac = readLauncher();
   const win = read('app/windows_bridge_scripts.py');
   const manager = read('app/inapp_browser.py');
-  const viewer = read('ui/injections/laolao-link-viewer.js');
-  assert.match(viewer, /bridge\.postMessage\(\{ action: "open" \}\)/);
-  assert.match(viewer, /api\.browser_workspace\(\{ action: "open", url: message\.url \|\| "" \}\)/);
+  // Both native bridge payloads are exercised in the real-page test above.
   assert.match(mac, /openBrowserWorkspace\(url: requestedURL\)/);
   assert.match(mac, /func openBrowserWorkspace\(url: URL\?\) \{\s*if let url \{ browserDesk.openLink\(url\) \}\s*else \{ browserDesk.show\(\) \}/);
   assert.match(mac, /func viewBrowserTasks\(_ sender: Any\?\) \{ browserDesk.show\(\) \}/);
