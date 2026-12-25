@@ -9,15 +9,28 @@ const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 const TAB = engine==='webkit' && process.platform==='darwin' ? 'Alt+Tab' : 'Tab';
 const SHIFT_TAB = engine==='webkit' && process.platform==='darwin' ? 'Alt+Shift+Tab' : 'Shift+Tab';
 let harnessPromise = null;
+async function closeHarness({installed, server, browser}) {
+  try { await browser?.close(); }
+  finally {
+    try { await server?.close(); }
+    finally { installed?.cleanup(); }
+  }
+}
 const harness = () => (harnessPromise ??= (async () => {
-  const installed = H.installRealControlUi();
-  const server = await H.startRealUiServer({...installed,ports:[0]});
-  const browser = await H.launchRealBrowser(engine);
-  return {installed, server, browser};
+  const h = {};
+  try {
+    h.installed = H.installRealControlUi();
+    h.server = await H.startRealUiServer({...h.installed,ports:[0]});
+    h.browser = await H.launchRealBrowser(engine);
+    return h;
+  } catch (error) {
+    await closeHarness(h);
+    throw error;
+  }
 })());
 after(async () => {
   const h = await harnessPromise?.catch(() => null);
-  if(h) { await h.browser.close(); await h.server.close(); h.installed.cleanup(); }
+  if (h) await closeHarness(h);
 });
 
 const KEY = H.sceneMeta('long-conversation').sessionKey;
