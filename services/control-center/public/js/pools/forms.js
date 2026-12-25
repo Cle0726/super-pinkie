@@ -2,6 +2,16 @@
 import { api } from '../api.js';
 import { h, icon, toast, confirm, attempt, modal, segmented, loading, empty, PLAN_NAMES } from '../ui.js';
 import { base, canAdd, isCore } from './model.js';
+import { mountLoginBrowser } from './browser-view.js';
+
+let serverBrowserCache = null;
+async function hasServerBrowser() {
+  if (serverBrowserCache === null) {
+    try { serverBrowserCache = Boolean((await api.get('browser/status'))?.available); }
+    catch { serverBrowserCache = false; }
+  }
+  return serverBrowserCache;
+}
 
 const cancelButton = (view) => h('button', { type: 'button', class: 'btn quiet', onclick: () => view().close() }, '取消');
 const field = (label, control, top) => h('label', { class: `field${top ? ' top' : ''}` }, h('span', null, label), control);
@@ -207,8 +217,9 @@ export function addAccount(platform, ctx) {
   const signIns = platform.realms ?? (platform.flow ? [['login', platform.flow === 'device' ? '设备码' : platform.flow === 'token' ? '访问令牌' : '网页登录']] : []);
   const methods = [...signIns, (isCore(platform) || platform.can.import) && ['import', '导入']].filter(Boolean);
   const content = h('div');
-  let timer = null, turn = 0, activeRoute = null, proxyValue = '', extUnsub = null;
+  let timer = null, turn = 0, activeRoute = null, proxyValue = '', extUnsub = null, activeBrowser = null;
   const cancelActive = () => {
+    if (activeBrowser) { activeBrowser.destroy(); activeBrowser = null; view?.dialog?.classList.remove('browser-modal'); }
     if (extUnsub) { extUnsub(); extUnsub = null; }
     if (!activeRoute) return;
     const route = activeRoute;
@@ -322,12 +333,14 @@ export function addAccount(platform, ctx) {
       return;
     }
 
-    // 3. 网页 OAuth / Cookie / 令牌登录（配合「碧琪登录助手」插件自动抓取 Cookie 或拦截 OAuth 回调，免手动复制）
+    // 3. 网页 OAuth / Cookie / 令牌登录（优先服务端内置浏览器，免装任何插件；登录完自动抓取 Cookie 或拦截 OAuth 回调）
     let back = null;
     const isCookiePlatform = ['doubao', 'muse', 'dot', 'cue', 'hark', 'flow'].includes(platform.id) && start.flow === 'token';
-    const supportsExtAuto = start.flow !== 'device' && platform.id !== 'workbuddy' && (isCookiePlatform || start.flow === 'web');
+    const supportsAutoLogin = start.flow !== 'device' && platform.id !== 'workbuddy' && (isCookiePlatform || start.flow === 'web');
+    const serverBrowserReady = supportsAutoLogin ? await hasServerBrowser() : false;
+    if (mine !== turn) return;
     const hasExt = Boolean(extVersion());
-    let extBanner = null;
+    let serverBrowserBtn = null;
     let extControls = null;
     let onExtEvent = null;
 
@@ -386,7 +399,42 @@ export function addAccount(platform, ctx) {
         error,
         h('div', { class: 'actions' }, cancelButton(() => view), submit));
 
-      if (supportsExtAuto && hasExt) {
+      if (supportsAutoLogin && serverBrowserReady) {
+        serverBrowserBtn = h('button', {
+          type: 'button',
+          class: 'btn solid wide',
+          onclick: () => {
+            if (activeBrowser) { activeBrowser.destroy(); activeBrowser = null; }
+            view?.dialog?.classList.add('browser-modal');
+            const browserUrl = platform.id === 'flow'
+              ? 'https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflow.google.com%2F'
+              : start.url;
+            activeBrowser = mountLoginBrowser({
+              platform,
+              loginId: start.loginId,
+              url: browserUrl,
+              mode: isCookiePlatform ? 'cookie' : 'oauth',
+              proxyUrl,
+              onDone: (msg) => {
+                activeBrowser = null;
+                activeRoute = null;
+                view?.dialog?.classList.remove('browser-modal');
+                view.close();
+                toast(msg || '已自动添加账号');
+                ctx.reload();
+              },
+              onClose: () => {
+                activeBrowser = null;
+                view?.dialog?.classList.remove('browser-modal');
+                if (mine === turn) signIn(method, proxyUrl);
+              },
+            });
+            content.replaceChildren(activeBrowser.el);
+          },
+        }, '内置浏览器一键登录（登录完自动导入）', icon('next'));
+      }
+
+      if (supportsAutoLogin && hasExt) {
         const autoErr = h('p', { class: 'form-error', role: 'alert' });
         onExtEvent = (ev) => {
           if (ev.source !== window || ev.origin !== window.location.origin) return;
@@ -399,50 +447,19 @@ export function addAccount(platform, ctx) {
         extUnsub = cleanupExt;
 
         if (isCookiePlatform) {
-          const grabBtn = h('button', { type: 'button', class: 'btn solid wide', onclick: async () => {
+          const grabBtn = h('button', { type: 'button', class: `btn ${serverBrowserReady ? '' : 'solid '}wide`, onclick: async () => {
             autoErr.textContent = '';
             grabBtn.disabled = true;
             const res = await extCall('grab-cookies', { platform: platform.id });
             if (mine !== turn) return;
             if (res.ok && res.payload) { await submitCaptured(res.payload, autoErr, grabBtn); return; }
             grabBtn.disabled = false;
-            autoErr.textContent = res.error || '当前浏览器未检测到登录态，请点下方「打开网页登录新号」。';
+            autoErr.textContent = res.error || '当前浏览器未检测到登录态，请点上方「内置浏览器一键登录」。';
           } }, '一键导入当前浏览器已登录账号');
-          const openNewBtn = h('button', { type: 'button', class: 'btn wide', onclick: async () => {
-            autoErr.textContent = '';
-            openNewBtn.disabled = true;
-            const loginUrl = platform.id === 'flow' ? 'https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fflow.google.com%2F' : start.url;
-            const res = await extCall('start-login', { platform: platform.id, mode: 'cookie', url: loginUrl, loginId: start.loginId });
-            openNewBtn.disabled = false;
-            if (!res.ok) { autoErr.textContent = res.error || '打开登录页失败'; return; }
-            waiting.hidden = false;
-            waiting.textContent = '已打开登录页，登录完成后插件会自动抓取并导入…';
-          } }, '打开网页登录新号（登录完自动导入）', icon('next'));
-          extControls = h('div', { class: 'ext-auto' }, grabBtn, openNewBtn, autoErr);
-          back = h('details', { class: 'proxy-opt' }, h('summary', null, '手动粘贴 Cookie / Token'), formEl);
-        } else {
-          const oauthBtn = h('button', { type: 'button', class: 'btn solid wide', onclick: async () => {
-            autoErr.textContent = '';
-            oauthBtn.disabled = true;
-            const res = await extCall('start-login', { platform: platform.id, mode: 'oauth', url: start.url, loginId: start.loginId });
-            oauthBtn.disabled = false;
-            if (!res.ok) { autoErr.textContent = res.error || '打开登录页失败'; return; }
-            waiting.hidden = false;
-            waiting.textContent = '已打开登录页，授权完成后插件会自动拦截回调并导入…';
-          } }, '打开登录页（登录完自动回填导入）', icon('next'));
-          extControls = h('div', { class: 'ext-auto' }, oauthBtn, autoErr);
-          back = h('details', { class: 'proxy-opt' }, h('summary', null, '没自动跳回？手动粘贴回调地址'), formEl);
+          extControls = h('div', { class: 'ext-auto' }, grabBtn, autoErr);
         }
+        back = formEl;
       } else {
-        if (supportsExtAuto) {
-          extBanner = h('div', { class: 'ext-banner' },
-            h('div', { class: 'ext-banner-head' },
-              h('strong', null, '装「碧琪登录助手」插件，全平台登录完自动导入'),
-              h('a', { class: 'btn small solid', href: 'api/extension.zip', download: 'pinkie-login-helper.zip' }, '下载插件'),
-            ),
-            h('p', { class: 'faint hint' }, '解压后打开 chrome://extensions → 开「开发者模式」→ 点「加载已解压的扩展程序」选中该文件夹 → 刷新本页即可免复制 Cookie / 回调地址。'),
-          );
-        }
         back = formEl;
       }
     }
@@ -462,11 +479,11 @@ export function addAccount(platform, ctx) {
 
     content.replaceChildren(...[
       start.userCode && h('p', { class: 'user-code' }, start.userCode),
+      serverBrowserBtn,
       extControls,
-      !extControls && (safe
-        ? h('a', { class: `btn wide${back ? '' : ' solid'}`, href: start.url, target: '_blank', rel: 'noopener noreferrer' }, start.flow === 'token' ? (platform.id === 'doubao' ? '打开豆包网页版' : platform.id === 'muse' ? '打开 Muse (muse.ai)' : platform.id === 'dot' ? '打开 ChatGPT Dot' : platform.id === 'cue' ? '打开 Cue 网页' : platform.id === 'hark' ? '打开 Hark 网页' : platform.id === 'flow' ? '打开 Google Flow 网页' : '打开官网令牌页') : '打开登录页', icon('next'))
-        : h('p', { class: 'login-url' }, start.url)),
-      extBanner,
+      safe
+        ? h('a', { class: `btn wide${back || serverBrowserBtn ? '' : ' solid'}`, href: start.url, target: '_blank', rel: 'noopener noreferrer' }, start.flow === 'token' ? (platform.id === 'doubao' ? '外部打开豆包网页版' : platform.id === 'muse' ? '外部打开 Muse (muse.ai)' : platform.id === 'dot' ? '外部打开 ChatGPT Dot' : platform.id === 'cue' ? '外部打开 Cue 网页' : platform.id === 'hark' ? '外部打开 Hark 网页' : platform.id === 'flow' ? '外部打开 Google Flow 网页' : '打开官网令牌页') : (serverBrowserBtn ? '外部打开登录页（手动贴回调）' : '打开登录页'), icon('next'))
+        : h('p', { class: 'login-url' }, start.url),
       back,
       proxyOpt,
       waiting,

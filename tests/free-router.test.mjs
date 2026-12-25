@@ -11,6 +11,7 @@ import {createNoiseXXState, pbWriter, pbDecode} from '../services/control-center
 import {createCuePool, createHarkPool, extractCueCallbackToken, parseCueQuota, parseHarkBillingSummary, applyHarkFrame, CUE_MODELS} from '../services/control-center/cue-hark.mjs';
 import {createFlowPool, parseFlowCredits, extractFlowSessionToken, FLOW_MODELS} from '../services/control-center/flow.mjs';
 import {withFlow} from '../services/control-center/flow-transfer.mjs';
+import {createLoginBrowser, filterPlatformCookies, isOAuthCallbackUrl} from '../services/control-center/login-browser.mjs';
 import {createRelay, USD} from '../services/control-center/relay.mjs';
 import {createPools} from '../services/control-center/pools.mjs';
 import {createCore, createPlatforms} from '../services/control-center/platforms.mjs';
@@ -1168,4 +1169,132 @@ test('Muse Noise_XX video/image/chat bridge, Dot quota separation from Codex, Cu
   assert.ok(zipStr.includes('pinkie-login-helper/manifest.json'));
   assert.ok(zipStr.includes('pinkie-login-helper/background.js'));
   assert.ok(zipStr.includes('pinkie-login-helper/content.js'));
+});
+
+test('server-side built-in login browser: CDP OAuth auto-capture, Cookie auto-capture, mouse/text input, SSE frames & cleanup', async t => {
+  const {EventEmitter} = await import('node:events');
+  assert.equal(isOAuthCallbackUrl('http://localhost:1455/auth/callback?code=abc&state=1', 'dot'), true);
+  assert.equal(isOAuthCallbackUrl('cuedev://login?token=xyz', 'cue'), true);
+  assert.equal(isOAuthCallbackUrl('http://localhost:8791/console/#/pools', 'dot'), false);
+  const fck = filterPlatformCookies([
+    {name: 'SID', value: 's1', domain: '.google.com'},
+    {name: '__Secure-1PSID', value: 's2', domain: '.google.com'},
+    {name: 'TRACK', value: 'no', domain: '.google.com'},
+    {name: 'evil', value: 'x', domain: '.evil.com'},
+  ], 'flow');
+  assert.equal(fck.hasAuth, true);
+  assert.deepEqual(fck.list.map(c => c.name).sort(), ['SID', '__Secure-1PSID']);
+
+  const captured = [];
+  const fakePlatforms = {
+    loginBack: async (platform, loginId, payload) => { captured.push({platform, loginId, payload}); },
+    loginState: async () => ({state: 'done', message: '已自动导入测试号'}),
+  };
+
+  let killed = 0;
+  const sentCdp = [];
+  const makeFakeSpawn = () => {
+    const proc = new EventEmitter();
+    proc.stderr = new EventEmitter();
+    proc.kill = () => { killed++; proc.emit('exit', 0); };
+    queueMicrotask(() => proc.stderr.emit('data', Buffer.from('DevTools listening on ws://127.0.0.1:59999/devtools/browser/fake-1\n')));
+    return proc;
+  };
+  let emitCdpEvent = null;
+  const makeFakeWs = async () => {
+    const handlers = new Map();
+    const ws = {
+      readyState: 1,
+      addEventListener: (ev, fn) => { if (!handlers.has(ev)) handlers.set(ev, []); handlers.get(ev).push(fn); },
+      send(raw) {
+        const msg = JSON.parse(raw);
+        sentCdp.push(msg);
+        let result = {};
+        if (msg.method === 'Target.getTargets') result = {targetInfos: [{targetId: 't1', type: 'page', url: 'about:blank', title: ''}]};
+        else if (msg.method === 'Target.attachToTarget') result = {sessionId: 's1'};
+        else if (msg.method === 'Browser.getVersion') result = {userAgent: 'HeadlessChrome/159.0'};
+        else if (msg.method === 'Storage.getCookies') result = {cookies: [{name: 'SID', value: 'sid-live', domain: '.google.com'}, {name: '__Secure-1PSID', value: 'psid-live', domain: '.google.com'}]};
+        queueMicrotask(() => (handlers.get('message') || []).forEach(fn => fn({data: JSON.stringify({id: msg.id, result})})));
+      },
+      close: () => { ws.readyState = 3; },
+    };
+    emitCdpEvent = (method, params, sessionId = 's1') => (handlers.get('message') || []).forEach(fn => fn({data: JSON.stringify({method, params, sessionId})}));
+    return ws;
+  };
+
+  const loginBrowser = createLoginBrowser({
+    platforms: fakePlatforms,
+    chromePath: process.execPath, // 仅检查存在性
+    spawnImpl: makeFakeSpawn,
+    wsFactory: makeFakeWs,
+  });
+
+  const db = new DatabaseSync(':memory:'), links = new DatabaseSync(':memory:');
+  t.after(async () => { await loginBrowser.closeAll(); db.close(); links.close(); });
+  const relay = createRelay({
+    base: 'http://relay', token: 'adm',
+    fetchImpl: async url => url.includes('/api/user/login') ? jsonRes({success: true, data: {user: {id: 1, username: 'admin', display_name: 'Boss', role: 100, status: 1}}}) : jsonRes({success: true, data: []}),
+  });
+  const core = createCore({base: 'http://core', password: 'p', fetchImpl: async () => jsonRes({files: []})});
+  const app = createConsole({db, links, relay, core, pools: createPools([]), platforms: createPlatforms({core, db}), loginBrowser, log: () => {}});
+  const port = await new Promise(r => app.server.listen(0, '127.0.0.1', () => r(app.server.address().port)));
+  t.after(() => app.close());
+
+  const loginRes = await fetch(`http://127.0.0.1:${port}/console/api/session`, {
+    method: 'POST', headers: {'Content-Type': 'application/json', 'X-Pinkie-Console': '1'},
+    body: JSON.stringify({username: 'admin', password: 'pw'}),
+  });
+  const cookie = loginRes.headers.get('set-cookie').split(';')[0];
+  const apiCall = (m, p, b) => fetch(`http://127.0.0.1:${port}/console/api/${p}`, {
+    method: m, headers: {'X-Pinkie-Console': '1', Cookie: cookie, ...(b ? {'Content-Type': 'application/json'} : {})},
+    body: b ? JSON.stringify(b) : undefined,
+  }).then(async r => ({status: r.status, body: await r.json()}));
+
+  // 1. status + start + mouse/text input + OAuth Fetch.requestPaused 自动拦截导入
+  assert.equal((await apiCall('GET', 'browser/status')).body.available, true);
+  const st = await apiCall('POST', 'browser/start', {platform: 'dot', loginId: 'lid-1', url: 'https://auth.openai.com/oauth/authorize', mode: 'oauth'});
+  assert.equal(st.status, 200);
+  const bid = st.body.id;
+
+  // 订阅 SSE 并验证收到 frame + done 事件
+  const sseChunks = [];
+  const ac = new AbortController();
+  const ssePromise = fetch(`http://127.0.0.1:${port}/console/api/browser/${bid}/stream`, {headers: {Cookie: cookie}, signal: ac.signal}).then(async r => {
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      sseChunks.push(dec.decode(value));
+    }
+  }).catch(() => {});
+  await new Promise(r => setTimeout(r, 40));
+
+  emitCdpEvent('Page.screencastFrame', {data: 'RkFLRUpQRUc=', sessionId: 7});
+  await apiCall('POST', `browser/${bid}/input`, {type: 'down', x: 100, y: 200});
+  await apiCall('POST', `browser/${bid}/input`, {type: 'text', text: 'test@example.com'});
+  assert.ok(sentCdp.some(m => m.method === 'Input.dispatchMouseEvent' && m.params.x === 100));
+  assert.ok(sentCdp.some(m => m.method === 'Input.insertText' && m.params.text === 'test@example.com'));
+  assert.ok(sentCdp.some(m => m.method === 'Network.setUserAgentOverride' && !m.params.userAgent.includes('HeadlessChrome')));
+
+  // 模拟 OAuth 回调到 localhost:1455 -> 自动拦截并导入
+  emitCdpEvent('Fetch.requestPaused', {requestId: 'r1', request: {url: 'http://localhost:1455/auth/callback?code=c999&state=s1'}});
+  await new Promise(r => setTimeout(r, 80));
+  ac.abort();
+  await ssePromise;
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0].payload, 'http://localhost:1455/auth/callback?code=c999&state=s1');
+  const sseText = sseChunks.join('');
+  assert.ok(sseText.includes('event: frame') && sseText.includes('RkFLRUpQRUc='));
+  assert.ok(sseText.includes('event: done') && sseText.includes('已自动导入测试号'));
+
+  // 2. Cookie 平台手动/自动抓取（Google Flow）+ 清理进程
+  const st2 = await apiCall('POST', 'browser/start', {platform: 'flow', loginId: 'lid-2', url: 'https://flow.google.com/', mode: 'cookie'});
+  assert.equal(st2.status, 200);
+  const cap = await apiCall('POST', `browser/${st2.body.id}/capture`, {});
+  assert.equal(cap.status, 200);
+  assert.equal(cap.body.ok, true);
+  assert.equal(captured.length, 2);
+  assert.ok(captured[1].payload.includes('__Secure-1PSID'));
+  await new Promise(r => setTimeout(r, 450));
+  assert.ok(killed >= 2);
 });

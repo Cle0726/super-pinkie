@@ -513,3 +513,14 @@ a.chip[aria-current=page]{background:var(--surface);border-color:var(--line);col
 .ext-banner-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:4px}
 .ext-banner-head strong{font-size:12.5px;line-height:1.4}
 .ext-auto{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.sheet .btn.wide+.btn.wide{margin-top:8px}
+dialog.sheet.browser-modal{width:min(1040px,100% - 20px);max-height:min(94dvh,100% - 16px)}
+.rb-wrap{display:grid;gap:8px}
+.rb-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rb-nav,.rb-acts{display:flex;align-items:center;gap:6px}
+.rb-url{flex:1;min-width:160px;padding:4px 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--muted);font:12px var(--mono)}
+.rb-stage{border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#111;display:flex;justify-content:center}
+.rb-canvas{display:block;width:100%;max-height:66dvh;aspect-ratio:1024/720;object-fit:contain;cursor:default;outline:none}
+.rb-type{display:flex;gap:8px;align-items:center}
+.rb-type-input{flex:1;min-width:0}
+.rb-status{margin:0;font-size:12.5px}

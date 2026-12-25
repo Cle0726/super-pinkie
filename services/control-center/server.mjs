@@ -24,6 +24,7 @@ import {createFlowPool, FLOW_MODELS} from './flow.mjs';
 import {withFlow} from './flow-transfer.mjs';
 import {createFreeRouterClient} from './free-router-client.mjs';
 import {buildZip} from './zip.mjs';
+import {createLoginBrowser} from './login-browser.mjs';
 
 const BASE = '/console/', SESSION_MS = 12 * 3600_000, COOKIE = 'pinkie_console';
 const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon'};
@@ -35,7 +36,8 @@ const text = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
 const newPassword = () => Array.from({length: 14}, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
 
-export function createConsole({db, links, relay, pools, platforms = null, core = null, freeRouter = null, doubao = null, doubaoProxyKey = '', muse = null, museProxyKey = '', dot = null, dotProxyKey = '', cue = null, cueProxyKey = '', hark = null, harkProxyKey = '', flow = null, flowProxyKey = '', sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
+export function createConsole({db, links, relay, pools, platforms = null, core = null, freeRouter = null, doubao = null, doubaoProxyKey = '', muse = null, museProxyKey = '', dot = null, dotProxyKey = '', cue = null, cueProxyKey = '', hark = null, harkProxyKey = '', flow = null, flowProxyKey = '', loginBrowser = null, sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
+  const browser = loginBrowser ?? (platforms ? createLoginBrowser({platforms, now}) : null);
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT NOT NULL, until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS acts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL);
@@ -371,6 +373,11 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       const rows = db.prepare('SELECT id, at, who, what FROM acts WHERE ? = 0 OR id < ? ORDER BY id DESC LIMIT 51').all(before, before);
       return {items: rows.slice(0, 50), next: rows.length > 50 ? rows[49].id : null};
     }],
+    ['GET', 'browser/status', () => (browser ? browser.available() : {available: false})],
+    ['POST', 'browser/start', ({body}) => { if (!browser) throw new HttpError(503, 'NO_BROWSER', '当前环境未启用内置浏览器。'); return browser.start(body); }],
+    ['POST', 'browser/:a/input', ({a, body}) => { if (!browser) throw new HttpError(503, 'NO_BROWSER', '当前环境未启用内置浏览器。'); return browser.input(a, body); }],
+    ['POST', 'browser/:a/capture', ({a}) => { if (!browser) throw new HttpError(503, 'NO_BROWSER', '当前环境未启用内置浏览器。'); return browser.captureNow(a); }],
+    ['DELETE', 'browser/:a', async ({a}) => { if (browser) await browser.close(a); return {ok: true}; }],
     ['GET', 'services', services],
   ].map(([method, shape, run, limit]) => ({method, run, limit, pattern: new RegExp(`^${shape.replace(/:n/g, '(?<n>[1-9]\\d{0,9})').replace(/:x/g, '(?<x>[0-9a-f]{16})').replace(/:t/g, `(?<t>${PLANS.map(plan => plan.id).join('|')})`).replace(/:p/g, '(?<p>[a-z]{1,20})').replace(/:q/g, '(?<q>[a-z][a-z0-9-]{0,39})').replace(/:id/g, '(?<id>[A-Za-z0-9][A-Za-z0-9._-]{0,79})').replace(/:a/g, '(?<a>[\\w.@-]{1,120})')}$`)}));
 
@@ -501,6 +508,14 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
         res.end(zip);
         return;
       }
+      const streamMatch = browser && req.method === 'GET' && /^\/console\/api\/browser\/([0-9a-f]{12,48})\/stream$/.exec(url.pathname);
+      if (streamMatch) {
+        who(req);
+        req.setTimeout(0);
+        res.setTimeout(0);
+        browser.subscribe(streamMatch[1], res);
+        return;
+      }
       if (!url.pathname.startsWith(`${BASE}api/`)) return await page(req, res, url);
       const body = JSON.stringify(await api(req, res, url));
       res.writeHead(200, {...HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
@@ -513,8 +528,11 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       res.end(JSON.stringify({error: {code: known ? error.code : 'INTERNAL', message: known ? error.message : '出了点问题，请稍后再试。'}}));
     }
   });
-  server.requestTimeout = 180_000;
-  return {server, close: () => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); })};
+  server.requestTimeout = 360_000;
+  return {server, close: async () => {
+    if (browser) await browser.closeAll().catch(() => {});
+    await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+  }};
 }
 
 // 服务是否活着，就看它答不答话。
