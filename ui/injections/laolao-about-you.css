@@ -7,6 +7,8 @@
 #laolao-user-settings .pinkie-about__item { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 4px 0; border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
 #laolao-user-settings .pinkie-about__item:first-child { border-top: 0; }
 #laolao-user-settings .pinkie-about__text { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+/* 「猜的」小标签原来的颜色在浅色下偏淡，跟正文用一个颜色。 */
+#laolao-user-settings .pinkie-about__text .pinkie-model-setup__badge { color: inherit; }
 #laolao-user-settings .pinkie-about__actions, #laolao-user-settings .pinkie-about__foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px; }
 #laolao-user-settings .pinkie-about__foot { justify-content: flex-end; }
 #laolao-user-settings .pinkie-about__ask { color: var(--pinkie-settings-muted); font-size: 12.5px; }
