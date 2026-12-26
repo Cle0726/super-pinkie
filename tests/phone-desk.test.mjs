@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createCuaComputerTool} from '../services/mode-architecture/computer-tool.mjs';
 import {registerArtifacts, prepareComputerSave} from '../services/mode-architecture/artifacts.mjs';
+import {CompletionIntegrityGuard} from '../services/mode-architecture/completion-integrity.mjs';
 
 const session = 'agent:main:pinkie-phone';
 const mobile = {connect:{device:{id:'paired'},client:{id:'openclaw-ios'}}};
@@ -179,4 +180,66 @@ test('a missing, cancelled, stale, or out-of-workspace save is not a delivery re
   assert.equal(result.details.saveState,'unconfirmed');
   emit('after_tool_call',{...event,result});
   assert.deepEqual((await call('desk')).files,[]);
+});
+
+test('phone desk shares task turns across multiple plugin instances in one gateway process', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-multi-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const root = path.join(dir, 'state');
+  const rpcMethods = {};
+  const agentHooks = {};
+  // Instance 1 registers gateway RPC handlers; Instance 2 receives agent runtime hooks.
+  registerArtifacts({
+    on() {},
+    registerGatewayMethod(name, handle) { rpcMethods[name] = handle; },
+  }, {root, phoneAllowed: () => true});
+  registerArtifacts({
+    on(name, cb) { (agentHooks[name] ??= []).push(cb); },
+    registerGatewayMethod() {},
+  }, {root, phoneAllowed: () => true});
+
+  const ctx = {sessionKey: session, runId: 'run-multi', workspaceDir: dir};
+  for (const fn of agentHooks.before_agent_run) fn({}, ctx);
+  for (const fn of agentHooks.before_tool_call) fn({toolName: 'computer', toolCallId: 'c1', params: {action: 'get_window_state'}}, ctx);
+  let liveBoard;
+  await rpcMethods['pinkie.phone.desk']({params: {session}, client: mobile, respond: (ok, val) => { liveBoard = ok ? val : null; }});
+  assert.equal(liveBoard.tasks.length, 1);
+  assert.equal(liveBoard.tasks[0].state, 'running');
+  assert.equal(liveBoard.tasks[0].stage, '查看电脑画面');
+
+  for (const fn of agentHooks.after_tool_call) fn({toolName: 'computer', toolCallId: 'c1', params: {action: 'get_window_state'}}, ctx);
+  for (const fn of agentHooks.agent_end) fn({success: true}, ctx);
+  let doneBoard;
+  await rpcMethods['pinkie.phone.desk']({params: {session}, client: mobile, respond: (ok, val) => { doneBoard = ok ? val : null; }});
+  assert.equal(doneBoard.tasks.length, 1);
+  assert.equal(doneBoard.tasks[0].state, 'done');
+  assert.equal(doneBoard.tasks[0].steps, 1);
+});
+
+test('CompletionIntegrityGuard accepts host-verified computer run_steps save without false retry', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-ci-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const guard = new CompletionIntegrityGuard();
+  const ctx = {sessionKey: session, runId: 'run-comp', workspaceDir: dir};
+  guard.begin({prompt: '请填写窗口标题并保存草稿到 phone-e2e-out/Pinkie.md'}, ctx);
+  guard.beforeTool({toolName: 'computer', toolCallId: 't1', params: {action: 'get_window_state', arguments: {window_title: 'demo'}}}, ctx);
+  guard.afterTool({toolName: 'computer', toolCallId: 't1', params: {action: 'get_window_state', arguments: {window_title: 'demo'}}, result: {content: [{type: 'text', text: 'pid=1 window_id=2'}]}}, ctx);
+
+  const outRel = 'Pinkie.md';
+  const outAbs = path.join(dir, outRel);
+  const saveParams = {action: 'run_steps', outputFile: outRel, arguments: {pid: 1, window_id: 2, expect_label: '已保存 1 次', steps: [{tool: 'set_value'}, {tool: 'click'}]}};
+  guard.beforeTool({toolName: 'computer', toolCallId: 't2', params: saveParams}, ctx);
+  fs.writeFileSync(outAbs, '# 追风-1234\n');
+  guard.afterTool({
+    toolName: 'computer',
+    toolCallId: 't2',
+    params: saveParams,
+    result: {
+      content: [{type: 'text', text: '已确认预期状态文字'}],
+      details: {action: 'run_steps', verification: 'label_seen', saveState: 'changed', saveStamp: '12:1:1'},
+    },
+  }, ctx);
+
+  const decision = guard.finalize({lastAssistantMessage: '已读取单号 1234，填入追风-1234 并保存草稿，已核对完成。'}, ctx, {verifyExternal: false});
+  assert.equal(decision, undefined);
 });

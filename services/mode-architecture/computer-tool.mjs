@@ -34,8 +34,8 @@ const WINDOWS_GUIDE = [
   '怎么又快又准：',
   '1. 已知完整窗口标题时直接 get_window_state {window_title:"完整标题"}，自动定位唯一窗口并返回 pid、window_id 和控件，默认不带图；找不到或重名再用 list_windows。',
   '2. get_window_state {pid, window_id, query?} 看控件和截图。每个控件一行，编号是 "<snapshot_id>:<行号>"，填到 element_token。再看同一个窗口加 since:"latest"，只回变化。',
-  '3. 已经知道的动作放进一次 run_steps {steps:[{tool, args}…], pid, window_id, observe:{}}，一轮做完并带回结果；要循环或判断用 run_script。不要一步一轮。',
-  '   有明确的结果提示时，在 run_steps 的 arguments 填 expect_label（预期出现的完整新状态文本，非输入值），并带 pid、window_id；自动只读回查，不用另开一轮。未验证不代表失败，先核实，切勿重复提交。',
+  '3. 已经知道的动作放进一次 run_steps，直接调用无需先 describe_tool：arguments 传 {pid, window_id, steps:[{tool:"set_value", args:{element_token:"...", value:"..."}}, {tool:"click", args:{element_token:"..."}}], observe:{}}，一轮做完并带回结果；要循环或判断用 run_script。不要一步一轮。',
+  '   有明确的结果提示时，在 run_steps 的 arguments 填 expect_label（预期出现的完整新状态文本，非输入值），并带 pid、window_id；若已返回「已确认预期状态文字」及/或文件更新回执，即已完成主机核验，直接回复用户，无需再额外截图重读。未验证不代表失败，先核实，切勿重复提交。',
   '4. 控件列表里没有的（游戏、画布、自绘界面）才按坐标：窗口用 get_window_state 截图里的 x、y；整个屏幕用 get_desktop_state，动作带 target:{kind:"desktop",display_id:"primary"} 和 delivery_mode:"foreground"。',
   '5. 后台做不了（background_unavailable）再改 delivery_mode:"foreground"，会短暂占用鼠标。关键步骤后用 verify_state 或再看一眼确认。',
   '参数不确定时用 describe_tool（动作名放 arguments.name），全部动作用 list_tools，详细用法用 get_guide。',
@@ -128,7 +128,7 @@ async function runWindows(driver, action, args, timeoutMs, signal, update) {
         }
       } catch { /* A missing observation must not trigger a second write. */ }
     }
-    const notice=matched ? '回读同一窗口，看到了预期状态文字。请结合目标核对。' : '结果未确认，操作可能已经生效；禁止重复执行，请先只读核实。';
+    const notice=matched ? `回读同一窗口，已确认预期状态文字「${label}」。无需再额外截图重读。` : '结果未确认，操作可能已经生效；禁止重复执行，请先只读核实。';
     return {content:[{type:'text',text:notice+'\n'+body}, ...images.map(image=>({type:'image',data:image.data,mimeType:image.mimeType}))],
       details:{action,verification:matched?'label_seen':'unconfirmed'},isError:Boolean(isError)};
   }

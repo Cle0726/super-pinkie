@@ -448,10 +448,21 @@ export function registerArtifacts(api, {root, phoneAllowed, stateDir = openclawS
 
 // The phone never receives paths or the desktop's administrative restore/remove methods.
 // Read a pinned snapshot (not versionPath's live-file fallback), even if the original changes.
+const DESK_TURNS_SLOT = Symbol.for('pinkie.phoneDeskTurns');
+function sharedDeskTurns(root, slot = globalThis) {
+  const bucket = slot[DESK_TURNS_SLOT] ||= new Map();
+  const key = path.resolve(String(root || ''));
+  let turns = bucket.get(key);
+  if (!turns) { turns = new Map(); bucket.set(key, turns); }
+  return turns;
+}
+
 function registerPhoneDesk(api, store, allowed) {
   const visible = key => Boolean(agentOf(key)) && !isTempKey(key) && !isPersona(key)
     && !isInternalSessionKey(key) && !/:(cron|heartbeat|internal|hook|acp):/i.test(key);
-  const turns = new Map();
+  // Gateway RPC handlers and agent runtime hooks load this plugin in separate
+  // instances within the same process; share the volatile turn table by state root.
+  const turns = sharedDeskTurns(store.root);
   const phase = (name, action) => {
     if (name === 'computer') {
       if (/^get_(window|desktop)_state$/.test(action)) return '查看电脑画面';
