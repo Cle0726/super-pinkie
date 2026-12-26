@@ -40,27 +40,29 @@ window.__laolaoSidebar = {gwRequest: async (method, params) => {
 const page = theme => `<!doctype html><html ${theme}><head><meta charset="utf-8"></head><body style="margin:0">
   <section id="laolao-user-settings" class="pinkie-user-settings" style="position:static;min-height:100vh"><div id="host" style="max-width:760px;margin:0 auto;padding:24px 16px"></div></section></body></html>`;
 
+// 只在这张卡片里找元素：内核启动后页面上还有别的面板，有重名的字。
+const card = p => p.locator('#pinkie-about-you');
 const SCENES = {
   items: {data: full},
-  edit: {data: full, act: async p => { await p.getByRole('button', {name: '修改：阿哲'}).click(); await p.getByRole('textbox', {name: '修改这一条'}).waitFor(); }},
+  edit: {data: full, act: async p => { await card(p).getByRole('button', {name: '修改：阿哲'}).click(); await card(p).getByRole('textbox', {name: '修改这一条'}).waitFor(); }},
   edited: {data: full, act: async p => {
-    await p.getByRole('button', {name: '修改：阿哲'}).click();
-    await p.getByRole('textbox', {name: '修改这一条'}).fill('哲哥');
+    await card(p).getByRole('button', {name: '修改：阿哲'}).click();
+    await card(p).getByRole('textbox', {name: '修改这一条'}).fill('哲哥');
     await p.keyboard.press('Enter');
-    await p.getByText('哲哥', {exact: true}).waitFor();
+    await card(p).getByText('哲哥', {exact: true}).waitFor();
   }},
   deleted: {data: full, act: async p => {
-    await p.getByRole('button', {name: /^删掉：改完/}).click();
-    await p.getByRole('button', {name: '撤销上一步'}).waitFor();
-    if (await p.getByText('改完先跑一遍测试再告诉我').count()) throw new Error('删掉的条目还在');
-    await p.getByRole('button', {name: '撤销上一步'}).click();
-    await p.getByText('改完先跑一遍测试再告诉我').waitFor();
-    await p.getByRole('button', {name: /^删掉：改完/}).click();
+    await card(p).getByRole('button', {name: /^删掉：改完/}).click();
+    await card(p).getByRole('button', {name: '撤销上一步'}).waitFor();
+    if (await card(p).getByText('改完先跑一遍测试再告诉我').count()) throw new Error('删掉的条目还在');
+    await card(p).getByRole('button', {name: '撤销上一步'}).click();
+    await card(p).getByText('改完先跑一遍测试再告诉我').waitFor();
+    await card(p).getByRole('button', {name: /^删掉：改完/}).click();
   }},
-  clear: {data: full, act: async p => { await p.getByRole('button', {name: '全部清空'}).click(); await p.getByRole('button', {name: '确定清空'}).waitFor(); }},
+  clear: {data: full, act: async p => { await card(p).getByRole('button', {name: '全部清空'}).click(); await card(p).getByRole('button', {name: '确定清空'}).waitFor(); }},
   member: {data: {...full, sync: 'member'}},
   empty: {data: {on: true, loggedIn: false, sync: 'local', canUndo: false, items: []}},
-  off: {data: full, act: async p => { await p.getByRole('switch', {name: '记住这些'}).click(); await p.getByText('已关闭', {exact: false}).waitFor(); }},
+  off: {data: full, act: async p => { await card(p).getByRole('switch', {name: '记住这些'}).click(); await card(p).getByText('已关闭', {exact: false}).waitFor(); }},
 };
 
 const engine = process.env.PINKIE_SHOTS_ENGINE || process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
