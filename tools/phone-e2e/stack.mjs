@@ -33,7 +33,8 @@ async function answer({said, called}) {
   if (said.includes('我的选择：视频')) return {text: '那就先做视频。'};
   if (said.includes('【确认卡】')) return {text: '作品已经发出去了。'};
   if (said.includes('tell me slowly')) return {pieces: ['开头一句。', '第二句。', '第三句。', '第四句。', '第五句。', '第六句。', '第七句。', '最后一句。'], everyMs: 2500};
-  if (said.includes('are you back')) return {text: '我回来了。'};
+  // 手机上引号外的「我」换成碧琪、引号里的原样：这一句两样都验到
+  if (said.includes('are you back')) return {text: '我到啦。「我回来了」'};
   if (said.includes('pick for me')) return called ? {text: '等你选。'} : {tool: 'ask_user', args: {question: '先做哪个？', options: [{label: '海报'}, {label: '视频'}]}};
   if (said.includes('use the computer') && called < 40) { await new Promise(resolve => setTimeout(resolve, 2500)); return {tool: 'computer', args: {action: 'get_desktop_state', arguments: {}}}; }
   return {text: '知道了。'};
