@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {registerArtifacts} from '../services/mode-architecture/artifacts.mjs';
+import {createCuaComputerTool} from '../services/mode-architecture/computer-tool.mjs';
+import {registerArtifacts, prepareComputerSave} from '../services/mode-architecture/artifacts.mjs';
 
 const session = 'agent:main:pinkie-phone';
 const mobile = {connect:{device:{id:'paired'},client:{id:'openclaw-ios'}}};
@@ -133,4 +134,49 @@ test('a GUI save cannot deliver an adjacent agent workspace or a failed click', 
     emit('after_tool_call', {...tool, result:{isError:folder === active}});
   }
   assert.deepEqual((await call('desk')).files, []);
+});
+
+test('computer waits for delayed UI writes and returns one local receipt without replaying the action', async t => {
+  const {dir, call, emit} = fixture(t);
+  const file = path.join(dir,'draft.txt'), stages = [];
+  const event = {toolName:'computer',toolCallId:'gui-1',params:{action:'hotkey',outputFile:file}};
+  let calls = 0;
+  const computer = createCuaComputerTool({workspaceDir:dir},undefined,{}, {async run() {
+    calls++;
+    setTimeout(()=>fs.writeFileSync(file, 'draft'),50);
+    setTimeout(()=>fs.appendFileSync(file, ' ready'),120);
+    return {text:'ok'};
+  }});
+  emit('before_tool_call', event);
+  assert.equal((await call('desk')).tasks[0].stage,'保存并核对文件');
+  const result = await computer.execute('gui-1',event.params,undefined,v=>stages.push(v.details.stage));
+  assert.equal(result.details.saveState,'changed');
+  assert.ok(stages.includes('checking_file'));
+  assert.equal(calls,1);
+  emit('after_tool_call',{...event,result});
+  const [saved] = (await call('desk')).files;
+  assert.equal(saved.title,'draft.txt');
+  const data = await call('chunk',{id:saved.id,v:saved.v,offset:0});
+  assert.equal(Buffer.from(data.data,'base64').toString(),'draft ready');
+});
+test('a missing, cancelled, stale, or out-of-workspace save is not a delivery receipt', async t => {
+  const {dir, call, emit} = fixture(t);
+  const params = {action:'hotkey',outputFile:'note.txt'};
+  const file = path.join(dir,'note.txt');
+  fs.writeFileSync(file,'already here');
+  assert.equal(prepareComputerSave({...params,outputFile:'../bad.txt'},dir),undefined);
+  assert.equal(prepareComputerSave({...params,action:'get_window_state'},dir),undefined);
+  assert.equal(await prepareComputerSave(params,dir)(Date.now()+100), '');
+  const event = {toolName:'computer',toolCallId:'cancel',params};
+  emit('before_tool_call',event);
+  const cancel = new AbortController();
+  const computer = createCuaComputerTool({workspaceDir:dir},undefined,{}, {async run() {
+    fs.writeFileSync(file,'incomplete');
+    cancel.abort();
+    return {text:'ok'};
+  }});
+  const result = await computer.execute('cancel',params,cancel.signal);
+  assert.equal(result.details.saveState,'unconfirmed');
+  emit('after_tool_call',{...event,result});
+  assert.deepEqual((await call('desk')).files,[]);
 });

@@ -2,6 +2,7 @@
 //
 // Mac 走 App 自带的 CuaDriver（系统授权在它名下）；Windows 走常驻子进程，一次动作几毫秒到几十毫秒。
 import fs from 'node:fs';
+import {prepareComputerSave} from './artifacts.mjs';
 import path from 'node:path';
 import {resolveGatewayCliEntry, runProcess} from './mode-constants.mjs';
 import {startWorker} from './live-screen.mjs';
@@ -158,7 +159,7 @@ function cuaEndpoint(environment = process.env) {
 // build has no dedicated cua-computer agent tool. Expose the App-owned private
 // driver endpoint as a normal tool so all five modes get the same capability.
 export function createCuaComputerTool(
-  _context = {},
+  context = {},
   runner = runProcess,
   environment = process.env,
   driver = windowsDriver(),
@@ -172,7 +173,7 @@ export function createCuaComputerTool(
       properties: {
         action: {type: 'string', minLength: 1},
         arguments: {type: 'object', additionalProperties: true},
-        outputFile: {type: 'string', maxLength: 1024, description: '在窗口中保存作品时填本次写入的确切路径，工作区内内容变化后自动交付手机。不要填输入文件。'},
+        outputFile: {type: 'string', maxLength: 1024, description: '在窗口保存作品时填工作区内本次输出的确切路径。自动等待文件更新并交付手机，勿填输入文件。'},
         timeout_ms: {type: 'integer', minimum: 1_000, maximum: 600_000},
       },
       required: ['action'],
@@ -181,7 +182,20 @@ export function createCuaComputerTool(
       try {
         const action = String(params.action || '').trim();
         if (!action) throw new Error('action 不能为空');
-        if (driver) return await runWindows(driver, action, params.arguments || {}, Math.min(600_000, Number(params.timeout_ms) || 120_000), signal, onUpdate);
+        const timeout = Math.min(600_000, Number(params.timeout_ms) || (driver ? 120_000 : 300_000));
+        const deadline = Date.now() + timeout;
+        const probe = prepareComputerSave(params, context?.workspaceDir);
+        async function finish(result) {
+          if (!probe || result.isError) return result;
+          progress(onUpdate, 'checking_file', '正在核对保存的文件…');
+          const saveStamp = await probe(deadline, signal);
+          const note = saveStamp
+            ? '本机已检测到目标文件更新且大小暂时稳定。无需再查是否落盘；这不证明内容正确。'
+            : '暂未确认目标文件写入完成，请先只读核对，不要重复保存。';
+          return {...result, content:[{type:'text',text:note}, ...result.content],
+            details:{...result.details,saveStamp,saveState:saveStamp?'changed':'unconfirmed'}};
+        }
+        if (driver) return finish(await runWindows(driver, action, params.arguments || {}, timeout, signal, onUpdate));
         const {binaryPath, socketPath} = cuaEndpoint(environment);
         let args;
         if (action === 'list_tools') {
@@ -199,11 +213,11 @@ export function createCuaComputerTool(
           env: environment,
         });
         const output = String(stdout || stderr || '').trim();
-        if (!output) return computerToolResult({ok: true, action});
+        if (!output) return finish(computerToolResult({ok: true, action}));
         try {
-          return computerToolResult(JSON.parse(output));
+          return finish(computerToolResult(JSON.parse(output)));
         } catch {
-          return computerToolResult(output);
+          return finish(computerToolResult(output));
         }
       } catch (error) {
         const message = [
