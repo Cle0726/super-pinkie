@@ -413,7 +413,7 @@ function registerPhoneDesk(api, store, allowed) {
     });
   }
   observe('before_agent_run', () => {});
-  observe('before_tool_call', (row, event) => { row.stage = phase(event.toolName); });
+  observe('before_tool_call', (row, event) => { row.stage = phase(event.toolName); row.action = row.stage; });
   observe('after_tool_call', (row, event) => {
     if (event.error || event.result?.isError || event.result?.details?.exitCode > 0) row.failed++;
     else row.steps++;
@@ -446,9 +446,21 @@ function registerPhoneDesk(api, store, allowed) {
       files.push({id:item.id, title:path.basename(item.title), kind:item.kind, size:version.size,
         v:version.v, at:version.ts, run:version.runId || '', ready:Boolean(version.snapshot && version.size <= LIMITS.snapshotBytes), sha:version.sha256});
     }
+    const latest = files.sort((a,b) => b.at - a.at).slice(0, 60);
     const tasks = [...turns.values()].reverse().filter(row => row.session === session)
-      .slice(0, 20).map(({session: _, ...row}) => row);
-    return {tasks, files:files.sort((a,b) => b.at - a.at).slice(0, 60)};
+      .slice(0, 20).map(({session: _, action, ...row}) => {
+        // Avoid indistinguishable "done" rows without retaining user prompts.
+        const file = latest.find(item => item.run === row.id);
+        if (row.state !== 'running') {
+          const label = file?.title || action || '对话';
+          row.stage = label + (row.state === 'done' ? ' · 已结束' : ' · 中断');
+        } else if (Date.now() - row.at > 30 * 60_000) {
+          row.stage = '进度长时间未更新';
+          row.state = 'unknown';
+        }
+        return row;
+      });
+    return {tasks, files:latest};
   });
   expose('chunk', async ({session, id, v, offset}) => {
     if (typeof id !== 'string' || !/^[a-f0-9]{40}$/.test(id) || !Number.isSafeInteger(v) || v < 1) throw Error();

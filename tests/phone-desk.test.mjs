@@ -46,6 +46,7 @@ test('phone: an observed turn produces an immutable multi-part document, not a p
   const item = board.files[0];
   assert.equal(item.run, board.tasks[0].id);
   assert.equal(board.tasks[0].state, 'done');
+  assert.equal(board.tasks[0].stage, 'demo.pdf · 已结束');
   assert.equal(board.tasks[0].steps, 1);
   assert.equal(board.tasks[0].failed, 1);
   assert.equal(JSON.stringify(board).includes('private prompt'), false);
