@@ -1,12 +1,13 @@
 // 实时画面的子进程：截屏、压缩，和把手机的点按送进系统。单独一个进程，原生库出错不会带倒网关。
 //
 // Windows 用 cua-driver 的 SDK；Mac 走 App 自带的 CuaDriver（屏幕录制和辅助功能的授权都在它名下）。
+import {pointerReceipts, pointerEffect} from './windows-halo.mjs';
 import crypto from 'node:crypto';
 import {execFile} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const DESKTOP = {target: {kind: 'desktop', display_id: 'primary'}, delivery_mode: 'foreground'};
 const SESSION = 'pinkie-live', ME = '碧琪', SESSIONLESS = new Set(['list_tools', 'describe_tool', 'list_sessions']);
@@ -78,12 +79,26 @@ export function arrowPixels(size = 20) {
 }
 
 export function createWorker({call, photon}) {
+  let cursorArt, cachedPointer;
+  function thumbnail(size) {
+    if (cachedPointer?.size === size) return cachedPointer;
+    cachedPointer?.arrow.free(); cachedPointer=null;
+    if (photon.resize && photon.PhotonImage.new_from_byteslice) {
+      try {
+        cursorArt ||= photon.PhotonImage.new_from_byteslice(fs.readFileSync(fileURLToPath(new URL('./pinkie-pointer.png',import.meta.url))));
+        const arrow=photon.resize(cursorArt,size,size,photon.SamplingFilter?.Lanczos3 ?? 5);
+        return cachedPointer={arrow,size,offset:size*0.046};
+      } catch { /* Older drivers can still show the simple pointer. */ }
+    }
+    return cachedPointer={arrow:new photon.PhotonImage(arrowPixels(size),size,size),size,offset:0};
+  }
   let shot = null;
 
   // 组件自己的截图里没有碧琪的鼠标，手机上要看得见就在这里补画。
   function drawPointer(picture, {x, y}, width, height) {
-    const size = Math.max(14, Math.round(width / 48)), arrow = new photon.PhotonImage(arrowPixels(size), size, size);
-    try { photon.watermark(picture, arrow, BigInt(Math.min(width - 1, Math.round(x))), BigInt(Math.min(height - 1, Math.round(y)))); } finally { arrow.free(); }
+    const {arrow,offset} = thumbnail(Math.max(22, Math.round(width / 33)));
+    const at = (value,max) => BigInt(Math.max(0,Math.min(max - 1,Math.round(value - offset))));
+    photon.watermark(picture, arrow, at(x,width),at(y,height));
   }
 
   function encode({pngBase64, maxEdge, quality, seen, pointer, screenWidth, screenHeight, source = 'desktop', recordShot = false}) {
@@ -117,7 +132,7 @@ export function createWorker({call, photon}) {
         const got = await call.raw('get_window_state', {session: SESSION, pid: window.pid, window_id: window.window_id, max_image_dimension: maxEdge, max_elements: 1, timeout_ms: 4000});
         const img = !got?.isError && got?.images?.[0]?.data;
         if (img) {
-          const bounds = got.data?.window?.bounds || got.data?.bounds;
+          const bounds = got.data?.window_bounds || got.data?.window?.bounds || got.data?.bounds;
           const rel = pointer && bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y) ? {x: pointer.x - bounds.x, y: pointer.y - bounds.y} : null;
           return encode({pngBase64: img, maxEdge, quality, seen, pointer: rel, screenWidth: bounds?.width, screenHeight: bounds?.height, source: 'window', recordShot: false});
         }
@@ -153,17 +168,50 @@ export function createWorker({call, photon}) {
 
   // 截图限到长边 1366：看得清，又不会把对话撑满。坐标由 cua-driver 换算，缩小不影响点按。
   // 碧琪自己的鼠标：屏幕上另画一个带名牌的指针，用户的鼠标照常归用户用。画不出来不影响干活。
-  let pointer;
-  const showPointer = () => (pointer ||= (async () => {
-    await call.raw('set_agent_cursor_enabled', {session: ME, enabled: true});
-    await call.raw('set_agent_cursor_motion', {session: ME, glide_duration_ms: 220, idle_hide_ms: 6000, effects: {ripple: 'on', glow: 'on'}});
-  })().catch(() => {}));
+  let pointer, custom = false;
+  const showPointer = async useHalo => {
+    if (pointer && custom === useHalo) return pointer;
+    custom = useHalo;
+    pointer = (async () => {
+      await call.raw('set_agent_cursor_enabled', {session:ME,enabled:!custom});
+      if (!custom) await call.raw('set_agent_cursor_motion', {session: ME, glide_duration_ms: 220, idle_hide_ms: 6000, effects: {ripple: 'on', glow: 'on'}});
+    })().catch(()=>{pointer=null;});
+    return pointer;
+  };
 
-  async function tool({tool: name, args: given}) {
+  async function tool({tool: name, args: given, cue}) {
     const args = SESSIONLESS.has(name) || given.session !== undefined ? given : {session: ME, ...given};
-    if (args.session === ME) await showPointer();
+    const hud = args.session === ME && typeof cue === 'function';
+    if (args.session === ME) await showPointer(hud);
     const sized = /^get_(?:desktop|window)_state$/.test(name) && args.max_image_dimension === undefined ? {max_image_dimension: 1366, ...args} : args;
-    const result = await call.raw(name, sized);
+    const moving = hud && (pointerEffect(name,args) || /^(?:run_steps|run_script|type_text|press_key|hotkey|set_value|launch_app|set_window_frame)$/.test(name));
+    if (moving) cue('active');
+    // Keep the existing stroke clock running while a long tool is waiting.
+    const pulse=moving ? setInterval(()=>cue('active'),900) : null;
+    let polling, busy=false, lastPoint=null, result;
+    if (moving && /^(?:drag|run_steps|run_script)$/.test(name)) {
+      polling = setInterval(async () => {
+        if (busy) return;
+        busy=true;
+        try {
+          const p=await where();
+          if (polling && p && (lastPoint?.x!==p.x || lastPoint?.y!==p.y)) {
+            cue('move',p); lastPoint=p;
+          }
+        } catch { /* progress hints are optional */ }
+        finally {busy=false;}
+      },90);
+    }
+    try { result = await call.raw(name, sized); }
+    finally { clearInterval(pulse); clearInterval(polling); polling=null; }
+    if (moving) {
+      const effects=pointerReceipts(name,args,result);
+      for (const [i,effect] of effects.entries()) {
+        // The SDK returns one final position; don't reuse it for earlier actions.
+        const p=effect.position || (i===effects.length-1 && await where().catch(()=>null));
+        if (p) cue(effect.kind,p);
+      }
+    }
     const images = (result.images || []).map(image => {
       const picture = photon.PhotonImage.new_from_byteslice(Buffer.from(image.data, 'base64'));
       try { return {mimeType: 'image/jpeg', data: Buffer.from(picture.get_bytes_jpeg(75)).toString('base64')}; } finally { picture.free(); }
@@ -198,7 +246,7 @@ export function createWorker({call, photon}) {
   // 一次只做一件事：点按用的坐标必须和它前面那张截图对得上。
   let last = Promise.resolve();
   // 问指针在哪不排队：碧琪正连做多步时，手机上也要看着它动。
-  const where = async () => { const state = (await call.raw('get_agent_cursor_state', {session: ME})).data; return state?.enabled && state.position || null; };
+  const where = async () => { const state = (await call.raw('get_agent_cursor_state', {session: ME})).data; return (custom || state?.enabled) && state?.position || null; };
   return ({op, ...params}) => op === 'pointer' ? where() : (last = last.catch(() => {}).then(() => ({frame, encode, input, tool, probe}[op])(params)));
 }
 
@@ -211,9 +259,12 @@ if (process.send && process.env.PINKIE_LIVE_ROOT) {
     const call = endpoint ? cliDriver(JSON.parse(endpoint)) : await sdkDriver(require);
     return createWorker({call, photon: require('@silvia-odwyer/photon-node')});
   };
-  process.on('message', async ({id, ...job}) => {
+  process.on('message', async ({id, useHalo, ...job}) => {
     try {
       const run = await (ready ||= start());
+      if (useHalo && process.env.PINKIE_LIVE_POINTER==='1') {
+        job.cue = (kind,position) => { if(process.connected)process.send({id,cue:{kind,position}}); };
+      }
       process.send({id, result: await run(job)});
     } catch (error) { process.send({id, error: {code: error?.code || 'FAILED', message: String(error?.message || error).slice(0, 300)}}); }
   });

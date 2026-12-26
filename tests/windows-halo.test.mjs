@@ -1,0 +1,121 @@
+import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {EventEmitter} from 'node:events';
+import {PassThrough} from 'node:stream';
+import {createHalo, pointerReceipts} from '../services/mode-architecture/windows-halo.mjs';
+import {createWorker} from '../services/mode-architecture/live-worker.mjs';
+import {startWorker} from '../services/mode-architecture/live-screen.mjs';
+
+test('Only numeric cues reach the renderer and takeover shuts the effects off',async ()=>{
+  let output='';
+  const proc=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()});
+  proc.stdin.on('data',bytes=>{output+=bytes;});
+  const halo=createHalo({platform:'win32',launch:()=>proc});
+  const child=new EventEmitter();
+  child.kill=()=>{};
+  child.send=({id})=>{
+    child.emit('message',{id,cue:{kind:'click',position:{x:-53,y:91.1,text:'private'}}});
+    child.emit('message',{id,cue:{kind:'click\nother',position:{x:0,y:0}}});
+    child.emit('message',{id,cue:{kind:'click',position:{x:NaN,y:0}}});
+    child.emit('message',{id,result:true});
+  };
+  const service=startWorker({root:'fake',pointer:true,halo,forkImpl:()=>child});
+  await service.run({op:'tool',tool:'click'});
+  service.stop();
+  child.emit('message',{id:1,cue:{kind:'active'}});
+  halo.close();
+  assert.equal(output,'click -53 91\nstop\n');
+});
+
+test('Use actual driver screen positions and scroll direction, not model window coordinates or unsuccessful steps',async ()=>{
+  const calls=[], cues=[];
+  const call=async()=>{};
+  call.raw=async(name,args)=>{
+    calls.push({name,args});
+    if(name==='get_agent_cursor_state')return {data:{enabled:false,position:{x:88,y:90}}};
+    if(name==='run_steps')return {data:{steps:[
+      {index:0,ok:true,tool:'click',message:'Performed UIA Invoke on [0] (screen (-50,424)).'},
+      {index:1,ok:false,tool:'click',message:'screen (9,9)'},
+      {index:2,ok:true,tool:'scroll'}]}};
+    return {};
+  };
+  const worker=createWorker({call,photon:{}});
+  const cue=(kind,p)=>cues.push([kind,p]);
+  await worker({op:'tool',tool:'run_steps',args:{steps:[{args:{x:10,y:12}},{},{args:{direction:'down'}}]},cue});
+  assert.equal(calls[0].args.enabled,false);
+  assert.deepEqual(cues,[['active',undefined],['click',{x:-50,y:424}],['down',{x:88,y:90}]]);
+  assert.deepEqual(await worker({op:'pointer'}),{x:88,y:90});
+  assert.deepEqual(pointerReceipts('click',{}, {isError:true}),[]);
+  cues.length=0;
+  await worker({op:'tool',tool:'get_window_state',args:{},cue});
+  assert.equal(cues.length,0);
+});
+
+test('The streamed cursor reuses the same thumbnail and anchors on the glass tip', async()=>{
+  let count=0;
+  const draws=[];
+  const photon={
+    PhotonImage:class {static new_from_byteslice(){return {get_width:()=>990,get_height:()=>600,get_bytes_jpeg:()=>Buffer.from('x'),free(){}};}},
+    resize:(_image,size)=>{count++;return {size,free(){}};},
+    watermark:(_,image,x,y)=>draws.push([image.size,Number(x),Number(y)]),
+  };
+  const worker=createWorker({call:async()=>{},photon});
+  for(const x of [0,100])await worker({op:'encode',pngBase64:'AA==',pointer:{x,y:35}});
+  assert.equal(count,1);
+  assert.deepEqual(draws,[[30,0,34],[30,99,34]]);
+});
+
+test('The desktop ribbon ships a standalone path engraving, not a clipped avatar',()=>{
+  const read=file=>readFileSync(new URL(file,import.meta.url),'utf8');
+  const folder='../services/mode-architecture/';
+  const name='pinkie-signature.svg';
+  const svg=read(folder+name);
+  assert.doesNotMatch(svg,/<(?:image|circle|ellipse|clipPath|foreignObject)\b|data:/i);
+  const paths=[...svg.matchAll(/<path\s+([^>]+)\/>/g)];
+  assert.ok(svg.includes('viewBox="0 0 1122 1402"'));
+  assert.equal(paths.length,185,'Use the complete PinkieInk engraving, including the ornament');
+  for(const [,attrs] of paths){
+    assert.match(attrs,/\bdata-t="\d+" data-d="[1-9]\d*"/);
+    assert.match(attrs,/\bd="M[MLCQZ0-9 .-]+"/);
+    assert.match(attrs,/\bstroke="#[\da-f]{6}"/i);
+    assert.match(attrs,/\bstroke-width="[\d.]+"/);
+    assert.match(attrs,/\bfill="(?:none|#[\da-f]{6})"/i);
+  }
+  for(const file of [folder+'setup.py','../installer/macos/apply-theme.sh',folder+'PinkieHalo.cs']){
+    const source=read(file);
+    assert.ok(source.includes(name) && source.includes('pinkie-plate.png'),file);
+    assert.doesNotMatch(source,/pinkie-portrait\.png/);
+  }
+});
+
+// Render offscreen with the same Windows PowerShell compiler used in production.
+test('The Windows ribbon draws within strokes, settles once and stays still', {skip:process.platform!=='win32'}, ()=>{
+  const script = [
+    "$ErrorActionPreference='Stop'",
+    "$folder='services/mode-architecture'",
+    "$source=[IO.File]::ReadAllText((Resolve-Path ($folder+'/PinkieHalo.cs')))",
+    "$check='public static void Verify(string svg) {",
+    "signature=svg; LoadScore();",
+    "if(score.Count!=185 || inkEnd!=1107)throw new Exception(\"clock\");",
+    'using(colour=new Bitmap("services/mode-architecture/pinkie-plate.png")) {',
+    "using(var empty=Ribbon(2,0)){ int previous=0;",
+    "foreach(var ms in new[]{80,290,680,1050})using(var frame=Ribbon(2,ms)){",
+    "int pixels=0;for(int x=48;x<103;x++)for(int y=22;y<90;y++)",
+    "if(frame.GetPixel(x,y)!=empty.GetPixel(x,y))pixels++;",
+    "if(pixels<=previous)throw new Exception(\"ink progress\");",
+    "previous=pixels; }}",
+    "using(var mid=Ribbon(2,1441))using(var final=Ribbon(2,2200))using(var held=Ribbon(2,4000)){",
+    "int different=0,pink=0;for(int x=48;x<103;x++)for(int y=22;y<90;y++){",
+    "var c=final.GetPixel(x,y);if(c.R>215 && c.R-c.G>66)pink++;",
+    'if(c!=held.GetPixel(x,y))throw new Exception("plate should hold");',
+    'if(c!=mid.GetPixel(x,y)){if(y<50)throw new Exception("top not revealed");different++;}}',
+    'if(different<200 || pink<300)throw new Exception("missing colours");}}',
+    "foreach(var line in score)line.Dispose(); }}'",
+    "Add-Type -TypeDefinition ($source.Substring(0,$source.LastIndexOf('}'))+$check) -ReferencedAssemblies System.Drawing,System.Windows.Forms,System.Core,System.Xml",
+    "[PinkieHalo]::Verify([IO.File]::ReadAllText((Resolve-Path ($folder+'/pinkie-signature.svg'))))"
+  ].join('\n');
+  execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Sta','-Command',script],
+    {cwd:new URL('../',import.meta.url),windowsHide:true,timeout:20000});
+});

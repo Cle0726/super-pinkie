@@ -15,6 +15,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
+import {agentHalo} from './windows-halo.mjs';
+import {createInterface} from 'node:readline';
 import {DESK_PS1, comboToVk} from './desk-win.mjs';
 
 const OPS = Object.freeze({
@@ -143,7 +145,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 // 用户从手机上接管电脑时，正在做的一串步骤马上停下，不和用户抢鼠标。
 const running = new Set();
 const TAKEN = '用户接管了电脑，这串步骤停在中间。等交还后先看清画面再继续。';
-export function interruptDesk() { for (const stop of running) stop(); }
+export function interruptDesk() { agentHalo.cue('stop'); for (const stop of running) stop(); }
 
 async function macStep(step) {
   switch (step.op) {
@@ -213,13 +215,24 @@ function runWindows(steps, {timeoutMs = 120000} = {}) {
   fs.writeFileSync(input, JSON.stringify({steps}));
   return new Promise((resolve, reject) => {
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-STA', '-File', script, input, output], {windowsHide: true});
+    let taken = false;
+    const visual=steps.some(s=>!['windows','ui','wait','wait_window','screenshot','clipboard_get'].includes(s.op)) && agentHalo.warm();
+    let pulse;
+    if (visual) createInterface({input:child.stdout}).on('line',line=>{
+      if (taken) return;
+      if (line==='halo active') {
+        agentHalo.cue('active');
+        pulse ??= setInterval(()=>agentHalo.cue('active'),900);
+      }
+      const click=line.match(/^halo click (-?\d+) (-?\d+)$/);
+      if (click) agentHalo.cue('click',{x:Number(click[1]),y:Number(click[2])});
+    });
     let stderr = '';
     child.stderr?.on('data', chunk => { stderr += chunk.toString('utf8'); });
     const timer = setTimeout(() => { try { child.kill(); } catch { /* 已结束 */ } }, timeoutMs);
-    let taken = false;
-    const stop = () => { taken = true; try { child.kill(); } catch { /* 已结束 */ } };
+    const stop = () => { taken = true; clearInterval(pulse); try { child.kill(); } catch { /* 已结束 */ } };
     running.add(stop);
-    const cleanup = () => { clearTimeout(timer); running.delete(stop); for (const file of [input, output]) { try { fs.unlinkSync(file); } catch { /* 没生成 */ } } };
+    const cleanup = () => { taken = true; clearInterval(pulse); clearTimeout(timer); running.delete(stop); for (const file of [input, output]) { try { fs.unlinkSync(file); } catch { /* 没生成 */ } } };
     child.on('error', error => { cleanup(); reject(new Error(`PowerShell 没能启动：${error.message}`)); });
     child.on('close', () => {
       try { const data = JSON.parse(fs.readFileSync(output, 'utf8').replace(/^﻿/, '')); cleanup(); resolve({results: [].concat(data.results || []), foreground: data.foreground || ''}); }

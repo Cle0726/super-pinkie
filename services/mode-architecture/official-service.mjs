@@ -12,6 +12,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {registerPhoneMeter} from './phone-meter.mjs';
+import {createProfile} from './phone-profile.mjs';
 import {OFFICIAL_ID} from './model-setup.mjs';
 import {appBrowserAvailable, requestAppBrowser} from './app-browser.mjs';
 import {createPhoneService} from './phone-service.mjs';
@@ -60,6 +62,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   };
   const current = () => config.current() || {};
   const provider = () => current().models?.providers?.[OFFICIAL_ID];
+  const profile = createProfile(stateDir, () => provider()?.apiKey && readState());
   const primaryModel = () => {
     const model = current().agents?.defaults?.model;
     return String((typeof model === 'string' ? model : model?.primary) || '');
@@ -207,6 +210,11 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     if (!entry?.apiKey) return {loggedIn: false};
     const out = {loggedIn: true, username: String(readState().username || ''), displayName: String(readState().displayName || readState().username || ''), modelCount: (entry.models || []).length,
       isDefault: primaryModel().startsWith(`${OFFICIAL_ID}/`), points: null, membership: null, expired: false, message: ''};
+    if (out.username && stateDir) {
+      const personal = profile.get();
+      out.displayName = personal.displayName;
+      if (personal.avatar) out.avatar = personal.avatar;
+    }
     const member = membership();
     try {
       const usage = await request('/api/usage/token/', {token: entry.apiKey, timeoutMs: 10000});
@@ -238,7 +246,7 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     return {loggedIn: false};
   }
 
-  return {status, login, logout, redeem, signupStatus, signupCode, signup, passwordCode, phone};
+  return {profile, status, login, logout, redeem, signupStatus, signupCode, signup, passwordCode, phone, memoryOwner: () => readState().username};
 }
 
 // 实时画面一秒要好几帧，App 每次截图都新写一个文件：读完马上删，不然会一直占硬盘。
@@ -266,9 +274,11 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
   const local = String(process.env.PINKIE_OFFICIAL_LOCAL || '');
   const base = /^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(local) ? local : OFFICIAL_BASE;
   const service = createOfficialService({config: api.runtime.config, setup, stateDir, base, phoneOptions: dist ? {issueToken} : {}, ...options});
+  const latestUsage = registerPhoneMeter(api, stateDir, service.memoryOwner);
   for (const [name, scope, run] of [
     ['official.status', 'operator.read', service.status], ['official.login', 'operator.admin', service.login], ['official.logout', 'operator.admin', service.logout], ['official.redeem', 'operator.admin', service.redeem],
     ['official.signupStatus', 'operator.read', service.signupStatus], ['official.signupCode', 'operator.admin', service.signupCode], ['official.signup', 'operator.admin', service.signup], ['official.passwordCode', 'operator.admin', service.passwordCode],
+    ['official.profile', 'operator.read', () => ({...service.profile.get(), latestUsage: latestUsage()})], ['official.profile.save', 'operator.approvals', params => ({...service.profile.save(params), latestUsage: latestUsage()})],
     ['phone.status', 'operator.read', service.phone.status], ['phone.set', 'operator.admin', service.phone.set],
   ]) {
     api.registerGatewayMethod(`pinkie.${name}`, async ({params, respond}) => {
@@ -280,7 +290,9 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
   api.on?.('gateway_start', () => { try { service.phone.sync(); } catch { api.logger?.warn?.('[phone] 手机连接没有启动'); } });
   api.on?.('gateway_stop', () => service.phone.stop());
   registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, browserShot: createBrowserShot(), pointer: async () => windowsDriver()?.run({op: 'pointer'}, {timeoutMs: 2000}) ?? null, interrupt: () => { interruptDesk(); interruptComputer(); }, ...options.live});
-  const away = work && registerPhoneWork(api, {phone: service.phone, stateDir, driverRoot: windowsDriver() ? path.join(dist, '..', 'package.json') : '', ...work});
+  const away = work && registerPhoneWork(api, {phone: service.phone, memoryOwner: service.memoryOwner, stateDir, driverRoot: windowsDriver() ? path.join(dist, '..', 'package.json') : '', ...work});
+  service.phoneMemory = away?.phoneMemory || null;
+  if (service.phoneMemory) service.phoneMemory.preference = service.profile.preference;
   // 一两句话的闲聊不打扰，跑了一会儿的活才提醒。
   api.on?.('agent_end', (event, ctx) => {
     const session = String(ctx?.sessionKey || '');
