@@ -1,16 +1,14 @@
 import './visual/lib/empty-upstream-env.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {fileURLToPath} from 'node:url';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 test('关闭作品库使尚未返回的卡片预览失效', {timeout: 120_000}, async t => {
-  const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, import.meta.url));
   const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   t.after(() => browser.close());
-  for (const [width, theme, deviceScaleFactor, keyboard, legacy] of [[1280, 'day', 1, false], [820, 'night', 1.5, false], [1280, 'day', 1, true], [820, 'night', 1.5, true], [1280, 'day', 1, false, true], [820, 'night', 1.5, false, true]]) {
-    await t.test(width + ' ' + theme + (legacy ? ' legacy library + native preview' : keyboard ? ' native library, keyboard activation' : ' native library, pointer activation'), async () => {
+  for (const [width, theme, deviceScaleFactor, keyboard, direct] of [[1280, 'day', 1, false], [820, 'night', 1.5, false], [1280, 'day', 1, true], [820, 'night', 1.5, true], [1280, 'day', 1, false, true], [820, 'night', 1.5, false, true]]) {
+    await t.test(width + ' ' + theme + (direct ? ' native library, direct API activation' : keyboard ? ' native library, keyboard activation' : ' native library, pointer activation'), async () => {
       const context = await browser.newContext({viewport: {width, height: 760}, deviceScaleFactor,
         colorScheme: theme === 'night' ? 'dark' : 'light', serviceWorkers: 'block'});
       try {
@@ -59,8 +57,8 @@ test('关闭作品库使尚未返回的卡片预览失效', {timeout: 120_000}, 
           };
         });
 
-        // Cover both ownership orders with compiled native CSS; never read the retired CSS.
-        if (legacy) await page.addScriptTag({path: injection('laolao-artifacts.js')});
+        // The native owner now handles pointer, keyboard and direct API entry;
+        // the retired mixed-owner cases become independent direct API cases.
         await bootControlUi(page, () => typeof window.Pinkie?.outputPreview?.canOpen === 'function' && typeof window.PinkieArtifacts?.open === 'function', {inlineStyles: true});
         await page.evaluate(() => {
           const toggle = document.querySelector('.topbar-nav-toggle');
@@ -74,7 +72,10 @@ test('关闭作品库使尚未返回的卡片预览失效', {timeout: 120_000}, 
         const viewer = page.getByRole('dialog', {name: '合成作品 预览', exact: true});
         const openCard = async index => {
           if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-          if (keyboard) {
+          if (direct) {
+            await page.evaluate(() => window.PinkieArtifacts.open());
+            await library.locator('[data-artifact-id="synthetic"]').click();
+          } else if (keyboard) {
             await entry.focus(); await page.keyboard.press('Enter');
             await library.locator('[data-artifact-id="synthetic"]').focus();
             await page.keyboard.press('Enter');
