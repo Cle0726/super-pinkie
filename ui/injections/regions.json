@@ -146,7 +146,6 @@
       ],
       "files": [
         "laolao-metre-skin.css",
-        "laolao-metre-skin.js",
         "laolao-metre-board.css",
         "laolao-metre-board.js",
         "laolao-metre-board-data.js",
@@ -163,9 +162,6 @@
       "rootSelectors": [
         ".laolao-workbench"
       ],
-      "allowedCrossRegionCss": [
-        "laolao-study-desk.css"
-      ],
       "files": [
         "laolao-workbench.js",
         "laolao-workbench-term.js"
@@ -178,9 +174,7 @@
         ".pk-desk",
         ".laolao-study-desk"
       ],
-      "files": [
-        "laolao-study-desk.css"
-      ]
+      "files": []
     },
     {
       "id": "study-game",
@@ -204,9 +198,6 @@
         ".laolao-companion",
         ".laolao-startup-home",
         ".laolao-splash"
-      ],
-      "allowedCrossRegionCss": [
-        "laolao-study-desk.css"
       ],
       "files": [
         "laolao-companion.css",

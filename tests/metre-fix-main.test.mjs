@@ -64,26 +64,12 @@ test('设置页（Metre）：「助手身份」卡按自己内容高，不被旁
 });
 
 // ---- 缺陷 5：原生设置页的英文链接键在 Metre 里换成中文 ----
-function loadWord() {
-  const src = between(inj('laolao-metre-skin.js'), '  const RULES = [', '\n  // 记下换过的地方');
-  return new Function(`${src}\nreturn {word};`)();
-}
-test('Metre 措辞：Configure / Manage / Browse / Connect → 换成中文，保留两边空白；别的英文不动', () => {
-  const {word} = loadWord();
-  assert.equal(word('Configure →'), '设置 →');
-  assert.equal(word('\n   Manage →\n  '), '\n   管理 →\n  ');
-  assert.equal(word('Browse →'), '浏览 →');
-  assert.equal(word('Connect →'), '连接 →');
-  assert.equal(word('Configure the gateway'), 'Configure the gateway');
-  assert.equal(word('Connect'), 'Connect');
+test('Metre 措辞：Configure / Manage / Browse / Connect → 换成中文，保留两边空白；别的英文不动', async t => {
+  const {metrePage}=await import('./helpers/metre-page.mjs');
+  const page=await metrePage(t,()=>window.__pinkieMetreSkin?.native===true);
+  const inputs=['Configure →','\n   Manage →\n  ','Browse →','Connect →','Configure the gateway','Connect'];
+  assert.deepEqual(await page.evaluate(inputs=>inputs.map(s=>window.__pinkieMetreWords.word(s)),inputs),['设置 →','\n   管理 →\n  ','浏览 →','连接 →','Configure the gateway','Connect']);
 });
-test('Metre 措辞：原生设置页在改写范围里；不靠点击补找，等根节点出现再挂（直接打开、刷新设置页时根节点比脚本晚）', () => {
-  const js = inj('laolao-metre-skin.js');
-  assert.match(js, /const SCOPE = '[^']*openclaw-config-page/);
-  assert.match(js, /window\.Pinkie\?\.domWatch\?\.watch\(SCOPE, attach\)/, '要经已有的 domWatch.watch 等根节点出现');
-  assert.doesNotMatch(js, /setTimeout\(attach/, '不再靠点击 / popstate 之后的定时补找');
-});
-
 // 真浏览器：先装脚本、后出设置页根节点（等同直接打开 /settings/general 或在设置页刷新），英文链接也要换掉；离开 Metre 换回。
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 const launch = () => launchRealBrowser(engine);
@@ -93,24 +79,33 @@ test(`Metre 措辞（真浏览器）：设置页根节点晚于脚本出现时�
     const tab = await browser.newPage();
     await tab.route('http://127.0.0.1:30117/**', (route) => route.fulfill({contentType: 'text/html', body: '<!doctype html><html data-laolao-mode="metre"><head><title>超級碧琪</title></head><body><main id="app"></main></body></html>'}));
     await tab.goto('http://127.0.0.1:30117/settings/general');
+    await tab.evaluate(()=>localStorage.setItem('laolao:active-mode','metre'));
     await tab.addScriptTag({path: path.join(root, 'ui', 'injections', 'laolao-dom-watch.js')});
-    await tab.addScriptTag({path: path.join(root, 'ui', 'injections', 'laolao-metre-skin.js')});
+    await tab.evaluate(()=>{const dw=window.Pinkie.domWatch;const watch=dw.watch;window.__skinScopeWatches=[];dw.watch=(selector,...rest)=>{window.__skinScopeWatches.push(selector);return watch.call(dw,selector,...rest)}});
+    const {mountControlStyles}=await import('./helpers/control-ui-native.mjs');
+    const {controlAssets}=await import('../tools/study-desk/control-assets.mjs');
+    await mountControlStyles(tab);
+    const {entry}=await controlAssets();
+    await tab.addScriptTag({type:'module',url:new URL(entry,new URL(tab.url()).origin).href});
+    await tab.waitForFunction(()=>window.__pinkieMetreSkin?.native===true);
+    assert.equal(await tab.evaluate(()=>document.documentElement.dataset.laolaoMode),'metre');
+    assert.ok(await tab.evaluate(()=>window.__skinScopeWatches.some(s=>s.split(',').map(x=>x.trim()).includes('openclaw-config-page'))),'native skin must register late settings root with shared domWatch, not click/timer polling');
     // 等措辞脚本跑完初始化（sync → attach，里面登记 domWatch.watch 等根节点）：它最后一行才挂 __pinkieMetreWords
-    await tab.waitForFunction(() => typeof window.__pinkieMetreWords?.attach === 'function' && Boolean(window.Pinkie?.domWatch), null, {timeout: 3000}).catch(() => {});
+    await tab.waitForFunction(() => typeof window.__pinkieMetreWords?.attach === 'function' && Boolean(window.Pinkie?.domWatch), null, {timeout: 3000});
     await tab.evaluate(() => { document.querySelector('#app').innerHTML = '<openclaw-config-page><button class="qs-link-btn">Configure →</button><a> Manage → </a><span>Configure the gateway</span></openclaw-config-page>'; });
-    await tab.waitForFunction(() => document.querySelector('.qs-link-btn')?.textContent === '设置 →', null, {timeout: 3000});
-    assert.equal(await tab.evaluate(() => document.querySelector('openclaw-config-page a').textContent), ' 管理 → ');
-    assert.equal(await tab.evaluate(() => document.querySelector('openclaw-config-page span').textContent), 'Configure the gateway');
+    await tab.waitForFunction(() => document.querySelector('#app .qs-link-btn')?.textContent === '设置 →', null, {timeout: 3000});
+    assert.equal(await tab.evaluate(() => document.querySelector('#app openclaw-config-page a').textContent), ' 管理 → ');
+    assert.equal(await tab.evaluate(() => document.querySelector('#app openclaw-config-page span').textContent), 'Configure the gateway');
     // 设置页重新渲染出新的根节点（路由切回来）：同样换掉
     await tab.evaluate(() => { document.querySelector('#app').innerHTML = '<openclaw-config-page><button class="qs-link-btn">Browse →</button></openclaw-config-page>'; });
-    await tab.waitForFunction(() => document.querySelector('.qs-link-btn')?.textContent === '浏览 →', null, {timeout: 3000});
+    await tab.waitForFunction(() => document.querySelector('#app .qs-link-btn')?.textContent === '浏览 →', null, {timeout: 3000});
     // 离开 Metre：换回英文，之后新出的根节点不再改
     await tab.evaluate(() => document.documentElement.setAttribute('data-laolao-mode', 'classic'));
-    await tab.waitForFunction(() => document.querySelector('.qs-link-btn')?.textContent === 'Browse →', null, {timeout: 3000});
+    await tab.waitForFunction(() => document.querySelector('#app .qs-link-btn')?.textContent === 'Browse →', null, {timeout: 3000});
     await tab.evaluate(() => { document.querySelector('#app').innerHTML = '<openclaw-config-page><button class="qs-link-btn">Connect →</button></openclaw-config-page>'; });
     // domWatch 的 flush 挂在 rAF 上（mutation 回调里 schedule() 请求一帧）：等两帧，保证哪怕要改也已跑完。
     await tab.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-    assert.equal(await tab.evaluate(() => document.querySelector('.qs-link-btn').textContent), 'Connect →');
+    assert.equal(await tab.evaluate(() => document.querySelector('#app .qs-link-btn').textContent), 'Connect →');
   } finally { await browser.close(); }
 });
 

@@ -91,7 +91,7 @@ test('chat clearance follows the real composer and run status height', () => {
 // K5-5: patch/apply-chat-timeline.mjs and ui/runtime/ migrated into cle-core source.
 
 // 11-16 夜（用户截图）：碧琪素材没改干净、思考滑块太简陋、按键涂层不对、悬停重复介绍、总控台要有自己的话
-test('Metre third real-app pass: no pink dialog / toast / tooltip, flat mode card, tempo slider, no repeat tooltips, the console speaks in score terms', () => {
+test('Metre third real-app pass: no pink dialog / toast / tooltip, flat mode card, tempo slider, no repeat tooltips, the console speaks in score terms', async t => {
   const fs = require('node:fs');
   const path = require('node:path');
   const ROOT = path.resolve(__dirname, '..');
@@ -103,10 +103,24 @@ test('Metre third real-app pass: no pink dialog / toast / tooltip, flat mode car
   assert.match(css, /\.pinkie-reasoning-current\[data-metre-tempo\]::before \{ content: attr\(data-metre-tempo\)/, '思考强度显示速度记号');
   assert.match(css, /reasoning-range::-webkit-slider-thumb[\s\S]{0,400}M4 0h6v2h1v3h1v4h1v5H1V9h1V5h1V2h1z/, '滑块是节拍器的梯形摆锤');
   assert.match(css, /-webkit-mask: none !important; mask: none !important;/, '去掉碧琪的菱形遮罩');
-  const skin = read('ui/injections/laolao-metre-skin.js');
-  assert.match(skin, /high: \['Andante', 88\]/);
-  assert.match(skin, /adaptive: \['Rubato', 0\]/, 'Adaptive = Rubato');
-  assert.match(skin, /addEventListener\('pointerover'[\s\S]{0,300}showsItsText\(el\)/, '写着字的按钮悬停不弹 title');
+  const {metrePage}=await import('./helpers/metre-page.mjs');
+  const page=await metrePage(t,()=>window.__pinkieMetreSkin?.native===true);
+  assert.deepEqual(await page.evaluate(()=>['high','adaptive'].map(level=>window.__pinkieMetreSkin.tempoOf(level))),[{level:'high',name:'Andante',bpm:88},{level:'adaptive',name:'Rubato',bpm:0}]);
+  const titleProbe=await page.evaluate(()=>{
+    const b=document.createElement('button');b.textContent='内容';b.title='内容';document.body.append(b);
+    b.dispatchEvent(new PointerEvent('pointerover',{bubbles:true}));
+    const hidden=b.getAttribute('title');
+    b.dispatchEvent(new PointerEvent('pointerout',{bubbles:true,relatedTarget:document.body}));
+    const restored=b.getAttribute('title');b.remove();return {hidden,restored};
+  });
+  assert.deepEqual(titleProbe,{hidden:null,restored:'内容'},'写着字的按钮悬停不弹 title；离开还原');
+  const clippedCanvas=await page.evaluate(()=>{
+    const b=document.createElement('button');b.textContent='内容';const canvas=document.createElement('canvas');canvas.style.cssText='width:20px;overflow-x:hidden';
+    Object.defineProperties(canvas,{clientWidth:{value:20},scrollWidth:{value:100}});
+    b.append(canvas);document.body.append(b);const clipped=window.__pinkieMetreShowsText(b);
+    canvas.style.overflowX='visible';const visible=window.__pinkieMetreShowsText(b);b.remove();return {clipped,visible};
+  });
+  assert.deepEqual(clippedCanvas,{clipped:false,visible:true},'clipped canvas descendant prevents suppressing title');
   assert.match(read('ui/injections/laolao-sidebar.js'), /data-laolao-mode'\)==='metre'&&\(window\.__pinkieMetreShowsText/, '侧栏提示同样判断');
   const board = read('ui/injections/laolao-metre-board.js');
   for (const word of ['总控台', '暂停派发', '全部停下', '派发中']) assert.ok(!board.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').includes(word), `总谱里不再出现「${word}」`);
