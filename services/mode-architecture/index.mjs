@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
 import {execFile, spawnSync} from 'node:child_process';
+import {isPhoneTurn, scopePhoneBootstrap} from './phone-memory.mjs';
 import {LongTermMemoryStore, memorySystemRules, renderRetrievedMemory} from './memory.mjs';
 import {agentEntries, agentWorkspace, openclawConfigPath, openclawStateDir, runtimeConfig} from './openclaw-paths.mjs';
 import {LearningInteractionStore, createLearningActivityTool, learningPrompt, registerLearningGateway} from './learning.mjs';
@@ -425,13 +426,13 @@ function memoryToolResult(value, isError = false) {
   };
 }
 
-function createLongTermMemoryTool(memory, context = {}) {
+function createLongTermMemoryTool(memory, context = {}, getPhoneMemory = null, resolveParent = null) {
   const mode = modeForContext(context);
   const toolContext = {...context, mode};
   return {
     name: 'clekk_memory',
     label: '独立长期记忆',
-    description: '管理当前模式、当前项目的独立长期记忆。remember 带 id 是改写那一条（改、并都用它），不带 id 是新存一条；forget 删掉过时、错了或已并掉的。存之前先 search 有没有同类的旧记录。remember/forget 只能由主会话执行；子代理仅可 search/list。不同模式使用不同物理记忆库，不会串库。',
+    description: '管理当前模式、当前项目的独立长期记忆（手机端会话自动指向手机独立记忆库，不与其他模式串库）。remember 带 id 是改写那一条（改、并都用它），不带 id 是新存一条；forget 删掉过时、错了或已并掉的。存之前先 search 有没有同类的旧记录。remember/forget 只能由主会话执行；子代理仅可 search/list。不同模式使用不同物理记忆库，不会串库。',
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -448,6 +449,16 @@ function createLongTermMemoryTool(memory, context = {}) {
     },
     async execute(_toolCallId, params = {}) {
       try {
+        const phoneMemory = typeof getPhoneMemory === 'function' ? getPhoneMemory() : null;
+        const sessionKey = String(context.sessionKey || '');
+        if (isPhoneTurn(sessionKey, {resolveParent})) {
+          if (!phoneMemory) throw new Error('手机记忆暂不可用');
+          if (params.action === 'remember') return memoryToolResult(phoneMemory.remember({...params, source: 'agent-tool'}, {sessionKey}));
+          if (params.action === 'forget') return memoryToolResult(phoneMemory.forget(params, {sessionKey}));
+          if (params.action === 'search') return memoryToolResult(phoneMemory.retrieve(params.query || '', {limit: 12}));
+          if (params.action === 'list') return memoryToolResult(phoneMemory.list({query: params.query || '', limit: 200}));
+          throw new Error('未知记忆操作');
+        }
         if (!mode) throw new Error('当前会话不属于 C.le. 主模式');
         if (params.action === 'remember') return memoryToolResult(memory.remember(toolContext, {...params, source: 'agent-tool'}));
         if (params.action === 'forget') return memoryToolResult(memory.forget(toolContext, params));
@@ -478,9 +489,10 @@ export default {
     const settingsGuard = registerSettingsGuard(api, {pinkieStateRoot: pinkieStateRoot(), baseFor: ctx => agentWorkspaceDir(ctx)});
     api.registerHook?.('agent:bootstrap', (evt) => {
       try {
-        if (!settingsGuard.enabled) return;
         const ctx = evt?.context;
         if (!ctx || !Array.isArray(ctx.bootstrapFiles)) return;
+        ctx.bootstrapFiles = scopePhoneBootstrap(ctx.bootstrapFiles, ctx.sessionKey || evt?.sessionKey, key => architecture?.resolveParent(key));
+        if (!settingsGuard.enabled) return;
         const mode = modeForContext({agentId: ctx.agentId, sessionKey: ctx.sessionKey || evt?.sessionKey});
         if (mode === 'none') return;
         ctx.bootstrapFiles = settingsGuard.verifyBootstrapFiles(mode, ctx.workspaceDir, ctx.bootstrapFiles);
@@ -602,7 +614,7 @@ export default {
       },
     }) : api;
     toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createDeliveryGuardTool(cleKk, ctx), {name: DELIVERY_GUARD_TOOL});
-    toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createLongTermMemoryTool(memory, ctx), {name: 'clekk_memory'});
+    toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createLongTermMemoryTool(memory, ctx, () => officialService?.phoneMemory || null, key => architecture?.resolveParent(key) || key), {name: 'clekk_memory'});
     toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createCuaComputerTool(ctx), {name: 'computer'});
     // 操控软件的现成动作：一次连做多步、按名字点控件、跑通的流程存在这台电脑上重放。Mac 和 Windows 都有。
     toolApi.registerTool?.(ctx => (!isMetreTurnLocked(null, ctx) && ['darwin', 'win32'].includes(process.platform) ? createDeskTool(ctx) : null), {name: 'computer_flow'});
@@ -723,6 +735,7 @@ export default {
     registerWorkGateway(toolApi, {reasoning, architecture, background});
     const modelSync = registerModelSync(toolApi);
     const trust = registerTrust(toolApi, {file: path.join(pinkieStateRoot(), 'trust.json'), rpc: (...args) => gatewayAccess.rpc(...args), managed: (key, full) => Boolean(key) && !key.startsWith('agent:unrestricted:') && (!key.startsWith('agent:metre:') || full) && !isInternalExecutionSession(key), lessDefault: process.env.PINKIE_BROWSER_DESK === '1'}); const modelSetup = registerModelSetup(toolApi, modelSync); officialService = registerOfficialService(toolApi, modelSetup, {work: {settled: record => trust.settle(record), trusted: () => trust.full, access: gatewayAccess, sharedDir: pinkieStateRoot(), isBusy: key => architecture.activityFor(key).parentRunning}});
+    architecture.phoneMemory = officialService?.phoneMemory || null;
     toolApi.registerTool?.((ctx) => (isMetreTurnLocked(null, ctx) ? null : createModelCapabilityTool(modelSetup, ctx)), {name: 'pinkie_model_capability'});
     registerRichRuntime(toolApi, {cli: resolveGatewayCliEntry()});
     const workbench = registerWorkbench(toolApi);

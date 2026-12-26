@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
+import {createProfile} from '../services/mode-architecture/phone-profile.mjs';
+import {registerPhoneMeter} from '../services/mode-architecture/phone-meter.mjs';
+import {plan} from '../tools/live-driver/phone-relay.mjs';
+
+function folder(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(),'profile-test-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  return root;
+}
+test('Profiles belong to the logged-in desktop account, never change login, reject stale changes', t=>{
+  const root=folder(t);
+  let user={username:'alice',displayName:'杨'};
+  const service=createProfile(root,()=>user);
+  const first=service.get();
+  assert.equal(first.displayName,'杨');
+  for(const invalid of [{displayName:'  '},{avatar:'https://example.org/a.png'}, {avatar:'x'.repeat(98305)}, {style:'freeform'}, {displayName:'a\nb'}]) {
+    assert.throws(()=>service.save({...first,...invalid}));
+  }
+  const saved=service.save({...first,displayName:' 小杨 ',style:'short',username:'bob'});
+  assert.equal(saved.displayName,'小杨');
+  assert.match(service.preference(),/简短/);
+  assert.throws(()=>service.save(first));
+  user={username:'bob'};
+  assert.equal(service.get().displayName,'bob');
+  assert.equal(service.preference(),'');
+  assert.throws(()=>service.save(saved));
+  user={username:'alice'};
+  assert.deepEqual(createProfile(root,()=>user).get(),saved);
+  user=null;
+  assert.throws(()=>service.get());
+  assert.equal(service.preference(),'');
+});
+test('Meter separates model calls, failures, batches and tools without ever storing content',t=>{
+  const root=folder(t), hooks={};
+  let owner='one',time=0;
+  const last=registerPhoneMeter({on:(name,fn)=>{hooks[name]=fn;}},root,()=>owner,()=>time);
+  const ctx={runId:'private-id',sessionKey:'agent:main:pinkie-phone'};
+  const start={callId:'a',...ctx,prompt:'never stored'};
+  hooks.model_call_started({...start,sessionKey:'agent:main:main'});
+  hooks.agent_end({}, {...ctx,sessionKey:'agent:main:main'});
+  assert.equal(last(),undefined);
+  hooks.model_call_started(start);
+  hooks.model_call_started(start);
+  hooks.model_call_ended({...start,outcome:'error'});
+  time=5000;
+  hooks.model_call_started({...start,callId:'b'});
+  const tool={toolName:'computer',toolCallId:'t',params:{action:'run_steps',arguments:{steps:['private','data']}}};
+  hooks.after_tool_call(tool,ctx);
+  hooks.after_tool_call(tool,ctx);
+  time=60000;
+  hooks.model_call_ended({...start,callId:'c',durationMs:0,outcome:'completed'});
+  hooks.agent_end({},ctx);
+  assert.deepEqual(last(),{reads:0,repeats:0,commands:0,batches:1,measured:0,requestBytes:0,recent:{turns:1,calls:3,errors:1,computerTurns:1,computerCalls:3},at:60000,elapsedMs:60000,calls:3,peak60s:2,errors:1,unfinished:1,tools:1,computer:1,batchSteps:2,toolErrors:0,unconfirmed:0});
+  owner='two';
+  assert.equal(last(),undefined);
+  const dir=path.join(root,'phone-usage');
+  assert.doesNotMatch(fs.readFileSync(path.join(dir,fs.readdirSync(dir)[0]),'utf8'),/private|never stored/);
+});
+test('Streaming lab counts text and a split tool call, never prints model content',async ()=>{
+  const events=[];
+  const chunks=[{content:'progress'},{tool_calls:[{index:0,function:{name:'operate',arguments:'{"field":'}}]},
+    {tool_calls:[{index:0,function:{arguments:'1}'}}]}];
+  const reply=chunks.map(delta=>'data: '+JSON.stringify({choices:[{delta}]})+'\r\n').join('')+'data: [DONE]\n';
+  const result=await plan({tree:'fixture',mode:'edit',key:'not-real',event:(kind,data)=>events.push({kind,...data}),fetchImpl:async()=>new Response(reply)});
+  assert.deepEqual(result,{field:1});
+  assert.deepEqual(events.map(e=>e.kind),['request','headers','reply-start','response']);
+  assert.doesNotMatch(JSON.stringify(events),/not-real|progress|fixture/);
+});
+
+test('Phone diagnostics count repeated reads, command calls and flows without storing command text',t=>{
+  const root=folder(t), hooks={};
+  const last=registerPhoneMeter({on:(k,cb)=>{hooks[k]=cb;}},root,()=> 'account');
+  for(let n=0;n<21;n++){
+    const ctx={runId:String(n),sessionKey:'agent:main:pinkie-phone'};
+    hooks.model_call_ended({callId:'c',outcome:'completed',requestPayloadBytes:901},ctx);
+    if(n===20){
+      for(const name of ['computer','computer','exec','computer_flow']){
+        hooks.after_tool_call({toolName:name,params:name==='computer_flow'?{steps:[{},{}]}:
+          {action:'get_window_state',arguments:{window_title:'never write this'}}},ctx);
+      }
+    }
+    hooks.agent_end({},ctx);
+  }
+  const row=last();
+  assert.deepEqual(row.recent,{turns:20,calls:20,errors:0,computerTurns:1,computerCalls:1});
+  assert.deepEqual([row.reads,row.repeats,row.commands,row.batches,row.batchSteps,row.requestBytes],[2,1,1,1,2,901]);
+  assert.doesNotMatch(JSON.stringify(row),/never write this|lastRead/);
+});
+
+test('Truncated tool calls are not executed, even with syntactically complete arguments',async()=>{
+  const payload={choices:[{finish_reason:'length',delta:{tool_calls:[{index:0,function:{name:'operate',arguments:'{}'}}]}}]};
+  const stream='data: '+JSON.stringify(payload)+'\n\ndata: [DONE]\n';
+  await assert.rejects(plan({tree:'fixture',mode:'edit',key:'test',event(){},fetchImpl:async()=>new Response(stream)}),/output limit/);
+});

@@ -210,7 +210,12 @@ function Run-Step($s) {
       if (-not $els.Count) { throw "NO_ELEMENT: nothing named '$($s.name)' in window '$($w.title)'. Run the ui op to list what is there." }
       $idx = 0; if ($null -ne $s.index) { $idx = [int]$s.index }
       if ($idx -ge $els.Count) { throw "NO_ELEMENT: only $($els.Count) elements match '$($s.name)'" }
+      $hit = $null
+      try { $hit = $els[$idx].Current.BoundingRectangle } catch {}
       $how = Act-El $els[$idx] $w
+      if ($hit -and !$hit.IsEmpty -and $hit.Width -gt 0 -and $hit.Height -gt 0) {
+        [Console]::WriteLine(('halo click {0} {1}' -f [int]($hit.X+$hit.Width/2),[int]($hit.Y+$hit.Height/2)))
+      }
       return @{ clicked = $els[$idx].Current.Name; how = $how; matches = $els.Count }
     }
     'ui_set' {
@@ -253,7 +258,9 @@ $steps = @((Get-Content -LiteralPath $InPath -Raw -Encoding UTF8 | ConvertFrom-J
 $results = @()
 foreach ($s in $steps) {
   try {
+    if ($s.op -notin @('windows','ui','wait','wait_window','screenshot','clipboard_get')) { [Console]::WriteLine('halo active') }
     $r = Run-Step $s
+    if ($s.op -eq 'click') { [Console]::WriteLine(('halo click {0} {1}' -f [int]$s.x,[int]$s.y)) }
     $r.op = $s.op; $r.ok = $true
     $results += $r
   } catch {
