@@ -106,9 +106,11 @@
         "laolao-tool-rows.css",
         "vendor/openui/lang-core.js",
         "laolao-message-actions.js",
+        "laolao-artifacts.js",
         "laolao-resume.js",
         "laolao-run-status.css",
         "laolao-run-status.js",
+        "laolao-run-notify.js",
         "laolao-cle-stage.js",
         "laolao-cle-classic.js",
         "laolao-cle-forms.js",
@@ -212,7 +214,8 @@
         "laolao-companion.css",
         "laolao-companion.js",
         "laolao-buddy-rig.js",
-        "laolao-splash.js"
+        "laolao-splash.js",
+        "laolao-splash-fx.js"
       ]
     },
     {
