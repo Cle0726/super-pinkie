@@ -46,6 +46,19 @@ function progress(update, stage, text) {
   try { Promise.resolve(update({content:[{type:'text',text}],details:{stage}})).catch(()=>{}); } catch {}
 }
 
+// 裁掉 UIA 树里既没有控件索引 [N] 也没有名称/值的纯结构占位行，减少 Office/Electron 窗口的无效 token。
+export function compactTree(tree) {
+  if (typeof tree !== 'string' || !tree) return '';
+  const kept = [];
+  for (const line of tree.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    if (/^-\s+(?:Group|Pane|Custom|Image|Separator|Header|HeaderItem|Thumb)\s+""(?:\s*\[[^\]]*\])*$/.test(trimmed)) continue;
+    kept.push(line);
+  }
+  return kept.join('\n');
+}
+
 async function runWindows(driver, action, args, timeoutMs, signal, update) {
   const end = Date.now()+timeoutMs;
   let prefix='', matchedTitle;
@@ -80,15 +93,19 @@ async function runWindows(driver, action, args, timeoutMs, signal, update) {
     args={...args};
     delete args.expect_label;
   }
+  // run_steps 的 observe 默认不带整张截图，除非调用方显式要求 include_screenshot: true，避免每轮多耗 ~2000 视觉 token。
+  if (action==='run_steps' && args.observe && typeof args.observe==='object' && args.observe.include_screenshot===undefined) {
+    args={...args, observe:{include_screenshot:false, ...args.observe}};
+  }
   if (signal?.aborted) throw Error('已取消，未执行。');
   if (action==='run_steps') progress(update,'executing','正在操作电脑…');
   const {text = '', data, images = [], isError} = await driver.run({op: 'tool', tool: action, args}, {timeoutMs});
   if(prefix && !isError && (data?.pid!==args.pid || data?.window_id!==args.window_id ||
       (typeof data.title==='string' && data.title!==matchedTitle)))
     throw Error('窗口已变化，忽略此次读取，请重新核对窗口。');
-  // 说明文字是写给模型看的；控件列表不在里面时补上，都没有就给原始数据。
-  const tree = typeof data?.tree_markdown === 'string' && !text.includes(data.tree_markdown.slice(0, 200)) ? data.tree_markdown : '';
-  const body = [text, tree].filter(Boolean).join('\n\n') || JSON.stringify(data ?? {ok: !isError, action});
+  // 说明文字是写给模型看的；控件列表不在里面时补上（裁掉无索引空壳行省 token），都没有就给原始数据。
+  const rawTree = typeof data?.tree_markdown === 'string' && !text.includes(data.tree_markdown.slice(0, 200)) ? compactTree(data.tree_markdown) : '';
+  const body = [text, rawTree].filter(Boolean).join('\n\n') || JSON.stringify(data ?? {ok: !isError, action});
   if (label!==undefined) {
     // Only an exact, static Text label in the same fresh window counts. Never inspect the command echo.
     let matched=false;

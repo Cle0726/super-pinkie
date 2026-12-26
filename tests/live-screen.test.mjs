@@ -149,7 +149,7 @@ test('phone picture: Pinkie\'s own pointer is drawn in, moves on its own, and is
   assert.deepEqual([asked, jobs[0].pointer, jobs[1].pointer], [1, undefined, {x: 1, y: 2}]);
 });
 
-test('background window and in-app browser views follow Pinkie automatically, then switch to primary desktop on takeover', async () => {
+test('default desktop, opt-in window/browser focus, and desktop-only takeover', async () => {
   const jobs = [];
   const worker = {stop() {}, async run(job) {
     jobs.push(job);
@@ -162,7 +162,8 @@ test('background window and in-app browser views follow Pinkie automatically, th
 
   // Operating a background window: phone sees that window without bringing it to foreground.
   await live.gate('computer', {action: 'click', arguments: {pid: 42, window_id: 99, x: 10, y: 20}}, 'agent:main:main');
-  const winFrame = await live.frame({}, phone);
+  assert.equal((await live.frame({}, phone)).source, 'desktop');
+  const winFrame = await live.frame({source:'focus'}, phone);
   assert.equal(winFrame.source, 'window');
   assert.deepEqual(jobs.at(-1).window, {pid: 42, window_id: 99});
 
@@ -174,20 +175,21 @@ test('background window and in-app browser views follow Pinkie automatically, th
   // Operating the built-in browser: phone sees the browser page, and falls back to desktop if unavailable.
   await live.gate('app_browser', {action: 'open', url: 'https://example.com'}, 'agent:main:main');
   assert.equal((await live.status({}, phone)).working.source, 'browser');
-  const browserFrame = await live.frame({}, phone);
+  assert.equal((await live.frame({}, phone)).source, 'desktop');
+  const browserFrame = await live.frame({source:'focus'}, phone);
   assert.equal(browserFrame.source, 'browser');
   assert.equal(jobs.at(-1).op, 'encode');
 
   // Taking over switches live view to primary desktop so touch coordinates stay aligned.
   live.control({action: 'take'}, phone);
-  const taken = await live.frame({}, phone);
+  const taken = await live.frame({source:'focus'}, phone);
   assert.equal(taken.source, 'desktop');
   live.control({action: 'release'}, phone);
 
   // Missing browser screenshot falls back to primary desktop seamlessly.
   browserPng = '';
   await live.gate('app_browser', {action: 'snapshot'}, 'agent:main:main');
-  const fallback = await live.frame({}, phone);
+  const fallback = await live.frame({source:'focus'}, phone);
   assert.equal(fallback.source, 'desktop');
 });
 
@@ -252,4 +254,55 @@ test('GC between live frames cannot release the embedded host while the driver i
     assert.equal(driver.socket,'owned');
   `;
   execFileSync(process.execPath, ['--expose-gc', '--input-type=module', '-e', code]);
+});
+
+test('taking over discards a focused frame still arriving from the window', async () => {
+  let finish;
+  const worker = {stop() {}, run: job => job.window
+    ? new Promise(resolve => { finish = () => resolve({hash:'w',source:'window'}); })
+    : Promise.resolve({hash:'d',source:'desktop'})};
+  const live = createLiveScreen({worker});
+  await live.gate('computer',{action:'click',arguments:{pid:1,window_id:2}},'s');
+  const picture = live.frame({source:'focus'},phone);
+  await new Promise(resolve=>setImmediate(resolve));
+  live.control({action:'take'}, phone);
+  finish();
+  assert.equal((await picture).source,'desktop');
+});
+
+test('layered Windows desktop capture skips duplicate pointer and calibrates touch space once per resolution', async () => {
+  const calls = [];
+  let screenW = 2560, screenH = 1600, frameIdx = 0;
+  const photon = {
+    watermark() { assert.fail('layered capture already contains live HUD, must not draw second pointer'); },
+    PhotonImage: {new_from_byteslice: () => ({get_width: () => 640, get_height: () => 400, get_bytes_jpeg: () => Buffer.from('j'), free() {}})},
+  };
+  const call = async (tool, args) => {
+    calls.push([tool, args]);
+    return {data: {screen_width: screenW, screen_height: screenH}, image: Buffer.from('png').toString('base64')};
+  };
+  const desktopCapture = async (edge, quality) => ({
+    width: Math.min(edge, 1280), height: 800, screenWidth: screenW, screenHeight: screenH, data: `/9j/frame${++frameIdx}-${quality}`,
+  });
+  const run = createWorker({call, photon, desktopCapture});
+  const first = await run({op: 'frame', maxEdge: 1280, quality: 70, pointer: {x: 100, y: 100}});
+  assert.equal(first.source, 'desktop');
+  assert.equal(calls.length, 0);
+
+  // First click calibrates driver space once; subsequent frames + clicks at same resolution reuse it (no extra get_desktop_state!)
+  await run({op: 'input', kind: 'click', x: 0.5, y: 0.5, button: 'left', count: 1});
+  await run({op: 'frame', maxEdge: 1280, quality: 70});
+  await run({op: 'input', kind: 'click', x: 0.25, y: 0.5, button: 'left', count: 1});
+  assert.deepEqual(calls.map(([t]) => t), ['get_desktop_state', 'click', 'click']);
+  assert.deepEqual([calls[1][1].x, calls[1][1].y, calls[2][1].x, calls[2][1].y], [320, 200, 160, 200]);
+
+  // Keyboard shortcuts need no coordinate calibration
+  await run({op: 'input', kind: 'key', keys: ['ctrl', 's']});
+  assert.equal(calls.at(-1)[0], 'hotkey');
+
+  // Display resolution mismatch after layered capture rejects stale coordinates cleanly
+  screenW = 1920; screenH = 1080;
+  await run({op: 'frame', maxEdge: 1280, quality: 70});
+  screenW = 2560; // simulate resolution changed between layered capture and driver check
+  await assert.rejects(run({op: 'input', kind: 'click', x: 0.5, y: 0.5}), /分辨率变了/);
 });

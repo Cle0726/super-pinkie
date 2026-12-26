@@ -97,3 +97,19 @@ test('Truncated tool calls are not executed, even with syntactically complete ar
   const stream='data: '+JSON.stringify(payload)+'\n\ndata: [DONE]\n';
   await assert.rejects(plan({tree:'fixture',mode:'edit',key:'test',event(){},fetchImpl:async()=>new Response(stream)}),/output limit/);
 });
+
+test('Meter preserves numeric token usage when model_call_ended reports usage without storing text', t => {
+  const root = folder(t), hooks = {};
+  const last = registerPhoneMeter({on: (k, cb) => { hooks[k] = cb; }}, root, () => 'acct');
+  const ctx = {runId: 'tok-1', sessionKey: 'agent:main:pinkie-phone'};
+  hooks.model_call_started({callId: 'm1'}, ctx);
+  hooks.model_call_ended({callId: 'm1', outcome: 'completed', requestPayloadBytes: 1200, usage: {prompt_tokens: 450, completion_tokens: 180, cached_tokens: 100}}, ctx);
+  hooks.model_call_started({callId: 'm2'}, ctx);
+  hooks.model_call_ended({callId: 'm2', outcome: 'completed', requestPayloadBytes: 900, inputTokens: 300, outputTokens: 90, cachedTokens: 50}, ctx);
+  hooks.agent_end({}, ctx);
+  const row = last();
+  assert.equal(row.inputTokens, 750);
+  assert.equal(row.outputTokens, 270);
+  assert.equal(row.cachedTokens, 150);
+  assert.equal(row.requestBytes, 2100);
+});
