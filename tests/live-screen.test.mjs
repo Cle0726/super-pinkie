@@ -305,4 +305,29 @@ test('layered Windows desktop capture skips duplicate pointer and calibrates tou
   await run({op: 'frame', maxEdge: 1280, quality: 70});
   screenW = 2560; // simulate resolution changed between layered capture and driver check
   await assert.rejects(run({op: 'input', kind: 'click', x: 0.5, y: 0.5}), /分辨率变了/);
+
+  // Returning to a previous resolution after a failed calibration still needs a new driver frame.
+  screenH = 1600;
+  await run({op:'frame',maxEdge:1280,quality:70});
+  await run({op:'input',kind:'click',x:.4,y:.5});
+  assert.equal(calls.at(-2)[0], 'get_desktop_state');
+  call.raw = async () => ({images:[{data:'cG5n'}]});
+  await run({op:'frame',window:{pid:1,window_id:2},maxEdge:640,quality:70});
+  await run({op:'frame',maxEdge:1280,quality:70});
+  await run({op:'input',kind:'click',x:.4,y:.5});
+  assert.equal(calls.at(-2)[0], 'get_desktop_state');
+});
+
+test('reset cancels a pending pointer read without restarting desktop capture', async () => {
+  let resolve;
+  const pending = new Promise(done => {resolve = done;});
+  const {live, jobs} = rig({pointer: () => pending});
+  await live.gate('computer', {action: 'click'});
+  const frame = live.frame({},phone);
+  live.reset();
+  resolve(null);
+  await assert.rejects(frame, /观看已结束/);
+  assert.equal(jobs.length,0);
+  assert.equal((await live.status({},phone)).working,null);
+  assert.equal((await live.frame({},phone)).data, 'jpeg-a');
 });
