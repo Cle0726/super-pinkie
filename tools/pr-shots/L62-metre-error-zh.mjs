@@ -2,20 +2,21 @@
 // L62（#96 P4）的 PR 截图脚本（照 tools/pr-shots/minimal.mjs 的约定：node <脚本> --out <目录>，写 PNG + 追加 <目录>/shots.jsonl）。
 // 拍三处网关出错时的界面：Metre 审批卡里「其余在等你批的」一行点「允许一次」失败、设置里「允许的命令」卡读不到设置、
 // 解锁框提交时网关超时。修复前分别显示「没批成：gateway timeout」「读不到审批设置：gateway socket unavailable」
-// 「gateway timeout」；修复后只显示中文，原文进 console.warn。每处拍 640 × 日 / 夜，共 6 张。
+// 「gateway timeout」；修复后只显示中文，审批失败仅在 console.warn 中记录安全分类。每处拍 640 × 日 / 夜，共 6 张。
 // shots.jsonl 每行另记 text（界面上实际显示的那句）和 leak（是否还有英文原文 / undefined / [object Object]）。
-// 页面只放原生外壳节点、假网关（只在页面里回）和真的注入文件。不连网关、不碰用户会话。
+// 页面只放原生外壳节点、假网关（只在页面里回）和真实编译内核的 owner。不连网关、不碰用户会话。
 import {bootControlUi} from '../../tests/helpers/control-ui-native.mjs';
+import {bootMetrePermFixture,permFixtureOrigin} from '../../tests/helpers/native-perm-fixture.mjs';
 import {controlStyles} from '../study-desk/control-assets.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
-
-import {bootNativeMetreEngine,metreEngineCss,metreEngineEntry,mutateEngineLevels} from '../../tests/helpers/native-metre-engine.mjs';
+import {metreEngineCss} from '../../tests/helpers/native-metre-engine.mjs';
 import {launchRealBrowser} from '../../tests/visual/lib/real-harness.mjs';
 process.env.PINKIE_IMAGE_UI_ENGINE ||= process.env.PINKIE_SHOTS_ENGINE || 'chromium';
+
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
@@ -23,6 +24,22 @@ fs.mkdirSync(out, {recursive: true});
 
 const read = (name) => fs.readFileSync(fileURLToPath(new URL('../../ui/injections/' + name, import.meta.url)), 'utf8');
 const SK = 'agent:metre:dashboard:t1';
+// Load the retained Product mode owner with its genuine URL, as the
+// installed head does. This preserves native permission co-existence.
+async function bootFixtureMode(p) {
+  await p.evaluate(() => {
+    const mode = document.documentElement.dataset.laolaoMode;
+    localStorage.setItem('laolao:active-mode', mode);
+    localStorage.setItem('laolao.workspaceMode.v1', mode);
+  });
+  const origin = new URL(p.url()).origin;
+  for (const name of ['laolao-motion.js', 'laolao-mode-switcher.js']) {
+    const url = origin + '/' + name;
+    await p.route(url, route => route.fulfill({contentType: 'application/javascript; charset=utf-8', body: read(name)}));
+    await p.addScriptTag({url});
+  }
+}
+
 const LEAK = /gateway|timeout|socket|unavailable|undefined|\[object/i;
 // Metre 的日夜变量（同 tests/metre-perm.test.mjs）
 const VARS = `
@@ -41,7 +58,7 @@ const stubs = (failing, raw) => `
     'pinkie.project.bind': () => ({binding: null}),
     'exec.approvals.get': () => ({exists: true, hash: 'h1', file: {version: 1, agents: {metre: {security: 'allowlist', ask: 'on-miss', allowlist: [{id: 'a1', pattern: 'git'}]}}}}),
     'pinkie.model.failure': () => ({failure: null}),
-    'pinkie.guard.metreStatus': () => ({required: true, unlocked: false, locked: true, configured: true, remainingAttempts: 5, lockedUntil: 0}),
+    'pinkie.guard.metreStatus': () => ({required: ${failing === 'pinkie.guard.metreUnlock'}, unlocked: ${failing !== 'pinkie.guard.metreUnlock'}, locked: ${failing === 'pinkie.guard.metreUnlock'}, configured: true, remainingAttempts: 5, lockedUntil: 0}),
   };
   window.__warned = [];
   const warn = console.warn.bind(console); console.warn = (...a) => { window.__warned.push(a.map((x) => String(x?.message ?? x)).join(' ')); warn(...a); };
@@ -56,17 +73,19 @@ const stubs = (failing, raw) => `
 const SCENES = [
   {
     name: 'L62-approval-row', mode: 'metre', failing: 'exec.approval.resolve', raw: 'gateway timeout',
-    css: ['native-engine-css', 'laolao-metre-perm.css'], js: ['laolao-metre-perm.js'],
+    css: ['native-engine-css'], js: [], nativePerm: true,
     body: `<div class="chat-main"><openclaw-chat-pane></openclaw-chat-pane></div>
 <openclaw-exec-approval><div class="exec-approval-card"><div class="exec-approval-header"><div><div class="exec-approval-title">Exec approval needed</div><div class="exec-approval-sub">expires in 2m</div></div><div class="exec-approval-queue">2 pending</div></div>
 <div class="exec-approval-command mono">npm test</div><div class="exec-approval-actions"><button class="btn primary">允许一次</button><button class="btn">始终允许</button><button class="btn danger">拒绝</button></div></div></openclaw-exec-approval>`,
-    async act(p) {
+    async prepare(p) {
       await p.evaluate((sk) => {
         document.querySelector('openclaw-chat-pane').state = {sessionKey: sk};
         const mk = (id, command) => ({id, kind: 'exec', request: {command, sessionKey: sk, allowedDecisions: ['allow-once', 'deny']}, createdAtMs: 1, expiresAtMs: Date.now() + 1e5});
-        document.querySelector('openclaw-exec-approval').props = {queue: [mk('a1', 'npm test'), mk('a2', 'rm -rf build')]};
-        window.PinkieMetrePerm.paintApproval();
+        document.querySelector('openclaw-exec-approval').props = {queue: [mk('a1', 'npm test'), mk('a2', 'rm -rf build')], onDecideFor:(id,decision)=>window.__laolaoSidebar.gwRequest('exec.approval.resolve',{id,decision})};
       }, SK);
+    },
+    async act(p) {
+      await p.evaluate(async()=>{await window.PinkieMetrePerm.refresh();window.PinkieMetrePerm.paintApproval();});
       await p.click('.pk-perm-q__btn--yes');
       await p.waitForSelector('.pk-perm-q__row[data-error]', {timeout: 5000});
       return p.$eval('.pk-perm-q__row[data-error]', (e) => e.dataset.error);
@@ -98,7 +117,6 @@ const SCENES = [
 ];
 
 const engine = process.env.PINKIE_SHOTS_ENGINE || 'chromium';
-const channel = process.env.PINKIE_UI_CHANNEL;
 const browser = await launchRealBrowser(engine,playwright());
 const lines = [];
 let leaked = 0;
@@ -119,15 +137,24 @@ try {
         await p.goto('http://allow.test/');
         await p.evaluate(mode => localStorage.setItem('laolao:active-mode', mode), scene.mode);
       }
-      await p.setContent(shell(scene.mode, night, scene.body));
+      if(scene.nativePerm){
+        await permFixtureOrigin(p,shell(scene.mode,night,scene.body));
+        // Let the compiled mode owner resolve the same Metre session as the fake gateway.
+        await p.evaluate(key=>history.replaceState(null,'','/metre/?session='+encodeURIComponent(key)),SK);
+      }
+      else await p.setContent(shell(scene.mode, night, scene.body));
       await p.addScriptTag({content: stubs(scene.failing, scene.raw)});
+      if(scene.prepare)await scene.prepare(p);
+      if(scene.nativePerm)await bootFixtureMode(p);
       if (scene.nativeLock) await bootControlUi(p, () => !!window.__pinkieMetreLock?.ensureUnlocked);
       else if (scene.nativeAllow) await bootControlUi(p, () => !!window.Pinkie?.metreAllow);
+      else if(scene.nativePerm)await bootMetrePermFixture(p);
       else await p.addStyleTag({content: await controlStyles('.pk-metre-allow__item')});
       for (const c of scene.css) await p.addStyleTag({content:c==='native-engine-css'?await metreEngineCss():read(c)});
       for (const j of scene.js) await p.addScriptTag({content: read(j)});
       const text = String(await scene.act(p));
-      const warned = await p.evaluate((raw) => window.__warned.some((w) => w.includes(raw)), scene.raw);
+      const warned = await p.evaluate(({raw,nativePerm}) => nativePerm ? window.__warned.filter(w=>w==='[pinkie-metre-perm] approval decision failed').length===1 && !window.__warned.some(w=>w.includes(raw)) : window.__warned.some((w) => w.includes(raw)), {raw:scene.raw,nativePerm:!!scene.nativePerm});
+      if(scene.nativePerm&&!warned)throw Error('permission diagnostic missing or unsafe');
       const leak = LEAK.test(text);
       if (leak) leaked++;
       await p.mouse.move(0, 0);
