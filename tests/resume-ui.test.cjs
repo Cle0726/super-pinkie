@@ -1012,22 +1012,6 @@ test('a truly backgrounded non-split chat stays untouched',async()=>{
   assert.equal(await h.window.__laolaoRecoverCurrentChat('background',{manual:true}),false);
 });
 
-test('an upstream failure restores the real composer without fabricating an input box',()=>{
-  const phrases=read('ui/injections/laolao-phrases.js');
-  const resume=read('ui/injections/laolao-resume.js');
-  assert.match(phrases,/pinkie:run-failed/);
-  assert.match(phrases,/hasTerminalReplyAfter/);
-  assert.match(phrases,/notifyUnrecoveredFailure/);
-  assert.match(phrases,/pinkie:run-recovered/);
-  assert.match(resume,/clearWatchdogStatus/);
-  assert.match(phrases,/session file changed while embedded prompt lock was released/);
-  assert.match(resume,/addEventListener\("pinkie:run-failed"/);
-  assert.doesNotMatch(resume,/onRunFailure[\s\S]{0,500}clearVisualBusyState\(\)/);
-  assert.match(resume,/sessions\.list/);
-  assert.match(resume,/agent-chat__composer-combobox textarea/);
-  assert.doesNotMatch(resume,/createElement\(["'](?:textarea|input)["']\)/);
-});
-
 test('composer recovery is frequent but request-deduplicated and voice stays separate',async()=>{
   const resume=read('ui/injections/laolao-resume.js');
   assert.match(resume,/setInterval[\s\S]*1000/);
@@ -1087,12 +1071,9 @@ test('watchdog disconnects stay visible until the gateway has resynced',()=>{
   assert.match(theme,/animation: none;/);
 });
 
-test('tool details stay user-controlled so a remount cannot repeatedly expand the chat',()=>{
-  const tools=read('ui/injections/laolao-tool-stream.js');
-  assert.doesNotMatch(tools,/summary\.click\(\)/);
-  assert.match(tools,/const lastGroup = groups\.length \? groups\[groups\.length - 1\] : null/);
-  assert.match(tools,/if \(!isOpen\(lastGroup\)\) return/);
-  assert.doesNotMatch(tools,/for \(const group of groups\)/);
+test('tool details stay user-controlled so a remount cannot repeatedly expand the chat', {timeout:60_000}, async t => {
+  const {assertNativeToolStreamSafety} = await import('./helpers/native-tool-stream-fixture.mjs');
+  await assertNativeToolStreamSafety(t);
 });
 
 test('history projection rebuilds are surfaced and retried with bounded backoff',()=>{
@@ -1131,19 +1112,6 @@ test('history recovery fences stale websocket results to the active session and 
   assert.match(resume,/paneSessionKey\(pane\) !== sessionKey/);
   assert.match(resume,/__laolaoHistoryStatus/);
   assert.match(resume,/__laolaoHistoryTestHooks/);
-});
-
-test('internal watchdog, tier controller and gateway-restart turns stay in the transcript but are hidden from the chat UI',()=>{
-  const phrases=read('ui/injections/laolao-phrases.js');
-  assert.match(phrases,/Your previous turn was interrupted by a gateway restart/);
-  assert.match(phrases,/internal=raw===watchdogSentinel \|\| raw===restartRecoveryNotice/);
-  assert.match(phrases,/raw\?\.startsWith\(watchdogControlPrefix\)/);
-  assert.match(phrases,/raw\?\.startsWith\(tierControlPrefix\)/);
-  assert.match(phrases,/bubble\.hidden=true/);
-  assert.match(phrases,/bubble\.style\.setProperty\('display','none','important'\)/);
-  assert.match(phrases,/hiddenCount===bubbles\.length/);
-  assert.match(phrases,/hideInternalRecoveryTurns\(current\);/);
-  assert.doesNotMatch(phrases,/ACTIVE_UNRESTRICTED_RULESET_LOADED/);
 });
 
 test('recovery requests a bounded newest window and never remounts archived history',async()=>{

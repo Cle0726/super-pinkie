@@ -1175,7 +1175,7 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
     colorScheme: isNight ? 'dark' : 'light',
     locale: 'zh-CN',
     ...(opts.timezoneId ? {timezoneId: opts.timezoneId} : {}),   // 不给就跟着机器（CI 上是 UTC）
-    reducedMotion: 'reduce',
+    reducedMotion: opts.reducedMotion || 'reduce',
     serviceWorkers: 'block',
   });
 
@@ -1197,6 +1197,7 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
     longHistory,
     shortHistory,
     models,
+    reducedMotion,
   }) => {
     const OrigDate = Date;
     class FrozenDate extends OrigDate {
@@ -1214,8 +1215,10 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
 
     localStorage.clear();
     sessionStorage.clear();
-    localStorage.setItem('pinkie.motion.reduce.v1', '1');
-    localStorage.setItem('laolao:motion-preference', 'reduce');
+    // Keep the parser-time app and OS motion inputs consistent. FX fixtures
+    // opt into normal motion before first paint; visual scenes stay reduced.
+    localStorage.setItem('pinkie.motion.reduce.v1', reducedMotion === 'reduce' ? '1' : '0');
+    localStorage.setItem('laolao:motion-preference', reducedMotion === 'reduce' ? 'reduce' : 'full');
     localStorage.setItem('laolao:active-mode', m.mode);
     localStorage.setItem('laolao.workspaceMode.v1', m.mode);
     localStorage.setItem(`laolao:last-session:${m.mode}`, m.sessionKey);
@@ -1290,6 +1293,7 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
     longHistory: REAL_LONG_HISTORY,
     shortHistory: REAL_SHORT_HISTORY,
     models: REAL_MODELS,
+    reducedMotion: opts.reducedMotion || 'reduce',
   });
 
   if (typeof extraInit === 'function') {

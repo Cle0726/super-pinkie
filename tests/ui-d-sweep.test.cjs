@@ -5,8 +5,15 @@ const path = require('node:path');
 
 const read = file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
-test('D sweep localizes navigation, picker, and duplicate-message chrome', () => {
-  const phrases = read('ui/injections/laolao-phrases.js');
+let browser, openNativePhrases, localizeSamples;
+test.before(async()=>{
+  const {launchRealBrowser}=await import('./visual/lib/real-harness.mjs');
+  ({openNativePhrases,localizeSamples}=await import('./helpers/native-phrases.mjs'));
+  browser=await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
+});
+test.after(async()=>browser?.close());
+
+test('D sweep localizes navigation, picker, and duplicate-message chrome', async () => {
   const labels = [
     ['Close navigation', '收起导航'],
     ['Open session menu', '打开会话菜单'],
@@ -58,23 +65,41 @@ test('D sweep localizes navigation, picker, and duplicate-message chrome', () =>
     ['Your local chat identity', '你在本机的聊天身份'],
     ['Assistant identity', '助手身份'],
   ];
-  for (const [source, target] of labels) {
-    assert.ok(phrases.includes(`${JSON.stringify(source)}, ${JSON.stringify(target)}`), `${source} should be localized`);
-  }
-  assert.match(phrases, /consecutive identical messages collapsed/);
-  assert.match(phrases, /Message context for/);
-  assert.match(phrases, /Showing last\\s\+/);
-  assert.match(phrases, /just now[\s\S]*stat-value/);
-  assert.match(phrases, /\.ov-recent__time/);
-  assert.match(phrases, /\.sessions-table td/);
-  assert.match(phrases, /per page[\s\S]*data-table-pagination__size/);
-  assert.match(phrases, /data-table-pagination__info[\s\S]*core === '-'[\s\S]*of\$\/i\.test\(core\)/);
-  assert.ok(phrases.includes("parent?.closest?.('select option')"));
-  assert.ok(phrases.includes("translate(value,parent.closest('option'))"));
-  assert.match(phrases, /sidebar-recent-session/);
-  assert.match(phrases, /isOverviewHint[\s\S]*ov-card__hint[\s\S]*tokens\?[\s\S]*msgs\?[\s\S]*active/);
-  assert.match(phrases, /attributes: true,[\s\S]*attributeFilter: \["title", "aria-label", "alt", "placeholder"\]/);
-  assert.match(phrases, /localizedChromeValue\(value,control\)/);
+  const page=await openNativePhrases({newPage:async options=>{
+    const page=await browser.newPage({...options,locale:'zh-CN'});
+    await page.addInitScript(()=>localStorage.setItem('openclaw.i18n.locale','zh-CN'));
+    return page;
+  }});
+  try {
+    assert.deepEqual(await localizeSamples(page,labels.map(([value])=>({value,chain:[['button','']]}))),labels.map(([,target])=>target));
+    const scoped=[
+      ['2 consecutive identical messages collapsed','连续 2 条相同消息已折叠',[['div','']]],
+      ['Message context for abc','消息信息：abc',[['div','']]],
+      ['Showing last 12 messages (3 hidden).','显示最近 12 条消息（已隐藏 3 条）',[['div','']]],
+      ['just now','刚刚',[['span','stat-value']]],
+      ['just now','刚刚',[['span','ov-recent__time']]],
+      ['just now','刚刚',[['table','sessions-table'],['tbody',''],['tr',''],['td','']]],
+      ['per page','条/页',[['span','data-table-pagination__size']]],
+      ['-','–',[['span','data-table-pagination__info']]],
+      ['of','条，共',[['span','data-table-pagination__info']]],
+      ['rows','条',[['span','data-table-pagination__info']]],
+      ['General','常规',[['select',''],['option','']]],
+      ['now','刚刚',[['span','sidebar-recent-session']]],
+      ['12 tokens · 3 msgs','12 词元 · 3 条消息',[['span','ov-card__hint']]],
+      ['4 active','4 项运行中',[['span','ov-card__hint']]],
+      ...['just now','now','per page','-','of','rows','12 tokens · 3 msgs','4 active'].map(value=>[value,value,[['span','']]]),
+    ];
+    assert.deepEqual(await localizeSamples(page,scoped.map(([value,,chain])=>({value,chain}))),scoped.map(([,target])=>target));
+    // The observed attributes are translated without replacing the nodes.
+    const attrs=await page.evaluate(()=>{
+      const root=document.createElement('div');
+      root.innerHTML='<button title="Close navigation" aria-label="Open session menu"></button><img alt="Attached image"><input placeholder="Search messages...">';
+      document.body.append(root);
+      window.Pinkie.phrases.localizeAddedSubtree(root);
+      return [root.children[0].title,root.children[0].getAttribute('aria-label'),root.children[1].alt,root.children[2].placeholder];
+    });
+    assert.deepEqual(attrs,['收起导航','打开会话菜单','附件图片','搜索消息…']);
+  }finally{await page.close();}
 });
 
 test('D sweep keeps the combined picker inside narrow windows', () => {

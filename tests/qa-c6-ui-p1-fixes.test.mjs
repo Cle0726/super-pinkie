@@ -1,3 +1,4 @@
+import {nativeBoardTest} from './helpers/native-session-board-data.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -331,20 +332,8 @@ test('QA-2 P2-3: .pk-wb-badge never uses negative top offsets that clip the top 
 
 // ---------- 6. QA-4 [P2-3] Session board Markdown stripping ----------
 
-test('QA-4 P2-3: session board strips raw Markdown syntax from recent session summaries', () => {
-  const previous = Object.prototype.hasOwnProperty.call(globalThis, 'window') ? globalThis.window : Symbol.for('none');
-  const prevMod = Object.prototype.hasOwnProperty.call(globalThis, 'module') ? globalThis.module : Symbol.for('none');
-  const window = Object.assign(new EventTarget(), {Pinkie: {}});
-  const mod = {exports: {}};
-  globalThis.window = window;
-  globalThis.module = mod;
-  try {
-    vm.runInThisContext(read('ui/injections/laolao-session-board-data.js'));
-  } finally {
-    if (previous === Symbol.for('none')) delete globalThis.window; else globalThis.window = previous;
-    if (prevMod === Symbol.for('none')) delete globalThis.module; else globalThis.module = prevMod;
-  }
-  const {describeRow, stripMarkdown} = mod.exports;
+nativeBoardTest('QA-4 P2-3: session board strips raw Markdown syntax from recent session summaries', () => {
+  const {describeRow, stripMarkdown} = window.Pinkie.enginesSync.sessionBoard;
 
   // Exact QA-4 screenshot cases:
   assert.equal(

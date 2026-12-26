@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {installRealControlUi, startRealUiServer, openRealScenePage, launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {nativeImmersionGuard,withNativeImmersion} from './helpers/native-immersion-fixture.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -72,11 +73,22 @@ window.b81.commit = (order, data) => {
 window.b81.look = () => ({value: ta().value, sent: window.b81.sent, hooks: window.b81.hooks, handled: window.b81.handled.length,
   popup: Boolean(document.querySelector('.pinkie-mention .pinkie-mention__item'))});
 `;
-// 尚留在 Product 的三个 Enter 钩子（resume / immersion / companion）仍取原始守卫，挂在 session-tools 之后；原生 Queue Steer 单独覆盖。
+// Product 的两个 Enter 钩子及原生 immersion 都取实际守卫，挂在 session-tools 之后；原生 Queue Steer 单独覆盖。
 // 守卫放行一次就 hooks + 1。修复前它们只看 isComposing，WebKit 上屏那一下（isComposing=false、229）会被当成发送。
-const HOOK_FILES = ['laolao-resume.js', 'laolao-immersion.js', 'laolao-companion.js'];
+const HOOK_FILES = ['laolao-resume.js', 'native immersion', 'laolao-companion.js'];
 const HOOK_RE = /document\.addEventListener\("keydown", \((e|event)\) => \{\n\s+(if \(\1\.key !== "Enter"[^\n]*\) return;)\n/;
 const guards = (strip229) => HOOK_FILES.map((f) => {
+  if(f==='native immersion'){
+    // Preserve the pre-existing extracted-guard counter test using the
+    // exact bundled guard terms. The actual native module is also tested
+    // below with the precise compiled guard mutation and visible ghost.
+    const m=nativeImmersionGuard(TOOLS);
+    const arg=m[1];
+    const terms=m[0].slice(m[0].indexOf('{')+1,m[0].indexOf('||'+arg+'.target'))
+      .replaceAll('`','"').replace(m[2]+'()','isRunning()').replace(/\|\|/g,' || ').replace(/!==/g,' !== ').replace(/===/g,' === ');
+    const line='if ('+terms+') return;';
+    return {f,arg,line:strip229?line.replace(' || '+arg+'.keyCode === 229',''):line};
+  }
   const m = read('ui/injections/' + f).match(HOOK_RE);
   assert.ok(m, f + ' 的 Enter 守卫行');
   return {f, arg: m[1], line: strip229 ? m[2].replace(` || ${m[1]}.keyCode === 229`, '') : m[2]};
@@ -203,11 +215,11 @@ for (const sendKey of ['modifier-enter', '']) {
   });
 }
 
-test('B81 前提：三个保留的 Enter 钩子的守卫行都认 keyCode 229（同一行，不加行）', () => {
+test('B81 前提：三个 Enter 钩子（含原生沉浸）的守卫行都认 keyCode 229（同一行，不加行）', () => {
   for (const {f, arg, line} of guards(false)) assert.ok(line.includes(`${arg}.isComposing || ${arg}.keyCode === 229`), f + '：' + line);
 });
 
-test('B81 反例：去掉三个保留的 Enter 钩子守卫里的 229，WebKit 顺序上屏那一下就会被当成发送 Enter（Chromium 顺序靠 isComposing 仍拦得住）', {timeout: 60_000}, async (t) => {
+test('B81 反例：去掉三个 Enter 钩子（含原生沉浸）守卫里的 229，WebKit 顺序上屏那一下就会被当成发送 Enter（Chromium 顺序靠 isComposing 仍拦得住）', {timeout: 60_000}, async (t) => {
   const stripped = guards(true);
   for (const {f, line} of stripped) assert.ok(!line.includes('229'), f);
   await withBrowser(t, async (browser, engine) => {
@@ -237,7 +249,11 @@ test('B81 反例：去掉 session-tools 的 isComposing / 229 守卫，组字上
 // and Queue Steer interception path, not another document-level hook.
 // Mutate only the exact shipped composer guard in a temporary installation,
 // never the Product source or a recreated guard in the test.
-test('B81 原生 Queue Steer 真页：两种 IME 顺序不触发追加；去掉 229 的反例只在 WebKit 顺序误追加', {timeout: 120_000}, async t => {
+// Each positive/negative pair keeps its 120s limit. WPE's cold full-page
+// opens can make four sequential pages exceed that single global deadline,
+// despite all semantic checks passing. Keep all four cases and all assertions
+// in separate file-level tests rather than inflating a timeout for one case.
+for(const negative of [false,true]) test(`B81 原生 Queue Steer 真页：${negative?'去掉 229 的反例只在 WebKit 顺序误追加':'两种 IME 顺序不触发追加'}`, {timeout: 120_000}, async t => {
   assert.ok(browser, skipReason || 'real browser unavailable');
   const installed = installRealControlUi();
   let server;
@@ -270,9 +286,8 @@ test('B81 原生 Queue Steer 真页：两种 IME 顺序不触发追加；去掉 
       await context.routeWebSocket('**/*',socket=>socket.close());
       return context;
     }};
-    for(const negative of [false,true]) {
-      fs.writeFileSync(file,negative?broken:original);
-      for(const order of ['webkit','chromium']) {
+    fs.writeFileSync(file,negative?broken:original);
+    for(const order of ['webkit','chromium']) {
         const {page,context,pageErrors,failedRequests}=await openRealScenePage(isolated,server.origin,'long-conversation','day');
         try {
           const setup=await page.evaluate(()=>{
@@ -350,9 +365,30 @@ test('B81 原生 Queue Steer 真页：两种 IME 顺序不触发追加；去掉 
           assert.equal(sent.run,null);
           assert.deepEqual(pageErrors,[]);assert.deepEqual(failedRequests,[]);
         }finally{await context.close();}
-      }
     }
   } finally {
     try{await server?.close();}finally{installed.cleanup();}
+  }
+});
+
+test('B81 native immersion real module: both IME orders suppress fly-away; removing 229 breaks only WebKit order',{timeout:120000},async()=>{
+  for(const broken of [false,true]){
+    await withNativeImmersion(async page=>{
+      const result=await page.evaluate(async()=>{
+        const ta=document.querySelector('textarea');
+        const fire=async(isComposing,keyCode)=>{
+          const ev=new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,isComposing});
+          Object.defineProperty(ev,'keyCode',{get:()=>keyCode});
+          ta.dispatchEvent(ev);
+          const count=document.querySelectorAll('.r3-ghost').length;
+          // Do not amputate the native animation between steps. Wait for its
+          // real completion and cleanup, which also keeps WebKit layout stable.
+          await Promise.all(document.getAnimations().filter(a=>a.effect?.target?.classList?.contains('r3-ghost')).map(a=>a.finished));
+          return count;
+        };
+        return [await fire(false,229),await fire(true,229),await fire(false,13)];
+      });
+      assert.deepEqual(result,[broken?1:0,0,1],broken?'negative native module':'actual shipped native guard');
+    },{broken});
   }
 });

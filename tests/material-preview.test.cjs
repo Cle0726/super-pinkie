@@ -46,6 +46,14 @@ test('materials stay inside the workspace rail and image click can reuse the exi
   const browser = await materialBrowser(t);
   const h = await materialFixture(browser, '<div class="chat-workbench"><div class="chat-workspace-rail" style="width:400px;height:500px"></div></div><div class="laolao-delivery-card" data-laolao-material-path="/mock/shot.png"></div>', {replay: true});
   t.after(() => h.context.close());
+  // The delivery card checks/loads on mount; reply before unrelated rail interactions
+  // so the real 8s bridge request deadline is not consumed by fixture setup.
+  await h.wait(1);
+  assert.deepEqual((await h.requests()).map(({action,path})=>[action,path]), [['check','/mock/shot.png']]);
+  await h.reply(0,{ok:true,size:42});
+  await h.wait(2);
+  assert.deepEqual((await h.requests()).map(({action,path})=>[action,path]), [['check','/mock/shot.png'],['open','/mock/shot.png']]);
+  await h.reply(1,{ok:true,url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jPioAAAAASUVORK5CYII='});
   const panel = h.page.locator('.chat-workspace-rail > .laolao-material-preview');
   await h.page.evaluate(() => window.Pinkie.materialPreview.openPreview(document.querySelector('.chat-workspace-rail'), {path:'/mock/page.html',name:'page.html',kind:'html'}, {ok:true,url:'data:text/html,fixture'}));
   await panel.waitFor();
@@ -78,10 +86,6 @@ test('materials stay inside the workspace rail and image click can reuse the exi
     await panel.getByRole('button',{name:'关闭预览'}).click();
   }
   // Actual native full viewer opens from the material's inline image stage.
-  await h.wait(1);
-  await h.reply(0,{ok:true,size:42});
-  await h.wait(2);
-  await h.reply(1,{ok:true,url:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jPioAAAAASUVORK5CYII='});
   await h.page.locator('.laolao-delivery-card__stage').click();
   await h.page.locator('#laolao-image-viewer').waitFor();
   assert.equal(await h.page.locator('#laolao-image-viewer img').getAttribute('alt'),'shot.png');

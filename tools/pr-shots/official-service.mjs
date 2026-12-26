@@ -16,7 +16,7 @@ const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PI
 fs.mkdirSync(out, {recursive: true});
 const read = name => fs.readFileSync(fileURLToPath(new URL(`../../ui/injections/${name}`, import.meta.url)), 'utf8');
 const MEMBERSHIP_CSS = read('laolao-membership.css');
-const JS = ['laolao-page-tools.js', 'laolao-official-service.js'].map(read);
+const JS = [read('laolao-official-service.js')];
 
 const account = {loggedIn: true, username: 'studio01', modelCount: 8, isDefault: true, points: 999, expired: false, message: ''};
 const plans = PLANS.map(({id, name, times, models}) => ({id, name, times, models}));
@@ -91,7 +91,7 @@ try {
           await p.waitForSelector('#pinkie-usage-notice');
         } else {
           for (const content of [stub(data), ...JS]) await p.addScriptTag({content});
-          await bootControlUi(p, () => typeof window.__pinkieModelSetup?.mount === 'function');
+          await bootControlUi(p, () => typeof window.__pinkieModelSetup?.mount === 'function' && typeof window.Pinkie?.pageTools?.putIcon === 'function');
           await p.evaluate(() => { const host = document.getElementById('host'); window.Pinkie.official.mount(host); window.__pinkieModelSetup.mount(host); });
           await p.waitForSelector('#pinkie-official-service button');
         }

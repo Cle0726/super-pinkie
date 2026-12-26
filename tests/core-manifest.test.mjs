@@ -373,7 +373,7 @@ test('installLockedTarball accepts graduated exact coreVersion (e.g. 2027.1.1) a
       () => installLockedTarball({
         tarball: tgz,
         prefixDir: path.join(tmp, 'bad-prefix'),
-        coreVersion: '2027.1.6',
+        coreVersion: '2027.1.7',
         registry: 'https://registry.example.test',
         runNpm: () => assert.fail('npm must not run on version mismatch'),
       }),

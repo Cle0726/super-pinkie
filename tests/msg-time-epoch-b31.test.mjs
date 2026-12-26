@@ -1,17 +1,16 @@
 // B31（backlog，定了：时间戳 ≤ 0 或缺失就不显示时间）：消息底部时间显示成「1970年1月1日」「1969年12月31日」。
 // 原生 control-ui（chat-page 的 Rx/zx）画 <time class="chat-group-timestamp" datetime=${new Date(ts).toISOString()}>；
 // 时间戳缺失 / 不合法时 datetime 是空串、文字是「Unknown date」。
-// 修法在 laolao-message-actions.css（各模式都加载）：datetime 不以「2」开头（1970、1969、负年份、空）就 display: none。
-// 真浏览器里只加载这一个 css，按原生的写法造 <time>，量计算样式；反例：页面上删掉这条规则，1970 那条又显示出来。
+// 修法由原生 message-actions 样式接管（各模式都加载）：datetime 不以「2」开头（1970、1969、负年份、空）就 display: none。
+// 真浏览器里只加载实际编译产物中的 B31 规则，按原生的写法造 <time>，量计算样式；反例：页面上删掉这条规则，1970 那条又显示出来。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import {fileURLToPath} from 'node:url';
-import {playwright} from '../tools/study-desk/harness.mjs';
+import {controlStyles} from '../tools/study-desk/control-assets.mjs';
+import {nativeSkinRules, selectorKey, ruleText} from './helpers/native-skin-style.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
-const css = fs.readFileSync(fileURLToPath(new URL('../ui/injections/laolao-message-actions.css', import.meta.url)), 'utf8');
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+const launch = () => launchRealBrowser(engine);
 const RULE = 'time.chat-group-timestamp:not([datetime^="2"])';
 
 // 照原生 Rx：合法就 toISOString()，不合法 datetime 为空
@@ -22,8 +21,12 @@ const CASES = [
 ];
 
 test(`B31: message time is hidden when the timestamp is 0, negative or missing, and shown otherwise (${engine})`, {timeout: 60_000}, async () => {
-  assert.ok(css.includes(RULE), '找不到 B31 那条规则');
-  assert.doesNotMatch(css.slice(css.indexOf(RULE), css.indexOf('}', css.indexOf(RULE))), /!\s*important/, '不加强制覆盖');
+  await controlStyles('time.chat-group-timestamp');
+  const rules = (await nativeSkinRules()).filter(rule => selectorKey(rule.selector) === selectorKey(RULE));
+  assert.equal(rules.length, 1, 'B31 原生规则只应出现一次');
+  assert.equal(rules[0].decl.display, 'none');
+  assert.ok(!rules[0].important.includes('display'), '不加强制覆盖');
+  const css = ruleText(rules[0]);
   const browser = await launch();
   try {
     const p = await browser.newPage({viewport: {width: 800, height: 600}});

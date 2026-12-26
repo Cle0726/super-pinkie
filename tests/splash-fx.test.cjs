@@ -78,3 +78,14 @@ test('both installers load the splash FX once, before the startup controller', (
   const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-splash-fx.js', 'laolao-splash.js'], 'assets': []});
   assert.ok(head.indexOf('laolao-splash-fx.js') < head.indexOf('laolao-splash.js'));
 });
+
+// Keep the actual cold production takeover and second retained host checks.
+test('production startup claims splash FX once after first paint', {timeout:120000}, async () => {
+  await (await import('./helpers/native-splash-fx.mjs')).checkRetainedSplashCold();
+});
+
+// Real restored-owner behavior: the new native-only wall timing gate is not
+// carried over to this rollback; preserve actual pose, focus, fallback and cleanup.
+test('installed retained splash FX preserves actual pose, support, focus, exit and cleanup', {timeout:120000}, async () => {
+  await (await import('./helpers/native-splash-fx.mjs')).checkRetainedSplashFx();
+});

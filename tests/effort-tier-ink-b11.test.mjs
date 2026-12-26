@@ -17,7 +17,8 @@ import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = (rel) => fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 const FILES = ['laolao-theme.css', 'laolao-composer-tray.css', 'laolao-model-picker.css', 'laolao-night.css', 'laolao-metre-skin.css'];
-const sheets = Object.fromEntries(FILES.map((f) => [f, read(`../ui/injections/${f}`)]));
+const {nativeTrayStyleText} = await import('./helpers/native-composer-tray-style.mjs');
+const sheets = Object.fromEntries(await Promise.all(FILES.map(async f => [f, f === 'laolao-composer-tray.css' ? await nativeTrayStyleText() : read(`../ui/injections/${f}`)])));
 const picker = sheets['laolao-model-picker.css'];
 const TIERS = {minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'XHigh', adaptive: 'Adaptive', max: 'Max', ultra: 'Ultra'};
 // main 上这 8 行的渐变色标（反例用）。

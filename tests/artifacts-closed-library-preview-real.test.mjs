@@ -5,13 +5,12 @@ import {fileURLToPath} from 'node:url';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
-const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, import.meta.url));
-
 test('关闭作品库使尚未返回的卡片预览失效', {timeout: 120_000}, async t => {
-  const browser = await launchRealBrowser();
+  const injection = name => fileURLToPath(new URL(`../ui/injections/${name}`, import.meta.url));
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   t.after(() => browser.close());
-  for (const [width, theme, deviceScaleFactor, legacy] of [[1280, 'day', 1, false], [820, 'night', 1.5, false], [1280, 'day', 1, true], [820, 'night', 1.5, true]]) {
-    await t.test(width + ' ' + theme + (legacy ? ' legacy library + native preview' : ' native library'), async () => {
+  for (const [width, theme, deviceScaleFactor, keyboard, legacy] of [[1280, 'day', 1, false], [820, 'night', 1.5, false], [1280, 'day', 1, true], [820, 'night', 1.5, true], [1280, 'day', 1, false, true], [820, 'night', 1.5, false, true]]) {
+    await t.test(width + ' ' + theme + (legacy ? ' legacy library + native preview' : keyboard ? ' native library, keyboard activation' : ' native library, pointer activation'), async () => {
       const context = await browser.newContext({viewport: {width, height: 760}, deviceScaleFactor,
         colorScheme: theme === 'night' ? 'dark' : 'light', serviceWorkers: 'block'});
       try {
@@ -30,7 +29,6 @@ test('关闭作品库使尚未返回的卡片预览失效', {timeout: 120_000}, 
           <button type="button" class="topbar-nav-toggle" aria-expanded="false" ${width >= 1000 ? 'hidden' : ''}>导航</button>
           <nav ${width < 1000 ? 'hidden' : ''}><button type="button" aria-label="打开作品库">作品库</button></nav>
         </body></html>`);
-        await page.addStyleTag({path: injection('laolao-artifacts.css')});
         assert.notEqual(new URL(page.url()).port, '18789');
         const pageErrors = [];
         page.on('pageerror', error => pageErrors.push(error.message));
@@ -61,10 +59,9 @@ test('关闭作品库使尚未返回的卡片预览失效', {timeout: 120_000}, 
           };
         });
 
-        // The artifacts injection is retained during preview retirement, so
-        // cover both ownership orders without ever loading the retired preview.
+        // Cover both ownership orders with compiled native CSS; never read the retired CSS.
         if (legacy) await page.addScriptTag({path: injection('laolao-artifacts.js')});
-        await bootControlUi(page, () => typeof window.Pinkie?.outputPreview?.canOpen === 'function' && typeof window.PinkieArtifacts?.open === 'function');
+        await bootControlUi(page, () => typeof window.Pinkie?.outputPreview?.canOpen === 'function' && typeof window.PinkieArtifacts?.open === 'function', {inlineStyles: true});
         await page.evaluate(() => {
           const toggle = document.querySelector('.topbar-nav-toggle');
           const nav = document.querySelector('nav');
@@ -77,8 +74,14 @@ test('关闭作品库使尚未返回的卡片预览失效', {timeout: 120_000}, 
         const viewer = page.getByRole('dialog', {name: '合成作品 预览', exact: true});
         const openCard = async index => {
           if (await toggle.isVisible() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-          await entry.click();
-          await library.locator('[data-artifact-id="synthetic"]').click();
+          if (keyboard) {
+            await entry.focus(); await page.keyboard.press('Enter');
+            await library.locator('[data-artifact-id="synthetic"]').focus();
+            await page.keyboard.press('Enter');
+          } else {
+            await entry.click();
+            await library.locator('[data-artifact-id="synthetic"]').click();
+          }
           await page.waitForFunction(count => window.closedLibraryFixture.count() === count, index + 1);
         };
         const closeLibrary = async () => {
