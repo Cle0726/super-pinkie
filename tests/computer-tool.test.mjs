@@ -57,3 +57,80 @@ test('worker: captures are capped for the conversation unless the model asks for
   assert.deepEqual(seen.map(([, args]) => args), [{max_image_dimension: 1366, ...own}, {max_image_dimension: 0, ...own}, {x: 1, ...own}]);
   await run({op: 'tool', tool: 'click', args: {x: 1, session: 'mine'}}); assert.deepEqual(seen.at(-1)[1], {x: 1, session: 'mine'});
 });
+
+test('Windows batch checks only a fresh static label on the same window, never replays an unconfirmed click', async () => {
+  for (const [pid,tree,expected] of [[1,'- Text "已保存" [id=34]','label_seen'],[2,'- Text "已保存"','unconfirmed'],[1,'- [1] Edit "已保存"','unconfirmed'],[1,'- Text "未保存"','unconfirmed']]) {
+    const {jobs, computer}=tool(job=>job.tool==='run_steps' ? {text:'已保存'} : {data:{pid,window_id:2,tree_markdown:tree}});
+    const stages=[];
+    const result=await computer.execute('abc',{action:'run_steps',arguments:{pid:1,window_id:2,steps:[{tool:'click'}],expect_label:'已保存'}},undefined,u=>stages.push(u.details.stage));
+    assert.deepEqual(stages,['executing','verifying']);
+    assert.deepEqual(jobs.map(x=>x.job.tool),['run_steps','get_window_state']);
+    assert.equal(jobs[0].job.args.expect_label,undefined);
+    assert.equal(jobs[1].job.args.include_screenshot,false);
+    assert.equal(result.details.verification,expected);
+    if(expected==='unconfirmed') assert.match(result.content[0].text,/禁止重复/);
+  }
+});
+test('Cancellation during a batch suppresses both reread and replay', async()=>{
+  const abort=new AbortController();
+  const {computer,jobs}=tool(()=>{abort.abort();return {text:'clicked'};});
+  const result=await computer.execute('abc',{action:'run_steps',arguments:{pid:1,window_id:2,expect_label:'done'}},abort.signal);
+  assert.equal(jobs.length,1);
+  assert.equal(result.details.verification,'unconfirmed');
+});
+
+test('Windows: exact title binds one read to a unique window, never guesses when ambiguous',async()=>{
+  const item={pid:44,window_id:88,title:'Draft'};
+  for(const list of [[item],[item,item],[{...item,title:'Draft 2'}]]){
+    const {jobs,computer}=tool(({tool})=>tool==='list_windows'?{data:{windows:list}}:{data:{...item,tree_markdown:'text'}});
+    const out=await computer.execute('t',{action:'get_window_state',arguments:{window_title:'Draft'}});
+    if(list.length===1 && list[0]===item){
+      assert.deepEqual(jobs[1].job.args,{pid:44,window_id:88,include_screenshot:false});
+      assert.match(out.content[0].text,/pid=44 window_id=88/);
+    }else{
+      assert.equal(out.isError,true);
+      assert.equal(jobs.length,1);
+    }
+  }
+});
+test('Windows: a stale handle cannot deliver a different window to the planner',async()=>{
+  const {computer}=tool(({tool})=>tool==='list_windows'?{data:{windows:[{pid:1,window_id:2,title:'Draft'}]}}:
+    {data:{pid:1,window_id:3,tree_markdown:'wrong window'}});
+  const out=await computer.execute('a',{action:'get_window_state',arguments:{window_title:'Draft'}});
+  assert.equal(out.isError,true);
+  assert.doesNotMatch(out.content[0].text,/wrong window/);
+});
+
+test('Windows: run_steps defaults observe.include_screenshot to false and strips unlabeled UIA noise containers', async () => {
+  const {jobs, computer} = tool({
+    text: 'done',
+    data: {tree_markdown: [
+      '- Pane "" [id=1]',
+      '  - Pane "" [bounds=1,2,3,4]',
+      '  - Custom "" [clickable]',
+      '  - Thumb "" [5]',
+      '  - Group ""',
+      '  - Custom "" [bounds=0,0,10,10]',
+      '  - [4] Button "保存草稿"',
+      '  - Text "已保存 1 次"',
+    ].join('\n')},
+  });
+  const out = await computer.execute('b1', {
+    action: 'run_steps',
+    arguments: {pid: 1, window_id: 2, steps: [{tool: 'click'}], observe: {}},
+  });
+  assert.equal(jobs[0].job.args.observe.include_screenshot, false);
+  assert.match(out.content[0].text, /\[4\] Button "保存草稿"/);
+  assert.match(out.content[0].text, /Text "已保存 1 次"/);
+  assert.doesNotMatch(out.content[0].text, /Pane "" \[bounds|Group ""/);
+  for (const control of ['Pane "" [id=1]', 'Custom "" [clickable]', 'Thumb "" [5]', 'Custom "" [bounds=0,0,10,10]']) {
+    assert.ok(out.content[0].text.includes(control));
+  }
+
+  // Explicit include_screenshot: true is always preserved
+  await computer.execute('b2', {
+    action: 'run_steps',
+    arguments: {pid: 1, window_id: 2, steps: [{tool: 'click'}], observe: {include_screenshot: true}},
+  });
+  assert.equal(jobs[1].job.args.observe.include_screenshot, true);
+});

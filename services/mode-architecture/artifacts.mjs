@@ -4,7 +4,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {agentWorkspace, openclawStateDir, runtimeConfig} from './openclaw-paths.mjs';
-import {agentOf, readSessionJson, registerSessionMethod, writeSessionJson} from './session-titles.mjs';
+import {agentOf, isInternalSessionKey, isPersona, readSessionJson, registerSessionMethod, writeSessionJson} from './session-titles.mjs';
 import {agentForMode, isTempKey} from './session-temp.mjs';
 
 // W1 artifact index (PLAN §7). Every file Biqi writes, edits, patches or
@@ -49,10 +49,54 @@ function strings(value, seen = new Set(), depth = 0) {
 
 // Paths a tool call says it produced. Writers name the file in their params;
 // generators hand it back somewhere in the result.
+function computerOutput(event) {
+  if (event.toolName !== 'computer' || !['run_steps', 'click', 'hotkey', 'press_key'].includes(event.params?.action)) return '';
+  const file = event.params?.outputFile;
+  return typeof file === 'string' && file.length <= 1024 && (ARTIFACT_EXTS.has(extOf(file)) || DELIVERY_TEXT.has(extOf(file))) ? file : '';
+}
+
+// Watch only the declared GUI output in the tool's workspace. Never follow a
+// replacement symlink or poll an arbitrary model-supplied path outside it.
+export function prepareComputerSave(params, workspaceDir) {
+  const raw = computerOutput({toolName:'computer', params});
+  if (!raw || typeof workspaceDir !== 'string' || !path.isAbsolute(workspaceDir)) return;
+  const root = resolvePath(workspaceDir, {});
+  if (!root || raw !== raw.trim() || /[\0\r\n]/.test(raw) || /^(?:~|file:|[\\/]{2})/i.test(raw)) return;
+  const file = path.resolve(root,raw);
+  if (!inside(root,file) || file === root || path.basename(file).includes(':')) return;
+  const pinned = resolvePath(file,{newFile:true});
+  if (pinned !== file) return;
+  function signature() {
+    try {
+      const st = fs.lstatSync(file);
+      if (!st.isFile() || st.nlink !== 1 || fs.realpathSync(file) !== pinned) return null;
+      return st.size > 0 ? [st.size,st.mtimeMs,st.ctimeMs].join(':') : '';
+    } catch (err) { return err.code === 'ENOENT' ? '' : null; }
+  }
+  const before = signature();
+  if (before === null) return;
+  return async (deadline, signal) => {
+    // GUI applications can finish writing *after* the click returns. Poll
+    // metadata only; no extra model request, input, driver call or screenshot.
+    const until = Math.min(deadline, Date.now()+2200);
+    let last, since;
+    while (!signal?.aborted && Date.now() < until) {
+      const value = signature();
+      if (value === null) break;
+      if (value !== last) { last = value; since = Date.now(); }
+      if (value && value !== before && Date.now()-since >= 180) return value;
+      await new Promise(resolve => setTimeout(resolve,Math.min(60,Math.max(0,until-Date.now()))));
+    }
+    return '';
+  };
+}
+
 export function producedPaths(event = {}) {
   const name = String(event.toolName || event.name || '').toLowerCase();
   const params = event.params && typeof event.params === 'object' ? event.params : {};
   const found = [];
+  const output = computerOutput(event);
+  if (output) return [output];
   if (WRITE_TOOLS.has(name)) {
     for (const key of PATH_KEYS) if (typeof params[key] === 'string') found.push(params[key]);
     if (name === 'apply_patch') {
@@ -69,7 +113,7 @@ export function producedPaths(event = {}) {
   return [...new Set(found.filter(value => value && ARTIFACT_EXTS.has(extOf(value.replace(/[?#].*$/, '')))))];
 }
 
-function resolvePath(raw, {home, cwd}) {
+function resolvePath(raw, {home, cwd, newFile = false}) {
   let value = String(raw || '').trim();
   if (!value || /[\0\r\n]/.test(value) || /^[\\/]{2}/.test(value)) return '';
   if (/^file:\/\/[^/]/i.test(value)) return '';
@@ -79,7 +123,10 @@ function resolvePath(raw, {home, cwd}) {
     if (!cwd || !path.isAbsolute(cwd)) return '';
     value = path.resolve(cwd, value);
   }
-  try { return fs.realpathSync(value); } catch { return ''; }
+  try {
+    if (newFile) return path.join(fs.realpathSync(path.dirname(value)), path.basename(value));
+    return fs.realpathSync(value);
+  } catch { return ''; }
 }
 
 // Commands may only contribute named output candidates, never a directory crawl.
@@ -312,10 +359,11 @@ export function artifactRoots(ctx = {}, {stateDir = openclawStateDir(), bindings
 }
 
 const STORE_INSTANCES = Symbol.for('pinkie.artifacts.instances');
-export function registerArtifacts(api, {root, stateDir = openclawStateDir(), bindingsFile = '', home = os.homedir(), workspaceFor} = {}) {
+export function registerArtifacts(api, {root, phoneAllowed, stateDir = openclawStateDir(), bindingsFile = '', home = os.homedir(), workspaceFor} = {}) {
   const shared = globalThis[STORE_INSTANCES] ??= new Map();
   if (!shared.has(root)) shared.set(root, new ArtifactStore(root));
   const store = shared.get(root);
+  if (phoneAllowed) registerPhoneDesk(api, store, phoneAllowed);
   const bindings = () => { if (!bindingsFile) return {}; try { return readSessionJson(bindingsFile); } catch { return {}; } };
   const method = (name, fn) => registerSessionMethod(api, name, async params => {
     try { return await fn(params || {}); } catch (error) { return {ok: false, error: error.message}; }
@@ -339,7 +387,15 @@ export function registerArtifacts(api, {root, stateDir = openclawStateDir(), bin
     const dir = ctx.workspaceDir || ctx.workspace || agentDir(agentOf(key));
     const cwd = event.params?.cwd || event.params?.workdir || bindings()[key]?.root || dir;
     const before = new Map();
-    if (command) {
+    const output = computerOutput(event);
+    if (output) {
+      // Pin the destination before the click. An alias to an existing file or
+      // another agent's workspace is not a save by this phone session.
+      const file = resolvePath(output, {home, cwd, newFile:true});
+      const own = [dir, bindings()[key]?.root].filter(Boolean);
+      if (!file || !own.some(root => inside(resolvePath(root, {home}), file))) return;
+      before.set(output, {file, stamp:stamp(file)});
+    } else if (command) {
       const roots = artifactRoots({...ctx, workspaceDir: dir}, {stateDir, bindings, home});
       for (const raw of commandPaths(event)) {
         const file = resolvePath(raw, {home, cwd});
@@ -371,14 +427,138 @@ export function registerArtifacts(api, {root, stateDir = openclawStateDir(), bin
       for (const raw of raws.slice(0, 20)) {
         const file = resolvePath(raw, {home, cwd});
         if (!file || !roots.some(dir => inside(dir, file))) continue;
+        if (event.toolName === 'computer') {
+          const target = start?.before.get(raw);
+          const current = stamp(file);
+          if (!target || file !== target.file || !current || current === target.stamp) continue;
+          const receipt = event.result?.details?.saveStamp;
+          if (receipt !== undefined && receipt !== current) continue;
+        }
         if (command) {
           if (start.before.has(raw) ? stamp(file) === start.before.get(raw) : fs.statSync(file).mtimeMs < start.at) continue;
         }
-        store.record({file, sessionKey, runId});
+        store.record({file, sessionKey, runId, source: event.toolName === 'computer' ? 'delivery' : 'tool'});
       }
     } catch (error) {
       api.logger?.warn?.(`[artifacts] record failed: ${error.code || 'error'}`);
     }
   }, {priority: -10890});
   return store;
+}
+
+// The phone never receives paths or the desktop's administrative restore/remove methods.
+// Read a pinned snapshot (not versionPath's live-file fallback), even if the original changes.
+const DESK_TURNS_SLOT = Symbol.for('pinkie.phoneDeskTurns');
+function sharedDeskTurns(root, slot = globalThis) {
+  const bucket = slot[DESK_TURNS_SLOT] ||= new Map();
+  const key = path.resolve(String(root || ''));
+  let turns = bucket.get(key);
+  if (!turns) { turns = new Map(); bucket.set(key, turns); }
+  return turns;
+}
+
+function registerPhoneDesk(api, store, allowed) {
+  const visible = key => Boolean(agentOf(key)) && !isTempKey(key) && !isPersona(key)
+    && !isInternalSessionKey(key) && !/:(cron|heartbeat|internal|hook|acp):/i.test(key);
+  // Gateway RPC handlers and agent runtime hooks load this plugin in separate
+  // instances within the same process; share the volatile turn table by state root.
+  const turns = sharedDeskTurns(store.root);
+  const phase = (name, action) => {
+    if (name === 'computer') {
+      if (/^get_(window|desktop)_state$/.test(action)) return '查看电脑画面';
+      if (/^(set_value|type_text)$/.test(action)) return '填写内容';
+    }
+    if (name === 'app_browser') return '查看内置浏览器';
+    if (['computer','computer_flow','browser','desktop'].includes(name)) return '操作电脑';
+    if (COMMAND.test(name)) return '执行命令';
+    if (WRITE_TOOLS.has(name)) return '写入文件';
+    return '使用工具';
+  };
+  // Volatile, scoped to one session and run. No prompts, command arguments or screenshots.
+  function observe(hook, update) {
+    api.on?.(hook, (event = {}, ctx = {}) => {
+      const session = ctx.sessionKey || event.sessionKey;
+      const id = ctx.runId || event.runId;
+      if (!visible(session) || typeof id !== 'string' || !id || id.length > 200) return;
+      const key = JSON.stringify([session, id]);
+      const row = turns.get(key) || {session, id, state: 'running', since: Date.now(), steps: 0, failed: 0, stage: '整理思路'};
+      if (row.state !== 'running') return;
+      update(row, event);
+      row.at = Date.now();
+      turns.delete(key);
+      turns.set(key, row);
+      if (turns.size > 160) turns.delete(turns.keys().next().value);
+    });
+  }
+  observe('before_agent_run', () => {});
+  observe('before_tool_call', (row, event) => { row.stage = computerOutput(event) ? '保存并核对文件' : phase(event.toolName, event.params?.action); row.action = row.stage; });
+  observe('after_tool_call', (row, event) => {
+    if (event.error || event.result?.isError || event.result?.details?.exitCode > 0) row.failed++;
+    else row.steps++;
+    row.stage = event.toolName !== 'computer' ? '整理结果'
+      : event.error || event.result?.isError ? '操作未完成，检查结果'
+      : row.action === '保存并核对文件' ? (event.result?.details?.saveStamp ? '已检测到文件更新' : '核对文件状态')
+      : row.action === '查看电脑画面' ? '已查看画面，分析下一步'
+      : row.action === '填写内容' ? '已填写，等待下一步' : '检查操作结果';
+  });
+  observe('agent_end', (row, event) => {
+    row.state = event.success === true ? 'done' : 'stopped';
+    row.stage = row.state === 'done' ? '本轮已结束' : '本轮中断';
+  });
+
+  function expose(name, handler) {
+    api.registerGatewayMethod('pinkie.phone.' + name, async ({params, respond, client}) => {
+      try {
+        if (!allowed() || !client?.connect?.device?.id || !['openclaw-ios','openclaw-android'].includes(client.connect.client?.id)
+            || !visible(params?.session))
+          return respond(false, undefined, {code:'INVALID_REQUEST', message:'请检查配对和电脑端的手机访问开关。'});
+        const value = await handler(params);
+        respond(true, value);
+      } catch {
+        respond(false, undefined, {code:'INVALID_REQUEST', message:'暂时无法读取，请刷新作品列表。'});
+      }
+    }, {scope:'operator.approvals'});
+  }
+
+  expose('desk', ({session}) => {
+    const files = [];
+    for (const item of Object.values(store.load().items)) {
+      const version = item.versions.findLast(v => v.sessionKey === session);
+      if (!version) continue;
+      files.push({id:item.id, title:path.basename(item.title), kind:item.kind, size:version.size,
+        v:version.v, at:version.ts, run:version.runId || '', ready:Boolean(version.snapshot && version.size <= LIMITS.snapshotBytes), sha:version.sha256});
+    }
+    const latest = files.sort((a,b) => b.at - a.at).slice(0, 60);
+    const tasks = [...turns.values()].reverse().filter(row => row.session === session)
+      .slice(0, 20).map(({session: _, action, ...row}) => {
+        // Avoid indistinguishable "done" rows without retaining user prompts.
+        const file = latest.find(item => item.run === row.id);
+        if (row.state !== 'running') {
+          const label = file?.title || action || '对话';
+          row.stage = label + (row.state === 'done' ? ' · 已结束' : ' · 中断');
+        } else if (Date.now() - row.at > 30 * 60_000) {
+          row.stage = '进度长时间未更新';
+          row.state = 'unknown';
+        }
+        return row;
+      });
+    return {tasks, files:latest};
+  });
+  expose('chunk', async ({session, id, v, offset}) => {
+    if (typeof id !== 'string' || !/^[a-f0-9]{40}$/.test(id) || !Number.isSafeInteger(v) || v < 1) throw Error();
+    const item = store.item(id);
+    const version = item.versions.find(entry => entry.v === v && entry.sessionKey === session);
+    if (!version?.snapshot || version.size > LIMITS.snapshotBytes || !Number.isSafeInteger(offset)
+        || offset < 0 || offset >= version.size) throw Error();
+    const file = store.snapshotPath(id, v, extOf(item.path));
+    if (file !== version.snapshot || artifactId(await fs.promises.realpath(file)) !== artifactId(file)) throw Error();
+    const fd = await fs.promises.open(file, 'r');
+    try {
+      const stat = await fd.stat();
+      if (!stat.isFile() || stat.size !== version.size) throw Error();
+      const bytes = Buffer.alloc(Math.min(stat.size - offset, 256 * 1024));
+      if ((await fd.read(bytes, 0, bytes.length, offset)).bytesRead !== bytes.length) throw Error();
+      return {offset, data:bytes.toString('base64')};
+    } finally { await fd.close(); }
+  });
 }

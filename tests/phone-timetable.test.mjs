@@ -124,6 +124,10 @@ test('timetable: wired through registerPhoneWork RPCs and phone-gated tool', asy
   assert.equal(reply[0], true);
   assert.equal(reply[1].timetable.school, '柳州职业技术大学');
 
+  // The real gateway rejects undeclared tools before their session gate runs.
+  const manifest = new URL('../services/mode-architecture/openclaw.plugin.json', import.meta.url);
+  const declared = JSON.parse(fs.readFileSync(manifest, 'utf8')).contracts.tools;
+  for (const name of tools.keys()) assert.ok(declared.includes(name), 'Missing tool contract: ' + name);
   assert.equal(tools.get('school_timetable')({sessionKey: 'agent:main:main'}), null);
   enabled = true;
   assert.ok(tools.get('school_timetable')({sessionKey: 'agent:main:main'}));
