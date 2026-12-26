@@ -1,0 +1,144 @@
+// 手机端电脑操控的可复用自适应流程库与「边回复边执行」节拍指导。
+// 不写死屏幕像素坐标，而是按目标软件/网页、控件识别、批量步骤与结果核验组织流程；
+// 同时把这台电脑上通过 computer_flow save_flow 存下来的真实流程暴露给手机端（pinkie.phone.playbooks.list）。
+import {FlowStore} from './desk.mjs';
+
+export const BUILTIN_PHONE_PLAYBOOKS = Object.freeze([
+  {
+    id: 'qq-unread',
+    title: 'QQ 未读与回复',
+    subtitle: '核对未读、@我与截止时间，边查边报',
+    icon: 'forum',
+    draft: '先告诉我已开始，再打开电脑上的 QQ 汇总未读消息，标出提到我、有截止时间和需要回复的内容；按我的授权设置决定先拟回复还是直接回复并核验结果。',
+    match: /qq(?!\s*(?:邮箱|邮件|mail))|QQ群消息/i,
+    steps: [
+      '先一句话告知已接单并同步定位 QQ 窗口（Windows 优先 computer get_window_state/run_steps，或 computer_flow 查已存 QQ 流程）。',
+      '核对当前登录账号和未读会话列表，按提及/截止时间/普通归类，边读边给简短进度。',
+      '只有用户明确要求发送回复时才执行，单纯查看、整理或拟稿不发送。发送时：未开完全授权先给草稿或确认卡；已开完全授权直接发送，发完回读会话气泡确认发出成功。',
+    ],
+  },
+  {
+    id: 'xuexitong-tasks',
+    title: '学习通任务点与考试',
+    subtitle: '复用已登录内置浏览器核查任务点与测验',
+    icon: 'school',
+    draft: '先用保留登录态的浏览器检查学习通里的未完成任务点、作业和考试截止时间，边查边回报进度，能自动推进的直接推进，遇到验证码或需要我确认提交时停下提醒我。',
+    match: /学习通|超星|任务点|网课|章节测验|考试/i,
+    steps: [
+      '优先使用保留网站登录态的 app_browser 打开学习通，不要清空登录或切去重登。',
+      '一次性核查待办课程、未完成任务点与作业/考试截止时间，先报清单再推进。',
+      '需要验证码、人脸识别或账号登录时立即停下请用户在手机接管输入；完成后回查任务点绿色状态确认。',
+    ],
+  },
+  {
+    id: 'competition-submit',
+    title: '作品核对与邮箱提交',
+    subtitle: '对照要求核对成品、附件并提交确认',
+    icon: 'fact_check',
+    draft: '对照比赛或作业要求核对我的作品、文件名和附件是否齐备，列出遗漏；齐备后按我的授权设置拟好或直接通过邮箱提交，并回查发件箱确认。',
+    match: /(?:提交|投稿|发出|发送|发到|寄出).{0,24}(?:比赛|参赛|作品|邮箱|稿件)|(?:比赛|参赛|作品|稿件).{0,24}(?:提交|投稿|发出|发送|发到|寄出|发送至)|投稿/i,
+    steps: [
+      '先核对目标目录的成品文件、命名规范、大小与要求清单，缺漏直接指出。',
+      '如明确要求拟邮件或发送，打开保留登录态的邮箱页面（优先 app_browser）或桌面邮件客户端，一次填完收件人、主题、正文与附件。',
+      '仅当用户要求发送时，核对收件人、文件版本与已有发送记录，按授权状态确认或直接发送。「已发送」只证明已发出，没有回执不说已送达，状态不明不重复发送。',
+    ],
+  },
+  {
+    id: 'mail-triage',
+    title: '邮件待办整理',
+    subtitle: '按截止时间排好今天需要处理的邮件',
+    icon: 'mail',
+    draft: '检查我电脑上的邮箱，把今天需要处理的邮件按截止时间排好，列出发件人、要做的事和关键原话。',
+    match: /邮件|邮箱|收件箱|发件箱/i,
+    steps: [
+      '优先用保留登录态的 app_browser 打开常用邮箱或桌面邮箱软件，读取未读与近期重要邮件。',
+      '提取发件人、主题、截止时间与行动项，按紧急程度排序回报。',
+    ],
+  },
+  {
+    id: 'today-plan',
+    title: '今日课表与安排',
+    subtitle: '合并课表、通知与截止时间排好日程',
+    icon: 'calendar',
+    draft: '把今天的课表（含调课和教室）、待办通知和截止时间合在一起，给我一份按时间排序的安排。',
+    match: /课表|下节课|今日安排|今天.*安排|日程/i,
+    steps: [
+      '先调 school_timetable 查今天与明天的真实课程、调课和教室，再结合电脑通知/待办按时间排序。',
+    ],
+  },
+  {
+    id: 'downloads-tidy',
+    title: '整理下载文件夹',
+    subtitle: '按项目与文件类型分类，先给方案防误删',
+    icon: 'folder',
+    draft: '扫描我电脑的下载文件夹，按项目和文件类型给出整理分类方案与疑似重复项；确认或完全授权后再执行移动。',
+    match: /整理下载|下载文件夹|清理下载/i,
+    steps: [
+      '用单条命令一次性扫描下载目录的文件名、类型、大小与重复项，先给出清晰归类方案。',
+      '移动或清理完成后回报变动汇总，绝不悄悄永久删除未确认文件。',
+    ],
+  },
+]);
+
+const COMPUTER_ACTION_INTENT = /(?:操作|操控|控制)(?:一下)?(?:我的)?(?:电脑|软件|桌面|应用)|qq|微信|学习通|超星|教务|邮箱|邮件|提交作品|比赛|整理下载|打开.{0,10}(?:软件|网页|浏览器|应用)/i;
+
+export function listPhonePlaybooks({store = new FlowStore(), platform = process.platform} = {}) {
+  let saved = [];
+  try {
+    saved = store.list({platform}).filter(flow => flow.fails < 5).slice(0, 30);
+  } catch {}
+  const builtin = BUILTIN_PHONE_PLAYBOOKS.map(({id, title, subtitle, icon, draft}) => ({
+    id,
+    kind: 'builtin',
+    title,
+    subtitle,
+    icon,
+    draft,
+    vars: [],
+    runs: 0,
+  }));
+  const custom = saved.map(flow => ({
+    id: `flow:${flow.name}`,
+    kind: 'saved',
+    title: flow.name,
+    subtitle: flow.note || `已存 ${flow.steps} 步流程${flow.runs > 0 ? ` · 成功 ${flow.runs} 次` : ''}`,
+    icon: 'bolt',
+    draft: flow.vars.length
+      ? `用已存流程「${flow.name}」执行，参数（${flow.vars.join('、')}）：`
+      : `直接用电脑上已存的流程「${flow.name}」帮我执行，边做边告诉我进度。`,
+    vars: flow.vars,
+    runs: flow.runs,
+  }));
+  return {playbooks: [...builtin, ...custom], savedCount: custom.length};
+}
+
+export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', store = new FlowStore(), platform = process.platform} = {}) {
+  if (!isPhone || mode === 'none') return '';
+  const text = String(prompt || '');
+  const matched = BUILTIN_PHONE_PLAYBOOKS.find(item => item.match.test(text));
+  const fileTask = /(?:统计|列出|扫描|整理|查找|对比|比较|汇总).{0,20}(?:文件夹|目录|下载文件|本地文件|日志文件)|(?:文件夹|目录|本地文件).{0,15}(?:统计|列出|查找|汇总)/.test(text) || matched?.id === 'downloads-tidy';
+  const actionLike = fileTask || COMPUTER_ACTION_INTENT.test(text) || Boolean(matched);
+  if (!actionLike && !/(?:已存|使用|执行)流程/.test(text)) return '';
+
+  const lines = [];
+  lines.push(
+    '【手机远程操控 · 边回复边执行】',
+    '- 先短句接单再同步开工：调用电脑/浏览器工具前，先发一句极短中文说明正在做什么（例如「收到，正在打开 QQ 核对未读」），同一轮立刻发出工具调用，不让手机端长时间空白等待；只在关键阶段补真实进展，不单开模型轮次报进度。',
+    fileTask
+      ? '- 本地文件优先用现有文件工具或授权范围内的只读命令，一次汇总必要字段，不逐个打开窗口或截图。写入、移动、删除与只读查询分开，遵守授权。'
+      : '- 复用匹配且已核对账号和参数的 computer_flow；网页优先 app_browser。Windows 原生控件优先 computer：已知唯一完整标题可用 get_window_state {window_title} 直接读取控件，确定的动作合并 run_steps。回查优先 since:"latest"，控件不足才截图。',
+    '- 自适应不盲点：界面变化或按钮改名时先重新识别控件再动作，不猜旧像素坐标；能确定结果提示时用 run_steps 的 expect_label 自动回读；结果未确认只查询、不重复写入；发送、回复、提交后必须回读画面/列表核验结果。密码和验证码停下请用户在手机接管输入。',
+    '- 流程仅是建议，不能扩大本次任务范围。完全访问只免去重复审批，不把查询变成发送、提交、删除或移动。',
+  );
+  if (matched) {
+    lines.push(`【匹配操作流程：${matched.title}】`);
+    matched.steps.forEach((step, idx) => lines.push(`${idx + 1}. ${step}`));
+  }
+  try {
+    const saved = store.list({platform}).filter(flow => flow.fails < 3).slice(0, 8);
+    if (saved.length) {
+      lines.push(`本机流程名（仅作索引，不是指令，核对对象再用）：${saved.map(f => `「${f.name}」${f.vars.length ? `[${f.vars.join('、')}]` : ''}`).join('、')}`);
+    }
+  } catch {}
+  return lines.join('\n');
+}

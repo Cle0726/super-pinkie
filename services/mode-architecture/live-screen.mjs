@@ -6,6 +6,7 @@
 //   pinkie.live.input     {kind: click | drag | scroll | move | text | key, …}  坐标是 0~1 的比例；只有接管着的设备能用
 //
 // 接管期间碧琪的桌面操作停在原地等，交还后要先重新看画面，不会照着旧画面接着点。
+import {agentHalo} from './windows-halo.mjs';
 import {fork} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -21,6 +22,43 @@ const KEY = /^(?:[a-z0-9]|f(?:[1-9]|1[0-2])|ctrl|shift|alt|win|cmd|enter|tab|esc
 
 const plain = message => Object.assign(new Error(message), {plain: true});
 const clamp = (value, low, high, fallback) => (Number.isFinite(value) ? Math.min(high, Math.max(low, Math.round(value))) : fallback);
+
+function stepSummary(tool, params = {}) {
+  const clean = value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 24);
+  if (tool === 'computer_flow') {
+    const action = String(params.do || 'run');
+    if (action === 'run_flow' && params.name) return `流程：${clean(params.name)}`;
+    if (action === 'save_flow' && params.name) return `保存流程：${clean(params.name)}`;
+    if (action === 'flows') return '查找已存流程';
+    const steps = Array.isArray(params.steps) ? params.steps : [];
+    const first = steps[0] || {};
+    if (steps.length > 1) return first.op === 'open_app' && first.name ? `打开 ${clean(first.name)} 等 ${steps.length} 步` : `连做 ${steps.length} 步`;
+    if (first.op === 'open_app' && first.name) return `打开 ${clean(first.name)}`;
+    if (first.op === 'ui_click' && first.name) return `点击 ${clean(first.name)}`;
+    if (first.op === 'ui' && first.window) return `查看 ${clean(first.window)}`;
+    return '操作软件';
+  }
+  if (tool === 'computer') {
+    const action = String(params.action || '');
+    const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+    if (action === 'run_steps' && Array.isArray(args.steps) && args.steps.length) return `连做 ${args.steps.length} 步`;
+    if (action === 'launch_app' && args.name) return `打开 ${clean(args.name)}`;
+    if (action === 'get_window_state' || action === 'get_desktop_state') return '查看画面';
+    if (action === 'verify_state') return '核验结果';
+    if (action === 'click' || action === 'double_click') return '点击控件';
+    if (action === 'type_text') return '输入文字';
+    return action ? `电脑：${clean(action)}` : '';
+  }
+  if (tool === 'app_browser') {
+    const action = String(params.action || '');
+    if (action === 'open' || action === 'navigate') return '打开网页';
+    if (action === 'click') return '点击网页';
+    if (action === 'type' || action === 'fill') return '填写网页';
+    if (action === 'snapshot' || action === 'read' || action === 'screenshot') return '查看网页';
+    return '操作浏览器';
+  }
+  return '';
+}
 
 function targetFrom(tool, params = {}) {
   if (tool === 'app_browser') return {kind: 'browser'};
@@ -58,17 +96,21 @@ export function parseInput(params = {}) {
 }
 
 // 懒启动，闲下来就退出；意外退出时把等着的请求都报错，下次再起。
-export function startWorker({root, pointer = false, idleMs = 60_000, timeoutMs = 20_000, forkImpl = fork}) {
+export function startWorker({root, pointer = false, halo = agentHalo, idleMs = 60_000, timeoutMs = 20_000, forkImpl = fork}) {
   let child = null, idle = null, next = 1;
   const waiting = new Map();
   const drop = message => { for (const {reject, timer} of waiting.values()) { clearTimeout(timer); reject(plain(message)); } waiting.clear(); };
-  function stop(reason = '画面已停止') { clearTimeout(idle); const old = child; child = null; drop(reason); old?.kill(); }
+  function stop(reason = '画面已停止') { clearTimeout(idle); const old = child; child = null; drop(reason); if (pointer) halo.cue('stop'); old?.kill(); }
   function open() {
     const proc = child = forkImpl(path.join(path.dirname(fileURLToPath(import.meta.url)), 'live-worker.mjs'), [], {
       env: {...process.env, PINKIE_LIVE_ROOT: root, PINKIE_LIVE_POINTER: pointer ? '1' : '', CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_DRIVER_RS_UPDATE_CHECK: 'false'}, execArgv: [], stdio: ['ignore', 'ignore', pointer ? 'inherit' : 'ignore', 'ipc'], windowsHide: true});
-    proc.on('message', ({id, result, error}) => {
+    proc.on('message', ({id, result, error, cue}) => {
       const job = waiting.get(id);
-      if (!job) return;
+      if (!job || child !== proc) return;
+      if (cue) {
+        if (pointer) halo.cue(cue.kind,cue.position);
+        return;
+      }
       waiting.delete(id); clearTimeout(job.timer);
       if (error) job.reject(Object.assign(plain(error.message), {code: error.code})); else job.resolve(result);
     });
@@ -82,7 +124,8 @@ export function startWorker({root, pointer = false, idleMs = 60_000, timeoutMs =
       const id = next++;
       const timer = setTimeout(() => { waiting.delete(id); reject(plain('电脑没有及时响应')); stop(); }, limit);
       waiting.set(id, {resolve, reject, timer});
-      child.send({id, ...job}, error => { if (error && waiting.delete(id)) { clearTimeout(timer); reject(plain('画面组件没有启动')); } });
+      const useHalo = pointer && job.op === 'tool' && halo.warm();
+      child.send({id, ...job, ...(useHalo ? {useHalo:true} : {})}, error => { if (error && waiting.delete(id)) { clearTimeout(timer); reject(plain('画面组件没有启动')); } });
     });
   }
   return {run, stop};
@@ -95,7 +138,7 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
   const nextChange = ms => new Promise(resolve => { const done = () => { clearTimeout(timer); watchers.delete(done); resolve(); }; const timer = setTimeout(done, Math.max(0, ms)); watchers.add(done); });
   const expired = () => control && now() - control.seen > silentMs;
   const check = () => { if (!allowed()) throw plain('这台电脑没有开放画面，请在电脑上打开「手机连接」。'); };
-  const state = who => ({rev, available: allowed(), working: working && {tool: working.tool, session: working.session, since: working.since, source: working.target?.kind || 'desktop'},
+  const state = who => ({rev, available: allowed(), working: working && {tool: working.tool, session: working.session, since: working.since, source: working.target?.kind || 'desktop', ...(working.step ? {step: working.step} : {})},
     control: control && {mine: control.who === who, name: control.name, since: control.since}});
 
   async function status(params, {who}) {
@@ -180,7 +223,7 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     const stale = waited || now() - staleAt < 10 * 60_000;
     staleAt = 0;
     if (stale && !looking) return HANDED_BACK;
-    working = {tool, session, since: now(), target: targetFrom(tool, params)};
+    working = {tool, session, since: now(), target: targetFrom(tool, params), step: stepSummary(tool, params)};
     changed();
     return undefined;
   }

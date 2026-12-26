@@ -57,3 +57,46 @@ test('worker: captures are capped for the conversation unless the model asks for
   assert.deepEqual(seen.map(([, args]) => args), [{max_image_dimension: 1366, ...own}, {max_image_dimension: 0, ...own}, {x: 1, ...own}]);
   await run({op: 'tool', tool: 'click', args: {x: 1, session: 'mine'}}); assert.deepEqual(seen.at(-1)[1], {x: 1, session: 'mine'});
 });
+
+test('Windows batch checks only a fresh static label on the same window, never replays an unconfirmed click', async () => {
+  for (const [pid,tree,expected] of [[1,'- Text "已保存" [id=34]','label_seen'],[2,'- Text "已保存"','unconfirmed'],[1,'- [1] Edit "已保存"','unconfirmed'],[1,'- Text "未保存"','unconfirmed']]) {
+    const {jobs, computer}=tool(job=>job.tool==='run_steps' ? {text:'已保存'} : {data:{pid,window_id:2,tree_markdown:tree}});
+    const stages=[];
+    const result=await computer.execute('abc',{action:'run_steps',arguments:{pid:1,window_id:2,steps:[{tool:'click'}],expect_label:'已保存'}},undefined,u=>stages.push(u.details.stage));
+    assert.deepEqual(stages,['executing','verifying']);
+    assert.deepEqual(jobs.map(x=>x.job.tool),['run_steps','get_window_state']);
+    assert.equal(jobs[0].job.args.expect_label,undefined);
+    assert.equal(jobs[1].job.args.include_screenshot,false);
+    assert.equal(result.details.verification,expected);
+    if(expected==='unconfirmed') assert.match(result.content[0].text,/禁止重复/);
+  }
+});
+test('Cancellation during a batch suppresses both reread and replay', async()=>{
+  const abort=new AbortController();
+  const {computer,jobs}=tool(()=>{abort.abort();return {text:'clicked'};});
+  const result=await computer.execute('abc',{action:'run_steps',arguments:{pid:1,window_id:2,expect_label:'done'}},abort.signal);
+  assert.equal(jobs.length,1);
+  assert.equal(result.details.verification,'unconfirmed');
+});
+
+test('Windows: exact title binds one read to a unique window, never guesses when ambiguous',async()=>{
+  const item={pid:44,window_id:88,title:'Draft'};
+  for(const list of [[item],[item,item],[{...item,title:'Draft 2'}]]){
+    const {jobs,computer}=tool(({tool})=>tool==='list_windows'?{data:{windows:list}}:{data:{...item,tree_markdown:'text'}});
+    const out=await computer.execute('t',{action:'get_window_state',arguments:{window_title:'Draft'}});
+    if(list.length===1 && list[0]===item){
+      assert.deepEqual(jobs[1].job.args,{pid:44,window_id:88,include_screenshot:false});
+      assert.match(out.content[0].text,/pid=44 window_id=88/);
+    }else{
+      assert.equal(out.isError,true);
+      assert.equal(jobs.length,1);
+    }
+  }
+});
+test('Windows: a stale handle cannot deliver a different window to the planner',async()=>{
+  const {computer}=tool(({tool})=>tool==='list_windows'?{data:{windows:[{pid:1,window_id:2,title:'Draft'}]}}:
+    {data:{pid:1,window_id:3,tree_markdown:'wrong window'}});
+  const out=await computer.execute('a',{action:'get_window_state',arguments:{window_title:'Draft'}});
+  assert.equal(out.isError,true);
+  assert.doesNotMatch(out.content[0].text,/wrong window/);
+});
