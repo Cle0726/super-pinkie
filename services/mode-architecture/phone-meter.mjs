@@ -6,6 +6,22 @@ import {readJson, writeJson} from './phone-store.mjs';
 // A model_call is a logical invocation, NOT an HTTP bill. Store only completed turn counters.
 export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
   const active = new Map();
+  const finishing = new Map();
+  function persist(target, row) {
+    if (target !== file()) return;
+    const rows = [row, ...readJson(target,[])].sort((a,b) => b.at - a.at);
+    writeJson(target,rows.slice(0,100));
+  }
+  function flush(id) {
+    const entry = finishing.get(id);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    finishing.delete(id);
+    if (entry.attemptTotals && Object.keys(entry.attemptTotals).length) {
+      Object.assign(entry.row, entry.attemptTotals, {tokenSource:'attempt',tokenMeasured:0});
+    }
+    persist(entry.target,entry.row);
+  }
   function file() {
     const id = owner();
     if (!id || !stateDir) return null;
@@ -17,9 +33,11 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
         const id = e.runId || ctx.runId;
         if (!id) return;
         let run = active.get(id);
+        if (!run && hook === 'llm_output') run = finishing.get(id);
         const key = e.sessionKey || ctx.sessionKey;
         if (key && !isPhoneSessionKey(key)) return;
         if (!run && isPhoneSessionKey(key) && ['before_agent_run','model_call_started','model_call_ended','after_tool_call'].includes(hook)) {
+          flush(id);
           const target = file();
           if (!target) return;
           if (active.size >= 128) active.delete(active.keys().next().value);
@@ -46,10 +64,27 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
     const output = count(u.outputTokens, u.completion_tokens, u.output_tokens, u.output);
     const cached = count(u.cachedTokens, u.cached_tokens, u.cacheRead,
       u.prompt_tokens_details?.cached_tokens, u.input_tokens_details?.cached_tokens, u.cached);
+    const total = count(u.totalTokens, u.total_tokens, u.total);
     if (input !== undefined) call.inputTokens = input;
     if (output !== undefined) call.outputTokens = output;
     if (cached !== undefined) call.cachedTokens = cached;
+    if (total !== undefined) call.totalTokens = total;
     r.calls.set(e.callId,call);
+  });
+  // The shipped core exposes usage on llm_output (per attempt), not on
+  // model_call_ended. An attempt can cover multiple calls. Never count it as
+  // another request or add it to per-call figures from a newer core.
+  listen('llm_output', (r,e,ctx,id) => {
+    const usage = e.usage;
+    if (!usage || typeof usage !== 'object') return flush(id);
+    const totals = r.attemptTotals ??= {};
+    for (const [key, value] of Object.entries({
+      inputTokens: usage.input, outputTokens: usage.output, cachedTokens: usage.cacheRead,
+      cacheWriteTokens: usage.cacheWrite, totalTokens: usage.total,
+    })) {
+      if (Number.isSafeInteger(value) && value >= 0) totals[key] = (totals[key] ?? 0) + value;
+    }
+    flush(id);
   });
   listen('after_tool_call', (r,e,ctx) => {
     const token = e.toolCallId || ctx.toolCallId;
@@ -91,8 +126,17 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
       const reported = calls.filter(call => call[key] !== undefined);
       if (reported.length) tokenStats[key] = reported.reduce((sum,call) => sum + call[key], 0);
     }
+    const reportedTotals = calls.filter(call => call.totalTokens !== undefined);
+    if (reportedTotals.length === calls.length && calls.length) {
+      tokenStats.totalTokens = reportedTotals.reduce((sum, call) => sum + call.totalTokens, 0);
+    }
     if (Object.keys(tokenStats).length) {
       tokenStats.tokenMeasured = calls.filter(c => c.inputTokens !== undefined && c.outputTokens !== undefined).length;
+      if (tokenStats.totalTokens === undefined && tokenStats.tokenMeasured === calls.length && calls.length) {
+        tokenStats.totalTokens = tokenStats.inputTokens + tokenStats.outputTokens;
+      }
+    } else if (r.attemptTotals && Object.keys(r.attemptTotals).length) {
+      Object.assign(tokenStats, r.attemptTotals, {tokenSource: 'attempt', tokenMeasured: 0});
     }
     const summary = {reads:r.reads,repeats:r.repeats,commands:r.commands,batches:r.batches,
       measured:measured.length,requestBytes:measured.reduce((total,c)=>total+c.bytes,0),
@@ -100,8 +144,18 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
       at, elapsedMs:at-r.start, calls:calls.length, peak60s:peak,
       errors:calls.filter(c=>c.outcome==='error').length, unfinished:calls.filter(c=>!c.outcome).length,
       tools:r.tools, computer:r.computer, batchSteps:r.batchSteps, toolErrors:r.failures, unconfirmed:r.unconfirmed};
-    const rows = readJson(r.target,[]);
-    writeJson(r.target,[summary,...rows.slice(0,99)]);
+    // The embedded runner fires agent_end with a message snapshot BEFORE
+    // llm_output. Keep only counters briefly, never the snapshot or context.
+    if (Array.isArray(e.messages) && calls.length && !Object.keys(tokenStats).length) {
+      if (finishing.size >= 128) flush(finishing.keys().next().value);
+      const timer = setTimeout(() => {
+        try { flush(id); } catch { /* Diagnostics cannot interrupt a turn. */ }
+      }, 3000);
+      timer.unref?.();
+      finishing.set(id,{target:r.target,row:summary,timer});
+    } else {
+      persist(r.target,summary);
+    }
   });
   return () => {
     const target = file();

@@ -111,6 +111,7 @@ test('Meter preserves numeric token usage when model_call_ended reports usage wi
   assert.equal(row.inputTokens, 750);
   assert.equal(row.outputTokens, 270);
   assert.equal(row.cachedTokens, 150);
+  assert.equal(row.totalTokens, 1020);
   assert.equal(row.requestBytes, 2100);
 });
 
@@ -126,4 +127,53 @@ test('Partial token reports do not imply free output or full coverage', t => {
   assert.equal(row.inputTokens,80);
   assert.equal(row.cachedTokens,15);
   assert.equal(row.outputTokens,undefined);
+  assert.equal(row.totalTokens,undefined);
+});
+
+test('Released core attempt usage covers multiple requests and never duplicates per-call values', t => {
+  const hooks = {}, ctx = {runId:'run',sessionKey:'agent:main:pinkie-phone'};
+  const last = registerPhoneMeter({on:(k,cb)=>{hooks[k]=cb;}},folder(t),()=> 'owner');
+  for (const callId of ['a','b']) hooks.model_call_ended({callId,outcome:'completed'},ctx);
+  hooks.llm_output({usage:{input:300,output:10,cacheRead:20,cacheWrite:2,total:332},assistantTexts:['private']},ctx);
+  hooks.llm_output({usage:{input:15,output:4,total:19,cacheRead:'40'}},ctx);
+  hooks.llm_output({usage:{input:12345}},{...ctx,sessionKey:'agent:main:main'});
+  hooks.agent_end({},ctx);
+  const row = last();
+  assert.equal(row.calls,2);
+  assert.equal(row.tokenSource,'attempt');
+  assert.equal(row.tokenMeasured,0);
+  assert.equal(row.inputTokens,315);
+  assert.equal(row.outputTokens,14);
+  assert.equal(row.cachedTokens,20);
+  assert.equal(row.cacheWriteTokens,2);
+  assert.equal(row.totalTokens,351);
+  assert.doesNotMatch(JSON.stringify(row),/private|12345/);
+  hooks.model_call_ended({callId:'c',usage:{input:5,output:7}},ctx);
+  hooks.llm_output({usage:{input:5,output:7,total:12}},ctx);
+  hooks.agent_end({},ctx);
+  assert.equal(last().inputTokens,5);
+  assert.equal(last().outputTokens,7);
+  assert.equal(last().tokenMeasured,1);
+  assert.equal(last().tokenSource,undefined);
+});
+
+test('Embedded agent_end can precede llm_output; late usage stays with the right phone turn', t => {
+  let owner = 'one', now = 0;
+  const hooks = {};
+  const last = registerPhoneMeter({on:(k,cb)=>{hooks[k]=cb;}},folder(t),()=>owner,()=>++now);
+  const ctx = runId => ({runId,sessionKey:'agent:main:pinkie-phone'});
+  for (const id of ['a','b','c']) {
+    hooks.model_call_ended({callId:id,outcome:'completed'},ctx(id));
+    hooks.agent_end({messages:[{text:'never stored'}]},ctx(id));
+  }
+  hooks.llm_output({usage:{input:512,output:35,total:547}},ctx('b'));
+  hooks.llm_output({usage:{input:23,output:7,total:30}},ctx('a'));
+  hooks.llm_output({usage:{input:1}},ctx('b'));
+  assert.equal(last().totalTokens,547);
+  assert.equal(last().recent.calls,2);
+  owner='two';
+  hooks.llm_output({usage:{input:9999}},ctx('c'));
+  assert.equal(last(),undefined);
+  owner='one';
+  assert.equal(last().recent.turns,2);
 });
