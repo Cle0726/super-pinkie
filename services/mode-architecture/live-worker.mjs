@@ -319,13 +319,11 @@ export function createWorker({call, photon, desktopCapture}) {
 
   async function tool({tool: name, args: given, cue}) {
     const args = SESSIONLESS.has(name) || given.session !== undefined ? given : {session: ME, ...given};
-    const hud = args.session === ME && typeof cue === 'function';
+    const hud = (args.session === ME || SESSIONLESS.has(name)) && typeof cue === 'function';
     if (args.session === ME) await showPointer(hud);
     const sized = /^get_(?:desktop|window)_state$/.test(name) && args.max_image_dimension === undefined ? {max_image_dimension: 1366, ...args} : args;
     const moving = hud && (pointerEffect(name,args) || /^(?:run_steps|run_script|type_text|press_key|hotkey|set_value|launch_app|set_window_frame)$/.test(name));
-    if (moving) cue('active');
-    // Keep the existing stroke clock running while a long tool is waiting.
-    const pulse=moving ? setInterval(()=>cue('active'),900) : null;
+    if (hud) cue('hold');
     let polling, busy=false, lastPoint=null, result;
     if (moving && /^(?:drag|run_steps|run_script)$/.test(name)) {
       polling = setInterval(async () => {
@@ -341,7 +339,7 @@ export function createWorker({call, photon, desktopCapture}) {
       },90);
     }
     try { result = await call.raw(name, sized); }
-    finally { clearInterval(pulse); clearInterval(polling); polling=null; }
+    finally { clearInterval(polling); polling=null; }
     if (moving) {
       const effects=pointerReceipts(name,args,result);
       for (const [i,effect] of effects.entries()) {
