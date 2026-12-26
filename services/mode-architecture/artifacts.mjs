@@ -49,10 +49,18 @@ function strings(value, seen = new Set(), depth = 0) {
 
 // Paths a tool call says it produced. Writers name the file in their params;
 // generators hand it back somewhere in the result.
+function computerOutput(event) {
+  if (event.toolName !== 'computer' || !['run_steps', 'click', 'hotkey', 'press_key'].includes(event.params?.action)) return '';
+  const file = event.params?.outputFile;
+  return typeof file === 'string' && file.length <= 1024 && (ARTIFACT_EXTS.has(extOf(file)) || DELIVERY_TEXT.has(extOf(file))) ? file : '';
+}
+
 export function producedPaths(event = {}) {
   const name = String(event.toolName || event.name || '').toLowerCase();
   const params = event.params && typeof event.params === 'object' ? event.params : {};
   const found = [];
+  const output = computerOutput(event);
+  if (output) return [output];
   if (WRITE_TOOLS.has(name)) {
     for (const key of PATH_KEYS) if (typeof params[key] === 'string') found.push(params[key]);
     if (name === 'apply_patch') {
@@ -69,7 +77,7 @@ export function producedPaths(event = {}) {
   return [...new Set(found.filter(value => value && ARTIFACT_EXTS.has(extOf(value.replace(/[?#].*$/, '')))))];
 }
 
-function resolvePath(raw, {home, cwd}) {
+function resolvePath(raw, {home, cwd, newFile = false}) {
   let value = String(raw || '').trim();
   if (!value || /[\0\r\n]/.test(value) || /^[\\/]{2}/.test(value)) return '';
   if (/^file:\/\/[^/]/i.test(value)) return '';
@@ -79,7 +87,10 @@ function resolvePath(raw, {home, cwd}) {
     if (!cwd || !path.isAbsolute(cwd)) return '';
     value = path.resolve(cwd, value);
   }
-  try { return fs.realpathSync(value); } catch { return ''; }
+  try {
+    if (newFile) return path.join(fs.realpathSync(path.dirname(value)), path.basename(value));
+    return fs.realpathSync(value);
+  } catch { return ''; }
 }
 
 // Commands may only contribute named output candidates, never a directory crawl.
@@ -340,7 +351,15 @@ export function registerArtifacts(api, {root, phoneAllowed, stateDir = openclawS
     const dir = ctx.workspaceDir || ctx.workspace || agentDir(agentOf(key));
     const cwd = event.params?.cwd || event.params?.workdir || bindings()[key]?.root || dir;
     const before = new Map();
-    if (command) {
+    const output = computerOutput(event);
+    if (output) {
+      // Pin the destination before the click. An alias to an existing file or
+      // another agent's workspace is not a save by this phone session.
+      const file = resolvePath(output, {home, cwd, newFile:true});
+      const own = [dir, bindings()[key]?.root].filter(Boolean);
+      if (!file || !own.some(root => inside(resolvePath(root, {home}), file))) return;
+      before.set(output, {file, stamp:stamp(file)});
+    } else if (command) {
       const roots = artifactRoots({...ctx, workspaceDir: dir}, {stateDir, bindings, home});
       for (const raw of commandPaths(event)) {
         const file = resolvePath(raw, {home, cwd});
@@ -372,10 +391,15 @@ export function registerArtifacts(api, {root, phoneAllowed, stateDir = openclawS
       for (const raw of raws.slice(0, 20)) {
         const file = resolvePath(raw, {home, cwd});
         if (!file || !roots.some(dir => inside(dir, file))) continue;
+        if (event.toolName === 'computer') {
+          const target = start?.before.get(raw);
+          const current = stamp(file);
+          if (!target || file !== target.file || !current || current === target.stamp) continue;
+        }
         if (command) {
           if (start.before.has(raw) ? stamp(file) === start.before.get(raw) : fs.statSync(file).mtimeMs < start.at) continue;
         }
-        store.record({file, sessionKey, runId});
+        store.record({file, sessionKey, runId, source: event.toolName === 'computer' ? 'delivery' : 'tool'});
       }
     } catch (error) {
       api.logger?.warn?.(`[artifacts] record failed: ${error.code || 'error'}`);
@@ -390,7 +414,11 @@ function registerPhoneDesk(api, store, allowed) {
   const visible = key => Boolean(agentOf(key)) && !isTempKey(key) && !isPersona(key)
     && !isInternalSessionKey(key) && !/:(cron|heartbeat|internal|hook|acp):/i.test(key);
   const turns = new Map();
-  const phase = name => {
+  const phase = (name, action) => {
+    if (name === 'computer') {
+      if (/^get_(window|desktop)_state$/.test(action)) return '查看电脑画面';
+      if (/^(set_value|type_text)$/.test(action)) return '填写内容';
+    }
     if (['computer','computer_flow','browser','desktop'].includes(name)) return '操作电脑';
     if (COMMAND.test(name)) return '执行命令';
     if (WRITE_TOOLS.has(name)) return '写入文件';
@@ -413,11 +441,14 @@ function registerPhoneDesk(api, store, allowed) {
     });
   }
   observe('before_agent_run', () => {});
-  observe('before_tool_call', (row, event) => { row.stage = phase(event.toolName); row.action = row.stage; });
+  observe('before_tool_call', (row, event) => { row.stage = phase(event.toolName, event.params?.action); row.action = row.stage; });
   observe('after_tool_call', (row, event) => {
     if (event.error || event.result?.isError || event.result?.details?.exitCode > 0) row.failed++;
     else row.steps++;
-    row.stage = '整理结果';
+    row.stage = event.toolName !== 'computer' ? '整理结果'
+      : event.error || event.result?.isError ? '操作未完成，检查结果'
+      : row.action === '查看电脑画面' ? '已查看画面，分析下一步'
+      : row.action === '填写内容' ? '已填写，等待下一步' : '检查操作结果';
   });
   observe('agent_end', (row, event) => {
     row.state = event.success === true ? 'done' : 'stopped';
