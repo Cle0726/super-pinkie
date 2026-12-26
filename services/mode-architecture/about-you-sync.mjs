@@ -62,11 +62,9 @@ export class AboutYouSync {
     }
     // 等回应的工夫换了账号：这份回应不能写进新账号的卡片。
     if (this.account().owner !== owner) return;
-    const remote = sanitizeItems(got.json.doc?.items), local = this.store.data(), merged = merge(local.items, remote);
-    // 新电脑没有撤销记录，接上服务器留的几版。
-    const history = local.history.length ? local.history
-      : (Array.isArray(got.json.history) ? got.json.history : []).slice(0, LIMITS.history).map(entry => ({at: Number(entry?.at) || 0, items: sanitizeItems(entry?.doc?.items)}));
-    this.store.settle({items: merged, history, version: got.json.version});
+    const remote = sanitizeItems(got.json.doc?.items), merged = merge(this.store.data().items, remote);
+    // 撤销记录只记这台电脑上做过的步子，不跟着服务器走。
+    this.store.settle({items: merged, version: got.json.version});
     const writable = got.json.writable === true;
     // 没有会员只把删除传上去，新记的留在本机。
     const upload = writable ? merged : remote.map(item => merged.find(entry => entry.id === item.id && entry.gone) ?? item);

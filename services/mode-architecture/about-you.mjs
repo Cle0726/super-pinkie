@@ -123,11 +123,22 @@ export function forget(items, id, now = Date.now(), said = true) {
   return {items: capped(items.map(item => item.id === id ? tombstone(item, now, said) : item))};
 }
 
-/** 退回到某一步之前：当时有的写回来（算亲口的），后来多出来的删掉。 */
-export function restore(current, snapshot, now = Date.now()) {
-  const wanted = new Map(snapshot.filter(item => !item.gone).map(item => [item.id, item]));
-  const out = current.filter(item => !wanted.has(item.id)).map(item => item.gone ? item : tombstone(item, now));
-  for (const item of wanted.values()) out.push({...item, at: now, said: true});
+/** 一步改动动过哪几条。 */
+export function changedIds(before, after) {
+  const old = new Map(before.map(item => [item.id, JSON.stringify(item)])), next = new Map(after.map(item => [item.id, JSON.stringify(item)]));
+  return [...new Set([...old.keys(), ...next.keys()])].filter(id => old.get(id) !== next.get(id));
+}
+
+/** 只退回那一步动过的几条：当时有的写回来（算亲口的），那一步多出来的删掉。后来别处记下的不动。 */
+export function restore(current, step, now = Date.now()) {
+  const before = new Map(step.items.filter(item => !item.gone).map(item => [item.id, item]));
+  let out = current;
+  for (const id of step.ids) {
+    const old = before.get(id);
+    if (!old) { out = out.map(item => item.id === id && !item.gone ? tombstone(item, now) : item); continue; }
+    if (old.kind === 'name') out = out.map(item => !item.gone && item.kind === 'name' && item.id !== id ? tombstone(item, now) : item);
+    out = [...out.filter(item => item.id !== id), {...old, at: now, said: true}];
+  }
   return capped(out);
 }
 
@@ -225,7 +236,8 @@ export class AboutYouStore {
       const data = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (data?.v !== 1) return null;
       return {...blank(String(data.owner || '')), off: data.off === true, items: sanitizeItems(data.items), version: Number(data.version) || 0, dirty: data.dirty === true, tidiedAt: Number(data.tidiedAt) || 0,
-        history: (Array.isArray(data.history) ? data.history : []).slice(0, LIMITS.history).map(entry => ({at: Number(entry?.at) || 0, items: sanitizeItems(entry?.items)}))};
+        history: (Array.isArray(data.history) ? data.history : []).filter(entry => Array.isArray(entry?.ids)).slice(0, LIMITS.history)
+          .map(entry => ({at: Number(entry.at) || 0, ids: entry.ids.filter(id => typeof id === 'string'), items: sanitizeItems(entry.items)}))};
     } catch { return null; }
   }
 
@@ -262,7 +274,7 @@ export class AboutYouStore {
   change(edit) {
     const data = this.data(), result = edit(data.items);
     if (result.items === data.items || JSON.stringify(result.items) === JSON.stringify(data.items)) return result;
-    data.history = [{at: this.now(), items: data.items}, ...data.history].slice(0, LIMITS.history);
+    data.history = [{at: this.now(), ids: changedIds(data.items, result.items), items: data.items}, ...data.history].slice(0, LIMITS.history);
     data.items = result.items;
     data.dirty = true;
     this.write(data);
@@ -273,7 +285,7 @@ export class AboutYouStore {
   undo() {
     const data = this.data(), step = data.history.shift();
     if (!step) return {error: '没有可以撤销的了'};
-    data.items = restore(data.items, step.items, this.now());
+    data.items = restore(data.items, step, this.now());
     data.dirty = true;
     this.write(data);
     this.onChange();

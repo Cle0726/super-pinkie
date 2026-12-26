@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {capture, forget, merge, remember, render, restore, signature} from '../services/mode-architecture/about-you.mjs';
+import {capture, changedIds, forget, merge, remember, render, restore, signature} from '../services/mode-architecture/about-you.mjs';
 import {aboutEligible, applyTidy, createDesktopCard} from '../services/mode-architecture/about-you-sync.mjs';
 
 const live = items => items.filter(item => !item.gone);
@@ -62,8 +62,22 @@ test('撤销：删掉的拿回来，之后多加的收回去', () => {
   const {items: before, item} = remember([], {kind: 'habit', text: '先看日志'}, 1);
   let {items} = forget(before, item.id, 2);
   ({items} = remember(items, {kind: 'tone', text: '说人话'}, 3));
-  assert.deepEqual(texts(restore(items, before, 4)), ['habit:先看日志']);
-  assert.deepEqual(texts(merge(restore(items, before, 4), items)), ['habit:先看日志'], '撤销在合并后仍然算数');
+  const step = {items: before, ids: changedIds(before, items)};
+  assert.deepEqual(texts(restore(items, step, 4)), ['habit:先看日志']);
+  assert.deepEqual(texts(merge(restore(items, step, 4), items)), ['habit:先看日志'], '撤销在合并后仍然算数');
+});
+
+test('撤销只退那一步：别处后来记下的不动，没动过的猜测还是猜测', () => {
+  let {items: before, item} = remember([], {kind: 'habit', text: '先看日志'}, 1);
+  ({items: before} = remember(before, {kind: 'tone', text: '回答短一点', said: false}, 2));
+  const after = forget(before, item.id, 3).items, step = {items: before, ids: changedIds(before, after)};
+  const {items: synced} = remember(after, {kind: 'habit', text: '另一台电脑上记的'}, 4);
+  const undone = restore(synced, step, 5);
+  assert.deepEqual(texts(undone).sort(), ['habit:另一台电脑上记的', 'habit:先看日志', 'tone:回答短一点'].sort());
+  assert.equal(undone.find(entry => entry.text === '回答短一点').said, false);
+  // 改称呼的那一步撤掉，换回原来的叫法，也只留一个。
+  const first = remember([], {kind: 'name', text: '阿哲'}, 1).items, second = remember(first, {kind: 'name', text: '哲哥'}, 2).items;
+  assert.deepEqual(texts(restore(second, {items: first, ids: changedIds(first, second)}, 3)), ['name:阿哲']);
 });
 
 // 假的连接服务：和真的一样按版本号写，非会员只让删。

@@ -26,7 +26,7 @@
     node.addEventListener("click", onClick);
     return node;
   };
-  const state = {card: null, body: null, status: null, data: null, busy: false, editing: "", clearing: false, seen: null};
+  const state = {card: null, body: null, status: null, data: null, busy: false, editing: "", clearing: false, seen: null, stamp: 0};
   const request = (method, params = {}) => {
     const send = window.__laolaoSidebar?.gwRequest;
     return send ? window.__laolaoSidebar.gwRequest(`pinkie.about.${method}`, params, 20000) : Promise.reject(new Error("还没连上碧琪"));
@@ -49,12 +49,17 @@
   }
   async function refresh() {
     if (!state.card || state.busy || state.editing) return false;
-    try { return take(await request("get")); }
-    catch { return false; }
+    const stamp = state.stamp;
+    try {
+      const data = await request("get");
+      // 等回应的工夫用户动过手：这份是旧的，不盖上去。
+      return stamp === state.stamp && !state.editing && !state.busy && take(data);
+    } catch { return false; }
   }
   async function act(method, params, done) {
     if (state.busy) return;
     state.busy = true;
+    state.stamp += 1;
     for (const node of state.card.querySelectorAll("button, input")) node.disabled = true;
     try {
       const data = await request(method, params);
@@ -158,7 +163,7 @@
       void refresh().then((shown) => { if (!shown && ++tries < 20) setTimeout(start, 1500); });
     };
     start();
-    // 设置页开着不动时，对话里刚记下的东西要在再次看到时出现。卡片藏着时量不到，所以看它前面的位置。
+    // 设置页开着不动时，对话里刚记下的东西，下次滚到这张卡片时再读一次。
     state.seen = new IntersectionObserver((entries) => { if (entries.some((entry) => entry.isIntersecting) && state.data) void refresh(); });
     state.seen.observe(card);
     return card;
@@ -166,5 +171,7 @@
 
   // 登录、退出、换账号后重读。
   window.addEventListener("pinkie:models-changed", () => { void refresh(); });
+  // 网关连得慢时上面的重试可能已经停了，连上了再读一次。
+  window.addEventListener("pinkie:sidebar-gateway-ready", () => { void refresh(); });
   Pinkie.about = Object.freeze({mount, refresh});
 })();
