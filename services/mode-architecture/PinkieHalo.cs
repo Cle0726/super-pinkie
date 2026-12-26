@@ -278,10 +278,10 @@ public sealed class PinkieHalo {
     bool writing;
     int homeY;
     readonly bool animate=SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast;
-    bool located,active;
+    bool located,active,held,releasing;
     string gesture="";
     double fromX,fromY,x,y;
-    long began,last,motion,effect;
+    long began,last,motion,effect,releaseAt,pointerAt;
     int glide;
     readonly Stopwatch watch=Stopwatch.StartNew();
     readonly ConcurrentQueue<string> inbox=new ConcurrentQueue<string>();
@@ -362,7 +362,23 @@ public sealed class PinkieHalo {
     }
     void Handle(string text,long now) {
         var parts=text.Split(' ');
-        if(text=="stop") { active=false; CloseLayers(); return; }
+        if(text=="stop") { active=false; held=false; releasing=false; CloseLayers(); return; }
+        if(text=="release") {
+            held=false;
+            if(active && !releasing) { releasing=true; releaseAt=now; }
+            return;
+        }
+        if(text=="hold") {
+            held=true; releasing=false;
+            if(!active) {
+                active=true;
+                MonitorAt(Screen.PrimaryScreen.Bounds.Location);
+                began=now=watch.ElapsedMilliseconds;
+            }
+            last=now;
+            return;
+        }
+        releasing=false;
         if(!active) {
             active=true;
             MonitorAt(Screen.PrimaryScreen.Bounds.Location);
@@ -374,13 +390,28 @@ public sealed class PinkieHalo {
         var pt=new Point(px,py);
         if(!Screen.FromPoint(pt).Bounds.Contains(pt))return;
         MonitorAt(pt);
+        if(held && animate && located && now-Math.Max(pointerAt,effect+430)>1980) located=false;
         var k=Fraction(now);
         fromX=located?fromX+(x-fromX)*k:px;
         fromY=located?fromY+(y-fromY)*k:py;
-        x=px;y=py;motion=now;
+        x=px;y=py;motion=now;pointerAt=now;
         var distance=Math.Sqrt(Math.Pow(x-fromX,2)+Math.Pow(y-fromY,2));
         glide=animate && located && distance>2 ? (int)Math.Min(174,35+distance/6) : 0;
         located=true;gesture=parts[0];effect=motion+glide;
+    }
+    internal static double ComputeAlpha(bool anim,bool isHeld,bool isReleasing,long startMs,long lastMs,long relMs,long now,out long fadeStart,out double enter,out double leave,out bool expired) {
+        var elapsed=now-startMs;
+        enter=anim?Ease((elapsed+20)/220.0):1;
+        leave=0;
+        fadeStart=Int64.MaxValue;
+        expired=false;
+        if(!isHeld) {
+            if(!anim && isReleasing) { expired=true; return 0; }
+            fadeStart=isReleasing?relMs:(anim?Math.Max(startMs+2350,lastMs+850):lastMs+1230);
+            if(now>=fadeStart+380) { expired=true; return 0; }
+            leave=anim?Ease((now-fadeStart)/380.0):0;
+        }
+        return enter*(1-leave);
     }
     long drawn=-1;
     void Tick(object sender,EventArgs args) {
@@ -391,11 +422,9 @@ public sealed class PinkieHalo {
         var now=watch.ElapsedMilliseconds;
         var age=now-last;
         var elapsed=now-began;
-        long fadeAt=animate?Math.Max(began+2350,last+850):last+1230;
-        if(now>=fadeAt+380){active=false;CloseLayers();timer.Interval=55;return;}
-        double enter=animate?Ease((elapsed+20)/220.0):1;
-        double leave=animate?Ease((now-fadeAt)/380.0):0;
-        double alpha=enter*(1-leave);
+        long fadeAt; double enter,leave; bool expired;
+        double alpha=ComputeAlpha(animate,held,releasing,began,last,releaseAt,now,out fadeAt,out enter,out leave,out expired);
+        if(expired){active=false;releasing=false;CloseLayers();timer.Interval=55;return;}
         if(writing) {
             banner.Set(Ribbon(scale,elapsed));
             writing=elapsed<Math.Max(inkEnd,SparkEnd);
@@ -404,6 +433,7 @@ public sealed class PinkieHalo {
         pos.Y=homeY-(int)Math.Round(5*scale*(1-enter+leave));
         banner.position=pos;
         foreach(var layer in border)layer.Draw(alpha);
+        bool tipAnimating=false;
         if(located) {
             double u=Fraction(now);
             if(tip==null || drawn<=effect+430) {
@@ -411,10 +441,20 @@ public sealed class PinkieHalo {
                 if(tip==null)tip=new Surface(0,0,sprite);else tip.Set(sprite);
                 tip.position=new Point((int)Math.Round(fromX+(x-fromX)*u-62*scale),(int)Math.Round(fromY+(y-fromY)*u-62*scale));
                 drawn=now;
+                tipAnimating=true;
             }
-            tip.Draw(alpha);
+            double tipAlpha=alpha;
+            if(held && animate) {
+                long idlePtr=now-Math.Max(pointerAt,effect+430);
+                if(idlePtr>1600) {
+                    double ptrFade=Ease((idlePtr-1600)/380.0);
+                    tipAlpha=alpha*(1-ptrFade);
+                    if(ptrFade<1)tipAnimating=true;
+                }
+            }
+            tip.Draw(tipAlpha);
         }
-        timer.Interval=writing || age<650 || now>=fadeAt-55 ? 15 : 52;
+        timer.Interval=writing || tipAnimating || age<650 || (!held && now>=fadeAt-55) ? 15 : 52;
     }
     public static void Run(string png) {
         try { SetThreadDpiAwarenessContext(new IntPtr(-4)); } catch {}

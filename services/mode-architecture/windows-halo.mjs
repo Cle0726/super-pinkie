@@ -10,23 +10,34 @@ const boot = [
   "Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $env:PINKIE_HALO 'PinkieHalo.cs'))) -ReferencedAssemblies System.Drawing,System.Windows.Forms,System.Core,System.Xml",
   "[PinkieHalo]::Run((Join-Path $env:PINKIE_HALO 'pinkie-pointer.png'))",
 ].join(';');
-const cues = new Set(['active','move','drag','up','down','scroll','click','stop']);
+const cues = new Set(['hold','release','active','move','drag','up','down','scroll','click','stop']);
+const noPoint = new Set(['hold','release','active','stop']);
 const point = p => [p?.x,p?.y].every(v => Number.isFinite(v) && Math.abs(v)<1e6);
 
 export function createHalo({platform=process.platform, launch=spawn, onReady=()=>{}}={}) {
-  let proc, idle, retryAt=0, ready=false;
+  let proc, idle, retryAt=0, ready=false, held=false;
+  const holders=new Set();
+  function armIdle() {
+    clearTimeout(idle);
+    if (held) return;
+    idle=setTimeout(close,90000);
+    idle.unref?.();
+  }
+  function writeLine(line) {
+    if (proc?.stdin.writable && proc.stdin.writableLength<8192) proc.stdin.write(line+'\n');
+  }
   function close() {
     const current=proc;
     clearTimeout(idle);
+    holders.clear();
+    held=false;
     proc=null;
     ready=false;
     current?.stdin.end();
   }
   function warm() {
     if (platform!=='win32' || process.env.PINKIE_HALO_OFF==='1' || retryAt>Date.now()) return false;
-    clearTimeout(idle);
-    idle=setTimeout(close,90000);
-    idle.unref?.();
+    armIdle();
     if (proc) return true;
     const env={PINKIE_HALO:folder};
     for (const k of ['SystemRoot','WINDIR','TEMP','TMP','USERPROFILE','LOCALAPPDATA','APPDATA','ProgramFiles','ProgramData','PATH','ComSpec'])
@@ -50,16 +61,47 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
       return true;
     } catch {retryAt=Date.now()+60000;close();return false;}
   }
-  function cue(kind,p) {
-    if(!cues.has(kind) || kind!=='active' && kind!=='stop' && !point(p))return;
-    if(kind==='stop' ? !proc : !warm())return;
-    if(proc.stdin.writable && proc.stdin.writableLength<8192)
-      proc.stdin.write(kind+(point(p)?' '+Math.round(p.x)+' '+Math.round(p.y):'')+'\n');
+  function acquire(owner='default') {
+    const key=String(owner || 'default');
+    const wasActive=held && Boolean(proc);
+    holders.add(key);
+    held=true;
+    if (!warm()) {
+      holders.delete(key);
+      held=holders.size>0;
+      return false;
+    }
+    if (!wasActive) writeLine('hold');
+    return true;
   }
-  return {warm,close,cue,get ready(){return ready;}};
+  function release(owner='default') {
+    holders.delete(String(owner || 'default'));
+    if (holders.size>0 || !held) return;
+    held=false;
+    if (!proc) return;
+    armIdle();
+    writeLine('release');
+  }
+  function cue(kind,p) {
+    if(!cues.has(kind) || (!noPoint.has(kind) && !point(p)))return;
+    if(kind==='hold') { acquire('cue'); return; }
+    if(kind==='release') { release('cue'); return; }
+    if(kind==='stop') {
+      holders.clear();
+      held=false;
+      if(!proc)return;
+      armIdle();
+      writeLine('stop');
+      return;
+    }
+    if(!warm())return;
+    writeLine(kind+(point(p)?' '+Math.round(p.x)+' '+Math.round(p.y):''));
+  }
+  return {warm,close,cue,acquire,release,get ready(){return ready;},get held(){return held;}};
 }
 
-export const agentHalo=createHalo();
+const HALO_SLOT = Symbol.for('pinkie.agentHalo');
+export const agentHalo = globalThis[HALO_SLOT] ||= createHalo();
 
 export function pointerEffect(name,args={}) {
   if(/^(?:click|double_click|right_click|mouse_down|mouse_up|browser_click)$/.test(name))return 'click';

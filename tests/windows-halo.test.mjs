@@ -8,7 +8,7 @@ import {createHalo, pointerReceipts} from '../services/mode-architecture/windows
 import {createWorker} from '../services/mode-architecture/live-worker.mjs';
 import {startWorker} from '../services/mode-architecture/live-screen.mjs';
 
-test('Only numeric cues reach the renderer and takeover shuts the effects off',async ()=>{
+test('Only numeric cues reach the renderer, hold stays active across tool lifecycle, and takeover shuts effects off',async ()=>{
   let output='';
   const proc=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()});
   proc.stdin.on('data',bytes=>{output+=bytes;});
@@ -16,6 +16,7 @@ test('Only numeric cues reach the renderer and takeover shuts the effects off',a
   const child=new EventEmitter();
   child.kill=()=>{};
   child.send=({id})=>{
+    child.emit('message',{id,cue:{kind:'hold'}});
     child.emit('message',{id,cue:{kind:'click',position:{x:-53,y:91.1,text:'private'}}});
     child.emit('message',{id,cue:{kind:'click\nother',position:{x:0,y:0}}});
     child.emit('message',{id,cue:{kind:'click',position:{x:NaN,y:0}}});
@@ -23,13 +24,39 @@ test('Only numeric cues reach the renderer and takeover shuts the effects off',a
   };
   const service=startWorker({root:'fake',pointer:true,halo,forkImpl:()=>child});
   await service.run({op:'tool',tool:'click'});
+  assert.equal(halo.held,false);
   service.stop();
   child.emit('message',{id:1,cue:{kind:'active'}});
   halo.close();
-  assert.equal(output,'click -53 91\nstop\n');
+  assert.equal(output,'hold\nclick -53 91\nrelease\nstop\n');
 });
 
-test('Use actual driver screen positions and scroll direction, not model window coordinates or unsuccessful steps',async ()=>{
+test('Halo stays continuously held across overlapping owners and releases only when the last owner closes',()=>{
+  let output='';
+  const proc=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()});
+  proc.stdin.on('data',bytes=>{output+=bytes;});
+  const halo=createHalo({platform:'win32',launch:()=>proc});
+  assert.equal(halo.acquire('live-session:s1'),true);
+  assert.equal(halo.held,true);
+  // Overlapping tool hold does not emit duplicate hold or drop session hold on release.
+  assert.equal(halo.acquire('worker-tool:1'),true);
+  halo.release('worker-tool:1');
+  assert.equal(halo.held,true);
+  assert.equal(output,'hold\n');
+  // Releasing the final owner cleanly releases the renderer.
+  halo.release('live-session:s1');
+  assert.equal(halo.held,false);
+  assert.equal(output,'hold\nrelease\n');
+  // Takeover stop cancels immediately even with multiple active owners.
+  halo.acquire('live-session:s2');
+  halo.acquire('worker-tool:2');
+  halo.cue('stop');
+  assert.equal(halo.held,false);
+  assert.equal(output,'hold\nrelease\nhold\nstop\n');
+  halo.close();
+});
+
+test('Use actual driver screen positions and scroll direction, and hold halo immediately even for read-only inspection tools',async ()=>{
   const calls=[], cues=[];
   const call=async()=>{};
   call.raw=async(name,args)=>{
@@ -45,12 +72,15 @@ test('Use actual driver screen positions and scroll direction, not model window 
   const cue=(kind,p)=>cues.push([kind,p]);
   await worker({op:'tool',tool:'run_steps',args:{steps:[{args:{x:10,y:12}},{},{args:{direction:'down'}}]},cue});
   assert.equal(calls[0].args.enabled,false);
-  assert.deepEqual(cues,[['active',undefined],['click',{x:-50,y:424}],['down',{x:88,y:90}]]);
+  assert.deepEqual(cues,[['hold',undefined],['click',{x:-50,y:424}],['down',{x:88,y:90}]]);
   assert.deepEqual(await worker({op:'pointer'}),{x:88,y:90});
   assert.deepEqual(pointerReceipts('click',{}, {isError:true}),[]);
   cues.length=0;
   await worker({op:'tool',tool:'get_window_state',args:{},cue});
-  assert.equal(cues.length,0);
+  assert.deepEqual(cues,[['hold',undefined]]);
+  cues.length=0;
+  await worker({op:'tool',tool:'list_windows',args:{},cue});
+  assert.deepEqual(cues,[['hold',undefined]]);
 });
 
 test('The streamed cursor reuses the same thumbnail and anchors on the glass tip', async()=>{
@@ -117,6 +147,15 @@ test('The Windows ribbon draws within strokes, settles once and stays still', {s
     'if(c!=held.GetPixel(x,y))throw new Exception("plate should hold");',
     'if(c!=mid.GetPixel(x,y)){if(y<50)throw new Exception("top not revealed");different++;}}',
     'if(different<200 || pink<300)throw new Exception("missing colours");}}',
+    "long f; double en,lv; bool ex;",
+    "if(ComputeAlpha(true,true,false,0,0,0,600000,out f,out en,out lv,out ex)!=1 || ex)throw new Exception(\"held must stay full alpha indefinitely\");",
+    "double midFade=ComputeAlpha(true,false,true,0,0,60000,60190,out f,out en,out lv,out ex);",
+    "if(!(midFade>0 && midFade<1) || ex)throw new Exception(\"release should fade smoothly\");",
+    "ComputeAlpha(true,false,true,0,0,60000,60380,out f,out en,out lv,out ex);",
+    "if(!ex)throw new Exception(\"release should close after fade\");",
+    "ComputeAlpha(false,false,true,0,0,60000,60000,out f,out en,out lv,out ex);",
+    "if(!ex)throw new Exception(\"non-animated release should close immediately\");",
+    "if(ComputeAlpha(true,false,false,0,0,0,2350,out f,out en,out lv,out ex)!=1 || ex)throw new Exception(\"standalone cue should finish reveal\");",
     "foreach(var line in score)line.Dispose(); }}'",
     "Add-Type -TypeDefinition ($source.Substring(0,$source.LastIndexOf('}'))+$check) -ReferencedAssemblies System.Drawing,System.Windows.Forms,System.Core,System.Xml",
     "[PinkieHalo]::Verify([IO.File]::ReadAllText((Resolve-Path ($folder+'/pinkie-signature.svg'))))"
