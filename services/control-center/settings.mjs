@@ -258,6 +258,7 @@ export function createSettings({relay, core = null, db, links, linkReady = async
     if (/qoder/i.test(n) || /:8320\b/.test(b)) return 'Qoder';
     if (/免费|聚合|:8322/.test(n + b)) return '免费聚合';
     if (/aws/i.test(n) || /:18765\b/.test(b)) return 'AWS';
+    if (/(?:^|-)free(?:-|$)|^zai-|TokenHub|讯飞|100milion|Malibu/i.test(n)) return '第三方免费站';
     return '其他渠道';
   };
   // 一条线路最后带什么提示词：单独写的优先，其次是给会员线路的总提示词。

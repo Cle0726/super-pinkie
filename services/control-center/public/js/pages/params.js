@@ -357,7 +357,7 @@ function promptPanel(state) {
       ? `正在编辑单条线路：${selectedList[0].name}`
       : selCount > 1
         ? `已勾选 ${selCount} 条线路（将批量写入）`
-        : '勾选下方线路后可单独编辑或批量设置';
+        : '勾选上方线路后可单独编辑或批量设置';
 
     channelBox.replaceChildren(
       h('h2', { class: 'prompt-head' }, h('span', null, '按渠道 / 线路设置'), h('small', null, `共 ${all.length} 条 · ${customCount} 条已单独设置`)),
