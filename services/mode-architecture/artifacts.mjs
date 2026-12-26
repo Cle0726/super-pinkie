@@ -4,7 +4,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {agentWorkspace, openclawStateDir, runtimeConfig} from './openclaw-paths.mjs';
-import {agentOf, readSessionJson, registerSessionMethod, writeSessionJson} from './session-titles.mjs';
+import {agentOf, isInternalSessionKey, isPersona, readSessionJson, registerSessionMethod, writeSessionJson} from './session-titles.mjs';
 import {agentForMode, isTempKey} from './session-temp.mjs';
 
 // W1 artifact index (PLAN §7). Every file Biqi writes, edits, patches or
@@ -312,10 +312,11 @@ export function artifactRoots(ctx = {}, {stateDir = openclawStateDir(), bindings
 }
 
 const STORE_INSTANCES = Symbol.for('pinkie.artifacts.instances');
-export function registerArtifacts(api, {root, stateDir = openclawStateDir(), bindingsFile = '', home = os.homedir(), workspaceFor} = {}) {
+export function registerArtifacts(api, {root, phoneAllowed, stateDir = openclawStateDir(), bindingsFile = '', home = os.homedir(), workspaceFor} = {}) {
   const shared = globalThis[STORE_INSTANCES] ??= new Map();
   if (!shared.has(root)) shared.set(root, new ArtifactStore(root));
   const store = shared.get(root);
+  if (phoneAllowed) registerPhoneDesk(api, store, phoneAllowed);
   const bindings = () => { if (!bindingsFile) return {}; try { return readSessionJson(bindingsFile); } catch { return {}; } };
   const method = (name, fn) => registerSessionMethod(api, name, async params => {
     try { return await fn(params || {}); } catch (error) { return {ok: false, error: error.message}; }
@@ -381,4 +382,89 @@ export function registerArtifacts(api, {root, stateDir = openclawStateDir(), bin
     }
   }, {priority: -10890});
   return store;
+}
+
+// The phone never receives paths or the desktop's administrative restore/remove methods.
+// Read a pinned snapshot (not versionPath's live-file fallback), even if the original changes.
+function registerPhoneDesk(api, store, allowed) {
+  const visible = key => Boolean(agentOf(key)) && !isTempKey(key) && !isPersona(key)
+    && !isInternalSessionKey(key) && !/:(cron|heartbeat|internal|hook|acp):/i.test(key);
+  const turns = new Map();
+  const phase = name => {
+    if (['computer','computer_flow','browser','desktop'].includes(name)) return '操作电脑';
+    if (COMMAND.test(name)) return '执行命令';
+    if (WRITE_TOOLS.has(name)) return '写入文件';
+    return '使用工具';
+  };
+  // Volatile, scoped to one session and run. No prompts, command arguments or screenshots.
+  function observe(hook, update) {
+    api.on?.(hook, (event = {}, ctx = {}) => {
+      const session = ctx.sessionKey || event.sessionKey;
+      const id = ctx.runId || event.runId;
+      if (!visible(session) || typeof id !== 'string' || !id || id.length > 200) return;
+      const key = JSON.stringify([session, id]);
+      const row = turns.get(key) || {session, id, state: 'running', since: Date.now(), steps: 0, failed: 0, stage: '整理思路'};
+      if (row.state !== 'running') return;
+      update(row, event);
+      row.at = Date.now();
+      turns.delete(key);
+      turns.set(key, row);
+      if (turns.size > 160) turns.delete(turns.keys().next().value);
+    });
+  }
+  observe('before_agent_run', () => {});
+  observe('before_tool_call', (row, event) => { row.stage = phase(event.toolName); });
+  observe('after_tool_call', (row, event) => {
+    if (event.error || event.result?.isError || event.result?.details?.exitCode > 0) row.failed++;
+    else row.steps++;
+    row.stage = '整理结果';
+  });
+  observe('agent_end', (row, event) => {
+    row.state = event.success === true ? 'done' : 'stopped';
+    row.stage = row.state === 'done' ? '本轮已结束' : '本轮中断';
+  });
+
+  function expose(name, handler) {
+    api.registerGatewayMethod('pinkie.phone.' + name, async ({params, respond, client}) => {
+      try {
+        if (!allowed() || !client?.connect?.device?.id || !['openclaw-ios','openclaw-android'].includes(client.connect.client?.id)
+            || !visible(params?.session))
+          return respond(false, undefined, {code:'INVALID_REQUEST', message:'请检查配对和电脑端的手机访问开关。'});
+        const value = await handler(params);
+        respond(true, value);
+      } catch {
+        respond(false, undefined, {code:'INVALID_REQUEST', message:'暂时无法读取，请刷新作品列表。'});
+      }
+    }, {scope:'operator.approvals'});
+  }
+
+  expose('desk', ({session}) => {
+    const files = [];
+    for (const item of Object.values(store.load().items)) {
+      const version = item.versions.findLast(v => v.sessionKey === session);
+      if (!version) continue;
+      files.push({id:item.id, title:path.basename(item.title), kind:item.kind, size:version.size,
+        v:version.v, at:version.ts, run:version.runId || '', ready:Boolean(version.snapshot && version.size <= LIMITS.snapshotBytes), sha:version.sha256});
+    }
+    const tasks = [...turns.values()].reverse().filter(row => row.session === session)
+      .slice(0, 20).map(({session: _, ...row}) => row);
+    return {tasks, files:files.sort((a,b) => b.at - a.at).slice(0, 60)};
+  });
+  expose('chunk', async ({session, id, v, offset}) => {
+    if (typeof id !== 'string' || !/^[a-f0-9]{40}$/.test(id) || !Number.isSafeInteger(v) || v < 1) throw Error();
+    const item = store.item(id);
+    const version = item.versions.find(entry => entry.v === v && entry.sessionKey === session);
+    if (!version?.snapshot || version.size > LIMITS.snapshotBytes || !Number.isSafeInteger(offset)
+        || offset < 0 || offset >= version.size) throw Error();
+    const file = store.snapshotPath(id, v, extOf(item.path));
+    if (file !== version.snapshot || artifactId(await fs.promises.realpath(file)) !== artifactId(file)) throw Error();
+    const fd = await fs.promises.open(file, 'r');
+    try {
+      const stat = await fd.stat();
+      if (!stat.isFile() || stat.size !== version.size) throw Error();
+      const bytes = Buffer.alloc(Math.min(stat.size - offset, 256 * 1024));
+      if ((await fd.read(bytes, 0, bytes.length, offset)).bytesRead !== bytes.length) throw Error();
+      return {offset, data:bytes.toString('base64')};
+    } finally { await fd.close(); }
+  });
 }
