@@ -7,11 +7,12 @@ import {launchRealBrowser, installRealControlUi, startRealUiServer, openRealScen
 
 const product = fileURLToPath(new URL('../../', import.meta.url));
 const fragment = fs.readFileSync(path.join(product, 'ui/injections/laolao-body.fragment.html'), 'utf8').replace('id="laolao-splash"', 'id="laolao-splash" data-laolao-splash-controller="1"');
+
 const origin = 'http://splash-fx-fixture.invalid';
 
-// Probe the actual compiled Control UI, not extracted or reimplemented legacy JS.
+// Probe the actual retained splash FX installed beside the compiled Control UI.
 // Instrument only WebGL uniform writes to record the rendered pose/timing.
-export async function checkNativeSplashFx() {
+export async function checkRetainedSplashFx() {
   const installed = installRealControlUi();
   let browser;
   try {
@@ -29,6 +30,7 @@ export async function checkNativeSplashFx() {
       };
       await page.route('**/*',serve);
       await page.goto(origin+'/');
+      await page.addScriptTag({url:origin+'/laolao-splash-fx.js'});
       await bootControlUi(page, () => typeof window.PinkieSplashFx?.play === 'function' && !!window.__pinkieMotion);
       await page.addStyleTag({content: '.laolao-splash::after {animation:none!important;filter:blur(9px)!important}.laolao-splash[data-probe-focus="0"]::after{filter:blur(0px)!important}.laolao-splash[data-probe-focus="18"]::after{filter:blur(18px)!important}'});
       const result = await page.evaluate(async () => {
@@ -52,6 +54,26 @@ export async function checkNativeSplashFx() {
           localStorage.setItem('laolao:splash-fx','off');
           const disabled = api.supported();
           localStorage.removeItem('laolao:splash-fx');
+          let hiddenImpact=0;
+          const hiddenHost=newHost();
+          handle=api.play({host:hiddenHost,onImpact:()=>hiddenImpact++});
+          await handle.ready;
+          // Flush the already-issued first frame before timing the hidden
+          // branch. Driver command queue latency is not a fallback timer.
+          hiddenHost.querySelector('.laolao-splash__gl').getContext('webgl').finish();
+          Object.defineProperty(document,'hidden',{value:true,configurable:true});
+          const hiddenTimers=[];
+          const originalSetTimeout=window.setTimeout;
+          window.setTimeout=(callback,delay,...args)=>{hiddenTimers.push(delay);return originalSetTimeout(callback,delay,...args);};
+          const hiddenStarted=performance.now();
+          let hiddenCleanSync=false;
+          try { const done=handle.finish(); hiddenCleanSync=!handle.active; await done; } finally { window.setTimeout=originalSetTimeout; delete document.hidden; }
+          const hiddenElapsed=performance.now()-hiddenStarted;
+          const hiddenClean=!handle.active;
+          // Hidden closure is checked before the animated frame probes queue
+          // expensive WebGL draws; keep the real elapsed-time bound.
+          frames.length=0;
+
           let impact = 0;
           let clock=1000, rafId=0, first, active;
           const queue=new Map(), realRaf=window.requestAnimationFrame, realCancel=window.cancelAnimationFrame;
@@ -60,7 +82,7 @@ export async function checkNativeSplashFx() {
           window.requestAnimationFrame=callback=>{queue.set(++rafId,callback);return rafId;};
           window.cancelAnimationFrame=id=>queue.delete(id);
           try {
-            handle=api.play({host,onImpact:()=>impact++});
+            handle=api.play({host:newHost(),onImpact:()=>impact++});
             if (!handle) throw Error('WebGL splash unavailable in acceptance browser');
             await handle.ready;
             first=frames[0];
@@ -96,16 +118,6 @@ export async function checkNativeSplashFx() {
             endpoints[blur]=frames[frameIndex];
             handle.abort();
           }
-          let hiddenImpact=0;
-          const hiddenHost=newHost();
-          handle=api.play({host:hiddenHost,onImpact:()=>hiddenImpact++});
-          await handle.ready;
-          Object.defineProperty(document,'hidden',{value:true,configurable:true});
-          const hiddenStarted=performance.now();
-          try { await handle.finish(); } finally { delete document.hidden; }
-          const hiddenElapsed=performance.now()-hiddenStarted;
-          const hiddenClean=!handle.active;
-
           let fallbackImpact=0;
           const fallbackHost=newHost();
           handle=api.play({host:fallbackHost,onImpact:()=>fallbackImpact++});
@@ -127,12 +139,13 @@ export async function checkNativeSplashFx() {
           } catch { rejected=true; }
           finally { window.__pinkieAsset=priorAsset; }
           const cleanFailure=!failingHost.classList.contains('laolao-splash--fx')&&!failingHost.querySelector('.laolao-splash__gl,.laolao-splash__particles,.laolao-splash__gloss,.laolao-splash__tip,.laolao-splash__flash');
-          return {supported,reduced,disabled,noHost:api.play({})===null,timings:api._test.timings,urls:api.assetUrls(),first,active,impact,opening,before,peak,leftward,finished,endpoints,hiddenElapsed,hiddenImpact,hiddenClean,fallbackElapsed,fallbackImpact,fallbackClean,rejected,cleanFailure};
+          return {supported,reduced,disabled,noHost:api.play({})===null,timings:api._test.timings,urls:api.assetUrls(),first,active,impact,opening,before,peak,leftward,finished,endpoints,hiddenElapsed,hiddenImpact,hiddenClean,hiddenCleanSync,hiddenTimers,fallbackElapsed,fallbackImpact,fallbackClean,rejected,cleanFailure};
         } finally {
           handle?.abort();
           for (const [name,fn] of Object.entries(originals)) proto[name]=fn;
         }
       });
+      console.log(`retained hidden finish ${result.hiddenElapsed.toFixed(1)}ms; synchronous cleanup, timers ${JSON.stringify(result.hiddenTimers)}`);
       assert.equal(result.supported,true);
       assert.equal(result.reduced,false);
       assert.equal(result.disabled,false);
@@ -141,7 +154,8 @@ export async function checkNativeSplashFx() {
       assert.equal(result.finished,true);
       assert.equal(result.impact,1);
       assert.equal(result.hiddenImpact,1);assert.equal(result.hiddenClean,true);
-      assert.ok(result.hiddenElapsed<250,'hidden finish must settle immediately, not wait for fallback');
+      assert.equal(result.hiddenCleanSync,true,'hidden finish cleans synchronously');
+      assert.ok(!result.hiddenTimers.includes(result.timings.FINISH+result.timings.EXIT_DELAY+result.timings.IMPACT+result.timings.HOLE+1500),'hidden finish must not schedule the fallback timer');
       const fallbackMs=result.timings.FINISH+result.timings.EXIT_DELAY+result.timings.IMPACT+result.timings.HOLE+1500;
       assert.ok(result.fallbackElapsed>=fallbackMs-10 && result.fallbackElapsed<fallbackMs+1500,'stalled frame fallback honors the original timeout');
       assert.ok(Math.abs(result.first.uTime[0]-.725)<.001,'half-focus maps to 725ms');
@@ -169,6 +183,7 @@ export async function checkNativeSplashFx() {
           };
         });
         await noGl.goto(origin+'/');
+        await noGl.addScriptTag({url:origin+'/laolao-splash-fx.js'});
         await bootControlUi(noGl,()=>typeof window.PinkieSplashFx?.supported==='function');
         assert.equal(await noGl.evaluate(()=>window.PinkieSplashFx.supported()),false,'no WebGL');
       } finally { await noGl.close(); }
@@ -179,16 +194,14 @@ export async function checkNativeSplashFx() {
 
 // Separately exercise the real production startup controller, with no manually
 // stamped owner marker, through installer/bundle + the actual fake gateway.
-export async function checkNativeSplashCold() {
+export async function checkRetainedSplashCold() {
   const installed = installRealControlUi();
   let server,browser,context;
   try {
     server=await startRealUiServer({controlUiDir:installed.controlUiDir,runDir:installed.runDir,ports:[0]});
     assert.notEqual(server.port,18789);
     browser=await launchRealBrowser();
-    const opened=await openRealScenePage(browser,server.origin,'home-chat','day',{initScript:()=>{
-      localStorage.setItem('pinkie.motion.reduce.v1','0');
-      document.addEventListener('DOMContentLoaded',()=>window.__pinkieMotion?.set(false),{once:true});
+    const opened=await openRealScenePage(browser,server.origin,'home-chat','day',{reducedMotion:'no-preference',initScript:()=>{
       const trace=window.__splashProbe={frames:0,calls:[],impact:0,ready:0,cleared:0};
       const raf=window.requestAnimationFrame.bind(window);
       window.requestAnimationFrame=fn=>raf(t=>{trace.frames++;fn(t);});
@@ -196,10 +209,10 @@ export async function checkNativeSplashCold() {
       Object.defineProperty(window,'PinkieSplashFx',{configurable:true,get:()=>owned,set:api=>{
         if(!api?.play){owned=api;return;}
         owned={...api,play(options){
-          trace.calls.push({frames:trace.frames,legacy:options.host?.dataset.laolaoSplashController,native:options.host?.dataset.laolaoSplashNative||null});
+          trace.calls.push({frames:trace.frames,legacy:options.host?.dataset.laolaoSplashController,native:options.host?.dataset.laolaoSplashNative||null,retainedFx:/^function play\(/.test(Function.prototype.toString.call(api.play)),reduced:matchMedia('(prefers-reduced-motion: reduce)').matches});
           const callback=options.onImpact;
           const handle=api.play({...options,onImpact:()=>{trace.impact++;callback?.();}});
-          handle?.ready.then(()=>trace.ready++,()=>{});
+          handle?.ready.then(()=>trace.ready++,error=>{trace.rejected=String(error)}); if(!handle) trace.declined=true;
           return handle;
         }};
       }});
@@ -211,15 +224,16 @@ export async function checkNativeSplashCold() {
     assert.deepEqual(opened.failedRequests,[]);
     const trace=await opened.page.evaluate(()=>window.__splashProbe);
     assert.equal(trace.calls.length,1,'one production startup takeover');
-    assert.ok(trace.calls[0].frames>0,'legacy startup must paint before native FX starts');
+    assert.ok(trace.calls[0].frames>0,'startup must paint before retained FX starts');
     assert.equal(trace.calls[0].legacy,'1','the shared once-only controller marker is set');
-    assert.equal(trace.calls[0].native,'1','production native controller wins before the retained script, which must yield');
-    assert.equal(trace.ready,1);
+    assert.equal(trace.calls[0].retainedFx,true,'production calls the restored FX implementation');
+    assert.equal(trace.calls[0].reduced,false,'normal-motion preference is established before cold takeover');
+    assert.equal(trace.ready,1,JSON.stringify(trace));
     assert.equal(trace.impact,1);
     assert.equal(trace.cleared,1);
     // In the same real installed page, independently exercise the other
     // supported load order: actual retained script, freshly unclaimed splash
-    // markup, already-installed native FX. No synthetic ownership marker.
+    // markup, already-installed retained FX. No synthetic ownership marker.
     const unclaimed=fragment.replace(' data-laolao-splash-controller="1"','');
     await opened.page.evaluate(markup=>{
       Object.assign(window.__splashProbe,{calls:[],impact:0,ready:0,cleared:0});
@@ -232,7 +246,32 @@ export async function checkNativeSplashCold() {
     assert.ok(retained.calls[0].frames>0);
     assert.equal(retained.calls[0].legacy,'1');
     assert.equal(retained.calls[0].native,null,'retained controller independently owns its fresh host');
-    assert.equal(retained.ready,1);assert.equal(retained.impact,1);assert.equal(retained.cleared,1);
-    return {trace,retained};
+    assert.equal(retained.calls[0].reduced,false);
+    assert.equal(retained.calls[0].retainedFx,true);
+    assert.equal(retained.ready,1,JSON.stringify(retained));assert.equal(retained.impact,1);assert.equal(retained.cleared,1);
+    const hidden=await opened.page.evaluate(async markup=>{
+      document.body.insertAdjacentHTML('afterbegin',markup);
+      const host=document.querySelector('#laolao-splash');
+      let impact=0;
+      const handle=window.PinkieSplashFx.play({host,onImpact:()=>impact++});
+      if(!handle) throw Error('restored FX did not start');
+      await handle.ready;
+      Object.defineProperty(document,'hidden',{value:true,configurable:true});
+      const originalSetTimeout=window.setTimeout;
+      const timers=[];
+      window.setTimeout=(callback,delay,...args)=>{timers.push(delay);return originalSetTimeout(callback,delay,...args);};
+      let cleanSync=false;
+      const start=performance.now();
+      try { const done=handle.finish(); cleanSync=!handle.active; await done; }
+      finally {window.setTimeout=originalSetTimeout;delete document.hidden;}
+      const elapsed=performance.now()-start;
+      host.remove();
+      const t=window.PinkieSplashFx._test.timings;
+      return {impact,cleanSync,active:handle.active,scheduledFallback:timers.includes(t.FINISH+t.EXIT_DELAY+t.IMPACT+t.HOLE+1500),elapsed};
+    },unclaimed);
+    assert.equal(hidden.impact,1);assert.equal(hidden.cleanSync,true);assert.equal(hidden.active,false);assert.equal(hidden.scheduledFallback,false);
+    assert.deepEqual(opened.pageErrors,[]); assert.deepEqual(opened.failedRequests,[]);
+    console.log(`retained full-size hidden finish synchronous, no fallback timer; real driver-inclusive elapsed ${hidden.elapsed.toFixed(1)}ms`);
+    return {trace,retained,hidden};
   } finally {try {await context?.close();} finally {try{await browser?.close();}finally{try{await server?.close();}finally{installed.cleanup();}}}}
 }

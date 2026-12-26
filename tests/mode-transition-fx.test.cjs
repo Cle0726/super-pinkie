@@ -40,12 +40,12 @@ test('FX falls back to the old transition when it cannot animate', {timeout: 120
 });
 
 test('fragments and both installers carry the same splash revisions and use native FX', async () => {
-  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-splash.js'], 'assets': ['laolao-splash-mask.png', 'laolao-splash-plate.webp', 'laolao-splash-plate-soft.png', 'laolao-splash-char-soft.png']});
+  const head = require('./fixtures/shared-ui.cjs').sharedUi({'entries': ['laolao-splash-fx.js', 'laolao-splash.js'], 'assets': ['laolao-splash-mask.png', 'laolao-splash-plate.webp', 'laolao-splash-plate-soft.png', 'laolao-splash-char-soft.png']});
   assert.doesNotMatch(head, /laolao-splash\.css/);
   assert.doesNotMatch(head, /laolao-mode-transition-fx\.(?:js|css)/, 'no duplicate legacy FX owner');
   const {controlStyles}=await import('../tools/study-desk/control-assets.mjs');
   assert.match(await controlStyles('.laolao-mode-transition--fx'),/\.laolao-mode-transition--fx/);
-  assert.ok(!head.includes('laolao-splash-fx.js?v=@hash'), 'native startup FX is not registered twice; splash-fx.test.cjs proves compiled availability');
+  assert.ok(head.indexOf('laolao-splash-fx.js') < head.indexOf('laolao-splash.js'), 'retained startup FX loads before controller');
 });
 
 test('an unavailable or broken FX controller keeps the legacy transition path available', () => {
