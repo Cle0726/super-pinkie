@@ -20,7 +20,7 @@ const activity = (id, open) => `
     </div>
   </div>`;
 
-async function nativeToolStreamPage(t, {folded = false, history = false} = {}) {
+async function nativeToolStreamPage(t, {folded = false, history = false, liveRun = false} = {}) {
   let installed, server, browser, scene;
   t.after(async () => {
     try { await scene?.context.close(); } finally {
@@ -32,19 +32,42 @@ async function nativeToolStreamPage(t, {folded = false, history = false} = {}) {
   installed = H.installRealControlUi({repoRoot: root});
   server = await H.startRealUiServer({...installed, repoRoot: root, ports: [0]});
   browser = await H.launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
-  scene = await H.openRealScenePage(browser, server.origin, 'long-conversation', 'day', {lockPerfClock: true, timezoneId: 'UTC'});
+  // Resume reconciles the native registry against sessions.list. Seed its
+  // authoritative fake gateway before any startup RPC, rather than writing
+  // a transient client flag that the first persisted-final probe can undo.
+  const initScript = liveRun ? () => {
+    const runId = 'tool-stream-fixture-run';
+    let gateway;
+    Object.defineProperty(window, '__fake', {configurable: true, get: () => gateway, set: value => {
+      gateway = value;
+      gateway.state.activeRuns.add(runId);
+      window.__fakeRunStatus = {active: true, runId, phase: 'working', review: {phase: 'idle'},
+        continuations: {tier: 0, integrity: 0}, missing: []};
+    }});
+  } : null;
+  scene = await H.openRealScenePage(browser, server.origin, 'long-conversation', 'day',
+    {lockPerfClock: true, timezoneId: 'UTC', initScript});
   const {page} = scene;
   await H.assertRealPageLoaded(page);
   await page.waitForFunction(() => typeof window.__laolaoToolStream?.refresh === 'function');
-  await page.evaluate(markup => {
+  if (liveRun) {
+    // Wait for actual native/legacy gateway reconciliation to publish the
+    // run for this scene. The historical assistant remains the previous turn.
+    await page.waitForFunction(() => document.querySelector('openclaw-chat-pane')?.state?.connected
+      && typeof window.__laolaoStaleBusy?.backendHasActiveRun === 'function');
+    await page.evaluate(() => window.__laolaoStaleBusy.backendHasActiveRun(window.__fake.SK));
+    await page.waitForFunction(() => window.__fake.state.activeRuns.has('tool-stream-fixture-run')
+      && window.__pinkieActiveChatRuns?.get(window.__fake.SK) === true);
+  }
+  await page.evaluate(({markup, liveRun}) => {
     const wrapper = document.createElement('section');
     wrapper.style.cssText = 'position:fixed;top:80px;left:300px;width:640px;z-index:10000';
     wrapper.innerHTML = markup;
     document.body.append(wrapper);
     const sessionKey = new URLSearchParams(location.search).get('session');
-    window.__pinkieActiveChatRuns = new Map([[sessionKey, true]]);
-  }, '<button class="chat-send-btn--stop" data-tool-stream-fixture-stop>Stop</button>' +
-    (history ? activity('history-fixture', true) : '') + activity('current-fixture', !folded));
+    if (!liveRun) window.__pinkieActiveChatRuns = new Map([[sessionKey, true]]);
+  }, {liveRun, markup: '<button class="chat-send-btn--stop" data-tool-stream-fixture-stop>Stop</button>' +
+    (history ? activity('history-fixture', true) : '') + activity('current-fixture', !folded)});
   assert.equal(await page.locator('script[src*="laolao-tool-stream.js"]').count(), 0);
   return page;
 }
@@ -76,7 +99,7 @@ export async function assertNativeToolStreamRunRegistry(t) {
 }
 
 export async function assertNativeToolStreamSafety(t) {
-  const page = await nativeToolStreamPage(t, {folded: true, history: true});
+  const page = await nativeToolStreamPage(t, {folded: true, history: true, liveRun: true});
   // Instrument the actual compatibility refresh's deferred callback, not
   // unrelated native modules that also observe other parts of the UI.
   await page.evaluate(() => {
