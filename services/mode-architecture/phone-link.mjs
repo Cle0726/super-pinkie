@@ -3,6 +3,7 @@
 // 电脑当场发一次性凭证给它，用户不用扫码也不用输配对码。之后每台手机有自己的长期凭证。
 import {OPEN, TEXT, BINARY, CLOSE, encode, decode, safeCode, safeReason} from './phone-link-protocol.mjs';
 import {acceptE2EHello, loadOrCreateIdentity, parseE2EHello} from './phone-e2e-crypto.mjs';
+import {applyFirstPerson, planFirstPerson, renderFirstPerson} from './first-person.mjs';
 
 const MAX_PHONES = 8;
 const MAX_BUFFER = 32 * 1024 * 1024;
@@ -15,6 +16,55 @@ export function isPhoneConnect(data) {
   if (typeof data !== 'string') return false;
   let frame; try { frame = JSON.parse(data); } catch { return false; }
   return frame?.type === 'req' && frame.method === 'connect' && PHONE_APPS.has(frame.params?.client?.id) && Boolean(frame.params?.device?.id && frame.params.device.publicKey);
+}
+
+// 手机 App 直接显示网关发来的文字，这里是它们都要经过的地方：和电脑端一样把助手消息里的「我」换成「碧琪」。
+// 只改发给手机看的这一份，网关里的记录和模型看到的不变。任何一步出错都原样转发。
+const renderStreaming = text => applyFirstPerson(text, planFirstPerson(text, {partial: true}));
+
+function renderField(holder, key, render) {
+  const value = holder?.[key];
+  if (typeof value !== 'string') return false;
+  const next = render(value);
+  holder[key] = next;
+  return next !== value;
+}
+
+function renderMessage(message, render) {
+  if (message?.role !== 'assistant') return false;
+  let changed = renderField(message, 'text', render);
+  changed = renderField(message, 'content', render) || changed;
+  for (const part of Array.isArray(message.content) ? message.content : []) {
+    if (part?.type === 'text' || part?.type === 'output_text') changed = renderField(part, 'text', render) || changed;
+    else if (part?.type === 'thinking') changed = renderField(part, 'thinking', render) || changed;
+  }
+  return changed;
+}
+
+export function phoneDisplayFrame(data) {
+  if (!data.includes('我')) return data;
+  try {
+    const frame = JSON.parse(data);
+    const payload = frame?.payload;
+    if (!payload || String(payload.sessionKey || '').startsWith('agent:metre:')) return data;
+    let changed = false;
+    if (frame.type === 'event' && frame.event === 'chat') {
+      const streaming = payload.state === 'delta';
+      changed = renderMessage(payload.message, streaming ? renderStreaming : renderFirstPerson);
+      // deltaText 是增量，改过字以后对不上了：按协议的「整段替换」给
+      const full = payload.message?.content?.[0]?.text;
+      if (changed && typeof payload.deltaText === 'string' && typeof full === 'string') Object.assign(payload, {deltaText: full, replace: true});
+    } else if (frame.type === 'event' && frame.event === 'agent') {
+      if (payload.stream === 'assistant' || payload.stream === 'thinking') changed = renderField(payload.data, 'text', renderStreaming);
+    } else if (frame.type === 'event' && frame.event === 'session.message') {
+      changed = renderMessage(payload.message, renderFirstPerson);
+    } else if (frame.type === 'res') {
+      // 历史记录和还没说完的那一段
+      for (const message of Array.isArray(payload.messages) ? payload.messages : []) changed = renderMessage(message, renderFirstPerson) || changed;
+      changed = renderField(payload.inFlightRun, 'text', renderStreaming) || changed;
+    }
+    return changed ? JSON.stringify(frame) : data;
+  } catch { return data; }
 }
 
 export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = globalThis.WebSocket, onState = () => {}, minDelayMs = 1000, maxDelayMs = 15_000, pingMs = 30_000, isRevoked = async () => false, admit = isPhoneConnect, join, identity = loadOrCreateIdentity(), random = Math.random}) {
@@ -49,7 +99,7 @@ export function startPhoneLink({url, linkToken, gatewayUrl, WebSocketImpl = glob
     ws.addEventListener('message', event => {
       if (phones.get(channel) !== phone || phone.ws !== ws) return;
       if (socket?.bufferedAmount > MAX_BUFFER) { closePhone(channel, 4008, 'too slow'); return send(channel, CLOSE, JSON.stringify({code: 4008, reason: 'too slow'})); }
-      if (typeof event.data === 'string') sendToPhone(channel, phone, false, event.data);
+      if (typeof event.data === 'string') sendToPhone(channel, phone, false, phoneDisplayFrame(event.data));
       else sendToPhone(channel, phone, true, Buffer.from(event.data));
     });
     ws.addEventListener('close', event => {
