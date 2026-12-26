@@ -191,9 +191,9 @@ test('K4：仓库已清理 ui/runtime 历史分块，品牌文案由 cle-core �
   assert.equal(fs.existsSync(path.join(root, 'ui/runtime')), false);
 });
 
-test('K4：设置关于页与引擎台移除「第三方许可」UI，界面不出现任何第三方项目名', () => {
-  const js = read('ui/injections/laolao-metre-engine.js');
-  const css = read('ui/injections/laolao-metre-engine.css');
+test('K4：设置关于页与引擎台移除「第三方许可」UI，界面不出现任何第三方项目名', async () => {
+  const {metreEngineOwnerCode,metreEngineCss}=await import('./helpers/native-metre-engine.mjs');
+  const js=await metreEngineOwnerCode();const css=await metreEngineCss();
   assert.doesNotMatch(js, /NOTICES-BEGIN|NOTICES-END|mountNotices|pinkie:settings-notices|第三方许可|OpenClaw|T3 Tools/);
   assert.doesNotMatch(css, /\.pk-notices|第三方许可/);
   const settings = read('ui/injections/laolao-settings-user.js');

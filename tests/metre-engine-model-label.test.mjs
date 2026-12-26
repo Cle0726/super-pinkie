@@ -9,6 +9,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import {metreEngineCss,metreEngineOwnerCode} from './helpers/native-metre-engine.mjs';
 import {metrePage} from './helpers/metre-page.mjs';
 import {fileURLToPath} from 'node:url';
 
@@ -17,8 +18,7 @@ const read = name => fs.readFileSync(path.join(root, 'ui', 'injections', name), 
 
 async function loadEngine(t) {
   const page = await metrePage(t, () => !!window.Pinkie?.modelNameUtil && !!window.Pinkie?.metreEngineUpstream);
-  // The engine remains Product-owned; upstream labels now come from the native bridge.
-  await page.addScriptTag({content: read('laolao-metre-engine.js')});
+  assert.equal(await page.evaluate(()=>!!window.Pinkie?.metreEngine),true,'native engine owner ready');
   return slug => page.evaluate(value => window.Pinkie.metreEngineUpstream.modelLabel(value), slug);
 }
 
@@ -56,16 +56,16 @@ test('显示名不再以 provider 前缀开头，也不再带原始日期尾巴'
   }
 });
 
-test('发给后端的 modelId 保持原样：显示名只用在渲染，不写回 pref', () => {
-  const js = read('laolao-metre-engine.js');
+test('发给后端的 modelId 保持原样：显示名只用在渲染，不写回 pref', async () => {
+  const js=await metreEngineOwnerCode();
   // choose() 收到的 model 是 slug 本身；modelLabel 只出现在渲染模板里。
-  assert.match(js, /choose\(\{engine: [^}]*model: model\.slug/, 'the menu item still chooses the raw slug');
-  assert.doesNotMatch(js, /model:\s*modelLabel\(/, 'never send the pretty label back as the model id');
-  assert.doesNotMatch(js, /p\.model\s*=\s*modelLabel\(/, 'never overwrite pref.model with the label');
+  assert.match(js, /choose\(\{engine:[^}]*model:[\w$]+\.slug/, 'the menu item still chooses the raw slug');
+  assert.doesNotMatch(js, /model:[\w$]+\.modelLabel\(/, 'never send the pretty label back as the model id');
+  assert.doesNotMatch(js, /\.model=[\w$]+\.modelLabel\(/, 'never overwrite pref.model with the label');
 });
 
-test('底栏留白：滚动容器底部给最后一条消息留出空间，不和输入框上方的胶囊叠压', () => {
-  const css = read('laolao-metre-engine.css');
+test('底栏留白：滚动容器底部给最后一条消息留出空间，不和输入框上方的胶囊叠压', async () => {
+  const css=await metreEngineCss();
   // 引擎台的滚动区自己要有底部的空间，别只靠外层 .chat-thread 的 --metre-run-space。
   assert.match(css, /\.pk-eng-col \{[^}]*padding: [^;]*40px/, 'the engine column keeps its bottom padding');
   // Metre 原生对话的底部留白跟着底栏高度走（--metre-run-space 由 laolao-run-status.js 按输入框实高算）。

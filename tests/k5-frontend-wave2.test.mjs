@@ -46,8 +46,19 @@ test('mode menu hides stray dropdown arrow on unselected options', async () => {
   assert.ok(rules.some(r=>r.selector.includes('.laolao-mode-menu__option[aria-checked="false"] .laolao-mode-button__arrow')&&r.decl.display==='none'));
 });
 
-test('metre prompt binds hanging punctuation to previous character to prevent leading orphan comma', () => {
-  const js = read('ui/injections/laolao-metre-home.js');
-  assert.match(js, /NO_START\s*=\s*\/\^\[，。！？、；：/);
-  assert.match(js, /whiteSpace = 'nowrap'/);
+test('metre prompt binds hanging punctuation to previous character to prevent leading orphan comma', async t => {
+  const {nativeHomePage}=await import('./helpers/native-metre-home.mjs');
+  const page=await nativeHomePage(t);
+  const actual=await page.evaluate(()=>{
+    const home=__pinkieMetreHome, line=document.querySelector('.pk-metre-prompt__text');
+    const results=[];
+    for(let i=0;i<100;i++){
+      home.show();
+      const groups=[...line.querySelectorAll('[data-pk-no-break="1"]')];
+      results.push(...groups.map(g=>({text:g.textContent,whiteSpace:getComputedStyle(g).whiteSpace,children:g.children.length})));
+    }
+    return results;
+  });
+  assert.ok(actual.length>0,'real generated punctuation groups');
+  for(const group of actual){assert.ok(group.children>=2);assert.match(group.text,/[，。！？、；：）》」』】…—.,!?;:)]$/);assert.equal(group.whiteSpace,'nowrap');}
 });

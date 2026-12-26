@@ -30,17 +30,10 @@ async function fixture(t, width = 1440, reducedMotion) {
   });
   const file = name => fileURLToPath(new URL('../ui/injections/laolao-metre-' + name, import.meta.url));
   await page.addScriptTag({path: file('board.js')});
-  // Publish the real native prompt catalogue and stage effects before loading
-  // the retained Product home. The isolated fixture still exercises that
-  // legacy owner's synchronous interactions, so dispose the real native home
-  // and release its configurable ownership slot rather than faking a bridge.
+  // Same fixture and assertions, but exercise the actual compiled native home
+  // instead of disposing it for the retained legacy owner.
   await bootControlUi(page, () => !!window.PinkieMetreStage && !!window.Pinkie?.metreInteraction && !!window.LaolaoMetrePrompts?.categories?.length && typeof window.__pinkieMetreHome?.destroy === 'function' && document.documentElement.hasAttribute('data-pinkie-metre-interaction-native'));
-  assert.equal(await page.evaluate(() => {
-    window.__pinkieMetreHome.destroy();
-    return Reflect.deleteProperty(window, '__pinkieMetreHome');
-  }), true, 'release the disposed native home before mounting Product home');
-  await page.addScriptTag({path: file('home.js')});
-  assert.equal(await page.evaluate(() => typeof window.__pinkieMetreHome?.pickPrompt === 'function' && typeof window.__pinkieMetreHome?.destroy !== 'function'), true, 'the retained Product home owns the fixture');
+  assert.equal(await page.evaluate(() => typeof window.__pinkieMetreHome?.pickPrompt === 'function' && typeof window.__pinkieMetreHome?.destroy === 'function'), true, 'actual compiled native home owns the fixture');
   await page.addStyleTag({path: file('board.css')});
   await page.addStyleTag({content: await metreKeysCss()});
   await page.addStyleTag({path: file('skin.css')});

@@ -11,6 +11,9 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
 
+import {bootNativeMetreEngine,metreEngineCss,metreEngineEntry,mutateEngineLevels} from '../../tests/helpers/native-metre-engine.mjs';
+import {launchRealBrowser} from '../../tests/visual/lib/real-harness.mjs';
+process.env.PINKIE_IMAGE_UI_ENGINE ||= process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
@@ -47,7 +50,7 @@ const STUBS = `
 
 const engine = process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const channel = process.env.PINKIE_UI_CHANNEL;
-const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' && channel ? {channel} : {})});
+const browser = await launchRealBrowser(engine,playwright());
 const lines = [];
 const shot = async (p, name, width, height, extra) => {
   const file = name + '.png';
@@ -61,7 +64,7 @@ try {
     try {
       await p.setContent(page(night));
       await p.addScriptTag({content: STUBS});
-      await p.addStyleTag({content: read('laolao-metre-engine.css')});
+      await p.addStyleTag({content: await metreEngineCss()});
       await p.addStyleTag({content: read('laolao-metre-perm.css')});
       await p.addScriptTag({content: read('laolao-metre-perm.js')});
       await p.evaluate(() => {
