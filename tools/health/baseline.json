@@ -3,14 +3,14 @@
     "important": 3836,
     "importantIndirect": 2,
     "mutationObserverRefs": 8,
-    "mutationObservers": 10,
+    "mutationObservers": 7,
     "observeUnclear": 3,
     "setIntervalRefs": 5,
-    "setIntervals": 16,
+    "setIntervals": 14,
     "subtreeObserverCalls": 0,
-    "windowGlobals": 38,
+    "windowGlobals": 36,
     "windowGlobalsIndirect": 0,
-    "windowGlobalsPerFileSum": 41
+    "windowGlobalsPerFileSum": 38
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -185,7 +185,7 @@
     "ui/injections/laolao-head.fragment.html": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 50,
+      "lines": 48,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -832,49 +832,10 @@
       "windowGlobals": 3,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-workbench-code.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 822,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 1,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-workbench-term.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 232,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-workbench.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 2339,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 3,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 1,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 2,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/regions.json": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 208,
+      "lines": 205,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -895,8 +856,7 @@
     "ui/injections/laolao-resume.js": 2611,
     "ui/injections/laolao-settings-user.js": 1636,
     "ui/injections/laolao-sidebar.js": 2120,
-    "ui/injections/laolao-theme.css": 5387,
-    "ui/injections/laolao-workbench.js": 2339
+    "ui/injections/laolao-theme.css": 5387
   },
   "manualVersions": {
     "counts": {
