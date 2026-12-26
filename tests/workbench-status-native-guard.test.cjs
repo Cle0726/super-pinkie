@@ -1,30 +1,22 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-
-const source = fs.readFileSync(path.join(__dirname, '../ui/injections/laolao-workbench.js'), 'utf8');
-const start = source.indexOf('  /* ───────── 状态栏');
-const end = source.indexOf('  new MutationObserver', start);
-assert.ok(start > 0 && end > start);
-const script = new vm.Script(source.slice(start, end) + '\n({renderStatus, renderStatusSoon, statusFlash, fitStatus})');
+const {nativeStatusOwner}=require('./helpers/native-workbench-owners.cjs');
 
 function shell() {
   const noop = () => {};
   const el = () => ({append: noop, addEventListener: noop, dataset: {}});
-  const status = {replaceChildren(...children) { this.children = children; }};
+  const status = {replaceChildren(...children) { this.children = children; }, ownerDocument:{defaultView:{requestAnimationFrame:noop,cancelAnimationFrame:noop,setTimeout:noop,clearTimeout:noop},documentElement:{hasAttribute:noop,getAttribute:noop}}};
   return {
     window: {Pinkie: {}}, status, state: {mode: 'metre'}, document: {documentElement: {hasAttribute: noop, getAttribute: noop}},
     MODE_NAME: {metre: 'Metre'}, findTab: noop, el, icon: el, editor: null,
     heldOf: noop, langName: noop, absolute: noop, openView: noop, togglePanel: noop,
-    showQuick: noop, extraStatus: new Map(),
+    showQuick: noop, composer: noop, extraStatus: new Map(),
   };
 }
 
-test('old packages can render before the native status API loads', () => {
+test('old packages can render before the native status API loads', async () => {
   const env = shell();
-  const api = script.runInNewContext(env);
+  const api = await nativeStatusOwner(env);
   api.renderStatus();
   assert.equal(env.status.children.length, 2);
   const calls = [];
