@@ -142,9 +142,7 @@
         "laolao-metre-skin.css",
         "laolao-metre-board.css",
         "laolao-metre-board.js",
-        "laolao-metre-board-data.js",
-        "laolao-metre-perm.css",
-        "laolao-metre-perm.js"
+        "laolao-metre-board-data.js"
       ]
     },
     {
@@ -153,9 +151,7 @@
       "rootSelectors": [
         ".laolao-workbench"
       ],
-      "allowedCrossRegionCss": [
-        "laolao-study-desk.css"
-      ],
+      "allowedCrossRegionCss": [],
       "files": [
         "laolao-workbench.js",
         "laolao-workbench-term.js"
@@ -193,9 +189,7 @@
         ".laolao-startup-home",
         ".laolao-splash"
       ],
-      "allowedCrossRegionCss": [
-        "laolao-study-desk.css"
-      ],
+      "allowedCrossRegionCss": [],
       "files": [
         "laolao-companion.css",
         "laolao-companion.js",

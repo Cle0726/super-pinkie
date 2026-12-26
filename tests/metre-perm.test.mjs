@@ -1,14 +1,14 @@
 import {metreEngineCss} from './helpers/native-metre-engine.mjs';
-// 第五批「权限、计划、用量」前端的复发测试（ui/injections/laolao-metre-perm.js / .css）。真浏览器里跑：页面上只放原生的几个外壳节点
-// （按键行、openclaw-exec-approval 卡片）、假网关请求函数和本批两个文件。
+// 第五批「权限、计划、用量」前端的复发测试（真实编译内核的 Metre 权限 owner）。真浏览器里跑：页面上只放原生的几个外壳节点
+// （按键行、openclaw-exec-approval 卡片）、假网关请求函数和实际编译的原生 owner 与样式。
 // 改前（a4d141bf）：没有这两个文件，Metre 下没有放手程度 / 先出方案 / 状态键，审批卡是原生英文标题、只露第一条，
 // Metre 会话的审批不提醒（laolao-run-notify.js 的会话正则没有 metre），额度用完不会到点接着做——下面每条都失败。
 import {after, test} from 'node:test';
-import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {bootMetrePermFixture,permFixtureOrigin} from './helpers/native-perm-fixture.mjs';
 
 const inj = (f) => fileURLToPath(new URL('../ui/injections/' + f, import.meta.url));
 const read = (f) => fs.readFileSync(inj(f), 'utf8');
@@ -17,7 +17,7 @@ const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 // 起不来就跟以前一样让这个测试失败，不改成跳过。
 let sharedBrowserPromise = null;
 function sharedBrowser() {
-  sharedBrowserPromise ??= launchRealBrowser(engine,playwright());
+  sharedBrowserPromise ??= launchRealBrowser(engine);
   return sharedBrowserPromise;
 }
 const launch = async () => {
@@ -54,7 +54,7 @@ const VARS = `
   html[data-laolao-mode=metre][data-pinkie-night]{--metre-bg:#151514;--metre-surface:#232321;--metre-text:#ECEAE4;--metre-muted:#918D84;--metre-line:#272725;--metre-line-strong:#393835;--metre-hover:#1F1F1D;--metre-danger:#D0705A;--metre-cobalt:#8496E6}
   body{margin:0;background:var(--metre-bg,#fff)}`;
 
-const page0 = (mode, night) => `<!doctype html><html data-laolao-mode="${mode}"${night ? ' data-pinkie-night' : ''}><head><style>${VARS}</style></head><body>
+const page0 = (mode, night) => `<!doctype html><html data-laolao-mode="${mode}"${night ? ' data-pinkie-night' : ''}><head><style>${VARS}</style></head><body><openclaw-app hidden></openclaw-app>
 <div class="chat-main"><openclaw-chat-pane></openclaw-chat-pane><div class="agent-chat__input"><div class="agent-chat__composer-footer">
 <div class="agent-chat__composer-controls" style="display:flex;gap:4px"><button class="pk-eng-chip"><span class="pk-eng-chip__name">Metre</span></button></div></div></div></div>
 <openclaw-exec-approval><div class="exec-approval-card"><div class="exec-approval-header"><div><div class="exec-approval-title">Exec approval needed</div><div class="exec-approval-sub">expires in 2m</div></div><div class="exec-approval-queue">3 pending</div></div>
@@ -97,15 +97,15 @@ const STUBS = (sk) => `
 const gw = (event, payload) => `window.dispatchEvent(new CustomEvent('pinkie:gateway-event', {detail: {event: ${JSON.stringify(event)}, payload: ${JSON.stringify(payload)}}}))`;
 
 // now：把页面里的「现在」钉在这一刻（UTC 时区），跟跑测试的钟点无关；定时器照常走
-async function open(browser, {mode = 'metre', night = false, sk = SK, clock = false, width = 1024, height = 760, now = null} = {}) {
+async function open(browser, {mode = 'metre', night = false, sk = SK, clock = false, width = 1024, height = 760, now = null, nativeApproval = false, fakeModal = false, staticComposer = false} = {}) {
   const p = await browser.newPage({viewport: {width, height}, ...(now != null ? {timezoneId: 'UTC'} : {})});
   if (clock) await p.clock.install();
   if (now != null) await p.clock.setFixedTime(now);
-  await p.setContent(page0(mode, night));
+  await permFixtureOrigin(p,page0(mode,night));
   await p.addScriptTag({content: STUBS(sk)});
-  await p.addStyleTag({content: await metreEngineCss()});   // 按键外形（.pk-eng-chip）是引擎台的样式，真页面上也是它
-  await p.addStyleTag({content: read('laolao-metre-perm.css')});
-  await p.addScriptTag({content: read('laolao-metre-perm.js')});
+  await p.addStyleTag({content:await metreEngineCss()});
+  if(fakeModal)await p.addScriptTag({content:FAKE_MODAL});
+  await bootMetrePermFixture(p,{nativeApproval,staticComposer});
   return p;
 }
 // 装了假时钟以后 waitForFunction 的轮询也停了：每次推进 50ms 假时间再看一次
@@ -183,10 +183,10 @@ test(`R1 / U3: a session that started on an earlier day shows its start with the
 test(`P1 / P4 / N1: approval card in Metre gets a Chinese title, lists the others with their own buttons, and a Metre approval reminds (${engine})`, {timeout: 60_000}, async () => {
   const browser = await launch();
   try {
-    const p = await open(browser);
+    const p = await open(browser,{nativeApproval:true});
     await p.evaluate(() => {
       const mk = (id, cmd, sk) => ({id, kind: 'exec', request: {command: cmd, sessionKey: sk}, createdAtMs: 1, expiresAtMs: Date.now() + 120e3});
-      document.querySelector('openclaw-exec-approval').props = {queue: [mk('a1', 'npm test', 'agent:metre:dashboard:t1'), mk('a2', 'rm -rf build', 'agent:metre:dashboard:t2'), {id: 'p3', kind: 'plugin', pluginTitle: '读邮箱', request: {sessionKey: 'agent:metre:dashboard:t1', allowedDecisions: ['allow-once', 'deny']}, createdAtMs: 1, expiresAtMs: Date.now() + 1e5}]};
+      document.querySelector('openclaw-exec-approval').props = {queue: [mk('a1', 'npm test', 'agent:metre:dashboard:t1'), mk('a2', 'rm -rf build', 'agent:metre:dashboard:t2'), {id: 'p3', kind: 'plugin', pluginTitle: '读邮箱', request: {sessionKey: 'agent:metre:dashboard:t1', allowedDecisions: ['allow-once', 'deny']}, createdAtMs: 1, expiresAtMs: Date.now() + 1e5}], onDecision:()=>{}, onDecideFor:(id,decision)=>window.__laolaoSidebar.gwRequest((id==='p3'?'plugin':'exec')+'.approval.resolve',{id,decision})};
     });
     await p.evaluate(gw('exec.approval.requested', {id: 'a2', request: {command: 'rm -rf build', sessionKey: 'agent:metre:dashboard:t2'}}));
     await p.waitForSelector('.pk-perm-q');
@@ -233,8 +233,7 @@ for (const mode of ['metre', 'classic']) {
   test(`P1: in ${mode} the approval dialog is ${mode === 'metre' ? 'centred by layout (no half-pixel translate)' : 'left as native'} (${engine})`, {timeout: 60_000}, async () => {
     const browser = await launch();
     try {
-      const p = await open(browser, {mode, clock: true});
-      await p.addScriptTag({content: FAKE_MODAL});
+      const p = await open(browser, {mode, clock: true, fakeModal: true});
       await p.evaluate(() => window.dispatchEvent(new CustomEvent('pinkie:gateway-event', {detail: {event: 'exec.approval.requested', payload: {id: 'a1', request: {command: 'npm test', sessionKey: 'agent:metre:dashboard:t1'}}}})));
       await elapse(p, 1200);
       const r = await p.evaluate(() => {
@@ -293,17 +292,15 @@ test(`P1: approval buttons stay filled although the theme forces glass on .btn, 
   const browser = await launch();
   try {
     for (const night of [false, true]) {
-      const p = await open(browser, {night});
+      const p = await open(browser, {night,nativeApproval:true,now:NOON});
       await p.addStyleTag({content: THEME_BTN});
       await p.evaluate(() => {
         const row = document.createElement('a'); row.className = 'sidebar-recent-session'; row.dataset.sessionKey = 'agent:metre:dashboard:t2';
         row.innerHTML = '<span class="sidebar-recent-session__name">harness</span><span class="sidebar-recent-session__time">刚刚</span>';
         document.body.prepend(row);
-        const meta = document.createElement('div'); meta.className = 'exec-approval-meta';
-        meta.innerHTML = [['代理', 'metre'], ['CWD', '~/demo'], ['安全', 'allowlist'], ['询问策略', 'on-miss']].map(([k, v]) => `<div class="exec-approval-meta-row"><span>${k}</span><span>${v}</span></div>`).join('');
-        document.querySelector('.exec-approval-actions').before(meta);
-        const mk = (id, cmd, sk) => ({id, kind: 'exec', request: {command: cmd, sessionKey: sk}, createdAtMs: 1, expiresAtMs: Date.now() + 120e3});
-        document.querySelector('openclaw-exec-approval').props = {queue: [mk('a1', 'npm test', 'agent:metre:dashboard:t1'), mk('a2', 'rm -rf build', 'agent:metre:dashboard:t2')]};
+        const mk = (id, cmd, sk) => ({id, kind: 'exec', request: {command: cmd, ...(sk?{sessionKey:sk}:{agentId:'metre',cwd:'~/demo',security:'allowlist',ask:'on-miss'})}, createdAtMs: 1, expiresAtMs: Date.now() + 120e3});
+        document.querySelector('openclaw-exec-approval').props = {queue: [mk('a1', 'npm test', null), mk('a2', 'rm -rf build', 'agent:metre:dashboard:t2')],onDecision:()=>{},onDecideFor:()=>{}};
+
       });
       await p.evaluate(gw('exec.approval.requested', {id: 'a2', request: {command: 'rm -rf build', sessionKey: 'agent:metre:dashboard:t2'}}));
       await p.waitForSelector('.pk-perm-q');
@@ -319,7 +316,7 @@ test(`P1: approval buttons stay filled although the theme forces glass on .btn, 
         return {btns, cobalt: v('--metre-cobalt'), card: getComputedStyle(document.querySelector('.exec-approval-card')).backgroundColor,
           meta: [...document.querySelectorAll('.exec-approval-meta-row')].map((row) => [...row.children].map((c) => c.dataset.pkZh || c.textContent.trim())),
           who: [...document.querySelectorAll('.pk-perm-q__who')].map((e) => e.textContent.trim()),
-          sub: getComputedStyle(document.querySelector('.exec-approval-sub'), '::after').content,
+          sub: JSON.stringify(document.querySelector('.exec-approval-sub').textContent.trim()),
           qEdge: getComputedStyle(document.querySelector('.exec-approval-queue')).borderTopColor,
           qYes: (() => { const c = getComputedStyle(document.querySelector('.pk-perm-q__btn--yes')); return {bg: c.backgroundColor, edge: c.borderTopColor, color: c.color}; })()};
       });
@@ -385,7 +382,7 @@ test(`other modes are untouched, and Metre text on these keys and popovers is at
 test(`the visual order is fixed even when the Metre engine key is inserted later (${engine})`, {timeout: 60_000}, async () => {
   const browser = await launch();
   try {
-    const p = await open(browser, {clock: true});
+    const p = await open(browser, {clock: true,staticComposer:true});
     await p.addStyleTag({content: read('laolao-metre-skin.css')});
     await p.evaluate(() => { document.querySelector('.agent-chat__composer-controls > .pk-eng-chip').remove(); return window.PinkieMetrePerm.refresh(); });
     await p.waitForSelector('.pk-perm-chips');
