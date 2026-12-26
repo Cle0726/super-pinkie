@@ -39,6 +39,13 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
     const call = r.calls.get(e.callId) || {at:now()-Math.max(0,Number(e.durationMs)||0)};
     call.outcome = e.outcome;
     if(Number.isSafeInteger(e.requestPayloadBytes) && e.requestPayloadBytes>=0) call.bytes=e.requestPayloadBytes;
+    const u = e.usage && typeof e.usage === 'object' ? e.usage : e;
+    const inp = Number(u.inputTokens ?? u.prompt_tokens ?? u.input);
+    const out = Number(u.outputTokens ?? u.completion_tokens ?? u.output);
+    const cached = Number(u.cachedTokens ?? u.cached_tokens ?? u.cacheRead);
+    if (Number.isFinite(inp) && inp >= 0) call.inputTokens = Math.round(inp);
+    if (Number.isFinite(out) && out >= 0) call.outputTokens = Math.round(out);
+    if (Number.isFinite(cached) && cached >= 0) call.cachedTokens = Math.round(cached);
     r.calls.set(e.callId,call);
   });
   listen('after_tool_call', (r,e,ctx) => {
@@ -76,8 +83,15 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
     }
     const at=now();
     const measured=calls.filter(c=>c.bytes!==undefined);
+    const tokCalls=calls.filter(c=>c.inputTokens!==undefined || c.outputTokens!==undefined);
+    const tokenStats=tokCalls.length ? {
+      inputTokens: tokCalls.reduce((s,c)=>s+(c.inputTokens||0),0),
+      outputTokens: tokCalls.reduce((s,c)=>s+(c.outputTokens||0),0),
+      cachedTokens: tokCalls.reduce((s,c)=>s+(c.cachedTokens||0),0),
+    } : {};
     const summary = {reads:r.reads,repeats:r.repeats,commands:r.commands,batches:r.batches,
       measured:measured.length,requestBytes:measured.reduce((total,c)=>total+c.bytes,0),
+      ...tokenStats,
       at, elapsedMs:at-r.start, calls:calls.length, peak60s:peak,
       errors:calls.filter(c=>c.outcome==='error').length, unfinished:calls.filter(c=>!c.outcome).length,
       tools:r.tools, computer:r.computer, batchSteps:r.batchSteps, toolErrors:r.failures, unconfirmed:r.unconfirmed};

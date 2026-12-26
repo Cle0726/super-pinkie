@@ -148,8 +148,8 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
   }
 
   function activeSurface(params) {
-    // 用户接管或显式要主屏幕时，始终传主屏幕，保证点击坐标 100% 对应桌面。
-    if (control || params.source === 'desktop' || !working || working.ended) return {kind: 'desktop', tag: 'desktop'};
+    // 默认传主屏；仅观看者主动选择聚焦时才裁成目标窗口。接管优先于聚焦。
+    if (control || params.source !== 'focus' || !working) return {kind: 'desktop', tag: 'desktop'};
     const target = working.target;
     if (target?.kind === 'browser' && browserShot) return {kind: 'browser', tag: 'browser'};
     if (target?.kind === 'window') return {kind: 'window', pid: target.pid, window_id: target.window_id, tag: `win:${target.pid}:${target.window_id}`};
@@ -181,6 +181,10 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
         if (!got.same) Object.assign(view, {hash: got.hash, frame: got});
       }).finally(() => { view.busy = null; });
       await view.busy;
+      // Ownership may change during a slow window capture. Never expose that
+      // stale window as a tappable desktop.
+      check();
+      if (activeSurface(params).tag !== surface.tag) continue;
       const {hash, data, width, height, screenWidth, screenHeight, source} = view.frame;
       if (params.after !== hash) return {id: hash, mime: 'image/jpeg', width, height, screenWidth, screenHeight, ...(source ? {source} : {}), data};
       if (now() >= until) return {id: hash, unchanged: true};

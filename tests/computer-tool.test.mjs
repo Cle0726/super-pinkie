@@ -100,3 +100,31 @@ test('Windows: a stale handle cannot deliver a different window to the planner',
   assert.equal(out.isError,true);
   assert.doesNotMatch(out.content[0].text,/wrong window/);
 });
+
+test('Windows: run_steps defaults observe.include_screenshot to false and strips unlabeled UIA noise containers', async () => {
+  const {jobs, computer} = tool({
+    text: 'done',
+    data: {tree_markdown: [
+      '- Pane "" [id=1]',
+      '  - Group ""',
+      '  - Custom "" [bounds=0,0,10,10]',
+      '  - [4] Button "保存草稿"',
+      '  - Text "已保存 1 次"',
+    ].join('\n')},
+  });
+  const out = await computer.execute('b1', {
+    action: 'run_steps',
+    arguments: {pid: 1, window_id: 2, steps: [{tool: 'click'}], observe: {}},
+  });
+  assert.equal(jobs[0].job.args.observe.include_screenshot, false);
+  assert.match(out.content[0].text, /\[4\] Button "保存草稿"/);
+  assert.match(out.content[0].text, /Text "已保存 1 次"/);
+  assert.doesNotMatch(out.content[0].text, /Pane ""|Group ""|Custom ""/);
+
+  // Explicit include_screenshot: true is always preserved
+  await computer.execute('b2', {
+    action: 'run_steps',
+    arguments: {pid: 1, window_id: 2, steps: [{tool: 'click'}], observe: {include_screenshot: true}},
+  });
+  assert.equal(jobs[1].job.args.observe.include_screenshot, true);
+});
