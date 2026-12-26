@@ -16,7 +16,7 @@ concurrency: {group: "phone-e2e-${{ github.ref }}", cancel-in-progress: true}
 jobs:
   phone:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 70
     env:
       WORK: /tmp/phone-e2e
       NIGHT: ${{ inputs.night || false }}
@@ -90,7 +90,7 @@ jobs:
           target: google_apis
           profile: pixel_6
           disable-animations: true
-          script: python3 tools/phone-e2e/drive.py "$WORK" "$WORK/app.apk"
+          script: python3 tools/phone-e2e/walk.py "$WORK" "$WORK/app.apk"
       - if: always()
         run: rm -f "$WORK"/*.key; tail -60 "$WORK/gateway.log" "$WORK/stack.log" || true
       - if: always()

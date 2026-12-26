@@ -34,6 +34,8 @@ async function answer({said, called}) {
   if (said.includes('【确认卡】')) return {text: '作品已经发出去了。'};
   if (said.includes('tell me slowly')) return {pieces: ['开头一句。', '第二句。', '第三句。', '第四句。', '第五句。', '第六句。', '第七句。', '最后一句。'], everyMs: 2500};
   if (said.includes('are you back')) return {text: '我回来了。'};
+  if (said.includes('make a file')) return called ? {text: '文件写好了。'} : {tool: 'write', args: {path: 'pinkie-note.md', content: '# 参赛说明\n\n- 第一条\n- 第二条\n'}};
+  if (said.includes('long answer')) return {text: ['第一段：这是一段比较长的回复，用来看气泡换行、左右留白和滚动。'.repeat(3), '- 列表第一项\n- 列表第二项\n- 列表第三项', '```js\nconst a = \'一行很长很长很长很长很长很长很长很长很长很长很长很长很长很长的代码\';\n```', '中间段落。'.repeat(40), '最后一段。'].join('\n\n')};
   if (said.includes('pick for me')) return called ? {text: '等你选。'} : {tool: 'ask_user', args: {question: '先做哪个？', options: [{label: '海报'}, {label: '视频'}]}};
   if (said.includes('use the computer') && called < 40) { await new Promise(resolve => setTimeout(resolve, 2500)); return {tool: 'computer', args: {action: 'get_desktop_state', arguments: {}}}; }
   return {text: '知道了。'};
