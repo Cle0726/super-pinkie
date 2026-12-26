@@ -331,3 +331,47 @@ test('reset cancels a pending pointer read without restarting desktop capture', 
   assert.equal((await live.status({},phone)).working,null);
   assert.equal((await live.frame({},phone)).data, 'jpeg-a');
 });
+
+test('desktop session holds ambient halo from the first read-only driver call until agent_end or takeover', async () => {
+  const events = [];
+  const halo = {
+    acquire: k => { events.push(['acquire', k]); return true; },
+    release: k => { events.push(['release', k]); },
+    cue: k => { events.push(['cue', k]); },
+  };
+  const slot = {}, hooks = new Map();
+  const api = {
+    registerGatewayMethod() {},
+    on: (name, fn) => hooks.set(name, fn),
+  };
+  const live = registerLiveScreen(api, {slot, worker: {stop() {}, async run() { return {ok: true}; }}, halo});
+
+  // Listing saved flows does not drive the desktop, so it must not light the halo.
+  await hooks.get('before_tool_call')({toolName: 'computer_flow', params: {do: 'flows'}}, {sessionKey: 'agent:main:pinkie-phone'});
+  assert.deepEqual(events, []);
+
+  // Even a read-only computer observation lights and holds the halo immediately.
+  await hooks.get('before_tool_call')({toolName: 'computer', params: {action: 'get_window_state'}}, {sessionKey: 'agent:main:pinkie-phone'});
+  hooks.get('after_tool_call')({toolName: 'computer'});
+  assert.deepEqual(events, [['acquire', 'live-session:agent:main:pinkie-phone']]);
+
+  // Between steps (after_tool_call -> thinking -> next tool), halo stays held until agent_end.
+  await hooks.get('before_tool_call')({toolName: 'computer', params: {action: 'run_steps'}}, {sessionKey: 'agent:main:pinkie-phone'});
+  hooks.get('after_tool_call')({toolName: 'computer'});
+  hooks.get('agent_end')({success: true}, {sessionKey: 'agent:main:pinkie-phone'});
+  assert.deepEqual(events, [
+    ['acquire', 'live-session:agent:main:pinkie-phone'],
+    ['acquire', 'live-session:agent:main:pinkie-phone'],
+    ['release', 'live-session:agent:main:pinkie-phone'],
+  ]);
+
+  // Phone takeover cancels the halo immediately even mid-turn.
+  events.length = 0;
+  await hooks.get('before_tool_call')({toolName: 'computer_flow', params: {do: 'run', steps: [{op: 'windows'}]}}, {sessionKey: 'agent:main:pinkie-phone'});
+  live.control({action: 'take'}, phone);
+  assert.deepEqual(events, [
+    ['acquire', 'live-session:agent:main:pinkie-phone'],
+    ['release', 'live-session:agent:main:pinkie-phone'],
+    ['cue', 'stop'],
+  ]);
+});
