@@ -59,9 +59,50 @@ function initScript(list,preview,restore,state) {
   return new Function(`
 Object.defineProperty(window,'__fakeSeedHistory',{configurable:true,get:()=>${JSON.stringify(history)},set(){}});
 window.__calls=[];
+// Seed the fake gateway, not just the pane: resume's persisted-final
+// reconciliation correctly clears a local run whenever sessions.list says idle.
+const activeRun=${JSON.stringify(state.chatRunId||null)};
+if(activeRun){
+  let gateway;
+  Object.defineProperty(window,'__fake',{configurable:true,get:()=>gateway,set:value=>{
+    gateway=value;
+    gateway.state.activeRuns.add(activeRun);
+    window.__fakeRunStatus={active:true,runId:activeRun,phase:'working',review:{phase:'idle'},continuations:{tier:0,integrity:0},missing:[]};
+  }});
+}
 window.__resp={'pinkie.checkpoint.list':${JSON.stringify(list)},'pinkie.checkpoint.preview':${JSON.stringify(preview)},'pinkie.checkpoint.restore':${JSON.stringify(restore)}};
 let restored=false;
-const patch=Cls=>{if(!Cls?.prototype||Cls.prototype.__ckptFixture)return;const orig=Cls.prototype.send;Cls.prototype.send=function(data){let f;try{f=JSON.parse(data)}catch{};if(f?.type==='req'&&(Object.hasOwn(window.__resp,f.method)||(f.method==='chat.history'&&restored))){window.__calls.push({method:f.method,params:f.params});const payload=f.method==='chat.history'?{sessionKey:f.params.sessionKey,messages:${JSON.stringify(history.slice(0,2))},hasMore:false,totalMessages:2}:window.__resp[f.method];if(f.method==='pinkie.checkpoint.restore'&&payload?.ok){restored=true;window.__resp['pinkie.checkpoint.list']={ok:true,running:false,turns:[]};}Promise.resolve().then(()=>this._raw({type:'res',id:f.id,ok:true,payload}));return;}return orig.call(this,data)};Cls.prototype.__ckptFixture=true;};
+window.__ckptHistoryPending=new Set();
+window.__ckptInitialPageRead=false;
+const patch=Cls=>{
+  if(!Cls?.prototype||Cls.prototype.__ckptFixture)return;
+  const orig=Cls.prototype.send,raw=Cls.prototype._raw;
+  Cls.prototype._raw=function(frame){
+    const paged=window.__ckptHistoryPending.delete(frame?.id);
+    if(paged&&frame?.ok&&!restored)window.__ckptInitialPageRead=true;
+    return raw.call(this,frame);
+  };
+  Cls.prototype.send=function(data){
+    let f;try{f=JSON.parse(data)}catch{};
+    if(f?.type==='req'&&f.method==='chat.history'&&Number.isInteger(f.params?.offset)){
+      window.__ckptHistoryPending.add(f.id);
+    }
+    if(f?.type==='req'&&(Object.hasOwn(window.__resp,f.method)||(f.method==='chat.history'&&restored))){
+      window.__calls.push({method:f.method,params:f.params});
+      const payload=f.method==='chat.history'?{sessionKey:f.params.sessionKey,messages:${JSON.stringify(history.slice(0,2))},hasMore:false,totalMessages:2}:window.__resp[f.method];
+      if(f.method==='pinkie.checkpoint.restore'&&payload?.ok){
+        restored=true;
+        // Every real server reader must observe the same restored transcript.
+        window.__fake.state.history.splice(2);
+        window.__resp['pinkie.checkpoint.list']={ok:true,running:false,turns:[]};
+      }
+      Promise.resolve().then(()=>this._raw({type:'res',id:f.id,ok:true,payload}));
+      return;
+    }
+    return orig.call(this,data);
+  };
+  Cls.prototype.__ckptFixture=true;
+};
 let cur=window.WebSocket;Object.defineProperty(window,'WebSocket',{configurable:true,get:()=>cur,set:v=>{patch(v);cur=v}});
 `);
 }
@@ -74,11 +115,33 @@ async function open({key=KEY,list=LIST,preview=PREVIEW,restore=RESTORE,state={},
     if(css)await page.addStyleTag({content:css});
     await page.waitForFunction(()=>window.__calls.some(c=>c.method==='pinkie.checkpoint.list'));
     await page.waitForFunction(count=>document.querySelectorAll('.pinkie-ckpt').length===count,(list.turns||[]).length);
-    if(Object.keys(state).length) await page.evaluate(state=>{
-      const pane=document.querySelector('openclaw-chat-pane');
-      Object.assign(pane.state,state);
-      pane.requestUpdate();
-    },state);
+    await page.waitForFunction(()=>document.querySelector('openclaw-chat-pane')?.state?.connected
+      && !document.querySelector('openclaw-chat-pane')?.state?.chatLoading);
+    // Complete the real initial persisted-terminal reconciliation before the
+    // checkpoint interaction. The harness freezes Date.now, so this ordinary
+    // probe's existing cadence remains frozen too; no RPC is suppressed.
+    if(!state.chatRunId){
+      await page.waitForFunction(()=>typeof window.__laolaoTerminalSync?.reconcile==='function');
+      await page.evaluate(()=>window.__laolaoTerminalSync.reconcile());
+      await page.waitForFunction(()=>window.__ckptInitialPageRead&&window.__ckptHistoryPending.size===0);
+      await page.evaluate(()=>document.querySelector('openclaw-chat-pane')?.updateComplete);
+    }
+    if(state.chatRunId){
+      await page.waitForFunction(()=>document.querySelector('openclaw-chat-pane')?.state?.connected
+        && [...window.__fake.state.sockets].some(socket=>socket.readyState===1&&socket.subscribedSessions));
+      // The running server has not emitted a terminal event. Establish the
+      // pane's local run through the real gateway handler, with no new reply
+      // content, so the original checkpoint/history fixture remains intact.
+      await page.evaluate(({runId,key})=>{
+        for(const socket of window.__fake.state.sockets){
+          if(socket.readyState!==1||!socket.subscribedSessions)continue;
+          socket._event('agent',{sessionKey:key,runId,stream:'lifecycle',data:{phase:'start'}});
+          socket._event('chat',{sessionKey:key,runId,state:'delta',message:{role:'assistant',content:[]}});
+        }
+      },{runId:state.chatRunId,key});
+      await page.waitForFunction(runId=>window.__fake.state.activeRuns.has(runId)
+        && document.querySelector('openclaw-chat-pane')?.state?.chatRunId===runId,state.chatRunId);
+    }
     // The previous standalone fixture passed read-only keys directly to the
     // old renderer. Exercise an actual native pane render at each equivalent
     // key, synchronously, before the enclosing harness route reasserts its
@@ -125,6 +188,11 @@ test('跑完且 list 里有的轮才有键；每轮只在最后一条回答上�
     await page.focus('#before');
     await page.keyboard.press(TAB);
     assert.equal(await page.evaluate(() => document.activeElement.closest('.pinkie-ckpt')?.dataset.entryId), 'E-a1');
+    // WebKit can report the focus change before committing the :focus-within style.
+    await page.waitForFunction(()=>{
+      const key=document.querySelector('.pinkie-ckpt[data-entry-id="E-a1"]');
+      return key?.contains(document.activeElement)&&getComputedStyle(key).opacity==='1';
+    });
     assert.equal(await page.$eval('.pinkie-ckpt[data-entry-id="E-a1"]', n => getComputedStyle(n).opacity), '1', 'focus-within 时键要显出来');
   } finally { await close(); }
 });
