@@ -23,6 +23,8 @@ import {isInternalExecutionSession, resolveGatewayCliEntry} from './mode-constan
 import {runtimeDist} from './session-titles.mjs';
 
 export const OFFICIAL_BASE = 'https://api.cle0726.cv';
+// 全链路测试用本机的假服务；只认回环地址，不能把登录引到别处。
+export const officialBase = () => (/^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(String(process.env.PINKIE_OFFICIAL_LOCAL || '')) ? process.env.PINKIE_OFFICIAL_LOCAL : OFFICIAL_BASE);
 const TOKEN_NAME = '碧琪';
 const STATE_FILE = 'pinkie-official.json';
 // 登录后默认用哪个，按顺序取账号里有的第一个（用户 12-23 定 hy4-flash，手机和电脑一样）。
@@ -262,9 +264,7 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
     const sdk = await import(pathToFileURL(path.join(dist, 'plugin-sdk', 'device-bootstrap.js')).href);
     return sdk.issueDeviceBootstrapToken({profile: sdk.PAIRING_SETUP_BOOTSTRAP_PROFILE});
   };
-  // 全链路测试用本机的假服务；只认回环地址，不能把登录引到别处。
-  const local = String(process.env.PINKIE_OFFICIAL_LOCAL || '');
-  const base = /^http:\/\/127\.0\.0\.1:\d{2,5}$/.test(local) ? local : OFFICIAL_BASE;
+  const base = officialBase();
   const service = createOfficialService({config: api.runtime.config, setup, stateDir, base, phoneOptions: dist ? {issueToken} : {}, ...options});
   for (const [name, scope, run] of [
     ['official.status', 'operator.read', service.status], ['official.login', 'operator.admin', service.login], ['official.logout', 'operator.admin', service.logout], ['official.redeem', 'operator.admin', service.redeem],

@@ -397,6 +397,11 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       video: classifyWorkKind(request,{mode}).kind === 'video_motion',
       edit: simpleVideoEdit(request),
     }) : {};
+    // 记忆小卡片：称呼、语气、习惯和「别再问」，四个常用模式共用，和各模式自己的长期记忆分开。
+    try {
+      const about = this.aboutYou?.turn({mode, sessionKey, prompt: realTurn ? request : '', messages: event.messages});
+      if (about) { blocks.push('\n' + about.rules + '\n'); turnContext.push(about.card, about.hint); }
+    } catch {}
     if (creative.hint) turnContext.push(creative.hint);
     const tier = requestedTier;
     if (tier && sessionKey) {

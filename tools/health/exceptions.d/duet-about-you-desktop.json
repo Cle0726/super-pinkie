@@ -1,0 +1,3 @@
+[
+  {"file": "ui/injections/laolao-official-service.js", "metric": "lines", "add": 1, "reason": "注册第一步加一句话，告诉用户会记什么、存在哪、能怎么管。"}
+]

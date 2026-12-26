@@ -53,7 +53,7 @@ import {ASK_USER_RULES, ASK_USER_TOOL, createAskUserTool, endsWithUserQuestion, 
 import {cleanReplyText, sanitizeAssistantMessage} from './reply-hygiene.mjs';
 import {APP_GUIDE_RULES} from './app-guide.mjs';
 import {registerModelSync} from './model-sync.mjs';
-import {createModelCapabilityTool, registerModelSetup} from './model-setup.mjs'; import {registerOfficialService} from './official-service.mjs'; import {registerTrust} from './trust.mjs';
+import {createModelCapabilityTool, registerModelSetup} from './model-setup.mjs'; import {officialBase, registerOfficialService} from './official-service.mjs'; import {registerAboutYou} from './about-you-sync.mjs'; import {registerTrust} from './trust.mjs';
 import {registerAppBrowserLifecycle} from './app-browser.mjs';
 import {createFileDelivery} from './file-delivery.mjs';
 import {PLAN_CONTROL_MARK, PlanContinuationState, RichStore, registerRichRuntime} from './rich-runtime.mjs';
@@ -425,17 +425,18 @@ function memoryToolResult(value, isError = false) {
   };
 }
 
-function createLongTermMemoryTool(memory, context = {}) {
+function createLongTermMemoryTool(memory, context = {}, aboutYou = () => null) {
   const mode = modeForContext(context);
   const toolContext = {...context, mode};
   return {
     name: 'clekk_memory',
     label: '独立长期记忆',
-    description: '管理当前模式、当前项目的独立长期记忆。remember 带 id 是改写那一条（改、并都用它），不带 id 是新存一条；forget 删掉过时、错了或已并掉的。存之前先 search 有没有同类的旧记录。remember/forget 只能由主会话执行；子代理仅可 search/list。不同模式使用不同物理记忆库，不会串库。',
+    description: '管理当前模式、当前项目的独立长期记忆。remember 带 id 是改写那一条（改、并都用它），不带 id 是新存一条；forget 删掉过时、错了或已并掉的。存之前先 search 有没有同类的旧记录。remember/forget 只能由主会话执行；子代理仅可 search/list。不同模式使用不同物理记忆库，不会串库。about_remember / about_forget / about_list 管另一张跨模式、跨电脑的记忆小卡片：about=name 称呼、tone 语气、habit 做事习惯、dontask 这类事别再问；只记用户亲口说的。',
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
-        action: {type: 'string', enum: ['remember', 'forget', 'search', 'list']},
+        action: {type: 'string', enum: ['remember', 'forget', 'search', 'list', 'about_remember', 'about_forget', 'about_list']},
+        about: {type: 'string', enum: ['name', 'tone', 'habit', 'dontask']},
         id: {type: 'string'},
         key: {type: 'string'},
         kind: {type: 'string', enum: ['identity', 'preference', 'feedback', 'decision', 'fact', 'reference']},
@@ -449,6 +450,11 @@ function createLongTermMemoryTool(memory, context = {}) {
     async execute(_toolCallId, params = {}) {
       try {
         if (!mode) throw new Error('当前会话不属于 C.le. 主模式');
+        if (String(params.action).startsWith('about_')) {
+          const about = aboutYou();
+          if (!about) throw new Error('记忆小卡片暂时不可用');
+          return memoryToolResult(about.tool(params.action, params, toolContext));
+        }
         if (params.action === 'remember') return memoryToolResult(memory.remember(toolContext, {...params, source: 'agent-tool'}));
         if (params.action === 'forget') return memoryToolResult(memory.forget(toolContext, params));
         if (params.action === 'search') return memoryToolResult(memory.retrieve(toolContext, params.query || '', {limit: 12}));
@@ -602,7 +608,7 @@ export default {
       },
     }) : api;
     toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createDeliveryGuardTool(cleKk, ctx), {name: DELIVERY_GUARD_TOOL});
-    toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createLongTermMemoryTool(memory, ctx), {name: 'clekk_memory'});
+    toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createLongTermMemoryTool(memory, ctx, () => architecture.aboutYou), {name: 'clekk_memory'});
     toolApi.registerTool?.(ctx => isMetreTurnLocked(null, ctx) ? null : createCuaComputerTool(ctx), {name: 'computer'});
     // 操控软件的现成动作：一次连做多步、按名字点控件、跑通的流程存在这台电脑上重放。Mac 和 Windows 都有。
     toolApi.registerTool?.(ctx => (!isMetreTurnLocked(null, ctx) && ['darwin', 'win32'].includes(process.platform) ? createDeskTool(ctx) : null), {name: 'computer_flow'});
@@ -682,6 +688,7 @@ export default {
     registerMetreBoard(toolApi, {root: path.join(pinkieStateRoot(), 'metre-board'), lineage: sessionLineage, plans: planStore, modelHealth, lock: metreLock, threadEvents});
     // Metre 批 6（PLAN 2.13 后端）：Metre 是当前模式、别的模式没在跑时，心跳、学习提醒、学习资料的排队轮询都停；渠道看设置。
     registerHomeLines(toolApi, {config: pluginConfig, memory, health: modelHealth, lock: getActiveMetreLock, file: path.join(pinkieStateRoot(), 'home-lines.json')});
+    architecture.aboutYou = registerAboutYou(toolApi, {config: pluginConfig, memory, health: modelHealth, base: officialBase()});
     const quietMode = registerQuietMode(toolApi, {root: pinkieStateRoot(), nudge: prompt => Boolean(nudgeKindFromPrompt(prompt))});
     quietMode.register('learning-materials', {pause: () => globalThis.__pinkieMaterialsJobs?.pause?.(), resume: () => globalThis.__pinkieMaterialsJobs?.resume?.()});
     // 状态词「创建」和读图小框（PLAN 2.8、2.9）：写入前查路径、记下工具读过的图片

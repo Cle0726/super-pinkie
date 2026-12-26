@@ -127,7 +127,9 @@
       "files": [
         "laolao-settings-user.js",
         "laolao-membership.css",
-        "laolao-official-service.js"
+        "laolao-official-service.js",
+        "laolao-about-you.css",
+        "laolao-about-you.js"
       ]
     },
     {
