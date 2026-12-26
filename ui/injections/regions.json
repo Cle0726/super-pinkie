@@ -139,10 +139,7 @@
         ".metre-cat"
       ],
       "files": [
-        "laolao-metre-skin.css",
-        "laolao-metre-board.css",
-        "laolao-metre-board.js",
-        "laolao-metre-board-data.js"
+        "laolao-metre-skin.css"
       ]
     },
     {
@@ -152,10 +149,7 @@
         ".laolao-workbench"
       ],
       "allowedCrossRegionCss": [],
-      "files": [
-        "laolao-workbench.js",
-        "laolao-workbench-term.js"
-      ]
+      "files": []
     },
     {
       "id": "study-desk",

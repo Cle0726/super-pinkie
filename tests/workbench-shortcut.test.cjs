@@ -5,12 +5,9 @@
 // 反例写在测试里：把判定换回旧的 metaKey 写法，Windows 那几条必须失败。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-
-const read = (f) => fs.readFileSync(path.join(__dirname, '..', 'ui/injections', f), 'utf8');
-const WB = read('laolao-workbench.js');
+const {workbenchEntry,workbenchCore}=require('./helpers/native-workbench-theme.cjs');
+let WB;
+test.before(async()=>{WB=await workbenchEntry()});
 
 const key = (mods) => ({code: 'KeyB', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...mods});
 const ALT_CTRL = key({altKey: true, ctrlKey: true});
@@ -20,9 +17,8 @@ const CTRL_B = key({ctrlKey: true});
 
 // 工作台：抠出 isMac / benchKey 那一行，在给定平台下求值
 function workbenchKey(src, platform) {
-  const line = src.split('\n').find((l) => /const isMac = .*benchKey = e =>/.test(l));
-  assert.ok(line, '工作台里没找到 isMac / benchKey 定义');
-  return vm.runInNewContext(`${line.replace(/\/\/.*$/, '')}; benchKey`, {navigator: {platform}});
+  const native=workbenchCore(src);
+  return event=>native.benchKey({isMac:/Mac/.test(platform)},event);
 }
 
 function checkWindows(wbKey) {
@@ -43,10 +39,15 @@ test('R5a: on Mac it stays Option+Command+B', () => {
 });
 
 test('R5a: both workbench handlers use the shared check, and the label still comes from keyLabel', () => {
-  const handler = WB.slice(WB.indexOf('/* ───────── 快捷键 ───────── */'), WB.indexOf('/* ───────── 刷新与监听 ───────── */'));
-  assert.equal((handler.match(/benchKey\(event\)/g) || []).length, 2, '打开和收起两处都要用 benchKey');
-  assert.doesNotMatch(handler, /event\.altKey && event\.metaKey/, '快捷键里不该再有只认 metaKey 的判定');
-  assert.match(WB, /keyLabel\('⌥⌘B'\)/);
+  const start=WB.lastIndexOf('function ',WB.indexOf('.benchKey('));
+  const end=WB.indexOf('function ', start+10);
+  assert.ok(start>0&&end>start);
+  const handler=WB.slice(start,end);
+  assert.equal((handler.match(/\.benchKey\([\w$]+\)/g)||[]).length,2,'打开和收起两处都要用 benchKey');
+  assert.doesNotMatch(handler,/\.altKey&&[\w$]+\.metaKey/,'快捷键里不该再有只认 metaKey 的判定');
+  assert.match(WB,/benchKey:[\w$]+,wanted:/,'host wires shared native key predicate');
+  assert.match(WB,/打开工作台（`\+[\w$]+\(`⌥⌘B`\)/,'button label uses compiled keyLabel');
+  assert.equal(workbenchCore(WB).keyLabel({isMac:false},'⌥⌘B'),'Alt+Ctrl+B');
 });
 
 test('R5a counter-example: the old metaKey-only checks fail the Windows assertions', () => {
@@ -55,10 +56,13 @@ test('R5a counter-example: the old metaKey-only checks fail the Windows assertio
 });
 
 test('R5a: the welcome line does not print "undefined" when the gateway gives no root', () => {
-  const line = WB.split('\n').find((l) => l.includes("'pk-wb-welcome__sub'"));
-  assert.ok(line);
-  const expr = line.slice(line.indexOf("'pk-wb-welcome__sub', ") + "'pk-wb-welcome__sub', ".length, line.lastIndexOf(');'));
-  const sub = (info) => vm.runInNewContext(expr, {state: {info}});
+  const native=workbenchCore(WB);
+  const node=()=>({children:[],append(...nodes){this.children.push(...nodes)},replaceChildren(){this.children=[]},addEventListener(){}});
+  const sub=info=>{
+    const welcome=node();
+    native.renderWelcomePane({doc:{createElement:node},state:{info,root:''},elements:{welcome,monacoHost:node(),diffHost:node(),preview:node()},store:{get:()=>[]},findTab:()=>null});
+    return welcome.children.find(n=>n.className==='pk-wb-welcome__sub')?.textContent;
+  };
   assert.equal(sub({bound: false}), '工作区');
   assert.equal(sub({bound: true, root: 'C:/proj'}), '项目文件夹 · C:/proj');
   assert.equal(sub({bound: false, root: '/home/u/ws'}), '工作区 · /home/u/ws');

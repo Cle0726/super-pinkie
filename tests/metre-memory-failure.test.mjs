@@ -1,72 +1,63 @@
-import {test} from 'node:test';
+// Execute the packaged native memory card with the same success, reject,
+// timeout and explicit false gateway outcomes as the previous isolated VM.
+import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
-
-class Element {
-  constructor(tag, cls = '', html = '') {
-    this.tag = tag; this.className = cls; this.children = []; this.dataset = {}; this.listeners = {}; this.parent = null;
-    this.textContent = html; if (tag === 'li' && html.includes('<span')) this.append(new Element('span', '', '原记忆'));
-  }
-  append(...nodes) { for (const node of nodes) { node.parent = this; this.children.push(node); } }
-  setAttribute(key, value) { this[key] = value; }
-  addEventListener(type, fn) { this.listeners[type] = fn; }
-  querySelector(selector) { return this.children.find(n => n.tag === selector) || null; }
-  replaceWith(next) { const siblings = this.parent.children; siblings[siblings.indexOf(this)] = next; next.parent = this.parent; }
-  focus() {}
-  remove() { const siblings = this.parent.children; siblings.splice(siblings.indexOf(this), 1); }
-  async fire(type, values = {}) { return this.listeners[type]?.({currentTarget: this, stopPropagation() {}, ...values}); }
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {playwright} from '../tools/study-desk/harness.mjs';
+import {openBoardFixture,memAct} from './helpers/native-board-contract-fixture.mjs';
+let browser;
+before(async()=>{browser=await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE||'chromium',playwright());});
+after(async()=>{await browser?.close();});
+async function setup(outcome,pinned=false){
+  const p=await openBoardFixture(browser,{cfg:{memory:[{id:'a',category:'overview',text:'原记忆',pinned}]}});
+  const {tab}=p;
+  await tab.locator('.pk-mb-memory__list li').waitFor();
+  await tab.evaluate(outcome=>window.__memoryOutcome=outcome,outcome);
+  const initial=(await p.called('pinkie.metre.memory',c=>c.params.action==='list')).length;
+  const refreshes=async()=>(await p.called('pinkie.metre.memory',c=>c.params.action==='list')).length-initial;
+  const notice=tab.locator('.pk-mb-memory [role=alert]');
+  const button=async(action)=>memAct(tab, new RegExp('^'+({pin:'钉住',unpin:'取消钉住',edit:'编辑',delete:'删除'}[action])+'$'));
+  return {...p,refreshes,notice,button};
 }
-
-async function setup(outcome, pinned = false) {
-  const src = fs.readFileSync(new URL('../ui/injections/laolao-metre-board-data.js', import.meta.url), 'utf8');
-  const code = src.slice(src.indexOf('  async function memoryNode(key)'), src.indexOf('  async function fillMemory(key)'));
-  const calls = []; let refreshes = 0;
-  const context = {h: (tag, cls, html) => new Element(tag, cls, html), esc: x => x, memoryQuery: '', RULE_FILES: [],
-    MEMORY_CATS: {overview: '概况'}, MEMORY_FULL: {overview: '项目概况'}, rulesNode: () => new Element('div'),
-    empty: () => new Element('div'), fillMemory: () => { refreshes++; },
-    rpc: async (method, params) => {
-      calls.push(params); if (method === 'pinkie.fs.stat') return {};
-      if (params.action === 'stats') return {ok: true, folder: '/demo', byCategory: {}};
-      if (params.action === 'list') return {ok: true, items: [{id: 'a', category: 'overview', text: '原记忆', pinned}]};
-      if (typeof outcome === 'function') return outcome(params);
-      if (outcome === 'reject') throw new Error('offline');
-      if (outcome === 'timeout') throw new Error('timeout');
-      return outcome === 'false' ? {ok: false} : {ok: true};
-    }};
-  const node = await vm.runInNewContext(code + '\nmemoryNode("agent:metre:x")', context);
-  const side = node.children[1], li = side.children[1].children[0], acts = li.children.at(-1);
-  return {side, li, acts, calls, refreshes: () => refreshes};
-}
-
-for (const action of ['pin', 'unpin', 'edit', 'delete']) for (const outcome of ['reject', 'false', 'timeout', 'success']) {
-  test(`${action} ${outcome}: 失败提示且不刷新，成功才刷新`, async () => {
-    const s = await setup(outcome, action === 'unpin');
-    const button = s.acts.children[action === 'pin' || action === 'unpin' ? 0 : action === 'edit' ? 1 : 2];
-    if (action === 'edit') { await button.fire('click'); const input = s.li.querySelector('input'); input.value = '新记忆'; await input.fire('keydown', {key: 'Enter'}); }
-    else if (action === 'delete') { await button.fire('click'); assert.equal(s.calls.filter(c => c.action === 'delete').length, 0); await button.fire('click'); }
-    else await button.fire('click');
-    assert.equal(s.calls.at(-1).action, action === 'unpin' ? 'pin' : action);
-    if (outcome === 'success') { assert.equal(s.refreshes(), 1); assert.ok(!s.side.children.some(n => n.role === 'alert')); }
-    else {
-      assert.equal(s.refreshes(), 0);
-      const notice = s.side.children.find(n => n.role === 'alert');
-      assert.ok(notice, '应在记忆区提示失败');
-      assert.match(notice.textContent, /没.+再试一次/);
-      assert.equal(s.li.querySelector('span').textContent, '原记忆');
-      if (action === 'delete') assert.equal(button.textContent, '删除');
-      if (action === 'pin' || action === 'unpin') assert.equal(button.textContent, action === 'pin' ? '钉住' : '取消钉住');
-    }
+for(const action of ['pin','unpin','edit','delete'])for(const outcome of ['reject','false','timeout','success']){
+  test(`${action} ${outcome}: 失败提示且不刷新，成功才刷新`,async()=>{
+    const s=await setup(outcome,action==='unpin');
+    const {tab}=s;
+    try{
+      const button=await s.button(action);
+      await button.click();
+      if(action==='edit'){
+        const input=tab.locator('.pk-mb-memory__list li input');
+        await input.fill('新记忆');await input.press('Enter');
+      }else if(action==='delete'){
+        assert.equal((await s.called('pinkie.metre.memory',c=>c.params.action==='delete')).length,0);
+        await (await memAct(tab,/^确定删除$/)).click();
+      }
+      const expected=action==='unpin'?'pin':action;
+      await tab.waitForFunction(a=>window.__calls.some(c=>c.method==='pinkie.metre.memory'&&c.params.action===a),expected);
+      const calls=await s.called('pinkie.metre.memory',c=>c.params.action===expected);
+      assert.equal(calls.length,1);
+      if(outcome==='success'){
+        await tab.waitForFunction(n=>window.__calls.filter(c=>c.method==='pinkie.metre.memory'&&c.params.action==='list').length===n+1,1);
+        assert.equal(await s.refreshes(),1);assert.equal(await s.notice.count(),0);
+      }else{
+        await s.notice.waitFor();assert.match(await s.notice.textContent(),/没.+再试一次/);
+        assert.equal(await s.refreshes(),0);
+        assert.equal(await tab.locator('.pk-mb-memory__list li span').first().textContent(),'原记忆');
+        if(['delete','pin','unpin'].includes(action))assert.equal(await (await s.button(action)).textContent(),{delete:'删除',pin:'钉住',unpin:'取消钉住'}[action]);
+      }
+    }finally{await tab.close();}
   });
 }
-
-test('失败后重试：旧提示消失，成功时刷新', async () => {
-  let attempts = 0;
-  const s = await setup(() => ++attempts < 2 ? {ok: false} : {ok: true});
-  const button = s.acts.children[0];
-  await button.fire('click');
-  assert.equal(s.side.children.filter(n => n.role === 'alert').length, 1);
-  await button.fire('click');
-  assert.equal(s.side.children.filter(n => n.role === 'alert').length, 0);
-  assert.equal(s.refreshes(), 1);
+test('失败后重试：旧提示消失，成功时刷新',async()=>{
+  const s=await setup('false');
+  try{
+    await (await s.button('pin')).click();
+    await s.notice.waitFor();assert.equal(await s.notice.count(),1);
+    await s.tab.evaluate(()=>window.__memoryOutcome='success');
+    await (await s.button('pin')).click();
+    await s.notice.waitFor({state:'detached'});
+    await s.tab.waitForFunction(()=>window.__calls.filter(c=>c.method==='pinkie.metre.memory'&&c.params.action==='list').length===2);
+    assert.equal(await s.notice.count(),0);assert.equal(await s.refreshes(),1);
+  }finally{await s.tab.close();}
 });

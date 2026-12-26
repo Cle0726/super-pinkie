@@ -1,19 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
-
-const source = fs.readFileSync(path.join(__dirname, '../ui/injections/laolao-workbench.js'), 'utf8');
-function section(from, to) {
-  const start = source.indexOf(from);
-  const end = source.indexOf(to, start);
-  assert.ok(start >= 0 && end > start);
-  return source.slice(start, end);
-}
-const unit = section('  async function openFile(', '  async function loadTab(')
-  + section('  function closeTab(', '  function renderTabs(')
-  + section('  async function openDiffTab(', '  async function refreshGit(');
+const {loadWorkbenchHost,hostWrappers}=require('./helpers/native-workbench-host.cjs');
+test.before(loadWorkbenchHost);
 
 function fixture() {
   const state = {tabs: [], active: ''};
@@ -26,7 +15,7 @@ function fixture() {
     renderTabs: record('render'), renderCrumbs() {}, renderTree() {}, renderStatus() {},
     renderWelcome() {}, persistTabs: record('persist'),
   };
-  vm.runInNewContext(unit, ctx);
+  Object.assign(ctx,hostWrappers(ctx));
   return {ctx, state, events};
 }
 
@@ -88,8 +77,7 @@ function sessionFixture() {
     tabsMore: {hidden:true}, basename: path.basename, activate: name => {ctx.selected = name;},
     Pinkie: {workbench:{}},
   };
-  vm.runInNewContext(section('  function persistTabs()', '  const loadingDirs =')
-    + section('  function updateTabsOverflow()', "  tabsList.addEventListener('scroll'"), ctx);
+  Object.assign(ctx,hostWrappers(ctx));
   return ctx;
 }
 

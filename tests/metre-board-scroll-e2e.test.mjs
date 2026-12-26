@@ -5,20 +5,22 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {bootNativeBoard} from './helpers/native-metre-board.mjs';
 
 const file = (name) => fileURLToPath(new URL('../ui/injections/' + name, import.meta.url));
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'webkit';
 
 for (const width of [1500, 900]) {
   test(`score board keeps the reader's place while a run refreshes it (${engine}, ${width}px)`, {timeout: 30_000}, async () => {
-    const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+    const browser = await launchRealBrowser(engine,playwright());
     try {
       const tab = await browser.newPage({viewport: {width, height: 900}});
       await tab.route('http://127.0.0.1:30119/**', (route) => route.fulfill({contentType: 'text/html', body: `<!doctype html><html data-laolao-mode="metre"><body style="margin:0">
 <div class="shell" style="display:flex;height:100vh"><aside class="sidebar shell-nav" style="width:260px;flex:none"></aside>
 <main style="flex:1;display:flex;flex-direction:column"><div class="chat-thread" style="flex:1"></div><div class="agent-chat__input" style="height:90px"></div></main></div></body></html>`}));
       await tab.goto('http://127.0.0.1:30119/chat?session=agent:metre:x');
-      for (const css of ['laolao-metre-board.css', 'laolao-metre-skin.css']) await tab.addStyleTag({path: file(css)});
+      for (const css of ['laolao-metre-skin.css']) await tab.addStyleTag({path: file(css)});
       await tab.evaluate(() => {
         // 每读一次：用时在走、在跑的数变、时间线和节目单变长——和真实运行一样，每次换上来的内容都不一样。
         const qa = window.qa = {n: 0, planSteps: 3, round: 0, timeline: []};
@@ -37,7 +39,7 @@ for (const width of [1500, 900]) {
             timeline: qa.timeline.map((text, i) => ({at: at - i * 1000, kind: 'dispatch', text}))};
         }};
       });
-      for (const js of ['laolao-metre-board.js', 'laolao-metre-board-data.js']) await tab.addScriptTag({path: file(js)});
+      await bootNativeBoard(tab);
       await tab.evaluate(() => window.__pinkieMetreBoard.open());
       await tab.waitForFunction(() => window.qa.n > 0 && document.getElementById('pk-metre-board-plan')?.dataset.metreState === 'live');
       // 11-24 真实页面基线比对时发现：记忆统计不带 count / known 时，卡片写成「undefined 条 · 了解 undefined / 9 类」。

@@ -266,7 +266,7 @@ function renderSceneBody(sceneId, mode, theme = 'day') {
     <link rel="stylesheet" href="/laolao-process-card.css" />
     <link rel="stylesheet" href="/__native-study-desk.css" />
     <link rel="stylesheet" href="/laolao-metre-skin.css" />
-    <link rel="stylesheet" href="/laolao-metre-board.css" />
+    <link rel="stylesheet" href="/__native-metre-board.css" />
     <link rel="stylesheet" href="/laolao-night.css" />
     <style>
       @font-face {
@@ -561,6 +561,8 @@ export async function startVisualServer({port = 0} = {}) {
   const classic = await nativeClassicShellCss();
   const {nativeTrayStyleText} = await import('../../helpers/native-composer-tray-style.mjs');
   const nativeTrayCss = await nativeTrayStyleText();
+  const {metreBoardCss} = await import('../../helpers/native-metre-board.mjs');
+  const nativeBoardCss = await metreBoardCss();
   // The synthetic fixture uses only the native study-desk owner at the same
   // cascade position; loading the entire Core bundle would change other scenes.
   const {controlStyles} = await import('../../../tools/study-desk/control-assets.mjs');
@@ -584,6 +586,11 @@ export async function startVisualServer({port = 0} = {}) {
     if (url.pathname === '/__native-study-desk.css') {
       res.setHeader('Content-Type', 'text/css; charset=utf-8');
       res.end(nativeStudyCss);
+      return;
+    }
+    if (url.pathname === '/__native-metre-board.css') {
+      res.writeHead(200, {'Content-Type':'text/css; charset=utf-8'});
+      res.end(nativeBoardCss);
       return;
     }
     if (url.pathname === '/__native-composer-tray.css') {
