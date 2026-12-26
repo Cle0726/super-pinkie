@@ -155,33 +155,283 @@ const priceTable = (list) => (list.length
     h('tbody', null, list.map(priceRow))))
   : empty('线路上还没有模型'));
 
-// ---------- 预设提示词 ----------
+// ---------- 预设提示词（全局 + 按单个模型 + 按渠道 / 线路） ----------
+const SOURCE_LABEL = { custom: '单独设置', off: '屏蔽全局', global: '跟全局', manual: '手动', none: '未设' };
+
 function promptPanel(state) {
-  const node = h('section', { class: 'panel' });
-  function paint(saved) {
-    const area = h('textarea', { rows: '10', maxlength: '8000', 'aria-label': '预设提示词', placeholder: '例如：回答一律用简体中文。' });
-    area.value = state.text;
-    let on = state.enabled;
-    const flip = toggle(on, '开启预设提示词', async (next) => { on = next; return true; });
-    const submit = h('button', { type: 'submit', class: 'btn solid' }, '保存');
-    node.replaceChildren(h('h2', null, '预设提示词'), h('form', { class: 'settings-list', onsubmit: async (e) => {
-      e.preventDefault();
-      submit.disabled = true;
-      const res = await attempt(api.put('prompt', { enabled: on, text: area.value }));
-      submit.disabled = false;
+  const wrap = h('div', { class: 'prompt-stack' });
+  const globalBox = h('section', { class: 'panel' });
+  const modelBox = h('section', { class: 'panel' });
+  const channelBox = h('section', { class: 'panel' });
+  wrap.append(globalBox, modelBox, channelBox);
+
+  // 跨重绘保留编辑态与筛选状态
+  let editModel = '';
+  let editMode = 'prepend';
+  let editText = '';
+  let editEnabled = true;
+
+  let catFilter = 'all';
+  let chSearch = '';
+  const selectedIds = new Set();
+  let chDraft = '';
+
+  const previewText = (s, max = 90) => {
+    const clean = String(s || '').replace(/\s+/g, ' ').trim();
+    return clean.length > max ? `${clean.slice(0, max)}…` : clean;
+  };
+
+  function paintGlobal(saved) {
+    const area = h('textarea', { rows: '5', maxlength: '8000', 'aria-label': '全局预设提示词', placeholder: '例如：回答一律用简体中文。' });
+    area.value = state.text || '';
+    let on = Boolean(state.enabled);
+    const flip = toggle(on, '开启全局预设提示词', async (next) => { on = next; return true; });
+    const submit = h('button', { type: 'submit', class: 'btn solid' }, '保存全局提示词');
+    const badge = on ? `已开 · ${state.applied}/${state.lines} 条` : '未开启';
+    globalBox.replaceChildren(
+      h('h2', { class: 'prompt-head' }, h('span', null, '全局预设提示词'), h('small', { class: on ? '' : 'faint' }, badge)),
+      h('form', { class: 'settings-list', onsubmit: async (e) => {
+        e.preventDefault();
+        submit.disabled = true;
+        const res = await attempt(api.put('prompt', { enabled: on, text: area.value }));
+        submit.disabled = false;
+        if (!res.ok) return;
+        Object.assign(state, res.data);
+        paintAll({ globalSaved: !res.data.failed.length });
+      } },
+        h('div', { class: 'setting' }, h('div', { class: 'setting-name' }, h('span', null, '开启'), h('small', null, '默认关 · 自动同步到未单独设置的会员线路')), h('span'), flip),
+        area,
+        state.enabled && h('p', { class: state.applied === state.lines ? 'faint' : 'bad' }, `${state.applied} / ${state.lines} 条会员线路带着`, state.own ? `，另有 ${state.own} 条单独设置了线路提示词` : ''),
+        (state.failed || []).map((f) => h('p', { class: 'bad' }, `${f.name}：${f.message}`)),
+        h('div', { class: 'actions spread' }, submit, saved && done()),
+      ),
+    );
+  }
+
+  function paintModels(saved) {
+    const items = state.modelPrompts || [];
+    const models = state.availableModels || [];
+    const listId = 'prompt-models-datalist';
+    const modelInput = h('input', { type: 'text', list: listId, maxlength: '120', autocomplete: 'off', 'aria-label': '目标模型名称', placeholder: '选择或输入模型名，例如 claude-sonnet-5-5' });
+    modelInput.value = editModel;
+    modelInput.addEventListener('input', () => { editModel = modelInput.value; });
+
+    const modeSelect = h('select', { 'aria-label': '注入方式' },
+      h('option', { value: 'prepend' }, '追加到系统提示词最前'),
+      h('option', { value: 'replace' }, '替换请求自带系统提示词'),
+    );
+    modeSelect.value = editMode;
+    modeSelect.addEventListener('change', () => { editMode = modeSelect.value; });
+
+    const area = h('textarea', { rows: '4', maxlength: '8000', 'aria-label': '模型专属提示词', placeholder: '例如：你是资深代码架构师，回答简洁、直接给出可运行方案。' });
+    area.value = editText;
+    area.addEventListener('input', () => { editText = area.value; });
+
+    const submit = h('button', { type: 'submit', class: 'btn solid' }, editModel && items.some((x) => x.model === editModel.trim()) ? '更新模型提示词' : '保存模型提示词');
+    const clearBtn = h('button', { type: 'button', class: 'btn small quiet', hidden: !editModel && !editText, onclick: () => {
+      editModel = ''; editMode = 'prepend'; editText = ''; editEnabled = true;
+      paintModels();
+    } }, '清空表单');
+
+    const datalist = h('datalist', { id: listId }, models.map((m) => h('option', { value: m })));
+
+    const listNode = items.length
+      ? h('ul', { class: 'prompt-model-list' }, items.map((item) => {
+        const sw = toggle(item.enabled, `启停 ${item.model} 提示词`, async (next) => {
+          const res = await attempt(api.put('prompt/model', { model: item.model, text: item.text, mode: item.mode, enabled: next }));
+          if (!res.ok) return false;
+          Object.assign(state, res.data);
+          paintModels(true);
+          return true;
+        });
+        return h('li', { class: `prompt-model-item${item.enabled ? '' : ' is-off'}` },
+          h('div', { class: 'prompt-model-main' },
+            h('div', { class: 'prompt-model-meta' },
+              h('code', { class: 'mono' }, item.model),
+              h('span', { class: `prompt-tag${item.mode === 'replace' ? ' is-warn' : ''}` }, item.mode === 'replace' ? '替换' : '追加'),
+              !item.enabled && h('span', { class: 'prompt-tag is-off' }, '已停用'),
+            ),
+            h('p', { class: 'prompt-preview' }, previewText(item.text, 120)),
+          ),
+          h('div', { class: 'prompt-model-acts' },
+            sw,
+            h('button', { type: 'button', class: 'btn small quiet', onclick: () => {
+              editModel = item.model; editMode = item.mode; editText = item.text; editEnabled = item.enabled;
+              paintModels();
+              modelBox.querySelector('textarea')?.focus();
+            } }, '编辑'),
+            h('button', { type: 'button', class: 'btn small quiet danger', 'aria-label': `删除 ${item.model} 提示词`, onclick: async () => {
+              const res = await attempt(api.post('prompt/model/delete', { model: item.model }));
+              if (!res.ok) return;
+              Object.assign(state, res.data);
+              if (editModel === item.model) { editModel = ''; editText = ''; editMode = 'prepend'; editEnabled = true; }
+              toast(`已删除 ${item.model} 的预设提示词`);
+              paintModels();
+            } }, icon('trash')),
+          ),
+        );
+      }))
+      : h('p', { class: 'faint prompt-empty' }, '还没有单独配置的模型提示词；上方选择任意模型即可添加。');
+
+    modelBox.replaceChildren(
+      h('h2', { class: 'prompt-head' }, h('span', null, '按单个模型设置'), h('small', null, `已配 ${items.length} 个模型`)),
+      h('div', { class: 'settings-list' },
+        h('p', { class: 'faint prompt-tip' }, '仅对所选单个模型生效（聊天 / Responses / Claude 接口实时注入，不影响生图），保存立即生效，支持超时切备用时保留原模型提示词。'),
+        h('form', { class: 'prompt-form', onsubmit: async (e) => {
+          e.preventDefault();
+          const m = modelInput.value.trim();
+          if (!m) { toast('先选择或填写模型名称', { bad: true }); modelInput.focus(); return; }
+          submit.disabled = true;
+          const existing = items.find((x) => x.model === m);
+          const res = await attempt(api.put('prompt/model', { model: m, text: area.value, mode: modeSelect.value, enabled: existing ? editEnabled : true }));
+          submit.disabled = false;
+          if (!res.ok) return;
+          Object.assign(state, res.data);
+          editModel = ''; editMode = 'prepend'; editText = ''; editEnabled = true;
+          paintModels(true);
+        } },
+          h('div', { class: 'prompt-row' }, modelInput, modeSelect, datalist),
+          area,
+          h('div', { class: 'actions spread' }, submit, clearBtn, saved && done()),
+        ),
+        listNode,
+      ),
+    );
+  }
+
+  function paintChannels(saved) {
+    const all = state.channels || [];
+    const customCount = all.filter((c) => c.source === 'custom' || c.source === 'off').length;
+
+    // 清理已不存在的选中 ID
+    const liveIds = new Set(all.map((c) => c.id));
+    for (const id of [...selectedIds]) if (!liveIds.has(id)) selectedIds.delete(id);
+
+    // 统计渠道分类
+    const catCounts = new Map();
+    for (const c of all) catCounts.set(c.category, (catCounts.get(c.category) || 0) + 1);
+    const categories = [...catCounts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+
+    const q = chSearch.trim().toLowerCase();
+    const visible = all.filter((c) => {
+      if (catFilter === 'custom' && c.source !== 'custom' && c.source !== 'off') return false;
+      if (catFilter !== 'all' && catFilter !== 'custom' && c.category !== catFilter) return false;
+      if (!q) return true;
+      return c.name.toLowerCase().includes(q) || c.category.toLowerCase().includes(q) || c.models.some((m) => m.toLowerCase().includes(q));
+    });
+
+    const chip = (id, label, count) => h('button', {
+      type: 'button',
+      class: 'chip',
+      'aria-pressed': String(catFilter === id),
+      onclick: () => { catFilter = id; paintChannels(); },
+    }, `${label} ${count}`);
+
+    const searchInput = h('input', { type: 'search', class: 'search', 'aria-label': '搜索渠道或线路', placeholder: '按线路名 / 渠道 / 模型筛选…' });
+    searchInput.value = chSearch;
+    searchInput.addEventListener('input', () => {
+      chSearch = searchInput.value;
+      paintChannels();
+      const el = channelBox.querySelector('.prompt-ch-tools input[type=search]');
+      if (el) { el.focus(); el.setSelectionRange(chSearch.length, chSearch.length); }
+    });
+
+    const selectedList = all.filter((c) => selectedIds.has(c.id));
+    const selCount = selectedList.length;
+
+    const area = h('textarea', { rows: '4', maxlength: '8000', 'aria-label': '线路提示词内容', placeholder: '勾选上方单个线路，或先点渠道分类再点「全选当前」，然后填写要应用的系统提示词…' });
+    area.value = chDraft;
+    area.addEventListener('input', () => { chDraft = area.value; });
+
+    async function applyChannels(text, verb) {
+      if (!selCount) { toast('请先勾选至少一条线路', { bad: true }); return; }
+      const ids = selectedList.map((c) => c.id);
+      const res = await attempt(api.put('prompt/channels', { ids, text }));
       if (!res.ok) return;
       Object.assign(state, res.data);
-      paint(!res.data.failed.length);
-    } },
-      h('div', { class: 'setting' }, h('div', { class: 'setting-name' }, h('span', null, '开启'), h('small', null, '默认关')), h('span'), flip),
-      area,
-      state.enabled && h('p', { class: state.applied === state.lines ? 'faint' : 'bad' }, `${state.applied} / ${state.lines} 条会员线路带着`, state.own ? `，另有 ${state.own} 条单独写了` : ''),
-      (state.failed || []).map((f) => h('p', { class: 'bad' }, `${f.name}：${f.message}`)),
-      h('div', { class: 'actions spread' }, submit, saved && done()),
-    ));
+      toast(`${verb}：已同步 ${ids.length} 条线路`);
+      paintAll({ chSaved: !res.data.failed.length });
+    }
+
+    const targetNote = selCount === 1
+      ? `正在编辑单条线路：${selectedList[0].name}`
+      : selCount > 1
+        ? `已勾选 ${selCount} 条线路（将批量写入）`
+        : '勾选下方线路后可单独编辑或批量设置';
+
+    channelBox.replaceChildren(
+      h('h2', { class: 'prompt-head' }, h('span', null, '按渠道 / 线路设置'), h('small', null, `共 ${all.length} 条 · ${customCount} 条已单独设置`)),
+      h('div', { class: 'settings-list' },
+        h('p', { class: 'faint prompt-tip' }, '可按渠道（GPT / Antigravity / WorkBuddy / Dot / 豆包等）全选批量设置，或针对单条线路单独配置、屏蔽全局提示词或恢复跟全局。'),
+        h('div', { class: 'chips prompt-cats', role: 'group', 'aria-label': '渠道分类筛选' },
+          chip('all', '全部', all.length),
+          chip('custom', '已单独设置', customCount),
+          categories.map(([cat, count]) => chip(cat, cat, count)),
+        ),
+        h('div', { class: 'prompt-ch-tools' },
+          searchInput,
+          h('div', { class: 'prompt-ch-btns' },
+            h('button', { type: 'button', class: 'btn small', disabled: !visible.length, onclick: () => { visible.forEach((c) => selectedIds.add(c.id)); paintChannels(); } }, `全选当前 (${visible.length})`),
+            h('button', { type: 'button', class: 'btn small quiet', disabled: !selCount, onclick: () => { selectedIds.clear(); paintChannels(); } }, selCount ? `清空勾选 (${selCount})` : '清空勾选'),
+          ),
+        ),
+        visible.length
+          ? h('ul', { class: 'prompt-ch-list' }, visible.map((ch) => {
+            const checked = selectedIds.has(ch.id);
+            const cb = h('input', { type: 'checkbox', checked, 'aria-label': `选择线路 ${ch.name}` });
+            cb.addEventListener('change', () => {
+              if (cb.checked) selectedIds.add(ch.id);
+              else selectedIds.delete(ch.id);
+              paintChannels();
+            });
+            const tierStr = ch.plans.length ? ch.plans.map((p) => (p === 'free' ? '免费' : planName(p))).join('/') : '未分档';
+            const snippet = ch.source === 'custom' ? previewText(ch.prompt, 70)
+              : ch.source === 'manual' ? previewText(ch.effectivePrompt, 70) : '';
+            return h('li', { class: `prompt-ch-item${checked ? ' is-selected' : ''}${ch.enabled ? '' : ' is-off'}` },
+              h('label', { class: 'prompt-ch-check' },
+                cb,
+                h('div', { class: 'prompt-ch-info' },
+                  h('div', { class: 'prompt-ch-title' },
+                    h('strong', null, ch.name),
+                    h('span', { class: `prompt-tag is-${ch.source}` }, SOURCE_LABEL[ch.source] || '未设'),
+                    !ch.enabled && h('span', { class: 'prompt-tag is-off' }, '停用'),
+                  ),
+                  h('small', { class: 'faint' }, `${ch.category} · ${tierStr} · ${ch.models.length} 个模型`),
+                  snippet && h('small', { class: 'prompt-ch-snippet' }, snippet),
+                ),
+              ),
+              h('button', { type: 'button', class: 'btn small quiet', onclick: () => {
+                selectedIds.clear();
+                selectedIds.add(ch.id);
+                chDraft = ch.prompt !== null ? ch.prompt : (ch.effectivePrompt || '');
+                paintChannels();
+                channelBox.querySelector('textarea')?.focus();
+              } }, '载入'),
+            );
+          }))
+          : h('p', { class: 'faint prompt-empty' }, '当前筛选下没有匹配的线路。'),
+        h('div', { class: 'prompt-ch-editor' },
+          h('p', { class: 'prompt-ch-target' }, targetNote),
+          area,
+          h('div', { class: 'actions spread' },
+            h('button', { type: 'button', class: 'btn solid', disabled: !selCount, onclick: () => applyChannels(area.value, '设置线路提示词') }, `应用到已选 (${selCount})`),
+            h('button', { type: 'button', class: 'btn small', disabled: !selCount, onclick: () => applyChannels('', '屏蔽全局提示词') }, `屏蔽全局 (${selCount})`),
+            h('button', { type: 'button', class: 'btn small quiet', disabled: !selCount, onclick: () => applyChannels(null, '恢复跟全局') }, `恢复跟全局 (${selCount})`),
+            saved && done(),
+          ),
+        ),
+      ),
+    );
   }
-  paint();
-  return node;
+
+  function paintAll({ globalSaved = false, modelSaved = false, chSaved = false } = {}) {
+    paintGlobal(globalSaved);
+    paintModels(modelSaved);
+    paintChannels(chSaved);
+  }
+
+  paintAll();
+  return wrap;
 }
 
 // ---------- 收款方式 ----------

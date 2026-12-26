@@ -525,3 +525,51 @@ dialog.sheet.browser-modal>*{min-width:0;max-width:100%}
 .rb-type{display:flex;gap:8px;align-items:center;min-width:0;max-width:100%}
 .rb-type-input{flex:1 1 0;min-width:0}
 .rb-status{margin:0;font-size:12.5px;min-width:0;overflow-wrap:anywhere}
+
+/* ---------- 预设提示词（全局 + 单模型 + 渠道/线路） ---------- */
+.params[data-tab=prompt]{max-width:880px}
+.prompt-stack{display:grid;gap:14px}
+.prompt-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.prompt-head small{font-weight:400;font-size:12px;color:var(--muted)}
+.prompt-tip{font-size:12.5px;line-height:1.5}
+.prompt-empty{font-size:12.5px;padding:6px 0}
+.prompt-form{display:grid;gap:8px;margin-top:10px}
+.prompt-row{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:8px}
+.prompt-row input,.prompt-row select{width:100%;min-width:0}
+.prompt-model-list{display:grid;margin-top:12px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.prompt-model-item{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--surface)}
+.prompt-model-item:last-child{border-bottom:0}
+.prompt-model-item.is-off .prompt-model-main{opacity:.55}
+.prompt-model-main{display:grid;gap:4px;flex:1;min-width:0}
+.prompt-model-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.prompt-model-meta code{padding:1px 6px;border-radius:4px;background:var(--tint);font:600 12.5px var(--mono);overflow-wrap:anywhere}
+.prompt-preview{font-size:12.5px;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}
+.prompt-model-acts{display:flex;align-items:center;gap:6px;flex:none}
+.prompt-tag{display:inline-flex;align-items:center;padding:1px 6px;border-radius:4px;font-size:11.5px;line-height:1.4;background:var(--tint);color:var(--muted)}
+.prompt-tag.is-custom{background:color-mix(in srgb,var(--primary) 14%,transparent);color:var(--primary);font-weight:600}
+.prompt-tag.is-warn,.prompt-tag.is-off{background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad)}
+.prompt-tag.is-global{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}
+.prompt-cats{margin-top:10px}
+.prompt-cats .chip[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:#fff}
+:root[data-theme=night] .prompt-cats .chip[aria-pressed=true]{color:#2a0f1c}
+.prompt-ch-tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:10px}
+.prompt-ch-tools .search{flex:1 1 220px;min-width:180px;width:auto}
+.prompt-ch-btns{display:flex;align-items:center;gap:6px;flex:none}
+.prompt-ch-list{display:grid;margin-top:10px;max-height:320px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.prompt-ch-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--surface)}
+.prompt-ch-item:last-child{border-bottom:0}
+.prompt-ch-item.is-selected{background:var(--tint)}
+.prompt-ch-item.is-off .prompt-ch-info{opacity:.55}
+.prompt-ch-check{display:flex;align-items:flex-start;gap:9px;flex:1;min-width:0;cursor:pointer}
+.prompt-ch-check input{margin-top:3px;flex:none}
+.prompt-ch-info{display:grid;gap:2px;min-width:0;flex:1}
+.prompt-ch-title{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.prompt-ch-title strong{font-weight:600;font-size:13px;overflow-wrap:anywhere}
+.prompt-ch-snippet{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prompt-ch-editor{display:grid;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.prompt-ch-target{font-size:12.5px;font-weight:600}
+@media(max-width:640px){
+  .prompt-row{grid-template-columns:minmax(0,1fr)}
+  .prompt-model-item{flex-direction:column}
+  .prompt-model-acts{width:100%;justify-content:flex-end}
+}

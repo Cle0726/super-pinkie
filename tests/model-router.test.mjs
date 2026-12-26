@@ -211,3 +211,230 @@ test('model-router: per-model TTFB timeout, stalled SSE failover, model-isolated
     await new Promise(r => mockNewApi.close(r));
   }
 });
+
+test('preset prompts: per-model injection across chat/responses/messages, failover preservation, and per-channel batch sync', async () => {
+  const seen = [];
+  const mockNewApi = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    seen.push({path: req.url, body});
+    if (body.model === 'fail-model') {
+      res.writeHead(504, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error: {message: 'timeout'}}));
+      return;
+    }
+    res.writeHead(200, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({ok: true, model: body.model, echo: body}));
+  });
+  await new Promise(r => mockNewApi.listen(0, '127.0.0.1', r));
+  const newApiPort = mockNewApi.address().port;
+
+  // 构造带真实 setChannel 语义的假 relay，验证线路提示词批量同步、屏蔽全局与恢复跟全局
+  const rawChannels = [
+    {id: 10, name: 'GPT · 主力', base_url: 'http://10.88.0.1:8317', group: 'pro,max', models: 'gpt-6.2-sol,gpt-6-sol', status: 1, setting: '', param_override: ''},
+    {id: 11, name: 'Antigravity · Pro Claude Sonnet', base_url: 'http://10.88.0.1:8317', group: 'pro,max', models: 'claude-sonnet-5-5,gemini-4-carbon', status: 1, setting: '', param_override: ''},
+    {id: 12, name: 'Antigravity · Max Claude Opus', base_url: 'http://10.88.0.1:8317', group: 'max', models: 'claude-opus-5-5,gemini-4-neon', status: 1, setting: '', param_override: ''},
+    {id: 13, name: '独立测试线', base_url: 'http://example.local', group: 'other', models: 'hy4-flash', status: 1, setting: '{"system_prompt":"后台手写"}', param_override: ''},
+  ];
+  const fakeRelay = {
+    signIn: async () => ({name: 'admin'}),
+    rawChannels: async () => rawChannels.map(r => ({...r})),
+    channels: async () => rawChannels.map(r => ({id: r.id, name: r.name, plans: r.group.split(','), models: r.models.split(','), enabled: r.status === 1})),
+    setChannel: async (id, patch) => {
+      const row = rawChannels.find(r => r.id === id);
+      if (patch.prompt !== undefined) {
+        row.setting = patch.prompt ? JSON.stringify({system_prompt: patch.prompt, system_prompt_override: true}) : '';
+      }
+      return row;
+    },
+    members: async () => [],
+    usage: async () => [],
+    byDay: () => [{requests: 0, tokens: 0, cost: 0}],
+    byModel: () => [],
+  };
+
+  const db = new DatabaseSync(':memory:');
+  const links = new DatabaseSync(':memory:');
+  const modelRouter = createModelRouter({db, relayBase: `http://127.0.0.1:${newApiPort}`, maxAttempts: 3});
+  modelRouter.saveRule({model: 'fail-model', timeoutMs: 2000, cooldownMs: 30_000, fallbacks: ['backup-model']});
+
+  const app = createConsole({db, links, relay: fakeRelay, pools: {all: async () => []}, modelRouter});
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const port = app.server.address().port;
+
+  // 登录管理员拿到 cookie
+  const login = await fetch(`http://127.0.0.1:${port}/console/api/session`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'x-pinkie-console': '1'},
+    body: JSON.stringify({username: 'admin', password: 'pw'}),
+  });
+  assert.equal(login.status, 200);
+  const cookie = login.headers.get('set-cookie').split(';')[0];
+  const apiCall = async (method, p, body) => {
+    const res = await fetch(`http://127.0.0.1:${port}/console/api/${p}`, {
+      method,
+      headers: {
+        Cookie: cookie,
+        ...(method !== 'GET' ? {'x-pinkie-console': '1'} : {}),
+        ...(body !== undefined ? {'Content-Type': 'application/json'} : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    return {status: res.status, body: await res.json()};
+  };
+
+  try {
+    // 1. 开启全局提示词
+    const g1 = await apiCall('PUT', 'prompt', {enabled: true, text: '全局默认：请用简体中文。'});
+    assert.equal(g1.status, 200);
+    assert.equal(g1.body.applied, 3);
+    assert.equal(g1.body.channels.find(c => c.id === 11).category, 'Antigravity');
+    assert.equal(g1.body.channels.find(c => c.id === 11).source, 'global');
+    assert.equal(g1.body.channels.find(c => c.id === 13).source, 'manual');
+    assert.equal(JSON.parse(rawChannels[3].setting).system_prompt, '后台手写');
+
+    // 2. 按渠道批量设置（Antigravity 两条线路一起改）
+    const c1 = await apiCall('PUT', 'prompt/channels', {ids: [11, 12], text: 'Antigravity 专属提示词'});
+    assert.equal(c1.status, 200);
+    assert.equal(JSON.parse(rawChannels[1].setting).system_prompt, 'Antigravity 专属提示词');
+    assert.equal(JSON.parse(rawChannels[2].setting).system_prompt, 'Antigravity 专属提示词');
+    assert.equal(JSON.parse(rawChannels[0].setting).system_prompt, '全局默认：请用简体中文。');
+    assert.equal(c1.body.channels.find(c => c.id === 11).source, 'custom');
+    assert.equal(c1.body.own, 2);
+
+    // 3. 单独一条线路屏蔽全局提示词（text: ''），即使全局开启也必须清空 New-API setting
+    const cOff = await apiCall('PUT', 'prompt/channels', {ids: [10], text: ''});
+    assert.equal(cOff.status, 200);
+    assert.equal(rawChannels[0].setting, '');
+    assert.equal(cOff.body.channels.find(c => c.id === 10).source, 'off');
+
+    // 4. 空格校验拒绝 400
+    assert.equal((await apiCall('PUT', 'prompt/channels', {ids: [10], text: '   '})).status, 400);
+
+    // 5. 恢复跟全局（text: null）
+    const cBack = await apiCall('PUT', 'prompt/channels', {ids: [10, 11], text: null});
+    assert.equal(cBack.status, 200);
+    assert.equal(JSON.parse(rawChannels[0].setting).system_prompt, '全局默认：请用简体中文。');
+    assert.equal(JSON.parse(rawChannels[1].setting).system_prompt, '全局默认：请用简体中文。');
+    assert.equal(JSON.parse(rawChannels[2].setting).system_prompt, 'Antigravity 专属提示词');
+
+    // 6. 添加单个模型提示词（prepend / replace / 带斜杠冒号的模型名 / 故障转移模型）
+    const m1 = await apiCall('PUT', 'prompt/model', {model: 'claude-sonnet-5-5', text: '[SONNET-RULE]', mode: 'prepend', enabled: true});
+    assert.equal(m1.status, 200);
+    assert.equal(m1.body.modelPrompts.length, 1);
+    await apiCall('PUT', 'prompt/model', {model: 'gpt-6.2-sol', text: '[GPT-REPLACE]', mode: 'replace', enabled: true});
+    await apiCall('PUT', 'prompt/model', {model: 'fail-model', text: '[KEEP-ON-FAILOVER]', mode: 'prepend', enabled: true});
+    await apiCall('PUT', 'prompt/model', {model: 'qwen/qwen3:free', text: '[SLASH-MODEL]', mode: 'prepend', enabled: true});
+    await apiCall('PUT', 'prompt/model', {model: 'gpt-image-2', text: '[IMG-IGNORED]', mode: 'prepend', enabled: true});
+
+    // 7. 实时校验 /v1/chat/completions（prepend 合并进单个 system 消息，不产生双 system）
+    const chatPrepend = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-test', 'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        model: 'claude-sonnet-5-5',
+        messages: [{role: 'system', content: 'CLIENT_SYS'}, {role: 'user', content: 'hi'}],
+      }),
+    });
+    assert.equal(chatPrepend.status, 200);
+    assert.equal(chatPrepend.headers.get('x-pinkie-model-prompt'), '1');
+    const chatPrependBody = (await chatPrepend.json()).echo;
+    assert.equal(chatPrependBody.messages.length, 2);
+    assert.equal(chatPrependBody.messages[0].role, 'system');
+    assert.equal(chatPrependBody.messages[0].content, '[SONNET-RULE]\n\nCLIENT_SYS');
+
+    // 8. 实时校验 /v1/chat/completions（replace 替换所有 system 与 developer 消息）
+    const chatReplace = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-test', 'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        model: 'gpt-6.2-sol',
+        messages: [{role: 'developer', content: 'DEV_SYS'}, {role: 'system', content: 'OLD_SYS'}, {role: 'user', content: 'go'}],
+      }),
+    });
+    assert.equal(chatReplace.status, 200);
+    assert.equal(chatReplace.headers.get('x-pinkie-model-prompt'), '1');
+    const chatReplaceBody = (await chatReplace.json()).echo;
+    assert.deepEqual(chatReplaceBody.messages, [{role: 'system', content: '[GPT-REPLACE]'}, {role: 'user', content: 'go'}]);
+
+    // 9. 实时校验 /v1/responses（prepend + replace）
+    const respPre = await fetch(`http://127.0.0.1:${port}/v1/responses`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-test', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'claude-sonnet-5-5', instructions: 'USER_INST', input: 'hi'}),
+    });
+    assert.equal(respPre.headers.get('x-pinkie-model-prompt'), '1');
+    assert.equal((await respPre.json()).echo.instructions, '[SONNET-RULE]\n\nUSER_INST');
+
+    const respRep = await fetch(`http://127.0.0.1:${port}/v1/responses`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-test', 'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        model: 'gpt-6.2-sol',
+        instructions: 'OLD_INST',
+        input: [{role: 'system', content: 'DROP_ME'}, {role: 'user', content: 'keep'}],
+      }),
+    });
+    const respRepBody = (await respRep.json()).echo;
+    assert.equal(respRepBody.instructions, '[GPT-REPLACE]');
+    assert.deepEqual(respRepBody.input, [{role: 'user', content: 'keep'}]);
+
+    // 10. 实时校验 /v1/messages（字符串 system + 数组 system）
+    const msgArr = await fetch(`http://127.0.0.1:${port}/v1/messages`, {
+      method: 'POST',
+      headers: {'x-api-key': 'sk-test', 'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        model: 'claude-sonnet-5-5',
+        system: [{type: 'text', text: 'CLAUDE_EXISTING'}],
+        messages: [{role: 'user', content: 'hello'}],
+      }),
+    });
+    assert.equal(msgArr.headers.get('x-pinkie-model-prompt'), '1');
+    assert.deepEqual((await msgArr.json()).echo.system, [
+      {type: 'text', text: '[SONNET-RULE]'},
+      {type: 'text', text: 'CLAUDE_EXISTING'},
+    ]);
+
+    // 11. 故障转移保留原请求模型提示词
+    const fo = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-test', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'fail-model', messages: [{role: 'user', content: 'ping'}]}),
+    });
+    assert.equal(fo.status, 200);
+    assert.equal(fo.headers.get('x-pinkie-served-model'), 'backup-model');
+    assert.equal(fo.headers.get('x-pinkie-model-prompt'), '1');
+    assert.equal((await fo.json()).echo.messages[0].content, '[KEEP-ON-FAILOVER]');
+
+    // 12. 生图接口绝不注入模型提示词
+    const img = await fetch(`http://127.0.0.1:${port}/v1/images/generations`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-test', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'gpt-image-2', prompt: 'draw a pinkie'}),
+    });
+    assert.equal(img.status, 200);
+    assert.equal(img.headers.get('x-pinkie-model-prompt'), null);
+
+    // 13. 停用单模型提示词后不再注入
+    await apiCall('PUT', 'prompt/model', {model: 'claude-sonnet-5-5', text: '[SONNET-RULE]', mode: 'prepend', enabled: false});
+    const chatOff = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-test', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'claude-sonnet-5-5', messages: [{role: 'user', content: 'plain'}]}),
+    });
+    assert.equal(chatOff.headers.get('x-pinkie-model-prompt'), null);
+    assert.deepEqual((await chatOff.json()).echo.messages, [{role: 'user', content: 'plain'}]);
+
+    // 14. 含 `/` 与 `:` 的模型名可正常通过 POST prompt/model/delete 删除
+    const delSlash = await apiCall('POST', 'prompt/model/delete', {model: 'qwen/qwen3:free'});
+    assert.equal(delSlash.status, 200);
+    assert.ok(!delSlash.body.modelPrompts.some(m => m.model === 'qwen/qwen3:free'));
+    const delPath = await apiCall('DELETE', 'prompt/model/gpt-6.2-sol');
+    assert.equal(delPath.status, 200);
+    assert.ok(!delPath.body.modelPrompts.some(m => m.model === 'gpt-6.2-sol'));
+  } finally {
+    await app.close();
+    await new Promise(r => mockNewApi.close(r));
+  }
+});

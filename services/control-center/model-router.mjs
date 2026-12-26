@@ -163,6 +163,62 @@ function looksLikeErrorPayload(text) {
   return false;
 }
 
+function applyModelPrompt(pathname, bodyObj, promptRule) {
+  if (!promptRule?.text || pathname === '/v1/images/generations') return {body: bodyObj, applied: false};
+  const promptText = promptRule.text;
+  const replace = promptRule.mode === 'replace';
+
+  // 1. OpenAI /v1/chat/completions
+  if (pathname === '/v1/chat/completions' && Array.isArray(bodyObj.messages)) {
+    if (replace) {
+      const rest = bodyObj.messages.filter(m => m && m.role !== 'system' && m.role !== 'developer');
+      return {body: {...bodyObj, messages: [{role: 'system', content: promptText}, ...rest]}, applied: true};
+    }
+    const [first, ...tail] = bodyObj.messages;
+    if (first?.role === 'system') {
+      if (typeof first.content === 'string') {
+        const cur = first.content.trim();
+        if (cur === promptText || cur.startsWith(`${promptText}\n`)) return {body: bodyObj, applied: true};
+        const merged = cur ? `${promptText}\n\n${first.content}` : promptText;
+        return {body: {...bodyObj, messages: [{...first, content: merged}, ...tail]}, applied: true};
+      }
+      if (Array.isArray(first.content)) {
+        const firstText = first.content[0]?.type === 'text' ? String(first.content[0].text || '').trim() : '';
+        if (firstText === promptText) return {body: bodyObj, applied: true};
+        return {body: {...bodyObj, messages: [{...first, content: [{type: 'text', text: promptText}, ...first.content]}, ...tail]}, applied: true};
+      }
+    }
+    return {body: {...bodyObj, messages: [{role: 'system', content: promptText}, ...bodyObj.messages]}, applied: true};
+  }
+
+  // 2. OpenAI /v1/responses
+  if (pathname === '/v1/responses') {
+    const prev = typeof bodyObj.instructions === 'string' ? bodyObj.instructions.trim() : '';
+    const next = replace || !prev ? promptText : (prev.startsWith(promptText) ? prev : `${promptText}\n\n${prev}`);
+    const out = {...bodyObj, instructions: next};
+    if (replace && Array.isArray(bodyObj.input)) {
+      out.input = bodyObj.input.filter(item => !(item && typeof item === 'object' && (item.role === 'system' || item.role === 'developer')));
+    }
+    return {body: out, applied: true};
+  }
+
+  // 3. Anthropic /v1/messages
+  if (pathname === '/v1/messages') {
+    const prev = bodyObj.system;
+    if (replace || !prev) return {body: {...bodyObj, system: promptText}, applied: true};
+    if (typeof prev === 'string') {
+      const next = prev.trim().startsWith(promptText) ? prev : `${promptText}\n\n${prev}`;
+      return {body: {...bodyObj, system: next}, applied: true};
+    }
+    if (Array.isArray(prev)) {
+      const firstText = prev[0]?.type === 'text' ? String(prev[0].text || '').trim() : '';
+      if (firstText === promptText) return {body: bodyObj, applied: true};
+      return {body: {...bodyObj, system: [{type: 'text', text: promptText}, ...prev]}, applied: true};
+    }
+  }
+  return {body: bodyObj, applied: false};
+}
+
 export function createModelRouter({
   db,
   relayBase = 'http://10.88.0.1:3000',
@@ -181,7 +237,25 @@ export function createModelRouter({
     fallbacks_json TEXT NOT NULL,
     enabled INTEGER NOT NULL DEFAULT 1,
     updated_at INTEGER NOT NULL
-  );`);
+  );
+  CREATE TABLE IF NOT EXISTS kv (name TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+
+  function lookupModelPrompt(candidateModel, requestedModel) {
+    try {
+      const row = db.prepare("SELECT value FROM kv WHERE name = 'model.prompts'").get();
+      if (!row?.value) return null;
+      const map = JSON.parse(row.value);
+      if (!map || typeof map !== 'object') return null;
+      const pick = name => {
+        const entry = map[name];
+        if (entry && entry.enabled !== false && typeof entry.text === 'string' && entry.text.trim()) {
+          return {text: entry.text.trim(), mode: entry.mode === 'replace' ? 'replace' : 'prepend'};
+        }
+        return null;
+      };
+      return pick(candidateModel) || (requestedModel && requestedModel !== candidateModel ? pick(requestedModel) : null);
+    } catch { return null; }
+  }
 
   // 按 (tokenScope, model) 隔离的冷却表，绝不误伤同渠道的其他模型或不同账号/套餐
   const cooldowns = new Map(); // key -> {until, strikes, reason, lastFailAt, model}
@@ -241,11 +315,13 @@ export function createModelRouter({
     return true;
   }
 
-  async function tryOneAttempt({pathname, headers, bodyObj, candidateModel, timeoutMs, isStream}) {
+  async function tryOneAttempt({pathname, headers, bodyObj, candidateModel, requestedModel, timeoutMs, isStream}) {
     const ctl = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => { timedOut = true; ctl.abort(); }, timeoutMs);
-    const payload = JSON.stringify({...bodyObj, model: candidateModel});
+    const promptRule = lookupModelPrompt(candidateModel, requestedModel);
+    const {body: promptInjected, applied: modelPromptApplied} = applyModelPrompt(pathname, bodyObj, promptRule);
+    const payload = JSON.stringify({...promptInjected, model: candidateModel});
     let res;
     try {
       res = await fetchImpl(`${upstreamBase}${pathname}`, {
@@ -323,14 +399,14 @@ export function createModelRouter({
           contentType: 'application/json; charset=utf-8',
         };
       }
-      return {ok: true, status: res.status, contentType: ct, stream: true, reader, buffered, ctl};
+      return {ok: true, status: res.status, contentType: ct, stream: true, reader, buffered, ctl, modelPromptApplied};
     }
 
     // 非流式（或非 SSE 响应）：在超时窗内读完响应体
     try {
       const buf = Buffer.from(await res.arrayBuffer());
       clearTimeout(timer);
-      return {ok: true, status: res.status, contentType: ct, stream: false, body: buf};
+      return {ok: true, status: res.status, contentType: ct, stream: false, body: buf, modelPromptApplied};
     } catch (err) {
       clearTimeout(timer);
       return {
@@ -409,7 +485,7 @@ export function createModelRouter({
       const isPrimary = candidate === requestedModel;
       const candRule = isPrimary ? rule : getRule(candidate, isImagePath);
       const attempt = await tryOneAttempt({
-        pathname, headers, bodyObj, candidateModel: candidate,
+        pathname, headers, bodyObj, candidateModel: candidate, requestedModel,
         timeoutMs: candRule.timeoutMs, isStream,
       });
 
@@ -426,6 +502,7 @@ export function createModelRouter({
           'X-Pinkie-Requested-Model': requestedModel,
           'X-Pinkie-Served-Model': candidate,
           ...(didFailover ? {'X-Pinkie-Failover': '1'} : {}),
+          ...(attempt.modelPromptApplied ? {'X-Pinkie-Model-Prompt': '1'} : {}),
         };
         if (attempt.stream) {
           respHeaders.Connection = 'keep-alive';

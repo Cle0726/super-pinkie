@@ -231,18 +231,45 @@ export function createSettings({relay, core = null, db, links, linkReady = async
     return after;
   }
 
-  // ── 预设提示词 ──
+  // ── 预设提示词（全局 + 按单个模型 + 按渠道/线路）──
   const saved = () => get('prompt', {enabled: false, text: ''});
   const override = id => get(`line.prompt.${id}`, null);
+  const cleanPromptText = value => (typeof value === 'string' ? value.replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim() : '');
+  const savedModelPrompts = () => {
+    const raw = get('model.prompts', {});
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  };
+  const channelCategoryOf = raw => {
+    const n = String(raw.name || '');
+    const b = String(raw.base_url || '');
+    if (/dot/i.test(n) || /\/dot\b/i.test(b)) return 'ChatGPT · Dot';
+    if (/gpt/i.test(n)) return 'GPT';
+    if (/workbuddy/i.test(n) || /:8788\b/.test(b)) return 'WorkBuddy';
+    if (/antigravity/i.test(n)) return 'Antigravity';
+    if (/flow/i.test(n) || /\/flow\b/i.test(b)) return 'Google Flow';
+    if (/豆包|doubao/i.test(n) || /\/doubao\b/i.test(b)) return '豆包';
+    if (/grok/i.test(n)) return 'Grok';
+    if (/muse/i.test(n) || /\/muse\b/i.test(b)) return 'Muse';
+    if (/cue/i.test(n) || /\/cue\b/i.test(b)) return 'Cue';
+    if (/hark/i.test(n) || /\/hark\b/i.test(b)) return 'Hark';
+    if (/千问|qwen/i.test(n) || /:8686\b/.test(b)) return '千问办公';
+    if (/codebuddy/i.test(n)) return 'CodeBuddy';
+    if (/kiro/i.test(n)) return 'Kiro';
+    if (/qoder/i.test(n) || /:8320\b/.test(b)) return 'Qoder';
+    if (/免费|聚合|:8322/.test(n + b)) return '免费聚合';
+    if (/aws/i.test(n) || /:18765\b/.test(b)) return 'AWS';
+    return '其他渠道';
+  };
   // 一条线路最后带什么提示词：单独写的优先，其次是给会员线路的总提示词。
   const wanted = (channel, plans) => override(channel.id) ?? (saved().enabled && plans.length ? saved().text : '');
   const plansOf = raw => String(raw.group || '').split(',').map(group => group.trim()).filter(group => TIERS.includes(group));
   function parseSetting(raw) { return parseJson(raw.setting, {}).system_prompt || ''; }
-  // 只动我们写过的：别人在中转站后台手写的提示词留着。
+  // 只动我们写过的（或管理员明确屏蔽全局的）：别人在中转站后台手写的提示词留着。
   async function syncPrompt(raw) {
+    const own = override(raw.id);
     const text = wanted(raw, plansOf(raw)), has = parseSetting(raw), mine = get(`line.applied.${raw.id}`, null);
     if (text === has) return true;
-    if (!text && (mine === null || mine !== has)) return true;
+    if (!text && own !== '' && (mine === null || mine !== has)) return true;
     await relay.setChannel(raw.id, {prompt: text});
     set(`line.applied.${raw.id}`, text || null);
     return true;
@@ -255,15 +282,93 @@ export function createSettings({relay, core = null, db, links, linkReady = async
   async function prompt(failed = []) {
     const rows = await relay.rawChannels(), {enabled, text} = saved();
     const targets = rows.filter(row => plansOf(row).length && override(row.id) === null);
-    return {enabled, text, lines: targets.length, applied: enabled ? targets.filter(row => parseSetting(row) === text).length : 0, own: rows.filter(row => override(row.id) !== null).length, failed};
+    const modelMap = savedModelPrompts();
+    const modelPrompts = Object.entries(modelMap)
+      .filter(([m, v]) => m && v && typeof v === 'object')
+      .map(([model, v]) => ({
+        model,
+        text: String(v.text || ''),
+        mode: v.mode === 'replace' ? 'replace' : 'prepend',
+        enabled: v.enabled !== false,
+        updatedAt: Number(v.updatedAt) || 0,
+      }))
+      .sort((a, b) => a.model.localeCompare(b.model));
+    const availableModels = [...new Set(rows.flatMap(r => String(r.models || '').split(',').map(s => s.trim()).filter(Boolean)))].sort();
+    const channels = rows.map(raw => {
+      const plans = plansOf(raw);
+      const ownPrompt = override(raw.id);
+      const livePrompt = parseSetting(raw);
+      const source = ownPrompt === '' ? 'off' : ownPrompt !== null ? 'custom' : (enabled && plans.length && text ? 'global' : livePrompt ? 'manual' : 'none');
+      return {
+        id: raw.id,
+        name: raw.name,
+        category: channelCategoryOf(raw),
+        enabled: raw.status === 1,
+        plans,
+        models: String(raw.models || '').split(',').map(s => s.trim()).filter(Boolean),
+        prompt: ownPrompt,
+        effectivePrompt: livePrompt,
+        source,
+      };
+    }).sort((a, b) => a.id - b.id);
+    return {
+      enabled, text,
+      lines: targets.length,
+      applied: enabled ? targets.filter(row => parseSetting(row) === text).length : 0,
+      own: rows.filter(row => override(row.id) !== null).length,
+      failed,
+      modelPrompts,
+      availableModels,
+      channels,
+    };
   }
   async function setPrompt({enabled, text}) {
-    const value = typeof text === 'string' ? text.replace(/\r\n/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').trim() : '';
+    const value = cleanPromptText(text);
     if (typeof enabled !== 'boolean') throw bad('enabled 不对。');
     if (value.length > 8000) throw bad('提示词最多 8000 个字。');
     if (enabled && !value) throw bad('先写提示词再打开。');
     set('prompt', {enabled, text: value});
     return prompt(await syncAll());
+  }
+  async function setModelPrompt({model, text, mode = 'prepend', enabled = true}) {
+    const name = String(model || '').trim();
+    if (!name || name.length > 120 || /[\r\n\0]/.test(name)) throw bad('模型名称不对。');
+    const value = cleanPromptText(text);
+    if (value.length > 8000) throw bad('提示词最多 8000 个字。');
+    if (!value) throw bad('先写模型提示词再保存。');
+    const safeMode = mode === 'replace' ? 'replace' : 'prepend';
+    const next = {...savedModelPrompts(), [name]: {text: value, mode: safeMode, enabled: enabled !== false, updatedAt: Date.now()}};
+    if (Object.keys(next).length > 300) throw bad('单个模型提示词最多 300 条。');
+    set('model.prompts', next);
+    return prompt();
+  }
+  async function deleteModelPrompt(model) {
+    const name = String(model || '').trim();
+    if (!name) throw bad('模型名称不对。');
+    const next = {...savedModelPrompts()};
+    delete next[name];
+    set('model.prompts', next);
+    return prompt();
+  }
+  async function setChannelPrompts({ids, text}) {
+    if (!Array.isArray(ids) || !ids.length || ids.length > 200) throw bad('至少选择一条线路。');
+    const cleanIds = [...new Set(ids.map(Number).filter(id => Number.isSafeInteger(id) && id > 0))];
+    if (!cleanIds.length) throw bad('线路编号不对。');
+    let value;
+    if (text === null || text === undefined) value = null;
+    else if (text === '') value = '';
+    else {
+      value = cleanPromptText(text);
+      if (!value) throw bad('提示词不能只填空格；如需不带全局提示词请点「屏蔽全局」。');
+      if (value.length > 8000) throw bad('提示词最多 8000 个字。');
+    }
+    const existing = new Set((await relay.rawChannels()).map(r => r.id));
+    const targetIds = cleanIds.filter(id => existing.has(id));
+    if (!targetIds.length) throw bad('没有找到对应的线路。');
+    for (const id of targetIds) savePrompt(id, value);
+    const failed = [];
+    for (const id of targetIds) failed.push(...(await syncAll(id)));
+    return prompt(failed);
   }
 
   // ── 单条线路 ──
@@ -308,5 +413,5 @@ export function createSettings({relay, core = null, db, links, linkReady = async
     return payment();
   }
 
-  return {read, write, valueById, tiers, setTier, applyTier, prices, setPrice, prompt, setPrompt, syncAll, line, lineExtra, savePrompt, payment, setPayment};
+  return {read, write, valueById, tiers, setTier, applyTier, prices, setPrice, prompt, setPrompt, setModelPrompt, deleteModelPrompt, setChannelPrompts, syncAll, line, lineExtra, savePrompt, payment, setPayment};
 }
