@@ -1,16 +1,16 @@
 {
   "injectionTotals": {
-    "important": 3865,
+    "important": 3839,
     "importantIndirect": 2,
     "mutationObserverRefs": 8,
-    "mutationObservers": 17,
+    "mutationObservers": 12,
     "observeUnclear": 3,
     "setIntervalRefs": 5,
     "setIntervals": 16,
     "subtreeObserverCalls": 0,
-    "windowGlobals": 43,
+    "windowGlobals": 40,
     "windowGlobalsIndirect": 0,
-    "windowGlobalsPerFileSum": 46
+    "windowGlobalsPerFileSum": 43
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -185,7 +185,7 @@
     "ui/injections/laolao-head.fragment.html": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 57,
+      "lines": 55,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -297,19 +297,6 @@
       "setIntervals": 0,
       "subtreeObserverCalls": 0,
       "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-metre-skin.js": {
-      "important": 1,
-      "importantIndirect": 0,
-      "lines": 293,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 5,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 3,
       "windowGlobalsIndirect": 0
     },
     "ui/injections/laolao-mode-switcher.js": {
@@ -871,19 +858,6 @@
       "windowGlobals": 0,
       "windowGlobalsIndirect": 0
     },
-    "ui/injections/laolao-study-desk.css": {
-      "important": 25,
-      "importantIndirect": 0,
-      "lines": 476,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
     "ui/injections/laolao-theme.css": {
       "important": 556,
       "importantIndirect": 0,
@@ -965,7 +939,7 @@
     "ui/injections/regions.json": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 220,
+      "lines": 217,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
