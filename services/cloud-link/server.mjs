@@ -10,10 +10,12 @@
 //   WS     /link/host               电脑常驻连接                                  ┐ 请求头 X-Pinkie-Link: <link_token>
 //   WS     /link/to/{电脑编号}       手机连这台电脑，数据原样转给电脑上的网关      ┘
 //   WS     /  + 请求头 X-Pinkie-Host  同上；手机 App 的网关地址只认域名、不带路径，用请求头指路
+//   GET/PUT /about-you             记忆小卡片（见 about-you.mjs；要配 ABOUT_KEY）
 //
 // 这里只负责「是不是同一个人的设备」。手机能不能操作电脑，仍由电脑上的网关配对决定。
 // 转发内容不落盘、不写日志；身份只看中转站对登录令牌的回答，不采信客户端报的用户编号。
 import http from 'node:http';
+import {createAboutYou} from './about-you.mjs';
 import crypto from 'node:crypto';
 import {createRequire} from 'node:module';
 import {DatabaseSync} from 'node:sqlite';
@@ -88,13 +90,14 @@ export function createRelay({base, fetchImpl = globalThis.fetch, now = Date.now}
   return {request, identify, forget};
 }
 
-export function createLinkServer({store, relay, admin = null, WebSocketServer, now = Date.now, perMinute = 120, pingMs = 30_000, log = console.log}) {
+export function createLinkServer({store, relay, admin = null, aboutKey = process.env.ABOUT_KEY || '', WebSocketServer, now = Date.now, perMinute = 120, pingMs = 30_000, log = console.log}) {
   const {s} = store;
   // 没配管理员令牌就没有会员功能，其他照常。
   const membership = admin && createMembership({db: store.db, HttpError, now, request: (route, init) => relay.request(admin.token, route, {...init, userId: admin.userId})});
   const hosts = new Map();   // 电脑编号 → {ws, userId, phones: Map<路号, ws>, next}
   const hits = new Map();
   const wss = new WebSocketServer({noServer: true, maxPayload: MAX_FRAME, perMessageDeflate: false});
+  const aboutYou = createAboutYou({db: store.db, secret: aboutKey, membership, HttpError, now});
 
   function throttle(key, limit) {
     const minute = Math.floor(now() / 60_000), hit = hits.get(key);
@@ -211,6 +214,12 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
       // 不让人猜码。
       throttle(`redeem:${userId}`, 5);
       return membership.redeem(userId, (await readBody(req)).code);
+    }
+    if (at === 'GET /about-you' || at === 'PUT /about-you') {
+      if (!aboutYou) throw new HttpError(503, 'ABOUT_OFF', '记忆同步还没有开通。');
+      const userId = req.headers['x-pinkie-link'] ? linkDevice(req).user_id : (await relay.identify(/^Bearer ([\w.~+/=-]{20,4096})$/.exec(req.headers.authorization || '')?.[1] ?? '')).id;
+      throttle(`about:${userId}`, 30);
+      return req.method === 'GET' ? aboutYou.read(userId) : aboutYou.write(userId, await readBody(req));
     }
     const token = /^Bearer ([\w.~+/=-]{20,4096})$/.exec(req.headers.authorization || '')?.[1];
     if (!token) throw new HttpError(401, 'UNAUTHORIZED', '请先登录。');
