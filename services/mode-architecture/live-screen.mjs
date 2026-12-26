@@ -96,12 +96,28 @@ export function parseInput(params = {}) {
 }
 
 // 懒启动，闲下来就退出；意外退出时把等着的请求都报错，下次再起。
+let driverSeq = 0;
 export function startWorker({root, pointer = false, halo = agentHalo, idleMs = 60_000, timeoutMs = 20_000, forkImpl = fork}) {
-  let child = null, idle = null, next = 1;
+  let child = null, idle = null, next = 1, driverKey = '';
   const waiting = new Map();
-  const releaseTool = job => { if (job?.holdKey) { halo.release?.(job.holdKey); job.holdKey = ''; } };
-  const drop = message => { for (const job of waiting.values()) { clearTimeout(job.timer); releaseTool(job); job.reject(plain(message)); } waiting.clear(); };
-  function stop(reason = '画面已停止') { clearTimeout(idle); const old = child; child = null; drop(reason); if (pointer) halo.cue('stop'); old?.kill(); }
+  const holdDriver = () => {
+    if (!pointer || !child) return false;
+    if (!driverKey) driverKey = `worker-driver:${++driverSeq}`;
+    const ok = Boolean(halo.acquire ? halo.acquire(driverKey) : halo.warm?.());
+    if (!ok) driverKey = '';
+    return ok;
+  };
+  const releaseDriver = ({immediate = false} = {}) => {
+    const key = driverKey;
+    driverKey = '';
+    if (immediate) {
+      if (pointer) halo.cue('stop');
+    } else if (key) {
+      halo.release?.(key);
+    }
+  };
+  const drop = message => { for (const job of waiting.values()) { clearTimeout(job.timer); job.reject(plain(message)); } waiting.clear(); };
+  function stop(reason = '画面已停止', {immediate = true} = {}) { clearTimeout(idle); const old = child; child = null; drop(reason); releaseDriver({immediate}); old?.kill(); }
   function open() {
     const proc = child = forkImpl(path.join(path.dirname(fileURLToPath(import.meta.url)), 'live-worker.mjs'), [], {
       env: {...process.env, PINKIE_LIVE_ROOT: root, PINKIE_LIVE_POINTER: pointer ? '1' : '', CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_DRIVER_RS_UPDATE_CHECK: 'false'}, execArgv: [], stdio: ['ignore', 'ignore', pointer ? 'inherit' : 'ignore', 'ipc'], windowsHide: true});
@@ -110,28 +126,27 @@ export function startWorker({root, pointer = false, halo = agentHalo, idleMs = 6
       if (!job || child !== proc) return;
       if (cue) {
         if (pointer) {
-          if (cue.kind === 'hold') { if (job.holdKey) halo.acquire?.(job.holdKey); }
+          if (cue.kind === 'hold') holdDriver();
           else if (cue.kind !== 'release') halo.cue(cue.kind, cue.position);
         }
         return;
       }
-      waiting.delete(id); clearTimeout(job.timer); releaseTool(job);
+      waiting.delete(id); clearTimeout(job.timer);
       if (error) job.reject(Object.assign(plain(error.message), {code: error.code})); else job.resolve(result);
     });
-    const gone = () => { if (child === proc) { child = null; drop('画面组件意外退出，请重试。'); } };
+    const gone = () => { if (child === proc) { child = null; drop('画面组件意外退出，请重试。'); releaseDriver({immediate: false}); } };
     proc.on('exit', gone); proc.on('error', gone);
   }
   function run(job, {timeoutMs: limit = timeoutMs} = {}) {
     if (!child) open();
-    clearTimeout(idle); idle = setTimeout(() => stop(), idleMs + limit); idle.unref?.();
+    clearTimeout(idle); idle = setTimeout(() => stop('画面已停止', {immediate: false}), idleMs + limit); idle.unref?.();
     return new Promise((resolve, reject) => {
       const id = next++;
-      const holdKey = pointer && job.op === 'tool' ? `worker-tool:${id}` : '';
-      const useHalo = Boolean(holdKey) && Boolean(halo.acquire ? halo.acquire(holdKey) : halo.warm?.());
-      const entry = {resolve, reject, holdKey: useHalo ? holdKey : '', timer: null};
-      entry.timer = setTimeout(() => { waiting.delete(id); releaseTool(entry); reject(plain('电脑没有及时响应')); stop(); }, limit);
+      const useHalo = pointer && job.op === 'tool' && holdDriver();
+      const entry = {resolve, reject, timer: null};
+      entry.timer = setTimeout(() => { waiting.delete(id); reject(plain('电脑没有及时响应')); stop(); }, limit);
       waiting.set(id, entry);
-      child.send({id, ...job, ...(useHalo ? {useHalo:true} : {})}, error => { if (error && waiting.delete(id)) { clearTimeout(entry.timer); releaseTool(entry); reject(plain('画面组件没有启动')); } });
+      child.send({id, ...job, ...(useHalo ? {useHalo:true} : {})}, error => { if (error && waiting.delete(id)) { clearTimeout(entry.timer); reject(plain('画面组件没有启动')); } });
     });
   }
   return {run, stop};
@@ -279,7 +294,7 @@ const identity = client => {
   return {who: String(device || client?.connId || 'local'), name: String(info.displayName || info.id || '手机').slice(0, 60)};
 };
 
-export function registerLiveScreen(api, {root, pointer, browserShot, allowed, slot = globalThis, interrupt, worker, halo = agentHalo} = {}) {
+export function registerLiveScreen(api, {root, pointer, browserShot, allowed, slot = globalThis, interrupt, worker, halo = agentHalo, prewarmHalo = false} = {}) {
   // 插件会在同一进程里注册多次，接管状态只能有一份。
   const live = slot[SLOT] ||= createLiveScreen({worker: worker || startWorker({root}), pointer, browserShot, allowed, interrupt, halo});
   for (const [name, scope, run] of [['status', 'operator.read', live.status], ['frame', 'operator.write', live.frame], ['control', 'operator.write', live.control], ['input', 'operator.write', live.input]]) {
@@ -288,13 +303,19 @@ export function registerLiveScreen(api, {root, pointer, browserShot, allowed, sl
       catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '画面出错了，请重试。'}); }
     }, {scope});
   }
-  api.on?.('before_agent_run', (event, ctx) => { live.turnEnded(String(ctx?.sessionKey || event?.sessionKey || '')); });
+  if (prewarmHalo) {
+    api.on?.('gateway_start', () => { halo?.warm?.({standby: true}); });
+  }
+  api.on?.('before_agent_run', (event, ctx) => {
+    live.turnEnded(String(ctx?.sessionKey || event?.sessionKey || ''));
+    if (prewarmHalo) halo?.warm?.({standby: true});
+  });
   api.on?.('before_tool_call', async (event, ctx) => {
     const reason = await live.gate(String(event?.toolName || ''), event?.params, String(ctx?.sessionKey || event?.sessionKey || ''));
     return reason ? {block: true, blockReason: reason} : undefined;
   }, {priority: -90000});
   api.on?.('after_tool_call', event => { live.finished(String(event?.toolName || '')); });
   api.on?.('agent_end', (event, ctx) => { live.turnEnded(String(ctx?.sessionKey || event?.sessionKey || '')); });
-  api.on?.('gateway_stop', () => live.reset());
+  api.on?.('gateway_stop', () => { live.reset(); if (prewarmHalo) halo?.close?.(); });
   return live;
 }

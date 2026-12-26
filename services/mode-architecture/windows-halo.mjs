@@ -15,11 +15,11 @@ const noPoint = new Set(['hold','release','active','stop']);
 const point = p => [p?.x,p?.y].every(v => Number.isFinite(v) && Math.abs(v)<1e6);
 
 export function createHalo({platform=process.platform, launch=spawn, onReady=()=>{}}={}) {
-  let proc, idle, retryAt=0, ready=false, held=false;
+  let proc, idle, retryAt=0, ready=false, held=false, keepStandby=false;
   const holders=new Set();
   function armIdle() {
     clearTimeout(idle);
-    if (held) return;
+    if (held || keepStandby) return;
     idle=setTimeout(close,90000);
     idle.unref?.();
   }
@@ -31,12 +31,14 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
     clearTimeout(idle);
     holders.clear();
     held=false;
+    keepStandby=false;
     proc=null;
     ready=false;
     current?.stdin.end();
   }
-  function warm() {
+  function warm({standby=false}={}) {
     if (platform!=='win32' || process.env.PINKIE_HALO_OFF==='1' || retryAt>Date.now()) return false;
+    if (standby) keepStandby=true;
     armIdle();
     if (proc) return true;
     const env={PINKIE_HALO:folder};
@@ -46,6 +48,10 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
       const exe=path.join(process.env.SystemRoot || 'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
       const child=proc=launch(exe,['-NoLogo','-NoProfile','-NonInteractive','-STA','-Command',boot],
         {env,windowsHide:true,stdio:['pipe','pipe','pipe']});
+      child.unref?.();
+      child.stdin?.unref?.();
+      child.stdout?.unref?.();
+      child.stderr?.unref?.();
       const lost=()=>{
         if(proc!==child) return;
         retryAt=Date.now()+60000;

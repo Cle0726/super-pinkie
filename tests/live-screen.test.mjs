@@ -332,19 +332,26 @@ test('reset cancels a pending pointer read without restarting desktop capture', 
   assert.equal((await live.frame({},phone)).data, 'jpeg-a');
 });
 
-test('desktop session holds ambient halo from the first read-only driver call until agent_end or takeover', async () => {
+test('desktop session prewarms halo on gateway_start and holds from first read-only call until driver closes or takeover', async () => {
   const events = [];
   const halo = {
+    warm: opts => { events.push(['warm', opts]); return true; },
     acquire: k => { events.push(['acquire', k]); return true; },
     release: k => { events.push(['release', k]); },
     cue: k => { events.push(['cue', k]); },
+    close: () => { events.push(['close']); },
   };
   const slot = {}, hooks = new Map();
   const api = {
     registerGatewayMethod() {},
     on: (name, fn) => hooks.set(name, fn),
   };
-  const live = registerLiveScreen(api, {slot, worker: {stop() {}, async run() { return {ok: true}; }}, halo});
+  const live = registerLiveScreen(api, {slot, worker: {stop() {}, async run() { return {ok: true}; }}, halo, prewarmHalo: true});
+
+  // Pre-warming on gateway_start eliminates the initial C# compile delay without showing the halo yet.
+  hooks.get('gateway_start')();
+  assert.deepEqual(events, [['warm', {standby: true}]]);
+  events.length = 0;
 
   // Listing saved flows does not drive the desktop, so it must not light the halo.
   await hooks.get('before_tool_call')({toolName: 'computer_flow', params: {do: 'flows'}}, {sessionKey: 'agent:main:pinkie-phone'});
@@ -374,4 +381,9 @@ test('desktop session holds ambient halo from the first read-only driver call un
     ['release', 'live-session:agent:main:pinkie-phone'],
     ['cue', 'stop'],
   ]);
+
+  // Gateway stop closes the prewarmed halo renderer cleanly.
+  events.length = 0;
+  hooks.get('gateway_stop')();
+  assert.deepEqual(events, [['cue', 'stop'], ['close']]);
 });

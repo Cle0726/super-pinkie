@@ -8,7 +8,7 @@ import {createHalo, pointerReceipts} from '../services/mode-architecture/windows
 import {createWorker} from '../services/mode-architecture/live-worker.mjs';
 import {startWorker} from '../services/mode-architecture/live-screen.mjs';
 
-test('Only numeric cues reach the renderer, hold stays active across tool lifecycle, and takeover shuts effects off',async ()=>{
+test('Only numeric cues reach the renderer, driver holds halo until fully closed, and takeover shuts effects off',async ()=>{
   let output='';
   const proc=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()});
   proc.stdin.on('data',bytes=>{output+=bytes;});
@@ -24,11 +24,37 @@ test('Only numeric cues reach the renderer, hold stays active across tool lifecy
   };
   const service=startWorker({root:'fake',pointer:true,halo,forkImpl:()=>child});
   await service.run({op:'tool',tool:'click'});
-  assert.equal(halo.held,false);
+  // Background driver is still alive after the tool completes: halo must stay continuously held!
+  assert.equal(halo.held,true);
+  assert.equal(output,'hold\nclick -53 91\n');
   service.stop();
+  assert.equal(halo.held,false);
   child.emit('message',{id:1,cue:{kind:'active'}});
   halo.close();
-  assert.equal(output,'hold\nclick -53 91\nrelease\nstop\n');
+  assert.equal(output,'hold\nclick -53 91\nstop\n');
+});
+
+test('Background driver releases halo cleanly only when the worker exits or hits idle shutdown',async ()=>{
+  let output='';
+  const proc=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()});
+  proc.stdin.on('data',bytes=>{output+=bytes;});
+  const halo=createHalo({platform:'win32',launch:()=>proc});
+  // Pre-warm on standby spawns renderer silently without emitting hold.
+  assert.equal(halo.warm({standby:true}),true);
+  assert.equal(halo.held,false);
+  assert.equal(output,'');
+  const child=new EventEmitter();
+  child.kill=()=>{};
+  child.send=({id})=>{ child.emit('message',{id,result:{ok:true}}); };
+  const service=startWorker({root:'fake',pointer:true,halo,forkImpl:()=>child});
+  await service.run({op:'tool',tool:'get_window_state'});
+  assert.equal(halo.held,true);
+  assert.equal(output,'hold\n');
+  // Driver process exits: halo finally releases cleanly.
+  child.emit('exit',0);
+  assert.equal(halo.held,false);
+  assert.equal(output,'hold\nrelease\n');
+  halo.close();
 });
 
 test('Halo stays continuously held across overlapping owners and releases only when the last owner closes',()=>{
