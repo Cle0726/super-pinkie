@@ -312,6 +312,7 @@ public sealed class PinkieHalo {
         foreach(var layer in border)layer.Dispose();
         banner=null;writing=false;
         border.Clear();if(tip!=null)tip.Dispose();tip=null;located=false;
+        drawn=-1;pointerAt=0;effect=0;motion=0;glide=0;
     }
     Bitmap Sprite(double t) {
         int size=(int)Math.Ceiling(132*scale);
