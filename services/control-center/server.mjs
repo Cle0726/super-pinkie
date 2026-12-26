@@ -24,6 +24,7 @@ import {createFlowPool, FLOW_MODELS} from './flow.mjs';
 import {withFlow} from './flow-transfer.mjs';
 import {createFreeRouterClient} from './free-router-client.mjs';
 import {createMediaBridge, MEDIA_MODELS} from './media-bridge.mjs';
+import {createModelRouter, ROUTED_V1_PATHS} from './model-router.mjs';
 import {buildZip} from './zip.mjs';
 import {createLoginBrowser} from './login-browser.mjs';
 
@@ -37,7 +38,7 @@ const text = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
 const newPassword = () => Array.from({length: 14}, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
 
-export function createConsole({db, links, relay, pools, platforms = null, core = null, freeRouter = null, doubao = null, doubaoProxyKey = '', muse = null, museProxyKey = '', dot = null, dotProxyKey = '', cue = null, cueProxyKey = '', hark = null, harkProxyKey = '', flow = null, flowProxyKey = '', media = null, mediaProxyKey = '', loginBrowser = null, sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
+export function createConsole({db, links, relay, pools, platforms = null, core = null, freeRouter = null, doubao = null, doubaoProxyKey = '', muse = null, museProxyKey = '', dot = null, dotProxyKey = '', cue = null, cueProxyKey = '', hark = null, harkProxyKey = '', flow = null, flowProxyKey = '', media = null, mediaProxyKey = '', modelRouter = null, loginBrowser = null, sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
   const browser = loginBrowser ?? (platforms ? createLoginBrowser({platforms, now}) : null);
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT NOT NULL, until INTEGER NOT NULL);
@@ -379,6 +380,25 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     ['POST', 'browser/:a/input', ({a, body}) => { if (!browser) throw new HttpError(503, 'NO_BROWSER', '当前环境未启用内置浏览器。'); return browser.input(a, body); }],
     ['POST', 'browser/:a/capture', ({a}) => { if (!browser) throw new HttpError(503, 'NO_BROWSER', '当前环境未启用内置浏览器。'); return browser.captureNow(a); }],
     ['DELETE', 'browser/:a', async ({a}) => { if (browser) await browser.close(a); return {ok: true}; }],
+    ['GET', 'model-routes', () => { if (!modelRouter) throw new HttpError(404, 'NOT_FOUND', '未启用模型超时路由。'); return modelRouter.listState(); }],
+    ['PUT', 'model-routes', ({name, body}) => {
+      if (!modelRouter) throw new HttpError(404, 'NOT_FOUND', '未启用模型超时路由。');
+      const saved = modelRouter.saveRule(body);
+      act(name, `更新模型超时路由：${saved.model}（${saved.timeoutMs}ms）`);
+      return saved;
+    }],
+    ['POST', 'model-routes/reset-cooldowns', ({name, body}) => {
+      if (!modelRouter) throw new HttpError(404, 'NOT_FOUND', '未启用模型超时路由。');
+      modelRouter.resetCooldowns(body?.model || '');
+      act(name, `清空模型路由冷却${body?.model ? `：${body.model}` : '（全部）'}`);
+      return {ok: true};
+    }],
+    ['DELETE', 'model-routes/:a', ({name, a}) => {
+      if (!modelRouter) throw new HttpError(404, 'NOT_FOUND', '未启用模型超时路由。');
+      modelRouter.deleteRule(decodeURIComponent(a));
+      act(name, `恢复默认模型超时路由：${decodeURIComponent(a)}`);
+      return {ok: true};
+    }],
     ['GET', 'services', services],
   ].map(([method, shape, run, limit]) => ({method, run, limit, pattern: new RegExp(`^${shape.replace(/:n/g, '(?<n>[1-9]\\d{0,9})').replace(/:x/g, '(?<x>[0-9a-f]{16})').replace(/:t/g, `(?<t>${PLANS.map(plan => plan.id).join('|')})`).replace(/:p/g, '(?<p>[a-z]{1,20})').replace(/:q/g, '(?<q>[a-z][a-z0-9-]{0,39})').replace(/:id/g, '(?<id>[A-Za-z0-9][A-Za-z0-9._-]{0,79})').replace(/:a/g, '(?<a>[\\w.@-]{1,120})')}$`)}));
 
@@ -457,6 +477,11 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     try {
       const url = new URL(req.url, 'http://local');
       if (url.pathname === '/health') { db.prepare('SELECT 1').get(); res.end('ok'); return; }
+      // 按模型粒度的超时路由与故障转移入口（由 Nginx 反代 /v1/chat/completions 等路径到此）
+      if (modelRouter && ROUTED_V1_PATHS.has(url.pathname)) {
+        await modelRouter.handle(req, res, url.pathname);
+        return;
+      }
       // 原生协议号池内部 OpenAI 兼容桥（豆包 / Dot / Cue / Hark，仅配对应 *_PROXY_KEY 时开放；兼容非流式与 stream: true SSE）
       const bridge = nativeBridges.find(b => url.pathname.startsWith(b.prefix));
       if (bridge) {
@@ -616,12 +641,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const freeRouter = env.FREE_ROUTER_KEY ? createFreeRouterClient({base: env.FREE_ROUTER_BASE || 'http://10.88.0.1:8322', key: env.FREE_ROUTER_KEY, adminKey: env.FREE_ROUTER_ADMIN_KEY || env.FREE_ROUTER_KEY}) : null;
   const mediaProxyKey = String(env.MEDIA_PROXY_KEY || '').trim();
   const media = mediaProxyKey ? createMediaBridge({coreBase, corePassword: env.CORE_PASSWORD || '', cpaKey: env.CORE_API_KEY || ''}) : null;
+  const modelRouter = createModelRouter({db, relayBase: base});
   // 第二个内核（CodeBuddy、Kiro）没配就当没有
   const extraBase = env.EXTRA_CORE_BASE || 'http://10.88.0.1:8318', main = core ? createPlatforms({core, db, extra: [hubPool, aws, doubao, muse, dot, cue, hark, flow, ...(qoder ? [qoder] : [])]}) : null;
   const every = main && env.EXTRA_CORE_PASSWORD ? createRelayPlatforms({main, core: createCore({base: extraBase, password: env.EXTRA_CORE_PASSWORD}), db, gateway: extraBase}) : main;
   const platforms = every && withFlow(withWorkbuddy(every, hubPool), flow);
   const app = createConsole({
-    linkReady, freeRouter, doubao, doubaoProxyKey, muse, museProxyKey, dot, dotProxyKey, cue, cueProxyKey, hark, harkProxyKey, flow, flowProxyKey, media, mediaProxyKey,
+    linkReady, freeRouter, doubao, doubaoProxyKey, muse, museProxyKey, dot, dotProxyKey, cue, cueProxyKey, hark, harkProxyKey, flow, flowProxyKey, media, mediaProxyKey, modelRouter,
     relay, db, core, gateway: coreBase, platforms, links: new DatabaseSync(env.LINK_DB || '/link/link.db'),
     pools: createPools([gptPool({dir: env.GPT_AUTHS || '/gpt'}), hubPool, aws]),
     services: serviceProbe({dataDir, backupDir: env.BACKUPS || '/backups', targets: [
