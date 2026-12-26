@@ -257,3 +257,15 @@ test('Phone file queries prefer a single structured read, not a desktop screensh
   assert.match(phonePlaybookBlock('打开电脑软件查看 QQ 未读',mobile),/window_title/);
   assert.equal(phonePlaybookBlock(query,{...mobile,isPhone:false}),'');
 });
+
+test('phone routes the web to the embedded browser and scopes Office save guidance to local work', () => {
+  const mobile = {isPhone:true, store:{list:()=>[]}};
+  const web = phonePlaybookBlock('打开官网，把在线表格导出 PDF', mobile);
+  assert.match(web,/默认 app_browser/);
+  assert.doesNotMatch(web,/outputFile|expect_label/);
+  assert.equal(phonePlaybookBlock('浏览器和网站有什么区别？', mobile), '');
+  assert.doesNotMatch(phonePlaybookBlock('打开 Word 生成简报', {...mobile,platform:'darwin'}),/expect_label/);
+  assert.match(phonePlaybookBlock('用 Excel 汇总数据，生成 Word 简报', mobile), /outputFile/);
+  assert.equal(phonePlaybookBlock('PDF 是什么？', mobile), '');
+  assert.equal(phonePlaybookBlock('打开网页', {...mobile,mode:'none'}), '');
+});

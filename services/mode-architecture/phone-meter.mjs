@@ -57,7 +57,7 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
     if (token) r.ids.add(token);
     r.tools++;
     if (e.error || e.isError || e.result?.isError) r.failures++;
-    if (e.result?.details?.verification === 'unconfirmed') r.unconfirmed++;
+    if (e.result?.details?.verification === 'unconfirmed' || e.result?.details?.saveState === 'unconfirmed') r.unconfirmed++;
     const params=e.params??{};
     if (['exec','shell','shell_run','terminal'].includes(e.toolName)) r.commands++;
     let signature;

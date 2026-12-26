@@ -55,6 +55,42 @@ function computerOutput(event) {
   return typeof file === 'string' && file.length <= 1024 && (ARTIFACT_EXTS.has(extOf(file)) || DELIVERY_TEXT.has(extOf(file))) ? file : '';
 }
 
+// Watch only the declared GUI output in the tool's workspace. Never follow a
+// replacement symlink or poll an arbitrary model-supplied path outside it.
+export function prepareComputerSave(params, workspaceDir) {
+  const raw = computerOutput({toolName:'computer', params});
+  if (!raw || typeof workspaceDir !== 'string' || !path.isAbsolute(workspaceDir)) return;
+  const root = resolvePath(workspaceDir, {});
+  if (!root || raw !== raw.trim() || /[\0\r\n]/.test(raw) || /^(?:~|file:|[\\/]{2})/i.test(raw)) return;
+  const file = path.resolve(root,raw);
+  if (!inside(root,file) || file === root || path.basename(file).includes(':')) return;
+  const pinned = resolvePath(file,{newFile:true});
+  if (pinned !== file) return;
+  function signature() {
+    try {
+      const st = fs.lstatSync(file);
+      if (!st.isFile() || st.nlink !== 1 || fs.realpathSync(file) !== pinned) return null;
+      return st.size > 0 ? [st.size,st.mtimeMs,st.ctimeMs].join(':') : '';
+    } catch (err) { return err.code === 'ENOENT' ? '' : null; }
+  }
+  const before = signature();
+  if (before === null) return;
+  return async (deadline, signal) => {
+    // GUI applications can finish writing *after* the click returns. Poll
+    // metadata only; no extra model request, input, driver call or screenshot.
+    const until = Math.min(deadline, Date.now()+2200);
+    let last, since;
+    while (!signal?.aborted && Date.now() < until) {
+      const value = signature();
+      if (value === null) break;
+      if (value !== last) { last = value; since = Date.now(); }
+      if (value && value !== before && Date.now()-since >= 180) return value;
+      await new Promise(resolve => setTimeout(resolve,Math.min(60,Math.max(0,until-Date.now()))));
+    }
+    return '';
+  };
+}
+
 export function producedPaths(event = {}) {
   const name = String(event.toolName || event.name || '').toLowerCase();
   const params = event.params && typeof event.params === 'object' ? event.params : {};
@@ -395,6 +431,8 @@ export function registerArtifacts(api, {root, phoneAllowed, stateDir = openclawS
           const target = start?.before.get(raw);
           const current = stamp(file);
           if (!target || file !== target.file || !current || current === target.stamp) continue;
+          const receipt = event.result?.details?.saveStamp;
+          if (receipt !== undefined && receipt !== current) continue;
         }
         if (command) {
           if (start.before.has(raw) ? stamp(file) === start.before.get(raw) : fs.statSync(file).mtimeMs < start.at) continue;
@@ -419,6 +457,7 @@ function registerPhoneDesk(api, store, allowed) {
       if (/^get_(window|desktop)_state$/.test(action)) return '查看电脑画面';
       if (/^(set_value|type_text)$/.test(action)) return '填写内容';
     }
+    if (name === 'app_browser') return '查看内置浏览器';
     if (['computer','computer_flow','browser','desktop'].includes(name)) return '操作电脑';
     if (COMMAND.test(name)) return '执行命令';
     if (WRITE_TOOLS.has(name)) return '写入文件';
@@ -441,12 +480,13 @@ function registerPhoneDesk(api, store, allowed) {
     });
   }
   observe('before_agent_run', () => {});
-  observe('before_tool_call', (row, event) => { row.stage = phase(event.toolName, event.params?.action); row.action = row.stage; });
+  observe('before_tool_call', (row, event) => { row.stage = computerOutput(event) ? '保存并核对文件' : phase(event.toolName, event.params?.action); row.action = row.stage; });
   observe('after_tool_call', (row, event) => {
     if (event.error || event.result?.isError || event.result?.details?.exitCode > 0) row.failed++;
     else row.steps++;
     row.stage = event.toolName !== 'computer' ? '整理结果'
       : event.error || event.result?.isError ? '操作未完成，检查结果'
+      : row.action === '保存并核对文件' ? (event.result?.details?.saveStamp ? '已检测到文件更新' : '核对文件状态')
       : row.action === '查看电脑画面' ? '已查看画面，分析下一步'
       : row.action === '填写内容' ? '已填写，等待下一步' : '检查操作结果';
   });

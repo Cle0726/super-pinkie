@@ -86,6 +86,11 @@ test('The desktop ribbon ships a standalone path engraving, not a clipped avatar
   for(const file of [folder+'setup.py','../installer/macos/apply-theme.sh',folder+'PinkieHalo.cs']){
     const source=read(file);
     assert.ok(source.includes(name) && source.includes('pinkie-plate.png'),file);
+    if (file.endsWith('setup.py')) {
+      for (const asset of [name,'pinkie-plate.png','pinkie-pointer.png','PinkieHalo.cs']) {
+        assert.ok(source.includes(JSON.stringify(asset)), 'installer must copy separately: '+asset);
+      }
+    }
     assert.doesNotMatch(source,/pinkie-portrait\.png/);
   }
 });
