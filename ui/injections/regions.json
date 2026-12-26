@@ -140,7 +140,6 @@
       ],
       "files": [
         "laolao-metre-skin.css",
-        "laolao-metre-skin.js",
         "laolao-metre-board.css",
         "laolao-metre-board.js",
         "laolao-metre-board-data.js",
@@ -169,9 +168,7 @@
         ".pk-desk",
         ".laolao-study-desk"
       ],
-      "files": [
-        "laolao-study-desk.css"
-      ]
+      "files": []
     },
     {
       "id": "study-game",

@@ -9,41 +9,32 @@ import {fileURLToPath} from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const inj = (name) => fs.readFileSync(path.join(root, 'ui', 'injections', name), 'utf8');
-const between = (text, from, to) => {
-  const a = text.indexOf(from); assert.ok(a >= 0, `找不到「${from}」`);
-  const b = text.indexOf(to, a); assert.ok(b > a, `找不到「${to}」`);
-  return text.slice(a, b);
-};
-const skin = inj('laolao-metre-skin.js');
-const {local, cron} = new Function(`${between(skin, '  const RULES = [', '\n  function rewriteText(')}\nreturn {local, cron};`)();
-const inCron = {closest: (sel) => (sel === 'openclaw-cron-page' ? {} : null)};
-const elsewhere = {closest: () => null};
-
-test('A3 /cron 措辞：相对时间和间隔换成中文，保留两边空白', () => {
+import {metrePage} from './helpers/metre-page.mjs';
+async function nativeWords(t,inputs){
+ const page=await metrePage(t,()=>window.__pinkieMetreSkin?.native===true);
+ await page.evaluate(inputs=>{const cron=document.createElement('openclaw-cron-page'),outside=document.createElement('div');cron.id='cron-words';outside.id='outside-words';for(const value of inputs){for(const parent of [cron,outside]){const n=document.createElement('span');n.textContent=value;parent.append(n)}}document.body.append(cron,outside)},inputs);
+ await page.waitForFunction(()=>document.querySelector('#cron-words span').textContent!=='in 5h');
+ return page.evaluate(()=>({inside:[...document.querySelector('#cron-words').children].map(n=>n.textContent),outside:[...document.querySelector('#outside-words').children].map(n=>n.textContent)}));
+}
+test('A3 /cron 措辞：相对时间和间隔换成中文，保留两边空白', async t => {
   const cases = {
     'in 5h': '5 小时后', '19h ago': '19 小时前', 'in 12m': '12 分钟后', '18m ago': '18 分钟前', '6d ago': '6 天前',
     'in 30s': '30 秒后', 'just now': '刚刚', 'in <1m': '不到 1 分钟后',
     'Every 30m': '每 30 分钟', 'Every 2h': '每 2 小时', 'Every 1d': '每 1 天',
   };
-  for (const [from, to] of Object.entries(cases)) assert.equal(local(inCron, from), to, from);
-  assert.equal(local(inCron, '\n        5h ago\n      '), '\n        5 小时前\n      ', '原生模板两边有换行缩进，只换中间');
-  // 页头「下次唤醒」：周五, 2026/11/20 04:12:00 (in 12m) → 只换括号里那段
-  assert.equal(local(inCron, '周五, 2026/11/20 04:12:00 (in 12m)'), '周五, 2026/11/20 04:12:00 (12 分钟后)');
+  const inputs=[...Object.keys(cases),'\n        5h ago\n      ','周五, 2026/11/20 04:12:00 (in 12m)'];
+  const actual=await nativeWords(t,inputs);
+  assert.deepEqual(actual.inside,[...Object.values(cases),'\n        5 小时前\n      ','周五, 2026/11/20 04:12:00 (12 分钟后)']);
+
 });
 
-test('A3 /cron 措辞反例：任务名、提示词、别的页面里的同样英文都不换', () => {
-  for (const text of ['weather', 'ci', 'Every morning', 'Every 30m please', 'check in 5h', 'in 5 hours', 'Cron 0 8 * * * (Asia/Shanghai)', 'n/a', '(in 12m', 'done (ok)']) {
-    assert.equal(cron(text), text, text);
-  }
-  for (const text of ['in 5h', '19h ago', 'Every 30m']) assert.equal(local(elsewhere, text), text, `${text} 在 /cron 页外面不该换`);
-  assert.equal(local(inCron, 'Configure →'), '设置 →', '/cron 页里原来的措辞规则照旧');
+test('A3 /cron 措辞反例：任务名、提示词、别的页面里的同样英文都不换', async t => {
+ const noChange=['weather','ci','Every morning','Every 30m please','check in 5h','in 5 hours','Cron 0 8 * * * (Asia/Shanghai)','n/a','(in 12m','done (ok)'];
+ const inputs=['in 5h','19h ago','Every 30m',...noChange,'Configure →'];
+ const actual=await nativeWords(t,inputs);
+ assert.deepEqual(actual.inside,['5 小时后','19 小时前','每 30 分钟',...noChange,'设置 →']);
+ assert.deepEqual(actual.outside,inputs);
 });
-
-test('A3 /cron：skin.js 的作用域含 openclaw-cron-page（页面晚出现也会被换）', () => {
-  const scope = skin.match(/const SCOPE = '([^']+)'/);
-  assert.ok(scope && scope[1].split(/,\s*/).includes('openclaw-cron-page'));
-});
-
 test('A3 /cron：「筛选」箭头不是字母 v，是侧栏同款 chevron（M6 9l6 6 6-6），只在 Metre 里', () => {
   const css = inj('laolao-metre-skin.css');
   const line = css.split(/\r?\n/).find((l) => l.includes('openclaw-cron-page .cron-filter-panel__summary::after'));

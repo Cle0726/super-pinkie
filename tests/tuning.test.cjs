@@ -211,9 +211,12 @@ test('the parser-time safeguards remain synchronous and native owns the config a
   const head = read('ui/injections/laolao-head.fragment.html');
   const scripts = [...head.matchAll(/<script[^>]*src="\/([^"?]+)/g)].map((m) => m[1]);
   // Metre's skin switch and quiet scheduler must also run before the first frame.
-  assert.deepEqual(scripts.slice(0, 5), ['laolao-night.js', 'laolao-dom-watch.js', 'laolao-motion-preference.js',
-    'laolao-metre-skin.js', 'laolao-quiet.js']);
+  assert.deepEqual(scripts.slice(0, 4), ['laolao-night.js', 'laolao-dom-watch.js', 'laolao-motion-preference.js',
+    'laolao-quiet.js']);
   assert.doesNotMatch(head.split('laolao-quiet.js')[0], /\b(?:defer|async)\b|type="module"/);
+  assert.ok(!scripts.includes('laolao-metre-skin.js'),'native parser owns first-frame Metre skin');
+  const {assertMetreSkinColdParser}=await import('./helpers/native-metre-skin-cold.mjs');
+  await assertMetreSkinColdParser();
   assert.ok(!scripts.includes('laolao-tuning.js'),'the native owner is no longer shadowed by the product injection');
   assert.doesNotMatch(read('ui/injections/regions.json'),/laolao-tuning\.js/);
   assert.ok(!scripts.includes('laolao-power-settings.js'),'retired dialog script must not be loaded');
