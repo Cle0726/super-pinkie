@@ -149,10 +149,7 @@
         ".laolao-workbench"
       ],
       "allowedCrossRegionCss": [],
-      "files": [
-        "laolao-workbench.js",
-        "laolao-workbench-term.js"
-      ]
+      "files": []
     },
     {
       "id": "study-desk",
