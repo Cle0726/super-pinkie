@@ -12,16 +12,18 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {bootNativeMetreEngine,metreEngineCss,metreEngineEntry,mutateEngineLevels} from './helpers/native-metre-engine.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
-const js = read('laolao-metre-engine.js');
-const css = read('laolao-metre-engine.css');
+const js=await metreEngineEntry();
+const css=await metreEngineCss();
 
 test('the levels section no longer needs its own fade hint: it is not part of the scrolling list', () => {
   assert.doesNotMatch(css, /\.pk-eng-menu__levels\.is-below/, 'laolao-metre-engine.css: no is-below rule — the section is not inside the list it would need to hint about');
-  assert.doesNotMatch(js, /classList\.toggle\('is-below'/, "laolao-metre-engine.js: no is-below bookkeeping — the section isn't in the list's scroll flow");
-  assert.match(js, /if \(\(catalog\.levels \|\| \[\]\)\.length\) node\.append\(levels\)/, 'laolao-metre-engine.js: levels is appended outside the scrolling body');
+  assert.doesNotMatch(js.slice(js.indexOf('pk-eng-menu__levels')-400,js.indexOf('pk-eng-menu__levels')+800), /classList\.toggle\([`'"]is-below/, "laolao-metre-engine.js: no is-below bookkeeping — the section isn't in the list's scroll flow");
+  assert.notEqual(mutateEngineLevels(js,'inside'),js,'compiled level guard appends to menu, not list body');
 });
 
 async function probe(browser, style, script, width, height, night) {
@@ -30,7 +32,7 @@ async function probe(browser, style, script, width, height, night) {
     const page = `<!doctype html><html data-laolao-mode="metre"${night ? ' data-pinkie-night' : ''}><head><style>${style}</style></head><body style="margin:0">
       <div class="chat-main" style="position:relative;height:100vh"><div class="chat-thread">native</div>
       <div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-    await tab.route('http://127.0.0.1:30192/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.route('http://127.0.0.1:30192/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
     await tab.goto('http://127.0.0.1:30192/chat?session=agent%3Ametre%3Ab91');
     await tab.evaluate(() => {
       const row = (id, name) => ({id, name, state: 'ready', text: '', enabled: true, installed: true, signedIn: true, quota: {state: 'unknown'},
@@ -46,7 +48,7 @@ async function probe(browser, style, script, width, height, night) {
         return {};
       }};
     });
-    await tab.addScriptTag({content: script});
+    await bootNativeMetreEngine(tab,{mutate:script===js?undefined:()=>script});
     const chip = tab.locator('.agent-chat__composer-controls > .pk-eng-chip');
     await chip.waitFor({timeout: 10_000});
     await chip.click();
@@ -70,7 +72,7 @@ test('in a browser: the list keeps its own "more below" fade, unobstructed, and 
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await launchRealBrowser(engine,lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   try {
     const sizes = [[1024, 520, false], [1024, 520, true], [820, 380, false], [820, 380, true]];
@@ -83,8 +85,8 @@ test('in a browser: the list keeps its own "more below" fade, unobstructed, and 
       assert.equal(r.end.overlapsList, false, `${at}: scrolled to the end, still no overlap`);
     }
     // Counter-example: put the section back into the scrolling list (main's structure) — it sits on top of the fade again.
-    const unfixedCss = css.replace('.pk-eng-menu__levels { flex: none;', '.pk-eng-menu__levels { position: sticky; bottom: 0; background: var(--metre-surface, #fff);');
-    const unfixedJs = js.replace("if ((catalog.levels || []).length) node.append(levels);", "if ((catalog.levels || []).length) body.append(levels);");
+    const unfixedCss = css.replace(/(\.pk-eng-menu__levels \{ )flex: (?:none|0 0 auto);/, '$1position: sticky; bottom: 0; background: var(--metre-surface, #fff);');
+    const unfixedJs=mutateEngineLevels(js,'inside');
     assert.notEqual(unfixedCss, css, 'counter-example: the flex:none rule was found and replaced');
     assert.notEqual(unfixedJs, js, 'counter-example: the node.append(levels) call was found and replaced');
     const bug = await probe(browser, unfixedCss, unfixedJs, 1024, 520, false);

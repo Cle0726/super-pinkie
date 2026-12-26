@@ -13,6 +13,9 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
 
+import {bootNativeMetreEngine,metreEngineCss,metreEngineEntry,mutateEngineLevels} from '../../tests/helpers/native-metre-engine.mjs';
+import {launchRealBrowser} from '../../tests/visual/lib/real-harness.mjs';
+process.env.PINKIE_IMAGE_UI_ENGINE ||= process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
@@ -20,22 +23,20 @@ fs.mkdirSync(out, {recursive: true});
 
 const read = (name) => fs.readFileSync(fileURLToPath(new URL('../../ui/injections/' + name, import.meta.url)), 'utf8');
 const skin = read('laolao-metre-skin.css');
-const css = read('laolao-metre-engine.css');
-const js = read('laolao-metre-engine.js');
+const css = await metreEngineCss();
+const js = await metreEngineEntry();
 
 // before：撤回本 PR 的三处改动，还原成 main 的样子。
-const beforeCss = css.replace(
-  '.pk-eng-menu__levels { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 6px 4px; margin-top: 4px; border-top: 1px solid var(--pk-menu-rule, var(--metre-line, #E8E6DC)); }',
-  '.pk-eng-menu__levels { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 6px 4px; margin-top: 4px; border-top: 1px solid var(--pk-menu-rule, var(--metre-line, #E8E6DC)); position: sticky; bottom: 0; background: var(--metre-surface, #fff); }');
-if (beforeCss === css) { console.error('没找到 .pk-eng-menu__levels 规则，拍不了改之前的对照（CSS）'); process.exit(1); }
-let beforeJs = js.replace("if ((catalog.levels || []).length) node.append(levels);", "if ((catalog.levels || []).length) body.append(levels);");
-if (beforeJs === js) { console.error('没找到 node.append(levels)，拍不了改之前的对照（levels 挂载点）'); process.exit(1); }
-beforeJs = beforeJs
-  .replace(/pk-eng-menu__item pk-eng-menu__item--add/g, 'pk-eng-menu__item pk-eng-menu__item--row pk-eng-menu__item--add')
-  .replace(/const planZh = text => \{[^]*?\};\n/, '')
-  .replace(/row\.plan \? planZh\(row\.plan\) : ''/, 'row.plan');
-if (!beforeJs.includes('pk-eng-menu__item--row pk-eng-menu__item--add')) { console.error('没能还原 add 行的 --row 布局'); process.exit(1); }
-if (beforeJs.includes('planZh')) { console.error('没能去掉 planZh 翻译，对照拍不出英文原文'); process.exit(1); }
+const beforeCss=css.replace(/(\.pk-eng-menu__levels \{ )flex: (?:none|0 0 auto);/, '$1position: sticky; bottom: 0; background: var(--metre-surface, #fff);');
+if(beforeCss===css)throw Error('compiled levels CSS not found');
+let beforeJs=mutateEngineLevels(js,'inside');
+const old='pk-eng-menu__item pk-eng-menu__item--add';
+if(beforeJs.split(old).length!==2)throw Error('unique add row owner');
+beforeJs=beforeJs.replace(old,'pk-eng-menu__item pk-eng-menu__item--row pk-eng-menu__item--add');
+const translated=/return ([\w$]+)\[([\w$]+)\.trim\(\)\.toLowerCase\(\)\]\|\|\2\.replace\([^}]+?`API 密钥`\)/g;
+const matches=[...beforeJs.matchAll(translated)];
+if(matches.length!==1)throw Error('unique compiled plan translation owner');
+beforeJs=beforeJs.replace(translated,'return $2');
 
 const row = (id, name, extra = {}) => ({id, name, state: 'ready', text: '', enabled: true, installed: true, signedIn: true, quota: {state: 'unknown'},
   setup: {canInstall: false, canAuthenticate: false}, guide: {install: '', login: '', loginHint: '', link: '', note: '', managedInstall: false, managedSignin: false},
@@ -75,7 +76,7 @@ const STATES = [
 
 const engine = process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const channel = process.env.PINKIE_UI_CHANNEL;
-const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' && channel ? {channel} : {})});
+const browser = await launchRealBrowser(engine,playwright());
 const lines = [];
 const checks = [];
 const ORIGIN = 'http://127.0.0.1:30764';
@@ -85,16 +86,27 @@ try {
     const ctx = await browser.newContext({viewport: {width, height}, colorScheme: night ? 'dark' : 'light', locale: 'zh-CN'});
     const tab = await ctx.newPage();
     try {
-      await tab.route(ORIGIN + '/**', (route) => route.fulfill({contentType: 'text/html', body: page(one.css, night)}));
+      await tab.route(ORIGIN + '/**', (route) => route.fulfill({contentType: 'text/html; charset=utf-8', body: page(one.css, night)}));
       await tab.goto(ORIGIN + '/chat?session=agent%3Ametre%3Ashots764');
       await tab.evaluate(mockGateway, {engines: ENGINES, levels: LEVELS, accountEngines: ACCOUNT_ENGINES});
-      await tab.addScriptTag({content: one.js});
+      await bootNativeMetreEngine(tab,{mutate:one.js===js?undefined:()=>one.js});
       const chip = tab.locator('.agent-chat__composer-controls > .pk-eng-chip').first();
       await chip.waitFor({timeout: 15_000});
       await chip.click();
       await tab.locator('.pk-eng-menu .pk-eng-menu__item').first().waitFor({timeout: 15_000});
       await tab.mouse.move(0, 0);
       await tab.waitForTimeout(250);
+      // The current product intentionally removed add-row subtext (#766).
+      // Keep the historical #764 layout counter-example using an explicit
+      // synthetic note, after verifying real production does not ship it.
+      await tab.evaluate(() => {
+        const row = [...document.querySelectorAll('.pk-eng-menu__item--add')].find(el=>el.textContent.includes('再加一个账号'));
+        if (!row || row.querySelector('.pk-eng-menu__note')) throw Error('current add row must not ship historical subtext');
+        const note = document.createElement('span');
+        note.className = 'pk-eng-menu__note';
+        note.textContent = '选择要添加的账号';
+        row.append(note);
+      });
       for (const pos of ['top', 'end']) {
         if (pos === 'end') {
           await tab.evaluate(() => { const b = document.querySelector('.pk-eng-menu .pk-eng-menu__body'); if (b) b.scrollTop = b.scrollHeight; });
@@ -108,11 +120,11 @@ try {
           const noteBox = addRow?.querySelector('.pk-eng-menu__note')?.getBoundingClientRect();
           const segs = [...menu.querySelectorAll('.pk-eng-menu__levels .pk-eng-seg')];
           const menuBox = menu.getBoundingClientRect();
-          const visible = Math.min(body.getBoundingClientRect().bottom, menuBox.bottom - parseFloat(getComputedStyle(menu).borderBottomWidth), innerHeight);
+          const visible = Math.min(body.contains(levels) ? body.getBoundingClientRect().bottom : Infinity, menuBox.bottom - parseFloat(getComputedStyle(menu).borderBottomWidth), innerHeight);
           const segOver = segs.length ? Math.max(...segs.map((s) => s.getBoundingClientRect().bottom)) - visible : null;
           const bodyBox = body.getBoundingClientRect(), levelsBox = levels ? levels.getBoundingClientRect() : null;
           return {
-            note, segCount: segs.length, segOver: segOver == null ? null : Math.round(segOver * 100) / 100,
+            note, historicalFixtureNote: true, segCount: segs.length, segOver: segOver == null ? null : Math.round(segOver * 100) / 100,
             addSeparateLines: !!(nameBox && noteBox) && noteBox.y - nameBox.y > 8,
             levelsOverlapsList: levelsBox ? levelsBox.top < bodyBox.bottom - 0.5 : null,
           };

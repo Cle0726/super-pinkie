@@ -264,7 +264,7 @@ function renderSceneBody(sceneId, mode, theme = 'day') {
     <link rel="stylesheet" href="/laolao-sidebar-surface.css" />
     <link rel="stylesheet" href="/__native-composer-tray.css" />
     <link rel="stylesheet" href="/laolao-process-card.css" />
-    <link rel="stylesheet" href="/laolao-study-desk.css" />
+    <link rel="stylesheet" href="/__native-study-desk.css" />
     <link rel="stylesheet" href="/laolao-metre-skin.css" />
     <link rel="stylesheet" href="/laolao-metre-board.css" />
     <link rel="stylesheet" href="/laolao-night.css" />
@@ -561,6 +561,14 @@ export async function startVisualServer({port = 0} = {}) {
   const classic = await nativeClassicShellCss();
   const {nativeTrayStyleText} = await import('../../helpers/native-composer-tray-style.mjs');
   const nativeTrayCss = await nativeTrayStyleText();
+  // The synthetic fixture uses only the native study-desk owner at the same
+  // cascade position; loading the entire Core bundle would change other scenes.
+  const {controlStyles} = await import('../../../tools/study-desk/control-assets.mjs');
+  const compiled = await controlStyles('#pinkie-study-desk', '--paper-2', '.desk-model-actions');
+  const studyStart = /#pinkie-study-desk\s*\{\s*--paper:\s*/.exec(compiled);
+  const studyEnd = /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*#pinkie-study-desk\s+\.desk-model-mark\s+:is\([^{}]+\)\s*\{[^{}]+\}\s*\}/.exec(compiled);
+  if (!studyStart || !studyEnd || studyEnd.index <= studyStart.index) throw Error('missing native study-desk owner bounds');
+  const nativeStudyCss = compiled.slice(studyStart.index, studyEnd.index + studyEnd[0].length);
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (url.pathname === '/__native-classic-shell.css') {
@@ -571,6 +579,11 @@ export async function startVisualServer({port = 0} = {}) {
     if (url.pathname === '/__fake-gateway.js') {
       res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
       res.end(fs.readFileSync(path.join(REPO_ROOT, 'scripts/chat-ui-harness/fake-gateway.js')));
+      return;
+    }
+    if (url.pathname === '/__native-study-desk.css') {
+      res.setHeader('Content-Type', 'text/css; charset=utf-8');
+      res.end(nativeStudyCss);
       return;
     }
     if (url.pathname === '/__native-composer-tray.css') {

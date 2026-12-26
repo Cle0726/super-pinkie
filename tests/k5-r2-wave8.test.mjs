@@ -16,26 +16,7 @@ import {messageActionRules, messageActionRule} from './helpers/native-message-ac
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-// 与 tools/health/measure.mjs 的 lines() 一致：数换行，末尾没换行时补 1。
-const countLines = text => {
-  let total = Number(text.length > 0 && !text.endsWith('\n'));
-  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) total++;
-  return total;
-};
-const countImportant = text => [...text.matchAll(/!\s*important\b/gi)].length;
 const baseline = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/health/baseline.json'), 'utf8').replace(/^﻿/, ''));
-const exceptions = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/health/exceptions.json'), 'utf8').replace(/^﻿/, ''));
-const allowed = (file, metric) => {
-  const entry = exceptions.find(e => e.file === file && e.metric === metric);
-  return entry ? entry.value : baseline.injections[file][metric];
-};
-
-const ruleBody = (css, selector) => {
-  const at = css.indexOf(selector + ' {');
-  assert.ok(at >= 0, `找不到规则 ${selector}`);
-  return css.slice(at, css.indexOf('}', at));
-};
-
 // ---------------------------------------------------------------- 1. message actions
 test('W8-1：<openclaw-tooltip> 里的原生 .chat-copy-btn 也被收起（后代选择器，不再只认子节点）', async () => {
   const descendant = '.chat-group.assistant .chat-group-footer-actions:has(.pinkie-msg-row) :is(.chat-copy-btn,openclaw-tooltip:has(.chat-copy-btn))';
@@ -58,28 +39,29 @@ test('W8-1：子选择器规则保留（Wave 5 行为不回归）且 !important 
 });
 
 // ---------------------------------------------------------------- 2. metre engine menu
-const METRE = read('ui/injections/laolao-metre-engine.css');
+import {metreEngineRules} from './helpers/native-metre-engine.mjs';
+const engineRule=async selector=>{const found=(await metreEngineRules()).filter(rule=>rule.selector===selector&&!rule.at.length);assert.equal(found.length,1,selector);return found[0].decl};
 
-test('W8-2：Metre 引擎菜单收紧行高，「OpenCode」等 5 个外部引擎完整显示不裁切', () => {
-  const item = ruleBody(METRE, '.pk-eng-menu__item');
-  assert.match(item, /padding: 5px 10px 5px 26px/, '菜单项上下内边距要收到 5px（每项省 6px）');
-  assert.doesNotMatch(item, /padding: 8px 10px 8px 26px/, '旧的 8px 上下内边距会把末项顶出可视区');
+test('W8-2：Metre 引擎菜单收紧行高，「OpenCode」等 5 个外部引擎完整显示不裁切', async () => {
+  const item=await engineRule('.pk-eng-menu__item');
+  assert.deepEqual(['top','right','bottom','left'].map(side=>item['padding-'+side]),['5px','10px','5px','26px'], '菜单项上下内边距要收到 5px（每项省 6px）');
+  assert.notDeepEqual(['top','right','bottom','left'].map(side=>item['padding-'+side]),['8px','10px','8px','26px'], '旧的 8px 上下内边距会把末项顶出可视区');
   // 勾选圆点跟着行高上移，保持垂直居中。
-  const check = ruleBody(METRE, '.pk-eng-menu__item[aria-checked="true"]::before');
-  assert.match(check, /top: 11px/, '勾选圆点要上移到 11px 保持居中');
+  const check=await engineRule('.pk-eng-menu__item[aria-checked="true"]::before');
+  assert.equal(check.top,'11px', '勾选圆点要上移到 11px 保持居中');
   // 「用谁的模型」那一行再省 8px。
-  const off = ruleBody(METRE, '.pk-eng-menu__off');
-  assert.match(off, /margin: 2px 4px 6px/, '底部那一行外边距收紧');
-  assert.match(off, /padding: 8px/, '底部那一行内边距收到 8px');
+  const off=await engineRule('.pk-eng-menu__off');
+  assert.deepEqual(['top','right','bottom','left'].map(side=>off['margin-'+side]),['2px','4px','6px','4px'], '底部那一行外边距收紧');
+  assert.deepEqual(['top','right','bottom','left'].map(side=>off['padding-'+side]),['8px','8px','8px','8px'], '底部那一行内边距收到 8px');
   // 累计释放 ~44px：6 项 × 6px + 8px，足够容纳 448px room 里的末项。
   assert.ok(6 * (8 - 5) * 2 + (10 - 8) * 2 + (4 - 2) + (8 - 6) >= 40, '释放的高度不足以消除 14px 裁切');
 });
 
-test('W8-2：Metre 样式不新增 !important，行数不超 321', () => {
-  assert.ok(countImportant(METRE) <= allowed('ui/injections/laolao-metre-engine.css', 'important'),
-    `!important 超过基线：${countImportant(METRE)}`);
-  assert.ok(countLines(METRE) <= allowed('ui/injections/laolao-metre-engine.css', 'lines'),
-    `laolao-metre-engine.css 超过 ${allowed('ui/injections/laolao-metre-engine.css', 'lines')} 行：${countLines(METRE)}`);
+test('W8-2：退役 Metre 样式不再计入 Product 棘轮，原生引擎规则不含 !important',async()=>{
+  const retired='ui/injections/laolao-metre-engine.css';
+  assert.equal(fs.existsSync(path.join(ROOT,retired)),false);
+  assert.equal(Object.hasOwn(baseline.injections,retired),false);
+  assert.equal((await metreEngineRules()).reduce((sum,row)=>sum+(row.important?.length||0),0),0);
 });
 
 // ---------------------------------------------------------------- 3. workbench composer

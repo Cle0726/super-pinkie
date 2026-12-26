@@ -13,6 +13,9 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
 
+import {bootNativeMetreEngine,metreEngineCss,metreEngineEntry,mutateEngineLevels} from '../../tests/helpers/native-metre-engine.mjs';
+import {launchRealBrowser} from '../../tests/visual/lib/real-harness.mjs';
+process.env.PINKIE_IMAGE_UI_ENGINE ||= process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
@@ -20,12 +23,9 @@ fs.mkdirSync(out, {recursive: true});
 
 const read = (name) => fs.readFileSync(fileURLToPath(new URL('../../ui/injections/' + name, import.meta.url)), 'utf8');
 const skin = read('laolao-metre-skin.css');
-const css = read('laolao-metre-engine.css');
-const js = read('laolao-metre-engine.js');
-const GUARD = 'if ((catalog.levels || []).length) body.append(levels);';
-const before = js.replace(GUARD, 'body.append(levels);');
-if (before === js) { console.error('没找到空检查，拍不了改之前的对照'); process.exit(1); }
-
+const css = await metreEngineCss();
+const js = await metreEngineEntry();
+const before=mutateEngineLevels(js,'unguarded');
 // 和 services/mode-architecture/engines-bridge.mjs 的 LEVELS 同样四档。
 const FOUR = [
   {id: 'full-access', name: '全放手', hint: '命令和改文件都直接做；真有问题或缺账号才来问你'},
@@ -57,7 +57,7 @@ const STATES = [
 
 const engine = process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const channel = process.env.PINKIE_UI_CHANNEL;
-const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' && channel ? {channel} : {})});
+const browser = await launchRealBrowser(engine,playwright());
 const lines = [];
 const hashes = new Map();
 const ORIGIN = 'http://127.0.0.1:30134';
@@ -67,10 +67,10 @@ try {
     const ctx = await browser.newContext({viewport: {width, height}, colorScheme: night ? 'dark' : 'light', locale: 'zh-CN'});
     const tab = await ctx.newPage();
     try {
-      await tab.route(ORIGIN + '/**', (route) => route.fulfill({contentType: 'text/html', body: page(night)}));
+      await tab.route(ORIGIN + '/**', (route) => route.fulfill({contentType: 'text/html; charset=utf-8', body: page(night)}));
       await tab.goto(ORIGIN + '/chat?session=agent%3Ametre%3Ashots134');
       await tab.evaluate(mockGateway, {catalog: one.catalog});
-      await tab.addScriptTag({content: one.code});
+      await bootNativeMetreEngine(tab,{mutate:one.code===js?undefined:()=>one.code});
       const chip = tab.locator('.agent-chat__composer-controls > .pk-eng-chip').first();
       await chip.waitFor({timeout: 15_000});
       await chip.click();

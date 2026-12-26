@@ -9,32 +9,28 @@ import {after, test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
+import {bootNativeMetreEngine,metreEngineCss,metreEngineRules} from './helpers/native-metre-engine.mjs';
 const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
-const js = read('laolao-metre-engine.js');
-const css = read('laolao-metre-engine.css');
-const FIX = /grid-column:\s*1\s*\/\s*-1;\s*grid-row:\s*1\s*\/\s*-1;\s*/;
-// 反例：同一份 CSS 去掉这两条声明，就是 main 上原来的写法。
-const oldCss = css.replace(FIX, '');
-
-function narrowDrawerRule(source) {
-  const bare = source.replace(/\/\*[\s\S]*?\*\//g, '');
-  const media = bare.match(/@media\s*\(max-width:\s*860px\)\s*\{([\s\S]*?)\n\}/);
-  assert.ok(media, 'has the narrow-width media block');
-  const rule = media[1].match(/\.pk-eng-stage--drawer\s+\.pk-eng-drawer\s*\{([^}]*)\}/);
-  assert.ok(rule, 'the narrow-width media has a .pk-eng-stage--drawer .pk-eng-drawer rule');
-  return rule[1];
-}
-
-test('narrow width: the open drawer spans the whole stage grid, not the zero-width second column', () => {
-  const rule = narrowDrawerRule(css);
-  assert.match(rule, /grid-column:\s*1\s*\/\s*-1/, 'drawer spans every column under 860px');
-  assert.match(rule, /grid-row:\s*1\s*\/\s*-1/, 'drawer spans every row under 860px');
-  assert.match(rule, /position:\s*absolute/, 'still laid over the thread, not pushing it');
-  assert.doesNotMatch(css, /!\s*important/i);
-  assert.notEqual(oldCss, css, 'the counterexample really removes the fix');
-  assert.doesNotMatch(narrowDrawerRule(oldCss), /grid-column/, 'the counterexample is the old main rule');
+const css = await metreEngineCss();
+// Locate the exact native 860px rule via CSSOM; mutate only its two
+// grid declarations, leaving every other engine owner rule in place.
+const narrow=(await metreEngineRules()).filter(rule=>rule.selector==='.pk-eng-stage--drawer .pk-eng-drawer'&&rule.at.some(at=>/max-width:\s*860px/.test(at)));
+assert.equal(narrow.length,1,'exact native drawer media rule');
+const rule=narrow[0];
+// Chromium may serialize grid-area (or row/column shorthands), while
+// WebKit emits the four longhands. Remove just the grid placement from this
+// one verified media rule, irrespective of CSSOM serialization.
+const withoutPlacement=rule.text.replace(/\bgrid-(?:area|(?:column|row)(?:-start|-end)?)\s*:[^;}]+;?/g,'');
+const oldCss=css.replace(rule.text,withoutPlacement);
+test('narrow width: the open drawer spans the whole stage grid, not the zero-width second column',()=>{
+  assert.deepEqual([rule.decl['grid-column-start'],rule.decl['grid-column-end']],['1','-1']);
+  assert.deepEqual([rule.decl['grid-row-start'],rule.decl['grid-row-end']],['1','-1']);
+  assert.equal(rule.decl.position,'absolute');
+  assert.doesNotMatch(css,/!\s*important/i);
+  assert.notEqual(oldCss,css,'counter-example really removes the fix');
 });
 
 let shared = null;
@@ -44,7 +40,7 @@ function launch() {
     try { lib = playwright(); } catch { return {skip: 'Playwright is not installed here'}; }
     const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
     try {
-      return {browser: await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})})};
+      return {browser: await launchRealBrowser(engine,lib)};
     } catch (error) {
       return {skip: 'no browser: ' + error.message.split('\n')[0]};
     }
@@ -77,7 +73,7 @@ async function measure(browser, width, styles) {
     const page = `<!doctype html><html data-laolao-mode="metre"><head><style>html,body{margin:0}${styles}</style></head><body>
       <div class="chat-main" style="position:relative;width:${width}px;height:760px"><div class="chat-thread">native</div>
       <div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
     await tab.goto('http://127.0.0.1:30117/chat?session=agent%3Ametre%3Aa');
     await tab.evaluate(([scene, patch]) => {
       window.__laolaoToast = () => {};
@@ -88,7 +84,7 @@ async function measure(browser, width, styles) {
         return {};
       }};
     }, [view(), diff]);
-    await tab.addScriptTag({content: js});
+    await bootNativeMetreEngine(tab);
     await tab.locator('.pk-eng-stage .pk-eng-chip--changes').click({timeout: 10_000});
     await tab.locator('.pk-eng-stage--drawer .pk-eng-drawer:not([hidden])').waitFor({timeout: 10_000});
     await tab.locator('.pk-eng-drawer .pk-eng-diff').waitFor({timeout: 10_000});

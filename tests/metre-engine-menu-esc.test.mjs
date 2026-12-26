@@ -9,18 +9,20 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {bootNativeMetreEngine,metreEngineCss,metreEngineOwnerCode} from './helpers/native-metre-engine.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
-const js = read('laolao-metre-engine.js');
-const css = read('laolao-metre-engine.css');
+const js=await metreEngineOwnerCode();
+const css=await metreEngineCss();
 
 // 静态护栏：Esc 监听只在本文件里、只在菜单开着时拦；别加新全局、新观察器、说明文字。
 test('静态护栏：Esc 处理写在引擎脚本里，只作用于菜单开着时，不加新全局名/观察器', () => {
-  assert.match(js, /window\.addEventListener\('keydown', event => \{[\s\S]*?event\.key !== 'Escape'[\s\S]*?\}, true\)/,
-    'engine script has a window-capture keydown handler that only guards Escape');
-  assert.match(js, /stopImmediatePropagation\(\)/, 'the open menu swallows Esc so the drawer/board never see it');
-  assert.match(js, /anchor\??\.focus\??\.?\(\)/, 'focus returns to the chip that opened the menu');
+  assert.match(js,/addEventListener\(`keydown`,[\w$]+,!0\)/,'compiled window capture key listener');
+  assert.match(js,/\.key!==`Escape`/,'menu handler guards Escape');
+  assert.match(js,/stopImmediatePropagation\(\)/,'open menu swallows Esc');
+  assert.match(js,/\.focus\(/,'focus returns to opener');
   assert.doesNotMatch(js, /window\.__[\p{ID_Continue}$]*\s*=(?!=|>)/u, 'no new window.__ global assignment');
   assert.doesNotMatch(js, /MutationObserver/, 'no new observer');
 });
@@ -29,14 +31,14 @@ async function openPage(t) {
   let lib;
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return null; }
   let browser;
-  try { browser = await lib.chromium.launch({headless: true}); }
+  try { browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium',lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return null; }
   const tab = await browser.newPage();
   const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body>
     <div class="chat-main" style="position:relative;width:900px;height:700px"><div class="chat-thread">native</div>
     <div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div>
     <div id="other-handler" data-open="0"></div></body></html>`;
-  await tab.route('http://127.0.0.1:30217/**', route => route.fulfill({contentType: 'text/html', body: page}));
+  await tab.route('http://127.0.0.1:30217/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
   await tab.goto('http://127.0.0.1:30217/chat?session=agent%3Ametre%3Aesc');
   await tab.evaluate(() => {
     window.escLog = [];
@@ -57,7 +59,7 @@ async function openPage(t) {
       return {};
     }};
   });
-  await tab.addScriptTag({content: js});
+  await bootNativeMetreEngine(tab);
   const chip = tab.locator('.agent-chat__composer-controls > .pk-eng-chip');
   await chip.waitFor({timeout: 10_000});
   return {browser, tab, chip};
@@ -66,12 +68,12 @@ async function openPage(t) {
 test('in a browser: focus returned by Esc survives the next engine-dock repaint', {timeout: 60_000}, async t => {
   let lib;
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
-  const browser = await lib.chromium.launch({headless: true});
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium',lib);
   const tab = await browser.newPage();
   const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body>
     <div class="chat-main" style="position:relative;width:900px;height:700px"><div class="chat-thread">native</div>
     <section class="pk-eng-stage"><div class="pk-eng-controls"><span class="pk-eng-controls__left"></span><span class="pk-eng-controls__right"></span></div></section></div></body></html>`;
-  await tab.route('http://127.0.0.1:30218/**', route => route.fulfill({contentType: 'text/html', body: page}));
+  await tab.route('http://127.0.0.1:30218/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
   await tab.goto('http://127.0.0.1:30218/chat?session=agent%3Ametre%3Aesc-repaint');
   await tab.evaluate(() => {
     window.__laolaoToast = () => {};
@@ -88,7 +90,7 @@ test('in a browser: focus returned by Esc survives the next engine-dock repaint'
     void tick;
   });
   try {
-    await tab.addScriptTag({content: js});
+    await bootNativeMetreEngine(tab);
     const chip = tab.locator('.pk-eng-stage .pk-eng-controls__left > .pk-eng-chip').first();
     await chip.waitFor({timeout: 10_000});
     await chip.focus();
