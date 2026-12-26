@@ -106,17 +106,9 @@
         "laolao-tool-rows.css",
         "vendor/openui/lang-core.js",
         "laolao-message-actions.js",
-        "laolao-artifacts.js",
         "laolao-resume.js",
         "laolao-run-status.css",
         "laolao-run-status.js",
-        "laolao-run-notify.js",
-        "laolao-cle-stage.js",
-        "laolao-cle-classic.js",
-        "laolao-cle-forms.js",
-        "laolao-cle-ink.js",
-        "laolao-cle-kit.js",
-        "laolao-cle-steps.js",
         "laolao-side-by-side.js"
       ]
     },
@@ -148,15 +140,9 @@
       ],
       "files": [
         "laolao-metre-skin.css",
-        "laolao-metre-skin.js",
         "laolao-metre-board.css",
         "laolao-metre-board.js",
-        "laolao-metre-board-data.js",
-        "laolao-metre-engine.css",
-        "laolao-metre-engine.js",
-        "laolao-metre-home.js",
-        "laolao-metre-perm.css",
-        "laolao-metre-perm.js"
+        "laolao-metre-board-data.js"
       ]
     },
     {
@@ -165,13 +151,8 @@
       "rootSelectors": [
         ".laolao-workbench"
       ],
-      "allowedCrossRegionCss": [
-        "laolao-study-desk.css"
-      ],
-      "files": [
-        "laolao-workbench.js",
-        "laolao-workbench-term.js"
-      ]
+      "allowedCrossRegionCss": [],
+      "files": []
     },
     {
       "id": "study-desk",
@@ -180,9 +161,7 @@
         ".pk-desk",
         ".laolao-study-desk"
       ],
-      "files": [
-        "laolao-study-desk.css"
-      ]
+      "files": []
     },
     {
       "id": "study-game",
@@ -207,9 +186,7 @@
         ".laolao-startup-home",
         ".laolao-splash"
       ],
-      "allowedCrossRegionCss": [
-        "laolao-study-desk.css"
-      ],
+      "allowedCrossRegionCss": [],
       "files": [
         "laolao-companion.css",
         "laolao-companion.js",

@@ -1,19 +1,18 @@
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
-const asset = name => readFile(new URL('../ui/injections/laolao-metre-engine.' + name, import.meta.url), 'utf8');
+import {bootNativeMetreEngine,metreEngineCss} from './helpers/native-metre-engine.mjs';
 
 test('Metre engine: a growing draft stays in its dock alongside the visible action buttons', {timeout: 40_000}, async t => {
-  const [css, script] = await Promise.all([asset('css'), asset('js')]);
-  const browser = await launchRealBrowser();
+  const css=await metreEngineCss();
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   t.after(() => browser.close());
   const context = await browser.newContext({reducedMotion: 'reduce', viewport: {width: 320, height: 640}});
   const page = await context.newPage();
   const url = 'http://127.0.0.1:30918/chat?session=agent%3Ametre%3Afixture';
   await page.route('**/*', route => route.request().url() === url
-    ? route.fulfill({contentType: 'text/html', body: '<!doctype html><html data-laolao-mode="metre"><style>*{box-sizing:border-box}body{margin:0}.chat-main{height:100vh}</style><div class="chat-main"></div></html>'})
+    ? route.fulfill({contentType: 'text/html; charset=utf-8', body: '<!doctype html><html data-laolao-mode="metre"><style>*{box-sizing:border-box}body{margin:0}.chat-main{height:100vh}</style><div class="chat-main"></div></html>'})
     : route.abort());
   await page.goto(url);
   const forbidden = [];
@@ -26,12 +25,18 @@ test('Metre engine: a growing draft stays in its dock alongside the visible acti
         sessionKey: params.sessionKey, pref: {engine: 'codex', model: 'fixture', threadId: 'fixture'},
         summary: {status: document.body.dataset.threadStatus || 'running', changes: [], items: [{id: 'note', kind: 'note', text: 'Fixture receipt'}]},
       };
+      // The compiled boot registry starts other native readers too. Stub their
+      // exact UI-only fixture calls, while keeping every unknown RPC (including
+      // every unexpected engine action) forbidden.
+      if (['pinkie.quiet.set', 'pinkie.shell.config.get', 'pinkie.feedback.status', 'thread.events.replay', 'sessions.list',
+        'pinkie.modelSetup.list', 'pinkie.usage.get', 'pinkie.artifacts.list', 'pinkie.metre.today',
+        'pinkie.guard.metreStatus', 'pinkie.toolTrace.list', 'pinkie.session.temp.list', 'pinkie.home.lines'].includes(method)) return {};
       await window.unexpectedEngineMethod(method);
       throw new Error('Unexpected fixture method');
     }};
   });
   await page.addStyleTag({content: css});
-  await page.addScriptTag({content: script});
+  await bootNativeMetreEngine(page);
   const area = page.getByRole('textbox', {name: '对引擎说'});
   await area.waitFor();
   for (const width of [320, 390, 820, 1440]) {

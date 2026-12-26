@@ -242,11 +242,27 @@ test('an interrupted run says so, names the step it stopped at, and offers no st
   assert.match(read(JS), /hasActiveRun !== false\) return/, '读不到原生记录时不下结论');
 });
 
-test('run-status and cle-stage normalize default /chat and ?session=main to agent:main:main', () => {
-  for (const file of [JS, 'ui/injections/laolao-cle-stage.js']) {
-    const src = read(file);
-    assert.match(src, /const normKey = \(k\) => \(k === 'main' \? 'agent:main:main' : String\(k \|\| ''\)\)/);
-    assert.match(src, /openclaw-chat-pane/);
-    assert.match(src, /\^\\\/\(\?:chat\(\?:\\\/\|\$\)\|\$\)/);
+test('run-status and native cle-stage normalize default /chat and ?session=main to agent:main:main', async t => {
+  const src=read(JS);
+  assert.match(src,/const normKey = \(k\) => \(k === 'main' \? 'agent:main:main' : String\(k \|\| ''\)\)/);
+  assert.match(src,/openclaw-chat-pane/);
+  assert.match(src,/\^\\\/\(\?:chat\(\?:\\\/\|\$\)\|\$\)/);
+  const {launchRealBrowser}=await import('./visual/lib/real-harness.mjs');
+  const {openNativeCleStage}=await import('./helpers/native-cle-stage-fixture.mjs');
+  const browser=await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
+  t.after(()=>browser.close());
+  for(const route of ['/chat','/chat?session=main']){
+    const page=await openNativeCleStage(browser,{route});
+    try {
+      const result=await page.evaluate(()=>{
+        const stage=window.Pinkie.cleStage.controller;
+        const event=(sessionKey,phase)=>stage.handleGatewayEvent({event:'agent',payload:{sessionKey,stream:'lifecycle',data:{phase}}});
+        event('agent:main:main','start');const started=stage.run.on;
+        event('agent:project:foreign','end');const foreignIgnored=stage.run.on;
+        event('main','end');const stopped=!stage.run.on;
+        return [started,foreignIgnored,stopped];
+      });
+      assert.deepEqual(result,[true,true,true],route);
+    }finally{await page.close();}
   }
 });

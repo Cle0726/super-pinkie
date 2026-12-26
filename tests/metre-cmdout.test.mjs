@@ -132,7 +132,7 @@ test('native command headers and terminal output', async ctx => {
     const raw = '\x1b[32mPASS\x1b[0m tests/a.test.js\r\n\x1b]0;title\x07done\r\n\n';
     const own = await invoke('model', {name: 'exec', args: {command: 'npm test'}, output: raw});
     assert.equal(own.output, 'PASS tests/a.test.js\ndone');
-    await page.addScriptTag({path: fileURLToPath(new URL('../ui/injections/laolao-workbench-term.js', import.meta.url))});
+    await page.waitForFunction(() => typeof window.Pinkie?.workbench?.term?.plainText === 'function');
     const terminal = await page.evaluate(text => window.Pinkie.workbench.term.plainText(text), raw);
     assert.equal(await invoke('plainText', raw), terminal);
     assert.equal((await invoke('plainText', raw)).replace(/\n+$/, ''), own.output);

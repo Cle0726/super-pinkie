@@ -1,5 +1,5 @@
-// R2 每个聊天会话一个终端（briefs/program-1120/设计-R2.md）第二步接线：纯 node 部分，不起浏览器。
-// 测的是 laolao-workbench-term.js 里工作台真正调用的三块：createContext（终端现场 → 上报）、createController / createSession（停放 / 接回 / 新开 / 腾位置）。
+// R2 每个聊天会话一个终端（briefs/program-1120/设计-R2.md）第二步接线：真实编译内核的终端 API + 隔离假网关。
+// 测的是 原生 terminal owner 里工作台真正调用的三块：createContext（终端现场 → 上报）、createController / createSession（停放 / 接回 / 新开 / 腾位置）。
 // 反例（对应设计第六节）：
 //   1. 同一文件夹两个会话 A / B 各自一个终端，A → B → A 时 A 走 attach。退回「按 root 存」应红。
 //   2. 上报：B 的快照里没有 A 的输出。恢复 :468-471「同 root 的终端改 key 到新会话」应红。
@@ -7,41 +7,10 @@
 //   4. terminal.list 里没有的 id 恢复时丢掉，面板显示「打开终端」。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
-import vm from 'node:vm';
-import {fileURLToPath} from 'node:url';
+import {nativeTermTest, terminalBrowser, openWorkbenchTerminalFixture} from './helpers/native-workbench-term.mjs';
 
-const repo = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SRC = path.join(repo, 'ui/injections/laolao-workbench-term.js');
-const BENCH = path.join(repo, 'ui/injections/laolao-workbench.js');
-const plain = value => JSON.parse(JSON.stringify(value));
-const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-
-function memoryStorage() {
-  const data = new Map();
-  return {getItem: k => (data.has(k) ? data.get(k) : null), setItem: (k, v) => data.set(k, String(v)), data};
-}
-function load(storage = memoryStorage()) {
-  const window = {sessionStorage: storage};
-  vm.runInNewContext(fs.readFileSync(SRC, 'utf8'), {window}, {filename: SRC});
-  return window.Pinkie.workbench.term;
-}
-// 假网关：只记 terminal.* 调用；live 是还活着的原生终端。
-function fakeGateway(live = new Set()) {
-  const calls = [];
-  const request = async (method, params = {}) => {
-    calls.push([method, params.sessionId || '']);
-    if (method === 'terminal.list') return {sessions: [...live].map(sessionId => ({sessionId}))};
-    if (method === 'terminal.close') { live.delete(params.sessionId); return {ok: true}; }
-    return {};
-  };
-  return {calls, live, request};
-}
-
-test('同一文件夹两个会话各自一个终端；A → B → A 时 A 接回（attach），不新开、不串到 B', async () => {
+nativeTermTest('同一文件夹两个会话各自一个终端；A → B → A 时 A 接回（attach），不新开、不串到 B', async () => {
   const storage = memoryStorage();
-  const term = load(storage);
   const gw = fakeGateway();
   const session = term.createSession({request: gw.request, storage, nameOf: k => k});
   const A = 'agent:project:a', B = 'agent:project:b', root = '/work/proj';
@@ -74,9 +43,8 @@ test('同一文件夹两个会话各自一个终端；A → B → A 时 A 接回
   assert.ok(!gw.calls.some(([m]) => m === 'terminal.close'), '切会话只停放，不关');
 });
 
-test('terminal.list 里没有的 id 恢复时丢掉，面板回到「打开终端」', async () => {
+nativeTermTest('terminal.list 里没有的 id 恢复时丢掉，面板回到「打开终端」', async () => {
   const storage = memoryStorage();
-  const term = load(storage);
   const gw = fakeGateway(new Set(['t-b']));
   const session = term.createSession({request: gw.request, storage});
   session.park('a', 't-a', '/r');   // t-a 已被原生 reaper 回收
@@ -87,10 +55,9 @@ test('terminal.list 里没有的 id 恢复时丢掉，面板回到「打开终�
   assert.equal(session.control.registry.get('b').id, 't-b');
 });
 
-test('满 8 个时关掉最久没看的空闲那个并提示；全在跑时不关，只提示', async () => {
+nativeTermTest('满 8 个时关掉最久没看的空闲那个并提示；全在跑时不关，只提示', async () => {
   let t = 100000;
   const storage = memoryStorage();
-  const term = load(storage);
   const gw = fakeGateway();
   const registry = term.createRegistry({storage, now: () => t});
   const control = term.createController({request: gw.request, storage, registry, nameOf: k => '会话' + k.slice(1)});
@@ -107,14 +74,13 @@ test('满 8 个时关掉最久没看的空闲那个并提示；全在跑时不�
   assert.equal(gw2.calls.filter(([m]) => m === 'terminal.close').length, 0);
 });
 
-test('上报：B 的快照里没有 A 的输出；同一个终端换了会话就从头记（反例：恢复 :468-471 改 key）', () => {
-  const term = load();
+nativeTermTest('上报：B 的快照里没有 A 的输出；同一个终端换了会话就从头记（反例：恢复 :468-471 改 key）', () => {
   let t = 1;
   const ctx = term.createContext({now: () => ++t});
   const A = 'agent:project:a', B = 'agent:project:b', root = '/r';
   ctx.adopt('t-a', A, root, root, '');
   ctx.input('t-a', 'echo hi\r');
-  // 用户敲 env：每个变量独占一行（打码只认行首的 NAME=value，口径见 laolao-workbench-term.js maskEnv）
+  // 用户敲 env：每个变量独占一行（打码只认行首的 NAME=value，口径见 native terminal maskEnv）
   ctx.event('terminal.data', {sessionId: 't-a', data: 'A 的输出\r\nGH_TOKEN=fake-a\r\n'});
   ctx.adopt('t-b', B, root, root, '');
   ctx.event('terminal.data', {sessionId: 't-b', data: 'B 的输出'});
@@ -138,10 +104,37 @@ test('上报：B 的快照里没有 A 的输出；同一个终端换了会话就
   assert.deepEqual(plain(ctx.snapshot(A, root)), []);
 });
 
-test('工作台不再按项目文件夹存终端，也不在切会话时改终端的 key', () => {
-  const src = fs.readFileSync(BENCH, 'utf8');
-  assert.doesNotMatch(src, /store\.set\('term\.'/, '不再按 root 存终端 id');
-  assert.doesNotMatch(src, /item\.key\s*=\s*key/, '不再把同 root 的终端改到新会话上（:468-471）');
-  assert.doesNotMatch(src, /openclaw\.terminal\.sessions\.v1/, 'PANEL_KEY 只在 laolao-workbench-term.js 里写');
-  assert.match(src, /if \(state\.key !== key\) parkTerminal\(state\.key, state\.root\)/, '切会话就停放，不只在换文件夹时');
+test('工作台不再按项目文件夹存终端，也不在切会话时改终端的 key', {timeout:90_000}, async () => {
+  const A='agent:project:a',B='agent:project:b';
+  const page=await openWorkbenchTerminalFixture(await terminalBrowser(),{A});
+  const openButton=page.locator('.pk-wb-empty--terminal .pk-wb-btn:not([disabled])');
+  const booted=()=>page.waitForFunction(()=>document.querySelector('openclaw-terminal-panel')?.booting===false);
+  const switchTo=async key=>{
+    await page.evaluate(key=>{
+      history.pushState(null,'','/chat?session='+encodeURIComponent(key));
+      window.dispatchEvent(new CustomEvent('pinkie:session-selected',{detail:{sessionKey:key}}));
+    },key);
+    await page.waitForFunction(key=>window.__pinkieWorkbench.state.key===key&&!!window.__pinkieWorkbench.state.info?.root,key);
+  };
+  try {
+    await openButton.click();await booted();
+    await switchTo(B);await openButton.waitFor();
+    assert.equal(await page.locator('openclaw-terminal-panel').count(),0,'切会话就停放，不只在换文件夹时');
+    const parked=await page.evaluate(()=>JSON.parse(sessionStorage.getItem(window.Pinkie.workbench.term.STORE_KEY)));
+    assert.equal(parked[A]?.id,'t1','A 按会话保留');
+    assert.equal(parked[B],undefined,'不把同 root 的终端改到新会话上');
+    await openButton.click();await booted();
+    await switchTo(A);await booted();
+    const proof=await page.evaluate(()=>({trace:window.__terminalFixture,registry:JSON.parse(sessionStorage.getItem(window.Pinkie.workbench.term.STORE_KEY)),active:document.querySelector('openclaw-terminal-panel').tabs[0].gatewaySessionId,panelKey:window.Pinkie.workbench.term.PANEL_KEY}));
+    assert.equal(proof.registry[A].id,'t1');
+    assert.equal(proof.registry[B].id,'t2');
+    assert.equal(proof.active,'t1');
+    assert.deepEqual(proof.trace.calls.filter(([method])=>method==='terminal.open'),[['terminal.open',''],['terminal.open','']]);
+    assert.deepEqual(proof.trace.calls.filter(([method])=>method==='terminal.attach'),[['terminal.attach','t1']]);
+    assert.deepEqual(proof.trace.calls.filter(([method])=>method==='terminal.close'),[]);
+    assert.ok(!proof.trace.storage.some(([key])=>/term\./.test(key)),'不再按 root 存终端 id');
+    assert.equal(proof.panelKey,'openclaw.terminal.sessions.v1','PANEL_KEY is the terminal owner contract');
+    assert.ok(proof.trace.storage.some(([key,value])=>key===proof.panelKey&&value==='["t1"]'),'native terminal owner seeds exact attach id');
+    assert.ok(proof.trace.storage.filter(([key])=>key===proof.panelKey).every(([,value])=>['[]','["t1"]','["t2"]'].includes(value)),'panel storage only gets per-session attach ids');
+  } finally {await page.close();}
 });

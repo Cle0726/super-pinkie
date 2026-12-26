@@ -2,13 +2,14 @@
 // B11·project 走查 #13 工作台编辑器行号对比度的界面截图，给 PR 截图工作流（.github/workflows/pr-shots.yml）用。
 // 约定照 tools/pr-shots/minimal.mjs：node <脚本> --out <目录>，写 PNG + <目录>/shots.jsonl，另写 report.json。
 // 真页面（tests/visual/lib/real-harness.mjs），项目（home-project）/ 无限（home-unrestricted）× 日夜 × 1440 / 820，
-// 工作台开一个 12 行的 /proj/a.js，每格拍「改后」和「改前」（页面拿到的 laolao-workbench.js 行号那一行换回 hex(c.muted, 0.7) / hex(c.accent)），
+// 工作台开一个 12 行的 /proj/a.js，每格拍「改后」和「改前」（实际编译入口的行号那一行换回 hex(c.muted, 0.7) / hex(c.accent)），
 // report.json 记每个行号的字色和对它所在底色（当前行叠高亮底）的对比度。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import * as H from '../../tests/visual/lib/real-harness.mjs';
+import theme from '../../tests/helpers/native-workbench-theme.cjs';
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
@@ -16,8 +17,7 @@ const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PI
 fs.mkdirSync(out, {recursive: true});
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 
-const NEW_LINE = /'editorLineNumber\.foreground': [^\n]*?'editorLineNumber\.activeForeground': hex\(reach\([^\n]*?\)\),/;
-const OLD_LINE = "'editorLineNumber.foreground': hex(c.muted, 0.7), 'editorLineNumber.activeForeground': hex(c.accent),";
+const {revertLineNumbers}=theme;
 const SCENES = {project: 'home-project', unrestricted: 'home-unrestricted'};
 
 const initScript = new Function(`
@@ -68,7 +68,7 @@ const measure = () => {
 const HEIGHT = 900;
 const installed = H.installRealControlUi({repoRoot});
 const server = await H.startRealUiServer({controlUiDir: installed.controlUiDir, repoRoot, runDir: installed.runDir});
-const browser = await H.launchRealBrowser();
+const browser = await H.launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || process.env.PINKIE_SHOTS_ENGINE || 'chromium');
 const engine = H.resolveRealEngine();
 const report = [];
 const lines = [];
@@ -79,9 +79,9 @@ async function cell(mode, theme, width, before) {
   let swapped = 0;
   try {
     if (before) {
-      await context.route(/laolao-workbench\.js(\?|$)/, async (route) => {
+      await context.route(/assets\/index-[^/]+\.js(\?|$)/, async (route) => {
         const res = await route.fetch();
-        const text = (await res.text()).replace(NEW_LINE, () => { swapped++; return OLD_LINE; });
+        const text = revertLineNumbers(await res.text());swapped++;
         await route.fulfill({response: res, body: text});
       });
       await page.reload();

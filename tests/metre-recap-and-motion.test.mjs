@@ -1,123 +1,14 @@
 // Metre 月度回顾顶部细条（不遮挡底部音乐厅舞台）+ 控制栏触感微动效与思考速度记号 + 侧栏「最近」折叠钮对齐。
-// 纯静态 + 轻量 VM 沙盒测试（不启动浏览器），覆盖正例、反例、三组视口垂直几何与健康度棘轮。
+// 静态 CSS 与真实编译内核浏览器测试，覆盖正例、反例、三组视口垂直几何与健康度棘轮。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
 import {fileURLToPath} from 'node:url';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
-const SKIN_JS = read('ui/injections/laolao-metre-skin.js');
 const SKIN_CSS = read('ui/injections/laolao-metre-skin.css');
-
-// 最小 DOM 节点，供 VM 沙盒验证 laolao-metre-skin.js 的 DOM 交互行为。
-function makeNode(tag, attrs = {}) {
-  const listeners = new Map();
-  const styles = new Map();
-  const node = {
-    tagName: tag.toUpperCase(),
-    nodeType: 1,
-    parentElement: null,
-    children: [],
-    attrs: new Map(Object.entries(attrs)),
-    dataset: new Proxy({}, {
-      get: (_, k) => node.attrs.get('data-' + String(k).replace(/[A-Z]/g, (m) => '-' + m.toLowerCase())),
-      set: (_, k, v) => { node.attrs.set('data-' + String(k).replace(/[A-Z]/g, (m) => '-' + m.toLowerCase()), String(v)); return true; },
-      deleteProperty: (_, k) => node.attrs.delete('data-' + String(k).replace(/[A-Z]/g, (m) => '-' + m.toLowerCase())),
-    }),
-    className: attrs.class || '',
-    textContent: '',
-    disabled: false,
-    focused: false,
-    offsetWidth: 40,
-    style: {
-      setProperty: (k, v) => styles.set(k, String(v)),
-      getPropertyValue: (k) => styles.get(k) || '',
-      removeProperty: (k) => styles.delete(k),
-    },
-    classList: {
-      toggle: (cls, force) => {
-        const set = new Set(node.className.split(/\s+/).filter(Boolean));
-        const on = force === undefined ? !set.has(cls) : Boolean(force);
-        if (on) set.add(cls); else set.delete(cls);
-        node.className = [...set].join(' ');
-      },
-      contains: (cls) => node.className.split(/\s+/).includes(cls),
-    },
-    setAttribute(k, v) {
-      if (k === 'class') node.className = String(v);
-      node.attrs.set(k, String(v));
-    },
-    getAttribute(k) { return node.attrs.has(k) ? node.attrs.get(k) : null; },
-    hasAttribute(k) { return node.attrs.has(k); },
-    removeAttribute(k) { node.attrs.delete(k); },
-    append(...items) {
-      for (const item of items) { item.parentElement = node; node.children.push(item); }
-    },
-    before(item) {
-      if (!node.parentElement) return;
-      const list = node.parentElement.children;
-      const idx = list.indexOf(node);
-      item.parentElement = node.parentElement;
-      if (idx >= 0) list.splice(idx, 0, item); else list.push(item);
-    },
-    remove() {
-      if (!node.parentElement) return;
-      const list = node.parentElement.children;
-      const idx = list.indexOf(node);
-      if (idx >= 0) list.splice(idx, 1);
-      node.parentElement = null;
-    },
-    replaceChildren(...items) { node.children = []; node.append(...items); },
-    focus() { node.focused = true; },
-    addEventListener(type, fn) {
-      const list = listeners.get(type) || [];
-      list.push(fn);
-      listeners.set(type, list);
-    },
-    dispatchEvent(evt) {
-      evt.target ??= node;
-      for (const fn of listeners.get(evt.type) || []) fn(evt);
-    },
-    matches(sel) {
-      return sel.split(',').some((raw) => {
-        const s = raw.trim();
-        if (s.startsWith('.')) return node.classList.contains(s.slice(1));
-        if (s.startsWith('#')) return node.id === s.slice(1);
-        return node.tagName.toLowerCase() === s.toLowerCase();
-      });
-    },
-    closest(sel) {
-      for (let cur = node; cur; cur = cur.parentElement) if (cur.matches(sel)) return cur;
-      return null;
-    },
-    querySelectorAll(sel) {
-      const out = [];
-      const walk = (n) => {
-        for (const c of n.children) {
-          const scope = sel.startsWith(':scope > ');
-          const clean = scope ? sel.slice(9) : sel;
-          if (!scope || c.parentElement === node) {
-            if (clean.split(',').some((part) => {
-              const segs = part.trim().split(/\s+/);
-              const last = segs.at(-1);
-              if (!c.matches(last)) return false;
-              if (segs.length === 1) return true;
-              return Boolean(c.parentElement?.closest(segs[0]));
-            })) out.push(c);
-          }
-          if (!scope) walk(c);
-        }
-      };
-      walk(node);
-      return out;
-    },
-    querySelector(sel) { return node.querySelectorAll(sel)[0] || null; },
-  };
-  return node;
-}
 
 test('Metre 回顾条高度由首页吸收，不覆盖舞台', () => {
   assert.match(SKIN_CSS, /\.laolao-startup-home \{ height: min\(calc\(50vh - 44px - var\(--metre-recap-h, 0px\)\), calc\(100vh - 404px - var\(--metre-recap-h, 0px\)\)\) !important;/);
@@ -135,114 +26,34 @@ test('Metre 回顾条高度由首页吸收，不覆盖舞台', () => {
   }
 });
 
-test('Metre 速度记号 JS：--metre-tempo-period 随 BPM 平滑夹紧、off 为 0s、切档播 360ms 扫线、Baton 切换播 260ms 钴蓝提示', () => {
-  const html = makeNode('html', {'data-laolao-mode': 'metre'});
-  const trigger = makeNode('button', {class: 'pinkie-effort-trigger'});
-  const tier = makeNode('span', {class: 'pinkie-external-tier'}); tier.textContent = 'High';
-  trigger.append(tier);
-  const panel = makeNode('div', {class: 'chat-controls__reasoning-panel'});
-  const current = makeNode('span', {class: 'pinkie-reasoning-current'}); current.textContent = 'High';
-  panel.append(current);
-  const baton = makeNode('div', {class: 'pinkie-baton'});
-  const segBaton = makeNode('button', {class: 'pinkie-baton__seg', 'aria-checked': 'true'});
-  const segVirtuoso = makeNode('button', {class: 'pinkie-baton__seg', 'aria-checked': 'false'});
-  baton.append(segBaton, segVirtuoso);
-  const body = makeNode('body'); body.append(trigger, panel, baton); html.append(body);
-
-  const docListeners = new Map();
-  const timers = [];
-  let nextId = 1;
-  const fakeSetTimeout = (fn, ms) => { const id = nextId++; timers.push({id, fn, ms, cleared: false}); return id; };
-  const fakeClearTimeout = (id) => { const t = timers.find((x) => x.id === id); if (t) t.cleared = true; };
-  const doc = {
-    documentElement: html,
-    head: makeNode('head'),
-    body,
-    title: '超級碧琪',
-    readyState: 'complete',
-    querySelectorAll: (sel) => {
-      if (sel.includes('.pinkie-reasoning-current')) return [current, tier];
-      return [];
-    },
-    querySelector: () => null,
-    addEventListener: (type, fn) => { const l = docListeners.get(type) || []; l.push(fn); docListeners.set(type, l); },
-    createTreeWalker: () => ({nextNode: () => null}),
-  };
-  const win = {
-    document: doc,
-    location: {href: 'http://127.0.0.1/chat'},
-    sessionStorage: {getItem: () => null},
-    localStorage: {getItem: () => 'metre'},
-    addEventListener: () => {},
-    requestAnimationFrame: () => {},
-    Pinkie: {domWatch: {createObserver: () => ({watch: () => {}, disconnect: () => {}}), watch: () => ({disconnect: () => {}})}},
-  };
-  class FakeMO { observe() {} disconnect() {} }
-  const ctx = {
-    window: win, document: doc, location: win.location, sessionStorage: win.sessionStorage, localStorage: win.localStorage,
-    MutationObserver: FakeMO, URL, NodeFilter: {SHOW_TEXT: 4}, WeakSet, WeakMap, Map, Set, Math, String, Number, Object, Array, JSON,
-    setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout, requestAnimationFrame: () => {},
-  };
-  vm.createContext(ctx);
-  vm.runInContext(SKIN_JS, ctx);
-
-  const {tempoOf, tempoPeriod, syncTempo} = win.__pinkieMetreSkin;
-  // 节拍周期映射：off 静止，高思考更慢沉，低思考更轻快，严格落在 [0.75s, 2.60s]
-  assert.equal(tempoPeriod(tempoOf('off')), '0s');
-  assert.equal(tempoPeriod(tempoOf('minimal')), '0.75s');
-  assert.equal(tempoPeriod(tempoOf('low')), '0.91s');
-  assert.equal(tempoPeriod(tempoOf('medium')), '1.11s');
-  assert.equal(tempoPeriod(tempoOf('high')), '1.36s');
-  assert.equal(tempoPeriod(tempoOf('xhigh')), '1.82s');
-  assert.equal(tempoPeriod(tempoOf('adaptive')), '1.90s');
-  assert.equal(tempoPeriod(tempoOf('max')), '2.31s');
-  assert.equal(tempoPeriod(tempoOf('ultra')), '2.60s');
-
-  // 首次同步：写速度属性和周期，但不触发切换扫线
-  syncTempo(tier);
-  syncTempo(current);
-  assert.equal(tier.getAttribute('data-metre-tempo'), 'Andante');
-  assert.equal(trigger.style.getPropertyValue('--metre-tempo-period'), '1.36s');
-  assert.equal(trigger.getAttribute('data-metre-tempo-level'), 'high');
-  assert.equal(trigger.getAttribute('data-metre-tempo-shift'), null, '首帧加载不闪扫线');
-  assert.equal(panel.style.getPropertyValue('--metre-tempo-period'), '1.36s');
-
-  // 切换档位 High -> XHigh：触发 360ms 扫线并在到期后清除
-  tier.textContent = 'XHigh';
-  syncTempo(tier);
-  assert.equal(tier.getAttribute('data-metre-tempo'), 'Adagio');
-  assert.equal(trigger.style.getPropertyValue('--metre-tempo-period'), '1.82s');
-  assert.equal(trigger.getAttribute('data-metre-tempo-shift'), '1');
-  const shiftTimer = timers.findLast((t) => !t.cleared && t.ms === 360);
-  assert.ok(shiftTimer, '360ms 定时清除 data-metre-tempo-shift');
-  shiftTimer.fn();
-  assert.equal(trigger.getAttribute('data-metre-tempo-shift'), null);
-
-  // 切到 off：周期变为 0s，level="off"
-  tier.textContent = '关闭';
-  syncTempo(tier);
-  assert.equal(trigger.style.getPropertyValue('--metre-tempo-period'), '0s');
-  assert.equal(trigger.getAttribute('data-metre-tempo-level'), 'off');
-  timers.findLast((t) => !t.cleared && t.ms === 360).fn();
-  assert.equal(trigger.getAttribute('data-metre-tempo-shift'), null);
-
-  // 非 Metre 模式切档不触发扫线
-  html.setAttribute('data-laolao-mode', 'chat');
-  tier.textContent = 'Low';
-  syncTempo(tier);
-  assert.equal(trigger.getAttribute('data-metre-tempo-shift'), null, '非 Metre 模式不播 Metre 扫线');
-  html.setAttribute('data-laolao-mode', 'metre');
-
-  // Baton / Virtuoso 点击切换：未选中段播 260ms 钴蓝提示，已选中段不重播
-  const fireClick = (target) => { for (const fn of docListeners.get('click') || []) fn({target}); };
-  fireClick(segBaton);
-  assert.equal(segBaton.getAttribute('data-metre-cadence'), null, '点已选中的 Baton 不重播');
-  fireClick(segVirtuoso);
-  assert.equal(segVirtuoso.getAttribute('data-metre-cadence'), '1', '点未选中的 Virtuoso 触发 260ms 钴蓝提示');
-  const batonTimer = timers.findLast((t) => !t.cleared && t.ms === 260);
-  assert.ok(batonTimer);
-  batonTimer.fn();
-  assert.equal(segVirtuoso.getAttribute('data-metre-cadence'), null);
+test('Metre 速度记号 JS：--metre-tempo-period 随 BPM 平滑夹紧、off 为 0s、切档播 360ms 扫线、Baton 切换播 260ms 钴蓝提示', async t => {
+ const {metrePage}=await import('./helpers/metre-page.mjs');
+ const page=await metrePage(t,()=>window.__pinkieMetreSkin?.native===true);
+ const levels=['off','minimal','low','medium','high','xhigh','adaptive','max','ultra'];
+ assert.deepEqual(await page.evaluate(levels=>levels.map(level=>__pinkieMetreSkin.tempoPeriod(__pinkieMetreSkin.tempoOf(level))),levels),['0s','0.75s','0.91s','1.11s','1.36s','1.82s','1.90s','2.31s','2.60s']);
+ await page.evaluate(()=>{
+  const probe=document.createElement('div');probe.id='tempo-probe';
+  probe.innerHTML='<button id="probe-trigger" class="pinkie-effort-trigger"><span id="probe-tier" class="pinkie-external-tier">High</span></button><div id="probe-panel" class="chat-controls__reasoning-panel"><span id="probe-current" class="pinkie-reasoning-current">High</span></div><div class="pinkie-baton"><button id="probe-baton" class="pinkie-baton__seg" aria-checked="true">Baton</button><button id="probe-virtuoso" class="pinkie-baton__seg" aria-checked="false">Virtuoso</button></div>';
+  document.body.append(probe);
+  __pinkieMetreSkin.syncTempo(document.querySelector('#probe-tier'));
+  __pinkieMetreSkin.syncTempo(document.querySelector('#probe-current'));
+ });
+ const snap=()=>page.evaluate(()=>{const trigger=document.querySelector('#probe-trigger'),tier=document.querySelector('#probe-tier'),panel=document.querySelector('#probe-panel');return [tier.dataset.metreTempo,trigger.style.getPropertyValue('--metre-tempo-period'),trigger.dataset.metreTempoLevel,trigger.getAttribute('data-metre-tempo-shift'),panel.style.getPropertyValue('--metre-tempo-period')]});
+ assert.deepEqual(await snap(),['Andante','1.36s','high',null,'1.36s']);
+ const clockStart=Date.now();await page.clock.install({time:clockStart});await page.clock.pauseAt(clockStart+1000);
+ const set=level=>page.evaluate(level=>{const tier=document.querySelector('#probe-tier');tier.textContent=level;__pinkieMetreSkin.syncTempo(tier)},level);
+ await set('XHigh');
+ assert.deepEqual((await snap()).slice(0,4),['Adagio','1.82s','xhigh','1']);
+ await page.clock.runFor(359);assert.equal((await snap())[3],'1');
+ await page.clock.runFor(1);assert.equal((await snap())[3],null);
+ await set('关闭');assert.deepEqual((await snap()).slice(1,3),['0s','off']);
+ await page.clock.runFor(360);assert.equal((await snap())[3],null);
+ await page.evaluate(()=>document.documentElement.setAttribute('data-laolao-mode','chat'));await set('Low');assert.equal((await snap())[3],null);
+ await page.evaluate(()=>document.documentElement.setAttribute('data-laolao-mode','metre'));
+ await page.locator('#probe-baton').dispatchEvent('click');assert.equal(await page.locator('#probe-baton').getAttribute('data-metre-cadence'),null);
+ await page.locator('#probe-virtuoso').dispatchEvent('click');assert.equal(await page.locator('#probe-virtuoso').getAttribute('data-metre-cadence'),'1');
+ await page.clock.runFor(259);assert.equal(await page.locator('#probe-virtuoso').getAttribute('data-metre-cadence'),'1');
+ await page.clock.runFor(1);assert.equal(await page.locator('#probe-virtuoso').getAttribute('data-metre-cadence'),null);
 });
 
 test('Metre CSS 触感与动效契约：Andante 斜体衬线/脉动点/旋转三角/扫线、Baton 轨线、全控制栏、侧栏最近折叠钮、减少动效', () => {
