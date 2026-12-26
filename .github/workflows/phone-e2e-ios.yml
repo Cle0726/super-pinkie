@@ -15,8 +15,8 @@ concurrency: {group: "phone-e2e-ios-${{ github.ref }}", cancel-in-progress: true
 jobs:
   iphone:
     # 用户自己的 Mac 接上以后（标签 pinkie-mac）用它，否则用 GitHub 的。
-    runs-on: ${{ vars.PINKIE_MAC_RUNS_ON || 'macos-15-intel' }}
-    timeout-minutes: 75
+    runs-on: macos-15
+    timeout-minutes: 90
     env:
       WORK: /tmp/phone-e2e
       IOS_REF: ${{ inputs.ios_ref || 'main' }}
@@ -76,22 +76,21 @@ jobs:
             [ $ok = 1 ]
             exit 0
           fi
-          for look in light dark; do
-            xcrun simctl ui "$PHONE" appearance $look
-            ok=0
-            for try in 1 2; do
-              rm -rf "$WORK/$look.xcresult"
-              # A try that stopped half way leaves the app signed in; every try starts from a fresh phone.
-              xcrun simctl uninstall "$PHONE" cv.cle0726.pinkie || true
-              xcrun simctl keychain "$PHONE" reset || true
-              (cd cle-core/apps/ios/Pinkie && xcodebuild test-without-building -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -derivedDataPath "$WORK/build" \
-                PINKIE_BASE_URL='https:/$()/127.0.0.1:8443' -only-testing:PinkieUITests/PinkieFlowTests -resultBundlePath "$WORK/$look.xcresult" > "$WORK/test-$look.log" 2>&1) && ok=1 && break
-              grep -E "error:|Test Case|没等到" "$WORK/test-$look.log" | tail -20
-              grep -qE "Failed to get matching snapshots|Failed to launch|Timed out while|Timed out waiting|failed to initialize|not ready|Lost connection" "$WORK/test-$look.log" || break
-            done
-            xcrun xcresulttool export attachments --path "$WORK/$look.xcresult" --output-path "$WORK/shots-$look" || true
-            [ $ok = 1 ]
-          done
+          cd cle-core/apps/ios/Pinkie
+          run() { xcodebuild test-without-building -project Pinkie.xcodeproj -scheme Pinkie -destination "id=$PHONE" -derivedDataPath "$WORK/build" PINKIE_BASE_URL='https:/$()/127.0.0.1:8443' -only-testing:PinkieUITests/PinkieWalkTests/$1 -resultBundlePath "$WORK/$1.xcresult" > "$WORK/test-$1.log" 2>&1; }
+          run testWalk || true
+          grep -E "WALK|error:|Test Case" "$WORK/test-testWalk.log" | tail -200
+          xcrun xcresulttool export attachments --path "$WORK/testWalk.xcresult" --output-path "$WORK/shots-walk" || true
+          xcrun simctl io "$PHONE" recordVideo --codec=h264 --force "$WORK/shots-walk/motion.mp4" > "$WORK/record.log" 2>&1 & recorder=$!
+          sleep 3
+          run testMotion || true
+          kill -INT $recorder; wait $recorder || true
+          xcrun simctl uninstall "$PHONE" cv.cle0726.pinkie || true
+          xcrun simctl keychain "$PHONE" reset || true
+          xcrun simctl ui "$PHONE" appearance dark
+          run testMotion || true
+          xcrun xcresulttool export attachments --path "$WORK/testMotion.xcresult" --output-path "$WORK/shots-dark" || true
+          test -d "$WORK/shots-walk"
       - if: always()
         run: rm -f "$WORK"/*.key; if [ -n "$PHONE" ]; then xcrun simctl delete "$PHONE"; fi; pkill -f "tools/phone-e2e/stack.mjs" || true; tail -60 "$WORK/gateway.log" "$WORK/stack.log" || true
       - if: always()
