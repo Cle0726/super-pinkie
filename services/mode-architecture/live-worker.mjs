@@ -3,7 +3,8 @@
 // Windows 用 cua-driver 的 SDK；Mac 走 App 自带的 CuaDriver（屏幕录制和辅助功能的授权都在它名下）。
 import {pointerReceipts, pointerEffect} from './windows-halo.mjs';
 import crypto from 'node:crypto';
-import {execFile} from 'node:child_process';
+import {createInterface} from 'node:readline';
+import {spawn, execFile} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createRequire} from 'node:module';
@@ -92,7 +93,102 @@ export function arrowPixels(size = 20) {
   return pixels;
 }
 
-export function createWorker({call, photon}) {
+// BitBlt with CAPTUREBLT includes layered windows, unlike the SDK on Windows.
+// One private, request-driven pipe per live worker. No screenshots on disk.
+// The helper accepts only a numeric edge and JPEG quality; it has no input API.
+const captureProgram = String.raw`
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+using System.IO;
+public static class FrameReader {
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr mode);
+  [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+  [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h,IntPtr dc);
+  [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dest,int x,int y,int w,int h,IntPtr src,int sx,int sy,uint op);
+  public static void Run() {
+    SetThreadDpiAwarenessContext(new IntPtr(-4));
+    var codec=Array.Find(ImageCodecInfo.GetImageEncoders(), c=>c.MimeType=="image/jpeg");
+    string request;
+    while((request=Console.ReadLine())!=null) {
+      var v=request.Split(' '); int edge,q;
+      if(v.Length!=2 || !Int32.TryParse(v[0],out edge) || !Int32.TryParse(v[1],out q) ||
+        edge<240 || edge>1920 || q<20 || q>85) return;
+      var r=Screen.PrimaryScreen.Bounds;
+      double scale=Math.Min(1.0,(double)edge/Math.Max(r.Width,r.Height));
+      int w=(int)Math.Round(scale*r.Width),h=(int)Math.Round(scale*r.Height);
+      using(var src=new Bitmap(r.Width,r.Height,PixelFormat.Format32bppRgb))
+      using(var img=new Bitmap(w,h,PixelFormat.Format24bppRgb))
+      using(var jpg=new MemoryStream())
+      using(var settings=new EncoderParameters(1)) {
+        using(var g=Graphics.FromImage(src)) {
+          var desktop=GetDC(IntPtr.Zero);
+          if(desktop==IntPtr.Zero) return;
+          try {
+            var dst=g.GetHdc();
+            try { if(!BitBlt(dst,0,0,r.Width,r.Height,desktop,r.X,r.Y,0x40CC0020))return; }
+            finally { g.ReleaseHdc(dst); }
+          } finally { ReleaseDC(IntPtr.Zero,desktop); }
+        }
+        using(var g=Graphics.FromImage(img)) {
+          g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+          g.DrawImage(src,0,0,w,h);
+        }
+        settings.Param[0]=new EncoderParameter(Encoder.Quality,(long)q);
+        img.Save(jpg,codec,settings);
+        Console.WriteLine(w+" "+h+" "+r.Width+" "+r.Height+" "+Convert.ToBase64String(jpg.ToArray()));
+      }
+    }
+  }
+}`;
+
+function windowsDesktop() {
+  let reader, pending, idle, retry = 0;
+  function close(failed) {
+    clearTimeout(idle);
+    const previous = reader;
+    reader = null;
+    if (failed) retry = Date.now() + 60000;
+    previous?.kill();
+    pending?.(null);
+  }
+  return (edge, quality) => new Promise(resolve => {
+    if (retry > Date.now() || pending) return resolve(null);
+    const cold = !reader;
+    if (!reader) {
+      const boot = "$ErrorActionPreference='Stop';Add-Type -TypeDefinition @'\n" + captureProgram +
+        "\n'@ -ReferencedAssemblies System.Drawing,System.Windows.Forms,System.Core;[FrameReader]::Run()";
+      const env = {};
+      for (const k of ['SystemRoot','WINDIR','TEMP','TMP','USERPROFILE','LOCALAPPDATA','ProgramFiles','PATH','ComSpec'])
+        if (process.env[k]) env[k] = process.env[k];
+      const child = reader = spawn(path.join(env.SystemRoot || 'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe'),
+        ['-NoLogo','-NoProfile','-NonInteractive','-Command',boot],{env,windowsHide:true,stdio:['pipe','pipe','ignore']});
+      const lost = () => { if (child === reader) close(true); };
+      child.once('exit',lost);
+      child.once('error',lost);
+      child.stdin.on('error',lost);
+      createInterface({input:child.stdout}).on('line',line => {
+        if (child !== reader || !pending) return;
+        const [w,h,sw,sh,data] = line.split(' ');
+        if (![w,h,sw,sh].every(n=>Number(n)>0) || !data?.startsWith('/9j/')) return lost();
+        pending({width:+w,height:+h,screenWidth:+sw,screenHeight:+sh,data});
+      });
+    }
+    clearTimeout(idle);
+    const timeout = setTimeout(()=>close(true), cold ? 12000 : 4500);
+    pending = value => {
+      pending = null;
+      clearTimeout(timeout);
+      if (reader) idle = setTimeout(()=>close(false),12000);
+      resolve(value);
+    };
+    reader.stdin.write(Math.round(edge)+' '+Math.round(quality)+'\n');
+  });
+}
+
+export function createWorker({call, photon, desktopCapture}) {
   let cursorArt, cachedPointer;
   function thumbnail(size) {
     if (cachedPointer?.size === size) return cachedPointer;
@@ -106,7 +202,7 @@ export function createWorker({call, photon}) {
     }
     return cachedPointer={arrow:new photon.PhotonImage(arrowPixels(size),size,size),size,offset:0};
   }
-  let shot = null;
+  let shot = null, driverShot = null;
 
   // 组件自己的截图里没有碧琪的鼠标，手机上要看得见就在这里补画。
   function drawPointer(picture, {x, y}, width, height) {
@@ -129,7 +225,7 @@ export function createWorker({call, photon}) {
         resized = true;
         width = tw; height = th;
       }
-      if (recordShot) shot = {width, height};
+      if (recordShot) shot = driverShot = {width, height, screenWidth: origW, screenHeight: origH};
       const spot = pointer && pointer.x >= 0 && pointer.y >= 0 && pointer.x < origW && pointer.y < origH ? {x: Math.round(pointer.x * width / origW), y: Math.round(pointer.y * height / origH)} : null;
       const hash = crypto.createHash('sha1').update(source).update(png).update(spot ? `${spot.x},${spot.y}` : '').digest('base64url');
       if (hash === seen) return {same: true, hash};
@@ -152,6 +248,15 @@ export function createWorker({call, photon}) {
         }
       } catch { /* 窗口关了或最小化，退回主屏幕 */ }
     }
+    if (desktopCapture) {
+      const jpg = await desktopCapture(maxEdge, quality).catch(() => null);
+      if (jpg) {
+        // The live HUD is already in these pixels. Never draw a second pointer.
+        const hash = crypto.createHash('sha1').update('layers:').update(jpg.data).digest('base64url');
+        shot = {width:jpg.width,height:jpg.height,layered:true,screenWidth:jpg.screenWidth,screenHeight:jpg.screenHeight};
+        return hash === seen ? {same:true,hash} : {...jpg,hash,source:'desktop'};
+      }
+    }
     const {data, image} = await call('get_desktop_state', {session: SESSION, max_image_dimension: maxEdge});
     if (!image) throw failed('NO_IMAGE', '没有拿到屏幕画面，请检查屏幕录制权限。');
     // 点按的坐标按最近一次主屏截图的像素算，cua-driver 会自己换回屏幕像素。
@@ -162,7 +267,22 @@ export function createWorker({call, photon}) {
 
   async function input(step) {
     if (!shot) await frame({maxEdge: 640, quality: 40});
-    const x = value => Math.min(shot.width - 1, Math.round(value * shot.width)), y = value => Math.min(shot.height - 1, Math.round(value * shot.height));
+    let space = shot;
+    if (shot.layered && !['key','text'].includes(step.kind)) {
+      // The driver converts *its own* last screenshot units to physical pixels.
+      // Calibrate once per display size so repeated phone taps avoid a slow capture round-trip.
+      if (driverShot && driverShot.screenWidth === shot.screenWidth && driverShot.screenHeight === shot.screenHeight) {
+        space = driverShot;
+      } else {
+        const {data,image} = await call('get_desktop_state',{session:SESSION,max_image_dimension:640});
+        if (!image || (data?.screenshot_original_width || data?.screen_width) !== shot.screenWidth ||
+            (data?.screenshot_original_height || data?.screen_height) !== shot.screenHeight)
+          throw failed('DISPLAY_CHANGED','电脑分辨率变了，请刷新画面后再试。');
+        const pic = photon.PhotonImage.new_from_byteslice(Buffer.from(image,'base64'));
+        try { space = driverShot = {width:pic.get_width(),height:pic.get_height(),screenWidth:shot.screenWidth,screenHeight:shot.screenHeight}; } finally { pic.free(); }
+      }
+    }
+    const x = value => Math.min(space.width - 1, Math.round(value * space.width)), y = value => Math.min(space.height - 1, Math.round(value * space.height));
     const base = {session: SESSION, ...DESKTOP};
     switch (step.kind) {
       case 'click': await call('click', {...base, x: x(step.x), y: y(step.y), button: step.button || 'left', count: step.count || 1}); break;
@@ -271,7 +391,8 @@ if (process.send && process.env.PINKIE_LIVE_ROOT) {
     const endpoint = process.env.OPENCLAW_CUA_DRIVER_ENDPOINT;
     if (process.platform === 'darwin' && !endpoint) throw failed('NO_DRIVER', '桌面执行器还没连上，请稍后再试。');
     const call = endpoint ? cliDriver(JSON.parse(endpoint)) : await sdkDriver(require);
-    return createWorker({call, photon: require('@silvia-odwyer/photon-node')});
+    return createWorker({call, photon: require('@silvia-odwyer/photon-node'),
+      desktopCapture: process.platform === 'win32' && !endpoint ? windowsDesktop() : undefined});
   };
   process.on('message', async ({id, useHalo, ...job}) => {
     try {
