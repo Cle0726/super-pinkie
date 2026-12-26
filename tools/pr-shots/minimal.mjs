@@ -7,11 +7,12 @@
 // 真浏览器起一个只含 Metre 日夜变量和按键外形的页面，日 / 夜各拍一张。不连网关、不碰用户会话。
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import crypto from 'node:crypto';
-import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
 
-import {bootNativeMetreEngine,metreEngineCss,metreEngineEntry,mutateEngineLevels} from '../../tests/helpers/native-metre-engine.mjs';
+import {metreEngineCss} from '../../tests/helpers/native-metre-engine.mjs';
+import {loadCoreManifest,resolveCoreSelection} from '../core/manifest.mjs';
 import {launchRealBrowser} from '../../tests/visual/lib/real-harness.mjs';
 process.env.PINKIE_IMAGE_UI_ENGINE ||= process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const args = process.argv.slice(2);
@@ -19,7 +20,37 @@ const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
 fs.mkdirSync(out, {recursive: true});
 
-const css = await metreEngineCss();
+// The PR-shots smoke workflow intentionally installs only browsers, not Core.
+// These four chip rules are the relevant subset of the official v2027.1.8
+// compiled Engine stylesheet (index-DabM5hOa.css). This isolated fallback is not
+// a replacement for the real native stylesheet in the other shot/test scripts.
+const CHIP_CSS = `
+  html[data-laolao-mode=metre] .pk-eng-chip{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;margin-left:10px;border:0;border-radius:7px;background:transparent;color:var(--metre-text, #1f1e1d);cursor:pointer;font:italic 400 14.5px/1 var(--metre-serif, Georgia, serif);letter-spacing:.01em}
+  html[data-laolao-mode=metre] .pk-eng-chip:hover,html[data-laolao-mode=metre] .pk-eng-chip[aria-pressed=true]{background:var(--metre-hover, #f0eee6)}
+  html[data-laolao-mode=metre] .agent-chat__composer-controls>.pk-eng-chip{position:relative;padding-left:8px;margin-left:0;font:400 13px/1 var(--metre-sans, sans-serif);letter-spacing:0}
+  html[data-laolao-mode=metre] .agent-chat__composer-controls>.pk-eng-chip:before{content:none}`;
+
+async function minimalCss() {
+  // An explicitly selected local UI or tarball must work; never hide a broken
+  // override, a corrupt cache, or a verification/stylesheet error.
+  if (process.env.PINKIE_CONTROL_UI_ROOT || process.env.PINKIE_CLE_CORE_TARBALL) {
+    return metreEngineCss();
+  }
+  const {spec} = resolveCoreSelection(loadCoreManifest());
+  const cacheDir = process.env.PINKIE_CORE_CACHE_DIR || path.join(os.tmpdir(), 'pinkie-core-cache');
+  const cachePath = path.join(cacheDir, spec.asset || `cle-core-v${spec.version}.tgz`);
+  try {
+    fs.lstatSync(cachePath);
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return CHIP_CSS;
+    }
+    throw error;
+  }
+  // The existing helper verifies the manifest SHA-256 before using the cache.
+  return metreEngineCss();
+}
+const css = await minimalCss();
 const VARS = `
   html[data-laolao-mode=metre]{--metre-bg:#F7F6F3;--metre-surface:#FFFFFF;--metre-text:#1B1A18;--metre-muted:#77736B;--metre-line:#E4E2DC;--metre-line-strong:#D3D0C8;--metre-hover:#EFEDE8;--metre-cobalt:#2F4BB0;--metre-sans:sans-serif;--metre-serif:serif;--metre-mono:monospace}
   html[data-laolao-mode=metre][data-pinkie-night]{--metre-bg:#151514;--metre-surface:#232321;--metre-text:#ECEAE4;--metre-muted:#918D84;--metre-line:#272725;--metre-line-strong:#393835;--metre-hover:#1F1F1D;--metre-cobalt:#8496E6}
