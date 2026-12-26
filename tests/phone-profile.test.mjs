@@ -113,3 +113,17 @@ test('Meter preserves numeric token usage when model_call_ended reports usage wi
   assert.equal(row.cachedTokens, 150);
   assert.equal(row.requestBytes, 2100);
 });
+
+test('Partial token reports do not imply free output or full coverage', t => {
+  const hooks = {}, ctx = {runId: 'partial', sessionKey: 'agent:main:pinkie-phone'};
+  const last = registerPhoneMeter({on: (k, cb) => { hooks[k] = cb; }}, folder(t), () => 'acct');
+  hooks.model_call_ended({callId:'p1', usage:{input_tokens:80, prompt_tokens_details:{cached_tokens:15}}},ctx);
+  hooks.model_call_ended({callId:'p2', usage:{input:false, output:[], cached_tokens:'30'}},ctx);
+  hooks.agent_end({},ctx);
+  const row = last();
+  assert.equal(row.calls,2);
+  assert.equal(row.tokenMeasured,0);
+  assert.equal(row.inputTokens,80);
+  assert.equal(row.cachedTokens,15);
+  assert.equal(row.outputTokens,undefined);
+});

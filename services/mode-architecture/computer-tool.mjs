@@ -53,7 +53,8 @@ export function compactTree(tree) {
   for (const line of tree.split('\n')) {
     const trimmed = line.trim();
     if (!trimmed) continue;
-    if (/^-\s+(?:Group|Pane|Custom|Image|Separator|Header|HeaderItem|Thumb)\s+""(?:\s*\[[^\]]*\])*$/.test(trimmed)) continue;
+    // Unlabelled controls may still be actionable. Remove structural shells only.
+    if (/^-\s+(?:Group|Pane|Separator)\s+""(?:\s*\[bounds=[\d., -]+\])*$/.test(trimmed)) continue;
     kept.push(line);
   }
   return kept.join('\n');

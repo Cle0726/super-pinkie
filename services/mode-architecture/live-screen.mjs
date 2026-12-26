@@ -132,7 +132,7 @@ export function startWorker({root, pointer = false, halo = agentHalo, idleMs = 6
 }
 
 export function createLiveScreen({worker, pointer = async () => null, browserShot = null, allowed = () => true, interrupt = () => {}, now = Date.now, pollMs = 300, silentMs = 5 * 60_000}) {
-  let rev = 1, control = null, staleAt = 0, working = null, watchers = new Set();
+  let generation = 0, rev = 1, control = null, staleAt = 0, working = null, watchers = new Set();
   const views = new Map();   // 尺寸 + 画面来源 → 最近一帧
   const changed = () => { rev += 1; const list = watchers; watchers = new Set(); for (const wake of list) wake(); };
   const nextChange = ms => new Promise(resolve => { const done = () => { clearTimeout(timer); watchers.delete(done); resolve(); }; const timer = setTimeout(done, Math.max(0, ms)); watchers.add(done); });
@@ -156,34 +156,41 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     return {kind: 'desktop', tag: 'desktop'};
   }
 
-  async function captureSurface(surface, {maxEdge, quality, seen}) {
+  // A reset must also cancel in-flight long polls before they respawn a worker.
+  function checkGeneration(epoch) {
+    if (epoch !== generation) throw plain('本次观看已结束。');
+    check();
+  }
+  async function captureSurface(surface, {maxEdge, quality, seen}, epoch) {
     if (surface.kind === 'browser') {
       const pngBase64 = await browserShot().catch(() => null);
+      checkGeneration(epoch);
       if (pngBase64) return worker.run({op: 'encode', pngBase64, maxEdge, quality, seen, source: 'browser'});
     }
     const spot = working && !working.ended ? await pointer().catch(() => null) : null;
+    checkGeneration(epoch);
     const win = surface.kind === 'window' ? {pid: surface.pid, window_id: surface.window_id} : undefined;
     return worker.run({op: 'frame', maxEdge, quality, seen, ...(win ? {window: win} : {}), ...(spot ? {pointer: spot} : {})});
   }
 
   async function frame(params, {who}) {
-    check();
+    const epoch = generation;
     const maxEdge = clamp(params.maxEdge, 240, 1920, 640), quality = clamp(params.quality, 20, 85, 50);
     const until = now() + clamp(params.waitMs, 0, 10_000, 0);
     for (;;) {
-      check();
+      checkGeneration(epoch);
       if (control?.who === who) control.seen = now();
       const surface = activeSurface(params), key = `${maxEdge}:${quality}:${surface.tag}`;
       const view = views.get(key) || {hash: '', frame: null, at: 0, busy: null};
       views.set(key, view);
       // 几台手机同时看同一个尺寸时共用一次截图。
-      view.busy ||= captureSurface(surface, {maxEdge, quality, seen: view.hash}).then(got => {
+      view.busy ||= captureSurface(surface, {maxEdge, quality, seen: view.hash}, epoch).then(got => {
         if (!got.same) Object.assign(view, {hash: got.hash, frame: got});
       }).finally(() => { view.busy = null; });
       await view.busy;
       // Ownership may change during a slow window capture. Never expose that
       // stale window as a tappable desktop.
-      check();
+      checkGeneration(epoch);
       if (activeSurface(params).tag !== surface.tag) continue;
       const {hash, data, width, height, screenWidth, screenHeight, source} = view.frame;
       if (params.after !== hash) return {id: hash, mime: 'image/jpeg', width, height, screenWidth, screenHeight, ...(source ? {source} : {}), data};
@@ -232,7 +239,13 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     return undefined;
   }
   const finished = tool => { if (LIVE_TOOLS.has(tool) && working) { working = {...working, ended: now()}; const mine = working; setTimeout(() => { if (working === mine) { working = null; changed(); } }, 4000).unref?.(); } };
-  const reset = () => { views.clear(); if (control) { control = null; changed(); } worker.stop(); };
+  const reset = () => {
+    generation++;
+    views.clear();
+    working = control = null;
+    changed();
+    worker.stop();
+  };
   return {status, frame, control: setControl, input, gate, finished, reset};
 }
 

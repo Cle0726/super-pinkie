@@ -40,12 +40,15 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
     call.outcome = e.outcome;
     if(Number.isSafeInteger(e.requestPayloadBytes) && e.requestPayloadBytes>=0) call.bytes=e.requestPayloadBytes;
     const u = e.usage && typeof e.usage === 'object' ? e.usage : e;
-    const inp = Number(u.inputTokens ?? u.prompt_tokens ?? u.input);
-    const out = Number(u.outputTokens ?? u.completion_tokens ?? u.output);
-    const cached = Number(u.cachedTokens ?? u.cached_tokens ?? u.cacheRead);
-    if (Number.isFinite(inp) && inp >= 0) call.inputTokens = Math.round(inp);
-    if (Number.isFinite(out) && out >= 0) call.outputTokens = Math.round(out);
-    if (Number.isFinite(cached) && cached >= 0) call.cachedTokens = Math.round(cached);
+    // Missing usage is not a zero-cost request. Never coerce arbitrary payloads.
+    const count = (...values) => values.find(v => Number.isSafeInteger(v) && v >= 0);
+    const input = count(u.inputTokens, u.prompt_tokens, u.input_tokens, u.input);
+    const output = count(u.outputTokens, u.completion_tokens, u.output_tokens, u.output);
+    const cached = count(u.cachedTokens, u.cached_tokens, u.cacheRead,
+      u.prompt_tokens_details?.cached_tokens, u.input_tokens_details?.cached_tokens, u.cached);
+    if (input !== undefined) call.inputTokens = input;
+    if (output !== undefined) call.outputTokens = output;
+    if (cached !== undefined) call.cachedTokens = cached;
     r.calls.set(e.callId,call);
   });
   listen('after_tool_call', (r,e,ctx) => {
@@ -83,12 +86,14 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
     }
     const at=now();
     const measured=calls.filter(c=>c.bytes!==undefined);
-    const tokCalls=calls.filter(c=>c.inputTokens!==undefined || c.outputTokens!==undefined);
-    const tokenStats=tokCalls.length ? {
-      inputTokens: tokCalls.reduce((s,c)=>s+(c.inputTokens||0),0),
-      outputTokens: tokCalls.reduce((s,c)=>s+(c.outputTokens||0),0),
-      cachedTokens: tokCalls.reduce((s,c)=>s+(c.cachedTokens||0),0),
-    } : {};
+    const tokenStats = {};
+    for (const key of ['inputTokens', 'outputTokens', 'cachedTokens']) {
+      const reported = calls.filter(call => call[key] !== undefined);
+      if (reported.length) tokenStats[key] = reported.reduce((sum,call) => sum + call[key], 0);
+    }
+    if (Object.keys(tokenStats).length) {
+      tokenStats.tokenMeasured = calls.filter(c => c.inputTokens !== undefined && c.outputTokens !== undefined).length;
+    }
     const summary = {reads:r.reads,repeats:r.repeats,commands:r.commands,batches:r.batches,
       measured:measured.length,requestBytes:measured.reduce((total,c)=>total+c.bytes,0),
       ...tokenStats,
