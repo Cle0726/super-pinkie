@@ -3,13 +3,17 @@
 // 拍 Metre 按键行：浮在按键行起点上的麦克风（挂在输入框里、绝对定位、z-index 3）把第一个键盖住，按键行一路收到「⋯」，
 // 「⋯」还被盖住时自己占一行、排在行首（data-dodge）。每个宽度拍两张：按键行本身、点开「⋯」后的会话详情。
 // 320 / 820 × 日 / 夜，共 8 张；shots.jsonl 每行另记 fold / dodge / keyHit（「⋯」中心点下去是不是它自己）。
-// 页面照 tests/metre-perm.test.mjs 的反例搭：原生外壳节点、假网关（只在页面里回）、真的 laolao-metre-engine.css / laolao-metre-perm.css / .js。
+// 页面照 tests/metre-perm.test.mjs 的反例搭：原生外壳节点、假网关（只在页面里回）、真实编译内核的 engine CSS 与 permission owner。
 // 不连网关、不碰用户会话。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
+import {metreEngineCss} from '../../tests/helpers/native-metre-engine.mjs';
+import {launchRealBrowser} from '../../tests/visual/lib/real-harness.mjs';
+process.env.PINKIE_IMAGE_UI_ENGINE ||= process.env.PINKIE_SHOTS_ENGINE || 'chromium';
+import {bootMetrePermFixture,permFixtureOrigin} from '../../tests/helpers/native-perm-fixture.mjs';
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
@@ -18,6 +22,22 @@ fs.mkdirSync(out, {recursive: true});
 
 const read = (name) => fs.readFileSync(fileURLToPath(new URL('../../ui/injections/' + name, import.meta.url)), 'utf8');
 const SK = 'agent:metre:dashboard:t1';
+// Load the retained Product mode owner with its genuine URL, as the
+// installed head does. This preserves native permission co-existence.
+async function bootFixtureMode(p) {
+  await p.evaluate(() => {
+    const mode = document.documentElement.dataset.laolaoMode;
+    localStorage.setItem('laolao:active-mode', mode);
+    localStorage.setItem('laolao.workspaceMode.v1', mode);
+  });
+  const origin = new URL(p.url()).origin;
+  for (const name of ['laolao-motion.js', 'laolao-mode-switcher.js']) {
+    const url = origin + '/' + name;
+    await p.route(url, route => route.fulfill({contentType: 'application/javascript; charset=utf-8', body: read(name)}));
+    await p.addScriptTag({url});
+  }
+}
+
 // Metre 的日夜变量（同 tests/metre-perm.test.mjs）
 const VARS = `
   html[data-laolao-mode=metre]{--metre-bg:#F7F6F3;--metre-surface:#FFFFFF;--metre-text:#1B1A18;--metre-muted:#77736B;--metre-line:#E4E2DC;--metre-line-strong:#D3D0C8;--metre-hover:#EFEDE8;--metre-danger:#A8432F;--metre-cobalt:#2F4BB0;--metre-sans:sans-serif;--metre-serif:serif;--metre-mono:monospace}
@@ -37,6 +57,7 @@ const STUBS = `
     'sessions.usage': (p) => ({sessions: [{key: p.key, model: 'hy4flash-free', modelProvider: 'workbuddy', usage: {input: 12000, output: 3400, totalTokens: 15400, totalCost: 0.0123, firstActivity: Date.now() - 600e3}}]}),
     'pinkie.project.bind': () => ({binding: {root: 'F:/work/demo'}}),
     'exec.approvals.get': () => ({exists: true, hash: 'h1', file: {version: 1, defaults: {}, agents: {main: {allowlist: []}}}}),
+    'pinkie.guard.metreStatus': () => ({required: false, unlocked: true, locked: false, configured: false}),
     'pinkie.model.failure': () => ({failure: null}),
   };
   window.__laolaoSidebar = {gwRequest: async (method, params) => { const f = window.__resp[method]; return f ? f(params || {}) : {}; }, toast() {}, navigateSession() {}};
@@ -46,8 +67,7 @@ const STUBS = `
 `;
 
 const engine = process.env.PINKIE_SHOTS_ENGINE || 'chromium';
-const channel = process.env.PINKIE_UI_CHANNEL;
-const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' && channel ? {channel} : {})});
+const browser = await launchRealBrowser(engine,playwright());
 const lines = [];
 const shot = async (p, name, width, height, extra) => {
   const file = name + '.png';
@@ -59,11 +79,13 @@ try {
     const height = 420, tag = `${width}-${night ? 'night' : 'day'}`;
     const p = await browser.newPage({viewport: {width, height}, colorScheme: night ? 'dark' : 'light', locale: 'zh-CN'});
     try {
-      await p.setContent(page(night));
+      await permFixtureOrigin(p,page(night));
+      // The compiled mode owner derives the active mode from the session URL.
+      await p.evaluate(key=>history.replaceState(null,'','/metre/?session='+encodeURIComponent(key)),SK);
       await p.addScriptTag({content: STUBS});
-      await p.addStyleTag({content: read('laolao-metre-engine.css')});
-      await p.addStyleTag({content: read('laolao-metre-perm.css')});
-      await p.addScriptTag({content: read('laolao-metre-perm.js')});
+      await bootFixtureMode(p);
+      await p.addStyleTag({content: await metreEngineCss()});
+      await bootMetrePermFixture(p);
       await p.evaluate(() => {
         const c = document.querySelector('.agent-chat__composer-controls');
         const m = document.createElement('button'); m.className = 'chat-composer-model-control'; m.style.cssText = 'flex:0 0 auto;width:150px;height:28px'; m.textContent = 'model'; c.append(m);
@@ -89,6 +111,8 @@ try {
       await p.mouse.move(0, 0);
       await shot(p, `150-row-${tag}`, width, height, rec);
       await p.mouse.click(...center);
+      const menu=await p.waitForSelector('.pk-perm-pop--more .pk-perm-pop__item', {timeout:3000}).then(()=>true,()=>false);
+      if(menu)await p.locator('.pk-perm-pop--more .pk-perm-pop__item').first().click();
       const opened = await p.waitForSelector('.pk-perm-pop--detail', {timeout: 3000}).then(() => true, () => false);
       await p.mouse.move(0, 0);
       await shot(p, `150-detail-${tag}`, width, height, {...rec, opened});

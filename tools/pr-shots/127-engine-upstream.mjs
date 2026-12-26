@@ -12,6 +12,9 @@ import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
 import {bootControlUi} from '../../tests/helpers/control-ui-native.mjs';
 
+import {bootNativeMetreEngine,metreEngineCss,metreEngineEntry,mutateEngineLevels} from '../../tests/helpers/native-metre-engine.mjs';
+import {launchRealBrowser} from '../../tests/visual/lib/real-harness.mjs';
+process.env.PINKIE_IMAGE_UI_ENGINE ||= process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
@@ -19,8 +22,8 @@ fs.mkdirSync(out, {recursive: true});
 
 const read = (name) => fs.readFileSync(fileURLToPath(new URL('../../ui/injections/' + name, import.meta.url)), 'utf8');
 const skin = read('laolao-metre-skin.css');
-const css = read('laolao-metre-engine.css');
-const js = read('laolao-metre-engine.js');
+const css = await metreEngineCss();
+const js = await metreEngineEntry();
 
 const page = (night) => `<!doctype html><html data-laolao-mode="metre"${night ? ' data-pinkie-night' : ''} lang="zh-CN"><head>
 <style>${skin}</style><style>${css}</style>
@@ -49,7 +52,7 @@ function mockGateway() {
 
 const engine = process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const channel = process.env.PINKIE_UI_CHANNEL;
-const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' && channel ? {channel} : {})});
+const browser = await launchRealBrowser(engine,playwright());
 const lines = [];
 const ORIGIN = 'http://127.0.0.1:30117';
 try {
@@ -58,12 +61,12 @@ try {
     const ctx = await browser.newContext({viewport: {width, height}, colorScheme: night ? 'dark' : 'light', locale: 'zh-CN'});
     const tab = await ctx.newPage();
     try {
-      await tab.route(ORIGIN + '/**', (route) => route.fulfill({contentType: 'text/html', body: page(night)}));
+      await tab.route(ORIGIN + '/**', (route) => route.fulfill({contentType: 'text/html; charset=utf-8', body: page(night)}));
       await tab.goto(ORIGIN + '/chat?session=agent%3Ametre%3Ashots127');
       await tab.evaluate(mockGateway);
-      await tab.addScriptTag({content: js});
       await tab.evaluate(() => localStorage.setItem('laolao:active-mode', 'metre'));
-      await bootControlUi(tab, () => typeof window.Pinkie?.metreEngineUpstream?.modelLabel === 'function');
+      await bootNativeMetreEngine(tab);
+      await tab.waitForFunction(()=>typeof window.Pinkie?.metreEngineUpstream?.modelLabel==='function');
       // Match Product overlay order: retained skin/engine CSS follows the native bundle.
       await tab.addStyleTag({content: `${skin}\n${css}`});
       await tab.evaluate(() => document.documentElement.setAttribute('data-laolao-mode', 'metre'));

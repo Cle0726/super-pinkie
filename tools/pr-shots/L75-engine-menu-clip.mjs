@@ -14,6 +14,9 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
 
+import {bootNativeMetreEngine,metreEngineCss,metreEngineEntry,mutateEngineLevels} from '../../tests/helpers/native-metre-engine.mjs';
+import {launchRealBrowser} from '../../tests/visual/lib/real-harness.mjs';
+process.env.PINKIE_IMAGE_UI_ENGINE ||= process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
@@ -21,11 +24,13 @@ fs.mkdirSync(out, {recursive: true});
 
 const read = (name) => fs.readFileSync(fileURLToPath(new URL('../../ui/injections/' + name, import.meta.url)), 'utf8');
 const skin = read('laolao-metre-skin.css');
-const css = read('laolao-metre-engine.css');
-const js = read('laolao-metre-engine.js');
-const FIX = ' position: sticky; bottom: 0; background: var(--metre-surface, #fff);';
-const before = css.replace(FIX, '');
-if (before === css) { console.error('没找到 sticky 规则，拍不了改之前的对照'); process.exit(1); }
+const css = await metreEngineCss();
+const js = await metreEngineEntry();
+// Since #764 the fixed section is a sibling, no longer sticky. Recreate
+// pre-L75 structure using the same real compiled mutation as its regression test.
+const before = css.replace(/(\.pk-eng-menu__levels \{ )flex: (?:none|0 0 auto);\s*/, '$1');
+if (before === css) throw Error('compiled levels CSS not found');
+const beforeJs = mutateEngineLevels(js,'inside');
 
 // 和 services/mode-architecture/engines-bridge.mjs 的 LEVELS 同样四档。
 const FOUR = [
@@ -42,10 +47,14 @@ const page = (style, night) => `<!doctype html><html data-laolao-mode="metre"${n
 <div class="agent-chat__composer-controls" style="display:flex;gap:4px;padding:12px"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
 
 function mockGateway(levels) {
+  const row = (id, name) => ({id, name, state: 'ready', text: '', enabled: true, installed: true, signedIn: true, quota: {state: 'unknown'},
+    setup: {canInstall: false, canAuthenticate: false}, guide: {install: '', login: '', loginHint: '', link: '', note: '', managedInstall: false, managedSignin: false},
+    models: [{slug: 'm1', name: 'Model One', isDefault: true}]});
+  const engines = ['Claude Code', 'Codex', 'Antigravity', 'Cursor', 'OpenCode', 'Grok Build', 'Kiro', 'Pi', 'fx', 'Muse Code'].map((n, i) => row('e' + i, n));
   window.__laolaoToast = () => {};
   window.__laolaoSidebar = {gwRequest: async (method, params) => {
     if (method === 'pinkie.engines.session') return {sessionKey: params.sessionKey, pref: {engine: 'metre', level: 'auto-accept-edits'}, summary: null, error: '', service: {running: true}};
-    if (method === 'pinkie.engines.catalog') return {enabled: true, running: true, source: 'live', levels, engines: []};
+    if (method === 'pinkie.engines.catalog') return {enabled: true, running: true, source: 'live', levels, engines};
     return {};
   }};
 }
@@ -57,7 +66,7 @@ const STATES = [
 
 const engine = process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const channel = process.env.PINKIE_UI_CHANNEL;
-const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' && channel ? {channel} : {})});
+const browser = await launchRealBrowser(engine,playwright());
 const lines = [];
 const hashes = new Map();
 const ORIGIN = 'http://127.0.0.1:30175';
@@ -67,10 +76,10 @@ try {
     const ctx = await browser.newContext({viewport: {width, height}, colorScheme: night ? 'dark' : 'light', locale: 'zh-CN'});
     const tab = await ctx.newPage();
     try {
-      await tab.route(ORIGIN + '/**', (route) => route.fulfill({contentType: 'text/html', body: page(one.style, night)}));
+      await tab.route(ORIGIN + '/**', (route) => route.fulfill({contentType: 'text/html; charset=utf-8', body: page(one.style, night)}));
       await tab.goto(ORIGIN + '/chat?session=agent%3Ametre%3Ashotsl75');
       await tab.evaluate(mockGateway, FOUR);
-      await tab.addScriptTag({content: js});
+      await bootNativeMetreEngine(tab,{mutate:one.clipped?()=>beforeJs:undefined});
       const chip = tab.locator('.agent-chat__composer-controls > .pk-eng-chip').first();
       await chip.waitFor({timeout: 15_000});
       await chip.click();
@@ -80,7 +89,7 @@ try {
       const m = await tab.evaluate(() => {
         const menu = document.querySelector('.pk-eng-menu'), body = menu.querySelector('.pk-eng-menu__body');
         const segs = [...menu.querySelectorAll('.pk-eng-menu__levels .pk-eng-seg')];
-        const visible = Math.min(body.getBoundingClientRect().bottom, menu.getBoundingClientRect().bottom - parseFloat(getComputedStyle(menu).borderBottomWidth), innerHeight);
+        const visible = Math.min(body.contains(menu.querySelector('.pk-eng-menu__levels')) ? body.getBoundingClientRect().bottom : Infinity, menu.getBoundingClientRect().bottom - parseFloat(getComputedStyle(menu).borderBottomWidth), innerHeight);
         return {count: segs.length, over: Math.max(...segs.map((seg) => seg.getBoundingClientRect().bottom)) - visible};
       });
       if (m.count !== 4) throw new Error(`${one.state} ${tag}：档位按钮有 ${m.count} 个，应该 4 个`);

@@ -6,20 +6,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
-import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {bootNativeMetreEngine,metreEngineCss,withoutNativeEngineUpstream} from './helpers/native-metre-engine.mjs';
 import {assertRealPageLoaded, installRealControlUi, launchRealBrowser, openRealScenePage, startRealUiServer} from './visual/lib/real-harness.mjs';
 
 const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
-const js = read('laolao-metre-engine.js');
-const css = read('laolao-metre-engine.css');
+const css=await metreEngineCss();
 const settle = tab => tab.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 
 test('the native upstream row is not registered as a second legacy injection', () => {
   const head = read('laolao-head.fragment.html');
-  assert.match(head, /laolao-metre-engine\.js/);
+  assert.doesNotMatch(head,/laolao-metre-engine\.js/);
   assert.doesNotMatch(head, /laolao-metre-engine-upstream\.js/);
-  const metre = JSON.parse(read('regions.json')).regions.find(region => region.files.includes('laolao-metre-engine.js'));
-  assert.ok(!metre.files.includes('laolao-metre-engine-upstream.js'));
+  const all=JSON.parse(read('regions.json')).regions.flatMap(region=>region.files);
+  assert.ok(!all.includes('laolao-metre-engine.js')&&!all.includes('laolao-metre-engine-upstream.js'));
 });
 
 async function openPage(t, {withUpstream = true} = {}) {
@@ -27,13 +26,13 @@ async function openPage(t, {withUpstream = true} = {}) {
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return null; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' && process.env.PINKIE_UI_CHANNEL ? {channel: process.env.PINKIE_UI_CHANNEL} : {})}); }
+  try { browser = await launchRealBrowser(engine,lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return null; }
   const tab = await browser.newPage();
   const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body>
     <div class="chat-main" style="position:relative;width:900px;height:700px"><div class="chat-thread">native</div>
     <div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-  await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: page}));
+  await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
   await tab.goto('http://127.0.0.1:30117/chat?session=agent%3Ametre%3Au');
   await tab.evaluate(() => {
     const row = (id, driver, name, extra = {}) => ({id, driver, name, state: 'ready', text: '', enabled: true, installed: true, signedIn: true, upstream: 'own',
@@ -55,13 +54,9 @@ async function openPage(t, {withUpstream = true} = {}) {
       return {};
     }};
   });
-  await tab.addScriptTag({content: js});
+  await bootNativeMetreEngine(tab,{mutate:withUpstream?undefined:withoutNativeEngineUpstream});
   if (withUpstream) {
-    await tab.evaluate(() => localStorage.setItem('laolao:active-mode', 'metre'));
-    await bootControlUi(tab, () => typeof window.Pinkie?.metreEngineUpstream?.modelLabel === 'function');
-    // The real Product overlay's retained rules follow the native stylesheet.
-    await tab.addStyleTag({content: css});
-    await tab.evaluate(() => document.documentElement.setAttribute('data-laolao-mode', 'metre'));
+    await tab.waitForFunction(()=>typeof window.Pinkie?.metreEngineUpstream?.modelLabel==='function');
     // Preserve the no-new-global contract at the actual native event handler.
     const published = await tab.evaluate(() => {
       const before = Object.keys(window).filter(k => k.startsWith('__'));
@@ -77,6 +72,7 @@ async function openPage(t, {withUpstream = true} = {}) {
     assert.ok(published.frozen);
     assert.doesNotMatch(published.text,/T3|t3\.codes/i);
   }
+  if(!withUpstream)assert.equal(await tab.evaluate(()=>window.Pinkie?.metreEngineUpstream),undefined);
   const chip = tab.locator('.agent-chat__composer-controls > .pk-eng-chip');
   await chip.waitFor({timeout: 10_000});
   const sub = () => tab.locator('.pk-eng-menu__sub').textContent();

@@ -1,5 +1,7 @@
+import {metreEngineCss} from './helpers/native-metre-engine.mjs';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
 import {test} from 'node:test';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -7,7 +9,7 @@ import {playwright} from '../tools/study-desk/harness.mjs';
 
 const inj = (f) => fileURLToPath(new URL('../ui/injections/' + f, import.meta.url));
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const launch = () => playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+const launch=()=>launchRealBrowser(engine,playwright());
 const KEY = 'pinkie:metre:fav-models:v1';
 
 // 和 laolao-metre-engine.js 选模型那一步画出来的结构一样：副标题「<引擎> 用哪个模型」，「‹ 换引擎」后面一行一个 menuitemradio。
@@ -20,7 +22,7 @@ async function setup(page, mode, favs) {
   await page.route('http://pinkie.test/**', (r) => r.fulfill({contentType: 'text/html', body: `<!doctype html><html data-laolao-mode="${mode}"><head></head><body></body></html>`}));
   await page.goto('http://pinkie.test/');
   await page.evaluate(([key, list]) => { localStorage.clear(); localStorage.setItem("laolao:active-mode", document.documentElement.dataset.laolaoMode); if (list) localStorage.setItem(key, JSON.stringify(list)); }, [KEY, favs]);
-  await page.addStyleTag({path: inj('laolao-metre-engine.css')});
+  await page.addStyleTag({content:await metreEngineCss()});
   await bootControlUi(page, () => window.Pinkie?.metre?.fav);
 }
 async function openMenu(page, engineName = 'Claude Code') {

@@ -420,7 +420,6 @@ test('A13 共享皮肤主按钮（项目设置「保存」/ 快捷键一览）�
     assert.equal(got[1], ref[1], '值跟对话框那条一字不差');
   }
   // 项目设置「保存」确实是这组主按钮。
-  assert.match(read('laolao-artifacts.js'), /el\('button', 'laolao-modal__button laolao-modal__button--primary', '保存'\)/);
   await withNativeDesktopApps(async page => {
     await page.evaluate(async()=> {
       const old=window.__laolaoSidebar.gwRequest;
@@ -444,7 +443,6 @@ test('A15 作品库「从作品库移除」确认框夜间也用实底深色（�
   // 白天不动：小确认框照旧是玻璃，不进实底那组。
   assert.equal(await nativeValue(artifactDayDialogs, 'background-color'), 'rgb(255,248,251)');
   assert.ok(!artifactDayDialogs.includes('.pinkie-art-confirm'));
-  assert.match(fs.readFileSync(path.resolve(import.meta.dirname,'../ui/injections/laolao-artifacts.js'),'utf8'), /el\('div', 'laolao-modal-mask pinkie-tools-mask pinkie-art-confirm'\)/);
   await withNativeDesktopApps(async page => {
     // This is the current Product ownership boundary: the retained sidebar
     // sheet owns the shared modal mask positioning, while artifacts is native.

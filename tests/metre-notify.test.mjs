@@ -1,6 +1,6 @@
 import {test, after} from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import {controlAssets} from '../tools/study-desk/control-assets.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
 
@@ -11,14 +11,14 @@ let browser;
 after(async () => browser?.close());
 
 async function run(t, options = {}) {
-  browser ??= await playwright().chromium.launch();
+  browser ??= await playwright()[process.env.PINKIE_VISUAL_ENGINE || 'chromium'].launch();
   const page = await browser.newPage();
   t.after(() => page.close());
   const now = 1800000000000;
   await page.clock.install({time: new Date(now)});
   await page.route('http://pinkie.test/**', route => route.fulfill({
     contentType: 'text/html; charset=utf-8',
-    body: `<!doctype html><html data-laolao-mode="metre"><body><div data-session-key="${BG}"><span class="sidebar-recent-session__name">整理发布清单</span></div></body></html>`,
+    body: `<!doctype html><html data-laolao-mode="metre"><head><meta charset="utf-8"></head><body><div data-session-key="${BG}"><span class="sidebar-recent-session__name">整理发布清单</span></div></body></html>`,
   }));
   await page.goto('http://pinkie.test/chat?session=' + encodeURIComponent(options.current || CUR));
   await page.evaluate(() => localStorage.setItem('laolao:active-mode', 'metre'));
@@ -31,7 +31,11 @@ async function run(t, options = {}) {
     return frame;
   });
   const frame = await policy.asElement().contentFrame();
-  await frame.addScriptTag({content: fs.readFileSync(new URL('../ui/injections/laolao-run-notify.js', import.meta.url), 'utf8')});
+  const {entry} = await controlAssets();
+  // Load the same compiled native entry in the policy iframe. Keep its event
+  // target separate from the Metre fixture, exactly as the old test did.
+  await frame.addScriptTag({type: 'module', url: new URL(entry, page.url()).href});
+  await frame.waitForFunction(() => window.__pinkieRunNotify?.[Symbol.for('cle-core.run-notify.native')] === true);
   await page.evaluate(({options, policy}) => {
     const shared = policy.contentWindow.__pinkieRunNotify;
     document.title = 'Metre';

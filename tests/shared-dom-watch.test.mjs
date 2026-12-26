@@ -75,7 +75,6 @@ test('M3 domWatch runtime: no eager root observer, native MutationObserver insta
     // Load representative migrated injection scripts
     for (const script of [
       '/laolao-motion-preference.js',
-      '/laolao-metre-skin.js',
       // Native streaming cursor MutationObserver lifetime and delivery now run
       // against the compiled Control UI in stream-fx-retirement-real.test.mjs.
       // Native side layout now has an actual-bundle replacement-host / mutation test
@@ -84,6 +83,10 @@ test('M3 domWatch runtime: no eager root observer, native MutationObserver insta
       await page.addScriptTag({url: `${server.origin}${script}`});
     }
 
+    // Skin's native observer coverage is exercised on the real installed page below.
+    // Do not mount the full app into the synthetic M5 fixture (it has no real
+    // app canvas geometry or service-worker entry). The retained migration
+    // module and all of the original native observer/delivery checks remain.
     const result = await page.evaluate(async () => {
       let received = 0;
       const handle = window.Pinkie.domWatch.watchTree(document.body, (records) => {
@@ -178,8 +181,27 @@ test('M3/M5 real-page runtime: domWatch works with native MutationObserver seman
         result.receivedBeforeDisconnect,
         'disconnect() must stop delivering mutations on real page',
       );
+
     } finally {
       await context.close();
     }
   }
+  {
+    // Use the authentic Metre route rather than forcing the mode attribute on
+    // a chat session (the authoritative mode owner immediately reverts it).
+    const {context,page,pageErrors,failedRequests}=await openRealScenePage(browser,server.origin,'metre-board','day');
+    try {
+      assert.deepEqual(pageErrors,[]);assert.deepEqual(failedRequests,[]);await assertRealPageLoaded(page);
+      assert.equal(await page.evaluate(()=>window.__pinkieMetreSkin?.native),true);
+      assert.equal(await page.evaluate(()=>document.documentElement.dataset.laolaoMode),'metre');
+      await page.evaluate(()=>{const scope=document.createElement('div');scope.className='pinkie-shortcuts';scope.id='native-skin-domwatch-probe';scope.textContent='碧琪工作台';document.body.append(scope)});
+      await page.waitForFunction(()=>document.querySelector('#native-skin-domwatch-probe').textContent==='工作台');
+      await page.evaluate(()=>{document.querySelector('#native-skin-domwatch-probe').textContent='碧琪的链接预览'});
+      await page.waitForFunction(()=>document.querySelector('#native-skin-domwatch-probe').textContent==='链接预览');
+      await page.evaluate(()=>window.__pinkieMetreWords.detach());
+      assert.equal(await page.locator('#native-skin-domwatch-probe').textContent(),'碧琪的链接预览');
+      assert.deepEqual(pageErrors,[]);assert.deepEqual(failedRequests,[]);
+    } finally {await context.close();}
+  }
+
 });

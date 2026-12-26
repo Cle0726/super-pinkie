@@ -1,3 +1,4 @@
+import {metreEngineRules} from './helpers/native-metre-engine.mjs';
 import {withNativeWhiteboard} from './helpers/native-whiteboard.mjs';
 // K5 Round-2 Wave-6 复发防护：Round 2 真浏览器 QA 里逐条确认过的前端缺陷。
 // 1. 学习台左上角星标「切换模式」按钮的选择器：模式切换器本身就是 button.laolao-mode-switcher，
@@ -20,20 +21,6 @@ import {findSkinRules, selectorKey} from './helpers/native-skin-style.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const baseline = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/health/baseline.json'), 'utf8').replace(/^﻿/, ''));
-const exceptions = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/health/exceptions.json'), 'utf8').replace(/^﻿/, ''));
-// 棘轮的实际允许值：有对应例外条目时用例外值（例如 game-hud / workbench / metre-engine 的 B 类行数），否则用基线。
-const allowed = (file, metric) => {
-  const entry = exceptions.find(e => e.file === file && e.metric === metric);
-  return entry ? entry.value : baseline.injections[file][metric];
-};
-
-// 与 tools/health/measure.mjs 的 lines() 一致：数换行，末尾没换行时补 1。
-const countLines = text => {
-  let total = Number(text.length > 0 && !text.endsWith('\n'));
-  for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) total++;
-  return total;
-};
-
 // 学习台星标直接点击模式按钮的行为由 study-desk-ui.test.cjs 在浏览器验证。
 // 营地日夜配色和 720p 紧凑布局现由内核 study-game-modes.test.ts 覆盖。
 test('视觉基线是 1280×800（不是 1440×900），本波只动非基线的夜间配色与 max-height 布局', () => {
@@ -85,11 +72,10 @@ test('P1-N5 工作台分屏：项目路径限宽、模型选择器保留可读�
   assert.doesNotMatch(scope.body,/!important/);
 });
 
-test('P2-N5 Metre 引擎菜单滚动区补 padding-bottom，最后一项不再被底部渐变裁半', () => {
-  const css = read('ui/injections/laolao-metre-engine.css');
-  const body = css.split('\n').find(line => line.startsWith('.pk-eng-menu__body {'));
-  assert.ok(body, '找不到 .pk-eng-menu__body 规则');
-  assert.match(body, /padding-bottom: 10px;/, '滚动区底部要留 10px，最后一项才有呼吸空间');
+test('P2-N5 Metre 引擎菜单滚动区补 padding-bottom，最后一项不再被底部渐变裁半', async () => {
+  const body=(await metreEngineRules()).filter(rule=>rule.selector==='.pk-eng-menu__body'&&!rule.at.length);
+  assert.equal(body.length,1,'engine menu body owner');
+  assert.equal(body[0].decl['padding-bottom'],'10px','scroll bottom leaves 10px');
 });
 
 test('P2-N8 白板缩放提示按平台显示 ⌘ / Ctrl', async () => {
@@ -111,17 +97,8 @@ test('本波剩余注入文件的行数与 !important 计数与基线/例外一�
   const workbench = 'ui/injections/laolao-workbench.css';
   assert.equal(fs.existsSync(path.join(ROOT, workbench)), false);
   assert.equal(Object.hasOwn(baseline.injections, workbench), false);
-  const files = [
-    'ui/injections/laolao-metre-engine.css',
-  ];
-  for (const file of files) {
-    const base = baseline.injections[file];
-    assert.ok(base, `baseline.json 缺少 ${file}`);
-    const text = read(file);
-    const lineLimit = allowed(file, 'lines');
-    assert.equal(countLines(text), lineLimit, `${file}：行数必须保持基线/例外 ${lineLimit}`);
-    const important = [...text.matchAll(/!\s*important\b/gi)].length;
-    const importantLimit = allowed(file, 'important');
-    assert.equal(important, importantLimit, `${file}：!important 计数必须保持基线/例外 ${importantLimit}`);
-  }
+  const engine='ui/injections/laolao-metre-engine.css';
+  assert.equal(fs.existsSync(path.join(ROOT,engine)),false);
+  assert.equal(Object.hasOwn(baseline.injections,engine),false);
+
 });

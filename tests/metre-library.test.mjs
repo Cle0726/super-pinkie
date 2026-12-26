@@ -15,9 +15,6 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 
 test('the viewer publishes its version and actions for the native library', {timeout:60_000}, async t => {
   assert.doesNotMatch(head, /laolao-metre-library\.(css|js)/);
-  const artifacts = read('../ui/injections/laolao-artifacts.js');
-  assert.match(artifacts, /dispatchEvent\(new CustomEvent\('pinkie:art-viewer', \{detail: \{item, actions\}\}\)\)/, 'the viewer still hands out {item, actions}');
-  assert.match(artifacts, /label\.textContent = `版本 \$\{index \+ 1\} \/ \$\{item\.versions\.length\}`/, 'and still writes 版本 N / M, which the key reads');
   const browser = await launch(t); if (!browser) return;
   const tab = await open(browser, 'metre');
   try {

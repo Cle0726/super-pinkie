@@ -1,3 +1,5 @@
+import {bootNativeMetreEngine,metreEngineCss} from './helpers/native-metre-engine.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {EventEmitter} from 'node:events';
@@ -163,13 +165,13 @@ async function legacyBrowser(t) {
   // Reuse the pinned Playwright browser by default. An explicit local Chromium
   // binary is useful for restricted workers; never look in an installed App.
   const executablePath = process.env.PINKIE_K8_CHROMIUM_EXECUTABLE;
-  const browser = await chromium.launch({headless: true, ...(executablePath ? {executablePath} : {})});
+  const browser = executablePath?await chromium.launch({headless:true,executablePath}):await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium',playwright());
   t.after(() => browser.close());
   return browser;
 }
 
 async function openBrowserFixture(browser, t, marked) {
-  const context = await browser.newContext({reducedMotion: 'reduce', viewport: {width: 820, height: 800}});
+  const context = await browser.newContext({serviceWorkers:'block',reducedMotion: 'reduce', viewport: {width: 820, height: 800}});
   t.after(() => context.close());
   const page = await context.newPage();
   page.setDefaultTimeout(7000);
@@ -188,7 +190,8 @@ async function openBrowserFixture(browser, t, marked) {
   await page.goto(fixtureOrigin + '/?session=agent:metre:main');
   await page.evaluate((external) => {
     document.documentElement.dataset.instance = 'same-document-probe';
-    window.k8Fixture = {rpc: [], unsupported: [], escapeCount: 0};
+    window.k8Fixture = {rpc: [], unsupported: [], escapeCount: 0, finished: []};
+    window.addEventListener('laolao:mode-transition-finished',event=>window.k8Fixture.finished.push(event.detail.mode));
     const record = window.k8Fixture;
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape' && !event.defaultPrevented && event.target.matches('.agent-chat__input')) {record.escapeCount++;}
@@ -204,14 +207,25 @@ async function openBrowserFixture(browser, t, marked) {
       }
       if (method === 'pinkie.engines.catalog') {return {enabled: external, engines: [], levels: []};}
       if (method === 'pinkie.engines.sessions') {return {sessions: {}};}
+      // This fixture is about unrestricted mode navigation, not password entry.
+      // The native fail-closed lock must see an explicit unlocked status.
+      if(method==='pinkie.guard.metreStatus')return {locked:false,required:false,unlocked:true};
+      if(method==='pinkie.learning.current')return {enabled:false,current:null};
+      if(method==='pinkie.learning.notes.list')return {notes:[]};
+      // Other compiled boot readers are not engine actions. Keep the exact
+      // synthetic allowlist and still fail every unrecognized/engine RPC.
+      if(['pinkie.quiet.set','pinkie.shell.config.get','pinkie.feedback.status','thread.events.replay','pinkie.modelSetup.list','pinkie.usage.get','pinkie.artifacts.list','pinkie.metre.today','pinkie.toolTrace.list','pinkie.session.temp.list','pinkie.home.lines','pinkie.work.status'].includes(method))return {};
       record.unsupported.push(method);
       throw new Error('Unsupported fixture RPC');
     }};
   }, marked);
-  for (const script of ['laolao-motion.js', 'laolao-metre-engine.js', 'laolao-mode-switcher.js']) {
-    await page.addScriptTag({path: fileURLToPath(new URL('../ui/injections/' + script, import.meta.url))});
+  for(const script of ['laolao-motion.js','laolao-mode-switcher.js']){
+    const url=fixtureOrigin+'/'+script;
+    await page.route(url,r=>r.fulfill({contentType:'application/javascript; charset=utf-8',path:fileURLToPath(new URL('../ui/injections/'+script,import.meta.url))}));
+    await page.addScriptTag({url});
   }
-  await page.addStyleTag({path: fileURLToPath(new URL('../ui/injections/laolao-metre-engine.css', import.meta.url))});
+  await page.addStyleTag({content:await metreEngineCss()});
+  await bootNativeMetreEngine(page);
   const checkMetre = () => page.waitForFunction(expected => {
     const root = document.documentElement;
     const stage = document.querySelector('.pk-eng-stage');
@@ -220,7 +234,7 @@ async function openBrowserFixture(browser, t, marked) {
       && Boolean(stage) === expected
       && (expected ? getComputedStyle(document.querySelector('.agent-chat__input')).visibility === 'hidden'
         : document.querySelector('.agent-chat__composer-controls .pk-eng-chip') !== null);
-  }, marked);
+  }, marked).catch(async error=>{console.log('K8_NATIVE_DIAG',JSON.stringify(await page.evaluate(()=>({mode:document.documentElement.dataset.laolaoMode,key:new URL(location.href).searchParams.get('session'),engine:document.documentElement.dataset.pkEngine,stage:!!document.querySelector('.pk-eng-stage'),chip:!!document.querySelector('.agent-chat__composer-controls .pk-eng-chip'),visibility:document.querySelector('.agent-chat__input')&&getComputedStyle(document.querySelector('.agent-chat__input')).visibility,rpc:window.k8Fixture.rpc,unsupported:window.k8Fixture.unsupported,storeKey:window.Pinkie?.metreEngine?.store?.key,pref:window.Pinkie?.metreEngine?.store?.pref?.()}))));throw error});
   await checkMetre();
   return {page, requests, pageErrors, checkMetre};
 }
@@ -308,6 +322,7 @@ test('K8-7 production mode-switcher and engine UI: same document / full keyboard
       const switcher = page.locator('.laolao-mode-switcher');
       const menu = page.getByRole('menu');
       for (const [i, mode] of modes.entries()) {
+        const beforeFinished=await page.evaluate(()=>window.k8Fixture.finished.length);
         await switcher.press('Enter');
         await menu.waitFor();
         await page.keyboard.press('Home');
@@ -315,8 +330,9 @@ test('K8-7 production mode-switcher and engine UI: same document / full keyboard
         const option = menu.getByRole('menuitemradio', {name: mode.name});
         assert.equal(await option.evaluate(el => el === document.activeElement), true, mode.id);
         await page.keyboard.press('Enter');
-        await page.waitForFunction(id => document.documentElement.dataset.laolaoMode === id, mode.id);
+        await page.waitForFunction(id => document.documentElement.dataset.laolaoMode === id, mode.id).catch(async error=>{console.log('K8_MODE_DIAG',mode.id,JSON.stringify(await page.evaluate(()=>({mode:document.documentElement.dataset.laolaoMode,key:new URL(location.href).searchParams.get('session'),pending:document.documentElement.dataset.laolaoModePending,transition:document.querySelector('.laolao-mode-transition')?.outerHTML.slice(0,160),unsupported:window.k8Fixture.unsupported}))));throw error});
         await page.locator('.laolao-mode-transition').waitFor({state: 'detached'});
+        await page.waitForFunction(({id,before})=>window.k8Fixture.finished.slice(before).includes(id),{id:mode.id,before:beforeFinished});
         assert.equal(new URL(page.url()).searchParams.get('session'), mode.session);
         assert.equal(new URL(page.url()).pathname, '/');
         assert.equal(await root.getAttribute('data-instance'), 'same-document-probe');
@@ -338,6 +354,7 @@ test('K8-7 production mode-switcher and engine UI: same document / full keyboard
         // No test cleanup of the attribute until after verifying the keyboard path.
         if (marked) {await root.evaluate(el => { delete el.dataset.pkEngine; });}
 
+        const beforeReturn=await page.evaluate(()=>window.k8Fixture.finished.length);
         await switcher.press('Enter');
         await menu.waitFor();
         await page.keyboard.press('End');
@@ -345,6 +362,9 @@ test('K8-7 production mode-switcher and engine UI: same document / full keyboard
         assert.equal(await metre.evaluate(el => el === document.activeElement), true, mode.id);
         await page.keyboard.press('Enter');
         await checkMetre();
+        await page.waitForFunction(before=>window.k8Fixture.finished.slice(before).includes('metre'),beforeReturn);
+        await page.locator('.laolao-mode-transition').waitFor({state:'detached'});
+        await page.waitForFunction(()=>!document.documentElement.hasAttribute('data-laolao-mode-pending'));
         assert.equal(new URL(page.url()).searchParams.get('session'), 'agent:metre:main');
         assert.equal(await root.getAttribute('data-instance'), 'same-document-probe');
       }

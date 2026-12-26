@@ -5,18 +5,19 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
+import {bootNativeMetreEngine,metreEngineCss} from './helpers/native-metre-engine.mjs';
 const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
-const js = read('laolao-metre-engine.js');
-const css = process.env.PINKIE_ENGINE_CSS ? fs.readFileSync(process.env.PINKIE_ENGINE_CSS, 'utf8') : read('laolao-metre-engine.css');
+const css = process.env.PINKIE_ENGINE_CSS ? fs.readFileSync(process.env.PINKIE_ENGINE_CSS, 'utf8') : await metreEngineCss();
 
 test('in a browser: a menu taller than the window keeps its title and scrolls only the list, down to the last row', {timeout: 60_000}, async t => {
   let lib;
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await launchRealBrowser(engine,lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   try {
     for (const [width, height] of [[1440, 900], [1024, 520], [820, 380]]) {
@@ -24,7 +25,7 @@ test('in a browser: a menu taller than the window keeps its title and scrolls on
       const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body style="margin:0">
         <div class="chat-main" style="position:relative;height:100vh"><div class="chat-thread">native</div>
         <div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-      await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: page}));
+      await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
       await tab.goto('http://127.0.0.1:30117/chat?session=agent%3Ametre%3Ab');
       await tab.evaluate(() => {
         const row = (id, name, state, extra = {}) => ({id, name, state, text: state === 'ready' ? '' : '还没打开', enabled: state !== 'off', installed: state === 'ready', signedIn: state === 'ready',
@@ -40,7 +41,7 @@ test('in a browser: a menu taller than the window keeps its title and scrolls on
           return {};
         }};
       });
-      await tab.addScriptTag({content: js});
+      await bootNativeMetreEngine(tab);
       const chip = tab.locator('.agent-chat__composer-controls > .pk-eng-chip');
       await chip.waitFor({timeout: 10_000});
       await chip.click();
@@ -53,6 +54,8 @@ test('in a browser: a menu taller than the window keeps its title and scrolls on
           bodyOver: body.scrollHeight - body.clientHeight, headTop: box(head).top, bodyBottom: box(body).bottom, lastBottom: box(last).bottom,
           hint: getComputedStyle(body).backgroundImage.includes('gradient')};
       });
+      // Measure scrolling only after the actual menu entrance animation has settled.
+      await tab.locator('.pk-eng-menu').evaluate(async node=>{await Promise.all(node.getAnimations({subtree:true}).filter(animation=>Number.isFinite(animation.effect?.getComputedTiming().endTime)).map(animation=>animation.finished.catch(()=>{})))});
       const before = await shape();
       assert.ok(before.menuBottom <= before.view, `${at}: menu ends inside the window (${before.menuBottom} > ${before.view})`);
       assert.ok(before.menuScroll <= 1, `${at}: the menu as a whole must not scroll (it overflows by ${before.menuScroll}px)`);
