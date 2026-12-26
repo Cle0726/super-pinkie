@@ -122,11 +122,14 @@ test('Metre third real-app pass: no pink dialog / toast / tooltip, flat mode car
   });
   assert.deepEqual(clippedCanvas,{clipped:false,visible:true},'clipped canvas descendant prevents suppressing title');
   assert.match(read('ui/injections/laolao-sidebar.js'), /data-laolao-mode'\)==='metre'&&\(window\.__pinkieMetreShowsText/, '侧栏提示同样判断');
-  const board = read('ui/injections/laolao-metre-board.js');
+  const {metreBoardSources}=await import('./helpers/native-metre-board.mjs');
+  const {host:board}=await metreBoardSources();
   for (const word of ['总控台', '暂停派发', '全部停下', '派发中']) assert.ok(!board.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '').includes(word), `总谱里不再出现「${word}」`);
   for (const word of ['总谱', '暂停分谱', '全体收住', '声部']) assert.ok(board.includes(word), word);
   assert.ok(!board.includes('在奏 · 等你 · 已收'), '总览不再渲染解释文字');
-  assert.doesNotMatch(board, /btn\.title = '总/, '侧栏入口不再挂一段介绍');
+  const nav=/`pinkie-sidebar-entry pk-metre-nav pk-metre-nav--board`,`<span>总谱<\/span>`[\s\S]{0,240}\.append\(/.exec(board);
+  assert.ok(nav,'native board sidebar entry');
+  assert.doesNotMatch(nav[0],/\.title\s*=|setAttribute\(`title`/,'侧栏入口不再挂一段介绍');
   // 模型不挂 AI 品牌标：模型键、列表行一律是 Metre 的像素 M；品牌筛选写字
   assert.match(css, /summary\.chat-controls__inline-select-trigger::before,[\s\S]{0,600}background: var\(--metre-mode-mark\)/);
   assert.match(css, /\.pinkie-model-filter::before \{ display: none !important;/);

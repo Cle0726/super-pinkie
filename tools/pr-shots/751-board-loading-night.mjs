@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // #751（test/k8-4-board-button-contract，总谱读取中状态夜间对比度）PR 截图，走 .github/workflows/pr-shots.yml 在 CI 上拍，本机不开浏览器。
 // 约定同 tools/pr-shots/minimal.mjs：node <脚本> --out <目录>，写 PNG + 追加 <目录>/shots.jsonl，另写 report.json。
-// 真正的骨架/数据层脚本（ui/injections/laolao-metre-board.js + laolao-metre-board-data.js），接到一个合成页面上，
+// 真正的已安装原生骨架/数据层，接到一个合成页面上，
 // 只换 window.__laolaoSidebar.gwRequest 这一处——同 tests/metre-board-placeholder-e2e.test.mjs 的手法。
 // 夜间 × 1440 / 820 × 两种没数据的状态：正在读取（gwRequest 挂起不回）、读失败且还没有数据（gwRequest 直接 reject，顶上有「没读到」提示条）。
 import fs from 'node:fs';
@@ -9,6 +9,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
+import {launchRealBrowser} from '../../tests/visual/lib/real-harness.mjs';
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
@@ -33,8 +34,9 @@ async function newTab(browser, width, night) {
   return tab;
 }
 const loadAssets = async (tab) => {
-  for (const css of ['laolao-metre-board.css', 'laolao-metre-skin.css']) await tab.addStyleTag({path: file(css)});
-  await Promise.all(['laolao-metre-board.js', 'laolao-metre-board-data.js'].map((js) => tab.addScriptTag({path: file(js)})));
+  const {bootNativeBoard}=await import('../../tests/helpers/native-metre-board.mjs');
+  await bootNativeBoard(tab);
+  await tab.addStyleTag({path:file('laolao-metre-skin.css')});
 };
 const openBoard = (tab) => tab.evaluate(() => window.__pinkieMetreBoard.open());
 
@@ -48,7 +50,14 @@ async function shoot(tab, name) {
 
 // 量一下页面里几处字的对比度（文字颜色按祖先透明度叠到背景上），一起写进 report.json，方便不看图也能核对。
 const contrastOf = (tab) => tab.evaluate(() => {
-  const parse = (c) => { const m = c.match(/[\d.]+/g).map(Number); return {r: m[0], g: m[1], b: m[2], a: m.length > 3 ? m[3] : 1}; };
+  // Native color-mix() can serialize as normalized color(srgb ...) in Chromium.
+  // Preserve the original contrast/opacity measurement in 0–255 channels.
+  const parse = (c) => {
+    if (!/^(?:rgba?\(|color\(srgb )/.test(c)) throw Error('Unexpected computed color '+c);
+    const m = c.match(/[\d.]+/g).map(Number);
+    const scale = c.startsWith('color(srgb ') ? 255 : 1;
+    return {r: m[0]*scale, g: m[1]*scale, b: m[2]*scale, a: m.length > 3 ? m[3] : 1};
+  };
   const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
   const lum = ({r, g, b}) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
   const over = (fg, bg) => ({r: fg.r * fg.a + bg.r * (1 - fg.a), g: fg.g * fg.a + bg.g * (1 - fg.a), b: fg.b * fg.a + bg.b * (1 - fg.a), a: 1});
@@ -64,7 +73,7 @@ const contrastOf = (tab) => tab.evaluate(() => {
   return {cardText: one('#pk-metre-board-plan .pk-mb-empty span'), statValue: one('[data-metre-stat="elapsed"]'), statHint: one('.pk-metre-board__stat-hint'), statLabel: one('.pk-metre-board__stat-label')};
 });
 
-const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+const browser = await launchRealBrowser(engine,playwright());
 try {
   for (const width of [1440, 820]) {
     for (const [state, request, ready] of [
