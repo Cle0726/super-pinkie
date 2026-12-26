@@ -16,9 +16,23 @@ const NAMED = {enter: 'return', esc: 'escape', del: 'delete', win: 'cmd', mod: '
 const failed = (code, message) => Object.assign(new Error(message), {code});
 
 // 只有独立程序画得出碧琪自己的鼠标；它跟着这个子进程一起退出。起不来就用内置的，少个指针，活照干。
+// The host owns a lifetime pipe. Keep it alive as long as the connected driver:
+// otherwise GC can close the pipe during streaming or between two actions.
+const hosts = new WeakMap();
+export async function connectHosted(sdk, exe) {
+  const host = new sdk.EmbeddedCuaDriverHost(exe, 'cv.cle0726.pinkie');
+  try {
+    const driver = sdk.CuaDriver.connect((await host.start()).socketPath);
+    hosts.set(driver, host);
+    return driver;
+  } catch (error) {
+    try { await host.stop(); } catch { /* preserve the connection failure */ }
+    throw error;
+  }
+}
 async function withPointer(sdk, exe) {
   if (process.env.PINKIE_LIVE_POINTER !== '1' || !fs.existsSync(exe)) return null;
-  try { return sdk.CuaDriver.connect((await new sdk.EmbeddedCuaDriverHost(exe, 'cv.cle0726.pinkie').start()).socketPath); }
+  try { return await connectHosted(sdk, exe); }
   catch (error) { process.stderr.write(`[computer] 独立程序没有启动：${String(error?.message || error).slice(0, 300)}\n`); return null; }
 }
 
@@ -129,7 +143,7 @@ export function createWorker({call, photon}) {
     // 碧琪正在后台操作某个被挡住的窗口时，优先抓那个窗口；抓不到就无缝退回主屏幕。
     if (window?.pid && window?.window_id && call.raw) {
       try {
-        const got = await call.raw('get_window_state', {session: SESSION, pid: window.pid, window_id: window.window_id, max_image_dimension: maxEdge, max_elements: 1, timeout_ms: 4000});
+        const got = await call.raw('get_window_state', {session: SESSION, pid: window.pid, window_id: window.window_id, include_screenshot: true, max_image_dimension: maxEdge, max_elements: 1, timeout_ms: 4000});
         const img = !got?.isError && got?.images?.[0]?.data;
         if (img) {
           const bounds = got.data?.window_bounds || got.data?.window?.bounds || got.data?.bounds;

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -206,6 +207,7 @@ test('worker window frame captures target window, maps pointer into window bound
   const run = createWorker({photon, call});
   const got = await run({op: 'frame', maxEdge: 640, quality: 50, window: {pid: 7, window_id: 8}, pointer: {x: 300, y: 250}});
   assert.equal(got.source, 'window');
+  assert.equal(calls[0][2].include_screenshot, true, 'the driver requires an explicit screenshot request');
   assert.deepEqual(drawn, [[100, 100]], '指针坐标从屏幕换算到目标窗口内');
 
   winOk = false;
@@ -229,4 +231,25 @@ test('内置浏览器的画面读完就删掉截图文件，不占硬盘', async
     assert.equal(await createBrowserShot({available: () => false, request: () => assert.fail('不该截图')})(), null);
     assert.equal(await createBrowserShot({available: () => true, request: async () => ({ok: true, result: {path: path.join(dir, 'gone.png')}})})(), null);
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test('GC between live frames cannot release the embedded host while the driver is connected', () => {
+  const moduleUrl = new URL('../services/mode-architecture/live-worker.mjs', import.meta.url);
+  const code = `
+    import { connectHosted } from '${moduleUrl.href}';
+    import assert from 'node:assert/strict';
+    let host;
+    class Host {
+      constructor() { host = new WeakRef(this); }
+      async start() { return {socketPath:'owned'}; }
+    }
+    const driver = await connectHosted({EmbeddedCuaDriverHost:Host, CuaDriver:{connect:socket=>({socket})}}, 'test');
+    for (let i=0;i<3;i++) {
+      await new Promise(resolve=>setImmediate(resolve));
+      global.gc();
+    }
+    assert.ok(host.deref());
+    assert.equal(driver.socket,'owned');
+  `;
+  execFileSync(process.execPath, ['--expose-gc', '--input-type=module', '-e', code]);
 });
