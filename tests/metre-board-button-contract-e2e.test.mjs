@@ -7,89 +7,19 @@
 // 输入框里的 Esc：只关输入框 / 取消编辑，不收起整个总谱；面板自己的 Esc 照旧收起（含去掉拦下处理的反例）。
 import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {remountNativeBoard} from './helpers/native-metre-board.mjs';
+import {openBoardFixture,view,rowOf,actBtn,hoverRow,memAct} from './helpers/native-board-contract-fixture.mjs';
 
-const file = (name) => fileURLToPath(new URL('../ui/injections/' + name, import.meta.url));
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'webkit';
-const PORT = 30126;
 const SESSION = 'agent:metre:contract';
-const DATA_JS = fs.readFileSync(file('laolao-metre-board-data.js'), 'utf8');
-const BOARD_JS = fs.readFileSync(file('laolao-metre-board.js'), 'utf8');
 
 let browser;
-before(async () => { browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})}); });
+before(async () => { browser = await launchRealBrowser(engine,playwright()); });
 after(async () => { await browser?.close(); });
 
-function view(overrides = {}) {
-  const now = Date.now();
-  return {
-    ok: true, at: now,
-    overview: {state: '在跑（1）', running: 2, limit: 8, returned: 0, failed: 0, parentRunning: true, paused: false, stopped: false},
-    plan: {title: '契约', items: [{text: '一步', status: 'active'}]},
-    sessions: [
-      {key: 'agent:metre:subagent:gw1', title: '网关声部', role: 'coder', model: 'm', status: 'running', state: 'run', statusText: '在奏',
-        startedAt: now - 60_000, lastActiveAt: now - 1000, spans: [{from: now - 60_000, to: now, kind: 'run'}]},
-      {key: 'agent:metre:subagent:ext1', title: '外部声部', role: 'coder', model: 'm', status: 'running', state: 'run', statusText: '在奏',
-        external: true, threadId: 'thr-ext1', startedAt: now - 60_000, lastActiveAt: now - 1000, spans: [{from: now - 60_000, to: now, kind: 'run'}]},
-    ],
-    pending: [{id: 'p1', title: 'Metre', kind: 'ask_user', text: '问你一件事', askedAt: now, sessionKey: 'agent:metre:subagent:gw1'}],
-    timeline: [], raw: [], runtime: {},
-    changes: [{title: '声部', files: [{path: 'src/a.js', added: 3, removed: 1}]}],
-    ...overrides,
-  };
-}
-
-// 开一页：假网关记下每次调用（window.__calls），按 cfg 给回答；返回 {tab, calls(), method(m)}。
-async function openBoard({cfg = {}, mutate, mutateBoard, noSession = false} = {}) {
-  const tab = await browser.newPage({viewport: {width: 1440, height: 900}});
-  await tab.route(`http://127.0.0.1:${PORT}/**`, (route) => route.fulfill({contentType: 'text/html', body: `<!doctype html><html data-laolao-mode="metre"><body style="margin:0">
-<div class="shell" style="display:flex;height:100vh"><aside class="sidebar shell-nav" style="width:260px;flex:none"></aside>
-<main style="flex:1;display:flex;flex-direction:column"><div class="chat-thread" style="flex:1"></div><div class="agent-chat__input" style="height:90px"></div></main></div></body></html>`}));
-  await tab.goto(`http://127.0.0.1:${PORT}/chat${noSession ? '' : '?session=' + SESSION}`);
-  for (const css of ['laolao-metre-board.css', 'laolao-metre-skin.css']) await tab.addStyleTag({path: file(css)});
-  await tab.evaluate((c) => {
-    window.__calls = []; window.__nav = []; window.__toasts = []; window.__wb = []; window.__fail = new Set(c.fail || []); window.__down = false;
-    const mem = c.memory || [{id: 'm1', category: 'overview', categoryName: '概况', text: '一条记忆', pinned: false, updatedAt: 1}];
-    window.__pinkieWorkbench = {open: (p, o) => { window.__wb.push({p, o}); return Promise.resolve(); }};
-    window.__laolaoSidebar = {
-      navigateSession: (k) => window.__nav.push(k), toast: (t) => window.__toasts.push(t),
-      gwRequest: async (method, params, timeout) => {
-        window.__calls.push({method, params: JSON.parse(JSON.stringify(params || {})), timeout});
-        if (window.__down) throw new Error('boom');
-        if (window.__fail.has(method) || window.__fail.has(method + ':' + (params?.action || ''))) return {ok: false, error: '后端说不行'};
-        if (method === 'pinkie.metre.board') return c.view;
-        if (method === 'pinkie.fs.stat') return {stats: []};
-        if (method === 'pinkie.metre.memory') {
-          if (params.action === 'stats') return {ok: true, folder: '/p', name: 'p', byCategory: {overview: mem.length}, count: mem.length, known: 1};
-          if (params.action === 'list' || params.action === 'search') return {ok: true, items: mem};
-        }
-        return {ok: true};
-      },
-    };
-  }, {...cfg, view: cfg.view || view()});
-  if (mutate || mutateBoard) {
-    if (mutate) assert.ok(DATA_JS.includes(mutate[0]), `变异前提：数据层里要有 ${mutate[0]}`);
-    if (mutateBoard) assert.ok(BOARD_JS.includes(mutateBoard[0]), `变异前提：骨架里要有 ${mutateBoard[0]}`);
-    await tab.addScriptTag({content: mutateBoard ? BOARD_JS.replace(mutateBoard[0], mutateBoard[1]) : BOARD_JS});
-    await tab.addScriptTag({content: mutate ? DATA_JS.replace(mutate[0], mutate[1]) : DATA_JS});
-  } else {
-    await Promise.all(['laolao-metre-board.js', 'laolao-metre-board-data.js'].map((js) => tab.addScriptTag({path: file(js)})));
-  }
-  await tab.evaluate(() => window.__pinkieMetreBoard.open());
-  if (!noSession) await tab.waitForFunction(() => document.getElementById('pk-metre-board-pending')?.dataset.metreState === 'live');
-  return {
-    tab,
-    calls: () => tab.evaluate(() => window.__calls),
-    called: async (method, pick) => (await tab.evaluate(() => window.__calls)).filter((c) => c.method === method && (!pick || pick(c))),
-  };
-}
-const rowOf = (tab, title) => tab.locator('.pk-mb-score__row', {hasText: title});
-// 声部行里的按钮平时是透明的，鼠标移到行上才露出来；记忆行里的按钮平时是 display:none。所以都先 hover 再点，和真人一样。
-const actBtn = (tab, title, text) => rowOf(tab, title).locator('.pk-mb-act', {hasText: new RegExp('^' + text + '$')});
-const hoverRow = (tab, title) => rowOf(tab, title).hover();
-const memAct = async (tab, text) => { await tab.locator('.pk-mb-memory__list li').first().hover(); return tab.locator('.pk-mb-memory__acts .pk-mb-act', {hasText: text}); };
+const openBoard = options => openBoardFixture(browser,options);
 
 // ---------------------------------------------------------------------------------------------
 // 3.1 头部：暂停 / 继续、全体收住 / 接着奏
@@ -482,7 +412,7 @@ test(`3.2 调音「查看不合格原因」/ 排练记录「展开 N 条事件�
     runtime: {metreRoles: {valid: 1, invalid: 1, issues: [{file: 'x.md', source: 'user', reason: '缺字段'}]}},
     raw: [{at: Date.now(), event: 'dispatch', data: {a: 1}}],
   });
-  const p = await openBoard({cfg: {view: v}});
+  const p = await openBoard({cfg: {view: v},remount:true});
   try {
     const roles = p.tab.locator('.pk-mb-role-issues'), raw = p.tab.locator('.pk-mb-raw');
     const summary = raw.locator('summary'), close = p.tab.locator('.pk-metre-board__close');
@@ -531,7 +461,7 @@ test(`3.2 调音「查看不合格原因」/ 排练记录「展开 N 条事件�
       delete window.__pinkieMetreBoard;
       return window.__pinkieMetreBoardData.data.raw.push({at: Date.now(), event: 'remount'});
     });
-    await p.tab.addScriptTag({content: BOARD_JS});
+    await remountNativeBoard(p.tab);
     await p.tab.evaluate(() => window.__pinkieMetreBoard.open());
     await p.tab.waitForFunction(() => document.querySelector('.pk-metre-board:not([hidden]) [data-metre-slot="runtime"]')?.dataset.metreState === 'live');
     assert.deepEqual(await p.tab.locator('.pk-metre-board').evaluateAll((boards) => boards.map((board) => board.querySelectorAll('.pk-mb-log span').length)), [n - 1, n], '重挂只更新当前总谱，不复用旧面板');

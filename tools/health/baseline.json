@@ -1,16 +1,16 @@
 {
   "injectionTotals": {
-    "important": 3839,
+    "important": 3836,
     "importantIndirect": 2,
     "mutationObserverRefs": 8,
-    "mutationObservers": 12,
+    "mutationObservers": 10,
     "observeUnclear": 3,
     "setIntervalRefs": 5,
     "setIntervals": 16,
     "subtreeObserverCalls": 0,
-    "windowGlobals": 40,
+    "windowGlobals": 38,
     "windowGlobalsIndirect": 0,
-    "windowGlobalsPerFileSum": 43
+    "windowGlobalsPerFileSum": 41
   },
   "injections": {
     "ui/injections/REGIONS.md": {
@@ -185,7 +185,7 @@
     "ui/injections/laolao-head.fragment.html": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 53,
+      "lines": 50,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,
@@ -214,45 +214,6 @@
       "lines": 507,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-metre-board-data.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 523,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 1,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 1,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-metre-board.css": {
-      "important": 3,
-      "importantIndirect": 0,
-      "lines": 496,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 0,
-      "observeUnclear": 0,
-      "setIntervalRefs": 0,
-      "setIntervals": 0,
-      "subtreeObserverCalls": 0,
-      "windowGlobals": 0,
-      "windowGlobalsIndirect": 0
-    },
-    "ui/injections/laolao-metre-board.js": {
-      "important": 0,
-      "importantIndirect": 0,
-      "lines": 362,
-      "mutationObserverRefs": 0,
-      "mutationObservers": 1,
       "observeUnclear": 0,
       "setIntervalRefs": 0,
       "setIntervals": 0,
@@ -913,7 +874,7 @@
     "ui/injections/regions.json": {
       "important": 0,
       "importantIndirect": 0,
-      "lines": 211,
+      "lines": 208,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,

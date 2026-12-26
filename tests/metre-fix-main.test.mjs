@@ -42,15 +42,23 @@ for(const [label,vw,vh,chipTop,inputTop,content] of [
 }
 
 // ---- 缺陷 4：总谱两列时「排练记录」「调音」各占一整行；一列时复位 ----
-test('总谱：两列（按总谱自己的宽度）时 runtime / raw 卡跨两列，一列时复位，不留隐形第二列', () => {
-  const css = inj('laolao-metre-board.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  const two = between(css, '@container metre-board (max-width: 1100px) {', '\n}');
-  assert.match(two, /\[data-metre-slot="runtime"\], \[data-metre-slot="raw"\]\)\s*\{\s*grid-column: span 2;/);
-  const one = between(css, '@container metre-board (max-width: 720px) {', '\n}');
-  assert.match(one, /\[data-metre-slot="runtime"\], \[data-metre-slot="raw"\]\)\s*\{\s*grid-column: auto;/,
-    '一列时不复位，span 2 会撑出 0px 的隐形第二列（1024 停靠时实测过）');
-  const media = between(css, '@media (max-width: 1100px) {', '\n}');
-  assert.doesNotMatch(media, /data-metre-slot/, '跨列规则要跟着总谱自己的宽度（容器查询），不能跟窗口宽度');
+test('总谱：两列（按总谱自己的宽度）时 runtime / raw 卡跨两列，一列时复位，不留隐形第二列', async () => {
+  const {metreBoardCss}=await import('./helpers/native-metre-board.mjs');
+  const css=await metreBoardCss();
+  const body=at=>{
+    const index=css.indexOf(at);
+    assert.ok(index>=0,at);
+    const start=css.indexOf('{',index);
+    let depth=1,end=start+1;
+    while(end<css.length&&depth){if(css[end]==='{')depth++;if(css[end]==='}')depth--;end++;}
+    assert.equal(depth,0,at);
+    return css.slice(start+1,end-1);
+  };
+  const two=body('@container metre-board (max-width: 1100px)');
+  assert.match(two,/\[data-metre-slot=["']?runtime["']?\],\s*\[data-metre-slot=["']?raw["']?\]\)\s*\{\s*grid-column:\s*span 2[;}]/);
+  const one=body('@container metre-board (max-width: 720px)');
+  assert.match(one,/\[data-metre-slot=["']?runtime["']?\],\s*\[data-metre-slot=["']?raw["']?\]\)\s*\{\s*grid-column:\s*auto[;}]/,'一列时不复位，span 2 会撑出 0px 的隐形第二列');
+  for(const match of css.matchAll(/@media\s*\(max-width:\s*1100px\)\s*\{/g))assert.doesNotMatch(body(match[0]),/data-metre-slot/,'跨列规则要跟着总谱自己的宽度（容器查询），不能跟窗口宽度');
 });
 
 test('设置页（Metre）：「助手身份」卡按自己内容高，不被旁边的卡撑成大框', () => {
