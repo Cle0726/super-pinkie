@@ -3,13 +3,14 @@
 // 拍 Metre 按键行：浮在按键行起点上的麦克风（挂在输入框里、绝对定位、z-index 3）把第一个键盖住，按键行一路收到「⋯」，
 // 「⋯」还被盖住时自己占一行、排在行首（data-dodge）。每个宽度拍两张：按键行本身、点开「⋯」后的会话详情。
 // 只拍 320 × 日 / 夜，共 4 张：收起态「⋯」（带描边）、打开的会话详情（最后一行不用滚）。shots.jsonl 每行另记 fold / dodge / keyHit / ring / scroll。
-// 页面照 tests/metre-perm.test.mjs 的反例搭：原生外壳节点、假网关（只在页面里回）、真的 laolao-metre-engine.css / laolao-metre-perm.css / .js。
+// 页面照 tests/metre-perm.test.mjs 的反例搭：原生外壳节点、假网关（只在页面里回）、引擎台 CSS 与真实编译内核的 permission owner。
 // 不连网关、不碰用户会话。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
+import {bootMetrePermFixture,permFixtureOrigin} from '../../tests/helpers/native-perm-fixture.mjs';
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
@@ -59,11 +60,10 @@ try {
     const height = 420, tag = `${width}-${night ? 'night' : 'day'}`;
     const p = await browser.newPage({viewport: {width, height}, colorScheme: night ? 'dark' : 'light', locale: 'zh-CN'});
     try {
-      await p.setContent(page(night));
+      await permFixtureOrigin(p,page(night));
       await p.addScriptTag({content: STUBS});
       await p.addStyleTag({content: read('laolao-metre-engine.css')});
-      await p.addStyleTag({content: read('laolao-metre-perm.css')});
-      await p.addScriptTag({content: read('laolao-metre-perm.js')});
+      await bootMetrePermFixture(p);
       await p.evaluate(() => {
         const c = document.querySelector('.agent-chat__composer-controls');
         const m = document.createElement('button'); m.className = 'chat-composer-model-control'; m.style.cssText = 'flex:0 0 auto;width:150px;height:28px'; m.textContent = 'model'; c.append(m);
@@ -89,6 +89,8 @@ try {
       await p.mouse.move(0, 0);
       await shot(p, `159-row-${tag}`, width, height, rec);
       await p.mouse.click(...center);
+      const menu=await p.waitForSelector('.pk-perm-pop--more .pk-perm-pop__item', {timeout:3000}).then(()=>true,()=>false);
+      if(menu)await p.locator('.pk-perm-pop--more .pk-perm-pop__item').first().click();
       const opened = await p.waitForSelector('.pk-perm-pop--detail', {timeout: 3000}).then(() => true, () => false);
       const pop = opened ? await p.evaluate(() => { const e = document.querySelector('.pk-perm-pop--detail'), b = e.getBoundingClientRect(); return {popTop: Math.round(b.top), popBottom: Math.round(b.bottom), scrolls: e.scrollHeight > e.clientHeight + 1}; }) : {};
       await p.mouse.move(0, 0);

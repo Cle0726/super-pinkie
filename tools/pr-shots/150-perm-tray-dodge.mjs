@@ -8,8 +8,8 @@
 // shots.jsonl 每行另记 fold / dodge / padLeft / statHit（「⋯」中心点下去是不是它自己）/ top（中心点最上层是谁）/ coveredBy / opened。
 // report.json 另记 refit（再 fit 后的状态）和 forced（临时排到行首量一次的位置、被谁盖、按键行右沿，量完即还原）。
 // 最后再把同一页放宽到 820 量一次，记下放宽后是否回到原位（fold 0、没有 data-dodge、没有让位距离）。
-// 正反对照（#273 win-coord issuecomment-7211904180）：每格开两次页，head = 当前头；main = 同一页但 laolao-metre-perm.js 换成
-// 合后 main（不带本单）那份，其余注入、CSS、夹具都一样。report 里 loaded.hasFix 能看出页面实际跑的是哪份。
+// 正反对照（#273 win-coord issuecomment-7211904180）：每格开两次页，head = 当前已编译内核；main = 同一页但显式装入历史固定版本
+// 合后 main（不带本单）那份，其余注入、CSS、夹具都一样。report 里 loaded.nativeOwner / loaded.hasFix 能看出页面实际跑的是哪份（原生不伪称旧的 JS 算法）。
 // noanchor 档（#273 uireview issuecomment-7212133738）：#271 B28 在 laolao-metre-skin.css:714 用 @supports (anchor-name) 把托盘键、
 // 发送键锚到 composer 下沿，支持锚点的 Chromium 上碰不到托盘键；不支持的引擎（mac2 最早报的 WKWebView）退回 :903 / :904 / :960 的
 // bottom: 49px。这一档在页面 CSSOM 里临时删掉那条 @supports 规则造出碰撞，量 fold / dodge / shift / firstMl / stat / statHit / coveredBy，
@@ -34,6 +34,14 @@ const lines = [], report = [];
 // （main 39bc8763 上这个文件和本单分出去的 6e4ea1cc 上逐字节相同）。
 const BASE = {sha: '39bc8763ca49bf83569276488bc70b7216a9ab42', sha256: '4968b20fceb4782ff483dd339905674716935546b09c28e094d7c55c8700781b'};
 const baseSrc = await (async () => {
+  // Offline runners may supply the same pinned historical blob; identical
+  // SHA-256 is still mandatory, so this cannot replace the counterexample.
+  if(process.env.PINKIE_PERM_HISTORICAL_SOURCE){
+    const bytes=fs.readFileSync(process.env.PINKIE_PERM_HISTORICAL_SOURCE);
+    const got=crypto.createHash('sha256').update(bytes).digest('hex');
+    if(got!==BASE.sha256)throw Error('historical perm SHA-256 '+got+', expected '+BASE.sha256);
+    return bytes.toString('utf8');
+  }
   const url = `https://raw.githubusercontent.com/Cle0726/super-pinkie/${BASE.sha}/ui/injections/laolao-metre-perm.js`;
   let last;
   for (let i = 0; i < 3; i++) {
@@ -166,14 +174,25 @@ const putAnchor = () => {
 const installed = H.installRealControlUi({repoRoot: root});
 const server = await H.startRealUiServer({controlUiDir: installed.controlUiDir, repoRoot: root, runDir: installed.runDir});
 const browser = await H.launchRealBrowser(engine);
-// main 档：openRealScenePage 自己开 context 再导航，这里在它开 context 时先挂上路由，把 laolao-metre-perm.js 换成 main 那份；
+// 历史反例：截取本地真实入口，显式装入已经核验哈希的旧基线脚本。
+// 当前页不再依赖旧文件；仅此反例保留固定历史输入。
 // 别的属性和方法原样转给真的 browser（夹具不改）
 const mainBrowser = new Proxy(browser, {
   get(target, prop) {
     if (prop === 'newContext') {
       return async (...a) => {
         const context = await target.newContext(...a);
-        await context.route(/\/laolao-metre-perm\.js(?:\?|$)/, (route) => route.fulfill({status: 200, contentType: 'application/javascript; charset=utf-8', body: baseSrc}));
+        await context.route('**/*',async route=>{
+          const request=route.request();
+          const url=new URL(request.url());
+          if(url.pathname==='/__perm-historical-negative.js')return route.fulfill({status:200,contentType:'application/javascript; charset=utf-8',body:baseSrc});
+          if(!request.isNavigationRequest()||url.origin!==server.origin)return route.fallback();
+          const response=await route.fetch();
+          const html=(await response.text()).replace(/<script\b[^>]*src=["'][^"']*\/laolao-metre-perm\.js[^"']*["'][^>]*>\s*<\/script>/gi,'');
+          const firstModule=/<script\b[^>]*type=["']module["'][^>]*>/i;
+          if(!firstModule.test(html))throw Error('historical control-ui entry has no native module');
+          return route.fulfill({response,body:html.replace(firstModule,match=>'<script defer src="/__perm-historical-negative.js"></script>'+match)});
+        });
         return context;
       };
     }
@@ -199,6 +218,8 @@ try {
         let opened = false;
         if (center) {
           await page.mouse.click(...center);
+          const menu=await page.waitForSelector('.pk-perm-pop--more .pk-perm-pop__item',{timeout:1000}).then(()=>true,()=>false);
+          if(menu)await page.locator('.pk-perm-pop--more .pk-perm-pop__item').first().click();
           opened = await page.waitForSelector('.pk-perm-pop--detail', {timeout: 3000}).then(() => true, () => false);
         }
         await page.mouse.move(0, 0);
@@ -241,8 +262,8 @@ try {
         });
         // 页面实际加载的 laolao-metre-perm.js 里有没有 clearCover 的 display: contents 兜底（af7ac0a2 的修复）
         const loaded = await page.evaluate(async () => {
-          const src = [...document.scripts].map((s) => s.src).find((u) => /laolao-metre-perm\.js/.test(u)) || null;
-          if (!src) return {src: null, hasFix: null};
+          const src = [...document.scripts].map((s) => s.src).find((u) => u.includes('/__perm-historical-negative.js')) || null;
+          if (!src) return {src: null, hasFix: null, nativeOwner: typeof window.PinkieMetrePerm?.dispose==='function' && !!document.querySelector('.pk-perm-chips[data-native-metre-perm]')};
           // hasFix：display: contents 兜底（af7ac0a2）和第一个键 margin-left 让位（setShift）都在
           try { const t = await (await fetch(src)).text(); return {src, hasFix: /c\.width > 0 \? c\.right : input\.getBoundingClientRect\(\)\.right/.test(t) && /setShift\(box, shiftOf\(box\) \+ need\)/.test(t)}; }
           catch (e) { return {src, hasFix: null, error: String(e)}; }
@@ -259,6 +280,8 @@ try {
           let naOpened = false;
           if (naCenter) {
             await page.mouse.click(...naCenter);
+            const menu=await page.waitForSelector('.pk-perm-pop--more .pk-perm-pop__item',{timeout:1000}).then(()=>true,()=>false);
+            if(menu)await page.locator('.pk-perm-pop--more .pk-perm-pop__item').first().click();
             naOpened = await page.waitForSelector('.pk-perm-pop--detail', {timeout: 3000}).then(() => true, () => false);
           }
           await page.mouse.move(0, 0);
@@ -299,7 +322,7 @@ const cov = (p) => (p?.coveredBy?.length ? p.coveredBy.join('+') : '-');
 for (const r of report) {
   if (r.error) { console.log(`pr-shots: [对照] ${r.variant} ${r.theme} ${r.width} 出错：${r.error}`); continue; }
   const n = r.noanchor || {};
-  console.log(`pr-shots: [对照] ${r.variant} ${r.theme} ${r.width} hasFix=${r.loaded?.hasFix}`
+  console.log(`pr-shots: [对照] ${r.variant} ${r.theme} ${r.width} hasFix=${r.loaded?.hasFix} nativeOwner=${r.loaded?.nativeOwner}`
     + ` | 常态 fold=${r.refit?.fold} dodge=${r.refit?.dodge} shift=${r.refit?.shift} statHit=${r.refit?.statHit} coveredBy=${cov(r.refit)} opened=${r.opened}`
     + (n.error ? ` | noanchor 出错：${n.error}`
       : ` | noanchor 删=${n.cut?.removed}(${(n.cut?.where || []).join(',')}) trayBottom=${n.cut?.before?.tray?.bottom}→${n.cut?.after?.tray?.bottom} sendBottom=${n.cut?.before?.send?.bottom}→${n.cut?.after?.send?.bottom}`
@@ -313,7 +336,7 @@ for (const r of report) {
       + ` | refit dodge=${r.refit?.dodge} pad=${r.refit?.padLeft} shift=${r.refit?.shift} firstMl=${r.refit?.firstMl} stat=${JSON.stringify(r.refit?.stat)} statHit=${r.refit?.statHit} top=${r.refit?.top} coveredBy=${cov(r.refit)}`
       + ` | forced stat=${JSON.stringify(r.forced?.stat)} coveredBy=${cov(r.forced)} controlsRight=${r.forced?.controlsRight} inputRight=${r.forced?.inputRight}`
       + ` | pad40 stat=${JSON.stringify(r.forcedPad?.stat)} chips=${JSON.stringify(r.forcedPad?.chips)} coveredBy=${cov(r.forcedPad)} statHit=${r.forcedPad?.statHit}`
-      + ` | loaded hasFix=${r.loaded?.hasFix} src=${r.loaded?.src ? r.loaded.src.replace(/^.*\//, '') : null}`
+      + ` | loaded hasFix=${r.loaded?.hasFix} nativeOwner=${r.loaded?.nativeOwner} src=${r.loaded?.src ? r.loaded.src.replace(/^.*\//, '') : null}`
       + ` | pad40 boxCss=${JSON.stringify(r.forcedPad?.boxCss)} statCss=${JSON.stringify(r.forcedPad?.statCss)} statParent=${r.forcedPad?.statParent}`
       + ` | pad40 inlineStyle=${JSON.stringify(r.forcedPad?.inlineStyle)} padRules=${JSON.stringify(r.forcedPad?.padRules)}`
       + ` | shifts=${JSON.stringify(r.shifts)}`

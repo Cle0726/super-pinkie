@@ -152,9 +152,7 @@
         "laolao-metre-board-data.js",
         "laolao-metre-engine.css",
         "laolao-metre-engine.js",
-        "laolao-metre-home.js",
-        "laolao-metre-perm.css",
-        "laolao-metre-perm.js"
+        "laolao-metre-home.js"
       ]
     },
     {
