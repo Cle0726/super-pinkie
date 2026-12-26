@@ -142,11 +142,14 @@ test('paper remains visible when a background WebView suspends its first animati
 test('bundled month view keeps its narrow container rules with ink styling', async t => {
   const {controlStyles} = await import('../tools/study-desk/control-assets.mjs');
   const {launchRealBrowser} = await import('./visual/lib/real-harness.mjs');
+  const {mountControlStyles} = await import('./helpers/control-ui-native.mjs');
   const browser = await launchRealBrowser();
   t.after(() => browser.close());
   const page = await browser.newPage({reducedMotion: 'reduce'});
   await page.setContent('<div id="pinkie-study-desk" class="pk-ink"><div class="view pk-month"><span class="pk-cal-lunar">初一</span></div></div>');
-  await page.addStyleTag({content: await controlStyles('.pk-cal-lunar', '.pk-clip--small')});
+  await controlStyles('.pk-cal-lunar', '.pk-clip--small');
+  // Use the native fixture's asset resolution instead of importing CSS from about:blank.
+  await mountControlStyles(page, undefined, {inlineStyles: true});
   // Native bundled stylesheet supplies the ink container rules as well.
   const view = page.locator('.view.pk-month');
   for (const [width, hidden] of [[950, false], [675, true], [950, false]]) {
