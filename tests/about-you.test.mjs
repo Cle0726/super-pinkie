@@ -190,6 +190,7 @@ test('对话里：只有四个常用模式读写；「别再问」只认用户�
     assert.equal(a.card.turn({mode, sessionKey: key, prompt: '叫我阿哲'}), null);
   }
   const ctx = {mode: 'chat', sessionKey: 'agent:main:main'};
+  assert.deepEqual(a.card.turn({...ctx, prompt: '总结一下'}), {rules: '', card: '', hint: ''}, '什么都没记时不往提示里加字');
   const first = a.card.turn({...ctx, prompt: '这种小事不要问我我都说一百次了你自己解决', messages: asked});
   assert.match(first.rules, /about_remember/);
   assert.match(first.card, /别再问[\s\S]*下载文件夹/);

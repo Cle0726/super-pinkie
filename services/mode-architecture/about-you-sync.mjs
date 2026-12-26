@@ -207,7 +207,9 @@ export function createDesktopCard({stateDir, config, memory, health = null, base
       if (turns.size >= 200) turns.delete(turns.keys().next().value);
       turns.set(sessionKey, last);
     }
-    return {rules: ABOUT_RULES, card: render(store.data().items), hint: prompt ? last?.hint ?? '' : ''};
+    const card = render(store.data().items), hint = prompt ? last?.hint ?? '' : '';
+    // 什么都没记、这一轮也没要记的，就不往提示里加字（不多花钱）。
+    return {rules: card || hint ? ABOUT_RULES : '', card, hint};
   }
 
   /** clekk_memory 的 about_* 动作。 */
