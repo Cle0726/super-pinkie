@@ -27,10 +27,48 @@ test('B82: Metre 原生启动闪屏不靠 @media (prefers-color-scheme: dark) �
   }
 });
 
-test('B82: Metre 的脚本和样式都不自己读系统外观（统一由 laolao-night.js 判定）', () => {
+// Read complete media blocks, including nested @supports/@media rules,
+// quoted CSS strings and comments. Do not stop at the first selector's }.
+function systemColorSchemeMediaBlocks(css) {
+  const blocks = [];
+  for (const media of css.matchAll(/@media\b[^{}]*\bprefers-color-scheme\b[^{}]*\{/gi)) {
+    let depth = 1, end = media.index + media[0].length, quote = '';
+    for (; depth && end < css.length; end++) {
+      const ch = css[end];
+      if (quote) {
+        if (ch === '\\') end++;
+        else if (ch === quote) quote = '';
+      } else if (ch === '"' || ch === "'") quote = ch;
+      else if (ch === '/' && css[end + 1] === '*') {
+        const close = css.indexOf('*/', end + 2);
+        assert.ok(close >= 0, 'unterminated CSS comment');
+        end = close + 1;
+      } else if (ch === '{') depth++;
+      else if (ch === '}') depth--;
+    }
+    assert.equal(depth, 0, 'unterminated prefers-color-scheme media block');
+    blocks.push(css.slice(media.index, end));
+  }
+  return blocks;
+}
+
+test('B82: Metre 的脚本和样式都不自己读系统外观（统一由 laolao-night.js 判定）', async () => {
   const files = fs.readdirSync(path.join(ROOT, INJ)).filter((f) => /^laolao-metre-.*\.(?:js|css)$/.test(f));
-  assert.ok(files.length > 5);
+  assert.ok(files.includes('laolao-metre-skin.css') && files.length >= 1);
   for (const file of files) assert.doesNotMatch(read(INJ + file), /prefers-color-scheme/, file);
+
+  // Retired injections are now in the shipped Control UI. Prove the actual
+  // Metre, engine and permission button styles are present before auditing them.
+  const {controlStyles} = await import('../tools/study-desk/control-assets.mjs');
+  const css = await controlStyles('.pk-eng-chip', '.pk-perm-pop__btn', '.pk-perm-q__btn');
+  assert.match(css, /\[data-laolao-mode\s*=\s*["']?metre["']?\s*\]/, 'native Metre mode styles');
+  const forbidden = /\[data-laolao-mode\s*=\s*["']?metre["']?\s*\]|\.(?:pk-eng-|pk-perm-|pk-metre-)|data-laolao-splash-metre/i;
+  const nested = '@media screen and (prefers-color-scheme: dark) { .unrelated { content: "}"; } @supports (display: grid) { .pk-perm-pop__btn { color: red } } }';
+  assert.deepEqual(systemColorSchemeMediaBlocks(nested + '.pk-eng-chip { color: blue }'), [nested], 'media audit reads complete nested scope only');
+  assert.match(systemColorSchemeMediaBlocks(nested)[0], forbidden, 'native permission negative control');
+  for (const block of systemColorSchemeMediaBlocks(css)) {
+    assert.doesNotMatch(block, forbidden, 'Metre styles must not override data-pinkie-night with system color scheme');
+  }
 });
 
 test('B82: 深浅色一切换，空闲的像素猫当场重画，不等下次眨眼', async t => {
