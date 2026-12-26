@@ -238,6 +238,8 @@ export function createWorker({call, photon, desktopCapture}) {
   async function frame({maxEdge, quality, seen, pointer, window}) {
     // 碧琪正在后台操作某个被挡住的窗口时，优先抓那个窗口；抓不到就无缝退回主屏幕。
     if (window?.pid && window?.window_id && call.raw) {
+      // Even a failed capture may change the driver's last screenshot mapping.
+      driverShot = shot = null;
       try {
         const got = await call.raw('get_window_state', {session: SESSION, pid: window.pid, window_id: window.window_id, include_screenshot: true, max_image_dimension: maxEdge, max_elements: 1, timeout_ms: 4000});
         const img = !got?.isError && got?.images?.[0]?.data;
@@ -253,10 +255,12 @@ export function createWorker({call, photon, desktopCapture}) {
       if (jpg) {
         // The live HUD is already in these pixels. Never draw a second pointer.
         const hash = crypto.createHash('sha1').update('layers:').update(jpg.data).digest('base64url');
+        if (driverShot && (driverShot.screenWidth !== jpg.screenWidth || driverShot.screenHeight !== jpg.screenHeight)) driverShot = null;
         shot = {width:jpg.width,height:jpg.height,layered:true,screenWidth:jpg.screenWidth,screenHeight:jpg.screenHeight};
         return hash === seen ? {same:true,hash} : {...jpg,hash,source:'desktop'};
       }
     }
+    driverShot = shot = null;
     const {data, image} = await call('get_desktop_state', {session: SESSION, max_image_dimension: maxEdge});
     if (!image) throw failed('NO_IMAGE', '没有拿到屏幕画面，请检查屏幕录制权限。');
     // 点按的坐标按最近一次主屏截图的像素算，cua-driver 会自己换回屏幕像素。

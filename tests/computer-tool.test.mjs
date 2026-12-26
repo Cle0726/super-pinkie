@@ -106,6 +106,9 @@ test('Windows: run_steps defaults observe.include_screenshot to false and strips
     text: 'done',
     data: {tree_markdown: [
       '- Pane "" [id=1]',
+      '  - Pane "" [bounds=1,2,3,4]',
+      '  - Custom "" [clickable]',
+      '  - Thumb "" [5]',
       '  - Group ""',
       '  - Custom "" [bounds=0,0,10,10]',
       '  - [4] Button "保存草稿"',
@@ -119,7 +122,10 @@ test('Windows: run_steps defaults observe.include_screenshot to false and strips
   assert.equal(jobs[0].job.args.observe.include_screenshot, false);
   assert.match(out.content[0].text, /\[4\] Button "保存草稿"/);
   assert.match(out.content[0].text, /Text "已保存 1 次"/);
-  assert.doesNotMatch(out.content[0].text, /Pane ""|Group ""|Custom ""/);
+  assert.doesNotMatch(out.content[0].text, /Pane "" \[bounds|Group ""/);
+  for (const control of ['Pane "" [id=1]', 'Custom "" [clickable]', 'Thumb "" [5]', 'Custom "" [bounds=0,0,10,10]']) {
+    assert.ok(out.content[0].text.includes(control));
+  }
 
   // Explicit include_screenshot: true is always preserved
   await computer.execute('b2', {
