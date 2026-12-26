@@ -25,15 +25,21 @@ const boardData={overview:{state:'Metre 空闲',running:0,limit:4,started:0,cap:
 test('the backstage band and the score read one connection state, so neither says the gateway is down after it came back',{timeout:90_000},async()=>{
   const {page:tab,context}=await openBackstagePage(harness,{closeBoard:true,width:1440});
   try{
+    await tab.waitForFunction(()=>{
+      const sidebar=document.querySelector('openclaw-app-sidebar');
+      return sidebar?.metreBoardBoot && typeof sidebar.gatewayClient?.request==='function' &&
+        sidebar.gatewayClient===sidebar.context?.gateway?.snapshot?.client;
+    });
     await tab.evaluate(board=>{
       const fixture=backstageFixture,pane=document.querySelector('openclaw-chat-pane');
       const existing=window.__pinkieRunStatus;
       Object.defineProperty(window,'__pinkieRunStatus',{configurable:true,value:{...existing,get state(){return {key:pane.state.sessionKey,status:{active:fixture.active},conn:{...fixture.conn}};}}});
-      // The board remains a Product injection in this cutover. Feed
-      // its existing RPC entry from the very same connection input that
-      // the compiled native ChatPane supplies to backstage.
-      const sidebar=window.__laolaoSidebar,req=sidebar.gwRequest.bind(sidebar);
-      sidebar.gwRequest=async(method,params,...rest)=>{
+      // Both owners are native now. Feed the real app-sidebar gateway
+      // client used by metreBoardBoot, with the same connection input
+      // that the registered ChatPane supplies to backstage.
+      const client=document.querySelector('openclaw-app-sidebar').gatewayClient;
+      const req=client.request.bind(client);
+      client.request=async(method,params,...rest)=>{
         if(method==='pinkie.metre.board'){
           fixture.calls.push(method);
           if(!fixture.conn.online || fixture.boardError)throw Error('offline or bad');
