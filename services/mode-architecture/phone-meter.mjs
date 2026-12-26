@@ -4,9 +4,18 @@ import {isPhoneSessionKey} from './phone-memory.mjs';
 import {readJson, writeJson} from './phone-store.mjs';
 
 // A model_call is a logical invocation, NOT an HTTP bill. Store only completed turn counters.
+const METER_SLOT = Symbol.for('pinkie.phoneMeterState');
+function sharedMeterState(stateDir, slot = globalThis) {
+  if (!stateDir) return {active: new Map(), finishing: new Map()};
+  const bucket = slot[METER_SLOT] ||= new Map();
+  const key = path.resolve(String(stateDir));
+  let state = bucket.get(key);
+  if (!state) { state = {active: new Map(), finishing: new Map()}; bucket.set(key, state); }
+  return state;
+}
+
 export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
-  const active = new Map();
-  const finishing = new Map();
+  const {active, finishing} = sharedMeterState(stateDir);
   function persist(target, row) {
     if (target !== file()) return;
     const rows = [row, ...readJson(target,[])].sort((a,b) => b.at - a.at);
