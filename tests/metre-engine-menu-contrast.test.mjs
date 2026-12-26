@@ -12,9 +12,9 @@ import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
+import {bootNativeMetreEngine,metreEngineCss} from './helpers/native-metre-engine.mjs';
 const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
-const js = read('laolao-metre-engine.js');
-const css = [read('laolao-metre-skin.css'), read('laolao-metre-board.css'), await metreKeysCss(), read('laolao-metre-engine.css')].join('\n');
+const css = [read('laolao-metre-skin.css'), read('laolao-metre-board.css'), await metreKeysCss(), await metreEngineCss()].join('\n');
 // What main had: separator on --metre-line, hover on the keys file's own --mk-hover (6% text over --metre-bg).
 const MAIN = `.pk-eng-menu { --pk-menu-rule: var(--metre-line); --mk-hover: color-mix(in srgb, var(--metre-text) 6%, var(--metre-bg)); }`;
 
@@ -35,7 +35,7 @@ test('in a browser: the engine menu separator and hovered row can be seen on the
       const page = `<!doctype html><html data-laolao-mode="metre"${night ? ' data-pinkie-night="1"' : ''}><head><style>${css}</style>${old ? `<style>${MAIN}</style>` : ''}</head><body style="margin:0">
         <div class="chat-main" style="position:relative;height:100vh"><div class="chat-thread">native</div>
         <div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-      await tab.route('http://127.0.0.1:30118/**', route => route.fulfill({contentType: 'text/html', body: page}));
+      await tab.route('http://127.0.0.1:30118/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
       await tab.goto('http://127.0.0.1:30118/chat?session=agent%3Ametre%3Ab');
       await tab.evaluate(() => {
         const row = (id, name) => ({id, name, state: 'ready', text: '', enabled: true, installed: true, signedIn: true, quota: {state: 'unknown'},
@@ -49,7 +49,7 @@ test('in a browser: the engine menu separator and hovered row can be seen on the
           return {};
         }};
       });
-      await tab.addScriptTag({content: js});
+      await bootNativeMetreEngine(tab);
       const chip = tab.locator('.agent-chat__composer-controls > .pk-eng-chip');
       await chip.waitFor({timeout: 10_000});
       await chip.click();

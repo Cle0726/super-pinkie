@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {QUIET_TTL_MS, QuietMode, registerQuietMode} from '../services/mode-architecture/quiet-mode.mjs';
 
 const nudge = prompt => /\[\[PINKIE_NUDGE/.test(String(prompt || ''));
@@ -87,14 +88,14 @@ test('前端：调度器排在重模块前面，重模块都登记了 suspend / 
   const head = read('laolao-head.fragment.html');
   const at = name => head.indexOf(name);
   assert.ok(at('laolao-quiet.js') > 0);
-  for (const name of ['laolao-companion.js', 'laolao-buddy-rig.js', 'laolao-cle-stage.js']) {
+  for (const name of ['laolao-companion.js', 'laolao-buddy-rig.js']) {
     assert.ok(at('laolao-quiet.js') < at(name), name);
   }
   assert.doesNotMatch(head, /<script[^>]*defer[^>]*laolao-quiet\.js/, '调度器同步加载');
-  for (const [file, name] of [['laolao-companion.js', 'companion'], ['laolao-cle-stage.js', 'cle-space']]) {
+  for (const [file, name] of [['laolao-companion.js', 'companion']]) {
     assert.match(read(file), new RegExp(`__pinkieQuiet[?.]*\\.?(?:register|interval)\\(['"]${name}`), file);
   }
-  assert.doesNotMatch(head,/laolao-(?:laser-pointer|immersion)\.js/);
+  assert.doesNotMatch(head,/laolao-(?:laser-pointer|immersion|cle-stage)\.js/);
   // Native modules must register their real suspension hooks, not merely
   // contain the name in the hashed JavaScript. Capture registration while
   // forwarding it into the shipped scheduler, as rest-native-real does.
@@ -103,7 +104,7 @@ test('前端：调度器排在重模块前面，重模块都登记了 suspend / 
   let server,browser,scene;
   try {
     server=await startRealUiServer({...installed,ports:[0]});
-    browser=await launchRealBrowser();
+    browser=await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
     scene=await openRealScenePage(browser,server.origin,'long-conversation','day',{
       initScript:()=>{
         let quiet;
@@ -114,7 +115,7 @@ test('前端：调度器排在重模块前面，重模块都登记了 suspend / 
             if(!value){quiet=value;return;}
             quiet=Object.create(value);
             Object.defineProperty(quiet,'register',{value(name,owner){
-              if(['laser','immersion'].includes(name))hooks.set(name,owner);
+              if(['laser','immersion','cle-space'].includes(name))hooks.set(name,owner);
               return value.register(name,owner);
             }});
           }
@@ -122,7 +123,7 @@ test('前端：调度器排在重模块前面，重模块都登记了 suspend / 
       }
     });
     const {page,pageErrors,failedRequests}=scene;
-    await page.waitForFunction(()=>window[Symbol.for('test.native-heavy-hooks')].size===2);
+    await page.waitForFunction(()=>window[Symbol.for('test.native-heavy-hooks')].size===3);
     const contract=await page.evaluate(()=>{
       const hooks=window[Symbol.for('test.native-heavy-hooks')], quiet=window.__pinkieQuiet;
       const laser=window.__laolaoLaser, immersion=window.__pinkieImmersion;
@@ -137,7 +138,7 @@ test('前端：调度器排在重模块前面，重模块都登记了 suspend / 
       hooks.get('immersion').resume();
       return {entries,started,stopped,restored,disposed,legacy:document.querySelectorAll('script[src*="laolao-laser-pointer.js"],script[src*="laolao-immersion.js"]').length};
     });
-    assert.deepEqual(contract.entries.sort(),[['immersion','function','function',true],['laser','function','function',true]]);
+    assert.deepEqual(contract.entries.sort(),[['cle-space','function','function',true],['immersion','function','function',true],['laser','function','function',true]]);
     assert.deepEqual([contract.started,contract.stopped,contract.restored,contract.disposed,contract.legacy],[true,true,true,true,0]);
     assert.deepEqual(pageErrors,[]);assert.deepEqual(failedRequests,[]);
   }finally{
@@ -148,18 +149,79 @@ test('前端：调度器排在重模块前面，重模块都登记了 suspend / 
   // scheduler, removal in Metre and a single restored entry after returning.
   // Native rest is no longer a script tag; rest-native-real.test.mjs verifies
   // its actual quiet registration, suspend/resume and ticking on the installed Control UI.
-  // 三维小标不再静态 import three
-  assert.doesNotMatch(read('laolao-cle-stage.js'), /^import \{CleSpace\}/m);
+  // 第 2 个真实浏览器用例验证原生 Three 冷加载与安静释放。
   // 小碧琪的 WebGL 上下文真的还回去
   assert.match(read('laolao-buddy-rig.js'), /WEBGL_lose_context/);
 });
 
-test('11-16 夜：Metre 里思考时也有「C.le.」粒子签名，但只在运行期间占着 WebGL', () => {
-  const src = fs.readFileSync(new URL('../ui/injections/laolao-cle-stage.js', import.meta.url), 'utf8');
-  assert.match(src, /if \(!metreNow\(\) && !document\.documentElement\.hasAttribute\('data-laolao-splash-metre'\)\) loadSpace\(\)/, 'Metre 冷启动不加载 three');
-  assert.match(src, /if \(!CleSpace\) \{ loadSpace\(\); return null; \}/, '运行时按需加载 three');
-  assert.match(src, /register\('cle-space', \{suspend: dropSpace\}\)/, '进 Metre 时仍先拆掉');
-  assert.match(src, /release\(\);\n    if \(metreNow\(\) && !owner\) dropSpace\(\);/, 'Metre：一轮落款完就把 WebGL 还回去');
+test('11-16 夜：Metre 里思考时也有「C.le.」粒子签名，但只在运行期间占着 WebGL', {timeout:90000}, async t => {
+  const {launchRealBrowser}=await import('./visual/lib/real-harness.mjs');
+  const {bootControlUi}=await import('./helpers/control-ui-native.mjs');
+  const browser=await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
+  t.after(()=>browser.close());
+  const page=await browser.newPage({reducedMotion:'no-preference',colorScheme:'dark',serviceWorkers:'block'});
+  const requests=[],errors=[],session='agent:metre:quiet-stage';
+  page.on('pageerror',e=>errors.push(e.message));
+  const origin='http://native-cle-quiet.invalid';
+  const url=origin+'/chat?session='+session;
+  await page.route('**/*',r=>r.abort());
+  await page.routeWebSocket('**/*',socket=>socket.close());
+  await page.addInitScript(()=>{
+    localStorage.setItem('laolao:active-mode','metre');
+    localStorage.setItem('laolao.workspaceMode.v1','metre');
+    localStorage.setItem('pinkie.motion.reduce.v1','0');
+    localStorage.setItem('laolao:motion-preference','full');
+  });
+  for(const name of ['laolao-vendor-three.module.min.js','laolao-vendor-three.core.min.js']){
+    await page.route(origin+'/'+name+'*',r=>{
+      requests.push(name);
+      return r.fulfill({contentType:'application/javascript',path:fileURLToPath(new URL('../ui/injections/'+name,import.meta.url))});
+    });
+  }
+  await page.route(url,r=>r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><html data-laolao-mode="metre" data-laolao-splash-metre="" data-theme-mode="dark"><body></body></html>'}));
+  await page.goto(url);
+  await bootControlUi(page,()=>typeof window.Pinkie?.cleStage?.controller?.scan==='function'&&window.__pinkieQuiet?.list().some(x=>x.name==='cle-space'),{inlineStyles:true});
+  assert.equal(await page.evaluate(()=>document.documentElement.dataset.laolaoMode),'metre');
+  assert.deepEqual(requests,[],'Metre 冷启动不加载 Three');
+  assert.equal(await page.evaluate(()=>window.Pinkie.cleStage.controller.space),null);
+  const registration=await page.evaluate(()=>({quiet:window.__pinkieQuiet.quiet,entries:window.__pinkieQuiet.list().filter(x=>x.name==='cle-space')}));
+  assert.deepEqual(registration,{quiet:true,entries:[{name:'cle-space',suspended:true}]},'原生签名在 Metre quiet 中仅登记一次且空闲已暂停');
+  await page.evaluate(session=>{
+    // The actual native scanner consumes the same live process card and
+    // gateway lifecycle stream as the Control UI; only fixture data is fake.
+    document.body.insertAdjacentHTML('beforeend','<div class="chat-thread-inner"><div class="chat-group user"><p>合成提问</p></div><div class="chat-group chat-group--process"><details class="pinkie-process" data-live="1"><summary class="pinkie-process__summary"><span class="pinkie-process__meta">在跑</span></summary><div class="pinkie-process__rows"></div></details></div></div><button class="chat-send-btn--stop">停止</button>');
+    const stage=window.Pinkie.cleStage.controller;
+    stage.handleSessionSelected();
+    window.dispatchEvent(new CustomEvent('pinkie:gateway-event',{detail:{event:'agent',payload:{sessionKey:session,stream:'lifecycle',data:{phase:'start'}}}}));
+    stage.scan();
+  },session);
+  await page.waitForFunction(()=>!!window.Pinkie.cleStage.controller.space&&!!document.querySelector('.cle-glyph--live canvas'));
+  assert.ok(requests.includes('laolao-vendor-three.module.min.js'),'运行时按需加载 Three');
+  const live=await page.evaluate(()=>{
+    const stage=window.Pinkie.cleStage.controller,space=stage.space,canvas=space.renderer.domElement;
+    const calls=[];
+    for (const name of ['dispose','forceContextLoss']) {
+      const original=space.renderer[name];
+      if(typeof original!=='function')throw Error('live Three renderer lacks '+name);
+      space.renderer[name]=function(...args){calls.push(name);return Reflect.apply(original,this,args);};
+    }
+    window[Symbol.for('test.cle-quiet-live')]={space,canvas,calls};
+    return {canvas:canvas.isConnected,active:document.querySelector('.pinkie-process').hasAttribute('data-cle-active'),count:document.querySelectorAll('.cle-glyph--live canvas').length};
+  });
+  assert.deepEqual(live,{canvas:true,active:true,count:1});
+  await page.evaluate(session=>{
+    document.querySelector('.pinkie-process').removeAttribute('data-live');
+    document.querySelector('.chat-send-btn--stop').remove();
+    window.dispatchEvent(new CustomEvent('pinkie:gateway-event',{detail:{event:'agent',payload:{sessionKey:session,stream:'lifecycle',data:{phase:'end'}}}}));
+    window.Pinkie.cleStage.controller.scan();
+  },session);
+  await page.waitForFunction(()=>window.Pinkie.cleStage.controller.space===null,null,{timeout:15000});
+  const released=await page.evaluate(()=>{
+    const {canvas,calls}=window[Symbol.for('test.cle-quiet-live')];
+    return {calls,canvas:canvas.isConnected,glyph:document.querySelectorAll('.cle-glyph--live canvas').length,static:!!document.querySelector('.cle-glyph--static svg'),active:document.querySelector('.pinkie-process').hasAttribute('data-cle-active')};
+  });
+  assert.deepEqual(released,{calls:['dispose','forceContextLoss'],canvas:false,glyph:0,static:true,active:false},'Metre 落款后释放 WebGL');
+  assert.deepEqual(errors,[]);
 });
 
 test('空闲 CPU：短轮询空闲 5 秒放到 5 秒一次，一分钟没人动再放到 30 秒一次，有输入或对话事件立即恢复', () => {

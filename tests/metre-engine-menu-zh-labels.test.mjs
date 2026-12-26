@@ -10,14 +10,16 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
+import {bootNativeMetreEngine,metreEngineCss,metreEngineOwnerCode} from './helpers/native-metre-engine.mjs';
 const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
-const js = read('laolao-metre-engine.js');
-const css = read('laolao-metre-engine.css');
+const css = await metreEngineCss();
+const js=await metreEngineOwnerCode();
 
 test('known upstream plan/auth labels are translated to Chinese; unknown ones pass through', () => {
-  assert.match(js, /PLAN_ZH_EXACT/, 'laolao-metre-engine.js: has a known-label translation table');
+  assert.match(js, /chatgpt plus subscription/i, 'native compiled translation table contains the original source label');
   assert.match(js, /ChatGPT Plus 订阅/, 'laolao-metre-engine.js: translates the common ChatGPT Plus Subscription label');
   assert.match(js, /自定义接口/, 'laolao-metre-engine.js: translates Custom API endpoint');
 });
@@ -33,7 +35,7 @@ async function openMenu(browser, catalog) {
     const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body style="margin:0">
       <div class="chat-main" style="position:relative;height:100vh"><div class="chat-thread">native</div>
       <div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-    await tab.route('http://127.0.0.1:30210/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.route('http://127.0.0.1:30210/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
     await tab.goto('http://127.0.0.1:30210/chat?session=agent%3Ametre%3Azh');
     await tab.evaluate(catalog => {
       window.__laolaoToast = () => {};
@@ -43,7 +45,7 @@ async function openMenu(browser, catalog) {
         return {};
       }};
     }, catalog);
-    await tab.addScriptTag({content: js});
+    await bootNativeMetreEngine(tab);
     const chip = tab.locator('.agent-chat__composer-controls > .pk-eng-chip');
     await chip.waitFor({timeout: 10_000});
     await chip.click();
@@ -57,7 +59,7 @@ test('in a browser: an account signed in with "ChatGPT Plus Subscription" shows 
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await launchRealBrowser(engine,lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   try {
     const catalog = {enabled: true, running: true, source: 'live', levels: [], engines: [
@@ -79,7 +81,7 @@ test('in a browser: an unrecognised upstream plan label is shown as-is, never dr
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await launchRealBrowser(engine,lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   try {
     const catalog = {enabled: true, running: true, source: 'live', levels: [], engines: [
@@ -100,7 +102,7 @@ test('in a browser: the "+ 再加一个账号" row title and note sit on separat
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await launchRealBrowser(engine,lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   try {
     const row = (id, name) => ({id, name, state: 'ready', text: '', enabled: true, installed: true, signedIn: true, quota: {state: 'unknown'},

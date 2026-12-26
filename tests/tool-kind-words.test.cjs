@@ -10,10 +10,10 @@ const ROOT = path.join(__dirname, '..');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 // The classification implementation must come from the installed native bundle,
 // never from the retired injection or an exported source helper.
-let installed, server, browser, context, page;
+let installed, server, browser, context, page, stagePage, nativeStageRows, nativeStageCalls;
 test.before(async (t) => {
   t.after(async () => {
-    try { await context?.close(); } finally {
+    try { await stagePage?.close(); await context?.close(); } finally {
       try { await browser?.close(); } finally {
         try { await server?.close(); } finally { installed?.cleanup(); }
       }
@@ -28,6 +28,9 @@ test.before(async (t) => {
   fs.writeFileSync(index, fs.readFileSync(index, 'utf8').replace(/<script\b[^>]*\bsrc=["'][^"']*laolao-tool-kind\.js[^"']*["'][^>]*>\s*<\/script>/gi, ''));
   server = await h.startRealUiServer({...installed, controlUiDir, repoRoot: ROOT, ports: [0]});
   browser = await h.launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
+  const fixture=await import('./helpers/native-cle-stage-fixture.mjs');
+  ({nativeStageRows,nativeStageCalls}=fixture);
+  stagePage=await fixture.openNativeCleStage(browser);
   ({context, page} = await h.openRealScenePage(browser, server.origin, 'home-project', 'day', {withHistory: true}));
   await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function' && typeof window.__laolaoToolStream?.refresh === 'function');
   assert.equal(await page.locator('script[src*="laolao-tool-kind.js"]').count(), 0, 'native API, not legacy script');
@@ -119,10 +122,10 @@ nativeTest('A3-3: the image tool is "looking at a picture", image_generate is st
   assert.equal(TK.refine('image', 'image', {image: 'a.png'}), 'view');
   assert.equal(TK.refine('image', 'image_generate', {prompt: 'cat'}), 'image');
 });
-test('A3-3 retained stage labels distinguish looking and generating', () => {
-  const stage = read('ui/injections/laolao-cle-stage.js');
-  assert.match(stage, /image: '图片生成中'/);
-  assert.match(stage, /view: '正在看图片'/);
+test('A3-3 native stage labels distinguish looking and generating', async () => {
+  const verbs=await stagePage.evaluate(()=>window.Pinkie.cleStage.animation.VERB);
+  assert.equal(verbs.image,'图片生成中');
+  assert.equal(verbs.view,'正在看图片');
 });
 
 nativeTest('git says commit / push / pull while running', () => {
@@ -145,21 +148,6 @@ nativeTest('done words name the file, Windows paths included (A3-9)', () => {
 });
 
 // ── A3-4：舞台、话术、工具流、状态条四张表 ──
-function stageTables(TK) {
-  const src = read('ui/injections/laolao-cle-stage.js');
-  const objectAt = (name) => {
-    const start = src.indexOf('const ' + name + ' = {');
-    assert.ok(start >= 0, name);
-    let depth = 0, i = src.indexOf('{', start);
-    const from = i;
-    for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}' && --depth === 0) break; }
-    return src.slice(from, i + 1);
-  };
-  const ctx = {window: {__pinkieToolKind: TK}, cnNum: (n) => String(n)};
-  const VERB = vm.runInNewContext('(' + objectAt('VERB') + ')', ctx);
-  const DONE_WORD = vm.runInNewContext('(' + objectAt('DONE_WORD') + ')', ctx);
-  return {VERB, DONE_WORD};
-}
 function runStatusTable() {
   const window = {localStorage: {getItem() { return null; }, setItem() {}, removeItem() {}}};
   const document = {readyState: 'loading', hidden: false, addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; }, documentElement: {dataset: {}}};
@@ -173,37 +161,51 @@ test('A3-4: the four word tables cover the same categories', async () => {
     create: window.__pinkieToolKind.done('create', 'C:\\a\\新.txt'),
     view: window.__pinkieToolKind.done('view', 'shot.png'),
   }));
-  const TK = {ING: snapshot.ING, done(kind, value) {
-    assert.ok((kind === 'create' && value === 'C:\\a\\新.txt') || (kind === 'view' && value === 'shot.png'));
-    return snapshot[kind];
-  }};
-  const {VERB, DONE_WORD} = stageTables(TK);
+  const VERB=await stagePage.evaluate(()=>window.Pinkie.cleStage.animation.VERB);
+  // The native finished wording is a function rather than a literal object.
+  // Exercise every expected kind through the real finished stage row and
+  // reject the generic fallback; this detects a missing case in the switch.
+  const stageDone=[];
+  for(const kind of PLAN_KINDS){
+    const row=await nativeStageRows(stagePage,[{kind}]);
+    assert.equal(row.count,1);
+    assert.ok(row.label,`finished word: ${kind}`);
+    if(!/用了 \d+ 个工具/.test(row.label))stageDone.push(kind);
+  }
   const tables = {
-    stage: Object.keys(VERB).filter((k) => PLAN_KINDS.includes(k)),
-    stageDone: Object.keys(DONE_WORD).filter((k) => PLAN_KINDS.includes(k)),
-    phrases: Object.keys(TK.ING),
+    stage: Object.keys(VERB).filter(k=>PLAN_KINDS.includes(k)),
+    stageDone,
+    phrases: Object.keys(snapshot.ING),
     toolStream: await page.evaluate(() => Object.keys(window.__laolaoToolStream.KIND_CN)),
     runStatus: Object.keys(runStatusTable()),
   };
   for (const [name, keys] of Object.entries(tables)) assert.deepEqual([...keys].sort(), [...PLAN_KINDS].sort(), name);
-  // 进行中的说法：舞台和话术逐字一致
-  for (const k of PLAN_KINDS) assert.equal(VERB[k], TK.ING[k], 'VERB.' + k);
-  // 完成后的说法：一次时说清对象
-  assert.equal(DONE_WORD.create(1, 'C:\\a\\新.txt'), '创建了 新.txt');
-  assert.equal(DONE_WORD.create(3, ''), '创建了 3 个文件');
-  assert.equal(DONE_WORD.view(1, 'shot.png'), '看了 shot.png');
+  for (const k of PLAN_KINDS) assert.equal(VERB[k], snapshot.ING[k], 'VERB.' + k);
+  const create=await nativeStageRows(stagePage,[{kind:'create',detail:'C:\\a\\新.txt'}]);
+  assert.equal(snapshot.create,'创建了 新.txt');
+  assert.equal(create.label,'创建了 新.txt：');
+  assert.equal(create.detail,'C:\\a\\新.txt');
+  assert.equal((await nativeStageRows(stagePage,[{kind:'create'},{kind:'create'},{kind:'create'}])).label,'创建了 3 个文件');
+  const view=await nativeStageRows(stagePage,[{kind:'view',detail:'shot.png'}]);
+  assert.equal(snapshot.view,'看了 shot.png');
+  assert.equal(view.label,'看了 shot.png：');
+  assert.equal(view.detail,'shot.png');
 });
 
-test('the stage knows the new tools and head keeps only the actual consumers', async () => {
-  const stage = read('ui/injections/laolao-cle-stage.js');
-  assert.match(stage, /pinkie_sessions: 'manage'/);
-  assert.match(stage, /pinkie_models: 'models'/);
-  assert.match(stage, /pinkie:tool-trace/);
-  const head = read('ui/injections/laolao-head.fragment.html');
-  const at = (s) => head.indexOf(s);
-  assert.equal(at('laolao-tool-stream.js'), -1, 'native tool stream needs no duplicate Product owner');
-  assert.ok(at('laolao-run-status.js') > 0);
-  assert.ok(at('laolao-cle-stage.js') > 0);
+test('the native stage knows the new tools and head keeps only the actual consumers', async () => {
+  const calls=await nativeStageCalls(stagePage,[{name:'pinkie_sessions'},{name:'pinkie_models'}]);
+  assert.deepEqual(calls.map(row=>row.kind),['manage','models']);
+  // A real tool trace independently refines a stored write call.
+  await nativeStageCalls(stagePage,[{name:'write',args:{path:'fixture.txt'}}]);
+  assert.equal(await stagePage.evaluate(()=>{
+    window.Pinkie.cleStage.controller.handleToolTrace({callId:'contract-call-0',trace:{created:true}});
+    return window.Pinkie.cleStage.controller.args['contract-call-0'].k;
+  }),'create');
+  const head=read('ui/injections/laolao-head.fragment.html');
+  const at=s=>head.indexOf(s);
+  assert.equal(at('laolao-tool-stream.js'),-1,'native tool stream needs no duplicate Product owner');
+  assert.ok(at('laolao-run-status.js')>0);
+  assert.equal(at('laolao-cle-stage.js'),-1,'native stage needs no duplicate Product owner');
   assert.equal(await page.locator('script[src*="laolao-phrases.js"]').count(),0);
   const labels=await page.evaluate(()=>window.__pinkieToolLabels);
   assert.equal(labels.pinkie_sessions,'整理会话');
