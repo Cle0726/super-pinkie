@@ -243,3 +243,40 @@ test('CompletionIntegrityGuard accepts host-verified computer run_steps save wit
   const decision = guard.finalize({lastAssistantMessage: '已读取单号 1234，填入追风-1234 并保存草稿，已核对完成。'}, ctx, {verifyExternal: false});
   assert.equal(decision, undefined);
 });
+
+test('phone chunk serves snapshots under an aliased state root (e.g. Windows 8.3 or macOS /var) while still blocking snapshot redirection', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-alias-root-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const realBase = path.join(dir, 'real-base');
+  const aliasBase = path.join(dir, 'alias-base');
+  fs.mkdirSync(realBase, {recursive: true});
+  fs.symlinkSync(realBase, aliasBase, process.platform === 'win32' ? 'junction' : 'dir');
+  const methods = {};
+  const store = registerArtifacts({
+    on() {},
+    registerGatewayMethod(name, handle) { methods[name] = handle; },
+  }, {root: path.join(aliasBase, 'state'), phoneAllowed: () => true});
+  async function chunk(params) {
+    let out;
+    await methods['pinkie.phone.chunk']({params: {session, ...params}, client: mobile, respond: (ok, value) => { out = ok ? value : null; }});
+    return out;
+  }
+
+  const file = path.join(dir, 'report.txt');
+  fs.writeFileSync(file, 'canonical snapshot payload');
+  const {id} = store.record({file, sessionKey: session, runId: 'r-alias', source: 'delivery'});
+  const reply = await chunk({id, v: 1, offset: 0});
+  assert.ok(reply, 'chunk must succeed when store.root has a symlinked/8.3 ancestor');
+  assert.equal(Buffer.from(reply.data, 'base64').toString(), 'canonical snapshot payload');
+  assert.equal(store.read(id, 1).data, 'canonical snapshot payload');
+
+  // Replacing the artifact's snapshot directory with a symlink/junction pointing outside store.root must still be rejected.
+  const decoy = path.join(dir, 'decoy');
+  fs.mkdirSync(decoy, {recursive: true});
+  fs.writeFileSync(path.join(decoy, '1.txt'), 'not the pinned snapshot');
+  const snapDir = path.join(aliasBase, 'state', id);
+  fs.rmSync(snapDir, {recursive: true, force: true});
+  fs.symlinkSync(decoy, snapDir, process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal(await chunk({id, v: 1, offset: 0}), null);
+  assert.throws(() => store.read(id, 1), /原文件位置已变化/);
+});
