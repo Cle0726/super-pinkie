@@ -2,7 +2,7 @@
 
   python3 tools/phone-e2e/walk.py <work> <apk>
 """
-import json, os, re, subprocess, sys, time, traceback, xml.etree.ElementTree as ET
+import atexit, json, os, re, subprocess, sys, time, traceback, xml.etree.ElementTree as ET
 from pathlib import Path
 
 work, apk = Path(sys.argv[1]), sys.argv[2]
@@ -136,6 +136,36 @@ def record(control, status, before='', after='', note=''):
     results.append(row)
     print(f'[{status}] {page} · {control} {note}', flush=True)
     (shots / 'results.json').write_text(json.dumps(results, ensure_ascii=False, indent=1))
+
+
+def annotate(kind, title, lines):
+    """结果写成这次运行的提示条目，在运行页面上直接能看。"""
+    chunks, chunk = [], ''
+    for line in lines:
+        if len(chunk) + len(line) > 3500 and chunk:
+            chunks.append(chunk)
+            chunk = ''
+        chunk += line + '\n'
+    if chunk:
+        chunks.append(chunk)
+    for number, text in enumerate(chunks[:9], 1):
+        body = text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+        print(f'::{kind} title={title} {number}/{len(chunks)}::{body}', flush=True)
+
+
+def summary():
+    good = ('正常', '有反应')
+    bad = [r for r in results if r['status'] not in good]
+    annotate('error', 'walk-problem', [f"{r['page']} | {r['control']} | {r['status']} | {r['note'][:220]}".replace('\n', ' ') for r in bad])
+    pages = {}
+    for row in results:
+        if row['status'] in good:
+            pages.setdefault(row['page'], []).append(row['control'] + ('' if row['status'] == '正常' else '(有反应)'))
+    annotate('notice', 'walk-ok', [f"{name}: {'、'.join(done)}" for name, done in pages.items()])
+    print(f'::warning title=walk-total::{len(results)} rows, {len(bad)} to look at, {count} shots', flush=True)
+
+
+atexit.register(summary)
 
 
 def texts(limit=60):
@@ -277,11 +307,18 @@ def section(name):
         try:
             fn()
         except Exception as error:
-            record('本节出错', '没跑完', shot(f'{name}-出错'), '', f'{type(error).__name__}: {error}\n{traceback.format_exc()[-600:]}')
-        crash = adb('logcat', '-d', '-b', 'crash')
-        if APP in crash:
-            record('崩溃日志', '崩溃', note=crash[-1500:])
-            adb('logcat', '-b', 'crash', '-c')
+            why = f'{type(error).__name__}: {error}\n{traceback.format_exc()[-600:]}'
+            try:
+                record('本节出错', '没跑完', shot(f'{name}-出错'), '', why)
+            except Exception:
+                record('本节出错', '没跑完', note=why)
+        try:
+            crash = adb('logcat', '-d', '-b', 'crash')
+            if APP in crash:
+                record('崩溃日志', '崩溃', note=crash[-1500:])
+                adb('logcat', '-b', 'crash', '-c')
+        except Exception as error:
+            print(f'读崩溃日志失败：{error}', flush=True)
         return fn
     return wrap
 
@@ -647,7 +684,7 @@ def profile():
         act(f'资料页-{row}', node=node, expect=expect, settle=2)
         back(settle=1.2)
     open_profile()
-    act('资料页-系统返回', fn=lambda: back(), note='看返回到哪')
+    act('资料页-系统返回', fn=lambda: back(), expect='^个人资料$', note='应回到菜单')
     open_profile()
     node = seek('^退出登录$')
     act('资料页-退出登录', node=node, expect='确定退出')
@@ -678,8 +715,9 @@ def memory():
     act('点记忆卡片', 'prefer-short-replies', expect='^编辑手机记忆$')
     act('删除这条记忆', '删除这条记忆', expect='^确认删除$')
     act('不删', '^不删$', gone='^确认删除$')
-    act('编辑页-系统返回', fn=lambda: back(), note='看是回列表还是整个关掉')
-    open_memory()
+    act('编辑页-系统返回', fn=lambda: back(), expect='^新增记忆$', note='应回到记忆列表')
+    if not has('^新增记忆$'):
+        open_memory()
     tap(wait('prefer-short-replies') or wait('^新增记忆$'), settle=1.5)
     act('删除这条记忆(再)', '删除这条记忆')
     act('确认删除', '^确认删除$', settle=3, gone='prefer-short-replies')
@@ -728,6 +766,13 @@ def sessions():
     rows = [n for n in nodes() if re.search('^手机记忆 · |^电脑记忆 · ', label(n))]
     if rows:
         act('长按对话', node=rows[0], long=True, expect='^改名$')
+        act('对话操作页-系统返回', fn=lambda: back(), expect='^对话$', note='应回到对话列表')
+        if not has('^改名$'):
+            if not has('^对话$'):
+                tap(wait('^Pinkie$'), settle=2)
+            again = [n for n in nodes() if re.search('^手机记忆 · |^电脑记忆 · ', label(n))]
+            if again:
+                hold(again[0])
         act('改名', '^改名$', expect='^保存$')
         field = wait('^名字$', 3)
         tap(field or find('记忆 · |hello'))
@@ -897,7 +942,11 @@ def motion():
 def sign_out():
     open_menu()
     node = seek('^退出登录$')
-    act('菜单-退出登录', node=node, settle=3, note='看有没有二次确认')
+    act('菜单-退出登录', node=node, settle=3, note='应先二次确认')
+    if has('确定退出'):
+        act('菜单-退出取消', node=seek('^取消$'), gone='确定退出')
+        act('菜单-退出登录(再)', node=seek('^退出登录$'), expect='确定退出')
+        act('菜单-确认退出', node=seek('^确认退出$'), settle=4, gone='确认退出')
 
 
 print('walk done', len(results), 'rows,', count, 'shots')
