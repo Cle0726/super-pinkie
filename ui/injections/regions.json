@@ -111,12 +111,6 @@
         "laolao-run-status.css",
         "laolao-run-status.js",
         "laolao-run-notify.js",
-        "laolao-cle-stage.js",
-        "laolao-cle-classic.js",
-        "laolao-cle-forms.js",
-        "laolao-cle-ink.js",
-        "laolao-cle-kit.js",
-        "laolao-cle-steps.js",
         "laolao-side-by-side.js"
       ]
     },
@@ -152,9 +146,6 @@
         "laolao-metre-board.css",
         "laolao-metre-board.js",
         "laolao-metre-board-data.js",
-        "laolao-metre-engine.css",
-        "laolao-metre-engine.js",
-        "laolao-metre-home.js",
         "laolao-metre-perm.css",
         "laolao-metre-perm.js"
       ]

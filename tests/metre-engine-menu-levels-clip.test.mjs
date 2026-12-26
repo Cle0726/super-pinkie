@@ -10,12 +10,14 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {bootNativeMetreEngine,metreEngineCss,metreEngineEntry,mutateEngineLevels} from './helpers/native-metre-engine.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
 const skin = read('laolao-metre-skin.css');
-const css = read('laolao-metre-engine.css');
-const js = read('laolao-metre-engine.js');
+const css=await metreEngineCss();
+const js=await metreEngineEntry();
 // Same four levels as services/mode-architecture/engines-bridge.mjs LEVELS.
 const FOUR = [
   {id: 'full-access', name: '全放手', hint: 'a'}, {id: 'auto', name: '自己判断', hint: 'b'},
@@ -23,10 +25,9 @@ const FOUR = [
 ];
 
 test('the levels section is a fixed sibling outside the scrolling list, not appended into it', () => {
-  assert.match(js, /if \(\(catalog\.levels \|\| \[\]\)\.length\) node\.append\(levels\)/,
-    'laolao-metre-engine.js: levels is appended to node (the menu), not into body (the scrolling list)');
+  assert.notEqual(mutateEngineLevels(js,'inside'),js,'compiled level guard appends to menu, not list body');
   const rule = css.split('\n').find(line => line.startsWith('.pk-eng-menu__levels {')) || '';
-  assert.match(rule, /flex:\s*none/, 'laolao-metre-engine.css: .pk-eng-menu__levels is a flex: none section, not absorbed into the scrolling list');
+  assert.match(rule, /flex:\s*(?:none|0 0 auto)/, 'laolao-metre-engine.css: .pk-eng-menu__levels is a flex: none section, not absorbed into the scrolling list');
   assert.doesNotMatch(rule, /position:\s*sticky/, 'laolao-metre-engine.css: no longer needs to stick inside a scroll container it is not part of');
 });
 
@@ -43,7 +44,7 @@ async function measure(browser, style, script, width, night) {
   const ctx = await browser.newContext({viewport: {width, height: 900}, colorScheme: night ? 'dark' : 'light', locale: 'zh-CN'});
   try {
     const tab = await ctx.newPage();
-    await tab.route('http://127.0.0.1:30176/**', route => route.fulfill({contentType: 'text/html', body: page(style, night)}));
+    await tab.route('http://127.0.0.1:30176/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page(style, night)}));
     await tab.goto('http://127.0.0.1:30176/chat?session=agent%3Ametre%3Al75');
     await tab.evaluate(levels => {
       const row = (id, name) => ({id, name, state: 'ready', text: '', enabled: true, installed: true, signedIn: true, quota: {state: 'unknown'},
@@ -57,7 +58,7 @@ async function measure(browser, style, script, width, night) {
         return {};
       }};
     }, FOUR);
-    await tab.addScriptTag({content: script});
+    await bootNativeMetreEngine(tab,{mutate:script===js?undefined:()=>script});
     const chip = tab.locator('.agent-chat__composer-controls > .pk-eng-chip').first();
     await chip.waitFor({timeout: 10_000});
     await chip.click();
@@ -82,7 +83,7 @@ test('in a browser: all four level buttons end inside the visible menu and never
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await launchRealBrowser(engine,lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   try {
     const sizes = [[1440, false], [1440, true], [820, false], [820, true]];
@@ -97,10 +98,8 @@ test('in a browser: all four level buttons end inside the visible menu and never
     }
     // Counter-example: put the section back into the scrolling list in normal flow (pre-L75 main structure) —
     // the case really overflows and the unscrolled list clips the button bottoms.
-    const unfixedCss = css.replace(
-      '.pk-eng-menu__levels { flex: none; display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 6px 4px; margin-top: 4px; border-top: 1px solid var(--pk-menu-rule, var(--metre-line, #E8E6DC)); }',
-      '.pk-eng-menu__levels { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 6px 4px; margin-top: 4px; border-top: 1px solid var(--pk-menu-rule, var(--metre-line, #E8E6DC)); }');
-    const unfixedJs = js.replace("if ((catalog.levels || []).length) node.append(levels);", "if ((catalog.levels || []).length) body.append(levels);");
+    const unfixedCss=css.replace(/(\.pk-eng-menu__levels \{ )flex: (?:none|0 0 auto);\s*/, '$1');
+    const unfixedJs=mutateEngineLevels(js,'inside');
     assert.notEqual(unfixedCss, css, 'counter-example: the flex:none rule was found and replaced');
     assert.notEqual(unfixedJs, js, 'counter-example: the node.append(levels) call was found and replaced');
     for (const [width, night] of [[1440, false], [820, false]]) {

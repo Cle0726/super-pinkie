@@ -1,35 +1,38 @@
 // C.le. 连笔动画：每种步骤都有形态、任意两个来回都连续、被打断不跳、状态行追得上进度
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
-import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
-// Actual built Control UI supplies the signature contract. Still exercise the
-// Product ink/queue modules while the retained Metre and stage consumers import
-// them; no copied signature geometry or private source checkout is needed.
+// Actual built Control UI owns both signature geometry and the animation/queue seam.
+// All original assertions execute against the native compiled API; no copied geometry
+// or legacy animation modules are loaded.
 test('C.le. 原生签名接入现有动画与队列的全部回归', async t => {
-  const browser = await playwright().chromium.launch({headless: true});
+  const browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   t.after(() => browser.close());
   const page = await browser.newPage();
+  const errors=[];
+  page.on('pageerror',e=>errors.push(String(e.stack||e)));
+  page.on('requestfailed',r=>errors.push(r.url()+' '+r.failure()?.errorText));
   const origin = 'http://cle-ink-fixture.invalid';
-  const modules = new Set(['laolao-cle-kit.js', 'laolao-cle-ink.js', 'laolao-cle-classic.js', 'laolao-cle-forms.js', 'laolao-cle-steps.js']);
   await page.route('**/*', route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     if (url.pathname === '/') return route.fulfill({contentType: 'text/html', body: '<!doctype html><html><body></body></html>'});
-    const file = url.pathname.slice(1);
-    if (!modules.has(file)) return route.abort();
-    return route.fulfill({contentType: 'text/javascript', body: fs.readFileSync(new URL('../ui/injections/' + file, import.meta.url), 'utf8')});
+    return route.abort();
   });
   await page.goto(origin + '/');
-  await bootControlUi(page, () => window.Pinkie?.cleSignature === window.CleSignature && typeof window.CleSignature?.outline === 'function');
-  const stageSource = fs.readFileSync(new URL('../ui/injections/laolao-cle-stage.js', import.meta.url), 'utf8');
-  const results = await page.evaluate(async stageSource => {
-    const {ALPHA, STRIDE, buildSignature} = await import('/laolao-cle-kit.js');
-    const {CleInk, TIME} = await import('/laolao-cle-ink.js');
-    const {FORM_OF, formOf} = await import('/laolao-cle-forms.js');
-    const {createSteps, liveKind, RESULT, RUSH, HOLD} = await import('/laolao-cle-steps.js');
+  try {
+    await bootControlUi(page, () => window.Pinkie?.cleSignature === window.CleSignature &&
+      typeof window.CleSignature?.outline === 'function' &&
+      typeof window.Pinkie?.cleStage?.animation?.createInk === 'function', {inlineStyles: true});
+  } catch(e) {
+    console.log('BOOT_FAILURE',JSON.stringify({state:await page.evaluate(()=>({ready:document.readyState,pinkie:Object.keys(window.Pinkie||{}),signature:typeof window.CleSignature?.outline,stage:typeof window.Pinkie?.cleStage,animation:typeof window.Pinkie?.cleStage?.animation?.createInk,keys:Object.keys(window.Pinkie?.cleStage||{}),resources:performance.getEntriesByType('resource').map(x=>x.name)})),errors}));
+    throw e;
+  }
+  assert.equal(await page.locator('script[src*="laolao-cle-stage.js"], script[src*="laolao-cle-space.js"], script[src*="laolao-cle-ink.js"]').count(), 0);
+  const results = await page.evaluate(async () => {
+    const {ALPHA, STRIDE, buildSignature, createInk, TIME, FORM_OF, formOf, VERB, createSteps, liveKind, RESULT, RUSH, HOLD} = window.Pinkie.cleStage.animation;
     const SIG = window.CleSignature;
     // Strict comparisons for the assertions used below: primitive equality,
     // truthiness, arrays and typed arrays (constructor, length, exact elements).
@@ -83,15 +86,14 @@ test('C.le. 原生签名接入现有动画与队列的全部回归', async t => 
     function ink(count = COUNT) {
       let seed = 7;
       const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-      return new CleInk({SIG, sig, count, random});
+      return createInk({SIG, sig, count, random});
     }
     const play = (engine, seconds) => { for (let t = 0; t < seconds - 1e-9; t += DT) engine.step(DT); };
     const settle = (engine, name) => { engine.set(name); play(engine, 2.2); };
     const STEP_FORMS = ink().names.filter((name) => name !== 'idle' && name !== 'done');
 
     test('状态行的每一种类别都有自己的去处，不再停在上一步的样子', () => {
-      const verbs = /const VERB = \{([\s\S]*?)\};/.exec(stageSource)[1].replace(/\/\/.*$/gm, '');
-      const kinds = new Set([...verbs.matchAll(/(\w+):/g)].map((m) => m[1]));
+      const kinds = new Set(Object.keys(VERB));
       assert.ok(kinds.size >= 41);
       const forms = new Set(ink().names);
       for (const kind of kinds) {
@@ -381,7 +383,7 @@ test('C.le. 原生签名接入现有动画与队列的全部回归', async t => 
       }
     }
     return results;
-  }, stageSource);
+  });
   assert.equal(results.length, 20, '18 original cases plus two native/negative checks');
   for (const {name, error} of results) {
     await t.test(name, () => assert.equal(error, null, error || undefined));

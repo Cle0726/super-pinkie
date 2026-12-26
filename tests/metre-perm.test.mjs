@@ -1,8 +1,10 @@
+import {metreEngineCss} from './helpers/native-metre-engine.mjs';
 // 第五批「权限、计划、用量」前端的复发测试（ui/injections/laolao-metre-perm.js / .css）。真浏览器里跑：页面上只放原生的几个外壳节点
 // （按键行、openclaw-exec-approval 卡片）、假网关请求函数和本批两个文件。
 // 改前（a4d141bf）：没有这两个文件，Metre 下没有放手程度 / 先出方案 / 状态键，审批卡是原生英文标题、只露第一条，
 // Metre 会话的审批不提醒（laolao-run-notify.js 的会话正则没有 metre），额度用完不会到点接着做——下面每条都失败。
 import {after, test} from 'node:test';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
@@ -15,7 +17,7 @@ const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 // 起不来就跟以前一样让这个测试失败，不改成跳过。
 let sharedBrowserPromise = null;
 function sharedBrowser() {
-  sharedBrowserPromise ??= playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+  sharedBrowserPromise ??= launchRealBrowser(engine,playwright());
   return sharedBrowserPromise;
 }
 const launch = async () => {
@@ -101,7 +103,7 @@ async function open(browser, {mode = 'metre', night = false, sk = SK, clock = fa
   if (now != null) await p.clock.setFixedTime(now);
   await p.setContent(page0(mode, night));
   await p.addScriptTag({content: STUBS(sk)});
-  await p.addStyleTag({content: read('laolao-metre-engine.css')});   // 按键外形（.pk-eng-chip）是引擎台的样式，真页面上也是它
+  await p.addStyleTag({content: await metreEngineCss()});   // 按键外形（.pk-eng-chip）是引擎台的样式，真页面上也是它
   await p.addStyleTag({content: read('laolao-metre-perm.css')});
   await p.addScriptTag({content: read('laolao-metre-perm.js')});
   return p;

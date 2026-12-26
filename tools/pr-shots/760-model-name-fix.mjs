@@ -11,6 +11,9 @@ import {playwright} from '../study-desk/harness.mjs';
 import {newModelEntries} from '../../services/mode-architecture/model-sync.mjs';
 import {repairModelName} from '../../services/mode-architecture/model-setup.mjs';
 
+import {bootNativeMetreEngine,metreEngineCss,metreEngineEntry,mutateEngineLevels} from '../../tests/helpers/native-metre-engine.mjs';
+import {launchRealBrowser} from '../../tests/visual/lib/real-harness.mjs';
+process.env.PINKIE_IMAGE_UI_ENGINE ||= process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
@@ -26,7 +29,7 @@ const mojibakeRows = [
   {id: 'anthropic/claude-sonnet-4-6', before: 'Claude Sonnet 4.6', after: repairModelName('Claude Sonnet 4.6')},
 ];
 
-const css = fs.readFileSync(fileURLToPath(new URL('../../ui/injections/laolao-metre-engine.css', import.meta.url)), 'utf8');
+const css = await metreEngineCss();
 const VARS = `
   html[data-laolao-mode=metre]{--metre-bg:#F7F6F3;--metre-surface:#FFFFFF;--metre-text:#1B1A18;--metre-muted:#77736B;--metre-line:#E4E2DC;--metre-line-strong:#D3D0C8;--metre-hover:#EFEDE8;--metre-cobalt:#2F4BB0;--metre-sans:sans-serif;--metre-serif:serif;--metre-mono:monospace}
   html[data-laolao-mode=metre][data-pinkie-night]{--metre-bg:#151514;--metre-surface:#232321;--metre-text:#ECEAE4;--metre-muted:#918D84;--metre-line:#272725;--metre-line-strong:#393835;--metre-hover:#1F1F1D;--metre-cobalt:#8496E6}
@@ -54,7 +57,7 @@ const page = (night) => `<!doctype html><html data-laolao-mode="metre"${night ? 
 </body></html>`;
 
 const engine = process.env.PINKIE_SHOTS_ENGINE || 'chromium';
-const browser = await playwright()[engine].launch({headless: true});
+const browser = await launchRealBrowser(engine,playwright());
 const lines = [];
 try {
   for (const [width, height] of [[1440, 900], [820, 900]]) {

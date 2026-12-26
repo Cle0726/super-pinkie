@@ -88,9 +88,35 @@ test('DEFAULTS equal the constants each script used before 进阶调节, and eac
     });
     assert.deepEqual(result,{results:[{trail:480,stroke:1200},{trail:240,stroke:600},{trail:960,stroke:2400}],ratio:2.5});
   });
-  for (const file of ['laolao-buddy-rig.js', 'laolao-cle-space.js']) {
-    assert.match(read(`ui/injections/${file}`), /PinkieTuning\.pixelRatio\(2\) : Math\.min\(2, window\.devicePixelRatio \|\| 1\)/, file);
-  }
+  const buddy = read('ui/injections/laolao-buddy-rig.js');
+  assert.match(buddy, /PinkieTuning\.pixelRatio\(2\) : Math\.min\(2, window\.devicePixelRatio \|\| 1\)/);
+  // The retired CLE renderer reads the real native tuning bridge on each
+  // construction. Exercise the shipped Three renderer/backing canvas at DPR 3,
+  // not a string containing a former fallback expression.
+  const {openNativeCleStage}=await import('./helpers/native-cle-stage-fixture.mjs');
+  const browser=await (await tuningFixture()).getBrowser();
+  const page=await openNativeCleStage(browser,{mode:'project',webgl:true,deviceScaleFactor:3});
+  try {
+    const errors=[];
+    page.on('pageerror',e=>errors.push(e.message));
+    const actual=await page.evaluate(async()=>{
+      const tuning=window.PinkieTuning, make=window.Pinkie.cleStage.createSpaceFactory();
+      const values=[];
+      for(const pick of ['standard','native','low']){
+        tuning.set('render.pixelRatio',pick);
+        const host=document.createElement('div');host.style.cssText='width:120px;height:64px;position:relative';document.body.append(host);
+        let space;
+        try {
+          space=await make(host,{count:60,manual:true,interactive:false,doc:document,win:window});
+          if(!space?.renderer)throw Error('native CLE renderer was not created');
+          values.push([tuning.pixelRatio(2),space.renderer.getPixelRatio(),space.renderer.domElement.width,space.renderer.domElement.height]);
+        } finally {space?.dispose();host.remove();}
+      }
+      return {dpr:devicePixelRatio,values};
+    });
+    assert.deepEqual(actual,{dpr:3,values:[[2,2,240,128],[3,3,360,192],[1,1,120,64]]});
+    assert.deepEqual(errors,[]);
+  } finally {await page.close();}
   const card = read('ui/injections/laolao-process-card.js');
   assert.match(card, /pixelRatio\(Infinity\) : devicePixelRatio/, 'confetti keeps the full screen density by default');
   assert.match(card, /Math\.round\(22 \* tuned\("effects\.particles", 1\)\)/);
@@ -273,7 +299,7 @@ test('installed native tuning reaches the first reader with saved settings even 
               document.addEventListener('load', ({target}) => {
                 if (target?.tagName !== 'SCRIPT' || !target.src) return;
                 const asset = new URL(target.src).pathname.split('/').at(-1);
-                if (!/^(?:index-[\w-]+|laolao-(?:resume|process-card|laser-pointer|buddy-rig|companion|cle-stage))\.js$/.test(asset)) return;
+                if (!/^(?:index-[\w-]+|laolao-(?:resume|process-card|laser-pointer|buddy-rig|companion))\.js$/.test(asset)) return;
                 const tuning = window.PinkieTuning;
                 state.loads.push({asset, native:!!tuning && window.Pinkie?.tuning===tuning, level:tuning?.level,
                   ink:tuning?.num('ink.scale',1)});
@@ -307,15 +333,17 @@ test('installed native tuning reaches the first reader with saved settings even 
             return {loads,history,level:T.level,auto:T.auto,overrides:T.overrides,pixels,viewport:innerWidth,dpr:devicePixelRatio,
               strokePoints,legacyTag:!!document.querySelector('script[src*="laolao-tuning.js"]'),
               legacyLaserTag:!!document.querySelector('script[src*="laolao-laser-pointer.js"]'),
-              nativeLaser:!!window.__pinkieLaserNative};
+              nativeLaser:!!window.__pinkieLaserNative,legacyStageTag:!!document.querySelector('script[src*="laolao-cle-stage.js"]'),nativeStage:typeof window.Pinkie?.cleStage?.controller?.scan==='function'};
           });
           assert.ok(delayed>0,'the compiled entry must actually be delayed');
           assert.equal(data.legacyTag,false);
           assert.equal(data.legacyLaserTag,false,'retired laser reader must not be present');
           assert.equal(data.nativeLaser,true,'the native laser owns the first canvas and stroke');
+          assert.equal(data.legacyStageTag,false,'the native CLE stage no longer reads a legacy module');
+          assert.equal(data.nativeStage,true,'the actual native CLE stage is present for saved tuning');
           assert.match(data.loads[0]?.asset,/^index-/,'native entry boot preceded retained reader scripts');
           assert.deepEqual(data.loads.slice(1).map(x=>x.asset).sort(),
-            ['buddy-rig','cle-stage','companion','process-card','resume'].map(name=>`laolao-${name}.js`));
+            ['buddy-rig','companion','process-card','resume'].map(name=>`laolao-${name}.js`));
           for(const {asset,native,level,ink} of data.loads) {
             assert.deepEqual([native,level,ink],[true,'saver',3],asset);
           }

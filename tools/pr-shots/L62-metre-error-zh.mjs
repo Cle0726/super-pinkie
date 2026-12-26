@@ -13,6 +13,9 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
 
+import {bootNativeMetreEngine,metreEngineCss,metreEngineEntry,mutateEngineLevels} from '../../tests/helpers/native-metre-engine.mjs';
+import {launchRealBrowser} from '../../tests/visual/lib/real-harness.mjs';
+process.env.PINKIE_IMAGE_UI_ENGINE ||= process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
@@ -53,7 +56,7 @@ const stubs = (failing, raw) => `
 const SCENES = [
   {
     name: 'L62-approval-row', mode: 'metre', failing: 'exec.approval.resolve', raw: 'gateway timeout',
-    css: ['laolao-metre-engine.css', 'laolao-metre-perm.css'], js: ['laolao-metre-perm.js'],
+    css: ['native-engine-css', 'laolao-metre-perm.css'], js: ['laolao-metre-perm.js'],
     body: `<div class="chat-main"><openclaw-chat-pane></openclaw-chat-pane></div>
 <openclaw-exec-approval><div class="exec-approval-card"><div class="exec-approval-header"><div><div class="exec-approval-title">Exec approval needed</div><div class="exec-approval-sub">expires in 2m</div></div><div class="exec-approval-queue">2 pending</div></div>
 <div class="exec-approval-command mono">npm test</div><div class="exec-approval-actions"><button class="btn primary">允许一次</button><button class="btn">始终允许</button><button class="btn danger">拒绝</button></div></div></openclaw-exec-approval>`,
@@ -96,7 +99,7 @@ const SCENES = [
 
 const engine = process.env.PINKIE_SHOTS_ENGINE || 'chromium';
 const channel = process.env.PINKIE_UI_CHANNEL;
-const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' && channel ? {channel} : {})});
+const browser = await launchRealBrowser(engine,playwright());
 const lines = [];
 let leaked = 0;
 try {
@@ -106,7 +109,7 @@ try {
     try {
       if (scene.nativeAllow || scene.nativeLock) {
         await p.route('**/*', route => route.request().isNavigationRequest() && route.request().url() === 'http://allow.test/'
-          ? route.fulfill({contentType: 'text/html', body: '<!doctype html>'})
+          ? route.fulfill({contentType: 'text/html; charset=utf-8', body: '<!doctype html>'})
           : route.abort());
         for (const name of ['codicon.css', 'codicon.ttf']) {
           await p.route('http://allow.test/laolao-vendor-codicons/' + name + '*', route => route.fulfill({
@@ -121,7 +124,7 @@ try {
       if (scene.nativeLock) await bootControlUi(p, () => !!window.__pinkieMetreLock?.ensureUnlocked);
       else if (scene.nativeAllow) await bootControlUi(p, () => !!window.Pinkie?.metreAllow);
       else await p.addStyleTag({content: await controlStyles('.pk-metre-allow__item')});
-      for (const c of scene.css) await p.addStyleTag({content: read(c)});
+      for (const c of scene.css) await p.addStyleTag({content:c==='native-engine-css'?await metreEngineCss():read(c)});
       for (const j of scene.js) await p.addScriptTag({content: read(j)});
       const text = String(await scene.act(p));
       const warned = await p.evaluate((raw) => window.__warned.some((w) => w.includes(raw)), scene.raw);

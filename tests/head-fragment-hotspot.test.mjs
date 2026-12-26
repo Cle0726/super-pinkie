@@ -46,14 +46,16 @@ test('23a2fa6e：运行状态和深度思考共用内核的 composer dock', () =
 
 /* ── b8d1a9e9 作者的 C.le. 签名 ───────────────────────────────────────── */
 
-test('b8d1a9e9：C.le. 原生签名先于保留的状态行脚本，旧几何脚本已退役', async t => {
+test('b8d1a9e9：C.le. 签名和状态行同属原生入口，旧几何和渲染脚本已退役', async t => {
   assert.doesNotMatch(head, /laolao-cle-stage\.css/);
   assert.equal(fs.existsSync(inj('laolao-cle-stage.css')), false, '不再打包旧状态行样式');
   assert.doesNotMatch(head, /laolao-cle-signature\.js/);
   assert.equal(fs.existsSync(inj('laolao-cle-signature.js')), false, '不再打包旧几何脚本');
-  assert.ok(head.includes('<script type="module" src="/laolao-cle-stage.js?v=@hash"></script>\n'), '保留的 cle-stage.js 仍是 module 脚本');
-  assert.match(read('laolao-cle-stage.js'), /window\.CleSignature/);
-  assert.ok(head.indexOf(SLOT) < at('laolao-cle-stage.js'), '内核入口必须排在 cle-stage.js 前面');
+  for(const file of ['laolao-cle-stage.js','laolao-cle-steps.js','laolao-cle-classic.js','laolao-cle-forms.js','laolao-cle-ink.js','laolao-cle-kit.js','laolao-cle-space.js']){
+    assert.equal(head.includes(file),false,`无重复入口 ${file}`);
+    assert.equal(fs.existsSync(inj(file)),false,`不再打包 ${file}`);
+  }
+  assert.equal(head.split(SLOT).length,2,'单一内核入口');
   const browser = await playwright()[process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium'].launch({headless: true});
   t.after(() => browser.close());
   const page = await browser.newPage();
@@ -68,7 +70,7 @@ test('b8d1a9e9：C.le. 原生签名先于保留的状态行脚本，旧几何脚
     }));
   }
   await page.goto(url);
-  await bootControlUi(page, () => window.Pinkie?.cleSignature === window.CleSignature && typeof window.CleSignature?.outline === 'function');
+  await bootControlUi(page, () => window.Pinkie?.cleSignature === window.CleSignature && typeof window.CleSignature?.outline === 'function' && typeof window.Pinkie?.cleStage?.animation?.createInk === 'function');
   assert.deepEqual(await page.evaluate(() => {
     const host = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     document.body.append(host);
@@ -76,6 +78,9 @@ test('b8d1a9e9：C.le. 原生签名先于保留的状态行脚本，旧几何脚
     const paths = window.CleSignature.outline(host);
     const result = {
       nativeStageStyles: Boolean(muteInk),
+      stageStarted: window.Pinkie.cleStage.controller.started,
+      stageOwnsFacade: window.__cleStage?.steps===window.Pinkie.cleStage.controller.steps,
+      sharedGeometry: window.Pinkie.cleStage.animation.buildSignature(window.CleSignature).segs.length>0,
       sameOwner: window.CleSignature === window.Pinkie.cleSignature,
       outline: typeof window.CleSignature.outline,
       strokes: paths.length,
@@ -83,7 +88,7 @@ test('b8d1a9e9：C.le. 原生签名先于保留的状态行脚本，旧几何脚
     };
     host.remove();
     return result;
-  }), {nativeStageStyles: true, sameOwner: true, outline: 'function', strokes: 4, remaining: 0});
+  }), {nativeStageStyles: true, stageStarted:true, stageOwnsFacade:true, sharedGeometry:true, sameOwner: true, outline: 'function', strokes: 4, remaining: 0});
 });
 
 /* ── c092fc4b Mac / Windows 共用一份 head ─────────────────────────────── */

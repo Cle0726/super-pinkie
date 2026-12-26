@@ -1,20 +1,19 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import test from 'node:test';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {bootNativeMetreEngine,metreEngineCss} from './helpers/native-metre-engine.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
-const read = file => fs.readFileSync(new URL('../ui/injections/' + file, import.meta.url), 'utf8');
-const script = read('laolao-metre-engine.js');
-const css = read('laolao-metre-engine.css');
+const css = await metreEngineCss();
 
 test('Metre engine: long account and model names fit the dock and stay readable in both menus', {timeout: 50_000}, async t => {
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-  const browser = await playwright()[engine].launch({headless: true});
+  const browser = await launchRealBrowser(engine,playwright());
   t.after(() => browser.close());
   const page = await browser.newPage({viewport: {width: 320, height: 800}, reducedMotion: 'reduce'});
   const origin = 'http://127.0.0.1:30220';
   await page.route('**/*', route => route.request().url().startsWith(origin + '/chat?')
-    ? route.fulfill({contentType: 'text/html', body: `<!doctype html><html data-laolao-mode="metre"><style>
+    ? route.fulfill({contentType: 'text/html; charset=utf-8', body: `<!doctype html><html data-laolao-mode="metre"><style>
         *{box-sizing:border-box} body{margin:0} .chat-main{position:relative;height:100vh}
         ${css}</style><body><div class="chat-main"></div></body></html>`})
     : route.abort());
@@ -33,7 +32,7 @@ test('Metre engine: long account and model names fit the dock and stay readable 
         summary: {status: 'done', changes: [], items: []}};
     }};
   }, {account, model});
-  await page.addScriptTag({content: script});
+  await bootNativeMetreEngine(page);
   const chip = page.locator('.pk-eng-controls__left > .pk-eng-chip').first();
   const menu = page.locator('.pk-eng-menu');
   const checked = menu.locator('[role=menuitemradio][aria-checked=true]');
@@ -56,7 +55,9 @@ test('Metre engine: long account and model names fit the dock and stay readable 
   assert.ok(await chip.locator('.pk-eng-chip__name, .pk-eng-chip__model').evaluateAll(nodes => nodes.every(n => n.scrollWidth <= n.clientWidth)));
   await page.evaluate(() => { document.body.dataset.long = 'yes'; document.dispatchEvent(new Event('visibilitychange')); });
   await chip.getByText(account, {exact: true}).waitFor();
-  assert.equal(await chip.locator('.pk-eng-chip__model').textContent(), model);
+  const displayModel = 'X' + model.slice(1); // The compiled upstream label capitalizes the first character.
+  assert.equal(await chip.locator('.pk-eng-chip__model').textContent(), displayModel);
+  assert.equal(await page.evaluate(() => window.Pinkie.metreEngine.store.pref().model), model);
   for (const width of [320, 390, 560]) {
     await page.setViewportSize({width, height: 800});
     assert.ok(await chip.evaluate(n => {
@@ -66,10 +67,24 @@ test('Metre engine: long account and model names fit the dock and stay readable 
     assert.ok(await page.locator('.pk-eng-scroll').evaluate(n => n.scrollWidth <= n.clientWidth), 'task banner and empty-state title wrap');
     if (width === 320) await chip.press('Enter'); else await chip.click();
     await inspect(account);
+    // Keep the actual checked node and opener alive through a polling refresh.
+    const anchor = await chip.elementHandle();
+    const item = await checked.elementHandle();
+    const level = await page.locator('.pk-eng-chip--level').elementHandle();
+    await page.waitForFunction(n=>!n.isConnected, level, {timeout: 12000});
+    assert.equal(await anchor.evaluate(n=>n.isConnected), true);
+    assert.equal(await item.evaluate(n=>n.isConnected), true);
+    await inspect(account);
     if (width === 320) await checked.press('Enter'); else await checked.click();
     await menu.locator('.pk-eng-menu__sub').waitFor();
-    await inspect(model);
+    await inspect(displayModel);
+    const modelItem=await checked.elementHandle();
+    const modelLevel=await page.locator('.pk-eng-chip--level').elementHandle();
+    await page.waitForFunction(n=>!n.isConnected,modelLevel,{timeout:12000});
+    assert.equal(await modelItem.evaluate(n=>n.isConnected),true);
+    await inspect(displayModel);
     await page.keyboard.press('Escape');
     assert.equal(await menu.count(), 0);
+    assert.equal(await chip.evaluate(node=>node===document.activeElement),true);
   }
 });
