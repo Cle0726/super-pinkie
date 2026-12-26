@@ -10,9 +10,9 @@ import {launchRealBrowser} from '../visual/lib/real-harness.mjs';
 const assetsRoot=fileURLToPath(new URL('../../ui/assets/',import.meta.url));
 const origin='https://power-settings-fixture.invalid';
 export {launchRealBrowser};
-export async function nativePowerPage(browser,{width=820,theme='day',priorOwner=false}={}) {
+export async function nativePowerPage(browser,{width=820,theme='day',priorOwner=false,deviceScaleFactor=1,storedTuning}={}) {
   const {root,entry,styles}=await controlAssets();
-  const context=await browser.newContext({viewport:{width,height:820},colorScheme:theme==='night'?'dark':'light',serviceWorkers:'block'});
+  const context=await browser.newContext({viewport:{width,height:820},deviceScaleFactor,colorScheme:theme==='night'?'dark':'light',serviceWorkers:'block'});
   const page=await context.newPage(),errors=[];
   page.on('pageerror',error=>errors.push(error.message));
   await context.addInitScript(()=>{
@@ -38,6 +38,7 @@ export async function nativePowerPage(browser,{width=820,theme='day',priorOwner=
     const writes=Storage.prototype.setItem;
     Storage.prototype.setItem=function(name,value){if(name==='pinkie.motion.reduce.v1'&&!probe.motionDepth)probe.directMotionWrites.push(value);return Reflect.apply(writes,this,[name,value]);};
   });
+  if(storedTuning!==undefined)await context.addInitScript(raw=>{localStorage.setItem('pinkie.tuning.v1',raw);},storedTuning);
   if(priorOwner)await context.addInitScript(()=>{const previous=Object.freeze({open(){},close(){},sentinel:'legacy'});window.__pinkiePower=previous;window[Symbol.for('test.power.owner')]=previous;});
   const document=`<!doctype html><html data-theme-mode="${theme==='night'?'dark':'light'}"><head>${styles.map(src=>`<link rel="stylesheet" href="${src}">`).join('')}<script type="module" src="${entry}"></script></head><body><button type="button">背景控件</button><aside class="chat-workspace-rail"><button type="button" id="pinkie-roundtable-entry">灵感圆桌</button></aside></body></html>`;
   await page.route('**/*',async route=>{
@@ -74,9 +75,27 @@ export async function nativePowerPage(browser,{width=820,theme='day',priorOwner=
     return {context,page,pageErrors:errors};
   }catch(error){await context.close();throw error;}
 }
+// The installed Core artifact (not a copy of the retired injection) supplies
+// the store for all product-side tuning tests.
+export function nativeTuningFixture() {
+  let browser;
+  const getBrowser=()=>browser??=launchRealBrowser();
+  const close=async()=>{if(browser)await (await browser).close();};
+  const evaluateTuning=async(evaluate,options)=>{
+    const {context,page,pageErrors}=await nativePowerPage(await getBrowser(),options);
+    try{
+      const owner=await page.evaluate(()=>!!window.PinkieTuning&&window.Pinkie?.tuning===window.PinkieTuning);
+      assert.equal(owner,true,'the compiled native tuning boot owns the shared API');
+      const result=await page.evaluate(evaluate);
+      assert.deepEqual(pageErrors,[]);
+      return result;
+    }finally{await context.close();}
+  };
+  return Object.assign(evaluateTuning,{getBrowser,close});
+}
 let snapshot;
-export function nativePowerSnapshot(){return snapshot??=(async()=>{
-  const browser=await launchRealBrowser();
+export function nativePowerSnapshot(fixtureBrowser){return snapshot??=(async()=>{
+  const browser=fixtureBrowser??await launchRealBrowser();
   try{
     const {context,page,pageErrors}=await nativePowerPage(browser);
     try {
@@ -92,6 +111,15 @@ export function nativePowerSnapshot(){return snapshot??=(async()=>{
           for(const key of ['hardwareConcurrency','deviceMemory','gpu','getBattery'])replace(navigator,key,{get:()=>deny(key)});
           replace(window,'matchMedia',{value:()=>deny('matchMedia')});
           for(const ctor of [window.WebGLRenderingContext,window.WebGL2RenderingContext])if(ctor?.prototype?.getExtension){const proto=ctor.prototype,original=proto.getExtension;replace(proto,'getExtension',{value:function(name,...args){if(String(name).toLowerCase()==='webgl_debug_renderer_info')return deny('WEBGL_debug_renderer_info');return Reflect.apply(original,this,[name,...args]);}});}
+          T.setLevel('saver');
+          T.set('history.pageSize', 128);
+          T.setLevel('standard');
+          T.setAuto(true);
+          T.setEase({'effects.ambientFps':20,'render.pixelRatio':'low'});
+          T.num('effects.ambientFps',30);
+          T.pixelRatio(2);
+          T.setEase({});
+          T.reset();
           P.open();
         }finally{for(const reset of restore.reverse())reset();}
         const sheet=document.getElementById('pinkie-power');
@@ -115,5 +143,5 @@ export function nativePowerSnapshot(){return snapshot??=(async()=>{
       assert.deepEqual(pageErrors,[]);
       return info;
     }finally{await context.close();}
-  }finally{await browser.close();}
+  }finally{if(!fixtureBrowser)await browser.close();}
 })();}

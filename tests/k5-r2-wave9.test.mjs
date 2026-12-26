@@ -14,11 +14,10 @@ import {fileURLToPath} from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const lineCount = (text) => (text.match(/\n/g) || []).length;
 
 // Native entry with real button text nodes, including the Lit markers.
 let browser;
-before(async()=>{browser=await launchRealBrowser();});
+before(async()=>{browser=await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');});
 after(async()=>browser?.close());
 async function run(tabs){
   const page=await openNativePhrases(browser);
@@ -54,9 +53,11 @@ test('R2-W9：全部 11 个高级设置 Tab 都是简短中文（Logs 不再落�
   }
 });
 
-test('R2-W9：词条表守住 747 行与 0 个 !important', () => {
-  const text = read('ui/injections/laolao-phrases.js');
-  assert.ok(lineCount(text) <= 747, `laolao-phrases.js 超过 747 行（${lineCount(text)}）`);
-  const important = (text.match(/!\s*important/gi) || []).length;
-  assert.equal(important, 0, `laolao-phrases.js 出现了 !important（${important}）`);
+test('R2-W9：产品不再携带旧词条表，保持 0 行、0 个 !important', () => {
+  const retired='ui/injections/'+'laolao-phrases.js';
+  assert.equal(fs.existsSync(path.join(ROOT,retired)),false);
+  const health=JSON.parse(read('tools/health/baseline.json'));
+  assert.equal(Object.hasOwn(health.injections,retired),false);
+  for(const file of ['ui/injections/laolao-head.fragment.html','ui/injections/regions.json'])
+    assert.equal(read(file).includes(path.basename(retired)),false);
 });

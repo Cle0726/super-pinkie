@@ -29,8 +29,9 @@ test.before(async (t) => {
   server = await h.startRealUiServer({...installed, controlUiDir, repoRoot: ROOT, ports: [0]});
   browser = await h.launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
   ({context, page} = await h.openRealScenePage(browser, server.origin, 'home-project', 'day', {withHistory: true}));
-  await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function');
+  await page.waitForFunction(() => typeof window.__pinkieToolKind?.rowCallId === 'function' && typeof window.__laolaoToolStream?.refresh === 'function');
   assert.equal(await page.locator('script[src*="laolao-tool-kind.js"]').count(), 0, 'native API, not legacy script');
+  assert.equal(await page.locator('script[src*="laolao-tool-stream.js"]').count(), 0, 'native tool-stream word table, not legacy script');
 });
 
 // Run pure API assertions inside the actual browser realm. Expected values stay
@@ -159,12 +160,6 @@ function stageTables(TK) {
   const DONE_WORD = vm.runInNewContext('(' + objectAt('DONE_WORD') + ')', ctx);
   return {VERB, DONE_WORD};
 }
-function toolStreamTable() {
-  const window = {addEventListener() {}};
-  const document = {readyState: 'loading', addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; }};
-  vm.runInNewContext(read('ui/injections/laolao-tool-stream.js'), {window, document, location: {search: ''}, URLSearchParams, setTimeout() {}, setInterval() {}});
-  return window.__laolaoToolStream.KIND_CN;
-}
 function runStatusTable() {
   const window = {localStorage: {getItem() { return null; }, setItem() {}, removeItem() {}}};
   const document = {readyState: 'loading', hidden: false, addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; }, documentElement: {dataset: {}}};
@@ -187,7 +182,7 @@ test('A3-4: the four word tables cover the same categories', async () => {
     stage: Object.keys(VERB).filter((k) => PLAN_KINDS.includes(k)),
     stageDone: Object.keys(DONE_WORD).filter((k) => PLAN_KINDS.includes(k)),
     phrases: Object.keys(TK.ING),
-    toolStream: Object.keys(toolStreamTable()),
+    toolStream: await page.evaluate(() => Object.keys(window.__laolaoToolStream.KIND_CN)),
     runStatus: Object.keys(runStatusTable()),
   };
   for (const [name, keys] of Object.entries(tables)) assert.deepEqual([...keys].sort(), [...PLAN_KINDS].sort(), name);
@@ -199,22 +194,23 @@ test('A3-4: the four word tables cover the same categories', async () => {
   assert.equal(DONE_WORD.view(1, 'shot.png'), '看了 shot.png');
 });
 
-test('the stage knows the new tools and head keeps only the actual consumers', () => {
+test('the stage knows the new tools and head keeps only the actual consumers', async () => {
   const stage = read('ui/injections/laolao-cle-stage.js');
   assert.match(stage, /pinkie_sessions: 'manage'/);
   assert.match(stage, /pinkie_models: 'models'/);
   assert.match(stage, /pinkie:tool-trace/);
   const head = read('ui/injections/laolao-head.fragment.html');
   const at = (s) => head.indexOf(s);
-  // During transition the isolated native browser copy omits this script, while the product may retain it.
-  assert.ok(at('laolao-tool-stream.js') > 0);
+  assert.equal(at('laolao-tool-stream.js'), -1, 'native tool stream needs no duplicate Product owner');
   assert.ok(at('laolao-run-status.js') > 0);
   assert.ok(at('laolao-cle-stage.js') > 0);
-  const phrases = read('ui/injections/laolao-phrases.js');
-  assert.match(phrases, /pinkie_sessions:'整理会话'/);
-  assert.match(phrases, /pinkie_models:'看可用模型'/);
-  assert.match(phrases, /metre_memory:'项目记忆'/);
-  assert.match(phrases, /image:'看图片',image_generate:'生成图片'/);
+  assert.equal(await page.locator('script[src*="laolao-phrases.js"]').count(),0);
+  const labels=await page.evaluate(()=>window.__pinkieToolLabels);
+  assert.equal(labels.pinkie_sessions,'整理会话');
+  assert.equal(labels.pinkie_models,'看可用模型');
+  assert.equal(labels.metre_memory,'项目记忆');
+  assert.equal(labels.image,'看图片');
+  assert.equal(labels.image_generate,'生成图片');
 });
 
 test('run status follows Metre sessions too and words a working run by its kind', () => {
@@ -283,6 +279,7 @@ test('retained stage uses the native classifier for a synthetic historical comma
     const p = scene.page;
     await p.waitForFunction(() => window.__pinkieToolKind && window.__laolaoToolStream);
     assert.equal(await p.locator('script[src*="laolao-tool-kind.js"]').count(), 0);
+    assert.equal(await p.locator('script[src*="laolao-tool-stream.js"]').count(), 0);
     // No actual tool is called; the fake gateway supplied a past exec result.
     await p.evaluate(() => window.dispatchEvent(new CustomEvent('pinkie:tool-trace', {
       detail: {callId: 'm5_call_exec_2', trace: {command: 'git push origin HEAD'}},

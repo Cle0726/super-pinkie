@@ -98,9 +98,8 @@ test('reduced motion: no Metre exit, the switch falls back to the previous behav
 });
 
 test('handoff: the Pinkie transition holds its start for the cue and skips most of its lead-in; the fold of the paper collapses with the staff', async t => {
-  const fx = fs.readFileSync(path.join(__dirname, '../ui/injections/laolao-mode-transition-fx.js'), 'utf8');
-  assert.match(fx, /let clock = Math\.max\(0, POP - \(hooks\.intro \?\? POP\)\),/, 'without hooks.intro the clock starts at 0 as before');
-  assert.match(fx, /if \(hooks\.hold\) \{ await hooks\.hold; if \(destroyed\) throw new Error\('aborted'\); \}[\s\S]{0,400}root\.document\.body\.append\(ui\.overlay\);/, 'nothing is shown before the cue');
+  const {assertNativeFxHandoff}=await import('./helpers/native-mode-transition.mjs');
+  await assertNativeFxHandoff(t);
   const {assertNativeExitTransition}=await import('./helpers/metre-transition.mjs');
   await assertNativeExitTransition(t);
   assert.match(source, /if \(metreExit\) \{ try \{ await metreExit\.covered; \} catch \{\} \}[^\n]*\n    return new Promise/, 'without the graphics transition the old overlay still waits for the exit to clear');

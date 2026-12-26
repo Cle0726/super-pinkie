@@ -297,7 +297,9 @@ test('M3 真浏览器（mac2 任务 32）：用户消息的「置顶」不被复
   let browser;
   try { browser = await launchRealBrowser(engine, lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
-  const SKIN = read('ui/injections/laolao-metre-skin.css'), ACTIONS = read('ui/injections/laolao-message-actions.css');
+  const SKIN = read('ui/injections/laolao-metre-skin.css');
+  const {messageActionStyleText} = await import('./helpers/native-message-actions-style.mjs');
+  const ACTIONS = await messageActionStyleText();
   const DOMWATCH = read('ui/injections/laolao-dom-watch.js');
   const filler = '这一段只是占位，让对话够长、要滚很远才到目标。'.repeat(6);
   const userRow = '<div class="pinkie-msg-row pinkie-msg-row--user"><button type="button" class="pinkie-msg-btn" style="width:26px;height:26px">复</button><button type="button" class="pinkie-msg-btn" style="width:26px;height:26px">编</button></div>';

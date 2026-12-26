@@ -1,4 +1,9 @@
-import {test} from 'node:test';
+import {test,before,after} from 'node:test';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {openNativePhrases} from './helpers/native-phrases.mjs';
+let browser;
+before(async()=>{browser=await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');});
+after(async()=>browser?.close());
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -78,17 +83,44 @@ test('first-person rendering keeps code, links, 我们 and idioms, and both copi
   assert.equal(rules(embedded), rules(shared));
 });
 
-test('Metre keeps plain UI localization when switching modes', () => {
-  const phrases = fs.readFileSync(new URL('../ui/injections/laolao-phrases.js', import.meta.url), 'utf8');
-  assert.match(phrases, /const isMetreMode=\(\)=>globalThis\.document\?\.documentElement\?\.getAttribute\?\.\('data-laolao-mode'\)==='metre'/);
-  // Metre keeps plain UI localization ("New messages" → "有新消息"); only changes that would show 碧琪 are dropped.
-  assert.match(phrases, /const blockedInMetre=value=>isMetreMode\(\)&&pinkieWording\.test/);
-  assert.match(phrases, /if\(blockedInMetre\(value\)\|\|node\.nodeValue===value\)return;/);
-  assert.doesNotMatch(phrases, /if \(!node\.nodeValue \|\| !node\.nodeValue\.trim\(\)\) return;\n\s*if \(isMetreMode\(\)\) return;/);
-  assert.match(phrases, /setLocalizedAttribute\(element,'title','问问碧琪'\)/);
-  assert.match(phrases, /translatedNodes/);
-  assert.match(phrases, /translatedAttributes/);
-  assert.match(phrases, /laolao:modechange/);
+test('Metre keeps plain UI localization when switching modes', async () => {
+  const page=await openNativePhrases(browser);
+  try {
+    const snapshot=await page.evaluate(()=>{
+      const root=document.createElement('div');
+      root.innerHTML='<span>New messages</span><button class="shell-chrome-controls__custodian" title="Ask C.le." aria-label="Ask C.le.">Ask C.le.</button>';
+      document.body.append(root);
+      const [plain,ask]=root.children;
+      const text=ask.firstChild;
+      const state=()=>[plain.textContent,text.nodeValue,ask.title,ask.getAttribute('aria-label')];
+      const setMode=mode=>{
+        document.documentElement.setAttribute('data-laolao-mode',mode);
+        window.dispatchEvent(new CustomEvent('laolao:modechange'));
+      };
+      setMode('chat');
+      window.Pinkie.phrases.localizeAddedSubtree(root);
+      const chat=state();
+      setMode('metre');
+      const metre=state();
+      const newPlain=document.createElement('span');
+      newPlain.textContent='New messages';
+      root.append(newPlain);
+      const newAsk=document.createElement('button');
+      newAsk.className='shell-chrome-controls__custodian';
+      newAsk.title='Ask C.le.';
+      newAsk.textContent='Ask C.le.';
+      root.append(newAsk);
+      window.Pinkie.phrases.localizeAddedSubtree(root);
+      const metreNew=[newPlain.textContent,newAsk.textContent,newAsk.title];
+      setMode('chat');
+      return {chat,metre,metreNew,restored:state(),sameNode:ask.firstChild===text};
+    });
+    assert.deepEqual(snapshot.chat,['有新消息','问问碧琪','问问碧琪','问问碧琪']);
+    assert.deepEqual(snapshot.metre,['有新消息','Ask C.le.','Ask C.le.','Ask C.le.']);
+    assert.deepEqual(snapshot.metreNew,['有新消息','Ask C.le.','Ask C.le.']);
+    assert.deepEqual(snapshot.restored,snapshot.chat);
+    assert.equal(snapshot.sameNode,true);
+  }finally{await page.close();}
 });
 
 test('first-person rendering leaves alone what 碧琪 is not saying about herself, and does not repeat the name in one sentence', async () => {

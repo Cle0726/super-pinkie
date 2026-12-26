@@ -58,3 +58,40 @@ export async function localizeSamples(page,samples) {
     }finally{root.remove();}
   },samples);
 }
+
+
+/** Several bindings share the same label element (e.g. Activity's live count).
+ * Assert every comment and text node survives both localization and a Lit-like
+ * subsequent count write, so the test detects a destructive textContent rewrite.
+ */
+export async function localizeBindings(page, chain, values, updateIndex, updatedValue) {
+  return page.evaluate(({chain, values, updateIndex, updatedValue})=>{
+    const root=document.createElement('div');
+    document.body.append(root);
+    try {
+      let current=root;
+      for(const [tag,classes] of chain) {
+        const child=document.createElement(tag);
+        child.className=classes;
+        current.append(child);
+        current=child;
+      }
+      const bindings=values.map(value=>{
+        const start=document.createComment('lit-start'),end=document.createComment('lit-end');
+        const node=document.createTextNode(value);
+        current.append(start,node,end);
+        return {start,node,end};
+      });
+      const read=()=>bindings.map(({start,node,end})=>{
+        if(node.parentNode!==current||start.parentNode!==current||end.parentNode!==current||
+          start.nextSibling!==node||node.nextSibling!==end) throw Error('native localization destroyed a Lit binding');
+        return node.nodeValue;
+      });
+      window.Pinkie.phrases.localizeAddedSubtree(root);
+      const first=read();
+      bindings[updateIndex].node.nodeValue=updatedValue;
+      window.Pinkie.phrases.localizeAddedSubtree(root);
+      return {first,updated:read()};
+    } finally {root.remove();}
+  },{chain,values,updateIndex,updatedValue});
+}

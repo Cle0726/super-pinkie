@@ -6,11 +6,13 @@ import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
 
+import {learningStageStyle} from '../study-desk/learning-stage-style.mjs';
+
 const args = process.argv.slice(2), at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
 fs.mkdirSync(out, {recursive: true});
 const read = (name) => fs.readFileSync(fileURLToPath(new URL(`../../ui/injections/${name}`, import.meta.url)), 'utf8');
-const css = read('laolao-learning-stage.css'), buddy = read('laolao-companion.css');
+const css = await learningStageStyle(), buddy = read('laolao-companion.css');
 const html = `<!doctype html><meta charset="utf-8"><style>${css}\n${buddy}
 body{margin:0;background:#f8f0f5;font-family:sans-serif}.fixture{position:relative;margin:80px auto;width:min(90%,900px)}
 .laolao-learning-stage{position:relative}.agent-chat__composer-shell{position:relative;height:70px;background:white;border:1px solid #d8bdce;border-radius:16px}
