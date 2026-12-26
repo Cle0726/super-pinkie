@@ -3,21 +3,22 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {createLinkServer, createRelay, openStore} from '../services/cloud-link/server.mjs';
-import {mint, PLANS} from '../services/cloud-link/membership.mjs';
+import {mint, PLANS, writeShared} from '../services/cloud-link/membership.mjs';
 
 const {WebSocketServer} = createRequire(import.meta.url)('ws');
 const TOKEN = 'alice-access-token-0123456789', ADMIN = 'admin-access-token-0123456789';
 const START = Date.UTC(2027, 2, 1, 4);
 
 async function rig(t, {admin = {token: ADMIN, userId: 1}} = {}) {
-  const subs = [], clock = {now: START}, trouble = {bind: ''};
+  const subs = [], clock = {now: START}, trouble = {bind: ''}, titles = [...PLANS.map(plan => plan.title), 'pinkie-max-long', 'someone-else'];
   const fetchImpl = async (url, init) => {
     const at = `${init.method} ${new URL(url).pathname}`, token = init.headers.Authorization.slice(7);
     const reply = (data, status = 200) => ({ok: status < 300, status, text: async () => JSON.stringify({success: status < 300, data})});
     if (at === 'GET /api/user/self') return token === TOKEN ? reply({id: 7, username: 'alice', status: 1}) : reply(null, 401);
     // 管理接口只认管理员，用户自己的令牌不许流到这里。
     if (token !== ADMIN || init.headers['New-Api-User'] !== '1') return reply(null, 401);
-    if (at === 'GET /api/subscription/admin/plans') return reply(PLANS.map((plan, i) => ({plan: {id: i + 1, title: plan.title}})));
+    if (at === 'GET /api/user/') return reply({items: [{id: 1}, {id: 7}], total: 2});
+    if (at === 'GET /api/subscription/admin/plans') return reply(titles.map((title, i) => ({plan: {id: i + 1, title}})));
     if (at === 'GET /api/subscription/admin/users/7/subscriptions') return reply(subs.map(subscription => ({subscription})));
     if (at === 'POST /api/subscription/admin/users/7/subscriptions') {
       if (trouble.bind === 'refuse') return reply(null, 400);
@@ -36,7 +37,7 @@ async function rig(t, {admin = {token: ADMIN, userId: 1}} = {}) {
     const res = await fetch(`http://127.0.0.1:${port}/pinkie/v1${path}`, {method, headers: {Authorization: `Bearer ${token}`, ...(body ? {'Content-Type': 'application/json'} : {})}, body: body && JSON.stringify(body)});
     return {status: res.status, body: await res.json()};
   };
-  return {call, subs, store, clock, trouble, redeem: code => call('POST', '/membership/redeem', {code})};
+  return {call, subs, store, clock, trouble, titles, redeem: code => call('POST', '/membership/redeem', {code})};
 }
 
 test('everyone starts on the free plan, once', async t => {
@@ -85,6 +86,22 @@ test('a code is not lost when the relay refuses, nor given back when it only fel
   assert.equal((await r.redeem(code)).body.error.code, 'USED_CODE');
 });
 
+test('what the console changes shows up: free tier off, models listed, multiples and payment', async t => {
+  const r = await rig(t), [code] = mint(r.store.db, 'plus');
+  writeShared(r.store.db, 'free.auto', false);
+  const closed = await r.call('GET', '/membership');
+  assert.deepEqual([closed.status, closed.body.error.code, r.subs.length], [403, 'NO_PLAN', 0]);
+  writeShared(r.store.db, 'tier.models', {plus: ['新模型']});
+  writeShared(r.store.db, 'payment', {enabled: true, methods: [{name: '支付宝', account: 'a', note: '', qr: ''}]});
+  const opened = (await r.redeem(code)).body;
+  assert.equal(opened.plan, 'plus');
+  assert.deepEqual(opened.plans.find(plan => plan.id === 'plus').models, ['新模型']);
+  assert.equal(opened.payment[0].name, '支付宝');
+  // 开通过的人到期后照样回免费档。
+  r.clock.now += 31 * 86_400_000;
+  assert.equal((await r.call('GET', '/membership')).body.plan, 'free');
+});
+
 test('guessing, strangers and a service without an administrator', async t => {
   const r = await rig(t);
   for (let i = 0; i < 5; i++) assert.equal((await r.redeem('PINKIE-AAAA-BBBB-CCCC-DDDD')).status, 404);
@@ -94,4 +111,21 @@ test('guessing, strangers and a service without an administrator', async t => {
   const off = await rig(t, {admin: null});
   assert.equal((await off.call('GET', '/membership')).status, 503);
   assert.equal((await off.call('GET', '/me')).status, 200);
+});
+
+test('a plan made after the service started is still recognised', async t => {
+  const r = await rig(t), seconds = START / 1000;
+  assert.equal((await r.call('GET', '/membership')).body.plan, 'free');
+  r.titles.push('pinkie-pro-long');
+  r.subs.push({plan_id: r.titles.length, status: 'active', amount_total: 1000, amount_used: 0, end_time: seconds + 3650 * 86400, next_reset_time: seconds + 86400});
+  assert.equal((await r.call('GET', '/membership')).body.plan, 'pro');
+});
+
+test('a long-term plan set in the console counts as its tier', async t => {
+  const r = await rig(t), seconds = START / 1000;
+  r.subs.push({plan_id: 5, status: 'active', amount_total: 1000, amount_used: 10, end_time: seconds + 3650 * 86400, next_reset_time: seconds + 86400});
+  r.subs.push({plan_id: 6, status: 'active', amount_total: 1000, amount_used: 0, end_time: seconds + 86400, next_reset_time: 0});
+  const {body} = await r.call('GET', '/membership');
+  assert.equal(body.plan, 'max');
+  assert.equal(r.subs.length, 2);
 });

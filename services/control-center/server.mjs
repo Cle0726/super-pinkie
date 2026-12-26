@@ -1,0 +1,414 @@
+// Super Pinkie 中控台：会员、兑换码、模型线路、号池、记录、服务。接口约定见同目录 README.md。
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import {statfs} from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {PLANS, mint, prepare} from '../cloud-link/membership.mjs';
+import {mintInvite, prepareInvites} from '../cloud-link/signup.mjs';
+import {MailError, sendTest} from './mail.mjs';
+import {HttpError, bad, createRelay} from './relay.mjs';
+import {awsPool, createPools, gptPool, workbuddyPool} from './pools.mjs';
+import {withWorkbuddy} from './workbuddy-transfer.mjs';
+import {createCore, createPlatforms} from './platforms.mjs';
+import {createRelayPlatforms} from './relay-platforms.mjs';
+import {createSettings} from './settings.mjs';
+import {qoderPool} from './qoder.mjs';
+
+const BASE = '/console/', SESSION_MS = 12 * 3600_000, COOKIE = 'pinkie_console';
+const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon'};
+const HEADERS = {'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Cross-Origin-Opener-Policy': 'same-origin',
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"};
+const sha256 = value => crypto.createHash('sha256').update(value).digest('hex');
+const planName = id => PLANS.find(plan => plan.id === id)?.name ?? id;
+const text = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) : '');
+const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+const newPassword = () => Array.from({length: 14}, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
+
+export function createConsole({db, links, relay, pools, platforms = null, core = null, sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
+  db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
+    CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT NOT NULL, until INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS acts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS notes (hash TEXT PRIMARY KEY, note TEXT NOT NULL);`);
+  prepare(links);
+  prepareInvites(links);
+  links.exec('PRAGMA busy_timeout = 5000');
+  const settings = createSettings({relay, core, db, links, linkReady});
+  const hits = new Map();
+  function throttle(key, limit) {
+    const minute = Math.floor(now() / 60_000), hit = hits.get(key);
+    if (hits.size > 5000) hits.clear();
+    if (hit?.minute === minute) { if (++hit.count > limit) throw new HttpError(429, 'RATE_LIMITED', '请求太频繁，请稍后再试。'); }
+    else hits.set(key, {minute, count: 1});
+  }
+  const cookieOf = req => new RegExp(`(?:^|; )${COOKIE}=([\\w-]{43})(?:;|$)`).exec(req.headers.cookie || '')?.[1];
+  const cookie = (value, seconds) => `${COOKIE}=${value}; Path=${BASE}; HttpOnly; Secure; SameSite=Strict; Max-Age=${seconds}`;
+  function who(req) {
+    const token = cookieOf(req), row = token && db.prepare('SELECT name, until FROM sessions WHERE hash = ?').get(sha256(token));
+    if (!row || row.until <= now()) throw new HttpError(401, 'UNAUTHORIZED', '请先登录。');
+    return row.name;
+  }
+  const act = (name, what) => { db.prepare('INSERT INTO acts (at, who, what) VALUES (?, ?, ?)').run(now(), name, what); };
+
+  async function readBody(req, limit = 32_768) {
+    if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) throw new HttpError(415, 'BAD_TYPE', '只接受 JSON。');
+    const chunks = []; let size = 0;
+    for await (const chunk of req) { size += chunk.length; if (size > limit) throw new HttpError(413, 'TOO_LARGE', '内容太大。'); chunks.push(chunk); }
+    let body; try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw bad('JSON 格式不对。'); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad('JSON 格式不对。');
+    return body;
+  }
+
+  async function overview() {
+    const [members, rows, all] = await Promise.all([relay.members(), relay.usage(7), platforms ? platforms.all().then(state => { if (state.message) throw new HttpError(503, 'CORE_DOWN', state.message); return state.platforms; }).catch(error => ({message: error.message})) : pools.all()]), week = relay.byDay(rows), today = week.at(-1);
+    const byPlan = Object.fromEntries(PLANS.map(plan => [plan.id, members.filter(member => member.plan === plan.id).length])), alerts = [];
+    if (platforms) {
+      if (!Array.isArray(all)) alerts.push({level: 'bad', text: all.message || '平台内核没有回应。', page: 'pools'});
+      else for (const item of all) {
+        const on = item.total - item.off;
+        if (item.kind === 'custom' || !item.total) continue;
+        if (!item.ready) alerts.push({level: 'bad', text: on && item.expired === on ? `${item.name} 登录全部失效` : `${item.name} 没有可用的账号`, page: 'pools'});
+        else if (item.expired) alerts.push({level: 'warn', text: `${item.name} 有 ${item.expired} 个账号要重新登录`, page: 'pools'});
+      }
+    } else for (const pool of all) {
+      const on = pool.accounts.filter(account => account.enabled);
+      if (!pool.accounts.length) continue;
+      if (!on.some(account => account.state === 'ready')) alerts.push({level: 'bad', text: on.length && on.every(account => account.state === 'expired') ? `${pool.name} 号池登录全部失效` : `${pool.name} 号池没有可用的账号`, page: 'pools'});
+      else if (on.some(account => account.state === 'expired')) alerts.push({level: 'warn', text: `${pool.name} 有 ${on.filter(account => account.state === 'expired').length} 个账号要重新登录`, page: 'pools'});
+    }
+    const full = members.filter(member => member.enabled && member.usedPercent >= 100), bare = members.filter(member => member.enabled && !member.plan);
+    const line = settings.valueById('alert.percent'), near = members.filter(member => member.enabled && member.usedPercent >= line && member.usedPercent < 100);
+    if (full.length) alerts.push({level: 'warn', text: `${full.length} 位会员本周用量已用完`, page: 'members'});
+    if (near.length) alerts.push({level: 'warn', text: `${near.length} 位会员本周用量超过 ${line}%`, page: 'members'});
+    if (bare.length) alerts.push({level: 'warn', text: `${bare.length} 位会员还没有档位`, page: 'members'});
+    return {members: {total: members.length, active7d: members.filter(member => member.lastSeenAt > now() - 7 * 86400_000).length, byPlan}, today: {requests: today.requests, tokens: today.tokens, cost: today.cost}, week, models: relay.byModel(rows).slice(0, 8), alerts};
+  }
+
+  function devices(userId) {
+    try { return links.prepare('SELECT name, platform, created_at FROM devices WHERE user_id = ? ORDER BY created_at DESC').all(userId).map(row => ({name: row.name, kind: ['android', 'ios'].includes(row.platform) ? 'phone' : 'desktop', addedAt: row.created_at})); }
+    catch { return []; }
+  }
+  const codeId = hash => hash.slice(0, 16);
+  async function codes() {
+    const notes = new Map(db.prepare('SELECT hash, note FROM notes').all().map(row => [row.hash, row.note]));
+    const rows = links.prepare('SELECT hash, plan, created_at, used_by, used_at FROM codes ORDER BY created_at DESC, rowid DESC LIMIT 1000').all();
+    const names = rows.some(row => row.used_by !== null) ? new Map((await relay.members()).map(member => [member.id, member.username])) : new Map();
+    return rows.map(row => ({id: codeId(row.hash), plan: row.plan, createdAt: row.created_at, usedAt: row.used_at, usedBy: row.used_by === null ? null : names.get(row.used_by) ?? `#${row.used_by}`, note: notes.get(row.hash) ?? ''}));
+  }
+
+  const said = (name, platform, verb, {done, failed}) => { if (done.length) act(name, `${verb} ${platform} ${done.length} 个账号${failed.length ? `，${failed.length} 个没成功` : ''}`); };
+  const platformRoutes = () => [
+    ['GET', 'platforms', () => platforms.all()],
+    ['GET', 'platforms/settings', () => platforms.settings()],
+    ['PATCH', 'platforms/settings', async ({body, name}) => { const next = await platforms.setSettings(body); act(name, `调度方式改为${next.strategy === 'turns' ? '轮流' : '用完一个再换'}`); return next; }],
+    ['POST', 'platforms/import/preview', ({body}) => platforms.previewImport(body.files, body.platform), 4_194_304],
+    ['POST', 'platforms/import', async ({body, name}) => { const out = await platforms.importFiles(body.files, {overwrite: body.overwrite === true, platform: body.platform}), updated = out.added.filter(row => row.updated).length; if (out.added.length) act(name, `导入 ${out.added.length} 个账号${updated ? `，覆盖 ${updated} 个` : ''}`); return out; }, 4_194_304],
+    ['POST', 'platforms/export', async ({body, name}) => { const out = await platforms.exportAccounts(body); act(name, `导出 ${out.count} 个账号`); return out; }],
+    ['POST', 'platforms/custom', async ({body, name}) => { const made = await platforms.customCreate(body); act(name, `加平台 ${made.name}`); return made; }, 524_288],
+    ['PATCH', 'platforms/:q', async ({q, body, name}) => { const next = await platforms.customEdit(q, body); act(name, `改平台 ${next.name}`); return next; }, 524_288],
+    ['DELETE', 'platforms/:q', async ({q, name}) => { const gone = await platforms.customRemove(q); act(name, `删平台 ${gone.name}`); return {ok: true}; }],
+    ['GET', 'platforms/:q/accounts', async ({q}) => ({accounts: await platforms.accounts(q)})],
+    ['PATCH', 'platforms/:q/accounts', async ({q, body, name}) => { const out = await platforms.edit(q, body); said(name, await platforms.nameOf(q), body.enabled !== undefined ? (body.enabled ? '启用' : '停用') : body.autoCheckin !== undefined ? (body.autoCheckin ? '打开自动签到' : '关掉自动签到') : '修改', out); return out; }],
+    ['POST', 'platforms/:q/accounts/refresh', ({q, body}) => platforms.refresh(q, body.ids)],
+    ['POST', 'platforms/:q/accounts/remove', async ({q, body, name}) => { const out = await platforms.remove(q, body.ids); said(name, await platforms.nameOf(q), '删除', out); return out; }],
+    ['GET', 'platforms/:q/models', async ({q}) => ({models: await platforms.models(q)})],
+    ['GET', 'platforms/:q/aliases', ({q}) => platforms.aliases(q)],
+    ['PUT', 'platforms/:q/aliases', async ({q, body, name}) => { const next = await platforms.setAliases(q, body.aliases); act(name, `改 ${await platforms.nameOf(q)} 的模型映射`); return next; }],
+    ['POST', 'platforms/:q/accounts/checkin', async ({q, body, name}) => { const out = await platforms.checkin(q, body.ids); said(name, await platforms.nameOf(q), '签到', out); return out; }],
+    ['POST', 'platforms/:q/login', ({q, body}) => platforms.login(q, body.realm)],
+    ['GET', 'platforms/:q/login/:a', ({q, a}) => platforms.loginState(q, a)],
+    ['POST', 'platforms/:q/login/:a/callback', ({q, a, body}) => platforms.loginBack(q, a, body.url)],
+    ['POST', 'channels', async ({body, name}) => {
+      const platform = String(body.platform ?? ''), title = text(body.name, 60), models = modelList(body.models), tiers = planList(body.plans);
+      if (!title) throw bad('给线路起个名字。');
+      const pool = platforms.legacy(platform);
+      if (pool && !pool.models) throw new HttpError(501, 'NOT_SUPPORTED', '这个平台的线路不能在这里建。');
+      const offered = new Set(await platforms.models(platform)), strange = models.filter(model => !offered.has(model));
+      if (strange.length) throw bad(`这个平台没有 ${strange.slice(0, 3).join('、')}。`);
+      const row = await relay.createChannel({name: title, models, plans: tiers, base: pool?.gateway ?? platforms.gateway?.(platform) ?? gateway, key: pool?.key ?? await platforms.gatewayKey(platform), selfUse: Boolean(pool?.selfUse ?? platforms.selfUse?.(platform))});
+      act(name, `建线路 ${title}：${tiers.length ? tiers.map(planName).join('、') : '未分级'}，${models.length} 个模型`);
+      // 新线路也要带上总提示词。
+      await settings.syncAll(row.id);
+      return {channel: settings.lineExtra(row), unpriced: await relay.unpriced(models)};
+    }],
+  ];
+  function planList(list) { if (!Array.isArray(list) || list.some(id => !PLANS.some(plan => plan.id === id))) throw bad('档位不对。'); return PLANS.map(plan => plan.id).filter(id => list.includes(id)); }
+  function modelList(list) {
+    if (!Array.isArray(list)) throw bad('模型列表不对。');
+    const models = [...new Set(list.map(item => (typeof item === 'string' ? item.trim() : '')).filter(Boolean))];
+    if (!models.length || models.length > 200 || models.some(item => item.length > 120 || /[\u0000-\u001f\u007f,]/.test(item))) throw bad('模型名不对，至少留一个。');
+    return models;
+  }
+
+  const inviteView = row => ({id: codeId(row.hash), tail: row.tail, room: row.room, used: row.used, note: row.note, enabled: row.enabled === 1, createdAt: row.created_at});
+  const inviteRow = x => { const row = links.prepare('SELECT * FROM invites WHERE substr(hash, 1, 16) = ?').get(x); if (!row) throw new HttpError(404, 'NOT_FOUND', '没有这个邀请码。'); return row; };
+  async function signup() {
+    const o = await relay.options(), mail = {host: o.get('SMTPServer') || '', port: Number(o.get('SMTPPort')) || 465, account: o.get('SMTPAccount') || '', from: o.get('SMTPFrom') || ''};
+    return {open: o.get('RegisterEnabled') === 'true' && o.get('EmailVerificationEnabled') === 'true', mailReady: Boolean(mail.host && mail.account), mail};
+  }
+  const mailbox = value => { const address = text(value, 100); if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address)) throw bad('邮箱地址不对。'); return address; };
+  async function setMail(body, name) {
+    const host = text(body.host, 200).toLowerCase(), port = Number(body.port), account = text(body.account, 200), password = String(body.password ?? '');
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(host) || !/[a-z]/.test(host)) throw bad('发信服务器地址不对。');
+    if (![465, 587, 2525].includes(port)) throw bad('端口用 465 或 587。');
+    if (!account || /\s/.test(account)) throw bad('请填写发信账号。');
+    if (!password || password.length > 500 || /[\r\n\0]/.test(password)) throw bad('请填写发信密码。');
+    const from = mailbox(body.from || account), to = mailbox(body.testTo);
+    try { await sendMail({host, port, account, password, from, to}); }
+    catch (error) { throw new HttpError(400, 'MAIL_FAILED', error instanceof MailError ? error.message : '测试邮件没发出去。'); }
+    await relay.setOptions([['EmailProvider', 'smtp'], ['SMTPServer', host], ['SMTPPort', String(port)], ['SMTPSSLEnabled', String(port === 465)], ['SMTPStartTLSEnabled', String(port !== 465)], ['SMTPAccount', account], ['SMTPFrom', from], ['SMTPToken', password]]);
+    act(name, `改发信设置：${host}`);
+    return signup();
+  }
+
+  const flag = value => { if (typeof value !== 'boolean') throw bad('enabled 不对。'); return value; };
+  const routes = [
+    ['GET', 'session', ({name}) => ({user: {name}})],
+    ['GET', 'overview', overview],
+    ['GET', 'plans', async () => { const {weekly} = await relay.plans(); return PLANS.map(({id, name, models}) => ({id, name, weekly: weekly[id], models})); }],
+    ['GET', 'settings', () => settings.read()],
+    ['PATCH', 'settings', async ({body, name}) => { const item = await settings.write(body.id, body.value); act(name, `设置 ${item.label} → ${item.value === null ? '跟全局' : item.value === true ? '开' : item.value === false ? '关' : item.value}`); return item; }],
+    ['GET', 'tiers', () => settings.tiers()],
+    ['PATCH', 'tiers/:t', async ({t, body, name}) => { const tier = await settings.setTier(t, body); act(name, `改${planName(t)}档：${[body.weekly !== undefined ? `周额度 $${tier.weekly}` : '', body.models !== undefined ? '可用模型说明' : ''].filter(Boolean).join('、')}`); return tier; }],
+    ['POST', 'tiers/:t/apply', async ({t, name}) => { const out = await settings.applyTier(t); if (out.done) act(name, `${out.done} 位${planName(t)}会员换成新额度`); return out; }],
+    ['GET', 'prices', () => settings.prices()],
+    ['PATCH', 'prices', async ({body, name}) => { const row = await settings.setPrice({...body, model: text(body.model, 120)}); act(name, `${body.restore ? '恢复' : '改'} ${row.model} 价格`); return row; }],
+    ['GET', 'prompt', () => settings.prompt()],
+    ['PUT', 'prompt', async ({body, name}) => { const out = await settings.setPrompt(body); act(name, out.enabled ? `打开预设提示词（${out.applied}/${out.lines} 条线路）` : '关闭预设提示词'); return out; }, 65_536],
+    ['GET', 'payment', () => settings.payment()],
+    ['PUT', 'payment', async ({body, name}) => { const out = await settings.setPayment(body); act(name, `改收款方式（${out.enabled ? '开' : '关'}，${out.methods.length} 种）`); return out; }, 2_200_000],
+    ['GET', 'members', () => relay.members()],
+    ['GET', 'members/:n', async ({n}) => ({...await relay.detail(n), devices: devices(n)})],
+    ['POST', 'members', async ({body, name}) => {
+      const username = text(body.username, 40), displayName = text(body.displayName, 40) || username, plan = String(body.plan ?? 'free');
+      if (!/^[A-Za-z0-9_.-]{3,20}$/.test(username)) throw bad('账号名用 3 到 20 个字母、数字、点、横线或下划线。');
+      if (body.term !== undefined && body.term !== 'month' && body.term !== 'forever') throw bad('时长只能是 month 或 forever。');
+      // 套餐没建好就先不建账号，免得留下半个会员。
+      await relay.planFor(plan, body.term === 'forever');
+      const password = newPassword(), id = await relay.create({username, displayName, password});
+      act(name, `新建会员 ${username}`);
+      await relay.setPlan(id, plan, body.term === 'forever');
+      act(name, `${username} 设为 ${planName(plan)}`);
+      return {member: await relay.one(id), password};
+    }],
+    ['PATCH', 'members/:n', async ({n, body, name}) => {
+      const {username} = await relay.person(n);
+      if (body.displayName !== undefined) { const shown = text(body.displayName, 40); if (!shown) throw bad('名字不能空。'); await relay.setUser(n, {display_name: shown}); act(name, `${username} 改名为 ${shown}`); }
+      if (body.plan !== undefined || body.term !== undefined) {
+        if (body.term !== undefined && body.term !== 'month' && body.term !== 'forever') throw bad('时长只能是 month 或 forever。');
+        const plan = body.plan ?? (await relay.one(n)).plan ?? 'free';
+        const long = body.term === 'forever';
+        await relay.setPlan(n, plan, long, {renew: body.term !== undefined});
+        act(name, body.plan === undefined && body.term === 'month' && plan !== 'free'
+          ? `${username} 续一个月（${planName(plan)}）`
+          : `${username} 设为 ${planName(plan)}${plan !== 'free' && long ? '（长期）' : ''}`);
+      }
+      if (body.enabled !== undefined) { await relay.setEnabled(n, flag(body.enabled)); act(name, `${body.enabled ? '启用' : '停用'} ${username}`); }
+      return relay.one(n);
+    }],
+    ['POST', 'members/:n/reset', async ({n, name}) => { const {username} = await relay.person(n); await relay.reset(n); act(name, `重置 ${username} 本周用量`); return relay.one(n); }],
+    ['GET', 'codes', codes],
+    ['POST', 'codes', ({body, name}) => {
+      const note = text(body.note, 60);
+      let made; try { made = mint(links, String(body.plan ?? ''), Number(body.count ?? 1), now()); } catch (error) { throw bad(`${error.message}。`); }
+      if (note) for (const code of made) db.prepare('INSERT OR REPLACE INTO notes (hash, note) VALUES (?, ?)').run(sha256(code.replace(/^PINKIE-|-/g, '')), note);
+      act(name, `开 ${made.length} 个 ${planName(body.plan)} 兑换码${note ? `（${note}）` : ''}`);
+      return {codes: made};
+    }],
+    ['DELETE', 'codes/:x', ({x, name}) => {
+      const row = links.prepare('SELECT hash, plan, used_by FROM codes WHERE substr(hash, 1, 16) = ?').get(x);
+      if (!row) throw new HttpError(404, 'NOT_FOUND', '没有这个兑换码。');
+      if (row.used_by !== null || links.prepare('DELETE FROM codes WHERE hash = ? AND used_by IS NULL').run(row.hash).changes !== 1) throw new HttpError(409, 'USED_CODE', '用过的兑换码不能删。');
+      db.prepare('DELETE FROM notes WHERE hash = ?').run(row.hash);
+      act(name, `删掉 1 个没用过的 ${planName(row.plan)} 兑换码`);
+      return {ok: true};
+    }],
+    ['GET', 'signup', signup],
+    ['PATCH', 'signup', async ({body, name}) => {
+      const open = flag(body.open);
+      if (open && !(await signup()).mailReady) throw new HttpError(409, 'NO_MAIL', '先填好发信设置，用户才能收到验证码。');
+      // 开的时候先开验证再开注册，关的时候反过来：任何时刻都没有不用验证码的注册。
+      const steps = [['EmailVerificationEnabled', 'true'], ['RegisterEnabled', String(open)]];
+      await relay.setOptions(steps);
+      act(name, open ? '开放注册' : '关闭注册');
+      return signup();
+    }],
+    ['PUT', 'signup/mail', ({body, name}) => { throttle('mail-test', 6); return setMail(body, name); }],
+    ['GET', 'invites', () => links.prepare('SELECT * FROM invites ORDER BY created_at DESC, rowid DESC LIMIT 1000').all().map(inviteView)],
+    ['POST', 'invites', ({body, name}) => {
+      const note = text(body.note, 60), room = Number(body.room ?? 1);
+      let code; try { code = mintInvite(links, {room, note}, now()); } catch (error) { throw bad(`${error.message}。`); }
+      act(name, `开邀请码，可用 ${room} 人${note ? `（${note}）` : ''}`);
+      return {code};
+    }],
+    ['PATCH', 'invites/:x', ({x, body, name}) => { const row = inviteRow(x), on = flag(body.enabled); links.prepare('UPDATE invites SET enabled = ? WHERE hash = ?').run(on ? 1 : 0, row.hash); act(name, `${on ? '启用' : '停用'}邀请码 …${row.tail}`); return inviteView({...row, enabled: on ? 1 : 0}); }],
+    ['GET', 'invites/:x/people', ({x}) => links.prepare('SELECT username, at FROM joined WHERE invite = ? ORDER BY at DESC').all(inviteRow(x).hash).map(row => ({username: row.username, at: row.at}))],
+    ['GET', 'channels', async () => (await relay.channels()).map(settings.lineExtra)],
+    ['PATCH', 'channels/:n', async ({n, body, name}) => {
+      const change = {};
+      if (body.enabled !== undefined) change.enabled = flag(body.enabled);
+      if (body.plans !== undefined) change.plans = planList(body.plans);
+      if (body.models !== undefined) change.models = modelList(body.models);
+      const {savePrompt, ...extra} = await settings.line(n, {...body, models: change.models});
+      Object.assign(change, extra);
+      if (!Object.keys(change).length && savePrompt === undefined) throw bad('没有要改的内容。');
+      let row = await relay.setChannel(n, change);
+      if (savePrompt !== undefined) settings.savePrompt(n, savePrompt);
+      // 换了档位或提示词，线路上带的那份跟着换。
+      if (savePrompt !== undefined || change.plans !== undefined) {
+        const [failed] = await settings.syncAll(n);
+        if (failed) throw new HttpError(502, 'NOT_APPLIED', `提示词没写进去：${failed.message}`);
+        row = (await relay.channels()).find(item => item.id === n);
+      }
+      const notes = [];
+      if (change.priority !== undefined || change.weight !== undefined) notes.push(`优先级 ${row.priority} 权重 ${row.weight}`);
+      if (change.maxOutput !== undefined) notes.push(change.maxOutput ? `回复最长 ${change.maxOutput}` : '回复长度不限');
+      if (change.mapping !== undefined) notes.push(`模型路由(${change.mapping.length})`);
+      if (savePrompt !== undefined) notes.push(savePrompt === null ? '提示词跟全局' : '单独的提示词');
+      if (change.enabled !== undefined) notes.push(change.enabled ? '启用' : '停用');
+      if (change.plans !== undefined) notes.push(`分级→${change.plans.length ? change.plans.map(planName).join('、') : '无'}`);
+      if (change.models !== undefined) notes.push(`模型(${change.models.length})`);
+      act(name, `改线路 ${row.name}：${notes.join('，')}`);
+      return settings.lineExtra(row);
+    }],
+    ['POST', 'channels/:n/test', ({n, body}) => relay.testChannel(n, text(body.model, 100))],
+    ...(platforms ? platformRoutes() : []),
+    ['GET', 'pools', () => pools.all()],
+    ['PATCH', 'pools/:p/accounts/:a', async ({p, a, body, name}) => { const row = await pools.setEnabled(p, a, flag(body.enabled)); act(name, `${body.enabled ? '启用' : '停用'} ${p} 账号 ${row.name}`); return row; }],
+    ['POST', 'pools/:p/accounts/:a/refresh', ({p, a}) => pools.refresh(p, a)],
+    ['POST', 'pools/:p/login', ({p}) => pools.login(p)],
+    ['GET', 'pools/:p/login/:a', ({p, a}) => pools.loginState(p, a)],
+    ['GET', 'logs', ({query}) => {
+      const before = Number(query.get('before')) || 0, member = Number(query.get('member')) || 0;
+      if (query.get('kind') !== 'admin') return relay.logs({before, member});
+      const rows = db.prepare('SELECT id, at, who, what FROM acts WHERE ? = 0 OR id < ? ORDER BY id DESC LIMIT 51').all(before, before);
+      return {items: rows.slice(0, 50), next: rows.length > 50 ? rows[49].id : null};
+    }],
+    ['GET', 'services', services],
+  ].map(([method, shape, run, limit]) => ({method, run, limit, pattern: new RegExp(`^${shape.replace(/:n/g, '(?<n>[1-9]\\d{0,9})').replace(/:x/g, '(?<x>[0-9a-f]{16})').replace(/:t/g, '(?<t>free|plus|pro|max)').replace(/:p/g, '(?<p>[a-z]{1,20})').replace(/:q/g, '(?<q>[a-z][a-z0-9-]{0,39})').replace(/:a/g, '(?<a>[\\w.@-]{1,120})')}$`)}));
+
+  async function api(req, res, url) {
+    const at = url.pathname.slice(`${BASE}api/`.length), ip = String(req.headers['x-real-ip'] || req.socket.remoteAddress || '');
+    throttle(`ip:${ip}`, 600);
+    if (req.method !== 'GET' && req.headers['x-pinkie-console'] !== '1') throw new HttpError(403, 'FORBIDDEN', '请从中控台页面操作。');
+    if (at === 'session' && req.method === 'POST') {
+      throttle(`login:${ip}`, 8);
+      const body = await readBody(req), username = text(body.username, 100), password = String(body.password ?? '');
+      if (!username || !password) throw bad('请填写账号和密码。');
+      const user = await relay.signIn(username, password), token = crypto.randomBytes(32).toString('base64url');
+      db.prepare('DELETE FROM sessions WHERE until <= ?').run(now());
+      db.prepare('INSERT INTO sessions (hash, name, until) VALUES (?, ?, ?)').run(sha256(token), user.name, now() + SESSION_MS);
+      act(user.name, '登录中控台');
+      res.setHeader('Set-Cookie', cookie(token, SESSION_MS / 1000));
+      return {user: {name: user.name}};
+    }
+    if (at === 'session' && req.method === 'DELETE') {
+      db.prepare('DELETE FROM sessions WHERE hash = ?').run(sha256(cookieOf(req) ?? ''));
+      res.setHeader('Set-Cookie', cookie('', 0));
+      return {ok: true};
+    }
+    const name = who(req);
+    for (const {method, pattern, run, limit} of routes) {
+      const found = method === req.method && pattern.exec(at);
+      if (!found) continue;
+      const {n, ...params} = found.groups ?? {};
+      return run({...params, ...(n ? {n: Number(n)} : {}), name, query: url.searchParams, body: req.method === 'GET' || req.method === 'DELETE' ? {} : await readBody(req, limit)});
+    }
+    throw new HttpError(404, 'NOT_FOUND', '没有这个接口。');
+  }
+
+  async function assetVersion() {
+    const names = (await fs.readdir(root, {recursive: true, withFileTypes: true})).filter(item => item.isFile()).map(item => path.join(item.parentPath, item.name)).sort();
+    return sha256(Buffer.concat(await Promise.all(names.map(name => fs.readFile(name))))).slice(0, 12);
+  }
+
+  async function page(req, res, url) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'BAD_METHOD', '不支持。');
+    let wanted; try { wanted = decodeURIComponent(url.pathname.slice(BASE.length)); } catch { throw new HttpError(404, 'NOT_FOUND', '没有这个页面。'); }
+    // 脚本和样式的地址带内容版本：更新以后马上换新地址，不会拿到浏览器或 CDN 里存着的旧文件。
+    wanted = wanted.replace(/^v-[0-9a-f]{12}\//, '');
+    const file = path.resolve(root, wanted || 'index.html'), type = TYPES[path.extname(file).toLowerCase()];
+    if (!file.startsWith(path.resolve(root) + path.sep) || !type || wanted.split('/').some(part => part.startsWith('.'))) throw new HttpError(404, 'NOT_FOUND', '没有这个页面。');
+    let data; try { data = await fs.readFile(file); } catch { throw new HttpError(404, 'NOT_FOUND', '没有这个页面。'); }
+    if (file === path.resolve(root, 'index.html')) data = Buffer.from(data.toString('utf8').replace(/((?:src|href)=")(?=(?:js|css)\/)/g, `$1v-${await assetVersion()}/`));
+    const etag = `"${sha256(data).slice(0, 32)}"`;
+    res.writeHead(req.headers['if-none-match'] === etag ? 304 : 200, {...HEADERS, 'Content-Type': type, 'Cache-Control': 'private, no-cache', ETag: etag});
+    res.end(req.method === 'HEAD' || req.headers['if-none-match'] === etag ? undefined : data);
+  }
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url, 'http://local');
+      if (url.pathname === '/health') { db.prepare('SELECT 1').get(); res.end('ok'); return; }
+      if (url.pathname === BASE.slice(0, -1)) { res.writeHead(308, {Location: BASE}); res.end(); return; }
+      if (!url.pathname.startsWith(BASE)) throw new HttpError(404, 'NOT_FOUND', '没有这个页面。');
+      if (!url.pathname.startsWith(`${BASE}api/`)) return await page(req, res, url);
+      const body = JSON.stringify(await api(req, res, url));
+      res.writeHead(200, {...HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
+      res.end(body);
+    } catch (error) {
+      const known = error instanceof HttpError;
+      if (!known) log('console error', error?.name, error?.message);
+      if (res.headersSent) { res.destroy(); return; }
+      res.writeHead(known ? error.status : 500, {...HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
+      res.end(JSON.stringify({error: {code: known ? error.code : 'INTERNAL', message: known ? error.message : '出了点问题，请稍后再试。'}}));
+    }
+  });
+  server.requestTimeout = 90_000;
+  return {server, close: () => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); })};
+}
+
+// 服务是否活着，就看它答不答话。
+export function serviceProbe({targets, backupDir, dataDir, fetchImpl = globalThis.fetch, now = Date.now}) {
+  const since = new Map();
+  return async () => {
+    const services = await Promise.all(targets.map(async ({id, name, url}) => {
+      const started = now(); let ok = false, detail = '没有回应';
+      try { const res = await fetchImpl(url, {signal: AbortSignal.timeout(8000)}); ok = res.status < 500; detail = ok ? `${now() - started} 毫秒` : `出错（${res.status}）`; } catch {}
+      const before = since.get(id);
+      if (before?.ok !== ok) since.set(id, {ok, at: now()});
+      return {id, name, ok, since: since.get(id).at, detail};
+    }));
+    const disk = await statfs(dataDir).catch(() => null), meminfo = await fs.readFile('/proc/meminfo', 'utf8').catch(() => '');
+    const free = Number(/MemAvailable:\s+(\d+)/.exec(meminfo)?.[1]) * 1024 || os.freemem();
+    let backupAt = null;
+    for (const name of await fs.readdir(backupDir).catch(() => [])) backupAt = Math.max(backupAt ?? 0, (await fs.stat(path.join(backupDir, name)).catch(() => ({mtimeMs: 0}))).mtimeMs);
+    return {services, host: {diskPercent: disk ? Math.round((1 - disk.bavail / disk.blocks) * 100) : null, memoryPercent: Math.round((1 - free / os.totalmem()) * 100)}, backupAt: backupAt ? Math.round(backupAt) : null};
+  };
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const env = process.env, token = String(env.RELAY_ADMIN_TOKEN || ''), base = env.RELAY_BASE || 'http://10.88.0.1:3000', hub = env.HUB_BASE || 'http://10.88.0.1:8788';
+  if (!token) { console.error('缺少 RELAY_ADMIN_TOKEN'); process.exit(2); }
+  const qoderBase = env.QODER_BASE || 'http://10.88.0.1:8320', relay = createRelay({base, token, adminId: Number(env.RELAY_ADMIN_ID) || 1, own: [qoderBase]}), dataDir = env.CONSOLE_DATA || '/data';
+  const db = new DatabaseSync(path.join(dataDir, 'console.db')), hubPool = workbuddyPool({base: hub, password: async () => env.HUB_PASSWORD || fs.readFile(env.HUB_PASSWORD_FILE || path.join(dataDir, 'hub-password'), 'utf8')}), aws = awsPool({relay}), qoder = env.QODER_PROXY_KEY ? qoderPool({file: env.QODER_TOKEN_FILE || '/qoder/token', base: qoderBase, key: env.QODER_PROXY_KEY}) : null, coreBase = env.CORE_BASE || 'http://10.88.0.1:8317';
+  const core = env.CORE_PASSWORD ? createCore({base: coreBase, password: env.CORE_PASSWORD}) : null;
+  const linkHealth = env.LINK_URL || 'https://api.cle0726.cv/pinkie/v1/health';
+  let linkSeen = {at: 0, ready: false};
+  const linkReady = async () => {
+    if (Date.now() - linkSeen.at > 30_000) {
+      const body = await fetch(linkHealth, {signal: AbortSignal.timeout(8000)}).then(res => res.json()).catch(() => null);
+      linkSeen = {at: Date.now(), ready: Array.isArray(body?.features) && body.features.includes('console-settings')};
+    }
+    return linkSeen.ready;
+  };
+  // 第二个内核（CodeBuddy、Kiro）没配就当没有
+  const extraBase = env.EXTRA_CORE_BASE || 'http://10.88.0.1:8318', main = core ? createPlatforms({core, db, extra: [hubPool, aws, ...(qoder ? [qoder] : [])]}) : null;
+  const every = main && env.EXTRA_CORE_PASSWORD ? createRelayPlatforms({main, core: createCore({base: extraBase, password: env.EXTRA_CORE_PASSWORD}), db, gateway: extraBase}) : main;
+  const platforms = every && withWorkbuddy(every, hubPool);
+  const app = createConsole({
+    linkReady,
+    relay, db, core, gateway: coreBase, platforms, links: new DatabaseSync(env.LINK_DB || '/link/link.db'),
+    pools: createPools([gptPool({dir: env.GPT_AUTHS || '/gpt'}), hubPool, aws]),
+    services: serviceProbe({dataDir, backupDir: env.BACKUPS || '/backups', targets: [
+      {id: 'relay', name: '中转站', url: `${base}/api/status`}, {id: 'link', name: '手机连接', url: linkHealth},
+      {id: 'gpt', name: '平台内核', url: env.GPT_URL || 'http://10.88.0.1:8317/'}, {id: 'workbuddy', name: 'WorkBuddy 号池', url: `${hub}/health`},
+      {id: 'aws', name: 'AWS 桥', url: env.AWS_URL || 'http://10.88.0.1:18765/v1/models'}, {id: 'site', name: '官网', url: env.SITE_URL || 'https://cle0726.cv/'}]}),
+  });
+  const port = Number(env.PORT) || 8791;
+  app.server.listen(port, () => console.log(`console on ${port}`));
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => app.close().then(() => process.exit(0)));
+}
