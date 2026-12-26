@@ -14,7 +14,8 @@ import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 
 import {bootNativeMetreEngine,metreEngineCss} from './helpers/native-metre-engine.mjs';
 const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
-const css = [read('laolao-metre-skin.css'), read('laolao-metre-board.css'), await metreKeysCss(), await metreEngineCss()].join('\n');
+const {metreBoardCss}=await import('./helpers/native-metre-board.mjs');
+const css = [read('laolao-metre-skin.css'), await metreBoardCss(), await metreKeysCss(), await metreEngineCss()].join('\n');
 // What main had: separator on --metre-line, hover on the keys file's own --mk-hover (6% text over --metre-bg).
 const MAIN = `.pk-eng-menu { --pk-menu-rule: var(--metre-line); --mk-hover: color-mix(in srgb, var(--metre-text) 6%, var(--metre-bg)); }`;
 

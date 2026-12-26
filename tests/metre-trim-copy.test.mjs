@@ -2,10 +2,8 @@ import {bootNativeMetreEngine,metreEngineCss} from './helpers/native-metre-engin
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
-const file = name => fileURLToPath(new URL('../ui/injections/' + name, import.meta.url));
 
 test('引擎浮层、关闭状态设置卡和总谱不渲染说明段落', {timeout: 30000}, async () => {
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
@@ -44,7 +42,7 @@ test('引擎浮层、关闭状态设置卡和总谱不渲染说明段落', {time
     assert.ok(!settings.includes('170MB'));
     assert.ok(!settings.includes('关着时什么都不下载'));
 
-    await page.addScriptTag({path: file('laolao-metre-board.js')});
+    assert.ok(await page.evaluate(()=>!!window.__pinkieMetreBoard),'native board booted with packaged entry');
     await page.evaluate(() => window.__pinkieMetreBoard.open());
     const board = await page.locator('#pk-metre-board').innerText();
     assert.match(board, /总谱/);

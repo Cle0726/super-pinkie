@@ -4,6 +4,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {bootNativeBoard} from './helpers/native-metre-board.mjs';
 
 const file = (name) => fileURLToPath(new URL('../ui/injections/' + name, import.meta.url));
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'webkit';
@@ -15,10 +17,10 @@ async function newTab(browser) {
 <div class="shell" style="display:flex;height:100vh"><aside class="sidebar shell-nav" style="width:260px;flex:none"></aside>
 <main style="flex:1;display:flex;flex-direction:column"><div class="chat-thread" style="flex:1"></div><div class="agent-chat__input" style="height:90px"></div></main></div></body></html>`}));
   await tab.goto(`http://127.0.0.1:${PORT}/chat`);
-  for (const css of ['laolao-metre-board.css', 'laolao-metre-skin.css']) await tab.addStyleTag({path: file(css)});
+  for (const css of ['laolao-metre-skin.css']) await tab.addStyleTag({path: file(css)});
   return tab;
 }
-const loadScripts = (tab) => Promise.all(['laolao-metre-board.js', 'laolao-metre-board-data.js'].map((js) => tab.addScriptTag({path: file(js)})));
+const loadScripts = bootNativeBoard;
 // 骨架和整页文案里旧版式示例留下的痕迹：示例标签、「待接入」说明、SAMPLE 专用类名。
 const sampleTraces = () => document.body.innerHTML.match(/示例\s*·\s*待接入|版式示例|pk-metre-board__sample/g) || [];
 
@@ -45,10 +47,10 @@ async function assertStaticCards(tab, phase) {
 }
 
 test(`只加载总谱骨架时：九张卡都只显示「正在读取」（${engine}）`, {timeout: 30_000}, async () => {
-  const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+  const browser = await launchRealBrowser(engine,playwright());
   try {
     const tab = await newTab(browser);
-    await tab.addScriptTag({path: file('laolao-metre-board.js')});
+    await bootNativeBoard(tab,{hasData:false});
     await tab.evaluate(() => window.__pinkieMetreBoard.open());
     assert.deepEqual(await tab.evaluate(sampleTraces), [], '骨架不该再有版式示例的痕迹');
     await assertStaticCards(tab, 'skeleton');
@@ -56,7 +58,7 @@ test(`只加载总谱骨架时：九张卡都只显示「正在读取」（${eng
 });
 
 test(`没有会话时：显示真的空状态，不是版式示例（${engine}）`, {timeout: 30_000}, async () => {
-  const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+  const browser = await launchRealBrowser(engine,playwright());
   try {
     const tab = await newTab(browser);
     await tab.evaluate(() => {
@@ -71,7 +73,7 @@ test(`没有会话时：显示真的空状态，不是版式示例（${engine}�
 });
 
 test(`数据还没读到时：显示「正在读取」，不是版式示例（${engine}）`, {timeout: 30_000}, async () => {
-  const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+  const browser = await launchRealBrowser(engine,playwright());
   try {
     const tab = await newTab(browser);
     await tab.evaluate(() => {
@@ -79,7 +81,7 @@ test(`数据还没读到时：显示「正在读取」，不是版式示例（${
       window.__laolaoSidebar = {gwRequest: () => new Promise(() => {})};
     });
     await tab.goto(`http://127.0.0.1:${PORT}/chat?session=agent:metre:x`);
-    for (const css of ['laolao-metre-board.css', 'laolao-metre-skin.css']) await tab.addStyleTag({path: file(css)});
+    for (const css of ['laolao-metre-skin.css']) await tab.addStyleTag({path: file(css)});
     await tab.evaluate(() => {
       window.__laolaoSidebar = {gwRequest: () => new Promise(() => {})};
     });
@@ -92,11 +94,11 @@ test(`数据还没读到时：显示「正在读取」，不是版式示例（${
 });
 
 test(`「此刻」不重复「等你」卡标题上的数字（${engine}）`, {timeout: 30_000}, async () => {
-  const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+  const browser = await launchRealBrowser(engine,playwright());
   try {
     const tab = await newTab(browser);
     await tab.goto(`http://127.0.0.1:${PORT}/chat?session=agent:metre:x`);
-    for (const css of ['laolao-metre-board.css', 'laolao-metre-skin.css']) await tab.addStyleTag({path: file(css)});
+    for (const css of ['laolao-metre-skin.css']) await tab.addStyleTag({path: file(css)});
     await tab.evaluate(() => {
       window.__laolaoSidebar = {gwRequest: async (method) => {
         if (method === 'pinkie.metre.memory') return {ok: true, items: []};
