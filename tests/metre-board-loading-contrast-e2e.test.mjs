@@ -4,18 +4,29 @@ import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {bootNativeBoard} from './helpers/native-metre-board.mjs';
 
 const file = (name) => fileURLToPath(new URL('../ui/injections/' + name, import.meta.url));
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'webkit';
 const PORT = 30127;
 
 let browser;
-before(async () => { browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})}); });
+before(async () => { browser = await launchRealBrowser(engine,playwright()); });
 after(async () => { await browser?.close(); });
 
 // 页面里量：文字颜色按祖先透明度叠到背景上，再算对比度。
 const measure = (tab, selector) => tab.evaluate((sel) => {
-  const parse = (c) => { const m = c.match(/[\d.]+/g).map(Number); return {r: m[0], g: m[1], b: m[2], a: m.length > 3 ? m[3] : 1}; };
+  // The compiled native panel uses color-mix(), serialized as color(srgb ...)
+  // by Chromium. Convert its normalized channels to 0–255, keeping the same
+  // alpha compositing and contrast thresholds as the legacy rgb() fixture.
+  const parse = (c) => {
+    const m = c.match(/[\d.]+/g).map(Number);
+    const scale = c.startsWith('color(srgb ') ? 255 : 1;
+    assertColorSyntax(c);
+    return {r: m[0]*scale, g: m[1]*scale, b: m[2]*scale, a: m.length > 3 ? m[3] : 1};
+  };
+  const assertColorSyntax = c => { if (!/^(?:rgba?\(|color\(srgb )/.test(c)) throw Error('Unexpected computed color '+c); };
   const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
   const lum = ({r, g, b}) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
   const over = (fg, bg) => ({r: fg.r * fg.a + bg.r * (1 - fg.a), g: fg.g * fg.a + bg.g * (1 - fg.a), b: fg.b * fg.a + bg.b * (1 - fg.a), a: 1});
@@ -61,23 +72,24 @@ async function openBoard({night, request}) {
 <div class="shell" style="display:flex;height:100vh"><aside class="sidebar shell-nav" style="width:260px;flex:none"></aside>
 <main style="flex:1;display:flex;flex-direction:column"><div class="chat-thread" style="flex:1"></div><div class="agent-chat__input" style="height:90px"></div></main></div></body></html>`}));
   await tab.goto(`http://127.0.0.1:${PORT}/chat?session=agent:metre:contrast`);
-  for (const css of ['laolao-metre-board.css', 'laolao-metre-skin.css']) await tab.addStyleTag({path: file(css)});
   await tab.evaluate((mode) => {
     window.__laolaoSidebar = {gwRequest: (method) => {
       if (mode === 'pending') return new Promise(() => {});                  // 一直没回：正在读取
+      if (mode === 'malformed') return Promise.resolve({});                 // 旧视觉夹具的无效成功响应，原生必须 fail closed
       if (mode === 'reject') return Promise.reject(new Error('boom'));       // 读失败、从没有过数据
       if (mode === 'once' && method === 'pinkie.metre.board' && !window.__ok) { window.__ok = true; return Promise.resolve({ok: true, at: Date.now(), overview: {state: '在跑', running: 1, limit: 8}, plan: {items: [{text: 'a', status: 'done'}]}, sessions: [], pending: [], timeline: [], changes: [], runtime: {}, raw: []}); }
       return mode === 'once' ? Promise.reject(new Error('boom')) : Promise.resolve({ok: true, items: []});
     }};
   }, request);
-  await Promise.all(['laolao-metre-board.js', 'laolao-metre-board-data.js'].map((js) => tab.addScriptTag({path: file(js)})));
+  await bootNativeBoard(tab);
+  for (const css of ['laolao-metre-skin.css']) await tab.addStyleTag({path: file(css)});
   await tab.evaluate(() => window.__pinkieMetreBoard.open());
   return tab;
 }
 
 for (const night of [true, false]) {
   const theme = night ? '夜间' : '日间';
-  for (const [request, label] of [['pending', '正在读取'], ['reject', '读失败且还没有数据']]) {
+  for (const [request, label] of [['pending', '正在读取'], ['reject', '读失败且还没有数据'], ['malformed', '无效成功响应仍按读失败']]) {
     test(`${theme}「${label}」：正文 ≥ 4.5:1，占位「—」≥ 3:1，面板没有叠灰（${engine}）`, {timeout: 30_000}, async () => {
       const tab = await openBoard({night, request});
       try {
@@ -94,6 +106,10 @@ for (const night of [true, false]) {
         const body = await measure(tab, '#pk-metre-board-plan .pk-mb-empty span');
         assert.ok(body >= 4.5, `卡片里的「正在读取…」对比度 ${body} < 4.5`);
         await assertOverviewContrast(tab);
+        if(request==='malformed'){
+          assert.equal(await tab.evaluate(()=>window.__pinkieMetreBoardData.stale),true);
+          assert.ok(await tab.evaluate(()=>[...document.querySelectorAll('[data-metre-action]')].every(b=>b.disabled)));
+        }
         assert.equal(await tab.evaluate(() => getComputedStyle(document.querySelector('.pk-metre-board__grid')).opacity), '1', '一份数据都没读到过，不叠灰');
       } finally { await tab.close(); }
     });

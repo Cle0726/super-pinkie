@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // #720（feat/k8-4-metre-board-frontend，K8-4 前端去假示例）PR 截图，走 .github/workflows/pr-shots.yml 在 CI 上拍，本机不开浏览器。
 // 约定同 tools/pr-shots/minimal.mjs：node <脚本> --out <目录>，写 PNG + 追加 <目录>/shots.jsonl，另写 report.json。
-// 真正的骨架/数据层脚本（ui/injections/laolao-metre-board.js + laolao-metre-board-data.js），接到一个合成页面上，
+// 真正的已安装原生骨架/数据层，接到一个合成页面上，
 // 只换 window.__laolaoSidebar.gwRequest 这一处——同 tests/metre-board-placeholder-e2e.test.mjs 的手法。
 // 三态 × 1440 / 820 × 日 / 夜：
 //   没有会话（页面不带 session 参数）、正在读取（gwRequest 挂起不回）、有数据（真实视图，验证「此刻」不重复「等你」卡数字）。
@@ -10,6 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
+import {launchRealBrowser} from '../../tests/visual/lib/real-harness.mjs';
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
@@ -34,8 +35,9 @@ async function newTab(browser, width, night) {
   return tab;
 }
 const loadAssets = async (tab) => {
-  for (const css of ['laolao-metre-board.css', 'laolao-metre-skin.css']) await tab.addStyleTag({path: file(css)});
-  await Promise.all(['laolao-metre-board.js', 'laolao-metre-board-data.js'].map((js) => tab.addScriptTag({path: file(js)})));
+  const {bootNativeBoard}=await import('../../tests/helpers/native-metre-board.mjs');
+  await bootNativeBoard(tab);
+  await tab.addStyleTag({path:file('laolao-metre-skin.css')});
 };
 const openBoard = (tab) => tab.evaluate(() => window.__pinkieMetreBoard.open());
 
@@ -70,8 +72,8 @@ function liveView() {
       {at: now - 20_000, kind: 'message', text: '等协调者点头例外条目'},
     ],
     changes: [{title: '总谱去假示例', files: [
-      {path: 'ui/injections/laolao-metre-board.js', added: 20, removed: 96},
-      {path: 'ui/injections/laolao-metre-board-data.js', added: 24, removed: 2},
+      {path: 'ui/src/lib/metre-board/metre-board.ts', added: 20, removed: 96},
+      {path: 'ui/src/lib/metre-board-data/board-panel.ts', added: 24, removed: 2},
     ]}],
     runtime: {},
     raw: [],
@@ -85,7 +87,7 @@ async function shoot(tab, name) {
     bytes: buf.length, sha256: crypto.createHash('sha256').update(buf).digest('hex')});
 }
 
-const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+const browser = await launchRealBrowser(engine,playwright());
 try {
   for (const night of [false, true]) {
     const theme = night ? 'night' : 'day';
@@ -95,8 +97,8 @@ try {
         const tab = await newTab(browser, width, night);
         const name = `720-no-session-${width}-${theme}`;
         try {
-          await tab.evaluate(() => { window.__laolaoSidebar = {gwRequest: async () => ({ok: true, items: []})}; });
           await tab.goto(`http://127.0.0.1:${PORT}/chat`);
+          await tab.evaluate(() => { window.__laolaoSidebar = {gwRequest: async () => ({ok: true, items: []})}; });
           await loadAssets(tab);
           await openBoard(tab);
           await tab.waitForFunction(() => document.querySelector('[data-metre-stat="state"]')?.textContent === '还没起拍', null, {timeout: 15_000});
@@ -116,8 +118,8 @@ try {
         const tab = await newTab(browser, width, night);
         const name = `720-loading-${width}-${theme}`;
         try {
-          await tab.evaluate(() => { window.__laolaoSidebar = {gwRequest: () => new Promise(() => {})}; });
           await tab.goto(`http://127.0.0.1:${PORT}/chat?session=agent:metre:720shots`);
+          await tab.evaluate(() => { window.__laolaoSidebar = {gwRequest: () => new Promise(() => {})}; });
           await loadAssets(tab);
           await openBoard(tab);
           await tab.waitForFunction(() => document.querySelector('[data-metre-stat="state"]')?.textContent === '正在读取', null, {timeout: 15_000});

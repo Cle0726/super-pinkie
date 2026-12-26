@@ -6,12 +6,14 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {bootNativeMetreEngine,metreEngineCss,metreEngineEntry,mutateEngineLevels} from './helpers/native-metre-engine.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const read = name => fs.readFileSync(fileURLToPath(new URL('../ui/injections/' + name, import.meta.url)), 'utf8');
-const js = read('laolao-metre-engine.js');
-const css = read('laolao-metre-engine.css');
-const GUARD = 'if ((catalog.levels || []).length) node.append(levels);';
+const js=await metreEngineEntry();
+const css=await metreEngineCss();
+
 // Same four levels as services/mode-architecture/engines-bridge.mjs LEVELS.
 const FOUR = [
   {id: 'full-access', name: '全放手', hint: 'a'}, {id: 'auto', name: '自己判断', hint: 'b'},
@@ -19,7 +21,7 @@ const FOUR = [
 ];
 
 test('the engine menu has the empty-levels check', () => {
-  assert.ok(js.includes(GUARD), 'laolao-metre-engine.js only appends .pk-eng-menu__levels (to the menu) when catalog.levels is not empty');
+  assert.notEqual(mutateEngineLevels(js,'unguarded'),js,'compiled engine appends levels only when catalog is not empty');
 });
 
 async function openMenu(browser, code, catalog, level) {
@@ -28,7 +30,7 @@ async function openMenu(browser, code, catalog, level) {
     const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body style="margin:0">
       <div class="chat-main" style="position:relative;height:100vh"><div class="chat-thread">native</div>
       <div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-    await tab.route('http://127.0.0.1:30118/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.route('http://127.0.0.1:30118/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
     await tab.goto('http://127.0.0.1:30118/chat?session=agent%3Ametre%3Ab');
     await tab.evaluate(({catalog, level}) => {
       window.__laolaoToast = () => {};
@@ -38,7 +40,7 @@ async function openMenu(browser, code, catalog, level) {
         return {};
       }};
     }, {catalog, level});
-    await tab.addScriptTag({content: code});
+    await bootNativeMetreEngine(tab,{mutate:code===js?undefined:()=>code});
     const chip = tab.locator('.agent-chat__composer-controls > .pk-eng-chip');
     await chip.waitFor({timeout: 10_000});
     await chip.click();
@@ -56,7 +58,7 @@ test('in a browser: no "放手程度" section without levels; four levels draw f
   try { lib = playwright(); } catch { t.skip('Playwright is not installed here'); return; }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
   let browser;
-  try { browser = await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})}); }
+  try { browser = await launchRealBrowser(engine,lib); }
   catch (error) { t.skip('no browser: ' + error.message.split('\n')[0]); return; }
   try {
     const empty = {enabled: true, running: true, source: 'live', levels: [], engines: []};
@@ -75,7 +77,7 @@ test('in a browser: no "放手程度" section without levels; four levels draw f
     assert.deepEqual(dflt.buttons.map(b => b.pressed), ['true', 'false', 'false', 'false'], '没选级别时：全放手 (full-access) is pressed');
 
     // Counter-example: without the empty check (main 498b4c40), the failed catalog leaves an empty "放手程度" label.
-    const unguarded = js.replace(GUARD, 'node.append(levels);');
+    const unguarded=mutateEngineLevels(js,'unguarded');
     assert.notEqual(unguarded, js, 'counter-example: the check was found and removed');
     const bug = await openMenu(browser, unguarded, 'fail', '');
     assert.equal(bug.section, true, 'counter-example: without the check the empty section comes back');

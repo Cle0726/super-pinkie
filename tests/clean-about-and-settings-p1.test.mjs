@@ -1,3 +1,4 @@
+import {bootNativeMetreEngine,metreEngineCss,metreEngineOwnerCode} from './helpers/native-metre-engine.mjs';
 // Lane C regression tests:
 //   1. Remove 09-about 「第三方许可」 UI & enforce pure C.le. branding
 //   2. QA-3 P1-1: buildModelChoices idempotency on 高级 → 常用
@@ -20,10 +21,10 @@ const require = createRequire(import.meta.url);
 const {createDocument} = require('./fixtures/mini-dom.cjs');
 
 // ---------------------------------------------------------------- 1. 09-about & pure C.le.
-test('Lane C-1：移除 09-about「第三方许可」UI 行与弹窗，设置关于页与引擎台纯 C.le. 品牌', () => {
+test('Lane C-1：移除 09-about「第三方许可」UI 行与弹窗，设置关于页与引擎台纯 C.le. 品牌', async () => {
   const settingsJs = read('ui/injections/laolao-settings-user.js');
-  const engineJs = read('ui/injections/laolao-metre-engine.js');
-  const engineCss = read('ui/injections/laolao-metre-engine.css');
+  const engineJs=await metreEngineOwnerCode();
+  const engineCss=await metreEngineCss();
 
   assert.doesNotMatch(settingsJs, /pinkie-user-settings__notices|pinkie:settings-notices|第三方许可/);
   assert.doesNotMatch(engineJs, /NOTICES-BEGIN|NOTICES-END|mountNotices|pinkie:settings-notices|第三方许可|pk-notices|T3 Tools|OpenClaw Foundation/);
@@ -111,92 +112,34 @@ test('Lane C-3 (QA-3 P1-2)：.pinkie-user-settings__row[hidden] 以更高优先�
 });
 
 // ---------------------------------------------------------------- 4. QA-2 P1-1: laolao:modechange restores Metre chip
-test('Lane C-4 (QA-2 P1-1)：切回 Metre 时 laolao:modechange 立即重绘 Metre ▾ chip 并 20ms 调度刷新', () => {
-  const source = read('ui/injections/laolao-metre-engine.js');
-  const document = createDocument();
-  document.hidden = false;
-  const chatMain = document.createElement('div');
-  chatMain.className = 'chat-main';
-  const controls = document.createElement('div');
-  controls.className = 'agent-chat__composer-controls';
-  const baton = document.createElement('div');
-  baton.className = 'pinkie-chip pinkie-baton';
-  controls.append(baton);
-  chatMain.append(controls);
-  document.body.append(chatMain);
-
-  // mini-dom needs :scope > child support for paintComposerChip() and Element.after().
-  const proto = Object.getPrototypeOf(controls);
-  const origQuery = proto.querySelector;
-  proto.querySelector = function querySelector(sel) {
-    if (sel.startsWith(':scope > ')) {
-      const target = sel.slice(':scope > '.length).trim();
-      return this.children.find((child) => child.matches(target)) || null;
-    }
-    return origQuery.call(this, sel);
-  };
-  if (!proto.after) {
-    proto.after = function after(node) {
-      const parent = this.parentElement;
-      if (!parent) return;
-      const idx = parent.children.indexOf(this);
-      node.parentElement = parent;
-      parent.children.splice(idx + 1, 0, node);
-    };
-  }
-  if (!proto.remove) {
-    proto.remove = function remove() {
-      const parent = this.parentElement;
-      if (!parent) return;
-      const idx = parent.children.indexOf(this);
-      if (idx >= 0) parent.children.splice(idx, 1);
-      this.parentElement = null;
-    };
-  }
-
-  const listeners = new Map();
-  const scheduled = [];
-  let nextTimerId = 1;
-  const location = {href: 'http://127.0.0.1/chat?session=agent%3Amain%3Amain'};
-  const win = {
-    addEventListener(type, fn) {
-      if (!listeners.has(type)) listeners.set(type, []);
-      listeners.get(type).push(fn);
-    },
-    dispatchEvent(event) {
-      for (const fn of listeners.get(event.type) || []) fn(event);
-    },
-    __laolaoSidebar: {gwRequest: async () => ({pref: {engine: 'metre'}, summary: null})},
-  };
-  document.documentElement.setAttribute('data-laolao-mode', 'chat');
-
-  vm.runInNewContext(source, {
-    window: win, document, location, URL,
-    setTimeout: (fn, ms) => { const id = nextTimerId++; scheduled.push({id, fn, ms}); return id; },
-    clearTimeout: () => {},
-    CustomEvent: class { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
-    console,
-  });
-
-  // Initially in chat mode: no Metre chip.
-  assert.equal(controls.querySelector(':scope > .pk-eng-chip'), null);
-
-  // Switch back to Metre mode and fire laolao:modechange.
-  scheduled.length = 0;
-  document.documentElement.setAttribute('data-laolao-mode', 'metre');
-  location.href = 'http://127.0.0.1/chat?session=agent%3Ametre%3Amain';
-  win.dispatchEvent({type: 'laolao:modechange', detail: {mode: 'metre'}});
-
-  const chip = controls.querySelector(':scope > .pk-eng-chip');
-  assert.ok(chip, 'Metre ▾ chip must paint synchronously on laolao:modechange');
-  assert.ok(scheduled.some((t) => t.ms === 20), 'refresh must be scheduled within 20ms, not 3000ms');
-  assert.ok(scheduled.some((t) => t.ms === 150), 'sidebar refresh must be scheduled within 150ms');
-
-  // Switch back out of Metre mode: chip is removed immediately.
-  document.documentElement.setAttribute('data-laolao-mode', 'chat');
-  location.href = 'http://127.0.0.1/chat?session=agent%3Amain%3Amain';
-  win.dispatchEvent({type: 'laolao:modechange', detail: {mode: 'chat'}});
-  assert.equal(controls.querySelector(':scope > .pk-eng-chip'), null, 'chip must clear immediately when leaving Metre');
+test('Lane C-4 (QA-2 P1-1)：切回 Metre 时 laolao:modechange 立即重绘 Metre ▾ chip 并 20ms 调度刷新',async()=>{
+  const page=await phrasesBrowser.newPage();
+  try {
+    const origin='http://native-engine-mode.invalid';
+    await page.route(origin+'/**',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><html data-laolao-mode="chat"><body><div class="chat-main"><div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>'}));
+    await page.goto(origin+'/chat?session=agent%3Amain%3Amain');
+    await page.evaluate(()=>{window.__laolaoSidebar={gwRequest:async()=>({pref:{engine:'metre'},summary:null})}});
+    await bootNativeMetreEngine(page);
+    const result=await page.evaluate(()=>{
+      const root=document.documentElement;const controls=document.querySelector('.agent-chat__composer-controls');
+      const initial=controls.querySelector(':scope > .pk-eng-chip')===null;
+      const old=window.setTimeout;const scheduled=[];
+      window.setTimeout=function(fn,ms,...args){scheduled.push(ms);return old.call(this,fn,ms,...args)};
+      try {
+        root.dataset.laolaoMode='metre';history.replaceState(null,'','/chat?session=agent%3Ametre%3Amain');
+        window.dispatchEvent(new CustomEvent('laolao:modechange',{detail:{mode:'metre'}}));
+        const painted=!!controls.querySelector(':scope > .pk-eng-chip');
+        const timers=[...scheduled];
+        root.dataset.laolaoMode='chat';history.replaceState(null,'','/chat?session=agent%3Amain%3Amain');
+        window.dispatchEvent(new CustomEvent('laolao:modechange',{detail:{mode:'chat'}}));
+        return {initial,painted,timers,cleared:controls.querySelector(':scope > .pk-eng-chip')===null};
+      }finally{window.setTimeout=old}
+    });
+    assert.equal(result.initial,true);
+    assert.equal(result.painted,true,'Metre chip paints synchronously');
+    assert.ok(result.timers.includes(20),'20ms refresh');assert.ok(result.timers.includes(150),'150ms sidebar refresh');
+    assert.equal(result.cleared,true,'chip clears immediately on leave');
+  }finally{await page.close()}
 });
 
 // ---------------------------------------------------------------- 5. QA-3 P1-3 brand scrub & double-period fix

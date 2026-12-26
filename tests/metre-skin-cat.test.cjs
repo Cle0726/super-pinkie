@@ -253,14 +253,18 @@ test('A4-9: the switch shows only Baton｜Virtuoso; Chinese only in the tooltip 
 
 // ---------- A4-10 引导语题库和换句 ----------
 const data = JSON.parse(read('briefs/metre-mode-1113/ref/metre-prompts.json'));
-function homeEnv() {
-  const env = sandbox();
-  // Keep the legacy home behavior fixture anchored to the approved user-sentence
-  // oracle. The separate native-bank test below guards actual shipped data.
-  env.ctx.LaolaoMetrePrompts = JSON.parse(JSON.stringify(data));
-  env.window.LaolaoMetrePrompts = env.ctx.LaolaoMetrePrompts;
-  load(['laolao-metre-home.js'], env);
-  return {env, home: env.window.__pinkieMetreHome, bank: env.ctx.LaolaoMetrePrompts};
+const homeOracles={data};
+for(const day of ['1117','1117b','1117c']) {const file=`briefs/metre-mode-1113/ref/metre-prompts-${day}-user.txt`;homeOracles[file]=read(file);}
+homeOracles[INJ+'laolao-metre-skin.css']=read(INJ+'laolao-metre-skin.css');
+function homeCase(name, run) {
+  test(name,{timeout:60000},async t=>{
+    const {nativeHomeAssertions}=await import('./helpers/native-metre-home.mjs');
+    await nativeHomeAssertions(t,run,homeOracles);
+  });
+}
+async function homePage(t,options) {
+  const {nativeHomePage}=await import('./helpers/native-metre-home.mjs');
+  return nativeHomePage(t,options);
 }
 
 test('A4-10: native prompt bank matches the approved Product JSON sentence for sentence', async t => {
@@ -271,7 +275,7 @@ test('A4-10: native prompt bank matches the approved Product JSON sentence for s
   assert.equal(actual.categories.length, 54);
 });
 
-test('A4-10: the bank is the JSON sentence for sentence; every original line the user sent (11-13 and 11-17) is in it', () => {
+homeCase('A4-10: the bank is the JSON sentence for sentence; every original line the user sent (11-13 and 11-17) is in it', () => {
   const {bank, home} = homeEnv();
   assert.deepEqual(JSON.parse(JSON.stringify(bank)), data);
   const all = home.allPrompts(bank);
@@ -296,7 +300,7 @@ test('A4-10: the bank is the JSON sentence for sentence; every original line the
   assert.equal(user.size, 510);
 });
 
-test('A4-10: every kind in the bank can come up, with a few boosted by time of day', () => {
+homeCase('A4-10: every kind in the bank can come up, with a few boosted by time of day', () => {
   const {home, bank} = homeEnv();
   const ids = bank.categories.map((c) => c.id);
   for (const hour of [2, 8, 15, 20]) {
@@ -319,7 +323,7 @@ test('A4-10: every kind in the bank can come up, with a few boosted by time of d
   assert.equal(seen.size, ids.length, '轮得到每一类');
 });
 
-test('A4-10: interval by hour is 25 / 45 / 90 seconds; categories weighted by time of day', () => {
+homeCase('A4-10: interval by hour is 25 / 45 / 90 seconds; categories weighted by time of day', () => {
   const {home} = homeEnv();
   const expect = {0: 90, 3: 90, 8: 90, 9: 25, 11: 25, 12: 45, 13: 45, 14: 25, 17: 25, 18: 45, 22: 45, 23: 90};
   for (const [hour, seconds] of Object.entries(expect)) assert.equal(home.intervalFor(Number(hour)), seconds * 1000, `${hour} 点`);
@@ -329,7 +333,7 @@ test('A4-10: interval by hour is 25 / 45 / 90 seconds; categories weighted by ti
   assert.equal(home.weightsFor(2).koan, 3);
 });
 
-test('A4-10: no sentence repeats within 24 hours; the 下午好 line only shows 12–18 and drops the name when none is set', () => {
+homeCase('A4-10: no sentence repeats within 24 hours; the 下午好 line only shows 12–18 and drops the name when none is set', () => {
   const {home, bank} = homeEnv();
   let seed = 7;
   const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -347,17 +351,24 @@ test('A4-10: no sentence repeats within 24 hours; the 下午好 line only shows 
   assert.match(home.personalize(greeted, 'C.le.', 15), /^下午好，C\.le\.。此时此刻/);
 });
 
-test('A4-10: hovering or a hidden page never schedules the next sentence', () => {
-  const source = read(INJ + 'laolao-metre-home.js');
-  const arm = source.slice(source.indexOf('function arm()'), source.indexOf('async function refreshToday'));
-  assert.match(arm, /if \(!box \|\| !box\.isConnected \|\| document\.hidden \|\| hovering\) return;/);
-  assert.match(arm, /intervalFor\(new Date\(\)\.getHours\(\)\)/);
-  assert.match(source, /visibilitychange', \(\) => \{ if \(document\.hidden\) \{ clearTimeout\(timer\)/);
-  assert.match(source, /mouseenter', \(\) => \{ hovering = true; \}/);
+test('A4-10: hovering or a hidden page never schedules the next sentence', async t=>{
+  const page=await homePage(t);
+  const state=await page.evaluate(()=>{
+    const home=__pinkieMetreHome, probe=homeProbe, box=document.querySelector('.pk-metre-prompt');
+    const delays=()=>[...probe.timers.values()].map(v=>v.delay);
+    const start=delays();
+    box.dispatchEvent(new Event('mouseenter')); home.show(); const hover=delays();
+    box.dispatchEvent(new Event('mouseleave')); const leave=delays();
+    probe.hidden=true; document.dispatchEvent(new Event('visibilitychange')); const hidden=delays();
+    home.show();const showHidden=delays();
+    probe.hidden=false;document.dispatchEvent(new Event('visibilitychange'));const visible=delays();
+    return {start,hover,leave,hidden,showHidden,visible};
+  });
+  assert.deepEqual(state,{start:[25000],hover:[],leave:[25000],hidden:[],showHidden:[],visible:[25000]});
 });
 
 // ---------- A4-11 彩蛋 ----------
-test('A4-11: eggs come only from real data — festival, term, season, greeting, recent memory; none invented', () => {
+homeCase('A4-11: eggs come only from real data — festival, term, season, greeting, recent memory; none invented', () => {
   const {home} = homeEnv();
   const now = new Date(2026, 9, 1, 10, 0, 0).getTime();
   const national = home.eggCandidates({today: {festivals: [{name: '国庆节', kind: 'big'}], holiday: '国庆节', term: '', season: 'autumn'}, now});
@@ -380,7 +391,7 @@ test('A4-11: eggs come only from real data — festival, term, season, greeting,
   assert.deepEqual([6, 10, 14, 18, 21, 2].map(home.bucketOf), ['early', 'morning', 'afternoon', 'dusk', 'night', 'late']);
 });
 
-test('A4-11: eggs never exceed three in ten; no network request for weather', () => {
+homeCase('A4-11: eggs never exceed three in ten; no network request for weather', () => {
   const {home} = homeEnv();
   let seed = 3;
   const random = () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
@@ -392,13 +403,24 @@ test('A4-11: eggs never exceed three in ten; no network request for weather', ()
   }
   assert.ok(eggs > 100, '有候选时确实会出');
   assert.equal(home.shouldEgg({shownToday: 0, eggsCount: 0, candidates: [], random: () => 0}), false);
-  const source = read(INJ + 'laolao-metre-home.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-  assert.doesNotMatch(source, /fetch\(|XMLHttpRequest|weather|天气/);
+
+});
+
+test('A4-11: native home does not request weather or a network resource', async t=>{
+  const page=await homePage(t);
+  const calls=await page.evaluate(async()=>{
+    const calls=[],fetch0=window.fetch,xhr0=XMLHttpRequest.prototype.open;
+    window.fetch=(...args)=>{calls.push(String(args[0]));return Promise.reject(new Error('unexpected fetch'));};
+    XMLHttpRequest.prototype.open=function(...args){calls.push(String(args[1]));throw Error('unexpected XHR');};
+    try {await __pinkieMetreHome.refreshToday();for(let i=0;i<10;i++)__pinkieMetreHome.show();return calls;}
+    finally {window.fetch=fetch0;XMLHttpRequest.prototype.open=xhr0;}
+  });
+  assert.deepEqual(calls,[]);
 });
 
 // ---------- A4-12 动画只动 opacity / transform ----------
-test('A4-12: prompt animation only moves opacity / transform; keywords stand out; reduced motion has none', () => {
-  const css = read(INJ + 'laolao-metre-skin.css');
+homeCase('A4-12: prompt animation only moves opacity / transform; keywords stand out; reduced motion has none', () => {
+  const css = read('ui/injections/laolao-metre-skin.css');
   for (const [, name, body] of css.matchAll(/@keyframes ([\w-]+)\s*\{([\s\S]*?)\n\}/g)) {
     const props = [...body.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
     // 11-23：多放行 translate（弹层上浮：它们的 transform 被 !important 锁着）和 clip-path（关键词那排点一颗颗亮）；都不触发重排
@@ -415,21 +437,23 @@ test('A4-12: prompt animation only moves opacity / transform; keywords stand out
 });
 
 // ---------- 第三版：入口是一个按钮；总控台骨架只占位、不发请求 ----------
-test('Metre entry is a text-only button; the board skeleton has all slots, placeholders only, and no timers or requests', () => {
+test('Metre entry is a text-only button; the board skeleton has all slots, placeholders only, and no timers or requests', async () => {
   const switcher = read(INJ + 'laolao-mode-switcher.js');
   assert.match(switcher, /id: "metre"[\s\S]{0,900}plain: true/, 'Metre 的入口不放头像');
   assert.match(switcher, /if \(mode\.plain\) \{[\s\S]{0,200}button\.replaceChildren\(label, arrow\)/);
   const head = read(INJ + 'laolao-head.fragment.html');
-  assert.match(head, /laolao-metre-board\.css/);
-  assert.match(head, /laolao-metre-board\.js/);
-  const board = read(INJ + 'laolao-metre-board.js');
-  for (const slot of ['plan', 'sessions', 'pending', 'timeline', 'changes', 'runtime', 'memory', 'raw']) assert.match(board, new RegExp(`\{id: '${slot}'`), slot);
-  assert.match(board, /dataset\.metreSlot = 'overview'/);
-  assert.match(board, /待接入/);
-  assert.doesNotMatch(board, /setInterval|requestAnimationFrame|gwRequest|fetch\(/, '骨架不轮询、不发请求');
-  const css = read(INJ + 'laolao-metre-board.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(css, /html:not\(\[data-laolao-mode="metre"\]\) \.pk-metre-board/);
-  assert.doesNotMatch(css.replace(/pinkie/gi, ''), /#e94f91|#ff7aa2|pink|backdrop-filter/i);
+  assert.doesNotMatch(head, /laolao-metre-board(?:-data)?\.(?:css|js)/);
+  const {metreBoardSources,metreBoardCss}=await import('./helpers/native-metre-board.mjs');
+  const {host:board}=await metreBoardSources();
+  for (const slot of ['plan','sessions','pending','timeline','changes','runtime','memory','raw']) assert.match(board,new RegExp('\\{id:`'+slot+'`'),slot);
+  assert.match(board,/dataset\.metreSlot=`overview`/);
+  // The old source's 待接入 marker was its placeholder comment; verify the
+  // actual displayed placeholder and skeleton state in the packaged owner.
+  assert.match(board,/\bpk-metre-board__body is-placeholder\b[\s\S]{0,150}正在读取/);
+  assert.doesNotMatch(board,/setInterval|requestAnimationFrame|gwRequest|fetch\(/,'骨架不轮询、不发请求');
+  const css=await metreBoardCss();
+  assert.match(css,/html:not\(\[data-laolao-mode=["']?metre["']?\]\)\s+\.pk-metre-board/);
+  assert.doesNotMatch(css.replace(/pinkie/gi,''),/#e94f91|#ff7aa2|pink|backdrop-filter/i);
   const skin = read(INJ + 'laolao-metre-skin.css');
   assert.match(skin, /aside\.sidebar::after \{ content: none !important/, '侧栏那条亮线去掉了');
 });
@@ -473,11 +497,12 @@ test('Metre v6: count-in transition is wired into the switcher, declines under r
   await assertNativeEntryTransition(t,page);
 });
 
-test('Metre v6 home: tempo mark above the prompt, board art drawn on the backdrop, cobalt accent', () => {
-  const home = read(INJ + 'laolao-metre-home.js');
-  assert.match(home, /pk-metre-tempo/);
-  assert.match(home, /pk-metre-prompt__head/);
-  assert.match(read(INJ + 'laolao-metre-board.js'), /pk-metre-quick__art/, '看板卡片的图在看板自己里画（背景不再画）');
+test('Metre v6 home: tempo mark above the prompt, board art drawn on the backdrop, cobalt accent', async t => {
+  const page=await homePage(t);
+  assert.equal(await page.locator('.pk-metre-prompt__head .pk-metre-tempo').count(),1);
+  assert.equal(await page.locator('.pk-metre-tempo__mark').textContent(),'♩ = 72');
+  const {metreBoardSources}=await import('./helpers/native-metre-board.mjs');
+  assert.match((await metreBoardSources()).host,/pk-metre-quick__art/,'看板卡片的图在看板自己里画（背景不再画）');
   const skin = read(INJ + 'laolao-metre-skin.css');
   const v6 = skin.slice(skin.indexOf('第六版「总谱」'));
   assert.match(v6, /--metre-accent: #2F4BB0;/);
@@ -511,14 +536,16 @@ test('Metre cat reacts to backdrop taps and nods on the beat', async t => {
   assert.deepEqual(observed.actual,observed.expected,'点背景后得到批准的 perk 帧');
 });
 
-test('Metre guide sentence is read-only: clicking it does not put it into the composer', () => {
-  const source = read('ui/injections/laolao-metre-home.js');
-  assert.doesNotMatch(source, /line\.addEventListener\('click'/);
-  assert.doesNotMatch(source, /composer-combobox textarea/);
-  assert.doesNotMatch(source, /setAttribute\('role', 'button'\)/);
+test('Metre guide sentence is read-only: clicking it does not put it into the composer', async t=>{
+  const page=await homePage(t);
+  await page.locator('.agent-chat__composer-combobox textarea').fill('existing draft');
+  const line=page.locator('.pk-metre-prompt__text');
+  assert.notEqual(await line.getAttribute('role'),'button');
+  await line.click();
+  assert.equal(await page.locator('.agent-chat__composer-combobox textarea').inputValue(),'existing draft');
 });
 
-test('Metre guide sentences: every one has a highlighted keyword, and the English glosses in brackets are not shown', () => {
+homeCase('Metre guide sentences: every one has a highlighted keyword, and the English glosses in brackets are not shown', () => {
   const {home, bank} = homeEnv();
   for (const c of bank.categories) for (const s of [...c.user, ...c.fable]) assert.match(s, /\[\[[^\]]+\]\]/, `没有关键词：${s}`);
   assert.equal(home.dropGlosses('被一个阻塞式的等待（Blocking I/O）卡住'), '被一个阻塞式的等待卡住');
@@ -535,7 +562,7 @@ test('Metre guide sentences: every one has a highlighted keyword, and the Englis
   }
 });
 
-test('Metre home eggs (greeting, festival, holiday, term, season, memory) carry a highlighted keyword too', () => {
+homeCase('Metre home eggs (greeting, festival, holiday, term, season, memory) carry a highlighted keyword too', () => {
   const {home} = homeEnv();
   const eggs = [];
   for (let hour = 0; hour < 24; hour++) for (const minute of [0, 1]) {
@@ -548,7 +575,7 @@ test('Metre home eggs (greeting, festival, holiday, term, season, memory) carry 
   assert.ok(eggs.some((egg) => egg.text.includes('「[[表单校验]]」')));
 });
 
-test('Metre on a festival day: the festival egg opens the day and comes up more than any other egg, never twice in a row', () => {
+homeCase('Metre on a festival day: the festival egg opens the day and comes up more than any other egg, never twice in a row', () => {
   const {home} = homeEnv();
   let seed = 5;
   const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -637,15 +664,16 @@ test('Metre 11-23 polish: one day and one night colour block, the score board sp
   const roots = [...skin.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /--metre-bg\s*:/.test(m[2])).map((m) => m[1].trim());
   assert.equal(roots.length, 2, '只有日间、深色两段在定 --metre-bg');
   assert.match(roots[1], /\[data-pinkie-night\],\s*html\[data-laolao-mode="metre"\]:not\(#_m1\):not\(#_m2\)\[data-theme="dark"\]$/);
-  const board = read(INJ + 'laolao-metre-board.css');
-  assert.doesNotMatch(board, /#4F7A5E|#86AF95|#E5EEE7|#1F2A23/, '做完不再用灰绿');
-  assert.match(board, /--metre-v2: #6F8466;/, '做完是偏绿的灰（11-24，和其他的暖灰拉开）');
-  assert.match(board, /\.pk-metre-board__card-head h3 \{[^}]*var\(--metre-serif/, '区块标题是衬线');
-  assert.match(board, /\.pk-metre-board__en \{[^}]*var\(--metre-mono[^}]*text-transform: uppercase/, '英文小标是等宽大写注记');
-  assert.match(board, /@media \(hover: hover\) \{[^\n]*\.pk-mb-score__row:not\(:hover\):not\(:focus-within\) \.pk-mb-score__acts \{ opacity: 0; \}/, '每行的按钮悬停才出现，触屏照旧');
-  assert.doesNotMatch(board, /\.pk-mb-score__part strong \{[^}]*ellipsis/, '声部标题不截断');
-  assert.match(board, /\.pk-mb-score__line\.is-empty \{ position: absolute;/, '没有说明文字的行不留空白，按钮浮在右边');
-  assert.match(read(INJ + 'laolao-metre-board-data.js'), /if \(!bits\.length\) line\.classList\.add\('is-empty'\);/);
+  const {metreBoardCss,metreBoardSources}=await import('./helpers/native-metre-board.mjs');
+  const board=await metreBoardCss();
+  assert.doesNotMatch(board,/#4F7A5E|#86AF95|#E5EEE7|#1F2A23/i,'做完不再用灰绿');
+  assert.match(board,/--metre-v2:\s*#6F8466[;}]/i,'做完是偏绿的灰（11-24，和其他的暖灰拉开）');
+  assert.match(board,/\.pk-metre-board__card-head h3\s*\{[^}]*var\(--metre-serif/,'区块标题是衬线');
+  assert.match(board,/\.pk-metre-board__en\s*\{[^}]*var\(--metre-mono[^}]*text-transform:\s*uppercase/,'英文小标是等宽大写注记');
+  assert.match(board,/@media\s*\(hover:\s*hover\)\s*\{[^}]*\}[^}]*\.pk-mb-score__row:not\(:hover\):not\(:focus-within\) \.pk-mb-score__acts\s*\{\s*opacity:\s*0[;}]/,'每行的按钮悬停才出现，触屏照旧');
+  assert.doesNotMatch(board,/\.pk-mb-score__part strong\s*\{[^}]*ellipsis/,'声部标题不截断');
+  assert.match(board,/\.pk-mb-score__line\.is-empty\s*\{\s*position:\s*absolute[;}]/,'没有说明文字的行不留空白，按钮浮在右边');
+  assert.match((await metreBoardSources()).panel,/`pk-mb-score__line`\+\([\w$]+\.length\?``:` is-empty`\)/);
   const cat=await catPage(t);
   const frames=await cat.evaluate(()=>{
     const p=catProbe;
@@ -668,7 +696,7 @@ test('Metre 11-23 polish: one day and one night colour block, the score board sp
 });
 
 // ---------- 11-23 动画：灯换状态的过渡、空闲呼吸、总谱滑入滑出和刷新过渡、弹层淡入、关键词那排点 ----------
-test('Metre board slides and refreshes', () => {
+test('Metre board slides and refreshes', async t => {
   const skin = read(INJ + 'laolao-metre-skin.css');
   for (const name of ['pk-metre-board-in', 'pk-metre-board-out', 'pk-metre-new', 'pk-metre-grow', 'pk-metre-slide', 'pk-metre-pop-in', 'pk-metre-dots']) assert.match(skin, new RegExp(`@keyframes ${name} \\{`), name);
   assert.match(skin, /\[data-metre-pop\] \{[^}]*animation: pk-metre-pop-in 208ms/, '弹层 ¼ 拍淡入');
@@ -676,16 +704,20 @@ test('Metre board slides and refreshes', () => {
   assert.match(skin, /html\[data-pinkie-reduce-motion\] \.pk-metre-board, html\[data-pinkie-reduce-motion\] \.pk-metre-board :is\(\.is-new, \.is-moving\) \{ animation: none !important; \}/);
   assert.match(skin, /\[data-pinkie-reduce-motion\] :is\(\[data-metre-pop\], [^)]*\), [^{]*\[data-pinkie-reduce-motion\] \.pk-metre-kw::after \{ animation: none !important; \}/);
   assert.match(skin, /@media \(prefers-reduced-motion: reduce\) \{\n  \.pk-metre-board, \.pk-metre-board :is\(\.is-new, \.is-moving\) \{ animation: none !important; \}/);
-  const board = read(INJ + 'laolao-metre-board.js');
-  assert.match(board, /page\.classList\.add\('is-leaving'\);[\s\S]{0,120}if \(reduced\(\) \|\| document\.hidden \|\| !isMetre\(\)\) finishClose\(\);/, '减少动效或不可见时立即隐藏');
-  assert.match(board, /page\.addEventListener\('animationend'[\s\S]{0,220}finishClose\(\)/, '滑出后隐藏');
-  assert.match(board, /leaveTimer = setTimeout\(finishClose, 210\)/, '丢失事件也要收尾');
-  assert.match(board, /get isOpen\(\) \{ return Boolean\(page && !page\.hidden && !page\.classList\.contains\('is-leaving'\)\); \}/);
-  const data = read(INJ + 'laolao-metre-board-data.js');
-  assert.match(data, /block\.style\.setProperty\('--mb-s'/, '声部条从上一次的位置长过去');
-  assert.match(data, /now\$\.style\.setProperty\('--mb-dx'/, '「现在」那条线移过去');
-  assert.match(data, /prevEvents && !prevEvents\.has\(key\) \? 'is-new'/, '新的小节淡入');
-  assert.match(read(INJ + 'laolao-metre-home.js'), /line\.style\.setProperty\('--metre-reveal', Math\.round\(list\.length \* step \+ 320\) \+ 'ms'\)/);
+  const {metreBoardSources}=await import('./helpers/native-metre-board.mjs');
+  const {host:board,panel:data}=await metreBoardSources();
+  assert.match(board,/\.classList\.add\(`is-leaving`\)[\s\S]{0,100}[\w$]+\(\)\|\|[\w$]+\.hidden\|\|![\w$]+\(\)\?[\w$]+\(\):[\w$]+=[\w$]+\.setTimeout\(/,'减少动效或不可见时立即隐藏');
+  assert.match(board,/addEventListener\(`animationend`[\s\S]{0,220}`pk-metre-board-out`[\s\S]{0,120}\.includes\([\w$]+\.animationName\)&&[\w$]+\(\)/,'滑出后隐藏');
+  const fallback=/([\w$]+)=210[,;]/.exec(board);
+  assert.ok(fallback,'210ms fallback');
+  assert.match(board,new RegExp('setTimeout\\([\\w$]+,'+fallback[1].replaceAll('$','\\$')+'\\)'),'丢失事件也要收尾');
+  assert.match(board,/get isOpen\(\)\{return!!\([\w$]+&&![\w$]+\.hidden&&![\w$]+\.classList\.contains\(`is-leaving`\)\)\}/);
+  assert.match(data,/\.style\.setProperty\(`--mb-s`/,'声部条从上一次的位置长过去');
+  assert.match(data,/\.classList\.add\(`is-moving`\),[\w$]+\.style\.setProperty\(`--mb-dx`/,'「现在」那条线移过去');
+  assert.match(data,/!([\w$]+)&&([\w$]+)&&!\2\.has\([\w$]+\)\?`is-new`:``/,'新的小节淡入');
+  const page=await homePage(t);
+  const reveal=await page.evaluate(()=>({actual:document.querySelector('.pk-metre-prompt__text').style.getPropertyValue('--metre-reveal'),expected:(()=>{const home=__pinkieMetreHome,n=home.tokens(home.current.text).length;return Math.round(n*home.charDelay(n)+320)+'ms';})()}));
+  assert.equal(reveal.actual,reveal.expected);
 });
 
 // ---------- 11-23 整页进场 / 换页（用户：「整页的进场和换页动画，像 Son Daven」） ----------
@@ -693,19 +725,52 @@ test('Metre 11-24 page moments: the count-in lifts the baton and lands the score
   const {assertNativeEntryTransition}=await import('./helpers/metre-transition.mjs');
   await assertNativeEntryTransition(t);
   assert.doesNotMatch(read(INJ + 'laolao-head.fragment.html'), /laolao-metre-stagefx\.js/);
-  const home = read(INJ + 'laolao-metre-home.js');
-  assert.match(home, /window\.addEventListener\('pinkie:metre-sweep', \(\) => enter\(false\)\);/);
-  assert.match(home, /window\.addEventListener\('pinkie:session-selected', onSwitch\);/);
-  assert.match(home, /if \(!isMetre\(\) \|\| reduced\(\) \|\| document\.querySelector\('\.pk-metre-transition'\)\) return; if \(window\.PinkieMetreStage\) \{ void window\.PinkieMetreStage\.turn\(/, '换会话 = 翻谱；预备拍盖着时不另做');
-  assert.match(home, /window\.PinkieMetreStage\?\.lights\(\)/);
-  assert.match(home, /window\.PinkieMetreStage\?\.melody\(line\)/);
-  assert.doesNotMatch(home, /setInterval|requestAnimationFrame|new MutationObserver|'pk-metre-sweep'/);
   const skin = read(INJ + 'laolao-metre-skin.css');
   assert.doesNotMatch(skin, /pk-metre-bars|pk-metre-sweep/, '竖条显出和指挥线让给翻谱');
   assert.match(skin, /\[data-metre-band-low\] canvas\.pk-metre-backdrop \{ visibility: hidden; \}/);
   assert.match(skin, /\[data-metre-enter="home"\] \.agent-chat__input \{ animation: pk-metre-rise 417ms [^;]* 417ms backwards; \}/, '输入框第二个八分音符浮起');
   assert.match(skin, /@media \(prefers-reduced-motion: reduce\) \{\n  [^\n]*\[data-metre-enter\] :is\(\.pk-metre-prompt__head, \.agent-chat__input, \.agent-chat__composer-controls\) \{ animation: none !important; \}/);
 });
+
+test('Metre 11-24 native home event handoffs use the shared observer and no private animation loop', async t => {
+  const homeFixture=await homePage(t);
+  const effects=await homeFixture.evaluate(()=>{
+    const home=__pinkieMetreHome, root=document.documentElement;
+    const calls=[], direct=[];
+    const descriptor=Object.getOwnPropertyDescriptor(window,'PinkieMetreStage');
+    const stage=window.PinkieMetreStage;
+    // Instrument the actual public stage boundary, not the home implementation.
+    // Keep stage effects out of the scheduling probe (stage itself uses RAF).
+    Object.defineProperty(window,'PinkieMetreStage',{...descriptor,value:{...stage,turn:()=>calls.push('turn'),lights:()=>calls.push('lights'),melody:()=>calls.push('melody'),finishLine:()=>{}}});
+    const raf=window.requestAnimationFrame, interval=window.setInterval, observer=window.MutationObserver;
+    window.requestAnimationFrame=(...args)=>{direct.push('raf');return raf.apply(window,args);};
+    window.setInterval=(...args)=>{direct.push('interval');return interval.apply(window,args);};
+    window.MutationObserver=class extends observer{constructor(...args){direct.push('observer');super(...args);}};
+    try {
+      root.removeAttribute('data-pinkie-reduce-motion');
+      window.dispatchEvent(new Event('pinkie:metre-sweep'));
+      const sweep=root.getAttribute('data-metre-enter');
+      window.dispatchEvent(new Event('pinkie:session-selected'));
+      const transition=document.createElement('div');transition.className='pk-metre-transition';document.body.append(transition);
+      window.dispatchEvent(new Event('pinkie:session-selected'));transition.remove();
+      root.setAttribute('data-pinkie-reduce-motion','1');window.dispatchEvent(new Event('pinkie:session-selected'));
+      root.removeAttribute('data-pinkie-reduce-motion');root.setAttribute('data-laolao-mode','chat');window.dispatchEvent(new Event('pinkie:session-selected'));
+      root.setAttribute('data-laolao-mode','metre');
+      // Finish a prior entrance before changing the guide sentence.
+      window.dispatchEvent(new Event('pinkie:metre-board-open'));home.show();
+      const eventCalls=calls.slice();
+      // The dispatches above also wake other independently installed owners.
+      // Measure the home owner's own synchronous API calls in isolation.
+      direct.length=0;calls.length=0;home.enter(false);home.onSwitch();home.show();
+      const apiCalls=calls.slice(),apiScheduling=direct.slice();
+      direct.length=0;
+      const before=Pinkie.domWatch.stats();home.detach();home.attach();const after=Pinkie.domWatch.stats();
+      return {sweep,calls:eventCalls,apiCalls,direct:apiScheduling,attachScheduling:direct,sharedObservers:after.createdObservers-before.createdObservers,sharedTimers:after.timerCount-before.timerCount,obsolete:document.querySelector('.pk-metre-sweep')!==null};
+    } finally {Object.defineProperty(window,'PinkieMetreStage',descriptor);window.requestAnimationFrame=raf;window.setInterval=interval;window.MutationObserver=observer;}
+  });
+  assert.deepEqual(effects,{sweep:'home',calls:['lights','turn','melody'],apiCalls:['lights','turn','melody'],direct:[],attachScheduling:['observer'],sharedObservers:1,sharedTimers:0,obsolete:false});
+});
+
 
 test('Metre 11-24 keys and backstage: one key language with every state in day and night, and a backstage band fed only by existing events and methods', async t => {
   const head = read(INJ + 'laolao-head.fragment.html');
@@ -738,7 +803,8 @@ test('Metre 11-24 keys and backstage: one key language with every state in day a
   assert.deepEqual(seg, {'min-width':'0px','overflow-x':'hidden','overflow-y':'hidden','text-overflow':'ellipsis','line-height':'16px'}, '格子放不下时省略号，不挤出格子；行高装得下中文字头');
   assert.ok(rules.some(rule => rule.selector?.endsWith('.shell:not(.shell--nav-drawer-open) > .shell-nav-backdrop') && rule.decl?.display === 'none'), '收着的导航遮罩不占位置');
   assert.ok(rules.some(rule => rule.selector?.endsWith('[data-metre-board="overlay"] :is(.agent-chat__input, .pk-run, .pk-metre-cat--full)') && rule.decl?.visibility === 'hidden'), '浮层总谱打开时输入框让位');
-  assert.match(read(INJ + 'laolao-metre-board.js'), /page\.style\.bottom = 'var\(--metre-bs-room, 0px\)';/);
+  const {metreBoardSources}=await import('./helpers/native-metre-board.mjs');
+  assert.match((await metreBoardSources()).host,/\.style\.bottom=`var\(--metre-bs-room, 0px\)`/);
   // 第 5 条：日夜每一格字对底 ≥ 4.5:1、色块对底 ≥ 3:1
   const lum = (hex) => { const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
   const ratio = (x, y) => { const [hi, lo] = [lum(x), lum(y)].sort((m, n) => n - m); return (hi + 0.05) / (lo + 0.05); };

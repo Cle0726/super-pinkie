@@ -8,34 +8,25 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const vm = require('node:vm');
 
 const ROOT = path.join(__dirname, '..');
 const INJ = path.join(ROOT, 'ui/injections');
 const read = (file) => fs.readFileSync(path.join(INJ, file), 'utf8');
-const ARTIFACTS = read('laolao-artifacts.js');
 const MODES = ['chat', 'project', 'thinking', 'learning', 'unrestricted', 'metre'];
 const OTHER_MODES = MODES.filter((m) => m !== 'metre');
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
-// laolao-artifacts.js 里真的 shortcutGroups()（和 K4 测试同一种切法）
-function realGroups(isMac) {
-  const start = ARTIFACTS.indexOf('  const k = (mac, win) =>');
-  const end = ARTIFACTS.indexOf('  let sheet = null;');
-  assert.ok(start > 0 && end > start, 'shortcut sheet section found');
-  const sandbox = {isMac, window: {}};
-  vm.runInNewContext(ARTIFACTS.slice(start, end) + '\nthis.groups = shortcutGroups();', sandbox);
-  return sandbox.groups;
-}
 const rows = (groups) => plain(groups).flatMap(([title, list]) => list.map(([label, keys]) => [title, label, keys]));
 const row = (groups, label) => rows(groups).find(([, l]) => l === label);
 for (const mac of [false, true]) test('内核快捷键、输入保护与一览一致 ' + (mac ? 'Mac' : 'Windows'), async t => {
   const {metrePage} = await import('./helpers/metre-page.mjs');
-  const page = await metrePage(t, () => !!window.Pinkie?.metreKeymap, mac => {
+  const page = await metrePage(t, () => !!window.Pinkie?.metreKeymap && !!window.PinkieArtifacts?.shortcutGroups, mac => {
     Object.defineProperty(navigator, 'platform', {value: mac ? 'MacIntel' : 'Win32'});
   }, mac);
-  const result = await page.evaluate(({list, modes}) => {
+  const result = await page.evaluate(({modes}) => {
     const api = window.Pinkie.metreKeymap;
+    const list = window.PinkieArtifacts.shortcutGroups().map(({title,items}) => [title,items]);
+    const original = JSON.parse(JSON.stringify(list));
     const shell = document.createElement('openclaw-app-shell');
     const textarea = document.createElement('textarea');
     const editor = document.createElement('div');
@@ -80,15 +71,15 @@ for (const mac of [false, true]) test('内核快捷键、输入保护与一览�
     window.removeEventListener('keydown', api.question, true);
     document.removeEventListener('keydown', api.sidebar);
     const detached = [press(q), press(b)];
-    return {captured, plain, ignore, handled, got, modified, others, list, detached};
-  }, {list: plain(realGroups(mac)), modes: OTHER_MODES});
+    return {captured, plain, ignore, handled, got, modified, others, list, original, detached};
+  }, {modes: OTHER_MODES});
   assert.equal(result.captured, true);
   assert.deepEqual(result.detached, [[0,0,false], [0,0,false]]);
   assert.deepEqual(result.plain, [[1,0,true], [1,0,true], mac ? [0,0,false] : [0,1,true]]);
   for (const [index, action] of result.ignore.entries()) assert.deepEqual(action, [0,0,false], '保护场景 ' + index);
   for (const action of result.handled) assert.deepEqual(action, [0,0,true]);
   for (const mode of result.others) assert.deepEqual(mode, {same:true, q:[0,0,false], b:[0,0,false]});
-  assert.deepEqual(result.list, plain(realGroups(mac)));
+  assert.deepEqual(result.list, result.original);
   const {got} = result;
   assert.deepEqual(row(got, '打开侧栏第 1–9 个会话'), ['会话', '打开侧栏第 1–9 个会话', mac ? '⌘1 … ⌘9' : 'Ctrl+1 … Ctrl+9']);
   assert.deepEqual(row(got, '下一个 / 上一个会话'), ['会话', '下一个 / 上一个会话', mac ? '⌃Tab / ⌃⇧Tab' : 'Ctrl+Tab / Ctrl+Shift+Tab']);
@@ -97,7 +88,7 @@ for (const mac of [false, true]) test('内核快捷键、输入保护与一览�
   assert.deepEqual(row(got, '快捷键一览'), ['全局', '快捷键一览', (mac ? '⌘/' : 'Ctrl+/') + ' · ?']);
   assert.deepEqual(row(got, '发送'), ['输入框', '发送', 'Enter'], '默认发送键不变');
   // 原有每一行都还在、顺序不变，只多了 4 行
-  const before = rows(realGroups(mac)).map(([t, l]) => t + '/' + l);
+  const before = rows(result.original).map(([t, l]) => t + '/' + l);
   const after = rows(got).map(([t, l]) => t + '/' + l);
   assert.equal(after.length, before.length + 4);
   assert.deepEqual(after.filter((x) => before.includes(x)), before);
@@ -123,15 +114,37 @@ test('工作区和偏好仍使用快捷键表对应的键位', async t => {
   // Persisted send-key and IME behavior remain protected in metre-prefs/B81.
   for (const name of ['laolao-head.fragment.html','regions.json']) assert.doesNotMatch(read(name),/laolao-metre-prefs\.js/);
 });
-test('一览画表时交给 Metre 补行；补行没加载时照旧画原表', () => {
-  const line = ARTIFACTS.split('\n').find((l) => l.includes('for (const [title, rows] of ('));
-  assert.ok(line, 'openShortcuts 画表那一行');
-  const expr = line.match(/of (\(window\.Pinkie\?\.metreKeymap\?\.groups\?\.\(shortcutGroups\(\)\) \|\| shortcutGroups\(\)\))\)/)[1];
-  const list = [['全局', [['快捷键一览', 'Ctrl+/']]]];
-  const run = (window) => vm.runInNewContext(expr, {window, shortcutGroups: () => list});
-  assert.equal(run({}), list, '没有内核接口时原表');
-  const injected = [['全局', [['快捷键一览', 'Ctrl+/ · ?']]]];
-  assert.equal(run({Pinkie:{metreKeymap:{groups: () => injected}}}), injected);
+test('一览画表时交给 Metre 补行；补行没加载时照旧画原表', async t => {
+  const {metrePage} = await import('./helpers/metre-page.mjs');
+  const page = await metrePage(t, () => !!window.PinkieArtifacts?.openShortcuts);
+  const rendered = await page.evaluate(async () => {
+    const api = window.PinkieArtifacts;
+    const groups = () => [...document.querySelectorAll('.pinkie-shortcuts__group')].map(group => [
+      group.querySelector('h4').textContent,
+      [...group.querySelectorAll('.pinkie-shortcuts__row')].map(row => [row.querySelector('dt').textContent,row.querySelector('dd').textContent])
+    ]);
+    const keymap = Object.getOwnPropertyDescriptor(window.Pinkie,'metreKeymap');
+    const injected = [['全局', [['快捷键一览', 'Ctrl+/ · ?']]]];
+    try {
+      delete window.Pinkie.metreKeymap;
+      const first = await api.openShortcuts();
+      const fallback = groups();
+      const base = api.shortcutGroups().map(({title,items})=>[title,items]);
+      first.close();
+      Object.defineProperty(window.Pinkie,'metreKeymap',{configurable:true,value:{groups:() => injected}});
+      const second = await api.openShortcuts();
+      const augmented = groups();
+      second.close();
+      return {base, fallback, augmented, injected};
+    } finally {
+      if (keymap) Object.defineProperty(window.Pinkie,'metreKeymap',keymap); else delete window.Pinkie.metreKeymap;
+    }
+  });
+  // Native phrases can localize the displayed Delete key; preserve every
+  // row and key while comparing this known spelling equivalent.
+  const keySpelling = groups=>groups.map(([title,items])=>[title,items.map(([label,keys])=>[label,keys==='删除'?'Delete':keys])]);
+  assert.deepEqual(keySpelling(rendered.fallback), keySpelling(rendered.base), '没有内核接口时原表');
+  assert.deepEqual(rendered.augmented, rendered.injected);
 });
 
 test('内核独立加载快捷键', () => {
