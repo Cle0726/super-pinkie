@@ -120,7 +120,7 @@ test('The streamed cursor reuses the same thumbnail and anchors on the glass tip
   const worker=createWorker({call:async()=>{},photon});
   for(const x of [0,100])await worker({op:'encode',pngBase64:'AA==',pointer:{x,y:35}});
   assert.equal(count,1);
-  assert.deepEqual(draws,[[30,0,34],[30,99,34]]);
+  assert.deepEqual(draws,[[26,0,34],[26,99,34]]);
 });
 
 test('The desktop ribbon ships a standalone path engraving, not a clipped avatar',()=>{
@@ -152,13 +152,20 @@ test('The desktop ribbon ships a standalone path engraving, not a clipped avatar
 });
 
 // Render offscreen with the same Windows PowerShell compiler used in production.
-test('The Windows ribbon draws within strokes, settles once and stays still', {skip:process.platform!=='win32'}, ()=>{
+test('The Windows halo fades inward, anchors the pointer and settles the ribbon', {skip:process.platform!=='win32'}, ()=>{
   const script = [
     "$ErrorActionPreference='Stop'",
     "$folder='services/mode-architecture'",
     "$source=[IO.File]::ReadAllText((Resolve-Path ($folder+'/PinkieHalo.cs')))",
     "$check='public static void Verify(string svg) {",
     "signature=svg; LoadScore();",
+    'if(HaloDepth!=38 || PointerSize!=36)throw new Exception("HUD dimensions");',
+    'for(int side=0;side<4;side++)using(var strip=Edge(140,HaloDepth,side)){',
+    'int previous=256;for(int n=0;n<HaloDepth;n++){int j=side%2==0?n:HaloDepth-1-n;',
+    'int a=(side<2?strip.GetPixel(70,j):strip.GetPixel(j,70)).A;',
+    'if(a>previous+1 || (n==20 && a<15) || (n==37 && a>2))throw new Exception("gradient "+side+" "+n+" "+a);previous=a;}}',
+    'var hud=new PinkieHalo();using(hud.arrow=GlassArrow("services/mode-architecture/pinkie-pointer.png"))',
+    'using(var tip=hud.Sprite(500)){if(tip.GetPixel(64,64).A<90 || tip.GetPixel(100,100).A>12)throw new Exception("tip anchor or span");}',
     "if(score.Count!=185 || inkEnd!=1107)throw new Exception(\"clock\");",
     'using(colour=new Bitmap("services/mode-architecture/pinkie-plate.png")) {',
     "using(var empty=Ribbon(2,0)){ int previous=0;",

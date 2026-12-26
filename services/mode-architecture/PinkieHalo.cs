@@ -246,6 +246,8 @@ public sealed class PinkieHalo {
         }
         return image;
     }
+    const int HaloDepth=38;
+    const float PointerSize=36f;
     static Bitmap Edge(int length,int depth,int side) {
         bool vertical=side>=2;
         var b=Blank(vertical?depth:length,vertical?length:depth);
@@ -254,9 +256,14 @@ public sealed class PinkieHalo {
             using(var grad=new LinearGradientBrush(rect,Color.White,Color.White,vertical?0f:90f)) {
                 var c=side==0 || side==2 ? Color.FromArgb(246,108,160) : Color.FromArgb(167,149,243);
                 if(side==1)c=Color.FromArgb(253,162,113);
-                var colors=new[]{Color.FromArgb(181,c),Color.FromArgb(108,c),Color.FromArgb(35,c),Color.FromArgb(0,c)};
-                float[] stops={0,0.1f,0.42f,1};
-                if(side%2==1) { Array.Reverse(colors);stops=new[]{0f,0.58f,0.9f,1f}; }
+                // A bright core, a longer soft shoulder and a transparent tail.
+                var colors=new[]{Color.FromArgb(203,c),Color.FromArgb(142,c),Color.FromArgb(86,c),
+                    Color.FromArgb(42,c),Color.FromArgb(15,c),Color.FromArgb(3,c),Color.FromArgb(0,c)};
+                float[] stops={0,.08f,.21f,.40f,.62f,.84f,1};
+                if(side%2==1) {
+                    Array.Reverse(colors); Array.Reverse(stops);
+                    for(int i=0;i<stops.Length;i++)stops[i]=1-stops[i];
+                }
                 grad.InterpolationColors=new ColorBlend {Colors=colors,Positions=stops};
                 g.FillRectangle(grad,rect);
             }
@@ -297,7 +304,7 @@ public sealed class PinkieHalo {
         if(next==screen && border.Count!=0)return;
         CloseLayers(); screen=next;
         scale=ScaleAt(pt);
-        int d=(int)(22*scale);
+        int d=(int)(HaloDepth*scale);
         for(int side=0;side<4;side++) {
             var img=Edge(side<2?screen.Width:screen.Height,d,side);
             border.Add(new Surface(side==3?screen.Right-d:screen.X,side==1?screen.Bottom-d:screen.Y,img));
@@ -313,6 +320,48 @@ public sealed class PinkieHalo {
         banner=null;writing=false;
         border.Clear();if(tip!=null)tip.Dispose();tip=null;located=false;
         drawn=-1;pointerAt=0;effect=0;motion=0;glide=0;
+    }
+    // Build the lit face and its contact shadow once. The small pad lets the
+    // reflection fall beyond the silhouette without shifting the input tip.
+    const int Pad=16, Face=144;
+    static Bitmap GlassArrow(string png) {
+        var glass=Blank(Face+2*Pad,Face+2*Pad);
+        using(var source=new Bitmap(png))
+        using(var face=Blank(Face,Face)) {
+            using(var g=Art(face,1))g.DrawImage(source,new Rectangle(0,0,Face,Face));
+            using(var g=Art(glass,1))
+            using(var tint=new ImageAttributes()) {
+                var rect=new Rectangle(Pad,Pad,Face,Face);
+                var matrix=new ColorMatrix();
+                matrix.Matrix00=matrix.Matrix11=matrix.Matrix22=0;
+                matrix.Matrix40=.24f; matrix.Matrix41=.02f; matrix.Matrix42=.16f;
+                matrix.Matrix33=.041f;
+                tint.SetColorMatrix(matrix);
+                for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++) {
+                    if(x*x+y*y>5)continue;
+                    rect.X=Pad+3+x*3; rect.Y=Pad+9+y*3;
+                    g.DrawImage(face,rect,0,0,Face,Face,GraphicsUnit.Pixel,tint);
+                }
+                // A dark berry underside beneath the pink enamel.
+                matrix.Matrix40=.60f;matrix.Matrix42=.28f;matrix.Matrix33=.85f;
+                tint.SetColorMatrix(matrix);
+                for(int j=5;j>0;j-=2) {
+                    rect.X=Pad; rect.Y=Pad+j;
+                    g.DrawImage(face,rect,0,0,Face,Face,GraphicsUnit.Pixel,tint);
+                }
+                g.DrawImageUnscaled(face,Pad,Pad);
+                g.TranslateTransform(Pad,Pad);
+                using(var shine=new SolidBrush(Color.FromArgb(207,255,249,255))) {
+                    var saved=g.Save();
+                    g.TranslateTransform(45,41);g.RotateTransform(32);
+                    g.FillEllipse(shine,-15,-2.8f,30,5.6f);
+                    g.Restore(saved);
+                    g.FillEllipse(shine,60,49,4.6f,4.6f);
+                    g.FillEllipse(shine,116,54,7,4);
+                }
+            }
+        }
+        return glass;
     }
     Bitmap Sprite(double t) {
         int size=(int)Math.Ceiling(132*scale);
@@ -342,17 +391,11 @@ public sealed class PinkieHalo {
                     }
                 }
             }
-            double press=animate && tap && t>=0 && t<275 ? Math.Sin(t/55)*Math.Exp(-t/130) : 0;
-            float span=(float)(42*(1-0.22*press));
-            var bounds=new RectangleF(-span*0.046f,-span*0.046f,span,span);
-            using(var glow=new GraphicsPath()) {
-                glow.AddEllipse(-12,-10,68,68);
-                using(var b=new PathGradientBrush(glow)) {
-                    b.CenterColor=Color.FromArgb(82,94,2,52);b.SurroundColors=new[]{Color.Transparent};
-                    g.FillPath(b,glow);
-                }
-            }
-            g.DrawImage(arrow,bounds);
+            double press=animate && tap && t>=0 && t<280 ? Math.Sin(Math.PI*t/140)*Math.Exp(-t/130) : 0;
+            float w=(float)(PointerSize*(1+.065*press)),h=(float)(PointerSize*(1-.16*press));
+            float inset=Pad/(float)Face;
+            g.DrawImage(arrow,new RectangleF(-w*(.046f+inset),-h*(.046f+inset),
+                w*(1+2*inset),h*(1+2*inset)));
         }
         return image;
     }
@@ -463,7 +506,7 @@ public sealed class PinkieHalo {
         signature=System.IO.File.ReadAllText(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(png),"pinkie-signature.svg"));
         LoadScore();
         using(colour=new Bitmap(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(png),"pinkie-plate.png")))
-        using(hud.arrow=new Bitmap(png)) {
+        using(hud.arrow=GlassArrow(png)) {
             var pipe=new System.Threading.Thread(new System.Threading.ThreadStart(delegate(){
                 try {string line;while((line=Console.ReadLine())!=null)hud.inbox.Enqueue(line);}
                 finally {hud.quit=true;}
