@@ -65,6 +65,47 @@ const SCENES = {
   off: {data: full, act: async p => { await card(p).getByRole('switch', {name: '记住这些'}).click(); await card(p).getByText('已关闭', {exact: false}).waitFor(); }},
 };
 
+// 出图之外顺手量一下卡片：字有没有被截、有没有叠在一起或伸出卡片、按钮会不会太矮或折行、字和底色的对比够不够。
+// 只打印，不让任务失败；看日志里的 layout 行。
+const measure = () => {
+  const root = document.getElementById('pinkie-about-you'), out = new Set(), frame = root.getBoundingClientRect();
+  const shown = el => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden'; };
+  const label = el => (el.textContent || el.value || el.getAttribute('aria-label') || el.tagName).trim().slice(0, 14);
+  const parts = [...root.querySelectorAll('button, input, span, h3, h4, p')].filter(el => shown(el) && (el.tagName === 'BUTTON' || !el.children.length) && (el.tagName === 'INPUT' || el.tagName === 'BUTTON' || el.textContent.trim()));
+  const top = parts.filter(el => !parts.some(other => other !== el && other.contains(el)));
+  for (const el of top) {
+    const r = el.getBoundingClientRect(), style = getComputedStyle(el);
+    if (el.tagName !== 'INPUT' && el.scrollWidth > el.clientWidth + 1 && style.overflowX !== 'visible') out.add(`截断 ${label(el)}`);
+    if (r.right > frame.right + 1 || r.left < frame.left - 1) out.add(`伸出卡片 ${label(el)}`);
+    if (el.tagName === 'BUTTON' && el.getAttribute('role') !== 'switch') {
+      if (r.height < 24) out.add(`按钮矮 ${label(el)} ${Math.round(r.height)}px`);
+      if (el.scrollHeight > parseFloat(style.fontSize) * 2.6 && r.height > parseFloat(style.fontSize) * 2.8) out.add(`按钮折行 ${label(el)} ${Math.round(r.height)}px`);
+    }
+  }
+  for (let i = 0; i < top.length; i += 1) for (let j = i + 1; j < top.length; j += 1) {
+    const a = top[i].getBoundingClientRect(), b = top[j].getBoundingClientRect();
+    const w = Math.min(a.right, b.right) - Math.max(a.left, b.left), h = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    if (w > 2 && h > 2) out.add(`叠住 ${label(top[i])} | ${label(top[j])}`);
+  }
+  const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
+  const paint = canvas.getContext('2d', {willReadFrequently: true});
+  const rgba = color => { paint.clearRect(0, 0, 1, 1); paint.fillStyle = '#000'; paint.fillStyle = color; paint.fillRect(0, 0, 1, 1); const d = paint.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255]; };
+  const over = (front, back) => [0, 1, 2].map(k => front[k] * front[3] + back[k] * (1 - front[3])).concat(1);
+  const backdrop = el => {
+    const layers = [];
+    for (let node = el; node; node = node.parentElement) { const c = rgba(getComputedStyle(node).backgroundColor); if (c[3] > 0) layers.push(c); if (c[3] >= 0.999) break; }
+    if (!layers.length || layers.at(-1)[3] < 0.999) layers.push(document.documentElement.hasAttribute('data-pinkie-night') ? [24, 18, 24, 1] : [255, 255, 255, 1]);
+    return layers.reduceRight((under, layer) => over(layer, under));
+  };
+  const light = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  let lowest = 99, where = '';
+  for (const el of top) {
+    if (!el.textContent.trim() || el.disabled) continue;
+    const under = backdrop(el), ink = over(rgba(getComputedStyle(el).color), under), [hi, lo] = [light(ink), light(under)].sort((x, y) => y - x), ratio = (hi + 0.05) / (lo + 0.05);
+    if (ratio < lowest) { lowest = ratio; where = label(el); }
+  }
+  return {problems: [...out], lowest: Math.round(lowest * 100) / 100, where};
+};
 const engine = process.env.PINKIE_SHOTS_ENGINE || process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
 const browser = await playwright()[engine].launch({headless: true, ...(process.env.PINKIE_SHOTS_CHANNEL ? {channel: process.env.PINKIE_SHOTS_CHANNEL} : {})});
 const lines = [];
@@ -92,6 +133,8 @@ try {
         // 内容不能把页面撑出横向滚动。
         const wide = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         if (wide > 1) throw new Error(`about-you ${scene}/${width}/${label}: 横向多出 ${wide}px`);
+        const seen = await p.evaluate(measure);
+        console.log(`layout ${scene}/${width}/${label}: 最低对比 ${seen.lowest}（${seen.where}）${seen.problems.length ? '；' + seen.problems.join('；') : ''}`);
         const name = `about-you-${scene}-${width}-${label}`;
         const buf = await p.screenshot({path: path.join(out, `${name}.png`), fullPage: true});
         await p.close();
