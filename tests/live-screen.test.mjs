@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -148,7 +149,7 @@ test('phone picture: Pinkie\'s own pointer is drawn in, moves on its own, and is
   assert.deepEqual([asked, jobs[0].pointer, jobs[1].pointer], [1, undefined, {x: 1, y: 2}]);
 });
 
-test('background window and in-app browser views follow Pinkie automatically, then switch to primary desktop on takeover', async () => {
+test('default desktop, opt-in window/browser focus, and desktop-only takeover', async () => {
   const jobs = [];
   const worker = {stop() {}, async run(job) {
     jobs.push(job);
@@ -161,7 +162,8 @@ test('background window and in-app browser views follow Pinkie automatically, th
 
   // Operating a background window: phone sees that window without bringing it to foreground.
   await live.gate('computer', {action: 'click', arguments: {pid: 42, window_id: 99, x: 10, y: 20}}, 'agent:main:main');
-  const winFrame = await live.frame({}, phone);
+  assert.equal((await live.frame({}, phone)).source, 'desktop');
+  const winFrame = await live.frame({source:'focus'}, phone);
   assert.equal(winFrame.source, 'window');
   assert.deepEqual(jobs.at(-1).window, {pid: 42, window_id: 99});
 
@@ -173,20 +175,21 @@ test('background window and in-app browser views follow Pinkie automatically, th
   // Operating the built-in browser: phone sees the browser page, and falls back to desktop if unavailable.
   await live.gate('app_browser', {action: 'open', url: 'https://example.com'}, 'agent:main:main');
   assert.equal((await live.status({}, phone)).working.source, 'browser');
-  const browserFrame = await live.frame({}, phone);
+  assert.equal((await live.frame({}, phone)).source, 'desktop');
+  const browserFrame = await live.frame({source:'focus'}, phone);
   assert.equal(browserFrame.source, 'browser');
   assert.equal(jobs.at(-1).op, 'encode');
 
   // Taking over switches live view to primary desktop so touch coordinates stay aligned.
   live.control({action: 'take'}, phone);
-  const taken = await live.frame({}, phone);
+  const taken = await live.frame({source:'focus'}, phone);
   assert.equal(taken.source, 'desktop');
   live.control({action: 'release'}, phone);
 
   // Missing browser screenshot falls back to primary desktop seamlessly.
   browserPng = '';
   await live.gate('app_browser', {action: 'snapshot'}, 'agent:main:main');
-  const fallback = await live.frame({}, phone);
+  const fallback = await live.frame({source:'focus'}, phone);
   assert.equal(fallback.source, 'desktop');
 });
 
@@ -206,6 +209,7 @@ test('worker window frame captures target window, maps pointer into window bound
   const run = createWorker({photon, call});
   const got = await run({op: 'frame', maxEdge: 640, quality: 50, window: {pid: 7, window_id: 8}, pointer: {x: 300, y: 250}});
   assert.equal(got.source, 'window');
+  assert.equal(calls[0][2].include_screenshot, true, 'the driver requires an explicit screenshot request');
   assert.deepEqual(drawn, [[100, 100]], '指针坐标从屏幕换算到目标窗口内');
 
   winOk = false;
@@ -229,4 +233,157 @@ test('内置浏览器的画面读完就删掉截图文件，不占硬盘', async
     assert.equal(await createBrowserShot({available: () => false, request: () => assert.fail('不该截图')})(), null);
     assert.equal(await createBrowserShot({available: () => true, request: async () => ({ok: true, result: {path: path.join(dir, 'gone.png')}})})(), null);
   } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
+test('GC between live frames cannot release the embedded host while the driver is connected', () => {
+  const moduleUrl = new URL('../services/mode-architecture/live-worker.mjs', import.meta.url);
+  const code = `
+    import { connectHosted } from '${moduleUrl.href}';
+    import assert from 'node:assert/strict';
+    let host;
+    class Host {
+      constructor() { host = new WeakRef(this); }
+      async start() { return {socketPath:'owned'}; }
+    }
+    const driver = await connectHosted({EmbeddedCuaDriverHost:Host, CuaDriver:{connect:socket=>({socket})}}, 'test');
+    for (let i=0;i<3;i++) {
+      await new Promise(resolve=>setImmediate(resolve));
+      global.gc();
+    }
+    assert.ok(host.deref());
+    assert.equal(driver.socket,'owned');
+  `;
+  execFileSync(process.execPath, ['--expose-gc', '--input-type=module', '-e', code]);
+});
+
+test('taking over discards a focused frame still arriving from the window', async () => {
+  let finish;
+  const worker = {stop() {}, run: job => job.window
+    ? new Promise(resolve => { finish = () => resolve({hash:'w',source:'window'}); })
+    : Promise.resolve({hash:'d',source:'desktop'})};
+  const live = createLiveScreen({worker});
+  await live.gate('computer',{action:'click',arguments:{pid:1,window_id:2}},'s');
+  const picture = live.frame({source:'focus'},phone);
+  await new Promise(resolve=>setImmediate(resolve));
+  live.control({action:'take'}, phone);
+  finish();
+  assert.equal((await picture).source,'desktop');
+});
+
+test('layered Windows desktop capture skips duplicate pointer and calibrates touch space once per resolution', async () => {
+  const calls = [];
+  let screenW = 2560, screenH = 1600, frameIdx = 0;
+  const photon = {
+    watermark() { assert.fail('layered capture already contains live HUD, must not draw second pointer'); },
+    PhotonImage: {new_from_byteslice: () => ({get_width: () => 640, get_height: () => 400, get_bytes_jpeg: () => Buffer.from('j'), free() {}})},
+  };
+  const call = async (tool, args) => {
+    calls.push([tool, args]);
+    return {data: {screen_width: screenW, screen_height: screenH}, image: Buffer.from('png').toString('base64')};
+  };
+  const desktopCapture = async (edge, quality) => ({
+    width: Math.min(edge, 1280), height: 800, screenWidth: screenW, screenHeight: screenH, data: `/9j/frame${++frameIdx}-${quality}`,
+  });
+  const run = createWorker({call, photon, desktopCapture});
+  const first = await run({op: 'frame', maxEdge: 1280, quality: 70, pointer: {x: 100, y: 100}});
+  assert.equal(first.source, 'desktop');
+  assert.equal(calls.length, 0);
+
+  // First click calibrates driver space once; subsequent frames + clicks at same resolution reuse it (no extra get_desktop_state!)
+  await run({op: 'input', kind: 'click', x: 0.5, y: 0.5, button: 'left', count: 1});
+  await run({op: 'frame', maxEdge: 1280, quality: 70});
+  await run({op: 'input', kind: 'click', x: 0.25, y: 0.5, button: 'left', count: 1});
+  assert.deepEqual(calls.map(([t]) => t), ['get_desktop_state', 'click', 'click']);
+  assert.deepEqual([calls[1][1].x, calls[1][1].y, calls[2][1].x, calls[2][1].y], [320, 200, 160, 200]);
+
+  // Keyboard shortcuts need no coordinate calibration
+  await run({op: 'input', kind: 'key', keys: ['ctrl', 's']});
+  assert.equal(calls.at(-1)[0], 'hotkey');
+
+  // Display resolution mismatch after layered capture rejects stale coordinates cleanly
+  screenW = 1920; screenH = 1080;
+  await run({op: 'frame', maxEdge: 1280, quality: 70});
+  screenW = 2560; // simulate resolution changed between layered capture and driver check
+  await assert.rejects(run({op: 'input', kind: 'click', x: 0.5, y: 0.5}), /分辨率变了/);
+
+  // Returning to a previous resolution after a failed calibration still needs a new driver frame.
+  screenH = 1600;
+  await run({op:'frame',maxEdge:1280,quality:70});
+  await run({op:'input',kind:'click',x:.4,y:.5});
+  assert.equal(calls.at(-2)[0], 'get_desktop_state');
+  call.raw = async () => ({images:[{data:'cG5n'}]});
+  await run({op:'frame',window:{pid:1,window_id:2},maxEdge:640,quality:70});
+  await run({op:'frame',maxEdge:1280,quality:70});
+  await run({op:'input',kind:'click',x:.4,y:.5});
+  assert.equal(calls.at(-2)[0], 'get_desktop_state');
+});
+
+test('reset cancels a pending pointer read without restarting desktop capture', async () => {
+  let resolve;
+  const pending = new Promise(done => {resolve = done;});
+  const {live, jobs} = rig({pointer: () => pending});
+  await live.gate('computer', {action: 'click'});
+  const frame = live.frame({},phone);
+  live.reset();
+  resolve(null);
+  await assert.rejects(frame, /观看已结束/);
+  assert.equal(jobs.length,0);
+  assert.equal((await live.status({},phone)).working,null);
+  assert.equal((await live.frame({},phone)).data, 'jpeg-a');
+});
+
+test('desktop session prewarms halo on gateway_start and holds from first read-only call until driver closes or takeover', async () => {
+  const events = [];
+  const halo = {
+    warm: opts => { events.push(['warm', opts]); return true; },
+    acquire: k => { events.push(['acquire', k]); return true; },
+    release: k => { events.push(['release', k]); },
+    cue: k => { events.push(['cue', k]); },
+    close: () => { events.push(['close']); },
+  };
+  const slot = {}, hooks = new Map();
+  const api = {
+    registerGatewayMethod() {},
+    on: (name, fn) => hooks.set(name, fn),
+  };
+  const live = registerLiveScreen(api, {slot, worker: {stop() {}, async run() { return {ok: true}; }}, halo, prewarmHalo: true});
+
+  // Pre-warming on gateway_start eliminates the initial C# compile delay without showing the halo yet.
+  hooks.get('gateway_start')();
+  assert.deepEqual(events, [['warm', {standby: true}]]);
+  events.length = 0;
+
+  // Listing saved flows does not drive the desktop, so it must not light the halo.
+  await hooks.get('before_tool_call')({toolName: 'computer_flow', params: {do: 'flows'}}, {sessionKey: 'agent:main:pinkie-phone'});
+  assert.deepEqual(events, []);
+
+  // Even a read-only computer observation lights and holds the halo immediately.
+  await hooks.get('before_tool_call')({toolName: 'computer', params: {action: 'get_window_state'}}, {sessionKey: 'agent:main:pinkie-phone'});
+  hooks.get('after_tool_call')({toolName: 'computer'});
+  assert.deepEqual(events, [['acquire', 'live-session:agent:main:pinkie-phone']]);
+
+  // Between steps (after_tool_call -> thinking -> next tool), halo stays held until agent_end.
+  await hooks.get('before_tool_call')({toolName: 'computer', params: {action: 'run_steps'}}, {sessionKey: 'agent:main:pinkie-phone'});
+  hooks.get('after_tool_call')({toolName: 'computer'});
+  hooks.get('agent_end')({success: true}, {sessionKey: 'agent:main:pinkie-phone'});
+  assert.deepEqual(events, [
+    ['acquire', 'live-session:agent:main:pinkie-phone'],
+    ['acquire', 'live-session:agent:main:pinkie-phone'],
+    ['release', 'live-session:agent:main:pinkie-phone'],
+  ]);
+
+  // Phone takeover cancels the halo immediately even mid-turn.
+  events.length = 0;
+  await hooks.get('before_tool_call')({toolName: 'computer_flow', params: {do: 'run', steps: [{op: 'windows'}]}}, {sessionKey: 'agent:main:pinkie-phone'});
+  live.control({action: 'take'}, phone);
+  assert.deepEqual(events, [
+    ['acquire', 'live-session:agent:main:pinkie-phone'],
+    ['release', 'live-session:agent:main:pinkie-phone'],
+    ['cue', 'stop'],
+  ]);
+
+  // Gateway stop closes the prewarmed halo renderer cleanly.
+  events.length = 0;
+  hooks.get('gateway_stop')();
+  assert.deepEqual(events, [['cue', 'stop'], ['close']]);
 });
