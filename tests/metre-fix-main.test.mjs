@@ -1,3 +1,4 @@
+import {bootNativeMetreEngine,metreEngineCss} from './helpers/native-metre-engine.mjs';
 // 11-24 ui2：main 上已有的 Metre 界面缺陷（队列-1124.md「协调者 08:35」1、2、4–7 条）的复发测试。
 // 第 3 条「在奏 undefined」由 #67 在改，这里不测。第 2 条（1024 菜单标题和正文压字）实测是不透明菜单盖在正文上、走查误报，
 // 和第 1 条同一处修法（菜单不再压到输入框上方以外的正文区以下），一起由第一组用例守住。
@@ -17,33 +18,26 @@ const between = (text, from, to) => {
 };
 
 // ---- 缺陷 1 / 2：引擎菜单不压住输入框；放不下就限高、菜单里滚动 ----
-function loadPosition() {
-  const src = between(inj('laolao-metre-engine.js'), 'function position(anchor, node) {', '\n  function place(');
-  return (vw, vh) => new Function('innerWidth', 'innerHeight', `${src}\nreturn position;`)(vw, vh);
-}
-function fakeMenu(contentHeight) {
-  const style = {};
-  return {style, offsetWidth: 320, get offsetHeight() { const m = parseFloat(style.maxHeight); return Number.isFinite(m) ? Math.min(m, contentHeight) : contentHeight; }};
-}
-function fakeChip(chipTop, inputTop) {
-  const rect = (top, h) => ({top, bottom: top + h, left: 140, right: 240, width: 100, height: h});
-  const input = {getBoundingClientRect: () => rect(inputTop, 120)};
-  return {getBoundingClientRect: () => rect(chipTop, 28), closest: (sel) => (sel === '.agent-chat__input' ? input : null)};
-}
-
-for (const [label, vw, vh, chipTop, inputTop, content] of [
-  ['1024x768', 1024, 768, 703, 648, 595],
-  ['1440x900', 1440, 900, 835, 780, 595],
-  ['820x720', 820, 720, 655, 600, 595],
-  ['矮窗 820x560', 820, 560, 495, 440, 595],
-]) {
-  test(`引擎菜单 ${label}：下沿不越过输入框上沿，放不下时限高可滚动，不出窗口`, () => {
-    const node = fakeMenu(content);
-    loadPosition()(vw, vh)(fakeChip(chipTop, inputTop), node);
-    const top = parseFloat(node.style.top); const bottom = top + node.offsetHeight;
-    assert.ok(top >= 12, `菜单顶 ${top} 出了窗口`);
-    assert.ok(bottom <= inputTop - 8, `菜单底 ${bottom} 压住了输入框（上沿 ${inputTop}）`);
-    if (content > inputTop - 20) assert.ok(parseFloat(node.style.maxHeight) <= inputTop - 20, '放不下时要限高，靠菜单自己的滚动看全');
+for(const [label,vw,vh,chipTop,inputTop,content] of [
+  ['1024x768',1024,768,703,648,595],['1440x900',1440,900,835,780,595],
+  ['820x720',820,720,655,600,595],['矮窗 820x560',820,560,495,440,595],
+]){
+  test(`引擎菜单 ${label}：下沿不越过输入框上沿，放不下时限高可滚动，不出窗口`,{timeout:45000},async()=>{
+    const css=await metreEngineCss();const browser=await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE||'chromium');
+    try {
+      const page=await browser.newPage({viewport:{width:vw,height:vh},reducedMotion:'reduce'});
+      const origin='http://native-engine-position.invalid';
+      await page.route(origin+'/**',r=>r.fulfill({contentType:'text/html; charset=utf-8',body:`<!doctype html><html data-laolao-mode="metre"><style>${css}</style><body><div class="chat-main"><div class="agent-chat__input" style="position:fixed;top:${inputTop}px;left:140px;width:100%;height:120px"><div class="agent-chat__composer-controls" style="position:absolute;top:${chipTop-inputTop}px"><div class="pinkie-chip pinkie-baton"></div></div></div></div></body></html>`}));
+      await page.goto(origin+'/chat?session=agent%3Ametre%3Aposition');
+      await page.evaluate(()=>{window.__laolaoSidebar={gwRequest:async(method)=>method==='pinkie.engines.session'?{pref:{engine:'metre'}}:{enabled:true,running:true,engines:Array.from({length:16},(_,i)=>({id:'engine'+i,name:'Engine '+i,state:'ready',models:[{slug:'demo',name:'demo'}]})),levels:[]}}});
+      await bootNativeMetreEngine(page);await page.locator('.agent-chat__composer-controls > .pk-eng-chip').click();
+      await page.locator('.pk-eng-menu__item').first().waitFor();
+      await page.locator('.pk-eng-menu').evaluate(async node=>{await Promise.all(node.getAnimations({subtree:true}).filter(a=>Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a=>a.finished.catch(()=>{})))});
+      const got=await page.locator('.pk-eng-menu').evaluate(node=>{const rect=node.getBoundingClientRect(),body=node.querySelector('.pk-eng-menu__body');return {top:rect.top,bottom:rect.bottom,maxHeight:parseFloat(node.style.maxHeight),overflow:body.scrollHeight-body.clientHeight}});
+      assert.ok(got.top>=12,`菜单顶 ${got.top} 出了窗口`);
+      assert.ok(got.bottom<=inputTop-8,`菜单底 ${got.bottom} 压住输入框 ${inputTop}`);
+      if(content>inputTop-20){assert.ok(got.maxHeight<=inputTop-20,'menu has limit');assert.ok(got.overflow>0,'list actually scrolls')}
+    }finally{await browser.close()}
   });
 }
 

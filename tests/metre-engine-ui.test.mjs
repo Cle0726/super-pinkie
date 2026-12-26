@@ -2,12 +2,15 @@ import {after, test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
+import {bootNativeMetreEngine,metreEngineCss,metreEngineEntry,metreEngineOwnerCode} from './helpers/native-metre-engine.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {playwright} from '../tools/study-desk/harness.mjs';
 
 const file = name => fileURLToPath(new URL('../ui/injections/' + name, import.meta.url));
 const read = name => fs.readFileSync(file(name), 'utf8');
-const js = read('laolao-metre-engine.js');
-const css = read('laolao-metre-engine.css');
+const js=await metreEngineOwnerCode();
+const entry=await metreEngineEntry();
+const css=await metreEngineCss();
 
 // CI 提速：整个文件只起一个浏览器，各测试共用。每个测试仍自己开 context，结束就关。
 // 起浏览器的 Promise 只建一次。没装 Playwright 或起不来时记住原因，之后每个测试都同样跳过。
@@ -18,7 +21,7 @@ function sharedLaunch() {
     try { lib = playwright(); } catch { return {skip: 'Playwright is not installed here'}; }
     const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
     try {
-      return {browser: await lib[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: process.env.PINKIE_UI_CHANNEL || 'msedge'} : {})})};
+      return {browser: await launchRealBrowser(engine,lib)};
     } catch (error) {
       return {skip: 'no browser: ' + error.message.split('\n')[0]};
     }
@@ -55,25 +58,14 @@ after(async () => {
   if (got?.browser) await got.browser.close();
 });
 
-test('the engine stage is loaded by the head fragment and reuses the very same C.le. three.js module', () => {
-  const head = read('laolao-head.fragment.html');
-  assert.match(head, /<link rel="stylesheet" href="\/laolao-metre-engine\.css\?v=@hash">/);
-  assert.match(head, /<script defer src="\/laolao-metre-engine\.js\?v=@hash"><\/script>/);
-  // 两边都经 window.__pinkieAsset 取 laolao-cle-space.js 的内容哈希（M2：不手写版本号），解析出来是同一个地址、同一份模块、一个 WebGL 上下文。
-  assert.match(read('laolao-cle-stage.js'), /import\(window\.__pinkieAsset \? window\.__pinkieAsset\('\.\/laolao-cle-space\.js'\) : '\.\/laolao-cle-space\.js'\)/,
-    'cle-stage imports the particle signature dynamically through the asset manifest');
-  assert.ok(js.includes("const CLE_SPACE = () => (window.__pinkieAsset ? window.__pinkieAsset('./laolao-cle-space.js') : './laolao-cle-space.js');"),
-    'same hashed URL, so one module and one WebGL context');
-  // 11-24 协调者：两边加载 cle-space 的写法必须一字不差（原来引擎台写 '/laolao-cle-space.js'，cle-stage 写 './laolao-cle-space.js'），
-  // 否则 cle-stage 一改写法这边就悄悄跟丢，three.js 会加载两份、多占一个 WebGL 上下文。
-  const loads = src => [...src.matchAll(/window\.__pinkieAsset\('([^']*laolao-cle-space\.js)'\) : '([^']*laolao-cle-space\.js)'/g)].map(m => m.slice(1).join(' | '));
-  const stageLoads = loads(read('laolao-cle-stage.js')), engineLoads = loads(js);
-  assert.equal(stageLoads.length, 1, 'cle-stage loads cle-space exactly once');
-  assert.equal(engineLoads.length, 1, 'engine stage loads cle-space exactly once');
-  assert.equal(engineLoads[0], stageLoads[0], 'engine stage and cle-stage load cle-space with the very same path');
-  assert.ok(js.includes('import(CLE_SPACE())'));
-  assert.doesNotMatch(js, /laolao-cle-space\.js\?v=/, 'no hand-written version (M2)');
-  assert.match(js, /new cle\.Space\(glyph, \{palette: 'cle', count: 1100, size: \.17, fitW: 10\.2, fitH: 5\.4, interactive: false\}\)/);
+test('the native engine stage reuses the same C.le. Three.js factory and exact signature geometry',()=>{
+  const factory=/createSpace:\s*([\w$]+)\(\w+,\{prepare:async/.exec(js)?.[1];
+  assert.ok(factory,'compiled engine uses native C.le. factory');
+  assert.match(entry,new RegExp('createSpaceFactory:[\\w$]+=>'+factory+'\\([\\w$]+,\\{loadThree:'),'stage exposes the same factory');
+  assert.match(js,/palette:`cle`,count:1100,size:\.17,fitW:10\.2,fitH:5\.4,interactive:!1/);
+  assert.equal([...entry.matchAll(/palette:`cle`,count:1100,size:\.17,fitW:10\.2,fitH:5\.4,interactive:!1/g)].length,2,'both live glyph owners have the same geometry');
+  assert.doesNotMatch(js,/laolao-cle-space\.js/,'no legacy dynamic loader');
+  assert.doesNotMatch(entry,/laolao-vendor-three\.module\.min\.js\?v=/,'no handwritten Three version');
 });
 
 test('nothing on screen names or links the other projects (pure C.le. branding, no third-party notices UI)', () => {
@@ -86,10 +78,10 @@ test('nothing on screen names or links the other projects (pure C.le. branding, 
 });
 
 test('the stage only acts on Metre sessions and folds finished thinking by the 「思考了」 rule', () => {
-  assert.match(js, /isMetre\(\) && sessionKey\(\) && external\(\)/);
-  assert.match(js, /\^agent:metre:/);
+  assert.match(js,/if\(![\w$]+\(\)\|\|![\w$]+\)\{/,'native refresh gates mode and key before drawing');
+  assert.match(js,/startsWith\(`agent:metre:`\)/);
   assert.match(js, /思考了/);
-  assert.match(js, /Math\.min\(3600, 1800 \+/, 'hold 1.8–3.6 s after the burst before folding');
+  assert.match(js, /Math\.min\(3600,1800\+/, 'hold 1.8–3.6 s after the burst before folding');
   assert.match(css, /pk-eng-think--live \.pk-eng-think__text \{ max-height: 68px;/);
 });
 
@@ -115,7 +107,7 @@ test('失败卡片将原文收进详情，状态立即结束', {timeout: 40_000}
   try {
     const tab = await browser.newPage({viewport: {width: 820, height: 900}});
     const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body><div class="chat-main" style="position:relative;width:100%;height:800px"><div class="chat-thread"></div><div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
     await tab.goto('http://127.0.0.1:30117/chat?session=agent%3Ametre%3Aa');
     const view = scene();
     view.summary.status = 'failed';
@@ -125,7 +117,7 @@ test('失败卡片将原文收进详情，状态立即结束', {timeout: 40_000}
       window.__laolaoToast = () => {};
       window.__laolaoSidebar = {gwRequest: async method => method === 'pinkie.engines.session' ? value : {enabled:true, running:true, levels:[], engines:[]}};
     }, view);
-    await tab.addScriptTag({content: js});
+    await bootNativeMetreEngine(tab);
     await tab.locator('.pk-eng-row--error').waitFor();
     assert.equal(await tab.locator('.pk-eng-row--you').innerText(), '你好');
     assert.match(await tab.locator('.pk-eng-card--warn').innerText(), /模型那头没接通/);
@@ -145,7 +137,7 @@ test('in a browser: chip in the composer, stage rows, escaped text, and the appr
     const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body>
       <div class="chat-main" style="position:relative;width:900px;height:700px"><div class="chat-thread">native</div>
       <div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
     await tab.goto('http://127.0.0.1:30117/chat?session=agent%3Ametre%3Aa');
     await tab.evaluate(view => {
       window.calls = [];
@@ -158,7 +150,7 @@ test('in a browser: chip in the composer, stage rows, escaped text, and the appr
         return {};
       }};
     }, scene());
-    await tab.addScriptTag({content: js});
+    await bootNativeMetreEngine(tab);
     await tab.locator('.pk-eng-stage .pk-eng-row--approval').waitFor({timeout: 10_000});
     assert.equal(await tab.locator('.agent-chat__composer-controls > .pk-eng-chip').textContent(), 'Claude Code');
     assert.equal(await tab.evaluate(() => document.documentElement.getAttribute('data-pk-engine')), 'on');
@@ -186,7 +178,7 @@ test('in a browser: all ten engines are in the menu, and the ones not set up ope
     const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body>
       <div class="chat-main" style="position:relative;width:900px;height:700px"><div class="chat-thread">native</div>
       <div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
     await tab.goto('http://127.0.0.1:30117/chat?session=agent%3Ametre%3Ab');
     await tab.evaluate(() => {
       const guide = (install, login, extra = {}) => ({install, login, loginHint: '', link: 'https://example.com/docs', note: '', managedInstall: false, managedSignin: false, ...extra});
@@ -216,7 +208,7 @@ test('in a browser: all ten engines are in the menu, and the ones not set up ope
         return {};
       }};
     });
-    await tab.addScriptTag({content: js});
+    await bootNativeMetreEngine(tab);
     const chipButton = tab.locator('.agent-chat__composer-controls > .pk-eng-chip');
     await chipButton.waitFor({timeout: 10_000});
     await chipButton.click();
@@ -258,7 +250,7 @@ test('in a browser: one row per account, and adding an account goes straight to 
     const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body>
       <div class="chat-main" style="position:relative;width:900px;height:700px"><div class="chat-thread">native</div>
       <div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
     await tab.goto('http://127.0.0.1:30117/chat?session=agent%3Ametre%3Ac');
     await tab.evaluate(() => {
       const guide = {install: '', login: '', loginHint: '', link: '', note: '', managedInstall: true, managedSignin: true};
@@ -281,7 +273,7 @@ test('in a browser: one row per account, and adding an account goes straight to 
         return {};
       }};
     });
-    await tab.addScriptTag({content: js});
+    await bootNativeMetreEngine(tab);
     const chipButton = tab.locator('.agent-chat__composer-controls > .pk-eng-chip');
     await chipButton.waitFor({timeout: 10_000});
     await chipButton.click();
@@ -314,7 +306,7 @@ test('in a browser: sidebar rows of engine sessions carry the engine name, jobs 
     const row = key => `<div class="sidebar-recent-session session-row-host" data-session-key='${key}'><a class="sidebar-recent-session__link"><span>t</span></a><span class="session-row-aside"></span></div>`;
     const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body><aside class="sidebar"><div id="laolao-session-manager">
       ${row('agent:metre:top')}${row('agent:metre:pinkie-child:job')}${row('agent:metre:odd"key]x')}${row('agent:metre:plain')}</div></aside></body></html>`;
-    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
     await tab.goto('http://127.0.0.1:30117/chat?session=agent%3Ametre%3Aplain');
     await tab.evaluate(() => {
       window.__laolaoSidebar = {gwRequest: async method => {
@@ -327,7 +319,7 @@ test('in a browser: sidebar rows of engine sessions carry the engine name, jobs 
         return {};
       }};
     });
-    await tab.addScriptTag({content: js});
+    await bootNativeMetreEngine(tab);
     await tab.locator('style#pk-eng-side').waitFor({state: 'attached', timeout: 10_000});
     const before = key => tab.evaluate(k => {
       const link = [...document.querySelectorAll('.session-row-host')].find(n => n.dataset.sessionKey === k).querySelector('.sidebar-recent-session__link');
@@ -352,7 +344,7 @@ test('in a browser: players are one click away, and the current choice can be sa
     const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body>
       <div class="chat-main" style="position:relative;width:900px;height:700px"><div class="chat-thread">native</div>
       <div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
     await tab.goto('http://127.0.0.1:30117/chat?session=agent%3Ametre%3Ap');
     await tab.evaluate(() => {
       const row = (id, name, models) => ({id, driver: id.replace(/-\d+$/, ''), name, state: 'ready', text: '', enabled: true, installed: true, signedIn: true,
@@ -375,7 +367,7 @@ test('in a browser: players are one click away, and the current choice can be sa
         return {};
       }};
     });
-    await tab.addScriptTag({content: js});
+    await bootNativeMetreEngine(tab);
     // The session already uses an engine, so the stage has taken over the composer: its own engine chip opens the menu.
     const chip = name => tab.locator('.pk-eng-stage .pk-eng-chip', {hasText: name});
     await chip('Antigravity').waitFor({timeout: 10_000});
@@ -403,8 +395,10 @@ test('in a browser: players are one click away, and the current choice can be sa
 test('the settings page leaves a slot for the engines switch and the engine file fills it', () => {
   const settings = read('laolao-settings-user.js');
   assert.match(settings, /element\("div", "pinkie-user-settings__engines", connectionCard\); enginesHost\.pinkieKit = \{row, setPressed\}; window\.dispatchEvent\(new CustomEvent\("pinkie:settings-engines"/);
-  assert.match(js, /window\.addEventListener\('pinkie:settings-engines', event => mountSettings\(event\.detail\?\.host\)\)/);
-  assert.match(js, /document\.querySelectorAll\('\.pinkie-user-settings__engines'\)\.forEach\(mountSettings\)/);
+  assert.match(js,/([\w$]+)=([\w$]+)=>[\w$]+\(\2\.detail\?\.host\)/);
+  assert.match(js,/addEventListener\(`pinkie:settings-engines`,[\w$]+\)/);
+  assert.match(js,/querySelectorAll\([\w$]+\)\.forEach\([\w$]+\)/);
+  assert.match(entry,/\.pinkie-user-settings__engines/);
 });
 
 test('in a browser: the settings switch turns the engines on, and turning them off takes two clicks', {timeout: 40_000}, async t => {
@@ -412,7 +406,7 @@ test('in a browser: the settings switch turns the engines on, and turning them o
   if (!browser) return;
   try {
     const tab = await browser.newPage();
-    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><html data-laolao-mode="chat"><body><section id="card"></section></body></html>'}));
+    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: '<!doctype html><html data-laolao-mode="chat"><body><section id="card"></section></body></html>'}));
     await tab.goto('http://127.0.0.1:30117/settings');
     await tab.evaluate(() => {
       let enabled = false;
@@ -438,12 +432,12 @@ test('in a browser: the settings switch turns the engines on, and turning them o
       const host = document.createElement('div'); host.className = 'pinkie-user-settings__engines'; host.pinkieKit = {row, setPressed};
       document.getElementById('card').append(host);
     });
-    await tab.addScriptTag({content: js});
+    await bootNativeMetreEngine(tab);
     const onButton = tab.getByRole('button', {name: '打开外部引擎', exact: true});
     const offButton = tab.getByRole('button', {name: '关掉外部引擎', exact: true});
     await tab.waitForFunction(() => document.querySelector('[aria-label="关掉外部引擎"]')?.getAttribute('aria-pressed') === 'true');
-    assert.equal(await tab.locator('.pinkie-user-settings__engines .title').textContent(), '外部引擎');
-    assert.equal(await tab.locator('.pinkie-user-settings__engines .hint').textContent(), '');
+    assert.equal(await tab.locator('.pinkie-user-settings__engines .pinkie-user-settings__row:has([aria-label="打开外部引擎"]) .title').textContent(), '外部引擎');
+    assert.equal(await tab.locator('.pinkie-user-settings__engines .pinkie-user-settings__row:has([aria-label="打开外部引擎"]) .hint').textContent(), '');
     assert.equal(await tab.evaluate(() => window.calls.some(([m]) => m === 'pinkie.engines.enable')), false, 'just showing the switch turns nothing on');
 
     await onButton.click();
@@ -471,7 +465,7 @@ test('in a browser: more engines searches the registry, adding one goes straight
     const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body>
       <div class="chat-main" style="position:relative;width:900px;height:700px"><div class="chat-thread">native</div>
       <div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
     await tab.goto('http://127.0.0.1:30117/chat?session=agent%3Ametre%3Ad');
     await tab.evaluate(() => {
       const guide = {install: '', login: '', loginHint: '', link: '', note: '', managedInstall: false, managedSignin: true};
@@ -496,7 +490,7 @@ test('in a browser: more engines searches the registry, adding one goes straight
         return {};
       }};
     });
-    await tab.addScriptTag({content: js});
+    await bootNativeMetreEngine(tab);
     const chipButton = tab.locator('.agent-chat__composer-controls > .pk-eng-chip');
     await chipButton.waitFor({timeout: 10_000});
     await chipButton.click();
@@ -534,7 +528,7 @@ test('in a browser: a new conversation can start in its own worktree, and the ch
     const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body>
       <div class="chat-main" style="position:relative;width:900px;height:700px"><div class="chat-thread">native</div>
       <div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
     await tab.goto('http://127.0.0.1:30117/chat?session=agent%3Ametre%3Aw');
     await tab.evaluate(() => {
       window.calls = [];
@@ -549,7 +543,7 @@ test('in a browser: a new conversation can start in its own worktree, and the ch
         return {};
       }};
     });
-    await tab.addScriptTag({content: js});
+    await bootNativeMetreEngine(tab);
     const tree = tab.getByRole('button', {name: '新工作树'});
     await tree.waitFor({timeout: 10_000});
     assert.equal(await tree.getAttribute('aria-pressed'), 'false', 'off unless the user asks');
@@ -579,16 +573,17 @@ test('the about card has pure C.le. branding with no third-party notices row or 
 
 // 11-24：外部引擎被中断 / 失败时不落款，和 cle-stage 一样演「中断」形态（新版塌下去变灰，旧版 stopped 映射成 idle），停 2 秒、1 秒交回签名。
 test('a stopped or failed engine run plays the C.le. stopped form instead of the signature flourish', () => {
-  assert.match(js, /cle\.space\.set\(kind === 'done' \? 'done' : 'stopped'\)/);
-  assert.match(js, /setTimeout\(\(\) => \{ cle\.space\?\.set\('idle'\); cle\.finishing = setTimeout\(drop, 1000\); \}, 2000\)/);
+  assert.match(js,/\.space\.set\(\w+===`done`\?`done`:`stopped`\)/);
+  assert.match(js,/\.space\?\.set\(`idle`\),\w+\.finishing=\w+\(\w+,1e3\)\},2e3\)/);
+
 });
 
 // 11-24 隔离真跑页面报错 Cannot read properties of null (reading 'replaceWith')：dropCle 直接 remove 实时小标，
 // 对话最下面那一行就没有 .cle-glyph 了，下一次画（paintLive）对 null 调 replaceWith。要原地换回静态签名。
 test('dropping the live C.le. glyph puts the static signature back in its slot, so the live line always keeps a glyph', () => {
-  const drop = /function dropCle\(\) \{[\s\S]*?\n  \}/.exec(js)?.[0] || '';
-  assert.match(drop, /if \(cle\.glyph\?\.isConnected\) cle\.glyph\.replaceWith\(staticGlyph\(\)\)/);
-  assert.doesNotMatch(drop, /cle\.space = null; cle\.glyph\?\.remove\(\);/);
+  assert.match(js,/\.space=null,[\w$]+\.glyph\?\.isConnected\?[\w$]+\.glyph\.replaceWith\([\w$]+\(\)\):[\w$]+\.glyph\?\.remove\(\)/);
+  assert.doesNotMatch(js,/\.space=null,[\w$]+\.glyph\?\.remove\(\)/);
+
 });
 
 test('send failure remains visible in Chinese and keeps the draft for retry', {timeout: 40_000}, async t => {
@@ -597,7 +592,7 @@ test('send failure remains visible in Chinese and keeps the draft for retry', {t
   try {
     const tab = await browser.newPage({viewport: {width: 820, height: 900}});
     const page = `<!doctype html><html data-laolao-mode="metre"><head><style>${css}</style></head><body><div class="chat-main" style="position:relative;height:800px"><div class="chat-thread"></div><div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></div></body></html>`;
-    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html', body: page}));
+    await tab.route('http://127.0.0.1:30117/**', route => route.fulfill({contentType: 'text/html; charset=utf-8', body: page}));
     await tab.goto('http://127.0.0.1:30117/chat?session=agent%3Ametre%3Aa');
     await tab.evaluate(view => {
       window.__laolaoToast = () => {};
@@ -607,7 +602,7 @@ test('send failure remains visible in Chinese and keeps the draft for retry', {t
         return {enabled: true, running: true, levels: [], engines: []};
       }};
     }, {...scene(), pref: {engine: 'codex-pinkie', model: 'gw/model'}, summary: null});
-    await tab.addScriptTag({content: js});
+    await bootNativeMetreEngine(tab);
     const area = tab.locator('.pk-eng-stage textarea');
     await area.fill('hello');
     await tab.locator('.pk-eng-send').click();

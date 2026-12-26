@@ -27,9 +27,11 @@ nativeBoardTest('总谱隐藏内部提示并翻译失败消息', () => {
   assert.equal(board.describeRow({lastMessagePreview:'普通消息'}), '普通消息');
   assert.equal(board.formatElapsed(120000, true), '至少 2 分钟');
 });
-test('用量页标题不是当前会话名称', () => {
-  const src = fs.readFileSync('ui/injections/laolao-metre-home.js', 'utf8');
-  assert.match(src, /onUsage\s*\?\s*'用量'/);
+test('用量页标题不是当前会话名称', async t => {
+  const {nativeHomePage}=await import('./helpers/native-metre-home.mjs');
+  const page=await nativeHomePage(t,{usage:true});
+  await page.evaluate(()=>{document.documentElement.removeAttribute('data-laolao-startup-home'); __pinkieMetreHome.syncTitle();});
+  assert.equal(await page.locator('.pk-metre-title').textContent(),'用量');
 });
 // 刷新调度的定时器和卸载反例随实现迁到内核 pages/usage/cache-panel.test.ts。
 test('用量重建由内核处理，不再加载旧的定时刷新脚本', () => {
