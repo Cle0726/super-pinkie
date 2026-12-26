@@ -2,6 +2,7 @@
 //
 // Mac 走 App 自带的 CuaDriver（系统授权在它名下）；Windows 走常驻子进程，一次动作几毫秒到几十毫秒。
 import fs from 'node:fs';
+import {prepareComputerSave} from './artifacts.mjs';
 import path from 'node:path';
 import {resolveGatewayCliEntry, runProcess} from './mode-constants.mjs';
 import {startWorker} from './live-screen.mjs';
@@ -31,21 +32,107 @@ export const interruptComputer = (slot = globalThis) => slot[SLOT]?.stop('用户
 const WINDOWS_GUIDE = [
   '像人一样操作这台 Windows 电脑上的任何软件：看窗口和屏幕、点按、打字、滚动、拖动、开关软件。默认在后台做，不抢用户的鼠标和焦点。',
   '怎么又快又准：',
-  '1. list_windows 找到 pid 和 window_id（没开就 launch_app {name}）。',
+  '1. 已知完整窗口标题时直接 get_window_state {window_title:"完整标题"}，自动定位唯一窗口并返回 pid、window_id 和控件，默认不带图；找不到或重名再用 list_windows。',
   '2. get_window_state {pid, window_id, query?} 看控件和截图。每个控件一行，编号是 "<snapshot_id>:<行号>"，填到 element_token。再看同一个窗口加 since:"latest"，只回变化。',
-  '3. 已经知道的动作放进一次 run_steps {steps:[{tool, args}…], pid, window_id, observe:{}}，一轮做完并带回结果；要循环或判断用 run_script。不要一步一轮。',
+  '3. 已经知道的动作放进一次 run_steps，直接调用无需先 describe_tool：arguments 传 {pid, window_id, steps:[{tool:"set_value", args:{element_token:"...", value:"..."}}, {tool:"click", args:{element_token:"..."}}], observe:{}}，一轮做完并带回结果；要循环或判断用 run_script。不要一步一轮。',
+  '   有明确的结果提示时，在 run_steps 的 arguments 填 expect_label（预期出现的完整新状态文本，非输入值），并带 pid、window_id；若已返回「已确认预期状态文字」及/或文件更新回执，即已完成主机核验，直接回复用户，无需再额外截图重读。未验证不代表失败，先核实，切勿重复提交。',
   '4. 控件列表里没有的（游戏、画布、自绘界面）才按坐标：窗口用 get_window_state 截图里的 x、y；整个屏幕用 get_desktop_state，动作带 target:{kind:"desktop",display_id:"primary"} 和 delivery_mode:"foreground"。',
   '5. 后台做不了（background_unavailable）再改 delivery_mode:"foreground"，会短暂占用鼠标。关键步骤后用 verify_state 或再看一眼确认。',
   '参数不确定时用 describe_tool（动作名放 arguments.name），全部动作用 list_tools，详细用法用 get_guide。',
   '哪些步骤要先问用户，按系统提示里的【授权】来；密码和验证码让用户自己输。',
 ].join('\n');
 
-async function runWindows(driver, action, args, timeoutMs) {
+function progress(update, stage, text) {
+  if (!update) return;
+  try { Promise.resolve(update({content:[{type:'text',text}],details:{stage}})).catch(()=>{}); } catch {}
+}
+
+// 裁掉 UIA 树里既没有控件索引 [N] 也没有名称/值的纯结构占位行，减少 Office/Electron 窗口的无效 token。
+export function compactTree(tree) {
+  if (typeof tree !== 'string' || !tree) return '';
+  const kept = [];
+  for (const line of tree.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    // Unlabelled controls may still be actionable. Remove structural shells only.
+    if (/^-\s+(?:Group|Pane|Separator)\s+""(?:\s*\[bounds=[\d., -]+\])*$/.test(trimmed)) continue;
+    kept.push(line);
+  }
+  return kept.join('\n');
+}
+
+async function runWindows(driver, action, args, timeoutMs, signal, update) {
+  const end = Date.now()+timeoutMs;
+  let prefix='', matchedTitle;
+  if(action==='get_window_state' && args.window_title!==undefined) {
+    // Bind a text-only read to one exact window. Do not select a foreground,
+    // partial or "most likely" match, and never infer a target for a write.
+    const {window_title:title,pid,window_id}=args;
+    if(typeof title!=='string' || !title.trim() || title.length>512 || window_id!==undefined || args.target!==undefined ||
+       (pid!==undefined && (!Number.isSafeInteger(pid) || pid<=0))) throw Error('请提供完整标题和可选的进程编号，或直接用 pid、window_id。');
+    if(signal?.aborted)throw Error('已取消，未执行。');
+    progress(update,'locating','正在定位窗口和控件…');
+    const listed=await driver.run({op:'tool',tool:'list_windows',args:{}},{timeoutMs});
+    const windows=listed.data?.windows;
+    if(listed.isError || !Array.isArray(windows))throw Error('无法读取窗口列表，请检查电脑连接。');
+    const matches=windows.filter(w=>w.title===title && (pid===undefined || w.pid===pid));
+    const win=matches[0];
+    if(matches.length!==1 || ![win.pid,win.window_id].every(v=>Number.isSafeInteger(v)&&v>0))
+      throw Error('未找到唯一匹配的窗口。请用 list_windows 核对 pid 与 window_id，不要猜测。');
+    timeoutMs=end-Date.now();
+    if(timeoutMs<=0)throw Error('定位窗口超时。');
+    args={...args,pid:win.pid,window_id:win.window_id,include_screenshot:args.include_screenshot===true};
+    matchedTitle=title;
+    delete args.window_title;
+    prefix='pid='+win.pid+' window_id='+win.window_id+'\n';
+  }
+  const label = action==='run_steps' ? args.expect_label : undefined;
+  if (label!==undefined) {
+    if (typeof label!=='string' || !label.trim() || label.length>120 || /[\r\n"]/.test(label) ||
+        ![args.pid,args.window_id].every(x=>Number.isSafeInteger(x) && x>0)) {
+      throw Error('自动核对需要 pid、window_id 和完整的状态文字；未执行。');
+    }
+    args={...args};
+    delete args.expect_label;
+  }
+  // run_steps 的 observe 默认不带整张截图，除非调用方显式要求 include_screenshot: true，避免每轮多耗 ~2000 视觉 token。
+  if (action==='run_steps' && args.observe && typeof args.observe==='object' && args.observe.include_screenshot===undefined) {
+    args={...args, observe:{include_screenshot:false, ...args.observe}};
+  }
+  if (signal?.aborted) throw Error('已取消，未执行。');
+  if (action==='run_steps') progress(update,'executing','正在操作电脑…');
   const {text = '', data, images = [], isError} = await driver.run({op: 'tool', tool: action, args}, {timeoutMs});
-  // 说明文字是写给模型看的；控件列表不在里面时补上，都没有就给原始数据。
-  const tree = typeof data?.tree_markdown === 'string' && !text.includes(data.tree_markdown.slice(0, 200)) ? data.tree_markdown : '';
-  const body = [text, tree].filter(Boolean).join('\n\n') || JSON.stringify(data ?? {ok: !isError, action});
-  return {content: [{type: 'text', text: body}, ...images.map(image => ({type: 'image', data: image.data, mimeType: image.mimeType}))], details: {action, ...(isError ? {error: text} : {})}, isError: Boolean(isError)};
+  if(prefix && !isError && (data?.pid!==args.pid || data?.window_id!==args.window_id ||
+      (typeof data.title==='string' && data.title!==matchedTitle)))
+    throw Error('窗口已变化，忽略此次读取，请重新核对窗口。');
+  // 说明文字是写给模型看的；控件列表不在里面时补上（裁掉无索引空壳行省 token），都没有就给原始数据。
+  const rawTree = typeof data?.tree_markdown === 'string' && !text.includes(data.tree_markdown.slice(0, 200)) ? compactTree(data.tree_markdown) : '';
+  const body = [text, rawTree].filter(Boolean).join('\n\n') || JSON.stringify(data ?? {ok: !isError, action});
+  if (label!==undefined) {
+    // Only an exact, static Text label in the same fresh window counts. Never inspect the command echo.
+    let matched=false;
+    progress(update,'verifying','正在核对窗口结果…');
+    if (!signal?.aborted && end-Date.now()>100) {
+      try {
+        await new Promise(resolve=>setTimeout(resolve,80));
+        const {pid, window_id}=args;
+        if (!signal?.aborted && end>Date.now()) {
+          const fresh=await driver.run({op:'tool', tool:'get_window_state', args:{pid,window_id,include_screenshot:false}},
+            {timeoutMs:Math.max(1,Math.min(4000,end-Date.now()))});
+          const tree=fresh.data?.tree_markdown;
+          matched=!signal?.aborted && !fresh.isError && fresh.data?.pid===pid && fresh.data?.window_id===window_id &&
+            typeof tree==='string' && tree.split('\n').some(line => {
+              const title = line.trim().match(/^- (?:\[\d+\] )?Text "([^"]+)"(?: \[|$)/);
+              return title?.[1] === label;
+            });
+        }
+      } catch { /* A missing observation must not trigger a second write. */ }
+    }
+    const notice=matched ? `回读同一窗口，已确认预期状态文字「${label}」。无需再额外截图重读。` : '结果未确认，操作可能已经生效；禁止重复执行，请先只读核实。';
+    return {content:[{type:'text',text:notice+'\n'+body}, ...images.map(image=>({type:'image',data:image.data,mimeType:image.mimeType}))],
+      details:{action,verification:matched?'label_seen':'unconfirmed'},isError:Boolean(isError)};
+  }
+  return {content: [{type: 'text', text: prefix+body}, ...images.map(image => ({type: 'image', data: image.data, mimeType: image.mimeType}))], details: {action, ...(isError ? {error: text} : {})}, isError: Boolean(isError)};
 }
 
 function cuaEndpoint(environment = process.env) {
@@ -72,7 +159,7 @@ function cuaEndpoint(environment = process.env) {
 // build has no dedicated cua-computer agent tool. Expose the App-owned private
 // driver endpoint as a normal tool so all five modes get the same capability.
 export function createCuaComputerTool(
-  _context = {},
+  context = {},
   runner = runProcess,
   environment = process.env,
   driver = windowsDriver(),
@@ -86,15 +173,29 @@ export function createCuaComputerTool(
       properties: {
         action: {type: 'string', minLength: 1},
         arguments: {type: 'object', additionalProperties: true},
+        outputFile: {type: 'string', maxLength: 1024, description: '在窗口保存作品时填工作区内本次输出的确切路径。自动等待文件更新并交付手机，勿填输入文件。'},
         timeout_ms: {type: 'integer', minimum: 1_000, maximum: 600_000},
       },
       required: ['action'],
     },
-    async execute(_toolCallId, params = {}) {
+    async execute(_toolCallId, params = {}, signal, onUpdate) {
       try {
         const action = String(params.action || '').trim();
         if (!action) throw new Error('action 不能为空');
-        if (driver) return await runWindows(driver, action, params.arguments || {}, Math.min(600_000, Number(params.timeout_ms) || 120_000));
+        const timeout = Math.min(600_000, Number(params.timeout_ms) || (driver ? 120_000 : 300_000));
+        const deadline = Date.now() + timeout;
+        const probe = prepareComputerSave(params, context?.workspaceDir);
+        async function finish(result) {
+          if (!probe || result.isError) return result;
+          progress(onUpdate, 'checking_file', '正在核对保存的文件…');
+          const saveStamp = await probe(deadline, signal);
+          const note = saveStamp
+            ? '本机已检测到目标文件更新且大小暂时稳定。无需再查是否落盘；这不证明内容正确。'
+            : '暂未确认目标文件写入完成，请先只读核对，不要重复保存。';
+          return {...result, content:[{type:'text',text:note}, ...result.content],
+            details:{...result.details,saveStamp,saveState:saveStamp?'changed':'unconfirmed'}};
+        }
+        if (driver) return finish(await runWindows(driver, action, params.arguments || {}, timeout, signal, onUpdate));
         const {binaryPath, socketPath} = cuaEndpoint(environment);
         let args;
         if (action === 'list_tools') {
@@ -112,11 +213,11 @@ export function createCuaComputerTool(
           env: environment,
         });
         const output = String(stdout || stderr || '').trim();
-        if (!output) return computerToolResult({ok: true, action});
+        if (!output) return finish(computerToolResult({ok: true, action}));
         try {
-          return computerToolResult(JSON.parse(output));
+          return finish(computerToolResult(JSON.parse(output)));
         } catch {
-          return computerToolResult(output);
+          return finish(computerToolResult(output));
         }
       } catch (error) {
         const message = [
