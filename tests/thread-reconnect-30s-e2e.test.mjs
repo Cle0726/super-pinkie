@@ -1,7 +1,7 @@
 // K8-1 30-second disconnect/reconnect end-to-end test (briefs/cle-core-1120/METRE-NEXT.md K8-1).
 // Covers real backend (thread-events, thread-lifecycle, pending-requests, session-replacement,
 // thread-runtime, metre-board) + the installed C.le. thread-events boot and
-// the real Metre board consumers (laolao-metre-board.js, laolao-metre-board-data.js) over an isolated loopback mock gateway (port 0, never 18789).
+// the real packaged native Metre board consumers over an isolated loopback mock gateway (port 0, never 18789).
 //
 // Asserts:
 //   1. Real >= 30s wall-clock disconnect and reconnect without losing cursor or crashing.
@@ -328,14 +328,16 @@ function assertReplacementNoticesMatch(renderedNotices, backendReplacements, lab
 // =============================================================================================
 // Test 3: Installer & UI registration contract
 // =============================================================================================
-test('K8-1 contract: both installers retain session-replacement.mjs, only the native bundle owns thread-events', () => {
+test('K8-1 contract: both installers retain session-replacement.mjs, only the native bundle owns thread-events', async () => {
   for (const rel of ['services/mode-architecture/setup.py', 'installer/macos/apply-theme.sh']) {
     const text = fs.readFileSync(path.join(REPO, rel), 'utf8');
     assert.ok(text.includes('session-replacement.mjs'), `${rel} must include session-replacement.mjs`);
   }
   const head = readInj('laolao-head.fragment.html');
   assert.doesNotMatch(head, /laolao-thread-events\.js/);
-  assert.match(head, /laolao-metre-board-data\.js\?v=@hash/);
+  assert.doesNotMatch(head,/laolao-metre-board(?:-data)?\.js/);
+  const {metreBoardSources}=await import('./helpers/native-metre-board.mjs');
+  assert.match((await metreBoardSources()).data,/pinkie:thread-events-updated/,'native data owner consumes thread events');
   const regions = JSON.parse(readInj('regions.json'));
   assert.ok(!regions.regions.flatMap(r => r.files || []).includes('laolao-thread-events.js'));
   assert.equal(fs.existsSync(injPath('laolao-thread-events.js')), false);
@@ -380,9 +382,7 @@ test('K8-1 real browser e2e: >=30s disconnect & reconnect renders contiguous rep
     tab.on('pageerror', (err) => pageErrors.push(String(err?.message || err)));
 
     await tab.goto(`${backend.origin}/chat?session=${encodeURIComponent(PARENT)}`);
-    for (const css of ['laolao-metre-board.css', 'laolao-metre-skin.css']) {
-      await tab.addStyleTag({path: injPath(css)});
-    }
+    await tab.addStyleTag({path:injPath('laolao-metre-skin.css')});
     await tab.evaluate(({origin, parent}) => {
       window.__conn = {online: true, attempt: 0};
       window.__pinkieRunStatus = {get state() { return {key: parent, status: {active: false}, conn: {...window.__conn}}; }};
@@ -402,9 +402,10 @@ test('K8-1 real browser e2e: >=30s disconnect & reconnect renders contiguous rep
       };
     }, {origin: backend.origin, parent: PARENT});
 
-    for (const js of ['laolao-metre-board.js', 'laolao-metre-board-data.js']) {
-      await tab.addScriptTag({path: injPath(js)});
-    }
+    {const {attachNativeBoardData,metreBoardCss}=await import('./helpers/native-metre-board.mjs');
+      await tab.waitForFunction(()=>!!window.__pinkieMetreBoard&&!!customElements.get('openclaw-app-sidebar'));
+      await tab.addStyleTag({content:await metreBoardCss()});
+      await attachNativeBoardData(tab);}
 
     assert.equal(await tab.locator('script[src*="laolao-thread-events.js"]').count(), 0);
     assert.equal(await tab.evaluate(() => typeof window.Pinkie?.threadEvents?.dispose), 'function', 'only the native thread-events bridge implements dispose');
@@ -573,8 +574,11 @@ test('K8-1 full native browser: >=30s disconnect & reconnect preserves contiguou
     }};
   },{parent:PARENT});
   await page.goto(`${backend.origin}/chat?session=${encodeURIComponent(PARENT)}`);
-  for (const css of ['laolao-metre-board.css','laolao-metre-skin.css']) await page.addStyleTag({path:injPath(css)});
-  for (const js of ['laolao-metre-board.js','laolao-metre-board-data.js']) await page.addScriptTag({path:injPath(js)});
+  await page.addStyleTag({path:injPath('laolao-metre-skin.css')});
+  {const {attachNativeBoardData,metreBoardCss}=await import('./helpers/native-metre-board.mjs');
+    await page.waitForFunction(()=>!!window.__pinkieMetreBoard&&!!customElements.get('openclaw-app-sidebar'));
+    await page.addStyleTag({content:await metreBoardCss()});
+    await attachNativeBoardData(page);}
   assert.equal(await page.locator('script[src*="laolao-thread-events.js"]').count(),0);
   assert.equal(await page.evaluate(()=>typeof window.Pinkie?.threadEvents?.dispose),'function');
   backend.setLiveListener(frame=>void page.evaluate(detail=>window.dispatchEvent(new CustomEvent('pinkie:gateway-event',{detail})),frame).catch(()=>{}));
