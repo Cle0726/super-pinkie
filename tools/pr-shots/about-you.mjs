@@ -6,9 +6,12 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
+import {fetchCleCoreTarball} from '../core/manifest.mjs';
 import {bootControlUi} from '../../tests/helpers/control-ui-native.mjs';
 import {settingsUserStyles} from '../../tests/helpers/settings-user-style.mjs';
 
+// pr-shots 工作流没有取内核那一步，设置页样式在内核里，这里自己取（版本和 SHA-256 按 core-manifest.json 钉死）。
+await fetchCleCoreTarball();
 const args = process.argv.slice(2);
 const at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
