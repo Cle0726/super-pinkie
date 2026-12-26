@@ -314,11 +314,13 @@ export class ArtifactStore {
     const item = this.item(id);
     const version = v ? item.versions.find(entry => entry.v === Number(v)) : item.versions.at(-1);
     if (!version) throw new Error('没有这个版本');
-    const file = version.snapshot && fs.existsSync(version.snapshot) ? version.snapshot
-      : version === item.versions.at(-1) ? item.path : '';
+    const snapshot = version.snapshot && fs.existsSync(version.snapshot) ? version.snapshot : '';
+    const file = snapshot || (version === item.versions.at(-1) ? item.path : '');
     if (!file || !fs.existsSync(file)) throw new Error('这个版本没有存副本');
     const ext = extOf(item.path);
-    if (artifactId(fs.realpathSync(file)) !== artifactId(file)) throw new Error('原文件位置已变化');
+    const expected = snapshot ? path.join(fs.realpathSync.native(this.root), id, `${version.v}.${ext}`) : file;
+    const actual = snapshot ? fs.realpathSync.native(file) : fs.realpathSync(file);
+    if (artifactId(actual, this.platform) !== artifactId(expected, this.platform)) throw new Error('原文件位置已变化');
     const size = fs.statSync(file).size;
     const text = DELIVERY_TEXT.has(ext) || ['html', 'htm', 'md', 'markdown', 'csv', 'tsv', 'svg'].includes(ext);
     const limit = text ? 1024 * 1024 : 64 * 1024 * 1024;
@@ -551,7 +553,8 @@ function registerPhoneDesk(api, store, allowed) {
     if (!version?.snapshot || version.size > LIMITS.snapshotBytes || !Number.isSafeInteger(offset)
         || offset < 0 || offset >= version.size) throw Error();
     const file = store.snapshotPath(id, v, extOf(item.path));
-    if (file !== version.snapshot || artifactId(await fs.promises.realpath(file)) !== artifactId(file)) throw Error();
+    const expected = path.join(await fs.promises.realpath(store.root), id, `${v}.${extOf(item.path)}`);
+    if (file !== version.snapshot || artifactId(await fs.promises.realpath(file), store.platform) !== artifactId(expected, store.platform)) throw Error();
     const fd = await fs.promises.open(file, 'r');
     try {
       const stat = await fd.stat();
