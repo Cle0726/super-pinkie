@@ -7,9 +7,11 @@ import {registerArtifacts} from '../services/mode-architecture/artifacts.mjs';
 
 const session = 'agent:main:pinkie-phone';
 const mobile = {connect:{device:{id:'paired'},client:{id:'openclaw-ios'}}};
-function fixture(t) {
+function fixture(t, workspace = '') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-shelf-'));
   t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const active = path.join(dir, workspace);
+  if (workspace) fs.mkdirSync(active);
   const methods = {}, hooks = {};
   let enabled = true;
   const store = registerArtifacts({
@@ -24,9 +26,9 @@ function fixture(t) {
     return out;
   }
   function emit(hook, event = {}, runId = 'a') {
-    for (const handle of hooks[hook]) handle(event, {sessionKey:session, runId, workspaceDir:dir});
+    for (const handle of hooks[hook]) handle(event, {sessionKey:session, runId, workspaceDir:active});
   }
-  return {dir, store, call, emit, revoke() { enabled = false; }};
+  return {dir, active, store, call, emit, revoke() { enabled = false; }};
 }
 
 test('phone: an observed turn produces an immutable multi-part document, not a path', async t => {
@@ -86,4 +88,49 @@ test('phone: pin each version to its actual chat; no arbitrary path, admin fallb
   revoke();
   assert.equal(await call('chunk',args), null);
   assert.equal(await call('desk'), null);
+});
+
+test('computer only publishes a declared, changed GUI save in a paired before/after call', async t => {
+  const {dir, call, emit} = fixture(t);
+  const file = path.join(dir, 'notes.txt');
+  fs.writeFileSync(file, 'other work');
+  const tool = {toolName:'computer', toolCallId:'ui1', params:{action:'run_steps',outputFile:file}};
+  emit('before_tool_call', tool);
+  emit('after_tool_call', tool);
+  emit('after_tool_call', tool);
+  assert.deepEqual((await call('desk')).files, []);
+  emit('before_tool_call', tool);
+  fs.writeFileSync(file, 'new Windows document');
+  emit('after_tool_call', tool);
+  const [saved] = (await call('desk')).files;
+  assert.equal(saved.title, 'notes.txt');
+  assert.equal(saved.run, 'a');
+  assert.equal(saved.ready, true);
+  const payload = await call('chunk', {id:saved.id, v:saved.v, offset:0});
+  assert.equal(Buffer.from(payload.data,'base64').toString(), 'new Windows document');
+});
+
+test('watching a window does not claim the final result is ready', async t => {
+  const {call, emit} = fixture(t);
+  const read = {toolName:'computer', params:{action:'get_window_state'}};
+  emit('before_tool_call', read);
+  assert.equal((await call('desk')).tasks[0].stage, '查看电脑画面');
+  emit('after_tool_call', read);
+  assert.equal((await call('desk')).tasks[0].stage, '已查看画面，分析下一步');
+  emit('after_tool_call', {...read, result:{isError:true}});
+  assert.equal((await call('desk')).tasks[0].stage, '操作未完成，检查结果');
+});
+
+test('a GUI save cannot deliver an adjacent agent workspace or a failed click', async t => {
+  const {dir, active, call, emit} = fixture(t, 'workspace-phone');
+  const other = path.join(dir, 'workspace-other');
+  fs.mkdirSync(other);
+  for (const [index, folder] of [other, active].entries()) {
+    const file = path.join(folder, 'draft.txt');
+    const tool = {toolName:'computer',toolCallId:'save'+index,params:{action:'click',outputFile:file}};
+    emit('before_tool_call', tool);
+    fs.writeFileSync(file, 'not a delivery');
+    emit('after_tool_call', {...tool, result:{isError:folder === active}});
+  }
+  assert.deepEqual((await call('desk')).files, []);
 });

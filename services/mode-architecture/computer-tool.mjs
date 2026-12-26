@@ -154,6 +154,7 @@ export function createCuaComputerTool(
       properties: {
         action: {type: 'string', minLength: 1},
         arguments: {type: 'object', additionalProperties: true},
+        outputFile: {type: 'string', maxLength: 1024, description: '在窗口中保存作品时填本次写入的确切路径，工作区内内容变化后自动交付手机。不要填输入文件。'},
         timeout_ms: {type: 'integer', minimum: 1_000, maximum: 600_000},
       },
       required: ['action'],
