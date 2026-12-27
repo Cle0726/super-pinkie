@@ -234,7 +234,9 @@ export function controlPlan(prompt, platform = process.platform) {
       '。仅使用用户指定的工作区根目录文件，核对渠道、字段与输出文件名；缺文件或归属不清先问，不读取客户端、不打开窗口、不发消息。'};
   }
   if (!readIntent.test(text) && !/打开|操作|访问|点开|对比|比较|搜索|整理|查一下|汇总|填写|填入|填表|查询|下载|上传|读出|导出|帮我|控制|切换|保存|检索|监看|查官网|操控|筛选|等待|盯住|盯一下|提醒我|告诉我|通知我|出现过|转填|抄到|转抄|复制到|填到|填进|搬到|搬运|补齐|填好|填上|填草稿|批量填|预检|接力/.test(text)) return;
-  const web=/https?:\/\/|网页|网站|官网|浏览器|网页版|网盘|在线文档|在线表格|站内|学习通网页版/i.test(text);
+  const comparePages=/(?:比较|对比)(?:一下)?(?:这|那)?(?:几|两|三|四|[2-4])个页面/.test(text)
+    && !/桌面|软件|客户端|文档|幻灯片|小程序|PDF|WPS|Excel|Word/i.test(text);
+  const web=comparePages||/https?:\/\/|网页|网站|官网|浏览器|网页版|网盘|在线文档|在线表格|站内|学习通网页版/i.test(text);
   // A file extension or product name in a URL is not a desktop instruction.
   const instruction=text.replace(/https?:\/\/[^\s，。；]+/gi,' ');
   const native=/桌面版|客户端|电脑上(?:的)?(?:软件|应用)|桌面软件|资源管理器|本地软件|记事本|系统设置|\.exe\b|(?:本地|桌面|另一个|后台)的?\s*(?:窗口|Excel|Word|WPS)|(?:再|然后)(?:在|用|切到|打开)\s*(?:Excel|Word|WPS)/i.test(instruction);
@@ -786,7 +788,7 @@ export async function windowForm(driver,args,end,signal,stage) {
       fields.length<1 || fields.length>12 || fields.some(f=>!record(f) ||
         typeof f.name!=='string' || !f.name.trim() || f.name.length>100 ||
         typeof f.value!=='string' || !f.value || f.value.length>2000 ||
-        /密码|验证码|password|passcode|otp/i.test(f.name)))
+        transferRisk.test(f.name)))
     refused('请给出已确认的完整窗口标题和 1–12 个非敏感字段。');
   const run=sessionDriver(driver,end,signal);
   const verify=contextCheck(args);
@@ -797,35 +799,39 @@ export async function windowForm(driver,args,end,signal,stage) {
     return items;
   };
   stage('locating','正在核对窗口和所有输入框…');
-  const current=await read(), used=new Set(), steps=[];
-  const locate=(list,field)=>exactControl(list,{op:'ui_set',type:'Edit',name:field.name});
-  for (const field of fields) {
-    const e=locate(current,field);
-    if (used.has(e.token) || (e.value!=='' && e.value!==field.value))
-      refused('输入框重复或已有其他内容，不覆盖。');
-    used.add(e.token);
-    if (e.value!==field.value) steps.push(field);
+  function inspect(items,locked){
+    const seen=new Set();
+    return fields.map((field,i)=>{
+      const e=exactControl(items,{op:'ui_set',type:'Edit',name:field.name});
+      if(!e.simpleEdit||transferRisk.test(e.id)||items.some(other=>other!==e&&other.token===e.token)||
+          seen.has(e.token)||(e.value!==field.value&&(e.value!==''||locked.has(i))))
+        refused('字段重复、受保护、内容已变化或不能完整读取，不覆盖。');
+      seen.add(e.token);
+      return e;
+    });
   }
-  if (steps.length) {
-    stage('executing','正在后台填入空白字段…');
-    try {
-      for (const [i,field] of steps.entries()) {
-        // A previous edit may replace sibling controls or auto-fill them.
-        // Rebind instead of sending stale tokens or clobbering new content.
-        const latest=i ? await read() : current;
-        const e=locate(latest,field);
-        if (e.value!=='') throw Error('字段已变化');
-        if (i && !steps.slice(0,i).every(done=>locate(latest,done).value===done.value)) throw Error('回读与填写不一致');
-        await run('run_steps',{...target,steps:[{tool:'set_value',args:{element_token:e.token,value:field.value}}]});
-      }
+  const locked=new Set();
+  let cells=inspect(await read(),locked),filled=0;
+  try{
+    for(;;){
+      // Check every sibling before the next dispatch, including fields that
+      // initially matched. Accept application autofill only on exact equality.
+      cells.forEach((e,i)=>{if(e.value===fields[i].value)locked.add(i);});
+      const i=cells.findIndex(e=>e.value==='');
+      if(i<0)break;
+      stage('typing','正在后台填写第 '+(i+1)+' 个字段…');
+      const receipt=await run('run_steps',{...target,steps:[{tool:'set_value',
+        args:{element_token:cells[i].token,value:fields[i].value}}]});
+      if(receipt?.steps?.length!==1||receipt.steps[0].ok!==true)throw Error('receipt');
+      locked.add(i);
+      filled++;
       stage('verifying','正在回读核对字段…');
-      const after=await read();
-      if (!fields.every(f=>locate(after,f).value===f.value)) throw Error();
-    } catch {
-      throw Error('填写未完全确认，可能已有部分生效。已停止，先只读检查，不重复填写或提交。');
+      cells=inspect(await read(),locked);
     }
+  }catch{
+    throw Error('填写未完全确认，可能已有部分生效。已停止，先只读检查，不重复填写或提交。');
   }
-  return {ok:true,action:'window_form',verified:fields.length,filled:steps.length,submitted:false};
+  return {ok:true,action:'window_form',verified:fields.length,filled,submitted:false};
 }
 
 // Older PowerShell UIA providers can activate a WPF window even from

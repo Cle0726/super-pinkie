@@ -202,3 +202,21 @@ test('real UIA lost acknowledgement: inspect all three windows before finishing 
     assert.equal((await run(review,[])).isError,true);
     t.diagnostic('lost receipt after actual WPS edit: wrong chat blocked, reviewed 2/4, resumed 2, exact counts 2+2');
   });
+
+test('window_form real UIA: both fields read back, same-value repeat and occupied field do not write',
+  {skip:process.platform!=='win32'||!root,timeout:90000},async t=>{
+    const {run,pin,state,event,stats}=await lab(t);
+    await event('wps','activity');
+    const fields=[{name:'活动 D3',value:'读书会'},{name:'地点 E3',value:'活动室'}];
+    const fill=()=>run({action:'window_form',arguments:{...pin.wps,fields}},'wps');
+    const first=await fill();
+    assert.equal(first.isError,false,first.details.error);
+    assert.deepEqual([first.details.filled,first.details.verified],[2,2]);
+    assert.deepEqual([state('wps').topic,state('wps').place],['读书会','活动室']);
+    assert.equal((await fill()).details.filled,0);
+    await event('wps','conflict');
+    assert.equal((await fill()).isError,true);
+    assert.equal(state('wps').place,'用户修改');
+    assert.equal(stats().writes,2);
+    t.diagnostic('real form: 2 edits, replay 0, conflict 0, no screenshots, activation or submit');
+  });

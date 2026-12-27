@@ -107,9 +107,21 @@ export async function verifyRelay({t,env,config,state,entry,token,origin,pagePor
       await event('qq','switch');
       assert.equal((await relay({resume_id,preview_only:true})).isError,true);
       await event('qq','restore');
+      await event('qq','conflict');
+      const changed=await relay({resume_id,preview_only:true});
+      assert.equal(changed.isError,true);
+      assert.deepEqual([changed.details.at,changed.details.fieldIndex,changed.details.diff.conflicts],
+        ['destination',2,1]);
+      assert.doesNotMatch(JSON.stringify(changed),/用户修改|周末阅读|西湖书屋/);
+      assert.equal(read('qq').edits,0);
+      assert.equal((await relay({resume_id})).isError,true);
+      assert.equal(read('wps').edits,2);
+      await event('qq','vacate');
       const verified=await send('review',{resume_id,preview_only:true});
       assert.equal(verified.details.reviewed,true,verified.details.error);
       assert.equal(verified.details.remaining,2);
+      assert.deepEqual([verified.details.diff.same,verified.details.diff.empty],[2,2]);
+      console.log('checkpoint: new destination conflict blocked at field 2; clean review = 2 same, 2 empty');
       assert.equal(read('qq').edits,0);
       console.log('checkpoint: direct retry and wrong chat refused, read-only review verified both prior edits');
       task=send('resume',{resume_id});

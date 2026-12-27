@@ -63,6 +63,7 @@ test('pause cancels, manual takeover does not resume, fresh proof scoped to targ
 test('no desktop halo for browser only and no stationary driver hold after last desktop session returns',async t=>{
   const {halo,live,lines}=fixture();t.after(()=>halo.close());
   await live.gate('app_browser',{action:'open'},'a');
+  await live.gate('app_browser',{action:'fast',template:'compare'},'phone');
   await live.gate('computer',{action:'list_tools'},'a');
   await live.gate('computer_flow',{do:'flows'},'a');
   assert.deepEqual(lines,[]);
@@ -344,6 +345,7 @@ test('desktop and remote plans agree on browser first, status, worksheets, unkno
   const opts={platform:'win32',store:{list:()=>[]},isPhone:true};
   for(const planner of [deskHintBlock,phonePlaybookBlock]) {
     for(const [prompt,template] of [['打开浏览器看官网','app_browser'],['对比这两个网页','template=compare'],
+      ['打开浏览器查官网','app_browser'],['比较这几个页面','template=compare'],
       ['看一下官网，帮我查报名截止时间','template=dates'],['打开网站找下载入口','template=links'],
       ['打开网页进行站内搜索','template=search'],['帮我看网页上的图表','template=chart']]) {
       const hint=planner(prompt,opts);
@@ -364,7 +366,7 @@ function scenario(tree, transform) {
   const driver={async run(job){
     jobs.push(job);
     const data={...target,window_title:'Draft',snapshot_id:'s',tree_markdown:tree};
-    return transform?.(job,jobs,data) || {data};
+    return transform?.(job,jobs,data) || (job.tool==='run_steps'?{data:{steps:[{ok:true}]}}:{data});
   }};
   return {jobs,execute:(action,args)=>createCuaComputerTool({},undefined,{},driver).execute('id',{action,arguments:args})};
 }
@@ -404,6 +406,7 @@ test('window_status only uses static labels from unambiguous and unchanged windo
   const result=await execute('window_status',{window_titles:['Draft','Duplicate','Missing','Changed']});
   assert.deepEqual(result.details.results.map(r=>r.state),['observed','ambiguous','missing','changed']);
   assert.deepEqual(result.details.results[0].labels,['尚未完成','57%']);
+  assert.deepEqual(jobs.map(j=>j.tool),['list_windows','get_window_state','get_window_state']);
   assert.equal(jobs.length,3);
   assert.ok(jobs.slice(1).every(j=>j.args.include_screenshot===false));
 });
@@ -487,4 +490,37 @@ test('relay after pause requires new observations of all three windows',async t=
     live.finished('computer','s',check,true,{observed:{pid:args.pid,window_id:args.window_id,title:args.window_title}},'fresh');
   }
   assert.equal(await live.gate('computer',params,'s','relay'),undefined);
+});
+
+test('window_form: one pinned target even when another window has the same title; no next edit on any drift',async()=>{
+  const city='- [2] Edit "City" [actions=[set_value]]';
+  const note='- [3] Edit "Note" [value="kept" actions=[set_value]]';
+  const fields=[field,{name:'City',value:'here'},{name:'Note',value:'kept'}];
+  for(const mode of ['same-title','rename','changed','erased','lost','autofill','ok']){
+    const {jobs,execute}=scenario([row,city,note].join('\n'),(job,calls,data)=>{
+      if(job.tool==='run_steps'&&mode==='lost')return {data:{}};
+      if(job.tool!=='get_window_state'||calls.length<3)return;
+      const populated=city.replace('actions=', 'value="here" actions=');
+      if(mode==='same-title')data.window_id=other.window_id;
+      if(mode==='rename')data.window_title='Different';
+      data.tree_markdown=[same,mode==='autofill'||calls.length>=5?populated:city,
+        mode==='erased'?note.replace('value="kept" ',''):mode==='changed'?note.replace('kept','changed'):note].join('\n');
+      return {data};
+    });
+    const result=await execute('window_form',{...form,fields});
+    assert.equal(result.isError,!['ok','autofill'].includes(mode),mode);
+    assert.equal(jobs.filter(j=>j.tool==='run_steps').length,mode==='ok'?2:1,mode);
+    assert.ok(jobs.every(j=>j.args.pid===target.pid&&j.args.window_id===target.window_id&&
+      (j.tool==='run_steps'?j.args.foreground_fallback===false:j.args.include_screenshot===false)));
+    if(!result.isError)assert.equal(result.details.verified,3);
+    if(mode==='lost')assert.match(result.details.error,/不重复/);
+  }
+});
+test('window_form: reject protected IDs, unreadable values and duplicated element tokens before editing',async()=>{
+  for(const tree of [row.replace('actions','id=secret actions'),row.replace('actions','value=unknown actions'),
+    row+'\n- [1] Edit "Other" [actions=[set_value]]']){
+    const {jobs,execute}=scenario(tree);
+    assert.equal((await execute('window_form',form)).isError,true);
+    assert.equal(jobs.length,1);
+  }
 });
