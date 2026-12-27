@@ -36,6 +36,17 @@ function combined(rows) {
   if (result.complete) result.totalTokens = result.knownTokens;
   return result;
 }
+// A provider may report only part of a multi-attempt run. Do not present
+// the measured attempts as a complete total in that case.
+function attemptStats(run) {
+  if (!run.attemptTotals || !Object.keys(run.attemptTotals).length) return;
+  const stats = {...run.attemptTotals, tokenSource:'attempt', tokenMeasured:0};
+  if (run.partialAttempt && present(stats.totalTokens)) {
+    stats.knownTokens = stats.totalTokens;
+    delete stats.totalTokens;
+  }
+  return stats;
+}
 function summary(task) {
   const parts = Object.values(task.runs).map(({phase, at, usage}) => ({phase,at,...usage}));
   return {id:task.id, at:task.at, kind:task.kind, ...combined(parts), parts};
@@ -124,6 +135,14 @@ export function connectPhoneTasks(sharedDir, stateDir, owner, now = Date.now) {
         return {who,run,phase:task.runs[run].phase};
       });
     },
+    isRetry(parent, child, id) {
+      const retry = /^pinkie-watchdog-(.+)-[1-9]\d*$/.exec(id);
+      if (!retry || !isPhoneSessionKey(parent)) return false;
+      return change(({find}) => {
+        const original = ref(child,retry[1]), task = find(original);
+        return task?.session === digest(parent) && task.runs[original]?.child === digest(child);
+      });
+    },
     delegate(parent, parentRun, child, startRun, consult) {
       if (!isPhoneSessionKey(parent) || !parentRun) return false;
       return change(({find,save}) => {
@@ -190,7 +209,9 @@ export function connectPhoneTasks(sharedDir, stateDir, owner, now = Date.now) {
         };
         if (!withUsage) return {match};
         const recent = list.slice(0,20).map(summary);
-        return {match,usage:{latest:recent[0],recent,...periods(tasks,now(),truncated)}};
+        const runs = new Set(list.flatMap(t => Object.keys(t.runs)));
+        const tracks = (key,id) => runs.has(ref(key,id));
+        return {match,tracks,usage:{latest:recent[0],recent,...periods(tasks,now(),truncated)}};
       });
     },
     profile() {
@@ -217,9 +238,7 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
     if (!entry) return;
     clearTimeout(entry.timer);
     finishing.delete(id);
-    if (entry.attemptTotals && Object.keys(entry.attemptTotals).length) {
-      Object.assign(entry.row, entry.attemptTotals, {tokenSource:'attempt',tokenMeasured:0});
-    }
+    Object.assign(entry.row,attemptStats(entry));
     persist(entry.target,entry.row,entry.link);
   }
   function file() {
@@ -278,12 +297,13 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
   // another request or add it to per-call figures from a newer core.
   listen('llm_output', (r,e,ctx,id) => {
     const usage = e.usage;
-    if (!usage || typeof usage !== 'object') return flush(id);
     if (e.attemptId) {
       const seen = r.attempts ??= new Set();
       if (seen.has(e.attemptId)) return;
       seen.add(e.attemptId);
     }
+    if (!present(usage?.total)) r.partialAttempt = true;
+    if (!usage || typeof usage !== 'object') return flush(id);
     const totals = r.attemptTotals ??= {};
     for (const [key, value] of Object.entries({
       inputTokens: usage.input, outputTokens: usage.output, cachedTokens: usage.cacheRead,
@@ -341,10 +361,12 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
     if (known.length === calls.length && calls.length) {
       tokenStats.totalTokens = known.reduce((sum,n) => sum+n,0);
     }
-    if (!present(tokenStats.totalTokens) && r.attemptTotals && Object.keys(r.attemptTotals).length) {
+    const attempts = attemptStats(r);
+    if (!present(tokenStats.totalTokens) && attempts && (!present(tokenStats.knownTokens) ||
+        present(attempts.totalTokens) || attempts.knownTokens >= tokenStats.knownTokens)) {
       // One source only. An attempt may cover several logical calls.
       for (const key of Object.keys(tokenStats)) delete tokenStats[key];
-      Object.assign(tokenStats, r.attemptTotals, {tokenSource: 'attempt', tokenMeasured: 0});
+      Object.assign(tokenStats,attempts);
     } else if (Object.keys(tokenStats).length) {
       tokenStats.tokenMeasured = calls.filter(c => c.inputTokens !== undefined && c.outputTokens !== undefined).length;
     }

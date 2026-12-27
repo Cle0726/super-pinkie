@@ -39,7 +39,10 @@ function fixture(t) {
   const api = {on:noop,registerTool:noop,registerGatewayMethod:noop};
   const latest = registerPhoneMeter({on(name,cb) {hooks[name]=cb;}},stateDir,memoryOwner);
   registerPhoneWork(api,{stateDir,sharedDir,memoryOwner,access,phone:{status:()=>({enabled:true})},slot:{}});
-  const store = registerArtifacts({on:noop,registerGatewayMethod(n,cb){methods[n]=cb;}},
+  const store = registerArtifacts({on(name,cb) {
+    const previous=hooks[name];
+    hooks[name]=(e,c)=>{previous?.(e,c);return cb(e,c);};
+  },registerGatewayMethod(n,cb){methods[n]=cb;}},
     {root:path.join(sharedDir,'artifacts'),stateDir,home:sharedDir,phoneAllowed:()=>allowed});
   const line = new SessionLineage(api,{root:path.join(sharedDir,'sessions'),titles:{access,record:noop},schedule:noop,askTimeoutMs:500});
   const ctx = (sessionKey,runId) => ({sessionKey,runId});
@@ -72,16 +75,24 @@ test('delegated delivery: grant only the named immutable version to its origin; 
   const a=f.write(child,'周报.pptx','first');
   const b=f.write(child,'草稿.md','private','delivery');
   assert.deepEqual((await f.rpc('desk')).files,[]);
+  assert.equal((await f.rpc('desk')).tasks[0].state,'running');
+  f.hooks.agent_end({success:true},child);
   await f.report(child,'周报已完成。\n交付文件：周报.pptx');
   const board=await f.rpc('desk');
   assert.deepEqual(board.files.map(r=>r.title),['周报.pptx']);
   assert.equal(board.files[0].ready,true);
+  const row=board.tasks.find(task=>task.id===board.files[0].run);
+  assert.equal(row.state,'done');
+  assert.equal('account' in row,false);
+  assert.match(row.stage,/周报.pptx/);
+  assert.deepEqual((await f.rpc('desk',{session:other})).tasks,[]);
   assert.equal(JSON.stringify(board).includes('草稿'),false);
   const newer=f.write(child,'周报.pptx','second');
   const got=await f.rpc('chunk',a);
   assert.equal(Buffer.from(got.data,'base64').toString(),'first');
   for (const x of [b,newer,{...a,session:other},{...a,session:'agent:main:main'}]) assert.equal(await f.rpc('chunk',x),null);
   f.change('two');
+  assert.deepEqual((await f.rpc('desk')).tasks,[]);
   assert.deepEqual((await f.rpc('desk')).files,[]);
   assert.equal(await f.rpc('chunk',a),null);
   f.change('one');
@@ -173,6 +184,46 @@ test('unknown receipts remain partial; a repeated report never changes the versi
   await f.report(child,'交付文件：a.pdf');
   assert.equal((await f.rpc('desk')).files[0].v,a.v);
   assert.equal(await f.rpc('chunk',replacement),null);
+});
+
+test('receipt gaps in an attempt chain keep the task partial and duplicate attempt ids count only once',async t=>{
+  const f=fixture(t), p=f.ctx(parent,'attempts');
+  f.hooks.model_call_started({callId:'c1'},p);
+  f.hooks.llm_output({attemptId:'1',usage:{input:100,output:10,total:110}},p);
+  f.hooks.llm_output({attemptId:'1',usage:{input:100,output:10,total:110}},p);
+  f.hooks.llm_output({attemptId:'2',usage:{input:4}},p);
+  f.hooks.agent_end({},p);
+  assert.equal(f.latest().taskUsage.knownTokens,110);
+  assert.equal(f.latest().taskUsage.totalTokens,undefined);
+  assert.equal(f.latest().taskUsage.complete,false);
+});
+
+test('a genuine watchdog completion or a new revision can return a file, unrelated desktop edits cannot',async t=>{
+  const f=fixture(t),{child}=await f.start();
+  const end=async(c,name)=>{
+    f.hooks.before_agent_run({},c);
+    f.line.begin({prompt:f.sent.at(-1).idempotencyKey===c.runId?f.sent.at(-1).message:'[pinkie-watchdog]'},c);
+    const file=f.write(c,name,c.runId);
+    f.count(c,70,30);
+    f.hooks.agent_end({success:true},c);
+    await f.line.ended({success:true,messages:[{role:'assistant',content:'交付文件：'+name,stopReason:'stop'}]},c);
+    return file;
+  };
+  const retry=f.ctx(child.sessionKey,'pinkie-watchdog-'+child.runId+'-1');
+  const first=await end(retry,'提案.pdf');
+  assert.ok(await f.rpc('chunk',first));
+  const unrelated=await end(f.ctx(child.sessionKey,'pinkie-watchdog-other-1'),'无关.pdf');
+  assert.equal(await f.rpc('chunk',unrelated),null);
+  const next=f.ctx(parent,'new-turn');
+  f.hooks.before_agent_run({},next);
+  f.line.begin({prompt:'改成红色'},next);
+  f.count(next,5,5);
+  f.hooks.agent_end({},next);
+  await f.line.message(parent,child.sessionKey,'改成红色再交付','revision-2');
+  const second=await end(f.ctx(child.sessionKey,f.sent.at(-1).idempotencyKey),'提案.pdf');
+  assert.ok(await f.rpc('chunk',second));
+  assert.ok(await f.rpc('chunk',first));
+  assert.equal(f.latest().taskUsage.totalTokens,110);
 });
 
 test('a consultation counts toward its own task without publishing a file',async t=>{
