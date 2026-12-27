@@ -16,9 +16,28 @@ $win.Height = 350
 $win.add_Activated({[IO.File]::WriteAllText("$prefix.activated",'unexpected')})
 $panel = New-Object Windows.Controls.StackPanel
 $win.Content = $panel
+# Render ONLY this fixture's own WPF visual, never a screen or another window.
+$panel.Background = @{wx='#128D69';wps='#CC7029';qq='#6548B5'}[$Kind]
+$panel.Margin = '0'
+function Save-Frame {
+    if (!$win.IsLoaded -or !$panel.ActualWidth) {return}
+    $panel.UpdateLayout()
+    $bmp = [Windows.Media.Imaging.RenderTargetBitmap]::new([int]$panel.ActualWidth,[int]$panel.ActualHeight,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+    $bmp.Render($panel)
+    $png = New-Object Windows.Media.Imaging.PngBitmapEncoder
+    $png.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($bmp))
+    $stream = [IO.MemoryStream]::new()
+    try {
+        $png.Save($stream)
+        [IO.File]::WriteAllBytes("$prefix.png",$stream.ToArray())
+    } finally { $stream.Dispose() }
+}
 function Add-Label([string]$id,[string]$text) {
     $label = New-Object Windows.Controls.TextBlock
     $label.Text = $text
+    $label.Foreground = 'White'
+    $label.FontSize = 16
+    $label.Margin = '16,7,12,4'
     [Windows.Automation.AutomationProperties]::SetAutomationId($label,$id)
     [void]$panel.Children.Add($label)
     return $label
@@ -26,6 +45,8 @@ function Add-Label([string]$id,[string]$text) {
 function Add-Field([string]$id,[string]$name,[string]$value) {
     $box = New-Object Windows.Controls.TextBox
     $box.Text = $value
+    $box.Margin = '16,3,16,3'
+    $box.FontSize = 18
     [Windows.Automation.AutomationProperties]::SetAutomationId($box,$id)
     [Windows.Automation.AutomationProperties]::SetName($box,$name)
     $box.add_TextChanged({
@@ -39,6 +60,7 @@ function Add-Field([string]$id,[string]$name,[string]$value) {
 }
 function Save-Result {
     $state = @{first=$script:first.Text; second=$script:second.Text; edits=$script:count; sent=$script:sent; header=$header.Text}
+    Save-Frame
     [IO.File]::WriteAllText("$prefix.json",(ConvertTo-Json -InputObject $state -Compress))
 }
 $script:count=0

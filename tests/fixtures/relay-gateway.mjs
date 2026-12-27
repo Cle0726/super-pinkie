@@ -1,0 +1,109 @@
+// Integration seam: a temporary plugin entry wires the installed computer,
+// live-screen and app_browser implementations to three owned fixture windows.
+// Only the opaque scenario ID, never a tool command, is accepted from Android.
+import assert from 'node:assert/strict';
+import {existsSync,readFileSync,writeFileSync,copyFileSync} from 'node:fs';
+import {join,dirname} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {createRequire} from 'node:module';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {lab} from './duet-offices.mjs';
+
+export async function verifyRelay({t,env,config,state,entry,token,origin,pagePort,start,invoke}){
+  const root=process.env.PINKIE_PARALLEL_TEST_ROOT;
+  const {dir,event,pin,check,state:read}=await lab(t);
+  const file=name=>join(dir,name);
+  const page='http://127.0.0.1:'+pagePort+'/azure';
+  await event('wx','notice');
+  await event('qq','hide');
+  writeFileSync(file('lab.json'),JSON.stringify(pin));
+  Object.assign(env,{DUET_LAB_DIR:dir,DUET_LAB_SDK:root,DUET_LAB_PAGE:page});
+  // No production plugin registration, login, real desktop or personal config.
+  const ext=join(state,'extensions','pinkie-mode-architecture');
+  const id='duet-relay-lab';
+  copyFileSync(new URL('./relay-lab-plugin.mjs',import.meta.url),join(ext,'relay-lab.mjs'));
+  const json=(p,v)=>writeFileSync(p,JSON.stringify(v));
+  json(join(ext,'package.json'),{name:id,type:'module',version:'1.0.0',openclaw:{extensions:['./relay-lab.mjs']}});
+  json(join(ext,'openclaw.plugin.json'),{id,name:id,activation:{onStartup:true},contracts:{tools:['computer','app_browser']},
+    configSchema:{type:'object',additionalProperties:false,properties:{}}});
+  const cfg=JSON.parse(readFileSync(config,'utf8'));
+  cfg.plugins={allow:[id],load:{paths:[ext]},entries:{[id]:{enabled:true}}};
+  json(config,cfg);
+  const photon=createRequire(root)('@silvia-odwyer/photon-node');
+  const colors={azure:[22,99,181],wx:[18,141,105],wps:[204,112,41],qq:[101,72,181]};
+  function matches(png,name){
+    const image=photon.PhotonImage.new_from_byteslice(png);
+    try{
+      const rgb=image.get_raw_pixels();
+      const [r,g,b]=colors[name];
+      let count=0;
+      for(let i=0;i<rgb.length;i+=4)
+        if(Math.abs(rgb[i]-r)+Math.abs(rgb[i+1]-g)+Math.abs(rgb[i+2]-b)<40)count++;
+      return count>Math.min(12000,rgb.length/32);
+    }finally{image.free();}
+  }
+  await start();
+  console.log('relay gateway ready');
+  const {callGatewayFromCli}=await import(pathToFileURL(join(dirname(entry),'dist/plugin-sdk/gateway-runtime.js')));
+  const rpc=(method,params)=>callGatewayFromCli(method,
+    {json:true,url:origin.replace('http:','ws:'),token,timeout:'34000'},params,
+    {clientName:'gateway-client',mode:'backend',deviceIdentity:null,scopes:['operator.read','operator.write']});
+  const status=()=>rpc('pinkie.live.status',{});
+  assert.equal((await status()).available,true);
+  const browser=args=>invoke(args,true,'app_browser');
+  const pageResult=await browser({action:'fast',template:'links',url:page});
+  const tab=pageResult.details?.pages?.[0];
+  assert.equal(tab?.engine,'webview2',JSON.stringify(pageResult.details).slice(0,200));
+  const snapshot=async()=>{assert.ok(!(await browser({action:'snapshot',tabId:tab.tabId})).isError);};
+  await snapshot();
+  const pt=(k,field='消息草稿')=>({...pin[k],field});
+  const params={action:'window_relay',arguments:{...pt('qq'),source:pt('wx'),via:pt('wps','通知 B2')}};
+  const relay=()=>invoke(params);
+  const watch=async name=>{
+    const result=await rpc('pinkie.live.frame',{source:'desktop',maxEdge:640,quality:64});
+    assert.equal(result.source,name==='azure'?'browser':'window');
+    assert.ok(matches(Buffer.from(result.data,'base64'),name),'wrong gateway viewport '+name);
+    console.log('gateway frame verified: '+name);
+  };
+  const android=process.env.PINKIE_DUET_ADB?
+    await (await import('./relay-android.mjs')).connectAndroid({t,rpc,relay,matches}):null;
+  async function verify(name){
+    await watch(name);
+    if(android)await android.capture(name);
+  }
+  await verify('azure');
+  const task=android?android.start():relay();
+  const early=task.then(()=>{throw Error('relay ended before visual checks');});
+  early.catch(()=>{});
+  for(const k of ['wx','wps','qq']){
+    for(let i=0;i<360&&!existsSync(file('await-'+k));i++)await Promise.race([early,sleep(60)]);
+    assert.ok(existsSync(file('await-'+k)),'stage not reached '+k);
+    const s=await status();
+    assert.equal(s.working?.source,'window',JSON.stringify(s));
+    if(k==='wx'){
+      await assert.rejects(relay(),/跨软件接力正在进行|另一个|另一组桌面/);
+      console.log('second desktop task blocked while relay holds lease');
+    }
+    await verify(k);
+    writeFileSync(file('seen-'+k),'1');
+  }
+  const result=await task;
+  assert.equal(result.isError,false,result.details?.error);
+  assert.deepEqual([result.details.filled,result.details.verified,result.details.recovered],[2,2,1]);
+  check();
+  await snapshot();
+  await verify('azure');
+  const retry=await relay();
+  assert.equal(retry.details.filled,0);
+  await event('qq','switch');
+  const conflict=await relay();
+  assert.equal(conflict.isError,true);
+  assert.equal(conflict.details.mayHaveExecuted,false);
+  assert.match(conflict.details.error,/会话或工作表/);
+  for(const k of ['wps','qq']){
+    assert.equal(read(k).first,read('wx').first);
+    assert.equal(read(k).edits,1);
+  }
+  check();
+  console.log('verified: rebuild once, writes 2, replay 0, changed chat blocked, activation 0, sends 0');
+}

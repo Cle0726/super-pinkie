@@ -21,7 +21,8 @@ async function freePort(){
   server.close();await once(server,'close');
   return port;
 }
-test('authenticated isolated gateway: real plugin, live status, file actions, restart and conflict', {
+test(process.env.DUET_RELAY_TEST==='1'?'authenticated gateway: window_relay and live frames with isolated fixture adapters':
+  'authenticated isolated gateway: real plugin, live status, file actions, restart and conflict', {
   skip:process.env.DUET_GATEWAY_TEST!=='1',timeout:400_000
 },async t=>{
   assert.ok(entry&&isAbsolute(entry)&&existsSync(entry));
@@ -40,6 +41,8 @@ test('authenticated isolated gateway: real plugin, live status, file actions, re
     OPENCLAW_SKIP_BROWSER_CONTROL_SERVER:'1',OPENCLAW_SKIP_GMAIL_WATCHER:'1',OPENCLAW_SKIP_CRON:'1',
     OPENCLAW_SKIP_HEARTBEAT:'1',PINKIE_STATE_ROOT:join(work,'pinkie'),PINKIE_OPENCLAW_ENTRY:entry,
     PINKIE_MANAGED_GATEWAY:'1',PINKIE_HALO_OFF:'1',PINKIE_OFFICIAL_LOCAL:'http://127.0.0.1:0'});
+  for(const p of [env.LOCALAPPDATA,env.APPDATA])mkdirSync(p,{recursive:true});
+  env.PSModuleAnalysisCachePath=join(work,'ps-module-cache');
   const pagePort=process.env.DUET_GATEWAY_FIXTURE_PORT;
   if(pagePort){
     assert.match(pagePort,/^\d{2,5}$/);
@@ -94,6 +97,12 @@ test('authenticated isolated gateway: real plugin, live status, file actions, re
   const sheet={action:'chat_sheet',arguments:{input_file:'报名.txt',channel:'wechat',layout:'lines'},outputFile:'报名.xlsx'};
   const draft={action:'sheet_drafts',arguments:{input_file:'签到.csv',channel:'qq',recipient:'姓名',template:'{{姓名}}到{{地点}}集合'},outputFile:'草稿.txt'};
   try{
+    if(process.env.DUET_RELAY_TEST==='1'){
+      assert.ok(pagePort&&process.platform==='win32');
+      const {verifyRelay}=await import('./fixtures/relay-gateway.mjs');
+      await verifyRelay({t,env,config,state,entry,token,origin,pagePort,start,invoke});
+      return;
+    }
     await start();
     console.log('gateway ready');
     await invoke(profile,false);

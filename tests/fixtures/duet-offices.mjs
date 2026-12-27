@@ -43,7 +43,7 @@ export async function lab(t){
   for(const k of apps){
     const window_title=title[k]+' · 模拟 '+randomUUID();
     const child=spawn('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-STA','-File',script,dir,k,window_title],
-      {windowsHide:true,stdio:['ignore','ignore','pipe']});
+      {cwd:dir,env:{...process.env,PSModuleAnalysisCachePath:file(k+'.cache')},windowsHide:true,stdio:['ignore','ignore','pipe']});
     children.push([child,once(child,'exit')]);
     let errors='';
     child.stderr.on('data',s=>errors+=s.toString());
