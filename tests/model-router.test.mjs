@@ -6,7 +6,12 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {DatabaseSync} from 'node:sqlite';
 import {createConsole} from '../services/control-center/server.mjs';
-import {createModelRouter} from '../services/control-center/model-router.mjs';
+import {
+  createModelRouter,
+  defaultFallbacksForModel,
+  UNIVERSAL_CHAT_SAFETY_NET,
+  UNIVERSAL_IMAGE_SAFETY_NET,
+} from '../services/control-center/model-router.mjs';
 
 test('model-router: per-model TTFB timeout, stalled SSE failover, model-isolated cooldown, auth safety, and images failover', async () => {
   let clock = 1_700_000_000_000;
@@ -433,6 +438,150 @@ test('preset prompts: per-model injection across chat/responses/messages, failov
     const delPath = await apiCall('DELETE', 'prompt/model/gpt-6.2-sol');
     assert.equal(delPath.status, 200);
     assert.ok(!delPath.body.modelPrompts.some(m => m.model === 'gpt-6.2-sol'));
+  } finally {
+    await app.close();
+    await new Promise(r => mockNewApi.close(r));
+  }
+});
+
+test('model-router: free-first universal safety net, upstream 401/404/fake-200 degradation, and non-counting tier skips', async () => {
+  // 1. 任意文本模型默认链末端必须包含全档免费保底网，生图收敛到 flux，视频绝不降级成文本
+  const opusChain = defaultFallbacksForModel('claude-opus-5-5');
+  for (const freeModel of UNIVERSAL_CHAT_SAFETY_NET) assert.ok(opusChain.includes(freeModel), `missing ${freeModel}`);
+  const imgChain = defaultFallbacksForModel('gpt-image-2', true);
+  for (const imgFb of UNIVERSAL_IMAGE_SAFETY_NET) assert.ok(imgChain.includes(imgFb), `missing ${imgFb}`);
+  const vidChain = defaultFallbacksForModel('flow-veo-3.1-fast');
+  assert.ok(vidChain.length > 0 && vidChain.every(m => /video|veo/i.test(m)));
+
+  const hits = [];
+  const mockNewApi = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    const auth = String(req.headers.authorization || '');
+    hits.push({model: body.model, auth});
+
+    // 用户令牌无效 -> New-API 401 new_api_error（绝不降级）
+    if (auth === 'Bearer sk-bad-key') {
+      res.writeHead(401, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error: {code: '', message: 'Invalid token (request id: 123)', type: 'new_api_error'}}));
+      return;
+    }
+    // 免费用户请求 Max 模型 -> New-API 403 new_api_error（绝不越权降级）
+    if (auth === 'Bearer sk-free' && ['claude-opus-5-5', 'dot-gpt-6.3-astra', 'gemini-4-neon', 'claude-sonnet-5-5'].includes(body.model)) {
+      res.writeHead(403, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error: {code: '', message: 'No permission to access group free', type: 'new_api_error'}}));
+      return;
+    }
+    // 上游账号登录过期 401（如 AWS Quick）-> 必须自动降级
+    if (body.model === 'aws-smart') {
+      res.writeHead(401, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error: {message: 'Amazon Quick refused the sign-in; sign in again (HTTP 400 from oidc.us-east-1.amazonaws.com: invalid_grant)', type: 'invalid_request_error'}}));
+      return;
+    }
+    // 上游免费模型下线 404（如 zrouter）-> 必须自动降级
+    if (body.model === 'subq-savant-1.4') {
+      res.writeHead(404, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error: {message: "The free model 'subq-savant-1.4:free' has ended.", type: 'not_found_error', code: 'model_not_found'}}));
+      return;
+    }
+    // 第三方免费中转假 200 JSON 报错 -> 必须自动降级
+    if (body.model === 'fake200-model') {
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error: {message: 'Free requests are at capacity right now'}}));
+      return;
+    }
+    // 兜底链路里夹着 3 个无权 403 候选后到达免费保底 hy4-flash
+    if (body.model === 'primary-503') {
+      res.writeHead(503, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error: {message: '没有可用的账号。', type: 'upstream_error'}}));
+      return;
+    }
+    if (body.model === 'claude-sonnet-5-5' || body.model === 'hy4-flash') {
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({id: 'ok', choices: [{message: {role: 'assistant', content: `SERVED:${body.model}`}}]}));
+      return;
+    }
+    res.writeHead(404, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({error: {message: `not configured for group: ${body.model}`}}));
+  });
+  await new Promise(r => mockNewApi.listen(0, '127.0.0.1', r));
+  const newApiPort = mockNewApi.address().port;
+
+  const db = new DatabaseSync(':memory:');
+  const links = new DatabaseSync(':memory:');
+  // 故意把 maxAttempts 设成 2，验证跳过 3 个无权 403 兜底不会耗尽重试额度
+  const modelRouter = createModelRouter({db, relayBase: `http://127.0.0.1:${newApiPort}`, maxAttempts: 2});
+  modelRouter.saveRule({
+    model: 'primary-503',
+    timeoutMs: 3000,
+    cooldownMs: 30_000,
+    fallbacks: ['claude-opus-5-5', 'dot-gpt-6.3-astra', 'gemini-4-neon', 'hy4-flash'],
+  });
+  modelRouter.saveRule({
+    model: 'fake200-model',
+    timeoutMs: 3000,
+    cooldownMs: 30_000,
+    fallbacks: ['hy4-flash'],
+  });
+
+  const fakeRelay = {members: async () => [], usage: async () => [], byDay: () => [{requests: 0, tokens: 0, cost: 0}], byModel: () => []};
+  const app = createConsole({db, links, relay: fakeRelay, pools: {all: async () => []}, modelRouter});
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const port = app.server.address().port;
+
+  try {
+    // A. 用户无效令牌 401 -> 立刻停止，只打 1 次上游
+    const h0 = hits.length;
+    const rBad = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST', headers: {Authorization: 'Bearer sk-bad-key', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'hy4-flash', messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(rBad.status, 401);
+    assert.equal(hits.length - h0, 1);
+
+    // B. 免费用户越权调 Max 模型 403 -> 立刻停止，绝不越权兜底
+    const h1 = hits.length;
+    const rDeny = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST', headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'claude-opus-5-5', messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(rDeny.status, 403);
+    assert.equal(hits.length - h1, 1);
+
+    // C. 上游 401（AWS Quick 登录过期）-> 自动降级到 claude-sonnet-5-5 返回 200
+    const rAws = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST', headers: {Authorization: 'Bearer sk-dev', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'aws-smart', messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(rAws.status, 200);
+    assert.equal(rAws.headers.get('x-pinkie-served-model'), 'claude-sonnet-5-5');
+    assert.equal(rAws.headers.get('x-pinkie-degraded-chain'), 'aws-smart->claude-sonnet-5-5');
+
+    // D. 上游 404（zrouter 免费模型下线）-> 自动降级到 hy4-flash 返回 200
+    const rZr = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST', headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'subq-savant-1.4', messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(rZr.status, 200);
+    assert.equal(rZr.headers.get('x-pinkie-served-model'), 'hy4-flash');
+
+    // E. 非流式假 200 JSON 报错 -> 自动降级到 hy4-flash 返回 200
+    const rFake = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST', headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'fake200-model', messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(rFake.status, 200);
+    assert.equal(rFake.headers.get('x-pinkie-served-model'), 'hy4-flash');
+
+    // F. 跳过 3 个无权 403 候选不计入 maxAttempts=2，依然命中最终免费保底 hy4-flash
+    const rSkip = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST', headers: {Authorization: 'Bearer sk-free', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'primary-503', messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(rSkip.status, 200);
+    assert.equal(rSkip.headers.get('x-pinkie-served-model'), 'hy4-flash');
+    assert.equal(rSkip.headers.get('x-pinkie-degraded-chain'), 'primary-503->claude-opus-5-5->dot-gpt-6.3-astra->gemini-4-neon->hy4-flash');
   } finally {
     await app.close();
     await new Promise(r => mockNewApi.close(r));

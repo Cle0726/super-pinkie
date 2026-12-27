@@ -1,7 +1,8 @@
-// 按「模型」粒度的超时路由与自动故障转移代理（挂载在 /v1/chat/completions、/v1/responses、/v1/messages、/v1/images/generations）：
-// - 严格以「模型」而非「渠道」为单位做首字超时（TTFB）检测、冷却与故障转移：单个模型超时/5xx/429 绝不影响同渠道上的其他模型
-// - 透传用户原始 Authorization / x-api-key 到 New-API，保持完整的会员套餐鉴权与计费（401/403/404/400 原样返回，绝不越权）
-// - 流式请求先等首个真实数据块再向客户端提交响应头，上游假 200 卡死也能无感切走，首块到达后零拷贝流式转发并切到空闲看门狗
+// 按「模型」粒度的免费优先链路与全场景自动降级路由代理（挂载在 /v1/chat/completions、/v1/responses、/v1/messages、/v1/images/generations）：
+// - 与 New-API 渠道优先级（免费外部 API -> 限免桥 -> 自有池 -> 高价值配额）协同，实现「同模型免费渠道优先 + 跨模型平滑降级兜底」
+// - 严格以「模型」而非「渠道」为单位做首字超时（TTFB）检测、冷却与故障转移：单个模型超时/429/5xx/上游鉴权失效绝不影响同渠道上的其他模型
+// - 严格区分「用户自身鉴权/套餐无权/余额不足/请求体错」（原样返回，绝不越权）与「上游渠道故障」（含上游 401/402/403/404、假 200 报错、流式卡死）
+// - 跳过当前套餐无权的候选模型不消耗重试额度，并自动以多供应商免费保底网收尾，保证只要存在任一可用线路就不会让用户调用失败
 // - 支持 SQLite 持久化自定义每模型超时时间、兜底模型链与冷却时长，并在冷却结束后自动半开探测恢复主模型。
 import crypto from 'node:crypto';
 import {HttpError, bad} from './relay.mjs';
@@ -13,96 +14,195 @@ export const ROUTED_V1_PATHS = new Set([
   '/v1/images/generations',
 ]);
 
-// 按模型级别内置的智能默认兜底链（运行时仍受用户自身 New-API 套餐鉴权约束，遇无权模型自动跳过试下一个）
+// 全档位（free/plus/pro/max/dev）均已开放的多供应商免费保底网（覆盖 TokenHub / 100M / WorkBuddy / 千问限免 / Z.AI / 免费聚合 / 讯飞 / Pollinations）
+export const UNIVERSAL_CHAT_SAFETY_NET = Object.freeze([
+  'hy4-flash',
+  'deepseek-v4.1-flash',
+  'glm-5.3-flash',
+  'flash',
+  'glm-4.5-flash',
+  'auto',
+  'auto-fast',
+  'spark-x2.6',
+  'openai',
+]);
+
+// 生图全档位保底网（覆盖 Antigravity 生图与 100% 免费 Flux）
+export const UNIVERSAL_IMAGE_SAFETY_NET = Object.freeze([
+  'gemini-nano-banana-3',
+  'gemini-3.1-flash-image',
+  'flux',
+]);
+
+// 视频模型独立保底链（绝不降级成文本）
+export const UNIVERSAL_VIDEO_SAFETY_NET = Object.freeze([
+  'doubao-video',
+  'flow-veo-3.1-fast',
+  'grok-imagine-video-1.5',
+  'muse-video',
+]);
+
+// 按模型级别内置的「免费优先 + 能力匹配 + 逐级降级」默认兜底链（运行时仍受用户自身 New-API 套餐鉴权约束，遇无权候选自动秒跳过不耗次数）
 export const DEFAULT_MODEL_FALLBACKS = Object.freeze({
-  // ── 免费 / Flash 轻量档 ──
-  'hy4-flash': ['deepseek-v4.1-flash', 'glm-5.3-flash', 'flash', 'auto-fast'],
-  'deepseek-v4.1-flash': ['deepseek-v4.1-flash-free', 'deepseek-flash', 'hy4-flash', 'glm-5.3-flash', 'auto-fast'],
-  'deepseek-v4.1-flash-free': ['deepseek-v4.1-flash', 'deepseek-flash', 'hy4-flash', 'auto-fast'],
-  'deepseek-v4.1-flash-1214': ['deepseek-v4.1-flash', 'deepseek-flash', 'hy4-flash', 'auto-fast'],
-  'deepseek-v4.1-flash-1017': ['deepseek-v4.1-flash', 'deepseek-flash', 'hy4-flash', 'auto-fast'],
-  'deepseek-v4-flash': ['deepseek-v4.1-flash', 'deepseek-flash', 'hy4-flash', 'auto-fast'],
-  'deepseek-flash': ['deepseek-v4.1-flash', 'hy4-flash', 'glm-5.3-flash', 'auto-fast'],
-  'glm-4.5-flash': ['glm-5.3-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
+  // ── 免费 / Flash / 外部免费池轻量档 ──
+  'hy4-flash': ['deepseek-v4.1-flash', 'glm-5.3-flash', 'flash', 'glm-4.5-flash', 'auto-fast', 'spark-x2.6'],
+  'hy4': ['hy4-flash', 'deepseek-v4-pro', 'glm-5.3', 'qwen4-max', 'flash', 'deepseek-v4.1-flash'],
+  'deepseek-v4.1-flash': ['deepseek-v4.1-flash-free', 'deepseek-flash', 'hy4-flash', 'glm-5.3-flash', 'flash', 'glm-4.5-flash', 'auto-fast'],
+  'deepseek-v4.1-flash-free': ['deepseek-v4.1-flash', 'deepseek-flash', 'hy4-flash', 'glm-5.3-flash', 'flash', 'auto-fast'],
+  'deepseek-v4.1-flash-1214': ['deepseek-v4.1-flash', 'deepseek-flash', 'hy4-flash', 'glm-5.3-flash', 'flash', 'auto-fast'],
+  'deepseek-v4.1-flash-1017': ['deepseek-v4.1-flash', 'deepseek-flash', 'hy4-flash', 'glm-5.3-flash', 'flash', 'auto-fast'],
+  'deepseek-v4-flash': ['deepseek-v4.1-flash', 'deepseek-flash', 'hy4-flash', 'glm-5.3-flash', 'flash', 'auto-fast'],
+  'deepseek-flash': ['deepseek-v4.1-flash', 'hy4-flash', 'glm-5.3-flash', 'flash', 'glm-4.5-flash', 'auto-fast'],
+  'glm-4.5-flash': ['glm-5.3-flash', 'deepseek-v4.1-flash', 'hy4-flash', 'flash', 'auto-fast'],
+  'glm-4.5-flash:free': ['glm-4.5-flash', 'glm-5.3-flash', 'deepseek-v4.1-flash', 'hy4-flash', 'flash', 'auto-fast'],
+  'glm-4.7-flash:free': ['@cf/zai-org/glm-4.7-flash', 'glm-4.5-flash', 'glm-5.3-flash', 'hy4-flash', 'flash', 'auto-fast'],
+  'glm-4.6v-flash:free': ['glm-5.3-flash', 'glm-4.5-flash', 'flash', 'hy4-flash', 'auto-fast'],
   'glm-5.3-flash': ['glm-4.5-flash', 'deepseek-v4.1-flash', 'hy4-flash', 'flash', 'auto-fast'],
-  'glm-5.3-flash-uncensored': ['glm-5.3-flash', 'deepseek-v4.1-flash', 'auto-fast'],
-  'minimax-m3': ['minimax-m3.1-flash', 'glm-5.3-flash', 'hy4-flash', 'auto-fast'],
-  'flash': ['qwen3.8-flash', 'glm-5.3-flash', 'hy4-flash', 'deepseek-v4.1-flash', 'auto-fast'],
-  'gemini-3-flash-preview': ['gemini-3.8-flash', 'flash', 'deepseek-v4.1-flash', 'auto-fast'],
-  'auto': ['auto-fast', 'hy4-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash'],
-  'auto-fast': ['hy4-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'flash'],
-  'auto-code': ['qwen3-coder-30b', 'deepseek-v4.1-flash', 'auto-fast'],
+  'glm-5.3-flash-uncensored': ['glm-5.3-flash', 'glm-4.5-flash', 'deepseek-v4.1-flash', 'hy4-flash', 'flash', 'auto-fast'],
+  'minimax-m3': ['minimax-m3.1-flash', 'glm-5.3-flash', 'hy4-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
+  'minimax-m3.1-flash': ['minimax-m3', 'glm-5.3-flash', 'hy4-flash', 'flash', 'auto-fast'],
+  'minimax-m4': ['qwen4-max', 'pro', 'minimax-m3', 'glm-5.3', 'flash', 'hy4-flash'],
+  'flash': ['qwen3.8-flash', 'glm-5.3-flash', 'hy4-flash', 'deepseek-v4.1-flash', 'glm-4.5-flash', 'auto-fast'],
+  'qwen3.8-flash': ['flash', 'glm-5.3-flash', 'hy4-flash', 'deepseek-v4.1-flash', 'auto-fast'],
+  'qwen3.7-flash': ['qwen3.8-flash', 'flash', 'hy4-flash', 'deepseek-v4.1-flash', 'auto-fast'],
+  'ling-3.1-flash': ['flash', 'qwen3.8-flash', 'glm-5.3-flash', 'hy4-flash', 'auto-fast'],
+  'gemini-3-flash-preview': ['gemini-3.8-flash', 'flash', 'deepseek-v4.1-flash', 'hy4-flash', 'auto-fast'],
+  'auto': ['auto-fast', 'hy4-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'flash', 'glm-4.5-flash', 'spark-x2.6'],
+  'auto-fast': ['hy4-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'flash', 'glm-4.5-flash', 'spark-x2.6'],
+  'auto-code': ['qwen3-coder-30b', 'qwen3-coder-plus', 'deepseek-v4.1-flash', 'flash', 'hy4-flash', 'auto-fast'],
+  'qwen3-coder-30b': ['auto-code', 'deepseek-v4.1-flash', 'flash', 'hy4-flash', 'auto-fast'],
+  'subq-savant-1.4': ['hy4-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'flash', 'glm-4.5-flash', 'auto-fast'],
+  'officina-deepseek-v4-1-flash-1214-uncensored': ['deepseek-v4.1-flash', 'deepseek-v4.1-flash-1214', 'hy4-flash', 'flash', 'auto-fast'],
+  'officina-qwen4-35b-a3b-uncensored': ['flash', 'qwen3.8-flash', 'deepseek-v4.1-flash', 'hy4-flash', 'auto-fast'],
+  'officina-gemma-4-31b-uncensored': ['gemma-4-26b', 'flash', 'hy4-flash', 'deepseek-v4.1-flash', 'auto-fast'],
+  'arka-1.2-max': ['qwen4-max', 'flash', 'deepseek-v4.1-flash', 'hy4-flash', 'auto-fast'],
+  'gpt-oss-20b': ['gpt-oss-20b:free', 'hy4-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
+  'gpt-oss-20b:free': ['gpt-oss-20b', 'hy4-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
+  'spark-x2.6': ['hy4-flash', 'glm-5.3-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
+  'kado': ['hy4-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
+  'raon-1-mini': ['hy4-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
+  'plugsky-lite': ['hy4-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
+  'openai': ['openai-fast', 'hy4-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
+  'typhoon-v2.5-30b-a3b-instruct': ['flash', 'hy4-flash', 'deepseek-v4.1-flash', 'auto-fast'],
+  'qwen2.5-1.5b-instruct': ['flash', 'hy4-flash', 'deepseek-v4.1-flash', 'auto-fast'],
+  '@cf/zai-org/glm-4.7-flash': ['glm-4.5-flash', 'glm-5.3-flash', 'flash', 'hy4-flash', 'auto-fast'],
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast': ['llama-3.3-70b', 'deepseek-v4.1-flash', 'flash', 'hy4-flash', 'auto-fast'],
+  '@cf/qwen/qwen3-30b-a3b-fp8': ['qwen3-coder-30b', 'flash', 'hy4-flash', 'deepseek-v4.1-flash', 'auto-fast'],
+  '@cf/moonshotai/kimi-k2.5': ['kimi-k3.2-flash', 'deepseek-v4.1-flash', 'flash', 'hy4-flash', 'auto-fast'],
+  '@cf/openai/gpt-oss-120b': ['gpt-oss-120b', 'gpt-oss-20b', 'deepseek-v4.1-flash', 'flash', 'hy4-flash'],
 
-  // ── Plus 进阶主力档 ──
-  'deepseek-v4-pro': ['pro', 'glm-5.3', 'kimi-k3', 'qwen3.8-max', 'auto-reasoning'],
-  'glm-5.3': ['deepseek-v4-pro', 'kimi-k3', 'pro', 'glm-5.3-flash'],
-  'kimi-k3': ['kimi-k3.1-pro', 'deepseek-v4-pro', 'glm-5.3', 'pro'],
-  'gpt-6-luna': ['dot-gpt-6-luna', 'deepseek-v4-pro', 'glm-5.3', 'kimi-k3'],
-  'qwen3.8-max': ['qwen3.8-max-preview', 'qwen4-max', 'deepseek-v4-pro', 'glm-5.3'],
-  'qwen3-coder-plus': ['deepseek-v4-pro', 'glm-5.3', 'kimi-k3'],
-  'llama-3.3-70b': ['gpt-oss-120b', 'deepseek-v4-pro', 'glm-5.3', 'auto-reasoning'],
-  'qwen2.5-vl-72b': ['llama-3.3-70b', 'deepseek-v4-pro', 'glm-5.3'],
-  'gpt-oss-120b': ['llama-3.3-70b', 'deepseek-v4-pro', 'glm-5.3'],
-  'auto-reasoning': ['deepseek-v4-pro', 'glm-5.3', 'kimi-k3', 'pro'],
-  'doubao-xiaodou': ['deepseek-v4-pro', 'glm-5.3', 'hy4-flash'],
-  'doubao-xiaodou-think': ['deepseek-v4-pro', 'glm-5.3', 'auto-reasoning'],
+  // ── 千问限免主力 / Plus 进阶主力档（优先限免与免费渠道，再平稳降级） ──
+  'qwen4-max': ['pro', 'qwen3.8-max-preview', 'glm-5.4', 'deepseek-v4-pro', 'glm-5.3', 'flash'],
+  'pro': ['qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'flash', 'deepseek-v4.1-flash'],
+  'qwen3.8-max-preview': ['qwen4-max', 'qwen3.8-max', 'pro', 'deepseek-v4-pro', 'flash'],
+  'qwen3.8-max': ['qwen3.8-max-preview', 'qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'flash'],
+  'qwen3-coder-plus': ['qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'qwen3-coder-30b', 'flash'],
+  'step-5': ['qwen4-max', 'glm-5.4', 'deepseek-v4-pro', 'pro', 'flash'],
+  'kimi-k3.2-flash': ['kimi-k3.1-pro', 'kimi-k3', 'flash', 'deepseek-v4.1-flash', 'hy4-flash'],
+  'kimi-k3.1-pro': ['kimi-k3', 'qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'flash'],
+  'kimi-k3': ['kimi-k3.1-pro', 'kimi-k3.2-flash', 'deepseek-v4-pro', 'glm-5.3', 'pro'],
+  'kimi-k3-1': ['kimi-k3.1-pro', 'kimi-k3', 'deepseek-v4-pro', 'glm-5.3', 'pro'],
+  'kimi-k2.8-preview': ['kimi-k3.1-pro', 'kimi-k3', 'deepseek-v4-pro', 'flash'],
+  'kimi-k2.7': ['kimi-k3.2-flash', 'kimi-k3', 'deepseek-v4-pro', 'flash'],
+  'kimi-k2.6': ['kimi-k3.2-flash', 'kimi-k3', 'deepseek-v4-pro', 'flash'],
+  'deepseek-v4-pro': ['qwen4-max', 'pro', 'glm-5.3', 'kimi-k3.1-pro', 'kimi-k3', 'qwen3.8-max', 'auto-reasoning'],
+  'glm-5.3': ['glm-5.4', 'deepseek-v4-pro', 'qwen4-max', 'kimi-k3', 'pro', 'glm-5.3-flash'],
+  'glm-5.2': ['glm-5.3', 'glm-5.4', 'deepseek-v4-pro', 'qwen4-max', 'glm-5.3-flash'],
+  'gpt-6-luna': ['dot-gpt-6-luna', 'qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'kimi-k3', 'flash'],
+  'gpt-5.6-luna': ['dot-gpt-5.6-luna', 'gpt-6-luna', 'qwen4-max', 'deepseek-v4-pro', 'flash'],
+  'gpt-5.6-sol': ['gpt-6-sol', 'dot-gpt-6-sol', 'qwen4-max', 'deepseek-v4-pro', 'flash'],
+  'gpt-5.6-terra': ['gpt-6.1-terra', 'dot-gpt-6.1-terra', 'qwen4-max', 'deepseek-v4-pro', 'flash'],
+  'llama-3.3-70b': ['@cf/meta/llama-3.3-70b-instruct-fp8-fast', 'gpt-oss-120b', 'deepseek-v4-pro', 'glm-5.3', 'auto-reasoning'],
+  'qwen2.5-vl-72b': ['llama-3.3-70b', 'qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'flash'],
+  'gpt-oss-120b': ['@cf/openai/gpt-oss-120b', 'llama-3.3-70b', 'deepseek-v4-pro', 'glm-5.3', 'auto-reasoning'],
+  'auto-reasoning': ['qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'kimi-k3', 'pro', 'deepseek-v4.1-flash'],
+  'doubao-xiaodou': ['qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'hy4-flash', 'flash'],
+  'doubao-xiaodou-think': ['qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'auto-reasoning', 'flash'],
 
-  // ── Pro 旗舰主力档 ──
-  'gpt-6.2-sol': ['dot-gpt-6.2-sol', 'gpt-6.1-terra', 'gpt-6-sol', 'claude-sonnet-5-5', 'gemini-4-carbon'],
-  'gpt-6.1-terra': ['dot-gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6-sol', 'claude-sonnet-5-5'],
-  'gpt-6-sol': ['dot-gpt-6-sol', 'gpt-6.2-sol', 'gpt-6.1-terra', 'claude-sonnet-5-5'],
-  'claude-sonnet-5-5': ['gemini-4-carbon', 'gpt-6.2-sol', 'gpt-6.1-terra', 'qwen3.5-397b'],
-  'gemini-4-carbon': ['claude-sonnet-5-5', 'gpt-6.2-sol', 'gemini-3.8-flash'],
-  'gemini-3.8-flash': ['gemini-4-carbon', 'flash', 'deepseek-v4.1-flash'],
-  'qwen3.5-397b': ['glm-5.4', 'claude-sonnet-5-5', 'gpt-6.2-sol', 'deepseek-v4-pro'],
-  'glm-5.4': ['qwen3.5-397b', 'claude-sonnet-5-5', 'gpt-6.2-sol', 'glm-5.3'],
-  'dot-agent': ['dot-gpt-6.2-sol', 'gpt-6.2-sol', 'claude-sonnet-5-5'],
-  'dot-gpt-6.2-sol': ['gpt-6.2-sol', 'dot-agent', 'claude-sonnet-5-5'],
-  'dot-gpt-6.1-terra': ['gpt-6.1-terra', 'gpt-6.2-sol', 'dot-agent'],
-  'dot-gpt-6-sol': ['gpt-6-sol', 'gpt-6.2-sol', 'dot-agent'],
-  'dot-gpt-6-luna': ['gpt-6-luna', 'dot-agent', 'deepseek-v4-pro'],
-  'aws-smart': ['claude-sonnet-5-5', 'gpt-6.2-sol', 'aws-balanced'],
-  'aws-balanced': ['aws-fast', 'deepseek-v4-pro', 'glm-5.3'],
-  'aws-fast': ['deepseek-v4.1-flash', 'hy4-flash', 'auto-fast'],
-  'muse-spark': ['claude-sonnet-5-5', 'gpt-6.2-sol', 'deepseek-v4-pro'],
+  // ── Gemini Web（免费网页池故障时无缝回退 Antigravity / 免费快模） ──
+  'gemini-web-neon': ['gemini-4-neon', 'gemini-4-carbon', 'gemini-3-flash-preview', 'qwen4-max', 'flash', 'deepseek-v4.1-flash'],
+  'gemini-web-hydrogen': ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3-flash-preview', 'qwen4-max', 'flash'],
+  'gemini-web-helium': ['gemini-helium', 'gemini-4-neon', 'gemini-3-flash-preview', 'qwen4-max', 'flash'],
+  'gemini-web-argon': ['gemini-4-carbon', 'gemini-3-flash-preview', 'qwen4-max', 'flash', 'hy4-flash'],
 
-  // ── Max 顶级旗舰档 ──
-  'gpt-6.3-astra': ['dot-gpt-6.3-astra', 'claude-opus-5-5', 'gemini-4-neon', 'gpt-6.2-sol'],
-  'dot-gpt-6.3-astra': ['gpt-6.3-astra', 'claude-opus-5-5', 'dot-gpt-6.2-sol'],
-  'claude-opus-5-5': ['gemini-4-neon', 'gpt-6.3-astra', 'claude-sonnet-5-5'],
-  'gemini-4-neon': ['claude-opus-5-5', 'gemini-4-hydrogen', 'gpt-6.3-astra', 'gemini-4-carbon'],
-  'gemini-4-hydrogen': ['gemini-4-neon', 'claude-opus-5-5', 'gemini-helium'],
-  'gemini-helium': ['gemini-4-neon', 'gemini-4-hydrogen', 'claude-opus-5-5'],
-  'cue-manus': ['claude-opus-5-5', 'gpt-6.3-astra', 'claude-sonnet-5-5'],
-  'cue-agent': ['cue-manus', 'claude-sonnet-5-5', 'gpt-6.2-sol'],
-  'hark-agent': ['claude-sonnet-5-5', 'gpt-6.2-sol', 'deepseek-v4-pro'],
+  // ── Pro 旗舰主力档（优先无配额损耗的 Dot / 限免千问，再平稳降级到免费保底） ──
+  'gpt-6.2-sol': ['dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'gemini-4-carbon', 'gpt-6.1-terra', 'gpt-6-sol', 'qwen4-max', 'glm-5.4', 'deepseek-v4-pro'],
+  'gpt-6.2-astra': ['dot-gpt-6.2-astra', 'gpt-6.2-sol', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
+  'gpt-6.1-terra': ['dot-gpt-6.1-terra', 'dot-gpt-6.2-sol', 'gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
+  'gpt-6.1-sol': ['dot-gpt-6.1-sol', 'dot-gpt-6.2-sol', 'gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
+  'gpt-6-sol': ['dot-gpt-6-sol', 'dot-gpt-6.2-sol', 'gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
+  'gpt-6-astra': ['dot-gpt-6-astra', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
+  'codex-auto-review': ['dot-gpt-6.2-sol', 'gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
+  'claude-sonnet-5-5': ['gemini-4-carbon', 'dot-gpt-6.2-sol', 'gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'deepseek-v4-pro'],
+  'gemini-4-carbon': ['claude-sonnet-5-5', 'dot-gpt-6.2-sol', 'gemini-3.8-flash', 'qwen4-max', 'deepseek-v4-pro'],
+  'gemini-3.8-flash': ['gemini-4-carbon', 'gemini-3-flash-preview', 'flash', 'deepseek-v4.1-flash', 'hy4-flash'],
+  'qwen3.5-397b': ['qwen4-max', 'glm-5.4', 'claude-sonnet-5-5', 'dot-gpt-6.2-sol', 'deepseek-v4-pro'],
+  'glm-5.4': ['qwen4-max', 'claude-sonnet-5-5', 'dot-gpt-6.2-sol', 'glm-5.3', 'deepseek-v4-pro'],
+  'dot-agent': ['dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
+  'dot-gpt-6.2-sol': ['gpt-6.2-sol', 'dot-agent', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
+  'dot-gpt-6.2-astra': ['dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
+  'dot-gpt-6.1-terra': ['gpt-6.1-terra', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max'],
+  'dot-gpt-6.1-sol': ['dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
+  'dot-gpt-6-astra': ['dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
+  'dot-gpt-6-sol': ['gpt-6-sol', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max'],
+  'dot-gpt-6-luna': ['gpt-6-luna', 'dot-agent', 'qwen4-max', 'deepseek-v4-pro'],
+  'dot-gpt-5.6-luna': ['dot-gpt-6-luna', 'gpt-6-luna', 'qwen4-max', 'deepseek-v4-pro'],
+  'aws-smart': ['claude-sonnet-5-5', 'gemini-4-carbon', 'dot-gpt-6.2-sol', 'qwen4-max', 'deepseek-v4-pro'],
+  'aws-balanced': ['claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'flash'],
+  'aws-fast': ['flash', 'deepseek-v4.1-flash', 'hy4-flash', 'glm-5.3-flash', 'auto-fast'],
+  'muse-spark': ['claude-sonnet-5-5', 'dot-gpt-6.2-sol', 'qwen4-max', 'deepseek-v4-pro'],
 
-  // ── 生图 / 修图模型链 ──
-  'gpt-image-2': ['dot-gpt-image-2', 'gpt-image-2.6', 'gpt-image-1.5', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
-  'gpt-image-1': ['gpt-image-1.5', 'gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
-  'gpt-image-1.5': ['gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
-  'gpt-image-2.5': ['gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
-  'gpt-image-2.5-flare': ['gpt-image-2.5', 'gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
-  'gpt-image-2.5-sunburst': ['gpt-image-2.5', 'gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
-  'gpt-image-2.6': ['gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
-  'gpt-image-2.6-flare': ['gpt-image-2.6', 'gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
-  'gpt-image-2.6-sunburst': ['gpt-image-2.6', 'gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
-  'dall-e-3': ['gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
-  'dot-gpt-image-2': ['gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
-  'gemini-nano-banana-3': ['gemini-3.1-flash-image', 'gpt-image-2', 'flux'],
+  // ── Max 顶级旗舰档（逐级优雅降级直到 100% 免费保底网） ──
+  'gpt-6.3-astra': ['dot-gpt-6.3-astra', 'claude-opus-5-5', 'gemini-4-neon', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'glm-5.4'],
+  'dot-gpt-6.3-astra': ['claude-opus-5-5', 'gemini-4-neon', 'dot-gpt-6.2-sol', 'gpt-6.3-astra', 'qwen4-max', 'glm-5.4'],
+  'claude-opus-5-5': ['gemini-4-neon', 'dot-gpt-6.3-astra', 'claude-sonnet-5-5', 'qwen4-max', 'glm-5.4', 'deepseek-v4-pro'],
+  'gemini-4-neon': ['claude-opus-5-5', 'gemini-4-hydrogen', 'dot-gpt-6.3-astra', 'gemini-4-carbon', 'qwen4-max'],
+  'gemini-4-hydrogen': ['gemini-4-neon', 'claude-opus-5-5', 'gemini-helium', 'gemini-4-carbon', 'qwen4-max'],
+  'gemini-helium': ['gemini-4-neon', 'gemini-4-hydrogen', 'claude-opus-5-5', 'gemini-4-carbon', 'qwen4-max'],
+  'cue-manus': ['claude-opus-5-5', 'dot-gpt-6.3-astra', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
+  'cue-agent': ['claude-opus-5-5', 'claude-sonnet-5-5', 'dot-gpt-6.2-sol', 'qwen4-max', 'deepseek-v4-pro'],
+  'hark-agent': ['claude-sonnet-5-5', 'dot-gpt-6.2-sol', 'qwen4-max', 'deepseek-v4-pro'],
+
+  // ── 生图 / 修图模型链（一律收敛至 Antigravity 生图 + 100% 免费 Flux） ──
+  'gpt-image-2': ['dot-gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+  'gpt-image-1': ['dot-gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+  'gpt-image-1.5': ['dot-gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+  'gpt-image-2.5': ['dot-gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+  'gpt-image-2.5-flare': ['dot-gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+  'gpt-image-2.5-sunburst': ['dot-gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+  'gpt-image-2.6': ['dot-gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+  'gpt-image-2.6-flare': ['dot-gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+  'gpt-image-2.6-sunburst': ['dot-gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+  'dall-e-3': ['dot-gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+  'dot-gpt-image-2': ['gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+  'gemini-nano-banana-3': ['gemini-3.1-flash-image', 'flux'],
   'gemini-3.1-flash-image': ['gemini-nano-banana-3', 'flux'],
-  'grok-imagine-image': ['grok-imagine-image-2.0', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
-  'grok-imagine-image-2.0': ['grok-imagine-image', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
-  'grok-imagine-image-quality': ['grok-imagine-image-2.0', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
-  'flow-imagen-4': ['flow-nano-banana-pro', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+  'flux': ['gemini-3.1-flash-image', 'gemini-nano-banana-3'],
+  'grok-imagine-image': ['gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+  'grok-imagine-image-2.0': ['gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+  'grok-imagine-image-quality': ['gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+  'flow-imagen-4': ['gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
   'flow-nano-banana': ['gemini-3.1-flash-image', 'flux'],
   'flow-nano-banana-pro': ['gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
   'doubao-image': ['gemini-3.1-flash-image', 'flux'],
   'muse-image': ['gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
   'cue-image': ['gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
+
+  // ── 视频生成模型链 ──
+  'doubao-video': ['flow-veo-3.1-fast', 'grok-imagine-video-1.5', 'muse-video'],
+  'flow-veo-3.1-lite': ['flow-veo-3.1-fast', 'doubao-video', 'grok-imagine-video-1.5'],
+  'flow-veo-3.1-fast': ['flow-veo-3.1-lite', 'doubao-video', 'grok-imagine-video-1.5'],
+  'flow-veo-3.1-quality': ['flow-veo-3.1-fast', 'doubao-video', 'grok-imagine-video-1.5'],
+  'flow-omni-1.2-flash': ['flow-veo-3.1-fast', 'doubao-video', 'grok-imagine-video-1.5'],
+  'grok-imagine-video': ['grok-imagine-video-1.5', 'doubao-video', 'flow-veo-3.1-fast'],
+  'grok-imagine-video-1.5': ['grok-imagine-video', 'doubao-video', 'flow-veo-3.1-fast'],
+  'grok-imagine-video-1.5-lite': ['grok-imagine-video-1.5', 'doubao-video', 'flow-veo-3.1-fast'],
+  'grok-imagine-video-1.5-preview': ['grok-imagine-video-1.5', 'doubao-video', 'flow-veo-3.1-fast'],
+  'muse-video': ['doubao-video', 'flow-veo-3.1-fast', 'grok-imagine-video-1.5'],
+  'cue-video': ['doubao-video', 'flow-veo-3.1-fast', 'grok-imagine-video-1.5'],
 });
 
-const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524]);
+const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 530]);
 
 export function defaultTimeoutForModel(model, isImagePath = false) {
   const m = String(model || '').toLowerCase();
@@ -114,17 +214,89 @@ export function defaultTimeoutForModel(model, isImagePath = false) {
 
 export function defaultFallbacksForModel(model, isImagePath = false) {
   const clean = String(model || '').trim();
-  const exact = DEFAULT_MODEL_FALLBACKS[clean] || DEFAULT_MODEL_FALLBACKS[clean.toLowerCase()];
-  if (exact) return [...exact];
   const lower = clean.toLowerCase();
-  if (isImagePath || /image|banana|imagen|dall-e|flux/i.test(lower)) {
-    return ['gemini-3.1-flash-image', 'flux'].filter(x => x !== lower);
+  const isImage = isImagePath || /image|banana|imagen|dall-e|^flux$/i.test(lower);
+  const isVideo = !isImage && /video|veo|omni-1\.2/i.test(lower);
+  const safetyNet = isImage ? UNIVERSAL_IMAGE_SAFETY_NET : isVideo ? UNIVERSAL_VIDEO_SAFETY_NET : UNIVERSAL_CHAT_SAFETY_NET;
+  const exact = DEFAULT_MODEL_FALLBACKS[clean] || DEFAULT_MODEL_FALLBACKS[lower];
+  let base;
+  if (exact) {
+    base = [...exact];
+  } else if (isImage) {
+    base = [...UNIVERSAL_IMAGE_SAFETY_NET];
+  } else if (isVideo) {
+    base = [...UNIVERSAL_VIDEO_SAFETY_NET];
+  } else if (/flash|mini|lite|nano|fast|free|1\.5b|1\.7b|9b|20b|26b|30b/i.test(lower)) {
+    base = ['hy4-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'flash', 'glm-4.5-flash', 'auto-fast'];
+  } else {
+    base = ['qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'flash', 'hy4-flash', 'auto-fast'];
   }
-  if (/video|veo/i.test(lower)) return [];
-  if (/flash|mini|lite|nano|fast/i.test(lower)) {
-    return ['hy4-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'auto-fast'].filter(x => x !== lower);
+  const seen = new Set([clean, lower]);
+  const out = [];
+  for (const cand of [...base, ...safetyNet]) {
+    if (!cand || seen.has(cand) || seen.has(cand.toLowerCase())) continue;
+    seen.add(cand);
+    seen.add(cand.toLowerCase());
+    out.push(cand);
   }
-  return ['deepseek-v4-pro', 'glm-5.3', 'hy4-flash', 'auto-fast'].filter(x => x !== lower);
+  return out;
+}
+
+function parseErrorJson(text) {
+  const s = String(text || '').trim();
+  if (!s.startsWith('{')) return null;
+  try {
+    const j = JSON.parse(s);
+    return j?.error && typeof j.error === 'object' ? j.error : null;
+  } catch { return null; }
+}
+
+// 判断是否属于「用户自身鉴权/余额/套餐分组无权/客户端参数错」——命中后主模型绝不兜底越权；
+// 在兜底候选中命中分组无权（403/404）时则直接跳过且不计入重试次数与冷却。
+export function isClientAuthOrTierRejection(status, bodyText) {
+  const err = parseErrorJson(bodyText);
+  const type = String(err?.type || '').toLowerCase();
+  const code = String(err?.code || '').toLowerCase();
+  const msg = String(err?.message || bodyText || '');
+
+  // 用户令牌无效 / 用户余额用尽：无论主模型还是兜底，任何时候都必须立即停止并返回
+  const fatalUserAuth =
+    (status === 401 && (type === 'new_api_error' || type === 'one_api_error' || /invalid token|无效的令牌|未提供令牌|missing.*api.?key|token.*expired|unauthorized token/i.test(msg))) ||
+    (type === 'insufficient_quota' || code === 'insufficient_user_quota' || (/^(?:new_api_error|one_api_error)$/.test(type) && /用户额度|余额不足|quota.*exhausted|token.*quota|remain_quota/i.test(msg)));
+  if (fatalUserAuth) return {clientReject: true, fatalAuth: true, tierDenied: false};
+
+  // New-API 分组/套餐无权或模型未配置到该分组
+  if ((type === 'new_api_error' || type === 'one_api_error') && (status === 401 || status === 402 || status === 403 || status === 404)) {
+    return {clientReject: true, fatalAuth: false, tierDenied: status === 403 || status === 404};
+  }
+  if (status === 403 && /no permission|无权|not allowed|group|分组|quota|额度|balance|banned|禁用|subscription|订阅/i.test(msg)) {
+    return {clientReject: true, fatalAuth: /quota|额度|balance|banned|禁用/i.test(msg), tierDenied: /no permission|无权|group|分组|not allowed|subscription/i.test(msg)};
+  }
+  if (status === 404 && /not configured for group|not in |无权|no permission|group/i.test(msg)) {
+    return {clientReject: true, fatalAuth: false, tierDenied: true};
+  }
+  // 真实请求参数错误（400 且并非上游账号/配额/限流封装的 400）
+  if (status === 400 && !/upstream|上游|overloaded|cooling|capacity|rate.?limit|quota|credit|积分|打卡|sign.?in|refresh token|account|账号|has ended|deprecated|retired/i.test(msg)) {
+    return {clientReject: true, fatalAuth: false, tierDenied: false};
+  }
+  return {clientReject: false, fatalAuth: false, tierDenied: false};
+}
+
+export function classifyAttemptFailure(status, bodyText) {
+  const reject = isClientAuthOrTierRejection(status, bodyText);
+  if (reject.clientReject) return {retryable: false, ...reject};
+  if (RETRYABLE_STATUS.has(status)) return {retryable: true, clientReject: false, fatalAuth: false, tierDenied: false};
+  // 上游渠道自身的 401/402/403/404/400（如 AWS Quick 登录过期 401、a6api 未打卡 403、zrouter 免费模型下线 404、上游欠费 402）
+  if (status === 400 || status === 401 || status === 402 || status === 403 || status === 404) {
+    const err = parseErrorJson(bodyText);
+    const type = String(err?.type || '').toLowerCase();
+    const msg = String(err?.message || bodyText || '');
+    if (type === 'upstream_error' || type === 'not_found_error' ||
+      /upstream|上游|amazon quick|refused the sign-in|invalid_grant|打卡|has ended|cooling|no.?account|账号|积分|credit|provider|rate.?limit|capacity|temporarily|unavailable|deprecated|retired|overloaded/i.test(msg)) {
+      return {retryable: true, clientReject: false, fatalAuth: false, tierDenied: false};
+    }
+  }
+  return {retryable: false, clientReject: false, fatalAuth: false, tierDenied: false};
 }
 
 function tokenScopeOf(headers) {
@@ -227,7 +399,8 @@ export function createModelRouter({
   defaultCooldownMs = 60_000,
   maxCooldownMs = 300_000,
   idleStreamTimeoutMs = 60_000,
-  maxAttempts = 4,
+  maxAttempts = 8,
+  totalDeadlineMs = 120_000,
 } = {}) {
   const upstreamBase = String(relayBase || '').replace(/\/+$/, '');
   db.exec(`CREATE TABLE IF NOT EXISTS model_failover_rules (
@@ -344,14 +517,17 @@ export function createModelRouter({
 
     const ct = String(res.headers.get('content-type') || 'application/json; charset=utf-8');
 
-    // 非 2xx：读取错误体并判定是否可故障转移
+    // 非 2xx：读取错误体并严格区分「用户自身鉴权/权限拒绝」与「上游渠道故障」
     if (!res.ok) {
       let text = '';
       try { text = await res.text(); } catch {}
       clearTimeout(timer);
+      const cls = classifyAttemptFailure(res.status, text);
       return {
         ok: false,
-        retryable: RETRYABLE_STATUS.has(res.status),
+        retryable: cls.retryable,
+        fatalAuth: cls.fatalAuth,
+        tierDenied: cls.tierDenied,
         status: res.status,
         reason: `HTTP ${res.status}`,
         body: text,
@@ -402,10 +578,25 @@ export function createModelRouter({
       return {ok: true, status: res.status, contentType: ct, stream: true, reader, buffered, ctl, modelPromptApplied};
     }
 
-    // 非流式（或非 SSE 响应）：在超时窗内读完响应体
+    // 非流式（或非 SSE 响应）：在超时窗内读完响应体，并拦截第三方免费中转常见的“假 200 JSON 报错”
     try {
       const buf = Buffer.from(await res.arrayBuffer());
       clearTimeout(timer);
+      if (/json/i.test(ct) && buf.length > 0 && buf.length < 32_768) {
+        const preview = buf.toString('utf8');
+        if (looksLikeErrorPayload(preview)) {
+          return {
+            ok: false,
+            retryable: true,
+            fatalAuth: false,
+            tierDenied: false,
+            status: 502,
+            reason: '上游假 200 返回错误体',
+            body: preview,
+            contentType: ct,
+          };
+        }
+      }
       return {ok: true, status: res.status, contentType: ct, stream: false, body: buf, modelPromptApplied};
     } catch (err) {
       clearTimeout(timer);
@@ -477,23 +668,35 @@ export function createModelRouter({
       const coolingFb = fallbacks.filter(m => isCooling(scope, m));
       ordered = dedup([requestedModel, ...healthyFb, ...coolingFb]);
     }
-    ordered = ordered.slice(0, Math.max(1, maxAttempts));
+    const maxCandidates = Math.max(ordered.length > 0 ? Math.min(ordered.length, 16) : 1, maxAttempts);
+    ordered = ordered.slice(0, maxCandidates);
 
+    const reqStart = now();
+    const triedChain = [];
+    let activeAttempts = 0;
     let lastFail = null;
     for (let i = 0; i < ordered.length; i++) {
+      if (activeAttempts >= Math.max(1, maxAttempts)) break;
+      const elapsed = now() - reqStart;
+      if (i > 0 && elapsed >= totalDeadlineMs) break;
       const candidate = ordered[i];
       const isPrimary = candidate === requestedModel;
       const candRule = isPrimary ? rule : getRule(candidate, isImagePath);
+      const remainBudget = Math.max(3000, totalDeadlineMs - elapsed);
+      // 降级候选适当收紧单次首字等待上限，确保在客户端超时前能跑完多级免费保底
+      const baseTimeout = isPrimary ? candRule.timeoutMs : Math.min(candRule.timeoutMs, isImagePath ? 60_000 : 25_000);
+      const attemptTimeout = i === 0 ? baseTimeout : Math.min(baseTimeout, remainBudget);
+      triedChain.push(candidate);
       const attempt = await tryOneAttempt({
         pathname, headers, bodyObj, candidateModel: candidate, requestedModel,
-        timeoutMs: candRule.timeoutMs, isStream,
+        timeoutMs: attemptTimeout, isStream,
       });
 
       if (attempt.ok) {
         markHealthy(scope, candidate);
         const didFailover = candidate !== requestedModel;
         if (didFailover) {
-          recordEvent({requested: requestedModel, served: candidate, path: pathname, reason: lastFail?.reason || 'primary_cooldown'});
+          recordEvent({requested: requestedModel, served: candidate, chain: [...triedChain], path: pathname, reason: lastFail?.reason || 'primary_cooldown'});
         }
         const respHeaders = {
           'Content-Type': attempt.contentType,
@@ -501,7 +704,7 @@ export function createModelRouter({
           'Access-Control-Allow-Origin': '*',
           'X-Pinkie-Requested-Model': requestedModel,
           'X-Pinkie-Served-Model': candidate,
-          ...(didFailover ? {'X-Pinkie-Failover': '1'} : {}),
+          ...(didFailover ? {'X-Pinkie-Failover': '1', 'X-Pinkie-Degraded-Chain': triedChain.join('->')} : {}),
           ...(attempt.modelPromptApplied ? {'X-Pinkie-Model-Prompt': '1'} : {}),
         };
         if (attempt.stream) {
@@ -538,13 +741,23 @@ export function createModelRouter({
       }
 
       lastFail = attempt;
-      // 主模型若返回 401/403/404/400（无效密钥、余额不足、无权访问该档位模型、参数错误），立刻原样返回，绝不越权兜底
+      // 用户令牌无效或用户自身额度用尽：无论在哪一跳都立即终止，绝不继续探测
+      if (attempt.fatalAuth) {
+        res.writeHead(attempt.status, {'Content-Type': attempt.contentType, 'Cache-Control': 'no-store'});
+        res.end(attempt.body);
+        return;
+      }
+      // 主模型返回用户鉴权/分组无权/真实参数错：原样返回，绝不越权兜底
       if (isPrimary && !attempt.retryable) {
         res.writeHead(attempt.status, {'Content-Type': attempt.contentType, 'Cache-Control': 'no-store'});
         res.end(attempt.body);
         return;
       }
-      // 仅对可重试的超时/429/5xx 记该模型的独立冷却；兜底模型若对当前套餐无权（403/404）直接跳过试下一个，不记冷却
+      // 兜底候选因当前套餐无权被跳过（403/404）：不计入重试额度也不记冷却，毫秒级跳下一个免费/有权限候选
+      if (!isPrimary && attempt.tierDenied) {
+        continue;
+      }
+      activeAttempts++;
       if (attempt.retryable) {
         markFailed(scope, candidate, candRule.cooldownMs, attempt.reason);
       }
