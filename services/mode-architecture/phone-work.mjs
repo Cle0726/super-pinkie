@@ -6,6 +6,7 @@ import {ASK_USER_TOOL, normalizeAskParams} from './ask.mjs';
 import {createBriefing, createBriefingTool, BRIEFING_TOOL, isBriefingRun} from './phone-briefing.mjs';
 import {createTimetable, createTimetableTool, TIMETABLE_TOOL} from './phone-timetable.mjs';
 import {createCards, createCardTool, CARD_TOOL} from './phone-cards.mjs';
+import {connectPhoneTasks} from './phone-meter.mjs';
 import {createPhoneMemory} from './phone-memory.mjs';
 import {listPhonePlaybooks} from './phone-playbooks.mjs';
 import {createWatches, createWatchTool, WATCH_TOOL} from './watch-changes.mjs';
@@ -61,6 +62,7 @@ export function withApprovals(cards, rpc) {
 }
 
 export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner, driverRoot, access, trusted = () => false, isBusy = () => false, platform = process.platform, slot = globalThis, worker} = {}) {
+  connectPhoneTasks(sharedDir, stateDir, memoryOwner);
   // 插件会在同一进程里注册多次，计时器和卡片只能有一份。
   const work = slot[SLOT] ||= (() => {
     const send = ({session, key, message}) => access.rpc('chat.send', {sessionKey: session, message, deliver: false, idempotencyKey: key});

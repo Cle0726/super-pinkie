@@ -10,29 +10,24 @@ import {
   formatRolesBriefCatalog, formatRolesListResponse, loadRoles, readMetreRoleDraft, rejectMetreRoleDraft, ROLES_AGENT_ID, saveMetreRoleDraft,
 } from './metre-roles.mjs';
 import {classifyWorkKind} from './work-kinds.mjs';
+import {phoneTasksFor} from './phone-meter.mjs';
 import {sharedSessionPrefs} from './session-prefs.mjs';
 import {
   agentOf, channelTitle, clipGraphemes, graphemeCount, isBadTitle, isInternalMessage, isInternalSessionKey, isPersona,
   logSessionFailure, messageText, numberedTitle, readSessionJson, registerSessionMethod, safeText, sessionTool, writeSessionJson,
 } from './session-titles.mjs';
 
-const MAX_RUNNING = 4;
-const MAX_PROPOSALS = 3;
-const MAX_WAKES = 3;
+const MAX_RUNNING = 4, MAX_PROPOSALS = 3, MAX_WAKES = 3;
 const CARD_TTL = 7 * 24 * 60 * 60_000;
 const METRE_ROLE_WORK_WINDOW = 14 * 24 * 60 * 60_000;
 const METRE_ROLE_DRAFT_KIND = 'metre-role-draft';
 const METRE_ROLE_DRAFT_HINT = '这类活第 3 次没有合适的角色，可以用 pinkie_roles 的 draft 起草一张。';
 const MAX_METRE_ROLE_DRAFTS = 3;
-// in_scope：这条用户消息本身要的活，拆出能独立做完的一块并行做。用户已经要了这件活，分到哪个会话里做是
-// 执行细节，所以立刻开始、不用等点击；但只在用户亲自发来的那一轮里可用（内部通知、汇报、心跳都不算），
-// 每轮最多 MAX_AUTO 个。范围外的后续仍然只能是 own_initiative 卡片。
+// in_scope 仅限用户亲自发来的本轮范围内并行工作，上限 MAX_AUTO；范围外仍用 own_initiative 卡片。
 const INITIATIONS = ['user_asked', 'offer', 'own_initiative', 'in_scope'];
 const CONTEXTS = ['fresh', 'fork'];
-const MAX_AUTO = 3;
-const MAX_ASKS = 3;
-const REPORT_CARD = 400;
-const REPORT_FULL = 6000;
+const MAX_AUTO = 3, MAX_ASKS = 3;
+const REPORT_CARD = 400, REPORT_FULL = 6000;
 const ASK_TIMEOUT = 120_000;
 // 四个模式各是一个 agent；无限模式不参与跨模式（它不读别的模式，别的模式也不往它那里送活）。
 export const MODE_AGENTS = Object.freeze({chat: 'main', project: 'project', ideas: 'thinking', learning: 'learning'});
@@ -40,8 +35,7 @@ export const MODE_NAMES = Object.freeze({chat: '唠嗑模式', project: '项目�
 const MODE_ALIASES = Object.freeze({main: 'chat', thinking: 'ideas', idea: 'ideas', study: 'learning', learn: 'learning', code: 'project',
   唠嗑: 'chat', 聊天: 'chat', 项目: 'project', 想法: 'ideas', 学习: 'learning'});
 export const modeOfKey = key => Object.keys(MODE_AGENTS).find(mode => MODE_AGENTS[mode] === agentOf(key)) || '';
-// Metre（briefs/metre-mode-1113 PLAN 2.3、2.4）：只有它能把活开到无限制模式；别的模式派不进 Metre，
-// Metre 的子会话也不能开在 Metre 里。下面这些只在「父会话是 Metre」时用，老模式的规则一个不变。
+// PLAN 2.3、2.4：仅 Metre 可以派到无限制模式；所有模式都不能派入 Metre。
 export const isMetreKey = key => agentOf(key) === 'metre';
 export const METRE_TARGETS = Object.freeze({...MODE_AGENTS, unrestricted: 'unrestricted'});
 const TARGET_NAMES = Object.freeze({...MODE_NAMES, unrestricted: '无限制模式', metre: 'Metre'});
@@ -491,7 +485,7 @@ export class SessionLineage {
     return origin + request.prompt + (request.userAuthored || request.initiation === 'consult' ? '' : REPORT_NOTE);
   }
 
-  async create(parent, request, id) {
+  async create(parent, request, id, parentRun = this.turns.get(parent.key)?.runId) {
     const parentKey = parent.key;
     const agentId = targetAgent(parentKey, request), cross = agentId !== agentOf(parentKey);
     const key = keyFor(parentKey, id, agentId);
@@ -521,8 +515,7 @@ export class SessionLineage {
       for (let ordinal = 1; ordinal <= 100; ordinal++) {
         const label = request.autoTitle ? undefined : numberedTitle(request.title, ordinal, 40);
         try {
-          // 跨模式时网关不认父子关系，子会话会落到那个模式的默认模型上。用户在这个会话里亲自选过模型的话带过去：
-          // 用户正在用、确实能用的那一个，比另一个模式的默认值可靠（11-12 隔离实测：默认模型的账号不可用，跨模式子会话全部起不来）。
+          // 跨模式时网关不认父子关系，优先沿用用户选过且可用的模型（目标模式默认账号可能不可用）。
           const base = {agentId, key, ...(label ? {label} : {}),
             ...(cross ? {} : {parentSessionKey: parentKey}),
             ...(!cross && request.context === 'fork' ? {fork: true} : {})};
@@ -591,7 +584,9 @@ export class SessionLineage {
     this.reserved.set(key, this.now());
     // The session already exists. Show the sidebar entry while the first send is pending.
     if (metre && cross && request.initiation !== 'consult') this.notify(parentKey);
-    const brief = this.briefFor(parentKey, request);
+    const delegated = phoneTasksFor(path.dirname(this.root))?.delegate(parentKey, parentRun, key, startRun, request.initiation === 'consult');
+    const brief = this.briefFor(parentKey, request) + (delegated && request.initiation !== 'consult'
+      ? '\n若有手机成品，最后每份单列一行「交付文件：文件名.扩展名」，只列本次制作、要交给用户的文件，不列路径和草稿。' : '');
     try {
       await this.send(key, brief, startRun, BRIEF_PREFIX);
       this.updateLineage(key, {started: true});
@@ -931,7 +926,7 @@ export class SessionLineage {
           if (request.initiation === 'in_scope' && turn) turn.autoStarts = (turn.autoStarts || 0) + 1;
           return {key, title: request.title, queued: true, message: '父会话结束本轮后开启子会话并带上这段对话'};
         }
-        const result = await this.create(parent, request, id);
+        const result = await this.create(parent, request, id, runId);
         if (request.initiation === 'in_scope' && turn) turn.autoStarts = (turn.autoStarts || 0) + 1;
         if (metre) {
           this.countMetreStart(parentKey);
@@ -1070,7 +1065,7 @@ export class SessionLineage {
         const parent = await this.parentEntry(parentKey);
         if (turn) turn.asks = (turn.asks || 0) + 1;
         const made = await this.create(parent, {title: clipGraphemes(`问${TARGET_NAMES[mode].replace(/模式$/u, '')}：${question.replace(/\s+/gu, ' ')}`, 40),
-          prompt, context: 'fresh', initiation: 'consult', mode, ...(model ? {model} : {})}, id);
+          prompt, context: 'fresh', initiation: 'consult', mode, ...(model ? {model} : {})}, id, runId);
         if (metre) this.countMetreStart(parentKey);
         return made;
       });
@@ -1568,6 +1563,7 @@ export class SessionLineage {
         wakePending: state.wakePending || !delivered && WAKING.has(child.initiation) && !this.stopping.has(parent.key)};
     });
     if (!added) return;
+    phoneTasksFor(path.dirname(this.root))?.report(parent.key, key, runId, id, bodyText, failed);
     this.updateLineage(key, {lastReportAt: card.createdAt});
     this.notify(parent.key);
     if (delivered) return;
@@ -1624,7 +1620,7 @@ export class SessionLineage {
     const parentBusy = this.busy(key, rows.get(key));
     if (launches.length && !parentBusy) {
       for (const [id, item] of launches) {
-        try { await this.create(parent, item.request, id); }
+        try { await this.create(parent, item.request, id, item.runId); }
         catch {
           this.reserved.delete(item.key);
           logSessionFailure(this.api, 'session-lineage', key, 'fork-launch');
@@ -1663,7 +1659,9 @@ export class SessionLineage {
     const wakes = (current.wakes || 0) + 1;
     const latest = current.cards?.findLast(card => card.kind === 'report');
     this.updateState(key, value => ({...value, wakePending: false, wakes}));
-    await this.send(key, WAKE_TEXT, 'pinkie-session-wake-' + nowId(key, latest?.id, wakes));
+    const wakeId = 'pinkie-session-wake-' + nowId(key, latest?.id, wakes);
+    phoneTasksFor(path.dirname(this.root))?.wake(key, latest?.id, wakeId);
+    await this.send(key, WAKE_TEXT, wakeId);
     return false;
   }
 }

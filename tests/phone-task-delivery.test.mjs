@@ -41,7 +41,7 @@ function fixture(t) {
   registerPhoneWork(api,{stateDir,sharedDir,memoryOwner,access,phone:{status:()=>({enabled:true})},slot:{}});
   const store = registerArtifacts({on:noop,registerGatewayMethod(n,cb){methods[n]=cb;}},
     {root:path.join(sharedDir,'artifacts'),stateDir,home:sharedDir,phoneAllowed:()=>allowed});
-  const line = new SessionLineage(api,{root:path.join(sharedDir,'sessions'),titles:{access,record:noop},schedule:noop});
+  const line = new SessionLineage(api,{root:path.join(sharedDir,'sessions'),titles:{access,record:noop},schedule:noop,askTimeoutMs:500});
   const ctx = (sessionKey,runId) => ({sessionKey,runId});
   async function rpc(method, p = {}) {
     let response;
@@ -122,4 +122,76 @@ test('one task: phone + project + retry + report wake count once, including late
   assert.equal(JSON.stringify(usage).includes(child.sessionKey),false);
   f.change('two');
   assert.equal((await f.rpc('desk')).usage?.latest,undefined);
+});
+
+test('actual session begin/end publishes named child files but not a failure, a path, another job or consultation',async t=>{
+  const f=fixture(t),{p,child}=await f.start('user-turn');
+  const prompt=f.sent.at(-1).message;
+  assert.match(prompt,/交付文件/);
+  f.line.begin({prompt,runId:child.runId},child);
+  const first=f.write(child,'一.pdf','a');
+  const second=f.write(child,'二.docx','b');
+  const extra=f.write(child,'three.md','private');
+  const text='交付文件：一.pdf\n交付文件：二.docx\n交付文件：../three.md';
+  f.count(p,10,20);
+  f.hooks.agent_end({},p);
+  f.count(child,110,40);
+  f.hooks.agent_end({},child);
+  await f.line.ended({success:true,runId:child.runId,messages:[{role:'assistant',content:text,stopReason:'stop'}]},child);
+  assert.deepEqual((await f.rpc('desk')).files.map(v=>v.id).sort(),[first.id,second.id].sort());
+  assert.equal(await f.rpc('chunk',extra),null);
+  const job=await f.start('second',other);
+  const different=f.write(job.child,'失败.md','failed');
+  await f.report(job.child,'交付文件：失败.md',{failed:true});
+  assert.equal(await f.rpc('chunk',{...different,session:other}),null);
+  assert.equal(await f.rpc('chunk',{...first,session:other}),null);
+  assert.deepEqual((await f.rpc('desk',{session:other})).files,[]);
+  assert.equal((await f.rpc('desk')).usage.latest.totalTokens,180);
+  const ledger=path.join(f.stateDir,'phone-tasks');
+  const data=fs.readFileSync(path.join(ledger,fs.readdirSync(ledger)[0]),'utf8');
+  assert.doesNotMatch(data,/three\.md|\.docx|pdf|交付|agent:|user-turn|pinkie-child/);
+});
+
+test('unknown receipts remain partial; a repeated report never changes the version and partial use is not billed as zero',async t=>{
+  const f=fixture(t), {p,child}=await f.start();
+  f.count(p,7,13);
+  f.hooks.agent_end({},p);
+  f.count(child,4,6,'c1');
+  f.hooks.model_call_ended({callId:'c2',outcome:'error'},child);
+  f.hooks.agent_end({success:false},child);
+  const task=f.latest().taskUsage;
+  assert.equal(task.complete,false);
+  assert.equal(task.totalTokens,undefined);
+  assert.equal(task.knownTokens,30);
+  assert.equal(task.errors,1);
+  assert.equal(task.missing,1);
+  assert.equal(f.latest().today.totalTokens,undefined);
+  assert.equal(f.latest().last7Days.knownTokens,30);
+  const a=f.write(child,'a.pdf','A');
+  await f.report(child,'交付文件：a.pdf');
+  const replacement=f.write(child,'a.pdf','B');
+  await f.report(child,'交付文件：a.pdf');
+  assert.equal((await f.rpc('desk')).files[0].v,a.v);
+  assert.equal(await f.rpc('chunk',replacement),null);
+});
+
+test('a consultation counts toward its own task without publishing a file',async t=>{
+  const f=fixture(t),p=f.ctx(parent,'asking');
+  f.hooks.before_agent_run({},p);
+  const answer=f.line.ask(parent,p.runId,{mode:'ideas',question:'选哪种颜色'},'ask-1');
+  await new Promise(resolve=>setImmediate(resolve));
+  const sent=f.sent.at(-1);
+  const child=f.ctx(sent.sessionKey,sent.idempotencyKey);
+  f.line.begin({prompt:sent.message},child);
+  const a=f.write(child,'参考.md','no');
+  f.count(child,120,10);
+  f.hooks.agent_end({},child);
+  await f.line.ended({success:true,runId:child.runId,messages:[{role:'assistant',content:'交付文件：参考.md',stopReason:'stop'}]},child);
+  await answer;
+  f.count(p,25,5);
+  f.hooks.agent_end({},p);
+  const usage=f.latest().taskUsage;
+  assert.equal(usage.kind,'consult');
+  assert.equal(usage.totalTokens,160);
+  assert.equal(await f.rpc('chunk',a),null);
 });
