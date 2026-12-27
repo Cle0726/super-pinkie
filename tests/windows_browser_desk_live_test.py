@@ -17,6 +17,22 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html;charset=utf-8")
         self.end_headers()
+        if self.path in ("/azure", "/berry"):
+            azure = self.path == "/azure"
+            page = """<!doctype html><meta charset="utf-8">
+            <title>周末活动</title><style>
+            *{box-sizing:border-box}body{background:COLOR;color:white;margin:0;font-family:"Microsoft YaHei",sans-serif}
+            main{margin:9vh 8vw}small{font-size:2vw;letter-spacing:.2em;opacity:.8}
+            h1{margin:2vh 0 6vh;font-size:5.3vw;font-weight:650}section{background:white;color:#392c43;border-radius:28px;
+            width:80vw;padding:4vh 4vw;display:flex;gap:5vw}label{font-size:2vw;color:#6e6475}
+            input{display:block;margin-top:1vh;border:0;font:600 3vw sans-serif;width:32vw;color:#2b2133}
+            footer{margin-top:5vh;font-size:2vw;opacity:.9}</style>
+            <main><small>WEEKEND　 /　NO. INDEX</small><h1>HEADING</h1><section>
+            <label>活动名称<input aria-label="标题"></label><label>活动地点<input aria-label="地点"></label>
+            </section><footer>碧琪　·　内置网页联测　 /　草稿预览</footer></main>"""
+            page = page.replace("COLOR", "#1663b5" if azure else "#b32d59").replace("INDEX", "01" if azure else "02")
+            self.wfile.write(page.replace("HEADING", "周六 · 湖畔读书会" if azure else "周日 · 花园市集").encode())
+            return
         if self.path.startswith("/draft"):
             self.wfile.write("""<!doctype html><title>演示草稿</title>
               <input aria-label="标题"><input aria-label="地点"><output></output>
@@ -66,6 +82,26 @@ class Live(unittest.TestCase):
                 self.assertFalse(manager.request({"action": "status"})["result"]["open"])
                 tabs = manager.request({"action": "tab", "op": "list", "deskOwner": "session"})["result"]["tabs"]
                 self.assertEqual(len(tabs), 1)
+            finally:
+                manager.shutdown()
+                server.shutdown()
+                server.server_close()
+
+    @unittest.skipUnless(os.getenv("PINKIE_DUET_ADB"), "requires a dedicated Duet test emulator")
+    def test_android_follow(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+        from inapp_browser import BrowserManager
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, patch.dict(os.environ, {
+            "USERPROFILE": tmp, "HOME": tmp, "OPENCLAW_STATE_DIR": tmp, "PINKIE_STATE_ROOT": tmp,
+        }):
+            manager = BrowserManager(Path(tmp))
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                manager.start()
+                env = dict(os.environ, PINKIE_DUET_PORT=str(server.server_port))
+                subprocess.run(["node", "--test", "tests/parallel-android-view.test.mjs"],
+                               env=env, check=True, timeout=110)
             finally:
                 manager.shutdown()
                 server.shutdown()

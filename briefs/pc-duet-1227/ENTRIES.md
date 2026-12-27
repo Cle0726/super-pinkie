@@ -20,3 +20,10 @@
 - 观察提示层：live-screen 的 LOOKING 允许只读动作，desktopRead 恢复写入的条件未放宽。control_profile 只展示有驱动时的模板名，不代表目标控件可用。
 
 未放行条件：同轮长时间输入和移动、等待阶段持续移动、显示器热插拔、多终端断线与恢复、第三方控件突发激活、正式安装包和网关联调。开发阶段仅使用本机合成数据，不应靠测试合格数推断这些条件已经通过。
+
+### P4 执行与手机观看
+
+- app_browser 的 fast template=draft 必须绑定已有 tabId 与当前完整 url，不允许 pages、submitName、steps。浏览器内脚本复用 BrowserControl.js，并同步 Swift 嵌入副本。不能读到可靠的文本框状态就停下，不降级成普通 type。
+- computer action=window_transfer 固定两边窗口，用户明确指定字段。来源 source，目标放 arguments 顶层，mapping 仅传 from、to；preview_only 可做预检。每次只写一项，回查双侧，整个过程使用同一桌面任务租约。
+- 手机继续调用 pinkie.live.frame。已有安卓/iOS 观看器默认请求 desktop，服务端识别网页工作状态后优先返回 browser（接管除外）。桌面任务恢复原有整屏/聚焦偏好。浏览器使用桌面工具相同的会话派生规则及标签号；多页取首个成功结果，忙碌时截图让位，旧请求和切换后的缓存不可混用。
+- Android 测试入口为 tests/windows_browser_desk_live_test.py Live.test_android_follow，调试桥只接受随机测试编号及状态、观看两种方法；测试入口仅在专用 Duet 模拟器上使用。
