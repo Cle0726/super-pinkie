@@ -25,8 +25,8 @@ const live=createLiveScreen({halo,worker:{stop(){}},interrupt:()=>{paused=true;d
 const computer=createCuaComputerTool({},undefined,{},driver);
 const signal=name=>fs.writeFileSync(path.join(dir,name),'');
 function check(){
-  if (closed || paused || state?.state==='interrupted' || state?.activated || state?.badField || state?.focusLoss)
-    throw Error('Test stopped: closed, paused, focus loss or invalid background result');
+  if (closed || paused || state?.state==='interrupted' || state?.activated || state?.badField || state?.rendererForeground)
+    throw Error('Test stopped: closed, paused, target activation or invalid background result');
 }
 async function until(fn,timeout=6000) {
   const end=Date.now()+timeout;
@@ -78,7 +78,7 @@ try {
   const rounds=smoke?3:20;
   let visualReceipts=0;
   for(let i=1;i<=rounds;i++){
-    await sleep(smoke?250:mouseOnly?300:980);check();
+    await sleep(smoke?250:mouseOnly?600:980);check();
     const token=await controls();
     check();
     if(state.round!==i-1)throw Error('Unexpected prior clicks');
@@ -102,11 +102,15 @@ try {
   const {hwnd,...stats}=state;
   if(mouseOnly)delete stats.fieldBlur;
   const ok=stats.round===rounds && stats.samples>=20 && !stats.clipboardChanged && !stats.layerGaps &&
-    !stats.badField && !stats.activated && !stats.focusLoss && !stats.tipJumps && (smoke || stats.stillSamples>=10);
+    !stats.badField && !stats.activated && !stats.rendererForeground && !stats.tipJumps && (smoke || stats.stillSamples>=10);
+  // The user must actually leave A: completing all rounds while it
+  // stays focused is not a successful switching test.
+  const switching=stats.switches>0 && stats.firstSwitchRound>=0 && stats.firstSwitchRound<rounds &&
+    stats.outsideRounds>=5 && stats.round-stats.firstSwitchRound>=5;
   const human=!smoke && stats.moveSeconds>=6 && stats.moveRounds>=5 &&
-    (mouseOnly || (stats.correct && stats.digits>=20 && stats.typingSeconds>=4 && stats.typingRounds>=3));
+    (mouseOnly ? switching : (stats.correct && stats.digits>=20 && stats.typingSeconds>=4 && stats.typingRounds>=3));
   console.log(JSON.stringify({mode:process.argv[2].slice(2),...stats,roundsWithPoint:visualReceipts,
-    fixtureOk:ok,humanOverlap:human}));
+    fixtureOk:ok,humanOverlap:human,switching:ok && switching}));
   if(!ok || (!smoke && !human))process.exitCode=1;
   live.turnEnded('duet-test');await until(()=>closed,5000);
 } catch(e) {

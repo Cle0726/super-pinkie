@@ -514,9 +514,11 @@ public sealed class PinkieHalo {
                 !Int64.TryParse(parts[3],out handle) || handle<=0)return;
             var window=new IntPtr(handle);
             var front=GetForegroundWindow();
-            bool safe=active && held && !paused && front!=IntPtr.Zero && front!=window &&
+            bool valid=active && held && !paused && front!=window &&
                 GetWindowThreadProcessId(window,out actual)!=0 && actual==pid;
-            Report("check "+seq+(safe?" ok":" stop"));
+            // During Alt+Tab Windows may have no foreground HWND briefly.
+            // Only request another read; never issue permission on that sample.
+            Report("check "+seq+(!valid?" stop":front==IntPtr.Zero?" switching":" ok"));
             return;
         }
         if(text=="hide") {active=false;held=false;releasing=false;CloseLayers();return;}

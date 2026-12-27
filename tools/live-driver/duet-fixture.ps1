@@ -1,6 +1,6 @@
 param([string]$Dir,[string]$Title,[int]$Renderer,[int]$Smoke,[int]$MouseOnly)
-# Only local WPF events for A and B. Don't intercept keys, read global
-# cursor positions or sample any other app's text, clipboard or screen.
+# Input text is confined to the fixture. In opt-in switching mode count
+# movement and window changes only, without saving coordinates or identities.
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationCore,PresentationFramework,WindowsBase
 Add-Type @'
@@ -18,9 +18,24 @@ public static class DuetWindows {
   delegate bool Visit(IntPtr h,IntPtr p);
   [DllImport("user32.dll")] static extern bool EnumWindows(Visit fn,IntPtr p);
   public static int Displays() {return GetSystemMetrics(80);}
+  [StructLayout(LayoutKind.Sequential)] struct XY {public int x,y;}
+  [DllImport("user32.dll")] static extern bool GetCursorPos(out XY p);
+  static XY last;
+  static bool sampled;
+  public static bool Moved(){
+    XY p;if(!GetCursorPos(out p))return false;
+    bool changed=sampled && (p.x!=last.x || p.y!=last.y);
+    sampled=true;last=p;return changed;
+  }
+  static IntPtr previousFront;
+  public static int Switches;
   // Never return the identity of another app, even on interruption.
   public static string ForegroundKind(IntPtr editor,IntPtr target,int renderer){
     IntPtr front=GetForegroundWindow();
+    if(front!=IntPtr.Zero){
+      if(previousFront!=IntPtr.Zero && previousFront!=front)Switches++;
+      previousFront=front;
+    }
     if(front==editor)return "editor";
     if(front==target)return "background";
     if(front==IntPtr.Zero)return "none";
@@ -74,7 +89,7 @@ public static class DuetWindows {
   </Border>
   <TextBlock Name="help" Foreground="#675E78" FontSize="13" Margin="0,9,0,0">不用空格或回车。只输入示例数字，输完后继续移动至结束。</TextBlock>
   <ProgressBar Name="progress" Maximum="20" Height="6" Margin="0,14,0,9" Foreground="#D64D92"/>
-  <TextBlock Name="status" Foreground="#483555" FontWeight="SemiBold">约 25 秒 · 不要切换窗口，关闭窗口随时停止。</TextBlock>
+  <TextBlock Name="status" Foreground="#483555" FontWeight="SemiBold">约 25 秒 · 可正常切窗，关闭测试窗口可停止。</TextBlock>
   <Button Name="start" Background="#4B365B" Foreground="White" BorderThickness="0" Margin="0,15,0,0" Height="41">开始测试</Button>
  </StackPanel>
 </Window>
@@ -86,14 +101,15 @@ $prompt=$a.FindName('prompt')
 if($MouseOnly){
  $a.Title='碧琪 · 鼠标测试 A'
  $a.FindName('heading').Text='只移动鼠标，不用打字'
- $a.FindName('guide').Text='点开始后，在这个窗口内连续画圈或左右移动，直到进度条走完。请不要点击、切换窗口或移到右侧的 B。'
+ $a.FindName('guide').Text='点开始后，请切到其他窗口，照常点击并移动鼠标。碧琪会继续工作，不用留在这里。只需避开右侧测试目标 B。'
  $prompt.FontFamily='Microsoft YaHei UI';$prompt.FontSize=18
  $prompt.Text='等待开始'
  $edit.BorderThickness='0';$edit.FontSize=14;$edit.FontFamily='Microsoft YaHei UI'
  $edit.Text='粉色箭头由碧琪控制，不需要跟随它。'
  $edit.IsHitTestVisible=$false;$edit.Focusable=$false
- $a.FindName('help').Text='只数移动次数和有移动的时段，不保存指针坐标。'
- $status.Text='约 15 秒 · 关闭窗口可随时停止。'
+ $a.FindName('help').Text='开始后只统计移动与切窗次数，不保存坐标、窗口名称或按键。'
+ $status.Text='约 20 秒 · 关闭测试窗口可随时停止。'
+ $start.Content='开始切窗测试'
 }
 [Windows.Input.InputMethod]::SetIsInputMethodEnabled($edit,$false)
 [Windows.DataObject]::AddPastingHandler($edit,[Windows.DataObjectPastingEventHandler]{param($sender,$e)$e.CancelCommand()})
@@ -118,6 +134,7 @@ $user=New-Object Windows.Interop.WindowInteropHelper $a
 $script:state='ready'; $script:round=0;$script:started=$false
 $script:badField=$false;$script:activated=$false;$script:focusLoss=$false;$script:copied=$false
 $script:samples=0;$script:gaps=0;$script:moves=0;$script:inputs=0;$script:valid=$false
+$script:outside=0;$script:shiftedRound=-1
 $script:deactivated=$false;$script:fieldBlur=$false;$script:frontChange='';$script:rendererSeen=$false
 $script:bins=@{};$script:moveBins=@{};$script:overlap=0;$script:typingOverlap=0
 $script:lastType=-5000;$script:lastMove=-5000;$script:lastClick=0;$script:waitMoves=0
@@ -128,14 +145,16 @@ $edit.Add_PreviewTextInput({
  $script:inputs++;$script:lastType=$clock.ElapsedMilliseconds
  $script:bins[[int][Math]::Floor($script:lastType/1000)]=$true
 })
-$a.Add_PreviewMouseMove({
+function Count-Move {
  if($script:state -eq 'running'){
    $script:moves++;$script:lastMove=$clock.ElapsedMilliseconds
    if($script:round -eq 20 -and $script:lastMove-$script:lastClick -gt 700){$script:waitMoves++}
    $script:moveBins[[int][Math]::Floor($script:lastMove/1000)]=$true
  }
-})
+}
+$a.Add_PreviewMouseMove({if(!$MouseOnly){Count-Move}})
 $save.Add_Click({
+ if(!$Smoke -and [DuetWindows]::ForegroundKind($user.Handle,$win.Handle,$Renderer) -eq 'other'){$script:outside++}
  $script:round++;$script:lastClick=$clock.ElapsedMilliseconds
  if($field.Text -cne ('Round-'+$script:round)){$script:badField=$true}
  if(($clock.ElapsedMilliseconds-$script:lastMove) -lt 600){$script:overlap++}
@@ -148,6 +167,7 @@ $edit.Add_LostKeyboardFocus({if($script:state -eq 'running'){$script:fieldBlur=$
 $start.Add_Click({
  if($script:state -eq 'stopped'){$app.Shutdown();return}
  if($script:started){return}
+ [void][DuetWindows]::ForegroundKind($user.Handle,$win.Handle,$Renderer)
  $script:started=$true;$script:state='arming';$start.IsEnabled=$false
  $start.Content='测试准备中';$status.Text='正在核验后台窗口与常驻指针…'
  if(!$MouseOnly){[void]$edit.Focus()}
@@ -155,6 +175,7 @@ $start.Add_Click({
 function Report {
  # No contents, raw coordinates or individual keystrokes are returned.
  [Console]::WriteLine((@{state=$script:state;hwnd=$win.Handle.ToInt64();round=$script:round;
+  switches=[DuetWindows]::Switches;outsideRounds=$script:outside;firstSwitchRound=$script:shiftedRound;
   deactivated=$script:deactivated;fieldBlur=$script:fieldBlur;
   foregroundChange=$script:frontChange;rendererForeground=$script:rendererSeen;
   badField=$script:badField;activated=$script:activated;focusLoss=$script:focusLoss;
@@ -188,19 +209,20 @@ $t.Add_Tick({
      if($front -ne 'editor' -and !$script:frontChange){$script:frontChange=$front}
      if($front -eq 'renderer'){$script:rendererSeen=$true}
      if(!$MouseOnly -and !$edit.IsKeyboardFocused){$script:fieldBlur=$true}
-     # A disabled read-only prompt has no typing contract in mouse-only mode.
-     # Always stop when window A loses the foreground, in either mode.
+     # A is not the SDK target. Track user switches but never stop or
+     # refocus A when they click elsewhere. Protect only the actual target.
+     if($front -eq 'other' -and $script:shiftedRound -lt 0){$script:shiftedRound=$script:round}
+     if($MouseOnly -and [DuetWindows]::Moved()){Count-Move}
      if($script:deactivated -or $script:frontChange -or (!$MouseOnly -and $script:fieldBlur)){$script:focusLoss=$true}
    }
    if($script:clip -ne [DuetWindows]::GetClipboardSequenceNumber()){$script:copied=$true}
    $script:samples++
    if(![DuetWindows]::Layers($Renderer,($script:round -eq 20 -and ($clock.ElapsedMilliseconds-$script:lastClick) -gt 700))){$script:gaps++}
    $script:valid=if($MouseOnly){$null}else{($edit.Text -ceq '12345123451234512345')}
-   if($script:focusLoss -or $script:activated -or $script:badField){$script:state='interrupted'}
+   if($script:rendererSeen -or $script:activated -or $script:badField){$script:state='interrupted'}
    elseif($MouseOnly){
-     $active=$clock.ElapsedMilliseconds-$script:lastMove -lt 500
-     $prompt.Text=if($active){"已检测到移动　·　$($script:moveBins.Count) 个活跃秒"}else{'请在窗口内连续移动鼠标'}
-     $status.Text=if($script:round -eq 20){'最后 3 秒 · 继续移动，正在检测粉色指针是否跟随'}else{"后台测试　$script:round / 20　　继续移动到结束"}
+     $prompt.Text="已切窗 $([DuetWindows]::Switches) 次　·　$($script:moveBins.Count) 个活跃秒"
+     $status.Text=if($script:round -eq 20){'最后 3 秒 · 继续移动，正在检测粉色指针是否跟随'}else{"后台测试　$script:round / 20　·　请切到其他窗口正常使用"}
    }
    elseif($script:valid){$status.Text="数字正确 · 继续移动鼠标　$script:round / 20"}
    elseif($script:round -ge 20){$status.Text='请补完数字，输错可退格修改。'}

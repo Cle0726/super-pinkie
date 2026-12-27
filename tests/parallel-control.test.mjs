@@ -166,6 +166,36 @@ test('cancellation during the foreground check prevents even the first write',as
   await assert.rejects(running,/未发送/);
   assert.equal(halo.held,false);
 });
+test('a momentary foreground gap during a user switch rechecks permission without sending a duplicate action',async t=>{
+  const {halo,say,lines}=fixture();t.after(()=>halo.close());
+  const sent=[];
+  const child=Object.assign(new EventEmitter(),{kill(){},send(job){
+    sent.push(job);this.emit('message',{id:job.id,result:{ok:true}});
+  }});
+  const worker=startWorker({root:'test',pointer:true,holdBetweenCalls:false,halo,forkImpl:()=>child});
+  t.after(()=>worker.stop());
+  const pending=worker.run({op:'tool',tool:'click',args:target});
+  say('visible');await new Promise(r=>setImmediate(r));
+  say('check 1 switching');say('check 1 ok');
+  await new Promise(r=>setTimeout(r,80));
+  assert.equal(sent.length,0);assert.equal(lines.at(-1),'check 2 42 83');
+  say('check 2 ok');
+  await pending;
+  assert.equal(sent.length,1);
+  const blocked=worker.run({op:'tool',tool:'click',args:target});
+  say('visible');await new Promise(r=>setImmediate(r));
+  say('check 3 switching');say('pause');say('resume');
+  await assert.rejects(blocked);
+  await new Promise(r=>setTimeout(r,80));
+  assert.equal(sent.length,1);assert.ok(!lines.includes('check 4 42 83'));
+});
+test('a prolonged missing foreground never authorizes an action',async t=>{
+  const {halo,say}=fixture();t.after(()=>halo.close());
+  halo.acquire('test');say('visible');
+  const denied=halo.backgroundTarget(target,100);
+  say('check 1 switching');
+  assert.equal(await denied,false);
+});
 test('renderer readiness, pause while waiting, target guard and renderer exit fail closed',async t=>{
   const {halo,say,proc,interrupts,lines}=fixture();t.after(()=>halo.close());
   let sent=0;

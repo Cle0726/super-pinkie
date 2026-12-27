@@ -30,11 +30,29 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
     if (!visible || !held || !proc || paused || human || ![pid,window_id].every(n=>Number.isSafeInteger(n)&&n>0))
       return Promise.resolve(false);
     return new Promise(resolve=>{
-      const id=++sequence;
-      const done=ok=>{clearTimeout(timer);checks.delete(id);resolve(ok);};
+      // A desktop switch can briefly return NULL. Recheck only the
+      // *permission* with a fresh sequence, never a delivered SDK action.
+      let id, retry, attempts=0;
+      const owner=proc;
+      const done=ok=>{
+        clearTimeout(timer);clearTimeout(retry);checks.delete(id);resolve(ok);
+      };
       const timer=setTimeout(()=>done(false),Math.min(1500,timeoutMs));
-      checks.set(id,done);
-      writeLine('check '+id+' '+pid+' '+window_id);
+      const check=()=>{
+        if(proc!==owner || !visible || !held || human || paused)return done(false);
+        checks.delete(id);
+        id=++sequence;
+        checks.set(id,status=>{
+          if(status==='switching' && ++attempts<=6) {
+            checks.set(id,status=>{ if (status===false) done(false); });
+            retry=setTimeout(check,45);
+            return;
+          }
+          done(status==='ok' && proc===owner && visible && held && !paused && !human);
+        });
+        writeLine('check '+id+' '+pid+' '+window_id);
+      };
+      check();
     });
   }
   function manual(value) {
@@ -131,8 +149,8 @@ export function createHalo({platform=process.platform, launch=spawn, onReady=()=
           position=point(spot)?spot:null;
         }
         else if (ready && value.startsWith('check ')) {
-          const match=/^check (\d+) (ok|stop)$/.exec(value);
-          if(match) checks.get(Number(match[1]))?.(match[2]==='ok' && visible && held && !paused && !human);
+          const match=/^check (\d+) (ok|stop|switching)$/.exec(value);
+          if(match) checks.get(Number(match[1]))?.(match[2]);
         }
         else if(ready && value==='pause') control(true);
         else if(ready && !human && value==='resume') control(false);
