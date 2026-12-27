@@ -79,3 +79,21 @@ test('mixed tasks isolate the web and desktop; new helpers do not override other
   assert.equal(controlPlan('窗口里的按钮在哪','win32').kind,'desktop');
   assert.equal(controlPlan('浏览器是否支持多标签','win32'),undefined);
 });
+
+test('execution is scoped to an existing tab or two verified local windows, not generic workflows or clipboard',()=>{
+  const opts={platform:'win32',isPhone:true,store:{list:()=>[{name:'OLD',fails:0,vars:[]}]}};
+  for(const planner of [deskHintBlock,phonePlaybookBlock]){
+    const draft=planner('帮我在内置浏览器把以下三个字段填成草稿，不要提交，批量填写',opts);
+    assert.match(draft,/app_browser fast template=draft.*tabId.*url.*fields/);
+    const transfer=planner('帮我把项目窗口的标题转填到另一个软件的备注框',opts);
+    assert.match(transfer,/window_transfer.*source.*mapping/);
+    assert.match(transfer,/严格并行/);
+    assert.doesNotMatch(draft+transfer,/OLD|run_steps|save_flow|outputFile|run_flow/);
+    assert.doesNotMatch(planner('只检查窗口，别转填或修改',opts),/window_transfer|window_form|run_steps/);
+    assert.doesNotMatch(planner('帮我把验证码从软件转填到另一个窗口',opts),/window_transfer/);
+    assert.doesNotMatch(planner('只核对网页的输入框，不要填表',opts),/template=draft|按字段名 fill/);
+  }
+  const hook=browserTurnHint('帮我在内置浏览器批量填写两个字段到草稿');
+  assert.match(hook.appendSystemContext,/template=draft/);
+  assert.doesNotMatch(hook.appendSystemContext,/顶层 steps/);
+});

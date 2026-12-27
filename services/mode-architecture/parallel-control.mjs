@@ -157,6 +157,7 @@ export function parallelArgs(action, args) {
 // Pure, per-turn intent hints. They choose a starting point, not authority
 // to run a saved workflow or a permanent binding to an app or account.
 const readIntent=/看看|看下|只看|只读|只查|查查|查下|查看|核对|检查|找一?下|找出|只找|查找|定位|列出|比价|摘录|提取|原文|短语|关键词|有没有|能不能用|哪里|在哪|多少钱|等到|盯着|找.{0,20}(?:窗口|按钮|控件)|哪些网页|哪几[个张]网?页|是否.{0,6}(?:可用|能点)|(?:按钮|控件).{0,5}(?:能点吗|可用吗|灰了)/;
+const noDraftWrite=/(?:不要|别|禁止|无需|不用|勿)(?:自动|实际|直接|真的|帮我)?(?:转填|抄写|复制|填写|填入|填表|填|写入|修改|更改|搬运)|仅(?:检查|查看|核对|预览)|只(?:读|看|找|查|核对|定位|检查|预览|告诉我)/;
 const observeOnly=/(?:不要|不用|无需|勿|禁止|别)(?:再|去|帮我|自动|真的)?(?:点|按|填|写入|修改|更改|发送|下载|跳转|执行)|只(?:读|看|找|列|查|核对|定位|检查|告诉我)/;
 export function declinesControl(prompt) {
   const text=String(prompt||'');
@@ -169,7 +170,7 @@ export function declinesControl(prompt) {
 export function browserReadingHint(prompt) {
   const text=String(prompt||'').replace(/https?:\/\/[^\s，。；]+/gi,' ');
   if(/验证码|登录|登陆|付款|支付|密码|口令/.test(text))return '';
-  const justRead=observeOnly.test(text);
+  const justRead=observeOnly.test(text)||noDraftWrite.test(text);
   if(!justRead && /站内搜|搜索框|站内检索/.test(text))return '';
   const phrase=/原文|关键词|关键字|短语|查词|提到|出现过|哪(?:些|几[个张])网?页.{0,12}(?:写|有|包含)|写没写|有没有写|哪[个些]页面.{0,20}包含|页内(?:搜|查)|查找.{0,24}[「“"]/.test(text);
   const price=/报价|价格|价目|票价|月费|年费|比价|多少钱|收费标准|计费|资费/.test(text);
@@ -182,11 +183,24 @@ export function browserReadingHint(prompt) {
   return '';
 }
 
+export function browserDraftHint(text){
+  if(noDraftWrite.test(text)||/口令|登录|验证码|支付|密码|卡号|密钥|敏感|站内搜索/.test(text) ||
+     !/填表|填好|填入|填写|填上|填到|填草稿|补齐|批量填|写入.{0,12}草稿/.test(text))return '';
+  return '网页草稿只用内置 app_browser fast template=draft。先核对原 tabId 和该页完整 url，用 fields 只填用户明确提供的非敏感短文本，不提交。冲突、未确认或不支持时停下说明，不自动改用 fill 或桌面。';
+}
+function transferHint(text) {
+  if(!/转填|抄到|转抄|复制到|填到|填进|搬到|搬运|同步到|从.{1,30}(?:填写|填入)|跨(?:软件|窗口|应用).{0,20}(?:复制|填|传递)/.test(text))return '';
+  if(noDraftWrite.test(text)||/只预检|预检一下|先预检|能不能|能否|可不可以|是否能|只想知道/.test(text))
+    return '只核对两个窗口和字段名，用 window_probe，不写入、不执行已存流程。';
+  if(transferRisk.test(text))return '涉及敏感内容，停止转填，请用户自己处理。';
+  return '用户明确授权的两个本地窗口之间转填短文本用 computer window_transfer；先核对两边的 pid、window_id、window_title。目标放 arguments，来源放 source，mapping 给出 from、to 字段名，不在对话中抄原值。不明确先问，冲突时停下；不覆盖、不提交、不重复写。';
+}
+
 function desktopInspection(text) {
   const waiting=/等(?:待|到|一下|着)|盯住|盯着|监看|盯一下|出现.{0,12}(?:告诉|通知|提醒)|(?:完成|失败|结束).{0,4}(?:告诉|通知|提醒)/.test(text);
   if(waiting && /完成|导出|结束|成功|失败|报错|显示|出现|提示|进度|下载|渲染|上传/.test(text))
     return '短时等状态用 window_wait：明确完整静态文字 expect_labels，可加 stop_labels，最多 20 秒。已有不等于新出现，超时报告未确认，不重复派发。未知提示先用 window_status 查看。';
-  const only=observeOnly.test(text);
+  const only=observeOnly.test(text)||noDraftWrite.test(text);
   if(/按钮|输入框|控件|选项|字段|复选框|下拉框/.test(text) &&
       (only || /查找|找|定位|核对|检查|在哪|是否|有没有|能否|能不能|能点吗|可用|灰色|灰了|置灰/.test(text)))
     return '查按钮或字段用 window_probe 和 names，一次核对 1–8 个准确名称。只看声明能力，不点、不填；重名或未见先核对实际窗口。';
@@ -202,12 +216,20 @@ export function controlHint(prompt,platform) {
 export function controlPlan(prompt, platform = process.platform) {
   const text=String(prompt || '').slice(-3000);
   if (declinesControl(text)) return;
-  if (!readIntent.test(text) && !/打开|操作|访问|点开|对比|比较|搜索|整理|查一下|汇总|填写|填入|填表|查询|下载|上传|读出|导出|帮我|控制|切换|保存|检索|监看|查官网|操控|筛选|等待|盯住|盯一下|提醒我|告诉我|通知我|出现过/.test(text)) return;
+  if (!readIntent.test(text) && !/打开|操作|访问|点开|对比|比较|搜索|整理|查一下|汇总|填写|填入|填表|查询|下载|上传|读出|导出|帮我|控制|切换|保存|检索|监看|查官网|操控|筛选|等待|盯住|盯一下|提醒我|告诉我|通知我|出现过|转填|抄到|转抄|复制到|填到|填进|搬到|搬运|补齐|填好|填上|填草稿|批量填|预检/.test(text)) return;
   const web=/https?:\/\/|网页|网站|官网|浏览器|网页版|网盘|在线文档|在线表格|站内|学习通网页版/i.test(text);
   // A file extension or product name in a URL is not a desktop instruction.
   const instruction=text.replace(/https?:\/\/[^\s，。；]+/gi,' ');
   const native=/桌面版|客户端|电脑上(?:的)?(?:软件|应用)|桌面软件|资源管理器|本地软件|记事本|系统设置|\.exe\b|(?:本地|桌面|另一个|后台)的?\s*(?:窗口|Excel|Word|WPS)|(?:再|然后)(?:在|用|切到|打开)\s*(?:Excel|Word|WPS)/i.test(instruction);
   if(/(?:浏览器|网站|网页|软件|客户端)(?:是否|能不能|可以|怎么|如何)(?:支持|实现|使用|设置)/.test(text)&&!/帮我|打开|访问|查找/.test(text))return;
+  if(web && !native){
+    const draft=browserDraftHint(instruction);
+    if(draft)return {kind:'web',dedicated:true,hint:'【网页操控】'+draft};
+  }
+  if(!web && platform==='win32' && (native || /窗口|软件|应用/.test(instruction))){
+    const transfer=transferHint(instruction);
+    if(transfer)return {kind:'desktop',dedicated:true,hint:'【Windows 跨窗口】'+transfer+PARALLEL_NOTICE};
+  }
   const reading=web && browserReadingHint(text);
   const inspection=platform==='win32' && desktopInspection(instruction);
   if (web && native) return {kind:'mixed',inspection:!!(reading||inspection),hint:'【混合操控】网页段只用 app_browser，桌面段单独核对目标窗口，回到网页先核对原标签。'+

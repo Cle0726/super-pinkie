@@ -125,7 +125,7 @@ export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', sto
   const plan = controlPlan(text,platform);
   const hint = plan?.hint || '';
   // Never attach saved workflows or generic Office writes to an inspection.
-  if(plan?.inspection || plan?.kind==='mixed')
+  if(plan?.inspection || plan?.dedicated || plan?.kind==='mixed')
     return ['【手机远程操控 · 边回复边执行】',hint,
       '先用一句话说明正在核对什么。报告实际结果，未确认的说清楚，不擅自补做写入动作。'].join('\n');
   const browserOnly=plan?.kind==='web';

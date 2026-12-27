@@ -17,6 +17,18 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html;charset=utf-8")
         self.end_headers()
+        if self.path.startswith("/draft"):
+            self.wfile.write("""<!doctype html><title>演示草稿</title>
+              <input aria-label="标题"><input aria-label="地点"><output></output>
+              <style>body{background:#1c6893}</style><script>
+              let focusCount=0, edits=0;
+              document.addEventListener('focusin',()=>focusCount++);
+              document.addEventListener('input',()=>{
+                const fields=document.querySelectorAll('input');
+                if(!edits)fields[1].replaceWith(fields[1].cloneNode());
+                document.querySelector('output').textContent='edits='+(++edits)+' focus='+focusCount;
+              });</script>""".encode())
+            return
         self.wfile.write(("""<!doctype html><title>示例</title><input aria-label="关键词">
         <button onclick="document.querySelector('output').textContent='找到'+document.querySelector('input').value">查找</button>
         <output></output><style>body{background:#1c6893}</style>""" +
@@ -95,6 +107,22 @@ const a = tool('first'), b = tool('other');
 const act = async (params, t=a) => (await t.execute('test',params)).details;
 const url = 'http://127.0.0.1:'+process.argv[1]+'/';
 const pages = [{url}];
+const {createBrowserShot}=await import('./services/mode-architecture/official-service.mjs');
+const draftUrl=url+'draft';
+const tab=await act({action:'fast',template:'links',url:draftUrl});
+const tabId=tab.pages[0].tabId;
+const spec={action:'fast',template:'draft',url:draftUrl,tabId,
+  fields:[{name:'标题',value:'会议'},{name:'地点',value:'西湖'}]};
+const draft=await act(spec);
+assert.ok(draft.ok && draft.pages[0].written===2,JSON.stringify(draft));
+assert.equal((await act(spec)).pages[0].written,0);
+assert.match((await act({action:'snapshot',tabId})).text,/edits=2 focus=0/);
+const shotPage=createBrowserShot();
+assert.equal(await shotPage({session:'agent:main:other',tabId}),null);
+const raw=await shotPage({session:'agent:main:first',tabId});
+assert.equal(Buffer.from(raw,'base64').subarray(1,4).toString(),'PNG');
+assert.equal((await act({action:'close',tabId})).ok,true);
+console.log('verified WebView2 guarded draft, two fields, repeat skipped, zero focus events and exact session screenshot');
 if(process.env.PINKIE_OPENCLAW_ENTRY) pages.push({url,engine:'chromium'});
 const searches = await Promise.all([0,1].map(i=>act({action:'fast',template:'search',url:url+'search'+i,
   query:'中文'+i,expect:'找到中文'+i})));

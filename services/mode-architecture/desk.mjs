@@ -404,7 +404,7 @@ export function deskHintBlock(prompt = '', {mode = '', store = new FlowStore(), 
   if (mode === 'none' || declinesControl(prompt)) return '';
   const plan = controlPlan(prompt,platform);
   const route = plan?.hint;
-  if (plan && (plan.kind!=='desktop' || plan.inspection)) return route;
+  if (plan && (plan.kind!=='desktop' || plan.inspection || plan.dedicated)) return route;
   if (!route && !DESK_INTENT.test(String(prompt || ''))) return '';
   let flows = [];
   try { flows = store.list({platform}).filter(flow => flow.fails < 3).slice(0, 12); } catch { /* 读不了就不提 */ }
