@@ -16,10 +16,12 @@
 | K2 换内核 | 过 | 故意改错清单 sha256，`fetch-cle` 报 mismatch 退出 1；主线 `C.le. 内核` 任务绿 | `review/K2.md`、`review/K5.md` |
 | K3 补丁进源码 | 过 | `pinkie-patches.json` 34 条；`patch-sync-table --fail-on-pending` 待同步 0；K3-2 反例用例在全量里通过 | K3-1★ 的改坏再测没有重做，见 `review/K3.md` |
 | K4 显示名 | 过 | 包内 LICENSE `73571b25…`、THIRD_PARTY_NOTICES 在；`CLE Kk` 在内核源码只剩注释 | `review/K4.md` |
-| K5 切换 | 过，K5-3★ 缺用户原话 | 旧路（`mac-runtime`、`ui/runtime`）已删，留底分支在；`SYNC.md` 记录无待办；Mac #876 缺的逐 key diff 已在 12-23 用复现补上 | `review/K5.md`、`progress/K5-win.md`、`progress/K5-mac.md` |
+| K5 切换 | 按用户确认记为已完成（见下注） | 旧路（`mac-runtime`、`ui/runtime`）已删，留底分支在；`SYNC.md` 记录无待办；Mac #876 缺的逐 key diff 已在 12-23 用复现补上 | `review/K5.md`、`progress/K5-win.md`、`progress/K5-mac.md` |
 | K6 界面进源码 | 已删部分过；**40 个保留项不算过** | 见下节 | `review/K6.md`、`progress/K6-delete-ledger.md` |
 | K7 插件兼容 | 过 | 主线全量测试通过 | `review/K7.md` |
 | K8 Metre | 代码部分过；**K8-2★ 免测** | 脱敏校验器 12/12 合成反例拦下、干净样例放过 | `review/K8.md`（用户 12-24 免真机测试） |
+
+K5 注：用户 12-23 确认 K5 已完成；仓库记录里的试用 3 天没有另外的试用或免测记录，K5-3★ 不记为试用实测通过。
 
 ## 通用项（主线 `db5a2d7`，CI run 52074669617 的 `C.le. 内核` 任务）
 
@@ -52,9 +54,8 @@
 ## 还差的（要用户决定，本次没动）
 
 1. K1-1★：`cle-core` 改回私有（用户 12-04 定的是全部收尾时再转）。
-2. K5-3★：「测试版试用满 3 天」要用户本人确认用过，或者说免掉。
-3. K6 保留项里要看图拍板的：#891、#1025、cle-core#755、cle-core#1457。
-4. 给用户发版（打 `v*` tag）：最新正式版仍是 `v2.5.57`，内核锁在主线上的 2027.1.9 还没发给用户。
+2. K6 保留项里要看图拍板的：#891、#1025、cle-core#755、cle-core#1457。
+3. 给用户发版（打 `v*` tag）：最新正式版仍是 `v2.5.57`，内核锁在主线上的 2027.1.9 还没发给用户。
 
 ## 复现命令
 
