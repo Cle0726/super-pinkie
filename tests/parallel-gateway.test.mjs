@@ -112,6 +112,13 @@ test('authenticated isolated gateway: real plugin, live status, file actions, re
     assert.equal(first.details.count,2);
     assert.equal(readFileSync(file('报名.xlsx')).toString('hex',0,2),'504b');
     const before=statSync(file('报名.xlsx')).mtimeMs;
+    if(process.platform==='win32'){
+      const direct=await invoke({action:'sheet_drafts',outputFile:'报名复核.txt',arguments:{
+        input_file:'报名.xlsx',channel:'qq',recipient:'发言人',template:'{{发言人}}请核对{{消息}}'}});
+      assert.equal(direct.details?.count,2,JSON.stringify(direct.details));
+      assert.match(readFileSync(file('报名复核.txt'),'utf8'),/甲请核对编号001[\s\S]+乙请核对编号002/);
+      console.log('direct XLSX -> draft through installed reader, no CSV handoff');
+    }
     writeFileSync(file('签到.csv'),'姓名,地点\n甲,东厅\n乙,西厅');
     const result=await invoke(draft);
     assert.equal(result.details?.sent,0,JSON.stringify(result.details));

@@ -1,6 +1,8 @@
 // Local interchange only. No scraping, application profile access, clipboard,
 // window activation, chat send or Office automation. Inputs must be explicit
 // exports in the current workspace. Reports contain counts, never cell values.
+import {execFile} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -67,11 +69,42 @@ function table(text,separator){
       quoted=true;
     }else cell+=c;
   }
+  return validateTable(rows);
+}
+function validateTable(rows){
   const [header,...body]=rows;
   if(!body.length||header.some(h=>!h.trim()||h!==h.trim()||h.length>60||/[\n{}]/.test(h))||
      new Set(header).size!==header.length||body.some(r=>r.length!==header.length))
     stop('需要唯一、非空的列标题，且每行列数一致。');
   return rows;
+}
+
+// Use only the installed Windows reader. The process receives no user path,
+// no script fragments, no gateway token; the original bytes go to stdin.
+async function readWorkbook(bytes,signal){
+  const fallback='请在 Excel/WPS 中把所需的工作表另存为 UTF-8 CSV。';
+  if(process.platform!=='win32'||!process.env.SystemRoot)stop(fallback);
+  const bin=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+  const reader=fileURLToPath(new URL('./office-sheet.ps1',import.meta.url));
+  const env={};
+  for(const k of ['SystemRoot','WINDIR','TEMP','TMP','USERPROFILE','LOCALAPPDATA','APPDATA','ProgramFiles','ProgramData'])
+    if(process.env[k])env[k]=process.env[k];
+  const stdout=await new Promise(resolve=>{
+    const child=execFile(bin,['-NoLogo','-NoProfile','-NonInteractive','-File',reader],
+      {windowsHide:true,cwd:path.dirname(reader),signal,timeout:12000,maxBuffer:4*LIMIT,encoding:'utf8',env},
+      (err,out)=>resolve(err&&!/^(?:hidden|complex|size|sheet|shape)$/.test(out)?'':out));
+    child.stdin?.on('error',()=>{});
+    child.stdin?.end(bytes.toString('base64')+'\n');
+  });
+  check(signal);
+  const reasons={sheet:'请先指定一张可见的工作表。',hidden:'发现隐藏内容，请先核对实际参与人员。',
+    complex:'存在公式、格式化数字、合并区域等复杂内容，请先核对显示值。',
+    size:'工作表为空或超过单表处理上限。',shape:'表格结构不连续或有复杂排版。'};
+  if(!stdout.startsWith('['))stop((Object.hasOwn(reasons,stdout)?reasons[stdout]:'表格未能安全读取。')+fallback);
+  const rows=JSON.parse(stdout);
+  if(!Array.isArray(rows)||rows.length>MAX_ROWS+1||rows.some(row=>!Array.isArray(row)||row.length>24||
+      row.some(v=>v!==null&&(typeof v!=='string'||unsafe.test(v)))))stop(fallback);
+  return validateTable(rows.map(row=>row.map(v=>(v??'').replace(/\r\n?/g,'\n'))));
 }
 
 function chat(text,channel,layout){
@@ -210,13 +243,19 @@ export async function officeBridge(params,workspaceDir,signal){
     if(!args||typeof args!=='object'||Object.keys(args).some(k=>!keys.includes(k))||
        typeof workspaceDir!=='string'||!path.isAbsolute(workspaceDir))stop('需要当前工作区和明确的转档参数。');
     const root=fs.realpathSync(workspaceDir);
-    const input=fileAt(root,args.input_file,toSheet?/\.txt$/i:/\.(?:csv|tsv|txt)$/i);
+    const input=fileAt(root,args.input_file,toSheet?/\.txt$/i:/\.(?:csv|tsv|txt|xlsx)$/i);
     const output=fileAt(root,outputFile,toSheet?/\.xlsx$/i:/\.txt$/i);
     const data=readFile(input,LIMIT);
     if(!toSheet&&/\.txt$/i.test(input)&&!(data[0]===255&&data[1]===254))
       stop('表格 .txt 只接受 Excel 导出的 Unicode 制表符文本。');
-    const text=decode(data,args.encoding);
-    const rows=toSheet?chat(text,args.channel,args.layout):table(text,/\.csv$/i.test(input)?',':'\t');
+    let rows;
+    if(!toSheet&&/\.xlsx$/i.test(input)){
+      if(args.encoding!==undefined)stop('工作簿不需要指定文本编码。');
+      rows=await readWorkbook(data,signal);
+    }else{
+      const text=decode(data,args.encoding);
+      rows=toSheet?chat(text,args.channel,args.layout):table(text,/\.csv$/i.test(input)?',':'\t');
+    }
     const content=toSheet?await workbook(rows):renderDrafts(rows,args);
     if(!readFile(input,LIMIT).equals(data))stop('来源文件有变化，停止生成。');
     const saveStamp=publish(output,content,signal);

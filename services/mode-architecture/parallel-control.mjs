@@ -217,9 +217,11 @@ export function controlPlan(prompt, platform = process.platform) {
   const text=String(prompt || '').slice(-3000);
   if (declinesControl(text)) return;
   if(/微信|QQ\b/i.test(text) && !/https?:\/\/|网页|网站|如何|怎么|能否|能不能|是否|只读|只看|只查|仅检查|不要整理|不生成|别生成|不要生成/.test(text)){
-    const draft=/\.(?:csv|tsv)\b|(?:csv|tsv)(?:表|文件)|Unicode 制表符/i.test(text)&&/草稿|拟好|拟一份/.test(text);
+    const draft=/\.(?:xlsx|csv|tsv)\b|(?:csv|tsv)(?:表|文件)|Unicode 制表符/i.test(text)&&/草稿|拟好|拟一份/.test(text);
     const sheet=/\.txt\b|聊天文本|导出(?:的)?聊天记录/i.test(text)&&/整理|生成|汇总|转成|转为/.test(text)&&/WPS|Excel|表格|xlsx/i.test(text);
-    if(draft!==sheet)return {kind:'file',dedicated:true,hint:'【跨软件文件】用 computer.'+(draft?'sheet_drafts 按列名生成逐人未发送的文本草稿':'chat_sheet 将明确排版的聊天文本整理为 XLSX')+
+    if(draft && /聊天文本|聊天记录/.test(text) && sheet)
+      return {kind:'file',dedicated:true,hint:'【跨软件文件】先核对指定的来源和输出。聊天文本用 computer.chat_sheet 整理为表格；再按已确认的列名用 computer.sheet_drafts 生成未发送的草稿。不要读客户端、猜对象或发送。'};
+    if(draft || (sheet && !/草稿/.test(text)))return {kind:'file',dedicated:true,hint:'【跨软件文件】用 computer.'+(draft?'sheet_drafts 按列名生成逐人未发送的文本草稿':'chat_sheet 将明确排版的聊天文本整理为 XLSX')+
       '。仅使用用户指定的工作区根目录文件，核对渠道、字段与输出文件名；缺文件或归属不清先问，不读取客户端、不打开窗口、不发消息。'};
   }
   if (!readIntent.test(text) && !/打开|操作|访问|点开|对比|比较|搜索|整理|查一下|汇总|填写|填入|填表|查询|下载|上传|读出|导出|帮我|控制|切换|保存|检索|监看|查官网|操控|筛选|等待|盯住|盯一下|提醒我|告诉我|通知我|出现过|转填|抄到|转抄|复制到|填到|填进|搬到|搬运|补齐|填好|填上|填草稿|批量填|预检/.test(text)) return;

@@ -25,6 +25,8 @@ function fixture(t){
 test('explicit exports route to files; browser, negation and live clients do not',()=>{
   assert.match(controlPlan('把微信的报名.txt整理成Excel表格').hint,/chat_sheet/);
   assert.match(controlPlan('根据WPS导出的排班.csv帮我生成QQ草稿').hint,/sheet_drafts/);
+  const both=controlPlan('把微信聊天记录.txt整理成名单.xlsx，再根据发言人生成QQ草稿');
+  assert.match(both.hint,/chat_sheet.*sheet_drafts/);
   for(const prompt of ['打开微信看有没有消息','网页版的QQ聊天文本整理成表格','Excel如何把CSV文件生成微信草稿','只看QQ聊天文本不要整理成表格'])
     assert.notEqual(controlPlan(prompt)?.kind,'file');
 });
@@ -120,3 +122,44 @@ test('real core XLSX: fixed strings only, atomic concurrent requests, changed in
   assert.doesNotMatch(sheet,/<f[ >]|hyperlink/);
   assert.match(sheet,/inlineStr.*=1\+1.*0012.*A&amp;B&lt;&gt;.*@test/);
 });
+
+test('Windows XLSX reader accepts plain data and refuses ambiguous, hidden or computed rows before publication',
+  {skip:!entry||process.platform!=='win32',timeout:55_000},async t=>{
+    const {file,run}=fixture(t);
+    assert.match(controlPlan('用WPS的报名.xlsx为QQ生成逐人草稿').hint,/sheet_drafts/);
+    writeFileSync(file('chat.txt'),'甲：00123\n乙：=1+2');
+    assert.ok((await run(chat)).details.created);
+    const input_file=chat.outputFile;
+    const p={...draft,arguments:{...draft.arguments,input_file,recipient:'发言人',template:'{{发言人}}:{{消息}}'}};
+    const original=readFileSync(file(input_file));
+    assert.equal((await run(p)).details.count,2);
+    assert.match(readFileSync(file(p.outputFile),'utf8'),/甲:00123[\s\S]+乙:=1\+2/);
+    const z=await createRequire(entry)('jszip').loadAsync(original);
+    const sheet='xl/worksheets/sheet1.xml',book='xl/workbook.xml';
+    const xml=await z.file(sheet).async('string'),meta=await z.file(book).async('string');
+    const outputFile='refused.txt';
+    for(const [part,content,reason] of [
+      [sheet,xml.replace('<row r="2"','<row hidden="1" r="2"'),/隐藏/],
+      [sheet,xml.replace('<cols><col ','<cols><col hidden="true" '),/隐藏/],
+      [sheet,xml.replace('<sheetData>','<mergeCells/><sheetData>'),/复杂/],
+      [sheet,xml.replace('<is>','<f>1+1</f><is>'),/复杂/],
+      [sheet,xml.replace('<row r="2"','<row r="4"'),/连续/],
+      [sheet,xml.replace('<worksheet ','<!DOCTYPE worksheet><worksheet '),/安全读取/],
+      [book,meta.replace('</sheets>','<sheet name="二" sheetId="2" r:id="rId2"/></sheets>'),/一张可见/],
+    ]){
+      assert.notEqual(content,part===sheet?xml:meta);
+      z.file(part,content);
+      writeFileSync(file(input_file),await z.generateAsync({type:'nodebuffer'}));
+      z.file(part,part===sheet?xml:meta);
+      const result=await run({...p,outputFile});
+      assert.equal(result.isError,true);
+      assert.match(result.details.error,reason);
+      assert.equal(existsSync(file(outputFile)),false);
+    }
+    writeFileSync(file(input_file),original);
+    const controller=new AbortController();
+    const running=run({...p,outputFile},controller.signal);
+    controller.abort();
+    assert.equal((await running).isError,true);
+    assert.equal(existsSync(file(outputFile)),false);
+  });

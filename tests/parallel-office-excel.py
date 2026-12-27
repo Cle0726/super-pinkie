@@ -90,6 +90,7 @@ class ExcelTest(unittest.TestCase):
                             values = sheet.UsedRange.Value2
                             self.assertEqual(values[0], ("来源", "时间原文", "发言人", "消息"))
                             self.assertEqual(tuple((r[0], r[1] or None, r[2], r[3]) for r in values[1:]), expected)
+                            book.SaveAs(str(self.root / ("excel-"+key+".xlsx")), FileFormat=51, AddToMru=False)
                             book.SaveAs(str(self.root / (key+".csv")), FileFormat=62, AddToMru=False, Local=False)
                             del sheet
                         finally:
@@ -102,7 +103,17 @@ class ExcelTest(unittest.TestCase):
                         drafts = (self.root / (key+"-draft.txt")).read_text(encoding="utf-8-sig")
                         for _, _, name, message in expected:
                             self.assertIn(name+"，请确认："+message, drafts)
-                        print(key, "-> XLSX -> Excel -> UTF-8 CSV -> drafts", reply["count"])
+                        for source in [key+".xlsx", "excel-"+key+".xlsx"]:
+                            # Source and the native Excel resave (shared strings)
+                            # must agree with Excel's own Unicode CSV export.
+                            original = (self.root / source).read_bytes()
+                            direct = self.invoke("sheet_drafts", source+".txt", input_file=source,
+                                                 channel="qq" if key=="wx" else "wechat",
+                                                 recipient="发言人", template="{{发言人}}，请确认：{{消息}}")
+                            self.assertEqual(direct["count"], reply["count"])
+                            self.assertEqual((self.root / (source+".txt")).read_text(encoding="utf-8-sig"), drafts)
+                            self.assertEqual((self.root / source).read_bytes(), original)
+                        print(key, "-> XLSX -> Excel -> UTF-8 CSV, inline + native XLSX drafts match", reply["count"])
                     self.assertFalse(app.Visible)
                 finally:
                     if not app.Visible and not app.Workbooks.Count:

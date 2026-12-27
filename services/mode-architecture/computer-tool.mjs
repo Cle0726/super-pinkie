@@ -33,7 +33,7 @@ export function windowsDriver(slot = globalThis) {
 // 用户从手机上接管时，正在做的一串动作马上停。
 export const interruptComputer = (slot = globalThis) => slot[SLOT]?.stop('用户接管了电脑，这串动作停在中间。等交还后重新看画面再继续。');
 
-const OFFICE_GUIDE = '跨软件只用用户指定的工作区根目录文件，禁止读取私人聊天或代发。computer 的 arguments 传 input_file、channel=wechat|qq；chat_sheet 另传 layout=lines（姓名：消息）或 timestamp（姓名 日期 时间换行正文），.txt 转 .xlsx；sheet_drafts 另传 recipient=收件人列名、template（含 {{列名}}），Excel/WPS 导出的 .csv、.tsv 或 Unicode 制表符 .txt 转未发送 .txt。默认 UTF-8/带 BOM 的 UTF-16LE，已知旧中文编码才传 encoding=gb18030。顶层 outputFile 填新文件名，不覆盖、不操控窗口。';
+const OFFICE_GUIDE = '跨软件只用用户指定的工作区根目录文件，禁止读取私人聊天或代发。computer 的 arguments 传 input_file、channel=wechat|qq；chat_sheet 另传 layout=lines（姓名：消息）或 timestamp（姓名 日期 时间换行正文），.txt 转 .xlsx；sheet_drafts 另传 recipient=收件人列名、template（含 {{列名}}），Windows 简单单页 .xlsx 或 Excel/WPS 导出的 .csv、.tsv 或 Unicode 制表符 .txt 转未发送 .txt。默认 UTF-8/带 BOM 的 UTF-16LE，已知旧中文编码才传 encoding=gb18030。顶层 outputFile 填新文件名，不覆盖、不操控窗口。';
 const WINDOWS_GUIDE = [
   '操作这台 Windows 电脑上已经打开、支持后台动作的软件：查看、点按、打字、滚动、拖动。不抢用户的鼠标和焦点。',
   PARALLEL_NOTICE,
