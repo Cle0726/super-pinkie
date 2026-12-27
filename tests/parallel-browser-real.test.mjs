@@ -12,13 +12,16 @@ import {tmpdir} from 'node:os';
 import {AppBrowserServers,createAppBrowserTool} from '../services/mode-architecture/app-browser.mjs';
 
 const runtime=process.env.PINKIE_TEST_MAC_RUNTIME;
-test('real isolated Chromium: read-only date and link templates use page evidence, not hidden anchors',
+test('real isolated Chromium: read-only date, link, phrase and price templates use page evidence, not hidden anchors',
   {skip:!runtime,timeout:35000},async t=>{
     const dir=mkdtempSync(join(tmpdir(),'duet-browser-'));
     const hits=[];
     const site=createServer((req,res)=>{
       hits.push(req.url);
       res.setHeader('content-type','text/html;charset=utf-8');
+      if(req.url==='/plans')return res.end('<title>年卡说明</title><main><p>每月 ￥29.90/月</p>'+
+        '<p hidden>隐藏测试 999元</p><p>'+'示例'.repeat(1400)+'</p><p>仅限工作日：学生年卡 168元/年</p>'+
+        '<input placeholder="不得输出此控件"></main>');
       res.end('<title>场馆公告</title><article>开放日期 2028年2月29日 周二 09:15</article>'+
         '<a href="/download">参观资料</a><a href="/hidden" hidden>不可见资料</a>');
     });
@@ -65,4 +68,13 @@ test('real isolated Chromium: read-only date and link templates use page evidenc
     assert.deepEqual(same.evidence.links.map(l=>l.name),['参观资料']);
     assert.ok(!hits.includes('/download')&&!hits.includes('/hidden'));
     assert.equal(hits.filter(u=>u==='/events').length,1);
+    const prices=await run('prices',{url:url.replace('events','plans'),engine:'chromium'});
+    assert.deepEqual(prices.evidence.prices.map(p=>p.literal),['￥29.90/月','168元/年']);
+    assert.equal(prices.requests,2);
+    const text=await run('find_text',{tabId:prices.tabId,terms:['学生年卡','隐藏测试']});
+    assert.deepEqual(text.evidence.missing,['隐藏测试']);
+    assert.match(text.evidence.matches[0].excerpts[0].excerpt,/仅限工作日/);
+    assert.doesNotMatch(JSON.stringify(text.page),/不得输出|示例/);
+    assert.equal(text.requests,1);
+    assert.equal(hits.filter(u=>u==='/plans').length,1);
   });
