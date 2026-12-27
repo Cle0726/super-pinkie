@@ -106,3 +106,50 @@ test('transfer: no replays or later actions during pause, lost result, unstable 
     if(why==='pause')assert.equal(f.jobs.length,3);
   }
 });
+
+test('mutable chat/sheet titles require explicit scope on both sides and in the form template',async()=>{
+  const f=fixture();
+  for(const name of ['微信','QQ','WeChat','会议.xlsx - WPS 表格']){
+    assert.equal((await f.run({window_title:name})).isError,true);
+    assert.equal((await f.run({source:{...src,window_title:name}})).isError,true);
+  }
+  for(const label of ['',' 会议','密钥','当前会话…','甲\n乙','A"','群名...',null,42])
+    assert.equal((await f.run({context_label:label})).isError,true);
+  assert.equal((await f.run({}, {action:'window_form',arguments:{
+    ...dst,window_title:'QQ',fields:[{name:'草稿',value:'例子'}]}})).isError,true);
+  assert.deepEqual(f.jobs,[]);
+});
+
+test('scope must match the dedicated active header, not sidebar, input, hidden, duplicate or changed text',async()=>{
+  const expected='活动小组',head='- Text "活动小组" [id=ConversationHeader]';
+  for(const text of ['',head+'\n'+head,head+'\n- Text "其他" [id=ConversationHeader]',
+    head.replace('活动小组','活动小组二'),head.replace('Text','Button'),
+    head.replace('Header]','Header hidden=true]'),head.replace('Header]','Header offscreen=true]'),
+    head.replace('ConversationHeader','ActiveSheet'),head.replace('活动小组','另一个群')]){
+    const f=fixture(({data,reading})=>{
+      if(data&&!reading){
+        data.window_title='QQ';
+        data.tree_markdown+='\n- Text "活动小组" [id=Sidebar]\n'+text;
+      }
+    });
+    const result=await f.run({window_title:'QQ',context_label:expected});
+    assert.equal(result.isError,true);
+    assert.equal(result.details.mayHaveExecuted,false);
+    assert.doesNotMatch(JSON.stringify(result),/活动小组|另一个群/);
+    assert.deepEqual(f.writes,[]);
+  }
+});
+
+test('after one confirmed SDK step another active sheet prevents the second write and is not retried',async()=>{
+  const f=fixture(({data,reading,writes})=>{
+    if(!data||reading)return;
+    data.window_title='WPS';
+    data.tree_markdown+='\n- Text "'+(writes.length?'其他':'活动通知表')+'" [id=ActiveSheet]';
+  });
+  const result=await f.run({window_title:'WPS',context_label:'活动通知表'});
+  assert.equal(result.details.mayHaveExecuted,true);
+  assert.equal(result.isError,true);
+  assert.equal(result.details.submitted,false);
+  assert.deepEqual(f.writes,[0]);
+  assert.equal(f.dest[1],'');
+});

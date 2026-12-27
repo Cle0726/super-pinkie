@@ -97,3 +97,14 @@ test('execution is scoped to an existing tab or two verified local windows, not 
   assert.match(hook.appendSystemContext,/template=draft/);
   assert.doesNotMatch(hook.appendSystemContext,/顶层 steps/);
 });
+
+test('WeChat, QQ and WPS short transfers pin context, browser stays browser',async()=>{
+  const {controlPlan}=await import('../services/mode-architecture/parallel-control.mjs');
+  for(const text of ['把微信草稿转填到WPS','把WPS中的一项转填到QQ草稿','把QQ草稿复制到微信草稿']){
+    const plan=controlPlan(text,'win32');
+    assert.match(plan.hint,/window_transfer/);
+    assert.match(plan.hint,/context_label/);
+  }
+  assert.equal(controlPlan('打开微信网页版查看通知','win32').kind,'web');
+  assert.doesNotMatch(controlPlan('打开QQ音乐查看状态','win32').hint,/context_label/);
+});

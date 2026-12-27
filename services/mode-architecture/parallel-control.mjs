@@ -193,7 +193,7 @@ function transferHint(text) {
   if(noDraftWrite.test(text)||/只预检|预检一下|先预检|能不能|能否|可不可以|是否能|只想知道/.test(text))
     return '只核对两个窗口和字段名，用 window_probe，不写入、不执行已存流程。';
   if(transferRisk.test(text))return '涉及敏感内容，停止转填，请用户自己处理。';
-  return '用户明确授权的两个本地窗口之间转填短文本用 computer window_transfer；先核对两边的 pid、window_id、window_title。目标放 arguments，来源放 source，mapping 给出 from、to 字段名，不在对话中抄原值。不明确先问，冲突时停下；不覆盖、不提交、不重复写。';
+  return '用户明确授权的两个本地窗口之间转填短文本用 computer window_transfer；先核对两边的 pid、window_id、window_title。目标放 arguments，来源放 source，微信/QQ/WPS 两边对应窗口都要带 context_label 复核活动会话或工作表，不支持就停。mapping 给出 from、to 字段名，不在对话中抄原值。不明确先问，冲突时停下；不覆盖、不提交、不重复写。';
 }
 
 function desktopInspection(text) {
@@ -234,7 +234,7 @@ export function controlPlan(prompt, platform = process.platform) {
     const draft=browserDraftHint(instruction);
     if(draft)return {kind:'web',dedicated:true,hint:'【网页操控】'+draft};
   }
-  if(!web && platform==='win32' && (native || /窗口|软件|应用/.test(instruction))){
+  if(!web && platform==='win32' && (native || /窗口|软件|应用/.test(instruction) || contextKind(instruction))){
     const transfer=transferHint(instruction);
     if(transfer)return {kind:'desktop',dedicated:true,hint:'【Windows 跨窗口】'+transfer+PARALLEL_NOTICE};
   }
@@ -261,10 +261,11 @@ export function controlPlan(prompt, platform = process.platform) {
     ' probe 和 wait 需已核对的 pid、window_id 和完整 window_title；缺少能力或目标不清就停下，不执行已存流程。'+PARALLEL_NOTICE};
   const task = /表单|填写|填入|填表|填好/.test(text) ? '按唯一标题与字段名用 window_form 一次填入并回读，不提交。' :
     /进度|完成了没|状态|报错|检查|盯着/.test(text) ? '查多个窗口用 window_status；单窗口可用 get_window_state，后续 since:"latest"，不点确认或关闭弹窗。' :
-    /未读|消息|回复/.test(text) ? '先核对窗口、账号与对象，只读未读；需要草稿时用 set_value，不按回车。' :
+    /未读|消息|回复/.test(text) ? '先核对窗口、账号与对象，只读未读；仅在确认当前会话后用 window_form 填草稿，不按回车。' :
     /另存|保存|导出/.test(text) ? '先核对文件和输出路径；保存带 outputFile，未确认先只读回查，不重复导出。' :
     '已知窗口完整标题用 get_window_state {window_title}，否则 list_windows；确定的动作合并 run_steps。';
-  return {kind:'desktop',hint:'【Windows 后台操控】优先 computer，'+task+PARALLEL_NOTICE};
+  const scope=contextKind(instruction)?'微信/QQ/WPS 填写前用 window_probe 带 context_label 核对会话或工作表，window_form 同样传入，不确定就停下，不换低层动作。':'';
+  return {kind:'desktop',hint:'【Windows 后台操控】优先 computer，'+task+scope+PARALLEL_NOTICE};
 }
 
 // Read the pinned driver's text tree once per state. Never persist runtime
@@ -371,9 +372,11 @@ function pinnedReader(driver,args,end,signal,options) {
 // provider is not proof of safe background delivery. Never export a value,
 // coordinate, live element token, or reusable operation from this check.
 export async function windowProbe(driver,args,end,signal) {
-  const read=pinnedReader(driver,args,end,signal,['names']);
+  const read=pinnedReader(driver,args,end,signal,['names','context_label']);
+  const verify=contextCheck(args,false);
   if(!names(args.names,8))refused('请给出 1–8 个不重复的非敏感控件名称 names。');
-  const {items}=await read();
+  const {items,tree}=await read();
+  verify?.(tree);
   const results=args.names.map(name=>{
     const matches=items.filter(item=>item.name===name);
     if(matches.length!==1)return {name,state:matches.length?'ambiguous':'not_seen'};
@@ -381,7 +384,7 @@ export async function windowProbe(driver,args,end,signal) {
     const advertised=enabled?actions.filter(a=>['invoke','toggle','select','expand','click','set_value'].includes(a)):[];
     return {name,type,state:!enabled?'blocked':advertised.length?'listed':'unconfirmed',advertised};
   });
-  return {action:'window_probe',results,note:'只核对有编号的控件名称与声明能力，未执行。未见不等于不存在，能力不保证可后台操作。'};
+  return {action:'window_probe',results,...(verify?{contextVerified:true}:{}),note:'只核对有编号的控件名称与声明能力，未执行。未见不等于不存在，能力不保证可后台操作。'};
 }
 
 function staticLabels(tree) {
@@ -471,6 +474,31 @@ export async function windowStatus(driver,args,end,signal) {
 // Values stay local. Accept only a tested, unambiguous short UIA Edit,
 // never rebuild escaped, masked or truncated text from tree markdown.
 const transferRisk=/密码|验证码|口令|密钥|令牌|银行卡|卡号|身份证|pass(?:word|code)|token|secret|credit.?card|one.time|\botp\b|cvv|cvc/i;
+// HWND, PID and title often stay fixed while a different chat or sheet
+// becomes active. Require a stable, dedicated UIA heading for these templates.
+// A sidebar contact, history text, input value or partial match is not proof.
+function contextKind(title){
+  if(/微信(?!开发者工具|读书)|wechat(?!\s*devtools)|weixin|(?:^|[^a-z0-9])qq(?![a-z0-9]|音乐|浏览器|邮箱)/i.test(title))return 'chat';
+  if(/(?:^|[^a-z0-9])wps(?![a-z0-9])/i.test(title))return 'sheet';
+  return '';
+}
+class ContextChanged extends Error {}
+function contextCheck({window_title,context_label},requireKnown=true){
+  const kind=contextKind(window_title);
+  if(context_label===undefined&&(!requireKnown||!kind))return;
+  if(!plainLabel(context_label,96)||context_label!==context_label.trim()||
+     transferRisk.test(context_label)||/["\\…•●]|\.\.\.$|[\u202a-\u202e\u2066-\u2069]/.test(context_label))
+    refused('需要已核对的当前会话或工作表完整名称 context_label，不能按窗口标题猜测。');
+  const role=kind==='chat'?'ConversationHeader|ChatTitle':kind==='sheet'?'ActiveSheet|WorksheetName':
+    'ConversationHeader|ChatTitle|ActiveSheet|WorksheetName';
+  const roleId=new RegExp('(?:\\[| )id=(?:'+role+')(?= |\\])','i');
+  const heading=new RegExp('^- (?:\\[\\d+\\] )?Text "([^"\\\\]+)" \\[id=(?:'+role+')\\]$','i');
+  return tree=>{
+    const matches=String(tree||'').split('\n').filter(line=>roleId.test(line));
+    if(matches.length!==1||heading.exec(matches[0].trim())?.[1]!==context_label)
+      throw new ContextChanged('当前会话或工作表已变化、缺失或不唯一。停止操作，先核对对象，不改用坐标或前台输入。');
+  };
+}
 function transferEdit(items,name) {
   const hits=items.filter(e=>e.type==='Edit' && e.name===name);
   if(!hits.length)return null;
@@ -481,11 +509,11 @@ function transferEdit(items,name) {
   return e;
 }
 export async function windowTransfer(driver,args,end,signal,stage) {
-  readArgs(args,['pid','window_id','window_title','source','mapping','preview_only']);
+  readArgs(args,['pid','window_id','window_title','context_label','source','mapping','preview_only']);
   const {pid,window_id,window_title,source,mapping,preview_only=false}=args;
   const destination={pid,window_id,window_title};
   pinned(args);
-  readArgs(source,['pid','window_id','window_title']);
+  readArgs(source,['pid','window_id','window_title','context_label']);
   pinned(source);
   if(source.window_id===window_id || typeof preview_only!=='boolean' ||
      [source,destination].some(w=>!plainLabel(w.window_title,512)||transferRisk.test(w.window_title)) ||
@@ -495,9 +523,12 @@ export async function windowTransfer(driver,args,end,signal,stage) {
      ['from','to'].some(k=>new Set(mapping.map(m=>m[k])).size!==mapping.length))
     refused('需要两个不同的已核对窗口和 1–8 组唯一的非敏感字段对应关系。');
   const run=sessionDriver(driver,end,signal);
+  const guards={from:contextCheck(source),to:contextCheck(args)};
   const read=async({pid,window_id,window_title},key)=>{
     const pin={pid,window_id};
-    const items=checkWindow(await run('get_window_state',{...pin,include_screenshot:false}),pin,window_title);
+    const data=await run('get_window_state',{...pin,include_screenshot:false});
+    const items=checkWindow(data,pin,window_title);
+    guards[key]?.(data.tree_markdown);
     return mapping.map(m=>transferEdit(items,m[key]));
   };
   const confirmed=new Set();
@@ -539,7 +570,8 @@ export async function windowTransfer(driver,args,end,signal,stage) {
       if(receipt?.steps?.length!==1 || receipt.steps[0].ok!==true)throw Error('receipt');
       stage('verifying','正在回读两边，检查已填内容…');
     }
-  }catch{
+  }catch(error){
+    if(error instanceof ContextChanged)return fail(error.message+(pending>=0||filled?'可能已有部分写入，请只读核对，勿重试。':''));
     return fail((signal?.aborted||driver.cancel?.aborted?'已暂停或中断。':'窗口、控件、后台能力或执行结果未能确认。')+
       '已停止转填，先只读核对两边，不重复派发，未提交。');
   }
@@ -559,7 +591,13 @@ export async function windowForm(driver,args,end,signal,stage) {
         /密码|验证码|password|passcode|otp/i.test(f.name)))
     refused('请给出已确认的完整窗口标题和 1–12 个非敏感字段。');
   const run=sessionDriver(driver,end,signal);
-  const read=async()=>checkWindow(await run('get_window_state',{...target,include_screenshot:false}),target,window_title);
+  const verify=contextCheck(args);
+  const read=async()=>{
+    const data=await run('get_window_state',{...target,include_screenshot:false});
+    const items=checkWindow(data,target,window_title);
+    verify?.(data.tree_markdown);
+    return items;
+  };
   stage('locating','正在核对窗口和所有输入框…');
   const current=await read(), used=new Set(), steps=[];
   const locate=(list,field)=>exactControl(list,{op:'ui_set',type:'Edit',name:field.name});

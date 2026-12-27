@@ -47,6 +47,7 @@ $script:configuring=$true
 $script:second=$null
 if ($Kind -eq 'wps') {
     $header = Add-Label 'ActiveSheet' '活动通知表'
+    [void](Add-Label 'InactiveSheet' '活动通知表')
     [void](Add-Label 'Hint' '名称框 B2')
     $script:first = Add-Field 'B2' '通知 B2' ''
     $script:second = Add-Field 'C2' '回复 C2' ''
@@ -55,6 +56,7 @@ if ($Kind -eq 'wps') {
 } else {
     $name = if ($Kind -eq 'wx') {'读书会'} else {'活动小组'}
     $header = Add-Label 'ConversationHeader' $name
+    [void](Add-Label 'Sidebar' $name)
     [void](Add-Label 'History' '模拟历史，不读取这一段')
     $script:first = Add-Field 'Composer' '消息草稿' ''
     $button = New-Object Windows.Controls.Button

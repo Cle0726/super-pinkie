@@ -15,6 +15,7 @@ import {startWorker} from '../services/mode-architecture/live-screen.mjs';
 const root=process.env.PINKIE_PARALLEL_TEST_ROOT;
 const apps=['wx','wps','qq'];
 const title={wx:'微信',wps:'活动表 - WPS',qq:'QQ'};
+const labels={wx:'读书会',qq:'活动小组',wps:'活动通知表'};
 const fields={wx:'消息草稿',wps:'通知 B2',qq:'消息草稿'};
 const notice='周六九点在西湖集合',reply='两人参加，编号 007';
 async function lab(t){
@@ -51,7 +52,7 @@ async function lab(t){
     assert.ok(existsSync(file(k+'.id')),k+' not ready '+errors.slice(0,280));
     const window_id=Number(readFileSync(file(k+'.id'),'utf8'));
     assert.ok(window_id>0);
-    pin[k]={pid:child.pid,window_id,window_title};
+    pin[k]={pid:child.pid,window_id,window_title,context_label:labels[k]};
   }
   check();
   const event=async(k,action)=>{
@@ -123,6 +124,7 @@ test('three synthetic clients, real UIA: two routes, no foreground, no sends and
     };
     await event('wx','notice');
     const probe=await run({action:'window_probe',arguments:{...pin.wps,names:['通知 B2','回复 C2','备注 D2']}});
+    assert.equal(probe.details.contextVerified,true);
     assert.equal(probe.details.results[0].state,'listed');
     assert.notEqual(probe.details.results[2].state,'listed');
     await pass(move('wx','wps',{preview:true}),0);
@@ -160,5 +162,40 @@ test('three synthetic clients, real UIA: two routes, no foreground, no sends and
     assert.equal(state('wx').first,reply);
     assert.equal(state('wx').edits,1);
     assert.equal(stats().writes,4);
-    t.diagnostic('wx -> wps -> qq, qq -> wps -> wx; '+stats().reads+' pinned reads, 4 background writes, 0 activations, 0 sends');
+    // Same PID, HWND and title. Preserve the old name in the sidebar,
+    // so a naive "is this text anywhere in the tree?" check will fail.
+    await event('qq','clear');
+    await event('qq','switch');
+    assert.equal(state('qq').header,'另一个对象');
+    const other=await move('wps','qq');
+    assert.equal(other.isError,true);
+    assert.equal(other.details.mayHaveExecuted,false);
+    assert.match(other.details.error,/会话或工作表/);
+    assert.doesNotMatch(JSON.stringify(other),/另一个对象|活动小组/);
+    await event('qq','restore');
+    await event('wps','switch');
+    await refuse(move('wps','qq'));
+    const wrong=await run({action:'window_probe',arguments:{...pin.wps,names:['通知 B2']}});
+    assert.equal(wrong.isError,true);
+    await event('wps','sheet');
+    // Simulate a switch while the source is being inspected.
+    await refuse(move('wps','qq',{after:async k=>{if(k==='wps')await event('qq','switch');}}));
+    const form={action:'window_form',arguments:{...pin.qq,fields:[{name:fields.qq,value:'仅草稿'}]}};
+    assert.equal((await run(form)).isError,true);
+    assert.equal(state('qq').first,'');
+    assert.equal(stats().writes,4);
+    await event('qq','restore');
+    // A heading change during readback must stop with an uncertain
+    // receipt. The first write may have landed, never retry it.
+    let round=0;
+    const uncertain=await move('wps','qq',{after:async k=>{
+      if(k==='wps'&&++round===2)await event('qq','switch');
+    }});
+    assert.equal(uncertain.isError,true);
+    assert.equal(uncertain.details.mayHaveExecuted,true);
+    assert.match(uncertain.details.error,/可能已有部分写入/);
+    assert.equal(stats().writes,5);
+    assert.equal(state('qq').edits,2);
+    t.diagnostic('scope checks: destination, source, during read, form and post-write; no retry');
+    t.diagnostic('wx -> wps -> qq, qq -> wps -> wx; '+stats().reads+' pinned reads, 4 confirmed writes + 1 interrupted readback, 0 activations, 0 sends');
   });

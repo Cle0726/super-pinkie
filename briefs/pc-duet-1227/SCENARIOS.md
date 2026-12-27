@@ -34,3 +34,7 @@
 “把工作区里的 报名.txt 微信聊天文本整理成 报名.xlsx，再按发言人生成 QQ 草稿 复核.txt。模板用：{{发言人}}，请确认登记内容：{{消息}}。只生成文件，不发消息。”
 1. computer：action=chat_sheet，arguments={input_file:"报名.txt",channel:"wechat",layout:"lines"}，outputFile="报名.xlsx"。
 2. computer：action=sheet_drafts，arguments={input_file:"报名.xlsx",channel:"qq",recipient:"发言人",template:"{{发言人}}，请确认登记内容：{{消息}}"}，outputFile="复核.txt"。有同名发言人时不自动合并，先由用户区分。只使用保存到磁盘上的数据。
+
+## P6 · 在模拟客户端之间传递草稿
+- 例：“把微信读书会的消息草稿转填到 WPS 活动通知表 B2，再把 B2 的通知转填到 QQ 活动小组草稿，先不要发送。”每段都只允许已经核对过的两个窗口。先 window_probe，检查确切会话/工作表与指定控件；用 window_transfer，来源及目标各自给出 pid、window_id、window_title、context_label（如“读书会”和“活动通知表”），以及 mapping:[{from:"消息草稿",to:"通知 B2"}]。预检加 preview_only:true。
+- 只作草稿，不打开软件，不猜联系人，不从历史消息抓取正文。窗口标题可能不随聊天切换而变化。标题控件不可用、草稿不为空且有冲突、表格只提供绘制画布等情况均停止。操作后如提示尚未确认，先检查实际内容，不自动重试。
