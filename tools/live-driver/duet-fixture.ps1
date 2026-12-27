@@ -1,4 +1,4 @@
-param([string]$Dir,[string]$Title,[int]$Renderer,[int]$Smoke)
+param([string]$Dir,[string]$Title,[int]$Renderer,[int]$Smoke,[int]$MouseOnly)
 # Only local WPF events for A and B. Don't intercept keys, read global
 # cursor positions or sample any other app's text, clipboard or screen.
 $ErrorActionPreference='Stop'
@@ -21,7 +21,10 @@ public static class DuetWindows {
   [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
   // Check for ONE non-activating 132-DIP square sprite, four edge strips
   // and the sole active pause button in this test's renderer, not other apps.
-  public static bool Layers(int renderer) {
+  static R previousTip;
+  static bool tracking;
+  public static int StillSamples, StillJumps;
+  public static bool Layers(int renderer,bool waiting) {
     int tips=0, buttons=0, edges=0;
     IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
     try {
@@ -32,7 +35,13 @@ public static class DuetWindows {
         if((style&0x08080088)!=0x08080088 || !GetWindowRect(h,out rect))return true;
         int w=rect.x2-rect.x, height=rect.y2-rect.y;
         if((style&32)==0)buttons++;
-        else if(w==height && w>=64)tips++;
+        else if(w==height && w>=64){
+          tips++;
+          if(waiting){
+            if(tracking && (previousTip.x!=rect.x || previousTip.y!=rect.y))StillJumps++;
+            tracking=true;previousTip=rect;StillSamples++;
+          }
+        }
         else if(Math.Max(w,height)>=8*Math.Min(w,height))edges++;
         return true;
       },IntPtr.Zero);
@@ -46,15 +55,15 @@ public static class DuetWindows {
  Title="碧琪 · 并发测试 A" Background="#F8F7FC" FontFamily="Microsoft YaHei UI" FontSize="15"
  Width="560" Height="425" ResizeMode="NoResize" ShowActivated="False" WindowStartupLocation="Manual">
  <StackPanel Margin="24,19">
-  <TextBlock FontSize="23" Foreground="#332842" FontWeight="SemiBold">你的输入区</TextBlock>
-  <TextBlock Margin="0,10,0,10" Foreground="#4B4259" LineHeight="26" TextWrapping="Wrap">点开始，等到出现「请打字」。用一只手慢慢输入下面 20 个数字，同时用另一只手在本窗口内来回移动鼠标，无需点击。</TextBlock>
+  <TextBlock Name="heading" FontSize="23" Foreground="#332842" FontWeight="SemiBold">你的输入区</TextBlock>
+  <TextBlock Name="guide" Margin="0,10,0,10" Foreground="#4B4259" LineHeight="26" TextWrapping="Wrap">点开始，等到出现「请打字」。用一只手慢慢输入下面 20 个数字，同时用另一只手在本窗口内来回移动鼠标，无需点击。</TextBlock>
   <Border CornerRadius="12" Background="White" Padding="16">
    <StackPanel>
-    <TextBlock Foreground="#8C3361" FontFamily="Consolas" FontSize="24" Text="12345  12345  12345  12345"/>
+    <TextBlock Name="prompt" Foreground="#8C3361" FontFamily="Consolas" FontSize="24" Text="12345  12345  12345  12345"/>
     <TextBox Name="editor" IsReadOnly="True" MaxLength="20" FontFamily="Consolas" FontSize="23" Height="45" Padding="6" Margin="0,9,0,0"/>
    </StackPanel>
   </Border>
-  <TextBlock Foreground="#675E78" FontSize="13" Margin="0,9,0,0">不用空格或回车。只输入示例数字，输完后继续移动至结束。</TextBlock>
+  <TextBlock Name="help" Foreground="#675E78" FontSize="13" Margin="0,9,0,0">不用空格或回车。只输入示例数字，输完后继续移动至结束。</TextBlock>
   <ProgressBar Name="progress" Maximum="20" Height="6" Margin="0,14,0,9" Foreground="#D64D92"/>
   <TextBlock Name="status" Foreground="#483555" FontWeight="SemiBold">约 25 秒 · 不要切换窗口，关闭窗口随时停止。</TextBlock>
   <Button Name="start" Background="#4B365B" Foreground="White" BorderThickness="0" Margin="0,15,0,0" Height="41">开始测试</Button>
@@ -64,6 +73,19 @@ public static class DuetWindows {
 $a=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($layout))
 $edit=$a.FindName('editor');$start=$a.FindName('start')
 $progress=$a.FindName('progress');$status=$a.FindName('status')
+$prompt=$a.FindName('prompt')
+if($MouseOnly){
+ $a.Title='碧琪 · 鼠标测试 A'
+ $a.FindName('heading').Text='只移动鼠标，不用打字'
+ $a.FindName('guide').Text='点开始后，在这个窗口内连续画圈或左右移动，直到进度条走完。请不要点击、切换窗口或移到右侧的 B。'
+ $prompt.FontFamily='Microsoft YaHei UI';$prompt.FontSize=18
+ $prompt.Text='等待开始'
+ $edit.BorderThickness='0';$edit.FontSize=14;$edit.FontFamily='Microsoft YaHei UI'
+ $edit.Text='粉色箭头由碧琪控制，不需要跟随它。'
+ $edit.IsHitTestVisible=$false
+ $a.FindName('help').Text='只数移动次数和有移动的时段，不保存指针坐标。'
+ $status.Text='约 15 秒 · 关闭窗口可随时停止。'
+}
 [Windows.Input.InputMethod]::SetIsInputMethodEnabled($edit,$false)
 [Windows.DataObject]::AddPastingHandler($edit,[Windows.DataObjectPastingEventHandler]{param($sender,$e)$e.CancelCommand()})
 $edit.AllowDrop=$false
@@ -88,22 +110,23 @@ $script:state='ready'; $script:round=0;$script:started=$false
 $script:badField=$false;$script:activated=$false;$script:focusLoss=$false;$script:copied=$false
 $script:samples=0;$script:gaps=0;$script:moves=0;$script:inputs=0;$script:valid=$false
 $script:bins=@{};$script:moveBins=@{};$script:overlap=0;$script:typingOverlap=0
-$script:lastType=-5000;$script:lastMove=-5000
+$script:lastType=-5000;$script:lastMove=-5000;$script:lastClick=0;$script:waitMoves=0
 $clock=[Diagnostics.Stopwatch]::new()
 $edit.Add_PreviewTextInput({
  param($sender,$e)
- if($script:state -ne 'running' -or $e.Text -notmatch '^[0-9]$'){$e.Handled=$true;return}
+ if($MouseOnly -or $script:state -ne 'running' -or $e.Text -notmatch '^[0-9]$'){$e.Handled=$true;return}
  $script:inputs++;$script:lastType=$clock.ElapsedMilliseconds
  $script:bins[[int][Math]::Floor($script:lastType/1000)]=$true
 })
-$a.Add_MouseMove({
+$a.Add_PreviewMouseMove({
  if($script:state -eq 'running'){
    $script:moves++;$script:lastMove=$clock.ElapsedMilliseconds
+   if($script:round -eq 20 -and $script:lastMove-$script:lastClick -gt 700){$script:waitMoves++}
    $script:moveBins[[int][Math]::Floor($script:lastMove/1000)]=$true
  }
 })
 $save.Add_Click({
- $script:round++
+ $script:round++;$script:lastClick=$clock.ElapsedMilliseconds
  if($field.Text -cne ('Round-'+$script:round)){$script:badField=$true}
  if(($clock.ElapsedMilliseconds-$script:lastMove) -lt 600){$script:overlap++}
  if(($clock.ElapsedMilliseconds-$script:lastType) -lt 1200){$script:typingOverlap++}
@@ -127,7 +150,8 @@ function Report {
   screens=[DuetWindows]::Displays();elapsed=$clock.ElapsedMilliseconds;
   correct=$script:valid;moveRounds=$script:overlap;typingRounds=$script:typingOverlap;
   moveSeconds=$script:moveBins.Count;typingSeconds=$script:bins.Count;moves=$script:moves;
-  digits=$script:inputs}|ConvertTo-Json -Compress))
+  stillSamples=[DuetWindows]::StillSamples;tipJumps=[DuetWindows]::StillJumps;
+  waitingMoves=$script:waitMoves;digits=$script:inputs}|ConvertTo-Json -Compress))
  [Console]::Out.Flush()
 }
 $script:end=0
@@ -144,20 +168,26 @@ $t.Add_Tick({
  if($script:state -eq 'arming' -and [IO.File]::Exists("$Dir\armed")){
     $script:clip=[DuetWindows]::GetClipboardSequenceNumber()
     $script:state='running';$clock.Start()
-    if(!$Smoke){$edit.IsReadOnly=$false;$start.Content='正在测试，结束时会自动提示'}
+    if(!$Smoke){$edit.IsReadOnly=[bool]$MouseOnly;$start.Content='正在测试，结束时会自动提示'}
  }
  if($script:state -eq 'running'){
    if(!$Smoke -and ([DuetWindows]::GetForegroundWindow() -ne $user.Handle -or !$edit.IsKeyboardFocused)){$script:focusLoss=$true}
    if($script:clip -ne [DuetWindows]::GetClipboardSequenceNumber()){$script:copied=$true}
    $script:samples++
-   if(![DuetWindows]::Layers($Renderer)){$script:gaps++}
+   if(![DuetWindows]::Layers($Renderer,($script:round -eq 20 -and ($clock.ElapsedMilliseconds-$script:lastClick) -gt 700))){$script:gaps++}
    $script:valid=($edit.Text -ceq '12345123451234512345')
    if($script:focusLoss -or $script:activated -or $script:badField){$script:state='interrupted'}
+   elseif($MouseOnly){
+     $active=$clock.ElapsedMilliseconds-$script:lastMove -lt 500
+     $prompt.Text=if($active){"已检测到移动　·　$($script:moveBins.Count) 个活跃秒"}else{'请在窗口内连续移动鼠标'}
+     $status.Text="后台测试　$script:round / 20　　继续移动到结束"
+   }
    elseif($script:valid){$status.Text="数字正确 · 继续移动鼠标　$script:round / 20"}
    elseif($script:round -ge 20){$status.Text='请补完数字，输错可退格修改。'}
    else{$status.Text="请打字，同时移动鼠标　·　后台 $script:round / 20"}
    if([IO.File]::Exists("$Dir\done")){
       $script:state='done';$edit.IsReadOnly=$true;$status.Text="已结束　·　后台 $script:round 次　·　可返回聊天"
+      if($MouseOnly){$prompt.Text='已结束，谢谢配合'}
       $start.Content='测试结束';$script:end=$clock.ElapsedMilliseconds
    }
  }
@@ -166,7 +196,7 @@ $t.Add_Tick({
 })
 $app=New-Object Windows.Application
 $app.ShutdownMode='OnExplicitShutdown'
-$a.Add_Closed({$app.Shutdown()});$b.Add_Closed({$app.Shutdown()})
+$a.Add_Closed({if(!$app.Dispatcher.HasShutdownStarted){$app.Shutdown()}});$b.Add_Closed({if(!$app.Dispatcher.HasShutdownStarted){$app.Shutdown()}})
 $b.Show()
 if(!$Smoke){$a.Show()}else{$script:state='arming'}
 $t.Start()

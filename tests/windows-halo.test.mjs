@@ -126,7 +126,7 @@ test('The streamed cursor reuses the same thumbnail and anchors on the glass tip
   const worker=createWorker({call:async()=>{},photon});
   for(const x of [0,100])await worker({op:'encode',pngBase64:'AA==',pointer:{x,y:35}});
   assert.equal(count,1);
-  assert.deepEqual(draws,[[30,0,34],[30,99,34]]);
+  assert.deepEqual(draws,[[20,0,34],[20,99,34]]);
 });
 
 test('The desktop ribbon ships a standalone path engraving, not a clipped avatar',()=>{

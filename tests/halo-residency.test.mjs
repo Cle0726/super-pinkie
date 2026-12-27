@@ -47,6 +47,26 @@ test('Win32: dock, hold for five simulated minutes, pause, resume, release; no a
         LoadScore();
         using(colour=new Bitmap(System.IO.Path.Combine(dir,"pinkie-plate.png")))
         using(var art=new Bitmap(System.IO.Path.Combine(dir,"pinkie-pointer.png"))) {
+            // Measure visible ink, not the transparent bitmap containing
+            // the click effect. Check the actual tip in all four orientations.
+            foreach(float dpi in new[]{1f,1.25f,1.5f,2f,3f}) {
+                var probe=new PinkieHalo {arrow=art,scale=dpi,screen=new Rectangle(0,0,1920,1080)};
+                foreach(int sx in new[]{1,-1})foreach(int sy in new[]{1,-1}){
+                    probe.SettleAt(new Point(sx>0?0:1919,sy>0?0:1079));
+                    using(var glyph=probe.Sprite(1000)){
+                        int top=glyph.Height,bottom=0,nearest=999;
+                        int hotspot=(int)Math.Round(62*dpi);
+                        for(int j=0;j<glyph.Height;j++)for(int i=0;i<glyph.Width;i++)
+                            if(glyph.GetPixel(i,j).A>=128){
+                                top=Math.Min(top,j);bottom=Math.Max(bottom,j);
+                                nearest=Math.Min(nearest,Math.Max(Math.Abs(i-hotspot),Math.Abs(j-hotspot)));
+                            }
+                        Check(bottom-top+1>=16*dpi && bottom-top+1<=19*dpi,"cursor visible size");
+                        Check(nearest<=2,"tip drift at edge");
+                    }
+                }
+                probe.timer.Dispose();
+            }
             foreach(bool anim in new[]{true,false}){
                 testTime=0;
                 var hud=new PinkieHalo {arrow=art,animate=anim};

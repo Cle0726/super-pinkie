@@ -206,7 +206,7 @@ export function createWorker({call, photon, desktopCapture}) {
 
   // 组件自己的截图里没有碧琪的鼠标，手机上要看得见就在这里补画。
   function drawPointer(picture, {x, y}, width, height) {
-    const {arrow,offset} = thumbnail(Math.max(22, Math.round(width / 33)));
+    const {arrow,offset} = thumbnail(Math.min(24, Math.max(18, Math.round(width / 50))));
     const at = (value,max) => BigInt(Math.max(0,Math.min(max - 1,Math.round(value - offset))));
     photon.watermark(picture, arrow, at(x,width),at(y,height));
   }

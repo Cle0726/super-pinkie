@@ -12,11 +12,11 @@ import {createHalo} from '../../services/mode-architecture/windows-halo.mjs';
 import {startWorker,createLiveScreen} from '../../services/mode-architecture/live-screen.mjs';
 import {createCuaComputerTool} from '../../services/mode-architecture/computer-tool.mjs';
 
-const smoke=process.argv[2]==='--smoke';
+const smoke=process.argv[2]==='--smoke', mouseOnly=process.argv[2]==='--mouse';
 const root=process.env.PINKIE_PARALLEL_TEST_ROOT;
 if(process.platform!=='win32' ||
-   (!smoke && process.argv[2]!=='--human') || !root || !fs.existsSync(root))
-  throw Error('Windows + PINKIE_PARALLEL_TEST_ROOT (isolated driver package.json) + --smoke or --human required');
+   (!smoke && !mouseOnly && process.argv[2]!=='--human') || !root || !fs.existsSync(root))
+  throw Error('Windows + PINKIE_PARALLEL_TEST_ROOT (isolated driver package.json) + --smoke, --mouse or --human required');
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'duet-'));
 let renderer,child,state,closed=false,paused=false;
 const halo=createHalo({onReady:pid=>renderer=pid});
@@ -43,7 +43,7 @@ try {
   fs.writeFileSync(file,'\ufeff'+fs.readFileSync(script,'utf8').replace(/^\ufeff/,''));
   const title='Duet-'+randomUUID();
   child=spawn('powershell.exe',['-NoProfile','-NonInteractive','-STA','-ExecutionPolicy','Bypass',
-    '-File',file,dir,title,String(renderer),smoke?'1':'0'],{windowsHide:true,stdio:['ignore','pipe','inherit']});
+    '-File',file,dir,title,String(renderer),smoke?'1':'0',mouseOnly?'1':'0'],{windowsHide:true,stdio:['ignore','pipe','inherit']});
   child.once('exit',()=>{closed=true;});
   createInterface({input:child.stdout}).on('line',line=>{
     try{
@@ -78,7 +78,7 @@ try {
   const rounds=smoke?3:20;
   let visualReceipts=0;
   for(let i=1;i<=rounds;i++){
-    await sleep(smoke?250:980);check();
+    await sleep(smoke?250:mouseOnly?380:980);check();
     const token=await controls();
     check();
     if(state.round!==i-1)throw Error('Unexpected prior clicks');
@@ -97,20 +97,20 @@ try {
   }
   // Include a real inter-call wait longer than the former idle fade threshold.
   await sleep(smoke?2000:3000);
-  if(!smoke)await until(()=>state.correct,30000);
+  if(!smoke && !mouseOnly)await until(()=>state.correct,30000);
   check();signal('done');await until(()=>state.state==='done');
   const {hwnd,...stats}=state;
   const ok=stats.round===rounds && stats.samples>=20 && !stats.clipboardChanged && !stats.layerGaps &&
-    !stats.badField && !stats.activated && !stats.focusLoss;
-  const human=!smoke && stats.correct && stats.digits>=20 && stats.moveSeconds>=6 &&
-    stats.typingSeconds>=4 && stats.moveRounds>=5 && stats.typingRounds>=3;
-  console.log(JSON.stringify({mode:smoke?'smoke':'human',...stats,roundsWithPoint:visualReceipts,
+    !stats.badField && !stats.activated && !stats.focusLoss && !stats.tipJumps && (smoke || stats.stillSamples>=10);
+  const human=!smoke && stats.moveSeconds>=6 && stats.moveRounds>=5 &&
+    (mouseOnly || (stats.correct && stats.digits>=20 && stats.typingSeconds>=4 && stats.typingRounds>=3));
+  console.log(JSON.stringify({mode:process.argv[2].slice(2),...stats,roundsWithPoint:visualReceipts,
     fixtureOk:ok,humanOverlap:human}));
   if(!ok || (!smoke && !human))process.exitCode=1;
   live.turnEnded('duet-test');await until(()=>closed,5000);
 } catch(e) {
   console.error(e.message);
-  if(state){const {hwnd,...stats}=state;console.log(JSON.stringify({mode:smoke?'smoke':'human',...stats,incomplete:true}));}
+  if(state){const {hwnd,...stats}=state;console.log(JSON.stringify({mode:process.argv[2].slice(2),...stats,incomplete:true}));}
   process.exitCode=1;
   if(!smoke && !closed && state && state.state!=='ready'){
     live.turnEnded('duet-test');driver.stop();halo.close();signal('stopped');

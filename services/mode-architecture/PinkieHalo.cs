@@ -413,8 +413,8 @@ public sealed class PinkieHalo {
     // This resting place is display-only. It is never sent to an input driver.
     static Point DockPoint(Rectangle bounds,float dpi) {
         int center=bounds.Left+bounds.Width/2;
-        int left=center-(int)Math.Round(200*dpi);
-        if(left>=bounds.Left+4)return new Point(left,bounds.Top+(int)Math.Round(14*dpi));
+        int left=center-(int)Math.Round(180*dpi);
+        if(left>=bounds.Left+4)return new Point(left,bounds.Top+(int)Math.Round(25*dpi));
         return new Point(center,bounds.Top+Math.Min(bounds.Height-1,(int)Math.Round(68*dpi)));
     }
     void SettleAt(Point pt) {
@@ -453,6 +453,9 @@ public sealed class PinkieHalo {
         border.Clear();if(tip!=null)tip.Dispose();tip=null;located=false;
         drawn=-1;effect=0;motion=0;glide=0;
     }
+    // The clear 132-DIP surface gives effects room; only the asset sets
+    // arrow size. At 150% the system arrow's visible height here is 27 px.
+    const float ArrowSpan=19.5f;
     Bitmap Sprite(double t) {
         int size=(int)Math.Ceiling(132*scale);
         var image=Blank(size,size);
@@ -462,9 +465,9 @@ public sealed class PinkieHalo {
             bool slide=gesture=="scroll" || gesture=="up" || gesture=="down" || gesture=="drag";
             double progress=Clamp(t/420);
             if(t>=0 && progress<1 && (tap || slide)) {
-                float r=(float)(9+26*(1-Math.Pow(1-progress,3)));
-                int a=(int)(214*(1-progress));
-                using(var line=new Pen(Color.FromArgb(a,240,67,145),1.8f))
+                float r=(float)(5+15*(1-Math.Pow(1-progress,3)));
+                int a=(int)(174*(1-progress));
+                using(var line=new Pen(Color.FromArgb(a,240,67,145),1.35f))
                 using(var rim=new Pen(Color.FromArgb(a,255,250,240),1f)) {
                     if(tap){
                         g.DrawEllipse(line,-r,-r,2*r,2*r);
@@ -474,7 +477,7 @@ public sealed class PinkieHalo {
                         int dir=gesture=="up"?-1:1;
                         for(int j=0;j<2;j++){
                             float ny=(float)(dir*(18*progress-5-7*j));
-                            var points=new[]{new PointF(-24,ny),new PointF(-18,ny+dir*5),new PointF(-12,ny)};
+                            var points=new[]{new PointF(-15,ny),new PointF(-11,ny+dir*3),new PointF(-7,ny)};
                             g.DrawLines(rim,points);
                             g.DrawLines(line,points);
                         }
@@ -482,12 +485,12 @@ public sealed class PinkieHalo {
                 }
             }
             double press=animate && tap && t>=0 && t<275 ? Math.Sin(t/55)*Math.Exp(-t/130) : 0;
-            float span=(float)(42*(1-0.22*press));
+            float span=(float)(ArrowSpan*(1-0.13*press));
             var bounds=new RectangleF(-span*0.046f,-span*0.046f,span,span);
             using(var glow=new GraphicsPath()) {
-                glow.AddEllipse(-12,-10,68,68);
+                glow.AddEllipse(-5,-4,32,32);
                 using(var b=new PathGradientBrush(glow)) {
-                    b.CenterColor=Color.FromArgb(82,94,2,52);b.SurroundColors=new[]{Color.Transparent};
+                    b.CenterColor=Color.FromArgb(52,94,2,52);b.SurroundColors=new[]{Color.Transparent};
                     g.FillPath(b,glow);
                 }
             }
