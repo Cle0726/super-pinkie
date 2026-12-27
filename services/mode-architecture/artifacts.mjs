@@ -490,7 +490,7 @@ function registerPhoneDesk(api, store, allowed) {
     const book = phoneTasksFor(root), account = book?.account();
     const ctx = book?.forSession(session,withUsage);
     return {
-      usage:ctx?.usage,
+      account, tracks:ctx?.tracks, usage:ctx?.usage,
       visible(item, version) {
         if (version.account && version.account !== account) return false;
         return version.sessionKey === session || Boolean(ctx?.match(item,version));
@@ -520,7 +520,7 @@ function registerPhoneDesk(api, store, allowed) {
       const id = ctx.runId || event.runId;
       if (!visible(session) || typeof id !== 'string' || !id || id.length > 200) return;
       const key = JSON.stringify([session, id]);
-      const row = turns.get(key) || {session, id, state: 'running', since: Date.now(), steps: 0, failed: 0, stage: '整理思路'};
+      const row = turns.get(key) || {session, id, account:phoneTasksFor(root)?.account(), state: 'running', since: Date.now(), steps: 0, failed: 0, stage: '整理思路'};
       if (row.state !== 'running') return;
       update(row, event);
       row.at = Date.now();
@@ -568,8 +568,10 @@ function registerPhoneDesk(api, store, allowed) {
         v:version.v, at:version.ts, run:version.runId || '', ready:Boolean(version.snapshot && version.size > 0 && version.size <= LIMITS.snapshotBytes && fs.existsSync(version.snapshot)), sha:version.sha256});
     }
     const latest = files.sort((a,b) => b.at - a.at).slice(0, 60);
-    const tasks = [...turns.values()].reverse().filter(row => row.session === session)
-      .slice(0, 20).map(({session: _, action, ...row}) => {
+    const tasks = [...turns.values()].reverse()
+      .filter(row => (!row.account || row.account === access.account)
+        && (row.session === session || access.tracks?.(row.session,row.id)))
+      .slice(0, 20).map(({session: _, account, action, ...row}) => {
         // Avoid indistinguishable "done" rows without retaining user prompts.
         const file = latest.find(item => item.run === row.id);
         if (row.state !== 'running') {
@@ -587,7 +589,8 @@ function registerPhoneDesk(api, store, allowed) {
     if (typeof id !== 'string' || !/^[a-f0-9]{40}$/.test(id) || !Number.isSafeInteger(v) || v < 1) throw Error();
     const item = store.item(id);
     const version = item.versions.find(entry => entry.v === v);
-    if (!version || !view(session,false).visible(item,version)) throw Error();
+    const access = view(session,false);
+    if (!version || !access.visible(item,version)) throw Error();
     if (!version?.snapshot || version.size > LIMITS.snapshotBytes || !Number.isSafeInteger(offset)
         || offset < 0 || offset >= version.size) throw Error();
     const file = store.snapshotPath(id, v, extOf(item.path));
@@ -599,6 +602,7 @@ function registerPhoneDesk(api, store, allowed) {
       if (!stat.isFile() || stat.size !== version.size) throw Error();
       const bytes = Buffer.alloc(Math.min(stat.size - offset, 256 * 1024));
       if ((await fd.read(bytes, 0, bytes.length, offset)).bytesRead !== bytes.length) throw Error();
+      if (!allowed() || access.account !== phoneTasksFor(root)?.account()) throw Error();
       return {offset, data:bytes.toString('base64')};
     } finally { await fd.close(); }
   });

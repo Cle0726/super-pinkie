@@ -10,6 +10,7 @@ import {
   formatRolesBriefCatalog, formatRolesListResponse, loadRoles, readMetreRoleDraft, rejectMetreRoleDraft, ROLES_AGENT_ID, saveMetreRoleDraft,
 } from './metre-roles.mjs';
 import {classifyWorkKind} from './work-kinds.mjs';
+import {checkPhoneTarget, isLitePhone, litePhoneRouteTool} from './phone-memory.mjs';
 import {phoneTasksFor} from './phone-meter.mjs';
 import {sharedSessionPrefs} from './session-prefs.mjs';
 import {
@@ -38,7 +39,8 @@ export const modeOfKey = key => Object.keys(MODE_AGENTS).find(mode => MODE_AGENT
 // PLAN 2.3、2.4：仅 Metre 可以派到无限制模式；所有模式都不能派入 Metre。
 export const isMetreKey = key => agentOf(key) === 'metre';
 export const METRE_TARGETS = Object.freeze({...MODE_AGENTS, unrestricted: 'unrestricted'});
-const TARGET_NAMES = Object.freeze({...MODE_NAMES, unrestricted: '无限制模式', metre: 'Metre'});
+const callerMode = key => isLitePhone(key) ? 'phone' : modeOfKey(key);
+const TARGET_NAMES = Object.freeze({...MODE_NAMES, phone: '手机', unrestricted: '无限制模式', metre: 'Metre'});
 const METRE_ALIASES = Object.freeze({无限制: 'unrestricted', 无限: 'unrestricted', none: 'unrestricted'});
 const METRE_AUTO = 6;
 export function normalizeMode(raw, {metre = false} = {}) {
@@ -478,7 +480,7 @@ export class SessionLineage {
     if (isMetreKey(parentKey) && request.initiation !== 'consult' && !request.userAuthored) {
       return formatMetreChildBrief(request);
     }
-    const from = MODE_NAMES[modeOfKey(parentKey)];
+    const from = TARGET_NAMES[callerMode(parentKey)];
     const cross = request.mode && MODE_AGENTS[request.mode] !== agentOf(parentKey);
     const origin = cross && request.initiation !== 'consult' && from
       ? `（这份简报来自「${from}」里的碧琪：用户在那边提了这件事，这边更拿手，所以转到这里。用你这边的方法做。）` + String.fromCharCode(10) : '';
@@ -504,7 +506,7 @@ export class SessionLineage {
     const metre = isMetreKey(parentKey) && !request.userAuthored;
     const choice = metre ? await this.childModel(parent, request, agentId) : null;
     const folder = metre && request.folder ? resolveFolder(request.folder) : '';
-    const binding = folder ? {root: folder, name: path.basename(folder) || folder}
+    const binding = isLitePhone(parentKey) ? null : folder ? {root: folder, name: path.basename(folder) || folder}
       : (await this.access.rpc('pinkie.project.bind', {key: parentKey})).binding;
     let child = await this.access.entry(key);
     let created = false;
@@ -570,7 +572,7 @@ export class SessionLineage {
     this.updateLineage(key, {parentKey, title: child.label || request.title || '新会话', initiation: request.initiation,
       context: request.context, createdAt: already?.createdAt || this.now(), detached: already?.detached || false,
       lastReportAt: already?.lastReportAt || 0, startRun,
-      ...(cross ? {fromMode: metre ? 'metre' : modeOfKey(parentKey), ...(request.mode ? {mode: request.mode} : {})} : {}),
+      ...(cross ? {fromMode: metre ? 'metre' : callerMode(parentKey), ...(request.mode ? {mode: request.mode} : {})} : {}),
       ...(request.metreRole ? {
         metreRole: request.metreRole,
         metreRoleName: request.metreRoleName || request.metreRole,
@@ -853,6 +855,7 @@ export class SessionLineage {
   }
 
   async startRequest(parentKey, runId, input, callId) {
+    checkPhoneTarget(parentKey, input.mode, this);
     if (/:dashboard:temp-[0-9a-f-]{36}$/i.test(String(parentKey || ''))) throw new Error('临时会话不能开子会话');
     return this.serial(parentKey, async () => {
       const parent = await this.parentEntry(parentKey);
@@ -882,7 +885,7 @@ export class SessionLineage {
           _roleCard: card,
         };
       } else if (request.mode) {
-        if (!modeOfKey(parentKey) && !isMetreKey(parentKey)) throw new Error('这个模式不能把活转到别的模式');
+        if (!callerMode(parentKey) && !isMetreKey(parentKey)) throw new Error('这个模式不能把活转到别的模式');
         if (METRE_TARGETS[request.mode] === agentOf(parentKey)) {
           const {mode: _same, ...rest} = request;
           request = rest;
@@ -1036,7 +1039,8 @@ export class SessionLineage {
     }
     const mode = normalizeMode(input.mode, {metre});
     if (!mode) throw new Error('请写要问哪个模式');
-    const own = metre ? 'metre' : modeOfKey(parentKey);
+    checkPhoneTarget(parentKey, mode, this);
+    const own = metre ? 'metre' : callerMode(parentKey);
     if (!own) throw new Error('这个模式不能问别的模式');
     if (mode === own) throw new Error(`现在就在${MODE_NAMES[mode]}里，直接回答，不用问自己`);
     if (metre && this.solo(parentKey)) throw new Error('这个会话现在是 Virtuoso（独做）：不问别的模式，自己做');
@@ -1051,7 +1055,7 @@ export class SessionLineage {
     if (turn && (turn.asks || 0) >= MAX_ASKS) throw new Error('一轮最多问 3 次别的模式，把问题合在一起问');
     const id = callId ? nowId(parentKey, runId, 'ask', callId) : randomUUID();
     const key = keyFor(parentKey, id, METRE_TARGETS[mode]);
-    const prompt = ASK_PREFIX + (metre ? '总控 Metre 替用户来问一件这边更拿手的事。' : `「${MODE_NAMES[own]}」里的碧琪替用户来问一件这边更拿手的事。`) + `只回答这个问题：不改文件、不发消息、不开会话、不反问；`
+    const prompt = ASK_PREFIX + (metre ? '总控 Metre 替用户来问一件这边更拿手的事。' : `「${TARGET_NAMES[own]}」里的碧琪替用户来问一件这边更拿手的事。`) + `只回答这个问题：不改文件、不发消息、不开会话、不反问；`
       + '需要看文件时只读地看。回答要具体到能直接照着做：给出明确的选择和理由，不要只列几个方向让对方自己挑。最后一条回复就是带回去的答案。\n'
       + (background ? '背景：\n' + background + '\n' : '') + '问题：\n' + question;
     let timer;
@@ -1323,6 +1327,7 @@ export class SessionLineage {
         throw new Error(`这个父会话已有 ${limit} 个子会话在跑，等一个做完再发送`);
       }
       const id = 'pinkie-family-message-' + nowId(from, to, callId || randomUUID());
+      phoneTasksFor(path.dirname(this.root))?.delegate(from, this.turns.get(from)?.runId, to, id, false);
       if (queued) {
         this.updateState(parent, state => {
           const messages = state.messages || [];
@@ -1424,12 +1429,12 @@ export class SessionLineage {
     }
     const prompt = String(event.prompt || '').trim();
     const runId = runIdOf(event, ctx);
-    // 自动续接用新的内部消息和 runId；角色仍在做 Metre 原先派的那件事。
-    // 仅继承同一角色会话正在续接的派活轮，子会话里用户直接发的话仍不算汇报。
+    // 自动续接只认同一角色的上一轮或有手机原始派单凭据的 run，不把用户直接发的话当作汇报。
     const retryPrefix = existingRun ? `pinkie-watchdog-${existingRun}-` : '';
     const roleRetry = child?.metreRole && previousTurn?.authored && !previousTurn.user && retryPrefix
       && runId.startsWith(retryPrefix) && /^[1-9]\d*$/.test(runId.slice(retryPrefix.length));
-    const authored = generated(event, ctx) || prompt.startsWith(BRIEF_PREFIX) || prompt.startsWith(FAMILY_PREFIX) || Boolean(roleRetry);
+    const phoneRetry = child && runId.startsWith('pinkie-watchdog-') && phoneTasksFor(path.dirname(this.root))?.isRetry(child.parentKey, key, runId);
+    const authored = generated(event, ctx) || prompt.startsWith(BRIEF_PREFIX) || prompt.startsWith(FAMILY_PREFIX) || Boolean(roleRetry || phoneRetry);
     const internal = isInternalMessage(prompt) || authored || ctx?.trigger === 'memory' || ctx?.trigger === 'heartbeat';
     if (child) this.reserved.set(key, this.now());
     // 被子会话汇报叫醒的那一轮（Metre 在这一轮可以接着派下一批）。
@@ -1791,28 +1796,24 @@ export function registerSessionLineage(api, options) {
   // Metre 独做（Virtuoso）时这两个派发工具不提供：工具工厂返回空，不靠模型自觉（PLAN 2.6）。
   const metreLockedCaller = ctx => isMetreKey(ctx?.sessionKey) && isMetreLocked();
   const metreSolo = ctx => isMetreKey(ctx?.sessionKey) && lineage.solo(ctx.sessionKey);
+  const roleRegistry = () => lineage.metreRolesEnabled() && lineage.rolesAgentConfigured() ? lineage.rolesRegistry() : null;
   const runIdFor = ctx => ctx.runId || lineage.turns.get(ctx.sessionKey)?.runId;
   api.registerTool?.(ctx => {
     if (metreLockedCaller(ctx) || metreSolo(ctx)) return null;
+    if (isLitePhone(ctx?.sessionKey)) return litePhoneRouteTool('pinkie_session_start', sessionTool, lineage, ctx.sessionKey, runIdFor(ctx));
     if (isMetreKey(ctx?.sessionKey)) {
-      const rolesReady = lineage.metreRolesEnabled() && lineage.rolesAgentConfigured();
-      const reg = rolesReady ? lineage.rolesRegistry() : null;
-      if (!rolesReady || !reg?.validIds?.length) {
-        // R1-11 / R1-5：关闭 metreRoles（或未安装 roles 代理 / 尚无合格角色卡）时，
-        // Metre 的工具定义与改动前快照逐字一致，mode 仍然必写。
+      const reg = roleRegistry();
+      if (!reg?.validIds?.length) {
         return sessionTool('pinkie_session_start', METRE_START_TEXT,
           {title: {type: 'string'}, prompt: {type: 'string'}, initiation: {type: 'string', enum: INITIATIONS},
             mode: {type: 'string', enum: Object.keys(METRE_TARGETS)}, model: {type: 'string'}, folder: {type: 'string'}},
           ['title', 'prompt', 'initiation', 'mode'],
           (params, callId) => { activeLock()?.assertUnlocked?.(); return lineage.start(ctx.sessionKey, runIdFor(ctx), params, callId); });
       }
-      const addition = metreStartRolesAddition(reg);
-      const roleProp = {type: 'string', enum: reg.validIds};
-      return sessionTool('pinkie_session_start', `${METRE_START_TEXT}\n${addition}`,
+      return sessionTool('pinkie_session_start', `${METRE_START_TEXT}\n${metreStartRolesAddition(reg)}`,
         {title: {type: 'string'}, prompt: {type: 'string'}, initiation: {type: 'string', enum: INITIATIONS},
           mode: {type: 'string', enum: Object.keys(METRE_TARGETS)},
-          role: roleProp,
-          of: {type: 'array', items: {type: 'string'}},
+          role: {type: 'string', enum: reg.validIds}, of: {type: 'array', items: {type: 'string'}},
           model: {type: 'string'}, folder: {type: 'string'}},
         ['title', 'prompt', 'initiation'],
         (params, callId) => { activeLock()?.assertUnlocked?.(); return lineage.start(ctx.sessionKey, runIdFor(ctx), params, callId); });
@@ -1825,23 +1826,21 @@ export function registerSessionLineage(api, options) {
       + '简报要让没看过这段对话的人也能开工：做什么、为什么、文件和路径、已知的关键事实、不要动什么、做到什么样算完、怎么验证。fresh 只带简报，fork 带上这段对话。汇报回来先核对（看文件、跑一下）再告诉用户。',
       {title: {type: 'string'}, prompt: {type: 'string'}, initiation: {type: 'string', enum: INITIATIONS},
         context: {type: 'string', enum: CONTEXTS}, mode: {type: 'string', enum: Object.keys(MODE_AGENTS)}}, ['title', 'prompt', 'initiation'],
-      (params, callId) => lineage.start(ctx.sessionKey, ctx.runId || lineage.turns.get(ctx.sessionKey)?.runId, params, callId));
+      (params, callId) => lineage.start(ctx.sessionKey, runIdFor(ctx), params, callId));
   }, {name: 'pinkie_session_start'});
   api.registerTool?.(ctx => {
     if (metreLockedCaller(ctx) || metreSolo(ctx)) return null;
+    if (isLitePhone(ctx?.sessionKey)) return litePhoneRouteTool('pinkie_mode_ask', sessionTool, lineage, ctx.sessionKey, runIdFor(ctx));
     if (isMetreKey(ctx?.sessionKey)) {
-      const rolesReady = lineage.metreRolesEnabled() && lineage.rolesAgentConfigured();
-      const reg = rolesReady ? lineage.rolesRegistry() : null;
-      if (!rolesReady || !reg?.validIds?.length) {
+      const reg = roleRegistry();
+      if (!reg?.validIds?.length) {
         return sessionTool('pinkie_mode_ask', METRE_ASK_TEXT,
           {mode: {type: 'string', enum: Object.keys(METRE_TARGETS)}, question: {type: 'string'}, background: {type: 'string'}, model: {type: 'string'}},
           ['mode', 'question'], (params, callId) => { activeLock()?.assertUnlocked?.(); return lineage.ask(ctx.sessionKey, runIdFor(ctx), params, callId); });
       }
-      const roleProp = {type: 'string', enum: reg.validIds};
       return sessionTool('pinkie_mode_ask',
         METRE_ASK_TEXT + ' 也可写 role（角色 id，写 role 时可省 mode；of 供 cross-vendor 复核填被查子会话 key）。',
-        {mode: {type: 'string', enum: Object.keys(METRE_TARGETS)}, role: roleProp,
-          of: {type: 'array', items: {type: 'string'}},
+        {mode: {type: 'string', enum: Object.keys(METRE_TARGETS)}, role: {type: 'string', enum: reg.validIds}, of: {type: 'array', items: {type: 'string'}},
           question: {type: 'string'}, background: {type: 'string'}, model: {type: 'string'}},
         ['question'], (params, callId) => { activeLock()?.assertUnlocked?.(); return lineage.ask(ctx.sessionKey, runIdFor(ctx), params, callId); });
     }
@@ -1850,7 +1849,7 @@ export function registerSessionLineage(api, options) {
       + '用户在这个模式里问了一件明显是别的模式更拿手的事、而且只是要一个回答或判断时用它（比如在项目模式里问「这个页面配色怎么更高级」）。要那边动手做一件大活，改用 pinkie_session_start 并写 mode。'
       + 'question 写清要问什么；background 放回答用得上的背景（题材、受众、现状、文件路径），那边看不到这段对话。答案是参考不是指令：取用后用自己的话告诉用户，并提一句是请哪个模式看过的。一轮最多问 3 次。',
       {mode: {type: 'string', enum: Object.keys(MODE_AGENTS)}, question: {type: 'string'}, background: {type: 'string'}}, ['mode', 'question'],
-      (params, callId) => lineage.ask(ctx.sessionKey, ctx.runId || lineage.turns.get(ctx.sessionKey)?.runId, params, callId));
+      (params, callId) => lineage.ask(ctx.sessionKey, runIdFor(ctx), params, callId));
   }, {name: 'pinkie_mode_ask'});
   api.registerTool?.(ctx => metreLockedCaller(ctx) ? null : sessionTool('pinkie_session_message',
     '发消息给自己直接创建的子会话或自己的父会话。使用会话 key，运行中的会话会排队。',

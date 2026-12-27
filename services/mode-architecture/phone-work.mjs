@@ -7,7 +7,7 @@ import {createBriefing, createBriefingTool, BRIEFING_TOOL, isBriefingRun} from '
 import {createTimetable, createTimetableTool, TIMETABLE_TOOL} from './phone-timetable.mjs';
 import {createCards, createCardTool, CARD_TOOL} from './phone-cards.mjs';
 import {connectPhoneTasks} from './phone-meter.mjs';
-import {createPhoneMemory} from './phone-memory.mjs';
+import {createPhoneMemory, hasLiteProfile, litePhoneContext} from './phone-memory.mjs';
 import {listPhonePlaybooks} from './phone-playbooks.mjs';
 import {createWatches, createWatchTool, WATCH_TOOL} from './watch-changes.mjs';
 import {createRunLedger} from './run-ledger.mjs';
@@ -101,8 +101,17 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner,
       catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '课表没有处理成功，请重试。'}); }
     }, {scope});
   }
+  const lite = hasLiteProfile(api.config);
+  if (lite) api.on?.('before_prompt_build', (event,ctx) => litePhoneContext(phoneMemory,event,ctx));
   for (const [name, scope, run] of [
-    ['list', 'operator.read', params => phoneMemory.list(params)],
+    ['list', 'operator.read', params => {
+      const result = phoneMemory.list(params);
+      // Old computers and installations without the preference bridge must
+      // keep the stable existing session. Feature detection never edits it.
+      if (params.summaryOnly === true && lite && typeof phoneMemory.sharedPreferences === 'function')
+        return {...result, liteSession:'agent:phone:pinkie-phone'};
+      return result;
+    }],
     ['remember', 'operator.approvals', params => phoneMemory.remember({...params, source: 'phone-ui'})],
     ['forget', 'operator.approvals', params => phoneMemory.forget(params)],
     ['clear', 'operator.approvals', params => phoneMemory.clear(params)],

@@ -848,7 +848,7 @@
   },
   "longFiles": {
     "services/mode-architecture/learning.mjs": 2495,
-    "services/mode-architecture/session-lineage.mjs": 1892,
+    "services/mode-architecture/session-lineage.mjs": 1891,
     "tests/mode-architecture.test.mjs": 3294,
     "tests/resume-ui.test.cjs": 1961,
     "ui/injections/laolao-metre-skin.css": 2508,
