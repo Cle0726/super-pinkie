@@ -8,6 +8,7 @@ on:
     inputs:
       android_ref: {description: cle-core branch or commit with the Android app, default: main}
       core_run: {description: 用这次 cle-core 运行打的内核包，不填就用发布版（填了就要求回复边写边显示）, default: ''}
+      record: {description: 录制隔离测试账号的聊天与接管（不录登录）, type: boolean, default: false}
       night: {description: 夜间模式出图, type: boolean, default: false}
 
 permissions: {contents: read}
@@ -19,6 +20,7 @@ jobs:
     timeout-minutes: 35
     env:
       WORK: /tmp/phone-e2e
+      RECORD_WINDOW: ${{ inputs.record || false }}
       NIGHT: ${{ inputs.night || false }}
       CORE_RUN: ${{ inputs.core_run }}
       LIVE_REPLY: ${{ inputs.core_run != '' }}
@@ -89,7 +91,7 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_6
-          disable-animations: true
+          disable-animations: ${{ !inputs.record }}
           script: python3 tools/phone-e2e/drive.py "$WORK" "$WORK/app.apk"
       - if: always()
         run: rm -f "$WORK"/*.key; tail -60 "$WORK/gateway.log" "$WORK/stack.log" || true
