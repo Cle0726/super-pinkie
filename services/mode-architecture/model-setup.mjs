@@ -57,6 +57,7 @@ export const PRESETS = Object.freeze([
 ]);
 // 官方服务由 official-service.mjs 登录后写入，不出现在「添加服务商」里。
 export const OFFICIAL_ID = 'official';
+export const MODEL_CATALOG_LIMIT = 500;
 const OFFICIAL_PRESET = Object.freeze({id: OFFICIAL_ID, label: '官方服务', region: 'any', baseUrl: '', api: 'openai-completions', models: [], keyUrl: '', steps: []});
 const PRESET_BY_ID = new Map([...PRESETS, OFFICIAL_PRESET].map(preset => [preset.id, preset]));
 // cle-core's OpenAI-completions compat table defaults supportsReasoningEffort to false
@@ -75,6 +76,10 @@ function needsReasoningEffortCompat(providerId, presetId, baseUrl) {
 const NON_CHAT = /(?:^|[-_/.])(?:embed(?:ding)?s?|rerank|tts|speech|whisper|transcribe|audio|image|imagine|dall-e|video|veo|moderation|ocr)(?:[-_/.]|$)/i;
 const PROVIDER_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const MODEL_ID = /^[\w.:@~/+-]{1,160}$/;
+// Login and periodic discovery accept the same qualified IDs, including @ and +.
+export function officialModelId(id) {
+  return typeof id === 'string' && MODEL_ID.test(id) && id.split('/').every(part => part && part !== '.' && part !== '..');
+}
 const REGISTRY = 'pinkie-model-setup.json';
 
 // 用户粘贴密钥时常带的首尾空格、引号、「Bearer 」前缀。
@@ -363,7 +368,8 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
     if (!key) throw new Error('先粘贴密钥');
     const baseUrl = normalizeBase(params.baseUrl || providers[editing]?.baseUrl || preset.baseUrl);
     const chosen = (Array.isArray(params.models) ? params.models : []).map(row => (typeof row === 'string' ? {id: row} : row))
-      .filter(row => row && MODEL_ID.test(String(row.id || ''))).slice(0, 200);
+      .filter(row => row && (id === OFFICIAL_ID ? officialModelId(row.id) : MODEL_ID.test(String(row.id || ''))))
+      .slice(0, id === OFFICIAL_ID ? MODEL_CATALOG_LIMIT : 200);
     if (!chosen.length) throw new Error('至少选一个模型');
     const existingById = new Map((editing ? providers[editing]?.models || [] : []).map(m => [m.id, m]));
     const entries = chosen.map(row => {
