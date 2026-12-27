@@ -209,9 +209,14 @@ export function connectPhoneTasks(sharedDir, stateDir, owner, now = Date.now) {
         };
         if (!withUsage) return {match};
         const recent = list.slice(0,20).map(summary);
-        const runs = new Set(list.flatMap(t => Object.keys(t.runs)));
-        const tracks = (key,id) => runs.has(ref(key,id));
-        return {match,tracks,usage:{latest:recent[0],recent,...periods(tasks,now(),truncated)}};
+        const runs = new Map();
+        for (const task of list) for (const run of Object.keys(task.runs)) runs.set(run,task);
+        const taskFor = (key,id) => runs.get(ref(key,id));
+        const usageFor = (key,id) => {
+          const task = taskFor(key,id);
+          if (task) return recent.find(r => r.id === task.id) || summary(task);
+        };
+        return {match,taskFor,usageFor,usage:{latest:recent[0],recent,...periods(tasks,now(),truncated)}};
       });
     },
     profile() {

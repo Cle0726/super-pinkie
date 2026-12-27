@@ -123,8 +123,11 @@ test('one task: phone + project + retry + report wake count once, including late
   assert.match(wake.runId,/^pinkie-session-wake-/);
   f.count(wake,1000,100);
   f.hooks.agent_end({},wake);
-  const usage=(await f.rpc('desk')).usage;
+  const {tasks,usage}=await f.rpc('desk');
   assert.equal(usage.latest.totalTokens,32500);
+  assert.deepEqual(tasks.filter(t=>t.taskUsage).map(t=>t.taskUsage.totalTokens),[32500]);
+  assert.equal(tasks.some(t=>t.id===manual.runId),false);
+  assert.equal((await f.rpc('desk',{session:other})).tasks.length,0);
   assert.equal(usage.latest.inputTokens,29000);
   assert.equal(usage.latest.outputTokens,3500);
   assert.equal(usage.latest.calls,4);
@@ -224,6 +227,11 @@ test('a genuine watchdog completion or a new revision can return a file, unrelat
   assert.ok(await f.rpc('chunk',second));
   assert.ok(await f.rpc('chunk',first));
   assert.equal(f.latest().taskUsage.totalTokens,110);
+  const {tasks}=await f.rpc('desk');
+  const labels=tasks.filter(t=>t.taskUsage);
+  assert.equal(labels.length,2);
+  assert.equal(labels[0].taskUsage.totalTokens,110);
+  assert.equal(labels[1].taskUsage.complete,false);
 });
 
 test('a consultation counts toward its own task without publishing a file',async t=>{
