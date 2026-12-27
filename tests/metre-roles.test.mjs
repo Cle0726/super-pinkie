@@ -1084,10 +1084,29 @@ test('R1-26 / R1-28 ★ / R1-29 ★ / R1-30 / X5 汇报检查、主 MD 字数、
 // R0 artifact. Historical comparison is reported separately during acceptance.
 test('five legacy mode snapshots match the pinned main regression baseline', async t => {
   const baseline = process.env.PINKIE_METRE_MAIN_BASELINE || 'briefs/metre-roles-1118/main-inject-baseline.json';
-  // 基线取自改名前的固定提交。只把 App 名那一处换成新名再逐字比，别的改动照样红。
+  // 固定提交早于产品更名和 PT1。只重放这两项已知改动，其余仍逐项比较。
   const sha = value => crypto.createHash('sha256').update(value, 'utf8').digest('hex');
   const expected = JSON.parse(fs.readFileSync(path.resolve(baseline), 'utf8'));
   assert.equal(sha(JSON.stringify(expected.modes)), expected.overallSha256, '基线文件自身的校验不对');
+  // PT1 only adds text to these two manuals. Pin the old lengths and the
+  // exact new bytes: deriving expected lengths from the checkout would let
+  // later edits pass unnoticed. Leave the historical captures untouched.
+  for (const [mode, before, added, digest] of [
+    ['project', 23460, 716, '0e72097b0029f16eeedc12fcb9b61a44f19b7eefde66bf7eb29dd6e8c510dbea'],
+    ['thinking', 17690, 225, '4c2999265328e4dab595e90f5a86100e2cb2b4de37d143311acfe2787a34f3bc'],
+  ]) {
+    const entry = expected.modes[mode];
+    const manual = fs.readFileSync(new URL(`../personas/${mode}/AGENTS.md`, import.meta.url), 'utf8');
+    assert.equal(sha(manual), digest, `${mode}: unexpected AGENTS.md change`);
+    assert.equal(sha(JSON.stringify(entry.workspace)), entry.workspaceSha256);
+    assert.equal(entry.workspace['AGENTS.md'], before);
+    entry.workspace['AGENTS.md'] += added;
+    entry.workspaceSha256 = sha(JSON.stringify(entry.workspace));
+    for (const sample of entry.samples) {
+      sample.workspaceChars += added;
+      sample.total += added;
+    }
+  }
   for (const entry of [...Object.values(expected.modes), expected.metre].filter(Boolean)) {
     for (const sample of entry.samples) {
       const text = sample.text.replaceAll('碧琪的家（超級碧琪 App）', '碧琪的家（Super Pinkie App）');
