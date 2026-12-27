@@ -179,7 +179,7 @@ test('phone picture: Pinkie\'s own pointer is drawn in, moves on its own, and is
   assert.deepEqual([asked, jobs[0].pointer, jobs[1].pointer], [1, undefined, {x: 1, y: 2}]);
 });
 
-test('default desktop, opt-in window/browser focus, and desktop-only takeover', async () => {
+test('default desktop, opt-in window focus, automatic browser follow and desktop-only takeover', async () => {
   const jobs = [];
   const worker = {stop() {}, async run(job) {
     jobs.push(job);
@@ -202,10 +202,11 @@ test('default desktop, opt-in window/browser focus, and desktop-only takeover', 
   assert.equal(forced.source, 'desktop');
   assert.equal(jobs.at(-1).window, undefined);
 
-  // Operating the built-in browser: phone sees the browser page, and falls back to desktop if unavailable.
+  // The phone does not need to request focus for an embedded browser.
   await live.gate('app_browser', {action: 'open', url: 'https://example.com'}, 'agent:main:main');
   assert.equal((await live.status({}, phone)).working.source, 'browser');
-  assert.equal((await live.frame({}, phone)).source, 'desktop');
+  assert.equal((await live.frame({}, phone)).source, 'browser');
+  assert.equal((await live.frame({source:'desktop'},phone)).source,'browser');
   const browserFrame = await live.frame({source:'focus'}, phone);
   assert.equal(browserFrame.source, 'browser');
   assert.equal(jobs.at(-1).op, 'encode');
@@ -216,11 +217,12 @@ test('default desktop, opt-in window/browser focus, and desktop-only takeover', 
   assert.equal(taken.source, 'desktop');
   live.control({action: 'release'}, phone);
 
-  // Missing browser screenshot falls back to primary desktop seamlessly.
+  // A missing browser screenshot must never disclose unrelated desktop pixels.
   browserPng = '';
   await live.gate('app_browser', {action: 'snapshot'}, 'agent:main:main');
   const fallback = await live.frame({source:'focus'}, phone);
-  assert.equal(fallback.source, 'desktop');
+  assert.equal(fallback.source, 'browser');
+  assert.equal(jobs.at(-1).waiting,true);
 });
 
 test('worker window frame captures target window, maps pointer into window bounds, and falls back to desktop on failure', async () => {

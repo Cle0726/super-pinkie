@@ -3,6 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {createRequire} from 'node:module';
+import {createBrowserShot} from '../services/mode-architecture/official-service.mjs';
+import {createLiveScreen} from '../services/mode-architecture/live-screen.mjs';
+import {createWorker} from '../services/mode-architecture/live-worker.mjs';
 import {createInterface} from 'node:readline';
 import {createServer} from 'node:http';
 import {fileURLToPath} from 'node:url';
@@ -21,6 +25,7 @@ test('real isolated Chromium: read evidence, guard drafts, rebind replaced field
     const site=createServer((req,res)=>{
       hits.push(req.url);
       res.setHeader('content-type','text/html;charset=utf-8');
+      if(['/red','/blue'].includes(req.url))return res.end('<body style="background:'+req.url.slice(1)+'">fixture</body>');
       if(req.url==='/racing')return res.end('<title>计划</title><main><input aria-label="标题" id="subject">'+
         '<span id="status"></span></main><script>fetch("/arm").then(()=>{let el=document.querySelector("#subject");'+
         'el.value="用户自己的字";document.querySelector("#status").textContent=el.value;'+
@@ -42,7 +47,7 @@ test('real isolated Chromium: read evidence, guard drafts, rebind replaced field
     await new Promise(r=>site.listen(0,'127.0.0.1',r));
     const url='http://127.0.0.1:'+site.address().port+'/events';
     const script=fileURLToPath(new URL('../desktop/macos/pinkie/Sources/BrowserChromium.mjs',import.meta.url));
-    const proc=spawn(process.execPath,[script,runtime,dir],{windowsHide:true,stdio:['pipe','pipe','inherit']});
+    const proc=spawn(process.execPath,[script,runtime,dir],{windowsHide:true,env:{...process.env,PINKIE_BROWSER_SNAPSHOTS:dir},stdio:['pipe','pipe','inherit']});
     const pending=new Map();
     const stopped=new Promise(resolve=>proc.once('exit',resolve));
     const servers=new AppBrowserServers({environment:{PINKIE_BROWSER_DESK:'1'},memoryFile:'',systemBrowser:true});
@@ -58,11 +63,13 @@ test('real isolated Chromium: read evidence, guard drafts, rebind replaced field
       const reply=JSON.parse(line);
       pending.get(reply.id)?.(reply);pending.delete(reply.id);
     });
-    let id=0;
+    let id=0,owner;
     servers.request=async(action,fields)=>{
       assert.equal(fields.focus,false);
       assert.ok(fields.deskOwner);
-      assert.ok(['tab','snapshot','type'].includes(action));
+      owner ||= fields.deskOwner;
+      assert.equal(fields.deskOwner,owner);
+      assert.ok(['tab','snapshot','type','screenshot'].includes(action));
       if(action==='type'){
         assert.ok(fields.draftWrite && fields.ref);
         assert.equal(fields.text,undefined);
@@ -73,7 +80,7 @@ test('real isolated Chromium: read evidence, guard drafts, rebind replaced field
           await changed.promise;
         }
       }
-      const tabId=fields.tabId||'private-test';
+      const tabId=fields.tabId||(/\/(red|blue)$/.test(fields.url)?fields.url.split('/').at(-1):'private-test');
       const response=await new Promise(resolve=>{
         pending.set(++id,resolve);
         proc.stdin.write(JSON.stringify({...fields,id,tabId,action:action==='tab'?'open':action})+'\n');
@@ -125,4 +132,34 @@ test('real isolated Chromium: read evidence, guard drafts, rebind replaced field
     assert.equal(stoppedDraft.details.pages[0].mayHaveExecuted,false);
     const retained=await run('links',{tabId:tab.tabId});
     assert.equal(retained.page.text,'用户自己的字');
+    const root=process.env.PINKIE_PARALLEL_TEST_ROOT;
+    if(process.platform==='win32' && root)await t.test('phone stream: actual Chromium tab pixels through existing view and JPEG encoder',async()=>{
+      const photon=createRequire(root)('@silvia-odwyer/photon-node');
+      const encode=createWorker({photon,call:()=>assert.fail('no desktop capture')});
+      const live=createLiveScreen({worker:{run:job=>{assert.equal(job.op,'encode');return encode(job);}},
+        browserShot:createBrowserShot({available:()=>true,environment:{PINKIE_BROWSER_DESK:'1'},request:servers.request})});
+      const session='agent:main:parallel-test',phone={who:'local-test'};
+      for(const color of ['red','blue'])await run('links',{url:url.replace('events',color),engine:'chromium'});
+      for(const color of ['red','blue','red']){
+        const params={action:'fast',template:'links',tabId:color};
+        await live.gate('app_browser',params,session,color);
+        const result=await tool.execute(color,params);
+        assert.ok(!result.isError);
+        live.finished('app_browser',session,params,true,result.details,color);
+        const frame=await live.frame({source:'desktop',maxEdge:400,quality:70},phone);
+        assert.equal(frame.source,'browser');
+        const img=photon.PhotonImage.new_from_byteslice(Buffer.from(frame.data,'base64'));
+        try{
+          const pixel=4*(Math.floor(img.get_height()/2)*img.get_width()+Math.floor(img.get_width()/2));
+          const bytes=img.get_raw_pixels();
+          assert.ok(bytes[pixel+(color==='red'?0:2)]>220 && bytes[pixel+(color==='red'?2:0)]<30);
+        }finally{img.free();}
+      }
+      await live.gate('app_browser',{action:'tab',op:'new'},session,'pending');
+      const waiting=await live.frame({source:'desktop'},phone);
+      assert.equal(waiting.source,'browser');
+      assert.equal(waiting.width,320);
+      assert.equal(Buffer.from(waiting.data,'base64').subarray(0,2).toString('hex'),'ffd8');
+      live.turnEnded(session);
+    });
   });

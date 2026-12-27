@@ -15,7 +15,7 @@ import {pathToFileURL} from 'node:url';
 import {registerPhoneMeter} from './phone-meter.mjs';
 import {createProfile} from './phone-profile.mjs';
 import {OFFICIAL_ID} from './model-setup.mjs';
-import {appBrowserAvailable, requestAppBrowser} from './app-browser.mjs';
+import {appBrowserAvailable, requestAppBrowser, browserViewFields, browserLane} from './app-browser.mjs';
 import {createPhoneService} from './phone-service.mjs';
 import {registerLiveScreen} from './live-screen.mjs';
 import {interruptDesk} from './desk.mjs';
@@ -250,15 +250,22 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
 }
 
 // 实时画面一秒要好几帧，App 每次截图都新写一个文件：读完马上删，不然会一直占硬盘。
-export function createBrowserShot({available = appBrowserAvailable, request = requestAppBrowser} = {}) {
-  return async () => {
-    if (!available()) return null;
-    const reply = await request('screenshot', {}, {timeoutMs: 4000}).catch(() => null);
-    const file = reply?.ok && typeof reply.result?.path === 'string' ? reply.result.path : '';
-    if (!file) return null;
-    try { return (await fs.promises.readFile(file)).toString('base64'); }
-    catch { return null; }
-    finally { await fs.promises.rm(file, {force: true}).catch(() => {}); }
+export function createBrowserShot({available=appBrowserAvailable,request=requestAppBrowser,environment=process.env}={}) {
+  return async ({session,tabId}={})=>{
+    if(!available(environment))return null;
+    const fields=browserViewFields(session,tabId,environment);
+    if(!fields)return null;
+    return browserLane(fields.deskOwner,true,async()=>{
+      const reply=await request('screenshot',fields,{environment,timeoutMs:4000}).catch(()=>null);
+      const data=reply?.result;
+      const file=reply?.ok && typeof data?.path==='string'?data.path:'';
+      if(!file)return null;
+      try {
+        if((fields.tabId && data.tabId!==fields.tabId)||data.paused||data.manual||data.loadFailed)return null;
+        return (await fs.promises.readFile(file)).toString('base64');
+      } catch {return null;}
+      finally {await fs.promises.rm(file,{force:true}).catch(()=>{});}
+    });
   };
 }
 

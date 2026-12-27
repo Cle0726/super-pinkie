@@ -86,7 +86,11 @@ function stepSummary(tool, params = {}) {
 }
 
 function targetFrom(tool, params = {}) {
-  if (tool === 'app_browser') return {kind: 'browser'};
+  if (tool === 'app_browser') {
+    // Do not show the last active tab while a new one is opening.
+    const tabId=params.tabId || (params.action==='fast'?params.pages?.[0]?.tabId:undefined);
+    return {kind:'browser',tabId:typeof tabId==='string'?tabId:undefined};
+  }
   if (tool === 'computer') {
     const args = params?.arguments && typeof params.arguments === 'object' ? params.arguments : {};
     const pid = Number(args.pid), windowId = Number(args.window_id);
@@ -235,6 +239,7 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
 
 export function createLiveScreen({worker, pointer = async () => null, browserShot = null, allowed = () => true, interrupt = () => {}, halo = null, now = Date.now, pollMs = 300, silentMs = 5 * 60_000}) {
   let generation = 0, rev = 1, control = null, staleAt = 0, working = null, watchers = new Set();
+  let browseRevision=0;
   const views = new Map();   // 尺寸 + 画面来源 → 最近一帧
   const heldSessions = new Set(), auxiliaryCalls=new Map();
   let localPause = Boolean(halo?.paused), pauseEpoch=0;
@@ -327,10 +332,14 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
   }
 
   function activeSurface(params) {
-    // 默认传主屏；仅观看者主动选择聚焦时才裁成目标窗口。接管优先于聚焦。
-    if (control || params.source !== 'focus' || !working) return {kind: 'desktop', tag: 'desktop'};
-    const target = working.target;
-    if (target?.kind === 'browser' && browserShot) return {kind: 'browser', tag: 'browser'};
+    // Existing Android/iOS watchers send "desktop" even for the small card.
+    // While the browser is working, only an explicit takeover needs desktop
+    // pixels for touch coordinates. Never inspect the system browser.
+    if(control || !working)return {kind:'desktop',tag:'desktop'};
+    const target=working.target;
+    if(target?.kind==='browser')return {kind:'browser',session:working.session,
+      tabId:target.tabId,tag:'browser:'+browseRevision};
+    if(params.source!=='focus')return {kind:'desktop',tag:'desktop'};
     if (target?.kind === 'window') return {kind: 'window', pid: target.pid, window_id: target.window_id, tag: `win:${target.pid}:${target.window_id}`};
     return {kind: 'desktop', tag: 'desktop'};
   }
@@ -342,9 +351,12 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
   }
   async function captureSurface(surface, {maxEdge, quality, seen}, epoch) {
     if (surface.kind === 'browser') {
-      const pngBase64 = await browserShot().catch(() => null);
+      const pngBase64=browserShot?await browserShot({session:surface.session,tabId:surface.tabId}).catch(()=>null):null;
       checkGeneration(epoch);
-      if (pngBase64) return worker.run({op: 'encode', pngBase64, maxEdge, quality, seen, source: 'browser'});
+      // Never substitute a cached unrelated frame or the physical screen.
+      // Use the same JPEG stream so older clients replace the last picture.
+      return worker.run({op:'encode',maxEdge,quality,seen,source:'browser',
+        ...(pngBase64?{pngBase64}:{waiting:true,phase:Math.floor(now()/350)%3})});
     }
     // The layered desktop already contains the HUD. For cropped frames
     // only use a position the renderer accepted for this desktop session.
@@ -374,7 +386,10 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
       // Ownership may change during a slow window capture. Never expose that
       // stale window as a tappable desktop.
       checkGeneration(epoch);
-      if (activeSurface(params).tag !== surface.tag) continue;
+      if (activeSurface(params).tag !== surface.tag) {
+        if(surface.kind==='browser' && !working && !control)return {unchanged:true,source:'browser'};
+        continue;
+      }
       const {hash, data, width, height, screenWidth, screenHeight, source} = view.frame;
       if (params.after !== hash) return {id: hash, mime: 'image/jpeg', width, height, screenWidth, screenHeight, ...(source ? {source} : {}), data};
       if (now() >= until) return {id: hash, unchanged: true};
@@ -445,6 +460,7 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     if (stale && !looking) return HANDED_BACK;
     // The phone keys dismiss/expand by since. A new click changes the step, not the window.
     const since = working?.session === session ? working.since : now();
+    if(tool==='app_browser'||working?.tool==='app_browser'){browseRevision++;views.clear();}
     working = {tool, session, since, callId, target: targetFrom(tool, params), step: stepSummary(tool, params), epoch:pauseEpoch};
     if (desktop) {
       holdSession(session);
@@ -490,6 +506,18 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     if (session != null && working.session !== session) return;
     if (working.callId && callId && working.callId!==callId) return;
     if (DESKTOP_TOOLS.has(tool)) halo?.activity?.(success?'thinking':'blocked');
+    if(tool==='app_browser'){
+      // Only a receipt for this call may bind a newly opened tab. Parallel
+      // pages follow the first successful page in request order.
+      const page=Array.isArray(details?.pages)?details.pages.find(p=>p?.ok&&p.tabId):null;
+      const id=page?.tabId||details?.tabId||details?.activeTabId;
+      const tabId=typeof id==='string'&&id?id:working.target.tabId;
+      working={...working,ended:now(),target:{kind:'browser',tabId}};
+      browseRevision++;views.clear();changed();
+      // Keep the same browser surface across thinking and tool gaps until
+      // another tool takes the screen, takeover, agent_end or a reset.
+      return;
+    }
     working = {...working, ended: now()};
     const mine = working;
     setTimeout(() => {
@@ -501,7 +529,7 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     pendingRefresh.delete(sessionId(session));
     observations.delete(session);
     pendingReads.delete(session);
-    if (working?.session === session) { working = null; changed(); }
+    if (working?.session === session) { working = null; views.clear(); changed(); }
   };
   const reset = () => {
     generation++;

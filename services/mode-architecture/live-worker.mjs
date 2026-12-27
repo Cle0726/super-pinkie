@@ -211,9 +211,27 @@ export function createWorker({call, photon, desktopCapture}) {
     photon.watermark(picture, arrow, at(x,width),at(y,height));
   }
 
-  function encode({pngBase64, maxEdge, quality, seen, pointer, screenWidth, screenHeight, source = 'desktop', recordShot = false}) {
-    const png = Buffer.from(pngBase64, 'base64');
-    const raw = photon.PhotonImage.new_from_byteslice(png);
+  // A small animated privacy curtain for the existing phone stream. No
+  // capture (or old pixels) when a browser tab has not produced a frame yet.
+  function waitingPixels(phase){
+    const pixels=new Uint8Array(320*180*4);
+    for(let y=0,i=0;y<180;y++)for(let x=0;x<320;x++){
+      const t=(x+y)/500;
+      pixels[i++]=246+8*t; pixels[i++]=239+5*t; pixels[i++]=255-7*t; pixels[i++]=255;
+    }
+    for(let dot=0;dot<3;dot++){
+      const active=phase===dot;
+      for(let y=-6;y<=6;y++)for(let x=-6;x<=6;x++){
+        if(x*x+y*y>(active?36:16))continue;
+        const index=((90+y)*320+142+dot*18+x)*4;
+        pixels[index]=active?216:222;pixels[index+1]=active?87:180;pixels[index+2]=active?152:211;
+      }
+    }
+    return pixels;
+  }
+  function encode({pngBase64,waiting,phase,maxEdge,quality,seen,pointer,screenWidth,screenHeight,source='desktop',recordShot=false}) {
+    const png=waiting?waitingPixels(phase):Buffer.from(pngBase64,'base64');
+    const raw=waiting?new photon.PhotonImage(png,320,180):photon.PhotonImage.new_from_byteslice(png);
     let picture = raw, resized = false;
     try {
       let width = raw.get_width(), height = raw.get_height();

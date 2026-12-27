@@ -32,6 +32,36 @@ function desktopRoute(ctx, servers) {
   return {deskOwner:createHash('sha256').update(session).digest('hex'),
     deskMode:/^agent:(main|project|learning|thinking|metre):/i.exec(session)?.[1] || 'task'};
 }
+// A phone viewer shares the existing App browser transport. Never race
+// a screenshot against an agent command: a busy host may refuse a write.
+// Agent calls remain parallel to each other; screenshots yield to them.
+const viewing=globalThis[Symbol.for('pinkie.browserViewLanes')] ||= new Map();
+export async function browserLane(owner,passive,work) {
+  const key=owner||'legacy';
+  const state=viewing.get(key)||{commands:0,shot:null};
+  if(passive && (state.commands||state.shot))return null;
+  viewing.set(key,state);
+  if(!passive)state.commands++;
+  try{
+    if(passive){
+      state.shot=Promise.resolve().then(work);
+      return await state.shot;
+    }
+    if(state.shot)await state.shot.catch(()=>{});
+    return await work();
+  }finally{
+    if(passive)state.shot=null;
+    else state.commands--;
+    if(!state.commands && !state.shot)viewing.delete(key);
+  }
+}
+export function browserViewFields(session,tabId,environment=process.env){
+  if(environment.PINKIE_BROWSER_DESK!=='1')return tabId?null:{focus:false};
+  const route=desktopRoute({sessionKey:session},{environment});
+  if(!route || typeof tabId!=='string'||!tabId.trim())return null;
+  return {...route,tabId,focus:false,fullPage:false};
+}
+
 // An implicit current-tab command conflicts with every pinned tab of this
 // session. Explicit tab ids can run concurrently, including across engines.
 function leases(servers, route) {
@@ -441,7 +471,8 @@ export class AppBrowserServers {
     signal?.addEventListener('abort', onAbort, {once: true});
     if (signal?.aborted) controller.abort();
     this.pendingRequests.add(controller);
-    try { return await requestAppBrowser(action, this.backgroundOnly ? {...params,focus:false} : params, {environment: this.environment, signal: controller.signal}); }
+    try { return await browserLane(params?.deskOwner,false,()=>
+      requestAppBrowser(action, this.backgroundOnly ? {...params,focus:false} : params, {environment: this.environment, signal: controller.signal})); }
     finally { this.pendingRequests.delete(controller); signal?.removeEventListener('abort', onAbort); }
   }
 
