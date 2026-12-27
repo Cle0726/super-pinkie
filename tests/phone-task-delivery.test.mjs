@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import {registerArtifacts} from '../services/mode-architecture/artifacts.mjs';
 import {SessionLineage} from '../services/mode-architecture/session-lineage.mjs';
 import {registerPhoneWork} from '../services/mode-architecture/phone-work.mjs';
-import {registerPhoneMeter} from '../services/mode-architecture/phone-meter.mjs';
+import {connectPhoneTasks, registerPhoneMeter} from '../services/mode-architecture/phone-meter.mjs';
 
 const parent = 'agent:main:pinkie-phone';
 const other = parent + '-12345678-1234-1234-1234-123456789abc';
@@ -67,7 +69,7 @@ function fixture(t) {
   };
   const report=async (c,body,options={})=>line.report(c.sessionKey,line.lineage()[c.sessionKey],body,c.runId,options);
   const count=(c,input,output,callId='call',outcome='completed')=>hooks.model_call_ended({callId,outcome,usage:{input,output}},c);
-  return {rpc,start,write,report,hooks,count,ctx,line,sent,latest,stateDir,change:id=>{owner=id;},revoke:()=>{allowed=false;}};
+  return {rpc,start,write,report,hooks,count,ctx,line,sent,latest,sharedDir,stateDir,change:id=>{owner=id;},revoke:()=>{allowed=false;}};
 }
 
 test('delegated delivery: grant only the named immutable version to its origin; revoke on account or access change',async t=>{
@@ -232,6 +234,118 @@ test('a genuine watchdog completion or a new revision can return a file, unrelat
   assert.equal(labels.length,2);
   assert.equal(labels[0].taskUsage.totalTokens,110);
   assert.equal(labels[1].taskUsage.complete,false);
+});
+
+// A second Node process cannot see the runner's symbol caches or live turns.
+function coldDesk(f,session,owner='one'){
+  const script=`
+    import {registerArtifacts} from './services/mode-architecture/artifacts.mjs';
+    import {connectPhoneTasks} from './services/mode-architecture/phone-meter.mjs';
+    import path from 'node:path';
+    const [root,session,owner]=process.argv.slice(1);
+    const stateDir=path.join(root,'state'),methods={};
+    connectPhoneTasks(root,stateDir,()=>owner);
+    registerArtifacts({registerGatewayMethod(n,cb){methods[n]=cb;}},
+      {root:path.join(root,'artifacts'),stateDir,home:root,phoneAllowed:()=>true});
+    const client={connect:{device:{id:'paired'},client:{id:'openclaw-ios'}}};
+    async function get(method,props={}){
+      let result;
+      await methods['pinkie.phone.'+method]({params:{session,...props},client,respond(ok,r){if(ok)result=r;}});
+      return result;
+    }
+    const board=await get('desk',{deliveryVersions:true});
+    const contents=[];
+    for(const {id,v} of board.files){
+      const part=await get('chunk',{id,v,offset:0});
+      contents.push(part?Buffer.from(part.data,'base64').toString():null);
+    }
+    console.log(JSON.stringify({board,contents}));`;
+  const env={...process.env};
+  delete env.NODE_TEST_CONTEXT;
+  return JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',script,f.sharedDir,session,owner],
+    {cwd:fileURLToPath(new URL('../',import.meta.url)),env,encoding:'utf8',timeout:15000,windowsHide:true}));
+}
+
+test('out-of-order jobs: old clients get unique files, new clients keep both delivered versions across restart',async t=>{
+  const f=fixture(t);
+  const first=await f.start('a'),second=await f.start('b');
+  const a=f.write(first.child,'提案.pdf','A');
+  const b=f.write(second.child,'提案.pdf','B');
+  for(const [job,units] of [[first,40],[second,60]]){
+    for(const ctx of [job.p,job.child]){
+      f.count(ctx,units,10);
+      f.hooks.agent_end({success:true},ctx);
+    }
+  }
+  await Promise.all([second,first].map(job=>f.report(job.child,'交付文件：提案.pdf')));
+  f.write(second.child,'提案.pdf','not delivered');
+  assert.equal((await f.rpc('desk')).files.length,1);
+  const list=(await f.rpc('desk',{deliveryVersions:true})).files;
+  assert.deepEqual(list.map(file=>file.v),[b.v,a.v]);
+  const {board,contents}=coldDesk(f,parent);
+  assert.deepEqual(contents,['B','A']);
+  assert.deepEqual(board.tasks.map(r=>r.taskUsage.totalTokens),[140,100]);
+  assert.ok(board.tasks.every(row=>row.restored && row.state==='done'));
+  assert.equal(board.usage.today.totalTokens,240);
+  assert.doesNotMatch(JSON.stringify(board),/agent:project:|not delivered|phone-tasks/);
+  assert.deepEqual(coldDesk(f,other).board.files,[]);
+  assert.deepEqual(coldDesk(f,parent,'two').board.files,[]);
+  assert.deepEqual(coldDesk(f,parent,'two').board.tasks,[]);
+});
+
+test('oversized, empty, removed and changed originals never substitute bytes for the granted version',async t=>{
+  const f=fixture(t), {child}=await f.start();
+  const large=f.write(child,'超限.pptx',Buffer.alloc(20*1024*1024+1));
+  const empty=f.write(child,'空文件.pdf','');
+  const removed=f.write(child,'缺副本.pdf','old');
+  await f.report(child,'交付文件：超限.pptx\n交付文件：空文件.pdf\n交付文件：缺副本.pdf');
+  fs.unlinkSync(path.join(f.sharedDir,'artifacts',removed.id,removed.v+'.pdf'));
+  fs.writeFileSync(path.join(f.sharedDir,'缺副本.pdf'),'new');
+  const board=await f.rpc('desk',{deliveryVersions:true});
+  assert.equal(board.files.length,3);
+  assert.ok(board.files.every(item=>!item.ready));
+  for(const file of [large,empty,removed])assert.equal(await f.rpc('chunk',file),null);
+});
+
+test('a late single-call receipt updates its own job once, not an unrelated session, account or turn',async t=>{
+  const f=fixture(t),{p,child}=await f.start();
+  f.count(p,100,10);
+  f.hooks.agent_end({},p);
+  f.hooks.model_call_ended({callId:'request',outcome:'completed'},child);
+  f.hooks.agent_end({},child);
+  const late={attemptId:'late',usage:{input:20,output:2,cacheRead:15,cacheWrite:3,total:40}};
+  f.hooks.llm_output(late,{...child,sessionKey:other});
+  f.change('two');
+  f.hooks.llm_output(late,child);
+  f.change('one');
+  assert.equal(f.latest().taskUsage.complete,false);
+  f.hooks.llm_output(late,child);
+  f.hooks.llm_output(late,child);
+  const usage=f.latest();
+  assert.equal(usage.taskUsage.totalTokens,150);
+  assert.equal(usage.taskUsage.cachedTokens,15);
+  assert.equal(usage.taskUsage.cacheWriteTokens,3);
+  assert.equal(usage.taskUsage.calls,2);
+  assert.equal(usage.recent.turns,1);
+  assert.equal(coldDesk(f,parent).board.usage.latest.totalTokens,150);
+});
+
+test('calendar totals use the actual day of each run, while the original job spans midnight',t=>{
+  const f=fixture(t);
+  let at=new Date(2026,11,27,23,59,50).getTime();
+  const book=connectPhoneTasks(f.sharedDir,f.stateDir,()=>'one',()=>at);
+  const p=book.start(parent,'p');
+  book.finish(p,{totalTokens:100});
+  const child='agent:project:pinkie-child:job';
+  assert.equal(book.delegate(parent,'p',child,'c',false),true);
+  at+=20000; // Job waited in the queue across midnight.
+  book.finish(book.start(child,'c'),{totalTokens:400});
+  const stats=book.profile();
+  assert.equal(stats.today.totalTokens,400);
+  assert.equal(stats.last7Days.totalTokens,500);
+  assert.equal(stats.taskUsage.totalTokens,500);
+  at=new Date(2027,0,3,12).getTime();
+  assert.equal(book.profile().last7Days.totalTokens,400);
 });
 
 test('a consultation counts toward its own task without publishing a file',async t=>{

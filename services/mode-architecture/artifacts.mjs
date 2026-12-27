@@ -559,15 +559,30 @@ function registerPhoneDesk(api, store, allowed) {
     }, {scope:'operator.approvals'});
   }
 
-  expose('desk', ({session}) => {
+  expose('desk', ({session, deliveryVersions}) => {
     const files = [], access = view(session);
+    const history = deliveryVersions === true && Boolean(access.usageFor);
     for (const item of Object.values(store.load().items)) {
-      const version = item.versions.findLast(v => access.visible(item,v));
-      if (!version) continue;
-      files.push({id:item.id, title:path.basename(item.title), kind:item.kind, size:version.size,
-        v:version.v, at:version.ts, run:version.runId || '', ready:Boolean(version.snapshot && version.size > 0 && version.size <= LIMITS.snapshotBytes && fs.existsSync(version.snapshot)), sha:version.sha256});
+      // Older clients key their lists by artifact id alone. A newer client
+      // can show separate grants for successive revisions of a single path.
+      let direct = false;
+      for (let i = item.versions.length - 1; i >= 0; --i) {
+        const version = item.versions[i];
+        if (!access.visible(item,version)) continue;
+        if (version.sessionKey === session) {
+          if (direct) continue;
+          direct = true;
+        }
+        files.push({item,version});
+        if (!history) break;
+      }
     }
-    const latest = files.sort((a,b) => b.at - a.at).slice(0, 60);
+    const selected = files.sort((a,b) => b.version.ts - a.version.ts || b.version.v - a.version.v).slice(0,60);
+    const latest = selected.map(({item,version}) => ({
+      id:item.id, title:path.basename(item.title), kind:item.kind, size:version.size,
+      v:version.v, at:version.ts, run:version.runId || '', sha:version.sha256,
+      ready:Boolean(version.snapshot && version.size > 0 && version.size <= LIMITS.snapshotBytes && fs.existsSync(version.snapshot)),
+    }));
     // The ledger includes the phone, its workers and the final summary.
     // Only the newest visible row for each task carries its whole-task total.
     const labelled = new Set();
@@ -591,6 +606,19 @@ function registerPhoneDesk(api, store, allowed) {
         }
         return row;
       });
+    // Live activity is volatile. After a restart reconstruct only confirmed
+    // deliveries, not a claim that unfinished jobs have stopped or succeeded.
+    if (history) for (const {item,version} of selected) {
+      if (tasks.length >= 20) break;
+      const id = version.runId;
+      if (version.sessionKey === session || !id || tasks.some(row => row.id === id)) continue;
+      const usage = access.usageFor(version.sessionKey,id);
+      if (!usage) continue;
+      tasks.push({id, state:'done', restored:true, since:version.ts, at:version.ts, steps:0, failed:0,
+        stage:path.basename(item.title) + ' · 已交付版本 ' + version.v,
+        ...(!labelled.has(usage.id) ? {taskUsage:usage} : {})});
+      labelled.add(usage.id);
+    }
     return {tasks, files:latest, ...(access.usage ? {usage:access.usage} : {})};
   });
   expose('chunk', async ({session, id, v, offset}) => {
