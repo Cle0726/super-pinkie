@@ -1,22 +1,21 @@
 // B11·project 走查 #13 在真实 Control UI 上的复发测试：工作台编辑器行号 .line-numbers 日夜都很淡（1.22–2.73:1，第 10 行几乎看不见），当前行号 3.75:1。
 // 真实安装的 Control UI + 碧琪注入 + 假网关（tests/visual/lib/real-harness.mjs），项目 / 无限两种模式 × 日夜 × 1440 / 820，
 // 工作台开一个 12 行的文件，量 Monaco 真画出来的行号字色对它所在的底色（gutter；当前行若有高亮底就叠上去）。
-// 反例：把页面拿到的 laolao-workbench.js 里行号那一行换回旧写法 hex(c.muted, 0.7) / hex(c.accent)，日间行号必须掉到 4.5 以下。
+// 反例：把页面拿到的 已编译内核入口的行号那一行换回旧写法 hex(c.muted, 0.7) / hex(c.accent)，日间行号必须掉到 4.5 以下。
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import theme from './helpers/native-workbench-theme.cjs';
 import test from 'node:test';
 import {
-  REPO_ROOT,
   installRealControlUi,
   launchRealBrowser,
   openRealScenePage,
   startRealUiServer,
 } from './visual/lib/real-harness.mjs';
 
-const SOURCE = fs.readFileSync(path.join(REPO_ROOT, 'ui/injections/laolao-workbench.js'), 'utf8');
-const NEW_LINE = /'editorLineNumber\.foreground': [^\n]*?'editorLineNumber\.activeForeground': hex\(reach\([^\n]*?\)\),/;
-const OLD_LINE = "'editorLineNumber.foreground': hex(c.muted, 0.7), 'editorLineNumber.activeForeground': hex(c.accent),";
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const {workbenchEntry,revertLineNumbers} = theme;
 const SCENES = {project: 'home-project', unrestricted: 'home-unrestricted'};
 
 const initScript = new Function(`
@@ -92,9 +91,9 @@ async function lineNumbersAt(page, width) {
 
 async function revertAndMeasure(context, page, width) {
   let swapped = 0;
-  await context.route(/laolao-workbench\.js(\?|$)/, async (route) => {
+  await context.route(/assets\/index-[^/]+\.js(\?|$)/, async (route) => {
     const res = await route.fetch();
-    const text = (await res.text()).replace(NEW_LINE, () => { swapped++; return OLD_LINE; });
+    const text = revertLineNumbers(await res.text());swapped++;
     await route.fulfill({response: res, body: text});
   });
   await page.reload();
@@ -103,7 +102,7 @@ async function revertAndMeasure(context, page, width) {
 }
 
 test('工作台编辑器行号 real page：项目 / 无限 × 日夜 × 1440 / 820 行号与当前行号 ≥4.5:1，换回旧写法日间变红', async (t) => {
-  assert.match(SOURCE, NEW_LINE, '源码里找不到新的行号写法');
+  assert.notEqual(revertLineNumbers(await workbenchEntry()),await workbenchEntry(),'编译入口里必须有新的行号写法');
   const installed = installRealControlUi({repoRoot: REPO_ROOT});
   let server = null;
   let browser = null;
@@ -115,7 +114,7 @@ test('工作台编辑器行号 real page：项目 / 无限 × 日夜 × 1440 / 8
     }
   });
   server = await startRealUiServer({controlUiDir: installed.controlUiDir, repoRoot: REPO_ROOT, runDir: installed.runDir});
-  browser = await launchRealBrowser();
+  browser = await launchRealBrowser(process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium');
 
   for (const mode of Object.keys(SCENES)) for (const theme of ['day', 'night']) {
     await t.test(`${mode} ${theme}`, async (tt) => {
@@ -136,7 +135,7 @@ test('工作台编辑器行号 real page：项目 / 无限 × 日夜 × 1440 / 8
           await tt.test(`反例：${mode} 日间 1440 换回 hex(c.muted, 0.7) / hex(c.accent)，行号掉到 4.5 以下`, async (ttt) => {
             const m = {...await revertAndMeasure(context, page, 1440), pageErrors};
             ttt.diagnostic(JSON.stringify(m));
-            assert.ok(m.swapped >= 1, `反例没换上：页面拿到的 laolao-workbench.js 里没找到新写法（${mode}）`);
+            assert.ok(m.swapped >= 1, `反例没换上：实际编译入口中没找到新写法（${mode}）`);
             const plain = m.rows.filter((r) => !r.active);
             assert.ok(plain.length >= 9 && plain.every((r) => r.ratio < 4.5), `反例没生效：${mode} 日间旧写法行号仍有够 4.5 的：${JSON.stringify(plain)}`);
           });

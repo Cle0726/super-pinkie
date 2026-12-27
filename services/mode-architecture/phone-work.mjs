@@ -6,6 +6,8 @@ import {ASK_USER_TOOL, normalizeAskParams} from './ask.mjs';
 import {createBriefing, createBriefingTool, BRIEFING_TOOL, isBriefingRun} from './phone-briefing.mjs';
 import {createTimetable, createTimetableTool, TIMETABLE_TOOL} from './phone-timetable.mjs';
 import {createCards, createCardTool, CARD_TOOL} from './phone-cards.mjs';
+import {createPhoneMemory} from './phone-memory.mjs';
+import {listPhonePlaybooks} from './phone-playbooks.mjs';
 import {createWatches, createWatchTool, WATCH_TOOL} from './watch-changes.mjs';
 import {createRunLedger} from './run-ledger.mjs';
 import {writeJson} from './phone-store.mjs';
@@ -58,7 +60,7 @@ export function withApprovals(cards, rpc) {
   };
 }
 
-export function registerPhoneWork(api, {phone, stateDir, sharedDir, driverRoot, access, trusted = () => false, isBusy = () => false, platform = process.platform, slot = globalThis, worker} = {}) {
+export function registerPhoneWork(api, {phone, stateDir, sharedDir, memoryOwner, driverRoot, access, trusted = () => false, isBusy = () => false, platform = process.platform, slot = globalThis, worker} = {}) {
   // 插件会在同一进程里注册多次，计时器和卡片只能有一份。
   const work = slot[SLOT] ||= (() => {
     const send = ({session, key, message}) => access.rpc('chat.send', {sessionKey: session, message, deliver: false, idempotencyKey: key});
@@ -73,11 +75,12 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, driverRoot, 
     const awake = createStayAwake({file: path.join(sharedDir, 'stay-awake.json'), platform, wanted: () => phone.status().enabled || watches.active > 0});
     const ledger = createRunLedger({file: path.join(stateDir, 'pinkie-runs.json'), send, entry: key => access.entry(key), log: text => api.logger?.info?.(`[resume] ${text}`)});
     const timetable = createTimetable({file: path.join(stateDir, 'pinkie-timetable.json')});
+    const phoneMemory = createPhoneMemory({file: path.join(stateDir, 'pinkie-phone-memory.json'), owner: memoryOwner});
     const briefing = createBriefing({file: path.join(stateDir, 'pinkie-briefing.json'), send, notify: event => phone.notify(event), isBusy,
       snapshot: (session, slot) => ({waitingCards: cards.list().cards.filter(card => card.state === 'waiting'), watches: watches.list(session), classes: timetable.briefingInfo(slot)})});
-    return {cards, watches, awake, ledger, briefing, timetable, stop() { watches.stop(); awake.stop(); briefing.stop(); eyes?.stop(); eyes = null; }};
+    return {cards, watches, awake, ledger, briefing, timetable, phoneMemory, stop() { watches.stop(); awake.stop(); briefing.stop(); eyes?.stop(); eyes = null; }};
   })();
-  const {cards, watches, awake, ledger, briefing, timetable} = work, shown = withApprovals(cards, (...args) => access.rpc(...args));
+  const {cards, watches, awake, ledger, briefing, timetable, phoneMemory} = work, shown = withApprovals(cards, (...args) => access.rpc(...args));
   for (const [name, scope, run] of [['list', 'operator.read', shown.list], ['decide', 'operator.approvals', shown.decide]]) {
     api.registerGatewayMethod(`pinkie.cards.${name}`, async ({params, respond}) => {
       try { respond(true, await run(params || {})); }
@@ -96,6 +99,21 @@ export function registerPhoneWork(api, {phone, stateDir, sharedDir, driverRoot, 
       catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '课表没有处理成功，请重试。'}); }
     }, {scope});
   }
+  for (const [name, scope, run] of [
+    ['list', 'operator.read', params => phoneMemory.list(params)],
+    ['remember', 'operator.approvals', params => phoneMemory.remember({...params, source: 'phone-ui'})],
+    ['forget', 'operator.approvals', params => phoneMemory.forget(params)],
+    ['clear', 'operator.approvals', params => phoneMemory.clear(params)],
+  ]) {
+    api.registerGatewayMethod(`pinkie.phone.memory.${name}`, async ({params, respond}) => {
+      try { respond(true, await run(params || {})); }
+      catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '手机记忆没有处理成功，请重试。'}); }
+    }, {scope});
+  }
+  api.registerGatewayMethod('pinkie.phone.playbooks.list', async ({respond}) => {
+    try { respond(true, listPhonePlaybooks({platform})); }
+    catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '操作流程暂时读不到，请重试。'}); }
+  }, {scope: 'operator.read'});
   const own = ctx => { const key = String(ctx?.sessionKey || ''); return key && !key.startsWith('agent:metre:') && !isInternalExecutionSession(key) ? key : ''; };
   const userSession = ctx => { const key = String(ctx?.sessionKey || ''); return key && !isInternalExecutionSession(key) ? key : ''; };
   api.registerTool?.(ctx => (own(ctx) && phone.status().enabled ? createCardTool(cards, own(ctx), trusted) : null), {name: CARD_TOOL});

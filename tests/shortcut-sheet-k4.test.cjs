@@ -9,7 +9,7 @@ const vm = require('node:vm');
 
 const dir = path.join(__dirname, '../ui/injections');
 const settings = fs.readFileSync(path.join(dir, 'laolao-settings-user.js'), 'utf8');
-const workbench = fs.readFileSync(path.join(dir, 'laolao-workbench.js'), 'utf8');
+const {workbenchEntry,workbenchCore}=require('./helpers/native-workbench-theme.cjs');
 
 async function nativePage(t, isMac) {
   const {metrePage} = await import('./helpers/metre-page.mjs');
@@ -43,10 +43,14 @@ test('一览列出工作台开关：Mac ⌥⌘B，其他系统 Alt+Ctrl+B', asyn
   assert.equal(mac[1], '⌥⌘B');
   assert.equal(win[1], 'Alt+Ctrl+B');
   // 和工作台自己的判定 / 提示是同一个键：benchKey 认 KeyB + Alt + (Mac ⌘ / 其他 Ctrl)，keyLabel 把 ⌥⌘ 换成 Alt+Ctrl+
-  assert.match(workbench, /benchKey = e => e\.code === 'KeyB' && e\.altKey/);
-  const keyLabel = new vm.Script(workbench.match(/const keyLabel = (s => [^;]+);/)[1]);
-  assert.equal(keyLabel.runInNewContext({isMac: false})('⌥⌘B'), win[1]);
-  assert.equal(keyLabel.runInNewContext({isMac: true})('⌥⌘B'), mac[1]);
+  const native=workbenchCore(await workbenchEntry());
+  const key={code:'KeyB',altKey:true,ctrlKey:false,metaKey:false,shiftKey:false};
+  assert.equal(native.benchKey({isMac:false},{...key,ctrlKey:true}),true);
+  assert.equal(native.benchKey({isMac:false},{...key,metaKey:true}),false);
+  assert.equal(native.benchKey({isMac:true},{...key,metaKey:true}),true);
+  assert.equal(native.benchKey({isMac:true},{...key,ctrlKey:true}),false);
+  assert.equal(native.keyLabel({isMac:false},'⌥⌘B'),win[1]);
+  assert.equal(native.keyLabel({isMac:true},'⌥⌘B'),mac[1]);
   // 反例：拿掉这一项，断言必须失败
   const without = await renderedNegative(winPage);
   assert.equal(without.find(([name])=>name==='打开 / 收起工作台'), undefined);

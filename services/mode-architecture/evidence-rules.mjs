@@ -171,7 +171,11 @@ function toolCallKey(event = {}) {
 // structured result object (never matching model-visible output text), and
 // only for the known file mutation tools.
 function hostFileMutationReceipt(toolName = '', result = null) {
-  if (!/^(?:write|edit|apply_patch|code_edit)$/i.test(String(toolName || ''))
+  const lower = String(toolName || '').toLowerCase();
+  if (lower === 'computer' && result && typeof result === 'object') {
+    return result.details?.saveState === 'changed';
+  }
+  if (!/^(?:write|edit|apply_patch|code_edit)$/i.test(lower)
       || !result || typeof result !== 'object') return false;
   const candidates = [
     result,
@@ -238,7 +242,7 @@ function agentWorkspaceDir(ctx = {}) {
 function toolTargetPaths(toolName = '', params = {}, baseDir = '') {
   const name = String(toolName || '').toLowerCase();
   const values = [];
-  for (const key of ['path', 'file_path', 'filePath', 'target', 'destination', 'dest', 'outputPath', 'output_path']) {
+  for (const key of ['path', 'file_path', 'filePath', 'target', 'destination', 'dest', 'outputPath', 'output_path', 'outputFile']) {
     const value = params?.[key];
     if (typeof value === 'string' && value.trim()) values.push(value.trim());
   }
@@ -810,7 +814,8 @@ function toolEffectKind(entry = {}) {
   if (/^(?:video_generate|videogen)$/.test(name)
       || name === 'web_gpt' && /"action"\s*:\s*"(?:image|video)"/i.test(args)) return 'produced-media';
   if (/(?:browser|computer|screen|cua)/i.test(name)
-      && /"(?:action|kind)"\s*:\s*"(?:click|type|fill|upload_file|press|drag|navigate|open|close)"/i.test(args)) {
+      && (/"(?:action|kind)"\s*:\s*"(?:click|double_click|right_click|type|type_text|set_value|fill|upload_file|press|press_key|hotkey|drag|scroll|navigate|open|close|run_steps|run_script|launch_app)"/i.test(args)
+        || (name === 'computer_flow' && (/"do"\s*:\s*"(?:run|run_flow)"/i.test(args) || /"steps"\s*:\s*\[/i.test(args))))) {
     return 'ui-action';
   }
   if (/(?:send|publish|upload|download|install|deploy|create|delete|update|move)/i.test(name)) return 'external-action';
@@ -831,8 +836,9 @@ function toolIsMechanicalCheck(entry = {}) {
     || hasPassVerifierReceipt(entry.output);
   if (name === 'pinkie_model_capability') return true;
   if (/^(?:read|view_image|open_file|inspect|validate|verify|test|check)(?:$|_)/i.test(name)) return true;
+  if (entry.hostVerified === true) return true;
   if (/(?:browser|computer|screen|cua)/i.test(name)
-      && /"(?:action|kind)"\s*:\s*"(?:snapshot|screenshot|status|inspect|find|open|navigate|check_permissions|get_(?:desktop|window)_state|get_screen_size|get_accessibility_tree)"/i.test(args)) return true;
+      && /"(?:action|kind)"\s*:\s*"(?:snapshot|screenshot|status|inspect|find|open|navigate|check_permissions|verify_state|get_(?:desktop|window)_state|get_screen_size|get_accessibility_tree)"/i.test(args)) return true;
   if (/(?:^|_)exec(?:$|_)/i.test(name)) {
     const command = String(entry.params?.command || entry.params?.cmd || '');
     // PowerShell/cmd readbacks are checks too. A pipeline that also writes is

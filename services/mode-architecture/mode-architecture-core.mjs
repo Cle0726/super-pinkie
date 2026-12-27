@@ -2,6 +2,8 @@
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {memorySystemRules, renderRetrievedMemory} from './memory.mjs';
+import {isPhoneTurn, phoneMemorySystemRules, renderPhoneMemory} from './phone-memory.mjs';
+import {phonePlaybookBlock} from './phone-playbooks.mjs';
 import {learningPrompt} from './learning.mjs';
 import {learningPactPrompt} from './learning-pact.mjs';
 import {spawnShouldBeSession} from './session-lineage.mjs';
@@ -29,6 +31,7 @@ export class ModeArchitecture {
   constructor(runStore = null, memory = null, handoffStore = null, learning = null) {
     this.runStore = runStore;
     this.memory = memory;
+    this.phoneMemory = null;
     this.handoffStore = handoffStore || new CompactionHandoffStore();
     this.learning = learning;
     this.compactionEvidenceProvider = null;
@@ -360,7 +363,20 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
       if (interactionRules) blocks.push('\n' + interactionRules + '\n');
       if (this.learning?.pact) blocks.push('\n' + learningPactPrompt(this.learning.pact) + '\n');
     }
-    if (injectWorkspaceMarkdown && this.memory) {
+    const phoneTurn = isPhoneTurn(sessionKey, {resolveParent: key => this.resolveParent(key)});
+    if (phoneTurn) {
+      try {
+        if (!this.phoneMemory) throw new Error('手机记忆暂不可用');
+        const preference = this.phoneMemory.preference?.();
+        if (preference) blocks.push('\n' + preference + '\n');
+        this.phoneMemory.captureExplicit(event.prompt || '', sessionKey);
+        const recalled = this.phoneMemory.retrieve(event.prompt || '', {limit: 8, maxCharacters: 6000});
+        turnContext.push(renderPhoneMemory(recalled));
+        blocks.push('\n' + phoneMemorySystemRules() + '\n');
+      } catch {
+        blocks.push('\n手机记忆暂不可用。不要读取或写入其他模式的记忆，也不要声称已经保存。\n');
+      }
+    } else if (injectWorkspaceMarkdown && this.memory) {
       try {
         this.memory.captureExplicit({...ctx, mode}, event.prompt || '');
         const recalled = this.memory.retrieve({...ctx, mode}, event.prompt || '', {limit: 8, maxCharacters: 6000});
@@ -382,8 +398,10 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
           : readWorkspaceFile(root, relative, limit);
         blocks.push(section(relative, content));
       }
-      for (const relative of ALWAYS_MEMORY_FILES) {
-        blocks.push(section(relative, readWorkspaceFile(root, relative)));
+      if (!phoneTurn) {
+        for (const relative of ALWAYS_MEMORY_FILES) {
+          blocks.push(section(relative, readWorkspaceFile(root, relative)));
+        }
       }
       const checkpointPath = sessionCheckpointRelative(sessionKey);
       if (checkpointPath) blocks.push(section(checkpointPath, readWorkspaceFile(root, checkpointPath)));
@@ -464,8 +482,10 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
           if (broken) turnContext.push(broken);
           // 子会话的时机：用户多半不知道可以分会话，由引擎看情况提醒碧琪自己提出。
           // 要操控软件：指到现成动作，并把这台电脑上存好的流程放到眼前。
-          const desk = deskHintBlock(routedPrompt, {mode});
+          const desk = phoneTurn ? '' : deskHintBlock(routedPrompt, {mode});
           if (desk) blocks.push('\n' + desk + '\n');
+          const playbook = phonePlaybookBlock(routedPrompt, {isPhone: phoneTurn, mode});
+          if (playbook) blocks.push('\n' + playbook + '\n');
           const sessionHint = sessionHintBlock(sessionKey, routedPrompt, routed.kinds || [], {mode});
           if (sessionHint) blocks.push('\n' + sessionHint + '\n');
         } catch (error) {
@@ -489,7 +509,7 @@ ${handoffText(JSON.stringify(payload, null, 2), 32_000)}
     }
     const compactionResume = this.compactionResumeContext(sessionKey);
     if (compactionResume) blocks.push(`\n${compactionResume}\n`);
-    if (injectWorkspaceMarkdown) blocks.push(`
+    if (injectWorkspaceMarkdown && !phoneTurn) blocks.push(`
 【模式记忆运行规则：${mode}】
 - 只读写当前 workspace 下的 persona/ 与 memory/；不得读取其他三个模式的对应目录。
 - 用户明确说“记住”时写 memory/feedback/；普通信息先判重、判价值，不值得就不写。
