@@ -9,7 +9,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {PLANS, mint, prepare} from '../cloud-link/membership.mjs';
 import {mintInvite, prepareInvites} from '../cloud-link/signup.mjs';
-import {MailError, sendTest} from './mail.mjs';
+import {MailError, sendTest, createPinkieMailBridge} from './mail.mjs';
 import {HttpError, bad, createRelay} from './relay.mjs';
 import {awsPool, createPools, gptPool, workbuddyPool} from './pools.mjs';
 import {withWorkbuddy} from './workbuddy-transfer.mjs';
@@ -39,7 +39,7 @@ const text = (value, max) => (typeof value === 'string' ? value.replace(/[\u0000
 const LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
 const newPassword = () => Array.from({length: 14}, () => LETTERS[crypto.randomInt(LETTERS.length)]).join('');
 
-export function createConsole({db, links, relay, pools, platforms = null, core = null, freeRouter = null, doubao = null, doubaoProxyKey = '', muse = null, museProxyKey = '', dot = null, dotProxyKey = '', cue = null, cueProxyKey = '', hark = null, harkProxyKey = '', flow = null, flowProxyKey = '', media = null, mediaProxyKey = '', modelRouter = null, loginBrowser = null, sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
+export function createConsole({db, links, relay, pools, platforms = null, core = null, freeRouter = null, doubao = null, doubaoProxyKey = '', muse = null, museProxyKey = '', dot = null, dotProxyKey = '', cue = null, cueProxyKey = '', hark = null, harkProxyKey = '', flow = null, flowProxyKey = '', media = null, mediaProxyKey = '', modelRouter = null, mailBridge = null, loginBrowser = null, sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
   const browser = loginBrowser ?? (platforms ? createLoginBrowser({platforms, now}) : null);
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
     CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT NOT NULL, username TEXT NOT NULL DEFAULT '', until INTEGER NOT NULL);
@@ -238,7 +238,9 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
   const inviteView = row => ({id: codeId(row.hash), tail: row.tail, room: row.room, used: row.used, note: row.note, enabled: row.enabled === 1, createdAt: row.created_at});
   const inviteRow = x => { const row = links.prepare('SELECT * FROM invites WHERE substr(hash, 1, 16) = ?').get(x); if (!row) throw new HttpError(404, 'NOT_FOUND', '没有这个邀请码。'); return row; };
   async function signup() {
-    const o = await relay.options(), mail = {host: o.get('SMTPServer') || '', port: Number(o.get('SMTPPort')) || 465, account: o.get('SMTPAccount') || '', from: o.get('SMTPFrom') || ''};
+    const o = await relay.options();
+    const real = mailBridge?.getPublicConfig();
+    const mail = real || {host: o.get('SMTPServer') || '', port: Number(o.get('SMTPPort')) || 465, account: o.get('SMTPAccount') || '', from: o.get('SMTPFrom') || ''};
     return {open: o.get('RegisterEnabled') === 'true' && o.get('EmailVerificationEnabled') === 'true', mailReady: Boolean(mail.host && mail.account), mail};
   }
   const mailbox = value => { const address = text(value, 100); if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(address)) throw bad('邮箱地址不对。'); return address; };
@@ -251,7 +253,12 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     const from = mailbox(body.from || account), to = mailbox(body.testTo);
     try { await sendMail({host, port, account, password, from, to}); }
     catch (error) { throw new HttpError(400, 'MAIL_FAILED', error instanceof MailError ? error.message : '测试邮件没发出去。'); }
-    await relay.setOptions([['EmailProvider', 'smtp'], ['SMTPServer', host], ['SMTPPort', String(port)], ['SMTPSSLEnabled', String(port === 465)], ['SMTPStartTLSEnabled', String(port !== 465)], ['SMTPAccount', account], ['SMTPFrom', from], ['SMTPToken', password]]);
+    if (mailBridge) {
+      mailBridge.saveUpstream({host, port, account, password, from});
+      await relay.setOptions(mailBridge.bridgeOptions(from));
+    } else {
+      await relay.setOptions([['EmailProvider', 'smtp'], ['SMTPServer', host], ['SMTPPort', String(port)], ['SMTPSSLEnabled', String(port === 465)], ['SMTPStartTLSEnabled', String(port !== 465)], ['SMTPAccount', account], ['SMTPFrom', from], ['SMTPToken', password]]);
+    }
     act(name, `改发信设置：${host}`);
     return signup();
   }
@@ -721,6 +728,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
   server.requestTimeout = 600_000;
   return {server, close: async () => {
     if (browser) await browser.closeAll().catch(() => {});
+    if (mailBridge) await mailBridge.close().catch(() => {});
     await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
   }};
 }
@@ -782,12 +790,18 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const mediaProxyKey = String(env.MEDIA_PROXY_KEY || '').trim();
   const media = mediaProxyKey ? createMediaBridge({coreBase, corePassword: env.CORE_PASSWORD || '', cpaKey: env.CORE_API_KEY || ''}) : null;
   const modelRouter = createModelRouter({db, relayBase: base});
+  const mailBridgeToken = String(env.MAIL_BRIDGE_TOKEN || '').trim();
+  const mailBridge = mailBridgeToken ? createPinkieMailBridge({
+    db, secret: env.MAIL_BRIDGE_SECRET || token, bridgeToken: mailBridgeToken,
+    bridgeHost: env.MAIL_BRIDGE_HOST || '10.88.0.1', port: Number(env.MAIL_BRIDGE_PORT) || 2525,
+  }) : null;
+  if (mailBridge) mailBridge.listen().then(() => console.log(`pinkie-mail bridge on ${Number(env.MAIL_BRIDGE_PORT) || 2525}`)).catch(err => console.error('pinkie-mail listen failed:', err?.message));
   // 第二个内核（CodeBuddy、Kiro）没配就当没有
   const extraBase = env.EXTRA_CORE_BASE || 'http://10.88.0.1:8318', main = core ? createPlatforms({core, db, extra: [hubPool, aws, doubao, muse, dot, cue, hark, flow, ...(qoder ? [qoder] : [])]}) : null;
   const every = main && env.EXTRA_CORE_PASSWORD ? createRelayPlatforms({main, core: createCore({base: extraBase, password: env.EXTRA_CORE_PASSWORD}), db, gateway: extraBase}) : main;
   const platforms = every && withFlow(withWorkbuddy(every, hubPool), flow);
   const app = createConsole({
-    linkReady, freeRouter, doubao, doubaoProxyKey, muse, museProxyKey, dot, dotProxyKey, cue, cueProxyKey, hark, harkProxyKey, flow, flowProxyKey, media, mediaProxyKey, modelRouter,
+    linkReady, freeRouter, doubao, doubaoProxyKey, muse, museProxyKey, dot, dotProxyKey, cue, cueProxyKey, hark, harkProxyKey, flow, flowProxyKey, media, mediaProxyKey, modelRouter, mailBridge,
     relay, db, core, gateway: coreBase, platforms, links: new DatabaseSync(env.LINK_DB || '/link/link.db'),
     pools: createPools([gptPool({dir: env.GPT_AUTHS || '/gpt'}), hubPool, aws]),
     services: serviceProbe({dataDir, backupDir: env.BACKUPS || '/backups', targets: [

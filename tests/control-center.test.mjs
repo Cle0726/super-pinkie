@@ -12,7 +12,7 @@ import {createPools, gptPool, maskName, workbuddyPool} from '../services/control
 import {withWorkbuddy} from '../services/control-center/workbuddy-transfer.mjs';
 import {createCore, createPlatforms} from '../services/control-center/platforms.mjs';
 import {normalizePluginQuotaPayload} from '../services/control-center/quota.mjs';
-import {MailError, sendTest} from '../services/control-center/mail.mjs';
+import {MailError, sendTest, renderPinkieMail, classifyNewApiMail, createPinkieMailBridge} from '../services/control-center/mail.mjs';
 import {createConsole} from '../services/control-center/server.mjs';
 
 const ADMIN = 'admin-token-never-shown', NOW = Date.UTC(2027, 2, 3, 4), S = NOW / 1000;
@@ -1220,4 +1220,106 @@ test('member MD memory: CRUD, revisions, single-file rollback, deleted recovery,
   assert.equal(r.links.prepare('SELECT COUNT(*) AS n FROM member_memory_files WHERE user_id = 2').get().n, 0);
   assert.equal(r.links.prepare('SELECT COUNT(*) AS n FROM member_memory_revisions WHERE user_id = 2').get().n, 0);
   assert.equal(r.links.prepare('SELECT COUNT(*) AS n FROM member_memory_backups WHERE user_id = 2').get().n, 0);
+});
+
+test('Pinkie mail bridge: classifies New-API English/Chinese emails, rewrites to Pinkie persona HTML+text, enforces AUTH LOGIN, and hides bridge in signup API', async t => {
+  // 1. 英文注册验证码邮件识别与碧琪文案改写
+  const rawVerifEn = [
+    'To: new@example.com',
+    'Subject: =?UTF-8?B?' + Buffer.from('Super Pinkie Studio Email Verification').toString('base64') + '?=',
+    'Content-Type: text/html; charset=UTF-8',
+    '',
+    '<p>Hello! You are verifying your email for Super Pinkie Studio.</p><p>Your verification code is: <strong>842916</strong></p><p>The verification code is valid for 10 minutes.</p>',
+  ].join('\r\n');
+  const parsedEn = classifyNewApiMail(rawVerifEn);
+  assert.deepEqual([parsedEn.kind, parsedEn.code, parsedEn.validityMinutes], ['verification', '842916', 10]);
+  const mailEn = renderPinkieMail(parsedEn);
+  assert.equal(mailEn.fromName, '超级碧琪');
+  assert.equal(mailEn.subject, '碧琪把入场暗号递过来啦 · 842916');
+  assert.match(mailEn.text, /希望碧琪都能陪在你旁边，实实在在帮上忙/);
+  assert.match(mailEn.html, /842916/);
+
+  // 2. 中文注册验证码 + 找回密码邮件识别与碧琪改写
+  const rawVerifZh = [
+    'Subject: =?UTF-8?B?' + Buffer.from('Super Pinkie Studio 邮箱验证').toString('base64') + '?=',
+    'Content-Type: text/html; charset=UTF-8',
+    '',
+    '<p>您好，您的验证码为：<code>9a2b3c</code>，10 分钟内有效。</p>',
+  ].join('\r\n');
+  assert.equal(classifyNewApiMail(rawVerifZh).code, '9a2b3c');
+
+  const rawReset = [
+    'Subject: =?UTF-8?B?' + Buffer.from('Super Pinkie Studio Password Reset').toString('base64') + '?=',
+    'Content-Type: text/html; charset=UTF-8',
+    '',
+    '<p>Reset your password: <a href="https://api.cle0726.cv/user/reset?email=u%40x.cn&amp;token=0123456789abcdef0123456789abcdef">click</a>. Valid for 10 minutes.</p>',
+  ].join('\r\n');
+  const parsedReset = classifyNewApiMail(rawReset);
+  assert.equal(parsedReset.kind, 'reset');
+  assert.equal(parsedReset.resetUrl, 'https://api.cle0726.cv/user/reset?email=u%40x.cn&token=0123456789abcdef0123456789abcdef');
+  const mailReset = renderPinkieMail(parsedReset);
+  assert.equal(mailReset.subject, '别急，碧琪帮你配了把新钥匙 · 重设密码');
+  assert.match(mailReset.html, /去换一把新密码/);
+  assert.match(mailReset.text, /碧琪照旧在这里陪你、帮你搭把手/);
+
+  // 3. 真实本地 TCP SMTP 桥测试：未认证拒绝 530，错误口令 535，AUTH LOGIN 成功后改写并转交真实上游
+  const db = new DatabaseSync(':memory:');
+  const sent = [];
+  const bridge = createPinkieMailBridge({
+    db, secret: 'admin-secret', bridgeToken: 'bridge-tok-123',
+    bridgeHost: '10.88.0.1', listenHost: '127.0.0.1', port: 0,
+    sendImpl: async payload => { sent.push(payload); },
+    log: () => {},
+  });
+  bridge.saveUpstream({host: 'smtp.qq.com', port: 465, account: 'bot@qq.com', password: 'qq-auth-secret', from: 'bot@qq.com'});
+  const addr = await bridge.listen();
+  t.after(() => bridge.close());
+
+  const talk = async commands => {
+    const sock = net.connect(addr.port, '127.0.0.1');
+    let buf = '', wake = () => {};
+    sock.on('data', c => { buf += c.toString('utf8'); wake(); });
+    const next = async () => {
+      for (;;) {
+        const m = /^(\d{3}) [^\n]*\n/m.exec(buf);
+        if (m) { const line = buf.slice(0, m.index + m[0].length); buf = buf.slice(line.length); return line.trim(); }
+        await new Promise(r => { wake = r; });
+      }
+    };
+    const replies = [await next()];
+    for (const cmd of commands) {
+      sock.write(`${cmd}\r\n`);
+      replies.push(await next());
+    }
+    sock.destroy();
+    return replies;
+  };
+
+  // 未认证直接 MAIL FROM 被拒 530
+  const unauth = await talk(['EHLO test', 'MAIL FROM:<bot@qq.com>']);
+  assert.match(unauth.at(-1), /^530 /);
+  // 错误密码被拒 535
+  const badAuth = await talk(['EHLO test', 'AUTH LOGIN', Buffer.from('bot@qq.com').toString('base64'), Buffer.from('wrong').toString('base64')]);
+  assert.match(badAuth.at(-1), /^535 /);
+  // 正确 AUTH LOGIN 放行并完成碧琪邮件改写转发
+  const okFlow = await talk([
+    'EHLO new-api',
+    'AUTH LOGIN',
+    Buffer.from('bot@qq.com').toString('base64'),
+    Buffer.from('bridge-tok-123').toString('base64'),
+    'MAIL FROM:<bot@qq.com>',
+    'RCPT TO:<user@example.com>',
+    'DATA',
+    `${rawVerifEn}\r\n.`,
+    'QUIT',
+  ]);
+  assert.match(okFlow[okFlow.length - 2], /^250 OK/);
+  assert.equal(sent.length, 1);
+  assert.deepEqual([sent[0].host, sent[0].port, sent[0].to, sent[0].fromName, sent[0].subject], [
+    'smtp.qq.com', 465, 'user@example.com', '超级碧琪', '碧琪把入场暗号递过来啦 · 842916',
+  ]);
+  // 密码加密落盘，绝不以明文存入 SQLite，也不从 getPublicConfig 泄出
+  const rawDb = JSON.stringify(db.prepare('SELECT * FROM pinkie_mail_upstream').all());
+  assert.ok(!rawDb.includes('qq-auth-secret'));
+  assert.deepEqual(bridge.getPublicConfig(), {host: 'smtp.qq.com', port: 465, account: 'bot@qq.com', from: 'bot@qq.com'});
 });

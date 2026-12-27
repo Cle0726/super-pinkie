@@ -89,7 +89,7 @@ export function createSignup({db, base, admin, HttpError, throttle, fetchImpl = 
     const email = emailOf(body.email);
     inviteOf(body.invite);
     slow('mail', ip, email);
-    const {ok} = await call('GET', `/api/verification?email=${encodeURIComponent(email)}`, {ip});
+    const {ok} = await call('GET', `/api/verification?email=${encodeURIComponent(email)}`, {ip, headers: {'Accept-Language': 'zh-CN'}});
     if (!ok) throw new HttpError(502, 'MAIL_FAILED', '验证码没发出去，请稍后再试。');
     return {ok: true, wait: 60};
   }
@@ -128,7 +128,7 @@ export function createSignup({db, base, admin, HttpError, throttle, fetchImpl = 
   async function sendReset(body, ip) {
     const email = emailOf(body.email);
     slow('mail', ip, email);
-    const {ok} = await call('GET', `/api/reset_password?email=${encodeURIComponent(email)}`, {ip});
+    const {ok} = await call('GET', `/api/reset_password?email=${encodeURIComponent(email)}`, {ip, headers: {'Accept-Language': 'zh-CN'}});
     if (!ok) throw new HttpError(502, 'MAIL_FAILED', '邮件没发出去，请稍后再试。');
     // 有没有这个邮箱都一样回答，不让人拿它查谁注册过。
     return {ok: true, wait: 60};
