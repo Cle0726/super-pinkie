@@ -437,21 +437,23 @@ homeCase('A4-12: prompt animation only moves opacity / transform; keywords stand
 });
 
 // ---------- 第三版：入口是一个按钮；总控台骨架只占位、不发请求 ----------
-test('Metre entry is a text-only button; the board skeleton has all slots, placeholders only, and no timers or requests', () => {
+test('Metre entry is a text-only button; the board skeleton has all slots, placeholders only, and no timers or requests', async () => {
   const switcher = read(INJ + 'laolao-mode-switcher.js');
   assert.match(switcher, /id: "metre"[\s\S]{0,900}plain: true/, 'Metre 的入口不放头像');
   assert.match(switcher, /if \(mode\.plain\) \{[\s\S]{0,200}button\.replaceChildren\(label, arrow\)/);
   const head = read(INJ + 'laolao-head.fragment.html');
-  assert.match(head, /laolao-metre-board\.css/);
-  assert.match(head, /laolao-metre-board\.js/);
-  const board = read(INJ + 'laolao-metre-board.js');
-  for (const slot of ['plan', 'sessions', 'pending', 'timeline', 'changes', 'runtime', 'memory', 'raw']) assert.match(board, new RegExp(`\{id: '${slot}'`), slot);
-  assert.match(board, /dataset\.metreSlot = 'overview'/);
-  assert.match(board, /待接入/);
-  assert.doesNotMatch(board, /setInterval|requestAnimationFrame|gwRequest|fetch\(/, '骨架不轮询、不发请求');
-  const css = read(INJ + 'laolao-metre-board.css').replace(/\/\*[\s\S]*?\*\//g, '');
-  assert.match(css, /html:not\(\[data-laolao-mode="metre"\]\) \.pk-metre-board/);
-  assert.doesNotMatch(css.replace(/pinkie/gi, ''), /#e94f91|#ff7aa2|pink|backdrop-filter/i);
+  assert.doesNotMatch(head, /laolao-metre-board(?:-data)?\.(?:css|js)/);
+  const {metreBoardSources,metreBoardCss}=await import('./helpers/native-metre-board.mjs');
+  const {host:board}=await metreBoardSources();
+  for (const slot of ['plan','sessions','pending','timeline','changes','runtime','memory','raw']) assert.match(board,new RegExp('\\{id:`'+slot+'`'),slot);
+  assert.match(board,/dataset\.metreSlot=`overview`/);
+  // The old source's 待接入 marker was its placeholder comment; verify the
+  // actual displayed placeholder and skeleton state in the packaged owner.
+  assert.match(board,/\bpk-metre-board__body is-placeholder\b[\s\S]{0,150}正在读取/);
+  assert.doesNotMatch(board,/setInterval|requestAnimationFrame|gwRequest|fetch\(/,'骨架不轮询、不发请求');
+  const css=await metreBoardCss();
+  assert.match(css,/html:not\(\[data-laolao-mode=["']?metre["']?\]\)\s+\.pk-metre-board/);
+  assert.doesNotMatch(css.replace(/pinkie/gi,''),/#e94f91|#ff7aa2|pink|backdrop-filter/i);
   const skin = read(INJ + 'laolao-metre-skin.css');
   assert.match(skin, /aside\.sidebar::after \{ content: none !important/, '侧栏那条亮线去掉了');
 });
@@ -499,7 +501,8 @@ test('Metre v6 home: tempo mark above the prompt, board art drawn on the backdro
   const page=await homePage(t);
   assert.equal(await page.locator('.pk-metre-prompt__head .pk-metre-tempo').count(),1);
   assert.equal(await page.locator('.pk-metre-tempo__mark').textContent(),'♩ = 72');
-  assert.match(read(INJ + 'laolao-metre-board.js'), /pk-metre-quick__art/, '看板卡片的图在看板自己里画（背景不再画）');
+  const {metreBoardSources}=await import('./helpers/native-metre-board.mjs');
+  assert.match((await metreBoardSources()).host,/pk-metre-quick__art/,'看板卡片的图在看板自己里画（背景不再画）');
   const skin = read(INJ + 'laolao-metre-skin.css');
   const v6 = skin.slice(skin.indexOf('第六版「总谱」'));
   assert.match(v6, /--metre-accent: #2F4BB0;/);
@@ -661,15 +664,16 @@ test('Metre 11-23 polish: one day and one night colour block, the score board sp
   const roots = [...skin.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => /--metre-bg\s*:/.test(m[2])).map((m) => m[1].trim());
   assert.equal(roots.length, 2, '只有日间、深色两段在定 --metre-bg');
   assert.match(roots[1], /\[data-pinkie-night\],\s*html\[data-laolao-mode="metre"\]:not\(#_m1\):not\(#_m2\)\[data-theme="dark"\]$/);
-  const board = read(INJ + 'laolao-metre-board.css');
-  assert.doesNotMatch(board, /#4F7A5E|#86AF95|#E5EEE7|#1F2A23/, '做完不再用灰绿');
-  assert.match(board, /--metre-v2: #6F8466;/, '做完是偏绿的灰（11-24，和其他的暖灰拉开）');
-  assert.match(board, /\.pk-metre-board__card-head h3 \{[^}]*var\(--metre-serif/, '区块标题是衬线');
-  assert.match(board, /\.pk-metre-board__en \{[^}]*var\(--metre-mono[^}]*text-transform: uppercase/, '英文小标是等宽大写注记');
-  assert.match(board, /@media \(hover: hover\) \{[^\n]*\.pk-mb-score__row:not\(:hover\):not\(:focus-within\) \.pk-mb-score__acts \{ opacity: 0; \}/, '每行的按钮悬停才出现，触屏照旧');
-  assert.doesNotMatch(board, /\.pk-mb-score__part strong \{[^}]*ellipsis/, '声部标题不截断');
-  assert.match(board, /\.pk-mb-score__line\.is-empty \{ position: absolute;/, '没有说明文字的行不留空白，按钮浮在右边');
-  assert.match(read(INJ + 'laolao-metre-board-data.js'), /if \(!bits\.length\) line\.classList\.add\('is-empty'\);/);
+  const {metreBoardCss,metreBoardSources}=await import('./helpers/native-metre-board.mjs');
+  const board=await metreBoardCss();
+  assert.doesNotMatch(board,/#4F7A5E|#86AF95|#E5EEE7|#1F2A23/i,'做完不再用灰绿');
+  assert.match(board,/--metre-v2:\s*#6F8466[;}]/i,'做完是偏绿的灰（11-24，和其他的暖灰拉开）');
+  assert.match(board,/\.pk-metre-board__card-head h3\s*\{[^}]*var\(--metre-serif/,'区块标题是衬线');
+  assert.match(board,/\.pk-metre-board__en\s*\{[^}]*var\(--metre-mono[^}]*text-transform:\s*uppercase/,'英文小标是等宽大写注记');
+  assert.match(board,/@media\s*\(hover:\s*hover\)\s*\{[^}]*\}[^}]*\.pk-mb-score__row:not\(:hover\):not\(:focus-within\) \.pk-mb-score__acts\s*\{\s*opacity:\s*0[;}]/,'每行的按钮悬停才出现，触屏照旧');
+  assert.doesNotMatch(board,/\.pk-mb-score__part strong\s*\{[^}]*ellipsis/,'声部标题不截断');
+  assert.match(board,/\.pk-mb-score__line\.is-empty\s*\{\s*position:\s*absolute[;}]/,'没有说明文字的行不留空白，按钮浮在右边');
+  assert.match((await metreBoardSources()).panel,/`pk-mb-score__line`\+\([\w$]+\.length\?``:` is-empty`\)/);
   const cat=await catPage(t);
   const frames=await cat.evaluate(()=>{
     const p=catProbe;
@@ -700,15 +704,17 @@ test('Metre board slides and refreshes', async t => {
   assert.match(skin, /html\[data-pinkie-reduce-motion\] \.pk-metre-board, html\[data-pinkie-reduce-motion\] \.pk-metre-board :is\(\.is-new, \.is-moving\) \{ animation: none !important; \}/);
   assert.match(skin, /\[data-pinkie-reduce-motion\] :is\(\[data-metre-pop\], [^)]*\), [^{]*\[data-pinkie-reduce-motion\] \.pk-metre-kw::after \{ animation: none !important; \}/);
   assert.match(skin, /@media \(prefers-reduced-motion: reduce\) \{\n  \.pk-metre-board, \.pk-metre-board :is\(\.is-new, \.is-moving\) \{ animation: none !important; \}/);
-  const board = read(INJ + 'laolao-metre-board.js');
-  assert.match(board, /page\.classList\.add\('is-leaving'\);[\s\S]{0,120}if \(reduced\(\) \|\| document\.hidden \|\| !isMetre\(\)\) finishClose\(\);/, '减少动效或不可见时立即隐藏');
-  assert.match(board, /page\.addEventListener\('animationend'[\s\S]{0,220}finishClose\(\)/, '滑出后隐藏');
-  assert.match(board, /leaveTimer = setTimeout\(finishClose, 210\)/, '丢失事件也要收尾');
-  assert.match(board, /get isOpen\(\) \{ return Boolean\(page && !page\.hidden && !page\.classList\.contains\('is-leaving'\)\); \}/);
-  const data = read(INJ + 'laolao-metre-board-data.js');
-  assert.match(data, /block\.style\.setProperty\('--mb-s'/, '声部条从上一次的位置长过去');
-  assert.match(data, /now\$\.style\.setProperty\('--mb-dx'/, '「现在」那条线移过去');
-  assert.match(data, /prevEvents && !prevEvents\.has\(key\) \? 'is-new'/, '新的小节淡入');
+  const {metreBoardSources}=await import('./helpers/native-metre-board.mjs');
+  const {host:board,panel:data}=await metreBoardSources();
+  assert.match(board,/\.classList\.add\(`is-leaving`\)[\s\S]{0,100}[\w$]+\(\)\|\|[\w$]+\.hidden\|\|![\w$]+\(\)\?[\w$]+\(\):[\w$]+=[\w$]+\.setTimeout\(/,'减少动效或不可见时立即隐藏');
+  assert.match(board,/addEventListener\(`animationend`[\s\S]{0,220}`pk-metre-board-out`[\s\S]{0,120}\.includes\([\w$]+\.animationName\)&&[\w$]+\(\)/,'滑出后隐藏');
+  const fallback=/([\w$]+)=210[,;]/.exec(board);
+  assert.ok(fallback,'210ms fallback');
+  assert.match(board,new RegExp('setTimeout\\([\\w$]+,'+fallback[1].replaceAll('$','\\$')+'\\)'),'丢失事件也要收尾');
+  assert.match(board,/get isOpen\(\)\{return!!\([\w$]+&&![\w$]+\.hidden&&![\w$]+\.classList\.contains\(`is-leaving`\)\)\}/);
+  assert.match(data,/\.style\.setProperty\(`--mb-s`/,'声部条从上一次的位置长过去');
+  assert.match(data,/\.classList\.add\(`is-moving`\),[\w$]+\.style\.setProperty\(`--mb-dx`/,'「现在」那条线移过去');
+  assert.match(data,/!([\w$]+)&&([\w$]+)&&!\2\.has\([\w$]+\)\?`is-new`:``/,'新的小节淡入');
   const page=await homePage(t);
   const reveal=await page.evaluate(()=>({actual:document.querySelector('.pk-metre-prompt__text').style.getPropertyValue('--metre-reveal'),expected:(()=>{const home=__pinkieMetreHome,n=home.tokens(home.current.text).length;return Math.round(n*home.charDelay(n)+320)+'ms';})()}));
   assert.equal(reveal.actual,reveal.expected);
@@ -797,7 +803,8 @@ test('Metre 11-24 keys and backstage: one key language with every state in day a
   assert.deepEqual(seg, {'min-width':'0px','overflow-x':'hidden','overflow-y':'hidden','text-overflow':'ellipsis','line-height':'16px'}, '格子放不下时省略号，不挤出格子；行高装得下中文字头');
   assert.ok(rules.some(rule => rule.selector?.endsWith('.shell:not(.shell--nav-drawer-open) > .shell-nav-backdrop') && rule.decl?.display === 'none'), '收着的导航遮罩不占位置');
   assert.ok(rules.some(rule => rule.selector?.endsWith('[data-metre-board="overlay"] :is(.agent-chat__input, .pk-run, .pk-metre-cat--full)') && rule.decl?.visibility === 'hidden'), '浮层总谱打开时输入框让位');
-  assert.match(read(INJ + 'laolao-metre-board.js'), /page\.style\.bottom = 'var\(--metre-bs-room, 0px\)';/);
+  const {metreBoardSources}=await import('./helpers/native-metre-board.mjs');
+  assert.match((await metreBoardSources()).host,/\.style\.bottom=`var\(--metre-bs-room, 0px\)`/);
   // 第 5 条：日夜每一格字对底 ≥ 4.5:1、色块对底 ≥ 3:1
   const lum = (hex) => { const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
   const ratio = (x, y) => { const [hi, lo] = [lum(x), lum(y)].sort((m, n) => n - m); return (hi + 0.05) / (lo + 0.05); };

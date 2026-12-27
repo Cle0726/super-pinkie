@@ -177,15 +177,19 @@ test('改动行数和「在做什么」的说法', () => {
   assert.equal(describeTool('read', {path: 'C:\\a\\b.md'}), '读 b.md');
 });
 
-test('A5-2 前端只靠事件刷新：渲染文件没有轮询，已登记在页头', () => {
-  const src = fs.readFileSync(new URL('../ui/injections/laolao-metre-board-data.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(src, /setInterval|requestAnimationFrame/);
-  assert.match(src, /pinkie:gateway-event/);
-  assert.match(src, /1000 - \(Date\.now\(\) - lastAt\)/, '每秒最多一次');
-  assert.match(src, /连接断了，正在重连/);
+test('A5-2 前端只靠事件刷新：渲染文件没有轮询，已登记在页头', async () => {
+  const {metreBoardSources}=await import('./helpers/native-metre-board.mjs');
+  const {panel,data}=await metreBoardSources();
+  assert.doesNotMatch(panel+data,/setInterval|requestAnimationFrame/);
+  assert.match(data,/pinkie:gateway-event/);
+  const throttle=/([\w$]+)=1e3,/.exec(data);
+  assert.ok(throttle,'1000ms native read throttle');
+  assert.match(data,new RegExp('Math\\.max\\(0,'+throttle[1].replaceAll('$','\\$')+'-\\([\\w$]+\\(\\)-[\\w$]+\\)\\)'),'每秒最多一次');
+  assert.match(panel,/连接断了，正在重连/);
   const head = fs.readFileSync(new URL('../ui/injections/laolao-head.fragment.html', import.meta.url), 'utf8');
-  assert.ok(head.indexOf('laolao-metre-board-data.js') > head.indexOf('laolao-metre-board.js'), '数据脚本排在骨架后面');
+  assert.doesNotMatch(head,/laolao-metre-board(?:-data)?\.js/,'native host/data ownership');
 });
+
 test('看门狗：每个子会话和 Metre 都带最后一次动静的时间，上游重试时它不动', async t => {
   const {fire, rpc, busy, tick} = setup(t);
   fire('before_agent_run', {}, {sessionKey: PARENT});
