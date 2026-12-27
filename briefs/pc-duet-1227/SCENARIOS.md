@@ -49,3 +49,6 @@
 1. preview_only:true 先核对。两组字段对应中转和终点共四格。末端有冲突时不先写中转。
 2. 如已中断且回执含 resume_id，在原会话带相同窗口和映射，原样传回 resume_id 以及 preview_only:true，查看 reviewed 和 remaining。
 3. 经用户确认再续作：原参数与同一 resume_id，去掉 preview_only。已确认和曾经派发的格子必须与原值相同，不清空、不重发。断点只在原进程内短期有效；过期先重新核对，不把旧任务当新任务自动重跑。
+
+## 先查冲突，不把个人信息贴到聊天
+“把微信的三组字段经 WPS 转填到 QQ，先只看差异。” 核实三个目标、会话标签及字段对应关系后，使用 window_relay，传 preview_only:true。只有两窗口时使用 window_transfer。diff.rows 的 at 表示中转或目标，fieldIndex 从 1 开始。same 跳过，empty 只说明当前为空，conflict 请用户确认，unconfirmed 表示先前结果不一致，禁止再写。遇到失败不得根据不完整的回执继续。预览本身不授权写入。

@@ -153,3 +153,20 @@ test('after one confirmed SDK step another active sheet prevents the second writ
   assert.deepEqual(f.writes,[0]);
   assert.equal(f.dest[1],'');
 });
+
+test('read-only diff for two windows lists all positions, not their contents or reusable tokens',async()=>{
+  const f=fixture();
+  f.dest[0]=f.source[0];
+  const good=await f.run({preview_only:true});
+  assert.deepEqual(good.details.diff,{same:1,empty:1,conflicts:0,unconfirmed:0,rows:[
+    {at:'destination',fieldIndex:1,state:'same'},{at:'destination',fieldIndex:2,state:'empty'}]});
+  f.dest[0]='First private draft';
+  f.dest[1]='Second private draft';
+  const bad=await f.run({preview_only:true});
+  assert.equal(bad.isError,true);
+  assert.equal(bad.details.diff.conflicts,2);
+  assert.deepEqual(bad.details.diff.rows.map(r=>r.fieldIndex),[1,2]);
+  assert.match(bad.details.error,/目标第 1、2 组/);
+  assert.doesNotMatch(JSON.stringify([good,bad]),/Sample|private draft|Subject|Venue|Project|snapshot_id/);
+  assert.equal(f.writes.length,0);
+});

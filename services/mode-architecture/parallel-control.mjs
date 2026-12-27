@@ -193,6 +193,8 @@ function transferHint(text) {
   if(!/接力|转填|抄到|转抄|复制到|填到|填进|搬到|搬运|同步到|从.{1,30}(?:填写|填入)|跨(?:软件|窗口|应用).{0,20}(?:复制|填|传递)/.test(text))return '';
   const three=/接力|中转|再(?:从|把|转|填|抄)|然后(?:从|把|转|填|抄)/.test(text)&&
     (/微信|企微/.test(text)&&/QQ/i.test(text)&&/WPS|Excel/i.test(text)||/三个窗口|三窗口/.test(text));
+  if(!transferRisk.test(text)&&/只看差异|预览差异|对比差异|看(?:看)?哪.{0,8}冲突|列出冲突/.test(text))
+    return '仅在目标和字段已确认时用 '+(three?'window_relay':'window_transfer')+' 传 preview_only:true 做只读差异预览，按 diff.rows 的窗口和组号说明冲突，不回显原文、不执行写入。';
   if(three&&!transferRisk.test(text)&&/只预检|预检一下|先预检/.test(text))
     return '只用 window_relay 传 preview_only:true 核对三个窗口和字段对应关系，不写入、不发送。';
   if(noDraftWrite.test(text)||/只预检|预检一下|先预检|能不能|能否|可不可以|是否能|只想知道/.test(text))
@@ -518,6 +520,34 @@ function transferEdit(items,name) {
     throw Error('unsafe-edit');
   return e;
 }
+// A receipt may only disclose ordinal positions and comparison states.
+// Only call this after validating window identity, context, controls and
+// source values. Never carry over a previous snapshot after a failed read.
+function compareDestinations(baseline,groups,confirmed,pending,held){
+  const diff={same:0,empty:0,conflicts:0,unconfirmed:0,rows:[]};
+  groups.forEach((group,i)=>{
+    const at=groups.length===2&&i===0?'via':'destination';
+    group.forEach(({value},j)=>{
+      const pos=i*baseline.length+j;
+      const state=value===baseline[j]?'same':
+        held?.has(pos)||confirmed.has(pos)||pending===pos?'unconfirmed':
+        value===''?'empty':'conflict';
+      diff.rows.push({at,fieldIndex:j+1,state});
+      diff[state==='conflict'?'conflicts':state]++;
+    });
+  });
+  return diff;
+}
+function conflictReport(diff){
+  const issues=diff.rows.filter(r=>r.state==='conflict'||r.state==='unconfirmed');
+  if(!issues.length)return;
+  const labels=['via','destination'].map(role=>{
+    const numbers=issues.filter(r=>r.at===role).map(r=>r.fieldIndex);
+    return numbers.length?(role==='via'?'中转':'目标')+'第 '+numbers.join('、')+' 组':'';
+  }).filter(Boolean);
+  return {at:issues[0].at,fieldIndex:issues[0].fieldIndex,diff,
+    error:labels.join('，')+' 有冲突或回读不一致。停止操作，保留已有内容，不覆盖、不重发。'};
+}
 export async function windowTransfer(driver,args,end,signal,stage) {
   readArgs(args,['pid','window_id','window_title','context_label','source','mapping','preview_only']);
   const {pid,window_id,window_title,source,mapping,preview_only=false}=args;
@@ -542,17 +572,22 @@ export async function windowTransfer(driver,args,end,signal,stage) {
     return mapping.map(m=>transferEdit(items,m[key]));
   };
   const confirmed=new Set();
-  let baseline,pending=-1,filled=0,recovered=0;
-  const fail=error=>({ok:false,action:'window_transfer',error,filled,verified:confirmed.size,
+  const baseline=Array(mapping.length);
+  let pending=-1,filled=0,recovered=0;
+  const fail=(error,info)=>({ok:false,action:'window_transfer',error,filled,verified:confirmed.size,...info,
     recovered,mayHaveExecuted:pending>=0||filled>0,submitted:false});
   stage('locating','正在核对来源、目标和字段对应关系…');
   try{
     for(;;){
       // Read destination last: only its current token may be used.
       const from=await read(source,'from');
-      if(from.some(e=>e&&!safeTransferValue(e.value)))return fail('来源为空、不可完整读取或不是简单文本，停止转填。');
-      if(!baseline && from.every(Boolean))baseline=from.map(e=>e.value);
-      if(baseline && from.some((e,i)=>e && e.value!==baseline[i]))return fail('来源内容发生变化，已停止。只读核对两边，不重发。');
+      for(const [i,e] of from.entries()){
+        if(!e)continue;
+        const where={at:'source',fieldIndex:i+1};
+        if(!safeTransferValue(e.value))return fail('来源为空、不可完整读取或不是简单文本，停止转填。',where);
+        if(baseline[i]!==undefined&&e.value!==baseline[i])return fail('来源内容发生变化，已停止。只读核对两边，不重发。',where);
+        baseline[i]=e.value;
+      }
       const to=await read(destination,'to');
       if(from.includes(null)||to.includes(null)){
         if(recovered)return fail('缺少指定控件，已重新定位一次，停止转填。请核对字段名和窗口。');
@@ -561,17 +596,17 @@ export async function windowTransfer(driver,args,end,signal,stage) {
         await sleep(150,null,{signal:driver.cancel||signal});
         continue;
       }
-      if(to.some((e,i)=>e.value!==baseline[i] && (e.value!==''||confirmed.has(i))))
-        return fail('目标已有不同内容或已核对的字段发生变化，停止转填，不覆盖。');
+      const diff=compareDestinations(baseline,[to],confirmed,pending);
+      const conflict=conflictReport(diff);
+      if(conflict)return fail(conflict.error,conflict);
       if(pending>=0){
-        if(to[pending].value!==baseline[pending])return fail('写入未能回读确认，停止转填，不重复写入。');
         filled++;
         pending=-1;
       }
       to.forEach((e,i)=>{if(e.value===baseline[i])confirmed.add(i);});
       const index=to.findIndex(e=>e.value==='');
       if(preview_only || index<0)return {ok:true,action:'window_transfer',preview:preview_only,
-        filled,verified:confirmed.size,remaining:mapping.length-confirmed.size,recovered,submitted:false};
+        filled,verified:confirmed.size,remaining:mapping.length-confirmed.size,recovered,submitted:false,...(preview_only?{diff}:{})};
       stage('typing','正在后台转填第 '+(index+1)+' 个字段…');
       pending=index;
       const receipt=await run('run_steps',{pid,window_id,steps:[{tool:'set_value',
@@ -680,13 +715,11 @@ export async function windowRelay(driver,args,end,signal,stage,show=()=>{},owner
         at=0;column=-1;
         return fail('断点已过期或来源与中断时不同，停止接力。');
       }
-      for(const pos of positions){
-        at=roleOf(pos);column=pos%n;
-        const value=cells[at][column].value;
-        if(held.has(pos)&&value!==baseline[column])
-          return fail('上次已确认或派发的字段无法与原值核对，不重发。');
-        if(value!==baseline[column]&&(value!==''||confirmed.has(pos)||pending===pos))
-          return fail('草稿有冲突或回读不一致，停止接力，不覆盖。');
+      const diff=compareDestinations(baseline,cells.slice(1),confirmed,pending,held);
+      const conflict=conflictReport(diff);
+      if(conflict){
+        at=relayRoles.indexOf(conflict.at);column=conflict.fieldIndex-1;
+        return {...fail(conflict.error),diff};
       }
       if(pending>=0){filled++;pending=-1;}
       for(const pos of positions)
@@ -694,7 +727,7 @@ export async function windowRelay(driver,args,end,signal,stage,show=()=>{},owner
       const next=positions.find(pos=>!confirmed.has(pos));
       if(preview||next===undefined){
         if(!preview)follow(2);
-        return {ok:true,...receipt(),remaining:2*n-confirmed.size,...ticket?.complete(confirmed)};
+        return {ok:true,...receipt(),remaining:2*n-confirmed.size,...(preview?{diff}:{}),...ticket?.complete(confirmed)};
       }
       at=roleOf(next);column=next%n;
       if(order.at(-1)!==at)continue;

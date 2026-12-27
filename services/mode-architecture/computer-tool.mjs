@@ -50,6 +50,7 @@ const WINDOWS_GUIDE = [
   '微信、QQ 和 WPS 的 window_transfer / window_form 必须在对应窗口参数中带 context_label（用户指定的会话或工作表完整名称），来源也要。先用 window_probe 带 context_label 核对；无唯一活动标题、发生切换或无法确认就停，不改用低层动作，不发送。',
   '跨三个窗口传短文本用 window_relay：arguments 的顶层是终点，另给 source 和 via；三处各有 pid、window_id、window_title，微信/QQ/WPS 另带 context_label。单项三处各指定 field；多项改用 arguments.mapping:[{from,via,to}]，1–8 组字段名，不与 field 混用。preview_only:true 只读预检。一次核对全链路，先中转再到最终草稿，不覆盖、不发送，回读未确认停下。',
   '跨软件短文本转填 window_transfer：目标 pid、window_id、window_title 放 arguments，来源放 source:{pid,window_id,window_title}，mapping:[{from:"项目",to:"标题"}]。限用户指定的 1–8 对不同窗口非敏感普通 Edit，值不经过对话，不覆盖、不提交。preview_only:true 只预检。已有冲突、暂停或未确认时停下，勿重放。',
+  'window_transfer 与 window_relay 的 preview_only:true 仅预检，diff.rows 按 at（via 中转、destination 目标）和 fieldIndex（从 1 开始）列出 same 同值、empty 空白、conflict 有冲突、unconfirmed 旧写入未核实。冲突只说明组号与处理建议，不显示字段内容，不能换用低层工具覆盖。',
   'window_relay 返回 resume_id 表示存在未完成接力，断点仅在当前会话、同一驱动内暂存 15 分钟。先把 resume_id 加到原 arguments，传 preview_only:true 重新核对；reviewed:true 且用户确认后才带同一断点继续。缺失、冲突或过期不自动重发。',
   '填表模板 window_form：传入已核对的 pid、window_id、window_title 和 fields:[{name:"标题",value:"草稿"}]。精确定位空白 Edit，批量填写并回读；不覆盖已有内容，不提交，不能用于密码。',
   '4. 只操作已核对窗口内的控件或窗口截图坐标，禁止 target:desktop、前台回退、run_script、切换焦点、系统剪贴板。不主动启动软件，未打开时请用户先打开。',

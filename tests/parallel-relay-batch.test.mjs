@@ -168,3 +168,38 @@ test('cancellation after a dispatched write permits only reviewed continuation, 
   assert.equal(resumed.details.filled,3);
   assert.deepEqual(f.writes,[[1,0],[1,1],[2,0],[2,1]]);
 });
+
+test('batch preview and conflict receipts agree on all changed ordinals without exporting names or values',async()=>{
+  const f=fixture(3);
+  f.cells[1][0]='私有草稿';
+  f.cells[1][1]=f.cells[0][1];
+  f.cells[2][0]='用户草稿';
+  f.cells[2][2]='另外的内容';
+  for(const preview_only of [true,false]){
+    const result=await f.go({preview_only});
+    assert.equal(result.isError,true);
+    const {diff}=result.details;
+    assert.deepEqual([diff.same,diff.empty,diff.conflicts,diff.unconfirmed],[1,2,3,0]);
+    assert.deepEqual(diff.rows.map(r=>[r.at,r.fieldIndex,r.state]),[
+      ['via',1,'conflict'],['via',2,'same'],['via',3,'empty'],
+      ['destination',1,'conflict'],['destination',2,'empty'],['destination',3,'conflict']]);
+    assert.match(result.details.error,/中转第 1 组，目标第 1、3 组/);
+    assert.doesNotMatch(JSON.stringify(result),/示例值|草稿|另外的内容|Fixture|来源0|目标1|中转2/);
+    assert.deepEqual(f.writes,[]);
+  }
+  assert.equal(f.reads.length,6);
+  const hint=controlPlan('微信到WPS再到QQ三个窗口接力，只看差异','win32').hint;
+  assert.match(hint,/window_relay.*preview_only:true/);
+});
+
+test('cleared acknowledged fields are unconfirmed, not fillable; changed source discloses no old diff',async()=>{
+  const f=fixture(2,{after:()=>{throw Error('lost');}});
+  const {resume_id}=(await f.go()).details;
+  f.cells[1][0]='';
+  const result=await f.go({preview_only:true,resume_id});
+  assert.equal(result.details.diff.unconfirmed,1);
+  assert.equal(result.details.diff.rows[0].state,'unconfirmed');
+  f.cells[0][1]='新内容';
+  assert.equal((await f.go({preview_only:true,resume_id})).details.diff,undefined);
+  assert.equal(f.writes.length,1);
+});
