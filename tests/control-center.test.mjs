@@ -1234,10 +1234,13 @@ test('Pinkie mail bridge: classifies New-API English/Chinese emails, rewrites to
   const parsedEn = classifyNewApiMail(rawVerifEn);
   assert.deepEqual([parsedEn.kind, parsedEn.code, parsedEn.validityMinutes], ['verification', '842916', 10]);
   const mailEn = renderPinkieMail(parsedEn);
-  assert.equal(mailEn.fromName, '超级碧琪');
+  assert.equal(mailEn.fromName, 'Super Pinkie');
   assert.equal(mailEn.subject, '碧琪把入场暗号递过来啦 · 842916');
   assert.match(mailEn.text, /希望碧琪都能陪在你旁边，实实在在帮上忙/);
+  assert.match(mailEn.html, /4px double #c6ae89/);
+  assert.match(mailEn.html, /cid:pinkie-seal/);
   assert.match(mailEn.html, /842916/);
+  assert.ok(!mailEn.html.includes('超级碧琪'), 'brand name stays English Super Pinkie');
 
   // 2. 中文注册验证码 + 找回密码邮件识别与碧琪改写
   const rawVerifZh = [
@@ -1316,7 +1319,7 @@ test('Pinkie mail bridge: classifies New-API English/Chinese emails, rewrites to
   assert.match(okFlow[okFlow.length - 2], /^250 OK/);
   assert.equal(sent.length, 1);
   assert.deepEqual([sent[0].host, sent[0].port, sent[0].to, sent[0].fromName, sent[0].subject], [
-    'smtp.qq.com', 465, 'user@example.com', '超级碧琪', '碧琪把入场暗号递过来啦 · 842916',
+    'smtp.qq.com', 465, 'user@example.com', 'Super Pinkie', '碧琪把入场暗号递过来啦 · 842916',
   ]);
   // 密码加密落盘，绝不以明文存入 SQLite，也不从 getPublicConfig 泄出
   const rawDb = JSON.stringify(db.prepare('SELECT * FROM pinkie_mail_upstream').all());

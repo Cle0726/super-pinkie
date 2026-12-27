@@ -1,34 +1,106 @@
-// 超级碧琪定制发信与 SMTP 桥：
-// - 提供原汁原味「碧琪陪伴口吻」的注册验证码、找回密码、测试发信与通用通知邮件（暖米白圆角卡片 HTML + 纯文本双格式）
-// - 作为中转站（New-API）与真实上游 SMTP（如 QQ 邮箱 465）之间的本地鉴权格式化中继：
-//   New-API 照常生成与核验验证码/重置链接，经由本桥把英文/干巴巴模板改写成碧琪专属中文信件，再经 TLS 发往真实邮局。
+// Super Pinkie 定制发信与 SMTP 桥：
+// - 延续官网（cle0726.cv）雕版信笺 / 烫金双线框请柬美学（#fffcf5 象牙纸、4px double #c6ae89 双线框、红蜡封章、雕版花纹横线、宋体+衬线排版）
+// - 品牌与发件人统一使用英文 Super Pinkie，正文以中文「碧琪」陪伴口吻撰写（HTML 雕版信笺 + 纯文本双格式，内联 CID 高清蜡封与花纹图）
+// - 作为中转站（New-API）与真实上游 SMTP（如 QQ 邮箱 465）之间的本地鉴权格式化中继。
+import fs from 'node:fs';
 import net from 'node:net';
 import tls from 'node:tls';
 import crypto from 'node:crypto';
+import {fileURLToPath} from 'node:url';
 
 const b64 = value => Buffer.from(String(value ?? ''), 'utf8').toString('base64');
+const b64BufWrap = buf => Buffer.from(buf).toString('base64').replace(/.{76}/g, '$&\r\n');
 const b64Wrap = value => b64(value).replace(/.{76}/g, '$&\r\n');
-const mimeWord = value => `=?UTF-8?B?${b64(value)}?=`;
+const mimeWord = value => (/^[\x20-\x7e]+$/.test(value) ? value : `=?UTF-8?B?${b64(value)}?=`);
 const escHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
 export class MailError extends Error {}
 
-export const PINKIE_FROM_NAME = '超级碧琪';
+export const PINKIE_FROM_NAME = 'Super Pinkie';
 
-function pinkieCardHtml({badge = '超级碧琪 · Super Pinkie', lead, bodyHtml, companion = '', safety = '', signoff = '—— 碧琪 · Super Pinkie'}) {
+const DISPLAY_FONT = "Georgia, 'Cormorant', 'Times New Roman', serif";
+const SONG_FONT = "'Songti SC', STSong, 'Noto Serif CJK SC', 'Source Han Serif SC', SimSun, Georgia, serif";
+const BODY_FONT = "-apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', sans-serif";
+
+let cachedAssets = null;
+function loadMailAssets() {
+  if (cachedAssets) return cachedAssets;
+  const read = name => {
+    try { return fs.readFileSync(fileURLToPath(new URL(`./public/assets/${name}`, import.meta.url))); }
+    catch { return null; }
+  };
+  cachedAssets = {seal: read('mail-seal.png'), rule: read('mail-rule.png')};
+  return cachedAssets;
+}
+
+function pinkieStationeryHtml({kicker, heading, bodyHtml, companion = '', safety = '', signoff = '—— 碧琪 · Super Pinkie'}) {
+  const assets = loadMailAssets();
+  const sealBlock = assets.seal
+    ? `<div style="margin:0 0 12px;text-align:center;"><img src="cid:pinkie-seal" width="66" height="66" alt="Super Pinkie" style="display:inline-block;width:66px;height:66px;border:0;"></div>`
+    : '';
+  const ruleBlock = assets.rule
+    ? `<div style="margin:24px 0 20px;text-align:center;"><img src="cid:pinkie-rule" width="132" height="22" alt="" style="display:inline-block;width:132px;height:22px;border:0;opacity:0.9;"></div>`
+    : `<div style="margin:24px auto 20px;width:96px;border-top:1px solid #c6ae89;"></div>`;
+
   return `<!doctype html>
 <html lang="zh-CN">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;padding:24px 12px;background:#EAE4E3;color:#2B2025;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei','Helvetica Neue',sans-serif;line-height:1.7;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:520px;margin:0 auto;">
+<body style="margin:0;padding:0;background:#f3ede3;color:#2c2321;font-family:${BODY_FONT};-webkit-font-smoothing:antialiased;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:#f3ede3;">
     <tr>
-      <td style="background:#F5F1EF;border:1px solid #DFD4D7;border-radius:24px;padding:30px 26px;">
-        <div style="display:inline-block;padding:4px 12px;border-radius:999px;background:#4A1D33;color:#FFF7FA;font-size:12px;font-weight:600;letter-spacing:0.4px;">${escHtml(badge)}</div>
-        <p style="margin:18px 0 10px;font-size:18px;font-weight:700;color:#2B2025;">${escHtml(lead)}</p>
-        ${bodyHtml}
-        ${companion ? `<div style="margin:18px 0;padding:14px 16px;border-radius:16px;background:#EFE7E9;border-left:3px solid #B01F5B;font-size:14px;color:#4A1D33;">${escHtml(companion)}</div>` : ''}
-        ${safety ? `<p style="margin:14px 0 0;font-size:13px;color:#62555B;">${escHtml(safety)}</p>` : ''}
-        <p style="margin:20px 0 0;padding-top:14px;border-top:1px solid #E5DADE;font-size:13px;color:#62555B;font-weight:600;">${escHtml(signoff)}</p>
+      <td align="center" style="padding:36px 14px 40px;">
+        <!-- 外层象牙纸卡片（与官网 .invitation 一致） -->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background:#fffcf5;border:1px solid #d7c3a5;border-radius:2px;box-shadow:0 14px 36px rgba(115,70,37,0.08),0 2px 5px rgba(115,70,37,0.06);">
+          <tr>
+            <td style="padding:10px;">
+              <!-- 内层烫金双线请柬框（4px double #c6ae89） -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border:4px double #c6ae89;background:#fffcf5;">
+                <tr>
+                  <td style="padding:34px 32px 30px;">
+                    ${sealBlock}
+                    <!-- 英文衬线品牌标 Super Pinkie -->
+                    <div style="text-align:center;font-family:${DISPLAY_FONT};font-size:24px;font-weight:500;letter-spacing:-0.01em;color:#2c2321;line-height:1.15;">
+                      Super <em style="font-style:italic;color:#822744;font-weight:500;">Pinkie</em>
+                    </div>
+                    <!-- 菱形装饰眉标 -->
+                    <div style="margin:8px 0 24px;text-align:center;font-size:11px;font-weight:500;letter-spacing:0.18em;color:#965c3b;text-transform:uppercase;">
+                      &#9670;&nbsp;&nbsp;${escHtml(kicker)}&nbsp;&nbsp;&#9670;
+                    </div>
+
+                    <div style="border-top:1px solid #e6dccb;margin:0 0 24px;"></div>
+
+                    <!-- 宋体主标题 -->
+                    <h1 style="margin:0 0 12px;font-family:${SONG_FONT};font-size:21px;font-weight:600;line-height:1.5;letter-spacing:0.04em;color:#2c2321;text-align:center;">
+                      ${escHtml(heading)}
+                    </h1>
+
+                    ${bodyHtml}
+
+                    ${ruleBlock}
+
+                    ${companion ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 18px;">
+                      <tr>
+                        <td style="background:#faf5eb;border-left:2px solid #c6ae89;padding:14px 18px;font-family:${SONG_FONT};font-size:15px;line-height:1.85;letter-spacing:0.03em;color:#2c2321;">
+                          ${escHtml(companion)}
+                        </td>
+                      </tr>
+                    </table>` : ''}
+
+                    ${safety ? `<p style="margin:0 0 20px;font-size:12.5px;line-height:1.8;color:#655c55;">${escHtml(safety)}</p>` : ''}
+
+                    <div style="padding-top:14px;border-top:1px solid #e6dccb;text-align:right;font-family:${SONG_FONT};font-size:13.5px;letter-spacing:0.04em;color:#655c55;">
+                      ${escHtml(signoff)}
+                    </div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+        <!-- 页脚落款 -->
+        <p style="margin:16px 0 0;font-family:${DISPLAY_FONT};font-size:12px;letter-spacing:0.12em;color:#8a7b6e;text-align:center;">
+          Super Pinkie &middot; <a href="https://cle0726.cv/" style="color:#8a7b6e;text-decoration:none;">cle0726.cv</a>
+        </p>
       </td>
     </tr>
   </table>
@@ -59,13 +131,19 @@ export function renderPinkieMail({kind = 'generic', code = '', resetUrl = '', va
       '',
       signoff,
     ].join('\n');
-    const html = pinkieCardHtml({
-      lead: '哈喽！欢迎来碧琪这里串门。',
-      bodyHtml: `<p style="margin:0 0 16px;font-size:15px;color:#3D3036;">门牌号碧琪已经擦亮了，把这串 6 位入场暗号填回去，门就开啦：</p>
-        <div style="margin:16px 0;padding:16px 20px;border-radius:18px;background:#FFF7FA;border:1px dashed #B01F5B;text-align:center;">
-          <span style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:30px;font-weight:800;letter-spacing:6px;color:#4A1D33;">${escHtml(cleanCode)}</span>
-        </div>
-        <p style="margin:0;font-size:14px;color:#62555B;">这颗小糖 ${mins} 分钟后就会化掉，趁新鲜用哦。</p>`,
+    const html = pinkieStationeryHtml({
+      kicker: 'INVITATION · 入场暗号',
+      heading: '哈喽！欢迎来碧琪这里串门',
+      bodyHtml: `<p style="margin:0 0 22px;font-size:15px;line-height:1.85;color:#655c55;text-align:center;">门牌号碧琪已经擦亮了，把这串 6 位入场暗号填回去，门就开啦：</p>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 18px;">
+          <tr>
+            <td align="center" style="background:#fbf8f1;border-top:1px solid #d7c3a5;border-bottom:1px solid #d7c3a5;padding:22px 16px 20px;">
+              <div style="font-size:11px;letter-spacing:0.18em;color:#965c3b;margin:0 0 10px;">VERIFICATION CODE &middot; 有效期 ${mins} 分钟</div>
+              <div style="font-family:'Times New Roman',Georgia,ui-monospace,serif;font-variant-numeric:lining-nums tabular-nums;font-size:38px;font-weight:600;letter-spacing:10px;padding-left:10px;color:#822744;line-height:1.1;">${escHtml(cleanCode)}</div>
+            </td>
+          </tr>
+        </table>
+        <p style="margin:0;font-size:13.5px;line-height:1.8;color:#655c55;text-align:center;">这颗小糖 ${mins} 分钟后就会化掉，趁新鲜用哦。</p>`,
       companion,
       safety,
       signoff,
@@ -91,13 +169,14 @@ export function renderPinkieMail({kind = 'generic', code = '', resetUrl = '', va
       '',
       signoff,
     ].join('\n');
-    const html = pinkieCardHtml({
-      lead: '密码这种东西本来就爱跟人捉迷藏，没事的。',
-      bodyHtml: `<p style="margin:0 0 18px;font-size:15px;color:#3D3036;">点下面这个按钮，就能直接换一把只属于你的新密码：</p>
-        <div style="margin:18px 0;text-align:center;">
-          <a href="${escHtml(safeUrl)}" style="display:inline-block;padding:13px 28px;border-radius:999px;background:#4A1D33;color:#FFF7FA;text-decoration:none;font-size:15px;font-weight:700;">去换一把新密码</a>
+    const html = pinkieStationeryHtml({
+      kicker: 'PASSWORD RESET · 配一把新钥匙',
+      heading: '密码本来就爱捉迷藏，没事的',
+      bodyHtml: `<p style="margin:0 0 24px;font-size:15px;line-height:1.85;color:#655c55;text-align:center;">点下面这个按钮，就能直接换一把只属于你的新密码：</p>
+        <div style="margin:0 0 20px;text-align:center;">
+          <a href="${escHtml(safeUrl)}" style="display:inline-block;padding:13px 34px;border-radius:36px;background:#822744;color:#fbf8f1;text-decoration:none;font-size:15px;font-weight:500;letter-spacing:0.06em;">去换一把新密码</a>
         </div>
-        <p style="margin:10px 0 0;font-size:12px;color:#62555B;word-break:break-all;">按钮点不动的话，直接复制这条链接打开：<br><a href="${escHtml(safeUrl)}" style="color:#B01F5B;">${escHtml(safeUrl)}</a></p>`,
+        <p style="margin:0;font-size:12px;line-height:1.75;color:#8a7b6e;text-align:center;word-break:break-all;">按钮点不动的话，也可以直接复制链接打开：<br><a href="${escHtml(safeUrl)}" style="color:#822744;text-decoration:underline;">${escHtml(safeUrl)}</a></p>`,
       companion,
       safety,
       signoff,
@@ -106,31 +185,33 @@ export function renderPinkieMail({kind = 'generic', code = '', resetUrl = '', va
   }
 
   if (kind === 'test') {
-    const subject = '信箱擦亮啦 · 超级碧琪发信测试';
+    const subject = '信箱擦亮啦 · Super Pinkie 发信测试';
     const body = '信箱擦亮啦！碧琪的送信通道已经接通，接下来新朋友就能收到碧琪亲手递过去的验证码咯。';
     const signoff = '—— 碧琪 · Super Pinkie';
     return {
       fromName: PINKIE_FROM_NAME,
       subject,
       text: `${body}\n\n${signoff}`,
-      html: pinkieCardHtml({
-        lead: '信箱擦亮啦！',
-        bodyHtml: `<p style="margin:0;font-size:15px;color:#3D3036;">${escHtml(body)}</p>`,
+      html: pinkieStationeryHtml({
+        kicker: 'POST OFFICE · 发信测试',
+        heading: '信箱擦亮啦！',
+        bodyHtml: `<p style="margin:0;font-size:15px;line-height:1.85;color:#655c55;text-align:center;">${escHtml(body)}</p>`,
         signoff,
       }),
     };
   }
 
-  const subject = String(rawSubject || '来自超级碧琪的消息').trim();
+  const subject = String(rawSubject || '来自 Super Pinkie 的消息').trim();
   const cleanText = String(rawText || '').trim() || '碧琪给你带了一条来自 Super Pinkie 的新通知。';
   const signoff = '—— 碧琪 · Super Pinkie';
-  const paragraphs = cleanText.split(/\n{2,}/).map(p => `<p style="margin:0 0 12px;font-size:15px;color:#3D3036;">${escHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
+  const paragraphs = cleanText.split(/\n{2,}/).map(p => `<p style="margin:0 0 12px;font-size:15px;line-height:1.85;color:#655c55;">${escHtml(p).replace(/\n/g, '<br>')}</p>`).join('');
   return {
     fromName: PINKIE_FROM_NAME,
     subject,
     text: `${cleanText}\n\n${signoff}`,
-    html: pinkieCardHtml({
-      lead: subject,
+    html: pinkieStationeryHtml({
+      kicker: 'DISPATCH · 通知',
+      heading: subject,
       bodyHtml: paragraphs,
       signoff,
     }),
@@ -221,7 +302,6 @@ export function classifyNewApiMail(rawMessage) {
 
 function buildMimeMessage({from, fromName = PINKIE_FROM_NAME, to, subject, text, html}) {
   const domain = String(from).split('@')[1] || 'pinkie.local';
-  const boundary = `pinkie_${crypto.randomBytes(12).toString('hex')}`;
   const cleanFromName = String(fromName || '').replace(/[\r\n<>"]/g, '').trim();
   const fromHeader = cleanFromName ? `${mimeWord(cleanFromName)} <${from}>` : `<${from}>`;
   const parts = [
@@ -232,32 +312,58 @@ function buildMimeMessage({from, fromName = PINKIE_FROM_NAME, to, subject, text,
     `Message-ID: <${Date.now()}.${crypto.randomBytes(6).toString('hex')}@${domain}>`,
     'MIME-Version: 1.0',
   ];
-  if (html) {
+
+  if (!html) {
+    parts.push('Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: base64', '', b64Wrap(text || ''), '.');
+    return parts.join('\r\n');
+  }
+
+  const assets = loadMailAssets();
+  const inlineImages = [];
+  if (html.includes('cid:pinkie-seal') && assets.seal) inlineImages.push({cid: 'pinkie-seal', filename: 'seal.png', data: assets.seal});
+  if (html.includes('cid:pinkie-rule') && assets.rule) inlineImages.push({cid: 'pinkie-rule', filename: 'rule.png', data: assets.rule});
+
+  const altBoundary = `pinkie_alt_${crypto.randomBytes(10).toString('hex')}`;
+  const altBlock = [
+    `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+    '',
+    `--${altBoundary}`,
+    'Content-Type: text/plain; charset=utf-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    b64Wrap(text || ''),
+    `--${altBoundary}`,
+    'Content-Type: text/html; charset=utf-8',
+    'Content-Transfer-Encoding: base64',
+    '',
+    b64Wrap(html),
+    `--${altBoundary}--`,
+  ];
+
+  if (!inlineImages.length) {
+    parts.push(...altBlock, '.');
+    return parts.join('\r\n');
+  }
+
+  const relBoundary = `pinkie_rel_${crypto.randomBytes(10).toString('hex')}`;
+  parts.push(
+    `Content-Type: multipart/related; boundary="${relBoundary}"`,
+    '',
+    `--${relBoundary}`,
+    ...altBlock,
+  );
+  for (const img of inlineImages) {
     parts.push(
-      `Content-Type: multipart/alternative; boundary="${boundary}"`,
-      '',
-      `--${boundary}`,
-      'Content-Type: text/plain; charset=utf-8',
+      `--${relBoundary}`,
+      `Content-Type: image/png; name="${img.filename}"`,
       'Content-Transfer-Encoding: base64',
+      `Content-ID: <${img.cid}>`,
+      `Content-Disposition: inline; filename="${img.filename}"`,
       '',
-      b64Wrap(text || ''),
-      `--${boundary}`,
-      'Content-Type: text/html; charset=utf-8',
-      'Content-Transfer-Encoding: base64',
-      '',
-      b64Wrap(html),
-      `--${boundary}--`,
-      '.',
-    );
-  } else {
-    parts.push(
-      'Content-Type: text/plain; charset=utf-8',
-      'Content-Transfer-Encoding: base64',
-      '',
-      b64Wrap(text || ''),
-      '.',
+      b64BufWrap(img.data),
     );
   }
+  parts.push(`--${relBoundary}--`, '.');
   return parts.join('\r\n');
 }
 
@@ -306,7 +412,7 @@ export async function sendTest({host, port, account, password, from, to}, opts) 
   return sendSmtpMail({host, port, account, password, from, fromName: mail.fromName, to, subject: mail.subject, text: mail.text, html: mail.html}, opts);
 }
 
-// ── 本地鉴权 SMTP 格式化桥：接住 New-API 发出的系统邮件，改写成碧琪专属中文信件再经真实 SMTP 发走 ──
+// ── 本地鉴权 SMTP 格式化桥：接住 New-API 发出的系统邮件，改写成 Super Pinkie 雕版信笺再经真实 SMTP 发走 ──
 const MAX_BRIDGE_BYTES = 256 * 1024;
 const deriveKey = secret => crypto.createHash('sha256').update(`pinkie-mail:${secret}`).digest();
 
