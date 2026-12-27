@@ -160,7 +160,7 @@ export function searchCode(root, {query = '', regex = false, caseSensitive = fal
     if (matches.length) groups.push({file: full, matches});
   }
   const result = {mode: 'content', query: text, results: groups, total, files: filesWithHits, scanned, truncated: total > shown, timedOut: Date.now() > deadline};
-  if (!total) result.hint = noHitHint(root, {text, regex, caseSensitive, glob, sub});
+  if (!total && !result.timedOut) result.hint = noHitHint(root, {text, regex, caseSensitive, glob, sub, deadline});
   else if (result.truncated) result.hint = `一共 ${total} 处，只列了前 ${shown} 处。用 glob（如 "*.py"）或 path（子目录）缩小范围，或者把 query 写得更具体。`;
   return result;
 }
@@ -188,13 +188,18 @@ function searchOneFile(root, file, {text, regex, caseSensitive, max, context}) {
 }
 
 // 搜不到时不只说「没有」：试一下拆词，告诉它下一步换什么。
-function noHitHint(root, {text, regex, caseSensitive, glob, sub}) {
+function noHitHint(root, {text, regex, caseSensitive, glob, sub, deadline}) {
   const tips = [];
   const words = text.split(/[\s_\-.:/\\]+/).filter(word => word.length >= 2);
   if (!regex && words.length > 1) {
     const found = [];
-    for (const word of words.slice(0, 4)) {
-      try { const r = searchCode(root, {query: word, glob, path: sub, max: 1, timeoutMs: 1500}); if (r.total) found.push(`「${word}」${r.total} 处`); } catch {}
+    for (const word of [...new Set(words)].slice(0, 4)) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) break;
+      try {
+        const r = searchCode(root, {query: word, glob, path: sub, caseSensitive, max: 1, timeoutMs: Math.min(1500, remaining)});
+        if (r.total) found.push(`「${word}」${r.timedOut ? '至少' : ''}${r.total} 处`);
+      } catch {}
     }
     if (found.length) tips.push(`整句没有，但拆开搜有：${found.join('、')}——换成其中一个词再搜`);
   }
@@ -267,9 +272,11 @@ export function outlineFile(root, file, {max = 200} = {}) {
 
 // 把结果写成模型好读的几行文字（比一大坨 JSON 省字，也不容易读错行号）。
 export function formatResult(result) {
+  const timeout = '项目很大，没搜完就到时间了；不能据此判断不存在。需要继续时用 path 指到具体子目录。';
+  if (result.timedOut && !result.total) return timeout;
   if (result.mode === 'files') {
     if (!result.files.length) return '没找到这样的文件。换个词，或者用通配写法（*.py、src/**/*.ts）。依赖目录和生成物不在范围里。';
-    return [`找到 ${result.total} 个文件${result.truncated ? `（只列前 ${result.files.length} 个）` : ''}：`, ...result.files].join('\n');
+    return [`找到 ${result.total} 个文件${result.truncated ? `（只列前 ${result.files.length} 个）` : ''}：`, ...result.files, ...(result.timedOut ? [timeout] : [])].join('\n');
   }
   if (result.mode === 'outline') {
     const head = `${result.file}（共 ${result.lines} 行）`;
@@ -287,7 +294,7 @@ export function formatResult(result) {
     }
   }
   if (result.hint) out.push(`\n${result.hint}`);
-  if (result.timedOut) out.push('\n项目很大，没搜完就到时间了；用 path 指到一个子目录再搜。');
+  if (result.timedOut) out.push('\n' + timeout);
   return out.join('\n');
 }
 
