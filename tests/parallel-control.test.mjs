@@ -473,3 +473,18 @@ test('dates and links keep literal evidence and do not click, submit, or follow 
   assert.equal((await run('dates')).handoff,true);
   assert.deepEqual(calls,['tab','tab','tab','tab']);
 });
+
+test('relay after pause requires new observations of all three windows',async t=>{
+  const {live,halo,say}=fixture();t.after(()=>halo.close());
+  await live.gate('computer',read,'s','init');
+  say('visible');say('pause');say('resume');
+  const source={...other,window_title:'source'},via={...other,window_id:85,window_title:'via'};
+  const params={action:'window_relay',arguments:{...target,window_title:'target',source,via}};
+  for(const args of [params.arguments,source,via]){
+    assert.match(await live.gate('computer',params,'s','relay'),/重新查看/);
+    const check={action:'get_window_state',arguments:args};
+    await live.gate('computer',check,'s','fresh');
+    live.finished('computer','s',check,true,{observed:{pid:args.pid,window_id:args.window_id,title:args.window_title}},'fresh');
+  }
+  assert.equal(await live.gate('computer',params,'s','relay'),undefined);
+});

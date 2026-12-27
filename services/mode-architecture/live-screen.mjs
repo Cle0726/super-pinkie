@@ -31,7 +31,7 @@ function activityFor(tool, params) {
   }
   const action=params.action;
   if (action==='window_wait') return 'waiting';
-  if (action==='window_transfer') return 'locating';
+  if (action==='window_transfer'||action==='window_relay') return 'locating';
   if (action==='window_probe') return 'verifying';
   if (action==='window_find' || action==='list_windows' || action==='window_form' || params.arguments?.window_title) return 'locating';
   if (['verify_state','window_status'].includes(action)) return 'verifying';
@@ -64,6 +64,7 @@ function stepSummary(tool, params = {}) {
     if (action === 'window_probe') return '核对按钮和字段';
     if (action === 'window_wait') return '等待窗口状态变化';
     if (action === 'window_status') return '核对窗口进度';
+    if (action === 'window_relay') return args.preview_only?'预检三个窗口':'跨软件接力并核对草稿';
     if (action === 'window_transfer') return args.preview_only?'预检跨窗口字段':'后台转填并核对草稿';
     if (action === 'window_form') return '填写并核对空白字段';
     if (action === 'verify_state') return '核验结果';
@@ -269,7 +270,11 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
         return true;
       };
       if (!fresh(params.arguments)) return false;
-      if (params.action==='window_transfer') {
+      if (params.action==='window_transfer'||params.action==='window_relay') {
+        if(params.action==='window_relay'){
+          const via=params.arguments?.via;
+          if(!via?.window_title||seen.get(pair(via))?.title!==via.window_title)return false;
+        }
         const source=params.arguments?.source;
         return !!source && seen.get(pair(source))?.title===source.window_title &&
           latest.title===params.arguments.window_title && !!source.window_title && !!latest.title;
