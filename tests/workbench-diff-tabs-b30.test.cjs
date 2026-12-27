@@ -2,23 +2,22 @@
 // 窄的时候连文件名都被截掉；标签多到挤出标签栏时也没有任何提示，看不出右边还有标签。
 // 改法：差异标签拆成文件名（不缩）+ 比较说明（先缩、带省略号），全称在 title；标签栏溢出时被挤出的一头淡出，
 // 并露出「全部标签」键，点开列出所有标签。
-// 这里从源码取出真的 renderTabs() / updateTabsOverflow()，用一个很小的假 DOM 跑。
+// 从已编译内核提取真实 renderTabsBar / updateTabsOverflow，用同样的隔离假 DOM 跑。
 // 反例：把拆分那一行换回原来的整串标签，文件名和说明又回到同一个 span；把溢出判断去掉，挤出去时没有提示。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-
-const root = path.join(__dirname, '..');
-const source = fs.readFileSync(path.join(root, 'ui/injections/laolao-workbench.js'), 'utf8');
-const slice = (start, end) => { const i = source.indexOf(start); assert.ok(i >= 0, `源码里找不到 ${start}`); const j = source.indexOf(end, i); assert.ok(j > i, `源码里找不到 ${end}`); return source.slice(i, j); };
-const overflowFn = slice('  function updateTabsOverflow() {', '  tabsList.addEventListener(');
-const renderFn = slice('  function renderTabs() {', '  function renderCrumbs() {');
+const {workbenchEntry,workbenchCore}=require('./helpers/native-workbench-theme.cjs');
+let source, native;
+test.before(async()=>{source=await workbenchEntry();native=workbenchCore(source);});
+const exactReplace=(value,from,to)=>{
+  assert.equal(value.split(from).length,2,'unique actual compiled mutation anchor');
+  return value.replace(from,to);
+};
 
 class Node {
   constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.dataset = {}; this.title = ''; this.textContent = ''; this.hidden = false; this.className = ''; this.scrollWidth = 0; this.clientWidth = 0; this.scrollLeft = 0;
     const self = this; this.classList = {toggle(c, on) { const s = new Set(self.className.split(' ').filter(Boolean)); if (on === undefined) on = !s.has(c); on ? s.add(c) : s.delete(c); self.className = [...s].join(' '); }, add(c) { this.toggle(c, true); }, contains(c) { return self.className.split(' ').includes(c); }}; }
+  get childNodes() {return this.children;}
   append(...n) { this.children.push(...n.filter(Boolean)); }
   replaceChildren(...n) { this.children = []; for (const x of n) x && x.tag === '#frag' ? this.children.push(...x.children) : x && this.children.push(x); }
   setAttribute(k, v) { this.attrs[k] = v; }
@@ -28,20 +27,17 @@ class Node {
 
 // held：R5 ② 回合中临时只读的文件（路径 → 提示），和源码里 heldOf() 同一个查法；默认没有文件被扣着。
 function run(tabs, active, transform = (s) => s, held = {}) {
-  const tabsList = new Node('div'), tabsMore = new Node('button'), tabsBar = new Node('div'), tabsActions = new Node('div');
-  tabsMore.hidden = true;
-  const el = (tag, cls, text) => { const n = new Node(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
-  const ctx = {
-    state: {tabs, active, git: null, panelOpen: false}, tabsList, tabsMore, tabsBar, tabsActions, actTerminal: new Node('button'),
-    el, icon: (name, cls) => el('i', 'codicon codicon-' + name + (cls ? ' ' + cls : '')), fileIcon: () => el('i', 'file'),
-    button: (name, title, _fn, cls = 'pk-wb-icon') => { const b = el('button', cls); b.title = title; return b; },
-    keyLabel: (k) => k, absolute: (p) => '/root/' + p, fileLocation: (p) => ({relative: p, name: p}), dirname: (p) => p.split('/').slice(0, -1).join('/'),
-    closeTab() {}, activate() {}, pinTab() {}, showMenu() {}, openDiff() {}, previewInBrowser() {},
-    findTab: (p) => tabs.find((t) => t.path === p), window: {__pinkieWorkbench: {}},
-    heldOf: (p) => (p ? held[p] || held['/root/' + p] || '' : ''),
-    document: {createDocumentFragment: () => new Node('#frag')},
-  };
-  vm.runInNewContext(transform(overflowFn + renderFn) + '\nrenderTabs();', ctx);
+  const tabsList=new Node('div'),tabsMore=new Node('button');
+  tabsMore.hidden=true;
+  const api=workbenchCore(source,transform);
+  const ctx={tabsList,tabsMore,api};
+  api.renderTabsBar(tabsList,{
+    doc:{createElement:tag=>new Node(tag)},state:{root:'/root',tabs,active},platform:{isMac:false},
+    iconBaseUrl:'/',iconMap:null,heldOf:p=>p?held[p]||held['/root/'+p]||'':'',
+    onActivate(){},onPin(){},onClose(){},onCloseOthers(){},onCloseToRight(){},onCloseSaved(){},
+    onCopyPath(){},onRevealInExplorer(){},onShowTabContextMenu(){},trailingActions:()=>[],
+  });
+  api.updateTabsOverflow(tabsList,tabsMore);
   return ctx;
 }
 const spans = (tabNode) => tabNode.children.filter((c) => c.tag === 'span').map((c) => ({cls: c.className, text: c.textContent}));
@@ -83,12 +79,12 @@ test('B30 文件名带全角括号：文件名整段留着，只拆最后一对�
 });
 
 test('B30 反例：换回原来的非贪婪正则，带全角括号的文件名被拆错', () => {
-  const ctx = run([PAREN], PAREN.path, (s) => s.replace('/^(.*)（([^（）]+)）$/', '/^(.*?)（(.+)）$/'));
+  const ctx = run([PAREN], PAREN.path, s => exactReplace(s, '/^(.*)（([^（）]+)）$/', '/^(.*?)（(.+)）$/'));
   assert.deepEqual(spans(ctx.tabsList.children[0]), [{cls: 'pk-wb-tab__label', text: '报告'}, {cls: 'pk-wb-tab__vs', text: '终稿）.md（上次提交 ↔ 现在'}]);
 });
 
 test('B30 反例：换回整串标签，文件名和说明又挤在同一个 span 里', () => {
-  const ctx = run(DIFFS.slice(0, 1), 'diff:README.md', (s) => s.replace("/^(.*)（([^（）]+)）$/.exec(tab.title || '')", 'null'));
+  const ctx = run(DIFFS.slice(0, 1), 'diff:README.md', s=>{const anchor=native.renderTabsBar.toString().match(/\/\^\(\.\*\)（\(\[\^（）\]\+\)）\$\/\.exec\([\w$]+\.title\?\?``\)/)?.[0];assert.ok(anchor,'compiled diff title match expression');return exactReplace(s,anchor,'null');});
   assert.deepEqual(spans(ctx.tabsList.children[0]), [{cls: 'pk-wb-tab__label', text: 'README.md（上次提交 ↔ 现在）'}]);
 });
 
@@ -111,7 +107,7 @@ function overflowState(scrollWidth, clientWidth, scrollLeft, transform) {
   const tabs = [{path: 'a.js', name: 'a.js', kind: 'text', pinned: true}];
   const ctx = run(tabs, 'a.js', transform);
   Object.assign(ctx.tabsList, {scrollWidth, clientWidth, scrollLeft});
-  vm.runInNewContext('updateTabsOverflow();', ctx);
+  ctx.api.updateTabsOverflow(ctx.tabsList,ctx.tabsMore);
   return {start: ctx.tabsList.classList.contains('is-clip-start'), end: ctx.tabsList.classList.contains('is-clip-end'), more: !ctx.tabsMore.hidden};
 }
 
@@ -123,6 +119,6 @@ test('B30 标签栏溢出：被挤出的一头淡出，并露出「全部标签�
 });
 
 test('B30 反例：去掉溢出判断，挤出去时没有任何提示', () => {
-  const s = overflowState(900, 400, 0, (src) => src.replace('tabsList.scrollWidth - tabsList.clientWidth > 1', 'false'));
+  const s = overflowState(900, 400, 0, src=>{const fn=native.updateTabsOverflow.toString();const anchor=fn.match(/([\w$]+)\.scrollWidth-\1\.clientWidth>1/)?.[0];assert.ok(anchor,'compiled overflow predicate');return exactReplace(src,fn,exactReplace(fn,anchor,'false'));});
   assert.deepEqual(s, {start: false, end: false, more: false});
 });
