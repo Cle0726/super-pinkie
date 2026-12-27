@@ -490,7 +490,7 @@ function registerPhoneDesk(api, store, allowed) {
     const book = phoneTasksFor(root), account = book?.account();
     const ctx = book?.forSession(session,withUsage);
     return {
-      account, tracks:ctx?.tracks, usage:ctx?.usage,
+      account, tracks:ctx?.taskFor, usageFor:ctx?.usageFor, usage:ctx?.usage,
       visible(item, version) {
         if (version.account && version.account !== account) return false;
         return version.sessionKey === session || Boolean(ctx?.match(item,version));
@@ -568,10 +568,18 @@ function registerPhoneDesk(api, store, allowed) {
         v:version.v, at:version.ts, run:version.runId || '', ready:Boolean(version.snapshot && version.size > 0 && version.size <= LIMITS.snapshotBytes && fs.existsSync(version.snapshot)), sha:version.sha256});
     }
     const latest = files.sort((a,b) => b.at - a.at).slice(0, 60);
+    // The ledger includes the phone, its workers and the final summary.
+    // Only the newest visible row for each task carries its whole-task total.
+    const labelled = new Set();
     const tasks = [...turns.values()].reverse()
       .filter(row => (!row.account || row.account === access.account)
         && (row.session === session || access.tracks?.(row.session,row.id)))
-      .slice(0, 20).map(({session: _, account, action, ...row}) => {
+      .slice(0, 20).map(({session: key, account, action, ...row}) => {
+        const usage = access.usageFor?.(key,row.id);
+        if (usage && !labelled.has(usage.id)) {
+          labelled.add(usage.id);
+          row.taskUsage = usage;
+        }
         // Avoid indistinguishable "done" rows without retaining user prompts.
         const file = latest.find(item => item.run === row.id);
         if (row.state !== 'running') {
