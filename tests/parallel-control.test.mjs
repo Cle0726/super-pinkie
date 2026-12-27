@@ -196,6 +196,30 @@ test('a prolonged missing foreground never authorizes an action',async t=>{
   say('check 1 switching');
   assert.equal(await denied,false);
 });
+test('UIA placeholder: only one read-only retry on the same target, never a write or stale result',async t=>{
+  const {halo,say}=fixture();t.after(()=>halo.close());
+  const calls=[];
+  const placeholder="(The UIA provider for hwnd 0x54, class 'HwndWrapper[demo]', did not answer. Refresh the window state for controls.)";
+  const child=Object.assign(new EventEmitter(),{kill(){},send(job){
+    calls.push(job);
+    const tree=calls.length===2 || calls.length===6 ? '- Text "ready"' : placeholder;
+    const bound=calls.length===6 ? other : target;
+    this.emit('message',{id:job.id,result:{data:{...bound,tree_markdown:tree}}});
+  }});
+  const worker=startWorker({root:'test',pointer:true,holdBetweenCalls:false,halo,forkImpl:()=>child});
+  t.after(()=>worker.stop());
+  halo.acquire('test');say('visible');
+  const job={op:'tool',tool:'get_window_state',args:{...target,include_screenshot:false}};
+  assert.equal((await worker.run(job)).data.tree_markdown,'- Text "ready"');
+  assert.equal((await worker.run(job)).isError,true,'do not retry twice');
+  assert.equal((await worker.run(job)).isError,true,'replaced target');
+  assert.equal((await worker.run(job,{timeoutMs:200})).isError,true,'respect budget');
+  const pending=worker.run(job);
+  await new Promise(r=>setTimeout(r,20));worker.stop();
+  await assert.rejects(pending,/中断/);
+  assert.equal(calls.length,8);
+  assert.ok(calls.every(c=>c.tool===job.tool && c.args.pid===target.pid && c.args.window_id===target.window_id && !c.args.include_screenshot));
+});
 test('renderer readiness, pause while waiting, target guard and renderer exit fail closed',async t=>{
   const {halo,say,proc,interrupts,lines}=fixture();t.after(()=>halo.close());
   let sent=0;

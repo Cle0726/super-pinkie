@@ -161,7 +161,7 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
     const gone = () => { if (child === proc) { invalidateWorker(); child = null; drop('画面组件意外退出，请重试。'); releaseDriver({immediate: false}); } };
     proc.on('exit', gone); proc.on('error', gone);
   }
-  async function run(job, {timeoutMs: limit = timeoutMs, signal} = {}) {
+  async function dispatch(job, {timeoutMs: limit = timeoutMs, signal} = {}) {
     if (signal?.aborted) throw plain('操作已取消。');
     const needsHalo = pointer && job.op === 'tool' && !['list_tools','describe_tool','get_guide'].includes(job.tool);
     if (needsHalo && !holdBetweenCalls) job={...job,args:parallelArgs(job.tool,job.args||{})};
@@ -194,6 +194,31 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
       waiting.set(id, entry);
       child.send({id, ...job, ...(useHalo ? {useHalo:true} : {})}, error => { if (error && waiting.delete(id)) { clearTimeout(entry.timer); if (!holdBetweenCalls && !waiting.size) releaseDriver(); reject(plain('画面组件没有启动')); } });
     });
+  }
+  // A busy WPF provider can return this placeholder as a successful
+  // snapshot. Never treat it as confirmation for a subsequent write.
+  const unavailable=result=>/^\(The UIA provider for hwnd 0x[\da-f]+, class '[^\r\n]*', did not answer\. Refresh the window state for controls\.\)$/i
+    .test(String(result?.data?.tree_markdown||'').trim());
+  async function run(job, options={}) {
+    const current=epoch, until=Date.now()+(options.timeoutMs??timeoutMs);
+    const first=await dispatch(job,options);
+    if (!pointer || holdBetweenCalls || job.op!=='tool' || job.tool!=='get_window_state' || !unavailable(first)) return first;
+    const {pid,window_id,include_screenshot}=job.args||{};
+    const mismatch=data=>(data?.pid!=null && data.pid!==pid) || (data?.window_id!=null && data.window_id!==window_id);
+    const failed=()=>({isError:true,text:'窗口控件暂时没有响应，状态未确认。请稍后只读查看，不重放之前的操作。'});
+    if (first.isError || include_screenshot!==false || ![pid,window_id].every(x=>Number.isSafeInteger(x)&&x>0) ||
+        mismatch(first.data) || until-Date.now()<=250) return failed();
+    if (current!==epoch || options.signal?.aborted || halo.paused) throw plain('已中断，取消控件复查。');
+    halo.activity?.('waiting');
+    await new Promise(resolve=>setTimeout(resolve,150));
+    if (current!==epoch || options.signal?.aborted || halo.paused) throw plain('已中断，取消控件复查。');
+    const remaining=until-Date.now();
+    if (remaining<=0) return failed();
+    halo.activity?.('reading');
+    const nextRead=await dispatch(job,{...options,timeoutMs:remaining});
+    if (current!==epoch || options.signal?.aborted || unavailable(nextRead) || mismatch(nextRead.data) ||
+        nextRead.data?.pid!==pid || nextRead.data.window_id!==window_id) return failed();
+    return nextRead;
   }
   return {run, stop, activity:stage=>{ if (pointer) halo.activity?.(stage); }, get epoch(){return epoch;}, get interruption(){return interrupted.signal;}};
 }
