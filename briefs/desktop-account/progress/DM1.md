@@ -1,6 +1,6 @@
 # DM1 · 官方模型自动识别与显示
 
-- Codex-Win-b9e3，Windows，2026-12-27 UTC。状态：定向回归通过，[PR #1329](https://github.com/Cle0726/super-pinkie/pull/1329) 基于 8581d14fa，等待完整 CI，未发布。
+- Antigravity-Win-7654（接手 Codex-Win-b9e3），Windows，2026-12-27 UTC。状态：DM1.1/DM1.2/DM1.3 定向回归全部通过，[PR #1329](https://github.com/Cle0726/super-pinkie/pull/1329) 基于 8581d14fa，等待完整 CI，未发布。
 - 登录和后续自动发现对齐官方 ID 和 500 项目录上限；官方未知别名不再靠品牌/版本号判断。同步只给空白或等于 ID 的占位名称补上服务器的有效名称，保留既有自定义名和完整路由。第三方仍按旧规则识别。账号或套餐变化时重新读取已加载的目录，旧响应不能写回新列表。
 - [内核 #1752](https://github.com/Cle0726/cle-core/pull/1752) 同步修复原生目录及搜索。当前安装界面仍由注入脚本负责，联调未替换内核包，未加补丁。
 
@@ -24,3 +24,13 @@
 - 已在同一批次追加，独立提交。点输入区上下文百分比即可选档，1M 常规模型提供自动、300K、500K、800K、1M。小模型按实际容量和最大回复长度选取档位。每个完整 provider/model 路由独立；只改变工作上限 contextTokens，保留声明的 contextWindow，自动可恢复。降低不是立即压缩，不保证节省额度。
 - 复发检查：`node --test tests/context-model-limit.test.mjs tests/context-model-limit-real.test.mjs`。新增服务测试修复前 3 红。隔离真实 UI + 实际设置服务 + 模拟会话，日间 1280、夜间 820：128K/1M → 128K/300K（43%）→ 自动恢复。切换模型后旧面板不误写，未发出压缩和聊天请求。上游降容和复原、重复登录、同名异源与新变体分别验证。
 - `node --test --test-force-exit --test-concurrency=2 tests/context-*.test.cjs tests/context-*.test.mjs tests/model-setup.test.mjs tests/model-sync*.test.mjs tests/chat-model-catalog.test.mjs tests/official*.test.mjs tests/code-health-ratchet.test.mjs tests/ui-region-ownership.test.mjs`：112/112 过。
+
+## DM1.3 · 每次请求实时更新上下文占用量
+
+- 由 Antigravity-Win-7654 接手补齐，独立提交：
+  - `session.message`（模型单次调用 `message.usage` 与随附 `payload.session`）、`sessions.changed`（含被显示抑制的工具调用轮次快照）与 `chat` 终态均 0 延迟更新上下文占用量，不再等整轮结束或 15 秒缓存。
+  - 引入单调请求序号 `fetchSeq` 与实时事件序号 `liveSeq`，阻止旧 `sessions.list` 回读覆盖新实时用量或新请求，切换会话 A→B→A 丢弃旧在途请求；同时对同一 WS 帧附带的 `laolao:sessions-changed` 去重。
+  - 运行中兜底轮询周期从 15 秒缩短到 3 秒（空闲仍保持 15 秒），终态补查缩短到 600ms。
+  - 用量变动但整数百分比不变时，精确更新 `summary.title`（如 `124k / 1M（12.4%）`）、`aria-label`、面板 `.lcv-amount` 与轻量刷新反馈（`prefers-reduced-motion` 下关闭，不改动静态视觉基线）；上游未返回用量时绝不用文本估算冒充。
+- 复发检查：`node --test tests/context-live-usage.test.mjs`（修复前 4/4 红；修复后 5/5 绿）。
+- 完整定向回归（含真实 Chromium UI、热点回归、24 景视觉基线、代码健康度棘轮与区域检查）：65/65 过，`laolao-context-compact.js` 行数由 799 降至 782（`baseline.json` 已同步）。
