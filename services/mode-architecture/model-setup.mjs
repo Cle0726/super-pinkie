@@ -249,6 +249,12 @@ const modelEntry = (id, meta = {}) => {
   return entry;
 };
 
+// Keep the model's declared window separate from the smaller working budget.
+const CONTEXT_STEPS = [32000, 64000, 96000, 128000, 200000, 256000, 300000, 500000, 800000, 1000000];
+export function workingContext(window, limit) {
+  return CONTEXT_STEPS.includes(limit) ? Math.min(window, limit) : window;
+}
+
 export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir, now = () => new Date()}) {
   const registryFile = stateDir ? path.join(stateDir, REGISTRY) : '';
   const readRegistry = () => {
@@ -382,6 +388,7 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
         ...(typeof row.reasoning === 'boolean' ? {reasoning: row.reasoning} : {}),
       };
       const entry = modelEntry(String(row.id), meta);
+      entry.contextTokens = workingContext(entry.contextWindow, registry.capabilities[`${id}/${entry.id}`]?.contextLimit);
       if (id === 'mm') entry.compat = {supportsPromptCacheKey: true, ...entry.compat, ...(prev?.compat?.supportsPromptCacheKey === false ? {supportsPromptCacheKey: false} : {})};
       else if (entry.reasoning === true && entry.compat?.supportsReasoningEffort === undefined && needsReasoningEffortCompat(id, preset.id, baseUrl)) {
         entry.compat = {supportsReasoningEffort: true, ...entry.compat};
@@ -405,6 +412,48 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
     }
     writeRegistry(registry);
     return {ok: true, providerId: id, defaultModel, ...listFrom(committed?.nextConfig)};
+  }
+
+  function contextInfo(cfg, {providerId, modelId}, capabilities) {
+    if (typeof providerId !== 'string' || !providerId || providerId !== providerId.trim()
+      || typeof modelId !== 'string' || !modelId || modelId !== modelId.trim()) {
+      throw new Error('请先选择模型');
+    }
+    const {entry} = resolveConfiguredModel(cfg, {providerId, modelId});
+    const window = entry.contextWindow || entry.contextTokens;
+    if (!Number.isSafeInteger(window) || window < 1) throw new Error('暂时无法确认模型容量');
+    const key = `${providerId}/${modelId}`;
+    const limit = capabilities[key]?.contextLimit || 0;
+    const ceiling = Math.min(window, cfg.agents?.defaults?.contextTokens || window);
+    const allowed = CONTEXT_STEPS.filter(n => n <= ceiling && n >= (entry.maxTokens || 0));
+    const options = allowed.slice(-4);
+    if (allowed.includes(limit) && !options.includes(limit)) options[0] = limit;
+    return {key, entry, view: {model: key, name: entry.name || modelId, limit, ceiling, options,
+      effective: Math.min(ceiling, entry.contextTokens || window)}};
+  }
+
+  function getContextLimit(params) {
+    return contextInfo(current(), params, readRegistry().capabilities).view;
+  }
+
+  async function setContextLimit(params) {
+    const {limit} = params;
+    if (!registryFile) throw new Error('暂时无法保存模型偏好');
+    const committed = await mutate(draft => {
+      const {entry, view} = contextInfo(draft, params, readRegistry().capabilities);
+      if (limit !== 0 && !view.options.includes(limit)) throw new Error('该档位不可用，请重新打开上下文面板');
+      // Some older providers only declare contextTokens. Remember the original before lowering it.
+      entry.contextWindow ||= entry.contextTokens;
+      entry.contextTokens = workingContext(entry.contextWindow, limit);
+    });
+    const registry = readRegistry();
+    const {key, entry} = contextInfo(committed?.nextConfig || current(), params, registry.capabilities);
+    if (entry.contextTokens !== workingContext(entry.contextWindow, limit)) throw new Error('上下文上限没有保存成功');
+    const cap = registry.capabilities[key] ||= {};
+    if (limit === 0) delete cap.contextLimit;
+    else cap.contextLimit = limit;
+    writeRegistry(registry);
+    return contextInfo(committed?.nextConfig || current(), params, registry.capabilities).view;
   }
 
   async function setCapability(params = {}) {
@@ -438,7 +487,8 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       const beforeWindow = Number(entry.contextWindow || entry.contextTokens) || 0;
       const beforeMax = Number(entry.maxTokens) || 0;
 
-      const effectiveWindow = nextContextWindow !== undefined ? nextContextWindow : beforeWindow;
+      const quickLimit = readRegistry().capabilities[`${target.providerId}/${target.modelId}`]?.contextLimit;
+      const effectiveWindow = workingContext(nextContextWindow ?? beforeWindow, quickLimit);
       const effectiveMax = nextMaxTokens !== undefined ? (nextMaxTokens || 0) : beforeMax;
       if (effectiveMax && effectiveWindow && effectiveMax > effectiveWindow) {
         throw new Error(`最大回复长度（${effectiveMax}）不能超过上下文长度（${effectiveWindow}）`);
@@ -454,7 +504,7 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       }
       if (nextContextWindow !== undefined) {
         entry.contextWindow = nextContextWindow;
-        entry.contextTokens = nextContextWindow;
+        entry.contextTokens = effectiveWindow;
       }
       if (nextMaxTokens !== undefined) {
         if (nextMaxTokens === null) delete entry.maxTokens;
@@ -579,7 +629,7 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
   }
 
   const presets = () => ({presets: PRESETS.map(({id, label, region, baseUrl, models, keyUrl, steps}) => ({id, label, region, baseUrl, models, keyUrl, steps}))});
-  return {presets, list, test, save, setCapability, setDefault, disable, enable, remove, removeOfficial};
+  return {presets, list, test, save, getContextLimit, setContextLimit, setCapability, setDefault, disable, enable, remove, removeOfficial};
 }
 
 export function createModelCapabilityTool(setup, ctx = {}) {
@@ -700,6 +750,7 @@ export function registerModelSetup(api, modelSync) {
   const setup = createModelSetup({config: api.runtime.config, stateDir});
   if (modelSync) setup.catalog = modelSync.catalog;
   for (const [name, scope] of [['presets', 'operator.read'], ['list', 'operator.read'], ['test', 'operator.admin'], ['save', 'operator.admin'],
+    ['getContextLimit', 'operator.read'], ['setContextLimit', 'operator.admin'],
     ['setCapability', 'operator.admin'], ['setDefault', 'operator.admin'], ['disable', 'operator.admin'], ['enable', 'operator.admin'], ['remove', 'operator.admin']]) {
     api.registerGatewayMethod(`pinkie.modelSetup.${name}`, async ({params, respond}) => {
       try { respond(true, await setup[name](params || {})); }
