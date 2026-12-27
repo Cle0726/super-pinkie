@@ -10,6 +10,18 @@ const defaultStateRoot = (home, useEnvironment) => useEnvironment && process.env
   : path.join(home, 'Library/Application Support/SuperPinkie');
 export const progressInstruction = '\n【工作过程展示】\n遇到需要多步执行或调用工具的任务，先用一两句说明准备做什么；实际完成关键步骤后，用一句话说明发现和下一步，然后继续工作。普通聊天和简短问答直接回答，不硬加计划或总结。说明只包含可公开的行动、证据和结果，不输出隐藏思维链，不假装调用工具，不编造进度。不要每次工具调用都复述，不重复已经给出的最终答案。保持当前模式原有身份、称呼、文风和用户要求；本规则不增加工具权限，也不改变上下文设置。';
 export const MISSING_FOLDER = 'PINKIE_PROJECT_FOLDER_MISSING';
+// Only an explicit, single file in the current directory. Do not infer a
+// destination from e.g. an URL, example, nested path or a background turn.
+function newFileName(prompt) {
+  if (typeof prompt !== 'string' || prompt.length > 8192 || prompt.includes('[pinkie-')) return;
+  // A question, example, or "don't create" is not a request to write.
+  if (/(?:如何|怎么|示例|举例|假设|只(?:说|解释|讨论)|先不改|不要(?:在|创建|新建|写入)|别在|禁止(?:在|创建)|不得(?:在|创建)|[?？])/.test(prompt)) return;
+  const names = prompt.match(/[\p{L}\d_-]+\.[a-z][a-z0-9]*/giu);
+  if (names?.length !== 1) return;
+  const match = /当前(?:工作区|目录|项目)(?:根目录)?(?:中|里|下)?\s*(?:创建|新建|生成)(?:一个|一份)?(?:独立的|名为)?\s*[`"“「]?([\p{Script=Han}a-z0-9_-]{1,70}\.(?:html?|css|[cm]?js|ts|py|json|md|txt))(?=$|[\s`"”」，。！？、；：])/iu.exec(prompt);
+  if (!match || /^(?:con|prn|aux|nul|com\d|lpt\d)\./i.test(match[1])) return;
+  return match[1];
+}
 function missingFolder(raw) {
   const error = new Error('项目文件夹不在了：' + raw + '。可能是 U 盘或移动硬盘没接上、盘符变了；接上后重试，或给这个项目重新选文件夹。');
   error.code = MISSING_FOLDER;
@@ -35,6 +47,53 @@ export class ProjectScope {
     this.stateRoot=stateRoot || path.join(defaultStateRoot(home,!Object.hasOwn(options,'home')),'project-scope');
     this.file=path.join(this.stateRoot,'bindings.json');
     this.inheritedBindings=new Map();
+    this.newFiles=new Map();
+  }
+  creationHint(event,ctx) {
+    const {sessionKey,runId}=ctx;
+    if(!/^agent:project:[^:\s]+$/.test(sessionKey)||!runId)return '';
+    const name=newFileName(event?.prompt);
+    if(!name)return '';
+    try {
+      const bound=this.binding(ctx);
+      if(!bound&&Object.hasOwn(this.load(),sessionKey))return '';
+      const root=bound?.root||ctx.workspaceDir;
+      if(!root||!path.isAbsolute(root)||/^[\\/]{2}/.test(root)||!fs.lstatSync(root).isDirectory())return '';
+      const realRoot=fs.realpathSync(root);
+      if(path.relative(root,realRoot)!=='')return '';
+      const target=path.join(realRoot,name);
+      const stat=fs.lstatSync(target,{throwIfNoEntry:false});
+      if(stat&&!stat.isFile())return '';
+      const prefix='\n【新建核对】本轮开始时，当前目录的 '+name;
+      if(stat)return prefix+' 已存在。先 read 再决定怎么改，不直接覆盖。';
+      if(!fs.statSync(root).isDirectory())return '';
+      // Bounded in case a crashed run never produces agent_end.
+      if(this.newFiles.size>=256)this.newFiles.delete(this.newFiles.keys().next().value);
+      this.newFiles.set(runId,{sessionKey,target,workspace:ctx.workspaceDir,boundRoot:bound?.root});
+      return prefix+' 尚不存在。材料齐全时直接 write 新建，无需 read、搜索或命令重复探测。用户指定的检查和必要验收照做；这不是覆盖许可。';
+    }catch{return '';}
+  }
+  checkNewFile(event,ctx) {
+    if(event.toolName!=='write')return;
+    const runId=ctx.runId||event.runId;
+    const snapshot=this.newFiles.get(runId);
+    if(!snapshot||snapshot.sessionKey!==ctx.sessionKey)return;
+    const raw=event.params?.path||event.params?.file_path;
+    if(!raw||typeof raw!=='string')return;
+    // The tool hook need not include workspaceDir, even when the prompt hook did.
+    try {
+      const bound=this.binding(ctx);
+      if(bound?.root!==snapshot.boundRoot)throw new Error('binding changed');
+      const workspace=ctx.workspaceDir||ctx.workspace||snapshot.workspace;
+      const target=path.resolve(bound?.root||workspace,raw);
+      const expanded=bound&&workspace&&path.isAbsolute(raw)
+        &&path.relative(raw,path.join(workspace,path.basename(snapshot.target)))==='';
+      if(!expanded&&path.relative(snapshot.target,target)!=='')return;
+      if(fs.lstatSync(snapshot.target,{throwIfNoEntry:false}))return {block:true,blockReason:'目标在核对后已出现。不要重试整文件写入，先 read 确认内容；确需更改时用 edit，勿覆盖新改动。'};
+      this.newFiles.delete(runId);
+    }catch{
+      return {block:true,blockReason:'项目或文件状态已变化，先核对实际目录和文件。'};
+    }
   }
   load() {
     if(!fs.existsSync(this.file)) return {};
@@ -177,14 +236,15 @@ export default {
       }
       catch(error){respond(false,undefined,{code:'INVALID_REQUEST',message:error.message});}
     },{scope:'operator.admin'});
-    api.on('before_prompt_build',(_event,ctx)=>{
+    api.on('before_prompt_build',(event,ctx)=>{
       if(globalThis[Symbol.for('pinkie.metreLock.v1')]?.isLockedSession?.(ctx?.sessionKey))return undefined;
       const scoped=guard.prompt(ctx);
       // Metre 和 roles 角色子会话不要「工作过程展示」：项目绑定照旧。
       if(!modes.test(ctx.sessionKey||'')||/^agent:(?:metre|roles):/.test(ctx.sessionKey||''))return scoped;
-      return {appendSystemContext:(scoped?.appendSystemContext||'')+progressInstruction};
+      return {appendSystemContext:(scoped?.appendSystemContext||'')+progressInstruction+guard.creationHint(event,ctx)};
     },{priority:-10000});
-    api.on('before_tool_call',(event,ctx)=>guard.before(event,ctx),{priority:-10000});
+    api.on('before_tool_call',(event,ctx)=>guard.checkNewFile(event,ctx)||guard.before(event,ctx),{priority:-10000});
+    api.on('agent_end',(event,ctx)=>{guard.newFiles.delete(ctx?.runId||event?.runId);});
     api.on('subagent_spawned',(event,ctx)=>guard.inherit(event.childSessionKey,ctx.requesterSessionKey));
     api.on('subagent_ended',event=>guard.release(event.targetSessionKey));
   }
