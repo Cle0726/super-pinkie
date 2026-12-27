@@ -119,7 +119,7 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
     const ends = ms(best?.end_time);
     return {
       id: user.id, username: user.username, displayName: user.display_name || user.username, plan: plan?.id ?? null,
-      usedPercent: share >= 100 ? 100 : Math.min(99, Math.ceil(share)), used: cost(used), weekly: cost(total),
+      usedPercent: share >= 100 ? 100 : Math.min(99, Math.ceil(share)), used: cost(used), rawUsed: used, weekly: cost(total),
       resetsAt: ms(best?.next_reset_time), expiresAt: plan && plan.id !== 'free' && ends - now() < 3 * 365 * DAY ? ends : null,
       enabled: user.status === ON && user.group !== PAUSED, lastSeenAt: Math.max(ms(user.last_login_at) ?? 0, seen ?? 0) || null, requests: user.request_count ?? 0,
     };
@@ -189,11 +189,45 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
     const {plan} = await subscription(id, (await plans()).tiers);
     await setUser(id, {group: plan?.id ?? 'free'});
   }
-  async function reset(id) {
+  async function reset(id, {advanceResetTime = false, syncPlan = false} = {}) {
     await person(id);
-    const {rows} = await subscription(id, (await plans()).tiers);
+    const {tiers, weekly} = await plans();
+    const {rows, best, plan} = await subscription(id, tiers);
     if (!rows.length) throw new HttpError(409, 'NO_PLAN', '这位会员还没有档位。');
-    for (const row of rows) await need('POST', `/api/subscription/admin/users/${id}/subscriptions/reset`, {plan_id: row.plan_id, advance_reset_time: false});
+    const seenPlanIds = [...new Set(rows.map(row => row.plan_id))];
+    for (const planId of seenPlanIds) {
+      await need('POST', `/api/subscription/admin/users/${id}/subscriptions/reset`, {
+        plan_id: planId,
+        advance_reset_time: Boolean(advanceResetTime),
+      });
+    }
+    // 档位周额度更新过时，可选把旧订阅同步成最新周额度（同时保留停用状态与长/短期）。
+    if (syncPlan && best && plan && weekly[plan.id] > 0 && Math.abs(cost(best.amount_total) - weekly[plan.id]) > 0.001) {
+      const isLong = plan.id !== 'free' && ms(best.end_time) - now() >= 3 * 365 * DAY;
+      await setPlan(id, plan.id, isLong, {renew: true});
+    }
+    // 回读核验：确认中转站已真实清零，不假报成功。
+    const after = await subscription(id, tiers);
+    if (after.best && (after.best.amount_used ?? 0) > 0) {
+      throw new HttpError(502, 'RESET_NOT_APPLIED', '中转站未清零本周已用额度，请稍后重试。');
+    }
+    return after;
+  }
+
+  async function resetTier(tier, {advanceResetTime = false} = {}) {
+    if (!PLANS.some(item => item.id === tier)) throw bad('档位不对。');
+    const rows = (await need('GET', '/api/subscription/admin/plans') ?? []).map(row => row?.plan ?? row);
+    const mine = rows.filter(row => planOfTitle(row.title)?.id === tier);
+    if (!mine.length) throw new HttpError(503, 'PLANS_MISSING', '这个档位的套餐还没有建好。');
+    let resetCount = 0, userCount = 0;
+    for (const plan of mine) {
+      const res = await need('POST', `/api/subscription/admin/plans/${plan.id}/subscriptions/reset`, {
+        advance_reset_time: Boolean(advanceResetTime),
+      });
+      resetCount += Number(res?.reset_count) || 0;
+      userCount += Number(res?.user_count) || 0;
+    }
+    return {tier, plans: mine.length, resetCount, userCount};
   }
 
   async function create({username, displayName, password}) {
@@ -311,7 +345,7 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
       next: items.length > 50 ? some.at(-1).id : null};
   }
 
-  return {call, signIn, plans, setWeekly, members, one, detail, planFor, setPlan, setUser, setEnabled, reset, create, rawChannels, channels, setChannel, bulkChannelPlans, createChannel, unpriced, options, setOptions, testChannel, logs, usage, byDay, byModel, person};
+  return {call, signIn, plans, setWeekly, members, one, detail, planFor, setPlan, setUser, setEnabled, reset, resetTier, create, rawChannels, channels, setChannel, bulkChannelPlans, createChannel, unpriced, options, setOptions, testChannel, logs, usage, byDay, byModel, person};
 }
 
 // 上游的报错常带整段 JSON 和内部地址，换成人能看懂的一句。

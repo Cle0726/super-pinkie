@@ -77,11 +77,25 @@ async function setEnabled(m, enabled, apply) {
   return true;
 }
 async function resetUsage(m, apply) {
-  if (!(await confirm({ title: `重置 ${m.displayName} 的本周用量？`, detail: `${money(m.used)} 清零，不能撤销`, action: '重置' }))) return;
-  const res = await attempt(api.post(`members/${m.id}/reset`));
+  if (!m.plan) { toast('这位会员还没有开通档位，先选档位', { bad: true }); return; }
+  const mode = await choose({
+    title: `重置 ${m.displayName} 的本周额度？`,
+    detail: m.used > 0
+      ? `当前已用 ${money(m.used)} / ${money(m.weekly)}；重置后立刻清零并同步最新档位周额度`
+      : `当前已用 $0.00 / ${money(m.weekly)}；仍可立即向中转站执行重置并同步最新档位周额度`,
+    actions: [
+      { value: 'advance', label: '重置并顺延周期' },
+      { value: 'reset', label: '立即重置额度', solid: true, focus: true },
+    ],
+  });
+  if (!mode) return;
+  const res = await attempt(api.post(`members/${m.id}/reset`, {
+    advanceResetTime: mode === 'advance',
+    syncPlan: true,
+  }));
   if (!res.ok) return;
   apply(res.data);
-  toast(`已重置 ${m.displayName}`);
+  toast(`已重置 ${m.displayName} 本周额度（可用 ${money(res.data.weekly)}）`);
 }
 
 // ---------- 名册一行 ----------
@@ -102,7 +116,7 @@ function row(m, apply) {
     ),
     h('div', { class: 'seen' }, h('span', null, ago(m.lastSeenAt)), h('small', { class: isExpired(m) ? 'bad' : '' }, expiryText(m))),
     h('div', { class: 'row-actions' },
-      h('button', { type: 'button', class: 'btn small quiet', disabled: off || !m.used, 'aria-label': `重置 ${m.displayName} 的本周用量`, onclick: () => resetUsage(m, apply) }, icon('reset'), h('span', null, '重置')),
+      h('button', { type: 'button', class: 'btn small quiet', disabled: off, 'aria-label': `重置 ${m.displayName} 的本周额度`, onclick: () => resetUsage(m, apply) }, icon('reset'), h('span', null, '重置')),
       toggle(m.enabled, `启用 ${m.displayName}`, async (next) => (await setEnabled(m, next, apply)) && false),
     ),
   );
@@ -181,7 +195,7 @@ function detailDrawer(id, { apply, onClose, alive }) {
         ),
       ),
       h('div', { class: 'actions spread' },
-        h('button', { type: 'button', class: 'btn', disabled: !m.used, 'data-key': 'reset', onclick: () => resetUsage(m, update) }, icon('reset'), '重置用量'),
+        h('button', { type: 'button', class: 'btn', disabled: !m.plan, 'data-key': 'reset', onclick: () => resetUsage(m, update) }, icon('reset'), '重置额度'),
         h('button', { type: 'button', class: `btn ${m.enabled ? 'danger' : 'solid'}`, 'data-key': 'enabled', onclick: () => setEnabled(m, !m.enabled, update) }, m.enabled ? '停用' : '启用'),
       ),
       h('section', null, h('h3', null, '有效期'),

@@ -255,6 +255,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     ['GET', 'tiers', () => settings.tiers()],
     ['PATCH', 'tiers/:t', async ({t, body, name}) => { const tier = await settings.setTier(t, body); act(name, `改${planName(t)}档：${[body.weekly !== undefined ? `周额度 $${tier.weekly}` : '', body.models !== undefined ? '可用模型说明' : ''].filter(Boolean).join('、')}`); return tier; }],
     ['POST', 'tiers/:t/apply', async ({t, name}) => { const out = await settings.applyTier(t); if (out.done) act(name, `${out.done} 位${planName(t)}会员换成新额度`); return out; }],
+    ['POST', 'tiers/:t/reset', async ({t, body, name}) => { const out = await relay.resetTier(t, {advanceResetTime: body.advanceResetTime === true}); act(name, `重置${planName(t)}档全部会员本周额度（${out.resetCount} 条订阅）`); return out; }],
     ['GET', 'prices', () => settings.prices()],
     ['PATCH', 'prices', async ({body, name}) => { const row = await settings.setPrice({...body, model: text(body.model, 120)}); act(name, `${body.restore ? '恢复' : '改'} ${row.model} 价格`); return row; }],
     ['GET', 'prompt', () => settings.prompt()],
@@ -295,7 +296,15 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       if (body.enabled !== undefined) { await relay.setEnabled(n, flag(body.enabled)); act(name, `${body.enabled ? '启用' : '停用'} ${username}`); }
       return relay.one(n);
     }],
-    ['POST', 'members/:n/reset', async ({n, name}) => { const {username} = await relay.person(n); await relay.reset(n); act(name, `重置 ${username} 本周用量`); return relay.one(n); }],
+    ['POST', 'members/:n/reset', async ({n, body, name}) => {
+      const {username} = await relay.person(n);
+      const advanceResetTime = body.advanceResetTime === true;
+      const syncPlan = body.syncPlan === true;
+      await relay.reset(n, {advanceResetTime, syncPlan});
+      const tags = [advanceResetTime && '顺延周期', syncPlan && '同步档位额度'].filter(Boolean).join('、');
+      act(name, `重置 ${username} 本周额度${tags ? `（${tags}）` : ''}`);
+      return relay.one(n);
+    }],
     ['GET', 'codes', codes],
     ['POST', 'codes', ({body, name}) => {
       const note = text(body.note, 60);

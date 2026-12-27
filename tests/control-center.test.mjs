@@ -47,7 +47,26 @@ function fakeRelay(clock) {
       return reply(null);
     }
     if ((m = /^POST \/api\/subscription\/admin\/user_subscriptions\/(\d+)\/invalidate$/.exec(at))) { if (trouble.invalidate) return reply(null, false, 'busy'); subs[m[1] - 1].status = 'cancelled'; users.find(row => row.id === subs[m[1] - 1].user_id).group = 'default'; return reply(null); }
-    if ((m = /^POST \/api\/subscription\/admin\/users\/(\d+)\/subscriptions\/reset$/.exec(at))) { if (!body.plan_id) return reply(null, false, 'Invalid parameters'); for (const row of subs) if (row.user_id === +m[1] && row.plan_id === body.plan_id) row.amount_used = 0; return reply(null); }
+    if ((m = /^POST \/api\/subscription\/admin\/users\/(\d+)\/subscriptions\/reset$/.exec(at))) {
+      if (!body.plan_id) return reply(null, false, 'Invalid parameters');
+      let count = 0;
+      for (const row of subs) if (row.user_id === +m[1] && row.plan_id === body.plan_id && row.status === 'active') {
+        if (!trouble.stuckReset) row.amount_used = 0;
+        if (body.advance_reset_time) row.next_reset_time += 7 * 86400;
+        count++;
+      }
+      return reply({plan_id: body.plan_id, matched_count: count, reset_count: count, user_count: count ? 1 : 0, advance_reset_time: Boolean(body.advance_reset_time)});
+    }
+    if ((m = /^POST \/api\/subscription\/admin\/plans\/(\d+)\/subscriptions\/reset$/.exec(at))) {
+      let count = 0;
+      const pid = +m[1];
+      for (const row of subs) if (row.plan_id === pid && row.status === 'active') {
+        row.amount_used = 0;
+        if (body?.advance_reset_time) row.next_reset_time += 7 * 86400;
+        count++;
+      }
+      return reply({plan_id: pid, matched_count: count, reset_count: count, user_count: count});
+    }
     if (at === 'GET /api/data/') return reply([{user_id: 2, model_name: 'glm', created_at: S - 3600, count: 4, token_used: 100, quota: USD / 2}, {user_id: 1, model_name: 'gpt', created_at: S - 86400, count: 1, token_used: 9, quota: USD}]);
     if (at === 'GET /api/channel/') return reply(paged(channels, q));
     // 和真中转站一样：改线路时带 status 直接拒绝，启停走单独接口。
@@ -128,6 +147,25 @@ test('a member moves between plans, stays a member throughout, and administrator
   r.subs.at(-1).amount_used = 50.2 * USD;
   assert.equal((await r.call('GET', 'members')).body[0].usedPercent, 51);
   assert.equal((await r.call('POST', 'members/2/reset', {})).body.usedPercent, 0);
+  // Resetting when already 0 still succeeds and advanceResetTime pushes next_reset_time forward
+  const prevReset = (await r.call('GET', 'members/2')).body.resetsAt;
+  const adv = (await r.call('POST', 'members/2/reset', {advanceResetTime: true, syncPlan: true})).body;
+  assert.equal(adv.usedPercent, 0);
+  assert.ok(adv.resetsAt > prevReset, 'advanceResetTime advances next_reset_time');
+  // Stale plan weekly quota is synced when syncPlan: true
+  await r.call('PATCH', 'tiers/max', {weekly: 150});
+  const synced = (await r.call('POST', 'members/2/reset', {syncPlan: true})).body;
+  assert.equal(synced.weekly, 150);
+  // Read-after-write guard catches silent reset failure
+  r.subs.at(-1).amount_used = 5 * USD;
+  r.trouble.stuckReset = true;
+  assert.equal((await r.call('POST', 'members/2/reset', {})).status, 502);
+  r.trouble.stuckReset = false;
+  // Whole-tier batch reset works through /api/subscription/admin/plans/:id/subscriptions/reset
+  const tierReset = (await r.call('POST', 'tiers/max/reset', {})).body;
+  assert.equal(tierReset.resetCount, 1);
+  assert.equal((await r.call('GET', 'members/2')).body.usedPercent, 0);
+  await r.call('PATCH', 'tiers/max', {weekly: null});
   assert.equal((await r.call('PATCH', 'members/2', {plan: 'gold'})).status, 400);
   assert.equal((await r.call('PATCH', 'members/1', {enabled: false})).status, 404);
   assert.equal((await r.call('PATCH', 'members/2', {enabled: false})).body.enabled, false); assert.equal(r.users[1].group, 'paused');

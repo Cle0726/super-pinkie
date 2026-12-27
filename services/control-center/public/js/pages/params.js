@@ -104,7 +104,12 @@ function tierCard(tier, reload) {
         tier.pending && h('p', { class: 'bad hint' }, tier.pending),
         h('div', { class: 'actions spread' },
           h('button', { type: 'button', class: 'btn small', onclick: () => save({ models: models.value.split('\n').map((x) => x.trim()).filter(Boolean) }) }, '保存模型'),
-          h('button', { type: 'button', class: 'btn small quiet', hidden: String(tier.models) === String(tier.defaultModels), onclick: () => save({ models: null }) }, '默认')),
+          h('button', { type: 'button', class: 'btn small quiet', hidden: String(tier.models) === String(tier.defaultModels), onclick: () => save({ models: null }) }, '默认'),
+          h('button', { type: 'button', class: 'btn small quiet', disabled: !tier.members, onclick: async () => {
+            if (!(await confirm({ title: `重置全部 ${tier.name} 档会员本周额度？`, detail: `将向中转站清零该档位下 ${tier.members} 位会员的本周已用额度`, action: '重置全档' }))) return;
+            const res = await attempt(api.post(`tiers/${tier.id}/reset`, {}));
+            if (res.ok) toast(`已重置 ${tier.name} 档（${res.data.resetCount} 条订阅）`);
+          } }, icon('reset'), '重置本档额度')),
         h('p', { class: 'line-models' }, h('span', null, '线路上实际能用'), tier.lineModels.length ? tier.lineModels.map((m) => h('code', null, m)) : h('b', { class: 'bad' }, '没有')),
       ),
     );
