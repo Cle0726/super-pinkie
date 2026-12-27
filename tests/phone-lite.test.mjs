@@ -16,7 +16,7 @@ const profile = {id:'phone',name:'手机碧琪',workspace:'workspace-phone',cont
   heartbeat:{every:'0m'},memorySearch:{enabled:false},skills:[],tools:{allow:['clekk_memory','web_search','web_fetch','cron','school_timetable','daily_briefing',
     'phone_card','ask_user','pinkie_session_start','pinkie_mode_ask','pinkie_session_message','pinkie_session_list']}};
 
-function setup(t, agent = profile) {
+function setup(t, agent = profile, status = () => ({enabled:true})) {
   const sharedDir=fs.mkdtempSync(path.join(os.tmpdir(),'pb3-'));
   t.after(()=>fs.rmSync(sharedDir,{recursive:true,force:true}));
   const stateDir=path.join(sharedDir,'state');
@@ -40,7 +40,7 @@ function setup(t, agent = profile) {
       throw Error(method);
     },
   };
-  const work=registerPhoneWork(api,{sharedDir,stateDir,access,phone:{status:()=>({enabled:true})},memoryOwner:()=>'one',slot:{}});
+  const work=registerPhoneWork(api,{sharedDir,stateDir,access,phone:{status},memoryOwner:()=>'one',slot:{}});
   const meter={};
   const latest=registerPhoneMeter({on(n,cb){meter[n]=cb;}},stateDir,()=>'one');
   const line=registerSessionLineage(api,{root:path.join(sharedDir,'sessions'),titles:{access,record(){}},schedule(){},config:()=>config});
@@ -67,6 +67,37 @@ test('do not switch chats unless both a private, complete profile and preference
   assert.deepEqual(await f.summary(),{...before,liteSession:sessionKey});
   assert.equal((await f.summary(false)).liteSession,undefined);
   assert.equal(hasLiteProfile({agents:{entries:{main:{},phone:profile}}}),true);
+});
+
+test('a lost phone link or partial rollback withdraws only the new-chat offer, without disrupting existing chats',async t=>{
+  let enabled=true;
+  const f=setup(t,profile,()=>{
+    if (enabled===null) throw new Error('connection service restarting');
+    return {enabled};
+  });
+  const memory=f.work.phoneMemory;
+  memory.sharedPreferences=()=>'';
+  memory.remember({text:'我喜欢喝热牛奶',source:'phone-ui'});
+  const fallback={scope:'phone',routing:'pinkie-phone',count:1};
+  const ready={...fallback,liteSession:sessionKey};
+  const names=['phone_card','daily_briefing','school_timetable'];
+  assert.deepEqual(await f.summary(),ready);
+  for (enabled of [false,null]) {
+    assert.deepEqual(await f.summary(),fallback);
+    for (const name of names) assert.equal(f.tools[name]({sessionKey}),null);
+  }
+  enabled=true;
+  assert.deepEqual(await f.summary(),ready);
+  for (const name of names) assert.equal(f.tools[name]({sessionKey}).name,name);
+  const agents=f.config.agents.list;
+  const phone=agents.pop();
+  assert.deepEqual(await f.summary(),fallback);
+  agents.push(phone);
+  assert.deepEqual(await f.summary(),ready);
+  delete memory.sharedPreferences;
+  assert.deepEqual(await f.summary(),fallback);
+  assert.equal((await f.summary(false)).records[0].text,'我喜欢喝热牛奶');
+  assert.deepEqual(f.sent,[]);
 });
 
 test('light prompt is bounded and never captures synthetic turns, desktop chats or child briefs as preferences',t=>{
