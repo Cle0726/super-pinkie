@@ -270,14 +270,33 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     const stale = waited || now() - staleAt < 10 * 60_000;
     staleAt = 0;
     if (stale && !looking) return HANDED_BACK;
-    working = {tool, session, since: now(), target: targetFrom(tool, params), step: stepSummary(tool, params)};
-    const drivingDesktop = tool === 'computer' || (tool === 'computer_flow' && !['flows', 'save_flow', 'delete_flow'].includes(String(params?.do || 'run')));
-    if (drivingDesktop) holdSession(session);
+    // Template management and tool documentation never touch the screen.
+    if (!usesScreen(tool, params)) return undefined;
+    // The phone keys dismiss/expand by since. A new click changes the step, not the window.
+    const since = working?.session === session ? working.since : now();
+    working = {tool, session, since, target: targetFrom(tool, params), step: stepSummary(tool, params)};
+    if (DESKTOP_TOOLS.has(tool)) holdSession(session);
     changed();
     return undefined;
   }
-  const finished = tool => { if (LIVE_TOOLS.has(tool) && working) { working = {...working, ended: now()}; const mine = working; setTimeout(() => { if (working === mine) { working = null; changed(); } }, 4000).unref?.(); } };
-  const turnEnded = (session = '') => { releaseSession(session); };
+  function usesScreen(tool, params) {
+    if (tool === 'computer_flow') return !['flows', 'save_flow', 'delete_flow'].includes(params?.do);
+    if (tool === 'computer') return !['list_tools', 'describe_tool', 'get_guide'].includes(params?.action);
+    return tool === 'app_browser';
+  }
+  const finished = (tool, session, params) => {
+    if (!working || working.tool !== tool || !usesScreen(tool, params)) return;
+    if (session != null && working.session !== session) return;
+    working = {...working, ended: now()};
+    const mine = working;
+    setTimeout(() => {
+      if (working === mine) { working = null; changed(); }
+    }, 4000).unref?.();
+  };
+  const turnEnded = (session = '') => {
+    releaseSession(session);
+    if (working?.session === session) { working = null; changed(); }
+  };
   const reset = () => {
     generation++;
     views.clear();
@@ -314,7 +333,9 @@ export function registerLiveScreen(api, {root, pointer, browserShot, allowed, sl
     const reason = await live.gate(String(event?.toolName || ''), event?.params, String(ctx?.sessionKey || event?.sessionKey || ''));
     return reason ? {block: true, blockReason: reason} : undefined;
   }, {priority: -90000});
-  api.on?.('after_tool_call', event => { live.finished(String(event?.toolName || '')); });
+  api.on?.('after_tool_call', (event, ctx) => {
+    live.finished(String(event?.toolName || ''), ctx?.sessionKey ?? event?.sessionKey, event?.params);
+  });
   api.on?.('agent_end', (event, ctx) => { live.turnEnded(String(ctx?.sessionKey || event?.sessionKey || '')); });
   api.on?.('gateway_stop', () => { live.reset(); if (prewarmHalo) halo?.close?.(); });
   return live;

@@ -1,49 +1,63 @@
-# 第二次统一验收 · 预审总检查台账（`summary` 组 · K6 以外非保护项收口版，附 12-25 K6 收口增量）
+# 第二次统一验收 · 预审总检查台账（`summary` 组 · K6 以外非保护项收口版，附 12-27 K6 收口增量）
 
-## 2026-12-25 · K6 当前收口回执（双仓已合入，不等于所有旧文件已删）
+## 2026-12-27 · K6 当前收口回执（七批合入、六个正式 Core 包）
 
-- 冻结证据：Product [`main@faa6241246`](https://github.com/Cle0726/super-pinkie/commit/faa6241246330f0939de1379ebb2cb421e2efedf)；Core 官方 `v2027.1.5` 对应 [`9942981d8efca65f61396488fc00cd23c7ba39fe`](https://github.com/Cle0726/cle-core/commit/9942981d8efca65f61396488fc00cd23c7ba39fe)。Product `core-manifest.json` 默认 `cle`，锁 `2027.1.5`，SHA-256 `0386ddb10ea12a951c451f74ff14478a860b50ee1b57da0b7ebb15d07fd99d51`。
-- 核心代码切换与已验证退役范围已合入、上述同头 Hosted 门禁绿色，净删 **210 = 180 + 9 + 21** 个非 vendor 顶层 JS/CSS；仍有 **110 = 6 保护 + 104 保留**，不把保留、仅摘 head、Draft 候选或未测记为删除。每个文件的真实状态及来源见 [K6-delete-ledger](../cle-core-1120/progress/K6-delete-ledger.md)（旧历史数不再用于当前判定）。
-- **用户侧正式推送仍待批准**：本轮不打 Product `v*` tag、不推用户更新；`K1-1★` Core 尚未切回 `PRIVATE`，待批准后复测私有拉包；对比度/UX 视觉基线审批 [#891](https://github.com/Cle0726/super-pinkie/pull/891)、[#1025](https://github.com/Cle0726/super-pinkie/pull/1025)、[cle-core#755](https://github.com/Cle0726/cle-core/pull/755)、[cle-core#1457](https://github.com/Cle0726/cle-core/pull/1457) 仍待明确批准，未改基线。其他批次历史验收与免测记录不被本回执代签。
+- 冻结证据：Product [main@99d5dab7dd](https://github.com/Cle0726/super-pinkie/commit/99d5dab7dd57daeba0c1afe5beefe2ff0610cd88)；Core 官方 [v2027.1.9](https://github.com/Cle0726/cle-core/releases/tag/cle-core-v2027.1.9) target `e6833071b336aa15fda4c97db4c53afd92853563`。Product `core-manifest.json` 默认 `cle`，锁 `2027.1.9`，SHA-256 `bc4e8ed999fedb12ae320f9642d64d2f9e2b1ad6367b624ff467ecb055853b2c`。
+- 净退役 **280 = 180 + 9 + 21 + 25 + 23 + 16 + 6**，初始 320 个非 vendor 顶层 JS/CSS 中 6 个保护，故可退役口径 **280/314 = 89.2%**；现存 **40 = 6 保护 + 34 保留**，另有 7 个第三方顶层 vendor JS（不在分母）。严格按 Git 树物理删除，不把仅摘 head、草稿或未测计入。逐文件证据：[K6-delete-ledger](../cle-core-1120/progress/K6-delete-ledger.md)。
+- 七批最终 PR 同头 Hosted 检查均绿；#1320 的 9/9 对应 `aec2914b` / 合装 `e2af0249`，实际合入后 `99d5dab7` 含中间 #1321 的 41 个无路径交集文件，合后检查为另一棵树，不拿 PR 绿灯代签合后全测；截至本轮对账 health 已绿，main CI [52035756058](https://github.com/Cle0726/super-pinkie/actions/runs/52035756058) / WebKit [52035756012](https://github.com/Cle0726/super-pinkie/actions/runs/52035756012) 仍待完整结果。非保护项中真实阻塞及有意安全/UX差异保留，不代签全量 K6-1★/K6-2★。
+- **未跨用户审批门禁**：不打 Product `v*` tag、不推用户正式更新；`K1-1★` Core 尚未切回 `PRIVATE`，待批准后复测私有拉包；对比度/UX 视觉基线审批 [#891](https://github.com/Cle0726/super-pinkie/pull/891)、[#1025](https://github.com/Cle0726/super-pinkie/pull/1025)、[cle-core#755](https://github.com/Cle0726/cle-core/pull/755)、[cle-core#1457](https://github.com/Cle0726/cle-core/pull/1457) 待明确批准，未改基线。其他批次历史验收与免测记录不被本回执代签。
 
-本节是对原 2026-12-23 综合预审的增量，不重复签署其他批；K8 用户 12-24 决定免真机测试（免测≠通过，见 review/K8.md）；Mac #876 补证、K5-3 与终审等既有非 K6 门禁仍按各自文件/用户决定执行。Product 用户正式版仍是此前已发版本，不把当前 main 的 v2027.1.5 内核锁误认为用户已收到新 App。详见 [K6 当前 review](../cle-core-1120/review/K6.md)。
+本节是对原 2026-12-23 综合预审的增量，不重复签署其他批；K8 用户 12-24 决定免真机测试（免测≠通过，见 review/K8.md）；Mac #876 补证、K5-3 与终审等非 K6 门禁仍按各自文件/用户决定执行。Product 用户正式版仍是此前已发版本，不把当前 main 的 v2027.1.9 内核锁误认为用户已收到新 App。详见 [K6 review](../cle-core-1120/review/K6.md)。
 
-### Core 已发布、两仓实际合入的证据
+### 六个官方 Core 包（已发布；有缺陷的 v2027.1.3 未采用，不等于从未发布）
 
-| 事项 | 正式证据 | Hosted 结果 |
-|---|---|---|
-| Core 官方 [v2027.1.4](https://github.com/Cle0726/cle-core/releases/tag/cle-core-v2027.1.4) | tag `52afe92090997e9657609b8b161014569f7828ee`；SHA-256 `f2d19a11c487b9a835fdb858d9df0864308694aafbd80ce965fffa674f86273f`，22,855,111 bytes；本次重新下载官方 `.tgz` 与 `.sha256` 核验一致，package.json / shrinkwrap 根及 @openclaw/ai / cle-vendor/openclaw-ai.tgz 内版本均 `2027.1.4`；有缺陷的 v2027.1.3 未作为切换锁定版本（不等于从未有 tag） | 已发布 |
-| [cle-core#1651](https://github.com/Cle0726/cle-core/pull/1651) 升版本 | `51455a1f3c304f6f7cf1a3ae69d263cb52f2b1ac` | [51602446896](https://github.com/Cle0726/cle-core/actions/runs/51602446896) 6/6（发布 job skipped，非红） |
-| [cle-core#1665](https://github.com/Cle0726/cle-core/pull/1665) Unified Core Parity Wave 8A/8B/8D/8E/8F + C7 stability | `9942981d8efca65f61396488fc00cd23c7ba39fe`；[cle-core#1660](https://github.com/Cle0726/cle-core/pull/1660), [cle-core#1661](https://github.com/Cle0726/cle-core/pull/1661), [cle-core#1662](https://github.com/Cle0726/cle-core/pull/1662), [cle-core#1663](https://github.com/Cle0726/cle-core/pull/1663), [cle-core#1664](https://github.com/Cle0726/cle-core/pull/1664) 均 MERGED（合装，非重复计算） | [51682941459](https://github.com/Cle0726/cle-core/actions/runs/51682941459) 6/6：scope、metre-web、linux、windows、macos、C7（发布 job skipped） |
-| Core 官方 [v2027.1.5](https://github.com/Cle0726/cle-core/releases/tag/cle-core-v2027.1.5) | 2026-12-25T01:12:32Z，target `9942981d8efca65f61396488fc00cd23c7ba39fe`；22,897,434 bytes；SHA-256 `0386ddb10ea12a951c451f74ff14478a860b50ee1b57da0b7ebb15d07fd99d51`，本次重新校验 `.sha256` 一致；package.json、npm-shrinkwrap 根及 @openclaw/ai、内嵌 cle-vendor/openclaw-ai.tgz 全为 `2027.1.5`；markdown-preview.iife.js、pinkie-patches.json 均在包内 | [51693804375](https://github.com/Cle0726/cle-core/actions/runs/51693804375) 7/7（含 Publish Release Package） |
+| 正式版本 | target | 发布时间 UTC | SHA-256 | 字节 | Hosted release |
+|---|---|---|---|---:|---|
+| [v2027.1.4](https://github.com/Cle0726/cle-core/releases/tag/cle-core-v2027.1.4) | `52afe92090997e9657609b8b161014569f7828ee` | 2026-12-24T06:11:57Z | `f2d19a11c487b9a835fdb858d9df0864308694aafbd80ce965fffa674f86273f` | 22,855,111 | [51514500629](https://github.com/Cle0726/cle-core/actions/runs/51514500629) 7/7 |
+| [v2027.1.5](https://github.com/Cle0726/cle-core/releases/tag/cle-core-v2027.1.5) | `9942981d8efca65f61396488fc00cd23c7ba39fe` | 2026-12-25T01:12:32Z | `0386ddb10ea12a951c451f74ff14478a860b50ee1b57da0b7ebb15d07fd99d51` | 22,897,434 | [51693804375](https://github.com/Cle0726/cle-core/actions/runs/51693804375) 7/7 |
+| [v2027.1.6](https://github.com/Cle0726/cle-core/releases/tag/cle-core-v2027.1.6) | `f7ae61c17bd1fbf87b15477e9fe8ed0f6d129653` | 2026-12-25T15:47:38Z | `0445ceeea710b79422e2791fa22fad83f35a554bc01494ba05d0c04ba635cdbb` | 22,923,281 | [51801304839](https://github.com/Cle0726/cle-core/actions/runs/51801304839) 8/8 |
+| [v2027.1.7](https://github.com/Cle0726/cle-core/releases/tag/cle-core-v2027.1.7) | `46e35d022fc4baa80cd472048d6a0e6fc72244f3` | 2026-12-26T00:35:32Z | `d9b74772076549f251d442a26da080a51ceadbe7c5e72148b6b34b93df46f0a7` | — | [51863596435](https://github.com/Cle0726/cle-core/actions/runs/51863596435) 8/8 |
+| [v2027.1.8](https://github.com/Cle0726/cle-core/releases/tag/cle-core-v2027.1.8) | `00b94206d057229986b74705acfb3f72b51e260e` | 2026-12-26T05:33:47Z | `58d094024895b64369b6a83b78855012c3ebd48ad36c3e5029a46613c81e978c` | 22,955,107 | [51897849305](https://github.com/Cle0726/cle-core/actions/runs/51897849305) 8/8 |
+| [v2027.1.9](https://github.com/Cle0726/cle-core/releases/tag/cle-core-v2027.1.9) | `e6833071b336aa15fda4c97db4c53afd92853563` | 2026-12-26T18:41:33Z | `bc4e8ed999fedb12ae320f9642d64d2f9e2b1ad6367b624ff467ecb055853b2c` | 22,960,140 | [51980294015](https://github.com/Cle0726/cle-core/actions/runs/51980294015) 8/8 |
 
-| Product 合入 | main 合并 SHA | 净退役 | Hosted 门禁 |
-|---|---|---:|---|
-| [#1212](https://github.com/Cle0726/super-pinkie/pull/1212) v2027.1.4 总切换 | `61d4dc60edf73d3c85b520c4a57354e6af22cc0b` | 180 | [51596583707](https://github.com/Cle0726/super-pinkie/actions/runs/51596583707) CI 5/5 + [51596583618](https://github.com/Cle0726/super-pinkie/actions/runs/51596583618) health 1/1 + [51596583597](https://github.com/Cle0726/super-pinkie/actions/runs/51596583597) shots 2/2 + [51596583576](https://github.com/Cle0726/super-pinkie/actions/runs/51596583576) WebKit 1/1 = 9/9 |
-| [#1246](https://github.com/Cle0726/super-pinkie/pull/1246) C7 夹具修硬 | `91da95a83b734b5b2547585907d5057543ef1f98` | 0 | 7/7 CI green；仅 metre-workspace / recap 夹具 |
-| [#1233](https://github.com/Cle0726/super-pinkie/pull/1233) Wave 6-R4 | `2cbfa468f937ac9ac9f261e3af29e26407fbea3f` | 9 | [51639956139](https://github.com/Cle0726/super-pinkie/actions/runs/51639956139) CI 5/5 + [51639956164](https://github.com/Cle0726/super-pinkie/actions/runs/51639956164) health 1/1 + [51639956168](https://github.com/Cle0726/super-pinkie/actions/runs/51639956168) shots 2/2 + [51639956156](https://github.com/Cle0726/super-pinkie/actions/runs/51639956156) WebKit 1/1 = 9/9 |
-| [#1254](https://github.com/Cle0726/super-pinkie/pull/1254) Wave 7 Unified 正式 v1.5 锁 | `faa6241246330f0939de1379ebb2cb421e2efedf` | 21 | [51718175414](https://github.com/Cle0726/super-pinkie/actions/runs/51718175414) CI 5/5（C.le. 内核、portable、windows、macos、windows-build） + [51718175469](https://github.com/Cle0726/super-pinkie/actions/runs/51718175469) health 1/1 + [51718175426](https://github.com/Cle0726/super-pinkie/actions/runs/51718175426) shots 2/2 + [51718175448](https://github.com/Cle0726/super-pinkie/actions/runs/51718175448) WebKit 1/1 = 9/9 |
+包内及 SHA-256 验签沿用各次正式发布/锁包实测回执（本次文档对账非重新下载全部包）：v2027.1.4/.5 已核对 .tgz 与 sidecar/内部版本；v2027.1.9 22,960,140 bytes、.sha256 一致，package.json、npm-shrinkwrap 根和 @openclaw/ai、内嵌 cle-vendor/openclaw-ai.tgz 均 2027.1.9，markdown-preview.iife.js 与 pinkie-patches.json 存在。[cle-core#1742](https://github.com/Cle0726/cle-core/pull/1742) Wave 25 合装 `40cf9df4672b241eda605a0b755ad35a8b895b01` 吸收 #1739–#1741，[cle-core#1746](https://github.com/Cle0726/cle-core/pull/1746) 升版本 `d7505d5e29c312da50671053de18085927b63658`。历史 Core [cle-core#1651](https://github.com/Cle0726/cle-core/pull/1651) `51455a1f3c304f6f7cf1a3ae69d263cb52f2b1ac` CI [51602446896](https://github.com/Cle0726/cle-core/actions/runs/51602446896) 6/6；[cle-core#1665](https://github.com/Cle0726/cle-core/pull/1665) `9942981d8efca65f61396488fc00cd23c7ba39fe` 合装 #1660–#1664，CI [51682941459](https://github.com/Cle0726/cle-core/actions/runs/51682941459) 6/6（发布 job skipped）。
 
-- #1254 包含 Product #468 / Core #1669 queue-steer interrupt 对齐、<=1100px glass drawer B11·S5 对比度修正。最终 merge 树才是账本依据：#1212 草稿所称 181、#1233 草稿 10、#1254 合装初稿 32（含已合入 #1233 的 9 和后来恢复的 2）均不是最终净删除数。`laolao-artifacts.css`、`laolao-study-desk.css`、`laolao-phrases.js` 已按真实 Hosted 门禁恢复；详见当前逐文件表。
-- Product 已核定 29 个 superseded Draft 的 `archive/2026-12/<原分支>` tag 均存在：#875、#886、#1167、#1199、#1200、#1202–#1211（15 个 CLOSED）；#1227–#1229（3 个 CLOSED）；#1242–#1253 中除非该批的 #1246 外的 11 个（#1242/#1243/#1244 CLOSED；#1245/#1247/#1248/#1249/#1250/#1251/#1252/#1253 MERGED，合装父 `f12382512abbc6e1a981a632b5f39dfd036f9494`）。Core #1660–#1664 五张均 MERGED，由 #1665 收口。归档/合入状态不等于每个草稿候选删项均获验收。
+### 七批 Product 实际合入（不是候选数）
 
-### 健康棘轮：#1212 合后与 #1254 合后同口径
+| PR / Core 锁定 | main 合并 SHA | 合入 UTC | 本批 | 累计 | 剩余 | 同头 Hosted |
+|---|---|---|---:|---:|---:|---|
+| [#1212](https://github.com/Cle0726/super-pinkie/pull/1212) v2027.1.4 | `61d4dc60edf73d3c85b520c4a57354e6af22cc0b` | 2026-12-24T16:36:51Z | 180 | 180 | 140 | [51596583707](https://github.com/Cle0726/super-pinkie/actions/runs/51596583707) / [51596583618](https://github.com/Cle0726/super-pinkie/actions/runs/51596583618) / [51596583597](https://github.com/Cle0726/super-pinkie/actions/runs/51596583597) / [51596583576](https://github.com/Cle0726/super-pinkie/actions/runs/51596583576) 9/9 |
+| [#1233](https://github.com/Cle0726/super-pinkie/pull/1233) v2027.1.4 | `2cbfa468f937ac9ac9f261e3af29e26407fbea3f` | 2026-12-24T19:54:20Z | 9 | 189 | 131 | [51639956139](https://github.com/Cle0726/super-pinkie/actions/runs/51639956139) / [51639956164](https://github.com/Cle0726/super-pinkie/actions/runs/51639956164) / [51639956168](https://github.com/Cle0726/super-pinkie/actions/runs/51639956168) / [51639956156](https://github.com/Cle0726/super-pinkie/actions/runs/51639956156) 9/9 |
+| [#1254](https://github.com/Cle0726/super-pinkie/pull/1254) v2027.1.5 | `faa6241246330f0939de1379ebb2cb421e2efedf` | 2026-12-25T05:26:11Z | 21 | 210 | 110 | [51718175414](https://github.com/Cle0726/super-pinkie/actions/runs/51718175414) / [51718175469](https://github.com/Cle0726/super-pinkie/actions/runs/51718175469) / [51718175426](https://github.com/Cle0726/super-pinkie/actions/runs/51718175426) / [51718175448](https://github.com/Cle0726/super-pinkie/actions/runs/51718175448) 9/9 |
+| [#1289](https://github.com/Cle0726/super-pinkie/pull/1289) v2027.1.6 | `256cc1a6660102f5b08aaa361f7266f65528e776` | 2026-12-25T20:10:02Z | 25 | 235 | 85 | [51832404467](https://github.com/Cle0726/super-pinkie/actions/runs/51832404467) / [51832404413](https://github.com/Cle0726/super-pinkie/actions/runs/51832404413) / [51832404426](https://github.com/Cle0726/super-pinkie/actions/runs/51832404426) / [51832404457](https://github.com/Cle0726/super-pinkie/actions/runs/51832404457) 9/9 |
+| [#1305](https://github.com/Cle0726/super-pinkie/pull/1305) v2027.1.7 | `09ab133d5be46ddb3f517f69cf99a947b97398bf` | 2026-12-26T05:28:06Z | 23 | 258 | 62 | [51880791107](https://github.com/Cle0726/super-pinkie/actions/runs/51880791107) / [51880791149](https://github.com/Cle0726/super-pinkie/actions/runs/51880791149) / [51880791118](https://github.com/Cle0726/super-pinkie/actions/runs/51880791118) / [51880791105](https://github.com/Cle0726/super-pinkie/actions/runs/51880791105) 9/9 |
+| [#1316](https://github.com/Cle0726/super-pinkie/pull/1316) v2027.1.8 | `cd84fa8c3a8c3f9ffaca45a2f3ba2f17b968c2ad` | 2026-12-26T13:47:49Z | 16 | 274 | 46 | [51938545807](https://github.com/Cle0726/super-pinkie/actions/runs/51938545807) / [51938545789](https://github.com/Cle0726/super-pinkie/actions/runs/51938545789) / [51938545911](https://github.com/Cle0726/super-pinkie/actions/runs/51938545911) / [51938545865](https://github.com/Cle0726/super-pinkie/actions/runs/51938545865) 9/9 |
+| [#1320](https://github.com/Cle0726/super-pinkie/pull/1320) v2027.1.9 | `99d5dab7dd57daeba0c1afe5beefe2ff0610cd88` | 2026-12-27T01:06:28Z | 6 | 280 | 40 | [52005347155](https://github.com/Cle0726/super-pinkie/actions/runs/52005347155) / [52005347153](https://github.com/Cle0726/super-pinkie/actions/runs/52005347153) / [52005347149](https://github.com/Cle0726/super-pinkie/actions/runs/52005347149) / [52005347185](https://github.com/Cle0726/super-pinkie/actions/runs/52005347185) 9/9 |
 
-| 指标 | #1212 后 | #1254 后 |
-|---|---:|---:|
-| `injections` 追踪条目 | 164 | 134 |
-| `injections` 行合计 | 68,844 | 60,917 |
-| `important` | 4,734 | 4,441 |
-| `importantIndirect` | 7 | 7 |
-| `mutationObservers` | 21 | 20 |
-| `mutationObserverRefs` | 13 | 12 |
-| `setIntervals` | 24 | 23 |
-| `setIntervalRefs` | 6 | 5 |
-| `windowGlobals` | 73 | 66 |
-| `windowGlobalsPerFileSum` | 76 | 69 |
-| `windowGlobalsIndirect` | 1 | 1 |
+- #1254 包含 Product #468 / Core #1669 queue-steer interrupt、<=1100px glass drawer B11·S5 对比度修正；初稿 181/10/32 不等于最终 180/9/21。#1233/#1254 恢复的 artifacts.css、study-desk.css、phrases.js 在后来各自验证通过的批次才物理删除；#1246 `91da95a83b734b5b2547585907d5057543ef1f98` 是 metre-workspace/recap 夹具修硬（0 退役、7/7 CI）。
+- #1289 吸收 #1285–#1288；#1305 吸收 #1290–#1296、#1298–#1300、#1302–#1304（[#1019 回执](https://github.com/Cle0726/super-pinkie/issues/1019#issuecomment-8085545809)；候选26，**最终23**）；#1316 吸收 #1308、#1310、#1312、#1313（[#1019 回执](https://github.com/Cle0726/super-pinkie/issues/1019#issuecomment-8094575269)），另有 checkpoint-ui / native-tool-stream-fixture 严格夹具防抖。
+- #1320 吸收 #1317/#1318（[#1019 回执](https://github.com/Cle0726/super-pinkie/issues/1019#issuecomment-8108207953)，二者均 MERGED）；最后保留既有断言的 native gateway hook 修正 `aec2914bcf628eda949932867b4a4b8af3a5b98e`，第五次 C.le. Node 5,430 项（5,357 pass / 0 fail / 55 skip / 18 TODO），Python 2,191 项 OK（187 skip、14 expected failures），真页 24/24、M5 2/2；portable/Windows 0 fail，真实 macOS WebKit 74/74，合前全部九项绿。前几轮外层 45min 超时与一次配色 locale 初始化间歇失败不抹去；隔离配色防抖方案未进入本树，不以重跑绿宣称已修复该竞态。
+- superseded K6 退役 Draft 已按协调回执归档 `archive/2026-12/*` 并 CLOSED/MERGED；曾核定 #875、#886、#1167、#1199、#1200、#1202–#1211、#1227–#1229、#1242–#1253（除 #1246）共29个归档 tag。现阶段无未合入的已验 K6 退役候选；Product #1025 仍是待审批对比度 Draft，#891 仍 OPEN 非 Draft；Core #1457 与 #755 是审批保护 Draft、#1743 是可选未来 Wave 25A chat-4 Draft，未吸收。其他非 K6 产品/设计/中控台等 PR 不在本收口范围。归档不等于候选全数通过；本次文档不操作这些历史 PR/tag。
 
-该棘轮包含非 JS/CSS 的追踪文件，不能把 134 当作剩余注入 JS/CSS 数；原始物理文件净删 210、剩余 110 是 Git 树的独立口径。以上是本次只读取合并树重新核出的数字，非初稿 59,737 等旧数。
+### 健康棘轮（合并树 tools/health/baseline.json 实读）
+
+| 指标 | #1212 后 | #1233 后 | #1254 后 | #1289 后 | #1305 后 | #1316 后 | #1320 后 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `injections 追踪条目` | 164 | 155 | 134 | 109 | 86 | 70 | 64 |
+| `injections 行合计` | 68,844 | 66,645 | 60,917 | 52,349 | 43,616 | 36,777 | 31,992 |
+| `important` | 4,734 | 4,714 | 4,441 | 4,093 | 3,865 | 3,839 | 3,836 |
+| `importantIndirect` | 7 | 7 | 7 | 7 | 2 | 2 | 2 |
+| `mutationObservers` | 21 | 21 | 20 | 19 | 17 | 12 | 7 |
+| `mutationObserverRefs` | 13 | 12 | 12 | 10 | 9 | 8 | 8 |
+| `subtreeObserverCalls` | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `observeUnclear` | 3 | 3 | 3 | 3 | 3 | 3 | 3 |
+| `setIntervals` | 24 | 24 | 23 | 19 | 18 | 16 | 14 |
+| `setIntervalRefs` | 6 | 6 | 5 | 5 | 5 | 5 | 5 |
+| `windowGlobals` | 73 | 73 | 66 | 54 | 49 | 40 | 36 |
+| `windowGlobalsPerFileSum` | 76 | 76 | 69 | 57 | 52 | 43 | 38 |
+| `windowGlobalsIndirect` | 1 | 1 | 1 | 1 | 0 | 0 | 0 |
+
+棘轮包含非 JS/CSS 项，64 追踪条目不同于 40 个物理旧注入；逐批物理集合与当前 head 直接引用另行核验。
 
 ---
 
