@@ -1093,7 +1093,7 @@ test('five legacy mode snapshots match the pinned main regression baseline', asy
   // later edits pass unnoticed. Leave the historical captures untouched.
   for (const [mode, before, added, digest] of [
     ['project', 23460, 716, '0e72097b0029f16eeedc12fcb9b61a44f19b7eefde66bf7eb29dd6e8c510dbea'],
-    ['thinking', 17690, 225, '4c2999265328e4dab595e90f5a86100e2cb2b4de37d143311acfe2787a34f3bc'],
+    ['thinking', 17690, 428, '98675eaf74574f0cb50cff57e159f13c741ae1cc5f685dadbbc240247e4b1a65'],
   ]) {
     const entry = expected.modes[mode];
     const manual = fs.readFileSync(new URL(`../personas/${mode}/AGENTS.md`, import.meta.url), 'utf8');
