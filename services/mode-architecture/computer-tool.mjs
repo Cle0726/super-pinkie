@@ -2,6 +2,7 @@
 //
 // Mac 走 App 自带的 CuaDriver（系统授权在它名下）；Windows 走常驻子进程，一次动作几毫秒到几十毫秒。
 import fs from 'node:fs';
+import {officeBridge} from './office-bridge.mjs';
 import {prepareComputerSave} from './artifacts.mjs';
 import path from 'node:path';
 import {resolveGatewayCliEntry, runProcess} from './mode-constants.mjs';
@@ -32,6 +33,7 @@ export function windowsDriver(slot = globalThis) {
 // 用户从手机上接管时，正在做的一串动作马上停。
 export const interruptComputer = (slot = globalThis) => slot[SLOT]?.stop('用户接管了电脑，这串动作停在中间。等交还后重新看画面再继续。');
 
+const OFFICE_GUIDE = '跨软件只用用户指定的工作区根目录文件，禁止读取私人聊天或代发。computer 的 arguments 传 input_file、channel=wechat|qq；chat_sheet 另传 layout=lines（姓名：消息）或 timestamp（姓名 日期 时间换行正文），.txt 转 .xlsx；sheet_drafts 另传 recipient=收件人列名、template（含 {{列名}}），Excel/WPS 导出的 .csv、.tsv 或 Unicode 制表符 .txt 转未发送 .txt。默认 UTF-8/带 BOM 的 UTF-16LE，已知旧中文编码才传 encoding=gb18030。顶层 outputFile 填新文件名，不覆盖、不操控窗口。';
 const WINDOWS_GUIDE = [
   '操作这台 Windows 电脑上已经打开、支持后台动作的软件：查看、点按、打字、滚动、拖动。不抢用户的鼠标和焦点。',
   PARALLEL_NOTICE,
@@ -205,7 +207,7 @@ export function createCuaComputerTool(
   return {
     name: 'computer',
     label: '电脑操控',
-    description: driver ? WINDOWS_GUIDE : process.platform==='win32' ? '本机未发现后台执行器。网页使用 app_browser，桌面仅可通过 computer_flow 只读查看。'+PARALLEL_NOTICE : '通过 C.le. App 自带的本机桌面执行器查看并操控电脑。没有模式级文件、应用或命令限制。action 直接填写 CuaDriver 动作名；不确定参数时先用 list_tools，查看单个动作结构时用 describe_tool，并把动作名放在 arguments.name。常用动作有 get_desktop_state、get_window_state、list_apps、list_windows、click、double_click、right_click、scroll、drag、type_text、press_key、hotkey、launch_app、kill_app、set_window_frame、browser_prepare、get_browser_state、browser_click、browser_type、browser_navigate。',
+    description: OFFICE_GUIDE + (driver ? WINDOWS_GUIDE : process.platform==='win32' ? '本机未发现后台执行器。网页使用 app_browser，桌面仅可通过 computer_flow 只读查看。'+PARALLEL_NOTICE : '通过 C.le. App 自带的本机桌面执行器查看并操控电脑。没有模式级文件、应用或命令限制。action 直接填写 CuaDriver 动作名；不确定参数时先用 list_tools，查看单个动作结构时用 describe_tool，并把动作名放在 arguments.name。常用动作有 get_desktop_state、get_window_state、list_apps、list_windows、click、double_click、right_click、scroll、drag、type_text、press_key、hotkey、launch_app、kill_app、set_window_frame、browser_prepare、get_browser_state、browser_click、browser_type、browser_navigate。'),
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -224,6 +226,7 @@ export function createCuaComputerTool(
           // Local presence only: a configured endpoint is not proof of liveness.
           const windows=Boolean(driver) || process.platform==='win32';
           return computerToolResult({action,platform:process.platform,
+            fileTemplates:['chat_sheet','sheet_drafts'],
             embeddedBrowser:appBrowserAvailable(environment)?'configured':'not_configured',
             browserDesk:environment.PINKIE_BROWSER_DESK==='1',
             ...(windows?{desktop:driver?'background_only':'read_only',
@@ -237,6 +240,12 @@ export function createCuaComputerTool(
         if(action==='window_transfer' && (params.outputFile!==undefined || !driver))
           throw Error('转填需要可用的 Windows 后台驱动，不支持另存文件。');
         const probe = prepareComputerSave(params, context?.workspaceDir);
+        if(action==='chat_sheet'||action==='sheet_drafts'){
+          if(!probe)throw Error('需要工作区内有效的输出文件名。');
+          progress(onUpdate,'checking_file','正在核对文件、字段和输出…');
+          const receipt=await officeBridge(params,context.workspaceDir,signal);
+          return computerToolResult(receipt,!receipt.ok);
+        }
         async function finish(result) {
           if (!probe || result.isError) return result;
           driver?.activity?.('verifying');

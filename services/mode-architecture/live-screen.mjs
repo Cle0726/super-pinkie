@@ -475,7 +475,7 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
   function usesScreen(tool, params) {
     // Capability checks must not create or tear down a desktop session.
     if (tool === 'computer_flow') return !['flows', 'save_flow', 'delete_flow'].includes(params?.do);
-    if (tool === 'computer') return !['list_tools', 'describe_tool', 'get_guide', 'control_profile'].includes(params?.action);
+    if (tool === 'computer') return !['list_tools', 'describe_tool', 'get_guide', 'control_profile','chat_sheet','sheet_drafts'].includes(String(params?.action || '').trim());
     return tool === 'app_browser';
   }
   const finished = (tool, session, params, success=true, details, callId='') => {

@@ -50,7 +50,7 @@ function strings(value, seen = new Set(), depth = 0) {
 // Paths a tool call says it produced. Writers name the file in their params;
 // generators hand it back somewhere in the result.
 function computerOutput(event) {
-  if (event.toolName !== 'computer' || !['run_steps', 'click', 'hotkey', 'press_key'].includes(event.params?.action)) return '';
+  if (event.toolName !== 'computer' || !['run_steps', 'click', 'hotkey', 'press_key', 'chat_sheet', 'sheet_drafts'].includes(event.params?.action)) return '';
   const file = event.params?.outputFile;
   return typeof file === 'string' && file.length <= 1024 && (ARTIFACT_EXTS.has(extOf(file)) || DELIVERY_TEXT.has(extOf(file))) ? file : '';
 }
