@@ -7,6 +7,7 @@ import {hasLiteProfile, isLitePhone, PHONE_LITE_GUIDE, litePhoneContext} from '.
 import {registerPhoneMeter} from '../services/mode-architecture/phone-meter.mjs';
 import {registerPhoneWork} from '../services/mode-architecture/phone-work.mjs';
 import {MODE_AGENTS, registerSessionLineage} from '../services/mode-architecture/session-lineage.mjs';
+import {registerRichRuntime} from '../services/mode-architecture/rich-runtime.mjs';
 import {ProjectScope} from '../services/project-scope/index.mjs';
 
 const sessionKey = 'agent:phone:pinkie-phone';
@@ -90,6 +91,27 @@ test('light prompt is bounded and never captures synthetic turns, desktop chats 
   hook({prompt:'请记住不属于用户的提醒'},{...ctx,trigger:'cron'});
   assert.deepEqual(seen,[prompt,'','','']);
   assert.deepEqual(memory.list().records.map(r=>r.text),['请记住只在手机上回答简短一点']);
+});
+
+test('rich desktop rules never request plan_update or an unavailable research skill on a lite chat',async t=>{
+  const f=setup(t);
+  let prompt,arm;
+  registerRichRuntime({
+    config:f.config,
+    runtime:{config:{current:()=>f.config}},
+    on(n,fn){if(n==='before_prompt_build')prompt=fn;},
+    registerGatewayMethod(n,fn){if(n==='pinkie.research.arm')arm=fn;},
+    registerHttpRoute(){},
+  },{stateDir:f.stateDir});
+  const ask=key=>prompt({prompt:'做一个网页'},{sessionKey:key});
+  assert.match(ask(old).appendSystemContext,/plan_update/);
+  assert.match(ask('agent:project:main').appendSystemContext,/pinkie-deep-research/);
+  assert.equal(ask(sessionKey),undefined);
+  assert.equal(ask(sessionKey+'-12345678-1234-1234-1234-123456789abc'),undefined);
+  await arm({params:{sessionKey,on:true},respond(ok){assert.ok(ok);}});
+  const requested=ask(sessionKey);
+  assert.doesNotMatch(JSON.stringify(requested),/plan_update|pinkie-deep-research/);
+  assert.match(requested.appendContext,/project/);
 });
 
 test('single phone task uses fresh restricted tools, never a reverse dispatch target or desktop project folder',async t=>{

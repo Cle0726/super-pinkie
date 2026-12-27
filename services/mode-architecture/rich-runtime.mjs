@@ -5,6 +5,7 @@ import {createHash, randomBytes, randomUUID, timingSafeEqual} from 'node:crypto'
 import {execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
+import {hasLiteProfile, isLitePhone} from './phone-memory.mjs';
 import {getActiveMetreLock} from './metre-lock.mjs';
 import {scanRepo, scanSkillsOnly} from './skill-repo-scan.mjs';
 import {convertSkill} from './skill-convert.mjs';
@@ -573,6 +574,10 @@ export function registerRichRuntime(api, options = {}) {
     const key = String(ctx.sessionKey || '');
     if (getActiveMetreLock()?.isLockedSession?.(key)) return undefined;
     const turn = key ? research.take(key, event?.prompt) : '';
+    // The lite profile has neither plan_update nor the desktop research skill.
+    // Consume an explicit research request, but hand the work off via its own tools.
+    if (isLitePhone(key) && hasLiteProfile(api.config))
+      return turn ? {appendContext:'用户已选择深度研究：把目标、范围和引用要求写入独立简报，交给 project 模式核实来源并交付报告。'} : undefined;
     // Metre 与 roles 角色子会话不给富回复说明（固定开销预算）。
     if (key.startsWith('agent:metre:') || key.startsWith('agent:roles:')) return turn ? {appendContext: turn} : undefined;
     return {
