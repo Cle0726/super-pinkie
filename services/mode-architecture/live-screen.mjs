@@ -241,6 +241,22 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
 export function createLiveScreen({worker, pointer = async () => null, browserShot = null, allowed = () => true, interrupt = () => {}, halo = null, now = Date.now, pollMs = 300, silentMs = 5 * 60_000}) {
   let generation = 0, rev = 1, control = null, staleAt = 0, working = null, watchers = new Set();
   let browseRevision=0,relayRevision=0;
+  // One native capture per in-flight surface, not per viewer resolution.
+  // Only share while pending: a later poll must never get a cached bitmap.
+  let pendingShot;
+  function currentBrowserShot(surface,epoch){
+    if(!browserShot)return null;
+    if(pendingShot?.epoch===epoch&&pendingShot.tag===surface.tag)return pendingShot.promise;
+    const shot={epoch,tag:surface.tag};
+    pendingShot=shot;
+    shot.promise=Promise.resolve().then(()=>{
+      if(epoch!==generation||activeSurface({}).tag!==surface.tag)return null;
+      return browserShot({session:surface.session,tabId:surface.tabId});
+    }).catch(()=>null).finally(()=>{
+      if(pendingShot===shot)pendingShot=null;
+    });
+    return shot.promise;
+  }
   let activeRelay=null;
   function beginRelay(session,callId){
     if(!session||!callId||!working?.relay||callId!==working.callId||session!==working.session||working.ended||control||localPause)return;
@@ -381,7 +397,7 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
   }
   async function captureSurface(surface, {maxEdge, quality, seen}, epoch) {
     if (surface.kind === 'browser') {
-      const pngBase64=browserShot?await browserShot({session:surface.session,tabId:surface.tabId}).catch(()=>null):null;
+      const pngBase64=await currentBrowserShot(surface,epoch);
       checkGeneration(epoch);
       // Never substitute a cached unrelated frame or the physical screen.
       // Use the same JPEG stream so older clients replace the last picture.

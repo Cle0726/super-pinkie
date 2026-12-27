@@ -95,3 +95,39 @@ test('a phone capture never races an app command; additional passive polls yield
   waiting.resolve();await command;
   assert.equal(await browserLane('x',true,()=>2),2);
 });
+
+test('simultaneous Android and gateway views of one tab share the shot, not encoding or later captures',async()=>{
+  const pending=Promise.withResolvers();
+  let captures=0;
+  const {live,jobs}=screen(()=>browserLane('duet-same-owner',true,async()=>{
+    captures++;
+    return captures===1?pending.promise:'fresh';
+  }));
+  await live.gate('app_browser',{action:'snapshot',tabId:'A'},session,'a');
+  const first=live.frame({...view,maxEdge:480,quality:50},phone);
+  await new Promise(resolve=>setImmediate(resolve));
+  const other=live.frame({...view,maxEdge:640,quality:64},{who:'other'});
+  pending.resolve('same pixels');
+  assert.deepEqual((await Promise.all([first,other])).map(r=>r.data),['same pixels','same pixels']);
+  assert.equal(captures,1);
+  assert.deepEqual(jobs.map(j=>j.maxEdge).sort(),[480,640]);
+  assert.equal((await live.frame(view,phone)).data,'fresh');
+  assert.equal(captures,2);
+  assert.ok(jobs.every(j=>j.op==='encode'&&j.source==='browser'&&!j.waiting));
+});
+test('switching sessions with the same tab ID invalidates both sizes and does not join another session’s capture',async()=>{
+  const old=Promise.withResolvers(),started=Promise.withResolvers();
+  const {live,jobs}=screen(async target=>{
+    if(target.session===session){started.resolve();return old.promise;}
+    return 'second';
+  });
+  const params={action:'snapshot',tabId:'same-id'};
+  await live.gate('app_browser',params,session,'a');
+  const viewers=[480,640].map(maxEdge=>live.frame({...view,maxEdge},phone));
+  await started.promise;
+  await live.gate('app_browser',params,session+'other','b');
+  assert.equal((await live.frame(view,phone)).data,'second');
+  old.resolve('stale');
+  assert.deepEqual((await Promise.all(viewers)).map(r=>r.data),['second','second']);
+  assert.ok(jobs.every(j=>j.op==='encode'));
+});
