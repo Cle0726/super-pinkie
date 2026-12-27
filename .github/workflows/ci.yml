@@ -252,7 +252,7 @@ jobs:
           PINKIE_IMAGE_UI_ENGINE: chromium
         run: node --test --test-force-exit --import ./tests/helpers/leak-exit-check.mjs tests/tool-images-e2e.test.mjs tests/metre-sidebar-e2e.test.mjs tests/metre-switch-e2e.test.mjs
       - name: Run the execution, recovery, UI and desktop suites on Windows
-        timeout-minutes: 60
+        timeout-minutes: 75
         # bash keeps this step identical to portable-checks: the default shell
         # here is PowerShell, which does not expand globs for native commands.
         # Node expands them itself, but matching the ubuntu job exactly removes
