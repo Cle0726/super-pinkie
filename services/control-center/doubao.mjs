@@ -765,7 +765,8 @@ export function createDoubaoPool({db, secret = 'doubao-pool-secret', fetchImpl =
     const model = String(body?.model || DOUBAO_MODELS[0]);
     const isImageModel = /image|seedream|draw|paint/i.test(model);
     const isVideoModel = /video|seedance/i.test(model);
-    const deepThink = /think|reason/i.test(model) ? 1 : 0;
+    const reqEffort = String(body?.reasoning_effort ?? body?.reasoning?.effort ?? '').trim().toLowerCase();
+    const deepThink = (isImageModel || isVideoModel || reqEffort === 'none' || reqEffort === 'off') ? 0 : 1;
     const rawPrompt = (Array.isArray(body?.messages) ? body.messages : []).map(m => {
       const content = typeof m?.content === 'string' ? m.content : Array.isArray(m?.content) ? m.content.filter(p => p?.type === 'text').map(p => p.text).join('\n') : '';
       return m?.role === 'system' ? `[系统指令]\n${content}` : m?.role === 'assistant' ? `[助手]\n${content}` : content;

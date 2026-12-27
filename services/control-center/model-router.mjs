@@ -106,10 +106,10 @@ const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 5
 
 export function defaultTimeoutForModel(model, isImagePath = false) {
   const m = String(model || '').toLowerCase();
-  if (isImagePath || /image|banana|imagen|dall-e|flux|video|veo/i.test(m)) return 75_000;
-  if (/opus|6\.3-astra|gemini-4-(?:neon|hydrogen)|helium|dot-|cue-|muse-|hark-|reasoning|397b/i.test(m)) return 35_000;
-  if (/flash|mini|lite|nano|fast|1\.7b|9b|20b|26b|30b|spark|kado|auto$/i.test(m)) return 12_000;
-  return 20_000;
+  if (isImagePath || /image|banana|imagen|dall-e|flux|video|veo/i.test(m)) return 90_000;
+  if (/opus|6\.3-astra|6\.2-sol|gemini-4-(?:neon|hydrogen|carbon)|helium|dot-|cue-|muse-|hark-|aws-smart|qwen4-max|reasoning|397b|5\.4|step-5/i.test(m)) return 60_000;
+  if (/flash|mini|lite|nano|fast|1\.7b|9b|20b|26b|30b|spark|kado|auto$/i.test(m)) return 18_000;
+  return 35_000;
 }
 
 export function defaultFallbacksForModel(model, isImagePath = false) {

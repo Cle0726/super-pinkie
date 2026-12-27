@@ -75,13 +75,14 @@ export function isDotImageModel(requested) {
 
 function normalizeEffort(raw, wireModel) {
   const v = String(raw || '').trim().toLowerCase();
+  const maxDefault = /^gpt-6\.3-astra$/i.test(wireModel) ? 'ultra' : 'max';
   let eff = VALID_EFFORTS.includes(v) ? v
     : v === 'minimal' || v === 'none' ? 'low'
     : v === 'standard' ? 'medium'
     : v === 'extended' ? 'high'
     : v === 'extra_high' || v === 'extra-high' ? 'xhigh'
     : v === 'maximum' ? 'max'
-    : 'medium';
+    : maxDefault;
   if ((eff === 'ultra' || eff === 'persistent') && !/^gpt-6\.3-astra$/i.test(wireModel)) {
     eff = /^gpt-6\.[0-2]|^gpt-6-(?:astra|sol)$/i.test(wireModel) && eff === 'ultra' ? 'ultra' : 'max';
   }
