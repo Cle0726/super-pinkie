@@ -1,6 +1,7 @@
 // 实时画面的子进程：截屏、压缩，和把手机的点按送进系统。单独一个进程，原生库出错不会带倒网关。
 //
 // Windows 用 cua-driver 的 SDK；Mac 走 App 自带的 CuaDriver（屏幕录制和辅助功能的授权都在它名下）。
+import {contextCheck} from './parallel-control.mjs';
 import {pointerReceipts} from './windows-halo.mjs';
 import crypto from 'node:crypto';
 import {createInterface} from 'node:readline';
@@ -253,21 +254,28 @@ export function createWorker({call, photon, desktopCapture}) {
     } finally { if (resized) picture.free(); raw.free(); }
   }
 
-  async function frame({maxEdge, quality, seen, pointer, window}) {
+  async function frame({maxEdge, quality, seen, pointer, window, strict=false}) {
     // 碧琪正在后台操作某个被挡住的窗口时，优先抓那个窗口；抓不到就无缝退回主屏幕。
     if (window?.pid && window?.window_id && call.raw) {
       // Even a failed capture may change the driver's last screenshot mapping.
       driverShot = shot = null;
       try {
-        const got = await call.raw('get_window_state', {session: SESSION, pid: window.pid, window_id: window.window_id, include_screenshot: true, max_image_dimension: maxEdge, max_elements: 1, timeout_ms: 4000});
+        const got = await call.raw('get_window_state', {session: SESSION, pid: window.pid, window_id: window.window_id, include_screenshot: true, max_image_dimension: maxEdge, max_elements: strict?1500:1, timeout_ms: 4000});
         const img = !got?.isError && got?.images?.[0]?.data;
         if (img) {
+          if(strict){
+            const state=got.data;
+            if(!state||state.truncated||state.pid!==window.pid||state.window_id!==window.window_id||
+              (state.window_title??state.title)!==window.window_title)throw Error('window changed');
+            contextCheck(window)?.(state.tree_markdown);
+          }
           const bounds = got.data?.window_bounds || got.data?.window?.bounds || got.data?.bounds;
           const rel = pointer && bounds && Number.isFinite(bounds.x) && Number.isFinite(bounds.y) ? {x: pointer.x - bounds.x, y: pointer.y - bounds.y} : null;
           return encode({pngBase64: img, maxEdge, quality, seen, pointer: rel, screenWidth: bounds?.width, screenHeight: bounds?.height, source: 'window', recordShot: false});
         }
       } catch { /* 窗口关了或最小化，退回主屏幕 */ }
     }
+    if(strict)throw failed('NO_WINDOW','目标窗口不可用，未读取桌面。');
     if (desktopCapture) {
       const jpg = await desktopCapture(maxEdge, quality).catch(() => null);
       if (jpg) {

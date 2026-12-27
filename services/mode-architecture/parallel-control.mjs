@@ -486,7 +486,7 @@ function contextKind(title){
   return '';
 }
 class ContextChanged extends Error {}
-function contextCheck({window_title,context_label},requireKnown=true){
+export function contextCheck({window_title,context_label},requireKnown=true){
   const kind=contextKind(window_title);
   if(context_label===undefined&&(!requireKnown||!kind))return;
   if(!plainLabel(context_label,96)||context_label!==context_label.trim()||
@@ -605,6 +605,10 @@ export async function windowRelay(driver,args,end,signal,stage,show=()=>{}) {
   const run=sessionDriver(driver,end,signal);
   let baseline,filled=0,pending=-1,recovered=0,at=0;
   const confirmed=new Set();
+  const follow=i=>{
+    const {pid,window_id,window_title,context_label}=targets[i];
+    show(roles[i],{pid,window_id,window_title,context_label});
+  };
   const receipt=()=>({action:'window_relay',preview,filled,verified:confirmed.size,recovered,submitted:false});
   const fail=error=>({ok:false,...receipt(),at:roles[at],mayHaveExecuted:pending>=0||filled>0,
     error:error+(pending>=0||filled?' 部分内容可能已写入，先只读核对，不重发。':' 未写入。')});
@@ -624,7 +628,7 @@ export async function windowRelay(driver,args,end,signal,stage,show=()=>{}) {
         if(!safeTransferValue(src.value))return fail('来源不是可完整读取的普通短文本。');
         if(baseline!==undefined&&baseline!==src.value)return fail('来源已变化，停止接力。');
         baseline=src.value;
-        if(!filled&&pending<0)show('source');
+        if(!filled&&pending<0)follow(0);
       }
       // Read the prospective write target last, never use a token from an
       // earlier snapshot. Recheck even previously confirmed fields.
@@ -648,13 +652,13 @@ export async function windowRelay(driver,args,end,signal,stage,show=()=>{}) {
       for(const i of [1,2])if(cells[i].value===baseline)confirmed.add(i);
       const next=[1,2].find(i=>!confirmed.has(i));
       if(preview||!next){
-        if(!preview)show('destination');
+        if(!preview)follow(2);
         return {ok:true,...receipt(),remaining:2-confirmed.size};
       }
       // If the middle already matched, refresh the final target last.
       if(order.at(-1)!==next)continue;
       at=next;
-      show(roles[next]);
+      follow(next);
       stage('typing',next===1?'正在后台填写中转字段…':'正在后台填写最终草稿…');
       const {pid,window_id}=targets[next];
       pending=next;

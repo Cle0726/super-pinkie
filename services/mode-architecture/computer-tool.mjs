@@ -7,7 +7,7 @@ import {prepareComputerSave} from './artifacts.mjs';
 import path from 'node:path';
 import {resolveGatewayCliEntry, runProcess} from './mode-constants.mjs';
 import {withDesktopLease, parallelArgs, PARALLEL_NOTICE, windowForm, windowStatus, windowFind, windowProbe, windowWait, windowTransfer, windowRelay} from './parallel-control.mjs';
-import {startWorker} from './live-screen.mjs';
+import {startWorker, beginWindowRelay} from './live-screen.mjs';
 import {agentHalo} from './windows-halo.mjs';
 import {appBrowserAvailable} from './app-browser.mjs';
 import {runtimeDist} from './session-titles.mjs';
@@ -76,7 +76,7 @@ export function compactTree(tree) {
   return kept.join('\n');
 }
 
-async function runWindows(driver, action, args, timeoutMs, signal, update) {
+async function runWindows(driver, action, args, timeoutMs, signal, update, show) {
   const end = Date.now()+timeoutMs;
   if (action==='window_find') return computerToolResult(await windowFind(driver,args,end,signal));
   if (action==='window_probe') return computerToolResult(await windowProbe(driver,args,end,signal));
@@ -87,7 +87,7 @@ async function runWindows(driver, action, args, timeoutMs, signal, update) {
     const result=await transfer(driver,args,end,signal,(stage,text)=>{
       driver.activity?.(stage);
       progress(update,stage,text);
-    });
+    },show);
     return computerToolResult(result,!result.ok);
   }
   if (action==='window_form') return computerToolResult(await windowForm(driver,args,end,signal,(stage,text)=>{
@@ -261,7 +261,14 @@ export function createCuaComputerTool(
             details:{...result.details,saveStamp,saveState:saveStamp?'changed':'unconfirmed'}};
         }
         if (driver) {
-          const result=await withDesktopLease(driver,signal,scoped=>runWindows(scoped,action,params.arguments || {},timeout,signal,onUpdate));
+          const result=await withDesktopLease(driver,signal,async scoped=>{
+            const relay=action==='window_relay'&&beginWindowRelay(context.sessionKey,_toolCallId);
+            let response;
+            try{
+              response=await runWindows(scoped,action,params.arguments || {},timeout,signal,onUpdate,relay?.show);
+              return response;
+            }finally{if(relay)relay.end(!response||response.isError);}
+          });
           return await finish(result);
         }
         const {binaryPath, socketPath} = cuaEndpoint(environment);

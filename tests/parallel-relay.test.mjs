@@ -69,3 +69,47 @@ test('one desktop lease survives a second concurrent call; no interleaving',asyn
   assert.equal((await f.go()).details.filled,2);
   assert.deepEqual(f.writes,[1,2]);
 });
+
+test('watching a relay: only verified target changes can switch the default phone view; late images discarded',async()=>{
+  const {createLiveScreen}=await import('../services/mode-architecture/live-screen.mjs');
+  const slow=Promise.withResolvers(),started=Promise.withResolvers();
+  const live=createLiveScreen({worker:{async run(job){
+    if(job.op==='encode')return {source:'window',hash:'wait',data:'waiting'};
+    assert.ok(job.strict&&job.window);
+    const id=job.window.pid;
+    if(id===10){started.resolve();await slow.promise;}
+    if(id===12)throw Error('closed');
+    return {source:'window',hash:String(id),data:'image-'+id};
+  }}});
+  const watch=()=>live.frame({source:'desktop'},{who:'phone'});
+  await live.gate('computer',params,'s','tx');
+  assert.equal((await watch()).data,'waiting');
+  assert.equal(live.beginRelay('other','tx'),undefined);
+  assert.equal(live.beginRelay('s','old'),undefined);
+  const progress=live.beginRelay('s','tx');
+  assert.match(await live.gate('computer',params,'other','tx2'),/正在进行/);
+  progress.show('source',target(0));
+  const old=watch();await started.promise;
+  progress.show('via',target(1));slow.resolve();
+  assert.equal((await old).data,'image-11');
+  progress.show('destination',target(2));
+  assert.equal((await watch()).data,'waiting');
+  progress.end(true);
+  progress.show('source',target(0));
+  assert.equal((await watch()).data,'waiting');
+  assert.equal(await live.gate('app_browser',{action:'open'},'s','web'),undefined);
+  live.turnEnded('s');
+});
+
+test('strict relay frames refuse a vanished window, wrong title or changed chat before any desktop capture',async()=>{
+  const {createWorker}=await import('../services/mode-architecture/live-worker.mjs');
+  const win={pid:1,window_id:2,window_title:'微信',context_label:'目标'};
+  let desktops=0;
+  const call=async()=>{desktops++;throw Error('blocked');};
+  const run=createWorker({call,photon:{},desktopCapture:async()=>{desktops++;}});
+  for(const data of [null,{...win,window_title:'另一个'},{...win,tree_markdown:'- Text "不同会话" [id=ConversationHeader]'}]){
+    call.raw=async()=>({data,images:data?[{data:'untrusted'}]:[]});
+    await assert.rejects(run({op:'frame',strict:true,window:win}),/未读取桌面/);
+  }
+  assert.equal(desktops,0);
+});

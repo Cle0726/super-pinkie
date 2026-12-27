@@ -240,7 +240,31 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
 
 export function createLiveScreen({worker, pointer = async () => null, browserShot = null, allowed = () => true, interrupt = () => {}, halo = null, now = Date.now, pollMs = 300, silentMs = 5 * 60_000}) {
   let generation = 0, rev = 1, control = null, staleAt = 0, working = null, watchers = new Set();
-  let browseRevision=0;
+  let browseRevision=0,relayRevision=0;
+  let activeRelay=null;
+  function beginRelay(session,callId){
+    if(!session||!callId||!working?.relay||callId!==working.callId||session!==working.session||working.ended||control||localPause)return;
+    const task=working;
+    activeRelay=task;
+    return {
+      show(role,target){
+        if(working!==task||activeRelay!==task||task.ended||control||localPause||!pair(target))return;
+        if(task.role===role)return;
+        task.role=role;
+        task.target={kind:'window',...target};
+        task.step=({source:'核对来源窗口',via:'填写中转字段',destination:'核对最终草稿'})[role];
+        relayRevision++;views.clear();changed();
+      },
+      end(failed){
+        if(activeRelay===task)activeRelay=null;
+        if(working!==task||task.ended)return;
+        if(failed){task.target={kind:'window'};relayRevision++;views.clear();}
+        task.step=failed?'接力停止，请核对结果':'接力核对完成，未发送';
+        // /tools/invoke may not emit the agent's after_tool_call hook.
+        finished('computer',session,{action:'window_relay'},!failed,undefined,callId);
+      }
+    };
+  }
   const views = new Map();   // 尺寸 + 画面来源 → 最近一帧
   const heldSessions = new Set(), auxiliaryCalls=new Map();
   let localPause = Boolean(halo?.paused), pauseEpoch=0;
@@ -342,6 +366,7 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     // pixels for touch coordinates. Never inspect the system browser.
     if(control || !working)return {kind:'desktop',tag:'desktop'};
     const target=working.target;
+    if(working.relay)return {kind:'window',strict:true,window:pair(target)?target:null,tag:'relay:'+relayRevision};
     if(target?.kind==='browser')return {kind:'browser',session:working.session,
       tabId:target.tabId,tag:'browser:'+browseRevision};
     if(params.source!=='focus')return {kind:'desktop',tag:'desktop'};
@@ -369,6 +394,14 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
       (!working.ended || heldSessions.has(sessionId(working.session)));
     const spot = !active ? null : halo && 'position' in halo ? halo.position : await pointer().catch(() => null);
     checkGeneration(epoch);
+    if(surface.strict){
+      // Never substitute a user's desktop when a relay target disappears.
+      if(surface.window){
+        const frame=await worker.run({op:'frame',maxEdge,quality,seen,window:surface.window,strict:true,...(spot?{pointer:spot}:{})}).catch(()=>null);
+        if((frame?.same&&seen)||frame?.source==='window')return frame;
+      }
+      return worker.run({op:'encode',maxEdge,quality,seen,source:'window',waiting:true,phase:Math.floor(now()/350)%3});
+    }
     const win = surface.kind === 'window' ? {pid: surface.pid, window_id: surface.window_id} : undefined;
     return worker.run({op: 'frame', maxEdge, quality, seen, ...(win ? {window: win} : {}), ...(spot ? {pointer: spot} : {})});
   }
@@ -392,7 +425,7 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
       // stale window as a tappable desktop.
       checkGeneration(epoch);
       if (activeSurface(params).tag !== surface.tag) {
-        if(surface.kind==='browser' && !working && !control)return {unchanged:true,source:'browser'};
+        if((surface.strict||surface.kind==='browser')&&!working&&!control)return {unchanged:true,source:surface.kind};
         continue;
       }
       const {hash, data, width, height, screenWidth, screenHeight, source} = view.frame;
@@ -449,6 +482,7 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
       await nextChange(Math.min(30_000, control.seen + silentMs - now() + 1));
     }
     if (!usesScreen(tool,params)) return undefined;
+    if(activeRelay&&activeRelay===working)return '跨软件接力正在进行，请等本次核对结束后再操作。';
     auxiliaryCalls.delete(session);
     const desktop=DESKTOP_TOOLS.has(tool);
     if (desktop) {
@@ -467,6 +501,11 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     const since = working?.session === session ? working.since : now();
     if(tool==='app_browser'||working?.tool==='app_browser'){browseRevision++;views.clear();}
     working = {tool, session, since, callId, target: targetFrom(tool, params), step: stepSummary(tool, params), epoch:pauseEpoch};
+    if(tool==='computer'&&params.action==='window_relay'){
+      working.relay=true;
+      working.target={kind:'window'};
+      relayRevision++;views.clear();
+    }
     if (desktop) {
       holdSession(session);
       halo?.activity?.(pendingRefresh.has(sessionId(session)) && desktopRead(tool,params)?'refresh':activityFor(tool,params));
@@ -510,6 +549,7 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     if (!working || working.tool !== tool || !usesScreen(tool, params)) return;
     if (session != null && working.session !== session) return;
     if (working.callId && callId && working.callId!==callId) return;
+    if(working.relay&&working.ended)return;
     if (DESKTOP_TOOLS.has(tool)) halo?.activity?.(success?'thinking':'blocked');
     if(tool==='app_browser'){
       // Only a receipt for this call may bind a newly opened tab. Parallel
@@ -546,7 +586,11 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     changed();
     worker.stop();
   };
-  return {status, frame, control: setControl, input, gate, finished, turnEnded, reset};
+  return {status, frame, control: setControl, input, gate, finished, turnEnded, reset, beginRelay};
+}
+
+export function beginWindowRelay(session,callId){
+  return globalThis[SLOT]?.beginRelay?.(session,callId);
 }
 
 const identity = client => {
