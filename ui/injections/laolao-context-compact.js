@@ -8,13 +8,8 @@
   const COMPACTION_STATE_PREFIX = "laolao.context-compaction.v1:";
   const COMPACTION_COMPLETE_MS = 10_000;
   const COMPACTION_MAX_AGE_MS = 15 * 60_000;
-  let busy = false;
-  let popover = null;
-  let usage = null;
-  let usageKey = "";
-  let usageFetchedAt = 0;
-  let usageRequest = null;
-  let sessionInfo = null;
+  let busy = false, popover = null;
+  let usage = null, usageKey = "", usageFetchedAt = 0, usageRequest = null, sessionInfo = null;
   const noticeMotionObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
     for (const entry of entries) {
       entry.target.dataset.onscreen = entry.isIntersecting ? "1" : "0";
@@ -70,9 +65,7 @@
     return {used, limit, percent, approximate: session?.totalTokensFresh === false, compactionBudget};
   };
 
-  // 模型干活时上下文占用要跟着走：OpenClaw 只在整轮结束时写回会话总数，
-  // 但每次模型调用结束都会推一条带 usage 的 session.message。用那次调用的
-  // 提示词大小（input + cacheRead + cacheWrite，和 OpenClaw 自己记的口径一样）实时更新。
+  // 整轮结束才会写回总数。运行中沿用每次 session.message 的 input + cacheRead + cacheWrite。
   let liveUsage = null;
   const promptTokensOf = (raw) => {
     if (!raw || typeof raw !== "object") return 0;
@@ -139,7 +132,10 @@
     const session = result?.sessions?.find?.((item) => item.key === key) || null;
     return {key, session, capacity: contextCapacity(session, result?.defaults), result};
   };
-
+  const showSnapshot = (key, info) => {
+    if (usageKey !== key || !info?.capacity) return;
+    sessionInfo = info; usage = info.capacity; renderContextViewer();
+  };
   const captureCompactionBaseline = (key, startedAt) => {
     void readSessionInfo(key).then((info) => {
       const state = readCompactionState(key);
@@ -147,11 +143,7 @@
       if (state.beforeTokens == null && Number.isFinite(info?.capacity?.used)) state.beforeTokens = info.capacity.used;
       if (state.beforeCount == null && Number.isFinite(Number(info?.session?.compactionCount))) state.beforeCount = Number(info.session.compactionCount);
       saveCompactionState(key, state);
-      if (usageKey === key && info?.capacity) {
-        sessionInfo = info;
-        usage = info.capacity;
-        renderContextViewer();
-      }
+      showSnapshot(key, info);
     }).catch(() => {});
   };
 
@@ -195,11 +187,7 @@
       const current = readCompactionState(key);
       if (!current || current.phase !== "complete" || current.completedAt !== completedAt) return;
       if (Number.isFinite(Number(info?.session?.totalTokens))) current.afterTokens = Number(info.session.totalTokens);
-      if (usageKey === key && info?.capacity) {
-        sessionInfo = info;
-        usage = info.capacity;
-        renderContextViewer();
-      }
+      showSnapshot(key, info);
       saveCompactionState(key, current);
       renderCompactionNotice();
     }).catch(() => {});
@@ -221,16 +209,10 @@
 
   const fetchContextCapacity = () => {
     const key = currentSessionKey();
-    if (key !== usageKey) {
-      usageKey = key;
-      usage = null;
-      sessionInfo = null;
-      usageFetchedAt = 0;
-    }
+    if (key !== usageKey) { usageKey = key; usage = sessionInfo = null; usageFetchedAt = 0; }
     const rpc = window.__laolaoSidebar?.gwRequest;
     if (!key || typeof rpc !== "function" || usageRequest || Date.now() - usageFetchedAt < 15000) return;
     usageFetchedAt = Date.now();
-    const agentId = key.split(":")[1];
     usageRequest = readSessionInfo(key)
       .then((info) => {
         if (usageKey !== key) return;
@@ -255,8 +237,7 @@
     const share = limit > 0 ? value / limit * 100 : 0;
     return share > 0 && share < 0.1 ? "<0.1%" : `${share.toFixed(1)}%`;
   };
-  // Rows of the panel. Fixed parts come from the last run's report; the
-  // conversation is whatever of the real usage those parts do not explain.
+  // Fixed parts come from the last report. The remainder is conversation.
   const contextRows = (capacity, breakdown) => {
     const reserve = capacity.compactionBudget ? Math.max(0, capacity.limit - capacity.compactionBudget.threshold) : 0;
     const fixed = breakdown ? [
@@ -279,17 +260,72 @@
     ];
   };
 
-  // Metre 用自己的话（briefs/metre-real-app-ui-1116 第四轮）：上下文是一张「谱纸」，整理上下文是「誊清」——
-  // 把写满的部分誊成一页摘要再接着写。别的模式一个字不变。
+  // Metre 用自己的话描述上下文用量，不改变实际含义。
   const inMetre = () => document.documentElement.getAttribute("data-laolao-mode") === "metre";
   const METRE_ROW = {messages: "对话", tools: "工具", rules: "规则", files: "人格与记忆", skills: "技能目录", reserve: "誊清前留白", free: "空白"};
   const metreRows = (rows) => rows.map((row) => ({...row, label: row.id === "messages" && row.label === "已使用" ? "已写" : METRE_ROW[row.id] || row.label}));
 
-  const compactFromPanel = () => {
-    const anchor = document.querySelector(`.${BUTTON_CLASS}`) || makeButton();
-    void compact(anchor);
+  const element = (tag, className, text = "") => Object.assign(document.createElement(tag), {className, textContent: text});
+  const limitRoute = (session) => {
+    const providerId = session?.modelProvider, raw = session?.model;
+    if (!providerId || !raw) return null;
+    return {providerId, modelId: raw.startsWith(providerId + "/") ? raw.slice(providerId.length + 1) : raw};
   };
-
+  const renderLimit = async (viewer, panel) => {
+    const box = panel.querySelector(".lcv-limit"), key = currentSessionKey();
+    const route = key && sessionInfo?.key === key && limitRoute(sessionInfo.session);
+    const ref = JSON.stringify([key, route]);
+    if (box.dataset.ref === ref) return;
+    box.dataset.ref = ref;
+    box.replaceChildren();
+    if (!route) return;
+    const current = () => viewer.open && viewer.isConnected && box.contains(status) && box.dataset.ref === ref && currentSessionKey() === key;
+    const rpc = window.__laolaoSidebar?.gwRequest;
+    const status = element("small", "lcv-limit-status", "正在读取模型上限…");
+    status.setAttribute("role", "status");
+    box.append(status);
+    try {
+      const info = await rpc("pinkie.modelSetup.getContextLimit", route, 10000);
+      if (!current()) return;
+      if (!Array.isArray(info?.options)) throw new Error();
+      const head = element("div", "lcv-head"), choices = element("div", "lcv-choices");
+      head.append(element("b", "", "上下文上限"), element("span", "", info.name));
+      head.title = info.model;
+      const label = n => n ? shortTokens(n).toUpperCase() : "自动";
+      const select = n => choices.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(Number(b.value) === n)));
+      for (const n of [0, ...info.options]) {
+        const button = element("button", "", label(n));
+        button.type = "button"; button.value = String(n);
+        button.title = n ? `仅将此模型限制为 ${label(n)}` : `恢复模型默认上限 ${label(info.ceiling)}`;
+        button.addEventListener("click", async () => {
+          if (choices.hasAttribute("aria-busy") || !current() || button.getAttribute("aria-pressed") === "true") return;
+          choices.setAttribute("aria-busy", "true");
+          status.textContent = "正在保存…";
+          try {
+            const fresh = await readSessionInfo(key);
+            if (!current()) return;
+            if (JSON.stringify(limitRoute(fresh?.session)) !== JSON.stringify(route)) {
+              usageFetchedAt = 0; fetchContextCapacity(); throw new Error("模型已切换，请重新选择");
+            }
+            if (busy || fresh.session.hasActiveRun || document.querySelector(".chat-send-btn--stop")) throw new Error("请在回复结束后调整");
+            const saved = await rpc("pinkie.modelSetup.setContextLimit", {...route, limit: n}, 15000);
+            if (!current()) return;
+            if (saved?.limit !== n || saved?.model !== info.model) throw new Error("未确认保存，请重新打开查看");
+            select(n);
+            status.textContent = `${n ? "已设为" : "已恢复自动 · "} ${label(saved.effective)}，仅对该模型生效。`;
+            refreshUsageSoon(key);
+          } catch (error) { if (current()) status.textContent = error?.message || "保存失败，请重试"; }
+          finally { choices.removeAttribute("aria-busy"); }
+        });
+        choices.append(button);
+      }
+      select(info.limit);
+      status.textContent = !info.options.length ? "当前模型仅支持自动上限。"
+        : info.limit && !info.options.includes(info.limit) ? `上限已设为 ${label(info.limit)}，当前模型实际可用 ${label(info.effective)}。`
+        : "仅此模型 · 调小后会更早整理长对话，可能节省用量，也可能丢失细节。";
+      box.replaceChildren(head, choices, status);
+    } catch { if (current()) status.textContent = "此模型暂时无法调整上下文上限"; }
+  };
   // Dock under body to escape the composer's stacking context; preserve any focus lost in the move.
   const panelOf = (viewer) => viewer.__lcvPanel;
   const placePanel = (viewer) => {
@@ -301,6 +337,8 @@
     const left = `${Math.round(Math.max(12, Math.min(rect.right - width, innerWidth - width - 12)))}px`;
     const bottom = `${Math.round(Math.max(12, innerHeight - rect.top + 10))}px`;
     if (panel.style.left !== left) panel.style.left = left;
+    const maxHeight = `${Math.max(100, rect.top - 22)}px`;
+    if (panel.style.maxHeight !== maxHeight) panel.style.maxHeight = maxHeight;
     if (panel.style.bottom !== bottom) panel.style.bottom = bottom;
   };
   const dockPanel = (viewer) => {
@@ -327,20 +365,20 @@
       + `<div class="lcv-bar" aria-hidden="true"></div>`
       + `<ul class="lcv-rows"></ul>`
       + `<small class="lcv-muted lcv-note"></small>`
+      + `<div class="lcv-limit" role="group" aria-label="当前模型的上下文上限"></div>`
       + `<footer class="lcv-actions"><button type="button" class="laolao-context-viewer__compact">现在整理上下文</button></footer>`
       + `</section>`;
     const panel = viewer.querySelector(".laolao-context-viewer__popover");
     viewer.__lcvPanel = panel;
-    // One click compacts: the button is already behind the panel, no second confirm.
     panel.querySelector(".laolao-context-viewer__compact").addEventListener("click", (event) => {
       event.preventDefault();
       viewer.removeAttribute("open");
-      compactFromPanel();
+      void compact(document.querySelector(`.${BUTTON_CLASS}`) || makeButton());
     });
     viewer.addEventListener("toggle", () => {
       dockPanel(viewer);
-      if (viewer.open) {
-        // Opening always asks for fresh numbers instead of a 15s-old cache.
+      if (!viewer.open) delete panel.querySelector(".lcv-limit").dataset.ref;
+      else {
         usageFetchedAt = 0;
         fetchContextCapacity();
         renderContextViewer();
@@ -358,8 +396,6 @@
       const owner = Array.from(document.querySelectorAll(".laolao-context-viewer")).find((node) => panelOf(node) === panel);
       if (!owner?.open) panel.remove();
     });
-    // One capacity control for every mode and for both known/missing usage.
-    // Keep Lit's native meter in place; CSS hides it only while ours is present.
     if (metas.length !== 1 || !usageKey) return;
     const meta = metas[0];
     const ratio = usageKey === currentSessionKey() ? usage : null;
@@ -392,12 +428,10 @@
     const aria = ratio ? `上下文容量：已用${label}，${formatTokens(ratio.used)} / ${formatTokens(ratio.limit)} 令牌${thresholdText ? `；${thresholdText}` : ""}` : "上下文容量：等待用量数据";
     if (summary.getAttribute("aria-label") !== aria) summary.setAttribute("aria-label", aria);
     const level = !ratio ? "" : ratio.compactionBudget && ratio.used >= ratio.compactionBudget.threshold * 0.9 ? "high" : ratio.percent >= 50 ? "mid" : "low";
-    // 每次渲染都写同一个值也会触发样式失效；没变就不写。
     if (viewer.dataset.level !== level) viewer.dataset.level = level;
-
-    // The panel is only rebuilt while it is open.
     dockPanel(viewer);
     if (!viewer.open) return;
+    void renderLimit(viewer, panel);
     setText(".lcv-head strong", metre ? "谱纸" : "上下文");
     setText(".lcv-used", ratio ? `${metre ? "已写" : "已使用"} ${label}` : metre ? "还没拿到用量" : "等待会话用量数据");
     setText(".lcv-amount", ratio ? `${shortTokens(ratio.used)} / ${shortTokens(ratio.limit)}` : "");
@@ -409,30 +443,16 @@
       const bar = panel.querySelector(".lcv-bar");
       const list = panel.querySelector(".lcv-rows");
       bar.replaceChildren(...rows.filter((row) => row.id !== "free" && row.tokens > 0).map((row) => {
-        const part = document.createElement("i");
-        part.className = `lcv-c-${row.id}`;
+        const part = element("i", `lcv-c-${row.id}`);
         part.style.width = `${Math.max(0.6, row.tokens / ratio.limit * 100)}%`;
         return part;
       }));
       list.replaceChildren(...rows.map((row) => {
-        const item = document.createElement("li");
-        item.className = `lcv-row lcv-c-${row.id}`;
-        const dot = document.createElement("i");
-        const name = document.createElement("span");
-        name.className = "lcv-name";
-        name.textContent = row.label;
-        if (row.count) {
-          const count = document.createElement("small");
-          count.className = "lcv-muted";
-          count.textContent = row.count;
-          name.append(" ", count);
-        }
-        const amount = document.createElement("b");
-        amount.textContent = shortTokens(row.tokens);
-        const share = document.createElement("small");
-        share.className = "lcv-muted";
-        share.textContent = sharePercent(row.tokens, ratio.limit);
-        item.append(dot, name, amount, share);
+        const item = element("li", `lcv-row lcv-c-${row.id}`);
+        const name = element("span", "lcv-name", row.label);
+        if (row.count) name.append(" ", element("small", "lcv-muted", row.count));
+        item.append(document.createElement("i"), name, element("b", "", shortTokens(row.tokens)),
+          element("small", "lcv-muted", sharePercent(row.tokens, ratio.limit)));
         return item;
       }));
     }
@@ -462,29 +482,21 @@
       if (!state || node.closest("[data-pinkie-compaction]")?.dataset.pinkieCompaction !== key) { window.Pinkie?.compactionGlyph?.park(node.querySelector(".laolao-compaction-notice__icon")); noticeMotionObserver?.unobserve(node); node.remove(); }
     });
     if (!state) return;
-    // This empty, per-session slot is rendered by the native chat template.
-    // Only its unmanaged children belong to us; never append into Lit's list
-    // of messages or into the composer.
+    // Use only the native per-session slot, never Lit's message list or the composer.
     const host = Array.from(document.querySelectorAll("[data-pinkie-compaction]"))
       .find((node) => node.dataset.pinkieCompaction === key);
     if (!host) return;
     let notice = host.querySelector(".laolao-compaction-notice");
     if (!notice) {
-      notice = document.createElement("div");
-      notice.className = "laolao-compaction-notice";
+      notice = element("div", "laolao-compaction-notice");
       notice.setAttribute("role", "status");
       notice.setAttribute("aria-live", "polite");
       notice.dataset.laolaoCompactionNotice = "true";
-      const icon = document.createElement("span");
-      icon.className = "laolao-compaction-notice__icon";
+      const icon = element("span", "laolao-compaction-notice__icon", "C.le.");
       icon.setAttribute("aria-hidden", "true");
-      icon.textContent = "C.le.";
-      const copy = document.createElement("strong");
-      copy.className = "laolao-compaction-notice__copy";
-      const note = document.createElement("span");
-      note.className = "laolao-compaction-notice__note";
-      const elapsed = document.createElement("span");
-      elapsed.className = "laolao-compaction-notice__elapsed";
+      const copy = element("strong", "laolao-compaction-notice__copy");
+      const note = element("span", "laolao-compaction-notice__note");
+      const elapsed = element("span", "laolao-compaction-notice__elapsed");
       elapsed.setAttribute("aria-hidden", "true");
       notice.append(icon, copy, note, elapsed);
       notice.dataset.motion = document.hidden ? "paused" : "running";
@@ -528,8 +540,7 @@
     if (phaseChanged) host.closest("openclaw-chat-pane")?.requestUpdate?.();
   };
 
-  // Usage is persisted when a run (or a compaction) ends. Ask right away and
-  // once more shortly after, instead of waiting out the 15s cache.
+  // Usage persists on completion: refresh now and once more after the write.
   let usageRefreshTimer = 0;
   const refreshUsageSoon = (key) => {
     if (key !== currentSessionKey()) return;
@@ -554,9 +565,7 @@
     if (terminal) {
       refreshUsageSoon(key);
       const state = readCompactionState(key);
-      // The compaction already succeeded before retrying the original task.
-      // Its matching terminal event clears the continuation notice, including
-      // when the task ends with an error. Never finish another run's notice.
+      // Clear a retry only on its own matching terminal event, including errors.
       if (state?.phase === "retrying" && state.runId && state.runId === payload.runId) {
         finishCompaction(key, {completed: true});
       }
@@ -588,8 +597,7 @@
         renderCompactionNotice();
       }
     } else if (details.phase === "end" && details.preflight === true && details.skipped === true) {
-      // The pre-send check decided nothing needed compacting: drop the notice
-      // quietly instead of announcing a non-event.
+      // The pre-send check skipped compaction; clear its pending notice silently.
       const state = readCompactionState(key);
       if (state && ["active", "retrying"].includes(state.phase)) {
         try { localStorage.removeItem(compactionStorageKey(key)); } catch {}
@@ -611,8 +619,7 @@
     document.querySelectorAll(".chat-divider").forEach((divider) => {
       const label = divider.querySelector(".chat-divider__label");
       if (!label) return;
-      // Keep Lit's text/comment nodes and bindings intact. Replacing all
-      // children or removing the native details can break the next update.
+      // Keep Lit's nodes and bindings intact.
       for (const node of label.childNodes) {
         if (node.nodeType === 3 && node.nodeValue?.trim() && node.nodeValue !== labelText) node.nodeValue = labelText;
       }
@@ -623,16 +630,10 @@
 
   const compact = async (button) => {
     if (busy) return;
-    if (document.querySelector(".chat-send-btn--stop")) {
-      toast("当前回复完成后再整理上下文");
-      return;
-    }
+    if (document.querySelector(".chat-send-btn--stop")) return toast("当前回复完成后再整理上下文");
     const key = currentSessionKey();
     const rpc = window.__laolaoSidebar?.gwRequest;
-    if (!key || key.includes(":subagent:") || typeof rpc !== "function") {
-      toast("当前会话还没连接好");
-      return;
-    }
+    if (!key || key.includes(":subagent:") || typeof rpc !== "function") return toast("当前会话还没连接好");
     busy = true;
     closePopover();
     button.classList.add("is-running");
@@ -667,23 +668,12 @@
     popover.id = POPOVER_ID;
     popover.setAttribute("role", "dialog");
     popover.setAttribute("aria-label", "手动整理上下文");
-    const copy = document.createElement("div");
-    copy.className = "laolao-context-compact__copy";
-    const title = document.createElement("strong");
-    title.textContent = "整理上下文";
-    const desc = document.createElement("span");
-    desc.textContent = "浓缩较早内容，最近对话和工作检查点继续保留。";
-    copy.append(title, desc);
-    const actions = document.createElement("div");
-    actions.className = "laolao-context-compact__actions";
-    const cancel = document.createElement("button");
-    cancel.type = "button";
-    cancel.textContent = "取消";
+    const copy = element("div", "laolao-context-compact__copy");
+    copy.append(element("strong", "", "整理上下文"), element("span", "", "浓缩较早内容，最近对话和工作检查点继续保留。"));
+    const actions = element("div", "laolao-context-compact__actions");
+    const cancel = element("button", "", "取消"), confirm = element("button", "is-primary", "开始整理");
+    cancel.type = confirm.type = "button";
     cancel.addEventListener("click", closePopover);
-    const confirm = document.createElement("button");
-    confirm.type = "button";
-    confirm.className = "is-primary";
-    confirm.textContent = "开始整理";
     confirm.addEventListener("click", () => void compact(button));
     actions.append(cancel, confirm);
     popover.append(copy, actions);
@@ -696,9 +686,8 @@
   };
 
   const makeButton = () => {
-    const button = document.createElement("button");
+    const button = element("button", BUTTON_CLASS);
     button.type = "button";
-    button.className = BUTTON_CLASS;
     button.setAttribute("aria-label", "手动整理上下文");
     button.setAttribute("aria-expanded", "false");
     button.title = "手动整理上下文";
@@ -746,6 +735,10 @@
 .lcv-row.lcv-c-messages>i{background:var(--lcv-messages)}.lcv-row.lcv-c-tools>i{background:var(--lcv-tools)}.lcv-row.lcv-c-rules>i{background:var(--lcv-rules)}.lcv-row.lcv-c-files>i{background:var(--lcv-files)}.lcv-row.lcv-c-skills>i{background:var(--lcv-skills)}.lcv-row.lcv-c-reserve>i{background:repeating-linear-gradient(135deg,var(--lcv-reserve) 0 2px,transparent 2px 4px);box-shadow:inset 0 0 0 1px var(--lcv-reserve)}.lcv-row.lcv-c-free>i{background:transparent;box-shadow:inset 0 0 0 1px var(--lcv-reserve)}
 .lcv-row.lcv-c-free,.lcv-row.lcv-c-reserve{color:var(--lcv-muted)}
 .lcv-note{display:block;margin-top:12px;padding-top:10px;border-top:1px solid rgba(119,107,136,.14);font-size:11px;line-height:1.5}.lcv-note:empty{display:none}
+.laolao-context-viewer__popover.is-floating{overflow-y:auto;overscroll-behavior:contain}.lcv-limit:not(:empty){margin-top:12px;padding-top:11px;border-top:1px solid color-mix(in srgb,currentColor 12%,transparent)}
+.lcv-limit .lcv-head b{flex:none;font-size:12px}.lcv-limit .lcv-head span{font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.8}.lcv-limit-status{display:block;font-size:11px;line-height:1.5;opacity:.85}
+.lcv-choices{display:flex;gap:4px;margin:9px 0 7px}.lcv-choices button{font:inherit;font-weight:550;cursor:pointer;flex:1;min-width:0;height:31px;padding:0;border-radius:9px;border:1px solid color-mix(in srgb,currentColor 14%,transparent);background:color-mix(in srgb,currentColor 4%,transparent);color:inherit}
+.lcv-choices button:hover{border-color:var(--lcv-messages)}.lcv-choices button[aria-pressed="true"]{color:white;background:var(--metre-cobalt,#a63a6d);border-color:transparent}.lcv-choices[aria-busy]{opacity:.6}
 .lcv-actions{margin-top:10px}.laolao-context-viewer__compact{display:block;width:100%;height:32px;border:1px solid rgba(184,99,136,.24);border-radius:10px;background:rgba(255,255,255,.78);color:inherit;font:500 12px/1 inherit;cursor:pointer;transition:background .16s ease,border-color .16s ease}.laolao-context-viewer__compact:hover:not(:disabled){background:#fff;border-color:rgba(205,91,141,.38)}.laolao-context-viewer__compact:disabled{cursor:default;opacity:.6}
 .laolao-context-viewer__popover :is(button):focus-visible{outline:2px solid rgba(207,66,130,.45);outline-offset:1px}
 html[data-pinkie-night]:not(#_n) .laolao-context-viewer__popover{--lcv-muted:#a99bb0;--lcv-reserve:rgba(220,205,230,.3);--lcv-free:rgba(255,255,255,.08)}

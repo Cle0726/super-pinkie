@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {MODEL_CATALOG_LIMIT, OFFICIAL_ID, officialModelId, withVisionInput} from './model-setup.mjs';
+import {MODEL_CATALOG_LIMIT, OFFICIAL_ID, officialModelId, withVisionInput, workingContext} from './model-setup.mjs';
 
 const POLL_MS = 5 * 60_000;
 const MIN_REQUEST_GAP_MS = 30_000;
@@ -175,7 +175,8 @@ export function newModelEntries(current, ids, {verifiedGpt6 = false, verifiedWor
       || current.find((entry) => entry.id !== id && entry.id.replace(EFFORT_SUFFIX, '') === base);
     const context = contextWindows.get(id);
     const contextFields = context ? {contextWindow: context, contextTokens: context} : {};
-    if (sibling) return {...structuredClone(sibling), id, name, reasoning: true, ...contextFields};
+    if (sibling) return {...structuredClone(sibling), id, name, reasoning: true,
+      contextTokens: sibling.contextWindow || sibling.contextTokens, ...contextFields};
     // Reasoning is a transport capability: always pass it through. Providers
     // that do not return reasoning simply produce no thinking block; guessing
     // "false" from an unfamiliar ID would hide real reasoning_content.
@@ -272,8 +273,9 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
         // 自定义窗口只能往小调：比上游真实窗口还大时，请求会超出上游单帧上限，压缩后仍反复越线。
         const custom = hasCustomContext(name, entry.id) ? capOverrides[`${name}/${entry.id}`].contextWindow : undefined;
         if (custom !== undefined && !(window && window < custom)) return [];
-        return window && (entry.contextWindow !== window || entry.contextTokens !== window)
-          ? [{id: entry.id, window, beforeWindow: entry.contextWindow, beforeTokens: entry.contextTokens, customWindow: custom}] : [];
+        const tokens = workingContext(window, capOverrides[`${name}/${entry.id}`]?.contextLimit);
+        return window && (entry.contextWindow !== window || entry.contextTokens !== tokens)
+          ? [{id: entry.id, window, tokens, beforeWindow: entry.contextWindow, beforeTokens: entry.contextTokens, customWindow: custom}] : [];
       });
       // This account's clekk GPT-6 endpoints were verified with reasoning_effort.
       // A different provider advertising the same ID is not proof its key can invoke it.
@@ -293,6 +295,7 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
         .filter((entry) => ids.includes(entry.id) && isVerifiedTextOnlyGpt6(entry) && !disabledVision(name, entry.id)) : [];
       const known = new Set((provider.models || []).map((entry) => entry.id));
       const additions = newModelEntries(provider.models || [], ids, {providerId: name, labels, explicitId, verifiedGpt6, verifiedWorkBuddy, contextWindows}).map(entry => {
+        if (entry.contextWindow) entry.contextTokens = workingContext(entry.contextWindow, capOverrides[`${name}/${entry.id}`]?.contextLimit);
         if (name === 'mm') entry.compat = {supportsPromptCacheKey: true, ...entry.compat};
         const vision = capOverrides[`${name}/${entry.id}`]?.vision;
         // Discovery runs after setup.py, so new loopback models need the same
@@ -367,7 +370,7 @@ export function createModelSynchronizer(api, {fetchImpl = fetch, now = Date.now}
               // A concurrent configuration edit wins; the next poll can reconcile it.
               if (!entry || entry.contextWindow !== update.beforeWindow || entry.contextTokens !== update.beforeTokens) continue;
               entry.contextWindow = update.window;
-              entry.contextTokens = update.window;
+              entry.contextTokens = update.tokens;
               result.contextUpdated++;
               if (update.customWindow !== undefined) {
                 const notice = `${name}/${update.id} 自定义上下文窗口 ${update.customWindow} 超过上游声明的 ${update.window}，已按上游取 ${update.window}`;

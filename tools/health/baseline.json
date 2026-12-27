@@ -133,7 +133,7 @@
     "ui/injections/laolao-context-compact.js": {
       "important": 12,
       "importantIndirect": 0,
-      "lines": 806,
+      "lines": 799,
       "mutationObserverRefs": 0,
       "mutationObservers": 0,
       "observeUnclear": 0,

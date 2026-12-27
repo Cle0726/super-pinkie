@@ -1,6 +1,6 @@
 # DM1 · 官方模型自动识别与显示
 
-- Codex-Win-b9e3，Windows，2026-12-27 UTC。状态：定向回归通过，[草稿 #1329](https://github.com/Cle0726/super-pinkie/pull/1329) 基于 8581d14fa，未合并、未发布。
+- Codex-Win-b9e3，Windows，2026-12-27 UTC。状态：定向回归通过，[PR #1329](https://github.com/Cle0726/super-pinkie/pull/1329) 基于 8581d14fa，等待完整 CI，未发布。
 - 登录和后续自动发现对齐官方 ID 和 500 项目录上限；官方未知别名不再靠品牌/版本号判断。同步只给空白或等于 ID 的占位名称补上服务器的有效名称，保留既有自定义名和完整路由。第三方仍按旧规则识别。账号或套餐变化时重新读取已加载的目录，旧响应不能写回新列表。
 - [内核 #1752](https://github.com/Cle0726/cle-core/pull/1752) 同步修复原生目录及搜索。当前安装界面仍由注入脚本负责，联调未替换内核包，未加补丁。
 
@@ -17,4 +17,10 @@
 ## 交接
 
 - 不改 #1324 认领的 `official-service.mjs`，它登录、兑换时只取 `/v1/models` 的 ID；别名显示名可由后续同步补齐。上线前确认服务器按账号只返回授权的模型，尤其 Free 计划对照表与真实可用目录。同步只增量加入，不自动删除已有配置。目录可见不代表调用成功。
-- 尚未全量门禁、双端正式打包与线上模型调用验证。按用户决定，发版前确认更新清单，不打标签、不推送更新。
+- 用户后续确认按模型记住上限，并授权本批完成后合并、核查其他已完成分支并正式更新。仍需完整 CI、主线候选包、升级验证。不要跳过门禁。
+
+## DM1.2 · 模型上下文上限
+
+- 已在同一批次追加，独立提交。点输入区上下文百分比即可选档，1M 常规模型提供自动、300K、500K、800K、1M。小模型按实际容量和最大回复长度选取档位。每个完整 provider/model 路由独立；只改变工作上限 contextTokens，保留声明的 contextWindow，自动可恢复。降低不是立即压缩，不保证节省额度。
+- 复发检查：`node --test tests/context-model-limit.test.mjs tests/context-model-limit-real.test.mjs`。新增服务测试修复前 3 红。隔离真实 UI + 实际设置服务 + 模拟会话，日间 1280、夜间 820：128K/1M → 128K/300K（43%）→ 自动恢复。切换模型后旧面板不误写，未发出压缩和聊天请求。上游降容和复原、重复登录、同名异源与新变体分别验证。
+- `node --test --test-force-exit --test-concurrency=2 tests/context-*.test.cjs tests/context-*.test.mjs tests/model-setup.test.mjs tests/model-sync*.test.mjs tests/chat-model-catalog.test.mjs tests/official*.test.mjs tests/code-health-ratchet.test.mjs tests/ui-region-ownership.test.mjs`：112/112 过。
