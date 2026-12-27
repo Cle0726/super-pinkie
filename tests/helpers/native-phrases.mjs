@@ -27,6 +27,19 @@ export async function openNativePhrases(browser, transform, beforeEntry) {
     assert.equal(await page.locator('script[src*="laolao-phrases.js"]').count(),0);
     await page.addScriptTag({type:'module',url:new URL(entry,ORIGIN).href});
     await page.waitForFunction(()=>typeof window.Pinkie?.phrases?.localizeAddedSubtree==='function',null,{timeout:15000});
+    // The zh table is a lazy chunk. Until it lands, labels keep the upstream
+    // wording, so hand the page over only once a label really localizes.
+    await page.waitForFunction(()=>{
+      const wanted=localStorage.getItem('openclaw.i18n.locale')||navigator.language;
+      if(!wanted.startsWith('zh'))return true;
+      const probe=document.createElement('button');
+      probe.setAttribute('aria-label','Color mode: Dark');
+      document.body.append(probe);
+      try{
+        window.Pinkie.phrases.localizeAddedSubtree(probe);
+        return probe.getAttribute('aria-label')!=='Color mode: Dark';
+      }finally{probe.remove();}
+    },null,{timeout:15000});
     return page;
   }catch(error){await page.close();throw error;}
 }
