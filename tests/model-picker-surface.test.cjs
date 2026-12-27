@@ -63,6 +63,25 @@ function harness(source) {
 const orderOf = (row) => Number(row.style.getPropertyValue('--pinkie-model-order'));
 
 for (const source of sources) {
+  test(`${source}: official aliases count in All and Other and are searchable by name and full route`, () => {
+    const h = harness(source);
+    const alias = h.add('official/vendor/snow-orchid', '雪兰', '');
+    const unknown = h.add('official/next', 'next', '');
+    const foreign = h.add('custom/official/next', 'next', '');
+    h.sync();
+    const state = h.api.surfaceStates.get(h.details);
+    const search = h.menu.querySelector('.chat-controls__model-search');
+    assert.equal(state.bar.children.find(tab => tab.dataset.pinkieModelFilter === 'all').textContent, '全部 2');
+    search.value = '雪兰'; h.sync();
+    assert.equal(alias.hidden, false, 'search from Common includes new models');
+    for (const brand of ['all', 'crossmodel']) {
+      state.brand = brand; search.value = ''; h.sync();
+      assert.deepEqual([alias.hidden, unknown.hidden, foreign.hidden], [false, false, true]);
+      search.value = 'VENDOR/SNOW'; h.sync();
+      assert.deepEqual([alias.hidden, unknown.hidden, foreign.hidden], [false, true, true]);
+    }
+  });
+
   test(`${source}: filters actual catalog rows, keeps current model and preserves route identity`, () => {
     const h = harness(source);
     const a = h.add('route-a/gemini-new', 'Gemini New', '1M · API', true);

@@ -452,8 +452,8 @@ test('explicit upstream effort metadata is honored without replacing a custom ca
  assert.deepEqual(models.find(m=>m.id==='qwen9-discovered').compat.supportedReasoningEfforts,['low','high']);
 });
 
-// 11-16 用户：「当找不到模型名时就不要显示出来了」——认不出是哪个模型的上游 ID 不自动加进来；选择器用同一套规则把已经在配置里的藏起来。
-test('upstream IDs whose model name cannot be recognised are not added; the picker hides the same ones', async () => {
+// 第三方自动发现保留 11-16 的隐藏规则，官方服务的目录不靠品牌猜测。
+test('third-party aliases are not auto-added; the picker treats official routes separately', async () => {
   const fs = await import('node:fs');
   const doubao = ['doubao-web/auto', 'doubao-web/expert', 'doubao-web/fast', 'doubao-web/think'];
   const named = ['gpt-6-sol', 'claude-cli/claude-opus-4-8', 'workbuddy/glm-5.3', 'workbuddy/hy4flash-free', 'gemini-3.6-flash-high', 'o4-mini', 'qwen3-coder-next', 'kimi-k3.1', 'mimo-v2.6-pro', 'step-5-preview', 'workbuddy/space-bunny', 'tab_flash_lite_preview', 'grok-4.7', 'deepseek-v4-pro', 'minimax-m3', 'codex-auto-review', 'spark-x2.6', 'spark-lite', 'generalv3.5', '4.0Ultra', 'typhoon-v2.5-30b-a3b-instruct', 'phi-4', 'vendor/subq-savant-1.4:free', ...doubao];
@@ -476,7 +476,15 @@ test('upstream IDs whose model name cannot be recognised are not added; the pick
   for (const id of [...named, ...unnamed]) assert.equal(Boolean(idBrand(id)), recognizedModelId(id), id);
   assert.deepEqual(newModelEntries([], doubao).map(entry => entry.name),
     ['豆包对话（自动）', '豆包对话（专家）', '豆包对话（快速）', '豆包对话（深度思考）']);
-  assert.match(picker, /function hiddenPickerModel\(model, selected = ""\) \{[^\n]*unnamedModel/, '展示目录藏起认不出名字的');
+  const {runInNewContext} = await import('node:vm');
+  const window = {addEventListener() {}, removeEventListener() {}};
+  runInNewContext(picker, {window, document: {addEventListener() {}}, requestAnimationFrame() {}});
+  const {present} = window.__laolaoModelPickerCatalog;
+  for (const id of unnamed) {
+    assert.equal(present([{provider: 'fixture', id}]).length, 0, id);
+    assert.equal(present([{provider: 'official', id}]).length, 1, id);
+    assert.equal(present([{provider: 'official', id, available: false}]).length, 0, id);
+  }
   assert.match(picker, /const unnamed = row !== selected && unnamedModel\(/, '输入框下的模型列表藏起认不出名字的，正在用的那个除外');
 });
 
