@@ -240,10 +240,10 @@ const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 5
 
 export function defaultTimeoutForModel(model, isImagePath = false) {
   const m = String(model || '').toLowerCase();
-  if (isImagePath || /image|banana|imagen|dall-e|flux|video|veo/i.test(m)) return 180_000;
-  if (/opus|6\.3-astra|6\.2-sol|gemini-4-(?:neon|hydrogen|carbon)|helium|dot-|cue-|muse-|hark-|aws-smart|qwen4-max|reasoning|397b|5\.4|step-5/i.test(m)) return 150_000;
-  if (LIGHTWEIGHT_ALIAS_MODELS.has(m) || /flash|mini|lite|nano|fast|1\.5b|1\.7b|9b|20b|26b|30b|spark|kado|auto$|minimax-m3$/i.test(m)) return 60_000;
-  return 90_000;
+  if (isImagePath || /image|banana|imagen|dall-e|flux|video|veo/i.test(m)) return 240_000;
+  if (/opus|6\.3-astra|6\.2-sol|gemini-4-(?:neon|hydrogen|carbon)|helium|dot-|cue-|muse-|hark-|aws-smart|qwen4-max|reasoning|397b|5\.4|step-5/i.test(m)) return 180_000;
+  if (LIGHTWEIGHT_ALIAS_MODELS.has(m) || /flash|mini|lite|nano|fast|1\.5b|1\.7b|9b|20b|26b|30b|spark|kado|auto$|minimax-m3$/i.test(m)) return 90_000;
+  return 120_000;
 }
 
 export function defaultFallbacksForModel(model, isImagePath = false) {
@@ -362,14 +362,91 @@ function looksLikeErrorPayload(text) {
   if (s.startsWith('{')) {
     try { const j = JSON.parse(s); return Boolean(j?.error); } catch {}
   }
-  if (s.startsWith('event: error')) return true;
-  if (s.startsWith('data:')) {
-    const first = s.split('\n').find(l => l.startsWith('data:'))?.slice(5).trim();
-    if (first && first.startsWith('{')) {
-      try { const j = JSON.parse(first); return Boolean(j?.error && !j?.choices && !j?.content && !j?.type); } catch {}
-    }
+  if (/^event:\s*error\b/m.test(s)) return true;
+  for (const line of s.split(/\r?\n/)) {
+    if (!line.startsWith('data:')) continue;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === '[DONE]' || !payload.startsWith('{')) continue;
+    try {
+      const j = JSON.parse(payload);
+      if (j?.error && !j?.choices && !j?.content) return true;
+      if (j?.type === 'error' || j?.type === 'response.failed') return true;
+    } catch {}
   }
   return false;
+}
+
+// 检查已收到的完整 SSE 行中是否包含「实质内容」（含思考内容 reasoning_content/thinking、正文 content、工具调用等）。
+// 仅 role 占位帧（如 {"choices":[{"delta":{"role":"assistant"}}]}）或注释心跳（: ping）不算实质输出，
+// 从而保留思考能力的同时，拦截「只发 role 就卡死/空结束」的假 200 流，使路由器能无缝降级。
+function inspectSseLines(lines) {
+  let hasSubstantive = false;
+  let hasError = false;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || line.startsWith(':')) continue;
+    if (/^event:\s*error\b/i.test(line)) { hasError = true; break; }
+    if (!line.startsWith('data:')) continue;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === '[DONE]') continue;
+    if (!payload.startsWith('{')) {
+      hasSubstantive = true;
+      continue;
+    }
+    let j;
+    try { j = JSON.parse(payload); } catch { continue; }
+    if ((j?.error && !j?.choices && !j?.content) || j?.type === 'error' || j?.type === 'response.failed') {
+      hasError = true;
+      break;
+    }
+    if (Array.isArray(j?.choices)) {
+      for (const ch of j.choices) {
+        const d = ch?.delta || ch?.message || {};
+        const hasStr = v => typeof v === 'string' && v.length > 0;
+        const hasArr = v => Array.isArray(v) && v.length > 0;
+        if (hasStr(d.content) || hasArr(d.content) || hasStr(d.reasoning_content) || hasStr(d.reasoning) ||
+            hasStr(d.thinking) || hasStr(d.refusal) || hasArr(d.tool_calls) || Boolean(d.function_call) ||
+            hasStr(ch?.text)) {
+          hasSubstantive = true;
+          break;
+        }
+      }
+      continue;
+    }
+    if (typeof j?.type === 'string') {
+      if (j.type === 'content_block_delta') {
+        const d = j.delta || {};
+        if ((typeof d.text === 'string' && d.text.length > 0) ||
+            (typeof d.thinking === 'string' && d.thinking.length > 0) ||
+            (typeof d.partial_json === 'string' && d.partial_json.length > 0)) {
+          hasSubstantive = true;
+        }
+        continue;
+      }
+      if (j.type === 'content_block_start') {
+        const blk = j.content_block || {};
+        if (blk.type === 'tool_use' || (typeof blk.text === 'string' && blk.text.length > 0) ||
+            (typeof blk.thinking === 'string' && blk.thinking.length > 0)) {
+          hasSubstantive = true;
+        }
+        continue;
+      }
+      if (/\.delta$/i.test(j.type)) {
+        if ((typeof j.delta === 'string' && j.delta.length > 0) ||
+            (j.delta && typeof j.delta === 'object' && Object.keys(j.delta).length > 0)) {
+          hasSubstantive = true;
+        }
+        continue;
+      }
+      if (j.type === 'response.completed' && Array.isArray(j.response?.output) && j.response.output.length > 0) {
+        hasSubstantive = true;
+        continue;
+      }
+      continue;
+    }
+    hasSubstantive = true;
+  }
+  return {hasSubstantive, hasError};
 }
 
 function applyModelPrompt(pathname, bodyObj, promptRule) {
@@ -435,10 +512,12 @@ export function createModelRouter({
   now = Date.now,
   defaultCooldownMs = 60_000,
   maxCooldownMs = 300_000,
-  idleStreamTimeoutMs = 180_000,
-  keepaliveMs = 15_000,
-  maxAttempts = 10,
-  totalDeadlineMs = 300_000,
+  idleStreamTimeoutMs = 300_000,
+  keepaliveMs = 8_000,
+  maxAttempts = 16,
+  totalDeadlineMs = 420_000,
+  primaryReconnectDelayMs = 400,
+  log = console.warn,
 } = {}) {
   const upstreamBase = String(relayBase || '').replace(/\/+$/, '');
   db.exec(`CREATE TABLE IF NOT EXISTS model_failover_rules (
@@ -546,6 +625,7 @@ export function createModelRouter({
       return {
         ok: false,
         retryable: true,
+        transientNetwork: !timedOut,
         status: timedOut ? 504 : 502,
         reason: timedOut ? `首字超时 (${timeoutMs}ms)` : (err?.message || '上游连接失败'),
         body: JSON.stringify({error: {message: timedOut ? `模型 ${candidateModel} 首字超时 (${timeoutMs}ms)` : (err?.message || '上游连接失败'), type: 'router_timeout'}}),
@@ -573,20 +653,47 @@ export function createModelRouter({
       };
     }
 
-    // 流式响应：在向客户端发送任何响应头前，先等待首个非空数据块，抓出“假 200 卡死”或“首包即报错”
+    // 流式响应：在向客户端发送任何响应头前，先等到首个实质内容帧（含思考 reasoning_content / 正文 content / tool_calls），
+    // 抓出“假 200 卡死”“只吐 role 帧后空结束”或“首包即报错”，同时完整保留思考流
     if (isStream && res.body && /text\/event-stream/i.test(ct)) {
       const reader = res.body.getReader();
       const dec = new TextDecoder('utf-8');
       const buffered = [];
+      let bufferedBytes = 0;
       let textPreview = '';
+      let lineBuf = '';
+      let hasSubstantive = false;
+      let hasError = false;
+      let streamEof = false;
       try {
         while (true) {
           const {done, value} = await reader.read();
-          if (done) break;
+          if (done) {
+            streamEof = true;
+            const tail = dec.decode();
+            if (tail) { textPreview += tail; lineBuf += tail; }
+            if (lineBuf.trim()) {
+              const check = inspectSseLines([lineBuf]);
+              if (check.hasError) hasError = true;
+              if (check.hasSubstantive) hasSubstantive = true;
+            }
+            break;
+          }
           if (value && value.length) {
-            buffered.push(Buffer.from(value));
-            textPreview += dec.decode(value, {stream: true});
-            if (textPreview.trim().length > 0) break;
+            const buf = Buffer.from(value);
+            buffered.push(buf);
+            bufferedBytes += buf.length;
+            const decoded = dec.decode(value, {stream: true});
+            textPreview += decoded;
+            lineBuf += decoded;
+            const lines = lineBuf.split(/\r?\n/);
+            lineBuf = lines.pop() ?? '';
+            if (lines.length) {
+              const check = inspectSseLines(lines);
+              if (check.hasError) { hasError = true; break; }
+              if (check.hasSubstantive) { hasSubstantive = true; break; }
+            }
+            if (bufferedBytes >= 262_144) { hasSubstantive = true; break; }
           }
         }
       } catch (err) {
@@ -595,6 +702,7 @@ export function createModelRouter({
         return {
           ok: false,
           retryable: true,
+          transientNetwork: !timedOut,
           status: timedOut ? 504 : 502,
           reason: timedOut ? `流式首字超时 (${timeoutMs}ms)` : (err?.message || '流式读取中断'),
           body: JSON.stringify({error: {message: timedOut ? `模型 ${candidateModel} 流式首字超时 (${timeoutMs}ms)` : (err?.message || '流式读取中断'), type: 'router_timeout'}}),
@@ -602,18 +710,25 @@ export function createModelRouter({
         };
       }
       clearTimeout(timer);
-      if (!buffered.length || looksLikeErrorPayload(textPreview)) {
+      if (!buffered.length || hasError || looksLikeErrorPayload(textPreview) || !hasSubstantive) {
         try { await reader.cancel(); } catch {}
+        const reason = !buffered.length
+          ? '上游流式空返回'
+          : (hasError || looksLikeErrorPayload(textPreview))
+            ? '上游流式首包返回错误'
+            : '上游流式空内容';
         return {
           ok: false,
           retryable: true,
           status: 502,
-          reason: !buffered.length ? '上游流式空返回' : '上游流式首包返回错误',
-          body: textPreview || JSON.stringify({error: {message: `模型 ${candidateModel} 返回空流`, type: 'router_empty_stream'}}),
+          reason,
+          body: (hasError || looksLikeErrorPayload(textPreview))
+            ? textPreview
+            : JSON.stringify({error: {message: `模型 ${candidateModel} ${reason}`, type: 'router_empty_stream'}}),
           contentType: 'application/json; charset=utf-8',
         };
       }
-      return {ok: true, status: res.status, contentType: ct, stream: true, reader, buffered, ctl, modelPromptApplied};
+      return {ok: true, status: res.status, contentType: ct, stream: true, streamEof, reader, buffered, ctl, modelPromptApplied};
     }
 
     // 非流式（或非 SSE 响应）：在超时窗内读完响应体，并拦截第三方免费中转常见的“假 200 JSON 报错”
@@ -641,6 +756,7 @@ export function createModelRouter({
       return {
         ok: false,
         retryable: true,
+        transientNetwork: !timedOut,
         status: timedOut ? 504 : 502,
         reason: timedOut ? `响应超时 (${timeoutMs}ms)` : (err?.message || '响应读取中断'),
         body: JSON.stringify({error: {message: timedOut ? `模型 ${candidateModel} 响应超时 (${timeoutMs}ms)` : (err?.message || '响应读取中断'), type: 'router_timeout'}}),
@@ -718,6 +834,7 @@ export function createModelRouter({
     let activeAttempts = 0;
     let lastFail = null;
     for (let i = 0; i < ordered.length; i++) {
+      if (res.destroyed || res.writableEnded) return;
       if (activeAttempts >= Math.max(1, maxAttempts)) break;
       const elapsed = now() - reqStart;
       if (i > 0 && elapsed >= totalDeadlineMs) break;
@@ -725,20 +842,34 @@ export function createModelRouter({
       const isPrimary = !isLightAlias && candidate === requestedModel;
       const candRule = isPrimary ? rule : getRule(candidate, isImagePath);
       const remainBudget = Math.max(3000, totalDeadlineMs - elapsed);
-      // 降级候选保留充足思考等待时间（文本 90s / 生图 150s），避免误杀 Dot / 高思考模型
-      const baseTimeout = isPrimary ? candRule.timeoutMs : Math.min(candRule.timeoutMs, isImagePath ? 150_000 : 90_000);
+      // 降级候选保留充足思考等待时间（文本 120s / 生图 180s），保持思考开启不误杀
+      const baseTimeout = isPrimary ? candRule.timeoutMs : Math.min(candRule.timeoutMs, isImagePath ? 180_000 : 120_000);
       const attemptTimeout = i === 0 ? baseTimeout : Math.min(baseTimeout, remainBudget);
       triedChain.push(candidate);
-      const attempt = await tryOneAttempt({
+      let attempt = await tryOneAttempt({
         pathname, headers, bodyObj, candidateModel: candidate, requestedModel,
         timeoutMs: attemptTimeout, isStream,
       });
+
+      // 主模型遇瞬时连接闪断（非超时）：先短退避重连 1 次，仍失败再走链路降级
+      if (!attempt.ok && i === 0 && attempt.transientNetwork && !res.destroyed && !res.writableEnded &&
+          (now() - reqStart) + primaryReconnectDelayMs + 3000 < totalDeadlineMs) {
+        try { log(`[model-router] reconnect ${candidate} (${attempt.reason})`); } catch {}
+        if (primaryReconnectDelayMs > 0) await new Promise(r => setTimeout(r, primaryReconnectDelayMs));
+        if (res.destroyed || res.writableEnded) return;
+        const retryBudget = Math.max(3000, totalDeadlineMs - (now() - reqStart));
+        attempt = await tryOneAttempt({
+          pathname, headers, bodyObj, candidateModel: candidate, requestedModel,
+          timeoutMs: Math.min(baseTimeout, retryBudget), isStream,
+        });
+      }
 
       if (attempt.ok) {
         markHealthy(scope, candidate);
         const didFailover = candidate !== requestedModel;
         if (didFailover) {
           recordEvent({requested: requestedModel, served: candidate, chain: [...triedChain], path: pathname, reason: lastFail?.reason || 'primary_cooldown'});
+          try { log(`[model-router] failover ${requestedModel} -> ${candidate} (${lastFail?.reason || 'primary_cooldown'}) chain=${triedChain.join('->')}`); } catch {}
         }
         const respHeaders = {
           'Content-Type': attempt.contentType,
@@ -754,14 +885,30 @@ export function createModelRouter({
           respHeaders['X-Accel-Buffering'] = 'no';
           res.writeHead(attempt.status, respHeaders);
           for (const b of attempt.buffered) res.write(b);
-          const onClientClose = () => { try { attempt.ctl.abort(); } catch {} };
-          req.on('close', onClientClose);
+          if (attempt.streamEof) {
+            try { await attempt.reader.cancel(); } catch {}
+            if (!res.writableEnded) res.end();
+            return;
+          }
+          let clientAborted = false;
+          let streamIdleTimedOut = false;
+          const onClientClose = () => {
+            if (!res.writableEnded) {
+              clientAborted = true;
+              try { attempt.ctl.abort(); } catch {}
+              try { attempt.reader.cancel().catch(() => {}); } catch {}
+            }
+          };
+          res.on('close', onClientClose);
           let idleTimer = null;
           const resetIdle = () => {
             if (idleTimer) clearTimeout(idleTimer);
-            idleTimer = setTimeout(() => { try { attempt.ctl.abort(); } catch {} }, idleStreamTimeoutMs);
+            idleTimer = setTimeout(() => {
+              streamIdleTimedOut = true;
+              try { attempt.ctl.abort(); } catch {}
+            }, idleStreamTimeoutMs);
           };
-          // 长思考静默期每 15s 发送 SSE 注释心跳，防止 Cloudflare（~100s）或客户端代理中途断连
+          // 长思考静默期每 8s 发送 SSE 注释心跳，防止 Cloudflare 与移动网络 NAT 中途掐断连接
           const pingTimer = keepaliveMs > 0
             ? setInterval(() => { if (!res.writableEnded && !res.destroyed) { try { res.write(': ping\n\n'); } catch {} } }, keepaliveMs)
             : null;
@@ -773,10 +920,14 @@ export function createModelRouter({
               resetIdle();
               if (value && value.length) res.write(Buffer.from(value));
             }
-          } catch {} finally {
+          } catch (err) {
+            const abortKind = clientAborted ? 'client_abort' : streamIdleTimedOut ? 'idle_timeout' : `stream_error:${err?.message || 'aborted'}`;
+            recordEvent({requested: requestedModel, served: candidate, chain: [...triedChain], path: pathname, reason: abortKind});
+            try { log(`[model-router] stream_abort model=${candidate} reason=${abortKind} elapsed=${now() - reqStart}ms`); } catch {}
+          } finally {
             if (idleTimer) clearTimeout(idleTimer);
             if (pingTimer) clearInterval(pingTimer);
-            req.off('close', onClientClose);
+            res.off('close', onClientClose);
             try { await attempt.reader.cancel(); } catch {}
             if (!res.writableEnded) res.end();
           }
@@ -810,6 +961,7 @@ export function createModelRouter({
       }
     }
 
+    try { log(`[model-router] exhausted requested=${requestedModel} attempts=${activeAttempts} last=${lastFail?.status || 504} reason=${lastFail?.reason || 'exhausted'} chain=${triedChain.join('->')}`); } catch {}
     res.writeHead(lastFail?.status || 504, {
       'Content-Type': lastFail?.contentType || 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
@@ -844,7 +996,7 @@ export function createModelRouter({
     if (!Number.isFinite(tMs) || tMs < 2000 || tMs > 600_000) throw bad('超时时间必须在 2000 到 600000 毫秒之间。');
     const cMs = Math.round(Number(cooldownMs ?? defaultCooldownMs));
     if (!Number.isFinite(cMs) || cMs < 5000 || cMs > 600_000) throw bad('冷却时间必须在 5000 到 600000 毫秒之间。');
-    if (!Array.isArray(fallbacks) || fallbacks.length > 12) throw bad('备用模型列表不对。');
+    if (!Array.isArray(fallbacks) || fallbacks.length > 16) throw bad('备用模型列表不对。');
     const cleanFb = [...new Set(fallbacks.map(x => String(x || '').trim()).filter(x => x && x !== cleanModel && x.length <= 120))];
     db.prepare(`INSERT INTO model_failover_rules (model, timeout_ms, cooldown_ms, fallbacks_json, enabled, updated_at)
       VALUES (?, ?, ?, ?, ?, ?)

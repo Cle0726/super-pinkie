@@ -592,16 +592,16 @@ test('model-router: free-first universal safety net, upstream 401/404/fake-200 d
 });
 
 test('model-router: free/web/dot before subscription GPT priority, generous timeouts, and SSE keepalive heartbeat', async () => {
-  // 1. 充裕超时档位：轻量 60s / 中档 90s / 旗舰与长思考 150s / 生图与视频 180s
-  assert.equal(defaultTimeoutForModel('hy4-flash'), 60_000);
-  assert.equal(defaultTimeoutForModel('gpt-6-luna'), 90_000);
-  assert.equal(defaultTimeoutForModel('gpt-6.3-astra'), 150_000);
-  assert.equal(defaultTimeoutForModel('dot-gpt-6.3-astra'), 150_000);
-  assert.equal(defaultTimeoutForModel('claude-opus-5-5'), 150_000);
-  assert.equal(defaultTimeoutForModel('gemini-4-neon'), 150_000);
-  assert.equal(defaultTimeoutForModel('gemini-helium'), 150_000);
-  assert.equal(defaultTimeoutForModel('gpt-image-2', true), 180_000);
-  assert.equal(defaultTimeoutForModel('flow-veo-3.1-fast'), 180_000);
+  // 1. 充裕超时档位（保留思考开启）：轻量 90s / 中档 120s / 旗舰与长思考 180s / 生图与视频 240s
+  assert.equal(defaultTimeoutForModel('hy4-flash'), 90_000);
+  assert.equal(defaultTimeoutForModel('gpt-6-luna'), 120_000);
+  assert.equal(defaultTimeoutForModel('gpt-6.3-astra'), 180_000);
+  assert.equal(defaultTimeoutForModel('dot-gpt-6.3-astra'), 180_000);
+  assert.equal(defaultTimeoutForModel('claude-opus-5-5'), 180_000);
+  assert.equal(defaultTimeoutForModel('gemini-4-neon'), 180_000);
+  assert.equal(defaultTimeoutForModel('gemini-helium'), 180_000);
+  assert.equal(defaultTimeoutForModel('gpt-image-2', true), 240_000);
+  assert.equal(defaultTimeoutForModel('flow-veo-3.1-fast'), 240_000);
 
   // 2. 全模型严格执行「免费/限免 → Gemini Web / ChatGPT·Dot → 非 GPT 付费池 → 订阅 GPT 会员号垫底」
   const gpt63 = defaultFallbacksForModel('gpt-6.3-astra');
@@ -731,6 +731,138 @@ test('model-router: phone/daily lightweight chain stays strictly lightweight-onl
     assert.equal(r2.status, 200);
     assert.equal(r2.headers.get('x-pinkie-served-model'), 'deepseek-v4-flash');
     assert.equal(seen[before], 'deepseek-v4-flash');
+  } finally {
+    await app.close();
+    await new Promise(r => mockUpstream.close(r));
+  }
+});
+
+test('model-router: role-only SSE failover, thinking preservation, primary reconnect, and res.on(close) abort', async () => {
+  let upstreamAborted = false;
+  let hy4Mode = 'role-empty';
+  let transientHits = 0;
+
+  const mockUpstream = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+
+    if (body.model === 'hy4-flash') {
+      if (hy4Mode === 'role-empty') {
+        res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8'});
+        res.write('data: {"choices":[{"index":0,"delta":{"role":"assistant"}}]}\n\n');
+        res.end('data: [DONE]\n\n');
+        return;
+      }
+      if (hy4Mode === 'thinking-ok') {
+        res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8'});
+        res.write('data: {"choices":[{"index":0,"delta":{"role":"assistant"}}]}\n\n');
+        res.write('data: {"choices":[{"index":0,"delta":{"reasoning_content":"先思考一下"}}]}\n\n');
+        res.write('data: {"choices":[{"index":0,"delta":{"content":"最终回答"}}]}\n\n');
+        res.end('data: [DONE]\n\n');
+        return;
+      }
+      if (hy4Mode === 'slow-abort') {
+        res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8'});
+        res.write('data: {"choices":[{"index":0,"delta":{"reasoning_content":"开始思考"}}]}\n\n');
+        res.on('close', () => { if (!res.writableEnded) { upstreamAborted = true; res.end(); } });
+        return;
+      }
+      if (hy4Mode === 'transient-once') {
+        transientHits++;
+        if (transientHits === 1) {
+          req.socket.destroy();
+          return;
+        }
+        res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8'});
+        res.end('data: {"choices":[{"index":0,"delta":{"content":"RECONNECTED_OK"}}]}\n\ndata: [DONE]\n\n');
+        return;
+      }
+    }
+    if (body.model === 'deepseek-v4-flash') {
+      res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8'});
+      res.end('data: {"choices":[{"index":0,"delta":{"content":"FALLBACK_DS"}}]}\n\ndata: [DONE]\n\n');
+      return;
+    }
+    res.writeHead(502, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({error: {message: 'unexpected'}}));
+  });
+  await new Promise(r => mockUpstream.listen(0, '127.0.0.1', r));
+  const upPort = mockUpstream.address().port;
+
+  const db = new DatabaseSync(':memory:');
+  const links = new DatabaseSync(':memory:');
+  const logs = [];
+  const router = createModelRouter({
+    db,
+    relayBase: `http://127.0.0.1:${upPort}`,
+    primaryReconnectDelayMs: 20,
+    keepaliveMs: 1000,
+    log: msg => logs.push(msg),
+  });
+  const fakeRelay = {members: async () => [], usage: async () => [], byDay: () => [{requests: 0, tokens: 0, cost: 0}], byModel: () => []};
+  const app = createConsole({db, links, relay: fakeRelay, pools: {all: async () => []}, modelRouter: router});
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const port = app.server.address().port;
+
+  try {
+    // 1. 仅返回 role 帧后空结束 -> 绝不吐空 200，自动无缝降级到 deepseek-v4-flash
+    const rEmpty = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-phone-1', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'hy4-flash', stream: true, messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(rEmpty.status, 200);
+    assert.equal(rEmpty.headers.get('x-pinkie-served-model'), 'deepseek-v4-flash');
+    assert.equal(rEmpty.headers.get('x-pinkie-failover'), '1');
+    assert.match(await rEmpty.text(), /FALLBACK_DS/);
+    assert.ok(logs.some(l => l.includes('failover hy4-flash -> deepseek-v4-flash')));
+
+    // 2. 完整保留思考流：role 帧后收到 reasoning_content 即提交 200，思考与正文原样透传
+    router.resetCooldowns();
+    hy4Mode = 'thinking-ok';
+    const rThink = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-phone-1', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'hy4-flash', stream: true, messages: [{role: 'user', content: 'think'}]}),
+    });
+    assert.equal(rThink.status, 200);
+    assert.equal(rThink.headers.get('x-pinkie-served-model'), 'hy4-flash');
+    assert.equal(rThink.headers.get('x-pinkie-failover'), null);
+    const thinkBody = await rThink.text();
+    assert.match(thinkBody, /先思考一下/);
+    assert.match(thinkBody, /最终回答/);
+
+    // 3. 主模型遇瞬时连接断开 -> 自动短退避重连 1 次并直接成功，无需降级
+    hy4Mode = 'transient-once';
+    const rReconn = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-phone-1', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'hy4-flash', stream: true, messages: [{role: 'user', content: 'retry'}]}),
+    });
+    assert.equal(rReconn.status, 200);
+    assert.equal(rReconn.headers.get('x-pinkie-served-model'), 'hy4-flash');
+    assert.equal(rReconn.headers.get('x-pinkie-failover'), null);
+    assert.equal(transientHits, 2);
+    assert.match(await rReconn.text(), /RECONNECTED_OK/);
+    assert.ok(logs.some(l => l.includes('reconnect hy4-flash')));
+
+    // 4. 客户端流式中途断连 -> res.on('close') 触发上游 abort（修复原 req.on('close') 失效 bug）
+    hy4Mode = 'slow-abort';
+    const abortCtl = new AbortController();
+    const rAbort = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-phone-1', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'hy4-flash', stream: true, messages: [{role: 'user', content: 'cancel'}]}),
+      signal: abortCtl.signal,
+    });
+    assert.equal(rAbort.status, 200);
+    const reader = rAbort.body.getReader();
+    await reader.read(); // 读到首包后主动断开客户端
+    abortCtl.abort();
+    await new Promise(r => setTimeout(r, 150));
+    assert.equal(upstreamAborted, true, 'upstream request should abort promptly when client disconnects mid-SSE');
+    assert.ok(logs.some(l => l.includes('stream_abort') && l.includes('client_abort')));
   } finally {
     await app.close();
     await new Promise(r => mockUpstream.close(r));
