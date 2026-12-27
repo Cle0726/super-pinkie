@@ -17,7 +17,7 @@ const title={wx:'微信',wps:'活动表 - WPS',qq:'QQ'};
 const labels={wx:'读书会',qq:'活动小组',wps:'活动通知表'};
 const fields={wx:'消息草稿',wps:'通知 B2',qq:'消息草稿'};
 const notice='周六九点在西湖集合',reply='两人参加，编号 007';
-export async function lab(t){
+export async function lab(t,{loseReceiptAt=0}={}){
   const dir=mkdtempSync(join(tmpdir(),'duet-offices-'));
   const file=name=>join(dir,name);
   const script=file('client.ps1');
@@ -88,10 +88,12 @@ export async function lab(t){
       const result=await worker.run({...job,args:{...a,session}},options);
       assert.ok(!result.images?.length);
       if(afterRead&&job.tool==='get_window_state')await afterRead(k);
+      // Drop just the acknowledgement, never simulate the edit itself.
+      if(job.tool==='run_steps'&&writes===loseReceiptAt)return {isError:true,text:'test receipt unavailable'};
       return result;
     }catch(e){violations.push(e.message);throw e;}
   }};
-  const computer=createCuaComputerTool({},undefined,{},driver);
+  const computer=createCuaComputerTool({sessionKey:'agent:main:relay-ui'},undefined,{},driver);
   const run=async(params,target,callback)=>{
     allowed=target;
     afterRead=callback;

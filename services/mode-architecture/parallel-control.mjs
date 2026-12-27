@@ -1,5 +1,6 @@
 // Windows agent policy. Manual input from an authenticated phone owner is a
 // separate path (live-worker.input). Never infer permission from a prompt.
+import {openRelayCheckpoint} from './relay-checkpoints.mjs';
 import {setTimeout as sleep} from 'node:timers/promises';
 
 // SDK snapshots and input receipts are scoped to a single resident worker.
@@ -198,7 +199,7 @@ function transferHint(text) {
     return '只核对两个窗口和字段名，用 window_probe，不写入、不执行已存流程。';
   if(transferRisk.test(text))return '涉及敏感内容，停止转填，请用户自己处理。';
   if(three)
-    return '跨三个窗口接力用 computer window_relay；指定 source、via 和顶层目标各自的 pid、window_id、window_title、context_label。单项各带 field，多项改用顶层 mapping:[{from,via,to}]。先 preview_only:true 核对，明确后执行；不自动发送，部分写入不重试。';
+    return '跨三个窗口接力用 computer window_relay；指定 source、via 和顶层目标各自的 pid、window_id、window_title、context_label。单项各带 field，多项改用顶层 mapping:[{from,via,to}]。先 preview_only:true 核对，明确后执行；不自动发送。中断后只带原参数和 resume_id 先预检，复核通过并确认后再续作，不重发。';
   return '用户明确授权的两个本地窗口之间转填短文本用 computer window_transfer；先核对两边的 pid、window_id、window_title。目标放 arguments，来源放 source，微信/QQ/WPS 两边对应窗口都要带 context_label 复核活动会话或工作表，不支持就停。mapping 给出 from、to 字段名，不在对话中抄原值。不明确先问，冲突时停下；不覆盖、不提交、不重复写。';
 }
 
@@ -592,7 +593,7 @@ const relayRoles=['source','via','destination'];
 const relayFields=['from','via','to'];
 function relayPlan(args){
   const keys=['pid','window_id','window_title','field','context_label'];
-  readArgs(args,[...keys,'source','via','preview_only','mapping']);
+  readArgs(args,[...keys,'source','via','preview_only','mapping','resume_id']);
   const {source,via,preview_only:preview=false}=args;
   readArgs(source,keys);
   readArgs(via,keys);
@@ -615,12 +616,16 @@ function relayPlan(args){
   });
   return {targets,preview,guards,mapping};
 }
-export async function windowRelay(driver,args,end,signal,stage,show=()=>{}) {
-  const {targets,preview,guards,mapping}=relayPlan(args);
+export async function windowRelay(driver,args,end,signal,stage,show=()=>{},owner) {
+  const plan=relayPlan(args);
+  const {targets,preview,guards,mapping}=plan;
+  const ticket=openRelayCheckpoint(owner,plan,args.resume_id);
+  if(ticket?.blocked)return ticket.blocked;
   const run=sessionDriver(driver,end,signal);
   const n=mapping.length;
   const baseline=Array(n);
   const confirmed=new Set();
+  const held=new Set(ticket?.held);
   // Linear positions: [0,n) for intermediate, [n,2n) for destination.
   const positions=Array.from({length:2*n},(_,i)=>i);
   const roleOf=i=>i<n?1:2;
@@ -631,8 +636,8 @@ export async function windowRelay(driver,args,end,signal,stage,show=()=>{}) {
   };
   const receipt=()=>({action:'window_relay',preview,fields:n,filled,verified:confirmed.size,recovered,submitted:false});
   const fail=error=>({ok:false,...receipt(),at:relayRoles[at],...(column>=0?{fieldIndex:column+1}:{}),
-    mayHaveExecuted:pending>=0||filled>0,
-    error:error+(pending>=0||filled?' 部分内容可能已写入，先只读核对，不重发。':' 未写入。')});
+    mayHaveExecuted:pending>=0||filled>0,...ticket?.interrupt(baseline,confirmed,pending,filled),
+    error:error+(pending>=0||filled?' 部分内容可能已写入，先只读核对，不重发。':' 本次未新增写入。')});
   async function read(i){
     at=i;column=-1;
     const {pid,window_id,window_title}=targets[i];
@@ -671,9 +676,15 @@ export async function windowRelay(driver,args,end,signal,stage,show=()=>{}) {
         await sleep(160,null,{signal:driver.cancel||signal});
         continue;
       }
+      if(ticket&&!ticket.matches(baseline)){
+        at=0;column=-1;
+        return fail('断点已过期或来源与中断时不同，停止接力。');
+      }
       for(const pos of positions){
         at=roleOf(pos);column=pos%n;
         const value=cells[at][column].value;
+        if(held.has(pos)&&value!==baseline[column])
+          return fail('上次已确认或派发的字段无法与原值核对，不重发。');
         if(value!==baseline[column]&&(value!==''||confirmed.has(pos)||pending===pos))
           return fail('草稿有冲突或回读不一致，停止接力，不覆盖。');
       }
@@ -683,7 +694,7 @@ export async function windowRelay(driver,args,end,signal,stage,show=()=>{}) {
       const next=positions.find(pos=>!confirmed.has(pos));
       if(preview||next===undefined){
         if(!preview)follow(2);
-        return {ok:true,...receipt(),remaining:2*n-confirmed.size};
+        return {ok:true,...receipt(),remaining:2*n-confirmed.size,...ticket?.complete(confirmed)};
       }
       at=roleOf(next);column=next%n;
       if(order.at(-1)!==at)continue;

@@ -158,3 +158,37 @@ test('two activity fields: final conflict blocks the entire relay, then four rea
     assert.equal(stats().writes,4);
     t.diagnostic('real UIA: final conflict zero edits, then 2 fields x 2 verified, replay zero, sends zero');
   });
+
+test('real UIA lost acknowledgement: inspect all three windows before finishing only the two missing edits',
+  {skip:process.platform!=='win32'||!root,timeout:90000},async t=>{
+    const {run,pin,state,event,stats}=await lab(t,{loseReceiptAt:2});
+    for(const k of ['wx','wps','qq'])await event(k,'activity');
+    const mapping=[{from:'活动名称',via:'活动 D3',to:'通知标题'},{from:'集合地点',via:'地点 E3',to:'通知地点'}];
+    const request=extra=>({action:'window_relay',arguments:{...pin.qq,source:pin.wx,via:pin.wps,mapping,...extra}});
+    const fail=await run(request({}),['wps']);
+    const {resume_id}=fail.details;
+    assert.ok(fail.isError&&resume_id&&fail.details.mayHaveExecuted);
+    assert.equal(state('wps').edits,2);
+    assert.equal(state('qq').edits,0);
+    assert.equal((await run(request({resume_id}),[])).isError,true);
+    await event('qq','switch');
+    const review=request({resume_id,preview_only:true});
+    assert.equal((await run(review,[])).isError,true);
+    await event('qq','restore');
+    const ok=await run(review,[]);
+    assert.equal(ok.details.reviewed,true,ok.details.error);
+    assert.equal(ok.details.remaining,2);
+    assert.equal(stats().writes,2);
+    const done=await run(request({resume_id}),['qq']);
+    assert.equal(done.details.resumed,true,done.details.error);
+    assert.equal(done.details.filled,2);
+    assert.equal(done.details.verified,4);
+    assert.equal(stats().writes,4);
+    for(const k of ['wps','qq']){
+      assert.equal(state(k).topic,state('wx').topic);
+      assert.equal(state(k).place,state('wx').place);
+      assert.equal(state(k).edits,2);
+    }
+    assert.equal((await run(review,[])).isError,true);
+    t.diagnostic('lost receipt after actual WPS edit: wrong chat blocked, reviewed 2/4, resumed 2, exact counts 2+2');
+  });

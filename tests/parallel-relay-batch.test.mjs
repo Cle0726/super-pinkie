@@ -77,3 +77,94 @@ test('change elsewhere in chain or late conflict stops without a second edit',as
     assert.doesNotMatch(JSON.stringify(result),/人工修改|示例值/);
   }
 });
+
+test('lost receipt: only the original driver/session/fields can review and continue without repeating the first edit',async()=>{
+  const f=fixture(2,{after:({writes})=>{if(writes.length===1)throw Error('lost receipt');}});
+  const first=await f.go();
+  const {resume_id}=first.details;
+  assert.ok(resume_id&&first.isError);
+  assert.equal(first.details.mayHaveExecuted,true);
+  const reads=f.reads.length;
+  const review={resume_id,preview_only:true};
+  for(const denied of [()=>f.go(),()=>f.go({resume_id}),()=>f.go(review,'b'),()=>f.go({...review,via:{...point(1),pid:82}}),
+    ()=>f.go({...review,mapping:[...f.mapping].reverse()}),()=>fixture().go(review)]){
+    const blocked=await denied();
+    assert.equal(blocked.isError,true);
+  }
+  assert.equal(f.reads.length,reads);
+  assert.deepEqual(f.writes,[[1,0]]);
+  const checked=await f.go(review);
+  assert.equal(checked.details.reviewed,true);
+  assert.equal(checked.details.remaining,3);
+  const done=await f.go({resume_id});
+  assert.ok(done.details.resumed,done.details.error);
+  assert.equal(done.details.filled,3);
+  assert.equal(done.details.verified,4);
+  assert.deepEqual(f.writes,[[1,0],[1,1],[2,0],[2,1]]);
+  assert.doesNotMatch(JSON.stringify([first,checked,done]),/示例值|Fixture|中转0/);
+  assert.equal((await f.go(review)).isError,true);
+  assert.equal((await f.go()).details.filled,0);
+});
+
+test('unknown empty, modified source or edited previously dispatched field cannot be replayed',async()=>{
+  for(const change of ['clear','source','other','preview']){
+    const f=fixture(2,{after:({writes})=>{if(writes.length===1)throw Error('lost');}});
+    const {resume_id}=(await f.go()).details;
+    if(change==='clear')f.cells[1][0]='';
+    if(change==='source')f.cells[0][1]='变化';
+    if(change==='other')f.cells[1][0]='人工草稿';
+    const review={resume_id,preview_only:true};
+    if(change==='preview'){
+      f.cells[2][0]=f.cells[0][0];
+      assert.ok((await f.go(review)).details.reviewed);
+      f.cells[2][0]='';
+    }else assert.equal((await f.go(review)).isError,true);
+    assert.equal((await f.go({resume_id})).isError,true);
+    assert.deepEqual(f.writes,[[1,0]]);
+  }
+});
+
+test('a second interruption rotates the ticket, with the full prior set still protected',async()=>{
+  const f=fixture(2,{after:({writes})=>{if(writes.length<=2)throw Error('lost');}});
+  const first=(await f.go()).details.resume_id;
+  assert.ok((await f.go({resume_id:first,preview_only:true})).details.reviewed);
+  const second=(await f.go({resume_id:first})).details.resume_id;
+  assert.ok(second&&second!==first);
+  assert.equal((await f.go({resume_id:first,preview_only:true})).isError,true);
+  f.cells[1][0]='';
+  assert.equal((await f.go({resume_id:second,preview_only:true})).isError,true);
+  assert.deepEqual(f.writes,[[1,0],[1,1]]);
+});
+
+test('expired, anonymous and aborted scenarios never resurrect a previous operation',async t=>{
+  let now=Date.now();
+  const timer=t.mock.method(Date,'now',()=>now);
+  try{
+    const f=fixture(2,{after:()=>{throw Error('unknown');}});
+    const {resume_id,expiresAt}=(await f.go()).details;
+    assert.equal(expiresAt-now,900000);
+    const review={resume_id,preview_only:true};
+    assert.equal((await f.go(review,'')).isError,true);
+    now=expiresAt;
+    const read=f.reads.length;
+    assert.equal((await f.go(review)).isError,true);
+    assert.equal((await f.go({resume_id})).isError,true);
+    assert.equal(f.reads.length,read);
+    assert.deepEqual(f.writes,[[1,0]]);
+    const x=fixture(2,{after:()=>{throw Error('lost');}});
+    assert.equal((await x.go({},'')).details.resume_id,undefined);
+  }finally{timer.mock.restore();}
+});
+
+test('cancellation after a dispatched write permits only reviewed continuation, not background auto-retry',async()=>{
+  const ctrl=new AbortController();
+  const f=fixture(2,{after:()=>ctrl.abort()});
+  const first=await f.go({},'s',ctrl.signal);
+  assert.ok(first.isError&&first.details.resume_id);
+  const {resume_id}=first.details;
+  assert.deepEqual(f.writes,[[1,0]]);
+  assert.ok((await f.go({resume_id,preview_only:true})).details.reviewed);
+  const resumed=await f.go({resume_id});
+  assert.equal(resumed.details.filled,3);
+  assert.deepEqual(f.writes,[[1,0],[1,1],[2,0],[2,1]]);
+});
