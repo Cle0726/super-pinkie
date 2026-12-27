@@ -23,6 +23,8 @@
 
 ## 通用项（主线 `db5a2d7`，CI run 52074669617 的 `C.le. 内核` 任务）
 
+同一次里 `portable-checks`、`macos-check`、`windows-build` 绿，`windows-checks` 红（见「发现的问题」）。
+
 - Node 全量：5,481 项，5,407 过、0 失败、56 跳过、18 TODO。
 - Python：2,191 项 OK（跳过 187，预期失败 14）。
 - 视觉基线（3 次、差异 ≤0.1%）和 Metre 注入对比在同一任务里通过。
@@ -42,7 +44,9 @@
 
 | 严重程度 | 位置 | 现象 | 处理 |
 |---|---|---|---|
-| 低 | `tests/helpers/native-phrases.mjs` | 中文语言包异步装载，助手不等它，`color-mode-light-phrase` 第一个用例偶发失败（run 52066715839） | 本 PR 修，带复发测试 |
+| 低 | `tests/helpers/native-phrases.mjs` | 中文语言包异步装载，助手不等它，`color-mode-light-phrase` 第一个用例偶发失败（run 52066715839） | 本 PR 修，带复发测试；只加测试时 CI 红（5,475 项里只挂这一条，读到 `Color mode: Dark`） |
+| 低 | 全量门禁的 `--test-force-exit` | 报告的用例总数每次不同（5,461–5,481）。本地在并发下复现：同一个文件 60 次里有 23 次少报结果。造了一条必挂用例试 288 次，退出码都是 1，没见假绿 | 没改（去掉这个参数会重新出现挂住不退的问题），建议另立一项查 |
+| 低 | `windows-checks`（主线 run 52074669617） | `db5a2d7` 上 2 个测试挂：热点 H8 读资源报 `net::ERR_NO_BUFFER_SPACE`（机器网络缓冲用尽）；作品库 820 夜间键盘用例等待超时。同一测试在此前 4 次 Windows 任务里都过 | 没改代码；看本 PR 的 Windows 任务是否复现 |
 
 ## 还差的（要用户决定，本次没动）
 
