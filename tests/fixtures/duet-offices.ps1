@@ -59,7 +59,7 @@ function Add-Field([string]$id,[string]$name,[string]$value) {
     return $box
 }
 function Save-Result {
-    $state = @{first=$script:first.Text; second=$script:second.Text; edits=$script:count; sent=$script:sent; header=$header.Text}
+    $state = @{topic=$script:topic.Text; place=$script:place.Text; first=$script:first.Text; second=$script:second.Text; edits=$script:count; sent=$script:sent; header=$header.Text}
     Save-Frame
     [IO.File]::WriteAllText("$prefix.json",(ConvertTo-Json -InputObject $state -Compress))
 }
@@ -102,6 +102,21 @@ $timer.add_Tick({
     [IO.File]::Delete("$prefix.in")
     $script:configuring=$true
     switch ($action) {
+        'activity'  {
+            $win.Height=495
+            if ($Kind -eq 'wps') {
+                $script:topic=Add-Field 'D3' '活动 D3' ''
+                $script:place=Add-Field 'E3' '地点 E3' ''
+            } elseif ($Kind -eq 'wx') {
+                $script:topic=Add-Field 'Topic' '活动名称' '周末阅读'
+                $script:place=Add-Field 'Place' '集合地点' '西湖书屋 007'
+            } else {
+                $script:topic=Add-Field 'Subject' '通知标题' ''
+                $script:place=Add-Field 'Location' '通知地点' ''
+            }
+        }
+        'conflict'  {$script:place.Text='用户修改'}
+        'vacate'    {$script:place.Text=''}
         'notice'    {$script:first.Text='周六九点在西湖集合'}
         'reply'     {$script:first.Text='两人参加，编号 007'}
         'occupied'  {$script:first.Text='自己写的草稿'}

@@ -190,12 +190,15 @@ export function browserDraftHint(text){
 }
 function transferHint(text) {
   if(!/接力|转填|抄到|转抄|复制到|填到|填进|搬到|搬运|同步到|从.{1,30}(?:填写|填入)|跨(?:软件|窗口|应用).{0,20}(?:复制|填|传递)/.test(text))return '';
+  const three=/接力|中转|再(?:从|把|转|填|抄)|然后(?:从|把|转|填|抄)/.test(text)&&
+    (/微信|企微/.test(text)&&/QQ/i.test(text)&&/WPS|Excel/i.test(text)||/三个窗口|三窗口/.test(text));
+  if(three&&!transferRisk.test(text)&&/只预检|预检一下|先预检/.test(text))
+    return '只用 window_relay 传 preview_only:true 核对三个窗口和字段对应关系，不写入、不发送。';
   if(noDraftWrite.test(text)||/只预检|预检一下|先预检|能不能|能否|可不可以|是否能|只想知道/.test(text))
     return '只核对两个窗口和字段名，用 window_probe，不写入、不执行已存流程。';
   if(transferRisk.test(text))return '涉及敏感内容，停止转填，请用户自己处理。';
-  if(/接力|中转|再(?:从|把|转|填|抄)|然后(?:从|把|转|填|抄)/.test(text)&&
-     (/微信|企微/.test(text)&&/QQ/i.test(text)&&/WPS|Excel/i.test(text)||/三个窗口|三窗口/.test(text)))
-    return '同一短文本跨三个窗口接力用 computer window_relay；指定 source、via 和顶层目标各自的 field、pid、window_id、window_title、context_label。先 preview_only:true 只读核对，明确后执行；不自动发送，部分写入不重试。';
+  if(three)
+    return '跨三个窗口接力用 computer window_relay；指定 source、via 和顶层目标各自的 pid、window_id、window_title、context_label。单项各带 field，多项改用顶层 mapping:[{from,via,to}]。先 preview_only:true 核对，明确后执行；不自动发送，部分写入不重试。';
   return '用户明确授权的两个本地窗口之间转填短文本用 computer window_transfer；先核对两边的 pid、window_id、window_title。目标放 arguments，来源放 source，微信/QQ/WPS 两边对应窗口都要带 context_label 复核活动会话或工作表，不支持就停。mapping 给出 from、to 字段名，不在对话中抄原值。不明确先问，冲突时停下；不覆盖、不提交、不重复写。';
 }
 
@@ -582,88 +585,114 @@ export async function windowTransfer(driver,args,end,signal,stage) {
   }
 }
 
-// One local lease and one unchanged value across source -> via -> destination.
-// Do not chain two ordinary transfers: preflight the LAST destination before
-// touching the middle window; reread the original source before each write.
-export async function windowRelay(driver,args,end,signal,stage,show=()=>{}) {
+// One local desktop lease for the entire relay. Each mapping is a column
+// from source -> intermediate -> final. No paste, no submit and no retries
+// of write operations. The complete last window is checked before any edit.
+const relayRoles=['source','via','destination'];
+const relayFields=['from','via','to'];
+function relayPlan(args){
   const keys=['pid','window_id','window_title','field','context_label'];
-  readArgs(args,[...keys,'source','via','preview_only']);
+  readArgs(args,[...keys,'source','via','preview_only','mapping']);
   const {source,via,preview_only:preview=false}=args;
   readArgs(source,keys);
   readArgs(via,keys);
   const targets=[source,via,args];
-  const roles=['source','via','destination'];
   if(typeof preview!=='boolean'||new Set(targets.map(w=>w.window_id)).size!==3)
     refused('接力需要三个不同的窗口，预检参数必须是布尔值。');
+  const multi=args.mapping!==undefined;
+  const mapping=multi?args.mapping:[{from:source.field,via:via.field,to:args.field}];
+  const validName=n=>plainLabel(n,100)&&n.trim()===n&&!transferRisk.test(n)&&!/["\\]/.test(n);
+  if((multi&&targets.some(w=>w.field!==undefined))||!Array.isArray(mapping)||
+    !mapping.length||mapping.length>8||mapping.some(row=>!record(row)||
+      Object.keys(row).some(k=>!relayFields.includes(k))||relayFields.some(k=>!validName(row[k])))||
+    relayFields.some(k=>new Set(mapping.map(row=>row[k])).size!==mapping.length))
+    refused('请用三处 field，或只用 1–8 组唯一的 mapping:[{from,via,to}] 非敏感字段，不要混用。');
   const guards=targets.map(w=>{
     pinned(w);
-    if(!plainLabel(w.window_title,512)||transferRisk.test(w.window_title)||
-       !plainLabel(w.field,100)||w.field!==w.field.trim()||transferRisk.test(w.field)||/["\\]/.test(w.field))
-      refused('只支持三个明确、非敏感的短文本字段。');
+    if(!plainLabel(w.window_title,512)||transferRisk.test(w.window_title))
+      refused('请先核对三个完整窗口标题。');
     return contextCheck(w);
   });
+  return {targets,preview,guards,mapping};
+}
+export async function windowRelay(driver,args,end,signal,stage,show=()=>{}) {
+  const {targets,preview,guards,mapping}=relayPlan(args);
   const run=sessionDriver(driver,end,signal);
-  let baseline,filled=0,pending=-1,recovered=0,at=0;
+  const n=mapping.length;
+  const baseline=Array(n);
   const confirmed=new Set();
+  // Linear positions: [0,n) for intermediate, [n,2n) for destination.
+  const positions=Array.from({length:2*n},(_,i)=>i);
+  const roleOf=i=>i<n?1:2;
+  let filled=0,pending=-1,recovered=0,at=0,column=-1;
   const follow=i=>{
     const {pid,window_id,window_title,context_label}=targets[i];
-    show(roles[i],{pid,window_id,window_title,context_label});
+    show(relayRoles[i],{pid,window_id,window_title,context_label});
   };
-  const receipt=()=>({action:'window_relay',preview,filled,verified:confirmed.size,recovered,submitted:false});
-  const fail=error=>({ok:false,...receipt(),at:roles[at],mayHaveExecuted:pending>=0||filled>0,
+  const receipt=()=>({action:'window_relay',preview,fields:n,filled,verified:confirmed.size,recovered,submitted:false});
+  const fail=error=>({ok:false,...receipt(),at:relayRoles[at],...(column>=0?{fieldIndex:column+1}:{}),
+    mayHaveExecuted:pending>=0||filled>0,
     error:error+(pending>=0||filled?' 部分内容可能已写入，先只读核对，不重发。':' 未写入。')});
   async function read(i){
-    at=i;
-    const {pid,window_id,window_title,field}=targets[i];
+    at=i;column=-1;
+    const {pid,window_id,window_title}=targets[i];
     const data=await run('get_window_state',{pid,window_id,include_screenshot:false});
     const items=checkWindow(data,{pid,window_id},window_title);
     guards[i]?.(data.tree_markdown);
-    return transferEdit(items,field);
+    return mapping.map((row,j)=>{
+      column=j;
+      return transferEdit(items,row[relayFields[i]]);
+    });
   }
   try{
-    stage('locating','正在核对三个窗口、对象和空白字段…');
+    stage('locating','正在核对三个窗口、对象和 '+n+' 组字段…');
     for(;;){
       const src=await read(0);
-      if(src){
-        if(!safeTransferValue(src.value))return fail('来源不是可完整读取的普通短文本。');
-        if(baseline!==undefined&&baseline!==src.value)return fail('来源已变化，停止接力。');
-        baseline=src.value;
-        if(!filled&&pending<0)follow(0);
+      for(const [i,item] of src.entries()){
+        if(!item)continue;
+        column=i;
+        if(!safeTransferValue(item.value))return fail('来源不是可完整读取的普通短文本。');
+        if(baseline[i]!==undefined&&baseline[i]!==item.value)return fail('来源已变化，停止接力。');
+        baseline[i]=item.value;
       }
-      // Read the prospective write target last, never use a token from an
-      // earlier snapshot. Recheck even previously confirmed fields.
-      const order=confirmed.has(1)||pending===1?[1,2]:[2,1];
+      if(!filled&&pending<0&&src.every(Boolean))follow(0);
+      // Read the anticipated write target last. A prefilled field or an
+      // application autofill can change which target needs a fresh token.
+      const viaDone=mapping.every((_,j)=>confirmed.has(j)||pending===j);
+      const order=viaDone?[1,2]:[2,1];
       const cells=[src];
       for(const i of order)cells[i]=await read(i);
-      if(cells.includes(null)){
-        at=cells.indexOf(null);
+      const missing=cells.findIndex(list=>list.includes(null));
+      if(missing>=0){
+        at=missing;column=cells[at].indexOf(null);
         if(recovered)return fail('指定字段仍不可用，不使用坐标或前台输入。');
         recovered++;
         stage('waiting','控件正在刷新，重新定位一次…');
         await sleep(160,null,{signal:driver.cancel||signal});
         continue;
       }
-      for(const i of [1,2]){
-        at=i;
-        if(cells[i].value!==baseline&&(cells[i].value!==''||confirmed.has(i)||pending===i))
+      for(const pos of positions){
+        at=roleOf(pos);column=pos%n;
+        const value=cells[at][column].value;
+        if(value!==baseline[column]&&(value!==''||confirmed.has(pos)||pending===pos))
           return fail('草稿有冲突或回读不一致，停止接力，不覆盖。');
       }
       if(pending>=0){filled++;pending=-1;}
-      for(const i of [1,2])if(cells[i].value===baseline)confirmed.add(i);
-      const next=[1,2].find(i=>!confirmed.has(i));
-      if(preview||!next){
+      for(const pos of positions)
+        if(cells[roleOf(pos)][pos%n].value===baseline[pos%n])confirmed.add(pos);
+      const next=positions.find(pos=>!confirmed.has(pos));
+      if(preview||next===undefined){
         if(!preview)follow(2);
-        return {ok:true,...receipt(),remaining:2-confirmed.size};
+        return {ok:true,...receipt(),remaining:2*n-confirmed.size};
       }
-      // If the middle already matched, refresh the final target last.
-      if(order.at(-1)!==next)continue;
-      at=next;
-      follow(next);
-      stage('typing',next===1?'正在后台填写中转字段…':'正在后台填写最终草稿…');
-      const {pid,window_id}=targets[next];
+      at=roleOf(next);column=next%n;
+      if(order.at(-1)!==at)continue;
+      follow(at);
+      stage('typing',(at===1?'正在后台填写中转字段':'正在后台填写最终草稿')+' '+(column+1)+'/'+n+'…');
+      const {pid,window_id}=targets[at];
       pending=next;
       const result=await run('run_steps',{pid,window_id,steps:[{tool:'set_value',
-        args:{element_token:cells[next].token,value:baseline}}]});
+        args:{element_token:cells[at][column].token,value:baseline[column]}}]});
       if(result?.steps?.length!==1||result.steps[0].ok!==true)throw Error('receipt');
       stage('verifying','正在核对来源、中转字段和最终草稿…');
     }

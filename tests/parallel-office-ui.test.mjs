@@ -128,3 +128,33 @@ test('one window_relay call preflights the entire chain and recovers a rebuilt c
     assert.equal(stats().writes,2);
     t.diagnostic('one relay: preview, terminal conflict, rebuilt composer, both fields verified, replay 0 edits');
   });
+
+test('two activity fields: final conflict blocks the entire relay, then four real background edits with zero replay',
+  {skip:process.platform!=='win32'||!root,timeout:90000},async t=>{
+    const {run,pin,state,event,stats}=await lab(t);
+    for(const k of ['wx','wps','qq'])await event(k,'activity');
+    const mapping=[{from:'活动名称',via:'活动 D3',to:'通知标题'},{from:'集合地点',via:'地点 E3',to:'通知地点'}];
+    const params={action:'window_relay',arguments:{...pin.qq,source:pin.wx,via:pin.wps,mapping}};
+    await event('qq','conflict');
+    const blocked=await run(params,[]);
+    assert.equal(blocked.isError,true);
+    assert.equal(blocked.details.at,'destination');
+    assert.equal(blocked.details.fieldIndex,2);
+    assert.equal(stats().writes,0);
+    assert.equal(state('qq').place,'用户修改');
+    await event('qq','vacate');
+    const preview=await run({...params,arguments:{...params.arguments,preview_only:true}},[]);
+    assert.equal(preview.details.remaining,4);
+    const done=await run(params,['wps','qq']);
+    assert.equal(done.isError,false,done.details.error);
+    assert.deepEqual([done.details.fields,done.details.filled,done.details.verified],[2,4,4]);
+    assert.doesNotMatch(JSON.stringify(done),/周末阅读|西湖书屋/);
+    assert.equal((await run(params,[])).details.filled,0);
+    for(const k of ['wps','qq']){
+      assert.equal(state(k).topic,'周末阅读');
+      assert.equal(state(k).place,'西湖书屋 007');
+      assert.equal(state(k).edits,2);
+    }
+    assert.equal(stats().writes,4);
+    t.diagnostic('real UIA: final conflict zero edits, then 2 fields x 2 verified, replay zero, sends zero');
+  });
