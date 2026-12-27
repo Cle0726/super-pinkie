@@ -12,13 +12,27 @@ import {tmpdir} from 'node:os';
 import {AppBrowserServers,createAppBrowserTool} from '../services/mode-architecture/app-browser.mjs';
 
 const runtime=process.env.PINKIE_TEST_MAC_RUNTIME;
-test('real isolated Chromium: read-only date, link, phrase and price templates use page evidence, not hidden anchors',
+test('real isolated Chromium: read evidence, guard drafts, rebind replaced fields, skip autofill and never focus or submit',
   {skip:!runtime,timeout:35000},async t=>{
     const dir=mkdtempSync(join(tmpdir(),'duet-browser-'));
     const hits=[];
+    const arm=Promise.withResolvers(), changed=Promise.withResolvers();
+    let race=false;
     const site=createServer((req,res)=>{
       hits.push(req.url);
       res.setHeader('content-type','text/html;charset=utf-8');
+      if(req.url==='/racing')return res.end('<title>计划</title><main><input aria-label="标题" id="subject">'+
+        '<span id="status"></span></main><script>fetch("/arm").then(()=>{let el=document.querySelector("#subject");'+
+        'el.value="用户自己的字";document.querySelector("#status").textContent=el.value;'+
+        'el.oninput=()=>document.querySelector("#status").textContent="unexpected write";fetch("/changed");});</script>');
+      if(req.url==='/arm'){arm.resolve(res);return;}
+      if(req.url==='/changed'){changed.resolve();return res.end('ok');}
+      if(req.url==='/notes')return res.end('<title>计划</title><main><form action="/not-allowed">'+
+        '<input aria-label="标题" id="subject"><input aria-label="城市" id="city"><input aria-label="地点" id="place">'+
+        '<span id="status"></span></form></main><script>let edits=0,focuses=0;document.addEventListener("focusin",()=>focuses++);'+
+        'document.addEventListener("input",e=>{edits++;if(e.target.id==="subject"){const city=document.querySelector("#city");'+
+        'city.replaceWith(city.cloneNode());document.querySelector("#place").value="西湖";}'+
+        'document.querySelector("#status").textContent="edits="+edits+" focuses="+focuses;});</script>');
       if(req.url==='/plans')return res.end('<title>年卡说明</title><main><p>每月 ￥29.90/月</p>'+
         '<p hidden>隐藏测试 999元</p><p>'+'示例'.repeat(1400)+'</p><p>仅限工作日：学生年卡 168元/年</p>'+
         '<input placeholder="不得输出此控件"></main>');
@@ -48,7 +62,17 @@ test('real isolated Chromium: read-only date, link, phrase and price templates u
     servers.request=async(action,fields)=>{
       assert.equal(fields.focus,false);
       assert.ok(fields.deskOwner);
-      assert.ok(['tab','snapshot'].includes(action));
+      assert.ok(['tab','snapshot','type'].includes(action));
+      if(action==='type'){
+        assert.ok(fields.draftWrite && fields.ref);
+        assert.equal(fields.text,undefined);
+        assert.equal(fields.submit,undefined);
+        if(race){
+          race=false;
+          (await arm.promise).end('change');
+          await changed.promise;
+        }
+      }
       const tabId=fields.tabId||'private-test';
       const response=await new Promise(resolve=>{
         pending.set(++id,resolve);
@@ -77,4 +101,28 @@ test('real isolated Chromium: read-only date, link, phrase and price templates u
     assert.doesNotMatch(JSON.stringify(text.page),/不得输出|示例/);
     assert.equal(text.requests,1);
     assert.equal(hits.filter(u=>u==='/plans').length,1);
+    const notes=url.replace('events','notes');
+    const tab=await run('links',{url:notes,engine:'chromium'});
+    const fields=[{name:'标题',value:'周末活动'},{name:'城市',value:'杭州'},{name:'地点',value:'西湖'}];
+    const args={tabId:tab.tabId,url:notes,fields};
+    const draft=await run('draft',args);
+    assert.deepEqual([draft.verified,draft.written,draft.unchanged,draft.submitted],[3,2,1,false]);
+    assert.doesNotMatch(JSON.stringify(draft),/杭州|周末活动|西湖/);
+    const repeat=await run('draft',args);
+    assert.equal(repeat.written,0);
+    const collision=await tool.execute('t',{action:'fast',template:'draft',...args,fields:[{name:'城市',value:'新内容'}]});
+    assert.equal(collision.isError,true);
+    const observed=await run('links',{tabId:tab.tabId});
+    assert.match(observed.page.text,/edits=2 focuses=0/);
+    assert.equal(hits.filter(u=>u==='/notes').length,1);
+    assert.ok(!hits.includes('/not-allowed'));
+    const racing=url.replace('events','racing');
+    await run('links',{url:racing,engine:'chromium'});
+    race=true;
+    const stoppedDraft=await tool.execute('t',{action:'fast',template:'draft',tabId:tab.tabId,url:racing,fields:[fields[0]]});
+    assert.equal(stoppedDraft.isError,true);
+    assert.equal(stoppedDraft.details.pages[0].recovered,1);
+    assert.equal(stoppedDraft.details.pages[0].mayHaveExecuted,false);
+    const retained=await run('links',{tabId:tab.tabId});
+    assert.equal(retained.page.text,'用户自己的字');
   });

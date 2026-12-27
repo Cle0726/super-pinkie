@@ -982,6 +982,15 @@ final class BrowserControlController {
         return output.join('').trim().slice(0,maxChars);
       }
       function textRoot() {return [...document.querySelectorAll('main,article,[role="main"]')].find(el=>geometry(el))||document.body;}
+      // Explicit draft calls only. Never infer "empty" from a normalized,
+      // truncated or protected value. No focus, keyboard, scroll or submission.
+      function draftField(el) {
+        if(el.ownerDocument!==document || !(el.tagName==='TEXTAREA'||(el.tagName==='INPUT'&&el.type==='text')) ||
+           el.matches(':disabled,[readonly],[aria-readonly="true"],[aria-disabled="true"]') ||
+           !geometry(el,true) || el===document.activeElement || clean(el.value,200)!==el.value)return false;
+        return !/密码|口令|验证码|卡号|密钥|token|pass(?:word|code)|secret|cc-|card.?number|one.time|\botp\b|cvc|cvv/i.test(
+          [name(el),el.name,el.id,el.autocomplete,el.placeholder].join(' '));
+      }
       function snapshot(p={}) {
         const start=performance.now(),compact=p.compact!==false,limit=bound(p.maxElements,compact?80:200,300),maxChars=bound(p.maxChars,compact?2400:12000,30000),elements=[],frames=[];let optionBudget=32;
         const target=(p.ref||p.selector)?resolve(p):{el:document};if(target.reason)return target;
@@ -991,6 +1000,7 @@ final class BrowserControlController {
           if('checked'in el&&['checkbox','radio'].includes(el.type))item.checked=el.checked;
           if(['INPUT','TEXTAREA','SELECT'].includes(el.tagName)&&el.type!=='password')item.value=clean(el.value,200);
           if(el.type==='password')item.protected=true;
+          if(p.draftCheck && item.role==='textbox' && draftField(el)){item.draftReady=true;item.draftMax=el.maxLength;}
           if(el.type==='range')item.slider=sliderMetrics(el);
           if(el.tagName==='SELECT'){
             const options=el.options,shown=Array.from({length:Math.min(options.length,12,optionBudget)},(_,i)=>options[i]);optionBudget-=shown.length;
@@ -1107,8 +1117,25 @@ final class BrowserControlController {
         return (button.type==='submit' && !!button.form) ||
           /付款|支付|下单|购买|转账|汇款|充值|提交|确认订单|删除|清空|注销|永久移除|发帖|发送邮件|\b(pay|purchase|checkout|delete|submit|place order|transfer|send money|buy now)\b/i.test(name(button));
       }
+      function applyDraft(p) {
+        const d=p.draftWrite;
+        if(!d || p.submit || typeof d.value!=='string'||!d.value.trim()||d.value.length>180||
+           d.url!==location.href || typeof d.name!=='string' || !d.name || !p.ref)
+          return {reason:'草稿目标未确认。'};
+        const now=snapshot({draftCheck:true,scope:'page',maxElements:120,maxChars:4200});
+        const matches=now.elements.filter(e=>e.name===d.name && e.role==='textbox');
+        const el=state.refs.get(p.ref);
+        if(now.truncated || now.frames.length || now.snapshotId!==d.snapshotId || matches.length!==1 ||
+           matches[0].ref!==p.ref || !matches[0].draftReady || !el || !draftField(el) || el.value!=='' ||
+           (el.maxLength>=0 && d.value.length>el.maxLength))return {draftChanged:true};
+        const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+        Object.getOwnPropertyDescriptor(proto,'value').set.call(el,d.value);
+        el.dispatchEvent(new InputEvent('input',{bubbles:true,composed:true,inputType:'insertText',data:d.value}));
+        return {draftWritten:true};
+      }
       function action(p) {
         if (p.deskGuard && sensitive(p)) return {reason:'这一步需要本人确认，请在「网页」点接管并手动完成，交还后重新观察。',code:'handoff'};
+        if(p.action==='type' && p.draftWrite)return applyDraft(p);
         if(p.action==='pointer-plan')return pointerPlan(p);
         if(p.action==='pointer-state'){const target=resolve(p);if(target.reason)return target;return {hovered:target.el.matches(':hover')};}
         if(p.action==='slider-value'){const target=resolve(p);if(target.reason)return target;if(p.focus)target.el.focus?.({preventScroll:true});return {slider:sliderMetrics(target.el)};}

@@ -72,6 +72,7 @@ function stepSummary(tool, params = {}) {
   if (tool === 'app_browser') {
     const action = String(params.action || '');
     if (action === 'fast' && params.template==='find_text') return '逐页核对原文';
+    if (action === 'fast' && params.template==='draft') return '填写并核对网页草稿';
     if (action === 'fast' && params.template==='prices') return '摘录报价和计费单位';
     if (action === 'open' || action === 'navigate') return '打开网页';
     if (action === 'click') return '点击网页';
