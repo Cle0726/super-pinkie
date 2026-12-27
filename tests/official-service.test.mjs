@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {createModelSetup} from '../services/mode-architecture/model-setup.mjs';
-import {createOfficialService, registerOfficialService, toPoints, OFFICIAL_BASE} from '../services/mode-architecture/official-service.mjs';
+import {createOfficialService, registerOfficialService, toPoints, OFFICIAL_BASE, LIGHTWEIGHT_DEFAULT_MODELS, pickLightweightDefaultChain} from '../services/mode-architecture/official-service.mjs';
 
 const PASSWORD = 'pass-word-123456';
 const KEY = 'sk-officialkey1234567890';
@@ -234,4 +234,26 @@ test('looking at the screen can be switched off on its own', async () => {
   assert.deepEqual((({enabled, screen}) => [enabled, screen])(h.service.phone.set({screen: false})), [true, false]);
   assert.equal(h.service.phone.screenAllowed(), false);
   assert.throws(() => h.service.phone.set({}), /true 或 false/);
+});
+
+test('official login configures a strictly lightweight-only default and fallback chain (never heavy flagship models)', async () => {
+  const mixedModels = [
+    'claude-opus-5-5', 'gpt-6.3-astra', 'qwen4-max', 'glm-5.3', 'deepseek-v4-pro',
+    'deepseek-v4.1-flash', 'qwen3.7-flash', 'deepseek-v4-flash', 'hy4-flash', 'flash', 'auto-fast',
+  ];
+  const h = harness(relay({'GET /v1/models': () => ({body: {data: mixedModels.map(id => ({id}))}})}));
+  await h.service.login({username: 'studio01', password: PASSWORD});
+  assert.equal(h.cfg.agents.defaults.model.primary, 'official/hy4-flash');
+  assert.deepEqual(h.cfg.agents.defaults.model.fallbacks, [
+    'official/deepseek-v4-flash',
+    'official/qwen3.7-flash',
+    'official/flash',
+    'official/deepseek-v4.1-flash',
+    'official/auto-fast',
+  ]);
+  // 若账号暂时没有 hy4-flash，自动顺位选下一个轻量快模，绝不选重型模型
+  const noHy4 = pickLightweightDefaultChain(['claude-opus-5-5', 'gpt-6.3-astra', 'qwen3.7-flash', 'deepseek-v4-flash', 'glm-5.3']);
+  assert.equal(noHy4.primary, 'deepseek-v4-flash');
+  assert.deepEqual(noHy4.fallbacks, ['qwen3.7-flash']);
+  assert.equal(LIGHTWEIGHT_DEFAULT_MODELS[0], 'hy4-flash');
 });

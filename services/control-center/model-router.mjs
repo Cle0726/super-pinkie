@@ -14,18 +14,49 @@ export const ROUTED_V1_PATHS = new Set([
   '/v1/images/generations',
 ]);
 
-// 全档位（free/plus/pro/max/dev）均已开放的多供应商免费保底网（覆盖 TokenHub / 100M / WorkBuddy / 千问限免 / Z.AI / 免费聚合 / 讯飞 / Pollinations）
-export const UNIVERSAL_CHAT_SAFETY_NET = Object.freeze([
+// 全档位（free/plus/pro/max/dev）均已开放的多供应商「轻量级日常 & 通用保底」链：
+// 严格只放轻量级免费快模（绝不混入重型/付费旗舰），按实测延迟与多厂商容灾排序：
+// 腾讯 TokenHub/WorkBuddy -> Gonka/a2agent -> Bazaarlink -> Gemini Free -> 千问办公限免 ->
+// Cloudflare Workers AI -> 智谱官方免费 -> SoleAPI -> 免费聚合(1+2) -> 讯飞10亿 -> Pollinations
+export const LIGHTWEIGHT_SAFETY_CHAIN = Object.freeze([
   'hy4-flash',
-  'deepseek-v4.1-flash',
-  'glm-5.3-flash',
+  'deepseek-v4-flash',
+  'qwen3.7-flash',
+  'gemini-3-flash-preview',
   'flash',
+  '@cf/zai-org/glm-4.7-flash',
+  'qwen3.8-flash',
+  'deepseek-flash',
+  'glm-5.3-flash',
+  'minimax-m3.1-flash',
+  'minimax-m3',
+  'deepseek-v4.1-flash',
   'glm-4.5-flash',
-  'auto',
   'auto-fast',
   'spark-x2.6',
   'openai',
 ]);
+
+// 手机端 / 日常轻量入口虚拟别名（映射到 LIGHTWEIGHT_SAFETY_CHAIN 首选与全链兜底）
+export const LIGHTWEIGHT_ALIAS_MODELS = new Set([
+  'phone-default',
+  'pinkie-light',
+  'light-default',
+]);
+
+// 所有文本模型的通用保底网，直接复用轻量级免费链（保证日常与兜底都不消耗重型付费额度）
+export const UNIVERSAL_CHAT_SAFETY_NET = LIGHTWEIGHT_SAFETY_CHAIN;
+
+const LIGHTWEIGHT_SET = new Set(LIGHTWEIGHT_SAFETY_CHAIN.map(m => m.toLowerCase()));
+const HEAVY_MODEL_RE = /opus|sonnet|claude-|gpt-5\.|gpt-6|6\.3|6\.2|6\.1|qwen4-max|qwen3\.8-max|qwen3\.5-397b|deepseek-v4-pro|glm-5\.[234]$|glm-5\.3$|kimi-k3$|kimi-k3\.1|kimi-k2\.[678]|minimax-m4|gemini-4-|gemini-3\.8|gemini-helium|gemini-web-|dot-|cue-|muse-|hark-|aws-smart|aws-balanced|step-5|llama-3\.3-70b|qwen2\.5-vl-72b|gpt-oss-120b|auto-reasoning|pro$|image|banana|imagen|dall-e|flux|video|veo|omni-1\.2/i;
+
+export function isLightweightModel(model) {
+  const clean = String(model || '').trim().toLowerCase();
+  if (!clean) return false;
+  if (LIGHTWEIGHT_SET.has(clean) || LIGHTWEIGHT_ALIAS_MODELS.has(clean)) return true;
+  if (HEAVY_MODEL_RE.test(clean)) return false;
+  return /flash|mini|lite|nano|fast|1\.5b|1\.7b|9b|20b|26b|30b|spark|kado|plugsky|raon|typhoon|^auto$|^openai$/i.test(clean);
+}
 
 // 生图全档位保底网（覆盖 Antigravity 生图与 100% 免费 Flux）
 export const UNIVERSAL_IMAGE_SAFETY_NET = Object.freeze([
@@ -44,52 +75,55 @@ export const UNIVERSAL_VIDEO_SAFETY_NET = Object.freeze([
 
 // 按模型级别内置的「免费优先 + 能力匹配 + 逐级降级」默认兜底链（运行时仍受用户自身 New-API 套餐鉴权约束，遇无权候选自动秒跳过不耗次数）
 export const DEFAULT_MODEL_FALLBACKS = Object.freeze({
-  // ── 免费 / Flash / 外部免费池轻量档 ──
-  'hy4-flash': ['deepseek-v4.1-flash', 'glm-5.3-flash', 'flash', 'glm-4.5-flash', 'auto-fast', 'spark-x2.6'],
-  'hy4': ['hy4-flash', 'deepseek-v4-pro', 'glm-5.3', 'qwen4-max', 'flash', 'deepseek-v4.1-flash'],
-  'deepseek-v4.1-flash': ['deepseek-v4.1-flash-free', 'deepseek-flash', 'hy4-flash', 'glm-5.3-flash', 'flash', 'glm-4.5-flash', 'auto-fast'],
-  'deepseek-v4.1-flash-free': ['deepseek-v4.1-flash', 'deepseek-flash', 'hy4-flash', 'glm-5.3-flash', 'flash', 'auto-fast'],
-  'deepseek-v4.1-flash-1214': ['deepseek-v4.1-flash', 'deepseek-flash', 'hy4-flash', 'glm-5.3-flash', 'flash', 'auto-fast'],
-  'deepseek-v4.1-flash-1017': ['deepseek-v4.1-flash', 'deepseek-flash', 'hy4-flash', 'glm-5.3-flash', 'flash', 'auto-fast'],
-  'deepseek-v4-flash': ['deepseek-v4.1-flash', 'deepseek-flash', 'hy4-flash', 'glm-5.3-flash', 'flash', 'auto-fast'],
-  'deepseek-flash': ['deepseek-v4.1-flash', 'hy4-flash', 'glm-5.3-flash', 'flash', 'glm-4.5-flash', 'auto-fast'],
-  'glm-4.5-flash': ['glm-5.3-flash', 'deepseek-v4.1-flash', 'hy4-flash', 'flash', 'auto-fast'],
-  'glm-4.5-flash:free': ['glm-4.5-flash', 'glm-5.3-flash', 'deepseek-v4.1-flash', 'hy4-flash', 'flash', 'auto-fast'],
-  'glm-4.7-flash:free': ['@cf/zai-org/glm-4.7-flash', 'glm-4.5-flash', 'glm-5.3-flash', 'hy4-flash', 'flash', 'auto-fast'],
-  'glm-4.6v-flash:free': ['glm-5.3-flash', 'glm-4.5-flash', 'flash', 'hy4-flash', 'auto-fast'],
-  'glm-5.3-flash': ['glm-4.5-flash', 'deepseek-v4.1-flash', 'hy4-flash', 'flash', 'auto-fast'],
-  'glm-5.3-flash-uncensored': ['glm-5.3-flash', 'glm-4.5-flash', 'deepseek-v4.1-flash', 'hy4-flash', 'flash', 'auto-fast'],
-  'minimax-m3': ['minimax-m3.1-flash', 'glm-5.3-flash', 'hy4-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
-  'minimax-m3.1-flash': ['minimax-m3', 'glm-5.3-flash', 'hy4-flash', 'flash', 'auto-fast'],
+  // ── 免费 / Flash / 手机日常与保底轻量档（严格只走轻量免费多厂商链，绝不升级到重型/付费旗舰） ──
+  'hy4-flash': ['deepseek-v4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', '@cf/zai-org/glm-4.7-flash', 'qwen3.8-flash', 'deepseek-flash', 'glm-5.3-flash', 'minimax-m3.1-flash', 'minimax-m3', 'deepseek-v4.1-flash', 'glm-4.5-flash', 'auto-fast', 'spark-x2.6', 'openai'],
+  'phone-default': [...LIGHTWEIGHT_SAFETY_CHAIN],
+  'pinkie-light': [...LIGHTWEIGHT_SAFETY_CHAIN],
+  'light-default': [...LIGHTWEIGHT_SAFETY_CHAIN],
+  'hy4': ['hy4-flash', 'deepseek-v4-pro', 'glm-5.3', 'qwen4-max', 'flash', 'deepseek-v4-flash'],
+  'deepseek-v4-flash': ['hy4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', '@cf/zai-org/glm-4.7-flash', 'deepseek-flash', 'glm-5.3-flash', 'auto-fast'],
+  'deepseek-v4.1-flash': ['deepseek-v4-flash', 'deepseek-flash', 'hy4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', '@cf/zai-org/glm-4.7-flash', 'glm-5.3-flash', 'auto-fast'],
+  'deepseek-v4.1-flash-free': ['deepseek-v4-flash', 'deepseek-flash', 'hy4-flash', 'qwen3.7-flash', 'flash', 'auto-fast'],
+  'deepseek-v4.1-flash-1214': ['deepseek-v4-flash', 'deepseek-flash', 'hy4-flash', 'qwen3.7-flash', 'flash', 'auto-fast'],
+  'deepseek-v4.1-flash-1017': ['deepseek-v4-flash', 'deepseek-flash', 'hy4-flash', 'qwen3.7-flash', 'flash', 'auto-fast'],
+  'deepseek-flash': ['deepseek-v4-flash', 'hy4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', '@cf/zai-org/glm-4.7-flash', 'auto-fast'],
+  'glm-4.5-flash': ['@cf/zai-org/glm-4.7-flash', 'glm-5.3-flash', 'hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'auto-fast'],
+  'glm-4.5-flash:free': ['@cf/zai-org/glm-4.7-flash', 'glm-4.5-flash', 'hy4-flash', 'deepseek-v4-flash', 'flash', 'auto-fast'],
+  'glm-4.7-flash:free': ['@cf/zai-org/glm-4.7-flash', 'glm-4.5-flash', 'hy4-flash', 'deepseek-v4-flash', 'flash', 'auto-fast'],
+  'glm-4.6v-flash:free': ['@cf/zai-org/glm-4.7-flash', 'glm-4.5-flash', 'hy4-flash', 'deepseek-v4-flash', 'flash', 'auto-fast'],
+  'glm-5.3-flash': ['@cf/zai-org/glm-4.7-flash', 'hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'glm-4.5-flash', 'auto-fast'],
+  'glm-5.3-flash-uncensored': ['glm-5.3-flash', '@cf/zai-org/glm-4.7-flash', 'hy4-flash', 'deepseek-v4-flash', 'flash', 'auto-fast'],
+  'minimax-m3': ['minimax-m3.1-flash', 'hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'auto-fast'],
+  'minimax-m3.1-flash': ['minimax-m3', 'hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'auto-fast'],
   'minimax-m4': ['qwen4-max', 'pro', 'minimax-m3', 'glm-5.3', 'flash', 'hy4-flash'],
-  'flash': ['qwen3.8-flash', 'glm-5.3-flash', 'hy4-flash', 'deepseek-v4.1-flash', 'glm-4.5-flash', 'auto-fast'],
-  'qwen3.8-flash': ['flash', 'glm-5.3-flash', 'hy4-flash', 'deepseek-v4.1-flash', 'auto-fast'],
-  'qwen3.7-flash': ['qwen3.8-flash', 'flash', 'hy4-flash', 'deepseek-v4.1-flash', 'auto-fast'],
-  'ling-3.1-flash': ['flash', 'qwen3.8-flash', 'glm-5.3-flash', 'hy4-flash', 'auto-fast'],
-  'gemini-3-flash-preview': ['gemini-3.8-flash', 'flash', 'deepseek-v4.1-flash', 'hy4-flash', 'auto-fast'],
-  'auto': ['auto-fast', 'hy4-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'flash', 'glm-4.5-flash', 'spark-x2.6'],
-  'auto-fast': ['hy4-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'flash', 'glm-4.5-flash', 'spark-x2.6'],
-  'auto-code': ['qwen3-coder-30b', 'qwen3-coder-plus', 'deepseek-v4.1-flash', 'flash', 'hy4-flash', 'auto-fast'],
-  'qwen3-coder-30b': ['auto-code', 'deepseek-v4.1-flash', 'flash', 'hy4-flash', 'auto-fast'],
-  'subq-savant-1.4': ['hy4-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'flash', 'glm-4.5-flash', 'auto-fast'],
-  'officina-deepseek-v4-1-flash-1214-uncensored': ['deepseek-v4.1-flash', 'deepseek-v4.1-flash-1214', 'hy4-flash', 'flash', 'auto-fast'],
-  'officina-qwen4-35b-a3b-uncensored': ['flash', 'qwen3.8-flash', 'deepseek-v4.1-flash', 'hy4-flash', 'auto-fast'],
-  'officina-gemma-4-31b-uncensored': ['gemma-4-26b', 'flash', 'hy4-flash', 'deepseek-v4.1-flash', 'auto-fast'],
-  'arka-1.2-max': ['qwen4-max', 'flash', 'deepseek-v4.1-flash', 'hy4-flash', 'auto-fast'],
-  'gpt-oss-20b': ['gpt-oss-20b:free', 'hy4-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
-  'gpt-oss-20b:free': ['gpt-oss-20b', 'hy4-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
-  'spark-x2.6': ['hy4-flash', 'glm-5.3-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
-  'kado': ['hy4-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
-  'raon-1-mini': ['hy4-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
-  'plugsky-lite': ['hy4-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
-  'openai': ['openai-fast', 'hy4-flash', 'deepseek-v4.1-flash', 'flash', 'auto-fast'],
-  'typhoon-v2.5-30b-a3b-instruct': ['flash', 'hy4-flash', 'deepseek-v4.1-flash', 'auto-fast'],
-  'qwen2.5-1.5b-instruct': ['flash', 'hy4-flash', 'deepseek-v4.1-flash', 'auto-fast'],
-  '@cf/zai-org/glm-4.7-flash': ['glm-4.5-flash', 'glm-5.3-flash', 'flash', 'hy4-flash', 'auto-fast'],
-  '@cf/meta/llama-3.3-70b-instruct-fp8-fast': ['llama-3.3-70b', 'deepseek-v4.1-flash', 'flash', 'hy4-flash', 'auto-fast'],
-  '@cf/qwen/qwen3-30b-a3b-fp8': ['qwen3-coder-30b', 'flash', 'hy4-flash', 'deepseek-v4.1-flash', 'auto-fast'],
-  '@cf/moonshotai/kimi-k2.5': ['kimi-k3.2-flash', 'deepseek-v4.1-flash', 'flash', 'hy4-flash', 'auto-fast'],
-  '@cf/openai/gpt-oss-120b': ['gpt-oss-120b', 'gpt-oss-20b', 'deepseek-v4.1-flash', 'flash', 'hy4-flash'],
+  'flash': ['qwen3.8-flash', 'qwen3.7-flash', 'hy4-flash', 'deepseek-v4-flash', 'gemini-3-flash-preview', '@cf/zai-org/glm-4.7-flash', 'auto-fast'],
+  'qwen3.8-flash': ['flash', 'qwen3.7-flash', 'hy4-flash', 'deepseek-v4-flash', 'gemini-3-flash-preview', '@cf/zai-org/glm-4.7-flash', 'auto-fast'],
+  'qwen3.7-flash': ['qwen3.8-flash', 'flash', 'hy4-flash', 'deepseek-v4-flash', 'gemini-3-flash-preview', '@cf/zai-org/glm-4.7-flash', 'auto-fast'],
+  'ling-3.1-flash': ['flash', 'qwen3.8-flash', 'qwen3.7-flash', 'hy4-flash', 'deepseek-v4-flash', 'auto-fast'],
+  'gemini-3-flash-preview': ['hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', '@cf/zai-org/glm-4.7-flash', 'auto-fast'],
+  'auto': ['auto-fast', 'hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', '@cf/zai-org/glm-4.7-flash', 'spark-x2.6'],
+  'auto-fast': ['hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', '@cf/zai-org/glm-4.7-flash', 'spark-x2.6'],
+  'auto-code': ['qwen3-coder-30b', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'hy4-flash', 'auto-fast'],
+  'qwen3-coder-30b': ['auto-code', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'hy4-flash', 'auto-fast'],
+  'subq-savant-1.4': ['hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', '@cf/zai-org/glm-4.7-flash', 'auto-fast'],
+  'officina-deepseek-v4-1-flash-1214-uncensored': ['deepseek-v4-flash', 'deepseek-flash', 'hy4-flash', 'flash', 'auto-fast'],
+  'officina-qwen4-35b-a3b-uncensored': ['flash', 'qwen3.8-flash', 'qwen3.7-flash', 'deepseek-v4-flash', 'hy4-flash', 'auto-fast'],
+  'officina-gemma-4-31b-uncensored': ['gemma-4-26b', 'flash', 'hy4-flash', 'deepseek-v4-flash', 'auto-fast'],
+  'arka-1.2-max': ['qwen4-max', 'flash', 'deepseek-v4-flash', 'hy4-flash', 'auto-fast'],
+  'gpt-oss-20b': ['gpt-oss-20b:free', 'hy4-flash', 'deepseek-v4-flash', 'flash', 'auto-fast'],
+  'gpt-oss-20b:free': ['gpt-oss-20b', 'hy4-flash', 'deepseek-v4-flash', 'flash', 'auto-fast'],
+  'spark-x2.6': ['hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', '@cf/zai-org/glm-4.7-flash', 'auto-fast'],
+  'kado': ['hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'auto-fast'],
+  'raon-1-mini': ['hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'auto-fast'],
+  'plugsky-lite': ['hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash', 'auto-fast'],
+  'openai': ['openai-fast', 'auto-fast', 'hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'flash'],
+  'typhoon-v2.5-30b-a3b-instruct': ['flash', 'hy4-flash', 'deepseek-v4-flash', 'auto-fast'],
+  'qwen2.5-1.5b-instruct': ['flash', 'hy4-flash', 'deepseek-v4-flash', 'auto-fast'],
+  '@cf/zai-org/glm-4.7-flash': ['hy4-flash', 'deepseek-v4-flash', 'qwen3.7-flash', 'gemini-3-flash-preview', 'flash', 'glm-5.3-flash', 'glm-4.5-flash', 'auto-fast'],
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast': ['llama-3.3-70b', 'deepseek-v4-flash', 'flash', 'hy4-flash', 'auto-fast'],
+  '@cf/qwen/qwen3-30b-a3b-fp8': ['qwen3-coder-30b', 'qwen3.7-flash', 'flash', 'hy4-flash', 'deepseek-v4-flash', 'auto-fast'],
+  '@cf/moonshotai/kimi-k2.5': ['kimi-k3.2-flash', 'deepseek-v4-flash', 'flash', 'hy4-flash', 'auto-fast'],
+  '@cf/openai/gpt-oss-120b': ['gpt-oss-120b', 'gpt-oss-20b', 'deepseek-v4-flash', 'flash', 'hy4-flash'],
 
   // ── 千问限免主力 / Plus 进阶主力档（优先限免与免费渠道，再平稳降级） ──
   'qwen4-max': ['pro', 'qwen3.8-max-preview', 'glm-5.4', 'deepseek-v4-pro', 'glm-5.3', 'flash'],
@@ -208,7 +242,7 @@ export function defaultTimeoutForModel(model, isImagePath = false) {
   const m = String(model || '').toLowerCase();
   if (isImagePath || /image|banana|imagen|dall-e|flux|video|veo/i.test(m)) return 180_000;
   if (/opus|6\.3-astra|6\.2-sol|gemini-4-(?:neon|hydrogen|carbon)|helium|dot-|cue-|muse-|hark-|aws-smart|qwen4-max|reasoning|397b|5\.4|step-5/i.test(m)) return 150_000;
-  if (/flash|mini|lite|nano|fast|1\.7b|9b|20b|26b|30b|spark|kado|auto$/i.test(m)) return 60_000;
+  if (LIGHTWEIGHT_ALIAS_MODELS.has(m) || /flash|mini|lite|nano|fast|1\.5b|1\.7b|9b|20b|26b|30b|spark|kado|auto$|minimax-m3$/i.test(m)) return 60_000;
   return 90_000;
 }
 
@@ -217,6 +251,7 @@ export function defaultFallbacksForModel(model, isImagePath = false) {
   const lower = clean.toLowerCase();
   const isImage = isImagePath || /image|banana|imagen|dall-e|^flux$/i.test(lower);
   const isVideo = !isImage && /video|veo|omni-1\.2/i.test(lower);
+  const isLight = !isImage && !isVideo && isLightweightModel(clean);
   const safetyNet = isImage ? UNIVERSAL_IMAGE_SAFETY_NET : isVideo ? UNIVERSAL_VIDEO_SAFETY_NET : UNIVERSAL_CHAT_SAFETY_NET;
   const exact = DEFAULT_MODEL_FALLBACKS[clean] || DEFAULT_MODEL_FALLBACKS[lower];
   let base;
@@ -226,15 +261,17 @@ export function defaultFallbacksForModel(model, isImagePath = false) {
     base = [...UNIVERSAL_IMAGE_SAFETY_NET];
   } else if (isVideo) {
     base = [...UNIVERSAL_VIDEO_SAFETY_NET];
-  } else if (/flash|mini|lite|nano|fast|free|1\.5b|1\.7b|9b|20b|26b|30b/i.test(lower)) {
-    base = ['hy4-flash', 'deepseek-v4.1-flash', 'glm-5.3-flash', 'flash', 'glm-4.5-flash', 'auto-fast'];
+  } else if (isLight) {
+    base = [...LIGHTWEIGHT_SAFETY_CHAIN];
   } else {
-    base = ['qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'flash', 'hy4-flash', 'auto-fast'];
+    base = ['qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'flash', 'hy4-flash', 'deepseek-v4-flash', 'auto-fast'];
   }
   const seen = new Set([clean, lower]);
   const out = [];
   for (const cand of [...base, ...safetyNet]) {
     if (!cand || seen.has(cand) || seen.has(cand.toLowerCase())) continue;
+    // 硬红线：轻量级日常模型只允许在轻量级免费链里降级，绝不越级消耗重型付费旗舰
+    if (isLight && !isLightweightModel(cand)) continue;
     seen.add(cand);
     seen.add(cand.toLowerCase());
     out.push(cand);
@@ -400,7 +437,7 @@ export function createModelRouter({
   maxCooldownMs = 300_000,
   idleStreamTimeoutMs = 180_000,
   keepaliveMs = 15_000,
-  maxAttempts = 8,
+  maxAttempts = 10,
   totalDeadlineMs = 300_000,
 } = {}) {
   const upstreamBase = String(relayBase || '').replace(/\/+$/, '');
@@ -653,21 +690,25 @@ export function createModelRouter({
 
     const isImagePath = pathname === '/v1/images/generations';
     const isStream = bodyObj.stream === true;
-    const rule = getRule(requestedModel, isImagePath);
+    const isLightAlias = !isImagePath && LIGHTWEIGHT_ALIAS_MODELS.has(requestedModel.toLowerCase());
+    const effectiveModel = isLightAlias ? LIGHTWEIGHT_SAFETY_CHAIN[0] : requestedModel;
+    const rule = getRule(isLightAlias ? requestedModel : effectiveModel, isImagePath);
     const scope = tokenScopeOf(req.headers);
 
     // 构造本次尝试顺序：若主模型正在按模型冷却中，优先跳到健康兜底模型，把主模型放到最后兜底，避免每次都傻等超时
     const dedup = list => [...new Set(list.filter(Boolean))];
-    const fallbacks = rule.enabled ? rule.fallbacks.filter(m => m !== requestedModel) : [];
+    const fallbacks = rule.enabled
+      ? rule.fallbacks.filter(m => m !== effectiveModel && !LIGHTWEIGHT_ALIAS_MODELS.has(m.toLowerCase()))
+      : [];
     let ordered;
-    if (fallbacks.length && isCooling(scope, requestedModel)) {
+    if (fallbacks.length && isCooling(scope, effectiveModel)) {
       const healthyFb = fallbacks.filter(m => !isCooling(scope, m));
       const coolingFb = fallbacks.filter(m => isCooling(scope, m));
-      ordered = dedup([...healthyFb, ...coolingFb, requestedModel]);
+      ordered = dedup([...healthyFb, ...coolingFb, effectiveModel]);
     } else {
       const healthyFb = fallbacks.filter(m => !isCooling(scope, m));
       const coolingFb = fallbacks.filter(m => isCooling(scope, m));
-      ordered = dedup([requestedModel, ...healthyFb, ...coolingFb]);
+      ordered = dedup([effectiveModel, ...healthyFb, ...coolingFb]);
     }
     const maxCandidates = Math.max(ordered.length > 0 ? Math.min(ordered.length, 16) : 1, maxAttempts);
     ordered = ordered.slice(0, maxCandidates);
@@ -681,7 +722,7 @@ export function createModelRouter({
       const elapsed = now() - reqStart;
       if (i > 0 && elapsed >= totalDeadlineMs) break;
       const candidate = ordered[i];
-      const isPrimary = candidate === requestedModel;
+      const isPrimary = !isLightAlias && candidate === requestedModel;
       const candRule = isPrimary ? rule : getRule(candidate, isImagePath);
       const remainBudget = Math.max(3000, totalDeadlineMs - elapsed);
       // 降级候选保留充足思考等待时间（文本 90s / 生图 150s），避免误杀 Dot / 高思考模型

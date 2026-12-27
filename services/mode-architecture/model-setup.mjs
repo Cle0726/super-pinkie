@@ -335,14 +335,19 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
 
   const mutate = (fn) => config.mutateConfigFile({base: 'source', afterWrite: {mode: 'auto'}, mutate: fn});
 
-  function applyDefault(draft, model, everywhere) {
+  function applyDefault(draft, model, everywhere, fallbacks = null) {
     draft.agents ||= {}; draft.agents.defaults ||= {};
     const before = draft.agents.defaults.model;
-    draft.agents.defaults.model = typeof before === 'object' && before ? {...before, primary: model} : {primary: model};
+    const cleanFb = Array.isArray(fallbacks) ? [...new Set(fallbacks.filter(f => typeof f === 'string' && f && f !== model))] : null;
+    const nextModel = typeof before === 'object' && before ? {...before, primary: model} : {primary: model};
+    if (cleanFb) nextModel.fallbacks = cleanFb;
+    draft.agents.defaults.model = nextModel;
     if (everywhere && Array.isArray(draft.agents.list)) {
       for (const agent of draft.agents.list) {
         if (!agent || agent.id === 'unrestricted' || agent.model === undefined) continue;
-        agent.model = typeof agent.model === 'object' && agent.model ? {...agent.model, primary: model} : model;
+        agent.model = typeof agent.model === 'object' && agent.model
+          ? {...agent.model, primary: model, ...(cleanFb ? {fallbacks: cleanFb} : {})}
+          : model;
       }
     }
   }
@@ -382,11 +387,16 @@ export function createModelSetup({config, fetchImpl = globalThis.fetch, stateDir
       return entry;
     });
     const defaultModel = params.defaultModel && chosen.some(row => row.id === params.defaultModel) ? `${id}/${params.defaultModel}` : '';
+    const defaultFallbacks = Array.isArray(params.defaultFallbacks)
+      ? params.defaultFallbacks
+          .filter(m => typeof m === 'string' && m !== params.defaultModel && chosen.some(row => row.id === m))
+          .map(m => `${id}/${m}`)
+      : null;
     const committed = await mutate(draft => {
       draft.models ||= {}; draft.models.providers ||= {};
       const before = draft.models.providers[id] || {};
       draft.models.providers[id] = {...before, baseUrl, apiKey: key, api: before.api || preset.api, models: entries};
-      if (defaultModel) applyDefault(draft, defaultModel, params.everywhere !== false);
+      if (defaultModel) applyDefault(draft, defaultModel, params.everywhere !== false, defaultFallbacks);
     });
     registry.providers[id] = {preset: preset.id, label: String(params.label || '').trim().slice(0, 40) || preset.label, updatedAt: now().toISOString()};
     for (const row of chosen) {

@@ -24,8 +24,37 @@ import {runtimeDist} from './session-titles.mjs';
 export const OFFICIAL_BASE = 'https://api.cle0726.cv';
 const TOKEN_NAME = '碧琪';
 const STATE_FILE = 'pinkie-official.json';
-// 登录后默认用哪个，按顺序取账号里有的第一个（用户 12-23 定 hy4-flash，手机和电脑一样）。
-const DEFAULT_MODELS = ['hy4-flash', 'deepseek-v4.1-flash'];
+// 登录后默认与保底模型链（严格只含轻量级免费快模，手机和电脑日常共用，绝不自动切去重型/付费旗舰）
+export const LIGHTWEIGHT_DEFAULT_MODELS = Object.freeze([
+  'hy4-flash',
+  'deepseek-v4-flash',
+  'qwen3.7-flash',
+  'gemini-3-flash-preview',
+  'flash',
+  '@cf/zai-org/glm-4.7-flash',
+  'qwen3.8-flash',
+  'deepseek-flash',
+  'glm-5.3-flash',
+  'minimax-m3.1-flash',
+  'minimax-m3',
+  'deepseek-v4.1-flash',
+  'glm-4.5-flash',
+  'auto-fast',
+  'spark-x2.6',
+  'openai',
+]);
+const LIGHTWEIGHT_FALLBACK_RE = /flash|mini|lite|nano|fast|spark|auto/i;
+const HEAVY_DEFAULT_RE = /opus|sonnet|claude-|gpt-5\.|gpt-6|6\.[123]|qwen4-max|qwen3\.8-max|deepseek-v4-pro|glm-5\.[234]$|kimi-k3$|kimi-k3\.1|minimax-m4|gemini-4-|gemini-3\.8|gemini-helium|dot-|cue-|muse-|hark-|aws-smart|image|video|veo|flux/i;
+
+export function pickLightweightDefaultChain(ids) {
+  const list = Array.isArray(ids) ? ids.filter(id => typeof id === 'string' && id) : [];
+  const available = new Set(list);
+  const chain = LIGHTWEIGHT_DEFAULT_MODELS.filter(id => available.has(id));
+  if (chain.length) return {primary: chain[0], fallbacks: chain.slice(1)};
+  const light = list.filter(id => LIGHTWEIGHT_FALLBACK_RE.test(id) && !HEAVY_DEFAULT_RE.test(id));
+  if (light.length) return {primary: light[0], fallbacks: light.slice(1)};
+  return {primary: list[0] || '', fallbacks: []};
+}
 // 中转站记账单位：500000 = 1 美元 = 100 积分。
 const QUOTA_PER_POINT = 5000;
 // 中转站的模型列表不带能力，这里补上；没列到的按 128K、默认支持视觉（看图）处理。
@@ -120,13 +149,14 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
   }
 
   async function saveModels(key, ids) {
-    // 用户已经有能用的默认模型就不动它。
+    // 用户已经有能用的默认模型就不动它；新登录或原官方默认失效时，只从轻量级日常链挑选默认与保底链。
     const before = setup.list();
     const takeDefault = before.needsSetup || !before.defaultModel || before.defaultModel.startsWith(`${OFFICIAL_ID}/`) && !ids.includes(before.defaultModel.slice(OFFICIAL_ID.length + 1));
+    const light = takeDefault ? pickLightweightDefaultChain(ids) : null;
     await setup.save({
       preset: OFFICIAL_ID, ...(provider() ? {providerId: OFFICIAL_ID} : {}), apiKey: key, baseUrl: `${base}/v1`,
       models: ids.map(id => { const {name, vision, ...meta} = MODEL_META[id] || {}; return {id, name: name || id, vision: vision !== false, meta}; }),
-      ...(takeDefault ? {defaultModel: DEFAULT_MODELS.find(id => ids.includes(id)) || ids[0]} : {}),
+      ...(light?.primary ? {defaultModel: light.primary, defaultFallbacks: light.fallbacks} : {}),
     });
   }
 

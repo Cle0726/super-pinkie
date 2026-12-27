@@ -10,6 +10,8 @@ import {
   createModelRouter,
   defaultFallbacksForModel,
   defaultTimeoutForModel,
+  isLightweightModel,
+  LIGHTWEIGHT_SAFETY_CHAIN,
   UNIVERSAL_CHAT_SAFETY_NET,
   UNIVERSAL_IMAGE_SAFETY_NET,
 } from '../services/control-center/model-router.mjs';
@@ -658,5 +660,79 @@ test('model-router: free/web/dot before subscription GPT priority, generous time
   } finally {
     await app.close();
     await new Promise(r => slowUpstream.close(r));
+  }
+});
+
+test('model-router: phone/daily lightweight chain stays strictly lightweight-only and serves as universal safety net', async () => {
+  // 1. 通用保底网与轻量级日常链完全同源，且绝不含重型/付费旗舰模型
+  assert.deepEqual(UNIVERSAL_CHAT_SAFETY_NET, LIGHTWEIGHT_SAFETY_CHAIN);
+  assert.equal(LIGHTWEIGHT_SAFETY_CHAIN[0], 'hy4-flash');
+  assert.equal(LIGHTWEIGHT_SAFETY_CHAIN[1], 'deepseek-v4-flash');
+  const heavyRe = /claude-|opus|sonnet|gpt-6|gpt-5\.|qwen4-max|deepseek-v4-pro|gemini-4-|gemini-3\.8|dot-|cue-|muse-|hark-|aws-smart|397b/i;
+  for (const m of LIGHTWEIGHT_SAFETY_CHAIN) {
+    assert.ok(isLightweightModel(m), `expected ${m} to be lightweight`);
+    assert.ok(!heavyRe.test(m), `heavy model ${m} must never enter LIGHTWEIGHT_SAFETY_CHAIN`);
+    const fbs = defaultFallbacksForModel(m);
+    assert.ok(fbs.length >= 10, `expected deep multi-provider lightweight chain for ${m}`);
+    for (const fb of fbs) {
+      assert.ok(isLightweightModel(fb), `lightweight model ${m} must never fall back to non-lightweight ${fb}`);
+      assert.ok(!heavyRe.test(fb), `lightweight model ${m} leaked heavy fallback ${fb}`);
+    }
+  }
+
+  // 2. hy4-flash 与 phone-default 别名：主模型 503 时自动无感切到下一个轻量免费快模 deepseek-v4-flash
+  const seen = [];
+  const mockUpstream = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    seen.push(body.model);
+    if (body.model === 'hy4-flash') {
+      res.writeHead(503, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({error: {message: 'hy4 upstream busy'}}));
+      return;
+    }
+    if (body.model === 'deepseek-v4-flash') {
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({id: 'cmpl-light', choices: [{message: {role: 'assistant', content: 'LIGHT_OK'}}]}));
+      return;
+    }
+    res.writeHead(502, {'Content-Type': 'application/json'});
+    res.end(JSON.stringify({error: {message: 'unexpected'}}));
+  });
+  await new Promise(r => mockUpstream.listen(0, '127.0.0.1', r));
+  const upPort = mockUpstream.address().port;
+
+  const db = new DatabaseSync(':memory:');
+  const links = new DatabaseSync(':memory:');
+  const router = createModelRouter({db, relayBase: `http://127.0.0.1:${upPort}`});
+  const fakeRelay = {members: async () => [], usage: async () => [], byDay: () => [{requests: 0, tokens: 0, cost: 0}], byModel: () => []};
+  const app = createConsole({db, links, relay: fakeRelay, pools: {all: async () => []}, modelRouter: router});
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const port = app.server.address().port;
+  try {
+    const r1 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-phone', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'hy4-flash', messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(r1.status, 200);
+    assert.equal(r1.headers.get('x-pinkie-served-model'), 'deepseek-v4-flash');
+    assert.equal(r1.headers.get('x-pinkie-failover'), '1');
+    assert.equal((await r1.json()).choices[0].message.content, 'LIGHT_OK');
+
+    // 虚拟别名 phone-default 在 hy4-flash 冷却期直接命中健康轻量备模 deepseek-v4-flash
+    const before = seen.length;
+    const r2 = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-phone', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'phone-default', messages: [{role: 'user', content: 'hi'}]}),
+    });
+    assert.equal(r2.status, 200);
+    assert.equal(r2.headers.get('x-pinkie-served-model'), 'deepseek-v4-flash');
+    assert.equal(seen[before], 'deepseek-v4-flash');
+  } finally {
+    await app.close();
+    await new Promise(r => mockUpstream.close(r));
   }
 });
