@@ -15,7 +15,7 @@ import {fileURLToPath} from 'node:url';
 const SLOT = Symbol.for('pinkie.liveScreen');
 export const DESKTOP_TOOLS = new Set(['computer', 'computer_flow']);
 export const LIVE_TOOLS = new Set(['computer', 'computer_flow', 'app_browser']);
-const LOOKING = new Set(['get_desktop_state', 'get_window_state', 'list_windows', 'list_apps', 'list_tools', 'describe_tool', 'get_screen_size', 'get_cursor_position', 'window_status', 'control_profile', 'get_guide', 'verify_state', 'zoom']);
+const LOOKING = new Set(['get_desktop_state', 'get_window_state', 'list_windows', 'list_apps', 'list_tools', 'describe_tool', 'get_screen_size', 'get_cursor_position', 'window_status', 'window_find', 'window_probe', 'window_wait', 'control_profile', 'get_guide', 'verify_state', 'zoom']);
 const BROWSER_LOOKING = new Set(['status', 'snapshot', 'screenshot', 'locate', 'read', 'recipes', 'serve_logs']);
 const HANDED_BACK = '用户刚接管过电脑，现在已经交还。画面可能变了：先重新看一眼屏幕，再决定下一步，不要照着之前的画面继续。';
 const LEFT = '用户接管电脑后离开了，还没有交还。不要继续操作电脑；停下来，告诉用户做到了哪一步。';
@@ -30,7 +30,9 @@ function activityFor(tool, params) {
     return op==='wait' ? 'waiting' : op==='ui_set' ? 'typing' : 'locating';
   }
   const action=params.action;
-  if (action==='list_windows' || action==='window_form' || params.arguments?.window_title) return 'locating';
+  if (action==='window_wait') return 'waiting';
+  if (action==='window_probe') return 'verifying';
+  if (action==='window_find' || action==='list_windows' || action==='window_form' || params.arguments?.window_title) return 'locating';
   if (['verify_state','window_status'].includes(action)) return 'verifying';
   if (['type_text','set_value'].includes(action)) return 'typing';
   return LOOKING.has(action)?'reading':'executing';
@@ -57,6 +59,9 @@ function stepSummary(tool, params = {}) {
     if (action === 'run_steps' && Array.isArray(args.steps) && args.steps.length) return `连做 ${args.steps.length} 步`;
     if (action === 'launch_app' && args.name) return `打开 ${clean(args.name)}`;
     if (action === 'get_window_state' || action === 'get_desktop_state') return '查看画面';
+    if (action === 'window_find') return '查找匹配窗口';
+    if (action === 'window_probe') return '核对按钮和字段';
+    if (action === 'window_wait') return '等待窗口状态变化';
     if (action === 'window_status') return '核对窗口进度';
     if (action === 'window_form') return '填写并核对空白字段';
     if (action === 'verify_state') return '核验结果';
@@ -66,6 +71,8 @@ function stepSummary(tool, params = {}) {
   }
   if (tool === 'app_browser') {
     const action = String(params.action || '');
+    if (action === 'fast' && params.template==='find_text') return '逐页核对原文';
+    if (action === 'fast' && params.template==='prices') return '摘录报价和计费单位';
     if (action === 'open' || action === 'navigate') return '打开网页';
     if (action === 'click') return '点击网页';
     if (action === 'type' || action === 'fill') return '填写网页';

@@ -11,13 +11,13 @@ export async function withDesktopLease(driver,signal,work) {
   const interrupted=driver.interruption;
   const cancel=signal && interrupted ? AbortSignal.any([signal,interrupted]) : signal || interrupted;
   const dispatch=async(job,options)=>{
-    if (driver.epoch!==epoch || signal?.aborted) throw Error('操作已中断，先核对结果。');
+    if (driver.epoch!==epoch || cancel?.aborted) throw Error('操作已中断，先核对结果。');
     const reply=await driver.run(job,cancel ? {...options,signal:cancel} : options);
-    if (driver.epoch!==epoch || signal?.aborted) throw Error('操作已中断，结果未确认，不重复提交。');
+    if (driver.epoch!==epoch || cancel?.aborted) throw Error('操作已中断，结果未确认，不重复提交。');
     return reply;
   };
   const activity=stage=>{ if(driver.epoch===epoch && !signal?.aborted) driver.activity?.(stage); };
-  const scoped={activity,run:async(job,options)=>{
+  const scoped={activity,cancel,run:async(job,options)=>{
     if (job.tool!=='run_steps' || job.args.steps.length<2) return dispatch(job,options);
     // One planner turn, but no uninterruptible multi-write SDK call. Each
     // unit passes the foreground guard again. Never repeat a delivered step.
@@ -237,6 +237,115 @@ function sessionDriver(driver,end,signal) {
   };
 }
 
+// Narrow, stateless discovery. Only a caller-supplied literal fragment is
+// searched. Do not expose unrelated windows or turn a match into a target.
+const sensitiveName=/密码|验证码|口令|pass(?:word|code)|one.time|\botp\b/i;
+const plainLabel=(s,max)=>typeof s==='string' && !!s.trim() && s.length<=max && !/[\x00-\x1f]/.test(s);
+function readArgs(args,keys) {
+  checkMode(args);
+  if(Object.keys(args).some(k=>!keys.includes(k) && !['delivery_mode','foreground_fallback'].includes(k)))
+    refused('只读模板不接受其他动作或参数。');
+}
+export async function windowFind(driver,args,end,signal) {
+  readArgs(args,['title_contains']);
+  const part=args.title_contains;
+  if(!plainLabel(part,100) || part.trim().length<2 || sensitiveName.test(part))
+    refused('给出至少两个字符的非敏感标题片段 title_contains。');
+  const run=sessionDriver(driver,end,signal);
+  const data=await run('list_windows',{});
+  if(!Array.isArray(data?.windows))throw Error('无法核对窗口列表。');
+  const needle=part.trim().toLowerCase();
+  const hits=data.windows.filter(w=>typeof w?.title==='string' && w.title.toLowerCase().includes(needle));
+  const safe=hits.filter(w=>id(w.pid) && id(w.window_id) && plainLabel(w.title,512) && !sensitiveName.test(w.title));
+  const candidates=safe.slice(0,6).map(({title,pid,window_id,minimized})=>({
+    window_title:title,pid,window_id,...(typeof minimized==='boolean'?{minimized}:{})
+  }));
+  const partial=!!data.truncated || candidates.length!==hits.length;
+  return {action:'window_find',state:partial?'partial':!hits.length?'missing':hits.length>1?'ambiguous':'candidate',
+    candidates,partial,note:'只返回标题候选，不打开或切换。目标不清先缩小范围，操作前重新核对窗口和控件。'};
+}
+
+function names(list,max) {
+  return Array.isArray(list) && list.length>0 && list.length<=max && new Set(list).size===list.length &&
+    list.every(s=>plainLabel(s,120) && !sensitiveName.test(s));
+}
+function pinnedReader(driver,args,end,signal,options) {
+  readArgs(args,['pid','window_id','window_title',...options]);
+  pinned(args);
+  const {pid,window_id,window_title}=args;
+  if(!plainLabel(window_title,512))refused('需要已确认的完整窗口标题。');
+  const target={pid,window_id};
+  const run=sessionDriver(driver,end,signal);
+  return async()=>{
+    const data=await run('get_window_state',{...target,include_screenshot:false});
+    if(Date.now()>=end)throw Error('读取窗口超时，结果未确认。');
+    const items=checkWindow(data,target,window_title);
+    return {items,tree:data.tree_markdown};
+  };
+}
+
+// Report only names the caller already knows. A UIA action advertised by a
+// provider is not proof of safe background delivery. Never export a value,
+// coordinate, live element token, or reusable operation from this check.
+export async function windowProbe(driver,args,end,signal) {
+  const read=pinnedReader(driver,args,end,signal,['names']);
+  if(!names(args.names,8))refused('请给出 1–8 个不重复的非敏感控件名称 names。');
+  const {items}=await read();
+  const results=args.names.map(name=>{
+    const matches=items.filter(item=>item.name===name);
+    if(matches.length!==1)return {name,state:matches.length?'ambiguous':'not_seen'};
+    const [{type,enabled,actions}]=matches;
+    const advertised=enabled?actions.filter(a=>['invoke','toggle','select','expand','click','set_value'].includes(a)):[];
+    return {name,type,state:!enabled?'blocked':advertised.length?'listed':'unconfirmed',advertised};
+  });
+  return {action:'window_probe',results,note:'只核对有编号的控件名称与声明能力，未执行。未见不等于不存在，能力不保证可后台操作。'};
+}
+
+function staticLabels(tree) {
+  const labels=[];
+  for(const line of String(tree||'').split('\n')){
+    const m=line.trim().match(/^- (?:\[\d+\] )?(?:Text|StatusBar|ProgressBar) "([^"]{1,160})"(?: \[(.*)\])?$/);
+    if(m && !/password|protected|hidden=true|offscreen=true/i.test(m[2]||''))labels.push(m[1]);
+  }
+  return labels;
+}
+
+// One bounded foreground-independent observation, not a persistent monitor.
+// Never treat a button named "Done", a window title or an edit value as proof.
+export async function windowWait(driver,args,end,signal,update) {
+  checkMode(args);
+  const {expect_labels:expected,stop_labels:stops=[],wait_ms:limit=6000}=args;
+  if(!names(expected,4) || !Array.isArray(stops) || (stops.length && !names(stops,4)) ||
+      stops.some(s=>expected.includes(s)) || !Number.isSafeInteger(limit) || limit<500 || limit>20000)
+    refused('需要 1–4 个完整状态短语 expect_labels，可加不重复的 stop_labels；wait_ms 为 500–20000。');
+  const until=Math.min(end,Date.now()+limit);
+  const read=pinnedReader(driver,args,until,signal,['expect_labels','stop_labels','wait_ms']);
+  let reads=0;
+  const finish=(state,labels=[])=>({action:'window_wait',state,labels,reads,
+    note:'只表示窗口静态文字是否出现，不证明任务或文件成功。未确认先核对，勿重复操作或循环等待。'});
+  const cancel=driver.cancel || signal;
+  update?.('waiting','正在等待窗口状态变化…');
+  while(Date.now()<until && reads<28){
+    driver.activity?.('verifying');
+    const {tree}=await read();
+    reads++;
+    // A slow provider may finish after the requested polling period.
+    if(Date.now()>=until)break;
+    const labels=staticLabels(tree);
+    const yes=labels.filter(label=>expected.includes(label));
+    const no=labels.filter(label=>stops.includes(label));
+    if(yes.length+no.length>1)return finish('ambiguous',[...new Set([...no,...yes])]);
+    if(no.length)return finish('stop_label',no);
+    if(yes.length)return finish(reads===1?'already_present':'appeared',yes);
+    driver.activity?.('waiting');
+    const left=until-Date.now();
+    if(left<=0)break;
+    try { await sleep(Math.min(750,left),null,{signal:cancel}); }
+    catch { throw Error('等待已中断，未继续读取或操作。'); }
+  }
+  return finish('timeout');
+}
+
 // A small, read-only dashboard for one request. One enumeration, no images,
 // no guessing from a partial title or treating a window title as success.
 export async function windowStatus(driver,args,end,signal) {
@@ -269,12 +378,8 @@ export async function windowStatus(driver,args,end,signal) {
       results.push({title,state:'changed'});
       continue;
     }
-    const labels=[];
-    for(const line of String(data.tree_markdown||'').split('\n')) {
-      const text=line.trim().match(/^- (?:\[\d+\] )?(?:Text|StatusBar|ProgressBar) "([^"]{1,160})"(?: \[|$)/)?.[1];
-      if(text && /进度|处理|下载|上传|导出|完成|失败|错误|等待|暂停|成功|\d\s*%|error|completed|pending|failed|paused/i.test(text))
-        labels.push(text);
-    }
+    const labels=staticLabels(data.tree_markdown).filter(text=>
+      /进度|处理|下载|上传|导出|完成|失败|错误|等待|暂停|成功|\d\s*%|error|completed|pending|failed|paused/i.test(text));
     results.push({title,...target,state:labels.length?'observed':'unknown',labels:[...new Set(labels)].slice(0,8),partial:!!data.truncated});
   }
   return {action:'window_status',results,note:'只读状态原文，不是操作成功证明。缺项只查看对应窗口。'};

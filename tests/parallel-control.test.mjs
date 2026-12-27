@@ -72,6 +72,31 @@ test('no desktop halo for browser only and no stationary driver hold after last 
   assert.deepEqual(lines,['hold','stage reading']);
   live.turnEnded('b');assert.deepEqual(lines,['hold','stage reading','release']);
 });
+test('new inspections hold one desktop cursor, leave pause refresh locked, and browser reading never acquires the HUD',async t=>{
+  const {halo,live,lines,say}=fixture();
+  t.after(()=>halo.close());
+  for(const template of ['prices','find_text'])await live.gate('app_browser',{action:'fast',template},'web');
+  assert.deepEqual(lines,[]);
+  const inspect=async(action,expected)=>{
+    const params={action,arguments:{...target,window_title:'private',names:['private']}};
+    assert.equal(await live.gate('computer',params,'s',action),undefined);
+    assert.equal(lines.at(-1),'stage '+expected);
+    live.finished('computer','s',params,true,{state:'appeared'},action);
+  };
+  await inspect('window_find','locating');
+  say('visible');
+  await inspect('window_probe','verifying');
+  await inspect('window_wait','waiting');
+  assert.equal(lines.filter(l=>l==='hold').length,1);
+  assert.ok(!lines.includes('release')&&!lines.join('').includes('private'));
+  say('pause');
+  assert.match(await live.gate('computer',{action:'window_wait'},'s'),/暂停/);
+  say('resume');
+  await inspect('window_probe','verifying');
+  await inspect('window_wait','waiting');
+  assert.match(await live.gate('computer',click,'s'),/重新查看/);
+});
+
 test('activity shows work, wait and uncertainty without leaking labels, late replies or phone/browser events',async t=>{
   const {halo,live,lines,say}=fixture();t.after(()=>halo.close());
   await live.gate('computer',{action:'window_form',arguments:{window_title:'private name'}},'s','a');

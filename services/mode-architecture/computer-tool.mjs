@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {prepareComputerSave} from './artifacts.mjs';
 import path from 'node:path';
 import {resolveGatewayCliEntry, runProcess} from './mode-constants.mjs';
-import {withDesktopLease, parallelArgs, PARALLEL_NOTICE, windowForm, windowStatus} from './parallel-control.mjs';
+import {withDesktopLease, parallelArgs, PARALLEL_NOTICE, windowForm, windowStatus, windowFind, windowProbe, windowWait} from './parallel-control.mjs';
 import {startWorker} from './live-screen.mjs';
 import {agentHalo} from './windows-halo.mjs';
 import {appBrowserAvailable} from './app-browser.mjs';
@@ -41,6 +41,9 @@ const WINDOWS_GUIDE = [
   '2. get_window_state {pid, window_id, query?} 看控件和截图。每个控件一行，编号是 "<snapshot_id>:<行号>"，填到 element_token。再看同一个窗口加 since:"latest"，只回变化。',
   '3. 已经知道的动作放进一次 run_steps，直接调用无需先 describe_tool：arguments 传 {pid, window_id, steps:[{tool:"set_value", args:{element_token:"...", value:"..."}}, {tool:"click", args:{element_token:"..."}}], observe:{}}，一轮做完并带回结果。不要一步一轮。',
   '   有明确的结果提示时，在 run_steps 的 arguments 填 expect_label（预期出现的完整新状态文本，非输入值），并带 pid、window_id；若已返回「已确认预期状态文字」及/或文件更新回执，即已完成主机核验，直接回复用户，无需再额外截图重读。未验证不代表失败，先核实，切勿重复提交。',
+  '找窗口 window_find：title_contains 给至少两字的标题片段，只列候选。后续 window_probe 和 window_wait 均需核对过的 pid、window_id、window_title（完整标题）。',
+  '核对窗口按钮和字段 window_probe：names 给 1–8 个准确名称，只读不点，不回传输入值。状态 listed 不代表可安全操作。',
+  '等待明确状态 window_wait：expect_labels 给 1–4 个完整静态提示，可加 stop_labels 异常提示和 wait_ms（默认 6000，上限 20000）。只读，already_present 表示本来就有；出现文字不证明导出成功，超时或冲突停下，不重放。',
   '进度模板 window_status：window_titles 传 1–4 个完整窗口标题，一次只读提取状态文字，找不到或有重名不猜。',
   '填表模板 window_form：传入已核对的 pid、window_id、window_title 和 fields:[{name:"标题",value:"草稿"}]。精确定位空白 Edit，批量填写并回读；不覆盖已有内容，不提交，不能用于密码。',
   '4. 只操作已核对窗口内的控件或窗口截图坐标，禁止 target:desktop、前台回退、run_script、切换焦点、系统剪贴板。不主动启动软件，未打开时请用户先打开。',
@@ -70,6 +73,9 @@ export function compactTree(tree) {
 
 async function runWindows(driver, action, args, timeoutMs, signal, update) {
   const end = Date.now()+timeoutMs;
+  if (action==='window_find') return computerToolResult(await windowFind(driver,args,end,signal));
+  if (action==='window_probe') return computerToolResult(await windowProbe(driver,args,end,signal));
+  if (action==='window_wait') return computerToolResult(await windowWait(driver,args,end,signal,(stage,text)=>progress(update,stage,text)));
   if (action==='window_status') return computerToolResult(await windowStatus(driver,args,end,signal));
   if (action==='window_form') return computerToolResult(await windowForm(driver,args,end,signal,(stage,text)=>{
     driver.activity?.(stage==='executing'?'typing':stage);
@@ -214,7 +220,7 @@ export function createCuaComputerTool(
             browserDesk:environment.PINKIE_BROWSER_DESK==='1',
             ...(windows?{desktop:driver?'background_only':'read_only',
               halo:agentHalo.paused?'paused':agentHalo.ready?'ready':'not_ready',
-              templates:driver?['window_status','window_form']:[],
+              templates:driver?['window_find','window_probe','window_wait','window_status','window_form']:[],
               note:'仅检查本机配置，不代表目标可操作。网页用 app_browser；桌面按需检查控件，不支持后台就停下。'}:
               {desktop:'not_verified'})});
         }
