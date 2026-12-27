@@ -8,7 +8,9 @@ import {randomBytes} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {promisify} from 'node:util';
 import {execFile} from 'node:child_process';
-import {writeFileSync} from 'node:fs';
+import {writeFileSync,readFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {createCuaComputerTool} from '../services/mode-architecture/computer-tool.mjs';
 import {join} from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import {createAppBrowserTool,AppBrowserServers} from '../services/mode-architecture/app-browser.mjs';
@@ -39,13 +41,18 @@ test('Android debug client follows real WebView2 tabs using default phone live r
     const dummy=new photon.PhotonImage(green,640,400);
     const standby=Buffer.from(dummy.get_bytes()).toString('base64');
     dummy.free();
+    const shot=createBrowserShot(),frames=[];
     const live=registerLiveScreen({
       on:(k,fn)=>hooks.set(k,fn),registerGatewayMethod:(k,fn)=>methods.set(k,fn)
     },{slot:{},halo:null,worker:{stop(){},run(job){
       if(job.op==='frame')return worker({op:'encode',source:'desktop',pngBase64:standby,quality:60});
       assert.equal(job.op,'encode');
       return worker(job);
-    }},browserShot:createBrowserShot()});
+    }},browserShot:async target=>{
+      const data=await shot(target);
+      if(data)frames.push(target.tabId);
+      return data;
+    }});
     const servers=new AppBrowserServers({memoryFile:''});
     const tool=createAppBrowserTool({sessionKey},{servers});
     assert.ok(tool.parameters.properties.action.enum.includes('fast'));
@@ -133,6 +140,34 @@ test('Android debug client follows real WebView2 tabs using default phone live r
       }
       assert.fail('viewer did not display '+name+'; pixels '+totals+', frame requests '+calls.length);
     };
+    // Run success + refusal in the very same session. Do not synthesize a
+    // new browser event: that would hide a mistaken switch to the desktop.
+    const workspaceDir=mkdtempSync(join(tmpdir(),'duet-android-'));
+    t.after(()=>rmSync(workspaceDir,{recursive:true,force:true}));
+    const computer=createCuaComputerTool({workspaceDir},undefined,{},null);
+    async function whileWatching(index,conflict){
+      const start=frames.length;
+      const input=join(workspaceDir,'schedule.csv'),output=join(workspaceDir,'notice.txt');
+      writeFileSync(input,'姓名,活动,地点\n甲,周末花市,植物园');
+      if(conflict)writeFileSync(output,'用户已改动');
+      const params={action:'sheet_drafts',outputFile:'notice.txt',arguments:{
+        input_file:'schedule.csv',recipient:'姓名',channel:'qq',template:'{{姓名}}：{{活动}}在{{地点}}'}};
+      const event={toolName:'computer',toolCallId:'office-'+index,params};
+      assert.equal(await hooks.get('before_tool_call')(event,{sessionKey}),undefined);
+      const result=await computer.execute(event.toolCallId,params);
+      hooks.get('after_tool_call')({...event,result},{sessionKey});
+      assert.equal(result.isError,conflict);
+      if(conflict)assert.equal(readFileSync(output,'utf8'),'用户已改动');
+      else assert.match(readFileSync(output,'utf8'),/未发送[\s\S]+甲：周末花市在植物园/);
+      const status=await live.status({},{who:'emulator'});
+      assert.equal(status.working?.source,'browser');
+      // Android long-polls the same image for up to 8 s. Verify a new
+      // capture in that request, not a second request within 3 seconds.
+      for(let i=0;i<100&&frames.length===start;i++)await wait(100);
+      assert.ok(frames.length>start&&frames.slice(start).every(id=>id===tabs.berry),
+        'viewer must still be sampling the same WebView2 tab');
+      await capture(index,'berry');
+    }
     const sequenceNames=['desktop','azure','berry','azure','waiting','desktop'];
     for(const [index,name] of sequenceNames.entries()){
       if(name==='desktop'){
@@ -149,6 +184,10 @@ test('Android debug client follows real WebView2 tabs using default phone live r
         assert.ok(/Status: ok/.test(start),'test activity did not start');
       }
       await capture(index+1,name);
+      if(name==='berry'){
+        await whileWatching('3a',false);
+        await whileWatching('3b',true);
+      }
     }
     assert.ok(calls.length>=6&&calls.every(v=>v==='desktop'));
   });
