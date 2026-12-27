@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import {prepareComputerSave} from './artifacts.mjs';
 import path from 'node:path';
 import {resolveGatewayCliEntry, runProcess} from './mode-constants.mjs';
-import {withDesktopLease, parallelArgs, PARALLEL_NOTICE, windowForm, windowStatus, windowFind, windowProbe, windowWait} from './parallel-control.mjs';
+import {withDesktopLease, parallelArgs, PARALLEL_NOTICE, windowForm, windowStatus, windowFind, windowProbe, windowWait, windowTransfer} from './parallel-control.mjs';
 import {startWorker} from './live-screen.mjs';
 import {agentHalo} from './windows-halo.mjs';
 import {appBrowserAvailable} from './app-browser.mjs';
@@ -45,6 +45,7 @@ const WINDOWS_GUIDE = [
   '核对窗口按钮和字段 window_probe：names 给 1–8 个准确名称，只读不点，不回传输入值。状态 listed 不代表可安全操作。',
   '等待明确状态 window_wait：expect_labels 给 1–4 个完整静态提示，可加 stop_labels 异常提示和 wait_ms（默认 6000，上限 20000）。只读，already_present 表示本来就有；出现文字不证明导出成功，超时或冲突停下，不重放。',
   '进度模板 window_status：window_titles 传 1–4 个完整窗口标题，一次只读提取状态文字，找不到或有重名不猜。',
+  '跨软件短文本转填 window_transfer：目标 pid、window_id、window_title 放 arguments，来源放 source:{pid,window_id,window_title}，mapping:[{from:"项目",to:"标题"}]。限用户指定的 1–8 对不同窗口非敏感普通 Edit，值不经过对话，不覆盖、不提交。preview_only:true 只预检。已有冲突、暂停或未确认时停下，勿重放。',
   '填表模板 window_form：传入已核对的 pid、window_id、window_title 和 fields:[{name:"标题",value:"草稿"}]。精确定位空白 Edit，批量填写并回读；不覆盖已有内容，不提交，不能用于密码。',
   '4. 只操作已核对窗口内的控件或窗口截图坐标，禁止 target:desktop、前台回退、run_script、切换焦点、系统剪贴板。不主动启动软件，未打开时请用户先打开。',
   '5. 如果 background_unavailable，停下向用户说明。只读刷新可以核对是否已经生效，不重放已经执行的步骤。',
@@ -77,6 +78,13 @@ async function runWindows(driver, action, args, timeoutMs, signal, update) {
   if (action==='window_probe') return computerToolResult(await windowProbe(driver,args,end,signal));
   if (action==='window_wait') return computerToolResult(await windowWait(driver,args,end,signal,(stage,text)=>progress(update,stage,text)));
   if (action==='window_status') return computerToolResult(await windowStatus(driver,args,end,signal));
+  if (action==='window_transfer') {
+    const result=await windowTransfer(driver,args,end,signal,(stage,text)=>{
+      driver.activity?.(stage);
+      progress(update,stage,text);
+    });
+    return computerToolResult(result,!result.ok);
+  }
   if (action==='window_form') return computerToolResult(await windowForm(driver,args,end,signal,(stage,text)=>{
     driver.activity?.(stage==='executing'?'typing':stage);
     progress(update,stage,text);
@@ -220,12 +228,14 @@ export function createCuaComputerTool(
             browserDesk:environment.PINKIE_BROWSER_DESK==='1',
             ...(windows?{desktop:driver?'background_only':'read_only',
               halo:agentHalo.paused?'paused':agentHalo.ready?'ready':'not_ready',
-              templates:driver?['window_find','window_probe','window_wait','window_status','window_form']:[],
+              templates:driver?['window_find','window_probe','window_wait','window_status','window_form','window_transfer']:[],
               note:'仅检查本机配置，不代表目标可操作。网页用 app_browser；桌面按需检查控件，不支持后台就停下。'}:
               {desktop:'not_verified'})});
         }
         const timeout = Math.min(600_000, Number(params.timeout_ms) || (driver ? 120_000 : 300_000));
         const deadline = Date.now() + timeout;
+        if(action==='window_transfer' && (params.outputFile!==undefined || !driver))
+          throw Error('转填需要可用的 Windows 后台驱动，不支持另存文件。');
         const probe = prepareComputerSave(params, context?.workspaceDir);
         async function finish(result) {
           if (!probe || result.isError) return result;

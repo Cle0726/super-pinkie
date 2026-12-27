@@ -72,6 +72,25 @@ test('no desktop halo for browser only and no stationary driver hold after last 
   assert.deepEqual(lines,['hold','stage reading']);
   live.turnEnded('b');assert.deepEqual(lines,['hold','stage reading','release']);
 });
+test('after pause a transfer needs fresh reads of BOTH windows, not only its destination',async t=>{
+  const {live,halo,say}=fixture();
+  t.after(()=>halo.close());
+  await live.gate('computer',read,'s','init');
+  say('visible');say('pause');say('resume');
+  const source={...other,window_title:'catalog'};
+  const transfer={action:'window_transfer',arguments:{...target,window_title:'draft',source}};
+  const refresh=async (args,title,id)=>{
+    const params={action:'get_window_state',arguments:args};
+    await live.gate('computer',params,'s',id);
+    live.finished('computer','s',params,true,{observed:{...args,title,snapshot:'new'}},id);
+  };
+  await refresh(target,'draft','a');
+  assert.match(await live.gate('computer',transfer,'s','tx'),/重新查看/);
+  await refresh(other,'other','b');
+  assert.match(await live.gate('computer',transfer,'s','tx'),/重新查看/);
+  await refresh(other,'catalog','c');
+  assert.equal(await live.gate('computer',transfer,'s','tx'),undefined);
+});
 test('new inspections hold one desktop cursor, leave pause refresh locked, and browser reading never acquires the HUD',async t=>{
   const {halo,live,lines,say}=fixture();
   t.after(()=>halo.close());

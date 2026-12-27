@@ -247,7 +247,8 @@ function controls(data) {
     if (!m) continue;
     const [,index,type,name,attrs='']=m;
     const actions=attrs.match(/(?:^| )actions=\[([\w, ]+)\]$/)?.[1]?.split(/,\s*/)||[];
-    found.push({name,type,token:data.snapshot_id+':'+index,id:attrs.match(/(?:^| )id=([^ ]+)/)?.[1]||'',
+    const simpleEdit=type==='Edit' && /^(?:value="[^"\\]*" )?(?:id=[^\s"\\]+ )?actions=\[[\w, ]+\]$/.test(attrs);
+    found.push({simpleEdit,name,type,token:data.snapshot_id+':'+index,id:attrs.match(/(?:^| )id=([^ ]+)/)?.[1]||'',
       enabled:!/(?:password|protected|disabled|enabled=false|readonly=true|read_only=true)/i.test(attrs)
         && !/密码|验证码|口令|pass(?:word|code)|one.time|\botp\b/i.test(name),
       value:attrs.match(/(?:^| )value="([^"]*)"/)?.[1]??(attrs.includes('value=')?null:''),
@@ -437,6 +438,83 @@ export async function windowStatus(driver,args,end,signal) {
   return {action:'window_status',results,note:'只读状态原文，不是操作成功证明。缺项只查看对应窗口。'};
 }
 
+// Values stay local. Accept only a tested, unambiguous short UIA Edit,
+// never rebuild escaped, masked or truncated text from tree markdown.
+const transferRisk=/密码|验证码|口令|密钥|令牌|银行卡|卡号|身份证|pass(?:word|code)|token|secret|credit.?card|one.time|\botp\b|cvv|cvc/i;
+function transferEdit(items,name) {
+  const hits=items.filter(e=>e.type==='Edit' && e.name===name);
+  if(!hits.length)return null;
+  const e=hits[0];
+  if(hits.length!==1 || !e.enabled || !e.actions.includes('set_value') ||
+      transferRisk.test(e.id) || !e.simpleEdit || items.some(other=>other!==e && other.token===e.token))
+    throw Error('unsafe-edit');
+  return e;
+}
+export async function windowTransfer(driver,args,end,signal,stage) {
+  readArgs(args,['pid','window_id','window_title','source','mapping','preview_only']);
+  const {pid,window_id,window_title,source,mapping,preview_only=false}=args;
+  const destination={pid,window_id,window_title};
+  pinned(args);
+  readArgs(source,['pid','window_id','window_title']);
+  pinned(source);
+  if(source.window_id===window_id || typeof preview_only!=='boolean' ||
+     [source,destination].some(w=>!plainLabel(w.window_title,512)||transferRisk.test(w.window_title)) ||
+     !Array.isArray(mapping) || !mapping.length || mapping.length>8 ||
+     mapping.some(m=>!record(m)||Object.keys(m).some(k=>!['from','to'].includes(k))||
+       [m.from,m.to].some(n=>!plainLabel(n,100)||n!==n.trim()||transferRisk.test(n)||/["\\]/.test(n))) ||
+     ['from','to'].some(k=>new Set(mapping.map(m=>m[k])).size!==mapping.length))
+    refused('需要两个不同的已核对窗口和 1–8 组唯一的非敏感字段对应关系。');
+  const run=sessionDriver(driver,end,signal);
+  const read=async({pid,window_id,window_title},key)=>{
+    const pin={pid,window_id};
+    const items=checkWindow(await run('get_window_state',{...pin,include_screenshot:false}),pin,window_title);
+    return mapping.map(m=>transferEdit(items,m[key]));
+  };
+  const confirmed=new Set();
+  let baseline,pending=-1,filled=0,recovered=0;
+  const fail=error=>({ok:false,action:'window_transfer',error,filled,verified:confirmed.size,
+    recovered,mayHaveExecuted:pending>=0||filled>0,submitted:false});
+  stage('locating','正在核对来源、目标和字段对应关系…');
+  try{
+    for(;;){
+      // Read destination last: only its current token may be used.
+      const from=await read(source,'from');
+      if(from.some(e=>e && (!plainLabel(e.value,96)||e.value.trim()!==e.value||
+        /["\\…•●]|\.\.\.$|^[=+@\-]|^\*{3,}$/.test(e.value))))return fail('来源为空、不可完整读取或不是简单文本，停止转填。');
+      if(!baseline && from.every(Boolean))baseline=from.map(e=>e.value);
+      if(baseline && from.some((e,i)=>e && e.value!==baseline[i]))return fail('来源内容发生变化，已停止。只读核对两边，不重发。');
+      const to=await read(destination,'to');
+      if(from.includes(null)||to.includes(null)){
+        if(recovered)return fail('缺少指定控件，已重新定位一次，停止转填。请核对字段名和窗口。');
+        recovered++;
+        stage('waiting','控件暂时不在原处，正在重新定位…');
+        await sleep(150,null,{signal:driver.cancel||signal});
+        continue;
+      }
+      if(to.some((e,i)=>e.value!==baseline[i] && (e.value!==''||confirmed.has(i))))
+        return fail('目标已有不同内容或已核对的字段发生变化，停止转填，不覆盖。');
+      if(pending>=0){
+        if(to[pending].value!==baseline[pending])return fail('写入未能回读确认，停止转填，不重复写入。');
+        filled++;
+        pending=-1;
+      }
+      to.forEach((e,i)=>{if(e.value===baseline[i])confirmed.add(i);});
+      const index=to.findIndex(e=>e.value==='');
+      if(preview_only || index<0)return {ok:true,action:'window_transfer',preview:preview_only,
+        filled,verified:confirmed.size,remaining:mapping.length-confirmed.size,recovered,submitted:false};
+      stage('typing','正在后台转填第 '+(index+1)+' 个字段…');
+      pending=index;
+      const receipt=await run('run_steps',{pid,window_id,steps:[{tool:'set_value',
+        args:{element_token:to[index].token,value:baseline[index]}}]});
+      if(receipt?.steps?.length!==1 || receipt.steps[0].ok!==true)throw Error('receipt');
+      stage('verifying','正在回读两边，检查已填内容…');
+    }
+  }catch{
+    return fail((signal?.aborted||driver.cancel?.aborted?'已暂停或中断。':'窗口、控件、后台能力或执行结果未能确认。')+
+      '已停止转填，先只读核对两边，不重复派发，未提交。');
+  }
+}
+
 // One model call: inspect, preflight ALL empty fields, write once, read back.
 // No submit button and no retries. Text from the edit controls stays local.
 export async function windowForm(driver,args,end,signal,stage) {
@@ -520,7 +598,7 @@ export async function runPinnedFlow(driver,steps,signal) {
           const list=await read();
           if (op==='ui') {
             const selected=list.filter(e=>(!step.filter || e.name.includes(step.filter)) && (!step.type || e.type===step.type));
-            item.elements=selected.slice(0,Math.min(120,step.max||120)).map(({token,value,...e})=>e);
+            item.elements=selected.slice(0,Math.min(120,step.max||120)).map(({token,value,simpleEdit,...e})=>e);
             item.total=selected.length;
             item.observed={...target};
           } else {
