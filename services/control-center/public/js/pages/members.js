@@ -444,6 +444,9 @@ export function members(host, { alive, arg, query }) {
       if (!id && PLAN_NAMES[q.get('plan')]) { plan = q.get('plan'); planSelect.value = plan; if (ready) paint(); }
       openDetail(id);
     },
-    dispose: () => document.removeEventListener('keydown', onKey),
+    dispose: () => {
+      document.removeEventListener('keydown', onKey);
+      if (drawer) { const old = drawer; drawer = null; old.view.close(); }
+    },
   };
 }
