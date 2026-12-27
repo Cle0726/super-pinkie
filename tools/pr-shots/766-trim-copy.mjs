@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import assert from "node:assert/strict";
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../study-desk/harness.mjs';
 import {settingsUserStyles} from '../../tests/helpers/settings-user-style.mjs';
@@ -14,8 +15,9 @@ const args = process.argv.slice(2), at = args.indexOf('--out');
 const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PINKIE_SHOTS_OUT || 'shots');
 fs.mkdirSync(out, {recursive: true});
 const read = name => fs.readFileSync(fileURLToPath(new URL('../../ui/injections/' + name, import.meta.url)), 'utf8');
-const css = [read('laolao-metre-skin.css'),await metreEngineCss(),read('laolao-metre-board.css')].map(s => `<style>${s}</style>`).join('');
-const engineJs = await metreEngineEntry(), boardJs = read('laolao-metre-board.js');
+const {metreBoardCss}=await import('../../tests/helpers/native-metre-board.mjs');
+const css = [read('laolao-metre-skin.css'),await metreEngineCss(),await metreBoardCss()].map(s => `<style>${s}</style>`).join('');
+const engineJs = await metreEngineEntry();
 const html = night => `<!doctype html><html data-laolao-mode="metre"${night ? ' data-pinkie-night' : ''} lang="zh-CN"><head><meta charset="utf-8">${css}
 <style>body{margin:0;background:var(--bg,#f5f4f1);color:var(--text,#222)} .shell{display:flex;height:100vh}.sidebar{width:200px;flex:none}.chat-main{position:relative;flex:1;display:flex;flex-direction:column;justify-content:flex-end}.chat-thread{flex:1}.agent-chat__composer-controls{display:flex;gap:4px;padding:12px}#laolao-user-settings.shot-settings{position:fixed;top:80px;bottom:auto;left:50%;transform:translateX(-50%);width:min(620px,85vw)}.shot-settings[hidden]{display:none}</style></head><body>
 <div class="shell"><aside class="sidebar"><div class="laolao-session-controls"></div></aside><main class="chat-main"><div class="chat-thread"></div><div class="agent-chat__composer-controls"><div class="pinkie-chip pinkie-baton"></div></div></main></div>
@@ -65,7 +67,7 @@ try {
         await tab.locator('.shot-settings').evaluate(node => { node.hidden = false; });
         await tab.waitForFunction(() => document.querySelector('[aria-label="关掉外部引擎"]')?.getAttribute('aria-pressed') === 'true');
       } else {
-        await tab.addScriptTag({content: boardJs});
+        assert.ok(await tab.evaluate(()=>!!window.__pinkieMetreBoard),'packaged native board host');
         await tab.evaluate(() => window.__pinkieMetreBoard.open());
         await tab.locator('.pk-metre-board__head').waitFor();
       }

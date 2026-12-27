@@ -4,26 +4,25 @@
 // 修法：show() 进来就切到「代码」，再等 info；等的期间用户切的页不再被改回去。
 // 只把 show 从源码里切出来放进 vm 跑（照 workbench-stat-b29.test.cjs 的做法），state / place / setEnabled 打桩，info 人为晚到。
 // 反例：把 `workspaceView = 'code'; place();` 挪回等待之后，同样的时序最后停在「代码」。
-const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
-
-const source = fs.readFileSync(path.join(__dirname, '..', 'ui/injections/laolao-workbench.js'), 'utf8');
-const start = source.indexOf('show: async () => {');
-const end = source.indexOf('}};', start);
-assert.ok(start > 0 && end > start, '找不到 window.__pinkieWorkbench.show');
-const fixed = source.slice(start + 'show: '.length, end + 1);
-const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-function load(fn, {view = 'code'} = {}) {
-  const ctx = {
-    state: {info: null, visible: false, mode: ''}, workspaceView: view, views: [], enabled: false,
-    document: {documentElement: {dataset: {laolaoMode: 'metre'}}}, setTimeout,
-  };
-  vm.runInNewContext(`
-    function wanted() { return true; }
-    function enabledPref() { return enabled; }
-    function place() { if (state.visible) views.push(workspaceView); }
-    function setEnabled() { enabled = true; state.visible = true; place(); }
-    globalThis.show = ${fn};`, ctx);
+const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm');
+const {workbenchEntry}=require('./helpers/native-workbench-theme.cjs');
+let fixed,bindings;
+test.before(async()=>{
+  const source=await workbenchEntry();
+  const recipe=/show:(async\(\)=>\{if\(!([\w$]+)\(\)\)return!1;([\w$]+)\.mode=document\.documentElement\.dataset\.laolaoMode\|\|``,([\w$]+)\(\3\.mode\)\|\|([\w$]+)\(!0\),([\w$]+)\.workspaceView=`code`,([\w$]+)\(\);for\(let [\w$]+=0;[\w$]+<60&&!([\w$]+)\.disposed&&!\3\.info;[\w$]+\+\+\)await \8\.delay\(50\);return!!\(\3\.visible&&\3\.info&&!\3\.info\.error\)\})/g;
+  const matches=[...source.matchAll(recipe)];assert.equal(matches.length,1,'unique emitted Workbench show owner');
+  [ ,fixed,...bindings]=matches[0];
+});
+const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+function load(fn,{view='code'}={}){
+  const [wanted,stateId,enabledPref,setEnabled,layoutId,place,lifeId]=bindings;
+  const state={info:null,visible:false,mode:''},layout={workspaceView:view},views=[];
+  let enabled=false;
+  const placeNow=()=>{if(state.visible)views.push(layout.workspaceView)};
+  const ctx={state,views,place:placeNow,document:{documentElement:{dataset:{laolaoMode:'metre'}}}};
+  Object.assign(ctx,{[wanted]:()=>true,[stateId]:state,[enabledPref]:()=>enabled,[setEnabled]:()=>{enabled=true;state.visible=true;placeNow()},[layoutId]:layout,[place]:placeNow,[lifeId]:{disposed:false,delay:wait}});
+  Object.defineProperty(ctx,'workspaceView',{get:()=>layout.workspaceView,set:v=>layout.workspaceView=v});
+  vm.runInNewContext('globalThis.show='+fn,ctx);
   return ctx;
 }
 
@@ -56,8 +55,11 @@ test('B66: without a switch the chip still lands on 代码, also from the 对话
 });
 
 test('B66 counter-example: setting 代码 after the wait pulls the user back from 对话', async () => {
-  const original = fixed.replace("workspaceView = 'code'; place(); for (let i = 0; i < 60 && !state.info; i++) await new Promise(r => setTimeout(r, 50));",
-    "for (let i = 0; i < 60 && !state.info; i++) await new Promise(r => setTimeout(r, 50)); workspaceView = 'code'; place();");
+  const [,stateId,,,layoutId,place,lifeId]=bindings;
+  const setView=layoutId+'.workspaceView=`code`,'+place+'();';
+  const waitLoop=fixed.slice(fixed.indexOf('for('),fixed.indexOf('return!!'));
+  assert.match(waitLoop,new RegExp(stateId+'\\.info'));
+  const original=fixed.replace(','+setView+waitLoop,';'+waitLoop+setView);
   assert.notEqual(original, fixed, '反例没换上');
   const ctx = load(original);
   const shown = ctx.show();

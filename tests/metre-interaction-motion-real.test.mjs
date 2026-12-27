@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
 import {bootControlUi} from './helpers/control-ui-native.mjs';
+import {attachNativeBoardData} from './helpers/native-metre-board.mjs';
 import {metreNativeRules, metreRuleText, metreKeysCss} from './helpers/metre-native-style-subsets.mjs';
 
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
@@ -29,12 +30,10 @@ async function fixture(t, width = 1440, reducedMotion) {
     localStorage.setItem('laolao:active-mode', 'metre');
   });
   const file = name => fileURLToPath(new URL('../ui/injections/laolao-metre-' + name, import.meta.url));
-  await page.addScriptTag({path: file('board.js')});
   // Same fixture and assertions, but exercise the actual compiled native home
   // instead of disposing it for the retained legacy owner.
   await bootControlUi(page, () => !!window.PinkieMetreStage && !!window.Pinkie?.metreInteraction && !!window.LaolaoMetrePrompts?.categories?.length && typeof window.__pinkieMetreHome?.destroy === 'function' && document.documentElement.hasAttribute('data-pinkie-metre-interaction-native'));
   assert.equal(await page.evaluate(() => typeof window.__pinkieMetreHome?.pickPrompt === 'function' && typeof window.__pinkieMetreHome?.destroy === 'function'), true, 'actual compiled native home owns the fixture');
-  await page.addStyleTag({path: file('board.css')});
   await page.addStyleTag({content: await metreKeysCss()});
   await page.addStyleTag({path: file('skin.css')});
   // Preserve the original final Metre chat layer using the packaged CSSOM,
@@ -45,6 +44,7 @@ async function fixture(t, width = 1440, reducedMotion) {
       /\.(?:slash-menu|chat-reply-pill|chat-reply-preview|chat-new-messages|chat-timeline-overflow|msg-meta|chat-group-timestamp|code-block-|pinkie-outline|chat-attachment-|pk-metre-pin|chat-split-view__pane)/.test(rule.selector)));
   assert.ok(chat.some(rule => /--metre-chat-small\s*:/.test(rule.text)), 'native Metre chat style coverage');
   await page.addStyleTag({content: chat.map(metreRuleText).join('\n')});
+  await page.waitForFunction(()=>typeof window.__pinkieMetreBoard?.open==='function');
   await page.waitForSelector('.pk-metre-prompt__next', {state: 'attached'});
   return page;
 }
@@ -186,7 +186,7 @@ test('总谱刷新时保留异步操作的忙状态；失败给出反馈，能�
       },
     };
   });
-  await page.addScriptTag({path:fileURLToPath(new URL('../ui/injections/laolao-metre-board-data.js',import.meta.url))});
+  await attachNativeBoardData(page);
   await page.evaluate(() => window.__pinkieMetreBoard.open());
   const btn = page.locator('[data-metre-action="pause"]');
   await btn.click({timeout:5000});
@@ -230,6 +230,7 @@ test('舞台灯与任务跳动：单一实例、相同数据不重播、中断�
     await start;
     return [sameNode, change, repeat, count, lights(), src.style.opacity, stat.getAnimations().length];
   });
+  console.log('board pulse parity', JSON.stringify(result));
   assert.deepEqual(result,[true,1,1,1,0,'0.7',0]);
 });
 
@@ -242,7 +243,7 @@ test('切到新会话后，上一会话延迟返回的数据不会覆盖当前�
       return {ok:true, overview:{state:'新会话'}, sessions:[]};
     }};
   });
-  await page.addScriptTag({path:fileURLToPath(new URL('../ui/injections/laolao-metre-board-data.js',import.meta.url))});
+  await attachNativeBoardData(page);
   await page.evaluate(() => window.__pinkieMetreBoard.open());
   await page.waitForFunction(() => typeof window.finishOld === 'function', null, {timeout:5000});
   await page.evaluate(() => {
@@ -315,7 +316,7 @@ test('收住后显示继续图标，恢复后不残留；拖窄后计时与长�
       return {ok:true, overview:{state:'Metre 12 分钟没动静', paused:false, stopped}, sessions:[]};
     }};
   });
-  await page.addScriptTag({path:fileURLToPath(new URL('../ui/injections/laolao-metre-board-data.js',import.meta.url))});
+  await attachNativeBoardData(page);
   await page.evaluate(() => window.__pinkieMetreBoard.open());
   const key = page.locator('[data-metre-action="stop"]');
   await page.waitForSelector('[data-metre-action="stop"][aria-pressed="true"]', {timeout:5000});
