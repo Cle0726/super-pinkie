@@ -1,0 +1,408 @@
+// Windows agent policy. Manual input from an authenticated phone owner is a
+// separate path (live-worker.input). Never infer permission from a prompt.
+import {setTimeout as sleep} from 'node:timers/promises';
+
+// SDK snapshots and input receipts are scoped to a single resident worker.
+const busy = globalThis[Symbol.for('pinkie.desktopLeases')] ||= new WeakSet();
+export async function withDesktopLease(driver,signal,work) {
+  if (busy.has(driver)) throw Error('另一组桌面动作正在进行，请等它结束后重新查看窗口。');
+  if (signal?.aborted) throw Error('操作已取消。');
+  const epoch=driver.epoch;
+  const interrupted=driver.interruption;
+  const cancel=signal && interrupted ? AbortSignal.any([signal,interrupted]) : signal || interrupted;
+  const dispatch=async(job,options)=>{
+    if (driver.epoch!==epoch || signal?.aborted) throw Error('操作已中断，先核对结果。');
+    const reply=await driver.run(job,cancel ? {...options,signal:cancel} : options);
+    if (driver.epoch!==epoch || signal?.aborted) throw Error('操作已中断，结果未确认，不重复提交。');
+    return reply;
+  };
+  const activity=stage=>{ if(driver.epoch===epoch && !signal?.aborted) driver.activity?.(stage); };
+  const scoped={activity,run:async(job,options)=>{
+    if (job.tool!=='run_steps' || job.args.steps.length<2) return dispatch(job,options);
+    // One planner turn, but no uninterruptible multi-write SDK call. Each
+    // unit passes the foreground guard again. Never repeat a delivered step.
+    const {steps,observe,delay_ms,...common}=job.args;
+    const until=Date.now()+Math.min(options.timeoutMs,60000);
+    const receipts=[];
+    let last;
+    for (const [index,step] of steps.entries()) {
+      if (index && delay_ms) {
+        activity('waiting');
+        try { await sleep(Math.max(0,Math.min(delay_ms,until-Date.now())),null,{signal:cancel}); }
+        catch { throw Error('已完成 '+index+' 步，等待时中断，剩余动作未发送。先只读核对。'); }
+      }
+      const left=until-Date.now();
+      if (left<=0) throw Error('批量操作超时，先核对结果，不重试整批。');
+      const args={...common,steps:[step],...(index===steps.length-1 && observe?{observe}:{})};
+      activity(['set_value','type_text'].includes(step.tool)?'typing':step.tool?'executing':'waiting');
+      try { last=await dispatch({...job,args},{timeoutMs:left}); }
+      catch (error) { throw Error('已完成 '+index+' 步，第 '+(index+1)+' 步未确认；后续停止。'+error.message); }
+      const receipt=last.data?.steps?.[0];
+      const ok=!last.isError && receipt?.ok===true;
+      receipts.push({tool:step.tool,...receipt,index,ok});
+      if (!ok) return {...last,isError:true,text:'第 '+(index+1)+' 步未确认，禁止重放整批。'+(last.text||''),
+        data:{...last.data,steps:receipts}};
+    }
+    return {...last,text:'已逐步执行 '+receipts.length+' 步。'+(last.text||''),data:{...last.data,steps:receipts}};
+  }};
+  busy.add(driver);
+  try {return await work(scoped);}
+  finally {busy.delete(driver);}
+}
+
+const inspect = new Set([
+  'list_windows','list_apps','get_window_state','get_desktop_state','verify_state','get_screen_size',
+  'get_cursor_position','get_agent_cursor_state','debug_window_info','zoom','parse_visual_regions',
+  'check_permissions','health_report','get_guide','list_tools','describe_tool',
+]);
+const input = new Set(['click','double_click','right_click','drag','type_text','press_key','hotkey','set_value','scroll']);
+const flowOps = ['windows','ui','ui_click','ui_set','wait_window','wait','screenshot'];
+export const WINDOWS_FLOW_OPS = Object.freeze(flowOps);
+export const PARALLEL_NOTICE = '严格并行：不借用用户的鼠标、键盘、焦点和剪贴板。不能在后台完成时，停下说明卡在哪一步，不改用前台或脚本。';
+// Defense in depth at the agent's command boundaries, not a script sandbox.
+// Dynamic programs and separately installed plugins are outside this check.
+export function inputCommand(tool,params={},platform=process.platform) {
+  if (platform!=='win32' || !(['exec','run_tests','nodes'].includes(tool) ||
+      tool==='app_browser' && params?.action==='serve')) return false;
+  const source=[params?.command,params?.args,params?.script,params?.invokeParamsJson].flat()
+    .filter(v=>typeof v==='string').join(' ');
+  return /\b(?:SendInput|SetCursorPos|SetForegroundWindow|mouse_event|keybd_event|SendKeys|SetClipboardData|AppActivate)\s*\(|\bSendKeys\s*\]::Send(?:Wait)?\s*\(|\b(?:pyautogui|pynput|pywinauto|win32api|win32gui|robotjs)\s*\.|\b(?:Set-Clipboard|Get-Clipboard|clip\.exe)\b|\b(?:start|Start-Process)\s+['"]?(?:https?:\/\/|(?:chrome|msedge|firefox)(?:\.exe)?\b)/i.test(source);
+}
+function refused(reason) {
+  throw Error('background_unavailable：'+reason+' 本次未执行。'+PARALLEL_NOTICE);
+}
+const record = obj => obj !== null && typeof obj === 'object' && !Array.isArray(obj);
+const id = n => Number.isSafeInteger(n) && n > 0;
+function checkMode(args) {
+  if (!record(args) || args.session!==undefined || (args.delivery_mode !== undefined && args.delivery_mode !== 'background') ||
+      (args.foreground_fallback !== undefined && args.foreground_fallback !== false))
+    refused('不允许前台操作或自动前台重试。');
+}
+function pinned(args, parent = args) {
+  if (!id(parent.pid) || !id(parent.window_id) || args.target !== undefined ||
+      (args.scope !== undefined && args.scope !== 'window') ||
+      (args.pid !== undefined && args.pid !== parent.pid) ||
+      (args.window_id !== undefined && args.window_id !== parent.window_id) ||
+      args.app !== undefined || args.window !== undefined)
+    refused('请先只读核对唯一窗口，使用同一 pid、window_id，不按桌面坐标操作。');
+}
+function background(action, args, parent) {
+  checkMode(args);
+  pinned(args, parent);
+  if (action==='press_key' && args.modifiers!==undefined && (!Array.isArray(args.modifiers) || args.modifiers.length))
+    refused('按键修饰符可能要求前台，不能发送。');
+  if (action==='invoke_menu' && (!Array.isArray(args.path) || args.path.some(label=>
+      typeof label!=='string' || /剪贴板|复制|剪切|粘贴|clipboard|copy|cut|paste/i.test(label))))
+    refused('该菜单可能改写系统剪贴板。');
+  if (action==='hotkey' || action==='press_key') {
+    const keys=action==='hotkey' ? args.keys : [...(Array.isArray(args.modifiers)?args.modifiers:[]),args.key];
+    if (!Array.isArray(keys) || !keys.length || keys.some(k=>typeof k!=='string'||!k.trim()||
+        /^(?:insert|ins|printscreen|prtsc|win|windows|cmd|meta|super|lwin|rwin|paste|copy|cut|alt|lalt|ralt)$/i.test(k.trim())||/[+\s]/.test(k.trim())) ||
+        keys.length>1 && keys.some(k=>/^(?:c|v|x|delete|del|escape|esc)$/i.test(k.trim())))
+      refused('该快捷键可能使用系统剪贴板或系统快捷键。');
+  }
+  return {...args,delivery_mode:'background'};
+}
+
+// Use a single, unambiguous SDK shape. In particular, never validate a
+// step's nested args and then forward an unchecked inline override as well.
+function normalizeStep(step, parent) {
+  if (!record(step)) refused('批量步骤格式错误。');
+  const {tool,args,wait_for,expect,timeout_ms,...extra} = step;
+  const meta = {};
+  for (const key of ['wait_for','expect','timeout_ms']) if (step[key] !== undefined) meta[key]=step[key];
+  for (const check of [wait_for,...(Array.isArray(expect)?expect:[expect])]) {
+    if (check===undefined) continue;
+    if (!record(check) || Object.keys(check).some(k=>!['role','name','text','gone','value','value_contains','enabled','selected','timeout_ms'].includes(k)))
+      refused('检查条件不得改变目标窗口或触发操作。');
+  }
+  if (tool === undefined && args === undefined && !Object.keys(extra).length && (wait_for || expect)) return meta;
+  let name = tool, fields = args;
+  if (name === undefined && args === undefined && Object.keys(extra).length === 1) {
+    [name,fields] = Object.entries(extra)[0];
+  } else if (args === undefined) fields = extra;
+  else if (Object.keys(extra).length) refused('不要混用内联参数与 args。');
+  if (!input.has(name) || !record(fields) || fields.session !== undefined ||
+      Object.keys(fields).some(k => input.has(k) || ['args','tool','run_script','run_steps'].includes(k)))
+    refused('请将批量操作拆成可核对的窗口控件步骤。');
+  return {tool:name,args:background(name,fields,parent),...meta};
+}
+
+export function parallelArgs(action, args) {
+  checkMode(args);
+  if (inspect.has(action)) return args;
+  // start_minimized is only a request. Single-instance apps can instead
+  // activate an existing window, even when their new process is hidden.
+  if (action==='launch_app') refused('启动软件可能抢占前台。请用户先打开软件，后台再接着做。');
+  if (action === 'run_steps') {
+    pinned(args);
+    if (Object.keys(args).some(k=>!['pid','window_id','steps','delivery_mode','foreground_fallback','observe','delay_ms'].includes(k)))
+      refused('批量参数不明确。');
+    if (args.delay_ms!==undefined && (!Number.isSafeInteger(args.delay_ms) || args.delay_ms<0 || args.delay_ms>10000))
+      refused('批次延迟必须是 0–10000 毫秒。');
+    if (args.observe!=null) {
+      if (!record(args.observe)) refused('请将 observe 写成对象。');
+      checkMode(args.observe);
+      pinned(args.observe,args);
+    }
+    if (!Array.isArray(args.steps) || !args.steps.length || args.steps.length>64)
+      refused('请提供 1 至 64 个可核对的步骤。');
+    return {...args,delivery_mode:'background',foreground_fallback:false,
+      steps:args.steps.map(step=>normalizeStep(step,args))};
+  }
+  if (input.has(action) || action === 'invoke_menu') return background(action,args);
+  refused('当前动作不能保证只在目标窗口内执行。网页请用 app_browser。');
+}
+
+// Pure, per-turn intent hints. They choose a starting point, not authority
+// to run a saved workflow or a permanent binding to an app or account.
+export const declinesControl=text=>/(?:不要|禁止|不用|无需|别)(?:再|帮我|去)?(?:打开|操作|使用|访问|控制|点击|操控)/.test(String(text||''));
+export function controlHint(prompt, platform = process.platform) {
+  const text=String(prompt || '').slice(-3000);
+  if (declinesControl(text)) return '';
+  if (!/打开|操作|访问|点开|查看|看看|核对|检查|对比|比较|搜索|整理|查找|查一下|提取|汇总|填写|填入|填表|查询|下载|上传|读出|导出|帮我|控制|切换|保存|检索|监看|盯着|比价|查查|查官网|操控/.test(text)) return '';
+  const web=/https?:\/\/|网页|网站|官网|浏览器|网页版|网盘|在线文档|在线表格|站内|学习通网页版/i.test(text);
+  const native=/桌面版|客户端|电脑上(?:的)?(?:软件|应用)|桌面软件|资源管理器|本地软件|记事本|系统设置|\.exe\b/i.test(text);
+  if (web && native) return '【混合操控】网页段只用 app_browser，桌面段单独核对目标窗口，回到网页先核对原标签。'+(platform==='win32'?PARALLEL_NOTICE:'');
+  if (web) {
+    const detail = /验证码|登录|支付|密码/.test(text) ? '需本人输入、验证或支付时停下，请用户接管。' :
+      /对比|比较|比价/.test(text) ? '对比公开页面用 fast template=compare，pages 与 columns 一次给齐。' :
+      /截止|报名时间|日程|开放时间/.test(text) ? '查公开时间节点用 fast template=dates，缺项核对原页，不猜日期。' :
+      /链接|资料入口|附件入口|下载入口/.test(text) ? '找入口用 fast template=links，只列有名称的链接，不自动下载。' :
+      /表单|填入|填写|填表/.test(text) ? '按字段名 fill，一次填写，不默认提交；有歧义先 locate。' :
+      /搜索|站内|检索/.test(text) ? '已知站内关键词和新结果标志用 fast template=search。' :
+      /图表|看图|画布/.test(text) ? '看图用 fast template=chart。' :
+      '看已有标签，复用正确页面；已知步骤用 batch，匹配并核对过的记录可 replay。';
+    return '【网页操控】默认只用内置 app_browser，不开系统浏览器、不开桌面工具。'+detail+
+      ' 没有 fast 就用 snapshot/read。页面变化先重新观察，仅调整未完成的步骤，未确认的写入不重放。';
+  }
+  if (platform !== 'win32' || !(native || /窗口|微信|钉钉|飞书|\bqq\b|wps|excel|word|powerpoint|软件|控制电脑|操作电脑/i.test(text))) return '';
+  const task = /表单|填写|填入|填表|填好/.test(text) ? '按唯一标题与字段名用 window_form 一次填入并回读，不提交。' :
+    /进度|完成了没|状态|报错|检查|盯着/.test(text) ? '查多个窗口用 window_status；单窗口可用 get_window_state，后续 since:"latest"，不点确认或关闭弹窗。' :
+    /未读|消息|回复/.test(text) ? '先核对窗口、账号与对象，只读未读；需要草稿时用 set_value，不按回车。' :
+    /另存|保存|导出/.test(text) ? '先核对文件和输出路径；保存带 outputFile，未确认先只读回查，不重复导出。' :
+    '已知窗口完整标题用 get_window_state {window_title}，否则 list_windows；确定的动作合并 run_steps。';
+  return '【Windows 后台操控】优先 computer，'+task+PARALLEL_NOTICE;
+}
+
+// Read the pinned driver's text tree once per state. Never persist runtime
+// tokens or screen contents in a flow. Unknown formats fail closed for writes.
+function controls(data) {
+  if (!data?.snapshot_id || typeof data.tree_markdown!=='string') throw Error('没有可验证的控件快照，请先只读查看窗口。');
+  const found=[];
+  for (const line of data.tree_markdown.split('\n')) {
+    const m=line.trim().match(/^- \[(\d+)\] (\w+) "([^"]*)"(?: \[(.*)\])?$/);
+    if (!m) continue;
+    const [,index,type,name,attrs='']=m;
+    const actions=attrs.match(/(?:^| )actions=\[([\w, ]+)\]$/)?.[1]?.split(/,\s*/)||[];
+    found.push({name,type,token:data.snapshot_id+':'+index,id:attrs.match(/(?:^| )id=([^ ]+)/)?.[1]||'',
+      enabled:!/(?:password|protected|disabled|enabled=false|readonly=true|read_only=true)/i.test(attrs)
+        && !/密码|验证码|口令|pass(?:word|code)|one.time|\botp\b/i.test(name),
+      value:attrs.match(/(?:^| )value="([^"]*)"/)?.[1]??(attrs.includes('value=')?null:''),
+      actions});
+  }
+  return found;
+}
+
+function exactControl(items,s) {
+  const candidates=items.filter(e=>(e.name===s.name || e.id===s.name) && (!s.type || e.type===s.type));
+  if (s.index===undefined && candidates.length>1) throw Error('AMBIGUOUS_ELEMENT: 控件重名，请先 ui 核对类型和序号。');
+  const item=candidates[s.index??0];
+  if (!item) throw Error('NO_ELEMENT: 没有唯一匹配的控件。');
+  if (!item.enabled || (s.op==='ui_set' ? !item.actions.includes('set_value') :
+      !item.actions.some(a=>['invoke','toggle','select','expand','click'].includes(a))))
+    throw Error('BACKGROUND_UNAVAILABLE: 目标控件不支持这项后台操作。');
+  return item;
+}
+
+function checkWindow(data, target, title) {
+  if (data?.pid!==target.pid || data.window_id!==target.window_id ||
+      (title!==undefined && (data.window_title??data.title)!==title) || data.truncated===true)
+    throw Error('窗口或控件列表已变化，请只读核对。');
+  return controls(data);
+}
+
+function sessionDriver(driver,end,signal) {
+  return async (tool,args,{allowMissing=false}={})=>{
+    if (signal?.aborted || Date.now()>=end) throw Error('已停止或已超时，结果不确定，请重新读取。');
+    if (tool==='list_windows') driver.activity?.('locating');
+    if (tool==='set_value') driver.activity?.('typing');
+    if (tool==='click') driver.activity?.('executing');
+    const result=await driver.run({op:'tool',tool,args:parallelArgs(tool,args)},{timeoutMs:Math.max(1,end-Date.now())});
+    if (signal?.aborted) throw Error('操作已中断，请先核对结果。');
+    if (allowMissing && result.isError) return null;
+    if (result.isError || result.data?.steps?.some?.(s=>s.ok===false))
+      throw Error('BACKGROUND_UNAVAILABLE: 后台操作未确认，请只读检查，不要重复提交。');
+    return result.data;
+  };
+}
+
+// A small, read-only dashboard for one request. One enumeration, no images,
+// no guessing from a partial title or treating a window title as success.
+export async function windowStatus(driver,args,end,signal) {
+  checkMode(args);
+  const titles=args.window_titles;
+  if (!Array.isArray(titles) || !titles.length || titles.length>4 || new Set(titles).size!==titles.length ||
+      titles.some(t=>typeof t!=='string'||!t.trim()||t.length>512))
+    refused('给出 1–4 个不同的完整窗口标题。');
+  const run=sessionDriver(driver,end,signal);
+  const windows=(await run('list_windows',{}))?.windows;
+  if(!Array.isArray(windows)) throw Error('无法读取窗口列表。');
+  const results=[];
+  for(const title of titles) {
+    const matches=windows.filter(w=>w.title===title);
+    if(matches.length!==1) {
+      results.push({title,state:matches.length?'ambiguous':'missing'});
+      continue;
+    }
+    const {pid,window_id}=matches[0];
+    const target={pid,window_id};
+    pinned(target);
+    // Partial results survive a vanished window. Cancellation, timeouts
+    // and lost worker leases still propagate instead of continuing.
+    const data=await run('get_window_state',{...target,include_screenshot:false},{allowMissing:true});
+    if (!data) {
+      results.push({title,state:'unavailable'});
+      continue;
+    }
+    if (data?.pid!==pid || data.window_id!==window_id || (data.window_title??data.title)!==title) {
+      results.push({title,state:'changed'});
+      continue;
+    }
+    const labels=[];
+    for(const line of String(data.tree_markdown||'').split('\n')) {
+      const text=line.trim().match(/^- (?:\[\d+\] )?(?:Text|StatusBar|ProgressBar) "([^"]{1,160})"(?: \[|$)/)?.[1];
+      if(text && /进度|处理|下载|上传|导出|完成|失败|错误|等待|暂停|成功|\d\s*%|error|completed|pending|failed|paused/i.test(text))
+        labels.push(text);
+    }
+    results.push({title,...target,state:labels.length?'observed':'unknown',labels:[...new Set(labels)].slice(0,8),partial:!!data.truncated});
+  }
+  return {action:'window_status',results,note:'只读状态原文，不是操作成功证明。缺项只查看对应窗口。'};
+}
+
+// One model call: inspect, preflight ALL empty fields, write once, read back.
+// No submit button and no retries. Text from the edit controls stays local.
+export async function windowForm(driver,args,end,signal,stage) {
+  checkMode(args);
+  const {pid,window_id,window_title,fields}=args;
+  const target={pid,window_id};
+  pinned(args);
+  if (typeof window_title!=='string' || !window_title.trim() || !Array.isArray(fields) ||
+      fields.length<1 || fields.length>12 || fields.some(f=>!record(f) ||
+        typeof f.name!=='string' || !f.name.trim() || f.name.length>100 ||
+        typeof f.value!=='string' || !f.value || f.value.length>2000 ||
+        /密码|验证码|password|passcode|otp/i.test(f.name)))
+    refused('请给出已确认的完整窗口标题和 1–12 个非敏感字段。');
+  const run=sessionDriver(driver,end,signal);
+  const read=async()=>checkWindow(await run('get_window_state',{...target,include_screenshot:false}),target,window_title);
+  stage('locating','正在核对窗口和所有输入框…');
+  const current=await read(), used=new Set(), steps=[];
+  const locate=(list,field)=>exactControl(list,{op:'ui_set',type:'Edit',name:field.name});
+  for (const field of fields) {
+    const e=locate(current,field);
+    if (used.has(e.token) || (e.value!=='' && e.value!==field.value))
+      refused('输入框重复或已有其他内容，不覆盖。');
+    used.add(e.token);
+    if (e.value!==field.value) steps.push(field);
+  }
+  if (steps.length) {
+    stage('executing','正在后台填入空白字段…');
+    try {
+      for (const [i,field] of steps.entries()) {
+        // A previous edit may replace sibling controls or auto-fill them.
+        // Rebind instead of sending stale tokens or clobbering new content.
+        const latest=i ? await read() : current;
+        const e=locate(latest,field);
+        if (e.value!=='') throw Error('字段已变化');
+        if (i && !steps.slice(0,i).every(done=>locate(latest,done).value===done.value)) throw Error('回读与填写不一致');
+        await run('run_steps',{...target,steps:[{tool:'set_value',args:{element_token:e.token,value:field.value}}]});
+      }
+      stage('verifying','正在回读核对字段…');
+      const after=await read();
+      if (!fields.every(f=>locate(after,f).value===f.value)) throw Error();
+    } catch {
+      throw Error('填写未完全确认，可能已有部分生效。已停止，先只读检查，不重复填写或提交。');
+    }
+  }
+  return {ok:true,action:'window_form',verified:fields.length,filled:steps.length,submitted:false};
+}
+
+// Older PowerShell UIA providers can activate a WPF window even from
+// ValuePattern.SetValue. Route saved writes through the same SDK as computer.
+export async function runPinnedFlow(driver,steps,signal) {
+  const results=[], bound=new Map(), end=Date.now()+120000;
+  const run=sessionDriver(driver,end,signal);
+  const windows=async()=> (await run('list_windows',{}))?.windows || [];
+  const delay=ms=>sleep(Math.max(0,Math.min(Number(ms)||0,10000)),null,{signal});
+  for (const step of steps) {
+    const {op,window:title}=step;
+    try {
+      const item={op,ok:true};
+      if (op==='windows') item.windows=(await windows()).map(w=>({title:w.title,app:w.app||w.app_name||''}));
+      else if (op==='wait') { await delay(step.ms); item.waited=step.ms; }
+      else {
+        if (!bound.has(title)) {
+          const until=Math.min(end,Date.now()+Math.min(10000,step.timeout||10000));
+          for (;;) {
+            const hits=(await windows()).filter(w=>w.title===title);
+            if (hits.length===1) {
+              const {pid,window_id}=hits[0];
+              pinned({pid,window_id});
+              bound.set(title,{pid,window_id});
+              break;
+            }
+            if (hits.length || op!=='wait_window' || Date.now()>=until)
+              throw Error('NO_WINDOW: 完整窗口标题未唯一匹配，请先 windows 核对。');
+            await delay(200);
+          }
+        }
+        item.window=title;
+        if (op!=='wait_window') {
+          const target=bound.get(title);
+          const read=async()=>checkWindow(await run('get_window_state',{...target,include_screenshot:false}),target,title);
+          const list=await read();
+          if (op==='ui') {
+            const selected=list.filter(e=>(!step.filter || e.name.includes(step.filter)) && (!step.type || e.type===step.type));
+            item.elements=selected.slice(0,Math.min(120,step.max||120)).map(({token,value,...e})=>e);
+            item.total=selected.length;
+            item.observed={...target};
+          } else {
+            const e=exactControl(list,step);
+            if (op==='ui_set') {
+              if (e.value!==String(step.value)) {
+                if (e.value===null || (e.value!=='' && e.value!==step.previous)) throw Error('输入框已有其他内容，请先只读检查，不自动覆盖。');
+                await run('set_value',{...target,element_token:e.token,value:String(step.value)});
+                if (exactControl(await read(),step).value!==String(step.value))
+                  throw Error('BACKGROUND_UNAVAILABLE: 写入未确认，先只读核对。');
+              }
+              item.set=step.name; item.verified=true;
+            } else if (op==='ui_click') {
+              await run('click',{...target,element_token:e.token});
+              item.clicked=step.name;
+            } else refused('不支持的后台操作。');
+          }
+        }
+      }
+      if (step.after) await delay(step.after);
+      results.push(item);
+    } catch (error) {
+      results.push({op,ok:false,error:signal.aborted?'操作已中断，请重新读取窗口。':error.message});
+      break;
+    }
+  }
+  return {results};
+}
+
+export function checkParallelFlow(steps) {
+  for (const [index, s] of steps.entries()) {
+    if (!record(s)) refused('流程步骤格式不正确。');
+    if (!flowOps.includes(s.op) || (s.op === 'screenshot' && s.window))
+      refused('第 '+(index+1)+' 步（'+s.op+'）可能干扰用户。请用 computer 绑定窗口或用 ui_set、ui_click。');
+    if (['ui','ui_set','ui_click','wait_window'].includes(s.op) &&
+        (typeof s.window !== 'string' || !s.window.trim()))
+      refused('第 '+(index+1)+' 步需要明确窗口名，不能默认操作前台窗口。');
+    if (['ui_set','ui_click'].includes(s.op) &&
+        (typeof s.name !== 'string' || !s.name.trim() || s.index !== undefined && (!Number.isSafeInteger(s.index)||s.index<0)))
+      refused('第 '+(index+1)+' 步需要明确控件名和有效序号。');
+  }
+}

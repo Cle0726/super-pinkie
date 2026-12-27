@@ -1,4 +1,4 @@
-// A passive Windows HUD. Only numeric agent positions arrive through stdin.
+// Only the pause chip receives local clicks. All artwork stays click-through.
 // The display process owns no input hooks and cannot send keyboard/mouse events.
 using System;
 using System.Drawing;
@@ -13,6 +13,8 @@ using System.Collections.Generic;
 public sealed class PinkieHalo {
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr mode);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr w,IntPtr after,int x,int y,int width,int height,int flags);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr w,int mode);
     [DllImport("user32.dll")] static extern bool UpdateLayeredWindow(IntPtr w,IntPtr dst,ref Point pos,ref Size size,IntPtr src,ref Point zero,uint key,ref Blend blend,int flags);
     [DllImport("gdi32.dll")] static extern IntPtr CreateCompatibleDC(IntPtr h);
@@ -29,10 +31,20 @@ public sealed class PinkieHalo {
         public Point position;
         Size size;
         int alpha = -1;
-        public Surface(int x,int y,Bitmap data) {
+        readonly Action tap;
+        protected override void WndProc(ref Message m) {
+            if(tap!=null) {
+                if(m.Msg==0x21) { m.Result=new IntPtr(3); return; } // MA_NOACTIVATE
+                if(m.Msg==0x202) { tap(); return; } // WM_LBUTTONUP
+                if(m.Msg==0x20) { Cursor.Current=Cursors.Hand; m.Result=new IntPtr(1); return; }
+            }
+            base.WndProc(ref m);
+        }
+        public Surface(int x,int y,Bitmap data,Action onClick=null) {
+            tap=onClick;
             position = new Point(x,y);
             // WS_POPUP, WS_EX_NOACTIVATE | LAYERED | TRANSPARENT | TOOLWINDOW | TOPMOST
-            CreateHandle(new CreateParams { Caption="Pinkie • 操作提示", Style=unchecked((int)0x80000000), ExStyle=0x080800A8 });
+            CreateHandle(new CreateParams { Caption="Pinkie • 操作提示", Style=unchecked((int)0x80000000), ExStyle=tap==null?0x080800A8:0x08080088 });
             dc=CreateCompatibleDC(IntPtr.Zero);
             Set(data);
         }
@@ -47,6 +59,7 @@ public sealed class PinkieHalo {
                 alpha=-1;
             }
         }
+        public void InvalidateLayer() {alpha=-1;}
         public void Draw(double opacity) {
             int value=(int)Math.Round(255*Clamp(opacity));
             if(alpha==value)return;
@@ -56,7 +69,8 @@ public sealed class PinkieHalo {
             var origin=Point.Empty;
             if(!UpdateLayeredWindow(Handle,IntPtr.Zero,ref position,ref size,dc,ref origin,0,ref blend,2))
                 throw new InvalidOperationException("layer");
-            SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x0053); // show, no move/resize/focus
+            if(!SetWindowPos(Handle,new IntPtr(-1),0,0,0,0,0x0053))
+                throw new InvalidOperationException("show without activation");
         }
         public void Dispose() {
             DestroyHandle();
@@ -226,7 +240,69 @@ public sealed class PinkieHalo {
             g.DrawImage(plate,new RectangleF(24,11,1122*size,34),bounds,GraphicsUnit.Pixel);
         }
     }
-    static Bitmap Ribbon(float scale,double ms=Double.MaxValue) {
+    static Bitmap SwitchArt(float scale,bool paused) {
+        var image=Blank((int)(86*scale),(int)(56*scale));
+        using(var g=Art(image,scale))
+        using(var shape=Pill(1,8,83,40))
+        using(var bg=new SolidBrush(Color.FromArgb(249,51,34,57)))
+        using(var ink=new SolidBrush(paused?Color.FromArgb(180,246,210):Color.FromArgb(255,183,210)))
+        using(var rim=new Pen(ink,1))
+        using(var font=new Font("Microsoft YaHei UI",14,FontStyle.Bold,GraphicsUnit.Pixel))
+        using(var fmt=new StringFormat {Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}) {
+            g.FillPath(bg,shape);
+            g.DrawPath(rim,shape);
+            if(paused)g.FillPolygon(ink,new[]{new PointF(18,21),new PointF(29,28),new PointF(18,35)});
+            else {g.FillRectangle(ink,17,22,4,12);g.FillRectangle(ink,24,22,4,12);}
+            g.DrawString(paused?"继续":"暂停",font,Brushes.White,new RectangleF(31,7,42,40),fmt);
+        }
+        return image;
+    }
+    // Only fixed stage identifiers cross the pipe; no app names or inputs.
+    static readonly Dictionary<string,string> phases=new Dictionary<string,string>{
+        {"locating","碧琪正在找窗口"},{"reading","碧琪正在读取窗口"},{"typing","碧琪正在填写"},
+        {"executing","碧琪正在操作"},{"verifying","碧琪正在核对结果"},{"waiting","碧琪正在等待响应"},
+        {"thinking","碧琪正在思考"},{"calling","碧琪正在调用工具"},{"blocked","碧琪需要重新核对"},
+        {"refresh","碧琪正在复查"}
+    };
+    string stage="",queued="",caption="";
+    long stageAt,changedAt;
+    void Stage(string key,long now,bool immediately=false) {
+        if((key!="" && !phases.ContainsKey(key)) || paused)return;
+        if(key==stage){queued="";return;}
+        // Coalesce fast substeps instead of flashing a different label for
+        // every SDK round trip. Pausing and failures are always immediate.
+        if(!immediately && key!="blocked" && stage!="" && stage!="blocked" && now-changedAt<420) {
+            queued=key;return;
+        }
+        queued="";stage=key;stageAt=changedAt=now;
+    }
+    string Label(long now) {
+        if(paused)return "碧琪已暂停操控";
+        if(stage=="")return "碧琪正在使用电脑";
+        string label=phases[stage];
+        var seconds=Math.Max(0,now-stageAt)/1000;
+        if(stage=="blocked" || seconds<4)return label;
+        var clock=seconds<60?seconds+" 秒":(seconds/60)+":"+(seconds%60).ToString("00");
+        // Keep the pill and pause target stationary even for long waits.
+        var compact=label.Replace("碧琪正在","")+"中";
+        if(stage=="waiting")compact="等待响应";
+        return compact+" · "+clock;
+    }
+    // The three tiny, passive dots reuse their native bitmaps. Only opacity
+    // changes during a wait. The cursor and the four edge strips stay cached.
+    static Bitmap Dot(float dpi,int i) {
+        var img=Blank((int)Math.Ceiling(6*dpi),(int)Math.Ceiling(6*dpi));
+        using(var g=Art(img,dpi))
+        using(var ink=new SolidBrush(i==0?Color.FromArgb(255,155,200):i==1?Color.FromArgb(225,179,255):Color.FromArgb(255,203,161)))
+            g.FillEllipse(ink,0.5f,0.5f,5,5);
+        return img;
+    }
+    static double Beat(long now,int i,bool motion) {
+        if(!motion)return 0.87;
+        double wave=(1+Math.Cos((now-i*155)*Math.PI*2/1360))/2;
+        return 0.33+0.67*wave*wave;
+    }
+    static Bitmap Ribbon(float scale,double ms=Double.MaxValue,bool paused=false,string label=null) {
         var image=Blank((int)(236*scale),(int)(64*scale));
         using(var g=Art(image,scale)) {
             for(int j=8;j>0;j--) using(var s=new SolidBrush(Color.FromArgb(5,52,10,45)))
@@ -240,11 +316,17 @@ public sealed class PinkieHalo {
             g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             using(var font=new Font("Microsoft YaHei UI",14,FontStyle.Regular,GraphicsUnit.Pixel))
             using(var fmt=new StringFormat { Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center })
-                g.DrawString("碧琪正在使用电脑",font,Brushes.White,new RectangleF(49,7,142,40),fmt);
+                g.DrawString(paused?"碧琪已暂停操控":(label??"碧琪正在使用电脑"),font,Brushes.White,new RectangleF(50,7,136,40),fmt);
             DrawSignature(g,scale,ms);
-            using(var dot=new SolidBrush(Color.FromArgb(255,143,186)))g.FillEllipse(dot,196,25,6,6);
+            if(paused || label==null) using(var dot=new SolidBrush(Color.FromArgb(255,143,186)))g.FillEllipse(dot,196,25,6,6);
         }
         return image;
+    }
+    // Keep the crisp rim at two physical pixels. Spread the low-opacity
+    // colour inward on high-DPI screens without washing out the workspace.
+    static int GlowDepth(Rectangle bounds,float dpi) {
+        int shortSide=Math.Min(bounds.Width,bounds.Height);
+        return Math.Max(8,(int)Math.Round(Math.Min(64*dpi,shortSide*0.07)));
     }
     static Bitmap Edge(int length,int depth,int side) {
         bool vertical=side>=2;
@@ -254,9 +336,13 @@ public sealed class PinkieHalo {
             using(var grad=new LinearGradientBrush(rect,Color.White,Color.White,vertical?0f:90f)) {
                 var c=side==0 || side==2 ? Color.FromArgb(246,108,160) : Color.FromArgb(167,149,243);
                 if(side==1)c=Color.FromArgb(253,162,113);
-                var colors=new[]{Color.FromArgb(181,c),Color.FromArgb(108,c),Color.FromArgb(35,c),Color.FromArgb(0,c)};
-                float[] stops={0,0.1f,0.42f,1};
-                if(side%2==1) { Array.Reverse(colors);stops=new[]{0f,0.58f,0.9f,1f}; }
+                var colors=new[]{Color.FromArgb(181,c),Color.FromArgb(106,c),Color.FromArgb(61,c),
+                    Color.FromArgb(32,c),Color.FromArgb(11,c),Color.FromArgb(0,c)};
+                float[] stops={0,0.055f,0.18f,0.39f,0.68f,1};
+                if(side%2==1) {
+                    Array.Reverse(colors);Array.Reverse(stops);
+                    for(int i=0;i<stops.Length;i++)stops[i]=1-stops[i];
+                }
                 grad.InterpolationColors=new ColorBlend {Colors=colors,Positions=stops};
                 g.FillRectangle(grad,rect);
             }
@@ -274,14 +360,46 @@ public sealed class PinkieHalo {
     float scale=1;
     Rectangle screen;
     List<Surface> border=new List<Surface>();
-    Surface tip,banner;
+    Surface tip,banner,button;
+    readonly List<Surface> dots=new List<Surface>();
+    bool paused,reportVisible;
+    void Report(string value) {
+        Console.WriteLine(value);
+        Console.Out.Flush();
+    }
+    void SetPaused(bool value) {
+        paused=value;
+        if(!active) {
+            if(!paused)return;
+            active=true;
+            MonitorAt(Screen.PrimaryScreen.Bounds.Location);
+        }
+        releasing=false;
+        writing=false;
+        // Pause freezes the rendered hotspot, not the destination of a glide.
+        if(paused && tip!=null) {
+            var at=tip.position;
+            SettleAt(new Point(at.X+(int)Math.Round(62*scale),at.Y+(int)Math.Round(62*scale)));
+        } else Dock();
+        if(!paused)Stage("refresh",watch.ElapsedMilliseconds,true);
+        queued="";caption=Label(watch.ElapsedMilliseconds);
+        banner.Set(Ribbon(scale,Double.MaxValue,paused,caption));
+        foreach(var dot in dots)dot.InvalidateLayer();
+        button.Set(SwitchArt(scale,paused));
+        if(!paused && !held){releasing=true;releaseAt=watch.ElapsedMilliseconds;}
+    }
+    void Toggle() {
+        if(!paused && !held)return;
+        Report(paused?"resume":"pause");
+        SetPaused(!paused);
+    }
     bool writing;
     int homeY;
     readonly bool animate=SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast;
     bool located,active,held,releasing;
     string gesture="";
     double fromX,fromY,x,y;
-    long began,last,motion,effect,releaseAt,pointerAt;
+    long began,last,motion,effect,releaseAt,nextLayoutCheck;
     int glide;
     readonly Stopwatch watch=Stopwatch.StartNew();
     readonly ConcurrentQueue<string> inbox=new ConcurrentQueue<string>();
@@ -292,27 +410,48 @@ public sealed class PinkieHalo {
         try { if(GetDpiForMonitor(MonitorFromPoint(p,2),0,out dx,out dy)==0)return Math.Max(1,Math.Min(4,dx/96f)); } catch {}
         return 1;
     }
+    // This resting place is display-only. It is never sent to an input driver.
+    static Point DockPoint(Rectangle bounds,float dpi) {
+        int center=bounds.Left+bounds.Width/2;
+        int left=center-(int)Math.Round(200*dpi);
+        if(left>=bounds.Left+4)return new Point(left,bounds.Top+(int)Math.Round(14*dpi));
+        return new Point(center,bounds.Top+Math.Min(bounds.Height-1,(int)Math.Round(68*dpi)));
+    }
+    void SettleAt(Point pt) {
+        fromX=x=pt.X;fromY=y=pt.Y;located=true;glide=0;
+        gesture="";motion=0;effect=-1000;drawn=-1;
+    }
+    void Dock() { SettleAt(DockPoint(screen,scale)); Report("dock"); }
     void MonitorAt(Point pt) {
         var next=Screen.FromPoint(pt).Bounds;
-        if(next==screen && border.Count!=0)return;
+        var dpi=Math.Min(ScaleAt(pt),Math.Max(0.5f,next.Width/322f));
+        if(next==screen && border.Count!=0 && scale==dpi)return;
         CloseLayers(); screen=next;
-        scale=ScaleAt(pt);
-        int d=(int)(22*scale);
+        scale=dpi;
+        int d=GlowDepth(screen,scale);
         for(int side=0;side<4;side++) {
             var img=Edge(side<2?screen.Width:screen.Height,d,side);
             border.Add(new Surface(side==3?screen.Right-d:screen.X,side==1?screen.Bottom-d:screen.Y,img));
         }
-        var badge=Ribbon(scale,animate?0:Double.MaxValue);
+        caption=Label(watch.ElapsedMilliseconds);
+        var badge=Ribbon(scale,animate && !paused?0:Double.MaxValue,paused,caption);
         homeY=screen.Y+(int)(6*scale);
-        banner=new Surface(screen.X+(screen.Width-badge.Width)/2,homeY,badge);
+        int left=screen.X+(screen.Width-badge.Width-(int)(80*scale))/2;
+        banner=new Surface(left,homeY,badge);
+        button=new Surface(left+(int)(229*scale),homeY,SwitchArt(scale,paused),Toggle);
         border.Add(banner);
-        writing=animate;
+        border.Add(button);
+        for(int i=0;i<3;i++)dots.Add(new Surface(0,0,Dot(scale,i)));
+        writing=animate && !paused;
+        Dock();
     }
     void CloseLayers() {
         foreach(var layer in border)layer.Dispose();
-        banner=null;writing=false;
+        foreach(var dot in dots)dot.Dispose();
+        dots.Clear();
+        banner=button=null;writing=false;
         border.Clear();if(tip!=null)tip.Dispose();tip=null;located=false;
-        drawn=-1;pointerAt=0;effect=0;motion=0;glide=0;
+        drawn=-1;effect=0;motion=0;glide=0;
     }
     Bitmap Sprite(double t) {
         int size=(int)Math.Ceiling(132*scale);
@@ -352,6 +491,8 @@ public sealed class PinkieHalo {
                     g.FillPath(b,glow);
                 }
             }
+            // Keep the hotspot exact even on the last pixel of a display.
+            g.ScaleTransform(x+span*scale>=screen.Right?-1:1,y+span*scale>=screen.Bottom?-1:1);
             g.DrawImage(arrow,bounds);
         }
         return image;
@@ -363,6 +504,23 @@ public sealed class PinkieHalo {
     }
     void Handle(string text,long now) {
         var parts=text.Split(' ');
+        if(parts.Length==4 && parts[0]=="check") {
+            uint seq,pid,actual;
+            long handle;
+            if(!UInt32.TryParse(parts[1],out seq) || !UInt32.TryParse(parts[2],out pid) ||
+                !Int64.TryParse(parts[3],out handle) || handle<=0)return;
+            var window=new IntPtr(handle);
+            var front=GetForegroundWindow();
+            bool safe=active && held && !paused && front!=IntPtr.Zero && front!=window &&
+                GetWindowThreadProcessId(window,out actual)!=0 && actual==pid;
+            Report("check "+seq+(safe?" ok":" stop"));
+            return;
+        }
+        if(text=="hide") {active=false;held=false;releasing=false;CloseLayers();return;}
+        if(text=="paused") { SetPaused(true);return; }
+        if(paused) { if(text=="release" || text=="stop")held=false; return; }
+        if(parts.Length==2 && parts[0]=="stage") { if(held)Stage(parts[1],now); return; }
+        if(text=="dock") { if(held)Dock(); return; }
         if(text=="stop") { active=false; held=false; releasing=false; CloseLayers(); return; }
         if(text=="release") {
             held=false;
@@ -370,7 +528,9 @@ public sealed class PinkieHalo {
             return;
         }
         if(text=="hold") {
-            held=true; releasing=false;
+            if(!held){stage=queued="";stageAt=changedAt=now;}
+            if(!held && active)Dock();
+            held=true; releasing=false; reportVisible=true;
             if(!active) {
                 active=true;
                 MonitorAt(Screen.PrimaryScreen.Bounds.Location);
@@ -389,13 +549,13 @@ public sealed class PinkieHalo {
         int px,py;
         if(parts.Length!=3 || !Int32.TryParse(parts[1],out px) || !Int32.TryParse(parts[2],out py))return;
         var pt=new Point(px,py);
-        if(!Screen.FromPoint(pt).Bounds.Contains(pt))return;
+        if(!Screen.FromPoint(pt).Bounds.Contains(pt)){Dock();return;}
         MonitorAt(pt);
-        if(held && animate && located && now-Math.Max(pointerAt,effect+430)>1980) located=false;
         var k=Fraction(now);
         fromX=located?fromX+(x-fromX)*k:px;
         fromY=located?fromY+(y-fromY)*k:py;
-        x=px;y=py;motion=now;pointerAt=now;
+        x=px;y=py;motion=now;
+        Report("point "+px+" "+py);
         var distance=Math.Sqrt(Math.Pow(x-fromX,2)+Math.Pow(y-fromY,2));
         glide=animate && located && distance>2 ? (int)Math.Min(174,35+distance/6) : 0;
         located=true;gesture=parts[0];effect=motion+glide;
@@ -421,39 +581,49 @@ public sealed class PinkieHalo {
         while(inbox.TryDequeue(out input)) Handle(input,watch.ElapsedMilliseconds);
         if(!active){timer.Interval=55;return;}
         var now=watch.ElapsedMilliseconds;
+        if(now>=nextLayoutCheck) {
+            nextLayoutCheck=now+1000;
+            var anchor=new Point((int)x,(int)y);
+            MonitorAt(Screen.FromPoint(anchor).Bounds.Contains(anchor)?anchor:Screen.PrimaryScreen.Bounds.Location);
+        }
         var age=now-last;
         var elapsed=now-began;
         long fadeAt; double enter,leave; bool expired;
-        double alpha=ComputeAlpha(animate,held,releasing,began,last,releaseAt,now,out fadeAt,out enter,out leave,out expired);
+        double alpha=ComputeAlpha(animate,held || paused,releasing,began,last,releaseAt,now,out fadeAt,out enter,out leave,out expired);
         if(expired){active=false;releasing=false;CloseLayers();timer.Interval=55;return;}
-        if(writing) {
-            banner.Set(Ribbon(scale,elapsed));
-            writing=elapsed<Math.Max(inkEnd,SparkEnd);
+        if(held && !paused && queued!="" && now-changedAt>=420)Stage(queued,now,true);
+        var label=Label(now);
+        if(stage=="blocked")writing=false;
+        if(writing || label!=caption) {
+            caption=label;
+            banner.Set(Ribbon(scale,writing?elapsed:Double.MaxValue,paused,caption));
+            writing=writing && elapsed<Math.Max(inkEnd,SparkEnd);
+            foreach(var dot in dots)dot.InvalidateLayer();
         }
         var pos=banner.position;
         pos.Y=homeY-(int)Math.Round(5*scale*(1-enter+leave));
         banner.position=pos;
+        button.position=new Point(pos.X+(int)(229*scale),pos.Y);
         foreach(var layer in border)layer.Draw(alpha);
+        for(int i=0;i<dots.Count;i++){
+            dots[i].position=new Point(pos.X+(int)((188+i*8)*scale),pos.Y+(int)(25*scale));
+            dots[i].Draw(paused?0:alpha*Beat(now,i,animate && stage!="blocked" && held));
+        }
         bool tipAnimating=false;
         if(located) {
             double u=Fraction(now);
-            if(tip==null || drawn<=effect+430) {
+            if(tip==null || drawn<0 || drawn<=effect+430) {
                 var sprite=Sprite(now-effect);
                 if(tip==null)tip=new Surface(0,0,sprite);else tip.Set(sprite);
                 tip.position=new Point((int)Math.Round(fromX+(x-fromX)*u-62*scale),(int)Math.Round(fromY+(y-fromY)*u-62*scale));
                 drawn=now;
                 tipAnimating=true;
             }
-            double tipAlpha=alpha;
-            if(held && animate) {
-                long idlePtr=now-Math.Max(pointerAt,effect+430);
-                if(idlePtr>1600) {
-                    double ptrFade=Ease((idlePtr-1600)/380.0);
-                    tipAlpha=alpha*(1-ptrFade);
-                    if(ptrFade<1)tipAnimating=true;
-                }
+            tip.Draw(paused?alpha*0.68:alpha);
+            if(reportVisible && held && !paused && alpha>=0.45) {
+                reportVisible=false;
+                Report("visible");
             }
-            tip.Draw(tipAlpha);
         }
         timer.Interval=writing || tipAnimating || age<650 || (!held && now>=fadeAt-55) ? 15 : 52;
     }

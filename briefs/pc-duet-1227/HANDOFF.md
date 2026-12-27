@@ -1,0 +1,177 @@
+# 碧琪电脑操控｜开发接力卡
+
+**任务 PC-DUET-1227 · 记录日期 2026-12-27 · 已开始执行，按下方记录续做**
+必须保留的约定：**碧琪自己的鼠标在操控时必须像氛围动画一样常驻；先把计划写细，避免压缩上下文后丢失。** 之前已选择「严格并行，绝不借用我的键鼠，做不了的步骤停下告诉我」。无须重新询问这两点。
+
+## 开发阶段记录（最新在前）
+
+### 本地版本管理｜固化上一轮开发成果 · 2026-12-27 03:14 -08:00
+
+- 已核对分支和最新 origin/main 基线均为 93b6c36fa。上轮的 22 个代码和测试文件、验收计划与历史接力卡作为一个互相依赖的本地检查点提交。原代码补丁已验证；不伪造早期时间或历史分拆。
+- 用户选择只保留本地提交，不推送、不打开 PR。现在可配合真人输入，Windows 仅报告一块活动显示器。
+- 下一步：实现单独的测试编辑器和可人工触发的真实并发试验；多屏另做模拟测试。
+
+用户要求按阶段更新接力卡，**仅本地分阶段提交，不推送、不开 PR、不发版**。以当前分支 Git 日志和 progress/PC-DUET.md 为准。下方补丁为早期开发检查点，不包含后续提交。
+
+### P2｜已完成四场景对照与本机回归，未放行发布 · 2026-12-27 03:01 -0800
+
+- 当前分支 feat/pc-duet-1227，基线 93b6c36，17 个已跟踪文件与 5 个新增代码/测试文件，另有 briefs/pc-duet-1227 文档。没有提交、合并、推送或发版。**先读 REPORT.md、ENTRIES.md、ACCEPTANCE.md；下方早期检查点仅用于追溯。**
+- 最终 regression-final.log：211 项，209 通过、0 失败、2 跳过（Unix socket、真实 Mac）。其中 Windows 真实后台 WPF 20 轮通过，模拟编辑器 92 次追加，未观察到鼠标位置、前台窗口、剪贴板序号变化，选区正常；原生暂停后立即继续并读回，没有补发第二击。另跑 WebView2 真实后台窗口测试 1/1；Python 浏览器 132 项中 1 项预期失败，安装相关 27 项中 1 跳过；模式入口 2/2。
+- 本机新旧四场景各冷、热 20 次，共 320 样本。按标题核对四个窗口的工具调用 4→1，单字段填入并核对 3→1。表单 P95、网页冷启动本轮变慢，不宣称所有场景提速。原始数据 desk-bench-20.json、browser-bench-20.json；基准为动效补充前的功能版本，不能拿来表示完整客户端延迟。
+- 补丁 pc-duet-1227-development.patch 已对干净 HEAD 临时索引做正向校验并在现工作区反向校验；git diff --check 通过。输出备份 SHA256 460F1E3C9404415389E950CFBD15AAC7DBD25DD492B9DEAB50E692BFEC688B37。不要在已含这些改动的工作区重复套用。
+- 下一阶段需要独立的真人前台输入环境、双屏热插拔与真实手机/网关联调，未完成之前不能放行。不要在用户正在工作的正式桌面发送模拟键鼠。
+
+### P0-A 增补｜动态状态文字、等待动效、计时 · 2026-12-27 02:59 -0800
+
+- 操控条按实际阶段显示「碧琪正在思考 / 调用工具 / 操作 / 找窗口 / 读取窗口 / 填写 / 核对结果 / 等待响应 / 复查」，失败、暂停立即停止忙碌效果。三个微光点只调整透明度；系统关闭动画时保持静态。非关键快速状态按 420ms 合并；单阶段持续 4 秒后显示已用秒数，满一分钟显示分:秒。浏览器和未开始整机操作的普通聊天不点亮提示。
+- motion2.log：63/63；regression-motion.log：210 项，208 通过，2 跳过。程序从现有 C# 原生绘制方法离屏输出 205 帧的 halo-activity.gif、上下对照 halo-preview.png；为合成示例时间线，不是用户桌面录像。新增验收 A16。
+- 此后补充了等待前台校验期间取消的保护、崩溃时只自动恢复一次暂停界面。下一步收集最终回归、对照数据和待验证项。
+
+### P0-B 复查｜等待可中断、继续不接受旧坐标 · 2026-12-27 02:55 -0800
+
+- 驱动重置会立即取消批次中的延时并释放执行占用。p0-wakeup.log 43/43，其中真实 WPF 编辑 20 轮，按钮测试在暂停后 1ms 内观察到旧批次已退出；立即恢复并重新读取，原定第二击没有补发。此 1ms 是控制器确认后的观测间隔，不是用户按下到响应的完整耗时。
+- 恢复后拒绝旧控件编号和无法对应新截图的坐标；附加禁止剪贴板菜单与可能切换窗口的组合键。回归发现中断回执缺少 unconfirmed，补回后 p0-resume2.log 69/69。接到新要求：正在工作和等待要有明确动效。下一步更新原生条并测试。
+
+### P1-B｜配置、指针回执与入口检查 · 2026-12-27 02:51 -0800
+
+- 新增 computer.control_profile，只读报告可用配置（不声称服务在线）。原生层仅反馈已验收的坐标；停靠清除位置。手机聚焦不再借用上一次 SDK 坐标，文档查询不重启第二只指针。提示层崩溃时先中断，稍后仅尝试恢复暂停按钮，不恢复任务。
+- 保存 Windows 流程需来自本会话最近 10 分钟内成功的步骤；输入值必须参数化；连续失败三次只读检查、不重放。补查 exec / run_tests / nodes / 网页预览命令中明显的系统输入调用。入口详见 ENTRIES.md，通用脚本和第三方软件不能据此宣称系统级隔离。
+- p1b-again.log：87 项通过，零跳过。合成控制覆盖了旧回执、暂停时切换、能力查询、连续失败和桌面与网页切换；未完成真人键鼠/多显示器复测。后续按 P2 整理本机基准与回归。
+
+### P1-A｜场景选择与真实内置浏览器内核 · 2026-12-27 02:45 -0800
+
+- 电脑和手机发起的任务共用选择提示，网页优先内置 app_browser；dates 按原文找有效日期与时间，links 只列可见入口。桌面 window_status 一次列窗、分别读状态，单个窗口缺失不丢其他结果；window_form 先检查全体字段，每次后续写入前重新绑定并核对，最后回读，不提交。拒绝同名、受保护、已有冲突内容。Windows 拒绝直接 launch_app：最小化启动不等于不会激活已有窗口。
+- 日志 p1a.log：92 项，91 通过，1 项 Unix socket 跳过。Windows 下使用独立 Chromium headless shell 1187 和本地测试页，实际验证只访问目标页、日期原文准确、只列公开链接，未点隐藏链接或下载；原有浏览器真实标签、人工交还测试也通过。修复旧测试在 Windows 上先删 Chromium 正占用目录的问题。并非运行了 Mac 或用户当前的客户端。
+- B03/B04 的变更、重名、跨站、敏感页等边界主要是合成回执；仍需完整客户端联调。下一步 P1-B 运行时能力与入口审查。
+
+### P0-B 第二段｜Windows 20 轮实机与原生按钮 · 2026-12-27 02:37 -0800
+
+- 扩展 tests/parallel-control-real.test.mjs；真实 WPF 测试窗口 B 进行 20 轮读取、后台填入不同值、点击按钮，逐次检查最终字段、点击计数和是否曾激活；独立合成编辑器 A 同期定时追加 65 次，内容与选区均正确。前台窗口、系统剪贴板序号和鼠标位置在本轮采样中各变化 0 次。A 是程序内模拟编辑，并非真人持续打字或移动系统鼠标，故 A07 仍保留实地复验。
+- 日志 native-20.log：20 轮全部通过，热执行中位 94.5 ms、P95 153 ms（本地窗口测试，不含网络或模型）。对本次创建的原生按钮窗口派发按钮抬起消息，暂停真实进行中的两步点击，提前恢复后等到原定时刻，第二次点击未发生，窗口计数精确为 23。没有动用户真实鼠标。
+- 下一步补充入口审计、暂停竞态和 P1 场景模板对照。
+
+### P0-B 第一段｜暂停、目标绑定、并发保护 · 2026-12-27 02:36 -0800
+
+- 两条自动桌面工具共用一个执行占用标记。批次保留单次模型调用，但逐步下发：每次写入前由原生 HUD 验证 PID、窗口句柄和当前前台窗口；正在使用的目标不写。暂停代次变化使余下步骤失效；旧流程填已有内容须核对 previous。继续后的成功回读按会话、调用编号、目标匹配。
+- 新增 parallel-control.test.mjs，guard3.log 7/7 通过。batchgate.log 18/18 通过，覆盖 WPF 实机。暂停按钮与网关联合实测、20 轮并发及边界加固仍待做。
+
+### P0-A 增补｜加宽四周光晕 · 2026-12-27 02:33 -0800
+
+- 按用户新增要求调整四边的渐变范围。在 1080p、100% 缩放下为 64 像素，原为 22 像素；限制最大覆盖范围，保持亮边 2 像素。存量窗口照常点击穿透。
+- p0a-width.log：9 项通过，原生位图抽样验证四个方向和内圈透明度。下一步继续 P0-B。
+
+### P0-A 指针生命周期 · 2026-12-27 02:31 -08:00
+
+- 实机先复现：旧 HUD 在时钟 0 毫秒报 missing pointer，两个新用例均失败，见 red-halo.log。已改 PinkieHalo.cs：初始停靠、持有中不空闲淡出、暂停冻结、恢复清旧位置、切窗停靠、实际绘制后才报告可见。同步 windows-halo.mjs 和 live-screen.mjs。
+- Windows PowerShell 5.1 编译真实分层窗口，用测试时钟走到 5 分钟，开关动画各一遍，经按钮自己的消息处理流程验证暂停/继续、退场、静止不重绘；负坐标及多 DPI 仅为几何测试。不是五分钟真实计时，也不是物理双屏实测。
+- halo-residency、windows-halo、live-screen、parallel-control-real 共 32 项通过（p0a.log）。接下来 P0-B：暂停代次、同目标复核、执行前严格检查和 20 轮并发实测。
+
+---
+
+## 1. 恢复时第一件事
+
+从下列目录读 `PLAN.md`、`ACCEPTANCE.md` 和本文件，不要从主目录旧分支重新开工。以最上面的最新记录为准，以下是计划阶段的历史检查点。
+
+```powershell
+Set-Location -LiteralPath 'F:\Projects\pinkie-wt\pc-duet-1227'
+git branch --show-current
+git rev-parse HEAD
+git status --short --untracked-files=all
+git diff --stat
+Get-Content -Raw -Encoding utf8 briefs/pc-duet-1227/PLAN.md
+Get-Content -Raw -Encoding utf8 briefs/pc-duet-1227/ACCEPTANCE.md
+Get-Content -Raw -Encoding utf8 briefs/pc-duet-1227/HANDOFF.md
+```
+
+- 隔离工作区：`F:\Projects\pinkie-wt\pc-duet-1227`；分支 `feat/pc-duet-1227`；基线 `93b6c36fa1eaeece8dbbf7cb9722be3b6fc0472d`，开工时的 origin/main。主仓库 `F:\Projects\super-pinkie` 检出的是历史分支，禁止在那里改、切换或清理。
+- **最初检查点的记录（现已变化）**，14 个已跟踪文件有变更，另有新模块 `parallel-control.mjs`、新实机测试 `parallel-control-real.test.mjs` 及计划目录。没有 commit、push、PR、合并或发版。不要 reset、clean、强制 checkout、丢掉未跟踪文件或盲目重放补丁。
+- 本地仅代码备份（含两个新代码文件，共 16 个文件）：`work/pc-duet-1227-source-checkpoint.patch`。已在当前工作区通过 `git apply --check --reverse` 的只检查模式。仅当工作区丢失时，先在相同基线新建空白工作区，用 `git apply --check` 确认后才考虑恢复。不要对现有工作区重复应用。计划文本另有 outputs 副本。
+- 读仓库 `AGENTS.md`、`docs/ARCHITECTURE.md`、`briefs/program-1120/CONCURRENCY.md`。恢复前复核正在发版及并行工作的文件认领。不要推送、合并或发版；正式应用、真实用户目录和网关 18789 不用于测试。
+- 工作目录是隔离环境，不是已安装客户端。不要以旧分支、源代码注释或假驱动的通过代替真实结果。
+
+## 2. 历史存档：最初检查点（非当前进度，勿按表中旧待办重做）
+
+以下服务文件相对 `services/mode-architecture/`。
+
+| 文件 | 检查点现状 | 下一步 |
+|---|---|---|
+| PinkieHalo.cs | 已写原生暂停/继续按钮和不激活窗口样式，C# 可编译；原静止淡出仍在 | **第一优先**：搜索 idlePtr、1980、located、SetPaused、reportVisible；首次停靠、无坐标常驻、暂停冻结、先绘制再确认 |
+| windows-halo.mjs | 已写 pause/resume、visible 管道、等待就绪和丢失保护 | 补断管、过期回执、连续暂停/恢复、不同持有者交错验证 |
+| live-screen.mjs | 驻留进程与任务的边框持有期分开，浏览器段释放同一会话，已写本地暂停和继续后读屏检查 | 当前 freshSessions 按会话而非目标，继续后需细化到窗口与代次；验证手动接管优先级 |
+| computer-tool.mjs、parallel-control.mjs | 已有限制前台/回退的初版；后台批次、window_form、window_status、窗口与字段核对、意图提示 | 复核所有参数形式，补直通和绕路入口审计；窗口状态、敏感字段、取消重试等负例不能省 |
+| desk.mjs、desk-win.mjs | Windows 写操作和保存的流程改走后台驱动；PowerShell 不再提供前台输入、聚焦和粘贴写入 | 缺驱动、旧流程、混合截图、切换目标、同窗并发补测；旧流程不可静默重放 |
+| app-browser.mjs、browser-performance.mjs、phone-playbooks.mjs | 内置浏览器优先与无焦点请求、dates / links 模板、手机和桌面场景提示初版 | 日期误匹配和可见链接需专测；真实内置宿主、浏览器切换与提示层联调未完成 |
+| setup.py、installer/macos/apply-theme.sh | 新共享模块加入安装清单 | 对照 Windows 打包产物与 macOS 兼容性；不动内核版本 |
+| tests/ | 适配 computer-tool、desk、phone-desk 旧样例；新增隔离 WPF 实机用例 | 新增 P0 行为回归。原样例的非法输入改为合法目标，不等于已充分验证拒绝逻辑 |
+
+**重要的已知反例**：旧 PowerShell 控件调用即使不移动真实鼠标，也曾让隔离 WPF 目标窗口被激活（`native6.log`）。不能把 UIAutomation 等同于不会抢焦点。已将写入改走后台 SDK；当前合成 WPF 窗口未激活。驱动对窗口标题实际返回字段是 `window_title`，不能只看 `title`。Windows 表单与不同 UI 框架的识别能力可能不同，需要分别验收。
+
+## 3. 历史存档：最初检查点的测试证据
+
+- 已重跑 20 个测试文件：**160 项，157 通过、0 失败、3 跳过**。跳过的是 Unix socket、真实隔离 Chromium 和 macOS 重连。日志 `work\checkpoint.log`。
+- 另跑一个原生 Windows 实机测试：**1 通过**，用仓库锁定的 @trycua/cua-driver 0.85.0 和本地合成 WPF 窗口，验证 window_form、后台批次、保存按钮计数、后台流程回放、未激活合成窗口以及任务后空闲驱动不保持边框。日志 `work\checkpoint-native.log`。
+- `git diff --check` 通过。新文件不在普通 git diff 中；打包、提交前单独核对。
+- **没有验证**真实用户持续打字并发、所有第三方软件、真实暂停按钮中断长任务、静止指针常驻、跨显示器、真实手机观看、全部模板、实际提速、全量打包和当前正式客户端。不可写成已验证。
+
+## 4. 隔离复测命令
+
+最终复测以 REPORT.md 及附件中的 REPLAY.md 为准。核心测试名称如下（在下面的隔离环境配置后执行）：
+
+```powershell
+$env:PINKIE_PARALLEL_TEST_ROOT="$w\drv\package.json"
+$env:PLAYWRIGHT_BROWSERS_PATH="$w\pw\isolated"
+$env:PINKIE_TEST_MAC_RUNTIME="$w\pw"
+$names='computer-tool desk live-screen windows-halo phone-work phone-desk phone-memory phone-profile mac-browser-performance app-browser-windows-fallback app-browser-windows-endpoint browser-fast browser-first-frame browser-memory browser-pointer mac-browser-desk mac-browser-recovery app-browser-abort-stop-reject app-browser-serve-stop-tree-b86 code-health-ratchet halo-residency parallel-control parallel-control-real parallel-browser-real artifacts-project installers-skip-migrated macos-build-ships-installer-deps'.Split(' ')
+$files=@($names | ForEach-Object { "tests/$_.test.mjs" })
+node --test --test-concurrency=3 $files
+```
+
+下方为最初检查点的复测方法，保留用于回溯。
+
+仅在本工作区运行，使用原有隔离驱动。不要运行会在用户正常桌面合成真实键鼠动作的其他实机测试。无须新装正式应用。
+
+```powershell
+Set-Location -LiteralPath 'F:\Projects\pinkie-wt\pc-duet-1227'
+$w=Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Codex\2026-12-27\new-chat\work'
+$env:TEMP=$env:TMP=$w
+$env:HOME=$env:USERPROFILE="$w\user"
+$env:APPDATA="$w\user\AppData\Roaming"
+$env:LOCALAPPDATA="$w\user\AppData\Local"
+$env:OPENCLAW_STATE_DIR=$env:PINKIE_STATE_ROOT="$w\user\state"
+$env:OPENCLAW_HOME="$w\user"
+$names=@(
+  'computer-tool'
+  'desk'
+  'live-screen'
+  'windows-halo'
+  'phone-work'
+  'phone-desk'
+  'phone-memory'
+  'phone-profile'
+  'mac-browser-performance'
+  'app-browser-windows-fallback'
+  'app-browser-windows-endpoint'
+  'browser-fast'
+  'browser-first-frame'
+  'browser-memory'
+  'browser-pointer'
+  'mac-browser-desk'
+  'mac-browser-recovery'
+  'app-browser-abort-stop-reject'
+  'app-browser-serve-stop-tree-b86'
+  'code-health-ratchet'
+)
+$files=$names | ForEach-Object { "tests/$_.test.mjs" }
+node --test --test-concurrency=3 @files *> "$w\recheck.log"
+if ($LASTEXITCODE -ne 0) { throw '先查 recheck.log' }
+$env:PINKIE_PARALLEL_TEST_ROOT="$w\drv\package.json"
+if (!(Test-Path $env:PINKIE_PARALLEL_TEST_ROOT)) { throw '缺少隔离驱动，不能把 skip 算成实测' }
+node --test tests/parallel-control-real.test.mjs *> "$w\recheck-native.log"
+if ($LASTEXITCODE -ne 0) { throw '先查 recheck-native.log' }
+Get-Content "$w\recheck.log","$w\recheck-native.log" | Select-String 'pass|fail|skipped'
+git diff --check
+```
+
+## 5. 每次停工前更新
+
+保存：最近完成的验收编号、变更文件、最后成功命令、失败样例、下一步具体到函数和断言、本地提交或补丁、是否有正在跑的进程。每次恢复先看接力卡，再以工作区实际内容为准。当前没有需要等待的测试任务。

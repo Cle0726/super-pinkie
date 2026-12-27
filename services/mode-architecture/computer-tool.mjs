@@ -5,7 +5,10 @@ import fs from 'node:fs';
 import {prepareComputerSave} from './artifacts.mjs';
 import path from 'node:path';
 import {resolveGatewayCliEntry, runProcess} from './mode-constants.mjs';
+import {withDesktopLease, parallelArgs, PARALLEL_NOTICE, windowForm, windowStatus} from './parallel-control.mjs';
 import {startWorker} from './live-screen.mjs';
+import {agentHalo} from './windows-halo.mjs';
+import {appBrowserAvailable} from './app-browser.mjs';
 import {runtimeDist} from './session-titles.mjs';
 
 function computerToolResult(value, isError = false) {
@@ -24,20 +27,24 @@ export function windowsDriver(slot = globalThis) {
   if (slot[SLOT] !== undefined) return slot[SLOT];
   const dist = runtimeDist(resolveGatewayCliEntry()), root = dist && path.join(dist, '..', 'package.json');
   // 控件编号只在同一个进程里有效，所以留久一点再退出。
-  return slot[SLOT] = root && fs.existsSync(path.join(dist, '..', 'node_modules', '@trycua', 'cua-driver')) ? startWorker({root, pointer: true, idleMs: 15 * 60_000}) : null;
+  return slot[SLOT] = root && fs.existsSync(path.join(dist, '..', 'node_modules', '@trycua', 'cua-driver')) ? startWorker({root, pointer: true, holdBetweenCalls: false, idleMs: 15 * 60_000}) : null;
 }
 // 用户从手机上接管时，正在做的一串动作马上停。
 export const interruptComputer = (slot = globalThis) => slot[SLOT]?.stop('用户接管了电脑，这串动作停在中间。等交还后重新看画面再继续。');
 
 const WINDOWS_GUIDE = [
-  '像人一样操作这台 Windows 电脑上的任何软件：看窗口和屏幕、点按、打字、滚动、拖动、开关软件。默认在后台做，不抢用户的鼠标和焦点。',
-  '怎么又快又准：',
+  '操作这台 Windows 电脑上已经打开、支持后台动作的软件：查看、点按、打字、滚动、拖动。不抢用户的鼠标和焦点。',
+  PARALLEL_NOTICE,
+  '只在能力不确定时用 control_profile 检查驱动、提示层和内置浏览器配置，不读屏、不唤醒软件。',
+  '网页任务走 app_browser；对桌面写入必须给 pid、window_id，delivery_mode 只能是 background。',
   '1. 已知完整窗口标题时直接 get_window_state {window_title:"完整标题"}，自动定位唯一窗口并返回 pid、window_id 和控件，默认不带图；找不到或重名再用 list_windows。',
   '2. get_window_state {pid, window_id, query?} 看控件和截图。每个控件一行，编号是 "<snapshot_id>:<行号>"，填到 element_token。再看同一个窗口加 since:"latest"，只回变化。',
-  '3. 已经知道的动作放进一次 run_steps，直接调用无需先 describe_tool：arguments 传 {pid, window_id, steps:[{tool:"set_value", args:{element_token:"...", value:"..."}}, {tool:"click", args:{element_token:"..."}}], observe:{}}，一轮做完并带回结果；要循环或判断用 run_script。不要一步一轮。',
+  '3. 已经知道的动作放进一次 run_steps，直接调用无需先 describe_tool：arguments 传 {pid, window_id, steps:[{tool:"set_value", args:{element_token:"...", value:"..."}}, {tool:"click", args:{element_token:"..."}}], observe:{}}，一轮做完并带回结果。不要一步一轮。',
   '   有明确的结果提示时，在 run_steps 的 arguments 填 expect_label（预期出现的完整新状态文本，非输入值），并带 pid、window_id；若已返回「已确认预期状态文字」及/或文件更新回执，即已完成主机核验，直接回复用户，无需再额外截图重读。未验证不代表失败，先核实，切勿重复提交。',
-  '4. 控件列表里没有的（游戏、画布、自绘界面）才按坐标：窗口用 get_window_state 截图里的 x、y；整个屏幕用 get_desktop_state，动作带 target:{kind:"desktop",display_id:"primary"} 和 delivery_mode:"foreground"。',
-  '5. 后台做不了（background_unavailable）再改 delivery_mode:"foreground"，会短暂占用鼠标。关键步骤后用 verify_state 或再看一眼确认。',
+  '进度模板 window_status：window_titles 传 1–4 个完整窗口标题，一次只读提取状态文字，找不到或有重名不猜。',
+  '填表模板 window_form：传入已核对的 pid、window_id、window_title 和 fields:[{name:"标题",value:"草稿"}]。精确定位空白 Edit，批量填写并回读；不覆盖已有内容，不提交，不能用于密码。',
+  '4. 只操作已核对窗口内的控件或窗口截图坐标，禁止 target:desktop、前台回退、run_script、切换焦点、系统剪贴板。不主动启动软件，未打开时请用户先打开。',
+  '5. 如果 background_unavailable，停下向用户说明。只读刷新可以核对是否已经生效，不重放已经执行的步骤。',
   '参数不确定时用 describe_tool（动作名放 arguments.name），全部动作用 list_tools，详细用法用 get_guide。',
   '哪些步骤要先问用户，按系统提示里的【授权】来；密码和验证码让用户自己输。',
 ].join('\n');
@@ -63,6 +70,11 @@ export function compactTree(tree) {
 
 async function runWindows(driver, action, args, timeoutMs, signal, update) {
   const end = Date.now()+timeoutMs;
+  if (action==='window_status') return computerToolResult(await windowStatus(driver,args,end,signal));
+  if (action==='window_form') return computerToolResult(await windowForm(driver,args,end,signal,(stage,text)=>{
+    driver.activity?.(stage==='executing'?'typing':stage);
+    progress(update,stage,text);
+  }));
   let prefix='', matchedTitle;
   if(action==='get_window_state' && args.window_title!==undefined) {
     // Bind a text-only read to one exact window. Do not select a foreground,
@@ -99,11 +111,22 @@ async function runWindows(driver, action, args, timeoutMs, signal, update) {
   if (action==='run_steps' && args.observe && typeof args.observe==='object' && args.observe.include_screenshot===undefined) {
     args={...args, observe:{include_screenshot:false, ...args.observe}};
   }
+  args=parallelArgs(action,args);
   if (signal?.aborted) throw Error('已取消，未执行。');
   if (action==='run_steps') progress(update,'executing','正在操作电脑…');
-  const {text = '', data, images = [], isError} = await driver.run({op: 'tool', tool: action, args}, {timeoutMs});
+  const {text = '', data, images = [], isError:failed} = await driver.run({op: 'tool', tool: action, args}, {timeoutMs});
+  const isError = failed || (action==='run_steps' && Array.isArray(data?.steps) &&
+    (data.steps.length!==args.steps.length || data.steps.some(step=>step?.ok!==true)));
+  if (isError && /background_unavailable|use foreground|foreground delivery/i.test(text)) {
+    return computerToolResult({ok:false,action,error:'background_unavailable：当前控件不支持后台操作。'+PARALLEL_NOTICE+' 批量操作可能部分生效，只读核实，不重复执行。',
+      completed:data?.steps?.filter(step=>step.ok).length},true);
+  }
+  const verifiedTarget=action==='get_window_state' && !isError && Number.isSafeInteger(data?.pid) &&
+    data.pid===args.pid && data.window_id===args.window_id && Number.isSafeInteger(data.window_id) &&
+    (data.tree_markdown || images.length) ? {pid:data.pid,window_id:data.window_id,title:data.window_title??data.title,
+      snapshot:data.snapshot_id,capture:images.length ? data.capture_id : undefined} : undefined;
   if(prefix && !isError && (data?.pid!==args.pid || data?.window_id!==args.window_id ||
-      (typeof data.title==='string' && data.title!==matchedTitle)))
+      (typeof (data.window_title??data.title)==='string' && (data.window_title??data.title)!==matchedTitle)))
     throw Error('窗口已变化，忽略此次读取，请重新核对窗口。');
   // 说明文字是写给模型看的；控件列表不在里面时补上（裁掉无索引空壳行省 token），都没有就给原始数据。
   const rawTree = typeof data?.tree_markdown === 'string' && !text.includes(data.tree_markdown.slice(0, 200)) ? compactTree(data.tree_markdown) : '';
@@ -111,6 +134,7 @@ async function runWindows(driver, action, args, timeoutMs, signal, update) {
   if (label!==undefined) {
     // Only an exact, static Text label in the same fresh window counts. Never inspect the command echo.
     let matched=false;
+    driver.activity?.('verifying');
     progress(update,'verifying','正在核对窗口结果…');
     if (!signal?.aborted && end-Date.now()>100) {
       try {
@@ -132,13 +156,13 @@ async function runWindows(driver, action, args, timeoutMs, signal, update) {
     return {content:[{type:'text',text:notice+'\n'+body}, ...images.map(image=>({type:'image',data:image.data,mimeType:image.mimeType}))],
       details:{action,verification:matched?'label_seen':'unconfirmed'},isError:Boolean(isError)};
   }
-  return {content: [{type: 'text', text: prefix+body}, ...images.map(image => ({type: 'image', data: image.data, mimeType: image.mimeType}))], details: {action, ...(isError ? {error: text} : {})}, isError: Boolean(isError)};
+  return {content: [{type: 'text', text: prefix+body}, ...images.map(image => ({type: 'image', data: image.data, mimeType: image.mimeType}))], details: {action, ...(verifiedTarget?{observed:verifiedTarget}:{}), ...(isError ? {error: text} : {})}, isError: Boolean(isError)};
 }
 
 function cuaEndpoint(environment = process.env) {
   const raw = String(environment.OPENCLAW_CUA_DRIVER_ENDPOINT || '').trim();
   // 走到这里说明这台 Windows 没带执行器组件；别让碧琪以为稍后会连上而反复重试。
-  if (!raw && process.platform === 'win32') throw new Error('这台 Windows 电脑上没有 computer 桌面执行器，不要重试它。操控软件改用 computer_flow：按名字找窗口和控件、一次连做多步，不用现写脚本。');
+  if (!raw && process.platform === 'win32') throw new Error('这台 Windows 电脑上没有 computer 桌面执行器，不要重试它。computer_flow 仅可只读查看窗口与控件，不执行写入。');
   if (!raw) throw new Error('C.le. 桌面执行器尚未连接，App 会自动重连；请稍后重试当前操作');
   let endpoint;
   try {
@@ -167,7 +191,7 @@ export function createCuaComputerTool(
   return {
     name: 'computer',
     label: '电脑操控',
-    description: driver ? WINDOWS_GUIDE : '通过 C.le. App 自带的本机桌面执行器查看并操控电脑。没有模式级文件、应用或命令限制。action 直接填写 CuaDriver 动作名；不确定参数时先用 list_tools，查看单个动作结构时用 describe_tool，并把动作名放在 arguments.name。常用动作有 get_desktop_state、get_window_state、list_apps、list_windows、click、double_click、right_click、scroll、drag、type_text、press_key、hotkey、launch_app、kill_app、set_window_frame、browser_prepare、get_browser_state、browser_click、browser_type、browser_navigate。',
+    description: driver ? WINDOWS_GUIDE : process.platform==='win32' ? '本机未发现后台执行器。网页使用 app_browser，桌面仅可通过 computer_flow 只读查看。'+PARALLEL_NOTICE : '通过 C.le. App 自带的本机桌面执行器查看并操控电脑。没有模式级文件、应用或命令限制。action 直接填写 CuaDriver 动作名；不确定参数时先用 list_tools，查看单个动作结构时用 describe_tool，并把动作名放在 arguments.name。常用动作有 get_desktop_state、get_window_state、list_apps、list_windows、click、double_click、right_click、scroll、drag、type_text、press_key、hotkey、launch_app、kill_app、set_window_frame、browser_prepare、get_browser_state、browser_click、browser_type、browser_navigate。',
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -182,11 +206,24 @@ export function createCuaComputerTool(
       try {
         const action = String(params.action || '').trim();
         if (!action) throw new Error('action 不能为空');
+        if (action==='control_profile') {
+          // Local presence only: a configured endpoint is not proof of liveness.
+          const windows=Boolean(driver) || process.platform==='win32';
+          return computerToolResult({action,platform:process.platform,
+            embeddedBrowser:appBrowserAvailable(environment)?'configured':'not_configured',
+            browserDesk:environment.PINKIE_BROWSER_DESK==='1',
+            ...(windows?{desktop:driver?'background_only':'read_only',
+              halo:agentHalo.paused?'paused':agentHalo.ready?'ready':'not_ready',
+              templates:driver?['window_status','window_form']:[],
+              note:'仅检查本机配置，不代表目标可操作。网页用 app_browser；桌面按需检查控件，不支持后台就停下。'}:
+              {desktop:'not_verified'})});
+        }
         const timeout = Math.min(600_000, Number(params.timeout_ms) || (driver ? 120_000 : 300_000));
         const deadline = Date.now() + timeout;
         const probe = prepareComputerSave(params, context?.workspaceDir);
         async function finish(result) {
           if (!probe || result.isError) return result;
+          driver?.activity?.('verifying');
           progress(onUpdate, 'checking_file', '正在核对保存的文件…');
           const saveStamp = await probe(deadline, signal);
           const note = saveStamp
@@ -195,8 +232,12 @@ export function createCuaComputerTool(
           return {...result, content:[{type:'text',text:note}, ...result.content],
             details:{...result.details,saveStamp,saveState:saveStamp?'changed':'unconfirmed'}};
         }
-        if (driver) return finish(await runWindows(driver, action, params.arguments || {}, timeout, signal, onUpdate));
+        if (driver) {
+          const result=await withDesktopLease(driver,signal,scoped=>runWindows(scoped,action,params.arguments || {},timeout,signal,onUpdate));
+          return await finish(result);
+        }
         const {binaryPath, socketPath} = cuaEndpoint(environment);
+        if (process.platform === 'win32' && !['list_tools','describe_tool','check_permissions'].includes(action)) throw Error('未连接可验证的后台执行器。'+PARALLEL_NOTICE);
         let args;
         if (action === 'list_tools') {
           args = ['list-tools', '--socket', socketPath];
@@ -225,7 +266,9 @@ export function createCuaComputerTool(
           error?.stdout,
           error?.stderr,
         ].filter(Boolean).map(String).join('\n').trim();
-        return computerToolResult({ok: false, error: message || '桌面执行器调用失败'}, true);
+        return computerToolResult({ok: false, error: message || '桌面执行器调用失败',
+          ...(params.arguments?.expect_label!==undefined ? {verification:'unconfirmed'} : {}),
+          ...(params.outputFile ? {saveState:'unconfirmed'} : {})}, true);
       }
     },
   };

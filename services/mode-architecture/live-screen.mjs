@@ -7,6 +7,7 @@
 //
 // 接管期间碧琪的桌面操作停在原地等，交还后要先重新看画面，不会照着旧画面接着点。
 import {agentHalo} from './windows-halo.mjs';
+import {parallelArgs,inputCommand,PARALLEL_NOTICE} from './parallel-control.mjs';
 import {fork} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -14,7 +15,7 @@ import {fileURLToPath} from 'node:url';
 const SLOT = Symbol.for('pinkie.liveScreen');
 export const DESKTOP_TOOLS = new Set(['computer', 'computer_flow']);
 export const LIVE_TOOLS = new Set(['computer', 'computer_flow', 'app_browser']);
-const LOOKING = new Set(['get_desktop_state', 'get_window_state', 'list_windows', 'list_apps', 'list_tools', 'describe_tool', 'get_screen_size', 'get_cursor_position', 'get_guide', 'verify_state', 'zoom']);
+const LOOKING = new Set(['get_desktop_state', 'get_window_state', 'list_windows', 'list_apps', 'list_tools', 'describe_tool', 'get_screen_size', 'get_cursor_position', 'window_status', 'control_profile', 'get_guide', 'verify_state', 'zoom']);
 const BROWSER_LOOKING = new Set(['status', 'snapshot', 'screenshot', 'locate', 'read', 'recipes', 'serve_logs']);
 const HANDED_BACK = '用户刚接管过电脑，现在已经交还。画面可能变了：先重新看一眼屏幕，再决定下一步，不要照着之前的画面继续。';
 const LEFT = '用户接管电脑后离开了，还没有交还。不要继续操作电脑；停下来，告诉用户做到了哪一步。';
@@ -22,6 +23,18 @@ const KEY = /^(?:[a-z0-9]|f(?:[1-9]|1[0-2])|ctrl|shift|alt|win|cmd|enter|tab|esc
 
 const plain = message => Object.assign(new Error(message), {plain: true});
 const clamp = (value, low, high, fallback) => (Number.isFinite(value) ? Math.min(high, Math.max(low, Math.round(value))) : fallback);
+
+function activityFor(tool, params) {
+  if (tool==='computer_flow') {
+    const op=params.steps?.[0]?.op;
+    return op==='wait' ? 'waiting' : op==='ui_set' ? 'typing' : 'locating';
+  }
+  const action=params.action;
+  if (action==='list_windows' || action==='window_form' || params.arguments?.window_title) return 'locating';
+  if (['verify_state','window_status'].includes(action)) return 'verifying';
+  if (['type_text','set_value'].includes(action)) return 'typing';
+  return LOOKING.has(action)?'reading':'executing';
+}
 
 function stepSummary(tool, params = {}) {
   const clean = value => String(value || '').replace(/\s+/g, ' ').trim().slice(0, 24);
@@ -44,6 +57,8 @@ function stepSummary(tool, params = {}) {
     if (action === 'run_steps' && Array.isArray(args.steps) && args.steps.length) return `连做 ${args.steps.length} 步`;
     if (action === 'launch_app' && args.name) return `打开 ${clean(args.name)}`;
     if (action === 'get_window_state' || action === 'get_desktop_state') return '查看画面';
+    if (action === 'window_status') return '核对窗口进度';
+    if (action === 'window_form') return '填写并核对空白字段';
     if (action === 'verify_state') return '核验结果';
     if (action === 'click' || action === 'double_click') return '点击控件';
     if (action === 'type_text') return '输入文字';
@@ -97,9 +112,16 @@ export function parseInput(params = {}) {
 
 // 懒启动，闲下来就退出；意外退出时把等着的请求都报错，下次再起。
 let driverSeq = 0;
-export function startWorker({root, pointer = false, halo = agentHalo, idleMs = 60_000, timeoutMs = 20_000, forkImpl = fork}) {
+export function startWorker({root, pointer = false, halo = agentHalo, holdBetweenCalls = true, idleMs = 60_000, timeoutMs = 20_000, forkImpl = fork}) {
   let child = null, idle = null, next = 1, driverKey = '';
   const waiting = new Map();
+  let pointerWindow='', epoch=0, interrupted=new AbortController();
+  function invalidateWorker() {
+    epoch++;
+    const previous=interrupted;
+    interrupted=new AbortController();
+    previous.abort();
+  }
   const holdDriver = () => {
     if (!pointer || !child) return false;
     if (!driverKey) driverKey = `worker-driver:${++driverSeq}`;
@@ -110,6 +132,7 @@ export function startWorker({root, pointer = false, halo = agentHalo, idleMs = 6
   const releaseDriver = ({immediate = false} = {}) => {
     const key = driverKey;
     driverKey = '';
+    if (immediate) pointerWindow='';
     if (immediate) {
       if (pointer) halo.cue('stop');
     } else if (key) {
@@ -117,7 +140,7 @@ export function startWorker({root, pointer = false, halo = agentHalo, idleMs = 6
     }
   };
   const drop = message => { for (const job of waiting.values()) { clearTimeout(job.timer); job.reject(plain(message)); } waiting.clear(); };
-  function stop(reason = '画面已停止', {immediate = true} = {}) { clearTimeout(idle); const old = child; child = null; drop(reason); releaseDriver({immediate}); old?.kill(); }
+  function stop(reason = '画面已停止', {immediate = true} = {}) { invalidateWorker(); clearTimeout(idle); const old = child; child = null; drop(reason); releaseDriver({immediate}); old?.kill(); }
   function open() {
     const proc = child = forkImpl(path.join(path.dirname(fileURLToPath(import.meta.url)), 'live-worker.mjs'), [], {
       env: {...process.env, PINKIE_LIVE_ROOT: root, PINKIE_LIVE_POINTER: pointer ? '1' : '', CUA_DRIVER_RS_TELEMETRY_ENABLED: 'false', CUA_DRIVER_RS_UPDATE_CHECK: 'false'}, execArgv: [], stdio: ['ignore', 'ignore', pointer ? 'inherit' : 'ignore', 'ipc'], windowsHide: true});
@@ -132,49 +155,129 @@ export function startWorker({root, pointer = false, halo = agentHalo, idleMs = 6
         return;
       }
       waiting.delete(id); clearTimeout(job.timer);
+      if (!holdBetweenCalls && !waiting.size) releaseDriver();
       if (error) job.reject(Object.assign(plain(error.message), {code: error.code})); else job.resolve(result);
     });
-    const gone = () => { if (child === proc) { child = null; drop('画面组件意外退出，请重试。'); releaseDriver({immediate: false}); } };
+    const gone = () => { if (child === proc) { invalidateWorker(); child = null; drop('画面组件意外退出，请重试。'); releaseDriver({immediate: false}); } };
     proc.on('exit', gone); proc.on('error', gone);
   }
-  function run(job, {timeoutMs: limit = timeoutMs} = {}) {
+  async function run(job, {timeoutMs: limit = timeoutMs, signal} = {}) {
+    if (signal?.aborted) throw plain('操作已取消。');
+    const needsHalo = pointer && job.op === 'tool' && !['list_tools','describe_tool','get_guide'].includes(job.tool);
+    if (needsHalo && !holdBetweenCalls) job={...job,args:parallelArgs(job.tool,job.args||{})};
+    if (needsHalo && halo.paused) throw plain('碧琪已暂停操控，请在电脑上点继续。');
     if (!child) open();
     clearTimeout(idle); idle = setTimeout(() => stop('画面已停止', {immediate: false}), idleMs + limit); idle.unref?.();
+    const useHalo = needsHalo && holdDriver();
+    if (needsHalo && !holdBetweenCalls) {
+      const proc=child, start=Date.now();
+      const visible=useHalo && await halo.whenVisible(Math.min(9000,limit));
+      const writing=job.args.delivery_mode==='background';
+      const free=!writing || (visible && !signal?.aborted && await halo.backgroundTarget(job.args,Math.max(1,limit-(Date.now()-start))));
+      limit-=Date.now()-start;
+      if (!visible || !free || halo.paused || proc!==child || signal?.aborted || limit<=0) {
+        if (proc===child && !waiting.size) releaseDriver();
+        if (signal?.aborted) throw plain('操作已取消，未发送这一步。');
+        if (visible && !free) throw plain('目标正在前台使用、已经变化或无法核验。未执行这一步，不抢用户的窗口，请只读核对。');
+        throw plain('操控已暂停或提示边框未就绪，本次未执行。请在电脑上核对后再继续。');
+      }
+    }
     return new Promise((resolve, reject) => {
       const id = next++;
-      const useHalo = pointer && job.op === 'tool' && holdDriver();
+      if (useHalo && !holdBetweenCalls && job.args?.window_id && job.args.pid) {
+        const target=job.args.pid+':'+job.args.window_id;
+        if (pointerWindow && target!==pointerWindow) halo.cue('dock');
+        pointerWindow=target;
+      }
       const entry = {resolve, reject, timer: null};
       entry.timer = setTimeout(() => { waiting.delete(id); reject(plain('电脑没有及时响应')); stop(); }, limit);
       waiting.set(id, entry);
-      child.send({id, ...job, ...(useHalo ? {useHalo:true} : {})}, error => { if (error && waiting.delete(id)) { clearTimeout(entry.timer); reject(plain('画面组件没有启动')); } });
+      child.send({id, ...job, ...(useHalo ? {useHalo:true} : {})}, error => { if (error && waiting.delete(id)) { clearTimeout(entry.timer); if (!holdBetweenCalls && !waiting.size) releaseDriver(); reject(plain('画面组件没有启动')); } });
     });
   }
-  return {run, stop};
+  return {run, stop, activity:stage=>{ if (pointer) halo.activity?.(stage); }, get epoch(){return epoch;}, get interruption(){return interrupted.signal;}};
 }
 
 export function createLiveScreen({worker, pointer = async () => null, browserShot = null, allowed = () => true, interrupt = () => {}, halo = null, now = Date.now, pollMs = 300, silentMs = 5 * 60_000}) {
   let generation = 0, rev = 1, control = null, staleAt = 0, working = null, watchers = new Set();
   const views = new Map();   // 尺寸 + 画面来源 → 最近一帧
-  const heldSessions = new Set();
+  const heldSessions = new Set(), auxiliaryCalls=new Map();
+  let localPause = Boolean(halo?.paused), pauseEpoch=0;
+  const pendingRefresh=new Set(), observations=new Map(), pendingReads=new Map();
+  const pair=arg=>Number.isSafeInteger(arg?.pid) && Number.isSafeInteger(arg?.window_id) && arg.pid>0 && arg.window_id>0 ?
+    arg.pid+':'+arg.window_id : '';
+  const invalidate=()=>{
+    pauseEpoch++;
+    for (const key of heldSessions) pendingRefresh.add(key);
+    observations.clear();
+    pendingReads.clear();
+    auxiliaryCalls.clear();
+  };
+  const sessionId=session=>'live-session:'+(session||'default');
+  const hasRead=(tool,params,session)=>{
+    const seen=observations.get(session);
+    if (!seen) return false;
+    if (tool==='computer') {
+      const latest=seen.get(pair(params.arguments));
+      if (!latest) return false;
+      const fresh=args=>{
+        if (!args || typeof args!=='object') return false;
+        if (args.element_token!==undefined && (!latest.snapshot ||
+            !String(args.element_token).startsWith(latest.snapshot+':'))) return false;
+        if (['x','y','from_x','from_y','to_x','to_y','from_zoom','capture_id'].some(k=>args[k]!==undefined))
+          return latest.capture!=null && args.capture_id===latest.capture && !args.from_zoom;
+        return true;
+      };
+      if (!fresh(params.arguments)) return false;
+      if (params.action!=='run_steps') return true;
+      try {
+        const {expect_label,...batch}=params.arguments;
+        return parallelArgs('run_steps',batch).steps.every(step=>!step.tool || fresh(step.args));
+      } catch { return false; }
+    }
+    if ((params.do??'run')!=='run' || !Array.isArray(params.steps)) return false;
+    // A saved batch can contain different targets, so don't blindly resume it.
+    return params.steps.every(s=>s && (['ui','windows','wait','wait_window'].includes(s.op) ||
+      ['ui_click','ui_set'].includes(s.op) && [...seen.values()].some(o=>o.title===s.window)));
+  };
+  const pausedReason='电脑上已暂停碧琪操控。不要继续操作，等待用户点击「继续」后重新读取窗口。';
+  const readAgain='刚刚暂停过，先重新查看目标窗口和控件，使用新控件编号，不沿用旧坐标，核对结果后再继续。';
+  const desktopRead=(tool,params)=>tool==='computer'
+    ? params?.action==='get_window_state'
+    : tool==='computer_flow' && (params?.do??'run')==='run' && Array.isArray(params.steps) &&
+      params.steps.length>0 && params.steps.every(s=>['windows','ui','screenshot'].includes(s?.op)) &&
+      params.steps.some(s=>['ui','screenshot'].includes(s.op));
   const holdSession = session => {
     const key = `live-session:${session || 'default'}`;
     heldSessions.add(key);
     halo?.acquire?.(key);
   };
   const releaseSession = session => {
+    auxiliaryCalls.delete(session);
     const key = `live-session:${session || 'default'}`;
     if (heldSessions.delete(key)) halo?.release?.(key);
   };
   const clearHalo = () => {
+    auxiliaryCalls.clear();
     for (const key of heldSessions) halo?.release?.(key);
     heldSessions.clear();
     halo?.cue?.('stop');
   };
   const changed = () => { rev += 1; const list = watchers; watchers = new Set(); for (const wake of list) wake(); };
+  halo?.onControl?.(value=>{
+    localPause=value;
+    if (value) {
+      invalidate();
+      heldSessions.clear();
+      if (DESKTOP_TOOLS.has(working?.tool)) working=null;
+      interrupt();
+    }
+    changed();
+  });
   const nextChange = ms => new Promise(resolve => { const done = () => { clearTimeout(timer); watchers.delete(done); resolve(); }; const timer = setTimeout(done, Math.max(0, ms)); watchers.add(done); });
   const expired = () => control && now() - control.seen > silentMs;
   const check = () => { if (!allowed()) throw plain('这台电脑没有开放画面，请在电脑上打开「手机连接」。'); };
-  const state = who => ({rev, available: allowed(), working: working && {tool: working.tool, session: working.session, since: working.since, source: working.target?.kind || 'desktop', ...(working.step ? {step: working.step} : {})},
+  const state = who => ({rev, ...(localPause ? {paused:true} : {}), available: allowed(), working: working && {tool: working.tool, session: working.session, since: working.since, source: working.target?.kind || 'desktop', ...(working.step ? {step: working.step} : {})},
     control: control && {mine: control.who === who, name: control.name, since: control.since}});
 
   async function status(params, {who}) {
@@ -203,7 +306,11 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
       checkGeneration(epoch);
       if (pngBase64) return worker.run({op: 'encode', pngBase64, maxEdge, quality, seen, source: 'browser'});
     }
-    const spot = working && !working.ended ? await pointer().catch(() => null) : null;
+    // The layered desktop already contains the HUD. For cropped frames
+    // only use a position the renderer accepted for this desktop session.
+    const active=DESKTOP_TOOLS.has(working?.tool) && !control && !localPause &&
+      (!working.ended || heldSessions.has(sessionId(working.session)));
+    const spot = !active ? null : halo && 'position' in halo ? halo.position : await pointer().catch(() => null);
     checkGeneration(epoch);
     const win = surface.kind === 'window' ? {pid: surface.pid, window_id: surface.window_id} : undefined;
     return worker.run({op: 'frame', maxEdge, quality, seen, ...(win ? {window: win} : {}), ...(spot ? {pointer: spot} : {})});
@@ -239,10 +346,14 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
     if (params.action === 'take') {
       check();
       if (control && control.who !== who && !expired()) throw plain(`「${control.name}」正在接管这台电脑。`);
-      if (control?.who !== who) { control = {who, name, since: now(), seen: now(), used: false}; clearHalo(); interrupt(); changed(); }
+      if (control?.who !== who) {
+        control = {who, name, since: now(), seen: now(), used: false};
+        if (halo?.onControl) invalidate();
+        clearHalo(); interrupt(); halo?.manual?.(true); changed();
+      }
     } else if (params.action === 'release') {
       if (control && control.who !== who) throw plain('电脑不在你手上。');
-      if (control) { staleAt = control.used ? now() : 0; control = null; changed(); }
+      if (control) { staleAt = control.used ? now() : 0; control = null; halo?.manual?.(false); changed(); }
     } else throw plain('action 要写 take 或 release');
     return state(who);
   }
@@ -257,36 +368,88 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
   }
 
   // 碧琪要动电脑或内置浏览器时先过这里。返回要拦下的理由，或 undefined 放行。
-  async function gate(tool, params = {}, session = '') {
-    if (!LIVE_TOOLS.has(tool)) return undefined;
+  async function gate(tool, params = {}, session = '', callId='') {
+    if (inputCommand(tool,params)) return PARALLEL_NOTICE;
+    if (!LIVE_TOOLS.has(tool)) {
+      // Only a session already showing desktop controls may announce a
+      // helper tool. No HUD for an ordinary chat, a browser or another user.
+      if (tool && !control && !localPause && heldSessions.has(sessionId(session)) &&
+          (!working || (working.ended && working.session===session))) {
+        const calls=auxiliaryCalls.get(session)||new Set();
+        calls.add(callId || tool);
+        auxiliaryCalls.set(session,calls);
+        halo?.activity?.('calling');
+      }
+      return undefined;
+    }
     let waited = false;
     while (control) {
-      if (expired()) { control = null; staleAt = 0; changed(); return LEFT; }
+      if (expired()) { control = null; staleAt = 0; halo?.manual?.(false); changed(); return LEFT; }
       waited = true;
       await nextChange(Math.min(30_000, control.seen + silentMs - now() + 1));
+    }
+    if (!usesScreen(tool,params)) return undefined;
+    auxiliaryCalls.delete(session);
+    const desktop=DESKTOP_TOOLS.has(tool);
+    if (desktop) {
+      if (localPause) { halo?.warm?.(); return pausedReason; }
+      if (pendingRefresh.has(sessionId(session)) && !hasRead(tool,params,session) && !desktopRead(tool,params) &&
+          !(tool==='computer' && LOOKING.has(params.action)) &&
+          !(tool==='computer_flow' && (params.do??'run')==='run' && Array.isArray(params.steps) && params.steps.every(s=>s?.op==='windows')))
+        return readAgain;
     }
     const action = String(params.action || '');
     const looking = tool === 'computer' ? LOOKING.has(action) : tool === 'app_browser' ? BROWSER_LOOKING.has(action) : false;
     const stale = waited || now() - staleAt < 10 * 60_000;
     staleAt = 0;
     if (stale && !looking) return HANDED_BACK;
-    // Template management and tool documentation never touch the screen.
-    if (!usesScreen(tool, params)) return undefined;
     // The phone keys dismiss/expand by since. A new click changes the step, not the window.
     const since = working?.session === session ? working.since : now();
-    working = {tool, session, since, target: targetFrom(tool, params), step: stepSummary(tool, params)};
-    if (DESKTOP_TOOLS.has(tool)) holdSession(session);
+    working = {tool, session, since, callId, target: targetFrom(tool, params), step: stepSummary(tool, params), epoch:pauseEpoch};
+    if (desktop) {
+      holdSession(session);
+      halo?.activity?.(pendingRefresh.has(sessionId(session)) && desktopRead(tool,params)?'refresh':activityFor(tool,params));
+      if (pendingRefresh.has(sessionId(session)) && desktopRead(tool,params)) {
+        pendingReads.set(session,{tool,callId,epoch:pauseEpoch});
+      }
+    } else releaseSession(session);
     changed();
     return undefined;
   }
   function usesScreen(tool, params) {
+    // Capability checks must not create or tear down a desktop session.
     if (tool === 'computer_flow') return !['flows', 'save_flow', 'delete_flow'].includes(params?.do);
-    if (tool === 'computer') return !['list_tools', 'describe_tool', 'get_guide'].includes(params?.action);
+    if (tool === 'computer') return !['list_tools', 'describe_tool', 'get_guide', 'control_profile'].includes(params?.action);
     return tool === 'app_browser';
   }
-  const finished = (tool, session, params) => {
+  const finished = (tool, session, params, success=true, details, callId='') => {
+    if (!LIVE_TOOLS.has(tool)) {
+      const calls=auxiliaryCalls.get(session);
+      if (calls?.delete(callId || tool) && !calls.size) {
+        auxiliaryCalls.delete(session);
+        if (!working || (working.ended && working.session===session))
+          halo?.activity?.(success?'thinking':'blocked');
+      }
+      return;
+    }
+    const read=pendingReads.get(session);
+    if (read && read.tool===tool && read.epoch===pauseEpoch && read.callId===callId && desktopRead(tool,params)) {
+      pendingReads.delete(session);
+      if (success && !localPause && !control) {
+        const seen=observations.get(session) || new Map();
+        if (tool==='computer') {
+          const key=pair(details?.observed);
+          if (key && (!pair(params.arguments) || pair(params.arguments)===key)) seen.set(key,details.observed);
+        } else for (const step of details?.results || []) {
+          if (step.op==='ui' && step.ok && pair(step.observed)) seen.set(pair(step.observed),{title:step.window});
+        }
+        observations.set(session,seen);
+      }
+    }
     if (!working || working.tool !== tool || !usesScreen(tool, params)) return;
     if (session != null && working.session !== session) return;
+    if (working.callId && callId && working.callId!==callId) return;
+    if (DESKTOP_TOOLS.has(tool)) halo?.activity?.(success?'thinking':'blocked');
     working = {...working, ended: now()};
     const mine = working;
     setTimeout(() => {
@@ -295,12 +458,17 @@ export function createLiveScreen({worker, pointer = async () => null, browserSho
   };
   const turnEnded = (session = '') => {
     releaseSession(session);
+    pendingRefresh.delete(sessionId(session));
+    observations.delete(session);
+    pendingReads.delete(session);
     if (working?.session === session) { working = null; changed(); }
   };
   const reset = () => {
     generation++;
     views.clear();
     working = control = null;
+    pendingRefresh.clear(); observations.clear(); pendingReads.clear();
+    halo?.manual?.(false);
     clearHalo();
     changed();
     worker.stop();
@@ -330,11 +498,11 @@ export function registerLiveScreen(api, {root, pointer, browserShot, allowed, sl
     if (prewarmHalo) halo?.warm?.({standby: true});
   });
   api.on?.('before_tool_call', async (event, ctx) => {
-    const reason = await live.gate(String(event?.toolName || ''), event?.params, String(ctx?.sessionKey || event?.sessionKey || ''));
+    const reason = await live.gate(String(event?.toolName || ''), event?.params, String(ctx?.sessionKey || event?.sessionKey || ''),event?.toolCallId || ctx?.toolCallId);
     return reason ? {block: true, blockReason: reason} : undefined;
   }, {priority: -90000});
   api.on?.('after_tool_call', (event, ctx) => {
-    live.finished(String(event?.toolName || ''), ctx?.sessionKey ?? event?.sessionKey, event?.params);
+    live.finished(String(event?.toolName || ''), ctx?.sessionKey ?? event?.sessionKey ?? '', event?.params, !event?.error && !event?.result?.isError,event?.result?.details,event?.toolCallId || ctx?.toolCallId);
   });
   api.on?.('agent_end', (event, ctx) => { live.turnEnded(String(ctx?.sessionKey || event?.sessionKey || '')); });
   api.on?.('gateway_stop', () => { live.reset(); if (prewarmHalo) halo?.close?.(); });

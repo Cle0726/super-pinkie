@@ -19,7 +19,7 @@ test('Windows: any action goes to the resident driver; text and picture both com
 
 test('Windows: a refusal keeps the driver\'s own explanation so the next try can differ', async () => {
   const {computer} = tool({text: 'background_unavailable: use foreground', isError: true});
-  const result = await computer.execute('1', {action: 'click'});
+  const result = await computer.execute('1', {action: 'click',arguments:{pid:1,window_id:2}});
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /background_unavailable/);
 });
@@ -27,7 +27,7 @@ test('Windows: a refusal keeps the driver\'s own explanation so the next try can
 test('Windows: a missing action and a dead driver are plain errors', async () => {
   assert.equal((await tool({}).computer.execute('1', {})).isError, true);
   const broken = tool(() => { throw new Error('画面组件意外退出，请重试。'); });
-  const result = await broken.computer.execute('1', {action: 'click'});
+  const result = await broken.computer.execute('1', {action: 'click',arguments:{pid:1,window_id:2}});
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /意外退出/);
 });
@@ -74,7 +74,7 @@ test('Windows batch checks only a fresh static label on the same window, never r
 test('Cancellation during a batch suppresses both reread and replay', async()=>{
   const abort=new AbortController();
   const {computer,jobs}=tool(()=>{abort.abort();return {text:'clicked'};});
-  const result=await computer.execute('abc',{action:'run_steps',arguments:{pid:1,window_id:2,expect_label:'done'}},abort.signal);
+  const result=await computer.execute('abc',{action:'run_steps',arguments:{pid:1,window_id:2,steps:[{tool:'click'}],expect_label:'done'}},abort.signal);
   assert.equal(jobs.length,1);
   assert.equal(result.details.verification,'unconfirmed');
 });

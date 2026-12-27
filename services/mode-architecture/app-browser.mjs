@@ -409,6 +409,7 @@ export class AppBrowserServers {
   // 没有侧栏连接、又允许退回系统浏览器时（Windows），返回替代结果；否则返回 null 走侧栏。
   async systemFallback(action, params = {}) {
     if (this.environment.PINKIE_BROWSER_DESK === '1' || !this.systemBrowser || appBrowserAvailable(this.environment)) return null;
+    if (this.backgroundOnly) return failure('内置浏览器未连接，已停止。不会打开外部窗口或改用桌面键鼠。');
     if (action === 'open') {
       const raw = String(params.url || '').trim();
       let url;
@@ -440,7 +441,7 @@ export class AppBrowserServers {
     signal?.addEventListener('abort', onAbort, {once: true});
     if (signal?.aborted) controller.abort();
     this.pendingRequests.add(controller);
-    try { return await requestAppBrowser(action, params, {environment: this.environment, signal: controller.signal}); }
+    try { return await requestAppBrowser(action, this.backgroundOnly ? {...params,focus:false} : params, {environment: this.environment, signal: controller.signal}); }
     finally { this.pendingRequests.delete(controller); signal?.removeEventListener('abort', onAbort); }
   }
 
@@ -875,7 +876,7 @@ export class BrowserSiteMemory {
   fillSteps(owner, fields) {
     const entries = Array.isArray(fields) ? fields.map(item => [item?.name, item?.value]) : Object.entries(fields || {});
     if (!entries.length || entries.length > 20) throw new Error('fill 需要 1 至 20 个 fields（name 为字段名，value 为要填的值）。');
-    const elements = this.trail(owner).elements;
+    const elements = this.trail(owner).elements, seen=new Set();
     return entries.map(([label, raw]) => {
       const name = String(label ?? '').trim();
       if (!name) throw new Error('fill 的每个字段都需要 name。');
@@ -883,7 +884,11 @@ export class BrowserSiteMemory {
       const clean = text => String(text || '').toLocaleLowerCase();
       const exact = elements.filter(el => clean(el.name) === clean(name));
       const loose = exact.length ? exact : elements.filter(el => clean(el.name).includes(clean(name)) && !['button', 'link'].includes(el.role));
-      const el = loose.length === 1 ? loose[0] : null;
+      if (loose.length>1) throw Error('字段有重名，请先按当前页面定位，不要猜测。');
+      const el=loose[0], key=el?.ref || clean(name);
+      if (seen.has(key) || el?.protected || el?.disabled || el?.visible===false || el?.hidden)
+        throw Error('字段重复、不可用或需本人填写。已停止，不会提交。');
+      seen.add(key);
       if (!el) return {action: 'type', name, text: value};
       if (el.options) return {action: 'select', ref: el.ref, value};
       if (el.slider || el.role === 'slider') return {action: 'set_slider', ref: el.ref, sliderValue: Number(value)};
@@ -967,7 +972,7 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
   return {
     name: 'app_browser',
     label: 'App 浏览器',
-    description: desk ? (servers.systemBrowser ? DESK_GUIDE.replace('Mac 内置','Windows 内置').replace('WebKit','WebView2') : DESK_GUIDE) : (servers.systemBrowser ? (appBrowserAvailable(servers.environment) ? WINDOWS_INAPP_BROWSER_NOTE : WINDOWS_APP_BROWSER_NOTE) : '') + '所有模式共用的内置悬浮浏览器，操作用户当前看得到的页面。【最快路径，少回合】①open拿精简observation；结果里有known（这一页以前成功过的操作）就直接replay recipe=id，vars改要填的值，一次完成。②没有记录就看observation把能确定的步骤合成一次batch（可带url先打开再操作）：type/select/set_slider/hover→click菜单/drag，最后用wait text或name校验结果；表单直接fill fields=[{name:字段名,value:值}]，submitName填提交按钮名。③不要一回合只做一个动作，不要每步后再snapshot（操作已自带observation）。成功的步骤会按role+名称自动记住；完成多步任务时在最后那次调用加remember="简短标题"，下次同一页就能一步replay。replay失败说明页面改版：看返回的observation改用batch，成功后带remember覆盖。recipes列出本页记录，forget删除过期记录。【细节】ref在同一文档内稳定，失效时用locate按role/name定位，不猜坐标；snapshot可用since传snapshotId省略未变内容，可传ref或selector只观察局部，scope=page看屏幕外控件。select优先用快照options里的value，也可传text匹配显示文字；read单独读取正文。scroll加selector/ref和dy可滚动表格等内部容器。batch内每步重新定位并检查遮挡，失败会返回已完成部分和failedStep，先看新观察再继续，不能整批重发。open默认等待DOM可操作，不等广告和图片；动态内容用wait selector/name和waitFor=visible/hidden/enabled，避免固定sleep。set_slider用sliderValue直接设原生range滑杆并回读，不要猜坐标。move/hover控制浏览器内独立鼠标；drag从ref/selector/name或x/y拖到toRef/toSelector/toName或toX/toY，用于滑块、Canvas、选中文字。click默认快速定位，input=native或提供坐标、button、clickCount时走原生指针。坐标是当前可见网页的CSS像素，不能用全页截图坐标。文件弹窗或仍不能处理的原生控件改用computer，不要循环试点。页面弹出的确认框/提示框（confirm/alert/prompt）会按 dialog 自动答：默认确定，dialog=dismiss 取消，prompt 填 promptText；弹了什么写在结果的 dialogs 里，不用为此换别的浏览器。ChatGPT协作时写操作会拒绝，不要强行重试。不要并发发多个独立写操作。serve用于本地项目预览（127.0.0.1）；stop_serve/serve_logs仅管理本会话服务。eval仍只允许本地页面；操控其他应用用computer。',
+    description: desk ? (servers.systemBrowser ? DESK_GUIDE.replace('Mac 内置','Windows 内置').replace('WebKit','WebView2') : DESK_GUIDE) : (servers.systemBrowser ? (appBrowserAvailable(servers.environment) ? WINDOWS_INAPP_BROWSER_NOTE : servers.backgroundOnly ? '内置浏览器未连接，不打开系统浏览器。' : WINDOWS_APP_BROWSER_NOTE) : '') + '所有模式共用的内置悬浮浏览器，操作用户当前看得到的页面。【最快路径，少回合】①open拿精简observation；结果里有known（这一页以前成功过的操作）就直接replay recipe=id，vars改要填的值，一次完成。②没有记录就看observation把能确定的步骤合成一次batch（可带url先打开再操作）：type/select/set_slider/hover→click菜单/drag，最后用wait text或name校验结果；表单直接fill fields=[{name:字段名,value:值}]，submitName填提交按钮名。③不要一回合只做一个动作，不要每步后再snapshot（操作已自带observation）。成功的步骤会按role+名称自动记住；完成多步任务时在最后那次调用加remember="简短标题"，下次同一页就能一步replay。replay失败说明页面改版：看返回的observation改用batch，成功后带remember覆盖。recipes列出本页记录，forget删除过期记录。【细节】ref在同一文档内稳定，失效时用locate按role/name定位，不猜坐标；snapshot可用since传snapshotId省略未变内容，可传ref或selector只观察局部，scope=page看屏幕外控件。select优先用快照options里的value，也可传text匹配显示文字；read单独读取正文。scroll加selector/ref和dy可滚动表格等内部容器。batch内每步重新定位并检查遮挡，失败会返回已完成部分和failedStep，先看新观察再继续，不能整批重发。open默认等待DOM可操作，不等广告和图片；动态内容用wait selector/name和waitFor=visible/hidden/enabled，避免固定sleep。set_slider用sliderValue直接设原生range滑杆并回读，不要猜坐标。move/hover控制浏览器内独立鼠标；drag从ref/selector/name或x/y拖到toRef/toSelector/toName或toX/toY，用于滑块、Canvas、选中文字。click默认快速定位，input=native或提供坐标、button、clickCount时走原生指针。坐标是当前可见网页的CSS像素，不能用全页截图坐标。文件弹窗或仍不能处理的原生控件改用computer，不要循环试点。页面弹出的确认框/提示框（confirm/alert/prompt）会按 dialog 自动答：默认确定，dialog=dismiss 取消，prompt 填 promptText；弹了什么写在结果的 dialogs 里，不用为此换别的浏览器。ChatGPT协作时写操作会拒绝，不要强行重试。不要并发发多个独立写操作。serve用于本地项目预览（127.0.0.1）；stop_serve/serve_logs仅管理本会话服务。eval仍只允许本地页面；操控其他应用用computer。',
     parameters: {
       type: 'object', additionalProperties: false,
       properties: {
@@ -1027,7 +1032,7 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
       let tabId = params.tabId;
       const request = async (action, fields, options) => {
         const {deskOwner:_owner, deskMode:_mode, deskGuard:_guard, ...safe} = fields;
-        if (!route) return servers.request(action, safe, options);
+        if (!route) return servers.request(action, servers.backgroundOnly ? {...safe,focus:false} : safe, options);
         const reply = await servers.request(action, {...safe, ...route, tabId, focus:false,
           engine: ['open','tab'].includes(action) ? params.engine : undefined}, options);
         if (reply.ok && (action==='close'||(action==='tab'&&fields.op==='close'))) {
@@ -1185,6 +1190,9 @@ export function createAppBrowserTool(ctx = {}, {servers = defaultServers ||= new
 export const ONE_BROWSER = '用 app_browser：用户的网站登录都存在碧琪自己的浏览器里，browser 会另开一个没有登录的窗口。open 打开网址，snapshot / read 看页面，click / type / fill 操作；要登录时请用户在那个窗口登一次，以后就一直在。';
 export function registerAppBrowserLifecycle(api, options = {}) {
   const servers = new AppBrowserServers(options);
+  // Only the authenticated agent route is background-only. Legacy host
+  // preview calls outside the agent keep their existing explicit opener.
+  servers.backgroundOnly=servers.systemBrowser;
   servers.analyse = browserAnalyst(() => runtimeConfig(api));
   if (servers.environment.PINKIE_BROWSER_DESK === '1') {
     api.on?.('before_prompt_build', (event, ctx) => {
@@ -1192,7 +1200,7 @@ export function registerAppBrowserLifecycle(api, options = {}) {
     });
   }
   // 登录只在 App 自己的浏览器里存一份。内核的 browser 会另开一个窗口、另一套登录，用户就得重登一遍。
-  api.on?.('before_tool_call', event => (String(event?.toolName || '').toLowerCase() === 'browser' && appBrowserAvailable(servers.environment) ? {block: true, blockReason: ONE_BROWSER} : undefined));
+  api.on?.('before_tool_call', event => (String(event?.toolName || '').toLowerCase() === 'browser' && (servers.backgroundOnly || appBrowserAvailable(servers.environment)) ? {block: true, blockReason: ONE_BROWSER} : undefined));
   api.on?.('session_end', (event, ctx) => { servers.memory.flushSession(sessionOwner(ctx) || sessionOwner(event), true); return servers.cleanupSession(event, ctx); });
   // Turn end is when an unsaved, successful trail is kept for next time.
   api.on?.('agent_end', (event, ctx) => { try { servers.memory.flushSession(sessionOwner(ctx) || sessionOwner(event)); } catch {} });

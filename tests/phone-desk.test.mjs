@@ -140,7 +140,7 @@ test('a GUI save cannot deliver an adjacent agent workspace or a failed click', 
 test('computer waits for delayed UI writes and returns one local receipt without replaying the action', async t => {
   const {dir, call, emit} = fixture(t);
   const file = path.join(dir,'draft.txt'), stages = [];
-  const event = {toolName:'computer',toolCallId:'gui-1',params:{action:'hotkey',outputFile:file}};
+  const event = {toolName:'computer',toolCallId:'gui-1',params:{action:'hotkey',arguments:{pid:1,window_id:2,keys:['ctrl','s']},outputFile:file}};
   let calls = 0;
   const computer = createCuaComputerTool({workspaceDir:dir},undefined,{}, {async run() {
     calls++;
@@ -162,7 +162,7 @@ test('computer waits for delayed UI writes and returns one local receipt without
 });
 test('a missing, cancelled, stale, or out-of-workspace save is not a delivery receipt', async t => {
   const {dir, call, emit} = fixture(t);
-  const params = {action:'hotkey',outputFile:'note.txt'};
+  const params = {action:'hotkey',arguments:{pid:1,window_id:2,keys:['ctrl','s']},outputFile:'note.txt'};
   const file = path.join(dir,'note.txt');
   fs.writeFileSync(file,'already here');
   assert.equal(prepareComputerSave({...params,outputFile:'../bad.txt'},dir),undefined);

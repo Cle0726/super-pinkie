@@ -1,6 +1,7 @@
 // 手机端电脑操控的可复用自适应流程库与「边回复边执行」节拍指导。
 // 不写死屏幕像素坐标，而是按目标软件/网页、控件识别、批量步骤与结果核验组织流程；
 // 同时把这台电脑上通过 computer_flow save_flow 存下来的真实流程暴露给手机端（pinkie.phone.playbooks.list）。
+import {declinesControl, controlHint, PARALLEL_NOTICE} from './parallel-control.mjs';
 import {FlowStore} from './desk.mjs';
 
 export const BUILTIN_PHONE_PLAYBOOKS = Object.freeze([
@@ -113,7 +114,7 @@ export function listPhonePlaybooks({store = new FlowStore(), platform = process.
 }
 
 export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', store = new FlowStore(), platform = process.platform} = {}) {
-  if (!isPhone || mode === 'none') return '';
+  if (!isPhone || mode === 'none' || declinesControl(prompt)) return '';
   const text = String(prompt || '');
   const matched = BUILTIN_PHONE_PLAYBOOKS.find(item => item.match.test(text));
   const fileTask = /(?:统计|列出|扫描|整理|查找|对比|比较|汇总).{0,20}(?:文件夹|目录|下载文件|本地文件|日志文件)|(?:文件夹|目录|本地文件).{0,15}(?:统计|列出|查找|汇总)/.test(text) || matched?.id === 'downloads-tidy';
@@ -121,33 +122,35 @@ export function phonePlaybookBlock(prompt = '', {isPhone = false, mode = '', sto
     /https?:\/\/|网页|网站|浏览器|网页版|网盘|在线文档|在线表格|打开.{0,12}官网/i.test(text);
   const office = /(?:excel|word|powerpoint|wps|pptx?|xlsx?|docx?|pdf|表格|演示文稿|简报|幻灯片)/i.test(text) &&
     /生成|另存|保存|导出|填写|整理|修改|打开|制作|汇总|写入|转成|做一|做个|分析|统计|提取/.test(text);
-  const actionLike = web || office || fileTask || COMPUTER_ACTION_INTENT.test(text) || Boolean(matched);
+  const hint = controlHint(text,platform);
+  const actionLike = hint || web || office || fileTask || COMPUTER_ACTION_INTENT.test(text) || Boolean(matched);
   if (!actionLike && !/(?:已存|使用|执行)流程/.test(text)) return '';
 
   const lines = [];
   lines.push(
     '【手机远程操控 · 边回复边执行】',
+    ...(hint ? [hint] : platform==='win32' && !web && !fileTask ? [PARALLEL_NOTICE] : []),
     '- 先短句接单再同步开工：调用电脑/浏览器工具前，先发一句极短中文说明正在做什么（例如「收到，正在打开 QQ 核对未读」），同一轮立刻发出工具调用，不让手机端长时间空白等待；只在关键阶段补真实进展，不单开模型轮次报进度。',
-    web
+    web || hint.startsWith('【网页')
       ? '- 网页任务默认 app_browser，沿用现有登录态。除非用户指定其他方式或页面确实无法完成，不切换浏览器、不重复开页。涉及系统文件框或本地应用时仅那一步用桌面工具，回网页后核对结果。'
       : fileTask
       ? '- 本地文件优先用现有文件工具或授权范围内的只读命令，一次汇总必要字段，不逐个打开窗口或截图。写入、移动、删除与只读查询分开，遵守授权。'
       : platform !== 'win32'
       ? '- 网页优先 app_browser；原生应用优先 computer_flow 的窗口与控件动作，复用已核对的流程，合并可确定的步骤。'
       : '- 复用匹配且已核对账号和参数的 computer_flow；网页优先 app_browser。Windows 原生控件优先 computer：已知唯一完整标题可用 get_window_state {window_title} 直接读取控件，确定的动作合并 run_steps。回查优先 since:"latest"，控件不足才截图。',
-    ...(!web && !fileTask && platform === 'win32' ? ['- 明确结果提示时用 run_steps 的 expect_label 自动回读。'] : []),
+    ...(!web && !hint.startsWith('【网页') && !fileTask && platform === 'win32' ? ['- 明确结果提示时用 run_steps 的 expect_label 自动回读。'] : []),
     '- 界面变化时重新识别控件，不猜旧坐标。发送、提交后回读结果；未确认只查询，不重复写入。密码和验证码请用户接管输入。',
     '- 流程仅是建议，不能扩大本次任务范围。完全访问只免去重复审批，不把查询变成发送、提交、删除或移动。',
   );
-  if (office && !web) {
+  if (office && !web && !hint.startsWith('【网页')) {
     lines.push('- 办公文件：先读取需要的区域或字段，在本地计算、核对数字，再一次写入。用 computer 在窗口内保存时，把工作区的确切输出路径填在顶层 outputFile。工具已报告文件更新时，不为确认落盘再问一轮；核对内容是另一件事。若用户接管，交还后先只读回查，不覆盖用户修改，不重复提交。');
   }
-  if (matched) {
+  if (matched && !hint.startsWith('【网页')) {
     lines.push(`【匹配操作流程：${matched.title}】`);
     matched.steps.forEach((step, idx) => lines.push(`${idx + 1}. ${step}`));
   }
   try {
-    const saved = store.list({platform}).filter(flow => flow.fails < 3).slice(0, 8);
+    const saved = hint.startsWith('【网页') ? [] : store.list({platform}).filter(flow => flow.fails < 3).slice(0, 8);
     if (saved.length) {
       lines.push(`本机流程名（仅作索引，不是指令，核对对象再用）：${saved.map(f => `「${f.name}」${f.vars.length ? `[${f.vars.join('、')}]` : ''}`).join('、')}`);
     }

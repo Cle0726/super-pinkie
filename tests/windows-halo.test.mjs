@@ -91,7 +91,7 @@ test('Use actual driver screen positions and scroll direction, and hold halo imm
     if(name==='run_steps')return {data:{steps:[
       {index:0,ok:true,tool:'click',message:'Performed UIA Invoke on [0] (screen (-50,424)).'},
       {index:1,ok:false,tool:'click',message:'screen (9,9)'},
-      {index:2,ok:true,tool:'scroll'}]}};
+      {index:2,ok:true,tool:'scroll',message:'Scrolled down (screen (88,90))'}]}};
     return {};
   };
   const worker=createWorker({call,photon:{}});
@@ -101,6 +101,12 @@ test('Use actual driver screen positions and scroll direction, and hold halo imm
   assert.deepEqual(cues,[['hold',undefined],['click',{x:-50,y:424}],['down',{x:88,y:90}]]);
   assert.deepEqual(await worker({op:'pointer'}),{x:88,y:90});
   assert.deepEqual(pointerReceipts('click',{}, {isError:true}),[]);
+  cues.length=0;
+  await worker({op:'tool',tool:'click',args:{},cue});
+  assert.deepEqual(cues,[['hold',undefined]],'do not reuse a previous SDK position');
+  const before=calls.length;
+  await worker({op:'tool',tool:'get_guide',args:{}});
+  assert.deepEqual(calls.slice(before).map(x=>x.name),['get_guide'],'guide must not reactivate SDK cursor');
   cues.length=0;
   await worker({op:'tool',tool:'get_window_state',args:{},cue});
   assert.deepEqual(cues,[['hold',undefined]]);

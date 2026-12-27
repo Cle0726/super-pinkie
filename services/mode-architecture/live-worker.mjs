@@ -1,7 +1,7 @@
 // 实时画面的子进程：截屏、压缩，和把手机的点按送进系统。单独一个进程，原生库出错不会带倒网关。
 //
 // Windows 用 cua-driver 的 SDK；Mac 走 App 自带的 CuaDriver（屏幕录制和辅助功能的授权都在它名下）。
-import {pointerReceipts, pointerEffect} from './windows-halo.mjs';
+import {pointerReceipts} from './windows-halo.mjs';
 import crypto from 'node:crypto';
 import {createInterface} from 'node:readline';
 import {spawn, execFile} from 'node:child_process';
@@ -305,7 +305,7 @@ export function createWorker({call, photon, desktopCapture}) {
   }
 
   // 截图限到长边 1366：看得清，又不会把对话撑满。坐标由 cua-driver 换算，缩小不影响点按。
-  // 碧琪自己的鼠标：屏幕上另画一个带名牌的指针，用户的鼠标照常归用户用。画不出来不影响干活。
+  // Desktop automation uses the non-activating HUD, never a second SDK cursor.
   let pointer, custom = false;
   const showPointer = async useHalo => {
     if (pointer && custom === useHalo) return pointer;
@@ -320,32 +320,16 @@ export function createWorker({call, photon, desktopCapture}) {
   async function tool({tool: name, args: given, cue}) {
     const args = SESSIONLESS.has(name) || given.session !== undefined ? given : {session: ME, ...given};
     const hud = (args.session === ME || SESSIONLESS.has(name)) && typeof cue === 'function';
-    if (args.session === ME) await showPointer(hud);
+    if (args.session === ME && name!=='get_guide') await showPointer(hud);
     const sized = /^get_(?:desktop|window)_state$/.test(name) && args.max_image_dimension === undefined ? {max_image_dimension: 1366, ...args} : args;
-    const moving = hud && (pointerEffect(name,args) || /^(?:run_steps|run_script|type_text|press_key|hotkey|set_value|launch_app|set_window_frame)$/.test(name));
     if (hud) cue('hold');
-    let polling, busy=false, lastPoint=null, result;
-    if (moving && /^(?:drag|run_steps|run_script)$/.test(name)) {
-      polling = setInterval(async () => {
-        if (busy) return;
-        busy=true;
-        try {
-          const p=await where();
-          if (polling && p && (lastPoint?.x!==p.x || lastPoint?.y!==p.y)) {
-            cue('move',p); lastPoint=p;
-          }
-        } catch { /* progress hints are optional */ }
-        finally {busy=false;}
-      },90);
-    }
-    try { result = await call.raw(name, sized); }
-    finally { clearInterval(polling); polling=null; }
-    if (moving) {
-      const effects=pointerReceipts(name,args,result);
-      for (const [i,effect] of effects.entries()) {
-        // The SDK returns one final position; don't reuse it for earlier actions.
-        const p=effect.position || (i===effects.length-1 && await where().catch(()=>null));
-        if (p) cue(effect.kind,p);
+    // A previous cursor state may belong to another window or command.
+    // Never substitute it for a missing receipt. The HUD animates the glide
+    // between verified points, and stays docked on control-only operations.
+    const result = await call.raw(name, sized);
+    if (hud) {
+      for (const effect of pointerReceipts(name,args,result)) {
+        if (effect.position) cue(effect.kind,effect.position);
       }
     }
     const images = (result.images || []).map(image => {
