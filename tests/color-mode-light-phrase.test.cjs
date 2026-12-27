@@ -68,6 +68,30 @@ for(const mode of [null,'metre']){
   });
 }
 
+// 中文语言包是进页面以后才异步装的；助手不等它，紧接着读标签的第一个测试就会偶发拿到上游原文。
+test('中文语言包晚到时，助手装好了才交出页面', async () => {
+  const {openNativePhrases}=await import('./helpers/native-phrases.mjs');
+  let delayed=0;
+  const slow=await openNativePhrases({newPage:opts=>browser.newPage({...opts,locale:'zh-CN'})},undefined,async target=>{
+    await target.route(/\/assets\/zh-CN-[^/]*\.js/,async route=>{
+      delayed++;
+      await new Promise(resolve=>setTimeout(resolve,1500));
+      await route.fallback();
+    });
+  });
+  try{
+    const label=await slow.evaluate(()=>{
+      const button=document.createElement('button');
+      button.setAttribute('aria-label','Color mode: Dark');
+      document.body.append(button);
+      try{window.Pinkie.phrases.localizeAddedSubtree(button);return button.getAttribute('aria-label');}
+      finally{button.remove();}
+    });
+    assert.ok(delayed>0,'中文语言包没有经过延迟路由');
+    assert.equal(label,'配色：深色');
+  }finally{await slow.close();}
+});
+
 test('改名后 classic-shell 仍认得出配色键和浅色档', () => {
   const source = read('ui/injections/laolao-classic-shell.js');
   assert.ok(source.includes('[aria-label^="配色"]'));

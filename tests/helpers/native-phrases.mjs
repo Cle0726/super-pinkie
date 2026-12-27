@@ -9,7 +9,8 @@ const ORIGIN = 'http://pinkie-native-phrases.test';
 // Exercise the actual installed candidate entry. Negative controls can remove
 // a specifically asserted native table entry from the served JS response;
 // neither the production bundle nor the baseline is changed.
-export async function openNativePhrases(browser, transform) {
+// beforeEntry lets a test add routes on top of the asset routes before the app entry runs.
+export async function openNativePhrases(browser, transform, beforeEntry) {
   const page = await browser.newPage({reducedMotion:'reduce'});
   try {
     const {root,entry}=await controlAssets();
@@ -22,6 +23,7 @@ export async function openNativePhrases(browser, transform) {
       const source=await fs.readFile(path.join(root,entry),'utf8');
       await page.route(new URL(entry,ORIGIN).href,route=>route.fulfill({contentType:'application/javascript; charset=utf-8',body:transform(source)}));
     }
+    if (beforeEntry) await beforeEntry(page);
     assert.equal(await page.locator('script[src*="laolao-phrases.js"]').count(),0);
     await page.addScriptTag({type:'module',url:new URL(entry,ORIGIN).href});
     await page.waitForFunction(()=>typeof window.Pinkie?.phrases?.localizeAddedSubtree==='function',null,{timeout:15000});
