@@ -77,8 +77,10 @@ test('关闭作品库使尚未返回的卡片预览失效', {timeout: 120_000}, 
             await library.locator('[data-artifact-id="synthetic"]').click();
           } else if (keyboard) {
             await entry.focus(); await page.keyboard.press('Enter');
-            await library.locator('[data-artifact-id="synthetic"]').focus();
-            await page.keyboard.press('Enter');
+            // Opening moves focus to the search box on a 0 ms timer. Wait for it to
+            // land, or it can take focus back from the card before Enter arrives.
+            await page.waitForFunction(() => document.activeElement?.classList.contains('pinkie-art-search'));
+            await library.locator('[data-artifact-id="synthetic"]').press('Enter');
           } else {
             await entry.click();
             await library.locator('[data-artifact-id="synthetic"]').click();
