@@ -8,7 +8,7 @@
   const COMPACTION_STATE_PREFIX = "laolao.context-compaction.v1:";
   const COMPACTION_COMPLETE_MS = 10_000;
   const COMPACTION_MAX_AGE_MS = 15 * 60_000;
-  let busy = false, popover = null;
+  let busy = false, popover = null, fetchSeq = 0, liveSeq = 0, skipNextChanged = false, liveTickTimer = 0;
   let usage = null, usageKey = "", usageFetchedAt = 0, usageRequest = null, sessionInfo = null;
   const noticeMotionObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver((entries) => {
     for (const entry of entries) {
@@ -31,23 +31,9 @@
     return active?.dataset?.sessionKey || "";
   };
 
-  const toast = (message) => {
-    const shared = window.__laolaoToast;
-    if (typeof shared === "function") shared(message);
-    else window.dispatchEvent(new CustomEvent("laolao:toast", {detail: {message}}));
-  };
-
-  const closePopover = () => {
-    popover?.remove();
-    popover = null;
-    document.querySelector(`.${BUTTON_CLASS}`)?.setAttribute("aria-expanded", "false");
-  };
-
-  const formatTokens = (value) => {
-    if (value == null || value === "") return "";
-    const number = Number(value);
-    return Number.isFinite(number) ? Math.round(number).toLocaleString() : "";
-  };
+  const toast = (message) => { const shared = window.__laolaoToast; if (typeof shared === "function") shared(message); else window.dispatchEvent(new CustomEvent("laolao:toast", {detail: {message}})); };
+  const closePopover = () => { popover?.remove(); popover = null; document.querySelector(`.${BUTTON_CLASS}`)?.setAttribute("aria-expanded", "false"); };
+  const formatTokens = (value) => { if (value == null || value === "") return ""; const number = Number(value); return Number.isFinite(number) ? Math.round(number).toLocaleString() : ""; };
 
   const contextCapacity = (session, defaults) => {
     if (session?.totalTokens == null) return null;
@@ -65,8 +51,9 @@
     return {used, limit, percent, approximate: session?.totalTokensFresh === false, compactionBudget};
   };
 
-  // 整轮结束才会写回总数。运行中沿用每次 session.message 的 input + cacheRead + cacheWrite。
+  // 整轮结束才会写回总数。运行中沿用每次 session.message / sessions.changed 的实时用量，防止旧回读覆盖。
   let liveUsage = null;
+  const hasNum = (value) => value != null && value !== "" && Number.isFinite(Number(value));
   const promptTokensOf = (raw) => {
     if (!raw || typeof raw !== "object") return 0;
     const num = (value) => (Number.isFinite(Number(value)) && Number(value) > 0 ? Number(value) : 0);
@@ -77,6 +64,13 @@
     const output = num(raw.output ?? raw.outputTokens ?? raw.completionTokens ?? raw.completion_tokens);
     return total > output ? total - output : 0;
   };
+  const extractSessionPatch = (payload) => {
+    const patch = payload?.session && typeof payload.session === "object" ? {...payload.session} : {};
+    for (const k of ["totalTokens", "totalTokensFresh", "contextTokens", "pinkieCompactionBudget", "pinkieContextBreakdown", "hasActiveRun", "compactionCount", "modelProvider", "model"]) {
+      if (patch[k] === undefined && payload?.[k] !== undefined) patch[k] = payload[k];
+    }
+    return Object.keys(patch).length ? patch : null;
+  };
   // 运行中读到的会话总数还是上一轮的：有这次运行里的实时数就用实时数；运行结束后以会话记录为准。
   const withLiveUsage = (key, session, defaults) => {
     if (liveUsage?.key === key && session?.hasActiveRun !== true) liveUsage = null;
@@ -85,45 +79,68 @@
     const limit = Number(capacity?.limit || session?.contextTokens || defaults?.contextTokens);
     return contextCapacity({...(session || {}), totalTokens: liveUsage.used, contextTokens: limit, totalTokensFresh: true}, defaults) || capacity;
   };
-  const applyLiveMessage = (payload) => {
+  const syncLiveSession = (key, patch, forceActive = false) => {
+    const prev = sessionInfo?.key === key ? sessionInfo.session : null;
+    const defaults = sessionInfo?.key === key ? sessionInfo.result?.defaults : undefined;
+    const session = {...(prev || {}), ...(patch || {}), ...(forceActive ? {hasActiveRun: true} : {})};
+    if (!session.contextTokens && usage?.limit) session.contextTokens = usage.limit;
+    const next = withLiveUsage(key, session, defaults);
+    sessionInfo = {key, session, capacity: next, result: {defaults}};
+    return next;
+  };
+  const applyLiveSnapshot = (key, patch, fromChanged = true, bumpLive = true) => {
+    if (!key || key !== currentSessionKey() || !patch) return false;
+    if (usageKey !== key) { usageKey = key; sessionInfo = null; usageFetchedAt = 0; fetchSeq += 1; }
+    const prevSession = sessionInfo?.key === key ? sessionInfo.session : null;
+    const hasTokens = hasNum(patch.totalTokens) && Number(patch.totalTokens) >= 0;
+    const prevCount = Number(prevSession?.compactionCount);
+    const compacted = hasNum(patch.compactionCount) && Number.isFinite(prevCount) && Number(patch.compactionCount) > prevCount;
+    if (hasTokens && liveUsage?.key === key && patch.hasActiveRun === true) {
+      const incoming = Number(patch.totalTokens);
+      if (patch.totalTokensFresh !== false && (incoming > liveUsage.used || compacted)) liveUsage = {key, used: incoming, at: Date.now()};
+    }
+    if (bumpLive) liveSeq += 1;
+    const next = syncLiveSession(key, patch, false);
+    if (next) usage = next;
+    reconcileCompactionState(key, sessionInfo?.session, usage);
+    if (fromChanged && !next) fetchContextCapacity(true);
+    return Boolean(next);
+  };
+  const applyLiveMessage = (payload, bumpLive = true) => {
     const key = typeof payload?.sessionKey === "string" ? payload.sessionKey : "";
     const message = payload?.message;
-    if (!key || key !== currentSessionKey() || message?.role !== "assistant") return false;
-    const used = promptTokensOf(message.usage);
-    if (!used) return false;
-    liveUsage = {key, used, at: Date.now()};
-    if (usageKey !== key) { usageKey = key; sessionInfo = null; usageFetchedAt = 0; }
-    const session = {...(sessionInfo?.key === key ? sessionInfo.session : {}), ...(payload.session || {}), hasActiveRun: true};
-    if (!session.contextTokens && usage?.limit) session.contextTokens = usage.limit;
-    usage = withLiveUsage(key, session, sessionInfo?.result?.defaults) || usage;
-    return true;
+    if (!key || key !== currentSessionKey()) return false;
+    const used = message?.role === "assistant" ? promptTokensOf(message.usage) : 0;
+    const patch = extractSessionPatch(payload);
+    if (used) {
+      if (usageKey !== key) { usageKey = key; sessionInfo = null; usageFetchedAt = 0; fetchSeq += 1; }
+      if (bumpLive) liveSeq += 1;
+      liveUsage = {key, used, at: Date.now()};
+      const next = syncLiveSession(key, patch, true);
+      usage = next || usage;
+      if (!next && bumpLive) fetchContextCapacity(true);
+      return true;
+    }
+    if (patch && (hasNum(patch.totalTokens) || hasNum(patch.contextTokens) || patch.hasActiveRun !== undefined)) {
+      return applyLiveSnapshot(key, patch, false, bumpLive);
+    }
+    if (bumpLive && message?.role === "assistant") fetchContextCapacity(true);
+    return false;
   };
 
   const compactionStorageKey = (key) => `${COMPACTION_STATE_PREFIX}${encodeURIComponent(key)}`;
-
+  const saveCompactionState = (key, state) => { try { localStorage.setItem(compactionStorageKey(key), JSON.stringify(state)); } catch {} };
   const readCompactionState = (key) => {
     if (!key) return null;
     try {
       const state = JSON.parse(localStorage.getItem(compactionStorageKey(key)) || "null");
       if (!state || !Number.isFinite(Number(state.startedAt))) return null;
-      const age = Date.now() - Number(state.startedAt);
-      if (state.phase === "complete" || state.phase === "skipped" || state.phase === "failed") {
-        if (!Number.isFinite(Number(state.completedAt)) || Date.now() - Number(state.completedAt) > COMPACTION_COMPLETE_MS) {
-          localStorage.removeItem(compactionStorageKey(key));
-          return null;
-        }
-      } else if (age > COMPACTION_MAX_AGE_MS) {
-        localStorage.removeItem(compactionStorageKey(key));
-        return null;
-      }
+      const done = state.phase === "complete" || state.phase === "skipped" || state.phase === "failed";
+      const expired = done ? (!Number.isFinite(Number(state.completedAt)) || Date.now() - Number(state.completedAt) > COMPACTION_COMPLETE_MS) : (Date.now() - Number(state.startedAt) > COMPACTION_MAX_AGE_MS);
+      if (expired) { localStorage.removeItem(compactionStorageKey(key)); return null; }
       return state;
     } catch { return null; }
   };
-
-  const saveCompactionState = (key, state) => {
-    try { localStorage.setItem(compactionStorageKey(key), JSON.stringify(state)); } catch {}
-  };
-
   const readSessionInfo = async (key, timeout = 15_000) => {
     const rpc = window.__laolaoSidebar?.gwRequest;
     if (!key || typeof rpc !== "function") return null;
@@ -132,97 +149,81 @@
     const session = result?.sessions?.find?.((item) => item.key === key) || null;
     return {key, session, capacity: contextCapacity(session, result?.defaults), result};
   };
-  const showSnapshot = (key, info) => {
-    if (usageKey !== key || !info?.capacity) return;
-    sessionInfo = info; usage = info.capacity; renderContextViewer();
-  };
+  const showSnapshot = (key, info) => { if (usageKey !== key || !info?.capacity) return; sessionInfo = info; usage = info.capacity; renderContextViewer(); };
   const captureCompactionBaseline = (key, startedAt) => {
     void readSessionInfo(key).then((info) => {
       const state = readCompactionState(key);
       if (!state || state.startedAt !== startedAt || !["active", "retrying"].includes(state.phase)) return;
       if (state.beforeTokens == null && Number.isFinite(info?.capacity?.used)) state.beforeTokens = info.capacity.used;
       if (state.beforeCount == null && Number.isFinite(Number(info?.session?.compactionCount))) state.beforeCount = Number(info.session.compactionCount);
-      saveCompactionState(key, state);
-      showSnapshot(key, info);
+      saveCompactionState(key, state); showSnapshot(key, info);
     }).catch(() => {});
   };
-
   const beginCompaction = (key, source, runId = "") => {
     if (!key) return;
-    const previous = readCompactionState(key);
-    const continuing = previous && ["active", "retrying"].includes(previous.phase);
-    const startedAt = continuing ? previous.startedAt : Date.now();
-    const sessionCount = sessionInfo?.key === key ? Number(sessionInfo.session?.compactionCount) : NaN;
+    const previous = readCompactionState(key), continuing = previous && ["active", "retrying"].includes(previous.phase);
+    const startedAt = continuing ? previous.startedAt : Date.now(), sessionCount = sessionInfo?.key === key ? Number(sessionInfo.session?.compactionCount) : NaN;
     const state = {
-      ...(continuing ? previous : {}),
-      phase: "active",
-      source: previous?.source || source,
-      runId: runId || previous?.runId || "",
-      startedAt,
+      ...(continuing ? previous : {}), phase: "active", source: previous?.source || source, runId: runId || previous?.runId || "", startedAt,
       beforeTokens: previous?.beforeTokens ?? (usageKey === key ? usage?.used : null),
       beforeCount: previous?.beforeCount ?? (Number.isFinite(sessionCount) ? sessionCount : null)
     };
-    saveCompactionState(key, state);
-    renderCompactionNotice();
+    saveCompactionState(key, state); renderCompactionNotice();
     if (state.beforeTokens == null || state.beforeCount == null) captureCompactionBaseline(key, startedAt);
   };
-
   const finishCompaction = (key, details = {}) => {
     const previous = readCompactionState(key);
     if (!previous || (["complete", "skipped", "failed"].includes(previous.phase) && details.final !== true)) return;
     const phase = details.completed ? "complete" : details.outcome === "skipped" ? "skipped" : "failed";
     const state = {
-      ...previous,
-      phase,
-      completedAt: Date.now(),
+      ...previous, phase, completedAt: Date.now(), message: details.message || "",
       beforeTokens: details.tokensBefore != null && Number.isFinite(Number(details.tokensBefore)) ? Number(details.tokensBefore) : previous.beforeTokens,
-      afterTokens: details.tokensAfter != null && Number.isFinite(Number(details.tokensAfter)) ? Number(details.tokensAfter) : null,
-      message: details.message || ""
+      afterTokens: details.tokensAfter != null && Number.isFinite(Number(details.tokensAfter)) ? Number(details.tokensAfter) : null
     };
-    saveCompactionState(key, state);
-    renderCompactionNotice();
+    saveCompactionState(key, state); renderCompactionNotice();
     if (phase !== "complete" || state.afterTokens != null) return;
     const completedAt = state.completedAt;
     void readSessionInfo(key).then((info) => {
       const current = readCompactionState(key);
       if (!current || current.phase !== "complete" || current.completedAt !== completedAt) return;
       if (Number.isFinite(Number(info?.session?.totalTokens))) current.afterTokens = Number(info.session.totalTokens);
-      showSnapshot(key, info);
-      saveCompactionState(key, current);
-      renderCompactionNotice();
+      showSnapshot(key, info); saveCompactionState(key, current); renderCompactionNotice();
     }).catch(() => {});
   };
-
   const reconcileCompactionState = (key, session, capacity) => {
     const state = readCompactionState(key);
     if (!state || !["active", "retrying"].includes(state.phase)) return;
-    const countAdvanced = state.beforeCount != null && Number.isFinite(Number(state.beforeCount))
-      && Number.isFinite(Number(session?.compactionCount))
-      && Number(session.compactionCount) > Number(state.beforeCount);
-    const tokenCountDropped = state.beforeTokens != null && Number.isFinite(Number(state.beforeTokens))
-      && Number.isFinite(Number(capacity?.used))
-      && Number(capacity.used) < Number(state.beforeTokens);
-    if (countAdvanced || tokenCountDropped) {
-      finishCompaction(key, {completed: true, tokensBefore: state.beforeTokens, tokensAfter: capacity?.used});
-    }
+    const countAdvanced = state.beforeCount != null && Number.isFinite(Number(state.beforeCount)) && Number.isFinite(Number(session?.compactionCount)) && Number(session.compactionCount) > Number(state.beforeCount);
+    const tokenCountDropped = state.beforeTokens != null && Number.isFinite(Number(state.beforeTokens)) && Number.isFinite(Number(capacity?.used)) && Number(capacity.used) < Number(state.beforeTokens);
+    if (countAdvanced || tokenCountDropped) finishCompaction(key, {completed: true, tokensBefore: state.beforeTokens, tokensAfter: capacity?.used});
   };
 
-  const fetchContextCapacity = () => {
+  const fetchContextCapacity = (force = false) => {
     const key = currentSessionKey();
-    if (key !== usageKey) { usageKey = key; usage = sessionInfo = null; usageFetchedAt = 0; }
+    if (key !== usageKey) { usageKey = key; usage = sessionInfo = usageRequest = null; usageFetchedAt = 0; fetchSeq += 1; if (liveUsage?.key !== key) liveUsage = null; }
     const rpc = window.__laolaoSidebar?.gwRequest;
-    if (!key || typeof rpc !== "function" || usageRequest || Date.now() - usageFetchedAt < 15000) return;
+    const active = Boolean(document.querySelector(".chat-send-btn--stop")) || sessionInfo?.session?.hasActiveRun === true || liveUsage?.key === key;
+    if (!key || typeof rpc !== "function" || (!force && (usageRequest || Date.now() - usageFetchedAt < (active ? 3000 : 15000)))) return;
     usageFetchedAt = Date.now();
-    usageRequest = readSessionInfo(key)
-      .then((info) => {
-        if (usageKey !== key) return;
-        sessionInfo = info;
-        usage = info ? withLiveUsage(key, info.session, info.result?.defaults) : null;
-        reconcileCompactionState(key, info?.session, usage);
-        renderContextViewer();
-      })
-      .catch(() => {})
-      .finally(() => { usageRequest = null; });
+    const seq = ++fetchSeq, liveAtStart = liveSeq;
+    const req = readSessionInfo(key).then((info) => {
+      if (usageKey !== key || seq !== fetchSeq) return;
+      if (liveSeq !== liveAtStart) {
+        if (info?.session && (!usage || !sessionInfo?.session?.pinkieContextBreakdown)) {
+          const merged = {...info.session, ...(sessionInfo?.key === key ? sessionInfo.session : {}), ...(liveUsage?.key === key ? {hasActiveRun: true} : {})};
+          sessionInfo = {key, session: merged, result: info.result};
+          if (!usage) usage = withLiveUsage(key, merged, info.result?.defaults);
+          reconcileCompactionState(key, merged, usage);
+          renderContextViewer();
+        }
+        return;
+      }
+      sessionInfo = info;
+      usage = info ? withLiveUsage(key, info.session, info.result?.defaults) : null;
+      reconcileCompactionState(key, info?.session, usage);
+      renderContextViewer();
+    }).catch(() => {}).finally(() => { if (usageRequest === req) usageRequest = null; });
+    usageRequest = req;
   };
 
   // OpenClaw's own estimate (chars / 4), the same one its /context report uses.
@@ -423,10 +424,19 @@
     const offset = String(40.84 * (1 - (ratio?.percent || 0) / 100));
     const fill = viewer.querySelector(".laolao-context-viewer__fill");
     if (fill.style.strokeDashoffset !== offset) fill.style.strokeDashoffset = offset;
-    const thresholdText = describeThreshold(ratio);
-    const summary = viewer.querySelector("summary");
+    const thresholdText = describeThreshold(ratio), summary = viewer.querySelector("summary");
+    const exactTitle = ratio ? `${shortTokens(ratio.used)} / ${shortTokens(ratio.limit)}（${sharePercent(ratio.used, ratio.limit)}）` : "等待用量数据";
+    if (summary.title !== exactTitle) summary.title = exactTitle;
     const aria = ratio ? `上下文容量：已用${label}，${formatTokens(ratio.used)} / ${formatTokens(ratio.limit)} 令牌${thresholdText ? `；${thresholdText}` : ""}` : "上下文容量：等待用量数据";
     if (summary.getAttribute("aria-label") !== aria) summary.setAttribute("aria-label", aria);
+    const usageSig = ratio ? `${usageKey}:${ratio.used}/${ratio.limit}` : "", prevSig = viewer.dataset.usage || "";
+    if (prevSig !== usageSig) {
+      viewer.dataset.usage = usageSig;
+      if (prevSig && usageSig && prevSig.startsWith(`${usageKey}:`)) {
+        viewer.classList.remove("is-live-tick"); void viewer.offsetWidth; viewer.classList.add("is-live-tick");
+        clearTimeout(liveTickTimer); liveTickTimer = setTimeout(() => viewer.classList.remove("is-live-tick"), 700);
+      }
+    }
     const level = !ratio ? "" : ratio.compactionBudget && ratio.used >= ratio.compactionBudget.threshold * 0.9 ? "high" : ratio.percent >= 50 ? "mid" : "low";
     if (viewer.dataset.level !== level) viewer.dataset.level = level;
     dockPanel(viewer);
@@ -542,21 +552,26 @@
 
   // Usage persists on completion: refresh now and once more after the write.
   let usageRefreshTimer = 0;
+  const markChangedHandled = () => { skipNextChanged = true; Promise.resolve().then(() => { skipNextChanged = false; }); };
   const refreshUsageSoon = (key) => {
     if (key !== currentSessionKey()) return;
-    usageFetchedAt = 0;
-    fetchContextCapacity();
+    fetchContextCapacity(true);
     clearTimeout(usageRefreshTimer);
-    usageRefreshTimer = setTimeout(() => { usageFetchedAt = 0; fetchContextCapacity(); }, 1800);
+    usageRefreshTimer = setTimeout(() => fetchContextCapacity(true), 600);
   };
 
   const handleCompactionEvent = (event) => {
-    const name = event.detail?.event;
-    const payload = event.detail?.payload || {};
+    const name = event.detail?.event, payload = event.detail?.payload || {};
     const key = typeof payload.sessionKey === "string" ? payload.sessionKey : "";
     if (!key || !/^agent:(main|project|thinking|learning|unrestricted|metre):/.test(key)) return;
-    if (name === "session.message") {
-      if (applyLiveMessage(payload)) renderContextViewer();
+    if (name === "session.message") { if (applyLiveMessage(payload)) renderContextViewer(); return; }
+    if (name === "sessions.changed") {
+      markChangedHandled();
+      if (key === currentSessionKey()) {
+        const patch = extractSessionPatch(payload);
+        if (patch && applyLiveSnapshot(key, patch, true)) renderContextViewer();
+        else fetchContextCapacity(true);
+      }
       return;
     }
     const terminal = name === "agent" && payload.stream === "lifecycle"
@@ -564,53 +579,34 @@
       || name === "chat" && ["final", "aborted", "error"].includes(payload.state);
     if (terminal) {
       refreshUsageSoon(key);
+      if (name === "chat") markChangedHandled();
+      if (key === currentSessionKey() && applyLiveMessage(payload, false)) renderContextViewer();
       const state = readCompactionState(key);
       // Clear a retry only on its own matching terminal event, including errors.
-      if (state?.phase === "retrying" && state.runId && state.runId === payload.runId) {
-        finishCompaction(key, {completed: true});
-      }
+      if (state?.phase === "retrying" && state.runId && state.runId === payload.runId) finishCompaction(key, {completed: true});
       return;
     }
     if (name === "session.operation" && payload.operation === "compact") {
       if (payload.phase === "start") beginCompaction(key, "manual", payload.operationId || "");
       else if (payload.phase === "end") {
         refreshUsageSoon(key);
-        finishCompaction(key, {
-          completed: payload.completed === true,
-          outcome: payload.completed === false ? "failed" : "",
-          tokensBefore: payload.tokensBefore,
-          tokensAfter: payload.tokensAfter
-        });
+        finishCompaction(key, {completed: payload.completed === true, outcome: payload.completed === false ? "failed" : "", tokensBefore: payload.tokensBefore, tokensAfter: payload.tokensAfter});
       }
       return;
     }
     if (name !== "agent" || payload.stream !== "compaction") return;
     const details = payload.data || {};
-    if (details.phase === "start") {
-      beginCompaction(key, "automatic", payload.runId || "");
-    } else if (details.phase === "end" && details.willRetry === true && details.completed === true) {
+    if (details.phase === "start") beginCompaction(key, "automatic", payload.runId || "");
+    else if (details.phase === "end" && details.willRetry === true && details.completed === true) {
       const state = readCompactionState(key);
-      if (state) {
-        state.phase = "retrying";
-        state.runId = payload.runId || state.runId;
-        saveCompactionState(key, state);
-        renderCompactionNotice();
-      }
+      if (state) { state.phase = "retrying"; state.runId = payload.runId || state.runId; saveCompactionState(key, state); renderCompactionNotice(); }
     } else if (details.phase === "end" && details.preflight === true && details.skipped === true) {
       // The pre-send check skipped compaction; clear its pending notice silently.
       const state = readCompactionState(key);
-      if (state && ["active", "retrying"].includes(state.phase)) {
-        try { localStorage.removeItem(compactionStorageKey(key)); } catch {}
-        renderCompactionNotice();
-      }
+      if (state && ["active", "retrying"].includes(state.phase)) { try { localStorage.removeItem(compactionStorageKey(key)); } catch {} renderCompactionNotice(); }
     } else if (details.phase === "end") {
       refreshUsageSoon(key);
-      finishCompaction(key, {
-        completed: details.completed === true,
-        outcome: details.completed === false ? "failed" : "",
-        tokensBefore: details.tokensBefore,
-        tokensAfter: details.tokensAfter
-      });
+      finishCompaction(key, {completed: details.completed === true, outcome: details.completed === false ? "failed" : "", tokensBefore: details.tokensBefore, tokensAfter: details.tokensAfter});
     }
   };
 
@@ -688,29 +684,19 @@
   const makeButton = () => {
     const button = element("button", BUTTON_CLASS);
     button.type = "button";
-    button.setAttribute("aria-label", "手动整理上下文");
-    button.setAttribute("aria-expanded", "false");
-    button.title = "手动整理上下文";
+    button.setAttribute("aria-label", "手动整理上下文"); button.setAttribute("aria-expanded", "false"); button.title = "手动整理上下文";
     button.innerHTML = "<svg viewBox='0 0 24 24' aria-hidden='true'><path d='M5 8h5V3M19 16h-5v5M10 8 4 2M14 16l6 6'/><path d='M14 8h5V3M10 16H5v5'/></svg>";
     button.addEventListener("click", () => openPopover(button));
     return button;
   };
-
   const render = () => {
-    document.querySelectorAll(`.${BUTTON_CLASS}`).forEach((node) => {
-      if (!node.closest(".agent-chat__composer-actions")) node.remove();
-    });
+    document.querySelectorAll(`.${BUTTON_CLASS}`).forEach((node) => { if (!node.closest(".agent-chat__composer-actions")) node.remove(); });
     const actions = document.querySelector(".agent-chat__composer-actions");
     if (actions && !actions.querySelector(`.${BUTTON_CLASS}`)) {
-      const deepThink = actions.querySelector(".laolao-deep-think-btn");
-      const button = makeButton();
-      if (deepThink) actions.insertBefore(button, deepThink);
-      else actions.append(button);
+      const deepThink = actions.querySelector(".laolao-deep-think-btn"), button = makeButton();
+      if (deepThink) actions.insertBefore(button, deepThink); else actions.append(button);
     }
-    fetchContextCapacity();
-    renderContextViewer();
-    renderCompactionNotice();
-    localizeCompactionDividers();
+    fetchContextCapacity(); renderContextViewer(); renderCompactionNotice(); localizeCompactionDividers();
   };
 
   const ensureStyle = () => {
@@ -722,7 +708,7 @@
 #laolao-context-compact-popover{position:fixed;z-index:2147483000;width:min(286px,calc(100vw - 20px));padding:12px;border:1px solid rgba(255,255,255,.74);border-radius:17px;background:linear-gradient(145deg,rgba(255,252,253,.94),rgba(249,228,240,.91));color:#61394e;box-shadow:0 18px 42px rgba(84,42,65,.16),inset 0 1px rgba(255,255,255,.78);animation:laolao-context-pop .16s cubic-bezier(.2,.78,.28,1) both}.laolao-context-compact__copy{display:flex;flex-direction:column;gap:4px}.laolao-context-compact__copy strong{font-size:12px}.laolao-context-compact__copy span{color:rgba(97,57,78,.62);font-size:10.5px;line-height:1.45}.laolao-context-compact__actions{display:flex;justify-content:flex-end;gap:6px;margin-top:10px}.laolao-context-compact__actions button{padding:5px 10px;border:1px solid rgba(184,99,136,.18);border-radius:999px;background:rgba(255,255,255,.42);color:inherit;font-size:10.5px;cursor:pointer}.laolao-context-compact__actions button.is-primary{border-color:rgba(205,76,132,.26);background:#d85b91;color:white}
 #laolao-context-compact-toast{position:fixed;left:50%;bottom:72px;z-index:2147483647;max-width:min(520px,84vw);padding:8px 14px;border:1px solid rgba(255,255,255,.74);border-radius:999px;background:rgba(252,235,244,.96);color:#6d3650;box-shadow:0 10px 28px rgba(106,48,79,.16);font-size:12px;opacity:0;pointer-events:none;transform:translate(-50%,6px);transition:opacity .18s ease,transform .18s ease;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#laolao-context-compact-toast.is-visible{opacity:1;transform:translate(-50%,0)}
 @keyframes laolao-context-spin{to{transform:rotate(360deg)}}@keyframes laolao-context-pop{from{opacity:0;transform:translateY(4px) scale(.985)}to{opacity:1;transform:none}}@media(prefers-reduced-motion:reduce){.laolao-context-compact-btn,.laolao-context-compact-btn svg,#laolao-context-compact-popover,#laolao-context-compact-toast{animation:none!important;transition:none!important}}
-.laolao-context-viewer{position:relative;color:#776b88;flex:none}.laolao-context-viewer summary{display:inline-flex;align-items:center;gap:5px;min-height:24px;padding:0 6px;border-radius:999px;cursor:pointer;list-style:none;font-size:11px;font-variant-numeric:tabular-nums}.laolao-context-viewer summary::-webkit-details-marker{display:none}.laolao-context-viewer summary:hover,.laolao-context-viewer[open] summary{background:rgba(206,140,181,.13)}.laolao-context-viewer svg{transform:rotate(-90deg);flex:none}.laolao-context-viewer circle{fill:none;stroke-width:2.5}.laolao-context-viewer__track{stroke:rgba(119,107,136,.22)}.laolao-context-viewer__fill{stroke:#bd73a2;stroke-linecap:round;stroke-dasharray:40.84;transition:stroke-dashoffset .35s ease}.laolao-context-viewer[data-level="mid"] .laolao-context-viewer__fill{stroke:#c9789f}.laolao-context-viewer[data-level="high"] .laolao-context-viewer__fill{stroke:#e0607e}html:not([data-pinkie-night]):not([data-theme="dark"]):not([data-laolao-mode="metre"]) .laolao-context-viewer:not([open]) > summary:not(:hover) > .laolao-context-viewer__percent{color:color-mix(in srgb,var(--muted) 30%,var(--text-strong))}
+.laolao-context-viewer{position:relative;color:#776b88;flex:none}.laolao-context-viewer summary{display:inline-flex;align-items:center;gap:5px;min-height:24px;padding:0 6px;border-radius:999px;cursor:pointer;list-style:none;font-size:11px;font-variant-numeric:tabular-nums}.laolao-context-viewer summary::-webkit-details-marker{display:none}.laolao-context-viewer summary:hover,.laolao-context-viewer[open] summary{background:rgba(206,140,181,.13)}.laolao-context-viewer.is-live-tick summary{animation:lcv-tick .65s ease}@keyframes lcv-tick{0%{background:rgba(206,140,181,.26)}100%{background:transparent}}.laolao-context-viewer svg{transform:rotate(-90deg);flex:none}.laolao-context-viewer circle{fill:none;stroke-width:2.5}.laolao-context-viewer__track{stroke:rgba(119,107,136,.22)}.laolao-context-viewer__fill{stroke:#bd73a2;stroke-linecap:round;stroke-dasharray:40.84;transition:stroke-dashoffset .35s ease}.laolao-context-viewer[data-level="mid"] .laolao-context-viewer__fill{stroke:#c9789f}.laolao-context-viewer[data-level="high"] .laolao-context-viewer__fill{stroke:#e0607e}html:not([data-pinkie-night]):not([data-theme="dark"]):not([data-laolao-mode="metre"]) .laolao-context-viewer:not([open]) > summary:not(:hover) > .laolao-context-viewer__percent{color:color-mix(in srgb,var(--muted) 30%,var(--text-strong))}
 .laolao-context-viewer__popover{position:absolute;right:0;bottom:calc(100% + 10px);z-index:100;width:min(312px,calc(100vw - 24px));box-sizing:border-box;padding:16px 16px 14px;border:1px solid rgba(255,255,255,.8);border-radius:18px;background:linear-gradient(150deg,rgba(255,252,254,.97),rgba(249,236,245,.95));box-shadow:0 18px 44px rgba(88,54,77,.17),inset 0 1px rgba(255,255,255,.8);backdrop-filter:blur(18px) saturate(120%);-webkit-backdrop-filter:blur(18px) saturate(120%);color:#4d3a52;font-size:12px;line-height:1.35;--lcv-messages:#d46a9d;--lcv-tools:#8e9be3;--lcv-rules:#e2a45f;--lcv-files:#5fb3a2;--lcv-skills:#b48ad8;--lcv-reserve:rgba(119,107,136,.32);--lcv-free:rgba(119,107,136,.12);--lcv-muted:#8a7c90}
 .laolao-context-viewer__popover.is-floating{position:fixed;right:auto;bottom:auto;z-index:2147482000;animation:lcv-pop .18s cubic-bezier(.2,.78,.28,1) both}@keyframes lcv-pop{from{opacity:0;translate:0 6px;scale:.98}to{opacity:1;translate:0 0;scale:1}}
 .laolao-context-viewer__popover .lcv-muted{color:var(--lcv-muted);font-weight:400}
@@ -744,7 +730,7 @@
 html[data-pinkie-night]:not(#_n) .laolao-context-viewer__popover{--lcv-muted:#a99bb0;--lcv-reserve:rgba(220,205,230,.3);--lcv-free:rgba(255,255,255,.08)}
 html[data-pinkie-night]:not(#_n) .laolao-context-viewer__popover .lcv-muted,html[data-pinkie-night]:not(#_n) .laolao-context-viewer__popover .lcv-row.lcv-c-free span,html[data-pinkie-night]:not(#_n) .laolao-context-viewer__popover .lcv-row.lcv-c-reserve span{color:var(--lcv-muted)!important}
 html[data-pinkie-night]:not(#_n) .lcv-note{border-top-color:rgba(255,255,255,.08)}
-@media(prefers-reduced-motion:reduce){.lcv-bar i,.laolao-context-viewer__compact{transition:none}.laolao-context-viewer__popover.is-floating{animation:none}}
+@media(prefers-reduced-motion:reduce){.lcv-bar i,.laolao-context-viewer__compact{transition:none}.laolao-context-viewer__popover.is-floating,.laolao-context-viewer.is-live-tick summary{animation:none}}
 .agent-chat__composer-meta:has(> .laolao-context-viewer) > .context-usage{display:none!important}
 .compaction-indicator--active:not(.laolao-compaction-notice),.compaction-indicator--complete:not(.laolao-compaction-notice){display:none!important}
 .pinkie-chat-compaction:empty{display:none}
@@ -792,7 +778,7 @@ html:is([data-pinkie-night],[data-theme-mode="dark"]) .laolao-compaction-notice[
   render();
   window.Pinkie?.domWatch?.poll(render, 900);
   window.addEventListener("pinkie:gateway-event", handleCompactionEvent);
-  window.addEventListener("laolao:sessions-changed", () => { usageFetchedAt = 0; fetchContextCapacity(); });
+  window.addEventListener("laolao:sessions-changed", () => { if (!skipNextChanged) fetchContextCapacity(true); });
   window.__laolaoContextCompact = {compact, currentSessionKey, contextCapacity, readCompactionState, handleCompactionEvent,
     currentUsage: () => usage,
     seedUsage: (key, session, defaults) => { usageKey = key; sessionInfo = {key, session, result: {defaults}}; usage = withLiveUsage(key, session, defaults); }};
