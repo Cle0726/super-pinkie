@@ -95,9 +95,13 @@ a.note:hover{translate:0 -2px;border-color:var(--wine)}
 .selects{display:flex;flex-wrap:wrap;gap:6px}
 .selects select{max-width:200px}
 .ledger{background:var(--surface);border:1px solid var(--line);border-radius:8px}
-.entry{display:grid;grid-template-columns:minmax(170px,1fr) auto minmax(150px,1fr) 108px auto;grid-template-areas:"who plan usage seen acts";align-items:center;gap:16px;padding:7px 12px;border-bottom:1px solid var(--line);content-visibility:auto;contain-intrinsic-size:auto 52px}
-.entry:hover{background:var(--tint)}
+.entry{display:grid;grid-template-columns:24px minmax(160px,1fr) auto minmax(140px,1fr) 108px auto;grid-template-areas:"check who plan usage seen acts";align-items:center;gap:14px;padding:7px 12px;border-bottom:1px solid var(--line);content-visibility:auto;contain-intrinsic-size:auto 52px}
+.entry:hover,.entry.selected{background:var(--tint)}
+.mcheck{grid-area:check;display:grid;place-items:center;width:24px;height:28px;cursor:pointer}
 .who{grid-area:who;display:flex;align-items:center;gap:9px;min-width:0}
+.del-targets{max-height:150px;overflow:auto;margin:10px 0 12px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--tint)}
+.del-targets li{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:3px 0;font-size:12.5px}
+.del-targets small{color:var(--muted);font-family:var(--mono);font-size:11.5px}
 .who:hover strong{text-decoration:underline;text-underline-offset:3px}
 .names{display:grid;min-width:0;flex:1;line-height:1.35}
 .names strong{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -116,12 +120,12 @@ a.note:hover{translate:0 -2px;border-color:var(--wine)}
 .entry.disabled .usage,.entry.disabled .monogram,.entry.disabled .names{opacity:.55}
 .count{padding:7px 12px;text-align:right;color:var(--muted);font-size:12px}
 @media(max-width:1180px){
-  .entry{grid-template-columns:minmax(0,1fr) auto minmax(130px,1fr) auto;grid-template-areas:"who plan usage acts";gap:12px}
+  .entry{grid-template-columns:24px minmax(0,1fr) auto minmax(120px,1fr) auto;grid-template-areas:"check who plan usage acts";gap:10px}
   .seen{display:none}
   .entry .row-actions .btn span{display:none}
 }
 @media(max-width:860px){
-  .entry{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"who acts" "usage usage" "plan plan";gap:8px;padding:10px 12px;contain-intrinsic-size:auto 130px}
+  .entry{grid-template-columns:24px minmax(0,1fr) auto;grid-template-areas:"check who acts" ". usage usage" "plan plan plan";gap:8px;padding:10px 12px;contain-intrinsic-size:auto 130px}
   .entry .segmented{width:100%}
   .page-head .search{order:3;width:100%}
 }

@@ -56,14 +56,20 @@ const cost = quota => Math.round((Number(quota) || 0) / USD * 10_000) / 10_000;
 const ms = seconds => (Number(seconds) > 0 ? Number(seconds) * 1000 : null);
 
 export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fetch, now = Date.now, own = []}) {
-  async function call(method, route, body, {auth = token, userId = adminId, timeout = 15_000} = {}) {
+  function parseCookies(response) {
+    const raw = typeof response?.headers?.getSetCookie === 'function'
+      ? response.headers.getSetCookie()
+      : (response?.headers?.get?.('set-cookie') ? [response.headers.get('set-cookie')] : []);
+    return raw.map(item => String(item || '').split(';')[0].trim()).filter(Boolean).join('; ');
+  }
+  async function call(method, route, body, {auth = token, userId = adminId, timeout = 15_000, headers: extra = null} = {}) {
     let response, json = null;
     try {
       response = await fetchImpl(base + route, {method, redirect: 'error', signal: AbortSignal.timeout(timeout),
-        headers: {Accept: 'application/json', ...(auth ? {Authorization: `Bearer ${auth}`, 'New-Api-User': String(userId)} : {}), ...(body ? {'Content-Type': 'application/json'} : {})}, body: body ? JSON.stringify(body) : undefined});
+        headers: {Accept: 'application/json', ...(auth ? {Authorization: `Bearer ${auth}`, 'New-Api-User': String(userId)} : {}), ...(body ? {'Content-Type': 'application/json'} : {}), ...(extra || {})}, body: body ? JSON.stringify(body) : undefined});
       try { json = JSON.parse(await response.text()); } catch {}
     } catch { throw new HttpError(503, 'RELAY_DOWN', '中转站没有回应，请稍后再试。'); }
-    return {status: response.status, ok: response.ok && json !== null && json.success !== false, data: json?.data, message: String(json?.message ?? '')};
+    return {status: response.status, ok: response.ok && json !== null && json.success !== false, data: json?.data, message: String(json?.message ?? ''), code: String(json?.code ?? ''), cookies: parseCookies(response)};
   }
   async function need(method, route, body, options) {
     const result = await call(method, route, body, options);
@@ -89,7 +95,22 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
     const user = data?.user ?? {};
     if (data?.access_token && user.id) await call('POST', '/api/user/auth/logout', {}, {auth: data.access_token, userId: user.id, timeout: 5000}).catch(() => {});
     if (!Number.isSafeInteger(user.id) || !(user.role >= 10) || user.status !== ON) throw new HttpError(403, 'NOT_ADMIN', '这个账号不是管理员。');
-    return {id: user.id, name: String(user.display_name || user.username || username)};
+    return {id: user.id, username: String(user.username || username), name: String(user.display_name || user.username || username)};
+  }
+
+  async function resolveAdminUsername(displayName = '') {
+    try {
+      const all = (await pages('/api/user/')).filter(user => user.role >= 10 && !user.DeletedAt && user.status === ON);
+      if (displayName) {
+        const hit = all.find(user => user.username === displayName || user.display_name === displayName);
+        if (hit?.username) return hit.username;
+      }
+      const root = all.find(user => user.id === adminId) ?? all[0];
+      if (root?.username) return root.username;
+    } catch {}
+    const {ok, data} = await call('GET', `/api/user/${adminId}`);
+    if (ok && data?.username) return String(data.username);
+    throw new HttpError(502, 'ADMIN_NOT_FOUND', '查不到当前管理员账号名，请重新登录后再试。');
   }
 
   async function plans() {
@@ -238,6 +259,82 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
     return made.id;
   }
 
+  // 删除普通会员（严禁删管理员）。新版 new-api 删除用户要求携带单次绑定目标 user_id 的 X-Security-Proof，
+  // 通过官方 /api/user/login -> /api/verify(scope=admin.user.delete) -> DELETE /api/user/:id -> /api/user/auth/logout 完成并回读核验。
+  async function removeMembers(rawIds, {adminUsername = '', adminName = '', password = ''} = {}) {
+    if (!Array.isArray(rawIds) || !rawIds.length || rawIds.length > 100) throw bad('请选择要删除的会员。');
+    const ids = [...new Set(rawIds.map(Number))];
+    if (ids.some(id => !Number.isSafeInteger(id) || id <= 0)) throw bad('会员编号不对。');
+    if (typeof password !== 'string' || !password || password.length > 500) throw bad('请输入管理员密码以确认删除。');
+
+    const targets = [], failed = [];
+    for (const id of ids) {
+      try {
+        const user = await person(id);
+        targets.push({id, username: user.username, displayName: user.display_name || user.username});
+      } catch (err) {
+        failed.push({id, username: '', status: err instanceof HttpError ? err.status : 404, code: err instanceof HttpError ? err.code : 'NOT_FOUND', message: err.message});
+      }
+    }
+    if (!targets.length) return {done: [], failed};
+
+    const loginUser = adminUsername || await resolveAdminUsername(adminName);
+    const login = await call('POST', '/api/user/login', {username: loginUser, password}, {auth: null});
+    if (login.status === 429) throw new HttpError(429, 'RATE_LIMITED', '尝试太频繁，请稍后再试。');
+    if (!login.ok) throw new HttpError(403, 'BAD_PASSWORD', '管理员密码不对，请重新输入。');
+    if (login.data?.require_2fa) throw new HttpError(403, 'TWO_FACTOR', '该管理员账号开启了两步验证，暂不支持在此直接删除。');
+    const adminUser = login.data?.user ?? {};
+    const accessToken = String(login.data?.access_token || '');
+    if (!Number.isSafeInteger(adminUser.id) || !(adminUser.role >= 10) || adminUser.status !== ON || !accessToken) {
+      throw new HttpError(403, 'NOT_ADMIN', '当前账号不是有效管理员。');
+    }
+    const cookieHdr = login.cookies ? {Cookie: login.cookies} : {};
+    const done = [];
+    try {
+      const {tiers} = await plans().catch(() => ({tiers: new Map()}));
+      for (const target of targets) {
+        const verify = await call('POST', '/api/verify', {
+          method: 'password',
+          password,
+          scope: 'admin.user.delete',
+          context: {user_id: target.id},
+        }, {auth: accessToken, userId: adminUser.id, headers: cookieHdr});
+        if (!verify.ok || !verify.data?.proof_token) {
+          if (/password|密码|credential|invalid_grant/i.test(verify.message)) {
+            throw new HttpError(403, 'BAD_PASSWORD', '管理员密码不对，请重新输入。');
+          }
+          failed.push({id: target.id, username: target.username, status: 502, code: verify.code || 'VERIFY_FAILED', message: plain(verify.message) || '中转站安全验证没有通过。'});
+          continue;
+        }
+        // 已确认密码与删除权限：先停掉该会员当前有效订阅，避免账单与套餐统计残留孤儿订阅。
+        try {
+          const {rows} = await subscription(target.id, tiers);
+          for (const row of rows) await call('POST', `/api/subscription/admin/user_subscriptions/${row.id}/invalidate`, {});
+        } catch {}
+        // 注意：new-api 注册的是 /api/user/:id（无尾部斜杠，带斜杠会 307 重定向）。
+        const del = await call('DELETE', `/api/user/${target.id}`, null, {
+          auth: accessToken,
+          userId: adminUser.id,
+          headers: {...cookieHdr, 'X-Security-Proof': String(verify.data.proof_token)},
+        });
+        if (!del.ok) {
+          failed.push({id: target.id, username: target.username, status: 502, code: del.code || 'DELETE_FAILED', message: plain(del.message) || '中转站没有完成删除。'});
+          continue;
+        }
+        // 回读核验：确认中转站已真实标记删除，不假报成功。
+        const check = await call('GET', `/api/user/${target.id}`);
+        if (check.ok && check.data && !check.data.DeletedAt) {
+          failed.push({id: target.id, username: target.username, status: 502, code: 'DELETE_NOT_APPLIED', message: '中转站未完成删除，请稍后重试。'});
+          continue;
+        }
+        done.push(target);
+      }
+    } finally {
+      await call('POST', '/api/user/auth/logout', {}, {auth: accessToken, userId: adminUser.id, headers: cookieHdr, timeout: 5000}).catch(() => {});
+    }
+    return {done, failed};
+  }
+
   const channelView = row => {
     const models = String(row.models || '').split(',').map(item => item.trim()).filter(Boolean);
     const mapping = Object.entries(object(row.model_mapping) ?? {}).map(([from, to]) => ({from, to: String(to)}));
@@ -345,7 +442,7 @@ export function createRelay({base, token, adminId = 1, fetchImpl = globalThis.fe
       next: items.length > 50 ? some.at(-1).id : null};
   }
 
-  return {call, signIn, plans, setWeekly, members, one, detail, planFor, setPlan, setUser, setEnabled, reset, resetTier, create, rawChannels, channels, setChannel, bulkChannelPlans, createChannel, unpriced, options, setOptions, testChannel, logs, usage, byDay, byModel, person};
+  return {call, signIn, resolveAdminUsername, plans, setWeekly, members, one, detail, planFor, setPlan, setUser, setEnabled, reset, resetTier, create, removeMembers, rawChannels, channels, setChannel, bulkChannelPlans, createChannel, unpriced, options, setOptions, testChannel, logs, usage, byDay, byModel, person};
 }
 
 // 上游的报错常带整段 JSON 和内部地址，换成人能看懂的一句。

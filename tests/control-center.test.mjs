@@ -30,13 +30,31 @@ function fakeRelay(clock) {
     const reply = (data, ok = true, message = '') => ({ok: true, status: 200, text: async () => JSON.stringify({success: ok, data, message})});
     if (at === 'POST /api/user/login') { const user = users.find(row => row.username === body.username); return body.password === 'right' && user ? reply({access_token: 'login-token', user}) : reply(null, false); }
     if (at === 'POST /api/user/auth/logout') { seen.push(['logout', init.headers.Authorization]); return reply(null); }
+    if (at === 'POST /api/verify') {
+      if (init.headers.Authorization !== 'Bearer login-token') return {ok: false, status: 401, text: async () => JSON.stringify({success: false, message: 'The current sign-in method does not support security verification'})};
+      if (body.method !== 'password' || body.password !== 'right') return reply(null, false, 'Invalid password');
+      if (body.scope !== 'admin.user.delete' || !Number.isSafeInteger(body.context?.user_id)) return reply(null, false, 'Verification does not match this action.');
+      seen.push(['verify', body.scope, body.context.user_id]);
+      return reply({proof_token: `proof-${body.context.user_id}`, scope: body.scope, method: 'password', expires_at: Math.floor(clock.now / 1000) + 60});
+    }
+    let m;
+    if ((m = /^DELETE \/api\/user\/(\d+)$/.exec(at))) {
+      const targetId = +m[1];
+      if (init.headers.Authorization !== 'Bearer login-token' || init.headers['X-Security-Proof'] !== `proof-${targetId}`) {
+        return {ok: false, status: 403, text: async () => JSON.stringify({success: false, code: 'SECURITY_PROOF_INVALID', message: 'Security verification is no longer valid. Please verify again.'})};
+      }
+      const user = users.find(row => row.id === targetId);
+      if (!user || user.DeletedAt) return reply(null, false, 'record not found');
+      seen.push([at, init.headers['X-Security-Proof']]);
+      if (!trouble.stuckDelete) user.DeletedAt = new Date(clock.now).toISOString();
+      return reply(null);
+    }
     if (init.headers.Authorization !== `Bearer ${ADMIN}`) return {ok: false, status: 401, text: async () => '{}'};
     if (init.method !== 'GET') seen.push([at, body]);
-    let m;
     if (at === 'GET /api/user/') return reply(paged(users, q));
     if (at === 'POST /api/user/') { users.push({id: users.length + 1, status: 1, group: 'default', quota: 0, ...body}); return reply(null); }
     if (at === 'PUT /api/user/') { Object.assign(users.find(row => row.id === body.id), body); return reply(null); }
-    if ((m = /^GET \/api\/user\/(\d+)$/.exec(at))) { const user = users.find(row => row.id === +m[1]); return user ? reply(user) : reply(null, false); }
+    if ((m = /^GET \/api\/user\/(\d+)$/.exec(at))) { const user = users.find(row => row.id === +m[1]); return user && !user.DeletedAt ? reply(user) : reply(null, false, 'record not found'); }
     if (at === 'GET /api/subscription/admin/plans') return reply(planRows.map(plan => ({plan: {...plan}})));
     if ((m = /^PUT \/api\/subscription\/admin\/plans\/(\d+)$/.exec(at))) { Object.assign(planRows[m[1] - 1], body.plan); return reply(null); }
     if ((m = /^(\w+) \/api\/subscription\/admin\/users\/(\d+)\/subscriptions$/.exec(at))) {
@@ -185,6 +203,59 @@ test('a new member gets a password that is shown once and never written down', a
   assert.equal((await r.call('POST', 'members', {username: 'a b'})).status, 400);
   const acts = JSON.stringify((await r.call('GET', 'logs?kind=admin')).body);
   assert.match(acts, /新建会员 bob/); assert.ok(!acts.includes(body.password));
+});
+
+test('deleting members requires admin password proof, never deletes admins, invalidates subscriptions, and cleans cloud-link devices', async t => {
+  const r = await rig(t); await r.enter();
+  // Create two extra members + attach subscription and cloud-link device/events
+  const bob = (await r.call('POST', 'members', {username: 'bob', displayName: '小波', plan: 'pro'})).body.member;
+  const cat = (await r.call('POST', 'members', {username: 'cat', displayName: '小猫', plan: 'free'})).body.member;
+  r.links.exec(`CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, name TEXT NOT NULL, platform TEXT NOT NULL, version TEXT NOT NULL, token_id INTEGER NOT NULL, sid TEXT NOT NULL, link_hash TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, host_id TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, session TEXT NOT NULL, created_at INTEGER NOT NULL);`);
+  r.links.prepare('INSERT INTO devices VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run('dev-bob', bob.id, 'MacBook', 'macos', '1.0', 11, 's1', 'h1', NOW);
+  r.links.prepare('INSERT INTO events (user_id, host_id, kind, title, body, session, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(bob.id, 'dev-bob', 'ping', 'hi', '', 's1', NOW);
+
+  // 1. Missing password -> 400; wrong admin password -> 403 (keeps session logged in and leaves subscription intact!)
+  assert.equal((await r.call('POST', `members/${bob.id}/delete`, {})).status, 400);
+  const badPw = await r.call('POST', `members/${bob.id}/delete`, {password: 'wrong'});
+  assert.equal(badPw.status, 403);
+  assert.equal(badPw.body.error.code, 'BAD_PASSWORD');
+  assert.equal((await r.call('GET', 'session')).status, 200, 'wrong delete password must not log admin out');
+  assert.equal(r.subs.filter(s => s.user_id === bob.id && s.status === 'active').length, 1, 'wrong password must not cancel member subscription');
+
+  // 2. Administrators are strictly protected from deletion
+  assert.equal((await r.call('POST', 'members/1/delete', {password: 'right'})).status, 404);
+
+  // 3. Read-after-write guard catches silent deletion failure
+  r.trouble.stuckDelete = true;
+  assert.equal((await r.call('POST', `members/${bob.id}/delete`, {password: 'right'})).status, 502);
+  r.trouble.stuckDelete = false;
+
+  // 4. Single member delete succeeds with scoped X-Security-Proof, cancels subscription, cleans devices/events, logs out ephemeral session
+  const delBob = await r.call('POST', `members/${bob.id}/delete`, {password: 'right'});
+  assert.equal(delBob.status, 200);
+  assert.equal(delBob.body.ok, true);
+  assert.equal(delBob.body.username, 'bob');
+  assert.equal(delBob.body.devicesRemoved, 1);
+  assert.equal(r.subs.filter(s => s.user_id === bob.id && s.status === 'active').length, 0);
+  assert.equal(r.links.prepare('SELECT COUNT(*) AS n FROM devices WHERE user_id = ?').get(bob.id).n, 0);
+  assert.equal(r.links.prepare('SELECT COUNT(*) AS n FROM events WHERE user_id = ?').get(bob.id).n, 0);
+  assert.ok(!(await r.call('GET', 'members')).body.some(m => m.id === bob.id));
+  assert.deepEqual(r.seen.filter(row => row[0] === 'logout').at(-1), ['logout', 'Bearer login-token']);
+
+  // 5. Batch delete removes multiple members in one pass while safely rejecting admin #1 in failed[]
+  const batch = await r.call('POST', 'members/remove', {ids: [2, cat.id, 1], password: 'right'});
+  assert.equal(batch.status, 200);
+  assert.deepEqual(batch.body.done.map(x => x.username).sort(), ['ann', 'cat']);
+  assert.equal(batch.body.failed.length, 1);
+  assert.equal(batch.body.failed[0].id, 1);
+  assert.deepEqual((await r.call('GET', 'members')).body, []);
+
+  // Audit log records deletions cleanly without ever storing the admin password
+  const acts = JSON.stringify((await r.call('GET', 'logs?kind=admin')).body);
+  assert.match(acts, /删除会员 bob/);
+  assert.match(acts, /批量删除 2 位会员/);
+  assert.ok(!acts.includes('right'));
 });
 
 test('codes: shown once, listed without the code, deleted only while unused', async t => {

@@ -1,4 +1,4 @@
-// 会员名册。最常用的三件事都在行内：改档位（点一下）、停用（开关）、重置（按钮 + 确认）。
+// 会员名册。最常用的操作都在行内：改档位（点一下）、停用（开关）、重置（按钮 + 确认）、单删或勾选批量删除。
 import { api } from '../api.js';
 import { h, icon, load, empty, toast, confirm, choose, attempt, toggle, segmented, modal, secretOnce, planName, PLAN_NAMES, loading, failed } from '../ui.js';
 import { measure, elapsed } from '../measure.js';
@@ -98,10 +98,73 @@ async function resetUsage(m, apply) {
   toast(`已重置 ${m.displayName} 本周额度（可用 ${money(res.data.weekly)}）`);
 }
 
+// 删除确认弹窗（支持单删与勾选批量删除；按中转站安全策略需二次验证管理员密码，绝不保存密码）
+function deleteDialog(targets, onDeleted) {
+  const many = targets.length > 1;
+  const first = targets[0];
+  const pwd = h('input', {
+    type: 'password', required: true, autocomplete: 'current-password', autofocus: true,
+    placeholder: '输入当前管理员登录密码',
+  });
+  const error = h('p', { class: 'form-error', role: 'alert' });
+  const submit = h('button', { type: 'submit', class: 'btn danger-solid' }, icon('trash'), many ? `永久删除 ${targets.length} 位会员` : '永久删除');
+  const form = h('form', {
+    onsubmit: async (e) => {
+      e.preventDefault();
+      const password = pwd.value;
+      if (!password) { error.textContent = '请输入管理员密码以确认删除。'; pwd.focus(); return; }
+      error.textContent = '';
+      submit.disabled = true;
+      try {
+        if (!many) {
+          await api.post(`members/${first.id}/delete`, { password });
+          view.close();
+          onDeleted([first.id]);
+          toast(`已删除会员 ${first.displayName}（${first.username}）`);
+        } else {
+          const out = await api.post('members/remove', { ids: targets.map((t) => t.id), password });
+          const doneIds = (out.done || []).map((x) => x.id);
+          const failed = out.failed || [];
+          if (!doneIds.length && failed.length) {
+            error.textContent = failed[0].message || '删除没有成功。';
+            return;
+          }
+          view.close();
+          if (doneIds.length) onDeleted(doneIds);
+          if (failed.length) toast(`已删除 ${doneIds.length} 位，${failed.length} 位未成功：${failed[0].message}`, { bad: true });
+          else toast(`已批量删除 ${doneIds.length} 位会员`);
+        }
+      } catch (err) {
+        error.textContent = err.message || '删除失败，请重试。';
+        pwd.select();
+        pwd.focus();
+      } finally {
+        submit.disabled = false;
+      }
+    },
+  },
+  h('p', { class: 'confirm-detail' },
+    many
+      ? `即将永久删除以下 ${targets.length} 位会员账号。中转站账号、有效订阅及已绑定设备将一并清理，无法恢复。`
+      : `即将永久删除「${first.displayName}（${first.username}）」。中转站账号、有效订阅及已绑定设备将一并清理，无法恢复。`,
+  ),
+  many && h('ul', { class: 'del-targets' }, targets.map((t) => h('li', null, h('strong', null, t.displayName), h('small', null, t.username)))),
+  h('label', { class: 'field' }, h('span', null, '管理员密码'), pwd),
+  error,
+  h('div', { class: 'actions' },
+    h('button', { type: 'button', class: 'btn quiet', onclick: () => view.close() }, '取消'),
+    submit,
+  ));
+  const view = modal({ title: many ? `删除 ${targets.length} 位会员？` : `删除 ${first.displayName}？`, className: 'confirm', body: form });
+}
+
 // ---------- 名册一行 ----------
-function row(m, apply) {
+function row(m, { apply, remove, checked, onPick }) {
   const off = !m.plan;
-  return h('li', { class: `entry${m.enabled ? '' : ' disabled'}`, 'data-id': m.id },
+  return h('li', { class: `entry${m.enabled ? '' : ' disabled'}${checked ? ' selected' : ''}`, 'data-id': m.id },
+    h('label', { class: 'mcheck', 'aria-label': `选择 ${m.displayName}` },
+      h('input', { type: 'checkbox', checked, onchange: (e) => onPick(m.id, e.target.checked) }),
+    ),
     h('a', { class: 'who', href: `#/members/${encodeURIComponent(m.id)}` },
       monogram(m),
       h('span', { class: 'names' }, h('strong', { title: m.displayName }, m.displayName), h('small', { title: m.username }, m.username)),
@@ -117,6 +180,7 @@ function row(m, apply) {
     h('div', { class: 'seen' }, h('span', null, ago(m.lastSeenAt)), h('small', { class: isExpired(m) ? 'bad' : '' }, expiryText(m))),
     h('div', { class: 'row-actions' },
       h('button', { type: 'button', class: 'btn small quiet', disabled: off, 'aria-label': `重置 ${m.displayName} 的本周额度`, onclick: () => resetUsage(m, apply) }, icon('reset'), h('span', null, '重置')),
+      h('button', { type: 'button', class: 'icon-btn danger', title: `删除 ${m.displayName}`, 'aria-label': `删除 ${m.displayName}`, onclick: () => deleteDialog([m], remove) }, icon('trash')),
       toggle(m.enabled, `启用 ${m.displayName}`, async (next) => (await setEnabled(m, next, apply)) && false),
     ),
   );
@@ -164,7 +228,7 @@ function usageBars(usage) {
   );
 }
 
-function detailDrawer(id, { apply, onClose, alive }) {
+function detailDrawer(id, { apply, remove, onClose, alive }) {
   const body = h('div', { class: 'pass-body' }, loading());
   const view = modal({ title: '会员', className: 'drawer', body, onClose });
   let member = null;
@@ -197,6 +261,7 @@ function detailDrawer(id, { apply, onClose, alive }) {
       h('div', { class: 'actions spread' },
         h('button', { type: 'button', class: 'btn', disabled: !m.plan, 'data-key': 'reset', onclick: () => resetUsage(m, update) }, icon('reset'), '重置额度'),
         h('button', { type: 'button', class: `btn ${m.enabled ? 'danger' : 'solid'}`, 'data-key': 'enabled', onclick: () => setEnabled(m, !m.enabled, update) }, m.enabled ? '停用' : '启用'),
+        h('button', { type: 'button', class: 'btn danger', 'data-key': 'delete', onclick: () => deleteDialog([m], (goneIds) => { view.close(); remove(goneIds); }) }, icon('trash'), '删除账号'),
       ),
       h('section', null, h('h3', null, '有效期'),
         h('p', { class: `validity${isExpired(m) ? ' bad' : ''}` }, m.plan ? expiryText(m) : '未开通'),
@@ -238,6 +303,8 @@ function detailDrawer(id, { apply, onClose, alive }) {
 // ---------- 页面 ----------
 export function members(host, { alive, arg, query }) {
   let list = [];
+  let shown = [];
+  const selected = new Set();
   let filter = 'all';
   let plan = PLAN_NAMES[query.get('plan')] ? query.get('plan') : '';
   let sort = 'recent';
@@ -255,6 +322,7 @@ export function members(host, { alive, arg, query }) {
   sortSelect.addEventListener('change', () => { sort = sortSelect.value; paint(); });
   const count = h('p', { class: 'count', role: 'status' });
   const roster = h('ul', { class: 'roster' });
+  const bulk = h('div', { class: 'bulk', hidden: true });
   const body = h('div');
 
   host.append(
@@ -265,7 +333,43 @@ export function members(host, { alive, arg, query }) {
     ),
     h('div', { class: 'toolbar' }, chips, h('div', { class: 'selects' }, planSelect, sortSelect)),
     body,
+    bulk,
   );
+
+  function remove(ids) {
+    const gone = new Set(ids);
+    list = list.filter((m) => !gone.has(m.id));
+    for (const id of gone) selected.delete(id);
+    if (drawer && gone.has(Number(drawer.id))) { const old = drawer; drawer = null; old.view.close(); }
+    paint();
+  }
+
+  function onPick(id, on) {
+    if (on) selected.add(id); else selected.delete(id);
+    const el = roster.querySelector(`[data-id="${CSS.escape(id)}"]`);
+    if (el) el.classList.toggle('selected', on);
+    paintBulk();
+  }
+
+  function paintBulk() {
+    const picked = list.filter((m) => selected.has(m.id));
+    bulk.hidden = picked.length === 0;
+    if (bulk.hidden) return;
+    const allShownPicked = shown.length > 0 && shown.every((m) => selected.has(m.id));
+    bulk.replaceChildren(
+      h('strong', null, `已选 ${picked.length} 位会员`),
+      h('button', {
+        type: 'button', class: 'btn small quiet',
+        onclick: () => {
+          if (allShownPicked) for (const m of shown) selected.delete(m.id);
+          else for (const m of shown) selected.add(m.id);
+          paint();
+        },
+      }, allShownPicked ? '取消全选' : `全选当前 (${shown.length})`),
+      h('button', { type: 'button', class: 'btn small quiet', onclick: () => { selected.clear(); paint(); } }, '清空选择'),
+      h('button', { type: 'button', class: 'btn small danger-solid', onclick: () => deleteDialog(picked, remove) }, icon('trash'), `删除所选 (${picked.length})`),
+    );
+  }
 
   // 只换改过的那一行，列表不跳动、焦点不丢
   function apply(next) {
@@ -276,11 +380,12 @@ export function members(host, { alive, arg, query }) {
     if (old) {
       const hadFocus = old.contains(document.activeElement);
       const selector = hadFocus ? (document.activeElement.getAttribute('role') === 'radio' ? `[role="radio"][data-id="${list[i].plan}"]` : document.activeElement.classList.contains('switch') ? '.switch' : '.who') : null;
-      const node = row(list[i], apply);
+      const node = row(list[i], { apply, remove, checked: selected.has(list[i].id), onPick });
       old.replaceWith(node);
       if (selector) node.querySelector(selector)?.focus();
     }
     paintChips();
+    paintBulk();
   }
 
   function paintChips() {
@@ -293,16 +398,17 @@ export function members(host, { alive, arg, query }) {
   function paint() {
     paintChips();
     const test = FILTERS.find((f) => f[0] === filter)[2];
-    const shown = list
+    shown = list
       .filter((m) => test(m) && (!plan || m.plan === plan) && (!text || `${m.displayName} ${m.username}`.toLowerCase().includes(text)))
       .sort(SORTS[sort][1]);
     count.textContent = `${shown.length} 人`;
-    roster.replaceChildren(...shown.map((m) => row(m, apply)));
+    roster.replaceChildren(...shown.map((m) => row(m, { apply, remove, checked: selected.has(m.id), onPick })));
     body.replaceChildren(
       shown.length ? h('div', { class: 'ledger' }, roster, count)
         : list.length ? empty('没有找到', h('button', { type: 'button', class: 'btn', onclick: () => { filter = 'all'; plan = ''; planSelect.value = ''; search.value = ''; text = ''; paint(); } }, '清除筛选'))
           : empty('还没有会员', h('button', { type: 'button', class: 'btn solid', onclick: () => createDialog((m) => { list.unshift(m); paint(); }) }, '新会员')),
     );
+    paintBulk();
   }
 
   function openDetail(id) {
@@ -310,7 +416,7 @@ export function members(host, { alive, arg, query }) {
     if (!id || drawer) return;
     const entry = { id };
     entry.view = detailDrawer(id, {
-      apply, alive,
+      apply, remove, alive,
       onClose: () => {
         if (drawer !== entry) return;
         drawer = null;

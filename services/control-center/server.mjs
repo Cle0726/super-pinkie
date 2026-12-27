@@ -41,9 +41,10 @@ const newPassword = () => Array.from({length: 14}, () => LETTERS[crypto.randomIn
 export function createConsole({db, links, relay, pools, platforms = null, core = null, freeRouter = null, doubao = null, doubaoProxyKey = '', muse = null, museProxyKey = '', dot = null, dotProxyKey = '', cue = null, cueProxyKey = '', hark = null, harkProxyKey = '', flow = null, flowProxyKey = '', media = null, mediaProxyKey = '', modelRouter = null, loginBrowser = null, sendMail = sendTest, services = async () => ({}), linkReady = async () => true, root = fileURLToPath(new URL('./public/', import.meta.url)), gateway = 'http://10.88.0.1:8317', now = Date.now, log = console.log}) {
   const browser = loginBrowser ?? (platforms ? createLoginBrowser({platforms, now}) : null);
   db.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
-    CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT NOT NULL, until INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, name TEXT NOT NULL, username TEXT NOT NULL DEFAULT '', until INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS acts (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS notes (hash TEXT PRIMARY KEY, note TEXT NOT NULL);`);
+  try { db.exec("ALTER TABLE sessions ADD COLUMN username TEXT NOT NULL DEFAULT ''"); } catch {}
   prepare(links);
   prepareInvites(links);
   links.exec('PRAGMA busy_timeout = 5000');
@@ -57,12 +58,19 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
   }
   const cookieOf = req => new RegExp(`(?:^|; )${COOKIE}=([\\w-]{43})(?:;|$)`).exec(req.headers.cookie || '')?.[1];
   const cookie = (value, seconds) => `${COOKIE}=${value}; Path=${BASE}; HttpOnly; Secure; SameSite=Strict; Max-Age=${seconds}`;
-  function who(req) {
-    const token = cookieOf(req), row = token && db.prepare('SELECT name, until FROM sessions WHERE hash = ?').get(sha256(token));
+  function sessionOf(req) {
+    const token = cookieOf(req), row = token && db.prepare('SELECT name, username, until FROM sessions WHERE hash = ?').get(sha256(token));
     if (!row || row.until <= now()) throw new HttpError(401, 'UNAUTHORIZED', '请先登录。');
-    return row.name;
+    return {name: row.name, username: row.username || ''};
   }
+  const who = req => sessionOf(req).name;
   const act = (name, what) => { db.prepare('INSERT INTO acts (at, who, what) VALUES (?, ?, ?)').run(now(), name, what); };
+  function cleanupDeletedMember(userId) {
+    let devicesRemoved = 0;
+    try { devicesRemoved = Number(links.prepare('DELETE FROM devices WHERE user_id = ?').run(userId).changes) || 0; } catch {}
+    try { links.prepare('DELETE FROM events WHERE user_id = ?').run(userId); } catch {}
+    return devicesRemoved;
+  }
 
   async function readBody(req, limit = 32_768) {
     if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) throw new HttpError(415, 'BAD_TYPE', '只接受 JSON。');
@@ -247,7 +255,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
 
   const flag = value => { if (typeof value !== 'boolean') throw bad('enabled 不对。'); return value; };
   const routes = [
-    ['GET', 'session', ({name}) => ({user: {name}})],
+    ['GET', 'session', ({name, adminUsername}) => ({user: {name, ...(adminUsername ? {username: adminUsername} : {})}})],
     ['GET', 'overview', overview],
     ['GET', 'plans', async () => { const {weekly} = await relay.plans(); return PLANS.map(({id, name, models}) => ({id, name, weekly: weekly[id], models})); }],
     ['GET', 'settings', () => settings.read()],
@@ -304,6 +312,34 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       const tags = [advanceResetTime && '顺延周期', syncPlan && '同步档位额度'].filter(Boolean).join('、');
       act(name, `重置 ${username} 本周额度${tags ? `（${tags}）` : ''}`);
       return relay.one(n);
+    }],
+    ['POST', 'members/:n/delete', async ({n, body, name, adminUsername, ip}) => {
+      throttle(`member-delete:${ip}`, 12);
+      const password = String(body.password ?? '');
+      if (!password) throw bad('请输入管理员密码以确认删除。');
+      const out = await relay.removeMembers([n], {adminUsername, adminName: name, password});
+      if (!out.done.length) {
+        const err = out.failed[0];
+        throw new HttpError(err?.status || 502, err?.code || 'DELETE_FAILED', err?.message || '删除会员失败。');
+      }
+      const gone = out.done[0];
+      const devicesRemoved = cleanupDeletedMember(gone.id);
+      act(name, `删除会员 ${gone.username}${devicesRemoved ? `（解绑 ${devicesRemoved} 台设备）` : ''}`);
+      return {ok: true, id: gone.id, username: gone.username, devicesRemoved};
+    }],
+    ['POST', 'members/remove', async ({body, name, adminUsername, ip}) => {
+      throttle(`member-delete:${ip}`, 12);
+      const password = String(body.password ?? '');
+      if (!password) throw bad('请输入管理员密码以确认删除。');
+      const out = await relay.removeMembers(body.ids, {adminUsername, adminName: name, password});
+      let devicesRemoved = 0;
+      for (const gone of out.done) devicesRemoved += cleanupDeletedMember(gone.id);
+      if (out.done.length === 1) {
+        act(name, `删除会员 ${out.done[0].username}${devicesRemoved ? `（解绑 ${devicesRemoved} 台设备）` : ''}`);
+      } else if (out.done.length > 1) {
+        act(name, `批量删除 ${out.done.length} 位会员：${out.done.map(x => x.username).join('、')}`);
+      }
+      return {done: out.done, failed: out.failed, devicesRemoved};
     }],
     ['GET', 'codes', codes],
     ['POST', 'codes', ({body, name}) => {
@@ -426,22 +462,22 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       if (!username || !password) throw bad('请填写账号和密码。');
       const user = await relay.signIn(username, password), token = crypto.randomBytes(32).toString('base64url');
       db.prepare('DELETE FROM sessions WHERE until <= ?').run(now());
-      db.prepare('INSERT INTO sessions (hash, name, until) VALUES (?, ?, ?)').run(sha256(token), user.name, now() + SESSION_MS);
+      db.prepare('INSERT INTO sessions (hash, name, username, until) VALUES (?, ?, ?, ?)').run(sha256(token), user.name, user.username ?? username, now() + SESSION_MS);
       act(user.name, '登录中控台');
       res.setHeader('Set-Cookie', cookie(token, SESSION_MS / 1000));
-      return {user: {name: user.name}};
+      return {user: {name: user.name, username: user.username ?? username}};
     }
     if (at === 'session' && req.method === 'DELETE') {
       db.prepare('DELETE FROM sessions WHERE hash = ?').run(sha256(cookieOf(req) ?? ''));
       res.setHeader('Set-Cookie', cookie('', 0));
       return {ok: true};
     }
-    const name = who(req);
+    const {name, username: adminUsername} = sessionOf(req);
     for (const {method, pattern, run, limit} of routes) {
       const found = method === req.method && pattern.exec(at);
       if (!found) continue;
       const {n, ...params} = found.groups ?? {};
-      return run({...params, ...(n ? {n: Number(n)} : {}), name, query: url.searchParams, body: req.method === 'GET' || req.method === 'DELETE' ? {} : await readBody(req, limit)});
+      return run({...params, ...(n ? {n: Number(n)} : {}), name, adminUsername, ip, query: url.searchParams, body: req.method === 'GET' || req.method === 'DELETE' ? {} : await readBody(req, limit)});
     }
     throw new HttpError(404, 'NOT_FOUND', '没有这个接口。');
   }

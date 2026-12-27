@@ -83,6 +83,9 @@ h3{font-size:12px;font-weight:600;color:var(--muted);margin-bottom:8px}
 .btn.solid{background:var(--primary);border-color:var(--primary);color:var(--on-primary);font-weight:600}
 .btn.solid:hover:not(:disabled){background:var(--primary);opacity:.88}
 .btn.danger{color:var(--bad)}
+.btn.danger-solid{background:var(--bad);border-color:var(--bad);color:var(--surface);font-weight:600}
+.btn.danger-solid:hover:not(:disabled){background:var(--bad);opacity:.88}
+.icon-btn.danger:hover:not(:disabled){color:var(--bad)}
 .btn.quiet{border-color:transparent;background:none}
 .btn.small{height:28px;padding:0 9px;font-size:12.5px}
 .btn.wide{width:100%}
