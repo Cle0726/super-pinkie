@@ -1,0 +1,172 @@
+name: macOS Release Package (Self-Hosted)
+
+# Builds and verifies the release-channel signed macOS ZIP on the dedicated
+# self-hosted Apple Silicon Mac (`pinkie-mac`) when GitHub's hosted macos-15
+# arm64 queue is exhausted. Strictly isolated: never touches /Applications,
+# ~/.openclaw, or port 18789.
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: "Exact release tag or commit to package"
+        default: v2.5.58
+      old_tag:
+        description: "Published macOS baseline tag for isolated migration check"
+        default: v2.5.56
+  push:
+    branches: ["chore/macos-selfhosted-package"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-package-runner-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-release-package:
+    runs-on: ${{ vars.PINKIE_MAC_RUNS_ON || 'macos-15' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_ref || 'v2.5.58' }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.20.0"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Record exact target commit and install bundled runtime inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          target_commit="$(git rev-parse HEAD)"
+          version="$(tr -d '[:space:]' < VERSION)"
+          printf 'TARGET_COMMIT=%s\n' "$target_commit" >> "$GITHUB_ENV"
+          printf 'TARGET_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+          echo "Packaging Super Pinkie $version @ $target_commit on $(uname -m)"
+          python3 -m pip install --disable-pip-version-check edge-tts aiohttp
+      # The token exists only in this step; build scripts and patches never see it.
+      - name: Download C.le. core tarball (SHA-256)
+        shell: bash
+        env:
+          CLE_CORE_TOKEN: ${{ secrets.CLE_CORE_TOKEN }}
+        run: |
+          if [[ "$(node tools/core/manifest.mjs field core)" == "cle" ]]; then
+            if [[ -z "${CLE_CORE_TOKEN:-}" ]]; then
+              echo "::error::CLE_CORE_TOKEN is not configured, so the C.le. core cannot be packaged."
+              exit 1
+            fi
+            tgz="$(node tools/core/manifest.mjs fetch-cle --cache-dir "$RUNNER_TEMP/core-cache")"
+            printf 'PINKIE_CLE_CORE_TARBALL=%s\n' "$tgz" >> "$GITHUB_ENV"
+          fi
+      - name: Build the release-channel macOS package (isolated, not published)
+        shell: bash
+        env:
+          PINKIE_GUARD_SIGNING_KEY: ${{ secrets.PINKIE_GUARD_SIGNING_KEY }}
+          PINKIE_FEEDBACK_TOKEN: ${{ secrets.PINKIE_FEEDBACK_TOKEN }}
+          PINKIE_FEEDBACK_PUBLIC_KEY: ${{ secrets.PINKIE_FEEDBACK_PUBLIC_KEY || vars.PINKIE_FEEDBACK_PUBLIC_KEY }}
+          PINKIE_FEEDBACK_REPO: ${{ vars.PINKIE_FEEDBACK_REPO || secrets.PINKIE_FEEDBACK_REPO }}
+          PINKIE_FEEDBACK_RELAY_URL: ${{ vars.PINKIE_FEEDBACK_RELAY_URL || secrets.PINKIE_FEEDBACK_RELAY_URL }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$PINKIE_GUARD_SIGNING_KEY" ]]; then
+            echo "缺少仓库 secret PINKIE_GUARD_SIGNING_KEY，正式版不能打包" >&2
+            exit 1
+          fi
+          key_file="$RUNNER_TEMP/guard-signing-key.pem"
+          umask 077
+          trap 'rm -f -- "$key_file"' EXIT
+          printf '%s\n' "$PINKIE_GUARD_SIGNING_KEY" > "$key_file"
+          unset PINKIE_GUARD_SIGNING_KEY
+          PINKIE_RELEASE_BUILD=1 PINKIE_GUARD_SIGNING_KEY_FILE="$key_file" ./desktop/macos/build.sh
+      - name: Verify the Mac release ZIP, channel, guard signature and opening assets
+        id: mac_archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$TARGET_VERSION"
+          resources="超級碧琪.app/Contents/Resources/SuperPinkie"
+          archive="dist/super-pinkie-macos-$version.zip"
+          python3 - "$archive" "$resources" <<'PY'
+          from pathlib import Path
+          from sys import argv
+          from zipfile import ZipFile
+
+          archive, resources = argv[1:]
+          expected = {name: Path('dist', resources, name) for name in (
+              'build-info.json', 'guard-manifest.json', 'guard-manifest.sig',
+          )}
+          expected['ui/assets/laolao-splash.mp4'] = Path('ui/assets/laolao-splash-release.mp4')
+          expected['ui/assets/laolao-splash-video-poster.png'] = Path('ui/assets/laolao-splash-video-poster-release.png')
+          with ZipFile(archive, metadata_encoding='utf-8') as package:
+              for name, source in expected.items():
+                  if package.read(f'{resources}/{name}') != source.read_bytes():
+                      raise SystemExit(f'Mac release archive differs from expected file: {name}')
+          PY
+          node --input-type=module - "dist/$resources" "$version" "$TARGET_COMMIT" <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          import { bundleTrust } from './installer/guard/guard.mjs';
+          const [root, version, expectedCommit] = process.argv.slice(2);
+          const { guard, channel, commit, version: packagedVersion } = JSON.parse(readFileSync(`${root}/build-info.json`, 'utf8'));
+          assert.equal(guard, true);
+          assert.equal(channel, 'release');
+          assert.equal(commit, expectedCommit);
+          assert.equal(packagedVersion, version);
+          const trusted = bundleTrust(root, {});
+          assert.equal(trusted.ok, true, trusted.reason);
+          assert.equal(trusted.how, 'manifest');
+          assert.equal(trusted.manifest.commit, commit);
+          assert.equal(trusted.manifest.version, version);
+          console.log(`Mac release archive OK: ${version} @ ${commit}`);
+          NODE
+          (cd dist && shasum -a 256 "super-pinkie-macos-$version.zip" > "super-pinkie-macos-$version.zip.sha256")
+          cat "dist/super-pinkie-macos-$version.zip.sha256"
+      - name: Exercise the signed package UI in WebKit (isolated)
+        timeout-minutes: 10
+        run: |
+          deps="$RUNNER_TEMP/pinkie-ui-deps"
+          version="$(node -p "require('./tools/pinkie-toolbox/toolbox-manifest.json').playwrightVersion")"
+          npm install --prefix "$deps" --no-save --no-package-lock "playwright@$version" "ws@8.23.0"
+          "$deps/node_modules/.bin/playwright" install webkit
+          control="dist/超級碧琪.app/Contents/Resources/SuperPinkie/runtime/openclaw/dist/control-ui"
+          PINKIE_UI_DEPS="$deps" node tools/ui-parity/capture.mjs --control-ui "$control" \
+            --browser webkit --label mac-release-webkit --out mac-ui-proof --strict
+      - name: Verify isolated Mac ZIP upgrade, rollback and seven data readouts (port 5255)
+        timeout-minutes: 25
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD_TAG: ${{ inputs.old_tag || 'v2.5.56' }}
+          PINKIE_EXPECTED_COMMIT: ${{ env.TARGET_COMMIT }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/k5-mac-migration"
+          rm -rf -- "$root"
+          mkdir -p -- "$root"
+          gh release download "$OLD_TAG" -R "$GITHUB_REPOSITORY" -p "super-pinkie-macos-${OLD_TAG#v}.zip" -D "$root"
+          unset GH_TOKEN
+          python3 -u tools/k5-candidate-migration/mac_probe.py --root "$root" --source . \
+            --old "$root/super-pinkie-macos-${OLD_TAG#v}.zip" --candidate "dist/super-pinkie-macos-$TARGET_VERSION.zip"
+      - name: Upload verified signed Mac release ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: |
+            dist/super-pinkie-macos-*.zip
+            dist/super-pinkie-macos-*.zip.sha256
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Mac UI manifest and migration receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-verification-receipts
+          path: |
+            dist/macos-ui-manifest.json
+            ${{ runner.temp }}/k5-mac-migration/receipt.json
+          if-no-files-found: error
+          retention-days: 14
