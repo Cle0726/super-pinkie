@@ -92,6 +92,36 @@ test('status waits for a change and tells the phone when the computer is being u
   assert.deepEqual((({tool, session}) => ({tool, session}))((await waiting).working), {tool: 'computer_flow', session: 'agent:main:main'});
 });
 
+test('one continuous session keeps its window ID, but not its old step or a stale window on turn end', async () => {
+  const {live, skip} = rig();
+  const state = async () => (await live.status({}, phone)).working;
+  for (const tool of ['get_guide', 'list_tools', 'describe_tool']) {
+    await live.gate('computer', {action: tool}, 's');
+    assert.equal(await state(), null);
+  }
+  await live.gate('computer_flow', {do: 'flows'}, 's');
+  assert.equal(await state(), null);
+  await live.gate('computer', {action: 'get_desktop_state'}, 's');
+  const first = await state();
+  live.finished('computer', 's');
+  skip(200);
+  await live.gate('computer_flow', {do: 'run_flow', name: '打开文件'}, 's');
+  const second = await state();
+  assert.equal(second.since, first.since);
+  assert.notEqual(second.step, first.step);
+  live.turnEnded('other');
+  assert.deepEqual(await state(), second);
+  live.turnEnded('s');
+  assert.equal(await state(), null);
+  skip(200);
+  await live.gate('computer', {action: 'get_window_state'}, 's');
+  assert.notEqual((await state()).since, first.since);
+  skip(200);
+  await live.gate('app_browser', {action: 'open'}, 'other');
+  live.turnEnded('s');
+  assert.equal((await state()).session, 'other');
+});
+
 test('switched off: no picture, no takeover', async () => {
   const {live} = rig({allowed: () => false});
   await assert.rejects(live.frame({}, phone), /没有开放/);

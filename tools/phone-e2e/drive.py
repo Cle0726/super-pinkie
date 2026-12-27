@@ -18,6 +18,34 @@ def adb(*args, check=True, binary=False):
     return done.stdout if binary else done.stdout.decode('utf8', 'replace')
 
 
+# Only an explicit, manual run in the disposable emulator records the fixture session.
+RECORD = os.environ.get('RECORD_WINDOW') == 'true'
+
+
+def start_clip(name):
+    if not RECORD:
+        return None
+    if adb('shell', 'getprop', 'ro.kernel.qemu').strip() != '1':
+        raise SystemExit('只在模拟器中录制')
+    path = f'/sdcard/{name}.mp4'
+    proc = subprocess.Popen(['adb', 'shell',
+        f'echo $$ > /data/local/tmp/phone-clip.pid; exec screenrecord --size 720x1600 --bit-rate 2000000 --time-limit 175 {path}'])
+    time.sleep(1)
+    return proc, path, name
+
+
+def finish_clip(clip):
+    if clip is None:
+        return
+    proc, path, name = clip
+    if proc.poll() is None:
+        pid = adb('shell', 'cat', '/data/local/tmp/phone-clip.pid').strip()
+        if pid.isdecimal() and adb('shell', 'cat', f'/proc/{pid}/comm', check=False).strip() == 'screenrecord':
+            adb('shell', 'kill', '-2', pid, check=False)
+    proc.wait(timeout=20)
+    adb('pull', path, str(shots / f'{name}.mp4'))
+
+
 def nodes():
     adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml', check=False)
     raw = adb('exec-out', 'cat', '/sdcard/ui.xml', check=False)
@@ -179,6 +207,7 @@ else:
 fill(ACCOUNT, 'studio'); fill('密码', 'e2e-password'); press('登录')
 wait('^电脑在线$', '登录以后自己连上电脑', 90); time.sleep(2); shot('2-home'); print('✓ 登录就连上了电脑，没有配对这一步')
 
+chat_clip = start_clip('01-chat')
 say('submit my work')
 wait('^等你确认$', '确认卡', 60); shot('3-card-strip'); press('查看')
 wait('contest@example.com', '卡片内容'); shot('4-card'); press('发送')
@@ -192,6 +221,8 @@ else:
     press('视频')
 wait('那就先做视频', '选完以后接着做', 60); print('✓ 提问卡：选一个，接着做')
 
+finish_clip(chat_clip)
+desk_clip = start_clip('02-window')
 say('use the computer')
 small = wait('^电脑小窗口$', '小窗口自己出来', 60); time.sleep(1.5); shot('6-mini'); print('✓ 碧琪一动电脑，小窗口就出来')
 tap(small); wait('^接管$', '大画面'); time.sleep(4)
@@ -220,10 +251,13 @@ time.sleep(3); shot('7-control')
 press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ 交还')
 
 # 回复边写边显示：最后一句还没出来时，前面的已经在屏幕上。发布的内核带上这个改动以前只报告，不算失败。
+finish_clip(desk_clip)
+return_clip = start_clip('03-return')
 say('tell me slowly')
 first = label(wait('开头一句', '慢慢说的回复', 60)); shot('7a-writing')
 live = '最后一句' not in first
 wait('最后一句', '慢慢说的回复说完', 60); shot('7b-written')
+finish_clip(return_clip)
 print('✓ 回复边写边显示' if live else '· 回复是写完才一次出来的（内核还没带边写边显示）')
 if not live and os.environ.get('LIVE_REPLY') == 'true':
     raise SystemExit('回复没有边写边显示')
