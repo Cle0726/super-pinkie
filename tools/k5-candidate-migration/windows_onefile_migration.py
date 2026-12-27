@@ -295,7 +295,12 @@ def read_phase(profile, target, temp, label, commit, version, expected_sha, core
         raise RuntimeError(f"{label}: installed EXE or gateway is not healthy")
     index_snapshot(profile, report, label + "-ready")
     resources, info = native.find_resources(temp, commit, version)
-    native.validate_package_identity(info, core)
+    if label == "new":
+        native.validate_package_identity(
+            info, core, core_version=fixture.NEW_CORE_VERSION, core_sha256=fixture.NEW_CORE
+        )
+    else:
+        native.validate_package_identity(info, core)
     node = resources / "runtime/bin/node.exe"
     entry = resources / "runtime/node_modules/openclaw/openclaw.mjs"
     if not node.is_file() or not entry.is_file():
