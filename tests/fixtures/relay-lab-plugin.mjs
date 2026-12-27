@@ -22,6 +22,8 @@ export default {id:'duet-relay-lab',name:'Duet fixture only',register(api){
     const encode=createWorker({photon,call:()=>{throw Error('desktop disabled');}});
     const sdk=startWorker({root,pointer:false,idleMs:10000});
     const checked=new Set();
+    const batch=process.env.DUET_LAB_BATCH==='1';
+    const edits={wps:0,qq:0};
     async function barrier(k){
       if(checked.has(k))return;
       checked.add(k);
@@ -42,8 +44,14 @@ export default {id:'duet-relay-lab',name:'Duet fixture only',register(api){
         a.foreground_fallback!==false||a.delivery_mode!=='background'||a.steps[0].args.delivery_mode!=='background')
         throw Error('only fixture background edit permitted');
       const result=await sdk.run({...job,args:{...a,session:'relay-lab'}},options);
-      if(job.tool==='run_steps')await barrier(k);
-      if(k==='qq'&&!checked.has('recover')){
+      if(job.tool==='run_steps'){
+        if(!batch||++edits[k]===2){
+          await barrier(k);
+          // Drop the receipt only after the last actual intermediate edit.
+          if(batch&&k==='wps'&&!result.isError)return {isError:true,text:'fixture acknowledgement lost'};
+        }
+      }
+      if(!batch&&k==='qq'&&!checked.has('recover')){
         checked.add('recover');
         writeFileSync(path('qq.in'),'rebuild');
         for(let i=0;i<80;i++){

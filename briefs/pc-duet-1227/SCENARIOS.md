@@ -43,3 +43,9 @@
 “把微信读书会当前草稿，经 WPS 活动通知表的通知 B2，转到 QQ 活动小组草稿，先检查，别发送。”
 - 优先用原有 computer 的 window_relay 动作，三个窗口传同一条普通短文本（最多 96 个字符单元），不是三次模型转述。source=微信（field:消息草稿，context_label:读书会），via=WPS（field:通知 B2，context_label:活动通知表），顶层目标=QQ（field:消息草稿，context_label:活动小组）。三处分别提供已核对的 pid、window_id、window_title；不能猜。preview_only:true 时只预检。确认后执行，工具回执为计数和阶段，不含草稿原文。
 - 末端已有冲突时不动中转，已填写的相同内容直接跳过。控件重建仅重新定位一次。来源发生变化、对象不明确、暂停或写入后没有回执时停止，不回滚、不代发、不自动重复操作。二窗口任务仍用 window_transfer，文件接力仍用 chat_sheet / sheet_drafts，网页用 app_browser。
+
+## P8 · 多字段与断点
+“把微信读书会里的活动名称、集合地点，经 WPS 的活动通知表，填到 QQ 活动小组的通知标题和地点，别发送。”在已授权的可编辑活动表单上用 window_relay，目标和两级来源都要先确认窗口身份与当前对象。多项不再指定 field，传 mapping:[{from:"活动名称",via:"活动 D3",to:"通知标题"},{from:"集合地点",via:"地点 E3",to:"通知地点"}]，字段名来自实际界面，不靠猜测。
+1. preview_only:true 先核对。两组字段对应中转和终点共四格。末端有冲突时不先写中转。
+2. 如已中断且回执含 resume_id，在原会话带相同窗口和映射，原样传回 resume_id 以及 preview_only:true，查看 reviewed 和 remaining。
+3. 经用户确认再续作：原参数与同一 resume_id，去掉 preview_only。已确认和曾经派发的格子必须与原值相同，不清空、不重发。断点只在原进程内短期有效；过期先重新核对，不把旧任务当新任务自动重跑。

@@ -14,8 +14,14 @@ export async function verifyRelay({t,env,config,state,entry,token,origin,pagePor
   const {dir,event,pin,check,state:read}=await lab(t);
   const file=name=>join(dir,name);
   const page='http://127.0.0.1:'+pagePort+'/azure';
-  await event('wx','notice');
-  await event('qq','hide');
+  const batch=process.env.DUET_RELAY_BATCH==='1';
+  if(batch){
+    env.DUET_LAB_BATCH='1';
+    for(const k of ['wx','wps','qq'])await event(k,'activity');
+  }else{
+    await event('wx','notice');
+    await event('qq','hide');
+  }
   writeFileSync(file('lab.json'),JSON.stringify(pin));
   Object.assign(env,{DUET_LAB_DIR:dir,DUET_LAB_SDK:root,DUET_LAB_PAGE:page});
   // No production plugin registration, login, real desktop or personal config.
@@ -30,7 +36,7 @@ export async function verifyRelay({t,env,config,state,entry,token,origin,pagePor
   cfg.plugins={allow:[id],load:{paths:[ext]},entries:{[id]:{enabled:true}}};
   json(config,cfg);
   const photon=createRequire(root)('@silvia-odwyer/photon-node');
-  const colors={azure:[22,99,181],wx:[18,141,105],wps:[204,112,41],qq:[101,72,181]};
+  const colors={azure:[22,99,181],wx:[18,141,105],wps:[204,112,41],qq:[101,72,181],waiting:[250,242,252]};
   function matches(png,name){
     const image=photon.PhotonImage.new_from_byteslice(png);
     try{
@@ -39,7 +45,7 @@ export async function verifyRelay({t,env,config,state,entry,token,origin,pagePor
       let count=0;
       for(let i=0;i<rgb.length;i+=4)
         if(Math.abs(rgb[i]-r)+Math.abs(rgb[i+1]-g)+Math.abs(rgb[i+2]-b)<40)count++;
-      return count>Math.min(12000,rgb.length/32);
+      return name==='waiting'?count>rgb.length/24:count>Math.min(12000,rgb.length/32);
     }finally{image.free();}
   }
   await start();
@@ -57,8 +63,10 @@ export async function verifyRelay({t,env,config,state,entry,token,origin,pagePor
   const snapshot=async()=>{assert.ok(!(await browser({action:'snapshot',tabId:tab.tabId})).isError);};
   await snapshot();
   const pt=(k,field='消息草稿')=>({...pin[k],field});
-  const params={action:'window_relay',arguments:{...pt('qq'),source:pt('wx'),via:pt('wps','通知 B2')}};
-  const relay=()=>invoke(params);
+  const mapping=[{from:'活动名称',via:'活动 D3',to:'通知标题'},{from:'集合地点',via:'地点 E3',to:'通知地点'}];
+  const args=batch?{...pin.qq,source:pin.wx,via:pin.wps,mapping}:
+    {...pt('qq'),source:pt('wx'),via:pt('wps','通知 B2')};
+  const relay=(extra={})=>invoke({action:'window_relay',arguments:{...args,...extra}});
   const watch=async name=>{
     const result=await rpc('pinkie.live.frame',{source:'desktop',maxEdge:640,quality:64});
     assert.equal(result.source,name==='azure'?'browser':'window');
@@ -66,16 +74,17 @@ export async function verifyRelay({t,env,config,state,entry,token,origin,pagePor
     console.log('gateway frame verified: '+name);
   };
   const android=process.env.PINKIE_DUET_ADB?
-    await (await import('./relay-android.mjs')).connectAndroid({t,rpc,relay,matches}):null;
+    await (await import('./relay-android.mjs')).connectAndroid({t,rpc,relay,matches,batch}):null;
   async function verify(name){
     await watch(name);
     if(android)await android.capture(name);
   }
   await verify('azure');
-  const task=android?android.start():relay();
-  const early=task.then(()=>{throw Error('relay ended before visual checks');});
-  early.catch(()=>{});
+  const send=(action,extra={})=>android?android.submit(action,extra):relay(extra);
+  let task=send('start');
   for(const k of ['wx','wps','qq']){
+    const early=task.then(()=>{throw Error('relay ended before visual checks: '+k);});
+    early.catch(()=>{});
     for(let i=0;i<360&&!existsSync(file('await-'+k));i++)await Promise.race([early,sleep(60)]);
     assert.ok(existsSync(file('await-'+k)),'stage not reached '+k);
     const s=await status();
@@ -86,10 +95,30 @@ export async function verifyRelay({t,env,config,state,entry,token,origin,pagePor
     }
     await verify(k);
     writeFileSync(file('seen-'+k),'1');
+    if(batch&&k==='wps'){
+      const lost=await task;
+      assert.equal(lost.isError,true);
+      const {resume_id}=lost.details;
+      assert.ok(resume_id&&lost.details.mayHaveExecuted,'lost receipt should produce a temporary checkpoint');
+      assert.equal(read('wps').edits,2);
+      assert.equal(read('qq').edits,0);
+      await verify('waiting');
+      assert.equal((await relay({resume_id})).isError,true);
+      await event('qq','switch');
+      assert.equal((await relay({resume_id,preview_only:true})).isError,true);
+      await event('qq','restore');
+      const verified=await send('review',{resume_id,preview_only:true});
+      assert.equal(verified.details.reviewed,true,verified.details.error);
+      assert.equal(verified.details.remaining,2);
+      assert.equal(read('qq').edits,0);
+      console.log('checkpoint: direct retry and wrong chat refused, read-only review verified both prior edits');
+      task=send('resume',{resume_id});
+    }
   }
   const result=await task;
   assert.equal(result.isError,false,result.details?.error);
-  assert.deepEqual([result.details.filled,result.details.verified,result.details.recovered],[2,2,1]);
+  assert.deepEqual([result.details.filled,result.details.verified,result.details.recovered],batch?[2,4,0]:[2,2,1]);
+  if(batch)assert.ok(result.details.resumed);
   check();
   await snapshot();
   await verify('azure');
@@ -101,9 +130,10 @@ export async function verifyRelay({t,env,config,state,entry,token,origin,pagePor
   assert.equal(conflict.details.mayHaveExecuted,false);
   assert.match(conflict.details.error,/会话或工作表/);
   for(const k of ['wps','qq']){
-    assert.equal(read(k).first,read('wx').first);
-    assert.equal(read(k).edits,1);
+    for(const name of batch?['topic','place']:['first'])assert.equal(read(k)[name],read('wx')[name]);
+    assert.equal(read(k).edits,batch?2:1);
   }
   check();
-  console.log('verified: rebuild once, writes 2, replay 0, changed chat blocked, activation 0, sends 0');
+  console.log(batch?'verified: resumed 2, total 4, replay 0, changed chat blocked, activation 0, sends 0':
+    'verified: rebuild once, writes 2, replay 0, changed chat blocked, activation 0, sends 0');
 }
