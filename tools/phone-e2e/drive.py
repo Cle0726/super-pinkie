@@ -129,6 +129,10 @@ adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.CLOSE_SYSTEM_DIALOG
 
 launch()
 ACCOUNT = '账号(?:或邮箱)?'
+first = wait(f'^(?:跳过|{ACCOUNT})$', '引导页或登录页')
+if label(first) == '跳过':
+    tap(first)
+    wait(f'^{ACCOUNT}$', '登录页')
 fill(ACCOUNT, 'studio'); fill('密码', 'wrong-password'); press('登录')
 wait('账号或密码不对', '密码错误的提示'); shot('0-signin'); print('✓ 密码错误有提示')
 
@@ -208,6 +212,8 @@ def on_screen(point):
 on_screen(state['button'])
 until(lambda: pc_state().get('clicks', 0) >= 1, '手机上点一下，电脑上的按钮被按到'); print('✓ 手机点按到了电脑')
 on_screen(state['box'])
+if has('键盘'):
+    press('键盘')
 fill('在电脑上打字', 'hello-from-phone'); press('打到电脑上')
 until(lambda: pc_state().get('text') == 'hello-from-phone', '手机打的字出现在电脑上'); print('✓ 手机打字到了电脑')
 time.sleep(3); shot('7-control')
@@ -241,9 +247,9 @@ if any(label(n) == '升级' for n in nodes()):
     press('升级'); wait('^四种档位$', '档位页'); time.sleep(1); shot('12-plans')
     adb('shell', 'input', 'swipe', '500', '1700', '500', '500', '300'); time.sleep(1); shot('12b-plans-end')
     adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); press('菜单'); print('✓ 能看四档')
-press('我的电脑'); wait('^(已连接|连接)$', '我的电脑页'); time.sleep(1); shot('10-computers'); press('返回')
+press('我的电脑', scroll=True); wait('^(已连接|连接)$', '我的电脑页'); time.sleep(1); shot('10-computers'); press('返回')
 press('电脑在线'); wait('^新对话$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
-press('菜单'); press('退出登录'); wait(f'^{ACCOUNT}$', '退出后回到登录'); print('✓ 退出登录')
+press('菜单'); press('退出登录', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); print('✓ 退出登录')
 if has('注册'):
     to_code_step('new@example.com'); type_in('验证码', 'a1B2c3'); type_in('密码', 'e2e-password'); press('注册并登录')
     wait('^(电脑在线|正在连接电脑)$', '注册完自动登录', 90); time.sleep(2); shot('18-signup-done'); print('✓ 注册完直接进去')

@@ -5,17 +5,11 @@
 // 反例：把那一行换回原来的 hex(c.muted, 0.7) / hex(c.accent) 再跑一遍，日间行号必须掉到 4.5 以下。
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-
-const source = fs.readFileSync(path.join(__dirname, '..', 'ui/injections/laolao-workbench.js'), 'utf8');
-const slice = (start, end) => { const i = source.indexOf(start); assert.ok(i >= 0, `源码里找不到 ${start}`); const j = source.indexOf(end, i); assert.ok(j > i, `源码里找不到 ${end}`); return source.slice(i, j); };
-const helpers = slice('  const hex = (c, a) =>', '  // C.le. 主题：');
-const OLD_LINE = "'editorLineNumber.foreground': hex(c.muted, 0.7), 'editorLineNumber.activeForeground': hex(c.accent),";
+const {workbenchEntry,themeColors,revertLineNumbers} = require('./helpers/native-workbench-theme.cjs');
+let source;
+test.before(async () => { source = await workbenchEntry(); });
 
 // themeColors() 读出来的 --bg-elevated / --text / --accent（值抄自 laolao-theme.css / laolao-night.css / laolao-metre-skin.css）
-const h = (s) => ({r: parseInt(s.slice(1, 3), 16), g: parseInt(s.slice(3, 5), 16), b: parseInt(s.slice(5, 7), 16)});
 const THEMES = {
   'pinkie-day': ['#fffdfd', '#623247', '#e94f91'],
   'chat-day': ['#fffdfd', '#713550', '#e94f91'],
@@ -30,24 +24,8 @@ const THEMES = {
 const DAY = Object.keys(THEMES).filter((n) => n.endsWith('-day'));
 
 function themeOf(name, transform = (s) => s) {
-  const [elevated, text, accent] = THEMES[name].map(h);
-  let defined = null;
-  const ctx = {
-    window: {monaco: {editor: {defineTheme: (_name, def) => { defined = def; }, setTheme() {}}}},
-    themeTerminal() {}, setVariable() {}, root: {classList: {toggle() {}}},
-  };
-  const fn = transform(source.slice(source.indexOf('  function applyCardColors() {'), source.indexOf('\n  }\n', source.indexOf('  function applyTheme() {')) + 4));
-  vm.runInNewContext(helpers + `
-    function themeColors() {
-      const elevated = ${JSON.stringify(elevated)}, text = ${JSON.stringify(text)}, accent = ${JSON.stringify(accent)}, cle = {r: 98, g: 180, b: 255};
-      const dark = luma(elevated) < 0.5;
-      const bg = dark ? mix(elevated, {r: 12, g: 8, b: 14}, 0.38) : mix(elevated, {r: 255, g: 255, b: 255}, 0.55);
-      return {dark, bg, text, accent, cle, muted: mix(bg, text, 0.48), faint: mix(bg, text, 0.12), line: mix(bg, text, 0.07), widget: mix(bg, {r: 255, g: 255, b: 255}, 0.05)};
-    }
-    ${fn}
-    applyTheme();`, ctx);
-  assert.ok(defined, `${name}: applyTheme 没调 defineTheme`);
-  return defined.colors;
+  const [elevated,text,accent] = THEMES[name];
+  return themeColors(source, {'--bg-elevated':elevated,'--text':text,'--accent':accent,'--cle-accent':'#62b4ff'}, transform);
 }
 
 // #rrggbb[aa] 叠到不透明底上
@@ -80,9 +58,8 @@ for (const name of Object.keys(THEMES)) {
 }
 
 test('B11 反例：换回 hex(c.muted, 0.7) / hex(c.accent)，日间行号全部掉到 4.5 以下，碧琪日间当前行号也不够', () => {
-  assert.ok(!source.includes(OLD_LINE), '源码里还是旧写法');
   let swapped = 0;
-  const revert = (s) => s.replace(/'editorLineNumber\.foreground': [^\n]*?'editorLineNumber\.activeForeground': hex\(reach\([^\n]*?\)\),/, () => { swapped++; return OLD_LINE; });
+  const revert = s => {const result = revertLineNumbers(s);swapped++;return result;};
   for (const name of DAY) {
     const c = lineNumberContrast(themeOf(name, revert));
     assert.ok(c.number < 4.5, `反例没生效：${name} 旧写法行号仍有 ${c.number.toFixed(2)}:1`);

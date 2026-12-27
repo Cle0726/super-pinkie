@@ -460,10 +460,25 @@ async function createRealRpc(repoRoot, stateDir) {
   const {agentOf} = await mod('services/mode-architecture/session-titles.mjs');
   const {LearningInteractionStore} = await mod('services/mode-architecture/learning.mjs');
   const {registerLearningGame} = await mod('services/mode-architecture/learning-game.mjs');
+  const {MetreBoard} = await mod('services/mode-architecture/metre-board.mjs');
   fs.mkdirSync(stateDir, {recursive: true});
   const prefs = new SessionPrefs(stateDir);
   // Same wrappers as registerSessionPrefs() in session-prefs.mjs.
+  // Use the production read-only board method with isolated empty lineage and fixed time.
+  const metreBoard = new MetreBoard({
+    root: path.join(stateDir, 'metre-board'), now: () => FROZEN_TIME_MS,
+    lineage: {
+      lineage: () => ({}), state: () => ({}), familyRows: async () => new Map(),
+      busy: () => false, metreLimits: () => ({maxRunning: 8, requestCap: 24}),
+      access: {rpc: async (method) => {
+        if (method !== 'pinkie.thread.pending') throw new Error('unexpected empty score RPC '+method);
+        return {requests: []};
+      }},
+    },
+    metreRoleCatalog: async () => null,
+  });
   const handlers = {
+    'pinkie.metre.board': ({sessionKey}) => metreBoard.board(sessionKey),
     'pinkie.prefs.get': () => ({ok: true, ...prefs.globalPrefs()}),
     'pinkie.session.prefs.get': ({key}) => {
       if (typeof key !== 'string' || !agentOf(key)) throw new Error('会话不存在');
@@ -525,7 +540,12 @@ const FAKE_GATEWAY_EXT_SCRIPT = `(() => {
       const frame = JSON.parse(data);
       if (frame && frame.type === 'req') {
         (window.__realHarnessRpcLog ||= []).push(frame.method);
-        if (isRealRpc(frame.method)) {
+        if (frame.method === 'pinkie.metre.board' && window.__realHarnessBoardFixture === 'partial') {
+          // Keep the approved empty snapshot's optional fields omitted; {} remains fail-closed.
+          Promise.resolve().then(() => this._raw?.({type: 'res', id: frame.id, ok: true, payload: {sessions: []}}));
+          return;
+        }
+        if (isRealRpc(frame.method) || (frame.method === 'pinkie.metre.board' && window.__realHarnessBoardFixture === 'full')) {
           fetch('/__pinkie-rpc', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
@@ -1198,6 +1218,7 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
     shortHistory,
     models,
     reducedMotion,
+    boardFixture,
   }) => {
     const OrigDate = Date;
     class FrozenDate extends OrigDate {
@@ -1206,6 +1227,7 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
     }
     window.Date = FrozenDate;
     window.__laolaoStartupHomeClock = () => new FrozenDate(frozenMs);
+    window.__realHarnessBoardFixture = m.id === 'metre-board' ? boardFixture : null;
 
     let seed = 0x51505150;
     Math.random = () => {
@@ -1294,6 +1316,7 @@ export async function openRealScenePage(browser, origin, sceneId, theme = 'day',
     shortHistory: REAL_SHORT_HISTORY,
     models: REAL_MODELS,
     reducedMotion: opts.reducedMotion || 'reduce',
+    boardFixture: opts.boardFixture ?? 'partial',
   });
 
   if (typeof extraInit === 'function') {

@@ -201,6 +201,7 @@ export class CompletionIntegrityGuard {
       output,
       params,
       effects,
+      hostVerified: !failed && (event.result?.details?.verification === 'label_seen' || event.result?.details?.saveState === 'changed'),
       at: Date.now(),
     };
     state.tools.push(entry);
