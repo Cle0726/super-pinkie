@@ -12,4 +12,11 @@
 | 一般命令、预览服务、辅助程序 | exec、run_tests、nodes、app_browser serve、shell-run、外部扩展 | before_tool_call 检查前四类中明显的系统输入/剪贴板调用，不做脚本解释器；不承诺覆盖间接调用、动态脚本、独立插件、宿主外部进程。独立程序不受此窗口策略保护。禁止把命令工具作为桌面操作失败后的兜底。 |
 | 其他平台 | macOS 现有执行器及 JXA | 不把 Windows 原生 HUD、暂停或无干扰测试结果推广到 macOS。Mac 的前台能力需单独验收。 |
 
+### P3 新增入口（不新增执行通道）
+
+- 共同提示：parallel-control.mjs 的 controlPlan 为 deskHintBlock 和 phonePlaybookBlock 返回本轮分支与只读标记。browserTurnHint 复用 browserReadingHint，不把用户提供的私密字符串写进提示。提示只负责选路，不代表已授权。
+- 内置页：app_browser → fast → browser-performance.mjs。find_text 用 terms，prices 不附加字段；目标 pages 为 1–4 个 url 或 tabId。只读模板不能混入 steps、goal 或 vision；复用现有标签锁、用户接管和敏感检查。新建标签读到较长摘要时在同一标签补读一次，地址改变则不混合。scope=snapshot 不是整站扫描。
+- Windows：computer → withDesktopLease → runWindows → windowFind / windowProbe / windowWait。window_find 只发 list_windows；后两者只发固定 pid、window_id 且 include_screenshot=false 的 get_window_state，校验完整标题。window_wait 以 750 ms 为间隔，单次最多 20 秒、28 次读取请求；底层只读提供器可能另作一次受限补读。用户暂停、会话取消、窗口变更即停，不在后台留下定时任务。
+- 观察提示层：live-screen 的 LOOKING 允许只读动作，desktopRead 恢复写入的条件未放宽。control_profile 只展示有驱动时的模板名，不代表目标控件可用。
+
 未放行条件：同轮长时间输入和移动、等待阶段持续移动、显示器热插拔、多终端断线与恢复、第三方控件突发激活、正式安装包和网关联调。开发阶段仅使用本机合成数据，不应靠测试合格数推断这些条件已经通过。
