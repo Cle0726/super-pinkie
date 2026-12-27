@@ -78,7 +78,7 @@ try {
   const rounds=smoke?3:20;
   let visualReceipts=0;
   for(let i=1;i<=rounds;i++){
-    await sleep(smoke?250:mouseOnly?380:980);check();
+    await sleep(smoke?250:mouseOnly?300:980);check();
     const token=await controls();
     check();
     if(state.round!==i-1)throw Error('Unexpected prior clicks');
@@ -100,6 +100,7 @@ try {
   if(!smoke && !mouseOnly)await until(()=>state.correct,30000);
   check();signal('done');await until(()=>state.state==='done');
   const {hwnd,...stats}=state;
+  if(mouseOnly)delete stats.fieldBlur;
   const ok=stats.round===rounds && stats.samples>=20 && !stats.clipboardChanged && !stats.layerGaps &&
     !stats.badField && !stats.activated && !stats.focusLoss && !stats.tipJumps && (smoke || stats.stillSamples>=10);
   const human=!smoke && stats.moveSeconds>=6 && stats.moveRounds>=5 &&

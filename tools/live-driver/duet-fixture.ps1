@@ -18,6 +18,15 @@ public static class DuetWindows {
   delegate bool Visit(IntPtr h,IntPtr p);
   [DllImport("user32.dll")] static extern bool EnumWindows(Visit fn,IntPtr p);
   public static int Displays() {return GetSystemMetrics(80);}
+  // Never return the identity of another app, even on interruption.
+  public static string ForegroundKind(IntPtr editor,IntPtr target,int renderer){
+    IntPtr front=GetForegroundWindow();
+    if(front==editor)return "editor";
+    if(front==target)return "background";
+    if(front==IntPtr.Zero)return "none";
+    int process;GetWindowThreadProcessId(front,out process);
+    return process==renderer?"renderer":"other";
+  }
   [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
   // Check for ONE non-activating 132-DIP square sprite, four edge strips
   // and the sole active pause button in this test's renderer, not other apps.
@@ -82,7 +91,7 @@ if($MouseOnly){
  $prompt.Text='等待开始'
  $edit.BorderThickness='0';$edit.FontSize=14;$edit.FontFamily='Microsoft YaHei UI'
  $edit.Text='粉色箭头由碧琪控制，不需要跟随它。'
- $edit.IsHitTestVisible=$false
+ $edit.IsHitTestVisible=$false;$edit.Focusable=$false
  $a.FindName('help').Text='只数移动次数和有移动的时段，不保存指针坐标。'
  $status.Text='约 15 秒 · 关闭窗口可随时停止。'
 }
@@ -109,6 +118,7 @@ $user=New-Object Windows.Interop.WindowInteropHelper $a
 $script:state='ready'; $script:round=0;$script:started=$false
 $script:badField=$false;$script:activated=$false;$script:focusLoss=$false;$script:copied=$false
 $script:samples=0;$script:gaps=0;$script:moves=0;$script:inputs=0;$script:valid=$false
+$script:deactivated=$false;$script:fieldBlur=$false;$script:frontChange='';$script:rendererSeen=$false
 $script:bins=@{};$script:moveBins=@{};$script:overlap=0;$script:typingOverlap=0
 $script:lastType=-5000;$script:lastMove=-5000;$script:lastClick=0;$script:waitMoves=0
 $clock=[Diagnostics.Stopwatch]::new()
@@ -133,18 +143,20 @@ $save.Add_Click({
  $progress.Value=$script:round
 })
 $b.Add_Activated({$script:activated=$true})
-$a.Add_Deactivated({if($script:state -eq 'running'){$script:focusLoss=$true}})
-$edit.Add_LostKeyboardFocus({if($script:state -eq 'running'){$script:focusLoss=$true}})
+$a.Add_Deactivated({if($script:state -eq 'running'){$script:deactivated=$true}})
+$edit.Add_LostKeyboardFocus({if($script:state -eq 'running'){$script:fieldBlur=$true}})
 $start.Add_Click({
  if($script:state -eq 'stopped'){$app.Shutdown();return}
  if($script:started){return}
  $script:started=$true;$script:state='arming';$start.IsEnabled=$false
  $start.Content='测试准备中';$status.Text='正在核验后台窗口与常驻指针…'
- [void]$edit.Focus()
+ if(!$MouseOnly){[void]$edit.Focus()}
 })
 function Report {
  # No contents, raw coordinates or individual keystrokes are returned.
  [Console]::WriteLine((@{state=$script:state;hwnd=$win.Handle.ToInt64();round=$script:round;
+  deactivated=$script:deactivated;fieldBlur=$script:fieldBlur;
+  foregroundChange=$script:frontChange;rendererForeground=$script:rendererSeen;
   badField=$script:badField;activated=$script:activated;focusLoss=$script:focusLoss;
   clipboardChanged=$script:copied;samples=$script:samples;layerGaps=$script:gaps;
   screens=[DuetWindows]::Displays();elapsed=$clock.ElapsedMilliseconds;
@@ -171,16 +183,24 @@ $t.Add_Tick({
     if(!$Smoke){$edit.IsReadOnly=[bool]$MouseOnly;$start.Content='正在测试，结束时会自动提示'}
  }
  if($script:state -eq 'running'){
-   if(!$Smoke -and ([DuetWindows]::GetForegroundWindow() -ne $user.Handle -or !$edit.IsKeyboardFocused)){$script:focusLoss=$true}
+   if(!$Smoke) {
+     $front=[DuetWindows]::ForegroundKind($user.Handle,$win.Handle,$Renderer)
+     if($front -ne 'editor' -and !$script:frontChange){$script:frontChange=$front}
+     if($front -eq 'renderer'){$script:rendererSeen=$true}
+     if(!$MouseOnly -and !$edit.IsKeyboardFocused){$script:fieldBlur=$true}
+     # A disabled read-only prompt has no typing contract in mouse-only mode.
+     # Always stop when window A loses the foreground, in either mode.
+     if($script:deactivated -or $script:frontChange -or (!$MouseOnly -and $script:fieldBlur)){$script:focusLoss=$true}
+   }
    if($script:clip -ne [DuetWindows]::GetClipboardSequenceNumber()){$script:copied=$true}
    $script:samples++
    if(![DuetWindows]::Layers($Renderer,($script:round -eq 20 -and ($clock.ElapsedMilliseconds-$script:lastClick) -gt 700))){$script:gaps++}
-   $script:valid=($edit.Text -ceq '12345123451234512345')
+   $script:valid=if($MouseOnly){$null}else{($edit.Text -ceq '12345123451234512345')}
    if($script:focusLoss -or $script:activated -or $script:badField){$script:state='interrupted'}
    elseif($MouseOnly){
      $active=$clock.ElapsedMilliseconds-$script:lastMove -lt 500
      $prompt.Text=if($active){"已检测到移动　·　$($script:moveBins.Count) 个活跃秒"}else{'请在窗口内连续移动鼠标'}
-     $status.Text="后台测试　$script:round / 20　　继续移动到结束"
+     $status.Text=if($script:round -eq 20){'最后 3 秒 · 继续移动，正在检测粉色指针是否跟随'}else{"后台测试　$script:round / 20　　继续移动到结束"}
    }
    elseif($script:valid){$status.Text="数字正确 · 继续移动鼠标　$script:round / 20"}
    elseif($script:round -ge 20){$status.Text='请补完数字，输错可退格修改。'}
