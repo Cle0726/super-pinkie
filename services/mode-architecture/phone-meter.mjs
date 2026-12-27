@@ -47,6 +47,11 @@ function attemptStats(run) {
   }
   return stats;
 }
+function attemptFields(usage) {
+  const fields = {inputTokens:usage?.input, outputTokens:usage?.output, cachedTokens:usage?.cacheRead,
+    cacheWriteTokens:usage?.cacheWrite, totalTokens:usage?.total};
+  return Object.fromEntries(Object.entries(fields).filter(([,n]) => present(n)));
+}
 function summary(task) {
   const parts = Object.values(task.runs).map(({phase, at, usage}) => ({phase,at,...usage}));
   return {id:task.id, at:task.at, kind:task.kind, ...combined(parts), parts};
@@ -132,7 +137,7 @@ export function connectPhoneTasks(sharedDir, stateDir, owner, now = Date.now) {
           tasks.unshift(task);
           save();
         }
-        return {who,run,phase:task.runs[run].phase};
+        return {who,run,phase:task.runs[run].phase,startedAt:now()};
       });
     },
     isRetry(parent, child, id) {
@@ -189,8 +194,22 @@ export function connectPhoneTasks(sharedDir, stateDir, owner, now = Date.now) {
         const entry = task.runs[link.run];
         // Upsert instead of appending: a repeated completion or an enriched
         // receipt must not turn the same invocation into a second charge.
-        if (present(entry.usage?.totalTokens) && !present(row.totalTokens)) return;
+        if (present(entry.usage?.totalTokens)) return;
+        // Assignment may precede execution by a day if a revision was queued.
+        if (!entry.usage && present(link.startedAt)) entry.at = link.startedAt;
         entry.usage = Object.fromEntries([...counters,'totalTokens','knownTokens'].filter(k=>present(row[k])).map(k=>[k,row[k]]));
+        save();
+      });
+    },
+    late(session,id,usage) {
+      if (!present(usage?.total) || (!isPhoneSessionKey(session) && !session?.includes(':pinkie-child:'))) return;
+      change(({find,save}) => {
+        const run = ref(session,id);
+        const row = find(run)?.runs[run]?.usage;
+        // No inference for several calls: an isolated attempt might only cover
+        // one of them. Never insert a new job based on an unpaired callback.
+        if (!row || row.calls !== 1 || present(row.totalTokens) || present(row.knownTokens)) return;
+        Object.assign(row,attemptFields(usage));
         save();
       });
     },
@@ -258,7 +277,10 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
         if (!id) return;
         const key = e.sessionKey || ctx.sessionKey;
         let run = active.get(id);
-        if (!run && hook === 'llm_output') run = finishing.get(id);
+        if (!run && hook === 'llm_output') {
+          run = finishing.get(id);
+          if (!run && key) return state.book?.late(key,id,e.usage);
+        }
         if (run && key && key !== run.session) return;
         if (!run && key && ['before_agent_run','model_call_started','model_call_ended','after_tool_call'].includes(hook)) {
           const link = state.book?.start(key,id);
@@ -294,6 +316,8 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
     if (input !== undefined) call.inputTokens = input;
     if (output !== undefined) call.outputTokens = output;
     if (cached !== undefined) call.cachedTokens = cached;
+    const written = count(u.cacheWrite, u.cacheWriteTokens, u.cache_creation_input_tokens);
+    if (written !== undefined) call.cacheWriteTokens = written;
     if (total !== undefined) call.totalTokens = total;
     r.calls.set(e.callId,call);
   });
@@ -310,12 +334,7 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
     if (!present(usage?.total)) r.partialAttempt = true;
     if (!usage || typeof usage !== 'object') return flush(id);
     const totals = r.attemptTotals ??= {};
-    for (const [key, value] of Object.entries({
-      inputTokens: usage.input, outputTokens: usage.output, cachedTokens: usage.cacheRead,
-      cacheWriteTokens: usage.cacheWrite, totalTokens: usage.total,
-    })) {
-      if (Number.isSafeInteger(value) && value >= 0) totals[key] = (totals[key] ?? 0) + value;
-    }
+    for (const [key,value] of Object.entries(attemptFields(usage))) totals[key] = (totals[key] ?? 0) + value;
     flush(id);
   });
   listen('after_tool_call', (r,e,ctx) => {
@@ -354,7 +373,7 @@ export function registerPhoneMeter(api, stateDir, owner, now = Date.now) {
     const at=now();
     const measured=calls.filter(c=>c.bytes!==undefined);
     const tokenStats = {};
-    for (const key of ['inputTokens', 'outputTokens', 'cachedTokens']) {
+    for (const key of ['inputTokens', 'outputTokens', 'cachedTokens', 'cacheWriteTokens']) {
       const reported = calls.filter(call => call[key] !== undefined);
       if (reported.length) tokenStats[key] = reported.reduce((sum,call) => sum + call[key], 0);
     }
