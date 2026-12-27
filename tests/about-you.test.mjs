@@ -238,3 +238,19 @@ test('整理：一天最多一次，用账号里的轻量模型，没有新记�
   assert.equal(await a.card.tidy.run(), false);
   assert.equal(calls, 1);
 });
+
+test('手机会话：同一张小卡片读得到也记得下，长期记忆仍然和电脑分开', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'about-phone-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  process.env.PINKIE_STATE_ROOT = dir;
+  const {pluginHooks} = await import('../tools/metre/inject-inventory.mjs');
+  const {tools} = await pluginHooks();
+  const workspaceDir = path.join(dir, 'workspace');
+  fs.mkdirSync(workspaceDir, {recursive: true});
+  // 手机专属记忆库不可用时，about_ 动作照样走小卡片。
+  const tool = tools.find(entry => entry.name === 'clekk_memory').factory({agentId: 'main', sessionKey: 'agent:main:pinkie-phone', workspaceDir});
+  const saved = await tool.execute('1', {action: 'about_remember', about: 'name', text: '阿哲'});
+  assert.ok(!saved.isError, JSON.stringify(saved));
+  const listed = await tool.execute('2', {action: 'about_list'});
+  assert.match(JSON.stringify(listed), /阿哲/);
+});

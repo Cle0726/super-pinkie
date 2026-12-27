@@ -129,12 +129,13 @@ test('原生界面渲染不发请求、不开定时器、不加观察器、不�
     [window.setInterval,window.setTimeout,window.requestAnimationFrame,window.MutationObserver,window.fetch,window.WebSocket]=originals;
   }
 });
-staticTest('看板原生入口已接入、无独立旧脚本或样式', () => {
+staticTest('看板原生入口已接入、无独立旧脚本或样式', async () => {
   const head=fs.readFileSync(new URL('../ui/injections/laolao-head.fragment.html',import.meta.url),'utf8');
   assert.doesNotMatch(head,/laolao-session-board(?:-data)?\.js/);
   assert.doesNotMatch(head,/laolao-(?:metre-)?session-board\.css/);
-  const board=fs.readFileSync(new URL('../ui/injections/laolao-metre-board.js',import.meta.url),'utf8');
-  assert.match(board,/\{id: 'all', en: 'Ensemble', title: '全部会话', wide: true/);
+  const {metreBoardSources}=await import('./helpers/native-metre-board.mjs');
+  const {host}=await metreBoardSources();
+  assert.match(host,/\{id:`all`,en:`Ensemble`,title:`全部会话`,wide:!0/);
 });
 
 test('排队的行写「排队中」：数据层对排队也给「在跑」（#231 describeRow），界面认 state（mac1 #229 WebKit）', () => {

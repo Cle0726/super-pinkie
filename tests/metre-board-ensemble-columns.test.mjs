@@ -131,9 +131,9 @@ for (const [width, panel] of [[820, 820], [1440, 605]]) {
         </article></div></div></section></body></html>`);
       await boot(tab);
       await tab.evaluate(()=>document.documentElement.setAttribute('data-laolao-mode','metre'));
-      for (const css of ['laolao-metre-skin.css', 'laolao-metre-board.css']) {
-        await tab.addStyleTag({content: read(css)});
-      }
+      await tab.addStyleTag({content:read('laolao-metre-skin.css')});
+      const {metreBoardCss}=await import('./helpers/native-metre-board.mjs');
+      await tab.addStyleTag({content:await metreBoardCss()});
       // WebKit can still be on the first transparent animation frame when
       // the fixture's board styles are inserted. Measure the actual settled
       // board; visibility, geometry, overflow and ARIA checks below are unchanged.

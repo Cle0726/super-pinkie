@@ -18,9 +18,9 @@ test('CI installs pinned browser dependencies and does not wait indefinitely', (
     assert.match(text, /install (?:--with-deps )?webkit/, `${name}: install WebKit`);
     assert.match(text, /NODE_PATH=/, `${name}: make packages visible to tests`);
   }
-  assert.match(job('portable-checks'), /name: Run all execution, recovery, UI and desktop regression tests\n\s+timeout-minutes: 45\b/);
-  assert.match(job('windows-checks'), /name: Run the execution, recovery, UI and desktop suites on Windows\n\s+timeout-minutes: 60\b/);
-  assert.match(job('cle-core-checks'), /name: Run core-manifest, Metre inventory, and full regression suites on C\.le\. path\n\s+timeout-minutes: 45\b/);
+  assert.match(job('portable-checks'), /name: Run all execution, recovery, UI and desktop regression tests\n\s+timeout-minutes: 65\b/);
+  assert.match(job('windows-checks'), /name: Run the execution, recovery, UI and desktop suites on Windows\n\s+timeout-minutes: 75\b/);
+  assert.match(job('cle-core-checks'), /name: Run core-manifest, Metre inventory, and full regression suites on C\.le\. path\n\s+timeout-minutes: 65\b/);
   for (const name of ['portable-checks', 'windows-checks', 'cle-core-checks']) {
     assert.match(job(name), /--test-timeout=600000/, `${name}: retain a finite per-test timeout`);
   }
