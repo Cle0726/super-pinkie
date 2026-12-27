@@ -1,0 +1,173 @@
+param([string]$Dir,[string]$Title,[int]$Renderer,[int]$Smoke)
+# Only local WPF events for A and B. Don't intercept keys, read global
+# cursor positions or sample any other app's text, clipboard or screen.
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName PresentationCore,PresentationFramework,WindowsBase
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class DuetWindows {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern uint GetClipboardSequenceNumber();
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out R r);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int owner);
+  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int n);
+  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr mode);
+  [StructLayout(LayoutKind.Sequential)] struct R {public int x,y,x2,y2;}
+  delegate bool Visit(IntPtr h,IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Visit fn,IntPtr p);
+  public static int Displays() {return GetSystemMetrics(80);}
+  [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
+  // Check for ONE non-activating 132-DIP square sprite, four edge strips
+  // and the sole active pause button in this test's renderer, not other apps.
+  public static bool Layers(int renderer) {
+    int tips=0, buttons=0, edges=0;
+    IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
+    try {
+      EnumWindows(delegate(IntPtr h,IntPtr p) {
+        int owner; GetWindowThreadProcessId(h,out owner);
+        if(owner!=renderer || !IsWindowVisible(h))return true;
+        int style=GetWindowLong(h,-20);R rect;
+        if((style&0x08080088)!=0x08080088 || !GetWindowRect(h,out rect))return true;
+        int w=rect.x2-rect.x, height=rect.y2-rect.y;
+        if((style&32)==0)buttons++;
+        else if(w==height && w>=64)tips++;
+        else if(Math.Max(w,height)>=8*Math.Min(w,height))edges++;
+        return true;
+      },IntPtr.Zero);
+      return tips==1 && buttons==1 && edges==4;
+    }finally{if(previous!=IntPtr.Zero)SetThreadDpiAwarenessContext(previous);}
+  }
+}
+'@
+[xml]$layout=@'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ Title="碧琪 · 并发测试 A" Background="#F8F7FC" FontFamily="Microsoft YaHei UI" FontSize="15"
+ Width="560" Height="425" ResizeMode="NoResize" ShowActivated="False" WindowStartupLocation="Manual">
+ <StackPanel Margin="24,19">
+  <TextBlock FontSize="23" Foreground="#332842" FontWeight="SemiBold">你的输入区</TextBlock>
+  <TextBlock Margin="0,10,0,10" Foreground="#4B4259" LineHeight="26" TextWrapping="Wrap">点开始，等到出现「请打字」。用一只手慢慢输入下面 20 个数字，同时用另一只手在本窗口内来回移动鼠标，无需点击。</TextBlock>
+  <Border CornerRadius="12" Background="White" Padding="16">
+   <StackPanel>
+    <TextBlock Foreground="#8C3361" FontFamily="Consolas" FontSize="24" Text="12345  12345  12345  12345"/>
+    <TextBox Name="editor" IsReadOnly="True" MaxLength="20" FontFamily="Consolas" FontSize="23" Height="45" Padding="6" Margin="0,9,0,0"/>
+   </StackPanel>
+  </Border>
+  <TextBlock Foreground="#675E78" FontSize="13" Margin="0,9,0,0">不用空格或回车。只输入示例数字，输完后继续移动至结束。</TextBlock>
+  <ProgressBar Name="progress" Maximum="20" Height="6" Margin="0,14,0,9" Foreground="#D64D92"/>
+  <TextBlock Name="status" Foreground="#483555" FontWeight="SemiBold">约 25 秒 · 不要切换窗口，关闭窗口随时停止。</TextBlock>
+  <Button Name="start" Background="#4B365B" Foreground="White" BorderThickness="0" Margin="0,15,0,0" Height="41">开始测试</Button>
+ </StackPanel>
+</Window>
+'@
+$a=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($layout))
+$edit=$a.FindName('editor');$start=$a.FindName('start')
+$progress=$a.FindName('progress');$status=$a.FindName('status')
+[Windows.Input.InputMethod]::SetIsInputMethodEnabled($edit,$false)
+[Windows.DataObject]::AddPastingHandler($edit,[Windows.DataObjectPastingEventHandler]{param($sender,$e)$e.CancelCommand()})
+$edit.AllowDrop=$false
+$b=New-Object Windows.Window
+$b.Title=$Title;$b.ShowInTaskbar=$false;$b.ShowActivated=$false
+$b.Width=310;$b.Height=205;$b.WindowStartupLocation='Manual'
+$stack=New-Object Windows.Controls.StackPanel;$stack.Margin='18'
+$desc=New-Object Windows.Controls.TextBlock;$desc.Text='碧琪的后台测试窗口 B';$desc.FontSize=17
+$field=New-Object Windows.Controls.TextBox;$field.Height=36;$field.FontSize=18;$field.Margin='0,12'
+[Windows.Automation.AutomationProperties]::SetName($field,'Subject')
+$save=New-Object Windows.Controls.Button;$save.Content='SaveDraft';$save.Height=40
+foreach($c in @($desc,$field,$save)){[void]$stack.Children.Add($c)}
+$b.Content=$stack
+$area=[Windows.SystemParameters]::WorkArea
+$a.Left=[Math]::Max($area.X,$area.X+($area.Width-894)/2)
+$a.Top=[Math]::Max($area.Y,$area.Y+($area.Height-$a.Height)/2)
+$b.Left=$a.Left+581;$b.Top=$a.Top+85
+if($Smoke -or $area.Width -lt 900){$b.Left=-23000;$b.Top=-23000}
+$win=New-Object Windows.Interop.WindowInteropHelper $b
+$user=New-Object Windows.Interop.WindowInteropHelper $a
+$script:state='ready'; $script:round=0;$script:started=$false
+$script:badField=$false;$script:activated=$false;$script:focusLoss=$false;$script:copied=$false
+$script:samples=0;$script:gaps=0;$script:moves=0;$script:inputs=0;$script:valid=$false
+$script:bins=@{};$script:moveBins=@{};$script:overlap=0;$script:typingOverlap=0
+$script:lastType=-5000;$script:lastMove=-5000
+$clock=[Diagnostics.Stopwatch]::new()
+$edit.Add_PreviewTextInput({
+ param($sender,$e)
+ if($script:state -ne 'running' -or $e.Text -notmatch '^[0-9]$'){$e.Handled=$true;return}
+ $script:inputs++;$script:lastType=$clock.ElapsedMilliseconds
+ $script:bins[[int][Math]::Floor($script:lastType/1000)]=$true
+})
+$a.Add_MouseMove({
+ if($script:state -eq 'running'){
+   $script:moves++;$script:lastMove=$clock.ElapsedMilliseconds
+   $script:moveBins[[int][Math]::Floor($script:lastMove/1000)]=$true
+ }
+})
+$save.Add_Click({
+ $script:round++
+ if($field.Text -cne ('Round-'+$script:round)){$script:badField=$true}
+ if(($clock.ElapsedMilliseconds-$script:lastMove) -lt 600){$script:overlap++}
+ if(($clock.ElapsedMilliseconds-$script:lastType) -lt 1200){$script:typingOverlap++}
+ $progress.Value=$script:round
+})
+$b.Add_Activated({$script:activated=$true})
+$a.Add_Deactivated({if($script:state -eq 'running'){$script:focusLoss=$true}})
+$edit.Add_LostKeyboardFocus({if($script:state -eq 'running'){$script:focusLoss=$true}})
+$start.Add_Click({
+ if($script:state -eq 'stopped'){$app.Shutdown();return}
+ if($script:started){return}
+ $script:started=$true;$script:state='arming';$start.IsEnabled=$false
+ $start.Content='测试准备中';$status.Text='正在核验后台窗口与常驻指针…'
+ [void]$edit.Focus()
+})
+function Report {
+ # No contents, raw coordinates or individual keystrokes are returned.
+ [Console]::WriteLine((@{state=$script:state;hwnd=$win.Handle.ToInt64();round=$script:round;
+  badField=$script:badField;activated=$script:activated;focusLoss=$script:focusLoss;
+  clipboardChanged=$script:copied;samples=$script:samples;layerGaps=$script:gaps;
+  screens=[DuetWindows]::Displays();elapsed=$clock.ElapsedMilliseconds;
+  correct=$script:valid;moveRounds=$script:overlap;typingRounds=$script:typingOverlap;
+  moveSeconds=$script:moveBins.Count;typingSeconds=$script:bins.Count;moves=$script:moves;
+  digits=$script:inputs}|ConvertTo-Json -Compress))
+ [Console]::Out.Flush()
+}
+$script:end=0
+$t=New-Object Windows.Threading.DispatcherTimer
+$t.Interval=[TimeSpan]::FromMilliseconds(50)
+$t.Add_Tick({
+ if(![IO.Directory]::Exists($Dir) -or [IO.File]::Exists("$Dir\cancel")){$t.Stop();$app.Shutdown();return}
+ if(!$Smoke -and [IO.File]::Exists("$Dir\stopped")){
+    $script:state='stopped';$edit.IsReadOnly=$true
+    $status.Text='本轮已停止，不再输入。可以关闭窗口并返回聊天。'
+    $start.Content='关闭测试窗口';$start.IsEnabled=$true
+    return
+ }
+ if($script:state -eq 'arming' -and [IO.File]::Exists("$Dir\armed")){
+    $script:clip=[DuetWindows]::GetClipboardSequenceNumber()
+    $script:state='running';$clock.Start()
+    if(!$Smoke){$edit.IsReadOnly=$false;$start.Content='正在测试，结束时会自动提示'}
+ }
+ if($script:state -eq 'running'){
+   if(!$Smoke -and ([DuetWindows]::GetForegroundWindow() -ne $user.Handle -or !$edit.IsKeyboardFocused)){$script:focusLoss=$true}
+   if($script:clip -ne [DuetWindows]::GetClipboardSequenceNumber()){$script:copied=$true}
+   $script:samples++
+   if(![DuetWindows]::Layers($Renderer)){$script:gaps++}
+   $script:valid=($edit.Text -ceq '12345123451234512345')
+   if($script:focusLoss -or $script:activated -or $script:badField){$script:state='interrupted'}
+   elseif($script:valid){$status.Text="数字正确 · 继续移动鼠标　$script:round / 20"}
+   elseif($script:round -ge 20){$status.Text='请补完数字，输错可退格修改。'}
+   else{$status.Text="请打字，同时移动鼠标　·　后台 $script:round / 20"}
+   if([IO.File]::Exists("$Dir\done")){
+      $script:state='done';$edit.IsReadOnly=$true;$status.Text="已结束　·　后台 $script:round 次　·　可返回聊天"
+      $start.Content='测试结束';$script:end=$clock.ElapsedMilliseconds
+   }
+ }
+ Report
+ if($script:state -eq 'done' -and ($Smoke -or $clock.ElapsedMilliseconds-$script:end -gt 2600)){$t.Stop();$app.Shutdown()}
+})
+$app=New-Object Windows.Application
+$app.ShutdownMode='OnExplicitShutdown'
+$a.Add_Closed({$app.Shutdown()});$b.Add_Closed({$app.Shutdown()})
+$b.Show()
+if(!$Smoke){$a.Show()}else{$script:state='arming'}
+$t.Start()
+[void]$app.Run()
