@@ -4,10 +4,13 @@ import {test, before, after} from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {boardEntry} from './helpers/native-metre-board.mjs';
+import {mountControlStyles} from './helpers/control-ui-native.mjs';
+import {controlAssets} from '../tools/study-desk/control-assets.mjs';
 
 const file = (name) => fileURLToPath(new URL('../ui/injections/laolao-metre-' + name, import.meta.url));
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'chromium';
-const url = 'https://fixture.invalid/chat?session=agent:metre:memory-focus';
+const url = 'http://127.0.0.1:30127/chat?session=agent:metre:memory-focus';
 const buttons = '.pk-mb-memory__acts > button';
 let browser;
 before(async () => { browser = await launchRealBrowser(engine); });
@@ -19,12 +22,17 @@ async function openMemory(tab) {
       <body style="margin:0"><div class="shell"><aside class="shell-nav" style="width:260px"></aside></div></body></html>`})
     : route.abort());
   await tab.goto(url);
-  for (const name of ['board.css', 'skin.css']) await tab.addStyleTag({path: file(name)});
+  await tab.addStyleTag({path: file('skin.css')});
   await tab.addStyleTag({content: await metreKeysCss()});
   await tab.evaluate(() => {
     window.unexpected = [];
     document.addEventListener('click', () => window.unexpected.push('click'), true);
-    window.__laolaoSidebar = {gwRequest: async (method, params) => {
+    window.__boardFixtureRequest = async (method, params) => {
+      if (method === 'metre.board.snapshot') {
+        // The native board also reads the compact snapshot. This synthetic
+        // legacy-shaped gateway does not implement it; the rich board still owns the UI.
+        throw Error('unsupported compact snapshot');
+      }
       if (method === 'pinkie.metre.board') return {ok: true, overview: {}, plan: {}, sessions: [], pending: [], timeline: [], changes: [], runtime: {}, raw: []};
       if (method === 'pinkie.fs.stat') return {stats: []};
       if (method === 'pinkie.metre.memory' && params.action === 'stats') return {ok: true, count: 2, known: 1};
@@ -32,9 +40,28 @@ async function openMemory(tab) {
         ({id: String(i), pinned, text: '合成文本'.repeat(40), category: 'overview', categoryName: '项目概况'}))};
       window.unexpected.push([method, params?.action]);
       throw Error('unexpected call');
-    }};
+    };
   });
-  for (const name of ['board.js', 'board-data.js']) await tab.addScriptTag({path: file(name)});
+  // Expose only the actual compiled board-data entry used by app-sidebar.
+  // Do not mount unrelated sidebar feature owners into this board-only
+  // fixture: its original unexpected-RPC assertion must remain strict.
+  const {entry} = await controlAssets();
+  const code = await boardEntry();
+  const start = [...code.matchAll(/this\.metreBoardBoot=([\w$]+)\(globalThis,this\.gatewayClient\)/g)];
+  assert.equal(start.length, 1, 'unique compiled board-data boot');
+  const entryUrl = new URL(entry, tab.url()).href;
+  await tab.evaluate(() => localStorage.setItem('laolao:active-mode', 'metre'));
+  await mountControlStyles(tab, undefined, {inlineStyles:true});
+  await tab.addScriptTag({path:fileURLToPath(new URL('../ui/injections/laolao-dom-watch.js',import.meta.url))});
+  await tab.route(entryUrl, route => route.fulfill({contentType:'application/javascript; charset=utf-8', body:code+'\n;export {'+start[0][1]+' as fixtureStartBoard};'}));
+  await tab.addScriptTag({type:'module',url:entryUrl});
+  await tab.waitForFunction(() => !!window.__pinkieMetreBoard);
+  await tab.evaluate(async url => {
+    document.documentElement.dataset.laolaoMode = 'metre';
+    const mod = await import(url);
+    window.__boardFixtureBoot = mod.fixtureStartBoard(window,{request:window.__boardFixtureRequest});
+    if (!window.__boardFixtureBoot || !window.__pinkieMetreBoardData) throw Error('native board-data did not start');
+  }, entryUrl);
   await tab.evaluate(() => window.__pinkieMetreBoard.open('memory'));
   await tab.locator(buttons).last().waitFor({state: 'attached'});
   assert.deepEqual(await tab.locator(buttons).allTextContents(), ['取消钉住', '编辑', '删除', '钉住', '编辑', '删除']);
