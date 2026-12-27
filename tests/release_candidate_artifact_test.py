@@ -98,6 +98,18 @@ class CandidateArtifactTests(unittest.TestCase):
         self.assertIn("e3a9035806e988deb6006d906367dd181404d3531a82470cc9e41bf8ad5b97d5", WORKFLOW)
         self.assertIn("ecddbe60a215e2d0a15cd453b36fd975da24e4903512dea3084ef89ae179cef3", exe)
         self.assertEqual(exe.count('OLD_SHA, "cle", report'), 2)
+        import json
+        import sys
+        sys.path.insert(0, str(probes))
+        import mac_probe  # noqa: E402
+        import windows_migration  # noqa: E402
+        manifest = json.loads((ROOT / "core-manifest.json").read_text(encoding="utf-8-sig"))["cle"]
+        for mod in (windows_migration, mac_probe):
+            self.assertEqual(mod.OLD_CORE_VERSION, "2027.1.1")
+            self.assertEqual(mod.CORE, "d131a83d6aa352a02aaef6e1b08edb41300046c54f330ba026925022ed660b5b")
+            self.assertEqual(mod.NEW_CORE_VERSION, manifest["version"])
+            self.assertEqual(mod.NEW_CORE, manifest["sha256"])
+        self.assertIn(f'"{version}" if label == "new"', mac)
 
     def test_previous_candidate_timeout_allowance_is_not_inherited(self):
         flag = "PINKIE_SMOKE_ALLOW_ONE_READY_TIMEOUT"
