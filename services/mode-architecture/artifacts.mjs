@@ -467,6 +467,8 @@ function registerPhoneDesk(api, store, allowed) {
   const turns = sharedDeskTurns(store.root);
   const phase = (name, action) => {
     if (name === 'computer') {
+      if (action === 'chat_sheet') return '正在把聊天文本整理成表格';
+      if (action === 'sheet_drafts') return '正在逐行核对并生成草稿';
       if (/^get_(window|desktop)_state$/.test(action)) return '查看电脑画面';
       if (/^(set_value|type_text)$/.test(action)) return '填写内容';
     }
@@ -493,12 +495,19 @@ function registerPhoneDesk(api, store, allowed) {
     });
   }
   observe('before_agent_run', () => {});
-  observe('before_tool_call', (row, event) => { row.stage = computerOutput(event) ? '保存并核对文件' : phase(event.toolName, event.params?.action); row.action = row.stage; });
+  observe('before_tool_call', (row, event) => {
+    const label = phase(event.toolName, event.params?.action);
+    row.stage = computerOutput(event) && label === '操作电脑' ? '保存并核对文件' : label;
+    row.action = row.stage;
+  });
   observe('after_tool_call', (row, event) => {
     if (event.error || event.result?.isError || event.result?.details?.exitCode > 0) row.failed++;
     else row.steps++;
     row.stage = event.toolName !== 'computer' ? '整理结果'
       : event.error || event.result?.isError ? '操作未完成，检查结果'
+      : event.result?.details?.verified === true && ['chat_sheet','sheet_drafts'].includes(event.params?.action)
+        ? !event.result.details.created ? '文件相同，未重复生成'
+          : event.params.action === 'chat_sheet' ? '已生成并核对表格' : '草稿已生成，未发送'
       : row.action === '保存并核对文件' ? (event.result?.details?.saveStamp ? '已检测到文件更新' : '核对文件状态')
       : row.action === '查看电脑画面' ? '已查看画面，分析下一步'
       : row.action === '填写内容' ? '已填写，等待下一步' : '检查操作结果';

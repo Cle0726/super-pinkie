@@ -107,6 +107,27 @@ class Live(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    @unittest.skipUnless(os.getenv("DUET_GATEWAY_TEST") == "1", "requires isolated gateway core")
+    def test_gateway_office(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
+        from inapp_browser import BrowserManager
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, patch.dict(os.environ, {
+            "USERPROFILE": tmp, "HOME": tmp, "OPENCLAW_STATE_DIR": tmp, "PINKIE_STATE_ROOT": tmp,
+        }):
+            manager = BrowserManager(Path(tmp))
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                manager.start()
+                env = dict(os.environ, DUET_GATEWAY_FIXTURE_PORT=str(server.server_port))
+                subprocess.run(["node", "--test", "tests/parallel-gateway.test.mjs"],
+                               env=env, check=True, timeout=430)
+                self.assertFalse(manager.request({"action": "status"})["result"]["open"])
+            finally:
+                manager.shutdown()
+                server.shutdown()
+                server.server_close()
+
     def test_background(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
         from inapp_browser import BrowserManager

@@ -115,3 +115,9 @@ displays-run2.log：实际 Windows 仅报告一块有效屏幕（2560 × 1600、
 - 本机 Excel 16.0 Build 14334，独立不可见 COM 实例，临时合成数据。微信排版 3 条、QQ 排版 2 条，生成 XLSX→真实 Excel 只读打开核值→另存 CSV UTF-8→反向生成未发送草稿。5 条数值与顺序核对通过，无公式，保留 00123、=1+2、多行、引号及 XML 字符。20 ms 采样无 Excel 前台，剪贴板序号前后一致；不是对任意机器的保证。实例自行退出。
 - p5-excel.log 1/1，p5-office.log 76/76。含编码、并发创建、重复交付、同名拒绝、变更输入、取消、别名、观看不切屏。使用清单匹配的内核 jszip，不解压用户文档。测试从仓库根运行，指定 PINKIE_OPENCLAW_ENTRY，node --test tests/parallel-office.test.mjs；Excel 在无活动实例和无启动项时设置 DUET_EXCEL_TEST=1，python -B tests/parallel-office-excel.py。
 - 未找到桌面微信及 WPS 注册，QQ 已安装但不使用个人账号。以上仅验证文件格式与真实 Excel，不能等同三款客户端实测或直发。
+
+## P5 / F02 · 本机真实网关及浏览器
+- 使用清单匹配的 C.le. 2027.1.9 (e683307) 核心、配套 @openclaw/ai、同锁版本的本机测试依赖，宿主 Node 24.16。仅临时用户根目录、随机本机端口和独立临时鉴权，不使用正式配置、模型、账号、真实聊天或对外服务。通过 setup.py 安装当前工作树插件。不是打包后的安装版。
+- p5-gateway.log，p5-gateway-web.log：两次从空状态启动，通过真实 /tools/invoke 调用 control_profile、chat_sheet 和 sheet_drafts；无授权请求 401，未配对时 pinkie.live.status 返回不可用，pinkie.live.frame 被拒绝（未截图）。重启隔离进程后重新调用，工作簿 mtime 不变，草稿重试不写入；人工修改后重试被拒绝且保留修改。第一次冷启动等待不足、CLI 只在标准输出/日志给出拒绝信息；延长测试超时并校验拒绝原因后重跑，不改网关行为。
+- 加测隔离 BrowserManager：同一网关同一会话，由测试编排器把合成 CSV 生成的草稿带入内置 WebView2 测试表单，首轮 2 项回读、重试 0 项写入、页面重绘后 2 个 input 事件和 0 个 focusin。浏览器工作时插入文件任务，真实网关 status 仍报告 browser。退出后无悬浮窗。无点击提交。此处验证工具调用，不是模型自动规划。
+- p5-card.log 28/28。手机任务提示区分表格生成、逐行生成草稿、未发送、重复跳过。通过配对模拟上下文取单份草稿快照，跨会话拒绝；任务列表不含私密字段。未验证公网中继、真实设备配对或正式发布环境。
