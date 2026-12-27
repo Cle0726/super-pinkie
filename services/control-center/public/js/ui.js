@@ -47,6 +47,9 @@ const ICONS = {
   upload: 'M12 16V4m-5 5 5-5 5 5M5 20h14',
   download: 'M12 4v12m-5-5 5 5 5-5M5 20h14',
   plug: 'M9 3v5m6-5v5M7 8h10v3a5 5 0 0 1-10 0V8Zm5 8v5',
+  book: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v17H6.5A2.5 2.5 0 0 0 4 22V5.5Zm0 14.5A2.5 2.5 0 0 1 6.5 17.5H20',
+  history: 'M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2',
+  save: 'M5 4h11l3 3v13H5V4Zm3 0v5h7V4M8 20v-6h8v6',
 };
 export const icon = (name) => s('svg', { viewBox: '0 0 24 24', class: 'icon', 'aria-hidden': 'true' }, s('path', { d: ICONS[name] }));
 

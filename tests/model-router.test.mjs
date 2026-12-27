@@ -9,6 +9,7 @@ import {createConsole} from '../services/control-center/server.mjs';
 import {
   createModelRouter,
   defaultFallbacksForModel,
+  defaultTimeoutForModel,
   UNIVERSAL_CHAT_SAFETY_NET,
   UNIVERSAL_IMAGE_SAFETY_NET,
 } from '../services/control-center/model-router.mjs';
@@ -549,14 +550,14 @@ test('model-router: free-first universal safety net, upstream 401/404/fake-200 d
     assert.equal(rDeny.status, 403);
     assert.equal(hits.length - h1, 1);
 
-    // C. 上游 401（AWS Quick 登录过期）-> 自动降级到 claude-sonnet-5-5 返回 200
+    // C. 上游 401（AWS Quick 登录过期）-> 先跳过当前 mock 无权的免费/Web/Dot 候选，自动降级到 claude-sonnet-5-5 返回 200
     const rAws = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
       method: 'POST', headers: {Authorization: 'Bearer sk-dev', 'Content-Type': 'application/json'},
       body: JSON.stringify({model: 'aws-smart', messages: [{role: 'user', content: 'hi'}]}),
     });
     assert.equal(rAws.status, 200);
     assert.equal(rAws.headers.get('x-pinkie-served-model'), 'claude-sonnet-5-5');
-    assert.equal(rAws.headers.get('x-pinkie-degraded-chain'), 'aws-smart->claude-sonnet-5-5');
+    assert.equal(rAws.headers.get('x-pinkie-degraded-chain'), 'aws-smart->qwen4-max->glm-5.4->gemini-web-helium->dot-gpt-6.2-sol->claude-sonnet-5-5');
 
     // D. 上游 404（zrouter 免费模型下线）-> 自动降级到 hy4-flash 返回 200
     const rZr = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
@@ -585,5 +586,77 @@ test('model-router: free-first universal safety net, upstream 401/404/fake-200 d
   } finally {
     await app.close();
     await new Promise(r => mockNewApi.close(r));
+  }
+});
+
+test('model-router: free/web/dot before subscription GPT priority, generous timeouts, and SSE keepalive heartbeat', async () => {
+  // 1. 充裕超时档位：轻量 60s / 中档 90s / 旗舰与长思考 150s / 生图与视频 180s
+  assert.equal(defaultTimeoutForModel('hy4-flash'), 60_000);
+  assert.equal(defaultTimeoutForModel('gpt-6-luna'), 90_000);
+  assert.equal(defaultTimeoutForModel('gpt-6.3-astra'), 150_000);
+  assert.equal(defaultTimeoutForModel('dot-gpt-6.3-astra'), 150_000);
+  assert.equal(defaultTimeoutForModel('claude-opus-5-5'), 150_000);
+  assert.equal(defaultTimeoutForModel('gemini-4-neon'), 150_000);
+  assert.equal(defaultTimeoutForModel('gemini-helium'), 150_000);
+  assert.equal(defaultTimeoutForModel('gpt-image-2', true), 180_000);
+  assert.equal(defaultTimeoutForModel('flow-veo-3.1-fast'), 180_000);
+
+  // 2. 全模型严格执行「免费/限免 → Gemini Web / ChatGPT·Dot → 非 GPT 付费池 → 订阅 GPT 会员号垫底」
+  const gpt63 = defaultFallbacksForModel('gpt-6.3-astra');
+  assert.equal(gpt63[0], 'dot-gpt-6.3-astra');
+  assert.ok(gpt63.indexOf('qwen4-max') < gpt63.indexOf('claude-opus-5-5'));
+  const gpt62 = defaultFallbacksForModel('gpt-6.2-sol');
+  assert.equal(gpt62[0], 'dot-gpt-6.2-sol');
+  assert.ok(gpt62.indexOf('qwen4-max') < gpt62.indexOf('gpt-6.1-terra'));
+  assert.ok(gpt62.indexOf('gemini-web-helium') < gpt62.indexOf('gpt-6-sol'));
+  const gemNeon = defaultFallbacksForModel('gemini-4-neon');
+  assert.equal(gemNeon[0], 'gemini-web-helium');
+  assert.ok(gemNeon.indexOf('qwen4-max') < gemNeon.indexOf('gpt-6.3-astra'));
+  assert.ok(gemNeon.indexOf('claude-opus-5-5') < gemNeon.indexOf('gpt-6.3-astra'));
+  const opus = defaultFallbacksForModel('claude-opus-5-5');
+  assert.ok(opus.indexOf('qwen4-max') < opus.indexOf('gpt-6.3-astra'));
+  assert.ok(opus.indexOf('dot-gpt-6.3-astra') < opus.indexOf('gpt-6.3-astra'));
+
+  // 3. 长思考静默期发送 SSE 心跳注释 `: ping\n\n` 防止代理中途断开
+  const slowUpstream = http.createServer(async (req, res) => {
+    for await (const _ of req) {}
+    res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8'});
+    res.write('data: {"choices":[{"delta":{"content":"PART1"}}]}\n\n');
+    await new Promise(r => setTimeout(r, 140));
+    res.write('data: {"choices":[{"delta":{"content":"PART2"}}]}\n\n');
+    res.end('data: [DONE]\n\n');
+  });
+  await new Promise(r => slowUpstream.listen(0, '127.0.0.1', r));
+  const upPort = slowUpstream.address().port;
+
+  const db = new DatabaseSync(':memory:');
+  const links = new DatabaseSync(':memory:');
+  const modelRouter = createModelRouter({
+    db,
+    relayBase: `http://127.0.0.1:${upPort}`,
+    keepaliveMs: 40,
+    idleStreamTimeoutMs: 5000,
+  });
+  const fakeRelay = {members: async () => [], usage: async () => [], byDay: () => [{requests: 0, tokens: 0, cost: 0}], byModel: () => []};
+  const app = createConsole({db, links, relay: fakeRelay, pools: {all: async () => []}, modelRouter});
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const port = app.server.address().port;
+  try {
+    const resp = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: 'POST',
+      headers: {Authorization: 'Bearer sk-dev', 'Content-Type': 'application/json'},
+      body: JSON.stringify({model: 'gpt-6.3-astra', stream: true, messages: [{role: 'user', content: 'think'}]}),
+    });
+    assert.equal(resp.status, 200);
+    const body = await resp.text();
+    assert.match(body, /: ping\n\n/);
+    assert.match(body, /PART1/);
+    assert.match(body, /PART2/);
+    // 自定义超时上限支持到 600s
+    const rule = modelRouter.saveRule({model: 'gpt-6.3-astra', timeoutMs: 300_000, cooldownMs: 60_000, fallbacks: ['dot-gpt-6.3-astra']});
+    assert.equal(rule.timeoutMs, 300_000);
+  } finally {
+    await app.close();
+    await new Promise(r => slowUpstream.close(r));
   }
 });

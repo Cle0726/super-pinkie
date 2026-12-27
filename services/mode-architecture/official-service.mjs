@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {OFFICIAL_ID} from './model-setup.mjs';
+import {syncMemoryWithCloud} from './memory-cloud-sync.mjs';
 import {appBrowserAvailable, requestAppBrowser} from './app-browser.mjs';
 import {createPhoneService} from './phone-service.mjs';
 import {registerLiveScreen} from './live-screen.mjs';
@@ -214,7 +215,22 @@ export function createOfficialService({config, setup, fetchImpl = globalThis.fet
     return {loggedIn: false};
   }
 
-  return {status, login, logout, redeem, phone};
+  async function syncMemory(params = {}) {
+    const {linkToken} = readState();
+    if (!linkToken) throw fail('请先登录官方服务，再同步云端记忆。');
+    try {
+      return await syncMemoryWithCloud({
+        base,
+        linkToken,
+        fetchImpl,
+        createSnapshot: Boolean(params.createSnapshot),
+      });
+    } catch (error) {
+      throw fail(error?.message || '同步云端记忆失败，请稍后再试。');
+    }
+  }
+
+  return {status, login, logout, redeem, phone, syncMemory};
 }
 
 // 实时画面一秒要好几帧，App 每次截图都新写一个文件：读完马上删，不然会一直占硬盘。
@@ -245,6 +261,7 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
   for (const [name, scope, run] of [
     ['official.status', 'operator.read', service.status], ['official.login', 'operator.admin', service.login], ['official.logout', 'operator.admin', service.logout], ['official.redeem', 'operator.admin', service.redeem],
     ['phone.status', 'operator.read', service.phone.status], ['phone.set', 'operator.admin', service.phone.set],
+    ['memory.sync', 'operator.admin', service.syncMemory],
   ]) {
     api.registerGatewayMethod(`pinkie.${name}`, async ({params, respond}) => {
       try { respond(true, await run(params || {})); }
@@ -252,8 +269,21 @@ export function registerOfficialService(api, setup, {work, ...options} = {}) {
       catch (error) { respond(false, undefined, {code: 'INVALID_REQUEST', message: error?.plain ? error.message : '操作没有完成，请稍后再试。'}); }
     }, {scope});
   }
-  api.on?.('gateway_start', () => { try { service.phone.sync(); } catch { api.logger?.warn?.('[phone] 手机连接没有启动'); } });
-  api.on?.('gateway_stop', () => service.phone.stop());
+  let memInitTimer = null, memPollTimer = null;
+  const stopMemSync = () => {
+    if (memInitTimer) { clearTimeout(memInitTimer); memInitTimer = null; }
+    if (memPollTimer) { clearInterval(memPollTimer); memPollTimer = null; }
+  };
+  api.on?.('gateway_start', () => {
+    try { service.phone.sync(); } catch { api.logger?.warn?.('[phone] 手机连接没有启动'); }
+    stopMemSync();
+    const runBg = () => service.syncMemory().catch(() => {});
+    memInitTimer = setTimeout(runBg, 8000);
+    memInitTimer.unref?.();
+    memPollTimer = setInterval(runBg, 10 * 60_000);
+    memPollTimer.unref?.();
+  });
+  api.on?.('gateway_stop', () => { stopMemSync(); service.phone.stop(); });
   registerLiveScreen(api, {root: dist ? path.join(dist, '..', 'package.json') : '', allowed: service.phone.screenAllowed, browserShot: createBrowserShot(), pointer: async () => windowsDriver()?.run({op: 'pointer'}, {timeoutMs: 2000}) ?? null, interrupt: () => { interruptDesk(); interruptComputer(); }, ...options.live});
   const away = work && registerPhoneWork(api, {phone: service.phone, stateDir, driverRoot: windowsDriver() ? path.join(dist, '..', 'package.json') : '', ...work});
   // 一两句话的闲聊不打扰，跑了一会儿的活才提醒。

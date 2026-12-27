@@ -27,6 +27,7 @@ import {createMediaBridge, MEDIA_MODELS} from './media-bridge.mjs';
 import {createModelRouter, ROUTED_V1_PATHS} from './model-router.mjs';
 import {buildZip} from './zip.mjs';
 import {createLoginBrowser} from './login-browser.mjs';
+import {createMemberMemory} from '../cloud-link/member-memory.mjs';
 
 const BASE = '/console/', SESSION_MS = 12 * 3600_000, COOKIE = 'pinkie_console';
 const TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.png': 'image/png', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.ico': 'image/x-icon'};
@@ -48,6 +49,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
   prepare(links);
   prepareInvites(links);
   links.exec('PRAGMA busy_timeout = 5000');
+  const memberMemory = createMemberMemory(links, {HttpError, buildZip, now});
   const settings = createSettings({relay, core, db, links, linkReady});
   const hits = new Map();
   function throttle(key, limit) {
@@ -69,6 +71,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     let devicesRemoved = 0;
     try { devicesRemoved = Number(links.prepare('DELETE FROM devices WHERE user_id = ?').run(userId).changes) || 0; } catch {}
     try { links.prepare('DELETE FROM events WHERE user_id = ?').run(userId); } catch {}
+    try { memberMemory.purgeUser(userId); } catch {}
     return devicesRemoved;
   }
 
@@ -341,6 +344,78 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       }
       return {done: out.done, failed: out.failed, devicesRemoved};
     }],
+    // ── 会员 MD 记忆文件管理、版本历史、快照备份与回滚 ──
+    ['GET', 'memories', async () => {
+      const [list, stats] = [await relay.members(), memberMemory.overview()];
+      return {
+        members: list.map(m => ({
+          id: m.id, username: m.username, displayName: m.displayName, plan: m.plan, enabled: m.enabled,
+          ...(stats.get(m.id) || {fileCount: 0, totalBytes: 0, backupCount: 0, lastUpdatedAt: 0, lastBackupAt: 0, lastPushAt: 0, lastPullAt: 0, pendingPull: false}),
+        })),
+      };
+    }],
+    ['GET', 'memories/:n', async ({n}) => {
+      const m = await relay.one(n);
+      return {member: m, ...memberMemory.listMember(n)};
+    }],
+    ['GET', 'memories/:n/file', async ({n, query}) => {
+      await relay.person(n);
+      return memberMemory.getFile(n, query.get('mode'), query.get('path'));
+    }],
+    ['PUT', 'memories/:n/file', async ({n, body, name}) => {
+      const {username} = await relay.person(n);
+      const out = memberMemory.putFile(n, {mode: body.mode, path: body.path, content: body.content, actor: name, source: 'console', note: body.note || ''});
+      if (out.changed) act(name, `编辑 ${username} 记忆 [${out.file.mode}] ${out.file.path} (v${out.file.version})`);
+      return out;
+    }, 655_360],
+    ['POST', 'memories/:n/file/delete', async ({n, body, name}) => {
+      const {username} = await relay.person(n);
+      const out = memberMemory.deleteFile(n, {mode: body.mode, path: body.path, actor: name, note: body.note || ''});
+      act(name, `删除 ${username} 记忆 [${out.mode}] ${out.path}`);
+      return out;
+    }],
+    ['POST', 'memories/:n/file/rollback', async ({n, body, name}) => {
+      const {username} = await relay.person(n);
+      const out = memberMemory.rollbackFile(n, {revisionId: body.revisionId, actor: name, note: body.note || ''});
+      act(name, `回滚 ${username} 记忆 [${out.file.mode}] ${out.file.path} → v${out.file.version}`);
+      return out;
+    }],
+    ['GET', 'memories/:n/backups', async ({n}) => {
+      await relay.person(n);
+      return {backups: memberMemory.listMember(n).backups};
+    }],
+    ['POST', 'memories/:n/backups', async ({n, body, name}) => {
+      const {username} = await relay.person(n);
+      const b = memberMemory.createBackup(n, {label: body.label || '', kind: 'manual', mode: body.mode || 'all', actor: name});
+      act(name, `备份 ${username} 记忆快照「${b.label}」（${b.fileCount} 份）`);
+      return b;
+    }],
+    ['GET', 'memories/:n/backups/:k', async ({n, k}) => {
+      await relay.person(n);
+      return memberMemory.getBackup(n, k);
+    }],
+    ['POST', 'memories/:n/backups/:k/restore', async ({n, k, body, name}) => {
+      const {username} = await relay.person(n);
+      const out = memberMemory.restoreBackup(n, k, {actor: name, note: body.note || ''});
+      act(name, `整库回滚 ${username} 记忆至「${out.backup.label}」（恢复 ${out.restored} 份，清理 ${out.removed} 份）`);
+      return out;
+    }],
+    ['DELETE', 'memories/:n/backups/:k', async ({n, k, name}) => {
+      const {username} = await relay.person(n);
+      const out = memberMemory.deleteBackup(n, k);
+      act(name, `删除 ${username} 记忆备份 #${k}`);
+      return out;
+    }],
+    ['POST', 'memories/:n/import', async ({n, body, name}) => {
+      const {username} = await relay.person(n);
+      const out = memberMemory.importFiles(n, {files: body.files, replace: body.replace === true, mode: body.mode || 'chat', actor: name, note: body.note || ''});
+      act(name, `导入 ${username} 记忆（写入 ${out.imported} 份，未变 ${out.unchanged} 份）`);
+      return out;
+    }, 2_200_000],
+    ['GET', 'memories/:n/export', async ({n}) => {
+      const {username} = await relay.person(n);
+      return memberMemory.exportBundle(n, username);
+    }],
     ['GET', 'codes', codes],
     ['POST', 'codes', ({body, name}) => {
       const note = text(body.note, 60);
@@ -450,7 +525,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       return {ok: true};
     }],
     ['GET', 'services', services],
-  ].map(([method, shape, run, limit]) => ({method, run, limit, pattern: new RegExp(`^${shape.replace(/:n/g, '(?<n>[1-9]\\d{0,9})').replace(/:x/g, '(?<x>[0-9a-f]{16})').replace(/:t/g, `(?<t>${PLANS.map(plan => plan.id).join('|')})`).replace(/:p/g, '(?<p>[a-z]{1,20})').replace(/:q/g, '(?<q>[a-z][a-z0-9-]{0,39})').replace(/:id/g, '(?<id>[A-Za-z0-9][A-Za-z0-9._-]{0,79})').replace(/:a/g, '(?<a>[\\w.@-]{1,120})')}$`)}));
+  ].map(([method, shape, run, limit]) => ({method, run, limit, pattern: new RegExp(`^${shape.replace(/:n/g, '(?<n>[1-9]\\d{0,9})').replace(/:k/g, '(?<k>[1-9]\\d{0,9})').replace(/:x/g, '(?<x>[0-9a-f]{16})').replace(/:t/g, `(?<t>${PLANS.map(plan => plan.id).join('|')})`).replace(/:p/g, '(?<p>[a-z]{1,20})').replace(/:q/g, '(?<q>[a-z][a-z0-9-]{0,39})').replace(/:id/g, '(?<id>[A-Za-z0-9][A-Za-z0-9._-]{0,79})').replace(/:a/g, '(?<a>[\\w.@-]{1,120})')}$`)}));
 
   async function api(req, res, url) {
     const at = url.pathname.slice(`${BASE}api/`.length), ip = String(req.headers['x-real-ip'] || req.socket.remoteAddress || '');
@@ -476,8 +551,8 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
     for (const {method, pattern, run, limit} of routes) {
       const found = method === req.method && pattern.exec(at);
       if (!found) continue;
-      const {n, ...params} = found.groups ?? {};
-      return run({...params, ...(n ? {n: Number(n)} : {}), name, adminUsername, ip, query: url.searchParams, body: req.method === 'GET' || req.method === 'DELETE' ? {} : await readBody(req, limit)});
+      const {n, k, ...params} = found.groups ?? {};
+      return run({...params, ...(n ? {n: Number(n)} : {}), ...(k ? {k: Number(k)} : {}), name, adminUsername, ip, query: url.searchParams, body: req.method === 'GET' || req.method === 'DELETE' ? {} : await readBody(req, limit)});
     }
     throw new HttpError(404, 'NOT_FOUND', '没有这个接口。');
   }
@@ -529,12 +604,16 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       if (url.pathname === '/health') { db.prepare('SELECT 1').get(); res.end('ok'); return; }
       // 按模型粒度的超时路由与故障转移入口（由 Nginx 反代 /v1/chat/completions 等路径到此）
       if (modelRouter && ROUTED_V1_PATHS.has(url.pathname)) {
+        req.setTimeout(0);
+        res.setTimeout(0);
         await modelRouter.handle(req, res, url.pathname);
         return;
       }
       // 原生协议号池内部 OpenAI 兼容桥（豆包 / Dot / Cue / Hark，仅配对应 *_PROXY_KEY 时开放；兼容非流式与 stream: true SSE）
       const bridge = nativeBridges.find(b => url.pathname.startsWith(b.prefix));
       if (bridge) {
+        req.setTimeout(0);
+        res.setTimeout(0);
         const rawAuth = String(req.headers.authorization || '');
         const auth = /^Bearer\s+/i.test(rawAuth) ? rawAuth.replace(/^Bearer\s+/i, '').trim() : String(req.headers['x-api-key'] || '').trim();
         const x = Buffer.from(auth), y = Buffer.from(bridge.key);
@@ -608,6 +687,17 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
         res.end(zip);
         return;
       }
+      const memZipMatch = req.method === 'GET' && new RegExp(`^${BASE}api/memories/([1-9]\\d{0,9})/export\\.zip$`).exec(url.pathname);
+      if (memZipMatch) {
+        who(req);
+        const uid = Number(memZipMatch[1]);
+        const {username} = await relay.person(uid);
+        const zip = memberMemory.exportZip(uid, username);
+        const safeName = String(username || `member-${uid}`).replace(/[^A-Za-z0-9_.-]/g, '_');
+        res.writeHead(200, {...HEADERS, 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="pinkie-memory-${safeName}.zip"`, 'Cache-Control': 'no-store'});
+        res.end(zip);
+        return;
+      }
       const streamMatch = browser && req.method === 'GET' && /^\/console\/api\/browser\/([0-9a-f]{12,48})\/stream$/.exec(url.pathname);
       if (streamMatch) {
         who(req);
@@ -628,7 +718,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
       res.end(JSON.stringify({error: {code: known ? error.code : 'INTERNAL', message: known ? error.message : '出了点问题，请稍后再试。'}}));
     }
   });
-  server.requestTimeout = 360_000;
+  server.requestTimeout = 600_000;
   return {server, close: async () => {
     if (browser) await browser.closeAll().catch(() => {});
     await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });

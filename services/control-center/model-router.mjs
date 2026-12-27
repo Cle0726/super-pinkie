@@ -119,49 +119,49 @@ export const DEFAULT_MODEL_FALLBACKS = Object.freeze({
   'doubao-xiaodou': ['qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'hy4-flash', 'flash'],
   'doubao-xiaodou-think': ['qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'auto-reasoning', 'flash'],
 
-  // ── Gemini Web（免费网页池故障时无缝回退 Antigravity / 免费快模） ──
-  'gemini-web-neon': ['gemini-4-neon', 'gemini-4-carbon', 'gemini-3-flash-preview', 'qwen4-max', 'flash', 'deepseek-v4.1-flash'],
-  'gemini-web-hydrogen': ['gemini-4-hydrogen', 'gemini-4-neon', 'gemini-3-flash-preview', 'qwen4-max', 'flash'],
-  'gemini-web-helium': ['gemini-helium', 'gemini-4-neon', 'gemini-3-flash-preview', 'qwen4-max', 'flash'],
-  'gemini-web-argon': ['gemini-4-carbon', 'gemini-3-flash-preview', 'qwen4-max', 'flash', 'hy4-flash'],
+  // ── Gemini Web（网页额度优先；故障时平滑降级到同级账号/免费快模） ──
+  'gemini-web-neon': ['gemini-web-helium', 'gemini-4-neon', 'gemini-4-carbon', 'gemini-3-flash-preview', 'qwen4-max', 'flash', 'deepseek-v4.1-flash'],
+  'gemini-web-hydrogen': ['gemini-web-helium', 'gemini-4-hydrogen', 'gemini-3-flash-preview', 'qwen4-max', 'flash'],
+  'gemini-web-helium': ['gemini-helium', 'gemini-3-flash-preview', 'qwen4-max', 'flash', 'hy4-flash'],
+  'gemini-web-argon': ['gemini-web-helium', 'gemini-3-flash-preview', 'qwen4-max', 'flash', 'hy4-flash'],
 
-  // ── Pro 旗舰主力档（优先无配额损耗的 Dot / 限免千问，再平稳降级到免费保底） ──
-  'gpt-6.2-sol': ['dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'gemini-4-carbon', 'gpt-6.1-terra', 'gpt-6-sol', 'qwen4-max', 'glm-5.4', 'deepseek-v4-pro'],
-  'gpt-6.2-astra': ['dot-gpt-6.2-astra', 'gpt-6.2-sol', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
-  'gpt-6.1-terra': ['dot-gpt-6.1-terra', 'dot-gpt-6.2-sol', 'gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
-  'gpt-6.1-sol': ['dot-gpt-6.1-sol', 'dot-gpt-6.2-sol', 'gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
-  'gpt-6-sol': ['dot-gpt-6-sol', 'dot-gpt-6.2-sol', 'gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
-  'gpt-6-astra': ['dot-gpt-6-astra', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
-  'codex-auto-review': ['dot-gpt-6.2-sol', 'gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
-  'claude-sonnet-5-5': ['gemini-4-carbon', 'dot-gpt-6.2-sol', 'gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'deepseek-v4-pro'],
-  'gemini-4-carbon': ['claude-sonnet-5-5', 'dot-gpt-6.2-sol', 'gemini-3.8-flash', 'qwen4-max', 'deepseek-v4-pro'],
-  'gemini-3.8-flash': ['gemini-4-carbon', 'gemini-3-flash-preview', 'flash', 'deepseek-v4.1-flash', 'hy4-flash'],
-  'qwen3.5-397b': ['qwen4-max', 'glm-5.4', 'claude-sonnet-5-5', 'dot-gpt-6.2-sol', 'deepseek-v4-pro'],
-  'glm-5.4': ['qwen4-max', 'claude-sonnet-5-5', 'dot-gpt-6.2-sol', 'glm-5.3', 'deepseek-v4-pro'],
-  'dot-agent': ['dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
-  'dot-gpt-6.2-sol': ['gpt-6.2-sol', 'dot-agent', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
-  'dot-gpt-6.2-astra': ['dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
-  'dot-gpt-6.1-terra': ['gpt-6.1-terra', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max'],
-  'dot-gpt-6.1-sol': ['dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
-  'dot-gpt-6-astra': ['dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
-  'dot-gpt-6-sol': ['gpt-6-sol', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max'],
-  'dot-gpt-6-luna': ['gpt-6-luna', 'dot-agent', 'qwen4-max', 'deepseek-v4-pro'],
-  'dot-gpt-5.6-luna': ['dot-gpt-6-luna', 'gpt-6-luna', 'qwen4-max', 'deepseek-v4-pro'],
-  'aws-smart': ['claude-sonnet-5-5', 'gemini-4-carbon', 'dot-gpt-6.2-sol', 'qwen4-max', 'deepseek-v4-pro'],
-  'aws-balanced': ['claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'flash'],
+  // ── Pro 旗舰主力档（严格按：免费/限免 → Gemini Web / ChatGPT·Dot → 其他付费池 → 订阅 GPT 会员号最后） ──
+  'gpt-6.2-sol': ['dot-gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'gemini-web-helium', 'claude-sonnet-5-5', 'gemini-4-carbon', 'deepseek-v4-pro', 'gpt-6.1-terra', 'gpt-6-sol'],
+  'gpt-6.2-astra': ['dot-gpt-6.2-astra', 'dot-gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'claude-sonnet-5-5', 'deepseek-v4-pro', 'gpt-6.2-sol'],
+  'gpt-6.1-terra': ['dot-gpt-6.1-terra', 'dot-gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'claude-sonnet-5-5', 'deepseek-v4-pro', 'gpt-6.2-sol'],
+  'gpt-6.1-sol': ['dot-gpt-6.1-sol', 'dot-gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'claude-sonnet-5-5', 'deepseek-v4-pro', 'gpt-6.2-sol'],
+  'gpt-6-sol': ['dot-gpt-6-sol', 'dot-gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'claude-sonnet-5-5', 'deepseek-v4-pro', 'gpt-6.2-sol'],
+  'gpt-6-astra': ['dot-gpt-6-astra', 'dot-gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'claude-sonnet-5-5', 'deepseek-v4-pro'],
+  'codex-auto-review': ['dot-gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'claude-sonnet-5-5', 'deepseek-v4-pro', 'gpt-6.2-sol'],
+  'claude-sonnet-5-5': ['qwen4-max', 'glm-5.4', 'gemini-web-helium', 'dot-gpt-6.2-sol', 'gemini-4-carbon', 'deepseek-v4-pro', 'gpt-6.2-sol'],
+  'gemini-4-carbon': ['gemini-web-helium', 'qwen4-max', 'glm-5.4', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'gemini-3.8-flash', 'deepseek-v4-pro'],
+  'gemini-3.8-flash': ['gemini-3-flash-preview', 'gemini-web-helium', 'flash', 'deepseek-v4.1-flash', 'hy4-flash', 'gemini-4-carbon'],
+  'qwen3.5-397b': ['qwen4-max', 'glm-5.4', 'deepseek-v4-pro', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5'],
+  'glm-5.4': ['qwen4-max', 'glm-5.3', 'deepseek-v4-pro', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5'],
+  'dot-agent': ['dot-gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'deepseek-v4-pro', 'claude-sonnet-5-5', 'gpt-6.2-sol'],
+  'dot-gpt-6.2-sol': ['dot-agent', 'qwen4-max', 'glm-5.4', 'deepseek-v4-pro', 'claude-sonnet-5-5', 'gpt-6.2-sol'],
+  'dot-gpt-6.2-astra': ['dot-gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'deepseek-v4-pro', 'claude-sonnet-5-5', 'gpt-6.2-sol'],
+  'dot-gpt-6.1-terra': ['dot-gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'deepseek-v4-pro', 'claude-sonnet-5-5', 'gpt-6.1-terra'],
+  'dot-gpt-6.1-sol': ['dot-gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'deepseek-v4-pro', 'claude-sonnet-5-5', 'gpt-6.1-sol'],
+  'dot-gpt-6-astra': ['dot-gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'deepseek-v4-pro', 'claude-sonnet-5-5'],
+  'dot-gpt-6-sol': ['dot-gpt-6.2-sol', 'qwen4-max', 'glm-5.4', 'deepseek-v4-pro', 'claude-sonnet-5-5', 'gpt-6-sol'],
+  'dot-gpt-6-luna': ['qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'dot-agent', 'gpt-6-luna'],
+  'dot-gpt-5.6-luna': ['dot-gpt-6-luna', 'qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'gpt-6-luna'],
+  'aws-smart': ['qwen4-max', 'glm-5.4', 'gemini-web-helium', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'gemini-4-carbon', 'deepseek-v4-pro'],
+  'aws-balanced': ['qwen4-max', 'deepseek-v4-pro', 'glm-5.3', 'claude-sonnet-5-5', 'flash'],
   'aws-fast': ['flash', 'deepseek-v4.1-flash', 'hy4-flash', 'glm-5.3-flash', 'auto-fast'],
-  'muse-spark': ['claude-sonnet-5-5', 'dot-gpt-6.2-sol', 'qwen4-max', 'deepseek-v4-pro'],
+  'muse-spark': ['qwen4-max', 'glm-5.4', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'deepseek-v4-pro'],
 
-  // ── Max 顶级旗舰档（逐级优雅降级直到 100% 免费保底网） ──
-  'gpt-6.3-astra': ['dot-gpt-6.3-astra', 'claude-opus-5-5', 'gemini-4-neon', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'qwen4-max', 'glm-5.4'],
-  'dot-gpt-6.3-astra': ['claude-opus-5-5', 'gemini-4-neon', 'dot-gpt-6.2-sol', 'gpt-6.3-astra', 'qwen4-max', 'glm-5.4'],
-  'claude-opus-5-5': ['gemini-4-neon', 'dot-gpt-6.3-astra', 'claude-sonnet-5-5', 'qwen4-max', 'glm-5.4', 'deepseek-v4-pro'],
-  'gemini-4-neon': ['claude-opus-5-5', 'gemini-4-hydrogen', 'dot-gpt-6.3-astra', 'gemini-4-carbon', 'qwen4-max'],
-  'gemini-4-hydrogen': ['gemini-4-neon', 'claude-opus-5-5', 'gemini-helium', 'gemini-4-carbon', 'qwen4-max'],
-  'gemini-helium': ['gemini-4-neon', 'gemini-4-hydrogen', 'claude-opus-5-5', 'gemini-4-carbon', 'qwen4-max'],
-  'cue-manus': ['claude-opus-5-5', 'dot-gpt-6.3-astra', 'claude-sonnet-5-5', 'qwen4-max', 'deepseek-v4-pro'],
-  'cue-agent': ['claude-opus-5-5', 'claude-sonnet-5-5', 'dot-gpt-6.2-sol', 'qwen4-max', 'deepseek-v4-pro'],
-  'hark-agent': ['claude-sonnet-5-5', 'dot-gpt-6.2-sol', 'qwen4-max', 'deepseek-v4-pro'],
+  // ── Max 顶级旗舰档（免费/限免 → Gemini Web / Dot 6.3 旗舰 → 非 GPT 付费池 → 订阅 GPT 会员号最后 → 全档免费保底网） ──
+  'gpt-6.3-astra': ['dot-gpt-6.3-astra', 'qwen4-max', 'glm-5.4', 'gemini-web-helium', 'dot-gpt-6.2-sol', 'claude-opus-5-5', 'gemini-4-neon', 'claude-sonnet-5-5'],
+  'dot-gpt-6.3-astra': ['qwen4-max', 'glm-5.4', 'gemini-web-helium', 'dot-gpt-6.2-sol', 'claude-opus-5-5', 'gemini-4-neon', 'claude-sonnet-5-5', 'gpt-6.3-astra'],
+  'claude-opus-5-5': ['qwen4-max', 'glm-5.4', 'gemini-web-helium', 'dot-gpt-6.3-astra', 'gemini-4-neon', 'claude-sonnet-5-5', 'deepseek-v4-pro', 'gpt-6.3-astra'],
+  'gemini-4-neon': ['gemini-web-helium', 'qwen4-max', 'glm-5.4', 'dot-gpt-6.3-astra', 'claude-opus-5-5', 'gemini-4-hydrogen', 'gemini-4-carbon', 'gpt-6.3-astra'],
+  'gemini-4-hydrogen': ['gemini-web-helium', 'qwen4-max', 'glm-5.4', 'gemini-4-neon', 'claude-opus-5-5', 'gemini-helium', 'gemini-4-carbon'],
+  'gemini-helium': ['gemini-web-helium', 'qwen4-max', 'glm-5.4', 'gemini-4-neon', 'gemini-4-hydrogen', 'claude-opus-5-5', 'gemini-4-carbon'],
+  'cue-manus': ['qwen4-max', 'glm-5.4', 'gemini-web-helium', 'dot-gpt-6.3-astra', 'claude-opus-5-5', 'claude-sonnet-5-5', 'deepseek-v4-pro'],
+  'cue-agent': ['qwen4-max', 'glm-5.4', 'gemini-web-helium', 'dot-gpt-6.2-sol', 'claude-opus-5-5', 'claude-sonnet-5-5', 'deepseek-v4-pro'],
+  'hark-agent': ['qwen4-max', 'glm-5.4', 'gemini-web-helium', 'dot-gpt-6.2-sol', 'claude-sonnet-5-5', 'deepseek-v4-pro'],
 
   // ── 生图 / 修图模型链（一律收敛至 Antigravity 生图 + 100% 免费 Flux） ──
   'gpt-image-2': ['dot-gpt-image-2', 'gemini-nano-banana-3', 'gemini-3.1-flash-image', 'flux'],
@@ -206,10 +206,10 @@ const RETRYABLE_STATUS = new Set([408, 429, 500, 502, 503, 504, 520, 521, 522, 5
 
 export function defaultTimeoutForModel(model, isImagePath = false) {
   const m = String(model || '').toLowerCase();
-  if (isImagePath || /image|banana|imagen|dall-e|flux|video|veo/i.test(m)) return 90_000;
-  if (/opus|6\.3-astra|6\.2-sol|gemini-4-(?:neon|hydrogen|carbon)|helium|dot-|cue-|muse-|hark-|aws-smart|qwen4-max|reasoning|397b|5\.4|step-5/i.test(m)) return 60_000;
-  if (/flash|mini|lite|nano|fast|1\.7b|9b|20b|26b|30b|spark|kado|auto$/i.test(m)) return 18_000;
-  return 35_000;
+  if (isImagePath || /image|banana|imagen|dall-e|flux|video|veo/i.test(m)) return 180_000;
+  if (/opus|6\.3-astra|6\.2-sol|gemini-4-(?:neon|hydrogen|carbon)|helium|dot-|cue-|muse-|hark-|aws-smart|qwen4-max|reasoning|397b|5\.4|step-5/i.test(m)) return 150_000;
+  if (/flash|mini|lite|nano|fast|1\.7b|9b|20b|26b|30b|spark|kado|auto$/i.test(m)) return 60_000;
+  return 90_000;
 }
 
 export function defaultFallbacksForModel(model, isImagePath = false) {
@@ -398,9 +398,10 @@ export function createModelRouter({
   now = Date.now,
   defaultCooldownMs = 60_000,
   maxCooldownMs = 300_000,
-  idleStreamTimeoutMs = 60_000,
+  idleStreamTimeoutMs = 180_000,
+  keepaliveMs = 15_000,
   maxAttempts = 8,
-  totalDeadlineMs = 120_000,
+  totalDeadlineMs = 300_000,
 } = {}) {
   const upstreamBase = String(relayBase || '').replace(/\/+$/, '');
   db.exec(`CREATE TABLE IF NOT EXISTS model_failover_rules (
@@ -454,7 +455,7 @@ export function createModelRouter({
         model,
         custom: true,
         enabled: row.enabled === 1,
-        timeoutMs: Math.max(2000, Math.min(300_000, Number(row.timeout_ms) || defaultTimeoutForModel(model, isImagePath))),
+        timeoutMs: Math.max(2000, Math.min(600_000, Number(row.timeout_ms) || defaultTimeoutForModel(model, isImagePath))),
         cooldownMs: Math.max(5000, Math.min(600_000, Number(row.cooldown_ms) || defaultCooldownMs)),
         fallbacks: Array.isArray(fallbacks) ? fallbacks.map(x => String(x).trim()).filter(Boolean) : [],
       };
@@ -683,8 +684,8 @@ export function createModelRouter({
       const isPrimary = candidate === requestedModel;
       const candRule = isPrimary ? rule : getRule(candidate, isImagePath);
       const remainBudget = Math.max(3000, totalDeadlineMs - elapsed);
-      // 降级候选适当收紧单次首字等待上限，确保在客户端超时前能跑完多级免费保底
-      const baseTimeout = isPrimary ? candRule.timeoutMs : Math.min(candRule.timeoutMs, isImagePath ? 60_000 : 25_000);
+      // 降级候选保留充足思考等待时间（文本 90s / 生图 150s），避免误杀 Dot / 高思考模型
+      const baseTimeout = isPrimary ? candRule.timeoutMs : Math.min(candRule.timeoutMs, isImagePath ? 150_000 : 90_000);
       const attemptTimeout = i === 0 ? baseTimeout : Math.min(baseTimeout, remainBudget);
       triedChain.push(candidate);
       const attempt = await tryOneAttempt({
@@ -719,6 +720,10 @@ export function createModelRouter({
             if (idleTimer) clearTimeout(idleTimer);
             idleTimer = setTimeout(() => { try { attempt.ctl.abort(); } catch {} }, idleStreamTimeoutMs);
           };
+          // 长思考静默期每 15s 发送 SSE 注释心跳，防止 Cloudflare（~100s）或客户端代理中途断连
+          const pingTimer = keepaliveMs > 0
+            ? setInterval(() => { if (!res.writableEnded && !res.destroyed) { try { res.write(': ping\n\n'); } catch {} } }, keepaliveMs)
+            : null;
           resetIdle();
           try {
             while (true) {
@@ -729,6 +734,7 @@ export function createModelRouter({
             }
           } catch {} finally {
             if (idleTimer) clearTimeout(idleTimer);
+            if (pingTimer) clearInterval(pingTimer);
             req.off('close', onClientClose);
             try { await attempt.reader.cancel(); } catch {}
             if (!res.writableEnded) res.end();
@@ -794,7 +800,7 @@ export function createModelRouter({
     const cleanModel = String(model || '').trim();
     if (!cleanModel || cleanModel.length > 120) throw bad('模型名称不对。');
     const tMs = Math.round(Number(timeoutMs ?? defaultTimeoutForModel(cleanModel)));
-    if (!Number.isFinite(tMs) || tMs < 2000 || tMs > 300_000) throw bad('超时时间必须在 2000 到 300000 毫秒之间。');
+    if (!Number.isFinite(tMs) || tMs < 2000 || tMs > 600_000) throw bad('超时时间必须在 2000 到 600000 毫秒之间。');
     const cMs = Math.round(Number(cooldownMs ?? defaultCooldownMs));
     if (!Number.isFinite(cMs) || cMs < 5000 || cMs > 600_000) throw bad('冷却时间必须在 5000 到 600000 毫秒之间。');
     if (!Array.isArray(fallbacks) || fallbacks.length > 12) throw bad('备用模型列表不对。');

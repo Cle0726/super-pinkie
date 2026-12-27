@@ -428,7 +428,7 @@ export function createCuePool({db, secret = 'cue-secret', fetchImpl = globalThis
       const msgId = genId22(), sendAt = now();
       const streams = new Map(), order = [], seenDeltas = new Set(), media = [], seenMedia = new Set();
       let phase = 'open', userAcked = false, seenRunning = false, settled = false, done = false;
-      const timer = setTimeout(() => finish(new HttpError(504, 'UPSTREAM_TIMEOUT', 'Cue 等待回复超时。')), expectMedia === 'video' ? 140_000 : 75_000);
+      const timer = setTimeout(() => finish(new HttpError(504, 'UPSTREAM_TIMEOUT', 'Cue 等待回复超时。')), expectMedia === 'video' ? 240_000 : 180_000);
       const finish = (err, out) => {
         if (done) return;
         done = true; clearTimeout(timer);

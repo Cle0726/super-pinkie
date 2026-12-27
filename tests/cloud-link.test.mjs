@@ -2,8 +2,13 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {createRequire} from 'node:module';
 import {createLinkServer, createRelay, openStore} from '../services/cloud-link/server.mjs';
+import {createMemberMemory} from '../services/cloud-link/member-memory.mjs';
+import {scanLocalUserMemory, syncMemoryWithCloud} from '../services/mode-architecture/memory-cloud-sync.mjs';
 import {isPhoneConnect, JOIN, startPhoneLink} from '../services/mode-architecture/phone-link.mjs';
 import {OPEN, TEXT, encode, decode, safeCode, safeReason} from '../services/mode-architecture/phone-link-protocol.mjs';
 
@@ -250,4 +255,54 @@ test('joining is refused when switched off, broken, or asked for too often', asy
   let given = 0; await r.computer(pc, {admit: isPhoneConnect, join: async () => ({token: `t${given += 1}`})});
   const codes = []; for (let i = 0; i < 11; i += 1) { const ws = await r.phone(ph, pc.id); ws.send(JOIN); codes.push((await ws.closed).code); }
   assert.deepEqual([codes.filter(code => code === 1000).length, codes.at(-1), given], [10, 4029, 10]);
+});
+
+test('member memory sync: desktop push skips secrets, blocks stale overwrite on admin edit, and backs up before pull', async t => {
+  const r = await rig(t), pc = await r.device('windows', 'alice'), bobPc = await r.device('windows', 'bob');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-mem-'));
+  t.after(() => fs.rmSync(home, {recursive: true, force: true}));
+
+  const chatDir = path.join(home, '.openclaw', 'workspace');
+  const projDir = path.join(home, '.openclaw', 'workspace-project');
+  fs.mkdirSync(path.join(chatDir, 'memory'), {recursive: true});
+  fs.mkdirSync(projDir, {recursive: true});
+  fs.writeFileSync(path.join(chatDir, 'USER.md'), '# 用户画像\n喜欢简洁中文\n');
+  fs.writeFileSync(path.join(chatDir, 'memory', 'INDEX.md'), '# Index\n- 长期项目\n');
+  // 含敏感密钥的文件必须被本地扫描自动忽略，绝不上传
+  fs.writeFileSync(path.join(chatDir, 'TOOLS.md'), 'api_key: sk-secret-should-not-upload\n');
+  fs.writeFileSync(path.join(projDir, 'MEMORY.md'), '# 项目记忆\n- 架构说明\n');
+
+  const scanned = scanLocalUserMemory({home});
+  assert.deepEqual(scanned.map(f => `${f.mode}/${f.path}`).sort(), ['chat/USER.md', 'chat/memory/INDEX.md', 'project/MEMORY.md']);
+
+  const base = `http://127.0.0.1:${r.port}`;
+  // 1. 首次推送到云端
+  const firstPush = await syncMemoryWithCloud({base, linkToken: pc.link_token, home, createSnapshot: true});
+  assert.deepEqual([firstPush.direction, firstPush.uploaded], ['push', 3]);
+
+  // 2. 再次同步无变化返回 noop，且 bob 隔离不可见 alice 记忆
+  assert.equal((await syncMemoryWithCloud({base, linkToken: pc.link_token, home})).direction, 'noop');
+  assert.deepEqual((await r.api('GET', '/memory/manifest', {link: bobPc.link_token})).body.files, []);
+
+  // 3. 管理员在中控台直接修改了 alice 的 USER.md（设置 pending_pull = 1）
+  const mem = createMemberMemory(r.store.db);
+  mem.putFile(1, {mode: 'chat', path: 'USER.md', content: '# 用户画像\n管理员修复后的版本\n', actor: 'admin', note: '修复损坏记忆'});
+
+  // 直接强推旧版被云端拒绝（pullRequired=true），防止覆盖管理员修复
+  const blocked = await r.api('POST', '/memory/push', {
+    link: pc.link_token,
+    body: {files: [{mode: 'chat', path: 'USER.md', content: 'stale local'}]},
+  });
+  assert.equal(blocked.body.pullRequired, true);
+
+  // 4. 正常走 syncMemoryWithCloud：自动先留本机备份，再拉取管理员修复版覆盖本地
+  const pulled = await syncMemoryWithCloud({base, linkToken: pc.link_token, home, now: () => 123456789});
+  assert.deepEqual([pulled.direction, pulled.written, pulled.backedUp], ['pull', 1, 1]);
+  assert.equal(fs.readFileSync(path.join(chatDir, 'USER.md'), 'utf8'), '# 用户画像\n管理员修复后的版本\n');
+  assert.equal(fs.readFileSync(path.join(home, '.openclaw', 'backups', 'memory-pull-123456789', 'chat', 'USER.md'), 'utf8'), '# 用户画像\n喜欢简洁中文\n');
+
+  // 5. 拉取后 pendingPull 清除，用户后续修改可正常推上云端
+  fs.writeFileSync(path.join(chatDir, 'USER.md'), '# 用户画像\n管理员修复后的版本\n- 新增一条\n');
+  const nextPush = await syncMemoryWithCloud({base, linkToken: pc.link_token, home});
+  assert.deepEqual([nextPush.direction, nextPush.uploaded], ['push', 1]);
 });

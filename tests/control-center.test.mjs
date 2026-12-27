@@ -1146,3 +1146,78 @@ test('quota: Gemini CLI loadCodeAssist+retrieveUserQuota, Codex downloaded accou
   const uq = normalizePluginQuotaPayload({plan: 'Pro', usage: {used: 30, limit: 100}});
   assert.deepEqual([uq.plan, uq.quota[0].usedPercent, uq.quota[0].left], ['Pro', 30, 70]);
 });
+
+test('member MD memory: CRUD, revisions, single-file rollback, deleted recovery, backups with safety snapshot, import, JSON/ZIP export, and purge on delete', async t => {
+  const r = await rig(t); await r.enter();
+
+  // 1. 列表总览包含普通会员（不含管理员）的记忆统计
+  const list0 = (await r.call('GET', 'memories')).body;
+  assert.equal(list0.members.length, 1);
+  assert.deepEqual([list0.members[0].id, list0.members[0].fileCount], [2, 0]);
+
+  // 2. 路径越界与非法后缀被拒绝
+  assert.equal((await r.call('PUT', 'memories/2/file', {mode: 'chat', path: '../secret.md', content: 'x'})).status, 400);
+  assert.equal((await r.call('PUT', 'memories/2/file', {mode: 'chat', path: 'script.sh', content: 'x'})).status, 400);
+  assert.equal((await r.call('PUT', 'memories/2/file', {mode: 'invalid', path: 'USER.md', content: 'x'})).status, 400);
+
+  // 3. 新建并编辑 MD 记忆文件，自动记录版本历史
+  const c1 = (await r.call('PUT', 'memories/2/file', {mode: 'chat', path: 'USER.md', content: '# 用户\n- 称呼：阿宝\n', note: '建档'})).body;
+  assert.equal(c1.file.version, 1);
+  assert.equal(c1.changed, true);
+  const c2 = (await r.call('PUT', 'memories/2/file', {mode: 'chat', path: 'USER.md', content: '# 用户\n- 称呼：阿宝\n- 偏好：极简\n', note: '补充偏好'})).body;
+  assert.equal(c2.file.version, 2);
+  await r.call('PUT', 'memories/2/file', {mode: 'project', path: 'memory/INDEX.md', content: '# Index\n- super-pinkie\n'});
+
+  const got = (await r.call('GET', 'memories/2/file?mode=chat&path=USER.md')).body;
+  assert.equal(got.revisions.length, 2);
+  const v1RevId = got.revisions.find(x => x.version === 1).id;
+
+  // 4. 创建整库手动备份快照
+  const snap = (await r.call('POST', 'memories/2/backups', {label: '上线前基线'})).body;
+  assert.deepEqual([snap.label, snap.fileCount], ['上线前基线', 2]);
+
+  // 5. 单文件一键回滚到 v1（生成 v3）
+  const rb = (await r.call('POST', 'memories/2/file/rollback', {revisionId: v1RevId})).body;
+  assert.equal(rb.file.version, 3);
+  assert.equal(rb.file.content, '# 用户\n- 称呼：阿宝\n');
+
+  // 6. 删除文件进入已删除留档，可一键恢复
+  assert.equal((await r.call('POST', 'memories/2/file/delete', {mode: 'project', path: 'memory/INDEX.md'})).status, 200);
+  const detailAfterDel = (await r.call('GET', 'memories/2')).body;
+  assert.equal(detailAfterDel.files.length, 1);
+  assert.equal(detailAfterDel.deleted.length, 1);
+  const delRevId = detailAfterDel.deleted[0].revisionId;
+  const recovered = (await r.call('POST', 'memories/2/file/rollback', {revisionId: delRevId})).body;
+  assert.equal(recovered.file.path, 'memory/INDEX.md');
+  assert.match(recovered.file.content, /super-pinkie/);
+
+  // 7. 批量覆盖导入（自动创建 pre_import 保护快照）
+  const imp = (await r.call('POST', 'memories/2/import', {
+    replace: true,
+    files: [{mode: 'learning', path: 'MEMORY.md', content: '# 学习记忆\n只剩这一份\n'}],
+  })).body;
+  assert.deepEqual([imp.imported, imp.removed, imp.safetyBackup.kind], [1, 2, 'pre_import']);
+  assert.deepEqual((await r.call('GET', 'memories/2')).body.files.map(f => `${f.mode}/${f.path}`), ['learning/MEMORY.md']);
+
+  // 8. 整库回滚至「上线前基线」：自动先建 pre_rollback 保护快照，恢复原有 2 份并清理多余文件
+  const restored = (await r.call('POST', `memories/2/backups/${snap.id}/restore`, {})).body;
+  assert.deepEqual([restored.restored, restored.removed, restored.safetyBackup.kind], [2, 1, 'pre_rollback']);
+  const afterRestore = (await r.call('GET', 'memories/2')).body;
+  assert.deepEqual(afterRestore.files.map(f => `${f.mode}/${f.path}`), ['chat/USER.md', 'project/memory/INDEX.md']);
+  assert.match((await r.call('GET', 'memories/2/file?mode=chat&path=USER.md')).body.file.content, /偏好：极简/);
+
+  // 9. JSON 导出与 ZIP 下载均可正常工作
+  const bundle = (await r.call('GET', 'memories/2/export')).body;
+  assert.deepEqual([bundle.format, bundle.files.length], ['super-pinkie-member-memory-v1', 2]);
+  const zipRes = await r.raw('GET', 'api/memories/2/export.zip');
+  assert.equal(zipRes.status, 200);
+  const zipBuf = Buffer.from(await zipRes.arrayBuffer());
+  assert.equal(zipBuf.subarray(0, 2).toString('ascii'), 'PK');
+  assert.ok(zipBuf.includes(Buffer.from('chat/USER.md')));
+
+  // 10. 删除会员时一并清理其托管记忆、修订与备份记录
+  assert.equal((await r.call('POST', 'members/2/delete', {password: 'right'})).status, 200);
+  assert.equal(r.links.prepare('SELECT COUNT(*) AS n FROM member_memory_files WHERE user_id = 2').get().n, 0);
+  assert.equal(r.links.prepare('SELECT COUNT(*) AS n FROM member_memory_revisions WHERE user_id = 2').get().n, 0);
+  assert.equal(r.links.prepare('SELECT COUNT(*) AS n FROM member_memory_backups WHERE user_id = 2').get().n, 0);
+});

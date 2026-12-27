@@ -258,7 +258,7 @@ export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now
     const res = await fetchImpl(ASB_GRPC_URL, {
       method: 'POST', headers: asbHeaders(creds),
       body: JSON.stringify({method, request: request ?? {}}),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.timeout(60_000),
     });
     const raw = await res.text().catch(() => '');
     let json = null; try { json = raw ? JSON.parse(raw) : {}; } catch {}
@@ -334,7 +334,7 @@ export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now
     }
 
     const ctl = new AbortController();
-    const overallTimer = setTimeout(() => ctl.abort(), 140_000);
+    const overallTimer = setTimeout(() => ctl.abort(), 300_000);
     const attachRes = await fetchImpl(ASB_GRPC_URL, {
       method: 'POST', headers: asbHeaders(creds, 'application/x-ndjson'),
       body: JSON.stringify({method: RPC.ATTACH, request: {threadId}}),
@@ -523,7 +523,7 @@ export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now
     if (typeof body?.quality === 'string' && ['low', 'medium', 'high', 'auto'].includes(body.quality.toLowerCase())) payload.quality = body.quality.toLowerCase();
     const res = await fetchImpl(CODEX_IMAGES_GEN_URL, {
       method: 'POST', headers: asbHeaders(creds), body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(90_000),
+      signal: AbortSignal.timeout(180_000),
     });
     const text = await res.text().catch(() => '');
     let json = null; try { json = JSON.parse(text); } catch {}

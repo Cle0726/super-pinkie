@@ -21,9 +21,11 @@ import {DatabaseSync} from 'node:sqlite';
 import {pathToFileURL} from 'node:url';
 import {createMembership} from './membership.mjs';
 import {createSignup} from './signup.mjs';
+import {createMemberMemory} from './member-memory.mjs';
 import {OPEN, TEXT, BINARY, CLOSE, MAX_FRAME, encode, decode, safeCode, safeReason} from '../mode-architecture/phone-link-protocol.mjs';
 
 const MAX_BODY = 64 * 1024;
+const MAX_MEMORY_BODY = 2 * 1024 * 1024;
 const MAX_DEVICES = 20;
 const MAX_PHONES_PER_HOST = 8;
 const MAX_BUFFER = 32 * 1024 * 1024;
@@ -95,6 +97,7 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
   // 没配管理员令牌就没有会员和注册，其他照常。
   const signup = admin && createSignup({db: store.db, base: relay.base, fetchImpl: relay.fetchImpl, admin, HttpError, now, throttle});
   const membership = admin && createMembership({db: store.db, HttpError, now, allowed: signup.allowed, request: (route, init) => relay.request(admin.token, route, {...init, userId: admin.userId})});
+  const memberMemory = createMemberMemory(store.db, {HttpError, now});
   const hosts = new Map();   // 电脑编号 → {ws, userId, phones: Map<路号, ws>, next}
   const hits = new Map();
   const wss = new WebSocketServer({noServer: true, maxPayload: MAX_FRAME, perMessageDeflate: false});
@@ -168,10 +171,10 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
     return {ok: true, key_disabled: gone.ok};
   }
 
-  async function readBody(req) {
+  async function readBody(req, limit = MAX_BODY) {
     if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) throw new HttpError(415, 'BAD_TYPE', '只接受 JSON。');
     const chunks = []; let size = 0;
-    for await (const chunk of req) { size += chunk.length; if (size > MAX_BODY) throw new HttpError(413, 'TOO_LARGE', '内容太大。'); chunks.push(chunk); }
+    for await (const chunk of req) { size += chunk.length; if (size > limit) throw new HttpError(413, 'TOO_LARGE', '内容太大。'); chunks.push(chunk); }
     let body; try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw bad('JSON 格式不对'); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw bad('JSON 格式不对');
     return body;
@@ -181,7 +184,7 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
   async function route(req) {
     const at = `${req.method} ${pathOf(req)}`;
     // features：中控台靠它知道这里认不认它改的会员设置。
-    if (at === 'GET /health') { store.db.prepare('SELECT 1').get(); return {ok: true, hosts: hosts.size, ...(membership ? {features: ['console-settings']} : {})}; }
+    if (at === 'GET /health') { store.db.prepare('SELECT 1').get(); return {ok: true, hosts: hosts.size, ...(membership ? {features: ['console-settings', 'member-memory']} : {})}; }
     throttle(`ip:${ipOf(req)}`, perMinute * 4);
     if (/^(GET|POST) \/(signup|password)(\/|$)/.test(at)) {
       if (!signup) throw new HttpError(503, 'SIGNUP_CLOSED', '现在还不能注册。');
@@ -222,6 +225,24 @@ export function createLinkServer({store, relay, admin = null, WebSocketServer, n
       // 不让人猜码。
       throttle(`redeem:${userId}`, 5);
       return membership.redeem(userId, (await readBody(req)).code);
+    }
+    if (/^(GET|POST) \/memory(\/|$)/.test(at)) {
+      const dev = req.headers['x-pinkie-link'] ? linkDevice(req) : null;
+      const userId = dev ? dev.user_id : (await relay.identify(/^Bearer ([\w.~+/=-]{20,4096})$/.exec(req.headers.authorization || '')?.[1] ?? '')).id;
+      const deviceId = dev ? dev.id : '';
+      throttle(`memory:${userId}`, 60);
+      if (at === 'GET /memory/manifest') return memberMemory.manifestForDevice(userId);
+      if (at === 'GET /memory/pull') return memberMemory.pullForDevice(userId, {deviceId});
+      if (at === 'POST /memory/push') {
+        const body = await readBody(req, MAX_MEMORY_BODY);
+        return memberMemory.pushFromDevice(userId, {deviceId, files: body.files, createSnapshot: body.createSnapshot === true, force: body.force === true});
+      }
+      if (at === 'GET /memory/backups') return {backups: memberMemory.listMember(userId).backups};
+      if (at === 'POST /memory/backups') {
+        const body = await readBody(req);
+        return memberMemory.createBackup(userId, {label: body.label || '客户端手动备份', kind: 'manual', mode: body.mode || 'all', actor: deviceId ? `设备:${deviceId}` : 'member'});
+      }
+      throw new HttpError(404, 'NOT_FOUND', '没有这个记忆接口。');
     }
     const token = /^Bearer ([\w.~+/=-]{20,4096})$/.exec(req.headers.authorization || '')?.[1];
     if (!token) throw new HttpError(401, 'UNAUTHORIZED', '请先登录。');

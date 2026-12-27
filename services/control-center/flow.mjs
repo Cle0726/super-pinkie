@@ -508,7 +508,7 @@ export function createFlowPool({
   // ── 可选转发外部 flow2api 兼容上游（如配置了 FLOW_UPSTREAM_BASE）──
   async function forwardUpstream(subPath, body) {
     const res = await fetchImpl(`${upstreamBase.replace(/\/$/, '')}/v1/${subPath}`, {
-      method: 'POST', signal: AbortSignal.timeout(150_000),
+      method: 'POST', signal: AbortSignal.timeout(240_000),
       headers: {'Content-Type': 'application/json', Accept: 'application/json', ...(upstreamKey ? {Authorization: `Bearer ${upstreamKey}`} : {})},
       body: JSON.stringify({...body, stream: false}),
     });
@@ -546,7 +546,7 @@ export function createFlowPool({
         imageInputs: [],
       }));
       const res = await fetchImpl(`${FLOW_API_ORIGIN}/v1/projects/${encodeURIComponent(projectId)}/flowMedia:batchGenerateImages`, {
-        method: 'POST', signal: AbortSignal.timeout(90_000),
+        method: 'POST', signal: AbortSignal.timeout(180_000),
         headers: flowApiHeaders(creds.at),
         body: JSON.stringify({clientContext: {sessionId: `;${now()}`, projectId, tool: 'PINHOLE', userPaygateTier: row.tier || 'PAYGATE_TIER_ZERO'}, requests}),
       }).catch(() => null);

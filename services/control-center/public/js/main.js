@@ -2,6 +2,7 @@ import { api, whenUnauthorized } from './api.js';
 import { h, icon, toast, attempt, confirm } from './ui.js';
 import { overview } from './pages/overview.js';
 import { members } from './pages/members.js';
+import { memories } from './pages/memories.js';
 import { codes } from './pages/codes.js';
 import { signup } from './pages/signup.js';
 import { channels } from './pages/channels.js';
@@ -14,6 +15,7 @@ import { loginView } from './pages/login.js';
 const PAGES = [
   ['overview', '总览', overview],
   ['members', '会员', members],
+  ['memories', '记忆', memories],
   ['codes', '兑换码', codes],
   ['signup', '注册', signup],
   ['channels', '线路', channels],

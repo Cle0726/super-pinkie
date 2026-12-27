@@ -674,7 +674,7 @@ export function createDoubaoPool({db, secret = 'doubao-pool-secret', fetchImpl =
         method: 'POST',
         headers: {Cookie: cookie, 'Content-Type': 'application/json', Accept: 'text/event-stream', 'User-Agent': XIAODOU_UA, 'agw-js-conv': 'str'},
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(120_000),
+        signal: AbortSignal.timeout(240_000),
       }).catch(() => null);
       if (!res) continue;
       if (res.status === 401 || res.status === 403) {

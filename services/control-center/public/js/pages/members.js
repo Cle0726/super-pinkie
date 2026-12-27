@@ -279,6 +279,7 @@ function detailDrawer(id, { apply, remove, onClose, alive }) {
           ? h('ul', { class: 'plain' }, m.devices.map((d) => h('li', { class: 'device' }, icon(d.kind === 'phone' ? 'phone' : 'desktop'), h('span', null, d.name), h('small', null, `${date(d.addedAt)}添加`))))
           : h('p', { class: 'faint' }, '没有设备'),
       ),
+      h('a', { class: 'btn quiet wide', href: `#/memories/${encodeURIComponent(m.id)}` }, icon('book'), '管理 MD 记忆与备份', icon('next')),
       h('a', { class: 'btn quiet wide', href: `#/logs?member=${encodeURIComponent(m.id)}` }, '看请求记录', icon('next')),
     ].filter(Boolean));
     if (focused) body.querySelector(`[data-key="${focused}"]`)?.focus();
