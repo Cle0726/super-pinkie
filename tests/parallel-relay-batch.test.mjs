@@ -15,9 +15,10 @@ function fixture(n=2,options={}){
     const role=job.args.pid-40;
     if(job.tool==='get_window_state'){
       reads.push(role);
+      const absent=options.onRead?.({role,reads,cells,writes});
       const id='test'+ ++serial;
       const tree=mapping.map((m,i)=>'- ['+i+'] Edit "'+m[columns[role]]+'" ['+
-        (cells[role][i]?'value="'+cells[role][i]+'" ':'')+'actions=[set_value]]').join('\n');
+        (cells[role][i]?'value="'+cells[role][i]+'" ':'')+'actions=[set_value]]').filter((_,i)=>i!==absent).join('\n');
       return {data:{...point(role),snapshot_id:id,tree_markdown:tree}};
     }
     assert.equal(job.tool,'run_steps');
@@ -202,4 +203,38 @@ test('cleared acknowledged fields are unconfirmed, not fillable; changed source 
   f.cells[0][1]='新内容';
   assert.equal((await f.go({preview_only:true,resume_id})).details.diff,undefined);
   assert.equal(f.writes.length,1);
+});
+
+test('incomplete relay snapshot: sibling conflicts stop immediately, prior matches cannot be silently refilled',async()=>{
+  for(const mode of ['other','clear','unknown','changed','empty']){
+    const f=fixture(2,{onRead:({cells,reads,role})=>{
+      if(reads.length===4)cells[2][1]='';
+      if(mode==='unknown')return reads.length===1?1:undefined;
+      if(mode==='changed'&&reads.length===4)cells[0][1]='new source';
+      if(role===1&&reads.length===3)return 0;
+    }});
+    if(mode==='other')f.cells[2][1]='private-input';
+    if(mode==='clear'||mode==='unknown')f.cells[2][1]=f.cells[0][1];
+    const result=await f.go();
+    assert.equal(result.details.recovered,mode==='other'?0:1,mode);
+    assert.equal(result.isError,mode!=='empty',mode);
+    assert.equal(f.writes.length,mode==='empty'?4:0,mode);
+    if(mode==='other'){
+      assert.equal(result.details.diff,undefined);
+      assert.equal(f.reads.length,3);
+    }
+    if(mode!=='empty'){
+      assert.equal(result.details.at,mode==='changed'?'source':'destination');
+      assert.equal(result.details.fieldIndex,2);
+    }
+    assert.doesNotMatch(JSON.stringify(result),/private-input|示例值|new source/);
+  }
+});
+test('a missing sibling cannot mask a failed readback of the dispatched field',async()=>{
+  const f=fixture(2,{after:({cells})=>{cells[1][0]='';},
+    onRead:({writes,role})=>writes.length===1&&role===2?1:undefined});
+  const r=await f.go();
+  assert.ok(r.isError&&r.details.mayHaveExecuted);
+  assert.deepEqual([r.details.at,r.details.fieldIndex,r.details.recovered],['via',1,0]);
+  assert.deepEqual(f.writes,[[1,0]]);
 });

@@ -520,6 +520,24 @@ function transferEdit(items,name) {
     throw Error('unsafe-edit');
   return e;
 }
+// An incomplete tree is not a clean slate. Keep occupied positions across
+// the single read-only rebind, even if the matching source was absent too.
+// This set is local; a partial observation is never a verified checkpoint.
+function guardRefresh(baseline,groups,confirmed,pending,protectedSlots){
+  for(const [i,group] of groups.entries()){
+    for(const [j,item] of group.entries()){
+      if(!item)continue;
+      const pos=i*baseline.length+j;
+      const locked=confirmed.has(pos)||pending===pos||protectedSlots.has(pos);
+      if(item.value!=='')protectedSlots.add(pos);
+      if((locked&&item.value==='')||
+          (item.value!==''&&baseline[j]!==undefined&&item.value!==baseline[j])){
+        return {at:groups.length===2&&i===0?'via':'destination',fieldIndex:j+1,
+          error:'控件刷新时发现其他字段已有不同内容或被清空，停止操作，不覆盖、不重发。'};
+      }
+    }
+  }
+}
 // A receipt may only disclose ordinal positions and comparison states.
 // Only call this after validating window identity, context, controls and
 // source values. Never carry over a previous snapshot after a failed read.
@@ -571,7 +589,7 @@ export async function windowTransfer(driver,args,end,signal,stage) {
     guards[key]?.(data.tree_markdown);
     return mapping.map(m=>transferEdit(items,m[key]));
   };
-  const confirmed=new Set();
+  const confirmed=new Set(),occupied=new Set();
   const baseline=Array(mapping.length);
   let pending=-1,filled=0,recovered=0;
   const fail=(error,info)=>({ok:false,action:'window_transfer',error,filled,verified:confirmed.size,...info,
@@ -590,13 +608,19 @@ export async function windowTransfer(driver,args,end,signal,stage) {
       }
       const to=await read(destination,'to');
       if(from.includes(null)||to.includes(null)){
-        if(recovered)return fail('缺少指定控件，已重新定位一次，停止转填。请核对字段名和窗口。');
+        const changed=guardRefresh(baseline,[to],confirmed,pending,occupied);
+        if(changed)return fail(changed.error,changed);
+        if(recovered){
+          const sourceMissing=from.includes(null);
+          return fail('缺少指定控件，已重新定位一次，停止转填。请核对字段名和窗口。',
+            {at:sourceMissing?'source':'destination',fieldIndex:(sourceMissing?from:to).indexOf(null)+1});
+        }
         recovered++;
         stage('waiting','控件暂时不在原处，正在重新定位…');
         await sleep(150,null,{signal:driver.cancel||signal});
         continue;
       }
-      const diff=compareDestinations(baseline,[to],confirmed,pending);
+      const diff=compareDestinations(baseline,[to],confirmed,pending,occupied);
       const conflict=conflictReport(diff);
       if(conflict)return fail(conflict.error,conflict);
       if(pending>=0){
@@ -704,6 +728,11 @@ export async function windowRelay(driver,args,end,signal,stage,show=()=>{},owner
       for(const i of order)cells[i]=await read(i);
       const missing=cells.findIndex(list=>list.includes(null));
       if(missing>=0){
+        const changed=guardRefresh(baseline,cells.slice(1),confirmed,pending,held);
+        if(changed){
+          at=relayRoles.indexOf(changed.at);column=changed.fieldIndex-1;
+          return fail(changed.error);
+        }
         at=missing;column=cells[at].indexOf(null);
         if(recovered)return fail('指定字段仍不可用，不使用坐标或前台输入。');
         recovered++;

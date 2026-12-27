@@ -170,3 +170,25 @@ test('read-only diff for two windows lists all positions, not their contents or 
   assert.doesNotMatch(JSON.stringify([good,bad]),/Sample|private draft|Subject|Venue|Project|snapshot_id/);
   assert.equal(f.writes.length,0);
 });
+
+test('a missing field must not discard observed conflicts, occupied slots or a partial source baseline',async()=>{
+  for(const mode of ['other','clear','changed','missing']){
+    const f=fixture(({data,reading,source,dest})=>{
+      if(!data)return;
+      if((mode==='changed')===reading&&(data.snapshot_id==='x1'||data.snapshot_id==='x2'||mode==='missing')){
+        data.tree_markdown=data.tree_markdown.split('\n')[1];
+        if(mode==='changed')source[1]='changed';
+        if(!reading)dest[1]='';
+      }
+    });
+    if(mode==='other')f.dest[1]='private-input';
+    if(mode==='clear')f.dest[1]=f.source[1];
+    const result=await f.run();
+    assert.equal(result.isError,true,mode);
+    assert.equal(result.details.at,mode==='changed'?'source':'destination');
+    assert.equal(result.details.fieldIndex,mode==='missing'?1:2);
+    assert.equal(result.details.recovered,mode==='other'?0:1);
+    assert.equal(f.writes.length,0);
+    assert.doesNotMatch(JSON.stringify(result),/private-input|Sample/);
+  }
+});

@@ -136,6 +136,15 @@ test('two activity fields: final conflict blocks the entire relay, then four rea
     const mapping=[{from:'活动名称',via:'活动 D3',to:'通知标题'},{from:'集合地点',via:'地点 E3',to:'通知地点'}];
     const params={action:'window_relay',arguments:{...pin.qq,source:pin.wx,via:pin.wps,mapping}};
     await event('qq','conflict');
+    await event('wps','conflict');
+    const both=await run({...params,arguments:{...params.arguments,preview_only:true}},[]);
+    assert.equal(both.isError,true);
+    assert.equal(both.details.diff.conflicts,2);
+    assert.deepEqual(both.details.diff.rows.filter(r=>r.state==='conflict').map(r=>[r.at,r.fieldIndex]),
+      [['via',2],['destination',2]]);
+    assert.doesNotMatch(JSON.stringify(both),/用户修改|周末阅读|西湖书屋/);
+    assert.equal(stats().writes,0);
+    await event('wps','vacate');
     const blocked=await run(params,[]);
     assert.equal(blocked.isError,true);
     assert.equal(blocked.details.at,'destination');
@@ -145,6 +154,7 @@ test('two activity fields: final conflict blocks the entire relay, then four rea
     await event('qq','vacate');
     const preview=await run({...params,arguments:{...params.arguments,preview_only:true}},[]);
     assert.equal(preview.details.remaining,4);
+    assert.equal(preview.details.diff.empty,4);
     const done=await run(params,['wps','qq']);
     assert.equal(done.isError,false,done.details.error);
     assert.deepEqual([done.details.fields,done.details.filled,done.details.verified],[2,4,4]);

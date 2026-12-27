@@ -174,3 +174,5 @@ displays-run2.log：实际 Windows 仅报告一块有效屏幕（2560 × 1600、
 
 ## P9 · 冲突定位和补验
 - J01：p9-diff，parallel-relay-batch、parallel-transfer、parallel-relay、parallel-routes、parallel-control、code-health-ratchet 共 67 通过、0 失败。双窗口及三窗口读取完整时，预览或失败回执一次列出所有冲突；没有写入、源值或控件令牌。断点复核发现曾派发的字段被清空，归到 unconfirmed 而非可填写项。此步为驱动替身测试。
+
+- J02：p9-refresh，41 通过、0 失败、0 跳过。加入缺控件同时出现人工修改、首次只读到部分来源、已有值在重定位间隙被清空、写后读空的反例。冲突立即停；仅缺失允许一次只读重定位。Windows 实际 SDK + 三个独立模拟窗口核验 WPS、QQ 第 2 组同时冲突，预览 0 写入；去掉测试冲突后核对四格、再执行无重复写入。未访问正式应用。
