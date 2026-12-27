@@ -7,6 +7,7 @@ import path from 'node:path';
 import {spawn, spawnSync} from 'node:child_process';
 import {createCuaComputerTool} from '../services/mode-architecture/computer-tool.mjs';
 import {startWorker} from '../services/mode-architecture/live-screen.mjs';
+import {agentHalo} from '../services/mode-architecture/windows-halo.mjs';
 
 const root = process.env.PINKIE_LIVE_REAL_ROOT;
 const until = async (read, message, ms = 15_000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 100))) { const value = await read(); if (value) return value; } throw new Error(message); };
@@ -78,10 +79,13 @@ test('real Windows app: find, read, act in the background, batch, verify', {skip
   ]});
   await until(() => work().clicks === 1 && work().text === '你好 pinkie', `没有生效：${JSON.stringify(work())}`);
   assert.equal(user().active, true, '后台操作不能抢走用户的窗口');
-  // 屏幕上是碧琪自己的指针，用户的鼠标没有动。
+  // 屏幕上是碧琪自己的光圈与指针，用户的鼠标没有动。
   const pointer = (await driver.run({op: 'tool', tool: 'get_agent_cursor_state', args: {}})).data;
-  t.diagnostic(`碧琪的指针 ${JSON.stringify({session: pointer.session, enabled: pointer.enabled, position: pointer.position})}`);
-  assert.equal(pointer.session, '碧琪'); assert.equal(pointer.enabled, true);
+  const spot = await driver.run({op: 'pointer'});
+  t.diagnostic(`碧琪的指针 ${JSON.stringify({session: pointer.session, enabled: pointer.enabled, haloHeld: agentHalo.held, position: pointer.position})}`);
+  assert.equal(pointer.session, '碧琪');
+  assert.equal(pointer.enabled, !agentHalo.held, '自定义光圈开启时关闭原生指针，否则保留原生指针');
+  assert.ok(Number.isFinite(spot?.x) && Number.isFinite(spot?.y), '驱动必须持续回报碧琪指针坐标');
   // 组件自己的截图不拍它的指针，所以用系统的办法拍，再看那个窗口在不在、是不是故意不让拍。
   if (process.env.PINKIE_POINTER_SHOT) {
     await act('get_window_state', at);

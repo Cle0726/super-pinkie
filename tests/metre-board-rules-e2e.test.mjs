@@ -4,13 +4,15 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {playwright} from '../tools/study-desk/harness.mjs';
+import {launchRealBrowser} from './visual/lib/real-harness.mjs';
+import {bootNativeBoard} from './helpers/native-metre-board.mjs';
 
 const file = (name) => fileURLToPath(new URL('../ui/injections/' + name, import.meta.url));
 const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'webkit';
 
 async function openBoard(tab, statReply) {
   await tab.goto('http://127.0.0.1:30121/chat?session=agent:metre:x');
-  for (const css of ['laolao-metre-board.css', 'laolao-metre-skin.css']) await tab.addStyleTag({path: file(css)});
+  for (const css of ['laolao-metre-skin.css']) await tab.addStyleTag({path: file(css)});
   await tab.evaluate((statReply) => {
     const qa = window.qa = {opened: [], statCalls: []};
     window.__pinkieWorkbench = {open: async (path, options) => { qa.opened.push({path, options}); }};
@@ -24,14 +26,14 @@ async function openBoard(tab, statReply) {
       return {ok: true, at: Date.now(), overview: {}, plan: {items: []}, sessions: [], pending: [], changes: [], runtime: {}, raw: [], timeline: []};
     }};
   }, statReply);
-  for (const js of ['laolao-metre-board.js', 'laolao-metre-board-data.js']) await tab.addScriptTag({path: file(js)});
+  await bootNativeBoard(tab);
   await tab.evaluate(() => window.__pinkieMetreBoard.open());
   await tab.waitForFunction(() => document.querySelector('.pk-mb-memory__folder small'));
   return tab;
 }
 
 test(`项目规矩：只列出存在的规则文件，点开在工作台里（${engine}）`, {timeout: 30_000}, async () => {
-  const browser = await playwright()[engine].launch({headless: true, ...(engine === 'chromium' ? {channel: 'chrome'} : {})});
+  const browser = await launchRealBrowser(engine,playwright());
   try {
     // WebKit 下每次 newPage 约 10 秒（与 context 无关），三个场景共用一页、每次 goto 换新文档
     const tab = await browser.newPage({viewport: {width: 1440, height: 900}});
