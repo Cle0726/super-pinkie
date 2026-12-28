@@ -54,7 +54,9 @@ async function answer({said, called, messages}) {
   // Keep the isolated desktop task alive through hand-back, even on a slow emulator.
   const recording = fs.existsSync(path.join(work, 'checking-window'));
   if (said.includes('use the computer') && called < (recording ? 90 : 40)) {
-    await new Promise(resolve => setTimeout(resolve, recording && called ? 4800 : 2500));
+    // live-screen.finished clears the work window after 4 s of inactivity.
+    // Leave time for the tool and the model round trip between observations.
+    await new Promise(resolve => setTimeout(resolve, recording ? 1250 : 2500));
     if (!fs.existsSync(path.join(work, 'checked-window'))) {
       return {tool: 'computer', args: {action: 'get_desktop_state', arguments: {}}};
     }

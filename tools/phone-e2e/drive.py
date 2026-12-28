@@ -226,15 +226,24 @@ def todo_tour():
 
     def add(title, day=None):
         press('记一件')
-        # 这张表单在云端模拟器上每敲一个字都慢，一次灌太长，排队的按键会被系统丢掉：分段打，每段看着字进框。
-        words = title.split(' ')
-        type_in('什么事', ' '.join(words[:3]).replace(' ', '%s'))
-        for end in range(3, len(words), 3):
-            wait(f'^{" ".join(words[:end])}$', f'字进框 {end}')
-            adb('shell', 'input', 'text', ('%s' + ' '.join(words[end:end + 3])).replace(' ', '%s'))
+        # 慢机可能丢掉一批按键的末尾。只补输入框中确实缺失的后缀，保存前仍核对全文。
+        tap(wait('^什么事$', '待办标题'))
+        for word in re.findall(r' ?\S+', title):
+            adb('shell', 'input', 'text', word.replace(' ', '%s'))
+            time.sleep(.28)
+        for _ in range(3):
+            seen = nodes()
+            if any(label(n) == title for n in seen):
+                break
+            partial = next((label(n) for n in seen if n.get('class') == 'android.widget.EditText'
+                            and label(n) and title.startswith(label(n))), '')
+            if partial:
+                adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
+                adb('shell', 'input', 'text', title[len(partial):].replace(' ', '%s'))
+            time.sleep(.5)
+        wait(f'^{title}$', f'字打全了 {title}')
         if day:
             press(day)
-        wait(f'^{title}$', f'字打全了 {title}')
         press('保存'); wait(f'^{title}$', f'记下了 {title}'); time.sleep(1)
 
     add('Math homework', '今天')
@@ -330,11 +339,18 @@ def gesture_tour():
         mark('send ' + words[:18])
         tap(button)
 
-    def single(words):
-        seen = [n for n in nodes() if label(n) == words]
-        if len(seen) != 1:
-            shot('gesture-duplicate')
-            raise SystemExit(f'期望一份 {words}，实际 {len(seen)}')
+    def single(*words):
+        # 一次读取同时检查每一项，避免在不同帧分别找到两份不完整的气泡。
+        seen = []
+        for _ in range(3):
+            seen = [label(n) for n in nodes()]
+            if seen:
+                break
+        for word in words:
+            if seen.count(word) != 1:
+                shot('gesture-duplicate')
+                raise SystemExit(f'期望一份 {word}，实际 {seen.count(word)}')
+        return seen
 
     name = '30-gesture-deck'
     started = time.monotonic()
@@ -411,8 +427,7 @@ def gesture_tour():
         send('burst two')
         wait('第一条收到', '连发时保留第一条回复', 12)
         wait('第二条收到', '连发第二条回复', 75)
-        single('burst one')
-        single('burst two')
+        single('burst one', 'burst two')
         shot('31-burst')
     finally:
         adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0')
@@ -450,10 +465,8 @@ def gesture_tour():
         wait('^图片$', '气泡中有图片')
         wait('notes.txt', '气泡中有文件')
         wait('^发送$', '附件回复完成')
-        single('gesture files')
-        single('图片')
-        single('notes.txt')
-        if any(re.search(r'media://inbound/|EXTERNAL_UNTRUSTED_CONTENT', label(n)) for n in nodes()):
+        labels = single('gesture files', '图片', 'notes.txt')
+        if any(re.search(r'media://inbound/|EXTERNAL_UNTRUSTED_CONTENT', item) for item in labels):
             raise SystemExit('历史回传将附件标记写进了气泡')
         shot('34-files-sent')
         adb('shell', 'settings', 'put', 'global', 'animator_duration_scale', '0')
@@ -582,6 +595,8 @@ press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ �
 # 回复边写边显示：最后一句还没出来时，前面的已经在屏幕上。发布的内核带上这个改动以前只报告，不算失败。
 # 电脑画面收起时曾经闪退（弹簧冲成负的边距）。开着动效，展开、收起，再等它自己撤掉，App 得还在。
 if RECORD or has('展开电脑'):
+    # 交还后等大画面退完，再读取小窗口的真实位置。
+    time.sleep(1.5)
     press('展开电脑'); time.sleep(1.5); press('收起电脑'); time.sleep(1.5)
     wait('^展开电脑$', '电脑确实已收起')
 if RECORD:
