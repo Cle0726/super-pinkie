@@ -6,7 +6,7 @@ import {officeBridge} from './office-bridge.mjs';
 import {prepareComputerSave} from './artifacts.mjs';
 import path from 'node:path';
 import {resolveGatewayCliEntry, runProcess} from './mode-constants.mjs';
-import {withDesktopLease, parallelArgs, PARALLEL_NOTICE, windowForm, windowStatus, windowFind, windowProbe, windowWait, windowTransfer, windowRelay} from './parallel-control.mjs';
+import {withDesktopLease, parallelArgs, PARALLEL_NOTICE, windowDrag, rememberDragFrame, windowForm, windowStatus, windowFind, windowProbe, windowWait, windowTransfer, windowRelay} from './parallel-control.mjs';
 import {startWorker, beginWindowRelay} from './live-screen.mjs';
 import {agentHalo} from './windows-halo.mjs';
 import {appBrowserAvailable} from './app-browser.mjs';
@@ -43,6 +43,7 @@ const WINDOWS_GUIDE = [
   '2. get_window_state {pid, window_id, query?} 看控件和截图。每个控件一行，编号是 "<snapshot_id>:<行号>"，填到 element_token。再看同一个窗口加 since:"latest"，只回变化。',
   '3. 已经知道的动作放进一次 run_steps，直接调用无需先 describe_tool：arguments 传 {pid, window_id, steps:[{tool:"set_value", args:{element_token:"...", value:"..."}}, {tool:"click", args:{element_token:"..."}}], observe:{}}，一轮做完并带回结果。不要一步一轮。',
   '   有明确的结果提示时，在 run_steps 的 arguments 填 expect_label（预期出现的完整新状态文本，非输入值），并带 pid、window_id；若已返回「已确认预期状态文字」及/或文件更新回执，即已完成主机核验，直接回复用户，无需再额外截图重读。未验证不代表失败，先核实，切勿重复提交。',
+  '同一窗口内按住移动用 window_drag：先 get_window_state 传 pid、window_id、include_screenshot:true 取原图，45 秒内传 pid、window_id、window_title、capture_id、截图像素 from_x/from_y、to_x/to_y、duration_ms（200–3000）和 expect_label（预期新状态文字）。不用于聊天、敏感操作和文件投递。无凭据、画面变化、后台不支持就停下，不改用低层拖动。原地长按再移动仅内置网页 app_browser drag 支持 holdMs，桌面延长 duration_ms 不是原地长按。',
   '找窗口 window_find：title_contains 给至少两字的标题片段，只列候选。后续 window_probe 和 window_wait 均需核对过的 pid、window_id、window_title（完整标题）。',
   '核对窗口按钮和字段 window_probe：names 给 1–8 个准确名称，只读不点，不回传输入值。状态 listed 不代表可安全操作。',
   '等待明确状态 window_wait：expect_labels 给 1–4 个完整静态提示，可加 stop_labels 异常提示和 wait_ms（默认 6000，上限 20000）。只读，already_present 表示本来就有；出现文字不证明导出成功，超时或冲突停下，不重放。',
@@ -81,6 +82,10 @@ export function compactTree(tree) {
 
 async function runWindows(driver, action, args, timeoutMs, signal, update, show, relayOwner) {
   const end = Date.now()+timeoutMs;
+  if (action==='window_drag') {
+    const result=await windowDrag(driver,args,end,signal,(stage,text)=>progress(update,stage,text),relayOwner);
+    return computerToolResult(result,!result.ok);
+  }
   if (action==='window_find') return computerToolResult(await windowFind(driver,args,end,signal));
   if (action==='window_probe') return computerToolResult(await windowProbe(driver,args,end,signal));
   if (action==='window_wait') return computerToolResult(await windowWait(driver,args,end,signal,(stage,text)=>progress(update,stage,text)));
@@ -138,6 +143,7 @@ async function runWindows(driver, action, args, timeoutMs, signal, update, show,
   }
   args=parallelArgs(action,args);
   if (signal?.aborted) throw Error('已取消，未执行。');
+  if (action==='drag') progress(update,'dragging','碧琪正在按住拖动…');
   if (action==='run_steps') progress(update,'executing','正在操作电脑…');
   const {text = '', data, images = [], isError:failed} = await driver.run({op: 'tool', tool: action, args}, {timeoutMs});
   const isError = failed || (action==='run_steps' && Array.isArray(data?.steps) &&
@@ -153,6 +159,10 @@ async function runWindows(driver, action, args, timeoutMs, signal, update, show,
   if(prefix && !isError && (data?.pid!==args.pid || data?.window_id!==args.window_id ||
       (typeof (data.window_title??data.title)==='string' && (data.window_title??data.title)!==matchedTitle)))
     throw Error('窗口已变化，忽略此次读取，请重新核对窗口。');
+  if (action==='get_window_state') {
+    const capture=rememberDragFrame(relayOwner,verifiedTarget ? data : null,images);
+    if(capture)prefix+='capture_id='+capture+' ('+data.screenshot_width+'×'+data.screenshot_height+')\n';
+  }
   // 说明文字是写给模型看的；控件列表不在里面时补上（裁掉无索引空壳行省 token），都没有就给原始数据。
   const rawTree = typeof data?.tree_markdown === 'string' && !text.includes(data.tree_markdown.slice(0, 200)) ? compactTree(data.tree_markdown) : '';
   const body = [text, rawTree].filter(Boolean).join('\n\n') || JSON.stringify(data ?? {ok: !isError, action});
@@ -231,6 +241,9 @@ export function createCuaComputerTool(
       try {
         const action = String(params.action || '').trim();
         if (!action) throw new Error('action 不能为空');
+        if(['drag','window_drag','run_steps'].includes(action) &&
+           Object.keys(params).some(k=>/hold|dwell|delay|long_?press|press_?ms/i.test(k)))
+          throw Error('不能用桌面慢拖代替原地长按，未执行。');
         if (action==='control_profile') {
           // Local presence only: a configured endpoint is not proof of liveness.
           const windows=Boolean(driver) || process.platform==='win32';
@@ -239,15 +252,16 @@ export function createCuaComputerTool(
             embeddedBrowser:appBrowserAvailable(environment)?'configured':'not_configured',
             browserDesk:environment.PINKIE_BROWSER_DESK==='1',
             ...(windows?{desktop:driver?'background_only':'read_only',
+              desktopDrag:driver?'held_motion_only':'unavailable',
               halo:agentHalo.paused?'paused':agentHalo.ready?'ready':'not_ready',
-              templates:driver?['window_find','window_probe','window_wait','window_status','window_form','window_transfer','window_relay']:[],
+              templates:driver?['window_find','window_probe','window_wait','window_status','window_drag','window_form','window_transfer','window_relay']:[],
               note:'仅检查本机配置，不代表目标可操作。网页用 app_browser；桌面按需检查控件，不支持后台就停下。'}:
               {desktop:'not_verified'})});
         }
         const timeout = Math.min(600_000, Number(params.timeout_ms) || (driver ? 120_000 : 300_000));
         const deadline = Date.now() + timeout;
-        if((action==='window_transfer'||action==='window_relay') && (params.outputFile!==undefined || !driver))
-          throw Error('转填需要可用的 Windows 后台驱动，不支持另存文件。');
+        if((action==='window_transfer'||action==='window_relay'||action==='window_drag') && (params.outputFile!==undefined || !driver))
+          throw Error('转填或窗口拖动需要 Windows 后台驱动，不支持另存文件。');
         if(action==='window_form'&&params.arguments?.preview_only&&params.outputFile!==undefined)
           throw Error('只读表单核对不接受另存文件。');
         const probe = prepareComputerSave(params, context?.workspaceDir);

@@ -10,7 +10,7 @@ const boot = [
   "Add-Type -TypeDefinition ([IO.File]::ReadAllText((Join-Path $env:PINKIE_HALO 'PinkieHalo.cs'))) -ReferencedAssemblies System.Drawing,System.Windows.Forms,System.Core,System.Xml",
   "[PinkieHalo]::Run((Join-Path $env:PINKIE_HALO 'pinkie-pointer.png'))",
 ].join(';');
-const stages=new Set(['locating','reading','typing','executing','verifying','waiting','thinking','calling','blocked','refresh']);
+const stages=new Set(['locating','reading','typing','dragging','executing','verifying','waiting','thinking','calling','blocked','refresh']);
 const cues = new Set(['hold','release','active','move','drag','up','down','scroll','click','dock','stop']);
 const noPoint = new Set(['hold','release','active','dock','stop']);
 const point = p => [p?.x,p?.y].every(v => Number.isFinite(v) && Math.abs(v)<1e6);
@@ -222,7 +222,14 @@ export function pointerReceipts(name,args,result) {
     const cmd=name==='run_steps'?args.steps?.[step.index??i]?.args:args;
     const kind=pointerEffect(step.tool,cmd);
     if(!kind)return [];
-    const hit=String(step.message||'').match(/\bscreen\s+\((-?\d+),\s*(-?\d+)\)/i);
+    const message=String(step.message||'');
+    let hit=message.match(/\bscreen\s+\((-?\d+),\s*(-?\d+)\)/i);
+    if(kind==='drag' && hit){
+      // A real Windows receipt includes start → end. A truncated path is
+      // not a drop point. Never use window pixels or an earlier request.
+      const tail=message.slice(hit.index+hit[0].length);
+      if(/^\s*(?:→|->)/.test(tail))hit=tail.match(/^\s*(?:→|->)\s*(?:screen\s+)?\((-?\d+),\s*(-?\d+)\)/i);
+    }
     return [{kind,position:hit?{x:Number(hit[1]),y:Number(hit[2])}:null}];
   });
 }

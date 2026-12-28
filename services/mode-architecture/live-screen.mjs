@@ -30,6 +30,7 @@ function activityFor(tool, params) {
     return op==='wait' ? 'waiting' : op==='ui_set' ? 'typing' : 'locating';
   }
   const action=params.action;
+  if (action==='drag') return 'dragging';
   if (action==='window_wait') return 'waiting';
   if (action==='window_transfer'||action==='window_relay') return 'locating';
   if (action==='window_probe') return 'verifying';
@@ -74,6 +75,8 @@ function stepSummary(tool, params = {}) {
     if (action === 'get_window_state' || action === 'get_desktop_state') return '查看画面';
     if (action === 'window_find') return '查找匹配窗口';
     if (action === 'window_probe') return '核对按钮和字段';
+    if (action === 'drag') return '按住拖动';
+    if (action === 'window_drag') return '按住拖动并核对落点';
     if (action === 'window_wait') return '等待窗口状态变化';
     if (action === 'window_status') return '核对窗口进度';
     if (action === 'window_relay') return args.preview_only?'预检三个窗口':'跨软件接力并核对草稿';
