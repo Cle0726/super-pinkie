@@ -18,6 +18,9 @@ on:
       old_tag:
         description: "Older release for upgrade; empty = fresh only; metre-only = only check Metre in a fresh profile"
         default: v2.5.16
+      core_run:
+        description: "diag: cle-core run whose core pack replaces the packaged core"
+        default: ""
       metre_roles:
         description: "Verify installed Metre role assets, upgrade and native dispatch"
         type: boolean
@@ -101,6 +104,21 @@ jobs:
         run: |
           gh release download "$env:RELEASE_TAG" -R "${{ github.repository }}" -p "*-portable.zip" -D smoke-dl
           Expand-Archive -Path (Get-ChildItem smoke-dl\*-portable.zip).FullName -DestinationPath smoke-app
+
+      - name: Swap in the core under test
+        if: inputs.core_run != ''
+        shell: pwsh
+        run: |
+          gh run download "${{ inputs.core_run }}" -R Cle0726/cle-core -D core-dl
+          $tgz = (Get-ChildItem core-dl -Recurse -Filter *.tgz | Select-Object -First 1).FullName
+          New-Item -ItemType Directory core-x | Out-Null
+          tar -xzf $tgz -C core-x
+          $core = (Get-ChildItem smoke-app -Recurse -Directory -Filter openclaw | Where-Object { $_.FullName -like '*runtime\node_modules\openclaw' } | Select-Object -First 1).FullName
+          if (-not $core) { throw 'packaged core not found' }
+          robocopy core-x\package\dist "$core\dist" /E /XD control-ui /NFL /NDL /NJH
+          if ($LASTEXITCODE -ge 8) { throw 'core copy failed' }
+          if (-not (Select-String -Path "$core\dist\*.js" -Pattern 'reuseRecentScan' -List)) { throw 'fix not in core' }
+          $global:LASTEXITCODE = 0
 
       - name: Download artifact under test
         if: env.PACKAGE == 'artifact'
