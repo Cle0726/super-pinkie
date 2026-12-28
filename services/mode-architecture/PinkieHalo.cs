@@ -14,6 +14,9 @@ public sealed class PinkieHalo {
     [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr mode);
     [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr w,IntPtr after,int x,int y,int width,int height,int flags);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h,uint flags);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr handle,uint code);
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
     [DllImport("user32.dll",EntryPoint="IsWindowVisible")] static extern bool LayerShown(IntPtr h);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr w,int mode);
@@ -558,20 +561,45 @@ public sealed class PinkieHalo {
         foreach(var layer in border)if(!LayerShown(layer.Handle))return false;
         return true;
     }
+    // Compare ownership trees rather than process IDs. An active Save As
+    // dialog owns the user's attention, but a second independent document
+    // in that same process should not interrupt a background operation.
+    static IntPtr OwnerRoot(IntPtr h) {
+        // GA_ROOTOWNER can miss an owned top-level (non-popup) form.
+        // Walk GW_OWNER directly and reject a broken or unbounded chain.
+        for(int depth=0;depth<32 && h!=IntPtr.Zero;depth++){
+            var owner=GetWindow(h,4);
+            if(owner==IntPtr.Zero)return GetAncestor(h,2);
+            h=owner;
+        }
+        return IntPtr.Zero;
+    }
+    static string TargetStatus(IntPtr window,uint pid,IntPtr front) {
+        const uint Root=2;
+        uint actual;
+        if(window==IntPtr.Zero || window==front || GetWindowThreadProcessId(window,out actual)==0 ||
+            actual!=pid || !IsWindowEnabled(window) || GetAncestor(window,Root)!=window)return "stop";
+        var owner=OwnerRoot(window);
+        if(owner==IntPtr.Zero)return "stop";
+        if(front==IntPtr.Zero)return "switching";
+        var current=OwnerRoot(front);
+        if(current==IntPtr.Zero)return "switching";
+        return owner==current?"stop":"ok";
+    }
     void Handle(string text,long now) {
         var parts=text.Split(' ');
         if(parts.Length==4 && parts[0]=="check") {
-            uint seq,pid,actual;
+            uint seq,pid;
             long handle;
             if(!UInt32.TryParse(parts[1],out seq) || !UInt32.TryParse(parts[2],out pid) ||
                 !Int64.TryParse(parts[3],out handle) || handle<=0)return;
             var window=new IntPtr(handle);
             var front=GetForegroundWindow();
-            bool valid=active && held && !paused && LayersReady() && front!=window &&
-                GetWindowThreadProcessId(window,out actual)!=0 && actual==pid;
-            // During Alt+Tab Windows may have no foreground HWND briefly.
-            // Only request another read; never issue permission on that sample.
-            Report("check "+seq+(!valid?" stop":front==IntPtr.Zero?" switching":" ok"));
+            var status=active && held && !paused && LayersReady()?TargetStatus(window,pid,front):"stop";
+            // Alt+Tab can briefly clear or change the foreground handle.
+            // Recheck permission only; never replay a delivered action.
+            if(status=="ok" && GetForegroundWindow()!=front)status="switching";
+            Report("check "+seq+" "+status);
             return;
         }
         if(text=="hide") {active=false;held=false;releasing=false;CloseLayers();return;}
