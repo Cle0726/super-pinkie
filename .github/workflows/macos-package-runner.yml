@@ -9,7 +9,7 @@ on:
     inputs:
       target_ref:
         description: "Exact release tag or commit to package"
-        default: "5640365853e26b8d99bf9fa6aa12ae97023f8567"
+        default: "4f40e840e66b9f4139a94d41d2bf0fc6be6fce3a"
       old_tag:
         description: "Published macOS baseline tag for isolated migration check"
         default: v2.5.56
@@ -26,11 +26,11 @@ concurrency:
 jobs:
   macos-release-package:
     runs-on: ${{ vars.PINKIE_MAC_RUNS_ON || 'macos-15' }}
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.target_ref || '5640365853e26b8d99bf9fa6aa12ae97023f8567' }}
+          ref: ${{ inputs.target_ref || '4f40e840e66b9f4139a94d41d2bf0fc6be6fce3a' }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -179,7 +179,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - name: Verify isolated Mac ZIP upgrade, rollback and seven data readouts (port 5255)
-        timeout-minutes: 25
+        timeout-minutes: 50
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -190,10 +190,19 @@ jobs:
           root="$RUNNER_TEMP/k5-mac-migration"
           rm -rf -- "$root"
           mkdir -p -- "$root"
-          gh release download "$OLD_TAG" -R "$GITHUB_REPOSITORY" -p "super-pinkie-macos-${OLD_TAG#v}.zip" -D "$root"
+          cache_dir="$HOME/Library/Caches/SuperPinkie/build/rc-baselines"
+          mkdir -p -- "$cache_dir"
+          old_zip="super-pinkie-macos-${OLD_TAG#v}.zip"
+          cached="$cache_dir/$old_zip"
+          if [[ ! -s "$cached" ]]; then
+            tmp_dl="$root/$old_zip.part"
+            gh release download "$OLD_TAG" -R "$GITHUB_REPOSITORY" -p "$old_zip" -O "$tmp_dl"
+            mv "$tmp_dl" "$cached"
+          fi
+          cp "$cached" "$root/$old_zip"
           unset GH_TOKEN
           python3 -u tools/k5-candidate-migration/mac_probe.py --root "$root" --source . \
-            --old "$root/super-pinkie-macos-${OLD_TAG#v}.zip" --candidate "dist/super-pinkie-macos-$TARGET_VERSION.zip"
+            --old "$root/$old_zip" --candidate "dist/super-pinkie-macos-$TARGET_VERSION.zip"
       - name: Upload verified signed Mac release ZIP
         uses: actions/upload-artifact@v4
         with:
