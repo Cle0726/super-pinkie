@@ -18,7 +18,7 @@ const out = path.resolve(at >= 0 && args[at + 1] ? args[at + 1] : process.env.PI
 fs.mkdirSync(out, {recursive: true});
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const cacheDir = process.env.PINKIE_CORE_CACHE_DIR || path.join(os.tmpdir(), 'pinkie-core-cache');
-execFileSync(process.execPath, [path.join(repoRoot, 'tools/core/manifest.mjs'), 'fetch-cle', '--cache-dir', cacheDir], {stdio: 'inherit'});
+if (!process.env.PINKIE_CLE_CORE_TARBALL) execFileSync(process.execPath, [path.join(repoRoot, 'tools/core/manifest.mjs'), 'fetch-cle', '--cache-dir', cacheDir], {stdio: 'inherit'});
 
 const installed = H.installRealControlUi({repoRoot});
 const stateDir = path.join(installed.runDir, 'home', '.openclaw');
@@ -33,8 +33,7 @@ fs.copyFileSync(path.join(repoRoot, 'ui/assets/laolao-party-princess.png'), path
 /** main 分支上的旧服务端记录模块（拿不到就只拍现在这一版）。 */
 function beforeModule() {
   try {
-    execFileSync('git', ['fetch', '--depth', '1', 'origin', 'main'], {cwd: repoRoot, stdio: 'pipe'});
-    const source = execFileSync('git', ['show', 'FETCH_HEAD:services/mode-architecture/tool-trace.mjs'], {cwd: repoRoot});
+    const source = execFileSync('git', ['show', 'origin/main:services/mode-architecture/tool-trace.mjs'], {cwd: repoRoot});
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pinkie-before-'));
     fs.cpSync(path.join(repoRoot, 'services/mode-architecture'), dir, {recursive: true});
     fs.writeFileSync(path.join(dir, 'tool-trace.mjs'), source);

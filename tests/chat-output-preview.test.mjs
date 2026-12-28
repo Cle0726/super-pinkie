@@ -97,7 +97,8 @@ test('真实浏览器：聊天大图、Word 表格、Markdown 和 PDF 翻页，�
     const file = path.join(root,name); fs.writeFileSync(file,data); store.record({...ctx,file});
   }
   const engine = process.env.PINKIE_IMAGE_UI_ENGINE || 'webkit';
-  const browser = await playwright()[engine].launch({headless:true});
+  const browser = engine === 'msedge' ? await playwright().chromium.launch({headless:true, channel:'msedge'})
+    : await playwright()[engine].launch({headless:true});
   t.after(()=>browser.close());
   const page = await browser.newPage({viewport:{width:1280,height:900}});
   page.setDefaultTimeout(6500);
