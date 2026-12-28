@@ -304,6 +304,14 @@ def small_night_tour():
     wait('已保存到这台电脑', '保存回复风格'); time.sleep(1); shot('35c-saved')
     press('返回'); time.sleep(1)
 
+    # Leave the desk before the outage. Its last reading must survive the tab being disposed.
+    say('are you back')
+    wait('我回来了', '生成一条有记录的对话')
+    if has('展开工具栏'):
+        press('展开工具栏')
+    press('工作台'); wait('做过的', '工作台已读到电脑上的任务')
+    time.sleep(1); shot('39-before-outage')
+    press('聊天'); time.sleep(1)
     (work / 'spent').touch()
     menu(); wait('本周用量已用完', '用量用尽'); shot('12d-no-quota')
     press('升级'); wait('本周用完了', '额度恢复时间'); time.sleep(1); shot('12e-recovery')
@@ -316,7 +324,9 @@ def small_night_tour():
         pipe.write('outage 210\n')
     wait('手机直连', '离线入口', 60)
     shot('39-offline')
-    press('工作台'); wait('重新连接', '工作台断线'); time.sleep(1); shot('39a-work-offline')
+    press('工作台'); wait('重新连接', '工作台断线')
+    wait('上次读取', '断线重开工作台仍有读取时间')
+    wait('已结束', '断线仍能看到刚刚完成的任务'); time.sleep(1); shot('39a-work-offline')
     press('聊天'); time.sleep(1)
     menu(); press('资料 ›'); wait('电脑未连接', '断线资料'); time.sleep(1); shot('39b-profile-offline')
     press('返回'); time.sleep(1)
@@ -514,9 +524,11 @@ if CARDS_ONLY:
         works_tour()
     sys.exit(0)
 if COMPACT:
+    compact_reply = start_clip('03-return')
     say('tell me slowly')
     wait('开头一句', '流式回复'); shot('7a-writing')
     wait('最后一句', '正式回复'); time.sleep(2); shot('7b-written')
+    finish_clip(compact_reply)
     if has('展开工具栏'): press('展开工具栏')
     press('工作台'); wait('^任务$', '任务邮票'); time.sleep(3); shot('30b-work-history')
     press('摘录'); time.sleep(1); shot('32b-clippings-history')
