@@ -477,11 +477,14 @@ export function parseDotWhamUsage(val, fallbackPlan, {now = Date.now, tbo = null
   return {plan, quota, blocked, resumesAt, message: ''};
 }
 
-export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis.fetch, now = Date.now, gateway = null, proxyKey = null, toolSettleMs = 200}) {
+export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis.fetch, now = Date.now, gateway = null, proxyKey = null, toolSettleMs = 200, streamIdleMs = 110_000}) {
   const crypt = makeCrypto(secret);
-  const asb = createDotAsbBridge({fetchImpl, now, toolSettleMs});
+  const asb = createDotAsbBridge({fetchImpl, now, toolSettleMs, streamIdleMs});
   const deviceId = crypto.randomUUID();
   const logins = new Map();
+  // 按账号 ID 单飞锁（防并发同时消费同一张一次性 OpenAI refresh_token 导致号被吊销）+ 内存故障冷却表
+  const refreshInFlight = new Map();
+  const accountCooldowns = new Map(); // accId -> {until, reason, kind}
   let rr = 0;
   db.exec(`CREATE TABLE IF NOT EXISTS dot_accounts (
     id TEXT PRIMARY KEY,
@@ -514,7 +517,14 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
     });
     const text = await res.text();
     let json = {}; try { json = JSON.parse(text); } catch {}
-    if (!res.ok || !json.access_token) throw bad(String(json.error_description || json.error?.message || json.error || `OpenAI 换取令牌失败 (HTTP ${res.status})`).slice(0, 180));
+    if (!res.ok || !json.access_token) {
+      const msg = String(json.error_description || json.error?.message || json.error || `OpenAI 换取令牌失败 (HTTP ${res.status})`).slice(0, 180);
+      const err = bad(msg);
+      err.oauthStatus = res.status;
+      err.oauthCode = String(json.error?.code || json.error || '');
+      err.permanentAuth = res.status === 400 || res.status === 401 || /invalid_grant|refresh_token_reused|invalid_token|revoked/i.test(`${err.oauthCode} ${msg}`);
+      throw err;
+    }
     const claims = parseDotClaims(json.access_token, json.id_token);
     return {
       accessToken: json.access_token, refreshToken: json.refresh_token || params.refresh_token || null,
@@ -583,16 +593,85 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
     return {id, name};
   }
 
-  async function ensureFreshCreds(row) {
-    let creds = null; try { creds = JSON.parse(crypt.decrypt(row.creds_cipher) || 'null'); } catch {}
-    if (!creds?.accessToken) return null;
-    if (creds.refreshToken && creds.expiresAtMs && creds.expiresAtMs <= now() + 300_000) {
+  async function ensureFreshCreds(row, {force = false} = {}) {
+    const readLatest = () => {
+      const freshRow = db.prepare('SELECT creds_cipher FROM dot_accounts WHERE id = ?').get(row.id) || row;
+      try { return JSON.parse(crypt.decrypt(freshRow.creds_cipher) || 'null'); } catch { return null; }
+    };
+    const initial = readLatest();
+    if (!initial?.accessToken) return null;
+    const needsRefresh = Boolean(initial.refreshToken) && (force || (initial.expiresAtMs && initial.expiresAtMs <= now() + 300_000));
+    if (!needsRefresh) return initial;
+
+    // 同一账号单飞刷新：并发请求共享一次 /oauth/token 调用，绝不重复提交旧 refresh_token
+    if (refreshInFlight.has(row.id)) return refreshInFlight.get(row.id);
+    const task = (async () => {
+      const cur = readLatest();
+      if (!cur?.accessToken) return null;
+      if (!force && (!cur.refreshToken || !cur.expiresAtMs || cur.expiresAtMs > now() + 300_000)) return cur;
+      if (!cur.refreshToken) return force ? null : cur;
       try {
-        creds = {...creds, ...(await exchangeToken({grant_type: 'refresh_token', refresh_token: creds.refreshToken}))};
-        db.prepare('UPDATE dot_accounts SET creds_cipher = ? WHERE id = ?').run(crypt.encrypt(JSON.stringify(creds)), row.id);
-      } catch {}
+        const next = {...cur, ...(await exchangeToken({grant_type: 'refresh_token', refresh_token: cur.refreshToken}))};
+        db.prepare("UPDATE dot_accounts SET creds_cipher = ?, state = CASE WHEN state = 'expired' THEN 'ready' ELSE state END, message = CASE WHEN state = 'expired' THEN '' ELSE message END WHERE id = ?")
+          .run(crypt.encrypt(JSON.stringify(next)), row.id);
+        accountCooldowns.delete(row.id);
+        return next;
+      } catch (e) {
+        if (force && e?.permanentAuth) {
+          db.prepare("UPDATE dot_accounts SET state = 'expired', message = ? WHERE id = ?")
+            .run(`登录已过期（${String(e.message || 'refresh failed').slice(0, 80)}）`, row.id);
+          return null;
+        }
+        return force ? null : cur;
+      }
+    })().finally(() => refreshInFlight.delete(row.id));
+    refreshInFlight.set(row.id, task);
+    return task;
+  }
+
+  function asbUsedPct(row) {
+    try {
+      const q = JSON.parse(row.quota_json || '[]');
+      const hit = q.find(x => x && typeof x.usedPercent === 'number' && /ASB|每周|5 小时/i.test(String(x.name || '')));
+      return hit ? hit.usedPercent : 50;
+    } catch { return 50; }
+  }
+
+  function markAccountHealthy(acc) {
+    accountCooldowns.delete(acc.id);
+    if (acc.state === 'cooling') {
+      db.prepare("UPDATE dot_accounts SET state = 'ready', message = '' WHERE id = ?").run(acc.id);
     }
-    return creds;
+  }
+
+  function markAccountFailure(acc, err) {
+    const msg = String(err?.message || '');
+    const isDepleted = /out of credits|usage_limit|usage limit/i.test(msg);
+    const isRate = err?.status === 429;
+    const dur = isDepleted ? 15 * 60_000 : isRate ? 2 * 60_000 : 45_000;
+    accountCooldowns.set(acc.id, {until: now() + dur, reason: msg.slice(0, 120), kind: isDepleted ? 'depleted' : isRate ? 'rate' : 'transient'});
+    if (isDepleted) {
+      db.prepare("UPDATE dot_accounts SET state = 'cooling', message = ?, checked_at = ? WHERE id = ?")
+        .run(msg.slice(0, 120) || '工作区额度已用完（冷却中）', now(), acc.id);
+    }
+  }
+
+  function pickOrderedAccounts(parkedId = null) {
+    const t = now();
+    for (const [k, v] of accountCooldowns) if (v.until <= t) accountCooldowns.delete(k);
+    const accounts = db.prepare("SELECT * FROM dot_accounts WHERE enabled = 1 AND state != 'expired' ORDER BY CASE state WHEN 'ready' THEN 0 ELSE 1 END, created_at DESC").all();
+    if (!accounts.length) return [];
+    const healthy = accounts.filter(a => !accountCooldowns.has(a.id));
+    const cooling = accounts.filter(a => accountCooldowns.has(a.id));
+    // 健康账号按轮询起点 + 低占用优先排布，避免把单个号打爆或反复撞进冷却号
+    const rotated = healthy.length
+      ? healthy.map((_, idx) => healthy[(rr + idx) % healthy.length])
+          .sort((a, b) => Math.floor(asbUsedPct(a) / 20) - Math.floor(asbUsedPct(b) / 20))
+      : [];
+    if (!parkedId && healthy.length) rr = (rr + 1) % healthy.length;
+    const base = [...rotated, ...cooling];
+    if (parkedId) return [...base.filter(a => a.id === parkedId), ...base.filter(a => a.id !== parkedId)];
+    return base;
   }
 
   const rowView = r => {
@@ -726,53 +805,77 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
   // - 指定 ASB 模型（dot/gpt-6.3-astra 等）或带 tools / tool_call 续跑：走 Dot Cloud ASB 原生多模型 + dynamicTools
   // - dot-agent（无工具，或全部账号 ASB 额度耗尽时回退）：走 Calpico /tbo + /messaging/rooms（不占 Codex 共享额度）
   async function generateImageOpenAI(body) {
-    const accounts = db.prepare("SELECT * FROM dot_accounts WHERE enabled = 1 AND state != 'expired' ORDER BY CASE state WHEN 'ready' THEN 0 ELSE 1 END, created_at DESC").all();
-    if (!accounts.length) throw new HttpError(503, 'NO_DOT', '没有可用的 Dot 账号。');
+    const ordered = pickOrderedAccounts();
+    if (!ordered.length) throw new HttpError(503, 'NO_DOT', '没有可用的 Dot 账号。');
     let lastErr = null;
-    for (let i = 0; i < accounts.length; i++) {
-      const acc = accounts[(rr++) % accounts.length];
-      const creds = await ensureFreshCreds(acc);
+    for (const acc of ordered) {
+      let creds = await ensureFreshCreds(acc);
       if (!creds) continue;
-      try {
-        return await asb.generateImageWithCreds(creds, body);
-      } catch (e) {
-        lastErr = e;
-        if (e?.status === 401) db.prepare("UPDATE dot_accounts SET state = 'expired', message = '登录已过期。' WHERE id = ?").run(acc.id);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const out = await asb.generateImageWithCreds(creds, body);
+          markAccountHealthy(acc);
+          return out;
+        } catch (e) {
+          lastErr = e;
+          if (e?.status === 401 && attempt === 0) {
+            const refreshed = await ensureFreshCreds(acc, {force: true});
+            if (refreshed && refreshed.accessToken !== creds.accessToken) { creds = refreshed; continue; }
+            if (!creds.refreshToken) db.prepare("UPDATE dot_accounts SET state = 'expired', message = '登录已过期。' WHERE id = ?").run(acc.id);
+            break;
+          }
+          if (e?.retryableAccount || e?.status === 429 || e?.status === 403 || (e?.status >= 500 && e?.status < 600)) {
+            markAccountFailure(acc, e);
+            break;
+          }
+          throw e;
+        }
       }
     }
     throw lastErr instanceof HttpError ? lastErr : new HttpError(502, 'DOT_IMAGE_FAILED', lastErr?.message || 'Dot 生图失败。');
   }
 
-  async function runAsbAcrossAccounts(body) {
-    const accounts = db.prepare("SELECT * FROM dot_accounts WHERE enabled = 1 AND state != 'expired' ORDER BY CASE state WHEN 'ready' THEN 0 ELSE 1 END, created_at DESC").all();
-    if (!accounts.length) throw new HttpError(503, 'NO_DOT', '没有可用的 Dot 账号。');
-    // 若客户端回传 tool 结果，优先精准路由回挂起该工具线程的原账号
+  async function runAsbAcrossAccounts(body, opts = {}) {
     const parkedId = asb.findParkedAccountId(body?.messages);
-    const ordered = parkedId
-      ? [...accounts.filter(a => a.id === parkedId), ...accounts.filter(a => a.id !== parkedId)]
-      : accounts.map((_, idx) => accounts[(rr + idx) % accounts.length]);
-    if (!parkedId) rr = (rr + 1) % accounts.length;
+    const ordered = pickOrderedAccounts(parkedId);
+    if (!ordered.length) throw new HttpError(503, 'NO_DOT', '没有可用的 Dot 账号。');
 
     let lastErr = null;
     for (const acc of ordered) {
-      const creds = await ensureFreshCreds(acc);
+      if (opts?.signal?.aborted) throw new HttpError(499, 'CLIENT_ABORT', '客户端已取消请求。');
+      let creds = await ensureFreshCreds(acc);
       if (!creds) continue;
-      try {
-        return await asb.runTurnWithCreds(creds, acc.id, body);
-      } catch (e) {
-        lastErr = e;
-        if (e?.status === 401) {
-          db.prepare("UPDATE dot_accounts SET state = 'expired', message = '登录已过期。' WHERE id = ?").run(acc.id);
-          continue;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const out = await asb.runTurnWithCreds(creds, acc.id, body, opts);
+          markAccountHealthy(acc);
+          return out;
+        } catch (e) {
+          lastErr = e;
+          // 一旦已经向下游实时吐出正文/思考流，不能再换号重说一遍，直接把流中止错抛出
+          if (e?.streamCommitted || e?.status === 499 || opts?.signal?.aborted) throw e;
+          if (e?.status === 401 && attempt === 0) {
+            const refreshed = await ensureFreshCreds(acc, {force: true});
+            if (refreshed && refreshed.accessToken !== creds.accessToken) { creds = refreshed; continue; }
+            if (!creds.refreshToken) db.prepare("UPDATE dot_accounts SET state = 'expired', message = '登录已过期。' WHERE id = ?").run(acc.id);
+            break;
+          }
+          if (e?.status === 401) {
+            db.prepare("UPDATE dot_accounts SET state = 'expired', message = '登录已过期。' WHERE id = ?").run(acc.id);
+            break;
+          }
+          if (e?.retryableAccount || e?.status === 429 || e?.status === 403 || e?.status === 404 || (e?.status >= 500 && e?.status < 600)) {
+            markAccountFailure(acc, e);
+            break;
+          }
+          throw e;
         }
-        if (e?.retryableAccount || e?.status === 429) continue;
-        throw e;
       }
     }
     throw lastErr instanceof HttpError ? lastErr : new HttpError(502, 'DOT_ASB_FAILED', lastErr?.message || '所有 Dot 账号均无法完成该模型调用。');
   }
 
-  async function chatOpenAI(body) {
+  async function chatOpenAI(body, opts = {}) {
     const reqModel = String(body?.model || 'dot-agent').trim();
     if (isDotImageModel(reqModel)) {
       const prompt = (Array.isArray(body?.messages) ? body.messages : []).map(m => (
@@ -799,14 +902,14 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
     const isExplicitAsbModel = reqModel !== 'dot-agent';
     if (isExplicitAsbModel || wantsTools || hasImages) {
       try {
-        return await runAsbAcrossAccounts(body);
+        return await runAsbAcrossAccounts(body, opts);
       } catch (e) {
-        // 明确点名选模型（如 dot/gpt-6.3-astra）或传了 tools 时，不偷偷降级，把真实额度/原因报清；dot-agent 仅传图遇到限额时平滑回退到文字对话
-        if (isExplicitAsbModel || wantsTools) throw e;
+        // 明确点名选模型（如 dot/gpt-6.3-astra）或传了 tools 或已开始流式输出时，不偷偷降级，把真实额度/原因报清
+        if (isExplicitAsbModel || wantsTools || e?.streamCommitted || e?.status === 499) throw e;
       }
     }
 
-    const accounts = db.prepare("SELECT * FROM dot_accounts WHERE enabled = 1 AND state != 'expired' ORDER BY CASE state WHEN 'ready' THEN 0 ELSE 1 END, created_at DESC").all();
+    const accounts = pickOrderedAccounts();
     if (!accounts.length) throw new HttpError(503, 'NO_DOT', '没有可用的 Dot 账号。');
     const prompt = (Array.isArray(body?.messages) ? body.messages : []).map(m => {
       const content = typeof m?.content === 'string' ? m.content
@@ -815,15 +918,26 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
     }).filter(Boolean).join('\n\n');
     if (!prompt) throw bad('消息内容不能为空。');
     const activeGen = new Set(['in_progress', 'queued', 'pending', 'running', 'streaming']);
-    for (let i = 0; i < accounts.length; i++) {
-      const acc = accounts[(rr++) % accounts.length];
-      const creds = await ensureFreshCreds(acc);
+    for (const acc of accounts) {
+      if (opts?.signal?.aborted) throw new HttpError(499, 'CLIENT_ABORT', '客户端已取消请求。');
+      let creds = await ensureFreshCreds(acc);
       if (!creds) continue;
-      const hdr = dotHeaders(creds.accessToken, creds.accountId, {'Content-Type': 'application/json'});
-      const profRes = await fetchImpl(`${DOT_BACKEND_API}/tbo?limit=25&include_room_preview=false`, {method: 'GET', headers: hdr, signal: AbortSignal.timeout(15_000)}).catch(() => null);
-      if (!profRes) continue;
-      if (profRes.status === 401) { db.prepare("UPDATE dot_accounts SET state = 'expired', message = '登录已过期。' WHERE id = ?").run(acc.id); continue; }
-      if (!profRes.ok) continue;
+      let hdr = dotHeaders(creds.accessToken, creds.accountId, {'Content-Type': 'application/json'});
+      let profRes = await fetchImpl(`${DOT_BACKEND_API}/tbo?limit=25&include_room_preview=false`, {method: 'GET', headers: hdr, signal: AbortSignal.timeout(15_000)}).catch(() => null);
+      if (profRes?.status === 401) {
+        const refreshed = await ensureFreshCreds(acc, {force: true});
+        if (refreshed && refreshed.accessToken !== creds.accessToken) {
+          creds = refreshed;
+          hdr = dotHeaders(creds.accessToken, creds.accountId, {'Content-Type': 'application/json'});
+          profRes = await fetchImpl(`${DOT_BACKEND_API}/tbo?limit=25&include_room_preview=false`, {method: 'GET', headers: hdr, signal: AbortSignal.timeout(15_000)}).catch(() => null);
+        }
+      }
+      if (!profRes) { markAccountFailure(acc, {status: 502, message: 'Dot /tbo 连接失败'}); continue; }
+      if (profRes.status === 401) {
+        if (!creds.refreshToken) db.prepare("UPDATE dot_accounts SET state = 'expired', message = '登录已过期。' WHERE id = ?").run(acc.id);
+        continue;
+      }
+      if (!profRes.ok) { markAccountFailure(acc, {status: profRes.status, message: `Dot /tbo HTTP ${profRes.status}`}); continue; }
       const profJson = await profRes.json().catch(() => null);
       const list = (Array.isArray(profJson?.items) ? profJson.items : Array.isArray(profJson) ? profJson : [profJson].filter(Boolean))
         .map(x => x?.profile && typeof x.profile === 'object' ? x.profile : x)
@@ -883,7 +997,8 @@ export function createDotPool({db, secret = 'dot-secret', fetchImpl = globalThis
       };
 
       let lastText = '';
-      for (let step = 0; step < 50; step++) {
+      for (let step = 0; step < 90; step++) {
+        if (opts?.signal?.aborted) throw new HttpError(499, 'CLIENT_ABORT', '客户端已取消请求。');
         let pollRes = await fetchImpl(`${DOT_BACKEND_API}/messaging/rooms/${encodeURIComponent(roomId)}/messages${after}`, {method: 'GET', headers: hdr, signal: AbortSignal.timeout(15_000)}).catch(() => null);
         let poll = pollRes?.ok ? await pollRes.json().catch(() => null) : null;
         let items = Array.isArray(poll?.items) ? poll.items : [];

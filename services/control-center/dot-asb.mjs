@@ -245,7 +245,7 @@ function cleanCallId(raw) {
   return s || `call_${crypto.randomBytes(10).toString('hex')}`;
 }
 
-export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now, toolSettleMs = 200} = {}) {
+export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now, toolSettleMs = 200, streamIdleMs = 110_000, overallTimeoutMs = 420_000} = {}) {
   // 挂起的工具调用线程缓存：callId -> {threadId, turnId, accountRowId, requestId, toolMetaMap, answered, until}
   const parkedByCallId = new Map();
   const pruneParked = () => {
@@ -253,40 +253,75 @@ export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now
     for (const [k, v] of parkedByCallId) if (v.until <= t) parkedByCallId.delete(k);
     while (parkedByCallId.size > 128) parkedByCallId.delete(parkedByCallId.keys().next().value);
   };
+  const dropParkedThread = threadId => {
+    for (const [k, v] of parkedByCallId) if (v.threadId === threadId) parkedByCallId.delete(k);
+  };
 
-  async function callUnary(method, request, creds) {
-    const res = await fetchImpl(ASB_GRPC_URL, {
-      method: 'POST', headers: asbHeaders(creds),
-      body: JSON.stringify({method, request: request ?? {}}),
-      signal: AbortSignal.timeout(60_000),
-    });
-    const raw = await res.text().catch(() => '');
-    let json = null; try { json = raw ? JSON.parse(raw) : {}; } catch {}
-    if (!res.ok) {
-      const msg = json?.message || json?.error?.message || raw.slice(0, 220) || `HTTP ${res.status}`;
-      const st = res.status === 401 ? 401 : res.status === 429 ? 429 : 502;
-      const err = new HttpError(st, 'ASB_RPC', msg);
-      err.asbStatus = res.status;
-      if (st === 429) err.retryableAccount = true;
-      throw err;
+  function combineSignals(a, b) {
+    if (!a) return b;
+    if (!b) return a;
+    if (typeof AbortSignal.any === 'function') return AbortSignal.any([a, b]);
+    const c = new AbortController();
+    const onAbort = () => c.abort();
+    if (a.aborted || b.aborted) { c.abort(); return c.signal; }
+    a.addEventListener('abort', onAbort, {once: true});
+    b.addEventListener('abort', onAbort, {once: true});
+    return c.signal;
+  }
+
+  async function callUnary(method, request, creds, {signal = null, retries = 0} = {}) {
+    let lastErr = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      let res;
+      try {
+        res = await fetchImpl(ASB_GRPC_URL, {
+          method: 'POST', headers: asbHeaders(creds),
+          body: JSON.stringify({method, request: request ?? {}}),
+          signal: combineSignals(signal, AbortSignal.timeout(60_000)),
+        });
+      } catch (e) {
+        if (signal?.aborted) throw new HttpError(499, 'CLIENT_ABORT', '客户端已取消请求。');
+        const err = new HttpError(502, 'ASB_NET', e?.message || 'Dot 网络连接异常');
+        err.retryableAccount = true;
+        err.transientNet = true;
+        lastErr = err;
+        if (attempt < retries) { await new Promise(r => setTimeout(r, 300 * (attempt + 1))); continue; }
+        throw err;
+      }
+      const raw = await res.text().catch(() => '');
+      let json = null; try { json = raw ? JSON.parse(raw) : {}; } catch {}
+      if (!res.ok) {
+        const msg = json?.message || json?.error?.message || raw.slice(0, 220) || `HTTP ${res.status}`;
+        const st = res.status === 401 ? 401 : res.status === 429 ? 429 : res.status === 403 ? 403 : res.status === 404 ? 404 : 502;
+        const err = new HttpError(st, 'ASB_RPC', msg);
+        err.asbStatus = res.status;
+        if (st === 429 || st === 403 || st >= 500 || res.status === 408) err.retryableAccount = true;
+        lastErr = err;
+        if (attempt < retries && (res.status === 502 || res.status === 503 || res.status === 504)) {
+          await new Promise(r => setTimeout(r, 300 * (attempt + 1)));
+          continue;
+        }
+        throw err;
+      }
+      if (json && typeof json === 'object' && 'code' in json && json.code !== 0 && json.code !== 'OK' && 'message' in json && !('thread' in json) && !('data' in json)) {
+        const st = json.code === 16 ? 401 : json.code === 8 ? 429 : json.code === 7 ? 403 : json.code === 5 ? 404 : 502;
+        const err = new HttpError(st, 'ASB_RPC', String(json.message));
+        err.asbStatus = st;
+        if (st === 429 || st === 403 || st >= 500) err.retryableAccount = true;
+        throw err;
+      }
+      return json ?? {};
     }
-    if (json && typeof json === 'object' && 'code' in json && json.code !== 0 && json.code !== 'OK' && 'message' in json && !('thread' in json) && !('data' in json)) {
-      const st = json.code === 16 ? 401 : json.code === 8 ? 429 : json.code === 7 ? 403 : 502;
-      const err = new HttpError(st, 'ASB_RPC', String(json.message));
-      err.asbStatus = st;
-      if (st === 429) err.retryableAccount = true;
-      throw err;
-    }
-    return json ?? {};
+    throw lastErr;
   }
 
   async function listLiveModels(creds) {
-    const res = await callUnary(RPC.LIST_MODELS, {limit: 100}, creds);
+    const res = await callUnary(RPC.LIST_MODELS, {limit: 100}, creds, {retries: 1});
     const vals = Array.isArray(res?.data?.values) ? res.data.values : [];
     return vals.filter(m => m && !m.hidden && (m.id || m.model)).map(m => String(m.id || m.model));
   }
 
-  async function runTurnWithCreds(creds, accountRowId, body) {
+  async function runTurnWithCreds(creds, accountRowId, body, {onDelta = null, signal = null} = {}) {
     pruneParked();
     const reqModel = String(body?.model || 'dot/gpt-6.2-sol');
     const {wireModel, effortFromModel, tierFromModel} = parseDotModelSpec(reqModel);
@@ -295,7 +330,7 @@ export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now
     const {dynamicTools, toolMetaMap, toolHint} = normalizeDotDynamicTools(body?.tools, body?.tool_choice);
     const {developerInstructions, inputItems, trailingToolResults} = buildInputAndInstructions(body?.messages, toolHint);
 
-    // 1. 若客户端带回了 role="tool" 结果且命中挂起的云端线程，直接续跑同一个线程！
+    // 1. 若客户端带回了 role="tool" 结果且命中挂起的云端线程，优先原地续跑；若云端旧线程已被回收，自动降级新建线程重放上下文
     let parkedHit = null;
     if (trailingToolResults.length) {
       for (const tr of trailingToolResults) {
@@ -304,17 +339,7 @@ export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now
       }
     }
 
-    let threadId = null;
-    let turnId = '';
-    let activeMeta = toolMetaMap;
-    let answered = new Set();
-
-    if (parkedHit) {
-      threadId = parkedHit.threadId;
-      turnId = parkedHit.turnId;
-      activeMeta = parkedHit.toolMetaMap || toolMetaMap;
-      answered = parkedHit.answered;
-    } else {
+    const startFreshThread = async () => {
       const pwReq = {
         ephemeral: true,
         threadSource: 'aeon_child',
@@ -328,48 +353,102 @@ export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now
       if (serviceTier) pwReq.serviceTier = {string: serviceTier};
       if (dynamicTools.length) pwReq.dynamicTools = {values: dynamicTools};
       if (developerInstructions) pwReq.developerInstructions = developerInstructions;
-      const pw = await callUnary(RPC.PREWARM, pwReq, creds);
-      threadId = pw?.thread?.id;
-      if (!threadId) throw new HttpError(502, 'ASB_NO_THREAD', 'Dot 云端线程创建失败。');
-    }
+      const pw = await callUnary(RPC.PREWARM, pwReq, creds, {signal, retries: 1});
+      const tid = pw?.thread?.id;
+      if (!tid) {
+        const err = new HttpError(502, 'ASB_NO_THREAD', 'Dot 云端线程创建失败。');
+        err.retryableAccount = true;
+        throw err;
+      }
+      return tid;
+    };
 
-    const ctl = new AbortController();
-    const overallTimer = setTimeout(() => ctl.abort(), 300_000);
-    const attachRes = await fetchImpl(ASB_GRPC_URL, {
-      method: 'POST', headers: asbHeaders(creds, 'application/x-ndjson'),
-      body: JSON.stringify({method: RPC.ATTACH, request: {threadId}}),
-      signal: ctl.signal,
-    }).catch(e => { clearTimeout(overallTimer); throw new HttpError(502, 'ASB_ATTACH', e.message || 'Attach 失败'); });
-    if (!attachRes.ok || !attachRes.body) {
-      clearTimeout(overallTimer);
-      const txt = await attachRes.text().catch(() => '');
-      throw new HttpError(attachRes.status === 401 ? 401 : 502, 'ASB_ATTACH', txt.slice(0, 200) || `HTTP ${attachRes.status}`);
-    }
+    const openAttach = async (tid, ctl) => {
+      let attachRes;
+      try {
+        attachRes = await fetchImpl(ASB_GRPC_URL, {
+          method: 'POST', headers: asbHeaders(creds, 'application/x-ndjson'),
+          body: JSON.stringify({method: RPC.ATTACH, request: {threadId: tid}}),
+          signal: combineSignals(signal, ctl.signal),
+        });
+      } catch (e) {
+        if (signal?.aborted) throw new HttpError(499, 'CLIENT_ABORT', '客户端已取消请求。');
+        const err = new HttpError(502, 'ASB_ATTACH', e?.message || 'Attach 失败');
+        err.retryableAccount = true;
+        throw err;
+      }
+      if (!attachRes.ok || !attachRes.body) {
+        const txt = await attachRes.text().catch(() => '');
+        const st = attachRes.status === 401 ? 401 : attachRes.status === 429 ? 429 : attachRes.status === 404 ? 404 : 502;
+        const err = new HttpError(st, 'ASB_ATTACH', txt.slice(0, 200) || `HTTP ${attachRes.status}`);
+        err.asbStatus = attachRes.status;
+        if (st === 429 || st >= 500 || attachRes.status === 403) err.retryableAccount = true;
+        throw err;
+      }
+      return attachRes;
+    };
+
+    let threadId = null;
+    let turnId = '';
+    let activeMeta = toolMetaMap;
+    let answered = new Set();
+    let ctl = new AbortController();
+    let attachRes = null;
 
     if (parkedHit) {
-      for (const tr of trailingToolResults) {
-        const entry = parkedByCallId.get(tr.callId);
-        if (!entry || entry.threadId !== threadId) continue;
-        parkedByCallId.delete(tr.callId);
-        answered.add(entry.requestId);
-        const items = [{inputText: {text: String(tr.content || '').slice(0, 80_000)}}];
-        for (const img of tr.images || []) {
-          const u = img?.image?.image?.url;
-          if (u) items.push({inputImage: {imageUrl: u}});
+      threadId = parkedHit.threadId;
+      turnId = parkedHit.turnId;
+      activeMeta = parkedHit.toolMetaMap || toolMetaMap;
+      answered = parkedHit.answered;
+      try {
+        attachRes = await openAttach(threadId, ctl);
+        for (const tr of trailingToolResults) {
+          const entry = parkedByCallId.get(tr.callId);
+          if (!entry || entry.threadId !== threadId) continue;
+          parkedByCallId.delete(tr.callId);
+          answered.add(entry.requestId);
+          const items = [{inputText: {text: String(tr.content || '').slice(0, 80_000)}}];
+          for (const img of tr.images || []) {
+            const u = img?.image?.image?.url;
+            if (u) items.push({inputImage: {imageUrl: u}});
+          }
+          await callUnary(RPC.RESPOND_SERVER_REQUEST, {
+            threadId, requestId: String(entry.requestId),
+            result: {dynamicToolCallResponse: {contentItems: {values: items}, success: true}},
+          }, creds, {signal});
         }
-        await callUnary(RPC.RESPOND_SERVER_REQUEST, {
-          threadId, requestId: String(entry.requestId),
-          result: {dynamicToolCallResponse: {contentItems: {values: items}, success: true}},
-        }, creds);
+      } catch (e) {
+        // 挂起的云端线程已被 OpenAI 回收/失联（404/410/5xx）：清掉旧缓存并无缝切新线程重放完整对话与工具结果
+        if (e?.status === 401 || e?.status === 429 || signal?.aborted) {
+          ctl.abort();
+          throw e;
+        }
+        ctl.abort();
+        dropParkedThread(threadId);
+        parkedHit = null;
+        activeMeta = toolMetaMap;
+        answered = new Set();
+        turnId = '';
+        ctl = new AbortController();
       }
-    } else {
-      const addRes = await callUnary(RPC.ADD_USER_MESSAGE, {
-        threadId,
-        clientUserMessageId: crypto.randomUUID(),
-        input: {values: inputItems},
-        effort,
-      }, creds);
-      turnId = String(addRes?.turn?.id || '');
+    }
+
+    if (!parkedHit) {
+      threadId = await startFreshThread();
+      attachRes = await openAttach(threadId, ctl);
+      try {
+        const addRes = await callUnary(RPC.ADD_USER_MESSAGE, {
+          threadId,
+          clientUserMessageId: crypto.randomUUID(),
+          input: {values: inputItems},
+          effort,
+        }, creds, {signal});
+        turnId = String(addRes?.turn?.id || '');
+      } catch (e) {
+        ctl.abort();
+        try { await attachRes.body?.cancel?.(); } catch {}
+        throw e;
+      }
     }
 
     let text = '';
@@ -378,17 +457,50 @@ export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now
     const toolCalls = [];
     const seenReqIds = new Set();
     let parkedForTools = false;
+    let turnDone = false;
+    let emittedAny = false;
+    let idleTimedOut = false;
+    let overallTimedOut = false;
     let settleTimer = null;
+    let idleTimer = null;
     let streamError = null;
     const clearSettle = () => { if (settleTimer) { clearTimeout(settleTimer); settleTimer = null; } };
-
     const reader = attachRes.body.getReader();
     const dec = new TextDecoder('utf-8');
+    const abortStream = () => {
+      ctl.abort();
+      try { reader.cancel().catch(() => {}); } catch {}
+    };
+    const clearIdle = () => { if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; } };
+    const resetIdle = () => {
+      clearIdle();
+      if (streamIdleMs > 0) {
+        idleTimer = setTimeout(() => { idleTimedOut = true; abortStream(); }, streamIdleMs);
+      }
+    };
+    const overallTimer = setTimeout(() => { overallTimedOut = true; abortStream(); }, overallTimeoutMs);
+    const onExternalAbort = () => abortStream();
+    if (signal) {
+      if (signal.aborted) abortStream();
+      else signal.addEventListener('abort', onExternalAbort, {once: true});
+    }
+
+    const emitDelta = (type, delta) => {
+      if (!delta) return;
+      if (typeof onDelta === 'function') {
+        emittedAny = true;
+        onDelta({type, delta});
+      }
+    };
+
     let buf = '';
+    resetIdle();
     try {
       while (true) {
+        if (ctl.signal.aborted) break;
         const {done, value} = await reader.read();
-        if (done) break;
+        if (done || ctl.signal.aborted) break;
+        resetIdle();
         buf += dec.decode(value, {stream: true});
         let nl;
         while ((nl = buf.indexOf('\n')) >= 0) {
@@ -400,6 +512,7 @@ export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now
             const msg = String(env.error.message || 'Dot 流式错误');
             const st = env.error.code === 16 ? 401 : env.error.code === 8 ? 429 : 502;
             streamError = new HttpError(st, 'ASB_STREAM', msg);
+            if (st === 429 || st >= 500) streamError.retryableAccount = true;
             ctl.abort(); break;
           }
           const sr = env?.result?.serverRequest;
@@ -447,15 +560,30 @@ export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now
               const isLimit = /USAGE_LIMIT_EXCEEDED|RATE_LIMIT/i.test(info) || /out of credits|usage limit/i.test(msg);
               const isModel = /modelNotFound|not supported/i.test(`${ep.error?.additionalDetails || ''} ${msg}`);
               const err = new HttpError(isLimit ? 429 : isModel ? 404 : 502, isLimit ? 'DOT_QUOTA' : isModel ? 'DOT_MODEL' : 'ASB_TURN', msg);
-              err.retryableAccount = isLimit || isModel;
+              err.retryableAccount = true;
               streamError = err;
               ctl.abort(); break;
             }
           }
-          if (nt.itemReasoningSummaryTextDelta?.params?.delta) reasoning += nt.itemReasoningSummaryTextDelta.params.delta;
-          if (nt.itemReasoningTextDelta?.params?.delta) reasoning += nt.itemReasoningTextDelta.params.delta;
-          if (nt.itemAgentMessageDelta?.params?.delta) text += nt.itemAgentMessageDelta.params.delta;
-          if (!text && nt.itemCompleted?.params?.item?.agentMessage?.text) text = String(nt.itemCompleted.params.item.agentMessage.text);
+          if (nt.itemReasoningSummaryTextDelta?.params?.delta) {
+            const d = String(nt.itemReasoningSummaryTextDelta.params.delta);
+            reasoning += d;
+            emitDelta('reasoning', d);
+          }
+          if (nt.itemReasoningTextDelta?.params?.delta) {
+            const d = String(nt.itemReasoningTextDelta.params.delta);
+            reasoning += d;
+            emitDelta('reasoning', d);
+          }
+          if (nt.itemAgentMessageDelta?.params?.delta) {
+            const d = String(nt.itemAgentMessageDelta.params.delta);
+            text += d;
+            emitDelta('content', d);
+          }
+          if (!text && nt.itemCompleted?.params?.item?.agentMessage?.text) {
+            text = String(nt.itemCompleted.params.item.agentMessage.text);
+            emitDelta('content', text);
+          }
           if (nt.threadTokenUsageUpdated?.params?.tokenUsage?.last) {
             const l = nt.threadTokenUsageUpdated.params.tokenUsage.last;
             usage = {
@@ -467,11 +595,12 @@ export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now
           if (nt.turnCompleted?.params) {
             const tp = nt.turnCompleted.params;
             if (turnId && tp.turn?.id && tp.turn.id !== turnId) continue;
+            turnDone = true;
             if (tp.turn?.error?.message && !text && !toolCalls.length) {
               const msg = String(tp.turn.error.message);
               const isLimit = /out of credits|usage limit/i.test(msg);
               const err = new HttpError(isLimit ? 429 : 502, isLimit ? 'DOT_QUOTA' : 'ASB_TURN', msg);
-              err.retryableAccount = isLimit;
+              err.retryableAccount = true;
               streamError = err;
             }
             ctl.abort(); break;
@@ -479,14 +608,34 @@ export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now
         }
       }
     } catch (e) {
-      if (!ctl.signal.aborted) streamError = e;
+      if (!ctl.signal.aborted) {
+        const err = e instanceof HttpError ? e : new HttpError(502, 'ASB_READ', e?.message || 'Dot 流式读取中断');
+        err.retryableAccount = true;
+        streamError = err;
+      }
     } finally {
       clearSettle();
+      clearIdle();
       clearTimeout(overallTimer);
+      if (signal) signal.removeEventListener('abort', onExternalAbort);
       try { await reader.cancel(); } catch {}
     }
 
-    if (streamError) throw streamError;
+    if (signal?.aborted) {
+      const err = new HttpError(499, 'CLIENT_ABORT', '客户端已取消请求。');
+      err.streamCommitted = emittedAny;
+      throw err;
+    }
+    if (!streamError && (idleTimedOut || overallTimedOut) && !parkedForTools && !turnDone) {
+      const err = new HttpError(504, 'ASB_TIMEOUT', idleTimedOut ? `Dot 云端流静默超时 (${streamIdleMs}ms)` : `Dot 云端生成超时 (${overallTimeoutMs}ms)`);
+      err.retryableAccount = true;
+      err.streamCommitted = emittedAny;
+      throw err;
+    }
+    if (streamError) {
+      streamError.streamCommitted = emittedAny;
+      throw streamError;
+    }
 
     if (parkedForTools && toolCalls.length) {
       const until = now() + 10 * 60_000;
@@ -501,7 +650,15 @@ export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now
         object: 'chat.completion', created: Math.floor(now() / 1000), model: reqModel,
         choices: [{index: 0, message: msg, finish_reason: 'tool_calls'}],
         usage: usage || {prompt_tokens: 0, completion_tokens: 0, total_tokens: 0},
+        _streamed: emittedAny,
       };
+    }
+
+    if (!text.trim() && !reasoning.trim()) {
+      const err = new HttpError(502, 'ASB_EMPTY_TURN', turnDone ? 'Dot 本轮未返回正文内容。' : 'Dot 云端流提前断开且未输出内容。');
+      err.retryableAccount = true;
+      err.streamCommitted = emittedAny;
+      throw err;
     }
 
     const msg = {role: 'assistant', content: text.trim()};
@@ -511,6 +668,7 @@ export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now
       object: 'chat.completion', created: Math.floor(now() / 1000), model: reqModel,
       choices: [{index: 0, message: msg, finish_reason: 'stop'}],
       usage: usage || {prompt_tokens: 0, completion_tokens: text.length, total_tokens: text.length},
+      _streamed: emittedAny,
     };
   }
 
@@ -521,16 +679,23 @@ export function createDotAsbBridge({fetchImpl = globalThis.fetch, now = Date.now
     if (Number.isInteger(body?.n) && body.n >= 1 && body.n <= 4) payload.n = body.n;
     if (typeof body?.size === 'string' && body.size.trim()) payload.size = body.size.trim();
     if (typeof body?.quality === 'string' && ['low', 'medium', 'high', 'auto'].includes(body.quality.toLowerCase())) payload.quality = body.quality.toLowerCase();
-    const res = await fetchImpl(CODEX_IMAGES_GEN_URL, {
-      method: 'POST', headers: asbHeaders(creds), body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(180_000),
-    });
+    let res;
+    try {
+      res = await fetchImpl(CODEX_IMAGES_GEN_URL, {
+        method: 'POST', headers: asbHeaders(creds), body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(180_000),
+      });
+    } catch (e) {
+      const err = new HttpError(502, 'DOT_IMAGE_NET', e?.message || 'Dot 生图连接失败');
+      err.retryableAccount = true;
+      throw err;
+    }
     const text = await res.text().catch(() => '');
     let json = null; try { json = JSON.parse(text); } catch {}
     if (!res.ok) {
       const msg = json?.error?.message || text.slice(0, 200) || `HTTP ${res.status}`;
       const err = new HttpError(res.status === 401 ? 401 : res.status === 429 ? 429 : 502, 'DOT_IMAGE', msg);
-      err.retryableAccount = res.status === 401 || res.status === 429;
+      err.retryableAccount = res.status === 401 || res.status === 429 || res.status === 403 || res.status >= 500;
       throw err;
     }
     return json;

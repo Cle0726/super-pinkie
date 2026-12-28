@@ -634,19 +634,76 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
         }
         if (sub === 'chat/completions' && req.method === 'POST') {
           const reqBody = await readBody(req, 12_582_912);
-          const out = await bridge.pool.chatOpenAI(reqBody);
-          if (reqBody?.stream === true) {
+          const wantStream = reqBody?.stream === true;
+          const reqCtl = new AbortController();
+          const onClose = () => { if (!res.writableEnded) reqCtl.abort(); };
+          res.on('close', onClose);
+          const streamId = `chatcmpl-${bridge.owner}-${crypto.randomBytes(8).toString('hex')}`;
+          const streamCreated = Math.floor(now() / 1000);
+          const streamModel = String(reqBody?.model || bridge.models[0] || '');
+          let headersSent = false;
+          let pingTimer = null;
+          const ensureStreamHeaders = () => {
+            if (headersSent || res.writableEnded || res.destroyed) return;
+            headersSent = true;
+            res.writeHead(200, {
+              'Content-Type': 'text/event-stream; charset=utf-8',
+              'Cache-Control': 'no-store',
+              Connection: 'keep-alive',
+              'X-Accel-Buffering': 'no',
+            });
+            res.write(`data: ${JSON.stringify({id: streamId, object: 'chat.completion.chunk', created: streamCreated, model: streamModel, choices: [{index: 0, delta: {role: 'assistant', content: ''}, finish_reason: null}]})}\n\n`);
+            pingTimer = setInterval(() => {
+              if (!res.writableEnded && !res.destroyed) { try { res.write(': ping\n\n'); } catch {} }
+            }, 10_000);
+          };
+          const onDelta = wantStream ? ({type, delta}) => {
+            if (!delta || res.writableEnded || res.destroyed) return;
+            ensureStreamHeaders();
+            const deltaObj = type === 'reasoning' ? {reasoning_content: delta} : {content: delta};
+            try {
+              res.write(`data: ${JSON.stringify({id: streamId, object: 'chat.completion.chunk', created: streamCreated, model: streamModel, choices: [{index: 0, delta: deltaObj, finish_reason: null}]})}\n\n`);
+            } catch {}
+          } : null;
+
+          let out;
+          try {
+            out = await bridge.pool.chatOpenAI(reqBody, {onDelta, signal: reqCtl.signal});
+          } catch (err) {
+            if (pingTimer) clearInterval(pingTimer);
+            res.off('close', onClose);
+            if (headersSent) {
+              if (!res.writableEnded && !res.destroyed) {
+                try { res.write(`data: ${JSON.stringify({error: {message: err?.message || '上游流中断', type: 'bridge_stream_error'}})}\n\n`); } catch {}
+                try { res.end('data: [DONE]\n\n'); } catch {}
+              }
+              return;
+            }
+            throw err;
+          } finally {
+            if (pingTimer) clearInterval(pingTimer);
+            res.off('close', onClose);
+          }
+
+          if (wantStream) {
+            if (res.writableEnded || res.destroyed) return;
             const msg = out?.choices?.[0]?.message || {};
             const content = typeof msg.content === 'string' ? msg.content : '';
             const reasoning = typeof msg.reasoning_content === 'string' ? msg.reasoning_content : '';
             const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
             const images = Array.isArray(msg.images) ? msg.images : [];
             const finishReason = out?.choices?.[0]?.finish_reason || (toolCalls.length ? 'tool_calls' : 'stop');
-            const base = {id: out.id, object: 'chat.completion.chunk', created: out.created, model: out.model};
-            res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive'});
-            res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {role: 'assistant', content: ''}, finish_reason: null}]})}\n\n`);
-            if (reasoning) res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {reasoning_content: reasoning}, finish_reason: null}]})}\n\n`);
-            if (content || images.length) res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {...(content ? {content} : {}), ...(images.length ? {images} : {})}, finish_reason: null}]})}\n\n`);
+            const base = headersSent
+              ? {id: streamId, object: 'chat.completion.chunk', created: streamCreated, model: out.model || streamModel}
+              : {id: out.id, object: 'chat.completion.chunk', created: out.created, model: out.model};
+            if (!headersSent) {
+              res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no'});
+              res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {role: 'assistant', content: ''}, finish_reason: null}]})}\n\n`);
+              if (reasoning) res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {reasoning_content: reasoning}, finish_reason: null}]})}\n\n`);
+              if (content || images.length) res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {...(content ? {content} : {}), ...(images.length ? {images} : {})}, finish_reason: null}]})}\n\n`);
+            } else if (images.length) {
+              res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {images}, finish_reason: null}]})}\n\n`);
+            }
             if (toolCalls.length) {
               res.write(`data: ${JSON.stringify({...base, choices: [{index: 0, delta: {tool_calls: toolCalls.map((tc, index) => ({index, id: tc.id, type: tc.type || 'function', function: {name: tc.function?.name || '', arguments: tc.function?.arguments || '{}'}}))}, finish_reason: null}]})}\n\n`);
             }
