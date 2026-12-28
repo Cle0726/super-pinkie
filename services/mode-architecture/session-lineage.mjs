@@ -568,7 +568,7 @@ export class SessionLineage {
         throw error;
       }
     }
-    if (binding) await this.access.rpc('pinkie.project.bind', {key, path: binding.root, name: binding.name});
+    if (binding) await this.access.rpc('pinkie.project.bind', {key, ...await (this.childFolder?.(parentKey, key, binding) ?? {path: binding.root, name: binding.name})});
     const startRun = 'pinkie-child-start-' + nowId(key);
     // 带角色派活：先固化这一单的角色卡快照和哈希，再发第一条消息，保证中途改卡不影响正在跑的会话（PLAN 3.5 / R1-14）。
     if (request.metreRole && request._roleCard) {
