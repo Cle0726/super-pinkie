@@ -84,7 +84,8 @@ def wait(match, what, seconds=60, scroll=False):
         time.sleep(1)
     shot('failed')
     print('页面上有：', [label(n) for n in nodes() if label(n)])
-    print('闪退记录：', adb('logcat', '-d', '-b', 'crash', '-t', '80', check=False)[-6000:])
+    crash = adb('logcat', '-d', '-b', 'crash', '-v', 'raw', check=False).splitlines()
+    print('闪退记录：', *[n for i, n in enumerate(crash) if i < 25 or 'ai.openclaw' in n or 'Exception' in n or 'Error' in n or n.startswith('Caused')][:70], sep='\n')
     print(adb('logcat', '-d', '-t', '150', '*:W', check=False)[-6000:])
     raise SystemExit(f'没等到：{what}')
 
