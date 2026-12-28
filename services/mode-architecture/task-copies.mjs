@@ -106,6 +106,7 @@ export class TaskCopies {
     this.claims = new Map();
     this.merging = new Map();
     this.queue = Promise.resolve();
+    this.mergeQueue = Promise.resolve();
   }
 
   load() {
@@ -176,7 +177,8 @@ export class TaskCopies {
     const worktree = await this.rpc('worktrees.create', {repoRoot: top, name, baseRef: 'HEAD'});
     try {
       const copy = fs.realpathSync(worktree.path);
-      const stash = await text(top, ['stash', 'create']);
+      // stash create 要有作者名；这个提交只是搬改动用的，不进任何分支。
+      const stash = await text(top, ['-c', 'user.name=pinkie', '-c', 'user.email=pinkie@localhost', 'stash', 'create']);
       if (stash) await runGit(copy, ['stash', 'apply', stash]);
       for (const file of untracked) {
         const target = path.join(copy, file);
@@ -209,7 +211,8 @@ export class TaskCopies {
   finish(key, success) {
     this.claims.delete(key);
     if (!this.record(key)) return undefined;
-    const run = (this.merging.get(key) || Promise.resolve()).then(async () => {
+    // 合并一个一个来：两个副本同时改同一个文件时，后合的要看得见先合的。
+    const run = this.mergeQueue.then(async () => {
       const record = this.record(key);
       if (!record) return;
       if (!success) { this.save(key, {...record, pending: {failed: true}}); return; }
@@ -222,6 +225,7 @@ export class TaskCopies {
           pending: result.files ? {merged: true, files: result.files} : null});
       } else this.save(key, {...record, mergedAt: 0, pending: {conflicts: result.conflicts.slice(0, 20), error: result.error}});
     }).catch(error => this.log(`合回项目出错：${String(error?.message || error).slice(0, 200)}`));
+    this.mergeQueue = run;
     this.merging.set(key, run);
     return run;
   }

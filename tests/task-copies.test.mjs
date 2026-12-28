@@ -125,6 +125,21 @@ test('a clash leaves every project file untouched and says where the copy is', a
   assert.ok(note.includes(JSON.stringify(copies.record(SECOND).copy)));
 });
 
+test('copies finishing together are merged one after another, without a git identity', async t => {
+  const {project, copies, start} = setup(t);
+  git(project, 'config', '--unset', 'user.name');
+  git(project, 'config', '--unset', 'user.email');
+  write(project, 'gone.txt', 'edited, not committed\n');
+  const third = 'agent:project:pinkie-child:third';
+  await start(FIRST);
+  const one = await start(SECOND), two = await start(third);
+  assert.equal(read(one.path, 'gone.txt'), 'edited, not committed\n');
+  write(one.path, 'a.txt', lines('one', '2', '3', '4', '5', '6', '7', '8', '9'));
+  write(two.path, 'a.txt', lines('1', '2', '3', '4', '5', '6', '7', '8', 'two'));
+  await Promise.all([copies.finish(SECOND, true), copies.finish(third, true)]);
+  assert.equal(read(project, 'a.txt'), lines('one', '2', '3', '4', '5', '6', '7', '8', 'two'));
+});
+
 test('a task that did not finish is not merged', async t => {
   const {project, copies, start} = setup(t);
   await start(FIRST);
