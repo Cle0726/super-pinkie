@@ -1,5 +1,5 @@
 // 假模型：decide({said, called, messages}) 决定说什么（{text}）、调哪个工具（{tool, args}）、一段一段慢慢说（{pieces, everyMs}）或卡住不回（{hang}）。
-const flat = content => typeof content === 'string' ? content : (content || []).map(part => part.text || '').join('\n');
+export const flat = content => typeof content === 'string' ? content : (content || []).map(part => part.text || '').join('\n');
 export async function replyAsModel(body, res, decide) {
   const messages = body.messages || [], at = messages.findLastIndex(item => item.role === 'user');
   const got = await decide({said: flat(messages[at]?.content), called: messages.slice(at + 1).filter(item => item.role === 'tool').length, messages});

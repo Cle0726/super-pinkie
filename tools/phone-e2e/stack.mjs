@@ -16,7 +16,7 @@ import {createRequire} from 'node:module';
 import {execFile, spawn, spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {crc32, deflateSync} from 'node:zlib';
-import {replyAsModel} from './fake-model.mjs';
+import {flat, replyAsModel} from './fake-model.mjs';
 import {createLinkServer, createRelay, openStore} from '../../services/cloud-link/server.mjs';
 
 const args = Object.fromEntries(process.argv.slice(2).join(' ').split('--').filter(Boolean).map(part => part.trim().split(' ')));
@@ -28,7 +28,22 @@ const freePort = async () => { const probe = net.createServer(), port = await li
 const PASSWORD = 'e2e-password';
 
 // 假模型：交作品时发确认卡；用电脑时一下一下慢慢点，让手机上来得及看到小窗口。
-async function answer({said, called}) {
+async function answer({said, called, messages}) {
+  // 假账号假话：记下每次问模型的最后一句，查是哪一轮在回。
+  console.log('[model]', called, JSON.stringify(said.slice(-160)));
+  // 子聊天：真的调 phone_room，把它返回的链接写进回答。
+  const linkOf = () => { try { const got = JSON.parse(flat(messages.at(-1).content)); return (got.room || got.rooms?.[0])?.link; } catch { return ''; } };
+  // 电脑端的交付核对会追一轮重写：原样交回草稿，免得子聊天的最近一句变成“知道了”。
+  const draft = said.match(/上一版最终回复草稿：<<<([\s\S]*?)>>>/);
+  if (draft) return {text: draft[1]};
+  const newRoom = said.includes('new room') ? '港赛' : said.includes('homework room') ? '作业' : '';
+  if (newRoom) return called ? {text: `开好了：\n\n${linkOf()}\n\n这件事在里面单独聊。`} : {tool: 'phone_room', args: {action: 'open', title: newRoom, about: `${newRoom}的事`}};
+  if (said.includes('room progress')) {
+    if (!called) return {tool: 'phone_room', args: {action: 'list'}};
+    const rooms = JSON.parse(flat(messages.at(-1).content)).rooms;
+    return {text: `现在有这些：\n\n${rooms.map(room => `- ${room.link}：${{working: '正在干活', waiting: '等你确认', failed: '没做成', idle: '停着'}[room.state]}`).join('\n')}`};
+  }
+  if (said.includes('work slowly')) { await new Promise(resolve => setTimeout(resolve, 5000)); return {pieces: ['第一步，看题目。', '第二步，列提纲。', '第三步，找资料。', '第四步，写初稿。'], everyMs: 6000}; }
   if (said.includes('【每日早报】')) return {text: '早上的三件事。\n1. 带好作业和课本。\n2. 整理实验记录，补上数据表。\n3. 午休时确认社团的报名表。'};
   if (said.includes('submit my work')) return called ? {text: '已经发到你手机上了，等你点头。'} : {tool: 'phone_card', args: {title: '把作品发给组委会', body: '您好，附件是参赛作品，请查收。', details: [{label: '收件人', value: 'contest@example.com'}, {label: '附件', value: '作品.pdf'}], editable: true, action: '发送'}};
   if (said.includes('我的选择：视频')) return {text: '那就先做视频。'};

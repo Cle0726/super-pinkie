@@ -52,6 +52,9 @@ def finish_clip(clip):
 
 
 def nodes():
+    # 录屏时界面一直在动，dump 常常失败；删掉上一份，别拿旧界面当现在的。
+    if RECORD:
+        adb('shell', 'rm', '-f', '/sdcard/ui.xml', check=False)
     adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml', check=False)
     raw = adb('exec-out', 'cat', '/sdcard/ui.xml', check=False)
     try:
@@ -92,6 +95,7 @@ def wait(match, what, seconds=60, scroll=False):
     crash = adb('logcat', '-d', '-b', 'crash', '-v', 'raw', check=False).splitlines()
     print('闪退记录：', *[n for i, n in enumerate(crash) if i < 25 or 'ai.openclaw' in n or 'Exception' in n or 'Error' in n or n.startswith('Caused')][:70], sep='\n')
     print(adb('logcat', '-d', '-t', '150', '*:W', check=False)[-6000:])
+    print('进程事件：', adb('logcat', '-d', '-b', 'events', '-s', 'am_crash', 'am_proc_died', 'am_kill', 'wm_finish_activity', check=False)[-3000:])
     raise SystemExit(f'没等到：{what}')
 
 
@@ -101,12 +105,23 @@ def tap(node, fx=.5, fy=.5):
     time.sleep(.6)
 
 
-def fill(field, value):
+def typed(value):
+    # 录屏时模拟器慢，输入法还没把字送完就点下一步会丢尾巴：等框里是整句再走（等不到也照旧往下）。
+    end = time.time() + 20
+    while time.time() < end:
+        if any(n.get('class') == 'android.widget.EditText' and n.get('text') == value for n in nodes()):
+            return
+        time.sleep(.3)
+
+
+def fill(field, value, whole=False):
     # 输入框里的提示文字和框是父子节点，点提示文字就能聚焦。
     tap(wait(f'^{field}$', field, scroll=True))
     # 设备上的 shell 会按空格拆参数，input 用 %s 表示空格。
     adb('shell', 'input', 'text', value.replace(' ', '%s'))
-    if RECORD:
+    if whole:
+        typed(value)
+    elif RECORD:
         time.sleep(1.5)
     adb('shell', 'input', 'keyevent', 'KEYCODE_ESCAPE')
     time.sleep(.5)
@@ -150,7 +165,7 @@ def launch():
 
 
 def say(words):
-    fill('(?:让碧琪做点什么|让 Pinkie 做点什么)', words)
+    fill('(?:让碧琪做点什么|让 Pinkie 做点什么)', words, whole=True)
     press('发送')
 
 
@@ -158,6 +173,100 @@ if COMPACT:
     width = int(re.findall(r'(\d+)x\d+', adb('shell', 'wm', 'size'))[-1])
     adb('shell', 'wm', 'density', str(round(width * 160 / 360)))
     adb('shell', 'settings', 'put', 'system', 'font_scale', '1.3')
+def say_in_room(words):
+    # 子聊天里不能按 ESC：键盘没弹出时它等于返回，会退回主对话。
+    tap(wait('^(?:让碧琪做点什么|让 Pinkie 做点什么)$', '输入框'))
+    adb('shell', 'input', 'text', words.replace(' ', '%s'))
+    typed(words)
+    press('发送')
+
+
+def touch(kind, x, y):
+    adb('shell', 'input', 'motionevent', kind, str(x), str(y))
+
+
+def hold(node):
+    x0, y0, x1, y1 = box(node)
+    x, y = str((x0 + x1) // 2), str((y0 + y1) // 2)
+    adb('shell', 'input', 'swipe', x, y, x, y, '900')
+    time.sleep(.8)
+
+
+def drawer():
+    press('子聊天'); wait('^主对话$', '子聊天列表'); time.sleep(.8)
+
+
+def to_main():
+    press('‹ 主对话(?: · .*)?'); wait('^电脑在线$', '回到主对话')
+
+
+def row(name):
+    return wait(f'^{name}(，有新回答)?$', f'子聊天 {name}')
+
+
+def rooms_tour():
+    # 手势导航下，从左缘拖出去就是跟手的返回。
+    adb('shell', 'cmd', 'overlay', 'enable', 'com.android.internal.systemui.navbar.gestural', check=False)
+    time.sleep(3)
+    clip = start_clip('04-rooms')
+    drawer(); time.sleep(1); shot('r0-empty'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
+    say('new room')
+    wait('^.港赛$', '回答里的子聊天链接', 60); time.sleep(1); shot('r1-main-link')
+    press('.港赛'); wait('^‹ 主对话', '从正文链接进子聊天'); time.sleep(1); shot('r2-room')
+    say_in_room('work slowly')
+    # 等待提示只在前 5 秒；录屏时读一次界面就要好几秒，直接截图，录屏里看。
+    time.sleep(1.5)
+    shot('r3-waiting')
+    wait('写初稿', '子聊天里出回答', 60); time.sleep(1); shot('r4-answered')
+    until(lambda: has('发送') and not has('停止'), '回答写完，停止键变回发送键', 90); shot('r4b-done')
+    # 拖到一半又拖回去：还在子聊天里。
+    touch('DOWN', 2, 1200)
+    for x in (120, 300, 520):
+        touch('MOVE', x, 1200)
+    shot('r5-half-back')
+    for x in (300, 80, 2):
+        touch('MOVE', x, 1200)
+    touch('UP', 2, 1200); time.sleep(1)
+    wait('^‹ 主对话', '打断以后还在子聊天'); print('✓ 返回手势能打断')
+    adb('shell', 'input', 'swipe', '2', '1200', '900', '1200', '350')
+    wait('^电脑在线$', '边缘滑动回主对话'); shot('r6-back'); print('✓ 子聊天：链接进去、等回答、滑回来')
+    finish_clip(clip)
+
+    clip = start_clip('05-two-rooms')
+    say('homework room')
+    wait('^.作业$', '第二个子聊天', 60); press('.作业'); wait('^‹ 主对话', '从链接进子聊天')
+    say_in_room('work slowly'); to_main()
+    drawer(); tap(row('港赛')); wait('^‹ 主对话', '进港赛'); say_in_room('work slowly'); to_main()
+    drawer(); wait('^在干活$', '列表里看得出在干活'); shot('r7-two-working')
+    working = sum(label(n) == '在干活' for n in nodes())
+    print(f'列表里同时在干活的：{working}')
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
+    say('room progress')
+    wait('现在有这些', '主对话问进展', 60); time.sleep(1); shot('r8-progress')
+    time.sleep(20); drawer(); time.sleep(6); shot('r9-unread'); print('✓ 两个子聊天同时跑，主对话问得到进展')
+    finish_clip(clip)
+
+    clip = start_clip('06-list')
+    press('＋ 开一个子聊天'); wait('^名字$', '起名字'); time.sleep(1.5); shot('r10-naming')
+    type_in('名字', 'trip'); typed('trip'); press('创建'); wait('^‹ 主对话', '建好直接进去'); time.sleep(1); shot('r11-created')
+    press('帮我理一下下一步'); wait('知道了', '点开场就发出去、有回答', 60); shot('r11b-opened')
+    to_main(); drawer()
+    press('搜索'); time.sleep(.8); type_in('搜索', 'trip'); typed('trip'); wait('^trip$', '搜得到'); shot('r12-search'); press('取消'); time.sleep(.8)
+    hold(row('trip')); wait('^改名$', '长按出操作'); shot('r13-actions')
+    press('改名'); time.sleep(.8); key('KEYCODE_MOVE_END'); key('KEYCODE_DEL', 24); adb('shell', 'input', 'text', 'travel'); typed('travel'); press('保存')
+    row('travel'); print('✓ 改名')
+    hold(row('travel')); press('归档'); wait('^已归档 · 1', '归档收在底部'); time.sleep(.8); shot('r14-archived')
+    press('已归档 · 1.*'); hold(row('travel')); press('恢复'); time.sleep(1.5); row('travel'); print('✓ 归档和恢复')
+    hold(row('travel')); press('删除'); wait('删除后找不回来', '删除要确认'); shot('r15-delete'); press('删除')
+    until(lambda: not has('travel'), '删掉以后从列表消失'); shot('r16-deleted'); print('✓ 删除')
+    press('studio'); wait('^退出登录$', '账号栏长出菜单', scroll=True); time.sleep(1); shot('r17-account')
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); wait('^电脑在线$', '关掉列表')
+    finish_clip(clip)
+    adb('shell', 'cmd', 'overlay', 'enable', 'com.android.internal.systemui.navbar.threebutton', check=False)
+    time.sleep(3)
+
+
 adb('install', '-r', '-g', apk)
 adb('shell', 'settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '0', check=False)
 adb('logcat', '-c', check=False)
@@ -230,6 +339,16 @@ else:
     launch()  # 没有注册入口的版本，重开一次清掉刚才填错的
 fill(ACCOUNT, 'studio'); fill('密码', 'e2e-password'); press('登录')
 wait('^电脑在线$', '登录以后自己连上电脑', 90); time.sleep(2); shot('2-home'); print('✓ 登录就连上了电脑，没有配对这一步')
+
+rooms_tour()
+# 三键导航下从账号栏退出，必须回到登录页；进程和崩溃记录一并留下。
+before = adb('shell', 'pidof', HOME.split('/')[0], check=False).strip()
+drawer(); press('studio'); press('退出登录', scroll=True); time.sleep(1); shot('r18-signout-ask')
+press('确认退出', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); time.sleep(2); shot('r19-signed-out')
+print('退出前后的进程号：', before, adb('shell', 'pidof', HOME.split('/')[0], check=False).strip())
+print('崩溃记录：', adb('logcat', '-d', '-b', 'crash', check=False)[-4000:] or '（空）')
+print('✓ 退出登录')
+raise SystemExit(0)
 
 def menu():
     press('菜单')
@@ -477,7 +596,7 @@ def todo_tour():
         print('✗ 下拉一次没缩回待办页'); shot('25-todos-pull-failed')
         adb('shell', 'input', 'swipe', '700', '230', '700', '2200', '900'); time.sleep(3)
     wait('^电脑在线$', '下拉缩回首页')
-    press('菜单'); press('待办'); wait('^Math homework$', '再进来还在'); time.sleep(1); press('返回'); time.sleep(1.5)
+    menu(); press('待办', scroll=True); wait('^Math homework$', '再进来还在'); time.sleep(1); press('返回'); time.sleep(1.5)
     finish_clip(clip)
     print('✓ 待办：空、记、做完撤销、改删撤销、缩回')
 
@@ -685,6 +804,13 @@ wait('^电脑在线$', '服务器恢复后 40 秒内手机自己连回电脑', 4
 wait('最后一句', '断线前的对话还在', 30); shot('7d-back')
 say('are you back'); wait('我回来了', '连回以后接着能用', 60); print('✓ 连回以后接着能用')
 wait('碧琪到啦', '手机上看到的自称换成了碧琪', 10); print('✓ 手机上看到的自称是碧琪')
+
+
+# 还没带子聊天的安卓端没有这个键，跳过这一段。
+if not has('子聊天'):
+    print('· 这个版本的安卓端没有子聊天')
+elif not RECORD:
+    rooms_tour()
 
 launch()
 wait('^电脑在线$', '重开 App 自动连回', 90); time.sleep(2); shot('8-reopened'); print('✓ 重开 App 直接就能用')

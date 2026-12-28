@@ -98,23 +98,42 @@ html[data-theme-mode="dark"] #pinkie-account-gate .pinkie-gate__drop {
 #pinkie-account-gate .pinkie-gate__cover { display: grid; justify-items: center; gap: 22px; padding-right: 10%; }
 #pinkie-account-gate .pinkie-gate__wordmark { white-space: nowrap; font: 400 clamp(50px, 6.2vw, 86px)/1 var(--display); letter-spacing: -0.06em; }
 #pinkie-account-gate .pinkie-gate__wordmark i { color: var(--rose); font-style: italic; letter-spacing: -0.05em; }
-#pinkie-account-gate .pinkie-gate__art { width: min(88%, 380px, 46vh); position: relative; }
-#pinkie-account-gate .pinkie-gate__cover img { display: block; width: 100%; height: auto; filter: contrast(1.06); mix-blend-mode: multiply; }
-#pinkie-account-gate .pinkie-gate__cover .pinkie-gate__desk,
-#pinkie-account-gate[data-view="login"] .pinkie-gate__cover .pinkie-gate__letter,
-#pinkie-account-gate[data-view="done"] .pinkie-gate__cover .pinkie-gate__letter { display: none; }
-#pinkie-account-gate[data-view="login"] .pinkie-gate__cover .pinkie-gate__desk,
-#pinkie-account-gate[data-view="done"] .pinkie-gate__cover .pinkie-gate__desk { display: block; }
-#pinkie-account-gate .pinkie-gate__glow { display: none; }
-#pinkie-account-gate[data-view="login"] .pinkie-gate__glow,
-#pinkie-account-gate[data-view="done"] .pinkie-gate__glow {
-  display: block; position: absolute; left: 49%; top: 7%; width: 47%; height: 36%;
-  background: radial-gradient(ellipse, rgba(255, 249, 206, 0.8) 1%, rgba(255, 195, 79, 0.33) 28%, transparent 68%);
-  mix-blend-mode: screen; pointer-events: none;
+/* 只有这个伪元素绘制插画。切换视图时同时替换日夜图，只有日夜比例参与过渡。 */
+@property --pinkie-gate-night {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
 }
-html[data-pinkie-night] #pinkie-account-gate .pinkie-gate__cover img,
-html[data-theme-mode="dark"] #pinkie-account-gate .pinkie-gate__cover img {
-  filter: contrast(1.04) invert(1) hue-rotate(178deg) saturate(110%); mix-blend-mode: screen;
+#pinkie-account-gate .pinkie-gate__art { width: min(88%, 380px, 46vh); aspect-ratio: 1; position: relative; }
+#pinkie-account-gate .pinkie-gate__art[data-scene="desk"] { --day-art: var(--desk-day); --night-art: var(--desk-night); }
+#pinkie-account-gate .pinkie-gate__art[data-scene="letter"] { --day-art: var(--letter-day); --night-art: var(--letter-night); }
+#pinkie-account-gate .pinkie-gate__art::before {
+  content: ""; position: absolute; inset: 0;
+  --pinkie-gate-night: 0;
+  --still-art: var(--day-art);
+  background: var(--still-art) center / contain no-repeat;
+  filter: drop-shadow(0 7px 7px rgba(96, 52, 32, 0.16));
+}
+html:is([data-pinkie-night], [data-theme-mode="dark"]) #pinkie-account-gate .pinkie-gate__art::before {
+  --pinkie-gate-night: 1;
+  --still-art: var(--night-art);
+  filter: drop-shadow(0 9px 9px rgba(9, 3, 13, 0.48));
+}
+@supports (background-image: -webkit-cross-fade(url("a"), url("b"), 0.5)) {
+  #pinkie-account-gate .pinkie-gate__art::before {
+    background-image: -webkit-cross-fade(var(--day-art), var(--night-art), var(--pinkie-gate-night));
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__art::before {
+      transition: --pinkie-gate-night 320ms ease, filter 320ms ease;
+    }
+  }
+}
+#pinkie-account-gate .pinkie-gate__glow { display: none; }
+#pinkie-account-gate .pinkie-gate__art[data-scene="desk"] .pinkie-gate__glow {
+  display: block; position: absolute; left: 51%; top: 13%; width: 42%; height: 24%;
+  background: radial-gradient(ellipse, rgba(255, 249, 206, 0.64), rgba(255, 195, 79, 0.24) 32%, transparent 70%);
+  pointer-events: none;
 }
 #pinkie-account-gate .pinkie-gate__dust { position: absolute; inset: 0; pointer-events: none; }
 #pinkie-account-gate .pinkie-gate__dust i {
@@ -131,16 +150,18 @@ html[data-theme-mode="dark"] #pinkie-account-gate .pinkie-gate__dust i { backgro
 #pinkie-account-gate .pinkie-gate__dust i:nth-child(6) { right: 6%; bottom: 6%; transform: scale(0.45); }
 #pinkie-account-gate .pinkie-gate__dust i:nth-child(7) { left: 25%; bottom: 2%; transform: scale(0.65); }
 
-html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__haze { animation: pinkieGateLight 16s ease-in-out infinite alternate; }
-html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__letter { animation: pinkieGateFloat 8s ease-in-out infinite; }
-html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__glow { animation: pinkieGateTwinkle 5s ease-in-out infinite alternate; }
-html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__dust i { animation: pinkieGateTwinkle 3.5s ease-in-out infinite alternate; }
-html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__dust i:nth-child(even) { animation-delay: -2.8s; }
-html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__dust i:nth-child(3n) { animation-delay: -1.4s; }
-html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:is(:has(input:focus), [data-paused]) .pinkie-gate__haze,
-html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:is(:has(input:focus), [data-paused]) .pinkie-gate__letter,
-html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:is(:has(input:focus), [data-paused]) .pinkie-gate__glow,
-html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:is(:has(input:focus), [data-paused]) .pinkie-gate__dust i { animation-play-state: paused; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__haze { animation: pinkieGateLight 16s ease-in-out infinite alternate; }
+  html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__art[data-scene="letter"]::before { animation: pinkieGateFloat 8s ease-in-out infinite; }
+  html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__glow { animation: pinkieGateTwinkle 5s ease-in-out infinite alternate; }
+  html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__dust i { animation: pinkieGateTwinkle 3.5s ease-in-out infinite alternate; }
+  html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__dust i:nth-child(even) { animation-delay: -2.8s; }
+  html:not([data-pinkie-reduce-motion]) #pinkie-account-gate .pinkie-gate__dust i:nth-child(3n) { animation-delay: -1.4s; }
+  html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:is(:has(input:focus), [data-paused]) .pinkie-gate__haze,
+  html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:is(:has(input:focus), [data-paused]) .pinkie-gate__art[data-scene="letter"]::before,
+  html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:is(:has(input:focus), [data-paused]) .pinkie-gate__glow,
+  html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:is(:has(input:focus), [data-paused]) .pinkie-gate__dust i { animation-play-state: paused; }
+}
 @keyframes pinkieGateLight { to { transform: scale(1.16) translate(3%, 2%); opacity: 0.7; } }
 @keyframes pinkieGateFloat { 50% { translate: 0 -7px; rotate: -1.5deg; } }
 @keyframes pinkieGateTwinkle { 0% { opacity: 0.25; transform: translateY(3px) scale(0.7); } 100% { opacity: 1; transform: translateY(-3px) scale(1.04); } }
@@ -238,10 +259,6 @@ html:not([data-pinkie-reduce-motion]) #pinkie-account-gate:is(:has(input:focus),
 }
 html[data-pinkie-reduce-motion] #pinkie-account-gate .pinkie-gate__primary { transition: none; }
 @media (prefers-reduced-motion: reduce) {
-  #pinkie-account-gate .pinkie-gate__haze,
-  #pinkie-account-gate .pinkie-gate__letter,
-  #pinkie-account-gate .pinkie-gate__glow,
-  #pinkie-account-gate .pinkie-gate__dust i { animation: none; }
   #pinkie-account-gate .pinkie-gate__primary { transition: none; }
 }
 
