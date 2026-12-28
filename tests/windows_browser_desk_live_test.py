@@ -129,6 +129,12 @@ class Live(unittest.TestCase):
                 server.server_close()
 
     def test_background(self):
+        self.background()
+
+    def test_long_drag(self):
+        self.background(gesture=True)
+
+    def background(self, gesture=False):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
         from inapp_browser import BrowserManager
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, patch.dict(os.environ, {
@@ -155,6 +161,11 @@ class Live(unittest.TestCase):
             try:
                 manager.start()
                 threading.Thread(target=monitor, daemon=True).start()
+                if gesture:
+                    subprocess.run(["node", "tests/browser-held-drag.live.mjs"], timeout=70, check=True)
+                    self.assertFalse(manager.request({"action": "status"})["result"]["open"])
+                    self.assertEqual(activated, [], "background gesture stole focus")
+                    return
                 result = subprocess.run(["node", "--input-type=module", "-e", r"""
 import assert from 'node:assert/strict';
 import {AppBrowserServers, createAppBrowserTool} from './services/mode-architecture/app-browser.mjs';

@@ -1381,6 +1381,7 @@ class BrowserApp:
     def _pointer(self, tab: Tab, action: str, body: Dict[str, Any], deadline: float) -> Dict[str, Any]:
         operation = {"move": "move", "hover": "hover", "drag": "drag", "set_slider": "set_slider"}.get(action, "click")
         params = dict(body)
+        identity = (tab.core, tab.nav_id, tab.desk)
         params.update({"action": "pointer-plan", "operation": operation})
         has_target = any(body.get(k) for k in ("ref", "selector", "name", "role"))
         if not tab.desk and not has_target and body.get("x") is not None and body.get("y") is not None and action in ("click", "move", "hover"):
@@ -1407,17 +1408,8 @@ class BrowserApp:
         to = plan.get("to") or {}
         if "x" not in to:
             raise RuntimeError("拖拽终点无效。")
-        self._show_pointer(tab, x, y, "drag", rect, "拖动")
-        self._mouse(tab, "mouseMoved", x, y, deadline)
-        self._mouse(tab, "mousePressed", x, y, deadline)
-        steps = 12
-        for i in range(1, steps + 1):
-            px, py = x + (to["x"] - x) * i / steps, y + (to["y"] - y) * i / steps
-            self._mouse(tab, "mouseMoved", px, py, deadline, "left")
-            if i % 3 == 0:
-                self._show_pointer(tab, px, py, "drag", None, "拖动")
-            time.sleep(0.01)
-        self._mouse(tab, "mouseReleased", to["x"], to["y"], deadline)
+        from inapp_browser_gestures import drag
+        drag(self, tab, body, plan, deadline, identity)
         if action == "set_slider":
             slider = plan.get("slider") or {}
             check = self._run_control(tab, {"action": "slider-value", "ref": plan.get("ref")}, deadline).get("slider") or {}

@@ -165,10 +165,24 @@
     if(p.operation==='drag'){
       const endParams={ref:p.toRef,selector:p.toSelector,name:p.toName,role:p.toRole,exact:p.toExact,x:p.toX,y:p.toY},end=resolve(endParams);
       if(end.reason)return end;
-      if(!geometry(end.el,true))return {reason:'拖拽终点不在当前可见区域，请先滚动后重新定位。'};
+      if (p.deskGuard && sensitive({...endParams,operation:'drag'})) return {reason:'拖拽终点需要本人确认，请接管。',code:'handoff'};
+      if(!end.el || end.el.disabled || end.el.getAttribute('aria-disabled')==='true' || !geometry(end.el,true))return {reason:'拖拽终点不在当前可见区域，请先滚动后重新定位。'};
       to=pointerInfo(end.el,endParams);if(!to)return {reason:'拖拽终点被遮挡，尚未按下鼠标。'};
+      if(p.holdMs)to.ref=refFor(end.el);
     }
     return {...info,...(to?{to}:{}),...(slider?{slider}:{}),ref:refFor(el),documentToken:page};
+  }
+  // Never scroll or resolve a replacement by name while the button is down.
+  function dragCheck(p) {
+    const {plan}=p;
+    for(const [point,coords] of [[plan,{x:p.x,y:p.y}],[plan.to,{x:p.toX,y:p.toY}]]){
+      const el=state.refs.get(point.ref);
+      if(!el?.isConnected || el.disabled || el.getAttribute('aria-disabled')==='true' ||
+         (p.deskGuard && sensitive({operation:'drag',ref:point.ref})))return {stable:false};
+      const hit=pointerInfo(el,coords);
+      if(!hit || Math.abs(hit.x-point.x)>1 || Math.abs(hit.y-point.y)>1)return {stable:false};
+    }
+    return {stable:true};
   }
   function key(el,value) {
     const codes={Enter:13,Escape:27,Tab:9,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40};if(!(value in codes))return false;
@@ -212,6 +226,7 @@
     if (p.deskGuard && sensitive(p)) return {reason:'这一步需要本人确认，请在「网页」点接管并手动完成，交还后重新观察。',code:'handoff'};
     if(p.action==='type' && p.draftWrite)return applyDraft(p);
     if(p.action==='pointer-plan')return pointerPlan(p);
+    if(p.action==='drag-check')return dragCheck(p);
     if(p.action==='pointer-state'){const target=resolve(p);if(target.reason)return target;return {hovered:target.el.matches(':hover')};}
     if(p.action==='slider-value'){const target=resolve(p);if(target.reason)return target;if(p.focus)target.el.focus?.({preventScroll:true});return {slider:sliderMetrics(target.el)};}
     if(p.action==='snapshot')return snapshot(p);

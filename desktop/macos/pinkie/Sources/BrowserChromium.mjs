@@ -44,6 +44,8 @@ async function makePage(id, slot) {
   const ctx = await context();
   const page = await ctx.newPage();
   slot.page = page;
+  slot.navigation = 0;
+  page.on('framenavigated',frame=>{ if(frame===page.mainFrame())slot.navigation++; });
   if(pages.get(id)!==slot) { await page.close(); throw Error('操作已停止'); }
   page.setDefaultTimeout(4000);
   page.on('close',()=>{if(pages.get(id)===slot) pages.delete(id);});
@@ -82,7 +84,55 @@ async function human(page,p) {
   else if(p.event==='text') await page.keyboard.insertText(p.text);
   return {};
 }
+async function drag(slot,p,plan,deadline) {
+  const {page,navigation}=slot, {x,y,to}=plan;
+  const hold=p.holdMs===undefined ? 0 : p.holdMs;
+  const duration=p.durationMs===undefined ? 320 : p.durationMs;
+  if(!Number.isInteger(hold)||hold<0||hold>5000||!Number.isInteger(duration)||duration<100||duration>1500||
+      p.hold_ms!==undefined||(hold&&p.action!=='drag')||(p.button!==undefined&&p.button!=='left'))
+    throw Error('拖动只支持左键，holdMs 为 0–5000，durationMs 为 100–1500 毫秒。');
+  const check=()=>{
+    live(slot);
+    if(slot.dialog || slot.navigation!==navigation || performance.now()>=deadline)
+      throw Error('网页变化或拖动超时，请先观察页面。');
+  };
+  async function waitUntil(end){
+    for(;;){
+      check();
+      const remaining=end-performance.now();
+      if(remaining<=0)return;
+      await delay(Math.min(25,Math.ceil(remaining)));
+    }
+  }
+  const stable=async()=>{
+    check();
+    if(!(await dom(slot,{...p,action:'drag-check',plan})).stable)throw Error('拖动目标已变化，请重新观察。');
+  };
+  if(hold)await stable();
+  check();
+  if(performance.now()+hold+duration>=deadline)throw Error('剩余时间不足，尚未按下。');
+  slot.dragging=true;
+  try {
+    await page.mouse.down();
+    if(hold){
+      await waitUntil(performance.now()+hold);
+      await stable();
+    }
+    const start=performance.now(),steps=Math.min(60,Math.max(6,Math.round(duration/20)));
+    for(let i=1;i<=steps;i++){
+      const t=i/steps;
+      await waitUntil(start+duration*t);
+      await page.mouse.move(x+(to.x-x)*t,y+(to.y-y)*t);
+    }
+    check();
+  } finally {
+    try { if(!page.isClosed())await page.mouse.up(); }
+    finally { slot.dragging=false; }
+  }
+}
 async function interact(slot,p) {
+  const deadline=performance.now()+Math.min(30000,p.timeoutMs||15000);
+  const navigation=slot.navigation;
   const {page}=slot, op=p.action;
   if(op==='wait' && ![p.ref,p.name,p.role,p.selector,p.text].some(Boolean)){
     const waitedMs=Math.max(0,Math.min(15000,Number(p.ms)||0));
@@ -103,12 +153,14 @@ async function interact(slot,p) {
   if(pointer) {
     live(slot);
     const {x,y,to}=result;
+    if(to && navigation!==slot.navigation)throw Error('网页已切换，请先观察页面。');
     await page.mouse.move(x,y);
     live(slot);
+    if(to && navigation!==slot.navigation)throw Error('网页已切换，请先观察页面。');
     if(op==='click') await page.mouse.click(x,y,{button:p.button||'left',clickCount:p.clickCount||1});
     if(to) {
-      await page.mouse.down();
-      try {await page.mouse.move(to.x,to.y,{steps:15});} finally {await page.mouse.up();}
+      await drag(slot,p,result,deadline);
+      if(op==='drag')result.dragged=true;
     }
     if(op==='set_slider'){
       const {slider}=await dom(slot,{action:'slider-value',ref:result.ref});
@@ -155,6 +207,7 @@ async function handle(p) {
   const {page}=slot;
   if(!page||!slot.cdp) throw Error('内核正在启动。');
   if(op==='preview') return {url:page.url(),title:await page.title(),image:(await page.screenshot({type:'jpeg',quality:65})).toString('base64')};
+  if(slot.dragging)throw Error('正在结束拖动，请稍后重新观察。');
   if(op==='human') return human(page,p);
   slot.aborted=false;
   slot.dialog=false;

@@ -73,3 +73,17 @@ test('passwords are never written to memory and must be supplied on replay; batc
  assert.doesNotMatch(fs.readFileSync(file,'utf8'),/s3cret/);
  const replay=await tool.execute('r',{action:'replay',recipe:done.details.remembered.id});assert.equal(replay.isError,true);assert.match(replay.details.reason,/密码/);
 });
+
+test('explicitly saved drag preserves the hold separately from movement when replayed',async()=>{
+ const file=temp(), servers=fakeServers(file),tool=createAppBrowserTool(context,{servers});
+ await tool.execute('o',{action:'open',url:'http://127.0.0.1:65160/lab.html'});
+ const drag={action:'drag',selector:'#from',toSelector:'#to',holdMs:850,durationMs:360};
+ const done=await tool.execute('b',{action:'batch',remember:'整理卡片',steps:[{action:'hover',selector:'#from'},drag]});
+ const recipe=done.details.remembered?.id;
+ assert.ok(recipe,JSON.stringify(done.details));
+ const next=fakeServers(file), tool2=createAppBrowserTool(context,{servers:next});
+ assert.equal((await tool2.execute('r',{action:'replay',recipe})).isError,false);
+ const step=next.calls.find(c=>c.action==='drag');
+ assert.equal(step.params.holdMs,850);
+ assert.equal(step.params.durationMs,360);
+});

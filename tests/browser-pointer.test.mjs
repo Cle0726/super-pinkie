@@ -24,3 +24,21 @@ test('native partial execution flags survive the agent tool response',async()=>{
  const tool=createAppBrowserTool(ctx,{servers:{async request(){return {ok:false,reason:'用户接管',mayHaveExecuted:true,nextAction:'snapshot-before-retry'};}}});
  const result=await tool.execute('drag',{action:'drag',ref:'a',toRef:'b'});assert.equal(result.isError,true);assert.equal(result.details.mayHaveExecuted,true);assert.equal(result.details.nextAction,'snapshot-before-retry');
 });
+
+test('hold and motion have different bounds; invalid holds abort the whole batch before opening',async()=>{
+ const calls=[],tool=createAppBrowserTool(ctx,{servers:{async request(action,params){calls.push({action,params});return {ok:true,result:{}};}}});
+ const drag={action:'drag',selector:'#tag',toSelector:'#archive',holdMs:850,durationMs:400};
+ assert.equal(tool.parameters.properties.holdMs.maximum,5000);
+ assert.equal(tool.parameters.properties.steps.items.properties.holdMs.minimum,0);
+ for(const bad of [{holdMs:null},{holdMs:-1},{holdMs:5001},{holdMs:1.5},{holdMs:true},{holdMs:'600'},{hold_ms:800},{action:'click'},{action:'move'},{button:'right'}]){
+   const result=await tool.execute('x',{action:'batch',url:'https://example.invalid/',steps:[{action:'click',ref:'a'},{...drag,...bad}]});
+   assert.equal(result.isError,true);
+ }
+ assert.deepEqual(calls,[]);
+ for(const holdMs of [0,750,5000]) {
+   const result=await tool.execute('x',{...drag,holdMs});
+   assert.ok(!result.isError);
+   assert.equal(calls.at(-1).params.holdMs,holdMs);
+   assert.equal(calls.at(-1).params.durationMs,400);
+ }
+});
