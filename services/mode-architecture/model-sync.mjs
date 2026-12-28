@@ -5,7 +5,7 @@ import {withVisionInput} from './model-setup.mjs';
 const POLL_MS = 5 * 60_000;
 const MIN_REQUEST_GAP_MS = 30_000;
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
-const MODEL_ID = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*(?:\/[a-zA-Z0-9][a-zA-Z0-9_.:-]*)*$/;
+const MODEL_ID = /^[a-zA-Z0-9@][a-zA-Z0-9_.:-]*(?:\/[a-zA-Z0-9][a-zA-Z0-9_.:-]*)*$/;
 const MEDIA_ID = /(?:^|[-_/])(?:image|imagine|video|veo|audio|tts|speech|embedding|embed|rerank|transcribe)(?:[-_.]|$)/i;
 // Keep the default's scope consistent with the startup migration in setup.py.
 const NON_CHAT_VISION_ID = /imagine|image|video|veo-|embed|tts|whisper|speech|audio|transcri|rerank|moderation|search/i;

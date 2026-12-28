@@ -91,14 +91,14 @@ function positiveWindow(value) {
 function fallbackMetaForId(id) {
   if (MODEL_META[id]) return MODEL_META[id];
   const lower = String(id || '').toLowerCase();
-  if (/(?:^|[-_/.])(?:image|imagine|video|veo|dall-e|flux|audio|tts|embed|rerank)(?:[-_/.]|$)/i.test(lower)) return {};
+  if (/(?:^|[-_/.])(?:image|imagine|banana|imagen|video|veo|dall-e|flux|lyria|audio|tts|embed|rerank)(?:[-_/.]|$)|^flow-gemini-flow-/i.test(lower)) return {};
   const leaf = lower.includes('/') ? lower.split('/').at(-1) : lower;
   if (/^gemini(?:[-_.]|$)/.test(leaf)) return {compat: GEMINI_EFFORTS, contextWindow: 1_000_000, maxTokens: 64_000, vision: true};
-  if (/^claude-(?:opus|sonnet|haiku)-5(?:[-_.]|$)/.test(leaf)) return {compat: CLAUDE_EFFORTS, contextWindow: 1_000_000, maxTokens: leaf.includes('opus') ? 128_000 : 64_000, vision: true};
+  if (/^claude-(?:opus|sonnet|haiku)-(?:5|4-[789])(?:[-_.]|$)/.test(leaf)) return {compat: CLAUDE_EFFORTS, contextWindow: 1_000_000, maxTokens: leaf.includes('opus') ? 128_000 : 64_000, vision: true};
   if (/^(?:dot-)?gpt-(?:6(?:\.\d+)?|5\.[56])(?:[-_.]|$)|^dot-agent$/.test(leaf)) {
     return {compat: /astra|6\.1-sol/.test(leaf) ? GPT_THINK_EFFORTS : GPT_EFFORTS, contextWindow: 1_000_000, maxTokens: 128_000, vision: true};
   }
-  if (/^(?:deepseek-(?:v4|flash)|glm-5\.[2-9]|hy4(?:[-_.]|$)|qwen(?:4|3\.[789])|kimi-(?:k3|k2\.[89])|minimax-m4|^pro$|^flash$)/.test(leaf)) {
+  if (/^(?:deepseek-(?:v4|flash)|glm-5\.[2-9]|hy4(?:[-_.]|$)|qwen(?:4|3\.[789]|3-coder-plus)|kimi-(?:k3|k2\.[89])|minimax-(?:m4|m3\.1)|nemotron-?3-(?:nano|omni)|^pro$|^flash$)/.test(leaf)) {
     return {compat: HIGH_ONLY, contextWindow: 1_000_000, maxTokens: 64_000, vision: true};
   }
   if (/^minimax-m3(?:[-_.]|$)/.test(leaf)) return {compat: HIGH_ONLY, contextWindow: 512_000, maxTokens: 128_000, vision: true};

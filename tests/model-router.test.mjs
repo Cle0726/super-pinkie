@@ -886,6 +886,11 @@ test('model-router: GET /v1/models enriches Gemini Web and all major models with
     {id: 'minimax-m3', object: 'model', owned_by: 'minimax'},
     {id: 'codex-auto-review', object: 'model', owned_by: 'openai'},
     {id: 'doubao-xiaodou', object: 'model', owned_by: 'bytedance'},
+    {id: 'nemotron-3-nano-30b', object: 'model', owned_by: 'nvidia'},
+    {id: 'qwen3-coder-plus', object: 'model', owned_by: 'qwen'},
+    {id: 'minimax-m3.1-flash', object: 'model', owned_by: 'minimax'},
+    {id: '@cf/zai-org/glm-4.7-flash', object: 'model', owned_by: 'cloudflare'},
+    {id: 'gemini-nano-banana-3', object: 'model', owned_by: 'google'},
     {id: 'gpt-image-2', object: 'model', owned_by: 'openai'},
   ];
 
@@ -933,9 +938,14 @@ test('model-router: GET /v1/models enriches Gemini Web and all major models with
     assert.equal(byId['minimax-m3'].context_window, 512_000);
     assert.equal(byId['codex-auto-review'].context_window, 400_000);
     assert.equal(byId['doubao-xiaodou'].context_window, 256_000);
+    assert.equal(byId['nemotron-3-nano-30b'].context_window, 1_000_000);
+    assert.equal(byId['qwen3-coder-plus'].context_window, 1_000_000);
+    assert.equal(byId['minimax-m3.1-flash'].context_window, 1_000_000);
+    assert.equal(byId['@cf/zai-org/glm-4.7-flash'].context_window, 200_000);
+    assert.equal(byId['gemini-nano-banana-3'].context_window, undefined, 'banana image model must not get chat context window');
     assert.equal(byId['gpt-image-2'].context_window, undefined, 'media model is not given a fake chat context window');
 
-    // 3. 端到端验证：已安装桌面客户端（此前卡在 128000）走 model-sync 轮询 /v1/models 后自动升级为 1M
+    // 3. 端到端验证：已安装桌面客户端（此前卡在 128000）走 model-sync 轮询 /v1/models 后自动升级为 1M / 200K
     const cfg = {
       models: {
         providers: {
@@ -947,6 +957,7 @@ test('model-router: GET /v1/models enriches Gemini Web and all major models with
               {id: 'gemini-web-helium', name: 'Gemini Web Helium', reasoning: true, input: ['text', 'image'], contextWindow: 128000, contextTokens: 128000},
               {id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra', reasoning: true, input: ['text', 'image'], contextWindow: 128000, contextTokens: 128000},
               {id: 'claude-opus-5-5', name: 'Claude Opus 5.5', reasoning: true, input: ['text', 'image'], contextWindow: 128000, contextTokens: 128000},
+              {id: '@cf/zai-org/glm-4.7-flash', name: 'GLM 4.7 Flash', reasoning: true, input: ['text', 'image'], contextWindow: 128000, contextTokens: 128000},
             ],
           },
         },
@@ -956,12 +967,13 @@ test('model-router: GET /v1/models enriches Gemini Web and all major models with
       runtime: {config: {current: () => cfg, async mutateConfigFile({mutate}) { mutate(cfg); }}},
     });
     const result = await sync.sync({force: true});
-    assert.equal(result.contextUpdated, 4);
+    assert.equal(result.contextUpdated, 5);
     for (const id of ['gemini-web-neon', 'gemini-web-helium', 'gpt-6.3-astra', 'claude-opus-5-5']) {
       const m = cfg.models.providers.official.models.find(x => x.id === id);
       assert.equal(m.contextWindow, 1_000_000, `model-sync should upgrade ${id} to 1M`);
       assert.equal(m.contextTokens, 1_000_000);
     }
+    assert.equal(cfg.models.providers.official.models.find(x => x.id === '@cf/zai-org/glm-4.7-flash').contextWindow, 200_000);
   } finally {
     await app.close();
     await new Promise(r => mockNewApi.close(r));

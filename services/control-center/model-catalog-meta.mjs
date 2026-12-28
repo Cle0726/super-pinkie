@@ -13,7 +13,7 @@ const GPT_THINK_EFFORTS = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max'
 const CODEX_EFFORTS = Object.freeze(['none', 'low', 'medium', 'high', 'xhigh']);
 const VISION_INPUT = Object.freeze(['text', 'image']);
 
-const NON_CHAT_MEDIA_RE = /(?:^|[-_/.])(?:image|imagine|video|veo|dall-e|flux|lyria|audio|tts|speech|whisper|transcribe|embed(?:ding)?s?|rerank|moderation)(?:[-_/.]|$)|^flow-gemini-flow-/i;
+const NON_CHAT_MEDIA_RE = /(?:^|[-_/.])(?:image|imagine|banana|imagen|video|veo|dall-e|flux|lyria|audio|tts|speech|whisper|transcribe|embed(?:ding)?s?|rerank|moderation)(?:[-_/.]|$)|^flow-gemini-flow-/i;
 
 // 精确覆盖表（优先于正则家族匹配；所有 1M 均取整 1_000_000，前端模型选择器与设置页统一展示为「1M」）
 const EXACT_MODEL_SPECS = Object.freeze({
@@ -98,7 +98,7 @@ const EXACT_MODEL_SPECS = Object.freeze({
   'qwen3.7-flash': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'officina-qwen4-35b-a3b-uncensored': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'qwen3.5-397b': {contextWindow: 256_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
-  'qwen3-coder-plus': {contextWindow: 256_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
+  'qwen3-coder-plus': {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'qwen3-coder-30b': {contextWindow: 256_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   '@cf/qwen/qwen3-30b-a3b-fp8': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'qwen3-vl-30b': {contextWindow: 256_000, maxOutputTokens: 32_000},
@@ -116,25 +116,32 @@ const EXACT_MODEL_SPECS = Object.freeze({
   'kimi-k2.6': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   '@cf/moonshotai/kimi-k2.5': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
 
-  // ── MiniMax M4（1M） / M3（512K） / M2.7（200K） ──
+  // ── MiniMax M4 / M3.1（1M） / M3（512K） / M2.7（200K） ──
   'minimax-m4': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
-  'minimax-m3.1-flash': {contextWindow: 512_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
+  'minimax-m3.1-flash': {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
   'minimax-m3': {contextWindow: 512_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY},
   'minimax-m2.7': {contextWindow: 200_000, maxOutputTokens: 48_000, efforts: HIGH_ONLY},
 
-  // ── 豆包 / 阶跃 / 灵 / MiMo / Gemma 4 / Nemotron 3.5 / 免费聚合 ──
+  // ── NVIDIA Nemotron 3 Nano/Omni（原生 1M） & Nemotron 3.5（256K） ──
+  'nemotron-3-nano-30b': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'nemotron-3-nano-reasoning': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'nemotron-3-omni-30b': {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'nemotron-3.5-lightning': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'nemotron-3.5-super-vl': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+
+  // ── 豆包 / 阶跃 / 灵 / MiMo / Gemma 4 / 免费聚合 ──
   'doubao-xiaodou': {contextWindow: 256_000, maxOutputTokens: 32_000},
   'doubao-xiaodou-think': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'step-5': {contextWindow: 256_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY},
   'ling-3.1-flash': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'mimo-v2.6-flash': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'gemma-4-26b': {contextWindow: 256_000, maxOutputTokens: 32_000},
-  'nemotron-3.5-lightning': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
-  'nemotron-3.5-super-vl': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
   'agnes-3.0-flash': {contextWindow: 256_000, maxOutputTokens: 32_000},
   'agnes-2.5-flash': {contextWindow: 256_000, maxOutputTokens: 32_000},
   'arka-1.2-max': {contextWindow: 256_000, maxOutputTokens: 32_000},
   'nex-n2.6': {contextWindow: 256_000, maxOutputTokens: 32_000},
+  'intellect-4': {contextWindow: 256_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY},
+  'solar-mini-4.5': {contextWindow: 256_000, maxOutputTokens: 32_000},
   'auto': {contextWindow: 256_000, maxOutputTokens: 32_000},
   'auto-fast': {contextWindow: 256_000, maxOutputTokens: 32_000},
   'auto-code': {contextWindow: 256_000, maxOutputTokens: 32_000},
@@ -161,6 +168,21 @@ const EXACT_MODEL_SPECS = Object.freeze({
   'typhoon-v2.5-30b-a3b-instruct': {contextWindow: 128_000, maxOutputTokens: 16_000},
   'openai': {contextWindow: 128_000, maxOutputTokens: 16_000},
   'openai-fast': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'beam-contributor': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'clef-flash': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'flint-v1.1': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'glyph-cluster': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'kado': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'laguna-xs-2.1': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'lfm-3-1.7b': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'olala-mini': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'olala-summarise': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'olala-translate': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'particle-1': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'plugsky-lite': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'raon-1-mini': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'scaledown-toolcall': {contextWindow: 128_000, maxOutputTokens: 16_000},
+  'solaria-3': {contextWindow: 128_000, maxOutputTokens: 16_000},
 });
 
 // 家族规则兜底（覆盖带渠道前缀如 workbuddy/、带思考后缀如 -high / -xhigh 或新上线的同代变体）
@@ -182,7 +204,7 @@ export function resolveModelSpec(id) {
   if (/^gemini(?:[-_.]|$)/.test(leaf)) {
     return {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: GEMINI_EFFORTS, inputModalities: VISION_INPUT};
   }
-  if (/^claude-(?:opus|sonnet|haiku)-5(?:[-_.]|$)/.test(leaf)) {
+  if (/^claude-(?:opus|sonnet|haiku)-(?:5|4-[789])(?:[-_.]|$)/.test(leaf)) {
     return {contextWindow: 1_000_000, maxOutputTokens: leaf.includes('opus') ? 128_000 : 64_000, efforts: CLAUDE_EFFORTS, inputModalities: VISION_INPUT};
   }
   if (/^(?:dot-)?gpt-(?:6(?:\.\d+)?|5\.[56])(?:[-_.]|$)/.test(leaf)) {
@@ -204,8 +226,11 @@ export function resolveModelSpec(id) {
   if (/^kimi-(?:k3|k2\.[89])(?:[-_.]|$)/.test(leaf)) {
     return {contextWindow: 1_000_000, maxOutputTokens: 64_000, efforts: HIGH_ONLY, inputModalities: VISION_INPUT};
   }
-  if (/^minimax-m4(?:[-_.]|$)/.test(leaf)) {
+  if (/^minimax-(?:m4|m3\.1)(?:[-_.]|$)/.test(leaf)) {
     return {contextWindow: 1_000_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY, inputModalities: VISION_INPUT};
+  }
+  if (/^nemotron-?3-(?:nano|omni)(?:[-_.]|$)/.test(leaf)) {
+    return {contextWindow: 1_000_000, maxOutputTokens: 32_000, efforts: HIGH_ONLY, inputModalities: VISION_INPUT};
   }
   if (/^minimax-m3(?:[-_.]|$)/.test(leaf)) {
     return {contextWindow: 512_000, maxOutputTokens: 128_000, efforts: HIGH_ONLY, inputModalities: VISION_INPUT};

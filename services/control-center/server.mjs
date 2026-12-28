@@ -25,6 +25,7 @@ import {withFlow} from './flow-transfer.mjs';
 import {createFreeRouterClient} from './free-router-client.mjs';
 import {createMediaBridge, MEDIA_MODELS} from './media-bridge.mjs';
 import {createModelRouter, ROUTED_V1_PATHS} from './model-router.mjs';
+import {enrichModelsListPayload} from './model-catalog-meta.mjs';
 import {buildZip} from './zip.mjs';
 import {createLoginBrowser} from './login-browser.mjs';
 import {createMemberMemory} from '../cloud-link/member-memory.mjs';
@@ -628,7 +629,7 @@ export function createConsole({db, links, relay, pools, platforms = null, core =
         const sub = url.pathname.slice(bridge.prefix.length);
         if (sub === 'models' && req.method === 'GET') {
           res.writeHead(200, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
-          res.end(JSON.stringify({object: 'list', data: bridge.models.map(id => ({id, object: 'model', owned_by: bridge.owner}))}));
+          res.end(JSON.stringify(enrichModelsListPayload({object: 'list', data: bridge.models.map(id => ({id, object: 'model', owned_by: bridge.owner}))})));
           return;
         }
         if (sub === 'chat/completions' && req.method === 'POST') {
