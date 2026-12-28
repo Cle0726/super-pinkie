@@ -210,6 +210,37 @@ else:
 fill(ACCOUNT, 'studio'); fill('密码', 'e2e-password'); press('登录')
 wait('^电脑在线$', '登录以后自己连上电脑', 90); time.sleep(2); shot('2-home'); print('✓ 登录就连上了电脑，没有配对这一步')
 
+def todo_tour():
+    press('菜单')
+    if not has('待办'):  # 还没有待办页的版本
+        adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); return
+    clip = start_clip('20-todos')
+    press('待办'); wait('^还没有待办$', '空的待办页'); time.sleep(1.2); shot('20-todos-empty')
+
+    def add(title, day=None):
+        press('记一件'); type_in('什么事', title.replace(' ', '%s'))
+        if day:
+            press(day)
+        press('保存'); wait(f'^{title}$', f'记下了 {title}'); time.sleep(1)
+
+    add('Math homework', '今天')
+    add('Pay dorm fee', '明天')
+    add('Physics lab report with all raw data tables and the error analysis part', '后天' if has('后天') else '明天')
+    add('Return library book')
+    add('Club signup form', '明天')
+    shot('21-todos-many')
+    press('做完了'); wait('^撤销$', '做完以后能撤销'); shot('22-todos-done'); press('撤销'); wait('^Math homework$', '撤销回来')
+    press('Pay dorm fee'); wait('^删除$', '修改'); time.sleep(1); shot('23-todos-editor')
+    press('删除'); wait('^撤销$', '删掉能撤销'); press('撤销'); wait('^Pay dorm fee$', '删掉的回来了')
+    press('记一件'); wait('^什么事$', '空白的编辑'); time.sleep(1); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.2)
+    adb('shell', 'input', 'swipe', '700', '200', '700', '1700', '500'); time.sleep(1.5)
+    wait('^电脑在线$', '下拉缩回首页')
+    press('菜单'); press('待办'); wait('^Math homework$', '再进来还在'); time.sleep(1); press('返回'); time.sleep(1.5)
+    finish_clip(clip)
+    print('✓ 待办：空、记、做完撤销、改删撤销、缩回')
+
+
+todo_tour()
 chat_clip = start_clip('01-chat')
 say('submit my work')
 wait('^等你确认$', '确认卡', 60); shot('3-card-strip'); press('查看')
