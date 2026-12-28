@@ -143,6 +143,15 @@ def observe(exe, env, endpoint, result):
             raise RuntimeError("The application did not remain healthy after the handoff")
 
 
+def validate_candidate_identity(info):
+    native.validate_package_identity(
+        info,
+        "cle",
+        core_version=native.fixture.NEW_CORE_VERSION,
+        core_sha256=native.fixture.NEW_CORE,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--install", type=Path, required=True)
@@ -156,7 +165,7 @@ def main():
     if install == runner or not install.is_relative_to(runner) or exe.parent != install:
         raise ValueError("Expected a dedicated disposable extraction")
     info = json.loads((install / "_internal/build-info.json").read_text(encoding="utf-8-sig"))
-    native.validate_package_identity(info, "cle")
+    validate_candidate_identity(info)
     if info.get("commit") != args.commit or args.commit != os.environ["GITHUB_SHA"]:
         raise ValueError("Startup test must use this run's signed portable package")
     native.ensure_empty_port()

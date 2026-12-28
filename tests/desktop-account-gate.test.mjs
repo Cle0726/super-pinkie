@@ -1,0 +1,359 @@
+// 桌面账号门户（登录 / 邀请信注册 / 找回密码）与 Free 升档封蜡动效回归测试。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import {fileURLToPath} from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const GATE_JS = fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-account-gate.js'), 'utf8');
+const GATE_CSS = fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-account-gate.css'), 'utf8');
+const OFFICIAL_JS = fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-official-service.js'), 'utf8');
+const HEAD_HTML = fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-head.fragment.html'), 'utf8');
+const REGIONS = JSON.parse(fs.readFileSync(path.join(ROOT, 'ui/injections/regions.json'), 'utf8'));
+const SMOKE_PY = fs.readFileSync(path.join(ROOT, 'tools/windows-smoke/smoke.py'), 'utf8');
+
+function makeNode(tag = 'div', ns = '') {
+  const attrs = new Map();
+  const listeners = new Map();
+  const children = [];
+  const slots = new Map();
+  const node = {
+    tagName: String(tag).toUpperCase(),
+    namespaceURI: ns,
+    id: '',
+    className: '',
+    textContent: '',
+    dataset: {},
+    style: {},
+    children,
+    parentNode: null,
+    get isConnected() {
+      let cur = node;
+      while (cur) {
+        if (cur._isRootBody) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    },
+    setAttribute(k, v) { attrs.set(k, String(v)); if (k === 'id') node.id = String(v); },
+    getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+    hasAttribute(k) { return attrs.has(k); },
+    removeAttribute(k) { attrs.delete(k); },
+    toggleAttribute(k, force) {
+      const next = force === undefined ? !attrs.has(k) : Boolean(force);
+      if (next) attrs.set(k, ''); else attrs.delete(k);
+      return next;
+    },
+    addEventListener(type, fn) {
+      const list = listeners.get(type) || [];
+      list.push(fn);
+      listeners.set(type, list);
+    },
+    dispatchEvent(event) {
+      for (const fn of listeners.get(event.type) || []) fn(event);
+    },
+    append(...items) {
+      for (const item of items) {
+        if (item && typeof item === 'object') { item.parentNode = node; children.push(item); }
+      }
+    },
+    appendChild(item) { node.append(item); return item; },
+    replaceChildren(...items) {
+      for (const c of children) c.parentNode = null;
+      children.length = 0;
+      node.append(...items);
+    },
+    insertBefore(item) { node.append(item); return item; },
+    remove() {
+      if (!node.parentNode) return;
+      const idx = node.parentNode.children.indexOf(node);
+      if (idx >= 0) node.parentNode.children.splice(idx, 1);
+      node.parentNode = null;
+    },
+    focus() {},
+    get firstElementChild() { return children[0] || slots.get('__form__') || null; },
+    set innerHTML(html) {
+      node._innerHTML = String(html);
+      if (node._innerHTML.includes('<form')) {
+        const form = makeNode('form');
+        form.elements = [];
+        slots.set('__form__', form);
+        children.length = 0;
+        children.push(form);
+        form.parentNode = node;
+      }
+    },
+    get innerHTML() { return node._innerHTML || ''; },
+    querySelector(sel) {
+      if (!slots.has(sel)) slots.set(sel, makeNode(sel.includes('button') ? 'button' : 'div'));
+      return slots.get(sel);
+    },
+    querySelectorAll() { return []; },
+  };
+  return node;
+}
+
+function loadGate({search = '', pathname = '/chat', rpc, splash = false, feedback = false} = {}) {
+  const storage = new Map();
+  const body = makeNode('body');
+  body._isRootBody = true;
+  const docEl = makeNode('html');
+  const winListeners = new Map();
+  const timers = [];
+  const gwCalls = [];
+
+  const document = {
+    readyState: 'complete',
+    documentElement: docEl,
+    body,
+    activeElement: null,
+    createElement: (tag) => makeNode(tag),
+    createElementNS: (ns, tag) => makeNode(tag, ns),
+    getElementById(id) {
+      if (id === 'laolao-splash' && splash) return makeNode('div');
+      if (id === 'pinkie-feedback-onboarding' && feedback) return makeNode('div');
+      return body.children.find((c) => c.id === id) || null;
+    },
+    querySelector(sel) {
+      if (sel === '#pinkie-account-gate') return body.children.find((c) => c.id === 'pinkie-account-gate') || null;
+      return null;
+    },
+    addEventListener() {},
+  };
+
+  const win = {
+    Pinkie: {official: {loadSerif() {}, syncAfterAuth() {}}},
+    location: {search, pathname, hash: '', assign() {}},
+    __pinkieAsset: (p) => `${p}?v=deadbeef01`,
+    __laolaoSidebar: {
+      gwRequest: async (method, params = {}) => {
+        gwCalls.push({method, params});
+        return rpc ? rpc(method, params) : {};
+      },
+    },
+    addEventListener(type, fn) {
+      const list = winListeners.get(type) || [];
+      list.push(fn);
+      winListeners.set(type, list);
+    },
+    dispatchEvent(event) {
+      for (const fn of winListeners.get(event.type) || []) fn(event);
+    },
+    matchMedia: () => ({matches: false}),
+  };
+
+  const sandbox = {
+    window: win,
+    document,
+    sessionStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => { storage.set(k, String(v)); },
+    },
+    AbortController,
+    setTimeout: (fn, ms) => {
+      const handle = {fn, ms, cleared: false};
+      timers.push(handle);
+      return handle;
+    },
+    clearTimeout: (handle) => { if (handle) handle.cleared = true; },
+    requestAnimationFrame: (fn) => fn(),
+    matchMedia: win.matchMedia,
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Map,
+    Promise,
+    Error,
+  };
+  win.window = win;
+  vm.runInNewContext(GATE_JS, sandbox, {filename: 'laolao-account-gate.js'});
+  return {
+    gate: win.Pinkie.accountGate,
+    win,
+    document,
+    body,
+    storage,
+    gwCalls,
+    timers,
+    setSplash: (v) => { splash = v; },
+    setFeedback: (v) => { feedback = v; },
+    flushTimers() {
+      const pending = timers.splice(0, timers.length);
+      for (const t of pending) if (!t.cleared) t.fn();
+    },
+  };
+}
+
+test('head fragment, regions.json, webp art, official service and smoke wiring are intact', () => {
+  const cssIdx = HEAD_HTML.indexOf('/laolao-account-gate.css?v=@hash');
+  const offIdx = HEAD_HTML.indexOf('/laolao-official-service.js?v=@hash');
+  const jsIdx = HEAD_HTML.indexOf('/laolao-account-gate.js?v=@hash');
+  assert.ok(cssIdx > 0 && offIdx > 0 && jsIdx > offIdx, 'account gate CSS/JS must load via ?v=@hash after official service');
+
+  const settings = REGIONS.regions.find((r) => r.id === 'settings');
+  assert.ok(settings?.files.includes('laolao-account-gate.css'));
+  assert.ok(settings?.files.includes('laolao-account-gate.js'));
+
+  for (const name of ['pinkie-account-desk.webp', 'pinkie-account-letter.webp']) {
+    const buf = fs.readFileSync(path.join(ROOT, 'ui/assets', name));
+    assert.equal(buf.subarray(0, 4).toString('ascii'), 'RIFF', `${name} must be RIFF WebP`);
+    assert.equal(buf.subarray(8, 12).toString('ascii'), 'WEBP', `${name} must be WEBP`);
+  }
+
+  assert.match(OFFICIAL_JS, /Pinkie\.accountGate\?\.openLogin/);
+  assert.match(OFFICIAL_JS, /Pinkie\.accountGate\?\.renderPlansSheet/);
+  assert.match(OFFICIAL_JS, /syncAfterAuth/);
+  assert.match(GATE_CSS, /#pinkie-account-gate\s*\{[\s\S]*isolation:\s*isolate/);
+  assert.doesNotMatch(GATE_CSS, /\.pinkie-gate__frame\s*\{[^}]*z-index:/, 'frame must not create a stacking context above atmos or mix-blend-mode white-box bugs return');
+  assert.match(GATE_CSS, /#pinkie-account-gate\s+\.pinkie-gate__cover\s+\.pinkie-gate__desk/, 'desk hide selector must outrank .pinkie-gate__cover img');
+  assert.match(GATE_CSS, /#pinkie-plans/);
+  assert.match(SMOKE_PY, /#pinkie-account-gate/);
+  assert.match(SMOKE_PY, /\[data-action="skip"\]/);
+  assert.ok(HEAD_HTML.includes('<!-- Study desk:'), 'head fragment must preserve <!-- Study desk: marker for harness');
+});
+
+test('thinking animation deduplication keeps Three.js C.le. stage and suppresses legacy pinkie-status and reading dots', () => {
+  const procCss = fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-process-card.css'), 'utf8');
+  const procJs = fs.readFileSync(path.join(ROOT, 'ui/injections/laolao-process-card.js'), 'utf8');
+  assert.match(procCss, /\.pinkie-status\s*\{\s*display:\s*none;/, 'legacy .pinkie-status pill must stay hidden so it never duplicates C.le.');
+  assert.match(procCss, /\.pinkie-process:is\(\[data-live="1"\],\s*\[data-cle-run\]\)[\s\S]*\.chat-reading-indicator\)\s*\{\s*display:\s*none !important;/);
+  assert.match(procJs, /if \(!rect\.width && !rect\.height\) return;/, 'confetti burst must skip hidden status pills');
+});
+
+test('upgradeTarget only celebrates confirmed Free -> paid upgrades for the same active user', () => {
+  const {gate} = loadGate();
+  const plans = [
+    {id: 'free', name: 'Free', times: 1},
+    {id: 'plus', name: 'Plus', times: 5},
+    {id: 'pro', name: 'Pro', times: 20},
+    {id: 'max', name: 'Max', times: 100},
+  ];
+  const freeBefore = {loggedIn: true, expired: false, username: 'alice', membership: {plan: 'free'}};
+  const plusAfter = {loggedIn: true, expired: false, username: 'alice', membership: {plan: 'plus', plans}};
+
+  assert.deepEqual(gate.upgradeTarget(freeBefore, plusAfter), {id: 'plus', name: 'Plus', times: 5});
+  assert.equal(gate.upgradeTarget(freeBefore, {...plusAfter, error: {code: 'FAIL'}}), null);
+  assert.equal(gate.upgradeTarget(freeBefore, {...plusAfter, expired: true}), null);
+  assert.equal(gate.upgradeTarget({...freeBefore, expired: true}, plusAfter), null);
+  assert.equal(gate.upgradeTarget(freeBefore, {...plusAfter, username: 'bob'}), null);
+  assert.equal(gate.upgradeTarget({...freeBefore, membership: {plan: 'plus'}}, {...plusAfter, membership: {plan: 'pro', plans}}), null);
+  assert.equal(gate.upgradeTarget(freeBefore, {...plusAfter, membership: {plan: 'plus', plans: [{id: 'plus', name: 'Plus', times: 1}]}}), null);
+
+  assert.match(gate.engravingHtml(20, 100), /pinkie-plans__tower/);
+  assert.equal(gate.sealElement().className, 'pinkie-plans__wax');
+});
+
+test('checkAutoOpen only opens when loggedIn is false AND needsSetup is true, never on empty fixture replies', async () => {
+  // Fixture gateway returning {} must never auto-open (protects visual baselines).
+  const fixture = loadGate({rpc: async () => ({})});
+  assert.equal(await fixture.gate.checkAutoOpen(), false);
+  assert.equal(fixture.gate.isOpen(), false);
+
+  // Logged-in user or user with own model configured must never auto-open.
+  const loggedIn = loadGate({
+    rpc: async (m) => m === 'pinkie.official.status' ? {loggedIn: true} : {needsSetup: true},
+  });
+  assert.equal(await loggedIn.gate.checkAutoOpen(), false);
+  assert.equal(loggedIn.gate.isOpen(), false);
+
+  const hasOwnModel = loadGate({
+    rpc: async (m) => m === 'pinkie.official.status' ? {loggedIn: false} : {needsSetup: false},
+  });
+  assert.equal(await hasOwnModel.gate.checkAutoOpen(), false);
+  assert.equal(hasOwnModel.gate.isOpen(), false);
+
+  // Dock / settings routes must never auto-open.
+  const dock = loadGate({
+    search: '?laolao-dock=1',
+    rpc: async (m) => m === 'pinkie.official.status' ? {loggedIn: false} : {needsSetup: true},
+  });
+  assert.equal(await dock.gate.checkAutoOpen(), false);
+
+  const settings = loadGate({
+    pathname: '/settings/general',
+    rpc: async (m) => m === 'pinkie.official.status' ? {loggedIn: false} : {needsSetup: true},
+  });
+  assert.equal(await settings.gate.checkAutoOpen(), false);
+
+  // Fresh install (loggedIn: false + needsSetup: true) opens the full-screen gate with versioned WebP assets.
+  const fresh = loadGate({
+    rpc: async (m) => {
+      if (m === 'pinkie.official.status') return {loggedIn: false};
+      if (m === 'pinkie.modelSetup.list') return {needsSetup: true};
+      if (m === 'pinkie.official.signupStatus') return {open: true};
+      return {ok: true, isRelease: false, asked: true};
+    },
+  });
+  assert.equal(await fresh.gate.checkAutoOpen(), true);
+  assert.equal(fresh.gate.isOpen(), true);
+  const root = fresh.document.getElementById('pinkie-account-gate');
+  assert.ok(root, '#pinkie-account-gate should mount into document.body');
+  assert.match(root.innerHTML, /pinkie-account-desk\.webp\?v=deadbeef01/);
+  assert.match(root.innerHTML, /pinkie-account-letter\.webp\?v=deadbeef01/);
+
+  // Dismissing persists to sessionStorage so subsequent auto checks do not re-open in the same session.
+  fresh.gate.close({dismiss: true});
+  assert.equal(fresh.gate.isOpen(), false);
+  assert.equal(fresh.storage.get('pinkie:account-gate-dismissed'), '1');
+  assert.equal(await fresh.gate.checkAutoOpen(), false);
+});
+
+test('checkAutoOpen waits for feedback onboarding modal before displaying the account gate', async () => {
+  const env = loadGate({
+    feedback: true,
+    rpc: async (m) => {
+      if (m === 'pinkie.official.status') return {loggedIn: false};
+      if (m === 'pinkie.modelSetup.list') return {needsSetup: true};
+      if (m === 'pinkie.feedback.status') return {ok: true, isRelease: true, asked: false};
+      return {open: false};
+    },
+  });
+  assert.equal(await env.gate.checkAutoOpen(), true);
+  assert.equal(env.gate.isOpen(), false, 'must wait while #pinkie-feedback-onboarding is visible');
+
+  env.setFeedback(false);
+  env.flushTimers();
+  assert.equal(env.gate.isOpen(), true, 'should open once feedback modal is dismissed');
+});
+
+test('account gate does not sneak open before a slow release feedback prompt and pauses animations when unfocused', async () => {
+  let asked = false;
+  const env = loadGate({
+    feedback: false,
+    rpc: async (m) => {
+      if (m === 'pinkie.official.status') return {loggedIn: false};
+      if (m === 'pinkie.modelSetup.list') return {needsSetup: true};
+      if (m === 'pinkie.feedback.status') return {ok: true, isRelease: true, asked};
+      return {open: false};
+    },
+  });
+  assert.equal(await env.gate.checkAutoOpen(), true);
+  for (let i = 0; i < 6; i += 1) {
+    env.flushTimers();
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.equal(env.gate.isOpen(), false, 'must stay closed while release feedback has not been asked yet');
+
+  asked = true;
+  for (let i = 0; i < 6; i += 1) {
+    env.flushTimers();
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.equal(env.gate.isOpen(), true, 'opens once feedback status transitions to asked=true');
+
+  const root = env.document.getElementById('pinkie-account-gate');
+  assert.equal(root.hasAttribute('data-paused'), false);
+  env.document.hidden = true;
+  env.win.dispatchEvent({type: 'blur'});
+  assert.equal(root.hasAttribute('data-paused'), true, 'background window pauses ambient gate animations');
+  env.document.hidden = false;
+  env.win.dispatchEvent({type: 'focus'});
+  assert.equal(root.hasAttribute('data-paused'), false, 'focused visible window resumes animations');
+  assert.match(GATE_CSS, /\[data-paused\]/);
+});

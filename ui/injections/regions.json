@@ -126,8 +126,8 @@
       ],
       "files": [
         "laolao-settings-user.js",
-        "laolao-membership.css",
-        "laolao-official-service.js",
+        "laolao-membership.css", "laolao-official-service.js",
+        "laolao-account-gate.css", "laolao-account-gate.js",
         "laolao-about-you.css",
         "laolao-about-you.js"
       ]
