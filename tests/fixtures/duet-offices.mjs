@@ -17,7 +17,7 @@ const title={wx:'微信',wps:'活动表 - WPS',qq:'QQ'};
 const labels={wx:'读书会',qq:'活动小组',wps:'活动通知表'};
 const fields={wx:'消息草稿',wps:'通知 B2',qq:'消息草稿'};
 const notice='周六九点在西湖集合',reply='两人参加，编号 007';
-export async function lab(t,{loseReceiptAt=0}={}){
+export async function lab(t,{loseReceiptAt=0,overlap=false}={}){
   const dir=mkdtempSync(join(tmpdir(),'duet-offices-'));
   const file=name=>join(dir,name);
   const script=file('client.ps1');
@@ -42,7 +42,7 @@ export async function lab(t,{loseReceiptAt=0}={}){
   });
   for(const k of apps){
     const window_title=title[k]+' · 模拟 '+randomUUID();
-    const child=spawn('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-STA','-File',script,dir,k,window_title],
+    const child=spawn('powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-STA','-File',script,dir,k,window_title,...(overlap&&k==='wps'?['-Overlap']:[])],
       {cwd:dir,env:{...process.env,PSModuleAnalysisCachePath:file(k+'.cache')},windowsHide:true,stdio:['ignore','ignore','pipe']});
     children.push([child,once(child,'exit')]);
     let errors='';

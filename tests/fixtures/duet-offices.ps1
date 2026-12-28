@@ -1,6 +1,6 @@
 # Lab only: one independent, non-activating UIA window per process. No network,
 # SendKeys, clipboard, accounts, user files, global input or real chat messages.
-param([string]$Dir,[ValidateSet('wx','qq','wps')][string]$Kind,[string]$Title)
+param([string]$Dir,[ValidateSet('wx','qq','wps')][string]$Kind,[string]$Title,[switch]$Overlap)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName PresentationCore,PresentationFramework,WindowsBase
 $prefix = Join-Path $Dir $Kind
@@ -11,6 +11,11 @@ $win.ShowActivated = $false
 $win.WindowStartupLocation = 'Manual'
 $win.Left = -25000
 $win.Top = -25000
+if ($Overlap) {
+    if ($Kind -ne 'wps') {throw 'unexpected overlap target'}
+    $win.Left=120;$win.Top=-10500
+    $win.WindowStyle='None';$win.ResizeMode='NoResize'
+}
 $win.Width = 480
 $win.Height = 350
 $win.add_Activated({[IO.File]::WriteAllText("$prefix.activated",'unexpected')})
@@ -60,7 +65,10 @@ function Add-Field([string]$id,[string]$name,[string]$value) {
 }
 function Save-Result {
     $state = @{topic=$script:topic.Text; place=$script:place.Text; first=$script:first.Text; second=$script:second.Text; edits=$script:count; sent=$script:sent; header=$header.Text}
-    Save-Frame
+    if ($Overlap) {
+        $state.exercise=@{updates=$script:updates;errors=$script:errors;clicks=$script:clicks;
+            x=$script:origin.X;y=$script:origin.Y}
+    } else {Save-Frame}
     [IO.File]::WriteAllText("$prefix.json",(ConvertTo-Json -InputObject $state -Compress))
 }
 $script:count=0
@@ -86,8 +94,48 @@ if ($Kind -eq 'wps') {
     $button.add_Click({$script:sent++; Save-Result})
     [void]$panel.Children.Add($button)
 }
+if ($Overlap) {
+    # No simulated system keys or mouse events: this independent document
+    # maintains its own text and selected range on the WPF UI thread.
+    $other=New-Object Windows.Window
+    $other.ShowActivated=$false;$other.ShowInTaskbar=$false
+    $other.WindowStartupLocation='Manual';$other.WindowStyle='None';$other.ResizeMode='NoResize'
+    $other.Left=750;$other.Top=-10500;$other.Width=240;$other.Height=100
+    $other.add_Activated({[IO.File]::WriteAllText("$prefix.activated",'unexpected')})
+    $editor=New-Object Windows.Controls.TextBox
+    $other.Content=$editor
+    $script:updates=0;$script:errors=0;$script:clicks=0
+    function Assert-Selection {
+        if ($script:updates -gt 0 -and ($editor.SelectedText -cne 'AB' -or $editor.Text -cne ('Local-'+$script:updates+'-AB'))) {
+            $script:errors++
+        }
+    }
+    $ticker=New-Object Windows.Threading.DispatcherTimer
+    $ticker.Interval=[TimeSpan]::FromMilliseconds(38)
+    $ticker.add_Tick({
+        Assert-Selection
+        $script:updates++
+        $editor.Text='Local-'+$script:updates+'-AB'
+        $editor.Select($editor.Text.Length-2,2)
+    })
+    $other.Show();$ticker.Start()
+    $store=New-Object Windows.Controls.Button
+    $store.Content='SaveDraft';$store.Width=138;$store.Height=40
+    $store.HorizontalAlignment='Left'
+    $store.add_Click({
+        Assert-Selection
+        $script:clicks++
+        if ($script:first.Text -cne ('Round-'+$script:clicks)) {$script:errors++}
+        # Move only this fixture control between rounds to require a fresh
+        # element receipt. Never move the system pointer.
+        $store.Margin=[Windows.Thickness]::new((($script:clicks%2)*172),0,0,0)
+        Save-Result
+    })
+    [void]$panel.Children.Add($store)
+}
 $script:configuring=$false
 $win.add_ContentRendered({
+    if ($Overlap) {$script:origin=$win.PointToScreen([Windows.Point]::new(0,0))}
     Save-Result
     $handle=(New-Object Windows.Interop.WindowInteropHelper $win).Handle
     [IO.File]::WriteAllText("$prefix.id",$handle.ToInt64().ToString())

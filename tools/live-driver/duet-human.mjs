@@ -8,6 +8,7 @@ import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {duetResult} from './duet-result.mjs';
 import {createHalo} from '../../services/mode-architecture/windows-halo.mjs';
 import {startWorker,createLiveScreen} from '../../services/mode-architecture/live-screen.mjs';
 import {createCuaComputerTool} from '../../services/mode-architecture/computer-tool.mjs';
@@ -76,7 +77,7 @@ try {
   await controls();await sleep(250);signal('armed');
   await until(()=>state.state==='running');
   const rounds=smoke?3:20;
-  let visualReceipts=0;
+  let visualReceipts=0,priorPoint;
   for(let i=1;i<=rounds;i++){
     await sleep(smoke?250:mouseOnly?600:980);check();
     const token=await controls();
@@ -92,7 +93,15 @@ try {
     if(r.isError)throw Error('Background step unconfirmed; not retrying');
     await until(()=>state.round===i,3000);
     check();
-    if(halo.position)visualReceipts++;
+    // The button alternates between two positions. A stale point cannot
+    // prove that the latest receipt was actually accepted by the renderer.
+    if(!smoke){
+      for(let j=0;j<10&&(!halo.position||halo.position.x===priorPoint);j++)await sleep(25);
+      if(halo.position && halo.position.x!==priorPoint){
+        visualReceipts++;
+        priorPoint=halo.position.x;
+      }
+    }
     if(i%5===0)console.log('confirmed background rounds:',i);
   }
   // Include a real inter-call wait longer than the former idle fade threshold.
@@ -101,17 +110,10 @@ try {
   check();signal('done');await until(()=>state.state==='done');
   const {hwnd,...stats}=state;
   if(mouseOnly)delete stats.fieldBlur;
-  const ok=stats.round===rounds && stats.samples>=20 && !stats.clipboardChanged && !stats.layerGaps &&
-    !stats.badField && !stats.activated && !stats.rendererForeground && !stats.tipJumps && (smoke || stats.stillSamples>=10);
-  // The user must actually leave A: completing all rounds while it
-  // stays focused is not a successful switching test.
-  const switching=stats.switches>0 && stats.firstSwitchRound>=0 && stats.firstSwitchRound<rounds &&
-    stats.outsideRounds>=5 && stats.round-stats.firstSwitchRound>=5;
-  const human=!smoke && stats.moveSeconds>=6 && stats.moveRounds>=5 &&
-    (mouseOnly ? switching : (stats.correct && stats.digits>=20 && stats.typingSeconds>=4 && stats.typingRounds>=3));
-  console.log(JSON.stringify({mode:process.argv[2].slice(2),...stats,roundsWithPoint:visualReceipts,
-    fixtureOk:ok,humanOverlap:human,switching:ok && switching}));
-  if(!ok || (!smoke && !human))process.exitCode=1;
+  const counts={mode:process.argv[2].slice(2),...stats,roundsWithPoint:visualReceipts};
+  const report=duetResult(counts);
+  console.log(JSON.stringify({...counts,...report}));
+  if(!report.passed)process.exitCode=1;
   live.turnEnded('duet-test');await until(()=>closed,5000);
 } catch(e) {
   console.error(e.message);

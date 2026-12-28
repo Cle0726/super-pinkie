@@ -58,11 +58,18 @@ const command=[
   "[PinkieHalo]::Run((Join-Path $dir 'pinkie-pointer.png'))"
 ].join('\n');
 
-export function haloLab(t){
+export function haloLab(t,{origin}={}){
+  let renderCommand=command;
+  if(origin){
+    const x=Math.round(origin.x)-80,y=Math.round(origin.y)-80;
+    if(!Number.isSafeInteger(x)||!Number.isSafeInteger(y)||Math.abs(x)>30000||y< -30000||y> -4000)
+      throw Error('not an offscreen fixture');
+    renderCommand=command.replace('Rectangle(0,-16000,1280,800)','Rectangle('+x+','+y+',1600,1080)');
+  }
   const lines=[];
   let child,errors='';
   const halo=createHalo({launch:(exe,args,options)=>{
-    child=spawn(exe,[...args.slice(0,-1),command],options);
+    child=spawn(exe,[...args.slice(0,-1),renderCommand],options);
     child.stderr.on('data',chunk=>errors+=String(chunk).slice(0,360));
     createInterface({input:child.stdout}).on('line',s=>lines.push(s));
     return child;

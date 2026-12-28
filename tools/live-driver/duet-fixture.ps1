@@ -13,6 +13,14 @@ public static class DuetWindows {
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out R r);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int owner);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h,int n);
+  [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h,int n,int value);
+  public static void PassiveFixture(IntPtr h){
+    int pid;
+    if(GetWindowThreadProcessId(h,out pid)==0 || pid!=System.Diagnostics.Process.GetCurrentProcess().Id)
+      throw new InvalidOperationException("not our fixture");
+    SetWindowLong(h,-20,GetWindowLong(h,-20)|0x08000000);
+    if((GetWindowLong(h,-20)&0x08000000)==0)throw new InvalidOperationException("noactivate failed");
+  }
   [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr mode);
   [StructLayout(LayoutKind.Sequential)] struct R {public int x,y,x2,y2;}
   delegate bool Visit(IntPtr h,IntPtr p);
@@ -89,7 +97,7 @@ public static class DuetWindows {
   </Border>
   <TextBlock Name="help" Foreground="#675E78" FontSize="13" Margin="0,9,0,0">不用空格或回车。只输入示例数字，输完后继续移动至结束。</TextBlock>
   <ProgressBar Name="progress" Maximum="20" Height="6" Margin="0,14,0,9" Foreground="#D64D92"/>
-  <TextBlock Name="status" Foreground="#483555" FontWeight="SemiBold">约 25 秒 · 可正常切窗，关闭测试窗口可停止。</TextBlock>
+  <TextBlock Name="status" Foreground="#483555" FontWeight="SemiBold">约 35 秒 · 本轮请留在 A，关闭测试窗口可停止。</TextBlock>
   <Button Name="start" Background="#4B365B" Foreground="White" BorderThickness="0" Margin="0,15,0,0" Height="41">开始测试</Button>
  </StackPanel>
 </Window>
@@ -122,13 +130,20 @@ $desc=New-Object Windows.Controls.TextBlock;$desc.Text='碧琪的后台测试窗
 $field=New-Object Windows.Controls.TextBox;$field.Height=36;$field.FontSize=18;$field.Margin='0,12'
 [Windows.Automation.AutomationProperties]::SetName($field,'Subject')
 $save=New-Object Windows.Controls.Button;$save.Content='SaveDraft';$save.Height=40
+$save.HorizontalAlignment='Left';$save.Width=115
 foreach($c in @($desc,$field,$save)){[void]$stack.Children.Add($c)}
 $b.Content=$stack
 $area=[Windows.SystemParameters]::WorkArea
 $a.Left=[Math]::Max($area.X,$area.X+($area.Width-894)/2)
 $a.Top=[Math]::Max($area.Y,$area.Y+($area.Height-$a.Height)/2)
+# Show B as non-activating only once the user starts. Its alternating
+# button locations provide one distinct, verifiable receipt per round.
 $b.Left=$a.Left+581;$b.Top=$a.Top+85
-if($Smoke -or $area.Width -lt 900){$b.Left=-23000;$b.Top=-23000}
+if($Smoke -or $area.Width -lt 900){
+    $b.Left=-23000;$b.Top=-23000
+    $b.WindowStyle='None';$b.ResizeMode='NoResize'
+    if(!$Smoke){$a.Left=[Math]::Max($area.X,$area.X+($area.Width-$a.Width)/2)}
+}
 $win=New-Object Windows.Interop.WindowInteropHelper $b
 $user=New-Object Windows.Interop.WindowInteropHelper $a
 $script:state='ready'; $script:round=0;$script:started=$false
@@ -136,7 +151,7 @@ $script:badField=$false;$script:activated=$false;$script:focusLoss=$false;$scrip
 $script:samples=0;$script:gaps=0;$script:moves=0;$script:inputs=0;$script:valid=$false
 $script:outside=0;$script:shiftedRound=-1
 $script:deactivated=$false;$script:fieldBlur=$false;$script:frontChange='';$script:rendererSeen=$false
-$script:bins=@{};$script:moveBins=@{};$script:overlap=0;$script:typingOverlap=0
+$script:bins=@{};$script:moveBins=@{};$script:overlap=0;$script:typingOverlap=0;$script:mixed=0
 $script:lastType=-5000;$script:lastMove=-5000;$script:lastClick=0;$script:waitMoves=0
 $clock=[Diagnostics.Stopwatch]::new()
 $edit.Add_PreviewTextInput({
@@ -158,7 +173,11 @@ $save.Add_Click({
  $script:round++;$script:lastClick=$clock.ElapsedMilliseconds
  if($field.Text -cne ('Round-'+$script:round)){$script:badField=$true}
  if(($clock.ElapsedMilliseconds-$script:lastMove) -lt 600){$script:overlap++}
- if(($clock.ElapsedMilliseconds-$script:lastType) -lt 1200){$script:typingOverlap++}
+ if(($clock.ElapsedMilliseconds-$script:lastType) -lt 1200){
+    $script:typingOverlap++
+    if(($clock.ElapsedMilliseconds-$script:lastMove) -lt 600){$script:mixed++}
+ }
+ $save.Margin=[Windows.Thickness]::new((($script:round%2)*135),0,0,0)
  $progress.Value=$script:round
 })
 $b.Add_Activated({$script:activated=$true})
@@ -171,6 +190,7 @@ $start.Add_Click({
  $script:started=$true;$script:state='arming';$start.IsEnabled=$false
  $start.Content='测试准备中';$status.Text='正在核验后台窗口与常驻指针…'
  if(!$MouseOnly){[void]$edit.Focus()}
+ if(!$b.IsVisible){$b.Show()}
 })
 function Report {
  # No contents, raw coordinates or individual keystrokes are returned.
@@ -181,7 +201,7 @@ function Report {
   badField=$script:badField;activated=$script:activated;focusLoss=$script:focusLoss;
   clipboardChanged=$script:copied;samples=$script:samples;layerGaps=$script:gaps;
   screens=[DuetWindows]::Displays();elapsed=$clock.ElapsedMilliseconds;
-  correct=$script:valid;moveRounds=$script:overlap;typingRounds=$script:typingOverlap;
+  correct=$script:valid;mixedRounds=$script:mixed;moveRounds=$script:overlap;typingRounds=$script:typingOverlap;
   moveSeconds=$script:moveBins.Count;typingSeconds=$script:bins.Count;moves=$script:moves;
   stillSamples=[DuetWindows]::StillSamples;tipJumps=[DuetWindows]::StillJumps;
   waitingMoves=$script:waitMoves;digits=$script:inputs}|ConvertTo-Json -Compress))
@@ -224,9 +244,10 @@ $t.Add_Tick({
      $prompt.Text="已切窗 $([DuetWindows]::Switches) 次　·　$($script:moveBins.Count) 个活跃秒"
      $status.Text=if($script:round -eq 20){'最后 3 秒 · 继续移动，正在检测粉色指针是否跟随'}else{"后台测试　$script:round / 20　·　请切到其他窗口正常使用"}
    }
+   elseif($script:valid -and $script:round -eq 20){$status.Text='最后 3 秒 · 请在这个窗口里继续轻轻移动鼠标'}
    elseif($script:valid){$status.Text="数字正确 · 继续移动鼠标　$script:round / 20"}
    elseif($script:round -ge 20){$status.Text='请补完数字，输错可退格修改。'}
-   else{$status.Text="请打字，同时移动鼠标　·　后台 $script:round / 20"}
+   else{$status.Text="请打字，同时移动鼠标　·　后台 $script:round / 20　·　同步 $script:mixed 次"}
    if([IO.File]::Exists("$Dir\done")){
       $script:state='done';$edit.IsReadOnly=$true;$status.Text="已结束　·　后台 $script:round 次　·　可返回聊天"
       if($MouseOnly){$prompt.Text='已结束，谢谢配合'}
@@ -239,7 +260,7 @@ $t.Add_Tick({
 $app=New-Object Windows.Application
 $app.ShutdownMode='OnExplicitShutdown'
 $a.Add_Closed({if(!$app.Dispatcher.HasShutdownStarted){$app.Shutdown()}});$b.Add_Closed({if(!$app.Dispatcher.HasShutdownStarted){$app.Shutdown()}})
-$b.Show()
-if(!$Smoke){$a.Show()}else{$script:state='arming'}
+[DuetWindows]::PassiveFixture($win.EnsureHandle())
+if(!$Smoke){$a.Show()}else{$b.Show();$script:state='arming'}
 $t.Start()
 [void]$app.Run()

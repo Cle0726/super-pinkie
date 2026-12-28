@@ -183,10 +183,11 @@ export function startWorker({root, pointer = false, halo = agentHalo, holdBetwee
       if(allowed())ok=await halo.backgroundTarget(guard.target,guard.deadline-Date.now());
     }catch{ /* no permission on a failed check */ }
     if(!current())return;
-    const at=Date.now();
+    const at=Number(process.hrtime.bigint()/1000000n);
     const permit=ok===true && allowed();
+    const remaining=permit?Math.max(0,guard.deadline-Date.now()):0;
     try{
-      proc.send({id,windowDecision:permit,at,until:permit?Math.min(guard.deadline,at+250):at},
+      proc.send({id,windowDecision:permit,at,until:at+Math.min(remaining,250)},
         error=>{if(error && current())stop('窗口核验中断，未继续。');});
     }catch{if(current())stop('窗口核验中断，未继续。');}
   }

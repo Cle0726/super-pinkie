@@ -445,7 +445,9 @@ if (process.send && process.env.PINKIE_LIVE_ROOT) {
   });
   process.on('message', async ({id, useHalo, guardWrite, windowDecision, ...job}) => {
     if(windowDecision!==undefined){
-      const now=Date.now();
+      // Parent and worker share the host's monotonic clock. Wall-clock
+      // adjustment or millisecond rounding must not extend a grant.
+      const now=Number(process.hrtime.bigint()/1000000n);
       approvals.get(id)?.(windowDecision===true && Number.isSafeInteger(job.at) &&
         Number.isSafeInteger(job.until) && job.at<=now && now<job.until && job.until-job.at<=250);
       return;
