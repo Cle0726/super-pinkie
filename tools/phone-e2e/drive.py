@@ -315,9 +315,10 @@ if RECORD:
     touch('^回到最新$')
     finish_clip(clip)
     clip = start_clip('12-home-dock')
-    for name in ('任务', '作品', '记忆', '课表'):
+    # 改前是四个弹层，改后是并排的页面；两边走同一套动作。
+    for name in ('任务', '作品', '工作台', '记忆', '课表'):
         touch('^展开工具栏$', after=1.0)
-        if touch('^' + name + '$'):
+        if touch('^' + name + '$') and not touch('^聊天$'):
             back()
     touch('^收起工具栏$'); touch('^展开工具栏$')
     finish_clip(clip)
