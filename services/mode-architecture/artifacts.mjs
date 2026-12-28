@@ -34,6 +34,15 @@ const PATH_KEYS = ['path', 'file_path', 'filePath', 'target', 'destination', 'de
 
 const extOf = file => path.extname(file).slice(1).toLowerCase();
 export const kindOf = file => KIND[extOf(file)] || (DELIVERY_TEXT.has(extOf(file)) ? 'doc' : '');
+// Plain text and source code are works only when Biqi hands them over.
+export const isPlainText = file => DELIVERY_TEXT.has(extOf(file));
+// Biqi's own notes in a mode workspace (memory, persona) are not works.
+const AGENT_NOTE = /[\\/]\.openclaw(?:-[^\\/]+)?[\\/]workspace(?:-[^\\/]+)?[\\/](?:(?:AGENTS|SOUL|USER|IDENTITY|TOOLS|HEARTBEAT|BOOTSTRAP|MEMORY)\.md$|memory[\\/])/i;
+const SCRATCH_DIR = /^(?:\..*|tmp|temp|logs?|cache)$/i;
+const isFinished = file => ARTIFACT_EXTS.has(extOf(file)) && !AGENT_NOTE.test(file);
+// A file a script merely happened to touch (rel = its path under the scanned
+// folder): only finished formats outside scratch folders count.
+export const isScriptWork = (file, rel) => isFinished(file) && !rel.split(/[\\/]/).slice(0, -1).some(part => SCRATCH_DIR.test(part));
 const inside = (root, target) => Boolean(root) && (target === root || target.startsWith(root.endsWith(path.sep) ? root : root + path.sep));
 export function artifactId(file, platform = process.platform) {
   const normal = path.resolve(file);
@@ -152,6 +161,15 @@ function stamp(file) {
   } catch { return ''; }
 }
 
+// Scripts on Windows often write UTF-16 or GBK; reading those as UTF-8 shows mojibake.
+function decodeText(buffer) {
+  const bom = buffer.length > 1 ? buffer.readUInt16BE(0) : 0;
+  for (const encoding of bom === 0xfffe ? ['utf-16le'] : bom === 0xfeff ? ['utf-16be'] : ['utf-8', 'gb18030']) {
+    try { return new TextDecoder(encoding, {fatal: true}).decode(buffer); } catch {}
+  }
+  return buffer.toString('utf8');
+}
+
 function hashFile(file) {
   const hash = createHash('sha256');
   const fd = fs.openSync(file, 'r');
@@ -208,7 +226,9 @@ export class ArtifactStore {
       data.items[id] = item;
     }
     const last = item.versions.at(-1);
-    if (last && last.sha256 === sha256) return item;
+    const handedOver = source === 'delivery' && !item.delivered;
+    if (handedOver) item.delivered = true;
+    if (last && last.sha256 === sha256) { if (handedOver) this.save(); return item; }
     const v = (last?.v || 0) + 1;
     let snapshot = null;
     if (stat.size <= this.limits.snapshotBytes) {
@@ -268,6 +288,8 @@ export class ArtifactStore {
     const agent = mode && mode !== 'all' ? agentForMode(mode) || String(mode) : '';
     const needle = String(query || '').trim().toLowerCase();
     let items = Object.values(this.load().items)
+      // Junk collected earlier stays on disk and in the index, just unlisted.
+      .filter(item => item.delivered || isFinished(item.path))
       .filter(item => !agent || item.mode === agent)
       .filter(item => !kind || kind === 'all' || item.kind === kind)
       .filter(item => !sessionKey || item.sessionKey === sessionKey || item.versions.some(v => v.sessionKey === sessionKey))
@@ -334,7 +356,7 @@ export class ArtifactStore {
     } finally { fs.closeSync(fd); }
     const next = offset + buffer.length;
     return text
-      ? {ok: true, v: version.v, size, mime: ext === 'svg' ? 'image/svg+xml' : 'text/plain', encoding: 'utf8', data: buffer.toString('utf8')}
+      ? {ok: true, v: version.v, size, mime: ext === 'svg' ? 'image/svg+xml' : 'text/plain', encoding: 'utf8', data: decodeText(buffer)}
       : {ok: true, v: version.v, size, mime: BINARY_MIME[ext], ...(next < size ? {next} : {}), encoding: 'base64', data: buffer.toString('base64')};
   }
   remove(id) {
@@ -429,6 +451,7 @@ export function registerArtifacts(api, {root, phoneAllowed, stateDir = openclawS
       for (const raw of raws.slice(0, 20)) {
         const file = resolvePath(raw, {home, cwd});
         if (!file || !roots.some(dir => inside(dir, file))) continue;
+        if (event.toolName !== 'computer' && AGENT_NOTE.test(file)) continue;
         if (event.toolName === 'computer') {
           const target = start?.before.get(raw);
           const current = stamp(file);

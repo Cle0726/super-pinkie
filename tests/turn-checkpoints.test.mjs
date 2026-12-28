@@ -406,3 +406,15 @@ test('脚本没报告产物文件名时，归档复用工作区变化且不包�
   await h.turn([{tool:'exec', params:{command:'python make.py'}, effect:()=>fs.writeFileSync(file,'demo')}]);
   assert.deepEqual(outputs, [file]);
 });
+
+test('脚本顺手写的 txt、代码和临时目录里的文件不归档', async t => {
+  const outputs = [];
+  const h = setup({onOutputs: batch => outputs.push(...batch.files)});
+  t.after(h.cleanup);
+  fs.mkdirSync(path.join(h.project, 'tmp'));
+  const report = path.join(h.project, '报告.docx');
+  await h.turn([{tool:'exec', params:{command:'python make.py'}, effect:() => {
+    for (const name of ['报告.docx', '输出.txt', 'data.json', 'make.py', 'tmp/截图.png']) fs.writeFileSync(path.join(h.project, name), 'demo');
+  }}]);
+  assert.deepEqual(outputs, [report]);
+});

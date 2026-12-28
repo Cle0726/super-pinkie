@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
+import {isPlainText} from './artifacts.mjs';
 import {cleanReplyText} from './reply-hygiene.mjs';
 
 const MODES = new Set(['main', 'project', 'thinking', 'learning', 'metre']);
@@ -241,12 +242,14 @@ export class FileDeliveryTracker {
     }
   }
 
-  files(text, record) {
+  // A path merely mentioned in the reply never hands over plain text or code;
+  // that takes a MEDIA: line (asked = true).
+  files(text, record, {asked = false} = {}) {
     if (!text || MEDIA_LINE.test(text) || INTERNAL_CONTROL.test(text) || incomplete(text)) return [];
     const files = new Set();
     for (const candidate of deliveryPathsFromText(text)) {
       const file = validateDeliveryFile(candidate, {homeDirectory: this.home, startedAt: record.startedAt});
-      if (file && record.paths.has(file)) files.add(file);
+      if (file && record.paths.has(file) && (asked || !isPlainText(file))) files.add(file);
       if (files.size === MAX_FILES) break;
     }
     return [...files];
@@ -261,7 +264,7 @@ export class FileDeliveryTracker {
     // from this turn. Never index arbitrary links from a conversation.
     const published = MEDIA_LINE.test(text)
       ? this.files(text.split(/\r?\n/).filter(line => MEDIA_LINE.test(line))
-        .map(line => line.replace(/^\s*MEDIA\s*:\s*/i, '')).join('\n'), current.record)
+        .map(line => line.replace(/^\s*MEDIA\s*:\s*/i, '')).join('\n'), current.record, {asked: true})
       : files;
     if (published.length && this.finals.get(current.runId)?.hash !== final.hash) {
       try { this.onDelivery?.({files:published, sessionKey:final.sessionKey, runId:current.runId}); }
