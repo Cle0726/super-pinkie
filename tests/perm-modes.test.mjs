@@ -126,3 +126,14 @@ test('别名、子会话、转派、未知工具和过期批准都不能静默�
   old.onResolution('allow-always');
   assert.ok(tool('write', {}).requireApproval);
 });
+
+test('修改模型配置或切换会话模型不能伪装成只读查询', async t => {
+  const {tool, set} = setup(t);
+  for (const [name, params] of [['pinkie_model_capability',{action:'add'}], ['session_status',{model:'other'}]]) {
+    await set('ask');
+    assert.ok(tool(name, params).requireApproval);
+    await set('plan');
+    assert.equal(tool(name, params).block, true);
+  }
+  assert.equal(isReadOnlyCommand('git diff -o patch'), false);
+});

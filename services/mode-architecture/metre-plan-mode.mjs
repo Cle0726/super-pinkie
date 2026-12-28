@@ -80,8 +80,8 @@ const PERM_KEY = /^agent:(?:project|unrestricted):/;
 const EDIT_TOOLS = new Set(['write', 'edit', 'apply_patch', 'multi_edit', 'multiedit', 'create', 'update', 'code_edit', 'write_file', 'edit_file', 'applypatch']);
 const RUN_TOOLS = new Set(['exec', 'bash', 'process', 'run_tests', 'pinkie_engine_task']);
 const PASSIVE = new Set(['read', 'read_file', 'grep', 'find', 'ls', 'glob', 'web_search', 'web_fetch',
-  'memory_search', 'memory_get', 'session_status', 'sessions_list', 'sessions_history', 'pinkie_session_list',
-  'plan_update', 'ask_user', 'code_search', 'code_read', 'pinkie_model_capability']);
+  'memory_search', 'memory_get', 'sessions_list', 'sessions_history', 'pinkie_session_list',
+  'plan_update', 'ask_user', 'code_search', 'code_read']);
 const READ_ONLY = /^(?:ls|pwd|cat|head|tail|wc|grep|rg|git (?:status|diff|log|show))(?: (?:-[a-zA-Z0-9]+|--(?:short|stat|oneline|name-only|no-color|no-pager)|[a-zA-Z0-9_./~:-]+))*$/;
 export const PERM_PLAN_CONTEXT = '【先出方案】用户把权限档位切到了「先出方案」：这一轮先不要动手。'
   + '可以读文件、搜索，然后用 plan_update 写出方案（每一步一句话），用一两句话告诉用户要点就停下。'
@@ -90,7 +90,7 @@ export const PERM_PLAN_REASON = '现在是「先出方案」：不改文件、�
 
 export const isReadOnlyCommand = command => {
   const text = String(command || '').trim();
-  return READ_ONLY.test(text) && !/(?:^| )-(?:[^ ]*O|-[^ ]*=)|(?:^| )--(?!short\b|stat\b|oneline\b|name-only\b|no-color\b|no-pager\b)/.test(text);
+  return !/^git .* -[^ -]*o/.test(text) && READ_ONLY.test(text) && !/(?:^| )-(?:[^ ]*O|-[^ ]*=)|(?:^| )--(?!short\b|stat\b|oneline\b|name-only\b|no-color\b|no-pager\b)/.test(text);
 };
 
 // 这次调用在「改前问」下要问什么；null = 不用问。
