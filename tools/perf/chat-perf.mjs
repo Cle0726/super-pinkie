@@ -332,7 +332,46 @@ const mode = arg('mode', 'full');
 const server = await startRealUiServer({controlUiDir, repoRoot: REPO_ROOT, ports: [0]});
 const browser = await chromium.launch({headless: true, ...(channel ? {channel} : {}), args: ['--enable-precise-memory-info']});
 try {
-  if (mode === 'chat') {
+  if (mode === 'why') {
+    // 回复出字时，样式为什么要重算、算了多少元素、页面根上的属性改了几次。
+    const {context, page, cdp} = await openChat(browser, server.origin, 40);
+    await page.evaluate(() => {
+      window.__attrs = {};
+      new MutationObserver((list) => { for (const m of list) { const k = `${m.target.tagName} ${m.attributeName}${m.target.getAttribute(m.attributeName) === m.oldValue ? ' (same)' : ''}`; window.__attrs[k] = (window.__attrs[k] || 0) + 1; } })
+        .observe(document.documentElement, {attributes: true, attributeOldValue: true});
+      new MutationObserver((list) => { for (const m of list) { const k = `${m.target.tagName} ${m.attributeName}${m.target.getAttribute(m.attributeName) === m.oldValue ? ' (same)' : ''}`; window.__attrs[k] = (window.__attrs[k] || 0) + 1; } })
+        .observe(document.body, {attributes: true, attributeOldValue: true});
+    });
+    for (const round of ['first', 'second']) {
+      const events = [];
+      const onData = ({value}) => events.push(...value);
+      cdp.on('Tracing.dataCollected', onData);
+      await page.evaluate(() => { window.__attrs = {}; });
+      await cdp.send('Tracing.start', {transferMode: 'ReportEvents', traceConfig: {includedCategories: ['disabled-by-default-devtools.timeline', 'disabled-by-default-devtools.timeline.invalidationTracking', 'devtools.timeline']}});
+      await streamReply(page, 12, 150);
+      const done = new Promise((resolve) => cdp.once('Tracing.tracingComplete', resolve));
+      await cdp.send('Tracing.end');
+      await done;
+      cdp.off('Tracing.dataCollected', onData);
+      const count = new Map();
+      const bump = (key, by = 1) => count.set(key, (count.get(key) || 0) + by);
+      const recalcs = [];
+      for (const e of events) {
+        if (e.name === 'UpdateLayoutTree' && e.args?.elementCount !== undefined) recalcs.push([e.args.elementCount, Math.round((e.dur || 0) / 1000)]);
+        const d = e.args?.data;
+        if (!d) continue;
+        if (e.name === 'ScheduleStyleInvalidationTracking') bump(`schedule ${d.changedAttribute ? 'attr ' + d.changedAttribute : d.changedClass ? 'class ' + d.changedClass : d.changedPseudo ? 'pseudo ' + d.changedPseudo : d.changedId ? 'id ' + d.changedId : d.invalidatedSelectorId || '?'} on ${String(d.nodeName).slice(0, 60)}`);
+        if (e.name === 'StyleRecalcInvalidationTracking') bump(`recalc ${d.reason}${d.extraData ? ' ' + d.extraData : ''} on ${String(d.nodeName).slice(0, 60)}`);
+        if (e.name === 'StyleInvalidatorInvalidationTracking') bump(`invalidator ${d.reason} on ${String(d.nodeName).slice(0, 60)}`);
+      }
+      recalcs.sort((a, b) => b[1] - a[1]);
+      console.log('WHY ' + JSON.stringify({label, round, recalcs: recalcs.length, elements: recalcs.reduce((n, r) => n + r[0], 0), ms: recalcs.reduce((n, r) => n + r[1], 0), biggest: recalcs.slice(0, 8)}));
+      for (const [key, n] of [...count].sort((a, b) => b[1] - a[1]).slice(0, 45)) console.log(`WHY-ROW ${round} ${n} ${key}`);
+      console.log('WHY-ATTRS ' + round + ' ' + JSON.stringify(await page.evaluate(() => window.__attrs)));
+      await page.waitForTimeout(3000);
+    }
+    await context.close();
+  } else if (mode === 'chat') {
     // 平时聊天：闲着、打字、回复出字两次、回复完、滚动。看掉帧，也看小碧琪的动画循环有没有越叠越多。
     for (const turns of [2, 40]) {
       const {context, page, cdp, errors} = await openChat(browser, server.origin, turns);
