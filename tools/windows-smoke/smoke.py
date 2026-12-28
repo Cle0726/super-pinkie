@@ -743,6 +743,9 @@ def scenario(label, exe, profile, out, old_exe=None, *, metre_roles=False):
         shutil.rmtree(profile / "local/SuperPinkie/logs", ignore_errors=True)
     run_env = dict(env, NODE_OPTIONS="--inspect=127.0.0.1:0", OPENCLAW_DIAGNOSTICS="1",
                    OPENCLAW_DIAGNOSTICS_TIMELINE_PATH=str((out / f"{label}-timeline.jsonl").resolve()))
+    from resource_log import ResourceLog
+    resources = ResourceLog(out / f"{label}-resources.jsonl")
+    resources.start()
     process, ready, seconds = launch(exe, run_env, out, label)
     from upstream_probe import start_gateway_profiler, stop_gateway_profiler
     profiler = start_gateway_profiler(exe, profile / "local/SuperPinkie/logs/gateway.log", 0, out)
@@ -774,6 +777,7 @@ def scenario(label, exe, profile, out, old_exe=None, *, metre_roles=False):
         summary["error"] = repr(error)
     finally:
         stop_gateway_profiler(profiler)
+        resources.halt.set()
         summary["files"] = collect_files(profile, out, label)
         kill_app(exe.parent)
     modes = summary.get("ui", {}).get("modes", {})
