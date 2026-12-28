@@ -203,7 +203,7 @@ export function capture(items, prompt, messages, now = Date.now()) {
 export const ABOUT_RULES = `
 【记住用户说过的】
 - 听到「这种事别问了」「说过很多次了」「你自己定」，当场用 clekk_memory 的 about_remember（about=dontask）把这一类事记下，不等以后；写清是哪类事，别写得比用户说的宽。
-- 提问之前先看「别再问」清单，清单里那类事自己定，顺带说一句选了什么。
+- 「别再问」只用于日常偏好，不能代替授权，不能跳过权限档位或其他必要确认。
 - 用户纠正怎么称呼、什么语气、做事习惯，或让你忘掉某条，当场 about_remember / about_forget，回一句确认。
 `.trim();
 
@@ -261,7 +261,7 @@ export class AboutYouStore {
       next = {...kept, owner, off: kept.off || data.off, items: merge(kept.items, data.items), dirty: kept.dirty || data.items.length > 0};
     } else {
       // 离开上一个账号：服务器上有的就删掉本机这份，没传上去的另存着，下次它登录再拿回来。
-      if (data.dirty) this.write(data, this.stash(data.owner));
+      if (data.dirty || (!data.cloud && data.items.length)) this.write(data, this.stash(data.owner));
       else if (data.off || data.cloud) this.write({...blank(data.owner), off: data.off, cloud: data.cloud}, this.stash(data.owner));
       else fs.rmSync(this.stash(data.owner), {force: true});
       next = owner ? this.read(this.stash(owner)) ?? blank(owner) : blank();

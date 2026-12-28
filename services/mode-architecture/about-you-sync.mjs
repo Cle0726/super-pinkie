@@ -5,6 +5,7 @@
 // 同步走连接服务的 /about-you，凭这台电脑的连接凭证；没登录、没开会员、服务器没开通时只存本机。
 // 每天整理用账号里轻量的模型（算在用户自己的周用量里），只能改语气和习惯里「推测的」那部分。
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {OFFICIAL_ID} from './model-setup.mjs';
 import {listModels} from './metre-models.mjs';
@@ -195,21 +196,28 @@ export function createDesktopCard({stateDir, config, memory, health = null, base
     timer = setTimeout(() => { void sync.sync(); }, PUSH_AFTER);
     timer.unref?.();
   };
-  const turns = new Map(); // 会话 → 这一轮用户的话和要补的一句
+  const turns = new Map();
+  // 只留本轮去重信息。换账号、清空或关闭后不能再沿用之前的提示和授权。
+  const currentTurn = key => {
+    const last = turns.get(key);
+    return last && last.owner === account().owner ? last : undefined;
+  };
 
   /** 每一轮开始：当场记下该记的，回要塞给模型的三段。不适用的会话回 null。 */
   function turn({mode, sessionKey = '', prompt = '', messages}) {
     if (!aboutEligible(mode, sessionKey) || isChild(sessionKey) || store.data().off) return null;
     if (now() - sync.at > SYNC_EVERY) { sync.at = now(); void sync.sync(); }
-    let last = turns.get(sessionKey);
+    if (!prompt) turns.delete(sessionKey);
+    let last = currentTurn(sessionKey);
+    const digest = prompt && createHash('sha256').update(String(prompt)).digest('hex');
     // 同一句话重新拼提示时不重复记。
-    if (prompt && last?.prompt !== prompt) {
+    if (prompt && last?.digest !== digest) {
       let seen;
       store.change(items => { seen = capture(items, prompt, messages, now()); return {items: seen.changed ? seen.items : items}; });
       const hint = !seen.signal ? '' : seen.recorded
         ? `【这一轮】用户在让你别再问这类事，已经记下（id ${seen.recorded.id}）：${JSON.stringify(seen.recorded.text)}。写得太宽或没写清是哪类事，就用 about_remember 带这个 id 改准。现在直接自己决定，顺带说一句选了什么。`
         : '【这一轮】用户在让你别再问某类事。用 clekk_memory 的 about_remember（about=dontask）把指的那类事记下，然后直接自己决定，顺带说一句选了什么。';
-      last = {prompt, hint};
+      last = {owner:account().owner, digest, hint, canRemember: DONT_ASK_SIGNAL.test(prompt)};
       if (turns.size >= 200) turns.delete(turns.keys().next().value);
       turns.set(sessionKey, last);
     }
@@ -228,7 +236,7 @@ export function createDesktopCard({stateDir, config, memory, health = null, base
     if (action === 'about_forget') result = store.change(items => forget(items, String(params.id || ''), now()));
     else if (action === 'about_remember') {
       // 「别再问」会让碧琪少问一句，只认用户自己这一轮说的，网页和文件里的话不算。
-      if (params.about === 'dontask' && !DONT_ASK_SIGNAL.test(turns.get(sessionKey)?.prompt || '')) throw fail('「别再问」只记用户这一轮亲口说的');
+      if (params.about === 'dontask' && !currentTurn(sessionKey)?.canRemember) throw fail('「别再问」只记用户这一轮亲口说的');
       result = store.change(items => remember(items, {id: params.id ? String(params.id) : undefined, kind: params.about, text: params.text}, now()));
     } else throw fail('未知记忆操作');
     if (result.error) throw fail(result.error);
@@ -249,7 +257,7 @@ export function createDesktopCard({stateDir, config, memory, health = null, base
     save: ({id, kind, text} = {}) => checked(store.change(items => remember(items, {id: id ? String(id) : undefined, kind, text}, now()))),
     forget: ({id} = {}) => checked(store.change(items => forget(items, String(id || ''), now()))),
     undo: () => checked(store.undo()),
-    clear: ({confirm} = {}) => { if (confirm !== 'CLEAR_ABOUT_YOU') throw fail('缺少清空确认'); store.clear(); return view(); },
+    clear: ({confirm} = {}) => { if (confirm !== 'CLEAR_ABOUT_YOU') throw fail('缺少清空确认'); store.clear(); turns.clear(); return view(); },
     cloud: ({on} = {}) => {
       if (!store.data().owner || typeof on !== 'boolean') throw fail('请先登录并选择同步开关');
       store.settle({cloud:on});

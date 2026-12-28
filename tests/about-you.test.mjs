@@ -135,6 +135,36 @@ test('版本撞车：先合并再传，两边说的都在', async t => {
   assert.deepEqual(a.names(), ['habit:乙电脑说的', 'habit:甲电脑说的']);
 });
 
+test('换账号、空白新轮和清空都会撤销上一轮的别再问信号', t => {
+  const a = computer(t, server());
+  const ctx = {mode:'chat', sessionKey:'agent:main:main'};
+  const prompt = '发周报你自己定就行';
+  const record = () => a.card.tool('about_remember', {about:'dontask', text:'周报怎么排版'}, ctx);
+  a.login('lin', false);
+  a.card.turn({...ctx, prompt});
+  a.login('wang', false);
+  assert.throws(record, /亲口/);
+  a.card.turn({...ctx, prompt});
+  a.card.turn(ctx);
+  assert.throws(record, /亲口/);
+  a.card.turn({...ctx, prompt});
+  a.card.methods.clear({confirm:'CLEAR_ABOUT_YOU'});
+  assert.throws(record, /亲口/);
+});
+
+test('切回仅本机后再次登录不丢已下载的偏好，也不会自动重开同步', async t => {
+  const a = computer(t, server());
+  a.login('lin');
+  a.card.methods.save({kind:'tone', text:'短句'});
+  await a.card.sync.sync();
+  a.card.methods.cloud({on:false});
+  a.logout();
+  assert.deepEqual(a.names(), []);
+  a.login('lin', false);
+  assert.deepEqual(a.names(), ['tone:短句']);
+  assert.equal(a.card.store.data().cloud, false);
+});
+
 test('退出账号后本机不带给下一个人；没开会员的内容另存着，登录回来还在', async t => {
   const cloud = server(), a = computer(t, cloud);
   a.login('lin');
