@@ -99,7 +99,7 @@
       const active = String(tab.dataset.pinkieModelKind === state.kind);
       if (tab.getAttribute("aria-pressed") !== active) tab.setAttribute("aria-pressed", active);
     }
-    if (state.kind === "chat") {
+    if (state.kind === "chat" || query) { // 搜索结果跨分类，分类说明这时不适用
       state.kindNote?.remove();
       state.kindNote = null;
     } else if (!state.kindNote?.isConnected) {

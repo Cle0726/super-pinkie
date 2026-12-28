@@ -78,6 +78,7 @@ test('the category bar only shows when there is something besides chat, and filt
   assert.deepEqual(run(rows), [false, true, false, false]);
   assert.match(menu.children[1].textContent, /不一定能直接聊/);
   assert.deepEqual(run(rows, 'tts'), [true, true, true, true], 'search looks through every category');
+  assert.deepEqual(menu.children, [bar, browser], 'no category note over mixed search results');
 
   bar.children[0].click();
   assert.equal(state.brand, 'common');

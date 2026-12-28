@@ -285,7 +285,10 @@ test('desktop picker sorts models into categories by what they make', {timeout: 
   await kind('voice').click();
   assert.deepEqual(await visible(), ['custom/tts-1']);
   await menu.locator('.chat-controls__model-search:visible').fill('gpt');
+  // Search redraws on the next frame, unlike the tabs, so wait for the list before reading it.
+  await menu.locator('.pinkie-fallback-catalog [data-chat-model-option="custom/gpt-5.2"]').waitFor({state: 'visible'});
   assert.deepEqual(await visible(), ['custom/gpt-5.2', 'official/gpt-image-2']);
+  assert.equal(await note.count(), 0);
   await menu.locator('.chat-controls__model-search:visible').fill('');
   await kind('chat').click();
   await menu.locator('[data-pinkie-model-filter="official"]').click();
