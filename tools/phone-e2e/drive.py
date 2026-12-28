@@ -273,17 +273,118 @@ wait('最后一句', '断线前的对话还在', 30); shot('7d-back')
 say('are you back'); wait('我回来了', '连回以后接着能用', 60); print('✓ 连回以后接着能用')
 wait('碧琪到啦', '手机上看到的自称换成了碧琪', 10); print('✓ 手机上看到的自称是碧琪')
 
+
+def say_in_room(words):
+    # 子聊天里不能按 ESC：键盘没弹出时它等于返回，会退回主对话。
+    tap(wait('^(?:让碧琪做点什么|让 Pinkie 做点什么)$', '输入框'))
+    adb('shell', 'input', 'text', words.replace(' ', '%s'))
+    time.sleep(.5)
+    press('发送')
+
+
+def touch(kind, x, y):
+    adb('shell', 'input', 'motionevent', kind, str(x), str(y))
+
+
+def hold(node):
+    x0, y0, x1, y1 = box(node)
+    x, y = str((x0 + x1) // 2), str((y0 + y1) // 2)
+    adb('shell', 'input', 'swipe', x, y, x, y, '900')
+    time.sleep(.8)
+
+
+def drawer():
+    press('子聊天'); wait('^主对话$', '子聊天列表'); time.sleep(.8)
+
+
+def to_main():
+    press('‹ 主对话(?: · .*)?'); wait('^电脑在线$', '回到主对话')
+
+
+def row(name):
+    return wait(f'^{name}(，有新回答)?$', f'子聊天 {name}')
+
+
+def rooms_tour():
+    # 手势导航下，从左缘拖出去就是跟手的返回。
+    adb('shell', 'cmd', 'overlay', 'enable', 'com.android.internal.systemui.navbar.gestural', check=False)
+    time.sleep(3)
+    clip = start_clip('04-rooms')
+    say('new room')
+    wait('^# 港赛 ›$', '气泡上的子聊天标签', 60); time.sleep(1); shot('r1-main-link')
+    press('.港赛'); wait('^‹ 主对话', '从正文链接进子聊天'); time.sleep(1); shot('r2-room')
+    say_in_room('work slowly')
+    wait('正在落笔构思', '等待提示', 20); shot('r3-waiting')
+    wait('做完了', '子聊天里出回答', 60); time.sleep(1); shot('r4-answered')
+    # 拖到一半又拖回去：还在子聊天里。
+    touch('DOWN', 2, 1200)
+    for x in (120, 300, 520):
+        touch('MOVE', x, 1200)
+    shot('r5-half-back')
+    for x in (300, 80, 2):
+        touch('MOVE', x, 1200)
+    touch('UP', 2, 1200); time.sleep(1)
+    wait('^‹ 主对话', '打断以后还在子聊天'); print('✓ 返回手势能打断')
+    adb('shell', 'input', 'swipe', '2', '1200', '900', '1200', '350')
+    wait('^电脑在线$', '边缘滑动回主对话'); shot('r6-back'); print('✓ 子聊天：链接进去、等回答、滑回来')
+    finish_clip(clip)
+
+    clip = start_clip('05-two-rooms')
+    say('homework room')
+    wait('^# 作业 ›$', '第二个子聊天', 60); press('# 作业 ›'); wait('^‹ 主对话', '从标签进子聊天')
+    say_in_room('work slowly'); to_main()
+    drawer(); tap(row('港赛')); wait('^‹ 主对话', '进港赛'); say_in_room('work slowly'); to_main()
+    drawer(); wait('^在干活$', '列表里看得出在干活'); shot('r7-two-working')
+    working = sum(label(n) == '在干活' for n in nodes())
+    print(f'列表里同时在干活的：{working}')
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
+    say('room progress')
+    wait('现在有这些', '主对话问进展', 60); time.sleep(1); shot('r8-progress')
+    time.sleep(20); drawer(); time.sleep(6); shot('r9-unread'); print('✓ 两个子聊天同时跑，主对话问得到进展')
+    finish_clip(clip)
+
+    clip = start_clip('06-list')
+    press('＋ 新开子聊天'); wait('^名字$', '起名字'); time.sleep(1.5); shot('r10-naming')
+    type_in('名字', 'trip'); press('创建'); wait('^‹ 主对话', '建好直接进去'); time.sleep(1); shot('r11-created')
+    to_main(); drawer()
+    type_in('搜索', 'trip'); wait('^trip$', '搜得到'); shot('r12-search'); key('KEYCODE_DEL', 4); time.sleep(.5)
+    hold(row('trip')); wait('^改名$', '长按出操作'); shot('r13-actions')
+    press('改名'); time.sleep(.8); key('KEYCODE_MOVE_END'); key('KEYCODE_DEL', 24); adb('shell', 'input', 'text', 'travel'); press('保存')
+    row('travel'); print('✓ 改名')
+    hold(row('travel')); press('归档'); wait('^已归档 · 1', '归档收在底部'); time.sleep(.8); shot('r14-archived')
+    press('已归档 · 1.*'); hold(row('travel')); press('恢复'); time.sleep(1.5); row('travel'); print('✓ 归档和恢复')
+    hold(row('travel')); press('删除'); wait('删除后找不回来', '删除要确认'); shot('r15-delete'); press('删除')
+    until(lambda: not has('travel'), '删掉以后从列表消失'); shot('r16-deleted'); print('✓ 删除')
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); wait('^电脑在线$', '关掉列表')
+    finish_clip(clip)
+    adb('shell', 'cmd', 'overlay', 'enable', 'com.android.internal.systemui.navbar.threebutton', check=False)
+    time.sleep(3)
+
+
+def menu():
+    # 电脑端支持子聊天时，菜单在列表底部。
+    if has('子聊天'):
+        press('子聊天')
+    press('菜单')
+
+
+# 还没带子聊天的安卓端没有这个键，跳过这一段。
+if has('子聊天'):
+    rooms_tour()
+else:
+    print('· 这个版本的安卓端没有子聊天')
+
 launch()
 wait('^电脑在线$', '重开 App 自动连回', 90); shot('8-reopened'); print('✓ 重开 App 直接就能用')
 # 会员版菜单显示本周用量，老版本显示积分。
-press('菜单'); wait('^本周已用 |^本周用量已用完$|积分$', '菜单里的用量'); shot('9-menu')
+menu(); wait('^本周已用 |^本周用量已用完$|积分$', '菜单里的用量'); shot('9-menu')
 if any(label(n) == '升级' for n in nodes()):
     press('升级'); wait('^四种档位$', '档位页'); time.sleep(1); shot('12-plans')
     adb('shell', 'input', 'swipe', '500', '1700', '500', '500', '300'); time.sleep(1); shot('12b-plans-end')
-    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); press('菜单'); print('✓ 能看四档')
+    adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1); menu(); print('✓ 能看四档')
 press('我的电脑', scroll=True); wait('^(已连接|连接)$', '我的电脑页'); time.sleep(1); shot('10-computers'); press('返回')
 press('电脑在线'); wait('^新对话$', '对话列表'); time.sleep(1); shot('11-chats'); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1)
-press('菜单'); press('退出登录', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); print('✓ 退出登录')
+menu(); press('退出登录', scroll=True); wait(f'^{ACCOUNT}$', '退出后回到登录'); print('✓ 退出登录')
 if has('注册'):
     to_code_step('new@example.com'); type_in('验证码', 'a1B2c3'); type_in('密码', 'e2e-password'); press('注册并登录')
     wait('^(电脑在线|正在连接电脑)$', '注册完自动登录', 90); time.sleep(2); shot('18-signup-done'); print('✓ 注册完直接进去')
