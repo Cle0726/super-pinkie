@@ -19,9 +19,11 @@ async function freePort(){
   server.listen(0,'127.0.0.1');await once(server,'listening');
   const {port}=server.address();
   server.close();await once(server,'close');
+  assert.notEqual(port,18789);
   return port;
 }
-test(process.env.DUET_RELAY_TEST==='1'?'authenticated gateway: window_relay and live frames with isolated fixture adapters':
+test(process.env.DUET_ACTIVITY_TEST==='1'?'A16: authenticated desktop task, native captions, pause and WebView2':
+  process.env.DUET_RELAY_TEST==='1'?'authenticated gateway: window_relay and live frames with isolated fixture adapters':
   'authenticated isolated gateway: real plugin, live status, file actions, restart and conflict', {
   skip:process.env.DUET_GATEWAY_TEST!=='1',timeout:400_000
 },async t=>{
@@ -76,7 +78,7 @@ test(process.env.DUET_RELAY_TEST==='1'?'authenticated gateway: window_relay and 
       log.push(buf.toString());if(log.length>50)log.shift();
     });
     let detail;
-    for(let n=0;n<220&&child.exitCode===null;n++){
+    for(let n=0;n<320&&child.exitCode===null;n++){
       const ready=await fetch(origin+'/readyz',{signal:AbortSignal.timeout(1500)}).catch(e=>{detail=e.cause?.code||e.name;return null;});
       if(ready)detail=ready.status+' '+(await ready.text()).slice(0,100);
       if(ready?.ok)return;
@@ -97,6 +99,12 @@ test(process.env.DUET_RELAY_TEST==='1'?'authenticated gateway: window_relay and 
   const sheet={action:'chat_sheet',arguments:{input_file:'报名.txt',channel:'wechat',layout:'lines'},outputFile:'报名.xlsx'};
   const draft={action:'sheet_drafts',arguments:{input_file:'签到.csv',channel:'qq',recipient:'姓名',template:'{{姓名}}到{{地点}}集合'},outputFile:'草稿.txt'};
   try{
+    if(process.env.DUET_ACTIVITY_TEST==='1'){
+      assert.ok(pagePort&&process.platform==='win32');
+      const {verifyActivity}=await import('./fixtures/activity-gateway.mjs');
+      await verifyActivity({t,env,config,state,pagePort,start,invoke});
+      return;
+    }
     if(process.env.DUET_RELAY_TEST==='1'){
       assert.ok(pagePort&&process.platform==='win32');
       const {verifyRelay}=await import('./fixtures/relay-gateway.mjs');

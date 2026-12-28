@@ -16,7 +16,7 @@ const checks=String.raw`
     int ticks,redraws;
     IntPtr first;
     bool inspect;
-    string painted="";
+    string painted="", previousCaption="";
     void Sample(long at) {
         if((held || paused) && active) {
             if(tip==null || !tip.Shown || border.Count!=6 || border.Exists(l=>!l.Shown))
@@ -30,6 +30,11 @@ const checks=String.raw`
                 string key=paused?"paused":stage;
                 if(caption.Contains(" · "))key+=":elapsed";
                 if(key!=painted){Report("painted "+key);painted=key;}
+                if(caption!=previousCaption){
+                    previousCaption=caption;
+                    Report("caption "+at+" "+(at-stageAt)+" "+key+" "+
+                        Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(caption)));
+                }
             }
         }
         if(!inspect)return;
