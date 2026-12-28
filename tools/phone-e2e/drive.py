@@ -47,6 +47,9 @@ def finish_clip(clip):
 
 
 def nodes():
+    # 录屏时界面一直在动，dump 常常失败；删掉上一份，别拿旧界面当现在的。
+    if RECORD:
+        adb('shell', 'rm', '-f', '/sdcard/ui.xml', check=False)
     adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml', check=False)
     raw = adb('exec-out', 'cat', '/sdcard/ui.xml', check=False)
     try:
@@ -195,7 +198,12 @@ def rooms_tour():
     wait('^# 港赛 ›$', '气泡上的子聊天标签', 60); time.sleep(1); shot('r1-main-link')
     press('.港赛'); wait('^‹ 主对话', '从正文链接进子聊天'); time.sleep(1); shot('r2-room')
     say_in_room('work slowly')
-    wait('正在落笔构思', '等待提示', 20); shot('r3-waiting')
+    # 等待提示只在前 5 秒；录屏时读一次界面就要好几秒，直接截图，录屏里看。
+    if RECORD:
+        time.sleep(1.5)
+    else:
+        wait('正在落笔构思', '等待提示', 20)
+    shot('r3-waiting')
     wait('做完了', '子聊天里出回答', 60); time.sleep(1); shot('r4-answered')
     # 拖到一半又拖回去：还在子聊天里。
     touch('DOWN', 2, 1200)

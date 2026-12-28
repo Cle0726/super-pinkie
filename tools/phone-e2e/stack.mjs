@@ -29,6 +29,8 @@ const PASSWORD = 'e2e-password';
 
 // 假模型：交作品时发确认卡；用电脑时一下一下慢慢点，让手机上来得及看到小窗口。
 async function answer({said, called, messages}) {
+  // 假账号假话：记下每次问模型的最后一句，查是哪一轮在回。
+  console.log('[model]', called, JSON.stringify(said.slice(-160)));
   // 子聊天：真的调 phone_room，把它返回的链接写进回答。
   const linkOf = () => { try { const got = JSON.parse(flat(messages.at(-1).content)); return (got.room || got.rooms?.[0])?.link; } catch { return ''; } };
   const newRoom = said.includes('new room') ? '港赛' : said.includes('homework room') ? '作业' : '';
