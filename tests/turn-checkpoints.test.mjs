@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {BUSY, GONE, TurnCheckpoints} from '../services/mode-architecture/turn-checkpoints.mjs';
+import {ArtifactStore} from '../services/mode-architecture/artifacts.mjs';
 
 const KEY = 'agent:main:a';
 const sha = data => createHash('sha256').update(data).digest('hex');
@@ -407,14 +408,14 @@ test('脚本没报告产物文件名时，归档复用工作区变化且不包�
   assert.deepEqual(outputs, [file]);
 });
 
-test('脚本顺手写的 txt、代码和临时目录里的文件不归档', async t => {
-  const outputs = [];
-  const h = setup({onOutputs: batch => outputs.push(...batch.files)});
+test('脚本扫到的文件标明来源，归档时不会新建作品', async t => {
+  const batches = [];
+  const h = setup({onOutputs: batch => batches.push(batch)});
   t.after(h.cleanup);
-  fs.mkdirSync(path.join(h.project, 'tmp'));
-  const report = path.join(h.project, '报告.docx');
-  await h.turn([{tool:'exec', params:{command:'python make.py'}, effect:() => {
-    for (const name of ['报告.docx', '输出.txt', 'data.json', 'make.py', 'tmp/截图.png']) fs.writeFileSync(path.join(h.project, name), 'demo');
-  }}]);
-  assert.deepEqual(outputs, [report]);
+  const file = path.join(h.project, '输出.txt');
+  await h.turn([{tool:'exec', params:{command:'python make.py'}, effect:() => fs.writeFileSync(file, 'demo')}]);
+  assert.deepEqual(batches.map(batch => batch.source), ['script']);
+  const store = new ArtifactStore(path.join(h.base, 'works'));
+  store.recordDelivery(batches[0]);
+  assert.deepEqual(store.list({mode:'all'}).items, []);
 });

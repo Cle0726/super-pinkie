@@ -7,10 +7,11 @@ import {agentWorkspace, openclawStateDir, runtimeConfig} from './openclaw-paths.
 import {agentOf, isInternalSessionKey, isPersona, readSessionJson, registerSessionMethod, writeSessionJson} from './session-titles.mjs';
 import {agentForMode, isTempKey} from './session-temp.mjs';
 
-// W1 artifact index (PLAN §7). Every file Biqi writes, edits, patches or
-// generates with one of the listed extensions, inside a mode workspace, the
-// bound project folder or the media output folder, becomes one artifact with
-// a version history. Snapshots live under <plugin state>/artifacts/<id>/<v>.<ext>.
+// W1 artifact index (PLAN §7). A file becomes a work only when Biqi hands it
+// over (see file-delivery.mjs), generates it with a media tool or saves it for
+// the user. Later writes, edits and script runs inside a mode workspace, the
+// bound project folder or the media output folder only add versions to it.
+// Snapshots live under <plugin state>/artifacts/<id>/<v>.<ext>.
 // Temp sessions are never recorded.
 export const ARTIFACT_EXTS = new Set(['html', 'htm', 'md', 'markdown', 'svg', 'pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'docx', 'pptx', 'xlsx', 'csv', 'tsv', 'mp4', 'mov', 'webm', 'm4v', 'mp3', 'm4a', 'wav', 'avif', 'bmp']);
 export const LIMITS = Object.freeze({snapshotBytes: 20 * 1024 * 1024, versions: 50, totalBytes: 2 * 1024 * 1024 * 1024});
@@ -30,19 +31,16 @@ const BINARY_MIME = {
 const WRITE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'multi_edit', 'create', 'update']);
 const COMMAND = /^(?:exec|exec_command|shell|shell_run|[a-z_]+_exec)$/i;
 const MAKE_TOOLS = /^(?:image_generate|image_gen|generate_image|imagegen|video_generate|canvas|canvas_\w+)$/i;
+// The kernel already attaches what these make to the reply.
+const GENERATE_TOOLS = /^(?:image_generate|image_gen|generate_image|imagegen|video_generate)$/i;
 const PATH_KEYS = ['path', 'file_path', 'filePath', 'target', 'destination', 'dest', 'outputPath', 'output_path', 'output'];
 
 const extOf = file => path.extname(file).slice(1).toLowerCase();
 export const kindOf = file => KIND[extOf(file)] || (DELIVERY_TEXT.has(extOf(file)) ? 'doc' : '');
-// Plain text and source code are works only when Biqi hands them over.
 export const isPlainText = file => DELIVERY_TEXT.has(extOf(file));
-// Biqi's own notes in a mode workspace (memory, persona) are not works.
+// Records from before works needed a handover: Biqi's own notes and plain text stay unlisted.
 const AGENT_NOTE = /[\\/]\.openclaw(?:-[^\\/]+)?[\\/]workspace(?:-[^\\/]+)?[\\/](?:(?:AGENTS|SOUL|USER|IDENTITY|TOOLS|HEARTBEAT|BOOTSTRAP|MEMORY)\.md$|memory[\\/])/i;
-const SCRATCH_DIR = /^(?:\..*|tmp|temp|logs?|cache)$/i;
 const isFinished = file => ARTIFACT_EXTS.has(extOf(file)) && !AGENT_NOTE.test(file);
-// A file a script merely happened to touch (rel = its path under the scanned
-// folder): only finished formats outside scratch folders count.
-export const isScriptWork = (file, rel) => isFinished(file) && !rel.split(/[\\/]/).slice(0, -1).some(part => SCRATCH_DIR.test(part));
 const inside = (root, target) => Boolean(root) && (target === root || target.startsWith(root.endsWith(path.sep) ? root : root + path.sep));
 export function artifactId(file, platform = process.platform) {
   const normal = path.resolve(file);
@@ -200,11 +198,14 @@ export class ArtifactStore {
   save() { writeSessionJson(this.file, this.cache); }
   snapshotPath(id, v, ext) { return path.join(this.root, id, `${v}.${ext}`); }
 
-  recordDelivery({files, sessionKey, runId}) {
+  has(file) { return Boolean(this.load().items[artifactId(file, this.platform)]); }
+
+  // source 'script' = files a command happened to change; never a new work.
+  recordDelivery({files, sessionKey, runId, source = 'delivery'}) {
     if (!agentOf(sessionKey) || isTempKey(sessionKey)) return;
-    for (const file of files.filter(file => ARTIFACT_EXTS.has(extOf(file)) || DELIVERY_TEXT.has(extOf(file))).slice(0, 20)) {
-      this.record({file, sessionKey, runId, source:'delivery'});
-    }
+    const handed = source === 'delivery';
+    const works = files.filter(file => (ARTIFACT_EXTS.has(extOf(file)) || DELIVERY_TEXT.has(extOf(file))) && (handed || this.has(file)));
+    for (const file of works.slice(0, 20)) this.record({file, sessionKey, runId, source: handed ? 'delivery' : 'tool'});
   }
 
   // One produced file → maybe one new version. Returns the item, or null when
@@ -451,7 +452,6 @@ export function registerArtifacts(api, {root, phoneAllowed, stateDir = openclawS
       for (const raw of raws.slice(0, 20)) {
         const file = resolvePath(raw, {home, cwd});
         if (!file || !roots.some(dir => inside(dir, file))) continue;
-        if (event.toolName !== 'computer' && AGENT_NOTE.test(file)) continue;
         if (event.toolName === 'computer') {
           const target = start?.before.get(raw);
           const current = stamp(file);
@@ -462,7 +462,10 @@ export function registerArtifacts(api, {root, phoneAllowed, stateDir = openclawS
         if (command) {
           if (start.before.has(raw) ? stamp(file) === start.before.get(raw) : fs.statSync(file).mtimeMs < start.at) continue;
         }
-        store.record({file, sessionKey, runId, source: event.toolName === 'computer' ? 'delivery' : 'tool'});
+        // Only a generated image/video or a save done for the user starts a work.
+        const handed = event.toolName === 'computer' || GENERATE_TOOLS.test(event.toolName || event.name);
+        if (!handed && !store.has(file)) continue;
+        store.record({file, sessionKey, runId, source: handed ? 'delivery' : 'tool'});
       }
     } catch (error) {
       api.logger?.warn?.(`[artifacts] record failed: ${error.code || 'error'}`);

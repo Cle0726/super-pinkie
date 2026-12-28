@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash, randomUUID} from 'node:crypto';
-import {isScriptWork} from './artifacts.mjs';
 import {agentWorkspaceDir, isPathInside, toolTargetPaths} from './evidence-rules.mjs';
 import {RoleMutationAuditor, isRolesContext} from './metre-roles.mjs';
 import {pinkieStateRoot} from './mode-constants.mjs';
@@ -310,7 +309,7 @@ export class TurnCheckpoints {
         const file = path.join(root, rel);
         if (!turn.files.has(file)) turn.files.set(file, {path: file, unrecoverable: 'exec'});
         touched.push(file);
-        if (this.onOutputs && isScriptWork(file, rel) && !this.outOfScope(file, turn.roots) && fs.existsSync(file) && realish(file) === file) outputs.push(file);
+        if (this.onOutputs && !this.outOfScope(file, turn.roots) && fs.existsSync(file) && realish(file) === file) outputs.push(file);
       }
       const after = auditScan(root);
       if (scans[i].truncated || after.truncated || skipsChanged(scans[i].skipped, after.skipped)) turn.auditIncomplete = true;
@@ -357,7 +356,7 @@ export class TurnCheckpoints {
       // Reuse the existing scoped before/after diff. A script often prints
       // no path, and its newly generated file is absent from the command.
       if (outputs.length && !event.error && !event.result?.isError && !event.result?.exitCode && !event.result?.details?.exitCode) {
-        try { this.onOutputs?.({files:outputs, sessionKey:key, runId:ctx?.runId || event.runId || ''}); }
+        try { this.onOutputs?.({files:outputs, sessionKey:key, runId:ctx?.runId || event.runId || '', source:'script'}); }
         catch { /* Archiving must never interfere with rollback. */ }
       }
     }

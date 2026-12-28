@@ -9,7 +9,7 @@ import {cleanReplyText} from './reply-hygiene.mjs';
 const MODES = new Set(['main', 'project', 'thinking', 'learning', 'metre']);
 const INTERNAL_SESSION = /:(?:subagent|internal-session-effects|cron|heartbeat):/i;
 const INTERNAL_CONTROL = /\u2063|pinkie-(?:tier|integrity|watchdog|marathon)|自动续接保护|档位控制器|档位续跑|全局交付真实性门禁/i;
-const MEDIA_LINE = /^\s*MEDIA\s*:/im;
+const MEDIA_LINE = /^\s*MEDIA\s*:/i;
 const MAX_FILES = 6;
 const MAX_EVIDENCE_PATHS = 4096;
 const FINAL_TTL_MS = 120_000;
@@ -43,7 +43,7 @@ function absolutePath(raw, home, cwd) {
 
 // Keep this policy aligned with MaterialPreviewFileAccess.validatedFile.
 // Resolve symbolic links before checking the home and sensitive directories.
-export function validateDeliveryFile(raw, {homeDirectory = os.homedir(), startedAt = 0, cwd} = {}) {
+export function validateDeliveryFile(raw, {homeDirectory = os.homedir(), startedAt = 0, cwd, pages = false} = {}) {
   try {
     const home = fs.realpathSync(homeDirectory);
     const requested = absolutePath(raw, home, cwd);
@@ -56,7 +56,8 @@ export function validateDeliveryFile(raw, {homeDirectory = os.homedir(), started
     const stateFolder = /^\.openclaw(?:-.+)?$/.test(parts[0] || '');
     const workspace = stateFolder && isWorkspace(parts[1] || '');
     if (parts[0] === '.ssh' || (parts[0] === 'library' && parts[1] === 'keychains') || (stateFolder && !workspace)) return null;
-    if (!DELIVERY_TYPES.has(path.extname(file).slice(1).toLowerCase())) return null;
+    const type = path.extname(file).slice(1).toLowerCase();
+    if (!DELIVERY_TYPES.has(type) && !(pages && (type === 'html' || type === 'htm'))) return null;
     const stat = fs.statSync(file);
     if (!stat.isFile() || !(stat.mtimeMs > startedAt)) return null;
     return file;
@@ -72,13 +73,19 @@ function withoutFences(text) {
   }).join('\n');
 }
 
+function linkedPaths(body) {
+  const values = [];
+  for (const link of body.matchAll(/\]\(\s*<?((?:\/(?!\/)|~\/|file:\/\/\/|[A-Za-z]:[\\/])[^)\r\n>]+)>?\s*\)/g)) {
+    try { values.push(decodeURIComponent(link[1].trim())); } catch {}
+  }
+  return values;
+}
+
 export function deliveryPathsFromText(text = '') {
   const body = withoutFences(text);
   const values = [];
   for (const match of body.matchAll(/`([^`\r\n]+)`/g)) values.push(match[1]);
-  for (const link of body.matchAll(/\]\(\s*<?((?:\/(?!\/)|~\/|file:\/\/\/|[A-Za-z]:[\\/])[^)\r\n>]+)>?\s*\)/g)) {
-    try { values.push(decodeURIComponent(link[1].trim())); } catch {}
-  }
+  values.push(...linkedPaths(body));
   for (const line of body.split('\n')) {
     const value = line.trim().replace(/^(?:[-*]\s+|\d+[.)]\s+)/, '');
     if (/^(?:\/|~\/|file:\/\/|[A-Za-z]:[\\/])/.test(value)) values.push(value);
@@ -124,19 +131,6 @@ function fingerprint(text) {
   const clean = cleanReplyText(text).replace(/^\s*MEDIA\s*:[^\r\n]*$/gim, '').replace(/\r\n/g, '\n').trim();
   return createHash('sha256').update(clean).digest('hex');
 }
-function withMediaLines(text, files) { return `${text.trimEnd()}\n\n${files.map(file => `MEDIA:${file}`).join('\n')}`; }
-function withMessageText(message, files) {
-  if (typeof message.content === 'string') return {...message, content: withMediaLines(message.content, files)};
-  const content = [...message.content];
-  const index = content.findLastIndex(part => part?.type === 'text' && typeof part.text === 'string');
-  if (index < 0) return message;
-  content[index] = {...content[index], text: withMediaLines(content[index].text, files)};
-  return {...message, content};
-}
-
-function hasMedia(payload) {
-  return Boolean(payload?.mediaUrl || payload?.mediaUrls?.some(Boolean) || MEDIA_LINE.test(String(payload?.text || '')));
-}
 
 function sameSession(record, event = {}, ctx = {}) {
   const id = String(event.sessionId || ctx.sessionId || '');
@@ -155,8 +149,8 @@ export class FileDeliveryTracker {
     this.active = new Map();
     this.generationByTurn = new WeakMap();
     this.nextGeneration = 0;
-    // Only hashes and up to six validated paths survive agent_end. No reply
-    // or tool-output text is persisted by this independent delivery helper.
+    // Only reply hashes survive agent_end, so one reply is recorded once. No
+    // reply or tool-output text is persisted by this independent helper.
     this.finals = new Map();
   }
 
@@ -237,90 +231,77 @@ export class FileDeliveryTracker {
     } else return;
     for (const raw of values) {
       if (record.paths.size >= MAX_EVIDENCE_PATHS) break;
-      const file = validateDeliveryFile(raw, {homeDirectory: this.home, startedAt: record.startedAt, cwd});
+      const file = validateDeliveryFile(raw, {homeDirectory: this.home, startedAt: record.startedAt, cwd, pages: true});
       if (file) record.paths.add(file);
     }
   }
 
-  // A path merely mentioned in the reply never hands over plain text or code;
-  // that takes a MEDIA: line (asked = true).
-  files(text, record, {asked = false} = {}) {
-    if (!text || MEDIA_LINE.test(text) || INTERNAL_CONTROL.test(text) || incomplete(text)) return [];
+  // What a reply hands over: MEDIA: lines, plus Markdown links to finished files
+  // this turn produced. A bare or quoted path is only a mention, never a work.
+  handedOver(text, record) {
+    if (!text || INTERNAL_CONTROL.test(text) || incomplete(text)) return [];
+    const body = withoutFences(text);
+    const lines = body.split('\n').filter(line => MEDIA_LINE.test(line)).map(line => line.replace(MEDIA_LINE, '').trim());
+    const marked = deliveryPathsFromText(lines.join('\n'));
     const files = new Set();
-    for (const candidate of deliveryPathsFromText(text)) {
-      const file = validateDeliveryFile(candidate, {homeDirectory: this.home, startedAt: record.startedAt});
-      if (file && record.paths.has(file) && (asked || !isPlainText(file))) files.add(file);
+    for (const candidate of [...marked, ...linkedPaths(body)]) {
+      const file = validateDeliveryFile(candidate, {homeDirectory: this.home, startedAt: record.startedAt, pages: true});
+      if (file && (marked.includes(candidate) || (record.paths.has(file) && !isPlainText(file)))) files.add(file);
       if (files.size === MAX_FILES) break;
     }
     return [...files];
   }
 
-  approve(text, current) {
-    if (!text || INTERNAL_CONTROL.test(text) || incomplete(text) || current.bound.turn?.pending) return null;
-    const files = this.files(text, current.record);
-    const final = {sessionKey: current.record.sessionKey, sessionId: current.record.sessionId,
-      startedAt: current.record.startedAt, hash: fingerprint(text), files, at: this.now()};
-    // Only publish validated, explicitly delivered outputs backed by evidence
-    // from this turn. Never index arbitrary links from a conversation.
-    const published = MEDIA_LINE.test(text)
-      ? this.files(text.split(/\r?\n/).filter(line => MEDIA_LINE.test(line))
-        .map(line => line.replace(/^\s*MEDIA\s*:\s*/i, '')).join('\n'), current.record, {asked: true})
-      : files;
-    if (published.length && this.finals.get(current.runId)?.hash !== final.hash) {
-      try { this.onDelivery?.({files:published, sessionKey:final.sessionKey, runId:current.runId}); }
+  approve(text, {record, runId, bound}) {
+    // A turn still waiting on its own checks has handed nothing over yet.
+    const files = bound?.turn?.pending ? [] : this.handedOver(text, record);
+    const hash = fingerprint(text);
+    if (files.length && this.finals.get(runId)?.hash !== hash) {
+      this.finals.set(runId, {sessionKey: record.sessionKey, sessionId: record.sessionId, hash, at: this.now()});
+      try { this.onDelivery?.({files, sessionKey: record.sessionKey, runId}); }
       catch { /* Losing a library entry must not interrupt delivery. */ }
+      this.prune();
     }
-    this.finals.set(current.runId, final);
-    this.prune();
-    return final;
+    return files;
+  }
+
+  // Scheduled and follow-up runs hand files over too. A subagent answers its
+  // parent, not the user, so its reply is left to the parent.
+  unattended(event = {}, ctx = {}) {
+    const key = String(ctx.sessionKey || event.sessionKey || '');
+    const startedAt = this.supervisor?.turns.get(key)?.startedAt;
+    const runId = String(ctx.runId || event.runId || event.message?.runId || '');
+    if (!startedAt || !runId || !MODES.has(/^agent:([^:]+):/.exec(key)?.[1]) || /:(?:subagent|internal-session-effects|heartbeat):/i.test(key)) return null;
+    return {record: {sessionKey: key, sessionId: String(ctx.sessionId || ''), startedAt, paths: new Set()}, runId};
   }
 
   finalizeResult(decision, event = {}, ctx = {}) {
     if (denied(decision)) return decision;
-    const current = this.record(event, ctx);
-    if (!current) return decision;
     const last = [...(event.messages || [])].reverse().find(message => message?.role === 'assistant');
     if (last && !finalMessage(last)) return decision;
-    const text = typeof event.lastAssistantMessage === 'string' ? event.lastAssistantMessage : messageText(last);
-    this.approve(text, current);
+    const current = this.record(event, ctx) || this.unattended(event, ctx);
+    if (current) this.approve(typeof event.lastAssistantMessage === 'string' ? event.lastAssistantMessage : messageText(last), current);
     return decision;
   }
 
+  // Delivery only reads replies: the chat shows what Biqi wrote, nothing added.
   writeResult(result, event = {}, ctx = {}) {
     if (denied(result)) return result;
     const message = result?.message || event.message;
     if (!finalMessage(message)) return result;
-    const current = this.record({...event, message}, ctx);
-    if (!current) return result;
-    const final = this.approve(messageText(message), current);
-    if (!final?.files.length) return result;
-    return {...(result || {}), message: withMessageText(message, final.files)};
+    const current = this.record({...event, message}, ctx) || this.unattended({...event, message}, ctx);
+    if (current) this.approve(messageText(message), current);
+    return result;
   }
 
   replyResult(result, event = {}, ctx = {}) {
     this.prune();
     if (denied(result) || event.kind !== 'final') return result;
-    const payload = result?.payload || event.payload;
-    if (!payload || hasMedia(payload) || typeof payload.text !== 'string' || incomplete(payload.text)) return result;
-    const runId = String(event.runId || ctx.runId || '');
-    if (!runId) return result;
-    if (event.runId && ctx.runId && event.runId !== ctx.runId) return result;
-    let final = this.finals.get(runId);
-    if (!final) {
-      const current = this.record(event, ctx);
-      if (current) final = this.approve(payload.text, current);
-    }
-    if (!final || final.hash !== fingerprint(payload.text)) return result;
-    if ([ctx.sessionKey, event.sessionKey].some(value => String(value || '').startsWith('agent:') && value !== final.sessionKey)) return result;
-    if (final.sessionId && [ctx.sessionId, event.sessionId].some(value => value && value !== final.sessionId)) return result;
-    const bound = this.binding(event, ctx);
-    const requestedSession = bound?.sessionKey || String(ctx.sessionKey || event.sessionKey || '');
-    if (requestedSession && requestedSession !== final.sessionKey) return result;
-    const files = [...new Set(final.files.map(file => validateDeliveryFile(file, {homeDirectory: this.home, startedAt: final.startedAt})).filter(Boolean))].slice(0, MAX_FILES);
-    if (!files.length) return result;
-    // MEDIA has already been parsed before this outbound hook on the pinned
-    // runtime. Keep transport text clean and supply the native media field.
-    return {...(result || {}), payload: {...payload, mediaUrls: files}};
+    const text = (result?.payload || event.payload)?.text;
+    if (typeof text !== 'string' || (event.runId && ctx.runId && event.runId !== ctx.runId)) return result;
+    const current = this.record(event, ctx);
+    if (current) this.approve(text, current);
+    return result;
   }
 
   endResult(ended, event = {}, ctx = {}) {

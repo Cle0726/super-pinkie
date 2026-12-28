@@ -119,6 +119,12 @@ test('W1 hook: records inside workspace/project, skips outside, failures and tem
   fs.writeFileSync(path.join(workspace, 'w.html'), '<p>w</p>');
   fs.writeFileSync(path.join(project, 'p.md'), '# p');
   fs.writeFileSync(path.join(dir, 'outside.md'), 'o');
+  // 写过不算作品：先交付，之后的写入只补版本。
+  hook({toolName: 'write', params: {path: path.join(workspace, 'w.html')}}, {sessionKey: KEY, runId: 'run-0', workspaceDir: workspace});
+  assert.equal((await api.call('pinkie.artifacts.list', {})).items.length, 0);
+  store.recordDelivery({files: [path.join(workspace, 'w.html'), path.join(project, 'p.md')], sessionKey: KEY, runId: 'run-0'});
+  fs.writeFileSync(path.join(workspace, 'w.html'), '<p>w2</p>');
+  fs.writeFileSync(path.join(project, 'p.md'), '# p2');
   hook({toolName: 'write', params: {path: path.join(workspace, 'w.html')}}, {sessionKey: KEY, runId: 'run-1', workspaceDir: workspace});
   hook({toolName: 'write', params: {path: 'p.md'}}, {sessionKey: KEY, runId: 'run-1', workspaceDir: workspace});
   hook({toolName: 'write', params: {path: path.join(dir, 'outside.md')}}, {sessionKey: KEY, runId: 'run-1', workspaceDir: workspace});
@@ -131,6 +137,7 @@ test('W1 hook: records inside workspace/project, skips outside, failures and tem
   const got = await api.call('pinkie.artifacts.get', {id: 'nope'});
   assert.equal(got.ok, false);
   assert.match(got.error, /没有这件作品/);
+  assert.deepEqual(listed.items.map(item => item.total), [2, 2]);
   const id = listed.items[0].id;
   assert.ok((await api.call('pinkie.artifacts.version', {id, v: 1})).path);
   assert.deepEqual(await api.call('pinkie.artifacts.remove', {id}), {ok: true});
@@ -138,6 +145,8 @@ test('W1 hook: records inside workspace/project, skips outside, failures and tem
   const api2 = fakeApi();
   const other = registerArtifacts(api2, {root: path.join(dir, 'artifacts2'), stateDir, bindingsFile: path.join(dir, 'none.json'), home: dir, workspaceFor: () => workspace});
   fs.writeFileSync(path.join(workspace, 'cfg.md'), 'c');
+  other.recordDelivery({files: [path.join(workspace, 'cfg.md')], sessionKey: KEY, runId: 'run-0'});
+  fs.writeFileSync(path.join(workspace, 'cfg.md'), 'c2');
   api2.hooks.after_tool_call[0]({toolName: 'write', params: {path: 'cfg.md'}, toolCallId: 't1'}, {sessionKey: KEY, runId: 'run-9'});
   assert.equal(other.list({runId: 'run-9'}).items.length, 1);
   assert.equal(store, registerArtifacts(fakeApi(), {root: path.join(dir, 'artifacts'), stateDir, bindingsFile}), '同一个 root 共用一个实例');

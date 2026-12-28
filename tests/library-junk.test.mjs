@@ -1,10 +1,11 @@
-// 2026-12-28 作品库混进脚本顺手写的 txt/代码/记忆笔记，聊天里跟着冒文件卡。
+// 2026-12-28 作品库混进脚本顺手写的 txt、代码、读过改过的文件，聊天里跟着冒文件卡。
+// 规则：只有碧琪明确交付的才是作品，不看文件类型，也不看谁碰过它。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {ArtifactStore, isScriptWork, registerArtifacts} from '../services/mode-architecture/artifacts.mjs';
+import {ArtifactStore, registerArtifacts} from '../services/mode-architecture/artifacts.mjs';
 import {FileDeliveryTracker} from '../services/mode-architecture/file-delivery.mjs';
 
 const key = 'agent:main:dashboard:example';
@@ -20,29 +21,65 @@ const fixture = t => {
   return {root, put};
 };
 const titles = store => store.list({mode: 'all'}).items.map(item => item.title).sort();
+function delivery(root, sessionKey = key) {
+  const store = new ArtifactStore(path.join(root, 'works'));
+  const ctx = {sessionKey, runId: 'turn1'};
+  const supervisor = {boundContext: () => ({sessionKey, ctx}), turns: new Map([[sessionKey, {startedAt: Date.now() - 2000}]])};
+  const tracker = new FileDeliveryTracker({homeDirectory: root, supervisor, onDelivery: r => store.recordDelivery(r)});
+  const say = text => tracker.writeResult(undefined, {message: {role: 'assistant', stopReason: 'stop', content: text}}, ctx);
+  return {store, ctx, tracker, say};
+}
 
-test('脚本顺手改到的文件：只有成品算作品', () => {
-  const at = rel => isScriptWork(path.join('/p', rel), rel);
-  for (const rel of ['报告.docx', '图/封面.png', '总结.md', '表.csv']) assert.equal(at(rel), true, rel);
-  for (const rel of ['输出.txt', 'data.json', 'run.py', 'tmp/截图.png', 'logs/页.html', '.scratch/草稿.md']) assert.equal(at(rel), false, rel);
-  const note = path.join('/h', '.openclaw', 'workspace-project', 'memory', '2026-12-28.md');
-  assert.equal(isScriptWork(note, path.join('memory', '2026-12-28.md')), false);
+test('只提到路径不交付；MEDIA 行和成品链接才进作品库，回复原样不改', t => {
+  const {root, put} = fixture(t);
+  const {store, ctx, tracker, say} = delivery(root);
+  tracker.noteTurn({prompt: '整理一下'}, ctx);
+  const shot = put('中间截图.png'), log = put('过程.txt'), code = put('脚本.py'), report = put('报告.md');
+  const page = put('网页/index.html'), made = put('脚本生成的.pdf');
+  for (const file of [shot, log, code, report, page]) tracker.afterTool({toolName: 'write', params: {path: file}}, ctx);
+  assert.equal(say(`看过 \`${shot}\`，脚本是 [它](${code})，记录在 [这](${log})\n${report}`), undefined);
+  assert.deepEqual(titles(store), []);
+  // 脚本生成、命令里没出现过的文件，MEDIA 行照样算交付。
+  assert.equal(say(`给你：[页面](${page})、[报告](${report})\nMEDIA:${made}\n\`\`\`\nMEDIA:${shot}\n\`\`\``), undefined);
+  assert.deepEqual(titles(store), ['index.html', '报告.md', '脚本生成的.pdf']);
+  say(`MEDIA:${log}`);
+  assert.deepEqual(titles(store), ['index.html', '报告.md', '脚本生成的.pdf', '过程.txt'], '明确交付时不看类型');
 });
 
-test('回复里只是提到的 txt 不交付，MEDIA 行明确交付的才进作品库', t => {
+test('定时任务的回复里 MEDIA 交付也算，子代理的回复不算', t => {
   const {root, put} = fixture(t);
-  const store = new ArtifactStore(path.join(root, 'works'));
-  const ctx = {sessionKey: key, runId: 'turn1'};
-  const supervisor = {boundContext: () => ({sessionKey: key, ctx}), turns: new Map([[key, {startedAt: Date.now() - 2000}]])};
-  const tracker = new FileDeliveryTracker({homeDirectory: root, supervisor, onDelivery: r => store.recordDelivery(r)});
-  tracker.noteTurn({prompt: '整理一下'}, ctx);
-  const log = put('过程.txt'), report = put('报告.md');
-  for (const file of [log, report]) tracker.afterTool({toolName: 'write', params: {path: file}}, ctx);
-  const auto = tracker.approve(`写好了 \`${report}\`，过程记在 \`${log}\``, tracker.record({}, ctx));
-  assert.deepEqual(auto.files, [report]);
-  assert.deepEqual(titles(store), ['报告.md']);
-  tracker.approve(`给你\nMEDIA:${log}`, tracker.record({}, ctx));
-  assert.deepEqual(titles(store), ['报告.md', '过程.txt']);
+  const report = put('周报.pdf');
+  for (const [sessionKey, expected] of [['agent:main:subagent:x', []], ['agent:main:cron:daily', ['周报.pdf']]]) {
+    const {store, say} = delivery(root, sessionKey);
+    say(`好了\nMEDIA:${report}`);
+    assert.deepEqual(titles(store), expected, sessionKey);
+  }
+});
+
+test('写工具和脚本不新建作品，只给交付过的作品补版本；生成的图片算交付', t => {
+  const {root, put} = fixture(t);
+  const workspaceDir = path.join(root, '.openclaw', 'workspace');
+  fs.mkdirSync(workspaceDir, {recursive: true});
+  const hooks = {};
+  const store = registerArtifacts({on(name, fn) { hooks[name] = fn; }, registerGatewayMethod() {}},
+    {root: path.join(root, 'works'), stateDir: path.join(root, '.openclaw'), home: root});
+  let n = 0;
+  const call = (toolName, rel, data, result) => {
+    const event = {toolName, params: result ? {} : {path: path.join(workspaceDir, rel)}, result};
+    const ctx = {sessionKey: key, workspaceDir, runId: 'r', toolCallId: 'c' + n++};
+    hooks.before_tool_call(event, ctx);
+    put(path.join('.openclaw', 'workspace', rel), data);
+    hooks.after_tool_call(event, ctx);
+  };
+  call('write', 'memory/2026-12-28.md');
+  call('write', '草稿.md', '一');
+  assert.deepEqual(titles(store), []);
+  const draft = path.join(workspaceDir, '草稿.md');
+  store.recordDelivery({files: [draft], sessionKey: key});
+  call('write', '草稿.md', '二');
+  call('image_generate', '猫.png', 'png', {content: [{type: 'text', text: `MEDIA:${path.join(workspaceDir, '猫.png')}`}]});
+  assert.deepEqual(titles(store), ['猫.png', '草稿.md']);
+  assert.equal(store.list({mode: 'all'}).items.find(item => item.title === '草稿.md').total, 2);
 });
 
 test('以前误收的 txt 和记忆笔记不再列出，文件和记录都还在', t => {
@@ -62,23 +99,6 @@ test('以前误收的 txt 和记忆笔记不再列出，文件和记录都还在
   assert.ok([junk, note].every(file => fs.existsSync(file)));
   reopened.recordDelivery({files: [junk], sessionKey: key});
   assert.deepEqual(titles(new ArtifactStore(works)), ['乱码.txt', '图.png']);
-});
-
-test('写工具改碧琪自己的记忆不冒作品卡', t => {
-  const {root, put} = fixture(t);
-  const workspaceDir = path.join(root, '.openclaw', 'workspace');
-  fs.mkdirSync(workspaceDir, {recursive: true});
-  const hooks = {};
-  const store = registerArtifacts({on(name, fn) { hooks[name] = fn; }, registerGatewayMethod() {}},
-    {root: path.join(root, 'works'), stateDir: path.join(root, '.openclaw'), home: root});
-  for (const [i, rel] of ['memory/2026-12-28.md', 'USER.md', '成品.md'].entries()) {
-    const file = put(path.join('.openclaw', 'workspace', rel));
-    const event = {toolName: 'write', params: {path: file}};
-    const ctx = {sessionKey: key, workspaceDir, runId: 'r', toolCallId: 'c' + i};
-    hooks.before_tool_call(event, ctx);
-    hooks.after_tool_call(event, ctx);
-  }
-  assert.deepEqual(titles(store), ['成品.md']);
 });
 
 test('GBK 和 UTF-16 的文本预览不乱码', t => {
