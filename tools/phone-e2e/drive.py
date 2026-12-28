@@ -280,13 +280,14 @@ def letter_tour():
 def small_night_tour():
     # Real gateway writes, isolated account. Put the model-independent paths first.
     press('记忆'); wait('^还没有记忆$', '空的记忆页')
-    for title, pinned in [('Science club meets every Monday', True), ('Blue folder for the physics project', False)]:
+    for title, pinned in [('Science', True), ('Physics', False)]:
         press('新增记忆'); wait('^记一条$', '记忆编辑')
-        type_in('记忆内容（不存密码或密钥）', title.replace(' ', '%s'))
+        time.sleep(1); shot('33a-memory-editor')
+        type_in('记忆内容（不存密码或密钥）', title)
         wait('^' + title + '$', '记忆内容完整')
         if pinned:
             press('置顶优先参考')
-        press('保存'); wait('^清空$', '记忆落盘')
+        press('保存'); wait('^清空$', '记忆落盘'); wait(title, '保存的记忆出现在列表')
         time.sleep(2)
     shot('33b-memory-filled')
     press('聊天'); time.sleep(1)
@@ -415,34 +416,36 @@ if COMPACT:
     press('聊天'); time.sleep(1)
     # Give the app real content URIs from this disposable emulator. The drafts are never sent.
     image = next(Path('cle-core/apps/android/app/src/main/res').glob('*/charm_haze.png'))
-    for filename, kind, data in [('Sky.png', 'image/png', image.read_bytes()),
-                                 ('Club_report_with_a_long_title.txt', 'text/plain', b'club report'),
-                                 ('Empty.txt', 'text/plain', b'')]:
-        media = 'images/media' if kind.startswith('image/') else 'downloads'
-        result = adb('shell', 'content', 'insert', '--uri', 'content://media/external/' + media,
-                     '--bind', '_display_name:s:' + filename, '--bind', 'mime_type:s:' + kind)
-        match = re.search(r'content://[^\s]+/\d+', result)
-        if match:
-            uri = match.group()
-        else:
-            rows = adb('shell', 'content', 'query', '--uri', 'content://media/external/' + media,
-                       '--projection', '_id:_display_name')
-            ids = [re.search(r'_id=(\d+)', row) for row in rows.splitlines() if filename in row]
-            if not ids or not ids[-1]:
-                raise SystemExit('媒体库没有返回附件地址')
-            uri = 'content://media/external/' + media + '/' + ids[-1].group(1)
+    for filename, data in [('Sky.png', image.read_bytes()),
+                           ('Club_report_with_a_long_title.txt', b'club report'),
+                           ('Empty.txt', b'')]:
+        # The system picker grants access to non-media files. A shell-created MediaStore
+        # URI can list the right name yet deny access to its bytes on Android 14.
+        local = work / filename
+        local.write_bytes(data)
+        remote = '/sdcard/Download/' + filename
+        adb('push', str(local), remote)
+        adb('shell', 'am', 'broadcast', '-a', 'android.intent.action.MEDIA_SCANNER_SCAN_FILE', '-d', 'file://' + remote)
+        time.sleep(2)
+        press('加图片或文件'); press('文件')
+        time.sleep(2)
+        stem = filename.split('.')[0]
+        prefix = stem[:8]
+        if not any(prefix in label(n) for n in nodes()):
+            # Recent can omit zero-byte files. Use the Downloads root in DocumentsUI.
+            if any('Show roots' in label(n) for n in nodes()):
+                press('Show roots')
+            if has('Downloads'):
+                press('Downloads')
+        tap(wait(prefix, '文件选择器中的 ' + filename, 20))
+        if has('SELECT') or has('Select'):
+            press('(?:SELECT|Select)')
+        time.sleep(2)
+        shot('38-' + stem)
         if data:
-            subprocess.run(['adb', 'exec-in', 'content', 'write', '--uri', uri], input=data, check=True, timeout=20)
-        adb('shell', 'am', 'start', '-W', '-n', HOME, '-a', 'android.intent.action.SEND', '-t', kind,
-            '--grant-read-uri-permission', '-d', uri, '--eu', 'android.intent.extra.STREAM', uri)
-        time.sleep(4)
-        shot('38-' + filename.split('.')[0])
-        if not data:
-            wait('文件是空的', '空附件被退回', 15)
-        elif kind.startswith('image/'):
-            wait('移除 .*', '图片进入草稿', 15)
+            wait('移除 ' + prefix, '附件进入草稿', 20)
         else:
-            wait('Club_report', '普通文件进入草稿', 15)
+            wait('文件是空的', '空文件提示', 20)
     print('小屏大字走查通过')
     sys.exit(0)
 desk_clip = start_clip('02-window')
