@@ -131,7 +131,7 @@ test('WinForms catalog to separate WPF draft: actual SDK transfer, field readbac
     const adapt=(aliases,preview_only)=>computer.execute('adapt',{action:'window_form',
       arguments:{...pin(dst),preview_only,fields:[{name:'Room',aliases,value:'Lime 2'}]}});
     const missing=await adapt([],false);
-    assert.equal(missing.details.reason,'missing');
+    assert.equal(missing.details.reason,'missing',missing.details.error);
     assert.equal((await adapt(['Meeting room','Subject'],false)).details.reason,'ambiguous');
     assert.equal(writes,0);
     const planned=await adapt(['Meeting room'],true);

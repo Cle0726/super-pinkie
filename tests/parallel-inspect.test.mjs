@@ -138,3 +138,22 @@ test('pause and agent abort break a pending wait immediately; no stale read; rel
     assert.equal((await run('window_probe',{...target,names:['预览']})).isError,false);
   }
 });
+
+test('a late final read is a timed-out wait, never proof of a new status or permission to retry',async()=>{
+  const {run,jobs}=fixture(async(n,d)=>{
+    await new Promise(resolve=>setTimeout(resolve,550));
+    return {data:{...d,tree_markdown:'- Text "导出完成"'}};
+  });
+  const result=await run('window_wait',{...watch,wait_ms:500});
+  assert.equal(result.details.state,'timeout');
+  assert.deepEqual(result.details.labels,[]);
+  assert.equal(result.details.reads,1);
+  assert.equal(jobs.length,1);
+});
+
+test('do not launch a final UIA poll with a near-zero remaining budget',async()=>{
+  const {run,jobs}=fixture((n,data)=>({data}));
+  const result=await run('window_wait',{...watch,wait_ms:840});
+  assert.equal(result.details.state,'timeout');
+  assert.equal(jobs.length,1);
+});

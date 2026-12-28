@@ -400,7 +400,8 @@ function pinnedReader(driver,args,end,signal,options,{polling=false}={}) {
   const run=sessionDriver(driver,end,signal);
   return async()=>{
     const data=await run('get_window_state',{...target,include_screenshot:false},{polling});
-    if(Date.now()>=end)throw Error('读取窗口超时，结果未确认。');
+    // Timed waits discard late answers and report timeout, never success.
+    if(!polling && Date.now()>=end)throw Error('读取窗口超时，结果未确认。');
     const items=checkWindow(data,target,window_title);
     return {items,tree:data.tree_markdown};
   };
@@ -511,7 +512,7 @@ export async function windowWait(driver,args,end,signal,update) {
     refused('需要 1–4 个完整状态短语 expect_labels，可加不重复的 stop_labels；wait_ms 为 500–20000。');
   const until=Math.min(end,Date.now()+limit);
   const read=pinnedReader(driver,args,until,signal,['expect_labels','stop_labels','wait_ms'],{polling:true});
-  let reads=0;
+  let reads=0, reserve=250;
   const finish=(state,labels=[])=>({action:'window_wait',state,labels,reads,
     note:'只表示窗口静态文字是否出现，不证明任务或文件成功。未确认先核对，勿重复操作或循环等待。'});
   const cancel=driver.cancel || signal;
@@ -519,8 +520,17 @@ export async function windowWait(driver,args,end,signal,update) {
   while(Date.now()<until && reads<28){
     // Polls are part of the same wait. Alternating the HUD on every read
     // resets its elapsed clock and makes long waits look like a busy loop.
+    // Do not start a last UIA poll with only a few milliseconds left:
+    // a worker timeout would tear down the session, not just this wait.
+    const started=Date.now();
+    if(reads && until-started<reserve){
+      try {await sleep(Math.max(0,until-started),null,{signal:cancel});}
+      catch {throw Error('等待已中断，未继续读取或操作。');}
+      break;
+    }
     const {tree}=await read();
     reads++;
+    reserve=Math.min(1000,Math.max(250,2*(Date.now()-started)));
     // A slow provider may finish after the requested polling period.
     if(Date.now()>=until)break;
     const labels=staticLabels(tree);

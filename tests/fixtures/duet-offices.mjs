@@ -99,6 +99,12 @@ export async function lab(t,{loseReceiptAt=0,overlap=false}={}){
       }
       const result=await worker.run({...job,args:{...a,session}},options);
       assert.ok(!result.images?.length);
+      if(job.tool==='get_window_state' && (result.isError || result.data?.degraded ||
+          result.data?.truncated || !result.data?.snapshot_id || /UIA provider.*did not answer/i.test(result.data?.tree_markdown||''))){
+        t.diagnostic('fixture read status '+JSON.stringify({k,reads,writes,
+          error:!!result.isError,unresponsive:/UIA provider.*did not answer/i.test(result.data?.tree_markdown||''),
+          degraded:!!result.data?.degraded,truncated:!!result.data?.truncated,missing:!result.data?.snapshot_id}));
+      }
       if(afterRead&&job.tool==='get_window_state')await afterRead(k);
       // Drop just the acknowledgement, never simulate the edit itself.
       if(job.tool==='run_steps'&&writes===loseReceiptAt)return {isError:true,text:'test receipt unavailable'};
