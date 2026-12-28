@@ -541,6 +541,14 @@ if COMPACT:
 desk_clip = start_clip('02-window')
 say('use the computer')
 small = wait('^电脑小窗口$', '小窗口自己出来', 60); time.sleep(1.5); shot('6-mini'); print('✓ 碧琪一动电脑，小窗口就出来')
+# Exercise both directions while the desktop task is still running. After handback it
+# can finish between two accessibility reads, legitimately removing the whole tray.
+press('展开电脑')
+fold = wait('^收起电脑$', '展开后显示收起键')
+time.sleep(1.5); shot('6a-expanded'); tap(fold)
+wait('^展开电脑$', '收起后显示展开键')
+small = wait('^电脑小窗口$', '收起后小窗可以放大')
+time.sleep(1.5); shot('6b-folded')
 tap(small); wait('^接管$', '大画面'); time.sleep(4)
 state = pc_state()
 print('电脑屏幕：', state)
@@ -570,9 +578,7 @@ press('交还'); wait('^接管$', '交还成功'); press('返回'); print('✓ �
 
 # 回复边写边显示：最后一句还没出来时，前面的已经在屏幕上。发布的内核带上这个改动以前只报告，不算失败。
 # 电脑画面收起时曾经闪退（弹簧冲成负的边距）。开着动效，展开、收起，再等它自己撤掉，App 得还在。
-if has('展开电脑'):
-    press('展开电脑'); time.sleep(1.5); press('收起电脑'); time.sleep(1.5)
-until(lambda: not has('展开电脑') and not has('收起电脑'), '电脑画面自己撤掉', 150)
+until(lambda: not any(label(n) in ('展开电脑', '收起电脑') for n in nodes()), '电脑画面自己撤掉', 150)
 time.sleep(2); wait('让(?:碧琪| Pinkie )做点什么', '电脑画面撤掉以后 App 还在'); print('✓ 电脑画面收起，没有闪退')
 finish_clip(desk_clip)
 # 录屏时再走一遍首页上每天要做的动作，一步一停，事后能按帧切开。
