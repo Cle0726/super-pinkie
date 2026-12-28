@@ -411,7 +411,9 @@ BRIDGE_SCRIPT = r"""
         font:inherit;font-size:13px;cursor:pointer;
       }
       #pinkie-update-transfer::backdrop { background:rgba(63,30,48,.16);backdrop-filter:blur(8px) }
-      #pinkie-update-transfer progress { width:100%;height:10px;margin-top:20px;accent-color:#ce487f }
+      #pinkie-update-transfer progress { width:100%;height:6px;margin-top:20px;border:0;border-radius:3px;overflow:hidden;appearance:none;-webkit-appearance:none }
+      #pinkie-update-transfer progress::-webkit-progress-bar { background:color-mix(in srgb,currentColor 14%,transparent);border-radius:3px }
+      #pinkie-update-transfer progress::-webkit-progress-value { background:#ce487f;border-radius:3px }
       html[data-pinkie-night] :is(#pinkie-update-downloading,#pinkie-update-transfer) {
         color:var(--metre-text,#f5deec);background:var(--metre-surface,#30232f);border-color:#ffffff26;
       }

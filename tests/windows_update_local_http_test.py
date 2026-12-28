@@ -162,6 +162,14 @@ class LocalUpdate(unittest.TestCase):
         self.assertTrue(self.updater.prepare()["ready"])
         self.assertEqual(self.transfers(), [(BUCKET, ""), (OFFICIAL, f"bytes={CUT}-")])
 
+    def test_a_proxy_that_keeps_cutting_is_resumed_until_done(self):
+        self.behavior.update({BUCKET: "cut", OFFICIAL: "down"})
+        with patch.object(desktop.update_routes, "REQUEUE", CUT):
+            self.assertTrue(self.updater.prepare()["ready"])
+        resumed = [value for host, value in self.transfers() if host == BUCKET]
+        self.assertEqual(resumed, [""] + [f"bytes={CUT * n}-" for n in range(1, len(resumed))])
+        self.assertGreater(len(resumed), 2)
+
     def test_sustained_slowdown_uses_fresh_range_then_switches_only_once(self):
         self.behavior[BUCKET] = "slow"
         self.assertEqual(desktop.update_routes.SLOW_WINDOW, 30)
