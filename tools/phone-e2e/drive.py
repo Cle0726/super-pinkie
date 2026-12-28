@@ -238,9 +238,10 @@ def todo_tour():
     add('Return library book')
     add('Club signup form', '明天')
     shot('21-todos-many')
-    press('做完了'); wait('^撤销$', '做完以后能撤销'); shot('22-todos-done'); press('撤销'); wait('^Math homework$', '撤销回来')
+    press('做完了'); bar = wait('^撤销$', '做完以后能撤销'); shot('22-todos-done'); tap(bar); wait(  # 撤销条只停几秒，找到就点，不再重新找
+        '^Math homework$', '撤销回来')
     press('Pay dorm fee'); wait('^删除$', '修改'); time.sleep(1); shot('23-todos-editor')
-    press('删除'); wait('^撤销$', '删掉能撤销'); press('撤销'); wait('^Pay dorm fee$', '删掉的回来了')
+    press('删除'); tap(wait('^撤销$', '删掉能撤销')); wait('^Pay dorm fee$', '删掉的回来了')
     press('记一件'); wait('^什么事$', '空白的编辑'); time.sleep(1); adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); time.sleep(1.2)
     adb('shell', 'input', 'swipe', '700', '200', '700', '1700', '500'); time.sleep(1.5)
     wait('^电脑在线$', '下拉缩回首页')
