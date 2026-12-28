@@ -9,7 +9,7 @@ on:
     inputs:
       target_ref:
         description: "Exact release tag or commit to package"
-        default: v2.5.58
+        default: "5640365853e26b8d99bf9fa6aa12ae97023f8567"
       old_tag:
         description: "Published macOS baseline tag for isolated migration check"
         default: v2.5.56
@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.target_ref || 'v2.5.58' }}
+          ref: ${{ inputs.target_ref || '5640365853e26b8d99bf9fa6aa12ae97023f8567' }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
